@@ -76,8 +76,19 @@ public static class MicrosoftLogin
             using var res = await Http.PostAsync(DeviceCodeUrl, new FormUrlEncodedContent(form), ct);
             var text = await res.Content.ReadAsStringAsync(ct);
             if (!res.IsSuccessStatusCode)
+            {
+                var detail = "";
+                try
+                {
+                    var err = JsonNode.Parse(text) as JsonObject;
+                    detail = Str(err, "error_description") ?? Str(err, "error") ?? "";
+                }
+                catch (Exception) { }
                 throw new MsLoginException(
-                    $"마이크로소프트 로그인 서버가 응답하지 않았습니다 (HTTP {(int)res.StatusCode}).\n잠시 뒤 다시 시도해 주세요.");
+                    $"마이크로소프트 로그인 서버가 요청을 받지 않았습니다 (HTTP {(int)res.StatusCode}).\n" +
+                    (string.IsNullOrWhiteSpace(detail) ? "" : detail + "\n") +
+                    "잠시 뒤 다시 시도해 주세요.");
+            }
             json = JsonNode.Parse(text) as JsonObject
                    ?? throw new MsLoginException("로그인 서버 응답을 읽지 못했습니다.");
         }

@@ -204,8 +204,18 @@ public static class JavaProvisioner
         if (!string.IsNullOrEmpty(pf86)) yield return pf86;
     }
 
+    private static readonly Dictionary<string, int?> VersionCache = new(StringComparer.OrdinalIgnoreCase);
+
     /// <summary>javaw.exe 경로에서 자바 메이저 버전을 읽는다 (release 파일 → java -version 순).</summary>
     public static int? GetMajorVersion(string javaExe)
+    {
+        if (VersionCache.TryGetValue(javaExe, out var cached)) return cached;
+        var major = DetectMajorVersion(javaExe);
+        VersionCache[javaExe] = major;
+        return major;
+    }
+
+    private static int? DetectMajorVersion(string javaExe)
     {
         try
         {

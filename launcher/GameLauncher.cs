@@ -46,7 +46,21 @@ public static class GameLauncher
         log("실행 버전: " + versionName);
 
         var path = new InstanceMinecraftPath(instanceDir, installDir);
-        var launcher = new MinecraftLauncher(MinecraftLauncherParameters.CreateDefault(path));
+        var parameters = MinecraftLauncherParameters.CreateDefault(path);
+
+        // 자바는 우리가 따로 찾거나(없으면 Adoptium 에서) 받아서 넘겨 준다.
+        // CmlLib 의 자바 추출기를 그대로 두면 Install\runtime 에 자바를 또 받아 오므로(100MB+) 뺀다.
+        try
+        {
+            var javaExtractor = parameters.FileExtractors?.OfType<CmlLib.Core.FileExtractors.JavaFileExtractor>().FirstOrDefault();
+            if (javaExtractor != null) parameters.FileExtractors!.Remove(javaExtractor);
+        }
+        catch (Exception)
+        {
+            // 추출기를 못 빼도 실행에는 지장이 없다.
+        }
+
+        var launcher = new MinecraftLauncher(parameters);
 
         IVersion version;
         try
