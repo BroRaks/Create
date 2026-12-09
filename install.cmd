@@ -2,7 +2,7 @@
 setlocal
 title Raks Create Server
 set "URL=https://github.com/BroRaks/Create/releases/latest/download/PackPatcher.exe"
-set "DIR=%LOCALAPPDATA%\RaksCreateServer"
+set "DIR=%LOCALAPPDATA%\RaksCreate"
 set "EXE=%DIR%\PackPatcher.exe"
 
 if not exist "%DIR%" mkdir "%DIR%" >nul 2>nul
