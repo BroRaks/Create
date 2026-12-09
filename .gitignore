@@ -13,3 +13,4 @@ _patcher_backup/
 # OS 쓰레기
 .DS_Store
 Thumbs.db
+.github/workflows/
