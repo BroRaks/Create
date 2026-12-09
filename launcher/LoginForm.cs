@@ -153,7 +153,7 @@ public sealed class LoginForm : Form
 
     private async Task EnsureWebViewAsync()
     {
-        _env ??= await CoreWebView2Environment.CreateAsync(null, WebViewDataFolder());
+        _env ??= await GetEnvironmentAsync();
         _web.DefaultBackgroundColor = Color.White;
         await _web.EnsureCoreWebView2Async(_env);
 
@@ -290,7 +290,7 @@ public sealed class LoginForm : Form
         {
             try
             {
-                _env ??= await CoreWebView2Environment.CreateAsync(null, WebViewDataFolder());
+                _env ??= await GetEnvironmentAsync();
                 await view.EnsureCoreWebView2Async(_env);
 
                 var core = view.CoreWebView2;
@@ -369,6 +369,21 @@ public sealed class LoginForm : Form
         catch (Exception ex)
         {
             _log?.Invoke("[안내] 브라우저를 열지 못했습니다: " + FirstLine(ex.Message));
+        }
+    }
+
+    // WebView2 환경은 사용자 데이터 폴더마다 하나만 만들어 앱이 켜져 있는 동안 계속 쓴다.
+    // (로그아웃 뒤 다시 로그인할 때 같은 폴더로 환경을 새로 만들면 "폴더가 이미 사용 중" 오류가 난다.)
+    private static readonly object EnvGate = new();
+    private static Task<CoreWebView2Environment>? _sharedEnv;
+
+    private static Task<CoreWebView2Environment> GetEnvironmentAsync()
+    {
+        lock (EnvGate)
+        {
+            if (_sharedEnv == null || _sharedEnv.IsFaulted || _sharedEnv.IsCanceled)
+                _sharedEnv = CoreWebView2Environment.CreateAsync(null, WebViewDataFolder());
+            return _sharedEnv;
         }
     }
 
