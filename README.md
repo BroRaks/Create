@@ -114,6 +114,15 @@ https://github.com/BroRaks/Create/releases/latest/download/PackPatcher.exe
 
 ---
 
+## 3-0. 경고 없이 설치하기 — `install.cmd`
+
+브라우저로 `PackPatcher.exe` 를 직접 받으면 Windows 가 "PC를 보호했습니다" 경고를 띄운다.
+`install.cmd` 는 파워셸로 내려받은 뒤 `Unblock-File` 로 인터넷 표시를 지우고 실행하므로 그 경고가 뜨지 않는다.
+
+- 받는 곳: `https://raw.githubusercontent.com/BroRaks/Create/main/install.cmd`
+- 친구에게는 이 한 줄을 주면 된다: "위 주소에서 install.cmd 받아서 실행하면 런처가 설치됩니다."
+- 설치 위치: `%LOCALAPPDATA%\RaksCreateServer\PackPatcher.exe`
+
 ## 3. 친구(유저) 사용법
 
 1. 위 링크에서 `PackPatcher.exe` 를 받습니다. (대략 30~60MB, 설치 과정 없음)
