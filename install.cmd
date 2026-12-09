@@ -11,7 +11,7 @@ echo.
 echo  Downloading Raks Create Server launcher...
 echo.
 
-powershell -NoProfile -ExecutionPolicy Bypass -Command "try { $ProgressPreference='SilentlyContinue'; Invoke-WebRequest -Uri '%URL%' -OutFile '%EXE%' -UseBasicParsing; Unblock-File -LiteralPath '%EXE%'; Write-Host 'OK - starting launcher' -ForegroundColor Green; Start-Process -FilePath '%EXE%' } catch { Write-Host ('Download failed: ' + $_.Exception.Message) -ForegroundColor Red; exit 1 }"
+powershell -NoProfile -ExecutionPolicy Bypass -Command "try { $ProgressPreference='SilentlyContinue'; Invoke-WebRequest -Uri '%URL%' -OutFile '%EXE%'; Unblock-File -LiteralPath '%EXE%'; Write-Host 'OK - starting launcher' -ForegroundColor Green; Start-Process -FilePath '%EXE%' } catch { Write-Host ('Download failed: ' + $_.Exception.Message) -ForegroundColor Red; exit 1 }"
 
 if errorlevel 1 (
   echo.
