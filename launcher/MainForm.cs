@@ -1131,7 +1131,15 @@ public sealed class MainForm : Form
 
     private void BtnSettings_Click(object? sender, EventArgs e)
     {
-        using var dialog = new SettingsForm(_settings);
+        var suggestedRam = 0;
+        var dir = SelectedInstancePath();
+        if (dir != null)
+        {
+            try { suggestedRam = InstanceInfo.Load(dir).AllocatedMemoryMb; }
+            catch (Exception) { suggestedRam = 0; }
+        }
+
+        using var dialog = new SettingsForm(_settings, suggestedRam);
         if (dialog.ShowDialog(this) != DialogResult.OK) return;
 
         _settings = LauncherSettings.Load();

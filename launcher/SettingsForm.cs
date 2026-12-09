@@ -16,12 +16,14 @@ public sealed class SettingsForm : Form
     private readonly Button _btnCancel = new();
 
     private readonly LauncherSettings _settings;
+    private readonly int _suggestedRamMb;
 
     public LauncherSettings Result => _settings;
 
-    public SettingsForm(LauncherSettings current)
+    public SettingsForm(LauncherSettings current, int suggestedRamMb = 0)
     {
         _settings = current;
+        _suggestedRamMb = suggestedRamMb;
         InitializeUi();
         LoadValues();
     }
@@ -54,7 +56,10 @@ public sealed class SettingsForm : Form
         _ram.TickFrequency = 512;
         _ram.SmallChange = 512;
         _ram.LargeChange = 1024;
-        _ram.Value = Math.Clamp(Nearest(_settings.EffectiveRamMb, 512), _ram.Minimum, _ram.Maximum);
+        var initialRam = _settings.RamCustom || _suggestedRamMb < 1024
+            ? _settings.EffectiveRamMb
+            : _suggestedRamMb;
+        _ram.Value = Math.Clamp(Nearest(initialRam, 512), _ram.Minimum, _ram.Maximum);
         _ram.ValueChanged += (_, _) => _ramValue.Text = $"{_ram.Value:N0} MB";
 
         _ramValue.Text = $"{_ram.Value:N0} MB";
@@ -189,6 +194,7 @@ public sealed class SettingsForm : Form
         }
 
         _settings.RamMb = Nearest(_ram.Value, 512);
+        _settings.RamCustom = true;
         _settings.AutoConnect = _autoConnect.Checked;
         _settings.ServerAddress = _serverAddress.Text.Trim();
         _settings.ServerPort = port;

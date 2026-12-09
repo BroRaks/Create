@@ -12,6 +12,9 @@ public sealed class LauncherSettings
     /// <summary>게임에 줄 메모리(MB). 0 이하면 기본값(4096).</summary>
     public int RamMb { get; set; } = PatcherConfig.DefaultMemoryMb;
 
+    /// <summary>설정 창에서 메모리를 직접 정했는가. false 면 CurseForge 인스턴스의 allocatedMemory 를 쓴다.</summary>
+    public bool RamCustom { get; set; }
+
     /// <summary>게임 시작 시 서버에 자동 접속.</summary>
     public bool AutoConnect { get; set; } = true;
 
@@ -49,6 +52,7 @@ public sealed class LauncherSettings
             if (node == null) return s;
 
             if (node["ramMb"] is JsonNode ram && int.TryParse(ram.ToString(), out var ramMb) && ramMb > 0) s.RamMb = ramMb;
+            if (node["ramCustom"] is JsonNode rc && bool.TryParse(rc.ToString(), out var custom)) s.RamCustom = custom;
             if (node["autoConnect"] is JsonNode ac && bool.TryParse(ac.ToString(), out var auto)) s.AutoConnect = auto;
             if (node["serverAddress"] is JsonNode addr) s.ServerAddress = addr.ToString();
             if (node["serverPort"] is JsonNode port && int.TryParse(port.ToString(), out var p)) s.ServerPort = p;
@@ -70,6 +74,7 @@ public sealed class LauncherSettings
             var node = new JsonObject
             {
                 ["ramMb"] = EffectiveRamMb,
+                ["ramCustom"] = RamCustom,
                 ["autoConnect"] = AutoConnect,
                 ["serverAddress"] = EffectiveServerAddress,
                 ["serverPort"] = EffectiveServerPort,

@@ -83,7 +83,11 @@ public static class GameLauncher
 
         var javaPath = await JavaProvisioner.EnsureAsync(installDir, info, settings, requiredJava, log, javaProgress, ct);
 
-        var memory = info.AllocatedMemoryMb >= 1024 ? info.AllocatedMemoryMb : settings.EffectiveRamMb;
+        // 설정에서 직접 정했으면 그 값을, 아니면 CurseForge 인스턴스의 allocatedMemory 를 쓴다.
+        var memory = settings.RamCustom
+            ? settings.EffectiveRamMb
+            : (info.AllocatedMemoryMb >= 1024 ? info.AllocatedMemoryMb : settings.EffectiveRamMb);
+        log($"메모리: {memory}MB");
 
         return new GameLaunchContext
         {
