@@ -20,6 +20,16 @@ public static class PatcherConfig
     /// <summary>공개 저장소면 비워 두세요. 비공개 저장소에서만 발급한 토큰을 넣습니다.</summary>
     public const string GithubToken = "";
 
+    // ── 게임 실행 ─────────────────────────────────────────────
+    /// <summary>게임을 실행할 때 자동으로 접속할 서버 주소. 비워 두면 자동 접속하지 않습니다.</summary>
+    public const string ServerAddress = "182.211.20.81";
+
+    /// <summary>자동 접속 포트.</summary>
+    public const int ServerPort = 25565;
+
+    /// <summary>메모리 설정이 없을 때 쓰는 기본값(MB).</summary>
+    public const int DefaultMemoryMb = 4096;
+
     // ── 아래는 그대로 두셔도 됩니다 ─────────────────────────────
 
     public const string ManifestAssetName = "manifest.json";
@@ -35,7 +45,7 @@ public static class PatcherConfig
     /// <summary>백업을 몇 개 버전까지 남길지.</summary>
     public const int KeepBackupVersions = 2;
 
-    public const string UserAgent = "PackPatcher/1.0";
+    public const string UserAgent = "PackPatcher/1.2";
 
     public static string RepoUrl => $"https://github.com/{GithubOwner}/{GithubRepo}";
     public static string LatestExeUrl => $"{RepoUrl}/releases/latest/download/{CurrentExeName}";

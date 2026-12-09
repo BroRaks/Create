@@ -23,7 +23,7 @@ CurseForge 인스턴스에 바뀐 파일만 덮어쓰기 (세이브·설정·미
 | 경로 | 역할 |
 |---|---|
 | `launcher/` | Windows 패처 앱 (C# .NET 8, WinForms, 한국어 UI) |
-| `launcher/PatcherConfig.cs` | **형락님이 고칠 곳 — GitHub 아이디/저장소 이름** |
+| `launcher/PatcherConfig.cs` | **형락님이 고칠 곳 — GitHub 아이디/저장소 이름, 서버 주소** |
 | `pack-builder/build_pack.py` | 모드팩 폴더 → `pack.zip` + `manifest.json` 만드는 도구 (파이썬, 추가 설치 없음) |
 | `.github/workflows/release.yml` | 태그를 밀면 릴리즈까지 자동으로 만드는 GitHub Actions 설정 |
 | `pack/` | **여기에 모드팩 파일을 넣습니다** (지금은 비어 있음) |
@@ -120,11 +120,25 @@ https://github.com/BroRaks/Create/releases/latest/download/PackPatcher.exe
 2. 처음 실행하면 Windows 가 "PC를 보호했습니다" 경고를 띄울 수 있습니다 →
    **[추가 정보] → [실행]** 을 누르면 됩니다. (서명 안 된 프로그램이라 뜨는 안내입니다)
 3. 창 위쪽에 내 CurseForge 인스턴스가 자동으로 잡힙니다. 여러 개면 목록에서 고르세요.
-4. **[패치하기]** → 무엇이 바뀌는지 확인 → **[확인]**
-5. 끝나면 **[CurseForge 열기]** 로 게임 실행.
+4. **[게임 시작]** → 버전 확인 → (필요하면) 패치 → 마이크로소프트 로그인 → 게임 실행까지 한 번에 됩니다.
+   - 첫 실행 때만 브라우저에 코드를 입력해 로그인합니다. 다음부터는 자동 로그인.
+   - 자바가 없으면 자동으로 내려받습니다(약 40~60MB, 관리자 권한 불필요).
+   - 서버(`182.211.20.81:25565`)에 자동 접속합니다. [설정]에서 끄거나 주소를 바꿀 수 있습니다.
+5. 게임이 켜져 있는 동안 패처 창은 숨겨지고, 게임을 끄면 다시 나타나 새 버전을 확인합니다.
 
-- 게임이 켜져 있으면 파일이 잠겨 실패할 수 있으니 **CurseForge 를 끄고** 패치하세요.
-- Java/메모리 설정은 CurseForge 쪽 설정에서 바꿉니다(패처는 건드리지 않습니다).
+- 패치만 하고 싶으면 **[패치하기]** 를 따로 누르면 됩니다(게임은 실행하지 않습니다).
+- 예전처럼 CurseForge 로 실행하고 싶으면 **[CurseForge 열기]** 를 쓰세요.
+
+### 패처가 저장하는 것 (전부 내 PC 안)
+
+| 경로 | 내용 |
+|---|---|
+| `%LOCALAPPDATA%\RaksCreateServer\msauth.json` | 마이크로소프트 로그인 토큰(자동 로그인용) |
+| `%LOCALAPPDATA%\RaksCreateServer\settings.json` | 메모리·자동 접속·창 숨김·자바 경로 |
+| `%LOCALAPPDATA%\RaksCreateServer\runtime\java-21\` | 자동으로 받은 자바 |
+| `%APPDATA%\PackPatcher\settings.json` | 마지막으로 고른 인스턴스 폴더 |
+
+로그아웃은 창의 **[로그아웃]** 버튼(msauth.json 삭제)으로 합니다.
 
 ---
 

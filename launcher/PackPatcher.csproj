@@ -12,8 +12,8 @@
     <RootNamespace>PackPatcher</RootNamespace>
     <Product>PackPatcher</Product>
     <AssemblyTitle>모드팩 원클릭 패처</AssemblyTitle>
-    <Version>1.0.0</Version>
-    <FileVersion>1.0.0.0</FileVersion>
+    <Version>1.2.0</Version>
+    <FileVersion>1.2.0.0</FileVersion>
     <ApplicationManifest>app.manifest</ApplicationManifest>
 
     <!-- 리눅스/맥에서도 dotnet build 로 검사할 수 있게 해 주는 스위치 (윈도우에서는 영향 없음) -->
@@ -22,5 +22,10 @@
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <InvariantGlobalization>false</InvariantGlobalization>
   </PropertyGroup>
+
+  <ItemGroup>
+    <!-- 마인크래프트 실행(버전 JSON·클래스패스·natives·에셋·JVM 인자) -->
+    <PackageReference Include="CmlLib.Core" Version="4.1.0" />
+  </ItemGroup>
 
 </Project>
