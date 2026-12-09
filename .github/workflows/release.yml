@@ -1,0 +1,35 @@
+name: release
+on:
+  push:
+    tags: ["*"]
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0}
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - uses: actions/setup-dotnet@v4
+        with: {dotnet-version: "8.0.x"}
+      - name: 모드팩 빌드
+        shell: bash
+        run: python pack-builder/build_pack.py pack --version "$GITHUB_REF_NAME" --out dist --allow-empty
+      - name: 패처 exe 빌드
+        shell: bash
+        run: dotnet publish launcher/PackPatcher.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -p:DebugType=none -o publish
+      - name: 릴리즈
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          NOTES="$(git tag -l --format='%(contents)' "$GITHUB_REF_NAME")"
+          [ -n "$NOTES" ] || NOTES="$(git log -1 --pretty=%B)"
+          FILES="dist/pack.zip dist/manifest.json publish/PackPatcher.exe"
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" $FILES --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" $FILES --title "$GITHUB_REF_NAME" --notes "$NOTES"
+          fi
