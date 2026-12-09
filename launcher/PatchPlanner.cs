@@ -1,0 +1,131 @@
+namespace PackPatcher;
+
+/// <summary>
+/// 새 manifest 와 인스턴스 폴더의 실제 파일을 비교해 "무엇을 받고, 무엇을 지울지" 계산한다.
+/// .packmeta.json 이 없으면(직접 설치한 모드팩) 덮어쓰기만 하고 삭제는 하지 않는다.
+/// </summary>
+public static class PatchPlanner
+{
+    public static PatchPlan Build(
+        string instanceDir,
+        PackManifest manifest,
+        LocalState? state,
+        Action<string>? log,
+        CancellationToken ct)
+    {
+        var plan = new PatchPlan();
+        var newMap = manifest.BuildFileMap();
+        var preserve = manifest.Preserve ?? new List<string>();
+
+        foreach (var entry in manifest.Files)
+        {
+            ct.ThrowIfCancellationRequested();
+
+            var rel = PathUtil.NormalizeRelative(entry.Path);
+            if (PathUtil.IsReserved(rel))
+                throw new InvalidDataException($"manifest.json 에 패처가 보호하는 경로가 들어 있습니다: {rel}");
+
+            var target = PathUtil.Resolve(instanceDir, rel);
+
+            if (GlobMatcher.MatchesAny(preserve, rel))
+            {
+                plan.Items.Add(new PatchItem
+                {
+                    Path = rel,
+                    Action = PlanAction.Skip,
+                    Sha256 = entry.Sha256,
+                    Size = entry.Size,
+                    Reason = "유저 설정 보존",
+                    Preserved = true
+                });
+                continue;
+            }
+
+            if (!File.Exists(target))
+            {
+                plan.Items.Add(new PatchItem
+                {
+                    Path = rel,
+                    Action = PlanAction.Add,
+                    Sha256 = entry.Sha256,
+                    Size = entry.Size,
+                    Reason = "새 파일"
+                });
+                continue;
+            }
+
+            var localHash = FileHash.Sha256(target);
+            if (string.Equals(localHash, entry.Sha256, StringComparison.OrdinalIgnoreCase))
+            {
+                plan.Items.Add(new PatchItem
+                {
+                    Path = rel,
+                    Action = PlanAction.Skip,
+                    Sha256 = entry.Sha256,
+                    Size = entry.Size,
+                    Reason = "이미 같음"
+                });
+                continue;
+            }
+
+            var userModified = state != null
+                               && state.Files.TryGetValue(rel, out var oldHash)
+                               && !string.IsNullOrEmpty(oldHash)
+                               && !string.Equals(oldHash, localHash, StringComparison.OrdinalIgnoreCase);
+
+            plan.Items.Add(new PatchItem
+            {
+                Path = rel,
+                Action = PlanAction.Update,
+                Sha256 = entry.Sha256,
+                Size = entry.Size,
+                Reason = userModified ? "유저가 수정한 파일" : "새 버전으로 변경",
+                UserModified = userModified
+            });
+
+            if (userModified) plan.UserModified.Add(rel);
+        }
+
+        // 이전 버전에서 사라진 파일 정리 (.packmeta.json 이 있을 때만)
+        if (state != null)
+        {
+            foreach (var rel in state.Files.Keys)
+            {
+                ct.ThrowIfCancellationRequested();
+
+                var path = PathUtil.NormalizeRelative(rel);
+                if (path.Length == 0 || newMap.ContainsKey(path)) continue;
+                if (PathUtil.IsReserved(path)) continue;
+                if (!PathUtil.IsUnderDeleteRoot(manifest.DeleteRoots ?? new List<string>(), path)) continue;
+                if (GlobMatcher.MatchesAny(preserve, path)) continue;
+
+                string target;
+                try
+                {
+                    target = PathUtil.Resolve(instanceDir, path);
+                }
+                catch (InvalidDataException)
+                {
+                    log?.Invoke("이전 기록에 이상한 경로가 있어 건너뜀: " + path);
+                    continue;
+                }
+
+                if (!File.Exists(target)) continue;
+
+                long size = 0;
+                try { size = new FileInfo(target).Length; } catch (Exception) { /* 무시 */ }
+
+                plan.Items.Add(new PatchItem
+                {
+                    Path = path,
+                    Action = PlanAction.Delete,
+                    Size = size,
+                    Reason = "이전 버전에서 빠진 파일"
+                });
+            }
+        }
+
+        plan.Compute();
+        return plan;
+    }
+}

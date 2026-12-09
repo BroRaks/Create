@@ -1,0 +1,15 @@
+# 빌드 산출물
+dist/
+publish/
+**/bin/
+**/obj/
+__pycache__/
+*.pyc
+
+# 패처가 인스턴스 폴더에 만드는 것 (실수로 커밋하지 않게)
+_patcher_backup/
+.packmeta.json
+
+# OS 쓰레기
+.DS_Store
+Thumbs.db

@@ -1,0 +1,448 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+build_pack.py — 모드팩 인스턴스 폴더를 GitHub Releases 에 올릴 두 파일로 만듭니다.
+
+    dist/pack.zip       실제 모드팩 파일들 (정렬·고정 타임스탬프 → 같은 내용이면 같은 zip)
+    dist/manifest.json  버전, 파일별 sha256/크기, 보존(preserve) 패턴, 삭제 루트
+
+사용 예:
+    python pack-builder/build_pack.py pack --version 1.1
+    python pack-builder/build_pack.py "C:\\Users\\me\\curseforge\\minecraft\\Instances\\내서버" --version 1.2 --dry-run
+
+파이썬 3.9+ 만 있으면 되고, 추가 패키지는 필요 없습니다.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import re
+import sys
+import time
+import zipfile
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Iterable
+
+# Windows 콘솔/CI 로그에서도 한글이 깨지지 않게 (cp949·cp1252 에러 방지)
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
+
+BUILDER_VERSION = "1.0.0"
+ZIP_NAME = "pack.zip"
+MANIFEST_NAME = "manifest.json"
+FIXED_ZIP_TIME = (1980, 1, 1, 0, 0, 0)
+CHUNK = 1024 * 1024
+
+# ── 기본값 ────────────────────────────────────────────────────────────
+# 유저 컴퓨터에만 있어야 하는 것들 (배포하지 않음)
+DEFAULT_EXCLUDE_DIRS = [
+    "saves",
+    "screenshots",
+    "logs",
+    "crash-reports",
+    "_patcher_backup",
+    "journeymap",
+    "xaeroworldmap",
+    "xaerowaypoints",
+    "replay_recordings",
+    "backups",
+    ".git",
+    ".idea",
+    ".vscode",
+    ".mixin.out",
+    "__pycache__",
+]
+
+DEFAULT_EXCLUDE_FILES = [
+    "options.txt",
+    "optionsof.txt",
+    "servers.dat",
+    "servers.dat_old",
+    "minecraftinstance.json",
+    "usercache.json",
+    "usernamecache.json",
+    "launcher_profiles.json",
+    "launcher_accounts.json",
+    "realms_persistence.json",
+    ".packmeta.json",
+    ".gitkeep",
+    ".DS_Store",
+    "Thumbs.db",
+]
+
+DEFAULT_EXCLUDE_GLOBS = [
+    "*.log",
+    "hs_err_pid*",
+    "crash-*.txt",
+]
+
+# 패처가 절대 건드리지 않을 파일/폴더 (manifest 의 preserve)
+DEFAULT_PRESERVE = [
+    "options.txt",
+    "optionsof.txt",
+    "servers.dat",
+    "servers.dat_old",
+    "minecraftinstance.json",
+    ".packmeta.json",
+    "usercache.json",
+    "usernamecache.json",
+    "launcher_profiles.json",
+    "launcher_accounts.json",
+    "saves/**",
+    "screenshots/**",
+    "logs/**",
+    "crash-reports/**",
+    "journeymap/**",
+    "XaeroWorldMap/**",
+    "XaeroWaypoints/**",
+    "replay_recordings/**",
+    "_patcher_backup/**",
+    "config/*-client.toml",
+]
+
+# 이전 버전에서 사라진 파일을 지울 때 허용하는 최상위 폴더
+DEFAULT_DELETE_ROOTS = ["mods", "config", "kubejs", "resourcepacks", "shaderpacks"]
+
+
+# ── 패턴 매칭 (*, **, ? 지원) ─────────────────────────────────────────
+def glob_to_regex(pattern: str) -> re.Pattern:
+    pattern = pattern.replace("\\", "/").strip()
+    while pattern.startswith("./"):
+        pattern = pattern[2:]
+    if pattern.endswith("/"):
+        pattern += "**"
+
+    out = ["^"]
+    i = 0
+    while i < len(pattern):
+        c = pattern[i]
+        if c == "*":
+            if i + 1 < len(pattern) and pattern[i + 1] == "*":
+                i += 2
+                if i < len(pattern) and pattern[i] == "/":
+                    i += 1
+                    out.append("(?:.*/)?")
+                else:
+                    out.append(".*")
+                continue
+            out.append("[^/]*")
+        elif c == "?":
+            out.append("[^/]")
+        else:
+            out.append(re.escape(c))
+        i += 1
+    out.append("$")
+    return re.compile("".join(out), re.IGNORECASE)
+
+
+class PatternSet:
+    def __init__(self, patterns: Iterable[str]):
+        self.raw = [p.strip() for p in patterns if p and p.strip() and not p.strip().startswith("#")]
+        self.compiled = [(p, glob_to_regex(p)) for p in self.raw]
+
+    def match(self, rel_path: str) -> str | None:
+        for raw, regex in self.compiled:
+            if regex.match(rel_path):
+                return raw
+        return None
+
+
+# ── 파일 수집 ────────────────────────────────────────────────────────
+def load_packignore(path: Path) -> list[str]:
+    if not path.is_file():
+        return []
+    lines = []
+    for raw in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        lines.append(line)
+    return lines
+
+
+def collect_files(
+    source: Path,
+    exclude_dirs: set[str],
+    exclude_patterns: PatternSet,
+) -> tuple[list[str], list[tuple[str, str]]]:
+    """(포함할 상대경로 목록, 제외된 항목 [(경로, 이유)])"""
+    included: list[str] = []
+    skipped: list[tuple[str, str]] = []
+
+    for root, dirs, files in os.walk(source):
+        rel_root = os.path.relpath(root, source)
+        rel_root = "" if rel_root == "." else rel_root.replace(os.sep, "/")
+
+        keep_dirs = []
+        for d in sorted(dirs):
+            rel = f"{rel_root}/{d}" if rel_root else d
+            if d.lower() in exclude_dirs:
+                skipped.append((rel + "/", "유저 데이터 폴더"))
+                continue
+            if exclude_patterns.match(rel):
+                skipped.append((rel + "/", "제외 패턴"))
+                continue
+            keep_dirs.append(d)
+        dirs[:] = keep_dirs
+
+        for f in sorted(files):
+            rel = f"{rel_root}/{f}" if rel_root else f
+            reason = exclude_patterns.match(rel)
+            if reason:
+                skipped.append((rel, reason))
+                continue
+            included.append(rel)
+
+    included.sort()
+    return included, skipped
+
+
+def sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(CHUNK), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+# ── zip 만들기 (재현 가능) ────────────────────────────────────────────
+def write_reproducible_zip(source: Path, rel_paths: list[str], zip_path: Path) -> None:
+    tmp_path = zip_path.with_suffix(zip_path.suffix + ".tmp")
+    if tmp_path.exists():
+        tmp_path.unlink()
+
+    with zipfile.ZipFile(tmp_path, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
+        for rel in rel_paths:
+            src = source / rel
+            info = zipfile.ZipInfo(rel, date_time=FIXED_ZIP_TIME)
+            info.compress_type = zipfile.ZIP_DEFLATED
+            info.external_attr = 0o644 << 16
+            info.create_system = 0
+            with src.open("rb") as fin, zf.open(info, "w") as fout:
+                for chunk in iter(lambda: fin.read(CHUNK), b""):
+                    fout.write(chunk)
+
+    if zip_path.exists():
+        zip_path.unlink()
+    tmp_path.replace(zip_path)
+
+
+def verify_zip(zip_path: Path, expected: dict[str, tuple[str, int]]) -> list[str]:
+    """zip 을 다시 읽어 파일별 sha256/크기를 확인. 문제 목록을 돌려준다."""
+    problems: list[str] = []
+    seen: set[str] = set()
+
+    with zipfile.ZipFile(zip_path) as zf:
+        for info in zf.infolist():
+            if info.is_dir():
+                continue
+            name = info.filename.replace("\\", "/").lstrip("/")
+            seen.add(name)
+            if name not in expected:
+                problems.append(f"manifest 에 없는 파일이 zip 에 있음: {name}")
+                continue
+
+            digest = hashlib.sha256()
+            size = 0
+            with zf.open(info, "r") as f:
+                for chunk in iter(lambda: f.read(CHUNK), b""):
+                    digest.update(chunk)
+                    size += len(chunk)
+
+            want_hash, want_size = expected[name]
+            if size != want_size:
+                problems.append(f"크기 불일치: {name} ({size} != {want_size})")
+            if digest.hexdigest() != want_hash:
+                problems.append(f"sha256 불일치: {name}")
+
+    for name in expected:
+        if name not in seen:
+            problems.append(f"zip 에 빠진 파일: {name}")
+
+    return problems
+
+
+# ── 인자 ────────────────────────────────────────────────────────────
+def parse_args(argv: list[str]) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description="모드팩 폴더를 dist/pack.zip + dist/manifest.json 으로 만듭니다.",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    parser.add_argument("source", help="모드팩 인스턴스 폴더 (예: pack 또는 ...\\Instances\\내서버)")
+    parser.add_argument("--version", required=True, help="버전 태그 (예: 1.1)")
+    parser.add_argument("--out", default="dist", help="결과를 넣을 폴더 (기본: dist)")
+    parser.add_argument("--name", default=None, help="manifest 에 적을 모드팩 표시 이름 (선택)")
+    parser.add_argument("--preserve", default="", help="추가로 보존할 패턴, 쉼표 구분 (예: \"config/jei/**,shaderpacks/**\")")
+    parser.add_argument("--preserve-only", default="", help="기본 보존 목록을 쓰지 않고 이 패턴들만 보존 (쉼표 구분)")
+    parser.add_argument("--delete-roots", default="", help="추가로 정리 허용할 최상위 폴더, 쉼표 구분")
+    parser.add_argument("--ignore-file", default=None, help=".packignore 경로 (기본: <source>/.packignore)")
+    parser.add_argument("--include-user-data", action="store_true", help="saves/logs 같은 유저 데이터까지 전부 포함 (테스트용, 위험)")
+    parser.add_argument("--dry-run", action="store_true", help="zip/manifest 를 만들지 않고 목록만 확인")
+    parser.add_argument("--no-verify", action="store_true", help="만든 zip 을 다시 읽어 검증하지 않음")
+    parser.add_argument("--allow-empty", action="store_true", help="넣을 파일이 없어도 빈 배포물을 만듦 (파이프라인 점검용)")
+    return parser.parse_args(argv)
+
+
+def split_csv(text: str) -> list[str]:
+    return [part.strip() for part in text.split(",") if part.strip()]
+
+
+def human_size(size: int) -> str:
+    value = float(size)
+    for unit in ("B", "KB", "MB", "GB"):
+        if value < 1024 or unit == "GB":
+            return f"{value:.1f} {unit}" if unit != "B" else f"{int(value)} B"
+        value /= 1024
+    return f"{value:.1f} GB"
+
+
+def main(argv: list[str]) -> int:
+    args = parse_args(argv)
+
+    source = Path(args.source).expanduser().resolve()
+    if not source.is_dir():
+        print(f"[오류] 폴더가 없습니다: {source}", file=sys.stderr)
+        return 2
+
+    version = args.version.strip()
+    if not re.match(r"^[0-9A-Za-z][0-9A-Za-z._\-+]{0,63}$", version):
+        print(f"[오류] 버전(태그) 이름을 쓸 수 없습니다: {version}", file=sys.stderr)
+        return 2
+
+    out_dir = Path(args.out).resolve()
+
+    exclude_dirs = set() if args.include_user_data else {d.lower() for d in DEFAULT_EXCLUDE_DIRS}
+    ignore_patterns = load_packignore(Path(args.ignore_file) if args.ignore_file else source / ".packignore")
+
+    exclude_list = []
+    if not args.include_user_data:
+        exclude_list += DEFAULT_EXCLUDE_FILES
+        exclude_list += DEFAULT_EXCLUDE_GLOBS
+    exclude_list += ignore_patterns
+    exclude_patterns = PatternSet(exclude_list)
+
+    print(f"· 원본: {source}")
+    print(f"· 버전: {version}")
+
+    files, skipped = collect_files(source, exclude_dirs, exclude_patterns)
+    if not files:
+        if args.allow_empty:
+            print("· 경고: 넣을 파일이 없어 빈 배포물을 만듭니다 (--allow-empty).", file=sys.stderr)
+        else:
+            print("[오류] 넣을 파일이 하나도 없습니다. pack/ 폴더(또는 인스턴스 폴더) 경로를 확인해 주세요.", file=sys.stderr)
+            return 3
+
+    if skipped:
+        print(f"· 제외된 항목 {len(skipped)}개 (예: " + ", ".join(p for p, _ in skipped[:5]) + (")" if len(skipped) <= 5 else ", …)"))
+
+    preserve = split_csv(args.preserve_only) if args.preserve_only else list(DEFAULT_PRESERVE) + split_csv(args.preserve)
+    preserve_set = PatternSet(preserve)
+    kept_out = [rel for rel in files if preserve_set.match(rel)]
+    if kept_out:
+        print(f"· 경고: 아래 {len(kept_out)}개 파일은 패처가 건드리지 않는 '보존' 패턴에 걸립니다.")
+        for rel in kept_out[:5]:
+            print(f"    {rel}")
+        if len(kept_out) > 5:
+            print(f"    … 외 {len(kept_out) - 5}개")
+        print("    → 이 파일들도 배포하려면 --preserve-only 로 보존 목록을 직접 정하거나, pack 에서 빼세요.")
+
+    if args.dry_run:
+        total = 0
+        print("\n[미리보기] 포함될 파일:")
+        for rel in files:
+            size = (source / rel).stat().st_size
+            total += size
+            print(f"   {rel}  ({human_size(size)})")
+        print(f"\n   총 {len(files)}개 · {human_size(total)}")
+        print("\n(dry-run 이라 zip/manifest 를 만들지 않았습니다.)")
+        return 0
+
+    # ── 해시 계산 + zip 만들기 ──────────────────────────────────────
+    started = time.time()
+    entries: list[dict] = []
+    expected: dict[str, tuple[str, int]] = {}
+
+    for rel in files:
+        path = source / rel
+        size = path.stat().st_size
+        digest = sha256_file(path)
+        entries.append({"path": rel, "sha256": digest, "size": size})
+        expected[rel] = (digest, size)
+
+    out_dir.mkdir(parents=True, exist_ok=True)
+    zip_path = out_dir / ZIP_NAME
+    manifest_path = out_dir / MANIFEST_NAME
+
+    write_reproducible_zip(source, files, zip_path)
+
+    zip_size = zip_path.stat().st_size
+    zip_hash = sha256_file(zip_path)
+
+    if not args.no_verify:
+        problems = verify_zip(zip_path, expected)
+        if problems:
+            print("[오류] 만든 zip 이 manifest 와 맞지 않습니다:", file=sys.stderr)
+            for problem in problems[:20]:
+                print("   - " + problem, file=sys.stderr)
+            return 4
+        print("· zip 검증 통과 (파일별 sha256/크기 일치)")
+
+    # ── preserve / deleteRoots ─────────────────────────────────────
+    delete_roots = list(DEFAULT_DELETE_ROOTS) + split_csv(args.delete_roots)
+    top_dirs = sorted({rel.split("/")[0] for rel in files if "/" in rel})
+    for top in top_dirs:
+        if top.lower() in {d.lower() for d in DEFAULT_EXCLUDE_DIRS}:
+            continue
+        if top not in delete_roots:
+            delete_roots.append(top)
+
+    manifest = {
+        "version": version,
+        "displayName": args.name or "",
+        "generatedAt": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "builder": {"name": "pack-builder", "version": BUILDER_VERSION},
+        "archive": {"name": ZIP_NAME, "size": zip_size, "sha256": zip_hash},
+        "files": entries,
+        "preserve": preserve,
+        "deleteRoots": delete_roots,
+    }
+
+    manifest_text = json.dumps(manifest, ensure_ascii=False, indent=2, sort_keys=False)
+    manifest_path.write_text(manifest_text + "\n", encoding="utf-8")
+
+    # ── 결과 요약 ──────────────────────────────────────────────────
+    total_size = sum(e["size"] for e in entries)
+    print("")
+    print("─" * 58)
+    print(f"완료: {version}")
+    print(f"  file        : {len(entries)}개 · 원본 {human_size(total_size)}")
+    print(f"  pack.zip    : {human_size(zip_size)}  ({zip_path})")
+    print(f"  manifest    : {manifest_path}")
+    print(f"  zip sha256  : {zip_hash}")
+    print(f"  preserve    : {len(preserve)}개 패턴")
+    print(f"  deleteRoots : {', '.join(delete_roots)}")
+    print(f"  걸린 시간   : {time.time() - started:.1f}초")
+    print("─" * 58)
+
+    if zip_size > 2 * 1024**3:
+        print("[경고] pack.zip 이 2GB 를 넘습니다. GitHub Releases 는 파일 하나당 2GB 까지만 올라갑니다.", file=sys.stderr)
+
+    big = sorted(entries, key=lambda e: e["size"], reverse=True)[:3]
+    if big and big[0]["size"] > 100 * 1024**2:
+        print("[참고] 큰 파일: " + ", ".join(f"{e['path']} ({human_size(e['size'])})" for e in big))
+
+    print("\n다음 단계:")
+    print("   git add -A && git commit -m \"pack update\"")
+    print(f"   git tag {version} && git push origin {version}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
