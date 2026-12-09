@@ -14,6 +14,14 @@ public sealed class PackManifest
     [JsonPropertyName("generatedAt")]
     public string? GeneratedAt { get; set; }
 
+    /// <summary>이 팩이 쓰는 마인크래프트 버전 (예: "1.21.1").</summary>
+    [JsonPropertyName("minecraft")]
+    public string? Minecraft { get; set; }
+
+    /// <summary>이 팩이 쓰는 모드 로더 (예: neoforge 21.1.80).</summary>
+    [JsonPropertyName("loader")]
+    public PackLoader? Loader { get; set; }
+
     [JsonPropertyName("files")]
     public List<PackFileEntry> Files { get; set; } = new();
 
@@ -56,6 +64,32 @@ public sealed class PackManifest
                 throw new InvalidDataException($"manifest.json 에 같은 경로가 두 번 나옵니다: {rel}");
         }
         return map;
+    }
+}
+
+/// <summary>manifest.json 의 loader — {"type": "neoforge", "version": "21.1.80"}.</summary>
+public sealed class PackLoader
+{
+    [JsonPropertyName("type")]
+    public string Type { get; set; } = "";
+
+    [JsonPropertyName("version")]
+    public string Version { get; set; } = "";
+
+    /// <summary>"neoforge" / "forge" / "fabric" / "vanilla" 처럼 소문자로 정리한 종류.</summary>
+    [JsonIgnore]
+    public string NormalizedType
+    {
+        get
+        {
+            var value = (Type ?? "").Trim().ToLowerInvariant();
+            if (value.Length == 0 || value == "none") return "vanilla";
+            if (value.Contains("neoforge") || value == "neo") return "neoforge";
+            if (value.Contains("fabric")) return "fabric";
+            if (value.Contains("quilt")) return "quilt";
+            if (value.Contains("forge")) return "forge";
+            return value;
+        }
     }
 }
 

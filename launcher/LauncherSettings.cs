@@ -5,14 +5,13 @@ namespace PackPatcher;
 
 /// <summary>
 /// %LOCALAPPDATA%\RaksCreate\settings.json — 게임 실행에 쓰는 설정.
-/// (인스턴스 위치를 기억하는 %APPDATA%\PackPatcher\settings.json 과는 별개 파일입니다.)
 /// </summary>
 public sealed class LauncherSettings
 {
     /// <summary>게임에 줄 메모리(MB). 0 이하면 기본값(4096).</summary>
     public int RamMb { get; set; } = PatcherConfig.DefaultMemoryMb;
 
-    /// <summary>설정 창에서 메모리를 직접 정했는가. false 면 CurseForge 인스턴스의 allocatedMemory 를 쓴다.</summary>
+    /// <summary>설정 창에서 메모리를 직접 정했는가. (이제 게임 폴더 하나라 항상 설정 값를 쓴다.)</summary>
     public bool RamCustom { get; set; }
 
     /// <summary>게임 시작 시 서버에 자동 접속.</summary>

@@ -16,8 +16,22 @@ public static class AppPaths
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), FolderName);
 
     /// <summary>
-    /// %APPDATA%\RaksCreate — 앞으로 게임 데이터(인스턴스·로그 등)를 둘 곳.
+    /// %APPDATA%\RaksCreate — 게임 폴더(minecraft)를 두는 곳.
     /// </summary>
     public static string RoamingFolder =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), FolderName);
+
+    /// <summary>
+    /// %APPDATA%\RaksCreate\minecraft — 게임 작업 폴더.
+    /// versions·libraries·assets·mods·config·kubejs·saves 가 모두 이 안에 생긴다.
+    /// </summary>
+    public static string GameFolder => Path.Combine(RoamingFolder, "minecraft");
+
+    /// <summary>게임 폴더를 만들고 그 경로를 돌려준다.</summary>
+    public static string EnsureGameFolder()
+    {
+        var folder = GameFolder;
+        Directory.CreateDirectory(folder);
+        return folder;
+    }
 }

@@ -14,9 +14,6 @@ public static class PatcherConfig
     /// <summary>창 제목과 안내 문구에 쓰이는 서버 이름. 비워 두면 "모드팩"으로 표시됩니다.</summary>
     public const string ServerDisplayName = "Raks Create Server";
 
-    /// <summary>인스턴스 자동 찾기에 실패했을 때 안내에 쓰는 이름 (선택). 예: "MyServer"</summary>
-    public const string SuggestedInstanceName = "";
-
     /// <summary>공개 저장소면 비워 두세요. 비공개 저장소에서만 발급한 토큰을 넣습니다.</summary>
     public const string GithubToken = "";
 
@@ -45,7 +42,7 @@ public static class PatcherConfig
     /// <summary>백업을 몇 개 버전까지 남길지.</summary>
     public const int KeepBackupVersions = 2;
 
-    public const string UserAgent = "PackPatcher/1.2";
+    public const string UserAgent = "PackPatcher/1.3";
 
     public static string RepoUrl => $"https://github.com/{GithubOwner}/{GithubRepo}";
     public static string LatestExeUrl => $"{RepoUrl}/releases/latest/download/{CurrentExeName}";

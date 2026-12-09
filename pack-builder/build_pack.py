@@ -4,11 +4,15 @@
 build_pack.py — 모드팩 인스턴스 폴더를 GitHub Releases 에 올릴 두 파일로 만듭니다.
 
     dist/pack.zip       실제 모드팩 파일들 (정렬·고정 타임스탬프 → 같은 내용이면 같은 zip)
-    dist/manifest.json  버전, 파일별 sha256/크기, 보존(preserve) 패턴, 삭제 루트
+    dist/manifest.json  버전, 게임·로더 정보, 파일별 sha256/크기, 보존(preserve) 패턴, 삭제 루트
+
+게임·로더 정보는 ① CLI 인자(--minecraft/--loader/--loader-version) ② 원본 폴더의
+minecraftinstance.json(CurseForge 인스턴스) 순서로 정해집니다. 둘 다 없으면 오류로 알립니다.
 
 사용 예:
     python pack-builder/build_pack.py pack --version 1.1
     python pack-builder/build_pack.py "C:\\Users\\me\\curseforge\\minecraft\\Instances\\내서버" --version 1.2 --dry-run
+    python pack-builder/build_pack.py pack --version 1.3 --minecraft 1.21.1 --loader neoforge --loader-version 21.1.80
 
 파이썬 3.9+ 만 있으면 되고, 추가 패키지는 필요 없습니다.
 """
@@ -34,7 +38,7 @@ for _stream in (sys.stdout, sys.stderr):
     except Exception:
         pass
 
-BUILDER_VERSION = "1.0.0"
+BUILDER_VERSION = "1.1.0"
 ZIP_NAME = "pack.zip"
 MANIFEST_NAME = "manifest.json"
 FIXED_ZIP_TIME = (1980, 1, 1, 0, 0, 0)
@@ -282,6 +286,9 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--preserve", default="", help="추가로 보존할 패턴, 쉼표 구분 (예: \"config/jei/**,shaderpacks/**\")")
     parser.add_argument("--preserve-only", default="", help="기본 보존 목록을 쓰지 않고 이 패턴들만 보존 (쉼표 구분)")
     parser.add_argument("--delete-roots", default="", help="추가로 정리 허용할 최상위 폴더, 쉼표 구분")
+    parser.add_argument("--minecraft", default=None, help="마인크래프트 버전 (예: 1.21.1). 없으면 minecraftinstance.json 에서 읽음")
+    parser.add_argument("--loader", default=None, help="모드 로더 종류: neoforge / forge / fabric / vanilla")
+    parser.add_argument("--loader-version", default=None, help="모드 로더 버전 (예: 21.1.80)")
     parser.add_argument("--ignore-file", default=None, help=".packignore 경로 (기본: <source>/.packignore)")
     parser.add_argument("--include-user-data", action="store_true", help="saves/logs 같은 유저 데이터까지 전부 포함 (테스트용, 위험)")
     parser.add_argument("--dry-run", action="store_true", help="zip/manifest 를 만들지 않고 목록만 확인")
@@ -292,6 +299,147 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
 
 def split_csv(text: str) -> list[str]:
     return [part.strip() for part in text.split(",") if part.strip()]
+
+
+# ── 게임·로더 정보 (minecraftinstance.json / CLI 인자) ─────────────────
+LOADER_ALIASES = {
+    "": "vanilla",
+    "none": "vanilla",
+    "vanilla": "vanilla",
+    "neo": "neoforge",
+    "neoforge": "neoforge",
+    "forge": "forge",
+    "fabric": "fabric",
+    "fabric-loader": "fabric",
+    "quilt": "quilt",
+}
+
+
+def normalize_loader(value: str | None) -> str:
+    text = (value or "").strip().lower()
+    if text in LOADER_ALIASES:
+        return LOADER_ALIASES[text]
+    if "neoforge" in text or "neo-forge" in text:
+        return "neoforge"
+    if "fabric" in text:
+        return "fabric"
+    if "quilt" in text:
+        return "quilt"
+    if "forge" in text:
+        return "forge"
+    return text
+
+
+def _text(value) -> str:
+    if isinstance(value, str):
+        return value.strip()
+    if isinstance(value, (int, float)):
+        return str(value)
+    return ""
+
+
+def _get(obj, *names) -> str:
+    if not isinstance(obj, dict):
+        return ""
+    for name in names:
+        if name in obj:
+            text = _text(obj[name])
+            if text:
+                return text
+    return ""
+
+
+def read_instance_info(source: Path) -> dict:
+    """원본 폴더의 minecraftinstance.json(CurseForge 인스턴스)에서 게임·로더 정보를 읽는다."""
+    path = source / "minecraftinstance.json"
+    if not path.is_file():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8", errors="replace"))
+    except Exception as exc:  # noqa: BLE001 - 어떤 오류든 "못 읽었다"로 처리
+        print(f"· 경고: minecraftinstance.json 을 읽지 못했습니다 ({exc})")
+        return {}
+    if not isinstance(data, dict):
+        return {}
+
+    minecraft = _get(data, "gameVersion", "mcVersion") or _get(data.get("installedModpack"), "gameVersion")
+    base = data.get("baseModLoader")
+    name = _get(base, "name")
+    forge_version = _get(base, "forgeVersion")
+    version = _get(base, "version")
+    maven = _get(base, "mavenVersion")
+
+    loader_type = ""
+    if name:
+        loader_type = normalize_loader(name.split("-")[0])
+    if not loader_type and maven:
+        loader_type = normalize_loader(maven.split(":")[1] if maven.count(":") >= 2 else maven)
+    if not loader_type:
+        loader_type = "vanilla"
+
+    loader_version = ""
+    if loader_type != "vanilla":
+        if version:
+            loader_version = version
+        elif forge_version:
+            loader_version = forge_version
+        elif maven:
+            loader_version = maven.split(":")[-1]
+        elif name:
+            removed = name
+            for prefix in ("neoforge-", "neo-forge-", "fabric-loader-", "fabric-", "quilt-", "forge-"):
+                if removed.lower().startswith(prefix):
+                    removed = removed[len(prefix):]
+                    break
+            loader_version = removed
+
+    return {
+        "minecraft": minecraft,
+        "loaderType": loader_type,
+        "loaderVersion": loader_version,
+        "source": "minecraftinstance.json",
+    }
+
+
+def resolve_game_info(source: Path, args: argparse.Namespace) -> dict:
+    """CLI 인자 → minecraftinstance.json 순서로 게임·로더 정보를 정한다."""
+    detected = read_instance_info(source)
+
+    minecraft = (args.minecraft or "").strip() or detected.get("minecraft", "")
+
+    cli_loader = (args.loader or "").strip()
+    if cli_loader:
+        loader_type = normalize_loader(cli_loader)
+    else:
+        loader_type = detected.get("loaderType", "") or "vanilla"
+
+    loader_version = (args.loader_version or "").strip()
+    if not loader_version and loader_type == detected.get("loaderType"):
+        loader_version = detected.get("loaderVersion", "")
+
+    problems: list[str] = []
+    if not minecraft:
+        problems.append("· 마인크래프트 버전을 찾지 못했습니다.")
+    if loader_type != "vanilla" and not loader_version:
+        problems.append(f"· {loader_type} 버전을 찾지 못했습니다.")
+
+    if problems:
+        print("", file=sys.stderr)
+        print("[오류] 게임 버전 정보가 없습니다.", file=sys.stderr)
+        for line in problems:
+            print("   " + line, file=sys.stderr)
+        print("", file=sys.stderr)
+        print("   원본 폴더에 minecraftinstance.json(CurseForge 인스턴스)이 있으면 자동으로 읽습니다.", file=sys.stderr)
+        print("   아니면 아래처럼 직접 지정해 주세요:", file=sys.stderr)
+        print("     --minecraft 1.21.1 --loader neoforge --loader-version 21.1.80", file=sys.stderr)
+        print("   (모드 로더가 없는 바닐라 팩이면 --loader vanilla)", file=sys.stderr)
+        raise SystemExit(2)
+
+    return {
+        "minecraft": minecraft,
+        "loader_type": loader_type,
+        "loader_version": "" if loader_type == "vanilla" else loader_version,
+    }
 
 
 def human_size(size: int) -> str:
@@ -330,6 +478,13 @@ def main(argv: list[str]) -> int:
 
     print(f"· 원본: {source}")
     print(f"· 버전: {version}")
+
+    game_info = resolve_game_info(source, args)
+    if game_info["loader_type"] == "vanilla":
+        print(f"· 게임: 마인크래프트 {game_info['minecraft']} (모드 로더 없음)")
+    else:
+        print(f"· 게임: 마인크래프트 {game_info['minecraft']} / "
+              f"{game_info['loader_type']} {game_info['loader_version']}")
 
     files, skipped = collect_files(source, exclude_dirs, exclude_patterns)
     if not files:
@@ -407,6 +562,8 @@ def main(argv: list[str]) -> int:
         "version": version,
         "displayName": args.name or "",
         "generatedAt": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "minecraft": game_info["minecraft"],
+        "loader": {"type": game_info["loader_type"], "version": game_info["loader_version"]},
         "builder": {"name": "pack-builder", "version": BUILDER_VERSION},
         "archive": {"name": ZIP_NAME, "size": zip_size, "sha256": zip_hash},
         "files": entries,
@@ -422,6 +579,9 @@ def main(argv: list[str]) -> int:
     print("")
     print("─" * 58)
     print(f"완료: {version}")
+    print(f"  게임        : 마인크래프트 {game_info['minecraft']}"
+          + ("" if game_info["loader_type"] == "vanilla"
+             else f" / {game_info['loader_type']} {game_info['loader_version']}"))
     print(f"  file        : {len(entries)}개 · 원본 {human_size(total_size)}")
     print(f"  pack.zip    : {human_size(zip_size)}  ({zip_path})")
     print(f"  manifest    : {manifest_path}")

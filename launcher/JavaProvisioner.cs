@@ -19,8 +19,7 @@ public static class JavaProvisioner
 
     /// <summary>게임 실행에 쓸 javaw.exe 경로를 돌려준다. 없으면 Adoptium 에서 받아 설치한다.</summary>
     public static async Task<string> EnsureAsync(
-        string installDir,
-        InstanceInfo info,
+        string gameDir,
         LauncherSettings settings,
         int requiredMajor,
         Action<string> log,
@@ -58,8 +57,8 @@ public static class JavaProvisioner
             }
         }
 
-        // 3) 이 PC 에 이미 있는 자바들 (CurseForge 가 받아 둔 런타임 포함)
-        foreach (var (exe, label) in ExistingCandidates(installDir))
+        // 3) 이 PC 에 이미 있는 자바들 (게임 폴더·마인크래프트 런타임 포함)
+        foreach (var (exe, label) in ExistingCandidates(gameDir))
         {
             var major = GetMajorVersion(exe);
             if (major is null || major >= requiredMajor)
@@ -131,13 +130,32 @@ public static class JavaProvisioner
         return null;
     }
 
+    /// <summary>자바 실행 파일을 콘솔용(java.exe)으로 바꾼다. 로더 설치기는 출력을 읽어야 해서 콘솔용이 좋다.</summary>
+    public static string ToConsoleJava(string javaExe)
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(javaExe)) return javaExe;
+            if (!javaExe.EndsWith("javaw.exe", StringComparison.OrdinalIgnoreCase)) return javaExe;
+            var console = Path.Combine(Path.GetDirectoryName(javaExe) ?? "", "java.exe");
+            return File.Exists(console) ? console : javaExe;
+        }
+        catch (Exception)
+        {
+            return javaExe;
+        }
+    }
+
     /// <summary>이 PC 에 이미 있는 자바 실행 파일들 (우선순위 순).</summary>
-    public static IEnumerable<(string Exe, string Label)> ExistingCandidates(string installDir)
+    public static IEnumerable<(string Exe, string Label)> ExistingCandidates(string gameDir)
     {
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        foreach (var exe in FindJavaw(Path.Combine(installDir, "runtime"), "CurseForge 런타임", 3))
-            if (seen.Add(exe)) yield return (exe, "CurseForge 런타임");
+        foreach (var exe in FindJavaw(Path.Combine(gameDir, "runtime"), "게임 폴더 자바", 3))
+            if (seen.Add(exe)) yield return (exe, "게임 폴더 자바");
+
+        foreach (var exe in FindJavaw(RuntimeRoot, "런처가 받은 자바", 3))
+            if (seen.Add(exe)) yield return (exe, "런처가 받은 자바");
 
         var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
         if (!string.IsNullOrEmpty(appData))

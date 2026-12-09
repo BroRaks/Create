@@ -1,8 +1,8 @@
-# PackPatcher — 모드팩 원클릭 패치 키트
+# PackPatcher — 모드팩 원클릭 런처/패처 키트
 
-친구가 **`PackPatcher.exe` 하나만 받아서 [패치하기] 한 번 누르면**
-GitHub Releases 에 올려 둔 최신 모드팩(`mods` · `config` · `kubejs` · `resourcepacks` …)이
-CurseForge 인스턴스에 자동으로 맞춰지는 키트입니다.
+친구가 **`PackPatcher.exe` 하나만 받아서 [게임 시작] 한 번 누르면** 끝나는 런처입니다.
+이 런처가 자기 폴더에 **마인크래프트·NeoForge·자바를 직접 설치**하고, 그 폴더에 모드팩(`mods` · `config` · `kubejs` · `resourcepacks` …)을 패치한 뒤 게임을 실행합니다.
+**친구 PC에 CurseForge 를 설치할 필요가 없습니다.**
 
 ```
 [내 PC]  pack/ 폴더에 모드팩 넣고  git tag 1.1  push
@@ -10,11 +10,11 @@ CurseForge 인스턴스에 자동으로 맞춰지는 키트입니다.
    ▼  GitHub Actions 가 자동으로 (2~4분)
 Release:  pack.zip  +  manifest.json  +  PackPatcher.exe
    │
-   ▼  친구 PC 에서 PackPatcher.exe 실행 → [패치하기]
-CurseForge 인스턴스에 바뀐 파일만 덮어쓰기 (세이브·설정·미니맵은 그대로)
+   ▼  친구 PC 에서 PackPatcher.exe 실행 → [게임 시작]
+게임 파일 설치(첫 1회, 약 1GB) → 패치 → 게임 실행 (세이브·설정·미니맵은 그대로)
 ```
 
-바뀌기 전 파일은 `_patcher_backup` 폴더에 자동 백업되고, 최근 2개 버전만 남깁니다.
+게임은 `%APPDATA%\RaksCreate\minecraft` 에 설치되고, 바뀌기 전 파일은 `_patcher_backup` 폴더에 자동 백업됩니다(최근 2개 버전).
 
 ---
 
@@ -22,7 +22,7 @@ CurseForge 인스턴스에 바뀐 파일만 덮어쓰기 (세이브·설정·미
 
 | 경로 | 역할 |
 |---|---|
-| `launcher/` | Windows 패처 앱 (C# .NET 8, WinForms, 한국어 UI) |
+| `launcher/` | Windows 런처 앱 (C# .NET 8, WinForms, 한국어 UI) — 게임 설치·패치·실행 |
 | `launcher/PatcherConfig.cs` | **형락님이 고칠 곳 — GitHub 아이디/저장소 이름, 서버 주소** |
 | `pack-builder/build_pack.py` | 모드팩 폴더 → `pack.zip` + `manifest.json` 만드는 도구 (파이썬, 추가 설치 없음) |
 | `.github/workflows/release.yml` | 태그를 밀면 릴리즈까지 자동으로 만드는 GitHub Actions 설정 |
@@ -73,6 +73,14 @@ launcher-kit\pack\                                        ← 여기로 복사
 ```
 
 `mods`, `config`, `kubejs`, `resourcepacks`, `shaderpacks`, `defaultconfigs` … 전부 넣으세요.
+
+**게임·로더 버전**은 `pack\minecraftinstance.json`(CurseForge 인스턴스 파일)에서 자동으로 읽습니다.
+지금은 마인크래프트 `1.21.1` / NeoForge `21.1.80` 으로 적혀 있습니다.
+다른 버전으로 바꿀 때는 그 파일을 고치거나 빌더에 직접 넘기면 됩니다.
+
+```powershell
+python pack-builder\build_pack.py pack --version 1.4 --minecraft 1.21.1 --loader neoforge --loader-version 21.1.80
+```
 
 **아래는 넣지 않아도 됩니다** (자동으로 빠집니다):
 `saves`, `screenshots`, `logs`, `crash-reports`, `journeymap`, `XaeroWorldMap`, `XaeroWaypoints`,
@@ -128,17 +136,18 @@ https://github.com/BroRaks/Create/releases/latest/download/PackPatcher.exe
 1. 위 링크에서 `PackPatcher.exe` 를 받습니다. (대략 30~60MB, 설치 과정 없음)
 2. 처음 실행하면 Windows 가 "PC를 보호했습니다" 경고를 띄울 수 있습니다 →
    **[추가 정보] → [실행]** 을 누르면 됩니다. (서명 안 된 프로그램이라 뜨는 안내입니다)
-3. 창 위쪽에 내 CurseForge 인스턴스가 자동으로 잡힙니다. 여러 개면 목록에서 고르세요.
-4. **[게임 시작]** → 버전 확인 → (필요하면) 패치 → 마이크로소프트 로그인 → 게임 실행까지 한 번에 됩니다.
-   - 첫 실행 때만 **앱 안에 뜨는 마이크로소프트 로그인 창**에서 로그인합니다(브라우저 안 열림). 다음부터는 자동 로그인.
-   - 자바가 없으면 자동으로 내려받습니다(약 40~60MB, 관리자 권한 불필요).
-   - 서버(`182.211.20.81:25565`)에 자동 접속합니다. [설정]에서 끄거나 주소를 바꿀 수 있습니다.
-5. 게임이 켜져 있는 동안 패처 창은 숨겨지고, 게임을 끄면 다시 나타나 새 버전을 확인합니다.
+3. **[게임 시작]** 한 번이면 끝납니다.
+   - 첫 실행: 게임 파일(마인크래프트 1.21.1 + NeoForge + 자바)을 이 런처가 직접 내려받습니다.
+     **약 1GB · 인터넷 속도에 따라 5~10분** 걸리고, 두 번째부터는 바로 실행됩니다.
+   - 패치: 최신 모드팩(`mods` · `config` · `kubejs` …)을 게임 폴더에 맞춥니다.
+   - 로그인: 첫 때만 **앱 안에 뜨는 마이크로소프트 로그인 창**에서 로그인합니다(브라우저 안 열림). 다음부터는 자동 로그인.
+   - 서버(`182.211.20.81:25565`)에 자동 접속합니다. [설정]에서 고거나 주소를 바꿀 수 있습니다.
+4. 게임이 켜져 있는 동안 런처 창은 숨겨지고, 게임을 끄면 다시 나타나 새 버전을 확인합니다.
 
 - 패치만 하고 싶으면 **[패치하기]** 를 따로 누르면 됩니다(게임은 실행하지 않습니다).
-- 예전처럼 CurseForge 로 실행하고 싶으면 **[CurseForge 열기]** 를 쓰세요.
+- 게임 폴더를 직접 보고 싶으면 **[게임 폴더 열기]** 를 쓰세요.
 
-### 패처가 저장하는 것 (전부 내 PC 안)
+### 런처가 저장하는 것 (전부 내 PC 안)
 
 | 경로 | 내용 |
 |---|---|
@@ -146,7 +155,7 @@ https://github.com/BroRaks/Create/releases/latest/download/PackPatcher.exe
 | `%LOCALAPPDATA%\RaksCreate\settings.json` | 메모리·자동 접속·창 숨김·자바 경로 |
 | `%LOCALAPPDATA%\RaksCreate\runtime\java-21\` | 자동으로 받은 자바 |
 | `%LOCALAPPDATA%\RaksCreate\webview2\` | 로그인 창(WebView2) 캐시 |
-| `%APPDATA%\PackPatcher\settings.json` | 마지막으로 고른 인스턴스 폴더 |
+| `%APPDATA%\RaksCreate\minecraft\` | **게임 폴더** — versions·libraries·assets·mods·config·kubejs·saves |
 
 로그아웃은 창의 **[로그아웃]** 버튼(msauth.json 삭제)으로 합니다.
 
@@ -172,13 +181,17 @@ git push origin main --follow-tags
 
 | 증상 | 원인 / 해결 |
 |---|---|
-| "커스포지 인스턴스를 찾지 못했습니다" | 인스턴스가 기본 경로에 없음 → **[다른 폴더…]** 로 `...\Instances\<이름>` 직접 선택 |
+| "게임 파일을 내려받지 못했습니다" | 인터넷·방화벽 확인. 다시 [게임 시작]을 누르면 받은 파일은 건너뛰고 이어 받습니다 |
+| "처음 실행인데 첫 다운로드가 너무 느려요" | 첫 회는 게임 본체 약 1GB 를 받습니다. 이후에는 바뀐 모드팩 파일만 받습니다 |
+| "디스크 공간이 부족합니다" | 게임 폴더가 있는 드라이브에 2GB 이상 빈 공간 필요 |
+| "이 팩은 게임 버전 정보가 없습니다" | manifest 에 `minecraft`/`loader` 가 없음 → 빌더를 다시 돌리거나 `--minecraft` 로 지정 |
+| "NeoForge 설치에 실패했습니다" | 로더 버전이 그 마인크래프트 버전에 없는 경우가 많습니다. `https://maven.neoforged.net` 에서 확인 |
 | 다운로드가 안 됨 / "GitHub 에 접속하지 못했어요" | 인터넷·방화벽·VPN 확인. 사내망이면 api.github.com 이 막혀 있을 수 있음 |
 | "저장소를 찾을 수 없어요" | `PatcherConfig.cs` 의 아이디/저장소 이름 오타, 또는 저장소가 Private |
 | "manifest.json 파일이 없어요" | Actions 빌드가 실패함 → 저장소 **Actions** 탭에서 빨간 로그 확인 |
 | "GitHub 가 요청을 거절했어요(403)" | 호출 제한(1시간 60회)에 걸림 → 잠시 후 다시 |
 | 패치 중 "파일이 손상됐어요(sha256 불일치)" | 다운로드가 끊김 → 다시 [패치하기] |
-| 패치 후 게임이 크래시 | `인스턴스\_patcher_backup\<이전버전>\` 안의 파일을 원래 위치로 덮어쓰면 되돌아갑니다 |
+| 패치 후 게임이 크래시 | `%APPDATA%\RaksCreate\minecraft\_patcher_backup\<이전버전>\` 안의 파일을 원래 위치로 덮어쓰면 되돌아갑니다 |
 | "직접 고친 파일 N개를 덮어씁니다" 경고 | 정상 동작입니다. 그 파일도 백업해 두고 덮어씁니다 |
 | exe 가 너무 크다 | .NET 런타임까지 포함한 단일 파일이라 그렇습니다(친구 PC에 .NET 설치 불필요) |
 
@@ -199,7 +212,7 @@ KubeJS 는 서버에 접속한다고 `client_scripts`·`startup_scripts` 가 자
 - `manifest.json` 에 적힌 **상대경로 밖으로는 절대 쓰지 않습니다**
   (`..`, 절대경로, 드라이브 문자, 예약된 이름 전부 차단).
 - 압축파일의 **sha256 을 먼저 검증**하고, 파일별로도 다시 검증합니다.
-  검증에 실패하면 **인스턴스를 건드리기 전에 중단**합니다.
+  검증에 실패하면 **게임 폴더를 건드리기 전에 중단**합니다.
 - `preserve` 패턴(`options.txt`, `saves/**`, `config/*-client.toml` …)에 걸리는 파일은
   **덮어쓰지도, 지우지도 않습니다.**
 - 지우는 것은 **이전에 이 패처가 설치한 파일 중 새 버전에서 빠진 것**뿐이고,
@@ -213,6 +226,9 @@ KubeJS 는 서버에 접속한다고 `client_scripts`·`startup_scripts` 가 자
 **보존/삭제 규칙** — 기본값은 `pack-builder/build_pack.py` 위쪽 상수에 있습니다.
 
 ```powershell
+# 게임·로더 버전을 직접 지정 (minecraftinstance.json 이 없을 때)
+python pack-builder\build_pack.py pack --version 1.2 --minecraft 1.21.1 --loader neoforge --loader-version 21.1.80
+
 # 특정 설정 파일도 유저 것을 유지하고 싶을 때 (추가)
 python pack-builder\build_pack.py pack --version 1.2 --preserve "config/jei/**,config/embeddium-options.json"
 
@@ -256,12 +272,17 @@ dotnet publish launcher\PackPatcher.csproj -c Release -r win-x64 --self-containe
 {
   "version": "1.1",
   "generatedAt": "2026-12-09T13:19:32Z",
+  "minecraft": "1.21.1",
+  "loader": { "type": "neoforge", "version": "21.1.80" },
   "archive": { "name": "pack.zip", "size": 921, "sha256": "…" },
   "files": [ { "path": "mods/a.jar", "sha256": "…", "size": 12 } ],
   "preserve": ["options.txt", "saves/**", "config/*-client.toml", "…"],
   "deleteRoots": ["mods", "config", "kubejs", "resourcepacks", "shaderpacks"]
 }
 ```
+
+`minecraft`·`loader` 는 런처가 "어떤 게임/로더를 설치할지" 정하는 값입니다.
+(`loader.type` 은 `neoforge` / `forge` / `fabric` / `vanilla`. 런처가 자동 설치하는 것은 지금 `neoforge` 와 `vanilla` 입니다.)
 
 이 파일 하나로 패처가 "무엇을 받고, 무엇을 그대로 두고, 무엇을 지울지"를 판단합니다.
 `pack.zip` 은 같은 내용이면 항상 바이트가 같게(정렬 + 고정 타임스탬프) 만들어집니다.

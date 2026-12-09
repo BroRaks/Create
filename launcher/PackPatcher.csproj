@@ -12,8 +12,8 @@
     <RootNamespace>PackPatcher</RootNamespace>
     <Product>PackPatcher</Product>
     <AssemblyTitle>모드팩 원클릭 패처</AssemblyTitle>
-    <Version>1.2.3</Version>
-    <FileVersion>1.2.3.0</FileVersion>
+    <Version>1.3.0</Version>
+    <FileVersion>1.3.0.0</FileVersion>
     <ApplicationManifest>app.manifest</ApplicationManifest>
 
     <!-- 단일 파일 게시에서 WebView2 네이티브 로더(WebView2Loader.dll)를 함께 풀어 준다. -->
@@ -29,6 +29,9 @@
   <ItemGroup>
     <!-- 마인크래프트 실행(버전 JSON·클래스패스·natives·에셋·JVM 인자) -->
     <PackageReference Include="CmlLib.Core" Version="4.1.0" />
+
+    <!-- NeoForge 자동 설치(설치기 내려받기 → 라이브러리 설치 → 후처리 실행) -->
+    <PackageReference Include="CmlLib.Core.Installer.NeoForge" Version="4.0.1" />
 
     <!-- 앱 안에 뜨는 마이크로소프트 로그인 창(엣지 엔진) -->
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4370.26" />

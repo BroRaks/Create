@@ -12,18 +12,18 @@ public sealed class SettingsForm : Form
     private readonly TextBox _javaPath = new();
     private readonly Button _btnJavaBrowse = new();
     private readonly Button _btnJavaAuto = new();
+    private readonly TextBox _gameFolder = new();
+    private readonly Button _btnOpenGameFolder = new();
     private readonly Button _btnSave = new();
     private readonly Button _btnCancel = new();
 
     private readonly LauncherSettings _settings;
-    private readonly int _suggestedRamMb;
 
     public LauncherSettings Result => _settings;
 
-    public SettingsForm(LauncherSettings current, int suggestedRamMb = 0)
+    public SettingsForm(LauncherSettings current)
     {
         _settings = current;
-        _suggestedRamMb = suggestedRamMb;
         InitializeUi();
         LoadValues();
     }
@@ -33,7 +33,7 @@ public sealed class SettingsForm : Form
         SuspendLayout();
 
         Text = "설정";
-        ClientSize = new Size(470, 352);
+        ClientSize = new Size(470, 438);
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
         MinimizeBox = false;
@@ -56,9 +56,7 @@ public sealed class SettingsForm : Form
         _ram.TickFrequency = 512;
         _ram.SmallChange = 512;
         _ram.LargeChange = 1024;
-        var initialRam = _settings.RamCustom || _suggestedRamMb < 1024
-            ? _settings.EffectiveRamMb
-            : _suggestedRamMb;
+        var initialRam = _settings.EffectiveRamMb;
         _ram.Value = Math.Clamp(Nearest(initialRam, 512), _ram.Minimum, _ram.Maximum);
         _ram.ValueChanged += (_, _) => _ramValue.Text = $"{_ram.Value:N0} MB";
 
@@ -118,15 +116,33 @@ public sealed class SettingsForm : Form
         _btnJavaAuto.Size = new Size(50, 26);
         _btnJavaAuto.Click += (_, _) => _javaPath.Text = "";
 
+        var folderTitle = new Label
+        {
+            Text = "게임 폴더 (모드팩 패치와 게임 파일이 이 안에 설치됩니다)",
+            Location = new Point(20, 276),
+            Size = new Size(430, 20)
+        };
+
+        _gameFolder.ReadOnly = true;
+        _gameFolder.BackColor = Color.FromArgb(244, 245, 248);
+        _gameFolder.Location = new Point(20, 300);
+        _gameFolder.Size = new Size(340, 24);
+        _gameFolder.Text = GameFiles.GameDir;
+
+        _btnOpenGameFolder.Text = "열기";
+        _btnOpenGameFolder.Location = new Point(366, 299);
+        _btnOpenGameFolder.Size = new Size(84, 26);
+        _btnOpenGameFolder.Click += BtnOpenGameFolder_Click;
+
         _btnSave.Text = "저장";
         _btnSave.Font = new Font("Malgun Gothic", 9.5F, FontStyle.Bold);
-        _btnSave.Location = new Point(250, 296);
+        _btnSave.Location = new Point(250, 382);
         _btnSave.Size = new Size(96, 36);
         _btnSave.DialogResult = DialogResult.None;
         _btnSave.Click += BtnSave_Click;
 
         _btnCancel.Text = "취소";
-        _btnCancel.Location = new Point(354, 296);
+        _btnCancel.Location = new Point(354, 382);
         _btnCancel.Size = new Size(96, 36);
         _btnCancel.DialogResult = DialogResult.Cancel;
 
@@ -143,6 +159,9 @@ public sealed class SettingsForm : Form
         Controls.Add(_javaPath);
         Controls.Add(_btnJavaBrowse);
         Controls.Add(_btnJavaAuto);
+        Controls.Add(folderTitle);
+        Controls.Add(_gameFolder);
+        Controls.Add(_btnOpenGameFolder);
         Controls.Add(_btnSave);
         Controls.Add(_btnCancel);
 
@@ -178,6 +197,21 @@ public sealed class SettingsForm : Form
             dialog.InitialDirectory = _javaPath.Text;
         if (dialog.ShowDialog(this) != DialogResult.OK) return;
         _javaPath.Text = dialog.FileName;
+    }
+
+    private void BtnOpenGameFolder_Click(object? sender, EventArgs e)
+    {
+        try
+        {
+            var dir = GameFiles.GameDir;
+            Directory.CreateDirectory(dir);
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", $"\"{dir}\"") { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, "폴더를 열지 못했습니다.\n" + ex.Message, "설정",
+                MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
     }
 
     private void BtnSave_Click(object? sender, EventArgs e)

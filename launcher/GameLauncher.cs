@@ -3,113 +3,122 @@ using CmlLib.Core;
 using CmlLib.Core.Auth;
 using CmlLib.Core.Installers;
 using CmlLib.Core.ProcessBuilder;
-using CmlLib.Core.Version;
 
 namespace PackPatcher;
+
+/// <summary>설치 단계 진행 상황 (상태 줄·상세 줄·진행률). Percent 가 -1 이면 그대로 둔다.</summary>
+public sealed record InstallStage(string Stage, string Detail, int Percent);
 
 /// <summary>게임 실행 준비가 끝난 상태.</summary>
 public sealed class GameLaunchContext
 {
-    public required string InstanceDir { get; init; }
-    public required string InstallDir { get; init; }
+    public required string GameDir { get; init; }
     public required string VersionName { get; init; }
     public required int MemoryMb { get; init; }
     public required string JavaPath { get; init; }
-    public required InstanceInfo Info { get; init; }
-    public required InstanceMinecraftPath Path { get; init; }
+    public required MinecraftPath Path { get; init; }
     public required MinecraftLauncher Launcher { get; init; }
 }
 
 /// <summary>
-/// CmlLib.Core 을 써서 모드가 붙은 마인크래프트를 직접 실행한다.
-/// (CurseForge 앱을 거치지 않는다.)
+/// CmlLib.Core 을 써서 게임 파일을 런처 폴더에 직접 설치하고, 모드가 붙은 마인크래프트를 실행한다.
+/// (CurseForge 나 다른 런처를 거치지 않는다.)
 /// </summary>
 public static class GameLauncher
 {
-    /// <summary>인스턴스·공용 파일·버전·자바를 확인한다. (파일 다운로드는 하지 않는다)</summary>
+    /// <summary>
+    /// 게임 폴더를 확인하고, 없으면 바닐라·자바·모드 로더를 설치한 뒤 실행 준비를 마친다.
+    /// 처음 실행이면 수백 MB 를 내려받는다.
+    /// </summary>
     public static async Task<GameLaunchContext> PrepareAsync(
-        string instanceDir,
+        PackManifest manifest,
         LauncherSettings settings,
         Action<string> log,
-        IProgress<long> javaProgress,
+        IProgress<InstallStage>? progress,
         CancellationToken ct)
     {
-        var info = InstanceInfo.Load(instanceDir);
-        log("인스턴스: " + (string.IsNullOrWhiteSpace(info.Name) ? Path.GetFileName(instanceDir) : info.Name));
-        if (!string.IsNullOrWhiteSpace(info.McVersion))
-            log($"마인크래프트 {info.McVersion} / 로더 {info.LoaderName ?? "-"}");
-
-        var installDir = CurseForgeInstall.FindInstallDir(instanceDir);
-        log("공용 파일 폴더: " + installDir);
-
-        var versionName = CurseForgeInstall.ResolveVersionName(installDir, info, log);
-        log("실행 버전: " + versionName);
-
-        var path = new InstanceMinecraftPath(instanceDir, installDir);
-        var parameters = MinecraftLauncherParameters.CreateDefault(path);
-
-        // 자바는 우리가 따로 찾거나(없으면 Adoptium 에서) 받아서 넘겨 준다.
-        // CmlLib 의 자바 추출기를 그대로 두면 Install\runtime 에 자바를 또 받아 오므로(100MB+) 뺀다.
-        try
-        {
-            var javaExtractor = parameters.FileExtractors?.OfType<CmlLib.Core.FileExtractors.JavaFileExtractor>().FirstOrDefault();
-            if (javaExtractor != null) parameters.FileExtractors!.Remove(javaExtractor);
-        }
-        catch (Exception)
-        {
-            // 추출기를 못 빼도 실행에는 지장이 없다.
-        }
-
-        var launcher = new MinecraftLauncher(parameters);
-
-        IVersion version;
-        try
-        {
-            version = await launcher.GetVersionAsync(versionName, ct);
-        }
-        catch (Exception ex)
+        var mcVersion = (manifest.Minecraft ?? "").Trim();
+        if (mcVersion.Length == 0)
         {
             throw new GameLaunchException(
-                $"버전 파일({versionName}.json)을 읽지 못했습니다.\n\n" +
-                "CurseForge 앱에서 이 인스턴스를 한 번 실행해 게임 파일을 받은 뒤 다시 시도해 주세요.",
-                ex);
+                "이 팩은 게임 버전 정보가 없습니다.\n\n" +
+                "빌더를 새로 돌려 manifest.json 에 \"minecraft\" 와 \"loader\" 를 넣어 주세요.\n" +
+                "예: python pack-builder/build_pack.py pack --version 1.4 --minecraft 1.21.1 " +
+                "--loader neoforge --loader-version 21.1.80");
         }
 
-        var requiredJava = GuessJavaMajor(info.McVersion);
-        if (version.JavaVersion?.MajorVersion is { } majorText &&
-            int.TryParse(majorText, out var required) && required > 0)
-            requiredJava = required;
+        var loader = manifest.Loader;
+        var loaderType = loader?.NormalizedType ?? "vanilla";
+        var loaderVersion = (loader?.Version ?? "").Trim();
+
+        var gameDir = GameFiles.EnsureGameFolder();
+        log("게임 폴더: " + gameDir);
+        log(loaderType == "vanilla"
+            ? $"마인크래프트 {mcVersion} (모드 로더 없음)"
+            : $"마인크래프트 {mcVersion} / {loaderType} {loaderVersion}");
+
+        var path = GameFiles.CreatePath();
+        var launcher = GameFiles.CreateLauncher(path);
+
+        var firstRun = !GameFiles.IsVanillaInstalled(path, mcVersion);
+        if (firstRun)
+        {
+            GameFiles.EnsureFreeSpace();
+            log("처음 실행이라 게임 파일을 설치합니다 (약 1GB, 인터넷 속도에 따라 5~10분).");
+        }
+
+        var fileProgress = new Progress<InstallerProgressChangedEventArgs>(p =>
+        {
+            if (p.TotalTasks <= 0) return;
+            var percent = (int)(p.ProgressedTasks * 100L / p.TotalTasks);
+            progress?.Report(new InstallStage(
+                firstRun ? $"게임 파일 설치 중… {p.ProgressedTasks}/{p.TotalTasks}" : $"게임 파일 확인 중… {p.ProgressedTasks}/{p.TotalTasks}",
+                p.Name ?? "",
+                Math.Clamp(percent, 0, 100)));
+        });
+
+        var byteProgress = new Progress<ByteProgress>(b =>
+        {
+            if (b.TotalBytes <= 0) return;
+            progress?.Report(new InstallStage(
+                firstRun ? "게임 파일 설치 중…" : "게임 파일 확인 중…",
+                $"{PatchRunner.FormatBytes(b.ProgressedBytes)} / {PatchRunner.FormatBytes(b.TotalBytes)} ({b.ToRatio() * 100:0}%)",
+                -1));
+        });
+
+        progress?.Report(new InstallStage(
+            firstRun ? "게임 파일 설치 중…" : "게임 파일 확인 중…",
+            firstRun ? "처음 한 번만 받으면 됩니다" : "",
+            0));
+
+        var vanilla = await GameFiles.InstallVanillaAsync(launcher, mcVersion, log, fileProgress, byteProgress, ct);
+        ct.ThrowIfCancellationRequested();
+
+        // 자바는 로더 설치(설치기의 후처리 실행)에도 필요하므로 로더보다 먼저 준비한다.
+        var requiredJava = GameFiles.RequiredJavaMajor(vanilla, mcVersion);
         log($"필요한 자바: {requiredJava} 이상");
+        var javaProgress = new Progress<long>(value =>
+            progress?.Report(new InstallStage("자바 준비 중…", $"Java {requiredJava}", (int)Math.Clamp(value, 0, 100))));
+        var javaPath = await JavaProvisioner.EnsureAsync(gameDir, settings, requiredJava, log, javaProgress, ct);
+        ct.ThrowIfCancellationRequested();
 
-        var javaPath = await JavaProvisioner.EnsureAsync(installDir, info, settings, requiredJava, log, javaProgress, ct);
+        progress?.Report(new InstallStage("모드 로더 준비 중…", $"NeoForge {loaderVersion}", 0));
+        var versionName = await GameFiles.InstallLoaderAsync(
+            launcher, mcVersion, manifest, javaPath, log, fileProgress, byteProgress, ct);
+        ct.ThrowIfCancellationRequested();
 
-        // 설정에서 직접 정했으면 그 값을, 아니면 CurseForge 인스턴스의 allocatedMemory 를 쓴다.
-        var memory = settings.RamCustom
-            ? settings.EffectiveRamMb
-            : (info.AllocatedMemoryMb >= 1024 ? info.AllocatedMemoryMb : settings.EffectiveRamMb);
-        log($"메모리: {memory}MB");
+        log("실행 버전: " + versionName);
+        log($"메모리: {settings.EffectiveRamMb}MB");
 
         return new GameLaunchContext
         {
-            InstanceDir = instanceDir,
-            InstallDir = installDir,
+            GameDir = gameDir,
             VersionName = versionName,
-            MemoryMb = memory,
+            MemoryMb = settings.EffectiveRamMb,
             JavaPath = javaPath,
-            Info = info,
             Path = path,
             Launcher = launcher
         };
-    }
-
-    /// <summary>게임에 필요한 파일을 검증·다운로드한다.</summary>
-    public static async Task InstallAsync(
-        GameLaunchContext ctx,
-        IProgress<InstallerProgressChangedEventArgs>? fileProgress,
-        IProgress<ByteProgress>? byteProgress,
-        CancellationToken ct)
-    {
-        await ctx.Launcher.InstallAsync(ctx.VersionName, fileProgress!, byteProgress!, ct);
     }
 
     /// <summary>자바를 띄운다. 표준출력과 종료 이벤트를 그대로 넘겨 준다.</summary>
@@ -136,7 +145,7 @@ public static class GameLauncher
             MaximumRamMb = ctx.MemoryMb,
             VersionType = "release",
             GameLauncherName = PatcherConfig.DisplayServerName,
-            GameLauncherVersion = "1.2"
+            GameLauncherVersion = "1.3"
         };
 
         if (!string.IsNullOrWhiteSpace(serverIp))
@@ -152,7 +161,11 @@ public static class GameLauncher
         }
         catch (Exception ex)
         {
-            throw new GameLaunchException("게임 실행 명령을 만들지 못했습니다.\n\n" + ex.Message, ex);
+            throw new GameLaunchException(
+                "게임 실행 명령을 만들지 못했습니다.\n\n" +
+                "게임 파일이 일부 빠졌을 수 있습니다. [게임 시작]을 다시 눌러 파일을 맞춘 뒤 실행해 주세요.\n\n" +
+                "(" + GameFiles.FirstLine(ex.Message) + ")",
+                ex);
         }
 
         var wrapper = new ProcessWrapper(process);
@@ -170,23 +183,5 @@ public static class GameLauncher
         }
 
         return wrapper;
-    }
-
-    /// <summary>마인크래프트 버전으로 필요한 자바 버전을 어림한다. (버전 JSON 을 못 읽을 때만 사용)</summary>
-    public static int GuessJavaMajor(string? mcVersion)
-    {
-        if (string.IsNullOrWhiteSpace(mcVersion)) return 21;
-        var parts = mcVersion.Split('.');
-        if (parts.Length < 2 || !int.TryParse(parts[0], out var major)) return 21;
-        if (major != 1) return 21;
-        if (!int.TryParse(parts[1], out var minor)) return 21;
-
-        return minor switch
-        {
-            >= 21 => 21,
-            >= 18 => 17,
-            17 => 16,
-            _ => 8
-        };
     }
 }

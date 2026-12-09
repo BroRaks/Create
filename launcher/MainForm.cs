@@ -1,22 +1,18 @@
 using System.Diagnostics;
 using System.Text;
-using CmlLib.Core;
-using CmlLib.Core.Installers;
 using CmlLib.Core.ProcessBuilder;
 
 namespace PackPatcher;
 
 public sealed class MainForm : Form
 {
-    private readonly ComboBox _instanceCombo = new();
-    private readonly Button _btnBrowse = new();
     private readonly Button _btnPatch = new();
     private readonly Button _btnPlay = new();
     private readonly Button _btnFolder = new();
-    private readonly Button _btnCurseForge = new();
     private readonly Button _btnRefresh = new();
     private readonly Button _btnSettings = new();
     private readonly Button _btnLogout = new();
+    private readonly Label _gameFolderLabel = new();
     private readonly Label _myVersion = new();
     private readonly Label _latestVersion = new();
     private readonly Label _updateBadge = new();
@@ -40,7 +36,6 @@ public sealed class MainForm : Form
     private CancellationTokenSource? _cts;
     private MsSession? _session;
     private bool _busy;
-    private bool _populating;
     private bool _gameRunning;
     private bool _closing;
     private int _pingSeq;
@@ -88,41 +83,36 @@ public sealed class MainForm : Form
 
         var subtitle = new Label
         {
-            Text = "[게임 시작] 한 번이면 버전 확인 → 패치 → 게임 실행까지 됩니다. (관리자 권한 필요 없음)",
+            Text = "[게임 시작] 한 번이면 패치 → 게임 파일 설치 → 실행까지 됩니다. (관리자 권한 필요 없음)",
             ForeColor = Color.FromArgb(110, 114, 128),
             Location = new Point(20, 44),
             Size = new Size(ContentWidth, 20)
         };
 
-        var instanceGroup = new GroupBox
+        var gameGroup = new GroupBox
         {
-            Text = "커스포지 인스턴스",
+            Text = "게임 폴더",
             Location = new Point(20, 72),
             Size = new Size(ContentWidth, 80)
         };
 
-        _instanceCombo.DropDownStyle = ComboBoxStyle.DropDownList;
-        _instanceCombo.Location = new Point(12, 24);
-        _instanceCombo.Size = new Size(instanceGroup.Width - 164, 26);
-        _instanceCombo.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
-        _instanceCombo.DropDownWidth = 640;
-        _instanceCombo.SelectedIndexChanged += (_, _) =>
+        _gameFolderLabel.Text = GameFiles.GameDir;
+        _gameFolderLabel.Font = new Font("Consolas", 8.5F);
+        _gameFolderLabel.AutoEllipsis = true;
+        _gameFolderLabel.Location = new Point(12, 22);
+        _gameFolderLabel.Size = new Size(ContentWidth - 26, 18);
+
+        var gameHint = new Label
         {
-            if (_populating) return;
-            UpdateMyVersion();
-            RememberSelectedInstance();
-            UpdateReadyStatus();
-            _toolTip.SetToolTip(_instanceCombo, SelectedInstancePath() ?? "");
+            Text = "게임 파일과 모드팩이 이 폴더에 설치됩니다. (CurseForge 필요 없음)",
+            ForeColor = Color.FromArgb(120, 124, 138),
+            Font = new Font("Malgun Gothic", 8F),
+            Location = new Point(12, 44),
+            Size = new Size(ContentWidth - 26, 18)
         };
 
-        _btnBrowse.Text = "다른 폴더…";
-        _btnBrowse.Location = new Point(instanceGroup.Width - 144, 23);
-        _btnBrowse.Size = new Size(132, 28);
-        _btnBrowse.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-        _btnBrowse.Click += BtnBrowse_Click;
-
-        instanceGroup.Controls.Add(_instanceCombo);
-        instanceGroup.Controls.Add(_btnBrowse);
+        gameGroup.Controls.Add(_gameFolderLabel);
+        gameGroup.Controls.Add(gameHint);
 
         var versionGroup = new GroupBox
         {
@@ -202,26 +192,20 @@ public sealed class MainForm : Form
         _btnRefresh.Click += async (_, _) => await CheckLatestAsync();
         _toolTip.SetToolTip(_btnRefresh, "최신 버전을 다시 확인합니다.");
 
-        _btnFolder.Text = "폴더 열기";
+        _btnFolder.Text = "게임 폴더 열기";
         _btnFolder.Location = new Point(20, 602);
-        _btnFolder.Size = new Size(110, 32);
+        _btnFolder.Size = new Size(130, 32);
         _btnFolder.Anchor = AnchorStyles.Bottom | AnchorStyles.Left;
         _btnFolder.Click += BtnFolder_Click;
 
-        _btnCurseForge.Text = "CurseForge 열기";
-        _btnCurseForge.Location = new Point(138, 602);
-        _btnCurseForge.Size = new Size(130, 32);
-        _btnCurseForge.Anchor = AnchorStyles.Bottom | AnchorStyles.Left;
-        _btnCurseForge.Click += BtnCurseForge_Click;
-
         _btnLogout.Text = "로그아웃";
-        _btnLogout.Location = new Point(276, 602);
+        _btnLogout.Location = new Point(158, 602);
         _btnLogout.Size = new Size(92, 32);
         _btnLogout.Anchor = AnchorStyles.Bottom | AnchorStyles.Left;
         _btnLogout.Click += BtnLogout_Click;
 
         _btnSettings.Text = "설정";
-        _btnSettings.Location = new Point(376, 602);
+        _btnSettings.Location = new Point(258, 602);
         _btnSettings.Size = new Size(84, 32);
         _btnSettings.Anchor = AnchorStyles.Bottom | AnchorStyles.Left;
         _btnSettings.Click += BtnSettings_Click;
@@ -232,7 +216,7 @@ public sealed class MainForm : Form
         _accountLabel.Size = new Size(ContentWidth, 20);
         _accountLabel.Anchor = AnchorStyles.Bottom | AnchorStyles.Left;
 
-        _footer.Text = "패치는 GitHub(https)에서만 받고, 파일 해시가 틀리면 설치하지 않습니다.\n" +
+        _footer.Text = "게임 파일은 이 런처가 직접 받아 설치합니다. 패치는 GitHub(https)에서만 받고, 파일 해시가 틀리면 설치하지 않습니다.\n" +
                        "메모리·자동 접속·창 숨김은 [설정]에서 바꿀 수 있습니다.";
         _footer.ForeColor = Color.FromArgb(140, 144, 156);
         _footer.Font = new Font("Malgun Gothic", 8F);
@@ -297,7 +281,7 @@ public sealed class MainForm : Form
 
         Controls.Add(title);
         Controls.Add(subtitle);
-        Controls.Add(instanceGroup);
+        Controls.Add(gameGroup);
         Controls.Add(versionGroup);
         Controls.Add(_status);
         Controls.Add(_progress);
@@ -307,7 +291,6 @@ public sealed class MainForm : Form
         Controls.Add(_btnPatch);
         Controls.Add(_btnRefresh);
         Controls.Add(_btnFolder);
-        Controls.Add(_btnCurseForge);
         Controls.Add(_btnLogout);
         Controls.Add(_btnSettings);
         Controls.Add(_accountLabel);
@@ -318,33 +301,26 @@ public sealed class MainForm : Form
         ResumeLayout(false);
     }
 
-    private sealed class InstanceItem
-    {
-        public InstanceItem(string label, string path)
-        {
-            Label = label;
-            Path = path;
-        }
-
-        public string Label { get; }
-        public string Path { get; }
-
-        public override string ToString() => Label;
-    }
-
     // ─────────────────────────────────────────── 시작
 
     private async void MainForm_Load(object? sender, EventArgs e)
     {
-        AppendLog($"{PatcherConfig.DisplayServerName} 패처 v1.2");
-        AppendLog("패치 전에 CurseForge 를 꺼 두면 파일 잠김 없이 깔끔하게 끝납니다.");
+        AppendLog($"{PatcherConfig.DisplayServerName} 패처 v1.3");
+        AppendLog("게임 파일(마인크래프트·NeoForge·자바)은 이 런처가 직접 설치합니다. CurseForge 는 필요 없습니다.");
 
         _settings = LauncherSettings.Load();
         LoadSession();
 
-        var settings = AppSettings.Load();
-        RefreshInstanceList(settings.InstancePath);
+        try
+        {
+            _gameFolderLabel.Text = AppPaths.EnsureGameFolder();
+        }
+        catch (Exception ex)
+        {
+            AppendLog("[안내] 게임 폴더를 만들지 못했습니다: " + ex.Message);
+        }
 
+        UpdateMyVersion();
         StartServerPing();
 
         if (!PatcherConfig.IsConfigured)
@@ -361,88 +337,9 @@ public sealed class MainForm : Form
         await RefreshReleaseAsync(silent: true);
     }
 
-    private void RefreshInstanceList(string? savedPath)
-    {
-        _populating = true;
-        _instanceCombo.Items.Clear();
-
-        var found = InstanceFinder.FindAll();
-        foreach (var instance in found)
-            _instanceCombo.Items.Add(new InstanceItem($"{instance.Name}   ({instance.Path})", instance.Path));
-
-        if (!string.IsNullOrWhiteSpace(savedPath) && Directory.Exists(savedPath))
-        {
-            var savedIsListed = found.Any(f => string.Equals(Path.GetFullPath(f.Path), Path.GetFullPath(savedPath), StringComparison.OrdinalIgnoreCase));
-            if (!savedIsListed)
-                _instanceCombo.Items.Add(new InstanceItem($"(직접 고른 폴더)   {savedPath}", savedPath));
-        }
-
-        if (_instanceCombo.Items.Count > 0)
-        {
-            var index = 0;
-            if (!string.IsNullOrWhiteSpace(savedPath))
-            {
-                for (var i = 0; i < _instanceCombo.Items.Count; i++)
-                {
-                    if (_instanceCombo.Items[i] is InstanceItem item &&
-                        string.Equals(Path.GetFullPath(item.Path), Path.GetFullPath(savedPath), StringComparison.OrdinalIgnoreCase))
-                    {
-                        index = i;
-                        break;
-                    }
-                }
-            }
-            else if (!string.IsNullOrWhiteSpace(PatcherConfig.SuggestedInstanceName))
-            {
-                // 설정에 적어 둔 인스턴스 이름과 같은 폴더를 먼저 골라 준다
-                for (var i = 0; i < _instanceCombo.Items.Count; i++)
-                {
-                    if (_instanceCombo.Items[i] is InstanceItem item &&
-                        string.Equals(Path.GetFileName(item.Path.TrimEnd(Path.DirectorySeparatorChar)), PatcherConfig.SuggestedInstanceName.Trim(), StringComparison.OrdinalIgnoreCase))
-                    {
-                        index = i;
-                        break;
-                    }
-                }
-            }
-            _instanceCombo.SelectedIndex = index;
-        }
-
-        _populating = false;
-
-        UpdateMyVersion();
-        RememberSelectedInstance();
-
-        if (_instanceCombo.Items.Count == 0)
-        {
-            _status.Text = "커스포지 인스턴스를 찾지 못했습니다. [다른 폴더…] 로 직접 골라 주세요.";
-            AppendLog("[안내] 보통 C:\\Users\\<이름>\\curseforge\\minecraft\\Instances 안에 인스턴스 폴더가 있습니다.");
-        }
-        else
-        {
-            AppendLog($"인스턴스 {_instanceCombo.Items.Count}개를 찾았습니다.");
-        }
-    }
-
-    private string? SelectedInstancePath()
-    {
-        if (_instanceCombo.SelectedItem is InstanceItem item && Directory.Exists(item.Path))
-            return item.Path;
-        return null;
-    }
-
     private void UpdateMyVersion()
     {
-        var dir = SelectedInstancePath();
-        if (dir == null)
-        {
-            _state = null;
-            _myVersion.Text = "내 버전: -";
-            UpdateUpdateBadge();
-            return;
-        }
-
-        _state = LocalState.TryLoad(dir);
+        _state = LocalState.TryLoad(GameFiles.GameDir);
         _myVersion.Text = "내 버전: " + (string.IsNullOrWhiteSpace(_state?.Version) ? "기록 없음" : _state!.Version);
         UpdateUpdateBadge();
     }
@@ -450,12 +347,19 @@ public sealed class MainForm : Form
     private void UpdateReadyStatus()
     {
         if (!PatcherConfig.IsConfigured || _manifest == null) return;
-        if (SelectedInstancePath() == null)
+        if (_busy || _gameRunning) return;
+
+        if (string.IsNullOrWhiteSpace(_manifest.Minecraft))
         {
-            _status.Text = "인스턴스 폴더를 먼저 골라 주세요.";
+            _status.Text = "이 팩은 게임 버전 정보가 없습니다. 빌더를 새로 돌려 주세요.";
             return;
         }
-        if (_busy || _gameRunning) return;
+
+        if (!GameFiles.IsVanillaInstalled(_manifest.Minecraft))
+        {
+            _status.Text = "처음 실행입니다. [게임 시작]을 누르면 게임 파일(약 1GB)을 설치합니다.";
+            return;
+        }
 
         if (!string.IsNullOrWhiteSpace(_state?.Version) &&
             string.Equals(_state!.Version, _manifest.Version, StringComparison.OrdinalIgnoreCase))
@@ -472,15 +376,6 @@ public sealed class MainForm : Form
                      (string.IsNullOrWhiteSpace(mine) || !string.Equals(mine, latest, StringComparison.OrdinalIgnoreCase));
         _updateBadge.Visible = hasNew;
         _updateBadge.Text = hasNew ? "● 새 업데이트" : "";
-    }
-
-    private void RememberSelectedInstance()
-    {
-        var dir = SelectedInstancePath();
-        if (dir == null) return;
-        var settings = AppSettings.Load();
-        settings.InstancePath = dir;
-        settings.Save();
     }
 
     // ─────────────────────────────────────────── 계정
@@ -579,10 +474,8 @@ public sealed class MainForm : Form
         _busy = busy;
         _btnPatch.Enabled = (!busy || allowCancel) && !_gameRunning;
         _btnPatch.Text = busy && allowCancel ? "취소" : "패치하기";
-        _btnBrowse.Enabled = !busy && !_gameRunning;
         _btnRefresh.Enabled = !busy && !_gameRunning;
         _btnSettings.Enabled = !busy && !_gameRunning;
-        _instanceCombo.Enabled = !busy && !_gameRunning;
         _btnPlay.Enabled = !busy && !_gameRunning;
         _btnLogout.Enabled = !busy && !_gameRunning && _session != null;
 
@@ -610,6 +503,7 @@ public sealed class MainForm : Form
         finally
         {
             SetBusy(false);
+            UpdateReadyStatus();
         }
     }
 
@@ -634,6 +528,11 @@ public sealed class MainForm : Form
 
             _latestVersion.Text = "최신 버전: " + manifest.Version;
             AppendLog($"최신 릴리즈: {release.TagName} · 파일 {manifest.Count}개 · {PatchRunner.FormatBytes(manifest.TotalBytes)}");
+            if (!string.IsNullOrWhiteSpace(manifest.Minecraft))
+                AppendLog($"게임: 마인크래프트 {manifest.Minecraft}" +
+                          (manifest.Loader == null || manifest.Loader.NormalizedType == "vanilla"
+                              ? ""
+                              : $" / {manifest.Loader.NormalizedType} {manifest.Loader.Version}"));
             if (!string.IsNullOrWhiteSpace(release.PublishedAt))
                 AppendLog($"올라온 시각: {release.PublishedAt}");
 
@@ -694,22 +593,14 @@ public sealed class MainForm : Form
             if (_manifest == null) return;
         }
 
-        var instanceDir = SelectedInstancePath();
-        if (instanceDir == null)
-        {
-            MessageBox.Show(this, "커스포지 인스턴스 폴더를 먼저 골라 주세요.", PatcherConfig.DisplayServerName + " 패처",
-                MessageBoxButtons.OK, MessageBoxIcon.Information);
-            return;
-        }
-
         _cts = new CancellationTokenSource();
         try
         {
-            await RunPatchFlowAsync(instanceDir, _cts.Token, fromPlay: false);
+            await RunPatchFlowAsync(_cts.Token, fromPlay: false);
         }
         catch (OperationCanceledException)
         {
-            AppendLog("취소했습니다. 인스턴스는 패치 전 상태 그대로입니다.");
+            AppendLog("취소했습니다. 게임 폴더는 패치 전 상태 그대로입니다.");
             _status.Text = "취소됨";
             _detail.Text = "";
         }
@@ -728,11 +619,12 @@ public sealed class MainForm : Form
     }
 
     /// <summary>패치 흐름 그대로(비교 → 확인 → 다운로드/해시검증/백업 → 적용). 성공하면 true.</summary>
-    private async Task<bool> RunPatchFlowAsync(string instanceDir, CancellationToken token, bool fromPlay)
+    private async Task<bool> RunPatchFlowAsync(CancellationToken token, bool fromPlay)
     {
         var manifest = _manifest!;
         var release = _release!;
-        var stateBefore = LocalState.TryLoad(instanceDir);
+        var gameDir = AppPaths.EnsureGameFolder();
+        var stateBefore = LocalState.TryLoad(gameDir);
 
         SetBusy(true, "내 파일과 비교하는 중…", allowCancel: true);
         _progress.Value = 0;
@@ -741,7 +633,7 @@ public sealed class MainForm : Form
         PatchPlan plan;
         try
         {
-            plan = await Task.Run(() => PatchPlanner.Build(instanceDir, manifest, stateBefore, AppendLog, token), token);
+            plan = await Task.Run(() => PatchPlanner.Build(gameDir, manifest, stateBefore, AppendLog, token), token);
         }
         catch (OperationCanceledException)
         {
@@ -768,7 +660,7 @@ public sealed class MainForm : Form
             return true;
         }
 
-        var confirm = BuildConfirmText(instanceDir, manifest, plan);
+        var confirm = BuildConfirmText(gameDir, manifest, plan);
         if (MessageBox.Show(this, confirm, "패치할까요?", MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK)
         {
             AppendLog("사용자가 패치를 취소했습니다.");
@@ -786,7 +678,7 @@ public sealed class MainForm : Form
         try
         {
             var result = await Task.Run(async () =>
-                await PatchRunner.RunAsync(instanceDir, manifest, release, plan, stateBefore, progressReporter, token));
+                await PatchRunner.RunAsync(gameDir, manifest, release, plan, stateBefore, progressReporter, token));
 
             AppendLog($"패치 완료 → {result.Version} (추가 {result.Added} · 변경 {result.Updated} · 삭제 {result.Deleted} · 그대로 {result.Skipped})");
             AppendLog("백업: " + result.BackupFolder);
@@ -815,7 +707,7 @@ public sealed class MainForm : Form
         }
         catch (OperationCanceledException)
         {
-            AppendLog("취소했습니다. 인스턴스는 패치 전 상태 그대로입니다.");
+            AppendLog("취소했습니다. 게임 폴더는 패치 전 상태 그대로입니다.");
             _status.Text = "취소됨";
             _detail.Text = "";
             return false;
@@ -828,16 +720,16 @@ public sealed class MainForm : Form
             _detail.Text = "아래 로그의 마지막 줄을 확인해 주세요.";
             MessageBox.Show(this,
                 $"패치 중 문제가 생겼습니다. (단계: {failedStage})\n\n" + ex.Message +
-                "\n\n인스턴스는 패치 전 상태로 남아 있습니다(백업 폴더 확인).",
+                "\n\n게임 폴더는 패치 전 상태로 남아 있습니다(백업 폴더 확인).",
                 PatcherConfig.DisplayServerName + " 패처", MessageBoxButtons.OK, MessageBoxIcon.Error);
             return false;
         }
     }
 
-    private static string BuildConfirmText(string instanceDir, PackManifest manifest, PatchPlan plan)
+    private static string BuildConfirmText(string gameDir, PackManifest manifest, PatchPlan plan)
     {
         var sb = new StringBuilder();
-        sb.AppendLine($"인스턴스: {instanceDir}");
+        sb.AppendLine($"게임 폴더: {gameDir}");
         sb.AppendLine();
         sb.AppendLine($"새 버전: {manifest.Version}");
         sb.AppendLine(plan.Summary());
@@ -862,10 +754,10 @@ public sealed class MainForm : Form
 
     // ─────────────────────────────────────────── 게임 실행
 
-    private bool NeedsPatch(string instanceDir)
+    private bool NeedsPatch()
     {
         if (_manifest == null) return false;
-        var state = LocalState.TryLoad(instanceDir);
+        var state = LocalState.TryLoad(GameFiles.GameDir);
         return string.IsNullOrWhiteSpace(state?.Version) ||
                !string.Equals(state!.Version, _manifest.Version, StringComparison.OrdinalIgnoreCase);
     }
@@ -873,14 +765,6 @@ public sealed class MainForm : Form
     private async void BtnPlay_Click(object? sender, EventArgs e)
     {
         if (_busy || _gameRunning) return;
-
-        var instanceDir = SelectedInstancePath();
-        if (instanceDir == null)
-        {
-            MessageBox.Show(this, "커스포지 인스턴스 폴더를 먼저 골라 주세요.", PatcherConfig.DisplayServerName + " 패처",
-                MessageBoxButtons.OK, MessageBoxIcon.Information);
-            return;
-        }
 
         if (!PatcherConfig.IsConfigured)
         {
@@ -918,10 +802,10 @@ public sealed class MainForm : Form
             }
 
             // ② 필요하면 패치
-            if (_manifest != null && _release != null && NeedsPatch(instanceDir))
+            if (_manifest != null && _release != null && NeedsPatch())
             {
                 _status.Text = "패치가 필요합니다. 패치 중…";
-                var patched = await RunPatchFlowAsync(instanceDir, token, fromPlay: true);
+                var patched = await RunPatchFlowAsync(token, fromPlay: true);
                 if (!patched)
                 {
                     if (!token.IsCancellationRequested)
@@ -934,8 +818,8 @@ public sealed class MainForm : Form
                 AppendLog("패치할 것이 없습니다. 바로 실행합니다.");
             }
 
-            // ③ 실행
-            await LaunchGameAsync(instanceDir, token);
+            // ③ 설치 + 실행
+            await LaunchGameAsync(token);
             launched = true;
         }
         catch (OperationCanceledException)
@@ -963,46 +847,31 @@ public sealed class MainForm : Form
         }
     }
 
-    private async Task LaunchGameAsync(string instanceDir, CancellationToken token)
+    private async Task LaunchGameAsync(CancellationToken token)
     {
-        _status.Text = "게임 준비 중…";
-        _detail.Text = "인스턴스와 공용 파일을 확인하는 중…";
-
-        var javaProgress = new Progress<long>(value =>
-        {
-            _progress.Value = Math.Clamp((int)value, 0, 100);
-        });
-
-        var ctx = await Task.Run(async () => await GameLauncher.PrepareAsync(instanceDir, _settings, AppendLog, javaProgress, token), token);
-        token.ThrowIfCancellationRequested();
-
-        _progress.Value = 0;
-        _detail.Text = "";
-
-        // 로그인
+        // 로그인을 먼저 끝내 둔다. 설치가 끝난 뒤 바로 게임이 뜬다.
         _status.Text = "마이크로소프트 로그인 확인 중…";
+        _detail.Text = "";
         _session = await AccountService.EnsureSessionAsync(this, AppendLog, token);
         UpdateAccountLabel();
         token.ThrowIfCancellationRequested();
 
-        // 파일 검증/다운로드
-        _status.Text = "게임 파일 확인 중…";
-        var fileProgress = new Progress<InstallerProgressChangedEventArgs>(p =>
+        // 게임 파일(없으면 설치) → 자바 → 모드 로더
+        _status.Text = "게임 준비 중…";
+        _detail.Text = "게임 파일과 모드 로더를 확인하는 중…";
+
+        var stageProgress = new Progress<InstallStage>(stage =>
         {
-            if (p.TotalTasks <= 0) return;
-            var percent = (int)(p.ProgressedTasks * 100L / p.TotalTasks);
-            _progress.Value = Math.Clamp(percent, 0, 100);
-            _status.Text = $"게임 파일 확인 중… {p.ProgressedTasks}/{p.TotalTasks}";
-            _detail.Text = p.Name ?? "";
+            _status.Text = stage.Stage;
+            if (!string.IsNullOrEmpty(stage.Detail)) _detail.Text = stage.Detail;
+            if (stage.Percent >= 0) _progress.Value = Math.Clamp(stage.Percent, 0, 100);
         });
 
-        var byteProgress = new Progress<ByteProgress>(b =>
-        {
-            if (b.TotalBytes <= 0) return;
-            _detail.Text = $"{PatchRunner.FormatBytes(b.ProgressedBytes)} / {PatchRunner.FormatBytes(b.TotalBytes)} ({b.ToRatio() * 100:0}%)";
-        });
+        var manifest = _manifest
+                       ?? throw new GameLaunchException("팩 정보를 읽지 못했습니다. [새로고침]을 누른 뒤 다시 시도해 주세요.");
 
-        await GameLauncher.InstallAsync(ctx, fileProgress, byteProgress, token);
+        var ctx = await Task.Run(async () =>
+            await GameLauncher.PrepareAsync(manifest, _settings, AppendLog, stageProgress, token), token);
         token.ThrowIfCancellationRequested();
 
         // 서버 자동 접속
@@ -1100,11 +969,10 @@ public sealed class MainForm : Form
 
             // 게임을 켜거나 끄면 버전을 다시 확인한다. (파일은 건드리지 않는다)
             _status.Text = "새 버전을 확인하는 중…";
-            var instanceDir = SelectedInstancePath();
             var ok = await RefreshReleaseAsync(silent: true);
             if (_closing) return;
 
-            if (ok && _manifest != null && instanceDir != null && NeedsPatch(instanceDir))
+            if (ok && _manifest != null && NeedsPatch())
             {
                 _status.Text = "새 버전이 있어요 — [패치하기]를 눌러 최신으로 맞춰 주세요.";
                 _detail.Text = $"내 버전 {_state?.Version ?? "기록 없음"} → 최신 {_manifest.Version}";
@@ -1131,15 +999,7 @@ public sealed class MainForm : Form
 
     private void BtnSettings_Click(object? sender, EventArgs e)
     {
-        var suggestedRam = 0;
-        var dir = SelectedInstancePath();
-        if (dir != null)
-        {
-            try { suggestedRam = InstanceInfo.Load(dir).AllocatedMemoryMb; }
-            catch (Exception) { suggestedRam = 0; }
-        }
-
-        using var dialog = new SettingsForm(_settings, suggestedRam);
+        using var dialog = new SettingsForm(_settings);
         if (dialog.ShowDialog(this) != DialogResult.OK) return;
 
         _settings = LauncherSettings.Load();
@@ -1147,130 +1007,23 @@ public sealed class MainForm : Form
                   (_settings.AutoConnect ? $", 자동 접속 {_settings.EffectiveServerAddress}:{_settings.EffectiveServerPort}" : ", 자동 접속 꺼짐") +
                   (_settings.HideWhilePlaying ? ", 실행 중 창 숨김" : "") + ")");
         StartServerPing();
+        UpdateReadyStatus();
     }
 
     // ─────────────────────────────────────────── 버튼들
 
-    private void BtnBrowse_Click(object? sender, EventArgs e)
-    {
-        using var dialog = new FolderBrowserDialog
-        {
-            Description = "커스포지 인스턴스 폴더를 고르세요 (예: ...\\curseforge\\minecraft\\Instances\\내서버)",
-            UseDescriptionForTitle = true,
-            ShowNewFolderButton = false
-        };
-
-        var current = SelectedInstancePath();
-        if (current != null) dialog.SelectedPath = current;
-
-        if (dialog.ShowDialog(this) != DialogResult.OK) return;
-
-        var path = dialog.SelectedPath;
-        if (!InstanceFinder.LooksLikeInstance(path))
-        {
-            var answer = MessageBox.Show(this,
-                "이 폴더에는 mods 폴더나 minecraftinstance.json 이 없습니다.\n" +
-                "그래도 이 폴더를 인스턴스로 쓸까요?\n\n" + path,
-                PatcherConfig.DisplayServerName + " 패처", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
-            if (answer != DialogResult.Yes) return;
-        }
-
-        _populating = true;
-        _instanceCombo.Items.Add(new InstanceItem($"(직접 고른 폴더)   {path}", path));
-        _instanceCombo.SelectedIndex = _instanceCombo.Items.Count - 1;
-        _populating = false;
-
-        AppendLog("인스턴스 폴더를 골랐습니다: " + path);
-        UpdateMyVersion();
-        RememberSelectedInstance();
-        UpdateReadyStatus();
-    }
-
     private void BtnFolder_Click(object? sender, EventArgs e)
     {
-        var dir = SelectedInstancePath();
-        if (dir == null)
-        {
-            MessageBox.Show(this, "인스턴스 폴더를 먼저 골라 주세요.", PatcherConfig.DisplayServerName + " 패처",
-                MessageBoxButtons.OK, MessageBoxIcon.Information);
-            return;
-        }
-
+        var dir = GameFiles.GameDir;
         try
         {
+            Directory.CreateDirectory(dir);
             Process.Start(new ProcessStartInfo("explorer.exe", $"\"{dir}\"") { UseShellExecute = true });
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, "폴더를 열지 못했습니다.\n" + ex.Message, PatcherConfig.DisplayServerName + " 패처",
+            MessageBox.Show(this, "게임 폴더를 열지 못했습니다.\n" + ex.Message, PatcherConfig.DisplayServerName + " 패처",
                 MessageBoxButtons.OK, MessageBoxIcon.Error);
-        }
-    }
-
-    private void BtnCurseForge_Click(object? sender, EventArgs e)
-    {
-        // 1) curseforge:// 프로토콜이 등록되어 있으면 그걸로 실행
-        try
-        {
-            Process.Start(new ProcessStartInfo("curseforge://") { UseShellExecute = true });
-            AppendLog("CurseForge 를 실행했습니다.");
-            return;
-        }
-        catch (Exception)
-        {
-            // 등록이 안 되어 있으면 아래로
-        }
-
-        // 2) 설치된 CurseForge.exe 찾기
-        foreach (var candidate in CurseForgeCandidates())
-        {
-            try
-            {
-                if (!File.Exists(candidate)) continue;
-                Process.Start(new ProcessStartInfo(candidate) { UseShellExecute = true });
-                AppendLog("CurseForge 를 실행했습니다: " + candidate);
-                return;
-            }
-            catch (Exception)
-            {
-                // 다음 후보로
-            }
-        }
-
-        // 3) 마지막 수단: 웹사이트
-        try
-        {
-            Process.Start(new ProcessStartInfo("https://www.curseforge.com/minecraft") { UseShellExecute = true });
-            AppendLog("CurseForge 를 찾지 못해 웹사이트를 열었습니다. 설치되어 있다면 직접 실행해 주세요.");
-        }
-        catch (Exception ex)
-        {
-            MessageBox.Show(this, "CurseForge 를 열지 못했습니다. 직접 실행해 주세요.\n" + ex.Message,
-                PatcherConfig.DisplayServerName + " 패처", MessageBoxButtons.OK, MessageBoxIcon.Information);
-        }
-    }
-
-    private static IEnumerable<string> CurseForgeCandidates()
-    {
-        var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        var programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
-        var programFilesX86 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86);
-
-        if (!string.IsNullOrEmpty(localAppData))
-        {
-            yield return Path.Combine(localAppData, "Programs", "CurseForge", "CurseForge.exe");
-            yield return Path.Combine(localAppData, "CurseForge", "CurseForge.exe");
-            yield return Path.Combine(localAppData, "Overwolf", "CurseForge", "CurseForge.exe");
-            yield return Path.Combine(localAppData, "Programs", "Overwolf", "CurseForge", "CurseForge.exe");
-        }
-
-        if (!string.IsNullOrEmpty(programFiles))
-            yield return Path.Combine(programFiles, "CurseForge", "CurseForge.exe");
-
-        if (!string.IsNullOrEmpty(programFilesX86))
-        {
-            yield return Path.Combine(programFilesX86, "CurseForge", "CurseForge.exe");
-            yield return Path.Combine(programFilesX86, "Overwolf", "CurseForge", "CurseForge.exe");
         }
     }
 
