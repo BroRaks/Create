@@ -4,7 +4,7 @@ using System.Text.Json.Nodes;
 namespace PackPatcher;
 
 /// <summary>
-/// %LOCALAPPDATA%\RaksCreateServer\settings.json — 게임 실행에 쓰는 설정.
+/// %LOCALAPPDATA%\RaksCreate\settings.json — 게임 실행에 쓰는 설정.
 /// (인스턴스 위치를 기억하는 %APPDATA%\PackPatcher\settings.json 과는 별개 파일입니다.)
 /// </summary>
 public sealed class LauncherSettings
@@ -30,8 +30,7 @@ public sealed class LauncherSettings
     /// <summary>직접 고른 자바 경로 (비우면 자동 탐색).</summary>
     public string? JavaPath { get; set; }
 
-    public static string FolderPath =>
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "RaksCreateServer");
+    public static string FolderPath => AppPaths.LocalFolder;
 
     public static string FilePath => Path.Combine(FolderPath, "settings.json");
 

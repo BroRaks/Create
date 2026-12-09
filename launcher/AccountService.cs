@@ -37,10 +37,15 @@ public static class AccountService
         }
 
         log("마이크로소프트 로그인 창을 엽니다.");
-        using var form = new LoginForm();
+        using var form = new LoginForm(log);
         var result = form.ShowDialog(owner);
         if (result != DialogResult.OK || form.Session == null)
-            throw new GameLaunchException("로그인을 하지 않아 게임을 실행하지 않았습니다.");
+        {
+            var message = string.IsNullOrWhiteSpace(form.FailureMessage)
+                ? "로그인이 취소되었습니다."
+                : form.FailureMessage!;
+            throw new GameLaunchException(message);
+        }
 
         log($"로그인 완료: {form.Session.Username}");
         return form.Session;

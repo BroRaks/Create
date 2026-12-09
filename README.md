@@ -121,7 +121,7 @@ https://github.com/BroRaks/Create/releases/latest/download/PackPatcher.exe
 
 - 받는 곳: `https://raw.githubusercontent.com/BroRaks/Create/main/install.cmd`
 - 친구에게는 이 한 줄을 주면 된다: "위 주소에서 install.cmd 받아서 실행하면 런처가 설치됩니다."
-- 설치 위치: `%LOCALAPPDATA%\RaksCreateServer\PackPatcher.exe`
+- 설치 위치: `%LOCALAPPDATA%\RaksCreate\PackPatcher.exe`
 
 ## 3. 친구(유저) 사용법
 
@@ -130,7 +130,7 @@ https://github.com/BroRaks/Create/releases/latest/download/PackPatcher.exe
    **[추가 정보] → [실행]** 을 누르면 됩니다. (서명 안 된 프로그램이라 뜨는 안내입니다)
 3. 창 위쪽에 내 CurseForge 인스턴스가 자동으로 잡힙니다. 여러 개면 목록에서 고르세요.
 4. **[게임 시작]** → 버전 확인 → (필요하면) 패치 → 마이크로소프트 로그인 → 게임 실행까지 한 번에 됩니다.
-   - 첫 실행 때만 브라우저에 코드를 입력해 로그인합니다. 다음부터는 자동 로그인.
+   - 첫 실행 때만 **앱 안에 뜨는 마이크로소프트 로그인 창**에서 로그인합니다(브라우저 안 열림). 다음부터는 자동 로그인.
    - 자바가 없으면 자동으로 내려받습니다(약 40~60MB, 관리자 권한 불필요).
    - 서버(`182.211.20.81:25565`)에 자동 접속합니다. [설정]에서 끄거나 주소를 바꿀 수 있습니다.
 5. 게임이 켜져 있는 동안 패처 창은 숨겨지고, 게임을 끄면 다시 나타나 새 버전을 확인합니다.
@@ -142,9 +142,10 @@ https://github.com/BroRaks/Create/releases/latest/download/PackPatcher.exe
 
 | 경로 | 내용 |
 |---|---|
-| `%LOCALAPPDATA%\RaksCreateServer\msauth.json` | 마이크로소프트 로그인 토큰(자동 로그인용) |
-| `%LOCALAPPDATA%\RaksCreateServer\settings.json` | 메모리·자동 접속·창 숨김·자바 경로 |
-| `%LOCALAPPDATA%\RaksCreateServer\runtime\java-21\` | 자동으로 받은 자바 |
+| `%LOCALAPPDATA%\RaksCreate\msauth.json` | 마이크로소프트 로그인 토큰(윈도우 DPAPI 로 암호화, 자동 로그인용) |
+| `%LOCALAPPDATA%\RaksCreate\settings.json` | 메모리·자동 접속·창 숨김·자바 경로 |
+| `%LOCALAPPDATA%\RaksCreate\runtime\java-21\` | 자동으로 받은 자바 |
+| `%LOCALAPPDATA%\RaksCreate\webview2\` | 로그인 창(WebView2) 캐시 |
 | `%APPDATA%\PackPatcher\settings.json` | 마지막으로 고른 인스턴스 폴더 |
 
 로그아웃은 창의 **[로그아웃]** 버튼(msauth.json 삭제)으로 합니다.

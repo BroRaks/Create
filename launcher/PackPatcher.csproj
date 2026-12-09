@@ -12,9 +12,12 @@
     <RootNamespace>PackPatcher</RootNamespace>
     <Product>PackPatcher</Product>
     <AssemblyTitle>모드팩 원클릭 패처</AssemblyTitle>
-    <Version>1.2.0</Version>
-    <FileVersion>1.2.0.0</FileVersion>
+    <Version>1.2.3</Version>
+    <FileVersion>1.2.3.0</FileVersion>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+
+    <!-- 단일 파일 게시에서 WebView2 네이티브 로더(WebView2Loader.dll)를 함께 풀어 준다. -->
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
 
     <!-- 리눅스/맥에서도 dotnet build 로 검사할 수 있게 해 주는 스위치 (윈도우에서는 영향 없음) -->
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
@@ -26,6 +29,12 @@
   <ItemGroup>
     <!-- 마인크래프트 실행(버전 JSON·클래스패스·natives·에셋·JVM 인자) -->
     <PackageReference Include="CmlLib.Core" Version="4.1.0" />
+
+    <!-- 앱 안에 뜨는 마이크로소프트 로그인 창(엣지 엔진) -->
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4370.26" />
+
+    <!-- 로그인 토큰을 윈도우 DPAPI 로 암호화해 저장 -->
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="8.0.0" />
   </ItemGroup>
 
 </Project>

@@ -10,9 +10,6 @@ public sealed class MsLoginException : Exception
     public MsLoginException(string message, Exception? inner = null) : base(message, inner) { }
 }
 
-/// <summary>마이크로소프트 디바이스 코드 로그인 정보.</summary>
-public sealed record DeviceCodeInfo(string DeviceCode, string UserCode, string VerificationUri, int IntervalSeconds, int ExpiresInSeconds);
-
 /// <summary>마이크로소프트 OAuth 토큰.</summary>
 public sealed record MsTokens(string AccessToken, string? RefreshToken, DateTimeOffset ExpiresAt);
 
@@ -36,15 +33,17 @@ public sealed class MsSession
 
 /// <summary>
 /// 마이크로소프트 계정으로 로그인해서 마인크래프트 세션(정품 토큰)을 얻는다.
-/// 디바이스 코드 방식이라 브라우저에서 코드만 입력하면 된다.
-///   ① 마이크로소프트 OAuth(디바이스 코드) → ② Xbox Live → ③ XSTS → ④ 마인크래프트 → ⑤ 프로필
+/// 앱 안에 뜨는 로그인 창(WebView2)이 login.live.com 페이지를 열고,
+/// 로그인이 끝나 리다이렉트된 주소의 code 를 로그인 창이 넘겨 준다.
+///   ① 마이크로소프트 OAuth(code) → ② Xbox Live → ③ XSTS → ④ 마인크래프트 → ⑤ 프로필
 /// </summary>
 public static class MicrosoftLogin
 {
     private const string ClientId = "00000000402b5328";           // 마인크래프트(자바 에디션) 공용 클라이언트
     private const string Scope = "XboxLive.signin offline_access";
-    private const string DeviceCodeUrl = "https://login.microsoftonline.com/consumers/oauth2/v2.0/devicecode";
-    private const string TokenUrl = "https://login.microsoftonline.com/consumers/oauth2/v2.0/token";
+    private const string AuthorizeUrl = "https://login.live.com/oauth20_authorize.srf";
+    private const string RedirectUri = "https://login.live.com/oauth20_desktop.srf";
+    private const string TokenUrl = "https://login.live.com/oauth20_token.srf";
     private const string XblUrl = "https://user.auth.xboxlive.com/user/authenticate";
     private const string XstsUrl = "https://xsts.auth.xboxlive.com/xsts/authorize";
     private const string McLoginUrl = "https://api.minecraftservices.com/authentication/login_with_xbox";
@@ -60,37 +59,111 @@ public static class MicrosoftLogin
         return c;
     }
 
-    // ─────────────────────────────────────── ① 디바이스 코드
+    // ─────────────────────────────────────── ① 로그인 창(WebView2)
 
-    public static async Task<DeviceCodeInfo> RequestDeviceCodeAsync(CancellationToken ct)
+    /// <summary>로그인 창이 열 주소. 로그인이 끝나면 <see cref="RedirectUri"/> 로 돌아온다.</summary>
+    public static string AuthorizationUrl { get; } =
+        AuthorizeUrl +
+        "?client_id=" + ClientId +
+        "&response_type=code" +
+        "&redirect_uri=" + Uri.EscapeDataString(RedirectUri) +
+        "&scope=" + Uri.EscapeDataString(Scope) +
+        "&prompt=select_account" +
+        "&mkt=ko-KR";
+
+    /// <summary>로그인이 끝나 돌아온 주소인가.</summary>
+    public static bool IsRedirectUrl(string? url) =>
+        !string.IsNullOrEmpty(url) &&
+        url.StartsWith(RedirectUri, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>리다이렉트 주소의 code (없으면 null).</summary>
+    public static string? CodeFromRedirect(string? url)
+    {
+        var query = QueryOf(url);
+        return query.TryGetValue("code", out var code) && !string.IsNullOrWhiteSpace(code) ? code : null;
+    }
+
+    /// <summary>리다이렉트 주소에 담긴 오류 (없으면 null, null).</summary>
+    public static (string? Error, string? Description) ErrorFromRedirect(string? url)
+    {
+        var query = QueryOf(url);
+        query.TryGetValue("error", out var error);
+        query.TryGetValue("error_description", out var description);
+        return (error, description);
+    }
+
+    /// <summary>로그인 창이 넘겨 준 code 를 액세스 토큰으로 바꾼다.</summary>
+    public static async Task<MsTokens> ExchangeCodeAsync(string code, CancellationToken ct)
     {
         var form = new Dictionary<string, string>
         {
             ["client_id"] = ClientId,
-            ["scope"] = Scope
+            ["code"] = code,
+            ["grant_type"] = "authorization_code",
+            ["redirect_uri"] = RedirectUri
         };
 
-        JsonObject json;
+        var (ok, json, text, status) = await PostTokenAsync(form, ct);
+        if (!ok)
+            throw new MsLoginException(TokenErrorMessage(json, text, status));
+
+        var access = Str(json, "access_token");
+        if (string.IsNullOrWhiteSpace(access))
+            throw new MsLoginException("로그인 응답을 읽지 못했습니다.\n\n" + Shorten(text));
+
+        return new MsTokens(
+            access!,
+            Str(json, "refresh_token"),
+            DateTimeOffset.UtcNow.AddSeconds(Int(json, "expires_in") ?? 3600));
+    }
+
+    /// <summary>저장해 둔 refresh token 으로 조용히 새 토큰을 받는다.</summary>
+    public static async Task<MsTokens> RefreshAsync(string refreshToken, CancellationToken ct)
+    {
+        var form = new Dictionary<string, string>
+        {
+            ["client_id"] = ClientId,
+            ["refresh_token"] = refreshToken,
+            ["grant_type"] = "refresh_token",
+            ["redirect_uri"] = RedirectUri
+        };
+
+        var (ok, json, text, status) = await PostTokenAsync(form, ct);
+        if (!ok)
+        {
+            // 서버·클라이언트 조합에 따라 redirect_uri 를 싫어할 수 있어 최소 항목으로 한 번 더 시도한다.
+            var minimal = new Dictionary<string, string>
+            {
+                ["client_id"] = ClientId,
+                ["refresh_token"] = refreshToken,
+                ["grant_type"] = "refresh_token"
+            };
+            (ok, json, text, status) = await PostTokenAsync(minimal, ct);
+        }
+
+        if (!ok)
+            throw new MsLoginException("로그인 정보를 갱신하지 못했습니다. 다시 로그인해 주세요.");
+
+        var access = Str(json, "access_token");
+        if (string.IsNullOrWhiteSpace(access))
+            throw new MsLoginException("로그인 정보를 갱신하지 못했습니다. 다시 로그인해 주세요.");
+
+        return new MsTokens(
+            access!,
+            Str(json, "refresh_token") ?? refreshToken,
+            DateTimeOffset.UtcNow.AddSeconds(Int(json, "expires_in") ?? 3600));
+    }
+
+    private static async Task<(bool Ok, JsonObject? Json, string Text, HttpStatusCode Status)> PostTokenAsync(
+        Dictionary<string, string> form, CancellationToken ct)
+    {
         try
         {
-            using var res = await Http.PostAsync(DeviceCodeUrl, new FormUrlEncodedContent(form), ct);
+            using var res = await Http.PostAsync(TokenUrl, new FormUrlEncodedContent(form), ct);
             var text = await res.Content.ReadAsStringAsync(ct);
-            if (!res.IsSuccessStatusCode)
-            {
-                var detail = "";
-                try
-                {
-                    var err = JsonNode.Parse(text) as JsonObject;
-                    detail = Str(err, "error_description") ?? Str(err, "error") ?? "";
-                }
-                catch (Exception) { }
-                throw new MsLoginException(
-                    $"마이크로소프트 로그인 서버가 요청을 받지 않았습니다 (HTTP {(int)res.StatusCode}).\n" +
-                    (string.IsNullOrWhiteSpace(detail) ? "" : detail + "\n") +
-                    "잠시 뒤 다시 시도해 주세요.");
-            }
-            json = JsonNode.Parse(text) as JsonObject
-                   ?? throw new MsLoginException("로그인 서버 응답을 읽지 못했습니다.");
+            JsonObject? json = null;
+            try { json = JsonNode.Parse(text) as JsonObject; } catch (Exception) { }
+            return (res.IsSuccessStatusCode && json != null, json, text, res.StatusCode);
         }
         catch (HttpRequestException ex)
         {
@@ -100,124 +173,50 @@ public static class MicrosoftLogin
         {
             throw new MsLoginException("로그인 서버 응답이 너무 늦습니다.\n잠시 뒤 다시 시도해 주세요.", ex);
         }
-
-        var deviceCode = Str(json, "device_code");
-        var userCode = Str(json, "user_code");
-        var uri = Str(json, "verification_uri") ?? Str(json, "verification_url") ?? "https://microsoft.com/devicelogin";
-        if (string.IsNullOrWhiteSpace(deviceCode) || string.IsNullOrWhiteSpace(userCode))
-            throw new MsLoginException("로그인 코드를 받지 못했습니다. 다시 시도해 주세요.");
-
-        return new DeviceCodeInfo(
-            deviceCode!,
-            userCode!,
-            uri!,
-            Int(json, "interval") ?? 5,
-            Int(json, "expires_in") ?? 900);
     }
 
-    /// <summary>브라우저에서 코드를 입력할 때까지 기다린다.</summary>
-    public static async Task<MsTokens> WaitForTokenAsync(DeviceCodeInfo info, Action<string>? status, CancellationToken ct)
+    private static string TokenErrorMessage(JsonObject? json, string raw, HttpStatusCode status)
     {
-        var deadline = DateTimeOffset.UtcNow.AddSeconds(Math.Max(60, info.ExpiresInSeconds));
-        var interval = Math.Max(2, info.IntervalSeconds);
+        var error = Str(json, "error");
+        var description = Str(json, "error_description");
 
-        while (DateTimeOffset.UtcNow < deadline)
+        if (error == "invalid_grant")
+            return "로그인 정보가 만료되었거나 올바르지 않습니다.\n[다시 로그인]을 눌러 새로 로그인해 주세요.";
+
+        var detail = string.IsNullOrWhiteSpace(description) ? error : error + ": " + description;
+        return $"로그인 정보를 받지 못했습니다 (HTTP {(int)status}).\n\n" +
+               (string.IsNullOrWhiteSpace(detail) ? Shorten(raw) : Shorten(detail)) +
+               "\n잠시 뒤 다시 시도해 주세요.";
+    }
+
+    private static Dictionary<string, string> QueryOf(string? url)
+    {
+        var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (string.IsNullOrEmpty(url)) return result;
+
+        var start = url.IndexOf('?');
+        if (start < 0 || start == url.Length - 1) return result;
+
+        var query = url.Substring(start + 1);
+        var hash = query.IndexOf('#');
+        if (hash >= 0) query = query.Substring(0, hash);
+
+        foreach (var part in query.Split('&'))
         {
-            await Task.Delay(TimeSpan.FromSeconds(interval), ct);
-
-            var (error, description, tokens) = await PollOnceAsync(info.DeviceCode, ct);
-            if (tokens != null) return tokens;
-
-            switch (error)
+            if (part.Length == 0) continue;
+            var eq = part.IndexOf('=');
+            var key = eq < 0 ? part : part.Substring(0, eq);
+            var value = eq < 0 ? "" : part.Substring(eq + 1);
+            try
             {
-                case "authorization_pending":
-                    status?.Invoke("브라우저에서 코드를 입력하기를 기다리는 중…");
-                    continue;
-                case "slow_down":
-                    interval += 5;
-                    continue;
-                case "authorization_declined":
-                    throw new MsLoginException("브라우저에서 로그인을 거부했습니다.\n[다시 시도]를 눌러 새 코드를 받아 주세요.");
-                case "expired_token":
-                case "code_expired":
-                    throw new MsLoginException("입력 시간이 지났습니다.\n[다시 시도]를 눌러 새 코드를 받아 주세요.");
-                case "bad_verification_code":
-                    throw new MsLoginException("코드가 올바르지 않습니다.\n[다시 시도]를 눌러 새 코드를 받아 주세요.");
-                default:
-                    throw new MsLoginException($"로그인하지 못했습니다.\n{error}: {description}");
+                result[Uri.UnescapeDataString(key)] = Uri.UnescapeDataString(value);
+            }
+            catch (Exception)
+            {
+                result[key] = value;
             }
         }
-
-        throw new MsLoginException("입력 시간이 지났습니다.\n[다시 시도]를 눌러 새 코드를 받아 주세요.");
-    }
-
-    private static async Task<(string? Error, string? Description, MsTokens? Tokens)> PollOnceAsync(string deviceCode, CancellationToken ct)
-    {
-        var form = new Dictionary<string, string>
-        {
-            ["grant_type"] = "urn:ietf:params:oauth:grant-type:device_code",
-            ["client_id"] = ClientId,
-            ["device_code"] = deviceCode
-        };
-
-        try
-        {
-            using var res = await Http.PostAsync(TokenUrl, new FormUrlEncodedContent(form), ct);
-            var text = await res.Content.ReadAsStringAsync(ct);
-            var json = JsonNode.Parse(text) as JsonObject;
-
-            if (res.IsSuccessStatusCode && json != null)
-            {
-                var access = Str(json, "access_token");
-                if (!string.IsNullOrWhiteSpace(access))
-                    return (null, null, new MsTokens(
-                        access!,
-                        Str(json, "refresh_token"),
-                        DateTimeOffset.UtcNow.AddSeconds(Int(json, "expires_in") ?? 3600)));
-            }
-
-            return (Str(json, "error") ?? "unknown", Str(json, "error_description"), null);
-        }
-        catch (HttpRequestException ex)
-        {
-            throw new MsLoginException("로그인 서버에 연결하지 못했습니다.", ex);
-        }
-        catch (TaskCanceledException ex) when (!ct.IsCancellationRequested)
-        {
-            throw new MsLoginException("로그인 서버 응답이 너무 늦습니다.", ex);
-        }
-    }
-
-    /// <summary>저장해 둔 refresh token 으로 조용히 새 토큰을 받는다.</summary>
-    public static async Task<MsTokens> RefreshAsync(string refreshToken, CancellationToken ct)
-    {
-        var form = new Dictionary<string, string>
-        {
-            ["grant_type"] = "refresh_token",
-            ["client_id"] = ClientId,
-            ["refresh_token"] = refreshToken,
-            ["scope"] = Scope
-        };
-
-        try
-        {
-            using var res = await Http.PostAsync(TokenUrl, new FormUrlEncodedContent(form), ct);
-            var text = await res.Content.ReadAsStringAsync(ct);
-            var json = JsonNode.Parse(text) as JsonObject;
-            if (!res.IsSuccessStatusCode || json == null)
-                throw new MsLoginException("로그인 정보를 갱신하지 못했습니다. 다시 로그인해 주세요.");
-            var access = Str(json, "access_token");
-            if (string.IsNullOrWhiteSpace(access))
-                throw new MsLoginException("로그인 정보를 갱신하지 못했습니다. 다시 로그인해 주세요.");
-            return new MsTokens(
-                access!,
-                Str(json, "refresh_token") ?? refreshToken,
-                DateTimeOffset.UtcNow.AddSeconds(Int(json, "expires_in") ?? 3600));
-        }
-        catch (HttpRequestException ex)
-        {
-            throw new MsLoginException("인터넷에 연결하지 못했습니다.", ex);
-        }
+        return result;
     }
 
     // ─────────────────────────────────────── ②~⑤ Xbox → 마인크래프트

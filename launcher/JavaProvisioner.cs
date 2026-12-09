@@ -276,11 +276,11 @@ public static class JavaProvisioner
         return first;
     }
 
-    /// <summary>Adoptium 에서 JRE 를 받아 %LOCALAPPDATA%\RaksCreateServer\runtime\java-{major} 에 푼다.</summary>
+    /// <summary>Adoptium 에서 JRE 를 받아 %LOCALAPPDATA%\RaksCreate\runtime\java-{major} 에 푼다.</summary>
     public static async Task<string> DownloadAsync(int major, Action<string> log, IProgress<long>? progress, CancellationToken ct)
     {
         var url = $"https://api.adoptium.net/v3/binary/latest/{major}/ga/windows/x64/jre/hotspot/normal/eclipse?project=jdk";
-        var work = Path.Combine(Path.GetTempPath(), "RaksCreateServerJava", Guid.NewGuid().ToString("N"));
+        var work = Path.Combine(Path.GetTempPath(), AppPaths.FolderName + "Java", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(work);
         var zipPath = Path.Combine(work, "jre.zip");
 

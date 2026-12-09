@@ -1,160 +1,244 @@
 using System.Diagnostics;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.WinForms;
 
 namespace PackPatcher;
 
 /// <summary>
-/// 마이크로소프트 디바이스 코드 로그인 창.
-/// 코드를 크게 보여 주고, 브라우저를 열어 주고, 로그인이 끝날 때까지 기다린다.
+/// 앱 안에 뜨는 마이크로소프트 로그인 창.
+/// WebView2(엣지 엔진)로 login.live.com 로그인 페이지를 열고, 로그인이 끝나 돌아온
+/// 주소(oauth20_desktop.srf?code=…)의 code 를 가로채 마인크래프트 세션까지 받아 온다.
+/// 브라우저 창은 열지 않는다.
 /// </summary>
 public sealed class LoginForm : Form
 {
-    private readonly Label _code = new();
-    private readonly LinkLabel _uri = new();
+    private const string RuntimeDownloadUrl = "https://go.microsoft.com/fwlink/p/?LinkId=2124703";
+
+    private readonly WebView2 _web = new();
+    private readonly Label _title = new();
+    private readonly Label _guide = new();
     private readonly Label _status = new();
-    private readonly Button _btnBrowser = new();
-    private readonly Button _btnCopy = new();
     private readonly Button _btnRetry = new();
     private readonly Button _btnCancel = new();
+    private readonly Button _btnRuntime = new();
+    private readonly Action<string>? _log;
 
     private CancellationTokenSource? _cts;
-    private DeviceCodeInfo? _info;
+    private CoreWebView2Environment? _env;
+    private bool _wired;
+    private bool _captured;
+    private bool _runtimeMissing;
+    private bool _done;
 
     public MsSession? Session { get; private set; }
 
-    public LoginForm()
+    /// <summary>창이 실패로 닫혔을 때 부모 창에 그대로 보여 줄 안내.</summary>
+    public string? FailureMessage { get; private set; }
+
+    public LoginForm(Action<string>? log = null)
     {
+        _log = log;
         InitializeUi();
-        Shown += async (_, _) => await StartAttemptAsync();
-        FormClosing += (_, _) =>
-        {
-            try { _cts?.Cancel(); } catch (Exception) { }
-        };
+        Shown += async (_, _) => await StartAsync();
+        FormClosing += (_, _) => CancelWork();
     }
+
+    private static Color TextColor => Color.FromArgb(90, 94, 108);
+    private static Color ErrorColor => Color.FromArgb(180, 40, 40);
 
     private void InitializeUi()
     {
         SuspendLayout();
 
         Text = "마이크로소프트 로그인";
-        ClientSize = new Size(480, 330);
+        ClientSize = new Size(520, 680);
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
         MinimizeBox = false;
+        ShowInTaskbar = false;
         StartPosition = FormStartPosition.CenterParent;
         Font = new Font("Malgun Gothic", 9F);
         BackColor = Color.FromArgb(250, 250, 252);
 
-        var title = new Label
-        {
-            Text = "마이크로소프트 계정으로 로그인",
-            Font = new Font("Malgun Gothic", 12F, FontStyle.Bold),
-            Location = new Point(20, 16),
-            Size = new Size(440, 26)
-        };
+        _title.Text = "마이크로소프트 계정으로 로그인";
+        _title.Font = new Font("Malgun Gothic", 12F, FontStyle.Bold);
+        _title.Location = new Point(16, 14);
+        _title.Size = new Size(488, 26);
 
-        var guide = new Label
-        {
-            Text = "아래 코드를 복사한 뒤, 열린 브라우저 페이지에 붙여 넣으세요.\n" +
-                   "코드 입력이 끝나면 이 창이 자동으로 닫힙니다.",
-            ForeColor = Color.FromArgb(90, 94, 108),
-            Location = new Point(20, 46),
-            Size = new Size(440, 36)
-        };
+        _guide.Text = "아래 창에서 마이크로소프트 계정으로 로그인해 주세요. 로그인을 마치면 이 창이 저절로 닫히고 게임 준비가 이어집니다.";
+        _guide.ForeColor = TextColor;
+        _guide.Location = new Point(16, 42);
+        _guide.Size = new Size(488, 32);
 
-        _code.Text = "·······";
-        _code.Font = new Font("Consolas", 26F, FontStyle.Bold);
-        _code.ForeColor = Color.FromArgb(24, 90, 188);
-        _code.TextAlign = ContentAlignment.MiddleCenter;
-        _code.BackColor = Color.White;
-        _code.BorderStyle = BorderStyle.FixedSingle;
-        _code.Location = new Point(20, 88);
-        _code.Size = new Size(440, 62);
+        _web.Location = new Point(16, 78);
+        _web.Size = new Size(488, 492);
+        _web.TabIndex = 0;
 
-        _uri.Text = "https://microsoft.com/devicelogin";
-        _uri.Font = new Font("Malgun Gothic", 9F);
-        _uri.Location = new Point(20, 158);
-        _uri.Size = new Size(440, 20);
-        _uri.LinkClicked += (_, _) => OpenBrowser();
+        _status.Text = "로그인 창을 준비하는 중…";
+        _status.ForeColor = TextColor;
+        _status.Location = new Point(16, 576);
+        _status.Size = new Size(488, 58);
 
-        _btnBrowser.Text = "브라우저 열기";
-        _btnBrowser.Location = new Point(20, 186);
-        _btnBrowser.Size = new Size(130, 32);
-        _btnBrowser.Click += (_, _) => OpenBrowser();
+        _btnRuntime.Text = "런타임 설치 페이지 열기";
+        _btnRuntime.Location = new Point(16, 640);
+        _btnRuntime.Size = new Size(176, 32);
+        _btnRuntime.Visible = false;
+        _btnRuntime.Click += (_, _) => OpenInBrowser(RuntimeDownloadUrl);
 
-        _btnCopy.Text = "코드 복사";
-        _btnCopy.Location = new Point(158, 186);
-        _btnCopy.Size = new Size(110, 32);
-        _btnCopy.Click += (_, _) => CopyCode();
-
-        _btnRetry.Text = "다시 시도";
-        _btnRetry.Location = new Point(276, 186);
-        _btnRetry.Size = new Size(90, 32);
+        _btnRetry.Text = "다시 로그인";
+        _btnRetry.Location = new Point(276, 640);
+        _btnRetry.Size = new Size(110, 32);
         _btnRetry.Visible = false;
-        _btnRetry.Click += async (_, _) => await StartAttemptAsync();
+        _btnRetry.Click += async (_, _) => await StartAsync();
 
         _btnCancel.Text = "취소";
-        _btnCancel.Location = new Point(374, 186);
-        _btnCancel.Size = new Size(86, 32);
+        _btnCancel.Location = new Point(394, 640);
+        _btnCancel.Size = new Size(110, 32);
         _btnCancel.Click += (_, _) =>
         {
             DialogResult = DialogResult.Cancel;
             Close();
         };
 
-        _status.Text = "로그인 코드를 받는 중…";
-        _status.ForeColor = Color.FromArgb(90, 94, 108);
-        _status.Location = new Point(20, 228);
-        _status.Size = new Size(440, 82);
-
-        Controls.Add(title);
-        Controls.Add(guide);
-        Controls.Add(_code);
-        Controls.Add(_uri);
-        Controls.Add(_btnBrowser);
-        Controls.Add(_btnCopy);
+        Controls.Add(_title);
+        Controls.Add(_guide);
+        Controls.Add(_web);
+        Controls.Add(_status);
+        Controls.Add(_btnRuntime);
         Controls.Add(_btnRetry);
         Controls.Add(_btnCancel);
-        Controls.Add(_status);
 
+        AcceptButton = null;
         ResumeLayout(false);
     }
 
-    private async Task StartAttemptAsync()
+    // ─────────────────────────────────────── 시작 · 재시도
+
+    private async Task StartAsync()
     {
+        if (_runtimeMissing || _done) return;
+
+        CancelWork();
+        _cts = new CancellationTokenSource();
+
+        _captured = false;
+        _btnRetry.Visible = false;
+        _btnRuntime.Visible = false;
+        _web.Visible = true;
+        _status.ForeColor = TextColor;
+        _status.Text = "마이크로소프트 로그인 페이지를 불러오는 중…";
+
         try
         {
-            _cts?.Cancel();
-            _cts?.Dispose();
+            await EnsureWebViewAsync();
+            if (IsDisposed || _done) return;
+
+            _web.CoreWebView2.Navigate(MicrosoftLogin.AuthorizationUrl);
+            _log?.Invoke("앱 안의 로그인 창에서 마이크로소프트 로그인을 시작합니다.");
         }
-        catch (Exception) { }
+        catch (WebView2RuntimeNotFoundException ex)
+        {
+            ShowRuntimeMissing(ex);
+        }
+        catch (OperationCanceledException)
+        {
+            // 창을 닫았다.
+        }
+        catch (Exception ex)
+        {
+            ShowRetryable("로그인 창을 열지 못했습니다.\n" + FirstLine(ex.Message));
+            _log?.Invoke("[안내] 로그인 창을 열지 못했습니다: " + FirstLine(ex.Message));
+        }
+    }
+
+    private async Task EnsureWebViewAsync()
+    {
+        _env ??= await CoreWebView2Environment.CreateAsync(null, WebViewDataFolder());
+        _web.DefaultBackgroundColor = Color.White;
+        await _web.EnsureCoreWebView2Async(_env);
+
+        if (_wired) return;
+        _wired = true;
+
+        var core = _web.CoreWebView2;
+        core.Settings.AreDefaultContextMenusEnabled = false;
+        core.Settings.AreDevToolsEnabled = false;
+        core.Settings.IsStatusBarEnabled = false;
+        core.Settings.AreBrowserAcceleratorKeysEnabled = false;
+        core.Settings.IsZoomControlEnabled = false;
+
+        core.NavigationStarting += OnNavigationStarting;
+        core.NavigationCompleted += OnNavigationCompleted;
+        core.NewWindowRequested += OnNewWindowRequested;
+        core.ProcessFailed += OnProcessFailed;
+        core.WindowCloseRequested += (_, _) => Close();
+        core.DownloadStarting += (_, e) => e.Cancel = true;
+    }
+
+    // ─────────────────────────────────────── 로그인 페이지
+
+    private void OnNavigationStarting(object? sender, CoreWebView2NavigationStartingEventArgs e)
+    {
+        if (_done || !MicrosoftLogin.IsRedirectUrl(e.Uri)) return;
+
+        // oauth20_desktop.srf 로 넘어가기 전에 막고 code 만 가져온다.
+        e.Cancel = true;
+        if (_captured) return;
+
+        var code = MicrosoftLogin.CodeFromRedirect(e.Uri);
+        if (!string.IsNullOrWhiteSpace(code))
+        {
+            _captured = true;
+            _ = CompleteLoginAsync(code!);
+            return;
+        }
+
+        var (error, description) = MicrosoftLogin.ErrorFromRedirect(e.Uri);
+        if (!string.IsNullOrWhiteSpace(error))
+        {
+            _captured = true;
+            ShowRetryable("마이크로소프트 로그인이 완료되지 않았습니다.\n" + ErrorText(error!, description));
+        }
+    }
+
+    private void OnNavigationCompleted(object? sender, CoreWebView2NavigationCompletedEventArgs e)
+    {
+        if (_done || _captured) return;
+
+        if (e.IsSuccess)
+        {
+            _status.ForeColor = TextColor;
+            _status.Text = "마이크로소프트 계정으로 로그인해 주세요. 로그인을 마치면 창이 저절로 닫힙니다.";
+            return;
+        }
+
+        ShowRetryable("로그인 페이지를 불러오지 못했습니다. (" + e.WebErrorStatus + ")\n[다시 로그인]을 눌러 주세요.");
+    }
+
+    private async Task CompleteLoginAsync(string code)
+    {
+        CancelWork();
         _cts = new CancellationTokenSource();
         var ct = _cts.Token;
 
         _btnRetry.Visible = false;
-        _code.Text = "·······";
-        _status.ForeColor = Color.FromArgb(90, 94, 108);
-        _status.Text = "로그인 코드를 받는 중…";
+        _status.ForeColor = TextColor;
+        _status.Text = "로그인 확인 중… (Xbox → 마인크래프트)";
+        _log?.Invoke("마이크로소프트 로그인을 확인했습니다. 마인크래프트 계정을 확인하는 중…");
 
         try
         {
-            _info = await MicrosoftLogin.RequestDeviceCodeAsync(ct);
-            if (IsDisposed) return;
+            var tokens = await MicrosoftLogin.ExchangeCodeAsync(code, ct);
+            if (IsDisposed || _done) return;
 
-            _code.Text = FormatCode(_info.UserCode);
-            _uri.Text = _info.VerificationUri;
-            _status.Text = "브라우저에서 위 코드를 입력해 주세요.";
-            CopyCode();
-            OpenBrowser();
-
-            var tokens = await MicrosoftLogin.WaitForTokenAsync(_info, m => { if (!IsDisposed) _status.Text = m; }, ct);
-            if (IsDisposed) return;
-
-            _status.Text = "로그인 확인 중… (Xbox → 마인크래프트)";
             var session = await MicrosoftLogin.SignInAsync(tokens, ct);
-            if (IsDisposed) return;
+            if (IsDisposed || _done) return;
 
-            Session = session;
             MsSessionStore.Save(session);
+            Session = session;
+            _log?.Invoke($"로그인 완료: {session.Username}");
+
+            _done = true;
             DialogResult = DialogResult.OK;
             Close();
         }
@@ -165,45 +249,169 @@ public sealed class LoginForm : Form
         catch (MsLoginException ex)
         {
             if (IsDisposed) return;
-            _status.ForeColor = Color.FromArgb(180, 40, 40);
-            _status.Text = ex.Message;
-            _btnRetry.Visible = true;
-            _btnRetry.Text = "다시 시도";
+            _captured = false;
+            ShowRetryable(ex.Message);
         }
         catch (Exception ex)
         {
             if (IsDisposed) return;
-            _status.ForeColor = Color.FromArgb(180, 40, 40);
-            _status.Text = "로그인 중 문제가 생겼습니다.\n" + ex.Message;
-            _btnRetry.Visible = true;
+            _captured = false;
+            ShowRetryable("로그인 중 문제가 생겼습니다.\n" + FirstLine(ex.Message));
         }
     }
 
-    private static string FormatCode(string userCode)
+    /// <summary>로그인 도중 새 창을 요청하면(다른 계정 추가·도움말 등) 앱 안의 작은 창으로 연다.</summary>
+    private void OnNewWindowRequested(object? sender, CoreWebView2NewWindowRequestedEventArgs e)
     {
-        var code = (userCode ?? "").Trim().ToUpperInvariant();
-        if (code.Length == 9) return code.Substring(0, 4) + "-" + code.Substring(4);
-        return code;
+        if (_done)
+        {
+            e.Handled = true;
+            return;
+        }
+
+        var popup = new Form
+        {
+            Text = "마이크로소프트 로그인",
+            ClientSize = new Size(470, 620),
+            StartPosition = FormStartPosition.CenterParent,
+            FormBorderStyle = FormBorderStyle.FixedDialog,
+            MaximizeBox = false,
+            MinimizeBox = false,
+            ShowInTaskbar = false,
+            Font = Font
+        };
+        var view = new WebView2 { Dock = DockStyle.Fill };
+        popup.Controls.Add(view);
+
+        var deferral = e.GetDeferral();
+        e.Handled = true;
+
+        popup.Shown += async (_, _) =>
+        {
+            try
+            {
+                _env ??= await CoreWebView2Environment.CreateAsync(null, WebViewDataFolder());
+                await view.EnsureCoreWebView2Async(_env);
+
+                var core = view.CoreWebView2;
+                core.Settings.AreDefaultContextMenusEnabled = false;
+                core.Settings.AreDevToolsEnabled = false;
+                core.Settings.IsStatusBarEnabled = false;
+                core.NavigationStarting += OnNavigationStarting;
+                core.NewWindowRequested += OnNewWindowRequested;
+                core.WindowCloseRequested += (_, _) => popup.Close();
+                core.DownloadStarting += (_, args) => args.Cancel = true;
+
+                e.NewWindow = core;
+            }
+            catch (Exception ex)
+            {
+                _log?.Invoke("[안내] 로그인 중 새 창을 열지 못했습니다: " + FirstLine(ex.Message));
+            }
+            finally
+            {
+                deferral.Complete();
+            }
+        };
+
+        popup.FormClosed += (_, _) => popup.Dispose();
+        popup.Show(this);
     }
 
-    private void CopyCode()
+    private void OnProcessFailed(object? sender, CoreWebView2ProcessFailedEventArgs e)
     {
-        if (_info == null) return;
-        try { Clipboard.SetText(_info.UserCode); } catch (Exception) { }
+        if (_done) return;
+        ShowRetryable("로그인 창에 문제가 생겼습니다. (" + e.ProcessFailedKind + ")\n[다시 로그인]을 눌러 주세요.");
     }
 
-    private void OpenBrowser()
+    // ─────────────────────────────────────── 상태 표시
+
+    private void ShowRetryable(string message)
     {
-        var url = _info?.VerificationUri ?? _uri.Text;
-        if (string.IsNullOrWhiteSpace(url)) return;
+        if (IsDisposed) return;
+        _status.ForeColor = ErrorColor;
+        _status.Text = message;
+        _btnRetry.Visible = true;
+    }
+
+    private void ShowRuntimeMissing(Exception ex)
+    {
+        _runtimeMissing = true;
+        _web.Visible = false;
+        _btnRetry.Visible = false;
+        _btnRuntime.Visible = true;
+        _status.ForeColor = ErrorColor;
+        _status.Text = "이 PC에는 마이크로소프트 로그인에 쓰는 'WebView2 런타임'이 없습니다.\n" +
+                       "[런타임 설치 페이지 열기]에서 설치한 뒤 런처를 다시 실행해 주세요.\n" +
+                       "(설치 파일: Microsoft Edge WebView2 Runtime)";
+        FailureMessage = "WebView2 런타임이 없어 로그인 창을 열지 못했습니다.\n" +
+                         "설치 페이지: " + RuntimeDownloadUrl;
+        _log?.Invoke("[안내] WebView2 런타임이 없어 로그인 창을 열지 못했습니다: " + FirstLine(ex.Message));
+    }
+
+    private void CancelWork()
+    {
+        try
+        {
+            _cts?.Cancel();
+            _cts?.Dispose();
+        }
+        catch (Exception) { }
+        _cts = null;
+    }
+
+    private void OpenInBrowser(string url)
+    {
         try
         {
             Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
         }
+        catch (Exception ex)
+        {
+            _log?.Invoke("[안내] 브라우저를 열지 못했습니다: " + FirstLine(ex.Message));
+        }
+    }
+
+    private static string WebViewDataFolder()
+    {
+        var folder = Path.Combine(LauncherSettings.FolderPath, "webview2");
+        try
+        {
+            Directory.CreateDirectory(folder);
+            return folder;
+        }
         catch (Exception)
         {
-            try { Process.Start(new ProcessStartInfo("https://microsoft.com/devicelogin") { UseShellExecute = true }); }
-            catch (Exception) { }
+            var fallback = Path.Combine(Path.GetTempPath(), AppPaths.FolderName + "-webview2");
+            try { Directory.CreateDirectory(fallback); } catch (Exception) { }
+            return fallback;
         }
+    }
+
+    private static string ErrorText(string error, string? description)
+    {
+        var text = string.IsNullOrWhiteSpace(description) ? error : error + ": " + description;
+        return error switch
+        {
+            "access_denied" => "로그인을 취소했습니다. [다시 로그인]을 눌러 주세요.",
+            "server_error" or "temporarily_unavailable" => "마이크로소프트 로그인 서버에 일시적인 문제가 있습니다.\n잠시 뒤 [다시 로그인]을 눌러 주세요.",
+            _ => text
+        };
+    }
+
+    private static string FirstLine(string text)
+    {
+        var idx = text.IndexOf('\n');
+        return (idx > 0 ? text.Substring(0, idx) : text).Trim();
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            CancelWork();
+            try { _web.Dispose(); } catch (Exception) { }
+        }
+        base.Dispose(disposing);
     }
 }
