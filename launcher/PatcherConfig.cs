@@ -17,6 +17,13 @@ public static class PatcherConfig
     /// <summary>공개 저장소면 비워 두세요. 비공개 저장소에서만 발급한 토큰을 넣습니다.</summary>
     public const string GithubToken = "";
 
+    /// <summary>런처 버전 (창 아래·로그에 표시).</summary>
+    public const string AppVersion = "1.4.0";
+
+    /// <summary>패치노트로 읽을 저장소 루트 파일 이름. GitHub 웹에서 이 파일만 고치면
+    /// 릴리즈를 새로 만들지 않아도 다음 실행부터 그대로 반영된다.</summary>
+    public const string PatchNotesFileName = "PATCH_NOTES.txt";
+
     // ── 게임 실행 ─────────────────────────────────────────────
     /// <summary>게임을 실행할 때 자동으로 접속할 서버 주소. 비워 두면 자동 접속하지 않습니다.</summary>
     public const string ServerAddress = "182.211.20.81";
@@ -42,10 +49,14 @@ public static class PatcherConfig
     /// <summary>백업을 몇 개 버전까지 남길지.</summary>
     public const int KeepBackupVersions = 2;
 
-    public const string UserAgent = "PackPatcher/1.3";
+    public const string UserAgent = "PackPatcher/1.4";
 
     public static string RepoUrl => $"https://github.com/{GithubOwner}/{GithubRepo}";
     public static string LatestExeUrl => $"{RepoUrl}/releases/latest/download/{CurrentExeName}";
+
+    /// <summary>저장소 기본 브랜치의 PATCH_NOTES.txt (캐시를 피하려고 호출할 때 ?v= 를 붙인다).</summary>
+    public static string PatchNotesUrl =>
+        $"https://raw.githubusercontent.com/{GithubOwner}/{GithubRepo}/main/{PatchNotesFileName}";
     public static bool IsConfigured =>
         !GithubOwner.StartsWith("YOUR_", StringComparison.OrdinalIgnoreCase) &&
         !GithubRepo.StartsWith("YOUR_", StringComparison.OrdinalIgnoreCase) &&

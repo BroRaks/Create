@@ -12,7 +12,7 @@ internal static class Program
         Application.ThreadException += (_, e) =>
             MessageBox.Show(
                 "예상하지 못한 문제가 생겼습니다.\n\n" + e.Exception.Message,
-                PatcherConfig.DisplayServerName + " 패처",
+                PatcherConfig.DisplayServerName,
                 MessageBoxButtons.OK,
                 MessageBoxIcon.Error);
 
@@ -22,7 +22,7 @@ internal static class Program
             {
                 MessageBox.Show(
                     "예상하지 못한 문제가 생겼습니다.\n\n" + ex.Message,
-                    PatcherConfig.DisplayServerName + " 패처",
+                    PatcherConfig.DisplayServerName,
                     MessageBoxButtons.OK,
                     MessageBoxIcon.Error);
             }

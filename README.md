@@ -1,4 +1,4 @@
-# PackPatcher — 모드팩 원클릭 런처/패처 키트
+# Raks Create Server — 모드팩 원클릭 런처
 
 친구가 **`PackPatcher.exe` 하나만 받아서 [게임 시작] 한 번 누르면** 끝나는 런처입니다.
 이 런처가 자기 폴더에 **마인크래프트·NeoForge·자바를 직접 설치**하고, 그 폴더에 모드팩(`mods` · `config` · `kubejs` · `resourcepacks` …)을 패치한 뒤 게임을 실행합니다.
@@ -15,6 +15,14 @@ Release:  pack.zip  +  manifest.json  +  PackPatcher.exe
 ```
 
 게임은 `%APPDATA%\RaksCreate\minecraft` 에 설치되고, 바뀌기 전 파일은 `_patcher_backup` 폴더에 자동 백업됩니다(최근 2개 버전).
+
+## 0. 패치노트 (`PATCH_NOTES.txt`)
+
+런처 화면의 **패치노트** 는 저장소 루트의 `PATCH_NOTES.txt` 를 먼저 읽습니다
+(`https://raw.githubusercontent.com/BroRaks/Create/main/PATCH_NOTES.txt`).
+
+- GitHub 웹에서 이 파일만 고치면 **릴리즈를 새로 만들지 않아도** 다음 실행부터 바로 반영됩니다.
+- 파일이 없거나 비어 있으면 **최신 릴리즈 본문**을 대신 보여 줍니다.
 
 ---
 

@@ -1,8 +1,18 @@
 namespace PackPatcher;
 
-/// <summary>메모리·자동 접속·창 숨김·자바 경로를 바꾸는 설정 창.</summary>
+/// <summary>
+/// 설정 창 — 예전 메인 화면에 있던 게임 폴더·버전·로그·수동 패치를 모두 여기로 모았다.
+/// 메모리·자동 접속·창 숨김·자바 경로도 여기서 바꾼다.
+/// </summary>
 public sealed class SettingsForm : Form
 {
+    private static readonly Color Back = Color.FromArgb(23, 25, 31);
+    private static readonly Color Panel = Color.FromArgb(31, 34, 41);
+    private static readonly Color Line = Color.FromArgb(54, 58, 67);
+    private static readonly Color TextMain = Color.FromArgb(238, 233, 224);
+    private static readonly Color TextSub = Color.FromArgb(168, 163, 154);
+    private static readonly Color Accent = Color.FromArgb(232, 174, 98);
+
     private readonly TrackBar _ram = new();
     private readonly Label _ramValue = new();
     private readonly CheckBox _autoConnect = new();
@@ -10,21 +20,26 @@ public sealed class SettingsForm : Form
     private readonly TextBox _serverPort = new();
     private readonly CheckBox _hideWhilePlaying = new();
     private readonly TextBox _javaPath = new();
-    private readonly Button _btnJavaBrowse = new();
-    private readonly Button _btnJavaAuto = new();
-    private readonly TextBox _gameFolder = new();
-    private readonly Button _btnOpenGameFolder = new();
-    private readonly Button _btnSave = new();
-    private readonly Button _btnCancel = new();
+    private readonly TextBox _log = new();
 
     private readonly LauncherSettings _settings;
+    private readonly string _myVersion;
+    private readonly string _latestVersion;
 
-    public LauncherSettings Result => _settings;
+    /// <summary>저장 뒤 메인 화면에 "새로고침"을 부탁한다.</summary>
+    public bool RequestRefresh { get; private set; }
 
-    public SettingsForm(LauncherSettings current)
+    /// <summary>저장 뒤 메인 화면에 "패치하기"를 부탁한다.</summary>
+    public bool RequestPatch { get; private set; }
+
+    public SettingsForm(LauncherSettings current, string myVersion, string latestVersion, IReadOnlyList<string> logLines)
     {
         _settings = current;
+        _myVersion = myVersion;
+        _latestVersion = latestVersion;
+
         InitializeUi();
+        FillLog(logLines);
         LoadValues();
     }
 
@@ -33,142 +48,280 @@ public sealed class SettingsForm : Form
         SuspendLayout();
 
         Text = "설정";
-        ClientSize = new Size(470, 438);
+        ClientSize = new Size(560, 660);
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
         MinimizeBox = false;
         StartPosition = FormStartPosition.CenterParent;
         Font = new Font("Malgun Gothic", 9F);
-        BackColor = Color.FromArgb(250, 250, 252);
+        BackColor = Back;
+        ForeColor = TextMain;
+        DoubleBuffered = true;
 
-        var ramTitle = new Label
+        var y = 18;
+
+        // ── 버전
+        SectionTitle("버전", 18, y);
+        y += 30;
+
+        var myLabel = new Label
         {
-            Text = "메모리 (RAM)",
-            Font = new Font("Malgun Gothic", 9F, FontStyle.Bold),
-            Location = new Point(20, 18),
-            Size = new Size(120, 20)
+            Text = "내 버전   " + _myVersion,
+            Location = new Point(24, y),
+            Size = new Size(220, 20),
+            ForeColor = TextSub
         };
 
-        _ram.Location = new Point(20, 42);
-        _ram.Size = new Size(340, 45);
+        var latestLabel = new Label
+        {
+            Text = "최신 버전   " + _latestVersion,
+            Location = new Point(250, y),
+            Size = new Size(280, 20),
+            ForeColor = TextSub
+        };
+
+        y += 30;
+
+        var btnRefresh = MakeButton("새로고침", 24, y, 104, 30);
+        btnRefresh.Click += (_, _) =>
+        {
+            if (!SaveValues()) return;
+            RequestRefresh = true;
+            DialogResult = DialogResult.OK;
+            Close();
+        };
+
+        var btnPatch = MakeButton("패치하기", 136, y, 104, 30);
+        btnPatch.Click += (_, _) =>
+        {
+            if (!SaveValues()) return;
+            RequestPatch = true;
+            DialogResult = DialogResult.OK;
+            Close();
+        };
+
+        var folder = GameFiles.GameDir;
+        var btnFolder = MakeButton("게임 폴더 열기", 248, y, 140, 30);
+        btnFolder.Click += (_, _) => OpenFolder(folder);
+
+        y += 40;
+
+        var folderLabel = new Label
+        {
+            Text = folder,
+            Location = new Point(24, y),
+            Size = new Size(510, 20),
+            ForeColor = Color.FromArgb(140, 136, 128),
+            Font = new Font("Consolas", 8.5F),
+            AutoEllipsis = true
+        };
+
+        y += 34;
+
+        // ── 메모리
+        SectionTitle("메모리 (RAM)", 18, y);
+        y += 30;
+
+        _ram.Location = new Point(20, y);
+        _ram.Size = new Size(420, 45);
         _ram.Minimum = 1024;
         _ram.Maximum = MaxRamMb();
         _ram.TickFrequency = 512;
         _ram.SmallChange = 512;
         _ram.LargeChange = 1024;
-        var initialRam = _settings.EffectiveRamMb;
-        _ram.Value = Math.Clamp(Nearest(initialRam, 512), _ram.Minimum, _ram.Maximum);
+        _ram.BackColor = Back;
+        var initial = _settings.EffectiveRamMb;
+        _ram.Value = Math.Clamp(Nearest(initial, 512), _ram.Minimum, _ram.Maximum);
         _ram.ValueChanged += (_, _) => _ramValue.Text = $"{_ram.Value:N0} MB";
 
         _ramValue.Text = $"{_ram.Value:N0} MB";
-        _ramValue.Location = new Point(366, 48);
-        _ramValue.Size = new Size(84, 20);
+        _ramValue.Location = new Point(446, y + 6);
+        _ramValue.Size = new Size(92, 20);
         _ramValue.TextAlign = ContentAlignment.MiddleRight;
+        _ramValue.ForeColor = Accent;
+
+        y += 52;
 
         var ramHint = new Label
         {
-            Text = "(모드를 많이 넣었으면 6~8GB, 보통 4GB면 충분합니다)",
-            ForeColor = Color.FromArgb(120, 124, 138),
-            Font = new Font("Malgun Gothic", 8F),
-            Location = new Point(20, 88),
-            Size = new Size(430, 18)
+            Text = "모드를 많이 넣었으면 6~8GB, 보통 4GB면 충분합니다.",
+            Location = new Point(24, y),
+            Size = new Size(510, 18),
+            ForeColor = Color.FromArgb(128, 124, 116),
+            Font = new Font("Malgun Gothic", 8F)
         };
 
-        _autoConnect.Text = "게임 시작 시 서버 자동 접속";
-        _autoConnect.Location = new Point(20, 116);
-        _autoConnect.Size = new Size(240, 22);
+        y += 30;
+
+        // ── 서버
+        SectionTitle("서버", 18, y);
+        y += 30;
+
+        _autoConnect.Text = "게임을 켜면 서버에 자동 접속";
+        _autoConnect.Location = new Point(22, y);
+        _autoConnect.Size = new Size(280, 24);
+        _autoConnect.ForeColor = TextMain;
+        _autoConnect.FlatStyle = FlatStyle.Flat;
         _autoConnect.CheckedChanged += (_, _) => UpdateEnabled();
 
-        _serverAddress.Location = new Point(40, 144);
-        _serverAddress.Size = new Size(230, 24);
-        _serverPort.Location = new Point(278, 144);
-        _serverPort.Size = new Size(70, 24);
+        y += 30;
+
+        _serverAddress.Location = new Point(24, y);
+        _serverAddress.Size = new Size(300, 26);
+        StyleInput(_serverAddress);
 
         var colon = new Label
         {
             Text = ":",
-            Location = new Point(264, 148),
-            Size = new Size(12, 20)
+            Location = new Point(330, y + 3),
+            Size = new Size(10, 20),
+            ForeColor = TextSub
         };
 
-        _hideWhilePlaying.Text = "게임이 실행되는 동안 패처 창 숨기기";
-        _hideWhilePlaying.Location = new Point(20, 182);
-        _hideWhilePlaying.Size = new Size(420, 22);
+        _serverPort.Location = new Point(342, y);
+        _serverPort.Size = new Size(80, 26);
+        StyleInput(_serverPort);
 
-        var javaTitle = new Label
+        y += 38;
+
+        _hideWhilePlaying.Text = "게임이 실행되는 동안 런처 창 숨기기";
+        _hideWhilePlaying.Location = new Point(22, y);
+        _hideWhilePlaying.Size = new Size(400, 24);
+        _hideWhilePlaying.ForeColor = TextMain;
+        _hideWhilePlaying.FlatStyle = FlatStyle.Flat;
+
+        y += 36;
+
+        // ── Java
+        SectionTitle("Java", 18, y);
+        y += 28;
+
+        var javaHint = new Label
         {
-            Text = "Java 경로 (비우면 자동으로 찾고, 없으면 내려받습니다)",
-            Location = new Point(20, 216),
-            Size = new Size(430, 20)
+            Text = "비우면 자동으로 찾고, 없으면 내려받습니다.",
+            Location = new Point(126, y + 2),
+            Size = new Size(410, 18),
+            ForeColor = Color.FromArgb(128, 124, 116),
+            Font = new Font("Malgun Gothic", 8F)
         };
 
-        _javaPath.Location = new Point(20, 240);
-        _javaPath.Size = new Size(300, 24);
-        _javaPath.Text = _settings.JavaPath ?? "";
+        y += 24;
 
-        _btnJavaBrowse.Text = "찾아보기";
-        _btnJavaBrowse.Location = new Point(326, 239);
-        _btnJavaBrowse.Size = new Size(70, 26);
-        _btnJavaBrowse.Click += BtnJavaBrowse_Click;
+        _javaPath.Location = new Point(24, y);
+        _javaPath.Size = new Size(390, 26);
+        StyleInput(_javaPath);
 
-        _btnJavaAuto.Text = "자동";
-        _btnJavaAuto.Location = new Point(400, 239);
-        _btnJavaAuto.Size = new Size(50, 26);
-        _btnJavaAuto.Click += (_, _) => _javaPath.Text = "";
-
-        var folderTitle = new Label
+        var btnJava = MakeButton("찾기", 422, y - 1, 56, 28);
+        btnJava.Click += (_, _) =>
         {
-            Text = "게임 폴더 (모드팩 패치와 게임 파일이 이 안에 설치됩니다)",
-            Location = new Point(20, 276),
-            Size = new Size(430, 20)
+            using var dialog = new OpenFileDialog
+            {
+                Title = "자바 실행 파일을 고르세요 (javaw.exe 또는 java.exe)",
+                Filter = "자바 실행 파일|javaw.exe;java.exe|모든 파일|*.*"
+            };
+            if (dialog.ShowDialog(this) == DialogResult.OK) _javaPath.Text = dialog.FileName;
         };
 
-        _gameFolder.ReadOnly = true;
-        _gameFolder.BackColor = Color.FromArgb(244, 245, 248);
-        _gameFolder.Location = new Point(20, 300);
-        _gameFolder.Size = new Size(340, 24);
-        _gameFolder.Text = GameFiles.GameDir;
+        var btnJavaAuto = MakeButton("자동", 484, y - 1, 56, 28);
+        btnJavaAuto.Click += (_, _) => _javaPath.Text = "";
 
-        _btnOpenGameFolder.Text = "열기";
-        _btnOpenGameFolder.Location = new Point(366, 299);
-        _btnOpenGameFolder.Size = new Size(84, 26);
-        _btnOpenGameFolder.Click += BtnOpenGameFolder_Click;
+        y += 38;
 
-        _btnSave.Text = "저장";
-        _btnSave.Font = new Font("Malgun Gothic", 9.5F, FontStyle.Bold);
-        _btnSave.Location = new Point(250, 382);
-        _btnSave.Size = new Size(96, 36);
-        _btnSave.DialogResult = DialogResult.None;
-        _btnSave.Click += BtnSave_Click;
+        // ── 로그
+        SectionTitle("로그", 18, y);
+        y += 28;
 
-        _btnCancel.Text = "취소";
-        _btnCancel.Location = new Point(354, 382);
-        _btnCancel.Size = new Size(96, 36);
-        _btnCancel.DialogResult = DialogResult.Cancel;
+        _log.Multiline = true;
+        _log.ReadOnly = true;
+        _log.ScrollBars = ScrollBars.Vertical;
+        _log.WordWrap = true;
+        _log.Location = new Point(24, y);
+        _log.Size = new Size(512, 96);
+        _log.BackColor = Color.FromArgb(18, 19, 24);
+        _log.ForeColor = Color.FromArgb(176, 172, 162);
+        _log.BorderStyle = BorderStyle.FixedSingle;
+        _log.Font = new Font("Consolas", 8F);
 
-        Controls.Add(ramTitle);
-        Controls.Add(_ram);
-        Controls.Add(_ramValue);
-        Controls.Add(ramHint);
-        Controls.Add(_autoConnect);
-        Controls.Add(_serverAddress);
-        Controls.Add(colon);
-        Controls.Add(_serverPort);
-        Controls.Add(_hideWhilePlaying);
-        Controls.Add(javaTitle);
-        Controls.Add(_javaPath);
-        Controls.Add(_btnJavaBrowse);
-        Controls.Add(_btnJavaAuto);
-        Controls.Add(folderTitle);
-        Controls.Add(_gameFolder);
-        Controls.Add(_btnOpenGameFolder);
-        Controls.Add(_btnSave);
-        Controls.Add(_btnCancel);
+        y += 108;
 
-        AcceptButton = _btnSave;
-        CancelButton = _btnCancel;
+        // ── 저장 / 취소
+        var btnSave = MakeButton("저장", 348, y, 92, 34, accent: true);
+        btnSave.Click += (_, _) =>
+        {
+            if (!SaveValues()) return;
+            DialogResult = DialogResult.OK;
+            Close();
+        };
+
+        var btnCancel = MakeButton("닫기", 448, y, 88, 34);
+        btnCancel.Click += (_, _) =>
+        {
+            DialogResult = DialogResult.Cancel;
+            Close();
+        };
+
+        Controls.AddRange(new Control[]
+        {
+            myLabel, latestLabel, folderLabel,
+            _ram, _ramValue, ramHint, _autoConnect, _serverAddress, colon, _serverPort, _hideWhilePlaying,
+            javaHint, _javaPath, btnJava, btnJavaAuto, _log, btnSave, btnCancel
+        });
+
+        AcceptButton = btnSave;
+        CancelButton = btnCancel;
 
         ResumeLayout(false);
+    }
+
+    private readonly List<Label> _sectionTitles = new();
+
+    private Label SectionTitle(string text, int x, int y)
+    {
+        var label = new Label
+        {
+            Text = text,
+            Location = new Point(x, y),
+            Size = new Size(500, 20),
+            Font = new Font("Malgun Gothic", 10F, FontStyle.Bold),
+            ForeColor = Accent
+        };
+        _sectionTitles.Add(label);
+        Controls.Add(label);
+        return label;
+    }
+
+    private Button MakeButton(string text, int x, int y, int w, int h, bool accent = false)
+    {
+        var button = new Button
+        {
+            Text = text,
+            Location = new Point(x, y),
+            Size = new Size(w, h),
+            FlatStyle = FlatStyle.Flat,
+            BackColor = accent ? Accent : Panel,
+            ForeColor = accent ? Color.FromArgb(43, 26, 8) : TextMain,
+            Font = new Font("Malgun Gothic", 9F, accent ? FontStyle.Bold : FontStyle.Regular),
+            UseVisualStyleBackColor = false
+        };
+        button.FlatAppearance.BorderColor = accent ? Color.FromArgb(248, 206, 142) : Line;
+        button.FlatAppearance.BorderSize = 1;
+        Controls.Add(button);
+        return button;
+    }
+
+    private static void StyleInput(TextBox box)
+    {
+        box.BackColor = Color.FromArgb(18, 19, 24);
+        box.ForeColor = TextMain;
+        box.BorderStyle = BorderStyle.FixedSingle;
+    }
+
+    private void FillLog(IReadOnlyList<string> lines)
+    {
+        var tail = lines.Count > 200 ? lines.Skip(lines.Count - 200) : lines;
+        _log.Text = string.Join("\r\n", tail);
+        _log.SelectionStart = _log.TextLength;
+        _log.ScrollToCaret();
     }
 
     private void LoadValues()
@@ -177,6 +330,7 @@ public sealed class SettingsForm : Form
         _serverAddress.Text = _settings.EffectiveServerAddress;
         _serverPort.Text = _settings.EffectiveServerPort.ToString();
         _hideWhilePlaying.Checked = _settings.HideWhilePlaying;
+        _javaPath.Text = _settings.JavaPath ?? "";
         UpdateEnabled();
     }
 
@@ -186,26 +340,15 @@ public sealed class SettingsForm : Form
         _serverPort.Enabled = _autoConnect.Checked;
     }
 
-    private void BtnJavaBrowse_Click(object? sender, EventArgs e)
-    {
-        using var dialog = new OpenFileDialog
-        {
-            Title = "자바 실행 파일을 고르세요 (java.exe 또는 javaw.exe)",
-            Filter = "자바 실행 파일|javaw.exe;java.exe|모든 파일|*.*"
-        };
-        if (!string.IsNullOrWhiteSpace(_javaPath.Text) && Directory.Exists(_javaPath.Text))
-            dialog.InitialDirectory = _javaPath.Text;
-        if (dialog.ShowDialog(this) != DialogResult.OK) return;
-        _javaPath.Text = dialog.FileName;
-    }
-
-    private void BtnOpenGameFolder_Click(object? sender, EventArgs e)
+    private void OpenFolder(string path)
     {
         try
         {
-            var dir = GameFiles.GameDir;
-            Directory.CreateDirectory(dir);
-            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", $"\"{dir}\"") { UseShellExecute = true });
+            Directory.CreateDirectory(path);
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", $"\"{path}\"")
+            {
+                UseShellExecute = true
+            });
         }
         catch (Exception ex)
         {
@@ -214,17 +357,19 @@ public sealed class SettingsForm : Form
         }
     }
 
-    private void BtnSave_Click(object? sender, EventArgs e)
+    private bool SaveValues()
     {
         var portText = _serverPort.Text.Trim();
         var port = _settings.EffectiveServerPort;
         if (int.TryParse(portText, out var parsed) && parsed > 0 && parsed <= 65535)
+        {
             port = parsed;
+        }
         else if (!string.IsNullOrWhiteSpace(portText))
         {
             MessageBox.Show(this, "포트는 1~65535 사이 숫자로 적어 주세요.", "설정",
                 MessageBoxButtons.OK, MessageBoxIcon.Warning);
-            return;
+            return false;
         }
 
         _settings.RamMb = Nearest(_ram.Value, 512);
@@ -235,9 +380,7 @@ public sealed class SettingsForm : Form
         _settings.HideWhilePlaying = _hideWhilePlaying.Checked;
         _settings.JavaPath = string.IsNullOrWhiteSpace(_javaPath.Text) ? null : _javaPath.Text.Trim();
         _settings.Save();
-
-        DialogResult = DialogResult.OK;
-        Close();
+        return true;
     }
 
     private static int Nearest(int value, int step) => (int)Math.Round(value / (double)step) * step;

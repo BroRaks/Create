@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Drawing.Drawing2D;
+using System.Runtime.InteropServices;
 using System.Text;
 using CmlLib.Core.ProcessBuilder;
 
@@ -6,306 +8,714 @@ namespace PackPatcher;
 
 public sealed class MainForm : Form
 {
-    private readonly Button _btnPatch = new();
-    private readonly Button _btnPlay = new();
-    private readonly Button _btnFolder = new();
-    private readonly Button _btnRefresh = new();
-    private readonly Button _btnSettings = new();
-    private readonly Button _btnLogout = new();
-    private readonly Label _gameFolderLabel = new();
-    private readonly Label _myVersion = new();
-    private readonly Label _latestVersion = new();
-    private readonly Label _updateBadge = new();
-    private readonly Label _status = new();
-    private readonly Label _detail = new();
-    private readonly Label _footer = new();
-    private readonly Label _accountLabel = new();
-    private readonly Label _serverAddressLabel = new();
-    private readonly Label _serverState = new();
-    private readonly Label _serverMotd = new();
-    private readonly LinkLabel _serverRefresh = new();
-    private readonly TextBox _notes = new();
-    private readonly ProgressBar _progress = new();
-    private readonly TextBox _log = new();
-    private readonly ToolTip _toolTip = new();
+    // ── 테두리 없는 창: 끌어서 옮기기 / 가장자리로 크기 조절 ───────────────
+    [DllImport("user32.dll")] private static extern bool ReleaseCapture();
+    [DllImport("user32.dll")] private static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
 
+    private const int WM_NCLBUTTONDOWN = 0xA1;
+    private const int WM_NCHITTEST = 0x84;
+    private const int HTCAPTION = 0x2;
+
+    // ── 상태 ───────────────────────────────────────────────────────────
+    private readonly List<string> _logLines = new();
     private ReleaseInfo? _release;
     private PackManifest? _manifest;
     private LocalState? _state;
     private LauncherSettings _settings = new();
     private CancellationTokenSource? _cts;
     private MsSession? _session;
+    private ServerStatus? _server;
+    private bool _serverChecking;
     private bool _busy;
     private bool _gameRunning;
     private bool _closing;
     private int _pingSeq;
     private int _gameExitCount;
+    private string _lastServerLog = "";
 
-    private const int ContentWidth = 460;
-    private const int SideX = 500;
-    private const int SideWidth = 260;
+    private string _statusLine = "시작하는 중…";
+    private string _detailLine = "";
+    private int _progressValue;
+    private bool _progressVisible;
+    private string _notesText = "패치노트를 불러오는 중…";
+    private bool _notesFromFile;
+    private int _notesScroll;
+    private int _notesContentHeight;
+
+    private Bitmap? _bg;
+    private readonly System.Windows.Forms.Timer _pingTimer = new() { Interval = 60_000 };
+
+    // ── 글꼴 ───────────────────────────────────────────────────────────
+    private readonly Font _fTitle = Theme.Ui(27f, FontStyle.Bold);
+    private readonly Font _fTagline = Theme.Ui(10f);
+    private readonly Font _fStatus = Theme.Ui(12.5f, FontStyle.Bold);
+    private readonly Font _fDetail = Theme.Ui(8.5f);
+    private readonly Font _fCardTitle = Theme.Ui(11.5f, FontStyle.Bold);
+    private readonly Font _fNotes = Theme.Ui(8.7f);
+    private readonly Font _fPlay = Theme.Ui(13.5f, FontStyle.Bold);
+    private readonly Font _fButton = Theme.Ui(10.5f);
+    private readonly Font _fSmall = Theme.Ui(8.5f);
+    private readonly Font _fAccount = Theme.Ui(9.5f, FontStyle.Bold);
+    private readonly Font _fVersion = Theme.Ui(8f);
+
+    // ── 레이아웃 ───────────────────────────────────────────────────────
+    private float S = 1f;
+    private Rectangle _titleBar;
+    private Rectangle _progressTrack;
+    private Rectangle _notesCard;
+    private Rectangle _notesBody;
+    private Rectangle _playRect;
+    private Rectangle _settingsRect;
+    private Rectangle _logoutRect;
+    private Rectangle _minRect;
+    private Rectangle _closeRect;
+    private Rectangle _badgeRect;
+
+    private enum Hot
+    {
+        None,
+        Play,
+        Settings,
+        Logout,
+        Minimize,
+        Close,
+        Badge,
+        Notes
+    }
+
+    private Hot _hover = Hot.None;
+    private Hot _pressed = Hot.None;
 
     public MainForm()
     {
         InitializeUi();
-
         Load += MainForm_Load;
         FormClosing += (_, _) =>
         {
             _closing = true;
+            _pingTimer.Stop();
             try { _cts?.Cancel(); } catch (Exception) { }
         };
     }
 
-    // ─────────────────────────────────────────── UI
-
     private void InitializeUi()
     {
-        SuspendLayout();
+        SetStyle(ControlStyles.AllPaintingInWmPaint
+                 | ControlStyles.OptimizedDoubleBuffer
+                 | ControlStyles.UserPaint
+                 | ControlStyles.ResizeRedraw, true);
 
-        Text = PatcherConfig.DisplayServerName + " 패처";
-        ClientSize = new Size(800, 724);
-        MinimumSize = new Size(816, 764);
+        Text = PatcherConfig.DisplayServerName;
+        Icon = Theme.LoadAppIcon();
+        FormBorderStyle = FormBorderStyle.None;
         StartPosition = FormStartPosition.CenterScreen;
-        Font = new Font("Malgun Gothic", 9F);
-        BackColor = Color.FromArgb(250, 250, 252);
-        AutoScaleMode = AutoScaleMode.Dpi;
-        AutoScaleDimensions = new SizeF(96F, 96F);
+        AutoScaleMode = AutoScaleMode.None;
+        Font = Theme.Ui(9f);
+        BackColor = Theme.FallbackBack;
+        DoubleBuffered = true;
+        MaximizeBox = false;
+        ClientSize = new Size(1120, 690);
+        MinimumSize = new Size(980, 640);
+        MaximumSize = new Size(1920, 1200);
 
-        var title = new Label
+        _bg = Theme.LoadBackground();
+        LayoutUi();
+
+        _pingTimer.Tick += async (_, _) => await CheckServerAsync();
+    }
+
+    private int Px(float value) => (int)Math.Round(value * S);
+
+    private void LayoutUi()
+    {
+        S = DeviceDpi / 96f;
+
+        var w = ClientSize.Width;
+        var h = ClientSize.Height;
+
+        _titleBar = new Rectangle(0, 0, w, Px(48));
+
+        _closeRect = new Rectangle(w - Px(46), Px(9), Px(32), Px(30));
+        _minRect = new Rectangle(_closeRect.X - Px(38), Px(9), Px(32), Px(30));
+        _logoutRect = new Rectangle(_minRect.X - Px(84), Px(11), Px(74), Px(26));
+
+        var columnX = Px(48);
+        var columnW = Math.Min(Px(452), w - columnX - Px(300));
+
+        _progressTrack = new Rectangle(columnX, Px(270), Math.Max(120, columnW - Px(64)), Px(9));
+
+        var notesTop = Px(318);
+        var notesH = Math.Max(Px(150), h - notesTop - Px(44));
+        _notesCard = new Rectangle(columnX, notesTop, columnW, notesH);
+        _notesBody = new Rectangle(_notesCard.X + Px(20), _notesCard.Y + Px(62),
+            _notesCard.Width - Px(44), _notesCard.Height - Px(80));
+
+        var playW = Px(236);
+        var playH = Px(58);
+        _playRect = new Rectangle(w - Px(48) - playW, h - Px(44) - playH, playW, playH);
+        _settingsRect = new Rectangle(_playRect.X - Px(12) - Px(118), _playRect.Y, Px(118), playH);
+        _badgeRect = new Rectangle(_playRect.Right - Px(340), _playRect.Y - Px(36), Px(340), Px(26));
+    }
+
+    protected override void OnResize(EventArgs e)
+    {
+        base.OnResize(e);
+        LayoutUi();
+        Invalidate();
+    }
+
+    protected override void OnDpiChanged(DpiChangedEventArgs e)
+    {
+        base.OnDpiChanged(e);
+        LayoutUi();
+        Invalidate();
+    }
+
+    // ─────────────────────────────────────────── 그리기
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics;
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
+
+        var w = ClientSize.Width;
+        var h = ClientSize.Height;
+
+        PaintBackdrop(g, w, h);
+        PaintTitleBar(g, w);
+        PaintLeftColumn(g);
+        PaintNotes(g);
+        PaintServerBadge(g);
+        PaintButtons(g);
+        PaintVersionTag(g, h);
+    }
+
+    private void PaintBackdrop(Graphics g, int w, int h)
+    {
+        if (_bg != null)
         {
-            Text = PatcherConfig.DisplayServerName + " 패처",
-            Font = new Font("Malgun Gothic", 15F, FontStyle.Bold),
-            ForeColor = Color.FromArgb(30, 32, 40),
-            Location = new Point(20, 12),
-            Size = new Size(ContentWidth, 30)
-        };
-
-        var subtitle = new Label
+            var iw = _bg.Width;
+            var ih = _bg.Height;
+            var scale = Math.Max((float)w / iw, (float)h / ih);
+            var dw = iw * scale;
+            var dh = ih * scale;
+            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+            g.DrawImage(_bg, new RectangleF((w - dw) / 2f, (h - dh) / 2f, dw, dh));
+        }
+        else
         {
-            Text = "[게임 시작] 한 번이면 패치 → 게임 파일 설치 → 실행까지 됩니다. (관리자 권한 필요 없음)",
-            ForeColor = Color.FromArgb(110, 114, 128),
-            Location = new Point(20, 44),
-            Size = new Size(ContentWidth, 20)
-        };
+            using var brush = new LinearGradientBrush(new Rectangle(0, 0, w, h),
+                Color.FromArgb(28, 32, 40), Color.FromArgb(12, 13, 17), LinearGradientMode.Vertical);
+            g.FillRectangle(brush, 0, 0, w, h);
+        }
 
-        var gameGroup = new GroupBox
+        // 왼쪽 글자가 읽히도록 어두운 그라데이션
+        var leftW = Math.Max(w * 0.70f, 460f);
+        using (var left = new LinearGradientBrush(
+                   new RectangleF(0, 0, leftW, h),
+                   Color.FromArgb(243, 9, 11, 15),
+                   Color.FromArgb(0, 9, 11, 15),
+                   LinearGradientMode.Horizontal))
         {
-            Text = "게임 폴더",
-            Location = new Point(20, 72),
-            Size = new Size(ContentWidth, 80)
-        };
+            g.FillRectangle(left, 0, 0, leftW, h);
+        }
 
-        _gameFolderLabel.Text = GameFiles.GameDir;
-        _gameFolderLabel.Font = new Font("Consolas", 8.5F);
-        _gameFolderLabel.AutoEllipsis = true;
-        _gameFolderLabel.Location = new Point(12, 22);
-        _gameFolderLabel.Size = new Size(ContentWidth - 26, 18);
-
-        var gameHint = new Label
+        // 아래쪽 버튼·배지가 읽히도록
+        var bottomTop = h * 0.58f;
+        using (var bottom = new LinearGradientBrush(
+                   new RectangleF(0, bottomTop, w, h - bottomTop),
+                   Color.FromArgb(0, 7, 8, 11),
+                   Color.FromArgb(186, 7, 8, 11),
+                   LinearGradientMode.Vertical))
         {
-            Text = "게임 파일과 모드팩이 이 폴더에 설치됩니다. (CurseForge 필요 없음)",
-            ForeColor = Color.FromArgb(120, 124, 138),
-            Font = new Font("Malgun Gothic", 8F),
-            Location = new Point(12, 44),
-            Size = new Size(ContentWidth - 26, 18)
-        };
+            g.FillRectangle(bottom, 0, bottomTop, w, h - bottomTop);
+        }
 
-        gameGroup.Controls.Add(_gameFolderLabel);
-        gameGroup.Controls.Add(gameHint);
+        // 위쪽 얇은 띠(창 프레임 느낌)
+        using (var topBand = new SolidBrush(Color.FromArgb(150, 6, 7, 10)))
+            g.FillRectangle(topBand, 0, 0, w, Px(48));
+        using (var hair = new Pen(Color.FromArgb(26, 255, 236, 200), 1f))
+            g.DrawLine(hair, 0, Px(48), w, Px(48));
+    }
 
-        var versionGroup = new GroupBox
+    private void PaintTitleBar(Graphics g, int w)
+    {
+        DrawText(g, PatcherConfig.DisplayServerName, _fSmall,
+            Color.FromArgb(220, 238, 230, 216),
+            new Rectangle(Px(20), 0, w / 2, Px(48)),
+            TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+
+        var account = _session?.Username ?? "로그인 안 됨";
+        var nameRect = new Rectangle(_logoutRect.X - Px(200), 0, Px(188), Px(48));
+
+        DrawText(g, account, _fAccount,
+            _session == null ? Theme.TextMuted : Theme.TextPrimary,
+            new Rectangle(nameRect.X + Px(16), nameRect.Y, nameRect.Width - Px(16), nameRect.Height),
+            TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.EndEllipsis);
+
+        var dot = new Rectangle(nameRect.Right - Px(8), Px(21), Px(6), Px(6));
+        using (var brush = new SolidBrush(_session == null ? Theme.TextMuted : Theme.Online))
+            g.FillEllipse(brush, dot);
+
+        PaintChip(g, _logoutRect, "로그아웃", _hover == Hot.Logout, _pressed == Hot.Logout, _session == null);
+        PaintGlyph(g, _minRect, false, _hover == Hot.Minimize, _pressed == Hot.Minimize);
+        PaintGlyph(g, _closeRect, true, _hover == Hot.Close, _pressed == Hot.Close);
+    }
+
+    private void PaintChip(Graphics g, Rectangle r, string text, bool hover, bool pressed, bool disabled)
+    {
+        var rect = new RectangleF(r.X + 0.5f, r.Y + 0.5f, r.Width - 1f, r.Height - 1f);
+        using var path = Theme.Round(rect, Px(6));
+        using (var fill = new SolidBrush(Color.FromArgb(disabled ? 40 : hover ? 70 : 46, 12, 14, 18)))
+            g.FillPath(fill, path);
+        using (var pen = new Pen(Color.FromArgb(disabled ? 30 : hover ? 110 : 60, 255, 238, 208), 1f))
+            g.DrawPath(pen, path);
+
+        var color = disabled ? Color.FromArgb(110, 160, 154, 145)
+            : pressed ? Theme.AccentLight
+            : hover ? Theme.TextPrimary
+            : Color.FromArgb(215, 226, 218, 204);
+
+        TextRenderer.DrawText(g, text, _fSmall, r, color,
+            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+    }
+
+    private void PaintGlyph(Graphics g, Rectangle r, bool close, bool hover, bool pressed)
+    {
+        if (hover)
         {
-            Text = "버전",
-            Location = new Point(20, 158),
-            Size = new Size(ContentWidth, 74)
-        };
+            using var path = Theme.Round(new RectangleF(r.X + 1f, r.Y + 1f, r.Width - 2f, r.Height - 2f), Px(6));
+            using var brush = new SolidBrush(close ? Color.FromArgb(205, 190, 58, 46) : Color.FromArgb(80, 255, 255, 255));
+            g.FillPath(brush, path);
+        }
 
-        _myVersion.Text = "내 버전: -";
-        _myVersion.Location = new Point(14, 24);
-        _myVersion.Size = new Size(220, 20);
+        var color = hover && close ? Color.White : Color.FromArgb(220, 240, 234, 222);
+        using var pen = new Pen(color, 1.4f);
+        var cx = r.X + r.Width / 2f;
+        var cy = r.Y + r.Height / 2f;
 
-        _latestVersion.Text = "최신 버전: -";
-        _latestVersion.Location = new Point(14, 46);
-        _latestVersion.Size = new Size(220, 20);
-
-        _updateBadge.Text = "";
-        _updateBadge.Visible = false;
-        _updateBadge.Font = new Font("Malgun Gothic", 8.5F, FontStyle.Bold);
-        _updateBadge.ForeColor = Color.FromArgb(200, 60, 60);
-        _updateBadge.TextAlign = ContentAlignment.MiddleRight;
-        _updateBadge.Location = new Point(240, 26);
-        _updateBadge.Size = new Size(206, 20);
-
-        versionGroup.Controls.Add(_myVersion);
-        versionGroup.Controls.Add(_latestVersion);
-        versionGroup.Controls.Add(_updateBadge);
-
-        _status.Text = "준비 중…";
-        _status.Font = new Font("Malgun Gothic", 9.5F, FontStyle.Bold);
-        _status.ForeColor = Color.FromArgb(30, 32, 40);
-        _status.Location = new Point(20, 238);
-        _status.Size = new Size(ContentWidth, 22);
-
-        _progress.Location = new Point(20, 262);
-        _progress.Size = new Size(ContentWidth, 16);
-        _progress.Minimum = 0;
-        _progress.Maximum = 100;
-        _progress.Style = ProgressBarStyle.Continuous;
-
-        _detail.Text = "";
-        _detail.ForeColor = Color.FromArgb(110, 114, 128);
-        _detail.Location = new Point(20, 282);
-        _detail.Size = new Size(ContentWidth, 18);
-
-        _log.Multiline = true;
-        _log.ReadOnly = true;
-        _log.ScrollBars = ScrollBars.Vertical;
-        _log.BackColor = Color.FromArgb(244, 245, 248);
-        _log.ForeColor = Color.FromArgb(60, 64, 72);
-        _log.Font = new Font("Malgun Gothic", 8.5F);
-        _log.Location = new Point(20, 304);
-        _log.Size = new Size(ContentWidth, 234);
-        _log.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
-
-        _btnPlay.Text = "게임 시작";
-        _btnPlay.Font = new Font("Malgun Gothic", 11.5F, FontStyle.Bold);
-        _btnPlay.BackColor = Color.FromArgb(36, 120, 220);
-        _btnPlay.ForeColor = Color.White;
-        _btnPlay.FlatStyle = FlatStyle.Flat;
-        _btnPlay.FlatAppearance.BorderSize = 0;
-        _btnPlay.Location = new Point(20, 548);
-        _btnPlay.Size = new Size(180, 46);
-        _btnPlay.Anchor = AnchorStyles.Bottom | AnchorStyles.Left;
-        _btnPlay.Click += BtnPlay_Click;
-
-        _btnPatch.Text = "패치하기";
-        _btnPatch.Location = new Point(208, 552);
-        _btnPatch.Size = new Size(120, 38);
-        _btnPatch.Anchor = AnchorStyles.Bottom | AnchorStyles.Left;
-        _btnPatch.Click += BtnPatch_Click;
-
-        _btnRefresh.Text = "새로고침";
-        _btnRefresh.Location = new Point(336, 552);
-        _btnRefresh.Size = new Size(144, 38);
-        _btnRefresh.Anchor = AnchorStyles.Bottom | AnchorStyles.Left;
-        _btnRefresh.Click += async (_, _) => await CheckLatestAsync();
-        _toolTip.SetToolTip(_btnRefresh, "최신 버전을 다시 확인합니다.");
-
-        _btnFolder.Text = "게임 폴더 열기";
-        _btnFolder.Location = new Point(20, 602);
-        _btnFolder.Size = new Size(130, 32);
-        _btnFolder.Anchor = AnchorStyles.Bottom | AnchorStyles.Left;
-        _btnFolder.Click += BtnFolder_Click;
-
-        _btnLogout.Text = "로그아웃";
-        _btnLogout.Location = new Point(158, 602);
-        _btnLogout.Size = new Size(92, 32);
-        _btnLogout.Anchor = AnchorStyles.Bottom | AnchorStyles.Left;
-        _btnLogout.Click += BtnLogout_Click;
-
-        _btnSettings.Text = "설정";
-        _btnSettings.Location = new Point(258, 602);
-        _btnSettings.Size = new Size(84, 32);
-        _btnSettings.Anchor = AnchorStyles.Bottom | AnchorStyles.Left;
-        _btnSettings.Click += BtnSettings_Click;
-
-        _accountLabel.Text = "계정: 로그인 안 됨";
-        _accountLabel.ForeColor = Color.FromArgb(110, 114, 128);
-        _accountLabel.Location = new Point(20, 640);
-        _accountLabel.Size = new Size(ContentWidth, 20);
-        _accountLabel.Anchor = AnchorStyles.Bottom | AnchorStyles.Left;
-
-        _footer.Text = "게임 파일은 이 런처가 직접 받아 설치합니다. 패치는 GitHub(https)에서만 받고, 파일 해시가 틀리면 설치하지 않습니다.\n" +
-                       "메모리·자동 접속·창 숨김은 [설정]에서 바꿀 수 있습니다.";
-        _footer.ForeColor = Color.FromArgb(140, 144, 156);
-        _footer.Font = new Font("Malgun Gothic", 8F);
-        _footer.Location = new Point(20, 664);
-        _footer.Size = new Size(ContentWidth, 36);
-        _footer.Anchor = AnchorStyles.Bottom | AnchorStyles.Left;
-
-        // ── 오른쪽: 서버 상태 + 패치노트
-        var serverGroup = new GroupBox
+        if (close)
         {
-            Text = "서버 상태",
-            Location = new Point(SideX, 72),
-            Size = new Size(SideWidth, 104)
-        };
-
-        _serverAddressLabel.Text = "-";
-        _serverAddressLabel.Location = new Point(12, 22);
-        _serverAddressLabel.Size = new Size(SideWidth - 80, 18);
-        _serverAddressLabel.Font = new Font("Consolas", 8.5F);
-
-        _serverRefresh.Text = "새로고침";
-        _serverRefresh.Location = new Point(SideWidth - 68, 22);
-        _serverRefresh.Size = new Size(56, 18);
-        _serverRefresh.LinkClicked += (_, _) => StartServerPing();
-
-        _serverState.Text = "서버: -";
-        _serverState.Font = new Font("Malgun Gothic", 9F, FontStyle.Bold);
-        _serverState.Location = new Point(12, 42);
-        _serverState.Size = new Size(SideWidth - 24, 20);
-
-        _serverMotd.Text = "";
-        _serverMotd.ForeColor = Color.FromArgb(120, 124, 138);
-        _serverMotd.Font = new Font("Malgun Gothic", 8F);
-        _serverMotd.Location = new Point(12, 64);
-        _serverMotd.Size = new Size(SideWidth - 24, 32);
-
-        serverGroup.Controls.Add(_serverAddressLabel);
-        serverGroup.Controls.Add(_serverRefresh);
-        serverGroup.Controls.Add(_serverState);
-        serverGroup.Controls.Add(_serverMotd);
-
-        var notesGroup = new GroupBox
+            g.DrawLine(pen, cx - 4.5f, cy - 4.5f, cx + 4.5f, cy + 4.5f);
+            g.DrawLine(pen, cx + 4.5f, cy - 4.5f, cx - 4.5f, cy + 4.5f);
+        }
+        else
         {
-            Text = "패치노트",
-            Location = new Point(SideX, 186),
-            Size = new Size(SideWidth, 516)
-        };
+            g.DrawLine(pen, cx - 5f, cy, cx + 5f, cy);
+        }
+    }
 
-        _notes.Multiline = true;
-        _notes.ReadOnly = true;
-        _notes.ScrollBars = ScrollBars.Vertical;
-        _notes.WordWrap = true;
-        _notes.BackColor = Color.FromArgb(248, 249, 251);
-        _notes.ForeColor = Color.FromArgb(60, 64, 72);
-        _notes.Font = new Font("Malgun Gothic", 8.5F);
-        _notes.Location = new Point(10, 22);
-        _notes.Size = new Size(SideWidth - 20, 484);
-        _notes.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
-        _notes.Text = "최신 버전을 확인하면 여기에 패치노트가 표시됩니다.";
+    private void PaintLeftColumn(Graphics g)
+    {
+        var x = _notesCard.X;
+        var width = _notesCard.Width;
 
-        notesGroup.Controls.Add(_notes);
+        var barRect = new RectangleF(x, Px(96), Px(64), Px(3));
+        using (var bar = new LinearGradientBrush(
+                   new RectangleF(barRect.X, barRect.Y, barRect.Width + Px(40), Math.Max(barRect.Height, 1f)),
+                   Theme.Accent, Color.FromArgb(0, Theme.Accent), LinearGradientMode.Horizontal))
+        {
+            g.FillRectangle(bar, barRect);
+        }
 
-        Controls.Add(title);
-        Controls.Add(subtitle);
-        Controls.Add(gameGroup);
-        Controls.Add(versionGroup);
-        Controls.Add(_status);
-        Controls.Add(_progress);
-        Controls.Add(_detail);
-        Controls.Add(_log);
-        Controls.Add(_btnPlay);
-        Controls.Add(_btnPatch);
-        Controls.Add(_btnRefresh);
-        Controls.Add(_btnFolder);
-        Controls.Add(_btnLogout);
-        Controls.Add(_btnSettings);
-        Controls.Add(_accountLabel);
-        Controls.Add(_footer);
-        Controls.Add(serverGroup);
-        Controls.Add(notesGroup);
+        DrawText(g, PatcherConfig.DisplayServerName, _fTitle, Theme.TextPrimary,
+            new Rectangle(x - Px(2), Px(108), width + Px(40), Px(54)),
+            TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.NoPadding, shadow: true);
 
-        ResumeLayout(false);
+        DrawText(g, "건축 · 스팀펑크 · 농사 · RPG", _fTagline, Color.FromArgb(206, 232, 221, 200),
+            new Rectangle(x, Px(168), width, Px(24)),
+            TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.NoPadding, shadow: true);
+
+        DrawText(g, _statusLine, _fStatus, Theme.TextPrimary,
+            new Rectangle(x, Px(228), width + Px(20), Px(28)),
+            TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.NoPadding | TextFormatFlags.EndEllipsis,
+            shadow: true);
+
+        PaintProgress(g);
+
+        if (!string.IsNullOrEmpty(_detailLine))
+        {
+            DrawText(g, _detailLine, _fDetail, Theme.TextMuted,
+                new Rectangle(x, Px(292), width + Px(20), Px(20)),
+                TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.NoPadding | TextFormatFlags.EndEllipsis,
+                shadow: true);
+        }
+    }
+
+    private void PaintProgress(Graphics g)
+    {
+        var track = new RectangleF(_progressTrack.X, _progressTrack.Y, _progressTrack.Width, _progressTrack.Height);
+        using var path = Theme.Round(track, track.Height / 2f);
+        using (var back = new SolidBrush(Color.FromArgb(96, 255, 246, 232)))
+            g.FillPath(back, path);
+
+        var value = Math.Clamp(_progressValue, 0, 100);
+        if (value > 0)
+        {
+            var fillW = Math.Max(track.Height, track.Width * value / 100f);
+            var fillRect = new RectangleF(track.X, track.Y, fillW, track.Height);
+            using var fillPath = Theme.Round(fillRect, track.Height / 2f);
+            using var lg = new LinearGradientBrush(
+                new RectangleF(fillRect.X, fillRect.Y, Math.Max(fillRect.Width, 1f), fillRect.Height),
+                Theme.AccentLight, Theme.AccentDeep, LinearGradientMode.Horizontal);
+            g.FillPath(lg, fillPath);
+
+            using var glow = new Pen(Color.FromArgb(70, 255, 226, 174), 1f);
+            g.DrawPath(glow, fillPath);
+        }
+
+        if (_progressVisible)
+        {
+            DrawText(g, $"{value}%", _fSmall, Color.FromArgb(228, 240, 232, 218),
+                new Rectangle(_progressTrack.Right + Px(14), _progressTrack.Y - Px(9), Px(60), Px(26)),
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding, shadow: true);
+        }
+    }
+
+    private void PaintNotes(Graphics g)
+    {
+        var card = _notesCard;
+        using (var path = Theme.Round(new RectangleF(card.X, card.Y, card.Width, card.Height), Px(14)))
+        {
+            using (var fill = new SolidBrush(Theme.CardFill))
+                g.FillPath(fill, path);
+
+            using (var sheen = new LinearGradientBrush(
+                       new RectangleF(card.X, card.Y, card.Width, Math.Max(card.Height * 0.5f, 1f)),
+                       Color.FromArgb(20, 255, 255, 255), Color.FromArgb(0, 255, 255, 255),
+                       LinearGradientMode.Vertical))
+            {
+                var old = g.Clip;
+                g.SetClip(path, CombineMode.Intersect);
+                g.FillRectangle(sheen, card.X, card.Y, card.Width, card.Height * 0.5f);
+                g.Clip = old;
+            }
+
+            using var pen = new Pen(Theme.CardBorder, 1f);
+            g.DrawPath(pen, path);
+        }
+
+        DrawText(g, "패치노트", _fCardTitle, Theme.AccentLight,
+            new Rectangle(card.X + Px(20), card.Y + Px(16), card.Width - Px(40), Px(24)),
+            TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.NoPadding);
+
+        DrawText(g, _notesFromFile ? "GitHub PATCH_NOTES.txt" : "최신 릴리즈", _fVersion,
+            Color.FromArgb(150, 230, 220, 200),
+            new Rectangle(card.X + Px(20), card.Y + Px(20), card.Width - Px(40), Px(18)),
+            TextFormatFlags.Right | TextFormatFlags.Top | TextFormatFlags.NoPadding);
+
+        using (var line = new Pen(Theme.CardHeaderLine, 1f))
+            g.DrawLine(line, card.X + Px(20), card.Y + Px(49), card.Right - Px(20), card.Y + Px(49));
+
+        var body = _notesBody;
+        var flags = TextFormatFlags.WordBreak | TextFormatFlags.NoPadding | TextFormatFlags.TextBoxControl;
+
+        var measured = TextRenderer.MeasureText(g, _notesText, _fNotes, new Size(body.Width, 20000), flags);
+        _notesContentHeight = measured.Height;
+
+        var maxScroll = Math.Max(0, _notesContentHeight - body.Height + Px(4));
+        if (_notesScroll > maxScroll) _notesScroll = maxScroll;
+        if (_notesScroll < 0) _notesScroll = 0;
+
+        var oldClip = g.Clip;
+        g.SetClip(body);
+        TextRenderer.DrawText(g, _notesText, _fNotes,
+            new Rectangle(body.X, body.Y - _notesScroll, body.Width, _notesContentHeight + Px(8)),
+            Color.FromArgb(228, 232, 224, 210), flags);
+        g.Clip = oldClip;
+
+        if (_notesContentHeight > body.Height)
+        {
+            var track = new RectangleF(card.Right - Px(16), body.Y, Px(4), body.Height);
+            using (var trackBrush = new SolidBrush(Color.FromArgb(40, 255, 250, 240)))
+            using (var trackPath = Theme.Round(track, 2f))
+                g.FillPath(trackBrush, trackPath);
+
+            var ratio = body.Height / (float)_notesContentHeight;
+            var thumbH = Math.Max(Px(24), track.Height * ratio);
+            var travel = track.Height - thumbH;
+            var pos = maxScroll <= 0 ? 0 : _notesScroll / (float)maxScroll;
+            var thumb = new RectangleF(track.X, track.Y + travel * pos, track.Width, thumbH);
+            using var thumbPath = Theme.Round(thumb, 2f);
+            using var thumbBrush = new SolidBrush(Color.FromArgb(140, 240, 214, 170));
+            g.FillPath(thumbBrush, thumbPath);
+        }
+    }
+
+    private void PaintServerBadge(Graphics g)
+    {
+        var text = _serverChecking
+            ? "● 서버 확인 중"
+            : _server == null
+                ? "● 서버 확인 전"
+                : _server.Online
+                    ? $"● 온라인 ({_server.OnlinePlayers}/{_server.MaxPlayers})"
+                    : "● 오프라인";
+
+        var color = _serverChecking
+            ? Theme.Busy
+            : _server == null
+                ? Theme.TextMuted
+                : _server.Online ? Theme.Online : Theme.Offline;
+
+        var rect = _badgeRect;
+
+        // 읽기 쉽게 어두운 알약 배경을 깐다.
+        var size = TextRenderer.MeasureText(text, _fSmall, new Size(0, 0), TextFormatFlags.NoPadding);
+        var pillW = size.Width + Px(22);
+        var pillH = size.Height + Px(10);
+        var pill = new Rectangle(rect.Right - pillW, rect.Y + (rect.Height - pillH) / 2, pillW, pillH);
+        using (var path = Theme.Round(new RectangleF(pill.X, pill.Y, pill.Width, pill.Height), pill.Height / 2f))
+        {
+            using var fill = new SolidBrush(Color.FromArgb(132, 8, 9, 12));
+            g.FillPath(fill, path);
+            using var outline = new Pen(Color.FromArgb(46, 255, 240, 212), 1f);
+            g.DrawPath(outline, path);
+        }
+
+        if (!string.IsNullOrEmpty(_server?.Error) || (_server is { Source: "local" or "web" } && _server.Online))
+        {
+            var note = !string.IsNullOrEmpty(_server?.Error) && _server is { Online: false }
+                ? _server!.Error!
+                : _server!.Source == "local" ? "이 PC에서 확인" : "외부 확인";
+
+            DrawText(g, note, _fVersion, Color.FromArgb(170, 226, 210, 190),
+                new Rectangle(pill.X - Px(160), rect.Y, Px(152), rect.Height),
+                TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.EndEllipsis,
+                shadow: true);
+        }
+
+        DrawText(g, text, _fSmall, color,
+            pill,
+            TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding, shadow: false);
+    }
+
+    private void PaintButtons(Graphics g)
+    {
+        var busy = _busy || _gameRunning;
+
+        // 설정
+        var sr = _settingsRect;
+        var sHover = _hover == Hot.Settings && !busy;
+        using (var path = Theme.Round(new RectangleF(sr.X + 0.5f, sr.Y + 0.5f, sr.Width - 1f, sr.Height - 1f), Px(12)))
+        {
+            using (var fill = new SolidBrush(Color.FromArgb(sHover ? 96 : 66, 12, 14, 18)))
+                g.FillPath(fill, path);
+            using (var pen = new Pen(Color.FromArgb(busy ? 40 : sHover ? 120 : 68, 255, 238, 208), 1f))
+                g.DrawPath(pen, path);
+        }
+
+        DrawText(g, "설정", _fButton, busy ? Color.FromArgb(120, 220, 212, 196) : Theme.TextPrimary,
+            sr, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+
+        // 게임 시작
+        var pr = _playRect;
+        var pHover = _hover == Hot.Play && !busy;
+        using (var path = Theme.Round(new RectangleF(pr.X, pr.Y, pr.Width, pr.Height), Px(12)))
+        {
+            var top = busy ? Color.FromArgb(110, 176, 140, 92) : pHover ? Theme.AccentLight : Theme.Accent;
+            var bottom = busy ? Color.FromArgb(100, 132, 98, 60) : Theme.AccentDeep;
+            using (var lg = new LinearGradientBrush(
+                       new RectangleF(pr.X, pr.Y, pr.Width, Math.Max(pr.Height, 1)), top, bottom,
+                       LinearGradientMode.Vertical))
+            {
+                g.FillPath(lg, path);
+            }
+
+            using var outline = new Pen(Color.FromArgb(busy ? 30 : 90, 255, 238, 200), 1.2f);
+            g.DrawPath(outline, path);
+        }
+
+        var playText = _gameRunning ? "게임 실행 중…"
+            : _busy && _progressVisible ? $"준비 중… {Math.Clamp(_progressValue, 0, 100)}%"
+            : _busy ? "준비 중…"
+            : "게임 시작";
+
+        DrawText(g, playText, _fPlay, busy ? Color.FromArgb(190, 56, 40, 22) : Color.FromArgb(46, 28, 10),
+            pr, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+    }
+
+    private void PaintVersionTag(Graphics g, int h)
+    {
+        DrawText(g, "v" + PatcherConfig.AppVersion, _fVersion, Color.FromArgb(130, 220, 212, 196),
+            new Rectangle(Px(48), h - Px(34), Px(180), Px(20)),
+            TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding, shadow: true);
+    }
+
+    private void DrawText(Graphics g, string text, Font font, Color color, Rectangle rect,
+        TextFormatFlags flags, bool shadow = false)
+    {
+        if (string.IsNullOrEmpty(text)) return;
+        if (shadow)
+            TextRenderer.DrawText(g, text, font, new Rectangle(rect.X + 1, rect.Y + 1, rect.Width, rect.Height),
+                Color.FromArgb(120, 0, 0, 0), flags);
+        TextRenderer.DrawText(g, text, font, rect, color, flags);
+    }
+
+    // ─────────────────────────────────────────── 마우스
+
+    private Hot HitTest(Point p)
+    {
+        if (_playRect.Contains(p)) return Hot.Play;
+        if (_settingsRect.Contains(p)) return Hot.Settings;
+        if (_logoutRect.Contains(p)) return Hot.Logout;
+        if (_minRect.Contains(p)) return Hot.Minimize;
+        if (_closeRect.Contains(p)) return Hot.Close;
+        if (_badgeRect.Contains(p)) return Hot.Badge;
+        if (_notesCard.Contains(p)) return Hot.Notes;
+        return Hot.None;
+    }
+
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        var hot = HitTest(e.Location);
+        if (hot != _hover)
+        {
+            _hover = hot;
+            Cursor = hot == Hot.None || hot == Hot.Notes ? Cursors.Default : Cursors.Hand;
+            Invalidate();
+        }
+        base.OnMouseMove(e);
+    }
+
+    protected override void OnMouseLeave(EventArgs e)
+    {
+        _hover = Hot.None;
+        _pressed = Hot.None;
+        Cursor = Cursors.Default;
+        Invalidate();
+        base.OnMouseLeave(e);
+    }
+
+    protected override void OnMouseDown(MouseEventArgs e)
+    {
+        if (e.Button == MouseButtons.Left)
+        {
+            var hot = HitTest(e.Location);
+            _pressed = hot;
+            Invalidate();
+
+            // 제목 띠를 잡고 끌면 창이 움직인다.
+            if (hot == Hot.None && e.Y < Px(48))
+            {
+                ReleaseCapture();
+                SendMessage(Handle, WM_NCLBUTTONDOWN, (IntPtr)HTCAPTION, IntPtr.Zero);
+            }
+        }
+        base.OnMouseDown(e);
+    }
+
+    protected override void OnMouseUp(MouseEventArgs e)
+    {
+        var hot = HitTest(e.Location);
+        var pressed = _pressed;
+        _pressed = Hot.None;
+        Invalidate();
+
+        if (e.Button == MouseButtons.Left && hot == pressed)
+        {
+            switch (hot)
+            {
+                case Hot.Play:
+                    BtnPlay_Click(null, EventArgs.Empty);
+                    break;
+                case Hot.Settings:
+                    OpenSettings_Click(null, EventArgs.Empty);
+                    break;
+                case Hot.Logout:
+                    BtnLogout_Click(null, EventArgs.Empty);
+                    break;
+                case Hot.Minimize:
+                    WindowState = FormWindowState.Minimized;
+                    break;
+                case Hot.Close:
+                    Close();
+                    break;
+                case Hot.Badge:
+                    _ = CheckServerAsync();
+                    break;
+            }
+        }
+
+        base.OnMouseUp(e);
+    }
+
+    protected override void OnMouseWheel(MouseEventArgs e)
+    {
+        if (_notesCard.Contains(e.Location))
+        {
+            var line = _fNotes.Height + Px(3);
+            _notesScroll -= e.Delta / 120 * line * 3;
+            if (_notesScroll < 0) _notesScroll = 0;
+            var max = Math.Max(0, _notesContentHeight - _notesBody.Height + Px(4));
+            if (_notesScroll > max) _notesScroll = max;
+            Invalidate();
+            return;
+        }
+        base.OnMouseWheel(e);
+    }
+
+    protected override void WndProc(ref Message m)
+    {
+        if (m.Msg == WM_NCHITTEST && WindowState == FormWindowState.Normal)
+        {
+            base.WndProc(ref m);
+            if ((int)m.Result == 1) // HTCLIENT
+            {
+                var lp = m.LParam.ToInt32();
+                var p = PointToClient(new Point((short)(lp & 0xFFFF), (short)((lp >> 16) & 0xFFFF)));
+                var grip = Px(6);
+                var left = p.X <= grip;
+                var right = p.X >= ClientSize.Width - grip;
+                var top = p.Y <= grip;
+                var bottom = p.Y >= ClientSize.Height - grip;
+
+                if (left && top) m.Result = (IntPtr)13;
+                else if (right && top) m.Result = (IntPtr)14;
+                else if (left && bottom) m.Result = (IntPtr)16;
+                else if (right && bottom) m.Result = (IntPtr)17;
+                else if (left) m.Result = (IntPtr)10;
+                else if (right) m.Result = (IntPtr)11;
+                else if (top) m.Result = (IntPtr)12;
+                else if (bottom) m.Result = (IntPtr)15;
+            }
+            return;
+        }
+
+        base.WndProc(ref m);
+    }
+
+    // ─────────────────────────────────────────── 상태 표시
+
+    private void SetStatus(string line, string detail)
+    {
+        _statusLine = line;
+        _detailLine = detail;
+        Invalidate();
+    }
+
+    private void SetProgress(int value, bool visible)
+    {
+        _progressValue = Math.Clamp(value, 0, 100);
+        _progressVisible = visible;
+        Invalidate();
+    }
+
+    private void SetNotes(string? text, bool fromFile)
+    {
+        _notesText = string.IsNullOrWhiteSpace(text) ? "(패치노트가 없습니다)" : text!.Trim();
+        _notesFromFile = fromFile;
+        _notesScroll = 0;
+        Invalidate();
     }
 
     // ─────────────────────────────────────────── 시작
 
     private async void MainForm_Load(object? sender, EventArgs e)
     {
-        AppendLog($"{PatcherConfig.DisplayServerName} 패처 v1.3");
+        AppendLog($"{PatcherConfig.DisplayServerName} 런처 v{PatcherConfig.AppVersion}");
         AppendLog("게임 파일(마인크래프트·NeoForge·자바)은 이 런처가 직접 설치합니다. CurseForge 는 필요 없습니다.");
 
         _settings = LauncherSettings.Load();
@@ -313,7 +723,7 @@ public sealed class MainForm : Form
 
         try
         {
-            _gameFolderLabel.Text = AppPaths.EnsureGameFolder();
+            AppPaths.EnsureGameFolder();
         }
         catch (Exception ex)
         {
@@ -321,85 +731,74 @@ public sealed class MainForm : Form
         }
 
         UpdateMyVersion();
-        StartServerPing();
+        _pingTimer.Start();
+        _ = CheckServerAsync();
 
         if (!PatcherConfig.IsConfigured)
         {
-            _status.Text = "설정이 필요합니다: PatcherConfig.cs 의 GithubOwner / GithubRepo";
-            _latestVersion.Text = "최신 버전: -";
-            _btnPatch.Enabled = false;
-            _btnPlay.Enabled = false;
-            AppendLog("[안내] launcher/PatcherConfig.cs 위쪽 두 줄을 본인 GitHub 아이디/저장소로 바꾸고 다시 빌드해 주세요.");
+            SetStatus("설정이 필요합니다", "PatcherConfig.cs 의 GithubOwner / GithubRepo 를 채워 주세요.");
             return;
         }
 
-        // 창이 뜨자마자 조용히 최신 버전을 확인한다.
         await RefreshReleaseAsync(silent: true);
     }
 
     private void UpdateMyVersion()
     {
         _state = LocalState.TryLoad(GameFiles.GameDir);
-        _myVersion.Text = "내 버전: " + (string.IsNullOrWhiteSpace(_state?.Version) ? "기록 없음" : _state!.Version);
-        UpdateUpdateBadge();
     }
 
-    private void UpdateReadyStatus()
+    private void UpdateIdleStatus()
     {
-        if (!PatcherConfig.IsConfigured || _manifest == null) return;
         if (_busy || _gameRunning) return;
+
+        if (_manifest == null)
+        {
+            SetStatus("최신 버전을 확인하지 못했어요", "인터넷 연결을 확인하고 [설정]에서 [새로고침]을 눌러 주세요.");
+            SetProgress(0, false);
+            return;
+        }
 
         if (string.IsNullOrWhiteSpace(_manifest.Minecraft))
         {
-            _status.Text = "이 팩은 게임 버전 정보가 없습니다. 빌더를 새로 돌려 주세요.";
+            SetStatus("팩 정보에 게임 버전이 없습니다", "pack-builder 를 새로 돌려 릴리즈를 만들어 주세요.");
+            SetProgress(0, false);
             return;
         }
 
         if (!GameFiles.IsVanillaInstalled(_manifest.Minecraft))
         {
-            _status.Text = "처음 실행입니다. [게임 시작]을 누르면 게임 파일(약 1GB)을 설치합니다.";
+            SetStatus("처음 실행 · 실행 준비 완료", "[게임 시작]을 누르면 게임 파일(약 1GB)을 설치하고 바로 실행합니다.");
+            SetProgress(0, false);
             return;
         }
 
         if (!string.IsNullOrWhiteSpace(_state?.Version) &&
             string.Equals(_state!.Version, _manifest.Version, StringComparison.OrdinalIgnoreCase))
-            _status.Text = "이미 최신 버전입니다. 그래도 [패치하기] 로 파일을 다시 맞출 수 있어요.";
-        else
-            _status.Text = "패치할 준비가 됐습니다. [게임 시작]을 누르면 패치 후 바로 실행합니다.";
-    }
+        {
+            SetStatus("최신 버전 · 실행 준비 완료", $"{_manifest.Version} · 마인크래프트 {_manifest.Minecraft}");
+            SetProgress(100, false);
+            return;
+        }
 
-    private void UpdateUpdateBadge()
-    {
-        var mine = _state?.Version;
-        var latest = _manifest?.Version;
-        var hasNew = !string.IsNullOrWhiteSpace(latest) &&
-                     (string.IsNullOrWhiteSpace(mine) || !string.Equals(mine, latest, StringComparison.OrdinalIgnoreCase));
-        _updateBadge.Visible = hasNew;
-        _updateBadge.Text = hasNew ? "● 새 업데이트" : "";
+        SetStatus("새 버전이 준비됐어요",
+            $"내 버전 {_state?.Version ?? "기록 없음"} → 최신 {_manifest.Version} · [게임 시작]을 누르면 자동으로 맞춥니다.");
+        SetProgress(0, false);
     }
 
     // ─────────────────────────────────────────── 계정
 
     private void LoadSession()
     {
-        _session = MsSessionStore.Load();
-        UpdateAccountLabel();
-    }
-
-    private void UpdateAccountLabel()
-    {
-        if (_session == null)
-            _accountLabel.Text = "계정: 로그인 안 됨 (게임 시작을 누르면 로그인합니다)";
-        else if (_session.IsUsable)
-            _accountLabel.Text = $"계정: {_session.Username}  ·  저장됨";
-        else
-            _accountLabel.Text = $"계정: {_session.Username}  ·  로그인 만료 (다음에 자동 갱신)";
-
-        _btnLogout.Enabled = _session != null && !_busy && !_gameRunning;
+        try { _session = MsSessionStore.Load(); }
+        catch (Exception) { _session = null; }
+        Invalidate();
     }
 
     private void BtnLogout_Click(object? sender, EventArgs e)
     {
+        if (_session == null || _busy || _gameRunning) return;
+
         if (MessageBox.Show(this,
                 "이 컴퓨터에 저장된 로그인 정보를 지웁니다.\n" +
                 "다음에 게임을 시작할 때 마이크로소프트 계정으로 다시 로그인합니다.\n\n계속할까요?",
@@ -408,36 +807,33 @@ public sealed class MainForm : Form
 
         MsSessionStore.Delete();
         _session = null;
-        UpdateAccountLabel();
+        Invalidate();
         AppendLog("로그아웃했습니다. 다음 실행 때 마이크로소프트 로그인을 다시 합니다.");
     }
 
     // ─────────────────────────────────────────── 서버 상태
 
-    private async void StartServerPing()
+    private async Task CheckServerAsync()
     {
-        var seq = ++_pingSeq;
         var address = _settings.AutoConnect ? _settings.EffectiveServerAddress : "";
         var port = _settings.EffectiveServerPort;
 
         if (string.IsNullOrWhiteSpace(address))
         {
-            _serverAddressLabel.Text = "자동 접속 꺼짐";
-            _serverState.Text = "서버: -";
-            _serverState.ForeColor = Color.FromArgb(110, 114, 128);
-            _serverMotd.Text = "";
+            _server = null;
+            _serverChecking = false;
+            Invalidate();
             return;
         }
 
-        _serverAddressLabel.Text = $"{address}:{port}";
-        _serverState.Text = "서버: 확인 중…";
-        _serverState.ForeColor = Color.FromArgb(110, 114, 128);
-        _serverMotd.Text = "";
+        var seq = ++_pingSeq;
+        _serverChecking = true;
+        Invalidate();
 
         ServerStatus status;
         try
         {
-            status = await ServerPing.PingAsync(address, port, 2000);
+            status = await ServerPing.PingWithFallbackAsync(address, port);
         }
         catch (Exception ex)
         {
@@ -446,179 +842,131 @@ public sealed class MainForm : Form
 
         if (_closing || seq != _pingSeq) return;
 
-        if (status.Online)
-        {
-            _serverState.Text = $"서버: 온라인 ({status.OnlinePlayers}/{status.MaxPlayers})";
-            _serverState.ForeColor = Color.FromArgb(24, 128, 60);
-            _serverMotd.Text = Shorten(status.Motd, 70);
-        }
-        else
-        {
-            _serverState.Text = "서버: 확인 불가";
-            _serverState.ForeColor = Color.FromArgb(160, 116, 40);
-            _serverMotd.Text = "";
-        }
-    }
+        _server = status;
+        _serverChecking = false;
 
-    private static string Shorten(string? text, int max)
-    {
-        if (string.IsNullOrWhiteSpace(text)) return "";
-        var clean = text.Replace("\r", " ").Replace("\n", " ").Trim();
-        return clean.Length <= max ? clean : clean.Substring(0, max) + "…";
+        var line = status.Online
+            ? $"서버 상태: {status.Summary}" + (status.Source == "local" ? " (이 PC)" : status.Source == "web" ? " (외부 확인)" : "")
+            : $"서버 상태: 오프라인 ({status.Error})";
+
+        if (line != _lastServerLog)
+        {
+            _lastServerLog = line;
+            AppendLog(line);
+        }
+
+        Invalidate();
     }
 
     // ─────────────────────────────────────────── 최신 버전 확인
 
-    private void SetBusy(bool busy, string? statusText = null, bool allowCancel = false)
+    private void SetBusyUi(bool busy)
     {
         _busy = busy;
-        _btnPatch.Enabled = (!busy || allowCancel) && !_gameRunning;
-        _btnPatch.Text = busy && allowCancel ? "취소" : "패치하기";
-        _btnRefresh.Enabled = !busy && !_gameRunning;
-        _btnSettings.Enabled = !busy && !_gameRunning;
-        _btnPlay.Enabled = !busy && !_gameRunning;
-        _btnLogout.Enabled = !busy && !_gameRunning && _session != null;
-
         if (!busy)
         {
-            _btnPatch.Text = "패치하기";
-            if (_progress.Value >= 100 && !_gameRunning) _progress.Value = 0;
-            _btnPlay.Text = _gameRunning ? "게임 실행 중…" : "게임 시작";
+            if (_progressValue >= 100) SetProgress(0, false);
         }
-
-        if (statusText != null) _status.Text = statusText;
-        Application.DoEvents();
+        Invalidate();
     }
 
     private async Task CheckLatestAsync()
     {
-        if (!PatcherConfig.IsConfigured) return;
-
-        SetBusy(true, "최신 버전 확인 중…");
-        _progress.Value = 0;
+        if (_busy) return;
+        SetBusyUi(true);
+        SetProgress(0, false);
         try
         {
             await RefreshReleaseAsync(silent: false);
         }
         finally
         {
-            SetBusy(false);
-            UpdateReadyStatus();
+            SetBusyUi(false);
+            UpdateIdleStatus();
         }
     }
 
-    /// <summary>최신 릴리즈를 조회해 버전·패치노트를 채운다. silent 면 상태 문구를 건드리지 않는다.</summary>
     private async Task<bool> RefreshReleaseAsync(bool silent)
     {
         if (!PatcherConfig.IsConfigured) return false;
 
+        if (!silent) SetStatus("최신 버전 확인 중…", "");
+
         try
         {
-            if (!silent)
-            {
-                _btnRefresh.Enabled = false;
-                _status.Text = "최신 버전 확인 중…";
-            }
-
             var release = await GithubClient.GetLatestReleaseAsync(CancellationToken.None);
             var manifest = await GithubClient.DownloadManifestAsync(release, CancellationToken.None);
 
             _release = release;
             _manifest = manifest;
 
-            _latestVersion.Text = "최신 버전: " + manifest.Version;
             AppendLog($"최신 릴리즈: {release.TagName} · 파일 {manifest.Count}개 · {PatchRunner.FormatBytes(manifest.TotalBytes)}");
             if (!string.IsNullOrWhiteSpace(manifest.Minecraft))
                 AppendLog($"게임: 마인크래프트 {manifest.Minecraft}" +
                           (manifest.Loader == null || manifest.Loader.NormalizedType == "vanilla"
                               ? ""
                               : $" / {manifest.Loader.NormalizedType} {manifest.Loader.Version}"));
-            if (!string.IsNullOrWhiteSpace(release.PublishedAt))
-                AppendLog($"올라온 시각: {release.PublishedAt}");
 
-            ShowNotes(release);
+            var custom = await GithubClient.GetCustomPatchNotesAsync(CancellationToken.None);
+            SetNotes(custom ?? release.Body, custom != null);
+
             UpdateMyVersion();
-            UpdateReadyStatus();
+            UpdateIdleStatus();
             return true;
         }
         catch (Exception ex)
         {
             _release = null;
             _manifest = null;
-            _latestVersion.Text = "최신 버전: 확인 실패";
-            if (silent)
-            {
-                AppendLog("[안내] 최신 버전을 확인하지 못했습니다: " + ex.Message);
-            }
-            else
-            {
-                _status.Text = "최신 버전을 확인하지 못했어요.";
-                AppendLog("[오류] " + ex.Message);
-            }
-            UpdateUpdateBadge();
+            AppendLog("[오류] " + ex.Message);
+            if (!silent) SetStatus("최신 버전을 확인하지 못했어요", "인터넷 연결을 확인해 주세요.");
+            SetNotes("패치노트를 불러오지 못했습니다.\n\n" + ex.Message, false);
             return false;
         }
-        finally
-        {
-            if (!silent) _btnRefresh.Enabled = !_busy;
-        }
-    }
-
-    private void ShowNotes(ReleaseInfo release)
-    {
-        if (_closing) return;
-        var body = string.IsNullOrWhiteSpace(release.Body) ? "(패치노트가 없습니다)" : release.Body.Trim();
-        _notes.Text = body.Replace("\r\n", "\n").Replace("\n", "\r\n");
-        _notes.SelectionStart = 0;
-        _notes.SelectionLength = 0;
-        _notes.ScrollToCaret();
     }
 
     // ─────────────────────────────────────────── 패치
 
-    private async void BtnPatch_Click(object? sender, EventArgs e)
+    private async void RunManualPatchAsync()
     {
-        if (_cts != null)
-        {
-            AppendLog("취소를 요청했습니다. 잠시만 기다려 주세요…");
-            _cts.Cancel();
-            return;
-        }
-
         if (_busy || _gameRunning) return;
 
-        if (_manifest == null || _release == null)
-        {
-            await CheckLatestAsync();
-            if (_manifest == null) return;
-        }
-
         _cts = new CancellationTokenSource();
+        SetBusyUi(true);
         try
         {
+            if (_manifest == null) await RefreshReleaseAsync(silent: true);
+            if (_manifest == null || _release == null) return;
             await RunPatchFlowAsync(_cts.Token, fromPlay: false);
         }
         catch (OperationCanceledException)
         {
             AppendLog("취소했습니다. 게임 폴더는 패치 전 상태 그대로입니다.");
-            _status.Text = "취소됨";
-            _detail.Text = "";
         }
         catch (Exception ex)
         {
             AppendLog("[오류] " + ex.Message);
             MessageBox.Show(this, "패치 중 예상하지 못한 문제가 생겼습니다.\n\n" + ex.Message,
-                PatcherConfig.DisplayServerName + " 패처", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                PatcherConfig.DisplayServerName, MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
         finally
         {
             _cts?.Dispose();
             _cts = null;
-            SetBusy(false);
+            SetBusyUi(false);
+            UpdateIdleStatus();
         }
     }
 
-    /// <summary>패치 흐름 그대로(비교 → 확인 → 다운로드/해시검증/백업 → 적용). 성공하면 true.</summary>
+    private bool NeedsPatch()
+    {
+        if (_manifest == null) return false;
+        var state = LocalState.TryLoad(GameFiles.GameDir);
+        return string.IsNullOrWhiteSpace(state?.Version) ||
+               !string.Equals(state!.Version, _manifest.Version, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>패치 흐름(비교 → 확인 → 다운로드/해시검증/백업 → 적용). 성공하면 true.</summary>
     private async Task<bool> RunPatchFlowAsync(CancellationToken token, bool fromPlay)
     {
         var manifest = _manifest!;
@@ -626,9 +974,8 @@ public sealed class MainForm : Form
         var gameDir = AppPaths.EnsureGameFolder();
         var stateBefore = LocalState.TryLoad(gameDir);
 
-        SetBusy(true, "내 파일과 비교하는 중…", allowCancel: true);
-        _progress.Value = 0;
-        _detail.Text = "로컬 파일 해시를 확인하고 있습니다.";
+        SetStatus("파일 확인 중…", "내 파일과 최신 버전을 비교하고 있습니다.");
+        SetProgress(0, false);
 
         PatchPlan plan;
         try
@@ -638,13 +985,12 @@ public sealed class MainForm : Form
         catch (OperationCanceledException)
         {
             AppendLog("취소했습니다.");
-            _detail.Text = "";
             return false;
         }
         catch (Exception ex)
         {
             AppendLog("[오류] " + ex.Message);
-            MessageBox.Show(this, "비교 중 문제가 생겼습니다.\n\n" + ex.Message, PatcherConfig.DisplayServerName + " 패처",
+            MessageBox.Show(this, "비교 중 문제가 생겼습니다.\n\n" + ex.Message, PatcherConfig.DisplayServerName,
                 MessageBoxButtons.OK, MessageBoxIcon.Error);
             return false;
         }
@@ -652,27 +998,27 @@ public sealed class MainForm : Form
         if (!plan.HasWork)
         {
             AppendLog("바꿀 파일이 없습니다. (" + plan.Summary() + ")");
-            _status.Text = "이미 최신 상태입니다.";
-            _detail.Text = "받을 파일도, 지울 파일도 없습니다.";
             if (!fromPlay)
-                MessageBox.Show(this, "이미 최신 상태입니다.\n\n" + plan.Summary(), PatcherConfig.DisplayServerName + " 패처",
+                MessageBox.Show(this, "이미 최신 상태입니다.\n\n" + plan.Summary(), PatcherConfig.DisplayServerName,
                     MessageBoxButtons.OK, MessageBoxIcon.Information);
             return true;
         }
 
-        var confirm = BuildConfirmText(gameDir, manifest, plan);
-        if (MessageBox.Show(this, confirm, "패치할까요?", MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK)
+        // 직접 고친 파일이 있으면 실행 중이라도 한 번 확인한다.
+        if (!fromPlay || plan.UserModified.Count > 0)
         {
-            AppendLog("사용자가 패치를 취소했습니다.");
-            _detail.Text = "";
-            return false;
+            var confirm = BuildConfirmText(gameDir, manifest, plan);
+            if (MessageBox.Show(this, confirm, "패치할까요?", MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK)
+            {
+                AppendLog("사용자가 패치를 취소했습니다.");
+                return false;
+            }
         }
 
         var progressReporter = new Progress<PatchProgress>(p =>
         {
-            _progress.Value = Math.Clamp(p.Percent, 0, 100);
-            _status.Text = p.Stage;
-            _detail.Text = p.Detail;
+            SetProgress(p.Percent, true);
+            SetStatus($"업데이트 중 · {p.Stage}", p.Detail);
         });
 
         try
@@ -682,10 +1028,9 @@ public sealed class MainForm : Form
 
             AppendLog($"패치 완료 → {result.Version} (추가 {result.Added} · 변경 {result.Updated} · 삭제 {result.Deleted} · 그대로 {result.Skipped})");
             AppendLog("백업: " + result.BackupFolder);
-            _status.Text = "패치 완료";
-            _detail.Text = $"{result.Version} · 추가 {result.Added}개 · 변경 {result.Updated}개 · 삭제 {result.Deleted}개";
+            SetProgress(100, true);
+            SetStatus("업데이트 완료 · 실행 준비 완료", $"{result.Version} · 추가 {result.Added}개 · 변경 {result.Updated}개 · 삭제 {result.Deleted}개");
             UpdateMyVersion();
-            UpdateReadyStatus();
 
             if (!fromPlay)
             {
@@ -696,10 +1041,8 @@ public sealed class MainForm : Form
                 message.AppendLine();
                 message.AppendLine("문제가 생기면 아래 폴더에 이전 파일이 그대로 있습니다:");
                 message.AppendLine(result.BackupFolder);
-                message.AppendLine();
-                message.AppendLine("이제 [게임 시작] 으로 바로 게임을 켤 수 있습니다.");
 
-                MessageBox.Show(this, message.ToString(), PatcherConfig.DisplayServerName + " 패처",
+                MessageBox.Show(this, message.ToString(), PatcherConfig.DisplayServerName,
                     MessageBoxButtons.OK, MessageBoxIcon.Information);
             }
 
@@ -708,20 +1051,17 @@ public sealed class MainForm : Form
         catch (OperationCanceledException)
         {
             AppendLog("취소했습니다. 게임 폴더는 패치 전 상태 그대로입니다.");
-            _status.Text = "취소됨";
-            _detail.Text = "";
+            SetStatus("취소됨", "");
             return false;
         }
         catch (Exception ex)
         {
-            var failedStage = _status.Text;
             AppendLog("[오류] " + ex.Message);
-            _status.Text = "패치 실패";
-            _detail.Text = "아래 로그의 마지막 줄을 확인해 주세요.";
+            SetStatus("패치 실패", "아래 로그의 마지막 줄을 확인해 주세요.");
             MessageBox.Show(this,
-                $"패치 중 문제가 생겼습니다. (단계: {failedStage})\n\n" + ex.Message +
+                "패치 중 문제가 생겼습니다.\n\n" + ex.Message +
                 "\n\n게임 폴더는 패치 전 상태로 남아 있습니다(백업 폴더 확인).",
-                PatcherConfig.DisplayServerName + " 패처", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                PatcherConfig.DisplayServerName, MessageBoxButtons.OK, MessageBoxIcon.Error);
             return false;
         }
     }
@@ -754,14 +1094,6 @@ public sealed class MainForm : Form
 
     // ─────────────────────────────────────────── 게임 실행
 
-    private bool NeedsPatch()
-    {
-        if (_manifest == null) return false;
-        var state = LocalState.TryLoad(GameFiles.GameDir);
-        return string.IsNullOrWhiteSpace(state?.Version) ||
-               !string.Equals(state!.Version, _manifest.Version, StringComparison.OrdinalIgnoreCase);
-    }
-
     private async void BtnPlay_Click(object? sender, EventArgs e)
     {
         if (_busy || _gameRunning) return;
@@ -769,7 +1101,7 @@ public sealed class MainForm : Form
         if (!PatcherConfig.IsConfigured)
         {
             MessageBox.Show(this, "패치 서버 설정이 없어 게임을 실행할 수 없습니다.\nPatcherConfig.cs 의 GithubOwner / GithubRepo 를 채워 주세요.",
-                PatcherConfig.DisplayServerName + " 패처", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                PatcherConfig.DisplayServerName, MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
 
@@ -777,14 +1109,12 @@ public sealed class MainForm : Form
         var token = _cts.Token;
         var launched = false;
 
-        SetBusy(true, "버전 확인 중…", allowCancel: true);
-        _progress.Value = 0;
-        _detail.Text = "";
+        SetBusyUi(true);
+        SetProgress(0, false);
+        SetStatus("파일 확인 중…", "최신 버전을 확인하고 있습니다.");
 
         try
         {
-            // ① 최신 버전 확인
-            _status.Text = "버전 확인 중…";
             await RefreshReleaseAsync(silent: true);
 
             if (_manifest == null || _release == null)
@@ -792,24 +1122,22 @@ public sealed class MainForm : Form
                 var skip = MessageBox.Show(this,
                     "최신 패치 정보를 받지 못했습니다. (인터넷 또는 GitHub 연결 문제)\n\n" +
                     "지금 패치를 건너뛰고 게임만 실행할까요?\n" +
-                    "서버에 들어가지 않으면 [새로고침]을 누른 뒤 다시 시도해 주세요.",
-                    PatcherConfig.DisplayServerName + " 패처", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+                    "서버에 들어가지 않으면 [설정] → [새로고침]을 누른 뒤 다시 시도해 주세요.",
+                    PatcherConfig.DisplayServerName, MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
                 if (skip != DialogResult.Yes)
                 {
-                    _status.Text = "버전을 확인하지 못해 실행을 멈췄습니다.";
+                    SetStatus("버전을 확인하지 못해 실행을 멈췄습니다.", "");
                     return;
                 }
             }
 
-            // ② 필요하면 패치
             if (_manifest != null && _release != null && NeedsPatch())
             {
-                _status.Text = "패치가 필요합니다. 패치 중…";
                 var patched = await RunPatchFlowAsync(token, fromPlay: true);
                 if (!patched)
                 {
                     if (!token.IsCancellationRequested)
-                        _status.Text = "패치를 마치지 않아 게임을 실행하지 않았습니다.";
+                        SetStatus("패치를 마치지 않아 게임을 실행하지 않았습니다.", "");
                     return;
                 }
             }
@@ -818,14 +1146,13 @@ public sealed class MainForm : Form
                 AppendLog("패치할 것이 없습니다. 바로 실행합니다.");
             }
 
-            // ③ 설치 + 실행
             await LaunchGameAsync(token);
             launched = true;
         }
         catch (OperationCanceledException)
         {
             AppendLog("실행을 취소했습니다.");
-            _status.Text = "취소됨";
+            SetStatus("취소됨", "");
         }
         catch (GameLaunchException ex)
         {
@@ -843,47 +1170,44 @@ public sealed class MainForm : Form
         {
             _cts?.Dispose();
             _cts = null;
-            if (!launched) SetBusy(false);
+            if (!launched)
+            {
+                SetBusyUi(false);
+                UpdateIdleStatus();
+            }
         }
     }
 
     private async Task LaunchGameAsync(CancellationToken token)
     {
-        // 로그인을 먼저 끝내 둔다. 설치가 끝난 뒤 바로 게임이 뜬다.
-        _status.Text = "마이크로소프트 로그인 확인 중…";
-        _detail.Text = "";
+        SetStatus("마이크로소프트 로그인 확인 중…", "");
         _session = await AccountService.EnsureSessionAsync(this, AppendLog, token);
-        UpdateAccountLabel();
+        Invalidate();
         token.ThrowIfCancellationRequested();
 
-        // 게임 파일(없으면 설치) → 자바 → 모드 로더
-        _status.Text = "게임 준비 중…";
-        _detail.Text = "게임 파일과 모드 로더를 확인하는 중…";
+        SetStatus("게임 준비 중…", "게임 파일과 모드 로더를 확인하는 중…");
+        SetProgress(0, false);
 
         var stageProgress = new Progress<InstallStage>(stage =>
         {
-            _status.Text = stage.Stage;
-            if (!string.IsNullOrEmpty(stage.Detail)) _detail.Text = stage.Detail;
-            if (stage.Percent >= 0) _progress.Value = Math.Clamp(stage.Percent, 0, 100);
+            if (stage.Percent >= 0) SetProgress(stage.Percent, true);
+            SetStatus(stage.Stage, stage.Detail);
         });
 
         var manifest = _manifest
-                       ?? throw new GameLaunchException("팩 정보를 읽지 못했습니다. [새로고침]을 누른 뒤 다시 시도해 주세요.");
+                       ?? throw new GameLaunchException("팩 정보를 읽지 못했습니다. [설정]에서 새로고침한 뒤 다시 시도해 주세요.");
 
         var ctx = await Task.Run(async () =>
             await GameLauncher.PrepareAsync(manifest, _settings, AppendLog, stageProgress, token), token);
         token.ThrowIfCancellationRequested();
 
-        // 서버 자동 접속
         string? serverIp = null;
         var serverPort = _settings.EffectiveServerPort;
         if (_settings.AutoConnect && !string.IsNullOrWhiteSpace(_settings.EffectiveServerAddress))
             serverIp = _settings.EffectiveServerAddress.Trim();
 
-        // 실행
-        _status.Text = "게임 실행 중…";
-        _progress.Value = 100;
-        _detail.Text = serverIp == null ? $"{ctx.VersionName} · 메모리 {ctx.MemoryMb}MB" : $"자동 접속 {serverIp}:{serverPort}";
+        SetStatus("게임 실행 중…", serverIp == null ? $"{ctx.VersionName} · 메모리 {ctx.MemoryMb}MB" : $"자동 접속 {serverIp}:{serverPort}");
+        SetProgress(100, true);
 
         var exitMark = Volatile.Read(ref _gameExitCount);
         await GameLauncher.StartAsync(
@@ -895,22 +1219,20 @@ public sealed class MainForm : Form
             OnGameExited,
             token);
 
-        // 실행하자마자 끝나 버린 경우(자바 오류 등)에는 창을 숨기지 않고 상태만 되돌린다.
         if (Volatile.Read(ref _gameExitCount) != exitMark)
         {
             _gameRunning = false;
-            SetBusy(false);
-            _btnPlay.Text = "게임 시작";
-            _status.Text = "게임이 곧바로 종료되었습니다. 아래 로그를 확인해 주세요.";
+            SetBusyUi(false);
+            SetStatus("게임이 곧바로 종료되었습니다.", "[설정]의 로그를 확인해 주세요.");
             return;
         }
 
         _gameRunning = true;
         AppendLog("게임을 실행했습니다." + (serverIp == null ? "" : $" ({serverIp}:{serverPort} 자동 접속)"));
-        _status.Text = "게임 실행 중";
-        SetBusy(false);
-        _btnPlay.Text = "게임 실행 중…";
-        _btnPlay.Enabled = false;
+        SetStatus("게임 실행 중", "");
+        SetProgress(100, false);
+        SetBusyUi(false);
+        Invalidate();
 
         if (_settings.HideWhilePlaying)
         {
@@ -927,10 +1249,8 @@ public sealed class MainForm : Form
     {
         var firstLine = message.Split('\n')[0].Trim();
         AppendLog("[오류] " + firstLine);
-        _status.Text = "게임을 실행하지 못했습니다.";
-        _detail.Text = "";
-        MessageBox.Show(this, message, PatcherConfig.DisplayServerName + " 패처",
-            MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        SetStatus("게임을 실행하지 못했습니다.", firstLine);
+        MessageBox.Show(this, message, PatcherConfig.DisplayServerName, MessageBoxButtons.OK, MessageBoxIcon.Warning);
     }
 
     private void OnGameExited(ProcessWrapper wrapper)
@@ -956,8 +1276,7 @@ public sealed class MainForm : Form
         try
         {
             _gameRunning = false;
-            SetBusy(false);
-            _btnPlay.Text = "게임 시작";
+            SetBusyUi(false);
 
             if (!Visible) Show();
             if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
@@ -967,27 +1286,14 @@ public sealed class MainForm : Form
 
             if (!PatcherConfig.IsConfigured) return;
 
-            // 게임을 켜거나 끄면 버전을 다시 확인한다. (파일은 건드리지 않는다)
-            _status.Text = "새 버전을 확인하는 중…";
+            SetStatus("새 버전을 확인하는 중…", "");
             var ok = await RefreshReleaseAsync(silent: true);
             if (_closing) return;
 
-            if (ok && _manifest != null && NeedsPatch())
-            {
-                _status.Text = "새 버전이 있어요 — [패치하기]를 눌러 최신으로 맞춰 주세요.";
-                _detail.Text = $"내 버전 {_state?.Version ?? "기록 없음"} → 최신 {_manifest.Version}";
-                AppendLog($"[안내] 새 버전이 있습니다: {_manifest.Version}. [패치하기]를 눌러 주세요.");
-            }
-            else if (ok)
-            {
-                _status.Text = "최신 버전입니다. 바로 다시 시작할 수 있어요.";
-                _detail.Text = "";
-            }
-            else
-            {
-                _status.Text = "새 버전을 확인하지 못했어요. [새로고침]을 눌러 주세요.";
-                _detail.Text = "";
-            }
+            if (ok) UpdateIdleStatus();
+            else SetStatus("새 버전을 확인하지 못했어요.", "[설정]에서 새로고침해 주세요.");
+
+            _ = CheckServerAsync();
         }
         catch (Exception ex)
         {
@@ -997,49 +1303,54 @@ public sealed class MainForm : Form
 
     // ─────────────────────────────────────────── 설정
 
-    private void BtnSettings_Click(object? sender, EventArgs e)
+    private async void OpenSettings_Click(object? sender, EventArgs e)
     {
-        using var dialog = new SettingsForm(_settings);
+        if (_busy || _gameRunning) return;
+
+        var my = _state?.Version ?? "기록 없음";
+        var latest = _manifest?.Version ?? "확인 실패";
+
+        using var dialog = new SettingsForm(_settings, my, latest, _logLines.ToArray());
         if (dialog.ShowDialog(this) != DialogResult.OK) return;
 
         _settings = LauncherSettings.Load();
         AppendLog($"설정을 저장했습니다. (메모리 {_settings.EffectiveRamMb}MB" +
                   (_settings.AutoConnect ? $", 자동 접속 {_settings.EffectiveServerAddress}:{_settings.EffectiveServerPort}" : ", 자동 접속 꺼짐") +
                   (_settings.HideWhilePlaying ? ", 실행 중 창 숨김" : "") + ")");
-        StartServerPing();
-        UpdateReadyStatus();
-    }
 
-    // ─────────────────────────────────────────── 버튼들
+        _ = CheckServerAsync();
 
-    private void BtnFolder_Click(object? sender, EventArgs e)
-    {
-        var dir = GameFiles.GameDir;
-        try
+        if (dialog.RequestPatch)
         {
-            Directory.CreateDirectory(dir);
-            Process.Start(new ProcessStartInfo("explorer.exe", $"\"{dir}\"") { UseShellExecute = true });
+            RunManualPatchAsync();
+            return;
         }
-        catch (Exception ex)
+
+        if (dialog.RequestRefresh)
         {
-            MessageBox.Show(this, "게임 폴더를 열지 못했습니다.\n" + ex.Message, PatcherConfig.DisplayServerName + " 패처",
-                MessageBoxButtons.OK, MessageBoxIcon.Error);
+            await CheckLatestAsync();
+            return;
         }
+
+        UpdateIdleStatus();
+        Invalidate();
     }
 
     // ─────────────────────────────────────────── 로그
 
     private void AppendLog(string message)
     {
+        _logLines.Add($"[{DateTime.Now:HH:mm:ss}] {message}");
+        if (_logLines.Count > 600) _logLines.RemoveRange(0, _logLines.Count - 600);
+
         if (_closing) return;
-
-        if (InvokeRequired)
+        try
         {
-            try { BeginInvoke(new Action<string>(AppendLog), message); }
-            catch (Exception) { /* 창이 닫히는 중 */ }
-            return;
+            Debug.WriteLine(message);
         }
-
-        _log.AppendText($"[{DateTime.Now:HH:mm:ss}] {message}{Environment.NewLine}");
+        catch (Exception)
+        {
+            // 로그 실패가 실행을 막지 않는다.
+        }
     }
 }

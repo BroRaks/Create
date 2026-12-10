@@ -180,6 +180,35 @@ public static class GithubClient
         return manifest;
     }
 
+    /// <summary>
+    /// 저장소 루트의 PATCH_NOTES.txt 를 읽는다. 없거나 비어 있으면 null 을 돌려주고,
+    /// 호출한 쪽이 릴리즈 본문으로 대신한다. (GitHub 웹에서 파일만 고치면 바로 반영되는 경로)
+    /// </summary>
+    public static async Task<string?> GetCustomPatchNotesAsync(CancellationToken ct)
+    {
+        if (!PatcherConfig.IsConfigured) return null;
+
+        var url = $"{PatcherConfig.PatchNotesUrl}?v={DateTime.UtcNow.Ticks}";
+        try
+        {
+            using var response = await Client
+                .GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct)
+                .ConfigureAwait(false);
+
+            if (!response.IsSuccessStatusCode) return null;
+
+            var text = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+            if (string.IsNullOrWhiteSpace(text)) return null;
+
+            return text.TrimStart('\uFEFF').Replace("\r\n", "\n").TrimEnd();
+        }
+        catch (Exception)
+        {
+            // 인터넷이 잠깐 끊겨도 릴리즈 본문으로 계속 진행한다.
+            return null;
+        }
+    }
+
     public static async Task<string> GetStringAsync(string url, CancellationToken ct)
     {
         HttpUtil.RequireHttps(url);
