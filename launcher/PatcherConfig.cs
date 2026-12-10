@@ -18,7 +18,7 @@ public static class PatcherConfig
     public const string GithubToken = "";
 
     /// <summary>런처 버전 (창 아래·로그에 표시).</summary>
-    public const string AppVersion = "1.4.14";
+    public const string AppVersion = "1.4.15";
 
     /// <summary>설정 창 '로그 공유' 버튼이 로그를 올릴 디스코드 웹훅.</summary>
     public const string DiscordLogWebhookUrl =

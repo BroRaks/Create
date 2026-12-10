@@ -51,8 +51,6 @@ internal static class Theme
     private static readonly string[] BgResources =
     {
         "PackPatcher.Resources.launcher_bg.jpg",
-        "PackPatcher.Resources.launcher_bg_2.jpg",
-        "PackPatcher.Resources.launcher_bg_3.jpg",
     };
 
     /// <summary>exe 안에 넣어 둔 배경 일러스트를 읽는다.</summary>
@@ -61,7 +59,7 @@ internal static class Theme
         try
         {
             var asm = Assembly.GetExecutingAssembly();
-            var resName = BgResources[((index % BgResources.Length) + BgResources.Length) % BgResources.Length];
+            var resName = BgResources[0];
             using var stream = asm.GetManifestResourceStream(resName);
             if (stream == null) return null;
             using var image = Image.FromStream(stream);
