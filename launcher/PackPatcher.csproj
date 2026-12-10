@@ -12,8 +12,8 @@
     <RootNamespace>PackPatcher</RootNamespace>
     <Product>PackPatcher</Product>
     <AssemblyTitle>모드팩 원클릭 패처</AssemblyTitle>
-    <Version>1.4.0</Version>
-    <FileVersion>1.4.0.0</FileVersion>
+    <Version>1.4.1</Version>
+    <FileVersion>1.4.1.0</FileVersion>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Resources\app.ico</ApplicationIcon>
 

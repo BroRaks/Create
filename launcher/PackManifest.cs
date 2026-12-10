@@ -8,6 +8,12 @@ public sealed class PackManifest
     [JsonPropertyName("version")]
     public string Version { get; set; } = "";
 
+    /// <summary>이 팩을 설치할 때 쓰는 런처 버전 (pack-builder 가 PatcherConfig.cs 의 AppVersion 을 그대로 적는다).
+    /// 런처는 이 값이 자기 버전보다 높을 때만 자가 업데이트한다 — 모드팩만 새로 올라온 경우
+    /// (태그만 올라가고 런처 코드는 그대로인 경우)에는 런처를 다시 받지 않는다.</summary>
+    [JsonPropertyName("launcherVersion")]
+    public string? LauncherVersion { get; set; }
+
     [JsonPropertyName("displayName")]
     public string? DisplayName { get; set; }
 

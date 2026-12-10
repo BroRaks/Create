@@ -14,6 +14,8 @@ public sealed class ReleaseInfo
     public long ManifestSize { get; init; }
     public string PackUrl { get; init; } = "";
     public long PackSize { get; init; }
+    public string LauncherUrl { get; init; } = "";
+    public long LauncherSize { get; init; }
     public List<string> AssetNames { get; init; } = new();
 }
 
@@ -104,6 +106,8 @@ public static class GithubClient
             string packUrl = "";
             long manifestSize = 0;
             long packSize = 0;
+            string launcherUrl = "";
+            long launcherSize = 0;
             var names = new List<string>();
 
             if (root.TryGetProperty("assets", out var assets) && assets.ValueKind == JsonValueKind.Array)
@@ -126,6 +130,12 @@ public static class GithubClient
                     {
                         packUrl = downloadUrl;
                         packSize = size;
+                    }
+                    else if (string.Equals(assetName, PatcherConfig.CurrentExeName, StringComparison.OrdinalIgnoreCase))
+                    {
+                        // 런처 자가 업데이트용 exe
+                        launcherUrl = downloadUrl;
+                        launcherSize = size;
                     }
                 }
             }
@@ -151,6 +161,8 @@ public static class GithubClient
                 ManifestSize = manifestSize,
                 PackUrl = packUrl,
                 PackSize = packSize,
+                LauncherUrl = launcherUrl,
+                LauncherSize = launcherSize,
                 AssetNames = names
             };
         }

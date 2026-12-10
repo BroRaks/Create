@@ -47,7 +47,6 @@ public sealed class MainForm : Form
 
     // ── 글꼴 ───────────────────────────────────────────────────────────
     private readonly Font _fTitle = Theme.Ui(27f, FontStyle.Bold);
-    private readonly Font _fTagline = Theme.Ui(10f);
     private readonly Font _fStatus = Theme.Ui(12.5f, FontStyle.Bold);
     private readonly Font _fDetail = Theme.Ui(8.5f);
     private readonly Font _fCardTitle = Theme.Ui(11.5f, FontStyle.Bold);
@@ -142,7 +141,9 @@ public sealed class MainForm : Form
         var columnX = Px(48);
         var columnW = Math.Min(Px(452), w - columnX - Px(300));
 
-        _progressTrack = new Rectangle(columnX, Px(270), Math.Max(120, columnW - Px(64)), Px(9));
+        // 부제(건축·스팀펑크·농사·RPG)를 뺀 만큼 상태·진행 바·설명을 위로 올려
+        // 제목 아래와 패치노트 카드 위의 여백이 위아래 비슷해지게 맞춘다.
+        _progressTrack = new Rectangle(columnX, Px(240), Math.Max(120, columnW - Px(64)), Px(9));
 
         var notesTop = Px(318);
         var notesH = Math.Max(Px(150), h - notesTop - Px(44));
@@ -248,14 +249,24 @@ public sealed class MainForm : Form
             TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
 
         var account = _session?.Username ?? "로그인 안 됨";
-        var nameRect = new Rectangle(_logoutRect.X - Px(200), 0, Px(188), Px(48));
+
+        // 닉네임 길이를 실제로 재서 [초록 점][여백][닉네임] 순서로 오른쪽 정렬한다.
+        // 점을 닉네임 위에 겹쳐 두지 않으므로 이름이 길어져도 절대 글자와 겹치지 않는다.
+        var dotSize = Px(7);
+        var dotGap = Px(6);
+        var rightEdge = _logoutRect.X - Px(14);          // 로그아웃 버튼과 최소 14px 여유
+        var maxNameW = Px(220);
+        var measuredName = TextRenderer.MeasureText(g, account, _fAccount, new Size(Px(800), Px(48)),
+            TextFormatFlags.SingleLine | TextFormatFlags.NoPadding);
+        var nameW = Math.Min(measuredName.Width + Px(2), maxNameW);
+        var nameBounds = new Rectangle(rightEdge - nameW, 0, nameW, Px(48));
 
         DrawText(g, account, _fAccount,
             _session == null ? Theme.TextMuted : Theme.TextPrimary,
-            new Rectangle(nameRect.X + Px(16), nameRect.Y, nameRect.Width - Px(16), nameRect.Height),
+            nameBounds,
             TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.EndEllipsis);
 
-        var dot = new Rectangle(nameRect.Right - Px(8), Px(21), Px(6), Px(6));
+        var dot = new Rectangle(nameBounds.X - dotGap - dotSize, (Px(48) - dotSize) / 2, dotSize, dotSize);
         using (var brush = new SolidBrush(_session == null ? Theme.TextMuted : Theme.Online))
             g.FillEllipse(brush, dot);
 
@@ -324,12 +335,8 @@ public sealed class MainForm : Form
             new Rectangle(x - Px(2), Px(108), width + Px(40), Px(54)),
             TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.NoPadding, shadow: true);
 
-        DrawText(g, "건축 · 스팀펑크 · 농사 · RPG", _fTagline, Color.FromArgb(206, 232, 221, 200),
-            new Rectangle(x, Px(168), width, Px(24)),
-            TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.NoPadding, shadow: true);
-
         DrawText(g, _statusLine, _fStatus, Theme.TextPrimary,
-            new Rectangle(x, Px(228), width + Px(20), Px(28)),
+            new Rectangle(x, Px(198), width + Px(20), Px(28)),
             TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.NoPadding | TextFormatFlags.EndEllipsis,
             shadow: true);
 
@@ -338,7 +345,7 @@ public sealed class MainForm : Form
         if (!string.IsNullOrEmpty(_detailLine))
         {
             DrawText(g, _detailLine, _fDetail, Theme.TextMuted,
-                new Rectangle(x, Px(292), width + Px(20), Px(20)),
+                new Rectangle(x, Px(262), width + Px(20), Px(20)),
                 TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.NoPadding | TextFormatFlags.EndEllipsis,
                 shadow: true);
         }
@@ -415,16 +422,25 @@ public sealed class MainForm : Form
         var measured = TextRenderer.MeasureText(g, _notesText, _fNotes, new Size(body.Width, 20000), flags);
         _notesContentHeight = measured.Height;
 
-        var maxScroll = Math.Max(0, _notesContentHeight - body.Height + Px(4));
+        var maxScroll = NotesMaxScroll();
         if (_notesScroll > maxScroll) _notesScroll = maxScroll;
         if (_notesScroll < 0) _notesScroll = 0;
 
-        var oldClip = g.Clip;
-        g.SetClip(body);
-        TextRenderer.DrawText(g, _notesText, _fNotes,
-            new Rectangle(body.X, body.Y - _notesScroll, body.Width, _notesContentHeight + Px(8)),
-            Color.FromArgb(228, 232, 224, 210), flags);
-        g.Clip = oldClip;
+        // TextRenderer(GDI) 는 Graphics 의 클립보다 '건네준 사각형' 을 기준으로 글자를 자른다.
+        // 그래서 그리는 사각형의 높이를 카드 안쪽(_notesBody) 높이로 딱 맞춰야
+        // 글자가 카드 아래 테두리를 뚫고 나가지 않는다. 클립도 함께 건다.
+        var textArea = new Rectangle(body.X, body.Y - _notesScroll, body.Width, body.Height);
+        var saved = g.Save();
+        try
+        {
+            g.SetClip(body, CombineMode.Intersect);
+            TextRenderer.DrawText(g, _notesText, _fNotes, textArea,
+                Color.FromArgb(228, 232, 224, 210), flags);
+        }
+        finally
+        {
+            g.Restore(saved);
+        }
 
         if (_notesContentHeight > body.Height)
         {
@@ -442,6 +458,14 @@ public sealed class MainForm : Form
             using var thumbBrush = new SolidBrush(Color.FromArgb(140, 240, 214, 170));
             g.FillPath(thumbBrush, thumbPath);
         }
+    }
+
+    /// <summary>패치노트를 맨 아래까지 내렸을 때의 스크롤 위치. 카드 안쪽 높이 기준으로 계산해
+    /// 마지막 줄까지(그 아래 여백 6px 포함) 다 읽힌다.</summary>
+    private int NotesMaxScroll()
+    {
+        var over = _notesContentHeight - _notesBody.Height;
+        return over <= 0 ? 0 : over + Px(6);
     }
 
     private void PaintServerBadge(Graphics g)
@@ -649,7 +673,7 @@ public sealed class MainForm : Form
             var line = _fNotes.Height + Px(3);
             _notesScroll -= e.Delta / 120 * line * 3;
             if (_notesScroll < 0) _notesScroll = 0;
-            var max = Math.Max(0, _notesContentHeight - _notesBody.Height + Px(4));
+            var max = NotesMaxScroll();
             if (_notesScroll > max) _notesScroll = max;
             Invalidate();
             return;
@@ -911,6 +935,10 @@ public sealed class MainForm : Form
             SetNotes(custom ?? release.Body, custom != null);
 
             UpdateMyVersion();
+
+            // 모드팩 패치보다 먼저 런처 자체를 새 버전으로 바꾼다 (필요할 때만).
+            if (await TryLauncherUpdateAsync(release, manifest)) return true;
+
             UpdateIdleStatus();
             return true;
         }
@@ -923,6 +951,59 @@ public sealed class MainForm : Form
             SetNotes("패치노트를 불러오지 못했습니다.\n\n" + ex.Message, false);
             return false;
         }
+    }
+
+    // ─────────────────────────────────────────── 런처 자가 업데이트
+
+    /// <summary>
+    /// manifest.json 의 launcherVersion 이 지금 런처 버전보다 높을 때만 새 exe 를 받아
+    /// 교체 스크립트를 띄우고 앱을 닫는다. (같거나 모드팩만 새로 올라온 경우에는 아무것도 하지 않는다)
+    /// </summary>
+    private async Task<bool> TryLauncherUpdateAsync(ReleaseInfo release, PackManifest manifest)
+    {
+        if (_closing || _busy || _gameRunning) return false;
+        if (!LauncherUpdater.ShouldUpdate(manifest.LauncherVersion)) return false;
+
+        var latest = manifest.LauncherVersion!;
+        var total = release.LauncherSize;
+
+        SetStatus("런처 업데이트 내려받는 중…", $"런처 {PatcherConfig.AppVersion} → {latest} · 끝나면 새 런처로 다시 시작합니다.");
+        SetProgress(0, total > 0);
+        AppendLog($"런처 새 버전 {latest} 발견 → 자동 업데이트를 시작합니다.");
+
+        var progress = new Progress<long>(received =>
+        {
+            var pct = total > 0 ? (int)Math.Clamp(received * 100L / total, 0, 100) : 0;
+            SetProgress(pct, total > 0);
+            SetStatus("런처 업데이트 내려받는 중…",
+                $"런처 {PatcherConfig.AppVersion} → {latest}" + (total > 0 ? $" · {pct}%" : ""));
+        });
+
+        LauncherUpdateResult result;
+        try
+        {
+            result = await LauncherUpdater.RunAsync(release, latest, progress, CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            result = new LauncherUpdateResult(LauncherUpdateOutcome.Failed, ex.Message);
+        }
+
+        if (result.Outcome != LauncherUpdateOutcome.Started)
+        {
+            AppendLog("[안내] 런처 자동 업데이트를 건너뜁니다: " + result.Message);
+            SetProgress(0, false);
+            return false;
+        }
+
+        AppendLog("새 런처를 받았습니다. 런처를 닫고 교체한 뒤 다시 열겠습니다.");
+        SetStatus("런처 업데이트 적용 중…", "잠시 뒤 새 런처가 다시 열립니다.");
+        SetProgress(100, true);
+        await Task.Delay(700);
+
+        _closing = true;
+        Application.Exit();
+        return true;
     }
 
     // ─────────────────────────────────────────── 패치

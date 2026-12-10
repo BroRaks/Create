@@ -41,6 +41,12 @@ for _stream in (sys.stdout, sys.stderr):
 BUILDER_VERSION = "1.1.0"
 ZIP_NAME = "pack.zip"
 MANIFEST_NAME = "manifest.json"
+
+# 런처 자가 업데이트용: 런처 소스의 AppVersion 을 manifest.json 의 launcherVersion 에 그대로 적는다.
+# (release.yml 은 태그마다 PackPatcher.exe 도 다시 빌드하지만, 모드팩만 새로 올린 경우에는
+#  런처 버전이 그대로다 → 런처는 launcherVersion 이 자기 버전보다 높을 때만 자기를 갱신한다)
+LAUNCHER_CONFIG = Path(__file__).resolve().parent.parent / "launcher" / "PatcherConfig.cs"
+APP_VERSION_RE = re.compile(r'AppVersion\s*=\s*"([^"]+)"')
 FIXED_ZIP_TIME = (1980, 1, 1, 0, 0, 0)
 CHUNK = 1024 * 1024
 
@@ -209,11 +215,26 @@ def collect_files(
 
 
 def sha256_file(path: Path) -> str:
+    """파일의 sha256 (16진수 문자열)."""
     digest = hashlib.sha256()
     with path.open("rb") as f:
         for chunk in iter(lambda: f.read(CHUNK), b""):
             digest.update(chunk)
     return digest.hexdigest()
+
+
+def read_launcher_version() -> str:
+    """launcher/PatcherConfig.cs 의 AppVersion 을 읽는다 (없으면 빈 문자열).
+
+    manifest.json 의 launcherVersion 으로 들어가고, 런처는 이 값이 자기
+    PatcherConfig.AppVersion 보다 높을 때만 스스로를 새 exe 로 갈아 끼운다.
+    """
+    try:
+        text = LAUNCHER_CONFIG.read_text(encoding="utf-8")
+    except OSError:
+        return ""
+    match = APP_VERSION_RE.search(text)
+    return match.group(1).strip() if match else ""
 
 
 # ── zip 만들기 (재현 가능) ────────────────────────────────────────────
@@ -560,6 +581,7 @@ def main(argv: list[str]) -> int:
 
     manifest = {
         "version": version,
+        "launcherVersion": read_launcher_version(),
         "displayName": args.name or "",
         "generatedAt": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "minecraft": game_info["minecraft"],
