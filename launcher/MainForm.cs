@@ -812,8 +812,10 @@ public sealed class MainForm : Form
             return;
         }
 
-        SetStatus("새 버전이 준비됐어요",
-            $"내 버전 {_state?.Version ?? "기록 없음"} → 최신 {_manifest.Version}");
+        var sub = _state?.Version is { Length: > 0 } cur
+            ? $"모드팩 {cur} → 최신 {_manifest.Version}"
+            : $"모드팩 첫 설치 준비 · 최신 {_manifest.Version}";
+        SetStatus("새 버전이 준비됐어요", sub);
         SetProgress(0, false);
     }
 
