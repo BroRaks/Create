@@ -219,25 +219,28 @@ public sealed class MainForm : Form
         }
 
         // 왼쪽 글자가 읽히도록 어두운 그라데이션
-        var leftW = Math.Max(w * 0.70f, 460f);
+        var leftW = (int)Math.Ceiling(Math.Max(w * 0.70f, 460f));
         using (var left = new LinearGradientBrush(
-                   new RectangleF(0, 0, leftW, h),
+                   new Rectangle(0, 0, leftW, h),
                    Color.FromArgb(243, 9, 11, 15),
                    Color.FromArgb(0, 9, 11, 15),
                    LinearGradientMode.Horizontal))
         {
+            left.WrapMode = WrapMode.TileFlipXY;
             g.FillRectangle(left, 0, 0, leftW, h);
         }
 
         // 아래쪽 버튼·배지가 읽히도록
-        var bottomTop = h * 0.58f;
+        var bottomTop = (int)Math.Floor(h * 0.58f);
+        var bottomH = Math.Max(1, h - bottomTop);
         using (var bottom = new LinearGradientBrush(
-                   new RectangleF(0, bottomTop, w, h - bottomTop),
+                   new Rectangle(0, bottomTop, w, bottomH),
                    Color.FromArgb(0, 7, 8, 11),
                    Color.FromArgb(186, 7, 8, 11),
                    LinearGradientMode.Vertical))
         {
-            g.FillRectangle(bottom, 0, bottomTop, w, h - bottomTop);
+            bottom.WrapMode = WrapMode.TileFlipXY;
+            g.FillRectangle(bottom, 0, bottomTop, w, bottomH);
         }
 
         // 위쪽 얇은 띠(창 프레임 느낌)
@@ -488,9 +491,9 @@ public sealed class MainForm : Form
         var rect = _badgeRect;
 
         // 읽기 쉽게 어두운 알약 배경을 깐다.
-        var size = TextRenderer.MeasureText(text, _fSmall, new Size(0, 0), TextFormatFlags.NoPadding);
-        var pillW = size.Width + Px(22);
-        var pillH = size.Height + Px(10);
+        var size = TextRenderer.MeasureText(g, text, _fSmall, new Size(int.MaxValue, int.MaxValue), TextFormatFlags.NoPadding);
+        var pillW = size.Width + Px(26);
+        var pillH = Math.Max(Px(24), size.Height + Px(10));
         var pill = new Rectangle(rect.Right - pillW, rect.Y + (rect.Height - pillH) / 2, pillW, pillH);
         using (var path = Theme.Round(new RectangleF(pill.X, pill.Y, pill.Width, pill.Height), pill.Height / 2f))
         {
@@ -507,14 +510,14 @@ public sealed class MainForm : Form
                 : _server!.Source == "local" ? "이 PC에서 확인" : "외부 확인";
 
             DrawText(g, note, _fVersion, Color.FromArgb(170, 226, 210, 190),
-                new Rectangle(pill.X - Px(160), rect.Y, Px(152), rect.Height),
+                new Rectangle(pill.X - Px(160), rect.Y, Px(150), rect.Height),
                 TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.EndEllipsis,
                 shadow: true);
         }
 
         DrawText(g, text, _fSmall, color,
             pill,
-            TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding, shadow: false);
+            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding, shadow: false);
     }
 
     private void PaintButtons(Graphics g)
