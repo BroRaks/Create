@@ -801,7 +801,7 @@ public sealed class MainForm : Form
         }
 
         SetStatus("새 버전이 준비됐어요",
-            $"내 버전 {_state?.Version ?? "기록 없음"} → 최신 {_manifest.Version} · [게임 시작]을 누르면 자동으로 맞춥니다.");
+            $"내 버전 {_state?.Version ?? "기록 없음"} → 최신 {_manifest.Version}");
         SetProgress(0, false);
     }
 
