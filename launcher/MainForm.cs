@@ -812,10 +812,8 @@ public sealed class MainForm : Form
             return;
         }
 
-        var sub = _state?.Version is { Length: > 0 } cur
-            ? $"모드팩 {cur} → 최신 {_manifest.Version}"
-            : $"모드팩 첫 설치 준비 · 최신 {_manifest.Version}";
-        SetStatus("새 버전이 준비됐어요", sub);
+        SetStatus("새 버전이 준비됐어요",
+            $"내 버전 {_state?.Version ?? "기록 없음"} → 최신 {_manifest.Version}");
         SetProgress(0, false);
     }
 
@@ -1114,6 +1112,12 @@ public sealed class MainForm : Form
 
         if (!plan.HasWork)
         {
+            if (stateBefore == null ||
+                !string.Equals(stateBefore.Version, manifest.Version, StringComparison.OrdinalIgnoreCase))
+            {
+                LocalState.FromPlan(manifest, plan).Save(gameDir);
+                UpdateMyVersion();
+            }
             AppendLog("바꿀 파일이 없습니다. (" + plan.Summary() + ")");
             if (!fromPlay)
                 MessageBox.Show(this, "이미 최신 상태입니다.\n\n" + plan.Summary(), PatcherConfig.DisplayServerName,
