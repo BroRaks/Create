@@ -408,11 +408,6 @@ public sealed class MainForm : Form
             new Rectangle(card.X + Px(20), card.Y + Px(16), card.Width - Px(40), Px(24)),
             TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.NoPadding);
 
-        DrawText(g, _notesFromFile ? "GitHub PATCH_NOTES.txt" : "최신 릴리즈", _fVersion,
-            Color.FromArgb(150, 230, 220, 200),
-            new Rectangle(card.X + Px(20), card.Y + Px(20), card.Width - Px(40), Px(18)),
-            TextFormatFlags.Right | TextFormatFlags.Top | TextFormatFlags.NoPadding);
-
         using (var line = new Pen(Theme.CardHeaderLine, 1f))
             g.DrawLine(line, card.X + Px(20), card.Y + Px(49), card.Right - Px(20), card.Y + Px(49));
 
