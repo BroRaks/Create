@@ -113,9 +113,10 @@ public sealed class MainForm : Form
         BackColor = Theme.FallbackBack;
         DoubleBuffered = true;
         MaximizeBox = false;
-        ClientSize = new Size(1120, 690);
-        MinimumSize = new Size(980, 640);
-        MaximumSize = new Size(1920, 1200);
+        S = DeviceDpi / 96f;
+        ClientSize = new Size(Px(1120), Px(690));
+        MinimumSize = new Size(Px(980), Px(640));
+        MaximumSize = new Size(Px(2560), Px(1600));
 
         _bg = Theme.LoadBackground();
         LayoutUi();
@@ -138,8 +139,15 @@ public sealed class MainForm : Form
         _minRect = new Rectangle(_closeRect.X - Px(38), Px(9), Px(32), Px(30));
         _logoutRect = new Rectangle(_minRect.X - Px(84), Px(11), Px(74), Px(26));
 
+        var playW = Px(236);
+        var playH = Px(58);
+        _playRect = new Rectangle(w - Px(48) - playW, h - Px(44) - playH, playW, playH);
+        _settingsRect = new Rectangle(_playRect.X - Px(12) - Px(118), _playRect.Y, Px(118), playH);
+        _badgeRect = new Rectangle(_playRect.Right - Px(340), _playRect.Y - Px(36), Px(340), Px(26));
+
         var columnX = Px(48);
-        var columnW = Math.Min(Px(452), w - columnX - Px(300));
+        var maxNotesW = Math.Max(Px(260), _settingsRect.X - Px(24) - columnX);
+        var columnW = Math.Min(Px(452), maxNotesW);
 
         // 부제(건축·스팀펑크·농사·RPG)를 뺀 만큼 상태·진행 바·설명을 위로 올려
         // 제목 아래와 패치노트 카드 위의 여백이 위아래 비슷해지게 맞춘다.
@@ -150,12 +158,6 @@ public sealed class MainForm : Form
         _notesCard = new Rectangle(columnX, notesTop, columnW, notesH);
         _notesBody = new Rectangle(_notesCard.X + Px(20), _notesCard.Y + Px(62),
             _notesCard.Width - Px(44), _notesCard.Height - Px(80));
-
-        var playW = Px(236);
-        var playH = Px(58);
-        _playRect = new Rectangle(w - Px(48) - playW, h - Px(44) - playH, playW, playH);
-        _settingsRect = new Rectangle(_playRect.X - Px(12) - Px(118), _playRect.Y, Px(118), playH);
-        _badgeRect = new Rectangle(_playRect.Right - Px(340), _playRect.Y - Px(36), Px(340), Px(26));
     }
 
     protected override void OnResize(EventArgs e)
@@ -168,6 +170,10 @@ public sealed class MainForm : Form
     protected override void OnDpiChanged(DpiChangedEventArgs e)
     {
         base.OnDpiChanged(e);
+        S = DeviceDpi / 96f;
+        MinimumSize = new Size(Px(980), Px(640));
+        MaximumSize = new Size(Px(2560), Px(1600));
+        ClientSize = new Size(Px(1120), Px(690));
         LayoutUi();
         Invalidate();
     }
