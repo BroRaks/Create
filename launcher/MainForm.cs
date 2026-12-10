@@ -766,6 +766,9 @@ public sealed class MainForm : Form
         }
 
         await RefreshReleaseAsync(silent: true);
+
+        if (NeedsPatch() && !_busy && !_gameRunning && !_closing && _release != null && _manifest != null)
+            await RunAutoPatchOnLaunchAsync();
     }
 
     private void UpdateMyVersion()
@@ -1008,6 +1011,33 @@ public sealed class MainForm : Form
     }
 
     // ─────────────────────────────────────────── 패치
+
+    private async Task RunAutoPatchOnLaunchAsync()
+    {
+        if (_busy || _gameRunning || _manifest == null || _release == null) return;
+
+        _cts = new CancellationTokenSource();
+        SetBusyUi(true);
+        try
+        {
+            await RunPatchFlowAsync(_cts.Token, fromPlay: true);
+        }
+        catch (OperationCanceledException)
+        {
+            AppendLog("자동 패치가 취소되었습니다.");
+        }
+        catch (Exception ex)
+        {
+            AppendLog("[자동 패치 오류] " + ex.Message);
+        }
+        finally
+        {
+            _cts?.Dispose();
+            _cts = null;
+            SetBusyUi(false);
+            UpdateIdleStatus();
+        }
+    }
 
     private async void RunManualPatchAsync()
     {
