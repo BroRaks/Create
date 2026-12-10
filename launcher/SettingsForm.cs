@@ -122,33 +122,36 @@ public sealed class SettingsForm : Form
         SectionTitle("메모리 (RAM)", 18, y);
         y += 30;
 
-        _ram.Location = new Point(20, y);
-        _ram.Size = new Size(420, 45);
-        _ram.Minimum = 1024;
-        _ram.Maximum = MaxRamMb();
-        _ram.TickFrequency = 512;
-        _ram.SmallChange = 512;
-        _ram.LargeChange = 1024;
-        _ram.BackColor = Back;
-        var initial = _settings.EffectiveRamMb;
-        _ram.Value = Math.Clamp(Nearest(initial, 512), _ram.Minimum, _ram.Maximum);
-        _ram.ValueChanged += (_, _) => _ramValue.Text = $"{_ram.Value:N0} MB";
+        var totalMb = TotalSystemRamMb();
+        var maxSteps = MaxRamMb(totalMb) / 512;
 
-        _ramValue.Text = $"{_ram.Value:N0} MB";
-        _ramValue.Location = new Point(446, y + 6);
-        _ramValue.Size = new Size(92, 20);
+        _ram.Location = new Point(20, y);
+        _ram.Size = new Size(376, 45);
+        _ram.Minimum = 2; // 1.0 GB (512MB * 2)
+        _ram.Maximum = maxSteps;
+        _ram.TickFrequency = 2; // 1.0 GB 눈금
+        _ram.SmallChange = 1;   // 0.5 GB 단위
+        _ram.LargeChange = 2;   // 1.0 GB 단위
+        _ram.BackColor = Back;
+        var initialSteps = (int)Math.Round(_settings.EffectiveRamMb / 512.0);
+        _ram.Value = Math.Clamp(initialSteps, _ram.Minimum, _ram.Maximum);
+        _ram.ValueChanged += (_, _) => UpdateRamLabel();
+
+        _ramValue.Location = new Point(402, y + 6);
+        _ramValue.Size = new Size(134, 20);
         _ramValue.TextAlign = ContentAlignment.MiddleRight;
         _ramValue.ForeColor = Accent;
+        UpdateRamLabel();
 
-        y += 52;
+        y += 50;
 
-        var ramHint = new Label
+        var pcRamInfo = new Label
         {
-            Text = "모드를 많이 넣었으면 6~8GB, 보통 4GB면 충분합니다.",
+            Text = $"이 PC 메모리: {totalMb / 1024.0:0.#} GB  ·  할당 가능 최대: {maxSteps * 0.5:0.#} GB (0.5 GB 단위)",
             Location = new Point(24, y),
             Size = new Size(510, 18),
-            ForeColor = Color.FromArgb(128, 124, 116),
-            Font = new Font("Malgun Gothic", 8F)
+            ForeColor = Color.FromArgb(148, 144, 136),
+            Font = new Font("Malgun Gothic", 8.5F)
         };
 
         y += 30;
@@ -229,6 +232,8 @@ public sealed class SettingsForm : Form
 
         // ── 로그
         SectionTitle("로그", 18, y);
+        var btnShareLog = MakeButton("로그 공유", 436, y - 3, 100, 26);
+        btnShareLog.Click += (_, _) => ShareLogToGitHub();
         y += 28;
 
         _log.Multiline = true;
@@ -263,8 +268,8 @@ public sealed class SettingsForm : Form
         Controls.AddRange(new Control[]
         {
             myLabel, latestLabel, folderLabel,
-            _ram, _ramValue, ramHint, _autoConnect, _serverAddress, colon, _serverPort, _hideWhilePlaying,
-            javaHint, _javaPath, btnJava, btnJavaAuto, _log, btnSave, btnCancel
+            _ram, _ramValue, pcRamInfo, _autoConnect, _serverAddress, colon, _serverPort, _hideWhilePlaying,
+            javaHint, _javaPath, btnJava, btnJavaAuto, _log, btnShareLog, btnSave, btnCancel
         });
 
         AcceptButton = btnSave;
@@ -372,7 +377,7 @@ public sealed class SettingsForm : Form
             return false;
         }
 
-        _settings.RamMb = Nearest(_ram.Value, 512);
+        _settings.RamMb = _ram.Value * 512;
         _settings.RamCustom = true;
         _settings.AutoConnect = _autoConnect.Checked;
         _settings.ServerAddress = _serverAddress.Text.Trim();
@@ -383,9 +388,110 @@ public sealed class SettingsForm : Form
         return true;
     }
 
-    private static int Nearest(int value, int step) => (int)Math.Round(value / (double)step) * step;
+    private void UpdateRamLabel()
+    {
+        var mb = _ram.Value * 512;
+        _ramValue.Text = $"{mb / 1024.0:0.0} GB ({mb:N0} MB)";
+    }
 
-    private static int MaxRamMb()
+    private void ShareLogToGitHub()
+    {
+        try
+        {
+            var sb = new System.Text.StringBuilder();
+            var totalMb = TotalSystemRamMb();
+            var allocMb = _ram.Value * 512;
+            sb.AppendLine($"- **런처 버전**: `{_myVersion}` (최신 `{_latestVersion}`)");
+            sb.AppendLine($"- **PC 메모리**: {totalMb / 1024.0:0.#} GB / **할당**: {allocMb / 1024.0:0.0} GB ({allocMb} MB)");
+            sb.AppendLine($"- **서버**: `{_serverAddress.Text.Trim()}:{_serverPort.Text.Trim()}`");
+            sb.AppendLine();
+
+            if (!string.IsNullOrWhiteSpace(_log.Text))
+            {
+                sb.AppendLine("### 런처 로그");
+                sb.AppendLine("```text");
+                sb.AppendLine(_log.Text.Trim());
+                sb.AppendLine("```");
+                sb.AppendLine();
+            }
+
+            var mcLatest = Path.Combine(GameFiles.GameDir, "logs", "latest.log");
+            if (File.Exists(mcLatest))
+            {
+                var tail = ReadTailLines(mcLatest, 100);
+                if (!string.IsNullOrWhiteSpace(tail))
+                {
+                    sb.AppendLine("### 마인크래프트 latest.log (최근 100줄)");
+                    sb.AppendLine("```text");
+                    sb.AppendLine(tail);
+                    sb.AppendLine("```");
+                    sb.AppendLine();
+                }
+            }
+
+            var kubeClient = Path.Combine(GameFiles.GameDir, "logs", "kubejs", "client.log");
+            if (File.Exists(kubeClient))
+            {
+                var tail = ReadTailLines(kubeClient, 60);
+                if (!string.IsNullOrWhiteSpace(tail))
+                {
+                    sb.AppendLine("### KubeJS client.log (최근 60줄)");
+                    sb.AppendLine("```text");
+                    sb.AppendLine(tail);
+                    sb.AppendLine("```");
+                }
+            }
+
+            var fullText = sb.ToString();
+            var logDir = Path.Combine(AppPaths.LocalFolder, "logs");
+            Directory.CreateDirectory(logDir);
+            var savedFile = Path.Combine(logDir, $"issue-log-{DateTime.Now:yyyyMMdd-HHmmss}.txt");
+            File.WriteAllText(savedFile, fullText);
+
+            Clipboard.SetText(fullText);
+
+            var title = $"[로그 공유] v{_myVersion} ({DateTime.Now:MM-dd HH:mm})";
+            var urlBody = fullText.Length <= 4200
+                ? fullText
+                : fullText[..3800] + "\n...\n\n> 전체 로그는 클립보드에 복사되어 있습니다. 여기에 `Ctrl+V`로 붙여넣어 주세요!";
+
+            var url = $"https://github.com/BroRaks/Create/issues/new?title={Uri.EscapeDataString(title)}&body={Uri.EscapeDataString(urlBody)}";
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true });
+
+            MessageBox.Show(this,
+                $"GitHub 이슈 작성 창을 열었고, 전체 로그를 클립보드에 복사했습니다.\n(파일 저장: {savedFile})",
+                "로그 공유",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Information);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, "로그를 공유하는 중 문제가 생겼습니다.\n" + ex.Message, "로그 공유",
+                MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+    }
+
+    private static string ReadTailLines(string path, int maxLines)
+    {
+        try
+        {
+            using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            using var sr = new StreamReader(fs);
+            var lines = new Queue<string>(maxLines + 1);
+            while (sr.ReadLine() is { } line)
+            {
+                if (lines.Count >= maxLines) lines.Dequeue();
+                lines.Enqueue(line);
+            }
+            return string.Join("\n", lines);
+        }
+        catch
+        {
+            return "";
+        }
+    }
+
+    private static long TotalSystemRamMb()
     {
         long totalMb = 0;
         try
@@ -394,8 +500,12 @@ public sealed class SettingsForm : Form
         }
         catch (Exception) { }
 
-        if (totalMb <= 0) totalMb = 8192;
-        var cap = (int)Math.Min(32768, Math.Max(4096, totalMb * 3 / 4));
+        return totalMb > 0 ? totalMb : 8192;
+    }
+
+    private static int MaxRamMb(long totalMb)
+    {
+        var cap = (int)Math.Min(32768, Math.Max(8192, totalMb * 3 / 4));
         return cap - (cap % 512);
     }
 }

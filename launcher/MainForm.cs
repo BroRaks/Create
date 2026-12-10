@@ -1422,7 +1422,7 @@ public sealed class MainForm : Form
     {
         if (_busy || _gameRunning) return;
 
-        var my = _state?.Version ?? "기록 없음";
+        var my = _state?.Version ?? PatcherConfig.AppVersion;
         var latest = _manifest?.Version ?? "확인 실패";
 
         using var dialog = new SettingsForm(_settings, my, latest, _logLines.ToArray());

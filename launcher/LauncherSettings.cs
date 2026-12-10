@@ -8,7 +8,7 @@ namespace PackPatcher;
 /// </summary>
 public sealed class LauncherSettings
 {
-    /// <summary>게임에 줄 메모리(MB). 0 이하면 기본값(4096).</summary>
+    /// <summary>게임에 줄 메모리(MB). 0 이하면 기본값(8192).</summary>
     public int RamMb { get; set; } = PatcherConfig.DefaultMemoryMb;
 
     /// <summary>설정 창에서 메모리를 직접 정했는가. (이제 게임 폴더 하나라 항상 설정 값를 쓴다.)</summary>
@@ -38,7 +38,10 @@ public sealed class LauncherSettings
 
     public int EffectiveServerPort => ServerPort > 0 && ServerPort <= 65535 ? ServerPort : PatcherConfig.ServerPort;
 
-    public int EffectiveRamMb => RamMb >= 1024 ? Math.Min(RamMb, 65536) : PatcherConfig.DefaultMemoryMb;
+    public int EffectiveRamMb =>
+        !RamCustom && RamMb == 4096
+            ? PatcherConfig.DefaultMemoryMb
+            : (RamMb >= 1024 ? Math.Min(RamMb, 65536) : PatcherConfig.DefaultMemoryMb);
 
     public static LauncherSettings Load()
     {
