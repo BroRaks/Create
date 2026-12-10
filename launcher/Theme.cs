@@ -48,13 +48,21 @@ internal static class Theme
         return path;
     }
 
+    private static readonly string[] BgResources =
+    {
+        "PackPatcher.Resources.launcher_bg.jpg",
+        "PackPatcher.Resources.launcher_bg_2.jpg",
+        "PackPatcher.Resources.launcher_bg_3.jpg",
+    };
+
     /// <summary>exe 안에 넣어 둔 배경 일러스트를 읽는다.</summary>
-    public static Bitmap? LoadBackground()
+    public static Bitmap? LoadBackground(int index = 0)
     {
         try
         {
             var asm = Assembly.GetExecutingAssembly();
-            using var stream = asm.GetManifestResourceStream("PackPatcher.Resources.launcher_bg.jpg");
+            var resName = BgResources[((index % BgResources.Length) + BgResources.Length) % BgResources.Length];
+            using var stream = asm.GetManifestResourceStream(resName);
             if (stream == null) return null;
             using var image = Image.FromStream(stream);
             return new Bitmap(image);

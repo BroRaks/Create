@@ -29,6 +29,9 @@ public sealed class LauncherSettings
     /// <summary>직접 고른 자바 경로 (비우면 자동 탐색).</summary>
     public string? JavaPath { get; set; }
 
+    /// <summary>다음 실행 시 보여줄 배경 이미지 번호 (0~2 순환).</summary>
+    public int BgIndex { get; set; }
+
     public static string FolderPath => AppPaths.LocalFolder;
 
     public static string FilePath => Path.Combine(FolderPath, "settings.json");
@@ -59,6 +62,7 @@ public sealed class LauncherSettings
             if (node["serverPort"] is JsonNode port && int.TryParse(port.ToString(), out var p)) s.ServerPort = p;
             if (node["hideWhilePlaying"] is JsonNode hide && bool.TryParse(hide.ToString(), out var h)) s.HideWhilePlaying = h;
             if (node["javaPath"] is JsonNode jp) s.JavaPath = jp.ToString();
+            if (node["bgIndex"] is JsonNode bi && int.TryParse(bi.ToString(), out var bgIdx)) s.BgIndex = bgIdx;
         }
         catch (Exception)
         {
@@ -80,7 +84,8 @@ public sealed class LauncherSettings
                 ["serverAddress"] = EffectiveServerAddress,
                 ["serverPort"] = EffectiveServerPort,
                 ["hideWhilePlaying"] = HideWhilePlaying,
-                ["javaPath"] = JavaPath ?? ""
+                ["javaPath"] = JavaPath ?? "",
+                ["bgIndex"] = BgIndex
             };
             File.WriteAllText(FilePath, node.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
         }

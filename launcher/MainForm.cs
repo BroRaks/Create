@@ -118,7 +118,10 @@ public sealed class MainForm : Form
         MinimumSize = new Size(Px(980), Px(640));
         MaximumSize = new Size(Px(2560), Px(1600));
 
-        _bg = Theme.LoadBackground();
+        var bgIndex = _settings.BgIndex;
+        _settings.BgIndex = (bgIndex + 1) % 3;
+        _settings.Save();
+        _bg = Theme.LoadBackground(bgIndex);
         LayoutUi();
 
         _pingTimer.Tick += async (_, _) => await CheckServerAsync();

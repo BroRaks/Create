@@ -30,6 +30,8 @@
   <ItemGroup>
     <!-- 런처 배경 일러스트와 아이콘을 exe 안에 넣는다 (단일 파일 배포) -->
     <EmbeddedResource Include="Resources\launcher_bg.jpg" />
+    <EmbeddedResource Include="Resources\launcher_bg_2.jpg" />
+    <EmbeddedResource Include="Resources\launcher_bg_3.jpg" />
     <EmbeddedResource Include="Resources\app.ico" />
   </ItemGroup>
 
