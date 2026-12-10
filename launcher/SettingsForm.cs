@@ -232,8 +232,6 @@ public sealed class SettingsForm : Form
 
         // ── 로그
         SectionTitle("로그", 18, y);
-        var btnShareLog = MakeButton("로그 공유", 436, y - 3, 100, 26);
-        btnShareLog.Click += (_, _) => ShareLogToGitHub();
         y += 28;
 
         _log.Multiline = true;
@@ -249,7 +247,10 @@ public sealed class SettingsForm : Form
 
         y += 108;
 
-        // ── 저장 / 취소
+        // ── 로그 공유 / 저장 / 닫기
+        var btnShareLog = MakeButton("로그 공유", 24, y, 104, 34);
+        btnShareLog.Click += (_, _) => ShareLogToGitHub();
+
         var btnSave = MakeButton("저장", 348, y, 92, 34, accent: true);
         btnSave.Click += (_, _) =>
         {

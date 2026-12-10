@@ -18,7 +18,7 @@ public static class PatcherConfig
     public const string GithubToken = "";
 
     /// <summary>런처 버전 (창 아래·로그에 표시).</summary>
-    public const string AppVersion = "1.4.10";
+    public const string AppVersion = "1.4.11";
 
     /// <summary>패치노트로 읽을 저장소 루트 파일 이름. GitHub 웹에서 이 파일만 고치면
     /// 릴리즈를 새로 만들지 않아도 다음 실행부터 그대로 반영된다.</summary>
