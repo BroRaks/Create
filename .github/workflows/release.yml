@@ -27,7 +27,7 @@ jobs:
         run: |
           NOTES="$(git tag -l --format='%(contents)' "$GITHUB_REF_NAME")"
           [ -n "$NOTES" ] || NOTES="$(git log -1 --pretty=%B)"
-          FILES="dist/pack.zip dist/manifest.json publish/PackPatcher.exe"
+          FILES="dist/pack.zip dist/manifest.json publish/PackPatcher.exe install.cmd"
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
             gh release upload "$GITHUB_REF_NAME" $FILES --clobber
           else
