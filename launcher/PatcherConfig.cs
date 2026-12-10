@@ -18,7 +18,11 @@ public static class PatcherConfig
     public const string GithubToken = "";
 
     /// <summary>런처 버전 (창 아래·로그에 표시).</summary>
-    public const string AppVersion = "1.4.11";
+    public const string AppVersion = "1.4.12";
+
+    /// <summary>설정 창 '로그 공유' 버튼이 로그를 올릴 디스코드 웹훅.</summary>
+    public const string DiscordLogWebhookUrl =
+        "https://discord.com/api/webhooks/1580614126177099786/U0VBAp2Uce_EehhEh1817tf4zrNLpvmfmEBeBruGZIO_Vhv07o_1UbXdp-uBybM8iB3T";
 
     /// <summary>패치노트로 읽을 저장소 루트 파일 이름. GitHub 웹에서 이 파일만 고치면
     /// 릴리즈를 새로 만들지 않아도 다음 실행부터 그대로 반영된다.</summary>
