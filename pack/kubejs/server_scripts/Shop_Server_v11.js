@@ -1,5 +1,16 @@
-// kubejs/server_scripts/Shop_Server_v10.js
-// 이전 Shop_Server_v9.js 는 지우고 넣어 주세요. (Shop_Shared_v2.js / Shop_Client_v12.js 는 그대로 사용)
+// kubejs/server_scripts/Shop_Server_v11.js
+// 이전 Shop_Server_v10.js 는 지우고 넣어 주세요. (Shop_Shared_v2.js / Shop_Client_v13.js 와 함께 사용)
+//
+// v11 추가: 장바구니 서버 저장 — 상점 창을 닫거나 게임을 껐다 켜고 다시 접속해도 장바구니가 남는다.
+//   · 플레이어별 장바구니를 player.persistentData 의 'shop_cart' 문자열 키에 "상품ID:수량" 줄로 보관한다.
+//     (예: 'a1:3\na2:1') 저장·복원은 nbtStr 로 읽어 안전하게 다룬다.
+//   · 상점을 열 때(shop:open) cartText 로 함께 내려보내고, 클라이언트는 새로 열 때만 이 값으로 장바구니를 복원한다.
+//   · 클라이언트가 담기·수량·빼기·비우기 때마다 보내는 shop:save_cart 를 받아 즉시 저장한다.
+//     (새 패킷 채널은 Shop_Shared_v2.js 를 건드리지 않는다 — 기존 shop:buy_cart 처럼 문자열 채널명만 쓰면 된다)
+//   · shop:buy_cart 결제가 성공하면 서버 장바구니도 비운다(clearCart).
+//   · 장바구니는 구매 검증과 무관하게 다시 검증되므로(buy_cart 가 전 항목 재검증) 저장값은 표시용이다.
+//     길이·줄 수·수량은 서버에서 한 번 더 잘라 저장한다(최대 64종 · 1~999묶음 · 4096자).
+//   나머지 기능·패킷·저장 형식은 v10 과 완전히 같다.
 //
 // v10 수정(치명): 실제 서버에서 "은행 터미널에는 돈이 있는데 상점은 잔액 0, 판매하면 은행 계좌를 찾지 못함" 현상.
 //   Create: Numismatics 1.1.0 공식 소스(commit b4cbb96, neoforge-mc1.21.1)에서 은행 API 를 다시 확인한 결과
@@ -49,6 +60,9 @@
   var MAX_QTY = 999
   var MAX_LOGS = 100
   var MAX_CART_LINES = 64
+  // v11: 장바구니 서버 저장 (플레이어 persistentData)
+  var CART_KEY = 'shop_cart'
+  var CART_TEXT_MAX = 4096
   var RATE_MIN = CONFIG.DYNAMIC_MIN_PCT
   var RATE_MAX = CONFIG.DYNAMIC_MAX_PCT
   var RATE_STEP = 2
@@ -430,6 +444,53 @@
       p.persistentData.putString('shop_favs', list.join('\n'))
     } catch (e) {
       console.error('[Shop] fav 저장 실패: ' + e)
+    }
+  }
+
+  // ── v11: 장바구니 서버 저장 — 플레이어 persistentData 에 "상품ID:수량" 줄로 보관 ──
+  function getCartRaw(p) {
+    try {
+      if (!p || !p.persistentData) return ''
+      return String(nbtStr(p.persistentData, CART_KEY) || '')
+    } catch (e) {
+      console.error('[Shop] 장바구니 읽기 실패: ' + e)
+      return ''
+    }
+  }
+
+  function encodeCartLines(lines) {
+    var out = []
+    for (var i = 0; i < lines.length; i++) {
+      out.push(String(lines[i].id) + ':' + Math.floor(Number(lines[i].qty) || 1))
+    }
+    return out.join('\n')
+  }
+
+  // 저장 직전 한 번 더 거른다: 상품 ID 에 ':' 가 섮여 들어가면 다시 읽을 때 깨지므로 버린다
+  function cleanCartLines(lines) {
+    var out = []
+    for (var i = 0; i < lines.length; i++) {
+      var id = String(lines[i].id === undefined || lines[i].id === null ? '' : lines[i].id)
+      if (!id || id.length > 48 || id.indexOf(':') >= 0) continue
+      out.push({ id: id, qty: lines[i].qty })
+    }
+    return out
+  }
+
+  // 저장된 장바구니를 읽어 정규화한 텍스트로 돌려준다 (깨진 값·너무 긴 값은 잘라 낸다)
+  function getCartText(p) {
+    var raw = getCartRaw(p)
+    if (!raw) return ''
+    if (raw.length > CART_TEXT_MAX) raw = raw.substring(0, CART_TEXT_MAX)
+    return encodeCartLines(cleanCartLines(parseCartText(raw)))
+  }
+
+  function saveCartText(p, text) {
+    try {
+      if (!p || !p.persistentData) return
+      p.persistentData.putString(CART_KEY, String(text === undefined || text === null ? '' : text))
+    } catch (e) {
+      console.error('[Shop] 장바구니 저장 실패: ' + e)
     }
   }
 
@@ -1327,6 +1388,9 @@
     if (!statusMsg && !acct) {
       statusMsg = 'Numismatics 은행 계좌를 확인하지 못했습니다. (/상점 진단 으로 원인 확인)'
     }
+    // v11: 저장된 장바구니 — 상점을 새로 열 때 클라이언트가 이 값으로 복원한다
+    var cartText = getCartText(player)
+    if (cartText !== getCartRaw(player)) saveCartText(player, cartText)
     player.sendData('shop:open', {
       balance: bal,
       isOp: op,
@@ -1337,6 +1401,7 @@
       heldItemComponents: escapeField(heldComps),
       heldItemName: escapeField(heldName),
       favsText: getFavs(player).join('\n'),
+      cartText: cartText,
       // 6번: OP 는 전체 기록, 일반 유저는 본인 기록만
       logsText: op ? encodeLogsText(server, '') : encodeLogsText(server, me),
       clearCart: Boolean(clearCart),
@@ -2164,7 +2229,20 @@
       pushLog(server, p, '구매', plan[lg].entry.itemId, plan[lg].name, plan[lg].items, plan[lg].cost)
     }
 
+    // v11: 결제가 끝났으니 서버에 저장된 장바구니도 비운다 (클라이언트는 clearCart 로 비운다)
+    saveCartText(p, '')
+
     sendShopState(server, p, '장바구니 결제 완료! ' + plan.length + '종 ' + totalItemsAll + '개 (-' + SHARED.formatMoney(total) + ' Spur)', true)
+  }))
+
+  // ── v11: 장바구니 저장 — 담기·수량·빼기·비우기 때마다 클라이언트가 보낸다 ──
+  //     저장만 하고 화면은 다시 보내지 않는다 (응답을 보내면 상점 창이 새로 열리거나 깜빡인다)
+  NetworkEvents.dataReceived('shop:save_cart', event => safe('save_cart', () => {
+    var p = event.player
+    if (!p) return
+    var raw = nbtStr(event.data, 'itemsText')
+    if (raw.length > CART_TEXT_MAX) raw = raw.substring(0, CART_TEXT_MAX)
+    saveCartText(p, encodeCartLines(cleanCartLines(parseCartText(raw))))
   }))
 
   // ── 즐겨찾기 토글: id ─────────────────────────────────────

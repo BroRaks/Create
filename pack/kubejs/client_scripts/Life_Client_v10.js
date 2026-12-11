@@ -1709,6 +1709,29 @@
     }
   }
 
+  function hideRecipeBookButton(scr) {
+    try {
+      var inv = invRect(scr)
+      if (!inv) return
+      var list = scr.renderables
+      if (!list || typeof list.size !== "function") return
+      for (var i = 0; i < list.size(); i++) {
+        var w = list.get(i)
+        if (!w) continue
+        var ww = Number(typeof w.getWidth === "function" ? w.getWidth() : w.width)
+        var wh = Number(typeof w.getHeight === "function" ? w.getHeight() : w.height)
+        var wx = Number(typeof w.getX === "function" ? w.getX() : w.x)
+        var wy = Number(typeof w.getY === "function" ? w.getY() : w.y)
+        if (ww === 20 && wh === 18 &&
+            Math.abs(wx - (inv.left + 104)) <= 4 &&
+            Math.abs(wy - (inv.top + 61)) <= 4) {
+          w.visible = false
+          w.active = false
+        }
+      }
+    } catch (e) {}
+  }
+
   // 1) 인벤토리 — 그리기 + 클릭 + 데이터 요청
   onNative('net.neoforged.neoforge.client.event.ScreenEvent$Init$Post', 'inv_init', event => {
     var scr = evScreen(event)
@@ -1717,6 +1740,7 @@
       console.info(logTag + 'ScreenEvent$Init$Post fired: ' + screenClassName(scr))
     }
     if (!isInventoryScreen(scr)) return
+    hideRecipeBookButton(scr)
     requestBarInfo()
   })
 
@@ -1727,6 +1751,7 @@
       console.info(logTag + 'ScreenEvent$Render$Post fired: ' + screenClassName(scr))
     }
     if (!isInventoryScreen(scr)) return
+    hideRecipeBookButton(scr)
     var g = evGui(event)
     if (!g) return
     var mx = evMouseX(event)

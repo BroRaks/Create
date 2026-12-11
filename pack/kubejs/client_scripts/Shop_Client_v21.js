@@ -1,6 +1,16 @@
-// kubejs/client_scripts/Shop_Client_v20.js
-// 이전 Shop_Client_v19.js 는 지우고 이 파일만 넣어 주세요.
+// kubejs/client_scripts/Shop_Client_v21.js
+// 이전 Shop_Client_v20.js 는 지우고 이 파일만 넣어 주세요.
 // 필요: kubejs/startup_scripts/Shop_Shared_v2.js + Shop_Server_v11.js (그대로 사용)
+//
+// v21 — 인게임 사진 피드백("아직도 위치에 안 맞고 뒤에 배경/그림자가 이상해") 보정
+//   · 텍스처: 둥근 테 바깥에 남던 어두운 네모 모서리를 전부 완전 투명으로 정리
+//     (Shop_GUI_Textures.zip v21 — shop_balance_plate · shop_chip · shop_title_plate 등)
+//   · 제목 명판: 어두운 상자처럼 보이지 않게 황동 테를 두껍게, 양 끝 장식은 판 안쪽으로
+//     x 위치도 왼쪽 위 모서리 장식과 겹치지 않게 창 폭에 비례해 안쪽으로(7.2%+8px), 검색칸 간격 10px
+//   · 상품 카드: 가격 줄을 카드 아래 테두리에서 3px 띄우고, 칩·이름도 2px씩 위로
+//   · 상태 칩: 알약 양 끝이 잘리지 않게 3조각 캡을 알약 반지름(16px)에 맞춤
+//   · 헤더 띠: 다른 목재를 덮어쓰던 패치를 없애고, 패널 텍스처의 구분선·오른쪽 위 모서리 장식을 정리
+//   · 검색칸 빈 홈은 '상점' 탭에서만 (다른 탭에서는 빈 네모가 남지 않는다)
 //
 // v20 — 인게임 사진에서 확인된 세부 배치·여백만 보정 (기능·패킷은 v19 와 100% 같다)
 //   · 헤더 띠: 제목 명판 · 검색칸 · 잔액 판 · 닫기 버튼을 같은 높이로 수직 중앙 정렬하고,
@@ -1226,7 +1236,8 @@
   // 작은 칩 (재고·수량)
   function drawChip(g, font, x, y, w, h, text, col) {
     if (w <= 0) return
-    if (!txThree(g, 'chip', x, y, w, h, 10, Math.max(2, Math.floor(h / 2)))) {
+    // v21: 알약 반지름(16px)까지 캡에 넣어야 양 끝이 잘리지 않는다
+    if (!txThree(g, 'chip', x, y, w, h, 16, Math.max(3, Math.floor(h / 2)))) {
       vgrad(g, x, y, w, h, (0xFFFFF6E2 | 0), (0xFFE8D5AE | 0))
       drawBoxBorder(g, x, y, w, h, TH.paperEdge)
     }
@@ -1541,12 +1552,16 @@
       var bottomH = Math.max(13, Math.min(20, Math.round(ph * 0.070)))
       var gridTop = top + catH + 4
       var gridBot = bot - bottomH - 2
-      var titleX = px + 26
-      var titleW = Math.max(60, Math.min(126, Math.round(pw * 0.26)))
-      if (titleX + titleW > px + pw - 220) titleW = Math.max(50, px + pw - 220 - titleX)
-      var searchX = titleX + titleW + 8
-      var searchW = Math.max(60, Math.min(168, Math.round(pw * 0.24)))
-      if (searchX + searchW > px + pw - 250) searchW = Math.max(48, px + pw - 250 - searchX)
+      // v21: 제목 명판은 왼쪽 위 모서리 장식(패널 텍스처 512 중 x 7~37 = 창 폭의 7.2%)을
+      //      피해서 안쪽으로. 창이 커지면 장식도 같이 커지므로 고정 px 이 아니라 비례로 잡는다
+      var tight = pw < 430
+      var titleX = px + Math.round(pw * 0.0723) + (tight ? 4 : 8)
+      var titleW = Math.min(126, Math.round(pw * 0.26))
+      if (tight) titleW = Math.max(62, titleW)
+      var searchX = titleX + titleW + (tight ? 8 : 10)
+      var searchW = Math.max(56, Math.min(168, Math.round(pw * 0.24)))
+      var rightReserve = tight ? 150 : 222
+      if (searchX + searchW > px + pw - rightReserve) searchW = Math.max(52, px + pw - rightReserve - searchX)
       return {
         px: px, py: py, pw: pw, ph: ph, pad: pad,
         headerH: headerH, barX: barX, barW: barW, barH: barH, barY: barY,
@@ -1595,25 +1610,19 @@
       var px = L.px, py = L.py, pw = L.pw
       var barX = L.barX, barW = L.barW, barH = L.barH, barY = L.barY
 
-      // v20: 헤더 띠 — 패널 텍스처의 나뭇결만 같은 톤으로 다시 깔아, 오른쪽 위 모서리 장식이
-      //      닫기 버튼 아래 · 상세창 위 사이로 비집고 나오지 않게 한다
-      var hbH = L.top - barY
-      var hbX = L.searchX + L.searchW + 3
-      var hbW = barX + barW - hbX
-      if (hbH > 2 && hbW > 8) {
-        if (!txBlit(g, 'panel', hbX, barY, hbW, hbH, 130, 8, 264, 24)) {
-          vgrad(g, hbX, barY, hbW, hbH, (0xFF4C3520 | 0), (0xFF49331E | 0))
-        }
-      }
-
+      // v21: 헤더 띠 패치를 없앴다 — 다른 목재를 덮어씌우면 그 네모 경계가 오히려 보였다.
+      //      패널 텍스처 자체를 고쳐(오른쪽 위 모서리 장식 정리) 헤더가 한 장의 목재로 이어진다.
       drawTitlePlate(g, font, L.titleX, barY, L.titleW, barH, '서버 상점')
 
       // 검색칸 자리 (위젯이 그 위에 그려진다) — 홈 + 황동 테
+      //  v21: 검색칸은 '상점' 탭에서만 보이므로, 다른 탭에서는 빈 홈만 남지 않게 그리지 않는다
       var sx = L.searchX, sy = L.searchY, sw = L.searchW, sh = L.searchH
-      g.fill(sx - 2, sy - 2, sx + sw + 2, sy + sh + 2, (0x66000000 | 0))
-      g.fill(sx - 1, sy - 1, sx + sw + 1, sy + sh + 1, (0xFF2A1A0E | 0))
-      drawBoxBorder(g, sx - 2, sy - 2, sw + 4, sh + 4, TH.brassDark)
-      drawBoxBorder(g, sx - 1, sy - 1, sw + 2, sh + 2, (0x60C9A24C | 0))
+      if (state.tab === 'browse') {
+        g.fill(sx - 2, sy - 2, sx + sw + 2, sy + sh + 2, (0x66000000 | 0))
+        g.fill(sx - 1, sy - 1, sx + sw + 1, sy + sh + 1, (0xFF2A1A0E | 0))
+        drawBoxBorder(g, sx - 2, sy - 2, sw + 4, sh + 4, TH.brassDark)
+        drawBoxBorder(g, sx - 1, sy - 1, sw + 2, sh + 2, (0x60C9A24C | 0))
+      }
 
       var balStr = SHARED.formatMoney(state.balance) + ' Spur'
       // v20: 왼쪽 동전 홈(21px) + 오른쪽 캡(20px) + 여유분만큼 자리를 비워 둔다
@@ -1697,7 +1706,8 @@
       var bStyle = badgeStyle(obj.badge)
       drawCardFrame(g, x, y, w, h, selected ? 'sel' : (hovered ? 'hov' : 'normal'))
 
-      var priceY = y + h - 10
+      // v21: 카드 아래 테두리와 가격 줄 사이를 3px 띄운다 (예전엔 가격 밑동이 테두리에 닿았다)
+      var priceY = y + h - 13
       var chipH = 10
       var chipY = priceY - 12
       var nameY = chipY - 10
