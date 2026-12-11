@@ -2,10 +2,10 @@
   "name": "Raks Create Server",
   "gameVersion": "1.21.1",
   "baseModLoader": {
-    "name": "neoforge-21.1.80",
-    "forgeVersion": "21.1.80",
-    "version": "21.1.80",
-    "mavenVersion": "net.neoforged:neoforge:21.1.80"
+    "name": "neoforge-21.1.268",
+    "forgeVersion": "21.1.268",
+    "version": "21.1.268",
+    "mavenVersion": "net.neoforged:neoforge:21.1.268"
   },
   "allocatedMemory": 4096,
   "javaVersion": {

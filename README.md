@@ -83,11 +83,11 @@ launcher-kit\pack\                                        ← 여기로 복사
 `mods`, `config`, `kubejs`, `resourcepacks`, `shaderpacks`, `defaultconfigs` … 전부 넣으세요.
 
 **게임·로더 버전**은 `pack\minecraftinstance.json`(CurseForge 인스턴스 파일)에서 자동으로 읽습니다.
-지금은 마인크래프트 `1.21.1` / NeoForge `21.1.80` 으로 적혀 있습니다.
+지금은 마인크래프트 `1.21.1` / NeoForge `21.1.268` 으로 적혀 있습니다.
 다른 버전으로 바꿀 때는 그 파일을 고치거나 빌더에 직접 넘기면 됩니다.
 
 ```powershell
-python pack-builder\build_pack.py pack --version 1.4 --minecraft 1.21.1 --loader neoforge --loader-version 21.1.80
+python pack-builder\build_pack.py pack --version 1.4 --minecraft 1.21.1 --loader neoforge --loader-version 21.1.268
 ```
 
 **아래는 넣지 않아도 됩니다** (자동으로 빠집니다):
@@ -235,7 +235,7 @@ KubeJS 는 서버에 접속한다고 `client_scripts`·`startup_scripts` 가 자
 
 ```powershell
 # 게임·로더 버전을 직접 지정 (minecraftinstance.json 이 없을 때)
-python pack-builder\build_pack.py pack --version 1.2 --minecraft 1.21.1 --loader neoforge --loader-version 21.1.80
+python pack-builder\build_pack.py pack --version 1.2 --minecraft 1.21.1 --loader neoforge --loader-version 21.1.268
 
 # 특정 설정 파일도 유저 것을 유지하고 싶을 때 (추가)
 python pack-builder\build_pack.py pack --version 1.2 --preserve "config/jei/**,config/embeddium-options.json"
@@ -281,7 +281,7 @@ dotnet publish launcher\PackPatcher.csproj -c Release -r win-x64 --self-containe
   "version": "1.1",
   "generatedAt": "2026-12-09T13:19:32Z",
   "minecraft": "1.21.1",
-  "loader": { "type": "neoforge", "version": "21.1.80" },
+  "loader": { "type": "neoforge", "version": "21.1.268" },
   "archive": { "name": "pack.zip", "size": 921, "sha256": "…" },
   "files": [ { "path": "mods/a.jar", "sha256": "…", "size": 12 } ],
   "preserve": ["options.txt", "saves/**", "config/*-client.toml", "…"],
