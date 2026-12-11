@@ -212,7 +212,10 @@ public static class PatchRunner
         if (bytes < 0) return "?";
         if (bytes < 1024) return $"{bytes} B";
         double value = bytes;
-        string[] units = { "KB", "MB", "GB", "TB" };
+        // 단위 배열은 B부터 시작해야 한다: value는 바이트 단위로 시작하므로,
+        // 첫 나눗셈(바이트→KB) 뒤의 단위는 KB여야 한다.
+        // 이전에는 KB부터 시작해서 MB가 GB로, KB가 MB로 한 단계씩 크게 표시됐다.
+        string[] units = { "B", "KB", "MB", "GB", "TB" };
         var unit = 0;
         while (value >= 1024 && unit < units.Length - 1)
         {
