@@ -29,6 +29,22 @@ public static class PatchPlanner
 
             if (GlobMatcher.MatchesAny(preserve, rel))
             {
+                // 보존 파일은 기본적으로 건드리지 않지만, 파일이 아예 없으면
+                // 처음 설치 기본값으로 한 번만 넣어준다 (예: pack/options.txt).
+                // 이미 있으면 유저가 바꾼 설정을 그대로 둔다.
+                if (!File.Exists(target))
+                {
+                    plan.Items.Add(new PatchItem
+                    {
+                        Path = rel,
+                        Action = PlanAction.Add,
+                        Sha256 = entry.Sha256,
+                        Size = entry.Size,
+                        Reason = "처음 설치 기본값 (없을 때만 설치)"
+                    });
+                    continue;
+                }
+
                 plan.Items.Add(new PatchItem
                 {
                     Path = rel,

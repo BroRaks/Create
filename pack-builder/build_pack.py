@@ -71,7 +71,9 @@ DEFAULT_EXCLUDE_DIRS = [
 ]
 
 DEFAULT_EXCLUDE_FILES = [
-    "options.txt",
+    # options.txt 는 여기서 빼지 않는다: pack/options.txt 가 있으면
+    # 처음 설치할 때만 넣어주는 기본값으로 배포한다 (아래 FIRST_RUN_DEFAULTS 참고).
+    # 이미 options.txt 가 있는 유저는 패처가 건드리지 않는다.
     "optionsof.txt",
     "servers.dat",
     "servers.dat_old",
@@ -93,7 +95,14 @@ DEFAULT_EXCLUDE_GLOBS = [
     "crash-*.txt",
 ]
 
+# 처음 설치할 때만 넣어주고, 그 뒤로는 유저 설정을 그대로 두는 파일.
+# 패처(PatchPlanner)는 이 파일이 없을 때만 추가하고, 있으면 건너뛴다.
+FIRST_RUN_DEFAULTS = [
+    "options.txt",
+]
+
 # 패처가 절대 건드리지 않을 파일/폴더 (manifest 의 preserve)
+# options.txt 도 여기에 남아 있다: 이미 있는 파일은 덮어쓰지 않는다.
 DEFAULT_PRESERVE = [
     "options.txt",
     "optionsof.txt",
@@ -520,7 +529,10 @@ def main(argv: list[str]) -> int:
 
     preserve = split_csv(args.preserve_only) if args.preserve_only else list(DEFAULT_PRESERVE) + split_csv(args.preserve)
     preserve_set = PatternSet(preserve)
-    kept_out = [rel for rel in files if preserve_set.match(rel)]
+    # 처음 설치 기본값(options.txt)은 보존 패턴에 걸려도 경고에서 뺀다:
+    # 없을 때만 넣어주고, 있으면 건드리지 않는 게 의도된 동작이다.
+    first_run_set = PatternSet(FIRST_RUN_DEFAULTS)
+    kept_out = [rel for rel in files if preserve_set.match(rel) and not first_run_set.match(rel)]
     if kept_out:
         print(f"· 경고: 아래 {len(kept_out)}개 파일은 패처가 건드리지 않는 '보존' 패턴에 걸립니다.")
         for rel in kept_out[:5]:
