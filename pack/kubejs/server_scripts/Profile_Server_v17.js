@@ -1,0 +1,1430 @@
+// kubejs/server_scripts/Profile_Server_v17.js
+// 필요: kubejs/startup_scripts/Profile_Shared_v1.js
+// 칭호 데이터 형식: "이름|색깔|잠금방식|조건문자열"  (v8과 동일, 기존 데이터 그대로 사용)
+// 잠금방식: free(기본해금) | locked(관리자 지급) | cond(조건 달성 시 자동 해금)
+// 조건문자열: none | 타입@수량 | 타입@대상@수량   (예: mine_count@50, kill_entity@zombie@30)
+(() => {
+  var SHARED = global.ProfileShared
+  if (!SHARED) {
+    console.error('[Profile] kubejs/startup_scripts/Profile_Shared_v1.js 가 없습니다. 파일을 넣고 게임을 "재시작"하세요.')
+    return
+  }
+
+  // ───────────────────────── 설정 ─────────────────────────
+  var CONFIG = {
+    OP_LEVEL: 2,
+    NICK_COOLDOWN_SEC: 60,       // 닉네임 변경 쿨다운(OP 제외)
+    SAVE_COOLDOWN_MS: 1500,      // 저장 연타 방지(OP 제외)
+    NICK_REGEX: /^[가-힣a-zA-Z0-9_ ]{1,16}$/,
+    BANNED_NICK_WORDS: ['admin', 'administrator', 'owner', 'moderator', '관리자', '운영자', '오너'], // OP는 무시
+    CHAT_FORMAT_ENABLED: true,   // false 로 두면 채팅 포맷을 건드리지 않음(다른 채팅 모드와 충돌 시)
+    MAX_OFFLINE_LISTED: 80,      // 관리 UI에 표시할 최근 접속 오프라인 유저 수
+    MAX_LOG: 100,
+    BROADCAST_UNLOCK: false,     // true 로 두면 누군가 칭호를 해금할 때 전체 채팅에 알림
+    UNLOCK_SOUND: true,          // 해금 시 효과음
+    MAX_COUNT: 1000000
+  }
+
+  var McStats = Java.loadClass('net.minecraft.stats.Stats')
+  var McResourceLocation = Java.loadClass('net.minecraft.resources.ResourceLocation')
+  var McRegistries = null
+  try { McRegistries = Java.loadClass('net.minecraft.core.registries.BuiltInRegistries') } catch (e) {}
+
+  var CHAT_COLORS = SHARED.CHAT_COLORS
+  var COND_DEFS = {}
+  SHARED.COND_TYPES.forEach(c => { COND_DEFS[c.id] = c })
+  var MODE_IDS = SHARED.MODES.map(m => m.id)
+
+  // 1초마다 검사하는 조건 타입
+  var TICK_TYPES = {
+    reach_level: 1, visit_dim: 1, play_minutes: 1, stat_walk_m: 1, stat_jump: 1,
+    stat_fish: 1, stat_breed: 1, stat_trade: 1, stat_custom: 1
+  }
+  var FORCE_ONE = { visit_dim: 1, advancement: 1 }
+
+  var ORE_ALIAS = {
+    diamond_ore: ['deepslate_diamond_ore'],
+    iron_ore: ['deepslate_iron_ore'],
+    gold_ore: ['deepslate_gold_ore'],
+    coal_ore: ['deepslate_coal_ore'],
+    copper_ore: ['deepslate_copper_ore'],
+    lapis_ore: ['deepslate_lapis_ore'],
+    redstone_ore: ['deepslate_redstone_ore'],
+    emerald_ore: ['deepslate_emerald_ore']
+  }
+
+  var DEFAULT_TITLES = [
+    { name: '없음', color: 'white', mode: 'free', cond: 'none', icon: '', desc: '', hidden: false },
+    { name: '모험가', color: 'gold', mode: 'free', cond: 'none', icon: '', desc: '', hidden: false },
+    { name: '건축가', color: 'aqua', mode: 'locked', cond: 'none', icon: '', desc: '', hidden: false },
+    { name: '광부', color: 'gray', mode: 'cond', cond: 'mine_count@50', icon: '', desc: '', hidden: false },
+    { name: '사냥꾼', color: 'red', mode: 'cond', cond: 'kill_count@10', icon: '', desc: '', hidden: false }
+  ]
+
+  // ───────────────────────── 유틸 ─────────────────────────
+  function safe(label, fn) {
+    try { return fn() } catch (e) { console.error('[Profile] ' + label + ': ' + e) }
+    return undefined
+  }
+
+  function readList(nbt, key) {
+    var out = []
+    if (!nbt.contains(key)) return out
+    var raw = nbt.getList(key, 8)
+    for (var i = 0; i < raw.size(); i++) out.push(String(raw.getString(i)))
+    return out
+  }
+
+  function writeList(nbt, key, arr) {
+    nbt.put(key, arr)
+  }
+
+  function uuidOf(p) { return String(p.uuid) }
+  function strNbt(nbt, key, defVal) { var s = String(nbt.getString(key) || ''); return s || (defVal !== undefined ? defVal : '') }
+
+  function ts() {
+    var d = new Date()
+    function p(n) { return (n < 10 ? '0' : '') + n }
+    return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds())
+  }
+
+  function isChatColor(id) { return CHAT_COLORS.some(c => c.id === id) }
+  function isTitleColor(id) { return isChatColor(id) || SHARED.LEGACY_TITLE_COLORS.indexOf(id) >= 0 }
+
+  function colorByLabelOrId(s) {
+    var v = String(s || '').trim().toLowerCase()
+    for (var i = 0; i < CHAT_COLORS.length; i++) {
+      if (CHAT_COLORS[i].id === v || CHAT_COLORS[i].label === v) return CHAT_COLORS[i].id
+    }
+    return null
+  }
+
+  function applyColor(textComp, colorId) {
+    switch (colorId) {
+      case 'black': return textComp.black()
+      case 'dark_blue': return textComp.darkBlue()
+      case 'dark_green': return textComp.darkGreen()
+      case 'dark_aqua': return textComp.darkAqua()
+      case 'dark_red': return textComp.darkRed()
+      case 'dark_purple': return textComp.darkPurple()
+      case 'gold': return textComp.gold()
+      case 'gray': return textComp.gray()
+      case 'dark_gray': return textComp.darkGray()
+      case 'blue': return textComp.blue()
+      case 'green': return textComp.green()
+      case 'aqua': return textComp.aqua()
+      case 'red': return textComp.red()
+      case 'light_purple': return textComp.lightPurple()
+      case 'yellow': return textComp.yellow()
+      default: return textComp.white()
+    }
+  }
+
+  function matchId(actualId, targetId) {
+    var a = String(actualId || '').toLowerCase()
+    var b = String(targetId || '').toLowerCase().trim()
+    if (!b) return false
+    if (a === b) return true
+    if (b.indexOf(':') < 0 && a === 'minecraft:' + b) return true
+    return false
+  }
+
+  function fullId(id) {
+    id = String(id || '').toLowerCase().trim()
+    return id.indexOf(':') >= 0 ? id : 'minecraft:' + id
+  }
+
+  function normDim(s) {
+    s = String(s || '')
+    s = s.replace(/^.*\/\s*/, '').replace(/\]$/, '').trim()
+    return fullId(s)
+  }
+
+  function isCountable(player) {
+    if (!player) return false
+    if (player.isFake()) return false
+    if (player.isCreative() || player.isSpectator()) return false
+    return true
+  }
+
+  function isOp(player) { return player.hasPermissions(CONFIG.OP_LEVEL) }
+
+  // ───────────────────────── 캐시 ─────────────────────────
+  // 칭호 목록 / 조건 인덱스 / 유저별 해금 목록을 메모리에 캐시 (칭호가 바뀔 때만 무효화)
+  var cache = { titles: null, index: null, unlocked: {}, revoked: {} }
+
+  function invalidateAll() {
+    cache.titles = null
+    cache.index = null
+    cache.unlocked = {}
+    cache.revoked = {}
+  }
+
+  function normalizeCond(cond) {
+    if (!cond) return 'none'
+    if (cond === 'mine_50') return 'mine_count@50'
+    if (cond === 'mine_200') return 'mine_count@200'
+    if (cond === 'diamond') return 'mine_block@diamond_ore@1'
+    if (cond === 'kill_10') return 'kill_count@10'
+    if (cond === 'dragon') return 'kill_entity@ender_dragon@1'
+    return cond
+  }
+
+  function getTitles(server) {
+    if (cache.titles) return cache.titles
+    var pData = server.persistentData
+    if (!pData.contains('profile_titles')) {
+      pData.put('profile_titles', DEFAULT_TITLES.map(t => `${t.name}|${t.color}|${t.mode}|${t.cond}|${t.icon || ''}|${t.desc || ''}|${t.hidden ? '1' : '0'}`))
+    }
+    var raw = readList(pData, 'profile_titles')
+    var result = []
+    raw.forEach(line => {
+      var parts = line.split('|')
+      result.push({
+        name: parts[0] || '없음',
+        color: parts[1] || 'gold',
+        mode: parts[2] || 'free',
+        cond: normalizeCond(parts[3] || 'none'),
+        icon: parts[4] || '',
+        desc: parts[5] || '',
+        hidden: parts[6] === '1'
+      })
+    })
+    cache.titles = result
+    return result
+  }
+
+  function saveTitles(server, titles) {
+    server.persistentData.put('profile_titles', titles.map(t => `${t.name}|${t.color}|${t.mode}|${t.cond}|${t.icon || ''}|${t.desc || ''}|${t.hidden ? '1' : '0'}`))
+    invalidateAll()
+  }
+
+  function findTitle(server, name) {
+    var target = String(name || '')
+    return getTitles(server).find(t => t.name === target) || null
+  }
+
+  // ───────────────────────── 조건 파싱 / 평가 ─────────────────────────
+  function parseCond(cond) {
+    var cp = String(cond || 'none').split('@')
+    var type = cp[0]
+    var def = COND_DEFS[type]
+    if (!def) return null
+    var target = ''
+    var need
+    if (def.needsTarget) {
+      target = String(cp[1] || '').toLowerCase().trim()
+      need = parseInt(cp[2] || '1', 10)
+    } else {
+      need = parseInt(cp[1] || def.defaultCount || '1', 10)
+    }
+    if (FORCE_ONE[type]) need = 1
+    if (isNaN(need) || need < 1) need = 1
+    return { type: type, target: target, need: need }
+  }
+
+  function getIndex(server) {
+    if (cache.index) return cache.index
+    var idx = { all: [], byType: {}, tick: [] }
+    getTitles(server).forEach(t => {
+      if (t.mode !== 'cond') return
+      var pc = parseCond(t.cond)
+      if (!pc) return
+      var e = { name: t.name, type: pc.type, target: pc.target, need: pc.need }
+      idx.all.push(e)
+      if (!idx.byType[e.type]) idx.byType[e.type] = []
+      idx.byType[e.type].push(e)
+      if (TICK_TYPES[e.type]) idx.tick.push(e)
+    })
+    cache.index = idx
+    return idx
+  }
+
+  function getCustomStat(player, statId) {
+    try {
+      var rl = McResourceLocation.parse(fullId(statId))
+      return player.getStats().getValue(McStats.CUSTOM.get(rl))
+    } catch (e) {
+      return 0
+    }
+  }
+
+  function regValue(reg, rl) {
+    try {
+      var v = reg.getValue(rl)
+      if (v !== null && v !== undefined) return v
+    } catch (e) {}
+    try {
+      var w = reg.get(rl)
+      if (w !== null && w !== undefined) {
+        if (w.isPresent && w.isPresent()) return w.get().value()
+        return w
+      }
+    } catch (e2) {}
+    return null
+  }
+
+  // 바닐라 통계(소급 적용). kind: mined | killed | used
+  function vanillaStat(player, kind, id) {
+    try {
+      if (!McRegistries) return 0
+      var rl = McResourceLocation.parse(fullId(id))
+      var reg, type
+      if (kind === 'mined') { reg = McRegistries.BLOCK; type = McStats.BLOCK_MINED }
+      else if (kind === 'killed') { reg = McRegistries.ENTITY_TYPE; type = McStats.ENTITY_KILLED }
+      else { reg = McRegistries.ITEM; type = McStats.ITEM_USED }
+      if (!reg.containsKey(rl)) return 0
+      var obj = regValue(reg, rl)
+      if (obj === null || obj === undefined) return 0
+      return player.getStats().getValue(type, obj)
+    } catch (e) {
+      return 0
+    }
+  }
+
+  function blockIdsFor(target) {
+    var t = fullId(target)
+    var out = [t]
+    if (t.indexOf('minecraft:') === 0) {
+      var base = t.substring(10)
+      if (ORE_ALIAS[base]) ORE_ALIAS[base].forEach(a => out.push('minecraft:' + a))
+    }
+    return out
+  }
+
+  function blockMatches(blockId, target) {
+    var ids = blockIdsFor(target)
+    for (var i = 0; i < ids.length; i++) {
+      if (matchId(blockId, ids[i])) return true
+    }
+    return false
+  }
+
+  function countItem(player, target) {
+    var total = 0
+    var inv = player.inventory
+    for (var i = 0; i < inv.containerSize; i++) {
+      var st = inv.getItem(i)
+      if (!st.empty && matchId(st.id, target)) total += st.count
+    }
+    return total
+  }
+
+  function isAdvancementDone(player, advId) {
+    try {
+      var rl = McResourceLocation.parse(fullId(advId))
+      var holder = player.server.getAdvancements().get(rl)
+      if (!holder) return false
+      return !!player.getAdvancements().getOrStartProgress(holder).isDone()
+    } catch (e) {
+      return false
+    }
+  }
+
+  function recordDim(player) {
+    var nbt = player.persistentData
+    var dim = normDim(player.level.dimension)
+    var visited = nbt.getString('stat_dims')
+    if (visited.indexOf(',' + dim + ',') < 0) {
+      nbt.putString('stat_dims', (visited || ',') + dim + ',')
+    }
+  }
+
+  function playMinutes(player) {
+    var ticks = Math.max(getCustomStat(player, 'play_time'), getCustomStat(player, 'play_one_minute'))
+    return Math.max(Math.floor(ticks / 1200), player.persistentData.getInt('stat_play_mins'))
+  }
+
+  // 현재 진행 값 (바닐라 통계와 자체 카운터 중 큰 값)
+  function evalCur(player, e) {
+    try {
+      var nbt = player.persistentData
+      var t = e.target
+      switch (e.type) {
+        case 'mine_count': return nbt.getInt('stat_mined_blocks')
+        case 'mine_block': {
+          var sum = 0
+          blockIdsFor(t).forEach(id => { sum += vanillaStat(player, 'mined', id) })
+          return Math.max(nbt.getInt('stat_blk_' + t), sum)
+        }
+        case 'kill_count': return nbt.getInt('stat_mob_kills')
+        case 'kill_entity': return Math.max(nbt.getInt('stat_mob_' + t), vanillaStat(player, 'killed', t))
+        case 'has_item': return countItem(player, t)
+        case 'place_block': return Math.max(nbt.getInt('stat_plc_' + t), vanillaStat(player, 'used', t))
+        case 'use_item': return Math.max(nbt.getInt('stat_use_' + t), vanillaStat(player, 'used', t))
+        case 'reach_level': return Math.max(nbt.getInt('stat_max_level'), player.experienceLevel)
+        case 'visit_dim': return nbt.getString('stat_dims').indexOf(',' + fullId(t) + ',') >= 0 ? 1 : 0
+        case 'advancement': return isAdvancementDone(player, t) ? 1 : 0
+        case 'death_count': return Math.max(nbt.getInt('stat_deaths'), getCustomStat(player, 'deaths'))
+        case 'play_minutes': return playMinutes(player)
+        case 'stat_walk_m': return Math.floor(getCustomStat(player, 'walk_one_cm') / 100)
+        case 'stat_jump': return getCustomStat(player, 'jump')
+        case 'stat_fish': return getCustomStat(player, 'fish_caught')
+        case 'stat_breed': return getCustomStat(player, 'animals_bred')
+        case 'stat_trade': return getCustomStat(player, 'traded_with_villager')
+        case 'stat_custom': return getCustomStat(player, t)
+        default: return 0
+      }
+    } catch (err) {
+      return 0
+    }
+  }
+
+  function bump(player, prefix, target) {
+    var k = prefix + target
+    var v = player.persistentData.getInt(k) + 1
+    player.persistentData.putInt(k, v)
+    return v
+  }
+
+  // ───────────────────────── 해금 / 회수 ─────────────────────────
+  function getUnlockedSet(player) {
+    var key = uuidOf(player)
+    var c = cache.unlocked[key]
+    if (c) return c
+    var set = new Set(['없음'])
+    getTitles(player.server).forEach(t => { if (t.mode === 'free') set.add(t.name) })
+    readList(player.persistentData, 'profile_unlocked').forEach(n => set.add(n))
+    cache.unlocked[key] = set
+    return set
+  }
+
+  function getUnlockedTitles(player) {
+    return Array.from(getUnlockedSet(player))
+  }
+
+  function hasUnlockedTitle(player, titleName) {
+    return getUnlockedSet(player).has(titleName)
+  }
+
+  function getRevokedSet(player) {
+    var key = uuidOf(player)
+    var c = cache.revoked[key]
+    if (c) return c
+    var set = new Set(readList(player.persistentData, 'profile_revoked'))
+    cache.revoked[key] = set
+    return set
+  }
+
+  var soundBroken = false
+  function playUnlockSound(player) {
+    if (!CONFIG.UNLOCK_SOUND || soundBroken) return
+    try {
+      player.playSound('minecraft:entity.player.levelup', 0.6, 1.2)
+    } catch (e) {
+      soundBroken = true
+    }
+  }
+
+  // force=true : 관리자 지급 (회수 기록 해제)   force=false : 조건 달성 자동 해금(회수된 칭호는 재해금 안 됨)
+  function unlockTitle(player, titleName, silent, force) {
+    var nbt = player.persistentData
+    var own = readList(nbt, 'profile_unlocked')
+    if (own.indexOf(titleName) >= 0) return false
+
+    var revoked = getRevokedSet(player)
+    if (revoked.has(titleName)) {
+      if (!force) return false
+      revoked.delete(titleName)
+      writeList(nbt, 'profile_revoked', Array.from(revoked))
+    }
+
+    own.push(titleName)
+    writeList(nbt, 'profile_unlocked', own)
+    getUnlockedSet(player).add(titleName)
+
+    if (!silent) {
+      var found = findTitle(player.server, titleName)
+      var color = found ? found.color : 'gold'
+      player.tell(
+        Text.yellow((found && found.hidden) ? '★ 히든 칭호 해금! ' : '★ 칭호 해금! ')
+          .append(applyColor(Text.of(`[${titleName}]`), color))
+          .append(Text.gray(' (/프로필 에서 착용 가능)'))
+      )
+      playUnlockSound(player)
+      if (CONFIG.BROADCAST_UNLOCK) {
+        player.server.tell(
+          Text.yellow('★ ' + player.username + ' 님이 칭호를 해금했습니다: ')
+            .append(applyColor(Text.of(`[${titleName}]`), color))
+        )
+      }
+    }
+    return true
+  }
+
+  function lockTitle(player, titleName) {
+    var nbt = player.persistentData
+    writeList(nbt, 'profile_unlocked', readList(nbt, 'profile_unlocked').filter(v => v !== titleName))
+    var revoked = readList(nbt, 'profile_revoked')
+    if (revoked.indexOf(titleName) < 0) revoked.push(titleName)
+    writeList(nbt, 'profile_revoked', revoked)
+    delete cache.unlocked[uuidOf(player)]
+    delete cache.revoked[uuidOf(player)]
+    applyProfile(player)
+  }
+
+  function checkEntries(player, entries) {
+    if (!entries || entries.length === 0) return
+    var unl = getUnlockedSet(player)
+    var rev = getRevokedSet(player)
+    for (var i = 0; i < entries.length; i++) {
+      var e = entries[i]
+      if (unl.has(e.name) || rev.has(e.name)) continue
+      if (evalCur(player, e) >= e.need) unlockTitle(player, e.name, false, false)
+    }
+  }
+
+  function checkAll(player) {
+    checkEntries(player, getIndex(player.server).all)
+  }
+
+  function progressText(player, t, unl) {
+    if (t.mode !== 'cond' || unl.has(t.name)) return ''
+    var pc = parseCond(t.cond)
+    if (!pc) return ''
+    var cur = Math.min(evalCur(player, pc), pc.need)
+    return cur + '/' + pc.need
+  }
+
+  // 삭제된 칭호 정리 (오프라인 유저도 다음 접속 때 적용)
+  function applyPurge(player) {
+    var nbt = player.persistentData
+    var seen = nbt.getLong('profile_purge_seen')
+    var maxTs = seen
+    var names = []
+    readList(player.server.persistentData, 'profile_purge').forEach(s => {
+      var i = s.indexOf('|')
+      var t = parseInt(s.substring(0, i), 10)
+      if (t > seen) {
+        names.push(s.substring(i + 1))
+        if (t > maxTs) maxTs = t
+      }
+    })
+    if (names.length === 0) return
+    writeList(nbt, 'profile_unlocked', readList(nbt, 'profile_unlocked').filter(n => names.indexOf(n) < 0))
+    writeList(nbt, 'profile_revoked', readList(nbt, 'profile_revoked').filter(n => names.indexOf(n) < 0))
+    nbt.putLong('profile_purge_seen', maxTs)
+    delete cache.unlocked[uuidOf(player)]
+    delete cache.revoked[uuidOf(player)]
+  }
+
+  // ───────────────────────── 표시 이름 ─────────────────────────
+  function sanitizeEquipped(player) {
+    var nbt = player.persistentData
+    var title = strNbt(nbt, 'profile_title', '')
+    if (title && title !== '없음') {
+      if (!findTitle(player.server, title) || !hasUnlockedTitle(player, title)) {
+        nbt.putString('profile_title', '없음')
+      }
+    }
+  }
+
+  function buildProfileName(player) {
+    var nbt = player.persistentData
+    var title = strNbt(nbt, 'profile_title', '')
+    var nick = strNbt(nbt, 'profile_nick', String(player.username))
+    var nickColor = strNbt(nbt, 'profile_nick_color', 'white')
+
+    if (title && title !== '없음') {
+      var found = findTitle(player.server, title)
+      var titleColor = strNbt(nbt, 'profile_title_color', found ? found.color : 'gold')
+      return applyColor(Text.of(`[${title}] `), titleColor).append(applyColor(Text.of(nick), nickColor))
+    }
+    return applyColor(Text.of(nick), nickColor)
+  }
+
+  function applyProfile(player) {
+    sanitizeEquipped(player)
+    var display = buildProfileName(player)
+    player.setCustomName(display)
+    player.setCustomNameVisible(true)
+    player.refreshDisplayName()
+    try {
+      player.refreshTabListName()
+    } catch (e) {}
+  }
+
+  // ───────────────────────── 닉네임 규칙 ─────────────────────────
+  function normNick(raw) {
+    return String(raw || '').replace(/\s+/g, ' ').trim()
+  }
+
+  function readNickOwners(server) {
+    return readList(server.persistentData, 'profile_nick_owner')
+  }
+
+  function nickOwnerOf(server, key) {
+    var list = readNickOwners(server)
+    for (var i = 0; i < list.length; i++) {
+      var j = list[i].lastIndexOf('|')
+      if (list[i].substring(0, j) === key) return list[i].substring(j + 1)
+    }
+    return null
+  }
+
+  function setNickOwner(server, uuid, username, nick) {
+    var lowUser = username.toLowerCase()
+    var lowNick = String(nick || username).toLowerCase()
+    var list = readNickOwners(server).filter(s => s.substring(s.lastIndexOf('|') + 1) !== uuid)
+    list.push(lowUser + '|' + uuid)
+    if (lowNick !== lowUser) list.push(lowNick + '|' + uuid)
+    writeList(server.persistentData, 'profile_nick_owner', list)
+  }
+
+  // 오류 문구를 돌려주고, 문제 없으면 null
+  function checkNick(server, uuid, username, nick, bypassBanned) {
+    if (!CONFIG.NICK_REGEX.test(nick)) return '닉네임은 한글/영문/숫자/_/공백만 쓸 수 있어요 (1~16자).'
+    var low = nick.toLowerCase()
+    if (!bypassBanned) {
+      for (var i = 0; i < CONFIG.BANNED_NICK_WORDS.length; i++) {
+        if (low.indexOf(CONFIG.BANNED_NICK_WORDS[i].toLowerCase()) >= 0) return '사용할 수 없는 단어가 포함되어 있어요.'
+      }
+    }
+    var owner = nickOwnerOf(server, low)
+    if (owner && owner !== uuid) return '이미 다른 유저가 쓰는 닉네임이에요.'
+    var clash = false
+    server.players.forEach(p => {
+      if (p.username.toLowerCase() === low && uuidOf(p) !== uuid) clash = true
+    })
+    if (clash) return '다른 유저의 아이디와 같은 닉네임은 쓸 수 없어요.'
+    return null
+  }
+
+  function nickCooldownLeft(player) {
+    if (isOp(player)) return 0
+    var last = player.persistentData.getLong('profile_nick_changed_at')
+    var left = CONFIG.NICK_COOLDOWN_SEC * 1000 - (Date.now() - last)
+    return left > 0 ? Math.ceil(left / 1000) : 0
+  }
+
+  // ───────────────────────── 접속자 기록(오프라인 관리용) ─────────────────────────
+  // 한 줄: uuid|username|title|nick|chat|nickColor|titleColor|unlockedCsv|lastSeen
+  function snapshotOf(p) {
+    var nbt = p.persistentData
+    return {
+      uuid: uuidOf(p),
+      username: String(p.username),
+      title: strNbt(nbt, 'profile_title', '없음'),
+      nick: strNbt(nbt, 'profile_nick', String(p.username)),
+      chatColor: strNbt(nbt, 'profile_chat_color', 'white'),
+      nickColor: strNbt(nbt, 'profile_nick_color', 'white'),
+      titleColor: strNbt(nbt, 'profile_title_color', ''),
+      unlocked: getUnlockedTitles(p),
+      lastSeen: Date.now()
+    }
+  }
+
+  function knownToLine(k) {
+    return [k.uuid, k.username, k.title, k.nick, k.chatColor, k.nickColor, k.titleColor, k.unlocked.join(','), k.lastSeen].join('|')
+  }
+
+  function lineToKnown(line) {
+    var a = line.split('|')
+    if (a.length < 9) return null
+    return {
+      uuid: a[0], username: a[1], title: a[2] || '없음', nick: a[3] || a[1],
+      chatColor: a[4] || 'white', nickColor: a[5] || 'white', titleColor: a[6] || '',
+      unlocked: a[7] ? a[7].split(',') : ['없음'], lastSeen: parseInt(a[8], 10) || 0
+    }
+  }
+
+  function readKnown(server) {
+    var out = []
+    readList(server.persistentData, 'profile_known').forEach(l => {
+      var k = lineToKnown(l)
+      if (k) out.push(k)
+    })
+    return out
+  }
+
+  function writeKnown(server, arr) {
+    writeList(server.persistentData, 'profile_known', arr.map(knownToLine))
+  }
+
+  function upsertKnown(player) {
+    var server = player.server
+    var snap = snapshotOf(player)
+    var list = readKnown(server).filter(k => k.uuid !== snap.uuid)
+    list.push(snap)
+    writeKnown(server, list)
+  }
+
+  function findKnownByName(server, name) {
+    var low = String(name).toLowerCase()
+    var list = readKnown(server)
+    for (var i = 0; i < list.length; i++) {
+      if (list[i].username.toLowerCase() === low) return list[i]
+    }
+    return null
+  }
+
+  function updateKnown(server, uuid, fn) {
+    var list = readKnown(server)
+    for (var i = 0; i < list.length; i++) {
+      if (list[i].uuid === uuid) { fn(list[i]); break }
+    }
+    writeKnown(server, list)
+  }
+
+  function findOnline(server, name) {
+    var low = String(name).toLowerCase()
+    var found = null
+    server.players.forEach(p => { if (String(p.username).toLowerCase() === low) found = p })
+    return found
+  }
+
+  // 오프라인 유저에게 줄 변경 사항 대기열: uuid|op|args...
+  function addPending(server, uuid, op, args) {
+    var list = readList(server.persistentData, 'profile_pending')
+    list.push([uuid, op].concat(args).join('|'))
+    writeList(server.persistentData, 'profile_pending', list)
+  }
+
+  function adminApplyOnline(target, req) {
+    var nbt = target.persistentData
+    var server = target.server
+    if (req.title !== undefined) {
+      // 강제 착용: 그 유저가 이미 쓸 수 있는(보유/기본해금) 칭호 중에서만 끼워줍니다. 지급은 하지 않습니다.
+      if (req.title === '없음' || (findTitle(server, req.title) && hasUnlockedTitle(target, req.title))) {
+        nbt.putString('profile_title', req.title)
+      }
+    }
+    if (req.nickname !== undefined) {
+      var nick = req.nickname || String(target.username)
+      nbt.putString('profile_nick', nick)
+      setNickOwner(server, uuidOf(target), String(target.username), nick)
+    }
+    if (req.chatColor !== undefined && isChatColor(req.chatColor)) nbt.putString('profile_chat_color', req.chatColor)
+    if (req.nickColor !== undefined && isChatColor(req.nickColor)) nbt.putString('profile_nick_color', req.nickColor)
+    if (req.titleColor !== undefined && (req.titleColor === '' || isTitleColor(req.titleColor))) nbt.putString('profile_title_color', req.titleColor)
+    applyProfile(target)
+    upsertKnown(target)
+  }
+
+  function applyPending(player) {
+    var server = player.server
+    var uuid = uuidOf(player)
+    var list = readList(server.persistentData, 'profile_pending')
+    if (list.length === 0) return
+    var keep = []
+    var mine = []
+    list.forEach(s => { if (s.indexOf(uuid + '|') === 0) mine.push(s); else keep.push(s) })
+    if (mine.length === 0) return
+    writeList(server.persistentData, 'profile_pending', keep)
+    mine.forEach(s => {
+      var a = s.split('|')
+      if (a[1] === 'U') {
+        adminApplyOnline(player, { title: a[2], nickname: a[3], titleColor: a[4], chatColor: a[5], nickColor: a[6] })
+      } else if (a[1] === 'G') {
+        if (findTitle(server, a[2])) unlockTitle(player, a[2], true, true)
+      } else if (a[1] === 'R') {
+        lockTitle(player, a[2])
+      }
+    })
+    player.tell(Text.yellow('접속 전에 관리자가 변경한 프로필 내용이 적용되었습니다: ').append(buildProfileName(player)))
+  }
+
+  // ───────────────────────── 관리자 로그 ─────────────────────────
+  function logAction(server, text) {
+    var line = ts() + ' ' + text
+    console.info('[Profile] ' + text)
+    var list = readList(server.persistentData, 'profile_log')
+    list.push(line)
+    while (list.length > CONFIG.MAX_LOG) list.shift()
+    writeList(server.persistentData, 'profile_log', list)
+  }
+
+  // ───────────────────────── 프로필 저장(본인) ─────────────────────────
+  // req 의 항목 중 undefined 인 것은 현재 값을 유지합니다.
+  function selfSave(player, req) {
+    var nbt = player.persistentData
+    var server = player.server
+    var op = isOp(player)
+    var now = Date.now()
+
+    if (!op && now - nbt.getLong('profile_last_save') < CONFIG.SAVE_COOLDOWN_MS) {
+      return { ok: false, msg: '너무 빨라요. 잠시 후 다시 시도해 주세요.' }
+    }
+
+    var curTitle = strNbt(nbt, 'profile_title', '없음')
+    var title = req.title !== undefined ? req.title : curTitle
+    if (!findTitle(server, title)) return { ok: false, msg: `존재하지 않는 칭호입니다: ${title}` }
+    if (!hasUnlockedTitle(player, title)) return { ok: false, msg: `잠겨 있는 칭호입니다: ${title}` }
+
+    var chatColor = req.chatColor !== undefined ? req.chatColor : strNbt(nbt, 'profile_chat_color', 'white')
+    if (!isChatColor(chatColor)) return { ok: false, msg: '사용할 수 없는 채팅 색입니다.' }
+
+    var nickColor = req.nickColor !== undefined ? req.nickColor : strNbt(nbt, 'profile_nick_color', 'white')
+    if (!isChatColor(nickColor)) nickColor = strNbt(nbt, 'profile_nick_color', 'white')
+
+    var titleColor = req.titleColor !== undefined ? req.titleColor : strNbt(nbt, 'profile_title_color', '')
+    if (titleColor !== '' && !isTitleColor(titleColor)) titleColor = strNbt(nbt, 'profile_title_color', '')
+
+    var curNick = strNbt(nbt, 'profile_nick', String(player.username))
+    var nick = req.nickname !== undefined ? normNick(req.nickname) : curNick
+    if (nick.length === 0) nick = String(player.username)
+
+    var nickChanged = nick !== curNick
+    if (nickChanged) {
+      var cd = nickCooldownLeft(player)
+      if (cd > 0) return { ok: false, msg: `닉네임은 ${cd}초 뒤에 다시 바꿀 수 있어요.` }
+      var err = checkNick(server, uuidOf(player), String(player.username), nick, op)
+      if (err) return { ok: false, msg: err }
+    }
+
+    nbt.putString('profile_title', title)
+    nbt.putString('profile_nick', nick)
+    nbt.putString('profile_chat_color', chatColor)
+    nbt.putString('profile_nick_color', nickColor)
+    nbt.putString('profile_title_color', titleColor)
+    nbt.putLong('profile_last_save', now)
+    if (nickChanged) {
+      nbt.putLong('profile_nick_changed_at', now)
+      setNickOwner(server, uuidOf(player), String(player.username), nick)
+    }
+    applyProfile(player)
+    return { ok: true, chatColor: chatColor }
+  }
+
+  function tellSaved(player, chatColor) {
+    player.tell(
+      Text.green('프로필이 변경되었습니다: ')
+        .append(buildProfileName(player))
+        .append(Text.gray(' | 채팅색: '))
+        .append(applyColor(Text.of('가나다 ABC'), chatColor))
+    )
+  }
+
+  // ───────────────────────── 칭호 정의 검증 ─────────────────────────
+  function idExists(kind, id) {
+    try {
+      if (!McRegistries) return true
+      var rl = McResourceLocation.parse(fullId(id))
+      if (kind === 'block') return !!McRegistries.BLOCK.containsKey(rl)
+      if (kind === 'entity') return !!McRegistries.ENTITY_TYPE.containsKey(rl)
+      if (kind === 'item') return !!McRegistries.ITEM.containsKey(rl)
+      if (kind === 'block_or_item') return !!(McRegistries.BLOCK.containsKey(rl) || McRegistries.ITEM.containsKey(rl))
+      if (kind === 'stat') return !!McRegistries.CUSTOM_STAT.containsKey(rl)
+      return true
+    } catch (e) {
+      return true
+    }
+  }
+
+  function validateCond(condRaw) {
+    var cp = String(condRaw || '').trim().split('@')
+    var def = COND_DEFS[cp[0]]
+    if (!def) return { err: '알 수 없는 조건 타입입니다.' }
+    var target = ''
+    var countStr
+    if (def.needsTarget) {
+      target = String(cp[1] || '').trim().toLowerCase()
+      countStr = cp[2]
+      if (!/^[a-z0-9_.\-\/:]+$/.test(target)) return { err: '대상 ID 형식이 올바르지 않습니다. (소문자/숫자/_/./-/:/ 만 가능)' }
+      if (!idExists(def.reg, target)) return { err: `존재하지 않는 ID 입니다: ${target}` }
+    } else {
+      countStr = cp[1]
+    }
+    var count = parseInt(countStr || def.defaultCount || '1', 10)
+    if (isNaN(count) || count < 1 || count > CONFIG.MAX_COUNT) return { err: `수량은 1 ~ ${CONFIG.MAX_COUNT} 사이여야 합니다.` }
+    return { cond: def.needsTarget ? `${def.id}@${target}@${count}` : `${def.id}@${count}` }
+  }
+
+  function cleanTitleName(raw) {
+    return String(raw || '').replace(/[\|,@]/g, '').replace(/\s+/g, ' ').trim()
+  }
+
+  // 칭호 추가/수정 요청 검증 → { err } 또는 { def }
+  function validateTitleDef(data, existingName) {
+    var name = existingName !== undefined ? existingName : cleanTitleName(data.getString('name'))
+    if (name.length === 0) return { err: '칭호 이름을 입력해 주세요.' }
+    if (name.length > 12) name = name.substring(0, 12)
+    if (name === '없음') return { err: "'없음'은 사용할 수 없는 이름입니다." }
+
+    var color = String(data.getString('color') || 'gold')
+    if (!isTitleColor(color)) color = 'gold'
+
+    var mode = String(data.getString('mode') || 'free')
+    if (MODE_IDS.indexOf(mode) < 0) return { err: '알 수 없는 해금 방식입니다.' }
+
+    var cond = 'none'
+    if (mode === 'cond') {
+      var v = validateCond(data.getString('cond'))
+      if (v.err) return { err: v.err }
+      cond = v.cond
+    }
+    var icon = String(data.getString('icon') || '').split('|').join('').trim()
+    if (icon) {
+      if (!idExists('item', icon)) return { err: `존재하지 않는 아이콘 아이템입니다: ${icon}` }
+      icon = fullId(icon)
+    }
+    var desc = String(data.getString('desc') || '').split('|').join('').replace(/[\r\n]/g, ' ').trim().substring(0, 40)
+    var hidden = String(data.getString('hidden') || '0') === '1'
+    return { def: { name: name, color: color, mode: mode, cond: cond, icon: icon, desc: desc, hidden: hidden } }
+  }
+
+  // ───────────────────────── 관리 UI 데이터 ─────────────────────────
+  function playerLine(name, title, nick, chat, nickColor, titleColor, unlocked, online) {
+    return [name, title, nick, chat, nickColor, titleColor, unlocked.join(','), online ? '1' : '0'].join('|')
+  }
+
+  function buildManagePayload(admin) {
+    var server = admin.server
+    var titles = getTitles(server)
+    var lines = []
+    var onlineIds = {}
+    server.players.forEach(p => {
+      var s = snapshotOf(p)
+      onlineIds[s.uuid] = true
+      lines.push(playerLine(s.username, s.title, s.nick, s.chatColor, s.nickColor, s.titleColor, s.unlocked, true))
+    })
+    readKnown(server)
+      .filter(k => !onlineIds[k.uuid])
+      .sort((a, b) => b.lastSeen - a.lastSeen)
+      .slice(0, CONFIG.MAX_OFFLINE_LISTED)
+      .forEach(k => {
+        lines.push(playerLine(k.username, k.title, k.nick, k.chatColor, k.nickColor, k.titleColor, k.unlocked, false))
+      })
+    return {
+      titles: titles.map(t => `${t.name}|${t.color}|${t.mode}|${t.cond}|${t.icon || ''}|${t.desc || ''}|${t.hidden ? '1' : '0'}`),
+      players: lines
+    }
+  }
+
+  function sendManage(admin, isOpen) {
+    admin.sendData(isOpen ? 'profile:open_manage' : 'profile:manage_refresh', buildManagePayload(admin))
+  }
+
+  function openProfile(player) {
+    var nbt = player.persistentData
+    var titles = getTitles(player.server)
+    var unl = getUnlockedSet(player)
+    player.sendData('profile:open', {
+      title: strNbt(nbt, 'profile_title', '없음'),
+      nickname: strNbt(nbt, 'profile_nick', String(player.username)),
+      chatColor: strNbt(nbt, 'profile_chat_color', 'white'),
+      nickColor: strNbt(nbt, 'profile_nick_color', 'white'),
+      titleColor: strNbt(nbt, 'profile_title_color', ''),
+      nickCd: nickCooldownLeft(player),
+      titles: titles.map(t => {
+        var has = unl.has(t.name)
+        if (t.hidden && !has) return '???|gray|locked|none|0||||1'
+        return `${t.name}|${t.color}|${t.mode}|${t.cond}|${has ? '1' : '0'}|${progressText(player, t, unl)}|${t.icon || ''}|${t.desc || ''}|${t.hidden ? '1' : '0'}`
+      })
+    })
+  }
+
+  function recheckOnline(server) {
+    server.players.forEach(p => {
+      safe('recheck', () => {
+        sanitizeEquipped(p)
+        checkAll(p)
+        applyProfile(p)
+      })
+    })
+  }
+
+  // ───────────────────────── 명령어 ─────────────────────────
+  function listTitlesToChat(player) {
+    var unl = getUnlockedSet(player)
+    var cur = strNbt(player.persistentData, 'profile_title', '없음')
+    player.tell(Text.gold('── 칭호 목록 ──'))
+    getTitles(player.server).forEach(t => {
+      if (t.name === '없음') return
+      var have = unl.has(t.name)
+      var line = (have ? Text.green(have && cur === t.name ? '▶ ' : '  ') : Text.gray('  '))
+        .append(applyColor(Text.of(`[${t.name}]`), have ? t.color : 'gray'))
+        .append(Text.gray(have ? (cur === t.name ? ' 착용중' : ' 보유') : (' 잠김' + (t.mode === 'cond' ? ' · ' + progressText(player, t, unl) : ''))))
+      player.tell(line)
+    })
+    player.tell(Text.gray('/프로필 칭호 "이름" 으로 착용, UI는 /프로필'))
+  }
+
+  ServerEvents.commandRegistry(event => {
+    var Commands = event.commands
+
+    event.register(
+      Commands.literal('프로필')
+        .executes(ctx => {
+          openProfile(ctx.source.getPlayerOrException())
+          return 1
+        })
+        .then(
+          Commands.literal('관리')
+            .requires(source => source.hasPermission(CONFIG.OP_LEVEL))
+            .executes(ctx => {
+              sendManage(ctx.source.getPlayerOrException(), true)
+              return 1
+            })
+        )
+        .then(
+          Commands.literal('로그')
+            .requires(source => source.hasPermission(CONFIG.OP_LEVEL))
+            .executes(ctx => {
+              var p = ctx.source.getPlayerOrException()
+              var list = readList(p.server.persistentData, 'profile_log')
+              p.tell(Text.gold(`── 프로필 관리 로그 (최근 ${Math.min(10, list.length)}건) ──`))
+              list.slice(-10).forEach(l => p.tell(Text.gray(l)))
+              return 1
+            })
+        )
+        .then(
+          Commands.literal('재검사')
+            .requires(source => source.hasPermission(CONFIG.OP_LEVEL))
+            .executes(ctx => {
+              var p = ctx.source.getPlayerOrException()
+              recheckOnline(p.server)
+              p.tell(Text.green('접속 중인 모든 유저의 칭호 조건을 다시 검사했습니다.'))
+              return 1
+            })
+        )
+    )
+  })
+
+  // ───────────────────────── 네트워크 핸들러 ─────────────────────────
+  NetworkEvents.dataReceived('profile:save', event => {
+    var player = event.player
+    var req = {
+      title: String(event.data.getString('title') || '없음'),
+      nickname: String(event.data.getString('nickname') || ''),
+      chatColor: String(event.data.getString('chatColor') || 'white'),
+      nickColor: String(event.data.getString('nickColor') || 'white'),
+      titleColor: String(event.data.getString('titleColor') || '')
+    }
+    var r = selfSave(player, req)
+    if (r.ok) tellSaved(player, r.chatColor)
+    else player.tell(Text.red(r.msg))
+  })
+
+  NetworkEvents.dataReceived('profile:add_title', event => {
+    var admin = event.player
+    if (!isOp(admin)) return
+    var server = admin.server
+    var v = validateTitleDef(event.data, undefined)
+    if (v.err) { admin.tell(Text.red(v.err)); sendManage(admin, false); return }
+
+    var titles = getTitles(server).slice()
+    if (titles.some(t => t.name === v.def.name)) {
+      admin.tell(Text.red(`이미 존재하는 칭호입니다: ${v.def.name}`))
+      sendManage(admin, false)
+      return
+    }
+    titles.push(v.def)
+    saveTitles(server, titles)
+    recheckOnline(server)
+    logAction(server, `${admin.username} 칭호 추가 [${v.def.name}] ${v.def.mode} ${v.def.cond}`)
+    admin.tell(Text.green('새 칭호가 추가되었습니다: ').append(applyColor(Text.of(`[${v.def.name}]`), v.def.color)))
+    sendManage(admin, false)
+  })
+
+  NetworkEvents.dataReceived('profile:edit_title', event => {
+    var admin = event.player
+    if (!isOp(admin)) return
+    var server = admin.server
+    var name = String(event.data.getString('name') || '')
+    if (!name || name === '없음') return
+    var titles = getTitles(server).slice()
+    var idx = titles.findIndex(t => t.name === name)
+    if (idx < 0) { admin.tell(Text.red(`존재하지 않는 칭호입니다: ${name}`)); sendManage(admin, false); return }
+
+    var v = validateTitleDef(event.data, name)
+    if (v.err) { admin.tell(Text.red(v.err)); sendManage(admin, false); return }
+
+    titles[idx] = v.def
+    saveTitles(server, titles)
+    recheckOnline(server)
+    logAction(server, `${admin.username} 칭호 수정 [${name}] ${v.def.mode} ${v.def.cond}`)
+    admin.tell(Text.green('칭호를 수정했습니다: ').append(applyColor(Text.of(`[${name}]`), v.def.color)))
+    sendManage(admin, false)
+  })
+
+  NetworkEvents.dataReceived('profile:remove_title', event => {
+    var admin = event.player
+    if (!isOp(admin)) return
+    var server = admin.server
+    var name = String(event.data.getString('name') || '')
+    if (!name || name === '없음') return
+
+    saveTitles(server, getTitles(server).filter(t => t.name !== name))
+
+    var purge = readList(server.persistentData, 'profile_purge')
+    purge.push(Date.now() + '|' + name)
+    while (purge.length > 200) purge.shift()
+    writeList(server.persistentData, 'profile_purge', purge)
+
+    server.players.forEach(p => {
+      safe('purge', () => {
+        applyPurge(p)
+        applyProfile(p)
+      })
+    })
+
+    logAction(server, `${admin.username} 칭호 삭제 [${name}]`)
+    admin.tell(Text.yellow(`칭호가 삭제되었습니다: [${name}]`))
+    sendManage(admin, false)
+  })
+
+  NetworkEvents.dataReceived('profile:admin_update_player', event => {
+    var admin = event.player
+    if (!isOp(admin)) {
+      admin.tell(Text.red('관리자(OP) 권한이 없어요.'))
+      return
+    }
+    try {
+    var server = admin.server
+
+    var targetName = String(event.data.getString('targetName') || '').trim()
+    var title = String(event.data.getString('title') || '없음')
+    var nickname = normNick(event.data.getString('nickname'))
+    var chatColor = String(event.data.getString('chatColor') || 'white')
+    var nickColor = String(event.data.getString('nickColor') || 'white')
+    var titleColor = String(event.data.getString('titleColor') || '')
+
+    if (!findTitle(server, title)) { admin.tell(Text.red(`존재하지 않는 칭호입니다: ${title}`)); sendManage(admin, false); return }
+    if (!isChatColor(chatColor)) { admin.tell(Text.red('사용할 수 없는 채팅 색입니다.')); sendManage(admin, false); return }
+    if (!isChatColor(nickColor)) nickColor = 'white'
+    if (titleColor !== '' && !isTitleColor(titleColor)) titleColor = ''
+
+    var target = findOnline(server, targetName)
+    if (target) {
+      if (!hasUnlockedTitle(target, title)) {
+        admin.tell(Text.red(`${target.username} 님이 사용할 수 있는 칭호가 아니에요: [${title}] (먼저 아래 목록에서 지급하세요)`))
+        sendManage(admin, false)
+        return
+      }
+      var curNick = strNbt(target.persistentData, 'profile_nick', String(target.username))
+      if (nickname.length === 0) nickname = String(target.username)
+      if (nickname !== curNick) {
+        var err = checkNick(server, uuidOf(target), String(target.username), nickname, true)
+        if (err) { admin.tell(Text.red(err)); sendManage(admin, false); return }
+      }
+      adminApplyOnline(target, { title: title, nickname: nickname, chatColor: chatColor, nickColor: nickColor, titleColor: titleColor })
+      logAction(server, `${admin.username} → ${target.username} 프로필 변경 (착용 칭호 ${title}, 닉네임 ${nickname})`)
+      admin.tell(Text.green(`${target.username} 님의 프로필을 변경했습니다: `).append(buildProfileName(target)))
+      if (uuidOf(target) !== uuidOf(admin)) {
+        target.tell(Text.yellow('관리자에 의해 프로필이 변경되었습니다: ').append(buildProfileName(target)))
+      }
+      sendManage(admin, false)
+      return
+    }
+
+    var k = findKnownByName(server, targetName)
+    if (!k) { admin.tell(Text.red(`알 수 없는 플레이어입니다: ${targetName}`)); sendManage(admin, false); return }
+    var titleDef = findTitle(server, title)
+    var usable = (title === '없음') || (titleDef && titleDef.mode === 'free') || k.unlocked.indexOf(title) >= 0
+    if (!usable) {
+      admin.tell(Text.red(`${k.username} 님이 사용할 수 있는 칭호가 아니에요: [${title}] (먼저 아래 목록에서 지급하세요)`))
+      sendManage(admin, false)
+      return
+    }
+    if (nickname.length === 0) nickname = k.username
+    if (nickname !== k.nick) {
+      var err2 = checkNick(server, k.uuid, k.username, nickname, true)
+      if (err2) { admin.tell(Text.red(err2)); sendManage(admin, false); return }
+    }
+    setNickOwner(server, k.uuid, k.username, nickname)
+    updateKnown(server, k.uuid, rec => {
+      rec.title = title
+      rec.nick = nickname
+      rec.chatColor = chatColor
+      rec.nickColor = nickColor
+      rec.titleColor = titleColor
+    })
+    addPending(server, k.uuid, 'U', [title, nickname, titleColor, chatColor, nickColor])
+    logAction(server, `${admin.username} → ${k.username}(오프라인) 프로필 변경 예약 (칭호 ${title}, 닉네임 ${nickname})`)
+    admin.tell(Text.yellow(`${k.username} 님은 오프라인이에요. 다음 접속 때 적용됩니다.`))
+    sendManage(admin, false)
+    } catch (e) {
+      console.error('[Profile] admin_update_player error: ' + e)
+      admin.tell(Text.red('프로필 저장 중 오류: ' + e))
+    }
+  })
+
+  NetworkEvents.dataReceived('profile:admin_toggle_unlock', event => {
+    var admin = event.player
+    if (!isOp(admin)) return
+    var server = admin.server
+
+    var targetName = String(event.data.getString('targetName') || '').trim()
+    var titleName = String(event.data.getString('titleName') || '').trim()
+    var grant = event.data.getBoolean('grant')
+
+    var def = findTitle(server, titleName)
+    if (!def || titleName === '없음') { admin.tell(Text.red(`존재하지 않는 칭호입니다: ${titleName}`)); sendManage(admin, false); return }
+    if (def.mode === 'free') { admin.tell(Text.yellow('기본 해금 칭호는 회수할 수 없어요.')); sendManage(admin, false); return }
+
+    var target = findOnline(server, targetName)
+    if (target) {
+      if (grant) {
+        unlockTitle(target, titleName, false, true)
+        admin.tell(Text.green(`${target.username} 님에게 [${titleName}] 칭호를 지급했습니다.`))
+      } else {
+        lockTitle(target, titleName)
+        admin.tell(Text.yellow(`${target.username} 님의 [${titleName}] 칭호를 회수했습니다.`))
+        if (uuidOf(target) !== uuidOf(admin)) target.tell(Text.yellow(`관리자가 칭호를 회수했습니다: [${titleName}]`))
+      }
+      logAction(server, `${admin.username} → ${target.username} 칭호 ${grant ? '지급' : '회수'} [${titleName}]`)
+      sendManage(admin, false)
+      return
+    }
+
+    var k = findKnownByName(server, targetName)
+    if (!k) { admin.tell(Text.red(`알 수 없는 플레이어입니다: ${targetName}`)); sendManage(admin, false); return }
+    updateKnown(server, k.uuid, rec => {
+      var i = rec.unlocked.indexOf(titleName)
+      if (grant && i < 0) rec.unlocked.push(titleName)
+      if (!grant && i >= 0) rec.unlocked.splice(i, 1)
+      if (!grant && rec.title === titleName) rec.title = '없음'
+    })
+    addPending(server, k.uuid, grant ? 'G' : 'R', [titleName])
+    logAction(server, `${admin.username} → ${k.username}(오프라인) 칭호 ${grant ? '지급' : '회수'} 예약 [${titleName}]`)
+    admin.tell(Text.yellow(`${k.username} 님은 오프라인이에요. 다음 접속 때 ${grant ? '지급' : '회수'}됩니다.`))
+    sendManage(admin, false)
+  })
+
+  // ───────────────────────── 자동 해금 이벤트 ─────────────────────────
+  // 1) 블록 채굴
+  BlockEvents.broken(event => {
+    var player = event.player
+    if (!isCountable(player)) return
+    var nbt = player.persistentData
+    nbt.putInt('stat_mined_blocks', nbt.getInt('stat_mined_blocks') + 1)
+
+    var idx = getIndex(player.server)
+    var list = idx.byType.mine_block
+    var toCheck = idx.byType.mine_count ? idx.byType.mine_count.slice() : []
+    if (list) {
+      var blockId = String(event.block.id)
+      var seen = {}
+      list.forEach(e => {
+        if (!blockMatches(blockId, e.target)) return
+        if (!seen[e.target]) {
+          seen[e.target] = true
+          bump(player, 'stat_blk_', e.target)
+        }
+        toCheck.push(e)
+      })
+    }
+    checkEntries(player, toCheck)
+  })
+
+  // 2) 몹 처치 / 사망
+  EntityEvents.death(event => {
+    if (event.entity && event.entity.isPlayer()) {
+      var dead = event.entity
+      if (!dead.isFake()) {
+        var dNbt = dead.persistentData
+        dNbt.putInt('stat_deaths', dNbt.getInt('stat_deaths') + 1)
+        checkEntries(dead, getIndex(dead.server).byType.death_count)
+      }
+    }
+
+    var killer = event.source.actual
+    if (!killer || !killer.isPlayer() || !isCountable(killer)) return
+
+    var kNbt = killer.persistentData
+    var isMob = event.entity.isMonster()
+    if (isMob) kNbt.putInt('stat_mob_kills', kNbt.getInt('stat_mob_kills') + 1)
+
+    var idx = getIndex(killer.server)
+    var toCheck = []
+    if (isMob && idx.byType.kill_count) toCheck = idx.byType.kill_count.slice()
+    var list = idx.byType.kill_entity
+    if (list) {
+      var entityType = String(event.entity.type)
+      var seen = {}
+      list.forEach(e => {
+        if (!matchId(entityType, e.target)) return
+        if (!seen[e.target]) {
+          seen[e.target] = true
+          bump(killer, 'stat_mob_', e.target)
+        }
+        toCheck.push(e)
+      })
+    }
+    checkEntries(killer, toCheck)
+  })
+
+  // 3) 아이템 보유
+  PlayerEvents.inventoryChanged(event => {
+    var player = event.player
+    if (!isCountable(player)) return
+    var list = getIndex(player.server).byType.has_item
+    if (!list) return
+    var itemId = String(event.item.id)
+    var matched = list.filter(e => matchId(itemId, e.target))
+    if (matched.length > 0) checkEntries(player, matched)
+  })
+
+  // 4) 블록 설치
+  BlockEvents.placed(event => {
+    var player = event.player
+    if (!isCountable(player)) return
+    var list = getIndex(player.server).byType.place_block
+    if (!list) return
+    var blockId = String(event.block.id)
+    var seen = {}
+    var matched = []
+    list.forEach(e => {
+      if (!matchId(blockId, e.target)) return
+      if (!seen[e.target]) {
+        seen[e.target] = true
+        bump(player, 'stat_plc_', e.target)
+      }
+      matched.push(e)
+    })
+    checkEntries(player, matched)
+  })
+
+  // 5) 아이템 사용(우클릭)
+  ItemEvents.rightClicked(event => {
+    var player = event.player
+    if (!isCountable(player)) return
+    var list = getIndex(player.server).byType.use_item
+    if (!list) return
+    var itemId = String(event.item.id)
+    var seen = {}
+    var matched = []
+    list.forEach(e => {
+      if (!matchId(itemId, e.target)) return
+      if (!seen[e.target]) {
+        seen[e.target] = true
+        bump(player, 'stat_use_', e.target)
+      }
+      matched.push(e)
+    })
+    checkEntries(player, matched)
+  })
+
+  // 6) 1초마다: 레벨 / 차원 / 플레이타임 / 각종 통계
+  PlayerEvents.tick(event => {
+    var player = event.player
+    if (!player || player.age % 20 !== 0 || player.isFake()) return
+
+    var nbt = player.persistentData
+    var lv = player.experienceLevel
+    if (lv > nbt.getInt('stat_max_level')) nbt.putInt('stat_max_level', lv)
+    recordDim(player)
+
+    var idx = getIndex(player.server)
+    if (idx.tick.length === 0) return
+    checkEntries(player, idx.tick)
+  })
+
+  // 7) 발전과제
+  PlayerEvents.advancement(event => {
+    var player = event.player
+    if (!player) return
+    var list = getIndex(player.server).byType.advancement
+    if (!list) return
+    var advId = String(event.advancement.id)
+    checkEntries(player, list.filter(e => matchId(advId, e.target)))
+  })
+
+  // ───────────────────────── 채팅 / 접속 ─────────────────────────
+  PlayerEvents.chat(event => {
+    if (!CONFIG.CHAT_FORMAT_ENABLED) return
+    var player = event.player
+    if (!player) return
+
+    var chatColor = strNbt(player.persistentData, 'profile_chat_color', 'white')
+    var rawMsg = String(event.message)
+
+    var nameComp = buildProfileName(player)
+    try {
+      var nbt = player.persistentData
+      var curTitle = strNbt(nbt, 'profile_title', '없음')
+      var foundT = (curTitle !== '없음') ? findTitle(player.server, curTitle) : null
+      var allTitles = getTitles(player.server).filter(t => t.name !== '없음')
+      var unl = getUnlockedSet(player)
+      var ownedCnt = 0
+      allTitles.forEach(t => { if (unl.has(t.name)) ownedCnt++ })
+
+      var hoverComp = buildProfileName(player)
+        .append(Text.darkGray(` (${player.username})`))
+      if (foundT) {
+        hoverComp = hoverComp
+          .append(Text.of('\n'))
+          .append(Text.gray('착용 칭호: '))
+          .append(applyColor(Text.of(`[${foundT.name}]`), strNbt(nbt, 'profile_title_color', foundT.color)))
+        if (foundT.desc) {
+          hoverComp = hoverComp.append(Text.of('\n')).append(Text.white(foundT.desc))
+        }
+      } else {
+        hoverComp = hoverComp.append(Text.of('\n')).append(Text.gray('착용 칭호: 없음'))
+      }
+      hoverComp = hoverComp
+        .append(Text.of('\n'))
+        .append(Text.aqua(`보유 칭호: ${ownedCnt} / ${allTitles.length}개`))
+
+      nameComp = nameComp.hover(hoverComp)
+    } catch (e) {}
+
+    var formatted = nameComp
+      .append(Text.gray(' : '))
+      .append(applyColor(Text.of(rawMsg), chatColor))
+
+    player.server.tell(formatted)
+    event.cancel()
+  })
+
+  // 기존 유저의 누적 통계를 바닐라 통계로 1회 보정
+  function seedTotals(player) {
+    var nbt = player.persistentData
+    if (nbt.getInt('stat_seeded') === 1) return
+    safe('seedTotals', () => {
+      if (!McRegistries) return
+      var stats = player.getStats()
+      var mined = 0
+      var kills = 0
+      var it = McRegistries.BLOCK.iterator()
+      while (it.hasNext()) mined += stats.getValue(McStats.BLOCK_MINED, it.next())
+      var it2 = McRegistries.ENTITY_TYPE.iterator()
+      while (it2.hasNext()) {
+        var et = it2.next()
+        if (String(et.getCategory()).toLowerCase() === 'monster') kills += stats.getValue(McStats.ENTITY_KILLED, et)
+      }
+      nbt.putInt('stat_mined_blocks', Math.max(nbt.getInt('stat_mined_blocks'), mined))
+      nbt.putInt('stat_mob_kills', Math.max(nbt.getInt('stat_mob_kills'), kills))
+    })
+    nbt.putInt('stat_seeded', 1)
+  }
+
+  PlayerEvents.loggedIn(event => {
+    var player = event.player
+    if (!player) return
+    var nbt = player.persistentData
+
+    safe('purge', () => applyPurge(player))
+    safe('migrate', () => {
+      // v8까지는 칭호 색이 'gold'로 굳어버리는 문제가 있어 1회만 "칭호 기본색 사용"으로 되돌림
+      if (nbt.getInt('profile_tc_migrated') !== 1) {
+        if (strNbt(nbt, 'profile_title_color', '') === 'gold') nbt.putString('profile_title_color', '')
+        nbt.putInt('profile_tc_migrated', 1)
+      }
+    })
+    safe('nick registry', () => setNickOwner(player.server, uuidOf(player), String(player.username), strNbt(nbt, 'profile_nick', String(player.username))))
+    safe('pending', () => applyPending(player))
+    safe('seed', () => seedTotals(player))
+    safe('apply', () => applyProfile(player))
+    safe('dim', () => recordDim(player))
+    safe('check', () => checkAll(player))
+    safe('known', () => upsertKnown(player))
+  })
+
+  PlayerEvents.loggedOut(event => {
+    var player = event.player
+    if (!player) return
+    safe('logout', () => {
+      upsertKnown(player)
+      delete cache.unlocked[uuidOf(player)]
+      delete cache.revoked[uuidOf(player)]
+    })
+  })
+
+  PlayerEvents.respawned(event => {
+    var player = event.player
+    if (!player) return
+    safe('respawn', () => applyProfile(player))
+  })
+})()
