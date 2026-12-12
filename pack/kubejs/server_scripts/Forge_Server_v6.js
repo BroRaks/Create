@@ -338,7 +338,7 @@
   // 골드 (Create: Numismatics 은행) — 상점과 같은 계좌 조회 순서
   //   ① BANK.getAccount(player) ② getAccount(uuid) ③ accounts 맵
   //   ④ BankSavedData ⑤ getOrCreateAccount
-  //   은행을 못 쓰면 금 주괴(100골드)로만 결제한다.
+  //   은행을 못 쓰면 금 주괴(1개 = 100원)로만 결제한다.
   // ══════════════════════════════════════════════════════════════
   var NJ = { tried: false, bank: null, saved: null, acctType: null, reason: null, err: '', cache: {} }
 
@@ -753,7 +753,7 @@
     // 골드 + 강화석
     var goldPlan = planGold(player, cost.gold)
     if (!goldPlan.ok) {
-      sendForge(player, 'anvil', '골드가 부족합니다: 필요 ' + S.goldText(cost.gold) + ' / 보유 ' + S.goldText(goldInfo(player).total))
+      sendForge(player, 'anvil', '금액이 부족합니다: 필요 ' + S.goldText(cost.gold) + '원 / 보유 ' + S.goldText(goldInfo(player).total) + '원')
       return
     }
     var stonePlan = planStones(player, cost.stones)
@@ -762,7 +762,7 @@
       return
     }
 
-    if (!payGold(player, goldPlan)) { sendForge(player, 'anvil', '골드를 차감하지 못했습니다. (은행/금 주괴 확인)'); return }
+    if (!payGold(player, goldPlan)) { sendForge(player, 'anvil', '금액을 차감하지 못했습니다. (은행/금 주괴 확인)'); return }
     if (!payStones(player, stonePlan)) {
       refundGold(player, goldPlan)
       sendForge(player, 'anvil', '강화석을 꺼내지 못했습니다.')
@@ -1067,7 +1067,7 @@
             giveId(p, F.ITEM_CRYSTAL, 8)
             var paidGold = false
             try { paidGold = depositBank(p, 10000) } catch (e) {}
-            p.tell(Text.gold('[Forge] 강화석 16 · 파괴 방지석 6 · 하락 방지권 6 · 성공률 보석 6 · 마력 결정 8 지급' + (paidGold ? ' · 골드 10,000' : ' (은행 없음: 골드는 금 주괴로 결제)')))
+            p.tell(Text.gold('[Forge] 강화석 16 · 파괴 방지석 6 · 하락 방지권 6 · 성공률 보석 6 · 마력 결정 8 지급' + (paidGold ? ' · 10,000원' : ' (은행 없음: 금액은 금 주괴로 결제)')))
             sendForge(p, 'anvil', '테스트 재료를 받았습니다.')
             return 1
           })
@@ -1104,7 +1104,7 @@
           giveId(p, F.ITEM_CRYSTAL, 8)
           var paid = false
           try { paid = depositBank(p, 10000) } catch (e) {}
-          p.tell(Text.gold('[Forge] 강화석 16 · 파괴 방지석 6 · 하락 방지권 6 · 성공률 보석 6 · 마력 결정 8 지급' + (paid ? ' · 골드 10,000' : ' (은행 없음)')))
+          p.tell(Text.gold('[Forge] 강화석 16 · 파괴 방지석 6 · 하락 방지권 6 · 성공률 보석 6 · 마력 결정 8 지급' + (paid ? ' · 10,000원' : ' (은행 없음)')))
           sendForge(p, 'anvil', '테스트 재료를 받았습니다.')
           return 1
         })

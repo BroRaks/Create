@@ -29,7 +29,7 @@
 //     어두운 목재·버튼 위만 dropShadow=true (글자가 두껍게 뭉개지지 않는다)
 //   · blit 은 전부 11인자(x, y, w, h, u, v, sw, sh, texW, texH) — 텍스처 확대/축소
 //   · 기능은 v17 과 100% 같다:
-//     탭 4종(상점·장바구니·거래기록·상점관리) / 상단 검색 / Spur 잔액 / 닫기
+//     탭 4종(상점·장바구니·거래기록·상점관리) / 상단 검색 / 원 잔액 / 닫기
 //     카테고리 9종 / 정렬 5단계 / 페이지 / 즐겨찾기(★) / 재고·시세·배지
 //     우측 상세: 전시대 · 이름 리본 · 설명 · 구매가/판매가/재고/보유/시세/묶음
 //     수량 스테퍼(- 1 +, 마우스 휠) · 구매하기 · 장바구니 담기 · 판매 · 전부 팔기
@@ -486,8 +486,8 @@
 
   function logAmountText(log) {
     var amt = SHARED.formatMoney(Math.abs(Number(log.amount) || 0))
-    if (log.action === '구매') return '-' + amt + ' S'
-    return '+' + amt + ' S'
+    if (log.action === '구매') return '-' + amt + '원'
+    return '+' + amt + '원'
   }
 
   function safeItem(itemId) {
@@ -898,7 +898,8 @@
     modal: 'kubejs:textures/gui/shop_modal_bg.png',
     chip: 'kubejs:textures/gui/shop_chip.png',
     ribbon: 'kubejs:textures/gui/shop_ribbon_name.png',
-    balance: 'kubejs:textures/gui/shop_balance_plate.png'
+    balance: 'kubejs:textures/gui/shop_balance_plate.png',
+    money: 'kubejs:textures/gui/money_won.png'
   }
   var TEX_SIZE = {
     panel: [512, 286],
@@ -915,7 +916,8 @@
     modal: [288, 200],
     chip: [96, 32],
     ribbon: [240, 40],
-    balance: [200, 40]
+    balance: [200, 40],
+    money: [32, 32]
   }
 
   var TX = { tried: false, ok: false, map: {}, n: 0 }
@@ -1262,10 +1264,11 @@
       vgrad(g, x, y, w, h, (0xFF5E442A | 0), (0xFF241608 | 0))
       drawBoxBorder(g, x, y, w, h, TH.brass)
     }
-    var coinS = Math.max(6, Math.round(Math.min(h, 26) * 0.56))
-    var coinX = x + Math.round(capL * 0.39)
-    var coinY = y + Math.round(h * 0.49)
-    drawBigItem(g, safeItem('numismatics:spur'), coinX, coinY, coinS / 16)
+    //  잔액 판 동전 홈(왼쪽 21px) 가운데에 16px 화폐 아이콘 (32→16 = 정확히 2:1)
+    var coinS = h >= 16 ? 16 : 8
+    var coinX = x + Math.round(capL * 0.42) - Math.round(coinS / 2)
+    var coinY = y + Math.round((h - coinS) / 2)
+    drawMoneyIcon(g, coinX, coinY, coinS)
     var tx = x + capL + 5
     var tw = (x + w - capR - 3) - tx
     if (tw < 8) tw = 8
@@ -1339,7 +1342,15 @@
     drawTri(g, cx + r - 3, cy - 3, 4, 'up', c)
   }
 
-  // 작은 금화 (카드 가격 줄)
+  // 화폐 아이콘 — 상점·강화가 같은 스팀펑크 황동 동전(money_won.png)을 쓴다
+  function drawMoneyIcon(g, x, y, size) {
+    var s = Math.max(6, Math.round(size || 9))
+    if (txBlit(g, 'money', x, y, s, s, 0, 0, 32, 32)) return true
+    drawCoinIcon(g, x, y)
+    return false
+  }
+
+  // 텍스처가 없을 때만 쓰는 옛 그림 (같은 황동 동전 인상)
   function drawCoinIcon(g, x, y) {
     g.fill(x + 1, y, x + 4, y + 1, (0xFFC9902A | 0))
     g.fill(x, y + 1, x + 5, y + 6, (0xFFD6A22A | 0))
@@ -1624,7 +1635,7 @@
         drawBoxBorder(g, sx - 1, sy - 1, sw + 2, sh + 2, (0x60C9A24C | 0))
       }
 
-      var balStr = SHARED.formatMoney(state.balance) + ' Spur'
+      var balStr = SHARED.formatMoney(state.balance) + '원'
       // v20: 왼쪽 동전 홈(21px) + 오른쪽 캡(20px) + 여유분만큼 자리를 비워 둔다
       var balW = Math.min(184, Math.max(78, font.width(balStr) + 58))
       var balH = Math.min(barH, 18)
@@ -1793,17 +1804,18 @@
       var chipCol = stStock === 0 ? TH.inkRed : (stStock > 0 && stStock <= 5 ? TH.inkGoldHi : TH.inkSoft)
       drawChip(g, font, x + Math.floor((w - chipW) / 2), chipY, chipW, chipH, fitText(font, chipTxt, chipW - 6), chipCol)
 
-      // 가격 (동전 + 숫자)
+      // 가격 (화폐 아이콘 + 숫자) — 아이콘 폭까지 넣어 가운데 정렬
       var isBuy = buyUnitPrice(obj) > 0
       var pValue = isBuy ? buyUnitPrice(obj) : sellUnitPrice(obj)
       var pCol = isBuy ? TH.inkGold : TH.inkGreen
-      var pTxt = SHARED.formatMoney(pValue)
+      var iconS = 8
+      var pTxt = SHARED.formatMoney(pValue) + '원'
       var room = w - 12
-      if (font.width(pTxt) > room - 8) pTxt = compactMoney(pValue)
-      var pW = font.width(pTxt) + 8
+      if (font.width(pTxt) > room - iconS - 6) pTxt = compactMoney(pValue) + '원'
+      var pW = font.width(pTxt) + iconS + 4
       var pX = x + Math.floor((w - pW) / 2)
-      drawCoinIcon(g, pX, priceY + 1)
-      drawStr(g, font, pTxt, pX + 7, priceY, pCol, false)
+      drawMoneyIcon(g, pX, priceY - 1, iconS)
+      drawStr(g, font, pTxt, pX + iconS + 3, priceY, pCol, false)
 
       // 품절
       if (stStock === 0) {
@@ -1819,8 +1831,8 @@
           var extra = customTooltipLines(obj)
           for (var xi = 0; xi < extra.length; xi++) lines.push(extra[xi])
         }
-        lines.push({ text: obj.buyPrice > 0 ? ('구매가: ' + SHARED.formatMoney(buyUnitPrice(obj)) + ' Spur') : '구매가: 불가', color: obj.buyPrice > 0 ? TH.inkGold : TH.inkFaint })
-        lines.push({ text: obj.sellPrice > 0 ? ('판매가: ' + SHARED.formatMoney(sellUnitPrice(obj)) + ' Spur') : '판매가: 불가', color: obj.sellPrice > 0 ? TH.inkGreen : TH.inkFaint })
+        lines.push({ text: obj.buyPrice > 0 ? ('구매가: ' + SHARED.formatMoney(buyUnitPrice(obj)) + '원') : '구매가: 불가', color: obj.buyPrice > 0 ? TH.inkGold : TH.inkFaint })
+        lines.push({ text: obj.sellPrice > 0 ? ('판매가: ' + SHARED.formatMoney(sellUnitPrice(obj)) + '원') : '판매가: 불가', color: obj.sellPrice > 0 ? TH.inkGreen : TH.inkFaint })
         if (parseDynamic(obj.dynamic) === 1) {
           lines.push({ text: '시세변동: ' + rt + ' (현재 ' + rateOf(obj) + '%) · 1시간마다 자동 변동', color: rateColor(obj) })
         }
@@ -2106,8 +2118,8 @@
       // 정보 격자 (2열 × 3행)
       var colW = Math.floor(innerW / 2)
       var cells = [
-        ['구매가', uBuy > 0 ? SHARED.formatMoney(uBuy) + ' S' : '불가', uBuy > 0 ? TH.inkGold : TH.inkFaint],
-        ['판매가', uSell > 0 ? SHARED.formatMoney(uSell) + ' S' : '불가', uSell > 0 ? TH.inkGreen : TH.inkFaint],
+        ['구매가', uBuy > 0 ? SHARED.formatMoney(uBuy) + '원' : '불가', uBuy > 0 ? TH.inkGold : TH.inkFaint],
+        ['판매가', uSell > 0 ? SHARED.formatMoney(uSell) + '원' : '불가', uSell > 0 ? TH.inkGreen : TH.inkFaint],
         ['재고', mStock < 0 ? '무제한' : (mStock === 0 ? '품절' : String(mStock)), mStock === 0 ? TH.inkRed : TH.ink],
         ['보유', String(invCount(obj)), TH.ink],
         ['시세', dynOn ? rateText(obj) : '고정가', dynOn ? rateColor(obj) : TH.inkFaint],
@@ -2130,7 +2142,7 @@
       // 구매 금액 (버튼 라벨에 함께 — 누르기 전에 얼마인지 보이게)
       var canBuy = uBuy > 0 && mStock !== 0
       var totalBuy = uBuy * qty
-      var buyLabel = uBuy > 0 ? ('구매하기 · ' + SHARED.formatMoney(totalBuy) + ' Spur') : '구매 불가'
+      var buyLabel = uBuy > 0 ? ('구매하기 · ' + SHARED.formatMoney(totalBuy) + '원') : '구매 불가'
       if (font.width(buyLabel) > innerW - 8) buyLabel = '구매하기'
 
       // 수량 스테퍼 [-  1  +]
@@ -2285,7 +2297,7 @@
         var priceRight = cx + cw - 40
         var label = cName + (cEntry.componentsStr ? ' ✦' : '')
         drawStr(g, font, fitText(font, label, nameW), cx + 22, rowY + 4, rarityHex(cEntry.rarity), false)
-        var unitTxt = '× ' + SHARED.formatMoney(buyUnitPrice(cEntry))
+        var unitTxt = '× ' + SHARED.formatMoney(buyUnitPrice(cEntry)) + '원'
         drawRightStr(g, font, unitTxt, minusX - 5, rowY + 4, TH.inkFaint, false)
 
         drawButton(g, font, minusX, rowY + 1, 13, 14, '-', { kind: 'dark', active: cQty > 1, hovered: hit(mx, my, minusX, rowY + 1, 13, 14) })
@@ -2298,7 +2310,7 @@
           clickAreas.push({ x: plusX, y: rowY + 1, w: 13, h: 14, fn: () => cartBump(cid, 1) })
         })(cLine.id)
 
-        var lineTxt = SHARED.formatMoney(buyUnitPrice(cEntry) * cQty * cUnit) + ' S'
+        var lineTxt = SHARED.formatMoney(buyUnitPrice(cEntry) * cQty * cUnit) + '원'
         drawRightStr(g, font, fitText(font, lineTxt, Math.max(20, priceRight - (plusX + 15))), priceRight, rowY + 4, overStock ? TH.inkRed : TH.inkGold, false)
 
         var rmX = cx + cw - 36
@@ -2323,7 +2335,7 @@
         drawRightStr(g, font, pgTxt, cx + cw, issueY, TH.inkFaint, false)
       }
 
-      var totTxt = '총 결제 ' + SHARED.formatMoney(cartTotal()) + ' Spur'
+      var totTxt = '총 결제 ' + SHARED.formatMoney(cartTotal()) + '원'
       drawStr(g, font, totTxt, cx, bY + Math.floor((bh - 8) / 2), TH.inkGold, false)
 
       var clearW = 46
@@ -2788,8 +2800,8 @@
         drawStr(g, font, '총 ' + totalItems + '개', mx0 + 12, my0 + 72, TH.ink, false)
         var haveStr = '보유: ' + have + '개 (' + haveBundles + '묶음)'
         drawRightStr(g, font, haveStr, mx0 + mw - 12, my0 + 72, TH.inkGreen, false)
-        drawStr(g, font, '총 구매가: ' + (uBuy > 0 ? SHARED.formatMoney(totalBuy) + ' Spur' : '불가'), mx0 + 12, my0 + 84, TH.inkGold, false)
-        drawStr(g, font, '총 판매가: ' + (uSell > 0 ? SHARED.formatMoney(totalSell) + ' Spur' : '불가'), mx0 + 12, my0 + 95, TH.inkGreen, false)
+        drawStr(g, font, '총 구매가: ' + (uBuy > 0 ? SHARED.formatMoney(totalBuy) + '원' : '불가'), mx0 + 12, my0 + 84, TH.inkGold, false)
+        drawStr(g, font, '총 판매가: ' + (uSell > 0 ? SHARED.formatMoney(totalSell) + '원' : '불가'), mx0 + 12, my0 + 95, TH.inkGreen, false)
         if (dynOn) {
           drawStr(g, font, fitText(font, '시세 ' + rateText(mObj) + '  (기본가 대비 ' + rateOf(mObj) + '%)', mw - 24), mx0 + 12, my0 + 106, rateColor(mObj), false)
         } else if (mObj.buyPrice > 0 || mObj.sellPrice > 0) {
@@ -2971,7 +2983,7 @@
         if (Number(en.stock) === 0) return entryDisplayName(en) + ' 은(는) 품절입니다.'
         if (Number(en.stock) > 0 && q > Number(en.stock)) return entryDisplayName(en) + ' 재고가 부족합니다. (남은 ' + en.stock + '묶음)'
       }
-      if (cartTotal() > Number(state.balance)) return '잔액이 부족합니다. (필요: ' + SHARED.formatMoney(cartTotal()) + ' Spur)'
+      if (cartTotal() > Number(state.balance)) return '잔액이 부족합니다. (필요: ' + SHARED.formatMoney(cartTotal()) + '원)'
       return ''
     }
 

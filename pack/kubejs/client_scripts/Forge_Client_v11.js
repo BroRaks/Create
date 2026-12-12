@@ -80,7 +80,7 @@
 //    · 상단: 현재 단계 별(★) 게이지  ─ +N → +N+1
 //    · 왼쪽: 보유 장비 리스트 (아이콘·+N·잠금)
 //    · 가운데: 큼직한 장비 아이콘 + 강화 전 → 후 스탯 비교 + 마력 각인
-//    · 오른쪽: 성공/유지/하락/파괴 4분할 확률 바 + 골드·강화석 소모
+//    · 오른쪽: 성공/유지/하락/파괴 4분할 확률 바 + 원·강화석 소모
 //              + [파괴 방지석] [성공률 보석] ON/OFF 카드 + 큰 오렌지 [강화] 버튼
 //   · 잉크 네이비 창틀 + 크림 양피지 본문 + 청동 테두리 + 황금 구분선
 //   · 모든 그림은 fill/fillGradient 사각형으로만 그립니다 → 텍스처가 없어도 똑같이 보입니다.
@@ -112,7 +112,8 @@
     btnOrange: 'kubejs:textures/gui/forge_btn_orange.png',
     btnGold: 'kubejs:textures/gui/forge_btn_gold.png',
     tabOn: 'kubejs:textures/gui/forge_tab_on.png',
-    tabOff: 'kubejs:textures/gui/forge_tab_off.png'
+    tabOff: 'kubejs:textures/gui/forge_tab_off.png',
+    money: 'kubejs:textures/gui/money_won.png'
   }
   var TEX_SIZE = {
     stage: [1024, 576],
@@ -121,7 +122,8 @@
     btnOrange: [192, 48],
     btnGold: [192, 48],
     tabOn: [96, 28],
-    tabOff: [96, 28]
+    tabOff: [96, 28],
+    money: [32, 32]
   }
   var texCache = {}
 
@@ -412,6 +414,14 @@
     }
     nameCache[key] = out
     return out
+  }
+
+  // 화폐 아이콘 — 상점과 같은 스팀펑크 황동 동전을 쓴다
+  function drawMoneyIcon(g, x, y, size) {
+    var s = Math.max(6, Math.round(size || 16))
+    if (blitTex(g, 'money', x, y, s, s)) return true
+    drawItem(g, 'minecraft:gold_ingot', x, y)
+    return false
   }
 
   function drawItem(g, itemId, x, y) {
@@ -906,7 +916,7 @@
     else if (out === 'down' && !found) to = Math.max(0, from - 1)
     else if (out === 'keep' && !found) to = from
     if (!out) {
-      // 「골드가 부족합니다」 같은 안내만 온 경우 → 결과 연출 없이 기본 창으로
+      // 「금액이 부족합니다」 같은 안내만 온 경우 → 결과 연출 없이 기본 창으로
       state.animState = 'idle'
       state.stage = null
       return
@@ -1895,14 +1905,15 @@
   }
 
   // 자원 칩 (아이템 + 개수)
-  function drawChip(g, font, x, y, itemId, text, col) {
+  function drawChip(g, font, x, y, itemId, text, col, money) {
     var tw = font.width(text)
     var w = tw + 21
     var h = 16
     g.fill(x + 1, y + 1, x + w + 1, y + h + 1, (0x44000000 | 0))
     vgrad(g, x, y, w, h, (0xFF25303F | 0), (0xFF18202B | 0))
     box(g, x, y, w, h, T.goldDim)
-    drawItem(g, itemId, x + 1, y)
+    if (money) drawMoneyIcon(g, x + 1, y, 16)
+    else drawItem(g, itemId, x + 1, y)
     drawStr(g, font, text, x + 17, y + 4, col || T.textInv, true)
     return w
   }
@@ -2508,10 +2519,10 @@
     fillRect(g, x, y, w, 1, T.cardLine)
     y += 3
 
-    // 재료: 골드 + 강화석
+    // 재료: 원(골드) + 강화석
     var goldHave = Math.floor(state.goldTotal || 0)
-    drawItem(g, 'minecraft:gold_ingot', x, y - 1)
-    drawStr(g, font, '골드', x + 18, y, T.text, false)
+    drawMoneyIcon(g, x, y - 1, 16)
+    drawStr(g, font, '원', x + 18, y, T.text, false)
     var gt = S.goldText(goldHave) + ' / ' + S.goldText(cost.gold)
     // 창이 좁으면 '보유 / 필요' 가 라벨을 덮으므로 필요량만 (보유량은 위 칩에 있다)
     if (font.width(gt) > w - 40) gt = S.goldText(cost.gold)
@@ -2712,7 +2723,7 @@
           { id: F.ITEM_PROTECT, label: fmtMoney(state.protect), col: T.textInv },
           { id: F.ITEM_DOWN, label: fmtMoney(state.downProtect), col: T.textInv },
           { id: F.ITEM_LUCK, label: fmtMoney(state.luck), col: T.textInv },
-          { id: 'minecraft:gold_ingot', label: S.goldText(state.goldTotal), col: (0xFFF3D98A | 0) }
+          { id: 'money', money: true, label: S.goldText(state.goldTotal) + '원', col: (0xFFF3D98A | 0) }
         ]
         var cxs = []
         var totalW = 0
@@ -2730,7 +2741,7 @@
         }
         var drawX = chipRight - totalW
         for (var ck = first; ck < chips.length; ck++) {
-          drawChip(g, font, drawX, chipY, chips[ck].id, chips[ck].label, chips[ck].col)
+          drawChip(g, font, drawX, chipY, chips[ck].id, chips[ck].label, chips[ck].col, chips[ck].money)
           drawX += cxs[ck] + 3
         }
         var closeX = hd.x + hd.w - 20

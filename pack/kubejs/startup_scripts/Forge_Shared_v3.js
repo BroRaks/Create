@@ -562,7 +562,7 @@
 
   function costText(cost) {
     var parts = []
-    if (cost.gold > 0) parts.push('골드 ' + goldText(cost.gold))
+    if (cost.gold > 0) parts.push(goldText(cost.gold) + '원')
     if (cost.stones > 0) parts.push('강화석 ' + cost.stones)
     if (cost.crystals > 0) parts.push('마력 결정 ' + cost.crystals)
     if (cost.xp > 0) parts.push('경험치 ' + cost.xp)

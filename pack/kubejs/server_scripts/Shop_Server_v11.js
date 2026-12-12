@@ -1850,7 +1850,7 @@
     var info = njResolve(player)
     lines.push('조회 경로: ' + (info.steps.length > 0 ? info.steps.join(' > ') : '없음'))
     lines.push('내 계좌: ' + (info.account ? '찾음' : '없음'))
-    if (info.account) lines.push('잔액: ' + balanceOf(info.account) + ' Spur')
+    if (info.account) lines.push('잔액: ' + SHARED.formatMoney(balanceOf(info.account)) + '원')
     if (NJ.error) lines.push('로드 오류: ' + NJ.error)
     return lines
   }
@@ -1923,7 +1923,7 @@
     }
     var bal = getBalance(p)
     if (bal < totalPrice) {
-      sendShopState(server, p, '잔액이 부족합니다. (필요: ' + SHARED.formatMoney(totalPrice) + ' Spur / 보유: ' + SHARED.formatMoney(bal) + ' Spur)')
+      sendShopState(server, p, '잔액이 부족합니다. (필요: ' + SHARED.formatMoney(totalPrice) + '원 / 보유: ' + SHARED.formatMoney(bal) + '원)')
       return
     }
 
@@ -1978,7 +1978,7 @@
       var d = entry.priceRate - rateBefore
       rateNote = ' [시세 ' + (d >= 0 ? '+' : '') + d + '% → ' + entry.priceRate + '%]'
     }
-    sendShopState(server, p, '구매 완료! ' + entryDisplayName(entry, probe) + ' ' + unit + '개 x ' + qty + '묶음 = ' + totalItems + '개 (-' + SHARED.formatMoney(totalPrice) + ' Spur)' + rateNote)
+    sendShopState(server, p, '구매 완료! ' + entryDisplayName(entry, probe) + ' ' + unit + '개 x ' + qty + '묶음 = ' + totalItems + '개 (-' + SHARED.formatMoney(totalPrice) + '원)' + rateNote)
   }))
 
   function runSell(p, server, shop, entry, qty, action) {
@@ -2026,7 +2026,7 @@
       var d = entry.priceRate - rateBefore
       rateNote = ' [시세 ' + (d >= 0 ? '+' : '') + d + '% → ' + entry.priceRate + '%]'
     }
-    sendShopState(server, p, '판매 완료! ' + unit + '개 x ' + qty + '묶음 = ' + totalItems + '개 (+' + SHARED.formatMoney(income) + ' Spur)' + rateNote)
+    sendShopState(server, p, '판매 완료! ' + unit + '개 x ' + qty + '묶음 = ' + totalItems + '개 (+' + SHARED.formatMoney(income) + '원)' + rateNote)
   }
 
   // ── 판매: id + qty(묶음 수) ───────────────────────────────
@@ -2172,7 +2172,7 @@
     }
     var bal = getBalance(p)
     if (bal < total) {
-      sendShopState(server, p, '잔액이 부족합니다. (필요: ' + SHARED.formatMoney(total) + ' Spur / 보유: ' + SHARED.formatMoney(bal) + ' Spur)')
+      sendShopState(server, p, '잔액이 부족합니다. (필요: ' + SHARED.formatMoney(total) + '원 / 보유: ' + SHARED.formatMoney(bal) + '원)')
       return
     }
 
@@ -2232,7 +2232,7 @@
     // v11: 결제가 끝났으니 서버에 저장된 장바구니도 비운다 (클라이언트는 clearCart 로 비운다)
     saveCartText(p, '')
 
-    sendShopState(server, p, '장바구니 결제 완료! ' + plan.length + '종 ' + totalItemsAll + '개 (-' + SHARED.formatMoney(total) + ' Spur)', true)
+    sendShopState(server, p, '장바구니 결제 완료! ' + plan.length + '종 ' + totalItemsAll + '개 (-' + SHARED.formatMoney(total) + '원)', true)
   }))
 
   // ── v11: 장바구니 저장 — 담기·수량·빼기·비우기 때마다 클라이언트가 보낸다 ──
