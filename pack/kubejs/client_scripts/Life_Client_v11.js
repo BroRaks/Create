@@ -1451,15 +1451,25 @@
   var BOOK_H = 302
   var lastSkill = 'farming'
 
-  function bookGeom(sw, sh) {
-    var px = Math.floor((sw - BOOK_W) / 2)
-    var minX = TAB_W + 8
-    if (px < minX) px = minX
-    if (px + BOOK_W > sw - 4) px = Math.max(0, sw - 4 - BOOK_W)
-    var py = Math.floor((sh - BOOK_H) / 2)
-    if (py < 4) py = 4
-    if (py + BOOK_H > sh - 4) py = Math.max(4, sh - 4 - BOOK_H)
-    return { px: px, py: py }
+  // 수첩 + 사이드 독을 한 덩어리로 보고 화면에 맞춘다.
+  //   화면이 작으면(예: GUI 배율 4 → 480x270) 통째로 줄여서라도 화면 밖으로 나가지 않게 한다.
+  var LZ = { k: 1, ox: 0, oy: 0, w: 0, h: 0 }
+
+  function lifeLayout(sw, sh) {
+    var totalW = TAB_W + BOOK_W
+    var k = 1
+    var availW = sw - 6
+    var availH = sh - 4
+    if (totalW > availW || BOOK_H > availH) {
+      k = Math.min(availW / totalW, availH / BOOK_H)
+      if (k < 0.5) k = 0.5
+    }
+    LZ.k = k
+    LZ.w = totalW * k
+    LZ.h = BOOK_H * k
+    LZ.ox = Math.round((sw - LZ.w) / 2 + TAB_W * k)
+    LZ.oy = Math.round((sh - LZ.h) / 2)
+    return LZ
   }
 
   function nodePos(i, cx, cy, r) {
@@ -1707,9 +1717,17 @@
         this.super$renderBackground(g, mx, my, pt)
         clickAreas.length = 0
         var font = this.font
-        var geo = bookGeom(this.width, this.height)
-        var px = geo.px
-        var py = geo.py
+        var L = lifeLayout(this.width, this.height)
+        var k = L.k
+        var px = 0
+        var py = 0
+        var vmx = (mx - L.ox) / k
+        var vmy = (my - L.oy) / k
+        try {
+          g.pose().pushPose()
+          g.pose().translate(L.ox, L.oy, 0)
+          if (k !== 1) g.pose().scale(k, k, 1)
+        } catch (ePose) {}
 
         // ── 수첩 (텍스처 한 장) ──────────────────────────────
         fillRect(g, px + 3, py + 4, BOOK_W, BOOK_H, (0x50000000 | 0))
@@ -1733,28 +1751,28 @@
         // 닫기 (아래 오른쪽 모서리)
         var closeX = px + BOOK_W - 21
         var closeY = py + BOOK_H - 21
-        drawCloseButton(g, font, closeX, closeY, hit(mx, my, closeX, closeY, 13, 13))
+        drawCloseButton(g, font, closeX, closeY, hit(vmx, vmy, closeX, closeY, 13, 13))
         clickAreas.push({ x: closeX, y: closeY, w: 13, h: 13, fn: function () { mc.setScreen(null) } })
 
-        drawCards(g, font, px, py, mx, my)
-        drawRing(g, font, px, py, mx, my)
-        drawDetail(g, font, px, py, mx, my, this.width, this.height)
+        drawCards(g, font, px, py, vmx, vmy)
+        drawRing(g, font, px, py, vmx, vmy)
+        drawDetail(g, font, px, py, vmx, vmy, this.width, this.height)
 
         if (statusMsg) {
           drawStr(g, font, fitText(font, statusMsg, 400), px + 20, py + BOOK_H - 14, TH.inkGold, false)
         }
 
-        // 사이드 독
-        var dx = px - TAB_W
-        if (dx < 2) dx = Math.min(this.width - TAB_W - 2, px + BOOK_W)
-        var dy = py + 8
-        if (dy + TAB_TOTAL > this.height - 2) dy = Math.max(2, this.height - 2 - TAB_TOTAL)
-        drawTabStrip(g, font, dx, dy, 'life', mx, my, clickAreas, 'left')
+        // 사이드 독 — 수첩 왼쪽에 0px 접합
+        drawTabStrip(g, font, px - TAB_W, py + 8, 'life', vmx, vmy, clickAreas, 'left')
+
+        try { g.pose().popPose() } catch (ePop) {}
       },
 
       mouseClicked(mx, my, button) {
         if (this.super$mouseClicked(mx, my, button)) return true
         if (button !== 0) return false
+        mx = (mx - LZ.ox) / LZ.k
+        my = (my - LZ.oy) / LZ.k
         for (var i = clickAreas.length - 1; i >= 0; i--) {
           var a = clickAreas[i]
           if (hit(mx, my, a.x, a.y, a.w, a.h)) {
