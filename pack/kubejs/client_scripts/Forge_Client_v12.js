@@ -2644,8 +2644,6 @@
         if (hoverTip) drawTooltip(g, font, mx, my, this.width, this.height, hoverTip)
 
         this.__clicks = clicks
-        this.__act = doAction
-        this.__stateRef = st
       },
 
       mouseClicked(mx, my, button) {
@@ -2658,7 +2656,7 @@
             if (hit(mx, my, a.x, a.y, a.w, a.h)) {
               var act = a.action
               if (act === 'close') { mc.setScreen(null); return true }
-              if (act && this.__act) this.__act(state, act)
+              if (act) doAction(state, act)
               return true
             }
           }
@@ -2694,7 +2692,6 @@
 
     try { scr.__forgeState = state } catch (eS) {}
     try { scr.__forgeMode = state.mode } catch (eM) {}
-    doAction.bound = true
     return scr
   }
 
