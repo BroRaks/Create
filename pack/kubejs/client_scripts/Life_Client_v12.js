@@ -12,7 +12,8 @@
 //   · 장신구 칸: 인벤토리 오른쪽에 장신구 전용 패널. Curios API 로 장착된 장신구 슬롯/아이템을
 //     읽어 표시하고, 누르면 Curios 장신구 화면을 연다. 모드가 없어도 빈 칸이 예쁘게 그려진다.
 //   · 생활 수첩: 가죽 표지 + 황동 모서리 + 펼친 양피지. 위 6장 카드 · 왼쪽 10단계 링과 다이얼 ·
-//     오른쪽 팔 때 받는 값 / 지금 할 일 / 승급 순서 / 단계 보상. 보유 금액은 오른쪽 아래.
+//     오른쪽 팔 때 받는 값 / 지금 할 일 / 승급 순서 / 단계 보상.
+//     보유 금액(동전 + N원)은 인벤토리와 똑같이 책 바깥 오른쪽 아래에 붙인다.
 //   · 배경: 창 바깥에 불투명 판을 깔지 않는다. 바닐라 인벤토리처럼 게임 화면이 비쳐 보인다.
 //
 // 유지되는 동작 (v1~v10 과 같다)
@@ -1477,8 +1478,10 @@
     var k = 1
     var availW = sw - 6
     var availH = sh - 4
-    if (totalW > availW || BOOK_H > availH) {
-      k = Math.min(availW / totalW, availH / BOOK_H)
+    // 수첩 아래에 붙는 보유 금액 판(MONEY_H + 4px 여백) 자리까지 한 덩어리로 계산한다
+    var blockH = BOOK_H + MONEY_H + 4
+    if (totalW > availW || blockH > availH) {
+      k = Math.min(availW / totalW, availH / blockH)
       if (k < 0.5) k = 0.5
     }
     LZ.k = k
@@ -1486,6 +1489,10 @@
     LZ.h = BOOK_H * k
     LZ.ox = Math.round((sw - LZ.w) / 2 + TAB_W * k)
     LZ.oy = Math.round((sh - LZ.h) / 2)
+    // 금액 판이 수첩·닫기 단추를 덮지 않도록 아래 자리를 비워 둔다
+    var band = (MONEY_H + 4) * k
+    var maxOy = sh - 2 - band - LZ.h
+    if (LZ.oy > maxOy) LZ.oy = Math.max(2, Math.round(maxOy))
     return LZ
   }
 
@@ -1762,9 +1769,6 @@
         var sumText = '단계 합 ' + S.stageSum(skills) + ' / ' + (S.SKILLS.length * S.MAX_LEVEL)
         drawStr(g, font, sumText, px + 22, py + 8, TH.creamDim, false)
 
-        // 보유 금액 — 오른쪽 아래 (닫기 단추 위)
-        drawMoneyPlate(g, font, px + BOOK_W - 16, py + BOOK_H - 44)
-
         // 닫기 (아래 오른쪽 모서리)
         var closeX = px + BOOK_W - 20
         var closeY = py + BOOK_H - 20
@@ -1778,6 +1782,17 @@
         if (statusMsg) {
           drawStr(g, font, fitText(font, statusMsg, 340), px + 22, py + BOOK_H - 15, TH.inkGold, false)
         }
+
+        // 보유 금액 — 책(창) 바깥 오른쪽 아래. 인벤토리 화면과 같은 자리, 같은 4px 여백
+        //   화면이 작아 축소 배율(k<1)이 걸려도 화면 밖으로 나가지 않게 클램프한다
+        var mRight = px + BOOK_W
+        var mY = py + BOOK_H + 4
+        var scrBottom = (this.height - L.oy) / k
+        var scrRight = (this.width - L.ox) / k
+        if (mY + MONEY_H > scrBottom - 2) mY = scrBottom - 2 - MONEY_H
+        if (mY < py + 2) mY = py + 2
+        if (mRight > scrRight - 2) mRight = scrRight - 2
+        drawMoneyPlate(g, font, mRight, mY)
 
         // 사이드 독 — 수첩 왼쪽에 0px 접합
         drawTabStrip(g, font, px - TAB_W, py + 8, 'life', vmx, vmy, clickAreas, 'left')
