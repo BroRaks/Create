@@ -222,8 +222,12 @@
     if (TX.tried) return
     TX.tried = true
     try {
-      var rm = mc.getResourceManager()
-      if (!rm) return
+      var rm = null
+      try { rm = mc.getResourceManager() } catch (eRm) { rm = null }
+      if (!rm) {
+        TX.tried = false
+        return
+      }
       for (var k in TEX) {
         try {
           var p = String(TEX[k])
@@ -680,7 +684,7 @@
   }
 
   function moneyText() {
-    if (!money.known) return '—원'
+    if (!money.known) return '확인 중'
     return S.fmt(money.value) + '원'
   }
 
@@ -712,7 +716,7 @@
   //   전부 리플렉션 + try/catch 로 감싼다. 하나라도 실패하면 빈 칸으로 그린다.
   // ══════════════════════════════════════════════
   var CUR = {
-    tried: false, api: null, ok: false,
+    tried: false, tries: 0, api: null, ok: false,
     slots: [], at: 0, fail: 0, err: ''
   }
 
@@ -747,6 +751,11 @@
       CUR.api = null
       CUR.ok = false
       CUR.err = String(e)
+    }
+    // 모드 클래스가 스크립트보다 늦게 준비될 수 있다 — 몇 번만 다시 본다
+    if (!CUR.ok) {
+      CUR.tries++
+      if (CUR.tries < 5) CUR.tried = false
     }
     return CUR.ok
   }
