@@ -3,3 +3,4 @@ Raks Create Server — 1.4.21
 
 ■ 개발중
 · 런처 버전 1.4.21
+· 모드 오류 수정: Sodium 0.8.13 · CreateBetterFps 1.1.5 로 조정 (Veil 4.3.2 호환)
