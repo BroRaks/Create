@@ -1,5 +1,5 @@
-Raks Create Server — 1.4.19
+Raks Create Server — 1.4.20
 2026-12-12
 
 ■ 개발중
-· 런처 버전 1.4.19
+· 런처 버전 1.4.20
