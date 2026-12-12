@@ -1,6 +1,10 @@
-// kubejs/server_scripts/Life_Server_v1.js
+// kubejs/server_scripts/Life_Server_v2.js
 // 생활 숙련 서버 로직 — 인게임 행동으로 숙련치를 쌓고, 승급시키고, 저장한다.
-// 필요: kubejs/startup_scripts/Life_Shared_v1.js (표/공용 함수) + kubejs/client_scripts/Life_Client_v1.js (화면)
+// 필요: kubejs/startup_scripts/Life_Shared_v1.js (표/공용 함수) + kubejs/client_scripts/Life_Client_v11.js (화면)
+//
+// v2 (Life_Client_v11 과 함께) — 화면에 보유 금액을 띄우기 위해 Create: Numismatics 잔액을 같이 보낸다.
+//   · life:open / life:bar_info 에 money 필드 추가 (원 단위 정수, 계좌를 못 찾으면 -1)
+//   · 예전 클라이언트(v1~v10)는 이 필드를 무시하므로 그대로 호환된다.
 //
 // 저장: player.persistentData 의 'life_skills' 문자열 키
 //       "mining:3:45\nfarming:1:0\n..."  (스킬:단계:현재숙련치)
@@ -112,6 +116,76 @@
       else break
     }
     return lower.substring(start, end)
+  }
+
+  // ══════════════════════════════════════════════
+  // 보유 금액 — Create: Numismatics 은행 계좌 (없으면 -1)
+  //   Numismatics.BANK(GlobalBankManager).getAccount(Player|UUID).getBalance()
+  //   모드가 없거나 계좌가 없으면 -1 을 보내고 클라이언트는 "—원" 으로 표시한다.
+  //   클래스는 처음 쓸 때 한 번만 읽고, 실패해도 생활 기능에는 영향이 없게 전부 try/catch.
+  // ══════════════════════════════════════════════
+  var NJ = { tried: false, tries: 0, numismatics: null, bank: null, warn: '' }
+
+  function njLoad(name) {
+    try {
+      var c = Java.loadClass(name)
+      return c || null
+    } catch (e) {
+      return null
+    }
+  }
+
+  function njInit() {
+    if (NJ.tried) return
+    NJ.tried = true
+    NJ.numismatics = njLoad('dev.ithundxr.createnumismatics.Numismatics')
+    var bank = null
+    try {
+      if (NJ.numismatics) bank = NJ.numismatics.BANK
+    } catch (e1) { bank = null }
+    if (!bank) {
+      try {
+        var cls = njLoad('java.lang.Class')
+        if (cls) {
+          var ncls = cls.forName('dev.ithundxr.createnumismatics.Numismatics')
+          bank = ncls.getField('BANK').get(null)
+        }
+      } catch (e2) { bank = null }
+    }
+    NJ.bank = bank || null
+    if (!NJ.bank && !NJ.warn) {
+      NJ.warn = 'y'
+      console.info('[Life] Create: Numismatics 은행을 찾지 못했습니다 — 보유 금액은 표시하지 않습니다.')
+    }
+  }
+
+  // 처음에 모드 클래스를 못 읽었어도(스크립트가 모드보다 먼저 로드) 몇 번은 다시 시도한다
+  function njEnsure() {
+    if (NJ.bank) return true
+    if (NJ.tries >= 5) return false
+    NJ.tries++
+    NJ.tried = false
+    njInit()
+    return !!NJ.bank
+  }
+
+  // 잔액 (원). 모르면 -1
+  function moneyOf(p) {
+    try {
+      if (!njEnsure()) return -1
+      var acct = null
+      try { acct = NJ.bank.getAccount(p) } catch (e1) { acct = null }
+      if (!acct) {
+        try { acct = NJ.bank.getAccount(p.getUUID()) } catch (e2) { acct = null }
+      }
+      if (!acct) return -1
+      var bal = -1
+      try { bal = Math.floor(Number(acct.getBalance())) } catch (e3) { bal = -1 }
+      if (isNaN(bal) || bal < 0) return -1
+      return bal
+    } catch (e) {
+      return -1
+    }
   }
 
   // ══════════════════════════════════════════════
@@ -614,7 +688,8 @@
         playerName: playerName(p),
         levelsText: S.skillsToText(skills),
         total: S.stageSum(skills),
-        statusMsg: String(msg || '')
+        statusMsg: String(msg || ''),
+        money: moneyOf(p)
       })
     } catch (e) {
       console.error('[Life] life:open 전송 실패: ' + e)
@@ -631,7 +706,8 @@
     var skills = loadSkills(p)
     p.sendData('life:bar_info', {
       total: S.stageSum(skills),
-      levelsText: S.skillsToText(skills)
+      levelsText: S.skillsToText(skills),
+      money: moneyOf(p)
     })
   }))
 
