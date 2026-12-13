@@ -828,7 +828,7 @@
     return {
       w: w,
       h: 12,
-      x: Math.round(f.x + f.w - 5 - w),
+      x: Math.round(f.x + f.w - INV_SIDE - 2 - w),
       y: Math.round(f.y + f.h - INV_BOT + 1),
       on: on
     }
