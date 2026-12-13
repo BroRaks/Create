@@ -1125,15 +1125,13 @@ public sealed class MainForm : Form
             return true;
         }
 
-        // 직접 고친 파일이 있으면 실행 중이라도 한 번 확인한다.
-        if (!fromPlay || plan.UserModified.Count > 0)
+        // 확인 팝업 없이 바로 패치한다. 직접 고친 파일은 백업 후 덮어쓰고, 목록만 로그에 남긴다.
+        if (plan.UserModified.Count > 0)
         {
-            var confirm = BuildConfirmText(gameDir, manifest, plan);
-            if (MessageBox.Show(this, confirm, "패치할까요?", MessageBoxButtons.OKCancel, MessageBoxIcon.Question) != DialogResult.OK)
-            {
-                AppendLog("사용자가 패치를 취소했습니다.");
-                return false;
-            }
+            var preview = string.Join(", ", plan.UserModified.Take(5));
+            if (plan.UserModified.Count > 5)
+                preview += $" … 외 {plan.UserModified.Count - 5}개";
+            AppendLog($"직접 고친 파일 {plan.UserModified.Count}개를 새 버전으로 덮어씁니다 (백업 후): {preview}");
         }
 
         var progressReporter = new Progress<PatchProgress>(p =>
@@ -1185,32 +1183,6 @@ public sealed class MainForm : Form
                 PatcherConfig.DisplayServerName, MessageBoxButtons.OK, MessageBoxIcon.Error);
             return false;
         }
-    }
-
-    private static string BuildConfirmText(string gameDir, PackManifest manifest, PatchPlan plan)
-    {
-        var sb = new StringBuilder();
-        sb.AppendLine($"게임 폴더: {gameDir}");
-        sb.AppendLine();
-        sb.AppendLine($"새 버전: {manifest.Version}");
-        sb.AppendLine(plan.Summary());
-        sb.AppendLine($"내려받을 용량: {PatchRunner.FormatBytes(plan.DownloadBytes)}");
-        if (plan.DeleteCount > 0)
-            sb.AppendLine($"정리할 용량: {PatchRunner.FormatBytes(plan.DeleteBytes)}");
-        sb.AppendLine();
-        sb.AppendLine("바뀌는 파일은 _patcher_backup 폴더에 먼저 복사해 둡니다.");
-
-        if (plan.UserModified.Count > 0)
-        {
-            sb.AppendLine();
-            sb.AppendLine($"※ 직접 고친 파일 {plan.UserModified.Count}개도 새 버전으로 덮어씁니다:");
-            foreach (var path in plan.UserModified.Take(5)) sb.AppendLine("   · " + path);
-            if (plan.UserModified.Count > 5) sb.AppendLine($"   … 외 {plan.UserModified.Count - 5}개");
-        }
-
-        sb.AppendLine();
-        sb.Append("계속할까요?");
-        return sb.ToString();
     }
 
     // ─────────────────────────────────────────── 게임 실행
