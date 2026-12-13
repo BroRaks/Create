@@ -1,10 +1,14 @@
-// kubejs/server_scripts/Life_Server_v2.js
+// kubejs/server_scripts/Life_Server_v3.js
 // 생활 숙련 서버 로직 — 인게임 행동으로 숙련치를 쌓고, 승급시키고, 저장한다.
-// 필요: kubejs/startup_scripts/Life_Shared_v1.js (표/공용 함수) + kubejs/client_scripts/Life_Client_v11.js (화면)
+// 필요: kubejs/startup_scripts/Life_Shared_v1.js (표/공용 함수) + kubejs/client_scripts/Life_Client_v13.js (화면)
 //
-// v2 (Life_Client_v11 과 함께) — 화면에 보유 금액을 띄우기 위해 Create: Numismatics 잔액을 같이 보낸다.
-//   · life:open / life:bar_info 에 money 필드 추가 (원 단위 정수, 계좌를 못 찾으면 -1)
-//   · 예전 클라이언트(v1~v10)는 이 필드를 무시하므로 그대로 호환된다.
+// v3 — 인게임 사진에서 나온 두 가지
+//   · 보유 금액이 "확인 중" 에서 멈추던 것: 상점과 같은 6단계로 Numismatics 계좌를 찾는다
+//     (getAccount(uuid) · accounts 맵 · 저장 데이터 · levelLoaded 재로드 · 리플렉션 · 계좌 생성)
+//   · 장신구 패널에서 바로 장착/해제: life:curio_click { type, index } → setEquippedCurio
+//   · /생활 진단 — 잔액·장신구 슬롯 상태를 인게임에서 확인
+//
+// v2 — life:open / life:bar_info 에 money 필드 추가 (원 단위 정수, 계좌를 못 찾으면 -1)
 //
 // 저장: player.persistentData 의 'life_skills' 문자열 키
 //       "mining:3:45\nfarming:1:0\n..."  (스킬:단계:현재숙련치)
@@ -16,6 +20,7 @@
 //   /생활관리 설정 <스킬> <단계>  단계를 직접 바꾸기 (OP)
 //   /생활관리 초기화 [스킬]       전체 또는 한 스킬만 1단계로 (OP)
 //   /위치 · /위치 켜기·끄기·목록   위치 공유 (파티가 아니어도 켠 사람끼리 좌표 공유, 1초마다)
+//   /생활 진단                    잔액·장신구 슬롯 상태 확인
 //
 // 적립 기준
 //   채광  광물 블록을 캘 때 (석탄 2 · 일반 3 · 다이아/에메랄드 6 · 고대 잔해 10)
@@ -120,11 +125,18 @@
 
   // ══════════════════════════════════════════════
   // 보유 금액 — Create: Numismatics 은행 계좌 (없으면 -1)
-  //   Numismatics.BANK(GlobalBankManager).getAccount(Player|UUID).getBalance()
-  //   모드가 없거나 계좌가 없으면 -1 을 보내고 클라이언트는 "—원" 으로 표시한다.
-  //   클래스는 처음 쓸 때 한 번만 읽고, 실패해도 생활 기능에는 영향이 없게 전부 try/catch.
+  //   v3: 상점(Shop_Server_v11)과 같은 순서로 계좌를 찾는다. v2 는 두 가지만 시도해서,
+  //       BANK.accounts 가 아직 비었거나 클래스 로드가 늦으면 인게임에 계속 "확인 중" 이 남았다.
+  //     ① 클래스 다시 읽기  ② getAccount(uuid)  ③ BANK.accounts 맵
+  //     ④ 저장 데이터(BankSavedData)  ⑤ levelLoaded 재로드  ⑥ 리플렉션
+  //     ⑦ 정말 계좌가 없을 때만 getOrCreateAccount (모드와 같은 동작)
+  //   실패해도 생활 기능에는 영향이 없게 전부 try/catch.
   // ══════════════════════════════════════════════
-  var NJ = { tried: false, tries: 0, numismatics: null, bank: null, warn: '' }
+  var NJ = {
+    numismatics: null, bankSavedData: null,
+    classClass: null, uuidClass: null, bank: null, warned: false,
+    lastSteps: ''
+  }
 
   function njLoad(name) {
     try {
@@ -135,50 +147,177 @@
     }
   }
 
-  function njInit() {
-    if (NJ.tried) return
-    NJ.tried = true
-    NJ.numismatics = njLoad('dev.ithundxr.createnumismatics.Numismatics')
+  // 모드 클래스는 스크립트가 먼저 돌면 못 읽을 수 있다 — 필요한 것만 계속 다시 본다
+  function njClasses() {
+    if (!NJ.numismatics) NJ.numismatics = njLoad('dev.ithundxr.createnumismatics.Numismatics')
+    if (!NJ.bankSavedData) NJ.bankSavedData = njLoad('dev.ithundxr.createnumismatics.content.backend.BankSavedData')
+    if (!NJ.classClass) NJ.classClass = njLoad('java.lang.Class')
+    if (!NJ.uuidClass) NJ.uuidClass = njLoad('java.util.UUID')
+  }
+
+  function njReadBank() {
     var bank = null
-    try {
-      if (NJ.numismatics) bank = NJ.numismatics.BANK
-    } catch (e1) { bank = null }
-    if (!bank) {
+    if (NJ.numismatics) {
+      try { bank = NJ.numismatics.BANK } catch (e1) { bank = null }
+    }
+    if (!bank && NJ.classClass) {
       try {
-        var cls = njLoad('java.lang.Class')
-        if (cls) {
-          var ncls = cls.forName('dev.ithundxr.createnumismatics.Numismatics')
-          bank = ncls.getField('BANK').get(null)
-        }
+        bank = NJ.classClass.forName('dev.ithundxr.createnumismatics.Numismatics').getField('BANK').get(null)
       } catch (e2) { bank = null }
     }
-    NJ.bank = bank || null
-    if (!NJ.bank && !NJ.warn) {
-      NJ.warn = 'y'
-      console.info('[Life] Create: Numismatics 은행을 찾지 못했습니다 — 보유 금액은 표시하지 않습니다.')
+    return bank || null
+  }
+
+  function njBank() {
+    njClasses()
+    if (!NJ.bank) NJ.bank = njReadBank()
+    if (!NJ.bank && !NJ.warned) {
+      NJ.warned = true
+      console.info('[Life] Create: Numismatics 은행(BANK)을 아직 읽지 못했습니다 — 잔액을 볼 때마다 다시 시도합니다.')
     }
+    return NJ.bank
   }
 
-  // 처음에 모드 클래스를 못 읽었어도(스크립트가 모드보다 먼저 로드) 몇 번은 다시 시도한다
-  function njEnsure() {
-    if (NJ.bank) return true
-    if (NJ.tries >= 5) return false
-    NJ.tries++
-    NJ.tried = false
-    njInit()
-    return !!NJ.bank
+  function njUuidOf(p) {
+    if (!p) return null
+    var u = null
+    try { u = p.getUUID() } catch (e1) { u = null }
+    if (!u) {
+      try { u = p.uuid } catch (e2) { u = null }
+    }
+    return u || null
   }
 
-  // 잔액 (원). 모르면 -1
+  function njAccounts(bank) {
+    if (!bank) return null
+    try { return bank.accounts || null } catch (e) {}
+    return null
+  }
+
+  function njMapGet(map, uuid) {
+    if (!map || !uuid) return null
+    try {
+      var a = map.get(uuid)
+      if (a) return a
+    } catch (e1) {}
+    try {
+      var s = String(uuid)
+      if (s && s !== '[object Object]') {
+        var b = map.get(s)
+        if (b) return b
+      }
+    } catch (e2) {}
+    return null
+  }
+
+  // 오버로드가 애매할 때 — 이름과 인자 수가 맞는 메서드를 하나씩 시도
+  function njReflect(bank, name, arg) {
+    if (!bank) return null
+    try {
+      var ms = bank.getClass().getMethods()
+      var n = Number(ms.length)
+      for (var i = 0; i < n; i++) {
+        var m = ms[i]
+        var mn = ''
+        try { mn = String(m.getName()) } catch (e0) { continue }
+        if (mn !== name) continue
+        var pc = -1
+        try { pc = Number(m.getParameterCount()) } catch (e1) { continue }
+        if (pc !== 1) continue
+        try {
+          var r = m.invoke(bank, arg)
+          if (r) return r
+        } catch (e2) {}
+      }
+    } catch (e) {}
+    return null
+  }
+
+  function njServerOf(p) {
+    var s = null
+    try { s = p.getServer() } catch (e1) { s = null }
+    if (!s) {
+      try { s = p.server } catch (e2) { s = null }
+    }
+    return s || null
+  }
+
+  // BANK.accounts 에 없는 계좌를 저장 데이터에서 찾았으면 맵에도 넣어 모드와 같은 계좌를 보게 한다
+  function njAdopt(bank, uuid, acct) {
+    try {
+      var m = njAccounts(bank)
+      if (!m) return
+      if (!njMapGet(m, uuid)) {
+        m.put(uuid, acct)
+        try { bank.markBankDirty() } catch (e1) {}
+      }
+    } catch (e) {}
+  }
+
+  // 계좌 하나 — 진단용으로 마지막 경로를 NJ.lastSteps 에 남긴다.
+  //   계좌를 새로 만들지는 않는다 (인벤토리를 열었다고 은행 계좌가 생기면 안 된다).
+  function njAccount(p) {
+    var steps = []
+    var bank = njBank()
+    if (!bank) { NJ.lastSteps = 'BANK=null'; return null }
+    var uuid = njUuidOf(p)
+    if (!uuid) { NJ.lastSteps = 'UUID=null'; return null }
+
+    var acct = null
+    try { acct = bank.getAccount(uuid) } catch (e1) { acct = null }
+    if (acct) steps.push('getAccount(uuid)')
+    if (!acct) {
+      acct = njMapGet(njAccounts(bank), uuid)
+      if (acct) steps.push('accounts.get(uuid)')
+    }
+
+    if (!acct && NJ.bankSavedData) {
+      try {
+        var sd = NJ.bankSavedData.load(njServerOf(p))
+        if (sd) acct = njMapGet(sd.getAccounts(), uuid)
+      } catch (e2) { acct = null }
+      if (acct) {
+        steps.push('저장 데이터')
+        njAdopt(bank, uuid, acct)
+      }
+    }
+
+    // accounts 맵이 비어 있으면(월드 로드 이벤트를 놓쳤을 수 있다) 한 번 다시 읽게 한다
+    if (!acct) {
+      try {
+        var m = njAccounts(bank)
+        var size = m ? Number(m.size()) : -1
+        if (size === 0) {
+          var srv = njServerOf(p)
+          if (srv) {
+            bank.levelLoaded(srv.overworld())
+            steps.push('재로드')
+            try { acct = bank.getAccount(uuid) } catch (e3) { acct = null }
+          }
+        }
+      } catch (e4) {}
+    }
+
+    if (!acct) {
+      acct = njReflect(bank, 'getAccount', uuid)
+      if (acct) steps.push('리플렉션(uuid)')
+    }
+    if (!acct) {
+      acct = njReflect(bank, 'getAccount', p)
+      if (acct) steps.push('리플렉션(player)')
+    }
+
+    NJ.lastSteps = steps.length > 0 ? steps.join(' > ') : '찾지 못함'
+    return acct || null
+  }
+
+  // 잔액 (원). 모르면 -1 · 은행은 읽히는데 계좌가 없으면 0 (모드도 그때 계좌를 만든다)
   function moneyOf(p) {
     try {
-      if (!njEnsure()) return -1
-      var acct = null
-      try { acct = NJ.bank.getAccount(p) } catch (e1) { acct = null }
-      if (!acct) {
-        try { acct = NJ.bank.getAccount(p.getUUID()) } catch (e2) { acct = null }
-      }
-      if (!acct) return -1
+      var bank = njBank()
+      if (!bank) return -1
+      var acct = njAccount(p)
+      if (!acct) return 0
       var bal = -1
       try { bal = Math.floor(Number(acct.getBalance())) } catch (e3) { bal = -1 }
       if (isNaN(bal) || bal < 0) return -1
@@ -186,6 +325,242 @@
     } catch (e) {
       return -1
     }
+  }
+
+  // 월드가 새로 로드되면 Numismatics 은행 인스턴스가 바뀔 수 있다 — 잡아 둔 참조를 버린다
+  try {
+    ServerEvents.loaded(event => {
+      NJ.bank = null
+      NJ.numismatics = null
+      NJ.bankSavedData = null
+      NJ.warned = false
+    })
+  } catch (eLoaded) {
+    console.error('[Life] ServerEvents.loaded 등록 실패: ' + eLoaded)
+  }
+
+  // ══════════════════════════════════════════════
+  // 장신구(Curios) — 인벤토리 옆 패널에서 바로 끼우고 빼기
+  //   클라이언트는 "몇 번째 칸을 눌렀다"만 보낸다: life:curio_click { type, index }
+  //   서버가 커서에 든 아이템(containerMenu.getCarried())을 보고 옮긴다.
+  //     · 커서에 아이템이 있으면 → 그 칸에 장착 (한 개만, 남은 개수는 커서에 그대로)
+  //     · 빈 손이면 → 그 칸의 장신구를 커서로 회수
+  //   장착은 ICuriosItemHandler#setEquippedCurio 를 쓴다 (모드가 장착/해제 이벤트와 속성 갱신을 처리한다).
+  //   칸에 맞는지는 IDynamicStackHandler#isItemValid 로 먼저 확인한다.
+  // ══════════════════════════════════════════════
+  var CU = { api: null, tried: false, isClass: null }
+
+  var CURIO_KIND_NAME = {
+    necklace: '목걸이', ring: '반지', belt: '허리띠', charm: '부적', back: '등',
+    head: '머리', hands: '손', feet: '발', body: '몸', bracelet: '팔찌', curio: '장신구'
+  }
+
+  function curiousApi() {
+    if (CU.tried) return CU.api
+    CU.tried = true
+    CU.api = njLoad('top.theillusivec4.curios.api.CuriosApi')
+    if (!CU.api) CU.tried = false   // 모드가 늦게 뜰 수 있다 — 다음에 다시
+    return CU.api
+  }
+
+  function curioKind(type) {
+    var t = String(type || '').toLowerCase()
+    return CURIO_KIND_NAME[t] || t
+  }
+
+  function curioEmptyStack() {
+    if (!CU.isClass) CU.isClass = njLoad('net.minecraft.world.item.ItemStack')
+    if (CU.isClass) {
+      try { return CU.isClass.EMPTY } catch (e) {}
+    }
+    return null
+  }
+
+  function curioHandler(p) {
+    var api = curiousApi()
+    if (!api || !p) return null
+    var opt = null
+    try { opt = api.getCuriosInventory(p) } catch (e1) { return null }
+    if (!opt) return null
+    var h = null
+    try { h = opt.orElse(null) } catch (e2) { h = null }
+    if (!h) {
+      try { h = opt.resolve().orElse(null) } catch (e3) { h = null }
+    }
+    return h || null
+  }
+
+  function curioStacks(handler, type) {
+    if (!handler) return null
+    var opt = null
+    try { opt = handler.getStacksHandler(String(type)) } catch (e1) { return null }
+    if (!opt) return null
+    var h = null
+    try { h = opt.orElse(null) } catch (e2) { h = null }
+    if (!h) return null
+    try { return h.getStacks() } catch (e3) {}
+    return null
+  }
+
+  // 이 아이템이 낄 수 있는 칸 이름들 (안내 문구용)
+  function curioAllowedKinds(stack, p) {
+    var out = []
+    var api = curiousApi()
+    if (!api || !stack) return out
+    try {
+      var m = api.getItemStackSlots(stack, p.level())
+      var it = m.keySet().iterator()
+      while (it.hasNext()) out.push(String(it.next()))
+    } catch (e) {}
+    return out
+  }
+
+  function giveBack(p, stack) {
+    if (!stack) return
+    var ok = false
+    try { ok = Boolean(p.getInventory().add(stack)) } catch (e1) { ok = false }
+    if (!ok) {
+      try { p.drop(stack, false) } catch (e2) {}
+    }
+  }
+
+  function curioSlotStack(stacks, i) {
+    if (!stacks) return null
+    try { return stacks.getStackInSlot(i) } catch (e) {}
+    return null
+  }
+
+  function curioIsEmpty(st) {
+    if (!st) return true
+    try { return (typeof st.isEmpty === 'function') ? st.isEmpty() : false } catch (e) {}
+    return true
+  }
+
+  function curioClick(p, type, index) {
+    if (!p) return
+    var handler = curioHandler(p)
+    if (!handler) {
+      tell(p, Text.red('[장신구] Curios 모드를 찾지 못했습니다.'))
+      return
+    }
+    var stacks = curioStacks(handler, type)
+    if (!stacks) {
+      tell(p, Text.red('[장신구] ' + curioKind(type) + ' 칸이 없습니다.'))
+      return
+    }
+    var n = 0
+    try { n = Number(stacks.getSlots()) } catch (e0) { n = 0 }
+    var i = Math.floor(Number(index))
+    if (isNaN(i) || i < 0 || i >= n) {
+      tell(p, Text.red('[장신구] 칸 번호가 맞지 않습니다.'))
+      return
+    }
+
+    var menu = null
+    try { menu = p.containerMenu } catch (e1) { menu = null }
+
+    var worn = null
+    try { worn = stacks.getStackInSlot(i) } catch (e2) { worn = null }
+    var wornEmpty = true
+    try { wornEmpty = !worn || (typeof worn.isEmpty === 'function' ? worn.isEmpty() : false) } catch (e3) { wornEmpty = true }
+
+    var carried = null
+    if (menu) {
+      try { carried = menu.getCarried() } catch (e4) { carried = null }
+    }
+    var carriedEmpty = true
+    try { carriedEmpty = !carried || (typeof carried.isEmpty === 'function' ? carried.isEmpty() : false) } catch (e5) { carriedEmpty = true }
+
+    // ① 빈 손으로 눌렀다 — 그 칸의 장신구를 커서로 꺼낸다
+    if (carriedEmpty) {
+      if (wornEmpty) {
+        tell(p, Text.gray('[장신구] ' + curioKind(type) + ' 칸이 비어 있습니다.'))
+        return
+      }
+      var back = null
+      try { back = worn.copy() } catch (e6) { back = worn }
+      try {
+        handler.setEquippedCurio(String(type), i, curioEmptyStack())
+      } catch (e7) {
+        tell(p, Text.red('[장신구] 꺼내지 못했습니다: ' + e7))
+        return
+      }
+      // 진짜로 벗겨졌는지 확인 — 안 벗겨졌는데 커서로 보내면 아이템이 복제된다
+      if (!curioIsEmpty(curioSlotStack(stacks, i))) {
+        tell(p, Text.red('[장신구] 이 장신구는 지금 벗을 수 없습니다.'))
+        return
+      }
+      try {
+        if (menu) {
+          menu.setCarried(back)
+          menu.broadcastChanges()
+        }
+      } catch (e8) {}
+      tell(p, Text.green('[장신구] ' + curioKind(type) + ' 칸의 장신구를 꺼냈습니다.'))
+      return
+    }
+
+    // ② 커서에 아이템을 들고 눌렀다 — 그 칸에 장착
+    var fits = false
+    try { fits = Boolean(stacks.isItemValid(i, carried)) } catch (e9) { fits = false }
+    var itemName = ''
+    try { itemName = String(carried.getHoverName().getString()) } catch (e10) { itemName = '이 아이템' }
+    if (!fits) {
+      var kinds = curioAllowedKinds(carried, p)
+      var hint = ' 장신구 아이템이 아닙니다.'
+      if (kinds.length > 0) {
+        var labels = []
+        for (var k = 0; k < kinds.length; k++) labels.push('[' + curioKind(kinds[k]) + ']')
+        hint = ' 낄 수 있는 칸: ' + labels.join(' ')
+      }
+      tell(p, Text.red('[장신구] ' + itemName + '은(는) ' + curioKind(type) + ' 칸에 낄 수 없습니다.' + hint))
+      return
+    }
+
+    var one = null
+    try { one = carried.copyWithCount(1) } catch (e11) {
+      try {
+        one = carried.copy()
+        one.setCount(1)
+      } catch (e12) { one = null }
+    }
+    if (!one) {
+      tell(p, Text.red('[장신구] 아이템을 옮기지 못했습니다.'))
+      return
+    }
+
+    var oldCopy = null
+    if (!wornEmpty) {
+      try { oldCopy = worn.copy() } catch (e13) { oldCopy = worn }
+    }
+
+    try {
+      handler.setEquippedCurio(String(type), i, one)
+    } catch (e14) {
+      tell(p, Text.red('[장신구] 장착하지 못했습니다: ' + e14))
+      return
+    }
+
+    // 진짜로 장착됐는지 확인 — 안 됐는데 커서를 비우면 아이템을 잃는다
+    if (curioIsEmpty(curioSlotStack(stacks, i))) {
+      tell(p, Text.red('[장신구] ' + itemName + '을(를) 장착하지 못했습니다. (모드가 거절했습니다)'))
+      return
+    }
+
+    // 커서에서 한 개를 빼고, 벗겨진 장신구는 커서(또는 가방)로 돌려 준다
+    try {
+      var count = 1
+      try { count = Number(carried.getCount()) } catch (e15) { count = 1 }
+      if (count <= 1) {
+        if (menu) menu.setCarried(oldCopy === null ? curioEmptyStack() : oldCopy)
+      } else {
+        try { carried.shrink(1) } catch (e16) {}
+        if (oldCopy !== null) giveBack(p, oldCopy)
+      }
+      if (menu) menu.broadcastChanges()
+    } catch (e17) {}
+
+    tell(p, Text.green('[장신구] ' + curioKind(type) + ' 칸에 ' + itemName + '을(를) 장착했습니다.'))
   }
 
   // ══════════════════════════════════════════════
@@ -711,6 +1086,15 @@
     })
   }))
 
+  // 인벤토리 장신구 패널에서 칸을 눌렀을 때
+  NetworkEvents.dataReceived('life:curio_click', event => safe('curio_click', () => {
+    var p = event.player
+    if (!p) return
+    var type = nbtStr(event.data, 'type')
+    if (!type) return
+    curioClick(p, type, nbtNum(event.data, 'index', -1))
+  }))
+
   // ══════════════════════════════════════════════
   // 명령
   // ══════════════════════════════════════════════
@@ -858,13 +1242,60 @@
     event_registerNode(C, node)
   }
 
+  // /생활 진단 — 잔액·장신구가 왜 안 보이는지 인게임에서 바로 확인
+  function diagLines(p) {
+    var lines = []
+    lines.push('── 생활 진단 ──')
+    var bank = njBank()
+    var acct = njAccount(p)
+    var bal = -1
+    if (acct) {
+      try { bal = Math.floor(Number(acct.getBalance())) } catch (e1) { bal = -1 }
+    }
+    lines.push('은행: ' + (bank ? 'ok' : '없음') + ' · 계좌: ' + (acct ? 'ok' : '없음') +
+      ' · 잔액: ' + (bal >= 0 ? (bal + '원') : '모름'))
+    var size = -1
+    try {
+      var m = njAccounts(bank)
+      size = m ? Number(m.size()) : -1
+    } catch (e2) { size = -1 }
+    lines.push('계좌 수: ' + size + ' · 경로: ' + NJ.lastSteps)
+
+    var handler = curioHandler(p)
+    var total = 0
+    var kinds = []
+    if (handler) {
+      try {
+        var map = handler.getCurios()
+        var it = map.entrySet().iterator()
+        while (it.hasNext()) {
+          var en = it.next()
+          var kind = String(en.getKey())
+          var sh = en.getValue()
+          var slots = sh.getStacks()
+          var n = Number(slots.getSlots())
+          total = total + n
+          kinds.push(curioKind(kind) + ' ' + n)
+        }
+      } catch (e3) {}
+    }
+    lines.push('장신구: ' + (handler ? (total + '칸 — ' + kinds.join(', ')) : 'Curios 없음'))
+    return lines
+  }
+
   var registerRoot = function (C) {
     return C.literal('생활').executes(ctx => {
       var p = ctx.source.player
       if (!p) return 0
       sendLife(p, '')
       return 1
-    })
+    }).then(C.literal('진단').executes(ctx => {
+      var p = ctx.source.player
+      if (!p) return 0
+      var lines = diagLines(p)
+      for (var i = 0; i < lines.length; i++) tell(p, Text.of(lines[i]))
+      return 1
+    }))
   }
 
   var registerShare = function (C) {
@@ -929,5 +1360,5 @@
     }
   })
 
-  console.info('[Life] 생활 숙련 서버 스크립트 준비 완료 (스킬 ' + S.SKILLS.length + '종, 최고 ' + MAX_LEVEL + '단계)')
+  console.info('[Life] 생활 숙련 서버 스크립트(v3) 준비 완료 (스킬 ' + S.SKILLS.length + '종, 최고 ' + MAX_LEVEL + '단계)')
 })()

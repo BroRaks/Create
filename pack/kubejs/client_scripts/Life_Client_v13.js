@@ -1,6 +1,16 @@
-// kubejs/client_scripts/Life_Client_v12.js
+// kubejs/client_scripts/Life_Client_v13.js
 // 생활 수첩 + 인벤토리 확장 창 + 왼쪽 황동 사이드 독 + 장신구(Curios) 칸 + 위치 공유 HUD
-// 필요: kubejs/startup_scripts/Life_Shared_v1.js + kubejs/server_scripts/Life_Server_v2.js
+// 필요: kubejs/startup_scripts/Life_Shared_v1.js + kubejs/server_scripts/Life_Server_v3.js
+//
+// v13 — 인게임 사진에서 나온 5가지 손질
+//   · 크리에이티브 인벤토리(CreativeModeInventoryScreen)에는 아무것도 그리지 않는다 (겹침 제거)
+//   · '제작' 글씨 두 번 그려 뭉개지던 것 — 바닐라가 그리는 이름표만 남기고 우리 것은 뺐다
+//   · 장신구 칸: 누르면 실제로 Curios 슬롯에 끼우고 뺀다 (life:curio_click → 서버가 처리)
+//       손에 아이템을 들고 누르면 그 칸에 장착, 빈 손으로 누르면 회수. 낄 수 없는 칸이면 안내.
+//       커서에 장신구를 들면 낄 수 있는 칸이 은은하게 빛난다.
+//   · 보유 금액: 서버가 -1(모름)을 보내도 마지막으로 확인된 금액은 그대로 둔다 (깜빡임 방지)
+//   · 오른쪽 JEI 재료 목록: 창 아래 'JEI 접기/열기' 단추로 접었다 편다 (mezz.jei Internal#getClientToggleState)
+//   · 사이드 탭: 호버 텍스처가 256px 밖으로 잘려 세로 줄무늬가 보이던 것 수정 + 호버 확대 효과
 //
 // v12 — 선명한 픽셀 베벨 스팀펑크 (참고 사진의 1px 베벨 · 정돈된 배치 · 16x16 픽셀 아이콘)
 //   · 텍스처는 assets/kubejs/textures/gui/life_v12/ (frame.png · widgets.png · icons.png · book.png).
@@ -38,6 +48,16 @@
   var CuriosScreenCls = null
   try { CuriosScreenCls = Java.loadClass('top.theillusivec4.curios.client.gui.CuriosScreen') } catch (eCur) {
     CuriosScreenCls = null
+  }
+  // 플레이어 인벤토리 옆에 Curios 가 붙이는 작은 단추 — 우리 패널이 그 역할을 하므로 숨긴다
+  var CuriosButtonCls = null
+  try { CuriosButtonCls = Java.loadClass('top.theillusivec4.curios.client.gui.CuriosButton') } catch (eCB) {
+    CuriosButtonCls = null
+  }
+  // 크리에이티브 인벤토리는 우리 창을 그리지 않는다 (블록 목록 위에 겹쳐 보였다)
+  var McCreativeScreen = null
+  try { McCreativeScreen = Java.loadClass('net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen') } catch (eCr) {
+    McCreativeScreen = null
   }
 
   var mc = McMinecraft.getInstance()
@@ -193,7 +213,7 @@
     btn_dark_normal: [0, 28, 12, 12, 3, 6], btn_dark_hover: [14, 28, 12, 12, 3, 6],
     btn_dark_disabled: [28, 28, 12, 12, 3, 6],
     chip: [44, 0, 16, 16, 4, 8], chipDark: [64, 0, 16, 16, 4, 8], chipBrass: [84, 0, 16, 16, 4, 8],
-    tab_off: [108, 0, 50, 36], tab_on: [160, 0, 50, 36], tab_hover: [212, 0, 50, 36],
+    tab_off: [108, 0, 50, 36], tab_on: [160, 0, 50, 36], tab_hover: [108, 40, 54, 38],
     node_off: [168, 44, 18, 18], node_on: [188, 44, 18, 18], node_done: [208, 44, 18, 18],
     close0: [228, 44, 14, 14], close1: [244, 44, 14, 14],
     barGold: [168, 70, 10, 8, 2, 6], barGreen: [180, 70, 10, 8, 2, 6],
@@ -708,7 +728,8 @@
   function setMoney(raw) {
     var n = Number(raw)
     if (isNaN(n) || n < 0) {
-      money.known = false
+      // 서버가 "모름(-1)" 을 보내도 이미 확인된 금액은 지우지 않는다 — 4초마다 깜빡이던 원인
+      if (money.at === 0) money.known = false
       return
     }
     money.value = Math.floor(n)
@@ -747,6 +768,81 @@
     }
     drawStr(g, font, text, x + icon + 9, y + Math.round((h - 8) / 2), TH.ink, false)
     return w
+  }
+
+  // ══════════════════════════════════════════════
+  // JEI 재료 목록 접기/열기
+  //   JEI 19.x 는 mezz.jei.common.Internal#getClientToggleState() 의
+  //   IClientToggleState#setOverlayEnabled / toggleOverlayEnabled / isOverlayEnabled 를 공개한다.
+  //   (JEI 기본 단축키 'Show/Hide JEI Overlays' 와 같은 동작)
+  // ══════════════════════════════════════════════
+  var JEI = { tried: false, internal: null }
+
+  function jeiInternal() {
+    if (!JEI.tried) {
+      JEI.tried = true
+      try { JEI.internal = Java.loadClass('mezz.jei.common.Internal') } catch (e) { JEI.internal = null }
+    }
+    return JEI.internal
+  }
+
+  function jeiToggleState() {
+    var cls = jeiInternal()
+    if (!cls) return null
+    try { return cls.getClientToggleState() } catch (e) {}
+    return null
+  }
+
+  function jeiOverlayOn() {
+    var st = jeiToggleState()
+    if (!st) return false
+    try { return Boolean(st.isOverlayEnabled()) } catch (e) {}
+    return false
+  }
+
+  function jeiToggle() {
+    var st = jeiToggleState()
+    if (!st) {
+      chat('[JEI] JEI 모드를 찾지 못했습니다.')
+      return false
+    }
+    var on = false
+    try {
+      st.toggleOverlayEnabled()
+      on = Boolean(st.isOverlayEnabled())
+    } catch (e) {
+      chat('[JEI] 재료 목록을 접지 못했습니다: ' + e)
+      return false
+    }
+    try { mc.gui.setOverlayMessage(Text.of(on ? 'JEI 재료 목록 펼침' : 'JEI 재료 목록 접음'), false) } catch (e2) {}
+    return true
+  }
+
+  var jeiChipClick = function () { jeiToggle() }
+
+  // 창 아래 띠 오른쪽에 붙는 작은 단추의 자리 — 그리기와 클릭이 같은 값을 쓴다
+  function jeiChipRect(font, f) {
+    if (!jeiInternal()) return null
+    var on = jeiOverlayOn()
+    var w = font.width(on ? 'JEI 접기' : 'JEI 열기') + 14
+    return {
+      w: w,
+      h: 12,
+      x: Math.round(f.x + f.w - 5 - w),
+      y: Math.round(f.y + f.h - INV_BOT + 1),
+      on: on
+    }
+  }
+
+  // 창 아래 띠 오른쪽에 붙는 작은 단추 — JEI 가 없으면 그리지 않는다
+  function drawJeiChip(g, font, f, mx, my, areas) {
+    var rc = jeiChipRect(font, f)
+    if (!rc) return
+    var label = rc.on ? 'JEI 접기' : 'JEI 열기'
+    var hov = hit(mx, my, rc.x, rc.y, rc.w, rc.h)
+    drawChip(g, font, rc.x, rc.y, rc.w, rc.h, label, rc.on ? 'brass' : 'dark', null)
+    if (hov) boxBorder(g, rc.x - 1, rc.y - 1, rc.w + 2, rc.h + 2, TH.brassHi)
+    if (areas) areas.push({ x: rc.x, y: rc.y, w: rc.w, h: rc.h, fn: jeiChipClick })
   }
 
   // ══════════════════════════════════════════════
@@ -893,6 +989,10 @@
   var curioOpenClick = function () { openCuriosScreen() }
   var profileClick = function () { openProfile() }
 
+  function makeCurioClick(item) {
+    return function () { curioClickCell(item) }
+  }
+
   function makeTabClick(id) {
     return function () { tapTab(id) }
   }
@@ -926,6 +1026,65 @@
   function jewelCellX(jl, col) { return jl.x + 10 + col * 34 }
   function jewelCellY(jl, row) { return jl.y + 28 + row * 26 }
 
+  // ── 패널에 그릴 칸 목록 ─────────────────────────────────────────────
+  //   실제 Curios 슬롯을 순서대로 담는다. 슬롯을 못 읽으면(모드 없음) 빈 칸 6개를 보여 준다.
+  var CURIO_PLACEHOLDER = ['necklace', 'ring', 'ring', 'belt', 'charm', 'curio']
+
+  function curioCellList() {
+    refreshCurios(false)
+    var out = []
+    var slots = CUR.slots
+    var i
+    for (i = 0; i < slots.length && i < JCELLS; i++) {
+      out.push({ type: slots[i].type, idx: slots[i].idx, stack: slots[i].stack, locked: false })
+    }
+    if (out.length === 0) {
+      for (i = 0; i < CURIO_PLACEHOLDER.length && i < JCELLS; i++) {
+        out.push({ type: CURIO_PLACEHOLDER[i], idx: i, stack: null, locked: true })
+      }
+    }
+    return out
+  }
+
+  // 커서에 든 아이템 — 낄 수 있는 칸을 비춰 주는 데 쓴다
+  function carriedStack() {
+    try {
+      var menu = mc.player.containerMenu
+      if (menu) return menu.getCarried()
+    } catch (e) {}
+    return null
+  }
+
+  function stackIsEmpty(stack) {
+    if (!stack) return true
+    try { return (typeof stack.isEmpty === 'function') ? stack.isEmpty() : false } catch (e) {}
+    return true
+  }
+
+  // 이 아이템이 그 칸에 들어갈 수 있는가 (Curios 가 아이템의 슬롯 태그로 판정한다)
+  function curioAccepts(type, stack) {
+    if (stackIsEmpty(stack)) return false
+    if (!curioLoad()) return false
+    try {
+      var map = CUR.api.getItemStackSlots(stack, true)
+      if (map && typeof map.containsKey === 'function') return !!map.containsKey(String(type))
+    } catch (e) {}
+    return false
+  }
+
+  // 칸 클릭 — 서버가 커서/슬롯을 옮긴다 (빈 손이면 회수, 아이템을 들었으면 장착)
+  function curioClickCell(item) {
+    if (!item) return
+    if (item.locked) { openCuriosScreen(); return }
+    try {
+      mc.player.sendData('life:curio_click', { type: String(item.type), index: Number(item.idx) })
+    } catch (e) {
+      chat('[장신구] 서버로 보내지 못했습니다: ' + e)
+      return
+    }
+    CUR.at = 0   // 다음 프레임에 장착 상태를 다시 읽는다
+  }
+
   function drawJewelPanel(g, font, jl, mx, my, areas) {
     if (!jl || !jl.visible) return
     // 판 (제목 띠 · 8개 홈이 텍스처에 들어 있다)
@@ -943,18 +1102,9 @@
     txIcon(g, 'gear', jl.x + 5, jl.y + 5, 16)
     drawStr(g, font, '장신구', jl.x + 25, jl.y + 9, TH.ink, false)
 
-    refreshCurios(false)
-    var slots = CUR.slots
-    var list = []
+    var list = curioCellList()
+    var held = carriedStack()
     var i
-    if (slots.length > 0) {
-      for (i = 0; i < slots.length && i < JCELLS; i++) list.push(slots[i])
-    } else {
-      // Curios 슬롯이 없어도(모드 미설치·빈 상태) 보기 좋게 — 기본 6칸
-      var placeholder = ['necklace', 'ring', 'ring', 'belt', 'charm', 'trinket']
-      for (i = 0; i < placeholder.length; i++) list.push({ type: placeholder[i], idx: i, stack: null, ghost: true })
-    }
-
     for (i = 0; i < list.length; i++) {
       var col = i % JCOLS
       var row = Math.floor(i / JCOLS)
@@ -968,19 +1118,37 @@
       } else {
         txIcon(g, curioGlyph(item.type), sx + 3, sy + 3, 16)
       }
+      // 커서에 맞는 장신구를 들었으면 그 칸이 은은하게 빛난다
+      if (!item.locked && curioAccepts(item.type, held)) {
+        fillRect(g, sx, sy, JCELL, JCELL, (0x38FFD166 | 0))
+        boxBorder(g, sx, sy, JCELL, JCELL, (0x80C09A48 | 0))
+      }
+      if (item.locked) {
+        fillRect(g, sx, sy, JCELL, JCELL, (0x44000000 | 0))
+      }
       if (hov) {
         boxBorder(g, sx - 1, sy - 1, JCELL + 2, JCELL + 2, TH.brassHi)
         fillRect(g, sx, sy, JCELL, 1, (0x50FFF8E0 | 0))
       }
       if (areas) {
-        areas.push({ x: sx, y: sy, w: JCELL, h: JCELL, fn: curioOpenClick, tip: item })
+        areas.push({ x: sx, y: sy, w: JCELL, h: JCELL, fn: makeCurioClick(item), tip: item })
       }
+    }
+    // 칸이 8개보다 적으면 남는 홈은 잠근 것처럼 어둡게 — 텍스처 홈은 그대로 보인다
+    for (i = list.length; i < JCELLS; i++) {
+      var ex = jewelCellX(jl, i % JCOLS)
+      var ey = jewelCellY(jl, Math.floor(i / JCOLS))
+      fillRect(g, ex, ey, JCELL, JCELL, (0x55000000 | 0))
     }
 
     // 아래 — 장착 수 / 안내
     var equipped = 0
-    for (i = 0; i < slots.length; i++) if (slots[i].stack) equipped++
-    var foot = slots.length > 0 ? (equipped + ' / ' + slots.length) : '비어 있음'
+    var total = 0
+    for (i = 0; i < CUR.slots.length; i++) {
+      total++
+      if (CUR.slots[i].stack) equipped++
+    }
+    var foot = total > 0 ? (equipped + ' / ' + total) : '장신구 없음'
     drawStr(g, font, foot, jl.x + 8, jl.y + JH - 13, TH.creamDim, false)
     txIcon(g, 'arrow', jl.x + JW - 20, jl.y + JH - 18, 16)
   }
@@ -1010,39 +1178,61 @@
   var TAB_STEP = 36
   var TAB_TOTAL = TABS.length * TAB_STEP
 
-  function drawSideTab(g, font, x, y, w, h, tab, sel, hov) {
-    var reg = sel ? W.tab_on : (hov ? W.tab_hover : W.tab_off)
-    var ok = txSprite(g, 'widgets', reg, x, y, w, h)
+  function drawSideTab(g, font, x, y, tab, sel, hov, dir) {
+    var dx = x
+    var dy = y
+    var dw = TAB_W
+    var dh = TAB_H
+    var reg = sel ? W.tab_on : W.tab_off
+    var lit = (hov && !sel)
+    if (lit) {
+      // 호버 — 54x38 판을 1:1 로 찍어 왼쪽으로 4px 튀어나온다 (늘리지 않으므로 선명하다)
+      reg = W.tab_hover
+      dw = W.tab_hover[2]
+      dh = W.tab_hover[3]
+      dy = y - 1
+      if (dir !== 'right') dx = x - (dw - TAB_W)
+      // 바깥으로 번지는 금빛
+      fillRect(g, dx - 1, dy - 1, dw + 2, dh + 2, (0x28FFD166 | 0))
+    }
+    var ok = txSprite(g, 'widgets', reg, dx, dy, dw, dh)
     if (!ok) {
-      fillRect(g, x, y, w, h, sel ? TH.brassMd : (hov ? TH.woodHi : TH.wood))
-      boxBorder(g, x, y, w, h, TH.ink)
-      boxBorder(g, x + 1, y + 1, w - 2, h - 2, sel ? TH.brassHi : TH.brassDk)
-      fillRect(g, x + 2, y + 2, w - 4, 1, sel ? TH.brassHi : TH.brassL)
+      fillRect(g, x, y, TAB_W, TAB_H, sel ? TH.brassMd : (lit ? TH.woodHi : TH.wood))
+      boxBorder(g, x, y, TAB_W, TAB_H, TH.ink)
+      boxBorder(g, x + 1, y + 1, TAB_W - 2, TAB_H - 2, sel ? TH.brassHi : TH.brassDk)
       drawSlotWell(g, x + 16, y + 2, 20, 20, 'normal')
     }
-    // 아이콘 (탭 텍스처의 홈 16x16)
-    txIcon(g, tab.glyph, x + 17, y + 4, 16)
+    if (lit) boxBorder(g, dx, dy, dw, dh, TH.brassHi)
+    // 아이콘 (탭 텍스처의 홈 20x20 안 16x16)
+    txIcon(g, tab.glyph, lit ? dx + 21 : x + 17, lit ? dy + 5 : y + 4, 16)
     // 이름
-    var label = tab.label
-    drawCenterStr(g, font, label, x + Math.round(w / 2) + 1, y + 23,
-      sel ? TH.ink : (hov ? TH.cream : TH.creamDim), false)
+    drawCenterStr(g, font, tab.label, lit ? dx + Math.round(dw / 2) + 1 : x + Math.round(TAB_W / 2) + 1,
+      lit ? dy + 24 : y + 23, sel ? TH.ink : (lit ? TH.brassHi : TH.creamDim), false)
     // 선택된 탭 — 왼쪽에 황동 띠
     if (sel) {
-      fillRect(g, x + 1, y + 8, 2, h - 16, TH.brassHi)
-      fillRect(g, x, y + 8, 1, h - 16, TH.brassDeep)
+      fillRect(g, x + 1, y + 8, 2, TAB_H - 16, TH.brassHi)
+      fillRect(g, x, y + 8, 1, TAB_H - 16, TH.brassDeep)
     }
   }
 
   function drawTabStrip(g, font, x, y, activeId, mx, my, areas, dir) {
-    for (var i = 0; i < TABS.length; i++) {
-      var t = TABS[i]
-      var tx = dir === 'left' ? x : x
+    var i
+    var hovIdx = -1
+    // 먼저 호버 아닌 탭을 그리고, 호버된 탭은 맨 나중에 — 커진 판이 옆 탭 위에 온다
+    for (i = 0; i < TABS.length; i++) {
       var ty = y + i * TAB_STEP
-      var sel = (t.id === activeId)
-      var hov = hit(mx, my, tx, ty, TAB_W, TAB_H)
-      drawSideTab(g, font, tx, ty, TAB_W, TAB_H, t, sel, hov)
-      if (areas && !sel) {
-        areas.push({ x: tx, y: ty, w: TAB_W, h: TAB_H, fn: makeTabClick(t.id) })
+      var sel = (TABS[i].id === activeId)
+      var hov = !sel && hit(mx, my, x, ty, TAB_W, TAB_H)
+      if (hov) { hovIdx = i; continue }
+      drawSideTab(g, font, x, ty, TABS[i], sel, false, dir)
+    }
+    if (hovIdx >= 0) {
+      drawSideTab(g, font, x, y + hovIdx * TAB_STEP, TABS[hovIdx], false, true, dir)
+    }
+    if (areas) {
+      for (i = 0; i < TABS.length; i++) {
+        if (TABS[i].id === activeId) continue
+        areas.push({ x: x, y: y + i * TAB_STEP, w: TAB_W, h: TAB_H, fn: makeTabClick(TABS[i].id) })
       }
     }
   }
@@ -1205,11 +1395,20 @@
     return screenClassName(scr).indexOf('CuriosScreen') >= 0
   }
 
+  // 크리에이티브 인벤토리 — 클래스 이름에도 'InventoryScreen' 이 들어 있어서 먼저 걸러야 한다
+  function isCreativeScreen(scr) {
+    if (!scr) return false
+    try { if (McCreativeScreen && (scr instanceof McCreativeScreen)) return true } catch (e1) {}
+    return screenClassName(scr).indexOf('CreativeModeInventoryScreen') >= 0
+  }
+
   function isInventoryScreen(scr) {
     if (!scr) return false
+    if (isCreativeScreen(scr)) return false
     try { if (McInventoryScreen && (scr instanceof McInventoryScreen)) return true } catch (e1) {}
     if (isCuriosScreen(scr)) return true
     var n = screenClassName(scr)
+    if (n.indexOf('CreativeModeInventoryScreen') >= 0) return false
     return n.indexOf('InventoryScreen') >= 0 || n.indexOf('CuriosScreen') >= 0
   }
 
@@ -1362,8 +1561,8 @@
     drawInvHeader(g, font, f, hit(mx, my, f.x, f.y + 4, f.w, 16))
 
     // 바닐라 판 위의 작은 이름표 (슬롯은 건드리지 않는다)
-    drawStr(g, font, '제작', geo.left + 99, geo.top + 5, TH.inkSoft, false)
-    fillRect(g, geo.left + 97, geo.top + 15, font.width('제작') + 4, 1, (0x50B39866 | 0))
+    //   '제작' 글씨는 바닐라가 제자리(왼쪽 위)에 그린다 — 우리가 또 그리면 두 번 찍혀 뭉개진다.
+    drawJeiChip(g, font, f, mx, my, areas)
 
     var dock = invDockX(f, geo)
     var dy = f.y + 8
@@ -1383,12 +1582,16 @@
       if (tip) {
         var lines = []
         lines.push({ text: curioLabel(tip.type) + (tip.idx > 0 ? ' ' + (tip.idx + 1) : ''), color: TH.inkGold })
-        if (tip.stack) {
+        if (tip.locked) {
+          lines.push({ text: '이 장신구 칸이 없습니다', color: TH.inkSoft })
+          lines.push({ text: '눌러서 Curios 화면 열기', color: TH.inkSoft })
+        } else if (tip.stack) {
           var nm = ''
           try { nm = String(tip.stack.getHoverName().getString()) } catch (eN) { nm = '' }
           if (nm) lines.push({ text: fitText(font, nm, 150), color: TH.ink })
+          lines.push({ text: '빈 손으로 누르면 꺼냅니다', color: TH.inkSoft })
         } else {
-          lines.push({ text: '비어 있음 — 눌러서 장신구 창 열기', color: TH.inkSoft })
+          lines.push({ text: '아이템을 들고 누르면 장착합니다', color: TH.inkSoft })
         }
         drawTooltip(g, font, mx, my, geo.sw, geo.sh, lines)
       }
@@ -1433,9 +1636,23 @@
     if (!isCuriosScreen(scr)) {
       var jl = jewelLayout(f, geo, dock.right)
       if (jl.visible) {
-        out.push({ x: jl.x, y: jl.y, w: jl.w, h: jl.h, fn: function () { openCuriosScreen() } })
+        // 판 바탕(제목 띠·빈 곳)을 누르면 Curios 화면 — 칸 클릭보다 먼저 넣어 뒤에서 검사된다
+        out.push({ x: jl.x, y: jl.y, w: jl.w, h: jl.h, fn: curioOpenClick })
+        var cells = curioCellList()
+        var c
+        for (c = 0; c < cells.length; c++) {
+          out.push({
+            x: jewelCellX(jl, c % JCOLS),
+            y: jewelCellY(jl, Math.floor(c / JCOLS)),
+            w: JCELL,
+            h: JCELL,
+            fn: makeCurioClick(cells[c])
+          })
+        }
       }
     }
+    var chip = jeiChipRect(mc.font, f)
+    if (chip) out.push({ x: chip.x, y: chip.y, w: chip.w, h: chip.h, fn: jeiChipClick })
     return out
   }
 
@@ -1460,6 +1677,30 @@
         }
       }
     } catch (e) {}
+  }
+
+  // Curios 가 플레이어 칸 옆에 붙이는 작은 단추를 숨긴다 — 우리 장신구 패널이 그 역할을 한다
+  //   (패널 바탕·⌛ 화살표를 누르면 Curios 화면이 열리고, 기본 단축키 C 도 그대로 쓸 수 있다)
+  function hideCuriosButton(scr) {
+    if (!CuriosButtonCls) return
+    var lists = []
+    try { if (scr.renderables) lists.push(scr.renderables) } catch (e0) {}
+    try { if (typeof scr.children === 'function') lists.push(scr.children()) } catch (e1) {}
+    for (var l = 0; l < lists.length; l++) {
+      var list = lists[l]
+      if (!list || typeof list.size !== 'function') continue
+      for (var i = 0; i < list.size(); i++) {
+        var w = null
+        try { w = list.get(i) } catch (e2) { w = null }
+        if (!w) continue
+        try {
+          if (w instanceof CuriosButtonCls) {
+            w.visible = false
+            w.active = false
+          }
+        } catch (e3) {}
+      }
+    }
   }
 
   // ══════════════════════════════════════════════
@@ -1904,6 +2145,7 @@
     }
     if (!isInventoryScreen(scr)) return
     hideRecipeBookButton(scr)
+    hideCuriosButton(scr)
     requestBarInfo()
     refreshCurios(true)
   })
@@ -1916,6 +2158,7 @@
     }
     if (!isInventoryScreen(scr)) return
     hideRecipeBookButton(scr)
+    hideCuriosButton(scr)
     var g = evGui(event)
     if (!g) return
     drawInventoryOverlay(g, scr, evMouseX(event), evMouseY(event), null)
@@ -2018,5 +2261,5 @@
     sharedAt = Date.now()
   }))
 
-  console.info(logTag + '생활 수첩 클라이언트(v12 픽셀 베벨 스팀펑크 + 장신구 칸 + 보유 금액 오른쪽 아래) 준비 완료 (탭 ' + TABS.length + '개)')
+  console.info(logTag + '생활 수첩 클라이언트(v13 장신구 장착·JEI 접기·탭 호버) 준비 완료 (탭 ' + TABS.length + '개)')
 })()
