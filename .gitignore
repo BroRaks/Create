@@ -13,3 +13,6 @@ _patcher_backup/
 # OS 쓰레기
 .DS_Store
 Thumbs.db
+
+# FancyMenu 미리보기 산출물
+tools/fancymenu/out/

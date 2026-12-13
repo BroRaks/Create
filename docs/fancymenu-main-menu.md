@@ -9,7 +9,7 @@
 | --- | --- |
 | `pack/config/fancymenu/customization/raks_create_main_menu.txt` | 타이틀 화면 레이아웃 (`identifier = title_screen`) |
 | `pack/config/fancymenu/assets/raks/bg_train_village.png` | 배경 1920×1080 (화면에 꽉 차게 늘어남) |
-| `pack/config/fancymenu/assets/raks/sidebar_bronze.png` | 사이드바 948×2160 (로고·MENU·구분선·푸터가 함께 들어 있음) |
+| `pack/config/fancymenu/assets/raks/sidebar_bronze.png` | 사이드바 948×2160 (반투명 다크 브론즈 유리 패널 + 금장 기어 엠블럼 헤더·MENU·구분선·푸터) |
 | `pack/config/fancymenu/assets/raks/btn_start_{normal,hover}.png` | `게임 시작` 금장 버튼 |
 | `pack/config/fancymenu/assets/raks/btn_settings_{normal,hover}.png` | `설정` |
 | `pack/config/fancymenu/assets/raks/btn_quit_{normal,hover}.png` | `게임 종료` |
@@ -32,7 +32,37 @@
 `calc` 플레이스홀더로 적었습니다. 그래서 해상도나 GUI 배율이 달라도
 사이드바·버튼·배지의 비율이 그대로 유지됩니다.
 
-- 사이드바: 폭 `guiheight/1080*454`, 높이는 `%guiheight%` (화면 전체)
+### ⚠ calc 안의 중첩 플레이스홀더는 이스케이프하지 말 것
+
+FancyMenu 는 `advanced_posx` 같은 값을 `PlaceholderValueParser` 로 **이스케이프 없이 그대로**
+읽고, `PlaceholderScanner` 는 `{"placeholder":` 라는 글자열을 찾습니다. 그래서 파일에 적힌
+값은 실제 모드가 저장하는 아래 형태여야 합니다.
+
+```
+advanced_width = {"placeholder":"calc","values":{"expression":"{"placeholder":"guiheight"}/1080*474","decimal":"false"}}
+```
+
+`\"placeholder\"` 처럼 한 번 더 JSON 이스케이프하면 안쪽 `guiheight` 를 인식하지 못해
+calc 가 실패하고, 그 속성은 기본값(`Integer.MIN_VALUE`)으로 남아 요소가 화면 밖으로 밀립니다.
+**증상: 배경과 바닐라 버튼 숨김만 적용되고 사이드바·배지·커스텀 버튼이 하나도 안 보임.**
+
+레이아웃을 다시 만들 때는 아래 도구를 씁니다 (`tools/fancymenu/`).
+
+| 도구 | 하는 일 |
+| --- | --- |
+| `gen_layout.py` | `pack/config/fancymenu/customization/raks_create_main_menu.txt` 생성 |
+| `fm_sim.py` | FancyMenu 3.11.2 파서·플레이스홀더 규칙 재현 — 요소 좌표가 `-2147483648` 인지 확인 |
+| `check_layout.py` | 자산·버튼 액션·숨김 위젯·해상도별 배치 자체 점검 (`모든 검사 통과` 나와야 함) |
+| `make_sidebar.py` | `sidebar_bronze.png` 재생성 (글꼴은 `tools/fancymenu/fonts/` 또는 워크스페이스 경로) |
+| `preview_final.py` | 실제 레이아웃 파일과 텍스처로 미리보기 렌더 |
+
+```
+python3 tools/fancymenu/gen_layout.py
+python3 tools/fancymenu/check_layout.py
+python3 tools/fancymenu/preview_final.py
+```
+
+- 사이드바: 폭 `guiheight/1080*474`(패널 430 + 오른쪽 그림자), 높이는 `%guiheight%` (화면 전체)
 - 버튼: `x = guiheight/1080*34`, `폭 = guiheight/1080*362`, `높이 = guiheight/1080*72`
   - y = `384`, `478`, `572` (디자인 좌표, 22px 간격)
 - 배지: `x = guiwidth - guiheight/1080*468`, `y = guiheight/1080*52`
@@ -42,6 +72,10 @@
 싱글플레이·멀티플레이·설정·게임 종료·모드(NeoForge) 버튼, 언어·접근성·Realms 버튼,
 Minecraft 로고·스플래시·브랜딩·Realms 알림 아이콘을 `is_hidden = true` 로 숨깁니다.
 저작권 표기는 그대로 둡니다.
+
+Create 모드의 고글 아이콘 버튼은 FancyMenu 가 위젯 식별자를 알 수 없어 숨기지 못합니다.
+없애려면 Create 클라이언트 설정의 `mainMenuConfigButtonRow = 0` 을 쓰거나,
+인게임 FancyMenu 편집기에서 해당 버튼을 숨긴 뒤 저장된 식별자를 레이아웃에 넣으면 됩니다.
 
 ## 필요한 모드
 
