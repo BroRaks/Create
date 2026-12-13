@@ -104,7 +104,7 @@ element {
 
 element {
   button_element_executable_block_identifier = block-raks-btn-start-1765545600000
-  [executable_action_instance:action-raks-btn-start-1765545600000][action_type:joinserver] = 182.211.20.81:25565
+  [executable_action_instance:action-raks-btn-start-1765545600000][action_type:joinserver] = 182.211.20.81
   [executable_block:block-raks-btn-start-1765545600000][type:generic] = [executables:action-raks-btn-start-1765545600000;]
   backgroundnormal = [source:local]/config/fancymenu/assets/raks/btn_start_normal.png
   backgroundhovered = [source:local]/config/fancymenu/assets/raks/btn_start_hover.png

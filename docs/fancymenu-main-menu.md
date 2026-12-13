@@ -19,7 +19,7 @@
 
 | 버튼 | FancyMenu 액션 | 값 |
 | --- | --- | --- |
-| 게임 시작 | `joinserver` | `182.211.20.81:25565` |
+| 게임 시작 | `joinserver` | `182.211.20.81` |
 | 설정 | `opengui` | `options_screen` |
 | 게임 종료 | `quitgame` | (없음) |
 

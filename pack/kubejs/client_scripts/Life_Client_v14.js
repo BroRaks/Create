@@ -833,23 +833,40 @@
 
   var jeiChipClick = function () { jeiToggle() }
 
-  // 창 아래 띠 오른쪽에 붙는 작은 단추의 자리 — 그리기와 클릭이 같은 값을 쓴다
-  function jeiChipRect(font, f) {
+  // 화면 오른쪽 아래(JEI 검색창 바로 위)에 뜨는 작은 단추의 자리 — 그리기와 클릭이 같은 값을 쓴다
+  //   · 인벤토리 창(노트북) 아래 띠에 걸치면 창 테두리 장식과 겹쳐서 잘 안 눌렸다 (v14.1)
+  //   · sw/sh 는 화면 크기(GUI 좌표). 없으면 창 오른쪽 아래로 물러난다.
+  function jeiChipRect(font, f, sw, sh) {
     if (!jeiInternal()) return null
     var on = jeiOverlayOn()
     var w = font.width(on ? 'JEI 접기' : 'JEI 열기') + 14
+    var h = 12
+    var W = Number(sw) || 0
+    var H = Number(sh) || 0
+    var x
+    var y
+    if (W > 0 && H > 0) {
+      x = Math.round(W - w - 6)
+      y = Math.round(H - 42)
+      if (x < 2) x = 2
+      if (y < 2) y = 2
+      if (x + w > W - 2) x = Math.max(2, W - 2 - w)
+    } else {
+      x = Math.round(f.x + f.w - INV_SIDE - 2 - w)
+      y = Math.round(f.y + f.h - INV_BOT + 1)
+    }
     return {
       w: w,
-      h: 12,
-      x: Math.round(f.x + f.w - INV_SIDE - 2 - w),
-      y: Math.round(f.y + f.h - INV_BOT + 1),
+      h: h,
+      x: x,
+      y: y,
       on: on
     }
   }
 
-  // 창 아래 띠 오른쪽에 붙는 작은 단추 — JEI 가 없으면 그리지 않는다
-  function drawJeiChip(g, font, f, mx, my, areas) {
-    var rc = jeiChipRect(font, f)
+  // 화면 오른쪽 아래에 뜨는 작은 단추 — JEI 가 없으면 그리지 않는다
+  function drawJeiChip(g, font, f, mx, my, areas, sw, sh) {
+    var rc = jeiChipRect(font, f, sw, sh)
     if (!rc) return
     var label = rc.on ? 'JEI 접기' : 'JEI 열기'
     var hov = hit(mx, my, rc.x, rc.y, rc.w, rc.h)
@@ -1575,7 +1592,7 @@
 
     // 바닐라 판 위의 작은 이름표 (슬롯은 건드리지 않는다)
     //   '제작' 글씨는 바닐라가 제자리(왼쪽 위)에 그린다 — 우리가 또 그리면 두 번 찍혀 뭉개진다.
-    drawJeiChip(g, font, f, mx, my, areas)
+    drawJeiChip(g, font, f, mx, my, areas, geo.sw, geo.sh)
 
     var dock = invDockX(f, geo)
     var dy = f.y + 8
@@ -1664,7 +1681,7 @@
         }
       }
     }
-    var chip = jeiChipRect(mc.font, f)
+    var chip = jeiChipRect(mc.font, f, geo.sw, geo.sh)
     if (chip) out.push({ x: chip.x, y: chip.y, w: chip.w, h: chip.h, fn: jeiChipClick })
     return out
   }
