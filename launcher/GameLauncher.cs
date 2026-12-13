@@ -53,6 +53,10 @@ public static class GameLauncher
 
         var gameDir = GameFiles.EnsureGameFolder();
         log("게임 폴더: " + gameDir);
+
+        // 타이틀 화면의 Create 고글(설정) 버튼은 이 팩에서 쓰지 않는다.
+        // create-client.toml 의 mainMenuConfigButtonRow 한 줄만 0 으로 맞추고, 실패해도 실행은 계속한다.
+        CreateClientConfig.EnsureMainMenuButtonHidden(gameDir, log);
         log(loaderType == "vanilla"
             ? $"마인크래프트 {mcVersion} (모드 로더 없음)"
             : $"마인크래프트 {mcVersion} / {loaderType} {loaderVersion}");

@@ -9,7 +9,7 @@
 | --- | --- |
 | `pack/config/fancymenu/customization/raks_create_main_menu.txt` | 타이틀 화면 레이아웃 (`identifier = title_screen`) |
 | `pack/config/fancymenu/assets/raks/bg_train_village.png` | 배경 1920×1080 (화면에 꽉 차게 늘어남) |
-| `pack/config/fancymenu/assets/raks/sidebar_bronze.png` | 사이드바 948×2160 (반투명 다크 브론즈 유리 패널 + 금장 기어 엠블럼 헤더·MENU·구분선·푸터) |
+| `pack/config/fancymenu/assets/raks/sidebar_bronze.png` | 사이드바 948×2160 (반투명 다크 브론즈 유리 패널 + 금박 세리프 타이틀 헤더·MENU·구분선·푸터) |
 | `pack/config/fancymenu/assets/raks/btn_start_{normal,hover}.png` | `게임 시작` 금장 버튼 |
 | `pack/config/fancymenu/assets/raks/btn_settings_{normal,hover}.png` | `설정` |
 | `pack/config/fancymenu/assets/raks/btn_quit_{normal,hover}.png` | `게임 종료` |
@@ -53,7 +53,8 @@ calc 가 실패하고, 그 속성은 기본값(`Integer.MIN_VALUE`)으로 남아
 | `gen_layout.py` | `pack/config/fancymenu/customization/raks_create_main_menu.txt` 생성 |
 | `fm_sim.py` | FancyMenu 3.11.2 파서·플레이스홀더 규칙 재현 — 요소 좌표가 `-2147483648` 인지 확인 |
 | `check_layout.py` | 자산·버튼 액션·숨김 위젯·해상도별 배치 자체 점검 (`모든 검사 통과` 나와야 함) |
-| `make_sidebar.py` | `sidebar_bronze.png` 재생성 (글꼴은 `tools/fancymenu/fonts/` 또는 워크스페이스 경로) |
+| `make_sidebar_v3.py` | `sidebar_bronze.png` 재생성 — 지금 쓰는 헤더 (Cinzel Decorative · Cinzel, OFL) |
+| `make_sidebar.py` | 예전 v2 헤더 (기어 엠블럼) — 기록용 |
 | `preview_final.py` | 실제 레이아웃 파일과 텍스처로 미리보기 렌더 |
 
 ```
@@ -73,9 +74,11 @@ python3 tools/fancymenu/preview_final.py
 Minecraft 로고·스플래시·브랜딩·Realms 알림 아이콘을 `is_hidden = true` 로 숨깁니다.
 저작권 표기는 그대로 둡니다.
 
-Create 모드의 고글 아이콘 버튼은 FancyMenu 가 위젯 식별자를 알 수 없어 숨기지 못합니다.
-없애려면 Create 클라이언트 설정의 `mainMenuConfigButtonRow = 0` 을 쓰거나,
-인게임 FancyMenu 편집기에서 해당 버튼을 숨긴 뒤 저장된 식별자를 레이아웃에 넣으면 됩니다.
+Create 모드의 고글(설정) 버튼은 FancyMenu 위젯 식별자가 없어 레이아웃으로는 숨길 수 없습니다.
+그래서 런처가 게임을 실행하기 직전에 Create 클라이언트 설정의 키 하나만 0 으로 맞춥니다
+(`launcher/CreateClientConfig.cs` → `config/create-client.toml` 의 `[client] mainMenuConfigButtonRow`).
+Create 6.x 기본값은 2 이고, 0 이면 타이틀 화면에 버튼을 아예 만들지 않습니다.
+다른 Create 설정(툴팁·오버레이 색·소리 등)과 주석은 건드리지 않습니다.
 
 ## 필요한 모드
 
