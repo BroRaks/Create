@@ -1077,6 +1077,9 @@ public sealed class MainForm : Form
     private bool NeedsPatch()
     {
         if (_manifest == null) return false;
+        // 1.4.29: 기본 options.txt 를 아직 새로 설치하지 않았으면(팩 버전이 이미 같아도)
+        // 한 번은 패치 흐름을 돌려 지우고 다시 받게 한다.
+        if (_settings.NeedsOptionsReset) return true;
         var state = LocalState.TryLoad(GameFiles.GameDir);
         return string.IsNullOrWhiteSpace(state?.Version) ||
                !string.Equals(state!.Version, _manifest.Version, StringComparison.OrdinalIgnoreCase);
