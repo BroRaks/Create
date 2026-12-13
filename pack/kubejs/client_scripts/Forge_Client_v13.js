@@ -1,12 +1,20 @@
-// kubejs/client_scripts/Forge_Client_v12.js
+// kubejs/client_scripts/Forge_Client_v13.js
 // ⚙ 모루 강화 & 마력 각인 — 스팀펑크 3D 화면(클라이언트) · 시안 2 「코어 융합로」
 //
-// 필요 파일 (v12 세트로 같이 넣어 주세요)
-//   kubejs/startup_scripts/Forge_Shared_v3.js    (v3 그대로 — 바뀜 없음)
-//   kubejs/server_scripts/Forge_Server_v6.js     (v6 그대로 — 바뀜 없음)
-//   kubejs/client_scripts/Forge_Client_v12.js    ← 이 파일
-//   kubejs/assets/kubejs/textures/gui/forge_v12/*.png  ← 전용 스팀펑크 3D 텍스처 18장
-//   (구버전 Forge_Client_v11.js 는 지워 주세요. 같이 있으면 이벤트가 두 번 걸립니다)
+// 필요 파일 (v13 세트로 같이 넣어 주세요)
+//   kubejs/startup_scripts/Forge_Shared_v4.js    (공통 표 · 재료 아이템 등록)
+//   kubejs/server_scripts/Forge_Server_v7.js     (서버)
+//   kubejs/client_scripts/Forge_Client_v13.js    ← 이 파일
+//   kubejs/assets/kubejs/...                     (GUI 텍스처 · 재료 아이템 텍스처/모델/한글 이름)
+//   (구버전 Forge_Shared_v3.js · Forge_Server_v6.js · Forge_Client_v12.js 는 지워 주세요)
+//
+// ── v13 (2026-12-13) ─────────────────────────────────────────────
+//  1) 재료·골드가 모자라면 강화 버튼을 눌러도 단조 스테이지로 넘어가지 않고
+//     모자란 수량을 그대로 알려 줍니다 (서버도 한 번 더 검사).
+//  2) 결과를 서버의 outcome 필드로 받습니다 — 예전처럼 문구에서 '파괴' 글자를 찾아
+//     추측하지 않으므로, 거절 안내가 파괴 연출로 둔갑하지 않습니다.
+//  3) 촉매(방지석·하락권·보석)를 다 쓰면 스위치가 자동으로 꺼집니다.
+//  4) OP 관리자 무료 모드일 때 화면 위에 「관리자 무료」 배지를 띄우고 재료 칸을 '무료' 로 표시합니다.
 //
 // ── v12: 시안 2 (대형 코어 융합로 + 하단 콘솔형) 구현 ──────────────
 //  1) 창 전체를 스팀펑크 3D 로 다시 그렸습니다 — 짙은 호두나무 판 + 황동 이중 테두리
@@ -572,12 +580,23 @@
   // ══════════════════════════════════════════════════════════════
   // 서버 문구 → 결과 종류
   // ══════════════════════════════════════════════════════════════
+  // 서버 결과 이름 → 화면 결과 이름 (서버는 유지를 'stay' 로 보낸다)
+  function clientOutcome(v) {
+    var s = String(v === undefined || v === null ? '' : v)
+    if (s === 'stay') return 'keep'
+    if (s === 'max') return 'success'
+    return s
+  }
+
   function outcomeOfMsg(msg) {
     var m = String(msg === undefined || msg === null ? '' : msg)
-    if (m.indexOf('파괴') >= 0) return 'destroy'
+    // v13: 결과는 서버의 outcome 필드로 받는다. 이 함수는 그 필드가 없을 때만 쓰는
+    //      보조 수단이라, '파괴 방지석이 없습니다' 같은 거절 문구를 파괴로 오인하지 않게
+    //      결과 문구만 정확히 찾는다.
+    if (m.indexOf('장비가 파괴되었습니다') >= 0) return 'destroy'
     if (m.indexOf('단계 하락') >= 0) return 'down'
     if (m.indexOf('강화 성공') >= 0) return 'success'
-    if (m.indexOf('유지') >= 0) return 'keep'
+    if (m.indexOf('유지') >= 0 && m.indexOf('부족') < 0 && m.indexOf('없습니다') < 0) return 'keep'
     return ''
   }
 
@@ -827,12 +846,16 @@
     var patch = sg.pending
     sg.pending = null
     if (patch) applyPatchNow(state, patch)
-    var out = outcomeOfMsg(state.msg)
+    // v13: 서버가 보낸 결과 필드가 우선. 없을 때만 문구로 판단한다.
+    var out = String(state.lastOutcome || '')
+    if (!out) out = outcomeOfMsg(state.msg)
     var from = sg.animFrom || 0
+    if (state.lastFrom >= 0) from = state.lastFrom
     var it = sg.item
     var found = it ? findItem(state, it.key) : null
     var to = from
     if (found) to = found.enh || 0
+    if (state.lastTo >= 0) to = state.lastTo
     if (out === 'success' && (to <= from || !found)) to = Math.min(F.MAX_ENH, from + 1)
     else if (out === 'down' && !found) to = Math.max(0, from - 1)
     else if (out === 'keep' && !found) to = from
@@ -1603,6 +1626,23 @@
     return w
   }
 
+  // 관리자 무료 모드 배지 — 창 왼쪽 위
+  function drawAdminBadge(g, font, L, st, t) {
+    if (!st || !st.freeMode) return
+    var label = '관리자 무료'
+    var w = strW(font, label) + 12
+    var x = L.x + 7
+    var y = L.y + 8
+    var h = 12
+    var pulse = 0.5 + 0.5 * Math.sin((t || 0) * 0.006)
+    fillRect(g, x + 1, y + 1, w, h, (0x66000000 | 0))
+    vgrad(g, x, y, w, h, (0xFF5A1E14 | 0), (0xFF2A0C08 | 0))
+    box(g, x, y, w, h, (0xFFFF9A6A | 0))
+    fillRect(g, x + 1, y + 1, w - 2, 1, argb(90 + Math.round(60 * pulse), 0xFFD3A0))
+    fillRect(g, x + 4, y + 4, 3, 3, (0xFFFFE08A | 0))
+    drawStr(g, font, label, x + 9, y + 2, (0xFFFFE9A8 | 0), true)
+  }
+
   function drawClose(g, font, x, y, hovered) {
     if (hovered) {
       vgrad(g, x, y, 16, 16, T.redHi, T.redDk)
@@ -1719,7 +1759,7 @@
   }
 
   // 촉매 스위치 — [아이콘][이름][개수] (ON/OFF 알약)
-  function drawSwitchRow(g, font, x, y, w, h, itemId, label, count, on, enabled, hovered) {
+  function drawSwitchRow(g, font, x, y, w, h, itemId, label, count, on, enabled, hovered, freeMode) {
     var narrow = w < 72
     var sw = narrow ? 20 : Math.min(24, Math.round(w * 0.30))
     var sy = y + Math.round((h - 8) / 2)
@@ -1727,13 +1767,23 @@
     var nameX = x + 18
     if (narrow) { nameX = x + 1 } else { drawItem(g, itemId, x + 1, y + Math.round((h - 16) / 2)) }
     var nameW = w - (nameX - x) - sw - 7
+    var cnt = String(count)
+    var cntW = (cnt.length >= 2) ? (strW(font, cnt) + 2) : 0
+    if (!freeMode && cntW > 0 && nameW > cntW) nameW -= cntW
     var shown = label
     if (strW(font, shown) > nameW) {
       var short2 = String(label).substring(0, 2)
       shown = (strW(font, short2) <= nameW) ? short2 : fitText(font, label, nameW)
     }
-    drawStr(g, font, shown, nameX, y + Math.round((h - 8) / 2), enabled ? (on ? T.gold : T.txt) : T.txtFaint, true)
-    var cnt = String(count)
+    drawStr(g, font, shown, nameX, y + Math.round((h - 8) / 2), freeMode ? T.gold : (enabled ? (on ? T.gold : T.txt) : T.txtFaint), true)
+    if (freeMode) {
+      // 관리자 무료 모드 — 개수 대신 스위치 자리에 「무료」 표
+      fillRect(g, sx - 2, sy - 4, sw + 4, 13, (0xFF14301E | 0))
+      box(g, sx - 2, sy - 4, sw + 4, 13, (0xFF4FC98A | 0))
+      drawCenterStr(g, font, '무료', sx + Math.round(sw / 2), sy - 2, (0xFF9BE3B4 | 0), true)
+      if (hovered && enabled) box(g, x, y, w, h, argb(90, 0xFFFFFF))
+      return
+    }
     drawRightStr(g, font, cnt, sx - 2, y + Math.round((h - 8) / 2), count > 0 ? (on ? (0xFF9BE3B4 | 0) : T.brassHi) : T.red, true)
     if (blitTex(g, on ? 'switchOn' : 'switchOff', sx, sy - 2, sw, 12)) {
       if (!enabled) fillRect(g, sx, sy - 2, sw, 12, argb(130, 0x000000))
@@ -2273,16 +2323,17 @@
     // 3) 재료 — 원 / 강화석
     var mx0 = tx + (tw + 2) * 4 + 4
     drawInset(g, mx0, G0.y0, G0.matsW, G0.ch)
+    var adminFree = !!state.freeMode
     var haveGold = Math.floor(state.goldTotal || 0)
-    var haveStone = state.stones + Math.floor(state.stoneSub / F.SUB_STONE_N)
+    var haveStone = stoneTotal(state)
     var rowY = G0.y0 + Math.round(G0.ch / 2) - 12
     drawMoneyIcon(g, mx0 + 2, rowY, 14)
-    var gt = fmtMoney(haveGold) + ' / ' + fmtMoney(cost.gold)
-    if (strW(font, gt) > G0.matsW - 18) gt = fmtMoney(cost.gold) + '원'
-    drawStr(g, font, gt, mx0 + 16, rowY + 3, haveGold >= cost.gold ? T.green : T.red, true)
+    var gt = adminFree ? '무료' : (fmtMoney(haveGold) + ' / ' + fmtMoney(cost.gold))
+    if (!adminFree && strW(font, gt) > G0.matsW - 18) gt = fmtMoney(cost.gold) + '원'
+    drawStr(g, font, gt, mx0 + 16, rowY + 3, adminFree ? (0xFF9BE3B4 | 0) : (haveGold >= cost.gold ? T.green : T.red), true)
     drawItem(g, F.ITEM_STONE, mx0 + 2, rowY + 16)
-    var stTxt = haveStone + ' / ' + cost.stones
-    drawStr(g, font, stTxt, mx0 + 16, rowY + 19, haveStone >= cost.stones ? T.green : T.red, true)
+    var stTxt = adminFree ? '무료' : (haveStone + ' / ' + cost.stones)
+    drawStr(g, font, stTxt, mx0 + 16, rowY + 19, adminFree ? (0xFF9BE3B4 | 0) : (haveStone >= cost.stones ? T.green : T.red), true)
 
     // 4) 쐬트 3종
     var cx0 = mx0 + G0.matsW + 4
@@ -2296,7 +2347,7 @@
     for (var i = 0; i < rows.length; i++) {
       var ry = G0.y0 + i * rowH
       var hov = hit(mx, my, cx0, ry, G0.catW, rowH)
-      drawSwitchRow(g, font, cx0, ry, G0.catW, rowH, rows[i].id, rows[i].label, rows[i].n, rows[i].on, rows[i].en, hov)
+      drawSwitchRow(g, font, cx0, ry, G0.catW, rowH, rows[i].id, rows[i].label, rows[i].n, rows[i].on, rows[i].en, hov, adminFree)
       if (pushClick) pushClick(cx0, ry, G0.catW, rowH, rows[i].en ? rows[i].act : 'none')
     }
 
@@ -2343,15 +2394,16 @@
     var seal = S.sealById(state.selSeal)
     var needC = seal ? seal.crystals : 0
     var needX = seal ? seal.xp : 0
-    var haveC = state.crystals + Math.floor(state.crystalSub / F.SUB_CRYSTAL_N)
+    var adminFree = !!state.freeMode
+    var haveC = crystalTotal(state)
     var haveX = Math.floor(state.xp || 0)
     var col = G0.x0 + 4
     drawItem(g, F.ITEM_CRYSTAL, col, G0.y0 + 6)
     drawStr(g, font, '마력 결정', col + 18, G0.y0 + 3, T.txtDim, true)
-    drawStr(g, font, haveC + ' / ' + needC, col + 18, G0.y0 + 13, haveC >= needC ? T.green : T.red, true)
+    drawStr(g, font, adminFree ? '무료' : (haveC + ' / ' + needC), col + 18, G0.y0 + 13, adminFree ? (0xFF9BE3B4 | 0) : (haveC >= needC ? T.green : T.red), true)
     drawItem(g, 'minecraft:experience_bottle', col + 84, G0.y0 + 6)
     drawStr(g, font, '경험치', col + 102, G0.y0 + 3, T.txtDim, true)
-    drawStr(g, font, haveX + ' / ' + needX, col + 102, G0.y0 + 13, haveX >= needX ? T.green : T.red, true)
+    drawStr(g, font, adminFree ? '무료' : (haveX + ' / ' + needX), col + 102, G0.y0 + 13, adminFree ? (0xFF9BE3B4 | 0) : (haveX >= needX ? T.green : T.red), true)
     drawStr(g, font, seal ? fitText(font, '선택: ' + seal.name, G0.cw - G0.levW - 200) : '오른쪽에서 각인을 고르세요', col + 168, G0.y0 + 8, seal ? T.gold : T.txtFaint, true)
     var can = !!item && !item.lock && !!seal && !animBusy(state)
     drawLeverSlot(g, font, c, G0, '각인하기', can, 'cyan', mx, my, pushClick, 'sealApply')
@@ -2403,6 +2455,10 @@
       goldTotal: nbtNum(d, 'goldTotal', 0),
       xp: nbtNum(d, 'xp', 0),
       hasBlock: nbtBool(d, 'hasBlock'),
+      freeMode: nbtBool(d, 'freeAdmin'),
+      lastOutcome: nbtStr(d, 'outcome'),
+      lastFrom: nbtNum(d, 'from', -1),
+      lastTo: nbtNum(d, 'to', -1),
       selKey: '',
       selSeal: '',
       selSlot: 0,
@@ -2462,9 +2518,63 @@
     st.goldTotal = patch.goldTotal
     st.xp = patch.xp
     st.hasBlock = patch.hasBlock
+    st.freeMode = !!patch.freeMode
+    st.lastOutcome = clientOutcome(patch.lastOutcome)
+    st.lastFrom = (patch.lastFrom === undefined || patch.lastFrom === null) ? -1 : patch.lastFrom
+    st.lastTo = (patch.lastTo === undefined || patch.lastTo === null) ? -1 : patch.lastTo
     st.msg = patch.msg
     st.confirm = false
     ensureSelection(st)
+    normalizeToggles(st)
+  }
+
+  // ── 재료 계산 헬퍼 (서버와 같은 규칙) ──────────────────────────
+  function stoneTotal(st) {
+    return Number(st.stones || 0) + Math.floor(Number(st.stoneSub || 0) / F.SUB_STONE_N)
+  }
+
+  function crystalTotal(st) {
+    return Number(st.crystals || 0) + Math.floor(Number(st.crystalSub || 0) / F.SUB_CRYSTAL_N)
+  }
+
+  // 강화 한 번에 모자란 것들 (없으면 빈 배열)
+  function enhanceLack(st, sel) {
+    var lack = []
+    if (!st) return lack
+    var lv = sel ? (sel.enh || 0) : 0
+    var cost = S.costOf(lv)
+    if (Number(st.goldTotal || 0) < cost.gold) {
+      lack.push('원 ' + fmtMoney(cost.gold - Math.floor(Number(st.goldTotal || 0))) + ' 부족')
+    }
+    if (stoneTotal(st) < cost.stones) {
+      lack.push('강화석 ' + (cost.stones - stoneTotal(st)) + '개 부족')
+    }
+    return lack
+  }
+
+  // 각인 한 번에 모자란 것들
+  function sealLack(st, seal) {
+    var lack = []
+    if (!st || !seal) return lack
+    if (crystalTotal(st) < seal.crystals) lack.push('마력 결정 ' + (seal.crystals - crystalTotal(st)) + '개 부족')
+    if (Math.floor(Number(st.xp || 0)) < seal.xp) lack.push('경험치 ' + (seal.xp - Math.floor(Number(st.xp || 0))) + '레벨 부족')
+    return lack
+  }
+
+  // 다 쓴 촉매·필요 없는 촉매 스위치는 자동으로 끈다 (관리자 무료 모드는 수량 없이도 켜 둘 수 있다)
+  function normalizeToggles(st) {
+    if (!st || st.freeMode) {
+      if (st) {
+        var selF = findItem(st, st.selKey)
+        if (!canDownRow(selF ? (selF.enh || 0) : 0)) st.downProtectOn = false
+      }
+      return
+    }
+    if (Number(st.protect || 0) < 1) st.protectOn = false
+    if (Number(st.downProtect || 0) < 1) st.downProtectOn = false
+    if (Number(st.luck || 0) < 1) st.luckOn = false
+    var sel = findItem(st, st.selKey)
+    if (!canDownRow(sel ? (sel.enh || 0) : 0)) st.downProtectOn = false
   }
 
   // ══════════════════════════════════════════════════════════════
@@ -2498,7 +2608,7 @@
       }
       if (action === 'protect') {
         if (animBusy(st)) return
-        if (st.protect < 1) { st.msg = '파괴 방지석이 없습니다.'; return }
+        if (!st.freeMode && st.protect < 1) { st.msg = '파괴 방지석이 없습니다.'; return }
         st.protectOn = !st.protectOn
         st.confirm = false
         st.msg = st.protectOn ? ('파괴 방지석 사용 — 파괴 0% (남은 ' + st.protect + '개)') : '파괴 방지석을 껐습니다.'
@@ -2506,7 +2616,7 @@
       }
       if (action === 'luck') {
         if (animBusy(st)) return
-        if (st.luck < 1) { st.msg = '성공률 보석이 없습니다.'; return }
+        if (!st.freeMode && st.luck < 1) { st.msg = '성공률 보석이 없습니다.'; return }
         st.luckOn = !st.luckOn
         st.confirm = false
         st.msg = st.luckOn ? ('성공률 보석 사용 — 성공 +' + F.LUCK_BONUS + '%p (남은 ' + st.luck + '개)') : '성공률 보석을 껐습니다.'
@@ -2519,7 +2629,7 @@
           st.msg = '이 단계(+0~+4)는 하락이 없어 하락 방지권이 필요 없습니다.'
           return
         }
-        if (st.downProtect < 1) { st.msg = '하락 방지권이 없습니다.'; return }
+        if (!st.freeMode && st.downProtect < 1) { st.msg = '하락 방지권이 없습니다.'; return }
         st.downProtectOn = !st.downProtectOn
         st.confirm = false
         st.msg = st.downProtectOn ? ('하락 방지권 사용 — 하락 0% (남은 ' + st.downProtect + '개)') : '하락 방지권을 껐습니다.'
@@ -2530,6 +2640,19 @@
         if (!sel || animBusy(st)) return
         if (sel.lock) { st.msg = '잠긴 장비입니다. 잠금 탭에서 먼저 풀어 주세요.'; return }
         if ((sel.enh || 0) >= F.MAX_ENH) { st.msg = '이미 최고 단계입니다.'; return }
+        // v13: 재료·골드가 모자라면 단조 스테이지로 넘어가지 않는다 (관리자 무료 모드는 통과)
+        normalizeToggles(st)
+        if (!st.freeMode) {
+          var lack = enhanceLack(st, sel)
+          if (lack.length > 0) {
+            st.confirm = false
+            st.msg = '재료가 부족합니다 — ' + lack.join(' · ')
+            return
+          }
+          if (st.protectOn && Number(st.protect || 0) < 1) { st.msg = '파괴 방지석이 없습니다.'; return }
+          if (st.luckOn && Number(st.luck || 0) < 1) { st.msg = '성공률 보석이 없습니다.'; return }
+          if (st.downProtectOn && Number(st.downProtect || 0) < 1) { st.msg = '하락 방지권이 없습니다.'; return }
+        }
         var o = S.odds(sel.enh, st.protectOn, st.luckOn, st.downProtectOn)
         if (o.destroy > 0 && !st.protectOn && !st.confirm) {
           st.confirm = true
@@ -2559,6 +2682,14 @@
       if (action === 'sealApply') {
         if (!sel || !st.selSeal || animBusy(st)) return
         if (sel.lock) { st.msg = '잠긴 장비입니다. 잠금 탭에서 먼저 풀어 주세요.'; return }
+        var sealNow = S.sealById(st.selSeal)
+        if (!st.freeMode) {
+          var lackS = sealLack(st, sealNow)
+          if (lackS.length > 0) {
+            st.msg = '재료가 부족합니다 — ' + lackS.join(' · ')
+            return
+          }
+        }
         st.flash = { t0: nowMs(), seal: st.selSeal, slot: st.selSlot }
         playSfxSet('seal')
         var okSeal = true
@@ -2615,6 +2746,7 @@
         var w2 = strW(font, stoneTxt) + 21
         drawChip(g, font, right - w1, chipY, null, moneyTxt, (0xFFF3D98A | 0), true)
         drawChip(g, font, right - w1 - 3 - w2, chipY, F.ITEM_STONE, stoneTxt, T.txt)
+        drawAdminBadge(g, font, L, st, now)
         var closeHov = hit(mx, my, closeX, closeY, 16, 16)
         drawClose(g, font, closeX, closeY, closeHov)
         clicks.push({ x: closeX, y: closeY, w: 16, h: 16, action: 'close' })
@@ -2738,6 +2870,19 @@
     if (patch.mode === 'enchant') st.tab = 'magic'
     applyPatchNow(st, patch)
   }
+
+  // /강화 관리 무료 — 열려 있는 창에만 무료 모드 상태를 반영한다 (창을 강제로 열지 않음)
+  NetworkEvents.dataReceived('forge:admin_state', event => safe('admin_state', () => {
+    var v = nbtBool(event.data, 'freeAdmin')
+    var st = null
+    if (activeForge && mc.screen === activeForge) {
+      try { st = activeForge.__forgeState } catch (e0) { st = null }
+    }
+    if (!st) return
+    st.freeMode = !!v
+    normalizeToggles(st)
+    st.msg = v ? '관리자 무료 모드 ON — 재료·골드 없이 강화합니다.' : '관리자 무료 모드 OFF'
+  }))
 
   // ── 아이템 툴팁: 강화 수치 + 각인 목록 ─────────────────────────
   function compsOfStack(st) {

@@ -1,12 +1,25 @@
-// kubejs/server_scripts/Forge_Server_v4.js
+// kubejs/server_scripts/Forge_Server_v7.js
 // ⚒ 모루 강화 & 마법부여대 마력 각인 — 서버
 //
-// 필요 파일
-//   kubejs/startup_scripts/Forge_Shared_v3.js   (공통 표·아이템 등록 — v3 그대로)
-//   kubejs/client_scripts/Forge_Client_v4.js    (화면)
-//   kubejs/assets/...                            (Forge_GUI_Textures.zip 안의 assets 폴더)
-//   이전 Forge_Server_v3.js · Forge_Client_v3.js 는 지워 주세요 (같이 있으면 이벤트가 두 번 걸리고
-//   v3 가 Shift+우클릭을 바닐라로 넘겨 바닐라 모루가 열립니다)
+// 필요 파일 (v13 세트)
+//   kubejs/startup_scripts/Forge_Shared_v4.js   (공통 표·재료 아이템 등록)
+//   kubejs/client_scripts/Forge_Client_v13.js   (화면)
+//   kubejs/assets/kubejs/...                     (재료 아이템 텍스처·모델·한글 이름)
+//   이전 Forge_Server_v6.js · Forge_Client_v12.js · Forge_Shared_v3.js 는 지워 주세요
+//   (같이 있으면 이벤트가 두 번 걸립니다)
+//
+// ── v7 (2026-12-13) ──────────────────────────────────────────────
+//  1) 재료·골드가 모자라면 강화를 거절하고, 부족한 수량을 그대로 알려 줍니다
+//     (클라이언트도 단조 스테이지에 들어가기 전에 같은 검사를 합니다)
+//  2) 파괴 판정은 확률이 0 보다 클 때만 나옵니다 (Forge_Shared_v4 의 하한 가드)
+//     결과를 'outcome' 필드로 명시해서 화면이 문구를 읽어 추측하지 않게 했습니다
+//  3) 파괴되면 슬롯을 확실히 비우고 setChanged + 컨테이너 동기화까지 합니다
+//  4) /강화재료 삭제 → /강화 관리 (OP 전용)
+//        /강화 관리                 상태 보기
+//        /강화 관리 무료 [on|off]   관리자 무료 강화 모드 토글
+//        /강화 관리 지급            테스트 재료 묶음(본인)
+//        /강화 관리 지급 <플레이어> <종류> <수량>
+//        /강화 관리 초기화          손에 든 장비 강화·각인 초기화
 //
 // ── 이 파일이 하는 일 ─────────────────────────────────────────────
 //  1) 모루(anvil/chipped/damaged) 우클릭 → 커스텀 강화 UI (Shift+우클릭도 같은 창)
@@ -20,7 +33,7 @@
 //     · 흡혈·보스 추가피해·출혈·번개 → EntityEvents.hurt
 //     · 3×3 채굴·자동 제련·자동 재파종·자석 흡입 → BlockEvents.broken / PlayerEvents.tick
 //     · 낙하 피해 경감 → EntityEvents.hurt (fall)
-//  4) /강화  /강화 지급  /각인  명령어
+//  4) /강화  /강화 관리(무료·지급·초기화)  /각인  명령어
 //  5) 재료 조합법 (강화석·마력 결정·보호 촉매)
 //
 // ── 강화 (메이플 스타포스식) ─────────────────────────────────────
@@ -44,7 +57,7 @@
   }
   var F = S.F
   var INV_SIZE = 41 // 0~35 인벤토리, 36~39 갑옷, 40 왼손
-  var OP_LEVEL = 2  // /강화 · /강화재료 · /각인 명령어는 OP(권한 2) 전용 — 일반 플레이어는 모루/마법부여대 우클릭으로만 이용
+  var OP_LEVEL = 2  // /강화 · /강화 관리 · /각인 명령어는 OP(권한 2) 전용 — 일반 플레이어는 모루/마법부여대 우클릭으로만 이용
 
   function safe(label, fn) {
     try { return fn() } catch (e) { console.error('[Forge] ' + label + ': ' + e) }
@@ -647,7 +660,50 @@
     return 'player'
   }
 
-  function sendForge(player, mode, msg) {
+  // ── OP 관리자 무료 강화 모드 ───────────────────────────────────
+  //   켜면 그 플레이어는 재료·골드·경험치를 쓰지 않고 강화·각인을 합니다.
+  //   (촉매 3종도 보유 수량 없이 켠 대로 적용되고 소모되지 않습니다)
+  var FREE = {}
+
+  function freeOf(player) {
+    if (!player) return false
+    var k = pkey(player)
+    if (FREE[k] === undefined) {
+      var v = false
+      try {
+        var pd = player.persistentData
+        if (pd && typeof pd.getBoolean === 'function') v = !!pd.getBoolean(F.KEY_FREE)
+      } catch (e) { v = false }
+      FREE[k] = v
+    }
+    return !!FREE[k]
+  }
+
+  function setFree(player, on) {
+    if (!player) return false
+    FREE[pkey(player)] = !!on
+    try { player.persistentData.putBoolean(F.KEY_FREE, !!on) } catch (e) {}
+    return !!on
+  }
+
+  // 무료 모드가 바뀌면 열려 있는 강화 창에만 알린다 (창을 강제로 열지 않음)
+  function notifyAdminState(player) {
+    if (!player) return
+    try {
+      player.sendData('forge:admin_state', { freeAdmin: freeOf(player) ? 1 : 0 })
+    } catch (e) {}
+  }
+
+  // 인벤토리 변경을 클라이언트에 확실히 알린다 (파괴·재료 차감 직후)
+  function syncInv(player) {
+    if (!player) return
+    try { player.inventory.setChanged() } catch (e) {}
+    try { player.containerMenu.broadcastChanges() } catch (e1) {}
+    try { player.inventoryMenu.broadcastChanges() } catch (e2) {}
+  }
+
+  // res: { outcome, from, to } — 결과를 문구가 아니라 필드로 보낸다
+  function sendForge(player, mode, msg, res) {
     if (!player) return
     var list = listEquipment(player)
     var xp = 0
@@ -672,6 +728,10 @@
       blockX: lb ? lb.x : 0,
       blockY: lb ? lb.y : 0,
       blockZ: lb ? lb.z : 0,
+      freeAdmin: freeOf(player) ? 1 : 0,
+      outcome: res && res.outcome ? String(res.outcome) : '',
+      from: res && res.from !== undefined && res.from !== null ? Number(res.from) : -1,
+      to: res && res.to !== undefined && res.to !== null ? Number(res.to) : -1,
       msg: String(msg || '')
     }
     player.sendData(mode === 'enchant' ? 'forge:open_enchant' : 'forge:open_anvil', data)
@@ -728,52 +788,62 @@
     var cat = S.categoryOf(state.itemId)
     if (!cat) { sendForge(player, 'anvil', '강화할 수 없는 아이템입니다.'); return }
 
+    var adminFree = freeOf(player)
     var lv = state.enh
     var cost = S.costOf(lv)
     // 단조 미니게임 보너스 — 패킷으로 온 값은 여기서도 0~5 정수로 다시 자른다
     var bonus = S.mgClampBonus ? S.mgClampBonus(minigameBonus) : 0
     // 하락이 안 생기는 구간(+0~+4)에서는 하락 방지권이 아무 일도 하지 않으므로 쓰지 않는다
     var downGuard = !!useDown && S.canDown(lv)
-    var o = S.odds(lv, !!useProtect, !!useLuck, downGuard, bonus)
+    var wantProtect = !!useProtect
+    var wantLuck = !!useLuck
 
-    // 파괴 방지석 / 하락 방지권 / 성공률 보석 보유 확인
-    if (useProtect && countId(player, F.ITEM_PROTECT) < 1) {
-      sendForge(player, 'anvil', '파괴 방지석이 없습니다.')
-      return
-    }
-    if (downGuard && countId(player, F.ITEM_DOWN) < 1) {
-      sendForge(player, 'anvil', '하락 방지권이 없습니다.')
-      return
-    }
-    if (useLuck && countId(player, F.ITEM_LUCK) < 1) {
-      sendForge(player, 'anvil', '성공률 보석이 없습니다.')
-      return
+    // ── 재료·골드 검사 (관리자 무료 모드면 전부 건너뜀) ──
+    var goldPlan = null
+    var stonePlan = null
+    if (!adminFree) {
+      if (wantProtect && countId(player, F.ITEM_PROTECT) < 1) {
+        sendForge(player, 'anvil', '파괴 방지석이 없습니다 — 보유 0개. 끄고 다시 시도해 주세요.')
+        return
+      }
+      if (downGuard && countId(player, F.ITEM_DOWN) < 1) {
+        sendForge(player, 'anvil', '하락 방지권이 없습니다 — 보유 0개. 끄고 다시 시도해 주세요.')
+        return
+      }
+      if (wantLuck && countId(player, F.ITEM_LUCK) < 1) {
+        sendForge(player, 'anvil', '성공률 보석이 없습니다 — 보유 0개. 끄고 다시 시도해 주세요.')
+        return
+      }
+      var gi = goldInfo(player)
+      goldPlan = planGold(player, cost.gold)
+      if (!goldPlan.ok) {
+        sendForge(player, 'anvil', '금액이 부족합니다 — 필요 ' + S.goldText(cost.gold) + '원 / 보유 ' + S.goldText(gi.total) + '원')
+        return
+      }
+      stonePlan = planStones(player, cost.stones)
+      if (!stonePlan.ok) {
+        var haveStone = countId(player, F.ITEM_STONE) + Math.floor(countId(player, F.SUB_STONE_ID) / F.SUB_STONE_N)
+        var lackTxt = stoneShortText(stonePlan)
+        sendForge(player, 'anvil', '재료가 부족합니다 — 필요 강화석 ' + cost.stones + '개 / 보유 ' + haveStone + '개' +
+          (lackTxt ? (' (모자란 ' + lackTxt + ')') : ''))
+        return
+      }
+      if (!payGold(player, goldPlan)) { sendForge(player, 'anvil', '금액을 차감하지 못했습니다. (은행/금 주괴 확인)'); return }
+      if (!payStones(player, stonePlan)) {
+        refundGold(player, goldPlan)
+        sendForge(player, 'anvil', '강화석을 꺼내지 못했습니다.')
+        return
+      }
     }
 
-    // 골드 + 강화석
-    var goldPlan = planGold(player, cost.gold)
-    if (!goldPlan.ok) {
-      sendForge(player, 'anvil', '금액이 부족합니다: 필요 ' + S.goldText(cost.gold) + '원 / 보유 ' + S.goldText(goldInfo(player).total) + '원')
-      return
-    }
-    var stonePlan = planStones(player, cost.stones)
-    if (!stonePlan.ok) {
-      sendForge(player, 'anvil', '재료가 부족합니다: ' + stoneShortText(stonePlan))
-      return
-    }
-
-    if (!payGold(player, goldPlan)) { sendForge(player, 'anvil', '금액을 차감하지 못했습니다. (은행/금 주괴 확인)'); return }
-    if (!payStones(player, stonePlan)) {
-      refundGold(player, goldPlan)
-      sendForge(player, 'anvil', '강화석을 꺼내지 못했습니다.')
-      return
-    }
+    // ── 촉매 (무료 모드는 보유 수량 없이 켠 대로 적용·소모 없음) ──
     var usedProtect = false
     var usedLuck = false
     var usedDown = false
-    if (useProtect && takeId(player, F.ITEM_PROTECT, 1)) usedProtect = true
-    if (downGuard && takeId(player, F.ITEM_DOWN, 1)) usedDown = true
-    if (useLuck && takeId(player, F.ITEM_LUCK, 1)) usedLuck = true
+    if (wantProtect) usedProtect = adminFree ? true : takeId(player, F.ITEM_PROTECT, 1)
+    if (downGuard) usedDown = adminFree ? true : takeId(player, F.ITEM_DOWN, 1)
+    if (wantLuck) usedLuck = adminFree ? true : takeId(player, F.ITEM_LUCK, 1)
+    syncInv(player)
 
     var res = S.enhanceRoll(lv, rnd100(), usedProtect, usedLuck, usedDown, bonus)
     var okWrite = true
@@ -782,13 +852,16 @@
     } else if (res.outcome === 'destroy') {
       okWrite = destroyItem(player, key)
     }
+    syncInv(player)
     if (!okWrite) {
-      refundGold(player, goldPlan)
-      refundStones(player, stonePlan)
-      if (usedProtect) giveId(player, F.ITEM_PROTECT, 1)
-      if (usedDown) giveId(player, F.ITEM_DOWN, 1)
-      if (usedLuck) giveId(player, F.ITEM_LUCK, 1)
-      sendForge(player, 'anvil', '결과를 저장하지 못했습니다. (재료는 돌려드렸습니다)')
+      if (!adminFree) {
+        refundGold(player, goldPlan)
+        refundStones(player, stonePlan)
+        if (usedProtect) giveId(player, F.ITEM_PROTECT, 1)
+        if (usedDown) giveId(player, F.ITEM_DOWN, 1)
+        if (usedLuck) giveId(player, F.ITEM_LUCK, 1)
+      }
+      sendForge(player, 'anvil', '결과를 저장하지 못했습니다.' + (adminFree ? '' : ' (재료는 돌려드렸습니다)'))
       return
     }
 
@@ -811,18 +884,63 @@
     } else {
       msg = '강화 실패...  +' + lv + ' 유지' + tail
     }
-    sendForge(player, 'anvil', msg)
+    if (adminFree) msg += '  [관리자 무료]'
+    sendForge(player, 'anvil', msg, { outcome: res.outcome, from: lv, to: res.level })
+  }
+
+  // 파괴된 장비를 슬롯에서 확실히 지운다
+  //   setCount(0) → 빈 스택으로 교체 → setChanged + 컨테이너 동기화 → 빈 칸인지 재확인
+  var McEquipSlot = null
+  try { McEquipSlot = Java.loadClass('net.minecraft.world.entity.EquipmentSlot') } catch (eEq) { McEquipSlot = null }
+
+  function airStack() {
+    try { return Item.of('minecraft:air') } catch (e) {}
+    return null
   }
 
   function destroyItem(player, key) {
     var idx = slotIndex(key)
     var inv = invOf(player)
     if (!inv || idx < 0) return false
+    var air = airStack()
+    // ① 수량 0
     try {
-      inv.setItem(idx, Item.of('minecraft:air'))
-      return true
-    } catch (e) {}
-    return false
+      var st = inv.getItem(idx)
+      if (st && !isEmptyStack(st)) st.setCount(0)
+    } catch (e1) {}
+    // ② 빈 칸으로 교체
+    if (air) { try { inv.setItem(idx, air) } catch (e2) {} }
+    // ③ 장비 칸(헬멧·갑옷·바지·신발·왼손)은 장비 슬롯으로도 밀어 준다
+    try {
+      if (McEquipSlot && air) {
+        if (idx === 36) player.setItemSlot(McEquipSlot.HEAD, air)
+        else if (idx === 37) player.setItemSlot(McEquipSlot.CHEST, air)
+        else if (idx === 38) player.setItemSlot(McEquipSlot.LEGS, air)
+        else if (idx === 39) player.setItemSlot(McEquipSlot.FEET, air)
+        else if (idx === 40) player.setItemSlot(McEquipSlot.OFFHAND, air)
+      }
+    } catch (e3) {}
+    // ④ 변경 알림
+    try { inv.setChanged() } catch (e4) {}
+    syncInv(player)
+    // ⑤ 정말 비었는지 확인 — 아니면 한 번 더
+    var gone = false
+    try {
+      var after = inv.getItem(idx)
+      if (!after || isEmptyStack(after) || countOf(after) <= 0) gone = true
+    } catch (e5) {}
+    if (!gone) {
+      try {
+        var blank = airStack()
+        if (blank) inv.setItem(idx, blank)
+      } catch (e6) {}
+      syncInv(player)
+      try {
+        var after2 = inv.getItem(idx)
+        gone = (!after2 || isEmptyStack(after2) || countOf(after2) <= 0)
+      } catch (e7) { gone = false }
+    }
+    return gone
   }
 
   function runDisassemble(player, key, expectId) {
@@ -895,33 +1013,39 @@
       sendForge(player, 'enchant', why)
       return
     }
+    var adminFree = freeOf(player)
     var crystalPlan = planCrystals(player, seal.crystals)
     var xpNow = 0
     try { xpNow = Number(player.experienceLevel) } catch (e) {}
-    if (!crystalPlan.ok || xpNow < seal.xp) {
-      var lack = []
-      var cs = crystalShortText(crystalPlan)
-      if (cs) lack.push(cs)
-      if (xpNow < seal.xp) lack.push('경험치 ' + (seal.xp - xpNow) + '레벨')
-      sendForge(player, 'enchant', '재료가 부족합니다: ' + lack.join(', '))
-      return
-    }
-    if (!payCrystals(player, crystalPlan)) {
-      refundCrystals(player, crystalPlan)
-      sendForge(player, 'enchant', '재료를 꺼내지 못했습니다.')
-      return
-    }
-    try { player.giveExperienceLevels(-seal.xp) } catch (e) {
-      try { player.addExperienceLevels(-seal.xp) } catch (e2) {}
+    if (!adminFree) {
+      if (!crystalPlan.ok || xpNow < seal.xp) {
+        var lack = []
+        var cs = crystalShortText(crystalPlan)
+        if (cs) lack.push(cs)
+        if (xpNow < seal.xp) lack.push('경험치 ' + (seal.xp - xpNow) + '레벨')
+        sendForge(player, 'enchant', '재료가 부족합니다: ' + lack.join(', '))
+        return
+      }
+      if (!payCrystals(player, crystalPlan)) {
+        refundCrystals(player, crystalPlan)
+        sendForge(player, 'enchant', '재료를 꺼내지 못했습니다.')
+        return
+      }
+      try { player.giveExperienceLevels(-seal.xp) } catch (e) {
+        try { player.addExperienceLevels(-seal.xp) } catch (e2) {}
+      }
+      syncInv(player)
     }
     if (!commitState(player, key, stack, state.enh, state.lock, applied.slots)) {
-      refundCrystals(player, crystalPlan)
-      try { player.giveExperienceLevels(seal.xp) } catch (e) {}
-      sendForge(player, 'enchant', '각인을 저장하지 못했습니다. (재료는 돌려드렸습니다)')
+      if (!adminFree) {
+        refundCrystals(player, crystalPlan)
+        try { player.giveExperienceLevels(seal.xp) } catch (e) {}
+      }
+      sendForge(player, 'enchant', '각인을 저장하지 못했습니다.' + (adminFree ? '' : ' (재료는 돌려드렸습니다)'))
       return
     }
     refreshPlayer(player)
-    sendForge(player, 'enchant', '◆ ' + seal.name + ' 각인 완료!' + (applied.replaced ? ' (기존 각인 교체)' : ''))
+    sendForge(player, 'enchant', '◆ ' + seal.name + ' 각인 완료!' + (applied.replaced ? ' (기존 각인 교체)' : '') + (adminFree ? '  [관리자 무료]' : ''))
   }
 
   function runUnseal(player, key, slot, expectId) {
@@ -1043,77 +1167,189 @@
     sendForge(player, 'enchant', '')
   }))
 
+  // ══════════════════════════════════════════════════════════════
+  // 명령어 — /강화  /강화 관리(OP)  /각인(OP)
+  //   /강화                       강화 창 열기
+  //   /강화 관리                  관리자 메뉴(상태·사용법)
+  //   /강화 관리 무료 [on|off]    관리자 무료 강화 모드 토글
+  //   /강화 관리 지급             테스트 재료 묶음(본인)
+  //   /강화 관리 지급 <플레이어> <종류> <수량>
+  //   /강화 관리 초기화           손에 든 장비 강화·각인 초기화
+  //   (/강화재료 는 v7 에서 삭제)
+  // ══════════════════════════════════════════════════════════════
+  var BUNDLE_TEXT = '강화석 16 · 파괴 방지석 6 · 하락 방지권 6 · 성공률 보석 6 · 마력 결정 8'
+
+  function giveBundle(p) {
+    giveId(p, F.ITEM_STONE, 16)
+    giveId(p, F.ITEM_PROTECT, 6)
+    giveId(p, F.ITEM_DOWN, 6)
+    giveId(p, F.ITEM_LUCK, 6)
+    giveId(p, F.ITEM_CRYSTAL, 8)
+    var paid = false
+    try { paid = depositBank(p, 10000) } catch (e) {}
+    syncInv(p)
+    return paid
+  }
+
+  function resetHeld(player) {
+    var st = null
+    try { st = player.mainHandItem } catch (e) {}
+    if (isEmptyStack(st)) { player.tell(Text.red('[Forge] 손에 아이템을 들고 사용해 주세요.')); return 0 }
+    if (!commitState(player, 'inv:' + hotbarIndex(player), st, 0, false, [])) {
+      player.tell(Text.red('[Forge] 초기화하지 못했습니다. 잠금을 먼저 풀어 주세요.'))
+      return 0
+    }
+    refreshPlayer(player)
+    player.tell(Text.gold('[Forge] 강화·각인을 초기화했습니다.'))
+    return 1
+  }
+
+  function kindLabelOf(kind) {
+    if (!kind) return ''
+    if (kind.all) return '재료 전종'
+    return String(kind.label || '')
+  }
+
   ServerEvents.commandRegistry(event => {
     var C = event.commands
-    event.register(
-      C.literal('강화')
-        .requires(source => source.hasPermission(OP_LEVEL))
-        .executes(ctx => {
-          var p = ctx.source.player
-          if (!p) return 0
-          lastBlock[pkey(p)] = null
-          sendForge(p, 'anvil', '')
-          return 1
-        })
-        .then(C.literal('지급')
-          .requires(source => source.hasPermission(OP_LEVEL))
-          .executes(ctx => {
-            var p = ctx.source.player
-            if (!p) return 0
-            giveId(p, F.ITEM_STONE, 16)
-            giveId(p, F.ITEM_PROTECT, 6)
-            giveId(p, F.ITEM_DOWN, 6)
-            giveId(p, F.ITEM_LUCK, 6)
-            giveId(p, F.ITEM_CRYSTAL, 8)
-            var paidGold = false
-            try { paidGold = depositBank(p, 10000) } catch (e) {}
-            p.tell(Text.gold('[Forge] 강화석 16 · 파괴 방지석 6 · 하락 방지권 6 · 성공률 보석 6 · 마력 결정 8 지급' + (paidGold ? ' · 10,000원' : ' (은행 없음: 금액은 금 주괴로 결제)')))
-            sendForge(p, 'anvil', '테스트 재료를 받았습니다.')
-            return 1
-          })
+    var EA = null
+    var IArg = null
+    var SArg = null
+    try { EA = Java.loadClass('net.minecraft.commands.arguments.EntityArgument') } catch (eA) { EA = null }
+    try { IArg = Java.loadClass('com.mojang.brigadier.arguments.IntegerArgumentType') } catch (eI) { IArg = null }
+    try { SArg = Java.loadClass('com.mojang.brigadier.arguments.StringArgumentType') } catch (eS) { SArg = null }
+    var hasArgs = !!(EA && IArg && SArg)
+
+    function asPlayer(ctx) {
+      var p = null
+      try { p = ctx.source.player } catch (e) { p = null }
+      return p
+    }
+
+    // ── /강화 관리 (OP) ──────────────────────────────────────────
+    //  인자 타입 해석이 실패해도 /강화 · /각인 은 그대로 살아 있도록 따로 감싼다.
+    var ADMIN_NODE = null
+    try {
+      ADMIN_NODE = C.literal('관리')
+      ADMIN_NODE.requires(source => source.hasPermission(OP_LEVEL))
+      ADMIN_NODE.executes(ctx => {
+        var p = asPlayer(ctx)
+        if (!p) return 0
+        var names = []
+        for (var i = 0; i < S.ADMIN_KINDS.length; i++) names.push(S.ADMIN_KINDS[i].label)
+        p.tell(Text.gold('[Forge] 관리자 메뉴 — 무료 강화 모드: ' + (freeOf(p) ? 'ON' : 'OFF')))
+        p.tell(Text.gray('  /강화 관리 무료  ·  /강화 관리 무료 on|off'))
+        p.tell(Text.gray('  /강화 관리 지급  ·  /강화 관리 지급 <플레이어> <종류> <수량>'))
+        p.tell(Text.gray('  /강화 관리 초기화  ·  재료: ' + names.join(' · ') + ' · 전체(all)'))
+        return 1
+      })
+
+      var FREE_NODE = C.literal('무료')
+      FREE_NODE.executes(ctx => {
+        var p = asPlayer(ctx)
+        if (!p) return 0
+        var on = !freeOf(p)
+        setFree(p, on)
+        p.tell(Text.gold('[Forge] 관리자 무료 강화 모드: ' + (on ? 'ON — 재료·골드 없이 강화/각인' : 'OFF')))
+        notifyAdminState(p)
+        return 1
+      })
+      FREE_NODE.then(C.literal('on').executes(ctx => {
+        var p = asPlayer(ctx)
+        if (!p) return 0
+        setFree(p, true)
+        p.tell(Text.gold('[Forge] 관리자 무료 강화 모드: ON — 재료·골드 없이 강화/각인'))
+        notifyAdminState(p)
+        return 1
+      }))
+      FREE_NODE.then(C.literal('off').executes(ctx => {
+        var p = asPlayer(ctx)
+        if (!p) return 0
+        setFree(p, false)
+        p.tell(Text.gold('[Forge] 관리자 무료 강화 모드: OFF'))
+        notifyAdminState(p)
+        return 1
+      }))
+      ADMIN_NODE.then(FREE_NODE)
+
+      var GIVE_NODE = C.literal('지급')
+      GIVE_NODE.executes(ctx => {
+        var p = asPlayer(ctx)
+        if (!p) return 0
+        var paid = giveBundle(p)
+        p.tell(Text.gold('[Forge] ' + BUNDLE_TEXT + ' 지급' + (paid ? ' · 10,000원' : ' (은행 없음: 금액은 금 주괴로 결제)')))
+        sendForge(p, 'anvil', '테스트 재료를 받았습니다.')
+        return 1
+      })
+      if (hasArgs) {
+        GIVE_NODE.then(C.argument('target', EA.player())
+          .then(C.argument('kind', SArg.word())
+            .then(C.argument('count', IArg.integer(1, 256))
+              .executes(ctx => {
+                var target = null
+                try { target = EA.getPlayer(ctx, 'target') } catch (eT) { target = null }
+                if (!target) return 0
+                var kindName = ''
+                try { kindName = SArg.getString(ctx, 'kind') } catch (eK) { kindName = '' }
+                var n = 1
+                try { n = IArg.getInteger(ctx, 'count') } catch (eN) { n = 1 }
+                var kind = S.adminKindOf(kindName)
+                if (!kind) {
+                  var names2 = []
+                  for (var j = 0; j < S.ADMIN_KINDS.length; j++) names2.push(S.ADMIN_KINDS[j].label)
+                  try { ctx.source.sendFailure(Text.red('[Forge] 재료 종류: ' + names2.join(' · ') + ' · 전체')) } catch (eF) {}
+                  return 0
+                }
+                if (kind.all) {
+                  for (var k = 0; k < S.ADMIN_KINDS.length; k++) giveId(target, S.ADMIN_KINDS[k].id, n)
+                } else {
+                  giveId(target, kind.id, n)
+                }
+                syncInv(target)
+                target.tell(Text.gold('[Forge] ' + kindLabelOf(kind) + ' ' + n + '개를 받았습니다.'))
+                var actor = asPlayer(ctx)
+                if (actor && pkey(actor) !== pkey(target)) {
+                  actor.tell(Text.gray('[Forge] ' + pkey(target) + ' 님에게 ' + kindLabelOf(kind) + ' ' + n + '개 지급'))
+                }
+                try { sendForge(target, 'anvil', '재료를 받았습니다: ' + kindLabelOf(kind) + ' ' + n + '개') } catch (eS2) {}
+                return 1
+              })
+            )
+          )
         )
-        .then(C.literal('초기화')
-          .executes(ctx => {
-            var p = ctx.source.player
-            if (!p) return 0
-            var st = null
-            try { st = p.mainHandItem } catch (e) {}
-            if (isEmptyStack(st)) { p.tell(Text.red('[Forge] 손에 아이템을 들고 사용해 주세요.')); return 0 }
-            var state = stateOf(st)
-            if (!commitState(p, 'inv:' + hotbarIndex(p), st, 0, false, [])) {
-              p.tell(Text.red('[Forge] 초기화하지 못했습니다. 잠금을 먼저 풀어 주세요.'))
-              return 0
-            }
-            refreshPlayer(p)
-            p.tell(Text.gold('[Forge] 강화·각인을 초기화했습니다.'))
-            return 1
-          })
-        )
-    )
-    // /강화재료 — /강화 지급 과 같은 동작 (짧은 별칭)
-    event.register(
-      C.literal('강화재료')
-        .requires(source => source.hasPermission(OP_LEVEL))
-        .executes(ctx => {
-          var p = ctx.source.player
-          if (!p) return 0
-          giveId(p, F.ITEM_STONE, 16)
-          giveId(p, F.ITEM_PROTECT, 6)
-          giveId(p, F.ITEM_DOWN, 6)
-          giveId(p, F.ITEM_LUCK, 6)
-          giveId(p, F.ITEM_CRYSTAL, 8)
-          var paid = false
-          try { paid = depositBank(p, 10000) } catch (e) {}
-          p.tell(Text.gold('[Forge] 강화석 16 · 파괴 방지석 6 · 하락 방지권 6 · 성공률 보석 6 · 마력 결정 8 지급' + (paid ? ' · 10,000원' : ' (은행 없음)')))
-          sendForge(p, 'anvil', '테스트 재료를 받았습니다.')
-          return 1
-        })
-    )
+      }
+      ADMIN_NODE.then(GIVE_NODE)
+      ADMIN_NODE.then(C.literal('초기화').executes(ctx => {
+        var p = asPlayer(ctx)
+        if (!p) return 0
+        return resetHeld(p)
+      }))
+    } catch (eAdmin) {
+      console.error('[Forge] /강화 관리 명령을 등록하지 못했습니다: ' + eAdmin)
+      ADMIN_NODE = null
+    }
+
+    // ── /강화 (창 열기) ──
+    var root = C.literal('강화')
+    root.requires(source => source.hasPermission(OP_LEVEL))
+    root.executes(ctx => {
+      var p = asPlayer(ctx)
+      if (!p) return 0
+      lastBlock[pkey(p)] = null
+      sendForge(p, 'anvil', '')
+      return 1
+    })
+    if (ADMIN_NODE) {
+      try { root.then(ADMIN_NODE) } catch (eRoot) { console.error('[Forge] /강화 관리 연결 실패: ' + eRoot) }
+    }
+    event.register(root)
+
+    // ── /각인 (창 열기) ──
     event.register(
       C.literal('각인')
         .requires(source => source.hasPermission(OP_LEVEL))
         .executes(ctx => {
-          var p = ctx.source.player
+          var p = asPlayer(ctx)
           if (!p) return 0
           lastBlock[pkey(p)] = null
           sendForge(p, 'enchant', '')

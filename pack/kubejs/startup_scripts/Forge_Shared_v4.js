@@ -1,11 +1,18 @@
-// kubejs/startup_scripts/Forge_Shared_v3.js
+// kubejs/startup_scripts/Forge_Shared_v4.js
 // ⚒ 모루 강화 & 마법부여대 마력 각인 — 공통 정의 (서버·클라이언트가 같이 씀)
 //
 // 이 파일은 startup 스크립트라서, 넣은 뒤 게임을 한 번 "재시작"해야 적용됩니다.
-//   kubejs/startup_scripts/Forge_Shared_v3.js     ← 이 파일
-//   kubejs/server_scripts/Forge_Server_v3.js
-//   kubejs/client_scripts/Forge_Client_v3.js
-//   kubejs/assets/kubejs/...                      ← Forge_GUI_Textures.zip 안의 assets 폴더
+//   kubejs/startup_scripts/Forge_Shared_v4.js     ← 이 파일
+//   kubejs/server_scripts/Forge_Server_v7.js
+//   kubejs/client_scripts/Forge_Client_v13.js
+//   kubejs/assets/kubejs/...                      ← 강화 재료 아이템 텍스처·모델·한글 이름
+//
+// ── v4 (2026-12-13) ──────────────────────────────────────────────
+//  1) 강화 재료 5종을 실제 아이템으로 등록 (강화석·파괴 방지석·하락 방지권·성공률 보석·마력 결정)
+//  2) 0% 확률 구간은 절대로 나오지 않도록 enhanceRoll 에 하한 가드를 넣었습니다
+//     (파괴 0%·하락 0%·성공 0% 구간은 그 결과로 절대 빠지지 않음)
+//  3) /강화 관리 지급 에서 쓸 재료 종류표(ADMIN_KINDS)를 여기서 한 번만 정의
+//  4) 아이템 등급·설명(툴팁)도 함께 등록
 //
 // ── 강화 구조 (메이플 스타포스식) ────────────────────────────────
 //   비용      : 골드(Numismatics 은행) + 강화석
@@ -24,7 +31,7 @@
   // 0. 기본 상수
   // ══════════════════════════════════════════════════════════════
   var F = {
-    VERSION: 5,
+    VERSION: 6,
     MAX_ENH: 20,
     MAX_SEALS: 2,
 
@@ -40,6 +47,8 @@
     KEY_LOCK: 'fsys_lock',
     KEY_SEAL1: 'fsys_seal1',
     KEY_SEAL2: 'fsys_seal2',
+    // OP 관리자 무료 강화 모드 (플레이어 persistentData 에 저장)
+    KEY_FREE: 'fsys_admin_free',
 
     // 커스텀 재료
     ITEM_STONE: 'kubejs:enhance_stone',      // 강화석
@@ -272,21 +281,27 @@
   }
 
   // roll(0~99) 하나로 결과 판정. 파괴/하락은 방지 아이템이 켜져 있으면 유지로 바뀐다.
+  //  v4: 확률이 0 인 결과는 그 분기로 절대 빠지지 않는다.
+  //      (예전에는 남은 구간을 무조건 '파괴'로 넘겨서, 파괴 0% 구간에서도
+  //       합이 100 이 아닌 값이 들어오면 파괴가 나올 수 있었습니다)
   function enhanceRoll(level, roll, protect, luck, downGuard, minigameBonus) {
     var lv = clampInt(level, 0, F.MAX_ENH)
     if (lv >= F.MAX_ENH) return { outcome: 'max', level: lv }
     var o = odds(lv, protect, luck, downGuard, minigameBonus)
-    var succ = o.succ
-    var stay = o.stay
-    var down = o.down
+    var succ = Math.max(0, o.succ)
+    var stay = Math.max(0, o.stay)
+    var down = Math.max(0, o.down)
+    var destroy = Math.max(0, o.destroy)
     var r = clampInt(roll, 0, 99)
-    if (r < succ) return { outcome: 'success', level: lv + 1 }
+    if (succ > 0 && r < succ) return { outcome: 'success', level: lv + 1 }
     r -= succ
-    if (r < stay) return { outcome: 'stay', level: lv }
+    if (stay > 0 && r < stay) return { outcome: 'stay', level: lv }
     r -= stay
-    if (r < down) return { outcome: 'down', level: Math.max(0, lv - 1) }
-    // 남은 구간 = 파괴 구간. 방지석을 켜면 그 구간이 '유지'가 되어 여기까지 오지 않는다.
-    return { outcome: 'destroy', level: lv }
+    if (down > 0 && r < down) return { outcome: 'down', level: Math.max(0, lv - 1) }
+    r -= down
+    if (destroy > 0 && r < destroy) return { outcome: 'destroy', level: lv }
+    // 확률표 합이 100 이 아니어도 여기까지 남은 roll 은 '유지'로 처리한다
+    return { outcome: 'stay', level: lv }
   }
 
   // ══════════════════════════════════════════════════════════════
@@ -560,6 +575,32 @@
     return (v < 0 ? '-' : '') + out
   }
 
+  // /강화 관리 지급 에서 쓰는 재료 종류 (이름 → 아이템 id)
+  var ADMIN_KINDS = [
+    { key: 'enhance', id: F.ITEM_STONE, label: '강화석' },
+    { key: 'protect', id: F.ITEM_PROTECT, label: '파괴 방지석' },
+    { key: 'down', id: F.ITEM_DOWN, label: '하락 방지권' },
+    { key: 'luck', id: F.ITEM_LUCK, label: '성공률 보석' },
+    { key: 'crystal', id: F.ITEM_CRYSTAL, label: '마력 결정' }
+  ]
+
+  // '강화석' / '보석' / 'stone' / 'all' 같은 입력을 종류표로 바꾼다
+  function adminKindOf(name) {
+    var s = String(name === undefined || name === null ? '' : name).toLowerCase()
+    if (!s) return null
+    if (s === 'all' || s === '전체' || s === '전부') return { all: true }
+    for (var i = 0; i < ADMIN_KINDS.length; i++) {
+      var k = ADMIN_KINDS[i]
+      if (s === k.key || s === String(k.label).toLowerCase()) return k
+    }
+    if (s === '강화석' || s === 'stone' || s === '강화') return ADMIN_KINDS[0]
+    if (s === '방지석' || s === '보호석') return ADMIN_KINDS[1]
+    if (s === '하락권' || s === '하락방지권') return ADMIN_KINDS[2]
+    if (s === '보석' || s === '성공보석') return ADMIN_KINDS[3]
+    if (s === '결정' || s === '마력결정') return ADMIN_KINDS[4]
+    return null
+  }
+
   function costText(cost) {
     var parts = []
     if (cost.gold > 0) parts.push(goldText(cost.gold) + '원')
@@ -615,32 +656,52 @@
     decodeItems: decodeItems,
     goldText: goldText,
     costText: costText,
-    oddsText: oddsText
+    oddsText: oddsText,
+    ADMIN_KINDS: ADMIN_KINDS,
+    adminKindOf: adminKindOf
   }
 
   // ══════════════════════════════════════════════════════════════
-  // 14. 커스텀 재료 아이템 등록
-  //     텍스처·한글 이름은 Forge_GUI_Textures.zip 의 assets 폴더를 kubejs/ 안에 풀면 들어갑니다.
+  // 14. 커스텀 재료 아이템 등록 (진짜 마인크래프트 아이템)
+  //     kubejs:enhance_stone · protect_stone · down_protect · luck_gem · magic_crystal
+  //     텍스처 : kubejs/assets/kubejs/textures/item/…png
+  //     모델   : kubejs/assets/kubejs/models/item/…json
+  //     한글이름: 이 파일의 displayName + kubejs/assets/kubejs/lang/ko_kr.json
   // ══════════════════════════════════════════════════════════════
-  function registerItem(event, id, name, rarity) {
+  var McRarity = null
+  try { McRarity = Java.loadClass('net.minecraft.world.item.Rarity') } catch (eRar) { McRarity = null }
+
+  function rarityOf(name) {
+    if (!McRarity) return null
+    try { return McRarity[name] } catch (e) { return null }
+  }
+
+  function registerItem(event, id, name, rarityName, lore) {
     var b = null
     try { b = event.create(id) } catch (e) { b = null }
-    if (!b) return
+    if (!b) {
+      console.error('[Forge] 아이템 등록 실패: kubejs:' + id + ' — ' + e)
+      return
+    }
     try { b.displayName(name) } catch (e1) {
       try { b.displayName(Text.of(name)) } catch (e2) {}
     }
-    if (rarity) {
-      try { b.rarity(rarity) } catch (e3) {}
+    var rar = rarityOf(rarityName)
+    if (rar) { try { b.rarity(rar) } catch (e3) {} }
+    if (lore) {
+      try { b.tooltip(Text.of(lore)) } catch (e4) {
+        try { b.tooltip([Text.of(lore)]) } catch (e5) {}
+      }
     }
   }
 
   try {
     StartupEvents.registry('item', event => {
-      registerItem(event, 'enhance_stone', '강화석', 'uncommon')
-      registerItem(event, 'protect_stone', '파괴 방지석', 'rare')
-      registerItem(event, 'down_protect', '하락 방지권', 'rare')
-      registerItem(event, 'luck_gem', '성공률 보석', 'rare')
-      registerItem(event, 'magic_crystal', '마력 결정', 'rare')
+      registerItem(event, 'enhance_stone', '강화석', 'UNCOMMON', '모루에서 장비를 강화할 때 쓰는 돌. +0~+20강까지 단계마다 소모됩니다.')
+      registerItem(event, 'protect_stone', '파괴 방지석', 'RARE', '강화 한 번 동안 파괴 확률을 0%로 만듭니다.')
+      registerItem(event, 'down_protect', '하락 방지권', 'RARE', '강화 한 번 동안 하락 확률을 0%로 만듭니다. +5강부터 사용됩니다.')
+      registerItem(event, 'luck_gem', '성공률 보석', 'RARE', '강화 한 번 동안 성공 확률을 +10%p 올립니다.')
+      registerItem(event, 'magic_crystal', '마력 결정', 'RARE', '마법부여대 마력 각인에 쓰는 결정.')
     })
   } catch (eReg) {
     console.error('[Forge] 커스텀 재료 아이템 등록 실패: ' + eReg)
