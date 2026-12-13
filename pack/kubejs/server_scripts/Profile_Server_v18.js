@@ -1,5 +1,10 @@
-// kubejs/server_scripts/Profile_Server_v17.js
+// kubejs/server_scripts/Profile_Server_v18.js
 // 필요: kubejs/startup_scripts/Profile_Shared_v1.js
+//
+// v18 — 채팅 확장(Chat_Server_v1 · Chat_Client_v1)이 이름을 알아볼 수 있게 표식만 더했다.
+//   · 이름 컴포넌트에 Style.insertion = 아이디   → 채팅에서 이름 우클릭 = 그 사람 메뉴
+//   · 줄 맨 앞 컴포넌트에 Style.insertion = 'chat:player' → 클라이언트 채팅 탭 분류
+//     (화면에는 아무것도 안 보인다. 채팅 문구·색·툴팁·칭호 동작은 v17 과 똑같다)
 // 칭호 데이터 형식: "이름|색깔|잠금방식|조건문자열"  (v8과 동일, 기존 데이터 그대로 사용)
 // 잠금방식: free(기본해금) | locked(관리자 지급) | cond(조건 달성 시 자동 해금)
 // 조건문자열: none | 타입@수량 | 타입@대상@수량   (예: mine_count@50, kill_entity@zombie@30)
@@ -29,6 +34,8 @@
   var McResourceLocation = Java.loadClass('net.minecraft.resources.ResourceLocation')
   var McRegistries = null
   try { McRegistries = Java.loadClass('net.minecraft.core.registries.BuiltInRegistries') } catch (e) {}
+  var McStyle = null
+  try { McStyle = Java.loadClass('net.minecraft.network.chat.Style') } catch (e2) {}
 
   var CHAT_COLORS = SHARED.CHAT_COLORS
   var COND_DEFS = {}
@@ -148,6 +155,12 @@
   }
 
   function isOp(player) { return player.hasPermissions(CONFIG.OP_LEVEL) }
+
+  // 보이지 않는 표식 — 채팅 확장(Chat_Client_v1)이 우클릭 대상·탭 분류를 알아보는 데만 쓴다
+  function withInsertion(comp, mark) {
+    if (!comp || !McStyle) return comp
+    try { return comp.withStyle(McStyle.EMPTY.withInsertion(String(mark))) } catch (e) { return comp }
+  }
 
   // ───────────────────────── 캐시 ─────────────────────────
   // 칭호 목록 / 조건 인덱스 / 유저별 해금 목록을 메모리에 캐시 (칭호가 바뀔 때만 무효화)
@@ -1360,7 +1373,13 @@
       nameComp = nameComp.hover(hoverComp)
     } catch (e) {}
 
-    var formatted = nameComp
+    // 이름 칸에 아이디를 심는다 — 채팅에서 이름 우클릭 메뉴의 대상이 된다
+    nameComp = withInsertion(nameComp, String(player.username))
+
+    // 줄 맨 앞에 분류 표식 (본문은 이 표식을 물려받아 우클릭 대상이 되지 않는다)
+    var formatted = withInsertion(Text.of(''), 'chat:player')
+    formatted = formatted
+      .append(nameComp)
       .append(Text.gray(' : '))
       .append(applyColor(Text.of(rawMsg), chatColor))
 

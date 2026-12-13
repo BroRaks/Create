@@ -1,0 +1,484 @@
+// kubejs/server_scripts/Chat_Server_v1.js
+// 채팅 확장 서버 — ① 이름 우클릭 메뉴 조회(chat:who) ② 파티 초대(chat:invite) ③ 파티 채팅(chat:party_msg · /파티)
+//
+// 필요 파일
+//   kubejs/client_scripts/Chat_Client_v1.js   (탭·우클릭 팝업 화면)
+//   kubejs/server_scripts/Profile_Server_v18.js (칭호·닉네임 데이터 — v17 은 지운다)
+//   kubejs/startup_scripts/Life_Shared_v2.js  (생활 6종 단계 — 없으면 생활 정보만 빼고 동작)
+//   kubejs/startup_scripts/Profile_Shared_v1.js (색 이름표)
+//   FTB Teams(dev.ftb.mods.ftbteams) — 있으면 파티 기능 사용, 없으면 파티 관련만 안내하고 나머지는 그대로
+//
+// 패킷
+//   C→S  chat:who      { name }            상대 정보 조회 (채팅 이름 우클릭)
+//   S→C  chat:who_res  { ok, name, nick, title, titleColor, nickColor, life, tier, skills,
+//                        play, party, partyN, same, canInvite }
+//   C→S  chat:invite   { name }            FTB Teams 파티 초대
+//   C→S  chat:party_msg{ msg }             파티에게만 보내는 채팅
+//
+// 규칙
+//   · 파티 = FTB Teams 의 파티(PartyTeam). 초대는 파티장·임원(TeamRank.OFFICER 이상)만.
+//   · 파티 채팅은 파티원에게만 가고, 줄 맨 앞에 보이지 않는 표식(insertion = chat:party)을 달아
+//     클라이언트 채팅 탭이 '파티' 로 분류한다. 이름 부분에는 아이디(insertion)가 붙어 우클릭 메뉴가 뜬다.
+//   · 모든 처리는 try/catch — FTB Teams 가 없거나 API 가 바뀌어도 일반 채팅은 멀쩡해야 한다.
+(() => {
+  var TAG = '[Chat] '
+  var S = global.LifeShared
+  var PS = global.ProfileShared
+
+  var CHAT_COLORS = (PS && PS.CHAT_COLORS) ? PS.CHAT_COLORS : []
+  var MARK_PLAYER = 'chat:player'
+  var MARK_PARTY = 'chat:party'
+
+  // ───────────────────────── 공용 ─────────────────────────
+  function safe(label, fn) {
+    try { return fn() } catch (e) { console.error(TAG + label + ': ' + e) }
+    return undefined
+  }
+
+  function strNbt(nbt, key, defVal) {
+    var s = ''
+    try { s = String(nbt.getString(key) || '') } catch (e) { s = '' }
+    return s || (defVal === undefined ? '' : defVal)
+  }
+
+  function nbtStr(data, key, defVal) {
+    if (!data) return defVal === undefined ? '' : defVal
+    var s = ''
+    try { if (typeof data.getString === 'function') s = String(data.getString(key) || '') } catch (e) { s = '' }
+    if (!s) {
+      try { s = String(data[key] || '') } catch (e2) { s = '' }
+    }
+    if (s.length >= 2 && s.charAt(0) === '"' && s.charAt(s.length - 1) === '"') s = s.substring(1, s.length - 1)
+    return s || (defVal === undefined ? '' : defVal)
+  }
+
+  function nbtInt(data, key, defVal) {
+    if (!data) return defVal
+    try { if (typeof data.contains === 'function' && data.contains(key)) return Math.floor(Number(data.getDouble(key))) } catch (e) {}
+    var n = Number(nbtStr(data, key, ''))
+    return isNaN(n) ? defVal : Math.floor(n)
+  }
+
+  function uuidOf(p) {
+    if (!p) return null
+    try { return p.getUUID() } catch (e1) {}
+    try { return p.uuid } catch (e2) {}
+    return null
+  }
+
+  function usernameOf(p) {
+    try { return String(p.username) } catch (e1) {}
+    try { return String(p.getName().getString()) } catch (e2) {}
+    return ''
+  }
+
+  function displayNick(p) {
+    var nbt = p.persistentData
+    var nick = strNbt(nbt, 'profile_nick', usernameOf(p))
+    return nick || usernameOf(p)
+  }
+
+  function findOnline(server, name) {
+    var low = String(name || '').toLowerCase()
+    if (!low) return null
+    var found = null
+    server.players.forEach(p => {
+      if (String(usernameOf(p)).toLowerCase() === low) found = p
+    })
+    return found
+  }
+
+  function msgOf(err) {
+    if (!err) return '알 수 없는 오류'
+    try { var m = err.getMessage(); if (m) return String(m) } catch (e) {}
+    return String(err)
+  }
+
+  // 칭호·닉네임 색 (Profile_Shared 의 색 이름표와 같은 규칙)
+  function applyColor(comp, colorId) {
+    switch (String(colorId || 'white')) {
+      case 'black': return comp.black()
+      case 'dark_blue': return comp.darkBlue()
+      case 'dark_green': return comp.darkGreen()
+      case 'dark_aqua': return comp.darkAqua()
+      case 'dark_red': return comp.darkRed()
+      case 'dark_purple': return comp.darkPurple()
+      case 'gold': return comp.gold()
+      case 'gray': return comp.gray()
+      case 'dark_gray': return comp.darkGray()
+      case 'blue': return comp.blue()
+      case 'green': return comp.green()
+      case 'aqua': return comp.aqua()
+      case 'red': return comp.red()
+      case 'light_purple': return comp.lightPurple()
+      case 'yellow': return comp.yellow()
+      default: return comp.white()
+    }
+  }
+
+  function chatColorOf(p) {
+    var c = strNbt(p.persistentData, 'profile_chat_color', 'white')
+    return c || 'white'
+  }
+
+  var StyleCls = null
+  try { StyleCls = Java.loadClass('net.minecraft.network.chat.Style') } catch (eS) { StyleCls = null }
+
+  // 보이지 않는 분류 표식 — Style.insertion 은 화면에 그려지지 않는다
+  function withMark(comp, mark) {
+    if (!StyleCls || !comp) return comp
+    try { return comp.withStyle(StyleCls.EMPTY.withInsertion(String(mark))) } catch (e) { return comp }
+  }
+
+  // 채팅에 쓰는 이름 — [칭호] 닉네임 (아이디 삽입 = 우클릭 대상 식별)
+  function nameComp(p, withMarkPlayer) {
+    var nbt = p.persistentData
+    var title = strNbt(nbt, 'profile_title', '없음')
+    var nick = displayNick(p)
+    var nickColor = strNbt(nbt, 'profile_nick_color', 'white')
+    var titleColor = strNbt(nbt, 'profile_title_color', '')
+    var out = Text.of('')
+    if (title && title !== '없음') out.append(applyColor(Text.of('[' + title + '] '), titleColor || 'gold'))
+    out.append(applyColor(Text.of(nick), nickColor))
+    // 이름 칸에만 아이디를 심는다 (메시지 본문은 chat:player 표식을 물려받아 우클릭 대상이 아니다)
+    return withMark(out, usernameOf(p))
+  }
+
+  function chatLine(p, prefixText, prefixColor, message, mark) {
+    var line = Text.of('')
+    line = withMark(line, mark)
+    if (prefixText) line.append(applyColor(Text.of(prefixText), prefixColor))
+    line.append(nameComp(p, false))
+    line.append(Text.gray(' : '))
+    line.append(applyColor(Text.of(message), chatColorOf(p)))
+    return line
+  }
+
+  // 프로필 파일이 없어도 되게 통계는 직접 읽는다
+  var McStats = null
+  var McRL = null
+  try { McStats = Java.loadClass('net.minecraft.stats.Stats') } catch (e1) { McStats = null }
+  try { McRL = Java.loadClass('net.minecraft.resources.ResourceLocation') } catch (e2) { McRL = null }
+
+  function playMinutes(p) {
+    if (!McStats || !McRL) return -1
+    try {
+      var rl = McRL.parse('minecraft:play_time')
+      var ticks = Number(p.getStats().getValue(McStats.CUSTOM.get(rl)))
+      if (isNaN(ticks) || ticks < 0) return -1
+      return Math.floor(ticks / 1200)
+    } catch (e) {
+      return -1
+    }
+  }
+
+  // 생활 단계 — Life_Shared_v2 가 없으면 null
+  function lifeOf(p) {
+    if (!S || !S.parseSkills) return null
+    var skills = S.parseSkills(strNbt(p.persistentData, 'life_skills', ''))
+    var total = S.stageSum(skills)
+    var parts = []
+    for (var i = 0; i < S.SKILLS.length; i++) {
+      var sk = S.SKILLS[i]
+      var cur = skills[sk.id]
+      parts.push(String(sk.name) + ' ' + (cur ? Math.floor(Number(cur.level) || 1) : 1))
+    }
+    var avg = S.SKILLS.length > 0 ? Math.round(total / S.SKILLS.length) : 1
+    return { total: total, skills: parts.join('|'), tier: String(S.tierName(avg) || '') }
+  }
+
+  // ───────────────────────── FTB Teams ─────────────────────────
+  var FTB = { tried: false, api: null, rank: null, err: '' }
+
+  function ftbInit() {
+    if (FTB.tried) return FTB.api !== null
+    FTB.tried = true
+    try {
+      FTB.api = Java.loadClass('dev.ftb.mods.ftbteams.api.FTBTeamsAPI')
+    } catch (e1) {
+      FTB.api = null
+      FTB.err = 'FTB Teams 모드가 없습니다'
+      return false
+    }
+    try {
+      FTB.rank = Java.loadClass('dev.ftb.mods.ftbteams.api.TeamRank')
+    } catch (e2) {
+      FTB.rank = null
+    }
+    return true
+  }
+
+  function teamManager() {
+    if (!ftbInit()) return null
+    try { return FTB.api.api().getManager() } catch (e) { return null }
+  }
+
+  // 팀(파티) — 없으면 null
+  function teamOf(p) {
+    var mgr = teamManager()
+    if (!mgr || !p) return null
+    try {
+      var opt = mgr.getTeamForPlayer(p)
+      if (opt && typeof opt.isPresent === 'function' && opt.isPresent()) return opt.get()
+    } catch (e) {}
+    return null
+  }
+
+  function isParty(team) {
+    if (!team) return false
+    try { return !!team.isPartyTeam() } catch (e) { return false }
+  }
+
+  function teamName(team) {
+    try { return String(team.getName().getString()) } catch (e1) {}
+    try { return String(team.getShortName()) } catch (e2) {}
+    return '파티'
+  }
+
+  function teamId(team) {
+    try { return String(team.getId()) } catch (e1) {}
+    try { return String(team.getTeamId()) } catch (e2) {}
+    return ''
+  }
+
+  function teamMembers(team) {
+    try { return Number(team.getMembers().size()) } catch (e) { return 0 }
+  }
+
+  function rankOf(team, p) {
+    if (!team || !FTB.rank) return null
+    try { return team.getRankForPlayer(uuidOf(p)) } catch (e) { return null }
+  }
+
+  function canInvite(team, p) {
+    if (!isParty(team) || !FTB.rank) return false
+    var r = rankOf(team, p)
+    if (!r) return false
+    try { return !!r.isAtLeast(FTB.rank.OFFICER) } catch (e) { return false }
+  }
+
+  // ───────────────────────── chat:who ─────────────────────────
+  var lastWho = {}
+
+  // 칭호 보유 수 — Profile_Server_v18 과 같은 데이터(profile_titles · profile_unlocked)를 읽는다
+  function titleCounts(p) {
+    var out = { owned: 0, max: 0 }
+    try {
+      var titles = []
+      var raw = p.server.persistentData.getList('profile_titles', 8)
+      for (var i = 0; i < raw.size(); i++) titles.push(String(raw.getString(i)))
+      var owned = {}
+      var unl = p.persistentData.getList('profile_unlocked', 8)
+      for (var j = 0; j < unl.size(); j++) owned[String(unl.getString(j))] = true
+      for (var k = 0; k < titles.length; k++) {
+        var parts = titles[k].split('|')
+        var name = String(parts[0] || '')
+        if (!name || name === '없음') continue
+        out.max++
+        if (owned[name] || String(parts[2] || '') === 'free') out.owned++
+      }
+    } catch (e) {}
+    return out
+  }
+
+  function whoPayload(viewer, target, sameTeam) {
+    var nbt = target.persistentData
+    var life = lifeOf(target)
+    var mine = sameTeam
+    var theirs = teamOf(target)
+    var partyName = ''
+    var partyN = 0
+    if (isParty(theirs)) {
+      partyName = teamName(theirs)
+      partyN = teamMembers(theirs)
+    }
+    var same = 0
+    if (mine && theirs && teamId(mine) === teamId(theirs) && teamId(mine) !== '') same = 1
+    var myParty = isParty(mine) ? teamName(mine) : ''
+    var counts = titleCounts(target)
+    return {
+      ok: 1,
+      name: usernameOf(target),
+      nick: displayNick(target),
+      title: strNbt(nbt, 'profile_title', '없음'),
+      titleColor: strNbt(nbt, 'profile_title_color', ''),
+      nickColor: strNbt(nbt, 'profile_nick_color', 'white'),
+      life: life ? life.total : 0,
+      tier: life ? life.tier : '',
+      skills: life ? life.skills : '',
+      play: playMinutes(target),
+      party: partyName,
+      partyN: partyN,
+      myParty: myParty,
+      same: same,
+      owned: counts.owned,
+      ownedMax: counts.max,
+      canInvite: canInvite(mine, viewer) ? 1 : 0
+    }
+  }
+
+  NetworkEvents.dataReceived('chat:who', event => safe('who', () => {
+    var viewer = event.player
+    if (!viewer) return
+    var name = String(nbtStr(event.data, 'name', '')).trim()
+    if (!name) return
+    // 같은 사람을 연타해도 서버를 두들기지 않게 0.4초 한 번
+    var now = Date.now()
+    var key = String(uuidOf(viewer))
+    if (lastWho[key] && now - lastWho[key] < 400) return
+    lastWho[key] = now
+
+    var target = findOnline(viewer.server, name)
+    if (!target) {
+      viewer.tell(Text.gray('[채팅] ' + name + ' 님은 지금 접속해 있지 않습니다.'))
+      return
+    }
+    if (String(uuidOf(target)) === String(uuidOf(viewer))) {
+      viewer.tell(Text.gray('[채팅] 자기 자신입니다.'))
+      return
+    }
+    var mine = teamOf(viewer)
+    viewer.sendData('chat:who_res', whoPayload(viewer, target, mine))
+  }))
+
+  // ───────────────────────── chat:invite ─────────────────────────
+  var lastInvite = {}
+
+  // PartyTeam.invite(ServerPlayer, Collection<GameProfile>) — ArrayList 를 못 만들면 JS 배열로
+  function profileList(target) {
+    var profile = target.getGameProfile()
+    try {
+      var l = new (Java.loadClass('java.util.ArrayList'))()
+      l.add(profile)
+      return l
+    } catch (e) {
+      var arr = []
+      arr.push(profile)
+      return arr
+    }
+  }
+
+  NetworkEvents.dataReceived('chat:invite', event => safe('invite', () => {
+    var p = event.player
+    if (!p) return
+    var name = String(nbtStr(event.data, 'name', '')).trim()
+    if (!name) return
+
+    var now = Date.now()
+    var key = String(uuidOf(p))
+    if (lastInvite[key] && now - lastInvite[key] < 1200) return
+    lastInvite[key] = now
+
+    if (!ftbInit()) {
+      p.tell(Text.red('[파티] ' + FTB.err + ' — 파티 초대를 할 수 없습니다.'))
+      return
+    }
+    var mine = teamOf(p)
+    if (!isParty(mine)) {
+      p.tell(Text.gray('[파티] 파티에 속해 있지 않습니다. /ftbteams 로 파티를 만들 수 있어요.'))
+      return
+    }
+    if (!canInvite(mine, p)) {
+      p.tell(Text.red('[파티] 파티장이나 임원만 초대할 수 있습니다.'))
+      return
+    }
+    var target = findOnline(p.server, name)
+    if (!target) {
+      p.tell(Text.gray('[파티] ' + name + ' 님은 지금 접속해 있지 않습니다.'))
+      return
+    }
+    if (String(uuidOf(target)) === String(uuidOf(p))) {
+      p.tell(Text.gray('[파티] 자기 자신은 초대할 수 없습니다.'))
+      return
+    }
+    var theirs = teamOf(target)
+    if (isParty(theirs) && teamId(theirs) === teamId(mine)) {
+      p.tell(Text.gray('[파티] ' + displayNick(target) + ' 님은 이미 같은 파티입니다.'))
+      return
+    }
+    if (isParty(theirs)) {
+      p.tell(Text.gray('[파티] ' + displayNick(target) + ' 님은 이미 다른 파티에 있습니다.'))
+      return
+    }
+    try {
+      mine.invite(p, profileList(target))
+      p.tell(Text.gold('[파티] ').append(Text.of(displayNick(target))).append(Text.gold(' 님을 초대했습니다.')))
+    } catch (err) {
+      p.tell(Text.red('[파티] 초대하지 못했습니다: ' + msgOf(err)))
+      console.error(TAG + 'invite 실패: ' + err)
+    }
+  }))
+
+  // ───────────────────────── 파티 채팅 ─────────────────────────
+  function partyChat(p, rawText) {
+    var text = String(rawText || '')
+    text = text.replace(/[\r\n\t]/g, ' ').replace(/\s+/g, ' ').trim()
+    if (!text) return
+    if (text.length > 256) text = text.substring(0, 256)
+    if (!ftbInit()) {
+      p.tell(Text.red('[파티] ' + FTB.err + ' — 파티 채팅을 쓸 수 없습니다.'))
+      return
+    }
+    var mine = teamOf(p)
+    if (!isParty(mine)) {
+      p.tell(Text.gray('[파티] 파티에 속해 있지 않습니다. /ftbteams 로 파티를 만들 수 있어요.'))
+      return
+    }
+    var line = chatLine(p, '[파티] ', 'gold', text, MARK_PARTY)
+    var sent = 0
+    try {
+      mine.getOnlineMembers().forEach(m => {
+        try { m.tell(line); sent++ } catch (eM) {}
+      })
+    } catch (e) {
+      p.tell(Text.red('[파티] 파티원에게 보내지 못했습니다: ' + msgOf(e)))
+      return
+    }
+    if (sent === 0) p.tell(line)
+  }
+
+  NetworkEvents.dataReceived('chat:party_msg', event => safe('party_msg', () => {
+    if (event.player) partyChat(event.player, nbtStr(event.data, 'msg', ''))
+  }))
+
+  // ───────────────────────── /파티 ─────────────────────────
+  //  탭을 안 쓰는 사람도 파티에게 말할 수 있게 명령어도 둔다
+  var SArgCls = null
+  try { SArgCls = Java.loadClass('com.mojang.brigadier.arguments.StringArgumentType') } catch (eA) { SArgCls = null }
+
+  ServerEvents.commandRegistry(event => {
+    var C = event.commands
+    var node = C.literal('파티')
+    node.executes(ctx => {
+      var p = null
+      try { p = ctx.source.player } catch (e) { p = null }
+      if (!p) return 0
+      var mine = teamOf(p)
+      if (isParty(mine)) {
+        p.tell(Text.gold('[파티] ').append(Text.of(teamName(mine))).append(Text.gold(' · ' + teamMembers(mine) + '명')))
+        p.tell(Text.gray('  /파티 <할 말> 로 파티원에게만 말할 수 있어요.'))
+      } else {
+        p.tell(Text.gray('[파티] 파티에 속해 있지 않습니다. /ftbteams 로 파티를 만들 수 있어요.'))
+      }
+      return 1
+    })
+    if (SArgCls) {
+      try {
+        node.then(C.argument('msg', SArgCls.greedyString()).executes(ctx => {
+          var p = null
+          try { p = ctx.source.player } catch (e) { p = null }
+          if (!p) return 0
+          var text = ''
+          try { text = String(SArgCls.getString(ctx, 'msg')) } catch (e2) { text = '' }
+          partyChat(p, text)
+          return 1
+        }))
+      } catch (e3) {
+        console.error(TAG + '/파티 인자 등록 실패: ' + e3)
+      }
+    }
+    event.register(node)
+  })
+
+  console.info(TAG + '채팅 서버 준비 완료 (who·invite·party_msg) · FTB Teams=' + (ftbInit() ? '있음' : '없음'))
+})()
