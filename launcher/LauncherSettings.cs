@@ -14,8 +14,16 @@ public sealed class LauncherSettings
     /// <summary>설정 창에서 메모리를 직접 정했는가. (이제 게임 폴더 하나라 항상 설정 값를 쓴다.)</summary>
     public bool RamCustom { get; set; }
 
-    /// <summary>게임 시작 시 서버에 자동 접속.</summary>
-    public bool AutoConnect { get; set; } = true;
+    /// <summary>
+    /// 설정 파일 형식 버전. 1 = 자동 접속(빠른 서버 참가) 기본값을 끈 1.4.28 이후.
+    /// </summary>
+    public const int CurrentSettingsSchemaVersion = 1;
+
+    /// <summary>저장된 설정의 형식 버전. 예전 파일에는 없으므로 0으로 읽힌다.</summary>
+    public int SettingsSchemaVersion { get; set; }
+
+    /// <summary>게임 시작 시 서버에 자동 접속. (1.4.28부터 기본 꺼짐)</summary>
+    public bool AutoConnect { get; set; } = false;
 
     /// <summary>자동 접속 주소 (비우면 PatcherConfig 값).</summary>
     public string? ServerAddress { get; set; }
@@ -63,6 +71,16 @@ public sealed class LauncherSettings
             if (node["hideWhilePlaying"] is JsonNode hide && bool.TryParse(hide.ToString(), out var h)) s.HideWhilePlaying = h;
             if (node["javaPath"] is JsonNode jp) s.JavaPath = jp.ToString();
             if (node["bgIndex"] is JsonNode bi && int.TryParse(bi.ToString(), out var bgIdx)) s.BgIndex = bgIdx;
+            if (node["settingsSchemaVersion"] is JsonNode sv && int.TryParse(sv.ToString(), out var schema)) s.SettingsSchemaVersion = schema;
+
+            // 1.4.28: 예전 기본값(true)으로 저장돼 있던 자동 접속을 한 번만 끈다.
+            // 이후 설정 창에서 다시 켜면 settingsSchemaVersion 이 1로 저장돼 그대로 유지된다.
+            if (s.SettingsSchemaVersion < CurrentSettingsSchemaVersion)
+            {
+                s.AutoConnect = false;
+                s.SettingsSchemaVersion = CurrentSettingsSchemaVersion;
+                s.Save();
+            }
         }
         catch (Exception)
         {
@@ -85,7 +103,8 @@ public sealed class LauncherSettings
                 ["serverPort"] = EffectiveServerPort,
                 ["hideWhilePlaying"] = HideWhilePlaying,
                 ["javaPath"] = JavaPath ?? "",
-                ["bgIndex"] = BgIndex
+                ["bgIndex"] = BgIndex,
+                ["settingsSchemaVersion"] = CurrentSettingsSchemaVersion
             };
             File.WriteAllText(FilePath, node.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
         }

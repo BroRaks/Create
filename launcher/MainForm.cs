@@ -846,7 +846,8 @@ public sealed class MainForm : Form
 
     private async Task CheckServerAsync()
     {
-        var address = _settings.AutoConnect ? _settings.EffectiveServerAddress : "";
+        // 1.4.28: 자동 접속이 기본 꺼짐이 되어도 서버 상태 배지는 항상 확인한다.
+        var address = _settings.EffectiveServerAddress;
         var port = _settings.EffectiveServerPort;
 
         if (string.IsNullOrWhiteSpace(address))
