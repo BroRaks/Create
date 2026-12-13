@@ -2,16 +2,16 @@
 // ⚒ 모루 강화 & 마법부여대 마력 각인 — 서버
 //
 // 필요 파일 (v13 세트)
-//   kubejs/startup_scripts/Forge_Shared_v4.js   (공통 표·재료 아이템 등록)
+//   kubejs/startup_scripts/Forge_Shared_v5.js   (공통 표·재료 아이템 등록)  ← v5: 고강화 비용 상향
 //   kubejs/client_scripts/Forge_Client_v13.js   (화면)
 //   kubejs/assets/kubejs/...                     (재료 아이템 텍스처·모델·한글 이름)
-//   이전 Forge_Server_v6.js · Forge_Client_v12.js · Forge_Shared_v3.js 는 지워 주세요
+//   이전 Forge_Server_v6.js · Forge_Client_v12.js · Forge_Shared_v4.js 는 지워 주세요
 //   (같이 있으면 이벤트가 두 번 걸립니다)
 //
 // ── v7 (2026-12-13) ──────────────────────────────────────────────
 //  1) 재료·골드가 모자라면 강화를 거절하고, 부족한 수량을 그대로 알려 줍니다
 //     (클라이언트도 단조 스테이지에 들어가기 전에 같은 검사를 합니다)
-//  2) 파괴 판정은 확률이 0 보다 클 때만 나옵니다 (Forge_Shared_v4 의 하한 가드)
+//  2) 파괴 판정은 확률이 0 보다 클 때만 나옵니다 (Forge_Shared_v5 의 하한 가드)
 //     결과를 'outcome' 필드로 명시해서 화면이 문구를 읽어 추측하지 않게 했습니다
 //  3) 파괴되면 슬롯을 확실히 비우고 setChanged + 컨테이너 동기화까지 합니다
 //  4) /강화재료 삭제 → /강화 관리 (OP 전용)
@@ -52,7 +52,7 @@
 (() => {
   var S = global.ForgeShared
   if (!S) {
-    console.error('[Forge] kubejs/startup_scripts/Forge_Shared_v3.js 가 없습니다. 파일을 넣고 게임을 "재시작"하세요.')
+    console.error('[Forge] kubejs/startup_scripts/Forge_Shared_v5.js 가 없습니다. 파일을 넣고 게임을 "재시작"하세요.')
     return
   }
   var F = S.F

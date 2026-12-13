@@ -7,7 +7,7 @@ NeoForge 1.21.1 / KubeJS 2101.7.2 기준. 모루 우클릭 = 장비 강화, 마�
 
 | 파일 | 역할 |
 |---|---|
-| `kubejs/startup_scripts/Forge_Shared_v4.js` | 확률표·비용표·각인 12종·재료 아이템 등록 (startup — **게임 재시작 필요**) |
+| `kubejs/startup_scripts/Forge_Shared_v5.js` | 확률표·비용표·각인 12종·재료 아이템 등록 (startup — **게임 재시작 필요**) |
 | `kubejs/server_scripts/Forge_Server_v7.js` | 강화/분해/잠금/각인 처리, 명령어, 실제 효과, 조합법 |
 | `kubejs/client_scripts/Forge_Client_v13.js` | 강화 창(스팀펑크 3D · 시안 2), 단조 미니게임 |
 | `kubejs/assets/kubejs/textures/item/*.png` | 재료 아이템 16×16 픽셀 아트 |
@@ -15,7 +15,7 @@ NeoForge 1.21.1 / KubeJS 2101.7.2 기준. 모루 우클릭 = 장비 강화, 마�
 | `kubejs/assets/kubejs/lang/ko_kr.json` · `en_us.json` | 재료 한글/영문 이름 |
 | `kubejs/assets/kubejs/textures/gui/forge_v12/` | 창·탭·게이지 등 GUI 텍스처 (v12 그대로) |
 
-이전 세트(`Forge_Shared_v3.js`, `Forge_Server_v6.js`, `Forge_Client_v12.js`)는 지워야 합니다.
+이전 세트(`Forge_Shared_v4.js`, `Forge_Server_v6.js`, `Forge_Client_v12.js`)는 지워야 합니다.
 같이 두면 이벤트가 두 번 걸립니다.
 
 ## 강화 재료 (진짜 아이템)
@@ -34,7 +34,11 @@ NeoForge 1.21.1 / KubeJS 2101.7.2 기준. 모루 우클릭 = 장비 강화, 마�
 ## 확률·비용
 
 - 성공 95% / 유지 5% (+0) 에서 시작해 +20강이 최대. +5강부터 하락, +8강부터 파괴.
-- 비용은 `COST_TABLE`(+0: 100원·1개 … +19: 35,000원·20개), 확률은 `RATE_TABLE` 참고.
+- 비용은 `COST_TABLE`, 확률은 `RATE_TABLE` 참고.
+  - **v5 (2026-12-13) 고강화 비용 상향** — `+0`: 500원·1개 … `+19`: 500,000원·20개
+  - `+0~+4` 입문 500 ~ 3,000원 / `+5~+9` 중반 5,500 ~ 28,000원
+  - `+10~+14` 고강화 진입 45,000 ~ 140,000원 / `+15~+19` 최상위 200,000 ~ 500,000원
+  - +0 → +20 한 번에 2,207,000원. 강화석 개수는 v4와 같습니다.
 - 단조 미니게임 5타: 한 타 맞힐 때마다 성공 +1%p (최대 +5%p). 서버가 0~5로 다시 자름.
 - **파괴·하락 확률이 0인 구간에서는 그 결과가 절대 나오지 않습니다**(`enhanceRoll` 하한 가드).
 
@@ -77,5 +81,8 @@ NeoForge 1.21.1 / KubeJS 2101.7.2 기준. 모루 우클릭 = 장비 강화, 마�
 
 ## 아직 남은 것
 
-- 상점(`Shop_Server_v11.js`)에는 강화 재료 판매 항목이 없습니다. 팔려면 `Shop_Shared`에 상품을 추가하면 됩니다.
+- 강화 재료 5종은 이제 상점(`Shop_Server_v12.js`)에서 살 수 있습니다 — 강화석 5,000원 · 마력 결정 15,000원 ·
+  성공률 보석 50,000원 · 하락 방지권 80,000원 · 파괴 방지석 150,000원(각 1개). 상점은 팔기만 하고 사들이지 않습니다.
 - 분해 보상은 이미 `kubejs:enhance_stone`·`kubejs:magic_crystal`을 씁니다.
+- 바닥 재료 대체 결제(강화석 ← 청금석 6개, 마력 결정 ← 자수정 4개)는 그대로입니다. 상점 가격과 따로 놀기 때문에
+  강화석을 사는 것보다 청금석 6개가 싸면 그쪽을 씁니다. 필요하면 `Forge_Shared`의 `SUB_STONE_N`을 키우면 됩니다.

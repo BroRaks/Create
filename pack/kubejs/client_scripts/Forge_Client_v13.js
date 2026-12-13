@@ -2,11 +2,11 @@
 // ⚙ 모루 강화 & 마력 각인 — 스팀펑크 3D 화면(클라이언트) · 시안 2 「코어 융합로」
 //
 // 필요 파일 (v13 세트로 같이 넣어 주세요)
-//   kubejs/startup_scripts/Forge_Shared_v4.js    (공통 표 · 재료 아이템 등록)
+//   kubejs/startup_scripts/Forge_Shared_v5.js    (공통 표 · 재료 아이템 등록)
 //   kubejs/server_scripts/Forge_Server_v7.js     (서버)
 //   kubejs/client_scripts/Forge_Client_v13.js    ← 이 파일
 //   kubejs/assets/kubejs/...                     (GUI 텍스처 · 재료 아이템 텍스처/모델/한글 이름)
-//   (구버전 Forge_Shared_v3.js · Forge_Server_v6.js · Forge_Client_v12.js 는 지워 주세요)
+//   (구버전 Forge_Shared_v4.js · Forge_Server_v6.js · Forge_Client_v12.js 는 지워 주세요)
 //
 // ── v13 (2026-12-13) ─────────────────────────────────────────────
 //  1) 재료·골드가 모자라면 강화 버튼을 눌러도 단조 스테이지로 넘어가지 않고
@@ -43,7 +43,7 @@
 (() => {
   var S = global.ForgeShared
   if (!S) {
-    console.error('[Forge] kubejs/startup_scripts/Forge_Shared_v3.js 가 없습니다. 파일을 넣고 게임을 "재시작"하세요.')
+    console.error('[Forge] kubejs/startup_scripts/Forge_Shared_v5.js 가 없습니다. 파일을 넣고 게임을 "재시작"하세요.')
     return
   }
   var F = S.F

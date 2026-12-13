@@ -1,11 +1,22 @@
-// kubejs/startup_scripts/Forge_Shared_v4.js
+// kubejs/startup_scripts/Forge_Shared_v5.js
 // ⚒ 모루 강화 & 마법부여대 마력 각인 — 공통 정의 (서버·클라이언트가 같이 씀)
 //
 // 이 파일은 startup 스크립트라서, 넣은 뒤 게임을 한 번 "재시작"해야 적용됩니다.
-//   kubejs/startup_scripts/Forge_Shared_v4.js     ← 이 파일
+//   kubejs/startup_scripts/Forge_Shared_v5.js     ← 이 파일
 //   kubejs/server_scripts/Forge_Server_v7.js
 //   kubejs/client_scripts/Forge_Client_v13.js
 //   kubejs/assets/kubejs/...                      ← 강화 재료 아이템 텍스처·모델·한글 이름
+//   (이전 Forge_Shared_v4.js 는 지워 주세요 — 같이 있으면 표가 두 번 정의됩니다)
+//
+// ── v5 (2026-12-13) — 고강화 비용 묵직하게 ────────────────────────
+//  1) COST_TABLE 골드 비용을 '장기 목표'에 맞게 올렸습니다 (이전: +0 100원 ~ +19 35,000원)
+//       +0~+4   입문        500 ~ 3,000원      (한 번에 몇 백~몇 천)
+//       +5~+9   중반        5,500 ~ 28,000원
+//       +10~+14 고강화 진입  45,000 ~ 140,000원
+//       +15~+19 최상위      200,000 ~ 500,000원
+//     → +10강 이상은 상점에서 가공품을 팔아 모은 돈을 크게 써야 닿는 구간입니다
+//  2) 강화석 개수·확률표·각인·보너스는 v4 와 같습니다 (바뀐 것은 골드 비용뿐)
+//  3) 서버·클라이언트는 global.ForgeShared.costOf() 만 쓰므로 두 파일은 그대로 호환됩니다
 //
 // ── v4 (2026-12-13) ──────────────────────────────────────────────
 //  1) 강화 재료 5종을 실제 아이템으로 등록 (강화석·파괴 방지석·하락 방지권·성공률 보석·마력 결정)
@@ -31,7 +42,7 @@
   // 0. 기본 상수
   // ══════════════════════════════════════════════════════════════
   var F = {
-    VERSION: 6,
+    VERSION: 7,          // 표 내부 버전 (파일 이름 v5 와 별개로 계속 올려 온 번호)
     MAX_ENH: 20,
     MAX_SEALS: 2,
 
@@ -100,28 +111,35 @@
   // 2. 강화 비용표 (+N → +N+1 한 번)
   //    gold    : Numismatics 골드 (은행 잔액에서 차감, 없으면 금 주괴 100당 1개로 대체)
   //    stones  : 강화석 (부족하면 청금석 6개로 1개 대체)
+  //
+  //  v5: 고강화를 '장기 목표'로 만드는 골드 곡선
+  //    +0~+4   입문          500 → 3,000
+  //    +5~+9   중반        5,500 → 28,000
+  //    +10~+14 고강화 진입  45,000 → 140,000
+  //    +15~+19 최상위      200,000 → 500,000
+  //  합계: +0 에서 +20 까지 한 번에 2,207,000원 — 상점에서 가공품을 팔아 모은 돈을 써야 닿는다
   // ══════════════════════════════════════════════════════════════
   var COST_TABLE = [
-    { from: 0, stones: 1, gold: 100 },
-    { from: 1, stones: 1, gold: 200 },
-    { from: 2, stones: 2, gold: 350 },
-    { from: 3, stones: 2, gold: 550 },
-    { from: 4, stones: 3, gold: 800 },
-    { from: 5, stones: 3, gold: 1100 },
-    { from: 6, stones: 4, gold: 1500 },
-    { from: 7, stones: 4, gold: 2100 },
-    { from: 8, stones: 5, gold: 3000 },
-    { from: 9, stones: 5, gold: 4200 },
-    { from: 10, stones: 6, gold: 5500 },
-    { from: 11, stones: 7, gold: 7000 },
-    { from: 12, stones: 8, gold: 8800 },
-    { from: 13, stones: 9, gold: 11000 },
-    { from: 14, stones: 10, gold: 13500 },
-    { from: 15, stones: 12, gold: 16500 },
-    { from: 16, stones: 14, gold: 20000 },
-    { from: 17, stones: 16, gold: 24000 },
-    { from: 18, stones: 18, gold: 29000 },
-    { from: 19, stones: 20, gold: 35000 }
+    { from: 0, stones: 1, gold: 500 },
+    { from: 1, stones: 1, gold: 800 },
+    { from: 2, stones: 2, gold: 1200 },
+    { from: 3, stones: 2, gold: 2000 },
+    { from: 4, stones: 3, gold: 3000 },
+    { from: 5, stones: 3, gold: 5500 },
+    { from: 6, stones: 4, gold: 8000 },
+    { from: 7, stones: 4, gold: 12000 },
+    { from: 8, stones: 5, gold: 18000 },
+    { from: 9, stones: 5, gold: 28000 },
+    { from: 10, stones: 6, gold: 45000 },
+    { from: 11, stones: 7, gold: 60000 },
+    { from: 12, stones: 8, gold: 78000 },
+    { from: 13, stones: 9, gold: 105000 },
+    { from: 14, stones: 10, gold: 140000 },
+    { from: 15, stones: 12, gold: 200000 },
+    { from: 16, stones: 14, gold: 260000 },
+    { from: 17, stones: 16, gold: 330000 },
+    { from: 18, stones: 18, gold: 410000 },
+    { from: 19, stones: 20, gold: 500000 }
   ]
 
   // ══════════════════════════════════════════════════════════════

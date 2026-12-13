@@ -1,5 +1,23 @@
-// kubejs/server_scripts/Shop_Server_v11.js
-// 이전 Shop_Server_v10.js 는 지우고 넣어 주세요. (Shop_Shared_v2.js / Shop_Client_v13.js 와 함께 사용)
+// kubejs/server_scripts/Shop_Server_v12.js
+// 이전 Shop_Server_v11.js 는 지우고 넣어 주세요. (Shop_Shared_v2.js / Shop_Client_v21.js 와 함께 사용)
+//
+// ── v12 (2026-12-13) — 경제 장기 컨텐츠 ─────────────────────────────
+//  1) 기본/보충 카탈로그 290종 (CATALOG_TABLE)
+//       · 원재료(작물·축산·낚시·광물·원목)는 싸게 매입 — 갓 시작해도 몇 백 원씩 쌓인다
+//       · 요리 완성품·Create 가공품은 원재료의 5~20배 값으로 매입 (황금 사과 1,200 · 케이크 260 ·
+//         정밀 기구 2,500 · 블레이즈 케이크 4,000 …) → 만들수록 돈이 되는 구조
+//       · 건축 블록(판자·석재·유리·테라코타·콘크리트·랜턴·구리·Create 케이싱 등) 넉넉히 추가
+//       · 갑옷 세트(가죽 → 네더라이트) + 방패·거북 등딱지·겉날개, 강화 재료 5종 판매
+//  2) 없는 품목만 자동 보충 — 이미 등록된 itemId 는 건드리지 않는다 (shop_catalog_ver 로 1회만)
+//       · v11 기본 12종이 '손대지 않은 그대로'일 때만 가격을 새 밸런스로 맞춘다
+//         (관리자가 상점에서 고친 가격·재고·시세는 그대로 둔다)
+//       · 이 팩에 없는 아이템 id 는 건너뛰고 서버 로그에 남긴다
+//  3) 생활 숙련 판매 보너스 — shop:sell 이 실제로 주는 금액에 적용
+//       · 평균 단계 1 → 90%, 10 → 100%, 최고 단계 10단계(절대장인) 달성 시 +5%p (최대 105%)
+//       · global.LifeShared 가 없거나 저장값이 깨졌으면 100%로 안전하게 동작
+//  4) 가격 규칙: 모든 품목 sell(상점 매입가) < buy(상점 판매가) — 사서 되팔아 이득 보는 구멍 없음
+//     강화 재료 5종은 팔기만 한다(sell 0) — 강화석 조합법으로 돈을 찍는 우회로 차단
+//   패킷·저장 형식·명령어는 v11 과 완전히 같다 (클라이언트 교체 없이 그대로 호환).
 //
 // v11 추가: 장바구니 서버 저장 — 상점 창을 닫거나 게임을 껐다 켜고 다시 접속해도 장바구니가 남는다.
 //   · 플레이어별 장바구니를 player.persistentData 의 'shop_cart' 문자열 키에 "상품ID:수량" 줄로 보관한다.
@@ -164,6 +182,440 @@
     { id: 's11', itemId: 'minecraft:iron_pickaxe', count: 1, buyPrice: 64, sellPrice: 16, category: 'tool', rarity: 'common', stock: -1, dynamic: 0, priceRate: 100, badge: '' },
     { id: 's12', itemId: 'minecraft:iron_sword', count: 1, buyPrice: 64, sellPrice: 16, category: 'weapon', rarity: 'common', stock: -1, dynamic: 0, priceRate: 100, badge: '' }
   ]
+
+  // ══════════════════════════════════════════════════════════════
+  // v12 — 기본/보충 카탈로그
+  //
+  //   원재료는 싸게, 가공품은 비싸게. 표 한 줄 = [아이템ID, 묶음 개수, 개당 매입가, 개당 판매가, 분류, 등급]
+  //     · 매입가(sell) = 상점이 플레이어에게서 사는 값, 판매가(buy) = 상점이 파는 값
+  //     · 상품의 buyPrice/sellPrice 는 '묶음 가격' = 개당 값 x 묶음 개수
+  //     · 매입가 < 판매가 를 지켜서, 사서 되팔아 이득 보는 구멍을 만들지 않는다
+  //     · 강화 재료 5종은 매입가 0 — 상점이 팔기만 한다
+  //   이 표는 '없는 품목만' 채운다. 이미 상점에 있는 itemId 는 손대지 않는다.
+  // ══════════════════════════════════════════════════════════════
+  var CATALOG_VERSION = 12
+  var CATALOG_KEY = 'shop_catalog_ver'
+
+  var CATALOG_TABLE = [
+    // ── 원재료 (날것) (74종) ──
+    ['minecraft:wheat', 64, 2, 6, 'food', 'common'],
+    ['minecraft:wheat_seeds', 64, 1, 2, 'food', 'common'],
+    ['minecraft:potato', 64, 2, 6, 'food', 'common'],
+    ['minecraft:carrot', 64, 2, 6, 'food', 'common'],
+    ['minecraft:beetroot', 64, 2, 6, 'food', 'common'],
+    ['minecraft:sugar_cane', 64, 2, 6, 'food', 'common'],
+    ['minecraft:pumpkin', 16, 8, 20, 'food', 'common'],
+    ['minecraft:melon_slice', 64, 2, 5, 'food', 'common'],
+    ['minecraft:apple', 64, 5, 12, 'food', 'common'],
+    ['minecraft:sweet_berries', 64, 2, 6, 'food', 'common'],
+    ['minecraft:cocoa_beans', 64, 4, 10, 'food', 'common'],
+    ['minecraft:egg', 16, 3, 8, 'food', 'common'],
+    ['minecraft:milk_bucket', 1, 10, 25, 'food', 'common'],
+    ['minecraft:honey_bottle', 16, 8, 20, 'food', 'common'],
+    ['minecraft:kelp', 64, 1, 3, 'food', 'common'],
+    ['minecraft:dried_kelp', 64, 3, 8, 'food', 'common'],
+    ['minecraft:brown_mushroom', 64, 4, 10, 'food', 'common'],
+    ['minecraft:red_mushroom', 64, 4, 10, 'food', 'common'],
+    ['minecraft:glow_berries', 64, 6, 15, 'food', 'common'],
+    ['minecraft:nether_wart', 64, 6, 15, 'food', 'common'],
+    ['minecraft:raw_cod', 64, 5, 12, 'food', 'common'],
+    ['minecraft:raw_salmon', 64, 6, 14, 'food', 'common'],
+    ['minecraft:tropical_fish', 64, 8, 20, 'food', 'common'],
+    ['minecraft:pufferfish', 64, 10, 25, 'food', 'common'],
+    ['minecraft:raw_beef', 64, 6, 15, 'food', 'common'],
+    ['minecraft:raw_porkchop', 64, 6, 15, 'food', 'common'],
+    ['minecraft:raw_chicken', 64, 4, 10, 'food', 'common'],
+    ['minecraft:raw_mutton', 64, 6, 15, 'food', 'common'],
+    ['minecraft:raw_rabbit', 64, 6, 15, 'food', 'common'],
+    ['minecraft:leather', 64, 8, 20, 'etc', 'common'],
+    ['minecraft:rabbit_hide', 64, 6, 15, 'etc', 'common'],
+    ['minecraft:string', 64, 4, 10, 'etc', 'common'],
+    ['minecraft:feather', 64, 2, 6, 'etc', 'common'],
+    ['minecraft:white_wool', 64, 6, 15, 'block', 'common'],
+    ['minecraft:ink_sac', 64, 4, 10, 'etc', 'common'],
+    ['minecraft:bone', 64, 4, 10, 'etc', 'common'],
+    ['minecraft:gunpowder', 64, 8, 20, 'etc', 'common'],
+    ['minecraft:slime_ball', 64, 8, 20, 'etc', 'common'],
+    ['minecraft:blaze_rod', 64, 40, 100, 'etc', 'uncommon'],
+    ['minecraft:ender_pearl', 16, 40, 100, 'etc', 'uncommon'],
+    ['minecraft:magma_cream', 64, 60, 150, 'etc', 'uncommon'],
+    ['minecraft:ghast_tear', 16, 120, 300, 'etc', 'rare'],
+    ['minecraft:prismarine_shard', 64, 12, 30, 'etc', 'common'],
+    ['minecraft:prismarine_crystals', 64, 14, 35, 'etc', 'common'],
+    ['minecraft:nautilus_shell', 64, 60, 150, 'etc', 'uncommon'],
+    ['minecraft:scute', 16, 40, 100, 'etc', 'uncommon'],
+    ['minecraft:phantom_membrane', 16, 50, 120, 'etc', 'uncommon'],
+    ['minecraft:coal', 64, 8, 20, 'mineral', 'common'],
+    ['minecraft:charcoal', 64, 6, 15, 'mineral', 'common'],
+    ['minecraft:raw_iron', 64, 12, 30, 'mineral', 'common'],
+    ['minecraft:raw_gold', 64, 15, 38, 'mineral', 'common'],
+    ['minecraft:raw_copper', 64, 8, 20, 'mineral', 'common'],
+    ['minecraft:lapis_lazuli', 64, 8, 20, 'mineral', 'common'],
+    ['minecraft:redstone', 64, 5, 14, 'mineral', 'common'],
+    ['minecraft:quartz', 64, 8, 20, 'mineral', 'common'],
+    ['minecraft:amethyst_shard', 64, 12, 30, 'mineral', 'common'],
+    ['minecraft:flint', 64, 4, 10, 'mineral', 'common'],
+    ['minecraft:clay_ball', 64, 3, 8, 'mineral', 'common'],
+    ['minecraft:emerald', 16, 200, 500, 'mineral', 'rare'],
+    ['minecraft:diamond', 1, 120, 300, 'mineral', 'rare'],
+    ['minecraft:iron_ingot', 16, 20, 50, 'mineral', 'uncommon'],
+    ['minecraft:gold_ingot', 16, 25, 60, 'mineral', 'uncommon'],
+    ['minecraft:copper_ingot', 64, 10, 25, 'mineral', 'common'],
+    ['minecraft:gold_nugget', 64, 3, 7, 'mineral', 'common'],
+    ['minecraft:netherite_scrap', 64, 200, 500, 'mineral', 'rare'],
+    ['minecraft:netherite_ingot', 16, 800, 2000, 'mineral', 'epic'],
+    ['minecraft:oak_log', 64, 3, 8, 'block', 'common'],
+    ['minecraft:spruce_log', 64, 3, 8, 'block', 'common'],
+    ['minecraft:birch_log', 64, 3, 8, 'block', 'common'],
+    ['minecraft:jungle_log', 64, 4, 10, 'block', 'common'],
+    ['minecraft:acacia_log', 64, 4, 10, 'block', 'common'],
+    ['minecraft:dark_oak_log', 64, 5, 12, 'block', 'common'],
+    ['minecraft:cherry_log', 64, 5, 12, 'block', 'common'],
+    ['minecraft:mangrove_log', 64, 5, 12, 'block', 'common'],
+    // ── 가공품 · 요리 (19종) ──
+    ['minecraft:bread', 16, 30, 60, 'food', 'common'],
+    ['minecraft:cookie', 16, 8, 20, 'food', 'common'],
+    ['minecraft:pumpkin_pie', 16, 100, 220, 'food', 'uncommon'],
+    ['minecraft:cake', 1, 260, 600, 'food', 'uncommon'],
+    ['minecraft:mushroom_stew', 1, 70, 160, 'food', 'uncommon'],
+    ['minecraft:beetroot_soup', 1, 100, 220, 'food', 'uncommon'],
+    ['minecraft:rabbit_stew', 1, 140, 300, 'food', 'uncommon'],
+    ['minecraft:baked_potato', 16, 15, 35, 'food', 'common'],
+    ['minecraft:cooked_beef', 16, 30, 70, 'food', 'common'],
+    ['minecraft:cooked_porkchop', 16, 30, 70, 'food', 'common'],
+    ['minecraft:cooked_chicken', 16, 20, 50, 'food', 'common'],
+    ['minecraft:cooked_mutton', 16, 30, 70, 'food', 'common'],
+    ['minecraft:cooked_rabbit', 16, 30, 70, 'food', 'common'],
+    ['minecraft:cooked_cod', 16, 25, 60, 'food', 'common'],
+    ['minecraft:cooked_salmon', 16, 30, 70, 'food', 'common'],
+    ['minecraft:golden_apple', 1, 1200, 2800, 'food', 'rare'],
+    ['minecraft:golden_carrot', 16, 90, 200, 'food', 'uncommon'],
+    ['minecraft:honey_block', 8, 200, 450, 'block', 'uncommon'],
+    ['minecraft:dried_kelp_block', 8, 100, 220, 'block', 'common'],
+    // ── 건축 블록 (123종) ──
+    ['minecraft:oak_planks', 64, 2, 5, 'block', 'common'],
+    ['minecraft:spruce_planks', 64, 2, 5, 'block', 'common'],
+    ['minecraft:birch_planks', 64, 2, 5, 'block', 'common'],
+    ['minecraft:jungle_planks', 64, 2, 5, 'block', 'common'],
+    ['minecraft:acacia_planks', 64, 2, 5, 'block', 'common'],
+    ['minecraft:dark_oak_planks', 64, 3, 7, 'block', 'common'],
+    ['minecraft:cherry_planks', 64, 3, 7, 'block', 'common'],
+    ['minecraft:mangrove_planks', 64, 3, 7, 'block', 'common'],
+    ['minecraft:cobblestone', 64, 1, 3, 'block', 'common'],
+    ['minecraft:stone', 64, 2, 5, 'block', 'common'],
+    ['minecraft:smooth_stone', 64, 2, 5, 'block', 'common'],
+    ['minecraft:stone_bricks', 64, 3, 7, 'block', 'common'],
+    ['minecraft:mossy_stone_bricks', 64, 4, 10, 'block', 'common'],
+    ['minecraft:cracked_stone_bricks', 64, 4, 10, 'block', 'common'],
+    ['minecraft:chiseled_stone_bricks', 64, 4, 10, 'block', 'common'],
+    ['minecraft:andesite', 64, 2, 6, 'block', 'common'],
+    ['minecraft:diorite', 64, 2, 6, 'block', 'common'],
+    ['minecraft:granite', 64, 2, 6, 'block', 'common'],
+    ['minecraft:polished_andesite', 64, 3, 7, 'block', 'common'],
+    ['minecraft:polished_diorite', 64, 3, 7, 'block', 'common'],
+    ['minecraft:polished_granite', 64, 3, 7, 'block', 'common'],
+    ['minecraft:tuff', 64, 2, 5, 'block', 'common'],
+    ['minecraft:polished_tuff', 64, 3, 7, 'block', 'common'],
+    ['minecraft:tuff_bricks', 64, 4, 10, 'block', 'common'],
+    ['minecraft:chiseled_tuff', 64, 4, 10, 'block', 'common'],
+    ['minecraft:calcite', 64, 3, 8, 'block', 'common'],
+    ['minecraft:dripstone_block', 64, 4, 10, 'block', 'common'],
+    ['minecraft:deepslate', 64, 2, 6, 'block', 'common'],
+    ['minecraft:cobbled_deepslate', 64, 2, 5, 'block', 'common'],
+    ['minecraft:polished_deepslate', 64, 3, 7, 'block', 'common'],
+    ['minecraft:deepslate_bricks', 64, 4, 10, 'block', 'common'],
+    ['minecraft:deepslate_tiles', 64, 4, 10, 'block', 'common'],
+    ['minecraft:blackstone', 64, 3, 8, 'block', 'common'],
+    ['minecraft:polished_blackstone', 64, 4, 9, 'block', 'common'],
+    ['minecraft:polished_blackstone_bricks', 64, 4, 10, 'block', 'common'],
+    ['minecraft:chiseled_polished_blackstone', 64, 4, 10, 'block', 'common'],
+    ['minecraft:basalt', 64, 3, 8, 'block', 'common'],
+    ['minecraft:sandstone', 64, 2, 5, 'block', 'common'],
+    ['minecraft:cut_sandstone', 64, 3, 7, 'block', 'common'],
+    ['minecraft:smooth_sandstone', 64, 3, 7, 'block', 'common'],
+    ['minecraft:red_sandstone', 64, 2, 6, 'block', 'common'],
+    ['minecraft:sand', 64, 2, 5, 'block', 'common'],
+    ['minecraft:red_sand', 64, 2, 5, 'block', 'common'],
+    ['minecraft:gravel', 64, 2, 5, 'block', 'common'],
+    ['minecraft:dirt', 64, 1, 3, 'block', 'common'],
+    ['minecraft:obsidian', 64, 25, 60, 'block', 'uncommon'],
+    ['minecraft:crying_obsidian', 16, 40, 100, 'block', 'uncommon'],
+    ['minecraft:netherrack', 64, 1, 3, 'block', 'common'],
+    ['minecraft:nether_bricks', 64, 6, 15, 'block', 'common'],
+    ['minecraft:end_stone', 64, 3, 8, 'block', 'common'],
+    ['minecraft:purpur_block', 64, 12, 30, 'block', 'uncommon'],
+    ['minecraft:magma_block', 16, 15, 35, 'block', 'uncommon'],
+    ['minecraft:soul_sand', 64, 5, 12, 'block', 'common'],
+    ['minecraft:bricks', 64, 5, 12, 'block', 'common'],
+    ['minecraft:glass', 64, 3, 8, 'block', 'common'],
+    ['minecraft:glass_pane', 64, 2, 5, 'block', 'common'],
+    ['minecraft:tinted_glass', 64, 12, 30, 'block', 'uncommon'],
+    ['minecraft:white_stained_glass', 16, 4, 10, 'block', 'common'],
+    ['minecraft:black_stained_glass', 16, 4, 10, 'block', 'common'],
+    ['minecraft:gray_stained_glass', 16, 4, 10, 'block', 'common'],
+    ['minecraft:red_stained_glass', 16, 4, 10, 'block', 'common'],
+    ['minecraft:blue_stained_glass', 16, 4, 10, 'block', 'common'],
+    ['minecraft:lime_stained_glass', 16, 4, 10, 'block', 'common'],
+    ['minecraft:cyan_stained_glass', 16, 4, 10, 'block', 'common'],
+    ['minecraft:yellow_stained_glass', 16, 4, 10, 'block', 'common'],
+    ['minecraft:purple_stained_glass', 16, 4, 10, 'block', 'common'],
+    ['minecraft:terracotta', 64, 3, 8, 'block', 'common'],
+    ['minecraft:white_terracotta', 64, 4, 10, 'block', 'common'],
+    ['minecraft:black_terracotta', 64, 4, 10, 'block', 'common'],
+    ['minecraft:gray_terracotta', 64, 4, 10, 'block', 'common'],
+    ['minecraft:red_terracotta', 64, 4, 10, 'block', 'common'],
+    ['minecraft:blue_terracotta', 64, 4, 10, 'block', 'common'],
+    ['minecraft:white_concrete_powder', 64, 4, 10, 'block', 'common'],
+    ['minecraft:black_concrete_powder', 64, 4, 10, 'block', 'common'],
+    ['minecraft:gray_concrete_powder', 64, 4, 10, 'block', 'common'],
+    ['minecraft:red_concrete_powder', 64, 4, 10, 'block', 'common'],
+    ['minecraft:blue_concrete_powder', 64, 4, 10, 'block', 'common'],
+    ['minecraft:lime_concrete_powder', 64, 4, 10, 'block', 'common'],
+    ['minecraft:cyan_concrete_powder', 64, 4, 10, 'block', 'common'],
+    ['minecraft:white_concrete', 64, 5, 12, 'block', 'common'],
+    ['minecraft:black_concrete', 64, 5, 12, 'block', 'common'],
+    ['minecraft:gray_concrete', 64, 5, 12, 'block', 'common'],
+    ['minecraft:red_concrete', 64, 5, 12, 'block', 'common'],
+    ['minecraft:blue_concrete', 64, 5, 12, 'block', 'common'],
+    ['minecraft:lime_concrete', 64, 5, 12, 'block', 'common'],
+    ['minecraft:cyan_concrete', 64, 5, 12, 'block', 'common'],
+    ['minecraft:quartz_block', 16, 40, 100, 'block', 'uncommon'],
+    ['minecraft:smooth_quartz', 16, 45, 110, 'block', 'uncommon'],
+    ['minecraft:chiseled_quartz_block', 16, 45, 110, 'block', 'uncommon'],
+    ['minecraft:prismarine', 64, 15, 35, 'block', 'uncommon'],
+    ['minecraft:prismarine_bricks', 64, 20, 45, 'block', 'uncommon'],
+    ['minecraft:dark_prismarine', 64, 20, 45, 'block', 'uncommon'],
+    ['minecraft:sea_lantern', 16, 35, 80, 'block', 'uncommon'],
+    ['minecraft:torch', 64, 2, 5, 'block', 'common'],
+    ['minecraft:soul_torch', 64, 3, 7, 'block', 'common'],
+    ['minecraft:lantern', 32, 12, 30, 'block', 'common'],
+    ['minecraft:soul_lantern', 32, 16, 38, 'block', 'common'],
+    ['minecraft:campfire', 16, 15, 35, 'block', 'common'],
+    ['minecraft:soul_campfire', 16, 20, 45, 'block', 'common'],
+    ['minecraft:jack_o_lantern', 16, 12, 30, 'block', 'common'],
+    ['minecraft:redstone_lamp', 16, 40, 90, 'block', 'uncommon'],
+    ['minecraft:sea_pickle', 16, 8, 20, 'block', 'common'],
+    ['minecraft:end_rod', 16, 30, 70, 'block', 'uncommon'],
+    ['minecraft:glowstone', 16, 20, 50, 'block', 'uncommon'],
+    ['minecraft:shroomlight', 16, 20, 50, 'block', 'uncommon'],
+    ['minecraft:ochre_froglight', 16, 45, 110, 'block', 'uncommon'],
+    ['minecraft:verdant_froglight', 16, 45, 110, 'block', 'uncommon'],
+    ['minecraft:pearlescent_froglight', 16, 45, 110, 'block', 'uncommon'],
+    ['minecraft:iron_bars', 32, 6, 15, 'block', 'common'],
+    ['minecraft:chain', 32, 6, 15, 'block', 'common'],
+    ['minecraft:iron_block', 8, 180, 450, 'mineral', 'uncommon'],
+    ['minecraft:gold_block', 8, 225, 560, 'mineral', 'uncommon'],
+    ['minecraft:copper_block', 8, 90, 230, 'mineral', 'common'],
+    ['minecraft:lapis_block', 8, 72, 180, 'mineral', 'uncommon'],
+    ['minecraft:coal_block', 8, 80, 200, 'mineral', 'common'],
+    ['minecraft:redstone_block', 8, 45, 110, 'mineral', 'common'],
+    ['minecraft:emerald_block', 8, 1800, 4500, 'mineral', 'rare'],
+    ['minecraft:diamond_block', 8, 1080, 2700, 'mineral', 'rare'],
+    ['minecraft:netherite_block', 8, 7200, 18000, 'mineral', 'epic'],
+    ['minecraft:cut_copper', 32, 12, 30, 'block', 'common'],
+    ['minecraft:exposed_cut_copper', 32, 15, 38, 'block', 'common'],
+    ['minecraft:weathered_cut_copper', 32, 18, 45, 'block', 'common'],
+    ['minecraft:oxidized_cut_copper', 32, 22, 55, 'block', 'common'],
+    // ── Create 가공품 · 기계 (35종) ──
+    ['create:andesite_alloy', 64, 12, 30, 'mineral', 'common'],
+    ['create:zinc_ingot', 64, 30, 75, 'mineral', 'common'],
+    ['create:brass_ingot', 64, 120, 300, 'mineral', 'uncommon'],
+    ['create:brass_sheet', 32, 150, 380, 'mineral', 'uncommon'],
+    ['create:iron_sheet', 32, 45, 110, 'mineral', 'common'],
+    ['create:copper_sheet', 32, 40, 100, 'mineral', 'common'],
+    ['create:golden_sheet', 32, 60, 150, 'mineral', 'uncommon'],
+    ['create:sturdy_sheet', 16, 600, 1500, 'mineral', 'rare'],
+    ['create:cogwheel', 32, 20, 50, 'block', 'common'],
+    ['create:large_cogwheel', 16, 30, 75, 'block', 'common'],
+    ['create:shaft', 64, 6, 15, 'block', 'common'],
+    ['create:belt_connector', 16, 20, 50, 'block', 'common'],
+    ['create:andesite_casing', 16, 60, 150, 'block', 'common'],
+    ['create:copper_casing', 16, 120, 300, 'block', 'uncommon'],
+    ['create:brass_casing', 16, 300, 750, 'block', 'uncommon'],
+    ['create:industrial_iron_block', 8, 200, 500, 'block', 'uncommon'],
+    ['create:brass_block', 8, 600, 1500, 'mineral', 'rare'],
+    ['create:zinc_block', 8, 90, 230, 'mineral', 'common'],
+    ['create:fluid_pipe', 32, 20, 50, 'block', 'common'],
+    ['create:brass_funnel', 16, 120, 300, 'block', 'uncommon'],
+    ['create:andesite_funnel', 16, 40, 100, 'block', 'common'],
+    ['create:track', 64, 8, 20, 'block', 'common'],
+    ['create:precision_mechanism', 8, 2500, 6000, 'etc', 'rare'],
+    ['create:electron_tube', 16, 500, 1250, 'etc', 'uncommon'],
+    ['create:brass_hand', 4, 1200, 3000, 'etc', 'rare'],
+    ['create:crushing_wheel', 4, 500, 1250, 'etc', 'rare'],
+    ['create:millstone', 4, 300, 750, 'etc', 'uncommon'],
+    ['create:mechanical_press', 2, 1500, 3750, 'etc', 'rare'],
+    ['create:encased_fan', 2, 900, 2250, 'etc', 'uncommon'],
+    ['create:mechanical_mixer', 2, 1400, 3500, 'etc', 'rare'],
+    ['create:deployer', 2, 1800, 4500, 'etc', 'rare'],
+    ['create:mechanical_pump', 2, 900, 2250, 'etc', 'uncommon'],
+    ['create:steam_engine', 2, 2500, 6000, 'etc', 'rare'],
+    ['create:copper_backtank', 2, 1500, 3750, 'etc', 'rare'],
+    ['create:blaze_cake', 4, 400, 1000, 'food', 'rare'],
+    // ── 장비 (갑옷 · 도구) (34종) ──
+    ['minecraft:leather_helmet', 1, 70, 800, 'armor', 'common'],
+    ['minecraft:leather_chestplate', 1, 110, 1500, 'armor', 'common'],
+    ['minecraft:leather_leggings', 1, 95, 1200, 'armor', 'common'],
+    ['minecraft:leather_boots', 1, 55, 900, 'armor', 'common'],
+    ['minecraft:chainmail_helmet', 1, 180, 3000, 'armor', 'uncommon'],
+    ['minecraft:chainmail_chestplate', 1, 380, 6000, 'armor', 'uncommon'],
+    ['minecraft:chainmail_leggings', 1, 340, 5000, 'armor', 'uncommon'],
+    ['minecraft:chainmail_boots', 1, 190, 4000, 'armor', 'uncommon'],
+    ['minecraft:iron_helmet', 1, 230, 3500, 'armor', 'uncommon'],
+    ['minecraft:iron_chestplate', 1, 380, 6000, 'armor', 'uncommon'],
+    ['minecraft:iron_leggings', 1, 340, 5000, 'armor', 'uncommon'],
+    ['minecraft:iron_boots', 1, 190, 4000, 'armor', 'uncommon'],
+    ['minecraft:golden_helmet', 1, 110, 6000, 'armor', 'uncommon'],
+    ['minecraft:golden_chestplate', 1, 180, 10000, 'armor', 'uncommon'],
+    ['minecraft:golden_leggings', 1, 160, 8500, 'armor', 'uncommon'],
+    ['minecraft:golden_boots', 1, 110, 6000, 'armor', 'uncommon'],
+    ['minecraft:diamond_helmet', 1, 700, 35000, 'armor', 'rare'],
+    ['minecraft:diamond_chestplate', 1, 1100, 65000, 'armor', 'rare'],
+    ['minecraft:diamond_leggings', 1, 1000, 55000, 'armor', 'rare'],
+    ['minecraft:diamond_boots', 1, 600, 40000, 'armor', 'rare'],
+    ['minecraft:netherite_helmet', 1, 3500, 250000, 'armor', 'epic'],
+    ['minecraft:netherite_chestplate', 1, 5500, 450000, 'armor', 'epic'],
+    ['minecraft:netherite_leggings', 1, 5000, 400000, 'armor', 'epic'],
+    ['minecraft:netherite_boots', 1, 3000, 320000, 'armor', 'epic'],
+    ['minecraft:shield', 1, 70, 220, 'armor', 'common'],
+    ['minecraft:turtle_helmet', 1, 400, 1200, 'armor', 'uncommon'],
+    ['minecraft:elytra', 1, 150000, 800000, 'armor', 'epic'],
+    ['minecraft:iron_pickaxe', 1, 120, 400, 'tool', 'common'],
+    ['minecraft:iron_axe', 1, 120, 400, 'tool', 'common'],
+    ['minecraft:iron_shovel', 1, 45, 150, 'tool', 'common'],
+    ['minecraft:iron_hoe', 1, 90, 300, 'tool', 'common'],
+    ['minecraft:iron_sword', 1, 90, 380, 'weapon', 'common'],
+    ['minecraft:diamond_pickaxe', 1, 700, 2400, 'tool', 'rare'],
+    ['minecraft:diamond_sword', 1, 500, 1800, 'weapon', 'rare'],
+    // ── 고액 투자처 — 강화 재료 (5종) ──
+    ['kubejs:enhance_stone', 1, 0, 5000, 'etc', 'uncommon'],
+    ['kubejs:magic_crystal', 1, 0, 15000, 'etc', 'rare'],
+    ['kubejs:luck_gem', 1, 0, 50000, 'etc', 'rare'],
+    ['kubejs:down_protect', 1, 0, 80000, 'etc', 'rare'],
+    ['kubejs:protect_stone', 1, 0, 150000, 'etc', 'epic'],
+  ]
+
+  // 표 한 줄 → 상품 객체 (묶음 가격 계산)
+  function catalogEntryOf(row, id) {
+    var itemId = String(row[0])
+    var n = Math.max(1, Math.min(64, Math.floor(Number(row[1]) || 1)))
+    var sellUnit = Math.max(0, Math.floor(Number(row[2]) || 0))
+    var buyUnit = Math.max(0, Math.floor(Number(row[3]) || 0))
+    var cat = String(row[4] === undefined || row[4] === null ? '' : row[4])
+    var rar = String(row[5] === undefined || row[5] === null ? '' : row[5])
+    if (!cat) cat = SHARED.classifyItemId(itemId)
+    if (!rar) rar = 'common'
+    return {
+      id: String(id || ''),
+      itemId: itemId,
+      count: n,
+      buyPrice: buyUnit * n,
+      sellPrice: sellUnit * n,
+      category: cat,
+      rarity: rar,
+      stock: -1,
+      componentsStr: '',
+      dynamic: 0,
+      priceRate: 100,
+      badge: '',
+      periodBuy: 0,
+      periodSell: 0
+    }
+  }
+
+  // 표에서 그 itemId 줄 찾기 (없으면 null)
+  function catalogRowOf(itemId) {
+    var want = String(itemId)
+    for (var i = 0; i < CATALOG_TABLE.length; i++) {
+      if (String(CATALOG_TABLE[i][0]) === want) return CATALOG_TABLE[i]
+    }
+    return null
+  }
+
+  // 아이템이 이 팩에 실제로 있는지 (없으면 Item.of 가 빈 스택을 준다)
+  function catalogItemOk(itemId) {
+    var st = null
+    try { st = makeStack(itemId, 1, '') } catch (e) { st = null }
+    return !!(st && !st.isEmpty())
+  }
+
+  // v11 기본 12종이 '손대지 않은 그대로'인지 (관리자가 고친 값은 건드리지 않기 위한 검사)
+  function isUntouchedSeed(entry) {
+    for (var i = 0; i < DEFAULT_SHOP.length; i++) {
+      var d = DEFAULT_SHOP[i]
+      if (String(d.itemId) !== String(entry.itemId)) continue
+      if (Math.floor(Number(entry.count)) !== Math.floor(Number(d.count))) continue
+      if (Number(entry.buyPrice) !== Number(d.buyPrice)) continue
+      if (Number(entry.sellPrice) !== Number(d.sellPrice)) continue
+      if (String(entry.category) !== String(d.category)) continue
+      if (String(entry.rarity) !== String(d.rarity)) continue
+      if (Number(entry.stock) !== -1) continue
+      if (Number(entry.dynamic) !== 0) continue
+      if (Number(entry.priceRate) !== 100) continue
+      if (entry.componentsStr) continue
+      if (entry.badge) continue
+      if (Number(entry.periodBuy) !== 0 || Number(entry.periodSell) !== 0) continue
+      return true
+    }
+    return false
+  }
+
+  // v12 이관 — 없는 품목 추가 + 손대지 않은 기본 씨앗 가격만 새 밸런스로.
+  //   한 번만 실행한다(shop_catalog_ver). 바뀐 게 있으면 true.
+  function ensureCatalog(server) {
+    var root = server.persistentData
+    var ver = 0
+    try {
+      if (root.contains(CATALOG_KEY)) ver = Number(root.getInt(CATALOG_KEY))
+    } catch (eVer) {
+      ver = 0
+    }
+    if (ver >= CATALOG_VERSION) return false
+
+    var shop = readShop(server)
+    var have = {}
+    for (var i = 0; i < shop.length; i++) have[String(shop[i].itemId)] = true
+
+    var added = []
+    var missing = []
+    for (var r = 0; r < CATALOG_TABLE.length; r++) {
+      var row = CATALOG_TABLE[r]
+      var itemId = String(row[0])
+      if (have[itemId]) continue
+      if (!catalogItemOk(itemId)) {
+        missing.push(itemId)
+        continue
+      }
+      var entry = catalogEntryOf(row, nextId(server, shop))
+      shop.push(entry)
+      have[itemId] = true
+      added.push(itemId)
+    }
+
+    var refreshed = []
+    for (var j = 0; j < shop.length; j++) {
+      var cur = shop[j]
+      var crow = catalogRowOf(cur.itemId)
+      if (!crow) continue
+      if (!isUntouchedSeed(cur)) continue
+      var newSell = Math.max(0, Math.floor(Number(crow[2]) || 0)) * Math.max(1, Math.floor(Number(cur.count) || 1))
+      var newBuy = Math.max(0, Math.floor(Number(crow[3]) || 0)) * Math.max(1, Math.floor(Number(cur.count) || 1))
+      if (newSell <= 0) continue
+      if (Number(cur.sellPrice) === newSell && Number(cur.buyPrice) === newBuy) continue
+      refreshed.push(cur.itemId + ' ' + cur.buyPrice + '/' + cur.sellPrice + ' → ' + newBuy + '/' + newSell)
+      cur.buyPrice = newBuy
+      cur.sellPrice = newSell
+      if (crow[5]) cur.rarity = String(crow[5])
+    }
+
+    saveShop(server, shop)
+    root.putInt(CATALOG_KEY, CATALOG_VERSION)
+    console.info('[Shop] v12 카탈로그 이관 완료 — 상품 ' + shop.length + '종 / 신규 ' + added.length +
+      '종 / 기본 가격 갱신 ' + refreshed.length + '종' +
+      (missing.length > 0 ? (' / 이 팩에 없어 건너뜀: ' + missing.join(', ')) : ''))
+    if (refreshed.length > 0) console.info('[Shop] 기본 가격 갱신 → ' + refreshed.join(' | '))
+    return true
+  }
 
   function safe(label, fn) {
     try { return fn() } catch (e) { console.error('[Shop] ' + label + ': ' + e) }
@@ -1203,7 +1655,8 @@
     return c
   }
 
-  function loadShop(server) {
+  // 저장된 상점 목록 읽기 (v11 본문 그대로 — 초기화·id 보정 포함)
+  function readShop(server) {
     ensureShopInit(server)
     var root = server.persistentData
     if (!root.contains('shop_items')) return []
@@ -1299,6 +1752,17 @@
     return out
   }
 
+  // 대표 진입점 — v12 이관(없는 품목 보충)이 필요하면 한 번 하고 목록을 다시 읽는다
+  function loadShop(server) {
+    var list = readShop(server)
+    var migrated = false
+    try { migrated = ensureCatalog(server) } catch (eMig) {
+      console.error('[Shop] v12 카탈로그 이관 실패: ' + eMig)
+    }
+    if (migrated) list = readShop(server)
+    return list
+  }
+
   function saveShop(server, list) {
     var arr = new McListTag()
     for (var i = 0; i < list.length; i++) {
@@ -1387,6 +1851,11 @@
     var statusMsg = String(msg || '')
     if (!statusMsg && !acct) {
       statusMsg = 'Numismatics 은행 계좌를 확인하지 못했습니다. (/상점 진단 으로 원인 확인)'
+    }
+    // v12: 생활 숙련 배율이 100%가 아니면 창을 열었을 때 한 줄로 알려 준다
+    if (!statusMsg) {
+      var openPct = lifeSellPct(player)
+      if (openPct !== 100) statusMsg = '생활 숙련 판매 ' + openPct + '% 가 적용됩니다. (숙련이 오를수록 매입가가 올라요)'
     }
     // v11: 저장된 장바구니 — 상점을 새로 열 때 클라이언트가 이 값으로 복원한다
     var cartText = getCartText(player)
@@ -1981,6 +2450,56 @@
     sendShopState(server, p, '구매 완료! ' + entryDisplayName(entry, probe) + ' ' + unit + '개 x ' + qty + '묶음 = ' + totalItems + '개 (-' + SHARED.formatMoney(totalPrice) + '원)' + rateNote)
   }))
 
+  // ══════════════════════════════════════════════════════════════
+  // v12 — 생활 숙련 판매 보너스 (90% ~ 105%)
+  //   평균 단계 1 → 90%, 10(절대장인) → 100%
+  //   가장 높은 스킬이 10단계면 +5%p (최대 105%)
+  //   global.LifeShared(Life_Shared_v1.js) 가 없거나 저장값이 깨졌으면 100% — 안전 폴백
+  // ══════════════════════════════════════════════════════════════
+  var LIFE_PCT_MIN = 90
+  var LIFE_PCT_MAX = 105
+  var LIFE_BEST_BONUS = 5
+  var LIFE_SKILL_KEY = 'life_skills'
+
+  function lifeSellPct(player) {
+    var LS = null
+    try { LS = global.LifeShared } catch (e0) { LS = null }
+    if (!LS || typeof LS.parseSkills !== 'function' || !LS.SKILLS) return 100
+    var text = ''
+    try { text = nbtStr(player.persistentData, LIFE_SKILL_KEY) } catch (e1) { text = '' }
+    if (!text) return 100
+    var skills = null
+    try { skills = LS.parseSkills(text) } catch (e2) { skills = null }
+    if (!skills) return 100
+    var list = LS.SKILLS
+    var maxLv = Math.floor(Number(LS.MAX_LEVEL) || 10)
+    if (maxLv < 2) maxLv = 10
+    var sum = 0
+    var cnt = 0
+    var best = 1
+    for (var i = 0; i < list.length; i++) {
+      var cur = skills[list[i].id]
+      var lv = 1
+      try {
+        if (LS.clampLevel) lv = Number(LS.clampLevel(cur ? cur.level : 1))
+        else lv = Math.floor(Number(cur ? cur.level : 1) || 1)
+      } catch (e3) { lv = 1 }
+      if (!(lv >= 1)) lv = 1
+      if (lv > maxLv) lv = maxLv
+      sum += lv
+      cnt++
+      if (lv > best) best = lv
+    }
+    if (cnt <= 0) return 100
+    var avg = sum / cnt
+    var pct = LIFE_PCT_MIN + (avg - 1) * (100 - LIFE_PCT_MIN) / (maxLv - 1)
+    if (best >= maxLv) pct += LIFE_BEST_BONUS
+    pct = Math.floor(pct + 0.5)
+    if (pct < LIFE_PCT_MIN) pct = LIFE_PCT_MIN
+    if (pct > LIFE_PCT_MAX) pct = LIFE_PCT_MAX
+    return pct
+  }
+
   function runSell(p, server, shop, entry, qty, action) {
     var unit = Math.max(1, Math.floor(Number(entry.count) || 1))
     var totalItems = unit * qty
@@ -1995,7 +2514,11 @@
       return
     }
     var unitPrice = appliedPrice(entry.sellPrice, entry.priceRate)
-    var income = unitPrice * qty
+    // v12: 생활 숙련 판매 보너스 — 화면 가격에 배율을 곱해 실제 입금액을 정한다
+    var lifePct = lifeSellPct(p)
+    var baseIncome = unitPrice * qty
+    var income = Math.floor(baseIncome * lifePct / 100)
+    if (income < 1 && baseIncome > 0) income = 1
     var rateBefore = clampRate(entry.priceRate)
     var took = takeItems(p, entry, totalItems)
     if (took < totalItems) {
@@ -2026,7 +2549,8 @@
       var d = entry.priceRate - rateBefore
       rateNote = ' [시세 ' + (d >= 0 ? '+' : '') + d + '% → ' + entry.priceRate + '%]'
     }
-    sendShopState(server, p, '판매 완료! ' + unit + '개 x ' + qty + '묶음 = ' + totalItems + '개 (+' + SHARED.formatMoney(income) + '원)' + rateNote)
+    var lifeNote = lifePct === 100 ? '' : (' [생활 숙련 ' + lifePct + '%]')
+    sendShopState(server, p, '판매 완료! ' + unit + '개 x ' + qty + '묶음 = ' + totalItems + '개 (+' + SHARED.formatMoney(income) + '원)' + lifeNote + rateNote)
   }
 
   // ── 판매: id + qty(묶음 수) ───────────────────────────────
