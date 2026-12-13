@@ -1090,6 +1090,15 @@ public sealed class MainForm : Form
         var gameDir = AppPaths.EnsureGameFolder();
         var stateBefore = LocalState.TryLoad(gameDir);
 
+        // 1.4.29: 기본 options.txt 를 딱 한 번 새로 설치한다. (패치 비교 전에 지워 두면
+        // PatchPlanner 가 "없음→새 파일"로 보고 팩의 기본값을 받아 온다.)
+        if (_settings.NeedsOptionsReset &&
+            OptionsReset.TryResetOnce(gameDir, manifest, stateBefore, AppendLog))
+        {
+            _settings.OptionsResetVersion = LauncherSettings.CurrentOptionsResetVersion;
+            _settings.Save();
+        }
+
         SetStatus("파일 확인 중…", "내 파일과 최신 버전을 비교하고 있습니다.");
         SetProgress(0, false);
 

@@ -22,6 +22,15 @@ public sealed class LauncherSettings
     /// <summary>저장된 설정의 형식 버전. 예전 파일에는 없으므로 0으로 읽힌다.</summary>
     public int SettingsSchemaVersion { get; set; }
 
+    /// <summary>1.4.29: 기본 게임 설정(options.txt)을 새로 설치한 버전. 예전 파일에는 없으므로 0으로 읽힌다.</summary>
+    public const int CurrentOptionsResetVersion = 1;
+
+    /// <summary>options.txt 1회 초기화를 이미 마쳤는가.</summary>
+    public int OptionsResetVersion { get; set; }
+
+    /// <summary>이번 실행에서 options.txt 를 한 번 새로 설치해야 하는가.</summary>
+    public bool NeedsOptionsReset => OptionsResetVersion < CurrentOptionsResetVersion;
+
     /// <summary>게임 시작 시 서버에 자동 접속. (1.4.28부터 기본 꺼짐)</summary>
     public bool AutoConnect { get; set; } = false;
 
@@ -72,6 +81,7 @@ public sealed class LauncherSettings
             if (node["javaPath"] is JsonNode jp) s.JavaPath = jp.ToString();
             if (node["bgIndex"] is JsonNode bi && int.TryParse(bi.ToString(), out var bgIdx)) s.BgIndex = bgIdx;
             if (node["settingsSchemaVersion"] is JsonNode sv && int.TryParse(sv.ToString(), out var schema)) s.SettingsSchemaVersion = schema;
+            if (node["optionsResetVersion"] is JsonNode ov && int.TryParse(ov.ToString(), out var optReset)) s.OptionsResetVersion = optReset;
 
             // 1.4.28: 예전 기본값(true)으로 저장돼 있던 자동 접속을 한 번만 끈다.
             // 이후 설정 창에서 다시 켜면 settingsSchemaVersion 이 1로 저장돼 그대로 유지된다.
@@ -104,7 +114,8 @@ public sealed class LauncherSettings
                 ["hideWhilePlaying"] = HideWhilePlaying,
                 ["javaPath"] = JavaPath ?? "",
                 ["bgIndex"] = BgIndex,
-                ["settingsSchemaVersion"] = CurrentSettingsSchemaVersion
+                ["settingsSchemaVersion"] = CurrentSettingsSchemaVersion,
+                ["optionsResetVersion"] = OptionsResetVersion
             };
             File.WriteAllText(FilePath, node.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
         }
