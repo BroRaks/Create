@@ -421,25 +421,38 @@ public sealed class MainForm : Form
             g.DrawLine(line, card.X + Px(20), card.Y + Px(49), card.Right - Px(20), card.Y + Px(49));
 
         var body = _notesBody;
-        var flags = TextFormatFlags.WordBreak | TextFormatFlags.NoPadding | TextFormatFlags.TextBoxControl;
 
-        var measured = TextRenderer.MeasureText(g, _notesText, _fNotes, new Size(body.Width, 20000), flags);
-        _notesContentHeight = measured.Height;
+        // TextRenderer(GDI) 는 Graphics.SetClip 을 무시하고 넘겨받은 사각형 기준으로만 그려서,
+        // 위로 스크롤하면 "패치노트" 제목·카드 위 테두리로 글자가 삐져나갔다.
+        // GDI+ 는 SetClip 을 실제로 적용하므로 측정·그리기 모두 GDI+ 로 바꾼다.
+        // 측정과 그리기가 같은 StringFormat·같은 폭을 써야 줄바꿈 위치와 높이가 일치한다.
+        using var notesFormat = new StringFormat(StringFormatFlags.NoClip)
+        {
+            Alignment = StringAlignment.Near,
+            LineAlignment = StringAlignment.Near,
+            Trimming = StringTrimming.None
+        };
+
+        var measured = g.MeasureString(_notesText, _fNotes, new SizeF(body.Width, 100000f), notesFormat);
+        _notesContentHeight = (int)Math.Ceiling(measured.Height);
 
         var maxScroll = NotesMaxScroll();
         if (_notesScroll > maxScroll) _notesScroll = maxScroll;
         if (_notesScroll < 0) _notesScroll = 0;
 
-        // TextRenderer(GDI) 는 Graphics 의 클립보다 '건네준 사각형' 을 기준으로 글자를 자른다.
-        // 그래서 그리는 사각형의 높이를 카드 안쪽(_notesBody) 높이로 딱 맞춰야
-        // 글자가 카드 아래 테두리를 뚫고 나가지 않는다. 클립도 함께 건다.
-        var textArea = new Rectangle(body.X, body.Y - _notesScroll, body.Width, body.Height);
         var saved = g.Save();
         try
         {
+            // 카드 안쪽(body) 밖으로는 한 픽셀도 나가지 않게 자른다.
             g.SetClip(body, CombineMode.Intersect);
-            TextRenderer.DrawText(g, _notesText, _fNotes, textArea,
-                Color.FromArgb(228, 232, 224, 210), flags);
+            g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
+
+            // NoClip 이라 마지막 줄이 사각형 아래로 조금 넘쳐도 잘리지 않고,
+            // 바깥으로 나가는 부분만 위의 클립이 정확히 잘라낸다.
+            var layout = new RectangleF(body.X, body.Y - _notesScroll, body.Width,
+                Math.Max(_notesContentHeight, body.Height) + Px(12));
+            using var notesBrush = new SolidBrush(Color.FromArgb(228, 232, 224, 210));
+            g.DrawString(_notesText, _fNotes, notesBrush, layout, notesFormat);
         }
         finally
         {
@@ -464,8 +477,8 @@ public sealed class MainForm : Form
         }
     }
 
-    /// <summary>패치노트를 맨 아래까지 내렸을 때의 스크롤 위치. 카드 안쪽 높이 기준으로 계산해
-    /// 마지막 줄까지(그 아래 여백 6px 포함) 다 읽힌다.</summary>
+    /// <summary>패치노트를 맨 아래까지 내렸을 때의 스크롤 위치. PaintNotes 에서 GDI+ MeasureString
+    /// 으로 잰 높이(_notesContentHeight)를 그대로 써서, 마지막 줄까지(그 아래 여백 6px 포함) 다 읽힌다.</summary>
     private int NotesMaxScroll()
     {
         var over = _notesContentHeight - _notesBody.Height;
@@ -733,7 +746,8 @@ public sealed class MainForm : Form
 
     private void SetNotes(string? text, bool fromFile)
     {
-        _notesText = string.IsNullOrWhiteSpace(text) ? "(패치노트가 없습니다)" : text!.Trim();
+        var normalized = text?.Replace("\r\n", "\n").Replace('\r', '\n').Trim();
+        _notesText = string.IsNullOrWhiteSpace(normalized) ? "(패치노트가 없습니다)" : normalized!;
         _notesFromFile = fromFile;
         _notesScroll = 0;
         Invalidate();
