@@ -1,6 +1,14 @@
-// kubejs/server_scripts/Life_Server_v3.js
+// kubejs/server_scripts/Life_Server_v4.js
 // 생활 숙련 서버 로직 — 인게임 행동으로 숙련치를 쌓고, 승급시키고, 저장한다.
-// 필요: kubejs/startup_scripts/Life_Shared_v1.js (표/공용 함수) + kubejs/client_scripts/Life_Client_v13.js (화면)
+// 필요: kubejs/startup_scripts/Life_Shared_v2.js (표/공용 함수) + kubejs/client_scripts/Life_Client_v14.js (화면)
+//
+// v4 — 장기 성장 구조(10 → 50단계)
+//   · 숙련치 적립은 Shared 의 applyXp 한 곳에서 처리한다 (서버·클라이언트 검사가 같은 함수를 쓴다)
+//   · 10 / 20 / 30 / 40단계는 승급 심사 — 숙련치를 다 채우면 그 자리에서 멈추고(xp = need 고정),
+//     life:promote { skill } 로 들어온 납품 요청을 검사해 재료를 빼고 level+1 · xp=0 으로 올린다.
+//     재료가 모자라면 하나도 빼지 않고 부족한 목록만 알려 준다 (S.planTake 가 먼저 계산한다).
+//   · 생활 패시브 — 10/20/30/40/50단계에서 2/4/6/8/10% 확률로 1개 더. 전투·이동·체력 버프는 없다.
+//   · /생활관리 설정 <스킬> <1~50>, /생활관리 재료 <스킬>(심사 재료 지급, 테스트용) 추가
 //
 // v3 — 인게임 사진에서 나온 두 가지
 //   · 보유 금액이 "확인 중" 에서 멈추던 것: 상점과 같은 6단계로 Numismatics 계좌를 찾는다
@@ -10,14 +18,15 @@
 //
 // v2 — life:open / life:bar_info 에 money 필드 추가 (원 단위 정수, 계좌를 못 찾으면 -1)
 //
-// 저장: player.persistentData 의 'life_skills' 문자열 키
+// 저장: player.persistentData 의 'life_skills' 문자열 키 (v1 포맷 그대로)
 //       "mining:3:45\nfarming:1:0\n..."  (스킬:단계:현재숙련치)
 //
 // 명령
 //   /생활                        생활 숙련 화면 열기
-//   /생활관리 정보               내 숙련치 보기 (OP)
+//   /생활관리 정보               내 숙련치·승급 심사 상태 보기 (OP)
 //   /생활관리 테스트 <스킬> <n>  숙련치 n 만큼 올리기 (OP, 승급 알림까지 그대로)
-//   /생활관리 설정 <스킬> <단계>  단계를 직접 바꾸기 (OP)
+//   /생활관리 설정 <스킬> <1~50>  단계를 직접 바꾸기 (OP)
+//   /생활관리 재료 <스킬>         지금 심사 단계의 납품 재료를 받기 (OP, 테스트용)
 //   /생활관리 초기화 [스킬]       전체 또는 한 스킬만 1단계로 (OP)
 //   /위치 · /위치 켜기·끄기·목록   위치 공유 (파티가 아니어도 켠 사람끼리 좌표 공유, 1초마다)
 //   /생활 진단                    잔액·장신구 슬롯 상태 확인
@@ -32,13 +41,15 @@
 (() => {
   var S = global.LifeShared
   if (!S) {
-    console.error('[Life] kubejs/startup_scripts/Life_Shared_v1.js 가 없습니다. 파일을 넣고 게임을 "재시작"하세요.')
+    console.error('[Life] kubejs/startup_scripts/Life_Shared_v2.js 가 없습니다. 파일을 넣고 게임을 "재시작"하세요.')
     return
   }
 
   var SKILL_KEY = 'life_skills'
   var OP_LEVEL = 2
   var MAX_LEVEL = S.MAX_LEVEL
+  var GATES = S.GATES
+  var PACKET_PROMOTE = 'life:promote'
 
   // ══════════════════════════════════════════════
   // 공통 도구
@@ -97,6 +108,156 @@
 
   function tell(p, text) {
     try { p.tell(text) } catch (e) {}
+  }
+
+  // 액션바(화면 아래 짧은 안내) — 생활 보너스가 터졌을 때만 쓴다
+  function actionBar(p, text) {
+    try { p.displayClientMessage(Text.of(String(text)), true) } catch (e) {}
+  }
+
+  // 소리 — 모드/버전에 따라 playSound 가 없을 수 있어 전부 try/catch
+  function playSound(p, id, vol, pitch) {
+    try {
+      if (typeof p.playSound === 'function') {
+        p.playSound(String(id), Number(vol), Number(pitch))
+        return true
+      }
+    } catch (e) {}
+    try {
+      var SE = Java.loadClass('net.minecraft.sounds.SoundEvents')
+      var ev = null
+      if (String(id).indexOf('challenge_complete') >= 0) ev = SE.UI_TOAST_CHALLENGE_COMPLETE
+      else if (String(id).indexOf('anvil') >= 0) ev = SE.ANVIL_LAND
+      else if (String(id).indexOf('levelup') >= 0) ev = SE.PLAYER_LEVELUP
+      if (ev) { p.playNotifySound(ev, 1.0, 1.0); return true }
+    } catch (e2) {}
+    return false
+  }
+
+  // ══════════════════════════════════════════════
+  // 인벤토리 — 승급 심사 재료 세기/빼기
+  //   계산은 Shared 의 순수 함수(S.planTake)가 하고, 여기서는 자바 인벤토리를 읽고 쓰기만 한다.
+  // ══════════════════════════════════════════════
+  var EMPTY_STACK = null
+  function emptyStack() {
+    if (EMPTY_STACK) return EMPTY_STACK
+    try {
+      var C = Java.loadClass('net.minecraft.world.item.ItemStack')
+      if (C && C.EMPTY) EMPTY_STACK = C.EMPTY
+    } catch (e) { EMPTY_STACK = null }
+    return EMPTY_STACK
+  }
+
+  function invOf(p) {
+    if (!p) return null
+    try { var a = p.getInventory(); if (a) return a } catch (e) {}
+    try { var b = p.inventory; if (b) return b } catch (e2) {}
+    return null
+  }
+
+  function invSize(inv) {
+    if (!inv) return 0
+    try { if (typeof inv.getContainerSize === 'function') return Number(inv.getContainerSize()) } catch (e) {}
+    try { if (inv.items && typeof inv.items.size === 'function') return Number(inv.items.size()) } catch (e2) {}
+    try { if (typeof inv.getSlots === 'function') return Number(inv.getSlots()) } catch (e3) {}
+    return 0
+  }
+
+  function invStack(inv, i) {
+    if (!inv) return null
+    try { return inv.getItem(i) } catch (e) {}
+    return null
+  }
+
+  function stackId(st) {
+    if (!st) return ''
+    try { return String(st.id) } catch (e) {}
+    try { return String(st.getItem().toString()) } catch (e2) {}
+    return ''
+  }
+
+  function stackCount(st) {
+    if (!st) return 0
+    try { return Math.floor(Number(st.getCount())) } catch (e) {}
+    try { return Math.floor(Number(st.count)) } catch (e2) {}
+    return 0
+  }
+
+  function stackEmpty(st) {
+    if (!st) return true
+    try { return (typeof st.isEmpty === 'function') ? Boolean(st.isEmpty()) : false } catch (e) {}
+    return true
+  }
+
+  // [{ slot, id, count }] — 빈 칸은 뺀다
+  function invSnap(p) {
+    var out = []
+    var inv = invOf(p)
+    if (!inv) return out
+    var n = invSize(inv)
+    for (var i = 0; i < n; i++) {
+      var st = invStack(inv, i)
+      if (stackEmpty(st)) continue
+      out.push({ slot: i, id: stackId(st), count: stackCount(st) })
+    }
+    return out
+  }
+
+  // planTake 의 take 목록을 실제로 적용한다. 하나라도 어긋나면 아무것도 건드리지 않는다.
+  function applyTake(p, take) {
+    var inv = invOf(p)
+    if (!inv) return false
+    if (!take || take.length < 1) return false
+    var i
+    // ① 먼저 전부 확인 (중간에 실패해 아이템이 반쪽만 빠지는 일을 막는다)
+    for (i = 0; i < take.length; i++) {
+      var chk = invStack(inv, take[i].slot)
+      if (stackEmpty(chk)) return false
+      if (stackId(chk) !== String(take[i].id)) return false
+      if (stackCount(chk) < Number(take[i].count)) return false
+    }
+    // ② 빼기
+    var EMPTY = emptyStack()
+    for (i = 0; i < take.length; i++) {
+      var t = take[i]
+      var st = invStack(inv, t.slot)
+      var k = Math.floor(Number(t.count))
+      try {
+        if (stackCount(st) === k) {
+          if (EMPTY) inv.setItem(t.slot, EMPTY)
+          else st.setCount(0)
+        } else {
+          st.shrink(k)
+        }
+      } catch (e) {
+        console.error('[Life] 승급 재료를 빼지 못했습니다(슬롯 ' + t.slot + '): ' + e)
+        return false
+      }
+    }
+    try { if (typeof inv.setChanged === 'function') inv.setChanged() } catch (e2) {}
+    try { p.containerMenu.broadcastChanges() } catch (e3) {}
+    return true
+  }
+
+  // 아이템 주기 — 한 번에 64개까지만 쌓고, 가방이 꽉 차면 발밑에 떨어뜨린다
+  function giveItem(p, itemId, count) {
+    var id = String(itemId || '')
+    var left = Math.max(1, Math.floor(Number(count) || 1))
+    if (!id) return false
+    while (left > 0) {
+      var k = left > 64 ? 64 : left
+      var st = null
+      try { st = Item.of(id) } catch (e) { st = null }
+      if (!st) return false
+      try { st.setCount(k) } catch (eSet) {}
+      var ok = false
+      try { ok = Boolean(p.getInventory().add(st)) } catch (e2) { ok = false }
+      if (!ok) {
+        try { p.drop(st, false) } catch (e3) {}
+      }
+      left = left - k
+    }
+    return true
   }
 
   // 엔티티 종류를 'minecraft:cow' 같은 문자열로 뽑는다.
@@ -587,51 +748,155 @@
   // ══════════════════════════════════════════════
   function addXp(p, skillId, amount) {
     var sk = S.skillById(skillId)
-    if (!sk || !p) return 0
+    var none = { levels: 0, level: 1, xp: 0, pending: false, titles: [], gained: 0 }
+    if (!sk || !p) return none
     var amt = Math.floor(Number(amount) || 0)
-    if (amt <= 0) return 0
+    if (amt <= 0) return none
 
     var skills = loadSkills(p)
-    var cur = skills[skillId] || { level: 1, xp: 0 }
-    if (cur.level >= MAX_LEVEL) return 0
+    var before = skills[skillId] || { level: 1, xp: 0 }
+    var wasPending = S.isPending(skillId, before.level, before.xp)
+    var wasLevel = S.clampLevel(before.level)
 
-    cur.xp = Math.max(0, Math.floor(Number(cur.xp) || 0)) + amt
-    var levels = 0
-    var titles = []
-    while (cur.level < MAX_LEVEL) {
-      var need = S.needFor(skillId, cur.level)
-      if (need <= 0 || cur.xp < need) break
-      cur.xp -= need
-      cur.level += 1
-      levels += 1
-      var t = S.titleAt(skillId, cur.level)
-      if (t) titles.push(t)
-    }
-    if (cur.level >= MAX_LEVEL) cur.xp = 0
-    skills[skillId] = cur
+    // 적립·승급·심사 대기 판정은 Shared 한 곳에서 한다
+    var res = S.applyXp(skills, skillId, amt)
     saveSkills(p, skills)
 
-    if (levels > 0) announce(p, sk, cur, titles)
-    return levels
+    if (res.levels > 0) announce(p, sk, res)
+    if (res.pending && !wasPending) pendingNotice(p, sk, res)
+    if (res.level > wasLevel && !res.pending) {
+      // 단계가 오를 때마다 짧은 소리 — 과하지 않게 아주 작은 음량
+      playSound(p, 'minecraft:entity.player.levelup', 0.25, 1.4)
+    }
+    return res
   }
 
-  function announce(p, sk, cur, titles) {
+  function announce(p, sk, res) {
     try {
       p.tell(Text.gold('★ 생활 숙련 상승! ')
-        .append(Text.of(sk.name + ' ' + cur.level + '단계 ' + S.levelName(cur.level))))
+        .append(Text.of(sk.name + ' ' + res.level + '단계 ' + S.levelName(res.level))))
     } catch (e) {}
-    for (var i = 0; i < titles.length; i++) {
+    for (var i = 0; i < res.titles.length; i++) {
       try {
-        p.tell(Text.yellow('  칭호 획득: ').append(Text.of('[' + titles[i] + ']'))
+        p.tell(Text.yellow('  칭호 획득: ').append(Text.of('[' + res.titles[i] + ']'))
           .append(Text.gray(' (프로필 칭호 목록에서 확인)')))
       } catch (e2) {}
     }
-    if (cur.level < MAX_LEVEL) {
+    if (res.level < MAX_LEVEL && !res.pending) {
       try {
-        var left = S.needFor(sk.id, cur.level) - cur.xp
+        var left = S.needFor(sk.id, res.level) - res.xp
         p.tell(Text.gray('  ' + sk.name + ' 다음 단계까지 숙련치 ' + S.fmt(left > 0 ? left : 0) + ' 남았습니다.'))
       } catch (e3) {}
     }
+  }
+
+  // 승급 심사 단계에 도착했을 때 — "자동으로 오르지 않는다" 를 분명히 알려 준다
+  function pendingNotice(p, sk, res) {
+    var mats = S.promoMats(sk.id, res.level)
+    var names = []
+    for (var i = 0; i < mats.length; i++) names.push(mats[i].name + ' ' + S.fmt(mats[i].count) + '개')
+    try {
+      p.tell(Text.gold('[승급 심사] ').append(Text.of(sk.name + ' ' + res.level + '단계 — 숙련치를 다 채웠습니다.')))
+      p.tell(Text.gray('  납품 재료: ' + names.join(', ') + ' · 생활 수첩의 [승급 심사] 버튼으로 넘겨 주세요.'))
+    } catch (e) {}
+    playSound(p, 'minecraft:block.anvil.land', 0.5, 1.2)
+  }
+
+  // ══════════════════════════════════════════════
+  // 생활 패시브 — 아주 소소하게 1개 더 (최대 10%)
+  //   전투·이동속도·체력 같은 스탯은 절대 건드리지 않는다.
+  // ══════════════════════════════════════════════
+  function bonusRoll(skillId, level) {
+    var pct = S.passiveChance(level)
+    if (pct <= 0) return false
+    return (Math.random() * 100) < pct
+  }
+
+  // 광물 블록 → 실제로 더 나오는 아이템
+  function oreDropFor(id) {
+    var key = String(id || '')
+    if (key.indexOf('ancient_debris') >= 0) return 'minecraft:ancient_debris'
+    if (key.indexOf('coal') >= 0) return 'minecraft:coal'
+    if (key.indexOf('iron') >= 0) return 'minecraft:raw_iron'
+    if (key.indexOf('copper') >= 0) return 'minecraft:raw_copper'
+    if (key.indexOf('gold') >= 0) return 'minecraft:raw_gold'
+    if (key.indexOf('redstone') >= 0) return 'minecraft:redstone'
+    if (key.indexOf('lapis') >= 0) return 'minecraft:lapis_lazuli'
+    if (key.indexOf('diamond') >= 0) return 'minecraft:diamond'
+    if (key.indexOf('emerald') >= 0) return 'minecraft:emerald'
+    if (key.indexOf('quartz') >= 0) return 'minecraft:quartz'
+    return ''
+  }
+
+  // 다 자란 작물 블록 → 수확물
+  function cropDropFor(id) {
+    var key = String(id || '')
+    if (key === 'minecraft:wheat') return 'minecraft:wheat'
+    if (key === 'minecraft:carrots') return 'minecraft:carrot'
+    if (key === 'minecraft:potatoes') return 'minecraft:potato'
+    if (key === 'minecraft:beetroots') return 'minecraft:beetroot'
+    if (key === 'minecraft:nether_wart') return 'minecraft:nether_wart'
+    if (key === 'minecraft:cocoa') return 'minecraft:cocoa_beans'
+    if (key === 'minecraft:pumpkin') return 'minecraft:pumpkin'
+    if (key === 'minecraft:melon') return 'minecraft:melon_slice'
+    if (key === 'minecraft:sweet_berry_bush') return 'minecraft:sweet_berries'
+    if (key === 'minecraft:torchflower_crop') return 'minecraft:torchflower'
+    if (key === 'minecraft:pitcher_crop') return 'minecraft:pitcher_plant'
+    return ''
+  }
+
+  // 가축 → 부산물 (아는 가축만 — 늑대·고양이 같은 동물에서 가죽이 튀어나오지 않게)
+  function animalDropFor(id) {
+    var key = String(id || '')
+    if (key === 'minecraft:pig' || key === 'minecraft:hoglin') return 'minecraft:porkchop'
+    if (key === 'minecraft:chicken') return 'minecraft:feather'
+    if (key === 'minecraft:rabbit') return 'minecraft:rabbit_hide'
+    if (key === 'minecraft:sheep') return 'minecraft:white_wool'
+    if (key === 'minecraft:goat') return 'minecraft:mutton'
+    if (key === 'minecraft:cow' || key === 'minecraft:mooshroom') return 'minecraft:leather'
+    if (key === 'minecraft:horse' || key === 'minecraft:donkey' || key === 'minecraft:mule' ||
+        key === 'minecraft:llama' || key === 'minecraft:trader_llama') return 'minecraft:leather'
+    return ''
+  }
+
+  function miningBonus(p, blockId, res) {
+    if (!res || !bonusRoll('mining', res.level)) return
+    var item = oreDropFor(blockId)
+    if (!item) return
+    if (giveItem(p, item, 1)) actionBar(p, '[생활] 광석 +1 (' + S.passiveChance(res.level) + '%)')
+  }
+
+  function farmingBonus(p, blockId, res) {
+    if (!res || !bonusRoll('farming', res.level)) return
+    var item = cropDropFor(blockId)
+    if (!item) return
+    if (giveItem(p, item, 1)) actionBar(p, '[생활] 수확 +1 (' + S.passiveChance(res.level) + '%)')
+  }
+
+  function husbandryBonus(p, animalId, res) {
+    if (!res || !bonusRoll('husbandry', res.level)) return
+    var item = animalDropFor(animalId)
+    if (!item) return
+    if (giveItem(p, item, 1)) actionBar(p, '[생활] 부산물 +1 (' + S.passiveChance(res.level) + '%)')
+  }
+
+  function cookingBonus(p, itemId, res) {
+    if (!res || !bonusRoll('cooking', res.level)) return
+    if (!itemId) return
+    if (giveItem(p, itemId, 1)) actionBar(p, '[생활] 요리 1개 더! (' + S.passiveChance(res.level) + '%)')
+  }
+
+  function smeltingBonus(p, itemId, res) {
+    if (!res || !bonusRoll('smelting', res.level)) return
+    if (!itemId) return
+    if (giveItem(p, itemId, 1)) actionBar(p, '[생활] 제련 1개 더! (' + S.passiveChance(res.level) + '%)')
+  }
+
+  // 낚시는 아이템 대신 추가 숙련 +2 (물고기 복제보다 안전하다)
+  function fishingBonus(p, res) {
+    if (!res || !bonusRoll('fishing', res.level)) return
+    addXp(p, 'fishing', 2)
+    actionBar(p, '[생활] 추가 숙련 +2 (' + S.passiveChance(res.level) + '%)')
   }
 
   // ══════════════════════════════════════════════
@@ -657,7 +922,8 @@
     if (!p) return
     var id = String(event.block.id)
     if (!isOreBlock(event.block, id)) return
-    addXp(p, 'mining', miningXp(id))
+    var r = addXp(p, 'mining', miningXp(id))
+    miningBonus(p, id, r)
   }))
 
   // ══════════════════════════════════════════════
@@ -749,14 +1015,18 @@
     if (!p) return
     var id = String(event.block.id)
     if (RIPE_BLOCKS[id]) {
-      addXp(p, 'farming', 1)
+      var rp = addXp(p, 'farming', 1)
+      farmingBonus(p, id, rp)
       return
     }
     if (!CROP_IDS[id]) return
     var info = cropAgeInfo(cropStateOf(event.block))
     if (!info) info = cropAgeFromProps(event.block, id)
     if (info) {
-      if (info.age >= info.max) addXp(p, 'farming', 1)
+      if (info.age >= info.max) {
+        var rf = addXp(p, 'farming', 1)
+        farmingBonus(p, id, rf)
+      }
       return
     }
     // 나이를 읽지 못하는 환경(모드/버전 차이)에서는 작물이면 인정한다 — 콘솔에 한 번만 남긴다
@@ -764,7 +1034,8 @@
       warnedCropAge = true
       console.warn('[Life] 작물 나이를 읽지 못해 다 자란 작물 판정 없이 적립합니다.')
     }
-    addXp(p, 'farming', 1)
+    var rw = addXp(p, 'farming', 1)
+    farmingBonus(p, id, rw)
   }))
   var warnedCropAge = false
 
@@ -817,7 +1088,8 @@
     var baby = false
     try { baby = Boolean(e.isBaby()) } catch (err) { baby = false }
     if (baby) return
-    addXp(p, 'husbandry', 3)
+    var r = addXp(p, 'husbandry', 3)
+    husbandryBonus(p, id, r)
   }))
 
   function asPlayer(e) {
@@ -864,7 +1136,10 @@
       if (held === 'minecraft:shears' && tid === 'minecraft:sheep') {
         var sheared = false
         try { sheared = Boolean(target.isSheared()) } catch (e4) {}
-        if (!sheared && actionOnce('shear|' + nm)) addXp(p, 'husbandry', 2)
+        if (!sheared && actionOnce('shear|' + nm)) {
+          var rs = addXp(p, 'husbandry', 2)
+          husbandryBonus(p, 'minecraft:sheep', rs)
+        }
         return
       }
       if (held === 'minecraft:bucket' && (tid === 'minecraft:cow' || tid === 'minecraft:mooshroom' || tid === 'minecraft:goat')) {
@@ -892,7 +1167,8 @@
     try { p = event.getEntity() } catch (e) {}
     p = asPlayer(p)
     if (!p) return
-    addXp(p, 'fishing', 3)
+    var r = addXp(p, 'fishing', 3)
+    fishingBonus(p, r)
   })
 
   // ══════════════════════════════════════════════
@@ -927,10 +1203,39 @@
       if (!p) return
       var out = evItem(event)
       if (!out || !stackIsFood(out)) return
-      addXp(p, 'cooking', 1)
+      var r = addXp(p, 'cooking', 1)
+      var outId = ''
+      try { outId = String(out.id) } catch (ec) { outId = '' }
+      cookingBonus(p, outId, r)
     }))
   } catch (e) {
     console.error('[Life] ItemEvents.crafted 를 쓸 수 없어 요리 숙련이 꺼졌습니다: ' + e)
+  }
+
+  // 제련 결과 아이템 — 이벤트가 결과를 주기도 하고 입력을 주기도 해서, 입력이면 결과로 바꿔 준다
+  var SMELT_OUT = {
+    'minecraft:raw_iron': 'minecraft:iron_ingot', 'minecraft:iron_ore': 'minecraft:iron_ingot',
+    'minecraft:deepslate_iron_ore': 'minecraft:iron_ingot',
+    'minecraft:raw_gold': 'minecraft:gold_ingot', 'minecraft:gold_ore': 'minecraft:gold_ingot',
+    'minecraft:deepslate_gold_ore': 'minecraft:gold_ingot',
+    'minecraft:raw_copper': 'minecraft:copper_ingot', 'minecraft:copper_ore': 'minecraft:copper_ingot',
+    'minecraft:deepslate_copper_ore': 'minecraft:copper_ingot',
+    'minecraft:ancient_debris': 'minecraft:netherite_scrap',
+    'minecraft:sand': 'minecraft:glass', 'minecraft:red_sand': 'minecraft:glass',
+    'minecraft:cobblestone': 'minecraft:stone', 'minecraft:stone': 'minecraft:smooth_stone',
+    'minecraft:clay_ball': 'minecraft:brick', 'minecraft:clay': 'minecraft:terracotta',
+    'minecraft:potato': 'minecraft:baked_potato', 'minecraft:kelp': 'minecraft:dried_kelp',
+    'minecraft:porkchop': 'minecraft:cooked_porkchop', 'minecraft:beef': 'minecraft:cooked_beef',
+    'minecraft:chicken': 'minecraft:cooked_chicken', 'minecraft:mutton': 'minecraft:cooked_mutton',
+    'minecraft:rabbit': 'minecraft:cooked_rabbit', 'minecraft:cod': 'minecraft:cooked_cod',
+    'minecraft:salmon': 'minecraft:cooked_salmon', 'minecraft:nether_quartz_ore': 'minecraft:quartz'
+  }
+
+  function smeltOutputFor(id) {
+    var key = String(id || '')
+    if (!key) return ''
+    if (SMELT_OUT[key]) return SMELT_OUT[key]
+    return key
   }
 
   // ══════════════════════════════════════════════
@@ -941,7 +1246,13 @@
     ItemEvents.smelted(event => safe('smelting', () => {
       var p = asPlayer(evEntity(event))
       if (!p) return
-      addXp(p, 'smelting', 1)
+      var r = addXp(p, 'smelting', 1)
+      var outId = ''
+      try {
+        var out = evItem(event)
+        if (out) outId = String(out.id)
+      } catch (es) { outId = '' }
+      if (outId) smeltingBonus(p, smeltOutputFor(outId), r)
     }))
     smeltedOk = true
   } catch (e) {
@@ -952,7 +1263,13 @@
     onNative('net.neoforged.neoforge.event.entity.player.PlayerEvent$ItemSmeltedEvent', 'smelting', event => {
       var p = asPlayer(evEntity(event))
       if (!p) return
-      addXp(p, 'smelting', 1)
+      var r = addXp(p, 'smelting', 1)
+      var outId = ''
+      try {
+        var out = evItem(event)
+        if (out) outId = String(out.id)
+      } catch (es2) { outId = '' }
+      if (outId) smeltingBonus(p, smeltOutputFor(outId), r)
     })
   }
 
@@ -1075,6 +1392,113 @@
     sendLife(event.player, '')
   }))
 
+  // ══════════════════════════════════════════════
+  // 승급 심사 — 재료 납품 (life:promote { skill })
+  //   클라이언트가 버튼을 누르면 들어온다. 믿지 않고 서버에서 다시 검사한다:
+  //     ① 지금 단계가 10/20/30/40 인가
+  //     ② 숙련치가 need 이상인가 (심사 대기 상태인가)
+  //     ③ 인벤토리에 재료가 있는가 (모자라면 하나도 빼지 않는다)
+  //   통과하면 재료를 빼고 level+1 · xp=0. 결과는 life:open 으로 화면에 바로 반영한다.
+  // ══════════════════════════════════════════════
+  function promote(p, skillId) {
+    var sk = S.skillById(skillId)
+    if (!sk) {
+      sendLife(p, '승급 심사: 알 수 없는 생활입니다. (' + String(skillId || '') + ')')
+      return false
+    }
+    var skills = loadSkills(p)
+    var cur = skills[sk.id] || { level: 1, xp: 0 }
+    var lv = S.clampLevel(cur.level)
+
+    if (!S.isGate(lv)) {
+      sendLife(p, sk.name + '은(는) 지금 승급 심사 단계가 아닙니다. (' + lv + '단계)')
+      return false
+    }
+    var need = S.needFor(sk.id, lv)
+    if ((Number(cur.xp) || 0) < need) {
+      sendLife(p, sk.name + ' 승급 심사: 숙련치가 부족합니다. (' + S.fmt(cur.xp) + ' / ' + S.fmt(need) + ')')
+      return false
+    }
+
+    var mats = S.promoMats(sk.id, lv)
+    if (mats.length < 1) {
+      sendLife(p, '승급 심사 재료 정보를 찾지 못했습니다. (스크립트 재시작 필요)')
+      return false
+    }
+
+    var snap = invSnap(p)
+    var plan = S.planTake(snap, mats)
+    if (!plan.ok) {
+      var miss = []
+      for (var i = 0; i < plan.missing.length; i++) {
+        var m = plan.missing[i]
+        miss.push(m.name + ' ' + S.fmt(Math.max(0, m.need - m.have)) + '개')
+      }
+      playSound(p, 'minecraft:block.anvil.land', 0.5, 0.8)
+      sendLife(p, '승급 심사 재료가 부족합니다: ' + miss.join(', '))
+      return false
+    }
+
+    if (!applyTake(p, plan.take)) {
+      sendLife(p, '승급 심사: 재료를 정리하지 못했습니다. 잠시 후 다시 시도해 주세요.')
+      return false
+    }
+
+    var to = S.promoTo(lv)
+    skills[sk.id] = { level: to, xp: 0 }
+    saveSkills(p, skills)
+
+    try {
+      p.tell(Text.gold('★ 승급 심사 통과! ')
+        .append(Text.of(sk.name + ' ' + to + '단계 ' + S.levelName(to))))
+      var names = []
+      for (var j = 0; j < mats.length; j++) names.push(mats[j].name + ' ' + S.fmt(mats[j].count) + '개')
+      p.tell(Text.gray('  납품: ' + names.join(', ')))
+      var t = S.titleAt(sk.id, to)
+      if (t) p.tell(Text.yellow('  칭호 획득: ').append(Text.of('[' + t + ']')))
+      p.tell(Text.gray('  단계 합 ' + S.stageSum(skills) + ' / ' + (S.SKILLS.length * MAX_LEVEL)))
+    } catch (e) {}
+
+    playSound(p, 'minecraft:ui.toast.challenge_complete', 1.0, 1.0)
+    sendLife(p, '승급 심사 통과! ' + sk.name + ' ' + to + '단계 ' + S.levelName(to) + ' 로 올랐습니다.')
+    return true
+  }
+
+  NetworkEvents.dataReceived(PACKET_PROMOTE, event => safe('promote', () => {
+    var p = event.player
+    if (!p) return
+    var id = nbtStr(event.data, 'skill')
+    if (!id) id = nbtStr(event.data, 'skillId')
+    if (!id) return
+    promote(p, id)
+  }))
+
+  // OP 테스트용 — 지금(또는 다음) 심사 단계의 납품 재료를 준다
+  function givePromoMats(p, skillId) {
+    var skills = loadSkills(p)
+    var cur = skills[skillId] || { level: 1, xp: 0 }
+    var gate = 0
+    for (var i = 0; i < GATES.length; i++) {
+      if (GATES[i] >= cur.level) { gate = GATES[i]; break }
+    }
+    if (!gate) {
+      tell(p, Text.gray(S.skillById(skillId).name + '은(는) 이미 최고 단계입니다.'))
+      return false
+    }
+    var mats = S.promoMats(skillId, gate)
+    if (mats.length < 1) {
+      tell(p, Text.red('승급 심사 재료표를 찾지 못했습니다.'))
+      return false
+    }
+    var names = []
+    for (var j = 0; j < mats.length; j++) {
+      giveItem(p, mats[j].id, mats[j].count)
+      names.push(mats[j].name + ' ' + S.fmt(mats[j].count) + '개')
+    }
+    tell(p, Text.green('[승급 심사] ' + gate + '단계 재료를 지급했습니다: ' + names.join(', ')))
+    return true
+  }
+
   // 인벤토리 위 프로필 바가 "생활 합계 Lv" 를 보여 줄 때 쓰는 가벼운 요청
   NetworkEvents.dataReceived('life:bar', event => safe('bar', () => {
     var p = event.player
@@ -1142,9 +1566,22 @@
       var sk = S.SKILLS[i]
       var cur = skills[sk.id] || { level: 1, xp: 0 }
       var need = cur.level >= MAX_LEVEL ? 0 : S.needFor(sk.id, cur.level)
-      lines.push('  ' + sk.name + ': ' + cur.level + '단계 ' + S.levelName(cur.level) +
-        ' · 숙련치 ' + cur.xp + (need > 0 ? (' / ' + need) : ' (최고 단계)') +
-        ' · 판매 ' + S.bonusPct(cur.level) + '%')
+      var line = '  ' + sk.name + ': ' + cur.level + '단계 ' + S.levelName(cur.level) +
+        ' · 숙련치 ' + S.fmt(cur.xp) + (need > 0 ? (' / ' + S.fmt(need)) : ' (최고 단계)') +
+        ' · 판매 ' + S.bonusPct(cur.level) + '%' +
+        ' · 보너스 ' + S.passiveChance(cur.level) + '%'
+      if (S.isPending(sk.id, cur.level, cur.xp)) {
+        var mats = S.promoMats(sk.id, cur.level)
+        var names = []
+        for (var m = 0; m < mats.length; m++) names.push(mats[m].name + ' ' + S.fmt(mats[m].count) + '개')
+        line += ' · 승급 심사 대기(' + names.join(', ') + ')'
+      } else if (S.isGate(cur.level)) {
+        var mats2 = S.promoMats(sk.id, cur.level)
+        var names2 = []
+        for (var n = 0; n < mats2.length; n++) names2.push(mats2[n].name + ' ' + S.fmt(mats2[n].count) + '개')
+        line += ' · 승급 심사 단계(' + names2.join(', ') + ')'
+      }
+      lines.push(line)
     }
     return lines
   }
@@ -1163,7 +1600,7 @@
       if (!isOp(p)) { tell(p, Text.red('OP만 사용할 수 있는 명령입니다.')); return 0 }
       var lines = infoLines(p)
       for (var i = 0; i < lines.length; i++) tell(p, Text.of(lines[i]))
-      tell(p, Text.gray('사용법: /생활관리 테스트 <스킬> <숙련치> · 설정 <스킬> <단계> · 초기화 [스킬] · 정보'))
+      tell(p, Text.gray('사용법: /생활관리 테스트 <스킬> <숙련치> · 설정 <스킬> <1~50> · 재료 <스킬> · 초기화 [스킬] · 정보'))
       tell(p, Text.gray('스킬: ' + skillListText()))
       return 1
     })
@@ -1235,6 +1672,22 @@
               return 0
             }
             resetSkills(p, id)
+            return 1
+          })))
+
+      node = node.then(C.literal('재료')
+        .then(C.argument('skill', StringArgumentType.word())
+          .executes(ctx => {
+            var p = ctx.source.player
+            if (!p) return 0
+            if (!isOp(p)) { tell(p, Text.red('OP만 사용할 수 있는 명령입니다.')); return 0 }
+            var id = resolveSkill(StringArgumentType.getString(ctx, 'skill'))
+            if (!id) {
+              tell(p, Text.red('스킬을 찾지 못했습니다. 스킬: ' + skillListText()))
+              return 0
+            }
+            givePromoMats(p, id)
+            sendLife(p, '')
             return 1
           })))
     }
@@ -1360,5 +1813,5 @@
     }
   })
 
-  console.info('[Life] 생활 숙련 서버 스크립트(v3) 준비 완료 (스킬 ' + S.SKILLS.length + '종, 최고 ' + MAX_LEVEL + '단계)')
+  console.info('[Life] 생활 숙련 서버 스크립트(v4 · 50단계·승급 심사) 준비 완료 (스킬 ' + S.SKILLS.length + '종, 최고 ' + MAX_LEVEL + '단계, 심사 ' + GATES.join('/') + ')')
 })()

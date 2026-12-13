@@ -1,0 +1,565 @@
+// kubejs/startup_scripts/Life_Shared_v2.js
+// 생활 숙련 · 파티 — 서버(Life_Server_v4.js)와 클라이언트(Life_Client_v14.js)가 함께 쓰는 표와 공용 함수.
+// 이 파일을 넣거나 고치면 게임을 한 번 "재시작"해야 적용됩니다.
+//
+// v2 — 장기 성장 구조 (10단계 → 50단계)
+//   · 최고 50단계, 6종 합계 최대 300
+//   · 5단계씩 10등급: 왕초보 · 초보 · 견습 · 숙련 · 능숙 · 전문 · 달인 · 명인 · 대가 · 절대장인
+//   · 1~10단계는 기존 곡선 그대로(접근성), 11~50단계는 매 단계 +1.5% 씩 무거워지는 장기 곡선
+//   · 10 / 20 / 30 / 40단계는 "승급 심사" — 숙련치를 다 채우면 그 자리에서 멈추고(xp = need 고정),
+//     재료를 납품해야 다음 등급으로 올라간다. 재료는 전부 바닐라 아이템(모드 비의존).
+//   · 판매 보너스 90% → 105% (1단계 90%, 50단계 105%, 단계마다 완만하게)
+//   · 생활 패시브는 아주 소소하게: 10/20/30/40/50단계에서 2/4/6/8/10% 확률로 1개 더
+//     (전투·이동속도·체력 같은 스탯 버프는 없다)
+//   · 저장 포맷은 v1 그대로 "스킬:단계:숙련치\n..." — 기존 플레이어 데이터 100% 호환
+//
+// 담긴 것
+//   · 생활 6종(채광·농사·축산·낚시·요리·제련)의 이름·아이콘·단계별 필요 숙련치·칭호·안내 문구
+//   · 승급 심사 재료표 · 숙련치 계산 · 인벤토리 재료 계산(순수 함수) · 저장 문자열 변환
+(() => {
+  var MAX_LEVEL = 50
+  var TIER_STEP = 5            // 등급 하나 = 5단계
+  var GATES = [10, 20, 30, 40] // 승급 심사 단계
+  var TIER_COUNT = MAX_LEVEL / TIER_STEP   // 10등급
+
+  // 5단계씩 10등급 (0번은 쓰지 않는다)
+  var TIER_NAMES = ['', '왕초보', '초보', '견습', '숙련', '능숙', '전문', '달인', '명인', '대가', '절대장인']
+
+  // NEED[현재 단계] = 다음 단계까지 필요한 숙련치. 50단계는 더 오르지 않으므로 0.
+  //   1~9  : 기존 v1 곡선 그대로 (사진의 농사 1단계 182 기준, 단계마다 약 1.45배)
+  //   10~49: 3,400 에서 시작해 단계마다 +1.5% (10 단위로 반올림) — 장기 곡선
+  //   50    : 0
+  var NEED = [
+    0,
+    182, 264, 380, 545, 780, 1115, 1590, 2270, 3240,
+    3400, 3450, 3500, 3550, 3600, 3650, 3700, 3760, 3820, 3880,
+    3940, 4000, 4060, 4120, 4180, 4240, 4300, 4360, 4430, 4500,
+    4570, 4640, 4710, 4780, 4850, 4920, 4990, 5060, 5140, 5220,
+    5300, 5380, 5460, 5540, 5620, 5700, 5790, 5880, 5970, 6060,
+    0
+  ]
+
+  // 승급 심사 납품 재료 — 스킬 × 4구간(10/20/30/40). 전부 바닐라 아이템.
+  //   [아이템 id, 개수, 화면에 보일 이름]
+  var PROMO = {
+    mining: {
+      10: [['minecraft:iron_ingot', 32, '철 주괴']],
+      20: [['minecraft:gold_ingot', 32, '금 주괴']],
+      30: [['minecraft:diamond', 8, '다이아몬드']],
+      40: [['minecraft:netherite_ingot', 1, '네더라이트 주괴']]
+    },
+    farming: {
+      10: [['minecraft:wheat', 64, '밀']],
+      20: [['minecraft:pumpkin', 32, '호박']],
+      30: [['minecraft:golden_carrot', 16, '황금 당근']],
+      40: [['minecraft:cake', 8, '케이크']]
+    },
+    husbandry: {
+      10: [['minecraft:leather', 32, '가죽']],
+      20: [['minecraft:white_wool', 64, '흰 양털']],
+      30: [['minecraft:honey_block', 16, '꿀 블록']],
+      40: [['minecraft:rabbit_foot', 4, '토끼 발']]
+    },
+    fishing: {
+      10: [['minecraft:cod', 32, '대구']],
+      20: [['minecraft:salmon', 32, '연어']],
+      30: [['minecraft:tropical_fish', 4, '열대어']],
+      40: [['minecraft:nautilus_shell', 4, '앵무조개 껍데기']]
+    },
+    cooking: {
+      10: [['minecraft:bread', 32, '빵']],
+      20: [['minecraft:cookie', 32, '쿠키']],
+      30: [['minecraft:cake', 8, '케이크']],
+      40: [['minecraft:golden_apple', 4, '황금 사과']]
+    },
+    smelting: {
+      10: [['minecraft:charcoal', 32, '숯']],
+      20: [['minecraft:iron_ingot', 32, '철 주괴']],
+      30: [['minecraft:gold_ingot', 32, '금 주괴']],
+      40: [['minecraft:netherite_scrap', 8, '네더라이트 파편']]
+    }
+  }
+
+  // needPct: 스킬별 난이도(100 = 기준). per: "지금 할 일" 한 번에 오르는 숙련치.
+  // passive: 10/20/30/40/50단계에서 터지는 소소한 보너스 이름
+  var SKILLS = [
+    {
+      id: 'mining', name: '채광', icon: 'minecraft:iron_pickaxe',
+      color: 0xFF3F6FA8, needPct: 115, per: 3,
+      passive: '광석 추가 드롭 +1',
+      todo: '돌에 박힌 광물을 캐세요.',
+      accept: '인정: 석탄·구리·철·금·레드스톤·청금석·다이아몬드·에메랄드 광석, 네더 석영, 고대 잔해. 돌·흙·나무를 캐는 것은 인정되지 않습니다.',
+      titles: [
+        [2, '초보 광부'], [4, '숙련 광부'], [6, '노련한 광부'], [8, '명장 광부'], [10, '절대장인 광부'],
+        [15, '은빛 곡괭이'], [20, '광맥의 눈'], [30, '지하의 지배자'], [40, '지맥의 주인'], [50, '전설의 광부']
+      ]
+    },
+    {
+      id: 'farming', name: '농사', icon: 'minecraft:carrot',
+      color: 0xFF4E8A3C, needPct: 100, per: 1,
+      passive: '수확 +1',
+      todo: '다 익은 작물을 거두세요.',
+      accept: '인정: 밀·당근·감자·비트·네더 사마귀·코코아가 다 자란 상태에서 거둘 때, 수박·호박. 덜 자란 작물은 인정되지 않습니다.',
+      titles: [
+        [2, '초보 농부'], [4, '숙련 농부'], [6, '노련한 농부'], [8, '명장 농부'], [10, '절대장인 농부'],
+        [15, '새벽 밭지기'], [20, '풍년의 손'], [30, '대지의 정원사'], [40, '황금 들판의 주인'], [50, '풍요의 대가']
+      ]
+    },
+    {
+      id: 'husbandry', name: '축산', icon: 'minecraft:leather',
+      color: 0xFF8A5A2B, needPct: 105, per: 2,
+      passive: '부산물 +1',
+      todo: '가축을 잡거나 털을 깎으세요.',
+      accept: '인정: 소·돼지·양·닭·토끼·염소 등을 잡을 때, 양털 깎기, 우유 짜기, 번식 성공. 새끼는 인정되지 않습니다.',
+      titles: [
+        [2, '초보 목동'], [4, '숙련 목동'], [6, '노련한 목동'], [8, '명장 목동'], [10, '절대장인 목동'],
+        [15, '목장지기'], [20, '가축의 벗'], [30, '목축의 명인'], [40, '초원의 지배자'], [50, '만물의 목자']
+      ]
+    },
+    {
+      id: 'fishing', name: '낚시', icon: 'minecraft:fishing_rod',
+      color: 0xFF2E7F92, needPct: 90, per: 3,
+      passive: '추가 숙련 +2',
+      todo: '낚싯대로 물고기를 건져 올리세요.',
+      accept: '인정: 낚싯대로 물고기를 건져 올릴 때. 쓰레기와 보물도 인정됩니다.',
+      titles: [
+        [2, '초보 낚시꾼'], [4, '숙련 낚시꾼'], [6, '노련한 낚시꾼'], [8, '명장 낚시꾼'], [10, '절대장인 낚시꾼'],
+        [15, '물결의 눈'], [20, '강태공'], [30, '바다의 사냥꾼'], [40, '심해의 지배자'], [50, '전설의 어부']
+      ]
+    },
+    {
+      id: 'cooking', name: '요리', icon: 'minecraft:cooked_beef',
+      color: 0xFFB0662A, needPct: 110, per: 1,
+      passive: '요리 1개 더',
+      todo: '음식을 만들어 보세요.',
+      accept: '인정: 제작대에서 음식 아이템을 만들 때. 화로·용광로 제련은 제련 숙련으로 갑니다.',
+      titles: [
+        [2, '초보 요리사'], [4, '숙련 요리사'], [6, '노련한 요리사'], [8, '명장 요리사'], [10, '절대장인 요리사'],
+        [15, '솜씨 좋은 요리사'], [20, '궁중 요리사'], [30, '미식의 대가'], [40, '전설의 셰프'], [50, '미각의 신']
+      ]
+    },
+    {
+      id: 'smelting', name: '제련', icon: 'minecraft:iron_ingot',
+      color: 0xFF5A6472, needPct: 120, per: 1,
+      passive: '제련 1개 더',
+      todo: '화로·용광로에서 아이템을 제련하세요.',
+      accept: '인정: 화로·용광로·훈연기에서 다 구워진 결과물을 꺼낼 때.',
+      titles: [
+        [2, '초보 대장장이'], [4, '숙련 대장장이'], [6, '노련한 대장장이'], [8, '명장 대장장이'], [10, '절대장인 대장장이'],
+        [15, '불꽃의 장인'], [20, '용광로지기'], [30, '대장간의 주인'], [40, '강철의 대가'], [50, '화염의 신']
+      ]
+    }
+  ]
+
+  // ── 기본 표 ──────────────────────────────────────────────
+  function skillById(id) {
+    var key = String(id === undefined || id === null ? '' : id)
+    for (var i = 0; i < SKILLS.length; i++) {
+      if (SKILLS[i].id === key) return SKILLS[i]
+    }
+    return null
+  }
+
+  function clampLevel(raw) {
+    var v = Math.floor(Number(raw) || 1)
+    if (v < 1) v = 1
+    if (v > MAX_LEVEL) v = MAX_LEVEL
+    return v
+  }
+
+  // 등급 번호 (1~10) — 1~5단계가 1등급
+  function tierOf(raw) {
+    var v = clampLevel(raw)
+    var t = Math.ceil(v / TIER_STEP)
+    if (t < 1) t = 1
+    if (t > TIER_COUNT) t = TIER_COUNT
+    return t
+  }
+
+  function tierName(raw) {
+    return TIER_NAMES[tierOf(raw)] || ''
+  }
+
+  // 단계 이름 — 이제 "등급" 이름이다 (예: 28단계 = 능숙)
+  function levelName(raw) {
+    return tierName(raw)
+  }
+
+  // 등급의 첫 단계 / 마지막 단계 (예: 3등급 → 11 ~ 15)
+  function tierRange(tier) {
+    var t = Math.floor(Number(tier) || 1)
+    if (t < 1) t = 1
+    if (t > TIER_COUNT) t = TIER_COUNT
+    return { from: (t - 1) * TIER_STEP + 1, to: t * TIER_STEP }
+  }
+
+  function needRaw(raw) {
+    var v = clampLevel(raw)
+    return NEED[v] || 0
+  }
+
+  // 스킬별 난이도를 반영한 "다음 단계까지 필요한 숙련치"
+  function needFor(id, raw) {
+    var sk = skillById(id)
+    var pct = sk ? sk.needPct : 100
+    var base = needRaw(raw)
+    if (base <= 0) return 0
+    return Math.max(1, Math.round(base * pct / 100))
+  }
+
+  // ── 승급 심사 ────────────────────────────────────────────
+  function isMax(raw) {
+    return clampLevel(raw) >= MAX_LEVEL
+  }
+
+  function isGate(raw) {
+    var v = clampLevel(raw)
+    for (var i = 0; i < GATES.length; i++) {
+      if (GATES[i] === v) return true
+    }
+    return false
+  }
+
+  // 그 단계의 승급 심사 재료 [{ id, count, name }] — 심사 단계가 아니면 빈 배열
+  function promoMats(id, raw) {
+    var key = String(id === undefined || id === null ? '' : id)
+    var lv = clampLevel(raw)
+    var out = []
+    if (!isGate(lv)) return out
+    var row = PROMO[key]
+    if (!row) return out
+    var list = row[lv]
+    if (!list) return out
+    for (var i = 0; i < list.length; i++) {
+      out.push({ id: String(list[i][0]), count: Math.floor(Number(list[i][1]) || 0), name: String(list[i][2]) })
+    }
+    return out
+  }
+
+  // 심사 단계에서 숙련치를 다 채웠는가 (대기 상태)
+  function isPending(id, raw, xp) {
+    var lv = clampLevel(raw)
+    if (!isGate(lv)) return false
+    var need = needFor(id, lv)
+    if (need <= 0) return false
+    return (Number(xp) || 0) >= need
+  }
+
+  // 심사를 통과했을 때 오르는 단계
+  function promoTo(raw) {
+    return Math.min(MAX_LEVEL, clampLevel(raw) + 1)
+  }
+
+  // ── 판매 보너스 · 패시브 ─────────────────────────────────
+  // 팔 때 받는 값 (%) — 1단계 90%, 50단계 105%, 단계마다 완만하게
+  function bonusPct(raw) {
+    var v = clampLevel(raw)
+    if (v >= MAX_LEVEL) return 105
+    return 90 + Math.round((v - 1) * 15 / (MAX_LEVEL - 1))
+  }
+
+  function nextBonusPct(raw) {
+    var v = clampLevel(raw)
+    if (v >= MAX_LEVEL) return 105
+    return bonusPct(v + 1)
+  }
+
+  // 소소한 생활 패시브 확률(%) — 10단계 2% 에서 50단계 10%
+  function passiveChance(raw) {
+    var v = clampLevel(raw)
+    if (v < GATES[0]) return 0
+    var steps = Math.floor(v / 10)      // 10~19 → 1, 20~29 → 2 … 50 → 5
+    if (steps > 5) steps = 5
+    return steps * 2
+  }
+
+  // 다음에 확률이 오르는 단계 (없으면 0)
+  function nextPassiveAt(raw) {
+    var v = clampLevel(raw)
+    if (v < 10) return 10
+    if (v < 20) return 20
+    if (v < 30) return 30
+    if (v < 40) return 40
+    if (v < 50) return 50
+    return 0
+  }
+
+  // 화면에 한 줄로 보여 줄 패시브 안내
+  function passiveText(id, raw) {
+    var sk = skillById(id)
+    var name = sk ? sk.passive : '생활 보너스 +1'
+    var pct = passiveChance(raw)
+    if (pct <= 0) return name + ' 0% (10단계부터)'
+    var next = nextPassiveAt(raw)
+    if (next <= 0) return name + ' ' + pct + '% (최고)'
+    return name + ' ' + pct + '% (다음 ' + next + '단계 ' + passiveChance(next) + '%)'
+  }
+
+  // ── 퍼센트 / 남은 숙련치 ─────────────────────────────────
+  function percentOf(id, raw, xp) {
+    var v = clampLevel(raw)
+    if (v >= MAX_LEVEL) return 100
+    var need = needFor(id, v)
+    if (need <= 0) return 100
+    var p = Math.floor((Number(xp) || 0) * 100 / need)
+    if (p < 0) p = 0
+    if (p > 100) p = 100
+    return p
+  }
+
+  function leftXp(id, raw, xp) {
+    var v = clampLevel(raw)
+    if (v >= MAX_LEVEL) return 0
+    var left = needFor(id, v) - (Number(xp) || 0)
+    return left > 0 ? left : 0
+  }
+
+  // ── 칭호 ────────────────────────────────────────────────
+  function titleAt(id, raw) {
+    var sk = skillById(id)
+    if (!sk) return ''
+    var lv = clampLevel(raw)
+    for (var i = 0; i < sk.titles.length; i++) {
+      if (sk.titles[i][0] === lv) return sk.titles[i][1]
+    }
+    return ''
+  }
+
+  function titlesOf(id) {
+    var sk = skillById(id)
+    return sk ? sk.titles : []
+  }
+
+  // ── 저장 (v1 포맷 그대로) ────────────────────────────────
+  function emptySkills() {
+    var out = {}
+    for (var i = 0; i < SKILLS.length; i++) out[SKILLS[i].id] = { level: 1, xp: 0 }
+    return out
+  }
+
+  // "mining:3:45\nfarming:1:0" <-> { mining: { level: 3, xp: 45 }, ... }
+  // NBT StringTag 로 읽으면 앞뒤에 " 가 붙을 수 있어 한 번 벗겨 낸다.
+  function parseSkills(text) {
+    var out = emptySkills()
+    var s = String(text === undefined || text === null ? '' : text)
+    if (s.length >= 2 && s.charAt(0) === '"' && s.charAt(s.length - 1) === '"') {
+      s = s.substring(1, s.length - 1)
+    }
+    var lines = s.split('\n')
+    for (var i = 0; i < lines.length; i++) {
+      var line = String(lines[i]).trim()
+      if (!line) continue
+      var parts = line.split(':')
+      var id = String(parts[0] || '').trim()
+      if (!skillById(id) || !out[id]) continue
+      var lv = clampLevel(parseInt(parts[1], 10))
+      var xp = Math.max(0, parseInt(parts[2], 10) || 0)
+      if (lv >= MAX_LEVEL) xp = 0
+      out[id] = { level: lv, xp: xp }
+    }
+    return out
+  }
+
+  function skillsToText(skills) {
+    var lines = []
+    for (var i = 0; i < SKILLS.length; i++) {
+      var id = SKILLS[i].id
+      var cur = (skills && skills[id]) ? skills[id] : { level: 1, xp: 0 }
+      lines.push(id + ':' + clampLevel(cur.level) + ':' + Math.max(0, Math.floor(Number(cur.xp) || 0)))
+    }
+    return lines.join('\n')
+  }
+
+  // ── 숙련치 적립 (서버·검사가 같은 함수를 쓴다) ─────────────
+  // skills 를 직접 고친다. 돌려주는 값:
+  //   { levels, level, xp, pending, titles[], gained }
+  //   levels  : 이번에 오른 단계 수 (심사 대기는 오르지 않는다)
+  //   pending : 지금 승급 심사 대기 상태인가
+  function applyXp(skills, id, amount) {
+    var out = { levels: 0, level: 1, xp: 0, pending: false, titles: [], gained: 0 }
+    var sk = skillById(id)
+    if (!skills || !sk) return out
+
+    var cur = skills[sk.id] || { level: 1, xp: 0 }
+    var level = clampLevel(cur.level)
+    var xp = Math.max(0, Math.floor(Number(cur.xp) || 0))
+    var amt = Math.floor(Number(amount) || 0)
+
+    // 이미 심사 대기 중이면 숙련치는 더 쌓이지 않는다
+    if (isPending(sk.id, level, xp)) {
+      var need0 = needFor(sk.id, level)
+      if (need0 > 0) xp = need0
+      out.level = level
+      out.xp = xp
+      out.pending = true
+      skills[sk.id] = { level: level, xp: xp }
+      return out
+    }
+
+    if (amt <= 0 || level >= MAX_LEVEL) {
+      if (level >= MAX_LEVEL) xp = 0
+      out.level = level
+      out.xp = xp
+      out.pending = false
+      skills[sk.id] = { level: level, xp: xp }
+      return out
+    }
+
+    xp = xp + amt
+    out.gained = amt
+
+    while (level < MAX_LEVEL) {
+      var need = needFor(sk.id, level)
+      if (need <= 0) break
+      // 승급 심사 단계 — 다음 단계로 넘어가지 않고 need 에서 멈춘다
+      if (isGate(level)) {
+        if (xp > need) xp = need
+        out.pending = (xp >= need)
+        break
+      }
+      if (xp < need) break
+      xp = xp - need
+      level = level + 1
+      out.levels = out.levels + 1
+      var t = titleAt(sk.id, level)
+      if (t) out.titles.push(t)
+    }
+
+    if (level >= MAX_LEVEL) {
+      level = MAX_LEVEL
+      xp = 0
+      out.pending = false
+    }
+
+    skills[sk.id] = { level: level, xp: xp }
+    out.level = level
+    out.xp = xp
+    return out
+  }
+
+  // ── 인벤토리 재료 계산 (순수 함수 — 서버·클라이언트·검사 공용) ──
+  // snap: [{ slot, id, count }]  (슬롯 번호는 부르는 쪽이 채운다)
+  function countOf(snap, itemId) {
+    var key = String(itemId)
+    var total = 0
+    if (!snap) return 0
+    for (var i = 0; i < snap.length; i++) {
+      if (String(snap[i].id) === key) total += Math.max(0, Math.floor(Number(snap[i].count) || 0))
+    }
+    return total
+  }
+
+  // 재료별 보유/필요 상태 [{ id, name, need, have, ok }] + allOk
+  function matStatus(snap, mats) {
+    var rows = []
+    var allOk = true
+    for (var i = 0; i < (mats ? mats.length : 0); i++) {
+      var m = mats[i]
+      var have = countOf(snap, m.id)
+      var ok = have >= m.count
+      if (!ok) allOk = false
+      rows.push({ id: String(m.id), name: String(m.name || m.id), need: m.count, have: have, ok: ok })
+    }
+    return { rows: rows, ok: allOk }
+  }
+
+  // 재료를 어느 슬롯에서 몇 개 뺄지 정한다. 부족하면 ok=false (아무것도 빼지 않는다)
+  //   take: [{ slot, id, count }]
+  function planTake(snap, mats) {
+    var out = { ok: false, missing: [], take: [] }
+    var status = matStatus(snap, mats)
+    if (!status.ok) {
+      for (var m = 0; m < status.rows.length; m++) {
+        if (!status.rows[m].ok) out.missing.push(status.rows[m])
+      }
+      return out
+    }
+    for (var i = 0; i < mats.length; i++) {
+      var need = Math.floor(Number(mats[i].count) || 0)
+      var id = String(mats[i].id)
+      if (need <= 0) continue
+      for (var s = 0; s < snap.length && need > 0; s++) {
+        if (String(snap[s].id) !== id) continue
+        var have = Math.max(0, Math.floor(Number(snap[s].count) || 0))
+        if (have <= 0) continue
+        var k = have < need ? have : need
+        out.take.push({ slot: snap[s].slot, id: id, count: k })
+        need = need - k
+      }
+    }
+    out.ok = true
+    return out
+  }
+
+  // 단계 합 (사진 우측 상단 "단계 합 6 / 300")
+  function stageSum(skills) {
+    var sum = 0
+    for (var i = 0; i < SKILLS.length; i++) {
+      var cur = (skills && skills[SKILLS[i].id]) ? skills[SKILLS[i].id] : null
+      sum += cur ? clampLevel(cur.level) : 1
+    }
+    return sum
+  }
+
+  // 1234567 -> 1,234,567
+  function fmt(n) {
+    var v = Math.floor(Number(n) || 0)
+    var s = String(v < 0 ? -v : v)
+    var out = ''
+    var cnt = 0
+    for (var i = s.length - 1; i >= 0; i--) {
+      out = s.charAt(i) + out
+      cnt++
+      if (cnt % 3 === 0 && i > 0) out = ',' + out
+    }
+    return (v < 0 ? '-' : '') + out
+  }
+
+  global.LifeShared = {
+    MAX_LEVEL: MAX_LEVEL,
+    TIER_STEP: TIER_STEP,
+    TIER_COUNT: TIER_COUNT,
+    TIER_NAMES: TIER_NAMES,
+    LEVEL_NAMES: TIER_NAMES,
+    GATES: GATES,
+    NEED: NEED,
+    PROMO: PROMO,
+    SKILLS: SKILLS,
+    PACKET_OPEN: 'life:open',
+    PACKET_REQUEST: 'life:request_open',
+    PACKET_BAR: 'life:bar',
+    PACKET_BAR_INFO: 'life:bar_info',
+    PACKET_PROMOTE: 'life:promote',
+    skillById: skillById,
+    clampLevel: clampLevel,
+    tierOf: tierOf,
+    tierName: tierName,
+    tierRange: tierRange,
+    levelName: levelName,
+    needRaw: needRaw,
+    needFor: needFor,
+    isMax: isMax,
+    isGate: isGate,
+    isPending: isPending,
+    promoMats: promoMats,
+    promoTo: promoTo,
+    bonusPct: bonusPct,
+    nextBonusPct: nextBonusPct,
+    passiveChance: passiveChance,
+    nextPassiveAt: nextPassiveAt,
+    passiveText: passiveText,
+    percentOf: percentOf,
+    leftXp: leftXp,
+    titleAt: titleAt,
+    titlesOf: titlesOf,
+    emptySkills: emptySkills,
+    parseSkills: parseSkills,
+    skillsToText: skillsToText,
+    applyXp: applyXp,
+    countOf: countOf,
+    matStatus: matStatus,
+    planTake: planTake,
+    stageSum: stageSum,
+    fmt: fmt
+  }
+})()
