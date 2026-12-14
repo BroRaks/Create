@@ -1,47 +1,35 @@
 // kubejs/server_scripts/Engrave_Server_v1.js
-// ◆ 마법부여대 마력 각인 — 서버 (각인 적용/해제만 담당)
+// ◆ 마법부여대 마력 각인 — 서버 (랜덤 진짜 마법부여)
 //
-// 필요 파일 세트 (v8 — 강화와 각인이 분리됐습니다)
-//   kubejs/startup_scripts/Forge_Shared_v5.js    (공통 표·재료 아이템 등록)
-//   kubejs/server_scripts/Forge_Server_v8.js     (강화 + 효과 + ForgeCore) ← 이 파일이 의존
+// 필요 파일 세트 (v9 — 감정/각인/강화 분리)
+//   kubejs/startup_scripts/Forge_Shared_v5.js    (등급·인첸트 후보 표)
+//   kubejs/server_scripts/Forge_Server_v8.js     (인첸트 컴포넌트 · ForgeCore) ← 이 파일이 의존
+//   kubejs/server_scripts/Appraise_Server_v1.js  (숫돌 감정)
 //   kubejs/server_scripts/Engrave_Server_v1.js   (이 파일)
-//   kubejs/client_scripts/Forge_Client_v14.js    (강화 화면)
 //   kubejs/client_scripts/Engrave_Client_v1.js   (각인 화면)
-//   kubejs/assets/kubejs/...                     (재료 아이템 텍스처·모델·한글 이름)
-//   ⚠ 구버전은 지워 주세요: Forge_Server_v7.js · Forge_Client_v13.js
-//     (v7이 같이 있으면 마법부여대 우클릭·/각인이 두 번 걸리고 영구 무료가 되살아납니다)
+//   kubejs/assets/kubejs/textures/gui/engrave_v1/ (각인 화면 텍스처)
 //
 // ── 이 파일이 하는 일 ─────────────────────────────────────────────
-//  1) 마법부여대 우클릭 → 마력 각인 UI (Shift+우클릭도 같은 창, 바닐라 인챈트 차단)
-//  2) /각인 · /각인 관리(관리자 무료 각인창) 명령어 (OP 전용 — 일반 플레이어는 마법부여대 우클릭으로만 이용)
-//     /각인 점검 (OP) — 각인만 따로 잠그는 점검 토글 (강화 점검과 독립).
-//     점검 중 비OP는 각인 창 열기·각인 적용/해제가 차단되고 열려 있던 창은
-//     강제 종료됩니다. OP는 점검 중에도 이용 가능. 상태는
-//     server.persistentData 'engrave_maintenance' 에 저장돼 재시작 후에도 유지.
-//  3) 각인 적용/해제 처리 — 모든 검증은 서버에서 다시 한다
-//     (클라이언트가 보낸 슬롯 키·각인 id 를 그대로 믿지 않고 실제 아이템을 읽어 확인)
-//  · 각인 효과(속성/전투/채굴 이벤트, refreshPlayer 합산)는 Forge_Server_v8.js 에 있습니다.
-//  · 공통 헬퍼(stateOf/commitState/stackAt/itemMatches/listEquipment/크리스탈 지불/
-//    refreshPlayer 등)는 복사하지 않고 Forge_Server 가 노출한 global.ForgeCore 를
-//    호출 시점에 조회해 씁니다. 그래서 두 파일의 로드 순서는 상관없습니다.
-//    ForgeCore 가 없으면(Forge_Server_v8.js 누락) 안내 로그를 남기고 각인을 열지 않습니다.
+//  1) 마법부여대 우클릭(Shift 포함) → 마력 각인 UI (바닐라 인챈트 화면 차단)
+//  2) /각인 · /각인 관리(OP, 관리자 무료 세션) · /각인 점검(OP)
+//  3) 랜덤 각인 — 등급이 정한 칸(0~6)에, 그 장비 종류에 붙는 진짜 마법부여를
+//     1 ~ min(등급 최대 Lv, 그 인첸트 최대 Lv) 레벨로 하나 붙입니다.
+//     다른 칸과 같은 인첸트는 나오지 않습니다.
+//     · 비용: 마력 결정 1개(모자라면 자수정 조각 4개) + 경험치 3레벨
+//     · 무료는 /각인 관리로 연 관리자 각인창 세션에서만 (세션 + 권한 2를 서버가 다시 확인)
+//  4) 칸 비우기 — 붙은 각인을 지웁니다. (비용 없음)
+//     실제 효과는 바닐라 minecraft:enchantments 컴포넌트가 담당합니다.
 //
 // ── 채널 ─────────────────────────────────────────────────────────
-//   engrave:open    서버 → 클라  각인 창 열기/새로고침 (데이터는 기존 enchant 모드와 동일 필드)
-//   engrave:force_close 서버 → 클라  점검 시작 시 열려 있는 각인 창 강제 종료
-//   engrave:refresh 클라 → 서버  새로고침 요청
-//   engrave:seal    클라 → 서버  각인 적용 { key, seal, slot, item }
-//   engrave:unseal  클라 → 서버  각인 해제 { key, slot, item }
-//   engrave:close   클라 → 서버  창 닫힘 (관리자 무료 세션 해제)
-//
-// ── 비용 ─────────────────────────────────────────────────────────
-//   각인마다 마력 결정(부족하면 자수정 조각 4개로 1개 대체) + 경험치 레벨.
-//   무료는 /각인 관리로 연 관리자 각인창 세션에서만입니다. 일반 창(/각인·
-//   마법부여대)은 OP여도 재료가 필요하고, 강화/각인 무료 세션은 다른 쪽
-//   창을 열거나 해당 창을 닫으면 해제됩니다.
+//   engrave:open         서버 → 클라  각인 창 열기/새로고침
+//   engrave:force_close  서버 → 클라  점검 시작 시 창 강제 종료
+//   engrave:refresh      클라 → 서버  새로고침
+//   engrave:roll         클라 → 서버  랜덤 각인 { key, slot, item }
+//   engrave:clear        클라 → 서버  칸 비우기 { key, slot, item }
+//   engrave:close        클라 → 서버  창 닫힘 (관리자 무료 세션 해제)
 //
 // ── 저장 위치 ────────────────────────────────────────────────────
-//   아이템의 minecraft:custom_data 안 fsys_seal1 / fsys_seal2 (기존과 동일)
+//   아이템 custom_data 의 fsys_seal1~6 ("인첸트id@레벨") + minecraft:enchantments
 (() => {
   var S = global.ForgeShared
   if (!S) {
@@ -49,10 +37,9 @@
     return
   }
   var F = S.F
-  var OP_LEVEL = 2 // /각인 명령어는 OP(권한 2) 전용 — Forge_Server_v8.js 와 같은 값
-  var ENGRAVE_MAINTENANCE_KEY = 'engrave_maintenance' // /각인 점검 상태 (강화 점검과 별도 키)
+  var OP_LEVEL = 2
+  var ENGRAVE_MAINTENANCE_KEY = 'engrave_maintenance'
 
-  // ForgeCore 는 호출 시점에 조회한다 (로드 순서 무관). 없을 때만 안내 로그를 한 번 남긴다.
   var CORE_WARNED = false
   function core() {
     var c = global.ForgeCore
@@ -66,48 +53,47 @@
     return c
   }
 
-  // 각인 창 열기/새로고침. 데이터 필드는 기존 sendForge enchant 모드와 동일하게 보낸다.
-  // freeAdmin 은 각인 관리자 세션(/각인 관리) 표시용 — 실제 무료 판정은 실행 시 서버가 다시 한다.
-  function sendEngrave(player, msg) {
+  function crystalCostText(plan) {
+    if (!plan) return ''
+    var parts = []
+    if (plan.crystal > 0) parts.push('마력 결정 ' + plan.crystal)
+    if (plan.crystalSub > 0) parts.push('자수정 조각 ' + plan.crystalSub)
+    return parts.join(' + ')
+  }
+
+  // 각인 창 열기/새로고침
+  function sendEngrave(player, msg, res) {
     var c = core()
     if (!c || !player) return
-    // 점검 중 비OP에게는 어떤 경로로도 창을 열지 않는다 (마법부여대 포함하는 최종 가드)
     if (c.blockIfMaintenance(player, ENGRAVE_MAINTENANCE_KEY, '각인')) return
-    // 각인 창이 열리면 강화 관리자 무료 세션은 끝난다 (다른 창을 열면 해제)
-    c.clearAdminSession(player)
     var list = c.listEquipment(player)
     var xp = 0
     try { xp = Number(player.experienceLevel) } catch (e) {}
     var lb = c.lastBlockOf(player)
-    var gi = c.goldInfo(player)
     var data = {
-      mode: 'enchant',
       itemsText: S.encodeItems(list),
-      stones: c.countId(player, F.ITEM_STONE),
-      stoneSub: c.countId(player, F.SUB_STONE_ID),
       crystals: c.countId(player, F.ITEM_CRYSTAL),
       crystalSub: c.countId(player, F.SUB_CRYSTAL_ID),
-      protect: c.countId(player, F.ITEM_PROTECT),
-      downProtect: c.countId(player, F.ITEM_DOWN),
-      luck: c.countId(player, F.ITEM_LUCK),
-      gold: gi.bank,
-      goldIngots: gi.ingots,
-      goldTotal: gi.total,
+      crystalNeed: F.ENGRAVE_CRYSTAL,
       xp: xp,
+      xpNeed: F.ENGRAVE_XP,
       hasBlock: lb && lb.mode === 'enchant' ? 1 : 0,
       blockX: lb ? lb.x : 0,
       blockY: lb ? lb.y : 0,
       blockZ: lb ? lb.z : 0,
       freeAdmin: c.engraveFreeOf(player) ? 1 : 0,
-      outcome: '',
-      from: -1,
-      to: -1,
+      outcome: res ? String(res.outcome || '') : '',
+      grade: res ? String(res.grade || '') : '',
+      slot: res ? Number(res.slot || 0) : 0,
+      enchId: res ? String(res.enchId || '') : '',
+      enchName: res ? String(res.enchName || '') : '',
+      enchLv: res ? Number(res.enchLv || 0) : 0,
       msg: String(msg || '')
     }
     player.sendData('engrave:open', data)
   }
 
-  // 일반 각인 창 열기 (/각인 · 마법부여대) — OP여도 재료 필요, 무료 세션 전부 해제
+  // 일반 각인 창 (/각인 · 마법부여대) — OP여도 재료 필요, 무료 세션 전부 해제
   function openEngrave(player) {
     var c = core()
     if (!c || !player) return
@@ -115,20 +101,26 @@
     sendEngrave(player, '')
   }
 
-  // 관리자 각인창 열기 — 각인 무료 세션을 시작하는 유일한 경로 (OP 전용 /각인 관리 에서만 호출)
+  // 관리자 무료 각인창 — 각인 무료 세션을 시작하는 유일한 경로 (/각인 관리, OP 전용)
   function openAdminEngrave(player) {
     var c = core()
-    if (!c || !player) return
-    c.clearAdminSession(player)
+    if (!c) return
+    c.clearAllAdminSessions(player)
     c.setEngraveAdminSession(player)
     c.clearLastBlock(player)
-    sendEngrave(player, '관리자 무료 각인 창입니다 — 이 창에서만 재료·경험치 없이 각인합니다. (강화 무료는 /강화 관리 창에서만)')
+    sendEngrave(player, '관리자 무료 각인 창입니다 — 이 창에서만 재료·경험치 없이 각인합니다.')
+  }
+
+  function rndBig() {
+    var out = 0
+    try { out = Math.floor(Math.random() * 1000000) } catch (e) { out = 0 }
+    return out
   }
 
   // ══════════════════════════════════════════════════════════════
-  // 마력 각인 적용 / 해제 (비용은 Forge_Shared 표 그대로, 관리자 각인창 세션만 무료)
+  // 랜덤 각인 — 등급 칸에 진짜 마법부여 하나
   // ══════════════════════════════════════════════════════════════
-  function runSeal(player, key, sealId, slot, expectId) {
+  function runRoll(player, key, slot, expectId) {
     var c = core()
     if (!c) return
     var stack = c.stackAt(player, key)
@@ -136,30 +128,34 @@
     if (!c.itemMatches(player, key, expectId)) { sendEngrave(player, '장비가 다른 칸으로 옮겨졌습니다.'); return }
     var state = c.stateOf(stack)
     if (state.lock) { sendEngrave(player, '잠긴 장비입니다.'); return }
-    var cat = S.categoryOf(state.itemId)
-    var seal = S.sealById(sealId)
-    if (!seal) { sendEngrave(player, '알 수 없는 각인입니다.'); return }
-    if (seal.cat !== cat) { sendEngrave(player, '이 장비에는 붙일 수 없는 각인입니다.'); return }
 
-    var applied = S.applySeal(state.seals, seal, slot)
-    if (!applied.ok) {
-      var why = applied.code === 'dup' ? '이미 같은 각인이 붙어 있습니다.' : '각인할 수 없습니다.'
-      sendEngrave(player, why)
-      return
-    }
-    // 무료는 /각인 관리로 연 관리자 각인창 세션에서만 (세션 + OP 권한을 서버가 다시 확인).
-    // 일반 창(/각인·마법부여대)은 OP여도 재료·경험치가 필요합니다.
+    var grade = state.grade
+    var allowed = S.gradeSlots(grade)
+    if (grade === S.GRADE_UNID) { sendEngrave(player, '감정하지 않은 장비입니다. 숫돌에서 먼저 감정해 주세요.'); return }
+    if (allowed <= 0) { sendEngrave(player, S.gradeTag(grade) + ' 등급은 각인 칸이 없습니다. 다시 감정해 등급을 올려 주세요.'); return }
+
+    var idx = S.clampInt(slot, 0, F.MAX_SLOTS - 1)
+    if (idx >= allowed) { sendEngrave(player, '이 등급에서 쓸 수 있는 칸은 ' + allowed + '칸입니다.'); return }
+    var kind = S.itemKindOf(state.itemId)
+    if (!kind) { sendEngrave(player, '각인할 수 없는 아이템입니다.'); return }
+
+    var used = S.usedEnchIds(state.slots, idx)
+    var maxLevelFn = function (id) { return c.enchantMaxLevelOf(player, id) }
+    var pick = S.rollEnchant(kind, grade, used, rndBig(), rndBig(), maxLevelFn)
+    if (!pick) { sendEngrave(player, '붙일 수 있는 마법부여를 찾지 못했습니다. (칸을 비우고 다시 시도해 주세요)'); return }
+
+    // ── 비용 (관리자 각인창 세션만 무료) ──
     var adminFree = c.engraveFreeOf(player)
     var crystalPlan = null
+    var xpNow = 0
+    try { xpNow = Number(player.experienceLevel) } catch (eXp) { xpNow = 0 }
     if (!adminFree) {
-      crystalPlan = c.planCrystals(player, seal.crystals)
-      var xpNow = 0
-      try { xpNow = Number(player.experienceLevel) } catch (e) {}
-      if (!crystalPlan.ok || xpNow < seal.xp) {
+      crystalPlan = c.planCrystals(player, F.ENGRAVE_CRYSTAL)
+      if (!crystalPlan.ok || xpNow < F.ENGRAVE_XP) {
         var lack = []
         var cs = c.crystalShortText(crystalPlan)
         if (cs) lack.push(cs)
-        if (xpNow < seal.xp) lack.push('경험치 ' + (seal.xp - xpNow) + '레벨')
+        if (xpNow < F.ENGRAVE_XP) lack.push('경험치 ' + (F.ENGRAVE_XP - xpNow) + '레벨')
         sendEngrave(player, '재료가 부족합니다: ' + lack.join(', '))
         return
       }
@@ -168,24 +164,40 @@
         sendEngrave(player, '재료를 꺼내지 못했습니다.')
         return
       }
-      try { player.giveExperienceLevels(-seal.xp) } catch (e2) {
-        try { player.addExperienceLevels(-seal.xp) } catch (e3) {}
+      try { player.giveExperienceLevels(-F.ENGRAVE_XP) } catch (e2) {
+        try { player.addExperienceLevels(-F.ENGRAVE_XP) } catch (e3) {}
       }
     }
     c.syncInv(player)
-    if (!c.commitState(player, key, stack, state.enh, state.lock, applied.slots)) {
+
+    var slots = S.emptySlots()
+    for (var s = 0; s < F.MAX_SLOTS; s++) slots[s] = state.slots[s] || null
+    var replaced = slots[idx] ? slots[idx].id : ''
+    slots[idx] = { id: pick.id, lv: pick.lv }
+
+    if (!c.commitState(player, key, stack, state.enh, state.lock, grade, slots)) {
       if (!adminFree) {
         c.refundCrystals(player, crystalPlan)
-        try { player.giveExperienceLevels(seal.xp) } catch (e4) {}
+        try { player.giveExperienceLevels(F.ENGRAVE_XP) } catch (e4) {}
       }
       sendEngrave(player, '각인을 저장하지 못했습니다.' + (adminFree ? '' : ' (재료는 돌려드렸습니다)'))
       return
     }
     c.refreshPlayer(player)
-    sendEngrave(player, '◆ ' + seal.name + ' 각인 완료!' + (applied.replaced ? ' (기존 각인 교체)' : '') + (adminFree ? '  [관리자 무료]' : ''))
+    var msg = '◆ 각인 완료 — ' + pick.name + ' ' + S.roman(pick.lv) + ' (Lv.' + pick.lv + ')' +
+      (replaced ? ' · 기존 칸 교체' : '') + (adminFree ? '  [관리자 무료]' : '')
+    sendEngrave(player, msg, {
+      outcome: 'rolled',
+      grade: grade,
+      slot: idx,
+      enchId: pick.id,
+      enchName: pick.name,
+      enchLv: pick.lv
+    })
   }
 
-  function runUnseal(player, key, slot, expectId) {
+  // 칸 비우기 (무료)
+  function runClear(player, key, slot, expectId) {
     var c = core()
     if (!c) return
     var stack = c.stackAt(player, key)
@@ -193,15 +205,20 @@
     if (!c.itemMatches(player, key, expectId)) { sendEngrave(player, '장비가 다른 칸으로 옮겨졌습니다.'); return }
     var state = c.stateOf(stack)
     if (state.lock) { sendEngrave(player, '잠긴 장비입니다.'); return }
-    var removed = S.removeSeal(state.seals, slot)
-    if (!removed.ok) { sendEngrave(player, '비어 있는 슬롯입니다.'); return }
-    if (!c.commitState(player, key, stack, state.enh, state.lock, removed.slots)) {
-      sendEngrave(player, '각인 해제를 저장하지 못했습니다.')
+    var idx = S.clampInt(slot, 0, F.MAX_SLOTS - 1)
+    if (!state.slots[idx]) { sendEngrave(player, '비어 있는 칸입니다.'); return }
+    var had = state.slots[idx]
+    var slots = S.emptySlots()
+    for (var s = 0; s < F.MAX_SLOTS; s++) slots[s] = state.slots[s] || null
+    slots[idx] = null
+    if (!c.commitState(player, key, stack, state.enh, state.lock, state.grade, slots)) {
+      sendEngrave(player, '각인을 지우지 못했습니다.')
       return
     }
-    var seal = S.sealById(removed.removed)
     c.refreshPlayer(player)
-    sendEngrave(player, '각인 해제: ' + (seal ? seal.name : removed.removed))
+    sendEngrave(player, '칸을 비웠습니다 — ' + S.enchName(had.id) + ' ' + S.roman(had.lv), {
+      outcome: 'cleared', grade: state.grade, slot: idx, enchId: had.id, enchName: S.enchName(had.id), enchLv: had.lv
+    })
   }
 
   // ══════════════════════════════════════════════════════════════
@@ -216,31 +233,27 @@
     })
   })
 
-  // 각인 창을 닫으면 관리자 무료 세션도 끝난다 (클라이언트가 닫힐 때 보냄)
   NetworkEvents.dataReceived('engrave:close', event => {
     var c = core()
     if (!c) return
     c.safe('engrave_close', () => { c.clearEngraveAdminSession(event.player) })
   })
 
-  NetworkEvents.dataReceived('engrave:seal', event => {
+  NetworkEvents.dataReceived('engrave:roll', event => {
     var c = core()
     if (!c) return
-    c.safe('engrave_seal', () => {
-      // 점검 중 비OP는 재료 차감 전에 차단
+    c.safe('engrave_roll', () => {
       if (c.blockIfMaintenance(event.player, ENGRAVE_MAINTENANCE_KEY, '각인')) return
-      runSeal(event.player, c.nbtStr(event.data, 'key'), c.nbtStr(event.data, 'seal'),
-        c.nbtNum(event.data, 'slot', 0), c.nbtStr(event.data, 'item'))
+      runRoll(event.player, c.nbtStr(event.data, 'key'), c.nbtNum(event.data, 'slot', 0), c.nbtStr(event.data, 'item'))
     })
   })
 
-  NetworkEvents.dataReceived('engrave:unseal', event => {
+  NetworkEvents.dataReceived('engrave:clear', event => {
     var c = core()
     if (!c) return
-    c.safe('engrave_unseal', () => {
+    c.safe('engrave_clear', () => {
       if (c.blockIfMaintenance(event.player, ENGRAVE_MAINTENANCE_KEY, '각인')) return
-      runUnseal(event.player, c.nbtStr(event.data, 'key'), c.nbtNum(event.data, 'slot', 0),
-        c.nbtStr(event.data, 'item'))
+      runClear(event.player, c.nbtStr(event.data, 'key'), c.nbtNum(event.data, 'slot', 0), c.nbtStr(event.data, 'item'))
     })
   })
 
@@ -249,11 +262,10 @@
   // ══════════════════════════════════════════════════════════════
   BlockEvents.rightClicked('minecraft:enchanting_table', event => {
     var c = core()
-    if (!c) return // ForgeCore 가 없으면 바닐라로 둔다 (안내 로그는 core() 가 남김)
+    if (!c) return
     c.safe('engrave_click', () => {
       var player = event.player
       if (!player) return
-      // Shift 를 눌러도 바닐라 인챈트로 빠지지 않고 같은 각인 창을 연다
       c.rememberBlock(player, event.block, 'enchant')
       c.cancelEvent(event)
       openEngrave(player)
@@ -267,10 +279,8 @@
       try { p = ctx.source.player } catch (e) { p = null }
       return p
     }
-    // /각인 · /각인 관리 · /각인 점검 — 전부 OP 전용 (루트 requires 가 권한 2 강제)
     var root = C.literal('각인')
     root.requires(source => source.hasPermission(OP_LEVEL))
-    // 일반 각인 창 (OP여도 재료 필요, 무료 세션 해제)
     root.executes(ctx => {
       var c = core()
       if (!c) return 0
@@ -280,18 +290,16 @@
       openEngrave(p)
       return 1
     })
-    // 관리자 무료 각인창 (이 창 세션에서만 재료·경험치 없이 각인)
     root.then(C.literal('관리').executes(ctx => {
       var c = core()
       if (!c) return 0
       var p = asPlayer(ctx)
       if (!p) return 0
       p.tell(Text.gold('[각인] 관리자 무료 각인 창 — 이 창에서만 재료·경험치 없이 각인합니다.'))
-      p.tell(Text.gray('  /각인 · 마법부여대 우클릭으로 열면 일반 창(재료 필요) / 창을 닫으면 무료 종료'))
+      p.tell(Text.gray('  /각인 · 마법부여대 우클릭으로 열면 일반 창(마력 결정 1 + 경험치 3Lv) / 창을 닫으면 무료 종료'))
       openAdminEngrave(p)
       return 1
     }))
-    // 점검 토글 (비OP 차단·창 강제 종료, OP는 이용 가능)
     root.then(C.literal('점검').executes(ctx => {
       var c = core()
       if (!c) return 0
@@ -311,5 +319,5 @@
     event.register(root)
   })
 
-  console.info('[Engrave] 각인 서버 v1 준비 완료 — 각인 ' + S.SEALS.length + '종 (효과는 Forge_Server_v8, 헬퍼는 ForgeCore 조회)')
+  console.info('[Engrave] 각인 서버 v1 준비 완료 — 진짜 마법부여 랜덤 각인 (등급 칸 0~' + F.MAX_SLOTS + ')')
 })()

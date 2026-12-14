@@ -1,11 +1,13 @@
 // kubejs/server_scripts/Forge_Server_v8.js
-// ⚒ 모루 강화 — 서버 (강화/분해/잠금 + 강화·각인 효과)
+// ⚒ 모루 강화 — 서버 (강화/분해/잠금 + 인첸트 컴포넌트 기록 + 화면 헬퍼)
 //
-// 필요 파일 세트 (v8 — 강화와 각인이 분리됐습니다)
-//   kubejs/startup_scripts/Forge_Shared_v5.js    (공통 표·재료 아이템 등록)
-//   kubejs/server_scripts/Forge_Server_v8.js     (이 파일 — 강화 + 효과 + ForgeCore)
-//   kubejs/server_scripts/Engrave_Server_v1.js   (마력 각인 적용/해제)
-//   kubejs/client_scripts/Forge_Client_v14.js    (강화 화면)
+// 필요 파일 세트 (v9 — 감정·각인 분리)
+//   kubejs/startup_scripts/Forge_Shared_v5.js    (공통 표·등급·재료 아이템 등록)
+//   kubejs/server_scripts/Forge_Server_v8.js     (이 파일 — 강화 + 인첸트 기록 + ForgeCore)
+//   kubejs/server_scripts/Appraise_Server_v1.js  (숫돌 감정)
+//   kubejs/server_scripts/Engrave_Server_v1.js   (마법부여대 랜덤 각인)
+//   kubejs/client_scripts/Forge_Client_v14.js    (강화 화면 + 툴팁)
+//   kubejs/client_scripts/Appraise_Client_v1.js  (감정 화면)
 //   kubejs/client_scripts/Engrave_Client_v1.js   (각인 화면)
 //   kubejs/assets/kubejs/...                     (재료 아이템 텍스처·모델·한글 이름)
 //   ⚠ 구버전은 지워 주세요: Forge_Server_v7.js · Forge_Client_v13.js
@@ -24,22 +26,22 @@
 //       (/각인·마법부여대)은 OP여도 재료(마력 결정·경험치)가 필요합니다.
 //       강화/각인 세션은 다른 쪽 창을 열면 서로 해제됩니다.
 //  2) 마력 각인 적용/해제·마법부여대 우클릭·/각인 명령은 Engrave_Server_v1.js 로 분리했습니다.
-//     채널: engrave:open (서버→클라) / engrave:refresh·engrave:seal·engrave:unseal (클라→서버)
-//     단 각인 효과(속성/전투/채굴 이벤트, refreshPlayer 합산)는 이 파일에 그대로 있습니다.
-//     공통 헬퍼는 global.ForgeCore 로 노출하고, Engrave_Server 가 호출 시점에 조회해 씁니다.
-//  3) 강화 확률·재료·비용·저장 키(fsys_enh/fsys_lock/fsys_seal1/fsys_seal2)는 v7과 같습니다.
+//     채널: engrave:open (서버→클라) / engrave:refresh·engrave:roll·engrave:clear (클라→서버)
+//     각인 효과는 진짜 마법부여 컴포넌트라 이 파일이 이벤트로 흉내내지 않습니다.
+//     공통 헬퍼는 global.ForgeCore 로 노출하고, Engrave/Appraise 서버가 호출 시점에 조회해 씁니다.
+//  3) 강화 확률·재료·비용과 저장 키(fsys_enh/fsys_lock/fsys_grade/fsys_seal1~6)를 씁니다.
 //
 // ── 이 파일이 하는 일 ─────────────────────────────────────────────
 //  1) 모루(anvil/chipped/damaged) 우클릭 → 커스텀 강화 UI (Shift+우클릭도 같은 창)
 //     · 바닐라 모루 화면은 완전히 막았습니다 (forge:vanilla 패킷도 열지 않음).
-//     · 마법부여대 우클릭 → 각인 UI 는 Engrave_Server_v1.js 담당입니다.
+//     · 숫돌(grindstone) 우클릭 → 감정 UI (Appraise_Server_v1.js)
+//     · 마법부여대 우클릭 → 각인 UI (Engrave_Server_v1.js)
 //  2) 강화(+0~+20) / 분해 / 잠금 처리 — 모든 검증은 서버에서 다시 한다
 //     (클라이언트가 보낸 슬롯 키를 그대로 믿지 않고 실제 아이템을 읽어 확인)
-//  3) 강화·각인 효과를 실제 게임 이벤트에 연결
-//     · 공격력/방어력/채굴속도/이동속도/최대체력 → 플레이어 속성(AttributeModifier)
-//     · 흡혈·보스 추가피해·출혈·번개 → EntityEvents.beforeHurt
-//     · 3×3 채굴·자동 제련·자동 재파종·자석 흡입 → BlockEvents.broken / PlayerEvents.tick
-//     · 낙하 피해 경감 → EntityEvents.beforeHurt (fall)
+//  3) 강화 효과를 실제 게임 이벤트에 연결
+//     · 공격력/방어력/채굴속도 → 플레이어 속성(AttributeModifier) + 피해 보정
+//     · 각인(마법부여) 효과는 진짜 minecraft:enchantments 컴포넌트가 담당하므로
+//       예전 커스텀 각인(흡혈·보스·출혈·번개·3×3·자동제련·재파종·자석·낙하·경험치)은 걷어냈습니다.
 //  4) /강화  /강화 관리(관리자 창·무료·지급·초기화)  명령어 (둘 다 OP 전용)
 //     /강화 점검 (OP) — 점검 토글. 점검 중 비OP는 강화 창을 열거나 강화·분해·잠금을
 //     실행할 수 없고, 열려 있던 창은 강제 종료됩니다. OP는 점검 중에도 이용 가능
@@ -55,11 +57,14 @@
 //
 // ── 저장 위치 ────────────────────────────────────────────────────
 //   아이템의 minecraft:custom_data 컴포넌트 안에
-//     fsys_enh   : 강화 수치 (0~20)
-//     fsys_lock  : 잠금 (0/1)
-//     fsys_seal1 : 첫 번째 각인 id
-//     fsys_seal2 : 두 번째 각인 id
+//     fsys_enh    : 강화 수치 (0~20)
+//     fsys_lock   : 잠금 (0/1)
+//     fsys_grade  : 감정 등급 (unidentified/normal/…/mythic)
+//     fsys_seal1~6: 각인 칸 — "인첸트id@레벨" (빈 칸은 "")
 //   → 아이템을 옮기거나 상자에 넣어도 값이 따라갑니다.
+//   실제 인첸트 효과는 같은 아이템의 minecraft:enchantments 컴포넌트에 함께 기록됩니다
+//   (applyEnchantComponent — 칸 목록을 그대로 다시 쓰고, 우리가 관리하지 않는
+//    기존 인첸트는 지우지 않고 남깁니다).
 (() => {
   var S = global.ForgeShared
   if (!S) {
@@ -228,31 +233,209 @@
     return tagFromText(st)
   }
 
+  // ══════════════════════════════════════════════════════════════
+  // 인첸트 컴포넌트 (1.21.1 실제 API — jar 바이트코드로 확인한 것만 씀)
+  //   · 읽기 : stack.getOrDefault(DataComponents.ENCHANTMENTS, ItemEnchantments.EMPTY)
+  //            ItemEnchantments.keySet() · getLevel(Holder) · size()
+  //   · 쓰기 : stack.remove(DataComponents.ENCHANTMENTS) 로 비운 뒤
+  //            stack.enchant(Holder, int) 로 칸마다 다시 붙인다
+  //            (= EnchantmentHelper.updateEnchantments → Mutable.upgrade 와 같은 경로)
+  //   · Holder 얻기 : server.registryAccess().registryOrThrow(Registries.ENCHANTMENT)
+  //            .getHolder(ResourceLocation) → Optional<Holder.Reference>
+  //            Holder.getRegisteredName() · value().getMaxLevel()
+  // ══════════════════════════════════════════════════════════════
+  var McDataComponents = null
+  var McItemEnch = null
+  var McRegistries = null
+  var McResLoc = null
+  try { McDataComponents = Java.loadClass('net.minecraft.core.component.DataComponents') } catch (eDC) { McDataComponents = null }
+  try { McItemEnch = Java.loadClass('net.minecraft.world.item.enchantment.ItemEnchantments') } catch (eIE) { McItemEnch = null }
+  try { McRegistries = Java.loadClass('net.minecraft.core.registries.Registries') } catch (eRG) { McRegistries = null }
+  try { McResLoc = Java.loadClass('net.minecraft.resources.ResourceLocation') } catch (eRL) { McResLoc = null }
+
+  var ENCH_REG = null
+  var ENCH_HOLDER_CACHE = {}
+
+  // 마법부여 레지스트리 ( Registry<Enchantment> )
+  function enchantRegistry(player) {
+    if (ENCH_REG) return ENCH_REG
+    if (!McRegistries) return null
+    try {
+      var server = player ? player.server : null
+      if (!server) return null
+      var reg = server.registryAccess().registryOrThrow(McRegistries.ENCHANTMENT)
+      if (reg) { ENCH_REG = reg; return reg }
+    } catch (e) { warnOnce('ench_reg', '마법부여 레지스트리를 읽지 못했습니다: ' + e) }
+    return null
+  }
+
+  function resLoc(id) {
+    if (!McResLoc) return null
+    try { if (typeof McResLoc.tryParse === 'function') return McResLoc.tryParse(String(id)) } catch (e1) {}
+    try { return McResLoc.parse(String(id)) } catch (e2) {}
+    return null
+  }
+
+  function enchantHolderOf(player, id) {
+    var key = S.normEnchId(id)
+    if (!key) return null
+    if (ENCH_HOLDER_CACHE[key]) return ENCH_HOLDER_CACHE[key]
+    var reg = enchantRegistry(player)
+    if (!reg) return null
+    var holder = null
+    try {
+      var rl = resLoc(key)
+      if (!rl) return null
+      var opt = reg.getHolder(rl)
+      if (opt) {
+        if (typeof opt.isPresent === 'function') { if (opt.isPresent()) holder = opt.get() }
+        else holder = opt
+      }
+    } catch (e3) { warnOnce('ench_holder', '인첸트 조회 실패 ' + key + ': ' + e3) }
+    if (!holder) return null
+    ENCH_HOLDER_CACHE[key] = holder
+    return holder
+  }
+
+  // 레지스트리의 실제 최대 레벨 (없으면 0 — 후보에서 빠짐)
+  function enchantMaxLevelOf(player, id) {
+    var holder = enchantHolderOf(player, id)
+    if (!holder) return 0
+    try { return Number(holder.value().getMaxLevel()) } catch (e) { return 0 }
+  }
+
+  // Holder → 'minecraft:sharpness'
+  function holderIdOf(holder) {
+    if (!holder) return ''
+    try {
+      var s = holder.getRegisteredName()
+      if (s) return String(s)
+    } catch (e1) {}
+    try {
+      var k = holder.unwrapKey()
+      if (k && typeof k.isPresent === 'function' && k.isPresent()) return String(k.get().location())
+    } catch (e2) {}
+    return ''
+  }
+
+  // 지금 아이템에 붙어 있는 인첸트 { id: 레벨 }
+  function readEnchantLevels(stack) {
+    var out = {}
+    if (!stack || isEmptyStack(stack)) return out
+    if (!McDataComponents || !McItemEnch) return out
+    try {
+      var got = stack.getOrDefault(McDataComponents.ENCHANTMENTS, McItemEnch.EMPTY)
+      if (!got) return out
+      var keys = got.keySet()
+      var it = keys.iterator()
+      while (it.hasNext()) {
+        var h = it.next()
+        var id = holderIdOf(h)
+        if (!id) continue
+        out[id] = Number(got.getLevel(h))
+      }
+    } catch (e) { warnOnce('ench_read', '인첸트 읽기 실패: ' + e) }
+    return out
+  }
+
+  function enchantCountOf(stack) {
+    if (!stack) return 0
+    if (!McDataComponents || !McItemEnch) return 0
+    try {
+      var got = stack.getOrDefault(McDataComponents.ENCHANTMENTS, McItemEnch.EMPTY)
+      return got ? Number(got.size()) : 0
+    } catch (e) { return 0 }
+  }
+
+  // 칸 목록을 실제 인첸트 컴포넌트로 다시 쓴다.
+  //   prevSlots 에 있던(=우리가 관리하던) 인첸트는 지우고 새 칸 목록으로 다시 붙이며,
+  //   우리가 관리하지 않는 인첸트(루트 상자·명령어로 생긴 것)는 그대로 둔다.
+  function applyEnchantComponent(player, stack, slots, prevSlots) {
+    if (!stack || isEmptyStack(stack)) return false
+    if (!McDataComponents || !McItemEnch) return false
+    var cur = readEnchantLevels(stack)
+    var prev = prevSlots || []
+    for (var p = 0; p < prev.length; p++) {
+      if (!prev[p] || !prev[p].id) continue
+      var pid = S.normEnchId(prev[p].id)
+      if (pid) delete cur[pid]
+    }
+    var arr = slots || []
+    var entries = []
+    for (var i = 0; i < arr.length; i++) {
+      if (!arr[i] || !arr[i].id) continue
+      var id = S.normEnchId(arr[i].id)
+      var lv = S.clampInt(arr[i].lv, 1, 99)
+      var holder = enchantHolderOf(player, id)
+      if (!holder) continue
+      cur[id] = lv
+      entries.push({ id: id, holder: holder, lv: lv })
+    }
+    // 컴포넌트를 비우고 남길 것만 다시 붙인다 (enchant 는 '더하기'라 먼저 비워야 한다)
+    var cleared = false
+    try { stack.remove(McDataComponents.ENCHANTMENTS); cleared = true } catch (e0) { cleared = false }
+    if (!cleared) {
+      try { stack.set(McDataComponents.ENCHANTMENTS, McItemEnch.EMPTY); cleared = true } catch (e1) { cleared = false }
+    }
+    if (!cleared) { warnOnce('ench_clear', '인첸트 컴포넌트를 비우지 못했습니다'); return false }
+    var key = ''
+    for (key in cur) {
+      if (!cur.hasOwnProperty(key)) continue
+      var h2 = enchantHolderOf(player, key)
+      if (!h2) continue
+      var want = S.clampInt(cur[key], 1, 99)
+      try {
+        stack.enchant(h2, want)
+      } catch (e3) {
+        warnOnce('ench_apply', '인첸트 적용 실패 ' + key + ': ' + e3)
+        return false
+      }
+    }
+    // 되읽기 검증 — 칸 목록의 인첸트가 그 레벨로 붙어 있는지
+    var after = readEnchantLevels(stack)
+    for (var j = 0; j < entries.length; j++) {
+      if (Number(after[entries[j].id] || 0) !== entries[j].lv) {
+        warnOnce('ench_verify', '인첸트 검증 실패 ' + entries[j].id + ' (기대 ' + entries[j].lv + ' / 실제 ' + after[entries[j].id] + ')')
+        return false
+      }
+    }
+    return true
+  }
+
+  var SLOT_KEYS = [F.KEY_SEAL1, F.KEY_SEAL2, F.KEY_SEAL3, F.KEY_SEAL4, F.KEY_SEAL5, F.KEY_SEAL6]
+
   function stateOf(st) {
-    var out = { itemId: itemIdOf(st), enh: 0, lock: false, seals: [] }
+    var out = { itemId: itemIdOf(st), enh: 0, lock: false, grade: S.GRADE_UNID, slots: S.emptySlots() }
     if (isEmptyStack(st)) return out
     var enh = 0
     var lock = 0
-    var s1 = ''
-    var s2 = ''
+    var gradeRaw = ''
+    var slotTexts = ['', '', '', '', '', '']
     var tag = tagOf(st)
     if (tag) {
       try { if (tag.contains(F.KEY_ENH)) enh = Number(tag.getInt(F.KEY_ENH)) } catch (e1) {}
       try { if (tag.contains(F.KEY_LOCK)) lock = Number(tag.getInt(F.KEY_LOCK)) } catch (e2) {}
-      try { if (tag.contains(F.KEY_SEAL1)) s1 = String(tag.getString(F.KEY_SEAL1)) } catch (e3) {}
-      try { if (tag.contains(F.KEY_SEAL2)) s2 = String(tag.getString(F.KEY_SEAL2)) } catch (e4) {}
+      try { if (tag.contains(F.KEY_GRADE)) gradeRaw = String(tag.getString(F.KEY_GRADE)) } catch (e3) {}
+      for (var k = 0; k < SLOT_KEYS.length; k++) {
+        try {
+          if (tag.contains(SLOT_KEYS[k])) slotTexts[k] = String(tag.getString(SLOT_KEYS[k]))
+        } catch (e4) {}
+      }
     } else {
       var txt = compsOf(st)
       var n = numInText(txt, F.KEY_ENH)
       if (n !== null) enh = n
       var l = numInText(txt, F.KEY_LOCK)
       if (l !== null) lock = l
-      s1 = strInText(txt, F.KEY_SEAL1)
-      s2 = strInText(txt, F.KEY_SEAL2)
+      gradeRaw = strInText(txt, F.KEY_GRADE)
+      for (var k2 = 0; k2 < SLOT_KEYS.length; k2++) slotTexts[k2] = strInText(txt, SLOT_KEYS[k2])
     }
     out.enh = S.clampInt(enh, 0, F.MAX_ENH)
     out.lock = Number(lock) > 0
-    out.seals = S.decodeSeals(String(s1) + ',' + String(s2))
+    out.grade = S.gradeIdOf(gradeRaw)
+    var slots = S.emptySlots()
+    for (var s = 0; s < slotTexts.length; s++) slots[s] = S.parseSlotText(slotTexts[s])
+    out.slots = S.clampSlots(slots, out.grade)
     return out
   }
 
@@ -293,16 +476,17 @@
     return out
   }
 
-  function customDataText(enh, lock, seals) {
-    var s1 = safeSealStr(seals[0] || '')
-    var s2 = safeSealStr(seals[1] || '')
-    return '{' + F.KEY_ENH + ':' + S.clampInt(enh, 0, F.MAX_ENH) +
+  function customDataText(enh, lock, grade, slots) {
+    var out = '{' + F.KEY_ENH + ':' + S.clampInt(enh, 0, F.MAX_ENH) +
       ',' + F.KEY_LOCK + ':' + (lock ? 1 : 0) +
-      ',' + F.KEY_SEAL1 + ':\"' + s1 + '\"' +
-      ',' + F.KEY_SEAL2 + ':\"' + s2 + '\"}'
+      ',' + F.KEY_GRADE + ':\"' + S.gradeIdOf(grade) + '\"'
+    for (var i = 0; i < F.MAX_SLOTS; i++) {
+      out += ',' + SLOT_KEYS[i] + ':\"' + safeSealStr(S.slotText(slots[i])) + '\"'
+    }
+    return out + '}'
   }
 
-  function rebuildStack(st, enh, lock, seals) {
+  function rebuildStack(st, enh, lock, grade, slots) {
     var id = itemIdOf(st)
     if (!id) return null
     var comps = compsOf(st)
@@ -318,7 +502,7 @@
       if (p.indexOf('minecraft:custom_data=') === 0) continue
       keep.push(p)
     }
-    keep.push('minecraft:custom_data=' + customDataText(enh, lock, seals))
+    keep.push('minecraft:custom_data=' + customDataText(enh, lock, grade, slots))
     var built = null
     try { built = Item.of(id + '[' + keep.join(',') + ']') } catch (e) { built = null }
     if (!built || isEmptyStack(built)) return null
@@ -327,16 +511,19 @@
   }
 
   // 성공 여부를 반드시 되읽어서 확인한다
-  function writeForge(st, enh, lock, seals) {
+  function writeForge(st, enh, lock, grade, slots) {
     if (isEmptyStack(st)) return false
     var want = S.clampInt(enh, 0, F.MAX_ENH)
+    var gradeId = S.gradeIdOf(grade)
     var tag = tagOf(st)
     if (!tag && McCompoundTag) tag = new McCompoundTag()
     if (tag) {
       try { tag.putInt(F.KEY_ENH, want) } catch (e1) {}
       try { tag.putInt(F.KEY_LOCK, lock ? 1 : 0) } catch (e2) {}
-      try { tag.putString(F.KEY_SEAL1, safeSealStr(seals[0] || '')) } catch (e3) {}
-      try { tag.putString(F.KEY_SEAL2, safeSealStr(seals[1] || '')) } catch (e4) {}
+      try { tag.putString(F.KEY_GRADE, gradeId) } catch (e3) {}
+      for (var i = 0; i < F.MAX_SLOTS; i++) {
+        try { tag.putString(SLOT_KEYS[i], safeSealStr(S.slotText(slots[i]))) } catch (e4) {}
+      }
       // ① DataComponents 직접 쓰기
       if (McCUSTOM_READY()) {
         try {
@@ -522,7 +709,8 @@
         itemId: id,
         enh: state.enh,
         lock: state.lock,
-        seals: state.seals,
+        grade: state.grade,
+        slots: state.slots,
         cat: cat,
         slot: i,
         worn: i >= 36 && i <= 39,
@@ -686,6 +874,7 @@
   //     권한(>=2)을 둘 다 확인할 때만 참입니다.
   var ADMIN_SESSION = {}
   var ENGRAVE_ADMIN_SESSION = {}
+  var APPRAISE_ADMIN_SESSION = {}
 
   // 권한(>=2) 확인 — 환경마다 이름이 달라 쓸 수 있는 경로를 순서대로 본다
   function isOp(player) {
@@ -738,9 +927,27 @@
     delete ENGRAVE_ADMIN_SESSION[pkey(player)]
   }
 
+  // 지금 이 플레이어의 감정이 무료인지 (/감정 관리 세션 + OP 권한, 둘 다 필요)
+  function appraiseFreeOf(player) {
+    if (!player) return false
+    if (APPRAISE_ADMIN_SESSION[pkey(player)] !== true) return false
+    return isOp(player)
+  }
+
+  function setAppraiseAdminSession(player) {
+    if (!player) return
+    APPRAISE_ADMIN_SESSION[pkey(player)] = true
+  }
+
+  function clearAppraiseAdminSession(player) {
+    if (!player) return
+    delete APPRAISE_ADMIN_SESSION[pkey(player)]
+  }
+
   function clearAllAdminSessions(player) {
     clearAdminSession(player)
     clearEngraveAdminSession(player)
+    clearAppraiseAdminSession(player)
   }
 
   // ── 점검 모드 (/강화 점검 · /각인 점검 토글 — 상점 점검과 같은 방식) ──
@@ -923,11 +1130,17 @@
     return itemIdOf(st) === want
   }
 
-  function commitState(player, key, stack, enh, lock, seals) {
-    if (writeForge(stack, enh, lock, seals)) return true
-    var rebuilt = rebuildStack(stack, enh, lock, seals)
-    if (rebuilt && setStackAt(player, key, rebuilt)) return true
-    return false
+  function commitState(player, key, stack, enh, lock, grade, slots) {
+    var prev = stateOf(stack)
+    var written = writeForge(stack, enh, lock, grade, slots)
+    if (!written) {
+      var rebuilt = rebuildStack(stack, enh, lock, grade, slots)
+      if (!rebuilt || !setStackAt(player, key, rebuilt)) return false
+      stack = rebuilt
+    }
+    // 실제 마법부여 컴포넌트도 같은 내용으로 맞춘다 (읽기는 이걸로 바닐라가 계산)
+    applyEnchantComponent(player, stack, slots, prev.slots)
+    return true
   }
 
   function runEnhance(player, key, useProtect, useLuck, useDown, expectId, minigameBonus) {
@@ -1000,7 +1213,7 @@
     var res = S.enhanceRoll(lv, rnd100(), usedProtect, usedLuck, usedDown, bonus)
     var okWrite = true
     if (res.outcome === 'success' || res.outcome === 'down') {
-      okWrite = commitState(player, key, stack, res.level, state.lock, state.seals)
+      okWrite = commitState(player, key, stack, res.level, state.lock, state.grade, state.slots)
     } else if (res.outcome === 'destroy') {
       okWrite = destroyItem(player, key)
     }
@@ -1104,7 +1317,7 @@
     var cat = S.categoryOf(state.itemId)
     if (!cat) { sendForge(player, '분해할 수 없는 아이템입니다.'); return }
 
-    var salvage = S.salvageList(state.itemId, state.enh, state.seals)
+    var salvage = S.salvageList(state.itemId, state.enh, state.slots)
     var inv = invOf(player)
     try { inv.setItem(slotIndex(key), Item.of('minecraft:air')) } catch (e) {
       sendForge(player, '아이템을 꺼내지 못했습니다.')
@@ -1138,7 +1351,7 @@
     if (!stack) { sendForge(player, '장비를 찾지 못했습니다.'); return }
     if (!itemMatches(player, key, expectId)) { sendForge(player, '장비가 다른 칸으로 옮겨졌습니다.'); return }
     var state = stateOf(stack)
-    if (!commitState(player, key, stack, state.enh, !!wantLock, state.seals)) {
+    if (!commitState(player, key, stack, state.enh, !!wantLock, state.grade, state.slots)) {
       sendForge(player, '잠금 상태를 저장하지 못했습니다.')
       return
     }
@@ -1275,7 +1488,7 @@
     var st = null
     try { st = player.mainHandItem } catch (e) {}
     if (isEmptyStack(st)) { player.tell(Text.red('[Forge] 손에 아이템을 들고 사용해 주세요.')); return 0 }
-    if (!commitState(player, 'inv:' + hotbarIndex(player), st, 0, false, [])) {
+    if (!commitState(player, 'inv:' + hotbarIndex(player), st, 0, false, S.GRADE_UNID, S.emptySlots())) {
       player.tell(Text.red('[Forge] 초기화하지 못했습니다. 잠금을 먼저 풀어 주세요.'))
       return 0
     }
@@ -1523,9 +1736,7 @@
   var ATTR_SPECS = [
     { id: 'forge_attack', attr: 'ATTACK_DAMAGE', key: 'atk', op: 'ADD_VALUE' },
     { id: 'forge_armor', attr: 'ARMOR', key: 'armor', op: 'ADD_VALUE' },
-    { id: 'forge_mine', attr: 'PLAYER_BLOCK_BREAK_SPEED', key: 'minePct', op: 'ADD_MULTIPLIED_BASE' },
-    { id: 'forge_move', attr: 'MOVEMENT_SPEED', key: 'speedPct', op: 'ADD_MULTIPLIED_BASE' },
-    { id: 'forge_health', attr: 'MAX_HEALTH', key: 'hp', op: 'ADD_VALUE' }
+    { id: 'forge_mine', attr: 'PLAYER_BLOCK_BREAK_SPEED', key: 'minePct', op: 'ADD_MULTIPLIED_BASE' }
   ]
 
   var WARNED = {}
@@ -1575,46 +1786,24 @@
     return out
   }
 
-  // 지금 착용/장착 상태에서 나오는 효과를 한 번에 계산
+  // 지금 착용/장착 상태에서 나오는 강화 보너스 (각인 효과는 바닐라 인첸트가 계산)
   function gearBonus(player) {
-    var out = {
-      atk: 0, armor: 0, minePct: 0, speedPct: 0, hp: 0, xpPct: 0, fallPct: 0,
-      lifesteal: false, boss: false, bleed: false, thunder: false,
-      vein: false, smelt: false, replant: false, magnet: false
-    }
+    var out = { atk: 0, armor: 0, minePct: 0 }
     var mh = null
     try { mh = player.mainHandItem } catch (e) {}
     if (!isEmptyStack(mh)) {
       var st = stateOf(mh)
       var cat = S.categoryOf(st.itemId)
-      var b = S.bonusOf(cat, st.enh, st.seals)
+      var b = S.bonusOf(cat, st.enh, st.slots)
       out.atk += b.atk
       out.minePct += b.minePct
-      out.lifesteal = out.lifesteal || b.lifesteal
-      out.boss = out.boss || b.boss
-      out.bleed = out.bleed || b.bleed
-      out.thunder = out.thunder || b.thunder
-      out.vein = out.vein || b.vein
-      out.smelt = out.smelt || b.smelt
-      out.replant = out.replant || b.replant
-      out.magnet = out.magnet || b.magnet
-      out.xpPct += b.xpPct
     }
     var worn = wornStacks(player)
     for (var i = 0; i < worn.length; i++) {
       var ws = stateOf(worn[i])
-      var wb = S.bonusOf('armor', ws.enh, ws.seals)
+      var wb = S.bonusOf('armor', ws.enh, ws.slots)
       out.armor += wb.armor
-      out.speedPct += wb.speedPct
-      out.hp += wb.hp
-      out.xpPct += wb.xpPct
-      out.fallPct += wb.fallPct
-      out.magnet = out.magnet || wb.magnet
     }
-    // 각인 2칸이 모두 같은 계열이어도 합산되도록 (중복 각인은 서버가 막지만 안전하게 한 번 더)
-    out.speedPct = Math.min(out.speedPct, 40)
-    out.xpPct = Math.min(out.xpPct, 60)
-    out.fallPct = Math.min(out.fallPct, 70)
     out.armor = Math.round(out.armor * 100) / 100
     out.atk = Math.round(out.atk * 100) / 100
     return out
@@ -1628,20 +1817,13 @@
     if (!player) return
     if (!aInit()) return
     var b = gearBonus(player)
-    var sig = b.atk + '/' + b.armor + '/' + b.minePct + '/' + b.speedPct + '/' + b.hp
+    var sig = b.atk + '/' + b.armor + '/' + b.minePct
     var key = pkey(player)
     if (!force && APPLIED[key] === sig) return
     APPLIED[key] = sig
     ATTR_OK.attack = applyAttr(player, ATTR_SPECS[0], b.atk)
     ATTR_OK.armor = applyAttr(player, ATTR_SPECS[1], b.armor)
     applyAttr(player, ATTR_SPECS[2], b.minePct / 100)
-    applyAttr(player, ATTR_SPECS[3], b.speedPct / 100)
-    applyAttr(player, ATTR_SPECS[4], b.hp)
-    // 최대 체력이 줄었을 때 현재 체력이 남아 있으면 맞춘다
-    try {
-      var maxHp = Number(player.maxHealth)
-      if (player.health > maxHp) player.health = maxHp
-    } catch (e) {}
   }
 
   // 접속/리스폰/사망 때는 속성을 처음부터 다시 건다
@@ -1673,50 +1855,13 @@
     if (!player) return
     if (player.age % 10 !== 0) return
     refreshPlayer(player)
-    var b = gearBonus(player)
-    if (b.magnet) magnetTick(player)
   }))
 
-  // 자석 흡입 — 6칸 안의 아이템을 플레이어 쪽으로 끌어온다
-  function magnetTick(player) {
-    var level = null
-    try { level = player.level } catch (e) { return }
-    var list = null
-    try {
-      if (McAABB) {
-        var box = new McAABB(player.x - 6, player.y - 4, player.z - 6, player.x + 6, player.y + 4, player.z + 6)
-        list = level.getEntitiesWithin(box)
-      }
-    } catch (e2) { warnOnce('magnet', '자석 흡입 범위 조회 실패: ' + e2); return }
-    if (!list) return
-    var n = 0
-    try { n = list.size() } catch (e3) { n = list.length || 0 }
-    for (var i = 0; i < n; i++) {
-      var ent = null
-      try { ent = (typeof list.get === 'function') ? list.get(i) : list[i] } catch (e4) { continue }
-      if (!ent) continue
-      var type = ''
-      try { type = String(ent.type) } catch (e5) { continue }
-      if (type !== 'minecraft:item') continue
-      try {
-        var ex = Number(ent.x)
-        var ey = Number(ent.y)
-        var ez = Number(ent.z)
-        var dx = Number(player.x) - ex
-        var dy = (Number(player.y) + 0.6) - ey
-        var dz = Number(player.z) - ez
-        ent.setPos(ex + dx * 0.35, ey + dy * 0.35, ez + dz * 0.35)
-      } catch (e6) { warnOnce('magnet_move', '자석 흡입 이동 실패: ' + e6); return }
-    }
-  }
-
   // ══════════════════════════════════════════════════════════════
-  // 실제 효과 — 전투
+  // 강화 수치의 마지막 보정 — 속성(AttributeModifier)이 안 먹는 환경에서만 직접 계산
+  //   (각인은 진짜 마법부여라서 이 파일이 손대지 않습니다)
   // ══════════════════════════════════════════════════════════════
-  var THUNDER_AT = {}
-
-  // 1.21.1 EntityEvents.beforeHurt 의 이벤트 객체(BeforeLivingEntityHurtKubeEvent)는
-  //   getDamage()/setDamage(float) 를 쓴다. (getAmount/setAmount 는 없는 이름)
+  // 1.21.1 EntityEvents.beforeHurt 의 이벤트 객체는 getDamage()/setDamage(float) 를 씁니다
   function damageOf(event) {
     var v = NaN
     try { v = Number(event.getDamage()) } catch (e) { v = NaN }
@@ -1735,9 +1880,7 @@
     return false
   }
 
-  // 때린 주체 찾기 — 1.21.1 의 source 는 DamageSource 원본이라
-  //   getEntity()(때린 주체) → getDirectEntity()(화살·폭발 등 실제 원인) 순서로 본다.
-  //   예전 KubeJS 래퍼의 source.actual 프로퍼티는 1.21.1 에 없다.
+  // 때린 주체 찾기 — source.getEntity()(때린 주체) → getDirectEntity()(화살·폭발 등) 순서
   function attackerOf(source) {
     if (!source) return null
     var e = null
@@ -1745,31 +1888,6 @@
     if (e) return e
     try { e = source.getDirectEntity() } catch (e2) { e = null }
     return e || null
-  }
-
-  function msgIdOf(source) {
-    try { if (typeof source.getMsgId === 'function') return String(source.getMsgId()) } catch (e) {}
-    try { return String(source.msgId) } catch (e2) {}
-    return ''
-  }
-
-  function isBossEntity(entity) {
-    try {
-      if (Number(entity.maxHealth) >= 100) return true
-    } catch (e) {}
-    var t = ''
-    try { t = String(entity.type) } catch (e2) { return false }
-    var keys = ['ender_dragon', 'wither', 'warden', 'elder_guardian', 'ravager']
-    for (var i = 0; i < keys.length; i++) {
-      if (t.indexOf(keys[i]) >= 0) return true
-    }
-    return false
-  }
-
-  function addEffectSafe(entity, id, ticks, amp) {
-    try { entity.addEffect(id, ticks, amp); return true } catch (e) {}
-    try { entity.potionEffects.add(id, ticks, amp); return true } catch (e2) {}
-    return false
   }
 
   EntityEvents.beforeHurt(event => safe('hurt', () => {
@@ -1782,22 +1900,17 @@
     if (!source) { try { source = event.getSource() } catch (er3) { source = null } }
     var attacker = attackerOf(source)
     var dmg = damageOf(event)
+    if (dmg <= 0) return
 
-    // ── 맞는 쪽이 플레이어: 낙하 피해 경감 ─────────────────────
+    // ── 맞는 쪽이 플레이어: 방어력 속성이 안 먹으면 1포인트 4% 감소로 직접 계산 ──
     var isTargetPlayer = false
     try { isTargetPlayer = target.isPlayer() } catch (e3) { isTargetPlayer = false }
-    if (isTargetPlayer && dmg > 0) {
+    if (isTargetPlayer) {
       var bT = gearBonus(target)
       if (bT.armor > 0 && ATTR_OK.armor === false) {
-        // 방어력 속성이 적용되지 않는 환경: 바닐라와 같은 1포인트 4% 감소로 직접 계산
         var cut = Math.min(0.8, bT.armor * 0.04)
         dmg = dmg * (1 - cut)
         setDamage(event, dmg)
-      }
-      if (bT.fallPct > 0 && msgIdOf(source).indexOf('fall') >= 0) {
-        var reduced = dmg * (1 - bT.fallPct / 100)
-        if (!setDamage(event, reduced)) warnOnce('fall_set', '낙하 피해 조절 실패')
-        dmg = reduced
       }
     }
 
@@ -1805,252 +1918,13 @@
     var isAttackerPlayer = false
     try { isAttackerPlayer = attacker.isPlayer() } catch (e5) { isAttackerPlayer = false }
     if (!isAttackerPlayer) return
-    if (dmg <= 0) return
-    var mid = msgIdOf(source)
-    if (mid.indexOf('lightning') >= 0) return
 
+    // ── 때리는 쪽이 플레이어: 강화 공격력이 속성으로 안 붙을 때만 직접 더한다 ──
     var b = gearBonus(attacker)
-    if (!b.lifesteal && !b.boss && !b.bleed && !b.thunder) return
-
-    var out = dmg
-    if (b.atk > 0 && ATTR_OK.attack === false) out += b.atk
-    if (b.boss && isBossEntity(target)) out = out * (1 + S.BONUS.BOSS_PCT)
-
-    // 출혈 / 번개 (한 번의 공격에 하나만)
-    if (b.bleed && rnd100() < S.BONUS.BLEED_CHANCE) {
-      addEffectSafe(target, 'minecraft:wither', 60, 0)
-    } else if (b.thunder) {
-      var now = 0
-      try { now = Number(attacker.age) } catch (e6) { now = 0 }
-      var last = THUNDER_AT[pkey(attacker)] || -999
-      if (now - last > 80 && rnd100() < S.BONUS.THUNDER_CHANCE) {
-        THUNDER_AT[pkey(attacker)] = now
-        try {
-          var lvl = target.level
-          lvl.runCommandSilent('summon minecraft:lightning_bolt ' + Number(target.x) + ' ' + Number(target.y) + ' ' + Number(target.z))
-        } catch (e7) { warnOnce('thunder', '번개 소환 실패: ' + e7) }
-      }
-    }
-
-    if (Math.abs(out - dmg) > 0.0001) {
+    if (b.atk > 0 && ATTR_OK.attack === false) {
+      var out = dmg + b.atk
       if (!setDamage(event, out)) warnOnce('dmg_set', '피해량 조절 실패')
     }
-    if (b.lifesteal) {
-      var heal = out * S.BONUS.LIFESTEAL_PCT
-      if (heal > 0) {
-        try { attacker.heal(heal) } catch (e9) {}
-      }
-    }
-  }))
-
-  // ══════════════════════════════════════════════════════════════
-  // 실제 효과 — 채굴 / 농사 / 제련
-  // ══════════════════════════════════════════════════════════════
-  var CROPS = {
-    'minecraft:wheat': 'minecraft:wheat',
-    'minecraft:carrots': 'minecraft:carrots',
-    'minecraft:potatoes': 'minecraft:potatoes',
-    'minecraft:beetroots': 'minecraft:beetroots',
-    'minecraft:nether_wart': 'minecraft:nether_wart'
-  }
-
-  // 캐면 제련 결과로 바뀌는 드롭 (원석 → 주괴 등)
-  var SMELT_MAP = {
-    'minecraft:raw_iron': 'minecraft:iron_ingot',
-    'minecraft:raw_gold': 'minecraft:gold_ingot',
-    'minecraft:raw_copper': 'minecraft:copper_ingot',
-    'minecraft:ancient_debris': 'minecraft:netherite_scrap',
-    'minecraft:sand': 'minecraft:glass',
-    'minecraft:red_sand': 'minecraft:glass',
-    'minecraft:cobblestone': 'minecraft:stone',
-    'minecraft:clay_ball': 'minecraft:brick',
-    'minecraft:wet_sponge': 'minecraft:sponge',
-    'minecraft:kelp': 'minecraft:dried_kelp'
-  }
-
-  var NO_VEIN = ['minecraft:bedrock', 'minecraft:barrier', 'minecraft:command_block', 'minecraft:obsidian',
-    'minecraft:crying_obsidian', 'minecraft:end_portal_frame', 'minecraft:spawner', 'minecraft:chest',
-    'minecraft:ender_chest', 'minecraft:reinforced_deepslate']
-
-  function blockedFromVein(id) {
-    for (var i = 0; i < NO_VEIN.length; i++) {
-      if (NO_VEIN[i] === id) return true
-    }
-    return false
-  }
-
-  function mainHandSeals(player) {
-    var mh = null
-    try { mh = player.mainHandItem } catch (e) { return [] }
-    if (isEmptyStack(mh)) return []
-    return stateOf(mh).seals
-  }
-
-  function hasSeal(seals, id) {
-    for (var i = 0; i < seals.length; i++) {
-      if (seals[i] === id) return true
-    }
-    return false
-  }
-
-  function veinBreak(event, player, blockId) {
-    if (isShift(player)) return // Shift 를 누르면 한 칸만 (정밀 채굴)
-    if (!McBlockPos) return
-    var level = event.level
-    var pos = null
-    try { pos = event.block.pos } catch (e) { return }
-    if (!pos) return
-    var bx = 0, by = 0, bz = 0
-    try { bx = Number(pos.getX()); by = Number(pos.getY()); bz = Number(pos.getZ()) } catch (e2) { return }
-    var mh = null
-    try { mh = player.mainHandItem } catch (e3) {}
-    var broken = 0
-    for (var dx = -1; dx <= 1; dx++) {
-      for (var dz = -1; dz <= 1; dz++) {
-        if (dx === 0 && dz === 0) continue
-        if (broken >= 8) break
-        var nb = null
-        try { nb = level.getBlock(bx + dx, by, bz + dz) } catch (e4) { continue }
-        if (!nb) continue
-        var nid = ''
-        try { nid = String(nb.id) } catch (e5) { continue }
-        if (!nid || nid === 'minecraft:air' || nid === 'minecraft:cave_air' || nid === 'minecraft:void_air') continue
-        if (blockedFromVein(nid)) continue
-        // 같은 계열(돌/광석/흙)만 — 나무·작물·유리 등은 건드리지 않는다
-        if (!veinSameFamily(blockId, nid)) continue
-        try {
-          var okTool = true
-          try { okTool = mh.isCorrectToolForDrops(nb.blockState) } catch (e6) { okTool = true }
-          if (!okTool) continue
-          level.destroyBlock(new McBlockPos(bx + dx, by, bz + dz), true, player)
-          broken++
-        } catch (e7) { warnOnce('vein_break', '3×3 채굴 실패: ' + e7); break }
-      }
-    }
-  }
-
-  function veinSameFamily(baseId, otherId) {
-    var base = S.itemPath(baseId)
-    var other = S.itemPath(otherId)
-    if (base === other) return true
-    var fams = [
-      ['stone', 'cobblestone', 'deepslate', 'cobbled_deepslate', 'andesite', 'diorite', 'granite', 'tuff', 'calcite', 'dripstone_block', 'basalt', 'blackstone', 'netherrack'],
-      ['dirt', 'grass_block', 'coarse_dirt', 'podzol', 'mycelium', 'rooted_dirt', 'mud', 'gravel', 'sand', 'red_sand', 'clay'],
-      ['coal_ore', 'iron_ore', 'copper_ore', 'gold_ore', 'redstone_ore', 'lapis_ore', 'diamond_ore', 'emerald_ore',
-        'deepslate_coal_ore', 'deepslate_iron_ore', 'deepslate_copper_ore', 'deepslate_gold_ore', 'deepslate_redstone_ore',
-        'deepslate_lapis_ore', 'deepslate_diamond_ore', 'deepslate_emerald_ore', 'nether_gold_ore', 'nether_quartz_ore'],
-      ['netherrack', 'nether_bricks', 'magma_block', 'soul_sand', 'soul_soil', 'basalt', 'blackstone']
-    ]
-    for (var i = 0; i < fams.length; i++) {
-      var fam = fams[i]
-      var hasBase = false
-      var hasOther = false
-      for (var j = 0; j < fam.length; j++) {
-        if (base === fam[j]) hasBase = true
-        if (other === fam[j]) hasOther = true
-      }
-      if (hasBase && hasOther) return true
-    }
-    return false
-  }
-
-  // 자동 제련: 블록이 부순 직후 1틱 뒤, 주변에 떨어진 드롭을 제련 결과로 바꾼다
-  function smeltSweep(event, player) {
-    var level = event.level
-    var pos = null
-    try { pos = event.block.pos } catch (e) { return }
-    if (!pos) return
-    var bx = 0, by = 0, bz = 0
-    try { bx = Number(pos.getX()); by = Number(pos.getY()); bz = Number(pos.getZ()) } catch (e2) { return }
-
-    var doSweep = function () {
-      if (!McAABB) return
-      var list = null
-      try {
-        var box = new McAABB(bx - 2.2, by - 2.2, bz - 2.2, bx + 3.2, by + 3.2, bz + 3.2)
-        list = level.getEntitiesWithin(box)
-      } catch (e3) { warnOnce('smelt_scan', '자동 제련 드롭 조회 실패: ' + e3); return }
-      if (!list) return
-      var n = 0
-      try { n = list.size() } catch (e4) { n = list.length || 0 }
-      for (var i = 0; i < n; i++) {
-        var ent = null
-        try { ent = (typeof list.get === 'function') ? list.get(i) : list[i] } catch (e5) { continue }
-        if (!ent) continue
-        var type = ''
-        try { type = String(ent.type) } catch (e6) { continue }
-        if (type !== 'minecraft:item') continue
-        var st = null
-        try { st = ent.item } catch (e7) { st = null }
-        if (isEmptyStack(st)) continue
-        var sid = itemIdOf(st)
-        var result = SMELT_MAP[sid]
-        if (!result) continue
-        var cnt = countOf(st)
-        var newStack = null
-        try { newStack = Item.of(result) } catch (e8) { newStack = null }
-        if (!newStack || isEmptyStack(newStack)) continue
-        try { newStack.setCount(cnt) } catch (e9) {}
-        try { ent.setItem(newStack) } catch (e10) {
-          try { ent.item = newStack } catch (e11) { warnOnce('smelt_set', '자동 제련 결과 교체 실패: ' + e11) }
-        }
-      }
-    }
-    try {
-      var server = player.server
-      if (server && typeof server.scheduleInTicks === 'function') {
-        server.scheduleInTicks(1, doSweep)
-        return
-      }
-    } catch (e12) {}
-    doSweep()
-  }
-
-  function replant(event, blockId) {
-    var crop = CROPS[blockId]
-    if (!crop) return
-    try {
-      var level = event.level
-      var pos = event.block.pos
-      var target = level.getBlock(pos.getX(), pos.getY(), pos.getZ())
-      target.set(crop + '[age=0]')
-    } catch (e) { warnOnce('replant', '자동 재파종 실패: ' + e) }
-  }
-
-  BlockEvents.broken(event => safe('broken', () => {
-    var player = event.player
-    if (!player) return
-    var seals = mainHandSeals(player)
-    if (seals.length === 0) return
-    var blockId = ''
-    try { blockId = String(event.block.id) } catch (e0) { return }
-
-    if (hasSeal(seals, 'replant') && CROPS[blockId]) replant(event, blockId)
-    if (hasSeal(seals, 'smelt')) smeltSweep(event, player)
-    if (hasSeal(seals, 'vein')) veinBreak(event, player, blockId)
-
-    // 경험치 보너스 각인 — 블록을 캘 때 가끔 경험치
-    var b = gearBonus(player)
-    if (b.xpPct > 0 && rnd100() < Math.round(b.xpPct)) {
-      try { player.giveExperiencePoints(1) } catch (e5) { try { player.addExperiencePoints(1) } catch (e6) {} }
-    }
-  }))
-
-  // 몬스터 처치 시 경험치 보너스
-  EntityEvents.death(event => safe('death', () => {
-    var source = null
-    try { source = event.source } catch (er0) { source = null }
-    if (!source) { try { source = event.getSource() } catch (er1) { source = null } }
-    var killer = attackerOf(source)
-    if (!killer) return
-    var isPlayer = false
-    try { isPlayer = killer.isPlayer() } catch (e2) { isPlayer = false }
-    if (!isPlayer) return
-    var b = gearBonus(killer)
-    if (b.xpPct <= 0) return
-    var amount = 1
-    try { amount = Math.max(1, Math.round(Number(event.entity.maxHealth) * 0.1 * (b.xpPct / 100))) } catch (e3) { amount = 1 }
-    try { killer.giveExperiencePoints(amount) } catch (e4) { try { killer.addExperiencePoints(amount) } catch (e5) {} }
   }))
 
   // ══════════════════════════════════════════════════════════════
@@ -2069,6 +1943,9 @@
     engraveFreeOf: engraveFreeOf,
     setEngraveAdminSession: setEngraveAdminSession,
     clearEngraveAdminSession: clearEngraveAdminSession,
+    appraiseFreeOf: appraiseFreeOf,
+    setAppraiseAdminSession: setAppraiseAdminSession,
+    clearAppraiseAdminSession: clearAppraiseAdminSession,
     clearAllAdminSessions: clearAllAdminSessions,
     serverOf: serverOf,
     maintenanceOn: maintenanceOn,
@@ -2090,6 +1967,9 @@
     takeId: takeId,
     giveId: giveId,
     goldInfo: goldInfo,
+    planGold: planGold,
+    payGold: payGold,
+    refundGold: refundGold,
     planCrystals: planCrystals,
     payCrystals: payCrystals,
     refundCrystals: refundCrystals,
@@ -2103,8 +1983,17 @@
     cancelEvent: cancelEvent,
     nbtStr: nbtStr,
     nbtNum: nbtNum,
-    nbtBool: nbtBool
+    nbtBool: nbtBool,
+    // ── 인첸트 컴포넌트 (감정·각인 서버가 같이 씀) ──
+    enchantRegistry: enchantRegistry,
+    enchantHolderOf: enchantHolderOf,
+    enchantMaxLevelOf: enchantMaxLevelOf,
+    holderIdOf: holderIdOf,
+    readEnchantLevels: readEnchantLevels,
+    enchantCountOf: enchantCountOf,
+    applyEnchantComponent: applyEnchantComponent
   }
 
-  console.info('[Forge] 서버 v8 준비 완료 — 강화 0~' + F.MAX_ENH + ' / 각인 효과 ' + S.SEALS.length + '종(적용은 Engrave_Server) / 재료 ' + F.ITEM_STONE + ' 등')
+  console.info('[Forge] 서버 v8 준비 완료 — 강화 0~' + F.MAX_ENH + ' / 감정 등급 ' + S.GRADES.length +
+    '단계(숫돌) / 각인은 진짜 마법부여(마법부여대) / 재료 ' + F.ITEM_STONE + ' 등')
 })()

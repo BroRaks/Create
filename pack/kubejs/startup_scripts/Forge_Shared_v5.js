@@ -1,81 +1,76 @@
 // kubejs/startup_scripts/Forge_Shared_v5.js
-// ⚒ 모루 강화 & 마법부여대 마력 각인 — 공통 정의 (서버·클라이언트가 같이 씀)
+// ⚒ 모루 강화 · 숫돌 감정(Appraise) · 마법부여대 각인(Engrave) — 공통 정의 (서버·클라이언트가 같이 씀)
 //
 // 이 파일은 startup 스크립트라서, 넣은 뒤 게임을 한 번 "재시작"해야 적용됩니다.
 //   kubejs/startup_scripts/Forge_Shared_v5.js     ← 이 파일
-//   kubejs/server_scripts/Forge_Server_v8.js       (강화 · 효과 · ForgeCore)
-//   kubejs/server_scripts/Engrave_Server_v1.js     (마력 각인 적용/해제)
-//   kubejs/client_scripts/Forge_Client_v14.js      (강화 · 분해 · 잠금 창)
+//   kubejs/server_scripts/Forge_Server_v8.js       (강화 · 인첸트 반영 · ForgeCore)
+//   kubejs/server_scripts/Appraise_Server_v1.js    (숫돌 감정)
+//   kubejs/server_scripts/Engrave_Server_v1.js     (마법부여대 랜덤 각인)
+//   kubejs/client_scripts/Forge_Client_v14.js      (강화 · 분해 · 잠금 창 + 툴팁)
+//   kubejs/client_scripts/Appraise_Client_v1.js    (장비 감정 창)
 //   kubejs/client_scripts/Engrave_Client_v1.js     (마력 각인 창)
-//   kubejs/assets/kubejs/...                      ← 재료 아이템 텍스처·모델·한글 이름 · GUI(forge_v15/engrave_v1)
-//   (이전 Forge_Shared_v4.js · Forge_Server_v7.js · Forge_Client_v13.js 는 지워 주세요 —
-//    같이 있으면 표가 두 번 정의되고 이벤트가 두 번 걸립니다)
+//   kubejs/assets/kubejs/...                      ← 재료 아이템 · GUI(forge_v15/engrave_v1/appraise_v1)
+//
+// ── v9 (2026-12-15) — 감정 등급 + 진짜 마법부여 각인 ────────────────
+//  1) 장비 등급(fsys_grade) 7단계를 추가했습니다. 감정 전에는 unidentified(미확인).
+//       노말 44.4% 0칸 · 고급 30% 1칸(Lv.2) · 레어 15% 2칸(Lv.3) · 에픽 7% 3칸(Lv.4)
+//       유니크 2.3% 4칸(Lv.5) · 레전드리 1% 5칸(Lv.6) · 신화 0.3% 6칸(Lv.7)
+//     확률은 0.01% 단위 정수 가중치(WEIGHT) 표 하나로만 계산합니다 (합 10000).
+//  2) 커스텀 각인 12종을 없애고, 실제 마인크래프트 마법부여(인첸트)를 씁니다.
+//     아이템 종류(검·도끼·곡괭이·삽·괭이·투구·흉갑·각반·부츠·활·석궁·삼지창·철퇴·방패·겉날개·낚싯대·가위)별
+//     후보 표(KIND_ENCHANTS)에서 랜덤으로 하나를 골라 1~min(등급 최대, 그 인첸트 최대) 레벨로 붙입니다.
+//     같은 장비의 다른 칸과 중복은 제외합니다.
+//  3) 각인 칸 저장: custom_data 의 fsys_seal1~6 각각에 "id@레벨" (빈 칸은 빈 문자열).
+//     실제 효과는 바닐라 minecraft:enchantments 컴포넌트가 담당합니다 (Forge_Server 가 기록).
 //
 // ── v6 (2026-12-15) — 강화 비용 대폭 증가 ────────────────────────
-//  1) COST_TABLE 골드를 단계마다 약 1.6배씩 커지는 지수 곡선으로 교체
-//       +0 1,000원 → +9 67,000원 → +14 705,000원 → +19 7,400,000원 (첫 단계의 7,400배)
-//  2) 강화석도 구간마다 증가: +0 1개 → +9 10개 → +14 32개 → +19 100개
-//  3) 표시(클라이언트)·차감(서버) 모두 global.ForgeShared.costOf() 하나만 쓰므로 자동 동기화
-//
-// ── v5 (2026-12-13) — 고강화 비용 묵직하게 ────────────────────────
-//  1) COST_TABLE 골드 비용을 '장기 목표'에 맞게 올렸습니다 (이전: +0 100원 ~ +19 35,000원)
-//       +0~+4   입문        500 ~ 3,000원      (한 번에 몇 백~몇 천)
-//       +5~+9   중반        5,500 ~ 28,000원
-//       +10~+14 고강화 진입  45,000 ~ 140,000원
-//       +15~+19 최상위      200,000 ~ 500,000원
-//     → +10강 이상은 상점에서 가공품을 팔아 모은 돈을 크게 써야 닿는 구간입니다
-//  2) 강화석 개수·확률표·각인·보너스는 v4 와 같습니다 (바뀐 것은 골드 비용뿐)
-//  3) 서버·클라이언트는 global.ForgeShared.costOf() 만 쓰므로 두 파일은 그대로 호환됩니다
-//
-// ── v4 (2026-12-13) ──────────────────────────────────────────────
-//  1) 강화 재료 5종을 실제 아이템으로 등록 (강화석·파괴 방지석·하락 방지권·성공률 보석·마력 결정)
-//  2) 0% 확률 구간은 절대로 나오지 않도록 enhanceRoll 에 하한 가드를 넣었습니다
-//     (파괴 0%·하락 0%·성공 0% 구간은 그 결과로 절대 빠지지 않음)
-//  3) /강화 관리 지급 에서 쓸 재료 종류표(ADMIN_KINDS)를 여기서 한 번만 정의
-//  4) 아이템 등급·설명(툴팁)도 함께 등록
+//  COST_TABLE 골드를 단계마다 약 1.6배씩 커지는 지수 곡선으로 교체
+//    +0 1,000원 → +9 67,000원 → +14 705,000원 → +19 7,400,000원
+//  강화석도 구간마다 증가: +0 1개 → +9 10개 → +14 32개 → +19 100개
 //
 // ── 강화 구조 (메이플 스타포스식) ────────────────────────────────
 //   비용      : 골드(Numismatics 은행) + 강화석
 //   +0~+4     : 실패해도 단계 유지 (파괴 없음)
 //   +5~+7     : 실패 시 일정 확률로 -1 (하락)
 //   +8~+14    : 하락 + 파괴 확률이 단계마다 커짐
-//   +15~+19   : 고강화 구간 (성공 22%~10%, 파괴 10%~18%)
+//   +15~+19   : 고강화 구간
 //   최대 +20  : MAX_ENH = 20
-//   파괴 방지석: 켜면 파괴 0% (파괴 몫이 '유지'로 바뀜)
-//   하락 방지권: 켜면 하락 0% (하락 몫이 '유지'로 바뀜) — +5 부터 하락이 생기는 구간에서만 소모
-//   성공률 보석: 켜면 성공 +10%p (유지 확률에서 깎아 옴)
-//   단조 미니게임: 달궈진 지점을 5군데 두드리면 성공 +1%p 씩 (최대 +5%p, 유지에서 깎아 옴)
-//   → 확률·비용은 전부 이 파일 표에서 나오고, 서버·클라이언트·미리보기가 같은 값을 씁니다.
+//   파괴 방지석 / 하락 방지권 / 성공률 보석 / 5타 단조 미니게임은 그대로입니다.
 (() => {
   // ══════════════════════════════════════════════════════════════
   // 0. 기본 상수
   // ══════════════════════════════════════════════════════════════
   var F = {
-    VERSION: 8,          // 표 내부 버전 (파일 이름 v5 와 별개로 계속 올려 온 번호)
+    VERSION: 9,          // 표 내부 버전 (파일 이름 v5 와 별개로 계속 올려 온 번호)
     MAX_ENH: 20,
-    MAX_SEALS: 2,
+    MAX_SLOTS: 6,        // 각인 칸 최대 (신화 6칸)
 
     // 단조 미니게임 (모루 스테이지에서 달궈진 지점 5군데 두드리기)
-    MG_ROUNDS: 5,          // 두드리는 지점 수
-    MG_HIT_PTS: 1,         // 한 군데 맞출 때마다 +1%p
-    MG_MAX_BONUS: 5,       // 성공 확률에 더할 수 있는 최대치 (%p)
-    MG_WINDOW_MIN: 1150,   // 지점이 식기까지 (빠른 쪽, ms)
-    MG_WINDOW_MAX: 1250,   // 지점이 식기까지 (느린 쪽, ms)
+    MG_ROUNDS: 5,
+    MG_HIT_PTS: 1,
+    MG_MAX_BONUS: 5,
+    MG_WINDOW_MIN: 1150,
+    MG_WINDOW_MAX: 1250,
 
     // 아이템 custom_data(minecraft:custom_data) 안에 들어가는 키 이름
     KEY_ENH: 'fsys_enh',
     KEY_LOCK: 'fsys_lock',
+    KEY_GRADE: 'fsys_grade',
     KEY_SEAL1: 'fsys_seal1',
     KEY_SEAL2: 'fsys_seal2',
-    // OP 관리자 무료 강화 모드 (플레이어 persistentData 에 저장)
+    KEY_SEAL3: 'fsys_seal3',
+    KEY_SEAL4: 'fsys_seal4',
+    KEY_SEAL5: 'fsys_seal5',
+    KEY_SEAL6: 'fsys_seal6',
+    // OP 관리자 무료 모드 (플레이어 persistentData 에 저장)
     KEY_FREE: 'fsys_admin_free',
 
     // 커스텀 재료
-    ITEM_STONE: 'kubejs:enhance_stone',      // 강화석
-    ITEM_PROTECT: 'kubejs:protect_stone',    // 파괴 방지석
-    ITEM_DOWN: 'kubejs:down_protect',        // 하락 방지권
-    ITEM_LUCK: 'kubejs:luck_gem',            // 성공률 보석
-    ITEM_CRYSTAL: 'kubejs:magic_crystal',    // 마력 결정 (각인 재료)
+    ITEM_STONE: 'kubejs:enhance_stone',
+    ITEM_PROTECT: 'kubejs:protect_stone',
+    ITEM_DOWN: 'kubejs:down_protect',
+    ITEM_LUCK: 'kubejs:luck_gem',
+    ITEM_CRYSTAL: 'kubejs:magic_crystal',
 
     // 대체 재료
     SUB_STONE_ID: 'minecraft:lapis_lazuli',
@@ -85,8 +80,13 @@
     SUB_GOLD_ID: 'minecraft:gold_ingot',
     SUB_GOLD_VALUE: 100,
 
-    // 성공률 보석 효과 (+%p)
-    LUCK_BONUS: 10
+    LUCK_BONUS: 10,
+
+    // ── 감정(Appraise) ──
+    APPRAISE_GOLD: 10000,    // 감정 1회 10,000원 (재감정 포함 · Numismatics 은행 우선, 없으면 금 주괴)
+    // ── 각인(Engrave) ──
+    ENGRAVE_CRYSTAL: 1,      // 랜덤 각인 1회 — 마력 결정 1개
+    ENGRAVE_XP: 3            //             + 경험치 3레벨
   }
 
   // ══════════════════════════════════════════════════════════════
@@ -118,16 +118,6 @@
 
   // ══════════════════════════════════════════════════════════════
   // 2. 강화 비용표 (+N → +N+1 한 번)
-  //    gold    : Numismatics 골드 (은행 잔액에서 차감, 없으면 금 주괴 100당 1개로 대체)
-  //    stones  : 강화석 (부족하면 청금석 6개로 1개 대체)
-  //
-  //  v6: 단계마다 약 1.6배씩 커지는 지수 곡선 (사용자 지시: 비용 많이 커지게)
-  //    +0~+4   입문        1,000 → 6,500원   · 강화석 1~3개
-  //    +5~+9   중반       10,000 → 67,000원  · 강화석 4~10개
-  //    +10~+14 고강화     108,000 → 705,000원 · 강화석 13~32개
-  //    +15~+19 최상위   1,130,000 → 7,400,000원 · 강화석 40~100개
-  //  합계: +0 에서 +20 까지 실패 없이 한 번에 19,716,600원 + 강화석 482개
-  //        (실패·하락 반복까지 감안하면 실제 소모는 이보다 훨씬 크다)
   // ══════════════════════════════════════════════════════════════
   var COST_TABLE = [
     { from: 0, stones: 1, gold: 1000 },
@@ -153,56 +143,113 @@
   ]
 
   // ══════════════════════════════════════════════════════════════
-  // 3. 마력 각인 12종
+  // 3. 감정 등급 7단계 — 형락님 확정 확률 (합 10,000 = 100.00%)
+  //    노말 44.4% · 고급 30% · 레어 15% · 에픽 7% · 유니크 2.3% · 레전드리 1% · 신화 0.3%
+  //    weight 는 0.01% 단위 정수. slots = 각인 칸, maxLv = 각인 최대 인첸트 레벨.
+  //    확률을 바꿀 때는 이 표의 weight 만 고치면 서버·클라·미리보기가 모두 따라옵니다.
   // ══════════════════════════════════════════════════════════════
-  var SEALS = [
-    { id: 'vein', name: '3×3 광역 채굴', cat: 'tool', crystals: 2, xp: 3, icon: 'minecraft:iron_pickaxe',
-      desc: '곡괭이로 블록을 캐면 같은 높이의 3×3을 함께 캡니다.', short: '3×3 채굴' },
-    { id: 'smelt', name: '자동 제련', cat: 'tool', crystals: 2, xp: 3, icon: 'minecraft:furnace',
-      desc: '원석·모래 같은 블록이 제련된 결과물로 떨어집니다.', short: '자동 제련' },
-    { id: 'replant', name: '자동 재파종', cat: 'tool', crystals: 1, xp: 2, icon: 'minecraft:wheat_seeds',
-      desc: '다 자란 곡물을 수확하면 그 자리에 다시 심습니다.', short: '자동 재파종' },
-    { id: 'magnet', name: '자석 흡입', cat: 'tool', crystals: 1, xp: 2, icon: 'minecraft:lodestone',
-      desc: '주변 6칸 안의 떨어진 아이템을 끌어당깁니다.', short: '자석 흡입' },
-
-    { id: 'lifesteal', name: '흡혈', cat: 'weapon', crystals: 2, xp: 3, icon: 'minecraft:ghast_tear',
-      desc: '가한 피해의 12%만큼 체력을 회복합니다.', short: '흡혈 12%' },
-    { id: 'boss', name: '보스 추가 피해', cat: 'weapon', crystals: 2, xp: 3, icon: 'minecraft:netherite_sword',
-      desc: '보스(최대 체력 100 이상)에게 주는 피해가 15% 늘어납니다.', short: '보스 +15%' },
-    { id: 'bleed', name: '출혈', cat: 'weapon', crystals: 1, xp: 2, icon: 'minecraft:wither_rose',
-      desc: '25% 확률로 상처를 입혀 3초 동안 시들게 합니다.', short: '출혈 25%' },
-    { id: 'thunder', name: '번개 일격', cat: 'weapon', crystals: 3, xp: 4, icon: 'minecraft:lightning_rod',
-      desc: '12% 확률로 대상 위치에 번개가 내리칩니다.', short: '번개 12%' },
-
-    { id: 'swift', name: '이동 속도 증가', cat: 'armor', crystals: 1, xp: 2, icon: 'minecraft:feather',
-      desc: '이동 속도가 8% 빨라집니다.', short: '이동 +8%' },
-    { id: 'vital', name: '최대 체력 증가', cat: 'armor', crystals: 2, xp: 3, icon: 'minecraft:golden_apple',
-      desc: '최대 체력이 4 늘어납니다.', short: '체력 +4' },
-    { id: 'wisdom', name: '경험치 보너스', cat: 'armor', crystals: 1, xp: 2, icon: 'minecraft:experience_bottle',
-      desc: '블록·몬스터에게서 얻는 경험치가 15% 늘어납니다.', short: '경험치 +15%' },
-    { id: 'fall', name: '낙하 피해 경감', cat: 'armor', crystals: 1, xp: 2, icon: 'minecraft:white_wool',
-      desc: '낙하 피해를 35% 덜 받습니다.', short: '낙하 -35%' }
+  var GRADES = [
+    { id: 'normal', name: '노말', weight: 4440, slots: 0, maxLv: 0,
+      color: (0xFFA8B0BE | 0), colorHi: (0xFFD8DEE9 | 0), glow: (0xFF7E8797 | 0) },
+    { id: 'uncommon', name: '고급', weight: 3000, slots: 1, maxLv: 2,
+      color: (0xFF63C08A | 0), colorHi: (0xFFB6F0CE | 0), glow: (0xFF49A874 | 0) },
+    { id: 'rare', name: '레어', weight: 1500, slots: 2, maxLv: 3,
+      color: (0xFF6FB6FF | 0), colorHi: (0xFFC3E2FF | 0), glow: (0xFF4A8FDB | 0) },
+    { id: 'epic', name: '에픽', weight: 700, slots: 3, maxLv: 4,
+      color: (0xFFC77DFF | 0), colorHi: (0xFFEBD2FF | 0), glow: (0xFF9A54D6 | 0) },
+    { id: 'unique', name: '유니크', weight: 230, slots: 4, maxLv: 5,
+      color: (0xFFFFB23E | 0), colorHi: (0xFFFFE2A8 | 0), glow: (0xFFD98A1E | 0) },
+    { id: 'legendary', name: '레전드리', weight: 100, slots: 5, maxLv: 6,
+      color: (0xFFFF8A3D | 0), colorHi: (0xFFFFD3AE | 0), glow: (0xFFE0601C | 0) },
+    { id: 'mythic', name: '신화', weight: 30, slots: 6, maxLv: 7,
+      color: (0xFFFF5470 | 0), colorHi: (0xFFFFC2CC | 0), glow: (0xFFE02A4C | 0) }
   ]
+  var GRADE_UNID = 'unidentified'
+  var GRADE_WEIGHT_SUM = 10000
 
   // ══════════════════════════════════════════════════════════════
-  // 4. 강화 보너스 (장비 1개 기준)
+  // 4. 마법부여(인첸트) 표 — 진짜 마인크래프트 인첸트만 씁니다
+  //    id  : 인첸트 등록 id (1.21.1)
+  //    max : 바닐라 최대 레벨 (서버는 레지스트리의 실제 값과 min 으로 다시 자름)
+  //    name: 한국어 이름 (툴팁·결과 표시용)
+  // ══════════════════════════════════════════════════════════════
+  var ENCH = {
+    'minecraft:sharpness': { name: '날카로움', max: 5 },
+    'minecraft:smite': { name: '강타', max: 5 },
+    'minecraft:bane_of_arthropods': { name: '살충', max: 5 },
+    'minecraft:knockback': { name: '밀치기', max: 2 },
+    'minecraft:fire_aspect': { name: '발화', max: 2 },
+    'minecraft:looting': { name: '약탈', max: 3 },
+    'minecraft:sweeping_edge': { name: '휩쓸기', max: 3 },
+    'minecraft:unbreaking': { name: '내구성', max: 3 },
+    'minecraft:mending': { name: '수선', max: 1 },
+    'minecraft:efficiency': { name: '효율', max: 5 },
+    'minecraft:silk_touch': { name: '섬세한 손길', max: 1 },
+    'minecraft:fortune': { name: '행운', max: 3 },
+    'minecraft:power': { name: '힘', max: 5 },
+    'minecraft:punch': { name: '밀어내기', max: 2 },
+    'minecraft:flame': { name: '화염', max: 1 },
+    'minecraft:infinity': { name: '무한', max: 1 },
+    'minecraft:multishot': { name: '다중 발사', max: 1 },
+    'minecraft:quick_charge': { name: '빠른 장전', max: 3 },
+    'minecraft:piercing': { name: '관통', max: 4 },
+    'minecraft:loyalty': { name: '충성', max: 3 },
+    'minecraft:impaling': { name: '찌르기', max: 5 },
+    'minecraft:riptide': { name: '급류', max: 3 },
+    'minecraft:channeling': { name: '집전', max: 1 },
+    'minecraft:density': { name: '밀도', max: 5 },
+    'minecraft:breach': { name: '파쇄', max: 4 },
+    'minecraft:wind_burst': { name: '돌풍', max: 3 },
+    'minecraft:protection': { name: '보호', max: 4 },
+    'minecraft:fire_protection': { name: '화염 보호', max: 4 },
+    'minecraft:blast_protection': { name: '폭발 보호', max: 4 },
+    'minecraft:projectile_protection': { name: '발사체 보호', max: 4 },
+    'minecraft:respiration': { name: '호흡', max: 3 },
+    'minecraft:aqua_affinity': { name: '친수성', max: 1 },
+    'minecraft:thorns': { name: '가시', max: 3 },
+    'minecraft:feather_falling': { name: '가벼운 착지', max: 4 },
+    'minecraft:depth_strider': { name: '물갈퀴', max: 3 },
+    'minecraft:frost_walker': { name: '서리 걷기', max: 2 },
+    'minecraft:soul_speed': { name: '영혼 속도', max: 3 },
+    'minecraft:swift_sneak': { name: '신속한 잠행', max: 3 },
+    'minecraft:luck_of_the_sea': { name: '바다의 행운', max: 3 },
+    'minecraft:lure': { name: '미끼', max: 3 }
+  }
+
+  // 아이템 종류별 후보 — 바닐라에서 실제로 그 장비에 붙는 인첸트만 넣습니다.
+  var KIND_ENCHANTS = {
+    sword: ['sharpness', 'smite', 'bane_of_arthropods', 'knockback', 'fire_aspect', 'looting', 'sweeping_edge', 'unbreaking', 'mending'],
+    axe: ['sharpness', 'smite', 'bane_of_arthropods', 'efficiency', 'silk_touch', 'fortune', 'unbreaking', 'mending'],
+    pickaxe: ['efficiency', 'silk_touch', 'fortune', 'unbreaking', 'mending'],
+    shovel: ['efficiency', 'silk_touch', 'fortune', 'unbreaking', 'mending'],
+    hoe: ['efficiency', 'silk_touch', 'fortune', 'unbreaking', 'mending'],
+    shears: ['efficiency', 'unbreaking', 'mending'],
+    fishing_rod: ['luck_of_the_sea', 'lure', 'unbreaking', 'mending'],
+    bow: ['power', 'punch', 'flame', 'infinity', 'unbreaking', 'mending'],
+    crossbow: ['multishot', 'quick_charge', 'piercing', 'unbreaking', 'mending'],
+    trident: ['loyalty', 'impaling', 'riptide', 'channeling', 'unbreaking', 'mending'],
+    mace: ['density', 'breach', 'wind_burst', 'smite', 'bane_of_arthropods', 'fire_aspect', 'unbreaking', 'mending'],
+    helmet: ['protection', 'fire_protection', 'blast_protection', 'projectile_protection', 'respiration', 'aqua_affinity', 'unbreaking', 'mending', 'thorns'],
+    chestplate: ['protection', 'fire_protection', 'blast_protection', 'projectile_protection', 'unbreaking', 'mending', 'thorns'],
+    leggings: ['protection', 'fire_protection', 'blast_protection', 'projectile_protection', 'swift_sneak', 'unbreaking', 'mending', 'thorns'],
+    boots: ['protection', 'fire_protection', 'blast_protection', 'projectile_protection', 'feather_falling', 'depth_strider', 'frost_walker', 'soul_speed', 'unbreaking', 'mending', 'thorns'],
+    shield: ['unbreaking', 'mending'],
+    elytra: ['unbreaking', 'mending'],
+    other: ['unbreaking', 'mending']
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  // 5. 강화 보너스 (장비 1개 기준) — 강화 단계에서만 나옵니다.
+  //    (각인 효과는 이제 진짜 인첸트라서 바닐라가 계산합니다)
   // ══════════════════════════════════════════════════════════════
   var BONUS = {
     ATK_PER: 0.5,
     ARMOR_PER: 0.5,
-    MINE_PER: 0.06,
-    SWIFT_PCT: 0.08,
-    VITAL_HP: 4.0,
-    WISDOM_PCT: 0.15,
-    FALL_PCT: 0.35,
-    LIFESTEAL_PCT: 0.12,
-    BOSS_PCT: 0.15,
-    BLEED_CHANCE: 25,
-    THUNDER_CHANCE: 12
+    MINE_PER: 0.06
   }
 
   // ══════════════════════════════════════════════════════════════
-  // 5. 분해 결과
+  // 6. 분해 결과
   // ══════════════════════════════════════════════════════════════
   var SALVAGE = {
     netherite: [{ id: 'minecraft:diamond', n: 2 }, { id: 'kubejs:enhance_stone', n: 1 }],
@@ -216,7 +263,7 @@
   }
 
   // ══════════════════════════════════════════════════════════════
-  // 6. 순수 함수 — 확률 / 비용
+  // 7. 순수 함수 — 확률 / 비용 / 강화
   // ══════════════════════════════════════════════════════════════
   function clampInt(v, lo, hi) {
     var n = Math.floor(Number(v))
@@ -235,19 +282,16 @@
     return best
   }
 
-  // 단조 미니게임 보너스는 서버·클라이언트 모두 0~5 정수로 자른다 (패킷 조작 방지)
   function mgClampBonus(v) {
     return clampInt(v, 0, F.MG_MAX_BONUS)
   }
 
-  // 한 타의 점수: 맞히면 +1%p, 식거나 빗나가면 0
   function mgPoints(grade) {
     var g = String(grade === undefined || grade === null ? '' : grade)
     if (g === 'hit' || g === 'perfect' || g === 'good') return F.MG_HIT_PTS
     return 0
   }
 
-  // 판정 목록 → 합계 보너스 (최대 5)
   function mgBonus(grades) {
     var arr = grades || []
     var sum = 0
@@ -255,7 +299,6 @@
     return mgClampBonus(sum)
   }
 
-  // 클릭 지점이 과녁 안인지 (거리/반지름)
   function mgHitTest(dx, dy, radius) {
     var r = Number(radius)
     if (!(r > 0)) return false
@@ -264,11 +307,6 @@
     return d <= r
   }
 
-  // 보호/행운/단조 보너스를 반영한 최종 확률 (합 100)
-  //  protect   = 파괴 방지석 (파괴 → 유지)
-  //  luck      = 성공률 보석 (성공 +10%p)
-  //  downGuard = 하락 방지권 (하락 → 유지)
-  //  minigameBonus = 단조 미니게임 보너스 (0~5%p, 성공 +, 유지 -)
   function odds(level, protect, luck, downGuard, minigameBonus) {
     var base = rowOf(RATE_TABLE, level)
     var succ = base.succ
@@ -298,7 +336,6 @@
   }
 
   function successRate(level) { return rowOf(RATE_TABLE, level).succ }
-  // 하락이 일어날 수 있는 구간인지 (하락 방지권이 실제로 쓰이는지)
   function canDown(level) { return rowOf(RATE_TABLE, level).down > 0 }
   function downRate(level) { return rowOf(RATE_TABLE, level).down }
   function destroyRate(level) { return rowOf(RATE_TABLE, level).destroy }
@@ -308,10 +345,6 @@
     return { stones: r.stones, gold: r.gold, crystals: 0 }
   }
 
-  // roll(0~99) 하나로 결과 판정. 파괴/하락은 방지 아이템이 켜져 있으면 유지로 바뀐다.
-  //  v4: 확률이 0 인 결과는 그 분기로 절대 빠지지 않는다.
-  //      (예전에는 남은 구간을 무조건 '파괴'로 넘겨서, 파괴 0% 구간에서도
-  //       합이 100 이 아닌 값이 들어오면 파괴가 나올 수 있었습니다)
   function enhanceRoll(level, roll, protect, luck, downGuard, minigameBonus) {
     var lv = clampInt(level, 0, F.MAX_ENH)
     if (lv >= F.MAX_ENH) return { outcome: 'max', level: lv }
@@ -328,12 +361,11 @@
     if (down > 0 && r < down) return { outcome: 'down', level: Math.max(0, lv - 1) }
     r -= down
     if (destroy > 0 && r < destroy) return { outcome: 'destroy', level: lv }
-    // 확률표 합이 100 이 아니어도 여기까지 남은 roll 은 '유지'로 처리한다
     return { outcome: 'stay', level: lv }
   }
 
   // ══════════════════════════════════════════════════════════════
-  // 7. 장비 분류 · 재질
+  // 8. 장비 분류 · 종류 · 재질
   // ══════════════════════════════════════════════════════════════
   function itemPath(itemId) {
     var s = String(itemId === undefined || itemId === null ? '' : itemId).toLowerCase()
@@ -362,6 +394,30 @@
   }
 
   function canEnhance(itemId) { return categoryOf(itemId) !== '' }
+
+  // 인첸트 후보를 고르는 단위 — 곡괭이/도끼처럼 'axe' 가 겹치는 이름을 먼저 걸러냅니다.
+  function itemKindOf(itemId) {
+    var p = itemPath(itemId)
+    if (!p) return ''
+    if (p.indexOf('crossbow') >= 0) return 'crossbow'
+    if (p.indexOf('bow') >= 0) return 'bow'
+    if (p.indexOf('pickaxe') >= 0) return 'pickaxe'
+    if (p.indexOf('axe') >= 0) return 'axe'
+    if (p.indexOf('shovel') >= 0) return 'shovel'
+    if (p.indexOf('hoe') >= 0) return 'hoe'
+    if (p.indexOf('sword') >= 0) return 'sword'
+    if (p.indexOf('trident') >= 0) return 'trident'
+    if (p.indexOf('mace') >= 0) return 'mace'
+    if (p.indexOf('elytra') >= 0) return 'elytra'
+    if (p.indexOf('shield') >= 0) return 'shield'
+    if (p.indexOf('helmet') >= 0 || p.indexOf('_cap') >= 0) return 'helmet'
+    if (p.indexOf('chestplate') >= 0 || p.indexOf('tunic') >= 0 || p.indexOf('robe') >= 0) return 'chestplate'
+    if (p.indexOf('leggings') >= 0 || p.indexOf('pants') >= 0) return 'leggings'
+    if (p.indexOf('boots') >= 0) return 'boots'
+    if (p.indexOf('shears') >= 0) return 'shears'
+    if (p.indexOf('fishing_rod') >= 0) return 'fishing_rod'
+    return categoryOf(itemId) ? 'other' : ''
+  }
 
   function tierOf(itemId) {
     var p = itemPath(itemId)
@@ -392,82 +448,246 @@
   }
 
   // ══════════════════════════════════════════════════════════════
-  // 8. 각인
+  // 9. 감정 등급
   // ══════════════════════════════════════════════════════════════
-  function sealById(id) {
-    var s = String(id === undefined || id === null ? '' : id)
-    if (!s) return null
-    for (var i = 0; i < SEALS.length; i++) {
-      if (SEALS[i].id === s) return SEALS[i]
+  function gradeById(id) {
+    var s = String(id === undefined || id === null ? '' : id).toLowerCase()
+    for (var i = 0; i < GRADES.length; i++) {
+      if (GRADES[i].id === s) return GRADES[i]
     }
     return null
   }
 
-  function sealsFor(cat) {
+  // 저장값 → 등급 id (모르는 값·빈 값은 unidentified)
+  function gradeIdOf(raw) {
+    var g = gradeById(raw)
+    return g ? g.id : GRADE_UNID
+  }
+
+  function gradeIndex(id) {
+    var g = gradeById(id)
+    return g ? (GRADES.indexOf(g) + 1) : 0
+  }
+
+  function gradeName(id) {
+    var g = gradeById(id)
+    return g ? g.name : '미확인'
+  }
+
+  function gradeSlots(id) {
+    var g = gradeById(id)
+    return g ? g.slots : 0
+  }
+
+  function gradeMaxLv(id) {
+    var g = gradeById(id)
+    return g ? g.maxLv : 0
+  }
+
+  function gradeColor(id) {
+    var g = gradeById(id)
+    return g ? g.color : (0xFF9AA3B2 | 0)
+  }
+
+  function gradeColorHi(id) {
+    var g = gradeById(id)
+    return g ? g.colorHi : (0xFFC8D0DC | 0)
+  }
+
+  function gradeGlow(id) {
+    var g = gradeById(id)
+    return g ? g.glow : (0xFF6E7788 | 0)
+  }
+
+  // 툴팁·채팅에 쓰는 짧은 꼬리표 — 미확인은 미확인
+  function gradeTag(id) {
+    var g = gradeById(id)
+    return '[' + (g ? g.name : '미확인') + ']'
+  }
+
+  // 0.01% 단위 확률 (예: 50 → 0.50%)
+  function gradeBp(id) {
+    var g = gradeById(id)
+    return g ? g.weight : 0
+  }
+
+  function gradePctText(id) {
+    var bp = gradeBp(id)
+    var s = (bp / 100).toFixed(2)
+    return s + '%'
+  }
+
+  // 감정 한 번 — r 은 0~9999 (0.01% 단위). 가중치 누적합으로 뽑는다.
+  function rollGrade(r) {
+    var roll = clampInt(r, 0, GRADE_WEIGHT_SUM - 1)
+    var acc = 0
+    for (var i = 0; i < GRADES.length; i++) {
+      acc += GRADES[i].weight
+      if (roll < acc) return GRADES[i].id
+    }
+    return GRADES[GRADES.length - 1].id
+  }
+
+  // 등급별 기대값 확인용 (QA·미리보기)
+  function gradeOdds() {
     var out = []
-    for (var i = 0; i < SEALS.length; i++) {
-      if (SEALS[i].cat === cat) out.push(SEALS[i])
+    for (var i = 0; i < GRADES.length; i++) {
+      out.push({ id: GRADES[i].id, name: GRADES[i].name, weight: GRADES[i].weight,
+        pct: GRADES[i].weight / 100, slots: GRADES[i].slots, maxLv: GRADES[i].maxLv })
     }
     return out
   }
 
-  function decodeSeals(raw) {
-    var s = String(raw === undefined || raw === null ? '' : raw)
+  // ══════════════════════════════════════════════════════════════
+  // 10. 각인 칸 (진짜 인첸트)
+  //   칸 하나 = { id: 'minecraft:sharpness', lv: 3 } 또는 null
+  //   저장 문자열 = 'minecraft:sharpness@3'  (빈 칸 = '')
+  // ══════════════════════════════════════════════════════════════
+  function emptySlots() {
     var out = []
-    var parts = s.split(',')
-    for (var i = 0; i < parts.length; i++) {
-      var id = String(parts[i]).trim()
-      if (!id || !sealById(id)) continue
-      if (out.indexOf(id) >= 0) continue
-      out.push(id)
-    }
+    for (var i = 0; i < F.MAX_SLOTS; i++) out.push(null)
     return out
   }
 
-  function encodeSeals(slots) {
+  function normEnchId(id) {
+    var s = String(id === undefined || id === null ? '' : id).trim().toLowerCase()
+    if (!s) return ''
+    if (s.indexOf(':') < 0) s = 'minecraft:' + s
+    return s
+  }
+
+  function enchInfo(id) {
+    var key = normEnchId(id)
+    return ENCH[key] || null
+  }
+
+  function enchName(id) {
+    var info = enchInfo(id)
+    if (info) return info.name
+    var p = itemPath(normEnchId(id))
+    return p ? p.replace(/_/g, ' ') : '알 수 없는 마법부여'
+  }
+
+  function enchTableMax(id) {
+    var info = enchInfo(id)
+    return info ? info.max : 1
+  }
+
+  // 칸 하나의 문자열 표현
+  function slotText(entry) {
+    if (!entry || !entry.id) return ''
+    var lv = clampInt(entry.lv, 1, 99)
+    return normEnchId(entry.id) + '@' + lv
+  }
+
+  function parseSlotText(text) {
+    var s = String(text === undefined || text === null ? '' : text).trim()
+    if (!s) return null
+    var at = s.lastIndexOf('@')
+    var id = at > 0 ? s.substring(0, at) : s
+    var lv = at > 0 ? clampInt(s.substring(at + 1), 1, 99) : 1
+    var key = normEnchId(id)
+    if (!key) return null
+    return { id: key, lv: lv }
+  }
+
+  // 6칸 배열 → 저장용 문자열 하나 (custom_data 에 넣기 전용, , 는 쓰지 않는다)
+  function slotsToText(slots) {
     var arr = slots || []
     var out = []
-    for (var i = 0; i < arr.length && i < F.MAX_SEALS; i++) {
-      var id = String(arr[i] || '')
-      if (!id || !sealById(id)) continue
-      out.push(id)
-    }
+    for (var i = 0; i < F.MAX_SLOTS; i++) out.push(slotText(arr[i]))
     return out.join(',')
   }
 
-  function applySeal(slots, seal, slotIndex) {
-    var cur = []
-    var src = slots || []
-    for (var i = 0; i < src.length && i < F.MAX_SEALS; i++) cur.push(String(src[i] || ''))
-    while (cur.length < F.MAX_SEALS) cur.push('')
-    if (!seal) return { ok: false, code: 'noseal', slots: cur }
-    if (!sealById(seal.id)) return { ok: false, code: 'noseal', slots: cur }
-    for (var j = 0; j < cur.length; j++) {
-      if (cur[j] === seal.id) return { ok: false, code: 'dup', slots: cur }
+  // 6칸 배열 → 패킷용 (탭으로 구분) — 'id@lv' 또는 '-'
+  function encodeSlots(slots) {
+    var arr = slots || []
+    var out = []
+    for (var i = 0; i < F.MAX_SLOTS; i++) {
+      var t = slotText(arr[i])
+      out.push(t ? t : '-')
     }
-    var idx = clampInt(slotIndex, 0, F.MAX_SEALS - 1)
-    var replaced = cur[idx] || ''
-    cur[idx] = seal.id
-    return { ok: true, code: replaced ? 'replace' : 'add', slots: cur, replaced: replaced }
+    return out.join('\t')
   }
 
-  function removeSeal(slots, slotIndex) {
-    var cur = []
-    var src = slots || []
-    for (var i = 0; i < src.length && i < F.MAX_SEALS; i++) cur.push(String(src[i] || ''))
-    while (cur.length < F.MAX_SEALS) cur.push('')
-    var idx = clampInt(slotIndex, 0, F.MAX_SEALS - 1)
-    var had = cur[idx] || ''
-    cur[idx] = ''
-    return { ok: !!had, code: had ? 'removed' : 'empty', slots: cur, removed: had }
+  function decodeSlots(text) {
+    var out = emptySlots()
+    var s = String(text === undefined || text === null ? '' : text)
+    if (!s) return out
+    var parts = s.split('\t')
+    for (var i = 0; i < parts.length && i < F.MAX_SLOTS; i++) {
+      var t = String(parts[i])
+      if (!t || t === '-') continue
+      out[i] = parseSlotText(t)
+    }
+    return out
+  }
+
+  // 등급에 맞게 칸 수를 자른다 — 줄어든 칸의 인첸트는 목록에서 빠진다 (서버가 컴포넌트에서도 지움)
+  function clampSlots(slots, gradeId) {
+    var out = emptySlots()
+    var arr = slots || []
+    var n = gradeSlots(gradeId)
+    for (var i = 0; i < F.MAX_SLOTS; i++) {
+      if (i >= n) break
+      var e = arr[i]
+      if (!e || !e.id) continue
+      out[i] = { id: normEnchId(e.id), lv: clampInt(e.lv, 1, 99) }
+    }
+    return out
+  }
+
+  function usedEnchIds(slots, exceptIndex) {
+    var out = []
+    var arr = slots || []
+    for (var i = 0; i < arr.length; i++) {
+      if (i === exceptIndex) continue
+      if (arr[i] && arr[i].id) out.push(arr[i].id)
+    }
+    return out
+  }
+
+  // 아이템 종류에 맞는 인첸트 후보 (다른 칸과 중복 제외)
+  //   maxLevelFn(id) 를 주면 레지스트리의 실제 최대 레벨을 씁니다 (없으면 표 값).
+  function enchantCandidates(kind, gradeId, usedIds, maxLevelFn) {
+    var list = KIND_ENCHANTS[kind] || KIND_ENCHANTS.other
+    var used = usedIds || []
+    var cap = gradeMaxLv(gradeId)
+    var out = []
+    for (var i = 0; i < list.length; i++) {
+      var id = normEnchId(list[i])
+      if (!id) continue
+      if (used.indexOf(id) >= 0) continue
+      var tableMax = enchTableMax(id)
+      var realMax = tableMax
+      if (maxLevelFn) {
+        try {
+          var v = Number(maxLevelFn(id))
+          if (v > 0) realMax = Math.min(tableMax, Math.floor(v))
+        } catch (e) { realMax = tableMax }
+      }
+      var top = Math.min(cap, realMax)
+      if (top < 1) continue
+      out.push({ id: id, name: enchName(id), maxLv: top })
+    }
+    return out
+  }
+
+  // 랜덤 각인 한 번 — r1: 후보 선택, r2: 레벨 선택 (둘 다 0 이상 정수)
+  //   반환 null 이면 붙일 후보가 없다는 뜻 (모든 인첸트가 이미 다른 칸에 있음)
+  function rollEnchant(kind, gradeId, usedIds, r1, r2, maxLevelFn) {
+    var cands = enchantCandidates(kind, gradeId, usedIds, maxLevelFn)
+    if (!cands.length) return null
+    var pick = cands[clampInt(r1, 0, 999999) % cands.length]
+    var lv = 1 + (clampInt(r2, 0, 999999) % pick.maxLv)
+    return { id: pick.id, name: pick.name, lv: clampInt(lv, 1, pick.maxLv), maxLv: pick.maxLv }
   }
 
   // ══════════════════════════════════════════════════════════════
-  // 9. 보너스
+  // 11. 보너스 (강화 전용)
   // ══════════════════════════════════════════════════════════════
   function round2(n) { return Math.round(Number(n) * 100) / 100 }
 
-  // 32비트 색 두 개를 섞는다 (알파는 0xFF 고정)
   function mixRgb(a, b, t) {
     var aa = a | 0
     var bb = b | 0
@@ -487,40 +707,20 @@
     return (0xFF000000 | (r << 16) | (g << 8) | bl) | 0
   }
 
-  function bonusOf(category, enh, sealIds) {
+  // 강화 단계만 반영한 보너스 (각인 효과는 바닐라 인첸트가 계산)
+  function bonusOf(category, enh, slots) {
     var lv = clampInt(enh, 0, F.MAX_ENH)
-    var seals = sealIds || []
-    var out = {
-      atk: 0, armor: 0, minePct: 0,
-      speedPct: 0, hp: 0, xpPct: 0, fallPct: 0,
-      lifesteal: false, boss: false, bleed: false, thunder: false,
-      vein: false, smelt: false, replant: false, magnet: false
-    }
+    var out = { atk: 0, armor: 0, minePct: 0 }
     if (category === 'weapon') out.atk = round2(lv * BONUS.ATK_PER)
     else if (category === 'armor') out.armor = round2(lv * BONUS.ARMOR_PER)
     else if (category === 'tool') out.minePct = round2(lv * BONUS.MINE_PER * 100)
-    for (var i = 0; i < seals.length; i++) {
-      var id = String(seals[i] || '')
-      if (id === 'swift') out.speedPct += BONUS.SWIFT_PCT * 100
-      else if (id === 'vital') out.hp += BONUS.VITAL_HP
-      else if (id === 'wisdom') out.xpPct += BONUS.WISDOM_PCT * 100
-      else if (id === 'fall') out.fallPct += BONUS.FALL_PCT * 100
-      else if (id === 'lifesteal') out.lifesteal = true
-      else if (id === 'boss') out.boss = true
-      else if (id === 'bleed') out.bleed = true
-      else if (id === 'thunder') out.thunder = true
-      else if (id === 'vein') out.vein = true
-      else if (id === 'smelt') out.smelt = true
-      else if (id === 'replant') out.replant = true
-      else if (id === 'magnet') out.magnet = true
-    }
     return out
   }
 
   // ══════════════════════════════════════════════════════════════
-  // 10. 분해
+  // 12. 분해
   // ══════════════════════════════════════════════════════════════
-  function salvageList(itemId, enh, sealIds) {
+  function salvageList(itemId, enh, slots) {
     var tier = tierOf(itemId)
     var base = SALVAGE[tier] || SALVAGE.other
     var out = []
@@ -528,8 +728,10 @@
     var lv = clampInt(enh, 0, F.MAX_ENH)
     var refundStone = Math.floor(lv * 0.5)
     if (refundStone > 0) out.push({ id: F.ITEM_STONE, n: refundStone })
-    var seals = sealIds || []
-    var refundCrystal = Math.floor(seals.length * 0.5)
+    var arr = slots || []
+    var n = 0
+    for (var s = 0; s < arr.length; s++) { if (arr[s] && arr[s].id) n++ }
+    var refundCrystal = Math.floor(n * 0.5)
     if (refundCrystal > 0) out.push({ id: F.ITEM_CRYSTAL, n: refundCrystal })
     var merged = []
     for (var j = 0; j < out.length; j++) {
@@ -544,7 +746,9 @@
   }
 
   // ══════════════════════════════════════════════════════════════
-  // 11. 장비 목록 직렬화
+  // 13. 장비 목록 직렬화
+  //   key|itemId|enh|lock|seal1|seal2|cat|grade|seal3|seal4|seal5|seal6
+  //   (칸 값은 'id@lv', 빈 칸은 빈 문자열)
   // ══════════════════════════════════════════════════════════════
   function encodeItems(list) {
     var out = []
@@ -552,16 +756,19 @@
     for (var i = 0; i < arr.length; i++) {
       var it = arr[i]
       if (!it || !it.itemId) continue
-      var seals = it.seals || []
-      out.push([
+      var slots = it.slots || []
+      var fields = [
         String(it.key || ''),
         String(it.itemId || ''),
         String(clampInt(it.enh, 0, F.MAX_ENH)),
         it.lock ? '1' : '0',
-        String(seals[0] || ''),
-        String(seals[1] || ''),
-        String(it.cat || '')
-      ].join('|'))
+        slotText(slots[0]),
+        slotText(slots[1]),
+        String(it.cat || ''),
+        gradeIdOf(it.grade)
+      ]
+      for (var s = 2; s < F.MAX_SLOTS; s++) fields.push(slotText(slots[s]))
+      out.push(fields.join('|'))
     }
     return out.join('\n')
   }
@@ -575,12 +782,23 @@
       var p = line.split('|')
       if (p.length < 7) continue
       if (!p[0] || !p[1]) continue
+      var slots = emptySlots()
+      slots[0] = parseSlotText(p[4])
+      slots[1] = parseSlotText(p[5])
+      var grade = 'unidentified'
+      if (p.length >= 8) {
+        grade = gradeIdOf(p[7])
+        for (var s = 2; s < F.MAX_SLOTS; s++) {
+          slots[s] = parseSlotText(p[7 + s - 1])
+        }
+      }
       out.push({
         key: p[0],
         itemId: p[1],
         enh: clampInt(p[2], 0, F.MAX_ENH),
         lock: p[3] === '1',
-        seals: decodeSeals(String(p[4] || '') + ',' + String(p[5] || '')),
+        slots: slots,
+        grade: grade,
         cat: p[6]
       })
     }
@@ -588,7 +806,7 @@
   }
 
   // ══════════════════════════════════════════════════════════════
-  // 12. 문구
+  // 14. 문구
   // ══════════════════════════════════════════════════════════════
   function goldText(n) {
     var v = Math.floor(Number(n) || 0)
@@ -603,7 +821,6 @@
     return (v < 0 ? '-' : '') + out
   }
 
-  // /강화 관리 지급 에서 쓰는 재료 종류 (이름 → 아이템 id)
   var ADMIN_KINDS = [
     { key: 'enhance', id: F.ITEM_STONE, label: '강화석' },
     { key: 'protect', id: F.ITEM_PROTECT, label: '파괴 방지석' },
@@ -612,7 +829,6 @@
     { key: 'crystal', id: F.ITEM_CRYSTAL, label: '마력 결정' }
   ]
 
-  // '강화석' / '보석' / 'stone' / 'all' 같은 입력을 종류표로 바꾼다
   function adminKindOf(name) {
     var s = String(name === undefined || name === null ? '' : name).toLowerCase()
     if (!s) return null
@@ -644,14 +860,37 @@
       (o.destroy > 0 ? (' · 파괴 ' + o.destroy + '%') : '')
   }
 
+  // 각인 칸 요약 — '날카로움 III · 약탈 I' (툴팁·메시지용)
+  function slotsText(slots) {
+    var arr = slots || []
+    var out = []
+    for (var i = 0; i < arr.length; i++) {
+      if (!arr[i] || !arr[i].id) continue
+      out.push(enchName(arr[i].id) + ' ' + roman(arr[i].lv))
+    }
+    return out.join(' · ')
+  }
+
+  function roman(n) {
+    var v = clampInt(n, 0, 99)
+    if (v <= 0) return ''
+    if (v > 10) return String(v)
+    var table = ['', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X']
+    return table[v]
+  }
+
   // ══════════════════════════════════════════════════════════════
-  // 13. 내보내기
+  // 15. 내보내기
   // ══════════════════════════════════════════════════════════════
   global.ForgeShared = {
     F: F,
     RATE_TABLE: RATE_TABLE,
     COST_TABLE: COST_TABLE,
-    SEALS: SEALS,
+    GRADES: GRADES,
+    GRADE_UNID: GRADE_UNID,
+    GRADE_WEIGHT_SUM: GRADE_WEIGHT_SUM,
+    ENCH: ENCH,
+    KIND_ENCHANTS: KIND_ENCHANTS,
     BONUS: BONUS,
     clampInt: clampInt,
     odds: odds,
@@ -668,15 +907,38 @@
     itemPath: itemPath,
     categoryOf: categoryOf,
     canEnhance: canEnhance,
+    itemKindOf: itemKindOf,
     tierOf: tierOf,
     enhColor: enhColor,
     enhLabel: enhLabel,
-    sealById: sealById,
-    sealsFor: sealsFor,
-    decodeSeals: decodeSeals,
-    encodeSeals: encodeSeals,
-    applySeal: applySeal,
-    removeSeal: removeSeal,
+    gradeById: gradeById,
+    gradeIdOf: gradeIdOf,
+    gradeIndex: gradeIndex,
+    gradeName: gradeName,
+    gradeSlots: gradeSlots,
+    gradeMaxLv: gradeMaxLv,
+    gradeColor: gradeColor,
+    gradeColorHi: gradeColorHi,
+    gradeGlow: gradeGlow,
+    gradeTag: gradeTag,
+    gradeBp: gradeBp,
+    gradePctText: gradePctText,
+    rollGrade: rollGrade,
+    gradeOdds: gradeOdds,
+    emptySlots: emptySlots,
+    normEnchId: normEnchId,
+    enchInfo: enchInfo,
+    enchName: enchName,
+    enchTableMax: enchTableMax,
+    slotText: slotText,
+    parseSlotText: parseSlotText,
+    slotsToText: slotsToText,
+    encodeSlots: encodeSlots,
+    decodeSlots: decodeSlots,
+    clampSlots: clampSlots,
+    usedEnchIds: usedEnchIds,
+    enchantCandidates: enchantCandidates,
+    rollEnchant: rollEnchant,
     bonusOf: bonusOf,
     round2: round2,
     salvageList: salvageList,
@@ -685,16 +947,14 @@
     goldText: goldText,
     costText: costText,
     oddsText: oddsText,
+    slotsText: slotsText,
+    roman: roman,
     ADMIN_KINDS: ADMIN_KINDS,
     adminKindOf: adminKindOf
   }
 
   // ══════════════════════════════════════════════════════════════
-  // 14. 커스텀 재료 아이템 등록 (진짜 마인크래프트 아이템)
-  //     kubejs:enhance_stone · protect_stone · down_protect · luck_gem · magic_crystal
-  //     텍스처 : kubejs/assets/kubejs/textures/item/…png
-  //     모델   : kubejs/assets/kubejs/models/item/…json
-  //     한글이름: 이 파일의 displayName + kubejs/assets/kubejs/lang/ko_kr.json
+  // 16. 커스텀 재료 아이템 등록 (진짜 마인크래프트 아이템)
   // ══════════════════════════════════════════════════════════════
   var McRarity = null
   try { McRarity = Java.loadClass('net.minecraft.world.item.Rarity') } catch (eRar) { McRarity = null }

@@ -745,7 +745,8 @@
       itemId: sel.itemId,
       enh: sel.enh || 0,
       lock: !!sel.lock,
-      seals: (sel.seals || []).slice(0, F.MAX_SEALS),
+      slots: (sel.slots || []).slice(0, F.MAX_SLOTS),
+      grade: sel.grade || '',
       cat: sel.cat,
       worn: !!sel.worn
     }
@@ -2082,6 +2083,23 @@
     drawStr(g, font, text, x + 10, y + 2, T.txt, true)
   }
 
+
+  // ── 각인 칸 헬퍼 (감정 등급 + 진짜 마법부여) ──────────────────
+  function slotList(item) {
+    var out = []
+    var arr = (item && item.slots) ? item.slots : []
+    for (var i = 0; i < arr.length; i++) if (arr[i] && arr[i].id) out.push(arr[i])
+    return out
+  }
+
+  function gradeTotal(item) {
+    return S.gradeSlots(S.gradeIdOf(item ? item.grade : ''))
+  }
+
+  function slotLabel(e) {
+    return S.enchName(e.id) + ' ' + S.roman(e.lv)
+  }
+
   function drawTooltip(g, font, mx, my, sw, sh, lines) {
     var maxW = 0
     for (var i = 0; i < lines.length; i++) {
@@ -2160,7 +2178,7 @@
       var sub = []
       if (it.enh > 0) sub.push('+' + it.enh)
       sub.push(it.cat === 'weapon' ? '무기' : (it.cat === 'armor' ? '방어구' : '도구'))
-      if ((it.seals || []).length > 0 && nameW > 90) sub.push('◆' + it.seals.length)
+      if (slotList(it).length > 0 && nameW > 90) sub.push('◆' + slotList(it).length)
       drawStr(g, font, fitText(font, sub.join(' · '), nameW), r.x + 26, ry + 11, T.txtDim, true)
       if (it.lock) {
         // 잠금 표시는 아이콘 칸 모서리에 작게 — 이름을 가리지 않게
@@ -2174,11 +2192,12 @@
         tip = []
         tip.push({ text: itemName(it.itemId), color: S.enhColor(it.enh || 0) })
         tip.push({ text: '강화 +' + (it.enh || 0) + ' · ' + (it.cat === 'weapon' ? '무기' : (it.cat === 'armor' ? '방어구' : '도구')), color: T.brassHi })
-        if (it.seals && it.seals.length > 0) {
-          for (var k = 0; k < it.seals.length; k++) {
-            var sd = S.sealById(it.seals[k])
-            if (sd) tip.push({ text: '◆ ' + sd.name, color: T.mint })
-          }
+        var gtag = S.gradeIdOf(it.grade || '')
+        tip.push({ text: gtag === 'unidentified' ? '[미확인]' : ('[' + S.gradeName(gtag) + '] 각인 ' + gradeTotal(it) + '칸'),
+          color: gtag === 'unidentified' ? T.txtFaint : S.gradeColor(gtag) })
+        var sList = slotList(it)
+        for (var k = 0; k < sList.length; k++) {
+          tip.push({ text: '◆ ' + slotLabel(sList[k]), color: T.mint })
         }
         tip.push({ text: it.lock ? '잠김 — 잠금 탭에서 해제' : '클릭해서 선택', color: T.txtDim })
       }
@@ -2330,11 +2349,11 @@
     }
 
     // 3칸 정보 띠 — 탭마다 내용이 다르다 (각인 표시는 정보일 뿐)
-    var b = S.bonusOf(item.cat, enh, item.seals)
+    var b = S.bonusOf(item.cat, enh, item.slots)
     var nx = Math.min(F.MAX_ENH, enh + 1)
     var cells = []
     if (state.tab === 'disassemble') {
-      var sal = S.salvageList(item.itemId, enh, item.seals)
+      var sal = S.salvageList(item.itemId, enh, item.slots)
       var top0 = sal.items.length > 0 ? itemName(sal.items[0].id) : '-'
       cells.push({ label: '분해 결과', value: '재료 ' + sal.items.length + '종', color: T.txt })
       cells.push({ label: '경험치', value: '+' + sal.xp, color: T.green })
@@ -2342,7 +2361,7 @@
     } else if (state.tab === 'lock') {
       cells.push({ label: '잠금 상태', value: item.lock ? '잠김' : '열림', color: item.lock ? T.redHi : T.green })
       cells.push({ label: '강화 단계', value: '+' + enh, color: enh > 0 ? S.enhColor(enh) : T.gold })
-      cells.push({ label: '각인', value: (item.seals || []).length + ' / ' + F.MAX_SEALS, color: T.mint })
+      cells.push({ label: '각인', value: slotList(item).length + ' / ' + gradeTotal(item), color: T.mint })
     } else {
       var statName = item.cat === 'weapon' ? '공격력' : (item.cat === 'armor' ? '방어력' : '채굴')
       var unit = item.cat === 'tool' ? '%' : ''
@@ -2351,11 +2370,10 @@
       cells.push({ label: '강화 전', value: statName + ' +' + pct2(fromV) + unit, color: T.txt })
       cells.push({ label: '강화 후', value: '+' + pct2(toV) + unit, color: S.enhColor(nx) })
       var sealNames = []
-      for (var si = 0; si < (item.seals || []).length; si++) {
-        var sd0 = S.sealById(item.seals[si])
-        if (sd0) sealNames.push(sd0.short)
-      }
-      cells.push({ label: '마력 각인', value: sealNames.length ? sealNames.join(' · ') : '없음', color: sealNames.length ? T.mint : T.txtFaint })
+      var sList2 = slotList(item)
+      for (var si = 0; si < sList2.length; si++) sealNames.push(S.roman(sList2[si].lv))
+      cells.push({ label: '각인', value: sList2.length ? ('칸 ' + sList2.length + ' / ' + gradeTotal(item)) : '없음',
+        color: sList2.length ? T.mint : T.txtFaint })
     }
     drawHeroStrip(g, font, r, cells)
     box(g, r.x, r.y, r.w, r.h, T.brassDk)
@@ -2372,7 +2390,7 @@
     if (state.tab === 'disassemble') {
       var y0 = drawPanelHead(g, font, r, '회수 재료', '')
       if (!item) return
-      var sal = S.salvageList(item.itemId, item.enh, item.seals)
+      var sal = S.salvageList(item.itemId, item.enh, item.slots)
       var yy = y0 + 2
       for (var i = 0; i < sal.items.length && i < 5; i++) {
         drawItem(g, sal.items[i].id, r.x + 2, yy)
@@ -2413,25 +2431,33 @@
     // ── 강화 탭 — 각인 정보(표시만) + 장비 효과 + 경고 ──
     var y3 = drawPanelHead(g, font, r, '각인 정보', '')
     if (!item) return
-    var slotH = 18
-    for (var k2 = 0; k2 < F.MAX_SEALS; k2++) {
-      var sid2 = (item.seals || [])[k2] || ''
-      drawSealSlot(g, font, r.x + 3, y3 + k2 * (slotH + 2), r.w - 6, slotH, S.sealById(sid2), false, mx, my)
+    var slotH = 13
+    var slotTotal = Math.max(1, gradeTotal(item))
+    var slotArr = (item.slots || [])
+    for (var k2 = 0; k2 < slotTotal; k2++) {
+      var entry2 = slotArr[k2] || null
+      var sy2 = y3 + k2 * (slotH + 2)
+      drawInset(g, r.x + 3, sy2, r.w - 6, slotH)
+      if (entry2 && entry2.id) {
+        fillRect(g, r.x + 4, sy2 + 1, 2, slotH - 2, S.gradeColor(S.gradeIdOf(item.grade)))
+        drawStr(g, font, fitText(font, slotLabel(entry2), r.w - 18), r.x + 8, sy2 + 3, T.txt, true)
+        drawRightStr(g, font, 'Lv.' + entry2.lv, r.x + r.w - 8, sy2 + 3, T.txtFaint, true)
+      } else {
+        drawStr(g, font, '빈 칸', r.x + 8, sy2 + 3, T.txtFaint, true)
+      }
     }
-    var yy2 = y3 + F.MAX_SEALS * (slotH + 2) + 1
+    var yy2 = y3 + slotTotal * (slotH + 2) + 1
     fillRect(g, r.x + 4, yy2, r.w - 8, 1, argb(90, 0xB08A4C))
     yy2 += 4
     drawStr(g, font, '장비 효과', r.x + 4, yy2, T.txtDim, true)
     yy2 += 10
     var eff = []
-    var bb = S.bonusOf(item.cat, item.enh, item.seals)
+    var bb = S.bonusOf(item.cat, item.enh, item.slots)
     if (item.cat === 'weapon' && bb.atk > 0) eff.push('공격력 +' + pct2(bb.atk))
     if (item.cat === 'armor' && bb.armor > 0) eff.push('방어력 +' + pct2(bb.armor))
     if (item.cat === 'tool' && bb.minePct > 0) eff.push('채굴 +' + Math.round(bb.minePct) + '%')
-    for (var s3 = 0; s3 < (item.seals || []).length; s3++) {
-      var sd3 = S.sealById(item.seals[s3])
-      if (sd3) eff.push(sd3.short)
-    }
+    var sList3 = slotList(item)
+    for (var s3 = 0; s3 < sList3.length; s3++) eff.push(slotLabel(sList3[s3]))
     if (eff.length === 0) eff.push('아직 없음')
     for (var e = 0; e < eff.length && e < 3; e++) {
       fillRect(g, r.x + 5, yy2 + 3, 2, 2, T.gold)
@@ -2562,7 +2588,7 @@
     drawStr(g, font, fitText(font, '분해하면 장비가 사라지고 강화·각인도 함께 사라집니다', G0.cw - G0.levW - 14), G0.x0 + 4, G0.y0 + 2, T.redHi, true)
     drawStr(g, font, '되돌릴 수 없습니다', G0.x0 + 4, G0.y0 + 12, T.txtDim, true)
     if (item) {
-      var sal = S.salvageList(item.itemId, item.enh, item.seals)
+      var sal = S.salvageList(item.itemId, item.enh, item.slots)
       var ix = G0.x0 + 4
       var iy = G0.y0 + G0.ch - 18
       for (var i = 0; i < sal.items.length && i < 5; i++) {
@@ -3100,15 +3126,27 @@
     return out
   }
 
+  // 감정 등급 → 툴팁 색 코드 (§)
+  var GRADE_CODE = {
+    normal: '\u00a78', uncommon: '\u00a7a', rare: '\u00a79', epic: '\u00a75',
+    unique: '\u00a76', legendary: '\u00a7c', mythic: '\u00a7d'
+  }
+
   function stackState(st) {
-    var out = { enh: 0, lock: false, seals: [] }
+    var out = { enh: 0, lock: false, grade: 'unidentified', slots: [] }
     if (!st) return out
     var txt = compsOfStack(st)
     var n = numInText(txt, F.KEY_ENH)
     if (n !== null) out.enh = S.clampInt(n, 0, F.MAX_ENH)
     var l = numInText(txt, F.KEY_LOCK)
     out.lock = l !== null && l > 0
-    out.seals = S.decodeSeals(strInText(txt, F.KEY_SEAL1) + ',' + strInText(txt, F.KEY_SEAL2))
+    out.grade = S.gradeIdOf(strInText(txt, F.KEY_GRADE))
+    var keys = [F.KEY_SEAL1, F.KEY_SEAL2, F.KEY_SEAL3, F.KEY_SEAL4, F.KEY_SEAL5, F.KEY_SEAL6]
+    for (var i = 0; i < keys.length; i++) {
+      var e = S.parseSlotText(strInText(txt, keys[i]))
+      out.slots.push(e)
+    }
+    out.slots = S.clampSlots(out.slots, out.grade)
     return out
   }
 
@@ -3119,8 +3157,19 @@
         try { st = typeof event.getItemStack === 'function' ? event.getItemStack() : event.itemStack } catch (e) { st = null }
         if (!st) return
         var state = stackState(st)
-        if (state.enh <= 0 && state.seals.length === 0) return
+        var hasSlot = false
+        for (var k = 0; k < state.slots.length; k++) if (state.slots[k]) hasSlot = true
+        if (state.enh <= 0 && !hasSlot && state.grade === 'unidentified') return
         var lines = []
+        // 감정 등급 — [미확인] / [노말] … [신화]
+        var code = GRADE_CODE[state.grade] || '\u00a78'
+        if (state.grade === 'unidentified') {
+          lines.push('\u00a78[미확인] \u00a77숫돌에서 감정하면 등급과 각인 칸이 정해집니다')
+        } else {
+          lines.push(code + '\u00a7l[' + S.gradeName(state.grade) + ']\u00a7r \u00a77각인 ' +
+            S.gradeSlots(state.grade) + '칸' +
+            (S.gradeSlots(state.grade) > 0 ? (' \u00a78· 최대 Lv.' + S.gradeMaxLv(state.grade)) : ' \u00a78· 재감정으로 등급을 올리세요'))
+        }
         if (state.enh > 0) {
           var cat = S.categoryOf(String(st.id))
           var b = S.bonusOf(cat, state.enh, [])
@@ -3128,13 +3177,14 @@
           if (cat === 'weapon') extra = '  공격력 +' + pct2(b.atk)
           else if (cat === 'armor') extra = '  방어력 +' + pct2(b.armor)
           else if (cat === 'tool') extra = '  채굴 +' + Math.round(b.minePct) + '%'
-          lines.push('§6§l+ ' + state.enh + ' 강화§r§7' + extra)
+          lines.push('\u00a76\u00a7l+ ' + state.enh + ' 강화\u00a7r\u00a77' + extra)
         }
-        for (var i = 0; i < state.seals.length; i++) {
-          var seal = S.sealById(state.seals[i])
-          if (seal) lines.push('§b◆ ' + seal.name + '§r §8— ' + seal.short)
+        for (var i = 0; i < state.slots.length; i++) {
+          var sl = state.slots[i]
+          if (!sl) continue
+          lines.push('\u00a7b\u25c6 ' + S.enchName(sl.id) + ' ' + S.roman(sl.lv) + '\u00a7r \u00a78(Lv.' + sl.lv + ')')
         }
-        if (state.lock) lines.push('§8잠김 (강화·분해 금지)')
+        if (state.lock) lines.push('\u00a78잠김 (강화·분해 금지)')
         var list = null
         try { list = event.getToolTip() } catch (e2) { list = null }
         if (!list) return
