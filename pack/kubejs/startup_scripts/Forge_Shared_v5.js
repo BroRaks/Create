@@ -85,26 +85,26 @@
   //    succ 성공 / stay 유지 / down 하락 / destroy 파괴
   // ══════════════════════════════════════════════════════════════
   var RATE_TABLE = [
-    { from: 0, succ: 95, stay: 5, down: 0, destroy: 0 },
-    { from: 1, succ: 90, stay: 10, down: 0, destroy: 0 },
-    { from: 2, succ: 85, stay: 15, down: 0, destroy: 0 },
-    { from: 3, succ: 80, stay: 20, down: 0, destroy: 0 },
-    { from: 4, succ: 75, stay: 25, down: 0, destroy: 0 },
-    { from: 5, succ: 70, stay: 25, down: 5, destroy: 0 },
-    { from: 6, succ: 65, stay: 25, down: 10, destroy: 0 },
-    { from: 7, succ: 60, stay: 25, down: 15, destroy: 0 },
-    { from: 8, succ: 55, stay: 30, down: 12, destroy: 3 },
-    { from: 9, succ: 50, stay: 30, down: 15, destroy: 5 },
-    { from: 10, succ: 45, stay: 31, down: 17, destroy: 7 },
-    { from: 11, succ: 42, stay: 30, down: 19, destroy: 9 },
-    { from: 12, succ: 38, stay: 29, down: 21, destroy: 12 },
-    { from: 13, succ: 34, stay: 28, down: 23, destroy: 15 },
-    { from: 14, succ: 30, stay: 27, down: 25, destroy: 18 },
-    { from: 15, succ: 22, stay: 38, down: 30, destroy: 10 },
-    { from: 16, succ: 20, stay: 38, down: 30, destroy: 12 },
-    { from: 17, succ: 17, stay: 38, down: 31, destroy: 14 },
-    { from: 18, succ: 13, stay: 38, down: 33, destroy: 16 },
-    { from: 19, succ: 10, stay: 38, down: 34, destroy: 18 }
+    { from: 0, succ: 70, stay: 30, down: 0, destroy: 0 },
+    { from: 1, succ: 65, stay: 35, down: 0, destroy: 0 },
+    { from: 2, succ: 60, stay: 40, down: 0, destroy: 0 },
+    { from: 3, succ: 55, stay: 40, down: 5, destroy: 0 },
+    { from: 4, succ: 50, stay: 40, down: 10, destroy: 0 },
+    { from: 5, succ: 45, stay: 40, down: 15, destroy: 0 },
+    { from: 6, succ: 40, stay: 40, down: 17, destroy: 3 },
+    { from: 7, succ: 35, stay: 40, down: 20, destroy: 5 },
+    { from: 8, succ: 30, stay: 40, down: 23, destroy: 7 },
+    { from: 9, succ: 25, stay: 42, down: 24, destroy: 9 },
+    { from: 10, succ: 20, stay: 44, down: 25, destroy: 11 },
+    { from: 11, succ: 18, stay: 44, down: 26, destroy: 12 },
+    { from: 12, succ: 15, stay: 45, down: 27, destroy: 13 },
+    { from: 13, succ: 12, stay: 46, down: 28, destroy: 14 },
+    { from: 14, succ: 10, stay: 47, down: 28, destroy: 15 },
+    { from: 15, succ: 8, stay: 48, down: 29, destroy: 15 },
+    { from: 16, succ: 7, stay: 48, down: 29, destroy: 16 },
+    { from: 17, succ: 6, stay: 48, down: 29, destroy: 17 },
+    { from: 18, succ: 5, stay: 48, down: 29, destroy: 18 },
+    { from: 19, succ: 4, stay: 48, down: 28, destroy: 20 }
   ]
 
   // ══════════════════════════════════════════════════════════════
