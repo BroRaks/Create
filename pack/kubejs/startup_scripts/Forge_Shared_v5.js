@@ -3,10 +3,13 @@
 //
 // 이 파일은 startup 스크립트라서, 넣은 뒤 게임을 한 번 "재시작"해야 적용됩니다.
 //   kubejs/startup_scripts/Forge_Shared_v5.js     ← 이 파일
-//   kubejs/server_scripts/Forge_Server_v7.js
-//   kubejs/client_scripts/Forge_Client_v13.js
-//   kubejs/assets/kubejs/...                      ← 강화 재료 아이템 텍스처·모델·한글 이름
-//   (이전 Forge_Shared_v4.js 는 지워 주세요 — 같이 있으면 표가 두 번 정의됩니다)
+//   kubejs/server_scripts/Forge_Server_v8.js       (강화 · 효과 · ForgeCore)
+//   kubejs/server_scripts/Engrave_Server_v1.js     (마력 각인 적용/해제)
+//   kubejs/client_scripts/Forge_Client_v14.js      (강화 · 분해 · 잠금 창)
+//   kubejs/client_scripts/Engrave_Client_v1.js     (마력 각인 창)
+//   kubejs/assets/kubejs/...                      ← 재료 아이템 텍스처·모델·한글 이름 · GUI(forge_v15/engrave_v1)
+//   (이전 Forge_Shared_v4.js · Forge_Server_v7.js · Forge_Client_v13.js 는 지워 주세요 —
+//    같이 있으면 표가 두 번 정의되고 이벤트가 두 번 걸립니다)
 //
 // ── v6 (2026-12-15) — 강화 비용 대폭 증가 ────────────────────────
 //  1) COST_TABLE 골드를 단계마다 약 1.6배씩 커지는 지수 곡선으로 교체

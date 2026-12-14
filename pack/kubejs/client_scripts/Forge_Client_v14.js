@@ -26,8 +26,21 @@
 //     forge:refresh 를 보낼 수 있습니다.
 //  5) 단조 미니게임(5타 · 타이밍 링 · 결과 연출)은 로직 그대로, 무대는 stage 텍스처로.
 //
+// ── v14 · 2026-12-15 리뉴얼 (forge_v15 텍스처 전면 교체 + 배치 정리) ──
+//  1) 창틀·패널·inset 은 9-슬라이스(blitNine)로 그립니다. 예전처럼 384×384 패널 한 장을
+//     106×128 같은 다른 비율에 통째로 늘리면 금박 테두리와 모서리 장식이 찌그러졌습니다.
+//     이제 모서리는 원본 크기대로, 변만 늘어납니다.
+//  2) 레이아웃을 새 창틀 두께(가로 28px · 위 30px · 아래 26px)에 맞췄습니다.
+//     예전 inner=5 는 테두리 위에 패널을 얹어 창틀 장식을 덮었습니다.
+//  3) 자원 칩(원·강화석)과 닫기 버튼을 창틀 위 오른쪽에 정렬하고, 새로고침은 탭 줄 오른쪽
+//     안쪽으로 옮겼습니다.
+//  4) 확률 카드(성공/유지/하락/파괴)는 콘솔 높이에 맞춰 세로만 줄여 원래 비율(160:216)을
+//     지킵니다 — 예전에는 납작하게 눌렸습니다.
+//  5) 단조 무대 좌표를 새 stage.png 에 맞췄습니다(모루 윗면 0.427 · 중심 0.575).
+//  6) 골드 표시가 -1(미확인)일 때 '-1원' 대신 '-' 로 나옵니다. 탭은 1·2·3 키로도 전환됩니다.
+//
 // ── KubeJS Rhino 1.21.1 규칙 (v13 에서 얻은 것 그대로) ────────────
-//  · blit 은 11인자(확대/축소) 시그니처만 씁니다.
+//  · blit 은 11인자(확대/축소) 시그니처만 씁니다. 9-슬라이스도 같은 시그니처로 조각내 호출합니다.
 //  · drawString 은 6인자 명시 시그니처 + 5인자 폴백 (오버로드 크래시 방지).
 //  · g.fill 은 끝점 두 개를 받습니다 → 폭/높이는 fillRect 헬퍼로만 넘깁니다.
 //  · 변수는 전부 ES5 함수 스코프 var. if/for 블록 안 선언 금지.
@@ -159,6 +172,78 @@
       } catch (e2) {}
     }
     return false
+  }
+
+  // 9-슬라이스 — 모서리는 원본 픽셀 그대로, 변만 늘려 그린다.
+  //   bsrc: 원본에서 잘라 쓸 모서리 크기(px) · bdst: 화면에서의 모서리 크기(px)
+  //   (패널·inset 처럼 목적 사각형 비율이 매번 달라지는 요소에 쓴다)
+  function blitNine(g, name, x, y, w, h, bsrc, bdst) {
+    if (!(w > 0) || !(h > 0)) return false
+    if (!texReady(name)) return false
+    var rl = texRL(name)
+    if (!rl) return false
+    var sz = TEX_SIZE[name] || [256, 256]
+    var tw = Math.round(sz[0])
+    var th = Math.round(sz[1])
+    var x0 = Math.round(x)
+    var y0 = Math.round(y)
+    var w0 = Math.round(w)
+    var h0 = Math.round(h)
+    var b = Math.max(2, Math.round(bdst || 6))
+    var bs = Math.max(2, Math.round(bsrc || b * 2))
+    if (w0 < b * 3 + 2 || h0 < b * 3 + 2) return blitTex(g, name, x0, y0, w0, h0)
+    if (bs * 2 > tw || bs * 2 > th) return blitTex(g, name, x0, y0, w0, h0)
+    var xs = [x0, x0 + b, x0 + w0 - b]
+    var ws = [b, w0 - b * 2, b]
+    var us = [0, bs, tw - bs]
+    var uw = [bs, tw - bs * 2, bs]
+    var ys = [y0, y0 + b, y0 + h0 - b]
+    var hs = [b, h0 - b * 2, b]
+    var vs = [0, bs, th - bs]
+    var vh = [bs, th - bs * 2, bs]
+    try {
+      for (var rr = 0; rr < 3; rr++) {
+        for (var cc = 0; cc < 3; cc++) {
+          if (ws[cc] <= 0 || hs[rr] <= 0) continue
+          g.blit(rl, xs[cc], ys[rr], ws[cc], hs[rr], us[cc], vs[rr], uw[cc], vh[rr], tw, th)
+        }
+      }
+      return true
+    } catch (eNine) {}
+    return blitTex(g, name, x0, y0, w0, h0)
+  }
+
+  // 텍스처 비율을 지켜 그린다 — 목적 사각형이 더 넓거나 좁으면 원본을 가운데서 잘라낸다.
+  //   (히어로 그림이 가로로 늘어나 원이 타원이 되던 문제)
+  function blitFit(g, name, x, y, w, h) {
+    if (!(w > 0) || !(h > 0)) return false
+    if (!texReady(name)) return false
+    var rl = texRL(name)
+    if (!rl) return false
+    var sz = TEX_SIZE[name] || [256, 256]
+    var tw = Math.round(sz[0])
+    var th = Math.round(sz[1])
+    var x0 = Math.round(x)
+    var y0 = Math.round(y)
+    var w0 = Math.round(w)
+    var h0 = Math.round(h)
+    var want = w0 / h0
+    var u = 0
+    var v = 0
+    var uw = tw
+    var uh = th
+    if (tw / th > want) {
+      uw = Math.max(1, Math.round(th * want))
+      u = Math.floor((tw - uw) / 2)
+    } else if (tw / th < want) {
+      uh = Math.max(1, Math.round(tw / want))
+      v = Math.floor((th - uh) / 2)
+    }
+    try {
+      g.blit(rl, x0, y0, w0, h0, u, v, uw, uh, tw, th)
+      return true
+    } catch (eFit) {}
+    return blitTex(g, name, x0, y0, w0, h0)
   }
 
   function safe(label, fn) {
@@ -571,10 +656,16 @@
   }
 
   var SFX = {
+    click: [['UI_BUTTON_CLICK', 1.0, 0.32]],
+    tab: [['UI_BUTTON_CLICK', 1.22, 0.30], ['NOTE_BLOCK_PLING', 1.9, 0.10]],
+    open: [['UI_TOAST_IN', 1.05, 0.30], ['AMETHYST_BLOCK_CHIME', 1.25, 0.16]],
     start: [['ANVIL_USE', 1.0, 0.7], ['NOTE_BLOCK_PLING', 1.6, 0.3]],
-    success: [['PLAYER_LEVELUP', 1.0, 0.9], ['AMETHYST_BLOCK_CHIME', 1.45, 0.55]],
+    aim: [['NOTE_BLOCK_PLING', 1.42, 0.16]],
+    miss: [['ANVIL_LAND', 0.55, 0.55], ['NOTE_BLOCK_BASS', 0.55, 0.28]],
+    settle: [['ITEM_BREAK', 1.9, 0.18], ['NOTE_BLOCK_PLING', 0.9, 0.12]],
+    success: [['PLAYER_LEVELUP', 1.0, 0.9], ['AMETHYST_BLOCK_CHIME', 1.45, 0.55], ['NOTE_BLOCK_PLING', 1.7, 0.22]],
     keep: [['ANVIL_LAND', 0.65, 0.7], ['NOTE_BLOCK_BASS', 0.7, 0.45]],
-    down: [['ANVIL_LAND', 0.5, 0.8], ['ITEM_BREAK', 0.85, 0.4]],
+    down: [['ANVIL_LAND', 0.5, 0.8], ['ITEM_BREAK', 0.85, 0.4], ['NOTE_BLOCK_BASS', 0.45, 0.3]],
     destroy: [['GLASS_BREAK', 0.8, 0.9], ['ITEM_BREAK', 0.6, 0.8], ['GENERIC_EXPLODE', 1.2, 0.3]]
   }
 
@@ -618,6 +709,14 @@
       return { flash: FX.emberRGB, plateTop: (0xFF3E2314 | 0), plateBot: (0xFF221208 | 0),
         line: FX.ember, text: FX.ember, sub: (0xFFE7C3A8 | 0), spark1: FX.emberRGB, spark2: FX.goldRGB }
     }
+    if (out === 'success' || out === 'down') {
+      for (var q = 0; q < 2; q++) {
+        var qp = clamp((p - q * 0.18) / 0.7, 0, 1)
+        if (qp <= 0 || qp >= 1) continue
+        ringCircle(g, cx, cy, Math.round(16 + qp * 96), argb(Math.round(150 * (1 - qp)), out === 'success' ? 0xFFD98A : 0xFF7A45), q === 0 ? 2 : 1)
+      }
+    }
+
     if (out === 'destroy') {
       return { flash: FX.bloodRGB, plateTop: (0xFF3E1410 | 0), plateBot: (0xFF230806 | 0),
         line: FX.blood, text: (0xFFFF8A7A | 0), sub: (0xFFE7B0A8 | 0), spark1: FX.bloodRGB, spark2: FX.emberRGB }
@@ -729,6 +828,7 @@
     state.confirm = false
     state.msg = ''
     state.animState = 'stage'
+    playSfxSet('open')
     playSfx('ANVIL_LAND', 0.72, 0.4)
   }
 
@@ -795,7 +895,7 @@
     sg.target = { x: spot.x, y: spot.y, r: spot.r, t0: t, window: stageWindowFor(sg.round) }
     sg.phase = 'aim'
     sg.t0 = t
-    playSfx('NOTE_BLOCK_PLING', 1.32, 0.22)
+    playSfxSet('aim')
   }
 
   // 한 타 판정 — hit(+1%p) / miss(+0%p)
@@ -817,9 +917,10 @@
     if (g === 'hit') {
       sg.shakeT = t
       playSfx('ANVIL_USE', 0.95 + 0.05 * sg.round, 0.8)
+      playSfx('NOTE_BLOCK_PLING', 1.15 + 0.07 * sg.round, 0.16)
       if (sg.round >= (F.MG_ROUNDS || 5)) playSfx('ANVIL_LAND', 0.8, 0.85)
     } else {
-      playSfx('ANVIL_LAND', 0.55, 0.5)
+      playSfxSet('miss')
     }
     return true
   }
@@ -827,6 +928,7 @@
   function stageSettle(state, t) {
     var sg = state.stage
     if (!sg) return
+    playSfxSet('settle')
     sg.phase = 'settle'
     sg.t0 = t
     sg.sentAt = t
@@ -1030,6 +1132,18 @@
     }
   }
 
+  // 원호를 따라 점을 찍는다 — 회전하는 룬 링 연출용 (rect 밖으로는 그리지 않는다)
+  function arcDots(g, r, cx, cy, rad, a0, a1, col, sz) {
+    var steps = Math.max(6, Math.round(Math.abs(a1 - a0) * rad * 0.5))
+    var s = Math.max(1, Math.round(sz || 2))
+    for (var i = 0; i <= steps; i++) {
+      var a = a0 + (a1 - a0) * (i / steps)
+      var x = cx + Math.cos(a) * rad
+      var y = cy + Math.sin(a) * rad
+      fillClip(g, r, Math.round(x), Math.round(y), s, s, col)
+    }
+  }
+
   function dotStar(g, r, x, y, sz, col) {
     fillClip(g, r, x, y, sz, sz, col)
     if (sz >= 2) {
@@ -1049,8 +1163,13 @@
   }
 
   // ══════════════════════════════════════════════════════════════
-  // 단조 무대 — 배치 (스팀펑크 무대 그림 위에 모루 자리를 맞춘다)
+  // 단조 무대 — 배치 (forge_v15 stage.png 위에 모루 자리를 맞춘다)
   // ══════════════════════════════════════════════════════════════
+  //  stage.png(1280×720) 실측값 — 모루 윗면 y 0.427 · 작업면 중심 x 0.575
+  //  (텍스처를 바꿀 때는 이 두 값만 다시 재서 고치면 된다)
+  var STAGE_SURF_Y = 0.427
+  var STAGE_FACE_X = 0.575
+
   function stageLayout(sw, sh) {
     // 창 바깥으로는 마크 화면이 비친다 — 무대는 화면 가장자리에서 한 걸음 띄워 놓는다
     var m = clampInt(Math.min(sw, sh) * 0.045, 6, 16)
@@ -1062,11 +1181,10 @@
     var rad = 0
     var anvil = null
     if (bg) {
-      // 생성 그림(1280×720)의 모루 윗면 — 중심 0.497 / 표면 0.574
-      var surfaceY = r.y + r.h * 0.574
+      var surfaceY = r.y + r.h * STAGE_SURF_Y
       iconScale = clamp(sw / 115, 2.3, 4.4)
       anvil = {
-        cx: r.x + r.w * 0.497,
+        cx: r.x + r.w * STAGE_FACE_X,
         topY: surfaceY - 5,
         iconCy: surfaceY - iconScale * 8 - 1
       }
@@ -1302,6 +1420,34 @@
     }
   }
 
+  // ── 문틀기(settle) 연출 — 불티가 장비로 빨려 들어가고 코어가 밝아진다 ──
+  function drawStageSettleFx(g, L, sg, t) {
+    var a = L.anvil
+    var cx = a.cx
+    var cy = a.iconCy
+    var el = clamp(t - sg.t0, 0, STAGE.SETTLE_MS * 2)
+    var p = el / (STAGE.SETTLE_MS * 2)
+    // 장비로 모여드는 불티 16개
+    for (var i = 0; i < 16; i++) {
+      var ph = hash01(i * 17 + 3)
+      var rad = (1 - p) * (26 + ph * 46) + 6
+      var ang = ph * 6.2832 + p * 3.4 + i * 0.4
+      var px = cx + Math.cos(ang) * rad
+      var py = cy + Math.sin(ang) * rad * 0.75
+      var al = Math.round(200 * (0.35 + 0.65 * p))
+      dotStar(g, L.r, Math.round(px), Math.round(py), p > 0.6 ? 2 : 1, argb(al, i % 3 === 0 ? 0xFFF0C0 : 0xFFB060))
+    }
+    // 밝아지는 코어 링
+    var ring = Math.round(10 + p * 30)
+    ringCircle(g, cx, cy, ring, argb(Math.round(90 * (1 - p * 0.5)), 0xFFD98A), 2)
+    ringCircle(g, cx, cy, Math.round(ring * 0.7), argb(Math.round(60 * (1 - p)), 0xFFFFFF), 1)
+    // 모루 위 흰 섬광
+    if (p > 0.55) {
+      var fp = (p - 0.55) / 0.45
+      fillCircleClip(g, L.r, cx, cy, Math.round(6 + fp * 10), argb(Math.round(70 * (1 - fp)), 0xFFF2C8))
+    }
+  }
+
   function drawStageGrade(g, font, L, sg, t) {
     var last = sg.last
     if (!last) return
@@ -1434,7 +1580,8 @@
     var bw = Math.min(L.r.w - 30, 330)
     var bh = 34
     var bx = cx - Math.floor(bw / 2)
-    var by = L.hud.y + L.hud.h + Math.round(Math.max(6, L.anvil.topY - L.hud.y - L.hud.h) * 0.20)
+    // 결과 배너는 모루 아래쪽(불꽃 위)에 — 장비 아이콘과 겹치지 않게
+    var by = Math.round(Math.min(L.r.y + L.r.h * 0.60, L.r.y + L.r.h - 92))
     var shake = 0
     if ((out === 'down' || out === 'destroy') && el < 420) {
       shake = Math.round(Math.sin(el * 0.11) * (out === 'destroy' ? 4 : 3) * (1 - el / 420))
@@ -1446,7 +1593,7 @@
     if (sg.sub) drawCenterStr(g, font, fitText(font, sg.sub, bw - 14), cx + shake, by + bh + 5, theme.sub, true)
 
     var line = stageGradeLine(sg)
-    drawCenterStr(g, font, fitText(font, line, L.r.w - 40), cx, by + bh + 16, T.txtDim, true)
+    drawCenterStr(g, font, fitText(font, line, L.r.w - 40), cx, by + bh + 19, T.txtDim, true)
   }
 
   // ══════════════════════════════════════════════════════════════
@@ -1478,6 +1625,7 @@
 
     drawStageCoreGlow(g, L, t, heat)
     drawStageItem(g, L, sg, t)
+    if (sg.phase === 'settle') drawStageSettleFx(g, L, sg, t)
     if (sg.phase === 'aim' && sg.target) drawStageTarget(g, font, L, sg, t)
     drawStageStrike(g, L, sg, t)
     drawStageGrade(g, font, L, sg, t)
@@ -1529,14 +1677,14 @@
     var H = Math.min(268, Math.max(226, sh - 14))
     var x = Math.floor((sw - W) / 2)
     var y = Math.floor((sh - H) / 2)
-    var inner = 5
+    var inner = 28          // forge_v15 window.png 의 금박 테두리 안쪽 — 콘텐츠는 테두리를 덮지 않는다
     var titleH = 26
-    var tabY = y + 29
-    var tabH = 18
-    var consoleH = clampInt(H * 0.226, 52, 62)
-    var consoleY = y + H - inner - consoleH
+    var tabY = y + 30
+    var tabH = 17
+    var consoleH = clampInt(H * 0.204, 48, 54)
+    var consoleY = y + H - 26 - consoleH
     var bodyY = tabY + tabH + 3
-    var bodyH = consoleY - 3 - bodyY
+    var bodyH = Math.max(60, consoleY - 4 - bodyY)
     var availW = W - inner * 2
     var leftW = clampInt(availW * 0.252, 100, 126)
     var rightW = clampInt(availW * 0.196, 82, 100)
@@ -1547,7 +1695,7 @@
     return {
       sw: sw, sh: sh,
       x: x, y: y, w: W, h: H,
-      title: { x: x + Math.floor((W - 150) / 2), y: y + 2, w: 150, h: titleH },
+      title: { x: x + Math.floor((W - 150) / 2), y: y + 3, w: 150, h: titleH },
       tabX: tabX, tabY: tabY, tabW: tabW, tabH: tabH,
       bodyY: bodyY, bodyH: bodyH,
       left: { x: x + inner, y: bodyY, w: leftW, h: bodyH },
@@ -1696,14 +1844,14 @@
   // 패널 · 위젯
   // ══════════════════════════════════════════════════════════════
   function drawPanel(g, r) {
-    if (blitTex(g, 'panel', r.x, r.y, r.w, r.h)) return
+    if (blitNine(g, 'panel', r.x, r.y, r.w, r.h, 72, 10)) return
     vgrad(g, r.x, r.y, r.w, r.h, (0xFF1E1E2A | 0), (0xFF0C0C13 | 0))
     box(g, r.x, r.y, r.w, r.h, T.brassDk)
     box(g, r.x + 1, r.y + 1, r.w - 2, r.h - 2, T.brassMid)
   }
 
   function drawInset(g, x, y, w, h) {
-    if (blitTex(g, 'inset', x, y, w, h)) return
+    if (blitNine(g, 'inset', x, y, w, h, 36, 4)) return
     vgrad(g, x, y, w, h, (0xFF17171F | 0), (0xFF09090F | 0))
     box(g, x, y, w, h, (0xFF0C0805 | 0))
   }
@@ -1959,7 +2107,7 @@
   // ══════════════════════════════════════════════════════════════
   // 왼쪽 — 장비 목록 (목록 · 20칸 강화 단계)
   // ══════════════════════════════════════════════════════════════
-  var ROW_H = 23
+  var ROW_H = 20
 
   function drawDex(g, font, L, state, item, mx, my, pushClick) {
     var r = L.left
@@ -1973,10 +2121,10 @@
     if (item) {
       drawRightStr(g, font, stepTxt, r.x + r.w - 5, y + 1, enh > 0 ? S.enhColor(enh) : T.txtDim, true)
     }
-    y += 11
-    drawInset(g, r.x + 5, y, r.w - 10, 9)
-    drawCellBar(g, r.x + 6, y + 1, r.w - 12, 7, enh, F.MAX_ENH)
-    y += 12
+    y += 9
+    drawInset(g, r.x + 5, y, r.w - 10, 7)
+    drawCellBar(g, r.x + 6, y + 1, r.w - 12, 5, enh, F.MAX_ENH)
+    y += 9
 
     var listTop = y + 1
     var listH = r.y + r.h - 5 - listTop
@@ -1990,6 +2138,7 @@
       if (idx >= items.length) break
       var it = items[idx]
       var ry = listTop + i * ROW_H
+      if (ry + ROW_H - 2 > r.y + r.h - 5) break
       var hov = hit(mx, my, r.x + 3, ry, r.w - 6, ROW_H - 2)
       var sel = it.key === state.selKey
       if (sel) {
@@ -2001,8 +2150,8 @@
       } else if (hov) {
         fillRect(g, r.x + 3, ry, r.w - 6, ROW_H - 2, argb(22, 0xFFF0B8))
       }
-      drawMiniSlot(g, r.x + 5, ry + 2, 20, 20, sel)
-      drawItem(g, it.itemId, r.x + 7, ry + 4)
+      drawMiniSlot(g, r.x + 5, ry + 1, 18, 18, sel)
+      drawItem(g, it.itemId, r.x + 6, ry + 2)
       var nameW = r.w - 34
       var nm = fitText(font, itemName(it.itemId), nameW)
       var nameCol = it.enh > 0 ? S.enhColor(it.enh) : T.txt
@@ -2074,9 +2223,53 @@
     box(g, r.x + 1, y, r.w - 2, h, T.brassDk)
   }
 
+  // ── 용광로 코어 연출 — 회전 룬 링 + 떠오르는 불티 + 맥동하는 열광 ──
+  //    (강화 단계가 높을수록 뜨겁게 — +20 은 백금빛)
+  function drawReactorFx(g, r, item, t) {
+    var cx = r.x + Math.round(r.w * 0.5)
+    var cy = r.y + Math.round(r.h * 0.42)
+    var enh = item ? (item.enh || 0) : 0
+    var hot = 0.35 + Math.min(1, enh / 20) * 0.65
+    var base = r.h * 0.30
+    var pulse = 0.6 + 0.4 * Math.sin(t * 0.0035)
+    var rgbA = enh >= 15 ? 0xFFD98A : (enh >= 8 ? 0xFFB060 : 0xFF8A3C)
+
+    // 1) 뒤에서 도는 금빛 원호 3개 (24초에 한 바퀴)
+    var spin = t * 0.00026
+    for (var i = 0; i < 3; i++) {
+      var a0 = spin + i * 2.0944
+      arcDots(g, r, cx, cy, Math.round(base * (1.02 + i * 0.10)), a0, a0 + 0.85,
+        argb(Math.round(185 * hot * pulse), rgbA), 2)
+    }
+    // 2) 반대로 도는 점 룬 링 12개
+    var n = 12
+    for (var k = 0; k < n; k++) {
+      var ang = -spin * 1.8 + (k / n) * 6.2832
+      var rad2 = base * 1.22
+      var px = cx + Math.cos(ang) * rad2
+      var py = cy + Math.sin(ang) * rad2 * 0.82
+      var al = 150 + Math.round(90 * (0.5 + 0.5 * Math.sin(t * 0.004 + k)))
+      fillClip(g, r, Math.round(px), Math.round(py), 2, 2, argb(Math.round(al * hot), 0xFFE7C0))
+    }
+    // 3) 코어에서 떠오르는 불티
+    for (var e = 0; e < 18; e++) {
+      var ph = hash01(e * 13 + 7)
+      var life = 1 - ((t * 0.00022 + ph) % 1)
+      var sx = cx + (hash01(e * 5 + 2) - 0.5) * r.w * 0.44
+      var sy = cy + r.h * 0.20 - life * r.h * 0.52
+      var alpha = Math.round(215 * life * life * hot)
+      if (alpha < 10) continue
+      dotStar(g, r, Math.round(sx), Math.round(sy), life > 0.75 ? 2 : 1, argb(alpha, e % 3 === 0 ? 0xFFD98A : 0xFF7A45))
+    }
+    // 4) 아이템 뒤 맥동하는 열광
+    for (var g2 = 4; g2 >= 1; g2--) {
+      fillCircleClip(g, r, cx, cy, Math.round(r.h * 0.13) + g2 * 4, argb(Math.round(13 * pulse * hot), rgbA))
+    }
+  }
+
   function drawHero(g, font, L, state, item, mx, my, pushClick) {
     var r = L.hero
-    if (!blitTex(g, 'reactor', r.x, r.y, r.w, r.h)) {
+    if (!blitFit(g, 'reactor', r.x, r.y, r.w, r.h)) {
       vgrad(g, r.x, r.y, r.w, r.h, (0xFF1B161E | 0), (0xFF0A0708 | 0))
       for (var k = 0; k < 10; k++) {
         fillCircle(g, r.x + r.w / 2, r.y + r.h * 0.5, 8 + k * 5, argb(7, 0xFF7A26))
@@ -2089,6 +2282,7 @@
     var cx = r.x + Math.round(r.w * 0.5)
     var cy = r.y + Math.round(r.h * 0.42)
     var t = nowMs()
+    safe('reactor_fx', () => drawReactorFx(g, r, item, t))
 
     if (!item) {
       drawFitCentered(g, font, '왼쪽에서 장비를 선택하세요', cx, cy - 4, r.w - 24, 1.0, T.txtDim, true)
@@ -2103,14 +2297,14 @@
 
     var enh = item.enh || 0
     var pulse = 0.68 + 0.32 * Math.sin(t * 0.004)
-    // 코어 빛 ( 장비 뒤 )
-    for (var i = 5; i >= 1; i--) {
-      fillCircle(g, cx, cy, Math.round(r.h * 0.14) + i * 5, argb(Math.round(13 * pulse), 0xFF7A26))
+    // 코어 빛 ( 장비 뒤 ) — drawReactorFx 가 그린 열광 위에 한 겹 더
+    for (var i = 3; i >= 1; i--) {
+      fillCircleClip(g, r, cx, cy, Math.round(r.h * 0.14) + i * 5, argb(Math.round(9 * pulse), 0xFF7A26))
     }
     ringCircle(g, cx, cy, Math.round(r.h * 0.20), argb(Math.round(80 * pulse), 0xFF9A3C), 1)
     ringCircle(g, cx, cy, Math.round(r.h * 0.26), argb(Math.round(44 * pulse), 0xFFF0B8), 1)
 
-    var scale = clamp(r.h * 0.30, 2.0, 3.6)
+    var scale = clamp(r.h * 0.24, 1.8, 3.1)
     // 장비 아래 반짝이는 받침
     fillCircle(g, cx, cy + Math.round(scale * 8), Math.round(scale * 9), argb(70, 0xFF7A26))
     drawItemScaled(g, item.itemId, cx, cy, scale)
@@ -2326,14 +2520,15 @@
     var stTxt = adminFree ? '무료' : (haveStone + ' / ' + cost.stones)
     drawStr(g, font, stTxt, mx0 + 16, rowY + 18, adminFree ? (0xFF9BE3B4 | 0) : (haveStone >= cost.stones ? T.green : T.red), true)
 
-    // 3) 확률 카드 4종 (성공/유지/하락/파괴)
+    // 3) 확률 카드 4종 (성공/유지/하락/파괴) — 원본 비율(160:216) 유지
     var tx = mx0 + G0.matsW + 4
-    var th = G0.ch
+    var th = Math.min(G0.ch, Math.round(G0.tileW * 216 / 160))
+    var ty0 = G0.y0 + Math.floor((G0.ch - th) / 2)
     var tw = G0.tileW
-    drawOddsTile(g, font, tx, G0.y0, tw, th, '성공', o.succ, 0x6ED49A, 'up', false)
-    drawOddsTile(g, font, tx + tw + 2, G0.y0, tw, th, '유지', o.stay, 0x9CC8F5, 'same', false)
-    drawOddsTile(g, font, tx + (tw + 2) * 2, G0.y0, tw, th, '하락', o.down, 0xF0C04A, 'down', o.down <= 0)
-    drawOddsTile(g, font, tx + (tw + 2) * 3, G0.y0, tw, th, '파괴', o.destroy, 0xF07A62, 'x', o.destroy <= 0)
+    drawOddsTile(g, font, tx, ty0, tw, th, '성공', o.succ, 0x6ED49A, 'up', false)
+    drawOddsTile(g, font, tx + tw + 2, ty0, tw, th, '유지', o.stay, 0x9CC8F5, 'same', false)
+    drawOddsTile(g, font, tx + (tw + 2) * 2, ty0, tw, th, '하락', o.down, 0xF0C04A, 'down', o.down <= 0)
+    drawOddsTile(g, font, tx + (tw + 2) * 3, ty0, tw, th, '파괴', o.destroy, 0xF07A62, 'x', o.destroy <= 0)
     var tilesRight = tx + (tw + 2) * 3 + tw
 
     // 4) 보호권 토글 칩 3개 — 확률 카드 바로 오른쪽, 강화하기 바로 왼쪽
@@ -2558,6 +2753,8 @@
 
     function doAction(st, action) {
       if (!action || action === 'none') return
+      if (action.indexOf('tab:') === 0) playSfxSet('tab')
+      else if (action !== 'enhance' && action !== 'disassemble' && action !== 'lock' && action !== 'unlock') playSfxSet('click')
       if (action === 'refresh') {
         if (animBusy(st)) return
         try { mc.player.sendData('forge:refresh', { mode: 'anvil' }) } catch (eR) {}
@@ -2684,10 +2881,10 @@
 
         // 자원 칩 + 닫기
         var chipY = L.title.y + 4
-        var closeX = L.x + L.w - 21
+        var closeX = L.x + L.w - 30
         var closeY = chipY
-        var right = closeX - 4
-        var moneyTxt = fmtMoney(st.goldTotal) + '원'
+        var right = closeX - 5
+        var moneyTxt = Number(st.goldTotal) < 0 ? '-' : (fmtMoney(st.goldTotal) + '원')
         if (strW(font, moneyTxt) > 74) moneyTxt = fmtMoney(Math.round(st.goldTotal / 10000)) + '만원'
         var w1 = strW(font, moneyTxt) + 21
         var stoneTxt = String(st.stones + Math.floor(st.stoneSub / F.SUB_STONE_N))
@@ -2698,8 +2895,8 @@
         var closeHov = hit(mx, my, closeX, closeY, 16, 16)
         drawClose(g, font, closeX, closeY, closeHov)
         clicks.push({ x: closeX, y: closeY, w: 16, h: 16, action: 'close' })
-        // 새로고침 — 탭 줄 오른쪽 빈자리
-        var refX = L.x + L.w - 5 - 54
+        // 새로고침 — 탭 줄 오른쪽 빈자리 (창틀 안쪽)
+        var refX = L.x + L.w - 28 - 54
         var refHov = hit(mx, my, refX, L.tabY, 54, L.tabH)
         drawRefreshBtn(g, font, refX, L.tabY, refHov)
         clicks.push({ x: refX, y: L.tabY, w: 54, h: L.tabH, action: 'refresh' })
@@ -2728,8 +2925,7 @@
         drawStatus(g, font, L, st.msg)
         if (hoverTip) drawTooltip(g, font, mx, my, this.width, this.height, hoverTip)
 
-        this.__clicks = clicks
-      },
+        this.__clicks = clicks      },
 
       mouseClicked(mx, my, button) {
         if (button === 0 && state.stage) {
@@ -2740,7 +2936,7 @@
             var a = this.__clicks[i]
             if (hit(mx, my, a.x, a.y, a.w, a.h)) {
               var act = a.action
-              if (act === 'close') { sendCloseOnce(); mc.setScreen(null); return true }
+              if (act === 'close') { playSfxSet('click'); sendCloseOnce(); mc.setScreen(null); return true }
               if (act) doAction(state, act)
               return true
             }
@@ -2767,6 +2963,17 @@
           return true
         }
         if (keyCode === 82 && !state.stage) { doAction(state, 'refresh'); return true }
+        // 1 · 2 · 3 — 탭 전환 (강화 · 분해 · 잠금)
+        if (!state.stage && (keyCode === 49 || keyCode === 50 || keyCode === 51)) {
+          var tabPick = keyCode === 49 ? 'enhance' : (keyCode === 50 ? 'disassemble' : 'lock')
+          doAction(state, 'tab:' + tabPick)
+          return true
+        }
+        if (!state.stage && (keyCode === 257 || keyCode === 32)) {
+          // Enter / Space — 강화 탭에서 강화하기와 같은 동작
+          if (state.tab === 'enhance') doAction(state, 'enhance')
+          return true
+        }
         return this.super$keyPressed(keyCode, scanCode, modifiers)
       },
 

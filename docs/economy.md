@@ -8,7 +8,7 @@
 | `kubejs/server_scripts/Shop_Server_v12.js` | 기본/보충 카탈로그 290종 · 생활 숙련 판매 보너스 (이전 v11 은 삭제) |
 | `kubejs/startup_scripts/Forge_Shared_v5.js` | 강화 골드 비용 상향 (이전 v4 는 삭제, **게임 재시작 필요**) |
 | `kubejs/server_scripts/NoCoinCraft_v1.js` | 누미스매틱스 동전 제작·환전 레시피 차단 (새 파일) |
-| `kubejs/server_scripts/Forge_Server_v7.js` · `client_scripts/Forge_Client_v13.js` | 주석의 파일 안내만 v5 로 (동작 변화 없음) |
+| `kubejs/server_scripts/Forge_Server_v8.js` · `client_scripts/Forge_Client_v14.js` | 주석의 파일 안내만 새 세트로 (동작 변화 없음) |
 
 ---
 

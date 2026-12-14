@@ -25,6 +25,14 @@
 //  4) 아이템 툴팁의 각인 표시는 Forge_Client_v14.js 가 담당합니다
 //     (두 파일이 겹쳐 그리지 않도록 여기서는 등록하지 않습니다).
 //
+// ── v1 · 2026-12-15 리뉴얼 (engrave_v1 텍스처 전면 교체 + 배치 정리) ──
+//  1) 창틀·패널·inset 은 9-슬라이스(blitNine)로 그립니다 — 비율이 다른 사각형에
+//     통째로 늘려도 룬 테두리·모서리 결정 장식이 찌그러지지 않습니다.
+//  2) 레이아웃을 새 창틀 두께(가로 22px · 위 28px · 아래 26px)에 맞췄습니다.
+//  3) 닫기 버튼은 각인 전용 close.png(수정 결정 표식)로, 자원 칩은 창틀 위 오른쪽에
+//     정렬했습니다.
+//  4) 상단 안내 띠를 창틀 안쪽으로 내리고, 그 아래 룬 구분선 위치를 맞췄습니다.
+//
 // ── KubeJS Rhino 1.21.1 규칙 (강화 창과 동일) ─────────────────────
 //  · drawString 은 6인자 명시 시그니처 + 5인자 폴백.
 //  · g.fill 은 끝점 두 개 → fillRect 헬퍼로만 폭/높이를 넘깁니다.
@@ -67,7 +75,8 @@
     rowSel: TEX_BASE + 'row_selected.png',
     slotSel: TEX_BASE + 'slot_selected.png',
     btnPrimary: TEX_BASE + 'button_primary.png',
-    btnGhost: TEX_BASE + 'button_ghost.png'
+    btnGhost: TEX_BASE + 'button_ghost.png',
+    close: TEX_BASE + 'close.png'
   }
   var TEX_SIZE = {
     window: [1024, 576],
@@ -86,7 +95,8 @@
     rowSel: [256, 64],
     slotSel: [64, 64],
     btnPrimary: [256, 64],
-    btnGhost: [256, 64]
+    btnGhost: [256, 64],
+    close: [64, 64]
   }
   var texCache = {}
 
@@ -141,6 +151,76 @@
 
 
 
+
+  // 9-슬라이스 — 모서리는 원본 픽셀 그대로, 변만 늘려 그린다 (패널·inset 용)
+  function blitNine(g, name, x, y, w, h, bsrc, bdst) {
+    if (!(w > 0) || !(h > 0)) return false
+    if (!texReady(name)) return false
+    var rl = texRL(name)
+    if (!rl) return false
+    var sz = TEX_SIZE[name] || [256, 256]
+    var tw = Math.round(sz[0])
+    var th = Math.round(sz[1])
+    var x0 = Math.round(x)
+    var y0 = Math.round(y)
+    var w0 = Math.round(w)
+    var h0 = Math.round(h)
+    var b = Math.max(2, Math.round(bdst || 6))
+    var bs = Math.max(2, Math.round(bsrc || b * 2))
+    if (w0 < b * 3 + 2 || h0 < b * 3 + 2) return blitTex(g, name, x0, y0, w0, h0)
+    if (bs * 2 > tw || bs * 2 > th) return blitTex(g, name, x0, y0, w0, h0)
+    var xs = [x0, x0 + b, x0 + w0 - b]
+    var ws = [b, w0 - b * 2, b]
+    var us = [0, bs, tw - bs]
+    var uw = [bs, tw - bs * 2, bs]
+    var ys = [y0, y0 + b, y0 + h0 - b]
+    var hs = [b, h0 - b * 2, b]
+    var vs = [0, bs, th - bs]
+    var vh = [bs, th - bs * 2, bs]
+    try {
+      for (var rr = 0; rr < 3; rr++) {
+        for (var cc = 0; cc < 3; cc++) {
+          if (ws[cc] <= 0 || hs[rr] <= 0) continue
+          g.blit(rl, xs[cc], ys[rr], ws[cc], hs[rr], us[cc], vs[rr], uw[cc], vh[rr], tw, th)
+        }
+      }
+      return true
+    } catch (eNine) {}
+    return blitTex(g, name, x0, y0, w0, h0)
+  }
+
+  // 텍스처 비율을 지켜 그린다 — 목적 사각형이 더 넓거나 좁으면 원본을 가운데서 잘라낸다.
+  //   (히어로 그림이 가로로 늘어나 원이 타원이 되던 문제)
+  function blitFit(g, name, x, y, w, h) {
+    if (!(w > 0) || !(h > 0)) return false
+    if (!texReady(name)) return false
+    var rl = texRL(name)
+    if (!rl) return false
+    var sz = TEX_SIZE[name] || [256, 256]
+    var tw = Math.round(sz[0])
+    var th = Math.round(sz[1])
+    var x0 = Math.round(x)
+    var y0 = Math.round(y)
+    var w0 = Math.round(w)
+    var h0 = Math.round(h)
+    var want = w0 / h0
+    var u = 0
+    var v = 0
+    var uw = tw
+    var uh = th
+    if (tw / th > want) {
+      uw = Math.max(1, Math.round(th * want))
+      u = Math.floor((tw - uw) / 2)
+    } else if (tw / th < want) {
+      uh = Math.max(1, Math.round(tw / want))
+      v = Math.floor((th - uh) / 2)
+    }
+    try {
+      g.blit(rl, x0, y0, w0, h0, u, v, uw, uh, tw, th)
+      return true
+    } catch (eFit) {}
+    return blitTex(g, name, x0, y0, w0, h0)
+  }
 
   function safe(label, fn) {
     try { return fn() } catch (e) { console.error('[Engrave] ' + label + ': ' + e) }
@@ -601,7 +681,12 @@
   }
 
   var SFX = {
-    seal: [['ENCHANTMENT_TABLE_USE', 1.2, 0.6], ['AMETHYST_BLOCK_CHIME', 1.8, 0.4]]
+    click: [['UI_BUTTON_CLICK', 1.0, 0.30]],
+    open: [['UI_TOAST_IN', 1.05, 0.28], ['AMETHYST_BLOCK_CHIME', 1.3, 0.16]],
+    seal: [['ENCHANTMENT_TABLE_USE', 1.2, 0.6], ['AMETHYST_BLOCK_CHIME', 1.8, 0.4]],
+    done: [['PLAYER_LEVELUP', 1.35, 0.42], ['AMETHYST_BLOCK_CHIME', 2.0, 0.30]],
+    unseal: [['ITEM_BREAK', 1.4, 0.32], ['AMETHYST_BLOCK_CHIME', 0.9, 0.22]],
+    fail: [['NOTE_BLOCK_BASS', 0.6, 0.32]]
   }
 
   function playSfxSet(key) {
@@ -698,6 +783,16 @@
     }
   }
 
+  // 원호를 따라 점을 찍는다 — 회전하는 룬 링 연출용
+  function arcDots(g, r, cx, cy, rad, a0, a1, col, sz) {
+    var steps = Math.max(6, Math.round(Math.abs(a1 - a0) * rad * 0.5))
+    var s = Math.max(1, Math.round(sz || 2))
+    for (var i = 0; i <= steps; i++) {
+      var a = a0 + (a1 - a0) * (i / steps)
+      fillClip(g, r, Math.round(cx + Math.cos(a) * rad), Math.round(cy + Math.sin(a) * rad), s, s, col)
+    }
+  }
+
   function dotStar(g, r, x, y, sz, col) {
     fillClip(g, r, x, y, sz, sz, col)
     if (sz >= 2) {
@@ -736,14 +831,14 @@
     var H = Math.min(268, Math.max(226, sh - 14))
     var x = Math.floor((sw - W) / 2)
     var y = Math.floor((sh - H) / 2)
-    var inner = 5
+    var inner = 22          // engrave_v1 window.png 의 룬 테두리 안쪽
     var titleH = 26
-    var infoY = y + 29
-    var infoH = 18
-    var consoleH = clampInt(H * 0.226, 52, 62)
-    var consoleY = y + H - inner - consoleH
+    var infoY = y + 30
+    var infoH = 17
+    var consoleH = clampInt(H * 0.204, 48, 54)
+    var consoleY = y + H - 26 - consoleH
     var bodyY = infoY + infoH + 3
-    var bodyH = consoleY - 3 - bodyY
+    var bodyH = Math.max(60, consoleY - 4 - bodyY)
     var availW = W - inner * 2
     var leftW = clampInt(availW * 0.24, 96, 118)
     var rightW = clampInt(availW * 0.27, 108, 140)
@@ -752,7 +847,7 @@
     return {
       sw: sw, sh: sh,
       x: x, y: y, w: W, h: H,
-      title: { x: x + Math.floor((W - 150) / 2), y: y + 2, w: 150, h: titleH },
+      title: { x: x + Math.floor((W - 150) / 2), y: y + 3, w: 150, h: titleH },
       infoY: infoY, infoH: infoH,
       bodyY: bodyY, bodyH: bodyH,
       left: { x: x + inner, y: bodyY, w: leftW, h: bodyH },
@@ -857,6 +952,10 @@
   }
 
   function drawClose(g, font, x, y, hovered) {
+    if (blitTex(g, 'close', x, y, 16, 16)) {
+      if (hovered) fillRect(g, x + 1, y + 1, 14, 14, argb(90, 0xA8321E))
+      return
+    }
     fillRect(g, x + 1, y + 2, 16, 16, (0x66000000 | 0))
     if (!blitTex(g, 'slot', x, y, 16, 16)) {
       vgrad(g, x, y, 16, 16, (0xFF2E2470 | 0), (0xFF120E36 | 0))
@@ -873,14 +972,14 @@
   // 패널 · 위젯
   // ══════════════════════════════════════════════════════════════
   function drawPanel(g, r) {
-    if (blitTex(g, 'panel', r.x, r.y, r.w, r.h)) return
+    if (blitNine(g, 'panel', r.x, r.y, r.w, r.h, 48, 8)) return
     vgrad(g, r.x, r.y, r.w, r.h, (0xFF1C1848 | 0), (0xFF0A0824 | 0))
     box(g, r.x, r.y, r.w, r.h, T.arcDk)
     box(g, r.x + 1, r.y + 1, r.w - 2, r.h - 2, T.arcMid)
   }
 
   function drawInset(g, x, y, w, h) {
-    if (blitTex(g, 'inset', x, y, w, h)) return
+    if (blitNine(g, 'inset', x, y, w, h, 28, 4)) return
     vgrad(g, x, y, w, h, (0xFF1C1848 | 0), (0xFF08061E | 0))
     box(g, x, y, w, h, (0xFF05041A | 0))
   }
@@ -1021,7 +1120,8 @@
     if (ty + boxH > sh - 4) ty = sh - boxH - 4
     if (ty < 4) ty = 4
     fillRect(g, tx + 2, ty + 3, boxW, boxH, (0x66000000 | 0))
-    if (!blitTex(g, 'panel', tx, ty, boxW, boxH)) {
+    var tooltipImg = blitNine(g, 'panel', tx, ty, boxW, boxH, 48, 6)
+    if (!tooltipImg) {
       vgrad(g, tx, ty, boxW, boxH, (0xFF201A52 | 0), (0xFF0A0824 | 0))
     }
     box(g, tx, ty, boxW, boxH, T.arcMid)
@@ -1033,7 +1133,7 @@
   // ══════════════════════════════════════════════════════════════
   // 왼쪽 — 장비 목록 (목록 · 20칸 강화 단계)
   // ══════════════════════════════════════════════════════════════
-  var ROW_H = 23
+  var ROW_H = 20
 
   function drawDex(g, font, L, state, item, mx, my, pushClick) {
     var r = L.left
@@ -1047,10 +1147,10 @@
     if (item) {
       drawRightStr(g, font, stepTxt, r.x + r.w - 5, y + 1, enh > 0 ? inkEnhColor(enh) : T.txtDim, true)
     }
-    y += 11
-    drawInset(g, r.x + 5, y, r.w - 10, 9)
-    drawCellBar(g, r.x + 6, y + 1, r.w - 12, 7, enh, F.MAX_ENH)
-    y += 12
+    y += 9
+    drawInset(g, r.x + 5, y, r.w - 10, 7)
+    drawCellBar(g, r.x + 6, y + 1, r.w - 12, 5, enh, F.MAX_ENH)
+    y += 9
 
     var listTop = y + 1
     var listH = r.y + r.h - 5 - listTop
@@ -1064,6 +1164,7 @@
       if (idx >= items.length) break
       var it = items[idx]
       var ry = listTop + i * ROW_H
+      if (ry + ROW_H - 2 > r.y + r.h - 5) break
       var hov = hit(mx, my, r.x + 3, ry, r.w - 6, ROW_H - 2)
       var sel = it.key === state.selKey
       if (sel) {
@@ -1075,8 +1176,8 @@
       } else if (hov) {
         fillRect(g, r.x + 3, ry, r.w - 6, ROW_H - 2, argb(22, 0xB98AF0))
       }
-      drawMiniSlot(g, r.x + 5, ry + 2, 20, 20, sel)
-      drawItem(g, it.itemId, r.x + 7, ry + 4)
+      drawMiniSlot(g, r.x + 5, ry + 1, 18, 18, sel)
+      drawItem(g, it.itemId, r.x + 6, ry + 2)
       var nameW = r.w - 34
       var nm = fitText(font, itemName(it.itemId), nameW)
       var nameCol = it.enh > 0 ? inkEnhColor(it.enh) : T.txt
@@ -1148,9 +1249,47 @@
     box(g, r.x + 1, y, r.w - 2, h, T.arcDk)
   }
 
+  // ── 아케인 포털 연출 — 서로 반대로 도는 룬 링 + 떠오르는 결정 가루 + 맥동 ──
+  function drawPortalFx(g, r, item, t) {
+    var cx = r.x + Math.round(r.w * 0.5)
+    var cy = r.y + Math.round(r.h * 0.37)
+    var pulse = 0.55 + 0.45 * Math.sin(t * 0.0032)
+    var base = r.h * 0.29
+    var spin = t * 0.00022
+
+    // 1) 시안 룬 원호 3개 (시계 방향, 28초/바퀴)
+    for (var i = 0; i < 3; i++) {
+      var a0 = spin + i * 2.0944
+      arcDots(g, r, cx, cy, Math.round(base * 1.04), a0, a0 + 0.8, argb(Math.round(175 * pulse), 0x8FE8FF), 2)
+    }
+    // 2) 바이올렛 점 룬 링 (반시계)
+    var n = 10
+    for (var k = 0; k < n; k++) {
+      var ang = -spin * 2.1 + (k / n) * 6.2832
+      var px = cx + Math.cos(ang) * base * 1.20
+      var py = cy + Math.sin(ang) * base * 1.20 * 0.84
+      var al = 145 + Math.round(100 * (0.5 + 0.5 * Math.sin(t * 0.0045 + k * 1.3)))
+      fillClip(g, r, Math.round(px), Math.round(py), 2, 2, argb(al, 0xB98AF0))
+    }
+    // 3) 결정 가루 (아래에서 위로)
+    for (var e = 0; e < 12; e++) {
+      var ph = hash01(e * 11 + 4)
+      var life = 1 - ((t * 0.00020 + ph) % 1)
+      var sx = cx + (hash01(e * 7 + 1) - 0.5) * r.w * 0.46
+      var sy = cy + r.h * 0.26 - life * r.h * 0.56
+      var alpha = Math.round(205 * life * life)
+      if (alpha < 10) continue
+      fillClip(g, r, Math.round(sx), Math.round(sy), life > 0.8 ? 2 : 1, life > 0.8 ? 2 : 1, argb(alpha, e % 3 === 0 ? 0xD8F6FF : 0x9A6BFF))
+    }
+    // 4) 포털 중심 맥동광
+    for (var g2 = 4; g2 >= 1; g2--) {
+      fillCircleClip(g, r, cx, cy, Math.round(r.h * 0.13) + g2 * 4, argb(Math.round(8 * pulse), 0x6FE3C8))
+    }
+  }
+
   function drawHero(g, font, L, state, item, mx, my, pushClick) {
     var r = L.hero
-    if (!blitTex(g, 'portal', r.x, r.y, r.w, r.h)) {
+    if (!blitFit(g, 'portal', r.x, r.y, r.w, r.h)) {
       vgrad(g, r.x, r.y, r.w, r.h, (0xFF141A22 | 0), (0xFF07090C | 0))
       for (var k = 0; k < 10; k++) {
         fillCircle(g, r.x + r.w / 2, r.y + r.h * 0.5, 8 + k * 5, argb(6, 0x7FE3FF))
@@ -1163,6 +1302,7 @@
     var cx = r.x + Math.round(r.w * 0.5)
     var cy = r.y + Math.round(r.h * 0.37)
     var t = nowMs()
+    safe('portal_fx', () => drawPortalFx(g, r, item, t))
 
     if (!item) {
       drawFitCentered(g, font, '왼쪽에서 장비를 선택하세요', cx, cy - 4, r.w - 24, 1.0, T.txtDim, true)
@@ -1180,12 +1320,12 @@
     var enh = item.enh || 0
     var pulse = 0.68 + 0.32 * Math.sin(t * 0.004)
     // 포털 빛 (장비 뒤) — 시안·바이올렛 마력 글로우
-    for (var i = 5; i >= 1; i--) {
-      fillCircle(g, cx, cy, Math.round(r.h * 0.14) + i * 5, argb(Math.round(11 * pulse), 0x6FE3C8))
+    for (var i = 3; i >= 1; i--) {
+      fillCircleClip(g, r, cx, cy, Math.round(r.h * 0.14) + i * 5, argb(Math.round(8 * pulse), 0x6FE3C8))
     }
     ringCircle(g, cx, cy, Math.round(r.h * 0.20), argb(Math.round(70 * pulse), 0x6FE3C8), 1)
     ringCircle(g, cx, cy, Math.round(r.h * 0.26), argb(Math.round(38 * pulse), 0xB98AF0), 1)
-    var scale = clamp(r.h / 40, 1.9, 3.0)
+    var scale = clamp(r.h / 48, 1.7, 2.6)
     fillCircle(g, cx, cy + Math.round(scale * 8), Math.round(scale * 9), argb(60, 0x7A4FE0))
     drawItemScaled(g, item.itemId, cx, cy, scale)
 
@@ -1223,17 +1363,53 @@
     box(g, r.x, r.y, r.w, r.h, T.arcDk)
     box(g, r.x + 1, r.y + 1, r.w - 2, r.h - 2, argb(80, 0x8A6AE0))
 
-    // 각인 플래시
+    // 각인 플래시 — 룬 링이 빨라지며 빛이 모이고, 서버가 확정하면 터진다
     if (state.flash) {
       var el = t - state.flash.t0
-      if (el >= 0 && el < ANIM.FLASH_MS) {
-        var fp = clamp(el / ANIM.FLASH_MS, 0, 1)
-        for (var fi = 0; fi < 3; fi++) {
-          var rp = (fp + fi * 0.25) % 1
-          ringCircle(g, cx, cy, Math.round(10 + rp * r.h * 0.44), argb(Math.round(170 * (1 - rp)), fi % 2 === 0 ? FX.mintRGB : FX.violetRGB), 1)
+      var done = !!state.flash.done
+      var span = done ? 900 : ANIM.FLASH_MS
+      if (el >= 0 && el < span) {
+        var fp = clamp(el / span, 0, 1)
+        if (!done) {
+          // 1) 빨라지는 룬 링 2겹
+          var fast = t * 0.004
+          for (var fa = 0; fa < 2; fa++) {
+            var aa = fast * (fa === 0 ? 1 : -1.4) + fa * 2.0
+            arcDots(g, r, cx, cy, Math.round(r.h * (0.20 + fa * 0.06)), aa, aa + 1.6,
+              argb(200, fa === 0 ? FX.mintRGB : FX.violetRGB), 2)
+          }
+          // 2) 바깥에서 안으로 모이는 불씨
+          for (var si = 0; si < 14; si++) {
+            var ph2 = hash01(si * 9 + 2)
+            var rad3 = r.h * 0.40 * (1 - fp) + 8
+            var ang3 = ph2 * 6.2832 + fp * 2.2
+            fillClip(g, r, Math.round(cx + Math.cos(ang3) * rad3), Math.round(cy + Math.sin(ang3) * rad3 * 0.9), 2, 2,
+              argb(Math.round(220 * (0.4 + fp * 0.6)), si % 3 === 0 ? 0xD8F6FF : 0xB98AF0))
+          }
+          // 3) 중심 섬광 + 밝아지는 링
+          for (var fi = 0; fi < 2; fi++) {
+            var rp = (fp * 1.3 + fi * 0.4) % 1
+            ringCircle(g, cx, cy, Math.round(10 + rp * r.h * 0.34), argb(Math.round(150 * (1 - rp)), fi === 0 ? FX.mintRGB : FX.violetRGB), 1)
+          }
+          fillCircleClip(g, r, cx, cy, Math.round(6 + fp * 14), argb(Math.round(90 * fp), 0xD8F6FF))
+          drawFitCentered(g, font, '마력 각인 중...', cx, cy + Math.round(r.h * 0.30), r.w - 20, 1.0, T.mint, true)
+        } else {
+          // 완료 — 터지는 빛 + 사방으로 튀는 결정 파편
+          var bp = Math.sin(clamp(fp, 0, 1) * Math.PI)
+          fillCircleClip(g, r, cx, cy, Math.round(10 + bp * 26), argb(Math.round(140 * bp), 0xF0FBFF))
+          for (var bi = 0; bi < 20; bi++) {
+            var ang4 = (bi / 20) * 6.2832 + hash01(bi * 13 + 5) * 0.5
+            var d4 = (14 + hash01(bi * 7 + 3) * 52) * clamp(fp * 1.4, 0, 1)
+            var px4 = cx + Math.cos(ang4) * d4
+            var py4 = cy + Math.sin(ang4) * d4 * 0.85
+            var a4 = Math.round(240 * (1 - fp))
+            if (a4 < 12) continue
+            fillClip(g, r, Math.round(px4), Math.round(py4), fp < 0.5 ? 3 : 2, fp < 0.5 ? 3 : 2,
+              argb(a4, bi % 2 === 0 ? 0xD8F6FF : 0x9A6BFF))
+          }
+          ringCircle(g, cx, cy, Math.round(12 + fp * 60), argb(Math.round(200 * (1 - fp)), FX.mintRGB), 2)
+          drawFitCentered(g, font, '각인 완료!', cx, cy + Math.round(r.h * 0.30), r.w - 20, 1.15, (0xFFD8FFF2 | 0), true)
         }
-        if (el < 180) fillRect(g, r.x + 2, r.y + 2, r.w - 4, r.h - 4, argb(Math.round(120 * (1 - el / 180)), FX.violetRGB))
-        drawFitCentered(g, font, '마력 각인 중...', cx, cy + Math.round(r.h * 0.30), r.w - 20, 1.0, T.mint, true)
       }
     }
   }
@@ -1454,6 +1630,11 @@
 
   function applyPatchNow(st, patch) {
     if (!st || !patch) return
+    // 각인/해제가 실제로 반영되면 완료 연출 (플래시가 떠 있던 경우)
+    if (st.flash && String(patch.msg || '').indexOf('각인 완료') >= 0) {
+      st.flash = { t0: nowMs(), seal: st.flash.seal, slot: st.flash.slot, done: true }
+      playSfxSet('done')
+    }
     st.items = patch.items
     st.crystals = patch.crystals
     st.crystalSub = patch.crystalSub
@@ -1513,6 +1694,7 @@
 
     function doAction(st, action) {
       if (!action || action === 'none') return
+      if (action !== 'sealApply' && action !== 'unseal') playSfxSet('click')
       if (action === 'refresh') {
         try { mc.player.sendData('engrave:refresh', { mode: 'enchant' }) } catch (eR) {}
         return
@@ -1542,6 +1724,7 @@
       var sel = findItem(st, st.selKey)
       if (action === 'unseal') {
         if (!sel) return
+        playSfxSet('unseal')
         if (sel.lock) { st.msg = '잠긴 장비입니다. 강화창 잠금 탭에서 먼저 풀어 주세요.'; return }
         if (!((sel.seals || [])[st.selSlot])) { st.msg = '비어 있는 슬롯입니다.'; return }
         try { mc.player.sendData('engrave:unseal', { key: sel.key, item: sel.itemId, slot: st.selSlot }) } catch (e4) {}
@@ -1592,8 +1775,8 @@
 
         // 자원 칩 + 닫기
         var chipY = L.title.y + 4
-        var closeX = L.x + L.w - 21
-        var right = closeX - 4
+        var closeX = L.x + L.w - 28
+        var right = closeX - 5
         var xpTxt = 'Lv ' + Math.floor(st.xp || 0)
         var w1 = strW(font, xpTxt) + 21
         var cryTxt = String(crystalTotal(st))
@@ -1609,7 +1792,7 @@
         drawInset(g, L.x + 5, L.infoY, L.w - 10, L.infoH)
         fillRect(g, L.x + 5, L.infoY, L.w - 10, 1, argb(50, 0xB98AF0))
         drawStr(g, font, fitText(font, '장비와 각인을 고른 뒤 슬롯을 눌러 선택하세요', L.w - 150), L.x + 8, L.infoY + 5, T.txtDim, true)
-        var refX = L.x + L.w - 5 - 54
+        var refX = L.x + L.w - 22 - 54
         var refHov = hit(mx, my, refX, L.infoY, 54, L.infoH)
         drawRefreshBtn(g, font, refX, L.infoY, refHov)
         clicks.push({ x: refX, y: L.infoY, w: 54, h: L.infoH, action: 'refresh' })
@@ -1653,7 +1836,7 @@
             var a = this.__clicks[i]
             if (hit(mx, my, a.x, a.y, a.w, a.h)) {
               var act = a.action
-              if (act === 'close') { mc.setScreen(null); return true }
+              if (act === 'close') { playSfxSet('click'); mc.setScreen(null); return true }
               if (act) doAction(state, act)
               return true
             }
@@ -1698,6 +1881,7 @@
 
   function openEngrave(state, data) {
     var scr = openEngraveScreen(state, data)
+    playSfxSet('open')
     // 각인 창끼리 교체하는 경우엔 engrave:close 를 보내지 않는다
     try { if (activeEngrave && mc.screen === activeEngrave) activeEngrave.__engraveSuppressClose = true } catch (eSup2) {}
     mc.setScreen(scr)
