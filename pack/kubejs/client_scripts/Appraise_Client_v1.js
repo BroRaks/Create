@@ -1426,20 +1426,13 @@
     var w1 = strW(font, c1) + 21
     drawChip(g, font, r.x + 10 + w1, r.y + 5, F.ITEM_CRYSTAL, need, st.freeMode ? T.gold : (canPay(st) ? T.txt : T.redHi), false)
 
-    // 지금 붙어 있는 각인
-    if (sel) {
-      var sums = S.slotsText(sel.slots)
-      var gidNow = gradeOfItem(sel)
-      if (sums) drawStr(g, font, fitText(font, '각인 — ' + sums, r.w - btnW - 24), r.x + 6, r.y + 24, T.arcHi, true)
-      else if (gidNow !== S.GRADE_UNID && S.gradeSlots(gidNow) > 0) drawStr(g, font, '각인 — 아직 없음', r.x + 6, r.y + 24, T.txtFaint, true)
-    }
     // 문구
     var line1 = sel ? (itemName(sel.itemId) + (sel.enh > 0 ? ('  +' + sel.enh) : '')) : '장비를 선택하세요'
     var gid = gradeOfItem(sel)
     if (sel) line1 += '  ' + (gid === S.GRADE_UNID ? '[미확인]' : ('[' + S.gradeName(gid) + ']'))
-    drawStr(g, font, fitText(font, line1, r.w - btnW - 24), r.x + 6, r.y + r.h - 21, T.txt, true)
+    drawStr(g, font, fitText(font, line1, r.w - btnW - 24), r.x + 6, r.y + 22, T.txt, true)
     var msg = st.msg || (st.busyT0 > 0 ? '수정구가 빛을 모으는 중…' : '장비를 고르고 [감정하기]를 누르세요')
-    drawStr(g, font, fitText(font, msg, r.w - btnW - 24), r.x + 6, r.y + r.h - 11, T.txtDim, true)
+    drawStr(g, font, fitText(font, msg, r.w - btnW - 24), r.x + 6, r.y + 34, T.txtDim, true)
 
     // 감정하기 버튼
     var enabled = !!sel && st.busyT0 <= 0 && canPay(st) && !sel.lock
@@ -1548,7 +1541,7 @@
 
         drawInset(g, L.x + 5, L.infoY, L.w - 10, L.infoH)
         fillRect(g, L.x + 5, L.infoY, L.w - 10, 1, argb(60, 0xF3D48E))
-        var tip = (st.hasBlock ? '숫돌 감정' : '감정') + ' — 1회 ' + fmtMoney(st.cost) + '원 · 등급과 각인 칸이 다시 뽑힙니다'
+        var tip = (st.hasBlock ? '숫돌 감정' : '감정') + ' — 1회 ' + fmtMoney(st.cost) + '원 · 등급·각인 칸 재추첨'
         drawStr(g, font, fitText(font, tip, L.w - 150), L.x + 8, L.infoY + 5, T.txtDim, true)
         var refX = L.x + L.w - 22 - 54
         var refHov = hit(mx, my, refX, L.infoY, 54, L.infoH)
