@@ -143,6 +143,8 @@
   var MARKET_PULL_RATIO = 0.2      // 100% 쪽으로 편차의 20% 회귀
   var MARKET_MAX_VOLUME = 1000000
   var MARKET_TICK_KEY = 'shop_last_tick'
+  // 점검 모드 플래그 (server.persistentData boolean — 재시작 후에도 유지)
+  var MAINTENANCE_KEY = 'shop_maintenance'
 
   var McCompoundTag = Java.loadClass('net.minecraft.nbt.CompoundTag')
   var McListTag = Java.loadClass('net.minecraft.nbt.ListTag')
@@ -854,6 +856,22 @@
   }
 
   function isOp(p) { return p.hasPermissions(CONFIG.OP_LEVEL) }
+
+  // ── 점검 모드 (/상점 점검 토글) ──────────────────────────────
+  function isShopMaintenance(server) {
+    try { return Boolean(server.persistentData.getBoolean(MAINTENANCE_KEY)) }
+    catch (e) { return false }
+  }
+  function setShopMaintenance(server, on) {
+    server.persistentData.putBoolean(MAINTENANCE_KEY, Boolean(on))
+    return Boolean(on)
+  }
+  // 점검 중이고 비OP면 채팅 안내 후 true (호출측은 즉시 return). OP는 점검 중에도 이용 가능.
+  function blockIfMaintenance(server, p) {
+    if (!isShopMaintenance(server) || isOp(p)) return false
+    njTell(p, '[상점] 현재 점검 중입니다. 잠시 후 다시 이용해 주세요.')
+    return true
+  }
 
   function pad2(n) {
     var v = Math.floor(Number(n) || 0)
@@ -2381,9 +2399,39 @@
         .executes(ctx => {
           var p = ctx.source.player
           if (!p) return 0
+          if (blockIfMaintenance(ctx.source.server, p)) return 1
           sendShopState(ctx.source.server, p, '')
           return 1
         })
+        .then(Commands.literal('점검')
+          .executes(ctx => {
+            var p = ctx.source.player
+            if (!p) return 0
+            if (!isOp(p)) {
+              njTell(p, '관리자(OP) 전용 명령입니다.')
+              return 0
+            }
+            var server = ctx.source.server
+            var on = setShopMaintenance(server, !isShopMaintenance(server))
+            njTell(p, on
+              ? '[상점] 점검 모드를 켰습니다. 일반 유저는 상점을 열거나 거래할 수 없습니다.'
+              : '[상점] 점검 모드를 껐습니다. 상점을 다시 이용할 수 있습니다.')
+            try { console.info('[Shop] 점검 모드 ' + (on ? 'ON' : 'OFF') + ' by ' + playerName(p)) } catch (e) {}
+            // 전원 공지 + 점검 시작 시 비OP의 열려 있는 상점 창 강제 종료
+            try {
+              var players = onlinePlayers(server)
+              for (var i = 0; i < players.length; i++) {
+                var q = players[i]
+                if (q === p) continue
+                njTell(q, on ? '[상점] 점검을 시작합니다. 상점이 닫힙니다.' : '[상점] 점검이 끝나 상점을 다시 이용할 수 있습니다.')
+                if (on && !isOp(q)) {
+                  try { q.sendData('shop:close', {}) } catch (e2) {}
+                }
+              }
+            } catch (e3) {}
+            return 1
+          })
+        )
         .then(Commands.literal('진단')
           .executes(ctx => {
             var p = ctx.source.player
@@ -2398,6 +2446,7 @@
   })
 
   NetworkEvents.dataReceived('shop:refresh', event => safe('refresh', () => {
+    if (blockIfMaintenance(event.server, event.player)) return
     sendShopState(event.server, event.player, '')
   }))
 
@@ -2405,6 +2454,7 @@
   NetworkEvents.dataReceived('shop:buy', event => safe('buy', () => {
     var p = event.player
     var server = event.server
+    if (blockIfMaintenance(server, p)) return
     var shopId = nbtStr(event.data, 'id')
     var qty = clampQty(nbtNum(event.data, 'qty', 1))
 
@@ -2607,6 +2657,7 @@
   NetworkEvents.dataReceived('shop:sell', event => safe('sell', () => {
     var p = event.player
     var server = event.server
+    if (blockIfMaintenance(server, p)) return
     var shopId = nbtStr(event.data, 'id')
     var qty = clampQty(nbtNum(event.data, 'qty', 1))
 
@@ -2623,6 +2674,7 @@
   NetworkEvents.dataReceived('shop:sell_all', event => safe('sell_all', () => {
     var p = event.player
     var server = event.server
+    if (blockIfMaintenance(server, p)) return
     var shopId = nbtStr(event.data, 'id')
 
     var shop = loadShop(server)
@@ -2674,6 +2726,7 @@
   NetworkEvents.dataReceived('shop:buy_cart', event => safe('buy_cart', () => {
     var p = event.player
     var server = event.server
+    if (blockIfMaintenance(server, p)) return
     var lines = parseCartText(nbtStr(event.data, 'itemsText'))
 
     if (lines.length < 1) {

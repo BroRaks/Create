@@ -904,9 +904,9 @@
     creamGold: (0xFFF0C468 | 0),
     creamRed: (0xFFFFB4A0 | 0),
     // 재질
-    wood: (0xFF4A3220 | 0),
-    woodDark: (0xFF22150C | 0),
-    woodLine: (0xFF7A5230 | 0),
+    wood: (0xFFD8CBB2 | 0),
+    woodDark: (0xFF8A6A42 | 0),
+    woodLine: (0xFFB08A46 | 0),
     brass: (0xFFC9A24C | 0),
     brassHi: (0xFFF0D79A | 0),
     brassDark: (0xFF6B4A1E | 0),
@@ -920,8 +920,8 @@
   TH.dim = TH.inkSoft
   TH.faint = TH.inkFaint
   TH.gold = TH.inkGold
-  TH.headText = TH.cream
-  TH.headDim = TH.creamDim
+  TH.headText = TH.ink
+  TH.headDim = TH.inkSoft
 
   var COL_UP = (0xFFB5730A | 0)
   var COL_DOWN = (0xFF1F6B45 | 0)
@@ -1159,7 +1159,7 @@
     } catch (e0) {}
     if (txBlit(g, 'panel', x, y, w, h, 0, 0, TEX_SIZE.panel[0], TEX_SIZE.panel[1])) return
     // 폴백: 목재 그라데이션 + 황동 테
-    vgrad(g, x, y, w, h, (0xFF5A3A22 | 0), (0xFF2A190E | 0))
+    vgrad(g, x, y, w, h, (0xFFF6EAD0 | 0), (0xFFE2CCA2 | 0))
     g.fill(x, y, x + w, y + 2, TH.woodDark)
     g.fill(x, y + h - 2, x + w, y + h, TH.woodDark)
     g.fill(x, y, x + 2, y + h, TH.woodDark)
@@ -1186,7 +1186,7 @@
   function drawSlotBox(g, x, y, w, h) {
     if (w <= 0 || h <= 0) return
     if (txNine(g, 'slot', x, y, w, h, 16, Math.max(3, Math.min(6, Math.floor(Math.min(w, h) / 5))))) return
-    g.fill(x, y, x + w, y + h, (0xFF241708 | 0))
+    g.fill(x, y, x + w, y + h, (0xFFE2CDA4 | 0))
     drawBoxBorder(g, x, y, w, h, TH.brassDark)
     drawBoxBorder(g, x + 1, y + 1, w - 2, h - 2, TH.brass)
   }
@@ -1223,8 +1223,8 @@
     var capSrc = 18, capDst = w < 40 ? 3 : Math.max(4, Math.min(10, Math.round(h * 0.42)))
     var drew = txThree(g, key, x, y, w, h, capSrc, capDst)
     if (!drew) {
-      var top = kind === 'gold' ? (0xFFFFE9A0 | 0) : (kind === 'bronze' ? (0xFF7A5A32 | 0) : (0xFF4A3420 | 0))
-      var bot = kind === 'gold' ? (0xFFC08A22 | 0) : (kind === 'bronze' ? (0xFF3E2814 | 0) : (0xFF231609 | 0))
+      var top = kind === 'gold' ? (0xFFF0CD78 | 0) : (kind === 'bronze' ? (0xFFEED8AA | 0) : (0xFFE8D4AC | 0))
+      var bot = kind === 'gold' ? (0xFFD6A44A | 0) : (kind === 'bronze' ? (0xFFD6BC8A | 0) : (0xFFCDB280 | 0))
       if (kind === 'red') { top = (0xFF8A3A2A | 0); bot = (0xFF4A1810 | 0) }
       g.fill(x + 1, y + 1, x + w + 1, y + h + 1, (0x40000000 | 0))
       vgrad(g, x, y, w, h, top, bot)
@@ -1238,7 +1238,7 @@
       g.fill(x, y, x + w, y + h, (0x24FFFFFF | 0))
       g.fill(x, y, x + w, y + 1, (0x60FFFFFF | 0))
     }
-    var light = (kind === 'gold')
+    var light = (kind !== 'red') // 양피지 버튼은 전부 밝음 — 잉크 글자
     var col = o.color !== undefined && o.color !== null ? (o.color | 0) : (light ? TH.ink : TH.cream)
     var shadow = o.shadow !== undefined && o.shadow !== null ? Boolean(o.shadow) : !light
     if (!active) {
@@ -1261,14 +1261,14 @@
   function drawTab(g, font, x, y, w, h, label, itemId, selected, hovered) {
     var drew = txThree(g, selected ? 'tabOn' : 'tabOff', x, y, w, h, 18, 7)
     if (!drew) {
-      vgrad(g, x, y, w, h, selected ? (0xFFF6D98A | 0) : (0xFF5E442A | 0), selected ? (0xFFC08A22 | 0) : (0xFF2E1E10 | 0))
+      vgrad(g, x, y, w, h, selected ? (0xFFF0CD78 | 0) : (0xFFECDCB4 | 0), selected ? (0xFFDEB660 | 0) : (0xFFD2BA8C | 0))
       drawBoxBorder(g, x, y, w, h, selected ? TH.brassHi : TH.brassDark)
     }
     if (hovered && !selected) g.fill(x + 1, y + 1, x + w - 1, y + h - 1, (0x18FFFFFF | 0))
     var iy = y + Math.floor((h - 16) / 2)
     g.renderItem(safeItem(itemId), x + 5, iy)
-    var col = selected ? TH.ink : TH.cream
-    var sh = !selected
+    var col = TH.ink
+    var sh = false
     drawStr(g, font, fitText(font, label, w - 26), x + 24, y + Math.floor((h - 8) / 2), col, sh)
     if (selected) g.fill(x + w - 3, y + 3, x + w - 1, y + h - 3, TH.brassHi)
   }
@@ -1277,11 +1277,11 @@
   function drawTitlePlate(g, font, x, y, w, h, text) {
     var drew = txThree(g, 'title', x, y, w, h, 26, 12)
     if (!drew) {
-      vgrad(g, x, y, w, h, (0xFF6E4C2C | 0), (0xFF2A180C | 0))
+      vgrad(g, x, y, w, h, (0xFFF4E6C6 | 0), (0xFFDCC494 | 0))
       drawBoxBorder(g, x, y, w, h, TH.brassDark)
       drawBoxBorder(g, x + 1, y + 1, w - 2, h - 2, TH.brass)
     }
-    drawCenterStr(g, font, fitText(font, text, w - 22), x + Math.floor(w / 2), y + Math.floor((h - 8) / 2), TH.creamGold, true)
+    drawCenterStr(g, font, fitText(font, text, w - 22), x + Math.floor(w / 2), y + Math.floor((h - 8) / 2), TH.ink, false)
   }
 
   // 작은 칩 (재고·수량)
@@ -1310,7 +1310,7 @@
       if (drew) drew = txBlit(g, 'balance', x + capL + midW, y, capR, h, 152, 0, 48, 40)
     }
     if (!drew) {
-      vgrad(g, x, y, w, h, (0xFF5E442A | 0), (0xFF241608 | 0))
+      vgrad(g, x, y, w, h, (0xFFF6E8C8 | 0), (0xFFDEC696 | 0))
       drawBoxBorder(g, x, y, w, h, TH.brass)
     }
     //  잔액 판 동전 홈(왼쪽 21px) 가운데에 16px 화폐 아이콘 (32→16 = 정확히 2:1)
@@ -1321,7 +1321,7 @@
     var tx = x + capL + 5
     var tw = (x + w - capR - 3) - tx
     if (tw < 8) tw = 8
-    drawStr(g, font, fitText(font, text, tw), tx, y + Math.floor((h - 8) / 2), TH.creamGold, true)
+    drawStr(g, font, fitText(font, text, tw), tx, y + Math.floor((h - 8) / 2), TH.inkGold, false)
   }
 
   function drawCloseBtn(g, font, x, y, size, hovered) {
@@ -1329,13 +1329,13 @@
     if (hovered) {
       vgrad(g, x, y, s, s, (0xFFB05A42 | 0), (0xFF7A2A18 | 0))
     } else {
-      vgrad(g, x, y, s, s, (0xFF4A3420 | 0), (0xFF231609 | 0))
+      vgrad(g, x, y, s, s, (0xFFECDCB4 | 0), (0xFFD2BA8C | 0))
     }
     drawBoxBorder(g, x, y, s, s, hovered ? (0xFFF0D79A | 0) : TH.brassDark)
     // ✕ 글리프 대신 두 줄로 그린다 (폰트에 없어도 안 깨진다)
     var pad2 = Math.max(3, Math.floor(s / 4))
     var x0 = x + pad2, y0 = y + pad2, x1 = x + s - pad2, y1 = y + s - pad2
-    var xc = hovered ? TH.creamHi : TH.creamDim
+    var xc = hovered ? TH.creamHi : TH.inkSoft
     for (var i = 0; i <= x1 - x0; i++) {
       var t = (x1 === x0) ? 0 : i / (x1 - x0)
       var yy = Math.round(y0 + (y1 - y0) * t)
@@ -1611,7 +1611,8 @@
       var catH = Math.max(11, Math.min(15, Math.round(ph * 0.055)))
       var bottomH = Math.max(13, Math.min(20, Math.round(ph * 0.070)))
       var gridTop = top + catH + 4
-      var gridBot = bot - bottomH - 2
+      var statusH = 15 // 안내문 칩 전용 띠 (카드 가격을 가리지 않게 항상 비워 둔다)
+      var gridBot = bot - bottomH - statusH - 2
       // v21: 제목 명판은 왼쪽 위 모서리 장식(패널 텍스처 512 중 x 7~37 = 창 폭의 7.2%)을
       //      피해서 안쪽으로. 창이 커지면 장식도 같이 커지므로 고정 px 이 아니라 비례로 잡는다
       var tight = pw < 430
@@ -1628,7 +1629,7 @@
         searchY: searchY, searchH: searchH,
         tabX: tabX, tabY: tabY, tabW: tabW, tabH: tabH, tabGap: tabGap,
         rpx: rpx, rpw: rpw, cx: cx, cy: top, cw: cw, cwFull: cwFull,
-        top: top, bot: bot, catH: catH, bottomH: bottomH,
+        top: top, bot: bot, catH: catH, bottomH: bottomH, statusH: statusH,
         gridTop: gridTop, gridBot: gridBot,
         titleX: titleX, titleW: titleW, searchX: searchX, searchW: searchW
       }
@@ -1679,7 +1680,7 @@
       var sx = L.searchX, sy = L.searchY, sw = L.searchW, sh = L.searchH
       if (state.tab === 'browse') {
         g.fill(sx - 2, sy - 2, sx + sw + 2, sy + sh + 2, (0x66000000 | 0))
-        g.fill(sx - 1, sy - 1, sx + sw + 1, sy + sh + 1, (0xFF2A1A0E | 0))
+        g.fill(sx - 1, sy - 1, sx + sw + 1, sy + sh + 1, (0xFFF8EED4 | 0))
         drawBoxBorder(g, sx - 2, sy - 2, sw + 4, sh + 4, TH.brassDark)
         drawBoxBorder(g, sx - 1, sy - 1, sw + 2, sh + 2, (0x60C9A24C | 0))
       }
@@ -1767,14 +1768,14 @@
       drawCardFrame(g, x, y, w, h, selected ? 'sel' : (hovered ? 'hov' : 'normal'))
 
       // v21: 카드 아래 테두리와 가격 줄 사이를 3px 띄운다 (예전엔 가격 밑동이 테두리에 닿았다)
-      var priceY = y + h - 13
-      var chipH = 10
-      var chipY = priceY - 12
-      var nameY = chipY - 10
+      var priceY = y + h - 12
+      var chipH = 11
+      var chipY = priceY - 13
+      var nameY = chipY - 11
       var wellY = y + 4
       var wellX = x + 4
       var wellW = w - 8
-      var wellH = Math.max(16, nameY - 2 - wellY)
+      var wellH = Math.max(12, nameY - 2 - wellY)
       drawSlotBox(g, wellX, wellY, wellW, wellH)
 
       // v20: 인기/추천 배지 자리를 먼저 잡는다 — 슬롯 테두리 안쪽에 앉히고 아이콘은 배지에 가리지 않게
@@ -1831,7 +1832,7 @@
         var rtW = Math.min(w - 14, font.width(rtTxt) + 9)
         var rtX = wellX + wellW - 2 - rtW
         var rtY = wellY + wellH - 11
-        g.fill(rtX - 1, rtY - 1, wellX + wellW - 2, rtY + 9, (0xAA000000 | 0))
+        g.fill(rtX - 1, rtY - 1, wellX + wellW - 2, rtY + 9, (0xCCF6EAD0 | 0))
         if (dd > 0) drawTri(g, rtX, rtY + 3, 5, 'up', (0xFFE06A3A | 0))
         else if (dd < 0) drawTri(g, rtX, rtY + 3, 5, 'down', (0xFF5AC892 | 0))
         else g.fill(rtX, rtY + 5, rtX + 4, rtY + 6, (0xFFD8C8A0 | 0))
@@ -1839,7 +1840,7 @@
       }
       // 묶음 수량 — 홈 왼쪽 아래 (슬롯 테두리에서 3px 안쪽)
       if (Number(obj.count) > 1) {
-        drawStr(g, font, 'x' + obj.count, wellX + 3, wellY + wellH - 11, (0xFFE8D5AE | 0), true)
+        drawStr(g, font, 'x' + obj.count, wellX + 3, wellY + wellH - 11, TH.inkSoft, false)
       }
 
       // 이름
@@ -1935,7 +1936,7 @@
       var cols = 4
       while (cols > 2 && (cw - (cols - 1) * gap) / cols < 40) cols--
       var rows = 3
-      while (rows > 1 && (gridH - (rows - 1) * gap) / rows < 44) rows--
+      while (rows > 1 && (gridH - (rows - 1) * gap) / rows < 58) rows--
       var perPage = cols * rows
       var cardW = Math.floor((cw - (cols - 1) * gap) / cols)
       var cardH = Math.floor((gridH - (rows - 1) * gap) / rows)
@@ -2015,7 +2016,7 @@
       var sortX = cx + cw - sortW
       if (sortX < nx + pgW + 4) sortX = nx + pgW + 4
       drawButton(g, font, sortX, bY, sortW, bh, sortLabel, { kind: 'dark', hovered: hit(mx, my, sortX, bY, sortW, bh), align: 'left' })
-      drawTri(g, sortX + sortW - 9, bY + Math.floor(bh / 2) - 2, 5, 'down', TH.cream)
+      drawTri(g, sortX + sortW - 9, bY + Math.floor(bh / 2) - 2, 5, 'down', TH.inkSoft)
       clickAreas.push({
         x: sortX, y: bY, w: sortW, h: bh,
         fn: () => { state.sortMode = nextSortMode(state.sortMode); state.page = 0 }
@@ -2048,7 +2049,7 @@
       var refX = pgX - 4 - refW
       if (refX > fX + fW + 3) {
         drawButton(g, font, refX, bY, refW, bh, '', { kind: 'dark', hovered: hit(mx, my, refX, bY, refW, bh) })
-        drawRefreshIcon(g, refX + 3, bY + Math.floor((bh - 8) / 2), 9, TH.cream)
+        drawRefreshIcon(g, refX + 3, bY + Math.floor((bh - 8) / 2), 9, TH.inkSoft)
         clickAreas.push({ x: refX, y: bY, w: refW, h: bh, fn: () => mc.player.sendData('shop:refresh', {}) })
       }
 
@@ -2120,7 +2121,7 @@
       var showW = Math.min(innerW, Math.round(showH * 1.6))
       var showX = innerX + Math.floor((innerW - showW) / 2)
       if (!txBlit(g, 'showcase', showX, showTop, showW, showH, 0, 0, TEX_SIZE.showcase[0], TEX_SIZE.showcase[1])) {
-        vgrad(g, showX, showTop, showW, showH, (0xFF3A1018 | 0), (0xFF1A0A0E | 0))
+        vgrad(g, showX, showTop, showW, showH, (0xFFE8D5AE | 0), (0xFFD2B982 | 0))
         drawBoxBorder(g, showX, showTop, showW, showH, TH.brassDark)
         drawBoxBorder(g, showX + 1, showTop + 1, showW - 2, showH - 2, TH.brass)
       }
@@ -2146,10 +2147,10 @@
 
       // 이름 리본
       if (!txThree(g, 'ribbon', x + 4, ribY, w - 8, ribH, 20, 7)) {
-        vgrad(g, x + 4, ribY, w - 8, ribH, (0xFF8A2233 | 0), (0xFF4A0E17 | 0))
+        vgrad(g, x + 4, ribY, w - 8, ribH, (0xFFF6E8C8 | 0), (0xFFE0C898 | 0))
         drawBoxBorder(g, x + 4, ribY, w - 8, ribH, TH.brassDark)
       }
-      drawCenterStr(g, font, fitText(font, entryDisplayName(obj), w - 18), x + Math.floor(w / 2), ribY + Math.floor((ribH - 8) / 2), TH.creamHi, true)
+      drawCenterStr(g, font, fitText(font, entryDisplayName(obj), w - 18), x + Math.floor(w / 2), ribY + Math.floor((ribH - 8) / 2), TH.ink, false)
 
       // 설명
       var desc = ''
@@ -2299,7 +2300,7 @@
       var refW = 15
       var refX = cx + cw - refW
       drawButton(g, font, refX, cy - 1, refW, 13, '', { kind: 'dark', hovered: hit(mx, my, refX, cy - 1, refW, 13) })
-      drawRefreshIcon(g, refX + 3, cy + 1, 9, TH.cream)
+      drawRefreshIcon(g, refX + 3, cy + 1, 9, TH.inkSoft)
       clickAreas.push({ x: refX, y: cy - 1, w: refW, h: 13, fn: () => mc.player.sendData('shop:refresh', {}) })
 
       var totalPages = Math.max(1, Math.ceil(kinds / CART_ROWS))
@@ -2374,7 +2375,7 @@
       var bh = Math.min(15, L.bottomH - 1)
       var bY = by + Math.floor((L.bottomH - bh) / 2)
       var issue = cartIssue()
-      var issueY = by - 10
+      var issueY = by - L.statusH - 11
       if (kinds > 0) {
         if (issue) drawStr(g, font, fitText(font, issue, cw - 60), cx, issueY, TH.inkRed, false)
         else drawStr(g, font, '모두 결제할 수 있습니다.', cx, issueY, TH.inkGreen, false)
@@ -2545,7 +2546,7 @@
       for (var ai = 0; ai < state.shopItems.length; ai++) {
         if (state.adminCategory === 'all' || state.shopItems[ai].category === state.adminCategory) adminList.push(state.shopItems[ai])
       }
-      var aPerPage = Math.max(3, Math.floor((L.bot - L.bottomH - (cy + 86 + L.catH + 4)) / 18))
+      var aPerPage = Math.max(3, Math.floor((L.bot - L.bottomH - L.statusH - (cy + 86 + L.catH + 4)) / 18))
       var aTotalPages = Math.max(1, Math.ceil(adminList.length / aPerPage))
       state.adminTotalPages = aTotalPages
       if (state.adminPage >= aTotalPages) state.adminPage = aTotalPages - 1
@@ -2621,7 +2622,7 @@
       var cx = L.cx, cw = L.cwFull, cy = L.cy
       var lrefX = cx + cw - 15
       drawButton(g, font, lrefX, cy - 1, 15, 13, '', { kind: 'dark', hovered: hit(mx, my, lrefX, cy - 1, 15, 13) })
-      drawRefreshIcon(g, lrefX + 3, cy + 1, 9, TH.cream)
+      drawRefreshIcon(g, lrefX + 3, cy + 1, 9, TH.inkSoft)
       clickAreas.push({ x: lrefX, y: cy - 1, w: 15, h: 13, fn: () => mc.player.sendData('shop:refresh', {}) })
 
       var scopeEndX = cx + 2
@@ -2659,7 +2660,7 @@
         rows.push(lg0)
       }
 
-      var perLogPage = Math.max(5, Math.floor((L.bot - L.bottomH - (cy + 16)) / 16))
+      var perLogPage = Math.max(5, Math.floor((L.bot - L.bottomH - L.statusH - (cy + 16)) / 16))
       var lTotalPages = Math.max(1, Math.ceil(rows.length / perLogPage))
       state.logTotalPages = lTotalPages
       if (state.logPage >= lTotalPages) state.logPage = lTotalPages - 1
@@ -3297,7 +3298,7 @@
             var smTxt = fitText(this.font, state.statusMsg, Math.max(80, L.cw - 20))
             var smW = this.font.width(smTxt) + 12
             var smX = L.cx
-            var smY = L.bot - L.bottomH - 13
+            var smY = L.bot - L.bottomH - L.statusH + 1
             drawChip(g, this.font, smX, smY, smW, 12, smTxt, TH.inkGreen)
           }
 
@@ -3397,6 +3398,14 @@
 
   // v9: 서버가 1시간마다 보내는 새 시세 — 상점 화면이 열려 있을 때만 반영한다
   //     (화면이 닫혀 있으면 아무 것도 하지 않으므로 GUI 가 강제로 열리지 않는다)
+  // 점검 시작 시 서버가 보내는 강제 종료 — 열려 있는 상점 화면만 닫는다
+  NetworkEvents.dataReceived('shop:close', event => {
+    if (!activeRefresh) return
+    activeRefresh = null
+    activeMarket = null
+    try { McMinecraft.getInstance().setScreen(null) } catch (e) {}
+  })
+
   NetworkEvents.dataReceived('shop:market_update', event => {
     if (!activeMarket) return
     var items = parseShopText(nbtStr(event.data, 'shopText'))
