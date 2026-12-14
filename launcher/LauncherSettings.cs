@@ -1,3 +1,5 @@
+using System.Net;
+using System.Net.Sockets;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
@@ -15,9 +17,10 @@ public sealed class LauncherSettings
     public bool RamCustom { get; set; }
 
     /// <summary>
-    /// 설정 파일 형식 버전. 1 = 자동 접속(빠른 서버 참가) 기본값을 끈 1.4.28 이후.
+    /// 설정 파일 형식 버전. 1 = 자동 접속(빠른 서버 참가) 기본값을 끈 1.4.28 이후,
+    /// 2 = 예전에 공인 IP로 저장된 서버 주소를 지금 서버 주소(도메인)로 바꾼 1.4.35 이후.
     /// </summary>
-    public const int CurrentSettingsSchemaVersion = 1;
+    public const int CurrentSettingsSchemaVersion = 2;
 
     /// <summary>저장된 설정의 형식 버전. 예전 파일에는 없으므로 0으로 읽힌다.</summary>
     public int SettingsSchemaVersion { get; set; }
@@ -83,20 +86,62 @@ public sealed class LauncherSettings
             if (node["settingsSchemaVersion"] is JsonNode sv && int.TryParse(sv.ToString(), out var schema)) s.SettingsSchemaVersion = schema;
             if (node["optionsResetVersion"] is JsonNode ov && int.TryParse(ov.ToString(), out var optReset)) s.OptionsResetVersion = optReset;
 
+            var migrated = false;
+
             // 1.4.28: 예전 기본값(true)으로 저장돼 있던 자동 접속을 한 번만 끈다.
-            // 이후 설정 창에서 다시 켜면 settingsSchemaVersion 이 1로 저장돼 그대로 유지된다.
-            if (s.SettingsSchemaVersion < CurrentSettingsSchemaVersion)
+            // 이후 설정 창에서 다시 켜면 settingsSchemaVersion 이 올라가 그대로 유지된다.
+            if (s.SettingsSchemaVersion < 1)
             {
                 s.AutoConnect = false;
-                s.SettingsSchemaVersion = CurrentSettingsSchemaVersion;
-                s.Save();
+                migrated = true;
             }
+
+            // 1.4.35: 서버 주소를 도메인이 아니라 공인 IP로 저장해 두었던 설정을 지금 서버 주소로 바꾼다.
+            // 도메인으로 저장된 값(직접 고른 주소)은 건드리지 않는다.
+            if (s.SettingsSchemaVersion < CurrentSettingsSchemaVersion && IsLegacyIpAddress(s.ServerAddress))
+            {
+                s.ServerAddress = PatcherConfig.ServerAddress;
+                migrated = true;
+            }
+
+            if (s.SettingsSchemaVersion < CurrentSettingsSchemaVersion)
+            {
+                s.SettingsSchemaVersion = CurrentSettingsSchemaVersion;
+                migrated = true;
+            }
+
+            if (migrated) s.Save();
         }
         catch (Exception)
         {
             // 설정 파일이 깨져 있으면 기본값으로 시작한다.
         }
         return s;
+    }
+
+    /// <summary>
+    /// 예전 런처는 서버 주소를 도메인이 아니라 공인 IP 그대로 저장했다(예: "1.2.3.4", "1.2.3.4:25565").
+    /// 그런 값만 옛 주소로 보고 걸러 낸다. 도메인 글자나 사설·로컬 IP는 직접 고른 값으로 본다.
+    /// </summary>
+    private static bool IsLegacyIpAddress(string? address)
+    {
+        if (string.IsNullOrWhiteSpace(address)) return false;
+
+        var value = address.Trim();
+        var colon = value.LastIndexOf(':');
+        if (colon > 0) value = value[..colon];          // "1.2.3.4:25565" → "1.2.3.4"
+
+        if (!IPAddress.TryParse(value, out var ip)) return false;
+        if (ip.AddressFamily != AddressFamily.InterNetwork) return false;
+        if (IPAddress.IsLoopback(ip)) return false;
+
+        var b = ip.GetAddressBytes();
+        var isPrivateOrLocal =
+            b[0] == 10 ||
+            (b[0] == 192 && b[1] == 168) ||
+            (b[0] == 172 && b[1] >= 16 && b[1] <= 31) ||
+            (b[0] == 169 && b[1] == 254);
+        return !isPrivateOrLocal;
     }
 
     public void Save()

@@ -18,7 +18,7 @@ public static class PatcherConfig
     public const string GithubToken = "";
 
     /// <summary>런처 버전 (창 아래·로그에 표시).</summary>
-    public const string AppVersion = "1.4.31";
+    public const string AppVersion = "1.4.35";
 
     /// <summary>설정 창 '로그 공유' 버튼이 로그를 올릴 디스코드 웹훅.</summary>
     public const string DiscordLogWebhookUrl =
@@ -30,7 +30,7 @@ public static class PatcherConfig
 
     // ── 게임 실행 ─────────────────────────────────────────────
     /// <summary>게임을 실행할 때 자동으로 접속할 서버 주소. 비워 두면 자동 접속하지 않습니다.</summary>
-    public const string ServerAddress = "182.211.20.81";
+    public const string ServerAddress = "raks.kro.kr";
 
     /// <summary>자동 접속 포트.</summary>
     public const int ServerPort = 25565;
