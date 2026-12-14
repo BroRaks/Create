@@ -1134,7 +1134,8 @@
   var TAB_W = 56
   var TAB_H = 46
   var TAB_STEP = 48
-  var TAB_TOTAL = TABS.length * TAB_STEP
+  // 탭 줄 실제 높이 — 마지막 탭 아래 간격 2px 은 빼고 4*48+46 = 238
+  var TAB_STRIP_H = (TABS.length - 1) * TAB_STEP + TAB_H
 
   function drawSideTab(g, font, x, y, tab, sel, hov, dir) {
     var dx = x
@@ -1427,39 +1428,57 @@
 
   // ══════════════════════════════════════════════
   // 인벤토리 확장 창 — 바닐라 176x166 슬롯은 1px 도 가리지 않고 바깥 4면만
-  //   좌우 +18 · 위 +36 · 아래 +16 → 창 212 x 218
+  //   좌우 +18 · 위 +46 · 아래 +26 → 창 212 x 238.
+  //   높이를 왼쪽 탭 줄(TAB_STRIP_H=238)과 똑같이 맞춰 위/아래 끝이 탭 줄과
+  //   정확히 정렬된다. 늘어난 20px 은 위/아래 여백에 10px 씩 나눠 넣었다.
   var INV_SIDE = 18
-  var INV_TOP = 36
-  var INV_BOT = 16
+  var INV_TOP = 46
+  var INV_BOT = 26
 
   function invFrameGeom(geo) {
+    var h = geo.h + INV_TOP + INV_BOT
+    var y = geo.top - INV_TOP
+    if (geo.sh > 0) {
+      // 작은 화면 — 프레임이 화면(위아래 2px 여백)을 넘지 않게 높이를 줄이고
+      //   위치를 화면 안으로 당긴다. 바닐라 패널은 그대로 두고 위/아래 띠
+      //   두께(topPad/botPad)만 줄어든다. 예) 427x240 → h=236, y=2,
+      //   topPad=35(머리띠 내용물 32px 은 들어간다), botPad=35.
+      //   탭 줄(238)은 프레임보다 2px 길어 아래 끝이 화면 끝에 닿는다.
+      var maxH = geo.sh - 4
+      if (h > maxH) h = Math.max(geo.h + 52, maxH)
+      if (y < 2) y = 2
+      if (y + h > geo.sh - 2) y = Math.max(2, geo.sh - 2 - h)
+    }
     return {
       x: geo.left - INV_SIDE,
-      y: geo.top - INV_TOP,
+      y: y,
       w: geo.w + INV_SIDE * 2,
-      h: geo.h + INV_TOP + INV_BOT
+      h: h,
+      // 실제 위/아래 띠 두께 — 작은 화면에서 프레임이 당겨지면 INV_TOP/BOT 과 달라진다
+      topPad: geo.top - y,
+      botPad: y + h - (geo.top + geo.h)
     }
   }
 
   // 4면 양피지 띠 — 9조각 판을 창 전체에 깔면 바닐라 슬롯판을 덮으므로 띠로만 두른다
   function drawInvBands(g, f) {
     // 위 띠 (머리띠를 겸한다)
-    if (!txNineTile(g, 'frame', N9.leather, f.x, f.y, f.w, INV_TOP)) {
-      fillRect(g, f.x, f.y, f.w, INV_TOP, TH.wood)
-      boxBorder(g, f.x, f.y, f.w, INV_TOP, TH.ink)
+    if (!txNineTile(g, 'frame', N9.leather, f.x, f.y, f.w, f.topPad)) {
+      fillRect(g, f.x, f.y, f.w, f.topPad, TH.wood)
+      boxBorder(g, f.x, f.y, f.w, f.topPad, TH.ink)
       fillRect(g, f.x + 1, f.y + 1, f.w - 2, 1, TH.brassHi)
-      fillRect(g, f.x, f.y + INV_TOP - 2, f.w, 1, TH.brassMd)
+      fillRect(g, f.x, f.y + f.topPad - 2, f.w, 1, TH.brassMd)
     }
     // 아래 띠
-    var by = f.y + f.h - INV_BOT
-    if (!txNineTile(g, 'frame', N9.leather, f.x, by, f.w, INV_BOT)) {
-      fillRect(g, f.x, by, f.w, INV_BOT, TH.wood)
-      boxBorder(g, f.x, by, f.w, INV_BOT, TH.ink)
+    var by = f.y + f.h - f.botPad
+    if (!txNineTile(g, 'frame', N9.leather, f.x, by, f.w, f.botPad)) {
+      fillRect(g, f.x, by, f.w, f.botPad, TH.wood)
+      boxBorder(g, f.x, by, f.w, f.botPad, TH.ink)
       fillRect(g, f.x + 1, by + 1, f.w - 2, 1, TH.brassMd)
     }
     // 좌우 띠
-    var sy = f.y + INV_TOP
-    var sh = f.h - INV_TOP - INV_BOT
+    var sy = f.y + f.topPad
+    var sh = f.h - f.topPad - f.botPad
     if (!txNineTile(g, 'frame', N9.leather, f.x, sy, INV_SIDE, sh)) {
       fillRect(g, f.x, sy, INV_SIDE, sh, TH.wood)
       boxBorder(g, f.x, sy, INV_SIDE, sh, TH.ink)
@@ -1471,8 +1490,8 @@
       fillRect(g, f.x + f.w - 2, sy, 1, sh, TH.brassMd)
     }
     // 띠 안쪽 모서리에 얇은 그림자 (바닐라 판은 1px 도 덮지 않는다)
-    fillRect(g, f.x + INV_SIDE - 2, f.y + INV_TOP, 2, sh, (0x22000000 | 0))
-    fillRect(g, f.x + f.w - INV_SIDE, f.y + INV_TOP, 2, sh, (0x22000000 | 0))
+    fillRect(g, f.x + INV_SIDE - 2, f.y + f.topPad, 2, sh, (0x22000000 | 0))
+    fillRect(g, f.x + f.w - INV_SIDE, f.y + f.topPad, 2, sh, (0x22000000 | 0))
   }
 
   // 머리띠 — ① 문장 · 이름 · 프로필 > ② 생활 Lv N · 진행 게이지
@@ -1480,22 +1499,25 @@
     var total = barInfo ? (Number(barInfo.total) || 0) : 0
     var maxLv = S.SKILLS.length * S.MAX_LEVEL
     var pct = maxLv > 0 ? Math.round(total * 100 / maxLv) : 0
+    // 머리띠가 46px 로 늘어난 만큼 내용물(원래 36px 기준)을 세로 가운데로 내린다.
+    //   작은 화면에서 topPad 가 줄면 내리는 양도 같이 줄어든다.
+    var hy = Math.max(0, Math.round((f.topPad - 36) / 2))
     // ① 이름은 '프로필 >' 앞까지만 — 길면 fitText 로 줄여 겹치지 않게
     var right = '프로필 >'
     var rx = f.x + f.w - 10 - font.width(right)
-    txIcon(g, 'crest', f.x + 8, f.y + 5, 16)
+    txIcon(g, 'crest', f.x + 8, f.y + hy + 5, 16)
     // 밝은 양피지 위 이름 — 그림자를 켜면 글자가 두 번 그려진 것처럼 겹쳐 보인다.
     // 그림자 없는 진한 잉크색 단일 텍스트로 그린다 ('프로필 >'·'생활 Lv'도 그림자 없음).
     drawStr(g, font, fitText(font, playerName(), Math.max(24, rx - 8 - (f.x + 30))),
-      f.x + 30, f.y + 9, TH.ink, false)
-    drawStr(g, font, right, rx, f.y + 9, hov ? TH.gold : TH.creamDim, false)
-    fillRect(g, rx - 6, f.y + 7, 1, 12, (0x50000000 | 0))
+      f.x + 30, f.y + hy + 9, TH.ink, false)
+    drawStr(g, font, right, rx, f.y + hy + 9, hov ? TH.gold : TH.creamDim, false)
+    fillRect(g, rx - 6, f.y + hy + 7, 1, 12, (0x50000000 | 0))
     // ②
     var lvText = '생활 Lv ' + total
-    drawStr(g, font, lvText, f.x + 10, f.y + 24, TH.gold, false)
+    drawStr(g, font, lvText, f.x + 10, f.y + hy + 24, TH.gold, false)
     var bx = Math.max(f.x + 74, f.x + 10 + font.width(lvText) + 8)
     if (bx > f.x + f.w - 48) bx = f.x + f.w - 48
-    drawBar(g, bx, f.y + 25, f.x + f.w - 10 - bx, 7, pct, 'gold')
+    drawBar(g, bx, f.y + hy + 25, f.x + f.w - 10 - bx, 7, pct, 'gold')
   }
 
   function invDockX(f, geo) {
@@ -1507,10 +1529,13 @@
   }
 
   // 보유 금액 자리 — 창의 오른쪽 아래. 장신구 판이 오른쪽에 있으면 그 판의 오른쪽 끝에 맞춘다
-  // 탭 세로 위치 — 그리기와 클릭이 같은 값을 쓴다
+  // 탭 세로 위치 — 그리기와 클릭이 같은 값을 쓴다.
+  //   프레임 높이와 탭 줄 높이가 같으므로 탭 줄 위 끝 = 프레임 위 끝.
+  //   화면이 탭 줄보다 짧으면(높이 240 미만) 위 여백 2px 에 붙이고
+  //   아래 끝이 화면 끝에 닿는 것으로 둔다 (기존 폴백과 같은 방식).
   function invDockY(f, geo) {
-    var dy = f.y + 10
-    if (dy + TAB_TOTAL > geo.sh - 2) dy = Math.max(2, geo.sh - 2 - TAB_TOTAL)
+    var dy = f.y
+    if (geo.sh > 0 && dy + TAB_STRIP_H > geo.sh - 2) dy = Math.max(2, geo.sh - 2 - TAB_STRIP_H)
     return dy
   }
 
@@ -1527,7 +1552,7 @@
     var geo = invGeom(scr)
     var f = invFrameGeom(geo)
     drawInvBands(g, f)
-    drawInvHeader(g, font, f, hit(mx, my, f.x, f.y + 4, f.w, 18))
+    drawInvHeader(g, font, f, hit(mx, my, f.x, f.y, f.w, f.topPad))
 
     // 밝은 양피지 패널이라 바닐라 라벨('제작'/'인벤토리')은 그대로 읽힌다.
 
@@ -1542,7 +1567,7 @@
       drawJewelPanel(g, font, jl, mx, my, jAreas)
       if (areas) {
         for (var ka = 0; ka < jAreas.length; ka++) areas.push(jAreas[ka])
-        areas.push({ x: f.x + Math.round(f.w / 2), y: f.y, w: Math.round(f.w / 2), h: INV_TOP, fn: profileClick })
+        areas.push({ x: f.x + Math.round(f.w / 2), y: f.y, w: Math.round(f.w / 2), h: f.topPad, fn: profileClick })
       }
       var tip = jewelHovered(jAreas, mx, my)
       if (tip) {
@@ -1597,7 +1622,7 @@
         out.push({ x: tx, y: ty, w: TAB_W, h: TAB_H, fn: function () { tapTab(id) } })
       })(t.id, dock.x, dy + i * TAB_STEP)
     }
-    out.push({ x: f.x + Math.round(f.w / 2), y: f.y, w: Math.round(f.w / 2), h: INV_TOP, fn: profileClick })
+    out.push({ x: f.x + Math.round(f.w / 2), y: f.y, w: Math.round(f.w / 2), h: f.topPad, fn: profileClick })
     if (!isCuriosScreen(scr)) {
       var jl = jewelLayout(f, geo, dock.right)
       if (jl.visible) {
