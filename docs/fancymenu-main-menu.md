@@ -14,7 +14,7 @@
 | `pack/config/fancymenu/assets/raks/btn_settings_{normal,hover}.png` | `설정` |
 | `pack/config/fancymenu/assets/raks/btn_quit_{normal,hover}.png` | `게임 종료` |
 | `pack/config/fancymenu/assets/raks/badge_server.png` | 우측 상단 서버 주소 배지 |
-| `pack/config/fancymenu/options.txt` | 전역 설정 (`##[customization]` 의 `show_customization_overlay = 'false'` 로 상단 메뉴바 숨김) |
+| `pack/config/fancymenu/options.txt` | 전역 설정 (`##[customization]` 의 `show_customization_overlay = 'false'` 로 상단 메뉴바 숨김, `##[tutorial]` 의 `show_welcome_screen = 'false'` 로 첫 실행 환영 화면 끔) |
 
 ## 상단 메뉴바 숨김
 
@@ -28,6 +28,18 @@ FancyMenu 3.11.2 는 `config/fancymenu/options.txt` 의 `show_customization_over
   `modpack_mode` 는 메뉴바 단축키까지 막히므로, 편집이 필요할 때 다시 켤 수 있는 `show_customization_overlay` 만 내렸습니다.
 - 파일 형식은 Konkrete `Config` 형식입니다: `##[카테고리]` 아래 `B:키 = '값';`.
 - 이 파일은 `launcher` 의 `preserve` 목록에 없어서 패치 때마다 다시 깔리고, 그때마다 메뉴바는 숨김 상태로 돌아갑니다.
+
+## 첫 실행 환영 화면("Welcome to FancyMenu!") 끄기
+
+FancyMenu 3.11.2 는 첫 타이틀 화면에서 문서 안내 창(환영 화면)을 한 번 띄웁니다.
+`config/fancymenu/options.txt` 의 `show_welcome_screen` 을 `false` 로 두면 뜨지 않습니다.
+
+- 키 이름·기본값은 `fancymenu_neoforge_3.11.2_MC_1.21.1.jar` 의 `de.keksuccino.fancymenu.Options` 생성자 바이트코드에서 확인했습니다
+  (`show_welcome_screen`, Boolean, 기본 `true`, 카테고리 `tutorial`, 파일은 `config/fancymenu/options.txt`).
+- 표시 조건은 `MixinMinecraft.before_setScreen_FancyMenu` 에 있습니다: `show_welcome_screen` 이 `true` 이고
+  `modpack_mode` 가 `false` 이며 화면이 `TitleScreen` 일 때만 창을 엽니다(열기 직전에 값을 `false` 로 저장).
+  우리 팩은 `modpack_mode = 'false'` 라서 조건이 성립하므로, 이 키를 직접 내려야 창이 뜨지 않습니다.
+- 이 파일은 패치 때마다 통째로 다시 깔리므로, 이 줄이 없으면 친구들 PC에서 패치 후 환영 화면이 다시 뜹니다.
 
 ## 버튼과 동작
 
