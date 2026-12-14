@@ -1,0 +1,2512 @@
+// kubejs/client_scripts/Life_Client_v15.js
+// 생활 수첩 + 인벤토리 확장 창 + 왼쪽 사이드 독 + 장신구(Curios) 칸 + 위치 공유 HUD
+// 필요: kubejs/startup_scripts/Life_Shared_v2.js + kubejs/server_scripts/Life_Server_v4.js
+//
+// v15 — 오래된 양피지 RPG 리스타일 (밝은 크림 종이 + 탄색 슬롯 + 갈색 테두리)
+//   · 텍스처를 assets/kubejs/textures/gui/life_glass/ 로 교체 (아틀라스 좌표는 v12 와 동일).
+//     거의 불투명한 크림 패널에 은은한 얼룩·섬유 노이즈와 가장자리 비네트를 넣었다.
+//     9조각 노이즈는 타일 주기로 반복돼 이음새가 드러나지 않는다.
+//   · TH 팔레트를 양피지 의미로 재매핑 — 글자(ink 계열)는 진한 갈색, 배경(paper/wood 계열)은
+//     크림/베이지, 강조(brass 계열)는 절제된 골드/갈색으로.
+//   · JEI 접기 단추를 화면 오른쪽 아래 구석, JEI 설정(렌치) 버튼 바로 왼쪽으로 이동.
+//   · 가운데 바닐라 인벤토리 패널도 양피지로 교체 — 텍스처 오버라이드
+//     assets/minecraft/textures/gui/container/inventory.png (슬롯 좌표는 바닐라와 동일).
+//     밝은 패널이라 바닐라 라벨('제작'/'인벤토리')은 그대로 읽힌다.
+//   · 레이아웃 확대 — 탭 56x46(간격 2), 프레임 좌우 +18·위 +36·아래 +16,
+//     장신구 패널 88x168(셀 26), 금액 판 높이 22, JEI 칩 높이 14.
+//     아틀라스에서 탭/장신구 스프라이트 위치가 바뀌었다 (W.tab_*, REG.jewel).
+//   · 그 외 동작은 v14 와 같다.
+//
+// v14 — 장기 성장 구조(10 → 50단계) 화면
+//   · 단계 합 X / 300 · Lv.N / 50 표시, 5단계짜리 10등급 링(2·4·6·8등급 끝에 심사 표식)
+//   · 승급 심사 대기(10/20/30/40)이면 오른쪽 상세에 납품 재료 이름·보유/필요 수량(아이콘)과
+//     [승급 심사] 버튼을 보여 준다. 재료가 충분하면 초록, 모자라면 빨강 + 버튼 잠금.
+//     버튼 → life:promote { skill } → 서버가 재검사 뒤 재료를 빼고 level+1 · xp=0
+//   · 지금 적용 중인 소소한 생활 패시브(광석 +1 6% 등)와 다음 단계를 한 줄로 안내
+//   · v13 의 스팀펑크 픽셀 UI·장신구·JEI·탭 호버·돈 표시는 그대로
+//
+// v13 — 인게임 사진에서 나온 5가지 손질
+//   · 크리에이티브 인벤토리(CreativeModeInventoryScreen)에는 아무것도 그리지 않는다 (겹침 제거)
+//   · '제작' 글씨 두 번 그려 뭉개지던 것 — 바닐라가 그리는 이름표만 남기고 우리 것은 뺐다
+//   · 장신구 칸: 누르면 실제로 Curios 슬롯에 끼우고 뺀다 (life:curio_click → 서버가 처리)
+//       손에 아이템을 들고 누르면 그 칸에 장착, 빈 손으로 누르면 회수. 낄 수 없는 칸이면 안내.
+//       커서에 장신구를 들면 낄 수 있는 칸이 은은하게 빛난다.
+//   · 보유 금액: 서버가 -1(모름)을 보내도 마지막으로 확인된 금액은 그대로 둔다 (깜빡임 방지)
+//   · 오른쪽 JEI 재료 목록: 창 아래 'JEI 접기/열기' 단추로 접었다 편다 (mezz.jei Internal#getClientToggleState)
+//   · 사이드 탭: 호버 텍스처가 256px 밖으로 잘려 세로 줄무늬가 보이던 것 수정 + 호버 확대 효과
+//
+// v12 — 선명한 픽셀 베벨 스팀펑크 (참고 사진의 1px 베벨 · 정돈된 배치 · 16x16 픽셀 아이콘)
+//   · 텍스처는 assets/kubejs/textures/gui/life_v12/ (frame.png · widgets.png · icons.png · book.png).
+//     모든 조각을 1:1 픽셀로 찍고, 9조각은 늘리지 않고 1:1 타일로 이어 붙인다 — 뭉개짐이 없다.
+//     텍스처가 없거나 blit 이 실패하면 그 부분만 fill 그리기로 폴백한다.
+//   · 인벤토리: 바닐라 176x166 슬롯은 1px 도 가리지 않고 바깥 4면만 감싼다 (좌우 +14 · 위 +32 · 아래 +14).
+//     머리띠 — ① 문장 아이콘 · 이름 · 프로필 > ② 생활 Lv N · 진행 게이지.
+//     보유 금액(동전 + N원)은 머리띠에서 빼서 창 오른쪽 아래에 따로 붙인다.
+//   · 장신구 칸: 인벤토리 오른쪽에 장신구 전용 패널. Curios API 로 장착된 장신구 슬롯/아이템을
+//     읽어 표시하고, 누르면 Curios 장신구 화면을 연다. 모드가 없어도 빈 칸이 예쁘게 그려진다.
+//   · 생활 수첩: 가죽 표지 + 황동 모서리 + 펼친 양피지. 위 6장 카드 · 왼쪽 10단계 링과 다이얼 ·
+//     오른쪽 팔 때 받는 값 / 지금 할 일 / 승급 순서 / 단계 보상.
+//     보유 금액(동전 + N원)은 인벤토리와 똑같이 책 바깥 오른쪽 아래에 붙인다.
+//   · 배경: 창 바깥에 불투명 판을 깔지 않는다. 바닐라 인벤토리처럼 게임 화면이 비쳐 보인다.
+//
+// 유지되는 동작 (v1~v10 과 같다)
+//   인벤토리 왼쪽 세로 탭 5개 — 캐릭터 · 생활 · 상점 · 지도 · 파티
+//   캐릭터: 인벤토리 화면 그대로 / 생활: life:request_open / 상점: shop:refresh
+//   지도: Xaero 월드맵 → FTB Chunks → 키바인딩 / 파티: FTB Teams GUI
+//   위치 공유 HUD — /위치 켜기 로 켜면 파티가 아니어도 공유 중인 사람의 거리·방향이 보인다
+(() => {
+  var S = global.LifeShared
+  if (!S) {
+    console.error('[Life] kubejs/startup_scripts/Life_Shared_v2.js 가 없습니다. 파일을 넣고 게임을 "재시작"하세요.')
+    return
+  }
+
+  var McMinecraft = Java.loadClass('net.minecraft.client.Minecraft')
+  var McScreen = Java.loadClass('net.minecraft.client.gui.screens.Screen')
+  var McInventoryScreen = null
+  try { McInventoryScreen = Java.loadClass('net.minecraft.client.gui.screens.inventory.InventoryScreen') } catch (e0) {
+    McInventoryScreen = null
+  }
+  // Curios 는 없을 수 있다 — 항상 try/catch
+  var CuriosScreenCls = null
+  try { CuriosScreenCls = Java.loadClass('top.theillusivec4.curios.client.gui.CuriosScreen') } catch (eCur) {
+    CuriosScreenCls = null
+  }
+  // 플레이어 인벤토리 옆에 Curios 가 붙이는 작은 단추 — 우리 패널이 그 역할을 하므로 숨긴다
+  var CuriosButtonCls = null
+  try { CuriosButtonCls = Java.loadClass('top.theillusivec4.curios.client.gui.CuriosButton') } catch (eCB) {
+    CuriosButtonCls = null
+  }
+  // 크리에이티브 인벤토리는 우리 창을 그리지 않는다 (블록 목록 위에 겹쳐 보였다)
+  var McCreativeScreen = null
+  try { McCreativeScreen = Java.loadClass('net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen') } catch (eCr) {
+    McCreativeScreen = null
+  }
+
+  var mc = McMinecraft.getInstance()
+  var logTag = '[Life] '
+
+  function safe(label, fn) {
+    try { return fn() } catch (e) { console.error(logTag + label + ': ' + e) }
+    return undefined
+  }
+
+  function hit(mx, my, x, y, w, h) {
+    return mx >= x && mx < x + w && my >= y && my < y + h
+  }
+
+  function clampNum(v, lo, hi) {
+    var n = Number(v)
+    if (isNaN(n)) n = lo
+    if (n < lo) n = lo
+    if (n > hi) n = hi
+    return n
+  }
+
+  // NBT StringTag 는 앞뒤에 " 가 붙어 올 수 있다
+  function nbtStr(data, key) {
+    if (!data) return ''
+    try {
+      if (typeof data.getString === 'function') return String(data.getString(key) || '')
+    } catch (e) {}
+    var s = String(data[key] || '')
+    if (s.length >= 2 && s.charAt(0) === '"' && s.charAt(s.length - 1) === '"') {
+      s = s.substring(1, s.length - 1)
+    }
+    return s
+  }
+
+  function nbtNum(data, key, defVal) {
+    if (!data) return defVal
+    try {
+      if (typeof data.contains === 'function' && data.contains(key)) return Number(data.getDouble(key))
+    } catch (e) {}
+    var n = Number(data[key])
+    return isNaN(n) ? defVal : n
+  }
+
+  // ══════════════════════════════════════════════
+  // 팔레트 — 오래된 양피지 · 크림/베이지 · 갈색/골드 (v15)
+  //   이름은 v14 그대로 두고 의미만 바꾼다:
+  //   글자(ink/cream 계열)는 밝은 종이 위에서 읽히도록 진한 갈색으로,
+  //   배경(paper/wood 계열)은 크림/베이지로, 강조(brass 계열)는 골드/갈색으로.
+  // ══════════════════════════════════════════════
+  var TH = {
+    // 판 바탕 (구 가죽)
+    woodDk: (0xFFD8CBB2 | 0),
+    wood: (0xFFE1D4BA | 0),
+    woodHi: (0xFFF0E7D3 | 0),
+    // 골드 · 갈색 강조 (구 황동/청동/구리)
+    brass: (0xFFC49A52 | 0),
+    brassHi: (0xFFE3C078 | 0),
+    brassMd: (0xFFA67C37 | 0),
+    brassDk: (0xFF7A5A2E | 0),
+    brassDeep: (0xFF4A351D | 0),
+    copper: (0xFFB7794C | 0),
+    copperHi: (0xFFD9A066 | 0),
+    // 양피지 판 — 폴백 그리기 전용 바탕색
+    paper: (0xFFEDE6D6 | 0),
+    paperHi: (0xFFF7F1E2 | 0),
+    paper2: (0xFFE7DCC6 | 0),
+    paperDk: (0xFFDCCDB0 | 0),
+    paperEdge: (0xFFB7A17E | 0),
+    slot: (0xFFD8CBB2 | 0),
+    slotS: (0xFFBFAE91 | 0),
+    // 글자 (밝은 종이 위)
+    ink: (0xFF3B2A1A | 0),
+    inkSoft: (0xFF6B543C | 0),
+    inkFaint: (0xFF8A755B | 0),
+    inkGold: (0xFF8A5A12 | 0),
+    cream: (0xFF3B2A1A | 0),
+    creamDim: (0xFF77644D | 0),
+    gold: (0xFF8A5A12 | 0),
+    // 상태
+    emerald: (0xFF2F7D4F | 0),
+    emeraldHi: (0xFF79B98A | 0),
+    emeraldDk: (0xFF1F5C39 | 0),
+    ruby: (0xFFB03A32 | 0),
+    rubyHi: (0xFFD9776B | 0),
+    // 반투명
+    shade: (0x55000000 | 0),
+    shade2: (0x38000000 | 0),
+    glow: (0x40B98A3E | 0),
+    hi: (0x40FFF8E8 | 0),
+  }
+  TH.text = TH.ink
+  TH.dim = TH.inkSoft
+  TH.faint = TH.inkFaint
+
+  var COL_UP = (0xFF8A5A12 | 0)
+  var COL_DOWN = (0xFF2F7D4F | 0)
+
+  // ══════════════════════════════════════════════════════════════
+  // 텍스처 — assets/kubejs/textures/gui/life_glass/ (좌표는 life_v12 와 동일)
+  //   · 키마다 따로 없어도 되는 구조 (없는 부품만 폴백)
+  //   · blit 은 반드시 11인자 (x,y,w,h,u,v,sw,sh,texW,texH)
+  //   · 모든 조각을 1:1 로 찍었다 — 늘리지 않고 타일로 이어 붙여야 선명하다
+  // ══════════════════════════════════════════════════════════════
+  var TEX = {
+    frame: 'kubejs:textures/gui/life_glass/frame.png',
+    widgets: 'kubejs:textures/gui/life_glass/widgets.png',
+    icons: 'kubejs:textures/gui/life_glass/icons.png',
+    book: 'kubejs:textures/gui/life_glass/book.png',
+    money: 'kubejs:textures/gui/money_won.png'
+  }
+  var TEX_SIZE = {
+    frame: [256, 256],
+    widgets: [256, 128],
+    icons: [128, 64],
+    book: [520, 302],
+    money: [32, 32]
+  }
+
+  // 9조각 판 — [x, y, 모서리c, 변e] (블록 크기 = 2c+e, 늘리지 않고 1:1 타일)
+  var N9 = {
+    leather: [0, 0, 6, 8],
+    parch: [24, 0, 6, 8],
+    brass: [48, 0, 5, 8],
+    dark: [72, 0, 5, 8],
+    slot: [96, 0, 5, 8],
+    inset: [120, 0, 5, 8]
+  }
+  // 고정 크기 스프라이트 — [x, y, w, h]
+  var REG = {
+    cardOff: [0, 32, 72, 44],
+    cardOn: [76, 32, 72, 44],
+    dial: [0, 84, 96, 96],
+    jewel: [96, 80, 88, 168],
+    gear: [200, 32, 16, 16],
+    crest: [220, 32, 16, 16],
+    coin: [240, 32, 16, 16],
+    bookIcon: [200, 52, 16, 16],
+    arrow: [220, 52, 16, 16],
+    rivet: [240, 52, 4, 4],
+    paper: [200, 72, 8, 8],
+    darktile: [210, 72, 8, 8],
+    brasstile: [220, 72, 8, 8],
+    greentile: [230, 72, 8, 8],
+    redtile: [240, 72, 8, 8],
+    leathertile: [200, 84, 8, 8]
+  }
+
+  // 위젯 (widgets.png) — 9조각은 [x, y, w, h, c, e], 고정은 [x, y, w, h]
+  var W = {
+    btn_gold_normal: [0, 0, 12, 12, 3, 6], btn_gold_hover: [14, 0, 12, 12, 3, 6],
+    btn_gold_disabled: [28, 0, 12, 12, 3, 6],
+    btn_bronze_normal: [0, 14, 12, 12, 3, 6], btn_bronze_hover: [14, 14, 12, 12, 3, 6],
+    btn_bronze_disabled: [28, 14, 12, 12, 3, 6],
+    btn_dark_normal: [0, 28, 12, 12, 3, 6], btn_dark_hover: [14, 28, 12, 12, 3, 6],
+    btn_dark_disabled: [28, 28, 12, 12, 3, 6],
+    chip: [44, 0, 16, 16, 4, 8], chipDark: [64, 0, 16, 16, 4, 8], chipBrass: [84, 0, 16, 16, 4, 8],
+    tab_off: [108, 0, 56, 46], tab_on: [166, 0, 56, 46], tab_hover: [108, 50, 60, 48],
+    node_off: [168, 100, 18, 18], node_on: [188, 100, 18, 18], node_done: [208, 100, 18, 18],
+    close0: [228, 100, 14, 14], close1: [244, 100, 14, 14],
+    barGold: [168, 70, 10, 8, 2, 6], barGreen: [180, 70, 10, 8, 2, 6],
+    barRed: [192, 70, 10, 8, 2, 6], barTrack: [204, 70, 10, 8, 2, 6]
+  }
+  // 아이콘 (icons.png) — 16x16
+  var IC = {
+    helmet: [0, 0, 16, 16], sprout: [16, 0, 16, 16], coinbag: [32, 0, 16, 16],
+    map: [48, 0, 16, 16], party: [64, 0, 16, 16], crest: [80, 0, 16, 16],
+    gear: [96, 0, 16, 16], coin: [112, 0, 16, 16],
+    necklace: [0, 16, 16, 16], ring: [16, 16, 16, 16], belt: [32, 16, 16, 16],
+    charm: [48, 16, 16, 16], back: [64, 16, 16, 16], head: [80, 16, 16, 16],
+    hands: [96, 16, 16, 16], feet: [112, 16, 16, 16],
+    trinket: [0, 32, 16, 16], arrow: [16, 32, 16, 16], lock: [32, 32, 16, 16],
+    check: [48, 32, 16, 16], book: [64, 32, 16, 16]
+  }
+
+  var TX = { tried: false, map: {}, n: 0, fail: 0 }
+
+  function txRl(path) {
+    try {
+      var RL = Java.loadClass('net.minecraft.resources.ResourceLocation')
+      try { return RL.fromNamespaceAndPath('kubejs', path) } catch (e1) {}
+      try { return RL.parse('kubejs:' + path) } catch (e2) {}
+      return null
+    } catch (e) { return null }
+  }
+
+  function txInit() {
+    if (TX.tried) return
+    TX.tried = true
+    try {
+      var rm = null
+      try { rm = mc.getResourceManager() } catch (eRm) { rm = null }
+      if (!rm) {
+        TX.tried = false
+        return
+      }
+      for (var k in TEX) {
+        try {
+          var p = String(TEX[k])
+          if (p.indexOf('kubejs:') === 0) p = p.substring(7)
+          var rl = txRl(p)
+          if (!rl) continue
+          var res = rm.getResource(rl)
+          var present = !!(res && (typeof res.isPresent === 'function' ? res.isPresent() : true))
+          if (present) TX.map[k] = rl
+        } catch (e1) {}
+      }
+    } catch (e) {}
+  }
+
+  function txOn(key) {
+    if (!TX.tried) txInit()
+    return Boolean(TX.map[key])
+  }
+
+  // 11인자 blit — 목적 크기와 소스 사각형을 따로 준다
+  function txBlit(g, key, dx, dy, dw, dh, u, v, sw, sh) {
+    if (!TX.tried) txInit()
+    var rl = TX.map[key]
+    var sz = TEX_SIZE[key]
+    if (!rl || !sz) return false
+    dx = Math.round(dx); dy = Math.round(dy)
+    dw = Math.round(dw); dh = Math.round(dh)
+    if (dw <= 0 || dh <= 0 || sw <= 0 || sh <= 0) return true
+    try {
+      g.blit(rl, dx, dy, dw, dh, u, v, sw, sh, sz[0], sz[1])
+      TX.n++
+      return true
+    } catch (e) {
+      TX.fail++
+      delete TX.map[key]
+      console.error(logTag + '텍스처 blit 실패(' + key + ') → 기본 그리기로 전환: ' + e)
+      return false
+    }
+  }
+
+  // ══════════════════════════════════════════════
+  // 그리기 기본 — g.fill 은 끝점 좌표라 w/h 를 넘기면 뒤집힌다. 항상 fillRect 로.
+  // ══════════════════════════════════════════════
+  function fillRect(g, x, y, w, h, col) {
+    if (w <= 0 || h <= 0) return
+    try { g.fill(Math.round(x), Math.round(y), Math.round(x + w), Math.round(y + h), (col | 0)) } catch (e) {}
+  }
+
+  var GRAD_OK = true
+  function vgrad(g, x, y, w, h, topCol, botCol) {
+    if (w <= 0 || h <= 0) return
+    if (GRAD_OK) {
+      try {
+        g.fillGradient(Math.round(x), Math.round(y), Math.round(x + w), Math.round(y + h), topCol | 0, botCol | 0)
+        return
+      } catch (e) {
+        GRAD_OK = false
+        console.error(logTag + 'fillGradient 를 쓸 수 없어 단색으로 그립니다: ' + e)
+      }
+    }
+    fillRect(g, x, y, w, h, topCol)
+  }
+
+  function boxBorder(g, x, y, w, h, col) {
+    fillRect(g, x, y, w, 1, col)
+    fillRect(g, x, y + h - 1, w, 1, col)
+    fillRect(g, x, y, 1, h, col)
+    fillRect(g, x + w - 1, y, 1, h, col)
+  }
+
+  function fillCircle(g, cx, cy, r, col, step) {
+    var st = step || 1
+    if (r <= 0) return
+    for (var dy = -r; dy <= r; dy += st) {
+      var dx = Math.floor(Math.sqrt(Math.max(0, r * r - dy * dy)))
+      fillRect(g, cx - dx, cy + dy, dx * 2 + 1, st, col)
+    }
+  }
+
+  function drawLine(g, x1, y1, x2, y2, col, thick) {
+    var t = thick || 2
+    var dx = x2 - x1
+    var dy = y2 - y1
+    var steps = Math.max(Math.abs(dx), Math.abs(dy))
+    if (steps < 1) {
+      fillRect(g, x1, y1, t, t, col)
+      return
+    }
+    for (var s = 0; s <= steps; s += 2) {
+      var x = Math.round(x1 + dx * s / steps)
+      var y = Math.round(y1 + dy * s / steps)
+      fillRect(g, x, y, t, t, col)
+    }
+  }
+
+  // 갈색 리벳
+  function drawRivet(g, cx, cy, r) {
+    var rr = r || 2
+    fillCircle(g, cx, cy, rr + 1, (0x604A351D | 0), 1)
+    fillCircle(g, cx, cy, rr, TH.brassMd, 1)
+    fillRect(g, cx - rr + 1, cy - rr + 1, 1, 1, (0xE0FFF8E8 | 0))
+  }
+
+  // ══════════════════════════════════════════════
+  // 글자 — Rhino 에서 6인자 drawString 은 int/float 오버로드가 겹쳐 터진다. 시그니처를 명시한다.
+  // ══════════════════════════════════════════════
+  var DRAW_STR_SIG = 'drawString(net.minecraft.client.gui.Font,java.lang.String,int,int,int,boolean)'
+  function drawStr(g, font, text, x, y, color, shadow) {
+    var s = String(text === undefined || text === null ? '' : text)
+    if (!s) return
+    var x0 = Math.round(x)
+    var y0 = Math.round(y)
+    var c = (color | 0)
+    var sh = !!shadow
+    try {
+      if (typeof g[DRAW_STR_SIG] === 'function') {
+        g[DRAW_STR_SIG](font, s, x0, y0, c, sh)
+        return
+      }
+    } catch (e1) {}
+    try {
+      g.drawString(font, s, x0, y0, c, sh)
+      return
+    } catch (e2) {}
+    try { g.drawString(font, s, x0, y0, c) } catch (e3) {}
+  }
+
+  function drawCenterStr(g, font, text, cx, y, color, shadow) {
+    var s = String(text === undefined || text === null ? '' : text)
+    if (!s) return
+    drawStr(g, font, s, cx - font.width(s) / 2, y, color, shadow)
+  }
+
+  function drawRightStr(g, font, text, right, y, color, shadow) {
+    var s = String(text === undefined || text === null ? '' : text)
+    if (!s) return
+    drawStr(g, font, s, right - font.width(s), y, color, shadow)
+  }
+
+  function fitText(font, text, maxW) {
+    var s = String(text === undefined || text === null ? '' : text)
+    if (maxW <= 0) return ''
+    if (font.width(s) <= maxW) return s
+    var out = ''
+    for (var i = 0; i < s.length; i++) {
+      if (font.width(out + s.charAt(i) + '..') > maxW) break
+      out += s.charAt(i)
+    }
+    return out.length > 0 ? (out + '..') : ''
+  }
+
+  function wrapText(font, text, maxW) {
+    var out = []
+    var s = String(text === undefined || text === null ? '' : text)
+    var words = s.split(' ')
+    var line = ''
+    for (var i = 0; i < words.length; i++) {
+      var w = words[i]
+      var test = line ? (line + ' ' + w) : w
+      if (font.width(test) <= maxW) {
+        line = test
+        continue
+      }
+      if (line) out.push(line)
+      while (font.width(w) > maxW) {
+        var cut = 1
+        while (cut < w.length && font.width(w.substring(0, cut + 1)) <= maxW) cut++
+        out.push(w.substring(0, cut))
+        w = w.substring(cut)
+      }
+      line = w
+    }
+    if (line) out.push(line)
+    return out
+  }
+
+  // ══════════════════════════════════════════════
+  // 아이템
+  // ══════════════════════════════════════════════
+  var stackCache = {}
+  function safeItem(itemId) {
+    var key = String(itemId === undefined || itemId === null ? '' : itemId)
+    if (!key) return null
+    if (stackCache[key] !== undefined) return stackCache[key]
+    var st = null
+    try { st = Item.of(key) } catch (e) { st = null }
+    if (st && typeof st.isEmpty === 'function' && st.isEmpty()) st = null
+    stackCache[key] = st
+    return st
+  }
+
+  function drawItemAt(g, itemId, x, y) {
+    var st = safeItem(itemId)
+    if (!st) return false
+    try { g.renderItem(st, Math.round(x), Math.round(y)); return true } catch (e) {}
+    return false
+  }
+
+  function drawStackAt(g, stack, x, y) {
+    if (!stack) return false
+    try {
+      if (typeof stack.isEmpty === 'function' && stack.isEmpty()) return false
+    } catch (e0) {}
+    try { g.renderItem(stack, Math.round(x), Math.round(y)); return true } catch (e) {}
+    return false
+  }
+
+  function drawItemScaled(g, itemId, cx, cy, scale) {
+    var st = safeItem(itemId)
+    if (!st) return
+    var half = 8 * scale
+    try {
+      g.pose().pushPose()
+      g.pose().translate(cx - half, cy - half, 0)
+      g.pose().scale(scale, scale, 1)
+      g.renderItem(st, 0, 0)
+      g.pose().popPose()
+    } catch (e) {}
+  }
+
+  function drawTextScaled(g, font, text, x, y, scale, color) {
+    try {
+      g.pose().pushPose()
+      g.pose().translate(x, y, 0)
+      g.pose().scale(scale, scale, 1)
+      drawStr(g, font, text, 0, 0, color, false)
+      g.pose().popPose()
+    } catch (e) {}
+  }
+
+  // ── 1:1 타일 헬퍼 (늘리지 않는다 — 선명도가 여기서 갈린다) ────────────
+  // 가로 띠: 소스 조각 (tw x th) 을 tw 간격으로 이어 붙인다
+  function txBandH(g, key, x, y, w, h, u, v, tw, th) {
+    var xx = 0
+    while (xx < w) {
+      var cw = Math.min(tw, w - xx)
+      if (!txBlit(g, key, x + xx, y, cw, h, u, v, cw, th)) return false
+      xx += tw
+    }
+    return true
+  }
+
+  // 세로 띠: 소스 조각 (tw x th) 을 th 간격으로 이어 붙인다
+  function txBandV(g, key, x, y, w, h, u, v, tw, th) {
+    var yy = 0
+    while (yy < h) {
+      var ch = Math.min(th, h - yy)
+      if (!txBlit(g, key, x, y + yy, w, ch, u, v, tw, ch)) return false
+      yy += th
+    }
+    return true
+  }
+
+  // 가운데 패치 타일
+  function txPatch(g, key, x, y, w, h, u, v, tw, th) {
+    var yy = 0
+    while (yy < h) {
+      var ch = Math.min(th, h - yy)
+      var xx = 0
+      while (xx < w) {
+        var cw = Math.min(tw, w - xx)
+        if (!txBlit(g, key, x + xx, y + yy, cw, ch, u, v, cw, ch)) return false
+        xx += tw
+      }
+      yy += th
+    }
+    return true
+  }
+
+  // 9조각 — 모서리 c 는 그대로, 변과 가운데는 1:1 타일. reg = [x, y, c, e]
+  function txNineTile(g, key, reg, x, y, w, h) {
+    if (!reg) return false
+    var sx = reg[0]
+    var sy = reg[1]
+    var c = reg[2]
+    var e = reg[3]
+    x = Math.round(x)
+    y = Math.round(y)
+    w = Math.round(w)
+    h = Math.round(h)
+    if (w <= 0 || h <= 0) return true
+    var full = 2 * c + e
+    if (w < 2 * c + 1 || h < 2 * c + 1) {
+      return txBlit(g, key, x, y, w, h, sx, sy, full, full)
+    }
+    if (!txBlit(g, key, x, y, c, c, sx, sy, c, c)) return false
+    if (!txBlit(g, key, x + w - c, y, c, c, sx + c + e, sy, c, c)) return false
+    if (!txBlit(g, key, x, y + h - c, c, c, sx, sy + c + e, c, c)) return false
+    if (!txBlit(g, key, x + w - c, y + h - c, c, c, sx + c + e, sy + c + e, c, c)) return false
+    if (!txBandH(g, key, x + c, y, w - 2 * c, c, sx + c, sy, e, c)) return false
+    if (!txBandH(g, key, x + c, y + h - c, w - 2 * c, c, sx + c, sy + c + e, e, c)) return false
+    if (!txBandV(g, key, x, y + c, c, h - 2 * c, sx, sy + c, c, e)) return false
+    if (!txBandV(g, key, x + w - c, y + c, c, h - 2 * c, sx + c + e, sy + c, c, e)) return false
+    if (!txPatch(g, key, x + c, y + c, w - 2 * c, h - 2 * c, sx + c, sy + c, e, e)) return false
+    return true
+  }
+
+  // 고정 크기 스프라이트 (탭 · 노드 · 닫기 · 카드 · 다이얼)
+  function txSprite(g, key, reg, x, y, w, h) {
+    if (!reg) return false
+    return txBlit(g, key, x, y, w, h, reg[0], reg[1], reg[2], reg[3])
+  }
+
+  // 위젯 9조각 — W 항목은 [x, y, w, h, c, e] 이므로 c/e 만 뽑아 넘긴다
+  function txNineW(g, reg, x, y, w, h) {
+    if (!reg) return false
+    return txNineTile(g, 'widgets', [reg[0], reg[1], reg[4], reg[5]], x, y, w, h)
+  }
+
+  // 16x16 아이콘 — 정수배 크기로만 그린다 (14 같은 크기는 뭉개진다)
+  function txIcon(g, name, x, y, size) {
+    var reg = IC[name]
+    if (!reg) return false
+    var s = size || 16
+    return txBlit(g, 'icons', x, y, s, s, reg[0], reg[1], 16, 16)
+  }
+
+  // ══════════════════════════════════════════════
+  // 공용 부품 — 오래된 양피지 (텍스처 우선 · 실패하면 fill 폴백)
+  // ══════════════════════════════════════════════
+  // 판 (leather · parch · brass · dark) — 9조각을 늘리지 않고 1:1 타일로 잇는다
+  function drawPanel(g, x, y, w, h, tone) {
+    var t = (tone === undefined || tone === null) ? 'leather' : String(tone)
+    var reg = N9[t] ? N9[t] : N9.leather
+    fillRect(g, x + 2, y + 3, w, h, (0x45000000 | 0))
+    if (txNineTile(g, 'frame', reg, x, y, w, h)) return true
+    var body = t === 'leather' ? TH.wood : (t === 'dark' ? TH.woodDk : (t === 'brass' ? TH.brass : TH.paper))
+    var light = t === 'brass' ? TH.brassHi : (t === 'dark' ? TH.brassDk : (t === 'leather' ? TH.brassHi : TH.paperHi))
+    fillRect(g, x, y, w, h, body)
+    boxBorder(g, x, y, w, h, TH.ink)
+    boxBorder(g, x + 1, y + 1, w - 2, h - 2, TH.brassDk)
+    fillRect(g, x + 2, y + 2, w - 4, 1, light)
+    fillRect(g, x + 2, y + 2, 1, h - 4, light)
+    fillRect(g, x + 2, y + h - 3, w - 4, 1, TH.brassDeep)
+    fillRect(g, x + w - 3, y + 2, 1, h - 4, TH.brassDeep)
+    fillRect(g, x + 3, y + 3, w - 6, h - 6, body)
+    return false
+  }
+
+  // 홈 한 칸 (장신구 · 빈 칸) — state: normal / hover
+  function drawSlotWell(g, x, y, w, h, state) {
+    var hov = (state === 'hover')
+    if (txNineTile(g, 'frame', N9.slot, x, y, w, h)) {
+      if (hov) boxBorder(g, x - 1, y - 1, w + 2, h + 2, TH.brassHi)
+      return true
+    }
+    fillRect(g, x, y, w, h, TH.paperEdge)
+    boxBorder(g, x, y, w, h, TH.ink)
+    fillRect(g, x + 1, y + 1, w - 2, h - 2, TH.slot)
+    fillRect(g, x + 1, y + 1, w - 2, 1, TH.slotS)
+    fillRect(g, x + 1, y + 1, 1, h - 2, TH.slotS)
+    fillRect(g, x + 1, y + h - 2, w - 2, 1, TH.paperHi)
+    fillRect(g, x + w - 2, y + 1, 1, h - 2, TH.paperHi)
+    fillRect(g, x + 2, y + 2, w - 4, h - 4, TH.slot)
+    if (hov) boxBorder(g, x - 1, y - 1, w + 2, h + 2, TH.brassHi)
+    return false
+  }
+
+  // 게이지 (kind: gold / green / red) — 1px 베벨로 직접 그린다
+  function drawBar(g, x, y, w, h, pct, kind) {
+    var p = clampNum(pct, 0, 100)
+    if (w <= 0 || h <= 0) return
+    // 트랙 (들어간 홈)
+    fillRect(g, x, y, w, h, (0xFFD8CBB2 | 0))
+    boxBorder(g, x, y, w, h, TH.brassDeep)
+    fillRect(g, x + 1, y + 1, w - 2, h - 2, (0xFFCDBD9E | 0))
+    fillRect(g, x + 1, y + 1, w - 2, 1, (0xFFB7A17E | 0))
+    var fw = Math.floor((w - 2) * p / 100)
+    if (fw <= 0) return
+    var col = kind === 'green' ? TH.emerald : (kind === 'red' ? TH.ruby : TH.brass)
+    var hi = kind === 'green' ? TH.emeraldHi : (kind === 'red' ? TH.rubyHi : TH.brassHi)
+    var lo = kind === 'green' ? TH.emeraldDk : (kind === 'red' ? (0xFF7C2D26 | 0) : TH.brassDk)
+    fillRect(g, x + 1, y + 1, fw, h - 2, col)
+    fillRect(g, x + 1, y + 1, fw, 1, hi)
+    fillRect(g, x + 1, y + h - 2, fw, 1, lo)
+    fillRect(g, x + fw, y + 1, 1, h - 2, lo)
+  }
+
+  // 명판 (작은 글자 판) — style: parch / dark / brass
+  function drawChip(g, font, x, y, w, h, text, style, textCol) {
+    var reg = style === 'dark' ? W.chipDark : (style === 'brass' ? W.chipBrass : W.chip)
+    if (!txNineW(g, reg, x, y, w, h)) {
+      var body = style === 'dark' ? TH.wood : (style === 'brass' ? TH.brass : TH.paper2)
+      fillRect(g, x, y, w, h, body)
+      boxBorder(g, x, y, w, h, TH.ink)
+      boxBorder(g, x + 1, y + 1, w - 2, h - 2, style === 'dark' ? TH.brassDk : TH.paperEdge)
+    }
+    if (text) {
+      var tc = textCol
+      if (tc === undefined || tc === null) tc = (style === 'dark' ? TH.cream : TH.ink)
+      drawCenterStr(g, font, fitText(font, String(text), w - 6), x + Math.round(w / 2),
+        y + Math.round((h - 8) / 2), tc, false)
+    }
+  }
+
+  // 버튼 — tone: gold / bronze / dark
+  function drawButton(g, font, x, y, w, h, label, tone, hovered, active) {
+    var t = tone ? String(tone) : 'bronze'
+    if (!active) t = 'dark'
+    var st = !active ? 'disabled' : (hovered ? 'hover' : 'normal')
+    var reg = W['btn_' + t + '_' + st]
+    var ok = false
+    if (reg) ok = txNineW(g, reg, x, y, w, h)
+    if (!ok) {
+      var top = t === 'gold' ? TH.brassHi : (t === 'bronze' ? TH.brassDk : TH.woodHi)
+      var bot = t === 'gold' ? TH.brassMd : (t === 'bronze' ? TH.wood : TH.woodDk)
+      vgrad(g, x, y, w, h, top, bot)
+      boxBorder(g, x, y, w, h, TH.ink)
+      boxBorder(g, x + 1, y + 1, w - 2, h - 2, TH.brassDk)
+      fillRect(g, x + 2, y + 2, w - 4, 1, TH.brassHi)
+    }
+    // 꺼진 버튼 — 옅은 베이지 판 + 흐린 글자 + 살짝 밝은 막을 씌워 '못 누른다'가 보이게
+    if (!active) {
+      fillRect(g, x, y, w, h, (0x38FFF8E8 | 0))
+      boxBorder(g, x, y, w, h, (0x80B7A17E | 0))
+    }
+    var tx = t === 'gold' ? (0xFFFFF8E8 | 0) : TH.cream
+    if (!active) tx = TH.inkSoft
+    drawCenterStr(g, font, fitText(font, String(label), w - 6), x + Math.round(w / 2),
+      y + Math.round((h - 8) / 2), tx, false)
+  }
+
+  // 가는 구분선 — 1px 갈색 + 가운데 다이아몬드
+  function drawDivider(g, x, y, w) {
+    if (w <= 0) return
+    fillRect(g, x, y, w, 1, TH.brassDk)
+    fillRect(g, x, y + 1, w, 1, (0x60B98A3E | 0))
+    var cx = Math.round(x + w / 2)
+    fillRect(g, cx - 2, y - 1, 4, 3, TH.brassDk)
+    fillRect(g, cx - 1, y - 2, 2, 5, TH.brassDk)
+    fillRect(g, cx - 1, y, 2, 1, TH.brassHi)
+  }
+
+  // 닫기 단추 (14x14)
+  function drawCloseButton(g, font, x, y, hovered) {
+    var reg = hovered ? W.close1 : W.close0
+    if (txSprite(g, 'widgets', reg, x, y, 14, 14)) return true
+    fillRect(g, x, y, 14, 14, hovered ? TH.ruby : TH.wood)
+    boxBorder(g, x, y, 14, 14, TH.ink)
+    boxBorder(g, x + 1, y + 1, 12, 12, hovered ? TH.rubyHi : TH.brassDk)
+    drawLine(g, x + 4, y + 4, x + 9, y + 9, TH.cream, 1)
+    drawLine(g, x + 9, y + 4, x + 4, y + 9, TH.cream, 1)
+    return false
+  }
+
+  // 툴팁 (양피지 판 + 갈색 테)
+  function drawTooltip(g, font, mx, my, sw, sh, lines) {
+    var maxW = 0
+    var i
+    for (i = 0; i < lines.length; i++) {
+      var tw = font.width(String(lines[i].text))
+      if (tw > maxW) maxW = tw
+    }
+    var boxW = maxW + 14
+    var boxH = lines.length * 9 + 8
+    var tx = mx + 10
+    var ty = my - 8
+    if (tx + boxW > sw - 4) tx = mx - boxW - 10
+    if (tx < 4) tx = 4
+    if (ty + boxH > sh - 4) ty = sh - boxH - 6
+    if (ty < 4) ty = 4
+    fillRect(g, tx + 2, ty + 3, boxW, boxH, (0x60000000 | 0))
+    if (!txNineTile(g, 'frame', N9.parch, tx, ty, boxW, boxH)) {
+      fillRect(g, tx, ty, boxW, boxH, TH.paper)
+      boxBorder(g, tx, ty, boxW, boxH, TH.ink)
+      boxBorder(g, tx + 1, ty + 1, boxW - 2, boxH - 2, TH.paperEdge)
+    }
+    for (i = 0; i < lines.length; i++) {
+      drawStr(g, font, String(lines[i].text), tx + 7, ty + 5 + i * 9, (lines[i].color | 0), false)
+    }
+  }
+
+  // ══════════════════════════════════════════════
+  // 보유 금액 — 서버(life:bar_info / life:open)가 보내 준 Numismatics 잔액
+  // ══════════════════════════════════════════════
+  var money = { value: 0, known: false, at: 0 }
+  var moneyAskAt = 0
+
+  function setMoney(raw) {
+    var n = Number(raw)
+    if (isNaN(n) || n < 0) {
+      // 서버가 "모름(-1)" 을 보내도 이미 확인된 금액은 지우지 않는다 — 4초마다 깜빡이던 원인
+      if (money.at === 0) money.known = false
+      return
+    }
+    money.value = Math.floor(n)
+    money.known = true
+    money.at = Date.now()
+  }
+
+  function moneyText() {
+    if (!money.known) return '확인 중'
+    return S.fmt(money.value) + '원'
+  }
+
+  // 동전 아이콘 + 금액 판 — 창 오른쪽 아래에 따로 붙는 작은 명판
+  //   right, y = 판의 오른쪽 위. 반환값 = 판 폭
+  var MONEY_W = 96
+  var MONEY_H = 22
+
+  function drawMoneyPlate(g, font, right, y, forceW) {
+    var text = moneyText()
+    var tw = font.width(text)
+    var icon = 18
+    var w = tw + icon + 22
+    if (forceW && forceW > w) w = forceW
+    var h = MONEY_H
+    var x = Math.round(right - w)
+    y = Math.round(y)
+    fillRect(g, x + 2, y + 3, w, h, (0x50000000 | 0))
+    if (!txNineW(g, W.chip, x, y, w, h)) {
+      fillRect(g, x, y, w, h, TH.paper)
+      boxBorder(g, x, y, w, h, TH.ink)
+      boxBorder(g, x + 1, y + 1, w - 2, h - 2, TH.paperEdge)
+    }
+    if (!txBlit(g, 'money', x + 6, y + 2, icon, icon, 0, 0, TEX_SIZE.money[0], TEX_SIZE.money[1])) {
+      fillCircle(g, x + 15, y + 11, 6, TH.brassMd, 1)
+      fillCircle(g, x + 15, y + 11, 4, TH.gold, 1)
+    }
+    drawStr(g, font, text, x + icon + 11, y + Math.round((h - 8) / 2), TH.ink, false)
+    return w
+  }
+
+  // ══════════════════════════════════════════════
+  // JEI 재료 목록 접기/열기
+  //   JEI 19.x 는 mezz.jei.common.Internal#getClientToggleState() 의
+  //   IClientToggleState#setOverlayEnabled / toggleOverlayEnabled / isOverlayEnabled 를 공개한다.
+  //   (JEI 기본 단축키 'Show/Hide JEI Overlays' 와 같은 동작)
+  // ══════════════════════════════════════════════
+  var JEI = { tried: false, internal: null }
+
+  function jeiInternal() {
+    if (!JEI.tried) {
+      JEI.tried = true
+      try { JEI.internal = Java.loadClass('mezz.jei.common.Internal') } catch (e) { JEI.internal = null }
+    }
+    return JEI.internal
+  }
+
+  function jeiToggleState() {
+    var cls = jeiInternal()
+    if (!cls) return null
+    try { return cls.getClientToggleState() } catch (e) {}
+    return null
+  }
+
+  function jeiOverlayOn() {
+    var st = jeiToggleState()
+    if (!st) return false
+    try { return Boolean(st.isOverlayEnabled()) } catch (e) {}
+    return false
+  }
+
+  function jeiToggle() {
+    var st = jeiToggleState()
+    if (!st) {
+      chat('[JEI] JEI 모드를 찾지 못했습니다.')
+      return false
+    }
+    var on = false
+    try {
+      st.toggleOverlayEnabled()
+      on = Boolean(st.isOverlayEnabled())
+    } catch (e) {
+      chat('[JEI] 재료 목록을 접지 못했습니다: ' + e)
+      return false
+    }
+    try { mc.gui.setOverlayMessage(Text.of(on ? 'JEI 재료 목록 펼침' : 'JEI 재료 목록 접음'), false) } catch (e2) {}
+    return true
+  }
+
+  var jeiChipClick = function () { jeiToggle() }
+
+  // 화면 오른쪽 아래 구석, JEI 설정(렌치) 버튼 바로 왼쪽에 뜨는 작은 단추의 자리
+  //   — 그리기와 클릭이 같은 값을 쓴다 (v15)
+  //   · JEI 설정 버튼은 우하단 구석 20x20(여백 2px)으로 가정한다. 칩은 그 왼쪽 4px 옆에
+  //     세로 중심을 맞춰 붙는다. JEI 설정 버튼 위치를 바꾸면 이 오프셋도 같이 봐야 한다.
+  //   · sw/sh 는 화면 크기(GUI 좌표). 없으면 창 오른쪽 아래로 물러난다.
+  function jeiChipRect(font, f, sw, sh) {
+    if (!jeiInternal()) return null
+    var on = jeiOverlayOn()
+    var w = font.width(on ? 'JEI 접기' : 'JEI 열기') + 18
+    var h = 14
+    var W = Number(sw) || 0
+    var H = Number(sh) || 0
+    var x
+    var y
+    if (W > 0 && H > 0) {
+      x = Math.round(W - 22 - 4 - w)
+      y = Math.round(H - 19)
+      if (x < 2) x = 2
+      if (y < 2) y = 2
+      if (x + w > W - 2) x = Math.max(2, W - 2 - w)
+    } else {
+      x = Math.round(f.x + f.w - INV_SIDE - 2 - w)
+      y = Math.round(f.y + f.h - INV_BOT + 1)
+    }
+    return {
+      w: w,
+      h: h,
+      x: x,
+      y: y,
+      on: on
+    }
+  }
+
+  // 화면 오른쪽 아래 구석에 뜨는 작은 단추 — JEI 가 없으면 그리지 않는다
+  function drawJeiChip(g, font, f, mx, my, areas, sw, sh) {
+    var rc = jeiChipRect(font, f, sw, sh)
+    if (!rc) return
+    var label = rc.on ? 'JEI 접기' : 'JEI 열기'
+    var hov = hit(mx, my, rc.x, rc.y, rc.w, rc.h)
+    drawChip(g, font, rc.x, rc.y, rc.w, rc.h, label, rc.on ? 'brass' : 'dark', null)
+    if (hov) boxBorder(g, rc.x - 1, rc.y - 1, rc.w + 2, rc.h + 2, TH.brassHi)
+    if (areas) areas.push({ x: rc.x, y: rc.y, w: rc.w, h: rc.h, fn: jeiChipClick })
+  }
+
+  // ══════════════════════════════════════════════
+  // 장신구 (Curios) — 모드가 없어도 안전하게
+  //   · CuriosApi.getCuriosInventory(player) → LazyOptional<ICuriosItemHandler>
+  //   · handler.getCurios() → Map<슬롯이름, ICurioStacksHandler>
+  //   · stacksHandler.getStacks().getSlots() / getStackInSlot(i)
+  //   전부 리플렉션 + try/catch 로 감싼다. 하나라도 실패하면 빈 칸으로 그린다.
+  // ══════════════════════════════════════════════
+  var CUR = {
+    tried: false, tries: 0, api: null, ok: false,
+    slots: [], at: 0, fail: 0, err: ''
+  }
+
+  var CURIO_ORDER = ['necklace', 'ring', 'belt', 'charm', 'back', 'head', 'hands', 'feet', 'curio']
+  var CURIO_NAME = {
+    necklace: '목걸이', ring: '반지', belt: '허리띠', charm: '부적', back: '등',
+    head: '머리', hands: '손', feet: '발', curio: '장신구'
+  }
+  var CURIO_GLYPH = {
+    necklace: 'necklace', ring: 'ring', belt: 'belt', charm: 'charm', back: 'back',
+    head: 'head', hands: 'hands', feet: 'feet', curio: 'trinket', trinket: 'trinket',
+    bracelet: 'hands', 'body': 'back', 'token': 'charm'
+  }
+
+  function curioGlyph(type) {
+    var key = String(type || '').toLowerCase()
+    return CURIO_GLYPH[key] || 'trinket'
+  }
+
+  function curioLabel(type) {
+    var key = String(type || '').toLowerCase()
+    return CURIO_NAME[key] || key
+  }
+
+  function curioLoad() {
+    if (CUR.tried) return CUR.ok
+    CUR.tried = true
+    try {
+      CUR.api = Java.loadClass('top.theillusivec4.curios.api.CuriosApi')
+      CUR.ok = !!CUR.api
+    } catch (e) {
+      CUR.api = null
+      CUR.ok = false
+      CUR.err = String(e)
+    }
+    // 모드 클래스가 스크립트보다 늦게 준비될 수 있다 — 몇 번만 다시 본다
+    if (!CUR.ok) {
+      CUR.tries++
+      if (CUR.tries < 5) CUR.tried = false
+    }
+    return CUR.ok
+  }
+
+  // LazyOptional → 실제 handler (1.21 은 Optional/LazyOptional 두 갈래)
+  function curioHandler(player) {
+    if (!curioLoad()) return null
+    var lazy = null
+    try { lazy = CUR.api.getCuriosInventory(player) } catch (e1) {
+      CUR.fail++
+      return null
+    }
+    if (!lazy) return null
+    var h = null
+    try { h = lazy.resolve().orElse(null) } catch (e2) {}
+    if (!h) { try { h = lazy.orElse(null) } catch (e3) {} }
+    if (!h) { try { h = lazy.get() } catch (e4) {} }
+    return h || null
+  }
+
+  function refreshCurios(force) {
+    var now = Date.now()
+    if (!force && (now - CUR.at) < 900) return CUR.slots
+    CUR.at = now
+    if (!curioLoad()) {
+      CUR.slots = []
+      return CUR.slots
+    }
+    var player = null
+    try { player = mc.player } catch (e0) {}
+    if (!player) return CUR.slots
+    var handler = curioHandler(player)
+    if (!handler) return CUR.slots
+    var out = []
+    try {
+      var map = handler.getCurios()
+      if (!map) return CUR.slots
+      var it = null
+      try { it = map.entrySet().iterator() } catch (e1) { it = null }
+      if (it) {
+        while (it.hasNext()) {
+          var entry = it.next()
+          var type = ''
+          var sh = null
+          try { type = String(entry.getKey()) } catch (e2) { type = '' }
+          try { sh = entry.getValue() } catch (e3) { sh = null }
+          if (!sh) continue
+          var stacks = null
+          try { stacks = sh.getStacks() } catch (e4) { stacks = null }
+          if (!stacks) continue
+          var n = 0
+          try { n = Number(stacks.getSlots()) } catch (e5) { n = 0 }
+          if (!(n > 0)) continue
+          for (var i = 0; i < n; i++) {
+            var st = null
+            try { st = stacks.getStackInSlot(i) } catch (e6) { st = null }
+            var empty = true
+            try { empty = !st || (typeof st.isEmpty === 'function' ? st.isEmpty() : false) } catch (e7) { empty = true }
+            out.push({ type: type, idx: i, stack: empty ? null : st })
+          }
+        }
+      }
+    } catch (eMap) {
+      CUR.fail++
+    }
+    // 슬롯 이름 순서를 보기 좋게 정렬 (목걸이 → 반지 → 허리띠 → …)
+    out.sort(function (a, b) {
+      var ia = CURIO_ORDER.indexOf(a.type)
+      var ib = CURIO_ORDER.indexOf(b.type)
+      if (ia < 0) ia = 90
+      if (ib < 0) ib = 90
+      if (ia !== ib) return ia - ib
+      if (a.type !== b.type) return a.type < b.type ? -1 : 1
+      return a.idx - b.idx
+    })
+    CUR.slots = out
+    return out
+  }
+
+  // Curios 화면 열기 — 키바인딩('curios')을 누르는 방식이 가장 안전하다
+  function openCuriosScreen() {
+    if (!curioLoad()) {
+      chat('[장신구] Curios API 모드가 없습니다. mods 폴더에 curios 를 넣어 주세요.')
+      return false
+    }
+    try { mc.setScreen(null) } catch (e0) {}
+    if (pressKeyByName(['curios'])) return true
+    if (pressKeyByName(['curio'])) return true
+    chat('[장신구] 장신구 화면을 열지 못했습니다. Curios 단축키(기본 C)를 확인해 주세요.')
+    return false
+  }
+
+  // 클릭 콜백 (Rhino: for/if 안에서 함수 표현식을 즉시 호출하면 ASI 에 걸린다 — 밖에 둔다)
+  var curioOpenClick = function () { openCuriosScreen() }
+  var profileClick = function () { openProfile() }
+
+  function makeCurioClick(item) {
+    return function () { curioClickCell(item) }
+  }
+
+  function makeTabClick(id) {
+    return function () { tapTab(id) }
+  }
+
+  // 장신구 패널 — 오른쪽(자리가 없으면 아래/위)에 놓는다. 크기는 88x168 고정.
+  var JW = 88
+  var JH = 168
+  var JCOLS = 2
+  var JROWS = 4
+  var JCELL = 26
+  var JCELLS = 8
+
+  function jewelLayout(f, geo, dockRight) {
+    var x = f.x + f.w + 6
+    var y = f.y + Math.round((f.h - JH) / 2)
+    if (y < 2) y = 2
+    if (y + JH > geo.sh - 2) y = geo.sh - 2 - JH
+    if (!dockRight && x + JW <= geo.sw - 2 && y >= 2 && y + JH <= geo.sh - 2) {
+      return { x: x, y: y, w: JW, h: JH, visible: true, side: 'right' }
+    }
+    // 아래
+    if (f.y + f.h + 6 + JH <= geo.sh - 2) {
+      return { x: Math.max(2, Math.min(f.x + Math.round((f.w - JW) / 2), geo.sw - 2 - JW)), y: f.y + f.h + 6, w: JW, h: JH, visible: true, side: 'below' }
+    }
+    // 위
+    if (f.y - 6 - JH >= 2) {
+      return { x: Math.max(2, Math.min(f.x + Math.round((f.w - JW) / 2), geo.sw - 2 - JW)), y: f.y - 6 - JH, w: JW, h: JH, visible: true, side: 'above' }
+    }
+    return { x: 0, y: 0, w: JW, h: JH, visible: false, side: 'none' }
+  }
+
+  // 칸 위치 (텍스처에 파인 홈과 같은 좌표)
+  function jewelCellX(jl, col) { return jl.x + 12 + col * 38 }
+  function jewelCellY(jl, row) { return jl.y + 34 + row * 30 }
+
+  // ── 패널에 그릴 칸 목록 ─────────────────────────────────────────────
+  //   실제 Curios 슬롯을 순서대로 담는다. 슬롯을 못 읽으면(모드 없음) 빈 칸 6개를 보여 준다.
+  var CURIO_PLACEHOLDER = ['necklace', 'ring', 'ring', 'belt', 'charm', 'curio']
+
+  function curioCellList() {
+    refreshCurios(false)
+    var out = []
+    var slots = CUR.slots
+    var i
+    for (i = 0; i < slots.length && i < JCELLS; i++) {
+      out.push({ type: slots[i].type, idx: slots[i].idx, stack: slots[i].stack, locked: false })
+    }
+    if (out.length === 0) {
+      for (i = 0; i < CURIO_PLACEHOLDER.length && i < JCELLS; i++) {
+        out.push({ type: CURIO_PLACEHOLDER[i], idx: i, stack: null, locked: true })
+      }
+    }
+    return out
+  }
+
+  // 커서에 든 아이템 — 낄 수 있는 칸을 비춰 주는 데 쓴다
+  function carriedStack() {
+    try {
+      var menu = mc.player.containerMenu
+      if (menu) return menu.getCarried()
+    } catch (e) {}
+    return null
+  }
+
+  function stackIsEmpty(stack) {
+    if (!stack) return true
+    try { return (typeof stack.isEmpty === 'function') ? stack.isEmpty() : false } catch (e) {}
+    return true
+  }
+
+  // 이 아이템이 그 칸에 들어갈 수 있는가 (Curios 가 아이템의 슬롯 태그로 판정한다)
+  function curioAccepts(type, stack) {
+    if (stackIsEmpty(stack)) return false
+    if (!curioLoad()) return false
+    try {
+      var map = CUR.api.getItemStackSlots(stack, true)
+      if (map && typeof map.containsKey === 'function') return !!map.containsKey(String(type))
+    } catch (e) {}
+    return false
+  }
+
+  // 칸 클릭 — 서버가 커서/슬롯을 옮긴다 (빈 손이면 회수, 아이템을 들었으면 장착)
+  function curioClickCell(item) {
+    if (!item) return
+    if (item.locked) { openCuriosScreen(); return }
+    try {
+      mc.player.sendData('life:curio_click', { type: String(item.type), index: Number(item.idx) })
+    } catch (e) {
+      chat('[장신구] 서버로 보내지 못했습니다: ' + e)
+      return
+    }
+    CUR.at = 0   // 다음 프레임에 장착 상태를 다시 읽는다
+  }
+
+  function drawJewelPanel(g, font, jl, mx, my, areas) {
+    if (!jl || !jl.visible) return
+    // 판 (제목 띠 · 8개 홈이 텍스처에 들어 있다)
+    if (!txSprite(g, 'frame', REG.jewel, jl.x, jl.y, jl.w, jl.h)) {
+      drawPanel(g, jl.x, jl.y, jl.w, jl.h, 'leather')
+      var r0
+      var c0
+      for (r0 = 0; r0 < JROWS; r0++) {
+        for (c0 = 0; c0 < JCOLS; c0++) {
+          drawSlotWell(g, jewelCellX(jl, c0), jewelCellY(jl, r0), JCELL, JCELL, 'normal')
+        }
+      }
+    }
+    // 제목 띠 — 톱니 + 이름
+    txIcon(g, 'gear', jl.x + 8, jl.y + 7, 16)
+    drawStr(g, font, '장신구', jl.x + 30, jl.y + 11, TH.ink, false)
+
+    var list = curioCellList()
+    var held = carriedStack()
+    var i
+    for (i = 0; i < list.length; i++) {
+      var col = i % JCOLS
+      var row = Math.floor(i / JCOLS)
+      var sx = jewelCellX(jl, col)
+      var sy = jewelCellY(jl, row)
+      var hov = hit(mx, my, sx, sy, JCELL, JCELL)
+      var item = list[i]
+      var has = !!item.stack
+      if (has) {
+        drawStackAt(g, item.stack, sx + 5, sy + 5)
+      } else {
+        txIcon(g, curioGlyph(item.type), sx + 5, sy + 5, 16)
+      }
+      // 커서에 맞는 장신구를 들었으면 그 칸이 은은하게 빛난다
+      if (!item.locked && curioAccepts(item.type, held)) {
+        fillRect(g, sx, sy, JCELL, JCELL, (0x38B98A3E | 0))
+        boxBorder(g, sx, sy, JCELL, JCELL, (0x80B98A3E | 0))
+      }
+      if (item.locked) {
+        fillRect(g, sx, sy, JCELL, JCELL, (0x44000000 | 0))
+      }
+      if (hov) {
+        boxBorder(g, sx - 1, sy - 1, JCELL + 2, JCELL + 2, TH.brassHi)
+        fillRect(g, sx, sy, JCELL, 1, (0x50FFF8E8 | 0))
+      }
+      if (areas) {
+        areas.push({ x: sx, y: sy, w: JCELL, h: JCELL, fn: makeCurioClick(item), tip: item })
+      }
+    }
+    // 칸이 8개보다 적으면 남는 홈은 잠근 것처럼 어둡게 — 텍스처 홈은 그대로 보인다
+    for (i = list.length; i < JCELLS; i++) {
+      var ex = jewelCellX(jl, i % JCOLS)
+      var ey = jewelCellY(jl, Math.floor(i / JCOLS))
+      fillRect(g, ex, ey, JCELL, JCELL, (0x55000000 | 0))
+    }
+
+    // 아래 — 장착 수 / 안내
+    var equipped = 0
+    var total = 0
+    for (i = 0; i < CUR.slots.length; i++) {
+      total++
+      if (CUR.slots[i].stack) equipped++
+    }
+    var foot = total > 0 ? (equipped + ' / ' + total) : '장신구 없음'
+    drawStr(g, font, fitText(font, foot, JW - 36), jl.x + 10, jl.y + JH - 15, TH.creamDim, false)
+    txIcon(g, 'arrow', jl.x + JW - 24, jl.y + JH - 20, 16)
+  }
+
+  // 툴팁용 — 마우스가 올라간 장신구 칸
+  function jewelHovered(areas, mx, my) {
+    if (!areas) return null
+    for (var i = 0; i < areas.length; i++) {
+      var a = areas[i]
+      if (a.tip && hit(mx, my, a.x, a.y, a.w, a.h)) return a.tip
+    }
+    return null
+  }
+
+  // ══════════════════════════════════════════════
+  // 사이드 독 (5탭)
+  // ══════════════════════════════════════════════
+  var TABS = [
+    { id: 'character', label: '캐릭터', glyph: 'helmet' },
+    { id: 'life', label: '생활', glyph: 'sprout' },
+    { id: 'shop', label: '상점', glyph: 'coinbag' },
+    { id: 'map', label: '지도', glyph: 'map' },
+    { id: 'party', label: '파티', glyph: 'party' }
+  ]
+  var TAB_W = 56
+  var TAB_H = 46
+  var TAB_STEP = 48
+  var TAB_TOTAL = TABS.length * TAB_STEP
+
+  function drawSideTab(g, font, x, y, tab, sel, hov, dir) {
+    var dx = x
+    var dy = y
+    var dw = TAB_W
+    var dh = TAB_H
+    var reg = sel ? W.tab_on : W.tab_off
+    var lit = (hov && !sel)
+    if (lit) {
+      // 호버 — 60x48 판을 1:1 로 찍어 왼쪽으로 4px 튀어나온다 (늘리지 않으므로 선명하다)
+      reg = W.tab_hover
+      dw = W.tab_hover[2]
+      dh = W.tab_hover[3]
+      dy = y - 1
+      if (dir !== 'right') dx = x - (dw - TAB_W)
+      // 바깥으로 번지는 옅은 골드빛
+      fillRect(g, dx - 1, dy - 1, dw + 2, dh + 2, (0x28B98A3E | 0))
+    }
+    var ok = txSprite(g, 'widgets', reg, dx, dy, dw, dh)
+    if (!ok) {
+      fillRect(g, x, y, TAB_W, TAB_H, sel ? TH.brassMd : (lit ? TH.woodHi : TH.wood))
+      boxBorder(g, x, y, TAB_W, TAB_H, TH.ink)
+      boxBorder(g, x + 1, y + 1, TAB_W - 2, TAB_H - 2, sel ? TH.brassHi : TH.brassDk)
+      drawSlotWell(g, x + 16, y + 5, 24, 24, 'normal')
+    }
+    if (lit) boxBorder(g, dx, dy, dw, dh, TH.brassHi)
+    // 아이콘 (탭 텍스처의 홈 24x24 안 16x16)
+    txIcon(g, tab.glyph, lit ? dx + 24 : x + 20, lit ? dy + 10 : y + 9, 16)
+    // 이름 — 홈 아래, 탭 폭 안에서 축약해 겹치지 않게
+    drawCenterStr(g, font, fitText(font, tab.label, TAB_W - 8),
+      lit ? dx + Math.round(dw / 2) : x + Math.round(TAB_W / 2),
+      lit ? dy + 35 : y + 34, sel ? TH.ink : (lit ? TH.inkGold : TH.creamDim), false)
+    // 선택된 탭 — 왼쪽에 골드 띠
+    if (sel) {
+      fillRect(g, x + 1, y + 10, 2, TAB_H - 20, TH.brassHi)
+      fillRect(g, x, y + 10, 1, TAB_H - 20, TH.brassDeep)
+    }
+  }
+
+  function drawTabStrip(g, font, x, y, activeId, mx, my, areas, dir) {
+    var i
+    var hovIdx = -1
+    // 먼저 호버 아닌 탭을 그리고, 호버된 탭은 맨 나중에 — 커진 판이 옆 탭 위에 온다
+    for (i = 0; i < TABS.length; i++) {
+      var ty = y + i * TAB_STEP
+      var sel = (TABS[i].id === activeId)
+      var hov = !sel && hit(mx, my, x, ty, TAB_W, TAB_H)
+      if (hov) { hovIdx = i; continue }
+      drawSideTab(g, font, x, ty, TABS[i], sel, false, dir)
+    }
+    if (hovIdx >= 0) {
+      drawSideTab(g, font, x, y + hovIdx * TAB_STEP, TABS[hovIdx], false, true, dir)
+    }
+    if (areas) {
+      for (i = 0; i < TABS.length; i++) {
+        if (TABS[i].id === activeId) continue
+        areas.push({ x: x, y: y + i * TAB_STEP, w: TAB_W, h: TAB_H, fn: makeTabClick(TABS[i].id) })
+      }
+    }
+  }
+
+  // ══════════════════════════════════════════════
+  // 화면 전환 (v10 과 동일)
+  // ══════════════════════════════════════════════
+  function chat(text) {
+    try {
+      mc.player.displayClientMessage(Text.of(String(text)), false)
+      return
+    } catch (e) {}
+    try { mc.gui.getChat().addMessage(Text.of(String(text))) } catch (e2) {}
+  }
+
+  function runCommand(cmd) {
+    var c = String(cmd === undefined || cmd === null ? '' : cmd)
+    if (c.charAt(0) === '/') c = c.substring(1)
+    try { mc.player.connection.sendCommand(c); return true } catch (e) {}
+    try { mc.player.connection.sendUnsignedCommand(c); return true } catch (e2) {}
+    chat('[안내] /' + c + ' 명령을 실행하지 못했습니다.')
+    return false
+  }
+
+  function openCharacterTab() {
+    try {
+      if (McInventoryScreen) {
+        mc.setScreen(new McInventoryScreen(mc.player))
+        return true
+      }
+    } catch (e) {}
+    try { mc.setScreen(null) } catch (e2) {}
+    return false
+  }
+
+  function openLifeTab() {
+    try {
+      mc.player.sendData('life:request_open', {})
+      return true
+    } catch (e) {}
+    chat('[생활] 생활 화면을 열지 못했습니다. /생활 을 입력해 보세요.')
+    return false
+  }
+
+  function openShopTab() {
+    try {
+      mc.player.sendData('shop:refresh', {})
+      return true
+    } catch (e) {}
+    return runCommand('상점')
+  }
+
+  function pressKeyByName(parts) {
+    try {
+      var KeyMapping = Java.loadClass('net.minecraft.client.KeyMapping')
+      var maps = mc.options.keyMappings
+      var n = maps.length
+      for (var i = 0; i < n; i++) {
+        var k = maps[i]
+        var nm = String(k.getName()).toLowerCase()
+        var all = true
+        for (var j = 0; j < parts.length; j++) {
+          if (nm.indexOf(parts[j]) < 0) all = false
+        }
+        if (!all) continue
+        var key = k.getKey()
+        try {
+          KeyMapping.click(key)
+          return true
+        } catch (e1) {
+          try {
+            KeyMapping.set(key, true)
+            KeyMapping.set(key, false)
+            return true
+          } catch (e2) {}
+        }
+      }
+    } catch (e) {}
+    return false
+  }
+
+  function openMapTab() {
+    try {
+      var GuiMap = Java.loadClass('xaero.map.gui.GuiMap')
+      var scr = null
+      try { scr = new GuiMap(null) } catch (e1) { scr = null }
+      if (!scr) { try { scr = new GuiMap(mc.screen) } catch (e2) { scr = null } }
+      if (!scr) { try { scr = new GuiMap() } catch (e3) { scr = null } }
+      if (scr) {
+        mc.setScreen(scr)
+        return true
+      }
+    } catch (e) {}
+    try {
+      var LMS = Java.loadClass('dev.ftb.mods.ftbchunks.client.gui.LargeMapScreen')
+      if (LMS.openMap()) return true
+    } catch (e2) {}
+    try { mc.setScreen(null) } catch (e3) {}
+    if (pressKeyByName(['xaero', 'map'])) return true
+    if (pressKeyByName(['xaeroworldmap'])) return true
+    if (pressKeyByName(['xaero', 'waypoint'])) return true
+    if (pressKeyByName(['xaero', 'enlarge'])) return true
+    if (pressKeyByName(['ftbchunks', 'map'])) return true
+    chat('[지도] 지도 화면을 열지 못했습니다. Xaero 지도/미니맵 모드의 단축키(M 등)를 확인해 주세요.')
+    return false
+  }
+
+  function openPartyTab() {
+    try {
+      var OpenGUIMessage = Java.loadClass('dev.ftb.mods.ftbteams.net.OpenGUIMessage')
+      OpenGUIMessage.sendToServer()
+      return true
+    } catch (e) {}
+    try { mc.setScreen(null) } catch (e2) {}
+    if (pressKeyByName(['ftbteams'])) return true
+    chat('[파티] FTB Teams 창을 열지 못했습니다. FTB Teams 모드가 설치돼 있는지 확인해 주세요.')
+    return false
+  }
+
+  var returnWatch = { active: false, seenSub: false, ticks: 0 }
+
+  function armReturnToChar() {
+    returnWatch.active = true
+    returnWatch.seenSub = false
+    returnWatch.ticks = 0
+  }
+
+  function disarmReturnToChar() {
+    returnWatch.active = false
+    returnWatch.seenSub = false
+    returnWatch.ticks = 0
+  }
+
+  function tapTab(id) {
+    if (id === 'character') { disarmReturnToChar(); return openCharacterTab() }
+    if (id === 'life') { armReturnToChar(); return openLifeTab() }
+    if (id === 'shop') { armReturnToChar(); return openShopTab() }
+    if (id === 'map') { armReturnToChar(); return openMapTab() }
+    if (id === 'party') { armReturnToChar(); return openPartyTab() }
+    return false
+  }
+
+  // ══════════════════════════════════════════════
+  // 화면 판별
+  // ══════════════════════════════════════════════
+  var loggedInitOnce = false
+  var loggedRenderOnce = false
+  var loggedScreens = {}
+
+  function screenClassName(scr) {
+    if (!scr) return ''
+    try { return String(scr.getClass().getName()) } catch (e) {}
+    try { return String(scr) } catch (e2) {}
+    return ''
+  }
+
+  function isCuriosScreen(scr) {
+    if (!scr) return false
+    try { if (CuriosScreenCls && (scr instanceof CuriosScreenCls)) return true } catch (e1) {}
+    return screenClassName(scr).indexOf('CuriosScreen') >= 0
+  }
+
+  // 크리에이티브 인벤토리 — 클래스 이름에도 'InventoryScreen' 이 들어 있어서 먼저 걸러야 한다
+  function isCreativeScreen(scr) {
+    if (!scr) return false
+    try { if (McCreativeScreen && (scr instanceof McCreativeScreen)) return true } catch (e1) {}
+    return screenClassName(scr).indexOf('CreativeModeInventoryScreen') >= 0
+  }
+
+  function isInventoryScreen(scr) {
+    if (!scr) return false
+    if (isCreativeScreen(scr)) return false
+    try { if (McInventoryScreen && (scr instanceof McInventoryScreen)) return true } catch (e1) {}
+    if (isCuriosScreen(scr)) return true
+    var n = screenClassName(scr)
+    if (n.indexOf('CreativeModeInventoryScreen') >= 0) return false
+    return n.indexOf('InventoryScreen') >= 0 || n.indexOf('CuriosScreen') >= 0
+  }
+
+  function evScreen(event) {
+    try { if (event && event.screen) return event.screen } catch (e) {}
+    try { if (event && event.getScreen) return event.getScreen() } catch (e2) {}
+    return (mc && mc.screen) ? mc.screen : null
+  }
+
+  function evGui(event) {
+    try { if (event && event.guiGraphics) return event.guiGraphics } catch (e) {}
+    try { if (event && event.getGuiGraphics) return event.getGuiGraphics() } catch (e2) {}
+    return null
+  }
+
+  function evMouseX(event) {
+    try { if (event && event.getMouseX) return Number(event.getMouseX()) } catch (e) {}
+    try { return Number(event.mouseX) || 0 } catch (e2) {}
+    return 0
+  }
+
+  function evMouseY(event) {
+    try { if (event && event.getMouseY) return Number(event.getMouseY()) } catch (e) {}
+    try { return Number(event.mouseY) || 0 } catch (e2) {}
+    return 0
+  }
+
+  function invGeom(scr) {
+    var w = 176
+    var h = 166
+    var left = 0
+    var top = 0
+    var sw = 0
+    var sh = 0
+    try { sw = Number(scr.width) } catch (e0) { sw = 0 }
+    try { sh = Number(scr.height) } catch (e1) { sh = 0 }
+    var got = false
+    try {
+      w = Number(scr.getXSize()) || 176
+      h = Number(scr.getYSize()) || 166
+      left = Number(scr.getGuiLeft())
+      top = Number(scr.getGuiTop())
+      got = !isNaN(left) && !isNaN(top)
+    } catch (e2) { got = false }
+    if (!got) {
+      left = Math.floor((sw - w) / 2)
+      top = Math.floor((sh - h) / 2)
+    }
+    return { left: left, top: top, w: w, h: h, sw: sw, sh: sh }
+  }
+
+  function playerName() {
+    try { return String(mc.player.getName().getString()) } catch (e) {}
+    try { return String(mc.player.username) } catch (e2) {}
+    return ''
+  }
+
+  // ══════════════════════════════════════════════
+  // 인벤토리 확장 창 — 바닐라 176x166 슬롯은 1px 도 가리지 않고 바깥 4면만
+  //   좌우 +18 · 위 +36 · 아래 +16 → 창 212 x 218
+  var INV_SIDE = 18
+  var INV_TOP = 36
+  var INV_BOT = 16
+
+  function invFrameGeom(geo) {
+    return {
+      x: geo.left - INV_SIDE,
+      y: geo.top - INV_TOP,
+      w: geo.w + INV_SIDE * 2,
+      h: geo.h + INV_TOP + INV_BOT
+    }
+  }
+
+  // 4면 양피지 띠 — 9조각 판을 창 전체에 깔면 바닐라 슬롯판을 덮으므로 띠로만 두른다
+  function drawInvBands(g, f) {
+    // 위 띠 (머리띠를 겸한다)
+    if (!txNineTile(g, 'frame', N9.leather, f.x, f.y, f.w, INV_TOP)) {
+      fillRect(g, f.x, f.y, f.w, INV_TOP, TH.wood)
+      boxBorder(g, f.x, f.y, f.w, INV_TOP, TH.ink)
+      fillRect(g, f.x + 1, f.y + 1, f.w - 2, 1, TH.brassHi)
+      fillRect(g, f.x, f.y + INV_TOP - 2, f.w, 1, TH.brassMd)
+    }
+    // 아래 띠
+    var by = f.y + f.h - INV_BOT
+    if (!txNineTile(g, 'frame', N9.leather, f.x, by, f.w, INV_BOT)) {
+      fillRect(g, f.x, by, f.w, INV_BOT, TH.wood)
+      boxBorder(g, f.x, by, f.w, INV_BOT, TH.ink)
+      fillRect(g, f.x + 1, by + 1, f.w - 2, 1, TH.brassMd)
+    }
+    // 좌우 띠
+    var sy = f.y + INV_TOP
+    var sh = f.h - INV_TOP - INV_BOT
+    if (!txNineTile(g, 'frame', N9.leather, f.x, sy, INV_SIDE, sh)) {
+      fillRect(g, f.x, sy, INV_SIDE, sh, TH.wood)
+      boxBorder(g, f.x, sy, INV_SIDE, sh, TH.ink)
+      fillRect(g, f.x + 1, sy, 1, sh, TH.brassHi)
+    }
+    if (!txNineTile(g, 'frame', N9.leather, f.x + f.w - INV_SIDE, sy, INV_SIDE, sh)) {
+      fillRect(g, f.x + f.w - INV_SIDE, sy, INV_SIDE, sh, TH.wood)
+      boxBorder(g, f.x + f.w - INV_SIDE, sy, INV_SIDE, sh, TH.ink)
+      fillRect(g, f.x + f.w - 2, sy, 1, sh, TH.brassMd)
+    }
+    // 띠 안쪽 모서리에 얇은 그림자 (바닐라 판은 1px 도 덮지 않는다)
+    fillRect(g, f.x + INV_SIDE - 2, f.y + INV_TOP, 2, sh, (0x22000000 | 0))
+    fillRect(g, f.x + f.w - INV_SIDE, f.y + INV_TOP, 2, sh, (0x22000000 | 0))
+  }
+
+  // 머리띠 — ① 문장 · 이름 · 프로필 > ② 생활 Lv N · 진행 게이지
+  function drawInvHeader(g, font, f, hov) {
+    var total = barInfo ? (Number(barInfo.total) || 0) : 0
+    var maxLv = S.SKILLS.length * S.MAX_LEVEL
+    var pct = maxLv > 0 ? Math.round(total * 100 / maxLv) : 0
+    // ① 이름은 '프로필 >' 앞까지만 — 길면 fitText 로 줄여 겹치지 않게
+    var right = '프로필 >'
+    var rx = f.x + f.w - 10 - font.width(right)
+    txIcon(g, 'crest', f.x + 8, f.y + 5, 16)
+    drawStr(g, font, fitText(font, playerName(), Math.max(24, rx - 8 - (f.x + 30))),
+      f.x + 30, f.y + 9, TH.cream, true)
+    drawStr(g, font, right, rx, f.y + 9, hov ? TH.gold : TH.creamDim, false)
+    fillRect(g, rx - 6, f.y + 7, 1, 12, (0x50000000 | 0))
+    // ②
+    var lvText = '생활 Lv ' + total
+    drawStr(g, font, lvText, f.x + 10, f.y + 24, TH.gold, false)
+    var bx = Math.max(f.x + 74, f.x + 10 + font.width(lvText) + 8)
+    if (bx > f.x + f.w - 48) bx = f.x + f.w - 48
+    drawBar(g, bx, f.y + 25, f.x + f.w - 10 - bx, 7, pct, 'gold')
+  }
+
+  function invDockX(f, geo) {
+    var x = f.x - TAB_W
+    if (x >= 2) return { x: x, right: false }
+    var x2 = f.x + f.w
+    if (x2 + TAB_W <= geo.sw - 2) return { x: x2, right: true }
+    return { x: Math.max(2, geo.sw - TAB_W - 2), right: true }
+  }
+
+  // 보유 금액 자리 — 창의 오른쪽 아래. 장신구 판이 오른쪽에 있으면 그 판의 오른쪽 끝에 맞춘다
+  // 탭 세로 위치 — 그리기와 클릭이 같은 값을 쓴다
+  function invDockY(f, geo) {
+    var dy = f.y + 10
+    if (dy + TAB_TOTAL > geo.sh - 2) dy = Math.max(2, geo.sh - 2 - TAB_TOTAL)
+    return dy
+  }
+
+  function moneyAnchor(f, geo, jl) {
+    var right = f.x + f.w
+    if (jl && jl.visible && jl.side === 'right') right = jl.x + jl.w
+    var y = f.y + f.h + 4
+    if (y + MONEY_H > geo.sh - 2) y = Math.max(2, geo.sh - 2 - MONEY_H)
+    return { right: right, y: y }
+  }
+
+  function drawInventoryOverlay(g, scr, mx, my, areas) {
+    var font = mc.font
+    var geo = invGeom(scr)
+    var f = invFrameGeom(geo)
+    drawInvBands(g, f)
+    drawInvHeader(g, font, f, hit(mx, my, f.x, f.y + 4, f.w, 18))
+
+    // 밝은 양피지 패널이라 바닐라 라벨('제작'/'인벤토리')은 그대로 읽힌다.
+
+    drawJeiChip(g, font, f, mx, my, areas, geo.sw, geo.sh)
+
+    var dock = invDockX(f, geo)
+    var dy = invDockY(f, geo)
+    drawTabStrip(g, font, dock.x, dy, 'character', mx, my, areas, dock.right ? 'right' : 'left')
+
+    var jl = null
+    if (!isCuriosScreen(scr)) {
+      jl = jewelLayout(f, geo, dock.right)
+      var jAreas = []
+      drawJewelPanel(g, font, jl, mx, my, jAreas)
+      if (areas) {
+        for (var ka = 0; ka < jAreas.length; ka++) areas.push(jAreas[ka])
+        areas.push({ x: f.x + Math.round(f.w / 2), y: f.y, w: Math.round(f.w / 2), h: INV_TOP, fn: profileClick })
+      }
+      var tip = jewelHovered(jAreas, mx, my)
+      if (tip) {
+        var lines = []
+        lines.push({ text: curioLabel(tip.type) + (tip.idx > 0 ? ' ' + (tip.idx + 1) : ''), color: TH.inkGold })
+        if (tip.locked) {
+          lines.push({ text: '이 장신구 칸이 없습니다', color: TH.inkSoft })
+          lines.push({ text: '눌러서 Curios 화면 열기', color: TH.inkSoft })
+        } else if (tip.stack) {
+          var nm = ''
+          try { nm = String(tip.stack.getHoverName().getString()) } catch (eN) { nm = '' }
+          if (nm) lines.push({ text: fitText(font, nm, 150), color: TH.ink })
+          lines.push({ text: '빈 손으로 누르면 꺼냅니다', color: TH.inkSoft })
+        } else {
+          lines.push({ text: '아이템을 들고 누르면 장착합니다', color: TH.inkSoft })
+        }
+        drawTooltip(g, font, mx, my, geo.sw, geo.sh, lines)
+      }
+    }
+
+    // 보유 금액 — 오른쪽 아래에 따로
+    var ma = moneyAnchor(f, geo, jl)
+    drawMoneyPlate(g, font, ma.right, ma.y)
+  }
+
+  function openProfile() {
+    armReturnToChar()
+    runCommand('프로필')
+  }
+
+  var barInfo = null
+  var barRequestAt = 0
+
+  function requestBarInfo() {
+    var now = Date.now()
+    if (now - barRequestAt < 4000) return
+    barRequestAt = now
+    try { mc.player.sendData('life:bar', {}) } catch (e) {}
+  }
+
+  // 인벤토리 클릭 판정 — 먼저 그려 둔 영역(areas)을 뒤에서부터 검사
+  function invAreas(scr) {
+    var geo = invGeom(scr)
+    var f = invFrameGeom(geo)
+    var out = []
+    var dock = invDockX(f, geo)
+    var dy = invDockY(f, geo)
+    for (var i = 0; i < TABS.length; i++) {
+      var t = TABS[i]
+      if (t.id === 'character') continue
+      (function (id, tx, ty) {
+        out.push({ x: tx, y: ty, w: TAB_W, h: TAB_H, fn: function () { tapTab(id) } })
+      })(t.id, dock.x, dy + i * TAB_STEP)
+    }
+    out.push({ x: f.x + Math.round(f.w / 2), y: f.y, w: Math.round(f.w / 2), h: INV_TOP, fn: profileClick })
+    if (!isCuriosScreen(scr)) {
+      var jl = jewelLayout(f, geo, dock.right)
+      if (jl.visible) {
+        // 판 바탕(제목 띠·빈 곳)을 누르면 Curios 화면 — 칸 클릭보다 먼저 넣어 뒤에서 검사된다
+        out.push({ x: jl.x, y: jl.y, w: jl.w, h: jl.h, fn: curioOpenClick })
+        var cells = curioCellList()
+        var c
+        for (c = 0; c < cells.length; c++) {
+          out.push({
+            x: jewelCellX(jl, c % JCOLS),
+            y: jewelCellY(jl, Math.floor(c / JCOLS)),
+            w: JCELL,
+            h: JCELL,
+            fn: makeCurioClick(cells[c])
+          })
+        }
+      }
+    }
+    var chip = jeiChipRect(mc.font, f, geo.sw, geo.sh)
+    if (chip) out.push({ x: chip.x, y: chip.y, w: chip.w, h: chip.h, fn: jeiChipClick })
+    return out
+  }
+
+  function hideRecipeBookButton(scr) {
+    try {
+      var inv = invGeom(scr)
+      if (!inv) return
+      var list = scr.renderables
+      if (!list || typeof list.size !== "function") return
+      for (var i = 0; i < list.size(); i++) {
+        var w = list.get(i)
+        if (!w) continue
+        var ww = Number(typeof w.getWidth === "function" ? w.getWidth() : w.width)
+        var wh = Number(typeof w.getHeight === "function" ? w.getHeight() : w.height)
+        var wx = Number(typeof w.getX === "function" ? w.getX() : w.x)
+        var wy = Number(typeof w.getY === "function" ? w.getY() : w.y)
+        if (ww === 20 && wh === 18 &&
+            Math.abs(wx - (inv.left + 104)) <= 4 &&
+            Math.abs(wy - (inv.top + 61)) <= 4) {
+          w.visible = false
+          w.active = false
+        }
+      }
+    } catch (e) {}
+  }
+
+  // Curios 가 플레이어 칸 옆에 붙이는 작은 단추를 숨긴다 — 우리 장신구 패널이 그 역할을 한다
+  //   (패널 바탕·⌛ 화살표를 누르면 Curios 화면이 열리고, 기본 단축키 C 도 그대로 쓸 수 있다)
+  function hideCuriosButton(scr) {
+    if (!CuriosButtonCls) return
+    var lists = []
+    try { if (scr.renderables) lists.push(scr.renderables) } catch (e0) {}
+    try { if (typeof scr.children === 'function') lists.push(scr.children()) } catch (e1) {}
+    for (var l = 0; l < lists.length; l++) {
+      var list = lists[l]
+      if (!list || typeof list.size !== 'function') continue
+      for (var i = 0; i < list.size(); i++) {
+        var w = null
+        try { w = list.get(i) } catch (e2) { w = null }
+        if (!w) continue
+        try {
+          if (w instanceof CuriosButtonCls) {
+            w.visible = false
+            w.active = false
+          }
+        } catch (e3) {}
+      }
+    }
+  }
+
+  // ══════════════════════════════════════════════
+  // 생활 수첩
+  // ══════════════════════════════════════════════
+  var BOOK_W = 520
+  var BOOK_H = 302
+  var lastSkill = 'farming'
+
+  // 수첩 + 사이드 독을 한 덩어리로 보고 화면에 맞춘다.
+  //   화면이 작으면(예: GUI 배율 4 → 480x270) 통째로 줄여서라도 화면 밖으로 나가지 않게 한다.
+  var LZ = { k: 1, ox: 0, oy: 0, w: 0, h: 0 }
+
+  function lifeLayout(sw, sh) {
+    var totalW = TAB_W + BOOK_W
+    var k = 1
+    var availW = sw - 6
+    var availH = sh - 4
+    // 수첩 아래에 붙는 보유 금액 판(MONEY_H + 4px 여백) 자리까지 한 덩어리로 계산한다
+    var blockH = BOOK_H + MONEY_H + 4
+    if (totalW > availW || blockH > availH) {
+      k = Math.min(availW / totalW, availH / blockH)
+      if (k < 0.5) k = 0.5
+    }
+    LZ.k = k
+    LZ.w = totalW * k
+    LZ.h = BOOK_H * k
+    LZ.ox = Math.round((sw - LZ.w) / 2 + TAB_W * k)
+    LZ.oy = Math.round((sh - LZ.h) / 2)
+    // 금액 판이 수첩·닫기 단추를 덮지 않도록 아래 자리를 비워 둔다
+    var band = (MONEY_H + 4) * k
+    var maxOy = sh - 2 - band - LZ.h
+    if (LZ.oy > maxOy) LZ.oy = Math.max(2, Math.round(maxOy))
+    return LZ
+  }
+
+  function nodePos(i, cx, cy, r) {
+    var deg = 225 - i * (282 / 9)
+    var rad = deg * Math.PI / 180
+    return { x: Math.round(cx + r * Math.cos(rad)), y: Math.round(cy - r * Math.sin(rad)) }
+  }
+
+  // ══════════════════════════════════════════════
+  // 승급 심사 — 재료 세기(내 가방) + 서버로 요청
+  //   세는 계산은 Shared 의 S.matStatus 가 한다 (서버와 같은 표를 본다).
+  // ══════════════════════════════════════════════
+  var invSnapCache = { at: 0, snap: [] }
+
+  function clientInvSnap() {
+    var now = Date.now()
+    if (now - invSnapCache.at < 400) return invSnapCache.snap
+    invSnapCache.at = now
+    var out = []
+    var pl = null
+    try { pl = mc.player } catch (e0) { pl = null }
+    if (!pl) { invSnapCache.snap = out; return out }
+    var inv = null
+    try { inv = pl.getInventory() } catch (e1) { inv = null }
+    if (!inv) { try { inv = pl.inventory } catch (e2) { inv = null } }
+    if (!inv) { invSnapCache.snap = out; return out }
+    var n = 0
+    try { n = Number(inv.getContainerSize()) } catch (e3) { n = 0 }
+    if (!(n > 0)) { try { n = Number(inv.items.size()) } catch (e4) { n = 0 } }
+    for (var i = 0; i < n; i++) {
+      var st = null
+      try { st = inv.getItem(i) } catch (e5) { st = null }
+      if (!st) continue
+      var empty = true
+      try { empty = (typeof st.isEmpty === 'function') ? st.isEmpty() : false } catch (e6) { empty = true }
+      if (empty) continue
+      var id = ''
+      try { id = String(st.id) } catch (e7) { id = '' }
+      var cnt = 0
+      try { cnt = Number(st.getCount()) } catch (e8) { cnt = 0 }
+      out.push({ slot: i, id: id, count: cnt })
+    }
+    invSnapCache.snap = out
+    return out
+  }
+
+  // 버튼 연타 방지 — 승급 결과(life:open)가 오면 풀린다
+  var promoteAt = 0
+  var promoteSkill = ''
+  var PROMOTE_WAIT_MS = 2500
+
+  function promoteWaiting() {
+    return (Date.now() - promoteAt) < PROMOTE_WAIT_MS
+  }
+
+  function sendPromote(skillId) {
+    var id = String(skillId || '')
+    if (!id) return false
+    if (promoteSkill === id && promoteWaiting()) return false
+    promoteSkill = id
+    promoteAt = Date.now()
+    try {
+      mc.player.sendData('life:promote', { skill: id })
+      return true
+    } catch (e) {
+      chat('[생활] 승급 심사를 서버로 보내지 못했습니다: ' + e)
+      return false
+    }
+  }
+
+  var makePromoteClick = function (id) {
+    return function () { sendPromote(id) }
+  }
+
+  function openLifeScreen(data) {
+    var skills = S.parseSkills(nbtStr(data, 'levelsText'))
+    var statusMsg = nbtStr(data, 'statusMsg')
+    var clickAreas = []
+    var selected = lastSkill
+    if (!S.skillById(selected)) selected = 'farming'
+    // 금액은 life:open 에 같이 실려 온다
+    var m = nbtNum(data, 'money', -1)
+    if (m >= 0) setMoney(m)
+
+    function currentOf(id) {
+      var c = skills[id]
+      if (!c) return { level: 1, xp: 0 }
+      return c
+    }
+
+    function makeSkillSelect(id) {
+      return function () {
+        selected = id
+        lastSkill = id
+      }
+    }
+
+    // ── 6장 카드 (양피지 + 갈색 테) ────────────────────
+    function drawCard(g, font, x, y, w, h, on, hov) {
+      fillRect(g, x + 1, y + 2, w, h, (0x40000000 | 0))
+      var reg = on ? REG.cardOn : REG.cardOff
+      if (!txSprite(g, 'frame', reg, x, y, w, h)) {
+        vgrad(g, x, y, w, h, on ? (0xFFF3E3BC | 0) : TH.paperHi, on ? (0xFFE4D2A8 | 0) : TH.paper2)
+        boxBorder(g, x, y, w, h, TH.brassDeep)
+        boxBorder(g, x + 1, y + 1, w - 2, h - 2, on ? TH.brassHi : TH.paperEdge)
+        drawRivet(g, x + 4, y + 4, 1)
+        drawRivet(g, x + w - 5, y + 4, 1)
+      }
+      if (hov && !on) boxBorder(g, x, y, w, h, TH.brassMd)
+    }
+
+    function drawCards(g, font, px, py, mx, my) {
+      var cw = 72
+      var ch = 44
+      var gapX = 4
+      var startX = px + 21
+      for (var i = 0; i < S.SKILLS.length; i++) {
+        var sk = S.SKILLS[i]
+        var col = i % 3
+        var row = Math.floor(i / 3)
+        var x = startX + col * (cw + gapX)
+        var y = py + 26 + row * (ch + 4)
+        var cur = currentOf(sk.id)
+        var on = (sk.id === selected)
+        var hov = hit(mx, my, x, y, cw, ch)
+        var pend = S.isPending(sk.id, cur.level, cur.xp)
+        drawCard(g, font, x, y, cw, ch, on, hov)
+        // 아이콘
+        drawItemAt(g, sk.icon, x + 5, y + 6)
+        // 이름
+        drawStr(g, font, sk.name, x + 23, y + 5, on ? TH.inkGold : TH.ink, false)
+        // 퍼센트 (오른쪽 위) — 승급 심사 대기면 '심사'
+        var pct = S.percentOf(sk.id, cur.level, cur.xp)
+        var pctText = pend ? '심사' : (cur.level >= S.MAX_LEVEL ? 'MAX' : (pct + '%'))
+        var pctCol = pend ? TH.ruby : (cur.level >= S.MAX_LEVEL ? TH.emerald : (on ? TH.inkGold : TH.inkSoft))
+        drawRightStr(g, font, pctText, x + cw - 6, y + 5, pctCol, false)
+        // 단계 + 등급 이름 (카드가 좁아 등급 이름이 잘리면 Lv.N 만)
+        var lvText = cur.level + ' ' + S.levelName(cur.level)
+        var lvShown = fitText(font, lvText, cw - 30)
+        if (lvShown.indexOf('..') >= 0) lvShown = 'Lv.' + cur.level
+        drawStr(g, font, lvShown, x + 23, y + 16, TH.inkSoft, false)
+        // 게이지
+        drawBar(g, x + 5, y + ch - 10, cw - 10, 6, pct, cur.level >= S.MAX_LEVEL ? 'green' : 'gold')
+        clickAreas.push({ x: x, y: y, w: cw, h: ch, fn: makeSkillSelect(sk.id) })
+      }
+    }
+
+    // ── 10등급 링 + 다이얼 (50단계를 5단계씩 10칸으로) ────────
+    function drawRing(g, font, px, py, mx, my) {
+      var sk = S.skillById(selected)
+      var cur = currentOf(selected)
+      var cx = px + 134
+      var cy = py + 204
+      var R = 57
+      var tier = S.tierOf(cur.level)
+      var pend = S.isPending(selected, cur.level, cur.xp)
+      var NT = S.TIER_COUNT
+
+      // 연결선 — 다음 등급 첫 단계까지 왔으면 진한 선
+      for (var i = 0; i < NT - 1; i++) {
+        var a = nodePos(i, cx, cy, R)
+        var b = nodePos(i + 1, cx, cy, R)
+        var passed = cur.level >= S.tierRange(i + 2).from
+        drawLine(g, a.x, a.y, b.x, b.y, passed ? (0xFF4F8A57 | 0) : (0x40B98A3E | 0), 2)
+      }
+
+      // 다이얼 (갈색 링 + 양피지 원판)
+      if (!txSprite(g, 'frame', REG.dial, cx - 48, cy - 48, 96, 96)) {
+        fillCircle(g, cx, cy, 47, TH.brassDeep, 1)
+        fillCircle(g, cx, cy, 46, TH.brassMd, 1)
+        fillCircle(g, cx, cy, 41, TH.brassHi, 1)
+        fillCircle(g, cx, cy, 40, TH.brassMd, 1)
+        fillCircle(g, cx, cy, 38, TH.paper, 1)
+        drawRivet(g, cx - 42, cy, 1)
+        drawRivet(g, cx + 42, cy, 1)
+      }
+
+      // 아이콘 + 단계 숫자
+      drawItemScaled(g, sk.icon, cx - 15, cy - 20, 1.35)
+      drawTextScaled(g, font, String(cur.level), cx + 8, cy - 32, 1.7, TH.inkGold)
+
+      var need = cur.level >= S.MAX_LEVEL ? 0 : S.needFor(selected, cur.level)
+      drawCenterStr(g, font, fitText(font, S.levelName(cur.level), 80), cx, cy + 4, TH.ink, false)
+      var xpText
+      if (cur.level >= S.MAX_LEVEL) xpText = 'Lv.50 최고'
+      else if (pend) xpText = '심사 대기'
+      else xpText = cur.xp + ' / ' + need
+      drawCenterStr(g, font, fitText(font, xpText, 80), cx, cy + 15, pend ? TH.ruby : TH.inkSoft, false)
+
+      // 등급 노드 1~10 — 2·4·6·8등급 끝이 승급 심사
+      for (var n = 0; n < NT; n++) {
+        var np = nodePos(n, cx, cy, R)
+        var range = S.tierRange(n + 1)
+        var done = cur.level > range.to
+        var on = (tier === n + 1)
+        var gate = S.isGate(range.to)
+        var reg = on ? W.node_on : (done ? W.node_done : W.node_off)
+        if (on) {
+          fillCircle(g, np.x, np.y, 12, pend ? (0x50D9776B | 0) : (0x30B98A3E | 0), 1)
+          fillCircle(g, np.x, np.y, 11, pend ? (0x30D9776B | 0) : (0x20B98A3E | 0), 1)
+        }
+        if (!txSprite(g, 'widgets', reg, np.x - 9, np.y - 9, 18, 18)) {
+          fillCircle(g, np.x, np.y, 8, on ? TH.brassHi : (done ? TH.emerald : TH.brassDk), 1)
+          fillCircle(g, np.x, np.y, 6, on ? (0xFF7EAE74 | 0) : (done ? (0xFF4F8A57 | 0) : (0xFFD8CBB2 | 0)), 1)
+        }
+        drawCenterStr(g, font, String(n + 1), np.x, np.y - 4,
+          on ? TH.ink : (done ? (0xFFFFF8E8 | 0) : TH.creamDim), false)
+        // 심사 등급 표식 (노드 오른 아래 작은 루비)
+        if (gate) {
+          fillRect(g, np.x + 6, np.y + 6, 4, 4, pend && on ? TH.brassHi : TH.ruby)
+          fillRect(g, np.x + 6, np.y + 6, 4, 1, TH.rubyHi)
+        }
+      }
+    }
+
+    // ── 오른쪽 상세 ─────────────────────────────────────────
+    function drawDetail(g, font, px, py, mx, my, sw, sh) {
+      var sk = S.skillById(selected)
+      var cur = currentOf(selected)
+      var x = px + 276
+      var w = 224
+      var y = py + 44
+      var maxLevel = S.MAX_LEVEL
+      var need = cur.level >= maxLevel ? 0 : S.needFor(selected, cur.level)
+      var left = need > 0 ? Math.max(0, need - cur.xp) : 0
+      var pend = S.isPending(selected, cur.level, cur.xp)
+      var mats = pend ? S.promoMats(selected, cur.level) : []
+      var stat = mats.length > 0 ? S.matStatus(clientInvSnap(), mats) : null
+      var readyMat = !!(stat && stat.ok)
+      var canDo = pend && readyMat && !promoteWaiting()
+
+      // ① Lv.N / 50 · 등급
+      drawStr(g, font, 'Lv.' + cur.level + ' / ' + maxLevel, x, y, TH.inkGold, false)
+      drawRightStr(g, font, S.levelName(cur.level), x + w - 2, y, TH.ink, false)
+      y += 12
+
+      // ② 팔 때 받는 값 — 다음에 실제로 오르는 값까지 보여 준다
+      drawStr(g, font, '팔 때 받는 값', x, y, TH.ink, false)
+      var bonus = S.bonusPct(cur.level)
+      var upBonus = bonus
+      for (var bl = cur.level + 1; bl <= maxLevel; bl++) {
+        if (S.bonusPct(bl) > bonus) { upBonus = S.bonusPct(bl); break }
+      }
+      var bonusText = (upBonus > bonus) ? (bonus + '% > ' + upBonus + '%') : (bonus + '%')
+      drawRightStr(g, font, bonusText, x + w - 2, y, TH.inkGold, false)
+      y += 9
+      drawDivider(g, x, y + 2, w - 4)
+      y += 8
+
+      // ③ 지금 할 일
+      drawStr(g, font, '지금 할 일', x, y, TH.ink, false)
+      var rightText
+      if (pend) rightText = '심사 대기'
+      else if (cur.level >= maxLevel) rightText = '최고 단계'
+      else rightText = S.fmt(cur.xp) + ' / ' + S.fmt(need)
+      drawRightStr(g, font, rightText, x + w - 2, y, pend ? TH.ruby : TH.inkSoft, false)
+      y += 11
+
+      var boxH = 26
+      if (!txNineTile(g, 'frame', N9.parch, x, y, w, boxH)) {
+        fillRect(g, x, y, w, boxH, TH.paperHi)
+        boxBorder(g, x, y, w, boxH, TH.paperEdge)
+      }
+      fillRect(g, x + 4, y + 3, 2, boxH - 6, pend ? TH.ruby : TH.brassMd)
+      var todo
+      if (cur.level >= maxLevel) {
+        todo = '50단계 절대장인입니다. 더 오를 단계가 없습니다.'
+      } else if (pend) {
+        todo = '재료를 납품하면 ' + S.promoTo(cur.level) + '단계로 승급합니다. [승급 심사]를 누르세요.'
+      } else if (S.isGate(cur.level)) {
+        todo = sk.todo + ' 숙련치를 다 채우면 승급 심사가 열립니다.'
+      } else if (left <= 0) {
+        todo = sk.todo + ' 다음 행동에서 바로 승급합니다.'
+      } else {
+        todo = sk.todo + ' 한 번에 +' + sk.per + ' · ' + Math.ceil(left / sk.per) + '번 남았습니다.'
+      }
+      var lines = wrapText(font, todo, w - 12)
+      for (var i = 0; i < 2 && i < lines.length; i++) {
+        drawStr(g, font, lines[i], x + 7, y + 5 + i * 10, TH.ink, false)
+      }
+      var noticeHover = hit(mx, my, x, y, w, boxH)
+      y += boxH + 4
+
+      // ④ 인정되는 행동
+      var acc = wrapText(font, sk.accept, w - 2)
+      for (var j = 0; j < 2 && j < acc.length; j++) {
+        drawStr(g, font, acc[j], x, y + j * 9, TH.inkSoft, false)
+      }
+      y += 2 * 9 + 4
+
+      drawDivider(g, x, y, w - 4)
+      y += 7
+
+      // ⑤ 승급 심사 (대기 중) 또는 승급 순서
+      var buttonHover = false
+      var bx = 0
+      var by = 0
+      var bw = 0
+      var bh = 0
+      if (pend) {
+        drawStr(g, font, '승급 심사', x, y, TH.ink, false)
+        drawRightStr(g, font, cur.level + ' → ' + S.promoTo(cur.level) + '단계',
+          x + w - 2, y, TH.inkGold, false)
+        y += 11
+
+        var rows = mats.length
+        var rowH2 = 13
+        var panelH = 6 + rows * rowH2 + 2 + 15 + 3
+        if (!txNineTile(g, 'frame', N9.parch, x, y, w, panelH)) {
+          fillRect(g, x, y, w, panelH, TH.paperHi)
+          boxBorder(g, x, y, w, panelH, readyMat ? TH.emerald : TH.paperEdge)
+        }
+        if (readyMat) boxBorder(g, x, y, w, panelH, TH.emerald)
+        if (rows < 1) {
+          drawStr(g, font, '재료 정보를 찾지 못했습니다', x + 8, y + 7, TH.ruby, false)
+        }
+        // 재료 목록 — 부족하면 빨강, 충분하면 초록
+        for (var m = 0; m < rows; m++) {
+          var mr = stat.rows[m]
+          var ry = y + 6 + m * rowH2
+          drawItemAt(g, mr.id, x + 6, ry - 2)
+          var mc = mr.ok ? TH.emeraldDk : TH.ruby
+          drawStr(g, font, fitText(font, mr.name, 92), x + 24, ry, TH.ink, false)
+          drawRightStr(g, font, S.fmt(mr.have) + ' / ' + S.fmt(mr.need), x + w - 8, ry, mc, false)
+        }
+
+        // [승급 심사] 버튼
+        bw = 108
+        bh = 15
+        bx = x + Math.round((w - bw) / 2)
+        by = y + panelH - bh - 3
+        buttonHover = hit(mx, my, bx, by, bw, bh)
+        var label = promoteWaiting() ? '심사 중..' : '[승급 심사]'
+        drawButton(g, font, bx, by, bw, bh, label, canDo ? 'gold' : 'bronze', buttonHover, canDo)
+        if (!readyMat) {
+          drawStr(g, font, '재료 부족', x + 8, by + 4, TH.ruby, false)
+        } else if (!canDo) {
+          drawStr(g, font, '확인 중..', x + 8, by + 4, TH.inkFaint, false)
+        }
+        if (canDo) clickAreas.push({ x: bx, y: by, w: bw, h: bh, fn: makePromoteClick(selected) })
+        y += panelH + 4
+      } else {
+        drawStr(g, font, '승급 순서', x, y, TH.ink, false)
+        var orderText = cur.level >= maxLevel ? '모든 심사 완료' : '숙련치만 채우면 됩니다'
+        drawRightStr(g, font, orderText, x + w - 2, y, TH.inkFaint, false)
+        y += 10
+        if (cur.level < maxLevel) {
+          drawBar(g, x + 2, y, w - 6, 5, S.percentOf(selected, cur.level, cur.xp), 'gold')
+        }
+        y += 8
+
+        // 다음 승급 심사 안내 (재료 이름까지)
+        var nextGate = 0
+        for (var gi = 0; gi < S.GATES.length; gi++) {
+          if (S.GATES[gi] > cur.level) { nextGate = S.GATES[gi]; break }
+        }
+        var gateText = ''
+        if (nextGate > 0) {
+          var gm = S.promoMats(selected, nextGate)
+          var gmText = gm.length > 0 ? (gm[0].name + ' ' + S.fmt(gm[0].count) + '개') : ''
+          gateText = '다음 심사 ' + nextGate + '단계 · ' + gmText
+        } else {
+          gateText = '남은 승급 심사가 없습니다'
+        }
+        drawStr(g, font, fitText(font, gateText, w - 2), x + 2, y, TH.inkFaint, false)
+        y += 12
+      }
+
+      // ⑥ 단계 보상 — 2열 × 5줄 (2/4/6/8/10단계 + 15/20/30/40/50단계)
+      var titles = S.titlesOf(selected)
+      y += 3
+      drawStr(g, font, '단계 보상', x, y, TH.ink, false)
+      var owned = 0
+      for (var t = 0; t < titles.length; t++) if (cur.level >= titles[t][0]) owned++
+      drawRightStr(g, font, owned + ' / ' + titles.length, x + w - 2, y, TH.inkSoft, false)
+      y += 12
+      var colW = Math.floor((w - 4) / 2)
+      for (var k2 = 0; k2 < titles.length; k2++) {
+        var tcol = Math.floor(k2 / 5)
+        var trow = k2 % 5
+        var tx0 = x + tcol * colW
+        var ty0 = y + trow * 9
+        var tlv = titles[k2][0]
+        var have = cur.level >= tlv
+        if (have) {
+          fillRect(g, tx0, ty0 + 2, 2, 4, TH.brassMd)
+          fillRect(g, tx0, ty0 + 2, 1, 2, (0xC0FFF8E8 | 0))
+        } else {
+          fillRect(g, tx0, ty0 + 3, 2, 3, TH.brassDk)
+        }
+        drawStr(g, font, fitText(font, tlv + ' ' + titles[k2][1], colW - 8), tx0 + 5, ty0,
+          have ? TH.inkGold : TH.inkFaint, false)
+      }
+      y += 5 * 9 + 3
+
+      // ⑦ 생활 패시브 — 지금 적용 중인 소소한 보너스와 다음 단계
+      var ptxt = '생활 보너스: ' + S.passiveText(selected, cur.level)
+      drawStr(g, font, fitText(font, ptxt, w - 2), x, y, cur.level >= 10 ? TH.inkSoft : TH.inkFaint, false)
+
+      // 툴팁
+      if (buttonHover && pend && stat) {
+        var btip = []
+        btip.push({ text: '승급 심사 · ' + sk.name + ' ' + cur.level + ' → ' + S.promoTo(cur.level) + '단계', color: TH.inkGold })
+        for (var q2 = 0; q2 < stat.rows.length; q2++) {
+          var qr = stat.rows[q2]
+          btip.push({ text: qr.name + ' ' + S.fmt(qr.have) + ' / ' + S.fmt(qr.need) + (qr.ok ? '  (충분)' : '  (부족)'), color: qr.ok ? TH.emeraldDk : TH.ruby })
+        }
+        btip.push({ text: canDo ? '누르면 재료를 납품하고 승급합니다' : '재료가 모자라면 납품할 수 없습니다', color: TH.inkSoft })
+        drawTooltip(g, font, mx, my, sw, sh, btip)
+      } else if (noticeHover) {
+        var full = []
+        full.push({ text: sk.name + ' · 지금 할 일', color: TH.inkGold })
+        var all = wrapText(font, todo, 180)
+        for (var q = 0; q < all.length; q++) full.push({ text: all[q], color: TH.ink })
+        full.push({ text: '', color: TH.inkSoft })
+        var accAll = wrapText(font, sk.accept, 180)
+        for (var r = 0; r < accAll.length; r++) full.push({ text: accAll[r], color: TH.inkSoft })
+        drawTooltip(g, font, mx, my, sw, sh, full)
+      }
+    }
+
+    return new JavaAdapter(McScreen, {
+      init() {
+        this.super$init()
+      },
+
+      // 배경은 바닐라와 같다 — 게임 화면이 비쳐 보이게 super 에 맡긴다
+      renderBackground(g, mx, my, pt) {},
+
+      render(g, mx, my, pt) {
+        this.super$renderBackground(g, mx, my, pt)
+        clickAreas.length = 0
+        var font = this.font
+        var L = lifeLayout(this.width, this.height)
+        var k = L.k
+        var px = 0
+        var py = 0
+        var vmx = (mx - L.ox) / k
+        var vmy = (my - L.oy) / k
+        try {
+          g.pose().pushPose()
+          g.pose().translate(L.ox, L.oy, 0)
+          if (k !== 1) g.pose().scale(k, k, 1)
+        } catch (ePose) {}
+
+        // ── 수첩 (텍스처 한 장) ──────────────────────────────
+        fillRect(g, px + 3, py + 4, BOOK_W, BOOK_H, (0x50000000 | 0))
+        if (!txBlit(g, 'book', px, py, BOOK_W, BOOK_H, 0, 0, TEX_SIZE.book[0], TEX_SIZE.book[1])) {
+          vgrad(g, px, py, BOOK_W, BOOK_H, (0xFFF7F1E2 | 0), (0xFFE3D9C4 | 0))
+          boxBorder(g, px, py, BOOK_W, BOOK_H, TH.brassDeep)
+          boxBorder(g, px + 2, py + 2, BOOK_W - 4, BOOK_H - 4, TH.brassMd)
+          fillRect(g, px + 17, py + 15, BOOK_W - 34, BOOK_H - 30, TH.paper)
+        }
+
+        // 제목 (수첩 위쪽)
+        drawCenterStr(g, font, '생활 수첩', px + BOOK_W / 2, py + 10, TH.ink, false)
+
+        // 단계 합 — 표지 위 왼쪽
+        var sumText = '단계 합 ' + S.stageSum(skills) + ' / ' + (S.SKILLS.length * S.MAX_LEVEL)
+        drawStr(g, font, sumText, px + 22, py + 8, TH.creamDim, false)
+
+        // 닫기 (아래 오른쪽 모서리)
+        var closeX = px + BOOK_W - 20
+        var closeY = py + BOOK_H - 20
+        drawCloseButton(g, font, closeX, closeY, hit(vmx, vmy, closeX, closeY, 14, 14))
+        clickAreas.push({ x: closeX, y: closeY, w: 14, h: 14, fn: function () { mc.setScreen(null) } })
+
+        drawCards(g, font, px, py, vmx, vmy)
+        drawRing(g, font, px, py, vmx, vmy)
+        drawDetail(g, font, px, py, vmx, vmy, this.width, this.height)
+
+        if (statusMsg) {
+          drawStr(g, font, fitText(font, statusMsg, 340), px + 22, py + BOOK_H - 15, TH.inkGold, false)
+        }
+
+        // 보유 금액 — 책(창) 바깥 오른쪽 아래. 인벤토리 화면과 같은 자리, 같은 4px 여백
+        //   화면이 작아 축소 배율(k<1)이 걸려도 화면 밖으로 나가지 않게 클램프한다
+        var mRight = px + BOOK_W
+        var mY = py + BOOK_H + 4
+        var scrBottom = (this.height - L.oy) / k
+        var scrRight = (this.width - L.ox) / k
+        if (mY + MONEY_H > scrBottom - 2) mY = scrBottom - 2 - MONEY_H
+        if (mY < py + 2) mY = py + 2
+        if (mRight > scrRight - 2) mRight = scrRight - 2
+        drawMoneyPlate(g, font, mRight, mY)
+
+        // 사이드 독 — 수첩 왼쪽에 0px 접합
+        drawTabStrip(g, font, px - TAB_W, py + 8, 'life', vmx, vmy, clickAreas, 'left')
+
+        try { g.pose().popPose() } catch (ePop) {}
+      },
+
+      mouseClicked(mx, my, button) {
+        if (this.super$mouseClicked(mx, my, button)) return true
+        if (button !== 0) return false
+        mx = (mx - LZ.ox) / LZ.k
+        my = (my - LZ.oy) / LZ.k
+        for (var i = clickAreas.length - 1; i >= 0; i--) {
+          var a = clickAreas[i]
+          if (hit(mx, my, a.x, a.y, a.w, a.h)) {
+            a.fn()
+            return true
+          }
+        }
+        return false
+      },
+
+      isPauseScreen() {
+        return false
+      }
+    }, Text.of('생활 수첩'))
+  }
+
+  // ══════════════════════════════════════════════
+  // 위치 공유 HUD (v10 그대로)
+  // ══════════════════════════════════════════════
+  var sharedPos = []
+  var sharedAt = 0
+  var DIRS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW']
+
+  function myDim() {
+    var d = ''
+    try { d = String(mc.level.dimension().location()) } catch (e) { d = '' }
+    return d
+  }
+
+  function myPos() {
+    try { return { x: Number(mc.player.getX()), y: Number(mc.player.getY()), z: Number(mc.player.getZ()) } } catch (e) {}
+    return null
+  }
+
+  function drawSharedHud(g, font) {
+    if (!sharedPos.length) return
+    if (Date.now() - sharedAt > 15000) {
+      sharedPos = []
+      return
+    }
+    var me = myPos()
+    var dim = myDim()
+    var rows = sharedPos.length > 6 ? 6 : sharedPos.length
+    var x = 4
+    var y = 4
+    var w = 104
+    var h = 15 + rows * 10
+    fillRect(g, x + 2, y + 3, w, h, (0x50000000 | 0))
+    if (!txNineTile(g, 'frame', N9.parch, x, y, w, h)) {
+      fillRect(g, x, y, w, h, TH.paper)
+      boxBorder(g, x, y, w, h, TH.ink)
+      boxBorder(g, x + 1, y + 1, w - 2, h - 2, TH.paperEdge)
+    }
+    txIcon(g, 'map', x + 3, y + 1, 16)
+    drawStr(g, font, '공유 위치', x + 16, y + 3, TH.ink, false)
+    fillRect(g, x + 3, y + 13, w - 6, 1, (0x60B98A3E | 0))
+
+    for (var i = 0; i < rows; i++) {
+      var e = sharedPos[i]
+      var ly = y + 15 + i * 10
+      var name = fitText(font, e.name, 46)
+      drawStr(g, font, name, x + 5, ly, TH.ink, false)
+      var info = ''
+      if (me && dim && e.dim === dim) {
+        var dx = e.x - me.x
+        var dz = e.z - me.z
+        var dist = Math.round(Math.sqrt(dx * dx + dz * dz))
+        var ang = Math.atan2(dx, -dz) * 180 / Math.PI
+        var idx = Math.round((ang < 0 ? ang + 360 : ang) / 45) % 8
+        info = DIRS[idx] + ' ' + dist + 'm'
+      } else {
+        info = '다른 차원'
+      }
+      drawRightStr(g, font, info, x + w - 5, ly, TH.emerald, false)
+    }
+  }
+
+  // ══════════════════════════════════════════════
+  // 이벤트 등록
+  // ══════════════════════════════════════════════
+  function onNative(className, label, fn) {
+    try {
+      NativeEvents.onEvent(className, event => safe(label, () => fn(event)))
+      return true
+    } catch (e) {
+      console.error(logTag + className + ' 등록 실패: ' + e)
+      return false
+    }
+  }
+
+  // 1) 인벤토리 — 그리기 + 클릭 + 데이터 요청
+  onNative('net.neoforged.neoforge.client.event.ScreenEvent$Init$Post', 'inv_init', event => {
+    var scr = evScreen(event)
+    if (!loggedInitOnce) {
+      loggedInitOnce = true
+      console.info(logTag + 'ScreenEvent$Init$Post fired: ' + screenClassName(scr))
+    }
+    if (!isInventoryScreen(scr)) return
+    hideRecipeBookButton(scr)
+    hideCuriosButton(scr)
+    requestBarInfo()
+    refreshCurios(true)
+  })
+
+  onNative('net.neoforged.neoforge.client.event.ScreenEvent$Render$Post', 'inv_render', event => {
+    var scr = evScreen(event)
+    if (!loggedRenderOnce) {
+      loggedRenderOnce = true
+      console.info(logTag + 'ScreenEvent$Render$Post fired: ' + screenClassName(scr))
+    }
+    if (!isInventoryScreen(scr)) return
+    hideRecipeBookButton(scr)
+    hideCuriosButton(scr)
+    var g = evGui(event)
+    if (!g) return
+    drawInventoryOverlay(g, scr, evMouseX(event), evMouseY(event), null)
+  })
+
+  try {
+    ClientEvents.tick(event => {
+      if (!mc) return
+      if (mc.screen) {
+        var cn = screenClassName(mc.screen)
+        if (cn && !loggedScreens[cn]) {
+          loggedScreens[cn] = true
+          console.info(logTag + 'ClientEvents.tick screen: ' + cn + ' (inv=' + isInventoryScreen(mc.screen) + ')')
+        }
+        // 인벤토리가 떠 있는 동안 잔액/장신구를 가끔 새로 읽는다
+        if (isInventoryScreen(mc.screen)) {
+          requestBarInfo()
+          refreshCurios(false)
+        }
+      }
+      if (returnWatch.active) {
+        returnWatch.ticks += 1
+        if (mc.screen && !isInventoryScreen(mc.screen)) {
+          returnWatch.seenSub = true
+        } else if (!mc.screen && (returnWatch.seenSub || returnWatch.ticks >= 4)) {
+          disarmReturnToChar()
+          openCharacterTab()
+        } else if (mc.screen && isInventoryScreen(mc.screen) && returnWatch.seenSub) {
+          disarmReturnToChar()
+        } else if (!returnWatch.seenSub && returnWatch.ticks > 100) {
+          disarmReturnToChar()
+        }
+      }
+    })
+  } catch (eTick) {}
+
+  onNative('net.neoforged.neoforge.client.event.ScreenEvent$MouseButtonPressed$Pre', 'inv_click', event => {
+    var scr = evScreen(event)
+    if (!isInventoryScreen(scr)) return
+    var button = 0
+    try { button = typeof event.getButton === 'function' ? Number(event.getButton()) : Number(event.button) } catch (e1) {}
+    if (button !== 0) return
+    var mx = evMouseX(event)
+    var my = evMouseY(event)
+    var areas = invAreas(scr)
+    for (var i = areas.length - 1; i >= 0; i--) {
+      var a = areas[i]
+      if (!hit(mx, my, a.x, a.y, a.w, a.h)) continue
+      try { event.setCanceled(true) } catch (e3) {}
+      a.fn()
+      return
+    }
+  })
+
+  // 2) 위치 공유 HUD
+  onNative('net.neoforged.neoforge.client.event.RenderGuiEvent$Post', 'hud', event => {
+    var g = null
+    try { g = event.getGuiGraphics() } catch (e) {}
+    if (!g) return
+    if (!mc || !mc.player) return
+    try { if (mc.options.hideGui) return } catch (e1) {}
+    if (!sharedPos.length) return
+    drawSharedHud(g, mc.font)
+  })
+
+  // 3) 서버 패킷
+  NetworkEvents.dataReceived('life:open', event => safe('life_open', () => {
+    var m = nbtNum(event.data, 'money', -1)
+    if (m >= 0) setMoney(m)
+    promoteAt = 0          // 새 화면 데이터가 왔으니 [승급 심사] 버튼을 다시 누를 수 있게 한다
+    promoteSkill = ''
+    invSnapCache.at = 0
+    mc.setScreen(openLifeScreen(event.data))
+    refreshCurios(true)
+  }))
+
+  NetworkEvents.dataReceived('life:bar_info', event => safe('life_bar', () => {
+    barInfo = {
+      total: nbtNum(event.data, 'total', 0),
+      levelsText: nbtStr(event.data, 'levelsText')
+    }
+    setMoney(nbtNum(event.data, 'money', -1))
+  }))
+
+  NetworkEvents.dataReceived('life:pos', event => safe('life_pos', () => {
+    var text = nbtStr(event.data, 'posText')
+    var out = []
+    var lines = String(text).split('\n')
+    for (var i = 0; i < lines.length; i++) {
+      var line = String(lines[i]).trim()
+      if (!line) continue
+      var p = line.split('|')
+      if (p.length < 5) continue
+      out.push({
+        name: String(p[0]),
+        dim: String(p[1]),
+        x: Number(p[2]) || 0,
+        y: Number(p[3]) || 0,
+        z: Number(p[4]) || 0
+      })
+    }
+    sharedPos = out
+    sharedAt = Date.now()
+  }))
+
+  console.info(logTag + '생활 수첩 클라이언트(v14 · 50단계·승급 심사·절제 패시브) 준비 완료 (탭 ' + TABS.length + '개)')
+})()
