@@ -1,3 +1,5 @@
-Raks Create Server — 1.4.34
+Raks Create Server — 1.4.35
 
+· JEI 접기 버튼을 검색창 왼쪽으로 이동
+· 인벤토리 헤더 닉네임 그림자 제거
 · 민수 짝 궁뎅이

@@ -8,7 +8,8 @@
 //     9조각 노이즈는 타일 주기로 반복돼 이음새가 드러나지 않는다.
 //   · TH 팔레트를 양피지 의미로 재매핑 — 글자(ink 계열)는 진한 갈색, 배경(paper/wood 계열)은
 //     크림/베이지, 강조(brass 계열)는 절제된 골드/갈색으로.
-//   · JEI 접기 단추를 화면 오른쪽 아래 구석, JEI 설정(렌치) 버튼 바로 왼쪽으로 이동.
+//   · JEI 접기 단추는 JEI 검색창 왼쪽 바로 옆(검색창과 같은 높이)에 둔다 —
+//     렌치 버튼 옆에 두면 검색창 오른쪽 끝을 덮었다.
 //   · 가운데 바닐라 인벤토리 패널도 양피지로 교체 — 텍스처 오버라이드
 //     assets/minecraft/textures/gui/container/inventory.png (슬롯 좌표는 바닐라와 동일).
 //     밝은 패널이라 바닐라 라벨('제작'/'인벤토리')은 그대로 읽힌다.
@@ -850,10 +851,16 @@
 
   var jeiChipClick = function () { jeiToggle() }
 
-  // 화면 오른쪽 아래 구석, JEI 설정(렌치) 버튼 바로 왼쪽에 뜨는 작은 단추의 자리
-  //   — 그리기와 클릭이 같은 값을 쓴다 (v15)
-  //   · JEI 설정 버튼은 우하단 구석 20x20(여백 2px)으로 가정한다. 칩은 그 왼쪽 4px 옆에
-  //     세로 중심을 맞춰 붙는다. JEI 설정 버튼 위치를 바꾸면 이 오프셋도 같이 봐야 한다.
+  // JEI 검색창 왼쪽 바로 옆에 뜨는 작은 단추의 자리 — 그리기와 클릭이 같은 값을 쓴다
+  //   · JEI 19.x IngredientListOverlayLayout 기준(표준 배치, 검색창 중앙 정렬 아님):
+  //     표시 영역은 인벤토리 오른쪽 끝(guiRight)부터 화면 끝까지, 검색창+설정 버튼 영역은
+  //     그 영역을 6px(BORDER_MARGIN) 안쪽으로 줄인 뒤 아래쪽 20px(SEARCH_HEIGHT).
+  //     그래서 검색창 왼쪽 끝 = guiRight + 6, 검색창 y = 화면높이 - 26, 높이 20.
+  //     (재료 목록 너비에 맞추는 배치에서도 검색창 왼쪽 끝은 guiRight + 6 보다 오른쪽이라
+  //      칩이 검색창을 덮지 않는다.)
+  //   · guiRight = 바닐라 패널 오른쪽 끝 = 프레임 오른쪽 끝 - INV_SIDE.
+  //   · 칩은 검색창 왼쪽 4px 옆에, 검색창 세로 중심에 맞춰 붙는다.
+  //     JEI 를 접어 검색창이 없어도 자리는 그대로다.
   //   · sw/sh 는 화면 크기(GUI 좌표). 없으면 창 오른쪽 아래로 물러난다.
   function jeiChipRect(font, f, sw, sh) {
     if (!jeiInternal()) return null
@@ -865,11 +872,17 @@
     var x
     var y
     if (W > 0 && H > 0) {
-      x = Math.round(W - 22 - 4 - w)
-      y = Math.round(H - 19)
+      var searchLeft = f.x + f.w - INV_SIDE + 6
+      x = Math.round(searchLeft - 4 - w)
+      y = Math.round(H - 26 + (20 - h) / 2)
+      // 좁은 화면에서 칩이 프레임(인벤토리 패널) 위로 올라타면 검색창 높이 안에서
+      // 아래로 내려 프레임 아래쪽에 붙인다. 그래도 겹치면 최소 여백 2px만 지킨다.
+      if (y < f.y + f.h && x + w > f.x && x < f.x + f.w) {
+        y = Math.min(H - h - 2, f.y + f.h + 2)
+      }
       if (x < 2) x = 2
       if (y < 2) y = 2
-      if (x + w > W - 2) x = Math.max(2, W - 2 - w)
+      if (y + h > H - 2) y = Math.max(2, H - 2 - h)
     } else {
       x = Math.round(f.x + f.w - INV_SIDE - 2 - w)
       y = Math.round(f.y + f.h - INV_BOT + 1)
@@ -883,7 +896,7 @@
     }
   }
 
-  // 화면 오른쪽 아래 구석에 뜨는 작은 단추 — JEI 가 없으면 그리지 않는다
+  // JEI 검색창 왼쪽 옆에 뜨는 작은 단추 — JEI 가 없으면 그리지 않는다
   function drawJeiChip(g, font, f, mx, my, areas, sw, sh) {
     var rc = jeiChipRect(font, f, sw, sh)
     if (!rc) return
@@ -1577,8 +1590,10 @@
     var right = '프로필 >'
     var rx = f.x + f.w - 10 - font.width(right)
     txIcon(g, 'crest', f.x + 8, f.y + 5, 16)
+    // 밝은 양피지 위 이름 — 그림자를 켜면 글자가 두 번 그려진 것처럼 겹쳐 보인다.
+    // 그림자 없는 진한 잉크색 단일 텍스트로 그린다 ('프로필 >'·'생활 Lv'도 그림자 없음).
     drawStr(g, font, fitText(font, playerName(), Math.max(24, rx - 8 - (f.x + 30))),
-      f.x + 30, f.y + 9, TH.cream, true)
+      f.x + 30, f.y + 9, TH.ink, false)
     drawStr(g, font, right, rx, f.y + 9, hov ? TH.gold : TH.creamDim, false)
     fillRect(g, rx - 6, f.y + 7, 1, 12, (0x50000000 | 0))
     // ②
