@@ -1,5 +1,5 @@
 // kubejs/client_scripts/Engrave_Client_v1.js
-// ◆ 마력 각인 — 오래된 종이 양피지 독립 창 (클라이언트)
+// ◆ 마력 각인 — 스팀펑크 텍스처 독립 창 (클라이언트)
 //
 // 필요 파일
 //   kubejs/startup_scripts/Forge_Shared_v5.js    (공통 표 · 각인 정의)
@@ -11,8 +11,10 @@
 // ── v1 ──────────────────────────────────────────────────────────
 //  1) 옛 강화 창의 「마력 각인」 탭을 독립 창으로 분리했습니다.
 //     장비 선택 · 각인 목록 · 슬롯 2칸 선택 · 적용(교체)/해제 · 비용 표시 ·
-//     결과 메시지를 양피지 스타일(크림 판 + 갈색 잉크 + 황동 장식)로 그립니다.
-//     전부 코드 그리기라 새로 필요한 PNG 는 없습니다.
+//     결과 메시지를 예전 강화 창(v13)과 같은 스팀펑크 텍스처 세트
+//     kubejs:textures/gui/forge_v12/ (window·title_plate·panel·inset·
+//     plate·slot·gear·pipe_v·reactor 등)로 그립니다. 텍스처가 없으면
+//     같은 톤의 코드 그리기 폴백으로 자동 전환됩니다.
 //  2) 채널: engrave:open 수신 / engrave:refresh · engrave:seal ·
 //     engrave:unseal 송신. 데이터 필드는 기존 enchant 모드와 같습니다
 //     (itemsText · crystals · crystalSub · xp · freeAdmin · msg 등).
@@ -39,7 +41,94 @@
   var McScreen = Java.loadClass('net.minecraft.client.gui.screens.Screen')
   var mc = McMinecraft.getInstance()
 
-  // GUI 텍스처 없음 — 전부 코드 그리기(양피지)
+  // ══════════════════════════════════════════════════════════════
+  // GUI 텍스처 — kubejs/assets/kubejs/textures/gui/forge_v12/ (예전 강화 창 v13 세트)
+  //   없으면 전부 fill 그림으로 자동 폴백한다 (화면이 죽지 않는다)
+  // ══════════════════════════════════════════════════════════════
+  var McRL = null
+  try { McRL = Java.loadClass('net.minecraft.resources.ResourceLocation') } catch (eRL) { McRL = null }
+
+  var TEX_BASE = 'kubejs:textures/gui/forge_v12/'
+  var TEX = {
+    window: TEX_BASE + 'window.png',
+    shadow: TEX_BASE + 'window_shadow.png',
+    title: TEX_BASE + 'title_plate.png',
+    tabOn: TEX_BASE + 'tab_on.png',
+    tabOff: TEX_BASE + 'tab_off.png',
+    panel: TEX_BASE + 'panel.png',
+    inset: TEX_BASE + 'inset.png',
+    plate: TEX_BASE + 'plate.png',
+    slot: TEX_BASE + 'slot.png',
+    gear: TEX_BASE + 'gear.png',
+    pipe: TEX_BASE + 'pipe_v.png',
+    reactor: TEX_BASE + 'reactor.png',
+    money: 'kubejs:textures/gui/money_won.png'
+  }
+  var TEX_SIZE = {
+    window: [512, 288],
+    shadow: [512, 288],
+    title: [256, 46],
+    tabOn: [72, 21],
+    tabOff: [72, 21],
+    panel: [96, 96],
+    inset: [48, 48],
+    plate: [96, 20],
+    slot: [24, 24],
+    gear: [44, 44],
+    pipe: [24, 96],
+    reactor: [640, 400],
+    money: [32, 32]
+  }
+  var texCache = {}
+
+  function texRL(name) {
+    try {
+      var path = TEX[name]
+      if (!path || !McRL) return null
+      if (typeof McRL.parse === 'function') return McRL.parse(path)
+      return new McRL(path)
+    } catch (e) { return null }
+  }
+
+  function texReady(name) {
+    if (texCache[name] !== undefined) return texCache[name]
+    var ok = false
+    try {
+      var rl = texRL(name)
+      if (rl && mc && typeof mc.getResourceManager === 'function') {
+        var res = mc.getResourceManager().getResource(rl)
+        if (res) ok = (typeof res.isPresent === 'function') ? !!res.isPresent() : !!res
+      }
+    } catch (e2) { ok = false }
+    texCache[name] = ok
+    return ok
+  }
+
+  function blitTex(g, name, x, y, w, h) {
+    if (!(w > 0) || !(h > 0)) return false
+    if (!texReady(name)) return false
+    var rl = texRL(name)
+    if (!rl) return false
+    var sz = TEX_SIZE[name] || [256, 256]
+    var x0 = Math.round(x)
+    var y0 = Math.round(y)
+    var w0 = Math.round(w)
+    var h0 = Math.round(h)
+    var tw = Math.round(sz[0])
+    var th = Math.round(sz[1])
+    try {
+      g.blit(rl, x0, y0, w0, h0, 0, 0, tw, th, tw, th)
+      return true
+    } catch (e1) {
+      try {
+        if (w0 === tw && h0 === th) {
+          g.blit(rl, x0, y0, 0, 0, w0, h0, tw, th)
+          return true
+        }
+      } catch (e2) {}
+    }
+    return false
+  }
 
 
 
@@ -50,70 +139,76 @@
   }
 
   // ══════════════════════════════════════════════════════════════
-  // 색 — 크림 양피지 · 갈색 잉크 · 황동 장식 (인벤토리/상점 양피지와 같은 계열)
+  // 색 — 짙은 호두나무 · 황동 · 구리 · 증기 코어(청록) · 화로(호박) (v13 팔레트)
   // ══════════════════════════════════════════════════════════════
   var T = {
-    // 종이
-    paperHi: (0xFFF8EED8 | 0),
-    paper: (0xFFF2E3C2 | 0),
-    paper2: (0xFFE7D3A8 | 0),
-    paperDk: (0xFFDCC79A | 0),
-    paperEdge: (0xFFB08A46 | 0),
-    // 잉크 (글자)
-    ink: (0xFF3A2A16 | 0),
-    inkSoft: (0xFF5C4226 | 0),
-    inkFaint: (0xFF7C6140 | 0),
-    inkGold: (0xFF8A560E | 0),
-    txt: (0xFF3A2A16 | 0),
-    txtDim: (0xFF5C4226 | 0),
-    txtFaint: (0xFF7C6140 | 0),
-    txtInk: (0xFF3A2A16 | 0),
-    gold: (0xFF8A560E | 0),
-    goldDim: (0xFFA67C37 | 0),
-    // 황동 장식
-    brass: (0xFFC9A24C | 0),
-    brassMid: (0xFFA67C37 | 0),
-    brassHi: (0xFFF0D79A | 0),
-    brassLit: (0xFFFFF0B8 | 0),
-    brassDk: (0xFF6B4A1E | 0),
-    brassDeep: (0xFF4A351D | 0),
-    copper: (0xFFB7794C | 0),
-    copperHi: (0xFFD9A066 | 0),
-    // 상태 잉크 (밝은 종이 위에서 읽히는 진한 색)
-    green: (0xFF1F6B45 | 0),
-    greenDk: (0xFF175233 | 0),
-    amber: (0xFFB5730A | 0),
-    red: (0xFF9E2B1E | 0),
-    redHi: (0xFFB03A32 | 0),
-    redDk: (0xFF7C2D26 | 0),
-    cyan: (0xFF1F4C7A | 0),
-    mint: (0xFF1F7A6B | 0),
-    ember: (0xFFB85A1E | 0),
-    white: (0xFFFFF8E8 | 0),
+    ink: (0xFF120C08 | 0),
+    ink2: (0xFF1C1410 | 0),
+    wood: (0xFF3A2618 | 0),
+    woodDk: (0xFF241812 | 0),
+    iron: (0xFF1A1410 | 0),
+    iron2: (0xFF0C0906 | 0),
+    ironLt: (0xFF2E2620 | 0),
+
+    brass: (0xFFC8963E | 0),
+    brassMid: (0xFFA8752E | 0),
+    brassHi: (0xFFE8BE68 | 0),
+    brassLit: (0xFFF6DCA0 | 0),
+    brassDk: (0xFF6B451C | 0),
+    brassDeep: (0xFF3A2410 | 0),
+    copper: (0xFF8B5A2B | 0),
+    copperHi: (0xFFC98A4A | 0),
+
+    gold: (0xFFF1D08A | 0),
+    goldDim: (0xFFB08A4C | 0),
+    parch: (0xFFE8DCB4 | 0),
+    parchDk: (0xFFC9B487 | 0),
+
+    // 글자 — 어두운 배경 위 크림/황동
+    txt: (0xFFEADCBF | 0),
+    txtDim: (0xFFB3A183 | 0),
+    txtFaint: (0xFF8A7860 | 0),
+    txtInk: (0xFF2A1F14 | 0),
+    inkSoft: (0xFFB3A183 | 0),
+    inkFaint: (0xFF8A7860 | 0),
+    inkGold: (0xFFE8BE68 | 0),
+
+    green: (0xFF6ED49A | 0),
+    greenDk: (0xFF2C7B4F | 0),
+    amber: (0xFFF0C04A | 0),
+    amberDk: (0xFFB07E14 | 0),
+    red: (0xFFD4553F | 0),
+    redHi: (0xFFF07A62 | 0),
+    redDk: (0xFF8E2A1E | 0),
+    cyan: (0xFF7FE3FF | 0),
+    mint: (0xFF6FE3C8 | 0),
+    ember: (0xFFFF9A4D | 0),
+
+    white: (0xFFFFFFFF | 0),
     shadow: (0x55000000 | 0),
     shadowSoft: (0x2A000000 | 0),
-    slotIn: (0xFFE2CDA4 | 0),
-    slotIn2: (0xFFD8C29A | 0)
+    slotIn: (0xFF2A1E14 | 0),
+    slotIn2: (0xFF17100A | 0)
   }
 
-  // 연출 전용 색 (ARGB / RGB) — 글자용은 진하게, 불꽃용 RGB 는 밝게
+  // 연출 전용 색 (ARGB / RGB)
   var FX = {
-    gold: (0xFFB5730A | 0),
-    goldRGB: 0xE8B84A,
+    gold: (0xFFFFD98A | 0),
+    goldRGB: 0xFFD98A,
     goldFlashRGB: 0xF3C24A,
-    cyan: (0xFF1F4C7A | 0),
-    cyanRGB: 0x5FA8C8,
-    silver: (0xFF5F6B7A | 0),
-    silverRGB: 0x9AB0C4,
+    cyan: (0xFF7FE3FF | 0),
+    cyanRGB: 0x7FE3FF,
+    silver: (0xFFCFE0F2 | 0),
+    silverRGB: 0xCFE0F2,
     blueRGB: 0x6FA8DE,
-    violet: (0xFF5E2E82 | 0),
-    violetRGB: 0x9A6AD0,
-    mint: (0xFF1F7A6B | 0),
-    mintRGB: 0x3FA88F,
-    ember: (0xFFB85A1E | 0),
-    emberRGB: 0xE87A3A,
-    blood: (0xFF9E2B1E | 0),
-    bloodRGB: 0xC04A3A
+    violet: (0xFFB98AF0 | 0),
+    violetRGB: 0xB98AF0,
+    mint: (0xFF6FE3C8 | 0),
+    mintRGB: 0x6FE3C8,
+    ember: (0xFFFF7A45 | 0),
+    emberRGB: 0xFF7A45,
+    blood: (0xFFE03A2E | 0),
+    bloodRGB: 0xE03A2E
   }
 
   // ══════════════════════════════════════════════════════════════
@@ -206,33 +301,14 @@
     }
   }
 
-// ── 양피지 공통 장식 (전부 코드 그리기 — 텍스처 파일 없음) ──────
+// ── 스팀펑크 공통 장식 (forge_v12 텍스처 + 코드 폴백) ──────────
   // 종이 결·얼룩: 결정적 해시로 찍는 작은 점들 (프레임마다 같은 자리)
-  function paperSpeckle(g, x, y, w, h, seed, n, alpha) {
-    if (!(w > 4) || !(h > 4)) return
-    for (var i = 0; i < n; i++) {
-      var px = x + 2 + Math.floor(hash01(seed + i * 7.13) * (w - 4))
-      var py = y + 2 + Math.floor(hash01(seed + i * 3.71 + 40) * (h - 4))
-      var big = hash01(seed + i * 1.37 + 80) > 0.82
-      var col = (i % 3 === 0) ? 0xFFF3D8 : 0x8A6A42
-      fillRect(g, px, py, big ? 2 : 1, 1, argb(alpha, col))
-    }
-  }
+
 
   // 모서리 L자 황동 장식 (이중선)
-  function cornerOrn(g, x, y, w, h, col, len) {
-    var L = len || 10
-    fillRect(g, x, y, L, 1, col); fillRect(g, x, y, 1, L, col)
-    fillRect(g, x + w - L, y, L, 1, col); fillRect(g, x + w - 1, y, 1, L, col)
-    fillRect(g, x, y + h - 1, L, 1, col); fillRect(g, x, y + h - L, 1, L, col)
-    fillRect(g, x + w - L, y + h - 1, L, 1, col); fillRect(g, x + w - 1, y + h - L, 1, L, col)
-    fillRect(g, x + 2, y + 2, 2, 2, col)
-    fillRect(g, x + w - 4, y + 2, 2, 2, col)
-    fillRect(g, x + 2, y + h - 4, 2, 2, col)
-    fillRect(g, x + w - 4, y + h - 4, 2, 2, col)
-  }
 
-  // 가운데 마름모가 있는 황동 구분선
+
+  // 가운데 마름모가 있는 황동 구분선 (안내 띠 아래)
   function ornRule(g, x, y, w, col) {
     var cx = x + Math.floor(w / 2)
     fillRect(g, x, y, Math.max(0, cx - x - 6), 1, col)
@@ -243,45 +319,31 @@
     fillRect(g, cx - 1, y + 1, 3, 1, col)
   }
 
-  // 양피지 판: 크림 그라데이션 + 이중 테두리 + 종이 결
-  function paperPanel(g, x, y, w, h, top, bot) {
-    vgrad(g, x, y, w, h, top || T.paperHi, bot || T.paper2)
-    paperSpeckle(g, x, y, w, h, x * 0.37 + y * 1.91, Math.min(90, Math.floor(w * h / 900)), 26)
-    box(g, x, y, w, h, T.brassDk)
-    if (w > 8 && h > 8) box(g, x + 1, y + 1, w - 2, h - 2, T.paperEdge)
-    fillRect(g, x + 2, y + 2, Math.max(0, w - 4), 1, argb(90, 0xFFFFFF))
+
+
+
+
+  // 황동 기어 표식 (관리자 배지·잠금·상태 장식) — gear 텍스처
+  function gearMark(g, cx, cy, r) {
+    var d = Math.max(4, Math.round(r * 2))
+    if (blitTex(g, 'gear', cx - Math.round(d / 2), cy - Math.round(d / 2), d, d)) return
+    fillCircle(g, cx, cy + 1, r, argb(90, 0x000000))
+    fillCircle(g, cx, cy, r, T.brassMid)
+    fillCircle(g, cx, cy, Math.max(1, r - 2), T.brassHi)
+    fillCircle(g, cx, cy, Math.max(1, r - 4), T.brassDeep)
   }
 
-  // 움푹 들어간 종이 칸 (재료·슬롯 배경)
-  function paperInset(g, x, y, w, h) {
-    vgrad(g, x, y, w, h, T.paperDk, T.slotIn2)
-    box(g, x, y, w, h, T.brassDk)
-    if (w > 6 && h > 6) {
-      fillRect(g, x + 1, y + 1, w - 2, 1, argb(70, 0x6B4A1E))
-      fillRect(g, x + 1, y + 1, 1, h - 2, argb(50, 0x6B4A1E))
-      fillRect(g, x + 1, y + h - 2, w - 2, 1, argb(80, 0xFFFFFF))
-    }
-  }
-
-  // 붉은 왁스 도장 (관리자 배지·각인 장식)
-  function waxSeal(g, cx, cy, r) {
-    fillCircle(g, cx, cy + 1, r, argb(70, 0x000000))
-    fillCircle(g, cx, cy, r, (0xFF9E2B1E | 0))
-    fillCircle(g, cx, cy, Math.max(1, r - 2), (0xFFB03A32 | 0))
-    ringCircle(g, cx, cy, Math.max(1, r - 3), argb(160, 0xF0C8A0), 1)
-    fillRect(g, cx - 1, cy - 1, 3, 3, (0xFFF0D79A | 0))
-  }
-
-  // 강화 단계 글자색 — 밝은 종이 위 잉크 버전 (공유표 enhColor 는 어두운 배경용)
+  // 강화 단계 글자색 — 어두운 배경용 공유표 enhColor 그대로
   function inkEnhColor(level) {
     var lv = Math.floor(Number(level) || 0)
-    if (lv >= 20) return (0xFF8A560E | 0)
-    if (lv >= 11) return (0xFFA64B12 | 0)
-    if (lv >= 10) return (0xFFB5730A | 0)
-    if (lv >= 7) return (0xFF5E2E82 | 0)
-    if (lv >= 4) return (0xFF1F4C7A | 0)
-    if (lv >= 1) return (0xFF1F6B45 | 0)
-    return T.inkSoft
+    try { if (S && typeof S.enhColor === 'function') return S.enhColor(lv) } catch (e) {}
+    if (lv >= 20) return (0xFFFFD98A | 0)
+    if (lv >= 11) return (0xFFFF9A4D | 0)
+    if (lv >= 10) return (0xFFF0C04A | 0)
+    if (lv >= 7) return (0xFFB98AF0 | 0)
+    if (lv >= 4) return (0xFF7FE3FF | 0)
+    if (lv >= 1) return (0xFF6ED49A | 0)
+    return T.txtDim
   }
 
   function fitText(font, text, maxW) {
@@ -368,6 +430,13 @@
     return out
   }
 
+
+  function drawMoneyIcon(g, x, y, size) {
+    var s = Math.max(6, Math.round(size || 16))
+    if (blitTex(g, 'money', x, y, s, s)) return true
+    drawItem(g, 'minecraft:gold_ingot', x, y)
+    return false
+  }
 
   function drawItem(g, itemId, x, y) {
     var st = safeItem(itemId)
@@ -631,7 +700,6 @@
 
 
 
-  // 모루 실루엣 (코드 그리기) — 종이 위에 그려 넣은 단조 그림
 
 
 
@@ -690,52 +758,37 @@
   }
 
   // ══════════════════════════════════════════════════════════════
-  // 창 크롬 — 양피지 창틀 + 제목 명판 + 안내 띠 + 자원 칩
+  // 창 크롬 — 스팀펑크 창틀(window) + 제목 명판(title_plate) + 안내 띠 + 자원 칩
   // ══════════════════════════════════════════════════════════════
   function drawBackdrop(g, sw, sh, L) {
-    g.fill(0, 0, sw, sh, (0x88000000 | 0))
-    // 종이 그림자 (코드 그리기)
-    fillRect(g, L.x + 4, L.y + 5, L.w, L.h, (0x44000000 | 0))
-    fillRect(g, L.x + 2, L.y + 3, L.w, L.h, (0x33000000 | 0))
+    g.fill(0, 0, sw, sh, (0x99000000 | 0))
+    // 창 그림자 (텍스처의 실루엣을 그대로 쓴다)
+    if (!blitTex(g, 'shadow', L.x + 3, L.y + 4, L.w, L.h)) {
+      fillRect(g, L.x + 3, L.y + 4, L.w, L.h, (0x55000000 | 0))
+    }
   }
 
   function drawWindowBase(g, L) {
-    vgrad(g, L.x, L.y, L.w, L.h, (0xFFF6EAD0 | 0), (0xFFE2CCA2 | 0))
-    paperSpeckle(g, L.x, L.y, L.w, L.h, 7.9, 190, 30)
-    // 가장자리 그을림 (오래된 종이)
-    fillRect(g, L.x, L.y, L.w, 3, argb(36, 0x8A5A2B))
-    fillRect(g, L.x, L.y + L.h - 3, L.w, 3, argb(44, 0x8A5A2B))
-    fillRect(g, L.x, L.y, 3, L.h, argb(30, 0x8A5A2B))
-    fillRect(g, L.x + L.w - 3, L.y, 3, L.h, argb(36, 0x8A5A2B))
-    box(g, L.x, L.y, L.w, L.h, T.brassDeep)
-    box(g, L.x + 1, L.y + 1, L.w - 2, L.h - 2, T.brass)
-    box(g, L.x + 3, L.y + 3, L.w - 6, L.h - 6, T.paperEdge)
-    cornerOrn(g, L.x + 5, L.y + 5, L.w - 10, L.h - 10, T.brassMid, 12)
+    if (blitTex(g, 'window', L.x, L.y, L.w, L.h)) return
+    // 폴백 — 텍스처가 없어도 같은 톤으로
+    vgrad(g, L.x, L.y, L.w, L.h, (0xFF3A2618 | 0), (0xFF1C120C | 0))
+    box(g, L.x, L.y, L.w, L.h, T.brassDk)
+    box(g, L.x + 2, L.y + 2, L.w - 4, L.h - 4, T.brassHi)
+    box(g, L.x + 3, L.y + 3, L.w - 6, L.h - 6, T.brassMid)
+    for (var i = 0; i < 3; i++) {
+      box(g, L.x + 5 + i, L.y + 5 + i, L.w - 10 - i * 2, L.h - 10 - i * 2, argb(90 - i * 20, 0x000000))
+    }
   }
 
-  // 제목 명판 「장비 강화」
-  // 제목 명판 — 크림 판 + 황동 테두리 + 양옆 마름모
+  // 황동 명판 「마력 각인」 + 양옆 기어 (title_plate 텍스처)
   function drawTitlePlate(g, font, L, text) {
     var r = L.title
-    var px = r.x + 10
-    var py = r.y + 2
-    var pw = r.w - 20
-    var ph = r.h - 5
-    fillRect(g, px + 1, py + 2, pw, ph, (0x33000000 | 0))
-    vgrad(g, px, py, pw, ph, T.paperHi, T.paper2)
-    box(g, px, py, pw, ph, T.brassDk)
-    box(g, px + 1, py + 1, pw - 2, ph - 2, T.brass)
-    fillRect(g, px + 2, py + 2, pw - 4, 1, argb(100, 0xFFFFFF))
-    // 양옆 마름모 장식
-    var cy = py + Math.floor(ph / 2)
-    var dxs = [r.x + 3, r.x + r.w - 6]
-    for (var i = 0; i < 2; i++) {
-      fillRect(g, dxs[i] + 1, cy - 3, 2, 1, T.brassMid)
-      fillRect(g, dxs[i], cy - 2, 4, 1, T.brassMid)
-      fillRect(g, dxs[i], cy - 1, 4, 1, T.brass)
-      fillRect(g, dxs[i] + 1, cy, 2, 1, T.brassMid)
+    if (blitTex(g, 'title', r.x, r.y, r.w, r.h)) {
+      drawFitCentered(g, font, text, r.x + r.w / 2, r.y + Math.round(r.h * 0.34), r.w - 52, 1.32, T.gold, true)
+      return
     }
-    drawFitCentered(g, font, text, r.x + r.w / 2, py + 5, pw - 16, 1.32, T.ink, false)
+    bevelBox(g, r.x + 12, r.y + 4, r.w - 24, r.h - 8, T.brassMid, T.brassDk, T.brassHi)
+    drawFitCentered(g, font, text, r.x + r.w / 2, r.y + 9, r.w - 52, 1.32, T.gold, true)
   }
 
 
@@ -745,13 +798,15 @@
     var tw = strW(font, text)
     var w = tw + 21
     var h = 16
-    fillRect(g, x + 1, y + 2, w, h, (0x33000000 | 0))
-    vgrad(g, x, y, w, h, T.paperHi, T.paper2)
+    fillRect(g, x + 1, y + 2, w, h, (0x66000000 | 0))
+    if (!blitTex(g, 'inset', x, y, w, h)) {
+      vgrad(g, x, y, w, h, (0xFF2E2216 | 0), (0xFF160F0A | 0))
+    }
     box(g, x, y, w, h, T.brassDk)
-    box(g, x + 1, y + 1, w - 2, h - 2, T.paperEdge)
+    fillRect(g, x + 1, y + 1, w - 2, 1, argb(60, 0xF6DCA0))
     if (money) drawMoneyIcon(g, x + 1, y, 16)
     else drawItem(g, itemId, x + 1, y)
-    drawStr(g, font, text, x + 18, y + 4, col || T.txt, false)
+    drawStr(g, font, text, x + 18, y + 4, col || T.txt, true)
     return w
   }
 
@@ -759,19 +814,20 @@
   function drawRefreshBtn(g, font, x, y, hovered) {
     var w = 54
     var h = 18
-    vgrad(g, x, y, w, h, hovered ? T.paperHi : T.paper, hovered ? T.paper2 : T.paperDk)
-    box(g, x, y, w, h, T.brassDk)
-    if (hovered) box(g, x + 1, y + 1, w - 2, h - 2, T.brass)
+    fillRect(g, x + 1, y + 2, w, h, (0x66000000 | 0))
+    if (!blitTex(g, hovered ? 'tabOn' : 'tabOff', x, y, w, h)) {
+      bevelBox(g, x, y, w, h, hovered ? T.brassMid : (0xFF3A2A1C | 0), hovered ? T.brassDk : (0xFF1A120C | 0), hovered ? T.brassHi : T.brassDk)
+    }
     // 순환 화살표 글리프
-    ringCircle(g, x + 9, y + 9, 4, T.inkGold, 1)
-    fillRect(g, x + 11, y + 3, 4, 2, T.inkGold)
-    fillRect(g, x + 13, y + 5, 2, 2, T.inkGold)
-    drawStr(g, font, '새로고침', x + 17, y + 5, T.txtDim, false)
+    ringCircle(g, x + 9, y + 9, 4, hovered ? T.gold : T.brassHi, 1)
+    fillRect(g, x + 11, y + 3, 4, 2, hovered ? T.gold : T.brassHi)
+    fillRect(g, x + 13, y + 5, 2, 2, hovered ? T.gold : T.brassHi)
+    drawStr(g, font, '새로고침', x + 17, y + 5, hovered ? T.gold : T.txtDim, true)
     return w
   }
 
   // 관리자 무료 모드 배지 — 창 왼쪽 위
-  // 관리자 무료 배지 — 왁스 도장 + 금테 리본 (freeAdmin=1 일 때만)
+  // 관리자 무료 배지 — 황동 명판 + 기어 표식 (freeMode 일 때만)
   function drawAdminBadge(g, font, L, st, t) {
     if (!st || !st.freeMode) return
     var label = '관리자 무료'
@@ -780,91 +836,100 @@
     var y = L.y + 6
     var h = 16
     var pulse = 0.5 + 0.5 * Math.sin((t || 0) * 0.006)
-    fillRect(g, x + 1, y + 2, w, h, (0x44000000 | 0))
-    vgrad(g, x, y, w, h, (0xFFF7E7BC | 0), (0xFFECD29A | 0))
+    fillRect(g, x + 1, y + 2, w, h, (0x66000000 | 0))
+    if (!blitTex(g, 'plate', x, y, w, h)) {
+      vgrad(g, x, y, w, h, (0xFF5A1E14 | 0), (0xFF2A0C08 | 0))
+    }
     box(g, x, y, w, h, T.red)
-    box(g, x + 1, y + 1, w - 2, h - 2, argb(150 + Math.round(90 * pulse), 0xB5730A))
-    waxSeal(g, x + 9, y + 8, 5)
-    drawStr(g, font, label, x + 18, y + 4, T.redDk, false)
-    drawStr(g, font, '· 비용 0', x + 18 + strW(font, label) + 2, y + 4, T.inkGold, false)
+    box(g, x + 1, y + 1, w - 2, h - 2, argb(150 + Math.round(90 * pulse), 0xFF9A6A))
+    gearMark(g, x + 9, y + 8, 5)
+    drawStr(g, font, label, x + 18, y + 4, (0xFFFFE9A8 | 0), true)
+    drawStr(g, font, '· 비용 0', x + 18 + strW(font, label) + 2, y + 4, T.gold, true)
   }
 
   function drawClose(g, font, x, y, hovered) {
-    if (hovered) {
-      vgrad(g, x, y, 16, 16, (0xFFB85A42 | 0), (0xFF7A2A18 | 0))
-      box(g, x, y, 16, 16, T.redDk)
-      drawCenterStr(g, font, '×', x + 8, y + 4, T.white, false)
-    } else {
-      vgrad(g, x, y, 16, 16, T.paperHi, T.paperDk)
+    fillRect(g, x + 1, y + 2, 16, 16, (0x66000000 | 0))
+    if (!blitTex(g, 'slot', x, y, 16, 16)) {
+      vgrad(g, x, y, 16, 16, (0xFF4A3624 | 0), (0xFF221710 | 0))
       box(g, x, y, 16, 16, T.brassDk)
-      drawCenterStr(g, font, '×', x + 8, y + 4, T.inkSoft, false)
     }
+    if (hovered) {
+      fillRect(g, x + 1, y + 1, 14, 14, argb(150, 0xA8321E))
+      box(g, x, y, 16, 16, (0xFFFFD0C0 | 0))
+    }
+    drawCenterStr(g, font, '×', x + 8, y + 4, hovered ? T.white : T.txtDim, true)
   }
 
   // ══════════════════════════════════════════════════════════════
   // 패널 · 위젯
   // ══════════════════════════════════════════════════════════════
   function drawPanel(g, r) {
-    paperPanel(g, r.x, r.y, r.w, r.h, T.paperHi, T.paper)
+    if (blitTex(g, 'panel', r.x, r.y, r.w, r.h)) return
+    vgrad(g, r.x, r.y, r.w, r.h, (0xFF2A1D14 | 0), (0xFF150F0A | 0))
+    box(g, r.x, r.y, r.w, r.h, T.brassDk)
+    box(g, r.x + 1, r.y + 1, r.w - 2, r.h - 2, T.brassMid)
   }
 
   function drawInset(g, x, y, w, h) {
-    paperInset(g, x, y, w, h)
+    if (blitTex(g, 'inset', x, y, w, h)) return
+    vgrad(g, x, y, w, h, (0xFF2A1D14 | 0), (0xFF120D08 | 0))
+    box(g, x, y, w, h, (0xFF0C0805 | 0))
   }
 
-  // 패널 머리띠 (작은 황동 띠 + 제목)
-  // 패널 머리 — 제목 + 황동 구분선
+  // 패널 머리띠 (inset 텍스처 띠 + 황동 제목)
   function drawPanelHead(g, font, r, title, sub) {
-    var y = r.y + 3
-    fillRect(g, r.x + 5, y + 2, 3, 3, T.brassMid)
-    drawStr(g, font, fitText(font, title, r.w - 30), r.x + 11, y, T.ink, false)
-    if (sub) drawRightStr(g, font, sub, r.x + r.w - 5, y, T.txtFaint, false)
-    ornRule(g, r.x + 5, y + 11, r.w - 10, T.paperEdge)
-    return y + 14
+    var h = 13
+    var y = r.y + 2
+    drawInset(g, r.x + 2, y, r.w - 4, h)
+    fillRect(g, r.x + 2, y, r.w - 4, 1, argb(70, 0xF6DCA0))
+    drawStr(g, font, fitText(font, title, r.w - 26), r.x + 5, y + 3, T.gold, true)
+    if (sub) drawRightStr(g, font, sub, r.x + r.w - 5, y + 3, T.txtDim, true)
+    return y + h + 2
   }
 
   function toneOf(tone) {
-    if (tone === 'gold') return { top: (0xFFF0CD78 | 0), bot: (0xFFD6A44A | 0), line: T.brassDk, text: T.ink }
-    if (tone === 'danger') return { top: (0xFFC06A4E | 0), bot: (0xFF8E3524 | 0), line: T.redDk, text: T.white }
-    if (tone === 'cyan') return { top: (0xFF6E9A8F | 0), bot: (0xFF3E6B5E | 0), line: (0xFF2C4A42 | 0), text: T.white }
-    if (tone === 'ghost') return { top: T.paper, bot: T.paperDk, line: T.brassDk, text: T.txtDim }
-    return { top: T.paperHi, bot: T.paper2, line: T.brassDk, text: T.txt }
+    // plate(황동 명판) 위에 얹는 색조 오버레이 · 테두리 · 글자색
+    if (tone === 'gold') return { overlay: 0, line: T.brassHi, text: T.txtInk, shadow: false }
+    if (tone === 'danger') return { overlay: argb(120, 0x8E2412), line: (0xFFF08A70 | 0), text: T.white, shadow: true }
+    if (tone === 'cyan') return { overlay: argb(110, 0x14586E), line: T.cyan, text: (0xFFE8FBFF | 0), shadow: true }
+    if (tone === 'ghost') return { overlay: argb(120, 0x140E08), line: T.brassDk, text: T.txt, shadow: true }
+    return { overlay: argb(70, 0x140E08), line: T.brassDk, text: T.txt, shadow: true }
   }
 
   function drawBrassButton(g, font, x, y, w, h, label, tone, enabled, hovered) {
     var c = toneOf(tone)
-    var top = enabled ? c.top : (0xFFE0D2B4 | 0)
-    var bot = enabled ? c.bot : (0xFFCDBD9E | 0)
-    if (enabled && hovered) {
-      top = mixColor(c.top, T.white, 0.22)
-      bot = mixColor(c.bot, T.white, 0.08)
+    fillRect(g, x + 1, y + 2, w, h, (0x66000000 | 0))
+    if (!blitTex(g, 'plate', x, y, w, h)) {
+      bevelBox(g, x, y, w, h, T.brassMid, T.brassDk, T.brassHi)
     }
-    fillRect(g, x + 1, y + 2, w, h, (0x33000000 | 0))
-    vgrad(g, x, y, w, h, top, bot)
-    box(g, x, y, w, h, enabled ? c.line : (0xFF9A8558 | 0))
-    if (w > 8 && h > 8) box(g, x + 1, y + 1, w - 2, h - 2, enabled ? argb(120, 0xFFFFFF) : argb(60, 0xFFFFFF))
-    fillRect(g, x + 2, y + h - 3, w - 4, 1, argb(50, 0x4A351D))
-    drawFitCentered(g, font, label, x + w / 2, y + Math.round((h - 8) / 2), w - 8, 1.0, enabled ? c.text : (0xFF9A8558 | 0), false)
+    if (c.overlay) fillRect(g, x + 1, y + 1, w - 2, h - 2, c.overlay)
+    if (!enabled) fillRect(g, x + 1, y + 1, w - 2, h - 2, argb(150, 0x0A0705))
+    else if (hovered) fillRect(g, x + 1, y + 1, w - 2, h - 2, argb(42, 0xFFFFFF))
+    box(g, x, y, w, h, enabled ? c.line : (0xFF5A4C3A | 0))
+    fillRect(g, x + 1, y + 1, w - 2, 1, enabled ? argb(110, 0xFFFFFF) : argb(40, 0xFFFFFF))
+    fillRect(g, x + 1, y + h - 2, w - 2, 1, (0x66000000 | 0))
+    // 양끝 리벳
+    fillRect(g, x + 3, y + Math.round(h / 2) - 1, 2, 2, enabled ? T.brassLit : (0xFF6A5C4A | 0))
+    fillRect(g, x + w - 5, y + Math.round(h / 2) - 1, 2, 2, enabled ? T.brassLit : (0xFF6A5C4A | 0))
+    drawFitCentered(g, font, label, x + w / 2, y + Math.round((h - 8) / 2), w - 16, 1.0, enabled ? c.text : (0xFFA89A80 | 0), enabled && c.shadow)
   }
 
   // 원형 계기 — 눈금판 + 바늘 (성공 확률)
   // 원형 계기 — 황동 테 + 크림 눈금판 + 바늘 (성공 확률)
 
   // 확률 타일 (성공/유지/하락/파괴)
-  // 확률 타일 (성공/유지/하락/파괴) — 종이에 물든 잉크 색
 
   // 촉매 스위치 — [아이콘][이름][개수] (ON/OFF 알약)
   // 촉매 스위치 — [아이콘][이름][개수] (ON/OFF 알약)
 
-  // 대형 실행 버튼 — 양피지 판 + 황동 손잡이
-  // 대형 실행 버튼 — 양피지 판 + 황동 손잡이 장식 + 글자
 
   function drawMiniSlot(g, x, y, w, h, selected) {
-    paperInset(g, x, y, w, h)
-    if (selected) {
-      box(g, x, y, w, h, T.inkGold)
-      box(g, x + 1, y + 1, w - 2, h - 2, T.brass)
+    if (blitTex(g, 'slot', x, y, w, h)) {
+      if (selected) box(g, x, y, w, h, T.gold)
+      return
     }
+    vgrad(g, x, y, w, h, T.slotIn, T.slotIn2)
+    box(g, x, y, w, h, selected ? T.gold : T.brassDk)
   }
 
   // 20칸 강화 게이지
@@ -879,11 +944,11 @@
       var on = i < level
       if (on) {
         var col = inkEnhColor(i + 1)
-        vgrad(g, cxp, y, cw, h, mixColor(col, T.white, 0.30), col)
-        box(g, cxp, y, cw, h, mixColor(col, T.ink, 0.25))
+        vgrad(g, cxp, y, cw, h, mixColor(col, T.white, 0.35), mixColor(col, T.ink, 0.30))
+        box(g, cxp, y, cw, h, mixColor(col, T.white, 0.55))
       } else {
-        fillRect(g, cxp, y, cw, h, T.paper)
-        box(g, cxp, y, cw, h, T.paperEdge)
+        fillRect(g, cxp, y, cw, h, (0xFF241A12 | 0))
+        box(g, cxp, y, cw, h, (0xFF3E2F20 | 0))
       }
     }
   }
@@ -892,25 +957,29 @@
   // 각인 슬롯 한 칸 (정보 표시 · 각인 창에서는 선택 가능)
   function drawSealSlot(g, font, x, y, w, h, seal, canRemove, mx, my) {
     if (seal) {
-      vgrad(g, x, y, w, h, (0xFFEAF2E4 | 0), (0xFFDCE8D2 | 0))
+      if (!blitTex(g, 'inset', x, y, w, h)) {
+        vgrad(g, x, y, w, h, (0xFF2A3A34 | 0), (0xFF131E1A | 0))
+      }
+      fillRect(g, x + 1, y + 1, w - 2, h - 2, argb(56, 0x1F7A6B))
       box(g, x, y, w, h, T.brassDk)
-      fillRect(g, x + 1, y + 1, w - 2, 1, argb(90, 0x1F7A6B))
-      drawItem(g, seal.icon, x + 2, y + Math.round((h - 16) / 2))
-      drawStr(g, font, fitText(font, seal.name, w - 34), x + 20, y + Math.round((h - 8) / 2) - 1, T.txt, false)
+      fillRect(g, x + 1, y + 1, w - 2, 1, argb(70, 0x6FE3C8))
+      drawMiniSlot(g, x + 2, y + Math.round((h - 18) / 2), 18, 18, false)
+      drawItem(g, seal.icon, x + 3, y + Math.round((h - 16) / 2))
+      drawStr(g, font, fitText(font, seal.name, w - 34), x + 22, y + Math.round((h - 8) / 2) - 1, T.txt, true)
       if (canRemove) {
         var bx = x + w - 12
         var by = y + Math.round((h - 8) / 2)
         if (hit(mx, my, bx - 3, by - 3, 14, 14)) fillRect(g, bx - 3, by - 3, 14, 14, T.redDk)
-        drawCenterStr(g, font, '×', bx, by - 1, hit(mx, my, bx - 3, by - 3, 14, 14) ? T.white : T.txtDim, false)
+        drawCenterStr(g, font, '×', bx, by - 1, hit(mx, my, bx - 3, by - 3, 14, 14) ? T.white : T.txtDim, true)
       }
     } else {
-      paperInset(g, x, y, w, h)
-      drawStr(g, font, '빈 슬롯', x + 5, y + Math.round((h - 8) / 2), T.txtFaint, false)
+      drawInset(g, x, y, w, h)
+      drawStr(g, font, '빈 슬롯', x + 5, y + Math.round((h - 8) / 2), T.txtFaint, true)
     }
   }
 
   // 상태 문구 토스트
-  // 상태 문구 토스트 — 양피지 쪽지
+  // 상태 문구 토스트 — 황동 테 inset 쪽지
   function drawStatus(g, font, L, msg) {
     if (!msg) return
     var text = fitText(font, msg, L.w - 80)
@@ -918,11 +987,13 @@
     var w = tw + 22
     var x = L.x + Math.floor((L.w - w) / 2)
     var y = L.console.y - 13
-    fillRect(g, x + 1, y + 2, w, 12, (0x33000000 | 0))
-    vgrad(g, x, y, w, 11, T.paperHi, T.paper2)
-    box(g, x, y, w, 11, T.brassDk)
-    waxSeal(g, x + 6, y + 5, 3)
-    drawStr(g, font, text, x + 12, y + 2, T.txt, false)
+    fillRect(g, x + 1, y + 2, w, 12, (0x66000000 | 0))
+    if (!blitTex(g, 'inset', x, y, w, 11)) {
+      vgrad(g, x, y, w, 11, (0xFF2E2216 | 0), (0xFF120D08 | 0))
+    }
+    box(g, x, y, w, 11, T.brassHi)
+    gearMark(g, x + 6, y + 5, 3)
+    drawStr(g, font, text, x + 12, y + 2, T.txt, true)
   }
 
   function drawTooltip(g, font, mx, my, sw, sh, lines) {
@@ -939,13 +1010,13 @@
     if (tx < 4) tx = 4
     if (ty + boxH > sh - 4) ty = sh - boxH - 4
     if (ty < 4) ty = 4
-    fillRect(g, tx + 2, ty + 3, boxW, boxH, (0x44000000 | 0))
-    vgrad(g, tx, ty, boxW, boxH, T.paperHi, T.paper)
-    paperSpeckle(g, tx, ty, boxW, boxH, 3.1, 24, 26)
-    box(g, tx, ty, boxW, boxH, T.brassDk)
-    box(g, tx + 1, ty + 1, boxW - 2, boxH - 2, T.paperEdge)
+    fillRect(g, tx + 2, ty + 3, boxW, boxH, (0x66000000 | 0))
+    if (!blitTex(g, 'panel', tx, ty, boxW, boxH)) {
+      vgrad(g, tx, ty, boxW, boxH, (0xFF2C2216 | 0), (0xFF150F0A | 0))
+    }
+    box(g, tx, ty, boxW, boxH, T.brassMid)
     for (var j = 0; j < lines.length; j++) {
-      drawStr(g, font, String(lines[j].text), tx + 6, ty + 4 + j * 10, (lines[j].color | 0), false)
+      drawStr(g, font, String(lines[j].text), tx + 6, ty + 4 + j * 10, (lines[j].color | 0), true)
     }
   }
 
@@ -962,9 +1033,9 @@
     var stepTxt = item ? ('+' + enh + ' → +' + Math.min(F.MAX_ENH, enh + 1)) : ''
     var stepW = item ? strW(font, stepTxt) : 0
     var labelTxt = (r.w - 10 - stepW - 8 >= strW(font, '강화 단계')) ? '강화 단계' : '단계'
-    drawStr(g, font, labelTxt, r.x + 5, y + 1, T.txtDim, false)
+    drawStr(g, font, labelTxt, r.x + 5, y + 1, T.txtDim, true)
     if (item) {
-      drawRightStr(g, font, stepTxt, r.x + r.w - 5, y + 1, enh > 0 ? inkEnhColor(enh) : T.txtDim, false)
+      drawRightStr(g, font, stepTxt, r.x + r.w - 5, y + 1, enh > 0 ? inkEnhColor(enh) : T.txtDim, true)
     }
     y += 11
     drawInset(g, r.x + 5, y, r.w - 10, 9)
@@ -986,11 +1057,13 @@
       var hov = hit(mx, my, r.x + 3, ry, r.w - 6, ROW_H - 2)
       var sel = it.key === state.selKey
       if (sel) {
-        vgrad(g, r.x + 3, ry, r.w - 6, ROW_H - 2, (0xFFF3DFA8 | 0), (0xFFE8CD8E | 0))
-        box(g, r.x + 3, ry, r.w - 6, ROW_H - 2, T.inkGold)
-        fillRect(g, r.x + 3, ry, 2, ROW_H - 2, T.brass)
+        if (!blitTex(g, 'inset', r.x + 3, ry, r.w - 6, ROW_H - 2)) {
+          vgrad(g, r.x + 3, ry, r.w - 6, ROW_H - 2, (0xFF3E2E1C | 0), (0xFF241A10 | 0))
+        }
+        box(g, r.x + 3, ry, r.w - 6, ROW_H - 2, T.gold)
+        fillRect(g, r.x + 3, ry, 2, ROW_H - 2, T.brassHi)
       } else if (hov) {
-        fillRect(g, r.x + 3, ry, r.w - 6, ROW_H - 2, argb(46, 0xC9A24C))
+        fillRect(g, r.x + 3, ry, r.w - 6, ROW_H - 2, argb(22, 0xF6DCA0))
       }
       drawMiniSlot(g, r.x + 5, ry + 2, 20, 20, sel)
       drawItem(g, it.itemId, r.x + 7, ry + 4)
@@ -998,16 +1071,16 @@
       var nm = fitText(font, itemName(it.itemId), nameW)
       var nameCol = it.enh > 0 ? inkEnhColor(it.enh) : T.txt
       if (it.lock) nameCol = T.txtDim
-      drawStr(g, font, nm, r.x + 26, ry + 1, nameCol, false)
+      drawStr(g, font, nm, r.x + 26, ry + 1, nameCol, true)
       var sub = []
       if (it.enh > 0) sub.push('+' + it.enh)
       sub.push(it.cat === 'weapon' ? '무기' : (it.cat === 'armor' ? '방어구' : '도구'))
       if ((it.seals || []).length > 0 && nameW > 90) sub.push('◆' + it.seals.length)
-      drawStr(g, font, fitText(font, sub.join(' · '), nameW), r.x + 26, ry + 11, T.txtDim, false)
+      drawStr(g, font, fitText(font, sub.join(' · '), nameW), r.x + 26, ry + 11, T.txtDim, true)
       if (it.lock) {
         // 잠금 표시는 아이콘 칸 모서리에 작게 — 이름을 가리지 않게
-        fillRect(g, r.x + 18, ry + 15, 8, 8, T.paperHi)
-        box(g, r.x + 18, ry + 15, 8, 8, T.inkGold)
+        fillRect(g, r.x + 18, ry + 15, 8, 8, argb(235, 0x2A1A10))
+        box(g, r.x + 18, ry + 15, 8, 8, T.gold)
         fillRect(g, r.x + 19, ry + 18, 5, 4, T.goldDim)
         fillRect(g, r.x + 21, ry + 16, 1, 3, T.inkGold)
       }
@@ -1030,7 +1103,7 @@
       var trackX = r.x + r.w - 5
       var trackY = listTop
       var trackH = listH - 2
-      fillRect(g, trackX, trackY, 2, trackH, argb(70, 0x8A6A42))
+      fillRect(g, trackX, trackY, 2, trackH, argb(40, 0x000000))
       var thumbH = Math.max(10, Math.floor(trackH * visible / items.length))
       var travel = Math.max(1, trackH - thumbH)
       var tpos = maxScroll === 0 ? 0 : sc / maxScroll
@@ -1040,84 +1113,88 @@
   }
 
   // ══════════════════════════════════════════════════════════════
-  // 가운데 — 양피지 그림판 + 장비 + 3칸 정보 띠
+  // 가운데 — 아케인·증기 코어 융합로(reactor) + 장비 + 3칸 슬롯 계기판
   // ══════════════════════════════════════════════════════════════
   function drawHeroStrip(g, font, r, cells, selIdx, pushClick) {
     var h = Math.min(34, Math.round(r.h * 0.24))
     var y = r.y + r.h - h
-    vgrad(g, r.x + 1, y, r.w - 2, h, T.paper, T.paper2)
-    fillRect(g, r.x + 1, y, r.w - 2, 1, T.paperEdge)
+    vgrad(g, r.x + 1, y, r.w - 2, h, (0xFF1E1710 | 0), (0xFF0C0805 | 0))
+    fillRect(g, r.x + 1, y, r.w - 2, 1, T.brassDk)
     var n = cells.length
     var cw = Math.floor((r.w - 4) / n)
     for (var i = 0; i < n; i++) {
       var cx0 = r.x + 2 + i * cw
+      // 각인 슬롯 칸 — inset 텍스처로 움푹 들어가게, 선택 칸은 금테
+      drawInset(g, cx0 + 1, y + 2, cw - 2, h - 4)
       if (selIdx !== undefined && selIdx !== null && i === selIdx) {
-        fillRect(g, cx0 + 1, y + 2, cw - 2, h - 4, argb(70, 0xC9A24C))
-        box(g, cx0 + 1, y + 2, cw - 2, h - 4, T.inkGold)
-      } else if (i > 0) {
-        fillRect(g, cx0, y + 3, 1, h - 6, argb(110, 0xB08A46))
+        fillRect(g, cx0 + 1, y + 2, cw - 2, h - 4, argb(40, 0x6FE3C8))
+        box(g, cx0 + 1, y + 2, cw - 2, h - 4, T.gold)
       }
-      drawFitCentered(g, font, cells[i].label, cx0 + cw / 2, y + 3, cw - 6, 0.86, T.txtFaint, false)
-      drawFitCentered(g, font, cells[i].value, cx0 + cw / 2, y + 13, cw - 6, 1.05, cells[i].color, false)
-      if (cells[i].value2 && h >= 32) drawFitCentered(g, font, cells[i].value2, cx0 + cw / 2, y + 23, cw - 6, 0.86, cells[i].color2 || T.txtDim, false)
+      drawFitCentered(g, font, cells[i].label, cx0 + cw / 2, y + 3, cw - 6, 0.86, T.txtDim, true)
+      drawFitCentered(g, font, cells[i].value, cx0 + cw / 2, y + 13, cw - 6, 1.05, cells[i].color, true)
+      if (cells[i].value2 && h >= 32) drawFitCentered(g, font, cells[i].value2, cx0 + cw / 2, y + 23, cw - 6, 0.86, cells[i].color2 || T.txtDim, true)
       if (pushClick && cells[i].action) pushClick(cx0, y, cw, h, cells[i].action)
     }
-    box(g, r.x + 1, y, r.w - 2, h, T.paperEdge)
+    box(g, r.x + 1, y, r.w - 2, h, T.brassDk)
   }
 
   function drawHero(g, font, L, state, item, mx, my, pushClick) {
     var r = L.hero
-    vgrad(g, r.x, r.y, r.w, r.h, T.paperHi, (0xFFEAD9B4 | 0))
-    paperSpeckle(g, r.x, r.y, r.w, r.h, 23.7, 60, 28)
+    if (!blitTex(g, 'reactor', r.x, r.y, r.w, r.h)) {
+      vgrad(g, r.x, r.y, r.w, r.h, (0xFF141A22 | 0), (0xFF07090C | 0))
+      for (var k = 0; k < 10; k++) {
+        fillCircle(g, r.x + r.w / 2, r.y + r.h * 0.5, 8 + k * 5, argb(6, 0x7FE3FF))
+      }
+    }
+    // 위아래 비네트
+    for (var vd = 0; vd < 8; vd++) {
+      fillRect(g, r.x, r.y + vd * 2, r.w, 2, argb(46 - vd * 5, 0x000000))
+    }
     var cx = r.x + Math.round(r.w * 0.5)
     var cy = r.y + Math.round(r.h * 0.37)
     var t = nowMs()
-    var medR = Math.round(Math.min(r.w, r.h) * 0.30)
-    fillCircle(g, cx, cy, medR + 7, argb(26, 0x1F7A6B))
-    fillCircle(g, cx, cy, medR + 3, (0xFFF6EAD0 | 0))
-    ringCircle(g, cx, cy, medR + 3, T.brass, 1)
-    ringCircle(g, cx, cy, medR, T.paperEdge, 1)
-    for (var ti = 0; ti < 12; ti++) {
-      var ta = ti * Math.PI / 6
-      fillRect(g, Math.round(cx + Math.cos(ta) * (medR + 5)) - 1, Math.round(cy + Math.sin(ta) * (medR + 5)) - 1, 2, 2, T.brassMid)
-    }
-    box(g, r.x, r.y, r.w, r.h, T.brassDk)
-    box(g, r.x + 1, r.y + 1, r.w - 2, r.h - 2, T.paperEdge)
-    cornerOrn(g, r.x + 4, r.y + 4, r.w - 8, r.h - 8, T.brassMid, 9)
 
     if (!item) {
-      drawFitCentered(g, font, '왼쪽에서 장비를 선택하세요', cx, cy - 4, r.w - 24, 1.0, T.txtDim, false)
-      drawFitCentered(g, font, '각인할 장비가 여기에 걸립니다', cx, cy + 7, r.w - 24, 0.86, T.txtFaint, false)
+      drawFitCentered(g, font, '왼쪽에서 장비를 선택하세요', cx, cy - 4, r.w - 24, 1.0, T.txtDim, true)
+      drawFitCentered(g, font, '각인할 장비가 여기에 걸립니다', cx, cy + 7, r.w - 24, 0.86, T.txtFaint, true)
       drawHeroStrip(g, font, r, [
         { label: '슬롯 1', value: '-', color: T.txtFaint },
         { label: '슬롯 2', value: '-', color: T.txtFaint },
         { label: '남은 슬롯', value: '-', color: T.txtFaint }
       ])
+      box(g, r.x, r.y, r.w, r.h, T.brassDk)
+      box(g, r.x + 1, r.y + 1, r.w - 2, r.h - 2, argb(80, 0xB08A4C))
       return
     }
 
     var enh = item.enh || 0
     var pulse = 0.68 + 0.32 * Math.sin(t * 0.004)
-    ringCircle(g, cx, cy, medR + 9, argb(Math.round(60 * pulse), 0x1F7A6B), 1)
+    // 코어 빛 (장비 뒤) — 청록·민트 마력 글로우
+    for (var i = 5; i >= 1; i--) {
+      fillCircle(g, cx, cy, Math.round(r.h * 0.14) + i * 5, argb(Math.round(11 * pulse), 0x6FE3C8))
+    }
+    ringCircle(g, cx, cy, Math.round(r.h * 0.20), argb(Math.round(70 * pulse), 0x6FE3C8), 1)
+    ringCircle(g, cx, cy, Math.round(r.h * 0.26), argb(Math.round(38 * pulse), 0xF6DCA0), 1)
     var scale = clamp(r.h / 40, 1.9, 3.0)
-    fillRect(g, cx - Math.round(scale * 7), cy + Math.round(scale * 8) + 1, Math.round(scale * 14), 2, argb(60, 0x6B4A1E))
+    fillCircle(g, cx, cy + Math.round(scale * 8), Math.round(scale * 9), argb(60, 0x9A4A))
     drawItemScaled(g, item.itemId, cx, cy, scale)
 
+    // 황동 명판 (plate 텍스처 — 장비 이름 + 강화 단계)
     var stripH = Math.min(34, Math.round(r.h * 0.24))
     var plateW = Math.min(r.w - 30, 170)
     var plateH = 18
     var px = cx - Math.round(plateW / 2)
     var py = r.y + r.h - stripH - plateH - 3
-    fillRect(g, px + 1, py + 2, plateW, plateH, (0x33000000 | 0))
-    vgrad(g, px, py, plateW, plateH, T.paperHi, T.paper2)
-    box(g, px, py, plateW, plateH, T.brassDk)
-    box(g, px + 1, py + 1, plateW - 2, plateH - 2, T.brass)
-    var nmCol = inkEnhColor(enh)
+    fillRect(g, px + 1, py + 2, plateW, plateH, (0x66000000 | 0))
+    if (!blitTex(g, 'plate', px, py, plateW, plateH)) {
+      bevelBox(g, px, py, plateW, plateH, T.brassMid, T.brassDk, T.brassHi)
+    }
+    var nmCol = enh > 0 ? inkEnhColor(enh) : T.gold
     var enhTag = enh > 0 ? ('+' + enh) : ''
     var tagW = enhTag ? strW(font, enhTag) + 8 : 0
-    drawFitCentered(g, font, itemName(item.itemId), cx - Math.round(tagW / 2), py + 5, plateW - 14 - tagW, 1.0, nmCol, false)
-    if (enhTag) drawStr(g, font, enhTag, px + plateW - 6 - strW(font, enhTag), py + 5, nmCol, false)
-    if (item.lock) waxSeal(g, px + 8, py + 9, 4)
+    drawFitCentered(g, font, itemName(item.itemId), cx - Math.round(tagW / 2), py + 5, plateW - 14 - tagW, 1.0, nmCol, true)
+    if (enhTag) drawStr(g, font, enhTag, px + plateW - 6 - strW(font, enhTag), py + 5, nmCol, true)
+    if (item.lock) gearMark(g, px + 8, py + 9, 4)
 
     // 슬롯 2칸 — 클릭해서 선택 (선택된 칸은 금테)
     var cells = []
@@ -1131,8 +1208,10 @@
         action: 'slot:' + s2
       })
     }
-    cells.push({ label: '남은 슬롯', value: String(Math.max(0, F.MAX_SEALS - (item.seals || []).length)), color: T.inkGold })
+    cells.push({ label: '남은 슬롯', value: String(Math.max(0, F.MAX_SEALS - (item.seals || []).length)), color: T.gold })
     drawHeroStrip(g, font, r, cells, state.selSlot, pushClick)
+    box(g, r.x, r.y, r.w, r.h, T.brassDk)
+    box(g, r.x + 1, r.y + 1, r.w - 2, r.h - 2, argb(80, 0xB08A4C))
 
     // 각인 플래시
     if (state.flash) {
@@ -1141,10 +1220,10 @@
         var fp = clamp(el / ANIM.FLASH_MS, 0, 1)
         for (var fi = 0; fi < 3; fi++) {
           var rp = (fp + fi * 0.25) % 1
-          ringCircle(g, cx, cy, Math.round(10 + rp * r.h * 0.44), argb(Math.round(150 * (1 - rp)), fi % 2 === 0 ? FX.mintRGB : FX.violetRGB), 1)
+          ringCircle(g, cx, cy, Math.round(10 + rp * r.h * 0.44), argb(Math.round(170 * (1 - rp)), fi % 2 === 0 ? FX.mintRGB : FX.violetRGB), 1)
         }
-        if (el < 180) fillRect(g, r.x + 2, r.y + 2, r.w - 4, r.h - 4, argb(Math.round(70 * (1 - el / 180)), FX.violetRGB))
-        drawFitCentered(g, font, '마력 각인 중...', cx, cy + Math.round(r.h * 0.30), r.w - 20, 1.0, T.mint, false)
+        if (el < 180) fillRect(g, r.x + 2, r.y + 2, r.w - 4, r.h - 4, argb(Math.round(120 * (1 - el / 180)), FX.violetRGB))
+        drawFitCentered(g, font, '마력 각인 중...', cx, cy + Math.round(r.h * 0.30), r.w - 20, 1.0, T.mint, true)
       }
     }
   }
@@ -1158,8 +1237,8 @@
     var catName = item ? (item.cat === 'weapon' ? '무기' : (item.cat === 'armor' ? '방어구' : '도구')) : ''
     var y = drawPanelHead(g, font, r, '각인 목록', catName)
     if (!item) {
-      drawStr(g, font, '장비를 먼저', r.x + 5, y + 4, T.txtFaint, false)
-      drawStr(g, font, '선택하세요', r.x + 5, y + 15, T.txtFaint, false)
+      drawStr(g, font, '장비를 먼저', r.x + 5, y + 4, T.txtFaint, true)
+      drawStr(g, font, '선택하세요', r.x + 5, y + 15, T.txtFaint, true)
       return null
     }
     var seals = S.sealsFor(item.cat)
@@ -1179,25 +1258,27 @@
       var isOwned = false
       for (var b0 = 0; b0 < owned.length; b0++) if (owned[b0] === seal.id) isOwned = true
       if (sel) {
-        vgrad(g, r.x + 3, ry, r.w - 6, rowH - 2, (0xFFF3DFA8 | 0), (0xFFE8CD8E | 0))
-        box(g, r.x + 3, ry, r.w - 6, rowH - 2, T.inkGold)
-        fillRect(g, r.x + 3, ry, 2, rowH - 2, T.brass)
+        if (!blitTex(g, 'inset', r.x + 3, ry, r.w - 6, rowH - 2)) {
+          vgrad(g, r.x + 3, ry, r.w - 6, rowH - 2, (0xFF3E2E1C | 0), (0xFF241A10 | 0))
+        }
+        box(g, r.x + 3, ry, r.w - 6, rowH - 2, T.gold)
+        fillRect(g, r.x + 3, ry, 2, rowH - 2, T.brassHi)
       } else if (hov) {
-        fillRect(g, r.x + 3, ry, r.w - 6, rowH - 2, argb(46, 0xC9A24C))
+        fillRect(g, r.x + 3, ry, r.w - 6, rowH - 2, argb(22, 0xF6DCA0))
       }
       drawMiniSlot(g, r.x + 5, ry + 5, 18, 18, sel)
       drawItem(g, seal.icon, r.x + 6, ry + 6)
-      drawStr(g, font, fitText(font, seal.short, r.w - 58), r.x + 26, ry + 3, isOwned ? T.txtFaint : T.txt, false)
-      drawStr(g, font, '결정 ' + seal.crystals + ' · 경험치 ' + seal.xp + 'Lv', r.x + 26, ry + 14, T.txtDim, false)
+      drawStr(g, font, fitText(font, seal.short, r.w - 58), r.x + 26, ry + 3, isOwned ? T.txtFaint : T.txt, true)
+      drawStr(g, font, '결정 ' + seal.crystals + ' · 경험치 ' + seal.xp + 'Lv', r.x + 26, ry + 14, T.txtDim, true)
       if (isOwned) {
         var bw = strW(font, '보유') + 6
-        vgrad(g, r.x + r.w - 5 - bw, ry + 3, bw, 11, (0xFFE4F0E2 | 0), (0xFFCBE3C8 | 0))
+        vgrad(g, r.x + r.w - 5 - bw, ry + 3, bw, 11, (0xFF14301E | 0), (0xFF0C1E14 | 0))
         box(g, r.x + r.w - 5 - bw, ry + 3, bw, 11, T.mint)
-        drawCenterStr(g, font, '보유', r.x + r.w - 5 - Math.round(bw / 2), ry + 5, T.mint, false)
+        drawCenterStr(g, font, '보유', r.x + r.w - 5 - Math.round(bw / 2), ry + 5, T.mint, true)
       }
       if (pushClick) pushClick(r.x + 3, ry, r.w - 6, rowH - 2, 'seal:' + seal.id)
       if (hov) {
-        tip = [{ text: seal.name, color: T.ink }]
+        tip = [{ text: seal.name, color: T.gold }]
         var dl = wrapText(font, seal.desc, 150, 3)
         for (var d = 0; d < dl.length; d++) tip.push({ text: dl[d], color: T.txtDim })
         tip.push({ text: '마력 결정 ' + seal.crystals + '개 · 경험치 ' + seal.xp + '레벨', color: T.inkGold })
@@ -1206,8 +1287,8 @@
     }
     if (maxScroll > 0) {
       var ind = (sc > 0 ? '▲ ' : '') + (sc + 1) + '/' + (maxScroll + 1) + (sc < maxScroll ? ' ▼' : '')
-      drawRightStr(g, font, ind, r.x + r.w - 5, r.y + r.h - 11, T.txtFaint, false)
-      drawStr(g, font, '스크롤', r.x + 5, r.y + r.h - 11, T.txtFaint, false)
+      drawRightStr(g, font, ind, r.x + r.w - 5, r.y + r.h - 11, T.txtFaint, true)
+      drawStr(g, font, '스크롤', r.x + 5, r.y + r.h - 11, T.txtFaint, true)
     }
     return { tip: tip, maxScroll: maxScroll }
   }
@@ -1230,34 +1311,39 @@
     var needC = seal ? seal.crystals : 0
     var needX = seal ? seal.xp : 0
 
-    // 1) 비용 — 마력 결정 / 경험치
+    // 1) 비용 — 마력 결정 / 경험치 (slot 텍스처 칸 위에)
+    drawMiniSlot(g, x0, y0, 20, 20, false)
     drawItem(g, F.ITEM_CRYSTAL, x0 + 2, y0 + 2)
-    drawStr(g, font, '마력 결정', x0 + 20, y0 + 1, T.txtDim, false)
+    drawStr(g, font, '마력 결정', x0 + 20, y0 + 1, T.txtDim, true)
     drawStr(g, font, adminFree ? '무료' : (haveC + ' / ' + needC), x0 + 20, y0 + 11,
-      adminFree ? T.greenDk : (haveC >= needC ? T.green : T.red), false)
+      adminFree ? T.green : (haveC >= needC ? T.green : T.red), false)
+    drawMiniSlot(g, x0, y0 + ch - 20, 20, 20, false)
     drawItem(g, 'minecraft:experience_bottle', x0 + 2, y0 + ch - 18)
-    drawStr(g, font, '경험치', x0 + 20, y0 + ch - 19, T.txtDim, false)
+    drawStr(g, font, '경험치', x0 + 20, y0 + ch - 19, T.txtDim, true)
     drawStr(g, font, adminFree ? '무료' : (haveX + ' / ' + needX + 'Lv'), x0 + 20, y0 + ch - 9,
-      adminFree ? T.greenDk : (haveX >= needX ? T.green : T.red), false)
-    fillRect(g, x0 + 104, y0 + 3, 1, ch - 6, argb(110, 0xB08A46))
+      adminFree ? T.green : (haveX >= needX ? T.green : T.red), false)
+    // 황동 파이프 구분자 (pipe_v 텍스처)
+    if (!blitTex(g, 'pipe', x0 + 100, y0 + 2, 8, ch - 4)) {
+      fillRect(g, x0 + 104, y0 + 3, 1, ch - 6, argb(110, 0xB08A4C))
+    }
 
     // 2) 선택한 각인 설명 + 슬롯 상태
     var midX = x0 + 112
     var midW = cw - 112 - 92
     var slotSeal = item ? S.sealById((item.seals || [])[state.selSlot] || '') : null
     if (seal) {
-      drawStr(g, font, fitText(font, '선택: ' + seal.name, midW), midX, y0 + 1, T.inkGold, false)
+      drawStr(g, font, fitText(font, '선택: ' + seal.name, midW), midX, y0 + 1, T.inkGold, true)
       var dl = wrapText(font, seal.desc, midW, 2)
       for (var d = 0; d < dl.length; d++) {
-        drawStr(g, font, dl[d], midX, y0 + 12 + d * 9, T.txtDim, false)
+        drawStr(g, font, dl[d], midX, y0 + 12 + d * 9, T.txtDim, true)
       }
     } else {
-      drawStr(g, font, '오른쪽에서 각인을 고르세요', midX, y0 + 1, T.txtFaint, false)
-      drawStr(g, font, '슬롯을 눌러 넣을 자리를 정합니다', midX, y0 + 12, T.txtFaint, false)
+      drawStr(g, font, '오른쪽에서 각인을 고르세요', midX, y0 + 1, T.txtFaint, true)
+      drawStr(g, font, '슬롯을 눌러 넣을 자리를 정합니다', midX, y0 + 12, T.txtFaint, true)
     }
     var slotTxt = '슬롯 ' + (state.selSlot + 1) + ': ' + (slotSeal ? slotSeal.name : '비어 있음')
     if (item && item.lock) slotTxt = '잠긴 장비 — 각인 불가'
-    drawStr(g, font, fitText(font, slotTxt, midW), midX, y0 + ch - 9, item && item.lock ? T.red : T.txtDim, false)
+    drawStr(g, font, fitText(font, slotTxt, midW), midX, y0 + ch - 9, item && item.lock ? T.red : T.txtDim, true)
 
     // 3) 적용 / 해제 버튼
     var bx = c.x + c.w - 4 - 80
@@ -1493,20 +1579,22 @@
         var w1 = strW(font, xpTxt) + 21
         var cryTxt = String(crystalTotal(st))
         var w2 = strW(font, cryTxt) + 21
-        drawChip(g, font, right - w1, chipY, 'minecraft:experience_bottle', xpTxt, T.ink, false)
-        drawChip(g, font, right - w1 - 3 - w2, chipY, F.ITEM_CRYSTAL, cryTxt, T.ink, false)
+        drawChip(g, font, right - w1, chipY, 'minecraft:experience_bottle', xpTxt, T.txt, false)
+        drawChip(g, font, right - w1 - 3 - w2, chipY, F.ITEM_CRYSTAL, cryTxt, T.txt, false)
         drawAdminBadge(g, font, L, st, now)
         var closeHov = hit(mx, my, closeX, chipY, 16, 16)
         drawClose(g, font, closeX, chipY, closeHov)
         clicks.push({ x: closeX, y: chipY, w: 16, h: 16, action: 'close' })
 
-        // 안내 띠 + 새로고침
-        drawStr(g, font, fitText(font, '장비와 각인을 고른 뒤 슬롯을 눌러 선택하세요', L.w - 150), L.x + 8, L.infoY + 5, T.txtDim, false)
+        // 안내 띠 + 새로고침 (inset 텍스처 띠)
+        drawInset(g, L.x + 5, L.infoY, L.w - 10, L.infoH)
+        fillRect(g, L.x + 5, L.infoY, L.w - 10, 1, argb(50, 0xF6DCA0))
+        drawStr(g, font, fitText(font, '장비와 각인을 고른 뒤 슬롯을 눌러 선택하세요', L.w - 150), L.x + 8, L.infoY + 5, T.txtDim, true)
         var refX = L.x + L.w - 5 - 54
         var refHov = hit(mx, my, refX, L.infoY, 54, L.infoH)
         drawRefreshBtn(g, font, refX, L.infoY, refHov)
         clicks.push({ x: refX, y: L.infoY, w: 54, h: L.infoH, action: 'refresh' })
-        ornRule(g, L.x + 8, L.infoY + L.infoH + 1, L.w - 16, T.paperEdge)
+        ornRule(g, L.x + 8, L.infoY + L.infoH + 1, L.w - 16, T.brassMid)
 
         ensureSelection(st)
         fixSlot(st)
@@ -1606,5 +1694,5 @@
 
 
 
-  console.info('[Engrave] 클라이언트 v1 준비 완료 (양피지 · 마력 각인 전용 창 · 슬롯 2칸)')
+  console.info('[Engrave] 클라이언트 v1 준비 완료 (스팀펑크 텍스처 · 마력 각인 전용 창 · 슬롯 2칸)')
 })()
