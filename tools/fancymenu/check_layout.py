@@ -25,7 +25,7 @@ REQUIRED_KEYS = ["element_type", "instance_identifier", "x", "y", "width", "heig
 EXPECTED_ELEMENTS = {"raks-sidebar": "image", "raks-badge": "image",
                      "raks-btn-start": "custom_button", "raks-btn-settings": "custom_button",
                      "raks-btn-quit": "custom_button"}
-EXPECTED_ACTIONS = {"raks-btn-start": ("joinserver", "182.211.20.81"),
+EXPECTED_ACTIONS = {"raks-btn-start": ("joinserver", "raks.kro.kr"),
                     "raks-btn-settings": ("opengui", "options_screen"),
                     "raks-btn-quit": ("quitgame", "")}
 

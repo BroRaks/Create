@@ -11,7 +11,7 @@ TS = 1765545600000  # 2026-12-12 00:00 UTC, 고정 타임스탬프
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 OUT_TXT = str(ROOT / "pack/config/fancymenu/customization/raks_create_main_menu.txt")
 
-SERVER_IP = "182.211.20.81"
+SERVER_IP = "raks.kro.kr"
 BASE_W, BASE_H = 1920, 1080
 
 
