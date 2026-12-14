@@ -1,5 +1,5 @@
 // kubejs/client_scripts/Engrave_Client_v1.js
-// ◆ 마력 각인 — 스팀펑크 텍스처 독립 창 (클라이언트)
+// ◆ 마력 각인 — 다크 아케인 크리스탈(D 스타일) 독립 창 (클라이언트)
 //
 // 필요 파일
 //   kubejs/startup_scripts/Forge_Shared_v5.js    (공통 표 · 각인 정의)
@@ -11,14 +11,15 @@
 // ── v1 ──────────────────────────────────────────────────────────
 //  1) 옛 강화 창의 「마력 각인」 탭을 독립 창으로 분리했습니다.
 //     장비 선택 · 각인 목록 · 슬롯 2칸 선택 · 적용(교체)/해제 · 비용 표시 ·
-//     결과 메시지를 예전 강화 창(v13)과 같은 스팀펑크 텍스처 세트
-//     kubejs:textures/gui/forge_v12/ (window·title_plate·panel·inset·
-//     plate·slot·gear·pipe_v·reactor 등)로 그립니다. 텍스처가 없으면
-//     같은 톤의 코드 그리기 폴백으로 자동 전환됩니다.
+//     결과 메시지를 전용 다크 아케인 크리스탈 텍스처 세트
+//     kubejs:textures/gui/engrave_v1/ (window·title_plate·panel·inset·
+//     plate·slot·crystal_mark·rune_divider_v·portal·button_* 등)로
+//     그립니다. 딥 네이비+퍼플 패널에 시안/바이올렛 룬 글로우.
+//     텍스처가 없으면 같은 톤의 코드 그리기 폴백으로 자동 전환됩니다.
 //  2) 채널: engrave:open 수신 / engrave:refresh · engrave:seal ·
 //     engrave:unseal 송신. 데이터 필드는 기존 enchant 모드와 같습니다
 //     (itemsText · crystals · crystalSub · xp · freeAdmin · msg 등).
-//     각인은 OP여도 재료가 필요합니다 (무료는 /강화 관리로 연 강화창만).
+//     각인 무료는 /각인 관리로 연 관리자 각인창만입니다 (일반 창은 OP여도 재료 필요).
 //  3) 슬롯을 클릭해 선택합니다. 빈 슬롯이 있으면 처음엔 빈 슬롯이
 //     자동으로 선택되고, 찬 슬롯에 적용하면 교체됩니다.
 //  4) 아이템 툴팁의 각인 표시는 Forge_Client_v14.js 가 담당합니다
@@ -42,42 +43,50 @@
   var mc = McMinecraft.getInstance()
 
   // ══════════════════════════════════════════════════════════════
-  // GUI 텍스처 — kubejs/assets/kubejs/textures/gui/forge_v12/ (예전 강화 창 v13 세트)
+  // GUI 텍스처 — kubejs/assets/kubejs/textures/gui/engrave_v1/ (다크 아케인 크리스탈 전용 세트)
   //   없으면 전부 fill 그림으로 자동 폴백한다 (화면이 죽지 않는다)
   // ══════════════════════════════════════════════════════════════
   var McRL = null
   try { McRL = Java.loadClass('net.minecraft.resources.ResourceLocation') } catch (eRL) { McRL = null }
 
-  var TEX_BASE = 'kubejs:textures/gui/forge_v12/'
+  var TEX_BASE = 'kubejs:textures/gui/engrave_v1/'
   var TEX = {
     window: TEX_BASE + 'window.png',
     shadow: TEX_BASE + 'window_shadow.png',
     title: TEX_BASE + 'title_plate.png',
-    tabOn: TEX_BASE + 'tab_on.png',
-    tabOff: TEX_BASE + 'tab_off.png',
+    tabOn: TEX_BASE + 'button_small_on.png',
+    tabOff: TEX_BASE + 'button_small.png',
     panel: TEX_BASE + 'panel.png',
     inset: TEX_BASE + 'inset.png',
     plate: TEX_BASE + 'plate.png',
     slot: TEX_BASE + 'slot.png',
-    gear: TEX_BASE + 'gear.png',
-    pipe: TEX_BASE + 'pipe_v.png',
-    reactor: TEX_BASE + 'reactor.png',
-    money: 'kubejs:textures/gui/money_won.png'
+    crystal: TEX_BASE + 'crystal_mark.png',
+    divider: TEX_BASE + 'rune_divider_v.png',
+    portal: TEX_BASE + 'portal.png',
+    chip: TEX_BASE + 'chip.png',
+    rowSel: TEX_BASE + 'row_selected.png',
+    slotSel: TEX_BASE + 'slot_selected.png',
+    btnPrimary: TEX_BASE + 'button_primary.png',
+    btnGhost: TEX_BASE + 'button_ghost.png'
   }
   var TEX_SIZE = {
-    window: [512, 288],
-    shadow: [512, 288],
-    title: [256, 46],
-    tabOn: [72, 21],
-    tabOff: [72, 21],
-    panel: [96, 96],
-    inset: [48, 48],
-    plate: [96, 20],
-    slot: [24, 24],
-    gear: [44, 44],
-    pipe: [24, 96],
-    reactor: [640, 400],
-    money: [32, 32]
+    window: [1024, 576],
+    shadow: [1024, 576],
+    title: [512, 96],
+    tabOn: [256, 64],
+    tabOff: [256, 64],
+    panel: [256, 256],
+    inset: [128, 128],
+    plate: [256, 64],
+    slot: [64, 64],
+    crystal: [96, 96],
+    divider: [32, 256],
+    portal: [768, 512],
+    chip: [192, 48],
+    rowSel: [256, 64],
+    slotSel: [64, 64],
+    btnPrimary: [256, 64],
+    btnGhost: [256, 64]
   }
   var texCache = {}
 
@@ -139,39 +148,39 @@
   }
 
   // ══════════════════════════════════════════════════════════════
-  // 색 — 짙은 호두나무 · 황동 · 구리 · 증기 코어(청록) · 화로(호박) (v13 팔레트)
+  // 색 — 딥 네이비 · 퍼플 · 시안/바이올렛 룬 글로우 (D 스타일 팔레트)
   // ══════════════════════════════════════════════════════════════
   var T = {
-    ink: (0xFF120C08 | 0),
-    ink2: (0xFF1C1410 | 0),
-    wood: (0xFF3A2618 | 0),
-    woodDk: (0xFF241812 | 0),
-    iron: (0xFF1A1410 | 0),
-    iron2: (0xFF0C0906 | 0),
-    ironLt: (0xFF2E2620 | 0),
+    ink: (0xFF07061A | 0),
+    ink2: (0xFF100E2E | 0),
+    wood: (0xFF241A52 | 0),
+    woodDk: (0xFF140F36 | 0),
+    iron: (0xFF12102E | 0),
+    iron2: (0xFF06051A | 0),
+    ironLt: (0xFF2A2060 | 0),
 
-    brass: (0xFFC8963E | 0),
-    brassMid: (0xFFA8752E | 0),
-    brassHi: (0xFFE8BE68 | 0),
-    brassLit: (0xFFF6DCA0 | 0),
-    brassDk: (0xFF6B451C | 0),
-    brassDeep: (0xFF3A2410 | 0),
-    copper: (0xFF8B5A2B | 0),
-    copperHi: (0xFFC98A4A | 0),
+    arc: (0xFF9A6BFF | 0),
+    arcMid: (0xFF7A4FE0 | 0),
+    arcHi: (0xFF8FE8FF | 0),
+    arcLit: (0xFFD8F6FF | 0),
+    arcDk: (0xFF4A2E96 | 0),
+    arcDeep: (0xFF1E1448 | 0),
+    copper: (0xFF6A4AC8 | 0),
+    copperHi: (0xFFB98AF0 | 0),
 
-    gold: (0xFFF1D08A | 0),
-    goldDim: (0xFFB08A4C | 0),
-    parch: (0xFFE8DCB4 | 0),
-    parchDk: (0xFFC9B487 | 0),
+    gold: (0xFFA8F0FF | 0),
+    goldDim: (0xFF8A7AC8 | 0),
+    parch: (0xFFE4E8FF | 0),
+    parchDk: (0xFFB8B4E8 | 0),
 
-    // 글자 — 어두운 배경 위 크림/황동
-    txt: (0xFFEADCBF | 0),
-    txtDim: (0xFFB3A183 | 0),
-    txtFaint: (0xFF8A7860 | 0),
-    txtInk: (0xFF2A1F14 | 0),
-    inkSoft: (0xFFB3A183 | 0),
-    inkFaint: (0xFF8A7860 | 0),
-    inkGold: (0xFFE8BE68 | 0),
+    // 글자 — 어두운 배경 위 크림/아케인
+    txt: (0xFFE8ECFF | 0),
+    txtDim: (0xFFA8ACD8 | 0),
+    txtFaint: (0xFF7A7EB8 | 0),
+    txtInk: (0xFF14102E | 0),
+    inkSoft: (0xFFA8ACD8 | 0),
+    inkFaint: (0xFF7A7EB8 | 0),
+    inkGold: (0xFF8FE8FF | 0),
 
     green: (0xFF6ED49A | 0),
     greenDk: (0xFF2C7B4F | 0),
@@ -187,8 +196,8 @@
     white: (0xFFFFFFFF | 0),
     shadow: (0x55000000 | 0),
     shadowSoft: (0x2A000000 | 0),
-    slotIn: (0xFF2A1E14 | 0),
-    slotIn2: (0xFF17100A | 0)
+    slotIn: (0xFF1A1644 | 0),
+    slotIn2: (0xFF0A0824 | 0)
   }
 
   // 연출 전용 색 (ARGB / RGB)
@@ -286,7 +295,7 @@
     fillRect(g, x + w - 1, y, 1, h, col)
   }
 
-  // 위(밝)/아래(어두운) 베벨이 있는 황동 판 — 텍스처가 없을 때의 폴백이자 작은 장식용
+  // 위(밝)/아래(어두운) 베벨이 있는 아케인 판 — 텍스처가 없을 때의 폴백이자 작은 장식용
   function bevelBox(g, x, y, w, h, top, bot, edge) {
     if (!(w > 0) || !(h > 0)) return
     vgrad(g, x, y, w, h, top, bot)
@@ -301,14 +310,14 @@
     }
   }
 
-// ── 스팀펑크 공통 장식 (forge_v12 텍스처 + 코드 폴백) ──────────
+// ── 아케인 크리스탈 공통 장식 (engrave_v1 텍스처 + 코드 폴백) ──────────
   // 종이 결·얼룩: 결정적 해시로 찍는 작은 점들 (프레임마다 같은 자리)
 
 
-  // 모서리 L자 황동 장식 (이중선)
+  // 모서리 L자 아케인 장식 (이중선)
 
 
-  // 가운데 마름모가 있는 황동 구분선 (안내 띠 아래)
+  // 가운데 마름모가 있는 아케인 구분선 (안내 띠 아래)
   function ornRule(g, x, y, w, col) {
     var cx = x + Math.floor(w / 2)
     fillRect(g, x, y, Math.max(0, cx - x - 6), 1, col)
@@ -323,14 +332,14 @@
 
 
 
-  // 황동 기어 표식 (관리자 배지·잠금·상태 장식) — gear 텍스처
-  function gearMark(g, cx, cy, r) {
+  // 아케인 크리스탈 표식 (관리자 배지·잠금·상태 장식) — crystal_mark 텍스처
+  function crystalMark(g, cx, cy, r) {
     var d = Math.max(4, Math.round(r * 2))
-    if (blitTex(g, 'gear', cx - Math.round(d / 2), cy - Math.round(d / 2), d, d)) return
+    if (blitTex(g, 'crystal', cx - Math.round(d / 2), cy - Math.round(d / 2), d, d)) return
     fillCircle(g, cx, cy + 1, r, argb(90, 0x000000))
-    fillCircle(g, cx, cy, r, T.brassMid)
-    fillCircle(g, cx, cy, Math.max(1, r - 2), T.brassHi)
-    fillCircle(g, cx, cy, Math.max(1, r - 4), T.brassDeep)
+    fillCircle(g, cx, cy, r, T.arcMid)
+    fillCircle(g, cx, cy, Math.max(1, r - 2), T.arcHi)
+    fillCircle(g, cx, cy, Math.max(1, r - 4), T.arcDeep)
   }
 
   // 강화 단계 글자색 — 어두운 배경용 공유표 enhColor 그대로
@@ -431,10 +440,10 @@
   }
 
 
-  function drawMoneyIcon(g, x, y, size) {
+  function drawCrystalIcon(g, x, y, size) {
     var s = Math.max(6, Math.round(size || 16))
-    if (blitTex(g, 'money', x, y, s, s)) return true
-    drawItem(g, 'minecraft:gold_ingot', x, y)
+    if (blitTex(g, 'crystal', x, y, s, s)) return true
+    drawItem(g, F.ITEM_CRYSTAL, x, y)
     return false
   }
 
@@ -758,7 +767,7 @@
   }
 
   // ══════════════════════════════════════════════════════════════
-  // 창 크롬 — 스팀펑크 창틀(window) + 제목 명판(title_plate) + 안내 띠 + 자원 칩
+  // 창 크롬 — 아케인 크리스탈 창틀(window) + 제목 명판(title_plate) + 안내 띠 + 자원 칩
   // ══════════════════════════════════════════════════════════════
   function drawBackdrop(g, sw, sh, L) {
     g.fill(0, 0, sw, sh, (0x99000000 | 0))
@@ -771,23 +780,23 @@
   function drawWindowBase(g, L) {
     if (blitTex(g, 'window', L.x, L.y, L.w, L.h)) return
     // 폴백 — 텍스처가 없어도 같은 톤으로
-    vgrad(g, L.x, L.y, L.w, L.h, (0xFF3A2618 | 0), (0xFF1C120C | 0))
-    box(g, L.x, L.y, L.w, L.h, T.brassDk)
-    box(g, L.x + 2, L.y + 2, L.w - 4, L.h - 4, T.brassHi)
-    box(g, L.x + 3, L.y + 3, L.w - 6, L.h - 6, T.brassMid)
+    vgrad(g, L.x, L.y, L.w, L.h, (0xFF241A52 | 0), (0xFF1C120C | 0))
+    box(g, L.x, L.y, L.w, L.h, T.arcDk)
+    box(g, L.x + 2, L.y + 2, L.w - 4, L.h - 4, T.arcHi)
+    box(g, L.x + 3, L.y + 3, L.w - 6, L.h - 6, T.arcMid)
     for (var i = 0; i < 3; i++) {
       box(g, L.x + 5 + i, L.y + 5 + i, L.w - 10 - i * 2, L.h - 10 - i * 2, argb(90 - i * 20, 0x000000))
     }
   }
 
-  // 황동 명판 「마력 각인」 + 양옆 기어 (title_plate 텍스처)
+  // 아케인 명판 「마력 각인」 + 양옆 크리스탈 (title_plate 텍스처)
   function drawTitlePlate(g, font, L, text) {
     var r = L.title
     if (blitTex(g, 'title', r.x, r.y, r.w, r.h)) {
       drawFitCentered(g, font, text, r.x + r.w / 2, r.y + Math.round(r.h * 0.34), r.w - 52, 1.32, T.gold, true)
       return
     }
-    bevelBox(g, r.x + 12, r.y + 4, r.w - 24, r.h - 8, T.brassMid, T.brassDk, T.brassHi)
+    bevelBox(g, r.x + 12, r.y + 4, r.w - 24, r.h - 8, T.arcMid, T.arcDk, T.arcHi)
     drawFitCentered(g, font, text, r.x + r.w / 2, r.y + 9, r.w - 52, 1.32, T.gold, true)
   }
 
@@ -799,12 +808,12 @@
     var w = tw + 21
     var h = 16
     fillRect(g, x + 1, y + 2, w, h, (0x66000000 | 0))
-    if (!blitTex(g, 'inset', x, y, w, h)) {
-      vgrad(g, x, y, w, h, (0xFF2E2216 | 0), (0xFF160F0A | 0))
+    if (!blitTex(g, 'chip', x, y, w, h)) {
+      vgrad(g, x, y, w, h, (0xFF1E1A4A | 0), (0xFF0A0824 | 0))
     }
-    box(g, x, y, w, h, T.brassDk)
-    fillRect(g, x + 1, y + 1, w - 2, 1, argb(60, 0xF6DCA0))
-    if (money) drawMoneyIcon(g, x + 1, y, 16)
+    box(g, x, y, w, h, T.arcDk)
+    fillRect(g, x + 1, y + 1, w - 2, 1, argb(60, 0xB98AF0))
+    if (money) drawCrystalIcon(g, x + 1, y, 16)
     else drawItem(g, itemId, x + 1, y)
     drawStr(g, font, text, x + 18, y + 4, col || T.txt, true)
     return w
@@ -816,18 +825,18 @@
     var h = 18
     fillRect(g, x + 1, y + 2, w, h, (0x66000000 | 0))
     if (!blitTex(g, hovered ? 'tabOn' : 'tabOff', x, y, w, h)) {
-      bevelBox(g, x, y, w, h, hovered ? T.brassMid : (0xFF3A2A1C | 0), hovered ? T.brassDk : (0xFF1A120C | 0), hovered ? T.brassHi : T.brassDk)
+      bevelBox(g, x, y, w, h, hovered ? T.arcMid : (0xFF2A2060 | 0), hovered ? T.arcDk : (0xFF0C0A28 | 0), hovered ? T.arcHi : T.arcDk)
     }
     // 순환 화살표 글리프
-    ringCircle(g, x + 9, y + 9, 4, hovered ? T.gold : T.brassHi, 1)
-    fillRect(g, x + 11, y + 3, 4, 2, hovered ? T.gold : T.brassHi)
-    fillRect(g, x + 13, y + 5, 2, 2, hovered ? T.gold : T.brassHi)
+    ringCircle(g, x + 9, y + 9, 4, hovered ? T.gold : T.arcHi, 1)
+    fillRect(g, x + 11, y + 3, 4, 2, hovered ? T.gold : T.arcHi)
+    fillRect(g, x + 13, y + 5, 2, 2, hovered ? T.gold : T.arcHi)
     drawStr(g, font, '새로고침', x + 17, y + 5, hovered ? T.gold : T.txtDim, true)
     return w
   }
 
   // 관리자 무료 모드 배지 — 창 왼쪽 위
-  // 관리자 무료 배지 — 황동 명판 + 기어 표식 (freeMode 일 때만)
+  // 관리자 무료 배지 — 아케인 명판 + 크리스탈 표식 (freeMode 일 때만)
   function drawAdminBadge(g, font, L, st, t) {
     if (!st || !st.freeMode) return
     var label = '관리자 무료'
@@ -838,11 +847,11 @@
     var pulse = 0.5 + 0.5 * Math.sin((t || 0) * 0.006)
     fillRect(g, x + 1, y + 2, w, h, (0x66000000 | 0))
     if (!blitTex(g, 'plate', x, y, w, h)) {
-      vgrad(g, x, y, w, h, (0xFF5A1E14 | 0), (0xFF2A0C08 | 0))
+      vgrad(g, x, y, w, h, (0xFF3A1460 | 0), (0xFF180A36 | 0))
     }
     box(g, x, y, w, h, T.red)
     box(g, x + 1, y + 1, w - 2, h - 2, argb(150 + Math.round(90 * pulse), 0xFF9A6A))
-    gearMark(g, x + 9, y + 8, 5)
+    crystalMark(g, x + 9, y + 8, 5)
     drawStr(g, font, label, x + 18, y + 4, (0xFFFFE9A8 | 0), true)
     drawStr(g, font, '· 비용 0', x + 18 + strW(font, label) + 2, y + 4, T.gold, true)
   }
@@ -850,8 +859,8 @@
   function drawClose(g, font, x, y, hovered) {
     fillRect(g, x + 1, y + 2, 16, 16, (0x66000000 | 0))
     if (!blitTex(g, 'slot', x, y, 16, 16)) {
-      vgrad(g, x, y, 16, 16, (0xFF4A3624 | 0), (0xFF221710 | 0))
-      box(g, x, y, 16, 16, T.brassDk)
+      vgrad(g, x, y, 16, 16, (0xFF2E2470 | 0), (0xFF120E36 | 0))
+      box(g, x, y, 16, 16, T.arcDk)
     }
     if (hovered) {
       fillRect(g, x + 1, y + 1, 14, 14, argb(150, 0xA8321E))
@@ -865,57 +874,58 @@
   // ══════════════════════════════════════════════════════════════
   function drawPanel(g, r) {
     if (blitTex(g, 'panel', r.x, r.y, r.w, r.h)) return
-    vgrad(g, r.x, r.y, r.w, r.h, (0xFF2A1D14 | 0), (0xFF150F0A | 0))
-    box(g, r.x, r.y, r.w, r.h, T.brassDk)
-    box(g, r.x + 1, r.y + 1, r.w - 2, r.h - 2, T.brassMid)
+    vgrad(g, r.x, r.y, r.w, r.h, (0xFF1C1848 | 0), (0xFF0A0824 | 0))
+    box(g, r.x, r.y, r.w, r.h, T.arcDk)
+    box(g, r.x + 1, r.y + 1, r.w - 2, r.h - 2, T.arcMid)
   }
 
   function drawInset(g, x, y, w, h) {
     if (blitTex(g, 'inset', x, y, w, h)) return
-    vgrad(g, x, y, w, h, (0xFF2A1D14 | 0), (0xFF120D08 | 0))
-    box(g, x, y, w, h, (0xFF0C0805 | 0))
+    vgrad(g, x, y, w, h, (0xFF1C1848 | 0), (0xFF08061E | 0))
+    box(g, x, y, w, h, (0xFF05041A | 0))
   }
 
-  // 패널 머리띠 (inset 텍스처 띠 + 황동 제목)
+  // 패널 머리띠 (inset 텍스처 띠 + 아케인 제목)
   function drawPanelHead(g, font, r, title, sub) {
     var h = 13
     var y = r.y + 2
     drawInset(g, r.x + 2, y, r.w - 4, h)
-    fillRect(g, r.x + 2, y, r.w - 4, 1, argb(70, 0xF6DCA0))
+    fillRect(g, r.x + 2, y, r.w - 4, 1, argb(70, 0xB98AF0))
     drawStr(g, font, fitText(font, title, r.w - 26), r.x + 5, y + 3, T.gold, true)
     if (sub) drawRightStr(g, font, sub, r.x + r.w - 5, y + 3, T.txtDim, true)
     return y + h + 2
   }
 
   function toneOf(tone) {
-    // plate(황동 명판) 위에 얹는 색조 오버레이 · 테두리 · 글자색
-    if (tone === 'gold') return { overlay: 0, line: T.brassHi, text: T.txtInk, shadow: false }
+    // plate(아케인 명판) 위에 얹는 색조 오버레이 · 테두리 · 글자색
+    if (tone === 'gold') return { overlay: 0, line: T.cyan, text: T.white, shadow: true }
     if (tone === 'danger') return { overlay: argb(120, 0x8E2412), line: (0xFFF08A70 | 0), text: T.white, shadow: true }
-    if (tone === 'cyan') return { overlay: argb(110, 0x14586E), line: T.cyan, text: (0xFFE8FBFF | 0), shadow: true }
-    if (tone === 'ghost') return { overlay: argb(120, 0x140E08), line: T.brassDk, text: T.txt, shadow: true }
-    return { overlay: argb(70, 0x140E08), line: T.brassDk, text: T.txt, shadow: true }
+    if (tone === 'cyan') return { overlay: argb(60, 0x14586E), line: T.cyan, text: (0xFFE8FBFF | 0), shadow: true }
+    if (tone === 'ghost') return { overlay: argb(60, 0x140E3A), line: T.arcDk, text: T.txt, shadow: true }
+    return { overlay: argb(50, 0x140E3A), line: T.arcDk, text: T.txt, shadow: true }
   }
 
-  function drawBrassButton(g, font, x, y, w, h, label, tone, enabled, hovered) {
+  function drawArcaneButton(g, font, x, y, w, h, label, tone, enabled, hovered) {
     var c = toneOf(tone)
     fillRect(g, x + 1, y + 2, w, h, (0x66000000 | 0))
-    if (!blitTex(g, 'plate', x, y, w, h)) {
-      bevelBox(g, x, y, w, h, T.brassMid, T.brassDk, T.brassHi)
+    var btnTex = (tone === 'cyan' || tone === 'gold') ? 'btnPrimary' : 'btnGhost'
+    if (!blitTex(g, btnTex, x, y, w, h)) {
+      bevelBox(g, x, y, w, h, T.arcMid, T.arcDk, T.arcHi)
     }
     if (c.overlay) fillRect(g, x + 1, y + 1, w - 2, h - 2, c.overlay)
     if (!enabled) fillRect(g, x + 1, y + 1, w - 2, h - 2, argb(150, 0x0A0705))
     else if (hovered) fillRect(g, x + 1, y + 1, w - 2, h - 2, argb(42, 0xFFFFFF))
-    box(g, x, y, w, h, enabled ? c.line : (0xFF5A4C3A | 0))
+    box(g, x, y, w, h, enabled ? c.line : (0xFF4A4480 | 0))
     fillRect(g, x + 1, y + 1, w - 2, 1, enabled ? argb(110, 0xFFFFFF) : argb(40, 0xFFFFFF))
     fillRect(g, x + 1, y + h - 2, w - 2, 1, (0x66000000 | 0))
     // 양끝 리벳
-    fillRect(g, x + 3, y + Math.round(h / 2) - 1, 2, 2, enabled ? T.brassLit : (0xFF6A5C4A | 0))
-    fillRect(g, x + w - 5, y + Math.round(h / 2) - 1, 2, 2, enabled ? T.brassLit : (0xFF6A5C4A | 0))
-    drawFitCentered(g, font, label, x + w / 2, y + Math.round((h - 8) / 2), w - 16, 1.0, enabled ? c.text : (0xFFA89A80 | 0), enabled && c.shadow)
+    fillRect(g, x + 3, y + Math.round(h / 2) - 1, 2, 2, enabled ? T.arcLit : (0xFF6A64A8 | 0))
+    fillRect(g, x + w - 5, y + Math.round(h / 2) - 1, 2, 2, enabled ? T.arcLit : (0xFF6A64A8 | 0))
+    drawFitCentered(g, font, label, x + w / 2, y + Math.round((h - 8) / 2), w - 16, 1.0, enabled ? c.text : (0xFF9A9EC8 | 0), enabled && c.shadow)
   }
 
   // 원형 계기 — 눈금판 + 바늘 (성공 확률)
-  // 원형 계기 — 황동 테 + 크림 눈금판 + 바늘 (성공 확률)
+  // 원형 계기 — 아케인 테 + 크림 눈금판 + 바늘 (성공 확률)
 
   // 확률 타일 (성공/유지/하락/파괴)
 
@@ -924,12 +934,12 @@
 
 
   function drawMiniSlot(g, x, y, w, h, selected) {
-    if (blitTex(g, 'slot', x, y, w, h)) {
-      if (selected) box(g, x, y, w, h, T.gold)
+    if (blitTex(g, selected ? 'slotSel' : 'slot', x, y, w, h)) {
+      if (selected) box(g, x, y, w, h, T.cyan)
       return
     }
     vgrad(g, x, y, w, h, T.slotIn, T.slotIn2)
-    box(g, x, y, w, h, selected ? T.gold : T.brassDk)
+    box(g, x, y, w, h, selected ? T.gold : T.arcDk)
   }
 
   // 20칸 강화 게이지
@@ -947,8 +957,8 @@
         vgrad(g, cxp, y, cw, h, mixColor(col, T.white, 0.35), mixColor(col, T.ink, 0.30))
         box(g, cxp, y, cw, h, mixColor(col, T.white, 0.55))
       } else {
-        fillRect(g, cxp, y, cw, h, (0xFF241A12 | 0))
-        box(g, cxp, y, cw, h, (0xFF3E2F20 | 0))
+        fillRect(g, cxp, y, cw, h, (0xFF181444 | 0))
+        box(g, cxp, y, cw, h, (0xFF342C78 | 0))
       }
     }
   }
@@ -961,7 +971,7 @@
         vgrad(g, x, y, w, h, (0xFF2A3A34 | 0), (0xFF131E1A | 0))
       }
       fillRect(g, x + 1, y + 1, w - 2, h - 2, argb(56, 0x1F7A6B))
-      box(g, x, y, w, h, T.brassDk)
+      box(g, x, y, w, h, T.arcDk)
       fillRect(g, x + 1, y + 1, w - 2, 1, argb(70, 0x6FE3C8))
       drawMiniSlot(g, x + 2, y + Math.round((h - 18) / 2), 18, 18, false)
       drawItem(g, seal.icon, x + 3, y + Math.round((h - 16) / 2))
@@ -979,7 +989,7 @@
   }
 
   // 상태 문구 토스트
-  // 상태 문구 토스트 — 황동 테 inset 쪽지
+  // 상태 문구 토스트 — 아케인 테 inset 쪽지
   function drawStatus(g, font, L, msg) {
     if (!msg) return
     var text = fitText(font, msg, L.w - 80)
@@ -989,10 +999,10 @@
     var y = L.console.y - 13
     fillRect(g, x + 1, y + 2, w, 12, (0x66000000 | 0))
     if (!blitTex(g, 'inset', x, y, w, 11)) {
-      vgrad(g, x, y, w, 11, (0xFF2E2216 | 0), (0xFF120D08 | 0))
+      vgrad(g, x, y, w, 11, (0xFF1E1A4A | 0), (0xFF08061E | 0))
     }
-    box(g, x, y, w, 11, T.brassHi)
-    gearMark(g, x + 6, y + 5, 3)
+    box(g, x, y, w, 11, T.arcHi)
+    crystalMark(g, x + 6, y + 5, 3)
     drawStr(g, font, text, x + 12, y + 2, T.txt, true)
   }
 
@@ -1012,9 +1022,9 @@
     if (ty < 4) ty = 4
     fillRect(g, tx + 2, ty + 3, boxW, boxH, (0x66000000 | 0))
     if (!blitTex(g, 'panel', tx, ty, boxW, boxH)) {
-      vgrad(g, tx, ty, boxW, boxH, (0xFF2C2216 | 0), (0xFF150F0A | 0))
+      vgrad(g, tx, ty, boxW, boxH, (0xFF201A52 | 0), (0xFF0A0824 | 0))
     }
-    box(g, tx, ty, boxW, boxH, T.brassMid)
+    box(g, tx, ty, boxW, boxH, T.arcMid)
     for (var j = 0; j < lines.length; j++) {
       drawStr(g, font, String(lines[j].text), tx + 6, ty + 4 + j * 10, (lines[j].color | 0), true)
     }
@@ -1057,13 +1067,13 @@
       var hov = hit(mx, my, r.x + 3, ry, r.w - 6, ROW_H - 2)
       var sel = it.key === state.selKey
       if (sel) {
-        if (!blitTex(g, 'inset', r.x + 3, ry, r.w - 6, ROW_H - 2)) {
-          vgrad(g, r.x + 3, ry, r.w - 6, ROW_H - 2, (0xFF3E2E1C | 0), (0xFF241A10 | 0))
+        if (!blitTex(g, 'rowSel', r.x + 3, ry, r.w - 6, ROW_H - 2)) {
+          vgrad(g, r.x + 3, ry, r.w - 6, ROW_H - 2, (0xFF342A78 | 0), (0xFF141038 | 0))
         }
         box(g, r.x + 3, ry, r.w - 6, ROW_H - 2, T.gold)
-        fillRect(g, r.x + 3, ry, 2, ROW_H - 2, T.brassHi)
+        fillRect(g, r.x + 3, ry, 2, ROW_H - 2, T.arcHi)
       } else if (hov) {
-        fillRect(g, r.x + 3, ry, r.w - 6, ROW_H - 2, argb(22, 0xF6DCA0))
+        fillRect(g, r.x + 3, ry, r.w - 6, ROW_H - 2, argb(22, 0xB98AF0))
       }
       drawMiniSlot(g, r.x + 5, ry + 2, 20, 20, sel)
       drawItem(g, it.itemId, r.x + 7, ry + 4)
@@ -1107,19 +1117,19 @@
       var thumbH = Math.max(10, Math.floor(trackH * visible / items.length))
       var travel = Math.max(1, trackH - thumbH)
       var tpos = maxScroll === 0 ? 0 : sc / maxScroll
-      fillRect(g, trackX, trackY + Math.round(travel * tpos), 2, thumbH, T.brassMid)
+      fillRect(g, trackX, trackY + Math.round(travel * tpos), 2, thumbH, T.arcMid)
     }
     return { tip: tip, maxScroll: maxScroll, visible: visible }
   }
 
   // ══════════════════════════════════════════════════════════════
-  // 가운데 — 아케인·증기 코어 융합로(reactor) + 장비 + 3칸 슬롯 계기판
+  // 가운데 — 아케인 포털 룬 링(portal) + 장비 + 3칸 슬롯 계기판
   // ══════════════════════════════════════════════════════════════
   function drawHeroStrip(g, font, r, cells, selIdx, pushClick) {
     var h = Math.min(34, Math.round(r.h * 0.24))
     var y = r.y + r.h - h
-    vgrad(g, r.x + 1, y, r.w - 2, h, (0xFF1E1710 | 0), (0xFF0C0805 | 0))
-    fillRect(g, r.x + 1, y, r.w - 2, 1, T.brassDk)
+    vgrad(g, r.x + 1, y, r.w - 2, h, (0xFF141038 | 0), (0xFF05041A | 0))
+    fillRect(g, r.x + 1, y, r.w - 2, 1, T.arcDk)
     var n = cells.length
     var cw = Math.floor((r.w - 4) / n)
     for (var i = 0; i < n; i++) {
@@ -1135,12 +1145,12 @@
       if (cells[i].value2 && h >= 32) drawFitCentered(g, font, cells[i].value2, cx0 + cw / 2, y + 23, cw - 6, 0.86, cells[i].color2 || T.txtDim, true)
       if (pushClick && cells[i].action) pushClick(cx0, y, cw, h, cells[i].action)
     }
-    box(g, r.x + 1, y, r.w - 2, h, T.brassDk)
+    box(g, r.x + 1, y, r.w - 2, h, T.arcDk)
   }
 
   function drawHero(g, font, L, state, item, mx, my, pushClick) {
     var r = L.hero
-    if (!blitTex(g, 'reactor', r.x, r.y, r.w, r.h)) {
+    if (!blitTex(g, 'portal', r.x, r.y, r.w, r.h)) {
       vgrad(g, r.x, r.y, r.w, r.h, (0xFF141A22 | 0), (0xFF07090C | 0))
       for (var k = 0; k < 10; k++) {
         fillCircle(g, r.x + r.w / 2, r.y + r.h * 0.5, 8 + k * 5, argb(6, 0x7FE3FF))
@@ -1162,24 +1172,24 @@
         { label: '슬롯 2', value: '-', color: T.txtFaint },
         { label: '남은 슬롯', value: '-', color: T.txtFaint }
       ])
-      box(g, r.x, r.y, r.w, r.h, T.brassDk)
-      box(g, r.x + 1, r.y + 1, r.w - 2, r.h - 2, argb(80, 0xB08A4C))
+      box(g, r.x, r.y, r.w, r.h, T.arcDk)
+      box(g, r.x + 1, r.y + 1, r.w - 2, r.h - 2, argb(80, 0x8A6AE0))
       return
     }
 
     var enh = item.enh || 0
     var pulse = 0.68 + 0.32 * Math.sin(t * 0.004)
-    // 코어 빛 (장비 뒤) — 청록·민트 마력 글로우
+    // 포털 빛 (장비 뒤) — 시안·바이올렛 마력 글로우
     for (var i = 5; i >= 1; i--) {
       fillCircle(g, cx, cy, Math.round(r.h * 0.14) + i * 5, argb(Math.round(11 * pulse), 0x6FE3C8))
     }
     ringCircle(g, cx, cy, Math.round(r.h * 0.20), argb(Math.round(70 * pulse), 0x6FE3C8), 1)
-    ringCircle(g, cx, cy, Math.round(r.h * 0.26), argb(Math.round(38 * pulse), 0xF6DCA0), 1)
+    ringCircle(g, cx, cy, Math.round(r.h * 0.26), argb(Math.round(38 * pulse), 0xB98AF0), 1)
     var scale = clamp(r.h / 40, 1.9, 3.0)
-    fillCircle(g, cx, cy + Math.round(scale * 8), Math.round(scale * 9), argb(60, 0x9A4A))
+    fillCircle(g, cx, cy + Math.round(scale * 8), Math.round(scale * 9), argb(60, 0x7A4FE0))
     drawItemScaled(g, item.itemId, cx, cy, scale)
 
-    // 황동 명판 (plate 텍스처 — 장비 이름 + 강화 단계)
+    // 아케인 명판 (plate 텍스처 — 장비 이름 + 강화 단계)
     var stripH = Math.min(34, Math.round(r.h * 0.24))
     var plateW = Math.min(r.w - 30, 170)
     var plateH = 18
@@ -1187,14 +1197,14 @@
     var py = r.y + r.h - stripH - plateH - 3
     fillRect(g, px + 1, py + 2, plateW, plateH, (0x66000000 | 0))
     if (!blitTex(g, 'plate', px, py, plateW, plateH)) {
-      bevelBox(g, px, py, plateW, plateH, T.brassMid, T.brassDk, T.brassHi)
+      bevelBox(g, px, py, plateW, plateH, T.arcMid, T.arcDk, T.arcHi)
     }
     var nmCol = enh > 0 ? inkEnhColor(enh) : T.gold
     var enhTag = enh > 0 ? ('+' + enh) : ''
     var tagW = enhTag ? strW(font, enhTag) + 8 : 0
     drawFitCentered(g, font, itemName(item.itemId), cx - Math.round(tagW / 2), py + 5, plateW - 14 - tagW, 1.0, nmCol, true)
     if (enhTag) drawStr(g, font, enhTag, px + plateW - 6 - strW(font, enhTag), py + 5, nmCol, true)
-    if (item.lock) gearMark(g, px + 8, py + 9, 4)
+    if (item.lock) crystalMark(g, px + 8, py + 9, 4)
 
     // 슬롯 2칸 — 클릭해서 선택 (선택된 칸은 금테)
     var cells = []
@@ -1210,8 +1220,8 @@
     }
     cells.push({ label: '남은 슬롯', value: String(Math.max(0, F.MAX_SEALS - (item.seals || []).length)), color: T.gold })
     drawHeroStrip(g, font, r, cells, state.selSlot, pushClick)
-    box(g, r.x, r.y, r.w, r.h, T.brassDk)
-    box(g, r.x + 1, r.y + 1, r.w - 2, r.h - 2, argb(80, 0xB08A4C))
+    box(g, r.x, r.y, r.w, r.h, T.arcDk)
+    box(g, r.x + 1, r.y + 1, r.w - 2, r.h - 2, argb(80, 0x8A6AE0))
 
     // 각인 플래시
     if (state.flash) {
@@ -1258,13 +1268,13 @@
       var isOwned = false
       for (var b0 = 0; b0 < owned.length; b0++) if (owned[b0] === seal.id) isOwned = true
       if (sel) {
-        if (!blitTex(g, 'inset', r.x + 3, ry, r.w - 6, rowH - 2)) {
-          vgrad(g, r.x + 3, ry, r.w - 6, rowH - 2, (0xFF3E2E1C | 0), (0xFF241A10 | 0))
+        if (!blitTex(g, 'rowSel', r.x + 3, ry, r.w - 6, rowH - 2)) {
+          vgrad(g, r.x + 3, ry, r.w - 6, rowH - 2, (0xFF342A78 | 0), (0xFF141038 | 0))
         }
         box(g, r.x + 3, ry, r.w - 6, rowH - 2, T.gold)
-        fillRect(g, r.x + 3, ry, 2, rowH - 2, T.brassHi)
+        fillRect(g, r.x + 3, ry, 2, rowH - 2, T.arcHi)
       } else if (hov) {
-        fillRect(g, r.x + 3, ry, r.w - 6, rowH - 2, argb(22, 0xF6DCA0))
+        fillRect(g, r.x + 3, ry, r.w - 6, rowH - 2, argb(22, 0xB98AF0))
       }
       drawMiniSlot(g, r.x + 5, ry + 5, 18, 18, sel)
       drawItem(g, seal.icon, r.x + 6, ry + 6)
@@ -1322,9 +1332,9 @@
     drawStr(g, font, '경험치', x0 + 20, y0 + ch - 19, T.txtDim, true)
     drawStr(g, font, adminFree ? '무료' : (haveX + ' / ' + needX + 'Lv'), x0 + 20, y0 + ch - 9,
       adminFree ? T.green : (haveX >= needX ? T.green : T.red), false)
-    // 황동 파이프 구분자 (pipe_v 텍스처)
-    if (!blitTex(g, 'pipe', x0 + 100, y0 + 2, 8, ch - 4)) {
-      fillRect(g, x0 + 104, y0 + 3, 1, ch - 6, argb(110, 0xB08A4C))
+    // 룬 구분자 (rune_divider_v 텍스처)
+    if (!blitTex(g, 'divider', x0 + 100, y0 + 2, 8, ch - 4)) {
+      fillRect(g, x0 + 104, y0 + 3, 1, ch - 6, argb(110, 0x8A6AE0))
     }
 
     // 2) 선택한 각인 설명 + 슬롯 상태
@@ -1354,11 +1364,11 @@
     var canApply = !!item && !item.lock && !!seal && !owned
     var applyLabel = owned ? '이미 각인됨' : (slotSeal ? '교체 각인' : '각인하기')
     var hovA = hit(mx, my, bx, y0, 80, 20)
-    drawBrassButton(g, font, bx, y0, 80, 20, applyLabel, 'cyan', canApply, hovA)
+    drawArcaneButton(g, font, bx, y0, 80, 20, applyLabel, 'cyan', canApply, hovA)
     if (pushClick) pushClick(bx, y0, 80, 20, canApply ? 'sealApply' : 'none')
     var canRemove = !!item && !item.lock && !!slotSeal
     var hovR = hit(mx, my, bx, y0 + ch - 20, 80, 20)
-    drawBrassButton(g, font, bx, y0 + ch - 20, 80, 20, slotSeal ? '해제하기' : '빈 슬롯', 'ghost', canRemove, hovR)
+    drawArcaneButton(g, font, bx, y0 + ch - 20, 80, 20, slotSeal ? '해제하기' : '빈 슬롯', 'ghost', canRemove, hovR)
     if (pushClick) pushClick(bx, y0 + ch - 20, 80, 20, canRemove ? 'unseal' : 'none')
   }
 
@@ -1402,8 +1412,8 @@
       crystalSub: nbtNum(d, 'crystalSub', 0),
       xp: nbtNum(d, 'xp', 0),
       hasBlock: nbtBool(d, 'hasBlock'),
-      // 각인은 OP여도 재료 필요 — 무료 없음 (무료는 /강화 관리로 연 강화창만)
-      freeMode: false,
+      // 무료는 /각인 관리로 연 관리자 각인창만 (서버 세션 기준 표시값)
+      freeMode: nbtBool(d, 'freeAdmin'),
       selKey: '',
       selSeal: '',
       selSlot: 0,
@@ -1491,6 +1501,15 @@
 
   function openEngraveScreen(state, data) {
     var scr = null
+    var closeSent = false
+    // 창을 닫을 때 engrave:close 를 딱 한 번만 보낸다 (서버가 관리자 무료 세션 해제).
+    // 같은 각인 창을 새 화면으로 교체할 때는 openEngrave 가 억제 플래그를 세운다.
+    function sendCloseOnce() {
+      if (closeSent) return
+      try { if (scr && scr.__engraveSuppressClose) return } catch (eSup) {}
+      closeSent = true
+      try { mc.player.sendData('engrave:close', {}) } catch (eClose) {}
+    }
 
     function doAction(st, action) {
       if (!action || action === 'none') return
@@ -1588,13 +1607,13 @@
 
         // 안내 띠 + 새로고침 (inset 텍스처 띠)
         drawInset(g, L.x + 5, L.infoY, L.w - 10, L.infoH)
-        fillRect(g, L.x + 5, L.infoY, L.w - 10, 1, argb(50, 0xF6DCA0))
+        fillRect(g, L.x + 5, L.infoY, L.w - 10, 1, argb(50, 0xB98AF0))
         drawStr(g, font, fitText(font, '장비와 각인을 고른 뒤 슬롯을 눌러 선택하세요', L.w - 150), L.x + 8, L.infoY + 5, T.txtDim, true)
         var refX = L.x + L.w - 5 - 54
         var refHov = hit(mx, my, refX, L.infoY, 54, L.infoH)
         drawRefreshBtn(g, font, refX, L.infoY, refHov)
         clicks.push({ x: refX, y: L.infoY, w: 54, h: L.infoH, action: 'refresh' })
-        ornRule(g, L.x + 8, L.infoY + L.infoH + 1, L.w - 16, T.brassMid)
+        ornRule(g, L.x + 8, L.infoY + L.infoH + 1, L.w - 16, T.arcMid)
 
         ensureSelection(st)
         fixSlot(st)
@@ -1665,6 +1684,11 @@
         return this.super$keyPressed(keyCode, scanCode, modifiers)
       },
 
+      removed() {
+        // 다른 화면(강화창 등)으로 교체되거나 강제로 닫혀도 서버에 알린다
+        sendCloseOnce()
+      },
+
       isPauseScreen() { return false }
     }, Text.of('마력 각인'))
 
@@ -1674,6 +1698,8 @@
 
   function openEngrave(state, data) {
     var scr = openEngraveScreen(state, data)
+    // 각인 창끼리 교체하는 경우엔 engrave:close 를 보내지 않는다
+    try { if (activeEngrave && mc.screen === activeEngrave) activeEngrave.__engraveSuppressClose = true } catch (eSup2) {}
     mc.setScreen(scr)
     activeEngrave = scr
   }
@@ -1692,7 +1718,15 @@
     openEngrave(patch, d)
   }))
 
+  // 점검 시작 시 서버가 보내는 강제 종료 — 열려 있는 각인 화면만 닫는다
+  // (removed() 가 engrave:close 를 보내 관리자 무료 세션도 해제된다)
+  NetworkEvents.dataReceived('engrave:force_close', event => safe('engrave_force_close', () => {
+    if (!activeEngrave || mc.screen !== activeEngrave) return
+    activeEngrave = null
+    mc.setScreen(null)
+  }))
 
 
-  console.info('[Engrave] 클라이언트 v1 준비 완료 (스팀펑크 텍스처 · 마력 각인 전용 창 · 슬롯 2칸)')
+
+  console.info('[Engrave] 클라이언트 v1 준비 완료 (아케인 크리스탈 텍스처 · 마력 각인 전용 창 · 슬롯 2칸)')
 })()

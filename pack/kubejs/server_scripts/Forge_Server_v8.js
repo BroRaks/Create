@@ -19,7 +19,10 @@
 //     · 예전 영구 무료 토글(persistentData fsys_admin_free)은 더 이상 읽지 않습니다.
 //       (접속 시 옛 값도 지웁니다. 클라이언트 패킷 값은 신뢰하지 않고
 //        서버 세션 + 권한(>=2)을 둘 다 확인합니다)
-//     · 각인은 OP여도, 관리자 세션 중이어도 재료(마력 결정·경험치)가 필요합니다.
+//     · 각인 무료는 "/각인 관리"로 연 관리자 각인창 세션에서만 적용됩니다
+//       (Engrave_Server 담당, 세션 저장소는 이 파일 ForgeCore). 일반 각인 창
+//       (/각인·마법부여대)은 OP여도 재료(마력 결정·경험치)가 필요합니다.
+//       강화/각인 세션은 다른 쪽 창을 열면 서로 해제됩니다.
 //  2) 마력 각인 적용/해제·마법부여대 우클릭·/각인 명령은 Engrave_Server_v1.js 로 분리했습니다.
 //     채널: engrave:open (서버→클라) / engrave:refresh·engrave:seal·engrave:unseal (클라→서버)
 //     단 각인 효과(속성/전투/채굴 이벤트, refreshPlayer 합산)는 이 파일에 그대로 있습니다.
@@ -38,6 +41,10 @@
 //     · 3×3 채굴·자동 제련·자동 재파종·자석 흡입 → BlockEvents.broken / PlayerEvents.tick
 //     · 낙하 피해 경감 → EntityEvents.beforeHurt (fall)
 //  4) /강화  /강화 관리(관리자 창·무료·지급·초기화)  명령어 (둘 다 OP 전용)
+//     /강화 점검 (OP) — 점검 토글. 점검 중 비OP는 강화 창을 열거나 강화·분해·잠금을
+//     실행할 수 없고, 열려 있던 창은 강제 종료됩니다. OP는 점검 중에도 이용 가능
+//     (관리자 무료 세션도 그대로). 상태는 server.persistentData 'forge_maintenance'
+//     에 저장돼 재시작 후에도 유지됩니다. 각인 점검(/각인 점검)은 Engrave_Server 담당.
 //  5) 재료 조합법 (강화석·마력 결정·보호 촉매)
 //
 // ── 강화 (메이플 스타포스식) ─────────────────────────────────────
@@ -664,17 +671,21 @@
     return 'player'
   }
 
-  // ── OP 관리자 무료 강화 — 세션 전용 ────────────────────────────
-  //   무료는 "/강화 관리"로 연 관리자 강화창 세션에서만 적용됩니다.
-  //   · 세션 시작: /강화 관리 (인자 없음) 또는 /강화 관리 무료 on  → openAdminForge()
-  //   · 세션 해제: /강화 · 모루 우클릭으로 다시 열기, forge:close 패킷,
-  //                /강화 관리 무료 off, 각인 창 열기(Engrave_Server), 로그아웃
+  // ── OP 관리자 무료 — 세션 전용 (강화/각인 따로) ─────────────────
+  //   강화 무료는 "/강화 관리"로 연 관리자 강화창 세션에서만,
+  //   각인 무료는 "/각인 관리"로 연 관리자 각인창 세션에서만 적용됩니다.
+  //   · 세션 시작: /강화 관리 (또는 /강화 관리 무료 on) → openAdminForge()
+  //                /각인 관리 → Engrave_Server 의 openAdminEngrave()
+  //   · 세션 해제: 해당 창 닫기(forge:close / engrave:close 패킷),
+  //                일반 창 다시 열기(/강화·모루 / /각인·마법부여대),
+  //                다른 쪽 창 열기(강화↔각인 서로 해제), /강화 관리 무료 off, 로그아웃
+  //   · 일반 창은 OP여도 재료·비용이 필요합니다.
   //   · 예전 영구 토글(persistentData 의 fsys_admin_free)은 읽지 않습니다.
   //     (접속 시 옛 값을 지워서 구버전 파일이 섞여도 되살아나지 않게 합니다)
   //   · 클라이언트 패킷 값은 신뢰하지 않습니다. 무료 판정은 서버 세션 +
   //     권한(>=2)을 둘 다 확인할 때만 참입니다.
-  //   · 각인은 세션 중이어도 무료가 아닙니다 (Engrave_Server 는 재료를 받습니다).
   var ADMIN_SESSION = {}
+  var ENGRAVE_ADMIN_SESSION = {}
 
   // 권한(>=2) 확인 — 환경마다 이름이 달라 쓸 수 있는 경로를 순서대로 본다
   function isOp(player) {
@@ -709,12 +720,107 @@
     delete ADMIN_SESSION[pkey(player)]
   }
 
+  // 지금 이 플레이어의 각인이 무료인지 (각인 관리자 세션 + OP 권한, 둘 다 필요)
+  function engraveFreeOf(player) {
+    if (!player) return false
+    if (ENGRAVE_ADMIN_SESSION[pkey(player)] !== true) return false
+    return isOp(player)
+  }
+
+  // 각인 관리자 세션 시작 — Engrave_Server 의 /각인 관리 에서만 호출
+  function setEngraveAdminSession(player) {
+    if (!player) return
+    ENGRAVE_ADMIN_SESSION[pkey(player)] = true
+  }
+
+  function clearEngraveAdminSession(player) {
+    if (!player) return
+    delete ENGRAVE_ADMIN_SESSION[pkey(player)]
+  }
+
+  function clearAllAdminSessions(player) {
+    clearAdminSession(player)
+    clearEngraveAdminSession(player)
+  }
+
+  // ── 점검 모드 (/강화 점검 · /각인 점검 토글 — 상점 점검과 같은 방식) ──
+  //   상태는 server.persistentData boolean 에 저장돼 재시작 후에도 유지됩니다.
+  //   강화/각인은 키가 달라 따로 잠깁니다. 점검 중에도 OP는 이용 가능하고,
+  //   관리자 무료 세션(freeOf)은 점검과 무관하게 그대로 동작합니다.
+  //   공통 헬퍼는 ForgeCore 로 노출해 Engrave_Server 가 같은 코드를 씁니다.
+  var FORGE_MAINTENANCE_KEY = 'forge_maintenance'
+
+  function serverOf(player) {
+    if (!player) return null
+    try { if (player.server) return player.server } catch (e) {}
+    try { if (typeof player.getServer === 'function') return player.getServer() } catch (e2) {}
+    return null
+  }
+
+  function maintenanceOn(server, key) {
+    if (!server) return false
+    try { return Boolean(server.persistentData.getBoolean(key)) } catch (e) { return false }
+  }
+
+  function setMaintenance(server, key, on) {
+    if (!server) return false
+    try { server.persistentData.putBoolean(key, Boolean(on)) } catch (e) { return maintenanceOn(server, key) }
+    return Boolean(on)
+  }
+
+  // 점검 중이고 비OP면 채팅 안내 후 true (호출측은 즉시 return). OP는 점검 중에도 이용 가능.
+  function blockIfMaintenance(player, key, label) {
+    if (!player) return true
+    if (!maintenanceOn(serverOf(player), key) || isOp(player)) return false
+    try { player.tell(Text.gold('[' + label + '] 현재 점검 중입니다. 잠시 후 다시 이용해 주세요.')) } catch (e) {}
+    return true
+  }
+
+  function onlinePlayers(server) {
+    var list = []
+    if (!server) return list
+    var src = null
+    try { src = server.players } catch (e) { src = null }
+    if (!src) {
+      try { src = server.playerList.players } catch (e2) { src = null }
+    }
+    if (!src) return list
+    try {
+      if (typeof src.size === 'function') {
+        var n = Number(src.size())
+        for (var i = 0; i < n; i++) list.push(src.get(i))
+      } else if (src.length !== undefined) {
+        for (var j = 0; j < src.length; j++) list.push(src[j])
+      } else if (typeof src.forEach === 'function') {
+        src.forEach(function (pl) { list.push(pl) })
+      }
+    } catch (e3) {}
+    return list
+  }
+
+  // 점검 토글 전원 공지 (실행자는 호출측이 따로 안내) + 점검 시작 시 비OP 창 강제 종료
+  function announceMaintenance(server, actor, label, on, closeChannel) {
+    var players = onlinePlayers(server)
+    for (var i = 0; i < players.length; i++) {
+      var q = players[i]
+      if (!q || (actor && pkey(q) === pkey(actor))) continue
+      try {
+        q.tell(Text.gold(on
+          ? ('[' + label + '] 점검을 시작합니다. ' + label + ' 창이 닫힙니다.')
+          : ('[' + label + '] 점검이 끝나 ' + label + '을(를) 다시 이용할 수 있습니다.')))
+      } catch (e) {}
+      if (on && closeChannel && !isOp(q)) {
+        try { q.sendData(closeChannel, {}) } catch (e2) {}
+      }
+    }
+  }
+
   // 관리자 강화창 열기 — 세션을 시작하는 유일한 경로 (OP 전용 명령에서만 호출)
   function openAdminForge(player, msg) {
     if (!player) return
     ADMIN_SESSION[pkey(player)] = true
     lastBlock[pkey(player)] = null
-    sendForge(player, msg || '관리자 무료 강화 창입니다 — 이 창에서만 재료·골드 없이 강화합니다. (각인은 재료 필요)')
+    sendForge(player, msg || '관리자 무료 강화 창입니다 — 이 창에서만 재료·골드 없이 강화합니다. (각인 무료는 /각인 관리 창에서만)')
   }
 
   // 세션이 해제되면 열려 있는 강화 창에만 알린다 (창을 강제로 열지 않음)
@@ -737,6 +843,10 @@
   // freeAdmin 은 세션 기준 표시용 값입니다 (실제 무료 판정은 강화 실행 시 서버가 다시 합니다).
   function sendForge(player, msg, res) {
     if (!player) return
+    // 점검 중 비OP에게는 어떤 경로로도 창을 열지 않는다 (모루·지급 등 포함하는 최종 가드)
+    if (blockIfMaintenance(player, FORGE_MAINTENANCE_KEY, '강화')) return
+    // 강화 창이 열리면 각인 관리자 무료 세션은 끝난다 (다른 창을 열면 해제)
+    clearEngraveAdminSession(player)
     var list = listEquipment(player)
     var xp = 0
     try { xp = Number(player.experienceLevel) } catch (e) {}
@@ -1065,6 +1175,7 @@
 
   // 새로고침은 지금 창(일반/관리자) 세션을 바꾸지 않는다
   NetworkEvents.dataReceived('forge:refresh', event => safe('refresh', () => {
+    if (blockIfMaintenance(event.player, FORGE_MAINTENANCE_KEY, '강화')) return
     sendForge(event.player, '')
   }))
 
@@ -1074,15 +1185,19 @@
   }))
 
   NetworkEvents.dataReceived('forge:enhance', event => safe('enhance', () => {
+    // 점검 중 비OP는 재료 차감 전에 차단 (창이 열려 있었거나 패킷을 직접 보내도 마찬가지)
+    if (blockIfMaintenance(event.player, FORGE_MAINTENANCE_KEY, '강화')) return
     runEnhance(event.player, nbtStr(event.data, 'key'), nbtBool(event.data, 'protect'), nbtBool(event.data, 'luck'),
       nbtBool(event.data, 'downProtect'), nbtStr(event.data, 'item'), nbtNum(event.data, 'bonus', 0))
   }))
 
   NetworkEvents.dataReceived('forge:disassemble', event => safe('disassemble', () => {
+    if (blockIfMaintenance(event.player, FORGE_MAINTENANCE_KEY, '강화')) return
     runDisassemble(event.player, nbtStr(event.data, 'key'), nbtStr(event.data, 'item'))
   }))
 
   NetworkEvents.dataReceived('forge:lock', event => safe('lock', () => {
+    if (blockIfMaintenance(event.player, FORGE_MAINTENANCE_KEY, '강화')) return
     runLock(event.player, nbtStr(event.data, 'key'), nbtBool(event.data, 'lock'), nbtStr(event.data, 'item'))
   }))
 
@@ -1123,7 +1238,7 @@
       if (!player) return
       // Shift 를 눌러도 바닐라로 빠지지 않고 같은 강화 창을 연다.
       // 모루로 여는 창은 일반 창이라 OP여도 재료가 필요하다 (관리자 세션 해제).
-      clearAdminSession(player)
+      clearAllAdminSessions(player)
       rememberBlock(player, event.block, 'anvil')
       cancelEvent(event)
       sendForge(player, '')
@@ -1140,6 +1255,7 @@
   //   /강화 관리 지급             테스트 재료 묶음(본인)
   //   /강화 관리 지급 <플레이어> <종류> <수량>
   //   /강화 관리 초기화           손에 든 장비 강화·각인 초기화
+  //   /강화 점검                  점검 토글 (비OP 차단·창 강제 종료, OP는 이용 가능)
   // ══════════════════════════════════════════════════════════════
   var BUNDLE_TEXT = '강화석 16 · 파괴 방지석 6 · 하락 방지권 6 · 성공률 보석 6 · 마력 결정 8'
 
@@ -1202,9 +1318,9 @@
         if (!p) return 0
         var names = []
         for (var i = 0; i < S.ADMIN_KINDS.length; i++) names.push(S.ADMIN_KINDS[i].label)
-        p.tell(Text.gold('[Forge] 관리자 무료 강화 창 — 이 창에서만 재료·골드 없이 강화합니다. (각인은 재료 필요)'))
+        p.tell(Text.gold('[Forge] 관리자 무료 강화 창 — 이 창에서만 재료·골드 없이 강화합니다. (각인 무료는 /각인 관리 창에서만)'))
         p.tell(Text.gray('  /강화 · 모루 우클릭으로 열면 일반 창(재료 필요) / 창을 닫으면 무료 종료'))
-        p.tell(Text.gray('  /강화 관리 무료 off  ·  /강화 관리 지급  ·  /강화 관리 지급 <플레이어> <종류> <수량>'))
+        p.tell(Text.gray('  /강화 관리 무료 off  ·  /강화 관리 지급  ·  /강화 관리 지급 <플레이어> <종류> <수량>  ·  /강화 점검'))
         p.tell(Text.gray('  /강화 관리 초기화  ·  재료: ' + names.join(' · ') + ' · 전체(all)'))
         openAdminForge(p)
         return 1
@@ -1221,7 +1337,7 @@
           p.tell(Text.gold('[Forge] 관리자 무료 세션을 껐습니다. 이제 강화에 재료·골드가 필요합니다.'))
           notifyAdminState(p)
         } else {
-          p.tell(Text.gold('[Forge] 관리자 무료 강화 창을 엽니다 — 이 창에서만 무료입니다. (각인은 재료 필요)'))
+          p.tell(Text.gold('[Forge] 관리자 무료 강화 창을 엽니다 — 이 창에서만 무료입니다. (각인 무료는 /각인 관리 창에서만)'))
           openAdminForge(p)
         }
         return 1
@@ -1229,7 +1345,7 @@
       FREE_NODE.then(C.literal('on').executes(ctx => {
         var p = asPlayer(ctx)
         if (!p) return 0
-        p.tell(Text.gold('[Forge] 관리자 무료 강화 창을 엽니다 — 이 창에서만 무료입니다. (각인은 재료 필요)'))
+        p.tell(Text.gold('[Forge] 관리자 무료 강화 창을 엽니다 — 이 창에서만 무료입니다. (각인 무료는 /각인 관리 창에서만)'))
         openAdminForge(p)
         return 1
       }))
@@ -1306,7 +1422,7 @@
     root.executes(ctx => {
       var p = asPlayer(ctx)
       if (!p) return 0
-      clearAdminSession(p)
+      clearAllAdminSessions(p)
       lastBlock[pkey(p)] = null
       sendForge(p, '')
       return 1
@@ -1314,6 +1430,23 @@
     if (ADMIN_NODE) {
       try { root.then(ADMIN_NODE) } catch (eRoot) { console.error('[Forge] /강화 관리 연결 실패: ' + eRoot) }
     }
+    // ── /강화 점검 (OP — 루트 requires 가 권한 2를 이미 강제) ──
+    try {
+      root.then(C.literal('점검').executes(ctx => {
+        var p = asPlayer(ctx)
+        if (!p) return 0
+        var server = null
+        try { server = ctx.source.server } catch (eSrv) { server = null }
+        if (!server) server = serverOf(p)
+        var on = setMaintenance(server, FORGE_MAINTENANCE_KEY, !maintenanceOn(server, FORGE_MAINTENANCE_KEY))
+        p.tell(Text.gold(on
+          ? '[강화] 점검 모드를 켰습니다. 일반 유저는 강화 창을 열거나 강화할 수 없습니다. (OP는 이용 가능)'
+          : '[강화] 점검 모드를 껐습니다. 강화를 다시 이용할 수 있습니다.'))
+        try { console.info('[Forge] 점검 모드 ' + (on ? 'ON' : 'OFF') + ' by ' + pkey(p)) } catch (eLog) {}
+        announceMaintenance(server, p, '강화', on, 'forge:force_close')
+        return 1
+      }))
+    } catch (eMaint) { console.error('[Forge] /강화 점검 연결 실패: ' + eMaint) }
     event.register(root)
 
     // /각인 명령은 Engrave_Server_v1.js 가 등록합니다.
@@ -1516,7 +1649,7 @@
     PlayerEvents.loggedIn(event => safe('login', () => {
       if (!event.player) return
       // v8: 예전 영구 무료 토글 값을 지운다 (이제 읽지 않지만 남아 있으면 혼란만 됨)
-      clearAdminSession(event.player)
+      clearAllAdminSessions(event.player)
       try { event.player.persistentData.putBoolean(F.KEY_FREE, false) } catch (eFree) {}
       APPLIED[pkey(event.player)] = ''
       refreshPlayer(event.player, true)
@@ -1528,7 +1661,7 @@
     }))
     PlayerEvents.loggedOut(event => safe('logout', () => {
       if (!event.player) return
-      clearAdminSession(event.player)
+      clearAllAdminSessions(event.player)
       delete APPLIED[pkey(event.player)]
     }))
   } catch (eLogin) {
@@ -1933,6 +2066,15 @@
     isOp: isOp,
     freeOf: freeOf,
     clearAdminSession: clearAdminSession,
+    engraveFreeOf: engraveFreeOf,
+    setEngraveAdminSession: setEngraveAdminSession,
+    clearEngraveAdminSession: clearEngraveAdminSession,
+    clearAllAdminSessions: clearAllAdminSessions,
+    serverOf: serverOf,
+    maintenanceOn: maintenanceOn,
+    setMaintenance: setMaintenance,
+    blockIfMaintenance: blockIfMaintenance,
+    announceMaintenance: announceMaintenance,
     isEmptyStack: isEmptyStack,
     itemIdOf: itemIdOf,
     itemNameOf: itemNameOf,
