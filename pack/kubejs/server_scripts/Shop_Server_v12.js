@@ -240,8 +240,10 @@
   //     · 매입가 < 판매가 를 지켜서, 사서 되팔아 이득 보는 구멍을 만들지 않는다
   //     · 강화 재료 5종은 매입가 0 — 상점이 팔기만 한다
   //   이 표는 '없는 품목만' 채운다. 이미 상점에 있는 itemId 는 손대지 않는다.
+  //   13 (2026-12-14) — 잘못된 아이템 ID 수정분(scute→turtle_scute, raw_cod→cod 등)이 기존 월드에도
+  //     실제로 보충되도록 버전을 올린다. 저장된 버전이 13 미만이면 한 번 더 빈 품목만 채운다.
   // ══════════════════════════════════════════════════════════════
-  var CATALOG_VERSION = 12
+  var CATALOG_VERSION = 13
   var CATALOG_KEY = 'shop_catalog_ver'
 
   var CATALOG_TABLE = [
@@ -291,7 +293,7 @@
     ['minecraft:prismarine_shard', 64, 12, 30, 'etc', 'common'],
     ['minecraft:prismarine_crystals', 64, 14, 35, 'etc', 'common'],
     ['minecraft:nautilus_shell', 64, 60, 150, 'etc', 'uncommon'],
-    ['minecraft:scute', 16, 40, 100, 'etc', 'uncommon'],
+    ['minecraft:turtle_scute', 16, 40, 100, 'etc', 'uncommon'],
     ['minecraft:phantom_membrane', 16, 50, 120, 'etc', 'uncommon'],
     ['minecraft:coal', 64, 8, 20, 'mineral', 'common'],
     ['minecraft:charcoal', 64, 6, 15, 'mineral', 'common'],

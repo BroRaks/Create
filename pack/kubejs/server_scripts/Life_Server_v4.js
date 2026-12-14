@@ -913,7 +913,9 @@
   function isOreBlock(block, id) {
     if (id.indexOf('_ore') >= 0) return true
     if (id === 'minecraft:ancient_debris') return true
-    try { if (block.hasTag('#c:ores') || block.hasTag('#minecraft:ores')) return true } catch (e) {}
+    // 바닐라에는 통합 'minecraft:ores' 태그가 없다(광물별 *ores 태그만 있음).
+    // NeoForge 공통 태그 'c:ores' 가 Create 등에서 제공되므로 그것만 본다.
+    try { if (block.hasTag('#c:ores')) return true } catch (e) {}
     return false
   }
 
