@@ -2045,28 +2045,6 @@
   }
 
   // 각인 슬롯 한 칸
-  // 각인 슬롯 한 칸 (정보 표시 · 각인 창에서는 선택 가능)
-  function drawSealSlot(g, font, x, y, w, h, seal, canRemove, mx, my) {
-    if (seal) {
-      var top = (0xFF23232F | 0)
-      var bot = (0xFF101018 | 0)
-      vgrad(g, x, y, w, h, top, bot)
-      box(g, x, y, w, h, T.brassDk)
-      fillRect(g, x + 1, y + 1, w - 2, 1, argb(70, 0x6FE3C8))
-      drawItem(g, seal.icon, x + 2, y + Math.round((h - 16) / 2))
-      drawStr(g, font, fitText(font, seal.name, w - 34), x + 20, y + Math.round((h - 8) / 2) - 1, T.txt, true)
-      if (canRemove) {
-        var bx = x + w - 12
-        var by = y + Math.round((h - 8) / 2)
-        if (hit(mx, my, bx - 3, by - 3, 14, 14)) fillRect(g, bx - 3, by - 3, 14, 14, T.redDk)
-        drawCenterStr(g, font, '×', bx, by - 1, hit(mx, my, bx - 3, by - 3, 14, 14) ? T.white : T.txtDim, true)
-      }
-    } else {
-      drawInset(g, x, y, w, h)
-      drawStr(g, font, '빈 슬롯', x + 4, y + Math.round((h - 8) / 2), T.txtFaint, false)
-    }
-  }
-
   // 상태 문구 토스트
   // 상태 문구 토스트 — 황동 명판
   function drawStatus(g, font, L, msg) {
