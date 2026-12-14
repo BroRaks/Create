@@ -632,6 +632,8 @@
       if (i >= n) break
       var e = arr[i]
       if (!e || !e.id) continue
+      // 표에 없는 id 는 옛 커스텀 각인(lifesteal 등)이므로 버린다
+      if (!enchInfo(e.id)) continue
       out[i] = { id: normEnchId(e.id), lv: clampInt(e.lv, 1, 99) }
     }
     return out
