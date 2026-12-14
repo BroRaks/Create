@@ -14,6 +14,20 @@
 | `pack/config/fancymenu/assets/raks/btn_settings_{normal,hover}.png` | `설정` |
 | `pack/config/fancymenu/assets/raks/btn_quit_{normal,hover}.png` | `게임 종료` |
 | `pack/config/fancymenu/assets/raks/badge_server.png` | 우측 상단 서버 주소 배지 |
+| `pack/config/fancymenu/options.txt` | 전역 설정 (`##[customization]` 의 `show_customization_overlay = 'false'` 로 상단 메뉴바 숨김) |
+
+## 상단 메뉴바 숨김
+
+FancyMenu 3.11.2 는 `config/fancymenu/options.txt` 의 `show_customization_overlay` 기본값이 `true` 라서,
+처음 켜면 타이틀 화면 위에 커스터마이징 메뉴바가 뜹니다. 이 값을 `false` 로 두면 메뉴바가 나오지 않습니다.
+
+- 키 이름·기본값은 `fancymenu_neoforge_3.11.2_MC_1.21.1.jar` 의 `de.keksuccino.fancymenu.Options` 에서 확인했습니다
+  (`show_customization_overlay`, Boolean, 기본 `true`, 카테고리 `customization`).
+- 메뉴바의 `Hide` 항목(`hide_menu_bar`)도 같은 값을 `false` 로 바꾸는 동작입니다 (`CustomizationOverlayUI`).
+- `CustomizationOverlay.isOverlayVisible()` 은 `modpack_mode` 가 `true` 이거나 `show_customization_overlay` 가 `false` 이면 메뉴바를 그리지 않습니다.
+  `modpack_mode` 는 메뉴바 단축키까지 막히므로, 편집이 필요할 때 다시 켤 수 있는 `show_customization_overlay` 만 내렸습니다.
+- 파일 형식은 Konkrete `Config` 형식입니다: `##[카테고리]` 아래 `B:키 = '값';`.
+- 이 파일은 `launcher` 의 `preserve` 목록에 없어서 패치 때마다 다시 깔리고, 그때마다 메뉴바는 숨김 상태로 돌아갑니다.
 
 ## 버튼과 동작
 
