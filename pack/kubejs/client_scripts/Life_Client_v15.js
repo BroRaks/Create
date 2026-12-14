@@ -14,7 +14,7 @@
 //     assets/minecraft/textures/gui/container/inventory.png (슬롯 좌표는 바닐라와 동일).
 //     밝은 패널이라 바닐라 라벨('제작'/'인벤토리')은 그대로 읽힌다.
 //   · 레이아웃 확대 — 탭 56x46(간격 2), 프레임 좌우 +18·위 +36·아래 +16,
-//     장신구 패널 88x168(셀 26), 금액 판 높이 22.
+//     장신구 패널 64x140(셀 22), 금액은 제작칸 아래 75x20 명판 + 코드 픽셀 동전.
 //     아틀라스에서 탭/장신구 스프라이트 위치가 바뀌었다 (W.tab_*, REG.jewel).
 //   · 그 외 동작은 v14 와 같다.
 //
@@ -42,12 +42,12 @@
 //     텍스처가 없거나 blit 이 실패하면 그 부분만 fill 그리기로 폴백한다.
 //   · 인벤토리: 바닐라 176x166 슬롯은 1px 도 가리지 않고 바깥 4면만 감싼다 (좌우 +14 · 위 +32 · 아래 +14).
 //     머리띠 — ① 문장 아이콘 · 이름 · 프로필 > ② 생활 Lv N · 진행 게이지.
-//     보유 금액(동전 + N원)은 머리띠에서 빼서 창 오른쪽 아래에 따로 붙인다.
+//     보유 금액(동전 + N원)은 제작칸 아래 빈 공간에 작은 명판으로 붙인다.
 //   · 장신구 칸: 인벤토리 오른쪽에 장신구 전용 패널. Curios API 로 장착된 장신구 슬롯/아이템을
 //     읽어 표시하고, 누르면 Curios 장신구 화면을 연다. 모드가 없어도 빈 칸이 예쁘게 그려진다.
 //   · 생활 수첩: 가죽 표지 + 황동 모서리 + 펼친 양피지. 위 6장 카드 · 왼쪽 10단계 링과 다이얼 ·
 //     오른쪽 팔 때 받는 값 / 지금 할 일 / 승급 순서 / 단계 보상.
-//     보유 금액(동전 + N원)은 인벤토리와 똑같이 책 바깥 오른쪽 아래에 붙인다.
+//     보유 금액(동전 + N원)은 책 바깥 오른쪽 아래에 붙인다.
 //   · 배경: 창 바깥에 불투명 판을 깔지 않는다. 바닐라 인벤토리처럼 게임 화면이 비쳐 보인다.
 //
 // 유지되는 동작 (v1~v10 과 같다)
@@ -190,15 +190,13 @@
     frame: 'kubejs:textures/gui/life_glass/frame.png',
     widgets: 'kubejs:textures/gui/life_glass/widgets.png',
     icons: 'kubejs:textures/gui/life_glass/icons.png',
-    book: 'kubejs:textures/gui/life_glass/book.png',
-    money: 'kubejs:textures/gui/money_won.png'
+    book: 'kubejs:textures/gui/life_glass/book.png'
   }
   var TEX_SIZE = {
     frame: [256, 256],
     widgets: [256, 128],
     icons: [128, 64],
-    book: [520, 302],
-    money: [32, 32]
+    book: [520, 302]
   }
 
   // 9조각 판 — [x, y, 모서리c, 변e] (블록 크기 = 2c+e, 늘리지 않고 1:1 타일)
@@ -773,16 +771,60 @@
     return S.fmt(money.value) + '원'
   }
 
-  // 동전 아이콘 + 금액 판 — 창 오른쪽 아래에 따로 붙는 작은 명판
+  // 새 동전 아이콘 — PNG 없이 16x16 픽셀맵으로 그린다.
+  //   황동 동전 + 안쪽 링 + ₩ 표식. money_won.png 는 상점 스크립트도 쓰므로
+  //   파일 자체는 그대로 두고, 이 화면에서는 더 이상 참조하지 않는다.
+  var COIN_MAP = [
+    '......dddd......',
+    '....ddlllldd....',
+    '...dlhhhhggbd...',
+    '..dlhhggggggbd..',
+    '.dlhggggggggbbd.',
+    '.dlgwwggggwwgbd.',
+    'dlhewweeeewwebd.',
+    'dlhggwggggwggbd.',
+    'dlheewewweweebd.',
+    'dlhggwgwwgwggbd.',
+    '.dlgggwwwwgggbd.',
+    '.dlgggwggwgggbd.',
+    '..dlggggggggbd..',
+    '...dlggggggbd...',
+    '....ddbbbbdd....',
+    '......dddd......'
+  ]
+  var COIN_PAL = {
+    d: (0xFF4A351D | 0), // 테두리
+    b: (0xFF7A5A2E | 0), // 그늘진 황동
+    e: (0xFFA67C37 | 0), // ₩ 가로줄
+    g: (0xFFC49A52 | 0), // 황동
+    l: (0xFFE3C078 | 0), // 밝은 황동
+    h: (0xFFFFF0B8 | 0), // 광택
+    w: (0xFF5B3A14 | 0)  // ₩ 표식
+  }
+
+  function drawCoinIcon(g, x, y) {
+    x = Math.round(x)
+    y = Math.round(y)
+    // 명판 위에 살짝 떠 보이도록 아래 그림자
+    fillCircle(g, x + 8, y + 15, 6, (0x38000000 | 0), 1)
+    for (var row = 0; row < COIN_MAP.length; row++) {
+      var line = COIN_MAP[row]
+      for (var col = 0; col < line.length; col++) {
+        var colr = COIN_PAL[line.charAt(col)]
+        if (colr !== undefined) fillRect(g, x + col, y + row, 1, 1, colr)
+      }
+    }
+  }
+
+  // 동전 아이콘 + 금액 판 — 생활 수첩 아래에 붙는 작은 명판
   //   right, y = 판의 오른쪽 위. 반환값 = 판 폭
-  var MONEY_W = 96
   var MONEY_H = 22
 
   function drawMoneyPlate(g, font, right, y, forceW) {
     var text = moneyText()
     var tw = font.width(text)
-    var icon = 18
-    var w = tw + icon + 22
+    var icon = 16
+    var w = tw + icon + 18
     if (forceW && forceW > w) w = forceW
     var h = MONEY_H
     var x = Math.round(right - w)
@@ -793,12 +835,57 @@
       boxBorder(g, x, y, w, h, TH.ink)
       boxBorder(g, x + 1, y + 1, w - 2, h - 2, TH.paperEdge)
     }
-    if (!txBlit(g, 'money', x + 6, y + 2, icon, icon, 0, 0, TEX_SIZE.money[0], TEX_SIZE.money[1])) {
-      fillCircle(g, x + 15, y + 11, 6, TH.brassMd, 1)
-      fillCircle(g, x + 15, y + 11, 4, TH.gold, 1)
-    }
-    drawStr(g, font, text, x + icon + 11, y + Math.round((h - 8) / 2), TH.ink, false)
+    drawCoinIcon(g, x + 5, y + 3)
+    drawStr(g, font, text, x + icon + 9, y + Math.round((h - 8) / 2), TH.ink, false)
     return w
+  }
+
+  // 인벤토리 금액 명판 — 제작칸 아래 빈 공간에 고정한다.
+  //   바닐라 좌표 기준 x 97..172, y 58..78 (75x20):
+  //   제작칸 아래 끝(y=54)과 메인 슬롯 위(y=84) 사이이며,
+  //   왼손 슬롯(x 77..95, y 62..80)과도 겹치지 않는다.
+  var INV_MONEY_X = 97
+  var INV_MONEY_Y = 58
+  var INV_MONEY_W = 75
+  var INV_MONEY_H = 20
+
+  function drawInventoryMoney(g, font, geo) {
+    var x = Math.round(geo.left + INV_MONEY_X)
+    var y = Math.round(geo.top + INV_MONEY_Y)
+    var w = INV_MONEY_W
+    var h = INV_MONEY_H
+    var text = moneyText()
+    var tw = Math.max(1, font.width(text))
+
+    fillRect(g, x + 2, y + 3, w, h, (0x45000000 | 0))
+    if (!txNineW(g, W.chip, x, y, w, h)) {
+      fillRect(g, x, y, w, h, TH.paperHi)
+      boxBorder(g, x, y, w, h, TH.brassDeep)
+      boxBorder(g, x + 1, y + 1, w - 2, h - 2, TH.paperEdge)
+      fillRect(g, x + 2, y + 2, w - 4, 1, (0xFFFFF8E8 | 0))
+    }
+    // 안쪽 황동선 + 모서리 리벳으로 작은 명판 느낌을 낸다
+    boxBorder(g, x + 2, y + 2, w - 4, h - 4, (0x70A67C37 | 0))
+    drawRivet(g, x + 4, y + 4, 1)
+    drawRivet(g, x + w - 5, y + 4, 1)
+    drawRivet(g, x + 4, y + h - 5, 1)
+    drawRivet(g, x + w - 5, y + h - 5, 1)
+
+    drawCoinIcon(g, x + 4, y + 2)
+    fillRect(g, x + 22, y + 4, 1, h - 8, (0x60A67C37 | 0))
+
+    // 큰 금액도 명판을 넘지 않게 글자만 비례 축소한다.
+    // 예: 987,654,321원도 오른쪽 정렬로 48px 안에 들어간다.
+    var maxTextW = 48
+    var scale = Math.min(1, maxTextW / tw)
+    var textX = x + w - 4 - tw * scale
+    var textY = y + (h - 8 * scale) / 2
+    if (scale >= 0.999) {
+      drawStr(g, font, text, textX, textY, TH.ink, false)
+    } else {
+      drawTextScaled(g, font, text, textX, textY, scale, TH.ink)
+    }
+    return { x: x, y: y, w: w, h: h, scale: scale }
   }
 
   // ══════════════════════════════════════════════
@@ -953,16 +1040,18 @@
     return function () { tapTab(id) }
   }
 
-  // 장신구 패널 — 오른쪽(자리가 없으면 아래/위)에 놓는다. 크기는 88x168 고정.
-  var JW = 88
-  var JH = 168
+  // 장신구 패널 — 오른쪽(자리가 없으면 아래/위)에 놓는다. 크기는 64x140 고정.
+  //   판은 텍스처 스프라이트(REG.jewel 88x168)를 줄이면 홈이 왜곡되므로
+  //   코드로 그린다 (drawPanel + drawSlotWell). 프레임과의 간격은 3px.
+  var JW = 64
+  var JH = 140
   var JCOLS = 2
   var JROWS = 4
-  var JCELL = 26
+  var JCELL = 22
   var JCELLS = 8
 
   function jewelLayout(f, geo, dockRight) {
-    var x = f.x + f.w + 6
+    var x = f.x + f.w + 3
     var y = f.y + Math.round((f.h - JH) / 2)
     if (y < 2) y = 2
     if (y + JH > geo.sh - 2) y = geo.sh - 2 - JH
@@ -970,19 +1059,19 @@
       return { x: x, y: y, w: JW, h: JH, visible: true, side: 'right' }
     }
     // 아래
-    if (f.y + f.h + 6 + JH <= geo.sh - 2) {
-      return { x: Math.max(2, Math.min(f.x + Math.round((f.w - JW) / 2), geo.sw - 2 - JW)), y: f.y + f.h + 6, w: JW, h: JH, visible: true, side: 'below' }
+    if (f.y + f.h + 4 + JH <= geo.sh - 2) {
+      return { x: Math.max(2, Math.min(f.x + Math.round((f.w - JW) / 2), geo.sw - 2 - JW)), y: f.y + f.h + 4, w: JW, h: JH, visible: true, side: 'below' }
     }
     // 위
-    if (f.y - 6 - JH >= 2) {
-      return { x: Math.max(2, Math.min(f.x + Math.round((f.w - JW) / 2), geo.sw - 2 - JW)), y: f.y - 6 - JH, w: JW, h: JH, visible: true, side: 'above' }
+    if (f.y - 4 - JH >= 2) {
+      return { x: Math.max(2, Math.min(f.x + Math.round((f.w - JW) / 2), geo.sw - 2 - JW)), y: f.y - 4 - JH, w: JW, h: JH, visible: true, side: 'above' }
     }
     return { x: 0, y: 0, w: JW, h: JH, visible: false, side: 'none' }
   }
 
   // 칸 위치 (텍스처에 파인 홈과 같은 좌표)
-  function jewelCellX(jl, col) { return jl.x + 12 + col * 38 }
-  function jewelCellY(jl, row) { return jl.y + 34 + row * 30 }
+  function jewelCellX(jl, col) { return jl.x + 8 + col * 28 }
+  function jewelCellY(jl, row) { return jl.y + 28 + row * 24 }
 
   // ── 패널에 그릴 칸 목록 ─────────────────────────────────────────────
   //   실제 Curios 슬롯을 순서대로 담는다. 슬롯을 못 읽으면(모드 없음) 빈 칸 6개를 보여 준다.
@@ -1045,20 +1134,19 @@
 
   function drawJewelPanel(g, font, jl, mx, my, areas) {
     if (!jl || !jl.visible) return
-    // 판 (제목 띠 · 8개 홈이 텍스처에 들어 있다)
-    if (!txSprite(g, 'frame', REG.jewel, jl.x, jl.y, jl.w, jl.h)) {
-      drawPanel(g, jl.x, jl.y, jl.w, jl.h, 'leather')
-      var r0
-      var c0
-      for (r0 = 0; r0 < JROWS; r0++) {
-        for (c0 = 0; c0 < JCOLS; c0++) {
-          drawSlotWell(g, jewelCellX(jl, c0), jewelCellY(jl, r0), JCELL, JCELL, 'normal')
-        }
+    // 판 — 코드로 그린다 (작아진 크기에 맞춰 홈 위치가 정확히 맞는다)
+    drawPanel(g, jl.x, jl.y, jl.w, jl.h, 'leather')
+    var r0
+    var c0
+    for (r0 = 0; r0 < JROWS; r0++) {
+      for (c0 = 0; c0 < JCOLS; c0++) {
+        drawSlotWell(g, jewelCellX(jl, c0), jewelCellY(jl, r0), JCELL, JCELL, 'normal')
       }
     }
-    // 제목 띠 — 톱니 + 이름
-    txIcon(g, 'gear', jl.x + 8, jl.y + 7, 16)
-    drawStr(g, font, '장신구', jl.x + 30, jl.y + 11, TH.ink, false)
+    // 제목 띠 — 톱니 + 이름 + 구분선
+    txIcon(g, 'gear', jl.x + 6, jl.y + 5, 16)
+    drawStr(g, font, '장신구', jl.x + 26, jl.y + 9, TH.ink, false)
+    fillRect(g, jl.x + 6, jl.y + 24, jl.w - 12, 1, (0x50000000 | 0))
 
     var list = curioCellList()
     var held = carriedStack()
@@ -1072,9 +1160,9 @@
       var item = list[i]
       var has = !!item.stack
       if (has) {
-        drawStackAt(g, item.stack, sx + 5, sy + 5)
+        drawStackAt(g, item.stack, sx + 3, sy + 3)
       } else {
-        txIcon(g, curioGlyph(item.type), sx + 5, sy + 5, 16)
+        txIcon(g, curioGlyph(item.type), sx + 3, sy + 3, 16)
       }
       // 커서에 맞는 장신구를 들었으면 그 칸이 은은하게 빛난다
       if (!item.locked && curioAccepts(item.type, held)) {
@@ -1107,8 +1195,8 @@
       if (CUR.slots[i].stack) equipped++
     }
     var foot = total > 0 ? (equipped + ' / ' + total) : '장신구 없음'
-    drawStr(g, font, fitText(font, foot, JW - 36), jl.x + 10, jl.y + JH - 15, TH.creamDim, false)
-    txIcon(g, 'arrow', jl.x + JW - 24, jl.y + JH - 20, 16)
+    drawStr(g, font, fitText(font, foot, JW - 32), jl.x + 8, jl.y + JH - 14, TH.creamDim, false)
+    txIcon(g, 'arrow', jl.x + JW - 22, jl.y + JH - 19, 16)
   }
 
   // 툴팁용 — 마우스가 올라간 장신구 칸
@@ -1132,9 +1220,9 @@
     { id: 'party', label: '파티', glyph: 'party' }
   ]
   var TAB_W = 56
-  var TAB_H = 46
-  var TAB_STEP = 48
-  // 탭 줄 실제 높이 — 마지막 탭 아래 간격 2px 은 빼고 4*48+46 = 238
+  var TAB_H = 42
+  var TAB_STEP = 44
+  // 탭 줄 실제 높이 — 마지막 탭 아래 간격 2px 은 빼고 4*44+42 = 218
   var TAB_STRIP_H = (TABS.length - 1) * TAB_STEP + TAB_H
 
   function drawSideTab(g, font, x, y, tab, sel, hov, dir) {
@@ -1148,7 +1236,7 @@
       // 호버 — 60x48 판을 1:1 로 찍어 왼쪽으로 4px 튀어나온다 (늘리지 않으므로 선명하다)
       reg = W.tab_hover
       dw = W.tab_hover[2]
-      dh = W.tab_hover[3]
+      dh = TAB_H + 2
       dy = y - 1
       if (dir !== 'right') dx = x - (dw - TAB_W)
       // 바깥으로 번지는 옅은 골드빛
@@ -1159,15 +1247,15 @@
       fillRect(g, x, y, TAB_W, TAB_H, sel ? TH.brassMd : (lit ? TH.woodHi : TH.wood))
       boxBorder(g, x, y, TAB_W, TAB_H, TH.ink)
       boxBorder(g, x + 1, y + 1, TAB_W - 2, TAB_H - 2, sel ? TH.brassHi : TH.brassDk)
-      drawSlotWell(g, x + 16, y + 5, 24, 24, 'normal')
+      drawSlotWell(g, x + 16, y + 4, 24, 24, 'normal')
     }
     if (lit) boxBorder(g, dx, dy, dw, dh, TH.brassHi)
     // 아이콘 (탭 텍스처의 홈 24x24 안 16x16)
-    txIcon(g, tab.glyph, lit ? dx + 24 : x + 20, lit ? dy + 10 : y + 9, 16)
+    txIcon(g, tab.glyph, lit ? dx + 24 : x + 20, lit ? dy + 8 : y + 7, 16)
     // 이름 — 홈 아래, 탭 폭 안에서 축약해 겹치지 않게
     drawCenterStr(g, font, fitText(font, tab.label, TAB_W - 8),
       lit ? dx + Math.round(dw / 2) : x + Math.round(TAB_W / 2),
-      lit ? dy + 35 : y + 34, sel ? TH.ink : (lit ? TH.inkGold : TH.creamDim), false)
+      lit ? dy + 31 : y + 30, sel ? TH.ink : (lit ? TH.inkGold : TH.creamDim), false)
     // 선택된 탭 — 왼쪽에 골드 띠
     if (sel) {
       fillRect(g, x + 1, y + 10, 2, TAB_H - 20, TH.brassHi)
@@ -1428,12 +1516,12 @@
 
   // ══════════════════════════════════════════════
   // 인벤토리 확장 창 — 바닐라 176x166 슬롯은 1px 도 가리지 않고 바깥 4면만
-  //   좌우 +18 · 위 +46 · 아래 +26 → 창 212 x 238.
-  //   높이를 왼쪽 탭 줄(TAB_STRIP_H=238)과 똑같이 맞춰 위/아래 끝이 탭 줄과
-  //   정확히 정렬된다. 늘어난 20px 은 위/아래 여백에 10px 씩 나눠 넣었다.
-  var INV_SIDE = 18
-  var INV_TOP = 46
-  var INV_BOT = 26
+  //   좌우 +6 · 위 +38 · 아래 +14 → 창 188 x 218. 겉벽을 얇게 줄여
+  //   바닐라 판이 창 대부분을 차지하게 했다 (폭 비율 83% → 94%).
+  //   높이는 왼쪽 탭 줄(TAB_STRIP_H=218)과 똑같이 맞춰 위/아래 끝이 정렬된다.
+  var INV_SIDE = 6
+  var INV_TOP = 38
+  var INV_BOT = 14
 
   function invFrameGeom(geo) {
     var h = geo.h + INV_TOP + INV_BOT
@@ -1441,9 +1529,8 @@
     if (geo.sh > 0) {
       // 작은 화면 — 프레임이 화면(위아래 2px 여백)을 넘지 않게 높이를 줄이고
       //   위치를 화면 안으로 당긴다. 바닐라 패널은 그대로 두고 위/아래 띠
-      //   두께(topPad/botPad)만 줄어든다. 예) 427x240 → h=236, y=2,
-      //   topPad=35(머리띠 내용물 32px 은 들어간다), botPad=35.
-      //   탭 줄(238)은 프레임보다 2px 길어 아래 끝이 화면 끝에 닿는다.
+      //   두께(topPad/botPad)만 줄어든다. 예) 427x240 → h=218, y=2,
+      //   topPad=35(머리띠 내용물 32px 은 들어간다), botPad=17.
       var maxH = geo.sh - 4
       if (h > maxH) h = Math.max(geo.h + 52, maxH)
       if (y < 2) y = 2
@@ -1499,7 +1586,7 @@
     var total = barInfo ? (Number(barInfo.total) || 0) : 0
     var maxLv = S.SKILLS.length * S.MAX_LEVEL
     var pct = maxLv > 0 ? Math.round(total * 100 / maxLv) : 0
-    // 머리띠가 46px 로 늘어난 만큼 내용물(원래 36px 기준)을 세로 가운데로 내린다.
+    // 머리띠 내용물(36px 기준)을 띠 세로 가운데로 맞춘다.
     //   작은 화면에서 topPad 가 줄면 내리는 양도 같이 줄어든다.
     var hy = Math.max(0, Math.round((f.topPad - 36) / 2))
     // ① 이름은 '프로필 >' 앞까지만 — 길면 fitText 로 줄여 겹치지 않게
@@ -1528,7 +1615,6 @@
     return { x: Math.max(2, geo.sw - TAB_W - 2), right: true }
   }
 
-  // 보유 금액 자리 — 창의 오른쪽 아래. 장신구 판이 오른쪽에 있으면 그 판의 오른쪽 끝에 맞춘다
   // 탭 세로 위치 — 그리기와 클릭이 같은 값을 쓴다.
   //   프레임 높이와 탭 줄 높이가 같으므로 탭 줄 위 끝 = 프레임 위 끝.
   //   화면이 탭 줄보다 짧으면(높이 240 미만) 위 여백 2px 에 붙이고
@@ -1537,14 +1623,6 @@
     var dy = f.y
     if (geo.sh > 0 && dy + TAB_STRIP_H > geo.sh - 2) dy = Math.max(2, geo.sh - 2 - TAB_STRIP_H)
     return dy
-  }
-
-  function moneyAnchor(f, geo, jl) {
-    var right = f.x + f.w
-    if (jl && jl.visible && jl.side === 'right') right = jl.x + jl.w
-    var y = f.y + f.h + 4
-    if (y + MONEY_H > geo.sh - 2) y = Math.max(2, geo.sh - 2 - MONEY_H)
-    return { right: right, y: y }
   }
 
   function drawInventoryOverlay(g, scr, mx, my, areas) {
@@ -1559,6 +1637,9 @@
     var dock = invDockX(f, geo)
     var dy = invDockY(f, geo)
     drawTabStrip(g, font, dock.x, dy, 'character', mx, my, areas, dock.right ? 'right' : 'left')
+
+    // 보유 금액 — 제작칸 아래 명판 (툴팁보다 먼저 그려 툴팁이 위에 온다)
+    drawInventoryMoney(g, font, geo)
 
     var jl = null
     if (!isCuriosScreen(scr)) {
@@ -1588,9 +1669,6 @@
       }
     }
 
-    // 보유 금액 — 오른쪽 아래에 따로
-    var ma = moneyAnchor(f, geo, jl)
-    drawMoneyPlate(g, font, ma.right, ma.y)
   }
 
   function openProfile() {
@@ -2198,7 +2276,7 @@
           drawStr(g, font, fitText(font, statusMsg, 340), px + 22, py + BOOK_H - 15, TH.inkGold, false)
         }
 
-        // 보유 금액 — 책(창) 바깥 오른쪽 아래. 인벤토리 화면과 같은 자리, 같은 4px 여백
+        // 보유 금액 — 책(창) 바깥 오른쪽 아래. 인벤토리와 같은 동전 아이콘을 쓴다
         //   화면이 작아 축소 배율(k<1)이 걸려도 화면 밖으로 나가지 않게 클램프한다
         var mRight = px + BOOK_W
         var mY = py + BOOK_H + 4
