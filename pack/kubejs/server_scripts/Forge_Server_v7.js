@@ -30,9 +30,9 @@
 //     (클라이언트가 보낸 슬롯 키·각인 id 를 그대로 믿지 않고 실제 아이템을 읽어 확인)
 //  3) 강화·각인 효과를 실제 게임 이벤트에 연결
 //     · 공격력/방어력/채굴속도/이동속도/최대체력 → 플레이어 속성(AttributeModifier)
-//     · 흡혈·보스 추가피해·출혈·번개 → EntityEvents.hurt
+//     · 흡혈·보스 추가피해·출혈·번개 → EntityEvents.beforeHurt
 //     · 3×3 채굴·자동 제련·자동 재파종·자석 흡입 → BlockEvents.broken / PlayerEvents.tick
-//     · 낙하 피해 경감 → EntityEvents.hurt (fall)
+//     · 낙하 피해 경감 → EntityEvents.beforeHurt (fall)
 //  4) /강화  /강화 관리(무료·지급·초기화)  /각인  명령어
 //  5) 재료 조합법 (강화석·마력 결정·보호 촉매)
 //
@@ -1616,22 +1616,36 @@
   // ══════════════════════════════════════════════════════════════
   var THUNDER_AT = {}
 
+  // 1.21.1 EntityEvents.beforeHurt 의 이벤트 객체(BeforeLivingEntityHurtKubeEvent)는
+  //   getDamage()/setDamage(float) 를 쓴다. (getAmount/setAmount 는 없는 이름)
   function damageOf(event) {
     var v = NaN
-    try { v = Number(event.damage) } catch (e) {}
-    if (!isNaN(v)) return v
-    try { v = Number(event.getAmount()) } catch (e2) {}
-    if (!isNaN(v)) return v
-    try { v = Number(event.amount) } catch (e3) {}
+    try { v = Number(event.getDamage()) } catch (e) { v = NaN }
+    if (isNaN(v)) { try { v = Number(event.damage) } catch (e2) { v = NaN } }
+    if (isNaN(v)) { try { v = Number(event.getAmount()) } catch (e3) { v = NaN } }
+    if (isNaN(v)) { try { v = Number(event.amount) } catch (e4) { v = NaN } }
     return isNaN(v) ? 0 : v
   }
 
   function setDamage(event, value) {
     var v = Number(value)
-    try { event.damage = v } catch (e) {}
-    try { if (typeof event.setAmount === 'function') { event.setAmount(v); return true } } catch (e2) {}
-    try { event.amount = v; return true } catch (e3) {}
+    try { if (typeof event.setDamage === 'function') { event.setDamage(v); return true } } catch (e) {}
+    try { event.damage = v; return true } catch (e2) {}
+    try { if (typeof event.setAmount === 'function') { event.setAmount(v); return true } } catch (e3) {}
+    try { event.amount = v; return true } catch (e4) {}
     return false
+  }
+
+  // 때린 주체 찾기 — 1.21.1 의 source 는 DamageSource 원본이라
+  //   getEntity()(때린 주체) → getDirectEntity()(화살·폭발 등 실제 원인) 순서로 본다.
+  //   예전 KubeJS 래퍼의 source.actual 프로퍼티는 1.21.1 에 없다.
+  function attackerOf(source) {
+    if (!source) return null
+    var e = null
+    try { e = source.getEntity() } catch (e1) { e = null }
+    if (e) return e
+    try { e = source.getDirectEntity() } catch (e2) { e = null }
+    return e || null
   }
 
   function msgIdOf(source) {
@@ -1659,13 +1673,15 @@
     return false
   }
 
-  EntityEvents.hurt(event => safe('hurt', () => {
-    var target = event.entity
+  EntityEvents.beforeHurt(event => safe('hurt', () => {
+    var target = null
+    try { target = event.entity } catch (er0) { target = null }
+    if (!target) { try { target = event.getEntity() } catch (er1) { target = null } }
     if (!target) return
     var source = null
-    try { source = event.source } catch (e) {}
-    var attacker = null
-    try { attacker = source ? source.actual : null } catch (e2) { attacker = null }
+    try { source = event.source } catch (er2) { source = null }
+    if (!source) { try { source = event.getSource() } catch (er3) { source = null } }
+    var attacker = attackerOf(source)
     var dmg = damageOf(event)
 
     // ── 맞는 쪽이 플레이어: 낙하 피해 경감 ─────────────────────
@@ -1923,8 +1939,10 @@
 
   // 몬스터 처치 시 경험치 보너스
   EntityEvents.death(event => safe('death', () => {
-    var killer = null
-    try { killer = event.source.actual } catch (e) {}
+    var source = null
+    try { source = event.source } catch (er0) { source = null }
+    if (!source) { try { source = event.getSource() } catch (er1) { source = null } }
+    var killer = attackerOf(source)
     if (!killer) return
     var isPlayer = false
     try { isPlayer = killer.isPlayer() } catch (e2) { isPlayer = false }

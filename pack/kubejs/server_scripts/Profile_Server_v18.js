@@ -1232,7 +1232,12 @@
       }
     }
 
-    var killer = event.source.actual
+    // 1.21.1 의 source 는 DamageSource 원본 — source.actual 대신 getEntity()/getDirectEntity()
+    var killer = null
+    try { killer = event.source.getEntity() } catch (e0) { killer = null }
+    var direct = null
+    if (!killer) { try { direct = event.source.getDirectEntity() } catch (e1) { direct = null } }
+    if (!killer && direct) killer = direct
     if (!killer || !killer.isPlayer() || !isCountable(killer)) return
 
     var kNbt = killer.persistentData
