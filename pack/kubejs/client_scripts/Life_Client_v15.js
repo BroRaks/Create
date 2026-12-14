@@ -8,13 +8,13 @@
 //     9조각 노이즈는 타일 주기로 반복돼 이음새가 드러나지 않는다.
 //   · TH 팔레트를 양피지 의미로 재매핑 — 글자(ink 계열)는 진한 갈색, 배경(paper/wood 계열)은
 //     크림/베이지, 강조(brass 계열)는 절제된 골드/갈색으로.
-//   · JEI 접기 단추는 JEI 검색창 왼쪽 바로 옆(검색창과 같은 높이)에 둔다 —
-//     렌치 버튼 옆에 두면 검색창 오른쪽 끝을 덮었다.
+//   · JEI 켜고 끄기는 별도 스크립트 JeiToggle_Client_v1.js 가 맡는다
+//     (월드 입장 시 기본 숨김 + [검색] 버튼). 이 파일에는 JEI 단추가 없다.
 //   · 가운데 바닐라 인벤토리 패널도 양피지로 교체 — 텍스처 오버라이드
 //     assets/minecraft/textures/gui/container/inventory.png (슬롯 좌표는 바닐라와 동일).
 //     밝은 패널이라 바닐라 라벨('제작'/'인벤토리')은 그대로 읽힌다.
 //   · 레이아웃 확대 — 탭 56x46(간격 2), 프레임 좌우 +18·위 +36·아래 +16,
-//     장신구 패널 88x168(셀 26), 금액 판 높이 22, JEI 칩 높이 14.
+//     장신구 패널 88x168(셀 26), 금액 판 높이 22.
 //     아틀라스에서 탭/장신구 스프라이트 위치가 바뀌었다 (W.tab_*, REG.jewel).
 //   · 그 외 동작은 v14 와 같다.
 //
@@ -33,7 +33,7 @@
 //       손에 아이템을 들고 누르면 그 칸에 장착, 빈 손으로 누르면 회수. 낄 수 없는 칸이면 안내.
 //       커서에 장신구를 들면 낄 수 있는 칸이 은은하게 빛난다.
 //   · 보유 금액: 서버가 -1(모름)을 보내도 마지막으로 확인된 금액은 그대로 둔다 (깜빡임 방지)
-//   · 오른쪽 JEI 재료 목록: 창 아래 'JEI 접기/열기' 단추로 접었다 편다 (mezz.jei Internal#getClientToggleState)
+//   · 오른쪽 JEI 재료 목록 접기/펴기는 별도 스크립트 JeiToggle_Client_v1.js 담당
 //   · 사이드 탭: 호버 텍스처가 256px 밖으로 잘려 세로 줄무늬가 보이던 것 수정 + 호버 확대 효과
 //
 // v12 — 선명한 픽셀 베벨 스팀펑크 (참고 사진의 1px 베벨 · 정돈된 배치 · 16x16 픽셀 아이콘)
@@ -802,112 +802,6 @@
   }
 
   // ══════════════════════════════════════════════
-  // JEI 재료 목록 접기/열기
-  //   JEI 19.x 는 mezz.jei.common.Internal#getClientToggleState() 의
-  //   IClientToggleState#setOverlayEnabled / toggleOverlayEnabled / isOverlayEnabled 를 공개한다.
-  //   (JEI 기본 단축키 'Show/Hide JEI Overlays' 와 같은 동작)
-  // ══════════════════════════════════════════════
-  var JEI = { tried: false, internal: null }
-
-  function jeiInternal() {
-    if (!JEI.tried) {
-      JEI.tried = true
-      try { JEI.internal = Java.loadClass('mezz.jei.common.Internal') } catch (e) { JEI.internal = null }
-    }
-    return JEI.internal
-  }
-
-  function jeiToggleState() {
-    var cls = jeiInternal()
-    if (!cls) return null
-    try { return cls.getClientToggleState() } catch (e) {}
-    return null
-  }
-
-  function jeiOverlayOn() {
-    var st = jeiToggleState()
-    if (!st) return false
-    try { return Boolean(st.isOverlayEnabled()) } catch (e) {}
-    return false
-  }
-
-  function jeiToggle() {
-    var st = jeiToggleState()
-    if (!st) {
-      chat('[JEI] JEI 모드를 찾지 못했습니다.')
-      return false
-    }
-    var on = false
-    try {
-      st.toggleOverlayEnabled()
-      on = Boolean(st.isOverlayEnabled())
-    } catch (e) {
-      chat('[JEI] 재료 목록을 접지 못했습니다: ' + e)
-      return false
-    }
-    try { mc.gui.setOverlayMessage(Text.of(on ? 'JEI 재료 목록 펼침' : 'JEI 재료 목록 접음'), false) } catch (e2) {}
-    return true
-  }
-
-  var jeiChipClick = function () { jeiToggle() }
-
-  // JEI 검색창 왼쪽 바로 옆에 뜨는 작은 단추의 자리 — 그리기와 클릭이 같은 값을 쓴다
-  //   · JEI 19.x IngredientListOverlayLayout 기준(표준 배치, 검색창 중앙 정렬 아님):
-  //     표시 영역은 인벤토리 오른쪽 끝(guiRight)부터 화면 끝까지, 검색창+설정 버튼 영역은
-  //     그 영역을 6px(BORDER_MARGIN) 안쪽으로 줄인 뒤 아래쪽 20px(SEARCH_HEIGHT).
-  //     그래서 검색창 왼쪽 끝 = guiRight + 6, 검색창 y = 화면높이 - 26, 높이 20.
-  //     (재료 목록 너비에 맞추는 배치에서도 검색창 왼쪽 끝은 guiRight + 6 보다 오른쪽이라
-  //      칩이 검색창을 덮지 않는다.)
-  //   · guiRight = 바닐라 패널 오른쪽 끝 = 프레임 오른쪽 끝 - INV_SIDE.
-  //   · 칩은 검색창 왼쪽 4px 옆에, 검색창 세로 중심에 맞춰 붙는다.
-  //     JEI 를 접어 검색창이 없어도 자리는 그대로다.
-  //   · sw/sh 는 화면 크기(GUI 좌표). 없으면 창 오른쪽 아래로 물러난다.
-  function jeiChipRect(font, f, sw, sh) {
-    if (!jeiInternal()) return null
-    var on = jeiOverlayOn()
-    var w = font.width(on ? 'JEI 접기' : 'JEI 열기') + 18
-    var h = 14
-    var W = Number(sw) || 0
-    var H = Number(sh) || 0
-    var x
-    var y
-    if (W > 0 && H > 0) {
-      var searchLeft = f.x + f.w - INV_SIDE + 6
-      x = Math.round(searchLeft - 4 - w)
-      y = Math.round(H - 26 + (20 - h) / 2)
-      // 좁은 화면에서 칩이 프레임(인벤토리 패널) 위로 올라타면 검색창 높이 안에서
-      // 아래로 내려 프레임 아래쪽에 붙인다. 그래도 겹치면 최소 여백 2px만 지킨다.
-      if (y < f.y + f.h && x + w > f.x && x < f.x + f.w) {
-        y = Math.min(H - h - 2, f.y + f.h + 2)
-      }
-      if (x < 2) x = 2
-      if (y < 2) y = 2
-      if (y + h > H - 2) y = Math.max(2, H - 2 - h)
-    } else {
-      x = Math.round(f.x + f.w - INV_SIDE - 2 - w)
-      y = Math.round(f.y + f.h - INV_BOT + 1)
-    }
-    return {
-      w: w,
-      h: h,
-      x: x,
-      y: y,
-      on: on
-    }
-  }
-
-  // JEI 검색창 왼쪽 옆에 뜨는 작은 단추 — JEI 가 없으면 그리지 않는다
-  function drawJeiChip(g, font, f, mx, my, areas, sw, sh) {
-    var rc = jeiChipRect(font, f, sw, sh)
-    if (!rc) return
-    var label = rc.on ? 'JEI 접기' : 'JEI 열기'
-    var hov = hit(mx, my, rc.x, rc.y, rc.w, rc.h)
-    drawChip(g, font, rc.x, rc.y, rc.w, rc.h, label, rc.on ? 'brass' : 'dark', null)
-    if (hov) boxBorder(g, rc.x - 1, rc.y - 1, rc.w + 2, rc.h + 2, TH.brassHi)
-    if (areas) areas.push({ x: rc.x, y: rc.y, w: rc.w, h: rc.h, fn: jeiChipClick })
-  }
-
-  // ══════════════════════════════════════════════
   // 장신구 (Curios) — 모드가 없어도 안전하게
   //   · CuriosApi.getCuriosInventory(player) → LazyOptional<ICuriosItemHandler>
   //   · handler.getCurios() → Map<슬롯이름, ICurioStacksHandler>
@@ -1637,8 +1531,6 @@
 
     // 밝은 양피지 패널이라 바닐라 라벨('제작'/'인벤토리')은 그대로 읽힌다.
 
-    drawJeiChip(g, font, f, mx, my, areas, geo.sw, geo.sh)
-
     var dock = invDockX(f, geo)
     var dy = invDockY(f, geo)
     drawTabStrip(g, font, dock.x, dy, 'character', mx, my, areas, dock.right ? 'right' : 'left')
@@ -1724,8 +1616,6 @@
         }
       }
     }
-    var chip = jeiChipRect(mc.font, f, geo.sw, geo.sh)
-    if (chip) out.push({ x: chip.x, y: chip.y, w: chip.w, h: chip.h, fn: jeiChipClick })
     return out
   }
 
