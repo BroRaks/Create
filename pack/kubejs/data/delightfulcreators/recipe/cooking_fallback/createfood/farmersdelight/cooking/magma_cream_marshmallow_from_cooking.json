@@ -1,0 +1,13 @@
+{
+  "type": "create:deploying",
+  "ingredients": [
+    { "item": "createfood:magma_cream_marshmallow" },
+    { "item": "minecraft:sugar" }
+  ],
+  "results": [
+    { "id": "createfood:magma_cream_marshmallow" }
+  ],
+  "neoforge:conditions": [
+    { "type": "neoforge:false" }
+  ]
+}

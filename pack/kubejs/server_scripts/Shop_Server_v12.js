@@ -558,14 +558,14 @@
     ['minecraft:gold_nugget', 1, 3, 0, 'mineral', 'common'],
     ['minecraft:netherite_scrap', 1, 200, 0, 'mineral', 'rare'],
     ['minecraft:netherite_ingot', 1, 800, 0, 'mineral', 'epic'],
-    ['minecraft:oak_log', 1, 3, 13, 'block', 'common']  // v19: 기계톱 판자 6개 차익 차단,
-    ['minecraft:spruce_log', 1, 3, 13, 'block', 'common']  // v19: 기계톱 판자 6개 차익 차단,
-    ['minecraft:birch_log', 1, 3, 13, 'block', 'common']  // v19: 기계톱 판자 6개 차익 차단,
-    ['minecraft:jungle_log', 1, 4, 13, 'block', 'common']  // v19: 기계톱 판자 6개 차익 차단,
-    ['minecraft:acacia_log', 1, 4, 13, 'block', 'common']  // v19: 기계톱 판자 6개 차익 차단,
-    ['minecraft:dark_oak_log', 1, 5, 19, 'block', 'common']  // v19: 기계톱 판자 6개 차익 차단,
-    ['minecraft:cherry_log', 1, 5, 19, 'block', 'common']  // v19: 기계톱 판자 6개 차익 차단,
-    ['minecraft:mangrove_log', 1, 5, 19, 'block', 'common']  // v19: 기계톱 판자 6개 차익 차단,
+    ['minecraft:oak_log', 1, 3, 13, 'block', 'common'],  // v19: 기계톱 판자 6개 차익 차단,
+    ['minecraft:spruce_log', 1, 3, 13, 'block', 'common'],  // v19: 기계톱 판자 6개 차익 차단,
+    ['minecraft:birch_log', 1, 3, 13, 'block', 'common'],  // v19: 기계톱 판자 6개 차익 차단,
+    ['minecraft:jungle_log', 1, 4, 13, 'block', 'common'],  // v19: 기계톱 판자 6개 차익 차단,
+    ['minecraft:acacia_log', 1, 4, 13, 'block', 'common'],  // v19: 기계톱 판자 6개 차익 차단,
+    ['minecraft:dark_oak_log', 1, 5, 19, 'block', 'common'],  // v19: 기계톱 판자 6개 차익 차단,
+    ['minecraft:cherry_log', 1, 5, 19, 'block', 'common'],  // v19: 기계톱 판자 6개 차익 차단,
+    ['minecraft:mangrove_log', 1, 5, 19, 'block', 'common'],  // v19: 기계톱 판자 6개 차익 차단,
     // ── 가공품 · 요리 (12종) ──
     //   v16: 빵 매입가 30 → 16 이었으나, v17 에서 밀이 판매 전용이 되어 가공이득이 사라져 30 으로 복구(구매가 60 그대로).
     //   v17: 구운 고기·생선 7종(cooked_*)은 상점에서 완전히 뺐습니다.

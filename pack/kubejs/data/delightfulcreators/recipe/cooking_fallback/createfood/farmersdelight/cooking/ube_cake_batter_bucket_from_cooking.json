@@ -1,0 +1,13 @@
+{
+  "type": "create:deploying",
+  "ingredients": [
+    { "item": "createfood:ube_cake_batter_bucket" },
+    { "item": "minecraft:sugar" }
+  ],
+  "results": [
+    { "id": "createfood:ube_cake_batter_bucket" }
+  ],
+  "neoforge:conditions": [
+    { "type": "neoforge:false" }
+  ]
+}
