@@ -1567,7 +1567,7 @@
       : ('마력 결정 ' + st.crystalNeed + ' + 경험치 ' + st.xpNeed + 'Lv')
     drawRightStr(g, font, costTxt, r.x + r.w - 6, r.y + 5, st.freeMode ? T.gold : T.txtFaint, true)
     if (r.h >= 46) {
-      // 찬 칸을 고르면 바꾸는 방법을 여기서 알려 줘다 (교체 각인 없음)
+      // 찬 칸을 고르면 바꾸는 방법을 아래 줄에 알려 준다 (교체 각인 없음)
       var foot = '1 ~ ' + Math.max(1, S.gradeMaxLv(gid)) + '레벨 · 장비 종류에 맞는 마법부여'
       if (sel && sel.slots && st.selSlot >= 0 && sel.slots[st.selSlot]) {
         foot = '이 칸은 [칸 비우기] ' + (st.freeMode ? '무료' : (fmtMoney(st.clearNeed) + '원')) + ' 후 다시 각인할 수 있습니다'
