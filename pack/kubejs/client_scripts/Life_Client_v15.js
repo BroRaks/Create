@@ -14,7 +14,7 @@
 //     assets/minecraft/textures/gui/container/inventory.png (슬롯 좌표는 바닐라와 동일).
 //     밝은 패널이라 바닐라 라벨('제작'/'인벤토리')은 그대로 읽힌다.
 //   · 레이아웃 확대 — 탭 56x46(간격 2), 프레임 좌우 +18·위 +36·아래 +16,
-//     장신구 패널 64x140(셀 22), 금액은 제작칸 아래 75x20 명판 + 코드 픽셀 동전.
+//     장신구 패널 64x140(셀 22), 금액은 제작칸 아래 75x20 명판 + 코드 픽셀 동전(그림자 없음).
 //     아틀라스에서 탭/장신구 스프라이트 위치가 바뀌었다 (W.tab_*, REG.jewel).
 //   · 그 외 동작은 v14 와 같다.
 //   · 해금 특전 줄은 Shared 의 perkBadge 를 쓴다 — 농사는 'Lv.10 우클릭 수확·재식재',
@@ -804,11 +804,13 @@
     w: (0xFF5B3A14 | 0)  // ₩ 표식
   }
 
-  function drawCoinIcon(g, x, y) {
+  //   shadow 를 false 로 주면 동전 아래 그림자를 그리지 않는다
+  //   (인벤토리 금액 명판 — 명판 아래로 회색 그림자가 삐져나와서 뺐다).
+  function drawCoinIcon(g, x, y, shadow) {
     x = Math.round(x)
     y = Math.round(y)
     // 명판 위에 살짝 떠 보이도록 아래 그림자
-    fillCircle(g, x + 8, y + 15, 6, (0x38000000 | 0), 1)
+    if (shadow !== false) fillCircle(g, x + 8, y + 15, 6, (0x38000000 | 0), 1)
     for (var row = 0; row < COIN_MAP.length; row++) {
       var line = COIN_MAP[row]
       for (var col = 0; col < line.length; col++) {
@@ -859,7 +861,7 @@
     var text = moneyText()
     var tw = Math.max(1, font.width(text))
 
-    fillRect(g, x + 2, y + 3, w, h, (0x45000000 | 0))
+    // 그림자를 깔지 않는다 — 명판 아래·오른쪽으로 삐져나온 반투명 회색 그림자 제거(요청)
     if (!txNineW(g, W.chip, x, y, w, h)) {
       fillRect(g, x, y, w, h, TH.paperHi)
       boxBorder(g, x, y, w, h, TH.brassDeep)
@@ -873,7 +875,7 @@
     drawRivet(g, x + 4, y + h - 5, 1)
     drawRivet(g, x + w - 5, y + h - 5, 1)
 
-    drawCoinIcon(g, x + 4, y + 2)
+    drawCoinIcon(g, x + 4, y + 2, false)
     fillRect(g, x + 22, y + 4, 1, h - 8, (0x60A67C37 | 0))
 
     // 큰 금액도 명판을 넘지 않게 글자만 비례 축소한다.

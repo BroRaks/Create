@@ -9,13 +9,14 @@
 //    JEI 19.76 에는 구성 버튼을 끄는 공식 설정이 없어서(ClientConfig 확인),
 //    높이 20 버튼이 렌치 버튼(20x20, 오른쪽/아래 6px 여백)을 완전히 덮고
 //    클릭도 먼저 가로채 취소한다. JEI 가 켜져 검색창이 떠도 렌치는 안 보인다.
-//  · 재료 목록 열 수는 최대 6열로 제한한다. 기본값 9열이면 오른쪽 정렬
-//    목록이 인벤토리 오른쪽 장신구 패널(88px)까지 덮는다. 공식 설정 키는
-//    config/jei/jei-client.ini [ingredientList] maxColumns(기본 9, 최소 2)
-//    이지만, 그 파일은 패처 preserve 규칙(config/*-client.toml만 보존)에
+//  · 재료 목록 열 수는 8열로 맞춘다. 기본값 9열이면 오른쪽 정렬
+//    목록이 인벤토리 오른쪽 장신구 패널(64px)까지 덮고, 예전에 6열로 맞춰 둔
+//    값이 설정 파일에 남아 있으면 8열이 안 나오므로 값이 다를 때마다 8로 맞춘다.
+//    공식 설정 키는 config/jei/jei-client.ini [ingredientList] maxColumns
+//    (기본 9, 최소 2) 이지만, 그 파일은 패처 preserve 규칙(config/*-client.toml만 보존)에
 //    안 걸려 패치마다 덮어써지므로, 런타임 API
 //    Internal.getClientConfigs().getIngredientListConfig().maxColumns().set()
-//    으로 월드 입장 때 한 번 적용한다. 6열보다 적게 설정한 유저 값은 존중한다.
+//    으로 월드 입장 때 한 번 적용한다.
 //  · JEI 가 없으면 아무것도 등록하지 않는다.
 //
 //  Rhino 주의: 최상위 이름 없음(IIFE) · Java 콜백 안은 var 만.
@@ -53,9 +54,9 @@
   }
   function toggle() { setShown(!shown()) }
 
-  // 재료 목록 최대 열 수 제한 — 장신구 패널을 가리지 않게 6열 상한.
-  // 이미 6열 이하로 설정한 유저 값은 건드리지 않는다.
-  var MAX_COLUMNS = 6
+  // 재료 목록 열 수 — 8열.
+  //   값이 8이 아니면(기본 9 · 예전 6열 설정) 8로 맞춘다.
+  var MAX_COLUMNS = 8
   var $Integer = null
   try { $Integer = Java.loadClass('java.lang.Integer') } catch (eInt) { $Integer = null }
   function capColumns() {
@@ -67,9 +68,9 @@
       if (!cfg) return false
       val = cfg.getIngredientListConfig().maxColumns()
       cur = val.get()
-      if (cur > MAX_COLUMNS) {
+      if (cur !== MAX_COLUMNS) {
         val.set($Integer ? $Integer.valueOf(MAX_COLUMNS) : MAX_COLUMNS)
-        console.info(TAG + '재료 목록 열 수 ' + cur + ' → ' + MAX_COLUMNS + ' 제한')
+        console.info(TAG + '재료 목록 열 수 ' + cur + ' → ' + MAX_COLUMNS)
       }
       return true
     } catch (err) {
