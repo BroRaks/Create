@@ -113,7 +113,7 @@ NeoForge 1.21.1 / KubeJS 2101.7.2 기준. 형락님 요청(2026-12-15)
   runtime(L1/L2/L3/L4 목 이벤트, 보호, 플레이어 예외, 실패 경로, `KEEP_BOOKS` 스위치, `/루트인첸`) · unid(미확인 판정).
   `forge_qa/run_v14.py` · `forge_qa/run_tooltip.py` 도 ALL PASS.
 * 수선 전용 QA 는 `mending_qa/run.py` (2026-12-15 ALL PASS) — 보호 장비·책에서 수선만 떨어지는지,
-  L1 테이블 JSON 의 수선 키가 지워지는지, 각인 표·칸·컴포넌트에서 수선이 빠졌는지 assert 259건.
+  L1 테이블 JSON 의 수선 키가 지워지는지, 각인 표·칸·컴포넌트에서 수선이 빠졌는지 assert 262건.
 
 ## 남은 위험 · 나중에 볼 것
 

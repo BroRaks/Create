@@ -408,7 +408,11 @@
       }
       if (!r || !r.touched) continue
       cleaned += addStats(r)
-      if (r.plain > 0 && toPlainBook(container, i, stack)) STATS.plain++
+      if (r.plain > 0 && toPlainBook(container, i, stack)) { STATS.plain++; continue }
+      // 라이브 참조가 아닌 복사본을 돌려주는 컨테이너도 있으므로, 고친 스택을 한 번 더 써 둔다
+      try { container.setItem(i, stack) } catch (ePut) {
+        warnOnce('putback', '정리한 아이템을 칸에 다시 쓰지 못했습니다: ' + shortErr(ePut))
+      }
     }
     return cleaned
   }
