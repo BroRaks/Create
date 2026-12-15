@@ -114,6 +114,8 @@
 
   var CATEGORIES = SHARED.CATEGORIES
   var activeRefresh = null
+  // 서버가 shop:open 으로 내려주는 생활 숙련 판매 배율(%) — 판매 표시가에 반영해 실입금액과 맞춘다
+  var lifeSellPctDisplay = 100
   // v9: 1시간 시세 변동(shop:market_update)을 열려 있는 화면에만 반영하기 위한 훅
   var activeMarket = null
 
@@ -297,7 +299,8 @@
   }
 
   function buyUnitPrice(entry) { return entry ? appliedPrice(entry.buyPrice, entry.priceRate) : 0 }
-  function sellUnitPrice(entry) { return entry ? appliedPrice(entry.sellPrice, entry.priceRate) : 0 }
+  // 판매 개당 표시가: 서버 입금식 floor(가격 x 생활 숙련 배율/100) 과 같은 계산 (수량 1 총액과 일치)
+  function sellUnitPrice(entry) { return entry ? Math.floor(appliedPrice(entry.sellPrice, entry.priceRate) * lifeSellPctDisplay / 100) : 0 }
 
   // v19 — 동적 시세 단계 적용 총액 (서버 Shop_Server_v12.js steppedTotal 과 같은 규칙)
   //   i번째 개는 시세 (현재 ± 2xi)% 로 계산해 합산한다. 표시 총액 = 실제 거래 총액.
@@ -313,7 +316,8 @@
     return sum
   }
   function buyTotalPrice(entry, qty) { return entry ? steppedTotal(entry, entry.buyPrice, qty, 1) : 0 }
-  function sellTotalPrice(entry, qty) { return entry ? steppedTotal(entry, entry.sellPrice, qty, -1) : 0 }
+  // 판매 총액 표시: 서버 runSell 과 동일하게 floor(단계합산 x 생활 숙련 배율/100) — 1원 오차 없음
+  function sellTotalPrice(entry, qty) { return entry ? Math.floor(steppedTotal(entry, entry.sellPrice, qty, -1) * lifeSellPctDisplay / 100) : 0 }
 
   var COL_RATE_UP = (0xFFCC3636 | 0)
   var COL_RATE_DOWN = (0xFF2E8F62 | 0)
@@ -1539,6 +1543,9 @@
 
     var shopItems = parseShopText(nbtStr(d, 'shopText'))
     var cartText = nbtStr(d, 'cartText')
+    // 생활 숙련 판매 배율 갱신 (구버전 서버면 기본 100% 유지)
+    var pctIn = Math.floor(nbtNum(d, 'lifeSellPct', 100))
+    lifeSellPctDisplay = (pctIn >= 1 && pctIn <= 1000) ? pctIn : 100
 
     var state = {
       balance: nbtNum(d, 'balance', 0),
@@ -2201,7 +2208,7 @@
       var colW = Math.floor(innerW / 2)
       var cells = [
         ['구매가', uBuy > 0 ? SHARED.formatMoney(uBuy) + '원' : '불가', uBuy > 0 ? TH.inkGold : TH.inkFaint],
-        ['판매가', uSell > 0 ? SHARED.formatMoney(uSell) + '원' : '불가', uSell > 0 ? TH.inkGreen : TH.inkFaint],
+        ['판매가', obj.sellPrice > 0 ? SHARED.formatMoney(uSell) + '원' : '불가', obj.sellPrice > 0 ? TH.inkGreen : TH.inkFaint],
         ['재고', mStock < 0 ? '무제한' : (mStock === 0 ? '품절' : String(mStock)), mStock === 0 ? TH.inkRed : TH.ink],
         ['보유', String(invCount(obj)), TH.ink],
         ['시세', dynOn ? rateText(obj) : '고정가', dynOn ? rateColor(obj) : TH.inkFaint],
@@ -2899,7 +2906,7 @@
         var haveStr = '보유: ' + have + '개'
         drawRightStr(g, font, haveStr, mx0 + mw - 12, my0 + 72, TH.inkGreen, false)
         drawStr(g, font, '총 구매가: ' + (uBuy > 0 ? SHARED.formatMoney(totalBuy) + '원' : '불가'), mx0 + 12, my0 + 84, TH.inkGold, false)
-        drawStr(g, font, '총 판매가: ' + (uSell > 0 ? SHARED.formatMoney(totalSell) + '원' : '불가'), mx0 + 12, my0 + 95, TH.inkGreen, false)
+        drawStr(g, font, '총 판매가: ' + (mObj.sellPrice > 0 ? SHARED.formatMoney(totalSell) + '원' : '불가'), mx0 + 12, my0 + 95, TH.inkGreen, false)
         if (dynOn) {
           drawStr(g, font, fitText(font, '시세 ' + rateText(mObj) + '  (기본가 대비 ' + rateOf(mObj) + '%)', mw - 24), mx0 + 12, my0 + 106, rateColor(mObj), false)
         } else if (mObj.buyPrice > 0 || mObj.sellPrice > 0) {
@@ -2922,7 +2929,7 @@
             mc.player.sendData('shop:buy', { id: sid, qty: qv })
           }
         })
-        var canSell = uSell > 0
+        var canSell = mObj.sellPrice > 0
         var b2X = mx0 + 12 + bW + 4
         drawButton(g, font, b2X, sbY, bW, 18, '판매', { kind: 'bronze', active: canSell, hovered: hit(mx, my, b2X, sbY, bW, 18) })
         clickAreas.push({

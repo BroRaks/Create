@@ -3140,9 +3140,10 @@
       statusMsg = 'Numismatics 은행 계좌를 확인하지 못했습니다. (/상점 진단 으로 원인 확인)'
     }
     // v12: 생활 숙련 배율이 100%가 아니면 창을 열었을 때 한 줄로 알려 준다
-    if (!statusMsg) {
-      var openPct = lifeSellPct(player)
-      if (openPct !== 100) statusMsg = '생활 숙련 판매 ' + openPct + '% 가 적용됩니다. (숙련이 오를수록 매입가가 올라요)'
+    // 표시가 = 실입금액이 되도록 배율을 패킷에 실어 보낸다 (새로고침도 이 경로를 탄다)
+    var openPct = lifeSellPct(player)
+    if (!statusMsg && openPct !== 100) {
+      statusMsg = '생활 숙련 판매 ' + openPct + '% 가 적용됩니다. (숙련이 오를수록 매입가가 올라요)'
     }
     // v11: 저장된 장바구니 — 상점을 새로 열 때 클라이언트가 이 값으로 복원한다
     var cartText = getCartText(player)
@@ -3161,6 +3162,7 @@
       // 6번: OP 는 전체 기록, 일반 유저는 본인 기록만
       logsText: op ? encodeLogsText(server, '') : encodeLogsText(server, me),
       clearCart: Boolean(clearCart),
+      lifeSellPct: openPct,
       statusMsg: statusMsg
     })
   }
