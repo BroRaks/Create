@@ -8,6 +8,7 @@
 //
 // 동작
 //   · 채팅창(ChatScreen) 왼쪽 아래, 입력줄 바로 위 빈 띠에 [전체][파티][시스템] 탭을 그린다.
+//     한글패치 모드의 [한글]/[ENG] 표시 자리(height-27 ~ height-16)를 비켜 탭을 height-39 에 앉힌다 (아래 TAB_TOP).
 //     탭을 누르면 그 분류의 메시지만 보인다 (전체 = 모두, 파티 = 파티 채팅, 시스템 = 입장·알림 등).
 //     '파티' 탭에서 글을 치면 /파티 를 치지 않아도 파티원에게만 간다 (ClientChatEvent → chat:party_msg).
 //   · 채팅에서 사람 이름(칭호·닉네임)을 우클릭하면 마우스 옆에 작은 메뉴가 뜬다.
@@ -388,13 +389,25 @@
     rebuild()
   }
 
+  // 탭 줄 자리 — 화면 아래에서 탭 위까지 39px (탭 높이 12 → 탭은 height-39 ~ height-28)
+  //
+  //  왜 39 인가 (한글패치 KoreanPatch 1.9.6 Neoforge 의 [한글]/[ENG] 표시와 겹치지 않게)
+  //   · 배지 상자는 ChatScreenMixin 이 height-27 에 놓고 높이 12 (테두리 1 + 글자 9 + 여백 2)
+  //     → 배지가 height-27 ~ height-16 을 차지한다. x 는 채팅 커서를 따라 움직인다.
+  //   · 배지는 x 가 커서를 따라가서 옆으로 비켜 설 수 없다 → 탭을 배지 위로 올린다.
+  //   · 바닐라 채팅 글은 화면 아래 40px(OFFSET_FROM_BOTTOM)까지만 그려진다 → height-40 은 빈 줄.
+  //     39 로 두면 글자와 1px 틈, 배지 윗테두리와는 딱 붙는다 (겹침 0).
+  //   · 입력줄 배경은 height-14 부터라 배지 아래로는 자리가 없다 (height-15 한 줄뿐).
+  var TAB_TOP = 39
+  var TAB_H = 12
+
   function tabRects(s) {
     var out = []
-    var y = s.height - 36
+    var y = s.height - TAB_TOP
     var x = 4
     for (var i = 0; i < TAB_LABELS.length; i++) {
       var w = Math.max(26, tw(mc.font, TAB_LABELS[i], false) + 12)
-      out.push({ x: x, y: y, w: w, h: 12, i: i })
+      out.push({ x: x, y: y, w: w, h: TAB_H, i: i })
       x += w + 2
     }
     return out
