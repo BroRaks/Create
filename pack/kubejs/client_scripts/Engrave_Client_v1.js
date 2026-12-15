@@ -11,8 +11,15 @@
 // ── v2 화면 ────────────────────────────────────────────────────
 //  왼쪽  장비 목록 (감정 등급 · 칸 수)
 //  가운데 장비 카드 + 각인 칸 6개 (등급이 정한 칸만 열립니다) + 선택 칸 상세
-//  오른쪽 등급 카드 · 재료(마력 결정·경험치) · [랜덤 각인] / [칸 비우기]
+//  오른쪽 등급 카드 · 재료(마력 결정·경험치) · [랜덤 각인] / [칸 비우기 10,000원]
 //  아래  결과 문구 — 각인이 붙으면 룬이 돌고 이름이 떠오릅니다
+//
+// ── v3 변경 (2026-12-16, 형락님) ─────────────────────────────
+//  · 교체 각인 없앰 — 찬 칸은 덮어쓰지 않습니다. 빈 칸에만 [랜덤 각인].
+//    바꾸려면 [칸 비우기]로 비운 뒤 다시 각인합니다. (서버도 찬 칸 roll 을 거절)
+//  · 칸 비우기 = 10,000원 (/각인 관리 무료 세션만 무료) + 확인 팝업
+//    팝업은 z=600 (MODAL_Z) 으로 화면 최상단, [취소]·ESC·바깥 클릭으로 닫힘,
+//    [비우기]를 눌렀을 때만 서버로 engrave:clear 를 보냅니다.
 //
 // ── 채널 ────────────────────────────────────────────────────────
 //   engrave:open 수신 / engrave:refresh · engrave:roll · engrave:clear · engrave:close 송신
@@ -845,6 +852,8 @@
       cost: pNum(d, 'cost', 0),
       crystals: pNum(d, 'crystals', 0), crystalSub: pNum(d, 'crystalSub', 0),
       crystalNeed: pNum(d, 'crystalNeed', 0),
+      gold: pNum(d, 'gold', -1), goldIngots: pNum(d, 'goldIngots', 0), goldTotal: pNum(d, 'goldTotal', -1),
+      clearNeed: pNum(d, 'clearNeed', 0),
       xp: pNum(d, 'xp', -1), xpNeed: pNum(d, 'xpNeed', 0),
       hasBlock: pBool(d, 'hasBlock') ? 1 : 0, freeAdmin: pBool(d, 'freeAdmin') ? 1 : 0,
       outcome: pStr(d, 'outcome'), grade: pStr(d, 'grade'), prev: pStr(d, 'prev'),
@@ -1098,6 +1107,76 @@
     return mx >= x && mx < x + w && my >= y && my < y + h
   }
 
+  // ── 칸 비우기 확인 팝업 ────────────────────────────────────────
+  //  z=600 (MODAL_Z) — 이 창의 아이템(150)·툴팁(500)보다 위.
+  //  [취소] · ESC · 바깥 클릭 → 그냥 닫힘. [비우기]를 눌러야만 서버로 나간다.
+  var MODAL_Z = 600
+
+  function drawClearConfirm(g, font, sw, sh, L, st, mx, my, push) {
+    var ask = st.clearAsk
+    if (!ask) return
+    var w = Math.min(278, L.w - 20)
+    var h = 112
+    var x = L.x + Math.floor((L.w - w) / 2)
+    var y = L.y + Math.floor((L.h - h) / 2)
+    var cx = x + Math.floor(w / 2)
+    var pushed = false
+    try {
+      g.pose().pushPose()
+      pushed = true
+      g.pose().translate(0, 0, MODAL_Z)
+    } catch (eZ) {
+      if (pushed) { try { g.pose().popPose() } catch (eZ2) {} }
+      pushed = false
+    }
+    try {
+      // 뒤 화면은 어둡게 — 팝업이 화면 맨 위임을 보이게
+      fillRect(g, 0, 0, sw, sh, argb(155, 0x03020C))
+      fillRect(g, x + 3, y + 4, w, h, (0x66000000 | 0))
+      if (!blitNine(g, 'panel', x, y, w, h, 48, 8)) {
+        vgrad(g, x, y, w, h, (0xFF241A52 | 0), (0xFF0A0824 | 0))
+      }
+      box(g, x, y, w, h, T.arcMid)
+      box(g, x + 1, y + 1, w - 2, h - 2, argb(120, 0x8FE8FF))
+
+      // 머리띠
+      drawInset(g, x + 6, y + 5, w - 12, 16)
+      fillRect(g, x + 6, y + 5, w - 12, 1, argb(70, 0xB98AF0))
+      crystalMark(g, x + 16, y + 13, 5)
+      drawFitCentered(g, font, '칸 비우기', cx + 5, y + 9, w - 40, 1.15, T.gold, true)
+      ornRule(g, x + 10, y + 25, w - 20, T.arcMid)
+
+      // 물음 + 사라질 각인
+      drawCenterStr(g, font, '선택한 각인 칸을 비우시겠습니까?', cx, y + 31, T.txt, true)
+      var sub = ask.name + ' ' + S.roman(ask.lv) + ' — 이 마법부여가 사라집니다'
+      drawCenterStr(g, font, fitText(font, sub, w - 22), cx, y + 44, enchColor(ask.id), true)
+
+      // 비용 + 보유
+      var costTxt = ask.cost > 0 ? ('비용  ' + fmtMoney(ask.cost) + '원') : '비용  무료 (관리자 무료 세션)'
+      var haveTxt = ''
+      if (ask.cost > 0 && st.goldTotal >= 0) haveTxt = '보유 ' + fmtMoney(st.goldTotal) + '원'
+      var poor = ask.cost > 0 && st.goldTotal >= 0 && st.goldTotal < ask.cost
+      var cw = strW(font, costTxt)
+      // 두 값을 가운데 기준으로 좌우에 붙인다 — 글자 폭이 달라도 간격이 일정하다
+      drawStr(g, font, costTxt, cx - 8 - cw, y + 58, poor ? T.redHi : T.gold, true)
+      if (haveTxt) drawStr(g, font, haveTxt, cx + 8, y + 58, poor ? T.redHi : T.txtDim, true)
+
+      // 버튼 [취소] / [비우기]
+      var bw = Math.min(104, Math.floor((w - 26) / 2))
+      var by = y + h - 26
+      var bx1 = cx - bw - 4
+      var bx2 = cx + 4
+      var hovNo = hit(mx, my, bx1, by, bw, 18)
+      drawArcaneButton(g, font, bx1, by, bw, 18, '취소', 'ghost', true, hovNo)
+      push(bx1, by, bw, 18, 'clearNo')
+      var hovYes = hit(mx, my, bx2, by, bw, 18)
+      drawArcaneButton(g, font, bx2, by, bw, 18, '비우기', 'danger', true, hovYes)
+      push(bx2, by, bw, 18, 'clearYes')
+    } finally {
+      if (pushed) { try { g.pose().popPose() } catch (eP) {} }
+    }
+  }
+
 
   // ══════════════════════════════════════════════════════════════
   // 이 파일의 화면 — 마력 각인
@@ -1159,6 +1238,9 @@
       listScroll: 0,
       crystals: 0, crystalSub: 0, crystalNeed: F.ENGRAVE_CRYSTAL || 1,
       xp: 0, xpNeed: F.ENGRAVE_XP || 3,
+      gold: -1, goldIngots: 0, goldTotal: -1,
+      clearNeed: Number(F.ENGRAVE_CLEAR_GOLD) > 0 ? Number(F.ENGRAVE_CLEAR_GOLD) : 10000,
+      clearAsk: null,
       freeMode: false,
       hasBlock: false,
       msg: '',
@@ -1180,10 +1262,13 @@
     // freeAdmin 은 readPacket 이 0/1 로 꺼낸 값이다 (원본 Tag 를 Boolean 으로 읽지 않는다)
     st.freeMode = (d.freeAdmin === 1 || d.freeAdmin === true)
     st.hasBlock = Number(d.hasBlock) === 1
+    if (Number(d.clearNeed) > 0) st.clearNeed = Math.floor(Number(d.clearNeed))
+    if (Number(d.goldTotal) >= 0) { st.goldTotal = Number(d.goldTotal) || 0; st.gold = Number(d.gold) || 0; st.goldIngots = Number(d.goldIngots) || 0 }
     if (d.msg) st.msg = String(d.msg)
     var outcome = d.outcome === undefined || d.outcome === null ? '' : String(d.outcome)
     if (outcome === 'rolled' || outcome === 'cleared') {
       st.busyT0 = 0
+      st.clearAsk = null
       st.reveal = {
         t0: nowMs(),
         outcome: outcome,
@@ -1393,7 +1478,9 @@
       drawRightStr(g, font, 'Lv.' + entry2.lv + ' / 최대 ' + Math.min(S.gradeMaxLv(gid), S.enchTableMax(entry2.id)),
         r.x + r.w - 8, detY + 3, T.txtDim, true)
       if (detH >= 16) {
-        drawStr(g, font, '다른 마법부여로 바꾸려면 [교체 각인]', r.x + 12, detY + 12, T.txtFaint, true)
+        // 교체 각인 없음 — 바꾸려면 비우고(10,000원) 다시 새긴다
+        var swapTxt = '바꾸려면 [칸 비우기] ' + (st.freeMode ? '무료' : (fmtMoney(st.clearNeed) + '원')) + ' 후 각인'
+        drawStr(g, font, fitText(font, swapTxt, r.w - 20), r.x + 12, detY + 12, T.txtFaint, true)
       }
     } else {
       drawStr(g, font, '빈 칸 — [랜덤 각인]으로 마법부여를 새깁니다', r.x + 8, detY + Math.round((detH - 8) / 2), T.txtFaint, true)
@@ -1435,23 +1522,26 @@
       y += 9
     }
 
-    // 버튼 — 랜덤 각인 / 칸 비우기
+    // 버튼 — 랜덤 각인(빈 칸) / 칸 비우기(10,000원)
     var bw = r.w - 8
     var bh = 18
     var bx = r.x + 4
     var filled = !!(sel && sel.slots && st.selSlot >= 0 && sel.slots[st.selSlot])
-    var enabled = !!sel && n > 0 && st.selSlot >= 0 && st.busyT0 <= 0 && canPayEngrave(st) && !sel.lock
+    var emptySel = !!(sel && sel.slots && st.selSlot >= 0 && !sel.slots[st.selSlot])
+    // 찬 칸에는 각인할 수 없다 (교체 각인 없음) — 비우기는 아래 버튼
+    var enabled = !!sel && n > 0 && emptySel && st.busyT0 <= 0 && canPayEngrave(st) && !sel.lock
     var by = y + 2
-    var label = filled ? '교체 각인' : '랜덤 각인'
+    var label = '랜덤 각인'
     if (st.busyT0 > 0) label = '각인 중…'
     var hov = hit(mx, my, bx, by, bw, bh)
     drawArcaneButton(g, font, bx, by, bw, bh, label, 'gold', enabled, hov && enabled)
     if (enabled) push(bx, by, bw, bh, 'engrave')
     by += bh + 3
 
-    var canClear = !!(sel && filled && st.busyT0 <= 0 && !sel.lock)
+    var canClear = !!(sel && filled && st.busyT0 <= 0 && !sel.lock && !st.clearAsk)
     var hov2 = hit(mx, my, bx, by, bw, bh)
-    drawArcaneButton(g, font, bx, by, bw, bh, '칸 비우기', 'ghost', canClear, hov2 && canClear)
+    var clearLabel = st.freeMode ? '칸 비우기 (무료)' : ('칸 비우기 ' + fmtMoney(st.clearNeed) + '원')
+    drawArcaneButton(g, font, bx, by, bw, bh, clearLabel, 'ghost', canClear, hov2 && canClear)
     if (canClear) push(bx, by, bw, bh, 'clear')
 
     // 안내
@@ -1477,7 +1567,12 @@
       : ('마력 결정 ' + st.crystalNeed + ' + 경험치 ' + st.xpNeed + 'Lv')
     drawRightStr(g, font, costTxt, r.x + r.w - 6, r.y + 5, st.freeMode ? T.gold : T.txtFaint, true)
     if (r.h >= 46) {
-      drawStr(g, font, '1 ~ ' + Math.max(1, S.gradeMaxLv(gid)) + '레벨 · 장비 종류에 맞는 마법부여', r.x + 6, r.y + r.h - 11, T.txtFaint, true)
+      // 찬 칸을 고르면 바꾸는 방법을 여기서 알려 줘다 (교체 각인 없음)
+      var foot = '1 ~ ' + Math.max(1, S.gradeMaxLv(gid)) + '레벨 · 장비 종류에 맞는 마법부여'
+      if (sel && sel.slots && st.selSlot >= 0 && sel.slots[st.selSlot]) {
+        foot = '이 칸은 [칸 비우기] ' + (st.freeMode ? '무료' : (fmtMoney(st.clearNeed) + '원')) + ' 후 다시 각인할 수 있습니다'
+      }
+      drawStr(g, font, fitText(font, foot, r.w - 12), r.x + 6, r.y + r.h - 11, T.txtFaint, true)
     }
   }
 
@@ -1543,6 +1638,11 @@
         return
       }
       if (st.selSlot < 0) { st.msg = '각인할 칸을 먼저 고르세요.'; return }
+      if (sel.slots && sel.slots[st.selSlot]) {
+        st.msg = '이미 각인이 있는 칸입니다 — 바꾸려면 먼저 [칸 비우기]로 비워 주세요.'
+        playSfxSet('fail')
+        return
+      }
       if (!canPayEngrave(st)) {
         st.msg = '재료가 부족합니다 — 마력 결정 ' + st.crystalNeed + '개 + 경험치 ' + st.xpNeed + 'Lv'
         playSfxSet('fail')
@@ -1559,10 +1659,32 @@
     if (action === 'clear') {
       if (!sel || !sel.slots || st.selSlot < 0) return
       if (sel.lock) { st.msg = '잠긴 장비입니다.'; return }
-      if (!sel.slots[st.selSlot]) { st.msg = '비어 있는 칸입니다.'; return }
-      st.busyT0 = 0
+      var had = sel.slots[st.selSlot]
+      if (!had) { st.msg = '비어 있는 칸입니다.'; return }
+      // 바로 서버로 보내지 않고 확인 팝업을 띄운다 — [비우기]를 눌러야 나간다
+      st.clearAsk = {
+        key: sel.key, item: sel.itemId, slot: st.selSlot,
+        name: S.enchName(had.id), lv: had.lv, id: had.id,
+        cost: st.freeMode ? 0 : st.clearNeed
+      }
+      st.msg = '칸 비우기 — 비용 ' + (st.freeMode ? '무료 (관리자)' : (fmtMoney(st.clearNeed) + '원')) + ' · 확인해 주세요'
       playSfxSet('click')
-      try { mc.player.sendData('engrave:clear', { key: sel.key, item: sel.itemId, slot: st.selSlot }) } catch (e2) {}
+      return
+    }
+    if (action === 'clearYes') {
+      var ask = st.clearAsk
+      st.clearAsk = null
+      if (!ask) return
+      st.busyT0 = 0
+      st.msg = ask.cost > 0 ? ('칸을 비우는 중… (-' + fmtMoney(ask.cost) + '원)') : '칸을 비우는 중…'
+      playSfxSet('click')
+      try { mc.player.sendData('engrave:clear', { key: ask.key, item: ask.item, slot: ask.slot }) } catch (e2) {}
+      return
+    }
+    if (action === 'clearNo') {
+      st.clearAsk = null
+      st.msg = '칸 비우기를 취소했습니다.'
+      playSfxSet('click')
     }
   }
 
@@ -1628,11 +1750,27 @@
         }, now)
         drawResultStrip(g, font, L, st, now)
         if (!st.reveal) drawStatus(g, font, L, st.msg)
+        // 확인 팝업은 맨 마지막 — 화면 최상단(z=600)
+        drawClearConfirm(g, font, this.width, this.height, L, st, mx, my, function (x, y, w, h, a) {
+          clicks.push({ x: x, y: y, w: w, h: h, action: a })
+        })
 
         this.__clicks = clicks
       },
 
       mouseClicked(mx, my, button) {
+        // 팝업이 떠 있으면 팝업 밖 클릭은 "닫기" — 뒤 버튼으로 새지 않게 여기서 끝낸다
+        if (button === 0 && state.clearAsk) {
+          var cs = this.__clicks || []
+          for (var ci = cs.length - 1; ci >= 0; ci--) {
+            var ca = cs[ci]
+            if (ca.action !== 'clearYes' && ca.action !== 'clearNo') continue
+            if (hit(mx, my, ca.x, ca.y, ca.w, ca.h)) { doAction(state, ca.action); return true }
+          }
+          state.clearAsk = null
+          state.msg = '칸 비우기를 취소했습니다.'
+          return true
+        }
         if (button === 0 && this.__clicks) {
           for (var i = this.__clicks.length - 1; i >= 0; i--) {
             var a = this.__clicks[i]
@@ -1657,6 +1795,11 @@
       },
 
       keyPressed(keyCode, scanCode, modifiers) {
+        // 팝업이 떠 있으면 ESC는 팝업만 닫고, 다른 키는 잡아 둔다 (엉뚱한 각인 방지)
+        if (state.clearAsk) {
+          if (keyCode === 256) { doAction(state, 'clearNo'); return true }
+          return true
+        }
         if (keyCode === 256) { mc.setScreen(null); return true }
         if (keyCode === 82) { doAction(state, 'refresh'); return true }
         if (keyCode === 257 || keyCode === 32) { doAction(state, 'engrave'); return true }

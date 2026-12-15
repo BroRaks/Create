@@ -21,12 +21,15 @@
 // ── 이 파일이 하는 일 ─────────────────────────────────────────────
 //  1) 마법부여대 우클릭(Shift 포함) → 마력 각인 UI (바닐라 인챈트 화면 차단)
 //  2) /각인 · /각인 관리(OP, 관리자 무료 세션) · /각인 점검(OP)
-//  3) 랜덤 각인 — 등급이 정한 칸(0~6)에, 그 장비 종류에 붙는 진짜 마법부여를
+//  3) 랜덤 각인 — 등급이 정한 **빈 칸**(0~6)에, 그 장비 종류에 붙는 진짜 마법부여를
 //     1 ~ min(등급 최대 Lv, 그 인첸트 최대 Lv) 레벨로 하나 붙입니다.
 //     다른 칸과 같은 인첸트는 나오지 않습니다.
 //     · 비용: 마력 결정 1개(모자라면 자수정 조각 4개) + 경험치 3레벨
 //     · 무료는 /각인 관리로 연 관리자 각인창 세션에서만 (세션 + 권한 2를 서버가 다시 확인)
-//  4) 칸 비우기 — 붙은 각인을 지웁니다. (비용 없음)
+//  4) 칸 비우기 — 붙은 각인을 지웁니다. **10,000원** (F.ENGRAVE_CLEAR_GOLD)
+//     · 무료는 /각인 관리 세션에서만. 일반 /각인 · 마법부여대는 OP여도 10,000원을 냅니다.
+//     · 이미 찬 칸은 덮어쓰지 않습니다(교체 각인 없음) — 비우고(10,000원) 다시 각인합니다.
+//       클라 확인 팝업이 먼저 물어보고, 서버도 찬 칸 roll 을 거절합니다.
 //     실제 효과는 바닐라 minecraft:enchantments 컴포넌트가 담당합니다.
 //
 // ── 채널 ─────────────────────────────────────────────────────────
@@ -48,6 +51,8 @@
   var F = S.F
   var OP_LEVEL = 2
   var ENGRAVE_MAINTENANCE_KEY = 'engrave_maintenance'
+  // 칸 비우기 비용 — 공유 상수(F.ENGRAVE_CLEAR_GOLD)를 쓰고, startup 이 옛 파일이면 10,000 으로
+  var CLEAR_GOLD = Number(F.ENGRAVE_CLEAR_GOLD) > 0 ? Math.floor(Number(F.ENGRAVE_CLEAR_GOLD)) : 10000
 
   var CORE_WARNED = false
   function core() {
@@ -84,6 +89,8 @@
     var list = c.listEquipment(player)
     var xp = 0
     try { xp = Number(player.experienceLevel) } catch (e) {}
+    var gi = null
+    try { gi = c.goldInfo(player) } catch (eGold) { gi = null }
     var lb = c.lastBlockOf(player)
     var data = {
       itemsText: S.encodeItems(list),
@@ -92,6 +99,10 @@
       crystalNeed: F.ENGRAVE_CRYSTAL,
       xp: xp,
       xpNeed: F.ENGRAVE_XP,
+      gold: gi ? gi.bank : -1,
+      goldIngots: gi ? gi.ingots : 0,
+      goldTotal: gi ? gi.total : 0,
+      clearNeed: CLEAR_GOLD,
       hasBlock: lb && lb.mode === 'enchant' ? 1 : 0,
       blockX: lb ? lb.x : 0,
       blockY: lb ? lb.y : 0,
@@ -154,6 +165,12 @@
     if (idx >= allowed) { sendEngrave(player, '이 등급에서 쓸 수 있는 칸은 ' + allowed + '칸입니다.'); return }
     var kind = S.itemKindOf(state.itemId)
     if (!kind) { sendEngrave(player, '각인할 수 없는 아이템입니다.'); return }
+    // 교체 각인 없음 — 찬 칸은 덮어쓰지 않는다. 비우고(10,000원) 다시 각인한다.
+    if (state.slots[idx]) {
+      sendEngrave(player, '이미 각인이 있는 칸입니다 — 바꾸려면 먼저 [칸 비우기](' +
+        S.goldText(CLEAR_GOLD) + '원)로 비워 주세요.')
+      return
+    }
 
     var used = S.usedEnchIds(state.slots, idx)
     var maxLevelFn = function (id) { return c.enchantMaxLevelOf(player, id) }
@@ -188,7 +205,6 @@
 
     var slots = S.emptySlots()
     for (var s = 0; s < F.MAX_SLOTS; s++) slots[s] = state.slots[s] || null
-    var replaced = slots[idx] ? slots[idx].id : ''
     slots[idx] = { id: pick.id, lv: pick.lv }
 
     if (!c.commitState(player, key, stack, state.enh, state.lock, grade, slots)) {
@@ -201,7 +217,7 @@
     }
     c.refreshPlayer(player)
     var msg = '◆ 각인 완료 — ' + pick.name + ' ' + S.roman(pick.lv) + ' (Lv.' + pick.lv + ')' +
-      (replaced ? ' · 기존 칸 교체' : '') + (adminFree ? '  [관리자 무료]' : '')
+      (adminFree ? '  [관리자 무료]' : '')
     sendEngrave(player, msg, {
       outcome: 'rolled',
       grade: grade,
@@ -212,7 +228,7 @@
     })
   }
 
-  // 칸 비우기 (무료)
+  // 칸 비우기 — 10,000원 (관리자 무료 세션만 무료)
   function runClear(player, key, slot, expectId) {
     var c = core()
     if (!c) return
@@ -224,15 +240,36 @@
     var idx = S.clampInt(slot, 0, F.MAX_SLOTS - 1)
     if (!state.slots[idx]) { sendEngrave(player, '비어 있는 칸입니다.'); return }
     var had = state.slots[idx]
+
+    // ── 비용 (관리자 각인창 세션만 무료 · OP여도 일반 창은 10,000원) ──
+    var adminFree = c.engraveFreeOf(player)
+    var goldPlan = null
+    if (!adminFree) {
+      goldPlan = c.planGold(player, CLEAR_GOLD)
+      if (!goldPlan.ok) {
+        sendEngrave(player, '칸 비우기 비용이 부족합니다: ' + S.goldText(CLEAR_GOLD) + '원 필요 (보유 ' +
+          S.goldText(goldPlan.balance) + '원 + 금 주괴 ' + goldPlan.haveIngots + '개)')
+        return
+      }
+      if (!c.payGold(player, goldPlan)) {
+        c.refundGold(player, goldPlan)
+        sendEngrave(player, '칸 비우기 비용을 내지 못했습니다.')
+        return
+      }
+      c.syncInv(player)
+    }
+
     var slots = S.emptySlots()
     for (var s = 0; s < F.MAX_SLOTS; s++) slots[s] = state.slots[s] || null
     slots[idx] = null
     if (!c.commitState(player, key, stack, state.enh, state.lock, state.grade, slots)) {
-      sendEngrave(player, '각인을 지우지 못했습니다.')
+      if (!adminFree) c.refundGold(player, goldPlan)
+      sendEngrave(player, '각인을 지우지 못했습니다.' + (adminFree ? '' : ' (비용은 돌려드렸습니다)'))
       return
     }
     c.refreshPlayer(player)
-    sendEngrave(player, '칸을 비웠습니다 — ' + S.enchName(had.id) + ' ' + S.roman(had.lv), {
+    sendEngrave(player, '칸을 비웠습니다 — ' + S.enchName(had.id) + ' ' + S.roman(had.lv) +
+      (adminFree ? '  [관리자 무료]' : ('  [-' + S.goldText(CLEAR_GOLD) + '원]')), {
       outcome: 'cleared', grade: state.grade, slot: idx, enchId: had.id, enchName: S.enchName(had.id), enchLv: had.lv
     })
   }
