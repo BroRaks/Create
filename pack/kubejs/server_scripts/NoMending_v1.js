@@ -193,15 +193,14 @@
     //     남길 것이 없으면 컴포넌트를 지운다.
     var cleared = false
     if (keep.length === 0) {
-      try { stack.remove(comp); cleared = true } catch (e0) { cleared = false }
+      try { stack.remove(comp); cleared = true } catch (e0) {}
       if (!cleared) {
-        try { stack.set(comp, McItemEnch.EMPTY); cleared = true } catch (e1) { cleared = false }
+        try { stack.set(comp, McItemEnch.EMPTY); cleared = true } catch (e1) {}
       }
     } else {
-      try { stack.set(comp, McItemEnch.EMPTY); cleared = true } catch (e2s) { cleared = false }
-      if (!cleared) {
-        try { stack.remove(comp); stack.set(comp, McItemEnch.EMPTY); cleared = true } catch (e3s) { cleared = false }
-      }
+      try { stack.remove(comp); cleared = true } catch (e2s) {}
+      // 1.21.1: 컴포넌트가 없으면 enchant 가 아무것도 쓰지 않는다 → EMPTY 로 다시 만든다
+      try { stack.set(comp, McItemEnch.EMPTY); cleared = true } catch (e3s) {}
     }
     if (!cleared) {
       warnOnce('clear', '인첸트 컴포넌트를 비우지 못했습니다: 수선을 그대로 둡니다.')

@@ -294,9 +294,10 @@
   // 인첸트 컴포넌트 (1.21.1 실제 API — jar 바이트코드로 확인한 것만 씀)
   //   · 읽기 : stack.getOrDefault(DataComponents.ENCHANTMENTS, ItemEnchantments.EMPTY)
   //            ItemEnchantments.keySet() · getLevel(Holder) · size()
-  //   · 쓰기 : stack.remove(DataComponents.ENCHANTMENTS) 로 비운 뒤
-  //            stack.enchant(Holder, int) 로 칸마다 다시 붙인다
-  //            (= EnchantmentHelper.updateEnchantments → Mutable.upgrade 와 같은 경로)
+  //   · 쓰기 : stack.remove(ENCHANTMENTS) → stack.set(ENCHANTMENTS, ItemEnchantments.EMPTY)
+  //            → stack.enchant(Holder, int) 로 하나씩  ← ★ 시드(set EMPTY)가 필수
+  //            (1.21.1 의 updateEnchantments 는 stack.get(ENCHANTMENTS) 가 null 이면
+  //             아무것도 쓰지 않고 EMPTY 를 돌려준다 — remove 만 하고 enchant 하면 전부 무시)
   //   · Holder 얻기 : server.registryAccess().registryOrThrow(Registries.ENCHANTMENT)
   //            .getHolder(ResourceLocation) → Optional<Holder.Reference>
   //            Holder.getRegisteredName() · value().getMaxLevel()
@@ -452,9 +453,11 @@
       entries.push({ id: ids[i], holder: holder, lv: S.clampInt(want[ids[i]], 1, 99) })
     }
 
-    // ② 컴포넌트를 '존재'하게 만든다 — 없으면 enchant 가 아무 것도 쓰지 않는다 (위 ⚠)
+    // ② 컴포넌트를 비우고 '존재'하게 만든다 — 없으면 enchant 가 아무 것도 쓰지 않는다 (위 ⚠)
+    //   remove 로 먼저 지워(우리가 모르는 인첸트까지) EMPTY 로 다시 만든다. 둘 다 실패하면 실패.
     var seeded = false
-    try { stack.set(McDataComponents.ENCHANTMENTS, McItemEnch.EMPTY); seeded = true } catch (e2) { seeded = false }
+    try { stack.remove(McDataComponents.ENCHANTMENTS); seeded = true } catch (e2a) {}
+    try { stack.set(McDataComponents.ENCHANTMENTS, McItemEnch.EMPTY); seeded = true } catch (e2b) {}
     if (!seeded) {
       try { stack.set('minecraft:enchantments', McItemEnch.EMPTY); seeded = true } catch (e3) { seeded = false }
     }
@@ -475,6 +478,34 @@
     return true
   }
 
+  // 우리가 관리하지 않는 마법부여 중 '서버에서 쓰지 않는 것'(수선)만 골라낸다
+  //   (id 를 코드에 박지 않고 BLOCKED_ENCHANTS 를 그대로 쓴다)
+  function hasBlockedEnchant(levels) {
+    if (!levels) return false
+    var k = ''
+    for (k in levels) {
+      if (!levels.hasOwnProperty(k)) continue
+      if (S.isBlockedEnchant && S.isBlockedEnchant(k)) return true
+    }
+    return false
+  }
+
+  function dropBlockedEnchants(levels) {
+    if (!levels) return 0
+    var dropped = 0
+    var k = ''
+    var doomed = []
+    for (k in levels) {
+      if (!levels.hasOwnProperty(k)) continue
+      if (S.isBlockedEnchant && S.isBlockedEnchant(k)) doomed.push(k)
+    }
+    for (var i = 0; i < doomed.length; i++) {
+      delete levels[doomed[i]]
+      dropped++
+    }
+    return dropped
+  }
+
   // 칸 목록을 실제 인첸트 컴포넌트로 다시 쓴다.
   //   prevSlots 에 있던(=우리가 관리하던) 인첸트는 지우고 새 칸 목록으로 다시 붙이며,
   //   우리가 관리하지 않는 인첸트(루트 상자·명령어로 생긴 것)는 그대로 둔다.
@@ -483,7 +514,7 @@
     if (!McDataComponents || !McItemEnch) return false
     var cur = readEnchantLevels(stack)
     // 서버에서 쓰지 않는 마법부여(수선)는 이미 붙어 있어도 여기서 지운다 — 다시 붙이지 않는다
-    delete cur['minecraft:mending']
+    dropBlockedEnchants(cur)
     var prev = prevSlots || []
     var prevIds = []
     for (var p = 0; p < prev.length; p++) {
@@ -528,8 +559,8 @@
         return false
       }
     }
-    if (Number(after['minecraft:mending'] || 0) > 0) {
-      warnOnce('ench_mending', '수선이 인첸트 컴포넌트에 남아 있습니다')
+    if (hasBlockedEnchant(after)) {
+      warnOnce('ench_blocked', '서버에서 쓰지 않는 마법부여가 인첸트 컴포넌트에 남아 있습니다')
       return false
     }
     return true
@@ -540,7 +571,7 @@
     if (!stack || isEmptyStack(stack)) return false
     if (!McDataComponents || !McItemEnch) return false
     var cur = readEnchantLevels(stack)
-    if (Number(cur['minecraft:mending'] || 0) > 0) return false
+    if (hasBlockedEnchant(cur)) return false
     var arr = slots || []
     for (var i = 0; i < arr.length; i++) {
       if (!arr[i] || !arr[i].id) continue

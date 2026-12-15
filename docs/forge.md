@@ -208,9 +208,42 @@ KubeJS 의 `CompoundTag` 는 `data[key]` 로 **Tag 객체**를 돌려줍니다. 
 |---|---|
 | 읽기 | `stack.getOrDefault(DataComponents.ENCHANTMENTS, ItemEnchantments.EMPTY)` → `keySet()` · `getLevel(Holder)` · `size()` |
 | 비우기 | `stack.remove(DataComponents.ENCHANTMENTS)` (실패 시 `set(..., ItemEnchantments.EMPTY)`) |
-| 붙이기 | `stack.enchant(Holder<Enchantment>, int)` — `Mutable.upgrade` 와 같은 경로 |
+| 컴포넌트 만들기 | `stack.set(DataComponents.ENCHANTMENTS, ItemEnchantments.EMPTY)` — **붙이기 전에 반드시** |
+| 붙이기 | `stack.enchant(Holder<Enchantment>, int)` (컴포넌트가 **있을 때만** 씁니다) |
 | Holder 얻기 | `server.registryAccess().registryOrThrow(Registries.ENCHANTMENT).getHolder(ResourceLocation)` |
 | 이름/최대레벨 | `Holder.getRegisteredName()` · `Holder.value().getMaxLevel()` |
+
+### ⚠ 컴포넌트가 없으면 `enchant` 는 **아무 것도 쓰지 않습니다** (2026-12-15 버그의 원인)
+
+`ItemStack#enchant(Holder, int)` → `EnchantmentHelper.updateEnchantments(stack, …)` 의 실제 바이트코드:
+
+```
+type = getComponentType(stack)          // ENCHANTMENTS (책이면 STORED_)
+cur  = stack.get(type)                  // 없으면 null
+if (cur == null) return ItemEnchantments.EMPTY   ← 쓰지 않고 끝난다
+… Mutable 로 고쳐 stack.set(type, …)
+```
+
+그래서 **`remove` 로 비운 뒤 `enchant` 를 부르면 전부 조용히 무시**됩니다. 예전 코드가 그랬고,
+`custom_data`(`fsys_seal1~6`)에만 각인이 남아 **툴팁엔 보이는데 섬세한 손길·효율 효과가 하나도 안 나왔습니다**
+(형락님 2026-12-15 23:53 "각인으로 섬세한손길하고 효율이런거 붙었는데 실질적으로 효과가 나오지가 않아").
+
+지금은 `writeEnchantLevels` 가 **(1) Holder 를 먼저 전부 찾고 (2) `remove` → `set(EMPTY)` 로 컴포넌트를
+존재하게 만든 뒤 (3) `enchant` 로 하나씩 붙이고 (4) 되읽어 검증** 합니다. 붙일 것이 없으면 컴포넌트를 지웁니다.
+실패는 삼키지 않고 `false` 를 돌려주며, `commitState` 는 그때 칸(`custom_data`)도 이전 값으로 되돌립니다
+(호출측이 재료를 돌려주고 "저장하지 못했습니다" 를 알립니다).
+
+`NoMending_v1.js` · `NoLootEnchant_v2.js` 도 같은 함정을 같이 고쳤습니다 — 예전에는 수선을 빼고 다시 붙이는
+단계가 무시되어(검증 실패 → 원본 복구) **수선이 실제로는 지워지지 않았습니다**.
+
+### 옛 장비 자동 복구 — `syncEnchants`
+
+2026-12-15 이전에 각인한 장비는 칸만 있고 실제 컴포넌트가 비어 있습니다. 아래 시점에 자동으로 채웁니다.
+
+- 접속(`PlayerEvents.loggedIn`) · 강화·각인·감정 창을 열 때 · 플레이 중 5초마다(100틱)
+- `fsys_seal` 이 하나도 없는 아이템(일반 장비·다른 모드 아이템)은 **절대 건드리지 않습니다**.
+- 이미 맞는 장비는 읽기만 하고 쓰지 않습니다. 수선은 복구 때도 넣지 않습니다.
+- 즉시 실행: **`/각인 동기화`** (OP 2) — 확인/복구/실패 개수를 알려 줍니다.
 
 `applyEnchantComponent` 는 **우리가 관리하던 칸의 인첸트만 지우고 다시 붙입니다** —
 루트·명령어로 생긴 다른 인첸트는 지우지 않습니다. 붙인 뒤 레벨을 되읽어 검증합니다.
@@ -239,6 +272,7 @@ fsys_seal1~6 : 각인 칸 — "인첸트id@레벨" (빈 칸은 "")
 | `/감정 점검` | 감정만 잠그는 점검 토글 (강화·각인 점검과 별도) |
 | `/각인` | 일반 각인 창 (OP여도 재료 필요) |
 | `/각인 관리` | 관리자 무료 각인 창 |
+| `/각인 동기화` | 각인 칸(`fsys_seal`) → 실제 `minecraft:enchantments` 즉시 보정 (OP 2) |
 | `/각인 점검` | 각인 점검 토글 |
 
 ### 관리자 무료 세션
