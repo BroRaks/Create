@@ -25,8 +25,11 @@ public sealed class LauncherSettings
     /// <summary>저장된 설정의 형식 버전. 예전 파일에는 없으므로 0으로 읽힌다.</summary>
     public int SettingsSchemaVersion { get; set; }
 
-    /// <summary>1.4.29: 기본 게임 설정(options.txt)을 새로 설치한 버전. 예전 파일에는 없으므로 0으로 읽힌다.</summary>
-    public const int CurrentOptionsResetVersion = 1;
+    /// <summary>기본 게임 설정(options.txt)을 새로 설치한 버전. 예전 파일에는 없으므로 0으로 읽힌다.
+    /// 1 = 1.4.29 최초 일회성 설치, 2 = B키 가방 충돌 해소로 전원 1회 덮어쓰기.
+    /// 이 값을 올리면 전원이 딱 한 번 기본 options.txt 를 새로 받고(기존 파일은 백업),
+    /// 그다음부터는 다시 보존 목록에 걸려 유저 설정이 유지된다.</summary>
+    public const int CurrentOptionsResetVersion = 2;
 
     /// <summary>options.txt 1회 초기화를 이미 마쳤는가.</summary>
     public int OptionsResetVersion { get; set; }
