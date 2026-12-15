@@ -67,7 +67,7 @@
       cfg = $Internal.getClientConfigs()
       if (!cfg) return false
       val = cfg.getIngredientListConfig().maxColumns()
-      cur = val.get()
+      cur = Number(val.get())   // Rhino: Java Integer 는 Number() 로 풀어야 === 비교가 된다
       if (cur !== MAX_COLUMNS) {
         val.set($Integer ? $Integer.valueOf(MAX_COLUMNS) : MAX_COLUMNS)
         console.info(TAG + '재료 목록 열 수 ' + cur + ' → ' + MAX_COLUMNS)
