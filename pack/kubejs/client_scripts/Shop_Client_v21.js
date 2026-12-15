@@ -299,6 +299,22 @@
   function buyUnitPrice(entry) { return entry ? appliedPrice(entry.buyPrice, entry.priceRate) : 0 }
   function sellUnitPrice(entry) { return entry ? appliedPrice(entry.sellPrice, entry.priceRate) : 0 }
 
+  // v19 — 동적 시세 단계 적용 총액 (서버 Shop_Server_v12.js steppedTotal 과 같은 규칙)
+  //   i번째 개는 시세 (현재 ± 2xi)% 로 계산해 합산한다. 표시 총액 = 실제 거래 총액.
+  function steppedTotal(entry, basePrice, qty, dir) {
+    var q = Math.max(0, Math.floor(Number(qty) || 0))
+    if (q < 1 || !entry) return 0
+    if (parseDynamic(entry.dynamic) !== 1) return appliedPrice(basePrice, entry.priceRate) * q
+    var rate0 = parseRate(entry.priceRate)
+    var sum = 0
+    for (var i = 0; i < q; i++) {
+      sum += appliedPrice(basePrice, rate0 + dir * 2 * i)
+    }
+    return sum
+  }
+  function buyTotalPrice(entry, qty) { return entry ? steppedTotal(entry, entry.buyPrice, qty, 1) : 0 }
+  function sellTotalPrice(entry, qty) { return entry ? steppedTotal(entry, entry.sellPrice, qty, -1) : 0 }
+
   var COL_RATE_UP = (0xFFCC3636 | 0)
   var COL_RATE_DOWN = (0xFF2E8F62 | 0)
   var COL_RATE_FLAT = (0xFF6B7A90 | 0)
@@ -2207,7 +2223,7 @@
 
       // 구매 금액 (버튼 라벨에 함께 — 누르기 전에 얼마인지 보이게)
       var canBuy = uBuy > 0 && mStock !== 0
-      var totalBuy = uBuy * qty
+      var totalBuy = buyTotalPrice(obj, qty)
       var buyLabel = uBuy > 0 ? ('구매하기 · ' + SHARED.formatMoney(totalBuy) + '원') : '구매 불가'
       if (font.width(buyLabel) > innerW - 8) buyLabel = '구매하기'
 
@@ -2376,7 +2392,7 @@
           clickAreas.push({ x: plusX, y: rowY + 1, w: 13, h: 14, fn: () => cartBump(cid, 1) })
         })(cLine.id)
 
-        var lineTxt = SHARED.formatMoney(buyUnitPrice(cEntry) * cQty * cUnit) + '원'
+        var lineTxt = SHARED.formatMoney(buyTotalPrice(cEntry, cQty)) + '원'
         drawRightStr(g, font, fitText(font, lineTxt, Math.max(20, priceRight - (plusX + 15))), priceRight, rowY + 4, overStock ? TH.inkRed : TH.inkGold, false)
 
         var rmX = cx + cw - 36
@@ -2815,8 +2831,8 @@
         var totalItems = unit * qtyNum
         var uBuy = buyUnitPrice(mObj)
         var uSell = sellUnitPrice(mObj)
-        var totalBuy = uBuy * qtyNum
-        var totalSell = uSell * qtyNum
+        var totalBuy = buyTotalPrice(mObj, qtyNum)
+        var totalSell = sellTotalPrice(mObj, qtyNum)
         var have = invCount(mObj)
         var haveBundles = Math.floor(have / unit)
         var mStock = Number(mObj.stock)
@@ -3012,7 +3028,7 @@
       for (var i = 0; i < state.cart.length; i++) {
         var en = findShopItem(state.cart[i].id)
         if (!en) continue
-        sum += buyUnitPrice(en) * Math.floor(Number(state.cart[i].qty) || 0)
+        sum += buyTotalPrice(en, Math.floor(Number(state.cart[i].qty) || 0))
       }
       return sum
     }

@@ -1,6 +1,21 @@
 // kubejs/server_scripts/Shop_Server_v12.js
 // 이전 Shop_Server_v11.js 는 지우고 넣어 주세요. (Shop_Shared_v2.js / Shop_Client_v21.js 와 함께 사용)
 //
+// ── v19 (2026-12-15) — 상점 헛점 2개 차단 (기계톱 차익 · 동적 시세 펌프) ──
+//   1) 기계톱 원목→판자 차익: Create 기계톱은 원목 1개를 판자 최대 6개로 자른다(조합대 4개).
+//      기존 원목 구매가(8/10/12원)로는 판자 6개 매입(숙련 105%)이 더 비싸 자동화 무한 루프였다.
+//      → 판자 매입가(플레이어 수입)는 그대로 두고 원목 구매가만 13/13/19원으로 올린다.
+//        참나무류: 판자 6개 매입 floor(2x6x1.05)=12 < 13 / 검은참나무류: floor(3x6x1.05)=18 < 19.
+//      기존 월드도 저장값이 v18 카탈로그 값 그대로일 때만 올린다(관리자 수정본 보존, 감사 로그로 알림).
+//      가격 감사 SPLIT_RECIPES 의 원목→판자도 조합대 4개가 아닌 기계톱 최대 6개 기준으로 본다.
+//   2) 동적 시세 펌프: 예전에는 거래 수량 전체에 거래 전 시세를 적용하고 시세는 거래 후
+//      수량x2%씩 움직여, 50개 사서(시세 100→200%) 바로 되팔면 매입가가 구매가의 105%가 됐다.
+//      → 개당 단계 적용: i번째 개는 시세 (현재 ± 2xi)% 로 계산한다(구매 +, 판매 -, 50~200% 클램프).
+//        50개 구매 총액 ≈ 기준가의 149% 평균, 직후 50개 판매 총액 ≈ 매입 기준가의 151% 평균이라
+//        매입/구매 비율이 최대 0.5인 카탈로그에서는 숙련 105%를 붙여도 구매 총액의 약 53%만 회수된다.
+//      클라이언트 총액 표시(Shop_Client_v21.js)도 같은 단계 합산으로 맞췄다.
+//   3) 카탈로그 버전 18 → 19.
+//
 // ── v18 (2026-12-15) — 팩에 없는 아이템 ID 정리 (상점이 안 열리던 오류) ──
 //   서버 로그: Shop_Server_v12.js#1790 / Error in 'ServerEvents.tick' · 'NetworkEvents.dataReceived' · '/상점'
 //              Failed to read item stack from create_confectionery:caramel: Item with ID ... does not exist!
@@ -344,8 +359,10 @@
   //       → Item.of 가 예외를 던져 ServerEvents.tick · /상점이 통째로 죽었다(2026-12-15 서버 로그).
   //       같은 자리는 실제 아이템 caramelized_marshmellow_on_a_stick 으로 대체(30/60 유지).
   //     · 기존 월드 저장 목록에 남아 있던 없는 ID 도 loadShop 에서 지운다(purgeInvalidShop).
+  //   19 (2026-12-15) — 기계톱 원목→판자 차익 차단: 원목 8종 구매가 상향(8/10/12 → 13/13/19).
+  //     · 저장값이 v18 카탈로그 값 그대로일 때만 올린다(관리자 수정본 보존).
   // ══════════════════════════════════════════════════════════════
-  var CATALOG_VERSION = 18
+  var CATALOG_VERSION = 19
   var CATALOG_KEY = 'shop_catalog_ver'
 
   // v16 — 상점에서 빼는 날고기·날생선 (사서 구워 되팔면 이득이 났다)
@@ -464,6 +481,19 @@
   //   저장된 빵이 16/60(v16) 또는 30/60(v15 이전) 그대로면 30/60 으로 맞춘다.
   var BREAD_RAISE_PREV = [16, 60]
 
+  // v19 — 기계톱 차익 차단용 원목 'v18 카탈로그 값' [매입가(sell), 구매가(buy)].
+  //   저장값이 이것 그대로일 때만 구매가를 새 카탈로그 값(13/13/19)으로 올린다.
+  var LOG_REPRICE_PREV = {
+    'minecraft:oak_log': [3, 8],
+    'minecraft:spruce_log': [3, 8],
+    'minecraft:birch_log': [3, 8],
+    'minecraft:jungle_log': [4, 10],
+    'minecraft:acacia_log': [4, 10],
+    'minecraft:dark_oak_log': [5, 12],
+    'minecraft:cherry_log': [5, 12],
+    'minecraft:mangrove_log': [5, 12]
+  }
+
   var CATALOG_TABLE = [
     // ── 원재료 (날것) (67종) ──
     //   v16: 날고기·날생선(beef·porkchop·chicken·mutton·rabbit·cod·salmon)은 상점에서 뺐습니다.
@@ -528,14 +558,14 @@
     ['minecraft:gold_nugget', 1, 3, 0, 'mineral', 'common'],
     ['minecraft:netherite_scrap', 1, 200, 0, 'mineral', 'rare'],
     ['minecraft:netherite_ingot', 1, 800, 0, 'mineral', 'epic'],
-    ['minecraft:oak_log', 1, 3, 8, 'block', 'common'],
-    ['minecraft:spruce_log', 1, 3, 8, 'block', 'common'],
-    ['minecraft:birch_log', 1, 3, 8, 'block', 'common'],
-    ['minecraft:jungle_log', 1, 4, 10, 'block', 'common'],
-    ['minecraft:acacia_log', 1, 4, 10, 'block', 'common'],
-    ['minecraft:dark_oak_log', 1, 5, 12, 'block', 'common'],
-    ['minecraft:cherry_log', 1, 5, 12, 'block', 'common'],
-    ['minecraft:mangrove_log', 1, 5, 12, 'block', 'common'],
+    ['minecraft:oak_log', 1, 3, 13, 'block', 'common']  // v19: 기계톱 판자 6개 차익 차단,
+    ['minecraft:spruce_log', 1, 3, 13, 'block', 'common']  // v19: 기계톱 판자 6개 차익 차단,
+    ['minecraft:birch_log', 1, 3, 13, 'block', 'common']  // v19: 기계톱 판자 6개 차익 차단,
+    ['minecraft:jungle_log', 1, 4, 13, 'block', 'common']  // v19: 기계톱 판자 6개 차익 차단,
+    ['minecraft:acacia_log', 1, 4, 13, 'block', 'common']  // v19: 기계톱 판자 6개 차익 차단,
+    ['minecraft:dark_oak_log', 1, 5, 19, 'block', 'common']  // v19: 기계톱 판자 6개 차익 차단,
+    ['minecraft:cherry_log', 1, 5, 19, 'block', 'common']  // v19: 기계톱 판자 6개 차익 차단,
+    ['minecraft:mangrove_log', 1, 5, 19, 'block', 'common']  // v19: 기계톱 판자 6개 차익 차단,
     // ── 가공품 · 요리 (12종) ──
     //   v16: 빵 매입가 30 → 16 이었으나, v17 에서 밀이 판매 전용이 되어 가공이득이 사라져 30 으로 복구(구매가 60 그대로).
     //   v17: 구운 고기·생선 7종(cooked_*)은 상점에서 완전히 뺐습니다.
@@ -1463,6 +1493,33 @@
       }
     }
 
+    // ══════════════════════════════════════════════════════════════
+    // v19 — 기계톱 원목→판자 차익 차단: 원목 구매가 상향
+    //   (v19 이전 월드에서 한 번만. 저장값이 v18 카탈로그 값 그대로일 때만 올린다)
+    // ══════════════════════════════════════════════════════════════
+    var logUp = []
+    var logKept = []
+    if (ver < 19) {
+      for (var l19 = 0; l19 < shop.length; l19++) {
+        var lg = shop[l19]
+        var lgPrev = LOG_REPRICE_PREV[String(lg.itemId)]
+        if (!lgPrev) continue
+        var lgSell = Math.floor(Number(lg.sellPrice) || 0)
+        var lgBuy = Math.floor(Number(lg.buyPrice) || 0)
+        var lgRow = catalogRowOf(lg.itemId)
+        if (!lgRow) continue
+        var lgWant = Math.max(0, Math.floor(Number(lgRow[3]) || 0))
+        if (lgBuy >= lgWant) continue
+        if (lgSell !== lgPrev[0] || lgBuy !== lgPrev[1]) {
+          // 관리자가 직접 고친 가격은 그대로 둔다 (아래 가격 감사가 차익이면 로그로 알린다)
+          logKept.push(String(lg.itemId) + ' ' + lgBuy + '/' + lgSell)
+          continue
+        }
+        logUp.push(String(lg.itemId).replace('minecraft:', '') + ' 구매 ' + lgBuy + ' → ' + lgWant)
+        lg.buyPrice = lgWant
+      }
+    }
+
     saveShop(server, shop)
     root.putInt(CATALOG_KEY, CATALOG_VERSION)
     console.info('[Shop] 카탈로그 v' + CATALOG_VERSION + ' 이관 완료 — 상품 ' + shop.length + '종 / 개당 전환 ' +
@@ -1471,7 +1528,8 @@
       '날고기·날생선 제외 ' + removedMeat.length + '종 / 강화 카테고리 이동 ' + movedEnhance.length + '종 / ' +
       '빵 매입가 인하 ' + breadLowered.length + '종 / 구운 고기·생선 제외 ' + removedCooked.length +
       '종 / Create 품목 제외 ' + removedCreate.length + '종 / 식재료 판매 전용 ' + madeSellOnly.length +
-      '종 / 판매 전용 매입가 보정 ' + fixedSellOnly.length + '종 / 빵 매입가 복구 ' + breadRestored.length + '종' +
+      '종 / 판매 전용 매입가 보정 ' + fixedSellOnly.length + '종 / 빵 매입가 복구 ' + breadRestored.length + '종 / ' +
+      '원목 구매가 상향 ' + logUp.length + '종' +
       (missing.length > 0 ? (' / 이 팩에 없어 건너뜀: ' + missing.join(', ')) : ''))
     if (unitFixed.length > 0) console.info('[Shop] 개당 전환 → ' + unitFixed.join(' | '))
     if (refreshed.length > 0) console.info('[Shop] 기본 가격 갱신 → ' + refreshed.join(' | '))
@@ -1488,6 +1546,8 @@
     if (keptSellOnly.length > 0) console.info('[Shop] v17 식재료 가격은 관리자 수정본이라 그대로 둠 → ' + keptSellOnly.join(' | '))
     if (breadRestored.length > 0) console.info('[Shop] v17 빵 매입가 복구(판매 전용 재료) → ' + breadRestored.join(' | '))
     if (breadKept17.length > 0) console.info('[Shop] v17 빵 가격은 관리자 수정본이라 그대로 둠 → ' + breadKept17.join(' | '))
+    if (logUp.length > 0) console.info('[Shop] v19 원목 구매가 상향(기계톱 판자 차익 차단) → ' + logUp.join(' | '))
+    if (logKept.length > 0) console.info('[Shop] v19 원목 가격은 관리자 수정본이라 그대로 둠 → ' + logKept.join(' | '))
     // 이관이 끝난 뒤 가격 위생(사서 되팔기·같은 품목 두 줄) 검사 결과를 로그로 남긴다
     var audit = auditShopPrices(shop)
     if (audit.length > 0) console.warn('[Shop] 가격 점검에서 확인이 필요한 품목: ' + audit.join(' | '))
@@ -1502,15 +1562,16 @@
   //      → 한 개를 사서 N개로 불려 팔 때 이득이 없어야 한다
   //   위반이 있으면 사람이 읽을 수 있는 줄을 돌려준다 (가격을 강제로 고치지는 않는다 — 관리자 선택)
   // ══════════════════════════════════════════════════════════════
+  // v19: 원목→판자는 조합대 4개가 아니라 Create 기계톱 최대 6개 기준으로 검사한다.
   var SPLIT_RECIPES = [
-    ['minecraft:oak_log', 'minecraft:oak_planks', 4],
-    ['minecraft:spruce_log', 'minecraft:spruce_planks', 4],
-    ['minecraft:birch_log', 'minecraft:birch_planks', 4],
-    ['minecraft:jungle_log', 'minecraft:jungle_planks', 4],
-    ['minecraft:acacia_log', 'minecraft:acacia_planks', 4],
-    ['minecraft:dark_oak_log', 'minecraft:dark_oak_planks', 4],
-    ['minecraft:cherry_log', 'minecraft:cherry_planks', 4],
-    ['minecraft:mangrove_log', 'minecraft:mangrove_planks', 4],
+    ['minecraft:oak_log', 'minecraft:oak_planks', 6],
+    ['minecraft:spruce_log', 'minecraft:spruce_planks', 6],
+    ['minecraft:birch_log', 'minecraft:birch_planks', 6],
+    ['minecraft:jungle_log', 'minecraft:jungle_planks', 6],
+    ['minecraft:acacia_log', 'minecraft:acacia_planks', 6],
+    ['minecraft:dark_oak_log', 'minecraft:dark_oak_planks', 6],
+    ['minecraft:cherry_log', 'minecraft:cherry_planks', 6],
+    ['minecraft:mangrove_log', 'minecraft:mangrove_planks', 6],
     ['minecraft:white_wool', 'minecraft:string', 4],
     ['minecraft:glass', 'minecraft:glass_pane', 16],
     ['minecraft:iron_block', 'minecraft:iron_ingot', 9],
@@ -1954,6 +2015,26 @@
     var p = Math.floor(Number(raw) || 0)
     if (p <= 0) return 0
     return Math.max(1, Math.round(p * clampRate(rate) / 100))
+  }
+
+  // v19 — 동적 시세 단계 적용 총액 (시세 펌프 차단)
+  //   예전: 수량 전체에 거래 전 시세 적용 → 50개 사면 시세가 100→200%로 뛰고
+  //         되팔 때 전량 200% 매입이라 한 바퀴 +5% (매입/구매 0.5 x 시세 2배 x 숙련 105%).
+  //   지금: i번째 개(0부터)는 시세 (현재 + dir x RATE_STEP x i)% 로 계산한다.
+  //         구매 dir=+1, 판매 dir=-1. 고정가 상품은 예전과 같은 단가 x 수량.
+  //   검증: 시세 100%에서 50개 구매 = 시세 100,102,...,198% 합산(평균 149%),
+  //         직후 50개 판매 = 200,198,...,102% 합산(평균 151%)에 매입/구매 최대 0.5와
+  //         숙련 105%를 곱해도 구매 총액의 약 53%만 회수된다 — 반복해도 돈이 늘지 않는다.
+  function steppedTotal(entry, basePrice, qty, dir) {
+    var q = Math.max(0, Math.floor(Number(qty) || 0))
+    if (q < 1) return 0
+    if (!entry || entry.dynamic !== 1) return appliedPrice(basePrice, entry ? entry.priceRate : 100) * q
+    var rate0 = clampRate(entry.priceRate)
+    var sum = 0
+    for (var i = 0; i < q; i++) {
+      sum += appliedPrice(basePrice, rate0 + dir * RATE_STEP * i)
+    }
+    return sum
   }
 
   // ── 즐겨찾기: 플레이어 persistentData 에 줄바꿈으로 구분해 저장 ──
@@ -3744,7 +3825,8 @@
     var unit = Math.max(1, Math.floor(Number(entry.count) || 1))
     var totalItems = unit * qty
     var unitPrice = appliedPrice(entry.buyPrice, entry.priceRate)
-    var totalPrice = unitPrice * qty
+    // v19: 동적 상품은 개당 시세를 단계 적용해 합산한다 (고정가는 단가 x 수량 그대로)
+    var totalPrice = steppedTotal(entry, entry.buyPrice, qty, 1)
     var rateBefore = clampRate(entry.priceRate)
 
     // 인챈트·커스텀 데이터가 있는 상품은 지급 전에 복원이 되는지 먼저 확인한다
@@ -3882,7 +3964,8 @@
     // v12: 생활 숙련 판매 보너스 — 화면 가격에 배율을 곱해 실제 입금액을 정한다
     var lifePct = lifeSellPct(p)
     var rateBefore = clampRate(entry.priceRate)
-    var income = Math.floor(unitPrice * qty * lifePct / 100)
+    // v19: 동적 상품은 팔수록 시세가 내려가는 단계 합산에 숙련 배율을 곱한다
+    var income = Math.floor(steppedTotal(entry, entry.sellPrice, qty, -1) * lifePct / 100)
     if (income < 1 && unitPrice > 0) income = 1
     // v15: 인벤토리에서 실제로 빠진 개수만 인정한다 (클라이언트가 보낸 개수를 믿지 않는다)
     var took = takeItemsVerified(p, entry, totalItems)
@@ -4037,17 +4120,19 @@
       var unit = Math.max(1, Math.floor(Number(entry.count) || 1))
       var unitPrice = appliedPrice(entry.buyPrice, entry.priceRate)
       var items = unit * line.qty
+      // v19: 장바구니도 동적 상품은 개당 시세 단계 합산 (단일 구매와 같은 규칙)
+      var lineCost = steppedTotal(entry, entry.buyPrice, line.qty, 1)
       plan.push({
         entry: entry,
         qty: line.qty,
         unit: unit,
         unitPrice: unitPrice,
         items: items,
-        cost: unitPrice * line.qty,
+        cost: lineCost,
         ms: maxStackOf(entry),
         name: entryDisplayName(entry, probe)
       })
-      total += unitPrice * line.qty
+      total += lineCost
       totalItemsAll += items
     }
 
