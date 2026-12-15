@@ -996,7 +996,14 @@
 
   // ══════════════════════════════════════════════════════════════
   // 15. 내보내기
+  //   ⚠ global 의 '키' 는 startup 스크립트에서만 만들 수 있다 (KubeJS 1.21 규칙).
+  //      서버/클라 스크립트에서 `global.ForgeCore = {...}` 처럼 키를 새로 넣으면
+  //      "'global' cannot be assigned to in client or server scripts" 로 스크립트 로드가 죽는다.
+  //      그래서 키는 여기(startup)에서 빈 객체로 만들어 두고,
+  //      Forge_Server_v8.js 가 그 객체의 '속성' 을 채운다(속성 변경은 서버에서도 허용).
   // ══════════════════════════════════════════════════════════════
+  global.ForgeCore = {}
+
   global.ForgeShared = {
     F: F,
     RATE_TABLE: RATE_TABLE,

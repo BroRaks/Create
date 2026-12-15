@@ -931,7 +931,10 @@
     if (id === 'minecraft:ancient_debris') return true
     // 바닐라에는 통합 'minecraft:ores' 태그가 없다(광물별 *ores 태그만 있음).
     // NeoForge 공통 태그 'c:ores' 가 Create 등에서 제공되므로 그것만 본다.
-    try { if (block.hasTag('#c:ores')) return true } catch (e) {}
+    // ⚠ 태그 이름에 '#' 을 붙이면 안 된다 — KubeJS 의 hasTag 는 '#' 을 ID 로 파싱하다가
+    //    "Could not create ID from '#c:ores'!" 를 던지고, 이 예외는 이 Rhino 빌드에서
+    //    JS try/catch 로 잡히지 않아 BlockEvents.broken 핸들러 전체가 매번 죽는다(2026-12-15).
+    try { if (block.hasTag('c:ores')) return true } catch (e) {}
     return false
   }
 

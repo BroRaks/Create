@@ -2195,8 +2195,21 @@
   // ForgeCore — Engrave_Server_v1.js 가 호출 시점에 조회해 쓰는 공통 헬퍼
   //   (로드 순서와 무관하게, 각인 쪽은 global.ForgeCore 를 그때그때 읽습니다.
   //    여기에 없는 헬퍼를 각인 쪽에 복사해 만들지 마세요 — 저장 키/검증이 갈라집니다)
+  //
+  //   ⚠ KubeJS 1.21 은 **startup 스크립트에서만** global 의 키를 만들 수 있습니다.
+  //      예전처럼 여기서 `global.ForgeCore = {...}` 라고 쓰면
+  //      "'global' cannot be assigned to in client or server scripts" 로
+  //      **이 스크립트 전체가 로드 실패**해서 모루·각인·감정이 전부 죽었습니다(2026-12-15).
+  //      → 빈 객체는 Forge_Shared_v5.js(startup)가 만들고, 여기서는 그 객체의
+  //        속성만 채웁니다. (키 추가가 아니라 속성 변경이라 서버 스크립트에서도 허용)
   // ══════════════════════════════════════════════════════════════
-  global.ForgeCore = {
+  var CORE_BOX = null
+  try { CORE_BOX = global.ForgeCore } catch (eCoreBox) { CORE_BOX = null }
+  if (!CORE_BOX) {
+    console.error('[Forge] global.ForgeCore 가 없습니다 — kubejs/startup_scripts/Forge_Shared_v5.js 를 함께 넣고 서버를 재시작해 주세요. (각인·감정이 동작하지 않습니다)')
+  }
+
+  var CORE_EXPORT = {
     OP_LEVEL: OP_LEVEL,
     INV_SIZE: INV_SIZE,
     safe: safe,
@@ -2264,6 +2277,13 @@
     readEnchantLevels: readEnchantLevels,
     enchantCountOf: enchantCountOf,
     applyEnchantComponent: applyEnchantComponent
+  }
+
+  // ForgeShared 가 만들어 둔 공유 객체에 헬퍼를 채워 넣는다 (키를 새로 만들지 않는다)
+  if (CORE_BOX) {
+    for (var coreKey in CORE_EXPORT) {
+      if (Object.prototype.hasOwnProperty.call(CORE_EXPORT, coreKey)) CORE_BOX[coreKey] = CORE_EXPORT[coreKey]
+    }
   }
 
   console.info('[Forge] 서버 v8 준비 완료 — 강화 0~' + F.MAX_ENH + ' / 수리(내구도 100%) / 감정 등급 ' + S.GRADES.length +

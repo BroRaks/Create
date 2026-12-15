@@ -510,14 +510,22 @@
     console.error(TAG + ' /수선정리 명령을 등록하지 못했습니다: ' + eCmd)
   }
 
-  // 다른 스크립트(NoLootEnchant 등)가 같이 쓰도록 내보낸다
-  global.NoMending = {
-    MENDING_ID: MENDING_ID,
-    isBlocked: isBlocked,
-    cleanStack: cleanStack,
-    stripBlockedFromComponent: stripBlockedFromComponent,
-    blankBlockedSeals: blankBlockedSeals,
-    sweepPlayer: sweepPlayer,
-    STATS: STATS
+  // 다른 스크립트(NoLootEnchant · QA)가 같이 쓰도록 내보낸다
+  //   ⚠ global 의 '키' 는 startup 스크립트에서만 만들 수 있다 (KubeJS 1.21).
+  //      빈 그릇은 startup_scripts/NoMending_Shared_v1.js 가 만들고,
+  //      여기서는 그 객체의 속성만 채운다 (예전처럼 global.NoMending = {...} 라고 쓰면
+  //      이 파일 로드가 실패해서 수선 정리 이벤트가 하나도 안 걸린다).
+  var NM_BOX = null
+  try { NM_BOX = global.NoMending } catch (eNM) { NM_BOX = null }
+  if (!NM_BOX) {
+    console.error(TAG + ' global.NoMending 이 없습니다 — kubejs/startup_scripts/NoMending_Shared_v1.js 를 함께 넣고 게임을 재시작해 주세요.')
+  } else {
+    NM_BOX.MENDING_ID = MENDING_ID
+    NM_BOX.isBlocked = isBlocked
+    NM_BOX.cleanStack = cleanStack
+    NM_BOX.stripBlockedFromComponent = stripBlockedFromComponent
+    NM_BOX.blankBlockedSeals = blankBlockedSeals
+    NM_BOX.sweepPlayer = sweepPlayer
+    NM_BOX.STATS = STATS
   }
 })()

@@ -15,17 +15,31 @@ NeoForge 1.21.1 / KubeJS 2101.7.2 기준.
 
 | 파일 | 역할 |
 |---|---|
-| `kubejs/startup_scripts/Forge_Shared_v5.js` | 등급 확률표·인첸트 후보표·강화 표·재료 아이템 등록 (startup — **게임 재시작 필요**) |
-| `kubejs/server_scripts/Forge_Server_v8.js` | 강화/수리/잠금, 인첸트 컴포넌트 기록, 명령어, `global.ForgeCore` |
+| `kubejs/startup_scripts/Forge_Shared_v5.js` | 등급 확률표·인첸트 후보표·강화 표·재료 아이템 등록 + `global.ForgeCore = {}` 그릇 (startup — **게임 재시작 필요**) |
+| `kubejs/server_scripts/Forge_Server_v8.js` | 강화/수리/잠금, 인첸트 컴포넌트 기록, 명령어, `global.ForgeCore` 속성 채우기 |
 | `kubejs/server_scripts/Appraise_Server_v1.js` | 숫돌 우클릭·`/감정`, 등급 추첨·비용 차감 |
 | `kubejs/server_scripts/Engrave_Server_v1.js` | 마법부여대 우클릭·`/각인`, 랜덤 마법부여 적용/해제 |
 | `kubejs/server_scripts/NoMending_v1.js` | 수선(minecraft:mending) 차단 — 접속·2초마다 인벤토리·엔더 상자 정리, `/수선정리` |
+| `kubejs/startup_scripts/NoMending_Shared_v1.js` | `global.NoMending = {}` 그릇만 만드는 startup 파일 (서버가 속성만 채움) |
 | `kubejs/client_scripts/Forge_Client_v14.js` | 강화 창(강화·수리·잠금 3탭) + 5타 단조 미니게임 + 아이템 툴팁 |
 | `kubejs/client_scripts/Appraise_Client_v1.js` | 장비 감정 창(에메랄드·금박 감정대 · 수정구 연출) |
 | `kubejs/client_scripts/Engrave_Client_v1.js` | 마력 각인 창(각인 칸 0~6 · 랜덤 각인) |
 | `kubejs/assets/kubejs/textures/gui/forge_v15/` | 강화 창 텍스처 27장 |
 | `kubejs/assets/kubejs/textures/gui/appraise_v1/` | 감정 창 텍스처 22장 (제이드 + 금박 + 수정구) |
 | `kubejs/assets/kubejs/textures/gui/engrave_v1/` | 각인 창 텍스처 18장 (딥 네이비 + 룬) |
+
+## ⚠ KubeJS 1.21 — `global` 은 startup 에서만 키를 만들 수 있습니다 (2026-12-15)
+
+KubeJS 1.21.1(2101.7.2)부터 **server/client 스크립트는 `global` 에 새 키를 넣을 수 없습니다**.
+`global.ForgeCore = { … }` 처럼 쓰면
+`'global' cannot be assigned to in client or server scripts` 로 **그 스크립트 전체가 로드 실패**합니다.
+2026-12-15 서버에서 이 한 줄 때문에 `Forge_Server_v8.js` 가 로드되지 않아
+모루 창·각인 창·감정 창이 하나도 열리지 않았습니다(로그: `[Engrave] global.ForgeCore 가 없습니다 …`).
+
+- ✅ 키는 `Forge_Shared_v5.js`(startup)의 `global.ForgeCore = {}` 에서 만들고
+- ✅ `Forge_Server_v8.js`(server)는 그 객체의 **속성만** 채웁니다
+  (문서 규칙: “An object stored under a key is still an ordinary object, so a server script can change its contents”).
+- ✅ `forge_qa/run_v14.py` 의 `global` 검사가 server/client 스크립트의 `global.X =` 를 막습니다.
 
 ## 수리 (모루 · 「수리」 탭)
 

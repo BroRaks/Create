@@ -1,6 +1,20 @@
 // kubejs/server_scripts/Shop_Server_v12.js
 // 이전 Shop_Server_v11.js 는 지우고 넣어 주세요. (Shop_Shared_v2.js / Shop_Client_v21.js 와 함께 사용)
 //
+// ── v18 (2026-12-15) — 팩에 없는 아이템 ID 정리 (상점이 안 열리던 오류) ──
+//   서버 로그: Shop_Server_v12.js#1790 / Error in 'ServerEvents.tick' · 'NetworkEvents.dataReceived' · '/상점'
+//              Failed to read item stack from create_confectionery:caramel: Item with ID ... does not exist!
+//   1) 원인 — 카탈로그 표에 `create_confectionery:caramel` 이 있었다. 이 이름은 모드 lang 에만 있고
+//      실제 아이템은 아니다(진짜 아이템은 bar_of_caramel · caramel_bucket).
+//      Item.of('없는:아이디') 는 KubeRuntimeException 을 던지는데 이 Rhino 빌드에서는
+//      **JS try/catch 로 잡히지 않아** tick · 패킷 · 명령어 전체가 죽었다.
+//   2) 수정 — 그 줄을 실제 아이템 caramelized_marshmellow_on_a_stick(30/60) 로 교체.
+//   3) 방어 — Item.getTypeList()(게임 안 모든 아이템 ID) 로 한 번 목록을 만들어
+//      makeStack 이 Item.of 를 부르기 전에 존재를 확인한다. 없으면 경고만 남기고 그 품목을 건너뛴다
+//      (그래서 앞으로 카탈로그에 잘못된 ID 가 하나 들어가도 상점 전체가 죽지 않는다).
+//   4) 기존 월드 — 저장된 상점 목록에 남은 없는 ID 를 loadShop 에서 지운다(purgeInvalidShop).
+//      카탈로그 버전 17 → 18.
+//
 // ── v17 (2026-12-15) — 식재료 판매 전용 · 구운 고기 제외 · 빵 30원 복구 · 모드 요리/유리 ──
 //   형락님: "그러면 구매막고 판매전용으로 재료들해버려" "그러면 빵도 다시 가격 올려도 괜찮네"
 //            "고기 구운거는 그냥 상점에서 빼버리자" "농작물 모드 … 가공식품들 가격넣어서 추가해줘"
@@ -324,8 +338,14 @@
   //     환산한다(판매가 내림·구매가 반올림, 역전 방지). 관리자 수정본도 같은 규칙으로 환산한다.
   //   16 (2026-12-15) — 빵 매입가 30 → 16(밀 3개 구매 18원보다 싸게), 날고기·날생선 7종 제거,
   //     강화 재료 5종 카테고리 'etc' → 'enhance'. 기존 월드 저장 데이터에도 한 번에 적용한다.
+  //   17 (2026-12-15) — 식재료 판매 전용 · 구운 고기 제외 · 빵 30원 복구 · 모드 요리 217종 + 연결 유리 119종.
+  //   18 (2026-12-15) — 이 팩에 **없는 아이템 ID** 를 카탈로그에서 걷어낸다.
+  //     · create_confectionery:caramel 은 모드 lang 에만 있는 이름이라 실제 아이템이 아니다
+  //       → Item.of 가 예외를 던져 ServerEvents.tick · /상점이 통째로 죽었다(2026-12-15 서버 로그).
+  //       같은 자리는 실제 아이템 caramelized_marshmellow_on_a_stick 으로 대체(30/60 유지).
+  //     · 기존 월드 저장 목록에 남아 있던 없는 ID 도 loadShop 에서 지운다(purgeInvalidShop).
   // ══════════════════════════════════════════════════════════════
-  var CATALOG_VERSION = 17
+  var CATALOG_VERSION = 18
   var CATALOG_KEY = 'shop_catalog_ver'
 
   // v16 — 상점에서 빼는 날고기·날생선 (사서 구워 되팔면 이득이 났다)
@@ -728,7 +748,7 @@
     ['create_confectionery:ruby_chocolate_candy', 1, 38, 76, 'food', 'common'], // Ruby Chocolate Candy
     ['create_confectionery:white_chocolate_candy', 1, 34, 68, 'food', 'common'], // White Chocolate Candy
     ['create_confectionery:chocolate_candy', 1, 32, 64, 'food', 'common'], // Chocolate Candy
-    ['create_confectionery:caramel', 1, 30, 60, 'food', 'common'], // Caramel
+    ['create_confectionery:caramelized_marshmellow_on_a_stick', 1, 30, 60, 'food', 'common'], // Caramelized Marshmallow on a Stick
     ['create_confectionery:dark_chocolate_candy', 1, 30, 60, 'food', 'common'], // Dark Chocolate Candy
     ['create_confectionery:honey_candy', 1, 30, 60, 'food', 'common'], // Honey Candy
     ['create_confectionery:caramel_glazed_berries', 1, 25, 50, 'food', 'common'], // Caramel Glazed Berries
@@ -1778,11 +1798,61 @@
     return compsKey(readComponents(stack)) === compsKey(want)
   }
 
+  // ── 아이템 ID 존재 검사 (2026-12-15) ─────────────────────────────
+  //   Item.of('없는:아이디') 는 KubeJS 안에서 KubeRuntimeException 을 던지는데,
+  //   이 예외는 이 Rhino 빌드에서 **JS try/catch 로 잡히지 않는다**
+  //   (로그: server_scripts:Shop_Server_v12.js#1790: Error in 'ServerEvents.tick' /
+  //     'NetworkEvents.dataReceived' / '/상점' — Failed to read item stack ...)
+  //   → 그래서 Item.of 를 부르기 **전에** 레지스트리 목록으로 먼저 거른다.
+  //     목록은 한 번만 만들어 캐시한다 (Item.getTypeList = 게임 안 모든 아이템 ID).
+  var ITEM_ID_SET = null
+  var ITEM_ID_SET_TRIED = false
+  var MISSING_ID_WARNED = {}
+
+  function itemIdSet() {
+    if (ITEM_ID_SET_TRIED) return ITEM_ID_SET
+    ITEM_ID_SET_TRIED = true
+    var set = {}
+    try {
+      var list = Item.getTypeList()
+      var n = 0
+      try { n = list.size() } catch (eSize) { n = 0 }
+      for (var i = 0; i < n; i++) {
+        var one = list.get(i)
+        if (one !== null && one !== undefined) set[String(one)] = 1
+      }
+    } catch (eList) {
+      ITEM_ID_SET = null
+      console.warn('[Shop] 아이템 ID 목록을 읽지 못했습니다 — 존재 검사 없이 진행합니다: ' + eList)
+      return null
+    }
+    ITEM_ID_SET = set
+    return set
+  }
+
+  function itemIdExists(itemId) {
+    var set = itemIdSet()
+    if (!set) return true // 목록을 못 얻으면 판단을 Item.of 에 맡긴다(예전 동작)
+    return set[String(itemId)] === 1
+  }
+
+  function warnMissingId(itemId) {
+    var id = String(itemId)
+    if (MISSING_ID_WARNED[id]) return
+    MISSING_ID_WARNED[id] = true
+    console.warn('[Shop] 이 팩에 없는 아이템 ID 입니다 — 이 품목은 건너뜁니다: ' + id)
+  }
+
   function makeStack(itemId, count, componentsStr) {
     var id = String(itemId)
     var n = Math.max(1, Math.floor(Number(count) || 1))
     var comps = String(componentsStr === undefined || componentsStr === null ? '' : componentsStr)
     var st = null
+    // 존재하지 않는 ID 는 Item.of 를 부르지 않는다 (부르면 예외가 try/catch 를 뚫고 나온다)
+    if (!itemIdExists(id)) {
+      warnMissingId(id)
+      return null
+    }
     if (comps && comps !== '[]') {
       try { st = Item.of(id + comps) } catch (e) { st = null }
       if (!st || st.isEmpty()) return null
@@ -2864,9 +2934,33 @@
     return out
   }
 
+  // v18 — 저장된 상점 목록에서 이 팩에 없는 아이템 ID 를 지운다 (지운 개수 반환)
+  //   아이템 존재 검사는 itemIdExists (Item.getTypeList 캐시) — Item.of 를 부르지 않아 안전하다.
+  function purgeInvalidShop(server, list) {
+    if (!list || !list.length) return 0
+    var keep = []
+    var gone = []
+    for (var i = 0; i < list.length; i++) {
+      if (itemIdExists(list[i].itemId)) {
+        keep.push(list[i])
+        continue
+      }
+      gone.push(String(list[i].itemId))
+    }
+    if (!gone.length) return 0
+    saveShop(server, keep)
+    console.warn('[Shop] 이 팩에 없는 아이템 ID ' + gone.length + '종을 상점에서 지웠습니다 → ' + gone.join(', '))
+    return gone.length
+  }
+
   // 대표 진입점 — v12 이관(없는 품목 보충)이 필요하면 한 번 하고 목록을 다시 읽는다
   function loadShop(server) {
     var list = readShop(server)
+    // v18 — 저장된 목록에 이 팩에 없는 아이템 ID 가 남아 있으면 지운다
+    //   (있으면 카탈로그를 만드는 모든 경로에서 Item.of 가 예외를 던져 상점이 죽는다)
+    try {
+      if (purgeInvalidShop(server, list) > 0) list = readShop(server)
+    } catch (ePurge) {}
     var migrated = false
     try { migrated = ensureCatalog(server) } catch (eMig) {
       console.error('[Shop] v12 카탈로그 이관 실패: ' + eMig)

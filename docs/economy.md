@@ -9,7 +9,7 @@
 
 | 파일 | 역할 |
 |---|---|
-| `kubejs/server_scripts/Shop_Server_v12.js` | 카탈로그 **577종** 전부 개당 거래 · 생활 숙련 판매 보너스 · 카탈로그 v17(식재료 판매 전용 + 구운 고기/Create 제외 + 빵 30원 복구 + 모드 요리 217종 + 연결 유리 119종) · `/상점 내보내기` · 거래 방어(수량·중복·부분 지급) · 가격 위생 점검 |
+| `kubejs/server_scripts/Shop_Server_v12.js` | 카탈로그 **577종** 전부 개당 거래 · 생활 숙련 판매 보너스 · 카탈로그 v18(식재료 판매 전용 + 구운 고기/Create 제외 + 빵 30원 + 모드 요리 217종 + 연결 유리 119종 + **없는 아이템 ID 정리·존재 검사**) · `/상점 내보내기` · 거래 방어(수량·중복·부분 지급) · 가격 위생 점검 |
 | `kubejs/startup_scripts/Shop_Shared_v2.js` · `kubejs/client_scripts/Shop_Client_v21.js` | 카테고리 10종(전체·무기·갑옷·도구·포션·블록·음식·광물·**강화**·기타) — 탭 폭은 카테고리 수에 맞춰 자동 (게임 재시작 필요: Shared) |
 | `kubejs/startup_scripts/Forge_Shared_v5.js` | 강화 골드 비용 (이전 v4 는 삭제, **게임 재시작 필요**) |
 | `kubejs/server_scripts/NoCoinCraft_v1.js` | 누미스매틱스 동전 제작·환전 레시피 차단 |
@@ -206,9 +206,17 @@
 - **백업 복원**에서도 같은 규칙입니다 — 날고기·구운 고기·Create 는 복원하지 않고
   (`날고기·날생선 N개 제외`, `구운 고기·Create 품목 N개 제외`), 식재료는 판매 전용으로,
   옛 빵(480/16 → 30)은 30 으로 넣습니다.
-- 현재 `shop_catalog_ver = 17` — 서버를 새로 켜고 처음 상점을 열 때(또는 명령을 쓸 때) 한 번 돌고,
+- 현재 `shop_catalog_ver = 18` — 서버를 새로 켜고 처음 상점을 열 때(또는 명령을 쓸 때) 한 번 돌고,
   그 뒤로는 아무것도 바꾸지 않습니다.
-- 이 팩에 없는 아이템 id 는 건너뛰고 서버 로그(`logs/kubejs/server.log`)에 남깁니다.
+- **v18(2026-12-15)** — 이 팩에 **없는 아이템 id** 를 걷어냅니다.
+  `create_confectionery:caramel` 은 모드 lang 에만 있는 이름(실제로는 블록/유체)이라
+  `Item.of` 가 예외를 던져 `ServerEvents.tick` · `/상점` 이 통째로 죽었습니다.
+  | 한 일 | 내용 |
+  |---|---|
+  | 카탈로그 교체 | 그 자리를 실제 아이템 `create_confectionery:caramelized_marshmellow_on_a_stick`(30/60)으로 |
+  | 방어 | `Item.getTypeList()`(게임 안 모든 아이템 ID)로 한 번 목록을 만들어, `Item.of` 를 부르기 전에 존재 확인 — 없으면 경고만 남기고 그 품목만 건너뜀 |
+  | 기존 월드 | 저장된 `shop_items` 에 남아 있던 없는 ID 를 상점을 열 때 삭제(`purgeInvalidShop`) |
+- 이 팩에 없는 아이템 id 는 건너뛰고 서버 로그(`logs/kubejs/server.log`)에 `[Shop] 이 팩에 없는 아이템 ID …` 로 남깁니다.
 
 ## 3. 복사·조작 방어
 
