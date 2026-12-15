@@ -1157,6 +1157,8 @@
     if (!player) return
     // 점검 중 비OP에게는 어떤 경로로도 창을 열지 않는다 (모루·지급 등 포함하는 최종 가드)
     if (blockIfMaintenance(player, FORGE_MAINTENANCE_KEY, '강화')) return
+    // 창을 열 때 이미 강화된 도구(예전 저장분 포함)의 채굴 속도 컴포넌트를 맞춘다
+    syncAllMine(player)
     // 강화 창이 열리면 각인 관리자 무료 세션은 끝난다 (다른 창을 열면 해제)
     clearEngraveAdminSession(player)
     var list = listEquipment(player)
@@ -1246,6 +1248,8 @@
     }
     // 실제 마법부여 컴포넌트도 같은 내용으로 맞춘다 (읽기는 이걸로 바닐라가 계산)
     applyEnchantComponent(player, stack, slots, prev.slots)
+    // 도구면 채굴 속도(ATTRIBUTE_MODIFIERS)도 같은 단계로 맞춘다
+    syncMineAttr(stack, { itemId: itemIdOf(stack), enh: enh, slots: slots })
     return true
   }
 
@@ -2142,7 +2146,12 @@
   var ATTR_SPECS = [
     { id: 'forge_attack', attr: 'ATTACK_DAMAGE', key: 'atk', op: 'ADD_VALUE' },
     { id: 'forge_armor', attr: 'ARMOR', key: 'armor', op: 'ADD_VALUE' },
-    { id: 'forge_mine', attr: 'PLAYER_BLOCK_BREAK_SPEED', key: 'minePct', op: 'ADD_MULTIPLIED_BASE' }
+    // 채굴 속도는 기본적으로 **아이템** ATTRIBUTE_MODIFIERS 로 건다 (아래 syncMineAttr).
+    // 이 줄은 그 경로를 못 쓰는 환경에서만 쓰는 대체 경로입니다.
+    // 이름 주의: 1.21.1 Attributes 의 실제 필드는 BLOCK_BREAK_SPEED 이고
+    //   PLAYER_BLOCK_BREAK_SPEED 라는 필드는 없습니다 (예전 코드가 이걸 읽어
+    //   조용히 아무 모디파이어도 걸지 않았습니다 — 2026-12-16 형락님 제보).
+    { id: 'forge_mine', attr: 'BLOCK_BREAK_SPEED', key: 'minePct', op: 'ADD_MULTIPLIED_BASE' }
   ]
 
   var WARNED = {}
@@ -2181,6 +2190,201 @@
       return true
     } catch (e4) { warnOnce('mod:' + spec.id, '속성 적용 실패 ' + spec.id + ': ' + e4) }
     return false
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  // 도구 채굴 속도 — 아이템의 ATTRIBUTE_MODIFIERS 에 직접 넣는다
+  //   (2026-12-16 형락님 "강화가 되어있는데 채굴효율 이 없어 적혀만 있고")
+  //
+  //   1.21.1 실측 (client.jar 바이트코드 + Mojang 공식 매핑)
+  //     · Attributes 에는 BLOCK_BREAK_SPEED(player.block_break_speed, 기본 1.0) 와
+  //       MINING_EFFICIENCY(player.mining_efficiency, 기본 0.0) 가 있고
+  //       PLAYER_BLOCK_BREAK_SPEED 라는 필드는 없다 → 예전 코드는 없는 필드를 읽어
+  //       아무 모디파이어도 걸지 않았다 (툴팁 숫자만 올라가던 원인).
+  //     · Player.getDestroySpeed(BlockState) 는
+  //         f = 도구 기본 속도
+  //         if (f > 1) f += MINING_EFFICIENCY     ← 더하기 (기본 0)
+  //         f *= BLOCK_BREAK_SPEED                ← 곱하기 (기본 1) ← '채굴 +X%' 는 이쪽
+  //       이므로 +20강(채굴 +120%)은 BLOCK_BREAK_SPEED 에 ADD_MULTIPLIED_BASE 1.2 다.
+  //     · BlockBehaviour$BlockStateBase.getDestroyProgress() = getDestroySpeed() / 경도 / (30|100)
+  //       이라 이 값이 그대로 블록을 캐는 속도가 된다.
+  //     · LivingEntity.detectEquipmentUpdates() 가 장비 스택을 컴포넌트까지 비교해
+  //       달라졌을 때만 다시 걸기 때문에, 스택의 컴포넌트를 고치면 다음 틱에 반영된다.
+  //   · EquipmentSlotGroup.MAINHAND — 그 도구를 들었을 때만 걸린다.
+  //   · 이 경로를 못 쓰는 환경에서만 refreshPlayer 가 플레이어 속성으로 대신 건다
+  //     (둘을 같이 걸면 두 배가 되므로 한쪽만 쓴다).
+  // ══════════════════════════════════════════════════════════════
+  var MI = { tried: false, ok: false }
+  var McItemAttrMods = null
+  var McItemAttrEntry = null
+  var McSlotGroup = null
+  var McArrayList = null
+  var MINE_MOD_ID = 'kubejs:forge_mine'
+
+  function miInit() {
+    if (MI.tried) return MI.ok
+    MI.tried = true
+    try {
+      if (!aInit() || !jInit()) { MI.ok = false; return false }
+      McItemAttrMods = Java.loadClass('net.minecraft.world.item.component.ItemAttributeModifiers')
+      McItemAttrEntry = Java.loadClass('net.minecraft.world.item.component.ItemAttributeModifiers$Entry')
+      McSlotGroup = Java.loadClass('net.minecraft.world.entity.EquipmentSlotGroup')
+      McArrayList = Java.loadClass('java.util.ArrayList')
+      MI.ok = !!(McItemAttrMods && McItemAttrEntry && McSlotGroup && McArrayList &&
+        McDataComponents && McModifier && McOperation && McRL)
+      if (!MI.ok) console.error('[Forge] 아이템 속성 클래스가 일부 없습니다 — 도구 채굴 속도가 꺼집니다')
+    } catch (e) {
+      MI.ok = false
+      console.error('[Forge] 아이템 속성 클래스 로드 실패(도구 강화 채굴 속도가 꺼집니다): ' + e)
+    }
+    return MI.ok
+  }
+
+  function rlOf(id) {
+    if (!aInit()) return null
+    try { return McRL.parse(id) } catch (e) {}
+    return null
+  }
+
+  function attrHolderOf(name) {
+    if (!aInit()) return null
+    var h = null
+    try { h = McAttributes[name] } catch (e) { h = null }
+    if (!h) warnOnce('attr:' + name, '속성 없음: ' + name)
+    return h || null
+  }
+
+  // List<Entry> → 보통 배열 (Rhino 에서는 size()/get(i) 로만 읽는다)
+  function modsListOf(mods) {
+    var out = []
+    if (!mods) return out
+    var list = null
+    try { list = mods.modifiers() } catch (e) { list = null }
+    if (!list) return out
+    var n = 0
+    try { n = Number(list.size()) } catch (e2) { n = 0 }
+    for (var i = 0; i < n; i++) {
+      var en = null
+      try { en = list.get(i) } catch (e3) { en = null }
+      if (en) out.push(en)
+    }
+    return out
+  }
+
+  function entryModIdOf(entry) {
+    var m = null
+    try { m = entry.modifier() } catch (e) { m = null }
+    if (!m) return ''
+    try { return String(m.id()) } catch (e2) {}
+    return ''
+  }
+
+  // 도구 한 자루의 ATTRIBUTE_MODIFIERS 를 강화 단계에 맞춘다.
+  //   · 우리가 넣은 kubejs:forge_mine 만 지우고 다시 넣는다
+  //     (기본 컴포넌트의 공격력·공격 속도 줄은 그대로 둔다)
+  //   · 강화 0 이면 우리 것만 빼서 원래 도구로 되돌린다
+  //   반환: 0 = 아이템 경로를 못 씀 / 1 = 이미 맞음 (아무것도 안 씀) / 2 = 고쳤음
+  function syncMineAttr(st, state) {
+    if (!miInit()) return 0
+    if (isEmptyStack(st)) return 0
+    var s = state || stateOf(st)
+    if (S.categoryOf(s.itemId) !== 'tool') return 0
+    var show = true
+    var cur = null
+    try { cur = st.get(McDataComponents.ATTRIBUTE_MODIFIERS) } catch (e1) { cur = null }
+    if (cur) {
+      try { show = !!cur.showInTooltip() } catch (e2) { show = true }
+    }
+    var keep = []
+    var list = modsListOf(cur)
+    var have = -1
+    for (var i = 0; i < list.length; i++) {
+      if (entryModIdOf(list[i]) === MINE_MOD_ID) {
+        have = 0
+        try { have = Number(list[i].modifier().amount()) } catch (e3) { have = 0 }
+        continue
+      }
+      keep.push(list[i])
+    }
+    var pct = S.bonusOf('tool', s.enh, s.slots).minePct
+    var amount = Math.round(Number(pct) * 100) / 10000
+    if (!(amount > 0)) amount = 0
+    if (amount <= 0 && have < 0) return 1               // 넣을 것도 뺄 것도 없다
+    if (amount > 0 && have >= 0 && Math.abs(have - amount) < 0.000001) return 1  // 이미 맞다
+    var jl = new McArrayList()
+    for (var k = 0; k < keep.length; k++) jl.add(keep[k])
+    if (amount > 0) {
+      var holder = attrHolderOf('BLOCK_BREAK_SPEED')
+      var rl = rlOf(MINE_MOD_ID)
+      var op = null
+      try { op = McOperation.ADD_MULTIPLIED_BASE } catch (e4) { op = null }
+      var group = null
+      try { group = McSlotGroup.MAINHAND } catch (e5) { group = null }
+      if (!holder || !rl || !op || !group) {
+        warnOnce('mine_parts', '채굴 속도 모디파이어 재료를 만들지 못했습니다(속성/슬롯)')
+        return 0
+      }
+      var mod = null
+      var entry = null
+      try { mod = new McModifier(rl, amount, op) } catch (e6) { mod = null }
+      if (mod) {
+        try { entry = new McItemAttrEntry(holder, mod, group) } catch (e7) { entry = null }
+      }
+      if (!entry) { warnOnce('mine_entry', '채굴 속도 모디파이어를 만들지 못했습니다'); return 0 }
+      jl.add(entry)
+    }
+    var next = null
+    try { next = new McItemAttrMods(jl, show) } catch (e8) { next = null }
+    if (!next) { warnOnce('mine_mods', 'ATTRIBUTE_MODIFIERS 컴포넌트를 만들지 못했습니다'); return 0 }
+    try {
+      st.set(McDataComponents.ATTRIBUTE_MODIFIERS, next)
+    } catch (e9) {
+      warnOnce('mine_set', 'ATTRIBUTE_MODIFIERS 저장 실패: ' + e9)
+      return 0
+    }
+    // 되읽어 확인 — 저장이 안 되는 환경이면 플레이어 속성 대체 경로로 넘긴다
+    var back = null
+    try { back = st.get(McDataComponents.ATTRIBUTE_MODIFIERS) } catch (e10) { back = null }
+    var bl = modsListOf(back)
+    var seen = -1
+    for (var q = 0; q < bl.length; q++) {
+      if (entryModIdOf(bl[q]) === MINE_MOD_ID) {
+        seen = 0
+        try { seen = Number(bl[q].modifier().amount()) } catch (e11) { seen = 0 }
+      }
+    }
+    if (amount <= 0) return (back && seen < 0) ? 2 : 0
+    if (!back || seen < 0) return 0
+    return (Math.abs(seen - amount) < 0.000001) ? 2 : 0
+  }
+
+  // 손에 든 도구 하나 (틱마다) — 0 이면 아이템 경로를 못 쓰니 플레이어 속성으로 대신 건다
+  function syncMainhandMine(player) {
+    if (!miInit()) return 0
+    var mh = null
+    try { mh = player.mainHandItem } catch (e) { return 0 }
+    if (isEmptyStack(mh)) return 0
+    if (S.categoryOf(itemIdOf(mh)) !== 'tool') return 0
+    return syncMineAttr(mh)
+  }
+
+  // 창을 열 때 · 이미 강화된 도구(예전 저장분 포함)를 한 번 맞춘다
+  function syncAllMine(player) {
+    if (!miInit()) return
+    var inv = invOf(player)
+    if (!inv) return
+    var dirty = false
+    for (var i = 0; i < INV_SIZE; i++) {
+      var st = null
+      try { st = inv.getItem(i) } catch (e) { break }
+      if (isEmptyStack(st)) continue
+      if (S.categoryOf(itemIdOf(st)) !== 'tool') continue
+      if (syncMineAttr(st) === 2) {
+        try { inv.setItem(i, st) } catch (e2) {}
+        dirty = true
+      }
+    }
+    if (dirty) syncInv(player)
   }
 
   function wornStacks(player) {
@@ -2223,13 +2427,21 @@
     if (!player) return
     if (!aInit()) return
     var b = gearBonus(player)
+    // 채굴 속도 — 아이템 ATTRIBUTE_MODIFIERS 는 스택이 바뀌면 MC 가 다시 걸지만,
+    //   갓 들게 된 도구·예전 저장분은 컴포넌트가 비어 있으므로 여기서 맞춘다.
+    //   (이미 맞으면 syncMineAttr 이 아무것도 쓰지 않는다)
+    var mineRes = syncMainhandMine(player)
+    if (mineRes === 2) { try { syncInv(player) } catch (eMineSync) {} }
     var sig = b.atk + '/' + b.armor + '/' + b.minePct
     var key = pkey(player)
     if (!force && APPLIED[key] === sig) return
     APPLIED[key] = sig
     ATTR_OK.attack = applyAttr(player, ATTR_SPECS[0], b.atk)
     ATTR_OK.armor = applyAttr(player, ATTR_SPECS[1], b.armor)
-    applyAttr(player, ATTR_SPECS[2], b.minePct / 100)
+    // 채굴 속도 — 아이템 컴포넌트가 1순위, 그 경로를 못 쓰면 플레이어 속성으로 대신 건다
+    //   (둘 다 걸리면 두 배가 되므로, 아이템으로 걸었으면 플레이어 쪽은 지운다)
+    if (mineRes > 0) ATTR_OK.mine = applyAttr(player, ATTR_SPECS[2], 0)
+    else ATTR_OK.mine = applyAttr(player, ATTR_SPECS[2], b.minePct / 100)
   }
 
   // 접속/리스폰/사망 때는 속성을 처음부터 다시 건다

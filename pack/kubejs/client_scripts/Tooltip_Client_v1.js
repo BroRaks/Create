@@ -606,6 +606,9 @@
       if (t === badges[i].name) return true
       if (t.indexOf(badges[i].name + ' ') === 0) return true
     }
+    // 강화 도구의 아이템 ATTRIBUTE_MODIFIERS 줄 — 카드의 '강화 … 채굴 +%' 와 같은 내용이라 뺀다
+    if (t.indexOf('블록 파괴 속도') >= 0) return true
+    if (t.indexOf('Block Break Speed') >= 0) return true
     return false
   }
 

@@ -321,7 +321,42 @@ fsys_seal1~6 : 각인 칸 — "인첸트id@레벨" (빈 칸은 "")
 5. 같은 날 **강화 파괴 전원 공지**(위 항목)를 더했습니다 — 파괴에서만, 성공·유지·하락에는 나가지 않습니다.
 6. 같은 날 **6강 이상 강화 성공 축하 공지**(위 항목)를 더했습니다 — 성공이고 목표 +6 이상에서만 나갑니다.
 
+## 도구 채굴 속도 — 아이템 ATTRIBUTE_MODIFIERS (2026-12-16)
+
+형락님 보고: "강화가 되어있는데 채굴효율 이 없어 적혀만 있고" — 툴팁 숫자만 오르고 실제로는 빨라지지 않던 문제.
+
+**원인 (1.21.1 `client.jar` 바이트코드 + Mojang 공식 매핑으로 확인)**
+- `net.minecraft.world.entity.ai.attributes.Attributes` 의 필드는
+  `BLOCK_BREAK_SPEED`(`minecraft:player.block_break_speed`, 기본 1.0) 와
+  `MINING_EFFICIENCY`(`minecraft:player.mining_efficiency`, 기본 0.0) 이고,
+  예전 코드가 읽던 `PLAYER_BLOCK_BREAK_SPEED` 라는 필드는 **없습니다**.
+  → `McAttributes['PLAYER_BLOCK_BREAK_SPEED']` 가 undefined 라 `applyAttr()` 가 조용히 false 를 돌려주고
+  아무 모디파이어도 걸리지 않았습니다 (공격력·방어력은 이름이 맞아 정상 동작).
+- `Player.getDestroySpeed(BlockState)` (obf `cmx.c(dtc)`):
+  `f = 도구 기본 속도` → `if (f > 1) f += MINING_EFFICIENCY` → `f *= BLOCK_BREAK_SPEED` → 물속/공중 보정.
+  즉 `채굴 +X%` 는 **곱하기**인 `BLOCK_BREAK_SPEED` 의 `ADD_MULTIPLIED_BASE` 가 맞습니다.
+- `BlockBehaviour$BlockStateBase.getDestroyProgress()` = `getDestroySpeed() / 경도 / (30|100)` 이라
+  이 값이 그대로 블록을 캐는 속도가 됩니다.
+
+**고친 방법**
+- 도구 스택의 `DataComponents.ATTRIBUTE_MODIFIERS`(`ItemAttributeModifiers`)에
+  `Entry(BLOCK_BREAK_SPEED, AttributeModifier(kubejs:forge_mine, 단계×0.06, ADD_MULTIPLIED_BASE), EquipmentSlotGroup.MAINHAND)`
+  를 넣습니다. 바닐라 줄(공격력·공격 속도)은 지우지 않고 `kubejs:forge_mine` 만 지웠다 다시 넣습니다
+  (강화 0 이면 우리 것만 빠져 원래 도구로 돌아갑니다). `showInTooltip` 은 원래 값을 유지합니다.
+- 반영 지점 3곳: ① 창을 열 때(`sendForge` → `syncAllMine` — 예전에 강화해 둔 도구도 보정)
+  ② 강화·수리·잠금 저장(`commitState` → `syncMineAttr`) ③ 10틱마다 손에 든 도구(`refreshPlayer` → `syncMainhandMine`).
+- `LivingEntity.detectEquipmentUpdates()` 가 장비 스택을 컴포넌트까지 비교하므로, 컴포넌트를 고치면 다음 틱에 다시 걸립니다.
+- 컴포넌트를 저장할 수 없는 환경이면 `refreshPlayer` 가 플레이어 속성 `BLOCK_BREAK_SPEED` 로 대신 겁니다
+  (둘을 같이 걸면 속도가 두 배가 되므로 한쪽만 씁니다).
+- 툴팁 카드(`Tooltip_Client_v1.js`)는 바닐라가 알려 주는 `블록 파괴 속도 +…` 줄을 감춥니다
+  (카드의 `강화 +N  채굴 +X%` 와 같은 내용이라 두 번 보이지 않게).
+
+**테스트** — `forge_qa/run_v14.py` 9-e 절 + 정적 `mine_attr`:
++20 → amount 1.2 · MAINHAND · ADD_MULTIPLIED_BASE, +0 이면 없음, 잘못 박힌 값 교정·바닐라 줄 보존,
+틱·커밋 경로, 무기에는 안 붙음, 컴포넌트를 못 쓰면 플레이어 속성으로 대체.
+목(`test_forge/mocks.js`)의 `PLAYER_BLOCK_BREAK_SPEED` 를 실제 이름으로 바꿔 같은 오타를 다시 못 넣게 했습니다.
+
 ## 아직 남은 것
 
 - 강화 재료 5종은 상점(`Shop_Server_v12.js`)에서 살 수 있습니다.
-- 수리 탭과 감정·각인 결과의 인게임 확인(형락님 테스트) 전입니다.
+- 수리 탭과 감정·각인 결과, **도구 채굴 속도(위 항목)** 의 인게임 확인(형락님 테스트) 전입니다.
