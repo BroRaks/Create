@@ -13,7 +13,7 @@
 | `pack/config/fancymenu/assets/raks/btn_start_{normal,hover}.png` | `게임 시작` 금장 버튼 |
 | `pack/config/fancymenu/assets/raks/btn_settings_{normal,hover}.png` | `설정` |
 | `pack/config/fancymenu/assets/raks/btn_quit_{normal,hover}.png` | `게임 종료` |
-| `pack/config/fancymenu/assets/raks/badge_server.png` | 우측 상단 서버 주소 배지 |
+| `pack/config/fancymenu/assets/raks/badge_server.png` | 우측 상단 서버 주소 배지 (`raks.kro.kr`) — 주소 글자가 그림에 구워져 있어 주소를 바꾸면 PNG 를 다시 만들어야 함 |
 | `pack/config/fancymenu/options.txt` | 전역 설정 (`##[customization]` 의 `show_customization_overlay = 'false'` 로 상단 메뉴바 숨김, `##[tutorial]` 의 `show_welcome_screen = 'false'` 로 첫 실행 환영 화면 끔) |
 
 ## 상단 메뉴바 숨김
