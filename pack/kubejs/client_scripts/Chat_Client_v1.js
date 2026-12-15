@@ -19,6 +19,8 @@
 //     · 정보 보기 = 프로필 카드(착용 칭호·보유 칭호·생활 6종·플레이 시간·파티)
 //     · 파티 초대 = 한 번 더 묻고(350ms 클릭 가드) [취소]/[초대] → 서버가 FTB Teams 로 초대
 //     · 팝업 밖 클릭 · ESC · 휠 = 팝업만 닫힌다 (채팅창은 그대로)
+//     · 우클릭 한 번에 채팅 조회(자바 호출)는 1회, 서버 전송 1회. 조회 값이 이상하면 메뉴는 열지 않는다
+//     · 이 경로에서 예외가 두 번 나면 이번 판에서는 우클릭 메뉴를 스스로 끈다 (클라이언트 크래시 방지)
 //
 // 분류 표식 (Profile_Server_v18 · Chat_Server_v1 이 심는다)
 //   줄 맨 앞 Style.insertion = 'chat:player' | 'chat:party'  → 화면에는 안 보이고 분류에만 쓴다
@@ -254,6 +256,41 @@
     return undefined
   }
 
+  // 숫자로 쓸 수 없는 값(NaN·Infinity)은 기본값으로 — 좌표가 NaN 이면 fill/blit 이 화면을 깨뜨린다
+  function num(v, defVal) {
+    var n = Number(v)
+    if (n !== n || n === Infinity || n === -Infinity) return defVal
+    return n
+  }
+
+  // ══════════════════════════════════════════════
+  // 우클릭 메뉴 안전장치
+  //   · 우클릭 한 번에 자바 쪽을 여러 번 두드리지 않는다 (조회 1회 + 전송 1회)
+  //   · 이 경로에서 예외가 나면 [Chat] 으로 한 번만 남기고,
+  //     두 번 나면 이번 판에서는 메뉴를 아예 끈다 (같은 크래시가 되풀이되지 않게)
+  // ══════════════════════════════════════════════
+  var MENU_FAIL_MAX = 2
+  var menuFails = 0
+  var menuLocked = false
+
+  function menuOff() { return menuLocked }
+
+  function menuFail(where, e) {
+    menuFails++
+    logOnce('우클릭 메뉴 ' + where, e)
+    if (menuFails >= MENU_FAIL_MAX && !menuLocked) {
+      menuLocked = true
+      pop = null
+      pending = null
+      try { console.error(TAG + '우클릭 메뉴를 이번 판에서 끕니다 (' + where + ': ' + e + ')') } catch (e2) {}
+    }
+  }
+
+  // 우클릭 메뉴 경로 전용 — 어떤 예외도 밖으로 내보내지 않는다
+  function menuTry(where, fn, defVal) {
+    try { return fn() } catch (e) { menuFail(where, e); return defVal }
+  }
+
   // ══════════════════════════════════════════════
   // 화면 · 이벤트 도우미
   // ══════════════════════════════════════════════
@@ -279,21 +316,42 @@
   }
 
   function evMouseX(e) {
-    try { if (e && e.getMouseX) return Number(e.getMouseX()) } catch (x) {}
-    try { if (e && e.mouseX !== undefined) return Number(e.mouseX) } catch (x2) {}
+    try { if (e && e.getMouseX) return num(e.getMouseX(), 0) } catch (x) {}
+    try { if (e && e.mouseX !== undefined) return num(e.mouseX, 0) } catch (x2) {}
     return 0
   }
 
   function evMouseY(e) {
-    try { if (e && e.getMouseY) return Number(e.getMouseY()) } catch (x) {}
-    try { if (e && e.mouseY !== undefined) return Number(e.mouseY) } catch (x2) {}
+    try { if (e && e.getMouseY) return num(e.getMouseY(), 0) } catch (x) {}
+    try { if (e && e.mouseY !== undefined) return num(e.mouseY, 0) } catch (x2) {}
     return 0
   }
 
   function evButton(e) {
-    try { if (e && e.getButton) return Number(e.getButton()) } catch (x) {}
-    try { if (e && e.button !== undefined) return Number(e.button) } catch (x2) {}
+    try { if (e && e.getButton) return Math.floor(num(e.getButton(), 0)) } catch (x) {}
+    try { if (e && e.button !== undefined) return Math.floor(num(e.button, 0)) } catch (x2) {}
     return 0
+  }
+
+  // 내 이름 — 한 번만 읽어 둔다 (우클릭마다 프로필 조회를 하지 않게)
+  var myNameCache = ''
+
+  function strOf(v) {
+    if (v === null || v === undefined) return ''
+    try { if (typeof v.getString === 'function') return String(v.getString()) } catch (e) {}
+    try { return String(v) } catch (e2) {}
+    return ''
+  }
+
+  function myName() {
+    if (myNameCache) return myNameCache
+    var n = ''
+    try { n = strOf(mc.player.getGameProfile().getName()) } catch (e1) {}
+    if (!n) { try { n = strOf(mc.player.getName()) } catch (e2) {} }
+    if (!n) { try { n = strOf(mc.player.username) } catch (e3) {} }
+    if (!n) { try { n = strOf(mc.player.getScoreboardName()) } catch (e4) {} }
+    myNameCache = n
+    return n
   }
 
   function hud() {
@@ -486,10 +544,20 @@
     return { x: x0 - 1, y: y0 - 1, w: x1 - x0 + 3, h: y1 - y0 + 3, cx: Math.floor(mx), cy: Math.floor(my) }
   }
 
+  // 우클릭 한 번 = 채팅 조회 1회 + chat:who 전송 1회. 강조 칸은 서버 답이 온 뒤에 잰다
+  //   (예전에는 여기서 좌우/위아래로 240번 getClickedComponentStyleAt 를 불렀다 — 클릭 순간 자바 호출 폭주)
   function openWho(name, mx, my) {
-    if (!name) return
-    pending = { name: name, mx: Math.floor(mx), my: Math.floor(my), at: Date.now(), lit: litRect(mx, my, name) }
-    try { mc.player.sendData('chat:who', { name: name }) } catch (e) { logOnce('chat:who 전송', e) }
+    if (!name || menuOff()) return false
+    var sent = false
+    try {
+      mc.player.sendData('chat:who', { name: name })
+      sent = true
+    } catch (e) {
+      menuFail('chat:who 전송', e)
+    }
+    if (!sent) return false
+    pending = { name: name, mx: Math.floor(mx), my: Math.floor(my), at: Date.now(), lit: null }
+    return true
   }
 
   function nameParts(p) {
@@ -596,6 +664,12 @@
 
   // 팝업 크기·자리 — 마우스 오른쪽 위, 넘치면 아래/왼쪽으로 뒤집는다
   function place(p, s, font) {
+    // 좌표·화면 크기가 숫자로 쓸 수 없는 값이면 그리지 않는다 (NaN 좌표는 fill/blit 을 깨뜨린다)
+    p.mx = num(p.mx, 0)
+    p.my = num(p.my, 0)
+    var sw = num(s && s.width, 320)
+    var sh = num(s && s.height, 240)
+    if (sw <= 0 || sh <= 0) { sw = 320; sh = 240 }
     if (p.mode === 'info') {
       p.w = INFO_W
       p.h = infoHeight(p)
@@ -607,11 +681,13 @@
     p.x = p.mx + 2
     p.y = p.my - p.h - 2
     if (p.y < EDGE) p.y = p.my + 2
-    if (p.x + p.w > s.width - EDGE) p.x = p.mx - p.w - 2
+    if (p.x + p.w > sw - EDGE) p.x = p.mx - p.w - 2
     if (p.x < EDGE) p.x = EDGE
-    if (p.x + p.w > s.width - EDGE) p.x = Math.max(EDGE, s.width - EDGE - p.w)
-    if (p.y + p.h > s.height - EDGE) p.y = Math.max(EDGE, s.height - EDGE - p.h)
+    if (p.x + p.w > sw - EDGE) p.x = Math.max(EDGE, sw - EDGE - p.w)
+    if (p.y + p.h > sh - EDGE) p.y = Math.max(EDGE, sh - EDGE - p.h)
     if (p.y < EDGE) p.y = EDGE
+    p.x = Math.floor(num(p.x, EDGE))
+    p.y = Math.floor(num(p.y, EDGE))
   }
 
   function infoHeight(p) {
@@ -848,7 +924,7 @@
       ownedMax: nbtInt(d, 'ownedMax', 0),
       mx: pending.mx,
       my: pending.my,
-      lit: pending.lit,
+      lit: null,
       mode: 'menu',
       back: 'menu',
       ask: 0,
@@ -856,6 +932,8 @@
     }
     pending = null
     pop = p
+    // 강조 칸은 팝업이 열린 뒤 한 번만 잰다 (그리기 전에, 예외는 여기서 삼킨다)
+    menuTry('강조 칸', () => { p.lit = litRect(p.mx, p.my, p.name) }, null)
     place(pop, mc.screen, mc.font)
   }))
 
@@ -914,6 +992,7 @@
     var my = evMouseY(event)
     drawTabs(g, font, s, mx, my)
     if (!pop) return
+    if (menuOff()) { pop = null; pending = null; return }
     var pose = null
     var pushed = false
     try {
@@ -998,16 +1077,17 @@
       }
     }
 
-    // 이름 우클릭
+    // 이름 우클릭 — 여기가 크래시 보고(2026-12-15 22:30:03)가 난 자리다.
+    //   클릭 한 번에 자바 호출을 최소로 줄이고(조회 1회 + 전송 1회), 예외는 전부 menuTry 로 삼킨다.
     if (b !== 1) return
-    var who = whoAt(mx, my)
-    if (!who) return
-    var me = ''
-    try { me = String(mc.player.getGameProfile().getName()) } catch (e4) {}
-    if (!me) { try { me = String(mc.player.name.getString()) } catch (e5) {} }
-    if (who === me) return
-    try { event.setCanceled(true) } catch (e6) {}
-    openWho(who, mx, my)
+    if (menuOff()) return
+    menuTry('이름 찾기', () => {
+      var who = whoAt(mx, my)
+      if (!who) return
+      if (who === myName()) return
+      try { event.setCanceled(true) } catch (e6) {}
+      openWho(who, mx, my)
+    }, null)
   }))
 
   // 5) ESC — 팝업만 닫는다
@@ -1015,7 +1095,7 @@
     if (!pop) return
     if (!isChat(evScreen(event))) return
     var code = 0
-    try { code = Number(event.getKeyCode()) } catch (e) { code = 0 }
+    try { code = Math.floor(num(event.getKeyCode(), 0)) } catch (e) { code = 0 }
     if (code !== 256) return
     closePop()
     try { event.setCanceled(true) } catch (e2) {}
@@ -1039,6 +1119,17 @@
   tryNative('NORMAL', 'net.neoforged.neoforge.client.event.ScreenEvent$Closing', event => safe('closing', () => {
     if (isChat(evScreen(event))) closePop()
   }))
+
+  // 9) 안전망 — 채팅창을 벗어나거나 답이 너무 늦으면 쌓인 상태를 스스로 비운다
+  try {
+    ClientEvents.tick(event => safe('tick_net', () => {
+      if (!pop && !pending) return
+      if (!isChat(mc.screen)) { closePop(); return }
+      if (pending && Date.now() - Number(pending.at || 0) > WAIT_MS) pending = null
+    }))
+  } catch (eTick) {
+    logOnce('ClientEvents.tick 등록', eTick)
+  }
 
   console.info(TAG + '채팅 클라이언트 준비 완료 (탭 3종 · 이름 우클릭 메뉴)')
 })()
