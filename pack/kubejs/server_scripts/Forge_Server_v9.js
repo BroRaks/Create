@@ -406,6 +406,75 @@
     } catch (e) { return 0 }
   }
 
+  // ══════════════════════════════════════════════════════════════
+  // 인첸트 컴포넌트 쓰기 — 2026-12-15 형락님 버그("각인 효과가 안 나온다")의 실제 원인
+  //
+  //  ⚠ 1.21.1 `ItemStack#enchant(Holder, int)` 는 내부적으로
+  //     `EnchantmentHelper.updateEnchantments(stack, …)` 로 들어가는데, 그 함수는
+  //     (1.21.1 jar 바이트코드 직접 확인)
+  //         type = getComponentType(stack)      // ENCHANTMENTS (마법부여 책이면 STORED_)
+  //         cur  = stack.get(type)              // 컴포넌트가 없으면 null
+  //         if (cur == null) return ItemEnchantments.EMPTY    ← **아무것도 쓰지 않는다**
+  //         … Mutable 로 고쳐 stack.set(type, …)
+  //     입니다. 즉 **컴포넌트를 remove 로 비운 뒤 enchant 를 부르면 전부 조용히 무시**됩니다.
+  //     예전 코드는 remove → enchant → (검증 실패) → commitState 가 결과를 무시 →
+  //     custom_data(fsys_seal)에만 각인이 남아 툴팁엔 보이는데 실제 효과는 0 이었습니다.
+  //  → 컴포넌트를 먼저 EMPTY 로 '존재'하게 만든 뒤 하나씩 붙이고(③),
+  //    붙일 것이 없으면 컴포넌트를 지웁니다(빈 {} 패치를 남기지 않음).
+  //    Holder 를 먼저 전부 찾아 두므로, 중간에 실패해도 컴포넌트를 반쯤 지우지 않습니다.
+  // ══════════════════════════════════════════════════════════════
+  function writeEnchantLevels(player, stack, want) {
+    if (!stack || isEmptyStack(stack)) return false
+    if (!McDataComponents || !McItemEnch) return false
+    // 마법부여 책은 컴포넌트가 STORED_ENCHANTMENTS 라서 이 경로에서 다루지 않는다 (각인 대상 아님)
+    if (itemIdOf(stack) === 'minecraft:enchanted_book') return true
+
+    var ids = []
+    var k = ''
+    for (k in want) {
+      if (want.hasOwnProperty(k)) ids.push(String(k))
+    }
+    if (ids.length === 0) {
+      try { stack.remove(McDataComponents.ENCHANTMENTS); return true } catch (e0) {}
+      try { stack.set(McDataComponents.ENCHANTMENTS, McItemEnch.EMPTY); return true } catch (e1) {}
+      warnOnce('ench_clear', '인첸트 컴포넌트를 비우지 못했습니다')
+      return false
+    }
+
+    // ① Holder 를 먼저 전부 찾는다 — 하나라도 없으면 쓰기 전에 실패한다
+    var entries = []
+    for (var i = 0; i < ids.length; i++) {
+      var holder = enchantHolderOf(player, ids[i])
+      if (!holder) {
+        warnOnce('ench_holder_' + ids[i], '마법부여를 찾지 못했습니다: ' + ids[i])
+        return false
+      }
+      entries.push({ id: ids[i], holder: holder, lv: S.clampInt(want[ids[i]], 1, 99) })
+    }
+
+    // ② 컴포넌트를 '존재'하게 만든다 — 없으면 enchant 가 아무 것도 쓰지 않는다 (위 ⚠)
+    var seeded = false
+    try { stack.set(McDataComponents.ENCHANTMENTS, McItemEnch.EMPTY); seeded = true } catch (e2) { seeded = false }
+    if (!seeded) {
+      try { stack.set('minecraft:enchantments', McItemEnch.EMPTY); seeded = true } catch (e3) { seeded = false }
+    }
+    if (!seeded) {
+      warnOnce('ench_seed', '인첸트 컴포넌트를 만들지 못했습니다')
+      return false
+    }
+
+    // ③ 하나씩 붙인다 (enchant 는 '더하기'라 ②로 비워 둔 상태에서 붙인다)
+    for (var jj = 0; jj < entries.length; jj++) {
+      try {
+        stack.enchant(entries[jj].holder, entries[jj].lv)
+      } catch (e4) {
+        warnOnce('ench_apply', '인첸트 적용 실패 ' + entries[jj].id + ': ' + e4)
+        return false
+      }
+    }
+    return true
+  }
+
   // 칸 목록을 실제 인첸트 컴포넌트로 다시 쓴다.
   //   prevSlots 에 있던(=우리가 관리하던) 인첸트는 지우고 새 칸 목록으로 다시 붙이며,
   //   우리가 관리하지 않는 인첸트(루트 상자·명령어로 생긴 것)는 그대로 둔다.
@@ -416,44 +485,32 @@
     // 서버에서 쓰지 않는 마법부여(수선)는 이미 붙어 있어도 여기서 지운다 — 다시 붙이지 않는다
     delete cur['minecraft:mending']
     var prev = prevSlots || []
+    var prevIds = []
     for (var p = 0; p < prev.length; p++) {
       if (!prev[p] || !prev[p].id) continue
       var pid = S.normEnchId(prev[p].id)
-      if (pid) delete cur[pid]
+      if (!pid) continue
+      prevIds.push(pid)
+      delete cur[pid]
     }
     var arr = slots || []
     var entries = []
     for (var i = 0; i < arr.length; i++) {
       if (!arr[i] || !arr[i].id) continue
       var id = S.normEnchId(arr[i].id)
+      if (!id) continue
       if (S.isBlockedEnchant && S.isBlockedEnchant(id)) continue
-      var lv = S.clampInt(arr[i].lv, 1, 99)
-      var holder = enchantHolderOf(player, id)
-      if (!holder) continue
-      cur[id] = lv
-      entries.push({ id: id, holder: holder, lv: lv })
-    }
-    // 컴포넌트를 비우고 남길 것만 다시 붙인다 (enchant 는 '더하기'라 먼저 비워야 한다)
-    var cleared = false
-    try { stack.remove(McDataComponents.ENCHANTMENTS); cleared = true } catch (e0) { cleared = false }
-    if (!cleared) {
-      try { stack.set(McDataComponents.ENCHANTMENTS, McItemEnch.EMPTY); cleared = true } catch (e1) { cleared = false }
-    }
-    if (!cleared) { warnOnce('ench_clear', '인첸트 컴포넌트를 비우지 못했습니다'); return false }
-    var key = ''
-    for (key in cur) {
-      if (!cur.hasOwnProperty(key)) continue
-      var h2 = enchantHolderOf(player, key)
-      if (!h2) continue
-      var want = S.clampInt(cur[key], 1, 99)
-      try {
-        stack.enchant(h2, want)
-      } catch (e3) {
-        warnOnce('ench_apply', '인첸트 적용 실패 ' + key + ': ' + e3)
+      // 후보표에 있어도 실제 레지스트리에 없으면 '효과 없는 각인'이 되므로 조용히 넘기지 않는다
+      if (!enchantHolderOf(player, id)) {
+        warnOnce('ench_missing_' + id, '마법부여를 찾지 못했습니다: ' + id)
         return false
       }
+      var lv = S.clampInt(arr[i].lv, 1, 99)
+      cur[id] = lv
+      entries.push({ id: id, lv: lv })
     }
-    // 되읽기 검증 — 칸 목록의 인첸트가 그 레벨로 붙어 있는지
+    if (!writeEnchantLevels(player, stack, cur)) return false
+    // 되읽기 검증 — 칸의 인첸트가 그 레벨로 있고, 지운 칸의 인첸트는 사라졌는지
     var after = readEnchantLevels(stack)
     for (var j = 0; j < entries.length; j++) {
       if (Number(after[entries[j].id] || 0) !== entries[j].lv) {
@@ -461,7 +518,74 @@
         return false
       }
     }
+    for (var q = 0; q < prevIds.length; q++) {
+      var keep = false
+      for (var r = 0; r < entries.length; r++) {
+        if (entries[r].id === prevIds[q]) keep = true
+      }
+      if (!keep && Number(after[prevIds[q]] || 0) > 0) {
+        warnOnce('ench_stale', '지운 각인이 컴포넌트에 남아 있습니다: ' + prevIds[q])
+        return false
+      }
+    }
+    if (Number(after['minecraft:mending'] || 0) > 0) {
+      warnOnce('ench_mending', '수선이 인첸트 컴포넌트에 남아 있습니다')
+      return false
+    }
     return true
+  }
+
+  // 칸 목록과 실제 컴포넌트가 이미 같은지 (수선이 없고, 칸의 인첸트가 그 레벨로 들어 있는지)
+  function enchantComponentMatches(stack, slots) {
+    if (!stack || isEmptyStack(stack)) return false
+    if (!McDataComponents || !McItemEnch) return false
+    var cur = readEnchantLevels(stack)
+    if (Number(cur['minecraft:mending'] || 0) > 0) return false
+    var arr = slots || []
+    for (var i = 0; i < arr.length; i++) {
+      if (!arr[i] || !arr[i].id) continue
+      var id = S.normEnchId(arr[i].id)
+      if (!id) continue
+      if (S.isBlockedEnchant && S.isBlockedEnchant(id)) continue
+      if (Number(cur[id] || 0) !== S.clampInt(arr[i].lv, 1, 99)) return false
+    }
+    return true
+  }
+
+  // 이미 각인된 장비의 custom_data(fsys_seal1~6) → 실제 minecraft:enchantments 보정
+  //   · 2026-12-15 이전에 각인한 장비는 컴포넌트가 비어 있다 — 창을 열거나 접속할 때 되살린다
+  //   · fsys_seal 이 하나도 없는 장비(일반 장비·다른 모드 아이템)는 절대 건드리지 않는다
+  function syncEnchantComponents(player) {
+    var out = { seen: 0, fixed: 0, failed: 0 }
+    if (!player) return out
+    if (!McDataComponents || !McItemEnch) return out
+    var inv = invOf(player)
+    if (!inv) return out
+    for (var i = 0; i < INV_SIZE; i++) {
+      var st = null
+      try { st = inv.getItem(i) } catch (e) { break }
+      if (isEmptyStack(st)) continue
+      // 빠른 통과 — custom_data 가 없으면 fsys_* 도 없다 (st.nbt 변환 비용을 피한다)
+      var hasCustom = false
+      try { hasCustom = !!st.has(McDataComponents.CUSTOM_DATA) } catch (eH) { hasCustom = false }
+      if (!hasCustom) continue
+      var state = null
+      try { state = stateOf(st) } catch (eS) { continue }
+      var hasSeal = false
+      for (var s = 0; s < F.MAX_SLOTS; s++) {
+        if (state.slots[s] && state.slots[s].id) { hasSeal = true; break }
+      }
+      if (!hasSeal) continue
+      out.seen++
+      if (enchantComponentMatches(st, state.slots)) continue
+      if (applyEnchantComponent(player, st, state.slots, [])) out.fixed++
+      else out.failed++
+    }
+    if (out.fixed > 0) {
+      try { syncInv(player) } catch (e2) {}
+      try { console.info('[Forge] 각인 컴포넌트 복구 — ' + pkey(player) + ' 복구 ' + out.fixed + ' / 확인 ' + out.seen + ' / 실패 ' + out.failed) } catch (e3) {}
+    }
+    return out
   }
 
   var SLOT_KEYS = [F.KEY_SEAL1, F.KEY_SEAL2, F.KEY_SEAL3, F.KEY_SEAL4, F.KEY_SEAL5, F.KEY_SEAL6]
@@ -1161,6 +1285,8 @@
     syncAllMine(player)
     // 강화 창이 열리면 각인 관리자 무료 세션은 끝난다 (다른 창을 열면 해제)
     clearEngraveAdminSession(player)
+    // 창을 열 때 각인 칸(fsys_seal) ↔ 실제 인첸트 컴포넌트를 먼저 맞춰 둔다
+    try { syncEnchantComponents(player) } catch (eSy) {}
     var list = listEquipment(player)
     var xp = 0
     try { xp = Number(player.experienceLevel) } catch (e) {}
@@ -1246,8 +1372,14 @@
       if (!rebuilt || !setStackAt(player, key, rebuilt)) return false
       stack = rebuilt
     }
-    // 실제 마법부여 컴포넌트도 같은 내용으로 맞춘다 (읽기는 이걸로 바닐라가 계산)
-    applyEnchantComponent(player, stack, slots, prev.slots)
+    // 실제 마법부여 컴포넌트도 같은 내용으로 맞춘다 (바닐라 효과·툴팁은 이걸로 계산)
+    //   ⚠ 실패를 삼키면 '툴팁엔 보이는데 효과는 없는' 장비가 된다 (2026-12-15 버그).
+    //     실패하면 칸(custom_data)도 이전 값으로 되돌리고 false 를 돌려준다 → 호출측이 재료를 돌려준다.
+    if (!applyEnchantComponent(player, stack, slots, prev.slots)) {
+      try { writeForge(stack, prev.enh, prev.lock, prev.grade, prev.slots) } catch (eRb) {}
+      try { applyEnchantComponent(player, stack, prev.slots, slots) } catch (eRb2) {}
+      return false
+    }
     // 도구면 채굴 속도(ATTRIBUTE_MODIFIERS)도 같은 단계로 맞춘다
     syncMineAttr(stack, { itemId: itemIdOf(stack), enh: enh, slots: slots })
     return true
@@ -2453,6 +2585,8 @@
       try { event.player.persistentData.putBoolean(F.KEY_FREE, false) } catch (eFree) {}
       APPLIED[pkey(event.player)] = ''
       refreshPlayer(event.player, true)
+      // 예전 버전에서 각인한 장비(칸만 있고 실제 인첸트 컴포넌트가 빈 것)를 접속할 때 되살린다
+      syncEnchantComponents(event.player)
     }))
     PlayerEvents.respawned(event => safe('respawn', () => {
       if (!event.player) return
@@ -2473,6 +2607,9 @@
     if (!player) return
     if (player.age % 10 !== 0) return
     refreshPlayer(player)
+    // 5초마다: 각인 칸(fsys_seal)과 실제 인첸트 컴포넌트가 어긋난 장비를 되살린다
+    //   (맞는 장비는 읽기만 하고 아무것도 쓰지 않는다)
+    if (player.age % 100 === 0) syncEnchantComponents(player)
   }))
 
   // ══════════════════════════════════════════════════════════════
@@ -2633,7 +2770,11 @@
     holderIdOf: holderIdOf,
     readEnchantLevels: readEnchantLevels,
     enchantCountOf: enchantCountOf,
-    applyEnchantComponent: applyEnchantComponent
+    applyEnchantComponent: applyEnchantComponent,
+    writeEnchantLevels: writeEnchantLevels,
+    enchantComponentMatches: enchantComponentMatches,
+    // 각인 칸 ↔ 실제 인첸트 컴포넌트 보정 (각인·감정·강화 창을 열 때 / 접속 / 5초마다)
+    syncEnchants: syncEnchantComponents
   }
 
   // ForgeShared 가 만들어 둔 공유 객체에 헬퍼를 채워 넣는다 (키를 새로 만들지 않는다)

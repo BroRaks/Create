@@ -68,6 +68,9 @@
     var c = core()
     if (!c || !player) return
     if (c.blockIfMaintenance(player, APPRAISE_MAINTENANCE_KEY, '감정')) return
+    // 창을 열 때 각인 칸(fsys_seal) ↔ 실제 인첸트 컴포넌트를 먼저 맞춰 둔다
+    //   (예전 버전에서 각인한 장비는 컴포넌트가 비어 있어 효과가 없었다 — 2026-12-15)
+    try { if (typeof c.syncEnchants === 'function') c.syncEnchants(player) } catch (eSy) {}
     var list = c.listEquipment(player)
     var gi = c.goldInfo(player)
     var lb = c.lastBlockOf(player)

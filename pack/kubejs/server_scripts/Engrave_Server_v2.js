@@ -78,6 +78,9 @@
     var c = core()
     if (!c || !player) return
     if (c.blockIfMaintenance(player, ENGRAVE_MAINTENANCE_KEY, '각인')) return
+    // 창을 열 때 각인 칸(fsys_seal) ↔ 실제 minecraft:enchantments 를 먼저 맞춘다
+    //   (2026-12-15 이전에 각인한 장비는 컴포넌트가 비어 있어 효과가 없었다)
+    try { if (typeof c.syncEnchants === 'function') c.syncEnchants(player) } catch (eSy) {}
     var list = c.listEquipment(player)
     var xp = 0
     try { xp = Number(player.experienceLevel) } catch (e) {}
@@ -347,6 +350,26 @@
       p.tell(Text.gold('[각인] 관리자 무료 각인 창 — 이 창에서만 재료·경험치 없이 각인합니다.'))
       p.tell(Text.gray('  /각인 · 마법부여대 우클릭으로 열면 일반 창(마력 결정 1 + 경험치 3Lv) / 창을 닫으면 무료 종료'))
       openAdminEngrave(p)
+      return 1
+    }))
+    // /각인 동기화 — 각인 칸(fsys_seal1~6)과 실제 minecraft:enchantments 를 지금 맞춘다 (OP)
+    //   예전 버전에서 각인한 장비(툴팁엔 보이는데 효과가 없던 장비)를 바로 되살린다.
+    root.then(C.literal('동기화').requires(source => source.hasPermission(OP_LEVEL)).executes(ctx => {
+      var c = core()
+      if (!c) return 0
+      var p = asPlayer(ctx)
+      if (!p) return 0
+      if (typeof c.syncEnchants !== 'function') {
+        p.tell(Text.red('[각인] 동기화 도우미를 찾지 못했습니다 — Forge_Server_v9.js 가 같이 있어야 합니다.'))
+        return 0
+      }
+      var r = c.syncEnchants(p)
+      p.tell(Text.gold('[각인] 컴포넌트 동기화 — 각인된 장비 ' + r.seen + '개 확인 · 복구 ' + r.fixed + '개' +
+        (r.failed > 0 ? (' · 실패 ' + r.failed + '개 (로그 확인)') : '')))
+      if (r.fixed > 0) p.tell(Text.gray('  복구된 장비는 지금부터 섬세한 손길·효율 같은 효과가 정상 동작합니다.'))
+      if (r.seen === 0) p.tell(Text.gray('  인벤토리에 각인된 장비(fsys_seal)가 없습니다.'))
+      c.refreshPlayer(p)
+      c.syncInv(p)
       return 1
     }))
     root.then(C.literal('점검').executes(ctx => {

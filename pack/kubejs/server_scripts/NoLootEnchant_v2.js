@@ -288,10 +288,20 @@
     var snapshot = null
     try { snapshot = stack.getOrDefault(comp, null) } catch (eSnap) { snapshot = null }
 
+    // ⚠ 1.21.1 `ItemStack#enchant` 는 컴포넌트가 없으면(get == null) 아무것도 쓰지 않는다
+    //   (EnchantmentHelper.updateEnchantments 바이트코드 확인). remove 만 하고 다시 붙이면
+    //   전부 무시되므로, 남길 것이 있으면 EMPTY 로 '존재'하게 만든 뒤 붙인다 (2026-12-15).
     var cleared = false
-    try { stack.remove(comp); cleared = true } catch (e0) { cleared = false }
-    if (!cleared) {
-      try { stack.set(comp, McItemEnch.EMPTY); cleared = true } catch (e1) { cleared = false }
+    if (keep.length === 0) {
+      try { stack.remove(comp); cleared = true } catch (e0) { cleared = false }
+      if (!cleared) {
+        try { stack.set(comp, McItemEnch.EMPTY); cleared = true } catch (e1) { cleared = false }
+      }
+    } else {
+      try { stack.set(comp, McItemEnch.EMPTY); cleared = true } catch (e2s) { cleared = false }
+      if (!cleared) {
+        try { stack.remove(comp); stack.set(comp, McItemEnch.EMPTY); cleared = true } catch (e3s) { cleared = false }
+      }
     }
     if (!cleared) {
       warnOnce('mendingClear', '인첸트 컴포넌트를 비우지 못했습니다: 수선을 그대로 둡니다.')
