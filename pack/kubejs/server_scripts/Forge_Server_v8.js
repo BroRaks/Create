@@ -365,6 +365,8 @@
     if (!stack || isEmptyStack(stack)) return false
     if (!McDataComponents || !McItemEnch) return false
     var cur = readEnchantLevels(stack)
+    // 서버에서 쓰지 않는 마법부여(수선)는 이미 붙어 있어도 여기서 지운다 — 다시 붙이지 않는다
+    delete cur['minecraft:mending']
     var prev = prevSlots || []
     for (var p = 0; p < prev.length; p++) {
       if (!prev[p] || !prev[p].id) continue
@@ -376,6 +378,7 @@
     for (var i = 0; i < arr.length; i++) {
       if (!arr[i] || !arr[i].id) continue
       var id = S.normEnchId(arr[i].id)
+      if (S.isBlockedEnchant && S.isBlockedEnchant(id)) continue
       var lv = S.clampInt(arr[i].lv, 1, 99)
       var holder = enchantHolderOf(player, id)
       if (!holder) continue

@@ -13,6 +13,7 @@ NeoForge 1.21.1 / KubeJS 2101.7.2 기준.
 | `kubejs/server_scripts/Forge_Server_v8.js` | 강화/수리/분해/잠금, 인첸트 컴포넌트 기록, 명령어, `global.ForgeCore` |
 | `kubejs/server_scripts/Appraise_Server_v1.js` | 숫돌 우클릭·`/감정`, 등급 추첨·비용 차감 |
 | `kubejs/server_scripts/Engrave_Server_v1.js` | 마법부여대 우클릭·`/각인`, 랜덤 마법부여 적용/해제 |
+| `kubejs/server_scripts/NoMending_v1.js` | 수선(minecraft:mending) 차단 — 접속·2초마다 인벤토리·엔더 상자 정리, `/수선정리` |
 | `kubejs/client_scripts/Forge_Client_v14.js` | 강화 창(강화·수리·분해·잠금 4탭) + 5타 단조 미니게임 + 아이템 툴팁 |
 | `kubejs/client_scripts/Appraise_Client_v1.js` | 장비 감정 창(에메랄드·금박 감정대 · 수정구 연출) |
 | `kubejs/client_scripts/Engrave_Client_v1.js` | 마력 각인 창(각인 칸 0~6 · 랜덤 각인) |
@@ -83,7 +84,26 @@ NeoForge 1.21.1 / KubeJS 2101.7.2 기준.
 - 칸을 비우는 것은 무료입니다.
 - 재료가 모자라면 자수정 조각 4개 = 마력 결정 1개로 대체합니다.
 - 장비 종류별 후보(`KIND_ENCHANTS`): 검·도끼·곡괭이·삽·괭이·가위·낚싯대·활·석궁·삼지창·철퇴·
-  투구·흉갑·각반·부츠·방패·겉날개. (예: 수선·무한·섬세한 손길처럼 최대 1레벨인 인첸트는 1레벨 고정)
+  투구·흉갑·각반·부츠·방패·겉날개. (예: 무한·섬세한 손길처럼 최대 1레벨인 인첸트는 1레벨 고정)
+
+### 수선(minecraft:mending)은 서버에서 쓰지 않습니다
+
+형락님 지시(2026-12-15): **"각인에 수선은 빼버려 서버에 수선은 존재안하게해야해"**
+
+- `ENCH` · `KIND_ENCHANTS` 에서 `minecraft:mending` 을 뺐습니다 — 각인으로는 절대 나오지 않습니다.
+- `BLOCKED_ENCHANTS` 목록(`Forge_Shared_v5.js`)을 칸 읽기(`parseSlotText`)·후보 뽑기(`enchantCandidates`)·
+  칸 자르기(`clampSlots`)가 함께 확인합니다. 그래서 예전에 새겨진 `fsys_seal` 의 `minecraft:mending@N` 은
+  **빈 칸으로 읽힙니다**(다른 칸은 그대로).
+- 이미 아이템에 붙어 있는 수선은 실제로 지웁니다.
+  - `Forge_Server_v8.js` — 인첸트 컴포넌트를 다시 쓸 때(`applyEnchantComponent`) `minecraft:mending` 은 남기지 않습니다.
+  - `NoMending_v1.js` — 접속할 때와 플레이 중 2초마다 인벤토리·엔더 상자를 훑어
+    `minecraft:enchantments` 의 수선 키만 빼고(다른 마법부여는 그대로), `fsys_seal1~6` 의 수선 칸을 `""` 로 비웁니다.
+    수선만 있던 마법부여 책은 일반 책으로 바뀝니다. `/수선정리`(OP 2) 로 즉시 실행할 수 있습니다.
+  - `NoLootEnchant_v2.js` — 루트·몹 장비·드롭 쪽에서 한 번 더 뗍니다(보호 장비 포함).
+- 수선을 정리해도 `fsys_enh`(강화) · `fsys_grade`(등급) · `fsys_lock`(잠금) · 다른 각인 칸은 그대로입니다.
+- 검증: `mending_qa/run.py` — 각인 표·칸 읽기/자르기/쓰기, 랜덤 각인 1,000회 이상, 인첸트 컴포넌트,
+  인벤토리·엔더 상자 정리, 수선만 있던 마법부여 책 → 일반 책, 보호 장비(fsys_*)의 수선만 제거,
+  L1 테이블 JSON 수선 키 제거까지 assert 259건(2026-12-15 ALL PASS).
 
 ## 마법부여 API — 1.21.1 jar 바이트코드로 확인한 것만 씁니다
 

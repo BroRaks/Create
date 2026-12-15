@@ -9,6 +9,7 @@
 //   kubejs/client_scripts/Forge_Client_v14.js      (강화 · 수리 · 분해 · 잠금 창 + 툴팁)
 //   kubejs/client_scripts/Appraise_Client_v1.js    (장비 감정 창)
 //   kubejs/client_scripts/Engrave_Client_v1.js     (마력 각인 창)
+//   kubejs/server_scripts/NoMending_v1.js          (수선 차단 — 이미 붙은 수선 정리)
 //   kubejs/assets/kubejs/...                      ← 재료 아이템 · GUI(forge_v15/engrave_v1/appraise_v1)
 //
 // ── v10 (2026-12-15) — 모루에 「수리」 탭 ─────────────────────────
@@ -17,6 +18,14 @@
 //     표는 아래 REPAIR — 완전 손상(내구도 0) 기준 값이고, 손상 50% 면 절반입니다.
 //  3) 장비 목록 패킷에 내구도(damage / maxDamage)가 두 칸 늘어납니다
 //     (encodeItems 끝에 dmg|maxDmg — 옛 12칸 문자열도 그대로 읽힙니다).
+// ── v11 (2026-12-15) — 각인·서버에서 '수선(minecraft:mending)' 제거 ──
+//   형락님: "각인에 수선은 빼버려 서버에 수선은 존재안하게해야해"
+//   1) ENCH 표와 KIND_ENCHANTS 모든 목록에서 minecraft:mending 을 뺐습니다 (각인 후보에 없음).
+//   2) BLOCKED_ENCHANTS 목록을 두고, 칸을 읽을 때(parseSlotText 신뢰 안 함)·후보를 뽑을 때
+//      (enchantCandidates) · 칸 수를 자를 때(clampSlots) 모두 이 목록을 걸러 냅니다.
+//      → 예전에 새겨진 fsys_seal 의 minecraft:mending@N 은 빈 칸으로 읽힙니다.
+//   3) 실제 인첸트 컴포넌트에서도 지웁니다 — Forge_Server(applyEnchantComponent) ·
+//      NoMending_v1(인벤토리 정리) · NoLootEnchant_v2(루트·몹·드롭).
 //
 // ── v9 (2026-12-15) — 감정 등급 + 진짜 마법부여 각인 ────────────────
 //  1) 장비 등급(fsys_grade) 7단계를 추가했습니다. 감정 전에는 unidentified(미확인).
@@ -189,7 +198,6 @@
     'minecraft:looting': { name: '약탈', max: 3 },
     'minecraft:sweeping_edge': { name: '휩쓸기', max: 3 },
     'minecraft:unbreaking': { name: '내구성', max: 3 },
-    'minecraft:mending': { name: '수선', max: 1 },
     'minecraft:efficiency': { name: '효율', max: 5 },
     'minecraft:silk_touch': { name: '섬세한 손길', max: 1 },
     'minecraft:fortune': { name: '행운', max: 3 },
@@ -225,24 +233,43 @@
 
   // 아이템 종류별 후보 — 바닐라에서 실제로 그 장비에 붙는 인첸트만 넣습니다.
   var KIND_ENCHANTS = {
-    sword: ['sharpness', 'smite', 'bane_of_arthropods', 'knockback', 'fire_aspect', 'looting', 'sweeping_edge', 'unbreaking', 'mending'],
-    axe: ['sharpness', 'smite', 'bane_of_arthropods', 'efficiency', 'silk_touch', 'fortune', 'unbreaking', 'mending'],
-    pickaxe: ['efficiency', 'silk_touch', 'fortune', 'unbreaking', 'mending'],
-    shovel: ['efficiency', 'silk_touch', 'fortune', 'unbreaking', 'mending'],
-    hoe: ['efficiency', 'silk_touch', 'fortune', 'unbreaking', 'mending'],
-    shears: ['efficiency', 'unbreaking', 'mending'],
-    fishing_rod: ['luck_of_the_sea', 'lure', 'unbreaking', 'mending'],
-    bow: ['power', 'punch', 'flame', 'infinity', 'unbreaking', 'mending'],
-    crossbow: ['multishot', 'quick_charge', 'piercing', 'unbreaking', 'mending'],
-    trident: ['loyalty', 'impaling', 'riptide', 'channeling', 'unbreaking', 'mending'],
-    mace: ['density', 'breach', 'wind_burst', 'smite', 'bane_of_arthropods', 'fire_aspect', 'unbreaking', 'mending'],
-    helmet: ['protection', 'fire_protection', 'blast_protection', 'projectile_protection', 'respiration', 'aqua_affinity', 'unbreaking', 'mending', 'thorns'],
-    chestplate: ['protection', 'fire_protection', 'blast_protection', 'projectile_protection', 'unbreaking', 'mending', 'thorns'],
-    leggings: ['protection', 'fire_protection', 'blast_protection', 'projectile_protection', 'swift_sneak', 'unbreaking', 'mending', 'thorns'],
-    boots: ['protection', 'fire_protection', 'blast_protection', 'projectile_protection', 'feather_falling', 'depth_strider', 'frost_walker', 'soul_speed', 'unbreaking', 'mending', 'thorns'],
-    shield: ['unbreaking', 'mending'],
-    elytra: ['unbreaking', 'mending'],
-    other: ['unbreaking', 'mending']
+    sword: ['sharpness', 'smite', 'bane_of_arthropods', 'knockback', 'fire_aspect', 'looting', 'sweeping_edge', 'unbreaking'],
+    axe: ['sharpness', 'smite', 'bane_of_arthropods', 'efficiency', 'silk_touch', 'fortune', 'unbreaking'],
+    pickaxe: ['efficiency', 'silk_touch', 'fortune', 'unbreaking'],
+    shovel: ['efficiency', 'silk_touch', 'fortune', 'unbreaking'],
+    hoe: ['efficiency', 'silk_touch', 'fortune', 'unbreaking'],
+    shears: ['efficiency', 'unbreaking'],
+    fishing_rod: ['luck_of_the_sea', 'lure', 'unbreaking'],
+    bow: ['power', 'punch', 'flame', 'infinity', 'unbreaking'],
+    crossbow: ['multishot', 'quick_charge', 'piercing', 'unbreaking'],
+    trident: ['loyalty', 'impaling', 'riptide', 'channeling', 'unbreaking'],
+    mace: ['density', 'breach', 'wind_burst', 'smite', 'bane_of_arthropods', 'fire_aspect', 'unbreaking'],
+    helmet: ['protection', 'fire_protection', 'blast_protection', 'projectile_protection', 'respiration', 'aqua_affinity', 'unbreaking', 'thorns'],
+    chestplate: ['protection', 'fire_protection', 'blast_protection', 'projectile_protection', 'unbreaking', 'thorns'],
+    leggings: ['protection', 'fire_protection', 'blast_protection', 'projectile_protection', 'swift_sneak', 'unbreaking', 'thorns'],
+    boots: ['protection', 'fire_protection', 'blast_protection', 'projectile_protection', 'feather_falling', 'depth_strider', 'frost_walker', 'soul_speed', 'unbreaking', 'thorns'],
+    shield: ['unbreaking'],
+    elytra: ['unbreaking'],
+    other: ['unbreaking']
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  // 4-1. 서버에서 쓰지 않는 마법부여
+  //   2026-12-15 형락님 — "각인에 수선은 빼버려 서버에 수선은 존재안하게"
+  //   · ENCH · KIND_ENCHANTS 에서 빼는 것만으로는 예전에 새겨진 장비나
+  //     다른 모드·루트·명령어로 들어온 아이템에 붙은 것이 남습니다.
+  //   · 그래서 읽기(parseSlotText · clampSlots) · 후보 뽑기(enchantCandidates) ·
+  //     정리(Forge_Server · NoMending_v1 · NoLootEnchant)가 모두 이 목록을 확인합니다.
+  //   · 여기에 id 를 더하면 그 마법부여는 각인 후보에서 빠지고, 이미 붙어 있던 것도 정리됩니다.
+  // ══════════════════════════════════════════════════════════════
+  var BLOCKED_ENCHANTS = {
+    'minecraft:mending': 1
+  }
+
+  function isBlockedEnchant(id) {
+    var key = normEnchId(id)
+    if (!key) return false
+    return BLOCKED_ENCHANTS[key] === 1
   }
 
   // ══════════════════════════════════════════════════════════════
@@ -671,9 +698,10 @@
     return info ? info.max : 1
   }
 
-  // 칸 하나의 문자열 표현
+  // 칸 하나의 문자열 표현 (막은 마법부여는 빈 칸으로 쓴다)
   function slotText(entry) {
     if (!entry || !entry.id) return ''
+    if (isBlockedEnchant(entry.id)) return ''
     var lv = clampInt(entry.lv, 1, 99)
     return normEnchId(entry.id) + '@' + lv
   }
@@ -686,6 +714,8 @@
     var lv = at > 0 ? clampInt(s.substring(at + 1), 1, 99) : 1
     var key = normEnchId(id)
     if (!key) return null
+    // 서버에서 쓰지 않는 마법부여(수선)는 읽는 순간 빈 칸으로 본다
+    if (isBlockedEnchant(key)) return null
     return { id: key, lv: lv }
   }
 
@@ -732,6 +762,8 @@
       if (!e || !e.id) continue
       // 표에 없는 id 는 옛 커스텀 각인(lifesteal 등)이므로 버린다
       if (!enchInfo(e.id)) continue
+      // 서버에서 쓰지 않는 마법부여(수선)는 칸에서도 버린다
+      if (isBlockedEnchant(e.id)) continue
       out[i] = { id: normEnchId(e.id), lv: clampInt(e.lv, 1, 99) }
     }
     return out
@@ -757,6 +789,7 @@
     for (var i = 0; i < list.length; i++) {
       var id = normEnchId(list[i])
       if (!id) continue
+      if (isBlockedEnchant(id)) continue
       if (used.indexOf(id) >= 0) continue
       var tableMax = enchTableMax(id)
       var realMax = tableMax
@@ -1001,6 +1034,8 @@
     GRADE_WEIGHT_SUM: GRADE_WEIGHT_SUM,
     ENCH: ENCH,
     KIND_ENCHANTS: KIND_ENCHANTS,
+    BLOCKED_ENCHANTS: BLOCKED_ENCHANTS,
+    isBlockedEnchant: isBlockedEnchant,
     BONUS: BONUS,
     clampInt: clampInt,
     odds: odds,

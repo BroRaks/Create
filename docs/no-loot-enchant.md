@@ -1,4 +1,4 @@
-# 🛡️ 루트·드롭·주민 거래 인첸트 장비·마법부여 책 차단 (NoLootEnchant v2)
+# 🛡️ 루트·드롭·주민 거래 인첸트 장비·마법부여 책 차단 (NoLootEnchant v3)
 
 NeoForge 1.21.1 / KubeJS 2101.7.2 기준. 형락님 요청(2026-12-15)
 **"인첸트되어있는 장비 안나오게"** → **"마법부여책 도 못구하게해버리고 유적이나 이런곳에 인첸트 안된 일반 미확인 갑옷 나오게"**.
@@ -69,10 +69,24 @@ NeoForge 1.21.1 / KubeJS 2101.7.2 기준. 형락님 요청(2026-12-15)
 ## 건드리지 않는 것
 
 * **플레이어 장비** — `custom_data` 에 `fsys_` 로 시작하는 키(`fsys_grade` · `fsys_enh` · `fsys_lock` ·
-  `fsys_seal1~6` …)가 하나라도 있으면 절대 건드리지 않습니다. 확인이 실패해도 보호 쪽으로 기웁니다.
+  `fsys_seal1~6` …)가 하나라도 있으면 그대로 둡니다. 확인이 실패해도 보호 쪽으로 기웁니다.
+  **예외는 수선(minecraft:mending) 하나뿐입니다** (아래 v3).
 * **플레이어 사망 드롭** — `EntityEvents.drops` 는 플레이어에게도 오기 때문에, 플레이어면 그냥 지나갑니다.
 * **일반 책** — 마법부여가 아닌 `minecraft:book` 은 루트·드롭·거래 어디서도 그대로입니다.
 * **다른 컴포넌트** — `trim`·내구도·이름 등은 유지하고 인첸트 키만 뺍니다.
+
+## v3 추가 — 수선은 보호 장비에서도 뗍니다 (2026-12-15)
+
+형락님 지시: **"각인에 수선은 빼버려 서버에 수선은 존재안하게해야해"**
+
+* 각인 후보표(`Forge_Shared_v5.js` `ENCH`·`KIND_ENCHANTS`)에서 `minecraft:mending` 을 뺐고,
+  이 파일은 루트·몹·드롭 경로에서 수선만은 **`fsys_*` 보호 장비에서도** 뗍니다.
+  (L2·L3 에서 `stripBlockedFromComponent` — 인첸트 컴포넌트를 비우고 남은 마법부여만 다시 붙입니다.)
+  빠지는 것은 `minecraft:mending` 키 하나라서 다른 마법부여·강화·등급·각인 칸은 그대로입니다.
+* L1 테이블 JSON 에서도 `minecraft:enchantments` · `minecraft:stored_enchantments` 안에 수선 키가
+  어떤 모양으로 남아 있든 한 번 더 지웁니다(모드가 다른 함수로 넣는 경우용 마지막 그물).
+* 플레이어 인벤토리·엔더 상자 쪽 정리와 `/수선정리`(OP 2) 는 **`NoMending_v1.js`** 가 맡습니다.
+  접속할 때와 플레이 중 2초마다 훑어서 이미 붙어 있는 수선을 지웁니다(`forge.md` 참고).
 
 ## 로그 · 확인
 
@@ -95,9 +109,11 @@ NeoForge 1.21.1 / KubeJS 2101.7.2 기준. 형락님 요청(2026-12-15)
   `CustomData.copyTag`, `LivingEntity.getAllSlots`, `ItemEntity.getItem`/`setItem`,
   `BuiltInRegistries.ITEM` + `Registry.getKey`, `MerchantOffer.getResult`, `MerchantOffers extends ArrayList`.
 * KubeJS 1.21 소스: 서버 스크립트는 **데이터팩을 모으는 단계**에서 로드되므로 루트 테이블이 읽히기 **전에** 훅이 등록됩니다.
-* QA(`noloot_qa/run.py`, 통과 87 · 실패 0): static · api(jar 대조) · corpus(13,116개 테이블 전수, 참조 구현과 완전 일치·멱등) ·
+* QA(`noloot_qa/run.py`, 통과 89 · 실패 0): static · api(jar 대조) · corpus(13,116개 테이블 전수, 참조 구현과 완전 일치·멱등) ·
   runtime(L1/L2/L3/L4 목 이벤트, 보호, 플레이어 예외, 실패 경로, `KEEP_BOOKS` 스위치, `/루트인첸`) · unid(미확인 판정).
-  `forge_qa/run_v14.py`(277 asserts) · `forge_qa/run_tooltip.py` 도 ALL PASS.
+  `forge_qa/run_v14.py` · `forge_qa/run_tooltip.py` 도 ALL PASS.
+* 수선 전용 QA 는 `mending_qa/run.py` (2026-12-15 ALL PASS) — 보호 장비·책에서 수선만 떨어지는지,
+  L1 테이블 JSON 의 수선 키가 지워지는지, 각인 표·칸·컴포넌트에서 수선이 빠졌는지 assert 259건.
 
 ## 남은 위험 · 나중에 볼 것
 

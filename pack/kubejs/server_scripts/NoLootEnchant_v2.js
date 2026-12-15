@@ -31,9 +31,19 @@
 // ── 건드리지 않는 것 (중요) ────────────────────────────────────
 //   · 플레이어 장비 : custom_data 에 fsys_* (fsys_grade · fsys_enh · fsys_lock · fsys_seal1~6 …
 //                   Forge/각인 시스템이 붙인 키)가 하나라도 있으면 절대 건드리지 않습니다.
+//                   (예외: v3 부터 minecraft:mending 키 하나만은 뗍니다 — 형락님 지시)
 //   · 플레이어 사망 드롭 : EntityEvents.drops 는 플레이어에게도 오기 때문에, 플레이어면 그냥 지나갑니다.
 //   · 일반 책 : 마법부여 책이 아닌 minecraft:book (사서의 책 판매 거래 포함)은 그대로 둡니다.
 //   · set_components 의 trim(장식)·내구도·이름 같은 다른 컴포넌트는 통째로 지우지 않고 인첸트 키만 뺍니다.
+//
+// ── v3 (2026-12-15) — 수선(minecraft:mending)만은 예외 없이 제거 ──────
+//   형락님: "각인에 수선은 빼버려 서버에 수선은 존재안하게해야해"
+//   · 다른 마법부여와 달리, 수선은 **fsys_* 로 보호되는 플레이어 장비에서도** 뗍니다
+//     (L2 몹 스폰 · L3 드롭). 지우는 것은 minecraft:mending 키 하나뿐이라
+//     다른 마법부여·강화·등급·각인 칸은 그대로입니다.
+//   · L1 테이블 JSON 에서도 어떤 모양으로 남아 있든 minecraft:enchantments /
+//     minecraft:stored_enchantments 안의 minecraft:mending 키를 한 번 더 지웁니다.
+//   · 플레이어 인벤토리 쪽 정리는 NoMending_v1.js 가 맡습니다.
 //
 // ── 확인한 사실 (2026-12-15, 이 팩의 jar·공식 매핑 직접 확인) ────
 //   · KubeJS 2101.7.2(1.21.1) 에는 루트 테이블 수정용 ServerEvents 가 없습니다(LootJS 미설치).
@@ -75,6 +85,8 @@
 
   var BOOK_ID = 'minecraft:book'
   var ENCHANTED_BOOK_ID = 'minecraft:enchanted_book'
+  // 서버에서 쓰지 않는 마법부여 (Forge_Shared_v5.js BLOCKED_ENCHANTS · NoMending_v1.js 와 같은 id)
+  var MENDING_ID = 'minecraft:mending'
 
   // 이 컴포넌트가 붙은 아이템 = 플레이어가 만든/강화한/각인한 장비 → 손대지 않는다.
   var FSYS_PREFIX = 'fsys'
@@ -90,7 +102,10 @@
     failNames: [],
     spawnStripped: 0, // L2 에서 인첸트를 뗀 장비 수
     spawnBooks: 0,    // L2 에서 마법부여를 뗀 책 수
+    spawnMending: 0,  // L2 에서 보호 장비·책에 붙은 수선만 뗀 수
     dropStripped: 0,  // L3 에서 인첸트를 뗀 아이템 수
+    dropMending: 0,   // L3 에서 보호 장비·책에 붙은 수선만 뗀 수
+    tableMending: 0,  // L1 테이블 JSON 에서 지운 minecraft:mending 키 수
     dropBooks: 0,     // L3 에서 일반 책으로 바꿔 떨어뜨린 수
     dropBooksStripped: 0, // L3 에서 책을 못 바꾸고 stored_enchantments 만 뗀 수
     merchantOpens: 0, // L4 에서 살펴본 상인 수
@@ -124,6 +139,7 @@
   var McJsonArray = loadClass('com.google.gson.JsonArray')
   var McJsonPrimitive = loadClass('com.google.gson.JsonPrimitive')
   var McDataComponents = loadClass('net.minecraft.core.component.DataComponents')
+  var McItemEnch = loadClass('net.minecraft.world.item.enchantment.ItemEnchantments')
   var McLivingEntity = loadClass('net.minecraft.world.entity.LivingEntity')
   var McPlayer = loadClass('net.minecraft.world.entity.player.Player')
   var McBuiltInRegistries = loadClass('net.minecraft.core.registries.BuiltInRegistries')
@@ -190,14 +206,19 @@
     }
   }
 
-  // 아이템 하나를 살핀다. 0 = 그대로, 1 = 장비 인첸트를 뗐다, 2 = 마법부여 책을 찾았다(아직 안 건드림)
+  // 아이템 하나를 살핀다.
+  //   0 = 그대로, 1 = 장비 인첸트를 뗐다, 2 = 마법부여 책을 찾았다(아직 안 건드림),
+  //   3 = 보호 장비(fsys_*)에서 수선만 뗐다, 4 = 보호 책에서 수선만 뗐다
   function stripStack(stack) {
     if (!McDataComponents || stack == null) return 0
     try { if (stack.isEmpty()) return 0 } catch (e0) { return 0 }
     var enchanted = false
     try { enchanted = !!stack.isEnchanted() } catch (e1) { enchanted = false }
     if (enchanted) {
-      if (isProtected(stack)) return 0
+      if (isProtected(stack)) {
+        // 보호 장비라도 수선(minecraft:mending)만은 뗀다 — 다른 인첸트·fsys_* 는 그대로
+        return stripBlockedFromComponent(stack, McDataComponents.ENCHANTMENTS) > 0 ? 3 : 0
+      }
       try {
         stack.remove(McDataComponents.ENCHANTMENTS)
         return 1
@@ -207,10 +228,105 @@
       }
     }
     if (isEnchantedBookStack(stack)) {
-      if (isProtected(stack)) return 0
+      if (isProtected(stack)) {
+        return stripBlockedFromComponent(stack, McDataComponents.STORED_ENCHANTMENTS) > 0 ? 4 : 0
+      }
       return 2
     }
     return 0
+  }
+
+  // ═════════════════════════════════════════════════════════════
+  // 수선만 떼기 — 보호 장비·책에도 적용되는 유일한 예외
+  //   컴포넌트를 비우고 남길 것만 다시 붙입니다(1.21.1 ItemStack#enchant 는
+  //   마법부여 책이면 STORED_ENCHANTMENTS 에 씁니다). 실패하면 원본 그대로 둡니다.
+  // ═════════════════════════════════════════════════════════════
+  function holderIdOf(holder) {
+    if (!holder) return ''
+    try {
+      var s = holder.getRegisteredName()
+      if (s) return String(s)
+    } catch (e1) {}
+    try {
+      var k = holder.unwrapKey()
+      if (k && typeof k.isPresent === 'function' && k.isPresent()) return String(k.get().location())
+    } catch (e2) {}
+    return ''
+  }
+
+  function stripBlockedFromComponent(stack, comp) {
+    if (!McDataComponents || !McItemEnch || stack == null || !comp) return 0
+    var entries = []
+    try {
+      var got = stack.getOrDefault(comp, McItemEnch.EMPTY)
+      if (!got) return 0
+      var keys = got.keySet()
+      var it = keys.iterator()
+      while (it.hasNext()) {
+        var h = it.next()
+        var id = holderIdOf(h)
+        if (!id) continue
+        var lv = 1
+        try { lv = Math.max(1, Math.floor(Number(got.getLevel(h)) || 1)) } catch (eLv) { lv = 1 }
+        entries.push({ holder: h, id: String(id).toLowerCase(), lv: lv })
+      }
+    } catch (eRead) {
+      warnOnce('mendingRead', '인첸트 컴포넌트를 읽지 못했습니다: ' + shortErr(eRead))
+      return 0
+    }
+    if (entries.length === 0) return 0
+
+    var keep = []
+    var removed = 0
+    for (var i = 0; i < entries.length; i++) {
+      if (entries[i].id === MENDING_ID) removed++
+      else keep.push(entries[i])
+    }
+    if (removed === 0) return 0
+
+    // 되돌릴 원본 (다시 붙이기가 실패해도 다른 마법부여를 잃지 않게)
+    var snapshot = null
+    try { snapshot = stack.getOrDefault(comp, null) } catch (eSnap) { snapshot = null }
+
+    var cleared = false
+    try { stack.remove(comp); cleared = true } catch (e0) { cleared = false }
+    if (!cleared) {
+      try { stack.set(comp, McItemEnch.EMPTY); cleared = true } catch (e1) { cleared = false }
+    }
+    if (!cleared) {
+      warnOnce('mendingClear', '인첸트 컴포넌트를 비우지 못했습니다: 수선을 그대로 둡니다.')
+      return 0
+    }
+    for (var k = 0; k < keep.length; k++) {
+      try {
+        stack.enchant(keep[k].holder, keep[k].lv)
+      } catch (e2) {
+        warnOnce('mendingApply', '인첸트를 다시 붙이지 못했습니다 ' + keep[k].id + ': ' + shortErr(e2))
+      }
+    }
+
+    // 되읽어 확인 — 수선이 사라졌고, 남긴 마법부여는 그대로인지
+    var still = 0
+    var kept = 0
+    try {
+      var after = stack.getOrDefault(comp, McItemEnch.EMPTY)
+      var it2 = after.keySet().iterator()
+      while (it2.hasNext()) {
+        var h2 = it2.next()
+        if (String(holderIdOf(h2)).toLowerCase() === MENDING_ID) still++
+        else kept++
+      }
+    } catch (eVerify) { still = 0 }
+    if (still > 0 || kept < keep.length) {
+      if (snapshot) {
+        try { stack.set(comp, snapshot) } catch (eRestore) {
+          warnOnce('mendingRestore', '원래 인첸트를 되돌리지 못했습니다: ' + shortErr(eRestore))
+        }
+      }
+      warnOnce('mendingVerify', '수선만 뗀 뒤 값이 맞지 않아 원래대로 되돌렸습니다 — 다음 경로에서 다시 시도합니다.')
+      return 0
+    }
+    return removed
   }
 
   // 마법부여 책에서 마법만 뗀다 (아이템은 enchanted_book 그대로 — 몹 장비 칸처럼 교체가 어려운 자리용)
@@ -376,6 +492,7 @@
       var obj = node.getAsJsonObject()
       normalizeBookEntry(obj, stats)
       cleanFunctions(obj, isBookEntry(obj), stats)
+      stripMendingKeys(obj, stats)
       var keys = keysOf(obj)
       for (var i = 0; i < keys.length; i++) {
         if (keys[i] === 'functions') continue // 이미 처리했고 그 안에 테이블은 없다
@@ -389,6 +506,29 @@
       var arr = node.getAsJsonArray()
       var n = arr.size()
       for (var j = 0; j < n; j++) walkNode(arr.get(j), stats)
+    }
+  }
+
+  // 어떤 모양으로 남아 있든 minecraft:enchantments / stored_enchantments 안의
+  // minecraft:mending 키를 지운다 (set_enchantments 함수의 'enchantments' 맵도 같이).
+  //   ※ cleanFunctions 가 이미 인첸트 키를 통째로 빼고 있으므로 보통은 잡을 것이 없다 —
+  //     모드가 다른 모양으로 넣는 경우를 위한 마지막 그물이다.
+  var MENDING_MAPS = ['minecraft:enchantments', 'minecraft:stored_enchantments', 'enchantments', 'stored_enchantments']
+
+  function stripMendingKeys(obj, stats) {
+    for (var i = 0; i < MENDING_MAPS.length; i++) {
+      var name = MENDING_MAPS[i]
+      if (!obj.has(name)) continue
+      var el = null
+      try { el = obj.get(name) } catch (e0) { el = null }
+      if (!isObj(el)) continue
+      var inner = el.getAsJsonObject()
+      try {
+        if (inner.has(MENDING_ID)) { inner.remove(MENDING_ID); stats.mending++ }
+        if (inner.has('mending')) { inner.remove('mending'); stats.mending++ }
+      } catch (e1) {
+        warnOnce('mendingJson', '테이블 JSON 의 수선 키를 지우지 못했습니다: ' + shortErr(e1))
+      }
     }
   }
 
@@ -438,10 +578,10 @@
     } catch (eEn) { logTableFail(name, 'encode', eEn); return }
 
     // ② 인첸트 함수·마법부여 책 정리 (실제로 바뀐 게 있을 때만 되돌린다)
-    var local = { removed: 0, books: 0, bookEntries: 0 }
+    var local = { removed: 0, books: 0, bookEntries: 0, mending: 0 }
     try { walkNode(json, local) } catch (eW) { logTableFail(name, 'walk', eW); return }
     STATS.books += local.books
-    if (local.removed <= 0 && local.bookEntries <= 0) return
+    if (local.removed <= 0 && local.bookEntries <= 0 && local.mending <= 0) return
 
     // ③ JSON → 테이블
     var rebuilt = null
@@ -458,8 +598,10 @@
     STATS.changed++
     STATS.removed += local.removed
     STATS.bookEntries += local.bookEntries
+    STATS.tableMending += local.mending
     console.info(TAG + ' ' + name + ' → 인첸트 ' + local.removed + '개 제거' +
       (local.bookEntries > 0 ? ' · 마법부여책 ' + local.bookEntries + '개를 일반 책으로' : '') +
+      (local.mending > 0 ? ' · 수선 ' + local.mending + '개 제거' : '') +
       (local.books > 0 ? ' (책 인첸트 ' + local.books + '개는 유지)' : ''))
   }
 
@@ -515,6 +657,7 @@
         var st = it.next()
         var r = stripStack(st)
         if (r === 1) STATS.spawnStripped++
+        else if (r === 3 || r === 4) STATS.spawnMending++
         else if (r === 2) {
           // 몹 장비 칸은 새 아이템으로 갈아 끼우기 어려워서 마법만 뗀다 (일반 책으로 교체는 L3 드롭에서)
           if (stripBookInPlace(st)) STATS.spawnBooks++
@@ -546,6 +689,7 @@
         if (st == null) continue
         var r = stripStack(st)
         if (r === 1) { STATS.dropStripped++; continue }
+        if (r === 3 || r === 4) { STATS.dropMending++; continue }
         if (r !== 2) continue
         if (replaceWithPlainBook(ie, st)) STATS.dropBooks++
         else if (stripBookInPlace(st)) STATS.dropBooksStripped++
@@ -640,7 +784,8 @@
     try {
       console.info(TAG + ' 루트 정리 — 테이블 ' + STATS.tables + '개 확인 · ' + STATS.changed +
         '개 수정 · 인첸트 함수 ' + STATS.removed + '개 제거 · 마법부여책 ' + STATS.bookEntries +
-        '개를 일반 책으로 · 책 인첸트 유지 ' + STATS.books + '개 · 실패 ' + STATS.fail + '개 · ' + STATS.ms + 'ms')
+        '개를 일반 책으로 · 책 인첸트 유지 ' + STATS.books + '개 · 수선 ' +
+        (STATS.tableMending + STATS.spawnMending + STATS.dropMending) + '개 제거 · 실패 ' + STATS.fail + '개 · ' + STATS.ms + 'ms')
       if (STATS.tables === 0 && LOOT_TABLE_READY) {
         console.warn(TAG + ' 루트 테이블 로드 이벤트가 아직 없었습니다. 이번 실행은 L2/L3/L4만 적용되니, ' +
           '한 번 /reload 하거나 서버를 다시 켜 주세요. (그 뒤 /루트인첸 으로 확인)')
@@ -665,6 +810,8 @@
         p.tell(Text.gray('  L2 몹 스폰 장비 : ' + STATS.spawnStripped + '개 정리 · 책 ' + STATS.spawnBooks + '개'))
         p.tell(Text.gray('  L3 몹 드롭      : ' + STATS.dropStripped + '개 정리 · 책 ' +
           (STATS.dropBooks + STATS.dropBooksStripped) + '개'))
+        p.tell(Text.gray('  수선(수선) 제거 : 테이블 ' + STATS.tableMending + ' · 몹 스폰 ' + STATS.spawnMending +
+          ' · 몹 드롭 ' + STATS.dropMending + '개'))
         p.tell(Text.gray('  L4 상인 거래    : ' + STATS.merchantBooks + '개 차단 (상인 ' + STATS.merchantOpens + '명 확인)'))
         p.tell(Text.gray('  L1 소요 시간 : ' + STATS.ms + 'ms'))
         p.tell(Text.gray('  실패 ' + STATS.fail + '개' +

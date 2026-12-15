@@ -482,7 +482,8 @@
   function chipKindOf(info, encId) {
     var cat = CHIP_KIND[info.cat] || 'util'
     var id = S.normEnchId(encId)
-    if (id === 'minecraft:mending' || id === 'minecraft:unbreaking' ||
+    // 수선(minecraft:mending)은 서버에서 쓰지 않아 분류 목록에도 없습니다 (Forge_Shared_v5 BLOCKED_ENCHANTS)
+    if (id === 'minecraft:unbreaking' ||
       id === 'minecraft:infinity' || id === 'minecraft:aqua_affinity') return 'util'
     if (id === 'minecraft:efficiency' || id === 'minecraft:fortune' ||
       id === 'minecraft:silk_touch') return 'mine'
