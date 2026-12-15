@@ -361,8 +361,10 @@
   //     · 기존 월드 저장 목록에 남아 있던 없는 ID 도 loadShop 에서 지운다(purgeInvalidShop).
   //   19 (2026-12-15) — 기계톱 원목→판자 차익 차단: 원목 8종 구매가 상향(8/10/12 → 13/13/19).
   //     · 저장값이 v18 카탈로그 값 그대로일 때만 올린다(관리자 수정본 보존).
+  //   20 (2026-12-16) — 엔더 진주(minecraft:ender_pearl) 판매 전용: 구매 불가(buyPrice 0), 매입가 40 그대로.
+  //     · 형락님 "엔더진주 못사게 막아". 저장된 구매가가 무엇이든 0 으로 내린다(매입가·재고·시세는 보존).
   // ══════════════════════════════════════════════════════════════
-  var CATALOG_VERSION = 19
+  var CATALOG_VERSION = 20
   var CATALOG_KEY = 'shop_catalog_ver'
 
   // v16 — 상점에서 빼는 날고기·날생선 (사서 구워 되팔면 이득이 났다)
@@ -481,6 +483,12 @@
   //   저장된 빵이 16/60(v16) 또는 30/60(v15 이전) 그대로면 30/60 으로 맞춘다.
   var BREAD_RAISE_PREV = [16, 60]
 
+  // v20 — 엔더 진주 판매 전용(구매 불가). 형락님 "엔더진주 못사게 막아".
+  //   광물과 같은 '구매 불가 규칙' 품목 — 저장된 구매가가 무엇이든 0 으로 내린다(매입가·재고·시세는 보존).
+  var SELL_ONLY_PEARL = {
+    'minecraft:ender_pearl': true
+  }
+
   // v19 — 기계톱 차익 차단용 원목 'v18 카탈로그 값' [매입가(sell), 구매가(buy)].
   //   저장값이 이것 그대로일 때만 구매가를 새 카탈로그 값(13/13/19)으로 올린다.
   var LOG_REPRICE_PREV = {
@@ -531,7 +539,8 @@
     ['minecraft:gunpowder', 1, 8, 20, 'etc', 'common'],
     ['minecraft:slime_ball', 1, 8, 20, 'etc', 'common'],
     ['minecraft:blaze_rod', 1, 40, 100, 'etc', 'uncommon'],
-    ['minecraft:ender_pearl', 1, 40, 100, 'etc', 'uncommon'],
+    //   v20: 엔더 진주는 구매 불가(판매 전용) — 매입 40 그대로, 구매 0
+    ['minecraft:ender_pearl', 1, 40, 0, 'etc', 'uncommon'],
     ['minecraft:magma_cream', 1, 60, 150, 'etc', 'uncommon'],
     ['minecraft:ghast_tear', 1, 120, 300, 'etc', 'rare'],
     ['minecraft:prismarine_shard', 1, 12, 30, 'etc', 'common'],
@@ -1520,6 +1529,32 @@
       }
     }
 
+    // ══════════════════════════════════════════════════════════════
+    // v20 — 엔더 진주 판매 전용(구매 불가)
+    //   (v20 이전 월드에서 한 번만. 저장된 구매가가 무엇이든 0 으로 내린다 — 매입가·재고·시세는 보존)
+    // ══════════════════════════════════════════════════════════════
+    var pearlSellOnly = []
+    var fixedPearl = []
+    if (ver < 20) {
+      for (var p20 = 0; p20 < shop.length; p20++) {
+        var pe = shop[p20]
+        if (!SELL_ONLY_PEARL[String(pe.itemId)]) continue
+        var peBuy = Math.floor(Number(pe.buyPrice) || 0)
+        var peSell = Math.floor(Number(pe.sellPrice) || 0)
+        var peRow = catalogRowOf(pe.itemId)
+        var peWantSell = peRow ? Math.max(0, Math.floor(Number(peRow[2]) || 0)) : peSell
+        if (peBuy > 0) {
+          pe.buyPrice = 0
+          pearlSellOnly.push(String(pe.itemId).replace('minecraft:', '') + ' 구매 ' + peBuy + ' → 0 (매입 ' + peSell + ')')
+        }
+        // 매입가가 0 으로 깨진 줄(옛 묶음 환산 잔재)은 카탈로그 값으로 되살린다 — 팔 수는 있어야 한다
+        if (peSell <= 0 && peWantSell > 0) {
+          pe.sellPrice = peWantSell
+          fixedPearl.push(String(pe.itemId).replace('minecraft:', '') + ' 매입 0 → ' + peWantSell)
+        }
+      }
+    }
+
     saveShop(server, shop)
     root.putInt(CATALOG_KEY, CATALOG_VERSION)
     console.info('[Shop] 카탈로그 v' + CATALOG_VERSION + ' 이관 완료 — 상품 ' + shop.length + '종 / 개당 전환 ' +
@@ -1529,7 +1564,7 @@
       '빵 매입가 인하 ' + breadLowered.length + '종 / 구운 고기·생선 제외 ' + removedCooked.length +
       '종 / Create 품목 제외 ' + removedCreate.length + '종 / 식재료 판매 전용 ' + madeSellOnly.length +
       '종 / 판매 전용 매입가 보정 ' + fixedSellOnly.length + '종 / 빵 매입가 복구 ' + breadRestored.length + '종 / ' +
-      '원목 구매가 상향 ' + logUp.length + '종' +
+      '원목 구매가 상향 ' + logUp.length + '종 / 엔더 진주 판매 전용 ' + pearlSellOnly.length + '종' +
       (missing.length > 0 ? (' / 이 팩에 없어 건너뜀: ' + missing.join(', ')) : ''))
     if (unitFixed.length > 0) console.info('[Shop] 개당 전환 → ' + unitFixed.join(' | '))
     if (refreshed.length > 0) console.info('[Shop] 기본 가격 갱신 → ' + refreshed.join(' | '))
@@ -1548,6 +1583,8 @@
     if (breadKept17.length > 0) console.info('[Shop] v17 빵 가격은 관리자 수정본이라 그대로 둠 → ' + breadKept17.join(' | '))
     if (logUp.length > 0) console.info('[Shop] v19 원목 구매가 상향(기계톱 판자 차익 차단) → ' + logUp.join(' | '))
     if (logKept.length > 0) console.info('[Shop] v19 원목 가격은 관리자 수정본이라 그대로 둠 → ' + logKept.join(' | '))
+    if (pearlSellOnly.length > 0) console.info('[Shop] v20 엔더 진주 판매 전용(구매 불가) → ' + pearlSellOnly.join(' | '))
+    if (fixedPearl.length > 0) console.info('[Shop] v20 엔더 진주 매입가 보정 → ' + fixedPearl.join(' | '))
     // 이관이 끝난 뒤 가격 위생(사서 되팔기·같은 품목 두 줄) 검사 결과를 로그로 남긴다
     var audit = auditShopPrices(shop)
     if (audit.length > 0) console.warn('[Shop] 가격 점검에서 확인이 필요한 품목: ' + audit.join(' | '))
