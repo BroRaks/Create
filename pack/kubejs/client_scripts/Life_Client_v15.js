@@ -724,6 +724,10 @@
   }
 
   // 툴팁 (양피지 판 + 갈색 테)
+  //   z=500 — 장신구·생활 패널은 아이콘(z=150)을 먼저 그리고, 툴팁은 패널 그리는 중간에
+  //   호출된다. z 를 올리지 않으면 뒤에 그리는 패널/아이콘이 툴팁을 덮는다.
+  var TOOLTIP_Z = 500
+
   function drawTooltip(g, font, mx, my, sw, sh, lines) {
     var maxW = 0
     var i
@@ -739,14 +743,27 @@
     if (tx < 4) tx = 4
     if (ty + boxH > sh - 4) ty = sh - boxH - 6
     if (ty < 4) ty = 4
-    fillRect(g, tx + 2, ty + 3, boxW, boxH, (0x60000000 | 0))
-    if (!txNineTile(g, 'frame', N9.parch, tx, ty, boxW, boxH)) {
-      fillRect(g, tx, ty, boxW, boxH, TH.paper)
-      boxBorder(g, tx, ty, boxW, boxH, TH.ink)
-      boxBorder(g, tx + 1, ty + 1, boxW - 2, boxH - 2, TH.paperEdge)
+    var pushed = false
+    try {
+      g.pose().pushPose()
+      pushed = true
+      g.pose().translate(0, 0, TOOLTIP_Z)
+    } catch (eZ) {
+      if (pushed) { try { g.pose().popPose() } catch (eZ2) {} }
+      pushed = false
     }
-    for (i = 0; i < lines.length; i++) {
-      drawStr(g, font, String(lines[i].text), tx + 7, ty + 5 + i * 9, (lines[i].color | 0), false)
+    try {
+      fillRect(g, tx + 2, ty + 3, boxW, boxH, (0x60000000 | 0))
+      if (!txNineTile(g, 'frame', N9.parch, tx, ty, boxW, boxH)) {
+        fillRect(g, tx, ty, boxW, boxH, TH.paper)
+        boxBorder(g, tx, ty, boxW, boxH, TH.ink)
+        boxBorder(g, tx + 1, ty + 1, boxW - 2, boxH - 2, TH.paperEdge)
+      }
+      for (i = 0; i < lines.length; i++) {
+        drawStr(g, font, String(lines[i].text), tx + 7, ty + 5 + i * 9, (lines[i].color | 0), false)
+      }
+    } finally {
+      if (pushed) { try { g.pose().popPose() } catch (eP) {} }
     }
   }
 
