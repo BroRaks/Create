@@ -41,8 +41,6 @@
   try { ChatScreenCls = Java.loadClass('net.minecraft.client.gui.screens.ChatScreen') } catch (e0) { ChatScreenCls = null }
   var FaceCls = null
   try { FaceCls = Java.loadClass('net.minecraft.client.gui.components.PlayerFaceRenderer') } catch (e1) { FaceCls = null }
-  var RSL = null
-  try { RSL = Java.loadClass('com.mojang.blaze3d.systems.RenderSystem') } catch (e2) { RSL = null }
   var StyleCls = null
   try { StyleCls = Java.loadClass('net.minecraft.network.chat.Style') } catch (e3) { StyleCls = null }
 
@@ -615,17 +613,17 @@
   }
 
   // 얼굴 — PlayerFaceRenderer.draw 7인자만 (5인자 두 개는 Rhino 가 못 가린다)
+  // 얼굴 — PlayerFaceRenderer.draw 7인자만 (5인자 두 개는 Rhino 가 못 가린다)
+  //   블렌드 켜고 끄기는 PlayerFaceRenderer 가 안에서 직접 한다(1.21.1 바이트코드 확인)
+  //   → 여기서 RenderSystem 을 건드리면 뒤따라 그리는 GUI 의 블렌드 상태를 꼬이게 한다
   function drawFace(g, name, x, y, s) {
     var tex = skinOf(name)
     var ok = false
     if (FaceCls && tex) {
       try {
-        if (RSL) RSL.enableBlend()
         FaceCls.draw(g, tex, Math.round(x), Math.round(y), Math.round(s), true, false)
-        if (RSL) RSL.disableBlend()
         ok = true
       } catch (e) {
-        if (RSL) { try { RSL.disableBlend() } catch (e2) {} }
         logOnce('얼굴', e)
       }
     }
