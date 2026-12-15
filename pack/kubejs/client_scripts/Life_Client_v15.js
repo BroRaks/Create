@@ -17,6 +17,8 @@
 //     장신구 패널 64x140(셀 22), 금액은 제작칸 아래 75x20 명판 + 코드 픽셀 동전.
 //     아틀라스에서 탭/장신구 스프라이트 위치가 바뀌었다 (W.tab_*, REG.jewel).
 //   · 그 외 동작은 v14 와 같다.
+//   · 해금 특전 줄은 Shared 의 perkBadge 를 쓴다 — 농사는 'Lv.10 우클릭 수확·재식재',
+//     채광은 지금 수치까지 'Lv.10+ 채굴 속도 +10%' 처럼. 칸을 넘지 않게 fitText 로 자른다.
 //
 // v14 — 장기 성장 구조(10 → 50단계) 화면
 //   · 단계 합 X / 300 · Lv.N / 50 표시, 5단계짜리 10등급 링(2·4·6·8등급 끝에 심사 표식)
@@ -2092,13 +2094,13 @@
       y += 2 * 9 + 4
 
       // ④-2 해금 특전 — 잠겨 있으면 흐리게, 열려 있으면 초록으로 (자세한 문구는 툴팁에)
-      var perkName = S.perkShort(selected)
-      if (perkName) {
-        var perkLv = S.perkLevel(selected)
-        var perkOn = cur.level >= perkLv
+      //   · 농사처럼 한 단계로 열리는 특전도, 채광처럼 10단계마다 세지는 특전도 같은 줄에 들어간다.
+      //     오른쪽 표기는 Shared 의 perkBadge 가 만든다 (채광 Lv.28 → 'Lv.10+ 채굴 속도 +10%')
+      var perkBadge = S.perkBadge(selected, cur.level)
+      if (perkBadge) {
         drawStr(g, font, '해금 특전', x, y, TH.ink, false)
-        drawRightStr(g, font, perkOn ? ('Lv.' + perkLv + ' ' + perkName) : ('Lv.' + perkLv + ' 해금'),
-          x + w - 2, y, perkOn ? TH.emeraldDk : TH.inkFaint, false)
+        drawRightStr(g, font, fitText(font, perkBadge.text, w - 50), x + w - 2, y,
+          perkBadge.on ? TH.emeraldDk : TH.inkFaint, false)
         y += 9
       }
 

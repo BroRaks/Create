@@ -2,6 +2,13 @@
 // 생활 숙련 · 파티 — 서버(Life_Server_v4.js)와 클라이언트(Life_Client_v14.js)가 함께 쓰는 표와 공용 함수.
 // 이 파일을 넣거나 고치면 게임을 한 번 "재시작"해야 적용됩니다.
 //
+// v2.1 — 채광 해금 특전 (10단계마다 채굴 속도 +5%, 최대 +25%)
+//   · 채광 단계 10단위 티어(tier = level / 10)마다 채굴 속도 +5% — Lv.10 +5% … Lv.50 +25%
+//   · 성급함 포션 버프가 아니라 BLOCK_BREAK_SPEED 속성 모디파이어라 HUD 아이콘이 뜨지 않고,
+//     클라이언트 예측과 서버 판정이 함께 빨라진다 (적용은 Life_Server_v4.js 가 한다)
+//   · 해금 특전 줄이 여러 단계로 나뉘는 특전도 표시할 수 있게 PERKS 에 step · stepPct · maxPct 를 두고,
+//     perkBadge(짧은 오른쪽 표기) · perkText(툴팁 한 줄) 가 그 값을 계산해 보여 준다
+//
 // v2 — 장기 성장 구조 (10단계 → 50단계)
 //   · 최고 50단계, 6종 합계 최대 300
 //   · 5단계씩 10등급: 왕초보 · 초보 · 견습 · 숙련 · 능숙 · 전문 · 달인 · 명인 · 대가 · 절대장인
@@ -296,12 +303,23 @@
   }
 
   // ── 해금 특전 ───────────────────────────────────────
-  // 레벨을 넘기면 열리는 '생활 특전'. 지금은 농사 Lv.10 의 우클릭 수확·자동 재식재 하나다.
+  // 레벨을 넘기면 열리는 '생활 특전'.
+  //   farming : Lv.10 하나로 끝나는 특전 (level · label · short)
+  //   mining  : 10단계마다 조금씩 세지는 특전 (level · step · stepPct · maxPct)
+  //             step 단위 티어마다 stepPct% 씩, maxPct% 에서 멈춘다 — Lv.10 +5% … Lv.50 +25%
   var PERKS = {
     farming: {
       level: 10,
       label: '다 자란 작물 우클릭 수확·자동 재식재',
       short: '우클릭 수확·재식재'
+    },
+    mining: {
+      level: 10,
+      step: 10,
+      stepPct: 5,
+      maxPct: 25,
+      label: '10단계마다 채굴 속도 +5% (최대 +25%)',
+      short: '채굴 속도'
     }
   }
 
@@ -316,19 +334,79 @@
     return p ? p.level : 0
   }
 
-  // 좁은 칸에 한 줄로 넣을 짧은 이름
-  function perkShort(id) {
-    var p = perkOf(id)
-    return p ? p.short : ''
+  // 단계별로 세지는 특전의 지금 보너스(%) — 특전이 없거나 아직 잠겼으면 0
+  function tierPctOf(p, raw) {
+    if (!p) return 0
+    var step = Math.floor(Number(p.step) || 0)
+    var stepPct = Number(p.stepPct) || 0
+    var maxPct = Number(p.maxPct) || 0
+    if (step < 1 || stepPct <= 0) return 0
+    var tier = Math.floor(clampLevel(raw) / step)
+    var maxTier = Math.floor(maxPct / stepPct)
+    if (tier < 0) tier = 0
+    if (maxTier < 0) maxTier = 0
+    if (tier > maxTier) tier = maxTier
+    return tier * stepPct
   }
 
-  // 화면에 쓸 한 줄 — 잠겼는지도 함께 알려 준다
+  // 다음에 보너스가 오르는 단계 (더 오를 곳이 없으면 0)
+  function tierNextAt(p, raw) {
+    if (!p || !(Number(p.step) > 0)) return 0
+    var v = clampLevel(raw)
+    if (tierPctOf(p, v) >= (Number(p.maxPct) || 0)) return 0
+    var next = (Math.floor(v / p.step) + 1) * p.step
+    if (next > MAX_LEVEL || next <= v) return 0
+    return next
+  }
+
+  // 채광 채굴 속도 보너스(%) — Lv.1~9 0, Lv.10~19 5, Lv.20~29 10, Lv.30~39 15, Lv.40~49 20, Lv.50 25
+  function miningSpeedPct(raw) {
+    return tierPctOf(PERKS.mining, raw)
+  }
+
+  // 채광 보너스가 다음에 오르는 단계 (Lv.50 이면 0)
+  function miningSpeedNextAt(raw) {
+    return tierNextAt(PERKS.mining, raw)
+  }
+
+  // 좁은 칸에 한 줄로 넣을 짧은 이름 — 단계별 특전은 지금 적용 중인 수치까지 붙인다
+  //   예) 채광 Lv.28 → '채굴 속도 +10%' · 채광 Lv.7 → '채굴 속도'
+  function perkShort(id, raw) {
+    var p = perkOf(id)
+    if (!p) return ''
+    if (p.step) {
+      var pct = tierPctOf(p, raw)
+      return p.short + (pct > 0 ? (' +' + pct + '%') : '')
+    }
+    return p.short
+  }
+
+  // '해금 특전' 줄 오른쪽에 붙일 표기 — { text, on } (on = 지금 효과가 켜져 있는가)
+  //   농사 Lv.22 → 'Lv.10 우클릭 수확·재식재' / 채광 Lv.28 → 'Lv.10+ 채굴 속도 +10%'
+  //   잠겼으면 둘 다 'Lv.10 해금'
+  function perkBadge(id, raw) {
+    var p = perkOf(id)
+    if (!p) return null
+    var lv = clampLevel(raw)
+    if (lv < p.level) return { text: 'Lv.' + p.level + ' 해금', on: false }
+    if (p.step) return { text: 'Lv.' + p.level + '+ ' + perkShort(id, lv), on: true }
+    return { text: 'Lv.' + p.level + ' ' + p.short, on: true }
+  }
+
+  // 툴팁 한 줄 — 잠겼는지, 지금 얼마인지, 다음에 언제 오르는지까지
   function perkText(id, raw) {
     var p = perkOf(id)
     if (!p) return ''
     var lv = clampLevel(raw)
-    if (lv >= p.level) return 'Lv.' + p.level + ' 해금 · ' + p.label
-    return 'Lv.' + p.level + ' 해금 예정 · ' + p.label
+    var head = lv >= p.level ? ('Lv.' + p.level + ' 해금') : ('Lv.' + p.level + ' 해금 예정')
+    if (!p.step) return head + ' · ' + p.label
+    var text = head + ' · ' + p.label
+    if (lv >= p.level) {
+      text += ' · 지금 +' + tierPctOf(p, lv) + '%'
+      var next = tierNextAt(p, lv)
+      if (next > 0) text += ' (다음 ' + next + '단계 +' + tierPctOf(p, next) + '%)'
+    }
+    return text
   }
 
   // ── 퍼센트 / 남은 숙련치 ─────────────────────────────────
@@ -587,7 +665,10 @@
     perkOf: perkOf,
     perkLevel: perkLevel,
     perkShort: perkShort,
+    perkBadge: perkBadge,
     perkText: perkText,
+    miningSpeedPct: miningSpeedPct,
+    miningSpeedNextAt: miningSpeedNextAt,
     percentOf: percentOf,
     leftXp: leftXp,
     titleAt: titleAt,

@@ -31,6 +31,12 @@
 //   /위치 · /위치 켜기·끄기·목록   위치 공유 (파티가 아니어도 켠 사람끼리 좌표 공유, 1초마다)
 //   /생활 진단                    잔액·장신구 슬롯 상태 확인
 //
+// v4.2 — 채광 Lv.10 특전
+//   · 채광 단계 10단위 티어마다 채굴 속도 +5% (Lv.10 +5% · Lv.20 +10% … Lv.50 +25%)
+//   · 성급함 포션 대신 플레이어 속성 minecraft:player.block_break_speed 에 모디파이어(life:mining_speed)를
+//     붙인다 — HUD 아이콘이 뜨지 않고, 클라이언트 예측과 서버 판정이 함께 빨라진다 (1-b 절)
+//   · 접속 · 리스폰 · 차원 이동 · 승급 · /생활관리 설정·초기화 때 다시 맞추고, /생활 진단에 지금 수치를 보여 준다
+//
 // v4.1 — 농사 Lv.10 특전
 //   · 다 자란 작물을 우클릭하면 거두고 그 자리에 자동으로 다시 심는다 (2-b 절)
 //   · 다시 심는 씨앗은 방금 나온 드롭에서 1개를 빼서 쓴다 → 아이템이 늘어나지 않는다
@@ -768,6 +774,10 @@
     var res = S.applyXp(skills, skillId, amt)
     saveSkills(p, skills)
 
+    // 채광 — 단계가 바뀌었거나 승급 심사 대기로 멈췄으면 채굴 속도 모디파이어를 맞춘다
+    // (같은 수치면 applyMiningSpeed 가 아무것도 하지 않는다 — 광석을 캘 때마다 붙이지 않는다)
+    if (sk.id === 'mining') applyMiningSpeed(p, res.level, false)
+
     if (res.levels > 0) announce(p, sk, res)
     if (res.pending && !wasPending) pendingNotice(p, sk, res)
     if (res.level > wasLevel && !res.pending) {
@@ -933,6 +943,227 @@
     var r = addXp(p, 'mining', miningXp(id))
     miningBonus(p, id, r)
   }))
+
+  // ══════════════════════════════════
+  // 1-b) 채광 특전 — 10단계마다 채굴 속도 +5% (최대 +25%)
+  //
+  //   성급함(Haste) 포션이 아니라 '플레이어 속성' 으로 준다.
+  //     · 물약 효과가 아니므로 화면 오른쪽에 버프 아이콘·파티클이 뜨지 않는다.
+  //     · 블록 파괴 속도는 클라이언트가 먼저 계산해 진행도를 그리므로, 물약처럼 서버만 바꾸면
+  //       막대가 튀거나 되돌아간다. 속성은 서버가 값을 정해 클라이언트로도 내려가서,
+  //       예측과 판정이 같은 수치로 빨라진다.
+  //
+  //   KubeJS 2101.7.2 (1.21.1) 실제 구현 확인 — LivingEntityKJS
+  //     modifyAttribute(Holder, ResourceLocation, double, Operation)
+  //        = getAttribute(holder).addTransientModifier(new AttributeModifier(id, amount, op))
+  //     removeAttribute(Holder, ResourceLocation)
+  //        = getAttribute(holder).removeModifier(id)
+  //     addTransientModifier 는 같은 ID 가 이미 있으면 예외를 낸다 → 항상 지우고 다시 붙인다.
+  //
+  //   모디파이어는 저장되지 않는(transient) 값이다. 그래서 접속 · 리스폰 · 차원 이동 · 승급 ·
+  //   /생활관리 설정·초기화 때 레벨에 맞춰 다시 붙인다. 값이 그대로면 다시 붙이지 않는다
+  //   (매번 붙이면 속성이 dirty 가 되어 동기화 패킷만 늘어난다). 차원 이동은 클라이언트 플레이어가
+  //   새로 만들어지므로 force 로 한 번 확실히 다시 붙여 준다.
+  // ══════════════════════════════════
+  var MINING_ATTR = {
+    holder: undefined,   // undefined = 아직 안 읽어 봄 · null = 없음 · 그 외 = Holder
+    id: null,
+    op: undefined,
+    warned: false
+  }
+  var MINING_APPLIED = {}   // uuid -> 지금 붙인 보너스 %(문자열)
+
+  // Attributes.BLOCK_BREAK_SPEED (1.21.1 은 Holder<Attribute>) — 클래스가 늦게 뜨면 다음 기회에 다시 읽는다
+  function miningAttrHolder() {
+    if (MINING_ATTR.holder !== undefined) return MINING_ATTR.holder
+    var C = njLoad('net.minecraft.world.entity.ai.attributes.Attributes')
+    if (!C) return undefined
+    var h = null
+    try { h = C.BLOCK_BREAK_SPEED } catch (e) { h = null }
+    if (!h) return undefined
+    MINING_ATTR.holder = h
+    return h
+  }
+
+  function miningModifierId() {
+    if (MINING_ATTR.id) return MINING_ATTR.id
+    var RL = njLoad('net.minecraft.resources.ResourceLocation')
+    if (!RL) return null
+    var id = null
+    try { id = RL.parse('life:mining_speed') } catch (e) { id = null }
+    if (!id) {
+      try { id = RL.fromNamespaceAndPath('life', 'mining_speed') } catch (e2) { id = null }
+    }
+    if (!id) return null
+    MINING_ATTR.id = id
+    return id
+  }
+
+  // 기본값 1.0 에 대한 배율(ADD_MULTIPLIED_BASE)로 붙인다 — 성급함·효율 인첸트와 곱해진다
+  function miningOperation() {
+    if (MINING_ATTR.op !== undefined) return MINING_ATTR.op
+    var C = njLoad('net.minecraft.world.entity.ai.attributes.AttributeModifier$Operation')
+    if (!C) return undefined
+    var op = null
+    try { op = C.ADD_MULTIPLIED_BASE } catch (e) { op = null }
+    if (!op) { try { op = C.ADD_MULTIPLIED_TOTAL } catch (e2) { op = null } }
+    if (!op) return undefined
+    MINING_ATTR.op = op
+    return op
+  }
+
+  function attributeOf(p, holder) {
+    try { var a = p.getAttribute(holder); if (a) return a } catch (e) {}
+    try {
+      var map = p.attributes
+      if (map) { var b = map.getValue(holder); if (b) return b }
+    } catch (e2) {}
+    return null
+  }
+
+  function miningCacheKey(p) {
+    var u = njUuidOf(p)
+    if (!u) return ''
+    try { return String(u) } catch (e) { return '' }
+  }
+
+  function removeMiningModifierLegacy(p, holder, id) {
+    try {
+      var inst = attributeOf(p, holder)
+      if (!inst) return false
+      inst.removeModifier(id)
+      return true
+    } catch (e) {}
+    return false
+  }
+
+  function removeMiningModifier(p, holder, id) {
+    try {
+      p.removeAttribute(holder, id)
+      return true
+    } catch (e) {}
+    return removeMiningModifierLegacy(p, holder, id)
+  }
+
+  function addMiningModifierLegacy(p, holder, id, amount, op) {
+    try {
+      var AM = njLoad('net.minecraft.world.entity.ai.attributes.AttributeModifier')
+      var inst = attributeOf(p, holder)
+      if (!AM || !inst) return false
+      inst.addTransientModifier(new AM(id, amount, op))
+      return true
+    } catch (e) {}
+    return false
+  }
+
+  function addMiningModifier(p, holder, id, amount, op) {
+    try {
+      p.modifyAttribute(holder, id, amount, op)
+      return true
+    } catch (e) {}
+    if (addMiningModifierLegacy(p, holder, id, amount, op)) return true
+    // 마지막 시도 — 이 빌드가 enum 대신 문자열 연산 이름을 받는 경우
+    try {
+      p.modifyAttribute(holder, id, amount, 'multiply_base')
+      return true
+    } catch (e2) {}
+    if (!MINING_ATTR.warned) {
+      MINING_ATTR.warned = true
+      console.error('[Life] 채굴 속도 모디파이어를 붙이지 못했습니다 — 채광 특전이 적용되지 않습니다.')
+    }
+    return false
+  }
+
+  // 채광 레벨에 맞춰 모디파이어를 맞춘다. force = 값이 같아도 다시 붙인다 (차원 이동·리스폰)
+  function applyMiningSpeed(p, level, force) {
+    if (!p) return false
+    var pct = S.miningSpeedPct(level)
+    var holder = miningAttrHolder()
+    if (holder === undefined) return false       // 아직 클래스를 못 읽었다 — 다음 기회에
+    var id = miningModifierId()
+    if (!holder || !id) return false
+    var key = miningCacheKey(p)
+    var mark = String(pct)
+    if (!force && key && MINING_APPLIED[key] === mark) return true
+    removeMiningModifier(p, holder, id)
+    if (pct <= 0) {
+      if (key) MINING_APPLIED[key] = mark
+      return true
+    }
+    var op = miningOperation()
+    if (op === undefined) return false
+    var ok = addMiningModifier(p, holder, id, Number(pct) / 100, op)
+    if (ok && key) MINING_APPLIED[key] = mark
+    return ok
+  }
+
+  // 저장된 채광 레벨을 읽어 맞춘다 (접속·리스폰·차원 이동·초기화)
+  function refreshMiningSpeed(p, force) {
+    if (!p) return false
+    var cur = null
+    try { cur = loadSkills(p).mining } catch (e) { cur = null }
+    var lv = cur ? S.clampLevel(cur.level) : 1
+    return applyMiningSpeed(p, lv, force)
+  }
+
+  // 이벤트에서 '진짜 플레이어'를 꺼낸다 — KubeJS 래퍼·네이티브 이벤트 둘 다
+  function playerFromEvent(event) {
+    var e = null
+    try { e = event.player } catch (e1) { e = null }
+    if (e) {
+      var pl0 = asPlayer(e)
+      if (pl0) return pl0
+    }
+    try { e = event.getEntity() } catch (e2) { e = null }
+    if (!e) return null
+    var pl = asPlayer(e)
+    if (pl) return pl
+    try { if (e.persistentData) return e } catch (e3) {}
+    return null
+  }
+
+  var miningLoginHooked = false
+  try {
+    PlayerEvents.loggedIn(event => safe('mining_speed_login', () => {
+      var p = playerFromEvent(event)
+      if (p) refreshMiningSpeed(p, true)
+    }))
+    miningLoginHooked = true
+  } catch (eLogin) {
+    console.warn('[Life] PlayerEvents.loggedIn 이 없어 네이티브 접속 이벤트로 채광 특전을 맞춥니다: ' + eLogin)
+  }
+  if (!miningLoginHooked) {
+    onNative('net.neoforged.neoforge.event.entity.player.PlayerEvent$PlayerLoggedInEvent',
+      'mining_speed_login_native', event => {
+        var p = playerFromEvent(event)
+        if (p) refreshMiningSpeed(p, true)
+      })
+  }
+
+  var miningRespawnHooked = false
+  try {
+    PlayerEvents.respawned(event => safe('mining_speed_respawn', () => {
+      var p = playerFromEvent(event)
+      if (p) refreshMiningSpeed(p, true)
+    }))
+    miningRespawnHooked = true
+  } catch (eRespawn) {
+    console.warn('[Life] PlayerEvents.respawned 가 없어 네이티브 리스폰 이벤트로 채광 특전을 맞춥니다: ' + eRespawn)
+  }
+  if (!miningRespawnHooked) {
+    onNative('net.neoforged.neoforge.event.entity.player.PlayerEvent$PlayerRespawnEvent',
+      'mining_speed_respawn_native', event => {
+        var p = playerFromEvent(event)
+        if (p) refreshMiningSpeed(p, true)
+      })
+  }
+
+  // 차원 이동 — 클라이언트 플레이어가 새로 만들어져 속성을 다시 받아야 예측이 맞는다
+  onNative('net.neoforged.neoforge.event.entity.player.PlayerEvent$PlayerChangedDimensionEvent',
+    'mining_speed_dimension', event => {
+      var p = playerFromEvent(event)
+      if (p) refreshMiningSpeed(p, true)
+    })
 
   // ══════════════════════════════════════════════
   // 2) 농사 — 다 자란 작물
@@ -1722,6 +1953,7 @@
     var to = S.promoTo(lv)
     skills[sk.id] = { level: to, xp: 0 }
     saveSkills(p, skills)
+    if (sk.id === 'mining') applyMiningSpeed(p, to, false)
 
     try {
       p.tell(Text.gold('★ 승급 심사 통과! ')
@@ -1819,6 +2051,7 @@
     var lv = S.clampLevel(level)
     skills[skillId] = { level: lv, xp: 0 }
     saveSkills(p, skills)
+    if (skillId === 'mining') applyMiningSpeed(p, lv, false)
     sendLife(p, S.skillById(skillId).name + ' ' + lv + '단계 ' + S.levelName(lv) + '(으)로 설정했습니다.')
   }
 
@@ -1830,6 +2063,8 @@
       skills = S.emptySkills()
     }
     saveSkills(p, skills)
+    // 채광을 초기화했으면 채굴 속도 보너스도 0 으로 (다른 스킬만 초기화하면 채광 값 그대로)
+    refreshMiningSpeed(p, false)
     sendLife(p, skillId ? (S.skillById(skillId).name + ' 숙련을 초기화했습니다.') : '모든 생활 숙련을 초기화했습니다.')
   }
 
@@ -2008,6 +2243,25 @@
       } catch (e3) {}
     }
     lines.push('장신구: ' + (handler ? (total + '칸 — ' + kinds.join(', ')) : 'Curios 없음'))
+
+    // 채광 채굴 속도 — 지금 붙어 있는 값이 실제로 속성에 반영됐는지 확인
+    var mcur = null
+    try { mcur = loadSkills(p).mining } catch (e4) { mcur = null }
+    var mlv = mcur ? S.clampLevel(mcur.level) : 1
+    var mline = '채광 특전: Lv.' + mlv + ' → 채굴 속도 +' + S.miningSpeedPct(mlv) + '%'
+    var mh = miningAttrHolder()
+    if (!mh) {
+      mline += ' · 속성: 읽지 못함'
+    } else {
+      var total2 = -1
+      try { total2 = Number(p.getAttributeTotalValue(mh)) } catch (e5) { total2 = -1 }
+      if (isNaN(total2) || total2 < 0) {
+        var inst2 = attributeOf(p, mh)
+        if (inst2) { try { total2 = Number(inst2.getValue()) } catch (e6) { total2 = -1 } }
+      }
+      mline += ' · 속성 총값 ' + (total2 >= 0 ? total2.toFixed(3) : '모름')
+    }
+    lines.push(mline)
     return lines
   }
 
