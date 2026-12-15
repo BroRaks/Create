@@ -1,6 +1,17 @@
 // kubejs/server_scripts/Shop_Server_v12.js
 // 이전 Shop_Server_v11.js 는 지우고 넣어 주세요. (Shop_Shared_v2.js / Shop_Client_v21.js 와 함께 사용)
 //
+// ── v21 (2026-12-16) — 상점에 추가한 모드 음식·요리·와인 판매 전용 ─────
+//   형락님: "추가된 음식들 구매는 막고 판매만 가능하게해줘"
+//   1) 모드 음식 217종(farmersdelight · createfood · create_confectionery · create_winery ·
+//      ratatouille · ratatouille_fried_delights · delightful_creators)의 구매가를 0 으로
+//      · 판매(매입가)·재고·시세는 그대로 — 상점이 사기만 하고 팔지는 않는다
+//      · 화면은 '구매가: 불가' · '판매전용 상품' 으로 나오고, 구매·장바구니 결제는 서버가 거부
+//      · 농사 시작용 씨앗 2종(양배추·토마토, 1/2)은 밀 씨앗처럼 구매 가능하게 남긴다
+//   2) 기존 월드도 저장된 구매가와 무관하게 마이그레이션에서 0 으로 내린다(v17 이관에서
+//      buyPrice = sellPrice x 2 로 들어간 값 포함). 백업 복원도 같은 규칙.
+//   3) 카탈로그 버전 20 → 21.
+//
 // ── v19 (2026-12-15) — 상점 헛점 2개 차단 (기계톱 차익 · 동적 시세 펌프) ──
 //   1) 기계톱 원목→판자 차익: Create 기계톱은 원목 1개를 판자 최대 6개로 자른다(조합대 4개).
 //      기존 원목 구매가(8/10/12원)로는 판자 6개 매입(숙련 105%)이 더 비싸 자동화 무한 루프였다.
@@ -363,8 +374,13 @@
   //     · 저장값이 v18 카탈로그 값 그대로일 때만 올린다(관리자 수정본 보존).
   //   20 (2026-12-16) — 엔더 진주(minecraft:ender_pearl) 판매 전용: 구매 불가(buyPrice 0), 매입가 40 그대로.
   //     · 형락님 "엔더진주 못사게 막아". 저장된 구매가가 무엇이든 0 으로 내린다(매입가·재고·시세는 보존).
+  //   21 (2026-12-16) — 상점에 추가한 모드 음식·요리·와인 판매 전용: 구매 불가(buyPrice 0), 매입가 그대로.
+  //     · 형락님 "추가된 음식들 구매는 막고 판매만 가능하게해줘"
+  //     · farmersdelight · createfood · create_confectionery · create_winery · ratatouille ·
+  //       ratatouille_fried_delights · delightful_creators 의 'food' 품목 217종 (바닐라 음식은 그대로)
+  //     · 농사 시작용 씨앗 2종(양배추·토마토)은 밀 씨앗처럼 구매 가능하게 남긴다
   // ══════════════════════════════════════════════════════════════
-  var CATALOG_VERSION = 20
+  var CATALOG_VERSION = 21
   var CATALOG_KEY = 'shop_catalog_ver'
 
   // v16 — 상점에서 빼는 날고기·날생선 (사서 구워 되팔면 이득이 났다)
@@ -487,6 +503,37 @@
   //   광물과 같은 '구매 불가 규칙' 품목 — 저장된 구매가가 무엇이든 0 으로 내린다(매입가·재고·시세는 보존).
   var SELL_ONLY_PEARL = {
     'minecraft:ender_pearl': true
+  }
+
+  // v21 — 상점에 추가한 모드 음식·요리·와인 판매 전용(구매 불가).
+  //   형락님 "추가된 음식들 구매는 막고 판매만 가능하게해줘" (2026-12-16)
+  //   · 판매는 그대로 — 매입가(sellPrice)·재고·시세는 건드리지 않고 구매가(buyPrice)만 0 으로 내린다
+  //   · 저장된 구매가가 무엇이든 0 으로 내린다(관리자가 화면에서 고친 값도 '구매 불가'가 규칙)
+  //   · 바닐라(minecraft:) 음식은 그대로 둔다 — 빵·케이크처럼 사서 쓰는 품목은 이번 요청 범위가 아니다
+  var MOD_FOOD_NAMESPACES = {
+    'farmersdelight': true,
+    'createfood': true,
+    'create_confectionery': true,
+    'create_winery': true,
+    'vinery': true,
+    'ratatouille': true,
+    'ratatouille_fried_delights': true,
+    'delightful_creators': true
+  }
+  // 농사 시작용 씨앗 2종 — 밀 씨앗(1/2)처럼 구매 가능하게 남긴다(씨앗이 없으면 그 작물을 시작할 수 없다)
+  var MOD_STARTER_SEEDS = {
+    'farmersdelight:cabbage_seeds': true,
+    'farmersdelight:tomato_seeds': true
+  }
+
+  // 이 품목이 '추가한 모드 음식(판매 전용)'인가 — 모드 네임스페이스 + 상점 분류 'food'
+  function isSellOnlyModFood(itemId, category) {
+    var id = String(itemId)
+    var cut = id.indexOf(':')
+    if (cut <= 0) return false
+    if (!MOD_FOOD_NAMESPACES[id.substring(0, cut)]) return false
+    if (MOD_STARTER_SEEDS[id]) return false
+    return String(category) === 'food'
   }
 
   // v19 — 기계톱 차익 차단용 원목 'v18 카탈로그 값' [매입가(sell), 구매가(buy)].
@@ -771,196 +818,198 @@
     //   · 원재료(농작물·포도·반죽·부산물)와 반제품은 sellPrice 만 있고 buyPrice 0 = 판매 전용
     //     (사서 상위 요리로 바꿔 되파는 이득을 막는다)
     //   · 만들기 쉬운 것(단순 굽기·혼합·1단계)은 싸게, 냄비 다중 재료 요리·정식·디저트·
-    //     발효·숙성 와인은 비싸게. 가공식품 buyPrice = sellPrice x 2 (사서 되팔기 이득 0)
+    //     발효·숙성 와인은 비싸게. v21 부터는 가공식품도 buyPrice 0 = 판매 전용(구매 불가)
+    //     · v17~v20 은 buyPrice = sellPrice x 2 였다. 형락님 "추가된 음식들 구매는 막고 판매만"
+    //     · 씨앗 2종(양배추·토마토, 1/2)만 구매 가능 — 밀 씨앗과 같은 농사 시작용
     //   · 아이템 ID 는 각 모드 jar 의 assets/<mod>/models/item 과 lang/en_us.json 으로 확인했다
     //   · 씨앗 2종만 구매 가능(농사 시작용, 밀 씨앗과 같은 1/2)
     // ══════════════════════════════════════════════════════════════
     // ── Create: Confectionery (초콜릿·과자) ──
-    ['create_confectionery:bar_of_ruby_chocolate', 1, 75, 150, 'food', 'uncommon'], // Bar of Ruby Chocolate
-    ['create_confectionery:bar_of_white_chocolate', 1, 65, 130, 'food', 'uncommon'], // Bar of White Chocolate
-    ['create_confectionery:bar_of_black_chocolate', 1, 55, 110, 'food', 'common'], // Bar of Dark Chocolate
-    ['create_confectionery:soothing_hot_chocolate', 1, 55, 110, 'food', 'common'], // Soothing Hot Chocolate
-    ['create_confectionery:bar_of_caramel', 1, 50, 100, 'food', 'common'], // Bar of Caramel
-    ['create_confectionery:gingerbread', 1, 45, 90, 'food', 'common'], // Gingerbread
-    ['create_confectionery:chocolate_glazed_marshmallow', 1, 42, 84, 'food', 'common'], // Chocolate Glazed Marshmallow
-    ['create_confectionery:hot_chocolate_bottle', 1, 40, 80, 'food', 'common'], // Hot Chocolate
-    ['create_confectionery:ruby_chocolate_candy', 1, 38, 76, 'food', 'common'], // Ruby Chocolate Candy
-    ['create_confectionery:white_chocolate_candy', 1, 34, 68, 'food', 'common'], // White Chocolate Candy
-    ['create_confectionery:chocolate_candy', 1, 32, 64, 'food', 'common'], // Chocolate Candy
-    ['create_confectionery:caramelized_marshmellow_on_a_stick', 1, 30, 60, 'food', 'common'], // Caramelized Marshmallow on a Stick
-    ['create_confectionery:dark_chocolate_candy', 1, 30, 60, 'food', 'common'], // Dark Chocolate Candy
-    ['create_confectionery:honey_candy', 1, 30, 60, 'food', 'common'], // Honey Candy
-    ['create_confectionery:caramel_glazed_berries', 1, 25, 50, 'food', 'common'], // Caramel Glazed Berries
-    ['create_confectionery:gingerdough', 1, 24, 48, 'food', 'common'], // Gingerdough
-    ['create_confectionery:marshmallow', 1, 22, 44, 'food', 'common'], // Marshmallow
-    ['create_confectionery:cocoa_butter', 1, 12, 24, 'food', 'common'], // Cocoa Butter
-    ['create_confectionery:cocoa_powder', 1, 10, 20, 'food', 'common'], // Cocoa Powder
-    ['create_confectionery:crushed_cocoa', 1, 6, 12, 'food', 'common'], // Crushed Cocoa
+    ['create_confectionery:bar_of_ruby_chocolate', 1, 75, 0, 'food', 'uncommon'], // Bar of Ruby Chocolate
+    ['create_confectionery:bar_of_white_chocolate', 1, 65, 0, 'food', 'uncommon'], // Bar of White Chocolate
+    ['create_confectionery:bar_of_black_chocolate', 1, 55, 0, 'food', 'common'], // Bar of Dark Chocolate
+    ['create_confectionery:soothing_hot_chocolate', 1, 55, 0, 'food', 'common'], // Soothing Hot Chocolate
+    ['create_confectionery:bar_of_caramel', 1, 50, 0, 'food', 'common'], // Bar of Caramel
+    ['create_confectionery:gingerbread', 1, 45, 0, 'food', 'common'], // Gingerbread
+    ['create_confectionery:chocolate_glazed_marshmallow', 1, 42, 0, 'food', 'common'], // Chocolate Glazed Marshmallow
+    ['create_confectionery:hot_chocolate_bottle', 1, 40, 0, 'food', 'common'], // Hot Chocolate
+    ['create_confectionery:ruby_chocolate_candy', 1, 38, 0, 'food', 'common'], // Ruby Chocolate Candy
+    ['create_confectionery:white_chocolate_candy', 1, 34, 0, 'food', 'common'], // White Chocolate Candy
+    ['create_confectionery:chocolate_candy', 1, 32, 0, 'food', 'common'], // Chocolate Candy
+    ['create_confectionery:caramelized_marshmellow_on_a_stick', 1, 30, 0, 'food', 'common'], // Caramelized Marshmallow on a Stick
+    ['create_confectionery:dark_chocolate_candy', 1, 30, 0, 'food', 'common'], // Dark Chocolate Candy
+    ['create_confectionery:honey_candy', 1, 30, 0, 'food', 'common'], // Honey Candy
+    ['create_confectionery:caramel_glazed_berries', 1, 25, 0, 'food', 'common'], // Caramel Glazed Berries
+    ['create_confectionery:gingerdough', 1, 24, 0, 'food', 'common'], // Gingerdough
+    ['create_confectionery:marshmallow', 1, 22, 0, 'food', 'common'], // Marshmallow
+    ['create_confectionery:cocoa_butter', 1, 12, 0, 'food', 'common'], // Cocoa Butter
+    ['create_confectionery:cocoa_powder', 1, 10, 0, 'food', 'common'], // Cocoa Powder
+    ['create_confectionery:crushed_cocoa', 1, 6, 0, 'food', 'common'], // Crushed Cocoa
     // ── Create: Winery (와인) ──
-    ['create_winery:champaign', 1, 160, 320, 'food', 'rare'], // Champaign
-    ['create_winery:bordeaux', 1, 130, 260, 'food', 'rare'], // Bordeaux
-    ['create_winery:zinfandel', 1, 110, 220, 'food', 'uncommon'], // Zinfandel
-    ['create_winery:cabernet_sauvignon', 1, 105, 210, 'food', 'uncommon'], // Cabernet Sauvignon
-    ['create_winery:merlot', 1, 100, 200, 'food', 'uncommon'], // Merlot
-    ['create_winery:pinot_noir', 1, 95, 190, 'food', 'uncommon'], // Pinot Noir
-    ['create_winery:rose', 1, 95, 190, 'food', 'uncommon'], // Rosé
-    ['create_winery:chardonnay', 1, 90, 180, 'food', 'uncommon'], // Chardonnay
-    ['create_winery:riesling', 1, 85, 170, 'food', 'uncommon'], // Riesling
-    ['create_winery:cider', 1, 50, 100, 'food', 'common'], // Cider
-    ['create_winery:grape_juice', 1, 20, 40, 'food', 'common'], // Grape Juice
+    ['create_winery:champaign', 1, 160, 0, 'food', 'rare'], // Champaign
+    ['create_winery:bordeaux', 1, 130, 0, 'food', 'rare'], // Bordeaux
+    ['create_winery:zinfandel', 1, 110, 0, 'food', 'uncommon'], // Zinfandel
+    ['create_winery:cabernet_sauvignon', 1, 105, 0, 'food', 'uncommon'], // Cabernet Sauvignon
+    ['create_winery:merlot', 1, 100, 0, 'food', 'uncommon'], // Merlot
+    ['create_winery:pinot_noir', 1, 95, 0, 'food', 'uncommon'], // Pinot Noir
+    ['create_winery:rose', 1, 95, 0, 'food', 'uncommon'], // Rosé
+    ['create_winery:chardonnay', 1, 90, 0, 'food', 'uncommon'], // Chardonnay
+    ['create_winery:riesling', 1, 85, 0, 'food', 'uncommon'], // Riesling
+    ['create_winery:cider', 1, 50, 0, 'food', 'common'], // Cider
+    ['create_winery:grape_juice', 1, 20, 0, 'food', 'common'], // Grape Juice
     ['create_winery:apple_must', 1, 16, 0, 'food', 'common'], // Apple Must
-    ['create_winery:apple_juice', 1, 14, 28, 'food', 'common'], // Apple Juice
+    ['create_winery:apple_juice', 1, 14, 0, 'food', 'common'], // Apple Juice
     ['create_winery:red_grapes', 1, 8, 0, 'food', 'common'], // Red Grapes
     ['create_winery:white_grapes', 1, 8, 0, 'food', 'common'], // White Grapes
     ['create_winery:red_grape_pomace', 1, 3, 0, 'food', 'common'], // Red Grape Pomace
     ['create_winery:white_grape_pomace', 1, 3, 0, 'food', 'common'], // White Grape Pomace
     // ── Create: Food ──
-    ['createfood:cheesecake', 1, 120, 260, 'food', 'rare'], // Cheesecake
-    ['createfood:meat_pie', 1, 110, 240, 'food', 'uncommon'], // Meat Pie
-    ['createfood:berry_pie', 1, 100, 220, 'food', 'uncommon'], // Sweet Berry Pie
-    ['createfood:smores_pie', 1, 100, 220, 'food', 'uncommon'], // S'mores Pie
-    ['createfood:cheeseburger', 1, 90, 180, 'food', 'uncommon'], // Cheeseburger
-    ['createfood:chicken_burger', 1, 85, 170, 'food', 'uncommon'], // Chicken Burger
-    ['createfood:hamburger', 1, 85, 170, 'food', 'uncommon'], // Hamburger
-    ['createfood:mutton_stew_bowl', 1, 70, 140, 'food', 'uncommon'], // Mutton Stew
-    ['createfood:pork_stew_bowl', 1, 70, 140, 'food', 'uncommon'], // Pork Stew
-    ['createfood:shakshuka_bowl', 1, 70, 140, 'food', 'uncommon'], // Shakshuka
-    ['createfood:vegetable_burger', 1, 70, 140, 'food', 'uncommon'], // Vegetable Burger
-    ['createfood:fish_chowder_bowl', 1, 65, 130, 'food', 'uncommon'], // Fish Chowder
-    ['createfood:hot_dog', 1, 65, 130, 'food', 'uncommon'], // Hot Dog
-    ['createfood:macaroni_bowl', 1, 60, 120, 'food', 'uncommon'], // Macaroni
-    ['createfood:panna_cotta_bowl', 1, 60, 120, 'food', 'uncommon'], // Panna Cotta
-    ['createfood:pasta_plate', 1, 60, 120, 'food', 'uncommon'], // Pasta
-    ['createfood:scotch_egg', 1, 60, 120, 'food', 'uncommon'], // Scotch Egg
-    ['createfood:kelp_soup_bowl', 1, 55, 110, 'food', 'common'], // Kelp Soup
-    ['createfood:nacho_bowl', 1, 55, 110, 'food', 'common'], // Nachos
-    ['createfood:rice_pudding_bowl', 1, 55, 110, 'food', 'common'], // Rice Pudding
-    ['createfood:sausages', 1, 55, 110, 'food', 'common'], // Sausages
-    ['createfood:pemmican', 1, 50, 100, 'food', 'common'], // Pemmican
-    ['createfood:cannoli', 1, 45, 90, 'food', 'common'], // Cannoli
-    ['createfood:cream_cheese', 1, 45, 90, 'food', 'common'], // Cream Cheese
-    ['createfood:fishcake', 1, 45, 90, 'food', 'common'], // Fishcake
-    ['createfood:milkshake_bottle', 1, 45, 90, 'food', 'common'], // Milkshake
-    ['createfood:mozzarella_sticks', 1, 45, 90, 'food', 'common'], // Mozzarella Sticks
-    ['createfood:protein_bar', 1, 45, 90, 'food', 'common'], // Protein Bar
-    ['createfood:sausage_patty', 1, 45, 90, 'food', 'common'], // Sausage Patty
-    ['createfood:breakfast_bar', 1, 40, 80, 'food', 'common'], // Breakfast Bar
-    ['createfood:cooked_beef_cuts', 1, 40, 80, 'food', 'common'], // Cooked Beef Cuts
-    ['createfood:fish_sticks', 1, 40, 80, 'food', 'common'], // Fish Sticks
-    ['createfood:rabbit_jerky', 1, 40, 80, 'food', 'common'], // Rabbit Jerky
-    ['createfood:yogurt_bowl', 1, 40, 80, 'food', 'common'], // Yogurt
-    ['createfood:beef_meatball', 1, 35, 70, 'food', 'common'], // Beef Meatball
-    ['createfood:custard_bottle', 1, 35, 70, 'food', 'common'], // Custard
-    ['createfood:donut_sugar', 1, 35, 70, 'food', 'common'], // Donut
-    ['createfood:ricotta', 1, 35, 70, 'food', 'common'], // Ricotta
-    ['createfood:tortilla_chip_bowl', 1, 35, 70, 'food', 'common'], // Tortilla Chips
-    ['createfood:trail_mix', 1, 35, 70, 'food', 'common'], // Trail Mix
-    ['createfood:hash_browns', 1, 32, 64, 'food', 'common'], // Hash Browns
-    ['createfood:butterscotch', 1, 30, 60, 'food', 'common'], // Butterscotch
-    ['createfood:caramel', 1, 30, 60, 'food', 'common'], // Caramel
-    ['createfood:cheese_pizza_slice', 1, 30, 60, 'food', 'common'], // Slice of Pizza
-    ['createfood:fruit_leather', 1, 30, 60, 'food', 'common'], // Fruit Leather
-    ['createfood:gravy_bottle', 1, 30, 60, 'food', 'common'], // Gravy
-    ['createfood:scone', 1, 30, 60, 'food', 'common'], // Scone
-    ['createfood:sour_cream_bottle', 1, 30, 60, 'food', 'common'], // Sour Cream
-    ['createfood:tater_tots', 1, 30, 60, 'food', 'common'], // Tater Tots
-    ['createfood:toffee', 1, 30, 60, 'food', 'common'], // Toffee
-    ['createfood:yogurt_bottle', 1, 30, 60, 'food', 'common'], // Yogurt
-    ['createfood:cheesecake_slice', 1, 28, 56, 'food', 'common'], // Slice of Cheesecake
-    ['createfood:potato_chips', 1, 28, 56, 'food', 'common'], // Potato Chips
-    ['createfood:meat_pie_slice', 1, 26, 52, 'food', 'common'], // Slice of Meat Pie
-    ['createfood:french_toast_slice', 1, 25, 50, 'food', 'common'], // French Toast
-    ['createfood:fried_egg_plate', 1, 25, 50, 'food', 'common'], // Fried Egg
-    ['createfood:pretzel_stick', 1, 25, 50, 'food', 'common'], // Pretzel Stick
-    ['createfood:taco_sauce_bottle', 1, 25, 50, 'food', 'common'], // Taco Sauce
-    ['createfood:berry_pie_slice', 1, 24, 48, 'food', 'common'], // Slice of Sweet Berry Pie
-    ['createfood:heavy_cream_bottle', 1, 24, 48, 'food', 'common'], // Heavy Cream
-    ['createfood:smores_pie_slice', 1, 24, 48, 'food', 'common'], // Slice of S'mores Pie
-    ['createfood:biscuit', 1, 22, 44, 'food', 'common'], // Biscuit
-    ['createfood:butter', 1, 22, 44, 'food', 'common'], // Butter
-    ['createfood:macaroni', 1, 22, 44, 'food', 'common'], // Macaroni
-    ['createfood:marshmallow', 1, 22, 44, 'food', 'common'], // Marshmallow
-    ['createfood:pasta', 1, 22, 44, 'food', 'common'], // Pasta
-    ['createfood:pita_chips', 1, 22, 44, 'food', 'common'], // Pita Chips
-    ['createfood:pumpernickel_bread', 1, 22, 44, 'food', 'common'], // Pumpernickel Bread
-    ['createfood:apple_juice_bottle', 1, 20, 40, 'food', 'common'], // Apple Juice
-    ['createfood:boiled_egg', 1, 18, 36, 'food', 'common'], // Boiled Egg
-    ['createfood:pita_bread', 1, 18, 36, 'food', 'common'], // Pita Bread
-    ['createfood:shortbread_cookie', 1, 18, 36, 'food', 'common'], // Shortbread
-    ['createfood:graham_cracker', 1, 14, 28, 'food', 'common'], // Graham Cracker
-    ['createfood:bun', 1, 12, 24, 'food', 'common'], // Bun
-    ['createfood:cheese_slice', 1, 12, 24, 'food', 'common'], // Slice of Cheese
-    ['createfood:toast_slice', 1, 12, 24, 'food', 'common'], // Toast Slice
-    ['createfood:bread_slice', 1, 8, 16, 'food', 'common'], // Bread Slice
+    ['createfood:cheesecake', 1, 120, 0, 'food', 'rare'], // Cheesecake
+    ['createfood:meat_pie', 1, 110, 0, 'food', 'uncommon'], // Meat Pie
+    ['createfood:berry_pie', 1, 100, 0, 'food', 'uncommon'], // Sweet Berry Pie
+    ['createfood:smores_pie', 1, 100, 0, 'food', 'uncommon'], // S'mores Pie
+    ['createfood:cheeseburger', 1, 90, 0, 'food', 'uncommon'], // Cheeseburger
+    ['createfood:chicken_burger', 1, 85, 0, 'food', 'uncommon'], // Chicken Burger
+    ['createfood:hamburger', 1, 85, 0, 'food', 'uncommon'], // Hamburger
+    ['createfood:mutton_stew_bowl', 1, 70, 0, 'food', 'uncommon'], // Mutton Stew
+    ['createfood:pork_stew_bowl', 1, 70, 0, 'food', 'uncommon'], // Pork Stew
+    ['createfood:shakshuka_bowl', 1, 70, 0, 'food', 'uncommon'], // Shakshuka
+    ['createfood:vegetable_burger', 1, 70, 0, 'food', 'uncommon'], // Vegetable Burger
+    ['createfood:fish_chowder_bowl', 1, 65, 0, 'food', 'uncommon'], // Fish Chowder
+    ['createfood:hot_dog', 1, 65, 0, 'food', 'uncommon'], // Hot Dog
+    ['createfood:macaroni_bowl', 1, 60, 0, 'food', 'uncommon'], // Macaroni
+    ['createfood:panna_cotta_bowl', 1, 60, 0, 'food', 'uncommon'], // Panna Cotta
+    ['createfood:pasta_plate', 1, 60, 0, 'food', 'uncommon'], // Pasta
+    ['createfood:scotch_egg', 1, 60, 0, 'food', 'uncommon'], // Scotch Egg
+    ['createfood:kelp_soup_bowl', 1, 55, 0, 'food', 'common'], // Kelp Soup
+    ['createfood:nacho_bowl', 1, 55, 0, 'food', 'common'], // Nachos
+    ['createfood:rice_pudding_bowl', 1, 55, 0, 'food', 'common'], // Rice Pudding
+    ['createfood:sausages', 1, 55, 0, 'food', 'common'], // Sausages
+    ['createfood:pemmican', 1, 50, 0, 'food', 'common'], // Pemmican
+    ['createfood:cannoli', 1, 45, 0, 'food', 'common'], // Cannoli
+    ['createfood:cream_cheese', 1, 45, 0, 'food', 'common'], // Cream Cheese
+    ['createfood:fishcake', 1, 45, 0, 'food', 'common'], // Fishcake
+    ['createfood:milkshake_bottle', 1, 45, 0, 'food', 'common'], // Milkshake
+    ['createfood:mozzarella_sticks', 1, 45, 0, 'food', 'common'], // Mozzarella Sticks
+    ['createfood:protein_bar', 1, 45, 0, 'food', 'common'], // Protein Bar
+    ['createfood:sausage_patty', 1, 45, 0, 'food', 'common'], // Sausage Patty
+    ['createfood:breakfast_bar', 1, 40, 0, 'food', 'common'], // Breakfast Bar
+    ['createfood:cooked_beef_cuts', 1, 40, 0, 'food', 'common'], // Cooked Beef Cuts
+    ['createfood:fish_sticks', 1, 40, 0, 'food', 'common'], // Fish Sticks
+    ['createfood:rabbit_jerky', 1, 40, 0, 'food', 'common'], // Rabbit Jerky
+    ['createfood:yogurt_bowl', 1, 40, 0, 'food', 'common'], // Yogurt
+    ['createfood:beef_meatball', 1, 35, 0, 'food', 'common'], // Beef Meatball
+    ['createfood:custard_bottle', 1, 35, 0, 'food', 'common'], // Custard
+    ['createfood:donut_sugar', 1, 35, 0, 'food', 'common'], // Donut
+    ['createfood:ricotta', 1, 35, 0, 'food', 'common'], // Ricotta
+    ['createfood:tortilla_chip_bowl', 1, 35, 0, 'food', 'common'], // Tortilla Chips
+    ['createfood:trail_mix', 1, 35, 0, 'food', 'common'], // Trail Mix
+    ['createfood:hash_browns', 1, 32, 0, 'food', 'common'], // Hash Browns
+    ['createfood:butterscotch', 1, 30, 0, 'food', 'common'], // Butterscotch
+    ['createfood:caramel', 1, 30, 0, 'food', 'common'], // Caramel
+    ['createfood:cheese_pizza_slice', 1, 30, 0, 'food', 'common'], // Slice of Pizza
+    ['createfood:fruit_leather', 1, 30, 0, 'food', 'common'], // Fruit Leather
+    ['createfood:gravy_bottle', 1, 30, 0, 'food', 'common'], // Gravy
+    ['createfood:scone', 1, 30, 0, 'food', 'common'], // Scone
+    ['createfood:sour_cream_bottle', 1, 30, 0, 'food', 'common'], // Sour Cream
+    ['createfood:tater_tots', 1, 30, 0, 'food', 'common'], // Tater Tots
+    ['createfood:toffee', 1, 30, 0, 'food', 'common'], // Toffee
+    ['createfood:yogurt_bottle', 1, 30, 0, 'food', 'common'], // Yogurt
+    ['createfood:cheesecake_slice', 1, 28, 0, 'food', 'common'], // Slice of Cheesecake
+    ['createfood:potato_chips', 1, 28, 0, 'food', 'common'], // Potato Chips
+    ['createfood:meat_pie_slice', 1, 26, 0, 'food', 'common'], // Slice of Meat Pie
+    ['createfood:french_toast_slice', 1, 25, 0, 'food', 'common'], // French Toast
+    ['createfood:fried_egg_plate', 1, 25, 0, 'food', 'common'], // Fried Egg
+    ['createfood:pretzel_stick', 1, 25, 0, 'food', 'common'], // Pretzel Stick
+    ['createfood:taco_sauce_bottle', 1, 25, 0, 'food', 'common'], // Taco Sauce
+    ['createfood:berry_pie_slice', 1, 24, 0, 'food', 'common'], // Slice of Sweet Berry Pie
+    ['createfood:heavy_cream_bottle', 1, 24, 0, 'food', 'common'], // Heavy Cream
+    ['createfood:smores_pie_slice', 1, 24, 0, 'food', 'common'], // Slice of S'mores Pie
+    ['createfood:biscuit', 1, 22, 0, 'food', 'common'], // Biscuit
+    ['createfood:butter', 1, 22, 0, 'food', 'common'], // Butter
+    ['createfood:macaroni', 1, 22, 0, 'food', 'common'], // Macaroni
+    ['createfood:marshmallow', 1, 22, 0, 'food', 'common'], // Marshmallow
+    ['createfood:pasta', 1, 22, 0, 'food', 'common'], // Pasta
+    ['createfood:pita_chips', 1, 22, 0, 'food', 'common'], // Pita Chips
+    ['createfood:pumpernickel_bread', 1, 22, 0, 'food', 'common'], // Pumpernickel Bread
+    ['createfood:apple_juice_bottle', 1, 20, 0, 'food', 'common'], // Apple Juice
+    ['createfood:boiled_egg', 1, 18, 0, 'food', 'common'], // Boiled Egg
+    ['createfood:pita_bread', 1, 18, 0, 'food', 'common'], // Pita Bread
+    ['createfood:shortbread_cookie', 1, 18, 0, 'food', 'common'], // Shortbread
+    ['createfood:graham_cracker', 1, 14, 0, 'food', 'common'], // Graham Cracker
+    ['createfood:bun', 1, 12, 0, 'food', 'common'], // Bun
+    ['createfood:cheese_slice', 1, 12, 0, 'food', 'common'], // Slice of Cheese
+    ['createfood:toast_slice', 1, 12, 0, 'food', 'common'], // Toast Slice
+    ['createfood:bread_slice', 1, 8, 0, 'food', 'common'], // Bread Slice
     // ── Farmer's Delight ──
-    ['farmersdelight:honey_glazed_ham', 1, 170, 340, 'food', 'rare'], // Plate of Honey Glazed Ham
-    ['farmersdelight:smoked_ham', 1, 150, 300, 'food', 'rare'], // Smoked Ham
-    ['farmersdelight:roast_chicken', 1, 140, 280, 'food', 'rare'], // Plate of Roast Chicken
-    ['farmersdelight:shepherds_pie', 1, 140, 280, 'food', 'rare'], // Plate of Shepherd's Pie
-    ['farmersdelight:sweet_berry_cheesecake', 1, 115, 250, 'food', 'uncommon'], // Sweet Berry Cheesecake
-    ['farmersdelight:ham', 1, 110, 220, 'food', 'uncommon'], // Ham
-    ['farmersdelight:apple_pie', 1, 100, 220, 'food', 'uncommon'], // Apple Pie
-    ['farmersdelight:chocolate_pie', 1, 100, 220, 'food', 'uncommon'], // Chocolate Pie
-    ['farmersdelight:steak_and_potatoes', 1, 90, 180, 'food', 'uncommon'], // Steak and Potatoes
-    ['farmersdelight:stuffed_pumpkin', 1, 90, 180, 'food', 'uncommon'], // Bowl of Stuffed Pumpkin
-    ['farmersdelight:pasta_with_meatballs', 1, 85, 170, 'food', 'uncommon'], // Pasta with Meatballs
-    ['farmersdelight:pasta_with_mutton_chop', 1, 85, 170, 'food', 'uncommon'], // Pasta with Mutton Chop
-    ['farmersdelight:ratatouille', 1, 80, 160, 'food', 'uncommon'], // Ratatouille
-    ['farmersdelight:beef_stew', 1, 75, 150, 'food', 'uncommon'], // Beef Stew
-    ['farmersdelight:dumplings', 1, 75, 150, 'food', 'uncommon'], // Dumplings
-    ['farmersdelight:squid_ink_pasta', 1, 75, 150, 'food', 'uncommon'], // Squid Ink Pasta
-    ['farmersdelight:cabbage_rolls', 1, 70, 140, 'food', 'uncommon'], // Cabbage Rolls
-    ['farmersdelight:fried_rice', 1, 70, 140, 'food', 'uncommon'], // Fried Rice
-    ['farmersdelight:hamburger', 1, 70, 140, 'food', 'uncommon'], // Hamburger
-    ['farmersdelight:vegetable_noodles', 1, 70, 140, 'food', 'uncommon'], // Vegetable Noodles
-    ['farmersdelight:baked_cod_stew', 1, 65, 130, 'food', 'uncommon'], // Baked Cod Stew
-    ['farmersdelight:fish_stew', 1, 65, 130, 'food', 'uncommon'], // Fish Stew
-    ['farmersdelight:noodle_soup', 1, 65, 130, 'food', 'uncommon'], // Noodle Soup
-    ['farmersdelight:chicken_soup', 1, 60, 120, 'food', 'uncommon'], // Chicken Soup
-    ['farmersdelight:gleaming_salad', 1, 60, 120, 'food', 'uncommon'], // Bowl of Gleaming Salad
-    ['farmersdelight:stuffed_potato', 1, 60, 120, 'food', 'uncommon'], // Stuffed Potato
-    ['farmersdelight:fruit_salad', 1, 55, 110, 'food', 'common'], // Fruit Salad
-    ['farmersdelight:mushroom_rice', 1, 55, 110, 'food', 'common'], // Mushroom Rice
-    ['farmersdelight:mutton_wrap', 1, 55, 110, 'food', 'common'], // Mutton Wrap
-    ['farmersdelight:pumpkin_soup', 1, 55, 110, 'food', 'common'], // Pumpkin Soup
-    ['farmersdelight:vegetable_soup', 1, 55, 110, 'food', 'common'], // Vegetable Soup
-    ['farmersdelight:bacon_and_eggs', 1, 50, 100, 'food', 'common'], // Bacon and Eggs
-    ['farmersdelight:barbecue_stick', 1, 50, 100, 'food', 'common'], // Barbecue on a Stick
-    ['farmersdelight:glow_berry_custard', 1, 50, 100, 'food', 'common'], // Glow Berry Custard
-    ['farmersdelight:nether_salad', 1, 50, 100, 'food', 'common'], // Nether Salad
-    ['farmersdelight:onion_soup', 1, 50, 100, 'food', 'common'], // Onion Soup
-    ['farmersdelight:bone_broth', 1, 45, 90, 'food', 'common'], // Bone Broth
-    ['farmersdelight:cod_roll', 1, 45, 90, 'food', 'common'], // Cod Roll
-    ['farmersdelight:salmon_roll', 1, 45, 90, 'food', 'common'], // Salmon Roll
-    ['farmersdelight:chicken_sandwich', 1, 44, 88, 'food', 'common'], // Chicken Sandwich
-    ['farmersdelight:kelp_roll', 1, 42, 84, 'food', 'common'], // Kelp Roll
-    ['farmersdelight:bacon_sandwich', 1, 40, 80, 'food', 'common'], // Bacon Sandwich
-    ['farmersdelight:mixed_salad', 1, 40, 80, 'food', 'common'], // Mixed Salad
-    ['farmersdelight:roasted_mutton_chops', 1, 40, 80, 'food', 'common'], // Roasted Mutton Chops
-    ['farmersdelight:egg_sandwich', 1, 34, 68, 'food', 'common'], // Egg Sandwich
-    ['farmersdelight:apple_cider', 1, 30, 60, 'food', 'common'], // Apple Cider
-    ['farmersdelight:sweet_berry_cheesecake_slice', 1, 28, 56, 'food', 'common'], // Slice of Sweet Berry Cheesecake
-    ['farmersdelight:hot_cocoa', 1, 26, 52, 'food', 'common'], // Hot Cocoa
-    ['farmersdelight:apple_pie_slice', 1, 24, 48, 'food', 'common'], // Slice of Apple Pie
-    ['farmersdelight:chocolate_pie_slice', 1, 24, 48, 'food', 'common'], // Slice of Chocolate Pie
-    ['farmersdelight:pumpkin_pie_slice', 1, 24, 48, 'food', 'common'], // Slice of Pumpkin Pie
-    ['farmersdelight:cake_slice', 1, 22, 44, 'food', 'common'], // Slice of Cake
-    ['farmersdelight:melon_juice', 1, 18, 36, 'food', 'common'], // Melon Juice
-    ['farmersdelight:tomato_sauce', 1, 18, 36, 'food', 'common'], // Tomato Sauce
-    ['farmersdelight:beef_patty', 1, 16, 32, 'food', 'common'], // Beef Patty
-    ['farmersdelight:cooked_bacon', 1, 16, 32, 'food', 'common'], // Cooked Bacon
-    ['farmersdelight:cooked_mutton_chops', 1, 16, 32, 'food', 'common'], // Cooked Mutton Chops
-    ['farmersdelight:cooked_salmon_slice', 1, 16, 32, 'food', 'common'], // Cooked Salmon Slice
-    ['farmersdelight:cooked_chicken_cuts', 1, 14, 28, 'food', 'common'], // Cooked Chicken Cuts
-    ['farmersdelight:cooked_cod_slice', 1, 14, 28, 'food', 'common'], // Cooked Cod Slice
-    ['farmersdelight:honey_cookie', 1, 14, 28, 'food', 'common'], // Honey Cookie
-    ['farmersdelight:melon_popsicle', 1, 14, 28, 'food', 'common'], // Melon Popsicle
+    ['farmersdelight:honey_glazed_ham', 1, 170, 0, 'food', 'rare'], // Plate of Honey Glazed Ham
+    ['farmersdelight:smoked_ham', 1, 150, 0, 'food', 'rare'], // Smoked Ham
+    ['farmersdelight:roast_chicken', 1, 140, 0, 'food', 'rare'], // Plate of Roast Chicken
+    ['farmersdelight:shepherds_pie', 1, 140, 0, 'food', 'rare'], // Plate of Shepherd's Pie
+    ['farmersdelight:sweet_berry_cheesecake', 1, 115, 0, 'food', 'uncommon'], // Sweet Berry Cheesecake
+    ['farmersdelight:ham', 1, 110, 0, 'food', 'uncommon'], // Ham
+    ['farmersdelight:apple_pie', 1, 100, 0, 'food', 'uncommon'], // Apple Pie
+    ['farmersdelight:chocolate_pie', 1, 100, 0, 'food', 'uncommon'], // Chocolate Pie
+    ['farmersdelight:steak_and_potatoes', 1, 90, 0, 'food', 'uncommon'], // Steak and Potatoes
+    ['farmersdelight:stuffed_pumpkin', 1, 90, 0, 'food', 'uncommon'], // Bowl of Stuffed Pumpkin
+    ['farmersdelight:pasta_with_meatballs', 1, 85, 0, 'food', 'uncommon'], // Pasta with Meatballs
+    ['farmersdelight:pasta_with_mutton_chop', 1, 85, 0, 'food', 'uncommon'], // Pasta with Mutton Chop
+    ['farmersdelight:ratatouille', 1, 80, 0, 'food', 'uncommon'], // Ratatouille
+    ['farmersdelight:beef_stew', 1, 75, 0, 'food', 'uncommon'], // Beef Stew
+    ['farmersdelight:dumplings', 1, 75, 0, 'food', 'uncommon'], // Dumplings
+    ['farmersdelight:squid_ink_pasta', 1, 75, 0, 'food', 'uncommon'], // Squid Ink Pasta
+    ['farmersdelight:cabbage_rolls', 1, 70, 0, 'food', 'uncommon'], // Cabbage Rolls
+    ['farmersdelight:fried_rice', 1, 70, 0, 'food', 'uncommon'], // Fried Rice
+    ['farmersdelight:hamburger', 1, 70, 0, 'food', 'uncommon'], // Hamburger
+    ['farmersdelight:vegetable_noodles', 1, 70, 0, 'food', 'uncommon'], // Vegetable Noodles
+    ['farmersdelight:baked_cod_stew', 1, 65, 0, 'food', 'uncommon'], // Baked Cod Stew
+    ['farmersdelight:fish_stew', 1, 65, 0, 'food', 'uncommon'], // Fish Stew
+    ['farmersdelight:noodle_soup', 1, 65, 0, 'food', 'uncommon'], // Noodle Soup
+    ['farmersdelight:chicken_soup', 1, 60, 0, 'food', 'uncommon'], // Chicken Soup
+    ['farmersdelight:gleaming_salad', 1, 60, 0, 'food', 'uncommon'], // Bowl of Gleaming Salad
+    ['farmersdelight:stuffed_potato', 1, 60, 0, 'food', 'uncommon'], // Stuffed Potato
+    ['farmersdelight:fruit_salad', 1, 55, 0, 'food', 'common'], // Fruit Salad
+    ['farmersdelight:mushroom_rice', 1, 55, 0, 'food', 'common'], // Mushroom Rice
+    ['farmersdelight:mutton_wrap', 1, 55, 0, 'food', 'common'], // Mutton Wrap
+    ['farmersdelight:pumpkin_soup', 1, 55, 0, 'food', 'common'], // Pumpkin Soup
+    ['farmersdelight:vegetable_soup', 1, 55, 0, 'food', 'common'], // Vegetable Soup
+    ['farmersdelight:bacon_and_eggs', 1, 50, 0, 'food', 'common'], // Bacon and Eggs
+    ['farmersdelight:barbecue_stick', 1, 50, 0, 'food', 'common'], // Barbecue on a Stick
+    ['farmersdelight:glow_berry_custard', 1, 50, 0, 'food', 'common'], // Glow Berry Custard
+    ['farmersdelight:nether_salad', 1, 50, 0, 'food', 'common'], // Nether Salad
+    ['farmersdelight:onion_soup', 1, 50, 0, 'food', 'common'], // Onion Soup
+    ['farmersdelight:bone_broth', 1, 45, 0, 'food', 'common'], // Bone Broth
+    ['farmersdelight:cod_roll', 1, 45, 0, 'food', 'common'], // Cod Roll
+    ['farmersdelight:salmon_roll', 1, 45, 0, 'food', 'common'], // Salmon Roll
+    ['farmersdelight:chicken_sandwich', 1, 44, 0, 'food', 'common'], // Chicken Sandwich
+    ['farmersdelight:kelp_roll', 1, 42, 0, 'food', 'common'], // Kelp Roll
+    ['farmersdelight:bacon_sandwich', 1, 40, 0, 'food', 'common'], // Bacon Sandwich
+    ['farmersdelight:mixed_salad', 1, 40, 0, 'food', 'common'], // Mixed Salad
+    ['farmersdelight:roasted_mutton_chops', 1, 40, 0, 'food', 'common'], // Roasted Mutton Chops
+    ['farmersdelight:egg_sandwich', 1, 34, 0, 'food', 'common'], // Egg Sandwich
+    ['farmersdelight:apple_cider', 1, 30, 0, 'food', 'common'], // Apple Cider
+    ['farmersdelight:sweet_berry_cheesecake_slice', 1, 28, 0, 'food', 'common'], // Slice of Sweet Berry Cheesecake
+    ['farmersdelight:hot_cocoa', 1, 26, 0, 'food', 'common'], // Hot Cocoa
+    ['farmersdelight:apple_pie_slice', 1, 24, 0, 'food', 'common'], // Slice of Apple Pie
+    ['farmersdelight:chocolate_pie_slice', 1, 24, 0, 'food', 'common'], // Slice of Chocolate Pie
+    ['farmersdelight:pumpkin_pie_slice', 1, 24, 0, 'food', 'common'], // Slice of Pumpkin Pie
+    ['farmersdelight:cake_slice', 1, 22, 0, 'food', 'common'], // Slice of Cake
+    ['farmersdelight:melon_juice', 1, 18, 0, 'food', 'common'], // Melon Juice
+    ['farmersdelight:tomato_sauce', 1, 18, 0, 'food', 'common'], // Tomato Sauce
+    ['farmersdelight:beef_patty', 1, 16, 0, 'food', 'common'], // Beef Patty
+    ['farmersdelight:cooked_bacon', 1, 16, 0, 'food', 'common'], // Cooked Bacon
+    ['farmersdelight:cooked_mutton_chops', 1, 16, 0, 'food', 'common'], // Cooked Mutton Chops
+    ['farmersdelight:cooked_salmon_slice', 1, 16, 0, 'food', 'common'], // Cooked Salmon Slice
+    ['farmersdelight:cooked_chicken_cuts', 1, 14, 0, 'food', 'common'], // Cooked Chicken Cuts
+    ['farmersdelight:cooked_cod_slice', 1, 14, 0, 'food', 'common'], // Cooked Cod Slice
+    ['farmersdelight:honey_cookie', 1, 14, 0, 'food', 'common'], // Honey Cookie
+    ['farmersdelight:melon_popsicle', 1, 14, 0, 'food', 'common'], // Melon Popsicle
     ['farmersdelight:raw_pasta', 1, 14, 0, 'food', 'common'], // Raw Pasta
-    ['farmersdelight:sweet_berry_cookie', 1, 14, 28, 'food', 'common'], // Sweet Berry Cookie
-    ['farmersdelight:milk_bottle', 1, 12, 24, 'food', 'common'], // Milk Bottle
-    ['farmersdelight:cooked_rice', 1, 10, 20, 'food', 'common'], // Cooked Rice
-    ['farmersdelight:fried_egg', 1, 10, 20, 'food', 'common'], // Fried Egg
-    ['farmersdelight:kelp_roll_slice', 1, 10, 20, 'food', 'common'], // Kelp Roll Slice
+    ['farmersdelight:sweet_berry_cookie', 1, 14, 0, 'food', 'common'], // Sweet Berry Cookie
+    ['farmersdelight:milk_bottle', 1, 12, 0, 'food', 'common'], // Milk Bottle
+    ['farmersdelight:cooked_rice', 1, 10, 0, 'food', 'common'], // Cooked Rice
+    ['farmersdelight:fried_egg', 1, 10, 0, 'food', 'common'], // Fried Egg
+    ['farmersdelight:kelp_roll_slice', 1, 10, 0, 'food', 'common'], // Kelp Roll Slice
     ['farmersdelight:pie_crust', 1, 8, 0, 'food', 'common'], // Pie Crust
     ['farmersdelight:wheat_dough', 1, 6, 0, 'food', 'common'], // Wheat Dough
     ['farmersdelight:cabbage', 1, 5, 0, 'food', 'common'], // Cabbage
@@ -972,31 +1021,31 @@
     ['farmersdelight:cabbage_seeds', 1, 1, 2, 'food', 'common'], // Cabbage Seeds
     ['farmersdelight:tomato_seeds', 1, 1, 2, 'food', 'common'], // Tomato Seeds
     // ── Create: Ratatouille ──
-    ['ratatouille:sausage', 1, 65, 130, 'food', 'uncommon'], // Sausage
+    ['ratatouille:sausage', 1, 65, 0, 'food', 'uncommon'], // Sausage
     ['ratatouille:raw_sausage', 1, 45, 0, 'food', 'common'], // Raw Sausage
-    ['ratatouille:cocoa_butter', 1, 12, 24, 'food', 'common'], // Cocoa Butter
-    ['ratatouille:cocoa_powder', 1, 10, 20, 'food', 'common'], // Cocoa Powder
-    ['ratatouille:salt', 1, 8, 16, 'food', 'common'], // Salt
-    ['ratatouille:wheat_kernels', 1, 3, 6, 'food', 'common'], // Wheat Kernels
+    ['ratatouille:cocoa_butter', 1, 12, 0, 'food', 'common'], // Cocoa Butter
+    ['ratatouille:cocoa_powder', 1, 10, 0, 'food', 'common'], // Cocoa Powder
+    ['ratatouille:salt', 1, 8, 0, 'food', 'common'], // Salt
+    ['ratatouille:wheat_kernels', 1, 3, 0, 'food', 'common'], // Wheat Kernels
     // ── Ratatouille: Fried Delights (튀김·패스트푸드) ──
-    ['ratatouille_fried_delights:burger', 1, 95, 190, 'food', 'uncommon'], // Burger
-    ['ratatouille_fried_delights:chocolate_sundae', 1, 70, 140, 'food', 'uncommon'], // Chocolate Sundae
-    ['ratatouille_fried_delights:hot_dog', 1, 65, 130, 'food', 'uncommon'], // Hot Dog
-    ['ratatouille_fried_delights:boba_cup', 1, 60, 120, 'food', 'uncommon'], // Boba Cup
-    ['ratatouille_fried_delights:ice_cream', 1, 60, 120, 'food', 'uncommon'], // Ice Cream
-    ['ratatouille_fried_delights:chocolate_donut', 1, 55, 110, 'food', 'common'], // Chocolate Donut
-    ['ratatouille_fried_delights:creamy_donut', 1, 55, 110, 'food', 'common'], // Creamy Donut
-    ['ratatouille_fried_delights:fried_apple_pie', 1, 55, 110, 'food', 'common'], // Fried Apple Pie
-    ['ratatouille_fried_delights:vanilla_cone', 1, 55, 110, 'food', 'common'], // Vanilla Cone
-    ['ratatouille_fried_delights:fried_donut', 1, 50, 100, 'food', 'common'], // Fried Donut
-    ['ratatouille_fried_delights:cheese', 1, 45, 90, 'food', 'common'], // Cheese
-    ['ratatouille_fried_delights:cola', 1, 45, 90, 'food', 'common'], // Cola
-    ['ratatouille_fried_delights:pancake', 1, 45, 90, 'food', 'common'], // Pancake
-    ['ratatouille_fried_delights:chicken_nuggets', 1, 42, 84, 'food', 'common'], // Chicken Nuggets
-    ['ratatouille_fried_delights:onion_rings', 1, 36, 72, 'food', 'common'], // Onion Rings
-    ['ratatouille_fried_delights:french_fries', 1, 35, 70, 'food', 'common'], // French Fries
-    ['ratatouille_fried_delights:butter', 1, 22, 44, 'food', 'common'], // Butter
-    ['ratatouille_fried_delights:cheese_slice', 1, 12, 24, 'food', 'common'], // Cheese Slice
+    ['ratatouille_fried_delights:burger', 1, 95, 0, 'food', 'uncommon'], // Burger
+    ['ratatouille_fried_delights:chocolate_sundae', 1, 70, 0, 'food', 'uncommon'], // Chocolate Sundae
+    ['ratatouille_fried_delights:hot_dog', 1, 65, 0, 'food', 'uncommon'], // Hot Dog
+    ['ratatouille_fried_delights:boba_cup', 1, 60, 0, 'food', 'uncommon'], // Boba Cup
+    ['ratatouille_fried_delights:ice_cream', 1, 60, 0, 'food', 'uncommon'], // Ice Cream
+    ['ratatouille_fried_delights:chocolate_donut', 1, 55, 0, 'food', 'common'], // Chocolate Donut
+    ['ratatouille_fried_delights:creamy_donut', 1, 55, 0, 'food', 'common'], // Creamy Donut
+    ['ratatouille_fried_delights:fried_apple_pie', 1, 55, 0, 'food', 'common'], // Fried Apple Pie
+    ['ratatouille_fried_delights:vanilla_cone', 1, 55, 0, 'food', 'common'], // Vanilla Cone
+    ['ratatouille_fried_delights:fried_donut', 1, 50, 0, 'food', 'common'], // Fried Donut
+    ['ratatouille_fried_delights:cheese', 1, 45, 0, 'food', 'common'], // Cheese
+    ['ratatouille_fried_delights:cola', 1, 45, 0, 'food', 'common'], // Cola
+    ['ratatouille_fried_delights:pancake', 1, 45, 0, 'food', 'common'], // Pancake
+    ['ratatouille_fried_delights:chicken_nuggets', 1, 42, 0, 'food', 'common'], // Chicken Nuggets
+    ['ratatouille_fried_delights:onion_rings', 1, 36, 0, 'food', 'common'], // Onion Rings
+    ['ratatouille_fried_delights:french_fries', 1, 35, 0, 'food', 'common'], // French Fries
+    ['ratatouille_fried_delights:butter', 1, 22, 0, 'food', 'common'], // Butter
+    ['ratatouille_fried_delights:cheese_slice', 1, 12, 0, 'food', 'common'], // Cheese Slice
     ['ratatouille_fried_delights:breadcrumb', 1, 6, 0, 'food', 'common'], // Breadcrumb
     // ── Connected Glass (연결 유리·유리판) — 블록은 바닐라 유리 수준,
     //    유리판은 sell 0(상점이 사지 않음) = 유리 1 → 유리판 16 차익 차단 ──
@@ -1555,6 +1604,32 @@
       }
     }
 
+    // ══════════════════════════════════════════════════════════════
+    // v21 — 추가한 모드 음식·요리·와인 판매 전용(구매 불가)
+    //   (v21 이전 월드에서 한 번만. 저장된 구매가가 무엇이든 0 으로 내린다 — 매입가·재고·시세는 보존)
+    // ══════════════════════════════════════════════════════════════
+    var modFoodSellOnly = []
+    var fixedModFood = []
+    if (ver < 21) {
+      for (var f21 = 0; f21 < shop.length; f21++) {
+        var mf = shop[f21]
+        if (!isSellOnlyModFood(mf.itemId, mf.category)) continue
+        var mfBuy = Math.floor(Number(mf.buyPrice) || 0)
+        var mfSell = Math.floor(Number(mf.sellPrice) || 0)
+        var mfRow = catalogRowOf(mf.itemId)
+        var mfWantSell = mfRow ? Math.max(0, Math.floor(Number(mfRow[2]) || 0)) : mfSell
+        if (mfBuy > 0) {
+          mf.buyPrice = 0
+          modFoodSellOnly.push(String(mf.itemId) + ' 구매 ' + mfBuy + ' → 0 (매입 ' + mfSell + ')')
+        }
+        // 매입가가 0 으로 깨진 줄(옛 묶음 환산 잔재)은 카탈로그 값으로 되살린다 — 팔 수는 있어야 한다
+        if (mfSell <= 0 && mfWantSell > 0) {
+          mf.sellPrice = mfWantSell
+          fixedModFood.push(String(mf.itemId) + ' 매입 0 → ' + mfWantSell)
+        }
+      }
+    }
+
     saveShop(server, shop)
     root.putInt(CATALOG_KEY, CATALOG_VERSION)
     console.info('[Shop] 카탈로그 v' + CATALOG_VERSION + ' 이관 완료 — 상품 ' + shop.length + '종 / 개당 전환 ' +
@@ -1564,7 +1639,8 @@
       '빵 매입가 인하 ' + breadLowered.length + '종 / 구운 고기·생선 제외 ' + removedCooked.length +
       '종 / Create 품목 제외 ' + removedCreate.length + '종 / 식재료 판매 전용 ' + madeSellOnly.length +
       '종 / 판매 전용 매입가 보정 ' + fixedSellOnly.length + '종 / 빵 매입가 복구 ' + breadRestored.length + '종 / ' +
-      '원목 구매가 상향 ' + logUp.length + '종 / 엔더 진주 판매 전용 ' + pearlSellOnly.length + '종' +
+      '원목 구매가 상향 ' + logUp.length + '종 / 엔더 진주 판매 전용 ' + pearlSellOnly.length + '종 / ' +
+      '모드 음식 판매 전용 ' + modFoodSellOnly.length + '종' +
       (missing.length > 0 ? (' / 이 팩에 없어 건너뜀: ' + missing.join(', ')) : ''))
     if (unitFixed.length > 0) console.info('[Shop] 개당 전환 → ' + unitFixed.join(' | '))
     if (refreshed.length > 0) console.info('[Shop] 기본 가격 갱신 → ' + refreshed.join(' | '))
@@ -1585,6 +1661,12 @@
     if (logKept.length > 0) console.info('[Shop] v19 원목 가격은 관리자 수정본이라 그대로 둠 → ' + logKept.join(' | '))
     if (pearlSellOnly.length > 0) console.info('[Shop] v20 엔더 진주 판매 전용(구매 불가) → ' + pearlSellOnly.join(' | '))
     if (fixedPearl.length > 0) console.info('[Shop] v20 엔더 진주 매입가 보정 → ' + fixedPearl.join(' | '))
+    if (modFoodSellOnly.length > 0) {
+      var mfHead = modFoodSellOnly.slice(0, 10).join(' | ')
+      var mfTail = modFoodSellOnly.length > 10 ? (' … 외 ' + (modFoodSellOnly.length - 10) + '종') : ''
+      console.info('[Shop] v21 모드 음식 판매 전용(구매 불가) ' + modFoodSellOnly.length + '종 → ' + mfHead + mfTail)
+    }
+    if (fixedModFood.length > 0) console.info('[Shop] v21 모드 음식 매입가 보정 → ' + fixedModFood.join(' | '))
     // 이관이 끝난 뒤 가격 위생(사서 되팔기·같은 품목 두 줄) 검사 결과를 로그로 남긴다
     var audit = auditShopPrices(shop)
     if (audit.length > 0) console.warn('[Shop] 가격 점검에서 확인이 필요한 품목: ' + audit.join(' | '))
@@ -3568,6 +3650,13 @@
         one.buyPrice = 0
         if (soSellB === 0 && soWantB > 0) one.sellPrice = soWantB
       }
+    }
+    // v21: 모드 음식·요리·와인은 백업에서도 '구매 불가'로 복원한다 (매입가·재고 등은 백업 값 그대로)
+    if (isSellOnlyModFood(itemId, one.category)) {
+      var mfRowB = catalogRowOf(itemId)
+      var mfWantB = mfRowB ? Math.max(0, Math.floor(Number(mfRowB[2]) || 0)) : Math.floor(Number(one.sellPrice) || 0)
+      one.buyPrice = 0
+      if (Math.floor(Number(one.sellPrice) || 0) === 0 && mfWantB > 0) one.sellPrice = mfWantB
     }
     return one
   }
