@@ -1,0 +1,136 @@
+# ServerCore config.yml — Raks Create Server 맞춤 (2단계: 중간 강도)
+# 대부분 /servercore reload 로 반영됩니다.
+
+features:
+  # 청크 틱 거리가 랜덤틱까지 막지 않게 합니다(바닐라 동작 유지 — Create 농사에 안전).
+  chunk-tick-distance-affects-random-ticks: false
+
+  # 플레이어가 미로드 청크로 들어갈 때 생기는 렉스파이크 방지.
+  prevent-moving-into-unloaded-chunks: true
+
+  # 10분마다 자동 저장.
+  autosave-interval-seconds: 600
+
+  # 경험치 오브 병합 확률/반경 (1 = 100%, 8 = 12.5%)
+  xp-merge-fraction: 8
+  xp-merge-radius: 3.0
+
+  # 아이템 병합 반경
+  item-merge-radius: 2.0
+
+  # 1x1 공간에 갇힌 주민은 덜 틱합니다(대형 거래소 렉 감소).
+  lobotomize-villagers:
+    enabled: true
+    tick-interval: 20
+
+# 서버 성능에 따라 시야/시뮬레이션/청크틱 거리·몹캡을 자동으로 조절합니다.
+dynamic:
+  enabled: true
+  # 목표 MSPT. 50이 1틱(20TPS) 한계라 40~45 정도가 체감상 안전합니다.
+  target-mspt: 45
+  default-values:
+    MOBCAP_PERCENTAGE: 100
+    CHUNK_TICK_DISTANCE: 10
+  dynamic-settings:
+    - setting: 'CHUNK_TICK_DISTANCE'
+      max: 10
+      min: 6
+      increment: 1
+      interval: 15
+    - setting: 'MOBCAP_PERCENTAGE'
+      max: 100
+      min: 60
+      increment: 10
+      interval: 15
+    - setting: 'SIMULATION_DISTANCE'
+      max: 10
+      min: 6
+      increment: 1
+      interval: 30
+    - setting: 'VIEW_DISTANCE'
+      max: 10
+      min: 6
+      increment: 1
+      interval: 150
+
+# 같은 종류 동물을 한 곳에 수천 마리 키우는 것을 막습니다.
+breeding-cap:
+  enabled: true
+  villagers:
+    limit: 24
+    range: 64
+    unlimited-height: false
+  happy-ghasts:
+    limit: 48
+    range: 64
+    unlimited-height: false
+  animals:
+    limit: 32
+    range: 64
+    unlimited-height: false
+
+# 몹 스폰 캡·간격 조절 (바닐라 기본값 유지 — 손대지 않아도 됩니다)
+mob-spawning:
+  zombie-reinforcements:
+    enforce-mobcap: true
+    additional-capacity: 32
+  nether-portal-randomticks:
+    enforce-mobcap: true
+    additional-capacity: 32
+  monster-spawners:
+    enforce-mobcap: true
+    additional-capacity: 32
+  infested:
+    enforce-mobcap: true
+    additional-capacity: 32
+
+commands:
+  status-enabled: true
+  mobcaps-enabled: true
+
+# ⚠️ 3단계 — 지금은 꺼 둡니다.
+# activation-range 는 몹팜·기술 장치를 느려지게 할 수 있고,
+# Create 기계류와 상호작용하는 모드팩에서 예상 못 한 동작을 만들 수 있습니다.
+# /spark profiler 로 엔티티 틱이 병목이라고 확인됐을 때만 true 로 바꾸세요.
+activation-range:
+  enabled: false
+  tick-new-entities: true
+  use-vertical-range: true
+  villager-tick-panic: true
+  villager-work-immunity-after: 20
+  villager-work-immunity-for: 20
+  excluded-entity-types:
+    - 'minecraft:warden'
+    - 'minecraft:hopper_minecart'
+    - 'minecraft:ghast'
+  default-activation-type:
+    activation-range: 16
+    tick-interval: 20
+    wakeup-interval: -1
+    extra-height-up: false
+    extra-height-down: false
+  custom-activation-types:
+    - name: 'raider'
+      activation-range: 48
+      tick-interval: 20
+      wakeup-interval: 20
+      extra-height-up: true
+      extra-height-down: false
+      entity-matcher:
+        - 'typeof:raider'
+    - name: 'water'
+      activation-range: 24
+      tick-interval: 20
+      wakeup-interval: 60
+      extra-height-up: false
+      extra-height-down: false
+      entity-matcher:
+        - 'typeof:water_animal'
+    - name: 'villager'
+      activation-range: 16
+      tick-interval: 20
+      wakeup-interval: 30
+      extra-height-up: false
+      extra-height-down: false
+      entity-matcher:
+        - 'typeof:villager'
