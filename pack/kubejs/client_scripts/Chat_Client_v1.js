@@ -19,8 +19,8 @@
 //     · 정보 보기 = 프로필 카드(착용 칭호·보유 칭호·생활 6종·플레이 시간·파티)
 //     · 파티 초대 = 한 번 더 묻고(350ms 클릭 가드) [취소]/[초대] → 서버가 FTB Teams 로 초대
 //     · 팝업 밖 클릭 · ESC · 휠 = 팝업만 닫힌다 (채팅창은 그대로)
-//     · 우클릭 한 번에 채팅 조회(자바 호출)는 1회, 서버 전송 1회. 조회 값이 이상하면 메뉴는 열지 않는다
-//     · 이 경로에서 예외가 두 번 나면 이번 판에서는 우클릭 메뉴를 스스로 끈다 (클라이언트 크래시 방지)
+//     · 우클릭 한 번에 채팅 조회(자바 호출)는 1회, 서버 전송 1회. 메뉴는 즉시 열고 값만 답이 오면 채운다
+//     · 이 경로에서 예외가 두 번 나면 5초만 쉽다 (이번 판 내내 끄지 않는다 — 조용히 안 뜨는 상태 방지)
 //
 // 분류 표식 (Profile_Server_v18 · Chat_Server_v1 이 심는다)
 //   줄 맨 앞 Style.insertion = 'chat:player' | 'chat:party'  → 화면에는 안 보이고 분류에만 쓴다
@@ -43,6 +43,8 @@
   try { FaceCls = Java.loadClass('net.minecraft.client.gui.components.PlayerFaceRenderer') } catch (e1) { FaceCls = null }
   var StyleCls = null
   try { StyleCls = Java.loadClass('net.minecraft.network.chat.Style') } catch (e3) { StyleCls = null }
+  var HoverActionCls = null
+  try { HoverActionCls = Java.loadClass('net.minecraft.network.chat.HoverEvent$Action') } catch (e4) { HoverActionCls = null }
 
   var SHARED = global.ProfileShared
 
@@ -267,24 +269,39 @@
   // ══════════════════════════════════════════════
   // 우클릭 메뉴 안전장치
   //   · 우클릭 한 번에 자바 쪽을 여러 번 두드리지 않는다 (조회 1회 + 전송 1회)
-  //   · 이 경로에서 예외가 나면 [Chat] 으로 한 번만 남기고,
-  //     두 번 나면 이번 판에서는 메뉴를 아예 끈다 (같은 크래시가 되풀이되지 않게)
+  //   · 이 경로에서 예외가 나면 [Chat] 으로 한 번만 남긴다
+  //   · 같은 예외가 두 번 나면 5초만 쉰다 — 예전처럼 이번 판 내내 메뉴를 꺼 버리면
+  //     "우클릭해도 아무것도 안 뜬다" 가 조용히 계속되므로, 잠깐 쉬고 다시 시도한다
   // ══════════════════════════════════════════════
   var MENU_FAIL_MAX = 2
+  var MENU_BACKOFF_MS = 5000
   var menuFails = 0
-  var menuLocked = false
+  var menuBanUntil = 0
 
-  function menuOff() { return menuLocked }
+  function menuOff() { return Date.now() < menuBanUntil }
 
   function menuFail(where, e) {
     menuFails++
     logOnce('우클릭 메뉴 ' + where, e)
-    if (menuFails >= MENU_FAIL_MAX && !menuLocked) {
-      menuLocked = true
-      pop = null
-      pending = null
-      try { console.error(TAG + '우클릭 메뉴를 이번 판에서 끕니다 (' + where + ': ' + e + ')') } catch (e2) {}
+    if (menuFails >= MENU_FAIL_MAX) {
+      menuFails = 0
+      menuBanUntil = Date.now() + MENU_BACKOFF_MS
+      closePop()
     }
+  }
+
+  // 한 번 제대로 그려졌으면 실패 수를 되돌린다 (가끔 나는 한 번짜리 오류로 잠기지 않게)
+  function menuOk() {
+    if (menuFails > 0) menuFails = menuFails - 1
+  }
+
+  // 진단용 — client.log 에 남길 줄을 이번 판에서 몇 줄로 제한한다 (로그 더미가 되지 않게)
+  var dbgLeft = 8
+
+  function dbg(msg) {
+    if (dbgLeft <= 0) return
+    dbgLeft--
+    try { console.info(TAG + msg) } catch (e) {}
   }
 
   // 우클릭 메뉴 경로 전용 — 어떤 예외도 밖으로 내보내지 않는다
@@ -484,7 +501,10 @@
         boxBorder(g, r.x, r.y, r.w, r.h, on ? C_GOLD_DK : C_GOLD_DK)
       }
       if (hov) fillRect(g, r.x + 2, r.y + 1, r.w - 4, 1, C_GOLD)
-      drawTxtC(g, font, TAB_LABELS[i], r.x + Math.floor(r.w / 2), r.y + 2, on ? C_INK : (hov ? C_CREAM : C_DIM), false, on)
+      // 선택된 탭은 밝은 금색 판 위의 어두운 글자다.
+      //   굵게(bold)는 마인크래프트가 같은 글자를 1px 옆에 한 번 더 찍는 방식이라,
+      //   밝은 판 위에서는 "글씨가 두 번 적힌" 것처럼 보였다 → 한 번만 또렷하게 그린다 (shadow=false)
+      drawTxtC(g, font, TAB_LABELS[i], r.x + Math.floor(r.w / 2), r.y + 2, on ? C_INK : (hov ? C_CREAM : C_DIM), false, false)
     }
     // 파티 탭일 때만 — 지금 치는 말이 파티로 간다는 안내
     if (tab === TAB_PARTY) {
@@ -499,7 +519,7 @@
   var PAD = 6, HEAD_H = 18, ROW_H = 14, MIN_W = 132, EDGE = 3, Z = 400
   var ASK_GUARD_MS = 350
   var WAIT_MS = 3000
-  var PROBE_MAX = 240
+  var LIT_COLS = 40            // 강조 칸 좌우 조회 한도 (최대 80회)
   var ROWS = [{ k: 'info', label: '정보 보기' }, { k: 'invite', label: '파티 초대' }]
   var INFO_W = 212
   var INFO_HEAD = 26
@@ -520,12 +540,32 @@
   }
 
   // 마우스 아래 글자의 삽입값 = 아이디 (chat: 로 시작하면 우리 표식이므로 대상 아님)
+  //   삽입값이 없는 줄(우리 서버 형식이 아닌 바닐라·다른 모드 채팅)은 툴팁에서 아이디를 줍는다
+  //   → 그런 줄에만 해당하고, Profile v18 은 hover 에 "… (아이디)" 를 붙인다
+  function nameFromHover(st) {
+    if (!st || !HoverActionCls) return ''
+    var txt = ''
+    try {
+      var hv = st.getHoverEvent()
+      if (!hv) return ''
+      var comp = null
+      try { comp = hv.getValue(HoverActionCls.SHOW_TEXT) } catch (e1) { comp = null }
+      if (!comp) return ''
+      txt = String(comp.getString())
+    } catch (e) { return '' }
+    if (!txt) return ''
+    var m = txt.match(/\(([A-Za-z0-9_]{2,16})\)/)
+    if (!m) return ''
+    var nm = String(m[1])
+    if (!nm || nm === myName()) return ''
+    return nm
+  }
+
   function whoAt(mx, my) {
     var st = styleAt(mx, my)
     var ins = styleInsertion(st)
-    if (!ins) return ''
-    if (ins.indexOf('chat:') === 0) return ''
-    return ins
+    if (ins) return ins.indexOf('chat:') === 0 ? '' : ins
+    return nameFromHover(st)
   }
 
   function sameWho(x, y, name) {
@@ -533,31 +573,64 @@
   }
 
   // 이름 칸(줄의 왼쪽 부분)을 찾아 옅게 표시한다
+  //   좌우로만(LIT_COLS 칸), 같은 높이에서만 잰다 — 예전에는 위아래까지 240번 조회해 클릭 순간이 무거웠다
   function litRect(mx, my, name) {
-    var x0 = Math.floor(mx), x1 = Math.floor(mx)
-    var y0 = Math.floor(my), y1 = Math.floor(my)
+    var cx = Math.floor(mx)
+    var x0 = cx, x1 = cx
     var n = 0
-    while (n < PROBE_MAX && sameWho(x0 - 1, my, name)) { x0--; n++ }
-    while (n < PROBE_MAX && sameWho(x1 + 1, my, name)) { x1++; n++ }
-    var lim = 9
-    while (n < PROBE_MAX && y0 > Math.floor(my) - lim && sameWho(mx, y0 - 1, name)) { y0--; n++ }
-    while (n < PROBE_MAX && y1 < Math.floor(my) + lim && sameWho(mx, y1 + 1, name)) { y1++; n++ }
-    return { x: x0 - 1, y: y0 - 1, w: x1 - x0 + 3, h: y1 - y0 + 3, cx: Math.floor(mx), cy: Math.floor(my) }
+    while (n < LIT_COLS && sameWho(x0 - 1, my, name)) { x0--; n++ }
+    while (n < LIT_COLS && sameWho(x1 + 1, my, name)) { x1++; n++ }
+    return { x: x0, y: Math.floor(my) - 3, w: x1 - x0 + 1, h: 9, cx: cx, cy: Math.floor(my) }
   }
 
-  // 우클릭 한 번 = 채팅 조회 1회 + chat:who 전송 1회. 강조 칸은 서버 답이 온 뒤에 잰다
-  //   (예전에는 여기서 좌우/위아래로 240번 getClickedComponentStyleAt 를 불렀다 — 클릭 순간 자바 호출 폭주)
+  // 우클릭 → 메뉴는 곧바로 뜬다 (서버 답을 기다리지 않는다)
+  //   예전에는 chat:who_res 가 와야 메뉴를 열어서, 답이 없으면 우클릭해도 화면에 아무것도 안 떴다
+  //   (그래서 "우클릭하면 프로필이 안 뜬다" 로 보였다). 이제 이름만 알면 메뉴·카드를 먼저 열고,
+  //   값은 답이 오면 그 자리에서 채운다. 답이 끝내 없으면 카드에 '정보 없음' 만 남는다.
+  function blankPop(name, mx, my) {
+    return {
+      name: String(name),
+      nick: String(name),
+      title: '없음',
+      titleColor: '',
+      nickColor: 'white',
+      life: 0,
+      tier: '',
+      skills: '',
+      play: -1,
+      party: '',
+      partyN: 0,
+      myParty: '',
+      same: false,
+      canInvite: false,
+      owned: 0,
+      ownedMax: 0,
+      ready: false,
+      failed: false,
+      mx: Math.floor(num(mx, 0)),
+      my: Math.floor(num(my, 0)),
+      lit: null,
+      mode: 'menu',
+      back: 'menu',
+      ask: 0,
+      x: 0, y: 0, w: 0, h: 0
+    }
+  }
+
+  // 우클릭 한 번 = 채팅 조회 1회 + chat:who 전송 1회
   function openWho(name, mx, my) {
     if (!name || menuOff()) return false
-    var sent = false
+    var p = blankPop(name, mx, my)
+    pop = p
+    pending = { name: p.name, mx: p.mx, my: p.my, at: Date.now(), lit: null }
+    place(p, mc.screen, mc.font)
+    dbg('우클릭 → ' + p.name + ' (chat:who 전송)')
     try {
-      mc.player.sendData('chat:who', { name: name })
-      sent = true
+      mc.player.sendData('chat:who', { name: p.name })
     } catch (e) {
       menuFail('chat:who 전송', e)
+      p.failed = true
     }
-    if (!sent) return false
-    pending = { name: name, mx: Math.floor(mx), my: Math.floor(my), at: Date.now(), lit: null }
     return true
   }
 
@@ -635,6 +708,7 @@
   }
 
   function subText(p) {
+    if (!p.ready) return p.failed ? '정보 없음' : '불러오는 중'
     var life = Math.floor(Number(p.life) || 0)
     return '생활 ' + life
   }
@@ -649,6 +723,7 @@
   }
 
   function inviteBlockWhy(p) {
+    if (!p.ready) return p.failed ? '정보 없음' : '…'
     if (p.same) return '같은 파티'
     if (!p.myParty) return '파티 없음'
     return '권한 없음'
@@ -722,6 +797,7 @@
   }
 
   function partyText(p) {
+    if (!p.ready) return p.failed ? '정보 없음' : '…'
     var name = String(p.party || '')
     var n = Math.floor(Number(p.partyN) || 0)
     if (!name) return '없음'
@@ -764,7 +840,8 @@
       off = ROWS[i].k === 'invite' && !canInviteRow(p)
       hov = !off && hit(mx, my, r)
       drawRowPlate(g, r, hov, false)
-      drawTxt(g, font, ROWS[i].label, r.x + 6, r.y + 3, off ? C_DIM2 : (hov ? C_INK : C_CREAM), false, hov)
+      // 밝은 판 위의 어두운 글자(선택 행)는 굵게 하지 않는다 — 굵게는 1px 두 번 찍기라 겹쳐 보인다
+      drawTxt(g, font, ROWS[i].label, r.x + 6, r.y + 3, off ? C_DIM2 : (hov ? C_INK : C_CREAM), false, false)
       if (off) drawTxtR(g, font, inviteBlockWhy(p), r.x + r.w - 6, r.y + 3, C_DIM2, false, false)
     }
   }
@@ -781,7 +858,7 @@
         if (!txThree(g, 'tabOn', r.x, r.y, r.w, r.h, 6)) {
           fillRect(g, r.x, r.y, r.w, r.h, C_GOLD_MD)
         }
-        drawTxtC(g, font, label, r.x + Math.floor(r.w / 2), r.y + 3, C_INK, false, true)
+        drawTxtC(g, font, label, r.x + Math.floor(r.w / 2), r.y + 3, C_INK, false, false)
       } else {
         if (!txThree(g, 'tabOff', r.x, r.y, r.w, r.h, 6)) {
           fillRect(g, r.x, r.y, r.w, r.h, C_WOOD)
@@ -815,16 +892,17 @@
     fillRect(g, p.x + 7, p.y + PAD + INFO_HEAD, p.w - 14, 1, C_LINE)
 
     var title = String(p.title || '없음')
-    var titleLine = title && title !== '없음' ? '[' + title + ']' : '없음'
+    var titleLine = !p.ready ? '—' : (title && title !== '없음' ? '[' + title + ']' : '없음')
     y = infoLineY(p, 0)
     drawTxt(g, font, '착용 칭호', p.x + 9, y, C_DIM2, false, false)
     drawTxt(g, font, titleLine, p.x + 58, y, title && title !== '없음' ? colorInt(p.titleColor || 'gold') : C_DIM, false, false)
-    drawTxtR(g, font, '보유 칭호 ' + (Math.floor(Number(p.owned) || 0)) + ' / ' + (Math.floor(Number(p.ownedMax) || 0)), p.x + p.w - 9, y, C_DIM2, false, false)
+    var ownedLine = p.ready ? '보유 칭호 ' + (Math.floor(Number(p.owned) || 0)) + ' / ' + (Math.floor(Number(p.ownedMax) || 0)) : '보유 칭호 —'
+    drawTxtR(g, font, ownedLine, p.x + p.w - 9, y, C_DIM2, false, false)
 
     y = infoLineY(p, 1)
     drawTxt(g, font, '생활', p.x + 9, y, C_DIM2, false, false)
-    var lifeLine = 'Lv.' + (Math.floor(Number(p.life) || 0))
-    if (p.tier) lifeLine += ' · ' + String(p.tier)
+    var lifeLine = p.ready ? 'Lv.' + (Math.floor(Number(p.life) || 0)) : 'Lv.—'
+    if (p.ready && p.tier) lifeLine += ' · ' + String(p.tier)
     drawTxt(g, font, lifeLine, p.x + 58, y, C_GOLD_MD, false, false)
     // 단계 합은 Lv 와 같은 값이라 오른쪽에 또 쓰지 않는다 (겹침 방지)
 
@@ -873,7 +951,7 @@
       drawTxtC(g, font, inviteBlockWhy(p), right.x + Math.floor(right.w / 2), right.y + 3, C_DIM2, false, false)
     } else {
       if (!txThree(g, 'tabOn', right.x, right.y, right.w, right.h, 6)) fillRect(g, right.x, right.y, right.w, right.h, C_GOLD_MD)
-      drawTxtC(g, font, '파티 초대', right.x + Math.floor(right.w / 2), right.y + 3, C_INK, false, true)
+      drawTxtC(g, font, '파티 초대', right.x + Math.floor(right.w / 2), right.y + 3, C_INK, false, false)
       if (rh) boxBorder(g, right.x, right.y, right.w, right.h, C_GOLD)
     }
   }
@@ -897,44 +975,51 @@
   // ══════════════════════════════════════════════
   // 서버 답 — chat:who_res
   // ══════════════════════════════════════════════
+  // 답이 끝내 안 오면(서버가 안 받았거나 늦음) 카드에 '정보 없음' 만 남긴다
+  function whoFailed() {
+    var nm = pending ? String(pending.name) : ''
+    // 다른 사람 메뉴를 열어 둔 상태라면 건드리지 않는다
+    if (pop && !pop.ready && (!nm || String(pop.name) === nm)) {
+      dbg('who_res 없음 — 카드에 정보 없음 표시')
+      pop.failed = true
+      place(pop, mc.screen, mc.font)
+    }
+    pending = null
+  }
+
   NetworkEvents.dataReceived('chat:who_res', event => safe('who_res', () => {
     var d = event.data
     if (!d) return
-    if (nbtInt(d, 'ok', 0) !== 1) return
     if (!pending) return
-    if (Date.now() - pending.at > WAIT_MS) { pending = null; return }
+    if (Date.now() - Number(pending.at || 0) > WAIT_MS) { whoFailed(); return }
     if (!isChat(mc.screen)) { pending = null; return }
     var name = nbtStr(d, 'name', pending.name)
     if (String(name) !== String(pending.name)) return
-    var p = {
-      name: name,
-      nick: nbtStr(d, 'nick', name),
-      title: nbtStr(d, 'title', '없음'),
-      titleColor: nbtStr(d, 'titleColor', ''),
-      nickColor: nbtStr(d, 'nickColor', 'white'),
-      life: nbtInt(d, 'life', 0),
-      tier: nbtStr(d, 'tier', ''),
-      skills: nbtStr(d, 'skills', ''),
-      play: nbtInt(d, 'play', -1),
-      party: nbtStr(d, 'party', ''),
-      partyN: nbtInt(d, 'partyN', 0),
-      myParty: nbtStr(d, 'myParty', ''),
-      same: nbtInt(d, 'same', 0) === 1,
-      canInvite: nbtInt(d, 'canInvite', 0) === 1,
-      owned: nbtInt(d, 'owned', 0),
-      ownedMax: nbtInt(d, 'ownedMax', 0),
-      mx: pending.mx,
-      my: pending.my,
-      lit: null,
-      mode: 'menu',
-      back: 'menu',
-      ask: 0,
-      x: 0, y: 0, w: 0, h: 0
-    }
+    if (nbtInt(d, 'ok', 0) !== 1) { dbg('who_res ' + name + ' ok 아님 — 정보 없음'); whoFailed(); return }
+    // 이미 열어 둔 메뉴가 있으면 그 자리에 값을 채운다 (모드·자리 유지)
+    var p = (pop && String(pop.name) === String(name)) ? pop : blankPop(name, pending.mx, pending.my)
+    p.nick = nbtStr(d, 'nick', name)
+    p.title = nbtStr(d, 'title', '없음')
+    p.titleColor = nbtStr(d, 'titleColor', '')
+    p.nickColor = nbtStr(d, 'nickColor', 'white')
+    p.life = nbtInt(d, 'life', 0)
+    p.tier = nbtStr(d, 'tier', '')
+    p.skills = nbtStr(d, 'skills', '')
+    p.play = nbtInt(d, 'play', -1)
+    p.party = nbtStr(d, 'party', '')
+    p.partyN = nbtInt(d, 'partyN', 0)
+    p.myParty = nbtStr(d, 'myParty', '')
+    p.same = nbtInt(d, 'same', 0) === 1
+    p.canInvite = nbtInt(d, 'canInvite', 0) === 1
+    p.owned = nbtInt(d, 'owned', 0)
+    p.ownedMax = nbtInt(d, 'ownedMax', 0)
+    p.ready = true
+    p.failed = false
+    dbg('who_res ' + name + ' ok — 카드 채움')
     pending = null
     pop = p
-    // 강조 칸은 팝업이 열린 뒤 한 번만 잰다 (그리기 전에, 예외는 여기서 삼킨다)
-    menuTry('강조 칸', () => { p.lit = litRect(p.mx, p.my, p.name) }, null)
+    // 강조 칸은 팝업이 열린 뒤 한 번만 잰다 (예외는 여기서 삼킨다)
+    if (!p.lit) menuTry('강조 칸', () => { p.lit = litRect(p.mx, p.my, p.name) }, null)
     place(pop, mc.screen, mc.font)
   }))
 
@@ -993,17 +1078,27 @@
     var my = evMouseY(event)
     drawTabs(g, font, s, mx, my)
     if (!pop) return
-    if (menuOff()) { pop = null; pending = null; return }
+    if (menuOff()) { closePop(); return }
     var pose = null
     var pushed = false
+    // Z 올리기는 따로 시도한다 — 여기서 예외가 나도 팝업 그리기는 계속한다
     try {
       if (g.pose) {
         pose = g.pose()
         pose.pushPose()
         pushed = true
-        pose.translate(0, 0, Z)
       }
+    } catch (ePose0) {
+      pose = null
+      pushed = false
+      logOnce('팝업 pose', ePose0)
+    }
+    if (pushed) {
+      try { pose.translate(0, 0, Z) } catch (ePose1) { logOnce('팝업 z', ePose1) }
+    }
+    try {
       drawPop(g, font, pop, mx, my)
+      menuOk()
     } catch (e) {
       menuFail('팝업 그리기', e)
     } finally {
@@ -1126,7 +1221,7 @@
     ClientEvents.tick(event => safe('tick_net', () => {
       if (!pop && !pending) return
       if (!isChat(mc.screen)) { closePop(); return }
-      if (pending && Date.now() - Number(pending.at || 0) > WAIT_MS) pending = null
+      if (pending && Date.now() - Number(pending.at || 0) > WAIT_MS) whoFailed()
     }))
   } catch (eTick) {
     logOnce('ClientEvents.tick 등록', eTick)

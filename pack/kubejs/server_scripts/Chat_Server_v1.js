@@ -322,9 +322,9 @@
     if (!viewer) return
     var name = String(nbtStr(event.data, 'name', '')).trim()
     if (!name) return
-    // 같은 사람을 연타해도 서버를 두들기지 않게 0.4초 한 번
+    // 같은 사람을 연타해도 서버를 두들기지 않게 0.4초 한 번 (대상이 다르면 따로 센다)
     var now = Date.now()
-    var key = String(uuidOf(viewer))
+    var key = String(uuidOf(viewer)) + '|' + name.toLowerCase()
     if (lastWho[key] && now - lastWho[key] < 400) return
     lastWho[key] = now
 
