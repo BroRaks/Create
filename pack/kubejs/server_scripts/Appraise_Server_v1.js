@@ -86,6 +86,7 @@
   }
 
   // 일반 감정 창 (/감정 · 숫돌) — OP여도 돈이 필요, 무료 세션 전부 해제
+  //   무료는 /감정 관리(OP)로 연 세션에서만 (appraiseFreeOf = 감정 세션 + 권한 2)
   function openAppraise(player) {
     var c = core()
     if (!c || !player) return
@@ -224,7 +225,8 @@
       openAppraise(p)
       return 1
     })
-    root.then(C.literal('관리').executes(ctx => {
+    // 관리 진입 = 무료 (OP 전용). 일반 진입(/감정 · 숫돌)은 openAppraise 가 무료 세션을 지운다.
+    root.then(C.literal('관리').requires(source => source.hasPermission(OP_LEVEL)).executes(ctx => {
       var c = core()
       if (!c) return 0
       var p = asPlayer(ctx)

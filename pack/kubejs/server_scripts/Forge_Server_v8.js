@@ -914,7 +914,9 @@
   //   · 세션 해제: 해당 창 닫기(forge:close / engrave:close 패킷),
   //                일반 창 다시 열기(/강화·모루 / /각인·마법부여대),
   //                다른 쪽 창 열기(강화↔각인 서로 해제), /강화 관리 무료 off, 로그아웃
-  //   · 일반 창은 OP여도 재료·비용이 필요합니다.
+  //   · 일반 창은 OP여도 재료·비용이 필요합니다. 일반 진입(/강화 · 모루 우클릭)은
+  //     전부 openForgeNormal() 하나를 지나서 무료 세션을 먼저 지웁니다 (2026-12-15 형락님:
+  //     "그냥 /강화로 들어가면 관리자여도 재료랑 비용 내야 하고, 관리로 들어가야 안 내는 거로").
   //   · 예전 영구 토글(persistentData 의 fsys_admin_free)은 읽지 않습니다.
   //     (접속 시 옛 값을 지워서 구버전 파일이 섞여도 되살아나지 않게 합니다)
   //   · 클라이언트 패킷 값은 신뢰하지 않습니다. 무료 판정은 서버 세션 +
@@ -1075,6 +1077,15 @@
     ADMIN_SESSION[pkey(player)] = true
     lastBlock[pkey(player)] = null
     sendForge(player, msg || '관리자 무료 강화 창입니다 — 이 창에서만 재료·골드 없이 강화합니다. (각인 무료는 /각인 관리 창에서만)')
+  }
+
+  // 일반 강화창 열기 — 무료 세션을 먼저 지우는 유일한 문 (OP여도 재료·골드 필요)
+  //   /강화 · 모루 3종 우클릭이 모두 이 함수를 지난다. 무료 판정은 세션(ADMIN_SESSION)뿐이라
+  //   여기서 세션을 지우면 OP여도 freeOf() 가 false 가 된다.
+  function openForgeNormal(player, msg) {
+    if (!player) return
+    clearAllAdminSessions(player)
+    sendForge(player, msg || '')
   }
 
   // 세션이 해제되면 열려 있는 강화 창에만 알린다 (창을 강제로 열지 않음)
@@ -1720,10 +1731,9 @@
         var player = event.player
         if (!player) return
         // Shift 를 눌러도 바닐라로 빠지지 않고 같은 강화 창을 연다.
-        // 모루로 여는 창은 일반 창이라 OP여도 재료가 필요하다 (관리자 세션 해제).
-        clearAllAdminSessions(player)
+        // 모루로 여는 창은 일반 창이라 OP여도 재료가 필요하다 (openForgeNormal 이 세션 해제).
         rememberBlock(player, event.block, 'anvil')
-        sendForge(player, '')
+        openForgeNormal(player, '')
       })
     })
   })
@@ -1905,9 +1915,9 @@
     root.executes(ctx => {
       var p = asPlayer(ctx)
       if (!p) return 0
-      clearAllAdminSessions(p)
+      // 일반 창 — OP여도 재료가 필요하다 (openForgeNormal 이 관리자 세션을 지운다)
       lastBlock[pkey(p)] = null
-      sendForge(p, '')
+      openForgeNormal(p, '')
       return 1
     })
     if (ADMIN_NODE) {
@@ -2246,6 +2256,7 @@
     itemMaxDamageOf: itemMaxDamageOf,
     repairStackToFull: repairStackToFull,
     openAdminForge: openAdminForge,
+    openForgeNormal: openForgeNormal,
     countOf: countOf,
     stateOf: stateOf,
     commitState: commitState,
