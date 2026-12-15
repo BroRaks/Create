@@ -1631,6 +1631,10 @@
 
   function drawInventoryOverlay(g, scr, mx, my, areas) {
     var font = mc.font
+    // 이 오버레이(제목 띠·탭·보유 금액·장신구 패널)는 화면 기본 레이어인 z=0 에 그린다.
+    //   Tooltip_Client_v1 의 RPG 툴팁 카드는 CARD_Z(800) 로, 그것도 ScreenEvent$Render$Post 의
+    //   가장 낮은 우선순위에서 이 오버레이보다 나중에 그리므로 카드가 늘 위에 온다
+    //   (2026-12-15 "UI가 뒤에있어" 수정). 여기서 z 를 올리면 카드가 다시 가려지므로 올리지 않는다.
     var geo = invGeom(scr)
     var f = invFrameGeom(geo)
     drawInvBands(g, f)

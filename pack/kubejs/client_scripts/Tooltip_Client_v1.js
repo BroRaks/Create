@@ -18,6 +18,10 @@
 //       하단 — 어두운 패널: 내구도 · 강화 · 등급 · 마력 각인 · 개수 · 잠금
 //              각인 배지(마법부여 이름 + 단계), 그 밖의 모드/바닐라 정보 줄
 //  3) 화면 오른쪽/아래로 넘어가면 카드가 왼쪽/위로 뒤집히고, 그래도 넘치면 화면 안으로 밀어 넣는다.
+//  4) 카드는 화면의 맨 마지막에 그린다 — 생활 인벤토리 '장신구' 패널·JEI 목록/검색창처럼
+//     RenderTooltipEvent$Pre 뒤에(화면 render() 다음, ScreenEvent$Render$Post 에서) 그리는 UI
+//     위에도 카드가 올라오게 하려면 그 시점에 그려야 한다. Z 레이어는 CARD_Z(800).
+//     (2026-12-15 제보 "UI가 뒤에있어" → 5. 이벤트 절의 설명 참고)
 //
 // ── 1.21.1 NeoForge API (neoforge-21.1.268 jar 바이트코드로 확인) ──────────
 //   net.neoforged.neoforge.client.event.RenderTooltipEvent
@@ -871,7 +875,68 @@
     console.error('[Tooltip] ItemTooltipEvent 등록 실패: ' + eTT)
   }
 
-  // RenderTooltipEvent$Pre — 바닐라 툴팁을 취소하고 카드를 그린다
+  // ── 카드의 Z 레이어와 그리는 시점 ────────────────────────────────
+  //  RenderTooltipEvent$Pre 는 컨테이너 화면의 render() 안 — 곧, 바닐라가 툴팁을 그리는
+  //  자리에서 불린다. 그 자리에서 그리면 이렇게 된다(2026-12-15 제보 "UI가 뒤에있어"):
+  //    · 생활 인벤토리의 '장신구' 패널과 JEI 목록/검색창은 ScreenEvent$Render$Post 에서
+  //      그려지므로 카드보다 '나중'에 칠해져 카드 배경을 덮는다 (같은 z=0 이면 나중 것이 위).
+  //    · 카드 글자는 텍스트가 배경보다 z +0.03 앞에 놓이는 바닐라 규칙 때문에
+  //      패널 위로 '미확인' 같은 글자만 떠 보였다 — 사진에서 보이던 그 증상이다.
+  //  그래서 Pre 에서는 그릴 내용(아이템·줄·자리)만 담아 두고 이벤트만 취소하며,
+  //  실제 그리기는 화면이 전부 끝난 ScreenEvent$Render$Post 의 'lowest' 우선순위에서 한다.
+  //    JEI(기본 우선순위) · 생활 패널(기본) · JEI 버튼('low') → 이 카드('lowest') 순서.
+  //  CARD_Z 는 그 위에 얹는 보험 — 아이템 150 · JEI 버튼 250 · 상점 모달 400·450 · 바닐라 툴팁 400 보다 위.
+  //  (맨 마지막에 그리므로 depth 로 다른 UI 를 잘라내는 부작용도 없다.)
+  var CARD_Z = 800
+  var PENDING = null      // { info, plan, pos, font } — Pre 가 담고 Post 가 그린다
+  var DEFER = true        // Post 등록에 실패하면 false 가 되어 예전처럼 Pre 에서 바로 그린다
+
+  function renderCardNow(g, font, info, plan, pos) {
+    var pushed = false
+    try {
+      g.pose().pushPose()
+      pushed = true
+      g.pose().translate(0, 0, CARD_Z)
+    } catch (eZ) {
+      if (pushed) { try { g.pose().popPose() } catch (eZ2) {} }
+      pushed = false
+    }
+    try {
+      drawCard(g, font, info, plan, pos.x, pos.y)
+    } finally {
+      if (pushed) { try { g.pose().popPose() } catch (eP) {} }
+    }
+  }
+
+  // 화면이 전부 그려진 뒤(ScreenEvent$Render$Post 의 lowest) 카드를 맨 마지막에 그린다
+  var drawPendingCard = function (event) {
+    var p = PENDING
+    var g = null
+    if (!p) return
+    PENDING = null
+    try { g = typeof event.getGuiGraphics === 'function' ? event.getGuiGraphics() : event.guiGraphics } catch (eG) { g = null }
+    if (!g) {
+      // GuiGraphics 를 못 얻는 환경이면 다음 프레임부터는 Pre 에서 바로 그린다
+      DEFER = false
+      return
+    }
+    renderCardNow(g, p.font, p.info, p.plan, p.pos)
+  }
+
+  // 우선순위 인자를 받는지부터 확인하고, 안 되면 기본 우선순위로 등록한다
+  var postHandler = function (event) { safe('card_post', function () { drawPendingCard(event) }) }
+  try {
+    NativeEvents.onEvent('lowest', 'net.neoforged.neoforge.client.event.ScreenEvent$Render$Post', postHandler)
+  } catch (ePost1) {
+    try {
+      NativeEvents.onEvent('net.neoforged.neoforge.client.event.ScreenEvent$Render$Post', postHandler)
+    } catch (ePost2) {
+      DEFER = false
+      console.error('[Tooltip] ScreenEvent$Render$Post 등록 실패 — 카드를 예전처럼 바로 그립니다: ' + ePost2)
+    }
+  }
+
+  // RenderTooltipEvent$Pre — 바닐라 툴팁을 취소하고, 그릴 내용을 담아 둔다
   try {
     NativeEvents.onEvent('net.neoforged.neoforge.client.event.RenderTooltipEvent$Pre', event => safe('render_tooltip', () => {
       var st = null
@@ -902,9 +967,18 @@
       var plan = buildPlan(info, font, maxH)
       var sc = Number(plan.scale) || 1
       var pos = placeCard(ex, ey, CARD_W * sc, plan.h * sc, sw, sh)
-      drawCard(g, font, info, plan, pos.x, pos.y)
-      // 바닐라 툴팁은 그리지 않는다
+      // 바닐라 툴팁은 그리지 않는다 (그리든 안 그리든 먼저 취소해야 한다)
       try { if (typeof event.setCanceled === 'function') event.setCanceled(true) } catch (e11) {}
+      if (DEFER) {
+        if (!PENDING) {
+          // 그릴 내용만 담고, 실제 그리기는 ScreenEvent$Render$Post(lowest) 에서
+          PENDING = { info: info, plan: plan, pos: pos, font: font }
+          return
+        }
+        // 지난 프레임 카드가 아직 남아 있다 = Render$Post 가 오지 않는다 → 이번 프레임은 여기서 그린다
+        PENDING = null
+      }
+      renderCardNow(g, font, info, plan, pos)
     }))
   } catch (eRT) {
     console.error('[Tooltip] RenderTooltipEvent$Pre 등록 실패: ' + eRT)
