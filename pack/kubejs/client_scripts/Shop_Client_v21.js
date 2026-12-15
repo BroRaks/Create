@@ -1,6 +1,13 @@
 // kubejs/client_scripts/Shop_Client_v21.js
 // 이전 Shop_Client_v20.js 는 지우고 이 파일만 넣어 주세요.
-// 필요: kubejs/startup_scripts/Shop_Shared_v2.js + Shop_Server_v11.js (그대로 사용)
+// 필요: kubejs/startup_scripts/Shop_Shared_v2.js + Shop_Server_v12.js (그대로 사용)
+//
+// v14 (2026-12-15) — 상점 전 품목 개당 거래로 문구·표기 통일
+//   · '묶음' 이라는 말을 전부 '개' 로. 상품 카드·상세·모달·장바구니·관리자 화면 모두
+//   · 우측 상세 격자의 '묶음 xN' 칸 → '분류'(블록·무기·음식 …)
+//   · 수량 모달에 1 · 16 · 64 빠른 선택 단추 (개당 거래라 하나씩 올리면 오래 걸린다)
+//   · 관리자 수량칸은 '개당 1' 고정(고칠 수 없음), 목록에서도 x1 표기 제거
+//   · 시세 안내 '+2%/개', 재고 'N개 남음' — 기능·패킷 이름은 v21 과 같다
 //
 // v21 — 인게임 사진 피드백("아직도 위치에 안 맞고 뒤에 배경/그림자가 이상해") 보정
 //   · 텍스처: 둥근 테 바깥에 남던 어두운 네모 모서리를 전부 완전 투명으로 정리
@@ -31,7 +38,7 @@
 //   · 기능은 v17 과 100% 같다:
 //     탭 4종(상점·장바구니·거래기록·상점관리) / 상단 검색 / 원 잔액 / 닫기
 //     카테고리 9종 / 정렬 5단계 / 페이지 / 즐겨찾기(★) / 재고·시세·배지
-//     우측 상세: 전시대 · 이름 리본 · 설명 · 구매가/판매가/재고/보유/시세/묶음
+//     우측 상세: 전시대 · 이름 리본 · 설명 · 구매가/판매가/재고/보유/시세/분류
 //     수량 스테퍼(- 1 +, 마우스 휠) · 구매하기 · 장바구니 담기 · 판매 · 전부 팔기
 //     장바구니 서버 저장 · 일괄 결제 · 거래기록 · OP 상품 추가·수정·삭제·순서·백업·복원
 //     수량·확인 모달 / 1시간 자동 시세 변동
@@ -870,7 +877,7 @@
   function stockText(stock) {
     if (stock < 0) return '무제한'
     if (stock === 0) return '품절'
-    return stock + '묶음 남음'
+    return stock + '개 남음'
   }
 
   function drawBoxBorder(g, x, y, w, h, col) {
@@ -1838,7 +1845,7 @@
         else g.fill(rtX, rtY + 5, rtX + 4, rtY + 6, (0xFFD8C8A0 | 0))
         drawStr(g, font, fitText(font, rtTxt, rtW - 8), rtX + 7, rtY, rc, true)
       }
-      // 묶음 수량 — 홈 왼쪽 아래 (슬롯 테두리에서 3px 안쪽)
+      // 수량 — 홈 왼쪽 아래 (개당 거래라 count 는 1 이므로 표시되지 않는다)
       if (Number(obj.count) > 1) {
         drawStr(g, font, 'x' + obj.count, wellX + 3, wellY + wellH - 11, TH.inkSoft, false)
       }
@@ -1875,7 +1882,7 @@
       }
 
       if (hovered) {
-        var lines = [{ text: entry.name + ' x' + obj.count + (obj.componentsStr ? ' ✦' : ''), color: rarityHex(obj.rarity) }]
+        var lines = [{ text: entry.name + (obj.componentsStr ? ' ✦' : ''), color: rarityHex(obj.rarity) }]
         if (bdgLabel) lines.push({ text: bdgLabel + ' 상품', color: badgeColor(obj.badge) })
         if (obj.componentsStr) {
           var extra = customTooltipLines(obj)
@@ -1886,7 +1893,7 @@
         if (parseDynamic(obj.dynamic) === 1) {
           lines.push({ text: '시세변동: ' + rt + ' (현재 ' + rateOf(obj) + '%) · 1시간마다 자동 변동', color: rateColor(obj) })
         }
-        lines.push({ text: '재고: ' + (obj.stock < 0 ? '무제한' : (obj.stock === 0 ? '품절' : obj.stock + '묶음 (' + (obj.stock * obj.count) + '개)')), color: TH.inkGreen })
+        lines.push({ text: '재고: ' + (obj.stock < 0 ? '무제한' : (obj.stock === 0 ? '품절' : obj.stock + '개')), color: TH.inkGreen })
         lines.push({ text: '보유: ' + invN + '개', color: TH.ink })
         if (obj.buyPrice > 0 && obj.sellPrice <= 0) lines.push({ text: '구매전용 상품', color: TH.inkGoldHi })
         if (obj.buyPrice <= 0 && obj.sellPrice > 0) lines.push({ text: '판매전용 상품', color: TH.inkGreen })
@@ -2173,7 +2180,7 @@
         ['재고', mStock < 0 ? '무제한' : (mStock === 0 ? '품절' : String(mStock)), mStock === 0 ? TH.inkRed : TH.ink],
         ['보유', String(invCount(obj)), TH.ink],
         ['시세', dynOn ? rateText(obj) : '고정가', dynOn ? rateColor(obj) : TH.inkFaint],
-        ['묶음', 'x' + unit, TH.ink]
+        ['분류', catLabel(obj.category), TH.ink]
       ]
       g.fill(innerX, gridY, innerX + innerW, gridY + gridH, (0x22B08A46 | 0))
       drawBoxBorder(g, innerX, gridY, innerW, gridH, (0x55B08A46 | 0))
@@ -2241,7 +2248,7 @@
           var qv = Math.max(1, Math.floor(Number(state.panelQty) || 1))
           var okAdd = cartAdd(obj, qv)
           if (okAdd) {
-            state.statusMsg = '장바구니에 담았습니다: ' + entryDisplayName(obj) + ' x' + (unit * qv) + '개 (담긴 상품 ' + state.cart.length + '종)'
+            state.statusMsg = '장바구니에 담았습니다: ' + entryDisplayName(obj) + ' x' + qv + '개 (담긴 상품 ' + state.cart.length + '종)'
           }
         }
       })
@@ -2444,7 +2451,7 @@
       drawButton(g, font, clearX, cy + 14, clearW, 14, '데이터 지우기', { kind: 'red', active: hasDraft, hovered: hasDraft && hit(mx, my, clearX, cy + 14, clearW, 14) })
       clickAreas.push({ x: clearX, y: cy + 14, w: clearW, h: 14, fn: () => { if (hasDraft) state.draftComponents = '' } })
 
-      drawStr(g, font, '수량', cx + 6, cy + 38, TH.inkFaint, false)
+      drawStr(g, font, '개당', cx + 6, cy + 38, TH.inkFaint, false)
       drawStr(g, font, '구매가(S)', cx + 66, cy + 38, TH.inkFaint, false)
       drawStr(g, font, '판매가(S)', cx + 144, cy + 38, TH.inkFaint, false)
       drawStr(g, font, '재고', cx + 222, cy + 38, TH.inkFaint, false)
@@ -2475,8 +2482,7 @@
       clickAreas.push({
         x: cx, y: saveY, w: saveW, h: 16,
         fn: () => {
-          var cnt = adminCntBox ? Math.max(1, Math.min(64, Math.floor(Number(adminCntBox.getValue() || 1)))) : 1
-          if (isNaN(cnt)) cnt = 1
+          var cnt = 1 // v14: 모든 품목 개당 거래
           var buy = adminBuyBox ? Math.floor(Number(adminBuyBox.getValue() || 0)) : 0
           if (isNaN(buy) || buy < 0) buy = 0
           var sell = adminSellBox ? Math.floor(Number(adminSellBox.getValue() || 0)) : 0
@@ -2515,7 +2521,7 @@
       if (hit(mx, my, btnX, saveY, dynW, 16) && !state.modalItem) {
         setTip([
           { text: state.adminDynamic ? '시세변동 상품' : '고정가 상품', color: TH.ink },
-          { text: '변동: 살 때마다 +2%/묶음, 팔 때마다 -2%/묶음 (50~200%)', color: TH.inkSoft },
+          { text: '변동: 살 때마다 +2%/개, 팔 때마다 -2%/개 (50~200%)', color: TH.inkSoft },
           { text: '1시간마다 거래량을 반영해 자동으로도 바뀝니다', color: TH.inkSoft }
         ])
       }
@@ -2571,7 +2577,7 @@
         if (rowTag) rowTagW = drawTag(g, font, cx + 6, shY + 4, rowTag, badgeStyle(sh.badge), 9, 4)
         var rowNameX = cx + 6 + (rowTagW > 0 ? rowTagW + 3 : 0)
         var rtMark = parseDynamic(sh.dynamic) === 1 ? (' ' + rateText(sh)) : ''
-        var rowLabel = shName + (sh.componentsStr ? ' ✦' : '') + rtMark + ' x' + sh.count + ' (구:' + sh.buyPrice + ' / 판:' + sh.sellPrice + ' / 재:' + stLabel + ')'
+        var rowLabel = shName + (sh.componentsStr ? ' ✦' : '') + rtMark + ' (구:' + sh.buyPrice + ' / 판:' + sh.sellPrice + ' / 재:' + stLabel + ')'
         drawStr(g, font, fitText(font, rowLabel, cw - 130 - (rowTagW > 0 ? rowTagW + 3 : 0)), rowNameX, shY + 4, TH.ink, false)
 
         var fullIdx = shopIndexOf(sh.id)
@@ -2777,7 +2783,7 @@
           drawCenterStr(g, font, '상품 삭제', mx0 + Math.floor(mw / 2), dy0 + 8, TH.ink, false)
           g.fill(mx0 + 12, dy0 + 19, mx0 + mw - 12, dy0 + 20, (0x55B08A46 | 0))
           g.renderItem(entryStack(mObj), mx0 + 14, dy0 + 26)
-          drawStr(g, font, fitText(font, state.modalItem.name + (mObj.componentsStr ? ' ✦' : '') + ' x' + mObj.count, mw - 44), mx0 + 36, dy0 + 30, rarityHex(mObj.rarity), false)
+          drawStr(g, font, fitText(font, state.modalItem.name + (mObj.componentsStr ? ' ✦' : ''), mw - 44), mx0 + 36, dy0 + 30, rarityHex(mObj.rarity), false)
           drawCenterStr(g, font, '정말 이 상품을 삭제할까요?', mx0 + Math.floor(mw / 2), dy0 + 48, TH.inkRed, false)
           var dY = dy0 + 62
           drawButton(g, font, mx0 + 30, dY, 80, 18, '취소', { kind: 'bronze', hovered: hit(mx, my, mx0 + 30, dY, 80, 18) })
@@ -2812,7 +2818,7 @@
 
         // 머리: 아이콘 + 이름 + 즐겨찾기
         g.renderItem(entryStack(mObj), mx0 + 12, my0 + 10)
-        drawStr(g, font, fitText(font, state.modalItem.name + (mObj.componentsStr ? ' ✦' : '') + ' x' + unit, mw - 74), mx0 + 34, my0 + 10, rarityHex(mObj.rarity), false)
+        drawStr(g, font, fitText(font, state.modalItem.name + (mObj.componentsStr ? ' ✦' : ''), mw - 74), mx0 + 34, my0 + 10, rarityHex(mObj.rarity), false)
         var mFav = Boolean(state.favs[mObj.id])
         var mStarX = mx0 + mw - 24
         var mStarY = my0 + 8
@@ -2841,14 +2847,31 @@
         }
         g.fill(mx0 + 12, my0 + 44, mx0 + mw - 12, my0 + 45, (0x55B08A46 | 0))
 
-        drawStr(g, font, '수량(묶음)', mx0 + 12, my0 + 53, TH.inkSoft, false)
+        drawStr(g, font, '수량(개)', mx0 + 12, my0 + 53, TH.inkSoft, false)
         var qtyHintOver = (mStock >= 0 && qtyNum > mStock)
-        var qtyHintTxt = qtyHintOver ? ('재고 ' + mStock + '묶음까지') : '1~999 · 휠로 조절'
-        drawStr(g, font, fitText(font, qtyHintTxt, mw - 162), mx0 + 154, my0 + 53, qtyHintOver ? TH.inkRed : TH.inkFaint, false)
+        if (qtyHintOver) {
+          drawStr(g, font, fitText(font, '재고 ' + mStock + '개까지', mw - 162), mx0 + 152, my0 + 53, TH.inkRed, false)
+        } else {
+          // v14: 1 · 16 · 64 빠른 선택 (개당 거래라 한 개씩만 올리면 64개가 오래 걸린다)
+          var qsets = [1, 16, 64]
+          for (var qi = 0; qi < qsets.length; qi++) {
+            (function (n) {
+              var qbx = mx0 + 152 + qi * 21
+              drawButton(g, font, qbx, my0 + 51, 18, 12, String(n), { kind: qtyNum === n ? 'gold' : 'dark', hovered: hit(mx, my, qbx, my0 + 51, 18, 12) })
+              clickAreas.push({
+                x: qbx, y: my0 + 51, w: 18, h: 12,
+                fn: () => {
+                  if (qtyBox) qtyBox.setValue(String(n))
+                  if (state.modalItem) state.modalItem.qty = String(n)
+                }
+              })
+            })(qsets[qi])
+          }
+        }
 
         g.fill(mx0 + 12, my0 + 68, mx0 + mw - 12, my0 + 69, (0x55B08A46 | 0))
         drawStr(g, font, '총 ' + totalItems + '개', mx0 + 12, my0 + 72, TH.ink, false)
-        var haveStr = '보유: ' + have + '개 (' + haveBundles + '묶음)'
+        var haveStr = '보유: ' + have + '개'
         drawRightStr(g, font, haveStr, mx0 + mw - 12, my0 + 72, TH.inkGreen, false)
         drawStr(g, font, '총 구매가: ' + (uBuy > 0 ? SHARED.formatMoney(totalBuy) + '원' : '불가'), mx0 + 12, my0 + 84, TH.inkGold, false)
         drawStr(g, font, '총 판매가: ' + (uSell > 0 ? SHARED.formatMoney(totalSell) + '원' : '불가'), mx0 + 12, my0 + 95, TH.inkGreen, false)
@@ -2915,7 +2938,7 @@
             var okAdd = cartAdd(mObj, qv)
             state.modalItem = null
             if (okAdd) {
-              state.statusMsg = '장바구니에 담았습니다: ' + entryDisplayName(mObj) + ' x' + (Math.max(1, Math.floor(Number(mObj.count) || 1)) * qv) + '개 (담긴 상품 ' + state.cart.length + '종)'
+              state.statusMsg = '장바구니에 담았습니다: ' + entryDisplayName(mObj) + ' x' + qv + '개 (담긴 상품 ' + state.cart.length + '종)'
             }
           }
         })
@@ -3031,7 +3054,7 @@
         if (!en) return '판매가 끝난 상품이 있습니다. 빼 주세요.'
         if (!(en.buyPrice > 0)) return entryDisplayName(en) + ' 은(는) 구매할 수 없습니다.'
         if (Number(en.stock) === 0) return entryDisplayName(en) + ' 은(는) 품절입니다.'
-        if (Number(en.stock) > 0 && q > Number(en.stock)) return entryDisplayName(en) + ' 재고가 부족합니다. (남은 ' + en.stock + '묶음)'
+        if (Number(en.stock) > 0 && q > Number(en.stock)) return entryDisplayName(en) + ' 재고가 부족합니다. (남은 ' + en.stock + '개)'
       }
       if (cartTotal() > Number(state.balance)) return '잔액이 부족합니다. (필요: ' + SHARED.formatMoney(cartTotal()) + '원)'
       return ''
@@ -3109,7 +3132,7 @@
         adminIdBox.setEditable(false)
         state.adminIdWatched = String(sh.itemId)
       }
-      if (adminCntBox) adminCntBox.setValue(String(sh.count))
+      if (adminCntBox) adminCntBox.setValue('1')
       if (adminBuyBox) adminBuyBox.setValue(String(sh.buyPrice))
       if (adminSellBox) adminSellBox.setValue(String(sh.sellPrice))
       if (Number(sh.stock) < 0) {
@@ -3168,9 +3191,11 @@
           state.adminIdWatched = 'minecraft:diamond'
           this.addRenderableWidget(adminIdBox)
 
-          adminCntBox = new McEditBox(this.font, L.cx + 8, L.cy + 46, 52, 14, Text.of('수량'))
+          // v14: 개당 거래 — 수량칸은 '개당 1' 고정(고칠 수 없게)
+          adminCntBox = new McEditBox(this.font, L.cx + 8, L.cy + 46, 52, 14, Text.of('개당'))
           adminCntBox.setMaxLength(2)
           adminCntBox.setValue('1')
+          adminCntBox.setEditable(false)
           this.addRenderableWidget(adminCntBox)
 
           adminBuyBox = new McEditBox(this.font, L.cx + 68, L.cy + 46, 70, 14, Text.of('구매가'))
