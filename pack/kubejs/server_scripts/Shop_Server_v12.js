@@ -1,6 +1,23 @@
 // kubejs/server_scripts/Shop_Server_v12.js
 // 이전 Shop_Server_v11.js 는 지우고 넣어 주세요. (Shop_Shared_v2.js / Shop_Client_v21.js 와 함께 사용)
 //
+// ── v16 (2026-12-15) — 밀→빵 가공이득 제거 · 생고기 상점 제외 · '강화' 카테고리 ─────
+//   형락님: "밀로 빵만드는건 가공이득 없게하고 / 고기류는 구워진거만 구매 판매하고 생고기들은 없애자"
+//            "그리고 상점 카테고리 탭에 강화 추가해서 강화석하고 판매하자"
+//   1) 빵 매입가 30 → 16 (구매가 60 그대로)
+//      · 밀 3개를 사면 18원(3 × 6)인데 빵이 16원이므로, 사서 구워 되팔면 2원 손해 (숙련 105% 로도 16원)
+//      · 밀을 직접 농사지어 만든 빵은 여전히 밀을 그대로 파는 값(3 × 2 = 6원)보다 2.7배 — 가공 자체의 값은 남긴다
+//      · 서버가 이관할 때도 저장된 빵 가격이 'v15 카탈로그 값 그대로(30/60)' 일 때만 내린다(관리자 수정본은 보존)
+//   2) 날고기·날생선 7종을 상점에서 뺀다 — 구운 것만 사고판다
+//      · 뺀 것: beef · porkchop · chicken · mutton · rabbit · cod · salmon
+//      · 남긴 것: cooked_beef · cooked_porkchop · cooked_chicken · cooked_mutton · cooked_rabbit ·
+//        cooked_cod · cooked_salmon (가격 그대로) + tropical_fish · pufferfish (구운 것이 없는 조합·물약 재료)
+//      · 기존 월드 저장 데이터에서도 지운다
+//   3) 카테고리 '강화' 신설 — 강화 재료 5종(강화석·마력 결정·성공률 보석·하락 방지권·파괴 방지석)을
+//      '기타' 에서 '강화' 로 옮긴다(가격·재고·시세 등 나머지 값은 그대로). 새 품목을 '자동' 으로 넣어도
+//      이 5종은 '강화' 로 들어간다.
+//   4) 카탈로그 버전 15 → 16. 이관 로그에 뺀 품목·옮긴 카테고리·바뀐 빵 가격이 남는다.
+//
 // ── v14 (2026-12-15) — 전 품목 개당 거래 + 복사버그 전수 점검 ─────────────
 //   형락님: "상점 묶음으로 사고 파는거 하지말고 개당으로 전부 바꿔주고 복사버그 같은거 없는지도 확인하고"
 //   1) 카탈로그 290종 전부 개당(count = 1, buyPrice/sellPrice = 개당 값). DEFAULT_SHOP 도 개당.
@@ -101,10 +118,12 @@
     { id: 'block', label: '블록' },
     { id: 'food', label: '음식' },
     { id: 'mineral', label: '광물' },
+    { id: 'enhance', label: '강화' },
     { id: 'etc', label: '기타' }
   ]
   function classifyItemId(itemId) {
     var id = String(itemId || '').toLowerCase()
+    if (id.indexOf('enhance_stone') >= 0 || id.indexOf('magic_crystal') >= 0 || id.indexOf('luck_gem') >= 0 || id.indexOf('down_protect') >= 0 || id.indexOf('protect_stone') >= 0) return 'enhance'
     if (id.indexOf('potion') >= 0 || id.indexOf('tipped_arrow') >= 0 || id.indexOf('experience_bottle') >= 0 || id.indexOf('honey_bottle') >= 0) return 'potion'
     if (id.indexOf('sword') >= 0 || id.indexOf('bow') >= 0 || id.indexOf('crossbow') >= 0 || id.indexOf('trident') >= 0 || id.indexOf('mace') >= 0 || id.indexOf('shield') >= 0 || id.indexOf('arrow') >= 0) return 'weapon'
     if (id.indexOf('helmet') >= 0 || id.indexOf('cap') >= 0 || id.indexOf('chestplate') >= 0 || id.indexOf('tunic') >= 0 || id.indexOf('leggings') >= 0 || id.indexOf('pants') >= 0 || id.indexOf('boots') >= 0 || id.indexOf('elytra') >= 0) return 'armor'
@@ -284,12 +303,41 @@
   //     관리자가 상점 화면에서 직접 고친 값은 건드리지 않는다.
   //   15 (2026-12-15) — 전 품목 개당 거래로 전환. 저장된 count > 1 품목은 단가 = 가격 / count 로
   //     환산한다(판매가 내림·구매가 반올림, 역전 방지). 관리자 수정본도 같은 규칙으로 환산한다.
+  //   16 (2026-12-15) — 빵 매입가 30 → 16(밀 3개 구매 18원보다 싸게), 날고기·날생선 7종 제거,
+  //     강화 재료 5종 카테고리 'etc' → 'enhance'. 기존 월드 저장 데이터에도 한 번에 적용한다.
   // ══════════════════════════════════════════════════════════════
-  var CATALOG_VERSION = 15
+  var CATALOG_VERSION = 16
   var CATALOG_KEY = 'shop_catalog_ver'
 
+  // v16 — 상점에서 빼는 날고기·날생선 (사서 구워 되팔면 이득이 났다)
+  var REMOVED_RAW_MEAT = {
+    'minecraft:beef': '소고기',
+    'minecraft:porkchop': '돼지고기',
+    'minecraft:chicken': '닭고기',
+    'minecraft:mutton': '양고기',
+    'minecraft:rabbit': '토끼고기',
+    'minecraft:cod': '날대구',
+    'minecraft:salmon': '날연어'
+  }
+
+  // v16 — '강화' 카테고리로 옮기는 강화 재료 5종 (카테고리만 바꾸고 가격·재고 등은 그대로)
+  var ENHANCE_CATEGORY = 'enhance'
+  var ENHANCE_ITEM_IDS = {
+    'kubejs:enhance_stone': true,
+    'kubejs:magic_crystal': true,
+    'kubejs:luck_gem': true,
+    'kubejs:down_protect': true,
+    'kubejs:protect_stone': true
+  }
+
+  // v16 — 빵 재값 이관용 'v15 카탈로그 값' [매입가(sell), 판매가(buy)].
+  //   저장된 빵이 정확히 이 값 그대로(관리자가 손대지 않은 상태)일 때만 새 매입가로 내린다.
+  var BREAD_REPRICE_PREV = [30, 60]
+
   var CATALOG_TABLE = [
-    // ── 원재료 (날것) (74종) ──
+    // ── 원재료 (날것) (67종) ──
+    //   v16: 날고기·날생선(beef·porkchop·chicken·mutton·rabbit·cod·salmon)은 상점에서 뺐습니다 —
+    //        구운 것(cooked_*)만 사고팔고, 사서 구워 되팔아 이득 보는 길을 막습니다.
     ['minecraft:wheat', 1, 2, 6, 'food', 'common'],
     ['minecraft:wheat_seeds', 1, 1, 2, 'food', 'common'],
     ['minecraft:potato', 1, 2, 6, 'food', 'common'],
@@ -310,15 +358,8 @@
     ['minecraft:red_mushroom', 1, 4, 10, 'food', 'common'],
     ['minecraft:glow_berries', 1, 6, 15, 'food', 'common'],
     ['minecraft:nether_wart', 1, 6, 15, 'food', 'common'],
-    ['minecraft:cod', 1, 5, 12, 'food', 'common'],
-    ['minecraft:salmon', 1, 6, 14, 'food', 'common'],
     ['minecraft:tropical_fish', 1, 8, 20, 'food', 'common'],
     ['minecraft:pufferfish', 1, 10, 25, 'food', 'common'],
-    ['minecraft:beef', 1, 6, 15, 'food', 'common'],
-    ['minecraft:porkchop', 1, 6, 15, 'food', 'common'],
-    ['minecraft:chicken', 1, 4, 10, 'food', 'common'],
-    ['minecraft:mutton', 1, 6, 15, 'food', 'common'],
-    ['minecraft:rabbit', 1, 6, 15, 'food', 'common'],
     ['minecraft:leather', 1, 8, 20, 'etc', 'common'],
     ['minecraft:rabbit_hide', 1, 6, 15, 'etc', 'common'],
     ['minecraft:string', 1, 3, 10, 'etc', 'common'],
@@ -365,7 +406,8 @@
     ['minecraft:cherry_log', 1, 5, 12, 'block', 'common'],
     ['minecraft:mangrove_log', 1, 5, 12, 'block', 'common'],
     // ── 가공품 · 요리 (19종) ──
-    ['minecraft:bread', 1, 30, 60, 'food', 'common'],
+    //   v16: 빵 매입가 30 → 16 — 밀 3개 구매(18원)보다 싸게 해서 밀→빵 가공이득을 없앤다(구매가 60 그대로)
+    ['minecraft:bread', 1, 16, 60, 'food', 'common'],
     ['minecraft:cookie', 1, 8, 20, 'food', 'common'],
     ['minecraft:pumpkin_pie', 1, 100, 220, 'food', 'uncommon'],
     ['minecraft:cake', 1, 260, 600, 'food', 'uncommon'],
@@ -588,12 +630,12 @@
     ['minecraft:iron_sword', 1, 90, 8000, 'weapon', 'common'],
     ['minecraft:diamond_pickaxe', 1, 700, 12500, 'tool', 'rare'],
     ['minecraft:diamond_sword', 1, 500, 12500, 'weapon', 'rare'],
-    // ── 고액 투자처 — 강화 재료 (5종) ──
-    ['kubejs:enhance_stone', 1, 0, 5000, 'etc', 'uncommon'],
-    ['kubejs:magic_crystal', 1, 0, 15000, 'etc', 'rare'],
-    ['kubejs:luck_gem', 1, 0, 50000, 'etc', 'rare'],
-    ['kubejs:down_protect', 1, 0, 80000, 'etc', 'rare'],
-    ['kubejs:protect_stone', 1, 0, 150000, 'etc', 'epic'],
+    // ── 강화 재료 (5종) — v16: 카테고리 'enhance'(강화) 로 이동 ──
+    ['kubejs:enhance_stone', 1, 0, 5000, 'enhance', 'uncommon'],
+    ['kubejs:magic_crystal', 1, 0, 15000, 'enhance', 'rare'],
+    ['kubejs:luck_gem', 1, 0, 50000, 'enhance', 'rare'],
+    ['kubejs:down_protect', 1, 0, 80000, 'enhance', 'rare'],
+    ['kubejs:protect_stone', 1, 0, 150000, 'enhance', 'epic'],
   ]
 
   // 표 한 줄 → 상품 객체 (v14: 전 품목 개당 — count 는 항상 1, 가격도 개당 그대로)
@@ -814,16 +856,80 @@
       if (crow[5]) cur.rarity = String(crow[5])
     }
 
+    // ══════════════════════════════════════════════════════════════
+    // v16 — 날고기·날생선 제외 · 강화 재료 카테고리 이동 · 빵 매입가 내리기
+    //   (세 가지 모두 'v16 이전 월드'에서 한 번만. 이미 v16 인 월드는 건드리지 않는다)
+    // ══════════════════════════════════════════════════════════════
+    var removedMeat = []
+    var movedEnhance = []
+    var breadLowered = []
+    var breadKept = []
+    if (ver < 16) {
+      // (1) 날고기·날생선은 상점 목록에서 지운다 — 관리자가 고친 가격이어도 뺐다(형락님 "생고기들은 없애자")
+      var keptRows = []
+      var removedMaxId = 0
+      for (var m16 = 0; m16 < shop.length; m16++) {
+        var meatId = String(shop[m16].itemId)
+        if (!REMOVED_RAW_MEAT[meatId]) {
+          keptRows.push(shop[m16])
+          continue
+        }
+        var meatNum = idNum(String(shop[m16].id))
+        if (meatNum > removedMaxId) removedMaxId = meatNum
+        removedMeat.push(meatId.replace('minecraft:', '') + ' ' + shop[m16].buyPrice + '/' + shop[m16].sellPrice)
+      }
+      if (removedMeat.length > 0) shop = keptRows
+      // 뺀 상품의 id 번호는 다시 쓰지 않는다 (장바구니·즐겨찾기가 다른 상품을 가리키는 일 방지)
+      if (removedMaxId > 0) {
+        var nextNow = root.contains('shop_next_id') ? Number(root.getInt('shop_next_id')) : 0
+        if (!(nextNow >= removedMaxId)) root.putInt('shop_next_id', removedMaxId)
+      }
+
+      // (2) 강화 재료 5종의 카테고리를 '강화' 로 — 가격·재고·시세·배지는 그대로
+      for (var h16 = 0; h16 < shop.length; h16++) {
+        var enhId = String(shop[h16].itemId)
+        if (!ENHANCE_ITEM_IDS[enhId]) continue
+        if (String(shop[h16].category) === ENHANCE_CATEGORY) continue
+        movedEnhance.push(enhId.replace('kubejs:', '') + ' ' + shop[h16].category + ' → ' + ENHANCE_CATEGORY)
+        shop[h16].category = ENHANCE_CATEGORY
+      }
+
+      // (3) 빵 — 저장값이 v15 카탈로그 값 그대로(30/60)일 때만 매입가를 새 값(16)으로 내린다
+      for (var b16 = 0; b16 < shop.length; b16++) {
+        var br = shop[b16]
+        if (String(br.itemId) !== 'minecraft:bread') continue
+        var brSell = Math.floor(Number(br.sellPrice) || 0)
+        var brBuy = Math.floor(Number(br.buyPrice) || 0)
+        var brow16 = catalogRowOf('minecraft:bread')
+        if (!brow16) break
+        var newBrSell = Math.max(0, Math.floor(Number(brow16[2]) || 0))
+        if (brSell !== BREAD_REPRICE_PREV[0] || brBuy !== BREAD_REPRICE_PREV[1]) {
+          // 관리자가 상점 화면에서 직접 고른 빵 가격은 그대로 둔다 (올리지도 내리지도 않음)
+          breadKept.push('minecraft:bread ' + brBuy + '/' + brSell)
+          continue
+        }
+        if (brSell === newBrSell) continue
+        breadLowered.push('minecraft:bread ' + brBuy + '/' + brSell + ' → ' + brBuy + '/' + newBrSell)
+        br.sellPrice = newBrSell
+      }
+    }
+
     saveShop(server, shop)
     root.putInt(CATALOG_KEY, CATALOG_VERSION)
     console.info('[Shop] 카탈로그 v' + CATALOG_VERSION + ' 이관 완료 — 상품 ' + shop.length + '종 / 개당 전환 ' +
       unitFixed.length + '종 / 신규 ' + added.length +
-      '종 / 기본 가격 갱신 ' + refreshed.length + '종 / 장비 가격 상향 ' + equipUp.length + '종' +
+      '종 / 기본 가격 갱신 ' + refreshed.length + '종 / 장비 가격 상향 ' + equipUp.length + '종 / ' +
+      '날고기·날생선 제외 ' + removedMeat.length + '종 / 강화 카테고리 이동 ' + movedEnhance.length + '종 / ' +
+      '빵 매입가 인하 ' + breadLowered.length + '종' +
       (missing.length > 0 ? (' / 이 팩에 없어 건너뜀: ' + missing.join(', ')) : ''))
     if (unitFixed.length > 0) console.info('[Shop] 개당 전환 → ' + unitFixed.join(' | '))
     if (refreshed.length > 0) console.info('[Shop] 기본 가격 갱신 → ' + refreshed.join(' | '))
     if (equipUp.length > 0) console.info('[Shop] 장비 구매가 상향 → ' + equipUp.join(' | '))
     if (equipKept.length > 0) console.info('[Shop] 장비 가격은 관리자 수정본이라 그대로 둠 → ' + equipKept.join(' | '))
+    if (removedMeat.length > 0) console.info('[Shop] v16 날고기·날생선 상점 제외 → ' + removedMeat.join(' | '))
+    if (movedEnhance.length > 0) console.info('[Shop] v16 강화 카테고리로 이동 → ' + movedEnhance.join(' | '))
+    if (breadLowered.length > 0) console.info('[Shop] v16 빵 매입가 인하(밀 3개 구매 18원 > 빵 16원) → ' + breadLowered.join(' | '))
+    if (breadKept.length > 0) console.info('[Shop] v16 빵 가격은 관리자 수정본이라 그대로 둠 → ' + breadKept.join(' | '))
     // 이관이 끝난 뒤 가격 위생(사서 되팔기·같은 품목 두 줄) 검사 결과를 로그로 남긴다
     var audit = auditShopPrices(shop)
     if (audit.length > 0) console.warn('[Shop] 가격 점검에서 확인이 필요한 품목: ' + audit.join(' | '))
@@ -866,6 +972,13 @@
 
   // 숙련 보너스 최대치(105%) — 실제 입금은 floor(개당매입가 x 105 / 100)
   var SELL_BONUS_MAX = 1.05
+
+  // v16 — 가공(제작) 차익 점검표: [결과물, [[재료, 개수], ...]] → 결과물 1개
+  //   재료를 상점에서 사서 만들어 되팔 때 이득이 남으면 안 된다(형락님 "밀로 빵만드는건 가공이득 없게").
+  var CRAFT_RECIPES = [
+    // 빵 = 밀 3 (밀 3 × 6 = 18 > 빵 매입 16)
+    ['minecraft:bread', [['minecraft:wheat', 3]]]
+  ]
 
   function auditShopPrices(list) {
     var out = []
@@ -925,6 +1038,40 @@
       var gain = Math.floor(sellUnit * cnt * SELL_BONUS_MAX)
       if (gain > buyIn) {
         out.push(inId + '(' + buyIn + ') → ' + outId + ' x' + cnt + ' 매입 ' + gain + ' — 1:N 차익')
+      }
+    }
+    // v16 — 가공(제작) 차익: 재료를 상점에서 사서 만들어 되팔면 손해거나 본전이어야 한다
+    //   (밀 3 → 빵: 3 × 6 = 18원, 빵 매입 16원 → 2원 손해)
+    for (var c = 0; c < CRAFT_RECIPES.length; c++) {
+      var outItemId = String(CRAFT_RECIPES[c][0])
+      var ins = CRAFT_RECIPES[c][1]
+      if (!byItem[outItemId]) continue
+      var cost = 0
+      var missingIn = false
+      for (var ci = 0; ci < ins.length; ci++) {
+        var inItemId = String(ins[ci][0])
+        var inQty = Math.max(1, Math.floor(Number(ins[ci][1]) || 1))
+        if (!byItem[inItemId]) { missingIn = true; break }
+        var cheap = -1
+        for (var ct = 0; ct < list.length; ct++) {
+          if (String(list[ct].itemId) !== inItemId) continue
+          var cbv = appliedPrice(Math.max(0, Math.floor(Number(list[ct].buyPrice) || 0)), 100)
+          if (cbv > 0 && (cheap < 0 || cbv < cheap)) cheap = cbv
+        }
+        if (cheap <= 0) { missingIn = true; break }
+        cost += cheap * inQty
+      }
+      // 재료를 상점에서 살 수 없으면(매입 불가) 가공 차익이 생길 수 없다
+      if (missingIn || cost <= 0) continue
+      var outSell = 0
+      for (var ot = 0; ot < list.length; ot++) {
+        if (String(list[ot].itemId) !== outItemId) continue
+        var osv = appliedPrice(Math.max(0, Math.floor(Number(list[ot].sellPrice) || 0)), 100)
+        if (osv > outSell) outSell = osv
+      }
+      var outGain = Math.floor(outSell * SELL_BONUS_MAX)
+      if (outGain >= cost) {
+        out.push('재료 구매 ' + cost + ' → ' + outItemId + ' 매입 ' + outGain + ' — 가공 차익')
       }
     }
     return out
@@ -2602,6 +2749,8 @@
     var itemId = String(raw.itemId === undefined || raw.itemId === null ? '' : raw.itemId).trim()
     if (!itemId) return null
     if (itemId.indexOf(':') < 0) itemId = 'minecraft:' + itemId
+    // v16: 날고기·날생선은 복원하지 않는다 (예전 백업 파일을 그대로 되살려도 상점에 다시 들어오지 않게)
+    if (REMOVED_RAW_MEAT[itemId]) return null
     var comps = normalizeComps(raw.components)
     var count = Math.max(1, Math.min(64, Math.floor(Number(raw.count) || 1)))
     var st = null
@@ -2627,6 +2776,16 @@
     }
     // v15: 옛 백업(count > 1)도 개당으로 환산해 복원한다
     toUnitEntry(one)
+    // v16: 강화 재료 5종은 항상 '강화' 카테고리로 (예전 백업이 '기타'로 들고 있어도)
+    if (ENHANCE_ITEM_IDS[itemId]) one.category = ENHANCE_CATEGORY
+    // v16: 빵이 v15 값(30/60) 그대로인 백업이면 새 매입가(16)로 — 관리자 수정본은 그대로
+    if (itemId === 'minecraft:bread') {
+      var brow16 = catalogRowOf('minecraft:bread')
+      if (brow16 && Math.floor(Number(one.sellPrice) || 0) === BREAD_REPRICE_PREV[0] &&
+        Math.floor(Number(one.buyPrice) || 0) === BREAD_REPRICE_PREV[1]) {
+        one.sellPrice = Math.max(0, Math.floor(Number(brow16[2]) || 0))
+      }
+    }
     return one
   }
 
@@ -3608,7 +3767,12 @@
     var seen = {}
     var nextNum = 0
     var skipped = 0
+    var meatSkipped = 0
     for (var i = 0; i < rows.length; i++) {
+      // v16: 날고기·날생선 줄은 복원 대상에서 빠진다(위 itemFromBackup 도 같은 규칙)
+      var rawId16 = String(rows[i] && rows[i].itemId !== undefined && rows[i].itemId !== null ? rows[i].itemId : '').trim()
+      if (rawId16 && rawId16.indexOf(':') < 0) rawId16 = 'minecraft:' + rawId16
+      if (REMOVED_RAW_MEAT[rawId16]) { meatSkipped++; continue }
       var one = null
       try { one = itemFromBackup(rows[i], '') } catch (e2) { one = null }
       if (!one) { skipped++; continue }
@@ -3634,6 +3798,7 @@
     saveShop(server, restored)
     var msg = '상품 ' + restored.length + '개를 백업에서 복원했습니다.'
     if (skipped > 0) msg = msg + ' (잘못된 항목 ' + skipped + '개 제외)'
+    if (meatSkipped > 0) msg = msg + ' (날고기·날생선 ' + meatSkipped + '개 제외)'
     sendShopState(server, p, msg)
   }))
 })()

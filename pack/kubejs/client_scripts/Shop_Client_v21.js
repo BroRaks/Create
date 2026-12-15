@@ -2,6 +2,13 @@
 // 이전 Shop_Client_v20.js 는 지우고 이 파일만 넣어 주세요.
 // 필요: kubejs/startup_scripts/Shop_Shared_v2.js + Shop_Server_v12.js (그대로 사용)
 //
+// v16 (2026-12-15) — 카테고리 '강화' 탭 추가 + 밀→빵·생고기 정리 안내
+//   · 형락님: "상점 카테고리 탭에 강화 추가해서 강화석하고 판매하자"
+//     카테고리 탭이 9종 → 10종(전체·무기·갑옷·도구·포션·블록·음식·광물·강화·기타).
+//     탭 폭은 CATEGORIES.length 로 나눠 그리므로 화면 폭이 바뀌어도 겹치지 않는다.
+//     상점관리 화면의 카테고리 단추도 같은 규칙으로 10개가 한 줄에 들어간다.
+//   · Shop_Shared_v2.js 가 없을 때 쓰는 내장 카테고리 목록에도 '강화' 를 넣었다.
+//
 // v14 (2026-12-15) — 상점 전 품목 개당 거래로 문구·표기 통일
 //   · '묶음' 이라는 말을 전부 '개' 로. 상품 카드·상세·모달·장바구니·관리자 화면 모두
 //   · 우측 상세 격자의 '묶음 xN' 칸 → '분류'(블록·무기·음식 …)
@@ -37,7 +44,7 @@
 //   · blit 은 전부 11인자(x, y, w, h, u, v, sw, sh, texW, texH) — 텍스처 확대/축소
 //   · 기능은 v17 과 100% 같다:
 //     탭 4종(상점·장바구니·거래기록·상점관리) / 상단 검색 / 원 잔액 / 닫기
-//     카테고리 9종 / 정렬 5단계 / 페이지 / 즐겨찾기(★) / 재고·시세·배지
+//     카테고리 10종 / 정렬 5단계 / 페이지 / 즐겨찾기(★) / 재고·시세·배지
 //     우측 상세: 전시대 · 이름 리본 · 설명 · 구매가/판매가/재고/보유/시세/분류
 //     수량 스테퍼(- 1 +, 마우스 휠) · 구매하기 · 장바구니 담기 · 판매 · 전부 팔기
 //     장바구니 서버 저장 · 일괄 결제 · 거래기록 · OP 상품 추가·수정·삭제·순서·백업·복원
@@ -55,10 +62,12 @@
     { id: 'block', label: '블록' },
     { id: 'food', label: '음식' },
     { id: 'mineral', label: '광물' },
+    { id: 'enhance', label: '강화' },
     { id: 'etc', label: '기타' }
   ]
   function classifyItemId(itemId) {
     var id = String(itemId || '').toLowerCase()
+    if (id.indexOf('enhance_stone') >= 0 || id.indexOf('magic_crystal') >= 0 || id.indexOf('luck_gem') >= 0 || id.indexOf('down_protect') >= 0 || id.indexOf('protect_stone') >= 0) return 'enhance'
     if (id.indexOf('potion') >= 0 || id.indexOf('tipped_arrow') >= 0 || id.indexOf('experience_bottle') >= 0 || id.indexOf('honey_bottle') >= 0) return 'potion'
     if (id.indexOf('sword') >= 0 || id.indexOf('bow') >= 0 || id.indexOf('crossbow') >= 0 || id.indexOf('trident') >= 0 || id.indexOf('mace') >= 0 || id.indexOf('shield') >= 0 || id.indexOf('arrow') >= 0) return 'weapon'
     if (id.indexOf('helmet') >= 0 || id.indexOf('cap') >= 0 || id.indexOf('chestplate') >= 0 || id.indexOf('tunic') >= 0 || id.indexOf('leggings') >= 0 || id.indexOf('pants') >= 0 || id.indexOf('boots') >= 0 || id.indexOf('elytra') >= 0) return 'armor'
@@ -1904,8 +1913,8 @@
 
     function drawBrowseTab(g, font, L, mx, my) {
       var cx = L.cx, cw = L.cw
-      // 카테고리
-      var catW = Math.floor((cw - 16) / 9)
+      // 카테고리 탭 — 개수(CATEGORIES.length)에 맞춰 폭을 나눈다 (v16: '강화' 탭 추가로 10개)
+      var catW = Math.floor((cw - (CATEGORIES.length - 1) * 2) / CATEGORIES.length)
       if (catW < 14) catW = 14
       var catX = cx
       for (var ci = 0; ci < CATEGORIES.length; ci++) {
@@ -2533,7 +2542,7 @@
 
       // 카테고리
       var aCatY = cy + 86
-      var aCatW = Math.floor((cw - 16) / 9)
+      var aCatW = Math.floor((cw - (CATEGORIES.length - 1) * 2) / CATEGORIES.length)
       if (aCatW < 14) aCatW = 14
       var aCatX = cx
       for (var aci = 0; aci < CATEGORIES.length; aci++) {
