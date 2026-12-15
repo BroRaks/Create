@@ -634,11 +634,15 @@
     return true
   }
 
+  // 이름은 굵게 그리지 않는다 — 마인크래프트의 굵게(bold)는 같은 글자를 1px 옆에 한 번 더 찍는
+  //   방식이라, 한글 닉네임은 "두 번 겹쳐 찍힌" 것처럼 보였다
+  //   (2026-12-16 보고: 프로필 카드 헤더 [광부] 디훈 의 '디훈' 이 굵게 두 번)
+  //   → 칭호·닉네임 모두 한 번만 또렷하게 그리고, 구분은 색으로만 한다
   function nameParts(p) {
     var out = []
     var title = String(p.title || '')
     if (title && title !== '없음') out.push({ s: '[' + title + '] ', c: colorInt(p.titleColor || 'gold'), b: false })
-    out.push({ s: String(p.nick || p.name || '?'), c: colorInt(p.nickColor || 'white'), b: true })
+    out.push({ s: String(p.nick || p.name || '?'), c: colorInt(p.nickColor || 'white'), b: false })
     return out
   }
 
@@ -864,7 +868,8 @@
           fillRect(g, r.x, r.y, r.w, r.h, C_WOOD)
           boxBorder(g, r.x, r.y, r.w, r.h, C_GOLD_DK)
         }
-        drawTxtC(g, font, label, r.x + Math.floor(r.w / 2), r.y + 3, hov ? C_GOLD : C_CREAM, false, hov)
+        // 마우스를 올리면 색만 바꾼다 — 굵게는 1px 두 번 찍기라 한글이 겹쳐 보인다
+        drawTxtC(g, font, label, r.x + Math.floor(r.w / 2), r.y + 3, hov ? C_GOLD : C_CREAM, false, false)
       }
       if (hov) boxBorder(g, r.x, r.y, r.w, r.h, C_GOLD)
     }
@@ -941,7 +946,7 @@
       fillRect(g, left.x, left.y, left.w, left.h, C_WOOD)
       boxBorder(g, left.x, left.y, left.w, left.h, C_GOLD_DK)
     }
-    drawTxtC(g, font, '← 돌아가기', left.x + Math.floor(left.w / 2), left.y + 3, lh ? C_GOLD : C_CREAM, false, lh)
+    drawTxtC(g, font, '← 돌아가기', left.x + Math.floor(left.w / 2), left.y + 3, lh ? C_GOLD : C_CREAM, false, false)
     if (lh) boxBorder(g, left.x, left.y, left.w, left.h, C_GOLD)
 
     var rOff = !canInviteRow(p)
