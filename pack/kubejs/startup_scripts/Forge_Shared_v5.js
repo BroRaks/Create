@@ -12,9 +12,17 @@
 //   kubejs/server_scripts/NoMending_v1.js          (수선 차단 — 이미 붙은 수선 정리)
 //   kubejs/assets/kubejs/...                      ← 재료 아이템 · GUI(forge_v15/engrave_v1/appraise_v1)
 //
+// ── v12 (2026-12-15) — 수리비 대폭 상향 ──────────────────────────
+//   형락님: "수리비 너무 싸다 좀더 올려줘"
+//  1) 기본가(REPAIR.FULL)를 5~10배 올렸습니다 — 다이아 검 5,000원, 다이아 갑옷 18,000원,
+//     네더라이트 검 15,000원, 네더라이트 갑옷 100,000원, 겉날개 180,000원.
+//  2) 등급 배수를 등급마다 뚜렷하게: 노말 1.0 · 고급 1.3 · 레어 1.7 · 에픽 2.2 ·
+//     유니크 3.0 · 레전드리 4.0 · 신화 5.5 (기존 최대 2.2).
+//  3) 강화 보정을 단계당 +6% 로 ( +20 = 2.2배, 기존 +80% ), 최소 수리비 100원 → 1,000원.
+//
 // ── v10 (2026-12-15) — 모루에 「수리」 탭 ─────────────────────────
 //  1) 모루 창이 4탭(강화 · 수리 · 분해 · 잠금, 숫자키 1·2·3·4)이 됩니다.
-//  2) 수리비는 손상 비율 × 재질·종류 기본가 × 등급 배수 × (1 + 강화 보정), 최소 100원.
+//  2) 수리비는 손상 비율 × 재질·종류 기본가 × 등급 배수 × (1 + 강화 보정), 최소 1,000원.
 //     표는 아래 REPAIR — 완전 손상(내구도 0) 기준 값이고, 손상 50% 면 절반입니다.
 //  3) 장비 목록 패킷에 내구도(damage / maxDamage)가 두 칸 늘어납니다
 //     (encodeItems 끝에 dmg|maxDmg — 옛 12칸 문자열도 그대로 읽힙니다).
@@ -300,43 +308,44 @@
   // 6-b. 수리(Repair) 비용 — 모루 「수리」 탭
   //    수리비 = 손상 비율 × 기본가(재질·종류) × 등급 배수 × (1 + 강화 보정)
   //      · FULL[재질][종류] = 내구도가 완전히 0 이 됐을 때의 수리비(원).
-  //        상점 판매가(Shop_Server_v12.js)의 15~35% 수준 — 새로 사는 것보다 비싸지 않게
-  //          다이아몬드 검 520원(상점 1,800) · 다이아몬드 흉갑 12,000원(65,000)
-  //          네더라이트 흉갑 80,000원(450,000) · 겉날개 140,000원(800,000)
-  //      · 손상 50% 면 절반, 최소 100원, 10원 단위 반올림.
-  //      · 등급 배수: 미확인·노말 1.0 → 신화 2.2 (좋은 장비일수록 손이 더 간다)
-  //      · 강화 보정: +1마다 +4% ( +20 = +80% ) — 강화된 장비일수록 복구가 어렵다
+  //        (2026-12-15 상향) 다이아몬드 검 5,000 · 다이아몬드 흉갑 18,000 ·
+  //          네더라이트 흉갑 100,000 · 겉날개 180,000 — 상점가의 22~28% 수준.
+  //        값싼 장비(철·가죽 등)는 상점가보다 비싸집니다 — 수리 대신 새로 사는 쪽이 싸므로,
+  //          수리는 강화·감정한 좋은 장비를 살리는 용도입니다.
+  //      · 손상 50% 면 절반, 최소 1,000원, 10원 단위 반올림.
+  //      · 등급 배수: 미확인·노말 1.0 → 신화 5.5 (좋은 장비일수록 손이 더 간다)
+  //      · 강화 보정: +1마다 +6% ( +20 = 2.2배 ) — 강화된 장비일수록 복구가 어렵다
   //    표를 바꾸면 서버·클라이언트·미리보기가 모두 이 함수를 쓰므로 같이 따라옵니다.
   // ══════════════════════════════════════════════════════════════
   var REPAIR = {
-    MIN: 100,
+    MIN: 1000,
     STEP: 10,
-    ENH_PER: 0.04,
+    ENH_PER: 0.06,
     FULL: {
-      wood: { weapon: 80, tool: 70, armor: 120 },
-      stone: { weapon: 110, tool: 100, armor: 170 },
-      leather: { weapon: 140, tool: 130, armor: 260 },
-      gold: { weapon: 250, tool: 240, armor: 1800 },
-      iron: { weapon: 150, tool: 140, armor: 1200 },
-      diamond: { weapon: 520, tool: 500, armor: 12000 },
-      netherite: { weapon: 1800, tool: 1700, armor: 80000 },
-      other: { weapon: 200, tool: 190, armor: 400 }
+      wood: { weapon: 800, tool: 700, armor: 1000 },
+      stone: { weapon: 1200, tool: 1100, armor: 1500 },
+      leather: { weapon: 2500, tool: 2400, armor: 3000 },
+      gold: { weapon: 3600, tool: 3400, armor: 5000 },
+      iron: { weapon: 3200, tool: 3000, armor: 4500 },
+      diamond: { weapon: 5000, tool: 5000, armor: 18000 },
+      netherite: { weapon: 15000, tool: 15000, armor: 100000 },
+      other: { weapon: 2500, tool: 2400, armor: 4000 }
     },
     // 재질 표로 잡히지 않는 특수 장비 (상점 값에 맞춰 따로)
     SPECIAL: {
-      'minecraft:elytra': 140000,
-      'minecraft:shield': 70,
-      'minecraft:turtle_helmet': 380,
-      'minecraft:trident': 2600,
-      'minecraft:mace': 6500,
-      'minecraft:bow': 320,
-      'minecraft:crossbow': 520,
-      'minecraft:fishing_rod': 110,
-      'minecraft:shears': 90
+      'minecraft:elytra': 180000,
+      'minecraft:shield': 1500,
+      'minecraft:turtle_helmet': 5000,
+      'minecraft:trident': 15000,
+      'minecraft:mace': 25000,
+      'minecraft:bow': 3000,
+      'minecraft:crossbow': 4000,
+      'minecraft:fishing_rod': 1200,
+      'minecraft:shears': 1000
     },
     GRADE_MULT: {
-      unidentified: 1, normal: 1, uncommon: 1.1, rare: 1.25, epic: 1.45,
-      unique: 1.7, legendary: 1.95, mythic: 2.2
+      unidentified: 1, normal: 1, uncommon: 1.3, rare: 1.7, epic: 2.2,
+      unique: 3.0, legendary: 4.0, mythic: 5.5
     }
   }
 

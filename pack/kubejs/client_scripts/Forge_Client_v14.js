@@ -16,6 +16,9 @@
 //     3칸 띠(현재 내구도 · 손상 % · 수리 후 가득), 아래 콘솔은 내구도 게이지 → 수리비 → [수리하기].
 //     Enter/Space 로도 수리합니다. 다 고친 장비는 버튼이 [수리 불필요] 로 잠기고,
 //     수리 결과가 오면 anvil.use 소리와 함께 _수리 완료_ 빛무리가 잠깐 돕니다.
+//  3) 2026-12-15 수리비 상향으로 금액이 7자리(1,210,000원)까지 커졌습니다.
+//     오른쪽 패널은 금액이 라벨 옆에 안 들어가면 한 줄 내려 그립니다(겹침 없음).
+//     콘솔 수리비 칸은 폭을 넓혀(0.205→0.235) 7자리 + 원 이 잘리지 않습니다.
 //
 // ── v14 ─────────────────────────────────────────────────────────
 //  1) 마력 각인 탭을 빼고 탭 3종(강화 · 분해 · 잠금)으로 줄였습니다. (v10 에서 수리 탭을 더해 4종)
@@ -2449,9 +2452,12 @@
           dpR.pct >= 70 ? T.red : (dpR.pct > 0 ? T.amber : T.green))
       }
       drawStr(g, font, '수리비', r.x + 4, iy + 9, T.txtDim, true)
-      drawRightStr(g, font, state.freeMode ? '무료' : (qR.ok ? (fmtMoney(qR.gold) + '원') : '-'), r.x + r.w - 4, iy + 9,
-        state.freeMode ? (0xFF9BE3B4 | 0) : (qR.ok ? T.gold : T.txtFaint), true)
-      var yyR = iy + 22
+      var repTxt = state.freeMode ? '무료' : (qR.ok ? (fmtMoney(qR.gold) + '원') : '-')
+      var repCol = state.freeMode ? (0xFF9BE3B4 | 0) : (qR.ok ? T.gold : T.txtFaint)
+      // 금액이 길면(신화 +20 네더라이트 갑옷 = 1,210,000원) 라벨 옆에 우겨넣지 않고 한 줄 내려 쓴다
+      var repTwo = strW(font, repTxt) > (r.w - 8) - strW(font, '수리비') - 6
+      drawRightStr(g, font, repTxt, r.x + r.w - 4, repTwo ? (iy + 20) : (iy + 9), repCol, true)
+      var yyR = iy + (repTwo ? 33 : 22)
       fillRect(g, r.x + 4, yyR - 3, r.w - 8, 1, argb(90, 0xB08A4C))
       var notes = ['잠금 가능', '강화 유지', '실패 없음']
       for (var ni = 0; ni < notes.length; ni++) {
@@ -2596,7 +2602,7 @@
     var pctD = maxD > 0 ? Math.round(dmgD / maxD * 100) : 0
     var pctCol = pctD >= 70 ? T.redHi : (pctD > 0 ? T.amber : T.green)
     var q = repairQuoteOf(item)
-    var costW = clampInt(G0.cw * 0.205, 74, 100)
+    var costW = clampInt(G0.cw * 0.235, 84, 112)
     var mainW = G0.cw - G0.levW - costW - 12
     var bx = G0.x0
     var by = G0.y0

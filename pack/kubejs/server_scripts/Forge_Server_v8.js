@@ -17,7 +17,7 @@
 //  1) 모루 창에 「수리」 탭이 붙었습니다 (forge:repair).
 //     · 손상된(damage > 0) 장비만 수리. 내구도가 가득 찬 장비는 거절합니다.
 //     · 비용은 ForgeCore(Forge_Shared)의 S.repairQuote — 손상 비율 × 기본가 × 등급 × 강화 보정,
-//       최소 100원. 관리자 무료 세션(/강화 관리)이면 0원.
+//       최소 1,000원. 관리자 무료 세션(/강화 관리)이면 0원.
 //     · stack.setDamageValue(0) 으로 내구도를 100% 복구하고, fsys_enh/fsys_lock/fsys_grade/
 //       fsys_seal1~6 과 minecraft:enchantments 는 건드리지 않습니다 (복구 뒤 한 번 더 확인).
 //     · 잠긴 장비도 수리할 수 있습니다 (잠금은 강화·분해만 막습니다).
