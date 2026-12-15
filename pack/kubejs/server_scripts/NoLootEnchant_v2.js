@@ -1,47 +1,64 @@
-// kubejs/server_scripts/NoLootEnchant_v1.js
-// 🛡️ 인첸트된 장비가 '루트·드롭'으로 나오지 않게 막는 서버 스크립트 (v1)
+// kubejs/server_scripts/NoLootEnchant_v2.js
+// 🛡️ 인첸트된 장비와 마법부여 책이 '루트·드롭·주민 거래'로 나오지 않게 막는 서버 스크립트 (v2)
 //
 // ── 왜 필요한가 ─────────────────────────────────────────────────
 //   이 서버는 바닐라 마법부여대·모루를 막고 직접 만든 시스템(모루 강화 Forge · 마력 각인)으로
 //   인첸트를 대신합니다(Forge_Server_v8.js / Engrave_Server_v1.js).
 //   그런데 구조물 상자·유적·엔더시티·낚시·몹 장비 같은 '루트'로는 인첸트된 다이아 장비가
-//   그대로 나와서, 각인을 하지 않고도 인첸트 장비를 얻는 길이 남아 있었습니다.
+//   그대로 나오고, 사서 주민은 마법부여 책을 그대로 팔고 있었습니다.
 //   형락님 요청(2026-12-15): "인첸트되어있는 장비 안나오게"
+//                           "마법부여책 도 못구하게해버리고 유적이나 이런곳에 인첸트 안된 일반 미확인 갑옷 나오게"
 //
-// ── 어떻게 막는가 (3중) ─────────────────────────────────────────
+//   → 인첸트를 떼면 fsys_grade 가 없는 '일반 장비'가 되고, 감정/툴팁은 그런 장비를 자동으로
+//     '미확인'으로 취급합니다(Forge_Server_v8.js stateOf → GRADE_UNID, Tooltip_Client_v1.js infoOf 기본값).
+//     그래서 유적 갑옷이 '인첸트 안 된 미확인 갑옷'으로 나오고, 숫돌에서 감정해 등급을 뽑는 흐름이 됩니다.
+//
+// ── 어떻게 막는가 (4중) ─────────────────────────────────────────
 //   L1 루트 테이블  LootTableLoadEvent — 모든 루트 테이블을 '로드되는 순간' JSON 으로 바꿔
 //                   enchant_randomly / enchant_with_levels / set_enchantments 함수를 지우고
 //                   다시 테이블로 만들어 갈아끼웁니다(event.setTable).
 //                   → 유적·엔더시티·요새·광산·고대도시 상자, 낚시, 선물, 시련의 회랑 몹 장비까지 한 번에.
-//   L2 몹 스폰      EntityEvents.spawned — 몹이 들고/입고 나온 장비의 minecraft:enchantments 컴포넌트 제거
-//   L3 몹 드롭      EntityEvents.drops   — 떨어진 아이템에 남은 enchantments 컴포넌트 제거 (최후 안전망)
+//                   → 마법부여 책 엔트리(minecraft:book + enchant_*, minecraft:enchanted_book)는
+//                     인첸트 함수·stored_enchantments 를 떼고 이름을 minecraft:book 으로 바꿔 '일반 책'만 남깁니다.
+//   L2 몹 스폰      EntityEvents.spawned — 몹이 들고/입고 나온 장비의 minecraft:enchantments,
+//                   마법부여 책의 minecraft:stored_enchantments 컴포넌트 제거
+//   L3 몹 드롭      EntityEvents.drops   — 떨어진 아이템에 남은 인첸트 제거 (최후 안전망).
+//                   마법부여 책은 같은 개수의 '일반 책'으로 바꿔 떨어뜨립니다.
+//   L4 주민 거래    PlayerInteractEvent.EntityInteract — 상인(사서·떠돌이 상인·모드 상인)의
+//                   실제 오퍼 목록에서 마법부여 책 결과 거래를 지웁니다. 거래 창은 이 이벤트 뒤에 열리므로
+//                   이미 책 거래가 생성된 기존 주민도 창을 열기 전에 정리됩니다.
 //
 // ── 건드리지 않는 것 (중요) ────────────────────────────────────
-//   · 마법부여 책 : 루트의 book 엔트리(minecraft:book → enchant_* 로 enchanted_book 이 됨)는
-//                   '장비'가 아니라서 그대로 둡니다. → 아래 KEEP_BOOKS = false 로 바꾸면 책까지 막힙니다.
 //   · 플레이어 장비 : custom_data 에 fsys_* (fsys_grade · fsys_enh · fsys_lock · fsys_seal1~6 …
 //                   Forge/각인 시스템이 붙인 키)가 하나라도 있으면 절대 건드리지 않습니다.
 //   · 플레이어 사망 드롭 : EntityEvents.drops 는 플레이어에게도 오기 때문에, 플레이어면 그냥 지나갑니다.
-//   · 마법부여 책의 stored_enchantments 컴포넌트, set_components 의 trim(장식) 같은 다른 컴포넌트는
-//     통째로 지우지 않고 enchantments 키만 뺍니다.
+//   · 일반 책 : 마법부여 책이 아닌 minecraft:book (사서의 책 판매 거래 포함)은 그대로 둡니다.
+//   · set_components 의 trim(장식)·내구도·이름 같은 다른 컴포넌트는 통째로 지우지 않고 인첸트 키만 뺍니다.
 //
 // ── 확인한 사실 (2026-12-15, 이 팩의 jar·공식 매핑 직접 확인) ────
 //   · KubeJS 2101.7.2(1.21.1) 에는 루트 테이블 수정용 ServerEvents 가 없습니다(LootJS 미설치).
 //     → NativeEvents.onEvent(네오포지 이벤트) + LootTableLoadEvent(21.1.268 실존) 로 처리합니다.
 //   · LootTable.DIRECT_CODEC 이 데이터팩이 루트 테이블을 읽을 때 쓰는 그 코덱입니다(LootDataType 의 필드 d 참조).
 //     그래서 encode → JSON 수정 → parse 왕복이 원본과 같은 형식입니다.
+//   · VillagerTradesEvent(21.1.268)는 '완성된 오퍼'가 아니라 ItemListing(만들기 전 거래) 목록을 줍니다.
+//     ItemListing.getOffer(Entity, RandomSource) 를 대신 불러 결과 아이템을 보는 것은 엔티티/난수 없이는 위험해서,
+//     주민 거래는 '거래 창이 열리는 순간'의 실제 오퍼(MerchantOffer.getResult)로 막습니다
+//     (MerchantOffers extends ArrayList → in-place 제거 가능, VillagerTradingManager 가 매 서버 데이터 로드마다
+//      NonNullList 로 새로 만들어 넣으므로 기존 주민 오퍼도 이 목록에서 정리됨).
 //   · 인첸트 함수를 실제로 들고 있는 루트 테이블: 바닐라 1183개 중 61개 테이블(함수 109개),
-//     모드(FarmersDelight) 4개 테이블. 그중 책(book) 엔트리 31개는 남기고 장비 78개를 지웁니다.
+//     모드(FarmersDelight) 4개 테이블. v1 은 그중 책 31개를 남겼지만 v2 는 책까지 정리합니다.
 //
 // ── 로그/확인 ──────────────────────────────────────────────────
 //   logs/kubejs/server.log → [NoLootEnchant] 로 시작하는 줄
-//   인게임: /루트인첸 (OP 2) — 몇 개 테이블을 고쳤고 몇 개를 막았는지 요약
+//   인게임: /루트인첸 (OP 2) — 몇 개 테이블·몹·거래를 정리했는지 요약
 (() => {
   var TAG = '[NoLootEnchant]'
 
   // ── 설정 ─────────────────────────────────────────────────────
-  // 책(minecraft:book → enchanted_book)까지 막고 싶으면 false 로 바꾸세요.
-  var KEEP_BOOKS = true
+  // 마법부여 책까지 막을지. false = 마법부여 책을 아예 못 구하게 (v2 기본값)
+  var KEEP_BOOKS = false
+  // 주민·떠돌이 상인이 마법부여 책을 파는 거래를 막을지
+  var BLOCK_MERCHANT_BOOKS = true
 
   // 지울 루트 함수 이름 — 콜론 뒤(경로)만 비교하므로 모드가 네임스페이스를 달리해도 잡힙니다.
   var BLOCKED_FUNCS = {
@@ -56,20 +73,29 @@
     'minecraft:enchanted_book': 1
   }
 
+  var BOOK_ID = 'minecraft:book'
+  var ENCHANTED_BOOK_ID = 'minecraft:enchanted_book'
+
   // 이 컴포넌트가 붙은 아이템 = 플레이어가 만든/강화한/각인한 장비 → 손대지 않는다.
   var FSYS_PREFIX = 'fsys'
 
   // ── 통계 ─────────────────────────────────────────────────────
   var STATS = {
-    tables: 0,     // LootTableLoadEvent 로 본 테이블 수
-    changed: 0,    // 실제로 갈아끼운 테이블 수
-    removed: 0,    // 지운 인첸트 함수 수
-    books: 0,      // 책이라서 남긴 인첸트 함수 수
-    fail: 0,       // encode/parse/set 실패
+    tables: 0,        // L1 로 본 테이블 수
+    changed: 0,       // 실제로 갈아끼운 테이블 수
+    removed: 0,       // 지운 인첸트 함수 수
+    books: 0,         // KEEP_BOOKS=true 일 때 남긴 책 인첸트 함수 수
+    bookEntries: 0,   // minecraft:enchanted_book → minecraft:book 으로 바꾼 엔트리 수
+    fail: 0,          // encode/parse/set 실패
     failNames: [],
     spawnStripped: 0, // L2 에서 인첸트를 뗀 장비 수
+    spawnBooks: 0,    // L2 에서 마법부여를 뗀 책 수
     dropStripped: 0,  // L3 에서 인첸트를 뗀 아이템 수
-    ms: 0             // L1 이 테이블을 훑는 데 쓴 시간(ms) — 서버 시작이 느려지면 이 값을 본다
+    dropBooks: 0,     // L3 에서 일반 책으로 바꿔 떨어뜨린 수
+    dropBooksStripped: 0, // L3 에서 책을 못 바꾸고 stored_enchantments 만 뗀 수
+    merchantOpens: 0, // L4 에서 살펴본 상인 수
+    merchantBooks: 0, // L4 에서 지운 마법부여 책 거래 수
+    ms: 0             // L1 이 테이블을 훑는 데 쓴 시간(ms)
   }
 
   var WARNED = {}
@@ -96,11 +122,13 @@
   var McRegistryOps = loadClass('net.minecraft.resources.RegistryOps')
   var McJsonOps = loadClass('com.mojang.serialization.JsonOps')
   var McJsonArray = loadClass('com.google.gson.JsonArray')
+  var McJsonPrimitive = loadClass('com.google.gson.JsonPrimitive')
   var McDataComponents = loadClass('net.minecraft.core.component.DataComponents')
   var McLivingEntity = loadClass('net.minecraft.world.entity.LivingEntity')
   var McPlayer = loadClass('net.minecraft.world.entity.player.Player')
+  var McBuiltInRegistries = loadClass('net.minecraft.core.registries.BuiltInRegistries')
 
-  var LOOT_TABLE_READY = !!(McLootTable && McRegistryOps && McJsonOps && McJsonArray)
+  var LOOT_TABLE_READY = !!(McLootTable && McRegistryOps && McJsonOps && McJsonArray && McJsonPrimitive)
 
   if (!LOOT_TABLE_READY) {
     console.error(TAG + ' 루트 테이블을 고칠 클래스를 찾지 못했습니다 — L1(상자·낚시 루트)은 꺼지고 L2/L3(몹 장비·드롭)만 돕니다.')
@@ -108,12 +136,39 @@
   if (!McDataComponents) {
     console.error(TAG + ' DataComponents 를 찾지 못했습니다 — 인첸트 컴포넌트를 뗄 수 없습니다(이 파일은 아무것도 하지 않습니다).')
   }
+  if (!McBuiltInRegistries) {
+    warnOnce('registries', 'BuiltInRegistries 를 찾지 못했습니다 — 마법부여 책 판정을 컴포넌트(stored_enchantments)로만 합니다.')
+  }
 
   var newJsonArray = function () { return McJsonArray ? new McJsonArray() : null }
+  var newJsonString = function (s) { return McJsonPrimitive ? new McJsonPrimitive(String(s)) : null }
 
   // ═════════════════════════════════════════════════════════════
-  // 공통 — 플레이어 장비 보호 / 인첸트 떼기
+  // 공통 — 아이템 id / 플레이어 장비 보호 / 인첸트 떼기
   // ═════════════════════════════════════════════════════════════
+  // 'minecraft:diamond_chestplate' 같은 id 문자열 (실패하면 빈 문자열)
+  function itemIdOf(stack) {
+    if (!stack) return ''
+    try {
+      var item = stack.getItem()
+      var key = McBuiltInRegistries.ITEM.getKey(item)
+      return key == null ? '' : String(key)
+    } catch (e) {
+      return ''
+    }
+  }
+
+  // 마법부여 책인가 — stored_enchantments 가 있거나, 아이템 자체가 minecraft:enchanted_book
+  function isEnchantedBookStack(stack) {
+    if (!stack) return false
+    if (McDataComponents) {
+      var has = false
+      try { has = !!stack.has(McDataComponents.STORED_ENCHANTMENTS) } catch (e1) { has = false }
+      if (has) return true
+    }
+    return itemIdOf(stack) === ENCHANTED_BOOK_ID
+  }
+
   // custom_data 에 fsys_* 가 하나라도 있으면 true (절대 건드리면 안 되는 장비)
   function isProtected(stack) {
     if (!McDataComponents) return true
@@ -135,19 +190,57 @@
     }
   }
 
-  // 아이템 하나에서 인첸트를 떼면 true
+  // 아이템 하나를 살핀다. 0 = 그대로, 1 = 장비 인첸트를 뗐다, 2 = 마법부여 책을 찾았다(아직 안 건드림)
   function stripStack(stack) {
-    if (!McDataComponents || stack == null) return false
-    try { if (stack.isEmpty()) return false } catch (e0) { return false }
+    if (!McDataComponents || stack == null) return 0
+    try { if (stack.isEmpty()) return 0 } catch (e0) { return 0 }
     var enchanted = false
     try { enchanted = !!stack.isEnchanted() } catch (e1) { enchanted = false }
-    if (!enchanted) return false
-    if (isProtected(stack)) return false
+    if (enchanted) {
+      if (isProtected(stack)) return 0
+      try {
+        stack.remove(McDataComponents.ENCHANTMENTS)
+        return 1
+      } catch (e2) {
+        warnOnce('strip', '인첸트를 떼지 못했습니다: ' + shortErr(e2))
+        return 0
+      }
+    }
+    if (isEnchantedBookStack(stack)) {
+      if (isProtected(stack)) return 0
+      return 2
+    }
+    return 0
+  }
+
+  // 마법부여 책에서 마법만 뗀다 (아이템은 enchanted_book 그대로 — 몹 장비 칸처럼 교체가 어려운 자리용)
+  function stripBookInPlace(stack) {
+    if (!McDataComponents || stack == null) return false
     try {
-      stack.remove(McDataComponents.ENCHANTMENTS)
+      stack.remove(McDataComponents.STORED_ENCHANTMENTS)
       return true
-    } catch (e2) {
-      warnOnce('strip', '인첸트를 떼지 못했습니다: ' + shortErr(e2))
+    } catch (e) {
+      warnOnce('stripBook', '마법부여 책의 stored_enchantments 를 떼지 못했습니다: ' + shortErr(e))
+      return false
+    }
+  }
+
+  // 떨어진 마법부여 책을 같은 개수의 '일반 책'으로 바꾼다 (교체 실패 시 false)
+  function replaceWithPlainBook(itemEntity, stack) {
+    if (itemEntity == null || stack == null) return false
+    if (typeof Item === 'undefined' || !Item || !Item.of) return false
+    var count = 1
+    try { count = Number(stack.getCount()) } catch (eC) { count = 1 }
+    if (!(count > 0)) count = 1
+    var book = null
+    try { book = Item.of('minecraft:book') } catch (eI) { book = null }
+    if (book == null) return false
+    try { book.setCount(count) } catch (eS) {}
+    try {
+      itemEntity.setItem(book)
+      return true
+    } catch (eSet) {
+      warnOnce('setItem', '떨어진 마법부여 책을 일반 책으로 바꾸지 못했습니다: ' + shortErr(eSet))
       return false
     }
   }
@@ -189,6 +282,22 @@
     return BOOK_ITEMS[strOf(obj.get('name'))] === 1
   }
 
+  // minecraft:enchanted_book 엔트리는 이름을 minecraft:book 으로 바꾼다 (KEEP_BOOKS=false 일 때)
+  function normalizeBookEntry(obj, stats) {
+    if (KEEP_BOOKS) return
+    if (!obj.has('type') || !obj.has('name')) return
+    if (strOf(obj.get('type')) !== 'minecraft:item') return
+    if (strOf(obj.get('name')) !== ENCHANTED_BOOK_ID) return
+    var prim = newJsonString(BOOK_ID)
+    if (prim == null) return
+    try {
+      obj.add('name', prim)
+      stats.bookEntries++
+    } catch (e) {
+      warnOnce('renameBook', '마법부여 책 엔트리 이름을 바꾸지 못했습니다: ' + shortErr(e))
+    }
+  }
+
   // functions 배열 하나를 정리한다. 실제로 지운 게 있을 때만 배열을 갈아끼운다.
   function cleanFunctions(owner, isBook, stats) {
     var listEl = owner.get('functions')
@@ -209,26 +318,40 @@
       var fnName = fo.has('function') ? strOf(fo.get('function')) : ''
       var path = pathOf(fnName)
 
-      // ① 인첸트를 붙이는 함수
+      // ① 인첸트를 붙이는 함수 (책 포함 — KEEP_BOOKS=true 일 때만 책을 남긴다)
       if (BLOCKED_FUNCS[path] === 1) {
         if (isBook && KEEP_BOOKS) { kept.add(f); books++; continue }
         removed++
         continue
       }
 
-      // ② set_components 로 enchantments 를 직접 넣는 경우 (책은 그대로)
-      if (path === 'set_components' && !isBook && fo.has('components')) {
+      // ② set_components 로 인첸트를 직접 넣는 경우
+      if (path === 'set_components' && fo.has('components')) {
         var compsEl = fo.get('components')
         if (isObj(compsEl)) {
           var comps = compsEl.getAsJsonObject()
-          if (comps.has('minecraft:enchantments')) {
+          var dropped = 0
+          // 장비의 인첸트 (책에는 붙지 않는다)
+          if (!isBook && comps.has('minecraft:enchantments')) {
             try {
               comps.remove('minecraft:enchantments')
-              removed++
-              if (comps.size() === 0) continue // 넣을 게 없어진 함수는 통째로 버린다
+              dropped++
             } catch (eComp) {
-              warnOnce('components', 'set_components 정리 실패: ' + shortErr(eComp))
+              warnOnce('components', 'set_components 의 enchantments 정리 실패: ' + shortErr(eComp))
             }
+          }
+          // 마법부여 책의 마법 (책을 막을 때만)
+          if (!KEEP_BOOKS && comps.has('minecraft:stored_enchantments')) {
+            try {
+              comps.remove('minecraft:stored_enchantments')
+              dropped++
+            } catch (eComp2) {
+              warnOnce('components2', 'set_components 의 stored_enchantments 정리 실패: ' + shortErr(eComp2))
+            }
+          }
+          if (dropped > 0) {
+            removed += dropped
+            if (comps.size() === 0) continue // 넣을 게 없어진 함수는 통째로 버린다
           }
         }
       }
@@ -251,6 +374,7 @@
     if (node == null) return
     if (isObj(node)) {
       var obj = node.getAsJsonObject()
+      normalizeBookEntry(obj, stats)
       cleanFunctions(obj, isBookEntry(obj), stats)
       var keys = keysOf(obj)
       for (var i = 0; i < keys.length; i++) {
@@ -313,11 +437,11 @@
       else { logTableFail(name, 'encode', enc); return }
     } catch (eEn) { logTableFail(name, 'encode', eEn); return }
 
-    // ② 인첸트 함수 지우기 (실제로 지운 게 있을 때만 되돌린다)
-    var local = { removed: 0, books: 0 }
+    // ② 인첸트 함수·마법부여 책 정리 (실제로 바뀐 게 있을 때만 되돌린다)
+    var local = { removed: 0, books: 0, bookEntries: 0 }
     try { walkNode(json, local) } catch (eW) { logTableFail(name, 'walk', eW); return }
     STATS.books += local.books
-    if (local.removed <= 0) return
+    if (local.removed <= 0 && local.bookEntries <= 0) return
 
     // ③ JSON → 테이블
     var rebuilt = null
@@ -333,8 +457,10 @@
 
     STATS.changed++
     STATS.removed += local.removed
-    console.info(TAG + ' ' + name + ' → 인첸트 함수 ' + local.removed + '개 제거' +
-      (local.books > 0 ? ' (마법부여 책 ' + local.books + '개는 유지)' : ''))
+    STATS.bookEntries += local.bookEntries
+    console.info(TAG + ' ' + name + ' → 인첸트 ' + local.removed + '개 제거' +
+      (local.bookEntries > 0 ? ' · 마법부여책 ' + local.bookEntries + '개를 일반 책으로' : '') +
+      (local.books > 0 ? ' (책 인첸트 ' + local.books + '개는 유지)' : ''))
   }
 
   // ═════════════════════════════════════════════════════════════
@@ -353,7 +479,7 @@
       console.error(TAG + ' NativeEvents 가 없습니다 — L1(상자·낚시 루트)은 꺼집니다.')
       return
     }
-    NativeEvents.onEvent(EventClass, event => {
+    NativeEvents.onEvent(EventClass, function (event) {
       try { onLootTableLoad(event) } catch (e) {
         logTableFail('?', 'handler', e)
       }
@@ -374,7 +500,7 @@
     try { return entity instanceof cls } catch (e) { return false }
   }
 
-  EntityEvents.spawned(event => {
+  EntityEvents.spawned(function (event) {
     try {
       var ent = entityOf(event)
       if (ent == null) return
@@ -386,7 +512,13 @@
       if (slots == null) return
       var it = slots.iterator()
       while (it.hasNext()) {
-        if (stripStack(it.next())) STATS.spawnStripped++
+        var st = it.next()
+        var r = stripStack(st)
+        if (r === 1) STATS.spawnStripped++
+        else if (r === 2) {
+          // 몹 장비 칸은 새 아이템으로 갈아 끼우기 어려워서 마법만 뗀다 (일반 책으로 교체는 L3 드롭에서)
+          if (stripBookInPlace(st)) STATS.spawnBooks++
+        }
       }
     } catch (e) {
       warnOnce('spawned', '스폰 장비 정리 실패: ' + shortErr(e))
@@ -396,7 +528,7 @@
   // ═════════════════════════════════════════════════════════════
   // L3 — 몹이 떨어뜨린 아이템 (최후 안전망)
   // ═════════════════════════════════════════════════════════════
-  EntityEvents.drops(event => {
+  EntityEvents.drops(function (event) {
     try {
       var ent = entityOf(event)
       if (isType(ent, McPlayer)) return // 플레이어 사망 드롭은 절대 건드리지 않는다
@@ -411,7 +543,12 @@
         if (ie == null) continue
         var st = null
         try { st = ie.getItem() } catch (eI) { st = null }
-        if (stripStack(st)) STATS.dropStripped++
+        if (st == null) continue
+        var r = stripStack(st)
+        if (r === 1) { STATS.dropStripped++; continue }
+        if (r !== 2) continue
+        if (replaceWithPlainBook(ie, st)) STATS.dropBooks++
+        else if (stripBookInPlace(st)) STATS.dropBooksStripped++
       }
     } catch (e) {
       warnOnce('drops', '드롭 정리 실패: ' + shortErr(e))
@@ -419,34 +556,116 @@
   })
 
   // ═════════════════════════════════════════════════════════════
+  // L4 — 주민·떠돌이 상인의 마법부여 책 거래
+  //   거래 창은 이 이벤트(EntityInteract) 뒤에 열리고, 그때 쓰는 목록이 getOffers() 다.
+  //   그래서 이미 책 거래가 만들어진 기존 주민도 창을 열기 전에 정리된다.
+  // ═════════════════════════════════════════════════════════════
+  // 오퍼 목록에서 마법부여 책 결과 거래를 지운다. 지운 개수를 돌려준다.
+  function filterBookOffers(offers) {
+    if (offers == null) return 0
+    var n = 0
+    try { n = offers.size() } catch (eN) { return 0 }
+    if (!(n > 0)) return 0
+
+    var dead = []
+    for (var i = 0; i < n; i++) {
+      var offer = null
+      try { offer = offers.get(i) } catch (eG) { offer = null }
+      if (offer == null) continue
+      var res = null
+      try { res = offer.getResult() } catch (eR) { res = null }
+      if (res == null) continue
+      if (isEnchantedBookStack(res)) dead.push(offer)
+    }
+    if (dead.length === 0) return 0
+
+    var removed = 0
+    for (var j = 0; j < dead.length; j++) {
+      try {
+        // MerchantOffers extends ArrayList → remove(Object) 로 그 오퍼만 뺀다
+        if (offers.remove(dead[j])) removed++
+      } catch (eRm) {
+        warnOnce('merchantRemove', '마법부여 책 거래를 지우지 못했습니다: ' + shortErr(eRm))
+        break
+      }
+    }
+    return removed
+  }
+
+  function onEntityInteract(event) {
+    if (!BLOCK_MERCHANT_BOOKS) return
+    var target = null
+    try { target = event.getTarget() } catch (eT) { return }
+    if (target == null) return
+
+    // 상인이 아니면 getOffers 가 없어서 예외 → 그냥 지나간다 (instanceof 없이 확인)
+    var offers = null
+    try { offers = target.getOffers() } catch (eO) { return }
+    if (offers == null) return
+
+    STATS.merchantOpens++
+    var removed = filterBookOffers(offers)
+    if (removed > 0) {
+      STATS.merchantBooks += removed
+      console.info(TAG + ' 상인 거래 — 마법부여 책 ' + removed + '개 차단')
+    }
+  }
+
+  ;(function registerMerchantHook() {
+    if (!BLOCK_MERCHANT_BOOKS) return
+
+    var EventClass = null
+    try {
+      EventClass = Java.loadClass('net.neoforged.neoforge.event.entity.player.PlayerInteractEvent$EntityInteract')
+    } catch (eC) { EventClass = null }
+    if (!EventClass) {
+      console.error(TAG + ' PlayerInteractEvent$EntityInteract 를 찾지 못했습니다 — 주민 마법부여 책 거래 차단은 꺼집니다.')
+      return
+    }
+    if (typeof NativeEvents === 'undefined' || !NativeEvents || !NativeEvents.onEvent) {
+      console.error(TAG + ' NativeEvents 가 없습니다 — 주민 마법부여 책 거래 차단은 꺼집니다.')
+      return
+    }
+    NativeEvents.onEvent(EventClass, function (event) {
+      try { onEntityInteract(event) } catch (e) {
+        warnOnce('interact', '상인 거래 정리 실패: ' + shortErr(e))
+      }
+    })
+  })()
+
+  // ═════════════════════════════════════════════════════════════
   // 요약 로그 · /루트인첸
   // ═════════════════════════════════════════════════════════════
-  ServerEvents.loaded(event => {
+  ServerEvents.loaded(function (event) {
     try {
       console.info(TAG + ' 루트 정리 — 테이블 ' + STATS.tables + '개 확인 · ' + STATS.changed +
-        '개 수정 · 인첸트 함수 ' + STATS.removed + '개 제거 · 마법부여 책 유지 ' + STATS.books +
-        '개 · 실패 ' + STATS.fail + '개 · ' + STATS.ms + 'ms')
+        '개 수정 · 인첸트 함수 ' + STATS.removed + '개 제거 · 마법부여책 ' + STATS.bookEntries +
+        '개를 일반 책으로 · 책 인첸트 유지 ' + STATS.books + '개 · 실패 ' + STATS.fail + '개 · ' + STATS.ms + 'ms')
       if (STATS.tables === 0 && LOOT_TABLE_READY) {
-        console.warn(TAG + ' 루트 테이블 로드 이벤트가 아직 없었습니다. 이번 실행은 L2/L3만 적용되니, ' +
+        console.warn(TAG + ' 루트 테이블 로드 이벤트가 아직 없었습니다. 이번 실행은 L2/L3/L4만 적용되니, ' +
           '한 번 /reload 하거나 서버를 다시 켜 주세요. (그 뒤 /루트인첸 으로 확인)')
       }
     } catch (e) {}
   })
 
-  ServerEvents.commandRegistry(event => {
+  ServerEvents.commandRegistry(function (event) {
     var C = event.commands
     var root = C.literal('루트인첸')
-    root.requires(source => source.hasPermission(2))
-    root.executes(ctx => {
+    root.requires(function (source) { return source.hasPermission(2) })
+    root.executes(function (ctx) {
       var p = null
       try { p = ctx.source.player } catch (eP) { p = null }
       if (!p) return 0
       try {
-        p.tell(Text.gold('[루트인첸] 인첸트 장비 차단 현황'))
+        p.tell(Text.gold('[루트인첸] 인첸트·마법부여 책 차단 현황'))
         p.tell(Text.gray('  L1 루트 테이블 : ' + STATS.tables + '개 확인 · ' + STATS.changed +
-          '개 수정 · 인첸트 함수 ' + STATS.removed + '개 제거 · 책 유지 ' + STATS.books + '개'))
-        p.tell(Text.gray('  L2 몹 스폰 장비 : ' + STATS.spawnStripped + '개 정리'))
-        p.tell(Text.gray('  L3 몹 드롭      : ' + STATS.dropStripped + '개 정리'))
+          '개 수정 · 인첸트 ' + STATS.removed + '개 제거'))
+        p.tell(Text.gray('  L1 마법부여책 : ' + STATS.bookEntries + '개를 일반 책으로' +
+          (STATS.books > 0 ? ' (책 인첸트 유지 ' + STATS.books + '개)' : '')))
+        p.tell(Text.gray('  L2 몹 스폰 장비 : ' + STATS.spawnStripped + '개 정리 · 책 ' + STATS.spawnBooks + '개'))
+        p.tell(Text.gray('  L3 몹 드롭      : ' + STATS.dropStripped + '개 정리 · 책 ' +
+          (STATS.dropBooks + STATS.dropBooksStripped) + '개'))
+        p.tell(Text.gray('  L4 상인 거래    : ' + STATS.merchantBooks + '개 차단 (상인 ' + STATS.merchantOpens + '명 확인)'))
         p.tell(Text.gray('  L1 소요 시간 : ' + STATS.ms + 'ms'))
         p.tell(Text.gray('  실패 ' + STATS.fail + '개' +
           (STATS.failNames.length > 0 ? ' — ' + STATS.failNames.slice(0, 6).join(', ') : '')))
@@ -460,5 +679,6 @@
   })
 
   console.info(TAG + ' 준비 완료 — L1 루트 테이블(' + (LOOT_TABLE_READY ? '켜짐' : '꺼짐') +
-    ') · L2 몹 스폰 장비 · L3 몹 드롭 · 책 유지=' + KEEP_BOOKS)
+    ') · L2 몹 스폰 장비 · L3 몹 드롭 · L4 상인 거래(' + (BLOCK_MERCHANT_BOOKS ? '켜짐' : '꺼짐') +
+    ') · 책 유지=' + KEEP_BOOKS)
 })()
