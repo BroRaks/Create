@@ -13,6 +13,16 @@
 //   ⚠ 구버전은 지워 주세요: Forge_Server_v7.js · Forge_Client_v13.js
 //     (같이 있으면 이벤트가 두 번 걸리고, 구버전의 영구 무료 토글이 되살아납니다)
 //
+// ── v9-c (2026-12-15) — 강화 파괴 전원 공지 ──────────────────────
+//  형락님: "강화하다 파괴되면 채팅창에 누가 몇강시도 하다 터졌다고 공지올라오게"
+//  1) 강화 결과가 파괴(destroy)일 때만 서버 전체 채팅에 한 줄 올립니다 (announceDestroy).
+//     · 플레이어 이름 · 시도한 단계(+6 → +7) · [등급] 아이템 이름 · "산산조각 났습니다!"
+//     · 색: 머리말 빨강 · 이름 금색 · 단계 노랑 · 등급·아이템은 등급 색
+//     · 미감정(unidentified) 아이템은 등급 꼬리표를 붙이지 않습니다.
+//  2) 성공·유지·하락에서는 나가지 않습니다. 개인 결과 알림(forge:open_anvil msg)과
+//     아이템 파괴 처리는 그대로입니다.
+//  3) 보내는 경로는 MinecraftServer.tell(Component) — 실패하면 접속자에게 직접 tell.
+//
 // ── v9-b (2026-12-15) — 「분해」 제거 ──────────────────────────────
 //  형락님: "분해기능 빼버려"
 //  1) 분해 처리(runDisassemble)를 지웠습니다 — 장비가 사라지고 재료·경험치가 돌아오는
@@ -1276,6 +1286,10 @@
     }
     if (adminFree) msg += '  [관리자 무료]'
     sendForge(player, msg, { outcome: res.outcome, from: lv, to: res.level })
+    // 파괴일 때만 서버 전체 채팅 공지 (성공·유지·하락은 개인 알림만)
+    if (res.outcome === 'destroy') {
+      safe('announce_destroy', function () { announceDestroy(player, lv, state.itemId, state.grade) })
+    }
   }
 
   // 파괴된 장비를 슬롯에서 확실히 지운다
@@ -1340,6 +1354,67 @@
       try { return String(st.getHoverName().getString()) } catch (e2) {}
     }
     return String(id)
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  // 강화 파괴 전원 공지 — 파괴(destroy)에서만 나간다
+  //   형락님: "강화하다 파괴되면 채팅창에 누가 몇강시도 하다 터졌다고 공지올라오게"
+  //   성공·유지·하락에는 나가지 않는다 (개인 결과 알림만).
+  //   예) [강화 파괴] 형락 님이 +6 → +7 강화 도전 중 [레어] 다이아몬드 검이 산산조각 났습니다!
+  // ══════════════════════════════════════════════════════════════
+  // 등급 → 채팅 색 이름 (Text.<색> 으로만 쓴다 — 32비트 색을 직접 넘기지 않는다)
+  var GRADE_TEXT_COLOR = {
+    normal: 'gray', uncommon: 'green', rare: 'aqua', epic: 'light_purple',
+    unique: 'gold', legendary: 'gold', mythic: 'red', unidentified: 'gray'
+  }
+
+  function gradeTextOf(gradeId, s) {
+    var gid = S.gradeIdOf(gradeId)
+    var fn = GRADE_TEXT_COLOR[gid] || 'gray'
+    try {
+      if (Text && typeof Text[fn] === 'function') return Text[fn](String(s))
+    } catch (e) {}
+    return Text.of(String(s))
+  }
+
+  // 마지막 글자의 받침 유무로 조사를 고른다 (다이아몬드 검 → "이" / 방패 → "가")
+  //   한글이 아닌 글자로 끝나면 "이(가)" 형태로 둔다
+  function josa(word, withTail, noTail) {
+    var s = String(word === undefined || word === null ? '' : word)
+    if (!s) return withTail + '(' + noTail + ')'
+    var c = s.charCodeAt(s.length - 1)
+    if (isNaN(c) || c < 0xAC00 || c > 0xD7A3) return withTail + '(' + noTail + ')'
+    return ((c - 0xAC00) % 28) !== 0 ? withTail : noTail
+  }
+
+  function announceDestroy(player, lv, itemId, grade) {
+    var srv = serverOf(player)
+    if (!srv) return
+    var who = pkey(player)
+    var from = S.clampInt(Number(lv) || 0, 0, F.MAX_ENH)
+    var to = Math.min(F.MAX_ENH, from + 1)
+    var step = '+' + from + ' → +' + to
+    var item = itemNameOf(itemId)
+    var gid = S.gradeIdOf(grade)
+    var tag = gid === S.GRADE_UNID ? '' : ('[' + S.gradeName(gid) + '] ')
+    var tail = josa(item, '이', '가') + ' 산산조각 났습니다!'
+    var line = null
+    try {
+      line = Text.red('[강화 파괴] ')
+        .append(Text.gold(who))
+        .append(Text.gray(' 님이 '))
+        .append(Text.yellow(step))
+        .append(Text.gray(' 강화 도전 중 '))
+        .append(gradeTextOf(gid, tag + item))
+        .append(Text.red(tail))
+    } catch (eC) { line = null }
+    if (!line) line = Text.red('[강화 파괴] ' + who + ' 님이 ' + step + ' 강화 도전 중 ' + tag + item + tail)
+    try { srv.tell(line); return } catch (e1) {}
+    // MinecraftServer.tell 이 없는 환경이면 접속자에게 직접 보낸다
+    var players = onlinePlayers(srv)
+    for (var i = 0; i < players.length; i++) {
+      try { players[i].tell(line) } catch (e2) {}
+    }
   }
 
   // ══════════════════════════════════════════════════════════════
@@ -2091,6 +2166,8 @@
     setMaintenance: setMaintenance,
     blockIfMaintenance: blockIfMaintenance,
     announceMaintenance: announceMaintenance,
+    announceDestroy: announceDestroy,
+    josa: josa,
     isEmptyStack: isEmptyStack,
     itemIdOf: itemIdOf,
     itemNameOf: itemNameOf,
