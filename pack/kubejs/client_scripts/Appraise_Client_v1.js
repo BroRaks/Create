@@ -6,13 +6,17 @@
 //   kubejs/server_scripts/Forge_Server_v8.js     (강화 · 인첸트 컴포넌트)
 //   kubejs/server_scripts/Appraise_Server_v1.js  (숫돌 · /감정)
 //   kubejs/client_scripts/Appraise_Client_v1.js  ← 이 파일
-//   kubejs/assets/kubejs/textures/gui/appraise_v1/ (감정 창 텍스처 22장)
+//   kubejs/assets/kubejs/textures/gui/appraise_v1/ (감정 창 텍스처 23장)
 //
 // ── 화면 ────────────────────────────────────────────────────────
 //  왼쪽  장비 목록 (아이콘 · 이름 · 강화 · 감정 등급)
 //  가운데 감정대 — 수정구가 떠 있고, 감정하면 충전 → 폭발 → 등급 카드 공개
 //  오른쪽 등급 확률표 (노말 44.4% … 신화 0.3%) + 현재 등급
 //  아래  비용(보유/필요) · 결과 문구 · [감정하기]
+//
+//  2026-12-16 돈 표기 통일 — 오른쪽 위 보유 금액·아래 두 칩의 금괴/마력 결정 아이콘을
+//  강화 창과 같은 황동 동전(coin.png)으로 바꾸고 금액에 '원'을 붙였습니다.
+//  '감정 확률' 머리띠 오른쪽의 10,000원 표기는 지웠습니다.
 //
 // ── 채널 ────────────────────────────────────────────────────────
 //   appraise:open 수신 / appraise:refresh · appraise:do · appraise:close 송신
@@ -62,7 +66,8 @@
     rowSel: TEX_BASE + 'row_sel.png',
     btnPrimary: TEX_BASE + 'button_primary.png',
     btnGhost: TEX_BASE + 'button_ghost.png',
-    close: TEX_BASE + 'close.png'
+    close: TEX_BASE + 'close.png',
+    money: TEX_BASE + 'coin.png'
   }
   var TEX_SIZE = {
     window: [1024, 576],
@@ -88,7 +93,8 @@
     rowSel: [256, 64],
     btnPrimary: [256, 64],
     btnGhost: [256, 64],
-    close: [64, 64]
+    close: [64, 64],
+    money: [64, 64]
   }
   var texCache = {}
 
@@ -519,6 +525,14 @@
     return false
   }
 
+  // 화폐 아이콘 — 강화(Forge_Client_v15)와 같은 황동 동전 (coin.png)
+  function drawMoneyIcon(g, x, y, size) {
+    var s = Math.max(6, Math.round(size || 16))
+    if (blitTex(g, 'money', x, y, s, s)) return true
+    drawItem(g, 'minecraft:gold_ingot', x, y)
+    return false
+  }
+
   function drawItem(g, itemId, x, y) {
     var st = safeItem(itemId)
     if (!st) return
@@ -905,7 +919,7 @@
     }
     box(g, x, y, w, h, T.arcDk)
     fillRect(g, x + 1, y + 1, w - 2, 1, argb(60, 0xB98AF0))
-    if (money) drawCrystalIcon(g, x + 1, y, 16)
+    if (money) drawMoneyIcon(g, x + 1, y, 16)
     else drawItem(g, itemId, x + 1, y)
     drawStr(g, font, text, x + 18, y + 4, col || T.txt, true)
     return w
@@ -1412,7 +1426,7 @@
   function drawOdds(g, font, L, st, sel, t) {
     var r = L.right
     drawPanel(g, r)
-    var y = drawPanelHead(g, font, r, '감정 확률', st.freeMode ? '무료' : (fmtMoney(st.cost) + '원'))
+    var y = drawPanelHead(g, font, r, '감정 확률')
     var rows = S.gradeOdds()
     var availH = r.y + r.h - 5 - y
     var rowH = Math.max(9, Math.min(12, Math.floor(availH / rows.length)))
@@ -1443,12 +1457,12 @@
     var btnX = r.x + r.w - btnW - 6
     var btnY = r.y + Math.round((r.h - btnH) / 2)
 
-    // 비용 칩
+    // 비용 칩 — 둘 다 돈이므로 같은 동전 아이콘
     var c1 = fmtMoney(st.gold) + '원'
-    drawChip(g, font, r.x + 6, r.y + 5, 'minecraft:gold_ingot', c1, st.gold >= st.cost ? T.txt : T.redHi, false)
+    drawChip(g, font, r.x + 6, r.y + 5, null, c1, st.gold >= st.cost ? T.txt : T.redHi, true)
     var need = (st.freeMode ? '무료' : fmtMoney(st.cost) + '원')
     var w1 = strW(font, c1) + 21
-    drawChip(g, font, r.x + 10 + w1, r.y + 5, F.ITEM_CRYSTAL, need, st.freeMode ? T.gold : (canPay(st) ? T.txt : T.redHi), false)
+    drawChip(g, font, r.x + 10 + w1, r.y + 5, null, need, st.freeMode ? T.gold : (canPay(st) ? T.txt : T.redHi), true)
 
     // 문구
     var line1 = sel ? (itemName(sel.itemId) + (sel.enh > 0 ? ('  +' + sel.enh) : '')) : '장비를 선택하세요'
@@ -1555,9 +1569,9 @@
         var chipY = L.title.y + 4
         var closeX = L.x + L.w - 28
         var right = closeX - 5
-        var gtxt = fmtMoney(st.gold)
+        var gtxt = (Number(st.gold) < 0 ? '-' : fmtMoney(st.gold) + '원')
         var gw = strW(font, gtxt) + 21
-        drawChip(g, font, right - gw, chipY, 'minecraft:gold_ingot', gtxt, T.gold, false)
+        drawChip(g, font, right - gw, chipY, null, gtxt, T.gold, true)
         drawAdminBadge(g, font, L, st, now)
         var closeHov = hit(mx, my, closeX, chipY, 16, 16)
         drawClose(g, font, closeX, chipY, closeHov)
