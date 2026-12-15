@@ -1457,20 +1457,18 @@
     var btnX = r.x + r.w - btnW - 6
     var btnY = r.y + Math.round((r.h - btnH) / 2)
 
-    // 비용 칩 — 둘 다 돈이므로 같은 동전 아이콘
-    var c1 = fmtMoney(st.gold) + '원'
-    drawChip(g, font, r.x + 6, r.y + 5, null, c1, st.gold >= st.cost ? T.txt : T.redHi, true)
-    var need = (st.freeMode ? '무료' : fmtMoney(st.cost) + '원')
-    var w1 = strW(font, c1) + 21
-    drawChip(g, font, r.x + 10 + w1, r.y + 5, null, need, st.freeMode ? T.gold : (canPay(st) ? T.txt : T.redHi), true)
+    // 감정비 칩 하나만 — 보유 금액은 창 오른쪽 위 동전 칩에 있으므로 아래에 또 적지 않는다
+    var fee = st.freeMode ? '감정비 무료' : ('감정비 ' + fmtMoney(st.cost) + '원')
+    var top = r.y + Math.round((r.h - 38) / 2)
+    drawChip(g, font, r.x + 6, top, null, fee, st.freeMode ? T.gold : (canPay(st) ? T.txt : T.redHi), true)
 
     // 문구
     var line1 = sel ? (itemName(sel.itemId) + (sel.enh > 0 ? ('  +' + sel.enh) : '')) : '장비를 선택하세요'
     var gid = gradeOfItem(sel)
     if (sel) line1 += '  ' + (gid === S.GRADE_UNID ? '[미확인]' : ('[' + S.gradeName(gid) + ']'))
-    drawStr(g, font, fitText(font, line1, r.w - btnW - 24), r.x + 6, r.y + 22, T.txt, true)
+    drawStr(g, font, fitText(font, line1, r.w - btnW - 24), r.x + 6, top + 17, T.txt, true)
     var msg = st.msg || (st.busyT0 > 0 ? '수정구가 빛을 모으는 중…' : '장비를 고르고 [감정하기]를 누르세요')
-    drawStr(g, font, fitText(font, msg, r.w - btnW - 24), r.x + 6, r.y + 34, T.txtDim, true)
+    drawStr(g, font, fitText(font, msg, r.w - btnW - 24), r.x + 6, top + 29, T.txtDim, true)
 
     // 감정하기 버튼
     var enabled = !!sel && st.busyT0 <= 0 && canPay(st) && !sel.lock
