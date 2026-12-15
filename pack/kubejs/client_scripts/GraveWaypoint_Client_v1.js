@@ -13,6 +13,10 @@
 //   Waypoint.getPurpose().isDeath() / getX() getY() getZ()
 //   session.getWaypointSession().getDeleter()
 //     .begin() / .add(Waypoint) / .deleteCollected(session, world, allSets)
+//
+// Xaero 기본값 delete_reached_deathpoints=true면 사망 지점 4블록 안에
+// 들어가는 순간 아이콘이 자동 삭제된다. 무덤을 부술 때만 지우기로 했으므로
+// 이 옵션만 강제로 끈다 (다른 Xaero 개인 설정은 건드리지 않음).
 
 ;(() => {
   var CHANNEL = 'gravewaypoint:remove'
@@ -148,6 +152,24 @@
     var n = Number(data[key])
     return isNaN(n) ? 0 : n
   }
+
+  var tickCount = 0
+  ClientEvents.tick(event => {
+    tickCount++
+    if (tickCount % 100 !== 0) return
+    try {
+      var HudMod = Java.loadClass('xaero.common.HudMod')
+      var Options = Java.loadClass(
+        'xaero.hud.minimap.common.config.option.MinimapProfiledConfigOptions')
+      var manager = HudMod.INSTANCE.getHudConfigs().getClientConfigManager()
+      var current = manager.getEffective(Options.DELETE_REACHED_DEATHPOINTS)
+      if (current && String(current) === 'true') {
+        var Bool = Java.loadClass('java.lang.Boolean')
+        manager.getCurrentProfile().set(
+          Options.DELETE_REACHED_DEATHPOINTS, Bool.valueOf(false))
+      }
+    } catch (e) {}
+  })
 
   NetworkEvents.dataReceived(CHANNEL, event => {
     try {
