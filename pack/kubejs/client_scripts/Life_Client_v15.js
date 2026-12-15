@@ -2091,6 +2091,17 @@
       }
       y += 2 * 9 + 4
 
+      // ④-2 해금 특전 — 잠겨 있으면 흐리게, 열려 있으면 초록으로 (자세한 문구는 툴팁에)
+      var perkName = S.perkShort(selected)
+      if (perkName) {
+        var perkLv = S.perkLevel(selected)
+        var perkOn = cur.level >= perkLv
+        drawStr(g, font, '해금 특전', x, y, TH.ink, false)
+        drawRightStr(g, font, perkOn ? ('Lv.' + perkLv + ' ' + perkName) : ('Lv.' + perkLv + ' 해금'),
+          x + w - 2, y, perkOn ? TH.emeraldDk : TH.inkFaint, false)
+        y += 9
+      }
+
       drawDivider(g, x, y, w - 4)
       y += 7
 
@@ -2218,6 +2229,8 @@
         full.push({ text: '', color: TH.inkSoft })
         var accAll = wrapText(font, sk.accept, 180)
         for (var r = 0; r < accAll.length; r++) full.push({ text: accAll[r], color: TH.inkSoft })
+        var perkAll = S.perkText(selected, cur.level)
+        if (perkAll) full.push({ text: perkAll, color: cur.level >= S.perkLevel(selected) ? TH.emeraldDk : TH.inkFaint })
         drawTooltip(g, font, mx, my, sw, sh, full)
       }
     }

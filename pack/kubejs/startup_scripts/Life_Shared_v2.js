@@ -295,6 +295,42 @@
     return name + ' ' + pct + '% (다음 ' + next + '단계 ' + passiveChance(next) + '%)'
   }
 
+  // ── 해금 특전 ───────────────────────────────────────
+  // 레벨을 넘기면 열리는 '생활 특전'. 지금은 농사 Lv.10 의 우클릭 수확·자동 재식재 하나다.
+  var PERKS = {
+    farming: {
+      level: 10,
+      label: '다 자란 작물 우클릭 수확·자동 재식재',
+      short: '우클릭 수확·재식재'
+    }
+  }
+
+  function perkOf(id) {
+    var key = String(id === undefined || id === null ? '' : id)
+    return PERKS[key] || null
+  }
+
+  // 특전이 열리는 단계 (특전이 없으면 0)
+  function perkLevel(id) {
+    var p = perkOf(id)
+    return p ? p.level : 0
+  }
+
+  // 좁은 칸에 한 줄로 넣을 짧은 이름
+  function perkShort(id) {
+    var p = perkOf(id)
+    return p ? p.short : ''
+  }
+
+  // 화면에 쓸 한 줄 — 잠겼는지도 함께 알려 준다
+  function perkText(id, raw) {
+    var p = perkOf(id)
+    if (!p) return ''
+    var lv = clampLevel(raw)
+    if (lv >= p.level) return 'Lv.' + p.level + ' 해금 · ' + p.label
+    return 'Lv.' + p.level + ' 해금 예정 · ' + p.label
+  }
+
   // ── 퍼센트 / 남은 숙련치 ─────────────────────────────────
   function percentOf(id, raw, xp) {
     var v = clampLevel(raw)
@@ -548,6 +584,10 @@
     passiveChance: passiveChance,
     nextPassiveAt: nextPassiveAt,
     passiveText: passiveText,
+    perkOf: perkOf,
+    perkLevel: perkLevel,
+    perkShort: perkShort,
+    perkText: perkText,
     percentOf: percentOf,
     leftXp: leftXp,
     titleAt: titleAt,

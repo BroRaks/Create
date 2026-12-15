@@ -31,9 +31,15 @@
 //   /위치 · /위치 켜기·끄기·목록   위치 공유 (파티가 아니어도 켠 사람끼리 좌표 공유, 1초마다)
 //   /생활 진단                    잔액·장신구 슬롯 상태 확인
 //
+// v4.1 — 농사 Lv.10 특전
+//   · 다 자란 작물을 우클릭하면 거두고 그 자리에 자동으로 다시 심는다 (2-b 절)
+//   · 다시 심는 씨앗은 방금 나온 드롭에서 1개를 빼서 쓴다 → 아이템이 늘어나지 않는다
+//   · 숙련치·패시브·인정 기준은 블록을 부술 때와 똑같다 (broken 이벤트가 오지 않으므로 여기서 직접 준다)
+//
 // 적립 기준
 //   채광  광물 블록을 캘 때 (석탄 2 · 일반 3 · 다이아/에메랄드 6 · 고대 잔해 10)
 //   농사  다 자란 작물을 거둘 때 +1 (덜 자란 작물은 인정하지 않는다)
+//         Lv.10 이상이면 부수는 대신 우클릭해도 같은 숙련치가 들어간다
 //   축산  가축을 잡을 때 +3 · 양털 깎기 +2 · 우유 짜기 +1 · 번식 성공 +4
 //   낚시  물고기를 건져 올릴 때 +3
 //   요리  제작대에서 음식 아이템을 만들 때 +1
@@ -1040,6 +1046,273 @@
     farmingBonus(p, id, rw)
   }))
   var warnedCropAge = false
+
+  // ══════════════════════════════════════════════
+  // 2-b) 농사 Lv.10 — 다 자란 작물 우클릭 수확 + 자동 재식재
+  //   · 밭 한 칸씩 거둘 때 손이 덜 가게 하는 생활 특전이다 (Lv.10 승급 이후 사용 가능)
+  //
+  //   복사 버그를 만들지 않기 위한 규칙 (이 순서를 바꾸면 안 된다)
+  //     ① 드롭은 반드시 실제 루트 테이블(Block.getDrops — 손에 든 도구 포함)에서 가져온다.
+  //        가져오지 못하면(빈 목록/예외) 아무것도 하지 않는다 — 블록을 그대로 두므로 손실도 없다.
+  //     ② 다시 심는 씨앗은 '그 드롭 목록'에서 1개를 빼서 쓴다. 드롭에 씨앗이 없으면 다시 심지 않고
+  //        공기 블록으로 만든다. 드롭 1개를 재식재 1개로 바꾸는 것이라 아이템 총량이 늘 수 없다.
+  //     ③ 블록 상태를 먼저 바꾸고, 월드에서 바뀐 것을 확인한 뒤에야 남은 드롭을 떨어뜨린다.
+  //        (확인에 실패하면 드롭을 주지 않는다 — 같은 자리에서 또 거둬지는 복사가 더 위험하다)
+  //     ④ broken 이벤트는 블록을 '부술 때'만 오므로, 상태만 바꾸면 숙련치가 두 번 들어가지 않는다.
+  //        그래서 여기서 숙련치·패시브를 직접 준다.
+  //
+  //   일부러 넣지 않은 것
+  //     · 수박·호박 — '다시 심기'가 성립하지 않는다 (씨앗이 드롭에 없다)
+  //     · 달콤한 열매 덤불 — 바닐라가 이미 우클릭으로 열매만 딴다
+  //     · Farmer's Delight 토마토 — 모드가 이미 우클릭 수확을 하고, 줄기·로프 상태가 따로 있다
+  // ══════════════════════════════════════════════
+  var HARVEST_LEVEL = 10
+
+  // 우클릭 수확을 허용하는 작물 — id → 다시 심는 데 쓸 아이템
+  //   바닐라 6종 + Farmer's Delight 의 일반 age 작물(cabbages · onions · rice_panicles)
+  var HARVEST_SEED = {
+    'minecraft:wheat': 'minecraft:wheat_seeds',
+    'minecraft:carrots': 'minecraft:carrot',
+    'minecraft:potatoes': 'minecraft:potato',
+    'minecraft:beetroots': 'minecraft:beetroot_seeds',
+    'minecraft:nether_wart': 'minecraft:nether_wart',
+    'minecraft:cocoa': 'minecraft:cocoa_beans',
+    'farmersdelight:cabbages': 'farmersdelight:cabbage_seeds',
+    'farmersdelight:onions': 'farmersdelight:onion',
+    'farmersdelight:rice_panicles': 'farmersdelight:rice'
+  }
+
+  function intClass() {
+    try { return Java.loadClass('java.lang.Integer') } catch (e) { return null }
+  }
+
+  // 지금 블록 상태의 age 값과 최대값 — 블록이 스스로 가진 속성 범위를 그대로 읽는다(모드 작물 호환)
+  //   돌려주는 값: { age, max, prop, state } 또는 null
+  function ageInfoOf(state) {
+    if (!state) return null
+    var props = null
+    try { props = state.getProperties() } catch (e) { return null }
+    if (!props) return null
+    var it = null
+    try { it = props.iterator() } catch (e2) { return null }
+    if (!it) return null
+    for (var guard = 0; guard < 16; guard++) {
+      var more = false
+      try { more = it.hasNext() } catch (e3) { return null }
+      if (!more) return null
+      var prop = null
+      try { prop = it.next() } catch (e4) { return null }
+      var name = ''
+      try { name = String(prop.getName()) } catch (e5) { name = '' }
+      if (name !== 'age') continue
+      var cur = -1
+      try { cur = Math.floor(Number(state.getValue(prop))) } catch (e6) { return null }
+      var max = -1
+      try {
+        var values = prop.getPossibleValues()
+        var vit = values.iterator()
+        while (vit.hasNext()) {
+          var v = Math.floor(Number(vit.next()))
+          if (v > max) max = v
+        }
+      } catch (e7) { max = -1 }
+      if (cur < 0 || max < 0) return null
+      return { age: cur, max: max, prop: prop, state: state }
+    }
+    return null
+  }
+
+  // 지금 상태에서 age 만 0 으로 바꾼 상태 — 코코아의 facing 같은 다른 속성은 그대로 둔다
+  function zeroAgeState(info) {
+    if (!info) return null
+    var Int = intClass()
+    if (!Int) return null
+    try {
+      var st = info.state.setValue(info.prop, Int.valueOf(0))
+      if (st) return st
+    } catch (e) {}
+    return null
+  }
+
+  function airBlockState() {
+    try {
+      var B = Java.loadClass('net.minecraft.world.level.block.Blocks')
+      if (B && B.AIR) return B.AIR.defaultBlockState()
+    } catch (e) {}
+    return null
+  }
+
+  // LevelBlock 은 상태를 캐시하므로, 정말 바뀌었는지는 월드에서 다시 읽어 확인한다
+  function freshStateOf(block) {
+    try { return block.getLevel().getBlockState(block.getPos()) } catch (e) {}
+    return null
+  }
+
+  function stateIsAir(state) {
+    if (!state) return false
+    try { return Boolean(state.isAir()) } catch (e) {}
+    return false
+  }
+
+  function cropSound(block, planting) {
+    try {
+      var SE = Java.loadClass('net.minecraft.sounds.SoundEvents')
+      var SRC = Java.loadClass('net.minecraft.sounds.SoundSource')
+      var ev = planting ? SE.ITEM_CROP_PLANT : SE.BLOCK_CROP_BREAK
+      if (!ev) return false
+      block.getLevel().playSound(null, block.getPos(), ev, SRC.BLOCKS,
+        planting ? 0.7 : 0.8, planting ? 1.1 : 0.9)
+      return true
+    } catch (e) {}
+    return false
+  }
+
+  function cropParticles(block) {
+    try {
+      var PT = Java.loadClass('net.minecraft.core.particles.ParticleTypes')
+      var lv = block.getLevel()
+      var x = Number(block.getX()) + 0.5
+      var y = Number(block.getY()) + 0.4
+      var z = Number(block.getZ()) + 0.5
+      lv.sendParticles(PT.HAPPY_VILLAGER, x, y, z, 4, 0.25, 0.25, 0.25, 0.0)
+      return true
+    } catch (e) {}
+    return false
+  }
+
+  // 우클릭 이벤트를 '처리됨'으로 닫는다 — 이 KubeJS 는 돌려준 결과(EventResult)로 반영한다
+  function stopInteraction(event) {
+    var r = null
+    try { r = event.cancel() } catch (e0) { r = null }
+    if (!r) {
+      try { r = event.success() } catch (e1) { r = null }
+    }
+    if (!r) {
+      try { event.canceled = true } catch (e2) {}
+    }
+    return r
+  }
+
+  // 다 자란 작물이면 거두고 다시 심는다. 성공하면 { replant, dropped } 를 돌려준다.
+  function harvestRipeCrop(p, block, id, heldItem) {
+    var state = cropStateOf(block)
+    var info = ageInfoOf(state)
+    if (!info) return null
+    if (info.age < info.max) return null   // 아직 덜 자랐다 — 바닐라에게 맡긴다
+
+    var list = null
+    try { list = block.getDrops(p, heldItem || emptyStack()) } catch (e) { list = null }
+    if (!list) return null
+    var n = 0
+    try { n = Math.floor(Number(list.size())) } catch (e2) { n = 0 }
+    if (n < 1) return null   // 드롭을 못 구하면 아무것도 건드리지 않는다
+
+    var seedId = HARVEST_SEED[id] || ''
+    var seedIdx = -1
+    var total = 0
+    var i
+    for (i = 0; i < n; i++) {
+      var st = null
+      try { st = list.get(i) } catch (e3) { st = null }
+      if (stackEmpty(st)) continue
+      var c = stackCount(st)
+      if (c < 1) continue
+      total = total + c
+      if (seedIdx < 0 && seedId && stackId(st) === seedId) seedIdx = i
+    }
+    if (total < 1) return null
+
+    var replant = seedIdx >= 0
+    var target = replant ? zeroAgeState(info) : null
+    if (!target) {
+      replant = false
+      target = airBlockState()
+    }
+    if (!target) return null
+
+    // ③ 블록 상태 먼저 바꾸고 확인한다 (확인 실패 = 드롭 없음 → 복사 없음)
+    try {
+      block.setBlockState(target, 3)
+    } catch (e4) {
+      console.warn('[Life] 작물 블록 상태를 바꾸지 못했습니다: ' + e4)
+      return null
+    }
+    var after = freshStateOf(block)
+    if (replant) {
+      var afterInfo = ageInfoOf(after)
+      if (!afterInfo || afterInfo.age > 0) {
+        console.warn('[Life] 자동 재식재 확인 실패 — 드롭을 주지 않습니다.')
+        return null
+      }
+    } else if (!stateIsAir(after)) {
+      console.warn('[Life] 작물 블록 제거 확인 실패 — 드롭을 주지 않습니다.')
+      return null
+    }
+
+    // ② 다시 심는 씨앗 1개는 드롭에서 덜어 쓴다
+    if (replant && seedIdx >= 0) {
+      var seedStack = null
+      try { seedStack = list.get(seedIdx) } catch (e5) { seedStack = null }
+      if (seedStack) {
+        try {
+          if (stackCount(seedStack) > 1) seedStack.shrink(1)
+          else seedStack.setCount(0)
+        } catch (e6) {}
+      }
+    }
+
+    // 남은 드롭을 그 자리에 떨어뜨린다
+    var dropped = 0
+    for (i = 0; i < n; i++) {
+      var ds = null
+      try { ds = list.get(i) } catch (e7) { ds = null }
+      if (stackEmpty(ds)) continue
+      var dc = stackCount(ds)
+      if (dc < 1) continue
+      try {
+        block.popItem(ds)
+        dropped = dropped + dc
+      } catch (e8) {}
+    }
+    return { replant: replant, dropped: dropped }
+  }
+
+  BlockEvents.rightClicked(event => safe('farming_harvest', () => {
+    var p = null
+    try { p = event.player } catch (e0) { p = null }
+    if (!p) return null
+    // 양손에 대해 이벤트가 따로 오므로 주손(MAIN_HAND)만 처리한다
+    var hand = ''
+    try { hand = String(event.hand) } catch (e1) { hand = '' }
+    if (hand.indexOf('OFF') >= 0) return null
+    var block = null
+    try { block = event.block } catch (e2) { block = null }
+    if (!block) return null
+    var id = ''
+    try { id = String(block.id) } catch (e3) { id = '' }
+    if (!HARVEST_SEED[id]) return null
+
+    var cur = null
+    try { cur = loadSkills(p).farming } catch (e4) { cur = null }
+    var lv = cur ? S.clampLevel(cur.level) : 1
+    if (lv < HARVEST_LEVEL) return null
+
+    var held = null
+    try { held = event.item } catch (e5) { held = null }
+    if (!held) held = emptyStack()
+
+    var res = harvestRipeCrop(p, block, id, held)
+    if (!res) return null
+
+    // ④ 블록을 부순 것이 아니므로 broken 이벤트가 오지 않는다 — 여기서 숙련치·패시브를 준다
+    var r = addXp(p, 'farming', 1)
+    farmingBonus(p, id, r)
+
+    if (!cropSound(block, false)) playSound(p, 'minecraft:block.crop.break', 0.8, 0.9)
+    if (res.replant && !cropSound(block, true)) playSound(p, 'minecraft:item.crop.plant', 0.7, 1.1)
+    cropParticles(block)
+    return stopInteraction(event)
+  }))
 
   // ══════════════════════════════════════════════
   // 3) 축산 — 잡기 / 털 깎기 / 우유 / 번식
