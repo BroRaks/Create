@@ -1,6 +1,15 @@
 // kubejs/server_scripts/Shop_Server_v12.js
 // 이전 Shop_Server_v11.js 는 지우고 넣어 주세요. (Shop_Shared_v2.js / Shop_Client_v21.js 와 함께 사용)
 //
+// ── v13 (2026-12-15) — 상점 장비 구매가 상향 + /상점 내보내기 ─────────────
+//   형락님: "아니 상점가를 올리자" (일반 철·다이아 장비의 수리비가 새 장비 값보다 비싸던 문제)
+//   1) 장비 34종(갑옷·도구·방패·거북 등딱지·겉날개) 구매가를 완전 수리비(REPAIR.FULL) × 2.5 이상으로 올렸습니다.
+//      · 이미 상점에 들어간 월드에도 적용됩니다 — shop_catalog_ver 14 이관에서 '이전 카탈로그 값 그대로'인
+//        품목만 올리고, 관리자가 화면에서 직접 고친 가격은 건드리지 않습니다(EQUIP_REPRICE_PREV).
+//      · 매입가(sell)는 그대로 — 재료로 만들어 되파는 이득이 새로 생기지 않습니다.
+//   2) OP 명령 /상점 내보내기 — 지금 상점 목록 전체를 kubejs/exported/shop_catalog_export.json 으로
+//      내보냅니다. 게임 안에서 고친 가격을 GitHub 에 올려 공유할 때 씁니다(칸 구성은 [백업] 파일과 같음).
+//
 // ── v12 (2026-12-13) — 경제 장기 컨텐츠 ─────────────────────────────
 //  1) 기본/보충 카탈로그 290종 (CATALOG_TABLE)
 //       · 원재료(작물·축산·낚시·광물·원목)는 싸게 매입 — 갓 시작해도 몇 백 원씩 쌓인다
@@ -119,6 +128,7 @@
   var CONFIG = {
     OP_LEVEL: 2,
     BACKUP_PATH: 'config/kubejs_shop_backup.json',
+    EXPORT_PATH: 'kubejs/exported/shop_catalog_export.json',
     DYNAMIC_MIN_PCT: 50,
     DYNAMIC_MAX_PCT: 200
   }
@@ -244,8 +254,11 @@
   //   이 표는 '없는 품목만' 채운다. 이미 상점에 있는 itemId 는 손대지 않는다.
   //   13 (2026-12-14) — 잘못된 아이템 ID 수정분(scute→turtle_scute, raw_cod→cod 등)이 기존 월드에도
   //     실제로 보충되도록 버전을 올린다. 저장된 버전이 13 미만이면 한 번 더 빈 품목만 채운다.
+  //   14 (2026-12-15) — 장비 34종 구매가 상향(수리비 < 새 장비 값). 이미 상점에 들어간 장비는
+  //     '이전 카탈로그 값 그대로'일 때만 새 값으로 올린다(EQUIP_REPRICE_PREV).
+  //     관리자가 상점 화면에서 직접 고친 값은 건드리지 않는다.
   // ══════════════════════════════════════════════════════════════
-  var CATALOG_VERSION = 13
+  var CATALOG_VERSION = 14
   var CATALOG_KEY = 'shop_catalog_ver'
 
   var CATALOG_TABLE = [
@@ -505,40 +518,49 @@
     ['create:copper_backtank', 2, 1500, 3750, 'etc', 'rare'],
     ['create:blaze_cake', 4, 400, 1000, 'food', 'rare'],
     // ── 장비 (갑옷 · 도구) (34종) ──
-    ['minecraft:leather_helmet', 1, 70, 800, 'armor', 'common'],
-    ['minecraft:leather_chestplate', 1, 110, 1500, 'armor', 'common'],
-    ['minecraft:leather_leggings', 1, 95, 1200, 'armor', 'common'],
-    ['minecraft:leather_boots', 1, 55, 900, 'armor', 'common'],
-    ['minecraft:chainmail_helmet', 1, 180, 3000, 'armor', 'uncommon'],
-    ['minecraft:chainmail_chestplate', 1, 380, 6000, 'armor', 'uncommon'],
-    ['minecraft:chainmail_leggings', 1, 340, 5000, 'armor', 'uncommon'],
-    ['minecraft:chainmail_boots', 1, 190, 4000, 'armor', 'uncommon'],
-    ['minecraft:iron_helmet', 1, 230, 3500, 'armor', 'uncommon'],
-    ['minecraft:iron_chestplate', 1, 380, 6000, 'armor', 'uncommon'],
-    ['minecraft:iron_leggings', 1, 340, 5000, 'armor', 'uncommon'],
-    ['minecraft:iron_boots', 1, 190, 4000, 'armor', 'uncommon'],
-    ['minecraft:golden_helmet', 1, 110, 6000, 'armor', 'uncommon'],
-    ['minecraft:golden_chestplate', 1, 180, 10000, 'armor', 'uncommon'],
-    ['minecraft:golden_leggings', 1, 160, 8500, 'armor', 'uncommon'],
-    ['minecraft:golden_boots', 1, 110, 6000, 'armor', 'uncommon'],
-    ['minecraft:diamond_helmet', 1, 700, 35000, 'armor', 'rare'],
-    ['minecraft:diamond_chestplate', 1, 1100, 65000, 'armor', 'rare'],
-    ['minecraft:diamond_leggings', 1, 1000, 55000, 'armor', 'rare'],
-    ['minecraft:diamond_boots', 1, 600, 40000, 'armor', 'rare'],
+    //   v13 (2026-12-15) — 형락님 "아니 상점가를 올리자"
+    //     모루 수리비(Forge_Shared_v5 REPAIR.FULL — 내구도 0% 기준)가 새 장비 값보다 비싸져서
+    //     '고쳐 쓰는 것보다 새로 사는 게 싼' 품목이 생겼습니다. 수리비는 그대로 두고 상점 구매가를 올립니다.
+    //     · 규칙: 구매가 >= 그 장비의 완전 수리비 × 2.5 (최저 시세 50% 에서도 수리비의 1.25배)
+    //       - 가죽·사슬(수리 3,000) 7,500 ~ 15,000 / 철(도구 3,000 · 검 3,200 · 갑옷 4,500) 7,500 · 8,000 · 12,000~22,000
+    //       - 금(갑옷 5,000) 13,000 ~ 24,000 / 다이아(도구·검 5,000 · 갑옷 18,000) 12,500 · 45,000~72,000
+    //       - 네더라이트(갑옷 100,000) 250,000~450,000 — 기존 값이 이미 기준 이상이라 깎지 않고 유지
+    //       - 방패(수리 1,500) 3,800 · 거북 등딱지(5,000) 12,500 · 겉날개(180,000) 800,000 유지
+    //     · 매입가(sell)는 손대지 않았습니다 — 재료로 만들어 되파는 이득이 새로 생기지 않게.
+    ['minecraft:leather_helmet', 1, 70, 7500, 'armor', 'common'],
+    ['minecraft:leather_chestplate', 1, 110, 12000, 'armor', 'common'],
+    ['minecraft:leather_leggings', 1, 95, 10000, 'armor', 'common'],
+    ['minecraft:leather_boots', 1, 55, 7500, 'armor', 'common'],
+    ['minecraft:chainmail_helmet', 1, 180, 9000, 'armor', 'uncommon'],
+    ['minecraft:chainmail_chestplate', 1, 380, 15000, 'armor', 'uncommon'],
+    ['minecraft:chainmail_leggings', 1, 340, 12500, 'armor', 'uncommon'],
+    ['minecraft:chainmail_boots', 1, 190, 9000, 'armor', 'uncommon'],
+    ['minecraft:iron_helmet', 1, 230, 12000, 'armor', 'uncommon'],
+    ['minecraft:iron_chestplate', 1, 380, 22000, 'armor', 'uncommon'],
+    ['minecraft:iron_leggings', 1, 340, 18000, 'armor', 'uncommon'],
+    ['minecraft:iron_boots', 1, 190, 12000, 'armor', 'uncommon'],
+    ['minecraft:golden_helmet', 1, 110, 13000, 'armor', 'uncommon'],
+    ['minecraft:golden_chestplate', 1, 180, 24000, 'armor', 'uncommon'],
+    ['minecraft:golden_leggings', 1, 160, 20000, 'armor', 'uncommon'],
+    ['minecraft:golden_boots', 1, 110, 13000, 'armor', 'uncommon'],
+    ['minecraft:diamond_helmet', 1, 700, 45000, 'armor', 'rare'],
+    ['minecraft:diamond_chestplate', 1, 1100, 72000, 'armor', 'rare'],
+    ['minecraft:diamond_leggings', 1, 1000, 62000, 'armor', 'rare'],
+    ['minecraft:diamond_boots', 1, 600, 45000, 'armor', 'rare'],
     ['minecraft:netherite_helmet', 1, 3500, 250000, 'armor', 'epic'],
     ['minecraft:netherite_chestplate', 1, 5500, 450000, 'armor', 'epic'],
     ['minecraft:netherite_leggings', 1, 5000, 400000, 'armor', 'epic'],
     ['minecraft:netherite_boots', 1, 3000, 320000, 'armor', 'epic'],
-    ['minecraft:shield', 1, 70, 220, 'armor', 'common'],
-    ['minecraft:turtle_helmet', 1, 400, 1200, 'armor', 'uncommon'],
+    ['minecraft:shield', 1, 70, 3800, 'armor', 'common'],
+    ['minecraft:turtle_helmet', 1, 400, 12500, 'armor', 'uncommon'],
     ['minecraft:elytra', 1, 150000, 800000, 'armor', 'epic'],
-    ['minecraft:iron_pickaxe', 1, 120, 400, 'tool', 'common'],
-    ['minecraft:iron_axe', 1, 120, 400, 'tool', 'common'],
-    ['minecraft:iron_shovel', 1, 45, 150, 'tool', 'common'],
-    ['minecraft:iron_hoe', 1, 90, 300, 'tool', 'common'],
-    ['minecraft:iron_sword', 1, 90, 380, 'weapon', 'common'],
-    ['minecraft:diamond_pickaxe', 1, 700, 2400, 'tool', 'rare'],
-    ['minecraft:diamond_sword', 1, 500, 1800, 'weapon', 'rare'],
+    ['minecraft:iron_pickaxe', 1, 120, 7500, 'tool', 'common'],
+    ['minecraft:iron_axe', 1, 120, 7500, 'tool', 'common'],
+    ['minecraft:iron_shovel', 1, 45, 7500, 'tool', 'common'],
+    ['minecraft:iron_hoe', 1, 90, 7500, 'tool', 'common'],
+    ['minecraft:iron_sword', 1, 90, 8000, 'weapon', 'common'],
+    ['minecraft:diamond_pickaxe', 1, 700, 12500, 'tool', 'rare'],
+    ['minecraft:diamond_sword', 1, 500, 12500, 'weapon', 'rare'],
     // ── 고액 투자처 — 강화 재료 (5종) ──
     ['kubejs:enhance_stone', 1, 0, 5000, 'etc', 'uncommon'],
     ['kubejs:magic_crystal', 1, 0, 15000, 'etc', 'rare'],
@@ -612,6 +634,46 @@
     return false
   }
 
+  // v14 — 장비 재가격 이관용 '이전 카탈로그 값' 표 [매입가(sell), 판매가(buy)] (개당)
+  //   저장된 장비 값이 정확히 이 값 그대로일 때만 새 카탈로그 값으로 올린다.
+  //   (관리자가 상점 화면에서 직접 고친 장비 가격은 그대로 둔다)
+  var EQUIP_REPRICE_PREV = {
+    'minecraft:leather_helmet': [70, 800],
+    'minecraft:leather_chestplate': [110, 1500],
+    'minecraft:leather_leggings': [95, 1200],
+    'minecraft:leather_boots': [55, 900],
+    'minecraft:chainmail_helmet': [180, 3000],
+    'minecraft:chainmail_chestplate': [380, 6000],
+    'minecraft:chainmail_leggings': [340, 5000],
+    'minecraft:chainmail_boots': [190, 4000],
+    'minecraft:iron_helmet': [230, 3500],
+    'minecraft:iron_chestplate': [380, 6000],
+    'minecraft:iron_leggings': [340, 5000],
+    'minecraft:iron_boots': [190, 4000],
+    'minecraft:golden_helmet': [110, 6000],
+    'minecraft:golden_chestplate': [180, 10000],
+    'minecraft:golden_leggings': [160, 8500],
+    'minecraft:golden_boots': [110, 6000],
+    'minecraft:diamond_helmet': [700, 35000],
+    'minecraft:diamond_chestplate': [1100, 65000],
+    'minecraft:diamond_leggings': [1000, 55000],
+    'minecraft:diamond_boots': [600, 40000],
+    'minecraft:netherite_helmet': [3500, 250000],
+    'minecraft:netherite_chestplate': [5500, 450000],
+    'minecraft:netherite_leggings': [5000, 400000],
+    'minecraft:netherite_boots': [3000, 320000],
+    'minecraft:shield': [70, 220],
+    'minecraft:turtle_helmet': [400, 1200],
+    'minecraft:elytra': [150000, 800000],
+    'minecraft:iron_pickaxe': [120, 400],
+    'minecraft:iron_axe': [120, 400],
+    'minecraft:iron_shovel': [45, 150],
+    'minecraft:iron_hoe': [90, 300],
+    'minecraft:iron_sword': [90, 380],
+    'minecraft:diamond_pickaxe': [700, 2400],
+    'minecraft:diamond_sword': [500, 1800]
+  }
+
   // v12 이관 — 없는 품목 추가 + 손대지 않은 기본 씨앗 가격만 새 밸런스로.
   //   한 번만 실행한다(shop_catalog_ver). 바뀐 게 있으면 true.
   function ensureCatalog(server) {
@@ -644,6 +706,30 @@
       added.push(itemId)
     }
 
+    // v14 장비 재가격을 먼저 하고, 그다음에 v11 씨앗 가격 갱신을 본다
+    //   (철 곡괭이·철 검처럼 v11 기본 씨앗인 장비가 '관리자 수정'으로 잘못 기록되지 않게)
+    // v14: 장비 구매가 상향 — 저장된 값이 '이전 카탈로그 값 그대로'인 품목만 새 값으로 올린다.
+    //   (관리자가 직접 고친 가격은 그대로 두고, 어떤 경우에도 값을 내리지는 않는다)
+    var equipUp = []
+    var equipKept = []
+    for (var e = 0; e < shop.length; e++) {
+      var eq = shop[e]
+      var prev = EQUIP_REPRICE_PREV[String(eq.itemId)]
+      if (!prev) continue
+      if (Math.floor(Number(eq.sellPrice) || 0) !== prev[0] || Math.floor(Number(eq.buyPrice) || 0) !== prev[1]) {
+        // v11 기본 씨앗(철 곡괭이·철 검)은 아래 씨앗 갱신이 처리하므로 '관리자 수정'으로 기록하지 않는다
+        if (!isUntouchedSeed(eq)) equipKept.push(String(eq.itemId) + ' ' + eq.buyPrice)
+        continue
+      }
+      var erow = catalogRowOf(eq.itemId)
+      if (!erow) continue
+      var ecount = Math.max(1, Math.floor(Number(eq.count) || 1))
+      var ebuy = Math.max(0, Math.floor(Number(erow[3]) || 0)) * ecount
+      if (ebuy <= Math.floor(Number(eq.buyPrice) || 0)) continue
+      equipUp.push(String(eq.itemId) + ' ' + eq.buyPrice + ' → ' + ebuy)
+      eq.buyPrice = ebuy
+    }
+
     var refreshed = []
     for (var j = 0; j < shop.length; j++) {
       var cur = shop[j]
@@ -663,9 +749,11 @@
     saveShop(server, shop)
     root.putInt(CATALOG_KEY, CATALOG_VERSION)
     console.info('[Shop] v12 카탈로그 이관 완료 — 상품 ' + shop.length + '종 / 신규 ' + added.length +
-      '종 / 기본 가격 갱신 ' + refreshed.length + '종' +
+      '종 / 기본 가격 갱신 ' + refreshed.length + '종 / 장비 가격 상향 ' + equipUp.length + '종' +
       (missing.length > 0 ? (' / 이 팩에 없어 건너뜀: ' + missing.join(', ')) : ''))
     if (refreshed.length > 0) console.info('[Shop] 기본 가격 갱신 → ' + refreshed.join(' | '))
+    if (equipUp.length > 0) console.info('[Shop] 장비 구매가 상향 → ' + equipUp.join(' | '))
+    if (equipKept.length > 0) console.info('[Shop] 장비 가격은 관리자 수정본이라 그대로 둠 → ' + equipKept.join(' | '))
     return true
   }
 
@@ -2004,6 +2092,64 @@
     return '{\n  \"version\": 1,\n  \"savedAt\": ' + jsonQuote(nowStamp()) + ',\n  \"items\": [\n' + rows.join(',\n') + (rows.length > 0 ? '\n' : '') + '  ]\n}\n'
   }
 
+  // ── v13: 상점 카탈로그 내보내기 (OP) ─────────────────────
+  //   지금 서버 persistentData 에 들어 있는 상점 목록을 그대로 JSON 한 장으로 떨군다.
+  //   게임 안에서 고친 가격을 GitHub(kubejs/exported/shop_catalog_export.json)에 올려 공유하는 용도.
+  //   칸 구성은 "상점 백업" 파일과 같아서, 이 파일을 config/kubejs_shop_backup.json 으로 복사하면
+  //   [백업 복원]으로 그대로 되살릴 수도 있다 (unitBuy / unitSell / name 은 참고용).
+  // 내보내기 파일의 시간은 연도까지 적는다 (GitHub 에 올리면 언제 값인지 보이게)
+  function exportStamp() {
+    try {
+      var d = new Date()
+      return String(d.getFullYear()) + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()) + ' ' +
+        pad2(d.getHours()) + ':' + pad2(d.getMinutes()) + ':' + pad2(d.getSeconds())
+    } catch (e) {
+      return nowStamp()
+    }
+  }
+
+  function exportNameOf(entry) {
+    var name = ''
+    try {
+      var comps = String(entry.componentsStr === undefined || entry.componentsStr === null ? '' : entry.componentsStr)
+      var st = makeStack(String(entry.itemId), 1, comps)
+      if (st && !st.isEmpty()) name = flattenStr(st.getHoverName().getString())
+    } catch (e) { name = '' }
+    if (!name) name = String(entry.itemId)
+    return name
+  }
+
+  function buildExportJson(list) {
+    var rows = []
+    for (var i = 0; i < list.length; i++) {
+      var s = list[i]
+      var n = Math.max(1, Math.floor(Number(s.count) || 1))
+      var buy = Math.max(0, Math.floor(Number(s.buyPrice) || 0))
+      var sell = Math.max(0, Math.floor(Number(s.sellPrice) || 0))
+      var fields = []
+      fields.push('\"id\":' + jsonQuote(String(s.id)))
+      fields.push('\"itemId\":' + jsonQuote(String(s.itemId)))
+      fields.push('\"name\":' + jsonQuote(exportNameOf(s)))
+      fields.push('\"count\":' + jsonInt(n))
+      fields.push('\"buyPrice\":' + jsonInt(buy))
+      fields.push('\"sellPrice\":' + jsonInt(sell))
+      fields.push('\"unitBuy\":' + jsonInt(Math.round(buy / n)))
+      fields.push('\"unitSell\":' + jsonInt(Math.round(sell / n)))
+      fields.push('\"category\":' + jsonQuote(String(s.category || SHARED.classifyItemId(String(s.itemId)))))
+      fields.push('\"rarity\":' + jsonQuote(String(s.rarity || 'common')))
+      fields.push('\"stock\":' + jsonInt(normalizeStock(s.stock)))
+      fields.push('\"components\":' + jsonQuote(normalizeComps(s.componentsStr)))
+      fields.push('\"dynamic\":' + jsonInt(normalizeDynamic(s.dynamic)))
+      fields.push('\"priceRate\":' + jsonInt(clampRate(s.priceRate)))
+      fields.push('\"badge\":' + jsonQuote(normalizeBadge(s.badge)))
+      rows.push('    {' + fields.join(', ') + '}')
+    }
+    return '{\n  \"version\": 2,\n  \"kind\": \"shop_catalog_export\",\n  \"exportedAt\": ' + jsonQuote(exportStamp()) +
+      ',\n  \"catalogVersion\": ' + jsonInt(CATALOG_VERSION) +
+      ',\n  \"count\": ' + jsonInt(list.length) +
+      ',\n  \"items\": [\n' + rows.join(',\n') + (rows.length > 0 ? '\n' : '') + '  ]\n}\n'
+  }
+
   // 아주 작은 JSON 파서 (quickjs/Rhino 어디서나 동작). 문자열·숫자·배열·객체만 다룬다.
   var JSON_TEXT = ''
   var JSON_POS = 0
@@ -2439,6 +2585,29 @@
             var lines = njDiagnose(p)
             for (var i = 0; i < lines.length; i++) njTell(p, lines[i])
             try { console.info('[Shop] 진단: ' + lines.join(' | ')) } catch (e) {}
+            return 1
+          })
+        )
+        .then(Commands.literal('내보내기')
+          .executes(ctx => {
+            var p = ctx.source.player
+            if (!p) return 0
+            if (!isOp(p)) {
+              njTell(p, '관리자(OP) 전용 명령입니다.')
+              return 0
+            }
+            var server = ctx.source.server
+            // 지금 저장된 상점 그대로(이관·보충 포함)를 내보낸다
+            var shop = loadShop(server)
+            var text = buildExportJson(shop)
+            if (!writeTextFile(CONFIG.EXPORT_PATH, text)) {
+              njTell(p, '[상점] 내보내기 실패 — 파일을 쓰지 못했습니다. (' + CONFIG.EXPORT_PATH + ')')
+              try { console.error('[Shop] 카탈로그 내보내기 실패 → ' + CONFIG.EXPORT_PATH) } catch (e0) {}
+              return 0
+            }
+            njTell(p, '[상점] 상점 ' + shop.length + '개 품목을 내보냈습니다.')
+            njTell(p, '[상점] 파일: ' + CONFIG.EXPORT_PATH + ' (게임 폴더 기준)')
+            try { console.info('[Shop] 카탈로그 내보내기 ' + shop.length + '개 → ' + CONFIG.EXPORT_PATH + ' by ' + playerName(p)) } catch (e1) {}
             return 1
           })
         )
