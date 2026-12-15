@@ -1,0 +1,258 @@
+// kubejs/client_scripts/VoiceActivation_Client_v1.js
+// v1 (2026-12-16) — 형락님: "근거리 음성채팅 눌러서 말하기 되어있는거 음성감지로 바꿔줘"
+//
+// 무엇을 하나
+//   · PlasmoVoice(plasmovoice-neoforge-1.21.1-2.1.17) 의 근거리 음성채팅 활성화 방식
+//     (ClientActivation.Type: PUSH_TO_TALK / VOICE / INHERIT) 은 '서버 활성화(activation)별'로
+//     config/plasmovoice/client.toml 에 저장된다.
+//   · 모드가 코드에 박아 둔 기본값이 PUSH_TO_TALK 라서, 새로 설치하면 전부 '눌러서 말하기' 로 시작한다.
+//     (ConfigClientActivation 의 configType 기본값 = PUSH_TO_TALK)
+//   · 그래서 클라이언트가 켜져 있는 동안, 아직 '눌러서 말하기' 인 근거리 활성화를 '음성 감지(VOICE)' 로
+//     바꾸고 client.toml 에 저장한다. 다음부터는 파일에 VOICE 로 남아 있어 그대로 유지된다.
+//
+// 왜 config 파일을 팩에 넣지 않고 스크립트로 하나
+//   · client.toml 은 유저 개인 설정(마이크 장치·볼륨·단축키)이 같이 들어 있는 파일이라,
+//     팩에 넣어 배포하면 유저 설정을 통째로 갈아엎게 된다.
+//     (pack-builder 의 preserve 목록도 options.txt 처럼 이 파일을 건드리지 않게 되어 있다)
+//   · 그래서 파일은 유저 것을 그대로 두고, 실행 중인 값만 바꿔서 저장한다.
+//     눌러서 말하기 키를 바꾸는 VoiceMute_Client_v1.js 와 같은 방식이다.
+//
+// 왜 '한 번만' 바꾸나 — 유저가 직접 고른 값은 덮어쓰지 않는다
+//   · 게임 안 설정(음성 설정 → 활성화)에서 유저가 다시 '눌러서 말하기' 로 되돌릴 수 있다.
+//     그걸 켤 때마다 되돌리면 스크립트가 유저 선택을 무시하는 셈이다.
+//   · 그래서 '이미 처리한 활성화'의 UUID 를 config/plasmovoice/.raks-voice-activation.txt 에 적어 두고,
+//     거기에 없는 활성화만 본다. 한 번 처리한 활성화는 그 뒤로 절대 건드리지 않는다.
+//   · 패처는 이 파일을 모르므로(manifest 에 없는 파일) 패치·업데이트로 지워지지 않는다.
+//
+// 참고
+//   · 마이크 음소거 키 M → N 은 VoiceMute_Client_v1.js 가 계속 맡는다. 이 파일은 단축키를 건드리지 않는다.
+//   · 근거리(proximity) 활성화만 대상으로 한다. 모드는 근거리 활성화에 INHERIT 를 허용하지 않는다.
+//   · 바꾼 뒤에는 게임 안 '음성 설정 → 활성화' 탭에서 '음성 감지' 로 보인다.
+//     마이크가 작게 잡히면 그 화면의 임계값(activation threshold, 기본 -30dB)을 내리면 된다.
+
+(function () {
+  var MARKER_NAME = '.raks-voice-activation.txt'
+  var TYPE_PUSH_TO_TALK = 'PUSH_TO_TALK'
+  var TYPE_VOICE = 'VOICE'
+
+  var ModClient = null
+  try {
+    ModClient = Java.loadClass('su.plo.voice.client.ModVoiceClient')
+  } catch (e) {
+    console.warn('[VoiceActivation] PlasmoVoice 클래스를 찾지 못했습니다: ' + e)
+    return
+  }
+
+  var TypeCls = null
+  try {
+    TypeCls = Java.loadClass('su.plo.voice.api.client.audio.capture.ClientActivation$Type')
+  } catch (e2) {
+    console.warn('[VoiceActivation] ClientActivation$Type 을 찾지 못했습니다: ' + e2)
+    return
+  }
+
+  // 기록 파일용 API — 막혀 있으면 '기록 없이' 동작한다(그래도 활성화 방식은 바꾼다)
+  var File = null
+  var FileReader = null
+  var BufferedReader = null
+  var Files = null
+  try {
+    File = Java.loadClass('java.io.File')
+    FileReader = Java.loadClass('java.io.FileReader')
+    BufferedReader = Java.loadClass('java.io.BufferedReader')
+    Files = Java.loadClass('java.nio.file.Files')
+  } catch (e3) {
+    File = null
+    FileReader = null
+    BufferedReader = null
+    Files = null
+    console.warn('[VoiceActivation] 파일 API 를 쓸 수 없습니다(기록 없이 동작): ' + e3)
+  }
+
+  var known = null // { '활성화 UUID': true } — 이미 처리한 활성화
+  var ticks = 0
+  var passedOnce = false
+  var waitWarned = false
+  var errorWarned = false
+
+  function markerFile(inst) {
+    if (File == null) return null
+    var folder = null
+    try {
+      folder = inst.getConfigFolder()
+    } catch (e) {
+      return null
+    }
+    if (folder == null) return null
+    return new File(folder, MARKER_NAME)
+  }
+
+  function loadKnown(inst) {
+    known = {}
+    if (FileReader == null || BufferedReader == null) return
+
+    var file = markerFile(inst)
+    if (file == null || !file.isFile()) return
+
+    var reader = null
+    try {
+      reader = new BufferedReader(new FileReader(file))
+      var line = null
+      while ((line = reader.readLine()) != null) {
+        var text = String(line).trim()
+        if (text.length > 0) known[text] = true
+      }
+    } catch (e) {
+      console.warn('[VoiceActivation] 기록 파일을 읽지 못했습니다(빈 기록으로 봅니다): ' + e)
+    } finally {
+      if (reader != null) {
+        try { reader.close() } catch (e2) { /* 무시 */ }
+      }
+    }
+  }
+
+  // known 전체를 파일에 다시 쓴다 (작은 파일이라 통째로 쓰는 편이 단순하다)
+  function writeKnown(inst) {
+    if (Files == null) return
+
+    var file = markerFile(inst)
+    if (file == null) return
+
+    var lines = []
+    for (var key in known) {
+      if (known[key]) lines.push(key)
+    }
+    var text = lines.length > 0 ? lines.join('\n') + '\n' : ''
+
+    try {
+      // FileWriter/BufferedWriter 의 write·println 은 Rhino 가 write(char) 로 잡아 문자열을 못 쓴다
+      Files.writeString(file.toPath(), text)
+    } catch (e) {
+      // 기록을 못 남겨도 client.toml 에는 이미 VOICE 로 저장되어 있다.
+      console.warn('[VoiceActivation] 기록 파일에 쓰지 못했습니다: ' + e)
+    }
+  }
+
+  function typeName(entry) {
+    try {
+      var value = entry.value()
+      if (value == null) return ''
+      return String(value)
+    } catch (e) {
+      return ''
+    }
+  }
+
+  function activationName(activation) {
+    try {
+      return String(activation.getName())
+    } catch (e) {
+      return String(activation.getId())
+    }
+  }
+
+  // true = 이번 틱에 처리할 일을 다 봤다 (바꿀 게 없었어도 true)
+  function tryApply() {
+    var inst = ModClient.INSTANCE
+    if (inst == null) return false // 아직 모드 초기화 전
+
+    if (known == null) loadKnown(inst)
+
+    var manager = inst.getActivationManager()
+    if (manager == null) return false
+
+    var activations = manager.getActivations()
+    if (activations == null || activations.isEmpty()) return false // 서버 접속·활성화 등록 전
+
+    var config = inst.getConfig()
+    if (config == null) return false
+    var configActivations = config.getActivations()
+    if (configActivations == null) return true
+
+    var changed = [] // 이번에 새로 바꿔서 client.toml 저장이 필요한 활성화
+    var unchanged = [] // 이미 처리된 상태라 저장 없이 기록만 하면 되는 활성화
+
+    var it = activations.iterator()
+    while (it.hasNext()) {
+      var activation = it.next()
+      var proximity = false
+      try {
+        proximity = activation.isProximity()
+      } catch (e) {
+        proximity = false
+      }
+      if (!proximity) continue // 근거리 활성화만 대상
+
+      var id = activation.getId()
+      var key = String(id)
+      if (known[key]) continue // 이미 처리한 활성화 — 유저가 직접 고른 값도 그대로 둔다
+
+      var activationConfig = null
+      try {
+        activationConfig = configActivations.getActivation(id).orElse(null)
+      } catch (e2) {
+        activationConfig = null
+      }
+      if (activationConfig == null) continue // 설정 항목이 아직 없으면 다음 틱에 다시 본다
+
+      var entry = activationConfig.getConfigType()
+      if (entry == null) continue
+
+      if (typeName(entry) === TYPE_PUSH_TO_TALK) {
+        entry.set(TypeCls.VOICE)
+        changed.push({ key: key, entry: entry })
+        console.info('[VoiceActivation] "' + activationName(activation) + '" 활성화를 눌러서 말하기 → 음성 감지로 바꿨습니다')
+      } else {
+        unchanged.push(key) // 이미 음성 감지 등 → 건드리지 않고 기록만
+      }
+    }
+
+    if (changed.length > 0) {
+      try {
+        config.save(false) // false = 바로 저장 (비동기 아님). 실패하면 IllegalStateException
+        console.info('[VoiceActivation] 음성 감지 설정을 config/plasmovoice/client.toml 에 저장했습니다')
+      } catch (e4) {
+        // 저장에 실패하면 방금 바꾼 값을 되돌리고 '처리 완료'로 기록하지 않는다
+        // → 다음 틱·다음 실행에서 다시 시도한다 (파일에는 아직 PUSH_TO_TALK 이므로 상태가 엇갈리지 않게)
+        for (var r = 0; r < changed.length; r++) {
+          try { changed[r].entry.set(TypeCls.PUSH_TO_TALK) } catch (e5) { /* 무시 */ }
+        }
+        console.error('[VoiceActivation] client.toml 저장 실패: ' + e4)
+        return false
+      }
+    }
+
+    if (unchanged.length > 0 || changed.length > 0) {
+      var i
+      for (i = 0; i < unchanged.length; i++) known[unchanged[i]] = true
+      for (i = 0; i < changed.length; i++) known[changed[i].key] = true
+      writeKnown(inst)
+    }
+
+    return true
+  }
+
+  // 서버를 옮겨 다녀도 새 활성화를 처리할 수 있게, 매 틱 확인하되 이미 처리한 것은 바로 건너뛴다.
+  ClientEvents.tick(function (event) {
+    ticks += 1
+
+    var ok = false
+    try {
+      ok = tryApply()
+    } catch (e) {
+      if (!errorWarned) {
+        errorWarned = true
+        console.error('[VoiceActivation] 활성화 방식 변경 실패: ' + e)
+      }
+      return
+    }
+
+    if (ok) passedOnce = true
+
+    // 활성화 목록은 서버에 들어가서야 채워진다. 그 전까지는 조용히 다시 본다. (30초 뒤 한 번만 알림)
+    if (ticks === 600 && !passedOnce && !waitWarned) {
+      waitWarned = true
+      console.warn('[VoiceActivation] 아직 등록된 근거리 활성화가 없습니다. 서버에 들어가면 적용됩니다.')
+    }
+  })
+})()

@@ -124,6 +124,10 @@ DEFAULT_PRESERVE = [
     "replay_recordings/**",
     "_patcher_backup/**",
     "config/*-client.toml",
+    # PlasmoVoice 개인 설정(마이크 장치·볼륨·음성 감지/눌러서 말하기·단축키).
+    # 유저마다 다른 파일이라 팩에 넣어도 덮어쓰면 안 된다(없을 때만 기본값으로 넣는다).
+    # (근거리 음성채팅을 음성 감지로 바꾸는 일은 kubejs/client_scripts/VoiceActivation_Client_v1.js 가 한다)
+    "config/plasmovoice/**",
 ]
 
 # 이전 버전에서 사라진 파일을 지울 때 허용하는 최상위 폴더
