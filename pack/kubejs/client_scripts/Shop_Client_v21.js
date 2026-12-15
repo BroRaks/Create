@@ -2,6 +2,13 @@
 // 이전 Shop_Client_v20.js 는 지우고 이 파일만 넣어 주세요.
 // 필요: kubejs/startup_scripts/Shop_Shared_v2.js + Shop_Server_v12.js (그대로 사용)
 //
+// v22 (2026-12-16) — 즐겨찾기 ★ 가 잘 안 보인다 (카드 오른쪽 위 모서리 리벳과 겹치고 양피지색과 비슷)
+//   · 카드 별: 7x7 → 9x9 + 1px 진한 외곽선, 해제는 밝은 크림 / 활성은 진한 황금으로 대비 강화
+//   · 카드 별 자리: 카드 테두리 안쪽 4px (오른쪽 위 슬롯 리벳 바로 옆, 테두리를 가로지르지 않는다)
+//   · 별을 그리는 자리(favRect)와 클릭 히트박스가 같은 식을 쓴다 — 예전엔 2px 어긋나 있었다
+//   · 호버: 별 둘레에 은은한 황금 빛 / 상세창 전시대 별은 어두운 판 위에 (15x14)
+//   · 그리는 방식: 픽셀을 가로줄(run)로 미리 풀어 두고 fill 수를 줄임
+//
 // v16 (2026-12-15) — 카테고리 '강화' 탭 추가 + 밀→빵·생고기 정리 안내
 //   · 형락님: "상점 카테고리 탭에 강화 추가해서 강화석하고 판매하자"
 //     카테고리 탭이 9종 → 10종(전체·무기·갑옷·도구·포션·블록·음식·광물·강화·기타).
@@ -1380,22 +1387,100 @@
     }
   }
 
-  // ★ 픽셀 별 (7x7) — 폰트 글리프에 기대지 않는다
-  var STAR_ROWS = ['0001000', '0011100', '1111111', '0111110', '0011100', '0110110', '1100011']
-  function drawStar(g, x, y, on, col) {
-    var c = (col | 0)
-    if (!on) c = (0xFF9A7A50 | 0)
-    for (var ry = 0; ry < 7; ry++) {
-      var row = STAR_ROWS[ry]
-      for (var rx = 0; rx < 7; rx++) {
-        if (row.charAt(rx) === '1') {
-          var cc = c
-          if (on && ry <= 2) cc = (0xFFFFE08A | 0)
-          g.fill(x + rx, y + ry, x + rx + 1, y + ry + 1, cc)
-        }
+  // ★ 픽셀 별 (9x9) — 폰트 글리프에 기대지 않는다
+  //   v22: 7x7 → 9x9 + 1px 진한 외곽선. 양피지·카드 모서리 리벳처럼 비슷한 색 위에서도 형태가 선다.
+  var STAR_ROWS = [
+    '000010000',
+    '000111000',
+    '001111100',
+    '111111111',
+    '011111110',
+    '001111100',
+    '001101100',
+    '011000110',
+    '110000011'
+  ]
+  var STAR_PX = 9
+  var STAR_ON = (0xFFFFC33C | 0)      // 활성: 진한 황금
+  var STAR_ON_HI = (0xFFFFE894 | 0)   // 활성: 윗부분 하이라이트
+  var STAR_OFF = (0xFFF7ECCE | 0)     // 해제: 밝은 크림
+  var STAR_OFF_HI = (0xFFFFFCF0 | 0)
+  var STAR_EDGE_ON = (0xFF3A2204 | 0)   // 외곽선 (활성)
+  var STAR_EDGE_OFF = (0xFF4A3212 | 0)  // 외곽선 (해제)
+  var STAR_HI = true
+
+  function starPix(y, x) {
+    if (y < 0 || x < 0 || y >= STAR_PX || x >= STAR_PX) return false
+    return STAR_ROWS[y].charAt(x) === '1'
+  }
+  function starNear(y, x, n) {
+    var r = n || 1
+    for (var dy = -r; dy <= r; dy++) {
+      for (var dx = -r; dx <= r; dx++) {
+        if (starPix(y + dy, x + dx)) return true
       }
     }
-    g.fill(x, y + 7, x + 7, y + 8, (0x30000000 | 0))
+    return false
+  }
+  // 픽셀 격자를 가로줄(run)로 미리 풀어 둔다 — 프레임마다 픽셀 수만큼 fill 하지 않게
+  //   edge: 별 바로 바깥 1px 테 / glow: 테 바깥 1px (호버 빛)
+  function starRuns(kind) {
+    var out = []
+    var lo = -3, hi = STAR_PX + 2
+    for (var y = lo; y <= hi; y++) {
+      var x = lo
+      while (x <= hi) {
+        if (!starCell(kind, y, x)) { x++; continue }
+        var s = x
+        while (x <= hi && starCell(kind, y, x)) x++
+        out.push([s, y, x - s])
+      }
+    }
+    return out
+  }
+  function starCell(kind, y, x) {
+    if (starPix(y, x)) return kind === 'core'
+    if (starNear(y, x, 1)) return kind === 'edge'
+    if (starNear(y, x, 2)) return kind === 'glow'
+    return false
+  }
+  var STAR_EDGE_RUNS = starRuns('edge')
+  var STAR_GLOW_RUNS = starRuns('glow')
+  var STAR_CORE_RUNS = starRuns('core')
+
+  function drawStar(g, x, y, on, col) {
+    var base = on ? ((col | 0) || (STAR_ON | 0)) : (STAR_OFF | 0)
+    var hi = on ? (STAR_ON_HI | 0) : (STAR_OFF_HI | 0)
+    var edge = on ? (STAR_EDGE_ON | 0) : (STAR_EDGE_OFF | 0)
+    var i, r
+    for (i = 0; i < STAR_EDGE_RUNS.length; i++) {
+      r = STAR_EDGE_RUNS[i]
+      g.fill(x + r[0], y + r[1], x + r[0] + r[2], y + r[1] + 1, edge)
+    }
+    for (i = 0; i < STAR_CORE_RUNS.length; i++) {
+      r = STAR_CORE_RUNS[i]
+      g.fill(x + r[0], y + r[1], x + r[0] + r[2], y + r[1] + 1, (STAR_HI && r[1] <= 2) ? hi : base)
+    }
+  }
+
+  // 즐겨찾기 별 판 — plate 를 켜면 어두운 가죽 판 위에 얹고, 끄면 양피지에 바로 얹는다.
+  //   카드처럼 좁은 곳은 판 없이 별만, 전시대처럼 넓은 곳은 판을 써서 클릭 영역을 드러낸다.
+  function drawFavPlate(g, x, y, w, h, on, hovered, plate) {
+    var sx = x + Math.floor((w - STAR_PX) / 2)
+    var sy = y + Math.floor((h - STAR_PX) / 2)
+    var i, r
+    if (plate) {
+      g.fill(x, y, x + w, y + h, on ? (0xF23A2810 | 0) : (0xE6261D12 | 0))
+      var bc = hovered ? (0xFFFFE9A8 | 0) : (on ? (0xFFE8B84A | 0) : (0xFF9C7C46 | 0))
+      drawBoxBorder(g, x, y, w, h, bc)
+      if (hovered) g.fill(x + 1, y + 1, x + w - 1, y + h - 1, (0x24FFF3C4 | 0))
+    } else if (hovered) {
+      // 호버 — 별 둘레에 은은한 황금 빛 (판 없이도 누를 수 있는 곳이 보이게)
+      for (i = 0; i < STAR_GLOW_RUNS.length; i++) {
+        r = STAR_GLOW_RUNS[i]
+        g.fill(sx + r[0], sy + r[1], sx + r[0] + r[2], sy + r[1] + 1, (0x5CFFC850 | 0))
+      }
+    }
   }
 
   // 삼각형 (dir: up / down / left / right)
@@ -1800,6 +1885,19 @@
       return out
     }
 
+    // 즐겨찾기 별 자리 — 그리기·클릭이 같은 식을 쓴다.
+    //   카드 테두리 안쪽으로 4px(오른쪽 위는 슬롯 테두리 안쪽 3px) 들어간 자리라
+    //   별이 카드 테두리·모서리 리벳에 반쯤 걸쳐 보이지 않는다.
+    var FAV_INSET = 4
+    function favRect(x, y, w) {
+      // 별(9px) + 외곽선(1px) = 11px 가 들어가고, 판을 쓰면 1px 여백까지 남는 최소 크기
+      var pw = Math.min(14, Math.max(12, Math.round(w * 0.26)))
+      var ph = pw - 1
+      var fx = x + w - FAV_INSET - pw
+      if (fx < x + 4) fx = x + 4
+      return { x: fx, y: y + FAV_INSET, w: pw, h: ph }
+    }
+
     // 카드 한 장
     function drawCard(g, font, x, y, w, h, entry, obj, selected, hovered, mx, my) {
       var invN = invCount(obj)
@@ -1854,13 +1952,12 @@
       // 인기/추천 배지 — 슬롯 안쪽 왼쪽 위 (카드·슬롯 테두리를 가로지르지 않는다)
       if (bTagW > 0) drawTag(g, font, wellX + 2, wellY + 2, bTxt, bStyle, 9, 4)
 
-      // 즐겨찾기 별 (오른쪽 위)
+      // 즐겨찾기 별 (오른쪽 위) — 카드 테두리·리벳에 걸치지 않는 자리에 크게, 외곽선까지 그린다
       var favOn = Boolean(state.favs[obj.id])
-      var starX = x + w - 11
-      var starY = y + 4
-      var starHov = hit(mx, my, starX - 2, starY - 1, 12, 11)
-      if (starHov) g.fill(starX - 2, starY - 1, starX + 10, starY + 10, (0x50000000 | 0))
-      drawStar(g, starX, starY, favOn, (0xFFB05A0A | 0))
+      var fr = favRect(x, y, w)
+      var starHov = !state.modalItem && hit(mx, my, fr.x, fr.y, fr.w, fr.h)
+      drawFavPlate(g, fr.x, fr.y, fr.w, fr.h, favOn, starHov, false)
+      drawStar(g, fr.x + Math.floor((fr.w - STAR_PX) / 2), fr.y + Math.floor((fr.h - STAR_PX) / 2), favOn, STAR_ON)
 
       // 시세 등락 (변동 상품) — 아이콘 홈 오른쪽 아래
       var rt = rateText(obj)
@@ -2017,15 +2114,15 @@
             }
           })
         })(obj, entry.name)
-        ;(function (favId) {
+        ;(function (favId, fr) {
           clickAreas.push({
-            x: x + cardW - 11, y: y + 2, w: 12, h: 11,
+            x: fr.x, y: fr.y, w: fr.w, h: fr.h,
             fn: () => {
               if (state.modalItem) return
               mc.player.sendData('shop:toggle_fav', { id: favId })
             }
           })
-        })(obj.id)
+        })(obj.id, favRect(x, y, cardW))
       }
 
       if (filtered.length === 0) {
@@ -2169,13 +2266,12 @@
 
       // 즐겨찾기 별 (전시대 안쪽 오른쪽 위) — 위/오른쪽 여백 3px 로 균형 맞춤
       var favOn = Boolean(state.favs[obj.id])
-      var stW = 13
-      var stH = 12
+      var stW = 15
+      var stH = 14
       var stX = showX + showW - 3 - stW
       var stY = showTop + 3
-      g.fill(stX, stY, stX + stW, stY + stH, (0x66000000 | 0))
-      drawBoxBorder(g, stX, stY, stW, stH, (0x80C9A24C | 0))
-      drawStar(g, stX + Math.floor((stW - 7) / 2), stY + Math.floor((stH - 7) / 2), favOn, (0xFFFFC870 | 0))
+      drawFavPlate(g, stX, stY, stW, stH, favOn, hit(mx, my, stX, stY, stW, stH), true)
+      drawStar(g, stX + Math.floor((stW - STAR_PX) / 2), stY + Math.floor((stH - STAR_PX) / 2), favOn, STAR_ON)
       clickAreas.push({
         x: stX, y: stY, w: stW, h: stH,
         fn: () => {
