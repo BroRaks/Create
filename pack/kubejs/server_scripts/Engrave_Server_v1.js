@@ -43,7 +43,10 @@
   var CORE_WARNED = false
   function core() {
     var c = global.ForgeCore
-    if (!c) {
+    // startup 의 Forge_Shared 가 global.ForgeCore = {} 만 만들어 두고 Forge_Server 가
+    //   로드되지 못하면 '빈 상자'가 남는다 — 그건 없는 것으로 본다
+    //   (2026-12-15: 빈 상자를 믿고 c.safe() 를 부르다 던져서 바닐라 화면이 열렸다).
+    if (!c || typeof c.safe !== 'function') {
       if (!CORE_WARNED) {
         CORE_WARNED = true
         console.error('[Engrave] global.ForgeCore 가 없습니다 — kubejs/server_scripts/Forge_Server_v8.js 가 같이 있어야 각인이 동작합니다.')
@@ -260,15 +263,39 @@
   // ══════════════════════════════════════════════════════════════
   // 마법부여대 우클릭 · /각인 명령어
   // ══════════════════════════════════════════════════════════════
+  // 바닐라 화면 차단은 ForgeCore 가 없어도 반드시 동작해야 한다 (자체 헬퍼).
+  function cancelVanilla(event) {
+    try { event.cancel() } catch (e) {
+      try { event.canceled = true } catch (e2) {}
+    }
+  }
+
   BlockEvents.rightClicked('minecraft:enchanting_table', event => {
+    // ⚠ 바닐라 마법부여대 창(EnchantmentScreen)은 어떤 경우에도 열리지 않아야 한다.
+    //   그래서 **취소를 가장 먼저** 한다 (아래에서 core() 가 없어 return 해도 바닐라로 안 빠진다).
+    cancelVanilla(event)
     var c = core()
     if (!c) return
     c.safe('engrave_click', () => {
       var player = event.player
       if (!player) return
       c.rememberBlock(player, event.block, 'enchant')
-      c.cancelEvent(event)
       openEngrave(player)
+    })
+  })
+
+  // 안전망 — Forge_Server_v8.js 가 로드되지 않아 강화 핸들러가 없을 때,
+  //   바닐라 모루 창만이라도 열리지 않게 막고 원인을 알려 준다.
+  //   (ForgeCore 가 살아 있으면 Forge_Server 의 핸들러가 처리하므로 아무것도 하지 않는다)
+  var GUARD_ANVILS = ['minecraft:anvil', 'minecraft:chipped_anvil', 'minecraft:damaged_anvil']
+  GUARD_ANVILS.forEach(function (blockId) {
+    BlockEvents.rightClicked(blockId, event => {
+      if (global.ForgeCore && typeof global.ForgeCore.cancelEvent === 'function') return   // 살아 있으면 Forge_Server 의 핵심 핸들러가 처리한다
+      cancelVanilla(event)
+      try {
+        var player = event.player
+        if (player) player.tell(Text.gold('[Forge] 강화 스크립트가 로드되지 않았습니다. 모루 대신 /각인 을 쓰거나, 게임을 껐다 켜 주세요.'))
+      } catch (e) {}
     })
   })
 

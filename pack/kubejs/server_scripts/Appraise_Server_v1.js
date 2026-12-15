@@ -43,7 +43,10 @@
   var CORE_WARNED = false
   function core() {
     var c = global.ForgeCore
-    if (!c) {
+    // startup 의 Forge_Shared 가 global.ForgeCore = {} 만 만들어 두고 Forge_Server 가
+    //   로드되지 못하면 '빈 상자'가 남는다 — 그건 없는 것으로 본다
+    //   (2026-12-15: 빈 상자를 믿고 c.safe() 를 부르다 던져서 바닐라 화면이 열렸다).
+    if (!c || typeof c.safe !== 'function') {
       if (!CORE_WARNED) {
         CORE_WARNED = true
         console.error('[Appraise] global.ForgeCore 가 없습니다 — kubejs/server_scripts/Forge_Server_v8.js 가 같이 있어야 감정이 동작합니다.')
@@ -191,13 +194,14 @@
   // 숫돌 우클릭 · /감정 명령어
   // ══════════════════════════════════════════════════════════════
   BlockEvents.rightClicked('minecraft:grindstone', event => {
+    // ⚠ 바닐라 숫돌 화면도 어떤 경우에도 열리지 않아야 한다 — 취소를 가장 먼저.
+    try { event.cancel() } catch (eG) { try { event.canceled = true } catch (eG2) {} }
     var c = core()
     if (!c) return
     c.safe('appraise_click', () => {
       var player = event.player
       if (!player) return
       c.rememberBlock(player, event.block, 'appraise')
-      c.cancelEvent(event)
       openAppraise(player)
     })
   })

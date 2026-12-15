@@ -282,11 +282,13 @@
   //            .getHolder(ResourceLocation) → Optional<Holder.Reference>
   //            Holder.getRegisteredName() · value().getMaxLevel()
   // ══════════════════════════════════════════════════════════════
-  var McDataComponents = null
+  // ⚠ McDataComponents 는 위 jInit() 에서 이미 var 로 선언·로드했다.
+  //   같은 스코프(이 IIFE)에서 `var` 를 또 쓰면 Rhino 가 파스 단계에서
+  //   TypeError: redeclaration of var McDataComponents 로 **파일 전체를 버린다**
+  //   (2026-12-15 22:10 실서버 로그). 그래서 여기서는 다시 선언하지 않는다.
   var McItemEnch = null
   var McRegistries = null
   var McResLoc = null
-  try { McDataComponents = Java.loadClass('net.minecraft.core.component.DataComponents') } catch (eDC) { McDataComponents = null }
   try { McItemEnch = Java.loadClass('net.minecraft.world.item.enchantment.ItemEnchantments') } catch (eIE) { McItemEnch = null }
   try { McRegistries = Java.loadClass('net.minecraft.core.registries.Registries') } catch (eRG) { McRegistries = null }
   try { McResLoc = Java.loadClass('net.minecraft.resources.ResourceLocation') } catch (eRL) { McResLoc = null }
@@ -1710,16 +1712,20 @@
 
   var ANVILS = ['minecraft:anvil', 'minecraft:chipped_anvil', 'minecraft:damaged_anvil']
   ANVILS.forEach(function (blockId) {
-    BlockEvents.rightClicked(blockId, event => safe('anvil_click', () => {
-      var player = event.player
-      if (!player) return
-      // Shift 를 눌러도 바닐라로 빠지지 않고 같은 강화 창을 연다.
-      // 모루로 여는 창은 일반 창이라 OP여도 재료가 필요하다 (관리자 세션 해제).
-      clearAllAdminSessions(player)
-      rememberBlock(player, event.block, 'anvil')
+    BlockEvents.rightClicked(blockId, event => {
+      // ⚠ 바닐라 모루 창(AnvilScreen)은 어떤 경우에도 열리지 않아야 한다 (형락님 2026-12-15).
+      //   그래서 **취소를 가장 먼저** 한다 — 아래 작업이 중간에 실패해도 바닐라로 안 빠진다.
       cancelEvent(event)
-      sendForge(player, '')
-    }))
+      safe('anvil_click', () => {
+        var player = event.player
+        if (!player) return
+        // Shift 를 눌러도 바닐라로 빠지지 않고 같은 강화 창을 연다.
+        // 모루로 여는 창은 일반 창이라 OP여도 재료가 필요하다 (관리자 세션 해제).
+        clearAllAdminSessions(player)
+        rememberBlock(player, event.block, 'anvil')
+        sendForge(player, '')
+      })
+    })
   })
 
   // 마법부여대 우클릭(각인 창)은 Engrave_Server_v1.js 가 담당합니다.
