@@ -1,13 +1,22 @@
-// kubejs/server_scripts/Engrave_Server_v1.js
+// kubejs/server_scripts/Engrave_Server_v2.js
 // ◆ 마법부여대 마력 각인 — 서버 (랜덤 진짜 마법부여)
 //
 // 필요 파일 세트 (v9 — 감정/각인/강화 분리)
 //   kubejs/startup_scripts/Forge_Shared_v5.js    (등급·인첸트 후보 표)
-//   kubejs/server_scripts/Forge_Server_v8.js     (인첸트 컴포넌트 · ForgeCore) ← 이 파일이 의존
-//   kubejs/server_scripts/Appraise_Server_v1.js  (숫돌 감정)
-//   kubejs/server_scripts/Engrave_Server_v1.js   (이 파일)
+//   kubejs/server_scripts/Forge_Server_v9.js     (인첸트 컴포넌트 · ForgeCore) ← 이 파일이 의존
+//   kubejs/server_scripts/Appraise_Server_v2.js  (숫돌 감정)
+//   kubejs/server_scripts/Engrave_Server_v2.js   (이 파일)
 //   kubejs/client_scripts/Engrave_Client_v1.js   (각인 화면)
 //   kubejs/assets/kubejs/textures/gui/engrave_v1/ (각인 화면 텍스처)
+//
+// ── v2 (2026-12-15) — 바닐라 마법부여대 창 차단 '근본 수정' ───────────────
+//  예전에는 `try { event.cancel() } catch (e) { … }` 였는데, KubeJS 의 cancel() 은
+//  EventExit **예외**를 던져 취소를 알리고, 그 예외가 스크립트 catch 에 먹히면
+//  취소가 통째로 사라집니다(그래서 바닐라 EnchantmentMenu 가 열렸습니다).
+//  → cancel 은 try/catch 없이, 각인 창 열기 뒤 **마지막** 문장으로 바꿨습니다.
+//  → 두 번째 방어는 Forge_Server_v9.js 의 installClickGuard(NeoForge 원본 이벤트에
+//    setUseBlock/setUseItem=FALSE + setCanceled(true)), 세 번째는 클라의
+//    ScreenEvent$Opening 가드(Forge_Client_v15.js)입니다.
 //
 // ── 이 파일이 하는 일 ─────────────────────────────────────────────
 //  1) 마법부여대 우클릭(Shift 포함) → 마력 각인 UI (바닐라 인챈트 화면 차단)
@@ -49,7 +58,7 @@
     if (!c || typeof c.safe !== 'function') {
       if (!CORE_WARNED) {
         CORE_WARNED = true
-        console.error('[Engrave] global.ForgeCore 가 없습니다 — kubejs/server_scripts/Forge_Server_v8.js 가 같이 있어야 각인이 동작합니다.')
+        console.error('[Engrave] global.ForgeCore 가 없습니다 — kubejs/server_scripts/Forge_Server_v9.js 가 같이 있어야 각인이 동작합니다.')
       }
       return null
     }
@@ -264,39 +273,50 @@
   // ══════════════════════════════════════════════════════════════
   // 마법부여대 우클릭 · /각인 명령어
   // ══════════════════════════════════════════════════════════════
-  // 바닐라 화면 차단은 ForgeCore 가 없어도 반드시 동작해야 한다 (자체 헬퍼).
+  // 바닐라 창 차단은 ForgeCore 가 없어도 반드시 동작해야 한다 (자체 헬퍼).
+  //  ⚠ cancel() 은 EventExit 예외로 핸들러를 끝내므로 try/catch 로 감싸지 말고
+  //    핸들러의 **마지막** 문장으로 부른다. (감싸면 취소가 먹혀 바닐라 창이 열린다 — 2026-12-15)
   function cancelVanilla(event) {
-    try { event.cancel() } catch (e) {
-      try { event.canceled = true } catch (e2) {}
-    }
+    event.cancel()
+  }
+
+  // 양손에 대해 rightClicked 가 따로 오므로, 창은 주손(MAIN_HAND)에서만 연다.
+  function isMainHand(event) {
+    try {
+      var h = String(event.hand)
+      if (h.indexOf('OFF') >= 0) return false
+      return true
+    } catch (e) { return true }
   }
 
   BlockEvents.rightClicked('minecraft:enchanting_table', event => {
-    // ⚠ 바닐라 마법부여대 창(EnchantmentScreen)은 어떤 경우에도 열리지 않아야 한다.
-    //   그래서 **취소를 가장 먼저** 한다 (아래에서 core() 가 없어 return 해도 바닐라로 안 빠진다).
-    cancelVanilla(event)
-    var c = core()
-    if (!c) return
-    c.safe('engrave_click', () => {
-      var player = event.player
-      if (!player) return
-      c.rememberBlock(player, event.block, 'enchant')
-      openEngrave(player)
-    })
+    // 각인 창 열기 → 그 다음 취소. 취소는 예외로 핸들러를 끝내므로 반드시 마지막.
+    if (isMainHand(event)) {
+      var c = core()
+      if (c) {
+        c.safe('engrave_click', () => {
+          var player = event.player
+          if (!player) return
+          c.rememberBlock(player, event.block, 'enchant')
+          openEngrave(player)
+        })
+      }
+    }
+    cancelVanilla(event)   // ← 바닐라 마법부여대창(EnchantmentMenu) 차단 — 여기서 핸들러가 끝난다
   })
 
-  // 안전망 — Forge_Server_v8.js 가 로드되지 않아 강화 핸들러가 없을 때,
+  // 안전망 — Forge_Server_v9.js 가 로드되지 않아 강화 핸들러가 없을 때,
   //   바닐라 모루 창만이라도 열리지 않게 막고 원인을 알려 준다.
   //   (ForgeCore 가 살아 있으면 Forge_Server 의 핸들러가 처리하므로 아무것도 하지 않는다)
   var GUARD_ANVILS = ['minecraft:anvil', 'minecraft:chipped_anvil', 'minecraft:damaged_anvil']
   GUARD_ANVILS.forEach(function (blockId) {
     BlockEvents.rightClicked(blockId, event => {
       if (global.ForgeCore && typeof global.ForgeCore.cancelEvent === 'function') return   // 살아 있으면 Forge_Server 의 핵심 핸들러가 처리한다
-      cancelVanilla(event)
       try {
         var player = event.player
         if (player) player.tell(Text.gold('[Forge] 강화 스크립트가 로드되지 않았습니다. 모루 대신 /각인 을 쓰거나, 게임을 껐다 켜 주세요.'))
       } catch (e) {}
+      cancelVanilla(event)   // 마지막 — 바닐라 모루창 차단
     })
   })
 
@@ -348,5 +368,5 @@
     event.register(root)
   })
 
-  console.info('[Engrave] 각인 서버 v1 준비 완료 — 진짜 마법부여 랜덤 각인 (등급 칸 0~' + F.MAX_SLOTS + ')')
+  console.info('[Engrave] 각인 서버 v2 준비 완료 — 진짜 마법부여 랜덤 각인 (등급 칸 0~' + F.MAX_SLOTS + ')')
 })()

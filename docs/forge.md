@@ -1,4 +1,4 @@
-# ⚒ 모루 강화·수리 · 🔮 숫돌 감정 · ◆ 마법부여대 각인 (Forge v10 · Appraise v1 · Engrave v2)
+# ⚒ 모루 강화·수리 · 🔮 숫돌 감정 · ◆ 마법부여대 각인 (Forge v9 · Appraise v2 · Engrave v2)
 
 NeoForge 1.21.1 / KubeJS 2101.7.2 기준.
 **모루 우클릭 = 장비 강화·수리·잠금, 숫돌 우클릭 = 장비 감정, 마법부여대 우클릭 = 마력 각인.**
@@ -16,12 +16,12 @@ NeoForge 1.21.1 / KubeJS 2101.7.2 기준.
 | 파일 | 역할 |
 |---|---|
 | `kubejs/startup_scripts/Forge_Shared_v5.js` | 등급 확률표·인첸트 후보표·강화 표·재료 아이템 등록 + `global.ForgeCore = {}` 그릇 (startup — **게임 재시작 필요**) |
-| `kubejs/server_scripts/Forge_Server_v8.js` | 강화/수리/잠금, 인첸트 컴포넌트 기록, 명령어, `global.ForgeCore` 속성 채우기 |
-| `kubejs/server_scripts/Appraise_Server_v1.js` | 숫돌 우클릭·`/감정`, 등급 추첨·비용 차감 |
-| `kubejs/server_scripts/Engrave_Server_v1.js` | 마법부여대 우클릭·`/각인`, 랜덤 마법부여 적용/해제 |
+| `kubejs/server_scripts/Forge_Server_v9.js` | 강화/수리/잠금, 인첸트 컴포넌트 기록, 명령어, `global.ForgeCore` 속성 채우기, 바닐라 창 차단 가드 |
+| `kubejs/server_scripts/Appraise_Server_v2.js` | 숫돌 우클릭·`/감정`, 등급 추첨·비용 차감 |
+| `kubejs/server_scripts/Engrave_Server_v2.js` | 마법부여대 우클릭·`/각인`, 랜덤 마법부여 적용/해제 |
 | `kubejs/server_scripts/NoMending_v1.js` | 수선(minecraft:mending) 차단 — 접속·2초마다 인벤토리·엔더 상자 정리, `/수선정리` |
 | `kubejs/startup_scripts/NoMending_Shared_v1.js` | `global.NoMending = {}` 그릇만 만드는 startup 파일 (서버가 속성만 채움) |
-| `kubejs/client_scripts/Forge_Client_v14.js` | 강화 창(강화·수리·잠금 3탭) + 5타 단조 미니게임 + 아이템 툴팁 |
+| `kubejs/client_scripts/Forge_Client_v15.js` | 강화 창(강화·수리·잠금 3탭) + 5타 단조 미니게임 + 아이템 툴팁 + 바닐라 화면 가드 |
 | `kubejs/client_scripts/Appraise_Client_v1.js` | 장비 감정 창(에메랄드·금박 감정대 · 수정구 연출) |
 | `kubejs/client_scripts/Engrave_Client_v1.js` | 마력 각인 창(각인 칸 0~6 · 랜덤 각인) |
 | `kubejs/assets/kubejs/textures/gui/forge_v15/` | 강화 창 텍스처 27장 |
@@ -33,13 +33,46 @@ NeoForge 1.21.1 / KubeJS 2101.7.2 기준.
 KubeJS 1.21.1(2101.7.2)부터 **server/client 스크립트는 `global` 에 새 키를 넣을 수 없습니다**.
 `global.ForgeCore = { … }` 처럼 쓰면
 `'global' cannot be assigned to in client or server scripts` 로 **그 스크립트 전체가 로드 실패**합니다.
-2026-12-15 서버에서 이 한 줄 때문에 `Forge_Server_v8.js` 가 로드되지 않아
+2026-12-15 서버에서 이 한 줄 때문에 `Forge_Server_v8.js`(당시 파일) 가 로드되지 않아
 모루 창·각인 창·감정 창이 하나도 열리지 않았습니다(로그: `[Engrave] global.ForgeCore 가 없습니다 …`).
 
 - ✅ 키는 `Forge_Shared_v5.js`(startup)의 `global.ForgeCore = {}` 에서 만들고
-- ✅ `Forge_Server_v8.js`(server)는 그 객체의 **속성만** 채웁니다
+- ✅ `Forge_Server_v9.js`(server)는 그 객체의 **속성만** 채웁니다
   (문서 규칙: “An object stored under a key is still an ordinary object, so a server script can change its contents”).
 - ✅ `forge_qa/run_v14.py` 의 `global` 검사가 server/client 스크립트의 `global.X =` 를 막습니다.
+
+## ⚠ 바닐라 창 차단 — `event.cancel()` 규칙 (2026-12-15 근본 수정)
+
+형락님: "인첸트 테이블하고 모루 아직도 열면 기본 마크 창떠" · "모루는 각인창 뜨다가 꺼지면서 기본 마크 모루창으로 바뀌어"
+
+**원인은 `event.cancel()` 을 `try/catch` 로 감싼 것이었습니다.**
+
+- KubeJS 의 `KubeEvent.cancel()` 은 **EventExit 예외를 던져** 핸들러를 즉시 빠져나가고,
+  `EventHandler` 가 그 예외를 받아 `EventResult.INTERRUPT_FALSE` 로 바꾼 뒤
+  `KubeJSBlockEventHandler.rightClick` 이 `PlayerInteractEvent.RightClickBlock.setCanceled(true)` 를 부릅니다
+  (이때 바이트코드상 `useBlock = TriState.FALSE`, `useItem = TriState.FALSE` 까지 같이 들어갑니다 — NeoForge 21.1.268).
+- rhino 는 Java 예외를 JS `catch` 에서 그대로 잡습니다. 그래서
+  `try { event.cancel() } catch (e) { event.canceled = true }` 는 **예외를 먹어** 취소를 통째로 무효화했습니다
+  (`event.canceled = true` 대입도 Java 객체라 실패). 결과적으로 서버가 `AnvilBlock.useWithoutItem` 을 실행해
+  바닐라 `AnvilMenu`/`EnchantmentMenu`/`GrindstoneMenu` 를 열고, 우리 창을 덮어썼습니다.
+- 취소가 제대로 걸리면 `ServerPlayerGameMode.useItemOn` 이 `if (event.isCanceled()) return …` 로 **조기 반환**합니다.
+  `useBlock=FALSE` 만으로는 부족합니다 — 빈손 클릭이면 `useItem` 블록을 건너뛰고 `useWithoutItem` 까지 갈 수 있습니다.
+
+**그래서 세 겹으로 막습니다.**
+
+| 겹 | 위치 | 하는 일 |
+|---|---|---|
+| 1 | `Forge_Server_v9.js` `installClickGuard()` | NeoForge 원본 `RightClickBlock`(LOWEST)에 `setUseBlock(FALSE)` · `setUseItem(FALSE)` · `setCanceled(true)` — 모루 3종 + 마법부여대 + 숫돌 |
+| 2 | `BlockEvents.rightClicked` 핸들러 | 창 열기(`openForgeNormal` / `openEngrave` / `openAppraise`) → **맨 마지막에** `event.cancel()` (try/catch 금지) |
+| 3 | `Forge_Client_v15.js` `registerVanillaScreenGuard()` | `ScreenEvent$Opening` 에서 **정확히 바닐라 `AnvilScreen` / `EnchantmentScreen`** 만 열리지 않게 막고, 방금 열린 바닐라 컨테이너는 서버에 닫으라고 알림 |
+
+**규칙 (새 코드에도 그대로 적용)**
+
+1. `event.cancel()` 은 **절대** `try/catch` 로 감싸지 않는다. 감싸면 취소가 사라진다.
+2. `event.cancel()` 은 핸들러의 **마지막 문장**이다 — 그 뒤 코드는 실행되지 않는다.
+3. 창은 `MAIN_HAND` 에서만 연다(양손에 대해 이벤트가 두 번 온다) — 취소는 양손 모두.
+4. `forge_qa/run_v14.py` 의 `vanilla_guard` 검사가 이 규칙을 고정한다
+   (감싼 cancel · 마지막이 아닌 cancel · 하드 가드 누락 · 클라 가드 누락을 모두 실패로 잡는다).
 
 ## 수리 (모루 · 「수리」 탭)
 
@@ -125,7 +158,7 @@ KubeJS 1.21.1(2101.7.2)부터 **server/client 스크립트는 `global` 에 새 �
   칸 자르기(`clampSlots`)가 함께 확인합니다. 그래서 예전에 새겨진 `fsys_seal` 의 `minecraft:mending@N` 은
   **빈 칸으로 읽힙니다**(다른 칸은 그대로).
 - 이미 아이템에 붙어 있는 수선은 실제로 지웁니다.
-  - `Forge_Server_v8.js` — 인첸트 컴포넌트를 다시 쓸 때(`applyEnchantComponent`) `minecraft:mending` 은 남기지 않습니다.
+  - `Forge_Server_v9.js` — 인첸트 컴포넌트를 다시 쓸 때(`applyEnchantComponent`) `minecraft:mending` 은 남기지 않습니다.
   - `NoMending_v1.js` — 접속할 때와 플레이 중 2초마다 인벤토리·엔더 상자를 훑어
     `minecraft:enchantments` 의 수선 키만 빼고(다른 마법부여는 그대로), `fsys_seal1~6` 의 수선 칸을 `""` 로 비웁니다.
     수선만 있던 마법부여 책은 일반 책으로 바뀝니다. `/수선정리`(OP 2) 로 즉시 실행할 수 있습니다.
@@ -197,7 +230,7 @@ fsys_seal1~6 : 각인 칸 — "인첸트id@레벨" (빈 칸은 "")
 
 - 형락님 요청("6강부터는 성공할때 성공 축하 메시지 뜨게해줘")으로, 강화 결과가 **성공(success)** 이고
   **목표 단계가 +6 이상**(`+5 → +6` ~ `+19 → +20`)일 때 서버 전체 채팅에 축하 공지를 한 줄 올립니다
-  (`announceSuccess`, `Forge_Server_v8.js` · 기준 상수 `SUCCESS_ANNOUNCE_MIN = 6`).
+  (`announceSuccess`, `Forge_Server_v9.js` · 기준 상수 `SUCCESS_ANNOUNCE_MIN = 6`).
 - 문구: `[강화 성공] 형락 님이 +5 → +6 [레어] 다이아몬드 검 강화에 성공했습니다! 축하합니다!`
   - 머리말 `[강화 성공]`(초록) · 플레이어 이름(금색) · `+N → +N+1`(노랑) · `[등급] 아이템 이름`(등급 색) ·
     `강화에 성공했습니다! 축하합니다!`(초록).
@@ -213,7 +246,7 @@ fsys_seal1~6 : 각인 칸 — "인첸트id@레벨" (빈 칸은 "")
 ## 강화 파괴 전원 공지 (2026-12-15)
 
 - 형락님 요청("강화하다 파괴되면 채팅창에 누가 몇강시도 하다 터졋다고 공지올라오게")으로,
-  강화 결과가 **파괴(destroy)** 일 때만 서버 전체 채팅에 한 줄 올립니다 (`announceDestroy`, `Forge_Server_v8.js`).
+  강화 결과가 **파괴(destroy)** 일 때만 서버 전체 채팅에 한 줄 올립니다 (`announceDestroy`, `Forge_Server_v9.js`).
 - 문구: `[강화 파괴] 형락 님이 +6 → +7 강화 도전 중 [레어] 다이아몬드 검이 산산조각 났습니다!`
   - 플레이어 이름(금색) · 시도한 단계 `+N → +N+1`(노랑) · `[등급] 아이템 이름`(등급 색) · 파괴 문구(빨강).
   - 미감정(`unidentified`) 아이템은 등급 꼬리표를 붙이지 않습니다.

@@ -1,13 +1,20 @@
-// kubejs/server_scripts/Appraise_Server_v1.js
+// kubejs/server_scripts/Appraise_Server_v2.js
 // 🔮 숫돌 감정(Appraise) — 서버
 //
 // 필요 파일 세트 (v9 — 감정/각인/강화 분리)
 //   kubejs/startup_scripts/Forge_Shared_v5.js     (등급 표 · 확률 · 인첸트 표)
-//   kubejs/server_scripts/Forge_Server_v8.js      (강화 + 인첸트 컴포넌트 + ForgeCore) ← 이 파일이 의존
-//   kubejs/server_scripts/Appraise_Server_v1.js   (이 파일)
-//   kubejs/server_scripts/Engrave_Server_v1.js    (마법부여대 랜덤 각인)
+//   kubejs/server_scripts/Forge_Server_v9.js      (강화 + 인첸트 컴포넌트 + ForgeCore) ← 이 파일이 의존
+//   kubejs/server_scripts/Appraise_Server_v2.js   (이 파일)
+//   kubejs/server_scripts/Engrave_Server_v2.js    (마법부여대 랜덤 각인)
 //   kubejs/client_scripts/Appraise_Client_v1.js   (감정 화면)
 //   kubejs/assets/kubejs/textures/gui/appraise_v1/ (감정 화면 텍스처)
+//
+// ── v2 (2026-12-15) — 바닐라 숫돌 창 차단 '근본 수정' ─────────────────────
+//  `try { event.cancel() } catch (…)` 는 KubeJS 의 EventExit 예외를 먹어 취소가
+//  사라집니다(그래서 바닐라 GrindstoneMenu 가 열렸습니다).
+//  → cancel 은 try/catch 없이, 감정 창 열기 뒤 **마지막** 문장으로.
+//  → 두 번째 방어는 Forge_Server_v9.js 의 installClickGuard(NeoForge 원본 이벤트),
+//    세 번째는 클라 ScreenEvent$Opening 가드(Forge_Client_v15.js).
 //
 // ── 이 파일이 하는 일 ─────────────────────────────────────────────
 //  1) 숫돌(minecraft:grindstone) 우클릭(Shift 포함) → 장비 감정 UI
@@ -49,7 +56,7 @@
     if (!c || typeof c.safe !== 'function') {
       if (!CORE_WARNED) {
         CORE_WARNED = true
-        console.error('[Appraise] global.ForgeCore 가 없습니다 — kubejs/server_scripts/Forge_Server_v8.js 가 같이 있어야 감정이 동작합니다.')
+        console.error('[Appraise] global.ForgeCore 가 없습니다 — kubejs/server_scripts/Forge_Server_v9.js 가 같이 있어야 감정이 동작합니다.')
       }
       return null
     }
@@ -194,17 +201,30 @@
   // ══════════════════════════════════════════════════════════════
   // 숫돌 우클릭 · /감정 명령어
   // ══════════════════════════════════════════════════════════════
+  // 양손에 대해 rightClicked 가 따로 오므로, 창은 주손(MAIN_HAND)에서만 연다.
+  function isMainHand(event) {
+    try {
+      var h = String(event.hand)
+      if (h.indexOf('OFF') >= 0) return false
+      return true
+    } catch (e) { return true }
+  }
+
   BlockEvents.rightClicked('minecraft:grindstone', event => {
-    // ⚠ 바닐라 숫돌 화면도 어떤 경우에도 열리지 않아야 한다 — 취소를 가장 먼저.
-    try { event.cancel() } catch (eG) { try { event.canceled = true } catch (eG2) {} }
-    var c = core()
-    if (!c) return
-    c.safe('appraise_click', () => {
-      var player = event.player
-      if (!player) return
-      c.rememberBlock(player, event.block, 'appraise')
-      openAppraise(player)
-    })
+    // 감정 창 열기 → 그 다음 취소.
+    //  ⚠ cancel() 은 EventExit 예외로 핸들러를 끝내므로 try/catch 로 감싸지 말고 마지막에.
+    if (isMainHand(event)) {
+      var c = core()
+      if (c) {
+        c.safe('appraise_click', () => {
+          var player = event.player
+          if (!player) return
+          c.rememberBlock(player, event.block, 'appraise')
+          openAppraise(player)
+        })
+      }
+    }
+    event.cancel()   // ← 바닐라 숫돌창(GrindstoneMenu) 차단 — 여기서 핸들러가 끝난다
   })
 
   ServerEvents.commandRegistry(event => {
@@ -255,5 +275,5 @@
     event.register(root)
   })
 
-  console.info('[Appraise] 감정 서버 v1 준비 완료 — 등급 ' + S.GRADES.length + '단계 / 비용 ' + APPRAISE_COST + '원')
+  console.info('[Appraise] 감정 서버 v2 준비 완료 — 등급 ' + S.GRADES.length + '단계 / 비용 ' + APPRAISE_COST + '원')
 })()

@@ -1,17 +1,36 @@
-// kubejs/server_scripts/Forge_Server_v8.js
+// kubejs/server_scripts/Forge_Server_v9.js
 // ⚒ 모루 강화 — 서버 (강화/수리/잠금 + 인첸트 컴포넌트 기록 + 화면 헬퍼)
 //
 // 필요 파일 세트 (v9 — 감정·각인 분리)
 //   kubejs/startup_scripts/Forge_Shared_v5.js    (공통 표·등급·재료 아이템 등록)
-//   kubejs/server_scripts/Forge_Server_v8.js     (이 파일 — 강화 + 인첸트 기록 + ForgeCore)
-//   kubejs/server_scripts/Appraise_Server_v1.js  (숫돌 감정)
-//   kubejs/server_scripts/Engrave_Server_v1.js   (마법부여대 랜덤 각인)
-//   kubejs/client_scripts/Forge_Client_v14.js    (강화 · 수리 · 잠금 화면 + 툴팁)
+//   kubejs/server_scripts/Forge_Server_v9.js     (이 파일 — 강화 + 인첸트 기록 + ForgeCore)
+//   kubejs/server_scripts/Appraise_Server_v2.js  (숫돌 감정)
+//   kubejs/server_scripts/Engrave_Server_v2.js   (마법부여대 랜덤 각인)
+//   kubejs/client_scripts/Forge_Client_v15.js    (강화 · 수리 · 잠금 화면 + 툴팁)
 //   kubejs/client_scripts/Appraise_Client_v1.js  (감정 화면)
 //   kubejs/client_scripts/Engrave_Client_v1.js   (각인 화면)
 //   kubejs/assets/kubejs/...                     (재료 아이템 텍스처·모델·한글 이름)
-//   ⚠ 구버전은 지워 주세요: Forge_Server_v7.js · Forge_Client_v13.js
+//   ⚠ 구버전은 지워 주세요: Forge_Server_v8.js · Forge_Client_v14.js
+//     Appraise_Server_v1.js · Engrave_Server_v1.js
 //     (같이 있으면 이벤트가 두 번 걸리고, 구버전의 영구 무료 토글이 되살아납니다)
+//
+// ── v9-e (2026-12-15) — 바닐라 모루·마법부여대·숫돌 창 차단 '근본 수정' ──
+//  형락님: "인첸트 테이블하고 모루 아직도 열면 기본 마크 창떠"
+//         "모루는 각인창 뜨다가 꺼지면서 기본 마크 모루창으로 바뀌어"
+//  1) 진짜 원인 — KubeJS 의 event.cancel() 은 EventExit **예외를 던져** 핸들러를 즉시
+//     빠져나가고, KubeJS 가 그 예외를 받아 PlayerInteractEvent.RightClickBlock
+//     .setCanceled(true) (→ useBlock=FALSE · useItem=FALSE) 로 바꿔 줍니다.
+//     그런데 예전 코드는 try { event.cancel() } catch (e) { … } 로 감쌌고,
+//     rhino 는 Java 예외를 JS catch 에서 그대로 잡으므로 **예외가 먹혀 취소가
+//     통째로 사라졌습니다.** → 서버가 AnvilBlock.useWithoutItem 을 실행해
+//     바닐라 AnvilMenu 를 열고, 우리 창을 덮어썼습니다(각인·감정도 같은 헬퍼였다).
+//  2) 수정 — cancel 은 try/catch 없이, 창 열기 뒤 **마지막** 문장으로.
+//  3) 이중 방어 — NeoForge 원본 RightClickBlock(LOWEST)에 직접
+//     setUseBlock(FALSE) · setUseItem(FALSE) · setCanceled(true) 를 거는 하드 가드
+//     (installClickGuard). KubeJS 취소 경로와 무관하게 바닐라 사용을 막습니다.
+//  4) 삼중 방어 — 클라 Forge_Client_v15.js 의 ScreenEvent$Opening 가드
+//     (정확히 바닐라 AnvilScreen / EnchantmentScreen 만 차단).
+//  5) 양손(MAIN_HAND/OFF_HAND) 모두에서 취소하지만 창은 MAIN_HAND 에서만 엽니다.
 //
 // ── v9-d (2026-12-15) — 6강 이상 강화 성공 축하 공지 ─────────────
 //  형락님: "6강부터는 성공할때 성공 축하 메시지 뜨게해줘"
@@ -63,7 +82,7 @@
 //       (Engrave_Server 담당, 세션 저장소는 이 파일 ForgeCore). 일반 각인 창
 //       (/각인·마법부여대)은 OP여도 재료(마력 결정·경험치)가 필요합니다.
 //       강화/각인 세션은 다른 쪽 창을 열면 서로 해제됩니다.
-//  2) 마력 각인 적용/해제·마법부여대 우클릭·/각인 명령은 Engrave_Server_v1.js 로 분리했습니다.
+//  2) 마력 각인 적용/해제·마법부여대 우클릭·/각인 명령은 Engrave_Server_v2.js 로 분리했습니다.
 //     채널: engrave:open (서버→클라) / engrave:refresh·engrave:roll·engrave:clear (클라→서버)
 //     각인 효과는 진짜 마법부여 컴포넌트라 이 파일이 이벤트로 흉내내지 않습니다.
 //     공통 헬퍼는 global.ForgeCore 로 노출하고, Engrave/Appraise 서버가 호출 시점에 조회해 씁니다.
@@ -72,8 +91,8 @@
 // ── 이 파일이 하는 일 ─────────────────────────────────────────────
 //  1) 모루(anvil/chipped/damaged) 우클릭 → 커스텀 강화 UI (Shift+우클릭도 같은 창)
 //     · 바닐라 모루 화면은 완전히 막았습니다 (forge:vanilla 패킷도 열지 않음).
-//     · 숫돌(grindstone) 우클릭 → 감정 UI (Appraise_Server_v1.js)
-//     · 마법부여대 우클릭 → 각인 UI (Engrave_Server_v1.js)
+//     · 숫돌(grindstone) 우클릭 → 감정 UI (Appraise_Server_v2.js)
+//     · 마법부여대 우클릭 → 각인 UI (Engrave_Server_v2.js)
 //  2) 강화(+0~+20) / 수리 / 잠금 처리 — 모든 검증은 서버에서 다시 한다
 //     (클라이언트가 보낸 슬롯 키를 그대로 믿지 않고 실제 아이템을 읽어 확인)
 //  3) 강화 효과를 실제 게임 이벤트에 연결
@@ -1709,10 +1728,73 @@
   // ══════════════════════════════════════════════════════════════
   // 블록 우클릭 · 명령어
   // ══════════════════════════════════════════════════════════════
+  // ── 바닐라 창 차단 (2026-12-15 근본 수정) ───────────────────────────
+  //  규칙 1: cancel 은 절대 try/catch 로 감싸지 않는다.
+  //          (KubeJS 의 cancel 은 EventExit 예외를 던지고, 감싸면 그 예외가 먹혀
+  //           취소가 사라진다 — 바닐라 창이 뜨던 진짜 원인)
+  //  규칙 2: cancel 은 핸들러의 마지막 문장이어야 한다 (그 뒤 코드는 실행되지 않는다).
+  //  규칙 3: 규칙 1·2 위에 NeoForge 원본 이벤트용 하드 가드(installClickGuard)를 둔다.
   function cancelEvent(event) {
-    try { event.cancel() } catch (e) {
-      try { event.canceled = true } catch (e2) {}
+    event.cancel()
+  }
+
+  // 블록 id — NeoForge 원본 이벤트에서 지금 클릭한 블록의 '네임스페이스:이름' 을 얻는다.
+  //  (레벨이 어느 쪽이든 동작하도록 경로를 세 개 준다 — 하나라도 걸리면 충분하다)
+  function blockIdAt(event) {
+    var lb = null
+    try { lb = event.getLevel().kjs$getBlock(event.getPos()) } catch (e0) { lb = null }
+    if (lb) {
+      try { var a = String(lb.kjs$getId()); if (a && a.indexOf(':') > 0) return a } catch (e1) {}
+      try { var b = String(lb.id); if (b && b.indexOf(':') > 0) return b } catch (e2) {}
     }
+    try {
+      var k = String(event.getLevel().getBlockState(event.getPos()).getBlock().kjs$getKey().location())
+      if (k && k.indexOf(':') > 0) return k
+    } catch (e3) {}
+    return ''
+  }
+
+  // NeoForge 원본 PlayerInteractEvent$RightClickBlock 에 '바닐라 사용 금지'를 못 박는다.
+  //   · LOWEST = KubeJS rightClicked(창 열기)가 먼저 돌고 맨 마지막에 온다.
+  //   · KubeJS 쪽에서 이미 취소됐다면 이 리스너는 호출되지 않는다(목적은 이미 달성).
+  //   · setCanceled(true) 는 바이트코드에서 useBlock/useItem 까지 FALSE 로 넣는다
+  //     (NeoForge 21.1.268 RightClickBlock.setCanceled 확인).
+  function installClickGuard(blockIds) {
+    var RC = null
+    var EP = null
+    var TS = null
+    try { RC = Java.loadClass('net.neoforged.neoforge.event.entity.player.PlayerInteractEvent$RightClickBlock') } catch (e1) { RC = null }
+    try { EP = Java.loadClass('net.neoforged.bus.api.EventPriority') } catch (e2) { EP = null }
+    try { TS = Java.loadClass('net.neoforged.neoforge.common.util.TriState') } catch (e3) { TS = null }
+    if (!RC || !EP || !TS) {
+      console.error('[Forge] 바닐라 창 차단 가드를 등록하지 못했습니다 (NeoForge 클래스 로드 실패)')
+      return false
+    }
+    var want = {}
+    var i = 0
+    for (i = 0; i < blockIds.length; i++) want[blockIds[i]] = 1
+    try {
+      NativeEvents.onEvent(EP.LOWEST, RC, event => {
+        var id = blockIdAt(event)
+        if (!id || !want[id]) return
+        try { event.setUseBlock(TS.FALSE) } catch (eB) {}
+        try { event.setUseItem(TS.FALSE) } catch (eI) {}
+        try { event.setCanceled(true) } catch (eC) {}
+      })
+      return true
+    } catch (eR) {
+      console.error('[Forge] 바닐라 창 차단 가드 등록 실패: ' + eR)
+      return false
+    }
+  }
+
+  // 양손에 대해 rightClicked 가 따로 오므로, 창은 주손(MAIN_HAND)에서만 연다.
+  function isMainHand(event) {
+    try {
+      var h = String(event.hand)
+      if (h.indexOf('OFF') >= 0) return false
+      return true
+    } catch (e) { return true }
   }
 
   function isShift(player) {
@@ -1722,26 +1804,32 @@
   }
 
   var ANVILS = ['minecraft:anvil', 'minecraft:chipped_anvil', 'minecraft:damaged_anvil']
+
+  // 0차 방어 — 바닐라 창이 열리면 안 되는 블록 전체(모루 3종 + 마법부여대 + 숫돌)에
+  //   NeoForge 원본 이벤트 하드 가드를 건다. Forge_Server 가 로드되면 세 창 모두 이 가드를 쓴다.
+  installClickGuard(ANVILS.concat(['minecraft:enchanting_table', 'minecraft:grindstone']))
+
   ANVILS.forEach(function (blockId) {
     BlockEvents.rightClicked(blockId, event => {
-      // ⚠ 바닐라 모루 창(AnvilScreen)은 어떤 경우에도 열리지 않아야 한다 (형락님 2026-12-15).
-      //   그래서 **취소를 가장 먼저** 한다 — 아래 작업이 중간에 실패해도 바닐라로 안 빠진다.
-      cancelEvent(event)
-      safe('anvil_click', () => {
-        var player = event.player
-        if (!player) return
-        // Shift 를 눌러도 바닐라로 빠지지 않고 같은 강화 창을 연다.
-        // 모루로 여는 창은 일반 창이라 OP여도 재료가 필요하다 (openForgeNormal 이 세션 해제).
-        rememberBlock(player, event.block, 'anvil')
-        openForgeNormal(player, '')
-      })
+      // 창 열기 → 그 다음 취소. cancel 은 예외로 핸들러를 끝내므로 반드시 마지막.
+      if (isMainHand(event)) {
+        safe('anvil_click', () => {
+          var player = event.player
+          if (!player) return
+          // Shift 를 눌러도 바닐라로 빠지지 않고 같은 강화 창을 연다.
+          // 모루로 여는 창은 일반 창이라 OP여도 재료가 필요하다 (openForgeNormal 이 세션 해제).
+          rememberBlock(player, event.block, 'anvil')
+          openForgeNormal(player, '')
+        })
+      }
+      cancelEvent(event)   // ← 바닐라 모루창(AnvilMenu) 차단 — 여기서 핸들러가 끝난다
     })
   })
 
-  // 마법부여대 우클릭(각인 창)은 Engrave_Server_v1.js 가 담당합니다.
+  // 마법부여대 우클릭(각인 창)은 Engrave_Server_v2.js 가 담당합니다.
 
   // ══════════════════════════════════════════════════════════════
-  // 명령어 — /강화  /강화 관리(OP)   (/각인 은 Engrave_Server_v1.js)
+  // 명령어 — /강화  /강화 관리(OP)   (/각인 은 Engrave_Server_v2.js)
   //   /강화                       일반 강화 창 열기 (OP여도 재료 필요, 세션 해제)
   //   /강화 관리                  관리자 무료 강화 창 열기 (이 창 세션에서만 무료)
   //   /강화 관리 무료 [on|off]    on=관리자 창 열기 / off=세션 해제 (인자 없으면 토글)
@@ -1942,7 +2030,7 @@
     } catch (eMaint) { console.error('[Forge] /강화 점검 연결 실패: ' + eMaint) }
     event.register(root)
 
-    // /각인 명령은 Engrave_Server_v1.js 가 등록합니다.
+    // /각인 명령은 Engrave_Server_v2.js 가 등록합니다.
   })
 
   function hotbarIndex(player) {
@@ -2208,7 +2296,7 @@
   }))
 
   // ══════════════════════════════════════════════════════════════
-  // ForgeCore — Engrave_Server_v1.js 가 호출 시점에 조회해 쓰는 공통 헬퍼
+  // ForgeCore — Engrave_Server_v2.js 가 호출 시점에 조회해 쓰는 공통 헬퍼
   //   (로드 순서와 무관하게, 각인 쪽은 global.ForgeCore 를 그때그때 읽습니다.
   //    여기에 없는 헬퍼를 각인 쪽에 복사해 만들지 마세요 — 저장 키/검증이 갈라집니다)
   //
@@ -2283,6 +2371,8 @@
     lastBlockOf: lastBlockOf,
     clearLastBlock: clearLastBlock,
     cancelEvent: cancelEvent,
+    installClickGuard: installClickGuard,
+    blockIdAt: blockIdAt,
     nbtStr: nbtStr,
     nbtNum: nbtNum,
     nbtBool: nbtBool,
@@ -2303,6 +2393,6 @@
     }
   }
 
-  console.info('[Forge] 서버 v8 준비 완료 — 강화 0~' + F.MAX_ENH + ' / 수리(내구도 100%) / 감정 등급 ' + S.GRADES.length +
+  console.info('[Forge] 서버 v9 준비 완료 — 강화 0~' + F.MAX_ENH + ' / 수리(내구도 100%) / 감정 등급 ' + S.GRADES.length +
     '단계(숫돌) / 각인은 진짜 마법부여(마법부여대) / 재료 ' + F.ITEM_STONE + ' 등')
 })()

@@ -1,12 +1,21 @@
-// kubejs/client_scripts/Forge_Client_v14.js
+// kubejs/client_scripts/Forge_Client_v15.js
 // ⚙ 장비 강화 — 흑요석+골드 왕실 대장간 화면(클라이언트) · forge_v15 텍스처
 //
 // 필요 파일
 //   kubejs/startup_scripts/Forge_Shared_v5.js    (공통 표 · 재료 아이템 등록)
 //   kubejs/server_scripts/Forge_Server_*.js      (서버)
-//   kubejs/client_scripts/Forge_Client_v14.js    ← 이 파일 (강화 · 수리 · 잠금)
+//   kubejs/client_scripts/Forge_Client_v15.js    ← 이 파일 (강화 · 수리 · 잠금)
 //   kubejs/client_scripts/Engrave_Client_v1.js   (마력 각인 전용 창 — 별도 파일)
-//   (구버전 Forge_Client_v13.js 는 지워 주세요 — 같이 있으면 창이 두 번 열립니다)
+//   (구버전 Forge_Client_v14.js 는 지워 주세요 — 같이 있으면 창이 두 번 열립니다)
+//
+// ── v15 · 2026-12-15 바닐라 모루·마법부여대 화면 최후 방어 ─────────────────
+//  형락님: "모루는 각인창 뜨다가 꺼지면서 기본 마크 모루창으로 바뀌어"
+//  서버(Forge_Server_v9 · Engrave_Server_v2)의 취소가 고쳐지기 전까지는 서버가
+//  바닐라 OpenScreen(AnvilMenu) 패킷을 보내 우리 창을 덮어썼습니다. 서버 쪽이
+//  1차 수정이고, 이 파일은 마지막 그물입니다:
+//   · ScreenEvent$Opening 에서 **정확히 바닐라 AnvilScreen / EnchantmentScreen /
+//     GrindstoneScreen 만** 열리지 않게 막고(다른 모드 화면·우리 커스텀 창은 절대 건드리지 않음),
+//     서버가 열어 둔 바닐라 컨테이너는 바로 닫아 화면·컨테이너가 어긋나지 않게 합니다.
 //
 // ── v14 · 2026-12-15 분해 탭 제거 ───────────────────────────────
 //  형락님: "분해기능 빼버려"
@@ -3367,5 +3376,64 @@
   }
   registerTooltip()
 
-  console.info('[Forge] 클라이언트 v14 준비 완료 (흑요석+금박 텍스처 · 탭 3종 강화/수리/잠금 · 5타 단조)')
+  // ══════════════════════════════════════════════════════════════
+  // 바닐라 모루·마법부여대 화면 최후 방어 (2026-12-15)
+  // ══════════════════════════════════════════════════════════════
+  //  서버가 어떤 이유로든 바닐라 OpenScreen(AnvilMenu · EnchantmentMenu)을 보내면
+  //  그 화면이 우리 창을 덮어씁니다. 서버(Forge_Server_v9 · Engrave_Server_v2)가
+  //  1차 방어이고, 여기는 마지막 그물입니다 — 정확히 바닐라 AnvilScreen /
+  //  EnchantmentScreen 두 클래스(그 하위 포함)만 막습니다.
+  //  다른 모드 화면·우리 커스텀 창은 절대 건드리지 않습니다.
+  function registerVanillaScreenGuard() {
+    var AnvilScreenCls = null
+    var EnchantScreenCls = null
+    var GrindScreenCls = null
+    try { AnvilScreenCls = Java.loadClass('net.minecraft.client.gui.screens.inventory.AnvilScreen') } catch (e1) { AnvilScreenCls = null }
+    try { EnchantScreenCls = Java.loadClass('net.minecraft.client.gui.screens.inventory.EnchantmentScreen') } catch (e2) { EnchantScreenCls = null }
+    try { GrindScreenCls = Java.loadClass('net.minecraft.client.gui.screens.inventory.GrindstoneScreen') } catch (e3) { GrindScreenCls = null }
+    if (!AnvilScreenCls && !EnchantScreenCls && !GrindScreenCls) {
+      console.error('[Forge] 바닐라 화면 가드를 등록하지 못했습니다 (화면 클래스 로드 실패)')
+      return
+    }
+    try {
+      NativeEvents.onEvent('net.neoforged.neoforge.client.event.ScreenEvent$Opening', event => {
+        var scr = null
+        try { scr = event.getNewScreen() } catch (e0) { return }
+        if (!scr) return
+        var hit = false
+        try { if (AnvilScreenCls && (scr instanceof AnvilScreenCls)) hit = true } catch (e3) {}
+        try { if (!hit && EnchantScreenCls && (scr instanceof EnchantScreenCls)) hit = true } catch (e4) {}
+        try { if (!hit && GrindScreenCls && (scr instanceof GrindScreenCls)) hit = true } catch (e5) {}
+        if (!hit) return
+        // 1) 바닐라 화면은 열지 않는다 — 우리 창이 그대로 남는다
+        try { event.setCanceled(true) } catch (eC) {}
+        // 2) 서버가 방금 연 바닐라 컨테이너는 바로 닫는다 (빈 모루창이 서버에 남지 않게)
+        closeServerContainer()
+      })
+    } catch (eR) {
+      console.error('[Forge] 바닐라 화면 가드 등록 실패: ' + eR)
+    }
+  }
+
+  // 바닐라가 열어 둔 컨테이너를 서버에 닫으라고 알리고 클라 상태도 인벤토리로 되돌린다.
+  function closeServerContainer() {
+    try {
+      var p = mc.player
+      if (!p) return
+      var menu = null
+      try { menu = p.containerMenu } catch (e0) { menu = null }
+      if (!menu) return
+      var id = 0
+      try { id = Number(menu.containerId) } catch (e1) { id = 0 }
+      if (id <= 0) return
+      try {
+        var PktCls = Java.loadClass('net.minecraft.network.protocol.game.ServerboundContainerClosePacket')
+        p.connection.send(new PktCls(id))
+      } catch (e2) {}
+      try { p.containerMenu = p.inventoryMenu } catch (e3) {}
+    } catch (e) {}
+  }
+  registerVanillaScreenGuard()
+
+  console.info('[Forge] 클라이언트 v15 준비 완료 (흑요석+금박 텍스처 · 탭 3종 강화/수리/잠금 · 5타 단조 · 바닐라창 가드)')
 })()
