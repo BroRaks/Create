@@ -1451,6 +1451,22 @@
   var loggedRenderOnce = false
   var loggedScreens = {}
 
+  // 로그 중복 제거용 키 — 화면 문자열에는 @해시·마우스 좌표가 붙어 매 틱 달라진다
+  //   (2026-12-15: 이 줄이 틱마다 찍혀 client.log 를 덮어 [Chat] 진단이 묻혔다)
+  function screenLogKey(cn) {
+    var s = String(cn || '')
+    var k = s.indexOf('ScreenWrapper(')
+    if (k >= 0) {
+      var j = s.indexOf('screen=')
+      if (j >= 0) s = s.substring(j + 7)
+    }
+    var at = s.indexOf('@')
+    if (at > 0) s = s.substring(0, at)
+    var comma = s.indexOf(',')
+    if (comma > 0) s = s.substring(0, comma)
+    return s.replace(/\)$/, '')
+  }
+
   function screenClassName(scr) {
     if (!scr) return ''
     try { return String(scr.getClass().getName()) } catch (e) {}
@@ -2459,8 +2475,9 @@
       if (!mc) return
       if (mc.screen) {
         var cn = screenClassName(mc.screen)
-        if (cn && !loggedScreens[cn]) {
-          loggedScreens[cn] = true
+        var ck = screenLogKey(cn)
+        if (ck && !loggedScreens[ck]) {
+          loggedScreens[ck] = true
           console.info(logTag + 'ClientEvents.tick screen: ' + cn + ' (inv=' + isInventoryScreen(mc.screen) + ')')
         }
         // 인벤토리가 떠 있는 동안 잔액/장신구를 가끔 새로 읽는다
