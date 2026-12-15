@@ -6,10 +6,17 @@
 //   kubejs/server_scripts/Forge_Server_v8.js       (강화 · 인첸트 반영 · ForgeCore)
 //   kubejs/server_scripts/Appraise_Server_v1.js    (숫돌 감정)
 //   kubejs/server_scripts/Engrave_Server_v1.js     (마법부여대 랜덤 각인)
-//   kubejs/client_scripts/Forge_Client_v14.js      (강화 · 분해 · 잠금 창 + 툴팁)
+//   kubejs/client_scripts/Forge_Client_v14.js      (강화 · 수리 · 분해 · 잠금 창 + 툴팁)
 //   kubejs/client_scripts/Appraise_Client_v1.js    (장비 감정 창)
 //   kubejs/client_scripts/Engrave_Client_v1.js     (마력 각인 창)
 //   kubejs/assets/kubejs/...                      ← 재료 아이템 · GUI(forge_v15/engrave_v1/appraise_v1)
+//
+// ── v10 (2026-12-15) — 모루에 「수리」 탭 ─────────────────────────
+//  1) 모루 창이 4탭(강화 · 수리 · 분해 · 잠금, 숫자키 1·2·3·4)이 됩니다.
+//  2) 수리비는 손상 비율 × 재질·종류 기본가 × 등급 배수 × (1 + 강화 보정), 최소 100원.
+//     표는 아래 REPAIR — 완전 손상(내구도 0) 기준 값이고, 손상 50% 면 절반입니다.
+//  3) 장비 목록 패킷에 내구도(damage / maxDamage)가 두 칸 늘어납니다
+//     (encodeItems 끝에 dmg|maxDmg — 옛 12칸 문자열도 그대로 읽힙니다).
 //
 // ── v9 (2026-12-15) — 감정 등급 + 진짜 마법부여 각인 ────────────────
 //  1) 장비 등급(fsys_grade) 7단계를 추가했습니다. 감정 전에는 unidentified(미확인).
@@ -41,7 +48,7 @@
   // 0. 기본 상수
   // ══════════════════════════════════════════════════════════════
   var F = {
-    VERSION: 9,          // 표 내부 버전 (파일 이름 v5 와 별개로 계속 올려 온 번호)
+    VERSION: 10,         // 표 내부 버전 (파일 이름 v5 와 별개로 계속 올려 온 번호)
     MAX_ENH: 20,
     MAX_SLOTS: 6,        // 각인 칸 최대 (신화 6칸)
 
@@ -263,6 +270,50 @@
   }
 
   // ══════════════════════════════════════════════════════════════
+  // 6-b. 수리(Repair) 비용 — 모루 「수리」 탭
+  //    수리비 = 손상 비율 × 기본가(재질·종류) × 등급 배수 × (1 + 강화 보정)
+  //      · FULL[재질][종류] = 내구도가 완전히 0 이 됐을 때의 수리비(원).
+  //        상점 판매가(Shop_Server_v12.js)의 15~35% 수준 — 새로 사는 것보다 비싸지 않게
+  //          다이아몬드 검 520원(상점 1,800) · 다이아몬드 흉갑 12,000원(65,000)
+  //          네더라이트 흉갑 80,000원(450,000) · 겉날개 140,000원(800,000)
+  //      · 손상 50% 면 절반, 최소 100원, 10원 단위 반올림.
+  //      · 등급 배수: 미확인·노말 1.0 → 신화 2.2 (좋은 장비일수록 손이 더 간다)
+  //      · 강화 보정: +1마다 +4% ( +20 = +80% ) — 강화된 장비일수록 복구가 어렵다
+  //    표를 바꾸면 서버·클라이언트·미리보기가 모두 이 함수를 쓰므로 같이 따라옵니다.
+  // ══════════════════════════════════════════════════════════════
+  var REPAIR = {
+    MIN: 100,
+    STEP: 10,
+    ENH_PER: 0.04,
+    FULL: {
+      wood: { weapon: 80, tool: 70, armor: 120 },
+      stone: { weapon: 110, tool: 100, armor: 170 },
+      leather: { weapon: 140, tool: 130, armor: 260 },
+      gold: { weapon: 250, tool: 240, armor: 1800 },
+      iron: { weapon: 150, tool: 140, armor: 1200 },
+      diamond: { weapon: 520, tool: 500, armor: 12000 },
+      netherite: { weapon: 1800, tool: 1700, armor: 80000 },
+      other: { weapon: 200, tool: 190, armor: 400 }
+    },
+    // 재질 표로 잡히지 않는 특수 장비 (상점 값에 맞춰 따로)
+    SPECIAL: {
+      'minecraft:elytra': 140000,
+      'minecraft:shield': 70,
+      'minecraft:turtle_helmet': 380,
+      'minecraft:trident': 2600,
+      'minecraft:mace': 6500,
+      'minecraft:bow': 320,
+      'minecraft:crossbow': 520,
+      'minecraft:fishing_rod': 110,
+      'minecraft:shears': 90
+    },
+    GRADE_MULT: {
+      unidentified: 1, normal: 1, uncommon: 1.1, rare: 1.25, epic: 1.45,
+      unique: 1.7, legendary: 1.95, mythic: 2.2
+    }
+  }
+
+  // ══════════════════════════════════════════════════════════════
   // 7. 순수 함수 — 확률 / 비용 / 강화
   // ══════════════════════════════════════════════════════════════
   function clampInt(v, lo, hi) {
@@ -343,6 +394,53 @@
   function costOf(level) {
     var r = rowOf(COST_TABLE, level)
     return { stones: r.stones, gold: r.gold, crystals: 0 }
+  }
+
+  // 내구도가 완전히 0 인 장비의 수리비 (재질 · 종류)
+  function repairFullOf(itemId) {
+    var id = String(itemId === undefined || itemId === null ? '' : itemId).toLowerCase()
+    if (REPAIR.SPECIAL[id] !== undefined) return REPAIR.SPECIAL[id]
+    var row = REPAIR.FULL[tierOf(id)]
+    if (!row) row = REPAIR.FULL.other
+    var cat = categoryOf(id)
+    var v = cat ? row[cat] : null
+    if (v === undefined || v === null) v = REPAIR.FULL.other.other
+    return v
+  }
+
+  // 수리 한 번 견적
+  //   damage / maxDamage : 지금 손상도와 최대 내구도 (0 이면 수리 불필요)
+  //   반환 { ok, gold, ratio, pct, max, damage, cur, full, gradeMult, enhMult }
+  function repairQuote(itemId, damage, maxDamage, enh, grade) {
+    var m = Math.floor(Number(maxDamage) || 0)
+    var d = Math.floor(Number(damage) || 0)
+    if (m < 0) m = 0
+    if (d < 0) d = 0
+    if (m > 0 && d > m) d = m
+    var out = {
+      ok: false, gold: 0, ratio: 0, pct: 0,
+      max: m, damage: m > 0 ? d : 0, cur: m > 0 ? (m - d) : 0,
+      full: 0, gradeMult: 1, enhMult: 1
+    }
+    if (m <= 0) return out
+    out.ratio = d / m
+    out.pct = Math.round(out.ratio * 100)
+    var full = repairFullOf(itemId)
+    out.full = full
+    out.gradeMult = REPAIR.GRADE_MULT[gradeIdOf(grade)] || 1
+    out.enhMult = 1 + clampInt(enh, 0, F.MAX_ENH) * REPAIR.ENH_PER
+    if (d <= 0) return out
+    var raw = full * out.ratio * out.gradeMult * out.enhMult
+    var gold = Math.round(raw / REPAIR.STEP) * REPAIR.STEP
+    if (gold < REPAIR.MIN) gold = REPAIR.MIN
+    out.gold = gold
+    out.ok = true
+    return out
+  }
+
+  function repairCostText(q) {
+    if (!q || !q.ok) return '0원'
+    return goldText(q.gold) + '원'
   }
 
   function enhanceRoll(level, roll, protect, luck, downGuard, minigameBonus) {
@@ -749,8 +847,8 @@
 
   // ══════════════════════════════════════════════════════════════
   // 13. 장비 목록 직렬화
-  //   key|itemId|enh|lock|seal1|seal2|cat|grade|seal3|seal4|seal5|seal6
-  //   (칸 값은 'id@lv', 빈 칸은 빈 문자열)
+  //   key|itemId|enh|lock|seal1|seal2|cat|grade|seal3|seal4|seal5|seal6|dmg|maxDmg
+  //   (칸 값은 'id@lv', 빈 칸은 빈 문자열 · dmg/maxDmg 는 v10 에서 뒤에 붙였다)
   // ══════════════════════════════════════════════════════════════
   function encodeItems(list) {
     var out = []
@@ -770,6 +868,8 @@
         gradeIdOf(it.grade)
       ]
       for (var s = 2; s < F.MAX_SLOTS; s++) fields.push(slotText(slots[s]))
+      fields.push(String(clampInt(it.dmg, 0, 99999)))
+      fields.push(String(clampInt(it.maxDmg, 0, 99999)))
       out.push(fields.join('|'))
     }
     return out.join('\n')
@@ -794,6 +894,12 @@
           slots[s] = parseSlotText(p[7 + s - 1])
         }
       }
+      var maxDmg = 0
+      var dmg = 0
+      if (p.length >= 14) {
+        maxDmg = clampInt(p[13], 0, 99999)
+        dmg = clampInt(p[12], 0, maxDmg > 0 ? maxDmg : 99999)
+      }
       out.push({
         key: p[0],
         itemId: p[1],
@@ -801,7 +907,9 @@
         lock: p[3] === '1',
         slots: slots,
         grade: grade,
-        cat: p[6]
+        cat: p[6],
+        dmg: dmg,
+        maxDmg: maxDmg
       })
     }
     return out
@@ -905,6 +1013,10 @@
     downRate: downRate,
     destroyRate: destroyRate,
     costOf: costOf,
+    REPAIR: REPAIR,
+    repairFullOf: repairFullOf,
+    repairQuote: repairQuote,
+    repairCostText: repairCostText,
     enhanceRoll: enhanceRoll,
     itemPath: itemPath,
     categoryOf: categoryOf,

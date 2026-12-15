@@ -1,17 +1,28 @@
 // kubejs/server_scripts/Forge_Server_v8.js
-// ⚒ 모루 강화 — 서버 (강화/분해/잠금 + 인첸트 컴포넌트 기록 + 화면 헬퍼)
+// ⚒ 모루 강화 — 서버 (강화/수리/분해/잠금 + 인첸트 컴포넌트 기록 + 화면 헬퍼)
 //
 // 필요 파일 세트 (v9 — 감정·각인 분리)
 //   kubejs/startup_scripts/Forge_Shared_v5.js    (공통 표·등급·재료 아이템 등록)
 //   kubejs/server_scripts/Forge_Server_v8.js     (이 파일 — 강화 + 인첸트 기록 + ForgeCore)
 //   kubejs/server_scripts/Appraise_Server_v1.js  (숫돌 감정)
 //   kubejs/server_scripts/Engrave_Server_v1.js   (마법부여대 랜덤 각인)
-//   kubejs/client_scripts/Forge_Client_v14.js    (강화 화면 + 툴팁)
+//   kubejs/client_scripts/Forge_Client_v14.js    (강화 · 수리 · 분해 · 잠금 화면 + 툴팁)
 //   kubejs/client_scripts/Appraise_Client_v1.js  (감정 화면)
 //   kubejs/client_scripts/Engrave_Client_v1.js   (각인 화면)
 //   kubejs/assets/kubejs/...                     (재료 아이템 텍스처·모델·한글 이름)
 //   ⚠ 구버전은 지워 주세요: Forge_Server_v7.js · Forge_Client_v13.js
 //     (같이 있으면 이벤트가 두 번 걸리고, 구버전의 영구 무료 토글이 되살아납니다)
+//
+// ── v9 (2026-12-15) ──────────────────────────────────────────────
+//  1) 모루 창에 「수리」 탭이 붙었습니다 (forge:repair).
+//     · 손상된(damage > 0) 장비만 수리. 내구도가 가득 찬 장비는 거절합니다.
+//     · 비용은 ForgeCore(Forge_Shared)의 S.repairQuote — 손상 비율 × 기본가 × 등급 × 강화 보정,
+//       최소 100원. 관리자 무료 세션(/강화 관리)이면 0원.
+//     · stack.setDamageValue(0) 으로 내구도를 100% 복구하고, fsys_enh/fsys_lock/fsys_grade/
+//       fsys_seal1~6 과 minecraft:enchantments 는 건드리지 않습니다 (복구 뒤 한 번 더 확인).
+//     · 잠긴 장비도 수리할 수 있습니다 (잠금은 강화·분해만 막습니다).
+//     · 점검 모드(/강화 점검)는 강화와 같은 문을 씁니다.
+//  2) 장비 목록 패킷에 dmg(손상도)·maxDmg(최대 내구도)가 같이 실립니다.
 //
 // ── v8 (2026-12-14) ──────────────────────────────────────────────
 //  1) OP 무료는 "/강화 관리"로 연 관리자 강화창 세션에서만 적용됩니다.
@@ -36,7 +47,7 @@
 //     · 바닐라 모루 화면은 완전히 막았습니다 (forge:vanilla 패킷도 열지 않음).
 //     · 숫돌(grindstone) 우클릭 → 감정 UI (Appraise_Server_v1.js)
 //     · 마법부여대 우클릭 → 각인 UI (Engrave_Server_v1.js)
-//  2) 강화(+0~+20) / 분해 / 잠금 처리 — 모든 검증은 서버에서 다시 한다
+//  2) 강화(+0~+20) / 수리 / 분해 / 잠금 처리 — 모든 검증은 서버에서 다시 한다
 //     (클라이언트가 보낸 슬롯 키를 그대로 믿지 않고 실제 아이템을 읽어 확인)
 //  3) 강화 효과를 실제 게임 이벤트에 연결
 //     · 공격력/방어력/채굴속도 → 플레이어 속성(AttributeModifier) + 피해 보정
@@ -704,6 +715,8 @@
       var cat = S.categoryOf(id)
       if (!cat) continue
       var state = stateOf(st)
+      var mx = itemMaxDamageOf(st)
+      var dm = itemDamageOf(st)
       out.push({
         key: 'inv:' + i,
         itemId: id,
@@ -712,6 +725,8 @@
         grade: state.grade,
         slots: state.slots,
         cat: cat,
+        dmg: mx > 0 ? Math.min(dm, mx) : 0,
+        maxDmg: mx,
         slot: i,
         worn: i >= 36 && i <= 39,
         off: i === 40
@@ -1346,6 +1361,73 @@
     return String(id)
   }
 
+  // ══════════════════════════════════════════════════════════════
+  // 수리 — 내구도 읽기 / 가득 채우기
+  //   1.21.1 은 손상도가 minecraft:damage 컴포넌트입니다. KubeJS 는 그걸
+  //   damageValue / getDamageValue() / setDamageValue() 로 감싸 주므로,
+  //   쓸 수 있는 경로를 순서대로 시도하고 **실제 값을 되읽어** 확인합니다.
+  // ══════════════════════════════════════════════════════════════
+  function itemDamageOf(st) {
+    if (!st) return 0
+    try {
+      if (typeof st.getDamageValue === 'function') {
+        var a = Number(st.getDamageValue())
+        if (!isNaN(a)) return Math.max(0, Math.floor(a))
+      }
+    } catch (e) {}
+    try {
+      var b = st.damageValue
+      if (b !== undefined && b !== null) {
+        var n = Number(b)
+        if (!isNaN(n)) return Math.max(0, Math.floor(n))
+      }
+    } catch (e2) {}
+    return 0
+  }
+
+  function itemMaxDamageOf(st) {
+    if (!st) return 0
+    try {
+      if (typeof st.getMaxDamage === 'function') {
+        var a = Number(st.getMaxDamage())
+        if (!isNaN(a) && a > 0) return Math.floor(a)
+      }
+    } catch (e) {}
+    try {
+      var b = st.maxDamage
+      if (b !== undefined && b !== null) {
+        var n = Number(b)
+        if (!isNaN(n) && n > 0) return Math.floor(n)
+      }
+    } catch (e2) {}
+    try {
+      var it = st.item
+      if (it) {
+        var m = Number(it.maxDamage)
+        if (!isNaN(m) && m > 0) return Math.floor(m)
+      }
+    } catch (e3) {}
+    return 0
+  }
+
+  // 내구도를 가득 채운다 — 손상도만 0 으로 (다른 컴포넌트는 건드리지 않는다)
+  function repairStackToFull(st) {
+    if (isEmptyStack(st)) return false
+    if (itemMaxDamageOf(st) <= 0) return false
+    if (itemDamageOf(st) <= 0) return true
+    var paths = []
+    paths.push(function () { if (typeof st.setDamageValue === 'function') st.setDamageValue(0) })
+    paths.push(function () { st.damageValue = 0 })
+    paths.push(function () { if (typeof st.setDamage === 'function') st.setDamage(0) })
+    paths.push(function () { st.set('minecraft:damage', 0) })
+    paths.push(function () { st.remove('minecraft:damage') })
+    for (var i = 0; i < paths.length; i++) {
+      try { paths[i]() } catch (e) {}
+      if (itemDamageOf(st) <= 0) return true
+    }
+    return itemDamageOf(st) <= 0
+  }
+
   function runLock(player, key, wantLock, expectId) {
     var stack = stackAt(player, key)
     if (!stack) { sendForge(player, '장비를 찾지 못했습니다.'); return }
@@ -1356,6 +1438,74 @@
       return
     }
     sendForge(player, (wantLock ? '잠금 설정: ' : '잠금 해제: ') + itemNameOf(state.itemId))
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  // 수리 — 손상된 장비의 내구도를 100% 로 (강화·각인·잠금은 그대로)
+  //   · 잠긴 장비도 수리할 수 있다 (잠금은 강화·분해만 막는다)
+  //   · 비용은 서버가 실제 아이템(damage/maxDamage/강화/등급)으로 다시 계산한다
+  // ══════════════════════════════════════════════════════════════
+  function runRepair(player, key, expectId) {
+    var stack = stackAt(player, key)
+    if (!stack) { sendForge(player, '장비를 찾지 못했습니다. 인벤토리를 확인해 주세요.'); return }
+    if (!itemMatches(player, key, expectId)) { sendForge(player, '장비가 다른 칸으로 옮겨졌습니다. 다시 선택해 주세요.'); return }
+    var maxDmg = itemMaxDamageOf(stack)
+    if (maxDmg <= 0) { sendForge(player, '내구도가 없는 아이템은 수리할 수 없습니다.'); return }
+    var dmgBefore = Math.min(maxDmg, itemDamageOf(stack))
+    var state = stateOf(stack)
+    var quote = S.repairQuote(state.itemId, dmgBefore, maxDmg, state.enh, state.grade)
+    if (dmgBefore <= 0 || !quote.ok) {
+      sendForge(player, '수리할 필요가 없습니다 — 내구도가 가득 찼습니다. (' + maxDmg + ' / ' + maxDmg + ')')
+      return
+    }
+
+    var adminFree = freeOf(player)
+    var goldPlan = null
+    if (!adminFree) {
+      var gi = goldInfo(player)
+      goldPlan = planGold(player, quote.gold)
+      if (!goldPlan.ok) {
+        sendForge(player, '금액이 부족합니다 — 필요 ' + S.goldText(quote.gold) + '원 / 보유 ' + S.goldText(gi.total) + '원')
+        return
+      }
+      if (!payGold(player, goldPlan)) { sendForge(player, '금액을 차감하지 못했습니다. (은행/금 주괴 확인)'); return }
+    }
+
+    var okRepair = repairStackToFull(stack)
+    if (okRepair) {
+      setStackAt(player, key, stack)
+      syncInv(player)
+      var after = stackAt(player, key)
+      if (!after || itemDamageOf(after) > 0) {
+        if (after) repairStackToFull(after)
+        after = stackAt(player, key)
+        okRepair = !!after && itemDamageOf(after) <= 0
+        syncInv(player)
+      }
+      if (okRepair) {
+        // 강화·잠금·등급·각인 칸이 그대로인지 한 번 더 본다 (사라졌으면 되살린다)
+        var afterState = stateOf(after)
+        var same = (afterState.enh === state.enh) && (afterState.lock === state.lock) &&
+          (afterState.grade === state.grade) &&
+          (S.encodeSlots(afterState.slots) === S.encodeSlots(state.slots))
+        if (!same) {
+          commitState(player, key, after, state.enh, state.lock, state.grade, state.slots)
+          syncInv(player)
+        }
+      }
+    }
+    if (!okRepair) {
+      if (!adminFree) refundGold(player, goldPlan)
+      sendForge(player, '내구도를 복구하지 못했습니다.' + (adminFree ? '' : ' (수리비는 돌려드렸습니다)'))
+      return
+    }
+
+    syncInv(player)
+    refreshPlayer(player)
+    var costTxt = adminFree ? '무료' : (S.goldText(quote.gold) + '원')
+    var msg = '수리 완료!  ' + itemNameOf(state.itemId) + '  ' + maxDmg + ' / ' + maxDmg + ' (100%)  ·  ' + costTxt
+    if (adminFree) msg += '  [관리자 무료]'
+    sendForge(player, msg, { outcome: 'repair', from: -1, to: -1 })
   }
 
   // ══════════════════════════════════════════════════════════════
@@ -1412,6 +1562,12 @@
   NetworkEvents.dataReceived('forge:lock', event => safe('lock', () => {
     if (blockIfMaintenance(event.player, FORGE_MAINTENANCE_KEY, '강화')) return
     runLock(event.player, nbtStr(event.data, 'key'), nbtBool(event.data, 'lock'), nbtStr(event.data, 'item'))
+  }))
+
+  // 수리 — 손상된 장비만. 점검 모드는 강화와 같은 문.
+  NetworkEvents.dataReceived('forge:repair', event => safe('repair', () => {
+    if (blockIfMaintenance(event.player, FORGE_MAINTENANCE_KEY, '강화')) return
+    runRepair(event.player, nbtStr(event.data, 'key'), nbtStr(event.data, 'item'))
   }))
 
   // 각인 패킷(forge:seal/unseal)은 v8 부터 없습니다 — engrave:seal/unseal 을 Engrave_Server 가 받습니다.
@@ -1955,6 +2111,10 @@
     isEmptyStack: isEmptyStack,
     itemIdOf: itemIdOf,
     itemNameOf: itemNameOf,
+    itemDamageOf: itemDamageOf,
+    itemMaxDamageOf: itemMaxDamageOf,
+    repairStackToFull: repairStackToFull,
+    openAdminForge: openAdminForge,
     countOf: countOf,
     stateOf: stateOf,
     commitState: commitState,
@@ -1994,6 +2154,6 @@
     applyEnchantComponent: applyEnchantComponent
   }
 
-  console.info('[Forge] 서버 v8 준비 완료 — 강화 0~' + F.MAX_ENH + ' / 감정 등급 ' + S.GRADES.length +
+  console.info('[Forge] 서버 v8 준비 완료 — 강화 0~' + F.MAX_ENH + ' / 수리(내구도 100%) / 감정 등급 ' + S.GRADES.length +
     '단계(숫돌) / 각인은 진짜 마법부여(마법부여대) / 재료 ' + F.ITEM_STONE + ' 등')
 })()
