@@ -1178,7 +1178,8 @@
     st.goldIngots = Number(d.goldIngots) || 0
     st.goldTotal = Number(d.goldTotal) || 0
     if (Number(d.cost) > 0) st.cost = Number(d.cost)
-    st.freeMode = Number(d.freeAdmin) === 1
+    // freeAdmin 은 readPacket 이 0/1 로 꺼낸 값이다 (원본 Tag 를 Boolean 으로 읽지 않는다)
+    st.freeMode = (d.freeAdmin === 1 || d.freeAdmin === true)
     st.hasBlock = Number(d.hasBlock) === 1
     if (d.msg) st.msg = String(d.msg)
     var outcome = d.outcome === undefined || d.outcome === null ? '' : String(d.outcome)

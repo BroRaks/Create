@@ -1172,7 +1172,8 @@
     if (Number(d.crystalNeed) > 0) st.crystalNeed = Number(d.crystalNeed)
     if (Number(d.xp) >= 0) st.xp = Number(d.xp) || 0
     if (Number(d.xpNeed) > 0) st.xpNeed = Number(d.xpNeed)
-    st.freeMode = Number(d.freeAdmin) === 1
+    // freeAdmin 은 readPacket 이 0/1 로 꺼낸 값이다 (원본 Tag 를 Boolean 으로 읽지 않는다)
+    st.freeMode = (d.freeAdmin === 1 || d.freeAdmin === true)
     st.hasBlock = Number(d.hasBlock) === 1
     if (d.msg) st.msg = String(d.msg)
     var outcome = d.outcome === undefined || d.outcome === null ? '' : String(d.outcome)

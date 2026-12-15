@@ -969,7 +969,8 @@
         protect: state.protectOn ? 1 : 0,
         downProtect: state.downProtectOn ? 1 : 0,
         luck: state.luckOn ? 1 : 0,
-        bonus: sg.bonus
+        bonus: sg.bonus,
+        win: state.win || 0
       })
     } catch (e) { ok = false }
     if (!ok) {
@@ -2768,12 +2769,22 @@
     return isNaN(n) ? defVal : n
   }
 
+  // KubeJS 의 CompoundTag 는 data[key] 로 Tag 객체를 돌려줍니다 (숫자 0 도 truthy).
+  //   예전 마지막 줄 `return Boolean(data[key])` 는 **키가 있기만 하면 true** 였고,
+  //   서버가 freeAdmin:0 을 보내도 무료 모드로 읽혔습니다 — 강화 창에만 「관리자 무료」 배지와
+  //   '무료' 비용 표시가 남아 있던 원인입니다 (2026-12-15 형락님: "강화는 아직도 걸려있어").
+  //   각인·감정 창은 처음부터 값 비교(`=== 1`)로 읽어서 이 버그가 없었습니다.
+  //   지금은 '값'만 본다: getDouble/getInt 가 0 이 아니거나, getBoolean 이 true 이거나,
+  //   리터럴 true·1·'1'·'true' 일 때만 참.
   function nbtBool(data, key) {
     if (!data) return false
-    try { if (typeof data.getBoolean === 'function' && data.getBoolean(key)) return true } catch (e) {}
-    try { if (typeof data.getDouble === 'function' && Number(data.getDouble(key))) return true } catch (e2) {}
-    try { if (typeof data.getInt === 'function' && Number(data.getInt(key))) return true } catch (e3) {}
-    try { return Boolean(data[key]) } catch (e4) {}
+    try { if (typeof data.getDouble === 'function' && Number(data.getDouble(key)) !== 0) return true } catch (e) {}
+    try { if (typeof data.getBoolean === 'function' && data.getBoolean(key) === true) return true } catch (e2) {}
+    try { if (typeof data.getInt === 'function' && Number(data.getInt(key)) !== 0) return true } catch (e3) {}
+    try {
+      var v = data[key]
+      return v === true || v === 1 || v === '1' || v === 'true'
+    } catch (e4) {}
     return false
   }
 
@@ -2796,6 +2807,8 @@
       hasBlock: nbtBool(d, 'hasBlock'),
       // freeAdmin=1 일 때만 무료. OP 여부와 무관하게 이 값만 본다.
       freeMode: nbtBool(d, 'freeAdmin'),
+      // 창 번호 — 강화·수리 요청에 그대로 되돌려 보낸다 (관리자 창이 아니면 0)
+      win: nbtNum(d, 'win', 0),
       lastOutcome: nbtStr(d, 'outcome'),
       lastFrom: nbtNum(d, 'from', -1),
       lastTo: nbtNum(d, 'to', -1),
@@ -2852,6 +2865,7 @@
     st.xp = patch.xp
     st.hasBlock = patch.hasBlock
     st.freeMode = !!patch.freeMode
+    st.win = (patch.win === undefined || patch.win === null) ? 0 : patch.win
     st.lastOutcome = clientOutcome(patch.lastOutcome)
     st.lastFrom = (patch.lastFrom === undefined || patch.lastFrom === null) ? -1 : patch.lastFrom
     st.lastTo = (patch.lastTo === undefined || patch.lastTo === null) ? -1 : patch.lastTo
@@ -3033,7 +3047,7 @@
           return
         }
         st.confirm = false
-        try { mc.player.sendData('forge:repair', { key: sel.key, item: sel.itemId }) } catch (eRP) {}
+        try { mc.player.sendData('forge:repair', { key: sel.key, item: sel.itemId, win: st.win || 0 }) } catch (eRP) {}
         return
       }
       if (action === 'lock' || action === 'unlock') {

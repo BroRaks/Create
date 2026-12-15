@@ -943,6 +943,13 @@
   var ADMIN_SESSION = {}
   var ENGRAVE_ADMIN_SESSION = {}
   var APPRAISE_ADMIN_SESSION = {}
+  // 강화 창 번호 — 관리자 창을 열 때마다 1씩 오르고, 일반 창(/강화·모루)은 0 입니다.
+  //   무료 판정은 '세션 + 권한' 만이 아니라 '지금 열려 있는 창 번호'까지 맞아야 참입니다.
+  //   (2026-12-15 형락님: "각인은 이제 관리자 무료 풀렸는데 강화는 아직도 걸려있어")
+  //   → 예전에는 무료 여부가 서버 메모리의 세션 하나뿐이라, 창이 바뀌거나 세션이 남아 있으면
+  //     OP의 일반 강화 창이 무료로 판정될 수 있었습니다. 이제 일반 창은 번호가 0 이라
+  //     세션이 남아 있어도 절대 무료가 되지 않습니다.
+  var ADMIN_WIN = {}
 
   // 권한(>=2) 확인 — 환경마다 이름이 달라 쓸 수 있는 경로를 순서대로 본다
   function isOp(player) {
@@ -965,16 +972,32 @@
     return false
   }
 
-  // 지금 이 플레이어의 강화가 무료인지 (서버 세션 + OP 권한, 둘 다 필요)
-  function freeOf(player) {
+  // 이 플레이어의 관리자 강화 창 번호 (없으면 0)
+  function adminWinOf(player) {
+    if (!player) return 0
+    return Number(ADMIN_WIN[pkey(player)] || 0)
+  }
+
+  // 지금 이 플레이어의 강화가 무료인지 (관리자 창 번호 + 세션 + OP 권한, 전부 필요)
+  //   win 을 넘기면 그 창 번호가 지금 열린 관리자 창과 같아야 합니다.
+  //   (클라이언트가 보낸 창 번호는 위조될 수 있지만, 일반 창 클라이언트는 0 을 보내므로
+  //    "세션이 남아 있어서 OP 강화가 무료" 가 되는 사고는 막힙니다.)
+  function freeOf(player, win) {
     if (!player) return false
     if (ADMIN_SESSION[pkey(player)] !== true) return false
-    return isOp(player)
+    if (!isOp(player)) return false
+    var w = adminWinOf(player)
+    if (w <= 0) return false
+    if (win !== undefined && win !== null) {
+      if (Number(win) !== w) return false
+    }
+    return true
   }
 
   function clearAdminSession(player) {
     if (!player) return
     delete ADMIN_SESSION[pkey(player)]
+    ADMIN_WIN[pkey(player)] = 0
   }
 
   // 지금 이 플레이어의 각인이 무료인지 (각인 관리자 세션 + OP 권한, 둘 다 필요)
@@ -1091,16 +1114,19 @@
   }
 
   // 관리자 강화창 열기 — 세션을 시작하는 유일한 경로 (OP 전용 명령에서만 호출)
+  //   창을 열 때마다 창 번호를 하나 올린다 (그 번호가 무료 판정의 열쇠).
   function openAdminForge(player, msg) {
     if (!player) return
     ADMIN_SESSION[pkey(player)] = true
+    ADMIN_WIN[pkey(player)] = adminWinOf(player) + 1
     lastBlock[pkey(player)] = null
     sendForge(player, msg || '관리자 무료 강화 창입니다 — 이 창에서만 재료·골드 없이 강화합니다. (각인 무료는 /각인 관리 창에서만)')
   }
 
   // 일반 강화창 열기 — 무료 세션을 먼저 지우는 유일한 문 (OP여도 재료·골드 필요)
-  //   /강화 · 모루 3종 우클릭이 모두 이 함수를 지난다. 무료 판정은 세션(ADMIN_SESSION)뿐이라
-  //   여기서 세션을 지우면 OP여도 freeOf() 가 false 가 된다.
+  //   /강화 · 모루 3종 우클릭이 모두 이 함수를 지난다. 무료 판정은 세션(ADMIN_SESSION)과
+  //   창 번호(ADMIN_WIN)를 함께 보므로, 여기서 세션을 지우고 번호를 0 으로 만들면
+  //   OP여도 freeOf() 가 false 가 된다.
   function openForgeNormal(player, msg) {
     if (!player) return
     clearAllAdminSessions(player)
@@ -1125,6 +1151,8 @@
 
   // res: { outcome, from, to } — 결과를 문구가 아니라 필드로 보낸다
   // freeAdmin 은 세션 기준 표시용 값입니다 (실제 무료 판정은 강화 실행 시 서버가 다시 합니다).
+  // win 은 지금 열린 창 번호입니다 — 클라이언트는 이 값을 강화·수리 요청에 그대로 되돌려 보내고,
+  // 서버는 그 번호가 관리자 창 번호와 같을 때만 무료로 처리합니다 (옛 세션·일반 창 차단).
   function sendForge(player, msg, res) {
     if (!player) return
     // 점검 중 비OP에게는 어떤 경로로도 창을 열지 않는다 (모루·지급 등 포함하는 최종 가드)
@@ -1155,6 +1183,7 @@
       blockY: lb ? lb.y : 0,
       blockZ: lb ? lb.z : 0,
       freeAdmin: freeOf(player) ? 1 : 0,
+      win: freeOf(player) ? adminWinOf(player) : 0,
       outcome: res && res.outcome ? String(res.outcome) : '',
       from: res && res.from !== undefined && res.from !== null ? Number(res.from) : -1,
       to: res && res.to !== undefined && res.to !== null ? Number(res.to) : -1,
@@ -1220,7 +1249,7 @@
     return true
   }
 
-  function runEnhance(player, key, useProtect, useLuck, useDown, expectId, minigameBonus) {
+  function runEnhance(player, key, useProtect, useLuck, useDown, expectId, minigameBonus, win) {
     var stack = stackAt(player, key)
     if (!stack) { sendForge(player, '장비를 찾지 못했습니다. 인벤토리를 확인해 주세요.'); return }
     if (!itemMatches(player, key, expectId)) { sendForge(player, '장비가 다른 칸으로 옮겨졌습니다. 다시 선택해 주세요.'); return }
@@ -1230,7 +1259,7 @@
     var cat = S.categoryOf(state.itemId)
     if (!cat) { sendForge(player, '강화할 수 없는 아이템입니다.'); return }
 
-    var adminFree = freeOf(player)
+    var adminFree = freeOf(player, win)
     var lv = state.enh
     var cost = S.costOf(lv)
     // 단조 미니게임 보너스 — 패킷으로 온 값은 여기서도 0~5 정수로 다시 자른다
@@ -1583,7 +1612,7 @@
   //   · 잠긴 장비도 수리할 수 있다 (잠금은 강화·각인만 막는다)
   //   · 비용은 서버가 실제 아이템(damage/maxDamage/강화/등급)으로 다시 계산한다
   // ══════════════════════════════════════════════════════════════
-  function runRepair(player, key, expectId) {
+  function runRepair(player, key, expectId, win) {
     var stack = stackAt(player, key)
     if (!stack) { sendForge(player, '장비를 찾지 못했습니다. 인벤토리를 확인해 주세요.'); return }
     if (!itemMatches(player, key, expectId)) { sendForge(player, '장비가 다른 칸으로 옮겨졌습니다. 다시 선택해 주세요.'); return }
@@ -1597,7 +1626,7 @@
       return
     }
 
-    var adminFree = freeOf(player)
+    var adminFree = freeOf(player, win)
     var goldPlan = null
     if (!adminFree) {
       var gi = goldInfo(player)
@@ -1665,12 +1694,21 @@
   }
 
   // KubeJS sendData 는 숫자를 DoubleTag 로 실을 수 있어서 getBoolean 만 믿으면 안 된다
+  // KubeJS 의 CompoundTag 는 data[key] 로 Tag 객체를 돌려줍니다 (숫자 0 도 truthy).
+  //   그래서 예전 마지막 줄 `Boolean(data[key])` 는 **키가 있기만 하면 true** 였고,
+  //   클라이언트가 protect:0 / luck:0 / lock:0 / freeAdmin:0 을 보내도 전부 켜진 것으로 읽혔습니다.
+  //   (2026-12-15 형락님 "강화는 아직도 관리자 무료가 걸려있어" — 무료 표시가 항상 켜져 있던 원인)
+  //   지금은 '값'만 본다: getDouble/getInt 가 0 이 아니거나, getBoolean 이 true 이거나,
+  //   리터럴 true·1·'1'·'true' 일 때만 참.
   function nbtBool(data, key) {
     if (!data) return false
-    try { if (typeof data.getBoolean === 'function' && data.getBoolean(key)) return true } catch (e) {}
-    try { if (typeof data.getDouble === 'function' && Number(data.getDouble(key))) return true } catch (e2) {}
-    try { if (typeof data.getInt === 'function' && Number(data.getInt(key))) return true } catch (e3) {}
-    try { return Boolean(data[key]) } catch (e4) {}
+    try { if (typeof data.getDouble === 'function' && Number(data.getDouble(key)) !== 0) return true } catch (e) {}
+    try { if (typeof data.getBoolean === 'function' && data.getBoolean(key) === true) return true } catch (e2) {}
+    try { if (typeof data.getInt === 'function' && Number(data.getInt(key)) !== 0) return true } catch (e3) {}
+    try {
+      var v = data[key]
+      return v === true || v === 1 || v === '1' || v === 'true'
+    } catch (e4) {}
     return false
   }
 
@@ -1689,7 +1727,7 @@
     // 점검 중 비OP는 재료 차감 전에 차단 (창이 열려 있었거나 패킷을 직접 보내도 마찬가지)
     if (blockIfMaintenance(event.player, FORGE_MAINTENANCE_KEY, '강화')) return
     runEnhance(event.player, nbtStr(event.data, 'key'), nbtBool(event.data, 'protect'), nbtBool(event.data, 'luck'),
-      nbtBool(event.data, 'downProtect'), nbtStr(event.data, 'item'), nbtNum(event.data, 'bonus', 0))
+      nbtBool(event.data, 'downProtect'), nbtStr(event.data, 'item'), nbtNum(event.data, 'bonus', 0), nbtNum(event.data, 'win', 0))
   }))
 
   // 「분해」는 없어졌습니다 (2026-12-15) — 구버전 클라이언트 패킷이 오더라도
@@ -1707,7 +1745,7 @@
   // 수리 — 손상된 장비만. 점검 모드는 강화와 같은 문.
   NetworkEvents.dataReceived('forge:repair', event => safe('repair', () => {
     if (blockIfMaintenance(event.player, FORGE_MAINTENANCE_KEY, '강화')) return
-    runRepair(event.player, nbtStr(event.data, 'key'), nbtStr(event.data, 'item'))
+    runRepair(event.player, nbtStr(event.data, 'key'), nbtStr(event.data, 'item'), nbtNum(event.data, 'win', 0))
   }))
 
   // 각인 패킷(forge:seal/unseal)은 v8 부터 없습니다 — engrave:seal/unseal 을 Engrave_Server 가 받습니다.
