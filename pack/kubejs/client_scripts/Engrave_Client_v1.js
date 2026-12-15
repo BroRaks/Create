@@ -908,18 +908,19 @@
 
   // 새로고침 작은 버튼 (탭 줄 오른쪽)
 
-  function drawRefreshBtn(g, font, x, y, hovered) {
+  function drawRefreshBtn(g, font, x, y, hovered, h) {
     var w = 54
-    var h = 18
-    fillRect(g, x + 1, y + 2, w, h, (0x66000000 | 0))
-    if (!blitTex(g, hovered ? 'tabOn' : 'tabOff', x, y, w, h)) {
-      bevelBox(g, x, y, w, h, hovered ? T.arcMid : (0xFF2A2060 | 0), hovered ? T.arcDk : (0xFF0C0A28 | 0), hovered ? T.arcHi : T.arcDk)
+    var hh = Math.max(14, Math.round(Number(h) || 18))
+    fillRect(g, x + 1, y + 2, w, hh, (0x66000000 | 0))
+    if (!blitTex(g, hovered ? 'tabOn' : 'tabOff', x, y, w, hh)) {
+      bevelBox(g, x, y, w, hh, hovered ? T.arcMid : (0xFF2A2060 | 0), hovered ? T.arcDk : (0xFF0C0A28 | 0), hovered ? T.arcHi : T.arcDk)
     }
     // 순환 화살표 글리프
-    ringCircle(g, x + 9, y + 9, 4, hovered ? T.gold : T.arcHi, 1)
-    fillRect(g, x + 11, y + 3, 4, 2, hovered ? T.gold : T.arcHi)
-    fillRect(g, x + 13, y + 5, 2, 2, hovered ? T.gold : T.arcHi)
-    drawStr(g, font, '새로고침', x + 17, y + 5, hovered ? T.gold : T.txtDim, true)
+    var cy = y + Math.round(hh / 2)
+    ringCircle(g, x + 9, cy, 4, hovered ? T.gold : T.arcHi, 1)
+    fillRect(g, x + 11, cy - 6, 4, 2, hovered ? T.gold : T.arcHi)
+    fillRect(g, x + 13, cy - 4, 2, 2, hovered ? T.gold : T.arcHi)
+    drawStr(g, font, '새로고침', x + 17, y + Math.round((hh - 8) / 2), hovered ? T.gold : T.txtDim, true)
     return w
   }
 
@@ -1114,9 +1115,13 @@
     var titleH = 26
     var infoY = y + 30
     var infoH = 16
+    // 안내 띠는 아래 패널 줄과 같은 좌우 끝선을 쓴다 (창 테두리 밖으로 넘치지 않게)
+    var infoX = x + inner
+    var infoW = W - inner * 2
+    var infoGap = 6
     var consoleH = clampInt(H * 0.215, 46, 54)
     var consoleY = y + H - 25 - consoleH
-    var bodyY = infoY + infoH + 4
+    var bodyY = infoY + infoH + infoGap
     var bodyH = Math.max(54, consoleY - 4 - bodyY)
     var availW = W - inner * 2
     var leftW = clampInt(availW * 0.255, 98, 116)
@@ -1127,7 +1132,7 @@
       sw: sw, sh: sh,
       x: x, y: y, w: W, h: H,
       title: { x: x + Math.floor((W - 150) / 2), y: y + 3, w: 150, h: titleH },
-      infoY: infoY, infoH: infoH,
+      infoY: infoY, infoH: infoH, infoX: infoX, infoW: infoW, infoGap: infoGap,
       bodyY: bodyY, bodyH: bodyH,
       left: { x: x + inner, y: bodyY, w: leftW, h: bodyH },
       hero: { x: x + inner + leftW + gap, y: bodyY, w: heroW, h: bodyH },
@@ -1406,14 +1411,17 @@
 
     // 등급 카드
     var cardH = 26
-    if (!blitTex(g, 'plate', r.x + 3, y, r.w - 6, cardH)) fillRect(g, r.x + 3, y, r.w - 6, cardH, argb(120, 0x140F36))
-    fillRect(g, r.x + 4, y + 1, 3, cardH - 2, gcol)
-    drawStr(g, font, gid === S.GRADE_UNID ? '미확인' : S.gradeName(gid), r.x + 10, y + 3,
+    var cardX = r.x + 3
+    var cardW = r.w - 6
+    if (!blitTex(g, 'plate', cardX, y, cardW, cardH)) fillRect(g, cardX, y, cardW, cardH, argb(120, 0x140F36))
+    // 등급 색 띠 — 카드 테두리 안쪽에만 (위/아래 4px 여백)
+    fillRect(g, cardX + 3, y + 4, 3, cardH - 8, gcol)
+    drawStr(g, font, gid === S.GRADE_UNID ? '미확인' : S.gradeName(gid), cardX + 11, y + 3,
       gid === S.GRADE_UNID ? T.txtFaint : S.gradeColorHi(gid), true)
-    drawRightStr(g, font, n + '칸', r.x + r.w - 6, y + 3, T.txt, true)
-    drawStr(g, font, n > 0 ? ('최대 Lv.' + S.gradeMaxLv(gid)) : '각인 불가', r.x + 10, y + 13,
+    drawRightStr(g, font, n + '칸', cardX + cardW - 14, y + 3, T.txt, true)
+    drawStr(g, font, n > 0 ? ('최대 Lv.' + S.gradeMaxLv(gid)) : '각인 불가', cardX + 11, y + 13,
       n > 0 ? T.txtDim : T.txtFaint, true)
-    drawRightStr(g, font, usedSlots(sel) + '/' + (n > 0 ? n : 0), r.x + r.w - 6, y + 13, T.txtDim, true)
+    drawRightStr(g, font, usedSlots(sel) + '/' + (n > 0 ? n : 0), cardX + cardW - 14, y + 13, T.txtDim, true)
     y += cardH + 4
 
     // 재료
@@ -1590,17 +1598,17 @@
         drawClose(g, font, closeX, chipY, closeHov)
         clicks.push({ x: closeX, y: chipY, w: 16, h: 16, action: 'close' })
 
-        drawInset(g, L.x + 5, L.infoY, L.w - 10, L.infoH)
-        fillRect(g, L.x + 5, L.infoY, L.w - 10, 1, argb(50, 0xB98AF0))
+        drawInset(g, L.infoX, L.infoY, L.infoW, L.infoH)
+        fillRect(g, L.infoX, L.infoY, L.infoW, 1, argb(50, 0xB98AF0))
         var tip = st.hasBlock
           ? '마법부여대 — 칸을 고르면 맞는 마법부여가 무작위로 새겨집니다'
           : '/각인 — 칸을 고르면 맞는 마법부여가 무작위로 새겨집니다'
-        drawStr(g, font, fitText(font, tip, L.w - 150), L.x + 8, L.infoY + 5, T.txtDim, true)
-        var refX = L.x + L.w - 22 - 54
+        var refX = L.infoX + L.infoW - 4 - 54
+        drawStr(g, font, fitText(font, tip, refX - 4 - (L.infoX + 7)), L.infoX + 7, L.infoY + 5, T.txtDim, true)
         var refHov = hit(mx, my, refX, L.infoY, 54, L.infoH)
-        drawRefreshBtn(g, font, refX, L.infoY, refHov)
+        drawRefreshBtn(g, font, refX, L.infoY, refHov, L.infoH)
         clicks.push({ x: refX, y: L.infoY, w: 54, h: L.infoH, action: 'refresh' })
-        ornRule(g, L.x + 8, L.infoY + L.infoH + 1, L.w - 16, T.arcMid)
+        ornRule(g, L.infoX + 8, L.infoY + L.infoH + 3, L.infoW - 16, T.arcMid)
 
         ensureSel(st)
         var sel = findItem(st, st.selKey)
