@@ -4,9 +4,11 @@
 # Players may locally override this by copying into <instance>/local/ftbchunks-client.snbt
 #   (will NOT be overwritten on modpack update)
 #
-# 사망 웨이포인트는 지도 아이콘으로만 표시한다.
-# in_world_waypoints를 끄면 월드 안 아이콘과 빨간 빛기둥이 함께 사라지고
-# 지도(FTB 지도/미니맵) 아이콘은 남는다. 둘을 따로 켜고 끄는 설정은 없다.
+# 사망 아이콘은 Xaero Minimap deathpoint가 담당한다.
+# (월드에서 아이콘만 보이고 빨간 빛기둥이 없다. 기본값으로 켜져 있다.)
+# FTB 사망 웨이포인트는 빛기둥과 월드 아이콘을 분리할 수 없어 끈다.
+# in_world_waypoints도 꺼서 기존 FTB 웨이포인트의 빛기둥이 다시 뜨지 않게 한다.
+# (FTB 웨이포인트는 지도에서만 보인다. 월드 표시는 Xaero가 담당.)
 # 무덤을 부수면 GraveWaypoint 스크립트가 그 자리 사망 아이콘을 지운다.
 # 나머지 항목은 적지 않으면 FTB Library가 기본값으로 채운다.
 
@@ -14,7 +16,7 @@
 	waypoints: {
 		# Enables creation of death waypoints
 		# Default: true
-		death_waypoints: true
+		death_waypoints: false
 
 		# Show waypoints in world
 		# Default: true

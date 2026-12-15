@@ -1,17 +1,21 @@
 // GraveWaypoint_Client_v1.js
-// 서버가 무덤 파괴를 알려주면 FTB Chunks 사망 웨이포인트 중
+// 서버가 무덤 파괴를 알려주면 Xaero Minimap 사망 웨이포인트 중
 // 그 무덤에 해당하는 것만 지운다. 본인 클라이언트에서만 실행된다.
 //
-// FTB API (ftb-chunks 2101.1.25 jar 확인):
-//   FTBChunksAPI.clientApi().getWaypointManager(ResourceKey<Level>)
-//     -> Optional<WaypointManager>
-//   WaypointManager.getAllWaypoints() / removeWaypoint(Waypoint)
-//   Waypoint.isDeathpoint() / getPos()
+// 사망 아이콘은 Xaero deathpoint가 담당한다 (월드에서 아이콘만 보이고
+// 빛기둥이 없다). FTB Chunks 사망 웨이포인트는 config에서 꺼져 있다.
+// 기존에 쌓인 FTB 사망 아이콘도 같은 좌표면 같이 지운다.
+//
+// Xaero API (xaerominimap 26.6.0 jar 확인):
+//   BuiltInHudModules.MINIMAP.getCurrentSession() -> MinimapSession
+//   session.getWorldManager().getAutoWorld()/getCurrentWorld() -> MinimapWorld
+//   world.getIterableWaypointSets() -> WaypointSet.getWaypoints()
+//   Waypoint.getPurpose().isDeath() / getX() getY() getZ()
+//   session.getWaypointSession().getDeleter()
+//     .begin() / .add(Waypoint) / .deleteCollected(session, world, allSets)
 
 ;(() => {
   var CHANNEL = 'gravewaypoint:remove'
-  // 무덤이 사망 지점에서 밀려 놓일 수 있어, 정확히 일치하는 게 없으면
-  // 무덤 좌표에서 이 거리 안의 가장 가까운 사망 아이콘 하나만 지운다.
   var NEAR_LIMIT_SQ = 16 * 16
 
   function warn(msg) {
@@ -22,67 +26,107 @@
     var s = String(raw || '')
     var matches = s.match(/[a-z0-9_.-]+:[a-z0-9_\/.-]+/g)
     if (!matches || matches.length === 0) return ''
-    // "ResourceKey[minecraft:dimension / minecraft:overworld]" 형태면 마지막 것
     return matches[matches.length - 1]
   }
 
-  function waypointManager(dimId) {
-    var FTBChunksAPI = Java.loadClass('dev.ftb.mods.ftbchunks.api.FTBChunksAPI')
-    var api = FTBChunksAPI.clientApi()
-    if (!api) return null
-    var opt = null
-    if (dimId) {
-      try {
-        var ResourceKey = Java.loadClass('net.minecraft.resources.ResourceKey')
-        var ResourceLocation = Java.loadClass('net.minecraft.resources.ResourceLocation')
-        var Registries = Java.loadClass('net.minecraft.core.registries.Registries')
-        var key = ResourceKey.create(Registries.DIMENSION, ResourceLocation.parse(dimId))
-        opt = api.getWaypointManager(key)
-      } catch (e0) { opt = null }
-    }
-    if (!opt || (typeof opt.isPresent === 'function' && !opt.isPresent())) {
-      // 차원 지정이 실패하면 현재 차원 매니저로 폴백
-      try { opt = api.getWaypointManager() } catch (e1) { opt = null }
-    }
-    if (!opt) return null
-    if (typeof opt.isPresent === 'function') return opt.isPresent() ? opt.get() : null
-    return opt
-  }
-
-  function removeDeathpoint(data) {
-    var dimId = normalizeDim(data.dim)
-    var manager = waypointManager(dimId)
-    if (!manager) return
-
-    var all = manager.getAllWaypoints()
+  function toList(iterable) {
     var list = []
+    if (!iterable) return list
     try {
-      var it = all.iterator()
+      var it = iterable.iterator()
       while (it.hasNext()) list.push(it.next())
     } catch (e0) {
-      try { all.forEach(w => list.push(w)) } catch (e1) {}
+      try { iterable.forEach(v => list.push(v)) } catch (e1) {}
     }
+    return list
+  }
 
+  function pickTarget(candidates, data) {
     var exact = null
     var nearest = null
     var nearestSq = NEAR_LIMIT_SQ
-    list.forEach(w => {
-      try {
-        if (!w.isDeathpoint()) return
-        var p = w.getPos()
-        var x = p.getX(), y = p.getY(), z = p.getZ()
-        if (x === data.deathX && y === data.deathY && z === data.deathZ) exact = w
-        var dSq = (x - data.graveX) * (x - data.graveX)
-          + (y - data.graveY) * (y - data.graveY)
-          + (z - data.graveZ) * (z - data.graveZ)
-        if (dSq < nearestSq) { nearestSq = dSq; nearest = w }
-      } catch (e2) {}
+    candidates.forEach(c => {
+      if (c.x === data.deathX && c.y === data.deathY && c.z === data.deathZ) exact = c
+      var dSq = (c.x - data.graveX) * (c.x - data.graveX)
+        + (c.y - data.graveY) * (c.y - data.graveY)
+        + (c.z - data.graveZ) * (c.z - data.graveZ)
+      if (dSq < nearestSq) { nearestSq = dSq; nearest = c }
     })
+    return exact || nearest
+  }
 
-    var target = exact || nearest
-    if (target) {
-      try { manager.removeWaypoint(target) } catch (e3) { warn('삭제 실패: ' + e3) }
-    }
+  function removeXaeroDeathpoint(data) {
+    var BuiltInHudModules = Java.loadClass('xaero.hud.minimap.BuiltInHudModules')
+    var session = BuiltInHudModules.MINIMAP.getCurrentSession()
+    if (!session) return
+    var wm = session.getWorldManager()
+    var worlds = []
+    try { var aw = wm.getAutoWorld(); if (aw) worlds.push(aw) } catch (e0) {}
+    try {
+      var cw = wm.getCurrentWorld()
+      if (cw && worlds.indexOf(cw) === -1) worlds.push(cw)
+    } catch (e1) {}
+
+    worlds.forEach(world => {
+      try {
+        if (data.dim) {
+          var dimId = ''
+          try { dimId = normalizeDim(String(world.getDimId())) } catch (e2) {}
+          if (dimId && dimId !== data.dim) return
+        }
+        var candidates = []
+        toList(world.getIterableWaypointSets()).forEach(set => {
+          toList(set.getWaypoints()).forEach(w => {
+            try {
+              if (!w.getPurpose() || !w.getPurpose().isDeath()) return
+              candidates.push({ w: w, x: w.getX(), y: w.getY(), z: w.getZ() })
+            } catch (e3) {}
+          })
+        })
+        var target = pickTarget(candidates, data)
+        if (!target) return
+        var deleter = session.getWaypointSession().getDeleter()
+        deleter.begin()
+        deleter.add(target.w)
+        deleter.deleteCollected(session, world, true)
+      } catch (e4) { warn('Xaero 삭제 실패: ' + e4) }
+    })
+  }
+
+  // 기존 FTB 사망 아이콘 정리 (새로 생기지는 않음)
+  function removeFtbDeathpoint(data) {
+    try {
+      var FTBChunksAPI = Java.loadClass('dev.ftb.mods.ftbchunks.api.FTBChunksAPI')
+      var api = FTBChunksAPI.clientApi()
+      if (!api) return
+      var opt = null
+      if (data.dim) {
+        try {
+          var ResourceKey = Java.loadClass('net.minecraft.resources.ResourceKey')
+          var ResourceLocation = Java.loadClass('net.minecraft.resources.ResourceLocation')
+          var Registries = Java.loadClass('net.minecraft.core.registries.Registries')
+          opt = api.getWaypointManager(
+            ResourceKey.create(Registries.DIMENSION, ResourceLocation.parse(data.dim)))
+        } catch (e0) { opt = null }
+      }
+      if (!opt || (typeof opt.isPresent === 'function' && !opt.isPresent())) {
+        try { opt = api.getWaypointManager() } catch (e1) { opt = null }
+      }
+      if (!opt) return
+      var manager = (typeof opt.isPresent === 'function')
+        ? (opt.isPresent() ? opt.get() : null) : opt
+      if (!manager) return
+      var candidates = []
+      toList(manager.getAllWaypoints()).forEach(w => {
+        try {
+          if (!w.isDeathpoint()) return
+          var p = w.getPos()
+          candidates.push({ w: w, x: p.getX(), y: p.getY(), z: p.getZ() })
+        } catch (e2) {}
+      })
+      var target = pickTarget(candidates, data)
+      if (target) manager.removeWaypoint(target.w)
+    } catch (e3) {}
   }
 
   function nbtStr(data, key) {
@@ -108,11 +152,13 @@
   NetworkEvents.dataReceived(CHANNEL, event => {
     try {
       var d = event.data
-      removeDeathpoint({
-        dim: nbtStr(d, 'dim'),
+      var data = {
+        dim: normalizeDim(nbtStr(d, 'dim')),
         graveX: nbtNum(d, 'graveX'), graveY: nbtNum(d, 'graveY'), graveZ: nbtNum(d, 'graveZ'),
         deathX: nbtNum(d, 'deathX'), deathY: nbtNum(d, 'deathY'), deathZ: nbtNum(d, 'deathZ')
-      })
+      }
+      try { removeXaeroDeathpoint(data) } catch (e0) { warn('Xaero 처리 실패: ' + e0) }
+      removeFtbDeathpoint(data)
     } catch (e) { warn('처리 실패: ' + e) }
   })
 })()

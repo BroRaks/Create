@@ -1,9 +1,9 @@
 // GraveWaypoint_Server_v1.js
 // 무덤(gravestone:gravestone)을 부수면 무덤 소유자 클라이언트의
-// FTB Chunks 사망 웨이포인트(지도 아이콘)를 그 자리 것만 지운다.
+// Xaero Minimap 사망 웨이포인트를 그 자리 것만 지운다.
 //
-// - 사망 아이콘 생성: FTB Chunks death_waypoints (config/ftbchunks-client.snbt)
-// - 빛기둥 제거: in_world_waypoints: false (월드 내 아이콘+빛기둥 동시 off, 지도 아이콘 유지)
+// - 사망 아이콘 생성: Xaero deathpoint (기본값 on, 월드에서 아이콘만 보이고 빛기둥 없음)
+// - FTB Chunks 사망 웨이포인트는 config/ftbchunks-client.snbt에서 꺼져 있다.
 // - 소유자가 오프라인이면 server.persistentData에 쌓아뒀다가 로그인 때 보낸다.
 // - 웅크리기 회수(sneak_pickup)는 기본 off라 파괴 경로만 감지한다.
 //   폭발 등으로 무덤이 사라지는 경우는 감지하지 않는다.
