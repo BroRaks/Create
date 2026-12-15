@@ -2105,6 +2105,13 @@
     return S.enchName(e.id) + ' ' + S.roman(e.lv)
   }
 
+  // 툴팁은 z=500 에 그린다.
+  //   목록 아이콘(g.renderItem)은 z=150, 글자는 z+0.03 에 놓이므로 툴팁 배경(z=0)을
+  //   뚫고 올라왔다 (2026-12-15 형락님 제보 "강화에 UI 뒤에있는거 고쳐").
+  //   배경·테두리·글자를 한 번에 올려서 목록 위에 완전히 덮이게 한다.
+  //   (RPG 툴팁 카드 Tooltip_Client_v1 은 z=800 에 그리므로 이 아래에 있다)
+  var TOOLTIP_Z = 500
+
   function drawTooltip(g, font, mx, my, sw, sh, lines) {
     var maxW = 0
     for (var i = 0; i < lines.length; i++) {
@@ -2119,11 +2126,24 @@
     if (tx < 4) tx = 4
     if (ty + boxH > sh - 4) ty = sh - boxH - 4
     if (ty < 4) ty = 4
-    fillRect(g, tx - 1, ty - 1, boxW + 2, boxH + 2, (0x70000000 | 0))
-    vgrad(g, tx, ty, boxW, boxH, (0xFF22222E | 0), (0xFF0E0E15 | 0))
-    box(g, tx, ty, boxW, boxH, T.brassMid)
-    for (var j = 0; j < lines.length; j++) {
-      drawStr(g, font, String(lines[j].text), tx + 5, ty + 4 + j * 10, (lines[j].color | 0), true)
+    var pushed = false
+    try {
+      g.pose().pushPose()
+      pushed = true
+      g.pose().translate(0, 0, TOOLTIP_Z)
+    } catch (eZ) {
+      if (pushed) { try { g.pose().popPose() } catch (eZ2) {} }
+      pushed = false
+    }
+    try {
+      fillRect(g, tx - 1, ty - 1, boxW + 2, boxH + 2, (0x70000000 | 0))
+      vgrad(g, tx, ty, boxW, boxH, (0xFF22222E | 0), (0xFF0E0E15 | 0))
+      box(g, tx, ty, boxW, boxH, T.brassMid)
+      for (var j = 0; j < lines.length; j++) {
+        drawStr(g, font, String(lines[j].text), tx + 5, ty + 4 + j * 10, (lines[j].color | 0), true)
+      }
+    } finally {
+      if (pushed) { try { g.pose().popPose() } catch (eP) {} }
     }
   }
 

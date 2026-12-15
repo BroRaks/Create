@@ -1051,6 +1051,10 @@
     drawStr(g, font, text, x + 12, y + 2, T.txt, true)
   }
 
+  // 툴팁은 z=500 — 목록 아이콘(z=150)·글자(z+0.03)가 툴팁 배경을 뚫고 나오지 않게
+  //   배경·테두리·글자를 한 번에 올린다 (2026-12-15 형락님 제보, 강화 창과 같은 처리)
+  var TOOLTIP_Z = 500
+
   function drawTooltip(g, font, mx, my, sw, sh, lines) {
     var maxW = 0
     for (var i = 0; i < lines.length; i++) {
@@ -1065,14 +1069,27 @@
     if (tx < 4) tx = 4
     if (ty + boxH > sh - 4) ty = sh - boxH - 4
     if (ty < 4) ty = 4
-    fillRect(g, tx + 2, ty + 3, boxW, boxH, (0x66000000 | 0))
-    var tooltipImg = blitNine(g, 'panel', tx, ty, boxW, boxH, 48, 6)
-    if (!tooltipImg) {
-      vgrad(g, tx, ty, boxW, boxH, (0xFF201A52 | 0), (0xFF0A0824 | 0))
+    var pushed = false
+    try {
+      g.pose().pushPose()
+      pushed = true
+      g.pose().translate(0, 0, TOOLTIP_Z)
+    } catch (eZ) {
+      if (pushed) { try { g.pose().popPose() } catch (eZ2) {} }
+      pushed = false
     }
-    box(g, tx, ty, boxW, boxH, T.arcMid)
-    for (var j = 0; j < lines.length; j++) {
-      drawStr(g, font, String(lines[j].text), tx + 6, ty + 4 + j * 10, (lines[j].color | 0), true)
+    try {
+      fillRect(g, tx + 2, ty + 3, boxW, boxH, (0x66000000 | 0))
+      var tooltipImg = blitNine(g, 'panel', tx, ty, boxW, boxH, 48, 6)
+      if (!tooltipImg) {
+        vgrad(g, tx, ty, boxW, boxH, (0xFF201A52 | 0), (0xFF0A0824 | 0))
+      }
+      box(g, tx, ty, boxW, boxH, T.arcMid)
+      for (var j = 0; j < lines.length; j++) {
+        drawStr(g, font, String(lines[j].text), tx + 6, ty + 4 + j * 10, (lines[j].color | 0), true)
+      }
+    } finally {
+      if (pushed) { try { g.pose().popPose() } catch (eP) {} }
     }
   }
 
