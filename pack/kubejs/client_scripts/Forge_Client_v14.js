@@ -4,14 +4,18 @@
 // 필요 파일
 //   kubejs/startup_scripts/Forge_Shared_v5.js    (공통 표 · 재료 아이템 등록)
 //   kubejs/server_scripts/Forge_Server_*.js      (서버)
-//   kubejs/client_scripts/Forge_Client_v14.js    ← 이 파일 (강화 · 수리 · 분해 · 잠금)
+//   kubejs/client_scripts/Forge_Client_v14.js    ← 이 파일 (강화 · 수리 · 잠금)
 //   kubejs/client_scripts/Engrave_Client_v1.js   (마력 각인 전용 창 — 별도 파일)
 //   (구버전 Forge_Client_v13.js 는 지워 주세요 — 같이 있으면 창이 두 번 열립니다)
 //
-// ── v14 · 2026-12-15 수리 탭 추가 ───────────────────────────────
-//  1) 모루 창이 탭 4종(강화 · 수리 · 분해 · 잠금, 숫자키 1·2·3·4)이 됐습니다.
-//     탭 폭은 창 폭과 새로고침 버튼 자리를 빼고 4칸으로 나눠 계산합니다 — 좁은 화면(400px)에서도
+// ── v14 · 2026-12-15 분해 탭 제거 ───────────────────────────────
+//  형락님: "분해기능 빼버려"
+//  0) 모루 창은 탭 3종(강화 · 수리 · 잠금, 숫자키 1·2·3)입니다. 「분해」 탭·화면·버튼·안내 문구와
+//     forge:disassemble 송신을 모두 걷어냈습니다. 여분 재료·경험치를 돌려주는 경로도 없습니다.
+//     (구버전 클라이언트가 forge:disassemble 을 보내면 서버가 안내만 하고 무시합니다)
+//  1) 탭 폭은 창 폭과 새로고침 버튼 자리를 빼고 3칸으로 나눠 계산합니다 — 좁은 화면(400px)에서도
 //     겹치거나 잘리지 않습니다.
+//     (같은 날 수리 탭을 넣을 때는 4탭이었습니다 — 지금은 분해가 빠져 3탭입니다.)
 //  2) 수리 탭 — 왼쪽 목록은 내구 % 를 보여 주고, 가운데는 장비 위 내구도 막대와
 //     3칸 띠(현재 내구도 · 손상 % · 수리 후 가득), 아래 콘솔은 내구도 게이지 → 수리비 → [수리하기].
 //     Enter/Space 로도 수리합니다. 다 고친 장비는 버튼이 [수리 불필요] 로 잠기고,
@@ -21,7 +25,7 @@
 //     콘솔 수리비 칸은 폭을 넓혀(0.205→0.235) 7자리 + 원 이 잘리지 않습니다.
 //
 // ── v14 ─────────────────────────────────────────────────────────
-//  1) 마력 각인 탭을 빼고 탭 3종(강화 · 분해 · 잠금)으로 줄였습니다. (v10 에서 수리 탭을 더해 4종)
+//  1) 마력 각인 탭을 빼고 탭을 줄였습니다. (지금은 분해까지 빠져 강화 · 수리 · 잠금 3종)
 //     각인은 Engrave_Client_v1.js 의 독립 창으로 분리했습니다.
 //     (툴팁의 각인 목록 표시는 정보 표시라 이 파일에 그대로 있습니다.)
 //  2) 화면 그림은 새 텍스처 세트(forge_v15)를 blit 으로 그립니다 —
@@ -32,7 +36,7 @@
 //     오른쪽, 강화하기 버튼 바로 왼쪽에 붙습니다.
 //  3) 서버 데이터 freeAdmin=1 일 때만 「관리자 무료」 배지를 크게 띄우고
 //     비용을 무료로 표시합니다. freeAdmin=0 이면 OP 여도 재료 표시 그대로입니다.
-//  4) 채널: forge:open_anvil 수신 / forge:enhance · disassemble · lock ·
+//  4) 채널: forge:open_anvil 수신 / forge:enhance · lock · repair ·
 //     refresh 송신. 창을 닫을 때(닫기 버튼 · ESC · 다른 화면으로 교체)
 //     forge:close 를 한 번만 보냅니다. 탭 오른쪽 [새로고침] 버튼과 R 키로
 //     forge:refresh 를 보낼 수 있습니다.
@@ -1683,7 +1687,7 @@
   }
 
   // ══════════════════════════════════════════════════════════════
-  // 레이아웃 — 상단 명판 · 탭 4종 · 좌 장비 목록 · 중앙 융합로 · 우 정보 · 하단 콘솔
+  // 레이아웃 — 상단 명판 · 탭 3종 · 좌 장비 목록 · 중앙 융합로 · 우 정보 · 하단 콘솔
   // ══════════════════════════════════════════════════════════════
   function layoutOf(sw, sh) {
     // 창 바깥 가장자리로는 마크 화면이 비쳐 보이게 — 배경 그림은 깔지 않고 어두운 틴트만 준다
@@ -1704,7 +1708,7 @@
     var rightW = clampInt(availW * 0.196, 82, 100)
     var gap = 6
     var heroW = availW - leftW - rightW - gap * 2
-    var tabN = 4
+    var tabN = 3
     var gapTab = 3
     var refW = 54
     var refX = x + W - 28 - refW
@@ -1734,7 +1738,7 @@
   }
 
   // ══════════════════════════════════════════════════════════════
-  // 창 크롬 — 흑요석 창틀 + 금박 명판 + 탭 4종 + 자원 칩
+  // 창 크롬 — 흑요석 창틀 + 금박 명판 + 탭 3종 + 자원 칩
   // ══════════════════════════════════════════════════════════════
   function drawBackdrop(g, sw, sh, L) {
     g.fill(0, 0, sw, sh, (0x99000000 | 0))
@@ -1772,7 +1776,6 @@
     return [
       { id: 'enhance', label: '강화' },
       { id: 'repair', label: '수리' },
-      { id: 'disassemble', label: '분해' },
       { id: 'lock', label: '잠금' }
     ]
   }
@@ -2400,12 +2403,6 @@
         color: dp.max <= 0 ? T.txtFaint : (dp.pct >= 70 ? T.redHi : (dp.pct > 0 ? T.amber : T.green)) })
       cells.push({ label: '수리 후', value: dp.max <= 0 ? '-' : (fmtMoney(dp.max) + ' / ' + fmtMoney(dp.max)),
         color: dp.max <= 0 ? T.txtFaint : T.green })
-    } else if (state.tab === 'disassemble') {
-      var sal = S.salvageList(item.itemId, enh, item.slots)
-      var top0 = sal.items.length > 0 ? itemName(sal.items[0].id) : '-'
-      cells.push({ label: '분해 결과', value: '재료 ' + sal.items.length + '종', color: T.txt })
-      cells.push({ label: '경험치', value: '+' + sal.xp, color: T.green })
-      cells.push({ label: '첫 재료', value: top0, color: T.brassHi })
     } else if (state.tab === 'lock') {
       cells.push({ label: '잠금 상태', value: item.lock ? '잠김' : '열림', color: item.lock ? T.redHi : T.green })
       cells.push({ label: '강화 단계', value: '+' + enh, color: enh > 0 ? S.enhColor(enh) : T.gold })
@@ -2429,7 +2426,7 @@
   }
 
   // ══════════════════════════════════════════════════════════════
-  // 오른쪽 — 각인 정보(표시만) / 회수 목록 / 잠금
+  // 오른쪽 — 각인 정보(표시만) / 수리 / 잠금
   // ══════════════════════════════════════════════════════════════
   function drawInstrument(g, font, L, state, item, mx, my, pushClick) {
     var r = L.right
@@ -2468,38 +2465,20 @@
       return
     }
 
-    if (state.tab === 'disassemble') {
-      var y0 = drawPanelHead(g, font, r, '회수 재료', '')
-      if (!item) return
-      var sal = S.salvageList(item.itemId, item.enh, item.slots)
-      var yy = y0 + 2
-      for (var i = 0; i < sal.items.length && i < 5; i++) {
-        drawItem(g, sal.items[i].id, r.x + 2, yy)
-        drawStr(g, font, fitText(font, itemName(sal.items[i].id), r.w - 36), r.x + 20, yy + 3, T.txt, true)
-        drawRightStr(g, font, '×' + sal.items[i].n, r.x + r.w - 3, yy + 3, T.brassHi, true)
-        yy += 15
-      }
-      yy += 2
-      drawStr(g, font, '경험치 +' + sal.xp, r.x + 4, yy, T.green, true)
-      yy += 11
-      if (yy < r.y + r.h - 10) drawStr(g, font, '재료로 회수', r.x + 4, yy, T.txtDim, true)
-      return
-    }
-
     if (state.tab === 'lock') {
       var y1 = drawPanelHead(g, font, r, '잠금', item && item.lock ? '잠김' : '열림')
       if (!item) return
       drawStr(g, font, item.lock ? '잠겨 있음' : '열려 있음', r.x + 4, y1 + 2, item.lock ? T.redHi : T.green, true)
       var msg = item.lock
-        ? ['이 장비는 잠김.', '강화·분해 막힘.']
-        : ['잠그면 이 장비는', '강화·분해 금지.']
+        ? ['이 장비는 잠김.', '강화·각인 막힘.']
+        : ['잠그면 이 장비는', '강화·각인 금지.']
       for (var li = 0; li < msg.length; li++) {
         drawStr(g, font, msg[li], r.x + 4, y1 + 15 + li * 11, T.txtDim, true)
       }
       var ly = y1 + 15 + msg.length * 11 + 3
       fillRect(g, r.x + 4, ly, r.w - 8, 1, argb(90, 0xB08A4C))
       ly += 5
-      var lockRows = ['강화', '분해', '마력 각인']
+      var lockRows = ['강화', '마력 각인']
       for (var lr = 0; lr < lockRows.length; lr++) {
         if (ly + lr * 11 > r.y + r.h - 12) break
         var blocked = item.lock
@@ -2530,7 +2509,9 @@
     var yy2 = y3 + slotTotal * (slotH + 2) + 1
     fillRect(g, r.x + 4, yy2, r.w - 8, 1, argb(90, 0xB08A4C))
     yy2 += 4
-    drawStr(g, font, '장비 효과', r.x + 4, yy2, T.txtDim, true)
+    // 경고 칸(맨 아래 inset) 위까지만 그린다 — 칸이 꽉 찬 장비(6칸)에서 글자가 겹치지 않게
+    var wy = r.y + r.h - 15
+    if (yy2 + 8 <= wy - 2) drawStr(g, font, '장비 효과', r.x + 4, yy2, T.txtDim, true)
     yy2 += 10
     var eff = []
     var bb = S.bonusOf(item.cat, item.enh, item.slots)
@@ -2541,13 +2522,13 @@
     for (var s3 = 0; s3 < sList3.length; s3++) eff.push(slotLabel(sList3[s3]))
     if (eff.length === 0) eff.push('아직 없음')
     for (var e = 0; e < eff.length && e < 3; e++) {
+      if (yy2 + 8 > wy - 2) break
       fillRect(g, r.x + 5, yy2 + 3, 2, 2, T.gold)
       drawStr(g, font, fitText(font, eff[e], r.w - 16), r.x + 10, yy2, T.txt, true)
       yy2 += 9
     }
     var o0 = null
     try { o0 = S.odds(item.enh, state.protectOn, state.luckOn, state.downProtectOn) } catch (e4) { o0 = null }
-    var wy = r.y + r.h - 15
     var warnTxt = ''
     var warnCol = T.green
     if (item.lock) { warnTxt = '잠김 — 강화 불가'; warnCol = T.redHi }
@@ -2559,7 +2540,7 @@
   }
 
   // ══════════════════════════════════════════════════════════════
-  // 하단 전폭 콘솔 (강화 · 수리 · 분해 · 잠금)
+  // 하단 전폭 콘솔 (강화 · 수리 · 잠금)
   // ══════════════════════════════════════════════════════════════
   // 하단 순서: 게이지 → 재료 → 확률 카드 4종 → 보호권 칩 3개 → 강화하기
   // (보호권 칩은 확률 카드 바로 오른쪽, 강화하기 버튼 바로 왼쪽)
@@ -2582,9 +2563,7 @@
     drawPanel(g, c)
     var G0 = consoleGeom(c)
 
-    if (state.tab === 'disassemble') {
-      drawConsoleDisassemble(g, font, c, G0, state, item, mx, my, pushClick)
-    } else if (state.tab === 'lock') {
+    if (state.tab === 'lock') {
       drawConsoleLock(g, font, c, G0, state, item, mx, my, pushClick)
     } else if (state.tab === 'repair') {
       drawConsoleRepair(g, font, c, G0, state, item, mx, my, pushClick)
@@ -2732,27 +2711,9 @@
     drawLeverSlot(g, font, c, G0, label, can, tone, mx, my, pushClick, 'enhance')
   }
 
-  function drawConsoleDisassemble(g, font, c, G0, state, item, mx, my, pushClick) {
-    drawStr(g, font, fitText(font, '분해하면 장비가 사라지고 강화·각인도 함께 사라집니다', G0.cw - G0.levW - 14), G0.x0 + 4, G0.y0 + 2, T.redHi, true)
-    drawStr(g, font, '되돌릴 수 없습니다', G0.x0 + 4, G0.y0 + 12, T.txtDim, true)
-    if (item) {
-      var sal = S.salvageList(item.itemId, item.enh, item.slots)
-      var ix = G0.x0 + 4
-      var iy = G0.y0 + G0.ch - 18
-      for (var i = 0; i < sal.items.length && i < 5; i++) {
-        drawItem(g, sal.items[i].id, ix, iy)
-        drawStr(g, font, '×' + sal.items[i].n, ix + 17, iy + 4, T.brassHi, true)
-        ix += 38
-      }
-      drawStr(g, font, '경험치 +' + sal.xp, ix + 2, iy + 4, T.green, true)
-    }
-    var can = !!item && !item.lock && !animBusy(state)
-    drawLeverSlot(g, font, c, G0, '분해하기', can, 'danger', mx, my, pushClick, 'disassemble')
-  }
-
   function drawConsoleLock(g, font, c, G0, state, item, mx, my, pushClick) {
     var locked = !!(item && item.lock)
-    drawStr(g, font, fitText(font, locked ? '잠금 중 — 강화·분해가 막힙니다' : '잠그면 실수로 강화·분해하지 않습니다', G0.cw - G0.levW - 14), G0.x0 + 4, G0.y0 + 6, locked ? T.red : T.txt, true)
+    drawStr(g, font, fitText(font, locked ? '잠금 중 — 강화·각인이 막힙니다' : '잠그면 실수로 강화하지 않습니다', G0.cw - G0.levW - 14), G0.x0 + 4, G0.y0 + 6, locked ? T.red : T.txt, true)
     drawStr(g, font, '잠금 상태', G0.x0 + 4, G0.y0 + 22, T.txtDim, true)
     drawStr(g, font, locked ? '잠김' : '열림', G0.x0 + 52, G0.y0 + 22, locked ? T.redHi : T.green, true)
     var can = !!item && !animBusy(state)
@@ -2928,7 +2889,7 @@
   }
 
   // ══════════════════════════════════════════════════════════════
-  // 화면 하나 — 탭 4종 (강화 · 수리 · 분해 · 잠금)
+  // 화면 하나 — 탭 3종 (강화 · 수리 · 잠금)
   // ══════════════════════════════════════════════════════════════
   var activeForge = null
 
@@ -2947,7 +2908,7 @@
     function doAction(st, action) {
       if (!action || action === 'none') return
       if (action.indexOf('tab:') === 0) playSfxSet('tab')
-      else if (action !== 'enhance' && action !== 'repair' && action !== 'disassemble' && action !== 'lock' && action !== 'unlock') playSfxSet('click')
+      else if (action !== 'enhance' && action !== 'repair' && action !== 'lock' && action !== 'unlock') playSfxSet('click')
       if (action === 'refresh') {
         if (animBusy(st)) return
         try { mc.player.sendData('forge:refresh', { mode: 'anvil' }) } catch (eR) {}
@@ -2956,7 +2917,7 @@
       if (action.indexOf('tab:') === 0) {
         if (animBusy(st)) return
         var tabId = action.substring(4)
-        if (tabId !== 'enhance' && tabId !== 'repair' && tabId !== 'disassemble' && tabId !== 'lock') return
+        if (tabId !== 'enhance' && tabId !== 'repair' && tabId !== 'lock') return
         st.tab = tabId
         st.msg = ''
         st.confirm = false
@@ -3046,12 +3007,6 @@
         try { mc.player.sendData('forge:repair', { key: sel.key, item: sel.itemId }) } catch (eRP) {}
         return
       }
-      if (action === 'disassemble') {
-        if (!sel || animBusy(st)) return
-        if (sel.lock) { st.msg = '잠긴 장비입니다. 잠금 탭에서 먼저 풀어 주세요.'; return }
-        try { mc.player.sendData('forge:disassemble', { key: sel.key, item: sel.itemId }) } catch (e2) {}
-        return
-      }
       if (action === 'lock' || action === 'unlock') {
         if (!sel || animBusy(st)) return
         try { mc.player.sendData('forge:lock', { key: sel.key, item: sel.itemId, lock: action === 'lock' ? 1 : 0 }) } catch (e3) {}
@@ -3108,7 +3063,7 @@
         var closeHov = hit(mx, my, closeX, closeY, 16, 16)
         drawClose(g, font, closeX, closeY, closeHov)
         clicks.push({ x: closeX, y: closeY, w: 16, h: 16, action: 'close' })
-        // 새로고침 — 탭 줄 오른쪽 빈자리 (창틀 안쪽, 탭 4개와 겹치지 않게 layoutOf 가 자리를 잡아 준다)
+        // 새로고침 — 탭 줄 오른쪽 빈자리 (창틀 안쪽, 탭 3개와 겹치지 않게 layoutOf 가 자리를 잡아 준다)
         var refHov = hit(mx, my, L.refX, L.tabY, L.refW, L.tabH)
         drawRefreshBtn(g, font, L.refX, L.tabY, refHov)
         clicks.push({ x: L.refX, y: L.tabY, w: L.refW, h: L.tabH, action: 'refresh' })
@@ -3175,9 +3130,9 @@
           return true
         }
         if (keyCode === 82 && !state.stage) { doAction(state, 'refresh'); return true }
-        // 1 · 2 · 3 · 4 — 탭 전환 (강화 · 수리 · 분해 · 잠금)
-        if (!state.stage && keyCode >= 49 && keyCode <= 52) {
-          var tabOrder = ['enhance', 'repair', 'disassemble', 'lock']
+        // 1 · 2 · 3 — 탭 전환 (강화 · 수리 · 잠금)
+        if (!state.stage && keyCode >= 49 && keyCode <= 51) {
+          var tabOrder = ['enhance', 'repair', 'lock']
           doAction(state, 'tab:' + tabOrder[keyCode - 49])
           return true
         }
@@ -3377,7 +3332,7 @@
           if (!sl) continue
           lines.push('\u00a7b\u25c6 ' + S.enchName(sl.id) + ' ' + S.roman(sl.lv) + '\u00a7r \u00a78(Lv.' + sl.lv + ')')
         }
-        if (state.lock) lines.push('\u00a78잠김 (강화·분해 금지)')
+        if (state.lock) lines.push('\u00a78잠김 (강화·각인 금지)')
         var list = null
         try { list = event.getToolTip() } catch (e2) { list = null }
         if (!list) return
@@ -3392,5 +3347,5 @@
   }
   registerTooltip()
 
-  console.info('[Forge] 클라이언트 v14 준비 완료 (스팀펑크 텍스처 · 탭 4종 강화/수리/분해/잠금 · 5타 단조)')
+  console.info('[Forge] 클라이언트 v14 준비 완료 (흑요석+금박 텍스처 · 탭 3종 강화/수리/잠금 · 5타 단조)')
 })()

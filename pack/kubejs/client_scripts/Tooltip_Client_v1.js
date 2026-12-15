@@ -550,7 +550,7 @@
       color: info.used > 0 ? COL.ench : COL.dim
     })
     rows.push({ label: '개수', value: String(info.count) + ' / ' + String(maxStackOf(info)), color: COL.value })
-    if (info.lock) rows.push({ label: '잠금', value: '잠김 (강화·분해 금지)', color: COL.warn })
+    if (info.lock) rows.push({ label: '잠금', value: '잠김 (강화·각인 금지)', color: COL.warn })
     return rows
   }
 

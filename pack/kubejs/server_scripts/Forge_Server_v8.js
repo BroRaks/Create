@@ -1,17 +1,24 @@
 // kubejs/server_scripts/Forge_Server_v8.js
-// ⚒ 모루 강화 — 서버 (강화/수리/분해/잠금 + 인첸트 컴포넌트 기록 + 화면 헬퍼)
+// ⚒ 모루 강화 — 서버 (강화/수리/잠금 + 인첸트 컴포넌트 기록 + 화면 헬퍼)
 //
 // 필요 파일 세트 (v9 — 감정·각인 분리)
 //   kubejs/startup_scripts/Forge_Shared_v5.js    (공통 표·등급·재료 아이템 등록)
 //   kubejs/server_scripts/Forge_Server_v8.js     (이 파일 — 강화 + 인첸트 기록 + ForgeCore)
 //   kubejs/server_scripts/Appraise_Server_v1.js  (숫돌 감정)
 //   kubejs/server_scripts/Engrave_Server_v1.js   (마법부여대 랜덤 각인)
-//   kubejs/client_scripts/Forge_Client_v14.js    (강화 · 수리 · 분해 · 잠금 화면 + 툴팁)
+//   kubejs/client_scripts/Forge_Client_v14.js    (강화 · 수리 · 잠금 화면 + 툴팁)
 //   kubejs/client_scripts/Appraise_Client_v1.js  (감정 화면)
 //   kubejs/client_scripts/Engrave_Client_v1.js   (각인 화면)
 //   kubejs/assets/kubejs/...                     (재료 아이템 텍스처·모델·한글 이름)
 //   ⚠ 구버전은 지워 주세요: Forge_Server_v7.js · Forge_Client_v13.js
 //     (같이 있으면 이벤트가 두 번 걸리고, 구버전의 영구 무료 토글이 되살아납니다)
+//
+// ── v9-b (2026-12-15) — 「분해」 제거 ──────────────────────────────
+//  형락님: "분해기능 빼버려"
+//  1) 분해 처리(runDisassemble)를 지웠습니다 — 장비가 사라지고 재료·경험치가 돌아오는
+//     경로가 더 이상 없습니다. 공용 표(SALVAGE·salvageList)도 Forge_Shared에서 걷어냈습니다.
+//  2) forge:disassemble 패킷은 구버전 클라이언트 대비 안내만 하고 아무것도 하지 않습니다.
+//  3) 잠금은 강화·각인을 막습니다 (분해가 없어졌으므로 툴팁·문구도 그렇게 정리).
 //
 // ── v9 (2026-12-15) ──────────────────────────────────────────────
 //  1) 모루 창에 「수리」 탭이 붙었습니다 (forge:repair).
@@ -20,7 +27,7 @@
 //       최소 1,000원. 관리자 무료 세션(/강화 관리)이면 0원.
 //     · stack.setDamageValue(0) 으로 내구도를 100% 복구하고, fsys_enh/fsys_lock/fsys_grade/
 //       fsys_seal1~6 과 minecraft:enchantments 는 건드리지 않습니다 (복구 뒤 한 번 더 확인).
-//     · 잠긴 장비도 수리할 수 있습니다 (잠금은 강화·분해만 막습니다).
+//     · 잠긴 장비도 수리할 수 있습니다 (잠금은 강화·각인만 막습니다).
 //     · 점검 모드(/강화 점검)는 강화와 같은 문을 씁니다.
 //  2) 장비 목록 패킷에 dmg(손상도)·maxDmg(최대 내구도)가 같이 실립니다.
 //
@@ -47,14 +54,14 @@
 //     · 바닐라 모루 화면은 완전히 막았습니다 (forge:vanilla 패킷도 열지 않음).
 //     · 숫돌(grindstone) 우클릭 → 감정 UI (Appraise_Server_v1.js)
 //     · 마법부여대 우클릭 → 각인 UI (Engrave_Server_v1.js)
-//  2) 강화(+0~+20) / 수리 / 분해 / 잠금 처리 — 모든 검증은 서버에서 다시 한다
+//  2) 강화(+0~+20) / 수리 / 잠금 처리 — 모든 검증은 서버에서 다시 한다
 //     (클라이언트가 보낸 슬롯 키를 그대로 믿지 않고 실제 아이템을 읽어 확인)
 //  3) 강화 효과를 실제 게임 이벤트에 연결
 //     · 공격력/방어력/채굴속도 → 플레이어 속성(AttributeModifier) + 피해 보정
 //     · 각인(마법부여) 효과는 진짜 minecraft:enchantments 컴포넌트가 담당하므로
 //       예전 커스텀 각인(흡혈·보스·출혈·번개·3×3·자동제련·재파종·자석·낙하·경험치)은 걷어냈습니다.
 //  4) /강화  /강화 관리(관리자 창·무료·지급·초기화)  명령어 (둘 다 OP 전용)
-//     /강화 점검 (OP) — 점검 토글. 점검 중 비OP는 강화 창을 열거나 강화·분해·잠금을
+//     /강화 점검 (OP) — 점검 토글. 점검 중 비OP는 강화 창을 열거나 강화·수리·잠금을
 //     실행할 수 없고, 열려 있던 창은 강제 종료됩니다. OP는 점검 중에도 이용 가능
 //     (관리자 무료 세션도 그대로). 상태는 server.persistentData 'forge_maintenance'
 //     에 저장돼 재시작 후에도 유지됩니다. 각인 점검(/각인 점검)은 Engrave_Server 담당.
@@ -1132,7 +1139,7 @@
   }
 
   // ══════════════════════════════════════════════════════════════
-  // 강화 / 분해 / 잠금
+  // 강화 / 수리 / 잠금
   // ══════════════════════════════════════════════════════════════
   function rnd100() {
     try { return Math.floor(Math.random() * 100) } catch (e) {}
@@ -1326,35 +1333,6 @@
     return gone
   }
 
-  function runDisassemble(player, key, expectId) {
-    var stack = stackAt(player, key)
-    if (!stack) { sendForge(player, '장비를 찾지 못했습니다.'); return }
-    if (!itemMatches(player, key, expectId)) { sendForge(player, '장비가 다른 칸으로 옮겨졌습니다. 다시 선택해 주세요.'); return }
-    var state = stateOf(stack)
-    if (state.lock) { sendForge(player, '잠긴 장비는 분해할 수 없습니다.'); return }
-    var cat = S.categoryOf(state.itemId)
-    if (!cat) { sendForge(player, '분해할 수 없는 아이템입니다.'); return }
-
-    var salvage = S.salvageList(state.itemId, state.enh, state.slots)
-    var inv = invOf(player)
-    try { inv.setItem(slotIndex(key), Item.of('minecraft:air')) } catch (e) {
-      sendForge(player, '아이템을 꺼내지 못했습니다.')
-      return
-    }
-    var given = []
-    for (var i = 0; i < salvage.items.length; i++) {
-      var it = salvage.items[i]
-      giveId(player, it.id, it.n)
-      given.push(itemNameOf(it.id) + ' ×' + it.n)
-    }
-    if (salvage.xp > 0) {
-      try { player.giveExperiencePoints(salvage.xp) } catch (e) { try { player.addExperiencePoints(salvage.xp) } catch (e2) {} }
-    }
-    var msg = '분해 완료!  ' + given.join(', ')
-    if (salvage.xp > 0) msg += ' · 경험치 +' + salvage.xp
-    sendForge(player, msg)
-  }
-
   function itemNameOf(id) {
     var st = null
     try { st = Item.of(id) } catch (e) {}
@@ -1445,7 +1423,7 @@
 
   // ══════════════════════════════════════════════════════════════
   // 수리 — 손상된 장비의 내구도를 100% 로 (강화·각인·잠금은 그대로)
-  //   · 잠긴 장비도 수리할 수 있다 (잠금은 강화·분해만 막는다)
+  //   · 잠긴 장비도 수리할 수 있다 (잠금은 강화·각인만 막는다)
   //   · 비용은 서버가 실제 아이템(damage/maxDamage/강화/등급)으로 다시 계산한다
   // ══════════════════════════════════════════════════════════════
   function runRepair(player, key, expectId) {
@@ -1557,9 +1535,11 @@
       nbtBool(event.data, 'downProtect'), nbtStr(event.data, 'item'), nbtNum(event.data, 'bonus', 0))
   }))
 
+  // 「분해」는 없어졌습니다 (2026-12-15) — 구버전 클라이언트 패킷이 오더라도
+  // 아이템을 꺼내거나 재료·경험치를 지급하지 않고 안내만 합니다.
   NetworkEvents.dataReceived('forge:disassemble', event => safe('disassemble', () => {
     if (blockIfMaintenance(event.player, FORGE_MAINTENANCE_KEY, '강화')) return
-    runDisassemble(event.player, nbtStr(event.data, 'key'), nbtStr(event.data, 'item'))
+    sendForge(event.player, '분해 기능은 없어졌습니다. 모루에서는 강화·수리·잠금만 쓸 수 있습니다.')
   }))
 
   NetworkEvents.dataReceived('forge:lock', event => safe('lock', () => {
@@ -1584,7 +1564,7 @@
     if (mode === 'enchant') {
       player.tell(Text.gold('[Forge] 바닐라 마법부여대는 사용할 수 없습니다. 마법부여대를 우클릭해 마력 각인 창을 이용해 주세요.'))
     } else {
-      player.tell(Text.gold('[Forge] 바닐라 모루는 사용할 수 없습니다. 모루를 우클릭해 강화·분해·잠금을 이용해 주세요.'))
+      player.tell(Text.gold('[Forge] 바닐라 모루는 사용할 수 없습니다. 모루를 우클릭해 강화·수리·잠금을 이용해 주세요.'))
     }
   }))
 

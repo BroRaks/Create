@@ -6,11 +6,16 @@
 //   kubejs/server_scripts/Forge_Server_v8.js       (강화 · 인첸트 반영 · ForgeCore)
 //   kubejs/server_scripts/Appraise_Server_v1.js    (숫돌 감정)
 //   kubejs/server_scripts/Engrave_Server_v1.js     (마법부여대 랜덤 각인)
-//   kubejs/client_scripts/Forge_Client_v14.js      (강화 · 수리 · 분해 · 잠금 창 + 툴팁)
+//   kubejs/client_scripts/Forge_Client_v14.js      (강화 · 수리 · 잠금 창 + 툴팁)
 //   kubejs/client_scripts/Appraise_Client_v1.js    (장비 감정 창)
 //   kubejs/client_scripts/Engrave_Client_v1.js     (마력 각인 창)
 //   kubejs/server_scripts/NoMending_v1.js          (수선 차단 — 이미 붙은 수선 정리)
 //   kubejs/assets/kubejs/...                      ← 재료 아이템 · GUI(forge_v15/engrave_v1/appraise_v1)
+//
+// ── v13 (2026-12-15) — 「분해」 제거 ──────────────────────────────
+//   형락님: "분해기능 빼버려"
+//   1) 분해 결과 표(SALVAGE)와 salvageList() 를 지웠습니다 — 모루는 3탭(강화 · 수리 · 잠금)입니다.
+//      강화·수리·잠금이 쓰는 표(BONUS·REPAIR·ENCH·등급)는 그대로입니다.
 //
 // ── v12 (2026-12-15) — 수리비 대폭 상향 ──────────────────────────
 //   형락님: "수리비 너무 싸다 좀더 올려줘"
@@ -21,7 +26,7 @@
 //  3) 강화 보정을 단계당 +6% 로 ( +20 = 2.2배, 기존 +80% ), 최소 수리비 100원 → 1,000원.
 //
 // ── v10 (2026-12-15) — 모루에 「수리」 탭 ─────────────────────────
-//  1) 모루 창이 4탭(강화 · 수리 · 분해 · 잠금, 숫자키 1·2·3·4)이 됩니다.
+//  1) 모루 창에 「수리」 탭이 붙었습니다. (지금은 분해가 빠져 3탭)
 //  2) 수리비는 손상 비율 × 재질·종류 기본가 × 등급 배수 × (1 + 강화 보정), 최소 1,000원.
 //     표는 아래 REPAIR — 완전 손상(내구도 0) 기준 값이고, 손상 50% 면 절반입니다.
 //  3) 장비 목록 패킷에 내구도(damage / maxDamage)가 두 칸 늘어납니다
@@ -291,21 +296,7 @@
   }
 
   // ══════════════════════════════════════════════════════════════
-  // 6. 분해 결과
-  // ══════════════════════════════════════════════════════════════
-  var SALVAGE = {
-    netherite: [{ id: 'minecraft:diamond', n: 2 }, { id: 'kubejs:enhance_stone', n: 1 }],
-    diamond: [{ id: 'minecraft:diamond', n: 1 }, { id: 'minecraft:lapis_lazuli', n: 4 }],
-    gold: [{ id: 'minecraft:gold_ingot', n: 3 }, { id: 'minecraft:lapis_lazuli', n: 2 }],
-    iron: [{ id: 'minecraft:iron_ingot', n: 3 }, { id: 'minecraft:lapis_lazuli', n: 2 }],
-    stone: [{ id: 'minecraft:iron_ingot', n: 1 }, { id: 'minecraft:lapis_lazuli', n: 3 }],
-    wood: [{ id: 'minecraft:lapis_lazuli', n: 2 }],
-    leather: [{ id: 'minecraft:lapis_lazuli', n: 2 }],
-    other: [{ id: 'minecraft:lapis_lazuli', n: 1 }]
-  }
-
-  // ══════════════════════════════════════════════════════════════
-  // 6-b. 수리(Repair) 비용 — 모루 「수리」 탭
+  // 5-b. 수리(Repair) 비용 — 모루 「수리」 탭
   //    수리비 = 손상 비율 × 기본가(재질·종류) × 등급 배수 × (1 + 강화 보정)
   //      · FULL[재질][종류] = 내구도가 완전히 0 이 됐을 때의 수리비(원).
   //        (2026-12-15 상향) 다이아몬드 검 5,000 · 다이아몬드 흉갑 18,000 ·
@@ -860,35 +851,7 @@
   }
 
   // ══════════════════════════════════════════════════════════════
-  // 12. 분해
-  // ══════════════════════════════════════════════════════════════
-  function salvageList(itemId, enh, slots) {
-    var tier = tierOf(itemId)
-    var base = SALVAGE[tier] || SALVAGE.other
-    var out = []
-    for (var i = 0; i < base.length; i++) out.push({ id: base[i].id, n: base[i].n })
-    var lv = clampInt(enh, 0, F.MAX_ENH)
-    var refundStone = Math.floor(lv * 0.5)
-    if (refundStone > 0) out.push({ id: F.ITEM_STONE, n: refundStone })
-    var arr = slots || []
-    var n = 0
-    for (var s = 0; s < arr.length; s++) { if (arr[s] && arr[s].id) n++ }
-    var refundCrystal = Math.floor(n * 0.5)
-    if (refundCrystal > 0) out.push({ id: F.ITEM_CRYSTAL, n: refundCrystal })
-    var merged = []
-    for (var j = 0; j < out.length; j++) {
-      var found = null
-      for (var k = 0; k < merged.length; k++) {
-        if (merged[k].id === out[j].id) { found = merged[k]; break }
-      }
-      if (found) found.n += out[j].n
-      else merged.push({ id: out[j].id, n: out[j].n })
-    }
-    return { tier: tier, items: merged, xp: lv * 3 }
-  }
-
-  // ══════════════════════════════════════════════════════════════
-  // 13. 장비 목록 직렬화
+  // 12. 장비 목록 직렬화
   //   key|itemId|enh|lock|seal1|seal2|cat|grade|seal3|seal4|seal5|seal6|dmg|maxDmg
   //   (칸 값은 'id@lv', 빈 칸은 빈 문자열 · dmg/maxDmg 는 v10 에서 뒤에 붙였다)
   // ══════════════════════════════════════════════════════════════
@@ -1099,7 +1062,6 @@
     rollEnchant: rollEnchant,
     bonusOf: bonusOf,
     round2: round2,
-    salvageList: salvageList,
     encodeItems: encodeItems,
     decodeItems: decodeItems,
     goldText: goldText,
