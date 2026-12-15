@@ -248,7 +248,10 @@
     var k = what + ':' + String(err)
     if (logged[k]) return
     logged[k] = true
-    console.error(TAG + what + ': ' + err)
+    // 다음에 또 터질 때 원인을 바로 찾을 수 있게 스택이 있으면 같이 남긴다
+    var stack = ''
+    try { if (err && err.stack) stack = ' @ ' + String(err.stack) } catch (e3) {}
+    console.error(TAG + what + ': ' + err + stack)
   }
 
   function safe(label, fn) {
@@ -1004,7 +1007,7 @@
       }
       drawPop(g, font, pop, mx, my)
     } catch (e) {
-      logOnce('팝업 그리기', e)
+      menuFail('팝업 그리기', e)
     } finally {
       if (pushed) { try { pose.popPose() } catch (e4) {} }
     }
