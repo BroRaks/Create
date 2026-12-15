@@ -1,0 +1,19 @@
+# ServerCore optimizations.yml — Raks Create Server 맞춤 (1단계: 안전)
+# 서버 재시작 후 적용됩니다.
+
+# 청크를 동기로 불러오면서 생기는 렉스파이크를 줄입니다.
+# 지도(map)가 갱신하는 범위가 바닐라보다 좁아질 수 있습니다.
+reduce-sync-loads: true
+
+# 틱 대상 청크 목록을 매 틱이 아니라 1초마다 갱신합니다.
+# 플레이어가 많거나 시야거리가 클 때 효과가 큽니다. Create 기계에는 영향 없습니다.
+cache-ticking-chunks: true
+
+# 커맨드블록 명령을 파싱 결과째 캐시합니다. 커맨드블록을 안 써도 켜 두면 손해 없습니다.
+optimize-command-blocks: true
+
+# 몹 스폰 시 바이옴 조회를 빠르게 합니다. 바이옴 경계에서 몇 블록 어긋날 수 있습니다.
+fast-biome-lookups: true
+
+# 중복 유체 틱(용암 발화 등)을 한 번으로 줄입니다. 동작이 아주 미세하게 달라질 수 있습니다.
+cancel-duplicate-fluid-ticks: true
