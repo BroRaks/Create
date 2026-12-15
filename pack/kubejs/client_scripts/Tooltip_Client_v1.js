@@ -1,0 +1,914 @@
+// kubejs/client_scripts/Tooltip_Client_v1.js
+// 🃏 등급별 RPG 아이템 툴팁 카드 — 장비에 마우스를 올리면 등급 색 카드가 뜬다
+//
+// 필요 파일
+//   kubejs/startup_scripts/Forge_Shared_v5.js       (등급 표 · 각인 칸 · 색)
+//   kubejs/client_scripts/Forge_Client_v14.js        (강화 창 — 툴팁 텍스트는 이 파일로 옮겼다)
+//   kubejs/assets/kubejs/textures/gui/tooltip_v1/    (카드 텍스처 — tools/tooltip/make_tooltip_textures.py 가 만든다)
+//   kubejs/client_scripts/Tooltip_Client_v1.js       ← 이 파일
+//
+// ── 무엇을 하는가 ────────────────────────────────────────────────
+//  1) 감정 등급이 있는 장비(무기·도구·갑옷·방패·활·겉날개 …)에 마우스를 올리면
+//     바닐라 툴팁 대신 등급 색 RPG 카드가 뜬다. 미감정 장비는 '미확인' 카드.
+//     블록·음식·재료처럼 감정 대상이 아닌 아이템은 바닐라 툴팁 그대로다.
+//  2) 카드 구성
+//       상단 — 등급색 그라데이션 · 전통 문양 테두리 · 중앙 원형 액자에 아이템 아이콘
+//              이름(강화 단계 포함) 위, 왼쪽 등급명 / 오른쪽 장비 종류, 아래 한 줄 요약
+//       구분 장식선
+//       하단 — 어두운 패널: 내구도 · 강화 · 등급 · 마력 각인 · 개수 · 잠금
+//              각인 배지(마법부여 이름 + 단계), 그 밖의 모드/바닐라 정보 줄
+//  3) 화면 오른쪽/아래로 넘어가면 카드가 왼쪽/위로 뒤집히고, 그래도 넘치면 화면 안으로 밀어 넣는다.
+//
+// ── 1.21.1 NeoForge API (neoforge-21.1.268 jar 바이트코드로 확인) ──────────
+//   net.neoforged.neoforge.client.event.RenderTooltipEvent
+//     getItemStack() · getGraphics() → GuiGraphics · getX() · getY() · getFont()
+//     getComponents() → List<ClientTooltipComponent>   (수정 불가 목록)
+//   RenderTooltipEvent$Pre  (extends RenderTooltipEvent, implements ICancellableEvent)
+//     getScreenWidth() · getScreenHeight() · getTooltipPositioner() · setX(int) · setY(int) · setFont(Font)
+//     setCanceled(true) 로 바닐라 툴팁 그리기를 취소하고 이 카드만 그린다.
+//   net.neoforged.neoforge.event.entity.player.ItemTooltipEvent  (취소 불가 · 읽기 전용)
+//     getItemStack() · getToolTip() → List<Component>
+//       → 이 카드가 이미 보여 주는 줄(등급·강화·각인·마법부여)을 걸러 내고 나머지만 카드에 옮긴다.
+//
+// ── Rhino 규칙 (← Forge_Client_v14 에서 얻은 것) ────────────────────
+//   · blit 은 11인자 시그니처만. drawString 은 6인자 명시 시그니처 + 폴백.
+//   · g.fill 은 끝점 두 개 → 폭/높이는 fillRect 헬퍼로만.
+//   · 변수는 함수 맨 위에서 var 로 선언(블록 안 선언 금지) · let/const 금지 · 템플릿 리터럴 금지.
+(() => {
+  var S = global.ForgeShared
+  if (!S) {
+    console.error('[Tooltip] kubejs/startup_scripts/Forge_Shared_v5.js 가 없습니다. 파일을 넣고 게임을 "재시작"하세요.')
+    return
+  }
+  var F = S.F
+
+  var McMinecraft = Java.loadClass('net.minecraft.client.Minecraft')
+  var mc = McMinecraft.getInstance()
+  var McRL = null
+  try { McRL = Java.loadClass('net.minecraft.resources.ResourceLocation') } catch (eRL) { McRL = null }
+  var McDataComponents = null
+  var McItemEnch = null
+  try { McDataComponents = Java.loadClass('net.minecraft.core.component.DataComponents') } catch (eDC) { McDataComponents = null }
+  try { McItemEnch = Java.loadClass('net.minecraft.world.item.enchantment.ItemEnchantments') } catch (eIE) { McItemEnch = null }
+
+  // ══════════════════════════════════════════════════════════════
+  // 0. 카드 설정값
+  // ══════════════════════════════════════════════════════════════
+  var CARD_W = 196        // 카드 폭 (GUI px)
+  var HEAD_W = 186        // 상단 아트 폭 (텍스처 원본과 1:1)
+  var HEAD_H = 104        // 상단 아트 높이
+  var HEAD_Y = 2
+  var RING = 72           // 원형 액자 크기 (텍스처 72x72 · 장식 여백 포함)
+  var RING_X = Math.round((CARD_W - RING) / 2)
+  var RING_Y = 21
+  var DIVIDER_Y = 104     // 구분 장식선 y
+  var BODY_Y = 116        // 정보 패널 시작 y
+  var PADX = 12           // 내용 좌우 여백
+  var ROW_H = 13          // 정보 한 줄 높이
+  var BADGE_H = 14        // 각인 배지 한 줄 높이
+  var EXTRA_H = 11        // 그 밖의 정보 줄 높이
+  var BOTTOM_PAD = 10      // 카드 아래 여백 (아래 힌트 줄이 테두리에 붙지 않게)
+  var MAX_W = 236         // 카드 최대 폭까지 늘리지 않는다 (텍스트가 길면 줄여 쓴다)
+  var FRAME_CORNER = 26   // 9-슬라이스 모서리
+  var CARD_CORNER = 24
+
+  var GRADE_IDS = ['unidentified', 'normal', 'uncommon', 'rare', 'epic', 'unique', 'legendary', 'mythic']
+  var KIND_NAME = {
+    sword: '검', axe: '도끼', pickaxe: '곡괭이', shovel: '삽', hoe: '괭이',
+    trident: '삼지창', mace: '철퇴', bow: '활', crossbow: '석궁',
+    shield: '방패', elytra: '겉날개', helmet: '투구', chestplate: '흉갑',
+    leggings: '각반', boots: '부츠', shears: '가위', fishing_rod: '낚싯대', other: '장비'
+  }
+  var CHIP_KIND = { weapon: 'atk', armor: 'def', tool: 'mine' }
+
+  var COL = {
+    label: 0xFFD6D6D6 | 0,
+    value: 0xFFF4F4F4 | 0,
+    dim: 0xFF9C9C9C | 0,
+    faint: 0xFF7E7E7E | 0,
+    ok: 0xFF7FE08C | 0,
+    warn: 0xFFF0C24A | 0,
+    bad: 0xFFF0705A | 0,
+    chip: 0xFFF2E6FF | 0,
+    ench: 0xFFC0E4FF | 0
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  // 1. 텍스처 — assets/kubejs/textures/gui/tooltip_v1/
+  // ══════════════════════════════════════════════════════════════
+  var TEX_BASE = 'kubejs:textures/gui/tooltip_v1/'
+  var TEX_SIZE = {
+    card: [120, 120], head: [186, 104], frame: [78, 78], ring: [72, 72],
+    stamp: [8, 8], divider: [128, 8], glow: [128, 128], body: [96, 96],
+    shadow: [96, 96], star: [8, 8], chip: [32, 12]
+  }
+  var TEX_SHARED = { body: TEX_BASE + 'body.png', shadow: TEX_BASE + 'shadow.png', star: TEX_BASE + 'star.png' }
+  var texState = {}
+
+  function texPath(kind, g) {
+    if (TEX_SHARED[kind]) return TEX_SHARED[kind]
+    return TEX_BASE + kind + '_' + g + '.png'
+  }
+
+  function texRL(path) {
+    try {
+      if (!path || !McRL) return null
+      if (typeof McRL.parse === 'function') return McRL.parse(path)
+      return new McRL(path)
+    } catch (e) { return null }
+  }
+
+  function texReady(path) {
+    if (texState[path] !== undefined) return texState[path]
+    var ok = false
+    var rl = texRL(path)
+    if (rl && mc && typeof mc.getResourceManager === 'function') {
+      try {
+        var res = mc.getResourceManager().getResource(rl)
+        if (res) ok = (typeof res.isPresent === 'function') ? !!res.isPresent() : !!res
+      } catch (e2) { ok = false }
+    }
+    texState[path] = ok
+    return ok
+  }
+
+  function blitUV(g, path, sz, dx, dy, dw, dh, u, v, uw, vh) {
+    if (!(dw > 0) || !(dh > 0)) return false
+    if (!texReady(path)) return false
+    var rl = texRL(path)
+    if (!rl) return false
+    try {
+      g.blit(rl, Math.round(dx), Math.round(dy), Math.round(dw), Math.round(dh),
+        Math.round(u), Math.round(v), Math.round(uw), Math.round(vh), sz[0], sz[1])
+      return true
+    } catch (e) { return false }
+  }
+
+  function blitTex(g, kind, grade, x, y, w, h) {
+    var sz = TEX_SIZE[kind] || [16, 16]
+    return blitUV(g, texPath(kind, grade), sz, x, y, w, h, 0, 0, sz[0], sz[1])
+  }
+
+  // 9-슬라이스 — 모서리는 원본 그대로, 변만 늘린다 (테두리 문양이 안 찌그러진다)
+  function blitNine(g, kind, grade, x, y, w, h, bs, bd) {
+    var sz = TEX_SIZE[kind] || [16, 16]
+    var path = texPath(kind, grade)
+    var tw = sz[0]
+    var th = sz[1]
+    var b = Math.max(2, Math.round(bd || 8))
+    var s = Math.max(2, Math.round(bs || 8))
+    var x0 = Math.round(x)
+    var y0 = Math.round(y)
+    var w0 = Math.round(w)
+    var h0 = Math.round(h)
+    if (w0 < b * 2 + 2 || h0 < b * 2 + 2 || s * 2 > tw || s * 2 > th) {
+      return blitTex(g, kind, grade, x0, y0, w0, h0)
+    }
+    var xs = [x0, x0 + b, x0 + w0 - b]
+    var ws = [b, w0 - b * 2, b]
+    var us = [0, s, tw - s]
+    var uws = [s, tw - s * 2, s]
+    var ys = [y0, y0 + b, y0 + h0 - b]
+    var hs = [b, h0 - b * 2, b]
+    var vs = [0, s, th - s]
+    var vhs = [s, th - s * 2, s]
+    var row = 0
+    var col = 0
+    var any = false
+    for (row = 0; row < 3; row++) {
+      for (col = 0; col < 3; col++) {
+        if (ws[col] <= 0 || hs[row] <= 0) continue
+        if (!(uws[col] > 0) || !(vhs[row] > 0)) continue
+        if (blitUV(g, path, sz, xs[col], ys[row], ws[col], hs[row], us[col], vs[row], uws[col], vhs[row])) any = true
+      }
+    }
+    return any
+  }
+
+  // 3-슬라이스 (좌우 캡만 고정) — 배지 바탕
+  function blitThree(g, kind, grade, x, y, w, h, cap) {
+    var sz = TEX_SIZE[kind] || [16, 16]
+    var path = texPath(kind, grade)
+    var tw = sz[0]
+    var c = Math.max(1, Math.round(cap || 6))
+    var w0 = Math.round(w)
+    var x0 = Math.round(x)
+    var y0 = Math.round(y)
+    var h0 = Math.round(h)
+    if (w0 <= c * 2 + 1) return blitTex(g, kind, grade, x0, y0, w0, h0)
+    var ok = false
+    if (blitUV(g, path, sz, x0, y0, c, h0, 0, 0, c, sz[1])) ok = true
+    if (blitUV(g, path, sz, x0 + c, y0, w0 - c * 2, h0, c, 0, tw - c * 2, sz[1])) ok = true
+    if (blitUV(g, path, sz, x0 + w0 - c, y0, c, h0, tw - c, 0, c, sz[1])) ok = true
+    return ok
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  // 2. 글자 도우미 (v8 오버로드 크래시 재발 방지)
+  // ══════════════════════════════════════════════════════════════
+  var DRAW_STR_SIG = 'drawString(net.minecraft.client.gui.Font,java.lang.String,int,int,int,boolean)'
+
+  function drawStr(g, font, text, x, y, color, shadow) {
+    var s = String(text === undefined || text === null ? '' : text)
+    if (!s) return
+    var x0 = Math.round(x)
+    var y0 = Math.round(y)
+    var sh = !!shadow
+    try {
+      if (typeof g[DRAW_STR_SIG] === 'function') {
+        g[DRAW_STR_SIG](font, s, x0, y0, (color | 0), sh)
+        return
+      }
+    } catch (e0) {}
+    try { g.drawString(font, s, x0, y0, (color | 0), sh) } catch (e1) {}
+  }
+
+  function strW(font, text) {
+    var w = 0
+    try { w = font.width(String(text === undefined || text === null ? '' : text)) } catch (e) { w = 0 }
+    return w
+  }
+
+  function fitText(font, text, maxW) {
+    var s = String(text === undefined || text === null ? '' : text)
+    var guard = 0
+    if (strW(font, s) <= maxW) return s
+    while (s.length > 1 && strW(font, s + '…') > maxW && guard < 240) {
+      s = s.substring(0, s.length - 1)
+      guard++
+    }
+    return s + '…'
+  }
+
+  function drawTextScaled(g, font, text, x, y, scale, color, shadow) {
+    var s = String(text === undefined || text === null ? '' : text)
+    if (!s) return
+    var sc = Number(scale) || 1
+    try {
+      g.pose().pushPose()
+      g.pose().translate(x, y, 0)
+      g.pose().scale(sc, sc, 1)
+      drawStr(g, font, s, 0, 0, color, shadow)
+      g.pose().popPose()
+    } catch (e) {
+      try { g.pose().popPose() } catch (e2) {}
+      drawStr(g, font, s, x, y, color, shadow)
+    }
+  }
+
+  // 가운데 정렬 + 폭에 맞춰 크기 제한
+  function drawCenterScaled(g, font, text, cx, y, maxW, scale, color, shadow) {
+    var s = String(text === undefined || text === null ? '' : text)
+    var w = strW(font, s)
+    var sc = Number(scale) || 1
+    if (w > 0 && w * sc > maxW) sc = Math.max(0.72, maxW / w)
+    drawTextScaled(g, font, s, cx - (w * sc) / 2, y, sc, color, shadow)
+    return w * sc
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  // 3. 아이템 읽기 — 등급 · 강화 · 각인 · 내구도 · 종류
+  // ══════════════════════════════════════════════════════════════
+  function compsOfStack(st) {
+    var s = ''
+    if (!st) return s
+    try {
+      var v = st.componentString
+      if (typeof v === 'function') { try { v = v() } catch (e1) { v = null } }
+      if (v !== undefined && v !== null) s = String(v)
+    } catch (e) {}
+    if (!s || s === '[]') {
+      try {
+        var t = String(st.toItemString())
+        var idx = t.indexOf('[')
+        if (idx > 0) s = t.substring(idx)
+      } catch (e3) {}
+    }
+    return s
+  }
+
+  function numInText(text, key) {
+    var s = String(text || '')
+    var i = s.indexOf(key + ':')
+    var j = 0
+    var out = ''
+    var ch = ''
+    if (i < 0) return null
+    j = i + key.length + 1
+    while (j < s.length) {
+      ch = s.charAt(j)
+      if ((ch >= '0' && ch <= '9') || ch === '-' || ch === '+') { out += ch; j++ } else break
+    }
+    if (!out) return null
+    var n = parseInt(out, 10)
+    return isNaN(n) ? null : n
+  }
+
+  function strInText(text, key) {
+    var s = String(text || '')
+    var i = s.indexOf(key + ':')
+    var j = 0
+    var out = ''
+    var ch = ''
+    if (i < 0) return ''
+    j = i + key.length + 1
+    while (j < s.length && s.charAt(j) === ' ') j++
+    if (s.charAt(j) !== '"') return ''
+    j++
+    while (j < s.length) {
+      ch = s.charAt(j)
+      if (ch === '\\') { out += s.charAt(j + 1); j += 2; continue }
+      if (ch === '"') break
+      out += ch
+      j++
+    }
+    return out
+  }
+
+  function stripColors(s) {
+    var out = ''
+    var i = 0
+    var t = String(s === undefined || s === null ? '' : s)
+    while (i < t.length) {
+      if (t.charAt(i) === '§') { i += 2; continue }
+      out += t.charAt(i)
+      i++
+    }
+    return out
+  }
+
+  function textOf(c) {
+    var s = ''
+    if (c === undefined || c === null) return s
+    try { if (typeof c.getString === 'function') return String(c.getString()) } catch (e) {}
+    try { if (c.s !== undefined) return String(c.s) } catch (e2) {}
+    try { if (c.text !== undefined) return String(c.text) } catch (e3) {}
+    try { return String(c) } catch (e4) {}
+    return s
+  }
+
+  // List(자바) / 배열(목) 둘 다에서 길이·원소를 꺼낸다
+  function listLen(list) {
+    var n = 0
+    if (!list) return 0
+    try {
+      if (typeof list.size === 'function') n = Number(list.size())
+      else if (list.length !== undefined) n = Number(list.length)
+    } catch (e) { n = 0 }
+    return isNaN(n) ? 0 : n
+  }
+
+  function listAt(list, i) {
+    var v = null
+    if (!list) return v
+    try {
+      if (typeof list.get === 'function') return list.get(i)
+    } catch (e) {}
+    try { return list[i] } catch (e2) {}
+    return v
+  }
+
+  // 실제 마법부여 컴포넌트 읽기 — { 'minecraft:sharpness': 3, ... }
+  function readEnchants(st) {
+    var out = {}
+    var got = null
+    if (!st || !McDataComponents || !McItemEnch) return out
+    try {
+      got = st.getOrDefault(McDataComponents.ENCHANTMENTS, McItemEnch.EMPTY)
+    } catch (e) { got = null }
+    if (!got) return out
+    try {
+      var keys = got.keySet()
+      var it = keys.iterator()
+      var holder = null
+      var id = ''
+      while (it.hasNext()) {
+        holder = it.next()
+        id = ''
+        try { id = String(holder.getRegisteredName()) } catch (e2) { id = '' }
+        if (!id) continue
+        out[id] = Number(got.getLevel(holder))
+      }
+    } catch (e3) {}
+    return out
+  }
+
+  function duraOf(st) {
+    var d = { cur: 0, max: 0 }
+    if (!st) return d
+    try {
+      if (typeof st.getMaxDamage === 'function') d.max = Number(st.getMaxDamage())
+    } catch (e) { d.max = 0 }
+    try {
+      if (d.max > 0 && typeof st.getDamageValue === 'function') d.cur = d.max - Number(st.getDamageValue())
+    } catch (e2) { d.cur = d.max }
+    if (!(d.max > 0)) { d.max = 0; d.cur = 0 }
+    return d
+  }
+
+  // 카드 정보 한 벌 — 아이템 하나로 계산하고 stackKey 로 캐시한다
+  var INFO_CACHE = {}
+  var INFO_KEYS = []
+
+  function stackKey(st) {
+    var id = ''
+    try { id = String(st.id) } catch (e) {}
+    var cnt = 1
+    try { cnt = Number(st.count) } catch (e2) {}
+    return id + '|' + cnt + '|' + compsOfStack(st)
+  }
+
+  function infoOf(st) {
+    var key = stackKey(st)
+    if (INFO_CACHE[key]) return INFO_CACHE[key]
+    var v = {
+      key: key, id: '', name: '', grade: 'unidentified', gradeName: '미확인', enh: 0, lock: false,
+      slots: [], cat: '', kindName: '', dur: 0, durMax: 0, count: 1, ench: {}, card: true,
+      total: 0, used: 0
+    }
+    try { v.id = String(st.id) } catch (e0) { v.id = '' }
+    try { v.count = Number(st.count) } catch (e1) { v.count = 1 }
+    try { v.name = String(st.getHoverName().getString()) } catch (e2) { v.name = v.id }
+    try { v.cat = S.categoryOf(v.id) } catch (e3) { v.cat = '' }
+    v.card = !!v.cat
+    var txt = compsOfStack(st)
+    var g = S.gradeIdOf(strInText(txt, F.KEY_GRADE))
+    v.grade = g
+    v.gradeName = S.gradeName(g)
+    var n = numInText(txt, F.KEY_ENH)
+    v.enh = n === null ? 0 : S.clampInt(n, 0, F.MAX_ENH)
+    var l = numInText(txt, F.KEY_LOCK)
+    v.lock = l !== null && l > 0
+    var sealKeys = [F.KEY_SEAL1, F.KEY_SEAL2, F.KEY_SEAL3, F.KEY_SEAL4, F.KEY_SEAL5, F.KEY_SEAL6]
+    var i = 0
+    for (i = 0; i < sealKeys.length; i++) v.slots.push(S.parseSlotText(strInText(txt, sealKeys[i])))
+    v.slots = S.clampSlots(v.slots, v.grade)
+    v.total = S.gradeSlots(v.grade)
+    for (i = 0; i < v.slots.length; i++) if (v.slots[i]) v.used++
+    v.kindName = KIND_NAME[S.itemKindOf(v.id)] || ''
+    if (!v.kindName) v.kindName = v.cat === 'armor' ? '갑옷' : (v.cat === 'weapon' ? '무기' : '장비')
+    var dur = duraOf(st)
+    v.dur = dur.cur
+    v.durMax = dur.max
+    v.ench = readEnchants(st)
+    if (INFO_KEYS.length > 240) {
+      delete INFO_CACHE[INFO_KEYS.shift()]
+    }
+    INFO_CACHE[key] = v
+    INFO_KEYS.push(key)
+    return v
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  // 4. 색 — 등급색과 상태색
+  // ══════════════════════════════════════════════════════════════
+  function gradeColor(id) {
+    var c = S.gradeColor(id)
+    return (Number(c) | 0) || (0xFFD6D6D6 | 0)
+  }
+
+  function gradeHi(id) {
+    var c = S.gradeColorHi(id)
+    return (Number(c) | 0) || (0xFFFFFFFF | 0)
+  }
+
+  function durColor(cur, max) {
+    var r = max > 0 ? cur / max : 1
+    if (r <= 0.12) return COL.bad
+    if (r <= 0.32) return COL.warn
+    return COL.value
+  }
+
+  function chipKindOf(info, encId) {
+    var cat = CHIP_KIND[info.cat] || 'util'
+    var id = S.normEnchId(encId)
+    if (id === 'minecraft:mending' || id === 'minecraft:unbreaking' ||
+      id === 'minecraft:infinity' || id === 'minecraft:aqua_affinity') return 'util'
+    if (id === 'minecraft:efficiency' || id === 'minecraft:fortune' ||
+      id === 'minecraft:silk_touch') return 'mine'
+    if (id === 'minecraft:protection' || id === 'minecraft:fire_protection' ||
+      id === 'minecraft:blast_protection' || id === 'minecraft:projectile_protection' ||
+      id === 'minecraft:thorns' || id === 'minecraft:respiration' ||
+      id === 'minecraft:feather_falling' || id === 'minecraft:depth_strider' ||
+      id === 'minecraft:frost_walker' || id === 'minecraft:soul_speed' ||
+      id === 'minecraft:swift_sneak') return 'def'
+    if (id === 'minecraft:sharpness' || id === 'minecraft:smite' ||
+      id === 'minecraft:bane_of_arthropods' || id === 'minecraft:knockback' ||
+      id === 'minecraft:fire_aspect' || id === 'minecraft:looting' ||
+      id === 'minecraft:sweeping_edge' || id === 'minecraft:power' ||
+      id === 'minecraft:punch' || id === 'minecraft:flame' ||
+      id === 'minecraft:impaling' || id === 'minecraft:density' ||
+      id === 'minecraft:breach' || id === 'minecraft:wind_burst') return 'atk'
+    return cat
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  // 5. 카드 내용 만들기
+  // ══════════════════════════════════════════════════════════════
+  function badgeList(info) {
+    var out = []
+    var i = 0
+    var sl = null
+    for (i = 0; i < info.slots.length; i++) {
+      sl = info.slots[i]
+      if (!sl || !sl.id) continue
+      out.push({ id: S.normEnchId(sl.id), name: S.enchName(sl.id), lv: sl.lv, kind: chipKindOf(info, sl.id), note: '', sealed: true })
+    }
+    if (out.length) return out
+    // 각인 칸이 비어 있으면 실제 마법부여 컴포넌트를 보여 준다 (마법부여대·루트로 붙은 것)
+    for (var id in info.ench) {
+      if (!info.ench.hasOwnProperty(id)) continue
+      out.push({ id: S.normEnchId(id), name: S.enchName(id), lv: Number(info.ench[id]), kind: chipKindOf(info, id), note: '', sealed: false })
+      if (out.length >= 6) break
+    }
+    return out
+  }
+
+  function rowsOf(info) {
+    var rows = []
+    var b = { atk: 0, armor: 0, minePct: 0 }
+    var cat = info.cat
+    if (info.enh > 0) b = S.bonusOf(cat, info.enh, [])
+    if (info.durMax > 0) {
+      rows.push({ label: '내구도', value: String(info.dur) + ' / ' + String(info.durMax), color: durColor(info.dur, info.durMax) })
+    }
+    if (info.enh > 0) {
+      var extra = ''
+      if (cat === 'weapon') extra = '공격력 +' + pct2(b.atk) + '%'
+      else if (cat === 'armor') extra = '방어력 +' + pct2(b.armor) + '%'
+      else if (cat === 'tool') extra = '채굴 +' + Math.round(b.minePct) + '%'
+      rows.push({ label: '강화', value: '+' + info.enh + (extra ? '  ' + extra : ''), color: S.enhColor(info.enh) })
+    }
+    rows.push({
+      label: '등급', value: info.gradeName,
+      color: info.grade === 'unidentified' ? COL.dim : gradeHi(info.grade)
+    })
+    rows.push({
+      label: '마력 각인',
+      value: info.grade === 'unidentified' ? '미확인' : (info.used + ' / ' + info.total + '칸'),
+      color: info.used > 0 ? COL.ench : COL.dim
+    })
+    rows.push({ label: '개수', value: String(info.count) + ' / ' + String(maxStackOf(info)), color: COL.value })
+    if (info.lock) rows.push({ label: '잠금', value: '잠김 (강화·분해 금지)', color: COL.warn })
+    return rows
+  }
+
+  function pct2(v) {
+    var n = Number(v) || 0
+    if (Math.abs(n - Math.round(n)) < 0.0001) return String(Math.round(n))
+    return String(Math.round(n * 100) / 100)
+  }
+
+  var MAXSTACK_CACHE = {}
+
+  function maxStackOf(info) {
+    if (MAXSTACK_CACHE[info.id] !== undefined) return MAXSTACK_CACHE[info.id]
+    var n = 64
+    try {
+      var st = Item.of(info.id)
+      if (st && typeof st.getMaxStackSize === 'function') n = Number(st.getMaxStackSize())
+      else if (st && typeof st.getMaxCount === 'function') n = Number(st.getMaxCount())
+    } catch (e) { n = 64 }
+    if (!(n > 0)) n = 64
+    MAXSTACK_CACHE[info.id] = n
+    return n
+  }
+
+  function subtitleOf(info) {
+    if (info.grade === 'unidentified') return '숫돌에서 감정 — 등급과 각인 칸이 정해집니다'
+    var s = '각인 ' + info.used + ' / ' + info.total + '칸'
+    if (info.total > 0) s += ' · 최대 Lv.' + S.gradeMaxLv(info.grade)
+    if (info.lock) s += ' · 잠김'
+    return s
+  }
+
+  // 다른 모드·바닐라 정보 줄 (ItemTooltipEvent 에서 걸러 온 것)
+  var LAST_EXTRA = { key: '', lines: [] }
+
+  function shouldDropLine(info, plain) {
+    var t = plain
+    var badges = null
+    var i = 0
+    if (!t) return true
+    if (t.indexOf('fsys_') >= 0) return true
+    if (t.indexOf('[미확인]') === 0) return true
+    if (t.indexOf('◆') >= 0) return true
+    if (t.indexOf('강화') >= 0 && t.charAt(0) === '+') return true
+    if (t.indexOf('잠김') >= 0) return true
+    if (t.indexOf('각인 ') === 0) return true
+    badges = badgeList(info)
+    for (i = 0; i < badges.length; i++) {
+      if (t === badges[i].name) return true
+      if (t.indexOf(badges[i].name + ' ') === 0) return true
+    }
+    return false
+  }
+
+  function extrasOf(info, list) {
+    var out = []
+    var i = 0
+    var plain = ''
+    var line = ''
+    var n = listLen(list)
+    if (!n) return out
+    for (i = 0; i < n; i++) {
+      line = textOf(listAt(list, i))
+      plain = stripColors(line).trim()
+      if (i === 0) continue                  // 이름은 카드가 직접 그린다
+      if (shouldDropLine(info, plain)) continue
+      if (!plain) continue
+      out.push(plain)
+      if (out.length >= 10) break
+    }
+    return out
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  // 6. 그리기
+  // ══════════════════════════════════════════════════════════════
+  function drawItemScaled(g, st, cx, cy, scale) {
+    var half = 8 * scale
+    if (!st) return
+    try {
+      g.pose().pushPose()
+      g.pose().translate(cx - half, cy - half, 0)
+      g.pose().scale(scale, scale, 1)
+      g.renderItem(st, 0, 0)
+      g.pose().popPose()
+    } catch (e) {
+      try { g.pose().popPose() } catch (e2) {}
+    }
+  }
+
+  function drawHeader(g, font, info, x, y) {
+    var grade = info.grade
+    var gx = x
+    var gy = y
+
+    // 원형 액자 + 아이콘
+    blitTex(g, 'ring', grade, gx + RING_X, gy + RING_Y, RING, RING)
+    var iconScale = 2.5
+    drawItemScaled(g, info.stack, gx + RING_X + RING / 2, gy + RING_Y + RING / 2, iconScale)
+
+    // 이름 (강화 단계 포함)
+    var nameY = gy + 11
+    var prefix = info.enh > 0 ? ('+' + info.enh + ' ') : ''
+    var nameColor = info.grade === 'unidentified' ? (0xFFE6E6E6 | 0) : gradeHi(grade)
+    var full = prefix + info.name
+    var nameScale = 1.26
+    var nameMax = CARD_W - 44
+    var nameW = strW(font, full)
+    if (nameW > 0 && nameW * nameScale > nameMax) nameScale = Math.max(0.9, nameMax / nameW)
+    var drawn = drawCenterScaled(g, font, full, gx + CARD_W / 2, nameY, nameMax, nameScale, nameColor, true)
+    // 이름 양옆 장식
+    var starY = nameY + Math.round(9 * nameScale / 2) - 2
+    blitTex(g, 'star', grade, gx + CARD_W / 2 - drawn / 2 - 12, starY, 8, 8)
+    blitTex(g, 'star', grade, gx + CARD_W / 2 + drawn / 2 + 4, starY, 8, 8)
+
+    // 왼쪽 등급명 · 오른쪽 장비 종류
+    var labelY = gy + RING_Y + RING / 2 - 4
+    var gname = info.grade === 'unidentified' ? '미확인' : info.gradeName
+    drawTextScaled(g, font, gname, gx + PADX + 2, labelY, 1.0, info.grade === 'unidentified' ? COL.dim : gradeHi(grade), true)
+    var kw = strW(font, info.kindName)
+    drawTextScaled(g, font, info.kindName, gx + CARD_W - PADX - 2 - kw, labelY, 1.0, (0xFFE8E8E8 | 0), true)
+
+    // 아래 한 줄 요약
+    var sub = subtitleOf(info)
+    drawCenterScaled(g, font, sub, gx + CARD_W / 2, gy + 92, CARD_W - 40, 0.82, (0xFFCFCFCF | 0), true)
+  }
+
+  function drawBody(g, font, info, plan, x, y) {
+    var rows = plan.rows
+    var badges = plan.badges
+    var extras = plan.extras
+    var i = 0
+    var left = x + PADX
+    var right = x + CARD_W - PADX
+    var cy = y + 8
+
+    for (i = 0; i < rows.length; i++) {
+      drawTextScaled(g, font, rows[i].label, left, cy, 0.92, COL.label, true)
+      var vw = strW(font, String(rows[i].value)) * 0.92
+      drawTextScaled(g, font, rows[i].value, right - vw, cy, 0.92, rows[i].color, true)
+      cy += ROW_H
+    }
+
+    if (badges.length) {
+      cy += 3
+      for (i = 0; i < badges.length; i++) {
+        var bd = badges[i]
+        var label = '[' + bd.name + ' ' + S.roman(bd.lv) + ']'
+        if (!S.roman(bd.lv)) label = '[' + bd.name + ']'
+        var tw = strW(font, label)
+        var chipW = Math.min(tw + 12, CARD_W - PADX * 2 - 54)
+        blitThree(g, 'chip', bd.kind, left, cy - 1, chipW, 11, 6)
+        drawTextScaled(g, font, fitText(font, label, chipW - 8), left + 5, cy + 1, 0.82, COL.chip, false)
+        var note = 'Lv.' + bd.lv
+        if (bd.sealed) note = '각인 Lv.' + bd.lv
+        var nw = strW(font, note) * 0.8
+        drawTextScaled(g, font, note, right - nw, cy + 1, 0.8, COL.faint, false)
+        cy += BADGE_H
+      }
+    }
+
+    if (extras.length) {
+      cy += 3
+      for (i = 0; i < extras.length; i++) {
+        drawTextScaled(g, font, fitText(font, extras[i], CARD_W - PADX * 2), left, cy, 0.82, COL.dim, false)
+        cy += EXTRA_H
+      }
+    }
+
+    // 아래 힌트
+    if (plan.hint) {
+      cy += 2
+      var hint = info.grade === 'unidentified' ? '감정: 숫돌   ·   강화: 모루' : '강화: 모루   ·   각인: 마법부여대'
+      drawCenterScaled(g, font, hint, x + CARD_W / 2, cy, CARD_W - 30, 0.78, COL.faint, false)
+      cy += 7
+    }
+    return cy + 4
+  }
+
+  // 내용 높이 (테두리 위 여백 + 줄 + 장식)
+  function bodyHeightOf(plan) {
+    var h = 8 + plan.rows.length * ROW_H
+    if (plan.badges.length) h += 3 + plan.badges.length * BADGE_H
+    if (plan.extras.length) h += 3 + plan.extras.length * EXTRA_H
+    if (plan.hint) h += 14
+    return h
+  }
+
+  // 내용을 재서 카드 높이·요소를 정한다
+  //  화면이 짧으면 → 남는 정보 줄(다른 모드/바닐라 줄)부터 덜어 내고,
+  //  그래도 넘치면 카드 전체를 줄여 그린다(plan.scale).
+  //  등급·강화·각인 배지는 정보의 핵심이라 가능한 한 그대로 남긴다.
+  function buildPlan(info, font, maxH) {
+    var plan = { rows: rowsOf(info), badges: badgeList(info), extras: [], h: 0, bodyH: 0, hint: true, scale: 1 }
+    var list = LAST_EXTRA.key === info.key ? LAST_EXTRA.lines : []
+    var i = 0
+    for (i = 0; i < list.length; i++) plan.extras.push(list[i])
+    var guard = 0
+    plan.bodyH = bodyHeightOf(plan)
+    plan.h = BODY_Y + plan.bodyH + BOTTOM_PAD
+    while (plan.h > maxH && plan.extras.length && guard < 30) {
+      guard++
+      plan.extras.pop()
+      plan.bodyH = bodyHeightOf(plan)
+      plan.h = BODY_Y + plan.bodyH + BOTTOM_PAD
+    }
+    if (plan.h > maxH) plan.scale = Math.min(1, Math.max(0.5, maxH / plan.h))
+    return plan
+  }
+
+  function drawCard(g, font, info, plan, x, y) {
+    var grade = info.grade
+    var w = CARD_W
+    var h = plan.h
+    var sc = Number(plan.scale) || 1
+    var pushed = false
+
+    // 화면이 짧아 내용이 다 안 들어가면 카드 전체를 줄여 그린다 (좌상단(x,y) 기준)
+    if (sc < 0.995) {
+      try {
+        g.pose().pushPose()
+        pushed = true
+        g.pose().translate(x * (1 - sc), y * (1 - sc), 0)
+        g.pose().scale(sc, sc, 1)
+      } catch (eS) {
+        if (pushed) { try { g.pose().popPose() } catch (eS2) {} }
+        pushed = false
+      }
+    }
+
+    // 번짐 (등급이 높을수록 조금 더 크게)
+    var glowPad = info.grade === 'unidentified' ? 4 : 8
+    blitTex(g, 'glow', grade, x - glowPad, y - glowPad, w + glowPad * 2, h + glowPad * 2)
+    // 그림자
+    blitNine(g, 'shadow', grade, x + 1, y + 3, w, h, 16, 16)
+    // 바탕판
+    blitNine(g, 'card', grade, x, y, w, h, CARD_CORNER, CARD_CORNER)
+    // 상단 아트
+    blitTex(g, 'head', grade, x + Math.round((w - HEAD_W) / 2), y + HEAD_Y, HEAD_W, HEAD_H)
+    // 정보 패널
+    blitNine(g, 'body', grade, x + 5, y + BODY_Y, w - 10, plan.bodyH, 16, 16)
+    // 구분 장식선
+    blitTex(g, 'divider', grade, x + Math.round((w - 128) / 2), y + DIVIDER_Y, 128, 8)
+
+    drawHeader(g, font, info, x, y)
+    drawBody(g, font, info, plan, x, y + BODY_Y)
+
+    // 테두리 — 내용 위에 마지막으로 덮는다
+    blitNine(g, 'frame', grade, x, y, w, h, FRAME_CORNER, FRAME_CORNER)
+    // 변 중앙 장식
+    blitTex(g, 'stamp', grade, x + Math.round(w / 2) - 4, y + 1, 8, 8)
+    blitTex(g, 'stamp', grade, x + Math.round(w / 2) - 4, y + h - 9, 8, 8)
+    blitTex(g, 'stamp', grade, x + 1, y + Math.round(h / 2) - 4, 8, 8)
+    blitTex(g, 'stamp', grade, x + w - 9, y + Math.round(h / 2) - 4, 8, 8)
+
+    if (pushed) { try { g.pose().popPose() } catch (eP) {} }
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  // 7. 위치 — 마우스 기준, 화면 밖으로 넘치면 뒤집고 밀어 넣는다
+  // ══════════════════════════════════════════════════════════════
+  function mousePos() {
+    var p = { x: null, y: null }
+    if (!mc) return p
+    try {
+      var mh = mc.mouseHandler
+      if (mh && typeof mh.xpos === 'function' && typeof mh.ypos === 'function') {
+        p.x = Number(mh.xpos())
+        p.y = Number(mh.ypos())
+      }
+    } catch (e) { p.x = null; p.y = null }
+    return p
+  }
+
+  function placeCard(ex, ey, w, h, sw, sh) {
+    var mp = mousePos()
+    var mx = mp.x === null ? ex : mp.x
+    var my = mp.y === null ? ey : mp.y
+    var x = mx + 12
+    var y = my - 10
+    var margin = 2
+    if (x + w > sw - margin) x = mx - 12 - w
+    if (y + h > sh - margin) y = sh - margin - h
+    if (y < margin) y = margin
+    if (x < margin) x = margin
+    if (x + w > sw - margin) x = sw - margin - w
+    if (x < margin) x = margin
+    return { x: Math.round(x), y: Math.round(y) }
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  // 8. 이벤트 — 툴팁 줄 걷어 오기 / 카드 그리기
+  // ══════════════════════════════════════════════════════════════
+  function safe(label, fn) {
+    try { return fn() } catch (e) { console.error('[Tooltip] ' + label + ': ' + e) }
+    return undefined
+  }
+
+  // ItemTooltipEvent — 이 카드가 이미 보여 주는 줄을 빼고 나머지를 기억한다
+  try {
+    NativeEvents.onEvent('net.neoforged.neoforge.event.entity.player.ItemTooltipEvent', event => safe('item_tooltip', () => {
+      var st = null
+      var list = null
+      try { st = typeof event.getItemStack === 'function' ? event.getItemStack() : event.itemStack } catch (e) { st = null }
+      if (!st) return
+      try { list = typeof event.getToolTip === 'function' ? event.getToolTip() : event.toolTip } catch (e2) { list = null }
+      if (!list) return
+      var info = infoOf(st)
+      if (!info.card) {
+        LAST_EXTRA.key = ''
+        LAST_EXTRA.lines = []
+        return
+      }
+      LAST_EXTRA.key = info.key
+      LAST_EXTRA.lines = extrasOf(info, list)
+    }))
+  } catch (eTT) {
+    console.error('[Tooltip] ItemTooltipEvent 등록 실패: ' + eTT)
+  }
+
+  // RenderTooltipEvent$Pre — 바닐라 툴팁을 취소하고 카드를 그린다
+  try {
+    NativeEvents.onEvent('net.neoforged.neoforge.client.event.RenderTooltipEvent$Pre', event => safe('render_tooltip', () => {
+      var st = null
+      var g = null
+      var sw = 0
+      var sh = 0
+      var ex = 0
+      var ey = 0
+      var font = null
+      try { st = typeof event.getItemStack === 'function' ? event.getItemStack() : event.itemStack } catch (e) { st = null }
+      if (!st) return
+      try { if (typeof st.isEmpty === 'function' && st.isEmpty()) return } catch (e0) {}
+      var info = infoOf(st)
+      if (!info.card) return
+      try { g = typeof event.getGraphics === 'function' ? event.getGraphics() : event.guiGraphics } catch (e2) { g = null }
+      if (!g) return
+      try { ex = Number(typeof event.getX === 'function' ? event.getX() : event.x) } catch (e3) { ex = 0 }
+      try { ey = Number(typeof event.getY === 'function' ? event.getY() : event.y) } catch (e4) { ey = 0 }
+      try { sw = Number(typeof event.getScreenWidth === 'function' ? event.getScreenWidth() : 0) } catch (e5) { sw = 0 }
+      try { sh = Number(typeof event.getScreenHeight === 'function' ? event.getScreenHeight() : 0) } catch (e6) { sh = 0 }
+      try { font = typeof event.getFont === 'function' ? event.getFont() : null } catch (e7) { font = null }
+      if (!font) { try { font = mc.font } catch (e8) { font = null } }
+      if (!font) return
+      if (!(sw > 0)) { try { sw = Number(mc.getWindow().getGuiScaledWidth()) } catch (e9) { sw = 320 } }
+      if (!(sh > 0)) { try { sh = Number(mc.getWindow().getGuiScaledHeight()) } catch (e10) { sh = 240 } }
+      info.stack = st
+      var maxH = Math.max(96, sh - 6)
+      var plan = buildPlan(info, font, maxH)
+      var sc = Number(plan.scale) || 1
+      var pos = placeCard(ex, ey, CARD_W * sc, plan.h * sc, sw, sh)
+      drawCard(g, font, info, plan, pos.x, pos.y)
+      // 바닐라 툴팁은 그리지 않는다
+      try { if (typeof event.setCanceled === 'function') event.setCanceled(true) } catch (e11) {}
+    }))
+  } catch (eRT) {
+    console.error('[Tooltip] RenderTooltipEvent$Pre 등록 실패: ' + eRT)
+  }
+
+  console.info('[Tooltip] 등급별 RPG 툴팁 카드 v1 준비 완료 — 등급 ' + GRADE_IDS.length + '종 · ' +
+    '텍스처는 처음 그릴 때 확인합니다 (없으면 테두리 없이 그립니다)')
+})()
