@@ -903,12 +903,12 @@
         var brow16 = catalogRowOf('minecraft:bread')
         if (!brow16) break
         var newBrSell = Math.max(0, Math.floor(Number(brow16[2]) || 0))
+        if (brSell === newBrSell) continue
         if (brSell !== BREAD_REPRICE_PREV[0] || brBuy !== BREAD_REPRICE_PREV[1]) {
           // 관리자가 상점 화면에서 직접 고른 빵 가격은 그대로 둔다 (올리지도 내리지도 않음)
           breadKept.push('minecraft:bread ' + brBuy + '/' + brSell)
           continue
         }
-        if (brSell === newBrSell) continue
         breadLowered.push('minecraft:bread ' + brBuy + '/' + brSell + ' → ' + brBuy + '/' + newBrSell)
         br.sellPrice = newBrSell
       }
