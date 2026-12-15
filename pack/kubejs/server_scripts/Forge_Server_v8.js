@@ -13,6 +13,16 @@
 //   ⚠ 구버전은 지워 주세요: Forge_Server_v7.js · Forge_Client_v13.js
 //     (같이 있으면 이벤트가 두 번 걸리고, 구버전의 영구 무료 토글이 되살아납니다)
 //
+// ── v9-d (2026-12-15) — 6강 이상 강화 성공 축하 공지 ─────────────
+//  형락님: "6강부터는 성공할때 성공 축하 메시지 뜨게해줘"
+//  1) 강화 성공(success) 이고 목표 단계가 +6 이상(+5 → +6 ~ +19 → +20)이면
+//     서버 전체 채팅에 축하 공지를 한 줄 올립니다 (announceSuccess).
+//     · [강화 성공] 형락 님이 +5 → +6 [레어] 다이아몬드 검 강화에 성공했습니다! 축하합니다!
+//     · 색: 머리말 초록 · 이름 금색 · 단계 +N → +N+1(노랑) · [등급] 아이템(등급 색) · 마무리 초록
+//  2) +5 이하(+0 → +1 ~ +4 → +5) 성공과 유지(stay)·하락(down)·파괴(destroy)에는 축하 공지가
+//     나가지 않습니다 (개인 결과 알림만). 파괴는 v9-c 의 [강화 파괴] 공지가 그대로 나갑니다.
+//  3) 보내는 경로는 announceDestroy 와 같습니다 — MinecraftServer.tell, 실패하면 접속자에게 tell.
+//
 // ── v9-c (2026-12-15) — 강화 파괴 전원 공지 ──────────────────────
 //  형락님: "강화하다 파괴되면 채팅창에 누가 몇강시도 하다 터졌다고 공지올라오게"
 //  1) 강화 결과가 파괴(destroy)일 때만 서버 전체 채팅에 한 줄 올립니다 (announceDestroy).
@@ -1286,9 +1296,11 @@
     }
     if (adminFree) msg += '  [관리자 무료]'
     sendForge(player, msg, { outcome: res.outcome, from: lv, to: res.level })
-    // 파괴일 때만 서버 전체 채팅 공지 (성공·유지·하락은 개인 알림만)
+    // 서버 전체 채팅 공지 — 파괴는 항상, 성공은 목표 6강(+5 → +6) 이상만
     if (res.outcome === 'destroy') {
       safe('announce_destroy', function () { announceDestroy(player, lv, state.itemId, state.grade) })
+    } else if (res.outcome === 'success' && res.level >= SUCCESS_ANNOUNCE_MIN) {
+      safe('announce_success', function () { announceSuccess(player, lv, res.level, state.itemId, state.grade) })
     }
   }
 
@@ -1385,6 +1397,44 @@
     var c = s.charCodeAt(s.length - 1)
     if (isNaN(c) || c < 0xAC00 || c > 0xD7A3) return withTail + '(' + noTail + ')'
     return ((c - 0xAC00) % 28) !== 0 ? withTail : noTail
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  // 6강 이상 강화 성공 축하 공지 — 목표 단계 +6 부터 서버 전체에 알린다
+  //   형락님: "6강부터는 성공할때 성공 축하 메시지 뜨게해줘"
+  //   +5 이하 성공·유지·하락·파괴에는 나가지 않는다 (개인 결과 알림만).
+  //   예) [강화 성공] 형락 님이 +5 → +6 [레어] 다이아몬드 검 강화에 성공했습니다! 축하합니다!
+  // ══════════════════════════════════════════════════════════════
+  var SUCCESS_ANNOUNCE_MIN = 6
+
+  function announceSuccess(player, lv, nextLv, itemId, grade) {
+    var srv = serverOf(player)
+    if (!srv) return
+    var from = S.clampInt(Number(lv) || 0, 0, F.MAX_ENH)
+    var to = S.clampInt(Number(nextLv) || (from + 1), 0, F.MAX_ENH)
+    if (to < SUCCESS_ANNOUNCE_MIN) return
+    var who = pkey(player)
+    var step = '+' + from + ' → +' + to
+    var item = itemNameOf(itemId)
+    var gid = S.gradeIdOf(grade)
+    var tag = gid === S.GRADE_UNID ? '' : ('[' + S.gradeName(gid) + '] ')
+    var line = null
+    try {
+      line = Text.green('[강화 성공] ')
+        .append(Text.gold(who))
+        .append(Text.gray(' 님이 '))
+        .append(Text.yellow(step))
+        .append(Text.gray(' '))
+        .append(gradeTextOf(gid, tag + item))
+        .append(Text.green(' 강화에 성공했습니다! 축하합니다!'))
+    } catch (eC) { line = null }
+    if (!line) line = Text.green('[강화 성공] ' + who + ' 님이 ' + step + ' ' + tag + item + ' 강화에 성공했습니다! 축하합니다!')
+    try { srv.tell(line); return } catch (e1) {}
+    // MinecraftServer.tell 이 없는 환경이면 접속자에게 직접 보낸다
+    var players = onlinePlayers(srv)
+    for (var i = 0; i < players.length; i++) {
+      try { players[i].tell(line) } catch (e2) {}
+    }
   }
 
   function announceDestroy(player, lv, itemId, grade) {
@@ -2167,6 +2217,8 @@
     blockIfMaintenance: blockIfMaintenance,
     announceMaintenance: announceMaintenance,
     announceDestroy: announceDestroy,
+    announceSuccess: announceSuccess,
+    SUCCESS_ANNOUNCE_MIN: SUCCESS_ANNOUNCE_MIN,
     josa: josa,
     isEmptyStack: isEmptyStack,
     itemIdOf: itemIdOf,
