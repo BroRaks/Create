@@ -1537,9 +1537,36 @@
   var McEquipSlot = null
   try { McEquipSlot = Java.loadClass('net.minecraft.world.entity.EquipmentSlot') } catch (eEq) { McEquipSlot = null }
 
+  // 인벤토리 칸 → EquipmentSlot
+  //   1.21.1 플레이어 인벤토리는 36 발 · 37 다리 · 38 가슴 · 39 머리 · 40 왼손이다.
+  //   ⚠ 2026-12-16 수정: 예전 표는 36 을 머리, 39 를 발로 잡고 있어서
+  //     부츠가 터지면 투구가, 흉갑이 터지면 각반이 함께 사라졌다.
+  //     (Player.setItemSlot(HEAD, …) 는 39번 칸에 쓴다 — 파괴된 칸이 아닌 다른 갑옷이 지워졌다.)
+  var EQUIP_SLOT_OF_INV = {}
+  if (McEquipSlot) {
+    try {
+      EQUIP_SLOT_OF_INV[36] = McEquipSlot.FEET
+      EQUIP_SLOT_OF_INV[37] = McEquipSlot.LEGS
+      EQUIP_SLOT_OF_INV[38] = McEquipSlot.CHEST
+      EQUIP_SLOT_OF_INV[39] = McEquipSlot.HEAD
+      EQUIP_SLOT_OF_INV[40] = McEquipSlot.OFFHAND
+    } catch (eMap) {}
+  }
+
   function airStack() {
     try { return Item.of('minecraft:air') } catch (e) {}
     return null
+  }
+
+  // 칸이 비었는지 — isEmpty() 가 안 먹는 환경(공기 스택이 남는 경우)까지 본다
+  function slotCleared(st) {
+    if (!st) return true
+    try { if (st.isEmpty()) return true } catch (e) {}
+    var id = ''
+    try { id = itemIdOf(st) } catch (e2) {}
+    if (!id || id === 'minecraft:air' || id === 'air') return true
+    try { if (Number(st.count) <= 0) return true } catch (e3) {}
+    return false
   }
 
   function destroyItem(player, key) {
@@ -1554,14 +1581,11 @@
     } catch (e1) {}
     // ② 빈 칸으로 교체
     if (air) { try { inv.setItem(idx, air) } catch (e2) {} }
-    // ③ 장비 칸(헬멧·갑옷·바지·신발·왼손)은 장비 슬롯으로도 밀어 준다
+    // ③ 장비 칸만 장비 슬롯으로도 한 번 더 밀어 준다 (발 36 · 다리 37 · 가슴 38 · 머리 39 · 왼손 40)
     try {
       if (McEquipSlot && air) {
-        if (idx === 36) player.setItemSlot(McEquipSlot.HEAD, air)
-        else if (idx === 37) player.setItemSlot(McEquipSlot.CHEST, air)
-        else if (idx === 38) player.setItemSlot(McEquipSlot.LEGS, air)
-        else if (idx === 39) player.setItemSlot(McEquipSlot.FEET, air)
-        else if (idx === 40) player.setItemSlot(McEquipSlot.OFFHAND, air)
+        var eq = EQUIP_SLOT_OF_INV[idx]
+        if (eq) player.setItemSlot(eq, air)
       }
     } catch (e3) {}
     // ④ 변경 알림
@@ -1569,20 +1593,14 @@
     syncInv(player)
     // ⑤ 정말 비었는지 확인 — 아니면 한 번 더
     var gone = false
-    try {
-      var after = inv.getItem(idx)
-      if (!after || isEmptyStack(after) || countOf(after) <= 0) gone = true
-    } catch (e5) {}
+    try { gone = slotCleared(inv.getItem(idx)) } catch (e5) {}
     if (!gone) {
       try {
         var blank = airStack()
         if (blank) inv.setItem(idx, blank)
       } catch (e6) {}
       syncInv(player)
-      try {
-        var after2 = inv.getItem(idx)
-        gone = (!after2 || isEmptyStack(after2) || countOf(after2) <= 0)
-      } catch (e7) { gone = false }
+      try { gone = slotCleared(inv.getItem(idx)) } catch (e7) { gone = false }
     }
     return gone
   }
