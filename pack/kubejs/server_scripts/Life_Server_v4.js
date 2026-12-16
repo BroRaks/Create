@@ -1106,7 +1106,8 @@
   //   그 자리에서 부술 때는 한 번 제외하고 기록을 지운다. 자연 생성/줄기에서 자란 것은 기록이 없어 정상 지급.
   //   · 저장: server.persistentData 'life_placed_v1' 에 "차원|x|y|z|블록id" 줄 목록 (최대 2만 개, 오래된 것부터 버림)
   //   · 쓰기는 틱에서 5초마다 한 번만 (설치 연타로 매번 긴 문자열을 쓰지 않게), 서버 종료 때도 한 번 더 시도
-  //   · 한계: 피스톤·컨트랩션으로 '옮겨진' 설치 블록, 폭발 등으로 사라진 기록은 추적하지 못한다
+  //   · 피스톤 이동은 PistonEvent Pre/Post로 기록 좌표를 따라 옮긴다 (아래)
+  //   · 한계: Create 컨트랩션으로 '옮겨진' 설치 블록, 폭발 등으로 사라진 기록은 추적하지 못한다
   // ══════════════════════════════════════════════
   var PLACED_KEY = 'life_placed_v1'
   var PLACED_MAX = 20000
@@ -1228,6 +1229,102 @@
   try {
     ServerEvents.unloaded(event => safe('placed_flush', () => { flushPlaced() }))
   } catch (eUnload) {}
+
+  // 피스톤 이동 추적 — 설치 기록이 블록을 따라간다.
+  // Pre(취소 가능, 이동 전)에서 PistonStructureResolver로 실제 밀릴/파괴될 목록을 계산해
+  // 보류해 두고, Post(이동 완료 후)가 왔을 때만 기록 좌표를 옮긴다.
+  // 다른 모드가 Pre를 취소하거나 이동이 실패하면 Post가 안 와서 기록은 그대로다.
+  // 호박·수박은 밀리면 파괴돼 아이템으로 떨어지므로(toDestroy) 기록을 지운다 — 다시 설치하면 새로 기록된다.
+  var pendingPiston = {}   // "차원|피스톤x|y|z" -> { at: ms, moves: [[oldKey,newKey]...], destroys: [key...] }
+  var BuiltInRegistries = null
+  try { BuiltInRegistries = Java.loadClass('net.minecraft.core.registries.BuiltInRegistries') } catch (eReg) { BuiltInRegistries = null }
+
+  function pistonBlockId(level, pos) {
+    try {
+      var state = level.getBlockState(pos)
+      if (!state || state.isAir()) return ''
+      if (BuiltInRegistries) return String(BuiltInRegistries.BLOCK.getKey(state.getBlock()))
+    } catch (e) {}
+    return ''
+  }
+
+  function pistonKey(level, pos, id) {
+    var dim = ''
+    try { dim = String(level.dimension().location()) } catch (e) { dim = '' }
+    return dim + '|' + pos.getX() + '|' + pos.getY() + '|' + pos.getZ() + '|' + id
+  }
+
+  onNative('net.neoforged.neoforge.event.level.PistonEvent$Pre', 'placed_piston_pre', event => {
+    var cache = loadPlaced()
+    if (!cache || cache.order.length < 1) return
+    var level = event.getLevel()
+    var resolver = event.getStructureHelper()
+    if (!resolver || !resolver.resolve()) return   // 이동 실패 예정 — Post도 안 온다
+    var dir = resolver.getPushDirection()
+    var dx = dir.getStepX(), dy = dir.getStepY(), dz = dir.getStepZ()
+    var moves = [], destroys = []
+    var toPush = resolver.getToPush()
+    for (var i = 0; i < toPush.size(); i++) {
+      var pos = toPush.get(i)
+      var id = pistonBlockId(level, pos)
+      if (!id) continue
+      var oldKey = pistonKey(level, pos, id)
+      if (!cache.map[oldKey]) continue
+      var dim = oldKey.split('|')[0]
+      moves.push([oldKey, dim + '|' + (pos.getX() + dx) + '|' + (pos.getY() + dy) + '|' + (pos.getZ() + dz) + '|' + id])
+    }
+    var toDestroy = resolver.getToDestroy()
+    for (var j = 0; j < toDestroy.size(); j++) {
+      var dpos = toDestroy.get(j)
+      var did = pistonBlockId(level, dpos)
+      if (!did) continue
+      var dkey = pistonKey(level, dpos, did)
+      if (cache.map[dkey]) destroys.push(dkey)
+    }
+    if (moves.length < 1 && destroys.length < 1) return
+    var ppos = event.getPos()
+    var pkey = pistonKey(level, ppos, '')
+    pendingPiston[pkey] = { at: Date.now(), moves: moves, destroys: destroys }
+    // 오래된 보류 정리 (Post가 안 온 실패 이동)
+    for (var k in pendingPiston) {
+      if (Date.now() - pendingPiston[k].at > 5000) delete pendingPiston[k]
+    }
+  })
+
+  onNative('net.neoforged.neoforge.event.level.PistonEvent$Post', 'placed_piston_post', event => {
+    var level = event.getLevel()
+    var pkey = pistonKey(level, event.getPos(), '')
+    var pending = pendingPiston[pkey]
+    if (!pending) return
+    delete pendingPiston[pkey]
+    if (Date.now() - pending.at > 5000) return
+    var cache = loadPlaced()
+    if (!cache) return
+    // 먼저 전부 지우고 나서 새 좌표로 넣는다 — 줄줄이 밀릴 때(A→B, B→C) 서로 덮지 않게
+    var removed = []
+    var i, key, idx
+    for (i = 0; i < pending.moves.length; i++) {
+      key = pending.moves[i][0]
+      if (!cache.map[key]) continue
+      delete cache.map[key]
+      idx = cache.order.indexOf(key)
+      if (idx >= 0) cache.order.splice(idx, 1)
+      removed.push(pending.moves[i][1])
+    }
+    for (i = 0; i < pending.destroys.length; i++) {
+      key = pending.destroys[i]
+      if (!cache.map[key]) continue
+      delete cache.map[key]
+      idx = cache.order.indexOf(key)
+      if (idx >= 0) cache.order.splice(idx, 1)
+    }
+    for (i = 0; i < removed.length; i++) {
+      if (cache.map[removed[i]]) continue
+      cache.map[removed[i]] = 1
+      cache.order.push(removed[i])
+    }
+    if (removed.length > 0 || pending.destroys.length > 0) cache.dirty = true
+  })
 
   // ══════════════════════════════════════════════
   // 1) 채광 — 광물 블록
