@@ -26,7 +26,6 @@
   var PS = global.ProfileShared
 
   var CHAT_COLORS = (PS && PS.CHAT_COLORS) ? PS.CHAT_COLORS : []
-  var MARK_PLAYER = 'chat:player'
   var MARK_PARTY = 'chat:party'
 
   // ───────────────────────── 공용 ─────────────────────────
@@ -50,13 +49,6 @@
     }
     if (s.length >= 2 && s.charAt(0) === '"' && s.charAt(s.length - 1) === '"') s = s.substring(1, s.length - 1)
     return s || (defVal === undefined ? '' : defVal)
-  }
-
-  function nbtInt(data, key, defVal) {
-    if (!data) return defVal
-    try { if (typeof data.contains === 'function' && data.contains(key)) return Math.floor(Number(data.getDouble(key))) } catch (e) {}
-    var n = Number(nbtStr(data, key, ''))
-    return isNaN(n) ? defVal : Math.floor(n)
   }
 
   function uuidOf(p) {

@@ -1012,9 +1012,10 @@
       }
       drawCenter(g, font, '적용', L.apply.x + L.apply.w / 2, L.apply.y + 3, C.goldHi, false)
       clicks.push({ x: L.apply.x, y: L.apply.y, w: L.apply.w, h: L.apply.h, action: 'apply' })
-      drawQuick(g, font, L, '1천', L.q1, '+1000', mx, my, clicks)
-      drawQuick(g, font, L, '1만', L.q2, '+10000', mx, my, clicks)
-      drawQuick(g, font, L, '10만', L.q3, '+100000', mx, my, clicks)
+      // 핸들러(698행)는 'money:' 접두사만 받는다 — 접두사 없는 '+1000' 은 아무 동작도 안 했다
+      drawQuick(g, font, L, '1천', L.q1, 'money:+1000', mx, my, clicks)
+      drawQuick(g, font, L, '1만', L.q2, 'money:+10000', mx, my, clicks)
+      drawQuick(g, font, L, '10만', L.q3, 'money:+100000', mx, my, clicks)
       drawQuick(g, font, L, '최대', L.q4, 'money:all', mx, my, clicks)
       drawQuick(g, font, L, '0', L.q5, 'money:zero', mx, my, clicks)
       // 안내 — 아래 빈자리

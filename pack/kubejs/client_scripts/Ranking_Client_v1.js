@@ -85,7 +85,6 @@
     shadow: TEX_BASE + 'shadow.png',
     title: TEX_BASE + 'title.png',
     panel: TEX_BASE + 'panel.png',
-    inset: TEX_BASE + 'inset.png',
     tabOn: TEX_BASE + 'tab_on.png',
     tabOff: TEX_BASE + 'tab_off.png',
     rowOff: TEX_BASE + 'row_off.png',
@@ -103,32 +102,25 @@
     avatarGold: TEX_BASE + 'avatar_gold.png',
     avatarSilver: TEX_BASE + 'avatar_silver.png',
     avatarBronze: TEX_BASE + 'avatar_bronze.png',
-    ringPlain: TEX_BASE + 'ring_plain.png',
     ringMe: TEX_BASE + 'ring_me.png',
     ringGold: TEX_BASE + 'ring_gold.png',
     ringSilver: TEX_BASE + 'ring_silver.png',
     ringBronze: TEX_BASE + 'ring_bronze.png',
     buttonGold: TEX_BASE + 'button_gold.png',
-    buttonOff: TEX_BASE + 'button_off.png',
     close: TEX_BASE + 'close.png',
     refresh: TEX_BASE + 'refresh.png',
     iconCoin: TEX_BASE + 'icon_coin.png',
     iconAnvil: TEX_BASE + 'icon_anvil.png',
     iconSprout: TEX_BASE + 'icon_sprout.png',
-    iconSword: TEX_BASE + 'icon_sword.png',
     iconSkull: TEX_BASE + 'icon_skull.png',
     iconHourglass: TEX_BASE + 'icon_hourglass.png',
-    chip: TEX_BASE + 'chip.png',
-    tagKing: TEX_BASE + 'tag_king.png',
-    divider: TEX_BASE + 'divider.png',
-    glow: TEX_BASE + 'glow.png'
+    tagKing: TEX_BASE + 'tag_king.png'
   }
   var TEX_SIZE = {
     window: [784, 528],
     shadow: [784, 528],
     title: [300, 56],
     panel: [384, 384],
-    inset: [192, 192],
     tabOn: [144, 36],
     tabOff: [144, 36],
     rowOff: [744, 16],
@@ -146,25 +138,19 @@
     avatarGold: [48, 48],
     avatarSilver: [48, 48],
     avatarBronze: [48, 48],
-    ringPlain: [48, 48],
     ringMe: [48, 48],
     ringGold: [48, 48],
     ringSilver: [48, 48],
     ringBronze: [48, 48],
     buttonGold: [124, 36],
-    buttonOff: [32, 32],
     close: [28, 28],
     refresh: [32, 32],
     iconCoin: [32, 32],
     iconAnvil: [32, 32],
     iconSprout: [32, 32],
-    iconSword: [32, 32],
     iconSkull: [32, 32],
     iconHourglass: [32, 32],
-    chip: [48, 24],
-    tagKing: [136, 24],
-    divider: [256, 8],
-    glow: [128, 128]
+    tagKing: [136, 24]
   }
   // 카테고리 → 탭 아이콘 키
   var CAT_ICON = {
@@ -1538,13 +1524,6 @@
     sound('UI_BUTTON_CLICK', 0.9)
     try { mc.setScreen(null) } catch (e) {}
     currentScreen = null
-  }
-
-  function findTabAt(mx, my) {
-    for (var i = 0; i < S.CATEGORIES.length; i++) {
-      if (hit(mx, my, tabX(i), TAB_Y, TAB_W, TAB_H)) return S.CATEGORIES[i].id
-    }
-    return ''
   }
 
   function makeScreen() {

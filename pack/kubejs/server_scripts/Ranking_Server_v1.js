@@ -215,9 +215,6 @@
     if (NJ.savedData) {
       try {
         var srv = server || null
-        if (!srv) {
-          try { srv = Utils.getServer() } catch (e2) { srv = null }
-        }
         if (srv) {
           var sd = NJ.savedData.load(srv)
           if (sd) acct = njMapGet(sd.getAccounts(), u)
@@ -906,9 +903,6 @@
   function sendRanking(p, msg, listOpt) {
     var server = null
     try { server = p.server } catch (e) {}
-    if (!server) {
-      try { server = Utils.getServer() } catch (e2) {}
-    }
     if (!server) return
     var list = listOpt || readCache(server)
     var board = buildBoard(server, list)
@@ -1028,13 +1022,6 @@
     var p = event.player
     if (!p) return
     refreshOne(p.server, p)
-  }))
-
-  NetworkEvents.dataReceived(S.PACKET_REQUEST, event => safe('request', () => {
-    var p = event.player
-    if (!p) return
-    if (!passCooldown(p, 'request', CONFIG.REQUEST_COOLDOWN_MS)) return
-    openRanking(p, '')
   }))
 
   NetworkEvents.dataReceived(S.PACKET_REFRESH, event => safe('refresh', () => {

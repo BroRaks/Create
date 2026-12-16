@@ -1353,9 +1353,10 @@
 
   function registerItem(event, id, name, rarityName, lore) {
     var b = null
-    try { b = event.create(id) } catch (e) { b = null }
+    var createErr = null
+    try { b = event.create(id) } catch (e) { b = null; createErr = e }
     if (!b) {
-      console.error('[Forge] 아이템 등록 실패: kubejs:' + id + ' — ' + e)
+      console.error('[Forge] 아이템 등록 실패: kubejs:' + id + ' — ' + createErr)
       return
     }
     try { b.displayName(name) } catch (e1) {

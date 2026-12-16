@@ -1,5 +1,5 @@
 // kubejs/startup_scripts/Life_Shared_v2.js
-// 생활 숙련 · 파티 — 서버(Life_Server_v4.js)와 클라이언트(Life_Client_v14.js)가 함께 쓰는 표와 공용 함수.
+// 생활 숙련 · 파티 — 서버(Life_Server_v4.js)와 클라이언트(Life_Client_v16.js)가 함께 쓰는 표와 공용 함수.
 // 이 파일을 넣거나 고치면 게임을 한 번 "재시작"해야 적용됩니다.
 //
 // v2.1 — 채광 해금 특전 (10단계마다 채굴 속도 +5%, 최대 +25%)

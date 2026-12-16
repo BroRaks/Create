@@ -39,9 +39,23 @@
   var done = false
   var warned = false
   var ticks = 0
+  var stableState = '' // 마지막으로 본 단축키 상태
+  var stableCount = 0 // 같은 상태를 연속으로 본 횟수 (1초 간격 확인)
 
   function typeName(key) {
     try { return String(key.getType()) } catch (e) { return '' }
+  }
+
+  // 같은 상태가 3번 연속(≈3초) 보이면 설정 로드가 끝난 값으로 본다.
+  // 로드 도중의 일시적인 값을 '유저가 정한 값'으로 오인해 조기 종료하지 않기 위해서다.
+  function seenStable(state) {
+    if (state === stableState) {
+      stableCount += 1
+    } else {
+      stableState = state
+      stableCount = 1
+    }
+    return stableCount >= 3
   }
 
   // true 를 돌려주면 더 볼 필요가 없다(바꿨거나, 바꾸지 않기로 정했거나)
@@ -56,12 +70,23 @@
     if (hk == null) return false
 
     var keys = hk.getKeys()
-    if (keys == null) return true
-    if (keys.size() !== 1) return true // 비어 있거나 여러 키 조합 = 사용자가 직접 정한 값 → 그대로 둔다
+    // 설정 로드 전에는 키 목록이 비어 있거나 null 일 수 있다. 여기서 '끝'으로
+    // 처리하면 M → N 이 영영 안 된다 — 로드될 때까지 다시 본다.
+    // (유저가 일부러 비워 둔 경우에도 건드리지 않고, 10분 뒤 확인만 멈춘다.)
+    if (keys == null || keys.size() === 0) {
+      stableState = ''
+      stableCount = 0
+      return false
+    }
+    if (keys.size() > 1) return seenStable('multi:' + keys.size()) // 여러 키 조합 = 사용자가 직접 정한 값
 
     var key = keys.iterator().next()
-    if (typeName(key) !== 'KEYSYM') return true // 마우스 등으로 바꿔 둔 경우 → 그대로 둔다
-    if (key.getCode() !== GLFW_KEY_M) return true // 이미 M 이 아니면 손대지 않는다
+    var type = typeName(key)
+    if (type !== 'KEYSYM') return seenStable('type:' + type) // 마우스 등으로 바꿔 둔 경우 → 그대로 둔다
+    var code = key.getCode()
+    if (code !== GLFW_KEY_M) return seenStable('code:' + code) // 이미 M 이 아니면 손대지 않는다
+    // M 도 로드가 끝나 값이 굳은 뒤에만 바꾼다 (유저 설정이 뒤늦게 덮어쓰는 경우 방지)
+    if (!seenStable('code:' + code)) return false
 
     keys.clear()
     keys.add(TypeCls.KEYSYM.getOrCreate(GLFW_KEY_N))

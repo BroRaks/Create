@@ -60,9 +60,7 @@
   var C_INK = (0xFF2E2110 | 0)
   var C_WOOD = (0xFF33200F | 0)
   var C_LINE = (0x66C09A48 | 0)
-  var C_SHADE = (0x99000000 | 0)
   var C_GREEN = (0xFF9BD9A4 | 0)
-  var C_RED = (0xFFE79A90 | 0)
 
   // ══════════════════════════════════════════════
   // 텍스처 — assets/kubejs/textures/gui/chat_v1/

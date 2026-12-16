@@ -130,8 +130,7 @@
     CLAIM: 'attendance:claim',      // 클라이언트 → 서버 : 출석 체크
     COLLECT: 'attendance:collect',  // 클라이언트 → 서버 : 수령 대기 보상 받기
     REFRESH: 'attendance:refresh',  // 클라이언트 → 서버 : 새로고침
-    CLOSE: 'attendance:close',      // 클라이언트 → 서버 : 창 닫힘
-    FORCE_CLOSE: 'attendance:force_close' // 서버 → 클라이언트 : 강제로 닫기
+    CLOSE: 'attendance:close'       // 클라이언트 → 서버 : 창 닫힘
   }
 
   // ══════════════════════════════════════════════════════════════

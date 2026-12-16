@@ -1,7 +1,7 @@
 // kubejs/startup_scripts/TradeAuction_Shared_v1.js
 // ══════════════════════════════════════════════════════════════════════
 //  🤝 안전 거래 · 📈 서버 거래소 — 공통 상수/도구 (startup)
-//     (구 경매장 상수/채널은 레거시 마이그레이션·호환용으로 남겨 둔다)
+//     (구 경매 데이터 마이그레이션은 Exchange_Server_v1.js 가 맡는다)
 //
 //  필요 파일
 //    startup_scripts/TradeAuction_Shared_v1.js  ← 이 파일 (상수·코덱·아이템 도구)
@@ -9,7 +9,7 @@
 //    server_scripts/Exchange_Server_v1.js       (/거래소 · /경매 — 서버 거래소)
 //    client_scripts/Trade_Client_v1.js          (거래 창)
 //    client_scripts/Exchange_Client_v1.js       (거래소 창)
-//    assets/kubejs/textures/gui/trade_v1/*.png, auction_v1/*.png
+//    assets/kubejs/textures/gui/trade_v1/*.png, exchange_parchment/*.png
 //
 //  ⚠ startup 스크립트가 바뀌면 게임을 **재시작**해야 합니다.
 //  ⚠ global 의 '키' 는 startup 에서만 만들 수 있습니다(KubeJS 1.21 규칙).
@@ -33,52 +33,22 @@
     IDLE_MS: 240000,         // 창을 열어 두고 4분간 아무 동작이 없으면 자동 취소
     RANGE: 12.0,             // 이 거리(블록)를 벗어나면 자동 취소
     MAX_MONEY: 1000000000,   // 한 번에 보낼 수 있는 최대 금액 (10억)
-    MIN_MONEY_STEP: 1,       // 금액 단위 1원
-    TICK_CHECK: 20,          // 1초마다 거리·시간 확인
-    REQ_KEEP_MS: 5000        // 처리된 거래창 상태를 메모리에 남기는 시간(중복 클릭 방지)
+    TICK_CHECK: 20           // 1초마다 거리·시간 확인
   }
 
   // ══════════════════════════════════════════════════════════════
-  // 2. 경매장 상수
+  // 2. 거래소 카테고리
   // ══════════════════════════════════════════════════════════════
-  var AUCTION = {
-    FEE_PCT: 5,                 // 낙찰 수수료 5% (판매자 정산에서 차감)
-    MIN_PRICE: 100,             // 시작가 최소 100원
-    MAX_PRICE: 1000000000,      // 시작가·즉시구매가 최대 10억
-    BUYOUT_MIN_PCT: 120,        // 즉시구매가는 시작가의 120% 이상 (실수 방지)
-    BID_STEP_PCT: 5,            // 최소 입찰 상승폭 5%
-    MAX_LISTINGS: 8,            // 한 사람이 동시에 올릴 수 있는 경매 수
-    MAX_MAIL: 40,               // 수령함 최대 칸
-    TICK_CHECK: 100,            // 5초마다 만료 정산
-    PAGE_SIZE: 5,
-    DURATIONS: [
-      { id: '12h', label: '12시간', ms: 12 * 3600 * 1000, short: '12h' },
-      { id: '24h', label: '24시간', ms: 24 * 3600 * 1000, short: '1일' },
-      { id: '48h', label: '48시간', ms: 48 * 3600 * 1000, short: '2일' }
-    ],
-    DEFAULT_DURATION: '12h',
-    CATEGORIES: [
-      { id: 'all', label: '전체' },
-      { id: 'equip', label: '장비' },
-      { id: 'material', label: '재료·강화' },
-      { id: 'consume', label: '소모품' },
-      { id: 'etc', label: '기타' }
-    ],
-    SORTS: [
-      { id: 'end', label: '마감 임박' },
-      { id: 'cheap', label: '최저가' },
-      { id: 'expensive', label: '최고가' },
-      { id: 'new', label: '최신' }
-    ],
-    // 경매 상태
-    ST_LIVE: 'live',
-    ST_SOLD: 'sold',
-    ST_UNSOLD: 'unsold',
-    ST_CANCELLED: 'cancelled'
-  }
+  var CATEGORIES = [
+    { id: 'all', label: '전체' },
+    { id: 'equip', label: '장비' },
+    { id: 'material', label: '재료·강화' },
+    { id: 'consume', label: '소모품' },
+    { id: 'etc', label: '기타' }
+  ]
 
   // ══════════════════════════════════════════════════════════════
-  // 2-b. 거래소 상수 (구 경매장을 대체 — AUCTION 은 마이그레이션용으로 유지)
+  // 2-b. 거래소 상수
   // ══════════════════════════════════════════════════════════════
   var EXCHANGE = {
     FEE_PCT: 5,                 // 체결 수수료 5% (판매자 정산에서 차감)
@@ -89,7 +59,7 @@
     MAX_ORDERS: 20,             // 한 사람이 동시에 올릴 수 있는 주문 수
     EXPIRE_MS: 7 * 24 * 3600 * 1000, // 주문 만료 7일 (에스크로 자동 반환)
     TICK_CHECK: 100,            // 5초마다 만료·저널·보류 점검
-    CATEGORIES: AUCTION.CATEGORIES,
+    CATEGORIES: CATEGORIES,
     SORTS: [
       { id: 'cheap', label: '가격 낮은순' },
       { id: 'expensive', label: '가격 높은순' },
@@ -112,9 +82,6 @@
     TRADE_STATE: 'trade:state',   // S→C : 창 상태
     TRADE_ACT: 'trade:act',       // C→S : 동작
     TRADE_INVITE: 'trade:invite', // S→C : 초대 알림(소리)
-    AUCTION_STATE: 'auction:state',
-    AUCTION_ACT: 'auction:act',
-    AUCTION_NEWS: 'auction:news', // S→C : 낙찰/유찰 알림(소리) — 레거시
     EXCHANGE_STATE: 'exchange:state', // S→C : 거래소 창 상태
     EXCHANGE_ACT: 'exchange:act',     // C→S : 동작 (open/refresh/place_sell/place_buy/fill/cancel/mailbox)
     EXCHANGE_NEWS: 'exchange:news'    // S→C : 체결/취소/만료 알림(소리)
@@ -123,12 +90,6 @@
   // ══════════════════════════════════════════════════════════════
   // 3. 숫자·돈
   // ══════════════════════════════════════════════════════════════
-  function clampInt(v, lo, hi) {
-    var n = Math.floor(Number(v) || 0)
-    if (n < lo) n = lo
-    if (n > hi) n = hi
-    return n
-  }
 
   // 1234567 → '1,234,567'  (음수는 '-1,234')
   function fmtMoney(n) {
@@ -394,7 +355,7 @@
         if (one !== null && one !== undefined) set[String(one)] = 1
       }
     } catch (eList) {
-      console.warn('[거래/경매] 아이템 ID 목록을 읽지 못했습니다 — 확인될 때까지 아이템 생성을 막습니다: ' + eList)
+      console.warn('[거래/거래소] 아이템 ID 목록을 읽지 못했습니다 — 확인될 때까지 아이템 생성을 막습니다: ' + eList)
       return null
     }
     if (n <= 0) return null
@@ -645,7 +606,7 @@
   }
 
   // ══════════════════════════════════════════════════════════════
-  // 7. 경매 카테고리
+  // 7. 거래소 카테고리 분류
   // ══════════════════════════════════════════════════════════════
   var EQUIP_WORDS = ['sword', 'pickaxe', 'axe', 'shovel', 'hoe', 'shears', 'bow', 'crossbow', 'trident',
     'mace', 'shield', 'helmet', 'chestplate', 'leggings', 'boots', 'elytra', 'horse_armor',
@@ -691,33 +652,14 @@
 
   function categoryLabel(id) {
     var s = String(id === undefined || id === null ? '' : id)
-    for (var i = 0; i < AUCTION.CATEGORIES.length; i++) {
-      if (AUCTION.CATEGORIES[i].id === s) return AUCTION.CATEGORIES[i].label
+    for (var i = 0; i < CATEGORIES.length; i++) {
+      if (CATEGORIES[i].id === s) return CATEGORIES[i].label
     }
     return '기타'
   }
 
-  function sortLabel(id) {
-    var s = String(id === undefined || id === null ? '' : id)
-    for (var i = 0; i < EXCHANGE.SORTS.length; i++) {
-      if (EXCHANGE.SORTS[i].id === s) return EXCHANGE.SORTS[i].label
-    }
-    for (var j = 0; j < AUCTION.SORTS.length; j++) {
-      if (AUCTION.SORTS[j].id === s) return AUCTION.SORTS[j].label
-    }
-    return EXCHANGE.SORTS[0].label
-  }
-
-  function durationOf(id) {
-    var s = String(id === undefined || id === null ? '' : id)
-    for (var i = 0; i < AUCTION.DURATIONS.length; i++) {
-      if (AUCTION.DURATIONS[i].id === s) return AUCTION.DURATIONS[i]
-    }
-    return AUCTION.DURATIONS[0]
-  }
-
   // ══════════════════════════════════════════════════════════════
-  // 8. 거래소/경매 계산 — 서버·클라·QA 가 같은 식을 쓴다
+  // 8. 거래소 계산 — 서버·클라·QA 가 같은 식을 쓴다
   // ══════════════════════════════════════════════════════════════
   // 체결 총액 → 수수료 (거래소 수수료율 기준, 원 단위 내림)
   function feeOf(price) {
@@ -732,43 +674,20 @@
     return Math.max(0, p - feeOf(p))
   }
 
-  // 다음 입찰 최소 금액 — 현재가의 5% (최소 1원), 첫 입찰은 시작가
-  function minNextBid(topBid, startPrice) {
-    var top = Math.max(0, Math.floor(Number(topBid) || 0))
-    var start = Math.max(0, Math.floor(Number(startPrice) || 0))
-    if (top <= 0) return start
-    var step = Math.ceil(top * AUCTION.BID_STEP_PCT / 100)
-    if (step < 1) step = 1
-    return top + step
-  }
-
-  function validBid(amount, topBid, startPrice, buyout) {
-    var a = Math.floor(Number(amount) || 0)
-    if (a <= 0) return { ok: false, why: '금액을 입력해 주세요.' }
-    if (a > AUCTION.MAX_PRICE) return { ok: false, why: '금액이 너무 큽니다.' }
-    var min = minNextBid(topBid, startPrice)
-    if (a < min) return { ok: false, why: '최소 ' + fmtMoney(min) + '원 이상 입찰해야 합니다.' }
-    if (buyout > 0 && a >= buyout) return { ok: false, why: '즉시구매가(' + fmtMoney(buyout) + '원) 이상은 「즉시구매」로 사세요.' }
-    return { ok: true, why: '' }
-  }
-
   global.TradeAuction = {
     VERSION: VERSION,
     TRADE: TRADE,
-    AUCTION: AUCTION,
     EXCHANGE: EXCHANGE,
     STAGE: STAGE,
     CH: CH,
 
     // 숫자·돈
-    clampInt: clampInt,
     fmtMoney: fmtMoney,
     fmtMoneyShort: fmtMoneyShort,
     parseMoney: parseMoney,
     fmtDuration: fmtDuration,
     fmtClock: fmtClock,
     fmtDate: fmtDate,
-    pad2: pad2,
 
     // 코덱
     esc: esc,
@@ -779,54 +698,27 @@
     splitLines: splitLines,
 
     // 아이템
-    bracketPart: bracketPart,
-    compsFromItemString: compsFromItemString,
-    readComponents: readComponents,
     compsKey: compsKey,
     splitTopLevel: splitTopLevel,
     itemExists: itemExists,
     makeStack: makeStack,
     itemRec: itemRec,
-    encodeItem: encodeItem,
-    decodeItem: decodeItem,
     encodeItems: encodeItems,
     decodeItems: decodeItems,
 
     // 등급
-    GRADE_FALLBACK: GRADE_FALLBACK,
-    gradeList: gradeList,
-    gradeInfo: gradeInfo,
     gradeName: gradeName,
     gradeColor: gradeColor,
     gradeColorHi: gradeColorHi,
-    // 구버전 호환용 — 이제 custom_data 안에서만 찾는다 (로어 위조 방지)
-    numInComps: function (comps, key) {
-      var cd = topComponent(comps, 'custom_data')
-      return cd ? (parseInt(topKeyValue(cd, key), 10) || 0) : 0
-    },
-    strInComps: function (comps, key) {
-      var cd = topComponent(comps, 'custom_data')
-      if (!cd) return ''
-      var v = topKeyValue(cd, key)
-      if (v.charAt(0) === '"' && v.charAt(v.length - 1) === '"') {
-        try { return String(JSON.parse(v)) } catch (e) { return v.substring(1, v.length - 1) }
-      }
-      return v
-    },
     topComponent: topComponent,
     topKeyValue: topKeyValue,
     metaOf: metaOf,
-    metaOfStack: metaOfStack,
 
-    // 경매
+    // 거래소
     classify: classify,
     categoryLabel: categoryLabel,
-    sortLabel: sortLabel,
-    durationOf: durationOf,
     feeOf: feeOf,
     netOf: netOf,
-    minNextBid: minNextBid,
-    validBid: validBid,
 
     // 서버/클라가 채우는 런타임 자리 (startup 에서 키를 만들어 둔다)
     srv: {},

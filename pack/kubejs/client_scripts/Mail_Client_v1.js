@@ -27,12 +27,9 @@
   var CH = Mail.CH
   var ACT = Mail.ACT
   var TAB = Mail.TAB
-  // 밝은 양피지 리디자인 — 공유 파일은 건드리지 않고 클라이언트에서만 재지정한다.
-  // TEX: 키와 TEX_SIZE/NINE 은 기존과 동일, 경로만 mail_v1 → mail_parchment.
+  // 밝은 양피지 텍스처(mail_parchment) — 공유 파일의 TEX 를 그대로 복사한다.
   var TEX = {}
-  for (var texKey in Mail.TEX) {
-    TEX[texKey] = String(Mail.TEX[texKey]).replace('textures/gui/mail_v1/', 'textures/gui/mail_parchment/')
-  }
+  for (var texKey in Mail.TEX) TEX[texKey] = Mail.TEX[texKey]
   // C: 어두운 가죽 배경 전제였던 색을 밝은 양피지(#F6E7C3~#FFF4D2) 기준으로 다시 잡는다.
   //    금색/종이색 글자(goldHi·paper 등)는 잉크색으로, 테두리는 금박(#B08A46/#C9A24C)으로.
   var C = {}
@@ -283,21 +280,6 @@
   function drawRight(g, font, text, right, y, color, shadow) {
     var s = String(text === undefined || text === null ? '' : text)
     drawStr(g, font, s, Math.round(right - strW(font, s)), y, color, shadow)
-  }
-
-  function drawScaled(g, font, text, x, y, scale, color, shadow) {
-    var s = String(text === undefined || text === null ? '' : text)
-    if (!s) return
-    try {
-      g.pose().pushPose()
-      g.pose().translate(x, y, 0)
-      g.pose().scale(scale, scale, 1)
-      drawStr(g, font, s, 0, 0, color, shadow)
-      g.pose().popPose()
-    } catch (e) {
-      try { g.pose().popPose() } catch (e2) {}
-      drawStr(g, font, s, x, y, color, shadow)
-    }
   }
 
   function fitText(font, text, maxW) {

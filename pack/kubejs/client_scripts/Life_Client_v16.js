@@ -191,8 +191,6 @@
   TH.dim = TH.inkSoft
   TH.faint = TH.inkFaint
 
-  var COL_UP = (0xFF8A5A12 | 0)
-  var COL_DOWN = (0xFF2F7D4F | 0)
 
   // ══════════════════════════════════════════════════════════════
   // 텍스처 — assets/kubejs/textures/gui/life_glass/ (좌표는 life_v12 와 동일)
@@ -306,11 +304,6 @@
         } catch (e1) {}
       }
     } catch (e) {}
-  }
-
-  function txOn(key) {
-    if (!TX.tried) txInit()
-    return Boolean(TX.map[key])
   }
 
   // 11인자 blit — 목적 크기와 소스 사각형을 따로 준다
@@ -672,23 +665,6 @@
     fillRect(g, x + fw, y + 1, 1, h - 2, lo)
   }
 
-  // 명판 (작은 글자 판) — style: parch / dark / brass
-  function drawChip(g, font, x, y, w, h, text, style, textCol) {
-    var reg = style === 'dark' ? W.chipDark : (style === 'brass' ? W.chipBrass : W.chip)
-    if (!txNineW(g, reg, x, y, w, h)) {
-      var body = style === 'dark' ? TH.wood : (style === 'brass' ? TH.brass : TH.paper2)
-      fillRect(g, x, y, w, h, body)
-      boxBorder(g, x, y, w, h, TH.ink)
-      boxBorder(g, x + 1, y + 1, w - 2, h - 2, style === 'dark' ? TH.brassDk : TH.paperEdge)
-    }
-    if (text) {
-      var tc = textCol
-      if (tc === undefined || tc === null) tc = (style === 'dark' ? TH.cream : TH.ink)
-      drawCenterStr(g, font, fitText(font, String(text), w - 6), x + Math.round(w / 2),
-        y + Math.round((h - 8) / 2), tc, false)
-    }
-  }
-
   // 버튼 — tone: gold / bronze / dark
   function drawButton(g, font, x, y, w, h, label, tone, hovered, active) {
     var t = tone ? String(tone) : 'bronze'
@@ -787,7 +763,6 @@
   // 보유 금액 — 서버(life:bar_info / life:open)가 보내 준 Numismatics 잔액
   // ══════════════════════════════════════════════
   var money = { value: 0, known: false, at: 0 }
-  var moneyAskAt = 0
 
   // 확인된 잔액은 잠깐(15초)만 유지한다 — 서버가 계속 "모름(-1)" 을 보내면
   // 옛 잔액을 영원히 보여 주지 않고 '확인 중' 으로 돌아간다.

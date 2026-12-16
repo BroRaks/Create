@@ -173,7 +173,6 @@
   function serverOf(p) {
     try { if (p.server) return p.server } catch (e) {}
     try { return p.getServer() } catch (e2) {}
-    try { return Utils.getServer() } catch (e3) {}
     return null
   }
 
@@ -968,15 +967,6 @@
     if (!h) return null
     for (var i = 0; i < box.mails.length; i++) {
       if (String(box.mails[i].hid) === h) return box.mails[i]
-    }
-    return null
-  }
-
-  function mailWithIdem(box, idem) {
-    var k = String(idem || '')
-    if (!k) return null
-    for (var i = 0; i < box.mails.length; i++) {
-      if (String(box.mails[i].idem || '') === k) return box.mails[i]
     }
     return null
   }
@@ -2666,15 +2656,6 @@
     if (idemKey) idemPut(server, idemKey, 'done', payloadHash, [Mail.packRec(['P', mailId, toUuid])], nowMs())
     notifyNewMail(server, toUuid, label, '새 우편이 도착했습니다.')
     return { ok: true, id: mailId, items: recs.length, money: amt, truncated: truncated }
-  }
-
-  // 다른 스크립트에서 부르는 발송 (예전 시그니처 유지)
-  function sendStacks(server, toUuid, toName, title, body, stacks, money, hidIn, fromLabel) {
-    return sendSystemMail(server, {
-      toUuid: toUuid, toName: toName, title: title, body: body,
-      items: stacks || [], money: money, fromLabel: fromLabel || '서버',
-      idemKey: hidIn ? ('legacy:' + String(hidIn)) : ''
-    })
   }
 
   function sendSystem(server, toUuid, toName, title, body, stacks, money, idemKey) {

@@ -82,7 +82,8 @@
   var waitWarned = false
   var errorWarned = false
   var saveFails = 0
-  var retryAtTick = 0 // 저장 실패 시 이 틱 전에는 다시 시도하지 않는다 (매 틱 재시도·로그 폭주 방지)
+  var errorFails = 0 // 활성화 처리 중 예외 횟수 (연속) — 백오프 간격 계산용
+  var retryAtTick = 0 // 실패 시 이 틱 전에는 다시 시도하지 않는다 (매 틱 재시도·로그 폭주 방지)
 
   // 우리 서버/싱글/로컬인가 — true/false, 확인 불가면 null
   var McCls = null
@@ -207,6 +208,7 @@
 
     var changed = [] // 이번에 새로 바꿔서 client.toml 저장이 필요한 활성화
     var unchanged = [] // 이미 처리된 상태라 저장 없이 기록만 하면 되는 활성화
+    var actFailed = false // 활성화 하나라도 예외로 건너뛰면 백오프 후 다시 본다
 
     var it = activations.iterator()
     while (it.hasNext()) {
@@ -219,7 +221,19 @@
       }
       if (!proximity) continue // 근거리 활성화만 대상
 
-      var id = activation.getId()
+      // 활성화 단위 예외는 그 활성화만 건너뛴다 — 전체를 던지면 매 틱 처음부터
+      // 다시 시도하면서 뒤 활성화까지 영영 처리되지 않는다.
+      var id = null
+      try {
+        id = activation.getId()
+      } catch (eId) {
+        actFailed = true
+        if (!errorWarned) {
+          errorWarned = true
+          console.error('[VoiceActivation] 활성화 ID 를 읽지 못했습니다: ' + eId)
+        }
+        continue
+      }
       var key = String(id)
       if (known[key]) continue // 이미 처리한 활성화 — 유저가 직접 고른 값도 그대로 둔다
 
@@ -231,13 +245,33 @@
       }
       if (activationConfig == null) continue // 설정 항목이 아직 없으면 다음 틱에 다시 본다
 
-      var entry = activationConfig.getConfigType()
+      var entry = null
+      try {
+        entry = activationConfig.getConfigType()
+      } catch (eEntry) {
+        actFailed = true
+        if (!errorWarned) {
+          errorWarned = true
+          console.error('[VoiceActivation] 활성화 설정을 읽지 못했습니다: ' + eEntry)
+        }
+        continue
+      }
       if (entry == null) continue
 
       if (!own) {
         unchanged.push(key) // 타 서버 — 묻지 않고 상시 마이크로 바꾸지 않는다
       } else if (typeName(entry) === TYPE_PUSH_TO_TALK) {
-        entry.set(TypeCls.VOICE)
+        try {
+          entry.set(TypeCls.VOICE)
+        } catch (eSet) {
+          // 기록하지 않으므로 백오프 뒤 다시 시도한다 (이미 바꾼 다른 활성화는 아래에서 저장된다)
+          actFailed = true
+          if (!errorWarned) {
+            errorWarned = true
+            console.error('[VoiceActivation] 음성 감지로 바꾸지 못했습니다: ' + eSet)
+          }
+          continue
+        }
         changed.push({ key: key, entry: entry })
         console.info('[VoiceActivation] "' + activationName(activation) + '" 활성화를 눌러서 말하기 → 음성 감지로 바꿨습니다')
       } else {
@@ -274,6 +308,13 @@
       writeKnown(inst)
     }
 
+    if (actFailed) {
+      // 예외로 건너뛴 활성화가 있다 — 매 틱 다시 던지지 않게 간격을 늘려 가며 재시도
+      errorFails++
+      retryAtTick = ticks + Math.min(1200, 100 * errorFails * errorFails)
+      return false
+    }
+    errorFails = 0
     return true
   }
 
@@ -292,6 +333,9 @@
         errorWarned = true
         console.error('[VoiceActivation] 활성화 방식 변경 실패: ' + e)
       }
+      // 예외가 계속 나면 매 틱 재시도하지 않게 간격을 늘린다 (최대 60초)
+      errorFails++
+      retryAtTick = ticks + Math.min(1200, 100 * errorFails * errorFails)
       return
     }
 

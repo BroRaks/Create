@@ -1,6 +1,6 @@
 // kubejs/server_scripts/Life_Server_v4.js
 // 생활 숙련 서버 로직 — 인게임 행동으로 숙련치를 쌓고, 승급시키고, 저장한다.
-// 필요: kubejs/startup_scripts/Life_Shared_v2.js (표/공용 함수) + kubejs/client_scripts/Life_Client_v14.js (화면)
+// 필요: kubejs/startup_scripts/Life_Shared_v2.js (표/공용 함수) + kubejs/client_scripts/Life_Client_v16.js (화면)
 //
 // v4 — 장기 성장 구조(10 → 50단계)
 //   · 숙련치 적립은 Shared 의 applyXp 한 곳에서 처리한다 (서버·클라이언트 검사가 같은 함수를 쓴다)
@@ -2717,7 +2717,6 @@
     safe('share_tick', () => {
       var server = null
       try { server = event.server } catch (e) {}
-      if (!server) { try { server = Utils.getServer() } catch (e2) {} }
       if (!server) return
       shareTick(server)
     })

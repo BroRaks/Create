@@ -200,7 +200,6 @@
   // ═══════════════════════════════════════════════════════════════
   var TEX = {
     panel: 'kubejs:textures/gui/profile_rpg/panel_bg.png',
-    paper: 'kubejs:textures/gui/profile_rpg/paper_bg.png',
     soft: 'kubejs:textures/gui/profile_rpg/soft_bg.png',
     card: 'kubejs:textures/gui/profile_rpg/card_bg.png',
     btnGold: 'kubejs:textures/gui/profile_rpg/btn_gold.png',
@@ -221,7 +220,6 @@
   }
   var TEX_SIZE = {
     panel: [512, 288],
-    paper: [256, 256],
     soft: [128, 128],
     card: [192, 88],
     btnGold: [240, 48],
@@ -281,11 +279,6 @@
       TX.ok = false
       return false
     }
-  }
-
-  function txOn(key) {
-    if (!TX.tried) txInit()
-    return !!TX.map[key]
   }
 
   function txBlit(g, key, dx, dy, dw, dh, u, v, sw, sh) {

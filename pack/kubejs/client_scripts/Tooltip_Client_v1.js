@@ -573,16 +573,22 @@
     if (info._rows) return info._rows
     var rows = []
     var b = { atk: 0, armor: 0, minePct: 0 }
-    var cat = info.cat
-    if (info.enh > 0) b = S.bonusOf(cat, info.enh, [])
+    // 아이템 단위 보너스 — 도끼(채굴+공격력)·방패(방어력)·활(공격력) 예외까지 실제 적용과 같은 기준
+    if (info.enh > 0) {
+      b = (typeof S.bonusOfItem === 'function')
+        ? S.bonusOfItem(info.id, info.enh, [])
+        : S.bonusOf(info.cat, info.enh, [])
+    }
     if (info.durMax > 0) {
       rows.push({ label: '내구도', value: String(info.dur) + ' / ' + String(info.durMax), color: durColor(info.dur, info.durMax) })
     }
     if (info.enh > 0) {
-      var extra = ''
-      if (cat === 'weapon') extra = '공격력 +' + pct2(b.atk) + '%'
-      else if (cat === 'armor') extra = '방어력 +' + pct2(b.armor) + '%'
-      else if (cat === 'tool') extra = '채굴 +' + Math.round(b.minePct) + '%'
+      // 공격력·방어력은 단계당 +0.5 고정값이다 (% 아님). 채굴 속도만 % 다.
+      var parts = []
+      if (b.atk > 0) parts.push('공격력 +' + pct2(b.atk))
+      if (b.armor > 0) parts.push('방어력 +' + pct2(b.armor))
+      if (b.minePct > 0) parts.push('채굴 +' + Math.round(b.minePct) + '%')
+      var extra = parts.join(' · ')
       rows.push({ label: '강화', value: '+' + info.enh + (extra ? '  ' + extra : ''), color: S.enhColor(info.enh) })
     }
     rows.push({
@@ -899,8 +905,19 @@
   // ══════════════════════════════════════════════════════════════
   // 8. 이벤트 — 툴팁 줄 걷어 오기 / 카드 그리기
   // ══════════════════════════════════════════════════════════════
+  // 툴팁 이벤트는 호버 중 매 프레임 온다 — 같은 오류를 매번 찍으면 로그가 폭주하므로
+  // (label + 오류 내용) 조합마다 한 번만 찍는다.
+  var SAFE_LOGGED = {}
+  var SAFE_LOG_COUNT = 0
   function safe(label, fn) {
-    try { return fn() } catch (e) { console.error('[Tooltip] ' + label + ': ' + e) }
+    try { return fn() } catch (e) {
+      var msg = '[Tooltip] ' + label + ': ' + e
+      if (!SAFE_LOGGED[msg] && SAFE_LOG_COUNT < 32) {
+        SAFE_LOGGED[msg] = true
+        SAFE_LOG_COUNT++
+        console.error(msg)
+      }
+    }
     return undefined
   }
 
@@ -939,7 +956,8 @@
   //  CARD_Z 는 그 위에 얹는 보험 — 아이템 150 · JEI 버튼 250 · 상점 모달 400·450 · 바닐라 툴팁 400 보다 위.
   //  (맨 마지막에 그리므로 depth 로 다른 UI 를 잘라내는 부작용도 없다.)
   var CARD_Z = 800
-  var PENDING = null      // { info, plan, pos, font } — Pre 가 담고 Post 가 그린다
+  var PENDING = null      // { info, plan, pos, font, at } — Pre 가 담고 Post 가 그린다
+  var PENDING_STALE = 0   // Post 가 안 와서 PENDING 이 오래 남은 횟수 (연속)
   var DEFER = true        // Post 등록에 실패하면 false 가 되어 예전처럼 Pre 에서 바로 그린다
 
   function renderCardNow(g, font, info, plan, pos) {
@@ -965,6 +983,10 @@
     var g = null
     if (!p) return
     PENDING = null
+    PENDING_STALE = 0 // Post 가 온 것 자체가 미루기 방식이 동작한다는 증거
+    // Pre 와 Post 는 같은 화면 render 안에서 붙어 온다. 오래된 PENDING 은
+    // 화면이 닫혀 Post 가 안 온 지난 프레임 잔재이므로 버린다(엉뚱한 화면에 그리지 않게).
+    if (p.at && Date.now() - p.at > 250) return
     try { g = typeof event.getGuiGraphics === 'function' ? event.getGuiGraphics() : event.guiGraphics } catch (eG) { g = null }
     if (!g) {
       // GuiGraphics 를 못 얻는 환경이면 다음 프레임부터는 Pre 에서 바로 그린다
@@ -1021,13 +1043,25 @@
       // 바닐라 툴팁은 그리지 않는다 (그리든 안 그리든 먼저 취소해야 한다)
       try { if (typeof event.setCanceled === 'function') event.setCanceled(true) } catch (e11) {}
       if (DEFER) {
-        if (!PENDING) {
-          // 그릴 내용만 담고, 실제 그리기는 ScreenEvent$Render$Post(lowest) 에서
-          PENDING = { info: info, plan: plan, pos: pos, font: font }
+        // 그릴 내용만 담고, 실제 그리기는 ScreenEvent$Render$Post(lowest) 에서.
+        // PENDING 이 이미 있어도(지난 프레임 잔재·같은 프레임 두 번째 Pre) 최신 것으로
+        // 덮어쓴다. 예전처럼 여기서 바로 그리면 JEI·장신구 패널 아래로 깔리고,
+        // 잔재가 남을 때마다 한 프레임씩 번갈아 그렇게 됐다.
+        if (PENDING && PENDING.at && Date.now() - PENDING.at > 100) {
+          // 오래 남은 잔재가 연속되면 Post 가 아예 안 오는 환경이다 — 미루기를 끄고 바로 그린다
+          PENDING_STALE++
+          if (PENDING_STALE >= 3) {
+            DEFER = false
+            PENDING = null
+            console.error('[Tooltip] ScreenEvent$Render$Post 가 오지 않아 카드를 바로 그립니다')
+          }
+        } else if (!PENDING) {
+          PENDING_STALE = 0
+        }
+        if (DEFER) {
+          PENDING = { info: info, plan: plan, pos: pos, font: font, at: Date.now() }
           return
         }
-        // 지난 프레임 카드가 아직 남아 있다 = Render$Post 가 오지 않는다 → 이번 프레임은 여기서 그린다
-        PENDING = null
       }
       renderCardNow(g, font, info, plan, pos)
     }))

@@ -36,7 +36,7 @@
   // custom_data 각인 칸 키 (Forge_Shared_v5.js 의 F.KEY_SEAL1~6 과 같은 이름)
   var SEAL_KEYS = ['fsys_seal1', 'fsys_seal2', 'fsys_seal3', 'fsys_seal4', 'fsys_seal5', 'fsys_seal6']
 
-  // 플레이어 인벤토리 칸 수 (0~35 가방, 36~39 갑옷, 40 왼손) — Forge_Server_v8.js 와 같은 값
+  // 플레이어 인벤토리 칸 수 (0~35 가방, 36~39 갑옷, 40 왼손) — Forge_Server_v9.js 와 같은 값
   var INV_SIZE = 41
   var ENDER_SIZE = 27
 

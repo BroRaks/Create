@@ -4,7 +4,7 @@
 // 이전 Shop_Client_v20.js 는 지우고 이 파일만 넣어 주세요.
 // 필요: kubejs/startup_scripts/Shop_Shared_v2.js + Shop_Server_v12.js (그대로 사용)
 //
-// v22 (2026-12-16) — 즐겨찾기 ★ 가 잘 안 보인다 (카드 오른쪽 위 모서리 리벳과 겹치고 양피지색과 비슷)
+// v21 추가 (2026-12-16) — 즐겨찾기 ★ 가 잘 안 보인다 (카드 오른쪽 위 모서리 리벳과 겹치고 양피지색과 비슷)
 //   · 카드 별: 7x7 → 9x9 + 1px 진한 외곽선, 해제는 밝은 크림 / 활성은 진한 황금으로 대비 강화
 //   · 카드 별 자리: 카드 테두리 안쪽 4px (오른쪽 위 슬롯 리벳 바로 옆, 테두리를 가로지르지 않는다)
 //   · 별을 그리는 자리(favRect)와 클릭 히트박스가 같은 식을 쓴다 — 예전엔 2px 어긋나 있었다
@@ -133,7 +133,7 @@
   var MODAL_WIDGET_Z = 450
   var MODAL_DIM = (0x70000000 | 0)
 
-  var MAX_CART_LINES = 16
+  var MAX_CART_LINES = 64  // 서버(Shop_Server_v12.js)와 같은 값
   var CART_ROWS = 7
 
   // v9: 위젯(입력칸)을 모달 위 레이어에서 직접 그린다. 그릴 수 없으면 false.
@@ -428,13 +428,6 @@
       if (SORT_MODES[i] === mode) return SORT_MODES[(i + 1) % SORT_MODES.length]
     }
     return SORT_MODES[0]
-  }
-
-  // v11: 인기상품/추천상품은 배지로 거르는 필터라서 버튼도 배지 색으로 칠한다
-  function sortTone(mode) {
-    var st = badgeStyle(mode)
-    if (!st) return null
-    return { fill: st.fill, hoverFill: st.hoverFill, border: st.border, text: st.text }
   }
 
   // 줄: id|itemId|count|buyPrice|sellPrice|category|rarity|stock|components|dynamic|priceRate|badge
@@ -968,9 +961,6 @@
   TH.headText = TH.ink
   TH.headDim = TH.inkSoft
 
-  var COL_UP = (0xFFB5730A | 0)
-  var COL_DOWN = (0xFF1F6B45 | 0)
-  var COL_FLAT = (0xFF7C6140 | 0)
 
   // ══════════════════════════════════════════════════════════════
   // 텍스처 — assets/kubejs/textures/gui/ 아래 v18 세트
@@ -1054,11 +1044,6 @@
       TX.ok = false
       return false
     }
-  }
-
-  function txOn(key) {
-    if (!TX.tried) txInit()
-    return Boolean(TX.map[key])
   }
 
   // 11인자 blit — 목적 크기(dw,dh)와 소스 사각형(u,v,sw,sh)을 따로 준다
@@ -3121,8 +3106,6 @@
       var idx = cartIndex(id)
       return idx < 0 ? 0 : Math.floor(Number(state.cart[idx].qty) || 0)
     }
-
-    function cartKinds() { return state.cart.length }
 
     function cartItemCount() {
       var n = 0

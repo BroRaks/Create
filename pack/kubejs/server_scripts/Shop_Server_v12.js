@@ -162,7 +162,7 @@
 //   실패할 때 catch (e) {} 로 조용히 삼키던 부분을 전부 없애고, 어느 단계에서 무엇이 실패했는지 로그에 남긴다.
 //   새 명령: /상점 진단  → 클래스 로드·BANK·계좌 수·내 UUID·조회 경로·잔액을 채팅과 서버 로그로 보여 준다.
 //   나머지 기능·패킷·저장 형식은 v9 과 완전히 같다.
-// 필요: kubejs/startup_scripts/Shop_Shared_v2.js + Create: Numismatics 모드 + Shop_Client_v12.js (v9 이후 클라이언트 모두 호환)
+// 필요: kubejs/startup_scripts/Shop_Shared_v2.js + Create: Numismatics 모드 + Shop_Client_v21.js (v9 이후 클라이언트 모두 호환)
 // v9 추가:
 //  13) 1시간마다 동적 시세 자동 변동 — 지난 1시간 동안 쌓인 거래량(구매/판매 묶음)을 반영해
 //        순매수면 오르고 순매도면 내리며, 거래가 없어도 ±5% 자연 변동과 100% 쪽 회귀가 일어난다.
@@ -3374,16 +3374,6 @@
     return Math.max(0, Math.min(want, countItem(player, entry) - before))
   }
 
-  // v15 — 인벤토리에서 실제로 빠진 개수만 돌려준다(클라이언트가 보낸 개수를 믿지 않는다)
-  function takeItemsVerified(player, entry, amount) {
-    var want = Math.floor(Number(amount) || 0)
-    if (want <= 0) return 0
-    var before = countItem(player, entry)
-    var took = takeItems(player, entry, want)
-    var gone = Math.max(0, before - countItem(player, entry))
-    return Math.min(want, Math.max(0, Math.min(took, gone)))
-  }
-
   function countItem(player, entry) {
     var have = 0
     var inv = player.inventory
@@ -3588,20 +3578,6 @@
       }
     }
     return want - left
-  }
-
-  function takeItems(player, entry, amount) {
-    var left = Math.floor(Number(amount) || 0)
-    var inv = player.inventory
-    for (var i = 0; i < 36 && left > 0; i++) {
-      var st = inv.getItem(i)
-      if (st && !st.isEmpty() && sameItemEntry(st, entry)) {
-        var take = Math.min(left, Number(st.count))
-        st.shrink(take)
-        left -= take
-      }
-    }
-    return Math.floor(Number(amount) || 0) - left
   }
 
   function inventoryCapacity(player, entry, maxStack) {
@@ -4524,9 +4500,6 @@
     safe('market_tick', () => {
       var server = null
       try { server = event.server } catch (e) { server = null }
-      if (!server) {
-        try { server = Utils.getServer() } catch (e2) { server = null }
-      }
       if (!server) return
       runMarketTick(server)
     })
@@ -4781,7 +4754,7 @@
   // v12 — 생활 숙련 판매 보너스 (90% ~ 105%)
   //   평균 단계 1 → 90%, 10(절대장인) → 100%
   //   가장 높은 스킬이 10단계면 +5%p (최대 105%)
-  //   global.LifeShared(Life_Shared_v1.js) 가 없거나 저장값이 깨졌으면 100% — 안전 폴백
+  //   global.LifeShared(Life_Shared_v2.js) 가 없거나 저장값이 깨졌으면 100% — 안전 폴백
   // ══════════════════════════════════════════════════════════════
   var LIFE_PCT_MIN = 90
   var LIFE_PCT_MAX = 105

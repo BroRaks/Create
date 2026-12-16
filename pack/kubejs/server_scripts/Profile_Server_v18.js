@@ -101,14 +101,6 @@
   function isChatColor(id) { return CHAT_COLORS.some(c => c.id === id) }
   function isTitleColor(id) { return isChatColor(id) || SHARED.LEGACY_TITLE_COLORS.indexOf(id) >= 0 }
 
-  function colorByLabelOrId(s) {
-    var v = String(s || '').trim().toLowerCase()
-    for (var i = 0; i < CHAT_COLORS.length; i++) {
-      if (CHAT_COLORS[i].id === v || CHAT_COLORS[i].label === v) return CHAT_COLORS[i].id
-    }
-    return null
-  }
-
   function applyColor(textComp, colorId) {
     switch (colorId) {
       case 'black': return textComp.black()
@@ -978,20 +970,6 @@
   }
 
   // ───────────────────────── 명령어 ─────────────────────────
-  function listTitlesToChat(player) {
-    var unl = getUnlockedSet(player)
-    var cur = strNbt(player.persistentData, 'profile_title', '없음')
-    player.tell(Text.gold('── 칭호 목록 ──'))
-    getTitles(player.server).forEach(t => {
-      if (t.name === '없음') return
-      var have = unl.has(t.name)
-      var line = (have ? Text.green(have && cur === t.name ? '▶ ' : '  ') : Text.gray('  '))
-        .append(applyColor(Text.of(`[${t.name}]`), have ? t.color : 'gray'))
-        .append(Text.gray(have ? (cur === t.name ? ' 착용중' : ' 보유') : (' 잠김' + (t.mode === 'cond' ? ' · ' + progressText(player, t, unl) : ''))))
-      player.tell(line)
-    })
-    player.tell(Text.gray('/프로필 칭호 "이름" 으로 착용, UI는 /프로필'))
-  }
 
   ServerEvents.commandRegistry(event => {
     var Commands = event.commands

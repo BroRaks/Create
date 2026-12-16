@@ -18,7 +18,6 @@ global.RankingShared = (function () {
 
   // 채널 이름
   var PACKET_OPEN = 'ranking:open'        // 서버 → 클라 (화면 열기 + 데이터)
-  var PACKET_REQUEST = 'ranking:request'  // 클라 → 서버 (화면 열기 요청)
   var PACKET_REFRESH = 'ranking:refresh'  // 클라 → 서버 (새로고침)
 
   // 점수판 종류 — 순서가 화면 탭 순서다
@@ -495,7 +494,6 @@ global.RankingShared = (function () {
   return {
     VERSION: VERSION,
     PACKET_OPEN: PACKET_OPEN,
-    PACKET_REQUEST: PACKET_REQUEST,
     PACKET_REFRESH: PACKET_REFRESH,
     CATEGORIES: CATEGORIES,
     MAX_TOP: MAX_TOP,

@@ -3,10 +3,10 @@
 //
 // 필요 파일
 //   kubejs/startup_scripts/Forge_Shared_v5.js    (등급·확률·인첸트 표)
-//   kubejs/server_scripts/Forge_Server_v8.js     (강화 · 인첸트 컴포넌트)
-//   kubejs/server_scripts/Appraise_Server_v1.js  (숫돌 · /감정)
+//   kubejs/server_scripts/Forge_Server_v9.js     (강화 · 인첸트 컴포넌트)
+//   kubejs/server_scripts/Appraise_Server_v2.js  (숫돌 · /감정)
 //   kubejs/client_scripts/Appraise_Client_v1.js  ← 이 파일
-//   kubejs/assets/kubejs/textures/gui/appraise_v1/ (감정 창 텍스처 23장)
+//   kubejs/assets/kubejs/textures/gui/appraise_v1/ (감정 창 텍스처 21장)
 //
 // ── 화면 ────────────────────────────────────────────────────────
 //  왼쪽  장비 목록 (아이콘 · 이름 · 강화 · 감정 등급)
@@ -54,14 +54,10 @@
     slot: TEX_BASE + 'slot.png',
     slotSel: TEX_BASE + 'slot_sel.png',
     crystal: TEX_BASE + 'gem.png',
-    gem: TEX_BASE + 'gem.png',
-    divider: TEX_BASE + 'rune_divider_v.png',
-    portal: TEX_BASE + 'orb.png',
     orb: TEX_BASE + 'orb.png',
     glow: TEX_BASE + 'orb_glow.png',
     ring: TEX_BASE + 'ring.png',
     beam: TEX_BASE + 'beam.png',
-    spark: TEX_BASE + 'spark.png',
     chip: TEX_BASE + 'chip.png',
     rowSel: TEX_BASE + 'row_sel.png',
     btnPrimary: TEX_BASE + 'button_primary.png',
@@ -81,14 +77,10 @@
     slot: [64, 64],
     slotSel: [64, 64],
     crystal: [96, 96],
-    gem: [96, 96],
-    divider: [32, 256],
-    portal: [768, 512],
     orb: [768, 512],
     glow: [256, 256],
     ring: [256, 256],
     beam: [128, 256],
-    spark: [64, 64],
     chip: [192, 48],
     rowSel: [256, 64],
     btnPrimary: [256, 64],
@@ -278,26 +270,6 @@
     slotIn2: (0xFF060F0C | 0)
   }
 
-  // 연출 전용 색 (ARGB / RGB)
-  var FX = {
-    gold: (0xFFFFD98A | 0),
-    goldRGB: 0xFFD98A,
-    goldFlashRGB: 0xF3C24A,
-    cyan: (0xFF7FE3FF | 0),
-    cyanRGB: 0x7FE3FF,
-    silver: (0xFFCFE0F2 | 0),
-    silverRGB: 0xCFE0F2,
-    blueRGB: 0x6FA8DE,
-    violet: (0xFFB98AF0 | 0),
-    violetRGB: 0xB98AF0,
-    mint: (0xFF6FE3C8 | 0),
-    mintRGB: 0x6FE3C8,
-    ember: (0xFFFF7A45 | 0),
-    emberRGB: 0xFF7A45,
-    blood: (0xFFE03A2E | 0),
-    bloodRGB: 0xE03A2E
-  }
-
   // ══════════════════════════════════════════════════════════════
   // 기본 유틸
   // ══════════════════════════════════════════════════════════════
@@ -344,16 +316,6 @@
     }
   }
 
-  function hgrad(g, x, y, w, h, leftCol, rightCol) {
-    if (!(w > 0) || !(h > 0)) return
-    var step = 2
-    for (var i = 0; i < w; i += step) {
-      var t = w <= step ? 0 : i / w
-      var band = Math.min(step, w - i)
-      g.fill(x + i, y, x + i + band, y + h, mixColor(leftCol, rightCol, t))
-    }
-  }
-
   // 폭·높이로 그리는 사각형 — fill 은 끝점(x1,y1,x2,y2)을 받으므로 여기서만 폭을 더한다.
   function fillRect(g, x, y, w, h, col) {
     var ww = Math.round(Number(w) || 0)
@@ -380,12 +342,6 @@
     box(g, x, y, w, h, edge)
     fillRect(g, x + 1, y + 1, w - 2, 1, mixColor(edge, T.white, 0.45))
     fillRect(g, x + 1, y + h - 2, w - 2, 1, mixColor(edge, T.ink, 0.55))
-  }
-
-  function dashedLine(g, x, y, w, col) {
-    for (var i = 0; i < w; i += 3) {
-      fillRect(g, x + i, y, Math.min(2, w - i), 1, col)
-    }
   }
 
 // ── 아케인 크리스탈 공통 장식 (engrave_v1 텍스처 + 코드 폴백) ──────────
@@ -443,26 +399,6 @@
     return out + '…'
   }
 
-  function wrapText(font, text, maxW, maxLines) {
-    var s = String(text === undefined || text === null ? '' : text)
-    var lines = []
-    var cur = ''
-    for (var i = 0; i < s.length; i++) {
-      var ch = s.charAt(i)
-      if (ch === '\n') { lines.push(cur); cur = ''; continue }
-      var next = cur + ch
-      if (font.width(next) > maxW && cur.length > 0) {
-        lines.push(cur)
-        cur = ch
-      } else {
-        cur = next
-      }
-      if (lines.length >= maxLines) break
-    }
-    if (cur && lines.length < maxLines) lines.push(cur)
-    return lines
-  }
-
   function fmtMoney(n) {
     var v = Math.floor(Number(n) || 0)
     var s = String(v)
@@ -474,17 +410,6 @@
       if (cnt % 3 === 0 && i > 0) out = ',' + out
     }
     return out
-  }
-
-  function pct2(v) {
-    var n = Number(v) || 0
-    if (Math.abs(n - Math.round(n)) < 0.0001) return String(Math.round(n))
-    return String(Math.round(n * 100) / 100)
-  }
-
-  function hash01(i) {
-    var x = Math.sin(Number(i) * 12.9898 + 78.233) * 43758.5453
-    return x - Math.floor(x)
   }
 
   // ══════════════════════════════════════════════════════════════
@@ -518,13 +443,6 @@
   }
 
 
-  function drawCrystalIcon(g, x, y, size) {
-    var s = Math.max(6, Math.round(size || 16))
-    if (blitTex(g, 'crystal', x, y, s, s)) return true
-    drawItem(g, F.ITEM_CRYSTAL, x, y)
-    return false
-  }
-
   // 화폐 아이콘 — 강화(Forge_Client_v15)와 같은 황동 동전 (coin.png)
   function drawMoneyIcon(g, x, y, size) {
     var s = Math.max(6, Math.round(size || 16))
@@ -537,21 +455,6 @@
     var st = safeItem(itemId)
     if (!st) return
     try { g.renderItem(st, x, y) } catch (e) {}
-  }
-
-  function drawItemScaled(g, itemId, cx, cy, scale) {
-    var st = safeItem(itemId)
-    if (!st) return
-    var half = 8 * scale
-    try {
-      g.pose().pushPose()
-      g.pose().translate(cx - half, cy - half, 0)
-      g.pose().scale(scale, scale, 1)
-      g.renderItem(st, 0, 0)
-      g.pose().popPose()
-    } catch (e) {
-      try { g.pose().popPose() } catch (e2) {}
-    }
   }
 
   // ══════════════════════════════════════════════════════════════
@@ -623,9 +526,6 @@
   // ══════════════════════════════════════════════════════════════
   // 시간 · 효과음
   // ══════════════════════════════════════════════════════════════
-  var ANIM = {
-    FLASH_MS: 700
-  }
 
   var SysClass = null
   try { SysClass = Java.loadClass('java.lang.System') } catch (e0) { SysClass = null }
@@ -755,21 +655,6 @@
     }
   }
 
-  // 각도(라디안, 화면 좌표: y 아래로) 방향으로 굵은 선 — 바늘·레버 팔
-  function thickLine(g, x0, y0, x1, y1, col, thick) {
-    var t = Math.max(1, Math.round(thick || 1))
-    var dx = x1 - x0
-    var dy = y1 - y0
-    var len = Math.sqrt(dx * dx + dy * dy)
-    if (!(len > 0)) return
-    var steps = Math.ceil(len)
-    for (var i = 0; i <= steps; i++) {
-      var px = x0 + dx * (i / steps)
-      var py = y0 + dy * (i / steps)
-      fillCircle(g, px, py, t / 2, col)
-    }
-  }
-
   function fillClip(g, r, x, y, w, h, col) {
     var x0 = Math.max(Math.round(x), r.x + 1)
     var y0 = Math.max(Math.round(y), r.y + 1)
@@ -777,16 +662,6 @@
     var y1 = Math.min(Math.round(y + h), r.y + r.h - 1)
     if (x1 <= x0 || y1 <= y0) return
     g.fill(x0, y0, x1, y1, col)
-  }
-
-  function fillCircleClip(g, r, cx, cy, rad, col) {
-    var rr = Math.round(rad)
-    if (rr <= 0) return
-    for (var dy = -rr; dy <= rr; dy++) {
-      var w = Math.round(Math.sqrt(Math.max(0, rr * rr - dy * dy)))
-      if (w <= 0) continue
-      fillClip(g, r, cx - w, cy + dy, w * 2, 1, col)
-    }
   }
 
   // 원호를 따라 점을 찍는다 — 회전하는 룬 링 연출용
@@ -1074,44 +949,6 @@
   // 툴팁은 z=500 — 목록 아이콘(z=150)·글자(z+0.03)가 툴팁 배경을 뚫고 나오지 않게
   //   배경·테두리·글자를 한 번에 올린다 (2026-12-15 형락님 제보, 강화 창과 같은 처리)
   var TOOLTIP_Z = 500
-
-  function drawTooltip(g, font, mx, my, sw, sh, lines) {
-    var maxW = 0
-    for (var i = 0; i < lines.length; i++) {
-      var w = strW(font, String(lines[i].text))
-      if (w > maxW) maxW = w
-    }
-    var boxW = maxW + 12
-    var boxH = lines.length * 10 + 7
-    var tx = mx + 8
-    var ty = my - 6
-    if (tx + boxW > sw - 4) tx = mx - boxW - 8
-    if (tx < 4) tx = 4
-    if (ty + boxH > sh - 4) ty = sh - boxH - 4
-    if (ty < 4) ty = 4
-    var pushed = false
-    try {
-      g.pose().pushPose()
-      pushed = true
-      g.pose().translate(0, 0, TOOLTIP_Z)
-    } catch (eZ) {
-      if (pushed) { try { g.pose().popPose() } catch (eZ2) {} }
-      pushed = false
-    }
-    try {
-      fillRect(g, tx + 2, ty + 3, boxW, boxH, (0x66000000 | 0))
-      var tooltipImg = blitNine(g, 'panel', tx, ty, boxW, boxH, 48, 6)
-      if (!tooltipImg) {
-        vgrad(g, tx, ty, boxW, boxH, (0xFF201A52 | 0), (0xFF0A0824 | 0))
-      }
-      box(g, tx, ty, boxW, boxH, T.arcMid)
-      for (var j = 0; j < lines.length; j++) {
-        drawStr(g, font, String(lines[j].text), tx + 6, ty + 4 + j * 10, (lines[j].color | 0), true)
-      }
-    } finally {
-      if (pushed) { try { g.pose().popPose() } catch (eP) {} }
-    }
-  }
 
   function hit(mx, my, x, y, w, h) {
     return mx >= x && mx < x + w && my >= y && my < y + h

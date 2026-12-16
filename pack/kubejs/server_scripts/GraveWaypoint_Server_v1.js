@@ -21,6 +21,30 @@
     try { console.warn('[GraveWaypoint] ' + msg) } catch (e) {}
   }
 
+  // 차원 표기는 클라이언트(GraveWaypoint_Client_v1 normalizeDim)와 똑같이
+  // 'minecraft:overworld' 형태로 맞춘다. 대기열 줄·전송 payload·클라이언트 ACK가
+  // 전부 이 형태여야 ACK로 대기열 줄을 지울 수 있다.
+  // (ResourceKey[...] 같은 원본 표기가 섞이면 ACK dim과 달라져 줄이 영원히 남는다)
+  function normalizeDim(raw) {
+    var s = String(raw || '')
+    var matches = s.match(/[a-z0-9_.-]+:[a-z0-9_\/.-]+/g)
+    if (!matches || matches.length === 0) return ''
+    return matches[matches.length - 1]
+  }
+
+  // 이 KubeJS 빌드에서 level.dimension 은 함수가 아니라 'minecraft:overworld'
+  // 문자열로 읽히는 프로퍼티다 (dimension().location() 은 항상 예외).
+  // Life_Server_v4 levelDimId 와 같은 방식.
+  function levelDimId(level) {
+    if (!level) return ''
+    try {
+      var d = level.dimension
+      if (d) return normalizeDim(typeof d === 'function' ? d().location() : d)
+    } catch (e1) {}
+    try { return normalizeDim(level.dimension().location()) } catch (e2) {}
+    return ''
+  }
+
   // 무덤 블록 엔티티에서 소유자 UUID와 사망 좌표를 읽는다.
   // GraveStoneTileEntity.getDeath() -> Death.getPlayerUUID() / getBlockPos() / getDimension()
   function readGrave(event) {
@@ -45,10 +69,9 @@
       var dp = death.getBlockPos()
       dx = dp.getX(); dy = dp.getY(); dz = dp.getZ()
     } catch (e3) {}
-    var dim = ''
-    try { dim = String(event.level.dimension().location()) } catch (e4) { dim = '' }
+    var dim = levelDimId(event.level)
     if (!dim) {
-      try { dim = String(death.getDimension()) } catch (e5) { dim = '' }
+      try { dim = normalizeDim(death.getDimension()) } catch (e5) { dim = '' }
     }
     return {
       owner: owner,
@@ -98,7 +121,7 @@
         var dv = parts[3].split(',').map(Number)
         try {
           player.sendData(CHANNEL, {
-            dim: parts[1],
+            dim: normalizeDim(parts[1]),
             graveX: gv[0], graveY: gv[1], graveZ: gv[2],
             deathX: dv[0], deathY: dv[1], deathZ: dv[2]
           })
@@ -134,13 +157,21 @@
       var player = event.player
       if (!player) return
       var d = event.data
-      var line = [String(player.uuid), nbtStr(d, 'dim'),
-        nbtNum(d, 'graveX') + ',' + nbtNum(d, 'graveY') + ',' + nbtNum(d, 'graveZ'),
-        nbtNum(d, 'deathX') + ',' + nbtNum(d, 'deathY') + ',' + nbtNum(d, 'deathZ')].join('|')
+      var ackUuid = String(player.uuid)
+      var ackDim = normalizeDim(nbtStr(d, 'dim'))
+      var ackGrave = nbtNum(d, 'graveX') + ',' + nbtNum(d, 'graveY') + ',' + nbtNum(d, 'graveZ')
+      var ackDeath = nbtNum(d, 'deathX') + ',' + nbtNum(d, 'deathY') + ',' + nbtNum(d, 'deathZ')
       var root = player.server.persistentData
       var cur = String(root.getString(PENDING_KEY) || '')
       if (!cur) return
-      var keep = cur.split('\n').filter(l => l && l !== line)
+      var keep = cur.split('\n').filter(l => {
+        if (!l) return false
+        var parts = l.split('|')
+        if (parts.length !== 4) return true
+        // dim은 정규화해서 비교 — 예전에 원본 표기(ResourceKey[...])로 쌓인 줄도 지워진다
+        return !(parts[0] === ackUuid && normalizeDim(parts[1]) === ackDim
+          && parts[2] === ackGrave && parts[3] === ackDeath)
+      })
       if (keep.length !== cur.split('\n').filter(l => l).length) {
         root.putString(PENDING_KEY, keep.join('\n'))
       }

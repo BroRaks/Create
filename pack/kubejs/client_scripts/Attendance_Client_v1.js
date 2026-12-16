@@ -77,13 +77,6 @@
     return 1 - (1 - p) * (1 - p)
   }
 
-  function easeOutBack(t) {
-    var p = clamp(t, 0, 1)
-    var s = 1.70158
-    var q = p - 1
-    return 1 + (q * q * ((s + 1) * q + s))
-  }
-
   // ══════════════════════════════════════════════════════════════
   // 2. 텍스처 (없으면 전부 코드 그림으로 폴백 — 화면이 죽지 않는다)
   // ══════════════════════════════════════════════════════════════
@@ -309,16 +302,6 @@
     var w = 0
     try { w = font.width(String(text === undefined || text === null ? '' : text)) } catch (e) { w = 0 }
     return w
-  }
-
-  function drawCenterStr(g, font, text, cx, y, color, shadow) {
-    var s = String(text === undefined || text === null ? '' : text)
-    drawStr(g, font, s, Math.round(cx - strW(font, s) / 2), y, color, shadow)
-  }
-
-  function drawRightStr(g, font, text, right, y, color, shadow) {
-    var s = String(text === undefined || text === null ? '' : text)
-    drawStr(g, font, s, Math.round(right - strW(font, s)), y, color, shadow)
   }
 
   function drawTextScaled(g, font, text, x, y, scale, color, shadow) {
@@ -1128,7 +1111,6 @@
   // ══════════════════════════════════════════════════════════════
   var activeAtt = null
   var state = null
-  var clickedScreen = null
 
   var lastSendAt = { claim: 0, collect: 0, refresh: 0 }
   function sendThrottled(kind, packet, minMs) {
@@ -1412,13 +1394,6 @@
     } catch (e) {
       console.error('[Attendance] 출석부 상태 처리 실패: ' + e)
     }
-  })
-
-  NetworkEvents.dataReceived(A.PACKET.FORCE_CLOSE, event => {
-    try {
-      if (activeAtt && mc.screen === activeAtt) mc.setScreen(null)
-      activeAtt = null
-    } catch (e) {}
   })
 
   // 자정(KST) 갱신 — 창을 열어 둔 채 날짜가 바뀌면 서버에 새로고침을 요청한다.

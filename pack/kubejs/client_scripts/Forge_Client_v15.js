@@ -743,14 +743,6 @@
       return { flash: FX.emberRGB, plateTop: (0xFF3E2314 | 0), plateBot: (0xFF221208 | 0),
         line: FX.ember, text: FX.ember, sub: (0xFFE7C3A8 | 0), spark1: FX.emberRGB, spark2: FX.goldRGB }
     }
-    if (out === 'success' || out === 'down') {
-      for (var q = 0; q < 2; q++) {
-        var qp = clamp((p - q * 0.18) / 0.7, 0, 1)
-        if (qp <= 0 || qp >= 1) continue
-        ringCircle(g, cx, cy, Math.round(16 + qp * 96), argb(Math.round(150 * (1 - qp)), out === 'success' ? 0xFFD98A : 0xFF7A45), q === 0 ? 2 : 1)
-      }
-    }
-
     if (out === 'destroy') {
       return { flash: FX.bloodRGB, plateTop: (0xFF3E1410 | 0), plateBot: (0xFF230806 | 0),
         line: FX.blood, text: (0xFFFF8A7A | 0), sub: (0xFFE7B0A8 | 0), spark1: FX.bloodRGB, spark2: FX.emberRGB }
@@ -1614,6 +1606,16 @@
     if (el < 300) {
       var fa = Math.round(150 * (1 - el / 300))
       fillRect(g, L.r.x + 3, L.r.y + 3, L.r.w - 6, L.r.h - 6, argb(fa, theme.flash))
+    }
+
+    // 성공·하락 때 장비 중심에서 퍼지는 링 2겹 (예전엔 resultTheme 안에 잘못
+    // 들어가 있어 도달 불가 + 미정의 변수(p·g·cx·cy)였던 블록을 여기로 복원)
+    if (out === 'success' || out === 'down') {
+      for (var q = 0; q < 2; q++) {
+        var qp = clamp((p - q * 0.18) / 0.7, 0, 1)
+        if (qp <= 0 || qp >= 1) continue
+        ringCircle(g, cx, cy, Math.round(16 + qp * 96), argb(Math.round(150 * (1 - qp)), out === 'success' ? 0xFFD98A : 0xFF7A45), q === 0 ? 2 : 1)
+      }
     }
 
     var n = out === 'success' ? 26 : (out === 'down' ? 14 : (out === 'destroy' ? 20 : 10))

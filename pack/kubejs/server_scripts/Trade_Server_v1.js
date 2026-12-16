@@ -156,7 +156,6 @@
   function serverOf(p) {
     try { if (p.server) return p.server } catch (e) {}
     try { return p.getServer() } catch (e2) {}
-    try { return Utils.getServer() } catch (e3) {}
     return null
   }
 
@@ -365,13 +364,6 @@
     return st
   }
 
-  function stackCount(st) {
-    if (!st) return 0
-    try { return Math.max(0, Math.floor(Number(st.getCount()))) } catch (e) {}
-    try { return Math.max(0, Math.floor(Number(st.count))) } catch (e2) {}
-    return 0
-  }
-
   var MAXSTACK_CACHE = {}
 
   function maxStackOf(rec) {
@@ -475,23 +467,6 @@
       if (isFinite(h) && h <= 0) return true
     } catch (e2) {}
     return false
-  }
-
-  // 여러 개를 주고, 떨어진/실패한 개수를 센다. 실패분은 failedRecs 로 돌려준다.
-  function giveRecs(p, list) {
-    var out = { dropped: 0, failed: 0, given: 0, failedRecs: [] }
-    if (!list) return out
-    for (var i = 0; i < list.length; i++) {
-      var r = null
-      try { r = giveRec(p, list[i]) } catch (e) { r = null }
-      if (!r) r = { status: 'fail', left: Math.max(1, Math.floor(Number(list[i].count) || 1)) }
-      if (r.left > 0) {
-        out.failed++
-        out.failedRecs.push({ id: list[i].id, count: r.left, comps: list[i].comps, name: list[i].name, grade: list[i].grade, enh: list[i].enh, key: list[i].key })
-      } else if (r.status === 'drop') { out.given++; out.dropped++ }
-      else out.given++
-    }
-    return out
   }
 
   // 받을 공간이 있는지 미리 계산한다 (인벤토리를 건드리지 않는 시뮬레이션)

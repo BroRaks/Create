@@ -6,7 +6,7 @@
 //    startup_scripts/Mail_Shared_v1.js   ← 이 파일 (상수·코덱·아이템 도구)
 //    server_scripts/Mail_Server_v1.js    (/우편함 — 저장소·발송·수령)
 //    client_scripts/Mail_Client_v1.js    (우편함 화면 — 받은함 / 쓰기)
-//    assets/kubejs/textures/gui/mail_v1/*.png
+//    assets/kubejs/textures/gui/mail_parchment/*.png
 //
 //  ⚠ startup 스크립트가 바뀌면 게임을 **재시작**해야 합니다.
 //  ⚠ global 의 '키' 는 startup 에서만 만들 수 있습니다(KubeJS 1.21 규칙).
@@ -137,11 +137,11 @@
   }
 
   // ══════════════════════════════════════════════════════════════
-  // 3. 텍스처 — assets/kubejs/textures/gui/mail_v1/*.png
+  // 3. 텍스처 — assets/kubejs/textures/gui/mail_parchment/*.png
   //    TEX_SIZE 는 PNG 픽셀 크기와 **정확히** 같아야 한다 (2배 해상도).
   //    클라는 11인자 blit 으로 논리 크기(절반)에 찍는다.
   // ══════════════════════════════════════════════════════════════
-  var TEX_BASE = 'kubejs:textures/gui/mail_v1/'
+  var TEX_BASE = 'kubejs:textures/gui/mail_parchment/'
   var TEX = {
     window: TEX_BASE + 'window.png',            // 창 9슬라이스
     shadow: TEX_BASE + 'window_shadow.png',     // 창 뒤 그림자

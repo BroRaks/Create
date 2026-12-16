@@ -32,7 +32,6 @@
     console.error('[거래소] startup_scripts/TradeAuction_Shared_v1.js 가 없습니다. 파일을 넣고 게임을 "재시작"하세요.')
     return
   }
-  var A = TA.AUCTION || {}
   var E = TA.EXCHANGE || {}
   var CH = TA.CH || {}
   // 공유 파일에 거래소 상수가 아직 없을 때도 합의된 채널명으로 동작한다
@@ -40,14 +39,13 @@
   var CH_ACT = CH.EXCHANGE_ACT || 'exchange:act'
   var CH_NEWS = CH.EXCHANGE_NEWS || 'exchange:news'
 
-  var CATEGORIES = (E.CATEGORIES && E.CATEGORIES.length) ? E.CATEGORIES
-    : ((A.CATEGORIES && A.CATEGORIES.length) ? A.CATEGORIES : [
-      { id: 'all', label: '전체' },
-      { id: 'equip', label: '장비' },
-      { id: 'material', label: '재료·강화' },
-      { id: 'consume', label: '소모품' },
-      { id: 'etc', label: '기타' }
-    ])
+  var CATEGORIES = (E.CATEGORIES && E.CATEGORIES.length) ? E.CATEGORIES : [
+    { id: 'all', label: '전체' },
+    { id: 'equip', label: '장비' },
+    { id: 'material', label: '재료·강화' },
+    { id: 'consume', label: '소모품' },
+    { id: 'etc', label: '기타' }
+  ]
   var SORTS = (E.SORTS && E.SORTS.length) ? E.SORTS : [
     { id: 'cheap', label: '가격 낮은순' },
     { id: 'expensive', label: '가격 높은순' },
@@ -89,8 +87,7 @@
     chip: TEX_BASE + 'chip.png',
     chipOn: TEX_BASE + 'chip_on.png',
     close: TEX_BASE + 'close.png',
-    coin: TEX_BASE + 'coin.png',
-    gavel: TEX_BASE + 'gavel.png'
+    coin: TEX_BASE + 'coin.png'
   }
   var TEX_SIZE = {
     window: [956, 536],
@@ -110,8 +107,7 @@
     chip: [400, 72],
     chipOn: [400, 72],
     close: [64, 64],
-    coin: [64, 64],
-    gavel: [192, 192]
+    coin: [64, 64]
   }
   var texCache = {}
 
@@ -341,21 +337,6 @@
     drawStr(g, font, s, Math.round(right - strW(font, s)), y, color, shadow)
   }
 
-  function drawScaled(g, font, text, x, y, scale, color, shadow) {
-    var s = String(text === undefined || text === null ? '' : text)
-    if (!s) return
-    try {
-      g.pose().pushPose()
-      g.pose().translate(x, y, 0)
-      g.pose().scale(scale, scale, 1)
-      drawStr(g, font, s, 0, 0, color, shadow)
-      g.pose().popPose()
-    } catch (e) {
-      try { g.pose().popPose() } catch (e2) {}
-      drawStr(g, font, s, x, y, color, shadow)
-    }
-  }
-
   function fitText(font, text, maxW) {
     var s = String(text === undefined || text === null ? '' : text)
     if (strW(font, s) <= maxW) return s
@@ -495,9 +476,7 @@
     click: [['UI_BUTTON_CLICK', 1.0, 0.30]],
     tab: [['UI_BUTTON_CLICK', 1.18, 0.28], ['NOTE_BLOCK_PLING', 1.85, 0.10]],
     open: [['UI_TOAST_IN', 1.02, 0.30], ['AMETHYST_BLOCK_CHIME', 1.32, 0.16]],
-    bid: [['ANVIL_USE', 1.25, 0.35], ['NOTE_BLOCK_PLING', 1.7, 0.20]],
     buy: [['PLAYER_LEVELUP', 1.0, 0.8], ['AMETHYST_BLOCK_CHIME', 1.5, 0.5]],
-    take: [['ITEM_PICKUP', 1.35, 0.28]],
     fail: [['NOTE_BLOCK_BASS', 0.7, 0.30], ['ANVIL_LAND', 0.6, 0.25]],
     money: [['NOTE_BLOCK_PLING', 2.0, 0.22], ['AMETHYST_BLOCK_CHIME', 1.6, 0.2]]
   }

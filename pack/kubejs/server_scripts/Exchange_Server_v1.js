@@ -235,7 +235,6 @@
   function serverOf(p) {
     try { if (p.server) return p.server } catch (e) {}
     try { return p.getServer() } catch (e2) {}
-    try { return Utils.getServer() } catch (e3) {}
     return null
   }
 
@@ -360,13 +359,6 @@
     return st
   }
 
-  function stackCount(st) {
-    if (!st) return 0
-    try { return Math.max(0, Math.floor(Number(st.getCount()))) } catch (e) {}
-    try { return Math.max(0, Math.floor(Number(st.count))) } catch (e2) {}
-    return 0
-  }
-
   var MAXSTACK_CACHE = {}
   function maxStackOf(rec) {
     var k = String(rec.id) + '' + TA.compsKey(rec.comps)
@@ -451,22 +443,6 @@
       if (rec && rec.key === key) total += rec.count
     }
     return total
-  }
-
-  // 반환: { r: 'inv' | 'partial' | 'fail', left: 못 넣은 개수 }
-  function giveRec(p, rec) {
-    var want = Math.max(1, Math.floor(Number(rec && rec.count) || 1))
-    if (!p || !rec) return { r: 'fail', left: want }
-    if (!canFit(p, rec)) return { r: 'fail', left: want }
-    var st = TA.makeStack(rec.id, rec.count, rec.comps)
-    if (!st) return { r: 'fail', left: want }
-    var inv = invOf(p)
-    if (!inv) return { r: 'fail', left: want }
-    try { inv.add(st) } catch (e) {}
-    var left = stackCount(st)
-    if (left <= 0) return { r: 'inv', left: 0 }
-    if (left < want) return { r: 'partial', left: left }
-    return { r: 'fail', left: want }
   }
 
   function encodeInv(p) {

@@ -2831,7 +2831,7 @@
         p.tell(Text.gold('[Forge] 관리자 무료 강화 창 — 이 창에서만 재료·골드 없이 강화합니다. (각인 무료는 /각인 관리 창에서만)'))
         p.tell(Text.gray('  /강화 · 모루 우클릭으로 열면 일반 창(재료 필요) / 창을 닫으면 무료 종료'))
         p.tell(Text.gray('  /강화 관리 무료 off  ·  /강화 관리 지급  ·  /강화 관리 지급 <플레이어> <종류> <수량>  ·  /강화 점검'))
-        p.tell(Text.gray('  /강화 관리 초기화  ·  재료: ' + names.join(' · ') + ' · 전체(all)'))
+        p.tell(Text.gray('  /강화 관리 초기화  ·  재료: ' + names.join(' · ') + ' · 전체(all) — 한글 이름·영문 키 둘 다 가능 (예: 파괴 방지석 10 / protect 10)'))
         openAdminForge(p)
         return 1
       })
@@ -2879,41 +2879,76 @@
         return 1
       })
       if (hasArgs) {
-        GIVE_NODE.then(C.argument('target', EA.player())
-          .then(C.argument('kind', SArg.word())
-            .then(C.argument('count', IArg.integer(1, 256))
-              .executes(ctx => {
-                var target = null
-                try { target = EA.getPlayer(ctx, 'target') } catch (eT) { target = null }
-                if (!target) return 0
-                var kindName = ''
-                try { kindName = SArg.getString(ctx, 'kind') } catch (eK) { kindName = '' }
-                var n = 1
-                try { n = IArg.getInteger(ctx, 'count') } catch (eN) { n = 1 }
-                var kind = S.adminKindOf(kindName)
-                if (!kind) {
-                  var names2 = []
-                  for (var j = 0; j < S.ADMIN_KINDS.length; j++) names2.push(S.ADMIN_KINDS[j].label)
-                  try { ctx.source.sendFailure(Text.red('[Forge] 재료 종류: ' + names2.join(' · ') + ' · 전체')) } catch (eF) {}
-                  return 0
-                }
-                if (kind.all) {
-                  for (var k = 0; k < S.ADMIN_KINDS.length; k++) giveId(target, S.ADMIN_KINDS[k].id, n)
-                } else {
-                  giveId(target, kind.id, n)
-                }
-                syncInv(target)
-                target.tell(Text.gold('[Forge] ' + kindLabelOf(kind) + ' ' + n + '개를 받았습니다.'))
-                var actor = asPlayer(ctx)
-                if (actor && pkey(actor) !== pkey(target)) {
-                  actor.tell(Text.gray('[Forge] ' + pkey(target) + ' 님에게 ' + kindLabelOf(kind) + ' ' + n + '개 지급'))
-                }
-                try { sendForge(target, '재료를 받았습니다: ' + kindLabelOf(kind) + ' ' + n + '개') } catch (eS2) {}
-                return 1
-              })
-            )
+        // 종류는 한글 라벨(공백 포함: '파괴 방지석' 등)과 영문 키(protect 등) 둘 다 받는다.
+        // word() 인자 하나로는 공백에서 끊겨 라벨을 못 받으므로, 라벨·키·별칭을
+        // 리터럴 노드 체인으로 등록한다 (리터럴이 word() 인자보다 먼저 매칭되고
+        // 탭 완성도 된다). 모르는 한 단어 입력은 word() 경로로 받아 종류 목록을 안내한다.
+        var doGive = function (ctx, kind) {
+          var target = null
+          try { target = EA.getPlayer(ctx, 'target') } catch (eT) { target = null }
+          if (!target) return 0
+          var n = 1
+          try { n = IArg.getInteger(ctx, 'count') } catch (eN) { n = 1 }
+          if (!kind) {
+            var names2 = []
+            for (var j = 0; j < S.ADMIN_KINDS.length; j++) {
+              names2.push(S.ADMIN_KINDS[j].label + '(' + S.ADMIN_KINDS[j].key + ')')
+            }
+            try { ctx.source.sendFailure(Text.red('[Forge] 재료 종류: ' + names2.join(' · ') + ' · 전체(all)')) } catch (eF) {}
+            return 0
+          }
+          if (kind.all) {
+            for (var k = 0; k < S.ADMIN_KINDS.length; k++) giveId(target, S.ADMIN_KINDS[k].id, n)
+          } else {
+            giveId(target, kind.id, n)
+          }
+          syncInv(target)
+          target.tell(Text.gold('[Forge] ' + kindLabelOf(kind) + ' ' + n + '개를 받았습니다.'))
+          var actor = asPlayer(ctx)
+          if (actor && pkey(actor) !== pkey(target)) {
+            actor.tell(Text.gray('[Forge] ' + pkey(target) + ' 님에게 ' + kindLabelOf(kind) + ' ' + n + '개 지급'))
+          }
+          try { sendForge(target, '재료를 받았습니다: ' + kindLabelOf(kind) + ' ' + n + '개') } catch (eS2) {}
+          return 1
+        }
+        var targetNode = C.argument('target', EA.player())
+        targetNode.then(C.argument('kind', SArg.word())
+          .then(C.argument('count', IArg.integer(1, 256))
+            .executes(ctx => {
+              var kindName = ''
+              try { kindName = SArg.getString(ctx, 'kind') } catch (eK) { kindName = '' }
+              return doGive(ctx, S.adminKindOf(kindName))
+            })
           )
         )
+        var kindPhrases = []
+        for (var ki = 0; ki < S.ADMIN_KINDS.length; ki++) {
+          kindPhrases.push([S.ADMIN_KINDS[ki].label, S.ADMIN_KINDS[ki]])
+          kindPhrases.push([S.ADMIN_KINDS[ki].key, S.ADMIN_KINDS[ki]])
+        }
+        kindPhrases.push(['전체', { all: true }])
+        kindPhrases.push(['전부', { all: true }])
+        kindPhrases.push(['all', { all: true }])
+        // adminKindOf 의 한 단어 별칭도 그대로 (인덱스는 ADMIN_KINDS 순서)
+        var kindAliases = [['강화', 0], ['stone', 0], ['방지석', 1], ['보호석', 1],
+          ['하락권', 2], ['하락방지권', 2], ['보석', 3], ['성공보석', 3],
+          ['결정', 4], ['마력결정', 4]]
+        for (var ai = 0; ai < kindAliases.length; ai++) {
+          if (S.ADMIN_KINDS[kindAliases[ai][1]]) {
+            kindPhrases.push([kindAliases[ai][0], S.ADMIN_KINDS[kindAliases[ai][1]]])
+          }
+        }
+        kindPhrases.forEach(pair => {
+          var kindObj = pair[1]
+          var node = C.argument('count', IArg.integer(1, 256))
+            .executes(ctx => doGive(ctx, kindObj))
+          var words = String(pair[0]).split(' ')
+          for (var w = words.length - 1; w >= 0; w--) {
+            node = C.literal(words[w]).then(node)
+          }
+          targetNode.then(node)
+        })
+        GIVE_NODE.then(targetNode)
       }
       ADMIN_NODE.then(GIVE_NODE)
       ADMIN_NODE.then(C.literal('초기화').executes(ctx => {
