@@ -12,10 +12,10 @@
 //   · 자동 체결: 새 주문이 반대쪽 기존 주문과 가격 교차하면(판매가<=구매가,
 //     같은 id+compsKey, 자기 주문 제외) 최선가→오래된 순으로 부분 체결하고
 //     체결가는 기존(메이커) 주문 가격이다. 잔량만 주문으로 남는다.
-//   · 수동 체결(fill): 판매 주문은 구매자가 돈을 내고 아이템을 인벤(공간
-//     없으면 우편)으로, 판매 대금은 수수료 5%를 떼고 우편으로 받는다.
-//     구매 주문은 판매자가 슬롯의 동일 아이템을 제출하고, 아이템은 구매자
-//     인벤/우편, 돈은 수수료를 떼고 판매자 우편으로 간다. 자기 주문 차단.
+//   · 수동 체결(fill): 판매 주문은 구매자가 돈을 내고 아이템을 우편으로,
+//     판매 대금은 수수료 5%를 떼고 우편으로 받는다. 구매 주문은 판매자가
+//     슬롯의 동일 아이템을 제출하고, 아이템은 구매자 우편, 돈은 수수료를
+//     떼고 판매자 우편으로 간다. 자기 주문 차단.
 //   · 취소는 본인(또는 OP)만, 에스크로 아이템/돈은 우편 반환. 만료 7일 자동
 //     반환. 주문 20개 · 개당가 1~10억 · 수량 9999 · 총액 10억 상한.
 //
@@ -1425,16 +1425,10 @@
           console.error('[거래소] 저널 ' + J.jid + ' 인벤 지급 여부를 확정할 수 없어 우편으로 보냈습니다. ' +
             '(중복 지급이면 회수해 주세요 — 구매자 ' + pl.buyerName + ')')
         }
-      } else if (receiver && canFit(receiver, rec)) {
-        pl.itemPhase = 'delivering'
-        pl.invBefore = invCountOf(receiver, pl.item.id, pl.item.comps)
-        saveJournal(server, J)
-        var give = giveRec(receiver, rec)
-        if (give.r !== 'inv') {
-          var rest = legItemRec(pl, give.left)
-          if (!queueItem(server, 'x' + J.jid + '-item', pl.buyerUuid, pl.buyerName, rest, '거래소 체결')) return false
-        }
       } else {
+        // 수동 체결 아이템도 자동 체결과 마찬가지로 항상 우편으로 지급한다.
+        // (itemPhase='delivering' 인 구 저널만 위 분기에서 기존 방식대로
+        //  판정해 중복 지급/소실을 막는다.)
         if (!queueItem(server, 'x' + J.jid + '-item', pl.buyerUuid, pl.buyerName, rec, '거래소 체결')) return false
       }
       pl.step = pl.step | 4
@@ -1444,7 +1438,7 @@
           TA.fmtMoney(TA.netOf(pl.price * pl.qty)) + '원 정산 우편 발송', 'sold')
       }
       if (pl.buyerUuid !== J.actorUuid) {
-        newsTo(server, pl.buyerUuid, pl.item.name + ' x' + pl.qty + ' 체결됐습니다.', 'bought')
+        newsTo(server, pl.buyerUuid, pl.item.name + ' x' + pl.qty + ' 체결 — 우편함에서 받으세요', 'bought')
       }
     }
     dropJournal(server, J.jid)
@@ -1864,7 +1858,7 @@
     var fee = TA.feeOf(total)
     var msg
     if (o.side === 'sell') {
-      msg = '구매 체결 — ' + o.name + ' x' + qty + ' · ' + TA.fmtMoney(total) + '원'
+      msg = '구매 체결 — ' + o.name + ' x' + qty + ' · ' + TA.fmtMoney(total) + '원 · 아이템 우편 발송'
     } else {
       msg = '판매 체결 — ' + o.name + ' x' + qty + ' · 정산 ' + TA.fmtMoney(total - fee) +
         '원(수수료 ' + TA.fmtMoney(fee) + '원) 우편 발송'
