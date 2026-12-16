@@ -1,0 +1,770 @@
+// kubejs/startup_scripts/Mail_Shared_v1.js
+// ══════════════════════════════════════════════════════════════════════
+//  ✉️  우 편 함  — 공통 상수/도구 (startup)
+//
+//  필요 파일
+//    startup_scripts/Mail_Shared_v1.js   ← 이 파일 (상수·코덱·아이템 도구)
+//    server_scripts/Mail_Server_v1.js    (/우편함 — 저장소·발송·수령)
+//    client_scripts/Mail_Client_v1.js    (우편함 화면 — 받은함 / 쓰기)
+//    assets/kubejs/textures/gui/mail_v1/*.png
+//
+//  ⚠ startup 스크립트가 바뀌면 게임을 **재시작**해야 합니다.
+//  ⚠ global 의 '키' 는 startup 에서만 만들 수 있습니다(KubeJS 1.21 규칙).
+//     그래서 여기서 global.Mail 을 통째로 만들고, 서버/클라 스크립트는
+//     그 객체의 '속성'(아래 srv · cli 자리)만 채웁니다.
+//
+//  다른 스크립트(상점·거래·경매·모루·생활)와 완전히 분리된 독립 모듈입니다.
+//  화폐는 Create: Numismatics 계좌(표시 단위 `원`)이고, 읽기/쓰기 API 는
+//  이 모듈의 서버 파일 안에서 따로 구현합니다(다른 파일은 건드리지 않는다).
+//
+//  다른 스크립트에서 쓰는 공용 함수 (docs/mail.md 참고)
+//    global.Mail.srv.sendTo(server, toUuid, toName, 제목, 내용, [아이템…], 돈)
+//    global.Mail.srv.sendSystem(server, toUuid, toName, 제목, 내용, [아이템…], 돈)
+//    global.Mail.srv.unread(server, uuid)
+// ══════════════════════════════════════════════════════════════════════
+(function () {
+  var VERSION = 'Mail v1 (2026-12-16)'
+
+  // ══════════════════════════════════════════════════════════════
+  // 1. 규칙 값 — 서버·클라·QA 가 같은 숫자를 본다
+  // ══════════════════════════════════════════════════════════════
+  var CFG = {
+    MAX_ATTACH: 4,              // 한 통에 넣을 수 있는 첨부 아이템 칸
+    MAX_TITLE: 40,              // 제목 최대 글자
+    MAX_BODY: 300,              // 내용 최대 글자
+    MAX_MONEY: 1000000000,      // 한 통에 보낼 수 있는 최대 금액 (10억)
+    MAX_BOX: 60,                // 한 사람 보관함 최대 우편 수
+    KEEP_DAYS: 30,              // 수령을 마친 우편을 보관하는 기간(일)
+    FEE: 0,                     // 발송 수수료 (0원 — 무료)
+    NAME_MAX: 16,               // 닉네임 최대 글자 (자바 한도)
+    TICK_CHECK: 100,            // 5초마다 정리 점검
+    CLEAN_MS: 600000,           // 정리 주기 10분
+    NEW_MS: 3 * 24 * 3600 * 1000, // '새 우편' 표시 기간 3일
+    FRESH_MS: 1200,             // 화면에서 '방금 도착' 반짝임 시간
+    ROWS_MIN: 3,
+    PAGE_STEP: 1
+  }
+
+  // 패킷 채널
+  var CH = {
+    STATE: 'mail:state',        // S→C : 우편함 전체 상태
+    ACT: 'mail:act',            // C→S : 동작 (쓰기·수령·삭제·읽음…)
+    NEWS: 'mail:news'           // S→C : 새 편지 도착 알림(소리)
+  }
+
+  // 동작 이름 — 오타를 막으려고 한 곳에 모은다
+  var ACT = {
+    OPEN: 'open',
+    REFRESH: 'refresh',
+    READ: 'read',
+    CLAIM: 'claim',
+    CLAIM_ALL: 'claimall',
+    DELETE: 'delete',
+    SEND: 'send'
+  }
+
+  // 탭 이름
+  var TAB = {
+    INBOX: 'inbox',
+    WRITE: 'write'
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  // 2. 화면 색 — 8자리 색은 반드시 | 0 (부호 있는 32비트 정수)
+  // ══════════════════════════════════════════════════════════════
+  var C = {
+    dim: (0x9E000000 | 0),        // 화면 어둡게
+    dim2: (0x60000000 | 0),
+    shadow: (0x80000000 | 0),
+
+    ink: (0xFF2A1D10 | 0),        // 양피지 위 잉크
+    inkSoft: (0xFF5B4728 | 0),
+    inkFaint: (0xFF866F4C | 0),
+
+    paper: (0xFFF2E3C0 | 0),      // 편지지
+    paperHi: (0xFFFFF7E2 | 0),
+    paperDk: (0xFFD8C097 | 0),
+    line: (0xFFC9AE7C | 0),       // 편지지 괘선
+
+    leather: (0xFF2A1E12 | 0),
+    leatherHi: (0xFF4A3419 | 0),
+    leatherDk: (0xFF150E07 | 0),
+
+    gold: (0xFFE3BE72 | 0),
+    goldHi: (0xFFFFEDBC | 0),
+    goldLo: (0xFF8E6A2C | 0),
+    brass: (0xFFB6834A | 0),
+
+    wax: (0xFFB3362B | 0),
+    waxHi: (0xFFE36B52 | 0),
+    waxDk: (0xFF74201A | 0),
+
+    green: (0xFF6FBF8B | 0),
+    greenHi: (0xFFAFF0C8 | 0),
+    greenDk: (0xFF2C5E41 | 0),
+
+    red: (0xFFD9564A | 0),
+    redHi: (0xFFFF9184 | 0),
+    redDk: (0xFF6E241D | 0),
+
+    blue: (0xFF7FB4E8 | 0),
+    white: (0xFFFBF3E2 | 0),
+    gray: (0xFF9C907A | 0),
+    grayDk: (0xFF5C5344 | 0),
+    slotBg: (0xB3100B06 | 0),
+    slotEdge: (0xFF6E5327 | 0)
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  // 3. 텍스처 — assets/kubejs/textures/gui/mail_v1/*.png
+  //    TEX_SIZE 는 PNG 픽셀 크기와 **정확히** 같아야 한다 (2배 해상도).
+  //    클라는 11인자 blit 으로 논리 크기(절반)에 찍는다.
+  // ══════════════════════════════════════════════════════════════
+  var TEX_BASE = 'kubejs:textures/gui/mail_v1/'
+  var TEX = {
+    window: TEX_BASE + 'window.png',            // 창 9슬라이스
+    shadow: TEX_BASE + 'window_shadow.png',     // 창 뒤 그림자
+    title: TEX_BASE + 'title_plate.png',        // 제목 판
+    tabOn: TEX_BASE + 'tab_on.png',             // 탭 (선택)
+    tabOff: TEX_BASE + 'tab_off.png',           // 탭 (보통)
+    panel: TEX_BASE + 'panel.png',              // 안쪽 양피지 판
+    letter: TEX_BASE + 'letter.png',            // 편지지 9슬라이스
+    slot: TEX_BASE + 'slot.png',                // 첨부 칸
+    slotSel: TEX_BASE + 'slot_sel.png',         // 첨부 칸 (선택·호버)
+    row: TEX_BASE + 'row.png',                  // 우편 한 줄
+    rowSel: TEX_BASE + 'row_sel.png',           // 우편 한 줄 (선택)
+    btnGold: TEX_BASE + 'btn_gold.png',         // 기본 단추
+    btnGreen: TEX_BASE + 'btn_green.png',       // 수령 단추
+    btnRed: TEX_BASE + 'btn_red.png',           // 삭제 단추
+    btnOff: TEX_BASE + 'btn_off.png',           // 잠긴 단추
+    chip: TEX_BASE + 'chip.png',                // 작은 표찰
+    close: TEX_BASE + 'close.png',              // 닫기 X
+    coin: TEX_BASE + 'coin.png',                // 원화 아이콘
+    seal: TEX_BASE + 'seal.png',                // 밀랍 인장
+    envelope: TEX_BASE + 'envelope.png',        // 봉투 그림
+    stamp: TEX_BASE + 'stamp.png',              // 우표
+    badgeNew: TEX_BASE + 'badge_new.png',       // 새 우편 점
+    badgeGift: TEX_BASE + 'badge_gift.png',     // 첨부 있음 표
+    scroll: TEX_BASE + 'scroll_knob.png'        // 스크롤 손잡이
+  }
+  var TEX_SIZE = {
+    window: [1440, 800],
+    shadow: [1440, 800],
+    title: [560, 104],
+    tabOn: [200, 88],
+    tabOff: [200, 88],
+    panel: [384, 384],
+    letter: [512, 512],
+    slot: [96, 96],
+    slotSel: [96, 96],
+    row: [512, 88],
+    rowSel: [512, 88],
+    btnGold: [384, 256],
+    btnGreen: [384, 256],
+    btnRed: [384, 256],
+    btnOff: [384, 256],
+    chip: [400, 72],
+    close: [64, 64],
+    coin: [64, 64],
+    seal: [160, 160],
+    envelope: [240, 160],
+    stamp: [96, 120],
+    badgeNew: [40, 40],
+    badgeGift: [40, 40],
+    scroll: [48, 96]
+  }
+
+  // 9슬라이스 경계 (원본 픽셀 기준) — 클라 blitNine 이 쓴다
+  var NINE = {
+    window: 96,
+    panel: 48,
+    letter: 64,
+    row: 32,
+    chip: 24,
+    tabOn: 24,
+    tabOff: 24
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  // 4. 숫자 · 돈 · 시간
+  // ══════════════════════════════════════════════════════════════
+  function clampInt(v, lo, hi) {
+    var n = Math.floor(Number(v) || 0)
+    if (n < lo) n = lo
+    if (n > hi) n = hi
+    return n
+  }
+
+  function numOf(raw, defVal) {
+    var n = Number(raw)
+    if (!isFinite(n)) {
+      var d = Number(defVal)
+      return isFinite(d) ? d : 0
+    }
+    return n
+  }
+
+  // 1234567 → '1,234,567'
+  function fmtMoney(n) {
+    var v = Math.floor(Number(n) || 0)
+    var neg = false
+    if (v < 0) { neg = true; v = -v }
+    var s = String(v)
+    var out = ''
+    var cnt = 0
+    for (var i = s.length - 1; i >= 0; i--) {
+      out = s.charAt(i) + out
+      cnt++
+      if (cnt % 3 === 0 && i > 0) out = ',' + out
+    }
+    return (neg ? '-' : '') + out
+  }
+
+  // 좁은 자리용 — 1.2만 / 3억 4,000만
+  function fmtMoneyShort(n) {
+    var v = Math.floor(Number(n) || 0)
+    if (v >= 100000000) {
+      var eok = Math.floor(v / 100000000)
+      var man = Math.floor((v % 100000000) / 10000)
+      return man > 0 ? (eok + '억 ' + fmtMoney(man) + '만') : (eok + '억')
+    }
+    if (v >= 10000) {
+      var m = Math.floor(v / 10000)
+      var rest = v % 10000
+      if (rest === 0) return m + '만'
+      return m + '만 ' + fmtMoney(rest)
+    }
+    return fmtMoney(v)
+  }
+
+  // '1,200' · '1200원' · ' 1200 ' → 1200 / 잘못된 값 → -1
+  function parseMoney(raw) {
+    var s = String(raw === undefined || raw === null ? '' : raw)
+    var out = ''
+    for (var i = 0; i < s.length; i++) {
+      var ch = s.charAt(i)
+      if (ch >= '0' && ch <= '9') out += ch
+      else if (ch === ',' || ch === ' ' || ch === '원' || ch === '\t') continue
+      else return -1
+    }
+    if (!out) return 0
+    if (out.length > 12) return -1
+    var n = Number(out)
+    if (!isFinite(n)) return -1
+    return Math.floor(n)
+  }
+
+  function pad2(n) {
+    var v = Math.floor(Number(n) || 0)
+    return (v < 10 ? '0' : '') + v
+  }
+
+  // epoch ms → '12-16 21:34'
+  function fmtDate(ms) {
+    try {
+      var d = new Date(Math.floor(Number(ms) || 0))
+      return pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()) + ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes())
+    } catch (e) {
+      return '--'
+    }
+  }
+
+  // epoch ms → '방금' · '12분 전' · '3시간 전' · '2일 전'
+  function fmtAgo(ms, now) {
+    var t = Number(ms) || 0
+    var n = Number(now) || t
+    var d = Math.max(0, n - t)
+    var min = Math.floor(d / 60000)
+    if (min < 1) return '방금'
+    if (min < 60) return min + '분 전'
+    var h = Math.floor(min / 60)
+    if (h < 24) return h + '시간 전'
+    var day = Math.floor(h / 24)
+    if (day < 30) return day + '일 전'
+    return fmtDate(t)
+  }
+
+  // 초 → '12:34' (남은 시간)
+  function fmtClock(ms) {
+    var t = Math.max(0, Math.floor(Number(ms) || 0))
+    var sec = Math.floor(t / 1000)
+    var m = Math.floor(sec / 60)
+    var s = sec % 60
+    return pad2(m) + ':' + pad2(s)
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  // 5. 문자열 코덱 — '|' 로 필드, '\n' 으로 레코드
+  //    (컴포넌트 문자열에 그 글자가 들어가도 깨지지 않게 이스케이프)
+  // ══════════════════════════════════════════════════════════════
+  function esc(raw) {
+    var s = String(raw === undefined || raw === null ? '' : raw)
+    var out = ''
+    for (var i = 0; i < s.length; i++) {
+      var ch = s.charAt(i)
+      if (ch === '%') out += '%25'
+      else if (ch === '|') out += '%7C'
+      else if (ch === '\n') out += '%0A'
+      else if (ch === '\r') out += '%0D'
+      else out += ch
+    }
+    return out
+  }
+
+  function unesc(raw) {
+    var s = String(raw === undefined || raw === null ? '' : raw)
+    if (s.indexOf('%') < 0) return s
+    var out = ''
+    var i = 0
+    while (i < s.length) {
+      var ch = s.charAt(i)
+      if (ch === '%' && i + 2 < s.length) {
+        var code = s.substring(i + 1, i + 3).toUpperCase()
+        if (code === '25') { out += '%'; i += 3; continue }
+        if (code === '7C') { out += '|'; i += 3; continue }
+        if (code === '0A') { out += '\n'; i += 3; continue }
+        if (code === '0D') { out += '\r'; i += 3; continue }
+      }
+      out += ch
+      i++
+    }
+    return out
+  }
+
+  function packRec(fields) {
+    var out = []
+    for (var i = 0; i < fields.length; i++) out.push(esc(fields[i]))
+    return out.join('|')
+  }
+
+  function unpackRec(line) {
+    var raw = String(line === undefined || line === null ? '' : line)
+    var parts = raw.split('|')
+    var out = []
+    for (var i = 0; i < parts.length; i++) out.push(unesc(parts[i]))
+    return out
+  }
+
+  // 줄 목록 → 배열 (빈 줄 버림)
+  function splitLines(text) {
+    var s = String(text === undefined || text === null ? '' : text)
+    if (!s) return []
+    var raw = s.split('\n')
+    var out = []
+    for (var i = 0; i < raw.length; i++) {
+      if (String(raw[i]).length > 0) out.push(raw[i])
+    }
+    return out
+  }
+
+  function trimStr(raw) {
+    var s = String(raw === undefined || raw === null ? '' : raw)
+    var a = 0
+    var b = s.length
+    while (a < b) {
+      var ch = s.charAt(a)
+      if (ch === ' ' || ch === '\t' || ch === '\n' || ch === '\r' || ch === '\u00a0') a++
+      else break
+    }
+    while (b > a) {
+      var ch2 = s.charAt(b - 1)
+      if (ch2 === ' ' || ch2 === '\t' || ch2 === '\n' || ch2 === '\r' || ch2 === '\u00a0') b--
+      else break
+    }
+    return s.substring(a, b)
+  }
+
+  // 줄바꿈을 공백으로 눌러 한 줄로 만든다 (목록·미리보기용)
+  function oneLine(raw) {
+    var s = String(raw === undefined || raw === null ? '' : raw)
+    var out = ''
+    for (var i = 0; i < s.length; i++) {
+      var ch = s.charAt(i)
+      if (ch === '\n' || ch === '\r' || ch === '\t') out += ' '
+      else out += ch
+    }
+    return out
+  }
+
+  // 글자 폭 측정 함수로 줄바꿈 (한글은 글자 단위, 영문은 띄어쓰기 우선)
+  function wrapText(text, maxW, measure) {
+    var out = []
+    var src = String(text === undefined || text === null ? '' : text)
+    var paras = src.split('\n')
+    for (var pi = 0; pi < paras.length; pi++) {
+      var s = paras[pi]
+      if (!s) { out.push(''); continue }
+      var cur = ''
+      var spaceAt = -1
+      for (var i = 0; i < s.length; i++) {
+        var ch = s.charAt(i)
+        var test = cur + ch
+        if (cur.length > 0 && measure(test) > maxW) {
+          if (spaceAt >= Math.floor(cur.length * 0.55) && ch !== ' ') {
+            out.push(cur.substring(0, spaceAt))
+            cur = cur.substring(spaceAt + 1) + ch
+          } else {
+            out.push(cur)
+            cur = ch
+          }
+          spaceAt = -1
+        } else {
+          cur = test
+          if (ch === ' ') spaceAt = cur.length - 1
+        }
+      }
+      if (cur) out.push(cur)
+    }
+    if (out.length === 0) out.push('')
+    return out
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  // 6. 아이템 — 1.21.1 data component 보존
+  //    item 레코드: id · count · comps · name · grade · enh
+  // ══════════════════════════════════════════════════════════════
+  function bracketPart(t) {
+    var s = String(t === undefined || t === null ? '' : t)
+    var idx = s.indexOf('[')
+    if (idx <= 0) return ''
+    if (s.charAt(s.length - 1) !== ']') return ''
+    if (s.substring(0, idx).indexOf(':') < 0) return ''
+    return s.substring(idx)
+  }
+
+  function compsFromItemString(stack) {
+    var t = ''
+    try { t = String(stack.toItemString()) } catch (e) { t = '' }
+    var part = bracketPart(t)
+    if (part) return part
+    try { part = bracketPart(String(stack)) } catch (e2) { part = '' }
+    return part
+  }
+
+  // 아이템의 컴포넌트 문자열 ('[enchantments={…}]' 또는 '')
+  function readComponents(stack) {
+    if (!stack) return ''
+    var s = ''
+    try {
+      var v = stack.componentString
+      if (typeof v === 'function') {
+        try { v = stack.componentString() } catch (e2) { v = null }
+      }
+      if (v !== undefined && v !== null) s = String(v)
+    } catch (e) {}
+    if (!s || s === '[]') s = compsFromItemString(stack)
+    if (!s || s === '[]') return ''
+    return s
+  }
+
+  function splitTopLevel(s, sep) {
+    var out = []
+    var depth = 0
+    var inStr = false
+    var escCh = false
+    var cur = ''
+    for (var i = 0; i < s.length; i++) {
+      var ch = s.charAt(i)
+      if (inStr) {
+        cur += ch
+        if (escCh) escCh = false
+        else if (ch === '\\') escCh = true
+        else if (ch === '"') inStr = false
+        continue
+      }
+      if (ch === '"') { inStr = true; cur += ch; continue }
+      if (ch === '[' || ch === '{' || ch === '(') { depth++; cur += ch; continue }
+      if (ch === ']' || ch === '}' || ch === ')') { depth--; cur += ch; continue }
+      if (ch === sep && depth === 0) { out.push(cur); cur = ''; continue }
+      cur += ch
+    }
+    if (cur.length > 0 || out.length > 0) out.push(cur)
+    return out
+  }
+
+  // 컴포넌트 순서 차이를 없앤 비교 키
+  function compsKey(comps) {
+    var s = String(comps === undefined || comps === null ? '' : comps)
+    if (!s || s === '[]') return ''
+    if (s.charAt(0) === '[' && s.charAt(s.length - 1) === ']') s = s.substring(1, s.length - 1)
+    var parts = splitTopLevel(s, ',')
+    var norm = []
+    for (var i = 0; i < parts.length; i++) {
+      var t = trimStr(parts[i])
+      if (t) norm.push(t)
+    }
+    norm.sort()
+    return norm.join('\u00a7')
+  }
+
+  // ── 아이템 ID 존재 검사 ─────────────────────────────────────────
+  //   Item.of('없는:아이디') 는 이 Rhino 빌드에서 try/catch 로 잡히지 않는 예외를 던진다.
+  //   그래서 부르기 전에 레지스트리 목록으로 먼저 거른다.
+  var ITEM_ID_SET = null
+  var ITEM_ID_TRIED = false
+
+  function itemIdSet() {
+    if (ITEM_ID_TRIED) return ITEM_ID_SET
+    ITEM_ID_TRIED = true
+    var set = {}
+    try {
+      var list = Item.getTypeList()
+      var n = 0
+      try { n = Number(list.size()) } catch (eSize) { n = 0 }
+      for (var i = 0; i < n; i++) {
+        var one = list.get(i)
+        if (one !== null && one !== undefined) set[String(one)] = 1
+      }
+    } catch (eList) {
+      ITEM_ID_SET = null
+      console.warn('[우편함] 아이템 ID 목록을 읽지 못했습니다 — 존재 검사 없이 진행합니다: ' + eList)
+      return null
+    }
+    ITEM_ID_SET = set
+    return set
+  }
+
+  function itemExists(itemId) {
+    var set = itemIdSet()
+    if (!set) return true
+    return set[String(itemId)] === 1
+  }
+
+  // Item.of 1인자 규칙 — 컴포넌트가 있으면 'id[comps]' 한 덩어리로 넘긴다
+  function makeStack(itemId, count, comps) {
+    var id = String(itemId === undefined || itemId === null ? '' : itemId)
+    if (!id || id === 'minecraft:air') return null
+    if (!itemExists(id)) return null
+    var c = String(comps === undefined || comps === null ? '' : comps)
+    var n = Math.max(1, Math.floor(Number(count) || 1))
+    var st = null
+    if (c && c !== '[]') {
+      try { st = Item.of(id + c) } catch (e) { st = null }
+    } else {
+      try { st = Item.of(id) } catch (e2) { st = null }
+    }
+    if (!st) return null
+    try { if (st.isEmpty()) return null } catch (e3) {}
+    try { st.setCount(n) } catch (e4) {}
+    return st
+  }
+
+  // ── 등급 — Forge 쪽 NBT(fsys_grade) 를 읽되, 없으면 기본 목록 ──
+  var GRADE_FALLBACK = [
+    { id: 'normal', name: '노말', color: (0xFFA8B0BE | 0), colorHi: (0xFFD8DEE9 | 0) },
+    { id: 'uncommon', name: '고급', color: (0xFF63C08A | 0), colorHi: (0xFFB6F0CE | 0) },
+    { id: 'rare', name: '레어', color: (0xFF6FB6FF | 0), colorHi: (0xFFC3E2FF | 0) },
+    { id: 'epic', name: '에픽', color: (0xFFC77DFF | 0), colorHi: (0xFFEBD2FF | 0) },
+    { id: 'unique', name: '유니크', color: (0xFFFFB23E | 0), colorHi: (0xFFFFE2A8 | 0) },
+    { id: 'legendary', name: '레전드리', color: (0xFFFF8A3D | 0), colorHi: (0xFFFFD3AE | 0) },
+    { id: 'mythic', name: '신화', color: (0xFFFF5470 | 0), colorHi: (0xFFFFC2CC | 0) }
+  ]
+
+  function gradeList() {
+    try {
+      var fs = global.ForgeShared
+      if (fs && fs.GRADES && fs.GRADES.length > 0) return fs.GRADES
+    } catch (e) {}
+    return GRADE_FALLBACK
+  }
+
+  function gradeInfo(id) {
+    var s = String(id === undefined || id === null ? '' : id).toLowerCase()
+    if (!s) return null
+    var list = gradeList()
+    for (var i = 0; i < list.length; i++) {
+      if (String(list[i].id) === s) return list[i]
+    }
+    return null
+  }
+
+  function gradeName(id) {
+    var g = gradeInfo(id)
+    return g ? String(g.name) : ''
+  }
+
+  function gradeColor(id) {
+    var g = gradeInfo(id)
+    if (g && g.color !== undefined) return (Number(g.color) | 0)
+    return (0xFF9AA2AF | 0)
+  }
+
+  function gradeColorHi(id) {
+    var g = gradeInfo(id)
+    if (g && g.colorHi !== undefined) return (Number(g.colorHi) | 0)
+    return (0xFFE7E9EE | 0)
+  }
+
+  // 'fsys_enh:17' 를 찾아 17 을 돌려준다 (없으면 0)
+  function numInComps(comps, key) {
+    var s = String(comps === undefined || comps === null ? '' : comps)
+    var i = s.indexOf(key + ':')
+    if (i < 0) return 0
+    var j = i + key.length + 1
+    var out = ''
+    while (j < s.length) {
+      var ch = s.charAt(j)
+      if ((ch >= '0' && ch <= '9') || ch === '-' || ch === '+') { out += ch; j++ } else break
+    }
+    if (!out) return 0
+    var n = parseInt(out, 10)
+    return isNaN(n) ? 0 : n
+  }
+
+  // 'fsys_grade:"mythic"' → mythic
+  function strInComps(comps, key) {
+    var s = String(comps === undefined || comps === null ? '' : comps)
+    var i = s.indexOf(key + ':')
+    if (i < 0) return ''
+    var j = i + key.length + 1
+    while (j < s.length && s.charAt(j) === ' ') j++
+    if (s.charAt(j) !== '"') return ''
+    j++
+    var out = ''
+    while (j < s.length) {
+      var ch = s.charAt(j)
+      if (ch === '\\') { out += s.charAt(j + 1); j += 2; continue }
+      if (ch === '"') break
+      out += ch
+      j++
+    }
+    return out
+  }
+
+  function metaOf(comps) {
+    return {
+      grade: strInComps(comps, 'fsys_grade'),
+      enh: numInComps(comps, 'fsys_enh')
+    }
+  }
+
+  function itemRec(stack) {
+    if (!stack) return null
+    var id = ''
+    try { id = String(stack.id) } catch (e) { id = '' }
+    if (!id || id === 'minecraft:air') return null
+    var cnt = 1
+    try { cnt = Math.max(1, Math.floor(Number(stack.getCount()))) } catch (e2) {}
+    var comps = readComponents(stack)
+    var name = ''
+    try { name = String(stack.getHoverName().getString()) } catch (e3) { name = '' }
+    if (!name) name = id
+    var meta = metaOf(comps)
+    return {
+      id: id,
+      count: cnt,
+      comps: comps,
+      name: name,
+      grade: meta.grade,
+      enh: meta.enh,
+      key: id + '\u0001' + compsKey(comps)
+    }
+  }
+
+  function encodeItem(it) {
+    if (!it) return ''
+    return packRec([it.id, it.count, it.comps, it.name, it.grade, it.enh])
+  }
+
+  function decodeItem(line) {
+    var f = unpackRec(line)
+    if (f.length < 2) return null
+    var id = String(f[0])
+    if (!id) return null
+    return {
+      id: id,
+      count: Math.max(1, Math.floor(numOf(f[1], 1))),
+      comps: String(f.length > 2 ? f[2] : ''),
+      name: String(f.length > 3 && f[3] ? f[3] : id),
+      grade: String(f.length > 4 ? f[4] : ''),
+      enh: Math.floor(numOf(f.length > 5 ? f[5] : 0, 0)),
+      key: id + '\u0001' + compsKey(f.length > 2 ? f[2] : '')
+    }
+  }
+
+  function encodeItems(list) {
+    var out = []
+    if (!list) return ''
+    for (var i = 0; i < list.length; i++) {
+      var rec = encodeItem(list[i])
+      if (rec) out.push(rec)
+    }
+    return out.join('\n')
+  }
+
+  function decodeItems(text) {
+    var lines = splitLines(text)
+    var out = []
+    for (var i = 0; i < lines.length; i++) {
+      var it = decodeItem(lines[i])
+      if (it) out.push(it)
+    }
+    return out
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  // 7. 공개
+  // ══════════════════════════════════════════════════════════════
+  global.Mail = {
+    VERSION: VERSION,
+    CFG: CFG,
+    CH: CH,
+    ACT: ACT,
+    TAB: TAB,
+    C: C,
+    NINE: NINE,
+    TEX_BASE: TEX_BASE,
+    TEX: TEX,
+    TEX_SIZE: TEX_SIZE,
+
+    // 숫자·돈·시간
+    clampInt: clampInt,
+    numOf: numOf,
+    fmtMoney: fmtMoney,
+    fmtMoneyShort: fmtMoneyShort,
+    parseMoney: parseMoney,
+    pad2: pad2,
+    fmtDate: fmtDate,
+    fmtAgo: fmtAgo,
+    fmtClock: fmtClock,
+
+    // 문자열
+    esc: esc,
+    unesc: unesc,
+    packRec: packRec,
+    unpackRec: unpackRec,
+    splitLines: splitLines,
+    trimStr: trimStr,
+    oneLine: oneLine,
+    wrapText: wrapText,
+
+    // 아이템
+    bracketPart: bracketPart,
+    compsFromItemString: compsFromItemString,
+    readComponents: readComponents,
+    splitTopLevel: splitTopLevel,
+    compsKey: compsKey,
+    itemExists: itemExists,
+    makeStack: makeStack,
+    itemRec: itemRec,
+    encodeItem: encodeItem,
+    decodeItem: decodeItem,
+    encodeItems: encodeItems,
+    decodeItems: decodeItems,
+
+    // 등급
+    GRADE_FALLBACK: GRADE_FALLBACK,
+    gradeList: gradeList,
+    gradeInfo: gradeInfo,
+    gradeName: gradeName,
+    gradeColor: gradeColor,
+    gradeColorHi: gradeColorHi,
+    numInComps: numInComps,
+    strInComps: strInComps,
+    metaOf: metaOf,
+
+    // 서버/클라가 채우는 런타임 자리 (startup 에서 키를 만들어 둔다)
+    srv: {},
+    cli: {}
+  }
+})()
