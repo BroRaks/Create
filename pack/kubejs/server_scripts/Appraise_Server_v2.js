@@ -25,6 +25,8 @@
 //     무료는 /감정 관리로 연 관리자 감정창 세션에서만입니다 (세션 + 권한 2를 서버가 다시 확인).
 //  4) 감정 결과로 등급(fsys_grade)을 정하고, 칸 수가 줄면 넘치는 칸의
 //     인첸트를 실제 마법부여 컴포넌트에서도 함께 지웁니다 (ForgeCore.applyEnchantComponent).
+//  5) 레전드리/신화가 새로 나오면 ForgeCore.worldFxAppraise 로 주변 월드 연출(소리·파티클).
+//  6) /감정 명령은 OP(권한 2) 전용 — 일반 플레이어는 숫돌 우클릭으로만 엽니다.
 //
 // ── 채널 ─────────────────────────────────────────────────────────
 //   appraise:open        서버 → 클라  창 열기/새로고침
@@ -399,6 +401,12 @@
       slotFrom: S.gradeSlots(prevGrade),
       slotTo: S.gradeSlots(grade)
     })
+    // 레전드리/신화가 새로 나왔으면 주변 플레이어도 함께 보는 월드 연출 (Forge_Server_v9.js)
+    try {
+      if (c && typeof c.worldFxAppraise === 'function') {
+        c.safe('appraise_world_fx', function () { c.worldFxAppraise(player, grade, prevGrade) })
+      }
+    } catch (eFx) {}
   }
 
   // ══════════════════════════════════════════════════════════════

@@ -1606,7 +1606,7 @@
       if (global.ForgeCore && typeof global.ForgeCore.cancelEvent === 'function') return
       try {
         var player = event.player
-        if (player) player.tell(Text.gold('[Forge] 강화 스크립트가 로드되지 않았습니다. 모루 대신 /각인 을 쓰거나, 게임을 껐다 켜 주세요.'))
+        if (player) player.tell(Text.gold('[Forge] 강화 스크립트가 로드되지 않았습니다. 모루 대신 마법부여대를 우클릭해 주세요. 게임을 껐다 켜면 강화도 복구됩니다.'))
       } catch (e) {}
       cancelVanilla(event)
     })

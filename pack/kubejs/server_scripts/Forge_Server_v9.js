@@ -14,6 +14,17 @@
 //     Appraise_Server_v1.js · Engrave_Server_v1.js
 //     (같이 있으면 이벤트가 두 번 걸리고, 구버전의 영구 무료 토글이 되살아납니다)
 //
+// ── v9-g (2026-12-17) — 주변 월드 연출 · 명령어 OP 전용 고정 ────────
+//  형락님: "8번 추가하고 /강화 /각인 /감정 일반유저들 명령어로 할수없고
+//          따로 모루랑 마법부여대 등 그런걸로만 할수있게해야해"
+//  1) /강화 · /각인 · /감정 루트 명령에 requires(source.hasPermission(2)) —
+//     일반 플레이어는 명령으로 창을 열 수 없고, 모루·마법부여대·숫돌 우클릭으로만 연다.
+//     OP 는 기존처럼 /강화(유료) · /강화 관리(무료) 모두 사용한다.
+//  2) +6강 이상 강화 성공 — 주변에 모루·레벨업·폭죽 소리와 화염·엔드·폭죽 파티클.
+//     강화 파괴 — 주변에 모루 파괴음·폭발음과 연기·폭발·용암 파티클.
+//     감정 레전드리/신화 — 주변에 등급에 맞는 웅장한 소리와 금빛/보라빛 파티클.
+//     ServerLevel.sendParticles(반경 32블록) · Level.playSound(volume 1.5~2.0 → 24~32블록).
+//
 // ── v9-f (2026-12-16) — 감사 수정 ───────────────────────────────
 //  돈 차감 단일 서명+잔액 델타 검증 · 미니게임 서버 토큰(1회용·만료·시도 묶음,
 //  보너스는 서버가 센 hit 수) · 모루 거리/쿨다운/관리자 세션 TTL · 파괴방지석은
@@ -2170,8 +2181,10 @@
       sendForge(player, msg, { outcome: res.outcome, from: lv, to: res.level })
       if (res.outcome === 'destroy') {
         safe('announce_destroy', function () { announceDestroy(player, lv, state.itemId, state.grade) })
+        safe('world_fx_destroy', function () { worldFxEnhanceDestroy(player) })
       } else if (res.outcome === 'success' && res.level >= SUCCESS_ANNOUNCE_MIN) {
         safe('announce_success', function () { announceSuccess(player, lv, res.level, state.itemId, state.grade) })
+        safe('world_fx_success', function () { worldFxEnhanceSuccess(player, res.level) })
       }
     } catch (e) {
       console.error('[Forge] enhance 예외 — 저널 환불: ' + e)
@@ -2359,6 +2372,191 @@
     for (var i = 0; i < players.length; i++) {
       try { players[i].tell(line) } catch (e2) {}
     }
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  // 주변 월드 연출 (v9-fx, 2026-12-17 형락님 8번)
+  //   강화 성공(+6 이상) · 강화 파괴 · 감정 레전드리/신화처럼 큰 순간에만
+  //   주변 플레이어(같은 차원, 반경 24~32블록)도 함께 보고 듣는 월드 연출을 뿌린다.
+  //   · 파티클: ServerLevel.sendParticles(ParticleOptions, x,y,z, count, dx,dy,dz, speed)
+  //     — 1.21.1 바닐라 구현이 반경 32블록 안 플레이어에게 패킷을 보낸다.
+  //   · 소리: Level.playSound(Player, x,y,z, SoundEvent, SoundSource, volume, pitch)
+  //     — 바닐라 송출 반경이 16×volume 이라 volume 1.5~2.0 이면 24~32블록까지 들린다.
+  //   · 연출이 실패해도 강화·감정 결과에는 영향이 없도록 전부 try/catch.
+  // ══════════════════════════════════════════════════════════════
+  var FX_RADIUS = 32
+  var FX_SUCCESS_MIN = SUCCESS_ANNOUNCE_MIN // 6강 이상 성공
+  var FX_LEGENDARY = 'legendary'
+  var FX_MYTHIC = 'mythic'
+  var McParticleTypes = null
+  try { McParticleTypes = Java.loadClass('net.minecraft.core.particles.ParticleTypes') } catch (ePt) { McParticleTypes = null }
+  var McFxSoundEvents = null
+  try { McFxSoundEvents = Java.loadClass('net.minecraft.sounds.SoundEvents') } catch (eSe) { McFxSoundEvents = null }
+  var McFxSoundSource = null
+  try { McFxSoundSource = Java.loadClass('net.minecraft.sounds.SoundSource') } catch (eSrc) { McFxSoundSource = null }
+
+  // SoundEvents 필드는 1.21.1 에서 SoundEvent 이거나 Holder<SoundEvent> 다 — SoundEvent 로 벗긴다
+  function fxSoundOf(name) {
+    if (!McFxSoundEvents) return null
+    try {
+      var v = McFxSoundEvents[name]
+      if (v === undefined || v === null) return null
+      try { if (typeof v.value === 'function') { var r = v.value(); if (r) return r } } catch (e1) {}
+      return v
+    } catch (e2) { return null }
+  }
+
+  function fxSourceOf(name) {
+    if (!McFxSoundSource) return null
+    try {
+      var s = McFxSoundSource[name]
+      return (s === undefined || s === null) ? null : s
+    } catch (e) { return null }
+  }
+
+  // 같은 차원·반경 32블록 안 플레이어 (월드 레벨을 못 쓸 때의 폴백에도 쓴다)
+  function fxPlayersNear(player) {
+    var list = []
+    try {
+      var p0 = posOf(player)
+      var d0 = dimOf(player)
+      if (!p0) return list
+      var all = onlinePlayers(serverOf(player))
+      for (var i = 0; i < all.length; i++) {
+        var q = all[i]
+        if (!q) continue
+        if (dimOf(q) !== d0) continue
+        var pq = posOf(q)
+        if (!pq) continue
+        var ddx = pq.x - p0.x, ddy = pq.y - p0.y, ddz = pq.z - p0.z
+        if (ddx * ddx + ddy * ddy + ddz * ddz <= FX_RADIUS * FX_RADIUS) list.push(q)
+      }
+    } catch (e) {}
+    return list
+  }
+
+  // 월드 사운드 — level.playSound(Player, x,y,z, SoundEvent, SoundSource, vol, pitch)
+  function fxPlaySound(player, name, sourceName, volume, pitch) {
+    try {
+      if (!player) return false
+      var ev = fxSoundOf(name)
+      if (!ev) return false
+      var src = fxSourceOf(sourceName)
+      if (!src) return false
+      var p = posOf(player)
+      if (!p) return false
+      var vol = Number(volume)
+      if (!vol || vol <= 0 || isNaN(vol)) vol = 1
+      var pt = Number(pitch)
+      if (!pt || pt <= 0 || isNaN(pt)) pt = 1
+      var lv = null
+      try { lv = player.level } catch (eLv) { lv = null }
+      if (lv && typeof lv.playSound === 'function') {
+        lv.playSound(null, p.x, p.y + 1.0, p.z, ev, src, vol, pt)
+        return true
+      }
+      // 월드 레벨을 못 쓰면 주변 플레이어에게 직접 보낸다
+      var near = fxPlayersNear(player)
+      var sent = false
+      for (var i = 0; i < near.length; i++) {
+        var q = near[i]
+        if (q && typeof q.playNotifySound === 'function') {
+          q.playNotifySound(ev, src, vol, pt)
+          sent = true
+        }
+      }
+      return sent
+    } catch (e) { return false }
+  }
+
+  // 월드 파티클 — level.sendParticles(ParticleOptions, x,y,z, count, dx,dy,dz, speed)
+  function fxSpawnParticle(player, name, count, dx, dy, dz, speed, yOff) {
+    try {
+      if (!player || !McParticleTypes) return false
+      var pt = McParticleTypes[name]
+      if (pt === undefined || pt === null) return false
+      var p = posOf(player)
+      if (!p) return false
+      var lv = null
+      try { lv = player.level } catch (eLv) { lv = null }
+      if (!lv || typeof lv.sendParticles !== 'function') return false
+      var n = Math.floor(Number(count))
+      if (!n || n < 1) n = 1
+      var ox = Number(dx), oy = Number(dy), oz = Number(dz), sp = Number(speed)
+      if (isNaN(ox)) ox = 0
+      if (isNaN(oy)) oy = 0
+      if (isNaN(oz)) oz = 0
+      if (isNaN(sp)) sp = 0
+      var yo = Number(yOff)
+      if (isNaN(yo)) yo = 1.0
+      lv.sendParticles(pt, p.x, p.y + yo, p.z, n, ox, oy, oz, sp)
+      return true
+    } catch (e) { return false }
+  }
+
+  // +6강 이상 강화 성공 — 모루·레벨업·폭죽 소리 + 화염·엔드·폭죽 파티클 (10강 이상은 조금 더 크게)
+  function worldFxEnhanceSuccess(player, toLv) {
+    try {
+      var to = Number(toLv)
+      if (!to || to < FX_SUCCESS_MIN) return false
+      var big = to >= 10
+      fxPlaySound(player, 'ANVIL_USE', 'PLAYERS', big ? 1.8 : 1.6, 1.0)
+      fxPlaySound(player, 'PLAYER_LEVELUP', 'PLAYERS', big ? 2.0 : 1.7, big ? 0.95 : 1.1)
+      fxPlaySound(player, 'FIREWORK_ROCKET_TWINKLE', 'PLAYERS', big ? 1.8 : 1.5, big ? 1.0 : 1.15)
+      fxSpawnParticle(player, 'FLAME', big ? 30 : 20, 0.55, 0.8, 0.55, 0.02, 1.0)
+      fxSpawnParticle(player, 'END_ROD', big ? 40 : 28, 0.75, 0.9, 0.75, 0.05, 1.1)
+      fxSpawnParticle(player, 'FIREWORK', big ? 50 : 34, 0.9, 1.0, 0.9, 0.12, 1.2)
+      return true
+    } catch (e) { return false }
+  }
+
+  // 강화 파괴 — 모루 파괴음·폭발음 + 연기·폭발·용암 파티클
+  function worldFxEnhanceDestroy(player) {
+    try {
+      fxPlaySound(player, 'ANVIL_DESTROY', 'PLAYERS', 1.9, 0.9)
+      fxPlaySound(player, 'GENERIC_EXPLODE', 'PLAYERS', 2.0, 0.95)
+      fxPlaySound(player, 'ITEM_BREAK', 'PLAYERS', 1.5, 0.8)
+      fxSpawnParticle(player, 'LARGE_SMOKE', 28, 0.8, 0.9, 0.8, 0.03, 1.0)
+      fxSpawnParticle(player, 'EXPLOSION', 4, 0.6, 0.6, 0.6, 0.0, 1.0)
+      fxSpawnParticle(player, 'LAVA', 16, 0.6, 0.5, 0.6, 0.0, 0.9)
+      fxSpawnParticle(player, 'SMOKE', 20, 0.7, 0.8, 0.7, 0.02, 1.0)
+      return true
+    } catch (e) { return false }
+  }
+
+  // 감정 레전드리/신화 — 등급이 새로 그 등급이 됐을 때만 (prevGrade 와 같으면 조용히)
+  function worldFxAppraise(player, grade, prevGrade) {
+    try {
+      var g = String(grade === undefined || grade === null ? '' : grade)
+      if (g !== FX_LEGENDARY && g !== FX_MYTHIC) return false
+      var prev = String(prevGrade === undefined || prevGrade === null ? '' : prevGrade)
+      if (prev === g) return false
+      if (g === FX_MYTHIC) {
+        // 신화 — 천둥·토템·엘더 가디언 저주·엔드 포탈 + 보라/금빛 파티클
+        fxPlaySound(player, 'LIGHTNING_BOLT_THUNDER', 'WEATHER', 2.0, 1.0)
+        fxPlaySound(player, 'TOTEM_USE', 'PLAYERS', 1.9, 0.95)
+        fxPlaySound(player, 'ELDER_GUARDIAN_CURSE', 'HOSTILE', 1.6, 0.9)
+        fxPlaySound(player, 'END_PORTAL_SPAWN', 'AMBIENT', 1.5, 1.1)
+        fxSpawnParticle(player, 'PORTAL', 36, 0.8, 1.0, 0.8, 0.35, 1.2)
+        fxSpawnParticle(player, 'REVERSE_PORTAL', 20, 0.6, 0.8, 0.6, 0.1, 1.2)
+        fxSpawnParticle(player, 'DRAGON_BREATH', 20, 0.7, 0.7, 0.7, 0.01, 1.0)
+        fxSpawnParticle(player, 'END_ROD', 24, 0.9, 1.0, 0.9, 0.06, 1.3)
+        fxSpawnParticle(player, 'FIREWORK', 28, 1.0, 1.0, 1.0, 0.14, 1.4)
+        fxSpawnParticle(player, 'ENCHANT', 20, 0.8, 0.8, 0.8, 0.2, 1.0)
+      } else {
+        // 레전드리 — 레벨업·토템·종소리·폭죽 + 금빛 파티클
+        fxPlaySound(player, 'PLAYER_LEVELUP', 'PLAYERS', 1.9, 0.9)
+        fxPlaySound(player, 'TOTEM_USE', 'PLAYERS', 1.7, 1.1)
+        fxPlaySound(player, 'BELL_RESONATE', 'BLOCKS', 1.6, 1.0)
+        fxPlaySound(player, 'FIREWORK_ROCKET_TWINKLE', 'PLAYERS', 1.6, 1.0)
+        fxSpawnParticle(player, 'FLAME', 26, 0.6, 0.9, 0.6, 0.02, 1.0)
+        fxSpawnParticle(player, 'FIREWORK', 32, 0.95, 1.0, 0.95, 0.12, 1.2)
+        fxSpawnParticle(player, 'TOTEM_OF_UNDYING', 16, 0.7, 0.9, 0.7, 0.2, 1.1)
+        fxSpawnParticle(player, 'ENCHANT', 18, 0.7, 0.8, 0.7, 0.15, 1.0)
+        fxSpawnParticle(player, 'END_ROD', 14, 0.7, 0.9, 0.7, 0.04, 1.1)
+      }
+      return true
+    } catch (e) { return false }
   }
 
   // ══════════════════════════════════════════════════════════════
@@ -3574,6 +3772,12 @@
     announceDestroy: announceDestroy,
     announceSuccess: announceSuccess,
     SUCCESS_ANNOUNCE_MIN: SUCCESS_ANNOUNCE_MIN,
+    worldFxEnhanceSuccess: worldFxEnhanceSuccess,
+    worldFxEnhanceDestroy: worldFxEnhanceDestroy,
+    worldFxAppraise: worldFxAppraise,
+    fxPlaySound: fxPlaySound,
+    fxSpawnParticle: fxSpawnParticle,
+    FX_RADIUS: FX_RADIUS,
     josa: josa,
     isEmptyStack: isEmptyStack,
     itemIdOf: itemIdOf,
