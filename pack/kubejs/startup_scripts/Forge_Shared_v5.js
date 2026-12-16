@@ -3,14 +3,30 @@
 //
 // 이 파일은 startup 스크립트라서, 넣은 뒤 게임을 한 번 "재시작"해야 적용됩니다.
 //   kubejs/startup_scripts/Forge_Shared_v5.js     ← 이 파일
-//   kubejs/server_scripts/Forge_Server_v8.js       (강화 · 인첸트 반영 · ForgeCore)
-//   kubejs/server_scripts/Appraise_Server_v1.js    (숫돌 감정)
-//   kubejs/server_scripts/Engrave_Server_v1.js     (마법부여대 랜덤 각인)
-//   kubejs/client_scripts/Forge_Client_v14.js      (강화 · 수리 · 잠금 창 + 툴팁)
+//   kubejs/server_scripts/Forge_Server_v9.js       (강화 · 인첸트 반영 · ForgeCore)
+//   kubejs/server_scripts/Appraise_Server_v2.js    (숫돌 감정)
+//   kubejs/server_scripts/Engrave_Server_v2.js     (마법부여대 랜덤 각인)
+//   kubejs/client_scripts/Forge_Client_v15.js      (강화 · 수리 · 잠금 창 + 툴팁)
 //   kubejs/client_scripts/Appraise_Client_v1.js    (장비 감정 창)
 //   kubejs/client_scripts/Engrave_Client_v1.js     (마력 각인 창)
 //   kubejs/server_scripts/NoMending_v1.js          (수선 차단 — 이미 붙은 수선 정리)
 //   kubejs/assets/kubejs/...                      ← 재료 아이템 · GUI(forge_v15/engrave_v1/appraise_v1)
+//
+// ── v14 (2026-12-16) — 감사 수정 (확률표·비용표 수치 변경 없음) ─────
+//   1) +20(최대)에서는 odds()/costOf() 가 +19 행을 재사용하던 가짜 표시를 없앴다
+//      (전부 0 반환). canProtect()/canLuck()/effectiveCatalysts() 를 추가해
+//      파괴 0 구간(+0~+5)에서 파괴 방지석, 하락 0 구간(+0~+2)에서 하락 방지권이
+//      소모되지 않도록 서버·클라가 같은 기준으로 게이트할 수 있게 했다.
+//   2) 분류를 부분 문자열 → 토큰 기준으로 바꿨다 (rainbow_boots 가 활, bowl 이 활,
+//      capacitor 가 모자, phoenix 가 괭이로 잡히던 오분류 제거).
+//      bonusOfItem() 신설 — 방패=방어력(오프핸드/메인핸드), 활·석궁=공격력(투사체),
+//      도끼=채굴+공격력 이중 보너스. 실제 적용은 서버 gearBonus/투사체 처리가 맡는다.
+//   3) 각인 레벨 상한을 저장·읽기에서도 강제한다 (등급 maxLv · 인첸트 표 max 중 작은 값,
+//      중복 칸 합침). 예전에는 clampSlots 가 99까지 허용해 sharpness@99 가 그대로 살았다.
+//   4) 수리비 NaN 수정 — 분류가 없는 아이템의 repairFullOf 가 undefined 를 돌려줘
+//      견적이 NaN 이 되던 경로 차단. 장비 목록 패킷에 스택 수량(count) 칸 추가(뒤에 붙임,
+//      옛 패킷은 1개로 읽음). 등급 표기(공백·한글 이름·숫자) 마이그레이션 허용,
+//      clampSlots(…, true) 로 등급을 모르는 옛 장비의 각인을 지우지 않고 보존 가능.
 //
 // ── v13 (2026-12-15) — 「분해」 제거 ──────────────────────────────
 //   형락님: "분해기능 빼버려"
@@ -59,9 +75,9 @@
 //
 // ── 강화 구조 (메이플 스타포스식) ────────────────────────────────
 //   비용      : 골드(Numismatics 은행) + 강화석
-//   +0~+4     : 실패해도 단계 유지 (파괴 없음)
-//   +5~+7     : 실패 시 일정 확률로 -1 (하락)
-//   +8~+14    : 하락 + 파괴 확률이 단계마다 커짐
+//   +0~+2     : 실패해도 단계 유지 (하락·파괴 없음)
+//   +3~+5     : 실패 시 일정 확률로 -1 (하락, 파괴 없음)
+//   +6~+14    : 하락 + 파괴 확률이 단계마다 커짐
 //   +15~+19   : 고강화 구간
 //   최대 +20  : MAX_ENH = 20
 //   파괴 방지석 / 하락 방지권 / 성공률 보석 / 5타 단조 미니게임은 그대로입니다.
@@ -70,7 +86,7 @@
   // 0. 기본 상수
   // ══════════════════════════════════════════════════════════════
   var F = {
-    VERSION: 10,         // 표 내부 버전 (파일 이름 v5 와 별개로 계속 올려 온 번호)
+    VERSION: 11,         // 표 내부 버전 (파일 이름 v5 와 별개로 계속 올려 온 번호)
     MAX_ENH: 20,
     MAX_SLOTS: 6,        // 각인 칸 최대 (신화 6칸)
 
@@ -386,7 +402,44 @@
     return d <= r
   }
 
+  // 최대 단계(+20)에서는 다음 단계가 없다 — +19 행을 재사용해 가짜 확률·비용을
+  // 보여 주지 않는다. 아래 odds()/costOf()/각종 rate 는 전부 0 을 돌려준다.
+  function isMaxLevel(level) {
+    var n = Number(level)
+    return isFinite(n) && Math.floor(n) >= F.MAX_ENH
+  }
+
+  // 촉매가 실제로 일을 하는 구간인지 — 소모 게이트의 단일 기준.
+  //   파괴 방지석: 파괴 확률이 있는 +6~+19 에서만
+  //   하락 방지권: 하락 확률이 있는 +3~+19 에서만
+  //   성공률 보석: 성공 확률을 실제로 올릴 수 있을 때만 (최대 단계 제외)
+  function canProtect(level) {
+    if (isMaxLevel(level)) return false
+    return rowOf(RATE_TABLE, level).destroy > 0
+  }
+
+  function canLuck(level) {
+    if (isMaxLevel(level)) return false
+    var base = rowOf(RATE_TABLE, level)
+    return base.succ < 99 && base.stay > 0
+  }
+
+  // 켠 촉매 중 실제로 적용·소모해야 하는 것만 남긴다.
+  // 서버는 소모 전에, 클라는 칩 활성화·자동 끄기에 이 결과를 쓴다.
+  function effectiveCatalysts(level, protect, luck, downGuard) {
+    return {
+      protect: !!protect && canProtect(level),
+      luck: !!luck && canLuck(level),
+      downGuard: !!downGuard && canDown(level)
+    }
+  }
+
   function odds(level, protect, luck, downGuard, minigameBonus) {
+    if (isMaxLevel(level)) return { succ: 0, stay: 0, down: 0, destroy: 0 }
+    var eff = effectiveCatalysts(level, protect, luck, downGuard)
+    protect = eff.protect
+    luck = eff.luck
+    downGuard = eff.downGuard
     var base = rowOf(RATE_TABLE, level)
     var succ = base.succ
     var stay = base.stay
@@ -414,12 +467,13 @@
     return { succ: succ, stay: stay, down: down, destroy: destroy }
   }
 
-  function successRate(level) { return rowOf(RATE_TABLE, level).succ }
-  function canDown(level) { return rowOf(RATE_TABLE, level).down > 0 }
-  function downRate(level) { return rowOf(RATE_TABLE, level).down }
-  function destroyRate(level) { return rowOf(RATE_TABLE, level).destroy }
+  function successRate(level) { return isMaxLevel(level) ? 0 : rowOf(RATE_TABLE, level).succ }
+  function canDown(level) { return !isMaxLevel(level) && rowOf(RATE_TABLE, level).down > 0 }
+  function downRate(level) { return isMaxLevel(level) ? 0 : rowOf(RATE_TABLE, level).down }
+  function destroyRate(level) { return isMaxLevel(level) ? 0 : rowOf(RATE_TABLE, level).destroy }
 
   function costOf(level) {
+    if (isMaxLevel(level)) return { stones: 0, gold: 0, crystals: 0 }
     var r = rowOf(COST_TABLE, level)
     return { stones: r.stones, gold: r.gold, crystals: 0 }
   }
@@ -432,16 +486,20 @@
     if (!row) row = REPAIR.FULL.other
     var cat = categoryOf(id)
     var v = cat ? row[cat] : null
-    if (v === undefined || v === null) v = REPAIR.FULL.other.other
-    return v
+    // 분류가 없는 손상 가능 아이템 — 예전에는 FULL.other.other(undefined)를 돌려줘
+    // 견적 전체가 NaN 이 됐다. 일반 도구 기본가로 떨어뜨려 항상 숫자를 보장한다.
+    if (v === undefined || v === null || !isFinite(Number(v)) || Number(v) <= 0) v = REPAIR.FULL.other.tool
+    return Number(v)
   }
 
   // 수리 한 번 견적
   //   damage / maxDamage : 지금 손상도와 최대 내구도 (0 이면 수리 불필요)
   //   반환 { ok, gold, ratio, pct, max, damage, cur, full, gradeMult, enhMult }
   function repairQuote(itemId, damage, maxDamage, enh, grade) {
-    var m = Math.floor(Number(maxDamage) || 0)
-    var d = Math.floor(Number(damage) || 0)
+    var mRaw = Number(maxDamage)
+    var dRaw = Number(damage)
+    var m = isFinite(mRaw) ? Math.floor(mRaw) : 0
+    var d = isFinite(dRaw) ? Math.floor(dRaw) : 0
     if (m < 0) m = 0
     if (d < 0) d = 0
     if (m > 0 && d > m) d = m
@@ -458,8 +516,10 @@
     out.gradeMult = REPAIR.GRADE_MULT[gradeIdOf(grade)] || 1
     out.enhMult = 1 + clampInt(enh, 0, F.MAX_ENH) * REPAIR.ENH_PER
     if (d <= 0) return out
+    if (!isFinite(full) || full <= 0) return out
     var raw = full * out.ratio * out.gradeMult * out.enhMult
     var gold = Math.round(raw / REPAIR.STEP) * REPAIR.STEP
+    if (!isFinite(gold)) return out
     if (gold < REPAIR.MIN) gold = REPAIR.MIN
     out.gold = gold
     out.ok = true
@@ -479,7 +539,11 @@
     var stay = Math.max(0, o.stay)
     var down = Math.max(0, o.down)
     var destroy = Math.max(0, o.destroy)
-    var r = clampInt(roll, 0, 99)
+    // roll 은 0~99 정수 계약이다. NaN·범위 밖 값이 오면 성공(0으로 자름)이나
+    // 파괴(99로 자름)를 지어내지 않고 유지로 처리한다.
+    var rollNum = Number(roll)
+    if (!isFinite(rollNum) || rollNum < 0 || rollNum > 99) return { outcome: 'stay', level: lv }
+    var r = Math.floor(rollNum)
     if (succ > 0 && r < succ) return { outcome: 'success', level: lv + 1 }
     r -= succ
     if (stay > 0 && r < stay) return { outcome: 'stay', level: lv }
@@ -499,61 +563,105 @@
     return i >= 0 ? s.substring(i + 1) : s
   }
 
-  var WEAPON_KEYS = ['sword', 'bow', 'crossbow', 'trident', 'mace']
-  var ARMOR_KEYS = ['helmet', 'chestplate', 'leggings', 'boots', 'elytra', 'shield', 'tunic', 'pants', 'cap', 'robe']
-  var TOOL_KEYS = ['pickaxe', 'axe', 'shovel', 'hoe', 'shears', 'fishing_rod', 'flint_and_steel', 'brush']
+  // 분류는 부분 문자열이 아니라 '_' 토큰 기준으로 한다.
+  //   예전 방식은 rainbow_boots(활)·bowl(활)·capacitor(모자)·phoenix(괭이)·
+  //   redstone_*(돌 재질) 같은 오분류를 만들었다. 합성어(greatsword·battleaxe·
+  //   longbow·towershield)는 토큰 끝 일치로 계속 잡는다.
+  function pathTokens(itemId) {
+    var p = itemPath(itemId)
+    return p ? p.split('_') : []
+  }
 
-  function hasAny(path, keys) {
-    for (var i = 0; i < keys.length; i++) {
-      if (path.indexOf(keys[i]) >= 0) return true
+  function hasToken(tokens, tok) {
+    for (var i = 0; i < tokens.length; i++) {
+      if (tokens[i] === tok) return true
     }
     return false
   }
 
+  function tokenEnds(tokens, suffix, exclude) {
+    for (var i = 0; i < tokens.length; i++) {
+      var t = tokens[i]
+      if (exclude && exclude[t]) continue
+      if (t.length > suffix.length && t.substring(t.length - suffix.length) === suffix) return true
+    }
+    return false
+  }
+
+  function isBowTokens(t) {
+    return hasToken(t, 'bow') || hasToken(t, 'crossbow') ||
+      hasToken(t, 'longbow') || hasToken(t, 'shortbow') || hasToken(t, 'warbow')
+  }
+
+  function isSwordTokens(t) {
+    return hasToken(t, 'sword') || tokenEnds(t, 'sword', { password: 1 })
+  }
+
+  function isAxeTokens(t) {
+    // pickaxe 는 곡괭이다 — 도끼로 세지 않는다 (kind 판정에서 먼저 거른다)
+    if (hasToken(t, 'pickaxe') || tokenEnds(t, 'pickaxe')) return false
+    return hasToken(t, 'axe') || tokenEnds(t, 'axe')
+  }
+
   function categoryOf(itemId) {
     var p = itemPath(itemId)
-    if (!p || p.indexOf('_spawn_egg') >= 0) return ''
-    if (hasAny(p, WEAPON_KEYS)) return 'weapon'
-    if (hasAny(p, ARMOR_KEYS)) return 'armor'
-    if (hasAny(p, TOOL_KEYS)) return 'tool'
+    if (!p || p.indexOf('_spawn_egg') >= 0 || p === 'spawn_egg') return ''
+    var t = pathTokens(itemId)
+    // 무기 — 활·석궁 포함 (보너스 적용 방식은 bonusOfItem 의 ranged/applies 참조)
+    if (isSwordTokens(t) || isBowTokens(t) || hasToken(t, 'trident') || hasToken(t, 'mace')) return 'weapon'
+    // 방어구 — 방패·겉날개 포함. 방패 보너스는 오프핸드/메인핸드 장착 시 적용(서버 담당)
+    if (hasToken(t, 'helmet') || tokenEnds(t, 'helmet') ||
+        hasToken(t, 'chestplate') || tokenEnds(t, 'chestplate') ||
+        hasToken(t, 'leggings') || tokenEnds(t, 'leggings') ||
+        hasToken(t, 'boots') || tokenEnds(t, 'boots') ||
+        hasToken(t, 'elytra') || hasToken(t, 'shield') || tokenEnds(t, 'shield') ||
+        hasToken(t, 'tunic') || hasToken(t, 'pants') || hasToken(t, 'robe') ||
+        hasToken(t, 'cap') || hasToken(t, 'skullcap') || hasToken(t, 'cape')) return 'armor'
+    // 도구 — 도끼 포함 (도끼는 채굴+공격력 이중 보너스, bonusOfItem 참조)
+    if (hasToken(t, 'pickaxe') || tokenEnds(t, 'pickaxe') || isAxeTokens(t) ||
+        hasToken(t, 'shovel') || tokenEnds(t, 'shovel') || hasToken(t, 'hoe') ||
+        hasToken(t, 'shears') || hasToken(t, 'brush') ||
+        (hasToken(t, 'fishing') && hasToken(t, 'rod')) ||
+        p === 'flint_and_steel') return 'tool'
     return ''
   }
 
   function canEnhance(itemId) { return categoryOf(itemId) !== '' }
 
-  // 인첸트 후보를 고르는 단위 — 곡괭이/도끼처럼 'axe' 가 겹치는 이름을 먼저 걸러냅니다.
+  // 인첸트 후보를 고르는 단위 — 곡괭이/도끼, 석궁/활처럼 겹치는 이름을 먼저 걸러냅니다.
   function itemKindOf(itemId) {
     var p = itemPath(itemId)
     if (!p) return ''
-    if (p.indexOf('crossbow') >= 0) return 'crossbow'
-    if (p.indexOf('bow') >= 0) return 'bow'
-    if (p.indexOf('pickaxe') >= 0) return 'pickaxe'
-    if (p.indexOf('axe') >= 0) return 'axe'
-    if (p.indexOf('shovel') >= 0) return 'shovel'
-    if (p.indexOf('hoe') >= 0) return 'hoe'
-    if (p.indexOf('sword') >= 0) return 'sword'
-    if (p.indexOf('trident') >= 0) return 'trident'
-    if (p.indexOf('mace') >= 0) return 'mace'
-    if (p.indexOf('elytra') >= 0) return 'elytra'
-    if (p.indexOf('shield') >= 0) return 'shield'
-    if (p.indexOf('helmet') >= 0 || p.indexOf('_cap') >= 0) return 'helmet'
-    if (p.indexOf('chestplate') >= 0 || p.indexOf('tunic') >= 0 || p.indexOf('robe') >= 0) return 'chestplate'
-    if (p.indexOf('leggings') >= 0 || p.indexOf('pants') >= 0) return 'leggings'
-    if (p.indexOf('boots') >= 0) return 'boots'
-    if (p.indexOf('shears') >= 0) return 'shears'
-    if (p.indexOf('fishing_rod') >= 0) return 'fishing_rod'
+    var t = pathTokens(itemId)
+    if (hasToken(t, 'crossbow')) return 'crossbow'
+    if (isBowTokens(t)) return 'bow'
+    if (hasToken(t, 'pickaxe') || tokenEnds(t, 'pickaxe')) return 'pickaxe'
+    if (isAxeTokens(t)) return 'axe'
+    if (hasToken(t, 'shovel') || tokenEnds(t, 'shovel')) return 'shovel'
+    if (hasToken(t, 'hoe')) return 'hoe'
+    if (isSwordTokens(t)) return 'sword'
+    if (hasToken(t, 'trident')) return 'trident'
+    if (hasToken(t, 'mace')) return 'mace'
+    if (hasToken(t, 'elytra')) return 'elytra'
+    if (hasToken(t, 'shield') || tokenEnds(t, 'shield')) return 'shield'
+    if (hasToken(t, 'helmet') || tokenEnds(t, 'helmet') || hasToken(t, 'cap') || hasToken(t, 'skullcap')) return 'helmet'
+    if (hasToken(t, 'chestplate') || tokenEnds(t, 'chestplate') || hasToken(t, 'tunic') || hasToken(t, 'robe') || hasToken(t, 'cape')) return 'chestplate'
+    if (hasToken(t, 'leggings') || tokenEnds(t, 'leggings') || hasToken(t, 'pants')) return 'leggings'
+    if (hasToken(t, 'boots') || tokenEnds(t, 'boots')) return 'boots'
+    if (hasToken(t, 'shears')) return 'shears'
+    if (hasToken(t, 'fishing') && hasToken(t, 'rod')) return 'fishing_rod'
     return categoryOf(itemId) ? 'other' : ''
   }
 
   function tierOf(itemId) {
-    var p = itemPath(itemId)
-    if (p.indexOf('netherite') >= 0) return 'netherite'
-    if (p.indexOf('diamond') >= 0) return 'diamond'
-    if (p.indexOf('golden') >= 0 || p.indexOf('gold_') >= 0) return 'gold'
-    if (p.indexOf('iron') >= 0) return 'iron'
-    if (p.indexOf('stone') >= 0) return 'stone'
-    if (p.indexOf('wooden') >= 0 || p.indexOf('_wood') >= 0) return 'wood'
-    if (p.indexOf('leather') >= 0 || p.indexOf('chainmail') >= 0) return 'leather'
+    var t = pathTokens(itemId)
+    if (hasToken(t, 'netherite')) return 'netherite'
+    if (hasToken(t, 'diamond')) return 'diamond'
+    if (hasToken(t, 'golden') || hasToken(t, 'gold')) return 'gold'
+    if (hasToken(t, 'iron')) return 'iron'
+    if (hasToken(t, 'stone') || hasToken(t, 'cobblestone')) return 'stone'
+    if (hasToken(t, 'wooden') || hasToken(t, 'wood')) return 'wood'
+    if (hasToken(t, 'leather') || hasToken(t, 'chainmail')) return 'leather'
     return 'other'
   }
 
@@ -577,10 +685,19 @@
   // 9. 감정 등급
   // ══════════════════════════════════════════════════════════════
   function gradeById(id) {
-    var s = String(id === undefined || id === null ? '' : id).toLowerCase()
-    for (var i = 0; i < GRADES.length; i++) {
-      if (GRADES[i].id === s) return GRADES[i]
+    if (id === undefined || id === null) return null
+    // 옛 저장분 마이그레이션 — 숫자(1=노말 … 7=신화), 공백, 한글 이름도 읽는다.
+    // 못 읽어 unidentified 로 떨어지면 clampSlots 가 각인을 지우는 소실로 이어진다.
+    if (typeof id === 'number') {
+      var nn = Math.floor(id)
+      return (nn >= 1 && nn <= GRADES.length) ? GRADES[nn - 1] : null
     }
+    var s = String(id).trim().toLowerCase()
+    if (!s) return null
+    for (var i = 0; i < GRADES.length; i++) {
+      if (GRADES[i].id === s || GRADES[i].name === s) return GRADES[i]
+    }
+    if (/^[1-7]$/.test(s)) return GRADES[Number(s) - 1]
     return null
   }
 
@@ -679,6 +796,9 @@
     var s = String(id === undefined || id === null ? '' : id).trim().toLowerCase()
     if (!s) return ''
     if (s.indexOf(':') < 0) s = 'minecraft:' + s
+    // 저장/패킷 구분자(| , 탭 @ 따옴표 등)가 섞인 id 는 칸 전체를 깨뜨리므로 거부한다.
+    // 정상적인 등록 id 문자만 허용 (네임스페이스:경로, 경로의 / . - _ 허용).
+    if (!/^[a-z0-9_.-]+:[a-z0-9_./-]+$/.test(s)) return ''
     return s
   }
 
@@ -699,24 +819,43 @@
     return info ? info.max : 1
   }
 
+  // 칸 레벨 상한 — 표에 있는 인첸트는 표 최대 레벨까지만. 등급 상한은 clampSlots 가
+  // 추가로 자른다. 표에 없는(모드) 인첸트는 기존 데이터 보존을 위해 99까지 둔다.
+  function slotLvCap(id, gradeCap) {
+    var cap = 99
+    var info = enchInfo(id)
+    if (info) cap = Math.min(cap, info.max)
+    var g = Number(gradeCap)
+    if (isFinite(g) && g > 0) cap = Math.min(cap, Math.floor(g))
+    return cap
+  }
+
   // 칸 하나의 문자열 표현 (막은 마법부여는 빈 칸으로 쓴다)
   function slotText(entry) {
     if (!entry || !entry.id) return ''
     if (isBlockedEnchant(entry.id)) return ''
-    var lv = clampInt(entry.lv, 1, 99)
-    return normEnchId(entry.id) + '@' + lv
+    var key = normEnchId(entry.id)
+    if (!key) return ''
+    var lv = clampInt(entry.lv, 1, slotLvCap(key))
+    return key + '@' + lv
   }
 
   function parseSlotText(text) {
     var s = String(text === undefined || text === null ? '' : text).trim()
-    if (!s) return null
+    if (!s || s === '-') return null
     var at = s.lastIndexOf('@')
     var id = at > 0 ? s.substring(0, at) : s
-    var lv = at > 0 ? clampInt(s.substring(at + 1), 1, 99) : 1
+    var lvText = at > 0 ? s.substring(at + 1) : ''
+    if (at < 0) {
+      // 옛 표기 'minecraft:sharpness:3' 도 읽는다 (끝의 :숫자만 레벨로 본다)
+      var m = s.match(/^(.+):([0-9]+)$/)
+      if (m && m[1].indexOf(':') > 0) { id = m[1]; lvText = m[2] }
+    }
     var key = normEnchId(id)
     if (!key) return null
     // 서버에서 쓰지 않는 마법부여(수선)는 읽는 순간 빈 칸으로 본다
     if (isBlockedEnchant(key)) return null
+    var lv = lvText === '' ? 1 : clampInt(lvText, 1, slotLvCap(key))
     return { id: key, lv: lv }
   }
 
@@ -743,31 +882,63 @@
     var out = emptySlots()
     var s = String(text === undefined || text === null ? '' : text)
     if (!s) return out
-    var parts = s.split('\t')
+    // 패킷용(탭)과 저장용(콤마, slotsToText) 두 표기를 모두 읽는다 —
+    // 섞여 들어와도 칸이 통째로 사라지지 않게.
+    var parts = s.indexOf('\t') >= 0 ? s.split('\t') : s.split(',')
     for (var i = 0; i < parts.length && i < F.MAX_SLOTS; i++) {
-      var t = String(parts[i])
+      var t = String(parts[i]).trim()
       if (!t || t === '-') continue
       out[i] = parseSlotText(t)
     }
     return out
   }
 
-  // 등급에 맞게 칸 수를 자른다 — 줄어든 칸의 인첸트는 목록에서 빠진다 (서버가 컴포넌트에서도 지움)
-  function clampSlots(slots, gradeId) {
+  // slotsToText 의 짝 (콤마 표기 읽기)
+  function slotsFromText(text) { return decodeSlots(text) }
+
+  // 칸 목록 정리 — 위치(칸 번호)는 유지하고, 중복 인첸트는 가장 높은 레벨로 합치며,
+  // 레벨은 min(등급 maxLv, 인첸트 표 max) 로 자른다.
+  //   dropUnknown=true 면 표에 없는 옛 커스텀 각인(lifesteal 등)을 버린다 (기존 동작).
+  function normalizeSlots(slots, maxCount, gradeCap, dropUnknown) {
     var out = emptySlots()
     var arr = slots || []
-    var n = gradeSlots(gradeId)
-    for (var i = 0; i < F.MAX_SLOTS; i++) {
-      if (i >= n) break
+    var seenAt = {}
+    var n = clampInt(maxCount, 0, F.MAX_SLOTS)
+    for (var i = 0; i < F.MAX_SLOTS && i < n; i++) {
       var e = arr[i]
       if (!e || !e.id) continue
-      // 표에 없는 id 는 옛 커스텀 각인(lifesteal 등)이므로 버린다
-      if (!enchInfo(e.id)) continue
-      // 서버에서 쓰지 않는 마법부여(수선)는 칸에서도 버린다
-      if (isBlockedEnchant(e.id)) continue
-      out[i] = { id: normEnchId(e.id), lv: clampInt(e.lv, 1, 99) }
+      var key = normEnchId(e.id)
+      if (!key) continue
+      if (isBlockedEnchant(key)) continue
+      if (dropUnknown && !enchInfo(key)) continue
+      var cap = slotLvCap(key, gradeCap)
+      if (cap < 1) continue
+      var lv = clampInt(e.lv, 1, cap)
+      if (seenAt[key] !== undefined) {
+        // 같은 인첸트가 두 칸에 있으면 실제 컴포넌트에는 하나만 남으므로,
+        // 표시도 하나로 합치고 높은 레벨을 보존한다.
+        var prev = out[seenAt[key]]
+        if (prev && lv > prev.lv) prev.lv = lv
+        continue
+      }
+      seenAt[key] = i
+      out[i] = { id: key, lv: lv }
     }
     return out
+  }
+
+  // 등급에 맞게 칸 수를 자른다 — 줄어든 칸의 인첸트는 목록에서 빠진다 (서버가 컴포넌트에서도 지움)
+  //   preserveUnknownGrade=true: 등급을 모르는(미확인/옛 표기) 장비의 각인을 지우지 않고
+  //   보존한다. 등급 원본값이 깨진 장비가 다음 저장에서 각인까지 잃는 소실을 막는 용도이며,
+  //   호출측(서버 stateOf 등)이 '원본 등급 문자열이 있었는데 못 읽은 경우'에만 켜야 한다.
+  //   등급이 확정된 장비(노말 0칸 포함)는 기존대로 칸 수·레벨 상한을 강제한다.
+  function clampSlots(slots, gradeId, preserveUnknownGrade) {
+    var g = gradeById(gradeId)
+    if (!g) {
+      if (preserveUnknownGrade) return normalizeSlots(slots, F.MAX_SLOTS, 99, false)
+      return emptySlots()
+    }
+    return normalizeSlots(slots, g.slots, g.maxLv, true)
   }
 
   function usedEnchIds(slots, exceptIndex) {
@@ -775,7 +946,12 @@
     var arr = slots || []
     for (var i = 0; i < arr.length; i++) {
       if (i === exceptIndex) continue
-      if (arr[i] && arr[i].id) out.push(arr[i].id)
+      if (arr[i] && arr[i].id) {
+        // 후보 비교(enchantCandidates)가 정규화된 id 로 하므로 여기서도 맞춘다
+        // ('sharpness' 와 'minecraft:sharpness' 가 중복으로 안 걸리던 문제)
+        var key = normEnchId(arr[i].id)
+        if (key && out.indexOf(key) < 0) out.push(key)
+      }
     }
     return out
   }
@@ -784,7 +960,12 @@
   //   maxLevelFn(id) 를 주면 레지스트리의 실제 최대 레벨을 씁니다 (없으면 표 값).
   function enchantCandidates(kind, gradeId, usedIds, maxLevelFn) {
     var list = KIND_ENCHANTS[kind] || KIND_ENCHANTS.other
-    var used = usedIds || []
+    var usedRaw = usedIds || []
+    var used = []
+    for (var u = 0; u < usedRaw.length; u++) {
+      var uk = normEnchId(usedRaw[u])
+      if (uk) used.push(uk)
+    }
     var cap = gradeMaxLv(gradeId)
     var out = []
     for (var i = 0; i < list.length; i++) {
@@ -795,10 +976,13 @@
       var tableMax = enchTableMax(id)
       var realMax = tableMax
       if (maxLevelFn) {
-        try {
-          var v = Number(maxLevelFn(id))
-          if (v > 0) realMax = Math.min(tableMax, Math.floor(v))
-        } catch (e) { realMax = tableMax }
+        // 레지스트리 조회가 0 이하/예외면 그 인첸트는 실제로 붙일 수 없는 것이므로
+        // 후보에서 뺀다 (예전에는 표 값으로 뽑힌 뒤 저장 단계에서야 실패했다).
+        var v = NaN
+        try { v = Number(maxLevelFn(id)) } catch (e) { v = NaN }
+        if (!(v > 0)) continue
+        realMax = isFinite(v) ? Math.min(tableMax, Math.floor(v)) : tableMax
+        if (realMax < 1) continue
       }
       var top = Math.min(cap, realMax)
       if (top < 1) continue
@@ -820,7 +1004,10 @@
   // ══════════════════════════════════════════════════════════════
   // 11. 보너스 (강화 전용)
   // ══════════════════════════════════════════════════════════════
-  function round2(n) { return Math.round(Number(n) * 100) / 100 }
+  function round2(n) {
+    var v = Number(n)
+    return isFinite(v) ? Math.round(v * 100) / 100 : 0
+  }
 
   function mixRgb(a, b, t) {
     var aa = a | 0
@@ -842,6 +1029,7 @@
   }
 
   // 강화 단계만 반영한 보너스 (각인 효과는 바닐라 인첸트가 계산)
+  //   분류 단위 레거시 함수 — 도끼의 공격력처럼 아이템 단위 예외는 bonusOfItem 참조.
   function bonusOf(category, enh, slots) {
     var lv = clampInt(enh, 0, F.MAX_ENH)
     var out = { atk: 0, armor: 0, minePct: 0 }
@@ -851,11 +1039,55 @@
     return out
   }
 
+  // 아이템 단위 보너스 정책 (표시 = 실제 적용의 단일 기준)
+  //   방패       : 방어력 — 오프핸드(또는 메인핸드) 장착 시 적용해야 한다 (서버 gearBonus)
+  //   활 · 석궁  : 공격력 — 근접 공격력 속성이 아니라 발사한 투사체 피해에 적용해야 한다
+  //   도끼       : 채굴 속도 + 공격력 이중 보너스 (무기 겸 도구)
+  //   그 외 무기/도구: 메인핸드, 방어구: 착용 시
+  // 반환 { atk, armor, minePct, cat, kind, applies, ranged }
+  //   applies: 'mainhand' | 'worn' | 'offhand_or_mainhand' | 'projectile' | ''
+  function bonusOfItem(itemId, enh, slots) {
+    var cat = categoryOf(itemId)
+    var kind = itemKindOf(itemId)
+    var b = bonusOf(cat, enh, slots)
+    var out = {
+      atk: b.atk, armor: b.armor, minePct: b.minePct,
+      cat: cat, kind: kind, applies: '', ranged: false
+    }
+    if (kind === 'axe') {
+      out.atk = round2(clampInt(enh, 0, F.MAX_ENH) * BONUS.ATK_PER)
+      out.applies = 'mainhand'
+    } else if (kind === 'bow' || kind === 'crossbow') {
+      out.ranged = true
+      out.applies = 'projectile'
+    } else if (kind === 'shield') {
+      out.applies = 'offhand_or_mainhand'
+    } else if (cat === 'weapon' || cat === 'tool') {
+      out.applies = 'mainhand'
+    } else if (cat === 'armor') {
+      out.applies = 'worn'
+    }
+    return out
+  }
+
   // ══════════════════════════════════════════════════════════════
   // 12. 장비 목록 직렬화
-  //   key|itemId|enh|lock|seal1|seal2|cat|grade|seal3|seal4|seal5|seal6|dmg|maxDmg
-  //   (칸 값은 'id@lv', 빈 칸은 빈 문자열 · dmg/maxDmg 는 v10 에서 뒤에 붙였다)
+  //   key|itemId|enh|lock|seal1|seal2|cat|grade|seal3|seal4|seal5|seal6|dmg|maxDmg|count
+  //   (칸 값은 'id@lv', 빈 칸은 빈 문자열 · dmg/maxDmg 는 v10, count 는 v14 에서 뒤에 붙였다.
+  //    옛 7/8/12/14칸 문자열도 그대로 읽히며 count 가 없으면 1개로 본다)
+  //   count: 스택 수량. 2개 이상인 스택을 강화하면 전체가 한 번에 강화/파괴되므로
+  //          서버는 count 를 실어 보내고, 강화·각인·감정·수리 전에 1개로 나누거나 거절해야 한다.
   // ══════════════════════════════════════════════════════════════
+  function cleanField(v) {
+    // 구분자(| 줄바꿈)가 섞이면 뒤 칸이 전부 밀려 데이터가 깨진다
+    return String(v === undefined || v === null ? '' : v).replace(/[|\r\n\t]/g, '')
+  }
+
+  function stackCountOf(it) {
+    if (!it) return 1
+    return clampInt(it.count, 1, 9999)
+  }
+
   function encodeItems(list) {
     var out = []
     var arr = list || []
@@ -863,19 +1095,22 @@
       var it = arr[i]
       if (!it || !it.itemId) continue
       var slots = it.slots || []
+      var cat = (it.cat === 'weapon' || it.cat === 'armor' || it.cat === 'tool')
+        ? it.cat : categoryOf(it.itemId)
       var fields = [
-        String(it.key || ''),
-        String(it.itemId || ''),
+        cleanField(it.key),
+        cleanField(it.itemId),
         String(clampInt(it.enh, 0, F.MAX_ENH)),
         it.lock ? '1' : '0',
         slotText(slots[0]),
         slotText(slots[1]),
-        String(it.cat || ''),
+        cat,
         gradeIdOf(it.grade)
       ]
       for (var s = 2; s < F.MAX_SLOTS; s++) fields.push(slotText(slots[s]))
       fields.push(String(clampInt(it.dmg, 0, 99999)))
       fields.push(String(clampInt(it.maxDmg, 0, 99999)))
+      fields.push(String(stackCountOf(it)))
       out.push(fields.join('|'))
     }
     return out.join('\n')
@@ -885,11 +1120,13 @@
     var out = []
     var lines = String(text === undefined || text === null ? '' : text).split('\n')
     for (var i = 0; i < lines.length; i++) {
-      var line = String(lines[i])
+      var line = String(lines[i]).replace(/\r$/, '')
       if (!line) continue
       var p = line.split('|')
       if (p.length < 7) continue
-      if (!p[0] || !p[1]) continue
+      var key = String(p[0] || '').trim()
+      var itemId = String(p[1] || '').trim()
+      if (!key || !itemId) continue
       var slots = emptySlots()
       slots[0] = parseSlotText(p[4])
       slots[1] = parseSlotText(p[5])
@@ -900,22 +1137,28 @@
           slots[s] = parseSlotText(p[7 + s - 1])
         }
       }
+      // 등급이 확정된 장비는 칸 수·레벨 상한·중복을 정리해 표시=실제로 맞추고,
+      // 등급을 모르는 옛 패킷은 각인을 지우지 않고 보존한다.
+      slots = clampSlots(slots, grade, true)
       var maxDmg = 0
       var dmg = 0
       if (p.length >= 14) {
         maxDmg = clampInt(p[13], 0, 99999)
         dmg = clampInt(p[12], 0, maxDmg > 0 ? maxDmg : 99999)
       }
+      var cat = String(p[6] || '').trim()
+      if (cat !== 'weapon' && cat !== 'armor' && cat !== 'tool') cat = categoryOf(itemId)
       out.push({
-        key: p[0],
-        itemId: p[1],
+        key: key,
+        itemId: itemId,
         enh: clampInt(p[2], 0, F.MAX_ENH),
-        lock: p[3] === '1',
+        lock: p[3] === '1' || p[3] === 'true',
         slots: slots,
         grade: grade,
-        cat: p[6],
+        cat: cat,
         dmg: dmg,
-        maxDmg: maxDmg
+        maxDmg: maxDmg,
+        count: p.length >= 15 ? clampInt(p[14], 1, 9999) : 1
       })
     }
     return out
@@ -925,7 +1168,8 @@
   // 14. 문구
   // ══════════════════════════════════════════════════════════════
   function goldText(n) {
-    var v = Math.floor(Number(n) || 0)
+    var raw = Number(n)
+    var v = isFinite(raw) ? Math.floor(raw) : 0
     var s = String(Math.abs(v))
     var out = ''
     var cnt = 0
@@ -946,7 +1190,7 @@
   ]
 
   function adminKindOf(name) {
-    var s = String(name === undefined || name === null ? '' : name).toLowerCase()
+    var s = String(name === undefined || name === null ? '' : name).trim().toLowerCase()
     if (!s) return null
     if (s === 'all' || s === '전체' || s === '전부') return { all: true }
     for (var i = 0; i < ADMIN_KINDS.length; i++) {
@@ -962,18 +1206,24 @@
   }
 
   function costText(cost) {
+    var c = cost || {}
     var parts = []
-    if (cost.gold > 0) parts.push(goldText(cost.gold) + '원')
-    if (cost.stones > 0) parts.push('강화석 ' + cost.stones)
-    if (cost.crystals > 0) parts.push('마력 결정 ' + cost.crystals)
-    if (cost.xp > 0) parts.push('경험치 ' + cost.xp)
+    if (Number(c.gold) > 0) parts.push(goldText(c.gold) + '원')
+    if (Number(c.stones) > 0) parts.push('강화석 ' + Math.floor(Number(c.stones)))
+    if (Number(c.crystals) > 0) parts.push('마력 결정 ' + Math.floor(Number(c.crystals)))
+    if (Number(c.xp) > 0) parts.push('경험치 ' + Math.floor(Number(c.xp)))
     return parts.join(' · ')
   }
 
   function oddsText(o) {
-    return '성공 ' + o.succ + '% · 유지 ' + o.stay + '%' +
-      (o.down > 0 ? (' · 하락 ' + o.down + '%') : '') +
-      (o.destroy > 0 ? (' · 파괴 ' + o.destroy + '%') : '')
+    var v = o || {}
+    var succ = isFinite(Number(v.succ)) ? Number(v.succ) : 0
+    var stay = isFinite(Number(v.stay)) ? Number(v.stay) : 0
+    var down = isFinite(Number(v.down)) ? Number(v.down) : 0
+    var destroy = isFinite(Number(v.destroy)) ? Number(v.destroy) : 0
+    return '성공 ' + succ + '% · 유지 ' + stay + '%' +
+      (down > 0 ? (' · 하락 ' + down + '%') : '') +
+      (destroy > 0 ? (' · 파괴 ' + destroy + '%') : '')
   }
 
   // 각인 칸 요약 — '날카로움 III · 약탈 I' (툴팁·메시지용)
@@ -1018,6 +1268,10 @@
     isBlockedEnchant: isBlockedEnchant,
     BONUS: BONUS,
     clampInt: clampInt,
+    isMaxLevel: isMaxLevel,
+    canProtect: canProtect,
+    canLuck: canLuck,
+    effectiveCatalysts: effectiveCatalysts,
     odds: odds,
     mgClampBonus: mgClampBonus,
     mgPoints: mgPoints,
@@ -1060,16 +1314,21 @@
     enchName: enchName,
     enchTableMax: enchTableMax,
     slotText: slotText,
+    slotLvCap: slotLvCap,
     parseSlotText: parseSlotText,
     slotsToText: slotsToText,
+    slotsFromText: slotsFromText,
     encodeSlots: encodeSlots,
     decodeSlots: decodeSlots,
+    normalizeSlots: normalizeSlots,
     clampSlots: clampSlots,
     usedEnchIds: usedEnchIds,
     enchantCandidates: enchantCandidates,
     rollEnchant: rollEnchant,
     bonusOf: bonusOf,
+    bonusOfItem: bonusOfItem,
     round2: round2,
+    stackCountOf: stackCountOf,
     encodeItems: encodeItems,
     decodeItems: decodeItems,
     goldText: goldText,
@@ -1114,8 +1373,8 @@
   try {
     StartupEvents.registry('item', event => {
       registerItem(event, 'enhance_stone', '강화석', 'UNCOMMON', '모루에서 장비를 강화할 때 쓰는 돌. +0~+20강까지 단계마다 소모됩니다.')
-      registerItem(event, 'protect_stone', '파괴 방지석', 'RARE', '강화 한 번 동안 파괴 확률을 0%로 만듭니다.')
-      registerItem(event, 'down_protect', '하락 방지권', 'RARE', '강화 한 번 동안 하락 확률을 0%로 만듭니다. +5강부터 사용됩니다.')
+      registerItem(event, 'protect_stone', '파괴 방지석', 'RARE', '강화 한 번 동안 파괴 확률을 0%로 만듭니다. +6강부터 사용됩니다.')
+      registerItem(event, 'down_protect', '하락 방지권', 'RARE', '강화 한 번 동안 하락 확률을 0%로 만듭니다. +3강부터 사용됩니다.')
       registerItem(event, 'luck_gem', '성공률 보석', 'RARE', '강화 한 번 동안 성공 확률을 +10%p 올립니다.')
       registerItem(event, 'magic_crystal', '마력 결정', 'RARE', '마법부여대 마력 각인에 쓰는 결정.')
     })

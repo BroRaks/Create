@@ -8,6 +8,14 @@
 //   kubejs/client_scripts/Engrave_Client_v1.js   (마력 각인 전용 창 — 별도 파일)
 //   (구버전 Forge_Client_v14.js 는 지워 주세요 — 같이 있으면 창이 두 번 열립니다)
 //
+// ── v15 · 2026-12-16 감사 수정 ───────────────────────────────────
+//  단조 미니게임은 서버 토큰(forge:mg_begin → forge:mg_token)으로 시작하고
+//  라운드 판정을 forge:mg_hit 로 보고한다. 보너스는 서버가 센 hit 수로만
+//  정해지며 클라 bonus 값은 쓰지 않는다. 파괴 확인도 서버 확인
+//  (forge:confirm_required)을 거친다. 파괴방지 칩은 파괴 확률>0 일 때만
+//  켜지고, +20 에서는 가짜 다음 단계/확률/비용을 표시하지 않는다.
+//  방패=왼손 방어력 · 활/석궁=화살 피해 · 도끼=공격+채굴 로 표시한다.
+//
 // ── v15 · 2026-12-15 바닐라 모루·마법부여대 화면 최후 방어 ─────────────────
 //  형락님: "모루는 각인창 뜨다가 꺼지면서 기본 마크 모루창으로 바뀌어"
 //  서버(Forge_Server_v9 · Engrave_Server_v2)의 취소가 고쳐지기 전까지는 서버가
@@ -830,8 +838,10 @@
     { fx: 0.88, fy: 0.58 }
   ]
 
-  function stageEnter(state, sel, t) {
+  function stageEnter(state, sel, t, token, schedule) {
     state.stage = {
+      token: String(token || ''),
+      schedule: schedule || null,
       phase: 'intro',
       t0: t,
       round: 0,
@@ -859,8 +869,13 @@
     playSfx('ANVIL_LAND', 0.72, 0.4)
   }
 
-  // 타격마다 줄어드는 속도를 랜덤하게 (0.55초 ~ 1.05초)
-  function stageWindowFor(round) {
+  // 타격마다 줄어드는 속도 — 서버 토큰 일정(schedule)이 정한다 (0.55초 ~ 1.05초)
+  function stageWindowFor(state, round) {
+    var sg = state ? state.stage : null
+    if (sg && sg.schedule && sg.schedule[round]) {
+      var w = Math.floor(Number(sg.schedule[round].window) || 0)
+      if (w >= 300 && w <= 2000) return w
+    }
     var lo = 550
     var hi = 1050
     return lo + Math.floor(Math.random() * (hi - lo + 1))
@@ -882,6 +897,15 @@
     var areaH = Math.max(24, maxY - minY)
     var itemHalf = Math.round((L.iconScale || 2.5) * 8)
     var minItemDist = itemHalf + rad + 14
+    // 서버 일정에 위치가 있으면 그 위치를 쓴다 (서버가 정한 라운드 배치)
+    if (sg.schedule && sg.schedule[sg.round]) {
+      var sch = sg.schedule[sg.round]
+      return {
+        x: clampInt(areaX + Number(sch.fx) * areaW, minX, maxX),
+        y: clampInt(areaY + Number(sch.fy) * areaH, minY, maxY),
+        r: rad
+      }
+    }
     var picks = []
     var start = (Math.abs(Math.floor(sg.seed || 0)) + sg.round * 3) % MG_SPOTS.length
     for (var i = 0; i < MG_SPOTS.length; i++) {
@@ -919,7 +943,7 @@
     var sg = state.stage
     if (!sg) return
     var spot = stagePickSpot(sg, L)
-    sg.target = { x: spot.x, y: spot.y, r: spot.r, t0: t, window: stageWindowFor(sg.round) }
+    sg.target = { x: spot.x, y: spot.y, r: spot.r, t0: t, window: stageWindowFor(state, sg.round) }
     sg.phase = 'aim'
     sg.t0 = t
     playSfxSet('aim')
@@ -933,9 +957,19 @@
     var tg = sg.target
     var g = String(grade || 'miss')
     var pts = S.mgPoints ? S.mgPoints(g) : (g === 'hit' ? 1 : 0)
+    var roundIdx = sg.grades.length
     sg.grades.push(g)
     sg.bonus = S.mgBonus ? S.mgBonus(sg.grades) : Math.min((F.MG_MAX_BONUS || 5), sg.bonus + pts)
     sg.round = sg.grades.length
+    // 판정을 서버에 보고 — 실제 보너스는 서버가 검증해 센 hit 수다
+    try {
+      mc.player.sendData('forge:mg_hit', {
+        token: sg.token || '',
+        round: roundIdx,
+        hit: g === 'hit' ? 1 : 0,
+        elapsed: tg ? Math.max(0, Math.floor(t - tg.t0)) : 0
+      })
+    } catch (eHit) {}
     sg.last = { grade: g, pts: pts, x: tg ? tg.x : 0, y: tg ? tg.y : 0, t: t, reason: String(reason || '') }
     if (tg) { sg.lastX = tg.x; sg.lastY = tg.y }
     sg.target = null
@@ -969,7 +1003,9 @@
         protect: state.protectOn ? 1 : 0,
         downProtect: state.downProtectOn ? 1 : 0,
         luck: state.luckOn ? 1 : 0,
+        // bonus 는 표시용일 뿐 서버는 읽지 않는다 (토큰 hit 수로 계산)
         bonus: sg.bonus,
+        token: sg.token || '',
         win: state.win || 0
       })
     } catch (e) { ok = false }
@@ -1032,6 +1068,7 @@
       stageExit(state)
       return
     }
+    try { mc.player.sendData('forge:mg_cancel', { token: sg.token || '' }) } catch (eCancel) {}
     stageExit(state)
     state.msg = '단조를 취소했습니다. 재료는 쓰지 않았습니다.'
   }
@@ -1523,7 +1560,7 @@
     var nm = item ? itemName(item.itemId) : '장비'
     var nameCol = enh > 0 ? S.enhColor(enh) : T.gold
     drawStr(g, font, fitText(font, nm, Math.floor(h.w * 0.34)), h.x + 7, h.y + 5, nameCol, true)
-    var step = '+' + enh + ' → +' + Math.min(F.MAX_ENH, enh + 1)
+    var step = enh >= F.MAX_ENH ? ('+' + enh + ' 최고 단계') : ('+' + enh + ' → +' + Math.min(F.MAX_ENH, enh + 1))
     drawStr(g, font, step, h.x + 7, h.y + 15, argb(225, 0xFFF0B8), true)
 
     var rounds = F.MG_ROUNDS || 5
@@ -2167,7 +2204,7 @@
     drawPanel(g, r)
     var y = drawPanelHead(g, font, r, '장비 목록', (state.items || []).length + '개')
     var enh = item ? (item.enh || 0) : 0
-    var stepTxt = item ? ('+' + enh + ' → +' + Math.min(F.MAX_ENH, enh + 1)) : ''
+    var stepTxt = item ? (enh >= F.MAX_ENH ? ('+' + enh + ' 최고 단계') : ('+' + enh + ' → +' + Math.min(F.MAX_ENH, enh + 1))) : ''
     var stepW = item ? strW(font, stepTxt) : 0
     var labelTxt = (r.w - 10 - stepW - 8 >= strW(font, '강화 단계')) ? '강화 단계' : '단계'
     drawStr(g, font, labelTxt, r.x + 5, y + 1, T.txtDim, true)
@@ -2219,6 +2256,7 @@
         if (it.enh > 0) sub.push('+' + it.enh)
         sub.push(it.cat === 'weapon' ? '무기' : (it.cat === 'armor' ? '방어구' : '도구'))
       }
+      if (stackCount(it) > 1) sub.push('x' + stackCount(it) + ' 겹침')
       if (slotList(it).length > 0 && nameW > 90) sub.push('◆' + slotList(it).length)
       drawStr(g, font, fitText(font, sub.join(' · '), nameW), r.x + 26, ry + 11, T.txtDim, true)
       if (it.lock) {
@@ -2246,6 +2284,7 @@
             (itQ.ok ? ('  ·  수리비 ' + fmtMoney(itQ.gold) + '원') : '  ·  수리 불필요'),
             color: itQ.ok ? (itDmg.pct >= 70 ? T.redHi : T.amber) : T.green })
         }
+        if (stackCount(it) > 1) tip.push({ text: stackCount(it) + '개 겹쳐 있음 — 1개만 분리해야 강화할 수 있습니다', color: T.redHi })
         tip.push({ text: it.lock ? '잠김 — 잠금 탭에서 해제' : '클릭해서 선택', color: T.txtDim })
       }
     }
@@ -2423,7 +2462,7 @@
     }
 
     // 3칸 정보 띠 — 탭마다 내용이 다르다 (각인 표시는 정보일 뿐)
-    var b = S.bonusOf(item.cat, enh, item.slots)
+    var b = S.bonusOfItem ? S.bonusOfItem(item.itemId, enh, item.slots) : S.bonusOf(item.cat, enh, item.slots)
     var nx = Math.min(F.MAX_ENH, enh + 1)
     var cells = []
     if (state.tab === 'repair') {
@@ -2438,12 +2477,22 @@
       cells.push({ label: '강화 단계', value: '+' + enh, color: enh > 0 ? S.enhColor(enh) : T.gold })
       cells.push({ label: '각인', value: slotList(item).length + ' / ' + gradeTotal(item), color: T.mint })
     } else {
-      var statName = item.cat === 'weapon' ? '공격력' : (item.cat === 'armor' ? '방어력' : '채굴')
-      var unit = item.cat === 'tool' ? '%' : ''
+      var kindH = kindOfItem(item)
+      var isAxe = kindH === 'axe'
+      var statName = kindH === 'shield' ? '방어력(손 장착)'
+        : (kindH === 'bow' || kindH === 'crossbow') ? '화살 피해'
+        : item.cat === 'weapon' ? '공격력' : (item.cat === 'armor' ? '방어력' : '채굴')
+      var unit = item.cat === 'tool' && !isAxe ? '%' : ''
       var fromV = item.cat === 'weapon' ? b.atk : (item.cat === 'armor' ? b.armor : b.minePct)
       var toV = item.cat === 'weapon' ? nx * S.BONUS.ATK_PER : (item.cat === 'armor' ? nx * S.BONUS.ARMOR_PER : nx * S.BONUS.MINE_PER * 100)
-      cells.push({ label: '강화 전', value: statName + ' +' + pct2(fromV) + unit, color: T.txt })
-      cells.push({ label: '강화 후', value: '+' + pct2(toV) + unit, color: S.enhColor(nx) })
+      var fromTxt = isAxe
+        ? ('공격 +' + pct2(b.atk) + ' · 채굴 +' + pct2(b.minePct) + '%')
+        : (statName + ' +' + pct2(fromV) + unit)
+      var toTxt = enh >= F.MAX_ENH ? '최고 단계'
+        : isAxe ? ('공격 +' + pct2((S.bonusOfItem ? S.bonusOfItem(item.itemId, nx, item.slots) : b).atk) + ' · 채굴 +' + pct2(nx * S.BONUS.MINE_PER * 100) + '%')
+        : ('+' + pct2(toV) + unit)
+      cells.push({ label: '강화 전', value: fromTxt, color: T.txt })
+      cells.push({ label: '강화 후', value: toTxt, color: S.enhColor(nx) })
       var sealNames = []
       var sList2 = slotList(item)
       for (var si = 0; si < sList2.length; si++) sealNames.push(S.roman(sList2[si].lv))
@@ -2544,9 +2593,13 @@
     if (yy2 + 8 <= wy - 2) drawStr(g, font, '장비 효과', r.x + 4, yy2, T.txtDim, true)
     yy2 += 10
     var eff = []
-    var bb = S.bonusOf(item.cat, item.enh, item.slots)
-    if (item.cat === 'weapon' && bb.atk > 0) eff.push('공격력 +' + pct2(bb.atk))
-    if (item.cat === 'armor' && bb.armor > 0) eff.push('방어력 +' + pct2(bb.armor))
+    var bb = S.bonusOfItem ? S.bonusOfItem(item.itemId, item.enh, item.slots) : S.bonusOf(item.cat, item.enh, item.slots)
+    var kindE = kindOfItem(item)
+    if (kindE === 'shield' && bb.armor > 0) eff.push('방어력 +' + pct2(bb.armor) + ' (손 장착)')
+    else if ((kindE === 'bow' || kindE === 'crossbow') && bb.atk > 0) eff.push('화살 피해 +' + pct2(bb.atk))
+    else if (item.cat === 'weapon' && bb.atk > 0) eff.push('공격력 +' + pct2(bb.atk))
+    else if (item.cat === 'armor' && bb.armor > 0) eff.push('방어력 +' + pct2(bb.armor))
+    if (kindE === 'axe' && bb.atk > 0) eff.push('공격력 +' + pct2(bb.atk))
     if (item.cat === 'tool' && bb.minePct > 0) eff.push('채굴 +' + Math.round(bb.minePct) + '%')
     var sList3 = slotList(item)
     for (var s3 = 0; s3 < sList3.length; s3++) eff.push(slotLabel(sList3[s3]))
@@ -2661,9 +2714,10 @@
 
     // 3) 수리하기 — 내구도가 가득 찼거나 내구도가 없는 장비는 잠금
     var label = '수리하기'
-    if (item && maxD <= 0) label = '수리 불가'
+    if (stackCount(item) > 1) label = '분리 필요'
+    else if (item && maxD <= 0) label = '수리 불가'
     else if (item && dmgD <= 0) label = '수리 불필요'
-    var can = !!item && maxD > 0 && dmgD > 0 && !animBusy(state)
+    var can = !!item && maxD > 0 && dmgD > 0 && stackCount(item) <= 1 && !animBusy(state)
     drawLeverSlot(g, font, c, G0, label, can, 'gold', mx, my, pushClick, 'repair')
   }
 
@@ -2679,14 +2733,16 @@
 
   function drawConsoleEnhance(g, font, c, G0, state, item, mx, my, pushClick) {
     var enh = item ? (item.enh || 0) : 0
-    var o = item ? S.odds(enh, state.protectOn, state.luckOn, state.downProtectOn) : { succ: 0, stay: 0, down: 0, destroy: 0 }
-    var cost = S.costOf(enh)
+    var atMax = !!item && enh >= F.MAX_ENH
+    // +20 에서는 가짜 다음 단계 확률/비용을 보여주지 않는다
+    var o = (item && !atMax) ? S.odds(enh, state.protectOn, state.luckOn, state.downProtectOn) : { succ: 0, stay: 0, down: 0, destroy: 0 }
+    var cost = atMax ? { gold: 0, stones: 0 } : S.costOf(enh)
     var adminFree = !!state.freeMode
 
     // 1) 원형 게이지 — 성공 확률
     var gx = G0.x0 + Math.round(G0.gw / 2)
     var gy = G0.y0 + Math.round(G0.ch / 2)
-    drawGauge(g, font, gx, gy, G0.gw, o.succ, String(o.succ) + '%')
+    drawGauge(g, font, gx, gy, G0.gw, atMax ? 100 : o.succ, atMax ? 'MAX' : (String(o.succ) + '%'))
 
     // 2) 재료 — 원 / 강화석
     var mx0 = G0.x0 + G0.gw + 4
@@ -2696,11 +2752,11 @@
     var haveStone = stoneTotal(state)
     var rowY = G0.y0 + G0.ch - 30
     drawMoneyIcon(g, mx0 + 2, rowY, 14)
-    var gt = adminFree ? '무료' : (fmtMoney(haveGold) + ' / ' + fmtMoney(cost.gold))
-    if (!adminFree && strW(font, gt) > G0.matsW - 18) gt = fmtMoney(cost.gold) + '원'
-    drawStr(g, font, gt, mx0 + 16, rowY + 3, adminFree ? (0xFF9BE3B4 | 0) : (haveGold >= cost.gold ? T.green : T.red), true)
+    var gt = atMax ? '최고 단계' : adminFree ? '무료' : (fmtMoney(haveGold) + ' / ' + fmtMoney(cost.gold))
+    if (!atMax && !adminFree && strW(font, gt) > G0.matsW - 18) gt = fmtMoney(cost.gold) + '원'
+    drawStr(g, font, gt, mx0 + 16, rowY + 3, atMax ? T.gold : adminFree ? (0xFF9BE3B4 | 0) : (haveGold >= cost.gold ? T.green : T.red), true)
     drawItem(g, F.ITEM_STONE, mx0 + 2, rowY + 15)
-    var stTxt = adminFree ? '무료' : (haveStone + ' / ' + cost.stones)
+    var stTxt = atMax ? '-' : adminFree ? '무료' : (haveStone + ' / ' + cost.stones)
     drawStr(g, font, stTxt, mx0 + 16, rowY + 18, adminFree ? (0xFF9BE3B4 | 0) : (haveStone >= cost.stones ? T.green : T.red), true)
 
     // 3) 확률 카드 4종 (성공/유지/하락/파괴) — 원본 비율(160:216) 유지
@@ -2717,11 +2773,12 @@
     // 4) 보호권 토글 칩 3개 — 확률 카드 바로 오른쪽, 강화하기 바로 왼쪽
     var cx0 = tilesRight + 4
     var rowH = Math.floor(G0.ch / 3)
-    var downPossible = canDownRow(enh)
+    var downPossible = canDownRow(enh) && !atMax
+    var destroyPossible = canDestroyRow(enh) && !atMax
     var rows = [
-      { id: F.ITEM_PROTECT, label: '파괴방지', n: state.protect, on: state.protectOn, en: true, act: 'protect' },
-      { id: F.ITEM_DOWN, label: '하락방지', n: state.downProtect, on: state.downProtectOn, en: downPossible, act: 'down' },
-      { id: F.ITEM_LUCK, label: '보석보호', n: state.luck, on: state.luckOn, en: true, act: 'luck' }
+      { id: F.ITEM_PROTECT, label: '파괴방지', n: state.protect, on: state.protectOn && destroyPossible, en: destroyPossible, act: 'protect' },
+      { id: F.ITEM_DOWN, label: '하락방지', n: state.downProtect, on: state.downProtectOn && downPossible, en: downPossible, act: 'down' },
+      { id: F.ITEM_LUCK, label: '보석보호', n: state.luck, on: state.luckOn && canLuckRow(enh), en: canLuckRow(enh) && !atMax, act: 'luck' }
     ]
     for (var i = 0; i < rows.length; i++) {
       var ry = G0.y0 + i * rowH
@@ -2732,10 +2789,12 @@
 
     // 5) 강화하기 버튼 (칩 바로 오른쪽 끝)
     var needConfirm = o.destroy > 0 && !state.protectOn
-    var can = !!item && !item.lock && enh < F.MAX_ENH && !animBusy(state)
+    var stacked = stackCount(item) > 1
+    var can = !!item && !item.lock && enh < F.MAX_ENH && !stacked && !animBusy(state)
     var label = '강화하기'
     var tone = 'gold'
-    if (item && enh >= F.MAX_ENH) label = '최고 단계'
+    if (stacked) label = '분리 필요'
+    else if (item && enh >= F.MAX_ENH) label = '최고 단계'
     else if (state.confirm && needConfirm) { label = '정말 강화'; tone = 'danger' }
     else if (needConfirm) { label = '위험 강화'; tone = 'danger' }
     drawLeverSlot(g, font, c, G0, label, can, tone, mx, my, pushClick, 'enhance')
@@ -2746,8 +2805,8 @@
     drawStr(g, font, fitText(font, locked ? '잠금 중 — 강화·각인이 막힙니다' : '잠그면 실수로 강화하지 않습니다', G0.cw - G0.levW - 14), G0.x0 + 4, G0.y0 + 6, locked ? T.red : T.txt, true)
     drawStr(g, font, '잠금 상태', G0.x0 + 4, G0.y0 + 22, T.txtDim, true)
     drawStr(g, font, locked ? '잠김' : '열림', G0.x0 + 52, G0.y0 + 22, locked ? T.redHi : T.green, true)
-    var can = !!item && !animBusy(state)
-    drawLeverSlot(g, font, c, G0, locked ? '잠금 해제' : '잠그기', can, locked ? 'cyan' : 'gold', mx, my, pushClick, locked ? 'unlock' : 'lock')
+    var can = !!item && stackCount(item) <= 1 && !animBusy(state)
+    drawLeverSlot(g, font, c, G0, stackCount(item) > 1 ? '분리 필요' : (locked ? '잠금 해제' : '잠그기'), can, locked ? 'cyan' : 'gold', mx, my, pushClick, locked ? 'unlock' : 'lock')
   }
 
 
@@ -2817,6 +2876,8 @@
       downProtectOn: false,
       luckOn: false,
       confirm: false,
+      mgPending: null,
+      mgPendingAt: 0,
       msg: nbtStr(d, 'msg'),
       listScroll: 0,
       animState: 'idle',
@@ -2844,8 +2905,29 @@
     return false
   }
 
+  function canLuckRow(level) {
+    try { if (typeof S.canLuck === 'function') return !!S.canLuck(level) } catch (e) {}
+    return level < F.MAX_ENH
+  }
+
+  function stackCount(it) {
+    var n = it ? Math.floor(Number(it.count) || 1) : 1
+    return n > 0 ? n : 1
+  }
+
   function animBusy(state) {
-    return !!(state && state.stage)
+    return !!(state && (state.stage || state.mgPending))
+  }
+
+  function canDestroyRow(level) {
+    try { if (typeof S.canProtect === 'function') return !!S.canProtect(level) } catch (e) {}
+    try { if (typeof S.destroyRate === 'function') return S.destroyRate(level) > 0 } catch (e2) {}
+    return false
+  }
+
+  function kindOfItem(it) {
+    if (!it) return ''
+    try { return S.itemKindOf(it.itemId) } catch (e) { return '' }
   }
 
 
@@ -2871,6 +2953,7 @@
     st.lastTo = (patch.lastTo === undefined || patch.lastTo === null) ? -1 : patch.lastTo
     st.msg = patch.msg
     st.confirm = false
+    st.mgPending = null
     ensureSelection(st)
     normalizeToggles(st)
   }
@@ -2885,7 +2968,12 @@
     if (!it) return { ok: false, gold: 0, pct: 0, max: 0, damage: 0, cur: 0 }
     try {
       if (typeof S.repairQuote === 'function') {
-        return S.repairQuote(it.itemId, it.dmg || 0, it.maxDmg || 0, it.enh || 0, it.grade || '')
+        var q = S.repairQuote(it.itemId, it.dmg || 0, it.maxDmg || 0, it.enh || 0, it.grade || '')
+        if (!q || isNaN(Number(q.gold)) || !isFinite(Number(q.gold)) || Number(q.gold) < 0) {
+          return { ok: false, gold: 0, pct: 0, max: 0, damage: 0, cur: 0 }
+        }
+        q.gold = Math.floor(Number(q.gold))
+        return q
       }
     } catch (e) {}
     return { ok: false, gold: 0, pct: 0, max: 0, damage: 0, cur: 0 }
@@ -2917,18 +3005,17 @@
 
   // 다 쓴 촉매·필요 없는 촉매 스위치는 자동으로 끈다 (관리자 무료 모드는 수량 없이도 켜 둘 수 있다)
   function normalizeToggles(st) {
-    if (!st || st.freeMode) {
-      if (st) {
-        var selF = findItem(st, st.selKey)
-        if (!canDownRow(selF ? (selF.enh || 0) : 0)) st.downProtectOn = false
-      }
-      return
-    }
+    if (!st) return
+    var sel = findItem(st, st.selKey)
+    var enh = sel ? (sel.enh || 0) : 0
+    // 파괴/하락이 없는 단계에서는 보호 칩을 자동으로 끈다 (소비 방지)
+    if (!canDownRow(enh)) st.downProtectOn = false
+    if (!canDestroyRow(enh)) st.protectOn = false
+    if (!canLuckRow(enh)) st.luckOn = false
+    if (st.freeMode) return
     if (Number(st.protect || 0) < 1) st.protectOn = false
     if (Number(st.downProtect || 0) < 1) st.downProtectOn = false
     if (Number(st.luck || 0) < 1) st.luckOn = false
-    var sel = findItem(st, st.selKey)
-    if (!canDownRow(sel ? (sel.enh || 0) : 0)) st.downProtectOn = false
   }
 
   // ══════════════════════════════════════════════════════════════
@@ -2981,6 +3068,12 @@
       }
       if (action === 'protect') {
         if (animBusy(st)) return
+        var selP = findItem(st, st.selKey)
+        if (!canDestroyRow(selP ? (selP.enh || 0) : 0)) {
+          st.protectOn = false
+          st.msg = '이 단계는 파괴가 없어 파괴 방지석이 필요 없습니다.'
+          return
+        }
         if (!st.freeMode && st.protect < 1) { st.msg = '파괴 방지석이 없습니다.'; return }
         st.protectOn = !st.protectOn
         st.confirm = false
@@ -2989,6 +3082,12 @@
       }
       if (action === 'luck') {
         if (animBusy(st)) return
+        var selL = findItem(st, st.selKey)
+        if (!canLuckRow(selL ? (selL.enh || 0) : 0)) {
+          st.luckOn = false
+          st.msg = '이 단계는 성공률 보석이 필요 없습니다.'
+          return
+        }
         if (!st.freeMode && st.luck < 1) { st.msg = '성공률 보석이 없습니다.'; return }
         st.luckOn = !st.luckOn
         st.confirm = false
@@ -3011,6 +3110,7 @@
       var sel = findItem(st, st.selKey)
       if (action === 'enhance') {
         if (!sel || animBusy(st)) return
+        if (stackCount(sel) > 1) { st.msg = '겹쳐 있는 아이템은 강화할 수 없습니다. 1개만 분리해 주세요.'; return }
         if (sel.lock) { st.msg = '잠긴 장비입니다. 잠금 탭에서 먼저 풀어 주세요.'; return }
         if ((sel.enh || 0) >= F.MAX_ENH) { st.msg = '이미 최고 단계입니다.'; return }
         // v13: 재료·골드가 모자라면 단조 스테이지로 넘어가지 않는다 (관리자 무료 모드는 통과)
@@ -3026,18 +3126,30 @@
           if (st.luckOn && Number(st.luck || 0) < 1) { st.msg = '성공률 보석이 없습니다.'; return }
           if (st.downProtectOn && Number(st.downProtect || 0) < 1) { st.msg = '하락 방지권이 없습니다.'; return }
         }
-        var o = S.odds(sel.enh, st.protectOn, st.luckOn, st.downProtectOn)
-        if (o.destroy > 0 && !st.protectOn && !st.confirm) {
-          st.confirm = true
-          st.msg = '파괴 ' + o.destroy + '% — 한 번 더 누르면 강화합니다.'
-          return
+        // 서버 토큰을 받아야 단조가 시작된다. 파괴 위험이면 서버가
+        // forge:confirm_required 로 한 번 더 확인시킨다 (더블클릭 방지).
+        st.mgPending = { key: sel.key, itemId: sel.itemId }
+        st.mgPendingAt = nowMs()
+        st.msg = '단조 준비 중...'
+        try {
+          mc.player.sendData('forge:mg_begin', {
+            key: sel.key,
+            item: sel.itemId,
+            protect: st.protectOn ? 1 : 0,
+            downProtect: st.downProtectOn ? 1 : 0,
+            luck: st.luckOn ? 1 : 0,
+            confirm: st.confirm ? 1 : 0,
+            win: st.win || 0
+          })
+        } catch (eBegin) {
+          st.mgPending = null
+          st.msg = '서버로 요청을 보내지 못했습니다. 잠시 후 다시 시도해 주세요.'
         }
-        st.confirm = false
-        stageEnter(st, sel, nowMs())
         return
       }
       if (action === 'repair') {
         if (!sel || animBusy(st)) return
+        if (stackCount(sel) > 1) { st.msg = '겹쳐 있는 아이템은 수리할 수 없습니다. 1개만 분리해 주세요.'; return }
         var rq = repairQuoteOf(sel)
         var rp = dmgPartsOf(sel)
         if (rp.max <= 0) { st.msg = '내구도가 없는 아이템은 수리할 수 없습니다.'; return }
@@ -3052,7 +3164,8 @@
       }
       if (action === 'lock' || action === 'unlock') {
         if (!sel || animBusy(st)) return
-        try { mc.player.sendData('forge:lock', { key: sel.key, item: sel.itemId, lock: action === 'lock' ? 1 : 0 }) } catch (e3) {}
+        if (stackCount(sel) > 1) { st.msg = '겹쳐 있는 아이템은 잠글 수 없습니다. 1개만 분리해 주세요.'; return }
+        try { mc.player.sendData('forge:lock', { key: sel.key, item: sel.itemId, lock: action === 'lock' ? 1 : 0, win: st.win || 0 }) } catch (e3) {}
         return
       }
     }
@@ -3068,6 +3181,11 @@
         var clicks = []
         var hoverTip = null
         var now = nowMs()
+        if (st.mgPending && now - (st.mgPendingAt || 0) > 4000) {
+          st.mgPending = null
+          st.confirm = false
+          st.msg = '서버 응답이 없습니다. 한 번 더 시도해 주세요.'
+        }
 
         // ── 단조 무대 ──
         var SL = null
@@ -3229,6 +3347,45 @@
     if (patch.lastOutcome === 'repair') playSfxSet('repair')
   }))
 
+  // 서버 단조 토큰 — 받으면 그 일정으로 단조 무대를 연다
+  NetworkEvents.dataReceived('forge:mg_token', event => safe('mg_token', () => {
+    if (!activeForge || mc.screen !== activeForge) return
+    var st = activeForge.__forgeState
+    if (!st || !st.mgPending) return
+    var sel = findItem(st, st.mgPending.key)
+    st.mgPending = null
+    st.confirm = false
+    if (!sel) { st.msg = '장비를 찾지 못했습니다. 다시 선택해 주세요.'; return }
+    var schedule = []
+    var parts = nbtStr(event.data, 'schedule').split(';')
+    for (var i = 0; i < parts.length; i++) {
+      if (!parts[i]) continue
+      var f = parts[i].split(',')
+      schedule.push({ fx: Number(f[0]), fy: Number(f[1]), window: Number(f[2]) })
+    }
+    stageEnter(st, sel, nowMs(), nbtStr(event.data, 'token'), schedule.length ? schedule : null)
+  }))
+
+  // 파괴 확인 — 서버가 요구하면 확인 상태로 바꾸고 한 번 더 누르게 한다
+  NetworkEvents.dataReceived('forge:confirm_required', event => safe('confirm_required', () => {
+    if (!activeForge || mc.screen !== activeForge) return
+    var st = activeForge.__forgeState
+    if (!st) return
+    st.mgPending = null
+    st.confirm = true
+    st.msg = nbtStr(event.data, 'msg') || '파괴 위험 — 한 번 더 누르면 강화합니다.'
+    playSfxSet('click')
+  }))
+
+  NetworkEvents.dataReceived('forge:mg_denied', event => safe('mg_denied', () => {
+    if (!activeForge || mc.screen !== activeForge) return
+    var st = activeForge.__forgeState
+    if (!st) return
+    st.mgPending = null
+    st.confirm = false
+    st.msg = nbtStr(event.data, 'msg') || '강화할 수 없습니다.'
+  }))
+
   function applyAnvilPatch(screen, patch) {
     if (!screen || !screen.__forgeState || !patch) return
     var st = screen.__forgeState
@@ -3363,9 +3520,14 @@
         }
         if (state.enh > 0) {
           var cat = S.categoryOf(String(st.id))
-          var b = S.bonusOf(cat, state.enh, [])
+          var kindT = ''
+          try { kindT = S.itemKindOf(String(st.id)) } catch (eKind) {}
+          var b = S.bonusOfItem ? S.bonusOfItem(String(st.id), state.enh, []) : S.bonusOf(cat, state.enh, [])
           var extra = ''
-          if (cat === 'weapon') extra = '  공격력 +' + pct2(b.atk)
+          if (kindT === 'shield') extra = '  방어력 +' + pct2(b.armor) + ' (손 장착)'
+          else if (kindT === 'bow' || kindT === 'crossbow') extra = '  화살 피해 +' + pct2(b.atk)
+          else if (kindT === 'axe') extra = '  공격력 +' + pct2(b.atk) + ' · 채굴 +' + Math.round(b.minePct) + '%'
+          else if (cat === 'weapon') extra = '  공격력 +' + pct2(b.atk)
           else if (cat === 'armor') extra = '  방어력 +' + pct2(b.armor)
           else if (cat === 'tool') extra = '  채굴 +' + Math.round(b.minePct) + '%'
           lines.push('\u00a76\u00a7l+ ' + state.enh + ' 강화\u00a7r\u00a77' + extra)

@@ -14,6 +14,14 @@
 //     Appraise_Server_v1.js · Engrave_Server_v1.js
 //     (같이 있으면 이벤트가 두 번 걸리고, 구버전의 영구 무료 토글이 되살아납니다)
 //
+// ── v9-f (2026-12-16) — 감사 수정 ───────────────────────────────
+//  돈 차감 단일 서명+잔액 델타 검증 · 미니게임 서버 토큰(1회용·만료·시도 묶음,
+//  보너스는 서버가 센 hit 수) · 모루 거리/쿨다운/관리자 세션 TTL · 파괴방지석은
+//  파괴 확률>0 일 때만 소비 · 촉매 차감 실패 시 롤 중단+전액 환불 · 환불 드롭 금지
+//  (인벤 공간 없으면 persistentData 큐) · 스탯 폴백 플레이어별 · 방패(왼손)/활·석궁
+//  (화살)/도끼(공격+채굴) 실제 효과 · 스택 1개 강제 · writeForge 전 필드 검증 ·
+//  custom_data 타 모드 키 보존 · 점검 fail-close · 파괴 확인 서버 토큰/시간.
+//
 // ── v9-e (2026-12-15) — 바닐라 모루·마법부여대·숫돌 창 차단 '근본 수정' ──
 //  형락님: "인첸트 테이블하고 모루 아직도 열면 기본 마크 창떠"
 //         "모루는 각인창 뜨다가 꺼지면서 기본 마크 모루창으로 바뀌어"
@@ -183,8 +191,11 @@
 
   function countOf(st) {
     if (!st) return 0
-    try { return Math.max(1, Math.floor(Number(st.count) || 1)) } catch (e) {}
-    return 1
+    try {
+      var n = Math.floor(Number(st.count))
+      return isNaN(n) ? 0 : Math.max(0, n)
+    } catch (e) {}
+    return 0
   }
 
   // 아이템의 컴포넌트 문자열 ("[minecraft:damage=5,minecraft:custom_data={...}]")
@@ -270,14 +281,16 @@
   function tagFromText(st) {
     if (!McCompoundTag) return null
     var s = compsOf(st)
-    if (s.indexOf(F.KEY_ENH) < 0 && s.indexOf(F.KEY_LOCK) < 0 && s.indexOf(F.KEY_SEAL1) < 0) return null
+    if (s.indexOf(F.KEY_ENH) < 0 && s.indexOf(F.KEY_LOCK) < 0 && s.indexOf(F.KEY_SEAL1) < 0 && s.indexOf(F.KEY_GRADE) < 0) return null
     var tag = new McCompoundTag()
     var enh = numInText(s, F.KEY_ENH)
     var lock = numInText(s, F.KEY_LOCK)
     if (enh !== null) tag.putInt(F.KEY_ENH, enh)
     if (lock !== null) tag.putInt(F.KEY_LOCK, lock)
-    tag.putString(F.KEY_SEAL1, strInText(s, F.KEY_SEAL1))
-    tag.putString(F.KEY_SEAL2, strInText(s, F.KEY_SEAL2))
+    // 등급·각인 6칸 전부 읽는다 (예전엔 등급/seal3~6 이 마이그레이션에서 사라졌다)
+    tag.putString(F.KEY_GRADE, strInText(s, F.KEY_GRADE))
+    var keys = [F.KEY_SEAL1, F.KEY_SEAL2, F.KEY_SEAL3, F.KEY_SEAL4, F.KEY_SEAL5, F.KEY_SEAL6]
+    for (var i = 0; i < keys.length; i++) tag.putString(keys[i], strInText(s, keys[i]))
     return tag
   }
 
@@ -450,7 +463,7 @@
         warnOnce('ench_holder_' + ids[i], '마법부여를 찾지 못했습니다: ' + ids[i])
         return false
       }
-      entries.push({ id: ids[i], holder: holder, lv: S.clampInt(want[ids[i]], 1, 99) })
+      entries.push({ id: ids[i], holder: holder, lv: S.clampInt(want[ids[i]], 1, S.slotLvCap ? S.slotLvCap(ids[i]) : 99) })
     }
 
     // ② 컴포넌트를 비우고 '존재'하게 만든다 — 없으면 enchant 가 아무 것도 쓰지 않는다 (위 ⚠)
@@ -536,7 +549,7 @@
         warnOnce('ench_missing_' + id, '마법부여를 찾지 못했습니다: ' + id)
         return false
       }
-      var lv = S.clampInt(arr[i].lv, 1, 99)
+      var lv = S.clampInt(arr[i].lv, 1, S.slotLvCap ? S.slotLvCap(id) : 99)
       cur[id] = lv
       entries.push({ id: id, lv: lv })
     }
@@ -578,7 +591,7 @@
       var id = S.normEnchId(arr[i].id)
       if (!id) continue
       if (S.isBlockedEnchant && S.isBlockedEnchant(id)) continue
-      if (Number(cur[id] || 0) !== S.clampInt(arr[i].lv, 1, 99)) return false
+      if (Number(cur[id] || 0) !== S.clampInt(arr[i].lv, 1, S.slotLvCap ? S.slotLvCap(id) : 99)) return false
     }
     return true
   }
@@ -652,7 +665,10 @@
     out.grade = S.gradeIdOf(gradeRaw)
     var slots = S.emptySlots()
     for (var s = 0; s < slotTexts.length; s++) slots[s] = S.parseSlotText(slotTexts[s])
-    out.slots = S.clampSlots(slots, out.grade)
+    // 등급 원본이 있었는데 못 읽은 옛 장비는 각인을 지우지 않고 보존 (마이그레이션 소실 방지)
+    var preserve = out.grade === S.GRADE_UNID && !!String(gradeRaw || '').trim() &&
+      String(gradeRaw).trim().toLowerCase() !== S.GRADE_UNID
+    out.slots = S.clampSlots(slots, out.grade, preserve)
     return out
   }
 
@@ -693,14 +709,61 @@
     return out
   }
 
-  function customDataText(enh, lock, grade, slots) {
-    var out = '{' + F.KEY_ENH + ':' + S.clampInt(enh, 0, F.MAX_ENH) +
-      ',' + F.KEY_LOCK + ':' + (lock ? 1 : 0) +
-      ',' + F.KEY_GRADE + ':\"' + S.gradeIdOf(grade) + '\"'
-    for (var i = 0; i < F.MAX_SLOTS; i++) {
-      out += ',' + SLOT_KEYS[i] + ':\"' + safeSealStr(S.slotText(slots[i])) + '\"'
+  var FSYS_KEYS = {}
+  FSYS_KEYS[F.KEY_ENH] = 1
+  FSYS_KEYS[F.KEY_LOCK] = 1
+  FSYS_KEYS[F.KEY_GRADE] = 1
+  for (var fk = 0; fk < SLOT_KEYS.length; fk++) FSYS_KEYS[SLOT_KEYS[fk]] = 1
+
+  // 기존 custom_data 문자열에서 우리 키(fsys_*)가 아닌 항목(타 모드 데이터)을 그대로 건진다
+  function preservedCustomEntries(comps) {
+    var out = []
+    var s = String(comps || '')
+    var at = s.indexOf('minecraft:custom_data=')
+    if (at < 0) return out
+    var i = s.indexOf('{', at)
+    if (i < 0) return out
+    var depth = 0
+    var inStr = false
+    var esc = false
+    var end = -1
+    for (var j = i; j < s.length; j++) {
+      var ch = s.charAt(j)
+      if (inStr) {
+        if (esc) esc = false
+        else if (ch === '\\') esc = true
+        else if (ch === '\"') inStr = false
+        continue
+      }
+      if (ch === '\"') { inStr = true; continue }
+      if (ch === '{' || ch === '[') depth++
+      else if (ch === '}' || ch === ']') { depth--; if (depth === 0) { end = j; break } }
     }
-    return out + '}'
+    if (end <= i) return out
+    var inner = s.substring(i + 1, end)
+    var parts = splitTopLevel(inner, ',')
+    for (var k = 0; k < parts.length; k++) {
+      var part = String(parts[k]).trim()
+      if (!part) continue
+      var colon = part.indexOf(':')
+      var key = colon > 0 ? part.substring(0, colon).trim() : ''
+      if (key && FSYS_KEYS[key]) continue
+      out.push(part)
+    }
+    return out
+  }
+
+  function customDataText(enh, lock, grade, slots, preserved) {
+    var fields = []
+    var keep = preserved || []
+    for (var p = 0; p < keep.length; p++) fields.push(keep[p])
+    fields.push(F.KEY_ENH + ':' + S.clampInt(enh, 0, F.MAX_ENH))
+    fields.push(F.KEY_LOCK + ':' + (lock ? 1 : 0))
+    fields.push(F.KEY_GRADE + ':\"' + S.gradeIdOf(grade) + '\"')
+    for (var i = 0; i < F.MAX_SLOTS; i++) {
+      fields.push(SLOT_KEYS[i] + ':\"' + safeSealStr(S.slotText(slots[i])) + '\"')
+    }
+    return '{' + fields.join(',') + '}'
   }
 
   function rebuildStack(st, enh, lock, grade, slots) {
@@ -719,20 +782,38 @@
       if (p.indexOf('minecraft:custom_data=') === 0) continue
       keep.push(p)
     }
-    keep.push('minecraft:custom_data=' + customDataText(enh, lock, grade, slots))
+    keep.push('minecraft:custom_data=' + customDataText(enh, lock, grade, slots, preservedCustomEntries(comps)))
     var built = null
     try { built = Item.of(id + '[' + keep.join(',') + ']') } catch (e) { built = null }
     if (!built || isEmptyStack(built)) return null
-    try { built.setCount(countOf(st)) } catch (e2) {}
+    try { built.setCount(Math.max(1, countOf(st))) } catch (e2) {}
     return built
   }
 
-  // 성공 여부를 반드시 되읽어서 확인한다
+  // 성공 여부를 반드시 되읽어서 확인한다 — 강화·잠금·등급·각인 6칸 전부
+  function forgeStateMatches(st, enh, lock, grade, slots) {
+    var now = stateOf(st)
+    if (now.enh !== S.clampInt(enh, 0, F.MAX_ENH)) return false
+    if (now.lock !== !!lock) return false
+    if (now.grade !== S.gradeIdOf(grade)) return false
+    var want = S.clampSlots(slots || S.emptySlots(), now.grade, now.grade === S.GRADE_UNID)
+    return S.encodeSlots(now.slots) === S.encodeSlots(want)
+  }
+
   function writeForge(st, enh, lock, grade, slots) {
     if (isEmptyStack(st)) return false
+    if (countOf(st) !== 1) return false
     var want = S.clampInt(enh, 0, F.MAX_ENH)
     var gradeId = S.gradeIdOf(grade)
-    var tag = tagOf(st)
+    // 태그를 컴포넌트/별칭에서 얻으면 타 모드 키가 그대로 보존된다.
+    // 문자열 파싱으로만 얻은 태그로 덮으면 타 모드 custom_data 가 사라지므로,
+    // 보존할 항목이 있으면 여기서 실패시켜 rebuildStack(항목 보존 경로)으로 넘긴다.
+    var tag = tagFromComponent(st)
+    if (!tag) tag = tagFromAlias(st)
+    if (!tag) {
+      if (preservedCustomEntries(compsOf(st)).length > 0) return false
+      tag = tagFromText(st)
+    }
     if (!tag && McCompoundTag) tag = new McCompoundTag()
     if (tag) {
       try { tag.putInt(F.KEY_ENH, want) } catch (e1) {}
@@ -745,18 +826,18 @@
       if (McCUSTOM_READY()) {
         try {
           st.set(McDataComponents.CUSTOM_DATA, McCustomData.of(tag))
-          if (numInText(compsOf(st), F.KEY_ENH) === want) return true
+          if (forgeStateMatches(st, want, lock, gradeId, slots)) return true
         } catch (e5) {}
       }
       // ② KubeJS 컴포넌트 문자열 쓰기
       try {
         st.set('minecraft:custom_data', tag)
-        if (numInText(compsOf(st), F.KEY_ENH) === want) return true
+        if (forgeStateMatches(st, want, lock, gradeId, slots)) return true
       } catch (e6) {}
       // ③ KubeJS nbt 별칭
       try {
         st.nbt = tag
-        if (numInText(compsOf(st), F.KEY_ENH) === want) return true
+        if (forgeStateMatches(st, want, lock, gradeId, slots)) return true
       } catch (e7) {}
     }
     return false
@@ -785,10 +866,12 @@
   }
   njInit()
 
+  // 은행 계좌 캐시는 UUID 키. null 은 캐싱하지 않는다
+  // (예전엔 이름 키 + null 영구 캐싱이라 계좌가 뒤늦게 생겨도 영원히 못 찾았다).
   function accountOf(player) {
     if (!njInit() || !player) return null
-    var key = pkey(player)
-    if (NJ.cache[key] !== undefined) return NJ.cache[key]
+    var key = uid(player)
+    if (NJ.cache[key]) return NJ.cache[key]
     var uuid = null
     try { uuid = player.uuid } catch (e) {}
     var acct = null
@@ -801,43 +884,71 @@
     if (!acct && uuid && NJ.acctType) {
       try { acct = NJ.bank.getOrCreateAccount(uuid, NJ.acctType.PLAYER) } catch (e5) {}
     }
-    NJ.cache[key] = acct
-    return acct
+    if (acct) NJ.cache[key] = acct
+    return acct || null
   }
 
   function bankBalance(player) {
     var a = accountOf(player)
     if (!a) return -1
-    try { return Math.floor(Number(a.getBalance())) } catch (e) { return -1 }
+    try {
+      var bal = Math.floor(Number(a.getBalance()))
+      return isNaN(bal) ? -1 : bal
+    } catch (e) { return -1 }
+  }
+
+  // 돈 차감 — deduct(int, ReasonHolder.IGNORED) 단일 서명만 쓴다.
+  // (예전 다중 서명 재시도는 첫 호출이 실제로 빠졌는데 예외/반환값으로 실패로
+  //  읽히면 다음 서명이 또 빼서 2~3중 차감이 될 수 있었다.)
+  // 성공 판정은 반환값이 아니라 전후 잔액 델타로 한다. 반환: 실제로 빠진 금액.
+  function deductBankAmount(player, amount) {
+    var a = accountOf(player)
+    var need = Math.floor(Number(amount) || 0)
+    if (!a || need <= 0) return 0
+    if (!NJ.reason || !NJ.reason.IGNORED) {
+      warnOnce('bank_reason', 'ReasonHolder.IGNORED 를 찾지 못해 은행 차감을 중단합니다 (fail-close)')
+      return 0
+    }
+    var before = bankBalance(player)
+    if (before < need) return 0
+    try { a.deduct(need, NJ.reason.IGNORED) } catch (e) {}
+    var after = bankBalance(player)
+    if (after < 0) return 0
+    var taken = before - after
+    if (taken < 0) taken = 0
+    if (taken > need) {
+      // 필요 이상 빠졌으면 초과분을 즉시 되돌리고 필요액만 빠진 것으로 본다
+      depositBankAmount(player, taken - need)
+      taken = need
+    }
+    return taken
   }
 
   function deductBank(player, amount) {
-    var a = accountOf(player)
     var need = Math.floor(Number(amount) || 0)
-    if (!a || need <= 0) return false
-    try { if (Number(a.getBalance()) < need) return false } catch (e0) { return false }
-    var tries = []
-    if (NJ.reason) {
-      if (NJ.reason.IGNORED) tries.push(function () { return a.deduct(need, NJ.reason.IGNORED) })
-      tries.push(function () { return a.deduct(need, new NJ.reason()) })
-    }
-    tries.push(function () { return a.deduct(need, false) })
-    tries.push(function () { return a.deduct(need) })
-    for (var i = 0; i < tries.length; i++) {
-      try {
-        var r = tries[i]()
-        if (r === undefined || r === true) return true
-      } catch (e) {}
-    }
-    return false
+    if (need <= 0) return false
+    return deductBankAmount(player, need) === need
+  }
+
+  // 환불 입금도 잔액 델타로 검증한다. 반환: 실제로 들어간 금액.
+  function depositBankAmount(player, amount) {
+    var a = accountOf(player)
+    var n = Math.floor(Number(amount) || 0)
+    if (!a || n <= 0) return 0
+    var before = bankBalance(player)
+    if (before < 0) return 0
+    try { a.deposit(n) } catch (e) {}
+    var after = bankBalance(player)
+    if (after < 0) return 0
+    var got = after - before
+    if (got < 0) got = 0
+    return Math.min(got, n)
   }
 
   function depositBank(player, amount) {
-    var a = accountOf(player)
     var n = Math.floor(Number(amount) || 0)
-    if (!a || n <= 0) return false
-    try { a.deposit(n); return true } catch (e) {}
-    return false
+    if (n <= 0) return false
+    return depositBankAmount(player, n) === n
   }
 
   // 은행 잔액 + 금 주괴 환산
@@ -847,32 +958,70 @@
     return { bank: bal, ingots: ingots, total: (bal > 0 ? bal : 0) + ingots * F.SUB_GOLD_VALUE }
   }
 
-  function planGold(player, need) {
+  function planGold(player, needRaw) {
+    var need = Math.floor(Number(needRaw) || 0)
     var g = goldInfo(player)
-    var bankPart = Math.max(0, Math.min(g.bank, need))
-    var rest = need - bankPart
+    var bankPart = need > 0 ? Math.max(0, Math.min(g.bank, need)) : 0
+    var rest = Math.max(0, need - bankPart)
     var ingotsNeeded = Math.ceil(rest / F.SUB_GOLD_VALUE)
     return {
-      ok: ingotsNeeded <= g.ingots,
+      ok: need > 0 && ingotsNeeded <= g.ingots,
+      need: need,
       bank: bankPart,
       ingots: ingotsNeeded,
+      // 금 주괴로 낸 초과분(거스름) — payGold 가 은행으로 돌려준다
+      change: Math.max(0, ingotsNeeded * F.SUB_GOLD_VALUE - rest),
+      changePaid: 0,
       balance: g.bank,
-      haveIngots: g.ingots
+      haveIngots: g.ingots,
+      _paid: false,
+      _refunded: false
     }
   }
 
+  // 부분 차감 시 이미 낸 것은 전부 되돌리고 false. 성공한 계획만 _paid 가 선다.
   function payGold(player, plan) {
-    if (plan.bank > 0 && !deductBank(player, plan.bank)) return false
+    if (!plan || plan._paid) return !!plan && plan._paid
+    var bankTaken = 0
+    if (plan.bank > 0) {
+      bankTaken = deductBankAmount(player, plan.bank)
+      if (bankTaken !== plan.bank) {
+        if (bankTaken > 0) refundMoney(player, bankTaken)
+        plan._refunded = true
+        return false
+      }
+    }
     if (plan.ingots > 0 && !takeId(player, F.SUB_GOLD_ID, plan.ingots)) {
-      if (plan.bank > 0) depositBank(player, plan.bank)
+      if (bankTaken > 0) refundMoney(player, bankTaken)
+      plan._refunded = true
       return false
     }
+    // 거스름 — 주괴 초과분을 은행으로. 못 넣으면 환불 큐(pending money)에 쌓는다.
+    if (plan.change > 0) {
+      plan.changePaid = depositBankAmount(player, plan.change)
+      if (plan.changePaid < plan.change) queueMoney(player, plan.change - plan.changePaid)
+    }
+    plan._paid = true
     return true
   }
 
+  // 멱등 환불 — payGold 가 실패해 이미 되돌린 계획, 또는 이미 환불한 계획은 다시 주지 않는다
+  // (각인 쪽이 pay 실패 뒤에도 refund 를 부르는 경로가 있어 이중 환불을 여기서 막는다).
   function refundGold(player, plan) {
-    if (plan.bank > 0) depositBank(player, plan.bank)
-    if (plan.ingots > 0) giveId(player, F.SUB_GOLD_ID, plan.ingots)
+    if (!plan || !plan._paid || plan._refunded) return true
+    plan._refunded = true
+    var ok = true
+    // 거스름으로 이미 받은 돈은 먼저 회수한다 (같은 틱이라 잔액이 남아 있다)
+    if (plan.changePaid > 0) {
+      var back = deductBankAmount(player, plan.changePaid)
+      if (back < plan.changePaid) {
+        // 회수 못 한 만큼은 은행 환불에서 상계한다
+        plan.bank = Math.max(0, plan.bank - (plan.changePaid - back))
+      }
+    }
+    if (plan.bank > 0 && !refundMoney(player, plan.bank)) ok = false
+    if (plan.ingots > 0 && !giveId(player, F.SUB_GOLD_ID, plan.ingots)) ok = false
+    return ok
   }
 
   // ══════════════════════════════════════════════════════════════
@@ -933,6 +1082,7 @@
         cat: cat,
         dmg: mx > 0 ? Math.min(dm, mx) : 0,
         maxDmg: mx,
+        count: Math.max(1, countOf(st)),
         slot: i,
         worn: i >= 36 && i <= 39,
         off: i === 40
@@ -956,50 +1106,205 @@
     return total
   }
 
+  // 재료 차감 — 중간 예외/부분 차감이면 원래 칸 상태로 전부 되돌린다 (원자성)
   function takeId(player, id, n) {
     var need = Math.floor(Number(n) || 0)
     if (need <= 0) return true
     var inv = invOf(player)
     if (!inv) return false
-    if (countId(player, id) < need) return false
-    for (var i = 0; i < INV_SIZE && need > 0; i++) {
+    var beforeTotal = countId(player, id)
+    if (beforeTotal < need) return false
+    var touched = []   // { i, st, count } 원래 상태 스냅샷
+    var left = need
+    var failed = false
+    for (var i = 0; i < INV_SIZE && left > 0; i++) {
       var st = null
-      try { st = inv.getItem(i) } catch (e) { break }
+      try { st = inv.getItem(i) } catch (e) { failed = true; break }
       if (isEmptyStack(st)) continue
       if (itemIdOf(st) !== id) continue
       var have = countOf(st)
-      var take = Math.min(have, need)
-      need -= take
+      if (have <= 0) continue
+      var take = Math.min(have, left)
+      touched.push({ i: i, st: st, count: have })
       try {
         if (take >= have) inv.setItem(i, Item.of('minecraft:air'))
         else { st.setCount(have - take); inv.setItem(i, st) }
-      } catch (e2) { return false }
+      } catch (e2) { failed = true; break }
+      left -= take
     }
-    return need === 0
+    if (!failed && left === 0 && countId(player, id) === beforeTotal - need) return true
+    // 실패 — 건드린 칸을 원래 스택/개수로 복원한다
+    for (var t = touched.length - 1; t >= 0; t--) {
+      try { touched[t].st.setCount(touched[t].count) } catch (e3) {}
+      try { inv.setItem(touched[t].i, touched[t].st) } catch (e4) {}
+    }
+    if (countId(player, id) !== beforeTotal) {
+      console.error('[Forge] 재료 차감 복원 실패 ' + id + ' x' + need + ' (' + pkey(player) + ')')
+    }
+    return false
   }
 
+  // ── 환불 보류 큐 — 발밑 드롭 금지 ─────────────────────────────
+  // 인벤토리(0~35)에 공간이 없으면 아이템/돈을 버리지 않고 persistentData 큐에
+  // 쌓아 두고, 접속·주기 틱에 공간이 생기면 지급한다.
+  var PENDING_GIVE_KEY = 'forge_pending_give'
+  var PENDING_MONEY_KEY = 'forge_pending_money'
+
+  function pendingGiveList(player) {
+    var out = []
+    try {
+      var txt = String(player.persistentData.getString(PENDING_GIVE_KEY) || '')
+      var parts = txt.split(';')
+      for (var i = 0; i < parts.length; i++) {
+        if (!parts[i]) continue
+        var at = parts[i].lastIndexOf(':')
+        if (at <= 0) continue
+        var cnt = Math.floor(Number(parts[i].substring(at + 1)) || 0)
+        if (cnt > 0) out.push({ id: parts[i].substring(0, at), n: cnt })
+      }
+    } catch (e) {}
+    return out
+  }
+
+  function savePendingGive(player, list) {
+    try {
+      var parts = []
+      for (var i = 0; i < list.length; i++) {
+        if (list[i].n > 0) parts.push(list[i].id + ':' + list[i].n)
+      }
+      player.persistentData.putString(PENDING_GIVE_KEY, parts.join(';'))
+      return true
+    } catch (e) { return false }
+  }
+
+  function queueGive(player, id, n) {
+    var cnt = Math.floor(Number(n) || 0)
+    if (cnt <= 0) return true
+    var list = pendingGiveList(player)
+    var merged = false
+    for (var i = 0; i < list.length; i++) {
+      if (list[i].id === id) { list[i].n += cnt; merged = true; break }
+    }
+    if (!merged) list.push({ id: id, n: cnt })
+    if (!savePendingGive(player, list)) {
+      console.error('[Forge] 환불 큐 저장 실패 ' + id + ' x' + cnt + ' (' + pkey(player) + ')')
+      return false
+    }
+    try { player.tell(Text.gold('[강화] 인벤토리가 가득 차서 ' + itemNameOf(id) + ' ' + cnt + '개를 보관했습니다. 공간을 비우면 자동으로 받습니다.')) } catch (e) {}
+    return true
+  }
+
+  function queueMoney(player, amount) {
+    var n = Math.floor(Number(amount) || 0)
+    if (n <= 0) return true
+    try {
+      var cur = Math.floor(Number(player.persistentData.getDouble(PENDING_MONEY_KEY)) || 0)
+      player.persistentData.putDouble(PENDING_MONEY_KEY, cur + n)
+      try { player.tell(Text.gold('[강화] ' + S.goldText(n) + '원 환불이 보류됐습니다. 잠시 후 자동으로 입금됩니다.')) } catch (eT) {}
+      return true
+    } catch (e) {
+      console.error('[Forge] 돈 환불 큐 저장 실패 ' + n + ' (' + pkey(player) + '): ' + e)
+      return false
+    }
+  }
+
+  // 은행 환불 — 입금 델타 검증, 모자라면 큐로 (돈이 사라지지 않게)
+  function refundMoney(player, amount) {
+    var n = Math.floor(Number(amount) || 0)
+    if (n <= 0) return true
+    var got = depositBankAmount(player, n)
+    if (got >= n) return true
+    return queueMoney(player, n - got)
+  }
+
+  // 인벤토리 0~35 에 이 아이템(plain 스택)을 몇 개 더 넣을 수 있는지
+  function giveCapacity(player, id) {
+    var inv = invOf(player)
+    if (!inv) return 0
+    var cap = 0
+    for (var i = 0; i < 36; i++) {
+      var st = null
+      try { st = inv.getItem(i) } catch (e) { break }
+      if (isEmptyStack(st) || countOf(st) <= 0) { cap += 64; continue }
+      if (itemIdOf(st) !== id) continue
+      var comps = compsOf(st)
+      if (comps && comps !== '[]') continue
+      cap += Math.max(0, 64 - countOf(st))
+    }
+    return cap
+  }
+
+  // 아이템 지급 — 공간이 있을 때만 넣고, 나머지는 큐. 바닥에 버리지 않는다.
+  // 반환 true = 전부 지급됐거나 큐에 안전하게 보관됨.
   function giveId(player, id, n) {
     var left = Math.floor(Number(n) || 0)
     if (left <= 0) return true
-    var max = 64
-    while (left > 0) {
-      var chunk = Math.min(left, max)
-      var st = null
-      try { st = Item.of(id) } catch (e) { return false }
-      if (!st || isEmptyStack(st)) return false
-      try { st.setCount(chunk) } catch (e2) {}
-      var added = false
-      try { added = player.give(st) } catch (e3) { added = false }
-      if (!added) {
-        try { player.inventory.add(st); added = true } catch (e4) {}
+    var canNow = Math.min(left, giveCapacity(player, id))
+    if (canNow > 0) {
+      var beforeTotal = countId(player, id)
+      var chunkLeft = canNow
+      while (chunkLeft > 0) {
+        var chunk = Math.min(chunkLeft, 64)
+        var st = null
+        try { st = Item.of(id) } catch (e) { st = null }
+        if (!st || isEmptyStack(st)) break
+        try { st.setCount(chunk) } catch (e2) {}
+        var added = false
+        try { added = !!player.give(st) } catch (e3) { added = false }
+        if (!added) {
+          try { player.inventory.add(st); added = true } catch (e4) {}
+        }
+        if (!added) break
+        chunkLeft -= chunk
       }
-      if (!added) {
-        try { player.drop(st, false); added = true } catch (e5) {}
-      }
-      if (!added) return false
-      left -= chunk
+      var delivered = Math.max(0, Math.min(canNow, countId(player, id) - beforeTotal))
+      left -= delivered
     }
-    return true
+    if (left <= 0) return true
+    return queueGive(player, id, left)
+  }
+
+  // 보류 중인 환불(아이템·돈) 지급 시도 — 접속/주기 틱에서 호출
+  function deliverPending(player) {
+    if (!player) return
+    try {
+      var money = Math.floor(Number(player.persistentData.getDouble(PENDING_MONEY_KEY)) || 0)
+      if (money > 0) {
+        var got = depositBankAmount(player, money)
+        if (got > 0) player.persistentData.putDouble(PENDING_MONEY_KEY, money - got)
+      }
+    } catch (eM) {}
+    var list = pendingGiveList(player)
+    if (list.length === 0) return
+    var remain = []
+    var changed = false
+    for (var i = 0; i < list.length; i++) {
+      var cap = giveCapacity(player, list[i].id)
+      var giveNow = Math.min(cap, list[i].n)
+      if (giveNow > 0) {
+        var beforeTotal = countId(player, list[i].id)
+        var chunkLeft = giveNow
+        while (chunkLeft > 0) {
+          var chunk = Math.min(chunkLeft, 64)
+          var st = null
+          try { st = Item.of(list[i].id) } catch (e) { st = null }
+          if (!st || isEmptyStack(st)) break
+          try { st.setCount(chunk) } catch (e2) {}
+          try { player.give(st) } catch (e3) {
+            try { player.inventory.add(st) } catch (e4) {}
+          }
+          chunkLeft -= chunk
+        }
+        var delivered = Math.max(0, Math.min(giveNow, countId(player, list[i].id) - beforeTotal))
+        if (delivered > 0) changed = true
+        list[i].n -= delivered
+      }
+      if (list[i].n > 0) remain.push(list[i])
+    }
+    if (changed) {
+      savePendingGive(player, remain)
+      syncInv(player)
+    }
   }
 
   // ── 재료 계획: 커스텀 재료 우선, 모자라면 바닐라 대체 재료 ──────
@@ -1013,22 +1318,31 @@
       ok: subNeed <= subHave,
       stone: use,
       stoneSub: subNeed,
-      short: Math.max(0, rest - Math.floor(subHave / F.SUB_STONE_N))
+      short: Math.max(0, rest - Math.floor(subHave / F.SUB_STONE_N)),
+      _paid: false,
+      _refunded: false
     }
   }
 
   function payStones(player, plan) {
-    if (plan.stone > 0 && !takeId(player, F.ITEM_STONE, plan.stone)) return false
+    if (!plan || plan._paid) return !!plan && plan._paid
+    if (plan.stone > 0 && !takeId(player, F.ITEM_STONE, plan.stone)) { plan._refunded = true; return false }
     if (plan.stoneSub > 0 && !takeId(player, F.SUB_STONE_ID, plan.stoneSub)) {
       if (plan.stone > 0) giveId(player, F.ITEM_STONE, plan.stone)
+      plan._refunded = true
       return false
     }
+    plan._paid = true
     return true
   }
 
   function refundStones(player, plan) {
-    if (plan.stone > 0) giveId(player, F.ITEM_STONE, plan.stone)
-    if (plan.stoneSub > 0) giveId(player, F.SUB_STONE_ID, plan.stoneSub)
+    if (!plan || !plan._paid || plan._refunded) return true
+    plan._refunded = true
+    var ok = true
+    if (plan.stone > 0 && !giveId(player, F.ITEM_STONE, plan.stone)) ok = false
+    if (plan.stoneSub > 0 && !giveId(player, F.SUB_STONE_ID, plan.stoneSub)) ok = false
+    return ok
   }
 
   function planCrystals(player, need) {
@@ -1041,22 +1355,31 @@
       ok: subNeed <= subHave,
       crystal: use,
       crystalSub: subNeed,
-      short: Math.max(0, rest - Math.floor(subHave / F.SUB_CRYSTAL_N))
+      short: Math.max(0, rest - Math.floor(subHave / F.SUB_CRYSTAL_N)),
+      _paid: false,
+      _refunded: false
     }
   }
 
   function payCrystals(player, plan) {
-    if (plan.crystal > 0 && !takeId(player, F.ITEM_CRYSTAL, plan.crystal)) return false
+    if (!plan || plan._paid) return !!plan && plan._paid
+    if (plan.crystal > 0 && !takeId(player, F.ITEM_CRYSTAL, plan.crystal)) { plan._refunded = true; return false }
     if (plan.crystalSub > 0 && !takeId(player, F.SUB_CRYSTAL_ID, plan.crystalSub)) {
       if (plan.crystal > 0) giveId(player, F.ITEM_CRYSTAL, plan.crystal)
+      plan._refunded = true
       return false
     }
+    plan._paid = true
     return true
   }
 
   function refundCrystals(player, plan) {
-    if (plan.crystal > 0) giveId(player, F.ITEM_CRYSTAL, plan.crystal)
-    if (plan.crystalSub > 0) giveId(player, F.SUB_CRYSTAL_ID, plan.crystalSub)
+    if (!plan || !plan._paid || plan._refunded) return true
+    plan._refunded = true
+    var ok = true
+    if (plan.crystal > 0 && !giveId(player, F.ITEM_CRYSTAL, plan.crystal)) ok = false
+    if (plan.crystalSub > 0 && !giveId(player, F.SUB_CRYSTAL_ID, plan.crystalSub)) ok = false
+    return ok
   }
 
   function stoneShortText(plan) {
@@ -1074,10 +1397,29 @@
   // ══════════════════════════════════════════════════════════════
   var lastBlock = {}
 
+  // 표시용 이름 (공지·로그)
   function pkey(player) {
     try { return String(player.name.getString()) } catch (e) {}
     try { return String(player.username) } catch (e2) {}
     return 'player'
+  }
+
+  // 내부 상태(세션·캐시·토큰·쿨다운) 키 — 이름 변경/동명이인 충돌 방지용 UUID
+  function uid(player) {
+    if (!player) return 'none'
+    try {
+      var u = player.uuid
+      if (u) return String(u)
+    } catch (e) {}
+    try {
+      if (typeof player.getUUID === 'function') return String(player.getUUID())
+    } catch (e2) {}
+    return 'name:' + pkey(player)
+  }
+
+  function nowMs() {
+    try { return Date.now() } catch (e) {}
+    return 0
   }
 
   // ── OP 관리자 무료 — 세션 전용 (강화/각인 따로) ─────────────────
@@ -1095,9 +1437,29 @@
   //     (접속 시 옛 값을 지워서 구버전 파일이 섞여도 되살아나지 않게 합니다)
   //   · 클라이언트 패킷 값은 신뢰하지 않습니다. 무료 판정은 서버 세션 +
   //     권한(>=2)을 둘 다 확인할 때만 참입니다.
+  // 세션 값은 만료 시각(ms). TTL 이 지나면 무료가 자동으로 풀린다.
+  var ADMIN_SESSION_TTL_MS = 10 * 60 * 1000
   var ADMIN_SESSION = {}
   var ENGRAVE_ADMIN_SESSION = {}
   var APPRAISE_ADMIN_SESSION = {}
+
+  function sessionAlive(map, player) {
+    if (!player) return false
+    var exp = Number(map[uid(player)] || 0)
+    if (!(exp > nowMs())) {
+      if (exp) delete map[uid(player)]
+      return false
+    }
+    return true
+  }
+
+  function sessionStart(map, player) {
+    if (player) map[uid(player)] = nowMs() + ADMIN_SESSION_TTL_MS
+  }
+
+  function sessionTouch(map, player) {
+    if (sessionAlive(map, player)) map[uid(player)] = nowMs() + ADMIN_SESSION_TTL_MS
+  }
   // 강화 창 번호 — 관리자 창을 열 때마다 1씩 오르고, 일반 창(/강화·모루)은 0 입니다.
   //   무료 판정은 '세션 + 권한' 만이 아니라 '지금 열려 있는 창 번호'까지 맞아야 참입니다.
   //   (2026-12-15 형락님: "각인은 이제 관리자 무료 풀렸는데 강화는 아직도 걸려있어")
@@ -1130,7 +1492,7 @@
   // 이 플레이어의 관리자 강화 창 번호 (없으면 0)
   function adminWinOf(player) {
     if (!player) return 0
-    return Number(ADMIN_WIN[pkey(player)] || 0)
+    return Number(ADMIN_WIN[uid(player)] || 0)
   }
 
   // 지금 이 플레이어의 강화가 무료인지 (관리자 창 번호 + 세션 + OP 권한, 전부 필요)
@@ -1139,7 +1501,7 @@
   //    "세션이 남아 있어서 OP 강화가 무료" 가 되는 사고는 막힙니다.)
   function freeOf(player, win) {
     if (!player) return false
-    if (ADMIN_SESSION[pkey(player)] !== true) return false
+    if (!sessionAlive(ADMIN_SESSION, player)) return false
     if (!isOp(player)) return false
     var w = adminWinOf(player)
     if (w <= 0) return false
@@ -1151,43 +1513,41 @@
 
   function clearAdminSession(player) {
     if (!player) return
-    delete ADMIN_SESSION[pkey(player)]
-    ADMIN_WIN[pkey(player)] = 0
+    delete ADMIN_SESSION[uid(player)]
+    ADMIN_WIN[uid(player)] = 0
   }
 
   // 지금 이 플레이어의 각인이 무료인지 (각인 관리자 세션 + OP 권한, 둘 다 필요)
   function engraveFreeOf(player) {
     if (!player) return false
-    if (ENGRAVE_ADMIN_SESSION[pkey(player)] !== true) return false
+    if (!sessionAlive(ENGRAVE_ADMIN_SESSION, player)) return false
     return isOp(player)
   }
 
   // 각인 관리자 세션 시작 — Engrave_Server 의 /각인 관리 에서만 호출
   function setEngraveAdminSession(player) {
-    if (!player) return
-    ENGRAVE_ADMIN_SESSION[pkey(player)] = true
+    sessionStart(ENGRAVE_ADMIN_SESSION, player)
   }
 
   function clearEngraveAdminSession(player) {
     if (!player) return
-    delete ENGRAVE_ADMIN_SESSION[pkey(player)]
+    delete ENGRAVE_ADMIN_SESSION[uid(player)]
   }
 
   // 지금 이 플레이어의 감정이 무료인지 (/감정 관리 세션 + OP 권한, 둘 다 필요)
   function appraiseFreeOf(player) {
     if (!player) return false
-    if (APPRAISE_ADMIN_SESSION[pkey(player)] !== true) return false
+    if (!sessionAlive(APPRAISE_ADMIN_SESSION, player)) return false
     return isOp(player)
   }
 
   function setAppraiseAdminSession(player) {
-    if (!player) return
-    APPRAISE_ADMIN_SESSION[pkey(player)] = true
+    sessionStart(APPRAISE_ADMIN_SESSION, player)
   }
 
   function clearAppraiseAdminSession(player) {
     if (!player) return
-    delete APPRAISE_ADMIN_SESSION[pkey(player)]
+    delete APPRAISE_ADMIN_SESSION[uid(player)]
   }
 
   function clearAllAdminSessions(player) {
@@ -1210,15 +1570,18 @@
     return null
   }
 
+  // 점검 상태 fail-close — 서버/저장소를 못 읽으면 '점검 중'으로 본다
+  // (비OP 차단, OP는 기존대로 이용 가능). 읽지 못했다고 잠금이 풀리면 안 된다.
   function maintenanceOn(server, key) {
-    if (!server) return false
-    try { return Boolean(server.persistentData.getBoolean(key)) } catch (e) { return false }
+    if (!server) return true
+    try { return Boolean(server.persistentData.getBoolean(key)) } catch (e) { return true }
   }
 
   function setMaintenance(server, key, on) {
-    if (!server) return false
+    if (!server) return true
     try { server.persistentData.putBoolean(key, Boolean(on)) } catch (e) { return maintenanceOn(server, key) }
-    return Boolean(on)
+    // 쓴 값을 되읽어 확인 — 저장 실패 시 실제 상태(fail-close 포함)를 돌려준다
+    return maintenanceOn(server, key)
   }
 
   // 점검 중이고 비OP면 채팅 안내 후 true (호출측은 즉시 return). OP는 점검 중에도 이용 가능.
@@ -1256,7 +1619,7 @@
     var players = onlinePlayers(server)
     for (var i = 0; i < players.length; i++) {
       var q = players[i]
-      if (!q || (actor && pkey(q) === pkey(actor))) continue
+      if (!q || (actor && uid(q) === uid(actor))) continue
       try {
         q.tell(Text.gold(on
           ? ('[' + label + '] 점검을 시작합니다. ' + label + ' 창이 닫힙니다.')
@@ -1272,9 +1635,10 @@
   //   창을 열 때마다 창 번호를 하나 올린다 (그 번호가 무료 판정의 열쇠).
   function openAdminForge(player, msg) {
     if (!player) return
-    ADMIN_SESSION[pkey(player)] = true
-    ADMIN_WIN[pkey(player)] = adminWinOf(player) + 1
-    lastBlock[pkey(player)] = null
+    sessionStart(ADMIN_SESSION, player)
+    ADMIN_WIN[uid(player)] = adminWinOf(player) + 1
+    lastBlock[uid(player)] = null
+    OPEN_CTX[uid(player)] = { mode: 'admin', at: nowMs() }
     sendForge(player, msg || '관리자 무료 강화 창입니다 — 이 창에서만 재료·골드 없이 강화합니다. (각인 무료는 /각인 관리 창에서만)')
   }
 
@@ -1321,7 +1685,7 @@
     var list = listEquipment(player)
     var xp = 0
     try { xp = Number(player.experienceLevel) } catch (e) {}
-    var lb = lastBlock[pkey(player)] || null
+    var lb = lastBlock[uid(player)] || null
     var gi = goldInfo(player)
     var data = {
       mode: 'anvil',
@@ -1351,6 +1715,89 @@
     player.sendData('forge:open_anvil', data)
   }
 
+  // ── 창 컨텍스트 / 위치 검증 / 패킷 속도 제한 ───────────────────
+  // 일반 강화·수리·잠금은 모루 근처에서만. 관리자 창(/강화 관리)과
+  // OP 명령(/강화)으로 연 창은 예외. 패킷만 직접 보내는 원격 강화를 막는다.
+  var OPEN_CTX = {}
+  var ANVIL_RANGE = 7
+  var RATE = {}
+
+  function dimOf(player) {
+    try {
+      var lv = player.level
+      if (lv && lv.dimension) return String(lv.dimension.location())
+    } catch (e) {}
+    try { return String(player.level.dimension) } catch (e2) {}
+    return ''
+  }
+
+  function posOf(player) {
+    var out = null
+    try { out = { x: Number(player.x), y: Number(player.y), z: Number(player.z) } } catch (e) { out = null }
+    if (!out || isNaN(out.x) || isNaN(out.y) || isNaN(out.z)) {
+      try {
+        var p = player.position()
+        out = { x: Number(p.x()), y: Number(p.y()), z: Number(p.z()) }
+      } catch (e2) { out = null }
+    }
+    if (!out || isNaN(out.x) || isNaN(out.y) || isNaN(out.z)) return null
+    return out
+  }
+
+  function blockIdAtPos(player, x, y, z) {
+    try {
+      var lv = player.level
+      if (!lv) return ''
+      if (typeof lv.kjs$getBlock === 'function' && McBlockPos) {
+        var lb = lv.kjs$getBlock(new McBlockPos(x, y, z))
+        if (lb) {
+          try { var a = String(lb.kjs$getId()); if (a && a.indexOf(':') > 0) return a } catch (e1) {}
+          try { var b = String(lb.id); if (b && b.indexOf(':') > 0) return b } catch (e2) {}
+        }
+      }
+      if (McBlockPos && typeof lv.getBlockState === 'function') {
+        var st = lv.getBlockState(new McBlockPos(x, y, z))
+        var id = String(st.getBlock().kjs$getKey().location())
+        if (id && id.indexOf(':') > 0) return id
+      }
+    } catch (e) {}
+    return ''
+  }
+
+  // 지금 이 플레이어가 강화 행위를 해도 되는 위치인지 (관리자 무료는 예외)
+  function nearAnvil(player, adminFree) {
+    if (!player) return false
+    if (adminFree) return true
+    var ctx = OPEN_CTX[uid(player)]
+    if (!ctx) return false
+    if (ctx.mode === 'admin') return freeOf(player)
+    if (ctx.mode === 'command') return isOp(player)
+    if (ctx.mode !== 'anvil') return false
+    if (ctx.dim && dimOf(player) && ctx.dim !== dimOf(player)) return false
+    var p = posOf(player)
+    if (!p) return false
+    var dx = p.x - (ctx.x + 0.5)
+    var dy = p.y - (ctx.y + 0.5)
+    var dz = p.z - (ctx.z + 0.5)
+    if (dx * dx + dy * dy + dz * dz > ANVIL_RANGE * ANVIL_RANGE) return false
+    var id = blockIdAtPos(player, ctx.x, ctx.y, ctx.z)
+    if (id && ANVILS.indexOf(id) < 0) return false
+    return true
+  }
+
+  // 패킷 쿨다운/속도 제한 — 채널별 최소 간격(ms)
+  function packetGate(player, channel, minMs) {
+    if (!player) return false
+    var key = uid(player)
+    var rec = RATE[key]
+    if (!rec) { rec = {}; RATE[key] = rec }
+    var now = nowMs()
+    var last = Number(rec[channel] || 0)
+    if (now - last < minMs) return false
+    rec[channel] = now
+    return true
+  }
+
   function rememberBlock(player, block, mode) {
     var rec = { mode: mode, x: 0, y: 0, z: 0 }
     try {
@@ -1365,17 +1812,20 @@
         rec.z = Math.floor(Number(block.z))
       } catch (e2) { return }
     }
-    lastBlock[pkey(player)] = rec
+    lastBlock[uid(player)] = rec
+    if (mode === 'anvil') {
+      OPEN_CTX[uid(player)] = { mode: 'anvil', x: rec.x, y: rec.y, z: rec.z, dim: dimOf(player), at: nowMs() }
+    }
   }
 
   function lastBlockOf(player) {
     if (!player) return null
-    return lastBlock[pkey(player)] || null
+    return lastBlock[uid(player)] || null
   }
 
   function clearLastBlock(player) {
     if (!player) return
-    lastBlock[pkey(player)] = null
+    lastBlock[uid(player)] = null
   }
 
   // ══════════════════════════════════════════════════════════════
@@ -1396,6 +1846,7 @@
   }
 
   function commitState(player, key, stack, enh, lock, grade, slots) {
+    if (!stack || countOf(stack) !== 1) return false
     var prev = stateOf(stack)
     var written = writeForge(stack, enh, lock, grade, slots)
     if (!written) {
@@ -1416,119 +1867,316 @@
     return true
   }
 
-  function runEnhance(player, key, useProtect, useLuck, useDown, expectId, minigameBonus, win) {
+  // ── 단조 미니게임 서버 토큰 ────────────────────────────────────
+  // 클라가 보낸 bonus 는 신뢰하지 않는다. 서버가 토큰+라운드 일정(위치/창)을
+  // 발급하고, 라운드별 hit 보고를 순서·타이밍으로 검증해 센 hit 수만 보너스다.
+  // 토큰은 1회용·만료·해당 강화 시도(장비/단계/촉매/창)에 묶인다.
+  var MG_TOKEN = {}
+  var MG_CONFIRM = {}
+  var MG_TOKEN_TTL_MS = 90 * 1000
+  var MG_CONFIRM_TTL_MS = 20 * 1000
+  var MG_CONFIRM_MIN_MS = 600
+  var MG_SEQ = 0
+  var MG_SPOT_POOL = [
+    { fx: 0.16, fy: 0.76 }, { fx: 0.84, fy: 0.76 },
+    { fx: 0.18, fy: 0.42 }, { fx: 0.82, fy: 0.42 },
+    { fx: 0.24, fy: 0.22 }, { fx: 0.76, fy: 0.22 },
+    { fx: 0.12, fy: 0.58 }, { fx: 0.88, fy: 0.58 }
+  ]
+
+  function mgNewTokenId() {
+    MG_SEQ++
+    var a = Math.floor(Math.random() * 0xffffffff)
+    var b = Math.floor(Math.random() * 0xffffffff)
+    return 'mg' + MG_SEQ.toString(36) + '.' + a.toString(36) + '.' + b.toString(36) + '.' + nowMs().toString(36)
+  }
+
+  function mgDeny(player, msg) {
+    try { player.sendData('forge:mg_denied', { msg: String(msg || '') }) } catch (e) {}
+  }
+
+  // 강화 시도 공통 검증 (mg_begin 과 enhance 가 같은 문을 쓴다)
+  // 반환: { stack, state, adminFree, protect, down, luck } 또는 { error: '문구' }
+  function validateEnhance(player, key, useProtect, useLuck, useDown, expectId, win) {
     var stack = stackAt(player, key)
-    if (!stack) { sendForge(player, '장비를 찾지 못했습니다. 인벤토리를 확인해 주세요.'); return }
-    if (!itemMatches(player, key, expectId)) { sendForge(player, '장비가 다른 칸으로 옮겨졌습니다. 다시 선택해 주세요.'); return }
+    if (!stack) return { error: '장비를 찾지 못했습니다. 인벤토리를 확인해 주세요.' }
+    if (!itemMatches(player, key, expectId)) return { error: '장비가 다른 칸으로 옮겨졌습니다. 다시 선택해 주세요.' }
+    if (countOf(stack) !== 1) return { error: '겹쳐 있는 아이템은 강화할 수 없습니다. 1개만 분리해 주세요.' }
     var state = stateOf(stack)
-    if (state.lock) { sendForge(player, '잠긴 장비입니다. [잠금] 탭에서 먼저 풀어 주세요.'); return }
-    if (state.enh >= F.MAX_ENH) { sendForge(player, '이미 +' + F.MAX_ENH + ' 최고 단계입니다.'); return }
-    var cat = S.categoryOf(state.itemId)
-    if (!cat) { sendForge(player, '강화할 수 없는 아이템입니다.'); return }
-
+    if (state.lock) return { error: '잠긴 장비입니다. [잠금] 탭에서 먼저 풀어 주세요.' }
+    if (state.enh >= F.MAX_ENH) return { error: '이미 +' + F.MAX_ENH + ' 최고 단계입니다.' }
+    if (!S.categoryOf(state.itemId)) return { error: '강화할 수 없는 아이템입니다.' }
     var adminFree = freeOf(player, win)
-    var lv = state.enh
-    var cost = S.costOf(lv)
-    // 단조 미니게임 보너스 — 패킷으로 온 값은 여기서도 0~5 정수로 다시 자른다
-    var bonus = S.mgClampBonus ? S.mgClampBonus(minigameBonus) : 0
-    // 하락이 안 생기는 구간(+0~+4)에서는 하락 방지권이 아무 일도 하지 않으므로 쓰지 않는다
-    var downGuard = !!useDown && S.canDown(lv)
-    var wantProtect = !!useProtect
-    var wantLuck = !!useLuck
-
-    // ── 재료·골드 검사 (관리자 세션이면 전부 건너뜀 — freeOf 가 세션+권한 확인) ──
-    var goldPlan = null
-    var stonePlan = null
+    if (!nearAnvil(player, adminFree)) {
+      return { error: '모루 근처에서만 강화할 수 있습니다. 모루를 우클릭해 다시 열어 주세요.' }
+    }
+    // 촉매 게이트 단일 기준 (공유 effectiveCatalysts) — 파괴 0 구간 방지석,
+    // 하락 0 구간 하락방지권, 성공률 못 올리는 구간 보석은 적용/소비하지 않는다
+    var eff = S.effectiveCatalysts
+      ? S.effectiveCatalysts(state.enh, useProtect, useLuck, useDown)
+      : { protect: !!useProtect && S.destroyRate(state.enh) > 0, luck: !!useLuck, downGuard: !!useDown && S.canDown(state.enh) }
+    var protect = eff.protect
+    var down = eff.downGuard
+    var luck = eff.luck
     if (!adminFree) {
-      if (wantProtect && countId(player, F.ITEM_PROTECT) < 1) {
-        sendForge(player, '파괴 방지석이 없습니다 — 보유 0개. 끄고 다시 시도해 주세요.')
-        return
-      }
-      if (downGuard && countId(player, F.ITEM_DOWN) < 1) {
-        sendForge(player, '하락 방지권이 없습니다 — 보유 0개. 끄고 다시 시도해 주세요.')
-        return
-      }
-      if (wantLuck && countId(player, F.ITEM_LUCK) < 1) {
-        sendForge(player, '성공률 보석이 없습니다 — 보유 0개. 끄고 다시 시도해 주세요.')
-        return
-      }
+      if (protect && countId(player, F.ITEM_PROTECT) < 1) return { error: '파괴 방지석이 없습니다 — 보유 0개. 끄고 다시 시도해 주세요.' }
+      if (down && countId(player, F.ITEM_DOWN) < 1) return { error: '하락 방지권이 없습니다 — 보유 0개. 끄고 다시 시도해 주세요.' }
+      if (luck && countId(player, F.ITEM_LUCK) < 1) return { error: '성공률 보석이 없습니다 — 보유 0개. 끄고 다시 시도해 주세요.' }
+      var cost = S.costOf(state.enh)
       var gi = goldInfo(player)
-      goldPlan = planGold(player, cost.gold)
-      if (!goldPlan.ok) {
-        sendForge(player, '금액이 부족합니다 — 필요 ' + S.goldText(cost.gold) + '원 / 보유 ' + S.goldText(gi.total) + '원')
-        return
+      if (!planGold(player, cost.gold).ok) {
+        return { error: '금액이 부족합니다 — 필요 ' + S.goldText(cost.gold) + '원 / 보유 ' + S.goldText(gi.total) + '원' }
       }
-      stonePlan = planStones(player, cost.stones)
+      var stonePlan = planStones(player, cost.stones)
       if (!stonePlan.ok) {
         var haveStone = countId(player, F.ITEM_STONE) + Math.floor(countId(player, F.SUB_STONE_ID) / F.SUB_STONE_N)
         var lackTxt = stoneShortText(stonePlan)
-        sendForge(player, '재료가 부족합니다 — 필요 강화석 ' + cost.stones + '개 / 보유 ' + haveStone + '개' +
-          (lackTxt ? (' (모자란 ' + lackTxt + ')') : ''))
-        return
-      }
-      if (!payGold(player, goldPlan)) { sendForge(player, '금액을 차감하지 못했습니다. (은행/금 주괴 확인)'); return }
-      if (!payStones(player, stonePlan)) {
-        refundGold(player, goldPlan)
-        sendForge(player, '강화석을 꺼내지 못했습니다.')
-        return
+        return { error: '재료가 부족합니다 — 필요 강화석 ' + cost.stones + '개 / 보유 ' + haveStone + '개' + (lackTxt ? (' (모자란 ' + lackTxt + ')') : '') }
       }
     }
+    return { stack: stack, state: state, adminFree: adminFree, protect: protect, down: down, luck: luck }
+  }
 
-    // ── 촉매 (관리자 세션은 보유 수량 없이 켠 대로 적용·소모 없음) ──
-    var usedProtect = false
-    var usedLuck = false
-    var usedDown = false
-    if (wantProtect) usedProtect = adminFree ? true : takeId(player, F.ITEM_PROTECT, 1)
-    if (downGuard) usedDown = adminFree ? true : takeId(player, F.ITEM_DOWN, 1)
-    if (wantLuck) usedLuck = adminFree ? true : takeId(player, F.ITEM_LUCK, 1)
-    syncInv(player)
+  function mgParamsKey(key, itemId, enh, protect, down, luck, win) {
+    return [key, itemId, enh, protect ? 1 : 0, down ? 1 : 0, luck ? 1 : 0, Number(win) || 0].join('|')
+  }
 
-    var res = S.enhanceRoll(lv, rnd100(), usedProtect, usedLuck, usedDown, bonus)
-    var okWrite = true
-    if (res.outcome === 'success' || res.outcome === 'down') {
-      okWrite = commitState(player, key, stack, res.level, state.lock, state.grade, state.slots)
-    } else if (res.outcome === 'destroy') {
-      okWrite = destroyItem(player, key)
-    }
-    syncInv(player)
-    if (!okWrite) {
-      if (!adminFree) {
-        refundGold(player, goldPlan)
-        refundStones(player, stonePlan)
-        if (usedProtect) giveId(player, F.ITEM_PROTECT, 1)
-        if (usedDown) giveId(player, F.ITEM_DOWN, 1)
-        if (usedLuck) giveId(player, F.ITEM_LUCK, 1)
+  // 단조 시작 요청 — 파괴 위험이면 서버 확인(더블클릭 방지)을 먼저 거친다
+  function runMgBegin(player, key, useProtect, useLuck, useDown, expectId, win, confirm) {
+    var v = validateEnhance(player, key, useProtect, useLuck, useDown, expectId, win)
+    if (v.error) { mgDeny(player, v.error); return }
+    var state = v.state
+    var destroy = S.odds(state.enh, v.protect, v.luck, v.down).destroy
+    var params = mgParamsKey(key, state.itemId, state.enh, v.protect, v.down, v.luck, win)
+    if (destroy > 0 && !v.protect) {
+      var rec = MG_CONFIRM[uid(player)]
+      var now = nowMs()
+      var confirmed = !!confirm && rec && rec.params === params &&
+        (now - rec.at) >= MG_CONFIRM_MIN_MS && (now - rec.at) <= MG_CONFIRM_TTL_MS
+      if (!confirmed) {
+        // 같은 시도의 확인 기록은 처음 시각을 유지한다 (빠른 재클릭이 타이머를
+        // 계속 리셋해 영원히 확인이 안 되는 것을 방지)
+        if (!rec || rec.params !== params || (now - rec.at) > MG_CONFIRM_TTL_MS) {
+          MG_CONFIRM[uid(player)] = { params: params, at: now }
+        }
+        try {
+          player.sendData('forge:confirm_required', {
+            msg: '파괴 ' + destroy + '% — 한 번 더 누르면 강화합니다.',
+            destroy: destroy
+          })
+        } catch (e) {}
+        return
       }
-      sendForge(player, '결과를 저장하지 못했습니다.' + (adminFree ? '' : ' (재료는 돌려드렸습니다)'))
+      delete MG_CONFIRM[uid(player)]
+    }
+    var rounds = F.MG_ROUNDS || 5
+    var schedule = []
+    var pool = MG_SPOT_POOL.slice()
+    for (var i = 0; i < rounds; i++) {
+      var idx = Math.floor(Math.random() * pool.length)
+      var spot = pool.splice(idx, 1)[0]
+      schedule.push({
+        fx: spot.fx, fy: spot.fy,
+        window: 550 + Math.floor(Math.random() * 501)
+      })
+    }
+    var token = {
+      id: mgNewTokenId(),
+      key: key,
+      itemId: state.itemId,
+      enh: state.enh,
+      protect: v.protect,
+      down: v.down,
+      luck: v.luck,
+      win: Number(win) || 0,
+      adminFree: v.adminFree,
+      schedule: schedule,
+      hits: 0,
+      reports: 0,
+      beginAt: nowMs(),
+      lastReportAt: nowMs(),
+      expiresAt: nowMs() + MG_TOKEN_TTL_MS
+    }
+    MG_TOKEN[uid(player)] = token
+    var schedText = []
+    for (var j = 0; j < schedule.length; j++) {
+      schedText.push(schedule[j].fx + ',' + schedule[j].fy + ',' + schedule[j].window)
+    }
+    try {
+      player.sendData('forge:mg_token', {
+        token: token.id,
+        schedule: schedText.join(';'),
+        rounds: rounds
+      })
+    } catch (e2) { mgDeny(player, '단조를 시작하지 못했습니다. 다시 시도해 주세요.') }
+  }
+
+  // 라운드 판정 보고 — 순서·경과 시간·도착 간격을 서버가 검증해 hit 만 센다
+  function runMgHit(player, tokenId, round, hit, elapsed) {
+    var token = MG_TOKEN[uid(player)]
+    if (!token || token.id !== String(tokenId || '')) return
+    var now = nowMs()
+    if (now > token.expiresAt) { delete MG_TOKEN[uid(player)]; return }
+    var r = Math.floor(Number(round))
+    if (isNaN(r) || r !== token.reports || r >= token.schedule.length) return
+    var sched = token.schedule[r]
+    var el = Number(elapsed)
+    var interval = now - token.lastReportAt
+    var minInterval = r === 0 ? 500 : 420
+    // 판정 구간(링이 존 안에 있는 시간) 대략 window*0.55 ~ window*0.77, 지연 여유 포함
+    var inZone = !isNaN(el) && el >= sched.window * 0.48 && el <= sched.window * 0.85
+    if (hit && inZone && interval >= minInterval) token.hits++
+    token.reports++
+    token.lastReportAt = now
+  }
+
+  function runEnhance(player, key, useProtect, useLuck, useDown, expectId, win, tokenId) {
+    // 토큰은 검증 결과와 무관하게 1회용 — 먼저 꺼내서 지운다
+    var token = MG_TOKEN[uid(player)]
+    delete MG_TOKEN[uid(player)]
+    if (!token || token.id !== String(tokenId || '') || nowMs() > token.expiresAt) {
+      sendForge(player, '단조 세션이 만료됐습니다. 재료를 쓰지 않았으니 다시 시도해 주세요.')
       return
     }
-
-    refreshPlayer(player)
-    var extras = []
-    if (usedProtect) extras.push('방지석')
-    if (usedDown) extras.push('하락방지권')
-    if (usedLuck) extras.push('보석')
-    if (bonus > 0) extras.push('단조 +' + bonus + '%p')
-    var tail = extras.length > 0 ? ('  (' + extras.join('·') + ' 사용)') : ''
-    var msg = ''
-    if (res.outcome === 'success') {
-      msg = '강화 성공!  +' + lv + ' → +' + res.level + tail
-      if (res.level >= F.MAX_ENH) msg += '  ★ 최고 단계 달성!'
-    } else if (res.outcome === 'down') {
-      msg = '강화 실패...  +' + lv + ' → +' + res.level + '  (단계 하락)' + tail
-    } else if (res.outcome === 'destroy') {
-      msg = '장비가 파괴되었습니다...  +' + lv + ' ' + itemNameOf(state.itemId)
-      msg += '  (파괴 방지석을 켜면 막을 수 있습니다)'
-    } else {
-      msg = '강화 실패...  +' + lv + ' 유지' + tail
+    if (token.key !== key || token.itemId !== String(expectId || '')) {
+      sendForge(player, '단조 대상 장비가 바뀌었습니다. 재료를 쓰지 않았으니 다시 시도해 주세요.')
+      return
     }
-    if (adminFree) msg += '  [관리자 무료]'
-    sendForge(player, msg, { outcome: res.outcome, from: lv, to: res.level })
-    // 서버 전체 채팅 공지 — 파괴는 항상, 성공은 목표 6강(+5 → +6) 이상만
-    if (res.outcome === 'destroy') {
-      safe('announce_destroy', function () { announceDestroy(player, lv, state.itemId, state.grade) })
-    } else if (res.outcome === 'success' && res.level >= SUCCESS_ANNOUNCE_MIN) {
-      safe('announce_success', function () { announceSuccess(player, lv, res.level, state.itemId, state.grade) })
+    // 촉매/창은 토큰에 묶인 값을 쓴다 (패킷 값으로 바꿔치기 불가)
+    var v = validateEnhance(player, key, token.protect, token.luck, token.down, expectId, token.win)
+    if (v.error) { sendForge(player, v.error); return }
+    if (v.state.enh !== token.enh) {
+      sendForge(player, '장비 단계가 바뀌었습니다. 재료를 쓰지 않았으니 다시 시도해 주세요.')
+      return
+    }
+    var stack = v.stack
+    var state = v.state
+    var adminFree = v.adminFree
+    var lv = state.enh
+    var cost = S.costOf(lv)
+    // 보너스 = 서버가 센 hit 수 (클라 bonus 필드는 읽지 않는다).
+    // 너무 빨리 끝난 세션은 hit 를 인정하지 않는다.
+    var bonus = 0
+    if (nowMs() - token.beginAt >= 2200) bonus = S.mgClampBonus(token.hits)
+
+    // ── 과금 저널 — 예외가 나면 여기 기록된 것만 정확히 환불한다 ──
+    var journal = {
+      goldPlan: null, stonePlan: null,
+      protect: false, down: false, luck: false,
+      refunded: false
+    }
+    function refundJournal() {
+      if (journal.refunded || adminFree) return
+      journal.refunded = true
+      if (journal.protect) giveId(player, F.ITEM_PROTECT, 1)
+      if (journal.down) giveId(player, F.ITEM_DOWN, 1)
+      if (journal.luck) giveId(player, F.ITEM_LUCK, 1)
+      if (journal.stonePlan) refundStones(player, journal.stonePlan)
+      if (journal.goldPlan) refundGold(player, journal.goldPlan)
+      syncInv(player)
+    }
+
+    try {
+      if (!adminFree) {
+        journal.goldPlan = planGold(player, cost.gold)
+        if (!payGold(player, journal.goldPlan)) {
+          journal.goldPlan = null
+          sendForge(player, '금액을 차감하지 못했습니다. (은행/금 주괴 확인)')
+          return
+        }
+        journal.stonePlan = planStones(player, cost.stones)
+        if (!payStones(player, journal.stonePlan)) {
+          journal.stonePlan = null
+          refundJournal()
+          sendForge(player, '강화석을 꺼내지 못했습니다. (낸 것은 돌려드렸습니다)')
+          return
+        }
+      }
+
+      // ── 촉매 — 하나라도 차감 실패하면 롤을 중단하고 전부 환불 ──
+      var usedProtect = false
+      var usedLuck = false
+      var usedDown = false
+      if (!adminFree) {
+        if (v.protect) {
+          if (!takeId(player, F.ITEM_PROTECT, 1)) {
+            refundJournal()
+            sendForge(player, '파괴 방지석을 꺼내지 못했습니다. (낸 것은 돌려드렸습니다)')
+            return
+          }
+          journal.protect = true
+          usedProtect = true
+        }
+        if (v.down) {
+          if (!takeId(player, F.ITEM_DOWN, 1)) {
+            refundJournal()
+            sendForge(player, '하락 방지권을 꺼내지 못했습니다. (낸 것은 돌려드렸습니다)')
+            return
+          }
+          journal.down = true
+          usedDown = true
+        }
+        if (v.luck) {
+          if (!takeId(player, F.ITEM_LUCK, 1)) {
+            refundJournal()
+            sendForge(player, '성공률 보석을 꺼내지 못했습니다. (낸 것은 돌려드렸습니다)')
+            return
+          }
+          journal.luck = true
+          usedLuck = true
+        }
+      } else {
+        usedProtect = v.protect
+        usedDown = v.down
+        usedLuck = v.luck
+      }
+      syncInv(player)
+
+      var res = S.enhanceRoll(lv, rnd100(), usedProtect, usedLuck, usedDown, bonus)
+      var okWrite = true
+      if (res.outcome === 'success' || res.outcome === 'down') {
+        okWrite = commitState(player, key, stack, res.level, state.lock, state.grade, state.slots)
+      } else if (res.outcome === 'destroy') {
+        okWrite = destroyItem(player, key)
+      }
+      syncInv(player)
+      if (!okWrite) {
+        refundJournal()
+        sendForge(player, '결과를 저장하지 못했습니다.' + (adminFree ? '' : ' (재료는 돌려드렸습니다)'))
+        return
+      }
+      if (adminFree) sessionTouch(ADMIN_SESSION, player)
+
+      refreshPlayer(player)
+      var extras = []
+      if (usedProtect) extras.push('방지석')
+      if (usedDown) extras.push('하락방지권')
+      if (usedLuck) extras.push('보석')
+      if (bonus > 0) extras.push('단조 +' + bonus + '%p')
+      var tail = extras.length > 0 ? ('  (' + extras.join('·') + ' 사용)') : ''
+      var msg = ''
+      if (res.outcome === 'success') {
+        msg = '강화 성공!  +' + lv + ' → +' + res.level + tail
+        if (res.level >= F.MAX_ENH) msg += '  ★ 최고 단계 달성!'
+      } else if (res.outcome === 'down') {
+        msg = '강화 실패...  +' + lv + ' → +' + res.level + '  (단계 하락)' + tail
+      } else if (res.outcome === 'destroy') {
+        msg = '장비가 파괴되었습니다...  +' + lv + ' ' + itemNameOf(state.itemId)
+        msg += '  (파괴 방지석을 켜면 막을 수 있습니다)'
+      } else {
+        msg = '강화 실패...  +' + lv + ' 유지' + tail
+      }
+      if (adminFree) msg += '  [관리자 무료]'
+      sendForge(player, msg, { outcome: res.outcome, from: lv, to: res.level })
+      if (res.outcome === 'destroy') {
+        safe('announce_destroy', function () { announceDestroy(player, lv, state.itemId, state.grade) })
+      } else if (res.outcome === 'success' && res.level >= SUCCESS_ANNOUNCE_MIN) {
+        safe('announce_success', function () { announceSuccess(player, lv, res.level, state.itemId, state.grade) })
+      }
+    } catch (e) {
+      console.error('[Forge] enhance 예외 — 저널 환불: ' + e)
+      try { refundJournal() } catch (e2) { console.error('[Forge] 저널 환불 실패: ' + e2) }
+      try { sendForge(player, '강화 중 오류가 발생했습니다.' + (adminFree ? '' : ' (낸 것은 돌려드렸습니다)')) } catch (e3) {}
     }
   }
 
@@ -1780,10 +2428,15 @@
     return itemDamageOf(st) <= 0
   }
 
-  function runLock(player, key, wantLock, expectId) {
+  function runLock(player, key, wantLock, expectId, win) {
     var stack = stackAt(player, key)
     if (!stack) { sendForge(player, '장비를 찾지 못했습니다.'); return }
     if (!itemMatches(player, key, expectId)) { sendForge(player, '장비가 다른 칸으로 옮겨졌습니다.'); return }
+    if (countOf(stack) !== 1) { sendForge(player, '겹쳐 있는 아이템은 잠글 수 없습니다. 1개만 분리해 주세요.'); return }
+    if (!nearAnvil(player, freeOf(player, win))) {
+      sendForge(player, '모루 근처에서만 잠금을 바꿀 수 있습니다. 모루를 우클릭해 다시 열어 주세요.')
+      return
+    }
     var state = stateOf(stack)
     if (!commitState(player, key, stack, state.enh, !!wantLock, state.grade, state.slots)) {
       sendForge(player, '잠금 상태를 저장하지 못했습니다.')
@@ -1801,12 +2454,23 @@
     var stack = stackAt(player, key)
     if (!stack) { sendForge(player, '장비를 찾지 못했습니다. 인벤토리를 확인해 주세요.'); return }
     if (!itemMatches(player, key, expectId)) { sendForge(player, '장비가 다른 칸으로 옮겨졌습니다. 다시 선택해 주세요.'); return }
+    if (countOf(stack) !== 1) { sendForge(player, '겹쳐 있는 아이템은 수리할 수 없습니다. 1개만 분리해 주세요.'); return }
+    if (!nearAnvil(player, freeOf(player, win))) {
+      sendForge(player, '모루 근처에서만 수리할 수 있습니다. 모루를 우클릭해 다시 열어 주세요.')
+      return
+    }
     var maxDmg = itemMaxDamageOf(stack)
     if (maxDmg <= 0) { sendForge(player, '내구도가 없는 아이템은 수리할 수 없습니다.'); return }
     var dmgBefore = Math.min(maxDmg, itemDamageOf(stack))
     var state = stateOf(stack)
     var quote = S.repairQuote(state.itemId, dmgBefore, maxDmg, state.enh, state.grade)
-    if (dmgBefore <= 0 || !quote.ok) {
+    // 수리비 NaN/비정상값 방지 — 견적이 숫자가 아니면 과금하지 않는다
+    if (!quote || isNaN(Number(quote.gold)) || !isFinite(Number(quote.gold)) || Number(quote.gold) < 0) {
+      sendForge(player, '수리비를 계산하지 못했습니다. 잠시 후 다시 시도해 주세요.')
+      return
+    }
+    quote.gold = Math.floor(Number(quote.gold))
+    if (dmgBefore <= 0 || !quote.ok || quote.gold <= 0) {
       sendForge(player, '수리할 필요가 없습니다 — 내구도가 가득 찼습니다. (' + maxDmg + ' / ' + maxDmg + ')')
       return
     }
@@ -1822,6 +2486,16 @@
       }
       if (!payGold(player, goldPlan)) { sendForge(player, '금액을 차감하지 못했습니다. (은행/금 주괴 확인)'); return }
     }
+    try {
+      runRepairPaid(player, key, stack, state, quote, maxDmg, adminFree, goldPlan)
+    } catch (e) {
+      console.error('[Forge] repair 예외 — 환불: ' + e)
+      if (!adminFree && goldPlan) refundGold(player, goldPlan)
+      try { sendForge(player, '수리 중 오류가 발생했습니다.' + (adminFree ? '' : ' (수리비는 돌려드렸습니다)')) } catch (e2) {}
+    }
+  }
+
+  function runRepairPaid(player, key, stack, state, quote, maxDmg, adminFree, goldPlan) {
 
     var okRepair = repairStackToFull(stack)
     if (okRepair) {
@@ -1852,6 +2526,7 @@
       return
     }
 
+    if (adminFree) sessionTouch(ADMIN_SESSION, player)
     syncInv(player)
     refreshPlayer(player)
     var costTxt = adminFree ? '무료' : (S.goldText(quote.gold) + '원')
@@ -1899,6 +2574,7 @@
 
   // 새로고침은 지금 창(일반/관리자) 세션을 바꾸지 않는다
   NetworkEvents.dataReceived('forge:refresh', event => safe('refresh', () => {
+    if (!packetGate(event.player, 'refresh', 200)) return
     if (blockIfMaintenance(event.player, FORGE_MAINTENANCE_KEY, '강화')) return
     sendForge(event.player, '')
   }))
@@ -1906,13 +2582,41 @@
   // 강화 창을 닫으면 관리자 세션도 끝난다 (클라이언트가 닫힐 때 보냄)
   NetworkEvents.dataReceived('forge:close', event => safe('close', () => {
     clearAdminSession(event.player)
+    delete OPEN_CTX[uid(event.player)]
+    delete MG_TOKEN[uid(event.player)]
+    delete MG_CONFIRM[uid(event.player)]
+  }))
+
+  // 단조 시작 — 서버 토큰 발급 (파괴 확인 포함)
+  NetworkEvents.dataReceived('forge:mg_begin', event => safe('mg_begin', () => {
+    if (blockIfMaintenance(event.player, FORGE_MAINTENANCE_KEY, '강화')) { mgDeny(event.player, '점검 중입니다.'); return }
+    if (!packetGate(event.player, 'mg_begin', 350)) { mgDeny(event.player, '너무 빠릅니다. 잠시 후 다시 시도해 주세요.'); return }
+    runMgBegin(event.player, nbtStr(event.data, 'key'), nbtBool(event.data, 'protect'), nbtBool(event.data, 'luck'),
+      nbtBool(event.data, 'downProtect'), nbtStr(event.data, 'item'), nbtNum(event.data, 'win', 0), nbtBool(event.data, 'confirm'))
+  }))
+
+  // 단조 라운드 판정 보고 (서버가 hit 를 센다)
+  NetworkEvents.dataReceived('forge:mg_hit', event => safe('mg_hit', () => {
+    if (!packetGate(event.player, 'mg_hit', 150)) return
+    runMgHit(event.player, nbtStr(event.data, 'token'), nbtNum(event.data, 'round', -1),
+      nbtBool(event.data, 'hit'), nbtNum(event.data, 'elapsed', -1))
+  }))
+
+  NetworkEvents.dataReceived('forge:mg_cancel', event => safe('mg_cancel', () => {
+    var token = MG_TOKEN[uid(event.player)]
+    if (token && token.id === nbtStr(event.data, 'token')) delete MG_TOKEN[uid(event.player)]
   }))
 
   NetworkEvents.dataReceived('forge:enhance', event => safe('enhance', () => {
     // 점검 중 비OP는 재료 차감 전에 차단 (창이 열려 있었거나 패킷을 직접 보내도 마찬가지)
     if (blockIfMaintenance(event.player, FORGE_MAINTENANCE_KEY, '강화')) return
+    if (!packetGate(event.player, 'enhance', 800)) {
+      sendForge(event.player, '너무 빠릅니다. 잠시 후 다시 시도해 주세요.')
+      return
+    }
+    // bonus 필드는 읽지 않는다 — 보너스는 서버 토큰에 기록된 hit 수로만 정해진다
     runEnhance(event.player, nbtStr(event.data, 'key'), nbtBool(event.data, 'protect'), nbtBool(event.data, 'luck'),
-      nbtBool(event.data, 'downProtect'), nbtStr(event.data, 'item'), nbtNum(event.data, 'bonus', 0), nbtNum(event.data, 'win', 0))
+      nbtBool(event.data, 'downProtect'), nbtStr(event.data, 'item'), nbtNum(event.data, 'win', 0), nbtStr(event.data, 'token'))
   }))
 
   // 「분해」는 없어졌습니다 (2026-12-15) — 구버전 클라이언트 패킷이 오더라도
@@ -1924,12 +2628,14 @@
 
   NetworkEvents.dataReceived('forge:lock', event => safe('lock', () => {
     if (blockIfMaintenance(event.player, FORGE_MAINTENANCE_KEY, '강화')) return
-    runLock(event.player, nbtStr(event.data, 'key'), nbtBool(event.data, 'lock'), nbtStr(event.data, 'item'))
+    if (!packetGate(event.player, 'lock', 400)) return
+    runLock(event.player, nbtStr(event.data, 'key'), nbtBool(event.data, 'lock'), nbtStr(event.data, 'item'), nbtNum(event.data, 'win', 0))
   }))
 
   // 수리 — 손상된 장비만. 점검 모드는 강화와 같은 문.
   NetworkEvents.dataReceived('forge:repair', event => safe('repair', () => {
     if (blockIfMaintenance(event.player, FORGE_MAINTENANCE_KEY, '강화')) return
+    if (!packetGate(event.player, 'repair', 400)) return
     runRepair(event.player, nbtStr(event.data, 'key'), nbtStr(event.data, 'item'), nbtNum(event.data, 'win', 0))
   }))
 
@@ -2227,7 +2933,8 @@
       var p = asPlayer(ctx)
       if (!p) return 0
       // 일반 창 — OP여도 재료가 필요하다 (openForgeNormal 이 관리자 세션을 지운다)
-      lastBlock[pkey(p)] = null
+      lastBlock[uid(p)] = null
+      OPEN_CTX[uid(p)] = { mode: 'command', at: nowMs() }
       openForgeNormal(p, '')
       return 1
     })
@@ -2351,8 +3058,15 @@
     return null
   }
 
-  // 이 환경에서 속성 API 가 실제로 먹히는지 (안 먹히면 전투 이벤트에서 직접 보정한다)
-  var ATTR_OK = { attack: null, armor: null }
+  // 속성 API 가 실제로 먹혔는지 — 플레이어별 (전역 공유면 한 명의 실패가
+  // 다른 사람에게 이중 보정/무보정을 만들었다). 안 먹히면 전투 이벤트에서 직접 보정.
+  var ATTR_OK = {}
+
+  function attrOkOf(player) {
+    var key = uid(player)
+    if (!ATTR_OK[key]) ATTR_OK[key] = { attack: null, armor: null, mine: null }
+    return ATTR_OK[key]
+  }
 
   function applyAttr(player, spec, value) {
     var inst = attrOf(player, spec.attr)
@@ -2487,7 +3201,7 @@
       }
       keep.push(list[i])
     }
-    var pct = S.bonusOf('tool', s.enh, s.slots).minePct
+    var pct = (S.bonusOfItem ? S.bonusOfItem(s.itemId, s.enh, s.slots) : S.bonusOf('tool', s.enh, s.slots)).minePct
     var amount = Math.round(Number(pct) * 100) / 10000
     if (!(amount > 0)) amount = 0
     if (amount <= 0 && have < 0) return 1               // 넣을 것도 뺄 것도 없다
@@ -2579,24 +3293,44 @@
 
   // 지금 착용/장착 상태에서 나오는 강화 보너스 (각인 효과는 바닐라 인첸트가 계산)
   function gearBonus(player) {
-    var out = { atk: 0, armor: 0, minePct: 0 }
+    // bonusOfItem 정책 그대로: 방패=손 장착 방어, 활/석궁=투사체 공격(rangedAtk,
+    // 근접 ATTACK_DAMAGE 속성에 섞지 않는다), 도끼=공격+채굴 이중.
+    var out = { atk: 0, rangedAtk: 0, armor: 0, minePct: 0 }
+    function bonusItem(itemId, enh, slots) {
+      if (S.bonusOfItem) return S.bonusOfItem(itemId, enh, slots)
+      var cat = S.categoryOf(itemId)
+      var b = S.bonusOf(cat, enh, slots)
+      return { atk: b.atk, armor: b.armor, minePct: b.minePct, cat: cat, kind: S.itemKindOf(itemId), applies: '', ranged: false }
+    }
     var mh = null
     try { mh = player.mainHandItem } catch (e) {}
     if (!isEmptyStack(mh)) {
       var st = stateOf(mh)
-      var cat = S.categoryOf(st.itemId)
-      var b = S.bonusOf(cat, st.enh, st.slots)
-      out.atk += b.atk
-      out.minePct += b.minePct
+      var b = bonusItem(st.itemId, st.enh, st.slots)
+      if (b.applies === 'projectile' || b.ranged) out.rangedAtk += b.atk
+      else if (b.applies === 'offhand_or_mainhand') out.armor += b.armor
+      else if (b.applies === 'mainhand' || b.cat === 'weapon' || b.cat === 'tool') {
+        out.atk += b.atk
+        out.minePct += b.minePct
+      }
+    }
+    // 방패는 왼손(오프핸드) 장착 시 방어 합산
+    var oh = null
+    try { oh = player.offHandItem } catch (eOh) {}
+    if (!isEmptyStack(oh)) {
+      var os = stateOf(oh)
+      var ob = bonusItem(os.itemId, os.enh, os.slots)
+      if (ob.applies === 'offhand_or_mainhand') out.armor += ob.armor
     }
     var worn = wornStacks(player)
     for (var i = 0; i < worn.length; i++) {
       var ws = stateOf(worn[i])
-      var wb = S.bonusOf('armor', ws.enh, ws.slots)
+      var wb = bonusItem(ws.itemId, ws.enh, ws.slots)
       out.armor += wb.armor
     }
     out.armor = Math.round(out.armor * 100) / 100
     out.atk = Math.round(out.atk * 100) / 100
+    out.rangedAtk = Math.round(out.rangedAtk * 100) / 100
     return out
   }
 
@@ -2613,16 +3347,19 @@
     //   (이미 맞으면 syncMineAttr 이 아무것도 쓰지 않는다)
     var mineRes = syncMainhandMine(player)
     if (mineRes === 2) { try { syncInv(player) } catch (eMineSync) {} }
-    var sig = b.atk + '/' + b.armor + '/' + b.minePct
-    var key = pkey(player)
+    // 채굴 경로(아이템 컴포넌트/플레이어 속성)까지 서명에 넣어, 경로가 바뀌면
+    // 값이 같아도 다시 걸어 이중 적용(컴포넌트+속성)이 남지 않게 한다
+    var sig = b.atk + '/' + b.armor + '/' + b.minePct + '/' + (mineRes > 0 ? 'item' : 'attr')
+    var key = uid(player)
     if (!force && APPLIED[key] === sig) return
     APPLIED[key] = sig
-    ATTR_OK.attack = applyAttr(player, ATTR_SPECS[0], b.atk)
-    ATTR_OK.armor = applyAttr(player, ATTR_SPECS[1], b.armor)
+    var okMap = attrOkOf(player)
+    okMap.attack = applyAttr(player, ATTR_SPECS[0], b.atk)
+    okMap.armor = applyAttr(player, ATTR_SPECS[1], b.armor)
     // 채굴 속도 — 아이템 컴포넌트가 1순위, 그 경로를 못 쓰면 플레이어 속성으로 대신 건다
     //   (둘 다 걸리면 두 배가 되므로, 아이템으로 걸었으면 플레이어 쪽은 지운다)
-    if (mineRes > 0) ATTR_OK.mine = applyAttr(player, ATTR_SPECS[2], 0)
-    else ATTR_OK.mine = applyAttr(player, ATTR_SPECS[2], b.minePct / 100)
+    if (mineRes > 0) okMap.mine = applyAttr(player, ATTR_SPECS[2], 0)
+    else okMap.mine = applyAttr(player, ATTR_SPECS[2], b.minePct / 100)
   }
 
   // 접속/리스폰/사망 때는 속성을 처음부터 다시 건다
@@ -2632,20 +3369,30 @@
       // v8: 예전 영구 무료 토글 값을 지운다 (이제 읽지 않지만 남아 있으면 혼란만 됨)
       clearAllAdminSessions(event.player)
       try { event.player.persistentData.putBoolean(F.KEY_FREE, false) } catch (eFree) {}
-      APPLIED[pkey(event.player)] = ''
+      APPLIED[uid(event.player)] = ''
       refreshPlayer(event.player, true)
+      // 보류 중이던 환불(인벤 가득 참 등)을 접속 시 지급
+      deliverPending(event.player)
       // 예전 버전에서 각인한 장비(칸만 있고 실제 인첸트 컴포넌트가 빈 것)를 접속할 때 되살린다
       syncEnchantComponents(event.player)
     }))
     PlayerEvents.respawned(event => safe('respawn', () => {
       if (!event.player) return
-      APPLIED[pkey(event.player)] = ''
+      APPLIED[uid(event.player)] = ''
       refreshPlayer(event.player, true)
     }))
     PlayerEvents.loggedOut(event => safe('logout', () => {
       if (!event.player) return
       clearAllAdminSessions(event.player)
-      delete APPLIED[pkey(event.player)]
+      var key = uid(event.player)
+      delete APPLIED[key]
+      delete ATTR_OK[key]
+      delete OPEN_CTX[key]
+      delete MG_TOKEN[key]
+      delete MG_CONFIRM[key]
+      delete RATE[key]
+      delete NJ.cache[key]
+      delete lastBlock[key]
     }))
   } catch (eLogin) {
     console.error('[Forge] 접속/리스폰 이벤트를 걸지 못했습니다(틱으로 계속 갱신): ' + eLogin)
@@ -2658,7 +3405,10 @@
     refreshPlayer(player)
     // 5초마다: 각인 칸(fsys_seal)과 실제 인첸트 컴포넌트가 어긋난 장비를 되살린다
     //   (맞는 장비는 읽기만 하고 아무것도 쓰지 않는다)
-    if (player.age % 100 === 0) syncEnchantComponents(player)
+    if (player.age % 100 === 0) {
+      syncEnchantComponents(player)
+      deliverPending(player)
+    }
   }))
 
   // ══════════════════════════════════════════════════════════════
@@ -2711,7 +3461,7 @@
     try { isTargetPlayer = target.isPlayer() } catch (e3) { isTargetPlayer = false }
     if (isTargetPlayer) {
       var bT = gearBonus(target)
-      if (bT.armor > 0 && ATTR_OK.armor === false) {
+      if (bT.armor > 0 && attrOkOf(target).armor === false) {
         var cut = Math.min(0.8, bT.armor * 0.04)
         dmg = dmg * (1 - cut)
         setDamage(event, dmg)
@@ -2723,11 +3473,24 @@
     try { isAttackerPlayer = attacker.isPlayer() } catch (e5) { isAttackerPlayer = false }
     if (!isAttackerPlayer) return
 
-    // ── 때리는 쪽이 플레이어: 강화 공격력이 속성으로 안 붙을 때만 직접 더한다 ──
+    // ── 때리는 쪽이 플레이어 ──
     var b = gearBonus(attacker)
-    if (b.atk > 0 && ATTR_OK.attack === false) {
-      var out = dmg + b.atk
-      if (!setDamage(event, out)) warnOnce('dmg_set', '피해량 조절 실패')
+    // 활/석궁/삼지창 투사체 피해에는 ATTACK_DAMAGE 속성이 실리지 않으므로
+    // 강화 공격 보너스를 화살 피해에 직접 더한다 (속성이 먹혀도 마찬가지).
+    var direct = null
+    try { direct = source.getDirectEntity() } catch (eDir) { direct = null }
+    var isProjectile = !!direct && direct !== attacker
+    var mhKind = ''
+    try {
+      var mhStack = attacker.mainHandItem
+      if (!isEmptyStack(mhStack)) mhKind = S.itemKindOf(itemIdOf(mhStack))
+    } catch (eKind) {}
+    var rangedKind = mhKind === 'bow' || mhKind === 'crossbow' || mhKind === 'trident'
+    var projBonus = b.rangedAtk > 0 ? b.rangedAtk : (mhKind === 'trident' ? b.atk : 0)
+    if (isProjectile && rangedKind && projBonus > 0) {
+      if (!setDamage(event, dmg + projBonus)) warnOnce('dmg_set', '피해량 조절 실패')
+    } else if (!isProjectile && b.atk > 0 && attrOkOf(attacker).attack === false) {
+      if (!setDamage(event, dmg + b.atk)) warnOnce('dmg_set', '피해량 조절 실패')
     }
   }))
 
@@ -2754,6 +3517,10 @@
     INV_SIZE: INV_SIZE,
     safe: safe,
     pkey: pkey,
+    uid: uid,
+    nearAnvil: nearAnvil,
+    packetGate: packetGate,
+    deliverPending: deliverPending,
     isOp: isOp,
     freeOf: freeOf,
     clearAdminSession: clearAdminSession,

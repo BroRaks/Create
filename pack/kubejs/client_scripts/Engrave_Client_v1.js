@@ -856,6 +856,7 @@
       clearNeed: pNum(d, 'clearNeed', 0),
       xp: pNum(d, 'xp', -1), xpNeed: pNum(d, 'xpNeed', 0),
       hasBlock: pBool(d, 'hasBlock') ? 1 : 0, freeAdmin: pBool(d, 'freeAdmin') ? 1 : 0,
+      win: pNum(d, 'win', 0),
       outcome: pStr(d, 'outcome'), grade: pStr(d, 'grade'), prev: pStr(d, 'prev'),
       slotFrom: pNum(d, 'slotFrom', 0), slotTo: pNum(d, 'slotTo', 0),
       slot: pNum(d, 'slot', 0), enchId: pStr(d, 'enchId'), enchName: pStr(d, 'enchName'),
@@ -1243,6 +1244,7 @@
       clearAsk: null,
       freeMode: false,
       hasBlock: false,
+      win: 0,
       msg: '',
       busyT0: 0,
       reveal: null
@@ -1262,6 +1264,8 @@
     // freeAdmin 은 readPacket 이 0/1 로 꺼낸 값이다 (원본 Tag 를 Boolean 으로 읽지 않는다)
     st.freeMode = (d.freeAdmin === 1 || d.freeAdmin === true)
     st.hasBlock = Number(d.hasBlock) === 1
+    if (Number(d.win) > 0) st.win = Number(d.win)
+    if (d.msg || d.outcome) st.busyT0 = 0
     if (Number(d.clearNeed) > 0) st.clearNeed = Math.floor(Number(d.clearNeed))
     if (Number(d.goldTotal) >= 0) { st.goldTotal = Number(d.goldTotal) || 0; st.gold = Number(d.gold) || 0; st.goldIngots = Number(d.goldIngots) || 0 }
     if (d.msg) st.msg = String(d.msg)
@@ -1605,14 +1609,19 @@
   function sendCloseOnce(scr) {
     if (!scr || scr.__engraveClosed) return
     scr.__engraveClosed = true
-    try { mc.player.sendData('engrave:close', {}) } catch (e) {}
+    // 새 창으로 교체되는 중이면 닫힘 패킷을 보내지 않는다
+    // (보내면 서버가 방금 연 관리자 무료 세션을 지워 버린다)
+    if (scr.__engraveSuppressClose) return
+    var win = 0
+    try { win = Number(scr.__engraveState.win) || 0 } catch (e0) {}
+    try { mc.player.sendData('engrave:close', { win: win }) } catch (e) {}
   }
 
   function doAction(st, action) {
     if (!action) return
     if (action === 'refresh') {
       playSfxSet('click')
-      try { mc.player.sendData('engrave:refresh', {}) } catch (e0) {}
+      try { mc.player.sendData('engrave:refresh', { win: st.win || 0 }) } catch (e0) {}
       return
     }
     if (action.indexOf('sel:') === 0) {
@@ -1628,6 +1637,7 @@
       return
     }
     var sel = findItem(st, st.selKey)
+    if ((action === 'engrave' || action === 'clearYes') && st.busyT0 > 0 && (nowMs() - st.busyT0) < 4000) return
     if (action === 'engrave') {
       if (!sel) { st.msg = '장비를 먼저 고르세요.'; return }
       if (sel.lock) { st.msg = '잠긴 장비입니다. 강화창 [잠금] 탭에서 먼저 풀어 주세요.'; return }
@@ -1652,7 +1662,7 @@
       st.msg = '룬이 마법부여를 고르는 중…'
       playSfxSet('charge')
       var ok = true
-      try { mc.player.sendData('engrave:roll', { key: sel.key, item: sel.itemId, slot: st.selSlot }) } catch (e1) { ok = false }
+      try { mc.player.sendData('engrave:roll', { key: sel.key, item: sel.itemId, slot: st.selSlot, win: st.win || 0 }) } catch (e1) { ok = false }
       if (!ok) { st.busyT0 = 0; st.msg = '서버로 요청을 보내지 못했습니다. 잠시 후 다시 시도해 주세요.' }
       return
     }
@@ -1665,7 +1675,7 @@
       st.clearAsk = {
         key: sel.key, item: sel.itemId, slot: st.selSlot,
         name: S.enchName(had.id), lv: had.lv, id: had.id,
-        cost: st.freeMode ? 0 : st.clearNeed
+        cost: st.freeMode ? 0 : st.clearNeed, win: st.win || 0
       }
       st.msg = '칸 비우기 — 비용 ' + (st.freeMode ? '무료 (관리자)' : (fmtMoney(st.clearNeed) + '원')) + ' · 확인해 주세요'
       playSfxSet('click')
@@ -1675,10 +1685,10 @@
       var ask = st.clearAsk
       st.clearAsk = null
       if (!ask) return
-      st.busyT0 = 0
+      st.busyT0 = nowMs()
       st.msg = ask.cost > 0 ? ('칸을 비우는 중… (-' + fmtMoney(ask.cost) + '원)') : '칸을 비우는 중…'
       playSfxSet('click')
-      try { mc.player.sendData('engrave:clear', { key: ask.key, item: ask.item, slot: ask.slot }) } catch (e2) {}
+      try { mc.player.sendData('engrave:clear', { key: ask.key, item: ask.item, slot: ask.slot, win: ask.win || st.win || 0 }) } catch (e2) {}
       return
     }
     if (action === 'clearNo') {
