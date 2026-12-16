@@ -1188,9 +1188,45 @@
     } catch (e) { return false }
   }
 
+  // ── 인벤토리 초과분 → 우편함 (/우편함) ─────────────────────────
+  function overflowMailApi() {
+    try {
+      var m = global.Mail
+      if (m && m.srv && typeof m.srv.sendOverflow === 'function') return m.srv
+    } catch (e) {}
+    return null
+  }
+
+  // 반환: 우편 API 결과({ok, ...}). ok 일 때만 우편함 저장이 확정된 것
+  function sendOverflowMail(player, items, title, body, idemKey) {
+    if (!items || items.length === 0) return { ok: true, duplicate: true }
+    var api = overflowMailApi()
+    if (!api) return { ok: false, code: 'no_mail', why: '우편함 시스템을 찾지 못했습니다.' }
+    var srv = serverOf(player)
+    if (!srv) return { ok: false, code: 'no_server', why: '서버를 찾지 못했습니다.' }
+    var res = null
+    try {
+      res = api.sendOverflow(srv, {
+        toUuid: uid(player), toName: pkey(player), fromLabel: '강화',
+        title: title, body: body, items: items, money: 0, idemKey: idemKey || ''
+      })
+    } catch (e) { res = null }
+    return res || { ok: false, code: 'error', why: '우편 발송 중 오류가 났습니다.' }
+  }
+
   function queueGive(player, id, n) {
     var cnt = Math.floor(Number(n) || 0)
     if (cnt <= 0) return true
+    // 먼저 우편함으로 보낸다 — 인벤토리가 가득 차도 바닥에 버리지 않는다
+    var mailRes = sendOverflowMail(player, [{ id: String(id), count: cnt, name: itemNameOf(id) }],
+      '강화 보상',
+      '인벤토리가 가득 차 우편함으로 보낸 강화 보상/환불입니다: ' + itemNameOf(id) + ' x' + cnt + '\n/우편함 에서 받아 주세요.',
+      '')
+    if (mailRes && mailRes.ok) {
+      try { player.tell(Text.gold('[강화] 인벤토리가 가득 차 ' + itemNameOf(id) + ' ' + cnt + '개를 우편함으로 보냈습니다. (/우편함)')) } catch (eM) {}
+      return true
+    }
+    // 우편함도 못 쓰는 상황이면 기존 보관 큐에 넣는다 (유실 방지)
     var list = pendingGiveList(player)
     var merged = false
     for (var i = 0; i < list.length; i++) {
@@ -1309,6 +1345,18 @@
         var delivered = Math.max(0, Math.min(giveNow, countId(player, list[i].id) - beforeTotal))
         if (delivered > 0) changed = true
         list[i].n -= delivered
+      }
+      if (list[i].n > 0) {
+        // 옛 보관 큐에 남은 몫은 우편함으로 이관한다 (성공한 만큼만 큐에서 뺀다)
+        var mailRes = sendOverflowMail(player, [{ id: String(list[i].id), count: list[i].n, name: itemNameOf(list[i].id) }],
+          '강화 보상',
+          '인벤토리가 가득 차 우편함으로 보낸 강화 보상/환불입니다: ' + itemNameOf(list[i].id) + ' x' + list[i].n + '\n/우편함 에서 받아 주세요.',
+          '')
+        if (mailRes && mailRes.ok) {
+          try { player.tell(Text.gold('[강화] 보관 중이던 ' + itemNameOf(list[i].id) + ' ' + list[i].n + '개를 우편함으로 보냈습니다. (/우편함)')) } catch (eM) {}
+          list[i].n = 0
+          changed = true
+        }
       }
       if (list[i].n > 0) remain.push(list[i])
     }

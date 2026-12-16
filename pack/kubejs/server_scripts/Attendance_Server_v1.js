@@ -444,6 +444,68 @@
   }
 
   // ══════════════════════════════════════════════════════════════
+  // 3-1. 인벤토리 초과분 → 우편함 (/우편함) 자동 발송
+  //   인벤토리가 가득 차 못 받은 보상은 수령 대기(attn_pending)에 쌓지 않고
+  //   우편함으로 바로 보낸다. 우편함 스크립트가 없거나 발송이 실패하면
+  //   호출자가 기존 수령 대기로 보관해 유실을 막는다.
+  // ══════════════════════════════════════════════════════════════
+  function mailApi() {
+    try {
+      var m = global.Mail
+      if (m && m.srv && typeof m.srv.sendOverflow === 'function') return m.srv
+    } catch (e) {}
+    return null
+  }
+
+  function uuidOfP(player) {
+    try { var u = player.uuid; if (u) return String(u) } catch (e) {}
+    try { var u2 = player.getUUID(); if (u2) return String(u2) } catch (e2) {}
+    return pkey(player)
+  }
+
+  function heldToMailItems(held) {
+    var out = []
+    for (var i = 0; i < held.length; i++) {
+      var id = A.ITEMS[held[i].key]
+      var n = Math.floor(Number(held[i].count) || 0)
+      if (!id || n <= 0) continue
+      out.push({ id: id, count: n, name: A.ITEM_LABEL[held[i].key] || id })
+    }
+    return out
+  }
+
+  function heldTotal(held) {
+    var n = 0
+    for (var i = 0; i < held.length; i++) n += Math.floor(Number(held[i].count) || 0)
+    return n
+  }
+
+  // 반환: { ok, count } — ok 일 때만 held 를 우편함에 맡긴 것
+  function mailHeld(player, held, title, body, idemKey) {
+    if (!held || held.length === 0) return { ok: false, count: 0 }
+    var api = mailApi()
+    if (!api) return { ok: false, count: 0 }
+    var srv = serverOf(player)
+    if (!srv) return { ok: false, count: 0 }
+    var items = heldToMailItems(held)
+    if (items.length === 0) return { ok: false, count: 0 }
+    var res = null
+    try {
+      res = api.sendOverflow(srv, {
+        toUuid: uuidOfP(player), toName: playerName(player),
+        fromLabel: '출석 보상', title: title, body: body,
+        items: items, money: 0, idemKey: idemKey || ''
+      })
+    } catch (e) { res = null }
+    if (res && res.ok) return { ok: true, count: heldTotal(held) }
+    try {
+      console.error('[Attendance] 우편함으로 보내지 못해 수령 대기에 보관합니다 (' + playerName(player) + '): ' +
+        (res && res.why ? res.why : 'unknown'))
+    } catch (e2) {}
+    return { ok: false, count: 0 }
+  }
+
+  // ══════════════════════════════════════════════════════════════
   // 4. 저장 값 읽기/쓰기
   // ══════════════════════════════════════════════════════════════
   function dataOf(player) {
@@ -756,6 +818,17 @@
     var paidToday = Math.max(0, Math.min(wantMoney, paidTotal))
     var paidOld = Math.max(0, paidTotal - paidToday)
     var held = items.length > 0 ? giveList(player, items) : []
+    var notGivenByKey = {}
+    var nh = 0
+    for (nh = 0; nh < held.length; nh++) notGivenByKey[held[nh].key] = held[nh].count
+    // 인벤토리에 못 들어간 몫은 우편함으로 바로 발송한다(성공한 만큼만 pending 에서 뺀다)
+    var mailed = 0
+    if (held.length > 0) {
+      var mailRes = mailHeld(player, held, day + '일차 출석 보상',
+        day + '일차 출석 보상입니다.\n인벤토리가 가득 차 우편함으로 보냈습니다. (/우편함 에서 받아 주세요)',
+        'attn-claim:' + uuidOfP(player) + ':' + today)
+      if (mailRes.ok) { mailed = mailRes.count; held = [] }
+    }
 
     // ③ 차감 기록
     st.owed -= paidTotal
@@ -770,16 +843,14 @@
     if (paidToday > 0) lines.push(GA.money(paidToday) + '원')
     else if (wantMoney > 0) lines.push(GA.money(wantMoney) + '원은 수령 대기')
     if (paidOld > 0) lines.push('밀린 금액 ' + GA.money(paidOld) + '원 입금')
-    var heldByKey = {}
-    var h = 0
-    for (h = 0; h < held.length; h++) heldByKey[held[h].key] = held[h].count
     var got = []
     for (var i = 0; i < items.length; i++) {
-      var remain = Math.floor(Number(heldByKey[items[i].key]) || 0)
+      var remain = Math.floor(Number(notGivenByKey[items[i].key]) || 0)
       var givenN = items[i].count - remain
       if (givenN > 0) got.push(items[i].label + ' ' + givenN + '개')
     }
     if (got.length > 0) lines.push(got.join(' · '))
+    if (mailed > 0) lines.push('인벤토리가 가득 차 ' + mailed + '개는 우편함으로 보냈습니다. (/우편함)')
     if (held.length > 0) lines.push('인벤토리가 가득 차 ' + givenTotal(held, []) + '개는 수령 대기로 보관했습니다.')
     if (day >= A.CYCLE) lines.push('★ 28일 완주! 다음 출석부터 새 출석부가 시작됩니다.')
     else if (reward.mile > 0) lines.push('★ ' + reward.mile + '일 완주 보상!')
@@ -793,7 +864,8 @@
   // ══════════════════════════════════════════════════════════════
   // 7. 수령 대기 보상 받기
   // ══════════════════════════════════════════════════════════════
-  // 아이템은 들어갈 만큼만 부분 수령하고 나머지는 pending 에 남긴다.
+  // 아이템은 들어갈 만큼만 부분 수령하고, 칸이 부족해 못 넣은 몫은 우편함으로 보낸다.
+  // 우편함 발송도 실패하면 기존 수령 대기(pending)에 남겨 유실을 막는다.
   // 인벤토리가 가득 차 아이템을 하나도 못 받아도, owed 돈 입금은 따로 시도한다.
   function collect(player, openAfter) {
     var st = readState(player)
@@ -801,11 +873,18 @@
     var guarded = isGuarded(player, st)
     var held = list
     var given = 0
+    var mailed = 0
     var fitsAll = list.length > 0 ? canFit(player, list) : true
 
     if (list.length > 0 && !guarded) {
       held = giveList(player, list)
       given = givenTotal(list, held)
+      if (held.length > 0) {
+        var mailRes = mailHeld(player, held, '출석 보상 (수령 대기)',
+          '수령 대기 중이던 출석 보상입니다.\n인벤토리가 가득 차 우편함으로 보냈습니다. (/우편함 에서 받아 주세요)',
+          'attn-pending:' + uuidOfP(player) + ':' + String(st.last || '') + ':' + String(st.pending || ''))
+        if (mailRes.ok) { mailed = mailRes.count; held = [] }
+      }
       st.pending = A.encodeItems(held)
     }
 
@@ -817,13 +896,14 @@
       st.owed -= owedPaid
     }
 
-    if (given > 0 || owedPaid > 0) {
+    if (given > 0 || owedPaid > 0 || mailed > 0) {
       writeAfterPay(player, st)
       flushPlayerData(player)
     }
 
     var parts = []
     if (given > 0) parts.push(given + '개를 받았습니다.')
+    if (mailed > 0) parts.push('칸이 부족해 ' + mailed + '개는 우편함으로 보냈습니다. (/우편함)')
     if (held.length > 0 && list.length > 0) {
       parts.push(fitsAll
         ? '수령 대기 ' + A.pendingTotal(st.pending) + '개는 받지 못해 남아 있습니다 — 다시 눌러 주세요.'
@@ -949,11 +1029,36 @@
         player.tell(clickText('[출석] 오늘의 출석 보상을 받을 수 있습니다! ', '[/출석]', '/출석', '클릭하면 출석부가 열립니다'))
       })
     }
+    // 옛 수령 대기(attn_pending)가 남아 있으면 우편함으로 이관한다 — 유실 방지
+    if (A.pendingTotal(st.pending) > 0) {
+      var moved = migratePendingToMail(player)
+      if (moved > 0) {
+        st = readState(player)
+        safe('notice_mail_pending', () => {
+          player.tell(clickText('[출석] 수령 대기 중이던 보상 ' + moved + '개를 우편함으로 보냈습니다. ', '[/우편함]', '/우편함', '클릭하면 우편함이 열립니다'))
+        })
+      }
+    }
     if (A.pendingTotal(st.pending) > 0) {
       safe('notice_pending', () => {
         player.tell(clickText('[출석] 수령 대기 중인 보상이 ' + A.pendingTotal(st.pending) + '개 있습니다. ', '[/출석]', '/출석', '칸을 비우고 [수령 대기 받기] 를 눌러 주세요'))
       })
     }
+  }
+
+  // 옛 수령 대기(attn_pending)를 우편함으로 이관한다. 반환: 보낸 개수
+  function migratePendingToMail(player) {
+    var st = readState(player)
+    if (isGuarded(player, st)) return 0
+    var list = A.decodeItems(st.pending)
+    if (list.length === 0) return 0
+    var res = mailHeld(player, list, '출석 보상 (수령 대기)',
+      '수령 대기 중이던 출석 보상입니다.\n인벤토리가 가득 차 우편함으로 보냈습니다. (/우편함 에서 받아 주세요)',
+      'attn-pending:' + uuidOfP(player) + ':' + String(st.last || '') + ':' + String(st.pending || ''))
+    if (!res.ok) return 0
+    st.pending = ''
+    if (writeState(player, st)) flushPlayerData(player)
+    return res.count
   }
 
   PlayerEvents.loggedIn(event => safe('login', () => {

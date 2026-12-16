@@ -332,23 +332,88 @@
     return true
   }
 
-  // 아이템 주기 — 한 번에 64개까지만 쌓고, 가방이 꽉 차면 발밑에 떨어뜨린다
-  function giveItem(p, itemId, count) {
+  // ══════════════════════════════════════════════
+  // 인벤토리 초과분 → 우편함 (/우편함) — 시스템 지급·반환 전용
+  //   일반 채광·농사·사냥 패시브 보너스는 기존처럼 동작한다(우편함 대상 아님).
+  // ══════════════════════════════════════════════
+  function overflowMailApi() {
+    try {
+      var m = global.Mail
+      if (m && m.srv && typeof m.srv.sendOverflow === 'function') return m.srv
+    } catch (e) {}
+    return null
+  }
+
+  function lifePlayerServer(p) {
+    try { var s = p.server; if (s) return s } catch (e) {}
+    try { var s2 = p.getServer(); if (s2) return s2 } catch (e2) {}
+    return null
+  }
+
+  function sendLifeMail(p, items, title, body, idemKey) {
+    if (!items || items.length === 0) return { ok: true, duplicate: true }
+    var api = overflowMailApi()
+    if (!api) return { ok: false, code: 'no_mail', why: '우편함 시스템을 찾지 못했습니다.' }
+    var srv = lifePlayerServer(p)
+    if (!srv) return { ok: false, code: 'no_server', why: '서버를 찾지 못했습니다.' }
+    var res = null
+    try {
+      res = api.sendOverflow(srv, {
+        toUuid: uuidStr(p), toName: playerName(p), fromLabel: '생활',
+        title: title, body: body, items: items, money: 0, idemKey: idemKey || ''
+      })
+    } catch (e) { res = null }
+    return res || { ok: false, code: 'error', why: '우편 발송 중 오류가 났습니다.' }
+  }
+
+  // 아이템 주기 — useMail 이 참이면 가방이 꽉 찼을 때 발밑 드롭 대신 우편함으로 보낸다.
+  // (useMail 이 없으면 기존처럼 발밑에 떨어뜨린다 — 일반 생활 패시브 보너스)
+  function giveItem(p, itemId, count, useMail) {
     var id = String(itemId || '')
     var left = Math.max(1, Math.floor(Number(count) || 1))
     if (!id) return false
+    var mailLeft = 0
     while (left > 0) {
       var k = left > 64 ? 64 : left
       var st = null
       try { st = Item.of(id) } catch (e) { st = null }
       if (!st) return false
       try { st.setCount(k) } catch (eSet) {}
-      var ok = false
-      try { ok = Boolean(p.getInventory().add(st)) } catch (e2) { ok = false }
-      if (!ok) {
-        try { p.drop(st, false) } catch (e3) {}
+      var before = countItemInInv(p, id)
+      try { p.getInventory().add(st) } catch (e2) {}
+      var added = countItemInInv(p, id) - before
+      if (added < 0) added = 0
+      if (added > k) added = k
+      var rem = k - added
+      if (rem > 0) {
+        if (useMail) {
+          mailLeft += rem
+        } else {
+          var ds = null
+          try { ds = Item.of(id) } catch (eD) { ds = null }
+          if (ds) {
+            try { ds.setCount(rem) } catch (eSet2) {}
+            try { p.drop(ds, false) } catch (e3) {}
+          }
+        }
       }
       left = left - k
+    }
+    if (mailLeft > 0) {
+      var mailRes = sendLifeMail(p, [{ id: id, count: mailLeft }], '생활 보상',
+        '인벤토리가 가득 차 우편함으로 보낸 생활 아이템입니다: ' + id + ' x' + mailLeft + '\n/우편함 에서 받아 주세요.', '')
+      if (mailRes && mailRes.ok) {
+        try { tell(p, '[생활] 인벤토리가 가득 차 ' + id + ' ' + mailLeft + '개를 우편함으로 보냈습니다. (/우편함)') } catch (eM) {}
+      } else {
+        // 우편마저 실패하면 유실되지 않게 기존처럼 발밑에 떨어뜨린다
+        var ds2 = null
+        try { ds2 = Item.of(id) } catch (eD2) { ds2 = null }
+        if (ds2) {
+          try { ds2.setCount(mailLeft) } catch (eSet3) {}
+          try { p.drop(ds2, false) } catch (e4) {}
+        }
+        return false
+      }
     }
     return true
   }
@@ -678,11 +743,22 @@
     return out
   }
 
-  // 아이템을 가방에 넣고, 안 들어가면 발밑에 떨어뜨린다. 실제로 건넸으면 true.
-  function giveBack(p, stack) {
+  // 아이템을 가방에 넣고, 안 들어가면 useMail 이 참일 때 우편함으로 보낸다.
+  // useMail 이 없으면 기존처럼 발밑에 떨어뜨린다(수확물 팝 대체 등 일반 드롭).
+  function giveBack(p, stack, useMail) {
     if (!p || !stack || curioIsEmpty(stack)) return true
     try { p.getInventory().add(stack) } catch (e1) {}
     if (curioIsEmpty(stack)) return true   // 전부 들어갔다
+    if (stackCount(stack) <= 0) return true
+    if (useMail) {
+      var mailRes = sendLifeMail(p, [stack], '생활 아이템 반환',
+        '인벤토리가 가득 차 우편함으로 보낸 생활 아이템입니다.\n/우편함 에서 받아 주세요.', '')
+      if (mailRes && mailRes.ok) {
+        try { tell(p, '[생활] 인벤토리가 가득 차 아이템을 우편함으로 보냈습니다. (/우편함)') } catch (eM) {}
+        return true
+      }
+      // 우편마저 실패하면 유실 방지용으로 기존처럼 떨어뜨린다
+    }
     // 일부만 들어갔거나 하나도 못 넣었다 — 남은 개수를 떨어뜨린다
     var dropped = null
     try { dropped = p.drop(stack, false) } catch (e2) { dropped = null }
@@ -776,7 +852,7 @@
       }
       if (!handed) {
         // 커서에 못 올렸으면 가방/바닥으로라도 돌려준다 (벗긴 장신구가 사라지지 않게)
-        if (!giveBack(p, back)) {
+        if (!giveBack(p, back, true)) {
           tell(p, Text.red('[장신구] 장신구를 돌려주지 못했습니다. 관리자에게 알려 주세요.'))
           return
         }
@@ -833,8 +909,8 @@
       return
     }
     if (!putSlot(one)) {
-      // 장착 실패 — 벗겨 둔 기존 장신구를 되돌린다 (칸 복원 실패 시 가방/바닥으로)
-      if (oldCopy !== null && !putSlot(oldCopy)) giveBack(p, oldCopy)
+      // 장착 실패 — 벗겨 둔 기존 장신구를 되돌린다 (칸 복원 실패 시 가방/우편함으로)
+      if (oldCopy !== null && !putSlot(oldCopy)) giveBack(p, oldCopy, true)
       tell(p, Text.red('[장신구] ' + itemName + '을(를) 장착하지 못했습니다. (모드가 거절했습니다)'))
       return
     }
@@ -860,7 +936,7 @@
       var afterCount = -1
       try { afterCount = Number(carried.getCount()) } catch (e19) { afterCount = -1 }
       deducted = (afterCount === count - 1)
-      if (deducted && oldCopy !== null) giveBack(p, oldCopy)
+      if (deducted && oldCopy !== null) giveBack(p, oldCopy, true)
     }
     if (menu) { try { menu.broadcastChanges() } catch (e20) {} }
 
@@ -869,10 +945,10 @@
       console.error('[Life] 장신구 커서 차감 실패 — 장착을 되돌립니다. (' + playerName(p) + ')')
       if (clearSlot()) {
         if (oldCopy !== null && count > 1) {
-          // 기존 장신구는 아직 건네지 않았다 — 칸으로 복원 시도, 실패 시 가방/바닥으로
-          if (!putSlot(oldCopy)) giveBack(p, oldCopy)
+          // 기존 장신구는 아직 건네지 않았다 — 칸으로 복원 시도, 실패 시 가방/우편함으로
+          if (!putSlot(oldCopy)) giveBack(p, oldCopy, true)
         } else if (oldCopy !== null && !putSlot(oldCopy)) {
-          giveBack(p, oldCopy)
+          giveBack(p, oldCopy, true)
         }
       } else {
         console.error('[Life] 장신구 장착 롤백까지 실패했습니다. (' + playerName(p) + ')')
@@ -3074,8 +3150,8 @@
     if (!saveSkills(p, skills)) {
       // 재료만 사라지고 단계가 안 오르는 일이 없게 전량 환불한다
       for (var fi = 0; fi < refund.length; fi++) {
-        if (refund[fi].stack) giveBack(p, refund[fi].stack)
-        else giveItem(p, refund[fi].id, refund[fi].count)
+        if (refund[fi].stack) giveBack(p, refund[fi].stack, true)
+        else giveItem(p, refund[fi].id, refund[fi].count, true)
       }
       sendLife(p, '승급 심사: 저장에 실패해 재료를 돌려드렸습니다. 잠시 후 다시 시도해 주세요.')
       return false
@@ -3128,7 +3204,7 @@
     }
     var names = []
     for (var j = 0; j < mats.length; j++) {
-      giveItem(p, mats[j].id, mats[j].count)
+      giveItem(p, mats[j].id, mats[j].count, true)
       names.push(mats[j].name + ' ' + S.fmt(mats[j].count) + '개')
     }
     tell(p, Text.green('[승급 심사] ' + gate + '단계 재료를 지급했습니다: ' + names.join(', ')))

@@ -2681,6 +2681,224 @@
   }
 
   // ══════════════════════════════════════════════════════════════
+  // 9-a2. 인벤토리 초과분 자동 우편 — 시스템 발급·반환 공용
+  //   global.Mail.srv.sendOverflow(server, {
+  //     toUuid, toName, fromLabel, title, body,
+  //     items: [ItemStack | {id,count,comps,name,grade,enh}],  // 개수 제한 없음
+  //     money, idemKey, expireDays
+  //   }) → { ok, ids, mails, sent, items, money, duplicate, code, why }
+  //   · 스택을 아이템 최대 겹침 수로 나눈 뒤 한 통에 MAX_ATTACH(4)칸씩 묶어
+  //     여러 통으로 보낸다(4칸 초과·스택 초과 수량도 안전하게 분할).
+  //   · 한 번의 saveBox 로 전부 저장하거나 전부 실패한다(반쪽 발송 없음).
+  //   · idemKey 가 있으면 통마다 '#p1', '#p2' … 접미사로 멱등 기록 → 재시도에 중복 없음.
+  //   · 받는 사람 우편함이 절대 상한(MAX_BOX_HARD)에 닿으면 code:'box_full' 로 실패한다.
+  // ══════════════════════════════════════════════════════════════
+  function overflowRecsOf(rawItems) {
+    var out = []
+    var i
+    if (!rawItems) return out
+    for (i = 0; i < rawItems.length; i++) {
+      var x = rawItems[i]
+      if (!x) return null
+      var rec = null
+      if (typeof x === 'object' && x.id && typeof x.getCount !== 'function' &&
+          (x.comps !== undefined || x.count !== undefined)) {
+        rec = {
+          id: String(x.id),
+          count: Math.max(1, Math.floor(Mail.numOf(x.count, 1))),
+          comps: String(x.comps === undefined || x.comps === null ? '' : x.comps),
+          name: String(x.name || x.id),
+          grade: String(x.grade === undefined || x.grade === null ? '' : x.grade),
+          enh: Math.floor(Mail.numOf(x.enh, 0))
+        }
+      } else {
+        rec = Mail.itemRec(x)
+      }
+      if (!rec || !rec.id) return null
+      if (!Mail.makeStack(rec.id, 1, rec.comps)) return null
+      rec.key = rec.id + '\u0001' + Mail.compsKey(rec.comps)
+      out.push(rec)
+    }
+    return out
+  }
+
+  function splitOverflowSlots(recs) {
+    var slots = []
+    var i
+    for (i = 0; i < recs.length; i++) {
+      var rec = recs[i]
+      var max = maxStackOf(rec)
+      if (!(max >= 1)) max = 64
+      var left = Math.max(1, Math.floor(Mail.numOf(rec.count, 1)))
+      while (left > 0) {
+        var take = Math.min(max, left)
+        slots.push({
+          id: rec.id, count: take, comps: rec.comps, name: rec.name,
+          grade: rec.grade, enh: rec.enh, key: rec.key
+        })
+        left -= take
+      }
+    }
+    return slots
+  }
+
+  function sendOverflow(server, opts) {
+    var o = opts || {}
+    if (!server) return { ok: false, code: 'no_server', why: '서버를 찾지 못했습니다.' }
+    var toUuid = String(o.toUuid || '')
+    if (!isUuidLike(toUuid)) return { ok: false, code: 'bad_recipient', why: '받는 사람 UUID가 올바르지 않습니다.' }
+    var amtRaw = o.money === undefined || o.money === null ? 0 : Number(o.money)
+    if (!isFinite(amtRaw) || amtRaw < 0 || amtRaw > CFG.MAX_MONEY || amtRaw !== Math.floor(amtRaw)) {
+      return { ok: false, code: 'bad_money', why: '금액이 올바르지 않습니다.' }
+    }
+    var amt = Math.floor(amtRaw)
+    var recs = overflowRecsOf(o.items || o.stacks || [])
+    if (!recs) return { ok: false, code: 'bad_item', why: '보낼 아이템을 만들 수 없습니다.' }
+    var slots = splitOverflowSlots(recs)
+    if (slots.length === 0 && amt === 0) {
+      return { ok: true, ids: [], mails: 0, sent: 0, items: 0, money: 0, duplicate: true }
+    }
+    var title = Mail.trimStr(Mail.oneLine(o.title || '알림'))
+    if (!title) title = '알림'
+    if (title.length > CFG.MAX_TITLE) title = title.substring(0, CFG.MAX_TITLE)
+    var body = String(o.body === undefined || o.body === null ? '' : o.body)
+    if (body.length > CFG.MAX_BODY) body = body.substring(0, CFG.MAX_BODY)
+    var label = Mail.trimStr(Mail.oneLine(o.fromLabel || '서버')) || '서버'
+    if (label.length > CFG.NAME_MAX) label = label.substring(0, CFG.NAME_MAX)
+    var toName = String(o.toName || '')
+    if (!toName) {
+      var found = findRecipientByUuid(server, toUuid)
+      toName = found ? found.name : ''
+    }
+    var expireDays = Math.floor(Mail.numOf(o.expireDays, 0))
+    var baseIdem = o.idemKey ? String(o.idemKey).substring(0, 110) : ''
+
+    var chunks = []
+    var ci
+    if (slots.length === 0) {
+      chunks.push([])
+    } else {
+      for (ci = 0; ci < slots.length; ci += CFG.MAX_ATTACH) {
+        chunks.push(slots.slice(ci, ci + CFG.MAX_ATTACH))
+      }
+    }
+
+    var box = loadBox(server)
+    var now = nowMs()
+    var plan = []
+    var i
+    for (ci = 0; ci < chunks.length; ci++) {
+      var cRecs = chunks[ci]
+      var cMoney = ci === 0 ? amt : 0
+      var idemRaw = baseIdem ? ('sys:' + baseIdem + '#p' + (ci + 1)) : ''
+      var hash = Mail.hashStr(toUuid + '|' + label + '|' + title + '|' + body + '|' + cMoney + '|' +
+        cRecs.map(function (r) { return r.id + 'x' + r.count + r.comps }).join(','))
+      var item = { recs: cRecs, money: cMoney, idem: idemRaw, hash: hash, mailId: '', duplicate: false }
+      if (idemRaw) {
+        var prev = idemGet(server, idemRaw)
+        if (prev) {
+          if (prev.hash && prev.hash !== hash) {
+            return { ok: false, code: 'idem_conflict', why: '같은 멱등 키로 다른 우편을 보내려 했습니다.' }
+          }
+          var pf = prev.lines.length ? Mail.unpackRec(prev.lines[0]) : []
+          var plannedId = String(pf[1] || '')
+          if (plannedId && box.byId[plannedId]) {
+            if (prev.stage !== 'done') idemPut(server, idemRaw, 'done', hash, prev.lines, prev.created)
+            item.mailId = plannedId
+            item.duplicate = true
+            plan.push(item)
+            continue
+          }
+          if (prev.stage === 'done' && plannedId) {
+            // 편지가 이미 삭제/만료된 뒤의 재호출 — 다시 보내지 않는다
+            item.mailId = plannedId
+            item.duplicate = true
+            plan.push(item)
+            continue
+          }
+          // pending 인데 편지가 없다 — 계획된 id 로 마저 보낸다
+          item.mailId = plannedId
+        }
+      }
+      plan.push(item)
+    }
+
+    var newCount = 0
+    for (i = 0; i < plan.length; i++) if (!plan[i].duplicate) newCount++
+    if (mailsFor(box, toUuid).length + newCount > CFG.MAX_BOX_HARD) {
+      return { ok: false, code: 'box_full', why: '받는 사람 우편함이 가득 찼습니다.' }
+    }
+    if (newCount === 0) {
+      var dupIds = []
+      for (i = 0; i < plan.length; i++) dupIds.push(plan[i].mailId)
+      return { ok: true, ids: dupIds, mails: plan.length, sent: 0, items: slots.length, money: amt, duplicate: true, why: '이미 보낸 우편입니다.' }
+    }
+
+    var meta = readMeta(server)
+    var nextSeq = Math.max(Math.floor(Mail.numOf(box.seq, 0)), Math.floor(Mail.numOf(meta.seq, 0)))
+    for (i = 0; i < plan.length; i++) {
+      var pl = plan[i]
+      if (pl.duplicate) continue
+      if (pl.mailId) {
+        var n0 = Math.floor(Mail.numOf(String(pl.mailId).substring(1), 0))
+        if (n0 > nextSeq) nextSeq = n0
+      } else {
+        nextSeq++
+        pl.mailId = 'm' + nextSeq
+      }
+    }
+    if (nextSeq > box.seq) box.seq = nextSeq
+    if (box.seq > meta.seq) {
+      meta.seq = box.seq
+      writeMeta(server, meta)
+    }
+
+    // 멱등 기록을 먼저 pending 으로 남긴다 — 저장 실패 뒤 재시도 때 같은 id 로 마저 보낸다
+    for (i = 0; i < plan.length; i++) {
+      var pl2 = plan[i]
+      if (pl2.duplicate || !pl2.idem) continue
+      var prev2 = idemGet(server, pl2.idem)
+      if (prev2 && prev2.stage === 'pending' && prev2.lines.length) continue
+      if (!idemPut(server, pl2.idem, 'pending', pl2.hash, [Mail.packRec(['P', pl2.mailId, toUuid])], now)) {
+        return { ok: false, code: 'storage', why: '멱등 기록에 실패했습니다. 다시 시도해 주세요.' }
+      }
+    }
+
+    for (i = 0; i < plan.length; i++) {
+      var pl3 = plan[i]
+      if (pl3.duplicate) continue
+      var m = newMailRec()
+      m.id = pl3.mailId
+      m.toUuid = toUuid
+      m.toName = toName
+      m.fromUuid = String(o.fromUuid || 'system')
+      m.fromName = label
+      m.sentAt = now
+      m.title = title
+      m.body = body
+      m.money = pl3.money
+      m.idem = pl3.idem
+      m.flags = FLAG_SYSTEM | (o.returnMail ? FLAG_RETURN : 0)
+      m.expiresAt = expireDays > 0 ? (now + expireDays * 86400000) : 0
+      for (var k = 0; k < pl3.recs.length; k++) m.items.push(normalizeRec(pl3.recs[k], k))
+      box.mails.push(m)
+      box.byId[m.id] = m
+    }
+    if (!saveBox(server, box)) {
+      return { ok: false, code: 'storage', why: '우편함 저장에 실패했습니다. 다시 시도해 주세요.' }
+    }
+    for (i = 0; i < plan.length; i++) {
+      var pl4 = plan[i]
+      if (pl4.duplicate || !pl4.idem) continue
+      idemPut(server, pl4.idem, 'done', pl4.hash, [Mail.packRec(['P', pl4.mailId, toUuid])], now)
+    }
+    var ids = []
+    for (i = 0; i < plan.length; i++) ids.push(plan[i].mailId)
+    notifyNewMail(server, toUuid, label, '새 우편이 도착했습니다.')
+    return { ok: true, ids: ids, mails: plan.length, sent: newCount, items: slots.length, money: amt, duplicate: false }
+  }
+
+  // ══════════════════════════════════════════════════════════════
   // 9-b. (OP 전용) 관리 선물 발송
   //   · 첨부 아이템은 관리자 가방에서 "복제"해서 나눠 준다 — 가방 차감 없음.
   //     복제할 때 고유 식별자(uuid/unique/serial 류)는 지운다(가능 범위).
@@ -3776,6 +3994,11 @@
     //     items: [ItemStack|{id,count,comps,name,grade,enh}], money, idemKey, expireDays })
     //   → { ok, id, duplicate, code, why, items, money }
     sendSystemMail: sendSystemMail,
+    // 인벤토리 초과분 자동 우편 — 아이템이 4칸을 넘거나 스택을 넘어도 통을 나눠 전부 저장/전부 실패
+    //   sendOverflow(server, { toUuid, toName, fromLabel, title, body, items, money, idemKey, expireDays })
+    //   → { ok, ids, mails, sent, items, money, duplicate, code, why }
+    sendOverflow: sendOverflow,
+    sendSystemItems: sendOverflow,
     // 우편 보내기 (가방 대신 스택 목록) — fromLabel 로 보낸 사람 이름을 정할 수 있다
     sendTo: function (server, toUuid, toName, title, body, stacks, money, fromLabel, idemKey) {
       return sendSystemMail(server, {

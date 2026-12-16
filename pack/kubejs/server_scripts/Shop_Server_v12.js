@@ -3395,6 +3395,78 @@
     return have
   }
 
+  // ══════════════════════════════════════════════════════════════
+  // 인벤토리 초과분 → 우편함 (/우편함) 자동 발송 (상점 구매 공용)
+  //   인벤토리가 가득 차 못 들어간 수량은 바닥에 떨어뜨리거나 구매를 막지 않고
+  //   우편함으로 보낸다. 우편 저장 성공(ok)을 확인한 뒤에만 호출자가 완료 처리한다.
+  // ══════════════════════════════════════════════════════════════
+  function overflowMailApi() {
+    try {
+      var m = global.Mail
+      if (m && m.srv && typeof m.srv.sendOverflow === 'function') return m.srv
+    } catch (e) {}
+    return null
+  }
+
+  function uuidOfPlayer(player) {
+    try { var u = player.uuid; if (u) return String(u) } catch (e) {}
+    try { var u2 = player.getUUID(); if (u2) return String(u2) } catch (e2) {}
+    return ''
+  }
+
+  function serverOfPlayer(player) {
+    try { var s = player.server; if (s) return s } catch (e) {}
+    try { var s2 = player.getServer(); if (s2) return s2 } catch (e2) {}
+    return null
+  }
+
+  // 상점 상품(엔트리) → 우편 첨부 레코드 (컴포넌트·등급·강화 보존)
+  function entryMailRec(entry, count) {
+    var comps = String(entry.componentsStr === undefined || entry.componentsStr === null ? '' : entry.componentsStr)
+    var name = String(entry.itemId)
+    var grade = ''
+    var enh = 0
+    try {
+      var probe = makeStack(entry.itemId, 1, comps)
+      if (probe) {
+        var rc = null
+        try { rc = global.Mail.itemRec(probe) } catch (eRc) { rc = null }
+        if (rc) {
+          comps = String(rc.comps || '')
+          name = String(rc.name || name)
+          grade = String(rc.grade || '')
+          enh = Math.floor(Number(rc.enh) || 0)
+        } else {
+          name = entryDisplayName(entry, probe)
+        }
+      }
+    } catch (e) {}
+    return {
+      id: String(entry.itemId),
+      count: Math.max(1, Math.floor(Number(count) || 1)),
+      comps: comps, name: name, grade: grade, enh: enh
+    }
+  }
+
+  // 반환: 우편 API 결과({ok, ...}). ok 일 때만 우편함 저장이 확정된 것
+  function sendOverflowMail(player, items, title, body, idemKey) {
+    if (!items || items.length === 0) return { ok: true, sent: 0, duplicate: true }
+    var api = overflowMailApi()
+    if (!api) return { ok: false, code: 'no_mail', why: '우편함 시스템을 찾지 못했습니다.' }
+    var srv = serverOfPlayer(player)
+    if (!srv) return { ok: false, code: 'no_server', why: '서버를 찾지 못했습니다.' }
+    var uuid = uuidOfPlayer(player)
+    var res = null
+    try {
+      res = api.sendOverflow(srv, {
+        toUuid: uuid, toName: playerName(player), fromLabel: '상점',
+        title: title, body: body, items: items, money: 0, idemKey: idemKey || ''
+      })
+    } catch (e) { res = null }
+    if (!res) return { ok: false, code: 'error', why: '우편 발송 중 오류가 났습니다.' }
+    return res
+  }
+
   // 내용물(상자·가방)이 든 아이템인지. 팔면 안에 든 것까지 같이 사라지므로 제외한다.
   // 모드 가방은 custom_data 안에 내용물을 넣는 경우가 많아, 일반 상품 판매에서는
   // custom_data 자체를 아래 hasValuableComponents 로 함께 제외한다.
@@ -4706,13 +4778,7 @@
       return
     }
 
-    var ms = maxStackOf(entry)
-    var cap = inventoryCapacity(p, entry, ms)
-    if (cap < totalItems) {
-      sendShopState(server, p, '인벤토리 공간이 부족합니다. (필요: ' + totalItems + '개)')
-      return
-    }
-
+    // 인벤토리 공간이 부족해도 구매를 막지 않는다 — 들어가는 만큼 넣고 남는 수량은 우편함으로 보낸다.
     var txId = journalAdd(server, p, 'buy', totalPrice, entry.itemId + ' x' + totalItems)
     if (!deductMoney(p, totalPrice)) {
       journalRemove(server, txId)
@@ -4721,15 +4787,26 @@
     }
 
     var added = giveItems(p, entry, totalItems)
+    var overflowCount = Math.max(0, totalItems - added)
+    var mailedOk = true
+    var mailWhy = ''
+    if (overflowCount > 0) {
+      var mailRes = sendOverflowMail(p, [entryMailRec(entry, overflowCount)],
+        '구매한 상품 (' + entryDisplayName(entry, probe) + ')',
+        '인벤토리가 가득 차 우편함으로 보낸 구매 상품입니다.\n' +
+          entryDisplayName(entry, probe) + ' x' + overflowCount + '\n/우편함 에서 받아 주세요.',
+        'shop-buy:' + txId)
+      mailedOk = !!(mailRes && mailRes.ok)
+      if (!mailedOk) mailWhy = (mailRes && mailRes.why ? String(mailRes.why) : '')
+    }
 
-    if (added < totalItems) {
-      // 실제로 받은 만큼만, 지급된 일반 아이템만 회수하고 전액 환불한다
-      // (원래 있던 인챈트/손상 장비는 회수하지 않는다)
+    if (!mailedOk) {
+      // 우편 저장 실패 — 인벤에 들어간 만큼만 회수하고 전액 환불한다 (복사·손실 없음)
       var takenBack = added > 0 ? takeGivenItems(p, entry, added) : 0
       var refund = depositExact(p, totalPrice)
       if (refund.ok && takenBack >= added) {
         journalRemove(server, txId)
-        sendShopState(server, p, '인벤토리 공간이 부족하여 구매를 취소했습니다.')
+        sendShopState(server, p, '우편함 저장에 실패해 구매를 취소했습니다.' + (mailWhy ? (' (' + mailWhy + ')') : ''))
       } else {
         // 환불/회수 실패 — 저널을 남겨 운영자가 확인할 수 있게 한다
         sendShopState(server, p, '구매 취소 중 환불에 문제가 생겼습니다. 관리자에게 알려 주세요. (기록 ' + txId + ')')
@@ -4758,7 +4835,8 @@
       var d = entry.priceRate - rateBefore
       rateNote = ' [시세 ' + (d >= 0 ? '+' : '') + d + '% → ' + entry.priceRate + '%]'
     }
-    sendShopState(server, p, '구매 완료! ' + entryDisplayName(entry, probe) + ' ' + qty + '개 (-' + SHARED.formatMoney(totalPrice) + '원)' + rateNote)
+    var mailNote = overflowCount > 0 ? (' (인벤토리 초과분 ' + overflowCount + '개는 우편함으로 발송)') : ''
+    sendShopState(server, p, '구매 완료! ' + entryDisplayName(entry, probe) + ' ' + qty + '개 (-' + SHARED.formatMoney(totalPrice) + '원)' + rateNote + mailNote)
   }))
 
   // ══════════════════════════════════════════════════════════════
@@ -5042,11 +5120,7 @@
       return
     }
 
-    // 2단계: 인벤토리 공간 (여러 상품이 칸을 나눠 쓰므로 미리 채워 본다)
-    if (!simulateCartFit(p, plan)) {
-      sendShopState(server, p, '인벤토리 공간이 부족합니다. (필요: ' + totalItemsAll + '개)')
-      return
-    }
+    // 2단계: 인벤토리 공간은 보지 않는다 — 모자란 만큼은 지급 후 우편함으로 보낸다
 
     // 3단계: 잔액
     if (!getBankAccount(p)) {
@@ -5068,11 +5142,11 @@
     }
 
     // 감사 수정: Inventory.add 반환값만 믿지 않고 줄마다 실제로 늘어난
-    // 개수를 센다(giveItems). 하나라도 모자라면 부분 지급으로 보고 전부
-    // 되돌린다 — 예전에는 반만 들어가도 전액 결제될 수 있었다.
+    // 개수를 센다(giveItems). 인벤토리에 못 들어간 몫은 우편함으로 보낸다.
     var givenByKey = {}
     var givenEntryByKey = {}
-    var allGiven = true
+    var overflowItems = []
+    var overflowTotal = 0
     for (var g = 0; g < plan.length; g++) {
       var pl = plan[g]
       var got = giveItems(p, pl.entry, pl.items)
@@ -5080,13 +5154,25 @@
       givenByKey[key] = (givenByKey[key] || 0) + got
       givenEntryByKey[key] = pl.entry
       if (got < pl.items) {
-        allGiven = false
-        break
+        var rest = pl.items - got
+        overflowItems.push(entryMailRec(pl.entry, rest))
+        overflowTotal += rest
       }
     }
 
-    if (!allGiven) {
-      // 같은 아이템이 여러 줄이어도 합친 만큼만, 지급된 일반 아이템만 회수한다
+    var mailedOk = true
+    var mailWhy = ''
+    if (overflowItems.length > 0) {
+      var mailRes = sendOverflowMail(p, overflowItems,
+        '장바구니 구매 상품',
+        '인벤토리가 가득 차 우편함으로 보낸 구매 상품입니다. (총 ' + overflowTotal + '개)\n/우편함 에서 받아 주세요.',
+        'shop-cart:' + txId)
+      mailedOk = !!(mailRes && mailRes.ok)
+      if (!mailedOk) mailWhy = (mailRes && mailRes.why ? String(mailRes.why) : '')
+    }
+
+    if (!mailedOk) {
+      // 우편 저장 실패 — 지급된 일반 아이템만 회수하고 전액 환불한다
       // (원래 있던 인챈트/손상 장비는 회수하지 않는다)
       var rollbackOk = true
       for (var rk in givenByKey) {
@@ -5098,7 +5184,7 @@
       var refund = depositExact(p, total)
       if (refund.ok && rollbackOk) {
         journalRemove(server, txId)
-        sendShopState(server, p, '인벤토리 공간이 부족하여 장바구니 결제를 취소했습니다.')
+        sendShopState(server, p, '우편함 저장에 실패해 장바구니 결제를 취소했습니다.' + (mailWhy ? (' (' + mailWhy + ')') : ''))
       } else {
         sendShopState(server, p, '장바구니 취소 중 환불에 문제가 생겼습니다. 관리자에게 알려 주세요. (기록 ' + txId + ')')
       }
@@ -5124,7 +5210,8 @@
     // v11: 결제가 끝났으니 서버에 저장된 장바구니도 비운다 (클라이언트는 clearCart 로 비운다)
     saveCartText(p, '')
 
-    sendShopState(server, p, '장바구니 결제 완료! ' + plan.length + '종 ' + totalItemsAll + '개 (-' + SHARED.formatMoney(total) + '원)', true)
+    sendShopState(server, p, '장바구니 결제 완료! ' + plan.length + '종 ' + totalItemsAll + '개 (-' + SHARED.formatMoney(total) + '원)' +
+      (overflowTotal > 0 ? (' (인벤토리 초과분 ' + overflowTotal + '개는 우편함으로 발송)') : ''), true)
   }))
 
   // ── v11: 장바구니 저장 — 담기·수량·빼기·비우기 때마다 클라이언트가 보낸다 ──

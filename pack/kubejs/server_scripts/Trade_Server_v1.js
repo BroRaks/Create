@@ -417,15 +417,15 @@
     return rec
   }
 
-  // 아이템 한 개(레코드)를 준다. 반환 { status:'inv'|'drop'|'fail', left:못 준 개수 }
-  // 부분 전달이 일어나도 못 준 개수만 돌려주므로, 호출 쪽이 그만큼만 큐에 넣으면
-  // 소실도 복제도 없다. 드롭은 개수를 셀 수 없어 마지막 수단으로만 쓴다.
+  // 아이템 한 개(레코드)를 가방에 넣는다. 반환 { status:'inv'|'left', left:못 넣은 개수 }
+  // 부분 전달이 일어나도 못 넣은 개수만 돌려주므로, 호출 쪽이 그만큼만
+  // 우편함으로 보내거나 보관 큐에 넣으면 소실도 복제도 없다.
+  // ★ 바닥 드롭 금지 — 가방이 가득 차면 호출 쪽이 우편함으로 보낸다.
   function giveRec(p, rec) {
     var total = Math.max(1, Math.floor(Number(rec && rec.count) || 1))
     if (!p || !rec) return { status: 'fail', left: total }
     if (isDead(p)) return { status: 'fail', left: total }
     var left = total
-    var dropped = false
     var inv = invOf(p)
     if (inv) {
       // 1) 같은 아이템 칸에 합치기 + 빈 칸 채우기 (칸 단위로 검증 가능)
@@ -463,17 +463,42 @@
       }
     }
     if (left <= 0) return { status: 'inv', left: 0 }
-    // 2) 가방이 가득 — 남은 만큼만 발밑에 떨군다
-    var dropStack = TA.makeStack(rec.id, left, rec.comps)
-    if (dropStack) {
-      try {
-        p.drop(dropStack, false)
-        dropped = true
-        left = 0
-      } catch (e3) {}
+    return { status: 'left', left: left }
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  // 우편함 초과분 발송 — 바닥 드롭 대신 우편함(/우편함)으로 보낸다
+  // ══════════════════════════════════════════════════════════════
+  function overflowMailApi() {
+    try {
+      var m = global.Mail
+      if (m && m.srv && typeof m.srv.sendOverflow === 'function') return m.srv
+    } catch (e) {}
+    return null
+  }
+
+  function recMailItem(it, count) {
+    return {
+      id: String(it.id), count: Math.max(1, Math.floor(Number(count) || 1)),
+      comps: String(it.comps || ''), name: String(it.name || it.id),
+      grade: String(it.grade || ''), enh: Math.floor(Number(it.enh) || 0)
     }
-    if (left > 0) return { status: 'fail', left: left }
-    return { status: dropped ? 'drop' : 'inv', left: 0 }
+  }
+
+  function sendOverflowMail(server, toUuid, toName, items, title, body, idemKey) {
+    if (!items || items.length === 0) return { ok: true, duplicate: true }
+    var api = overflowMailApi()
+    if (!api) return { ok: false, code: 'no_mail', why: '우편함 시스템을 찾지 못했습니다.' }
+    if (!server) return { ok: false, code: 'no_server', why: '서버를 찾지 못했습니다.' }
+    var res = null
+    try {
+      res = api.sendOverflow(server, {
+        toUuid: String(toUuid || ''), toName: String(toName || ''),
+        fromLabel: '거래', title: title, body: body,
+        items: items, money: 0, idemKey: idemKey || ''
+      })
+    } catch (e) { res = null }
+    return res || { ok: false, code: 'error', why: '우편 발송 중 오류가 났습니다.' }
   }
 
   function isDead(p) {
@@ -848,10 +873,12 @@
   // 6. 세션 정리 · 반환
   // ══════════════════════════════════════════════════════════════
   // 아이템을 주인에게 돌려준다. 접속이 없거나 전달이 실패하면 '다음 접속 때 줄 목록'에 넣는다.
-  function returnTo(server, p, uuid, name, items) {
-    var dropped = 0
+  // 인벤토리가 가득 차 못 넣은 몫은 우편함으로 보낸다(실패하면 보관 큐로).
+  // tag: 같은 반환을 다시 시도해도 중복 우편이 안 되게 하는 세션 식별자(있으면 멱등 키에 사용)
+  function returnTo(server, p, uuid, name, items, tag) {
+    var mailed = 0
     var queued = 0
-    if (!items) return { dropped: 0, queued: 0 }
+    if (!items) return { mailed: 0, queued: 0 }
     for (var i = 0; i < items.length; i++) {
       var it = items[i]
       if (!p || isDead(p)) {
@@ -863,14 +890,20 @@
       try { r = giveRec(p, it) } catch (e) { r = null }
       if (!r) r = { status: 'fail', left: Math.max(1, Math.floor(Number(it.count) || 1)) }
       if (r.left > 0) {
-        // 못 준 만큼만 큐에 넣는다 (준 만큼은 다시 주지 않는다)
-        addReturn(server, uuid, name, { id: it.id, count: r.left, comps: it.comps })
-        queued++
-      } else if (r.status === 'drop') {
-        dropped++
+        var idem = tag ? ('trade-return:' + String(tag) + ':' + i) : ''
+        var mailRes = sendOverflowMail(server, uuid, name, [recMailItem(it, r.left)],
+          '거래 아이템 반환',
+          '거래가 취소되어 돌려드리는 아이템입니다.\n인벤토리가 가득 차 우편함으로 보냈습니다. (/우편함)',
+          idem)
+        if (mailRes && mailRes.ok) mailed++
+        else {
+          // 우편 발송도 실패하면 다음 접속에 줄 목록에 넣는다 (유실 방지)
+          addReturn(server, uuid, name, { id: it.id, count: r.left, comps: it.comps })
+          queued++
+        }
       }
     }
-    return { dropped: dropped, queued: queued }
+    return { mailed: mailed, queued: queued }
   }
 
   function closeSession(server, s, stage, msg) {
@@ -883,12 +916,12 @@
     var backA
     var backB
     if (s.deliver) {
-      backA = returnTo(server, pa, s.aUuid, s.aName, s.deliver.toA)
-      backB = returnTo(server, pb, s.bUuid, s.bName, s.deliver.toB)
+      backA = returnTo(server, pa, s.aUuid, s.aName, s.deliver.toA, s.id + ':deliver')
+      backB = returnTo(server, pb, s.bUuid, s.bName, s.deliver.toB, s.id + ':deliver')
       s.deliver = null
     } else {
-      backA = returnTo(server, pa, s.aUuid, s.aName, s.sideA.items)
-      backB = returnTo(server, pb, s.bUuid, s.bName, s.sideB.items)
+      backA = returnTo(server, pa, s.aUuid, s.aName, s.sideA.items, s.id + ':side')
+      backB = returnTo(server, pb, s.bUuid, s.bName, s.sideB.items, s.id + ':side')
     }
     s.sideA.items = []
     s.sideB.items = []
@@ -904,12 +937,12 @@
     saveEscrow(server)
     if (pa) {
       sendStateTo(server, s, 'A', pa, msg || '거래가 취소되었습니다.')
-      if (backA.dropped > 0) tell(pa, '[거래] 가방이 가득 차 돌려받은 아이템 ' + backA.dropped + '개를 발밑에 떨어뜨렸습니다.')
+      if (backA.mailed > 0) tell(pa, '[거래] 가방이 가득 차 돌려받은 아이템 ' + backA.mailed + '개를 우편함으로 보냈습니다. (/우편함)')
       if (backA.queued > 0) tell(pa, '[거래] 아이템 ' + backA.queued + '칸은 다음 접속 때 돌려드립니다.')
     }
     if (pb) {
       sendStateTo(server, s, 'B', pb, msg || '거래가 취소되었습니다.')
-      if (backB.dropped > 0) tell(pb, '[거래] 가방이 가득 차 돌려받은 아이템 ' + backB.dropped + '개를 발밑에 떨어뜨렸습니다.')
+      if (backB.mailed > 0) tell(pb, '[거래] 가방이 가득 차 돌려받은 아이템 ' + backB.mailed + '개를 우편함으로 보냈습니다. (/우편함)')
       if (backB.queued > 0) tell(pb, '[거래] 아이템 ' + backB.queued + '칸은 다음 접속 때 돌려드립니다.')
     }
   }
@@ -939,18 +972,28 @@
   }
 
   // 한 사람에게 전달 목록을 한 칸씩 주고, 줄 때마다 저널(에스크로 기록)을 갱신한다.
-  // 실패한 칸은 반환 큐로 보내므로 소실이 없고, 이미 준 칸은 저널에서 빠져 복제가 없다.
+  // 인벤토리에 못 들어간 몫은 우편함으로 보내고, 우편 발송도 실패하면 반환 큐로 보낸다.
+  // 이미 준 칸은 저널에서 빠져 복제가 없다.
   function deliverList(server, s, p, uuid, name, list) {
-    var out = { dropped: 0, queued: 0 }
+    var out = { mailed: 0, queued: 0 }
+    var seq = 0
     while (list.length > 0) {
       var it = list[0]
       var r = null
       try { r = (p && !isDead(p)) ? giveRec(p, it) : null } catch (e) { r = null }
       if (!r) r = { status: 'fail', left: Math.max(1, Math.floor(Number(it.count) || 1)) }
       if (r.left > 0) {
-        addReturn(server, uuid, name, { id: it.id, count: r.left, comps: it.comps })
-        out.queued++
-      } else if (r.status === 'drop') out.dropped++
+        var mailRes = sendOverflowMail(server, uuid, name, [recMailItem(it, r.left)],
+          '거래 아이템',
+          '1:1 거래로 받은 아이템입니다.\n인벤토리가 가득 차 우편함으로 보냈습니다. (/우편함)',
+          'trade-deliver:' + String(s.id) + ':' + String(uuid) + ':' + seq)
+        if (mailRes && mailRes.ok) out.mailed++
+        else {
+          addReturn(server, uuid, name, { id: it.id, count: r.left, comps: it.comps })
+          out.queued++
+        }
+      }
+      seq++
       list.splice(0, 1)
       saveEscrow(server)
     }
@@ -981,8 +1024,7 @@
     if (mB > 0 && balB < 0) return abort('상대 은행 계좌를 확인하지 못해 거래를 취소했습니다.')
     if (mA > 0 && balA < mA) return abort('내 잔액이 부족해 거래를 취소했습니다. (보유 ' + TA.fmtMoney(balA) + '원)')
     if (mB > 0 && balB < mB) return abort('상대 잔액이 부족해 거래를 취소했습니다.')
-    if (!canFit(pa, s.sideB.items)) return abort('내 가방 공간이 부족해 거래를 취소했습니다. (칸을 비우고 다시 시도해 주세요)')
-    if (!canFit(pb, s.sideA.items)) return abort('상대 가방 공간이 부족해 거래를 취소했습니다.')
+    // 가방 공간이 부족해도 거래를 막지 않는다 — 못 받은 몫은 우편함으로 보낸다
 
     var fromA = describeSide(s.sideA)
     var fromB = describeSide(s.sideB)
@@ -1024,8 +1066,8 @@
     s.sideA.items = []
     s.sideB.items = []
     saveEscrow(server)
-    var toA = { dropped: 0, queued: 0 }
-    var toB = { dropped: 0, queued: 0 }
+    var toA = { mailed: 0, queued: 0 }
+    var toB = { mailed: 0, queued: 0 }
     try {
       toA = deliverList(server, s, pa, s.aUuid, s.aName, s.deliver.toA)
       toB = deliverList(server, s, pb, s.bUuid, s.bName, s.deliver.toB)
@@ -1033,8 +1075,8 @@
       // 예외가 나도 남은 것은 저널에 있다 — 큐로 옮겨 소실/복제를 막는다
       console.error('[거래] 아이템 전달 중 예외 → ' + eItem)
       if (s.deliver) {
-        returnTo(server, null, s.aUuid, s.aName, s.deliver.toA)
-        returnTo(server, null, s.bUuid, s.bName, s.deliver.toB)
+        returnTo(server, null, s.aUuid, s.aName, s.deliver.toA, s.id + ':catch')
+        returnTo(server, null, s.bUuid, s.bName, s.deliver.toB, s.id + ':catch')
         s.deliver = null
       }
     }
@@ -1059,8 +1101,8 @@
       tell(pa, '[거래] 송금 — 보냄 ' + TA.fmtMoney(mA) + '원 · 받음 ' + TA.fmtMoney(mB) + '원')
       tell(pb, '[거래] 송금 — 보냄 ' + TA.fmtMoney(mB) + '원 · 받음 ' + TA.fmtMoney(mA) + '원')
     }
-    if (toA.dropped > 0) tell(pa, '[거래] 가방이 가득 차 받은 아이템 ' + toA.dropped + '개를 발밑에 떨어뜨렸습니다.')
-    if (toB.dropped > 0) tell(pb, '[거래] 가방이 가득 차 받은 아이템 ' + toB.dropped + '개를 발밑에 떨어뜨렸습니다.')
+    if (toA.mailed > 0) tell(pa, '[거래] 가방이 가득 차 받은 아이템 ' + toA.mailed + '개를 우편함으로 보냈습니다. (/우편함)')
+    if (toB.mailed > 0) tell(pb, '[거래] 가방이 가득 차 받은 아이템 ' + toB.mailed + '개를 우편함으로 보냈습니다. (/우편함)')
     if (toA.queued > 0) tell(pa, '[거래] 받은 아이템 ' + toA.queued + '칸은 다음 접속 때 지급됩니다.')
     if (toB.queued > 0) tell(pb, '[거래] 받은 아이템 ' + toB.queued + '칸은 다음 접속 때 지급됩니다.')
     try {
@@ -1585,20 +1627,34 @@
     var waits = peekReturns(server, u)
     if (waits.length === 0) return
     var results = {}
-    var dropped = 0
+    var mailed = 0
     var failed = 0
     for (var i = 0; i < waits.length; i++) {
       var w = waits[i]
       var r = null
       try { r = giveRec(p, w) } catch (e) { r = null }
       if (!r) r = { status: 'fail', left: w.count }
-      results[w.line] = r.left
-      if (r.left > 0) failed++
-      else if (r.status === 'drop') dropped++
+      if (r.left > 0) {
+        // 가방이 가득 차도 바닥에 떨어뜨리지 않는다 — 우편함으로 보낸다
+        var mailRes = sendOverflowMail(server, u, playerName(p), [recMailItem(w, r.left)],
+          '거래 아이템 반환',
+          '거래 중 접속이 끊겨 보관하고 있던 아이템입니다.\n인벤토리가 가득 차 우편함으로 보냈습니다. (/우편함)',
+          '')
+        if (mailRes && mailRes.ok) {
+          results[w.line] = 0
+          mailed++
+        } else {
+          results[w.line] = r.left
+          failed++
+        }
+      } else {
+        results[w.line] = 0
+      }
     }
     settleReturns(server, u, results)
-    tell(p, '[거래] 거래 중 접속이 끊겨 보관하고 있던 아이템 ' + waits.length + '칸을 돌려드렸습니다.')
-    if (dropped > 0) tell(p, '[거래] 가방이 가득 차 ' + dropped + '칸을 발밑에 떨어뜨렸습니다.')
+    var givenOk = waits.length - mailed - failed
+    if (givenOk > 0) tell(p, '[거래] 거래 중 접속이 끊겨 보관하고 있던 아이템 ' + givenOk + '칸을 돌려드렸습니다.')
+    if (mailed > 0) tell(p, '[거래] 가방이 가득 차 ' + mailed + '칸은 우편함으로 보냈습니다. (/우편함)')
     if (failed > 0) tell(p, '[거래] ' + failed + '칸은 아직 전달하지 못해 보관 중입니다. 다음 접속 때 다시 드립니다.')
   }))
 

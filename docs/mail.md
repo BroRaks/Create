@@ -76,12 +76,36 @@ var Mail = global.Mail
 Mail.srv.sendTo(server, toUuid, toName, '제목', '내용', [itemStack], 1000, '보낸이름')
 // 서버 이름으로 보내기
 Mail.srv.sendSystem(server, toUuid, toName, '제목', '내용', [itemStack], 0)
+// 인벤토리 초과분 자동 우편 — 4칸 초과·스택(64) 초과 수량도 통을 나눠 안전하게 저장
+//   전부 저장되거나 전부 실패한다(한 번의 saveBox). idemKey 재시도는 중복 발송 없음.
+//   → { ok, ids, mails, sent, items, money, duplicate, code, why }
+Mail.srv.sendOverflow(server, {
+  toUuid: uuid, toName: '이름', fromLabel: '출석 보상', title: '1일차 출석 보상', body: '…',
+  items: [ItemStack 또는 {id,count,comps,name,grade,enh}], money: 0, idemKey: '출석-1일차-…'
+})
 // 읽지 않은 우편 수 · 수령 · 열기
 Mail.srv.unread(server, uuid)
 Mail.srv.claim(server, player, mailId)
 Mail.srv.open(server, player, '')
 Mail.srv.stats(server)   // { total, unclaimed, outbox }
 ```
+
+### 인벤토리 만석 시 자동 우편 연동 (시스템 지급·반환)
+
+시스템이 아이템을 지급·반환할 때 인벤토리에 못 들어간 몫은 바닥 드롭·보류 대신 `sendOverflow` 로
+우편함에 넣는다. 우편함도 저장하지 못하면 기존 보관(attn_pending · forge_pending_give ·
+engrave_pending_refund_v1 · ta_returns 등)으로 떨어뜨려 유실을 막고, 그 보관분도 다음 접속/열기 때
+우편함으로 이관한다.
+
+| 시스템 | 우편으로 가는 상황 |
+| --- | --- |
+| 출석 (`Attendance_Server_v1.js`) | 출석 체크 보상 중 가방에 못 넣은 몫 → 발신자 `출석 보상`, 제목 `N일차 출석 보상`. 옛 `attn_pending` 은 접속 시 우편함으로 이관, `/출석 받기` 도 남은 몫을 우편함으로. |
+| 상점 (`Shop_Server_v12.js`) | 단일 구매·장바구니 구매에서 가방에 못 넣은 수량 → 발신자 `상점`. 우편 저장 실패 시 인벤 회수 + 전액 환불. |
+| 거래 (`Trade_Server_v1.js`) | 거래 성사 지급·취소/중단 반환·재접속 반환에서 가방에 못 넣은 몫 → 발신자 `거래`. |
+| 강화 (`Forge_Server_v9.js`) | `giveId` 보상·환불(감정의 금 주괴 환불 포함)이 가방에 못 넣을 때 → 발신자 `강화`. |
+| 각인 (`Engrave_Server_v2.js`) | 재료 환불·거스름·옛 미지급 환불이 가방에 못 넣을 때 → 발신자 `각인`. |
+| 생활 (`Life_Server_v5.js`) | OP 재료 지급·승급 환불·장신구 반환만 우편함. 일반 채광·농사·사냥 패시브 보너스는 기존처럼 드롭. |
+| 거래소 (`Exchange_Server_v1.js`) | 모든 정산이 원래 우편(보류 큐 → 우편함)으로 가고, 우편 수령 시 가방이 부족하면 편지를 그대로 둔다. |
 
 ## 화면
 

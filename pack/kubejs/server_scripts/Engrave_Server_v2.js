@@ -683,6 +683,8 @@
     if (stored !== null && stored.length && !pendingWrite(player, [])) return 0
     delete PENDING_MEM[u]
     var remain = []
+    var itemBacks = []
+    var itemBackTotal = 0
     var delivered = 0
     for (var i = 0; i < entries.length; i++) {
       var e = entries[i]
@@ -691,7 +693,27 @@
       else if (e.kind === 'xp') got = refundXpExact(player, e.n).given
       else got = giveExact(player, e.kind, e.n).given
       delivered += got
-      if (got < e.n) remain.push({ kind: e.kind, n: e.n - got })
+      if (got < e.n) {
+        remain.push({ kind: e.kind, n: e.n - got })
+        if (e.kind !== 'bank' && e.kind !== 'xp') {
+          itemBacks.push({ id: String(e.kind), count: e.n - got })
+          itemBackTotal += (e.n - got)
+        }
+      }
+    }
+    // 옛 보관분 중 인벤토리 초과 아이템은 우편함으로 이관한다
+    if (itemBacks.length > 0) {
+      var mailRes = sendOverflowMail(player, itemBacks, '각인 환불',
+        '보관 중이던 각인 재료 환불입니다.\n인벤토리가 가득 차 우편함으로 보냈습니다.\n총 ' + itemBackTotal + '개\n/우편함 에서 받아 주세요.', '')
+      if (mailRes && mailRes.ok) {
+        var stillRemain = []
+        for (var sr = 0; sr < remain.length; sr++) {
+          if (remain[sr].kind === 'bank' || remain[sr].kind === 'xp') stillRemain.push(remain[sr])
+        }
+        remain = stillRemain
+        delivered += itemBackTotal
+        try { tell(player, '[각인] 인벤토리가 가득 차 환불 아이템 ' + itemBackTotal + '개를 우편함으로 보냈습니다. (/우편함)') } catch (eMail) {}
+      }
     }
     if (remain.length) savePending(player, remain)
     if (delivered > 0) {
@@ -700,6 +722,35 @@
       tell(player, '[각인] 보관 중이던 환불을 지급했습니다.')
     }
     return delivered
+  }
+
+  // ── 인벤토리 초과분 → 우편함 (/우편함) ─────────────────────────
+  function overflowMailApi() {
+    try {
+      var m = global.Mail
+      if (m && m.srv && typeof m.srv.sendOverflow === 'function') return m.srv
+    } catch (e) {}
+    return null
+  }
+
+  // 반환: 우편 API 결과({ok, ...}). ok 일 때만 우편함 저장이 확정된 것
+  function sendOverflowMail(player, items, title, body, idemKey) {
+    if (!items || items.length === 0) return { ok: true, duplicate: true }
+    var api = overflowMailApi()
+    if (!api) return { ok: false, code: 'no_mail', why: '우편함 시스템을 찾지 못했습니다.' }
+    var srv = serverOf(player)
+    if (!srv) return { ok: false, code: 'no_server', why: '서버를 찾지 못했습니다.' }
+    var name = ''
+    try { name = String(player.getName().getString()) } catch (eN) {}
+    if (!name) { try { name = String(player.username || '') } catch (eN2) {} }
+    var res = null
+    try {
+      res = api.sendOverflow(srv, {
+        toUuid: uuidOf(player), toName: name, fromLabel: '각인',
+        title: title, body: body, items: items, money: 0, idemKey: idemKey || ''
+      })
+    } catch (e) { res = null }
+    return res || { ok: false, code: 'error', why: '우편 발송 중 오류가 났습니다.' }
   }
 
   // ── 결제 원장 — 검증된 차감만 기록, 그만큼만 환불 (멱등) ──
@@ -722,16 +773,37 @@
     var entries = ledgerEntries(ledger)
     if (!entries.length) { ledger.settled = true; return true }
     var remain = []
+    var itemBacks = []
+    var itemBackTotal = 0
     for (var i = 0; i < entries.length; i++) {
       var e = entries[i]
       var got = 0
       if (e.kind === 'bank') got = depositBankExact(player, e.n).deposited
       else if (e.kind === 'xp') got = refundXpExact(player, e.n).given
       else got = giveExact(player, e.kind, e.n).given
-      if (got < e.n) remain.push({ kind: e.kind, n: e.n - got })
+      if (got < e.n) {
+        remain.push({ kind: e.kind, n: e.n - got })
+        if (e.kind !== 'bank' && e.kind !== 'xp') {
+          itemBacks.push({ id: String(e.kind), count: e.n - got })
+          itemBackTotal += (e.n - got)
+        }
+      }
     }
     ledger.bank = 0; ledger.ingots = 0; ledger.crystal = 0; ledger.crystalSub = 0; ledger.xp = 0
     ledger.settled = true
+    // 인벤토리가 가득 차 못 돌려준 아이템은 우편함으로 보낸다
+    if (itemBacks.length > 0) {
+      var mailRes = sendOverflowMail(player, itemBacks, '각인 환불',
+        '인벤토리가 가득 차 우편함으로 보낸 각인 재료 환불입니다.\n총 ' + itemBackTotal + '개\n/우편함 에서 받아 주세요.', '')
+      if (mailRes && mailRes.ok) {
+        var stillRemain = []
+        for (var sr = 0; sr < remain.length; sr++) {
+          if (remain[sr].kind === 'bank' || remain[sr].kind === 'xp') stillRemain.push(remain[sr])
+        }
+        remain = stillRemain
+        try { tell(player, '[각인] 인벤토리가 가득 차 환불 아이템 ' + itemBackTotal + '개를 우편함으로 보냈습니다. (/우편함)') } catch (eMail) {}
+      }
+    }
     if (remain.length) {
       savePending(player, remain)
       tell(player, '[각인] 환불 일부를 지금 지급하지 못해 보관했습니다. 인벤토리를 비우고 창을 다시 열면 지급됩니다.')
@@ -1446,7 +1518,17 @@
         var remainChange = []
         if (changeIngots > 0) {
           var g1 = giveExact(player, F.SUB_GOLD_ID, changeIngots)
-          if (g1.given < changeIngots) remainChange.push({ kind: F.SUB_GOLD_ID, n: changeIngots - g1.given })
+          if (g1.given < changeIngots) {
+            var chLeft = changeIngots - g1.given
+            var chMail = sendOverflowMail(player, [{ id: String(F.SUB_GOLD_ID), count: chLeft }],
+              '각인 거스름돈',
+              '칸 비우기 거스름 금 주괴입니다.\n인벤토리가 가득 차 우편함으로 보냈습니다. (/우편함)', '')
+            if (chMail && chMail.ok) {
+              try { tell(player, '[각인] 인벤토리가 가득 차 거스름 금 주괴 ' + chLeft + '개를 우편함으로 보냈습니다. (/우편함)') } catch (eCh) {}
+            } else {
+              remainChange.push({ kind: F.SUB_GOLD_ID, n: chLeft })
+            }
+          }
         }
         if (changeBank > 0) {
           var g2 = depositBankExact(player, changeBank)
