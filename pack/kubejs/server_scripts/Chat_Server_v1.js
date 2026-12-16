@@ -4,7 +4,7 @@
 // 필요 파일
 //   kubejs/client_scripts/Chat_Client_v1.js   (탭·우클릭 팝업 화면)
 //   kubejs/server_scripts/Profile_Server_v18.js (칭호·닉네임 데이터 — v17 은 지운다)
-//   kubejs/startup_scripts/Life_Shared_v3.js  (생활 7종 단계 — 없으면 생활 정보만 빼고 동작)
+//   kubejs/startup_scripts/Life_Shared_v3.js  (생활 6종 단계 — 없으면 생활 정보만 빼고 동작)
 //   kubejs/startup_scripts/Profile_Shared_v1.js (색 이름표)
 //   FTB Teams(dev.ftb.mods.ftbteams) — 있으면 파티 기능 사용, 없으면 파티 관련만 안내하고 나머지는 그대로
 //

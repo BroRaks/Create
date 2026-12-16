@@ -32,7 +32,7 @@ global.RankingShared = (function () {
     },
     {
       id: 'life', label: '생활 마스터', short: '생활', icon: 'sprout',
-      unit: 'Lv', desc: '7대 생활 숙련 총합', higher: 'high'
+      unit: 'Lv', desc: '6대 생활 숙련 총합', higher: 'high'
     },
     {
       id: 'combat', label: '전투 · 사냥', short: '전투', icon: 'sword',
@@ -45,13 +45,13 @@ global.RankingShared = (function () {
   ]
 
   // 생활 숙련 — Life_Shared_v3 가 있으면 그 이름표를 쓰고, 없을 때만 이 표를 쓴다
+  //   6종(채광·농사·축산·낚시·요리·사냥) — 제련은 빠졌다
   var SKILL_FALLBACK = [
     { id: 'mining', name: '채광' },
     { id: 'farming', name: '농사' },
     { id: 'husbandry', name: '축산' },
     { id: 'fishing', name: '낚시' },
     { id: 'cooking', name: '요리' },
-    { id: 'smelting', name: '제련' },
     { id: 'hunting', name: '사냥' }
   ]
 

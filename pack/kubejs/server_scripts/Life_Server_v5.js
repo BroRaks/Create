@@ -2,6 +2,12 @@
 // 생활 숙련 서버 로직 — 인게임 행동으로 숙련치를 쌓고, 승급시키고, 저장한다.
 // 필요: kubejs/startup_scripts/Life_Shared_v3.js (표/공용 함수) + kubejs/client_scripts/Life_Client_v17.js (화면)
 //
+// v5.1 — 제련(smelting) 제거 (7종 → 6종)
+//   · 화로·용광로·훈연기에서 결과물을 꺼낼 때 주던 제련 숙련치·`제련 1개 더` 패시브를 걷어냈다
+//     (ItemEvents.smelted · NeoForge ItemSmeltedEvent 연결과 smeltingBonus 함수를 함께 삭제)
+//   · 적립 기준은 6종(채광·농사·축산·낚시·요리·사냥) · 단계 합 최대 300
+//     · 저장 문자열에 옛 `smelting` 줄이 남아 있어도 Shared.parseSkills 가 무시한다
+//
 // v5 — 사냥(7번째 생활) · 요리/사냥 해금 특전
 //   · 사냥: 적대 몬스터(net.minecraft.world.entity.monster.Monster)를 잡으면 숙련치,
 //     가축(ANIMALS)은 축산 그대로 — 두 곳에 같이 들어가지 않는다
@@ -52,7 +58,7 @@
 //   · 염소 우유 제외, 털깎기·우유는 실제 성공(다음 틱 확인)했을 때만 숙련 지급
 //   · life:* 패킷 채널별 쿨다운, 장신구 교체는 벗기기→장착 순서로 검증해 복사 방지
 //   · 승급 재료 차감 실패 시 롤백, 저장 실패 시 재료 환불, 숙련 읽기 실패 시 덮어쓰지 않음
-//   · 우클릭 수확 도구 내구도 소모(실패 시 행운 미적용)·씨앗 차감 검증, 제련 개수만큼 숙련/보너스
+//   · 우클릭 수확 도구 내구도 소모(실패 시 행운 미적용)·씨앗 차감 검증
 //   · 잔액을 모르면 0원이 아닌 '확인 중', 위치 공유는 닉네임이 아닌 UUID 기준(옛 형식은 재켜기 필요)
 //
 // v4.1 — 농사 Lv.10 특전
@@ -69,7 +75,6 @@
 //   낚시  물고기를 건져 올릴 때 +3
 //   요리  제작대에서 음식 아이템을 만들 때 +1
 //         Lv.10 이상이면 음식을 먹을 때 추가 허기·포화도가 붙는다 (최대 +5)
-//   제련  화로·용광로·훈연기에서 결과물을 꺼낼 때 +1
 (() => {
   var S = global.LifeShared
   if (!S) {
@@ -1089,20 +1094,6 @@
     if (!res || res.saveFailed || !bonusRoll('cooking', res.level)) return
     if (!itemId) return
     if (giveItem(p, itemId, 1)) actionBar(p, '[생활] 요리 1개 더! (' + S.passiveChance(res.level) + '%)')
-  }
-
-  // 제련 보너스 — 꺼낸 개수만큼 확률을 적용한다 (64개를 한 번에 꺼내도 기대값이 같게)
-  function smeltingBonus(p, itemId, res, count) {
-    if (!res || res.saveFailed || !itemId) return
-    var pct = S.passiveChance(res.level)
-    if (pct <= 0) return
-    var n = Math.max(1, Math.floor(Number(count) || 1))
-    var expected = n * pct / 100
-    var bonus = Math.floor(expected)
-    if (Math.random() < (expected - bonus)) bonus = bonus + 1
-    if (bonus < 1) return
-    if (bonus > n) bonus = n
-    if (giveItem(p, itemId, bonus)) actionBar(p, '[생활] 제련 ' + bonus + '개 더! (' + pct + '%)')
   }
 
   // 낚시는 아이템 대신 추가 숙련 +2 (물고기 복제보다 안전하다)
@@ -2862,46 +2853,6 @@
         if (!stack || stackEmpty(stack) || !stackIsFood(stack)) return
         onFoodEaten(event)
       })
-  }
-
-  // ══════════════════════════════════════════════
-  // 6) 제련 — 화로·용광로·훈연기에서 결과물을 꺼낼 때
-  //   이벤트 아이템은 '꺼낸 결과물' 그 자체다 (ItemSmeltedEvent.getSmelting).
-  //   입력→결과로 다시 변환하면 돌을 꺼냈을 때 보너스가 매끄러운 돌로 바뀌는 식의 오변환이 생긴다.
-  //   숙련·보너스는 꺼낸 개수만큼 적용한다 (Shift 클릭으로 64개를 꺼내도 1개 취급하지 않는다).
-  // ══════════════════════════════════════════════
-  function evSmeltItem(event) {
-    try { var a = event.getSmelting(); if (a) return a } catch (e1) {}
-    return evItem(event)
-  }
-
-  function onSmelted(event) {
-    var p = asPlayer(evEntity(event))
-    if (!p) return
-    var out = evSmeltItem(event)
-    var outId = ''
-    var count = 1
-    if (out && !stackEmpty(out)) {
-      try { outId = String(out.id) } catch (es) { outId = '' }
-      count = stackCount(out)
-      if (count < 1) count = 1
-      if (count > 512) count = 512
-    }
-    var r = addXp(p, 'smelting', count)
-    if (outId) smeltingBonus(p, outId, r, count)
-  }
-
-  var smeltedOk = false
-  try {
-    ItemEvents.smelted(event => safe('smelting', () => onSmelted(event)))
-    smeltedOk = true
-  } catch (e) {
-    smeltedOk = false
-  }
-  if (!smeltedOk) {
-    // 아주 예전 KubeJS 처럼 ItemEvents.smelted 가 없을 때만 NeoForge 이벤트로 대신한다
-    onNative('net.neoforged.neoforge.event.entity.player.PlayerEvent$ItemSmeltedEvent',
-      'smelting', event => onSmelted(event))
   }
 
   // ══════════════════════════════════════════════

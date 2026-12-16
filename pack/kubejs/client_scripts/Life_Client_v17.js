@@ -2,6 +2,11 @@
 // 생활 수첩 + 인벤토리 확장 창 + 왼쪽 사이드 독 + 장신구(Curios) 칸 + 위치 공유 HUD
 // 필요: kubejs/startup_scripts/Life_Shared_v3.js + kubejs/server_scripts/Life_Server_v5.js
 //
+// v17.1 — 제련 제거로 6종(3×2) 카드 복원
+//   · Life_Shared_v3 의 SKILLS 가 6종이 되면서 카드를 3×2 대칭 그리드로 되돌렸다
+//     (v17 의 4×2 · 폭 61 은 7종용이었다). 카드 72×44 · 아이콘 + 이름 / 퍼센트 / 단계 + 등급 / 게이지
+//   · 단계 합 · 최고 단계는 S.SKILLS.length 로 계산하므로 6종·300 이 자동 반영된다
+//
 // v17 — 생활 7종(사냥 추가) 카드 배치
 //   · 카드 6장(3×2) → 7장(4×2 · 마지막 줄 3장은 가운데 정렬). 카드 72×44 → 61×44
 //     · 카드 안: 아이콘 + 이름 / 단계 숫자 + 퍼센트 / 게이지 — 좁아져 'Lv.' 접두를 떼고 숫자만 적는다
@@ -40,7 +45,7 @@
 //     채광은 지금 수치까지 'Lv.10+ 채굴 속도 +10%' 처럼. 칸을 넘지 않게 fitText 로 자른다.
 //
 // v14 — 장기 성장 구조(10 → 50단계) 화면
-//   · 단계 합 X / 350 · Lv.N / 50 표시, 5단계짜리 10등급 링(2·4·6·8등급 끝에 심사 표식)
+//   · 단계 합 X / 300 · Lv.N / 50 표시, 5단계짜리 10등급 링(2·4·6·8등급 끝에 심사 표식)
 //   · 승급 심사 대기(10/20/30/40)이면 오른쪽 상세에 납품 재료 이름·보유/필요 수량(아이콘)과
 //     [승급 심사] 버튼을 보여 준다. 재료가 충분하면 초록, 모자라면 빨강 + 버튼 잠금.
 //     버튼 → life:promote { skill } → 서버가 재검사 뒤 재료를 빼고 level+1 · xp=0
@@ -2020,43 +2025,40 @@
       if (hov && !on) boxBorder(g, x, y, w, h, TH.brassMd)
     }
 
-    // ── 7장 카드 (4×2 격자 · 마지막 줄은 가운데 정렬) ──────────
-    //   카드 폭 61 — 아이콘(16) + 이름(한글로 2자 = 18px) 이 한 줄에 들어가고,
-    //   둘째 줄에 단계 숫자 + 퍼센트, 아래에 게이지가 놓인다.
-    //   좁아서 'Lv.' 접두를 떼고 숫자만 적는다 (단계는 위 고리와 오른쪽 상세에 그대로 나온다)
+    // ── 6장 카드 (3×2 대칭 그리드) ──────────────────
+    //   카드 72×44 — 아이콘(16) + 이름을 첫 줄에, 퍼센트를 오른쪽에,
+    //   둘째 줄에 단계 + 등급 이름, 아래에 게이지. 3열 × 2줄 = 6종
     function drawCards(g, font, px, py, mx, my) {
-      var cols = 4
-      var cw = 61
+      var cols = 3
+      var cw = 72
       var ch = 44
       var gapX = 4
-      var gapY = 4
-      var startX = px + 18
-      var total = S.SKILLS.length
-      var gridW = cols * cw + (cols - 1) * gapX
-      for (var i = 0; i < total; i++) {
+      var startX = px + 21
+      for (var i = 0; i < S.SKILLS.length; i++) {
         var sk = S.SKILLS[i]
-        var row = Math.floor(i / cols)
         var col = i % cols
-        var left = total - row * cols
-        var inRow = left < cols ? left : cols
-        var rowW = inRow * cw + (inRow - 1) * gapX
-        var x = startX + Math.round((gridW - rowW) / 2) + col * (cw + gapX)
-        var y = py + 26 + row * (ch + gapY)
+        var row = Math.floor(i / cols)
+        var x = startX + col * (cw + gapX)
+        var y = py + 26 + row * (ch + 4)
         var cur = currentOf(sk.id)
         var on = (sk.id === selected)
         var hov = hit(mx, my, x, y, cw, ch)
         var pend = S.isPending(sk.id, cur.level, cur.xp)
         drawCard(g, font, x, y, cw, ch, on, hov)
         // 아이콘
-        drawItemAt(g, sk.icon, x + 4, y + 5)
+        drawItemAt(g, sk.icon, x + 5, y + 6)
         // 이름
-        drawStr(g, font, fitText(font, sk.name, cw - 27), x + 23, y + 4, on ? TH.inkGold : TH.ink, false)
-        // 단계 숫자 (왼쪽) · 퍼센트 (오른쪽) — 승급 심사 대기면 '심사'
-        drawStr(g, font, String(cur.level), x + 5, y + 23, on ? TH.inkGold : TH.inkSoft, false)
+        drawStr(g, font, sk.name, x + 23, y + 5, on ? TH.inkGold : TH.ink, false)
+        // 퍼센트 (오른쪽 위) — 승급 심사 대기면 '심사'
         var pct = S.percentOf(sk.id, cur.level, cur.xp)
         var pctText = pend ? '심사' : (cur.level >= S.MAX_LEVEL ? 'MAX' : (pct + '%'))
         var pctCol = pend ? TH.ruby : (cur.level >= S.MAX_LEVEL ? TH.emerald : (on ? TH.inkGold : TH.inkSoft))
-        drawRightStr(g, font, pctText, x + cw - 5, y + 23, pctCol, false)
+        drawRightStr(g, font, pctText, x + cw - 6, y + 5, pctCol, false)
+        // 단계 + 등급 이름 (카드가 좁아 등급 이름이 잘리면 Lv.N 만)
+        var lvText = cur.level + ' ' + S.levelName(cur.level)
+        var lvShown = fitText(font, lvText, cw - 30)
+        if (lvShown.indexOf('..') >= 0) lvShown = 'Lv.' + cur.level
+        drawStr(g, font, lvShown, x + 23, y + 16, TH.inkSoft, false)
         // 게이지
         drawBar(g, x + 5, y + ch - 10, cw - 10, 6, pct, cur.level >= S.MAX_LEVEL ? 'green' : 'gold')
         clickAreas.push({ x: x, y: y, w: cw, h: ch, fn: makeSkillSelect(sk.id) })
@@ -2323,7 +2325,7 @@
       y += 5 * 9 + 3
 
       // ⑦ 생활 패시브 — 지금 적용 중인 소소한 보너스와 다음 단계
-      //   · 한 줄에 다 넣으면 요리·제련처럼 글자가 긴 스킬이 잘려 '..' 로 끝난다.
+      //   · 한 줄에 다 넣으면 이름이 긴 스킬이 잘려 '..' 로 끝난다.
       //     라벨 + 지금 수치를 첫 줄에, '(다음 N단계 M%)' 를 둘째 줄에 나눠 적는다.
       var pnow = S.passiveNow(selected, cur.level)
       var pn = S.passiveNext(selected, cur.level)
@@ -2655,5 +2657,5 @@
     sharedAt = Date.now()
   }))
 
-  console.info(logTag + '생활 수첩 클라이언트(v17 · 7종 카드 4×2 · 8탭 1열 · 출석·랭킹·거래소) 준비 완료 (탭 ' + TABS.length + '개)')
+  console.info(logTag + '생활 수첩 클라이언트(v17.1 · 6종 카드 3×2 · 8탭 1열 · 출석·랭킹·거래소) 준비 완료 (탭 ' + TABS.length + '개)')
 })()
