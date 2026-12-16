@@ -1008,7 +1008,7 @@
             if (a.kind === 'claim') {
               var mm = selMail(st2)
               if (mm && !mm.claimed) {
-                playSfxSet('receive')
+                playSfxSet('click')
                 sendAct({ act: ACT.CLAIM, mailId: mm.id })
               } else {
                 playSfxSet('error')
@@ -1036,7 +1036,7 @@
               return true
             }
             if (a.kind === 'claimall') {
-              playSfxSet('receive')
+              playSfxSet('click')
               sendAct({ act: ACT.CLAIM_ALL })
               return true
             }
@@ -1670,7 +1670,13 @@
       var st = activeMail.__mailState
       if (!st) return
       var before = st.mailCount
+      var prevMsg = st.msg
       applyState(st, d)
+      // 수령 결과에 맞는 효과음 (성공/실패)
+      if (st.msg && st.msg !== prevMsg) {
+        if (st.msg.indexOf('받았습니다') >= 0) playSfxSet('receive')
+        else if (st.msg.indexOf('부족') >= 0 || st.msg.indexOf('못') >= 0 || st.msg.indexOf('없') >= 0) playSfxSet('error')
+      }
       if (st.sentOk) {
         st.sentOk = false
         // 보낸 편지는 받은함에서 확인하도록
