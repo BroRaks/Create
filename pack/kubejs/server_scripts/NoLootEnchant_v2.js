@@ -17,6 +17,8 @@
 //   L1 루트 테이블  LootTableLoadEvent — 모든 루트 테이블을 '로드되는 순간' JSON 으로 바꿔
 //                   enchant_randomly / enchant_with_levels / set_enchantments 함수를 지우고
 //                   다시 테이블로 만들어 갈아끼웁니다(event.setTable).
+//                   (예외: enchanted_count_increase — 약탈/행운 드롭 수량 증가 — 는 인첸트를 붙이는
+//                    함수가 아니라 이미 가진 약탈·행운 레벨만큼 드롭 개수만 늘리는 함수라 남깁니다.)
 //                   → 유적·엔더시티·요새·광산·고대도시 상자, 낚시, 선물, 시련의 회랑 몹 장비까지 한 번에.
 //                   → 마법부여 책 엔트리(minecraft:book + enchant_*, minecraft:enchanted_book)는
 //                     인첸트 함수·stored_enchantments 를 떼고 이름을 minecraft:book 으로 바꿔 '일반 책'만 남깁니다.
@@ -529,7 +531,9 @@
       // ① 인첸트를 붙이는 함수 (책 포함 — KEEP_BOOKS=true 일 때만 책을 남긴다)
       //   이름 목록(denylist)만으로는 모드 함수가 빠져나가므로, 경로에 'enchant' 가
       //   들어간 함수는 전부 막는다 (enchant_randomly·set_enchantments·모드 변형 포함).
-      if (BLOCKED_FUNCS[path] === 1 || path.indexOf('enchant') >= 0) {
+      //   예외: enchanted_count_increase (약탈/행운 드롭 수량 증가) — 인첸트를 '붙이는' 함수가
+      //         아니라 약탈(Looting)·행운(Fortune) 레벨만큼 드롭 개수만 늘리는 함수라 통과시킨다.
+      if (BLOCKED_FUNCS[path] === 1 || (path.indexOf('enchant') >= 0 && path !== 'enchanted_count_increase')) {
         if (isBook && KEEP_BOOKS) { kept.add(f); books++; continue }
         removed++
         continue
