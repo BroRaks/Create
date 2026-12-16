@@ -982,17 +982,17 @@
     fillRect(g, cx - r * 0.35, cy - r * 0.35, s * 0.35, s * 0.35, C.waxHi)
   }
 
-  // 수령 완료 도장 — 밀랍 봉인 스타일, 첨부를 받은 우편에만 찍힌다 (미수령엔 없음)
+  // 수령 완료 도장 — 첨부를 받은 우편에만 찍힌다 (미수령엔 없음)
   function drawClaimStamp(g, font, x, y, s) {
     if (blitTex(g, 'claimStamp', x, y, s, s)) return
-    // 텍스처가 없을 때 폴백: 붉은 왁스 덩어리 + 수령 글자
+    // 텍스처가 없을 때 폴백: 붉은 이중 원 + 수령 글자
     var cx = x + s / 2
     var cy = y + s / 2
     var r = s / 2
-    fillRect(g, cx - r, cy - r * 0.72, s, s * 0.72, C.waxDk)
-    fillRect(g, cx - r * 0.72, cy - r, s * 0.72, s, C.wax)
-    fillRect(g, cx - r * 0.55, cy - r * 0.55, s * 0.4, s * 0.3, C.waxHi)
-    if (s >= 20) drawCenter(g, font, '수령', cx, cy - 4, (0xFFFFE9D2 | 0), false)
+    fillRect(g, cx - r, cy - 1, s, 2, C.wax)
+    fillRect(g, cx - 1, cy - r, 2, s, C.wax)
+    box(g, x + 2, y + 2, s - 4, s - 4, C.wax)
+    if (s >= 20) drawCenter(g, font, '수령', cx, cy - 4, C.wax, false)
   }
 
   function drawEnvelope(g, x, y, w, h, open) {
