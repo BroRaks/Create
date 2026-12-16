@@ -1,0 +1,1012 @@
+// kubejs/client_scripts/Ranking_Client_v1.js
+// 필요: kubejs/startup_scripts/Ranking_Shared_v1.js + 서버의 Ranking_Server_v1.js
+//        kubejs/assets/kubejs/textures/gui/ranking_v1/*.png
+//
+// 서버 랭킹판 화면 — /랭킹 (서버가 보내는 'ranking:open' 패킷으로 열립니다)
+//   · 상단 1~3위 단상(포디움) + 4~10위 목록 + 하단 내 순위 고정
+//   · 탭 5개(자산·강화·생활·전투·시간) — 전환 애니메이션
+//   · 새로고침 단추(서버에 재집계 요청) · 마우스 휠 스크롤 · 작은 해상도 자동 축소
+//
+// Rhino 규칙: var 만 사용, 8자리 색은 |0, blit 은 11인자, drawString 은 시그니처 명시.
+(() => {
+  var S = global.RankingShared
+  if (!S) {
+    console.error('[Ranking] kubejs/startup_scripts/Ranking_Shared_v1.js 가 없습니다. 파일을 넣고 게임을 "재시작"하세요.')
+    return
+  }
+  var logTag = '[Ranking] '
+
+  var mc = null
+  try { mc = Java.loadClass('net.minecraft.client.Minecraft').getInstance() } catch (e0) { mc = null }
+  if (!mc) {
+    console.error(logTag + 'Minecraft 인스턴스를 얻지 못했습니다.')
+    return
+  }
+  var McScreen = null
+  try { McScreen = Java.loadClass('net.minecraft.client.gui.screens.Screen') } catch (e1) { McScreen = null }
+  if (!McScreen) {
+    console.error(logTag + 'Screen 클래스를 읽지 못했습니다.')
+    return
+  }
+  var SimpleSound = null
+  try { SimpleSound = Java.loadClass('net.minecraft.client.resources.sounds.SimpleSoundInstance') } catch (e2) { SimpleSound = null }
+  var McSound = null
+  try { McSound = Java.loadClass('net.minecraft.sounds.SoundEvents') } catch (e3) { McSound = null }
+
+  // ══════════════════════════════════════════════════════════════
+  // 색 — 흑요석 바탕 · 금박 · 등급색
+  // ══════════════════════════════════════════════════════════════
+  var TH = {
+    gold: (0xFFD8B36A | 0),
+    goldHi: (0xFFFFE8B0 | 0),
+    goldDk: (0xFF8A6420 | 0),
+    cream: (0xFFF4EAD6 | 0),
+    creamDim: (0xFFB9AE97 | 0),
+    ink: (0xFF0B0C12 | 0),
+    ink2: (0xFF14161F | 0),
+    shade: (0x66000000 | 0),
+    shade2: (0x33000000 | 0),
+    line: (0x66A8823C | 0),
+    silver: (0xFFD8DEE9 | 0),
+    bronze: (0xFFE0A870 | 0),
+    ruby: (0xFFFF6A6A | 0),
+    emerald: (0xFF79D8A0 | 0),
+    faint: (0xFF8A8F9C | 0)
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  // 텍스처 — assets/kubejs/textures/gui/ranking_v1/
+  //   TEX_SIZE 는 PNG 픽셀 크기와 반드시 같아야 한다 (11인자 blit 의 texW/texH)
+  // ══════════════════════════════════════════════════════════════
+  var TEX_BASE = 'kubejs:textures/gui/ranking_v1/'
+  var TEX = {
+    window: TEX_BASE + 'window.png',
+    shadow: TEX_BASE + 'shadow.png',
+    title: TEX_BASE + 'title.png',
+    panel: TEX_BASE + 'panel.png',
+    inset: TEX_BASE + 'inset.png',
+    tabOn: TEX_BASE + 'tab_on.png',
+    tabOff: TEX_BASE + 'tab_off.png',
+    rowOff: TEX_BASE + 'row_off.png',
+    rowOn: TEX_BASE + 'row_on.png',
+    rowMe: TEX_BASE + 'row_me.png',
+    podium1: TEX_BASE + 'podium1.png',
+    podium2: TEX_BASE + 'podium2.png',
+    podium3: TEX_BASE + 'podium3.png',
+    crownGold: TEX_BASE + 'crown_gold.png',
+    crownSilver: TEX_BASE + 'crown_silver.png',
+    crownBronze: TEX_BASE + 'crown_bronze.png',
+    crownKing: TEX_BASE + 'crown_king.png',
+    avatar: TEX_BASE + 'avatar.png',
+    avatarMe: TEX_BASE + 'avatar_me.png',
+    avatarGold: TEX_BASE + 'avatar_gold.png',
+    avatarSilver: TEX_BASE + 'avatar_silver.png',
+    avatarBronze: TEX_BASE + 'avatar_bronze.png',
+    buttonGold: TEX_BASE + 'button_gold.png',
+    buttonOff: TEX_BASE + 'button_off.png',
+    close: TEX_BASE + 'close.png',
+    refresh: TEX_BASE + 'refresh.png',
+    iconCoin: TEX_BASE + 'icon_coin.png',
+    iconAnvil: TEX_BASE + 'icon_anvil.png',
+    iconSprout: TEX_BASE + 'icon_sprout.png',
+    iconSword: TEX_BASE + 'icon_sword.png',
+    iconSkull: TEX_BASE + 'icon_skull.png',
+    iconHourglass: TEX_BASE + 'icon_hourglass.png',
+    chip: TEX_BASE + 'chip.png',
+    tagKing: TEX_BASE + 'tag_king.png',
+    divider: TEX_BASE + 'divider.png',
+    glow: TEX_BASE + 'glow.png'
+  }
+  var TEX_SIZE = {
+    window: [784, 528],
+    shadow: [784, 528],
+    title: [300, 56],
+    panel: [384, 384],
+    inset: [192, 192],
+    tabOn: [144, 36],
+    tabOff: [144, 36],
+    rowOff: [744, 16],
+    rowOn: [744, 16],
+    rowMe: [744, 16],
+    podium1: [208, 112],
+    podium2: [208, 96],
+    podium3: [208, 80],
+    crownGold: [48, 48],
+    crownSilver: [48, 48],
+    crownBronze: [48, 48],
+    crownKing: [56, 48],
+    avatar: [48, 48],
+    avatarMe: [48, 48],
+    avatarGold: [48, 48],
+    avatarSilver: [48, 48],
+    avatarBronze: [48, 48],
+    buttonGold: [124, 36],
+    buttonOff: [32, 32],
+    close: [28, 28],
+    refresh: [32, 32],
+    iconCoin: [32, 32],
+    iconAnvil: [32, 32],
+    iconSprout: [32, 32],
+    iconSword: [32, 32],
+    iconSkull: [32, 32],
+    iconHourglass: [32, 32],
+    chip: [48, 24],
+    tagKing: [112, 28],
+    divider: [256, 8],
+    glow: [128, 128]
+  }
+  // 카테고리 → 탭 아이콘 키
+  var CAT_ICON = {
+    wealth: 'iconCoin',
+    forge: 'iconAnvil',
+    life: 'iconSprout',
+    combat: 'iconSkull',
+    play: 'iconHourglass'
+  }
+
+  var TX = { tried: false, map: {}, fail: 0 }
+
+  function txRl(path) {
+    try {
+      var RL = Java.loadClass('net.minecraft.resources.ResourceLocation')
+      try { return RL.fromNamespaceAndPath('kubejs', path) } catch (e1) {}
+      try { return RL.parse('kubejs:' + path) } catch (e2) {}
+    } catch (e) {}
+    return null
+  }
+
+  function txInit() {
+    if (TX.tried) return
+    TX.tried = true
+    var rm = null
+    try { rm = mc.getResourceManager() } catch (eRm) { rm = null }
+    if (!rm) {
+      TX.tried = false
+      return
+    }
+    for (var k in TEX) {
+      try {
+        var p = String(TEX[k])
+        if (p.indexOf('kubejs:') === 0) p = p.substring(7)
+        var rl = txRl(p)
+        if (!rl) continue
+        var res = rm.getResource(rl)
+        var present = !!(res && (typeof res.isPresent === 'function' ? res.isPresent() : true))
+        if (present) TX.map[k] = rl
+      } catch (e1) {}
+    }
+  }
+
+
+  // 11인자 blit — 목적 크기와 소스 사각형을 따로 준다
+  function txBlit(g, key, dx, dy, dw, dh, u, v, sw, sh) {
+    if (!TX.tried) txInit()
+    var rl = TX.map[key]
+    var sz = TEX_SIZE[key]
+    if (!rl || !sz) return false
+    var x0 = Math.round(dx)
+    var y0 = Math.round(dy)
+    var w0 = Math.round(dw)
+    var h0 = Math.round(dh)
+    if (w0 <= 0 || h0 <= 0 || sw <= 0 || sh <= 0) return true
+    try {
+      g.blit(rl, x0, y0, w0, h0, Math.round(u), Math.round(v), Math.round(sw), Math.round(sh), sz[0], sz[1])
+      return true
+    } catch (e) {
+      TX.fail++
+      delete TX.map[key]
+      console.error(logTag + '텍스처 blit 실패(' + key + ') → 기본 그리기로: ' + e)
+      return false
+    }
+  }
+
+  // 1:1 그리기 (원본 픽셀을 목적 크기로)
+  function txFit(g, key, x, y, w, h) {
+    var sz = TEX_SIZE[key]
+    if (!sz) return false
+    return txBlit(g, key, x, y, w, h, 0, 0, sz[0], sz[1])
+  }
+
+  // 9조각 — 모서리는 원본 그대로, 가운데만 늘린다
+  function txNine(g, key, x, y, w, h, bsrc, bdst) {
+    var sz = TEX_SIZE[key]
+    if (!sz) return false
+    var tw = sz[0]
+    var th = sz[1]
+    var b = Math.max(2, Math.round(bdst))
+    var bs = Math.max(2, Math.round(bsrc))
+    if (w < b * 3 || h < b * 3 || bs * 2 > tw || bs * 2 > th) return txFit(g, key, x, y, w, h)
+    var xs = [x, x + b, x + w - b]
+    var ws = [b, w - b * 2, b]
+    var us = [0, bs, tw - bs]
+    var uw = [bs, tw - bs * 2, bs]
+    var ys = [y, y + b, y + h - b]
+    var hs = [b, h - b * 2, b]
+    var vs = [0, bs, th - bs]
+    var vh = [bs, th - bs * 2, bs]
+    var okAll = true
+    for (var rr = 0; rr < 3; rr++) {
+      for (var cc = 0; cc < 3; cc++) {
+        if (ws[cc] <= 0 || hs[rr] <= 0) continue
+        if (!txBlit(g, key, xs[cc], ys[rr], ws[cc], hs[rr], us[cc], vs[rr], uw[cc], vh[rr])) okAll = false
+      }
+    }
+    return okAll
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  // 그리기 기본 — g.fill 은 끝점 좌표라 fillRect 로 통일
+  // ══════════════════════════════════════════════════════════════
+  function fillRect(g, x, y, w, h, col) {
+    if (w <= 0 || h <= 0) return
+    try { g.fill(Math.round(x), Math.round(y), Math.round(x + w), Math.round(y + h), (col | 0)) } catch (e) {}
+  }
+
+  var GRAD_OK = true
+  function vgrad(g, x, y, w, h, top, bot) {
+    if (w <= 0 || h <= 0) return
+    if (GRAD_OK) {
+      try {
+        g.fillGradient(Math.round(x), Math.round(y), Math.round(x + w), Math.round(y + h), top | 0, bot | 0)
+        return
+      } catch (e) {
+        GRAD_OK = false
+        console.error(logTag + 'fillGradient 사용 불가 → 단색으로: ' + e)
+      }
+    }
+    fillRect(g, x, y, w, h, top)
+  }
+
+  function boxBorder(g, x, y, w, h, col) {
+    fillRect(g, x, y, w, 1, col)
+    fillRect(g, x, y + h - 1, w, 1, col)
+    fillRect(g, x, y, 1, h, col)
+    fillRect(g, x + w - 1, y, 1, h, col)
+  }
+
+  function dot(g, cx, cy, r, col) {
+    fillRect(g, cx - r, cy, r * 2, 1, col)
+    fillRect(g, cx, cy - r, 1, r * 2, col)
+  }
+
+  // 글자 — Rhino 에서 6인자 drawString 은 int/float 오버로드가 겹쳐 터진다
+  var DRAW_STR_SIG = 'drawString(net.minecraft.client.gui.Font,java.lang.String,int,int,int,boolean)'
+  function drawStr(g, font, text, x, y, color, shadow) {
+    var s = String(text === undefined || text === null ? '' : text)
+    if (!s) return
+    var x0 = Math.round(x)
+    var y0 = Math.round(y)
+    var c = (color | 0)
+    var sh = !!shadow
+    try {
+      if (typeof g[DRAW_STR_SIG] === 'function') {
+        g[DRAW_STR_SIG](font, s, x0, y0, c, sh)
+        return
+      }
+    } catch (e1) {}
+    try { g.drawString(font, s, x0, y0, c, sh); return } catch (e2) {}
+    try { g.drawString(font, s, x0, y0, c) } catch (e3) {}
+  }
+
+  function drawCenterStr(g, font, text, cx, y, color, shadow) {
+    var s = String(text === undefined || text === null ? '' : text)
+    if (!s) return
+    drawStr(g, font, s, cx - font.width(s) / 2, y, color, shadow)
+  }
+
+  function drawRightStr(g, font, text, right, y, color, shadow) {
+    var s = String(text === undefined || text === null ? '' : text)
+    if (!s) return
+    drawStr(g, font, s, right - font.width(s), y, color, shadow)
+  }
+
+  function drawScaledCenter(g, font, text, cx, y, color, scale) {
+    var s = String(text === undefined || text === null ? '' : text)
+    if (!s) return
+    var k = Number(scale) || 1
+    var w = font.width(s)
+    try {
+      g.pose().pushPose()
+      g.pose().translate(Math.round(cx), Math.round(y), 0)
+      g.pose().scale(k, k, 1)
+      drawStr(g, font, s, -w / 2, 0, color, true)
+      g.pose().popPose()
+      return
+    } catch (e) {}
+    drawCenterStr(g, font, s, cx, y, color, true)
+  }
+
+  function fitText(font, text, maxW) {
+    var s = String(text === undefined || text === null ? '' : text)
+    if (maxW <= 0) return ''
+    if (font.width(s) <= maxW) return s
+    var out = ''
+    for (var i = 0; i < s.length; i++) {
+      if (font.width(out + s.charAt(i) + '..') > maxW) break
+      out += s.charAt(i)
+    }
+    return out.length > 0 ? (out + '..') : ''
+  }
+
+  function hit(mx, my, x, y, w, h) {
+    return mx >= x && mx < x + w && my >= y && my < y + h
+  }
+
+  function ease(t) {
+    if (t < 0) t = 0
+    if (t > 1) t = 1
+    return 1 - (1 - t) * (1 - t)
+  }
+
+  function sound(name, pitch) {
+    if (!SimpleSound || !McSound) return
+    try {
+      var ev = McSound[name]
+      if (!ev) return
+      mc.getSoundManager().play(SimpleSound.forUI(ev, pitch || 1))
+    } catch (e) {}
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  // 상태 · 패킷
+  // ══════════════════════════════════════════════════════════════
+  var W = 392
+  var H = 264
+
+  var state = {
+    tab: 'wealth',
+    cats: {},
+    updated: 0,
+    total: 0,
+    msg: '',
+    tabAt: 0,
+    refreshAt: 0,
+    scroll: 0,
+    scrollAt: 0,
+    hasData: false
+  }
+  var LAY = { k: 1, ox: 0, oy: 0, w: W, h: H }
+  var clickAreas = []
+  var currentScreen = null
+
+  function dStr(data, key) {
+    if (!data) return ''
+    var v = ''
+    try { v = String(data.getString(key) || '') } catch (e) { v = '' }
+    if (v.length >= 2 && v.charAt(0) === '"' && v.charAt(v.length - 1) === '"') v = v.substring(1, v.length - 1)
+    return v
+  }
+
+  function dNum(data, key) {
+    var s = dStr(data, key)
+    var n = parseInt(s, 10)
+    return isNaN(n) ? 0 : n
+  }
+
+  function parseMe(text) {
+    var a = String(text || '').split('|')
+    return {
+      rank: parseInt(a[0], 10) || 0,
+      value: parseInt(a[1], 10) || 0,
+      extra: a[2] || ''
+    }
+  }
+
+  function applyData(data) {
+    var cats = {}
+    for (var c = 0; c < S.CATEGORIES.length; c++) {
+      var id = S.CATEGORIES[c].id
+      cats[id] = {
+        rows: S.decodeRows(dStr(data, 'rows_' + id)),
+        me: parseMe(dStr(data, 'me_' + id)),
+        count: dNum(data, 'count_' + id)
+      }
+    }
+    state.cats = cats
+    state.updated = dNum(data, 'updated')
+    state.total = dNum(data, 'total')
+    state.msg = dStr(data, 'msg')
+    state.hasData = true
+    if (!state.cats[state.tab]) state.tab = S.CATEGORIES[0].id
+  }
+
+  function myUuid() {
+    try { return String(mc.player.uuid) } catch (e) {}
+    return ''
+  }
+
+  function requestRefresh() {
+    try { mc.player.sendData(S.PACKET_REFRESH, {}) } catch (e) {
+      console.error(logTag + 'refresh 전송 실패: ' + e)
+    }
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  // 레이아웃 — 논리 좌표 392x264 를 화면에 맞춰 축소
+  // ══════════════════════════════════════════════════════════════
+  function layout(sw, sh) {
+    var k = 1
+    var availW = sw - 6
+    var availH = sh - 6
+    if (W > availW || H > availH) {
+      k = Math.min(availW / W, availH / H)
+      if (k < 0.5) k = 0.5
+    }
+    LAY.k = k
+    LAY.w = W * k
+    LAY.h = H * k
+    LAY.ox = Math.round((sw - LAY.w) / 2)
+    LAY.oy = Math.round((sh - LAY.h) / 2)
+    return LAY
+  }
+
+  var TAB_W = 72
+  var TAB_H = 18
+  var TAB_Y = 40
+  var TAB_GAP = 3
+  var POD_BOTTOM = 168
+  var LIST_Y = 174
+  var ROW_H = 9
+  var LIST_ROWS = 7
+  var ME_Y = 241
+  var ME_H = 17
+
+  function tabX(i) {
+    var total = S.CATEGORIES.length * TAB_W + (S.CATEGORIES.length - 1) * TAB_GAP
+    return Math.round((W - total) / 2) + i * (TAB_W + TAB_GAP)
+  }
+
+  // ── 단상 좌표 (1위 가운데) ────────────────────────────────
+  var POD_W = 104
+  var POD_GAP = 8
+  var POD = [
+    { rank: 2, h: 48, crown: 'crownSilver', avatar: 'avatarSilver' },
+    { rank: 1, h: 56, crown: 'crownGold', avatar: 'avatarGold' },
+    { rank: 3, h: 40, crown: 'crownBronze', avatar: 'avatarBronze' }
+  ]
+
+  function podX(i) {
+    var total = 3 * POD_W + 2 * POD_GAP
+    return Math.round((W - total) / 2) + i * (POD_W + POD_GAP)
+  }
+
+  function podTop(i) {
+    return POD_BOTTOM - POD[i].h
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  // 화면
+  // ══════════════════════════════════════════════════════════════
+  function catOf(id) {
+    if (state.cats && state.cats[id]) return state.cats[id]
+    return { rows: [], me: { rank: 0, value: 0, extra: '' }, count: 0 }
+  }
+
+  function extraText(catId, extra) {
+    var s = String(extra || '')
+    if (!s) return ''
+    var a = s.split('~')
+    if (catId === 'forge') {
+      var itemId = a[0] || ''
+      var gradeId = a[1] || ''
+      var name = shortId(itemId)
+      try {
+        var st = Item.of(itemId)
+        if (st) {
+          var hn = st.getHoverName()
+          var t = String(hn && hn.getString ? hn.getString() : hn)
+          // 번역이 없으면 아이템 ID 가 그대로 나온다 — 그때는 짧은 이름으로
+          if (t && t !== itemId) name = t
+        }
+      } catch (e) {}
+      var gname = S.gradeName(gradeId)
+      return gname ? (gname + ' ' + name) : name
+    }
+    if (catId === 'life') {
+      var sid = a[0] || ''
+      var lv = parseInt(a[1], 10) || 0
+      if (!sid) return ''
+      return S.skillName(sid) + ' ' + lv + 'Lv'
+    }
+    return ''
+  }
+
+  // minecraft:diamond_pickaxe → diamond pickaxe
+  function shortId(itemId) {
+    var s = String(itemId || '')
+    var i = s.indexOf(':')
+    if (i >= 0) s = s.substring(i + 1)
+    return s.split('_').join(' ')
+  }
+
+  function extraColor(catId, extra) {
+    if (catId === 'forge') {
+      var a = String(extra || '').split('~')
+      return S.gradeColor(a[1] || '')
+    }
+    return TH.creamDim
+  }
+
+  function drawWindow(g, L) {
+    var ox = Math.round(-LAY.ox / LAY.k)
+    var oy = Math.round(-LAY.oy / LAY.k)
+    var overW = Math.round((LAY.ox / LAY.k) * 2 + W)
+    var overH = Math.round((LAY.oy / LAY.k) * 2 + H)
+    fillRect(g, ox, oy, overW, overH, (0x40000000 | 0))
+    if (!txFit(g, 'shadow', 3, 6, W, H)) fillRect(g, 2, 4, W, H, TH.shade)
+    if (!txFit(g, 'window', 0, 0, W, H)) {
+      vgrad(g, 0, 0, W, H, (0xFF1A2030 | 0), (0xFF0A0C14 | 0))
+      boxBorder(g, 0, 0, W, H, TH.goldDk)
+      boxBorder(g, 3, 3, W - 6, H - 6, TH.line)
+    }
+  }
+
+  function drawTitle(g, font) {
+    var tw = 150
+    var th = 28
+    var tx = Math.round((W - tw) / 2)
+    if (!txFit(g, 'title', tx, 6, tw, th)) {
+      fillRect(g, tx, 6, tw, th, TH.ink)
+      boxBorder(g, tx, 6, tw, th, TH.gold)
+    }
+    drawCenterStr(g, font, '서버 랭킹', W / 2, 11, TH.goldHi, true)
+    var sub = 'SERVER RANKING'
+    drawCenterStr(g, font, sub, W / 2, 22, TH.gold, false)
+  }
+
+  function drawClose(g, font, mx, my) {
+    var bx = W - 24
+    var by = 12
+    var hov = hit(mx, my, bx, by, 14, 14)
+    if (!txFit(g, 'close', bx, by, 14, 14)) {
+      fillRect(g, bx, by, 14, 14, hov ? TH.gold : TH.ink2)
+      boxBorder(g, bx, by, 14, 14, TH.gold)
+    }
+    if (hov) boxBorder(g, bx - 1, by - 1, 16, 16, (0x88FFE0A0 | 0))
+    clickAreas.push({ x: bx, y: by, w: 14, h: 14, fn: function () { closeScreen() } })
+  }
+
+  function drawRefresh(g, font, mx, my) {
+    var spin = (Date.now() - state.refreshAt) < 900
+    var bx = W - 96
+    var by = 11
+    var bw = 62
+    var bh = 18
+    var hov = hit(mx, my, bx, by, bw, bh)
+    if (!txFit(g, 'buttonGold', bx, by, bw, bh)) {
+      fillRect(g, bx, by, bw, bh, hov ? (0xFF7A5A22 | 0) : (0xFF4A3818 | 0))
+      boxBorder(g, bx, by, bw, bh, TH.gold)
+    }
+    if (hov) boxBorder(g, bx - 1, by - 1, bw + 2, bh + 2, (0x88FFE0A0 | 0))
+    var ix = bx + 4
+    var iy = by + 1
+    var t = Date.now()
+    if (spin) {
+      // 회전 — 텍스처는 고정, 주위에 도는 점을 찍어 회전을 보여준다
+      var cx = ix + 8
+      var cy = iy + 8
+      for (var d = 0; d < 8; d++) {
+        var ang = (t % 900) / 900 * Math.PI * 2 + d * Math.PI / 4
+        var px = cx + Math.cos(ang) * 8
+        var py = cy + Math.sin(ang) * 8
+        fillRect(g, px - 1, py - 1, 2, 2, (0xCCFFE8B0 | 0))
+      }
+    }
+    if (!txFit(g, 'refresh', ix, iy, 16, 16)) {
+      fillRect(g, ix + 2, iy + 2, 12, 12, TH.gold)
+      fillRect(g, ix + 5, iy + 5, 6, 6, TH.ink2)
+    }
+    drawStr(g, font, '새로고침', bx + 22, by + 5, TH.goldHi, true)
+    clickAreas.push({
+      x: bx, y: by, w: bw, h: bh, fn: function () {
+        state.refreshAt = Date.now()
+        sound('UI_BUTTON_CLICK', 1.2)
+        requestRefresh()
+      }
+    })
+  }
+
+  function drawTabs(g, font, mx, my) {
+    for (var i = 0; i < S.CATEGORIES.length; i++) {
+      var cat = S.CATEGORIES[i]
+      var on = state.tab === cat.id
+      var tx = tabX(i)
+      var hov = hit(mx, my, tx, TAB_Y, TAB_W, TAB_H)
+      var key = on ? 'tabOn' : 'tabOff'
+      if (!txFit(g, key, tx, TAB_Y, TAB_W, TAB_H)) {
+        fillRect(g, tx, TAB_Y, TAB_W, TAB_H, on ? (0xFF3A2C10 | 0) : TH.ink2)
+        boxBorder(g, tx, TAB_Y, TAB_W, TAB_H, on ? TH.gold : TH.goldDk)
+      }
+      if (hov && !on) boxBorder(g, tx, TAB_Y, TAB_W, TAB_H, (0x66FFE0A0 | 0))
+      var ikey = CAT_ICON[cat.id] || 'iconCoin'
+      var isz = 13
+      var iy = TAB_Y + Math.round((TAB_H - isz) / 2)
+      if (!txFit(g, ikey, tx + 5, iy, isz, isz)) dot(g, tx + 11, TAB_Y + 9, 3, on ? TH.goldHi : TH.goldDk)
+      drawStr(g, font, cat.short, tx + 22, TAB_Y + 5, on ? TH.goldHi : TH.creamDim, on)
+      var idx = String(i + 1)
+      drawRightStr(g, font, idx, tx + TAB_W - 12, TAB_Y + 5, on ? TH.gold : (0x66D8B36A | 0), false)
+      clickAreas.push({
+        x: tx, y: TAB_Y, w: TAB_W, h: TAB_H, fn: tabClicker(S.CATEGORIES[i].id)
+      })
+    }
+  }
+
+  // 탭 단추 — id 를 인자로 받아 클로저가 마지막 탭 값을 물고 있지 않게 한다
+  function tabClicker(id) {
+    return function () { switchTab(id) }
+  }
+
+  function switchTab(id) {
+    if (state.tab === id) return
+    state.tab = id
+    state.tabAt = Date.now()
+    state.scroll = 0
+    sound('UI_BUTTON_CLICK', 1.0)
+  }
+
+  function drawCatHead(g, font, cat, info) {
+    var y = 62
+    var iconKey = CAT_ICON[cat.id] || 'iconCoin'
+    if (!txFit(g, iconKey, 12, y, 12, 12)) dot(g, 18, y + 6, 3, TH.gold)
+    drawStr(g, font, cat.label, 28, y + 2, TH.goldHi, true)
+    var descX = 28 + font.width(cat.label) + 8
+    drawStr(g, font, cat.desc, descX, y + 3, TH.faint, false)
+    var right = '참가 ' + info.count + '명'
+    var ago = updatedAgo()
+    if (ago) right = right + ' · ' + ago
+    drawRightStr(g, font, right, W - 12, y + 3, TH.creamDim, false)
+    fillRect(g, 12, y + 15, W - 24, 1, TH.line)
+  }
+
+
+
+  function initialOf(name) {
+    var s = String(name || '')
+    var i = s.indexOf('] ')
+    if (i >= 0) s = s.substring(i + 2)
+    s = s.trim()
+    return s.length > 0 ? s.charAt(0) : '?'
+  }
+
+  function drawPodium(g, font, cat, info) {
+    var me = myUuid()
+    for (var i = 0; i < 3; i++) {
+      var def = POD[i]
+      var x = podX(i)
+      var top = podTop(i)
+      var row = null
+      for (var r = 0; r < info.rows.length; r++) {
+        if (info.rows[r].rank === def.rank) { row = info.rows[r]; break }
+      }
+      var bob = def.rank === 1 ? Math.sin((Date.now() % 4000) / 4000 * Math.PI * 2) * 1.2 : 0
+      // ── 단상
+      var pkey = 'podium' + def.rank
+      if (!txFit(g, pkey, x, top, POD_W, def.h)) {
+        fillRect(g, x, top, POD_W, def.h, TH.ink2)
+        boxBorder(g, x, top, POD_W, def.h, def.rank === 1 ? TH.gold : TH.goldDk)
+      }
+      // ── 1위 리본 — 단상 앞면 위쪽에 건다
+      if (def.rank === 1) {
+        var rbW = 46
+        var rbH = 12
+        var rbX = x + Math.round((POD_W - rbW) / 2)
+        var rbY = top + 1
+        if (!txFit(g, 'tagKing', rbX, rbY, rbW, rbH)) {
+          fillRect(g, rbX, rbY, rbW, rbH, TH.ink)
+          boxBorder(g, rbX, rbY, rbW, rbH, TH.gold)
+        }
+        drawCenterStr(g, font, '분야 1위', rbX + rbW / 2, rbY + 2, TH.goldHi, false)
+      }
+      // ── 값 (단상 몸통)
+      if (row) {
+        var bigScale = def.rank === 1 ? 1.4 : (def.rank === 2 ? 1.2 : 1.05)
+        var bigY = top + (def.rank === 1 ? 14 : (def.rank === 2 ? 13 : 12))
+        var bigColor = def.rank === 1 ? TH.goldHi : (def.rank === 2 ? TH.silver : TH.bronze)
+        drawScaledCenter(g, font, S.fmtValue(cat.id, row.value), x + POD_W / 2, bigY, bigColor, bigScale)
+        // 3위 단상은 높이가 모자라 부가 정보를 생략한다
+        if (def.rank !== 3) {
+          var ex = extraText(cat.id, row.extra)
+          if (ex) {
+            var exColor = extraColor(cat.id, row.extra)
+            drawCenterStr(g, font, fitText(font, ex, POD_W - 12), x + POD_W / 2, top + 28, exColor, false)
+          }
+        }
+      } else {
+        drawCenterStr(g, font, '기록 없음', x + POD_W / 2, top + 20, TH.faint, false)
+      }
+      // ── 아바타 · 이름 · 왕관
+      var avSize = 24
+      var avX = x + Math.round((POD_W - avSize) / 2)
+      var avY = top - avSize - 2 + Math.round(bob)
+      var isMe = row && me && row.uuid === me
+      var akey = isMe ? 'avatarMe' : def.avatar
+      if (!txFit(g, akey, avX, avY, avSize, avSize)) {
+        fillRect(g, avX, avY, avSize, avSize, TH.ink2)
+        boxBorder(g, avX, avY, avSize, avSize, def.rank === 1 ? TH.gold : TH.goldDk)
+      }
+      if (row) {
+        drawCenterStr(g, font, initialOf(row.name), avX + avSize / 2, avY + 8, def.rank === 1 ? TH.goldHi : TH.cream, true)
+        // 이름 (폭에 맞춰 자르고, 왼쪽에 왕관)
+        var label = fitText(font, row.name, POD_W - 18)
+        var nameColor = def.rank === 1 ? TH.goldHi : TH.cream
+        if (isMe) nameColor = TH.emerald
+        var nameY = avY - 10
+        drawCenterStr(g, font, label, x + POD_W / 2 + 5, nameY, nameColor, true)
+        var ck = def.rank === 1 ? 'crownKing' : def.crown
+        var cw = def.rank === 1 ? 15 : 12
+        var chh = def.rank === 1 ? 13 : 12
+        var cx = x + POD_W / 2 + 5 - Math.round(font.width(label) / 2) - cw - 1
+        var cy = nameY - 2 + Math.round(bob)
+        if (cx < x + 1) cx = x + 1
+        if (!txFit(g, ck, cx, cy, cw, chh)) dot(g, cx + cw / 2, cy + chh / 2, 2, TH.gold)
+      } else {
+        drawCenterStr(g, font, '-', x + POD_W / 2, avY + 8, TH.faint, false)
+      }
+    }
+  }
+
+  // 4위 이하 목록 — 내가 10위 밖이면 내 근처도 한 줄 붙인다
+  function listModel(cat) {
+    var info = catOf(cat.id)
+    var out = []
+    for (var i = 3; i < info.rows.length; i++) out.push({ kind: 'row', e: info.rows[i] })
+    var me = myUuid()
+    var inTop = false
+    for (var r = 0; r < info.rows.length; r++) {
+      if (info.rows[r].uuid === me) inTop = true
+    }
+    if (me && !inTop && info.me && info.me.rank > 0) {
+      out.push({ kind: 'sep', e: null })
+      out.push({
+        kind: 'row',
+        e: { rank: info.me.rank, uuid: me, name: '(나) ' + myName(), value: info.me.value, extra: info.me.extra }
+      })
+    }
+    if (!out.length) out.push({ kind: 'empty', e: null })
+    return out
+  }
+
+  function myName() {
+    var n = '나'
+    try {
+      var cn = mc.player.getCustomName()
+      var t = cn ? String(cn.getString()) : ''
+      if (t) n = t
+      else n = String(mc.player.getName().getString())
+    } catch (e) {}
+    return n
+  }
+
+  function drawList(g, font, cat, info) {
+    var model = listModel(cat)
+    var maxScroll = Math.max(0, model.length - LIST_ROWS)
+    if (state.scroll > maxScroll) state.scroll = maxScroll
+    if (state.scroll < 0) state.scroll = 0
+    var me = myUuid()
+    var rowW = W - 20
+    for (var i = 0; i < LIST_ROWS; i++) {
+      var idx = i + state.scroll
+      if (idx >= model.length) break
+      var item = model[idx]
+      var y = LIST_Y + i * ROW_H
+      var app = ease((Date.now() - state.tabAt) / 240 - i * 0.05)
+      var dx = (1 - app) * 8
+      var x = 10 + dx
+      if (item.kind === 'empty') {
+        drawCenterStr(g, font, '아직 기록이 없습니다. 조금 뒤 새로고침해 보세요.', W / 2, y + 2, TH.faint, false)
+        break
+      }
+      if (item.kind === 'sep') {
+        drawCenterStr(g, font, '· · ·', W / 2, y, TH.goldDk, false)
+        continue
+      }
+      var e = item.e
+      var isMe = e.uuid === me
+      var key = isMe ? 'rowMe' : (e.rank <= 3 ? 'rowOn' : 'rowOff')
+      if (!txFit(g, key, x, y, rowW, ROW_H - 1)) {
+        fillRect(g, x, y, rowW, ROW_H, isMe ? (0x3340C0FF | 0) : (0x22FFFFFF | 0))
+      }
+      var rankCol = e.rank === 1 ? TH.goldHi : (e.rank === 2 ? TH.silver : (e.rank === 3 ? TH.bronze : TH.creamDim))
+      // 순위 — 앞에 작은 마름모 (내 줄은 청록)
+      drawRightStr(g, font, String(e.rank), x + 18, y + 1, rankCol, false)
+      if (!isMe) {
+        var markCol = e.rank <= 3 ? rankCol : (0x66D8B36A | 0)
+        fillRect(g, x + 24, y + 3, 4, 4, markCol)
+        fillRect(g, x + 25, y + 2, 2, 6, markCol)
+      }
+      var nameColor = isMe ? TH.emerald : (e.rank <= 3 ? TH.cream : (0xFFDCE2EC | 0))
+      drawStr(g, font, fitText(font, e.name, 150), x + 33, y + 1, nameColor, false)
+      var ex = extraText(cat.id, e.extra)
+      if (ex) {
+        drawRightStr(g, font, fitText(font, ex, 92), x + rowW - 92, y + 1, extraColor(cat.id, e.extra), false)
+      }
+      drawRightStr(g, font, S.fmtValue(cat.id, e.value), x + rowW - 8, y + 1, rankCol, false)
+    }
+    // 스크롤 막대
+    if (maxScroll > 0) {
+      var trackX = W - 8
+      var trackY = LIST_Y
+      var trackH = LIST_ROWS * ROW_H
+      fillRect(g, trackX, trackY, 2, trackH, (0x40FFFFFF | 0))
+      var knobH = Math.max(8, Math.round(trackH * LIST_ROWS / model.length))
+      var knobY = trackY + Math.round((trackH - knobH) * (state.scroll / maxScroll))
+      fillRect(g, trackX, knobY, 2, knobH, TH.gold)
+    }
+    return { model: model, maxScroll: maxScroll }
+  }
+
+  function drawMeBar(g, font, cat, info) {
+    var y = ME_Y
+    var me = catOf(cat.id).me
+    if (!txNine(g, 'panel', 10, y, W - 20, ME_H, 26, 6)) {
+      fillRect(g, 10, y, W - 20, ME_H, (0xFF12151E | 0))
+      boxBorder(g, 10, y, W - 20, ME_H, TH.goldDk)
+    }
+    var av = 13
+    if (!txFit(g, 'avatarMe', 17, y + 2, av, av)) dot(g, 23, y + 8, 3, TH.gold)
+    drawCenterStr(g, font, initialOf(myName()), 17 + av / 2, y + 4, TH.goldHi, true)
+    drawStr(g, font, '내 순위', 35, y + 5, TH.gold, true)
+    var rankText = S.fmtRank(me.rank)
+    var rankColor = me.rank === 1 ? TH.goldHi : (me.rank > 0 ? TH.cream : TH.faint)
+    drawStr(g, font, rankText, 35 + font.width('내 순위') + 6, y + 5, rankColor, true)
+    var ex = extraText(cat.id, me.extra)
+    if (ex) {
+      var exX = 35 + font.width('내 순위') + 6 + font.width(rankText) + 8
+      drawStr(g, font, fitText(font, ex, 96), exX, y + 5, extraColor(cat.id, me.extra), false)
+    }
+    drawRightStr(g, font, S.fmtValue(cat.id, me.value), W - 16, y + 5, me.rank > 0 ? TH.goldHi : TH.faint, true)
+  }
+
+  // 화면의 '몇 분 전 갱신'
+  function updatedAgo() {
+    if (!(state.updated > 0)) return ''
+    var sec = Math.max(0, Math.floor((Date.now() - state.updated) / 1000))
+    if (sec < 10) return '방금 갱신'
+    if (sec < 60) return sec + '초 전'
+    if (sec < 3600) return Math.floor(sec / 60) + '분 전'
+    return Math.floor(sec / 3600) + '시간 전'
+  }
+
+  function drawScrollHint(g, font, info) {
+    if (!state.msg) return
+    drawCenterStr(g, font, fitText(font, state.msg, W - 30), W / 2, ME_Y + ME_H + 2, TH.emerald, false)
+  }
+
+  function openScreen() {
+    var scr = makeScreen()
+    currentScreen = scr
+    try { mc.setScreen(scr) } catch (e) {
+      console.error(logTag + '화면 열기 실패: ' + e)
+      currentScreen = null
+    }
+  }
+
+  function closeScreen() {
+    sound('UI_BUTTON_CLICK', 0.9)
+    try { mc.setScreen(null) } catch (e) {}
+    currentScreen = null
+  }
+
+  function findTabAt(mx, my) {
+    for (var i = 0; i < S.CATEGORIES.length; i++) {
+      if (hit(mx, my, tabX(i), TAB_Y, TAB_W, TAB_H)) return S.CATEGORIES[i].id
+    }
+    return ''
+  }
+
+  function makeScreen() {
+    return new JavaAdapter(McScreen, {
+      init() {
+        this.super$init()
+      },
+
+      renderBackground(g, mx, my, pt) {
+        // 바닐라 배경(게임 화면 + 어둡기)은 super 에 맡긴다
+        this.super$renderBackground(g, mx, my, pt)
+      },
+
+      render(g, mx, my, pt) {
+        try { this.super$renderBackground(g, mx, my, pt) } catch (e0) {}
+        clickAreas.length = 0
+        var font = this.font
+        var L = layout(this.width, this.height)
+        var k = L.k
+        var vmx = (mx - L.ox) / k
+        var vmy = (my - L.oy) / k
+        try {
+          g.pose().pushPose()
+          g.pose().translate(L.ox, L.oy, 0)
+          if (k !== 1) g.pose().scale(k, k, 1)
+        } catch (eP) {}
+
+        drawWindow(g, L)
+        drawTitle(g, font)
+        drawRefresh(g, font, vmx, vmy)
+        drawClose(g, font, vmx, vmy)
+        drawTabs(g, font, vmx, vmy)
+
+        var cat = S.category(state.tab)
+        var info = catOf(cat.id)
+        drawCatHead(g, font, cat, info)
+        drawPodium(g, font, cat, info)
+        drawList(g, font, cat, info, vmx, vmy)
+        drawMeBar(g, font, cat, info)
+        drawScrollHint(g, font, info)
+
+        try { g.pose().popPose() } catch (ePop) {}
+      },
+
+      mouseClicked(mx, my, button) {
+        if (this.super$mouseClicked(mx, my, button)) return true
+        if (button !== 0) return false
+        var L = layout(this.width, this.height)
+        var vx = (mx - L.ox) / L.k
+        var vy = (my - L.oy) / L.k
+        for (var i = clickAreas.length - 1; i >= 0; i--) {
+          var a = clickAreas[i]
+          if (hit(vx, vy, a.x, a.y, a.w, a.h)) {
+            a.fn()
+            return true
+          }
+        }
+        return false
+      },
+
+      mouseScrolled(mx, my, sx, sy) {
+        var L = layout(this.width, this.height)
+        var vx = (mx - L.ox) / L.k
+        var vy = (my - L.oy) / L.k
+        if (vy < LIST_Y - 4 || vy > LIST_Y + LIST_ROWS * ROW_H + 4) return false
+        var cat = S.category(state.tab)
+        var model = listModel(cat)
+        var maxScroll = Math.max(0, model.length - LIST_ROWS)
+        if (maxScroll <= 0) return false
+        if (sy > 0 && state.scroll > 0) {
+          state.scroll--
+          return true
+        }
+        if (sy < 0 && state.scroll < maxScroll) {
+          state.scroll++
+          return true
+        }
+        return false
+      },
+
+      keyPressed(key, sc, mods) {
+        if (this.super$keyPressed(key, sc, mods)) return true
+        if (key === 82) { // R — 새로고침
+          state.refreshAt = Date.now()
+          sound('UI_BUTTON_CLICK', 1.2)
+          requestRefresh()
+          return true
+        }
+        return false
+      },
+
+      isPauseScreen() {
+        return false
+      }
+    }, Text.of('서버 랭킹'))
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  // 패킷
+  // ══════════════════════════════════════════════════════════════
+  NetworkEvents.dataReceived(S.PACKET_OPEN, event => {
+    try {
+      applyData(event.data)
+      var same = currentScreen && mc.screen === currentScreen
+      if (same) {
+        sound('UI_BUTTON_CLICK', 1.4)
+      } else {
+        state.tabAt = Date.now()
+        state.scroll = 0
+        openScreen()
+      }
+    } catch (e) {
+      console.error(logTag + 'ranking:open 처리 실패: ' + e)
+    }
+  })
+
+  console.info(logTag + '클라이언트 랭킹판 준비 완료 ( /랭킹 )')
+})()
