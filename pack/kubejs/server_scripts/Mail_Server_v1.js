@@ -5,6 +5,8 @@
 //    /우편              위와 같음 (짧은 이름)
 //    /우편함 관리        (OP) 보관 현황 · 오래된 우편 정리 · 미전달 복구 + 관리 발송 UI 열기
 //                       (OP 전용: 서버 전체에게 선물 우편 — 가방·계좌에서 차감하지 않고 지급)
+//    /우편함 관리 기록 <플레이어> [페이지]  (OP) 다른 사람 우편 기록 열람 전용
+//                       (/우편 관리 기록 · /우편함 기록 도 같음, 콘솔에서도 가능)
 //    /우편함 전체발송 <제목> <내용>          (OP) 모든 플레이어에게 시스템 편지
 //    /우편함 전체지급 <아이템ID> <수량> [제목] (OP) 모든 플레이어에게 아이템 우편
 //
@@ -25,6 +27,10 @@
 //   4) 남의 편지는 수령·삭제할 수 없다(서버가 toUuid 를 확인한다). 클라이언트 값을 믿지 않는다.
 //   5) 돈은 계좌(Create: Numismatics)에서 발송 시 차감, 수령 시 입금. 저널을 남겨
 //      하나라도 실패하면 전액 되돌린다(수수료 0원).
+//   8) 관리자 기록 원장(mail_log_<id>): 발송 순간 첨부를 스냅샷으로 남긴다.
+//      수령하면 편지 본체의 첨부는 비워지므로, 기록은 원장에서만 볼 수 있다.
+//      본문은 원장에 넣지 않는다(제목·첨부·수령 여부만). 90일 보관 후 정리.
+//      열람은 OP 재검증 + 감사 로그(console.info)를 남기고, 삭제·수령은 불가하다.
 //
 //  필요: startup_scripts/Mail_Shared_v1.js · client_scripts/Mail_Client_v1.js
 //        Create: Numismatics (화폐 `원`)
@@ -226,6 +232,7 @@
   //      mail_p_<uuid>        : 아는 플레이어 1명
   //      mail_i_<hash>        : 멱등 키 기록 1건
   //      mail_s_<uuid>        : 발송 제한 카운터 1명
+//      mail_log_<id>        : 관리자 기록 원장 1통 (제목·첨부 스냅샷·수령/삭제 상태)
   //      mail_idx_<n> 등      : 인덱스 샤드 (id 목록, 샤드당 6KB 이하로 쪼갬)
   //    인덱스는 append-only 다. 삭제는 레코드 키를 지우는 것으로 끝나고
   //    인덱스에 남은 id 는 읽을 때 건너뛴다(주기 정리 때 압축).
@@ -330,7 +337,7 @@
   // ── 메타 ──────────────────────────────────────────────────────
   function readMeta(server) {
     var f = Mail.unpackRec(readKey(server, KEY_META))
-    var meta = { seq: 0, outSeq: 0, gen: { mail: 0, out: 0, hold: 0, people: 0, idem: 0 }, migrated: false }
+    var meta = { seq: 0, outSeq: 0, gen: { mail: 0, out: 0, hold: 0, people: 0, idem: 0, log: 0 }, migrated: false }
     if (String(f[0]) !== 'V') return meta
     meta.seq = Math.floor(Mail.numOf(f[2], 0))
     meta.outSeq = Math.floor(Mail.numOf(f[3], 0))
@@ -340,19 +347,20 @@
     meta.gen.people = Math.floor(Mail.numOf(f[7], 0)) ? 1 : 0
     meta.migrated = String(f[8]) === '1'
     meta.gen.idem = Math.floor(Mail.numOf(f[9], 0)) ? 1 : 0
+    meta.gen.log = Math.floor(Mail.numOf(f[10], 0)) ? 1 : 0
     return meta
   }
 
   function writeMeta(server, meta) {
     return writeKey(server, KEY_META, Mail.packRec([
       'V', 2, Math.floor(Mail.numOf(meta.seq, 0)), Math.floor(Mail.numOf(meta.outSeq, 0)),
-      meta.gen.mail, meta.gen.out, meta.gen.hold, meta.gen.people, meta.migrated ? 1 : 0, meta.gen.idem
+      meta.gen.mail, meta.gen.out, meta.gen.hold, meta.gen.people, meta.migrated ? 1 : 0, meta.gen.idem, meta.gen.log || 0
     ]))
   }
 
   // ── 인덱스 샤드 ───────────────────────────────────────────────
-  var IDX_PREFIX = { mail: 'mail_idx_', out: 'mail_oidx_', hold: 'mail_hidx_', people: 'mail_pidx_', idem: 'mail_iidx_' }
-  var IDX_PREFIX_B = { mail: 'mail_idxb_', out: 'mail_oidxb_', hold: 'mail_hidxb_', people: 'mail_pidxb_', idem: 'mail_iidxb_' }
+  var IDX_PREFIX = { mail: 'mail_idx_', out: 'mail_oidx_', hold: 'mail_hidx_', people: 'mail_pidx_', idem: 'mail_iidx_', log: 'mail_lidx_' }
+  var IDX_PREFIX_B = { mail: 'mail_idxb_', out: 'mail_oidxb_', hold: 'mail_hidxb_', people: 'mail_pidxb_', idem: 'mail_iidxb_', log: 'mail_lidxb_' }
 
   function idxPrefix(server, name) {
     var meta = readMeta(server)
@@ -517,6 +525,318 @@
 
   function mailKey(id) { return 'mail_m_' + String(id) }
 
+  // ── 관리자 기록 원장 (mail_log_<id>) ───────────────────────────
+  //   편지 본체는 수령 순간 첨부(items/money)가 비워지고, 삭제·만료되면
+  //   레코드 자체가 사라진다. 그래서 발송 순간의 제목·첨부를 따로 스냅샷해
+  //   두고 수령/읽음/삭제 상태만 갱신한다. 본문은 넣지 않는다.
+  //   보관: 발송 후 LOG_KEEP_DAYS 일이 지나고 수령/삭제가 끝난 기록은 정리.
+  //   아직 보관함에 있는 미수령 우편 기록은 기간이 지나도 지우지 않는다.
+  var LOG_KEEP_DAYS = 90
+  var LOG_PAGE_SIZE = 8
+
+  function logKey(id) { return 'mail_log_' + String(id) }
+
+  function logFromMail(m, seeded) {
+    var items = []
+    for (var i = 0; i < (m.items || []).length; i++) {
+      var it = m.items[i]
+      items.push({
+        id: String(it.id), count: Math.max(1, Math.floor(Mail.numOf(it.count, 1))),
+        name: String(it.name || it.id), grade: String(it.grade || ''),
+        enh: Math.floor(Mail.numOf(it.enh, 0))
+      })
+    }
+    return {
+      id: String(m.id), toUuid: String(m.toUuid || ''), toName: String(m.toName || ''),
+      fromUuid: String(m.fromUuid || ''), fromName: String(m.fromName || ''),
+      sentAt: Math.floor(Mail.numOf(m.sentAt, 0)), read: Boolean(m.read),
+      claimed: Boolean(m.claimed), claimedAt: 0, title: String(m.title || ''),
+      money: Math.max(0, Math.floor(Mail.numOf(m.money, 0))), items: items,
+      flags: Math.floor(Mail.numOf(m.flags, 0)),
+      expiresAt: Math.floor(Mail.numOf(m.expiresAt, 0)), goneAt: 0,
+      // 기능 도입 전에 이미 수령해 첨부가 비워진 편지는 첨부를 알 수 없다
+      attachUnknown: Boolean(seeded && m.claimed && items.length === 0 &&
+        Math.floor(Mail.numOf(m.money, 0)) === 0)
+    }
+  }
+
+  function serializeLog(e) {
+    var lines = [Mail.packRec([
+      'L', e.id, e.toUuid, e.toName, e.fromUuid, e.fromName,
+      Math.floor(Mail.numOf(e.sentAt, 0)), e.read ? 1 : 0, e.claimed ? 1 : 0,
+      Math.floor(Mail.numOf(e.claimedAt, 0)), e.title,
+      Math.max(0, Math.floor(Mail.numOf(e.money, 0))),
+      Math.floor(Mail.numOf(e.flags, 0)), Math.floor(Mail.numOf(e.expiresAt, 0)),
+      Math.floor(Mail.numOf(e.goneAt, 0)), e.attachUnknown ? 1 : 0
+    ])]
+    for (var i = 0; i < e.items.length; i++) {
+      var it = e.items[i]
+      lines.push(Mail.packRec(['LA', it.id, it.count, it.name, it.grade, it.enh]))
+    }
+    return lines.join('\n')
+  }
+
+  function parseLogText(text) {
+    var lines = Mail.splitLines(text)
+    var e = null
+    for (var i = 0; i < lines.length; i++) {
+      var f = Mail.unpackRec(lines[i])
+      if (String(f[0]) === 'L' && f.length >= 12) {
+        e = {
+          id: String(f[1]), toUuid: String(f[2]), toName: String(f[3]),
+          fromUuid: String(f[4]), fromName: String(f[5]),
+          sentAt: Math.floor(Mail.numOf(f[6], 0)),
+          read: String(f[7]) === '1', claimed: String(f[8]) === '1',
+          claimedAt: Math.floor(Mail.numOf(f[9], 0)), title: String(f[10]),
+          money: Math.max(0, Math.floor(Mail.numOf(f[11], 0))), items: [],
+          flags: f.length > 12 ? Math.floor(Mail.numOf(f[12], 0)) : 0,
+          expiresAt: f.length > 13 ? Math.floor(Mail.numOf(f[13], 0)) : 0,
+          goneAt: f.length > 14 ? Math.floor(Mail.numOf(f[14], 0)) : 0,
+          attachUnknown: f.length > 15 ? String(f[15]) === '1' : false
+        }
+        continue
+      }
+      if (String(f[0]) === 'LA' && f.length >= 4 && e) {
+        e.items.push({
+          id: String(f[1]), count: Math.max(1, Math.floor(Mail.numOf(f[2], 1))),
+          name: String(f[3] || f[1]), grade: f.length > 4 ? String(f[4]) : '',
+          enh: f.length > 5 ? Math.floor(Mail.numOf(f[5], 0)) : 0
+        })
+      }
+    }
+    return (e && e.id) ? e : null
+  }
+
+  function readLogEntry(server, id) {
+    return parseLogText(readKey(server, logKey(id)))
+  }
+
+  // 기록 1건 저장. 새로 만든 경우 true (인덱스 append 는 호출자가 모아서 한다)
+  function writeLogEntry(server, e) {
+    var isNew = !rawHas(server, logKey(e.id))
+    if (!writeKey(server, logKey(e.id), serializeLog(e))) return false
+    return isNew ? 'new' : 'old'
+  }
+
+  // 편지 상태를 원장에 반영한다. 첨부 스냅샷은 처음 기록한 것을 지킨다
+  // (수령 후 본체 첨부가 비워져도 원장 첨부는 남는다).
+  // opts: { seeded: 도입 전 편지에서 만든 기록, gone: 삭제/정리됨 }
+  // 반환: 새로 만든 기록이면 id, 아니면 ''
+  function updateLogFromMail(server, m, opts) {
+    if (!m || !m.id) return ''
+    var o = opts || {}
+    var e = readLogEntry(server, m.id)
+    if (!e) {
+      e = logFromMail(m, Boolean(o.seeded))
+      if (o.gone) e.goneAt = nowMs()
+      return writeLogEntry(server, e) === 'new' ? e.id : ''
+    }
+    var wasClaimed = e.claimed
+    e.read = Boolean(m.read)
+    e.claimed = Boolean(m.claimed)
+    if (e.claimed && !wasClaimed && !e.claimedAt) e.claimedAt = nowMs()
+    if (o.gone && !e.goneAt) e.goneAt = nowMs()
+    // 원장 첨부가 비어 있는데 본체에 첨부가 남아 있으면 채워 넣는다
+    if (e.items.length === 0 && e.money === 0 && !e.claimed &&
+        ((m.items && m.items.length > 0) || Math.floor(Mail.numOf(m.money, 0)) > 0)) {
+      var snap = logFromMail(m, false)
+      e.items = snap.items
+      e.money = snap.money
+      e.attachUnknown = false
+    }
+    writeLogEntry(server, e)
+    return ''
+  }
+
+  function appendLogIndex(server, newIds) {
+    if (newIds && newIds.length > 0) indexAppend(server, 'log', newIds)
+  }
+
+  // 도입 전에 쌓인 보관함 편지를 원장에 옮긴다 (없는 것만, 한 번씩)
+  function seedMailLog(server, boxIn) {
+    var box = boxIn || loadBox(server)
+    var newIds = []
+    var made = 0
+    for (var i = 0; i < box.mails.length; i++) {
+      var m = box.mails[i]
+      if (rawHas(server, logKey(m.id))) continue
+      var id = updateLogFromMail(server, m, { seeded: true })
+      if (id) { newIds.push(id); made++ }
+    }
+    appendLogIndex(server, newIds)
+    return made
+  }
+
+  function loadMailLog(server) {
+    var ids = indexRead(server, 'log')
+    var out = []
+    for (var i = 0; i < ids.length; i++) {
+      var e = readLogEntry(server, ids[i])
+      if (e) out.push(e)
+    }
+    return out
+  }
+
+  var lastLogPrune = 0
+
+  // 오래된 기록 정리 — 1시간에 한 번만, 보관함에 남은 미수령은 지우지 않는다
+  function pruneMailLog(server, force) {
+    if (!server) return 0
+    var now = nowMs()
+    if (!force && lastLogPrune && (now - lastLogPrune) < 3600000) return 0
+    lastLogPrune = now
+    var ids = indexRead(server, 'log')
+    if (ids.length === 0) return 0
+    var box = loadBox(server)
+    var inBox = {}
+    var i
+    for (i = 0; i < box.mails.length; i++) inBox[box.mails[i].id] = 1
+    var limit = LOG_KEEP_DAYS * 86400000
+    var keep = []
+    var removed = 0
+    for (i = 0; i < ids.length; i++) {
+      var e = readLogEntry(server, ids[i])
+      if (!e) { removed++; continue }
+      var ref = Math.max(e.sentAt, e.claimedAt, e.goneAt)
+      var done = e.goneAt > 0 || e.claimed || !inBox[e.id]
+      if (done && ref && (now - ref) > limit) {
+        removeKey(server, logKey(e.id))
+        removed++
+        continue
+      }
+      keep.push(e.id)
+    }
+    if (removed > 0) {
+      indexReplace(server, 'log', keep)
+      console.info('[우편함] 오래된 우편 기록 ' + removed + '건 정리 (보관 ' + LOG_KEEP_DAYS + '일)')
+    }
+    return removed
+  }
+
+  // ── 기록 표시 도구 ─────────────────────────────────────────────
+  function logCleanText(raw) {
+    // 채팅 색상 코드(§) 주입 방지 + 한 줄로
+    return Mail.oneLine(String(raw === undefined || raw === null ? '' : raw).replace(/§./g, ''))
+  }
+
+  function fmtKst(ms) {
+    var t = Math.floor(Mail.numOf(ms, 0))
+    if (!t) return '시각 모름'
+    var d = new Date(t + 9 * 3600000)
+    return d.getUTCFullYear() + '-' + Mail.pad2(d.getUTCMonth() + 1) + '-' +
+      Mail.pad2(d.getUTCDate()) + ' ' + Mail.pad2(d.getUTCHours()) + ':' +
+      Mail.pad2(d.getUTCMinutes())
+  }
+
+  function logKindText(flags) {
+    var kinds = []
+    if (flags & FLAG_ADMIN) kinds.push('관리')
+    else if (flags & FLAG_SYSTEM) kinds.push('시스템')
+    if (flags & FLAG_RETURN) kinds.push('반송')
+    return kinds.length ? kinds.join('·') : '일반'
+  }
+
+  function logAttachText(e) {
+    if (e.attachUnknown) return '기록 없음 (기능 도입 전 수령)'
+    var parts = []
+    for (var i = 0; i < e.items.length; i++) {
+      var it = e.items[i]
+      var label = logCleanText(it.name) || it.id
+      if (it.enh > 0) label += ' +' + it.enh
+      if (it.grade) label += ' [' + logCleanText(it.grade) + ']'
+      parts.push(label + ' x' + it.count + ' (' + it.id + ')')
+    }
+    if (e.money > 0) parts.push(Mail.fmtMoney(e.money) + '원')
+    return parts.length ? parts.join(', ') : '없음'
+  }
+
+  function logStatusText(e) {
+    if (e.goneAt > 0) {
+      return (e.claimed ? '수령 후 삭제/정리' : '미수령 삭제/만료') + ' (' + fmtKst(e.goneAt) + ')'
+    }
+    if (e.claimed) return '수령완료' + (e.claimedAt ? ' (' + fmtKst(e.claimedAt) + ')' : '')
+    return '미수령'
+  }
+
+  // 대상 플레이어의 기록(받은 것 + 보낸 것)을 최신순 페이지로 만든다.
+  // 열람 전용 — 여기서 편지를 바꾸는 코드는 없다.
+  function adminMailLog(server, targetName, pageIn) {
+    seedMailLog(server)
+    var want = Mail.trimStr(Mail.oneLine(targetName))
+    if (!want) return { ok: false, why: '플레이어 이름을 적어 주세요.' }
+    var target = findRecipient(server, want)
+    var entries = loadMailLog(server)
+    if (!target) {
+      // 명부에 없어도 원장에 이름이 남아 있으면 찾는다 (동명이인은 UUID 지정 안내)
+      var low = want.toLowerCase()
+      var found = {}
+      var foundList = []
+      for (var i = 0; i < entries.length; i++) {
+        var e0 = entries[i]
+        var pairs = [[e0.toUuid, e0.toName], [e0.fromUuid, e0.fromName]]
+        for (var k = 0; k < pairs.length; k++) {
+          var u0 = String(pairs[k][0] || '')
+          if (!isUuidLike(u0)) continue
+          if (String(pairs[k][1] || '').toLowerCase() !== low) continue
+          if (!found[u0]) { found[u0] = 1; foundList.push({ uuid: u0, name: String(pairs[k][1]) }) }
+        }
+      }
+      if (foundList.length === 1) target = foundList[0]
+      else if (foundList.length > 1) {
+        return { ok: false, why: '"' + want + '" 님이 여러 명입니다. UUID로 지정해 주세요.' }
+      }
+    }
+    if (!target) return { ok: false, why: '"' + want + '" 님을 찾지 못했습니다. (접속한 적 있는 플레이어만 조회됩니다)' }
+    var mine = []
+    var recv = 0
+    var sent = 0
+    for (var j = 0; j < entries.length; j++) {
+      var e = entries[j]
+      var isTo = String(e.toUuid) === String(target.uuid)
+      var isFrom = String(e.fromUuid) === String(target.uuid)
+      if (!isTo && !isFrom) continue
+      mine.push(e)
+      if (isTo) recv++
+      if (isFrom) sent++
+    }
+    mine.sort(function (a, b) {
+      var d = b.sentAt - a.sentAt
+      if (d !== 0) return d
+      return Math.floor(Mail.numOf(String(b.id).substring(1), 0)) -
+        Math.floor(Mail.numOf(String(a.id).substring(1), 0))
+    })
+    var pages = Math.max(1, Math.ceil(mine.length / LOG_PAGE_SIZE))
+    var page = Math.floor(Mail.numOf(pageIn, 1))
+    if (!(page >= 1)) page = 1
+    if (page > pages) page = pages
+    var lines = []
+    lines.push('[우편 기록] ' + logCleanText(target.name) + ' 님 — 총 ' + mine.length +
+      '통 (받은 ' + recv + ' · 보낸 ' + sent + ') · ' + page + '/' + pages +
+      '페이지 · 최신순 · 열람 전용')
+    if (mine.length === 0) {
+      lines.push('  기록이 없습니다. (기록은 ' + LOG_KEEP_DAYS + '일 보관, 도입 전 삭제된 우편은 없음)')
+    }
+    var start = (page - 1) * LOG_PAGE_SIZE
+    var end = Math.min(mine.length, start + LOG_PAGE_SIZE)
+    for (var n = start; n < end; n++) {
+      var m = mine[n]
+      var dir = (String(m.toUuid) === String(target.uuid) &&
+        String(m.fromUuid) === String(target.uuid)) ? '본인' :
+        (String(m.toUuid) === String(target.uuid) ? '받음' : '보냄')
+      lines.push((n + 1) + '. [' + dir + '] ' + logCleanText(m.fromName || '?') + ' → ' +
+        logCleanText(m.toName || '?') + ' | ' + (logCleanText(m.title) || '(제목 없음)') +
+        ' | ' + fmtKst(m.sentAt) + ' KST')
+      lines.push('    첨부: ' + logAttachText(m) + ' | ' + logStatusText(m) +
+        ' | ' + (m.read ? '읽음' : '안읽음') + ' | ' + logKindText(m.flags) +
+        ' | #' + m.id +
+        (m.expiresAt && !m.claimed && !m.goneAt ? ' | 만료 ' + fmtKst(m.expiresAt) : ''))
+    }
+    return {
+      ok: true, lines: lines, total: mine.length, recv: recv, sent: sent,
+      page: page, pages: pages, targetName: String(target.name), targetUuid: String(target.uuid)
+    }
+  }
+
   function loadBox(server) {
     ensureMigrated(server)
     var meta = readMeta(server)
@@ -572,10 +892,40 @@
     }
     if (!indexAppend(server, 'mail', newIds)) { rollback(); return false }
     var ok = true
+    var deletedOk = []
+    var deletedSnap = {}
+    for (i = 0; i < deleted.length; i++) deletedSnap[deleted[i]] = snap[deleted[i]]
     for (i = 0; i < deleted.length; i++) {
       if (!removeKey(server, mailKey(deleted[i]))) ok = false
-      else delete snap[deleted[i]]
+      else { deletedOk.push(deleted[i]); delete snap[deleted[i]] }
     }
+    // 관리자 기록 원장 갱신 — 커밋 뒤에만, 실패해도 우편 저장은 되돌리지 않는다
+    safe('mail-log', function () {
+      var logNew = []
+      var li
+      for (li = 0; li < newIds.length; li++) {
+        var nid = updateLogFromMail(server, box.byId[newIds[li]], {})
+        if (nid) logNew.push(nid)
+      }
+      for (li = 0; li < changed.length; li++) {
+        var cid = updateLogFromMail(server, box.byId[changed[li]], { seeded: true })
+        if (cid) logNew.push(cid)
+      }
+      for (li = 0; li < deletedOk.length; li++) {
+        var oldMail = parseMailText(deletedSnap[deletedOk[li]] || '')
+        if (oldMail) {
+          var did = updateLogFromMail(server, oldMail, { seeded: true, gone: true })
+          if (did) logNew.push(did)
+        } else {
+          var entry = readLogEntry(server, deletedOk[li])
+          if (entry && !entry.goneAt) {
+            entry.goneAt = nowMs()
+            writeLogEntry(server, entry)
+          }
+        }
+      }
+      appendLogIndex(server, logNew)
+    })
     for (var id in current) snap[id] = current[id]
     box._snap = snap
     var meta = readMeta(server)
@@ -2767,6 +3117,7 @@
 
   function cleanup(server, force) {
     if (!server) return 0
+    safe('mail-log-prune', function () { pruneMailLog(server, false) })
     var now = nowMs()
     if (!force && lastClean && (now - lastClean) < CFG.CLEAN_MS) return 0
     lastClean = now
@@ -2851,6 +3202,14 @@
     var people = readPeople(server)
     if (indexRead(server, 'people').length > people.length * 2 + 100) {
       indexReplace(server, 'people', people.map(function (pp) { return pp.uuid }))
+    }
+    var logIds = indexRead(server, 'log')
+    if (logIds.length > 0) {
+      var aliveLog = []
+      for (var li = 0; li < logIds.length; li++) {
+        if (rawHas(server, logKey(logIds[li]))) aliveLog.push(logIds[li])
+      }
+      if (logIds.length > aliveLog.length * 2 + 100) indexReplace(server, 'log', aliveLog)
     }
   }
 
@@ -2997,8 +3356,87 @@
       var h = recoverHold(ctx.source.server)
       if (h > 0) tell(p, '[우편함 관리] 발송 도중 끊긴 우편 ' + h + '건을 보낸 사람에게 돌려줄 목록에 넣었습니다.')
       tell(p, '[우편함 관리] 사용법 — /우편함 전체발송 <제목> <내용> · /우편함 전체지급 <아이템ID> <수량> [제목]')
+      tell(p, '[우편함 관리] 기록 조회 — /우편함 관리 기록 <플레이어> [페이지] (열람 전용, 조회 로그 남음)')
       // 관리 발송 UI 열기 (상태 패킷 kind='admin' → 클라이언트가 관리 탭으로 연다)
       openFor(ctx.source.server, p, '', 'admin')
+      return 1
+    }
+
+    // (OP 전용) 다른 사람 우편 기록 열람 — 삭제·수령 불가, 조회 감사 로그를 남긴다.
+    // 콘솔에서도 쓸 수 있다(콘솔은 권한 2로 취급되는 명령 소스만 통과).
+    var lastLogQueryByUuid = {}
+
+    function cmdMailLog(ctx) {
+      var p = null
+      try { p = ctx.source.player } catch (eP) { p = null }
+      var viewer = p ? playerName(p) : '콘솔'
+      var targetName = Mail.trimStr(cmdArg(ctx, '플레이어'))
+      var page = cmdArgInt(ctx, '페이지', 1)
+      // 서버에서 OP 재검증 — 클라이언트/명령 표시를 믿지 않는다
+      var allowed = sourceIsOp(ctx.source) && (!p || isOp(p))
+      if (!allowed) {
+        console.info('[우편함] 관리자 기록 조회 거부: ' + viewer + ' → ' + (targetName || '?'))
+        if (p) tell(p, '[우편함] 관리자(OP) 전용입니다.')
+        return 0
+      }
+      if (p) {
+        var now = nowMs()
+        var last = Math.floor(Mail.numOf(lastLogQueryByUuid[uuidOf(p)], 0))
+        if (last && (now - last) < 1000) {
+          tell(p, '[우편함] 조회가 너무 빠릅니다. 잠시 뒤 다시 시도해 주세요.')
+          return 0
+        }
+        lastLogQueryByUuid[uuidOf(p)] = now
+      }
+      var res = null
+      try {
+        res = adminMailLog(ctx.source.server, targetName, page)
+      } catch (e) {
+        console.error('[우편함] 관리자 기록 조회 실패 (' + viewer + ' → ' + targetName + ') → ' + e)
+        if (p) tell(p, '[우편함] 기록 조회에 실패했습니다. 서버 로그를 확인해 주세요.')
+        return 0
+      }
+      if (!res || !res.ok) {
+        console.info('[우편함] 관리자 기록 조회: ' + viewer + ' → ' + (targetName || '?') +
+          ' (찾지 못함)')
+        if (p) tell(p, '[우편함] ' + (res && res.why ? res.why : '기록을 찾지 못했습니다.'))
+        else console.info('[우편함] ' + (res && res.why ? res.why : '기록을 찾지 못했습니다.'))
+        return 0
+      }
+      // 감사 로그 — 누가 누구 기록을 몇 페이지 봤는지 남긴다
+      console.info('[우편함] 관리자 기록 조회: ' + viewer + ' → ' + res.targetName +
+        ' (' + res.page + '/' + res.pages + '페이지, 총 ' + res.total + '통)')
+      var i
+      if (p) {
+        for (i = 0; i < res.lines.length; i++) tell(p, res.lines[i])
+        if (res.pages > 1) {
+          var parts = [{ text: '[우편 기록] ', color: 'GOLD' }]
+          if (res.page > 1) {
+            parts.push({
+              text: '[이전 페이지] ', color: 'YELLOW',
+              cmd: '/우편함 관리 기록 ' + res.targetName + ' ' + (res.page - 1)
+            })
+          }
+          if (res.page < res.pages) {
+            parts.push({
+              text: '[다음 페이지]', color: 'YELLOW',
+              cmd: '/우편함 관리 기록 ' + res.targetName + ' ' + (res.page + 1)
+            })
+          }
+          var line = clickLine(parts)
+          if (line) {
+            try { p.tell(line) } catch (eT) {}
+          } else {
+            tell(p, '[우편 기록] /우편함 관리 기록 ' + res.targetName + ' <페이지>')
+          }
+        }
+      } else {
+        for (i = 0; i < res.lines.length; i++) console.info(res.lines[i])
+        if (res.pages > 1) {
+          console.info('[우편 기록] 다음 페이지: 우편함 관리 기록 ' + res.targetName + ' ' +
+            Math.min(res.pages, res.page + 1))
+        }
+      }
       return 1
     }
 
@@ -3082,9 +3520,32 @@
       return 1
     }
 
+    // 기록 <플레이어> [페이지] 노드 — 쓸 때마다 새로 만든다(브리게디어 노드 재사용 금지)
+    function logNode() {
+      var node = Commands.literal('기록')
+      var playerArg = strArg(event, '플레이어')
+      if (playerArg) {
+        try {
+          var withPlayer = Commands.argument('플레이어', playerArg).executes(cmdMailLog)
+          try {
+            var pageArg = intArg(event, 1)
+            if (pageArg) {
+              withPlayer = withPlayer.then(Commands.argument('페이지', pageArg).executes(cmdMailLog))
+            }
+          } catch (ePg) {}
+          node = node.then(withPlayer)
+        } catch (eLog) {
+          console.error('[우편함] 기록 인자를 붙이지 못했습니다: ' + eLog)
+        }
+      }
+      return node
+    }
+
     var root = Commands.literal('우편함').executes(cmdOpen)
     var admin = Commands.literal('관리').executes(cmdAdmin)
+    admin = admin.then(logNode())
     root = root.then(admin)
+    root = root.then(logNode())
 
     var broad = Commands.literal('전체발송')
     var titleArg = strArg(event, '제목')
@@ -3118,8 +3579,12 @@
 
     event.register(root)
 
-    // /우편 — 같은 동작 (짧은 이름)
+    // /우편 — 같은 동작 (짧은 이름) + 기록 조회
     var short = Commands.literal('우편').executes(cmdOpen)
+    var shortAdmin = Commands.literal('관리').executes(cmdAdmin)
+    shortAdmin = shortAdmin.then(logNode())
+    short = short.then(shortAdmin)
+    short = short.then(logNode())
     event.register(short)
   })
 
@@ -3287,6 +3752,8 @@
   ServerEvents.loaded(event => safe('loaded', () => {
     var server = event.server
     if (!server) return
+    var seeded = safe('mail-log-seed', function () { return seedMailLog(server) })
+    if (seeded > 0) console.info('[우편함] 기존 우편 ' + seeded + '통을 관리자 기록 원장에 옮겼습니다.')
     var h = recoverHold(server)
     cleanup(server, true)
     if (h > 0) console.info('[우편함] 재시작 후 발송 도중이던 우편 ' + h + '건을 복구했습니다.')
@@ -3343,10 +3810,10 @@
       var unclaimed = 0
       var i
       for (i = 0; i < box.mails.length; i++) if (!box.mails[i].claimed) unclaimed++
-      return { total: box.mails.length, unclaimed: unclaimed, outbox: outboxEntries(server).length, holds: holdEntries(server).length }
+      return { total: box.mails.length, unclaimed: unclaimed, outbox: outboxEntries(server).length, holds: holdEntries(server).length, log: indexRead(server, 'log').length }
     },
     // 저장 키 (다른 스크립트가 참고만 하도록)
-    KEYS: { META: KEY_META, MAIL_PREFIX: 'mail_m_', OUT_PREFIX: 'mail_o_', HOLD_PREFIX: 'mail_h_' }
+    KEYS: { META: KEY_META, MAIL_PREFIX: 'mail_m_', OUT_PREFIX: 'mail_o_', HOLD_PREFIX: 'mail_h_', LOG_PREFIX: 'mail_log_' }
   }
 
   console.info('[우편함] Mail_Server_v1.js 준비 완료 (' + Mail.VERSION + ')')
