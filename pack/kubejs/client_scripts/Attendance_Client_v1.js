@@ -448,7 +448,9 @@
       btn: { x: px, y: y + 192, w: pw, h: 22 },
       collect: { x: px, y: y + 216, w: pw, h: 17 },
       gauge: { x: gx, y: y + 180, w: gridW, h: 32 },
-      status: { x: x + 18, y: y + 219, w: WIN_W - 36 },
+      // 상태 문구는 왼쪽(격자) 영역에만 — 오른쪽 'R 새로고침 · ESC 닫기'/수령 버튼과 같은 줄이라
+      // 창 전체 폭으로 가운데 정렬하면 긴 문구가 오른쪽 안내와 겹친다
+      status: { x: gx, y: y + 219, w: gridW },
       ribbon: { x: x + Math.round(WIN_W / 2) - 72, y: y - 7, w: 144, h: 28 }
     }
   }

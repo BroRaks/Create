@@ -360,12 +360,14 @@
 
   // EditBox 는 화면이 직접 그려 준다 (Forge/Shop 과 같은 방식)
   function drawWidgetAt(g, widget, mx, my, pt, z) {
-    if (!widget) return false
+    if (!g || !widget) return false
     var vis = true
     try { vis = (widget.visible !== false) } catch (eV) { vis = true }
     if (!vis) return false
-    g.pose().pushPose()
+    var pushed = false
     try {
+      g.pose().pushPose()
+      pushed = true
       g.pose().translate(0, 0, Number(z) || 0)
       if (typeof widget.render === 'function') {
         widget.render(g, mx, my, pt)
@@ -376,8 +378,11 @@
         return true
       }
       return false
+    } catch (e) {
+      return false
     } finally {
-      g.pose().popPose()
+      // push 가 실패했는데 pop 하면 바깥 pose 스택이 깨져 렌더 크래시가 난다
+      if (pushed) { try { g.pose().popPose() } catch (e2) {} }
     }
   }
 
@@ -1050,26 +1055,26 @@
         try { sb.setMaxLength(24) } catch (e1) {}
         try { sb.setValue(String(st.search || '')) } catch (e2) {}
         try { sb.setHint(Text.of('아이템·주문자 검색')) } catch (e3) {}
-        try { this.addRenderableWidget(sb) } catch (e4) {}
+        // addRenderableWidget 금지: 직접 그리기와 겹쳐 글자가 두 겹이 된다 (포커스는 클릭에서 수동 지정)
         st.searchBox = sb
 
         var qb = styleBox(new McEditBox(this.font, L.qtyBox.x + 4, L.qtyBox.y + 2, L.qtyBox.w - 8, L.qtyBox.h, Text.of('수량')))
         try { qb.setMaxLength(9) } catch (e5) {}
         try { qb.setValue('1') } catch (e6) {}
         try { qb.setHint(Text.of('수량')) } catch (e7) {}
-        try { this.addRenderableWidget(qb) } catch (e8) {}
+        // addRenderableWidget 금지: 직접 그리기와 겹쳐 글자가 두 겹이 된다 (포커스는 클릭에서 수동 지정)
         st.qtyBox = qb
 
         var pb = styleBox(new McEditBox(this.font, L.modal.priceBox.x + 4, L.modal.priceBox.y + 2, L.modal.priceBox.w - 8, L.modal.priceBox.h, Text.of('개당 가격')))
         try { pb.setMaxLength(12) } catch (e9) {}
         try { pb.setHint(Text.of('개당 가격')) } catch (e10) {}
-        try { this.addRenderableWidget(pb) } catch (e11) {}
+        // addRenderableWidget 금지: 직접 그리기와 겹쳐 글자가 두 겹이 된다 (포커스는 클릭에서 수동 지정)
         st.priceBox = pb
 
         var rb = styleBox(new McEditBox(this.font, L.modal.qtyBox.x + 4, L.modal.qtyBox.y + 2, L.modal.qtyBox.w - 8, L.modal.qtyBox.h, Text.of('수량')))
         try { rb.setMaxLength(9) } catch (e12) {}
         try { rb.setHint(Text.of('수량')) } catch (e13) {}
-        try { this.addRenderableWidget(rb) } catch (e14) {}
+        // addRenderableWidget 금지: 직접 그리기와 겹쳐 글자가 두 겹이 된다 (포커스는 클릭에서 수동 지정)
         st.regQtyBox = rb
       },
 
@@ -1197,12 +1202,15 @@
             if (a.action === 'modal_focus') {
               // 가격/수량 입력칸 클릭 시 포커스만 주고 모달은 닫지 않는다
               var which = String(a.which || '')
-              try {
-                if (which === 'price' && st2.priceBox) this.setFocused(st2.priceBox)
-                else if (which === 'regqty' && st2.regQtyBox) this.setFocused(st2.regQtyBox)
-                else if (which === 'qty' && st2.qtyBox) this.setFocused(st2.qtyBox)
-                else if (which === 'search' && st2.searchBox) this.setFocused(st2.searchBox)
-              } catch (eF) {}
+              var focusBox = null
+              if (which === 'price') focusBox = st2.priceBox
+              else if (which === 'regqty') focusBox = st2.regQtyBox
+              else if (which === 'qty') focusBox = st2.qtyBox
+              else if (which === 'search') focusBox = st2.searchBox
+              if (focusBox) {
+                try { this.setFocused(focusBox) } catch (eF) {}
+                try { focusBox.mouseClicked(mx, my, button) } catch (eClk) {}
+              }
               return true
             }
             if (a.action) doAction(st2, a.action)

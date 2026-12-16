@@ -126,7 +126,7 @@
   }
 
   function blitTex(g, name, x, y, w, h) {
-    if (!(w > 0) || !(h > 0)) return false
+    if (!g || !(w > 0) || !(h > 0) || !isFinite(x) || !isFinite(y)) return false
     if (!texReady(name)) return false
     var rl = texRL(name)
     if (!rl) return false
@@ -135,8 +135,10 @@
     var y0 = Math.round(y)
     var w0 = Math.round(w)
     var h0 = Math.round(h)
-    var tw = Math.round(sz[0])
-    var th = Math.round(sz[1])
+    var tw = Math.round(Number(sz[0]) || 0)
+    var th = Math.round(Number(sz[1]) || 0)
+    // 원본 크기가 0/NaN 이면 blit 내부 나눗셈이 터질 수 있어 코드 그림 폴백으로 넘긴다
+    if (!(w0 > 0) || !(h0 > 0) || !(tw > 0) || !(th > 0)) return false
     try {
       g.blit(rl, x0, y0, w0, h0, 0, 0, tw, th, tw, th)
       return true
@@ -153,17 +155,19 @@
 
   // 9-슬라이스 — 모서리는 원본 그대로, 변만 늘린다
   function blitNine(g, name, x, y, w, h, bsrc, bdst) {
-    if (!(w > 0) || !(h > 0)) return false
+    if (!g || !(w > 0) || !(h > 0) || !isFinite(x) || !isFinite(y)) return false
     if (!texReady(name)) return false
     var rl = texRL(name)
     if (!rl) return false
     var sz = SZ[name] || [256, 256]
-    var tw = Math.round(sz[0])
-    var th = Math.round(sz[1])
+    var tw = Math.round(Number(sz[0]) || 0)
+    var th = Math.round(Number(sz[1]) || 0)
+    if (!(tw > 0) || !(th > 0)) return false
     var x0 = Math.round(x)
     var y0 = Math.round(y)
     var w0 = Math.round(w)
     var h0 = Math.round(h)
+    if (!(w0 > 0) || !(h0 > 0)) return false
     var b = Math.max(2, Math.round(bdst || 6))
     var bs = Math.max(2, Math.round(bsrc || b * 2))
     if (w0 < b * 3 + 2 || h0 < b * 3 + 2) return blitTex(g, name, x0, y0, w0, h0)
@@ -284,6 +288,7 @@
 
   function fitText(font, text, maxW) {
     var s = String(text === undefined || text === null ? '' : text)
+    if (!(maxW > 0)) return ''
     if (strW(font, s) <= maxW) return s
     var out = s
     while (out.length > 1 && strW(font, out + '…') > maxW) out = out.substring(0, out.length - 1)
@@ -295,12 +300,14 @@
   }
 
   function drawWidgetAt(g, widget, mx, my, pt, z) {
-    if (!widget) return false
+    if (!g || !widget) return false
     var vis = true
     try { vis = (widget.visible !== false) } catch (eV) { vis = true }
     if (!vis) return false
+    var pushed = false
     try {
       g.pose().pushPose()
+      pushed = true
       g.pose().translate(0, 0, Number(z) || 0)
       if (typeof widget.render === 'function') {
         widget.render(g, mx, my, pt)
@@ -314,7 +321,8 @@
     } catch (e) {
       return false
     } finally {
-      try { g.pose().popPose() } catch (e2) {}
+      // push 가 실패했는데 pop 하면 바깥 pose 스택이 깨져 렌더 크래시가 난다
+      if (pushed) { try { g.pose().popPose() } catch (e2) {} }
     }
   }
 
@@ -388,16 +396,22 @@
   var stackCache = {}
 
   function stackFor(rec) {
-    if (!rec) return null
-    var key = String(rec.id) + '\u0001' + String(rec.comps || '')
+    if (!rec || !rec.id) return null
+    var count = Math.max(1, Math.min(999, Math.floor(Number(rec.count) || 1)))
+    var key = String(rec.id) + '\u0001' + String(rec.comps || '') + '\u0001' + count
     if (stackCache[key] !== undefined) return stackCache[key]
-    var comps = String(rec.comps || '')
-    var st = Mail.makeStack(String(rec.id), Math.max(1, Math.floor(Number(rec.count) || 1)), comps)
-    if (st) {
-      try { if (st.isEmpty()) st = null } catch (e2) {}
-    }
-    if (st) {
-      try { st.setCount(Math.max(1, Math.floor(Number(rec.count) || 1))) } catch (e3) {}
+    var st = null
+    try {
+      // 잘못된 아이템 ID/컴포넌트가 렌더 스레드를 죽이지 않게 전부 감싼다
+      st = Mail.makeStack(String(rec.id), count, String(rec.comps || ''))
+      if (st) {
+        try { if (st.isEmpty()) st = null } catch (e2) { st = null }
+      }
+      if (st) {
+        try { st.setCount(count) } catch (e3) {}
+      }
+    } catch (e) {
+      st = null
     }
     if (Object.keys(stackCache).length > 500) stackCache = {}
     stackCache[key] = st
@@ -405,20 +419,26 @@
   }
 
   function drawItemAt(g, rec, cx, cy, scale) {
-    var st = stackFor(rec)
+    if (!g || !isFinite(cx) || !isFinite(cy)) return false
+    var st = null
+    try { st = stackFor(rec) } catch (e0) { st = null }
     if (!st) return false
     var s = Number(scale) || 1
+    if (!isFinite(s) || s <= 0) s = 1
+    if (s > 4) s = 4
     var half = 8 * s
+    var pushed = false
     try {
       g.pose().pushPose()
+      pushed = true
       g.pose().translate(Math.round(cx - half), Math.round(cy - half), 0)
       g.pose().scale(s, s, 1)
       g.renderItem(st, 0, 0)
-      g.pose().popPose()
       return true
     } catch (e) {
-      try { g.pose().popPose() } catch (e2) {}
       return false
+    } finally {
+      if (pushed) { try { g.pose().popPose() } catch (e2) {} }
     }
   }
 
@@ -966,6 +986,7 @@
 
   // 수령 완료 도장 — 첨부를 받은 우편에만 찍힌다 (미수령엔 없음)
   function drawClaimStamp(g, font, x, y, s) {
+    if (!g || !(s > 0) || !isFinite(x) || !isFinite(y)) return
     if (blitTex(g, 'claimStamp', x, y, s, s)) return
     // 텍스처가 없을 때 폴백: 붉은 이중 원 + 수령 글자
     var cx = x + s / 2
@@ -1255,7 +1276,7 @@
         try { boxTo.setValue(String(st2.toText || '')) } catch (e2) {}
         try { boxTo.setBordered(false) } catch (e3) {}
         try { boxTo.setTextColor((0xFF3A2A16 | 0)) } catch (e4) {}
-        try { this.addRenderableWidget(boxTo) } catch (e5) {}
+        // addRenderableWidget 금지: 직접 그리기와 겹쳐 글자가 두 겹이 된다 (포커스는 클릭에서 수동 지정)
         st2.boxTo = boxTo
 
         var boxTitle = new McEditBox(this.font, L.wTitleBox.x, L.wTitleBox.y, L.wTitleBox.w, L.wTitleBox.h, Text.of('제목'))
@@ -1263,7 +1284,7 @@
         try { boxTitle.setValue(String(st2.titleText || '')) } catch (e7) {}
         try { boxTitle.setBordered(false) } catch (e8) {}
         try { boxTitle.setTextColor((0xFF3A2A16 | 0)) } catch (e9) {}
-        try { this.addRenderableWidget(boxTitle) } catch (e10) {}
+        // addRenderableWidget 금지: 직접 그리기와 겹쳐 글자가 두 겹이 된다 (포커스는 클릭에서 수동 지정)
         st2.boxTitle = boxTitle
 
         var boxBody = new McEditBox(this.font, L.wBodyBox.x, L.wBodyBox.y, L.wBodyBox.w, L.wBodyBox.h, Text.of('내용'))
@@ -1271,7 +1292,7 @@
         try { boxBody.setValue(String(st2.bodyText || '')) } catch (e12) {}
         try { boxBody.setBordered(false) } catch (e13) {}
         try { boxBody.setTextColor((0xFF3A2A16 | 0)) } catch (e14) {}
-        try { this.addRenderableWidget(boxBody) } catch (e15) {}
+        // addRenderableWidget 금지: 직접 그리기와 겹쳐 글자가 두 겹이 된다 (포커스는 클릭에서 수동 지정)
         st2.boxBody = boxBody
 
         var boxMoney = new McEditBox(this.font, L.wMoneyBox.x, L.wMoneyBox.y, L.wMoneyBox.w, L.wMoneyBox.h, Text.of('송금액'))
@@ -1279,7 +1300,7 @@
         try { boxMoney.setValue(String(st2.moneyText || '0')) } catch (e17) {}
         try { boxMoney.setBordered(false) } catch (e18) {}
         try { boxMoney.setTextColor((0xFF3A2A16 | 0)) } catch (e19) {}
-        try { this.addRenderableWidget(boxMoney) } catch (e20) {}
+        // addRenderableWidget 금지: 직접 그리기와 겹쳐 글자가 두 겹이 된다 (포커스는 클릭에서 수동 지정)
         st2.boxMoney = boxMoney
 
         // (OP) 관리 발송 탭 입력칸
@@ -1288,7 +1309,7 @@
         try { boxAdminFrom.setValue(String(st2.adminFromText || '서버')) } catch (e22) {}
         try { boxAdminFrom.setBordered(false) } catch (e23) {}
         try { boxAdminFrom.setTextColor((0xFF3A2A16 | 0)) } catch (e24) {}
-        try { this.addRenderableWidget(boxAdminFrom) } catch (e25) {}
+        // addRenderableWidget 금지: 직접 그리기와 겹쳐 글자가 두 겹이 된다 (포커스는 클릭에서 수동 지정)
         st2.boxAdminFrom = boxAdminFrom
 
         var boxAdminTitle = new McEditBox(this.font, L.aTitleBox.x, L.aTitleBox.y, L.aTitleBox.w, L.aTitleBox.h, Text.of('제목'))
@@ -1296,7 +1317,7 @@
         try { boxAdminTitle.setValue(String(st2.adminTitleText || '')) } catch (e27) {}
         try { boxAdminTitle.setBordered(false) } catch (e28) {}
         try { boxAdminTitle.setTextColor((0xFF3A2A16 | 0)) } catch (e29) {}
-        try { this.addRenderableWidget(boxAdminTitle) } catch (e30) {}
+        // addRenderableWidget 금지: 직접 그리기와 겹쳐 글자가 두 겹이 된다 (포커스는 클릭에서 수동 지정)
         st2.boxAdminTitle = boxAdminTitle
 
         var boxAdminBody = new McEditBox(this.font, L.aBodyBox.x, L.aBodyBox.y, L.aBodyBox.w, L.aBodyBox.h, Text.of('내용'))
@@ -1304,7 +1325,7 @@
         try { boxAdminBody.setValue(String(st2.adminBodyText || '')) } catch (e32) {}
         try { boxAdminBody.setBordered(false) } catch (e33) {}
         try { boxAdminBody.setTextColor((0xFF3A2A16 | 0)) } catch (e34) {}
-        try { this.addRenderableWidget(boxAdminBody) } catch (e35) {}
+        // addRenderableWidget 금지: 직접 그리기와 겹쳐 글자가 두 겹이 된다 (포커스는 클릭에서 수동 지정)
         st2.boxAdminBody = boxAdminBody
 
         var boxAdminMoney = new McEditBox(this.font, L.wMoneyBox.x, L.wMoneyBox.y, L.wMoneyBox.w, L.wMoneyBox.h, Text.of('동봉 금액'))
@@ -1312,7 +1333,7 @@
         try { boxAdminMoney.setValue(String(st2.adminMoneyText || '0')) } catch (e37) {}
         try { boxAdminMoney.setBordered(false) } catch (e38) {}
         try { boxAdminMoney.setTextColor((0xFF3A2A16 | 0)) } catch (e39) {}
-        try { this.addRenderableWidget(boxAdminMoney) } catch (e40) {}
+        // addRenderableWidget 금지: 직접 그리기와 겹쳐 글자가 두 겹이 된다 (포커스는 클릭에서 수동 지정)
         st2.boxAdminMoney = boxAdminMoney
 
         syncBoxes(st2, this)
@@ -1337,7 +1358,7 @@
         var st2 = st
         var L = layoutOf(this.width, this.height)
         if (button !== 0) return this.super$mouseClicked(mx, my, button)
-        // 입력칸을 누르면 화면 기본 처리가 맡는다
+        // 입력칸은 위젯 목록에 없으므로(직접 그리기와 이중 표시 방지) 포커스를 수동 지정한다
         var boxes = [st2.boxTo, st2.boxTitle, st2.boxBody, st2.boxMoney]
         if (st2.tab === TAB.ADMIN) boxes = [st2.boxAdminFrom, st2.boxAdminTitle, st2.boxAdminBody, st2.boxAdminMoney]
         var b = null
@@ -1347,7 +1368,11 @@
             b = boxes[i]
             if (!b) continue
             try {
-              if (b.visible !== false && b.isMouseOver(mx, my)) return this.super$mouseClicked(mx, my, button)
+              if (b.visible !== false && b.isMouseOver(mx, my)) {
+                try { this.setFocused(b) } catch (eFoc) {}
+                try { b.mouseClicked(mx, my, button) } catch (eClk) {}
+                return true
+              }
             } catch (e0) {}
           }
         }
@@ -1614,9 +1639,12 @@
       fillRect(g, bal.x, bal.y, bal.w, bal.h, (0xB3FFF4D2 | 0))
       box(g, bal.x, bal.y, bal.w, bal.h, C.goldLo)
     }
-    drawCoin(g, bal.x + 4, bal.y + Math.round((bal.h - 10) / 2), 10)
     var balText = (st.balance < 0) ? '계좌 없음' : (Mail.fmtMoney(st.balance) + '원')
-    drawRight(g, font, balText, bal.x + bal.w - 6, bal.y + 4, C.goldHi, false)
+    // 코인+금액을 한 덩어리로 붙여 바 가운데에 — 코인 왼쪽 끝/금액 오른쪽 끝으로 벌리면 멀어 보인다
+    var balGroupW = 10 + 4 + strW(font, balText)
+    var balGroupX = Math.round(bal.x + Math.max(4, (bal.w - balGroupW) / 2))
+    drawCoin(g, balGroupX, bal.y + Math.round((bal.h - 10) / 2), 10)
+    drawStr(g, font, balText, balGroupX + 14, bal.y + 4, C.goldHi, false)
 
     // 입력칸은 화면이 직접 그린다 (편지지 위)
     if (st.tab === TAB.WRITE && !st.picker) {
@@ -2209,11 +2237,17 @@
   // 13. 툴팁
   // ══════════════════════════════════════════════════════════════
   function drawTooltip(g, font, mx, my, sw, sh, tip, pt) {
+    if (!g || !font || !tip) return
     var lines = tip.lines
     if (!lines || lines.length === 0) return
+    if (!isFinite(mx)) mx = 0
+    if (!isFinite(my)) my = 0
+    if (!(sw > 0)) sw = 320
+    if (!(sh > 0)) sh = 240
     var i
     var maxW = 0
     for (i = 0; i < lines.length; i++) {
+      if (!lines[i]) continue
       var w = strW(font, lines[i].text)
       if (w > maxW) maxW = w
     }
@@ -2240,7 +2274,8 @@
       vgrad(g, tx, ty, boxW, boxH, (0xFFFFF9E6 | 0), (0xFFF6E7C3 | 0))
       box(g, tx, ty, boxW, boxH, C.goldLo)
       for (i = 0; i < lines.length; i++) {
-        drawStr(g, font, String(lines[i].text), tx + 5, ty + 4 + i * 11, (lines[i].color | 0), false)
+        if (!lines[i]) continue
+        drawStr(g, font, String(lines[i].text || ''), tx + 5, ty + 4 + i * 11, (lines[i].color | 0), false)
       }
     } catch (e) {} finally {
       if (pushed) { try { g.pose().popPose() } catch (eP) {} }

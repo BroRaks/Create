@@ -334,12 +334,14 @@
 
   // EditBox 는 화면이 직접 그려 준다
   function drawWidgetAt(g, widget, mx, my, pt, z) {
-    if (!widget) return false
+    if (!g || !widget) return false
     var vis = true
     try { vis = (widget.visible !== false) } catch (eV) { vis = true }
     if (!vis) return false
-    g.pose().pushPose()
+    var pushed = false
     try {
+      g.pose().pushPose()
+      pushed = true
       g.pose().translate(0, 0, Number(z) || 0)
       if (typeof widget.render === 'function') {
         widget.render(g, mx, my, pt)
@@ -350,8 +352,11 @@
         return true
       }
       return false
+    } catch (e) {
+      return false
     } finally {
-      g.pose().popPose()
+      // push 가 실패했는데 pop 하면 바깥 pose 스택이 깨져 렌더 크래시가 난다
+      if (pushed) { try { g.pose().popPose() } catch (e2) {} }
     }
   }
 
@@ -746,7 +751,7 @@
         try { box.setMaxLength(12) } catch (e1) {}
         try { box.setValue(String(st.moneyText || '0')) } catch (e2) {}
         try { box.setHint(Text.of('송금액')) } catch (e3) {}
-        try { this.addRenderableWidget(box) } catch (e4) {}
+        // addRenderableWidget 금지: 직접 그리기와 겹쳐 글자가 두 겹이 된다 (포커스는 클릭에서 수동 지정)
         st.moneyBox = box
       },
 
@@ -821,6 +826,14 @@
           }
           return true
         }
+        // 송금액 입력칸은 위젯 목록에 없으므로(직접 그리기와 이중 표시 방지) 포커스를 수동 지정한다
+        try {
+          if (st2.moneyBox && st2.moneyBox.visible !== false && st2.moneyBox.isMouseOver(mx, my)) {
+            try { this.setFocused(st2.moneyBox) } catch (eFoc) {}
+            try { st2.moneyBox.mouseClicked(mx, my, button) } catch (eClk) {}
+            return true
+          }
+        } catch (eBox) {}
         if (this.__clicks) {
           for (var i = this.__clicks.length - 1; i >= 0; i--) {
             var a = this.__clicks[i]

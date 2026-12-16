@@ -139,10 +139,15 @@
   // v9: 위젯(입력칸)을 모달 위 레이어에서 직접 그린다. 그릴 수 없으면 false.
   //     EditBox 는 1.21.1 에서 render(GuiGraphics,int,int,float) → renderWidget 로 이어진다.
   function drawWidgetAt(g, widget, mx, my, pt, z) {
-    if (!widget) return false
-    g.pose().pushPose()
+    if (!g || !widget) return false
+    var vis = true
+    try { vis = (widget.visible !== false) } catch (eV) { vis = true }
+    if (!vis) return false
+    var pushed = false
     try {
-      g.pose().translate(0, 0, z)
+      g.pose().pushPose()
+      pushed = true
+      g.pose().translate(0, 0, Number(z) || 0)
       if (typeof widget.render === 'function') {
         widget.render(g, mx, my, pt)
         return true
@@ -152,8 +157,11 @@
         return true
       }
       return false
+    } catch (e) {
+      return false
     } finally {
-      g.pose().popPose()
+      // push 가 실패했는데 pop 하면 바깥 pose 스택이 깨져 렌더 크래시가 난다
+      if (pushed) { try { g.pose().popPose() } catch (e2) {} }
     }
   }
 
@@ -3427,15 +3435,8 @@
           // 위젯(검색/관리/수량 입력칸)은 항상 맨 위
           this.super$render(g, mx, my, partialTick)
 
-          // 모달 위에 수량 입력칸을 한 번 더 (z 레이어)
-          if (state.modalItem && state.modalItem.kind === 'trade' && qtyBox && qtyBox.visible && !qtyRedrawBroken) {
-            try {
-              if (!drawWidgetAt(g, qtyBox, mx, my, partialTick, MODAL_WIDGET_Z)) qtyRedrawBroken = true
-            } catch (e) {
-              qtyRedrawBroken = true
-              console.error('[Shop] 수량 입력칸을 모달 위에 다시 그리지 못했습니다: ' + e)
-            }
-          }
+          // 수량 입력칸은 위 super$render 가 모달 위에 이미 그린다.
+          // 여기서 한 번 더 그리면 같은 자리에 글자가 두 겹으로 겹친다.
 
           // 안내문
           if (state.statusMsg && !state.modalItem) {
