@@ -1,13 +1,14 @@
 // kubejs/startup_scripts/TradeAuction_Shared_v1.js
 // ══════════════════════════════════════════════════════════════════════
-//  🤝 안전 거래 · 🔨 서버 경매장 — 공통 상수/도구 (startup)
+//  🤝 안전 거래 · 📈 서버 거래소 — 공통 상수/도구 (startup)
+//     (구 경매장 상수/채널은 레거시 마이그레이션·호환용으로 남겨 둔다)
 //
 //  필요 파일
 //    startup_scripts/TradeAuction_Shared_v1.js  ← 이 파일 (상수·코덱·아이템 도구)
 //    server_scripts/Trade_Server_v1.js          (/거래 — 1:1 안전 거래)
-//    server_scripts/Auction_Server_v1.js        (/경매 — 서버 경매장)
+//    server_scripts/Exchange_Server_v1.js       (/거래소 · /경매 — 서버 거래소)
 //    client_scripts/Trade_Client_v1.js          (거래 창)
-//    client_scripts/Auction_Client_v1.js        (경매장 창)
+//    client_scripts/Exchange_Client_v1.js       (거래소 창)
 //    assets/kubejs/textures/gui/trade_v1/*.png, auction_v1/*.png
 //
 //  ⚠ startup 스크립트가 바뀌면 게임을 **재시작**해야 합니다.
@@ -76,6 +77,27 @@
     ST_CANCELLED: 'cancelled'
   }
 
+  // ══════════════════════════════════════════════════════════════
+  // 2-b. 거래소 상수 (구 경매장을 대체 — AUCTION 은 마이그레이션용으로 유지)
+  // ══════════════════════════════════════════════════════════════
+  var EXCHANGE = {
+    FEE_PCT: 5,                 // 체결 수수료 5% (판매자 정산에서 차감)
+    MIN_PRICE: 1,               // 개당 가격 최소 1원
+    MAX_PRICE: 1000000000,      // 개당 가격 최대 10억
+    MAX_TOTAL: 1000000000,      // 주문 총액(개당가 × 수량) 최대 10억
+    MAX_QTY: 9999,              // 주문 수량 최대
+    MAX_ORDERS: 20,             // 한 사람이 동시에 올릴 수 있는 주문 수
+    EXPIRE_MS: 7 * 24 * 3600 * 1000, // 주문 만료 7일 (에스크로 자동 반환)
+    TICK_CHECK: 100,            // 5초마다 만료·저널·보류 점검
+    CATEGORIES: AUCTION.CATEGORIES,
+    SORTS: [
+      { id: 'cheap', label: '가격 낮은순' },
+      { id: 'expensive', label: '가격 높은순' },
+      { id: 'new', label: '최신순' },
+      { id: 'end', label: '만료 임박' }
+    ]
+  }
+
   // 거래 단계
   var STAGE = {
     OPEN: 'open',       // 창 열림 (아이템·금액 고르는 중)
@@ -92,7 +114,10 @@
     TRADE_INVITE: 'trade:invite', // S→C : 초대 알림(소리)
     AUCTION_STATE: 'auction:state',
     AUCTION_ACT: 'auction:act',
-    AUCTION_NEWS: 'auction:news'  // S→C : 낙찰/유찰 알림(소리)
+    AUCTION_NEWS: 'auction:news', // S→C : 낙찰/유찰 알림(소리) — 레거시
+    EXCHANGE_STATE: 'exchange:state', // S→C : 거래소 창 상태
+    EXCHANGE_ACT: 'exchange:act',     // C→S : 동작 (open/refresh/place_sell/place_buy/fill/cancel/mailbox)
+    EXCHANGE_NEWS: 'exchange:news'    // S→C : 체결/취소/만료 알림(소리)
   }
 
   // ══════════════════════════════════════════════════════════════
@@ -674,10 +699,13 @@
 
   function sortLabel(id) {
     var s = String(id === undefined || id === null ? '' : id)
-    for (var i = 0; i < AUCTION.SORTS.length; i++) {
-      if (AUCTION.SORTS[i].id === s) return AUCTION.SORTS[i].label
+    for (var i = 0; i < EXCHANGE.SORTS.length; i++) {
+      if (EXCHANGE.SORTS[i].id === s) return EXCHANGE.SORTS[i].label
     }
-    return AUCTION.SORTS[0].label
+    for (var j = 0; j < AUCTION.SORTS.length; j++) {
+      if (AUCTION.SORTS[j].id === s) return AUCTION.SORTS[j].label
+    }
+    return EXCHANGE.SORTS[0].label
   }
 
   function durationOf(id) {
@@ -689,12 +717,12 @@
   }
 
   // ══════════════════════════════════════════════════════════════
-  // 8. 경매 계산 — 서버·클라·QA 가 같은 식을 쓴다
+  // 8. 거래소/경매 계산 — 서버·클라·QA 가 같은 식을 쓴다
   // ══════════════════════════════════════════════════════════════
-  // 낙찰가 → 판매자 정산금 (수수료 5%, 원 단위 내림, 최소 1원은 판매자에게)
+  // 체결 총액 → 수수료 (거래소 수수료율 기준, 원 단위 내림)
   function feeOf(price) {
     var p = Math.max(0, Math.floor(Number(price) || 0))
-    var fee = Math.floor(p * AUCTION.FEE_PCT / 100)
+    var fee = Math.floor(p * EXCHANGE.FEE_PCT / 100)
     if (fee > p) fee = p
     return fee
   }
@@ -728,6 +756,7 @@
     VERSION: VERSION,
     TRADE: TRADE,
     AUCTION: AUCTION,
+    EXCHANGE: EXCHANGE,
     STAGE: STAGE,
     CH: CH,
 

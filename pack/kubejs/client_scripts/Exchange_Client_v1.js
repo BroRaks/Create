@@ -1,0 +1,1914 @@
+// kubejs/client_scripts/Exchange_Client_v1.js
+// ══════════════════════════════════════════════════════════════════════
+//  📈 서버 거래소 — 화면 (클라이언트)
+//
+//  탭 3종  [판매 주문] [구매 주문] [내 주문]  + [우편함] [+ 주문 등록]
+//    판매 주문 : 남이 올려 둔 물량을 개당 가격으로 원하는 수량만큼 산다
+//    구매 주문 : 남이 사겠다고 올려 둔 주문에 내 가방의 동일 아이템을 판다
+//    내 주문   : 내가 올린 주문 · [주문 취소]
+//    등록      : 가방 아이템을 골라 판매/구매 토글 · 개당 가격 · 수량 지정
+//                (판매는 아이템 예치, 구매는 총액 에스크로 예치 — 서버 처리)
+//    수수료    : 판매자 부담 (상태 패킷 feePct, 기본 5%)
+//
+//  프로토콜 (서버 담당과 합의)
+//    S→C exchange:state {open, meName, isOp, balance, ordersText, invText,
+//                         now, feePct, maxOrders, pendingCount, msg}
+//        ordersText 줄 packRec: [id, side('sell'/'buy'), itemId, count,
+//          origCount, comps, name, grade, enh, price, ownerName, category,
+//          createdAt, expireAt, mine]
+//    C→S exchange:act {act, id, slot, price, qty, expectId, idem}
+//        act ∈ open/refresh/place_sell/place_buy/fill/cancel/mailbox
+//        idem 은 클릭마다 고유 nonce (중복 클릭·재전송 방지)
+//    S→C exchange:news {text, kind} — 소리/채팅/상태줄 알림
+//
+//  필요: startup_scripts/TradeAuction_Shared_v1.js (TA.EXCHANGE · CH.EXCHANGE_*)
+//        server_scripts/Exchange_Server_v1.js
+//        assets/kubejs/textures/gui/auction_v1/*.png (경매 UI 텍스처 재사용,
+//        없으면 코드 그림 폴백)
+// ══════════════════════════════════════════════════════════════════════
+(() => {
+  var TA = global.TradeAuction
+  if (!TA) {
+    console.error('[거래소] startup_scripts/TradeAuction_Shared_v1.js 가 없습니다. 파일을 넣고 게임을 "재시작"하세요.')
+    return
+  }
+  var A = TA.AUCTION || {}
+  var E = TA.EXCHANGE || {}
+  var CH = TA.CH || {}
+  // 공유 파일에 거래소 상수가 아직 없을 때도 합의된 채널명으로 동작한다
+  var CH_STATE = CH.EXCHANGE_STATE || 'exchange:state'
+  var CH_ACT = CH.EXCHANGE_ACT || 'exchange:act'
+  var CH_NEWS = CH.EXCHANGE_NEWS || 'exchange:news'
+
+  var CATEGORIES = (E.CATEGORIES && E.CATEGORIES.length) ? E.CATEGORIES
+    : ((A.CATEGORIES && A.CATEGORIES.length) ? A.CATEGORIES : [
+      { id: 'all', label: '전체' },
+      { id: 'equip', label: '장비' },
+      { id: 'material', label: '재료·강화' },
+      { id: 'consume', label: '소모품' },
+      { id: 'etc', label: '기타' }
+    ])
+  var SORTS = (E.SORTS && E.SORTS.length) ? E.SORTS : [
+    { id: 'cheap', label: '가격 낮은순' },
+    { id: 'expensive', label: '가격 높은순' },
+    { id: 'new', label: '최신순' }
+  ]
+
+  function sortLabelOf(id) {
+    for (var i = 0; i < SORTS.length; i++) if (SORTS[i].id === id) return String(SORTS[i].label)
+    return String(SORTS[0].label)
+  }
+
+  var McMinecraft = Java.loadClass('net.minecraft.client.Minecraft')
+  var McScreen = Java.loadClass('net.minecraft.client.gui.screens.Screen')
+  var McEditBox = Java.loadClass('net.minecraft.client.gui.components.EditBox')
+  var mc = McMinecraft.getInstance()
+
+  var McRL = null
+  try { McRL = Java.loadClass('net.minecraft.resources.ResourceLocation') } catch (eRL) { McRL = null }
+
+  // ══════════════════════════════════════════════════════════════
+  // 텍스처
+  // ══════════════════════════════════════════════════════════════
+  var TEX_BASE = 'kubejs:textures/gui/auction_v1/'
+  var TEX = {
+    window: TEX_BASE + 'window.png',
+    shadow: TEX_BASE + 'window_shadow.png',
+    title: TEX_BASE + 'title_plate.png',
+    panel: TEX_BASE + 'panel.png',
+    inset: TEX_BASE + 'inset.png',
+    slot: TEX_BASE + 'slot.png',
+    slotSel: TEX_BASE + 'slot_sel.png',
+    rowSel: TEX_BASE + 'row_sel.png',
+    tabOn: TEX_BASE + 'tab_on.png',
+    tabOff: TEX_BASE + 'tab_off.png',
+    btnGold: TEX_BASE + 'button_gold.png',
+    btnOk: TEX_BASE + 'button_ok.png',
+    btnOff: TEX_BASE + 'button_off.png',
+    btnDanger: TEX_BASE + 'button_danger.png',
+    chip: TEX_BASE + 'chip.png',
+    chipOn: TEX_BASE + 'chip_on.png',
+    close: TEX_BASE + 'close.png',
+    coin: TEX_BASE + 'coin.png',
+    gavel: TEX_BASE + 'gavel.png'
+  }
+  var TEX_SIZE = {
+    window: [956, 536],
+    shadow: [956, 536],
+    title: [600, 104],
+    panel: [384, 384],
+    inset: [192, 192],
+    slot: [96, 96],
+    slotSel: [96, 96],
+    rowSel: [512, 88],
+    tabOn: [336, 84],
+    tabOff: [336, 84],
+    btnGold: [384, 256],
+    btnOk: [384, 256],
+    btnOff: [384, 256],
+    btnDanger: [384, 256],
+    chip: [400, 72],
+    chipOn: [400, 72],
+    close: [64, 64],
+    coin: [64, 64],
+    gavel: [192, 192]
+  }
+  var texCache = {}
+
+  function texRL(name) {
+    try {
+      var path = TEX[name]
+      if (!path || !McRL) return null
+      if (typeof McRL.parse === 'function') return McRL.parse(path)
+      return new McRL(path)
+    } catch (e) { return null }
+  }
+
+  function texReady(name) {
+    if (texCache[name] !== undefined) return texCache[name]
+    var ok = false
+    try {
+      var rl = texRL(name)
+      if (rl && mc && typeof mc.getResourceManager === 'function') {
+        var res = mc.getResourceManager().getResource(rl)
+        if (res) ok = (typeof res.isPresent === 'function') ? !!res.isPresent() : !!res
+      }
+    } catch (e2) { ok = false }
+    texCache[name] = ok
+    return ok
+  }
+
+  function blitTex(g, name, x, y, w, h) {
+    if (!(w > 0) || !(h > 0)) return false
+    if (!texReady(name)) return false
+    var rl = texRL(name)
+    if (!rl) return false
+    var sz = TEX_SIZE[name] || [256, 256]
+    var x0 = Math.round(x)
+    var y0 = Math.round(y)
+    var w0 = Math.round(w)
+    var h0 = Math.round(h)
+    var tw = Math.round(sz[0])
+    var th = Math.round(sz[1])
+    try {
+      g.blit(rl, x0, y0, w0, h0, 0, 0, tw, th, tw, th)
+      return true
+    } catch (e1) {
+      try {
+        if (w0 === tw && h0 === th) {
+          g.blit(rl, x0, y0, 0, 0, w0, h0, tw, th)
+          return true
+        }
+      } catch (e2) {}
+    }
+    return false
+  }
+
+  function blitNine(g, name, x, y, w, h, bsrc, bdst) {
+    if (!(w > 0) || !(h > 0)) return false
+    if (!texReady(name)) return false
+    var rl = texRL(name)
+    if (!rl) return false
+    var sz = TEX_SIZE[name] || [256, 256]
+    var tw = Math.round(sz[0])
+    var th = Math.round(sz[1])
+    var x0 = Math.round(x)
+    var y0 = Math.round(y)
+    var w0 = Math.round(w)
+    var h0 = Math.round(h)
+    var b = Math.max(2, Math.round(bdst || 6))
+    var bs = Math.max(2, Math.round(bsrc || b * 2))
+    if (w0 < b * 3 + 2 || h0 < b * 3 + 2) return blitTex(g, name, x0, y0, w0, h0)
+    if (bs * 2 > tw || bs * 2 > th) return blitTex(g, name, x0, y0, w0, h0)
+    var xs = [x0, x0 + b, x0 + w0 - b]
+    var ws = [b, w0 - b * 2, b]
+    var us = [0, bs, tw - bs]
+    var uw = [bs, tw - bs * 2, bs]
+    var ys = [y0, y0 + b, y0 + h0 - b]
+    var hs = [b, h0 - b * 2, b]
+    var vs = [0, bs, th - bs]
+    var vh = [bs, th - bs * 2, bs]
+    try {
+      for (var rr = 0; rr < 3; rr++) {
+        for (var cc = 0; cc < 3; cc++) {
+          if (ws[cc] <= 0 || hs[rr] <= 0) continue
+          g.blit(rl, xs[cc], ys[rr], ws[cc], hs[rr], us[cc], vs[rr], uw[cc], vh[rr], tw, th)
+        }
+      }
+      return true
+    } catch (eNine) {}
+    return blitTex(g, name, x0, y0, w0, h0)
+  }
+
+  function safe(label, fn) {
+    try { return fn() } catch (e) {
+      console.error('[거래소] ' + label + ': ' + e)
+      return undefined
+    }
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  // 색 · 도구
+  // ══════════════════════════════════════════════════════════════
+  var C = {
+    dim: (0x94000000 | 0),
+    txt: (0xFFEDE6D2 | 0),
+    txtDim: (0xFFA9A18C | 0),
+    txtFaint: (0xFF7C7666 | 0),
+    gold: (0xFFE8C482 | 0),
+    goldHi: (0xFFFFE8B4 | 0),
+    goldLo: (0xFF8E6E34 | 0),
+    brass: (0xFFAC8148 | 0),
+    cream: (0xFFF6EFDC | 0),
+    ink: (0xFF141018 | 0),
+    red: (0xFFE0604C | 0),
+    redHi: (0xFFFF9280 | 0),
+    green: (0xFF63C48E | 0),
+    greenHi: (0xFFA8F2C8 | 0),
+    blue: (0xFF7FB6FF | 0),
+    purple: (0xFFB98BE0 | 0),
+    slotBg: (0xB00E0A12 | 0),
+    slotEdge: (0xFF5E4A28 | 0),
+    paper: (0xFFE6D6B2 | 0)
+  }
+
+  function fillRect(g, x, y, w, h, col) {
+    var ww = Math.round(Number(w) || 0)
+    var hh = Math.round(Number(h) || 0)
+    if (!(ww > 0) || !(hh > 0)) return false
+    var x0 = Math.round(Number(x) || 0)
+    var y0 = Math.round(Number(y) || 0)
+    g.fill(x0, y0, x0 + ww, y0 + hh, col)
+    return true
+  }
+
+  function box(g, x, y, w, h, col) {
+    if (!(w > 0) || !(h > 0)) return
+    fillRect(g, x, y, w, 1, col)
+    fillRect(g, x, y + h - 1, w, 1, col)
+    fillRect(g, x, y, 1, h, col)
+    fillRect(g, x + w - 1, y, 1, h, col)
+  }
+
+  function mixColor(c1, c2, t) {
+    var a1 = (c1 >> 24) & 0xFF
+    var r1 = (c1 >> 16) & 0xFF
+    var g1 = (c1 >> 8) & 0xFF
+    var b1 = c1 & 0xFF
+    var a2 = (c2 >> 24) & 0xFF
+    var r2 = (c2 >> 16) & 0xFF
+    var g2 = (c2 >> 8) & 0xFF
+    var b2 = c2 & 0xFF
+    var k = Math.max(0, Math.min(1, Number(t) || 0))
+    return (((Math.round(a1 + (a2 - a1) * k)) << 24) | ((Math.round(r1 + (r2 - r1) * k)) << 16) |
+      ((Math.round(g1 + (g2 - g1) * k)) << 8) | (Math.round(b1 + (b2 - b1) * k))) | 0
+  }
+
+  function vgrad(g, x, y, w, h, top, bot) {
+    var hh = Math.round(Number(h) || 0)
+    if (!(hh > 0)) return
+    for (var i = 0; i < hh; i += 2) {
+      var t = hh <= 2 ? 0 : i / hh
+      fillRect(g, x, y + i, w, Math.min(2, hh - i), mixColor(top, bot, t))
+    }
+  }
+
+  function bevel(g, x, y, w, h, top, bot, edge) {
+    if (!(w > 0) || !(h > 0)) return
+    vgrad(g, x, y, w, h, top, bot)
+    box(g, x, y, w, h, edge)
+    fillRect(g, x + 1, y + 1, w - 2, 1, mixColor(edge, C.cream, 0.45))
+    fillRect(g, x + 1, y + h - 2, w - 2, 1, mixColor(edge, C.ink, 0.6))
+  }
+
+  var DRAW_STR_SIG = 'drawString(net.minecraft.client.gui.Font,java.lang.String,int,int,int,boolean)'
+
+  function drawStr(g, font, text, x, y, color, shadow) {
+    var s = String(text === undefined || text === null ? '' : text)
+    if (!s) return
+    try {
+      if (typeof g[DRAW_STR_SIG] === 'function') {
+        g[DRAW_STR_SIG](font, s, Math.round(x), Math.round(y), (color | 0), !!shadow)
+        return
+      }
+    } catch (e0) {}
+    try {
+      g.drawString(font, s, Math.round(x), Math.round(y), (color | 0), !!shadow)
+      return
+    } catch (e1) {}
+    try { g.drawString(font, s, Math.round(x), Math.round(y), (color | 0)) } catch (e2) {}
+  }
+
+  function strW(font, text) {
+    try { return font.width(String(text === undefined || text === null ? '' : text)) } catch (e) { return 0 }
+  }
+
+  function drawCenter(g, font, text, cx, y, color, shadow) {
+    var s = String(text === undefined || text === null ? '' : text)
+    drawStr(g, font, s, Math.round(cx - strW(font, s) / 2), y, color, shadow)
+  }
+
+  function drawRight(g, font, text, right, y, color, shadow) {
+    var s = String(text === undefined || text === null ? '' : text)
+    drawStr(g, font, s, Math.round(right - strW(font, s)), y, color, shadow)
+  }
+
+  function drawScaled(g, font, text, x, y, scale, color, shadow) {
+    var s = String(text === undefined || text === null ? '' : text)
+    if (!s) return
+    try {
+      g.pose().pushPose()
+      g.pose().translate(x, y, 0)
+      g.pose().scale(scale, scale, 1)
+      drawStr(g, font, s, 0, 0, color, shadow)
+      g.pose().popPose()
+    } catch (e) {
+      try { g.pose().popPose() } catch (e2) {}
+      drawStr(g, font, s, x, y, color, shadow)
+    }
+  }
+
+  function fitText(font, text, maxW) {
+    var s = String(text === undefined || text === null ? '' : text)
+    if (strW(font, s) <= maxW) return s
+    var out = s
+    while (out.length > 1 && strW(font, out + '…') > maxW) out = out.substring(0, out.length - 1)
+    return out + '…'
+  }
+
+  function hit(mx, my, x, y, w, h) {
+    return mx >= x && mx < x + w && my >= y && my < y + h
+  }
+
+  // EditBox 는 화면이 직접 그려 준다 (Forge/Shop 과 같은 방식)
+  function drawWidgetAt(g, widget, mx, my, pt, z) {
+    if (!widget) return false
+    var vis = true
+    try { vis = (widget.visible !== false) } catch (eV) { vis = true }
+    if (!vis) return false
+    g.pose().pushPose()
+    try {
+      g.pose().translate(0, 0, Number(z) || 0)
+      if (typeof widget.render === 'function') {
+        widget.render(g, mx, my, pt)
+        return true
+      }
+      if (typeof widget.renderWidget === 'function') {
+        widget.renderWidget(g, mx, my, pt)
+        return true
+      }
+      return false
+    } finally {
+      g.pose().popPose()
+    }
+  }
+
+  function clampInt(v, lo, hi) {
+    var n = Math.floor(Number(v) || 0)
+    if (n < lo) n = lo
+    if (n > hi) n = hi
+    return n
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  // 아이템 · 소리 · 시간
+  // ══════════════════════════════════════════════════════════════
+  var stackCache = {}
+
+  function stackFor(rec) {
+    if (!rec) return null
+    // 주문 레코드의 id 는 주문 번호다 — 아이템 ID 는 itemId (가방 레코드는 id 가 아이템 ID)
+    var itemId = String(rec.itemId || rec.id || '')
+    if (!itemId) return null
+    var count = Math.max(1, Math.floor(Number(rec.count) || 1))
+    var key = itemId + '\u0001' + String(rec.comps || '') + '\u0001' + count
+    if (stackCache[key] !== undefined) return stackCache[key]
+    // 잘못된 ID 로 Item.of 를 부르면 잡히지 않는 예외가 날 수 있어 존재 검사 먼저
+    var st = null
+    if (TA.itemExists(itemId)) st = TA.makeStack(itemId, count, rec.comps)
+    stackCache[key] = st
+    return st
+  }
+
+  function drawItemAt(g, rec, cx, cy, scale) {
+    var st = stackFor(rec)
+    if (!st) return
+    var s = Number(scale) || 1
+    var half = 8 * s
+    try {
+      g.pose().pushPose()
+      g.pose().translate(Math.round(cx - half), Math.round(cy - half), 0)
+      g.pose().scale(s, s, 1)
+      g.renderItem(st, 0, 0)
+      g.pose().popPose()
+    } catch (e) {
+      try { g.pose().popPose() } catch (e2) {}
+    }
+  }
+
+  function nowMs() {
+    try { var n = Date.now(); if (n) return Number(n) } catch (e) {}
+    return 0
+  }
+
+  var McSoundEvents = null
+  try { McSoundEvents = Java.loadClass('net.minecraft.sounds.SoundEvents') } catch (eS) { McSoundEvents = null }
+  var McSimpleSound = null
+  try { McSimpleSound = Java.loadClass('net.minecraft.client.resources.sounds.SimpleSoundInstance') } catch (eSS) { McSimpleSound = null }
+
+  function soundField(name) {
+    if (!McSoundEvents) return null
+    try {
+      var v = McSoundEvents[name]
+      if (v === undefined || v === null) return null
+      try { if (typeof v.value === 'function') return v.value() } catch (e1) {}
+      return v
+    } catch (e3) { return null }
+  }
+
+  function playSfx(name, pitch, volume) {
+    try {
+      var ev = soundField(name)
+      if (!ev) return false
+      var p = Number(pitch)
+      if (!p || p <= 0 || isNaN(p)) p = 1
+      var vol = Number(volume)
+      if (!vol || vol <= 0 || isNaN(vol)) vol = 1
+      try {
+        if (McSimpleSound && mc && typeof mc.getSoundManager === 'function') {
+          var mgr = mc.getSoundManager()
+          if (mgr) {
+            var inst = null
+            try { inst = McSimpleSound.forUI(ev, p) } catch (e4) { inst = McSimpleSound.forUI(ev, p, vol) }
+            if (inst) { mgr.play(inst); return true }
+          }
+        }
+      } catch (e5) {}
+      try {
+        if (mc && mc.player && typeof mc.player.playSound === 'function') {
+          mc.player.playSound(ev, vol, p)
+          return true
+        }
+      } catch (e6) {}
+      return false
+    } catch (eAll) { return false }
+  }
+
+  var SFX = {
+    click: [['UI_BUTTON_CLICK', 1.0, 0.30]],
+    tab: [['UI_BUTTON_CLICK', 1.18, 0.28], ['NOTE_BLOCK_PLING', 1.85, 0.10]],
+    open: [['UI_TOAST_IN', 1.02, 0.30], ['AMETHYST_BLOCK_CHIME', 1.32, 0.16]],
+    bid: [['ANVIL_USE', 1.25, 0.35], ['NOTE_BLOCK_PLING', 1.7, 0.20]],
+    buy: [['PLAYER_LEVELUP', 1.0, 0.8], ['AMETHYST_BLOCK_CHIME', 1.5, 0.5]],
+    take: [['ITEM_PICKUP', 1.35, 0.28]],
+    fail: [['NOTE_BLOCK_BASS', 0.7, 0.30], ['ANVIL_LAND', 0.6, 0.25]],
+    money: [['NOTE_BLOCK_PLING', 2.0, 0.22], ['AMETHYST_BLOCK_CHIME', 1.6, 0.2]]
+  }
+
+  function playSfxSet(key) {
+    var set = SFX[key]
+    if (!set) return
+    for (var i = 0; i < set.length; i++) playSfx(set[i][0], set[i][1], set[i][2])
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  // 레이아웃
+  // ══════════════════════════════════════════════════════════════
+  var CARD_H = 28
+  var ROWS = 5
+
+  function layoutOf(sw, sh) {
+    var W = Math.min(480, Math.max(420, sw - 16))
+    var H = Math.min(270, Math.max(232, sh - 12))
+    var x = Math.floor((sw - W) / 2)
+    var y = Math.floor((sh - H) / 2)
+    var inner = 26
+    var availW = W - inner * 2
+    var topY = y + 3
+    var tabY = y + 25
+    var tabH = 15
+    var filterY = tabY + tabH + 3
+    var filterH = 13
+    var bodyY = filterY + filterH + 4
+    var statusH = 15
+    var statusY = y + H - 23
+    var bodyH = Math.max(70, statusY - 3 - bodyY)
+    var leftW = clampInt(Math.round(availW * 0.52), 200, 250)
+    var gap = 6
+    var rightW = availW - leftW - gap
+    var detailX = x + inner + leftW + gap
+    var actBtnY = bodyY + bodyH - 22
+    var qtyY = actBtnY - 18
+    return {
+      sw: sw, sh: sh,
+      x: x, y: y, w: W, h: H, inner: inner,
+      title: { x: x + Math.floor((W - 160) / 2), y: topY - 2, w: 160, h: 22 },
+      close: { x: x + W - 27, y: topY, w: 17, h: 17 },
+      tabY: tabY, tabH: tabH,
+      tabX: x + inner, tabW: 72, tabGap: 3,
+      mailBtn: { x: x + W - inner - 64 - 4 - 52, y: tabY, w: 52, h: tabH },
+      regBtn: { x: x + W - inner - 64, y: tabY, w: 64, h: tabH },
+      filterY: filterY, filterH: filterH,
+      search: { x: x + inner, y: filterY, w: 96, h: filterH },
+      catX: x + inner + 100, catY: filterY, catW: 34, catGap: 2, catH: filterH,
+      sortBtn: { x: x + inner + availW - 64, y: filterY, w: 64, h: filterH },
+      bodyY: bodyY, bodyH: bodyH,
+      list: { x: x + inner, y: bodyY, w: leftW, h: bodyH },
+      detail: { x: detailX, y: bodyY, w: rightW, h: bodyH },
+      status: { x: x + inner, y: statusY, w: availW, h: statusH },
+      modal: modalGeom(sw, sh),
+      // 상세 안쪽 — 수량 입력줄과 체결/취소 단추는 아래에 고정
+      qtyBox: { x: detailX + 40, y: qtyY, w: 52, h: 13 },
+      qtyMinus: { x: detailX + 96, y: qtyY, w: 16, h: 13 },
+      qtyPlus: { x: detailX + 114, y: qtyY, w: 16, h: 13 },
+      qtyMax: { x: detailX + 132, y: qtyY, w: 34, h: 13 },
+      actBtn: { x: detailX + 6, y: actBtnY, w: rightW - 12, h: 16 }
+    }
+  }
+
+  function modalGeom(sw, sh) {
+    var w = Math.min(322, Math.max(276, sw - 120))
+    var h = Math.min(168, Math.max(156, sh - 100))
+    var x = Math.floor((sw - w) / 2)
+    var y = Math.floor((sh - h) / 2)
+    var pad = 8
+    var cell = 16
+    var cols = 6
+    var rows = 4
+    var gridW = cols * cell + (cols - 1)
+    var gridH = rows * (cell + 1) - 1
+    var rightX = x + pad + gridW + 12
+    return {
+      x: x, y: y, w: w, h: h, rightX: rightX,
+      gridX: x + pad, gridY: y + 26, gridW: gridW, gridH: gridH,
+      cell: cell, cols: cols, rows: rows,
+      sideY: y + 26, sideW: 58, sideH: 14,
+      priceBox: { x: rightX, y: y + 58, w: 88, h: 13 },
+      qtyBox: { x: rightX + 96, y: y + 58, w: 44, h: 13 },
+      infoY: y + 78,
+      ok: { x: x + w - pad - 62, y: y + h - pad - 17, w: 62, h: 17 },
+      cancel: { x: x + w - pad - 62 - 4 - 40, y: y + h - pad - 17, w: 40, h: 17 }
+    }
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  // 상태
+  // ══════════════════════════════════════════════════════════════
+  function newState() {
+    return {
+      meName: '',
+      isOp: false,
+      balance: -1,
+      orders: [],
+      inv: [],
+      feePct: Math.max(0, TA.numOf(E.FEE_PCT, 5)),
+      maxOrders: Math.max(0, Math.floor(TA.numOf(E.MAX_ORDERS, 0))),
+      pendingCount: 0,
+      msg: '',
+      tab: 'sell',        // sell | buy | mine
+      page: 0,
+      cat: 'all',
+      sort: String(SORTS[0].id),
+      search: '',
+      selId: '',
+      qtyForId: '',       // 수량 입력칸이 어느 주문용으로 초기화됐는지
+      fillSlot: -1,       // 구매 주문에 팔 때 고른 내 가방 슬롯
+      hoverTip: null,
+      skew: 0,
+      modal: null,        // null | { kind:'register', side:'sell'|'buy', slot:-1, invScroll:0, price:'', qty:'', expect:null }
+      // 위젯
+      searchBox: null,
+      qtyBox: null,
+      priceBox: null,
+      regQtyBox: null,
+      lastMsgAt: 0
+    }
+  }
+
+  // ordersText 한 줄: [id, side, itemId, count, origCount, comps, name,
+  //   grade, enh, price, ownerName, category, createdAt, expireAt, mine]
+  function decodeOrder(line) {
+    var f = TA.unpackRec(line)
+    if (f.length < 14) return null
+    var comps = String(f[5])
+    // 등급/강화는 컴포넌트(custom_data)에서 다시 읽는다 — 표시 위조 방지
+    var meta = comps ? TA.metaOf(comps) : { grade: '', enh: 0 }
+    var grade = meta.grade
+    if (!grade && f[7] && TA.gradeName(String(f[7])) !== '미확인') grade = String(f[7])
+    var enh = meta.enh > 0 ? meta.enh : clampInt(TA.numOf(f[8], 0), 0, 20)
+    var count = Math.max(0, Math.floor(TA.numOf(f[3], 0)))
+    var orig = Math.max(count, Math.floor(TA.numOf(f[4], count)))
+    return {
+      id: String(f[0]),
+      idNum: Math.floor(TA.numOf(f[0], 0)),
+      side: String(f[1]) === 'buy' ? 'buy' : 'sell',
+      itemId: String(f[2]),
+      count: count,
+      origCount: orig,
+      comps: comps,
+      name: String(f[6] || f[2]),
+      grade: grade,
+      enh: enh,
+      price: Math.max(0, Math.floor(TA.numOf(f[9], 0))),
+      owner: String(f[10]),
+      category: String(f[11] || 'etc'),
+      createdAt: Math.floor(TA.numOf(f[12], 0)),
+      expireAt: Math.floor(TA.numOf(f[13], 0)),
+      mine: f.length > 14 && String(f[14]) === '1',
+      key: String(f[2]) + '\u0001' + TA.compsKey(comps)
+    }
+  }
+
+  function decodeOrders(text) {
+    var lines = TA.splitLines(text)
+    var out = []
+    for (var i = 0; i < lines.length; i++) {
+      var o = decodeOrder(lines[i])
+      if (o) out.push(o)
+    }
+    return out
+  }
+
+  function decodeInv(text) {
+    var lines = TA.splitLines(text)
+    var out = []
+    for (var i = 0; i < lines.length; i++) {
+      var f = TA.unpackRec(lines[i])
+      if (f.length < 7) continue
+      out.push({
+        slot: Math.floor(TA.numOf(f[0], -1)),
+        id: String(f[1]),
+        count: Math.max(1, Math.floor(TA.numOf(f[2], 1))),
+        comps: String(f[3]),
+        name: String(f[4] || f[1]),
+        grade: String(f[5]),
+        enh: Math.floor(TA.numOf(f[6], 0)),
+        key: String(f[1]) + '\u0001' + TA.compsKey(f[3])
+      })
+    }
+    return out
+  }
+
+  function rowsOf(L) {
+    var r = L.list
+    var n = Math.floor((r.h - 18) / (CARD_H + 1))
+    return Math.max(3, Math.min(ROWS, n))
+  }
+
+  function remainOf(st, o) {
+    if (!(o.expireAt > 0)) return -1
+    var now = nowMs() + Number(st.skew || 0)
+    return Math.max(0, Number(o.expireAt) - now)
+  }
+
+  function myOrderCount(st) {
+    var n = 0
+    for (var i = 0; i < st.orders.length; i++) if (st.orders[i].mine) n++
+    return n
+  }
+
+  function visibleOrders(st) {
+    var out = []
+    var q = String(st.search || '').toLowerCase()
+    for (var i = 0; i < st.orders.length; i++) {
+      var o = st.orders[i]
+      if (st.tab === 'mine') { if (!o.mine) continue }
+      else if (o.side !== st.tab) continue
+      if (st.cat !== 'all' && o.category !== st.cat) continue
+      if (q) {
+        if (String(o.name).toLowerCase().indexOf(q) < 0 &&
+            String(o.owner).toLowerCase().indexOf(q) < 0) continue
+      }
+      out.push(o)
+    }
+    out.sort(function (a, b) {
+      if (st.sort === 'expensive' || st.sort === 'high' || st.sort === 'price_desc') {
+        return (b.price - a.price) || (b.idNum - a.idNum)
+      }
+      if (st.sort === 'new' || st.sort === 'latest') {
+        return (b.createdAt - a.createdAt) || (b.idNum - a.idNum)
+      }
+      if (st.sort === 'end' || st.sort === 'expire') return a.expireAt - b.expireAt
+      // cheap / low / price_asc / 그 외 기본값: 가격 낮은순
+      return (a.price - b.price) || (b.idNum - a.idNum)
+    })
+    return out
+  }
+
+  function findById(st, id) {
+    var want = String(id)
+    for (var i = 0; i < st.orders.length; i++) {
+      if (st.orders[i].id === want) return st.orders[i]
+    }
+    return null
+  }
+
+  // 구매 주문과 동일 아이템(아이디+컴포넌트)인 내 가방 슬롯들
+  function matchingInv(st, o) {
+    var out = []
+    if (!o) return out
+    for (var i = 0; i < st.inv.length; i++) {
+      if (st.inv[i].key === o.key) out.push(st.inv[i])
+    }
+    return out
+  }
+
+  // 지금 유효한 판매 슬롯 — 고른 슬롯이 사라졌으면 첫 동일 아이템으로
+  function effectiveFillRec(st, o) {
+    var m = matchingInv(st, o)
+    if (m.length === 0) return null
+    for (var i = 0; i < m.length; i++) if (m[i].slot === st.fillSlot) return m[i]
+    return m[0]
+  }
+
+  // 이 주문에서 한 번에 체결할 수 있는 최대 수량
+  function maxQtyOf(st, o) {
+    if (!o) return 0
+    if (o.side === 'buy' && !o.mine) {
+      var rec = effectiveFillRec(st, o)
+      if (!rec) return 0
+      return Math.min(o.count, rec.count)
+    }
+    return o.count
+  }
+
+  function feeOfTotal(st, total) {
+    var t = Math.max(0, Math.floor(Number(total) || 0))
+    var fee = Math.floor(t * Math.max(0, Number(st.feePct) || 0) / 100)
+    return Math.min(t, fee)
+  }
+
+  function invRecOf(st, slot) {
+    for (var i = 0; i < st.inv.length; i++) if (st.inv[i].slot === slot) return st.inv[i]
+    return null
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  // 화면
+  // ══════════════════════════════════════════════════════════════
+  var activeExchange = null
+  var idemSeq = 0
+
+  function newIdem() {
+    idemSeq++
+    return 'x' + idemSeq + '-' + nowMs() + '-' + Math.floor(Math.random() * 1000000000)
+  }
+
+  function openExchangeScreen(st) {
+    var scr = null
+
+    // 모든 액션에 클릭마다 고유한 idem nonce 를 붙인다
+    function send(act, extra) {
+      var payload = extra || {}
+      payload.act = act
+      payload.idem = newIdem()
+      try { if (mc.player) mc.player.sendData(CH_ACT, payload) } catch (e) {}
+    }
+
+    function setMsg(st2, text) {
+      st2.msg = String(text || '')
+      st2.lastMsgAt = nowMs()
+    }
+
+    function fail(st2, text) {
+      setMsg(st2, text)
+      playSfxSet('fail')
+    }
+
+    function qtyValue(st2) {
+      var raw = st2.qtyBox ? String(st2.qtyBox.getValue() || '') : ''
+      return TA.parseMoney(raw)
+    }
+
+    function setQty(st2, n) {
+      try { if (st2.qtyBox) st2.qtyBox.setValue(String(Math.max(1, Math.floor(Number(n) || 1)))) } catch (e) {}
+    }
+
+    function doAction(st2, action) {
+      if (!action) return
+      var o = null
+      if (action === 'mailbox') {
+        send('mailbox')
+        playSfxSet('tab')
+        return
+      }
+      if (action.indexOf('tab:') === 0) {
+        var tab = action.substring(4)
+        if (tab !== 'sell' && tab !== 'buy' && tab !== 'mine') return
+        st2.tab = tab
+        st2.page = 0
+        st2.selId = ''
+        st2.fillSlot = -1
+        playSfxSet('tab')
+        return
+      }
+      if (action.indexOf('cat:') === 0) {
+        st2.cat = action.substring(4)
+        st2.page = 0
+        playSfxSet('click')
+        return
+      }
+      if (action === 'sort') {
+        var idx = 0
+        for (var s = 0; s < SORTS.length; s++) if (SORTS[s].id === st2.sort) idx = s
+        st2.sort = String(SORTS[(idx + 1) % SORTS.length].id)
+        st2.page = 0
+        playSfxSet('click')
+        return
+      }
+      if (action === 'prev') {
+        st2.page = Math.max(0, st2.page - 1)
+        playSfxSet('click')
+        return
+      }
+      if (action === 'next') {
+        st2.page = st2.page + 1
+        playSfxSet('click')
+        return
+      }
+      if (action === 'refresh') {
+        send('refresh')
+        playSfxSet('click')
+        return
+      }
+      if (action.indexOf('sel:') === 0) {
+        st2.selId = action.substring(4)
+        st2.fillSlot = -1
+        playSfxSet('click')
+        return
+      }
+      if (action.indexOf('fillslot:') === 0) {
+        st2.fillSlot = Math.floor(Number(action.substring(9)))
+        playSfxSet('click')
+        return
+      }
+      if (action.indexOf('qty:') === 0) {
+        o = findById(st2, st2.selId)
+        if (!o || o.mine) return
+        var maxQ = Math.max(1, maxQtyOf(st2, o))
+        var cur = qtyValue(st2)
+        if (cur < 1) cur = 1
+        var what = action.substring(4)
+        if (what === 'max') setQty(st2, maxQ)
+        else setQty(st2, clampInt(cur + Math.floor(Number(what) || 0), 1, maxQ))
+        playSfxSet('click')
+        return
+      }
+      if (action === 'register') {
+        if (st2.inv.length === 0) {
+          fail(st2, '가방이 비어 있습니다.')
+          return
+        }
+        if (st2.maxOrders > 0 && myOrderCount(st2) >= st2.maxOrders) {
+          fail(st2, '내 주문이 최대 ' + st2.maxOrders + '개입니다. 기존 주문을 취소해 주세요.')
+          return
+        }
+        st2.modal = {
+          kind: 'register',
+          side: st2.tab === 'buy' ? 'buy' : 'sell',
+          slot: -1, invScroll: 0, price: '', qty: '', expect: null
+        }
+        try { if (st2.priceBox) st2.priceBox.setValue('') } catch (eP) {}
+        try { if (st2.regQtyBox) st2.regQtyBox.setValue('') } catch (eQ) {}
+        playSfxSet('open')
+        return
+      }
+      if (action.indexOf('pick:') === 0) {
+        var slot = Math.floor(Number(action.substring(5)))
+        if (!(slot >= 0) || !st2.modal) return
+        var rec = invRecOf(st2, slot)
+        if (!rec) return
+        st2.modal.slot = slot
+        // 기대 아이템 스냅샷 — 등록 시 서버가 expectId 로 대조한다
+        st2.modal.expect = { id: rec.id, count: rec.count, key: rec.key }
+        // 수량 기본값: 고른 슬롯 수량 (구매 주문은 템플릿이라 이후 수정 가능)
+        try { if (st2.regQtyBox) st2.regQtyBox.setValue(String(rec.count)) } catch (eQ2) {}
+        st2.modal.qty = String(rec.count)
+        playSfxSet('click')
+        return
+      }
+      if (action.indexOf('side:') === 0) {
+        if (!st2.modal) return
+        var side = action.substring(5)
+        if (side !== 'sell' && side !== 'buy') return
+        st2.modal.side = side
+        playSfxSet('click')
+        return
+      }
+      if (action === 'reg_ok') {
+        if (!st2.modal) return
+        var m = st2.modal
+        var picked = invRecOf(st2, m.slot)
+        if (!picked) {
+          fail(st2, m.side === 'buy' ? '구매할 아이템을 골라 주세요.' : '팔 아이템을 골라 주세요.')
+          return
+        }
+        var price = TA.parseMoney(m.price)
+        var minPrice = Math.max(1, Math.floor(TA.numOf(E.MIN_PRICE, 1)))
+        if (price < minPrice) {
+          fail(st2, '개당 가격을 ' + TA.fmtMoney(minPrice) + '원 이상 숫자로 입력해 주세요.')
+          return
+        }
+        var maxPrice = Math.floor(TA.numOf(E.MAX_PRICE, 0))
+        if (maxPrice > 0 && price > maxPrice) {
+          fail(st2, '개당 가격이 너무 큽니다. (최대 ' + TA.fmtMoney(maxPrice) + '원)')
+          return
+        }
+        var qty = TA.parseMoney(m.qty)
+        if (qty < 1) {
+          fail(st2, '수량을 숫자로 입력해 주세요.')
+          return
+        }
+        if (m.side === 'sell' && qty > picked.count) {
+          fail(st2, '수량은 고른 슬롯의 ' + picked.count + '개 이하여야 합니다.')
+          return
+        }
+        var maxQty = Math.floor(TA.numOf(E.MAX_QTY, 0))
+        if (maxQty > 0 && qty > maxQty) {
+          fail(st2, '수량이 너무 큽니다. (최대 ' + TA.fmtMoney(maxQty) + '개)')
+          return
+        }
+        var total = price * qty
+        if (!isFinite(total) || total > 9007199254740991) {
+          fail(st2, '총액이 너무 큽니다.')
+          return
+        }
+        if (m.side === 'buy' && st2.balance >= 0 && st2.balance < total) {
+          fail(st2, '예치할 잔액이 부족합니다. (필요 ' + TA.fmtMoney(total) + '원)')
+          return
+        }
+        send(m.side === 'buy' ? 'place_buy' : 'place_sell', {
+          slot: m.slot, price: price, qty: qty, expectId: picked.id
+        })
+        st2.modal = null
+        playSfxSet('click')
+        return
+      }
+      if (action === 'reg_cancel') {
+        st2.modal = null
+        playSfxSet('click')
+        return
+      }
+      if (action === 'fill') {
+        o = findById(st2, st2.selId)
+        if (!o) return
+        if (o.mine) {
+          fail(st2, '내 주문과는 체결할 수 없습니다.')
+          return
+        }
+        var fq = qtyValue(st2)
+        if (fq < 1) {
+          fail(st2, '수량을 숫자로 입력해 주세요.')
+          return
+        }
+        if (fq > o.count) {
+          fail(st2, '잔량이 ' + o.count + '개뿐입니다.')
+          setQty(st2, o.count)
+          return
+        }
+        var fillSlot = -1
+        if (o.side === 'buy') {
+          var rec2 = effectiveFillRec(st2, o)
+          if (!rec2) {
+            fail(st2, '가방에 동일 아이템이 없습니다.')
+            return
+          }
+          if (fq > rec2.count) {
+            fail(st2, '고른 슬롯에 ' + rec2.count + '개뿐입니다.')
+            setQty(st2, rec2.count)
+            return
+          }
+          fillSlot = rec2.slot
+        } else {
+          var need = o.price * fq
+          if (st2.balance >= 0 && st2.balance < need) {
+            fail(st2, '잔액이 부족합니다. (필요 ' + TA.fmtMoney(need) + '원)')
+            return
+          }
+        }
+        send('fill', { id: o.id, slot: fillSlot, qty: fq, expectId: o.itemId })
+        playSfxSet(o.side === 'buy' ? 'money' : 'buy')
+        return
+      }
+      if (action === 'cancel_order') {
+        o = findById(st2, st2.selId)
+        if (!o) return
+        if (!o.mine && !st2.isOp) {
+          fail(st2, '내 주문만 취소할 수 있습니다.')
+          return
+        }
+        send('cancel', { id: o.id, expectId: o.itemId })
+        playSfxSet('click')
+        return
+      }
+    }
+
+    function syncWidgets(st2, L, sel) {
+      var vis = []
+      function place(box, show, x, y) {
+        if (!box) return
+        try { box.setVisible(Boolean(show)) } catch (e1) { try { box.visible = Boolean(show) } catch (e1b) {} }
+        try { box.setX(x) } catch (e2) {}
+        try { box.setY(y) } catch (e3) {}
+        if (show) vis.push(box)
+      }
+      place(st2.searchBox, !st2.modal, L.search.x, L.search.y)
+      // 수량칸: 남의 주문을 골랐을 때만 (내 주문은 취소 단추만)
+      place(st2.qtyBox, Boolean(!st2.modal && sel && !sel.mine), L.qtyBox.x, L.qtyBox.y)
+      var showReg = Boolean(st2.modal && st2.modal.kind === 'register')
+      place(st2.priceBox, showReg, L.modal.priceBox.x, L.modal.priceBox.y)
+      place(st2.regQtyBox, showReg, L.modal.qtyBox.x, L.modal.qtyBox.y)
+      var focused = null
+      try { focused = scr.getFocused() } catch (eF) { focused = null }
+      if (focused && vis.indexOf(focused) < 0) {
+        try { scr.setFocused(null) } catch (eF2) {}
+      }
+    }
+
+    scr = new JavaAdapter(McScreen, {
+      init() {
+        this.super$init()
+        var L = layoutOf(this.width, this.height)
+
+        var sb = new McEditBox(this.font, L.search.x, L.search.y, L.search.w, L.search.h, Text.of('검색'))
+        try { sb.setMaxLength(24) } catch (e1) {}
+        try { sb.setValue(String(st.search || '')) } catch (e2) {}
+        try { sb.setHint(Text.of('아이템·주문자 검색')) } catch (e3) {}
+        try { this.addRenderableWidget(sb) } catch (e4) {}
+        st.searchBox = sb
+
+        var qb = new McEditBox(this.font, L.qtyBox.x, L.qtyBox.y, L.qtyBox.w, L.qtyBox.h, Text.of('수량'))
+        try { qb.setMaxLength(9) } catch (e5) {}
+        try { qb.setValue('1') } catch (e6) {}
+        try { qb.setHint(Text.of('수량')) } catch (e7) {}
+        try { this.addRenderableWidget(qb) } catch (e8) {}
+        st.qtyBox = qb
+
+        var pb = new McEditBox(this.font, L.modal.priceBox.x, L.modal.priceBox.y, L.modal.priceBox.w, L.modal.priceBox.h, Text.of('개당 가격'))
+        try { pb.setMaxLength(12) } catch (e9) {}
+        try { pb.setHint(Text.of('개당 가격')) } catch (e10) {}
+        try { this.addRenderableWidget(pb) } catch (e11) {}
+        st.priceBox = pb
+
+        var rb = new McEditBox(this.font, L.modal.qtyBox.x, L.modal.qtyBox.y, L.modal.qtyBox.w, L.modal.qtyBox.h, Text.of('수량'))
+        try { rb.setMaxLength(9) } catch (e12) {}
+        try { rb.setHint(Text.of('수량')) } catch (e13) {}
+        try { this.addRenderableWidget(rb) } catch (e14) {}
+        st.regQtyBox = rb
+      },
+
+      renderBackground(g, mx, my, partialTick) {},
+
+      render(g, mx, my, partialTick) {
+        this.super$renderBackground(g, mx, my, partialTick)
+        var font = this.font
+        var st2 = st
+        var L = layoutOf(this.width, this.height)
+
+        st2.hoverTip = null
+        // 위젯 → 상태
+        if (st2.searchBox && !st2.modal) {
+          var sv = ''
+          try { sv = String(st2.searchBox.getValue() || '') } catch (e0) { sv = st2.search }
+          if (sv !== st2.search) { st2.search = sv; st2.page = 0 }
+        }
+        if (st2.modal && st2.modal.kind === 'register') {
+          try { if (st2.priceBox) st2.modal.price = String(st2.priceBox.getValue() || '') } catch (e1) {}
+          try { if (st2.regQtyBox) st2.modal.qty = String(st2.regQtyBox.getValue() || '') } catch (e2) {}
+        }
+
+        var list = visibleOrders(st2)
+        var rows = rowsOf(L)
+        var pages = Math.max(1, Math.ceil(list.length / rows))
+        st2.page = clampInt(st2.page, 0, pages - 1)
+        // 선택이 목록에서 사라졌으면(체결 완료·만료·필터) 첫 주문으로
+        var sel = null
+        for (var i = 0; i < list.length; i++) {
+          if (list[i].id === String(st2.selId)) { sel = list[i]; break }
+        }
+        if (!sel && list.length > 0) {
+          sel = list[0]
+          st2.selId = sel.id
+          st2.fillSlot = -1
+        }
+        if (!sel) st2.selId = ''
+        // 주문이 바뀌면 수량 입력칸을 1로 초기화 (새로고침으로는 안 건드린다)
+        if (sel && st2.qtyForId !== sel.id) {
+          st2.qtyForId = sel.id
+          try { if (st2.qtyBox) st2.qtyBox.setValue('1') } catch (eQ) {}
+        }
+
+        syncWidgets(st2, L, sel)
+
+        // ── 창 ──
+        fillRect(g, 0, 0, this.width, this.height, C.dim)
+        blitTex(g, 'shadow', L.x - 5, L.y - 5, L.w + 10, L.h + 10)
+        var okWin = blitNine(g, 'window', L.x, L.y, L.w, L.h, 96, 26)
+        if (!okWin) {
+          vgrad(g, L.x, L.y, L.w, L.h, (0xF0161220 | 0), (0xF00A0810 | 0))
+          box(g, L.x, L.y, L.w, L.h, C.goldLo)
+          box(g, L.x + 2, L.y + 2, L.w - 4, L.h - 4, (0x70E8C482 | 0))
+          box(g, L.x + 3, L.y + 3, L.w - 6, L.h - 6, C.ink)
+        }
+
+        // 제목
+        var tp = blitTex(g, 'title', L.title.x, L.title.y, L.title.w, L.title.h)
+        if (!tp) bevel(g, L.title.x, L.title.y, L.title.w, L.title.h, (0xFF2E2438 | 0), (0xFF161020 | 0), C.goldLo)
+        var ci = blitTex(g, 'coin', L.title.x + 5, L.title.y + 3, 16, 16)
+        if (!ci) {
+          fillRect(g, L.title.x + 8, L.title.y + 6, 10, 10, (0xFFE8C482 | 0))
+          box(g, L.title.x + 8, L.title.y + 6, 10, 10, C.goldLo)
+        }
+        drawCenter(g, font, '서 버  거 래 소', L.x + L.w / 2, L.title.y + 7, C.goldHi, true)
+
+        // 닫기
+        var closeHov = hit(mx, my, L.close.x, L.close.y, L.close.w, L.close.h)
+        var closeOk = blitTex(g, 'close', L.close.x, L.close.y, L.close.w, L.close.h)
+        if (!closeOk) {
+          bevel(g, L.close.x, L.close.y, L.close.w, L.close.h, closeHov ? C.brass : (0xFF2E2438 | 0), (0xFF120C18 | 0), C.goldLo)
+          drawCenter(g, font, 'X', L.close.x + L.close.w / 2, L.close.y + 4, C.cream, false)
+        }
+        var clicks = []
+        clicks.push({ x: L.close.x, y: L.close.y, w: L.close.w, h: L.close.h, action: 'close' })
+
+        // 잔액 — 닫기 단추 왼쪽
+        drawMoneyChip(g, font, L.close.x - 6, L.close.y, st2)
+
+        drawTabs(g, font, L, st2, mx, my, clicks)
+        drawFilters(g, font, L, st2, mx, my, clicks)
+        drawCards(g, font, L, st2, list, rows, mx, my, clicks)
+        drawDetail(g, font, L, st2, sel, mx, my, clicks)
+        drawStatus(g, font, L, st2, mx, my, clicks)
+
+        if (st2.modal) drawRegisterModal(g, font, L, st2, mx, my, clicks)
+
+        // 입력칸 — 등록 창 입력칸은 모달 위 레이어에 그린다
+        drawWidgetAt(g, st2.searchBox, mx, my, partialTick, 0)
+        drawWidgetAt(g, st2.qtyBox, mx, my, partialTick, 0)
+        drawWidgetAt(g, st2.priceBox, mx, my, partialTick, 320)
+        drawWidgetAt(g, st2.regQtyBox, mx, my, partialTick, 320)
+
+        if (st2.hoverTip) drawTooltip(g, font, mx, my, this.width, this.height, st2.hoverTip)
+
+        this.__clicks = clicks
+      },
+
+      mouseClicked(mx, my, button) {
+        if (button !== 0) return this.super$mouseClicked(mx, my, button)
+        var st2 = st
+        var inModal = Boolean(st2.modal)
+        if (this.__clicks) {
+          for (var i = this.__clicks.length - 1; i >= 0; i--) {
+            var a = this.__clicks[i]
+            if (!hit(mx, my, a.x, a.y, a.w, a.h)) continue
+            if (inModal && a.modal !== true) continue
+            if (a.action === 'close') {
+              if (inModal) {
+                st2.modal = null
+                playSfxSet('click')
+              } else {
+                mc.setScreen(null)
+              }
+              return true
+            }
+            if (a.action === 'modal_bg') {
+              st2.modal = null
+              return true
+            }
+            if (a.action === 'modal_panel') {
+              return true // 모달 안쪽 클릭은 닫지 않는다
+            }
+            if (a.action === 'modal_focus') {
+              // 가격/수량 입력칸 클릭 시 포커스만 주고 모달은 닫지 않는다
+              var which = String(a.which || '')
+              try {
+                if (which === 'price' && st2.priceBox) this.setFocused(st2.priceBox)
+                else if (which === 'regqty' && st2.regQtyBox) this.setFocused(st2.regQtyBox)
+                else if (which === 'qty' && st2.qtyBox) this.setFocused(st2.qtyBox)
+                else if (which === 'search' && st2.searchBox) this.setFocused(st2.searchBox)
+              } catch (eF) {}
+              return true
+            }
+            if (a.action) doAction(st2, a.action)
+            return true
+          }
+        }
+        return this.super$mouseClicked(mx, my, button)
+      },
+
+      mouseScrolled(mx, my, sx, sy) {
+        var st2 = st
+        var L = layoutOf(this.width, this.height)
+        if (st2.modal && st2.modal.kind === 'register') {
+          var mg = L.modal
+          if (hit(mx, my, mg.gridX, mg.gridY, mg.gridW, mg.gridH)) {
+            var maxStart = Math.max(0, 41 - (mg.cols * mg.rows))
+            st2.modal.invScroll = clampInt(clampInt(st2.modal.invScroll, 0, maxStart) + (sy < 0 ? mg.cols : -mg.cols), 0, maxStart)
+            return true
+          }
+          return false
+        }
+        if (hit(mx, my, L.list.x, L.list.y, L.list.w, L.list.h)) {
+          var list = visibleOrders(st2)
+          var pages = Math.max(1, Math.ceil(list.length / rowsOf(L)))
+          st2.page = clampInt(st2.page + (sy < 0 ? 1 : -1), 0, pages - 1)
+          return true
+        }
+        return false
+      },
+
+      keyPressed(keyCode, scanCode, modifiers) {
+        var st2 = st
+        if (keyCode === 256) {
+          if (st2.modal) {
+            st2.modal = null
+            return true
+          }
+          mc.setScreen(null)
+          return true
+        }
+        var focused = null
+        try { focused = this.getFocused() } catch (eFoc) { focused = null }
+        var typing = Boolean(focused && (focused === st2.searchBox || focused === st2.qtyBox ||
+          focused === st2.priceBox || focused === st2.regQtyBox))
+        if (!typing) {
+          try { if (st2.searchBox && st2.searchBox.isFocused()) typing = true } catch (eF1) {}
+          try { if (st2.qtyBox && st2.qtyBox.isFocused()) typing = true } catch (eF2) {}
+          try { if (st2.priceBox && st2.priceBox.isFocused()) typing = true } catch (eF3) {}
+          try { if (st2.regQtyBox && st2.regQtyBox.isFocused()) typing = true } catch (eF4) {}
+        }
+        if (keyCode === 257) {
+          if (st2.modal) {
+            doAction(st2, 'reg_ok')
+            return true
+          }
+          // 수량 입력 중 Enter = 체결
+          if (focused && focused === st2.qtyBox) {
+            doAction(st2, 'fill')
+            return true
+          }
+        }
+        if (!st2.modal && keyCode === 82 && !typing) {
+          // 입력 중이면 'r' 은 글자다 — 새로고침으로 가로채지 않는다
+          doAction(st2, 'refresh')
+          return true
+        }
+        return this.super$keyPressed(keyCode, scanCode, modifiers)
+      },
+
+      removed() {},
+      isPauseScreen() { return false }
+    }, Text.of('서버 거래소'))
+
+    try { scr.__exchangeState = st } catch (eS) {}
+    try { scr.__exchangeSend = send } catch (eS2) {}
+    return scr
+  }
+
+  function openExchange(st) {
+    var scr = openExchangeScreen(st)
+    mc.setScreen(scr)
+    activeExchange = scr
+    playSfxSet('open')
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  // 그리기 — 머리 · 탭 · 필터
+  // ══════════════════════════════════════════════════════════════
+  function drawMoneyChip(g, font, right, y, st) {
+    var txt = (st.balance < 0) ? '잔액 ?' : TA.fmtMoneyShort(st.balance)
+    var w = Math.max(52, strW(font, txt) + 20)
+    var x = Math.round(right - w)
+    var h = 14
+    var drawn = blitTex(g, 'chip', x, y, w, h)
+    if (!drawn) bevel(g, x, y, w, h, (0xFF2A2234 | 0), (0xFF141020 | 0), C.goldLo)
+    var ci = blitTex(g, 'coin', x + 2, y + 2, 11, 11)
+    if (!ci) {
+      fillRect(g, x + 4, y + 4, 7, 7, (0xFFE8C482 | 0))
+      box(g, x + 4, y + 4, 7, 7, C.goldLo)
+    }
+    drawRight(g, font, txt, x + w - 4, y + 4, st.balance < 0 ? C.red : C.goldHi, true)
+  }
+
+  function drawChipBtn(g, font, r, label, on, hov, col) {
+    var drawn = blitTex(g, on ? 'chipOn' : 'chip', r.x, r.y, r.w, r.h)
+    if (!drawn) {
+      bevel(g, r.x, r.y, r.w, r.h,
+        on ? (0xFF4A3A20 | 0) : (hov ? (0xFF3A2E1A | 0) : (0xFF1C1624 | 0)),
+        on ? (0xFF241A0C | 0) : (0xFF100C16 | 0),
+        on ? C.gold : C.slotEdge)
+    }
+    drawCenter(g, font, fitText(font, label, r.w - 4), r.x + r.w / 2, r.y + 3,
+      col || (on ? C.goldHi : C.txtDim), false)
+  }
+
+  function drawTabs(g, font, L, st, mx, my, clicks) {
+    var mineN = myOrderCount(st)
+    var tabs = [
+      { id: 'sell', label: '판매 주문' },
+      { id: 'buy', label: '구매 주문' },
+      { id: 'mine', label: '내 주문' + (mineN > 0 ? ' ' + mineN : '') }
+    ]
+    var x = L.tabX
+    for (var i = 0; i < tabs.length; i++) {
+      var t = tabs[i]
+      var on = (st.tab === t.id)
+      var w = L.tabW
+      var drawn = blitTex(g, on ? 'tabOn' : 'tabOff', x, L.tabY, w, L.tabH)
+      if (!drawn) {
+        bevel(g, x, L.tabY, w, L.tabH,
+          on ? (0xFF4A3A20 | 0) : (0xFF201A28 | 0), on ? (0xFF2A2010 | 0) : (0xFF120E18 | 0),
+          on ? C.gold : C.goldLo)
+      }
+      drawCenter(g, font, fitText(font, t.label, w - 6), x + w / 2, L.tabY + 3, on ? C.goldHi : C.txtDim, on)
+      clicks.push({ x: x, y: L.tabY, w: w, h: L.tabH, action: 'tab:' + t.id })
+      x = x + w + L.tabGap
+    }
+    // 우편함 — 체결/반환은 우편으로 온다
+    var mb = L.mailBtn
+    drawChipBtn(g, font, mb, '우편함' + (st.pendingCount > 0 ? ' ' + st.pendingCount : ''),
+      false, hit(mx, my, mb.x, mb.y, mb.w, mb.h), st.pendingCount > 0 ? C.goldHi : C.txtDim)
+    clicks.push({ x: mb.x, y: mb.y, w: mb.w, h: mb.h, action: 'mailbox' })
+    // 주문 등록
+    var rb = L.regBtn
+    var hov = hit(mx, my, rb.x, rb.y, rb.w, rb.h)
+    var okR = blitTex(g, 'btnGold', rb.x, rb.y, rb.w, rb.h)
+    if (!okR) bevel(g, rb.x, rb.y, rb.w, rb.h, hov ? (0xFF7A5620 | 0) : (0xFF4A3418 | 0), (0xFF241808 | 0), C.gold)
+    drawCenter(g, font, '+ 주문 등록', rb.x + rb.w / 2, rb.y + 3, C.goldHi, true)
+    clicks.push({ x: rb.x, y: rb.y, w: rb.w, h: rb.h, action: 'register' })
+  }
+
+  function drawFilters(g, font, L, st, mx, my, clicks) {
+    // 검색칸 자리(빈 홈) — EditBox 가 위에 그려진다
+    fillRect(g, L.search.x, L.search.y, L.search.w, L.search.h, (0xB0120E18 | 0))
+    box(g, L.search.x, L.search.y, L.search.w, L.search.h, C.slotEdge)
+    clicks.push({ x: L.search.x, y: L.search.y, w: L.search.w, h: L.search.h, action: 'modal_focus', which: 'search' })
+
+    var x = L.catX
+    for (var i = 0; i < CATEGORIES.length; i++) {
+      var cat = CATEGORIES[i]
+      var r = { x: x, y: L.catY, w: L.catW, h: L.catH }
+      drawChipBtn(g, font, r, String(cat.label), st.cat === cat.id, hit(mx, my, r.x, r.y, r.w, r.h))
+      clicks.push({ x: r.x, y: r.y, w: r.w, h: r.h, action: 'cat:' + cat.id })
+      x = x + L.catW + L.catGap
+    }
+    // 정렬 — 누를 때마다 가격 낮은순 → 높은순 → 최신순
+    var sb = L.sortBtn
+    drawChipBtn(g, font, sb, sortLabelOf(st.sort), false, hit(mx, my, sb.x, sb.y, sb.w, sb.h))
+    clicks.push({ x: sb.x, y: sb.y, w: sb.w, h: sb.h, action: 'sort' })
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  // 그리기 — 카드 목록
+  // ══════════════════════════════════════════════════════════════
+  function sideLabel(o) { return o.side === 'buy' ? '구매' : '판매' }
+  function sideColor(o) { return o.side === 'buy' ? C.blue : C.green }
+
+  function drawCards(g, font, L, st, list, rows, mx, my, clicks) {
+    var r = L.list
+    var ok = blitNine(g, 'panel', r.x, r.y, r.w, r.h, 64, 5)
+    if (!ok) {
+      vgrad(g, r.x, r.y, r.w, r.h, (0xE0161220 | 0), (0xE00C0912 | 0))
+      box(g, r.x, r.y, r.w, r.h, C.goldLo)
+    }
+    var pages = Math.max(1, Math.ceil(list.length / rows))
+    var page = clampInt(st.page, 0, pages - 1)
+    var start = page * rows
+    if (list.length === 0) {
+      var empty1 = st.tab === 'mine' ? '올린 주문이 없습니다.'
+        : (st.tab === 'buy' ? '조건에 맞는 구매 주문이 없습니다.' : '조건에 맞는 판매 주문이 없습니다.')
+      drawCenter(g, font, empty1, r.x + r.w / 2, r.y + r.h / 2 - 8, C.txtFaint, false)
+      drawCenter(g, font, st.tab === 'mine' ? '[+ 주문 등록] 으로 첫 주문을 올려 보세요' : '검색어·분류를 바꿔 보세요',
+        r.x + r.w / 2, r.y + r.h / 2 + 4, C.txtFaint, false)
+      return
+    }
+    for (var i = 0; i < rows; i++) {
+      var idx = start + i
+      if (idx >= list.length) break
+      var o = list[idx]
+      var ry = r.y + 4 + i * (CARD_H + 1)
+      var on = (String(st.selId) === String(o.id))
+      var hov = hit(mx, my, r.x + 3, ry, r.w - 6, CARD_H)
+      if (on) {
+        var rs = blitTex(g, 'rowSel', r.x + 3, ry, r.w - 6, CARD_H)
+        if (!rs) fillRect(g, r.x + 3, ry, r.w - 6, CARD_H, (0x46E8C482 | 0))
+      } else if (hov) {
+        fillRect(g, r.x + 3, ry, r.w - 6, CARD_H, (0x24E8C482 | 0))
+      }
+      // 아이콘 + 잔량
+      drawItemAt(g, o, r.x + 15, ry + 14, 1)
+      if (o.count > 1) drawRight(g, font, String(o.count), r.x + 23, ry + 18, C.cream, true)
+      // 이름 (+ 내 주문 탭에서는 판매/구매 구분, 그 외 탭에서는 내 주문 표시)
+      var nameCol = o.grade ? TA.gradeColor(o.grade) : C.cream
+      var badge = ''
+      var badgeCol = C.gold
+      if (st.tab === 'mine') { badge = sideLabel(o); badgeCol = sideColor(o) }
+      else if (o.mine) { badge = '내 주문'; badgeCol = C.gold }
+      var badgeW = badge ? strW(font, badge) + 5 : 0
+      var nm = fitText(font, o.name, r.w - 104 - badgeW)
+      drawStr(g, font, nm, r.x + 27, ry + 3, nameCol, true)
+      if (badge) drawStr(g, font, badge, r.x + 27 + strW(font, nm) + 4, ry + 3, badgeCol, false)
+      // 아랫줄: 잔량/원래수량 · 총액
+      var sub = '잔량 ' + o.count + '/' + o.origCount + ' · 총 ' + TA.fmtMoneyShort(o.price * o.count) + '원'
+      if (o.enh > 0) sub = '+' + o.enh + ' · ' + sub
+      drawStr(g, font, fitText(font, sub, r.w - 108), r.x + 27, ry + 15, C.txtFaint, false)
+      // 오른쪽: 개당 가격 · 주문자/남은 시간
+      var px = r.x + r.w - 6
+      drawRight(g, font, '개당 ' + TA.fmtMoneyShort(o.price) + '원', px, ry + 3, C.goldHi, true)
+      var remain = remainOf(st, o)
+      var remTxt = remain < 0 ? '' : (remain <= 0 ? '만료' : TA.fmtClock(remain))
+      var remCol = remain >= 0 && remain < 3600000 ? C.red : (remain < 6 * 3600000 ? C.gold : C.txtDim)
+      var ownerTxt = o.mine ? '나' : o.owner
+      var rightSub = remTxt ? (ownerTxt + ' · ' + remTxt) : ownerTxt
+      drawRight(g, font, fitText(font, rightSub, 96), px, ry + 15, remCol, false)
+      clicks.push({ x: r.x + 3, y: ry, w: r.w - 6, h: CARD_H, action: 'sel:' + o.id })
+      if (hov) st.hoverTip = orderTip(o, st)
+    }
+    // 페이지
+    if (pages > 1) {
+      var py = r.y + r.h - 13
+      drawStr(g, font, '◀', r.x + 5, py, C.goldLo, false)
+      clicks.push({ x: r.x + 3, y: py - 1, w: 11, h: 11, action: 'prev' })
+      drawCenter(g, font, (page + 1) + ' / ' + pages, r.x + r.w / 2, py, C.txtDim, false)
+      drawRight(g, font, '▶', r.x + r.w - 9, py, C.goldLo, false)
+      clicks.push({ x: r.x + r.w - 13, y: py - 1, w: 11, h: 11, action: 'next' })
+    }
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  // 그리기 — 상세
+  // ══════════════════════════════════════════════════════════════
+  function infoRow(g, font, r, y, label, value, col) {
+    drawStr(g, font, label, r.x + 6, y, C.txtFaint, false)
+    drawRight(g, font, fitText(font, value, r.w - 62), r.x + r.w - 6, y, col, false)
+  }
+
+  function drawDetail(g, font, L, st, o, mx, my, clicks) {
+    var r = L.detail
+    var ok = blitNine(g, 'inset', r.x, r.y, r.w, r.h, 48, 5)
+    if (!ok) {
+      vgrad(g, r.x, r.y, r.w, r.h, (0xD0181424 | 0), (0xD00A0812 | 0))
+      box(g, r.x, r.y, r.w, r.h, C.goldLo)
+    }
+    if (!o) {
+      drawCenter(g, font, '왼쪽에서 주문을 고르세요', r.x + r.w / 2, r.y + r.h / 2 - 4, C.txtFaint, false)
+      return
+    }
+    var compact = r.h < 160
+    var slotSize = compact ? 24 : 28
+    var sx = r.x + Math.floor((r.w - slotSize) / 2)
+    var sy = r.y + 4
+    var drawn = blitTex(g, 'slot', sx, sy, slotSize, slotSize)
+    if (!drawn) {
+      fillRect(g, sx, sy, slotSize, slotSize, C.slotBg)
+      box(g, sx, sy, slotSize, slotSize, C.slotEdge)
+    }
+    drawItemAt(g, o, sx + slotSize / 2, sy + slotSize / 2, compact ? 1.1 : 1.35)
+    if (o.count > 1) drawRight(g, font, String(o.count), sx + slotSize - 2, sy + slotSize - 9, C.cream, true)
+    if (hit(mx, my, sx, sy, slotSize, slotSize)) st.hoverTip = orderTip(o, st)
+
+    // 이름 · 등급 · 주문자
+    var nameCol = o.grade ? TA.gradeColor(o.grade) : C.cream
+    drawCenter(g, font, fitText(font, o.name, r.w - 12), r.x + r.w / 2, sy + slotSize + 1, nameCol, true)
+    var sub = [sideLabel(o) + ' 주문']
+    if (o.grade) sub.push(TA.gradeName(o.grade))
+    if (o.enh > 0) sub.push('+' + o.enh)
+    sub.push(TA.categoryLabel(o.category))
+    var ownerLabel = (o.side === 'buy' ? '구매자 ' : '판매자 ') + (o.mine ? '나' : o.owner)
+    if (compact) sub.push(ownerLabel)
+    drawCenter(g, font, fitText(font, sub.join(' · '), r.w - 12), r.x + r.w / 2, sy + slotSize + 9, sideColor(o), false)
+    var infoTop = sy + slotSize + (compact ? 19 : 27)
+    if (!compact) {
+      drawCenter(g, font, fitText(font, ownerLabel, r.w - 12), r.x + r.w / 2, sy + slotSize + 17,
+        o.mine ? C.gold : C.txtDim, false)
+    }
+
+    // 아래 고정 영역의 맨 위 (정보 줄이 여기까지만 그려진다)
+    var actY = L.actBtn.y
+    var qtyY = L.qtyBox.y
+    var hintY = qtyY - 10
+    var stackTop = o.mine ? (actY - 12) : hintY
+    var fillRec = null
+    if (!o.mine && o.side === 'buy') {
+      // 동일 아이템 슬롯 고르기 줄까지 자리를 잡는다
+      stackTop = hintY - 38
+      fillRec = effectiveFillRec(st, o)
+    }
+
+    var remain = remainOf(st, o)
+    var remCol = remain >= 0 && remain < 3600000 ? C.red : C.paper
+    var rows = []
+    rows.push(['개당 가격', TA.fmtMoney(o.price) + '원', C.goldHi])
+    rows.push(['잔량', o.count + ' / ' + o.origCount + '개', C.paper])
+    rows.push(['잔량 총액', TA.fmtMoney(o.price * o.count) + '원', C.paper])
+    rows.push(['만료까지', remain < 0 ? '-' : (remain <= 0 ? '만료' : TA.fmtDuration(remain)), remCol])
+    rows.push(['수수료', '판매자 ' + st.feePct + '%', C.txtFaint])
+    var lineH = 9
+    var fit = Math.floor((stackTop - 2 - infoTop) / lineH)
+    for (var ri = 0; ri < rows.length && ri < fit; ri++) {
+      infoRow(g, font, r, infoTop + ri * lineH, rows[ri][0], rows[ri][1], rows[ri][2])
+    }
+
+    // 내 주문 — 취소만
+    if (o.mine) {
+      drawStr(g, font, fitText(font, '취소하면 남은 물량/예치금이 반환됩니다', r.w - 12),
+        r.x + 6, actY - 10, C.txtFaint, false)
+      var cb = L.actBtn
+      var hovC = hit(mx, my, cb.x, cb.y, cb.w, cb.h)
+      var okC = blitTex(g, 'btnDanger', cb.x, cb.y, cb.w, cb.h)
+      if (!okC) bevel(g, cb.x, cb.y, cb.w, cb.h, hovC ? (0xFF7E2A24 | 0) : (0xFF6B2320 | 0), (0xFF1A0A0A | 0), C.red)
+      drawCenter(g, font, '주문 취소', cb.x + cb.w / 2, cb.y + 4, C.redHi, false)
+      clicks.push({ x: cb.x, y: cb.y, w: cb.w, h: cb.h, action: 'cancel_order' })
+      return
+    }
+
+    // 구매 주문 — 내 가방에서 동일 아이템 슬롯 고르기
+    if (o.side === 'buy') {
+      var matches = matchingInv(st, o)
+      var labelY = hintY - 38
+      var cellY = hintY - 28
+      if (matches.length === 0) {
+        drawStr(g, font, fitText(font, '가방에 동일 아이템이 없습니다', r.w - 12), r.x + 6, labelY, C.red, false)
+      } else {
+        drawStr(g, font, '팔 아이템 고르기 (동일 아이템)', r.x + 6, labelY, C.txtDim, false)
+        var cell = 16
+        var maxCells = Math.max(1, Math.floor((r.w - 12) / (cell + 1)))
+        var shown = Math.min(matches.length, maxCells)
+        for (var mi = 0; mi < shown; mi++) {
+          var rec = matches[mi]
+          var cx = r.x + 6 + mi * (cell + 1)
+          var isSel = fillRec && rec.slot === fillRec.slot
+          var dCell = blitTex(g, isSel ? 'slotSel' : 'slot', cx, cellY, cell, cell)
+          if (!dCell) {
+            fillRect(g, cx, cellY, cell, cell, C.slotBg)
+            box(g, cx, cellY, cell, cell, isSel ? C.gold : C.slotEdge)
+          }
+          drawItemAt(g, rec, cx + cell / 2, cellY + cell / 2, 0.8)
+          if (rec.count > 1) drawRight(g, font, String(rec.count), cx + cell - 1, cellY + cell - 8, C.cream, true)
+          clicks.push({ x: cx, y: cellY, w: cell, h: cell, action: 'fillslot:' + rec.slot })
+          if (hit(mx, my, cx, cellY, cell, cell)) st.hoverTip = itemTip(rec)
+        }
+        if (matches.length > shown) {
+          drawStr(g, font, '+' + (matches.length - shown), r.x + 6 + shown * (cell + 1) + 2, cellY + 4, C.txtFaint, false)
+        }
+      }
+    }
+
+    // 수량에 따른 총액/수수료 안내
+    var qtyRaw = st.qtyBox ? String(st.qtyBox.getValue() || '') : ''
+    var qty = TA.parseMoney(qtyRaw)
+    var hint
+    if (qty < 1) {
+      hint = '수량을 입력해 주세요 (최대 ' + maxQtyOf(st, o) + '개)'
+    } else if (o.side === 'sell') {
+      hint = '총액 ' + TA.fmtMoney(o.price * qty) + '원'
+      if (st.balance >= 0) hint += ' · 잔액 ' + TA.fmtMoneyShort(st.balance) + '원'
+    } else {
+      var tot = o.price * qty
+      hint = '총액 ' + TA.fmtMoney(tot) + '원 · 수수료 ' + st.feePct + '% · 받을 금액 ' +
+        TA.fmtMoney(tot - feeOfTotal(st, tot)) + '원'
+    }
+    drawStr(g, font, fitText(font, hint, r.w - 12), r.x + 6, hintY, C.txtFaint, false)
+
+    // 수량 입력줄 — EditBox 가 위에 그려진다
+    drawStr(g, font, '수량', r.x + 6, qtyY + 3, C.txtDim, false)
+    fillRect(g, L.qtyBox.x, L.qtyBox.y, L.qtyBox.w, L.qtyBox.h, (0xC00C0912 | 0))
+    box(g, L.qtyBox.x, L.qtyBox.y, L.qtyBox.w, L.qtyBox.h, C.slotEdge)
+    clicks.push({ x: L.qtyBox.x - 1, y: L.qtyBox.y - 1, w: L.qtyBox.w + 2, h: L.qtyBox.h + 2, action: 'modal_focus', which: 'qty' })
+    drawChipBtn(g, font, L.qtyMinus, '-', false, hit(mx, my, L.qtyMinus.x, L.qtyMinus.y, L.qtyMinus.w, L.qtyMinus.h))
+    clicks.push({ x: L.qtyMinus.x, y: L.qtyMinus.y, w: L.qtyMinus.w, h: L.qtyMinus.h, action: 'qty:-1' })
+    drawChipBtn(g, font, L.qtyPlus, '+', false, hit(mx, my, L.qtyPlus.x, L.qtyPlus.y, L.qtyPlus.w, L.qtyPlus.h))
+    clicks.push({ x: L.qtyPlus.x, y: L.qtyPlus.y, w: L.qtyPlus.w, h: L.qtyPlus.h, action: 'qty:+1' })
+    drawChipBtn(g, font, L.qtyMax, '최대', false, hit(mx, my, L.qtyMax.x, L.qtyMax.y, L.qtyMax.w, L.qtyMax.h))
+    clicks.push({ x: L.qtyMax.x, y: L.qtyMax.y, w: L.qtyMax.w, h: L.qtyMax.h, action: 'qty:max' })
+
+    // 체결 단추 — 판매 주문이면 [구매], 구매 주문이면 [판매]
+    var ab = L.actBtn
+    var canFill = o.side === 'sell' || Boolean(fillRec)
+    var hovA = hit(mx, my, ab.x, ab.y, ab.w, ab.h)
+    var okA = blitTex(g, canFill ? 'btnOk' : 'btnOff', ab.x, ab.y, ab.w, ab.h)
+    if (!okA) {
+      bevel(g, ab.x, ab.y, ab.w, ab.h,
+        canFill ? (hovA ? (0xFF3E8155 | 0) : (0xFF2F6B45 | 0)) : (0xFF241C2C | 0),
+        (0xFF12301B | 0), canFill ? C.green : C.slotEdge)
+    }
+    var actLabel = o.side === 'sell' ? '구매하기' : (canFill ? '판매하기' : '팔 아이템 없음')
+    drawCenter(g, font, actLabel, ab.x + ab.w / 2, ab.y + 4, canFill ? C.greenHi : C.txtFaint, false)
+    clicks.push({ x: ab.x, y: ab.y, w: ab.w, h: ab.h, action: 'fill' })
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  // 그리기 — 상태줄
+  // ══════════════════════════════════════════════════════════════
+  function drawStatus(g, font, L, st, mx, my, clicks) {
+    var r = L.status
+    var msg = String(st.msg || '')
+    if (msg && (nowMs() - Number(st.lastMsgAt || 0)) > 4500) msg = ''
+    if (msg) {
+      drawStr(g, font, fitText(font, msg, r.w - 44), r.x, r.y + 2, C.gold, false)
+    } else if (st.tab === 'sell') {
+      drawStr(g, font, fitText(font, '판매 주문에서 원하는 수량만 골라 삽니다 · 수수료는 판매자 ' + st.feePct + '% · 휠로 페이지 · R 새로고침', r.w - 44),
+        r.x, r.y + 2, C.txtFaint, false)
+    } else if (st.tab === 'buy') {
+      drawStr(g, font, fitText(font, '구매 주문에 내 가방의 동일 아이템을 팝니다 · 수수료는 판매자(나) ' + st.feePct + '% · 휠로 페이지 · R 새로고침', r.w - 44),
+        r.x, r.y + 2, C.txtFaint, false)
+    } else {
+      var limit = st.maxOrders > 0 ? (' / ' + st.maxOrders) : ''
+      drawStr(g, font, fitText(font, '내 주문 ' + myOrderCount(st) + limit + '개 · 취소하면 남은 물량/예치금이 반환됩니다', r.w - 44),
+        r.x, r.y + 2, C.txtFaint, false)
+    }
+    // 새로고침
+    var rb = { x: r.x + r.w - 38, y: r.y, w: 38, h: 13 }
+    drawChipBtn(g, font, rb, '새로고침', false, hit(mx, my, rb.x, rb.y, rb.w, rb.h))
+    clicks.push({ x: rb.x, y: rb.y, w: rb.w, h: rb.h, action: 'refresh' })
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  // 그리기 — 주문 등록 창
+  // ══════════════════════════════════════════════════════════════
+  function drawRegisterModal(g, font, L, st, mx, my, clicks) {
+    var mg = L.modal
+    var modal = st.modal
+    fillRect(g, L.x, L.y, L.w, L.h, (0x90000000 | 0))
+    clicks.push({ x: L.x, y: L.y, w: L.w, h: L.h, action: 'modal_bg', modal: true })
+    // 모달 안쪽은 닫지 않는다 (뒤에 깔린 modal_bg 보다 나중에 쌓여 먼저 맞는다)
+    clicks.push({ x: mg.x, y: mg.y, w: mg.w, h: mg.h, action: 'modal_panel', modal: true })
+
+    var ok = blitNine(g, 'window', mg.x, mg.y, mg.w, mg.h, 96, 18)
+    if (!ok) {
+      vgrad(g, mg.x, mg.y, mg.w, mg.h, (0xF0201830 | 0), (0xF00C0912 | 0))
+      box(g, mg.x, mg.y, mg.w, mg.h, C.gold)
+    }
+    drawCenter(g, font, '주문 등록', mg.x + mg.w / 2, mg.y + 7, C.goldHi, true)
+    var cl = { x: mg.x + mg.w - 20, y: mg.y + 5, w: 14, h: 14 }
+    var okC = blitTex(g, 'close', cl.x, cl.y, cl.w, cl.h)
+    if (!okC) {
+      bevel(g, cl.x, cl.y, cl.w, cl.h, (0xFF3A2418 | 0), (0xFF120C18 | 0), C.goldLo)
+      drawCenter(g, font, 'X', cl.x + cl.w / 2, cl.y + 3, C.cream, false)
+    }
+    clicks.push({ x: cl.x, y: cl.y, w: cl.w, h: cl.h, action: 'reg_cancel', modal: true })
+
+    // 가방 격자 — 판매는 팔 아이템, 구매는 사고 싶은 아이템(템플릿)
+    drawStr(g, font, modal.side === 'buy' ? '구매할 아이템' : '팔 아이템', mg.gridX, mg.gridY - 9, C.txtDim, false)
+    var startIdx = clampInt(modal.invScroll, 0, Math.max(0, 41 - (mg.cols * mg.rows)))
+    for (var i = 0; i < mg.cols * mg.rows; i++) {
+      var slotIdx = startIdx + i
+      var col = i % mg.cols
+      var row = Math.floor(i / mg.cols)
+      var cx = mg.gridX + col * (mg.cell + 1)
+      var cy = mg.gridY + row * (mg.cell + 1)
+      var rec = invRecOf(st, slotIdx)
+      var isSel = Boolean(rec && modal.slot === slotIdx)
+      var drawn = blitTex(g, isSel ? 'slotSel' : 'slot', cx, cy, mg.cell, mg.cell)
+      if (!drawn) {
+        fillRect(g, cx, cy, mg.cell, mg.cell, C.slotBg)
+        box(g, cx, cy, mg.cell, mg.cell, isSel ? C.gold : C.slotEdge)
+      }
+      if (rec) {
+        drawItemAt(g, rec, cx + mg.cell / 2, cy + mg.cell / 2, 0.8)
+        if (rec.count > 1) drawRight(g, font, String(rec.count), cx + mg.cell - 1, cy + mg.cell - 8, C.cream, true)
+        clicks.push({ x: cx, y: cy, w: mg.cell, h: mg.cell, action: 'pick:' + slotIdx, modal: true })
+        if (hit(mx, my, cx, cy, mg.cell, mg.cell)) st.hoverTip = itemTip(rec)
+      }
+    }
+    if (st.inv.length === 0) {
+      drawCenter(g, font, '가방이 비어 있습니다', mg.gridX + mg.gridW / 2, mg.gridY + mg.gridH / 2, C.txtFaint, false)
+    }
+    var picked = invRecOf(st, modal.slot)
+    var pickY = mg.gridY + mg.gridH + 5
+    if (picked) {
+      drawStr(g, font, fitText(font, '선택 · ' + picked.name, mg.gridW), mg.gridX, pickY,
+        picked.grade ? TA.gradeColor(picked.grade) : C.goldHi, true)
+      drawStr(g, font, '보유 ' + picked.count + '개' + (modal.side === 'buy' ? ' · 차감 없음' : ''),
+        mg.gridX, pickY + 10, C.txtFaint, false)
+    } else {
+      drawStr(g, font, fitText(font, modal.side === 'buy' ? '사고 싶은 아이템을 고르세요' : '팔 아이템을 고르세요', mg.gridW),
+        mg.gridX, pickY, C.txtFaint, false)
+    }
+
+    // 오른쪽 — 판매/구매 토글 · 개당 가격 · 수량
+    var px = mg.rightX
+    var rightW = mg.x + mg.w - 8 - px
+    drawStr(g, font, '주문 종류', px, mg.sideY - 9, C.txtDim, false)
+    var sides = [
+      { id: 'sell', label: '판매 주문', col: C.green },
+      { id: 'buy', label: '구매 주문', col: C.blue }
+    ]
+    for (var si = 0; si < sides.length; si++) {
+      var sr = { x: px + si * (mg.sideW + 4), y: mg.sideY, w: mg.sideW, h: mg.sideH }
+      var sOn = modal.side === sides[si].id
+      drawChipBtn(g, font, sr, sides[si].label, sOn,
+        hit(mx, my, sr.x, sr.y, sr.w, sr.h), sOn ? sides[si].col : C.txtDim)
+      clicks.push({ x: sr.x, y: sr.y, w: sr.w, h: sr.h, action: 'side:' + sides[si].id, modal: true })
+    }
+
+    drawStr(g, font, '개당 가격', mg.priceBox.x, mg.priceBox.y - 9, C.txtDim, false)
+    fillRect(g, mg.priceBox.x, mg.priceBox.y, mg.priceBox.w, mg.priceBox.h, (0xC00C0912 | 0))
+    box(g, mg.priceBox.x, mg.priceBox.y, mg.priceBox.w, mg.priceBox.h, C.slotEdge)
+    // 입력칸 클릭은 포커스만 — 모달이 닫히지 않는다
+    clicks.push({ x: mg.priceBox.x - 1, y: mg.priceBox.y - 1, w: mg.priceBox.w + 2, h: mg.priceBox.h + 2, action: 'modal_focus', which: 'price', modal: true })
+
+    drawStr(g, font, '수량', mg.qtyBox.x, mg.qtyBox.y - 9, C.txtDim, false)
+    fillRect(g, mg.qtyBox.x, mg.qtyBox.y, mg.qtyBox.w, mg.qtyBox.h, (0xC00C0912 | 0))
+    box(g, mg.qtyBox.x, mg.qtyBox.y, mg.qtyBox.w, mg.qtyBox.h, C.slotEdge)
+    clicks.push({ x: mg.qtyBox.x - 1, y: mg.qtyBox.y - 1, w: mg.qtyBox.w + 2, h: mg.qtyBox.h + 2, action: 'modal_focus', which: 'regqty', modal: true })
+
+    // 총액 · 에스크로/수수료 안내
+    var price = TA.parseMoney(modal.price)
+    var qty = TA.parseMoney(modal.qty)
+    var lines = []
+    if (price >= 1 && qty >= 1) {
+      var total = price * qty
+      lines.push(['총액 ' + TA.fmtMoney(total) + '원 (개당 ' + TA.fmtMoney(price) + '원 × ' + qty + '개)', C.goldHi])
+      if (modal.side === 'sell') {
+        lines.push(['등록하면 아이템 ' + qty + '개가 예치됩니다', C.txtDim])
+        lines.push(['전량 판매 시 수수료 ' + st.feePct + '%를 뺀 ' + TA.fmtMoney(total - feeOfTotal(st, total)) + '원 수령', C.txtFaint])
+      } else {
+        lines.push(['등록하면 총액 ' + TA.fmtMoney(total) + '원이 예치됩니다', C.txtDim])
+        lines.push(['취소·만료 시 남은 예치금이 반환됩니다 · 수수료는 판매자 부담', C.txtFaint])
+        if (st.balance >= 0) {
+          lines.push(['잔액 ' + TA.fmtMoney(st.balance) + '원' + (st.balance < total ? ' (부족)' : ''),
+            st.balance < total ? C.red : C.txtFaint])
+        }
+      }
+    } else {
+      lines.push([modal.side === 'sell'
+        ? '수량은 고른 슬롯 수량 이하로 입력하세요'
+        : '아이템은 템플릿으로만 쓰이고 차감되지 않습니다', C.txtFaint])
+      lines.push(['수수료는 판매자 ' + st.feePct + '%', C.txtFaint])
+    }
+    if (st.maxOrders > 0) {
+      lines.push(['내 주문 ' + myOrderCount(st) + ' / ' + st.maxOrders + '개', C.txtFaint])
+    }
+    var maxLines = Math.max(1, Math.floor((mg.ok.y - 4 - mg.infoY) / 10))
+    for (var li = 0; li < lines.length && li < maxLines; li++) {
+      drawStr(g, font, fitText(font, lines[li][0], rightW), px, mg.infoY + li * 10, lines[li][1], false)
+    }
+
+    // 단추
+    var okB = mg.ok
+    var hovOk = hit(mx, my, okB.x, okB.y, okB.w, okB.h)
+    var okOk = blitTex(g, 'btnOk', okB.x, okB.y, okB.w, okB.h)
+    if (!okOk) bevel(g, okB.x, okB.y, okB.w, okB.h, hovOk ? (0xFF3E8155 | 0) : (0xFF2F6B45 | 0), (0xFF12301B | 0), C.green)
+    drawCenter(g, font, modal.side === 'buy' ? '구매 주문 등록' : '판매 주문 등록', okB.x + okB.w / 2, okB.y + 5, C.greenHi, false)
+    clicks.push({ x: okB.x, y: okB.y, w: okB.w, h: okB.h, action: 'reg_ok', modal: true })
+
+    var cb = mg.cancel
+    var okCb = blitTex(g, 'btnOff', cb.x, cb.y, cb.w, cb.h)
+    if (!okCb) bevel(g, cb.x, cb.y, cb.w, cb.h, (0xFF241C2C | 0), (0xFF120E18 | 0), C.slotEdge)
+    drawCenter(g, font, '취소', cb.x + cb.w / 2, cb.y + 5, C.txtDim, false)
+    clicks.push({ x: cb.x, y: cb.y, w: cb.w, h: cb.h, action: 'reg_cancel', modal: true })
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  // 툴팁
+  // ══════════════════════════════════════════════════════════════
+  var TOOLTIP_Z = 400
+
+  function itemTip(it) {
+    var out = []
+    out.push({ text: it.name, color: it.grade ? TA.gradeColor(it.grade) : C.cream })
+    if (it.grade) out.push({ text: '등급 · ' + TA.gradeName(it.grade), color: TA.gradeColorHi(it.grade) })
+    if (it.enh > 0) out.push({ text: '강화 +' + it.enh, color: C.goldHi })
+    if (it.count > 1) out.push({ text: '수량 ' + it.count + '개', color: C.txtDim })
+    return out
+  }
+
+  function orderTip(o, st) {
+    var out = itemTip(o)
+    out.push({ text: sideLabel(o) + ' 주문 · 개당 ' + TA.fmtMoney(o.price) + '원', color: sideColor(o) })
+    out.push({ text: '잔량 ' + o.count + '/' + o.origCount + '개 · 총 ' + TA.fmtMoney(o.price * o.count) + '원', color: C.goldHi })
+    out.push({ text: (o.side === 'buy' ? '구매자 ' : '판매자 ') + (o.mine ? '나' : o.owner), color: C.txtDim })
+    var remain = remainOf(st, o)
+    if (remain >= 0) out.push({ text: '만료까지 ' + TA.fmtDuration(remain), color: C.txtDim })
+    return out
+  }
+
+  function drawTooltip(g, font, mx, my, sw, sh, lines) {
+    if (!lines || lines.length === 0) return
+    var maxW = 0
+    var i
+    for (i = 0; i < lines.length; i++) maxW = Math.max(maxW, strW(font, String(lines[i].text)))
+    var boxW = maxW + 10
+    var boxH = lines.length * 10 + 6
+    var tx = mx + 8
+    var ty = my - 6
+    if (tx + boxW > sw - 4) tx = mx - boxW - 8
+    if (tx < 4) tx = 4
+    if (ty + boxH > sh - 4) ty = sh - boxH - 4
+    if (ty < 4) ty = 4
+    var pushed = false
+    try {
+      g.pose().pushPose()
+      pushed = true
+      g.pose().translate(0, 0, TOOLTIP_Z)
+    } catch (eZ) {
+      if (pushed) { try { g.pose().popPose() } catch (eZ2) {} }
+      pushed = false
+    }
+    try {
+      fillRect(g, tx - 1, ty - 1, boxW + 2, boxH + 2, (0x70000000 | 0))
+      vgrad(g, tx, ty, boxW, boxH, (0xFF1E1A2A | 0), (0xFF0C0912 | 0))
+      box(g, tx, ty, boxW, boxH, C.goldLo)
+      for (var j = 0; j < lines.length; j++) {
+        drawStr(g, font, String(lines[j].text), tx + 5, ty + 4 + j * 10, (lines[j].color | 0), true)
+      }
+    } finally {
+      if (pushed) { try { g.pose().popPose() } catch (eP) {} }
+    }
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  // 패킷
+  // ══════════════════════════════════════════════════════════════
+  function applyState(st, d) {
+    st.meName = TA.unesc(String(d.getString('meName') || ''))
+    st.isOp = Boolean(d.getBoolean('isOp'))
+    st.balance = Math.floor(TA.numOf(d.getDouble('balance'), -1))
+    st.orders = decodeOrders(String(d.getString('ordersText') || ''))
+    st.inv = decodeInv(String(d.getString('invText') || ''))
+    var fee = TA.numOf(d.getDouble('feePct'), -1)
+    if (fee >= 0) st.feePct = fee
+    var maxOrders = Math.floor(TA.numOf(d.getDouble('maxOrders'), 0))
+    if (maxOrders > 0) st.maxOrders = maxOrders
+    try { st.pendingCount = Math.max(0, Math.floor(TA.numOf(d.getDouble('pendingCount'), 0))) }
+    catch (ePend) { st.pendingCount = 0 }
+    var serverNow = Math.floor(TA.numOf(d.getDouble('now'), 0))
+    if (serverNow > 0) st.skew = serverNow - nowMs()
+    var msg = TA.unesc(String(d.getString('msg') || ''))
+    if (msg) {
+      st.msg = msg
+      st.lastMsgAt = nowMs()
+    } else if (st.msg && (nowMs() - st.lastMsgAt) > 3000) {
+      st.msg = ''
+    }
+    if (st.modal && st.modal.kind === 'register' && st.modal.slot >= 0) {
+      // 등록 중 가방이 바뀌었으면 선택을 해제한다 (다른 아이템이 올라가는 것 방지)
+      var rec = invRecOf(st, st.modal.slot)
+      var exp = st.modal.expect
+      if (!rec || (exp && rec.key !== exp.key)) {
+        st.modal.slot = -1
+        st.modal.expect = null
+      } else if (exp) {
+        exp.count = rec.count
+      }
+    }
+  }
+
+  NetworkEvents.dataReceived(CH_STATE, event => safe('state', () => {
+    var d = event.data
+    var st = null
+    if (activeExchange && mc.screen === activeExchange) {
+      try { st = activeExchange.__exchangeState } catch (e0) { st = null }
+    }
+    if (!st) {
+      // open 이 명시적으로 false 면 화면을 열지 않고 안내만 채팅으로 (점검 등)
+      var openFlag = true
+      try { openFlag = d.getBoolean('open') } catch (eOpen) { openFlag = true }
+      if (!openFlag) {
+        var msg = TA.unesc(String(d.getString('msg') || ''))
+        if (msg) {
+          try { if (mc.player && Text && Text.of) mc.player.tell(Text.of('[거래소] ' + msg)) } catch (eTell) {}
+        }
+        playSfxSet('fail')
+        return
+      }
+      st = newState()
+      applyState(st, d)
+      openExchange(st)
+      return
+    }
+    applyState(st, d)
+  }))
+
+  NetworkEvents.dataReceived(CH_NEWS, event => safe('news', () => {
+    var d = event.data
+    var kind = String(d.getString('kind') || 'info')
+    var text = TA.unesc(String(d.getString('text') || ''))
+    if (kind === 'sold' || kind === 'bought' || kind === 'filled' || kind === 'won') playSfxSet('buy')
+    else if (kind === 'expired' || kind === 'unsold' || kind === 'fail' || kind === 'error') playSfxSet('fail')
+    else if (kind === 'money') playSfxSet('money')
+    if (text) {
+      try { if (mc.player && Text && Text.of) mc.player.tell(Text.of('[거래소] ' + text)) } catch (e) {}
+    }
+    if (activeExchange && mc.screen === activeExchange) {
+      var st = null
+      try { st = activeExchange.__exchangeState } catch (e2) { st = null }
+      if (st && text) {
+        st.msg = text
+        st.lastMsgAt = nowMs()
+      }
+    }
+  }))
+
+  // 30초에 한 번 자동 새로고침 (잔량·만료 시간)
+  var refreshCounter = 0
+  ClientEvents.tick(event => {
+    refreshCounter++
+    if (refreshCounter % 600 !== 0) return
+    if (!activeExchange || mc.screen !== activeExchange) return
+    try {
+      if (mc.player) mc.player.sendData(CH_ACT, { act: 'refresh', idem: newIdem() })
+    } catch (e) {}
+  })
+})()
