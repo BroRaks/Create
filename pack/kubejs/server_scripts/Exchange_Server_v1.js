@@ -410,23 +410,50 @@
   }
 
   // 슬롯에서 qty개만 뺀다. 기대 아이템(id+compsKey)이 그대로일 때만 성공.
+  // ★ 전량 제거에 inv.setItem(idx, null) 을 쓰면 안 된다 — 바닐라
+  //   Inventory.setItem 은 stack.isEmpty() 를 바로 호출해 null 에서
+  //   NullPointerException 이 나고, 그게 "가방 내용이 바뀌었습니다" 로
+  //   둔갑해 전량 등록(장비 1개 등)이 항상 취소됐다 (2026-12-17).
+  //   수량을 0 으로 줄여 빈 스택으로 만드는 Forge 쪽 검증된 방식을 쓴다.
+  var lastTakeFail = ''
   function takeSlotQty(p, slot, qty, expectKey) {
+    lastTakeFail = ''
     var inv = invOf(p)
-    if (!inv) return false
+    if (!inv) { lastTakeFail = '인벤토리 없음'; return false }
     var idx = Math.floor(Number(slot))
-    if (!(idx >= 0) || idx >= invSize(inv)) return false
+    if (!(idx >= 0) || idx >= invSize(inv)) { lastTakeFail = '슬롯 범위 밖 ' + slot; return false }
     var rec = peekSlot(p, idx)
-    if (!rec || rec.count < qty) return false
-    if (expectKey && rec.key !== expectKey) return false
-    var st = stackAt(inv, idx)
-    if (!st) return false
-    if (rec.count === qty) {
-      try { inv.setItem(idx, null) } catch (e) { return false }
-      return !stackAt(inv, idx)
+    if (!rec) { lastTakeFail = '슬롯 ' + idx + ' 비어 있음'; return false }
+    if (rec.count < qty) { lastTakeFail = '수량 부족 ' + rec.count + '<' + qty; return false }
+    if (expectKey && rec.key !== expectKey) {
+      lastTakeFail = '아이템 불일치 slot=' + idx + ' 실제=' + rec.id + ' 기대키≠실제키'
+      return false
     }
-    try { st.setCount(rec.count - qty) } catch (e2) { return false }
+    var st = stackAt(inv, idx)
+    if (!st) { lastTakeFail = '스택 없음 slot=' + idx; return false }
+    var remain = rec.count - qty
+    try { st.setCount(remain) } catch (e2) {
+      lastTakeFail = 'setCount 실패: ' + e2
+      return false
+    }
+    try { if (typeof inv.setChanged === 'function') inv.setChanged() } catch (e3) {}
+    if (remain === 0) {
+      if (!stackAt(inv, idx)) return true
+      // 수량 0 인데 칸이 안 비워졌으면 빈 스택 객체로 교체해 본다 (null 금지)
+      var empty = null
+      try { empty = Item.of('minecraft:air') } catch (e4) { empty = null }
+      if (empty) {
+        try { inv.setItem(idx, empty) } catch (e5) {}
+        try { if (typeof inv.setChanged === 'function') inv.setChanged() } catch (e6) {}
+      }
+      if (!stackAt(inv, idx)) return true
+      lastTakeFail = '전량 제거 후에도 칸이 비지 않음 slot=' + idx
+      return false
+    }
     var after = peekSlot(p, idx)
-    return Boolean(after && after.count === rec.count - qty && after.key === rec.key)
+    if (after && after.count === remain && after.key === rec.key) return true
+    lastTakeFail = '부분 제거 검증 실패 slot=' + idx
+    return false
   }
 
   // 메인 인벤토리(0~35)에 같은 아이템이 총 몇 개인지 (저널 재개 판정용)
@@ -1728,6 +1755,7 @@
     }
     idemRecord(server, meUuid, idem)
     if (!takeEscrow(server, J, p)) {
+      if (side === 'sell') console.error('[거래소] 판매 등록 에스크로 실패 (' + me + '): ' + lastTakeFail)
       dropJournal(server, J.jid)
       idemForget(server, meUuid, idem)
       sendState(server, p, side === 'sell'
@@ -1840,6 +1868,7 @@
     }
     idemRecord(server, meUuid, idem)
     if (!takeEscrow(server, J, p)) {
+      if (o.side !== 'sell') console.error('[거래소] 구매 주문 체결 에스크로 실패 (' + me + '): ' + lastTakeFail)
       dropJournal(server, J.jid)
       idemForget(server, meUuid, idem)
       sendState(server, p, o.side === 'sell'

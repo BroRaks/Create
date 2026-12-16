@@ -399,6 +399,7 @@
   // 아이템 · 소리 · 시간
   // ══════════════════════════════════════════════════════════════
   var stackCache = {}
+  var stackCacheNoReg = {}
   // renderItem 이 한 번 터진 아이템은 다시 그리지 않는다 (매 프레임 재시도 → 크래시 반복 방지)
   var badItemKeys = {}
 
@@ -414,20 +415,29 @@
     if (!itemId || itemId.indexOf(':') < 0) return null
     var count = Math.max(1, Math.min(999, Math.floor(Number(rec.count) || 1)))
     var key = itemId + '\u0001' + String(rec.comps || '') + '\u0001' + count
+    // 레지스트리 없이 만들어 인첸트/트림이 빠진 스택은, 레지스트리가
+    // 생긴 뒤에는 버리고 다시 만든다 (툴팁 인첸트 줄 누락 방지)
+    if (stackCache[key] !== undefined && stackCacheNoReg[key] && regAccess()) {
+      delete stackCache[key]
+      delete stackCacheNoReg[key]
+      tipCache = {}
+    }
     if (stackCache[key] !== undefined) return stackCache[key]
     // ⚠ makeStack(서버 지급용) 금지 — 인첸트 컴포넌트를 클라이언트에서
     //   Item.of 로 파싱하면 잡히지 않는 예외로 렌더가 죽는다(2026-12-16).
     var st = null
+    var ra = regAccess()
     try {
-      st = TA.makeDisplayStack(itemId, count, rec.comps, regAccess())
+      st = TA.makeDisplayStack(itemId, count, rec.comps, ra)
       if (st) {
         try { if (st.isEmpty()) st = null } catch (e2) { st = null }
       }
     } catch (e) {
       st = null
     }
-    if (Object.keys(stackCache).length > 500) stackCache = {}
+    if (Object.keys(stackCache).length > 500) { stackCache = {}; stackCacheNoReg = {} }
     stackCache[key] = st
+    if (!ra && /(enchantments|trim|instrument)=/.test(String(rec.comps || ''))) stackCacheNoReg[key] = 1
     return st
   }
 
@@ -470,7 +480,8 @@
   // ══════════════════════════════════════════════════════════════
   var tipCtxCls = null
   var tipFlagCls = null
-  var tipApiBroken = false
+  var tipApiRetryAt = 0
+  var tipApiWarned = false
   var tipCache = {}
 
   function cleanTipText(c) {
@@ -485,7 +496,10 @@
   }
 
   function realTipLines(st) {
-    if (tipApiBroken || !st) return null
+    if (!st) return null
+    // 한 번 실패했다고 영구히 포기하지 않는다 — 월드/플레이어 준비 전
+    // 첫 호버에서 실패하면 그 뒤로 계속 요약만 보이던 문제 방지
+    if (tipApiRetryAt && nowMs() < tipApiRetryAt) return null
     var out = null
     try {
       if (!mc || !mc.level) return null
@@ -498,8 +512,13 @@
       out = []
       for (var i = 0; i < list.size() && i < 28; i++) out.push(cleanTipText(list.get(i)))
     } catch (e) {
-      // 이 환경에서 툴팁 API 를 쓸 수 없으면 다시 시도하지 않고 요약으로 대체한다
-      tipApiBroken = true
+      tipApiRetryAt = nowMs() + 5000
+      tipCtxCls = null
+      tipFlagCls = null
+      if (!tipApiWarned) {
+        tipApiWarned = true
+        try { console.error('[거래소] 실제 툴팁 조회 실패, 5초 뒤 재시도: ' + e) } catch (eLog) {}
+      }
       return null
     }
     return (out && out.length > 0) ? out : null
@@ -607,6 +626,100 @@
     while (lines.length > 0 && lines[lines.length - 1].spacer) lines.pop()
   }
 
+  // comps 문자열에서 특정 컴포넌트 값 구간만 잘라낸다
+  function compSegment(comps, key) {
+    var s = String(comps || '')
+    var re = new RegExp('(^|[,\\[])(minecraft:)?' + key + '=')
+    var m = s.match(re)
+    if (!m) return ''
+    var start = m.index + m[0].length
+    var depth = 0
+    var inStr = false
+    var escCh = false
+    for (var i = start; i < s.length; i++) {
+      var ch = s.charAt(i)
+      if (inStr) {
+        if (escCh) escCh = false
+        else if (ch === '\\') escCh = true
+        else if (ch === '"') inStr = false
+        continue
+      }
+      if (ch === '"') { inStr = true; continue }
+      if (ch === '[' || ch === '{') depth++
+      else if (ch === ']' || ch === '}') {
+        if (depth === 0) return s.substring(start, i)
+        depth--
+        if (depth === 0 && (s.charAt(start) === '[' || s.charAt(start) === '{')) {
+          return s.substring(start, i + 1)
+        }
+      } else if (ch === ',' && depth === 0) return s.substring(start, i)
+    }
+    return s.substring(start)
+  }
+
+  function jsonTextFields(seg) {
+    var out = []
+    var re = /"text"\s*:\s*"((?:\\.|[^"\\])*)"/g
+    var m = null
+    while ((m = re.exec(seg)) !== null && out.length < 12) {
+      try {
+        var t = String(JSON.parse('"' + m[1] + '"'))
+        t = t.replace(/§./g, '')
+        if (t) out.push(t)
+      } catch (e) {}
+    }
+    return out
+  }
+
+  // 표시용 스택이 버리는 lore·능력치 수정·포션 효과·상자 내용물을
+  // comps 문자열에서 읽어 툴팁에 보완한다 (실제 툴팁에 이미 있으면 생략)
+  function appendDroppedCompLines(lines, rec, real) {
+    var comps = String(rec ? rec.comps || '' : '')
+    if (!comps) return
+    var joined = real ? real.join('\n') : ''
+    var i
+    var loreSeg = compSegment(comps, 'lore')
+    if (loreSeg) {
+      var loreLines = jsonTextFields(loreSeg)
+      for (i = 0; i < loreLines.length; i++) {
+        if (joined.indexOf(loreLines[i]) < 0) lines.push({ text: loreLines[i], color: C.purple })
+      }
+    }
+    var attrSeg = compSegment(comps, 'attribute_modifiers')
+    if (attrSeg && joined.indexOf('능력치') < 0) {
+      var attrRe = /type\s*:\s*"([a-z0-9_.-]+:[a-z0-9_./-]+)"[^}]*?amount\s*:\s*(-?[0-9.]+)/g
+      var am = null
+      var shown = 0
+      while ((am = attrRe.exec(attrSeg)) !== null && shown < 6) {
+        var short = am[1].substring(am[1].indexOf(':') + 1).replace(/_/g, ' ')
+        var amt = Number(am[2])
+        lines.push({
+          text: (amt >= 0 ? '+' : '') + amt + ' ' + short + ' (능력치 수정)',
+          color: amt >= 0 ? C.blue : C.red
+        })
+        shown++
+      }
+      if (shown === 0) lines.push({ text: '능력치 수정 있음', color: C.txtDim })
+    }
+    var potSeg = compSegment(comps, 'potion_contents')
+    if (potSeg && /custom_effects/.test(potSeg)) {
+      var effRe = /id\s*:\s*"([a-z0-9_.-]+:[a-z0-9_./-]+)"/g
+      var em = null
+      var effs = []
+      while ((em = effRe.exec(potSeg)) !== null && effs.length < 6) {
+        effs.push(em[1].substring(em[1].indexOf(':') + 1).replace(/_/g, ' '))
+      }
+      if (effs.length) lines.push({ text: '효과: ' + effs.join(', '), color: C.blue })
+    }
+    var contSeg = compSegment(comps, 'container')
+    if (contSeg) {
+      var ids = contSeg.match(/id\s*:\s*"[a-z0-9_.-]+:[a-z0-9_./-]+"/g)
+      if (ids && ids.length) {
+        lines.push({ text: '내용물 ' + ids.length + '종 들어 있음', color: C.txtDim })
+      }
+    }
+  }
+
   function appendDurabilityLine(lines, rec, st) {
     if (isUnbreakable(rec)) {
       for (var i = 0; i < lines.length; i++) {
@@ -657,6 +770,17 @@
       var st = stackFor(rec)
       if (st && !st.isEmpty()) n = String(st.getHoverName().getString())
     } catch (e) { n = '' }
+    if (n && !/[가-힣]/.test(n)) {
+      // custom_name 에 영어 기본명이 박혀 있으면(등급 시스템 등) 컴포넌트
+      // 없는 기본 스택의 한글 이름으로 바꾼다. 유저가 지은 다른 이름은 유지.
+      try {
+        var baseSt = TA.makeDisplayStack(itemId, 1, '', regAccess())
+        if (baseSt && !baseSt.isEmpty()) {
+          var baseName = String(baseSt.getHoverName().getString())
+          if (baseName && /[가-힣]/.test(baseName) && (n === raw || !raw)) n = baseName
+        }
+      } catch (eBase) {}
+    }
     if (!n) n = raw || itemId
     if (Object.keys(displayNameCache).length > 500) displayNameCache = {}
     displayNameCache[key] = n
@@ -1263,6 +1387,7 @@
           fail(st2, '예치할 잔액이 부족합니다. (필요 ' + TA.fmtMoney(total) + '원)')
           return
         }
+        if (m.pending && nowMs() - Number(m.pendingAt || 0) < 5000) return
         if (byName) {
           send('place_buy_item', { itemId: picked.id, price: price, qty: qty, expectId: picked.id })
         } else {
@@ -1270,7 +1395,10 @@
             slot: m.slot, price: price, qty: qty, expectId: picked.id
           })
         }
-        st2.modal = null
+        // 서버 응답이 올 때까지 모달을 유지한다 — 성공하면 applyState 가
+        // 닫고, 실패하면 입력 그대로 다시 등록할 수 있다
+        m.pending = true
+        m.pendingAt = nowMs()
         playSfxSet('click')
         return
       }
@@ -2197,10 +2325,16 @@
         if (bonus) gtxt += ' (' + bonus + ')'
         base.push({ text: gtxt, color: it.grade ? gradeColHi(it.grade) : C.goldHi })
       }
-      appendRealTipLines(base, realTipLines(st), TA.enchantLines(it.comps || ''), name)
+      var real = realTipLines(st)
+      appendRealTipLines(base, real, TA.enchantLines(it.comps || ''), name)
+      appendDroppedCompLines(base, it, real)
       appendDurabilityLine(base, it, st)
-      if (Object.keys(tipCache).length > 300) tipCache = {}
-      tipCache[key] = base
+      // 실제 툴팁(공격력·설명 등)을 못 얻은 요약본은 캐시하지 않는다 —
+      // 다음 호버에서 다시 시도해 인벤토리와 같은 설명으로 채운다
+      if (real) {
+        if (Object.keys(tipCache).length > 300) tipCache = {}
+        tipCache[key] = base
+      }
     }
     var out = base.slice()
     if (it.count > 1) out.push({ text: '수량 ' + it.count + '개', color: C.txtDim })
@@ -2299,6 +2433,10 @@
       st.lastMsgAt = nowMs()
     } else if (st.msg && (nowMs() - st.lastMsgAt) > 3000) {
       st.msg = ''
+    }
+    if (st.modal && st.modal.kind === 'register' && st.modal.pending && msg) {
+      st.modal.pending = false
+      if (msg.indexOf('주문 —') >= 0) st.modal = null
     }
     if (st.modal && st.modal.kind === 'register' && st.modal.slot >= 0) {
       // 등록 중 가방이 바뀌었으면 선택을 해제한다 (다른 아이템이 올라가는 것 방지)
