@@ -28,10 +28,10 @@
     console.error(logTag + 'Screen 클래스를 읽지 못했습니다.')
     return
   }
-  var SimpleSound = null
-  try { SimpleSound = Java.loadClass('net.minecraft.client.resources.sounds.SimpleSoundInstance') } catch (e2) { SimpleSound = null }
-  var McSound = null
-  try { McSound = Java.loadClass('net.minecraft.sounds.SoundEvents') } catch (e3) { McSound = null }
+  var McSimpleSound = null
+  try { McSimpleSound = Java.loadClass('net.minecraft.client.resources.sounds.SimpleSoundInstance') } catch (e2) { McSimpleSound = null }
+  var McSoundEvents = null
+  try { McSoundEvents = Java.loadClass('net.minecraft.sounds.SoundEvents') } catch (e3) { McSoundEvents = null }
 
   // ══════════════════════════════════════════════════════════════
   // 색 — 흑요석 바탕 · 금박 · 등급색
@@ -338,13 +338,49 @@
     return 1 - (1 - t) * (1 - t)
   }
 
-  function sound(name, pitch) {
-    if (!SimpleSound || !McSound) return
+  // 1.21.1 의 SoundEvents 는 Holder<SoundEvent> 다 — value() 로 벗겨서 쓴다.
+  // (벗기지 않고 forUI 에 넘기면 조용히 아무 소리도 나지 않는다)
+  function soundField(name) {
+    if (!McSoundEvents) return null
     try {
-      var ev = McSound[name]
-      if (!ev) return
-      mc.getSoundManager().play(SimpleSound.forUI(ev, pitch || 1))
-    } catch (e) {}
+      var v = McSoundEvents[name]
+      if (v === undefined || v === null) return null
+      try { if (typeof v.value === 'function') return v.value() } catch (e1) {}
+      try {
+        var inner = v.value
+        if (inner !== undefined && inner !== null && typeof inner !== 'function') return inner
+      } catch (e2) {}
+      return v
+    } catch (e3) {}
+    return null
+  }
+
+  function sound(name, pitch) {
+    try {
+      var ev = soundField(name)
+      if (!ev) return false
+      var p = Number(pitch)
+      if (!p || p <= 0 || isNaN(p)) p = 1
+      var played = false
+      try {
+        if (McSimpleSound && mc && typeof mc.getSoundManager === 'function') {
+          var mgr = mc.getSoundManager()
+          if (mgr) {
+            var inst = null
+            try { inst = McSimpleSound.forUI(ev, p) } catch (e4) { inst = McSimpleSound.forUI(ev, p, 0.4) }
+            if (inst) { mgr.play(inst); played = true }
+          }
+        }
+      } catch (e5) { played = false }
+      if (!played) {
+        try {
+          var pl = mc ? mc.player : null
+          if (pl && typeof pl.playSound === 'function') { pl.playSound(ev, 0.4, p); played = true }
+        } catch (e6) { played = false }
+      }
+      return played
+    } catch (eAll) {}
+    return false
   }
 
   // ══════════════════════════════════════════════════════════════
