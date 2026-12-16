@@ -1,6 +1,15 @@
-// kubejs/client_scripts/Life_Client_v15.js
+// kubejs/client_scripts/Life_Client_v16.js
 // 생활 수첩 + 인벤토리 확장 창 + 왼쪽 사이드 독 + 장신구(Curios) 칸 + 위치 공유 HUD
 // 필요: kubejs/startup_scripts/Life_Shared_v2.js + kubejs/server_scripts/Life_Server_v4.js
+//
+// v16 — 사이드 독 8탭 (2열)
+//   · 안쪽 열(창에 붙는 쪽) = 기존 5탭 그대로 — 캐릭터 · 생활 · 상점 · 지도 · 파티 (5행)
+//   · 바깥 열 = 새 3탭 — 출석 · 랭킹 · 거래소 (위 3행)
+//       출석 → /출석 · 랭킹 → /랭킹 · 거래소 → /경매 (상점 탭과 같은 runCommand 경로)
+//   · 탭 폭 56 그대로, 열 사이 4px (호버 확대 60px 가 옆 열과 겹치지 않게). 독 전체 폭 116.
+//   · 아이콘은 life_glass/icons.png 아틀라스의 빈 칸 3개에 추가 (달력+도장 · 왕관 · 저울).
+//   · 화면이 좁아 두 열이 옆에 안 들어가면 한 열로 압축(간격·높이 축소)해 화면 안에 넣는다.
+//   · 생활 수첩 왼쪽 독도 같은 2열 — 수첩+독 전체 폭이 늘어난 만큼 lifeLayout 이 자동 축소.
 //
 // v15 — 오래된 양피지 RPG 리스타일 (밝은 크림 종이 + 탄색 슬롯 + 갈색 테두리)
 //   · 텍스처를 assets/kubejs/textures/gui/life_glass/ 로 교체 (아틀라스 좌표는 v12 와 동일).
@@ -53,8 +62,9 @@
 //   · 배경: 창 바깥에 불투명 판을 깔지 않는다. 바닐라 인벤토리처럼 게임 화면이 비쳐 보인다.
 //
 // 유지되는 동작 (v1~v10 과 같다)
-//   인벤토리 왼쪽 세로 탭 5개 — 캐릭터 · 생활 · 상점 · 지도 · 파티
+//   인벤토리 왼쪽 세로 탭 8개(2열) — 캐릭터 · 생활 · 상점 · 지도 · 파티 | 출석 · 랭킹 · 거래소
 //   캐릭터: 인벤토리 화면 그대로 / 생활: life:request_open / 상점: shop:refresh
+//   출석: /출석 / 랭킹: /랭킹 / 거래소: /경매
 //   지도: Xaero 월드맵 → FTB Chunks → 키바인딩 / 파티: FTB Teams GUI
 //   위치 공유 HUD — /위치 켜기 로 켜면 파티가 아니어도 공유 중인 사람의 거리·방향이 보인다
 (() => {
@@ -254,7 +264,9 @@
     charm: [48, 16, 16, 16], back: [64, 16, 16, 16], head: [80, 16, 16, 16],
     hands: [96, 16, 16, 16], feet: [112, 16, 16, 16],
     trinket: [0, 32, 16, 16], arrow: [16, 32, 16, 16], lock: [32, 32, 16, 16],
-    check: [48, 32, 16, 16], book: [64, 32, 16, 16]
+    check: [48, 32, 16, 16], book: [64, 32, 16, 16],
+    // v16 사이드 탭 — 출석(달력+도장) · 랭킹(왕관) · 거래소(저울)
+    calendar: [80, 32, 16, 16], crown: [96, 32, 16, 16], scales: [112, 32, 16, 16]
   }
 
   var TX = { tried: false, map: {}, n: 0, fail: 0 }
@@ -1231,33 +1243,71 @@
   }
 
   // ══════════════════════════════════════════════
-  // 사이드 독 (5탭)
+  // 사이드 독 (8탭 · 2열)
+  //   안쪽 열(col 0) = 창에 붙는 쪽 — 기존 5탭 그대로 5행
+  //   바깥 열(col 1) = 출석 · 랭킹 · 거래소 — 위 3행
+  //   화면이 좁아 두 열이 옆에 안 들어가면 한 열(compact)로 압축한다 (invDock 참고).
   // ══════════════════════════════════════════════
   var TABS = [
-    { id: 'character', label: '캐릭터', glyph: 'helmet' },
-    { id: 'life', label: '생활', glyph: 'sprout' },
-    { id: 'shop', label: '상점', glyph: 'coinbag' },
-    { id: 'map', label: '지도', glyph: 'map' },
-    { id: 'party', label: '파티', glyph: 'party' }
+    { id: 'character', label: '캐릭터', glyph: 'helmet', col: 0, row: 0 },
+    { id: 'life', label: '생활', glyph: 'sprout', col: 0, row: 1 },
+    { id: 'shop', label: '상점', glyph: 'coinbag', col: 0, row: 2 },
+    { id: 'map', label: '지도', glyph: 'map', col: 0, row: 3 },
+    { id: 'party', label: '파티', glyph: 'party', col: 0, row: 4 },
+    { id: 'attendance', label: '출석', glyph: 'calendar', col: 1, row: 0 },
+    { id: 'ranking', label: '랭킹', glyph: 'crown', col: 1, row: 1 },
+    { id: 'trade', label: '거래소', glyph: 'scales', col: 1, row: 2 }
   ]
   var TAB_W = 56
   var TAB_H = 42
   var TAB_STEP = 44
+  var TAB_COLS = 2
+  // 열 사이 간격 — 호버 판(60px)이 왼쪽으로 4px 튀어나와도 옆 열과 겹치지 않는 폭
+  var TAB_GAP = 4
+  // 가장 긴 열(기존 5탭)의 행 수
+  var TAB_ROWS = 5
+  // 두 열 전체 폭 — 56*2 + 4 = 116
+  var TAB_STRIP_W = TAB_COLS * TAB_W + (TAB_COLS - 1) * TAB_GAP
   // 탭 줄 실제 높이 — 마지막 탭 아래 간격 2px 은 빼고 4*44+42 = 218
-  var TAB_STRIP_H = (TABS.length - 1) * TAB_STEP + TAB_H
+  var TAB_STRIP_H = (TAB_ROWS - 1) * TAB_STEP + TAB_H
 
-  function drawSideTab(g, font, x, y, tab, sel, hov, dir) {
+  // 독 하나의 모양 — 그리기와 클릭 판정이 같은 값을 쓴다
+  //   { x, y, dir, compact, step, tabH }  (x 는 독 전체의 왼쪽 끝)
+  function sideDock(x, y, dir) {
+    return { x: x, y: y, dir: (dir === 'right' ? 'right' : 'left'), compact: false, step: TAB_STEP, tabH: TAB_H }
+  }
+
+  // 열의 왼쪽 x — dir 'left' 면 바깥 열(col 1)이 더 왼쪽, 'right' 면 바깥 열이 더 오른쪽
+  function tabColumnX(stripX, col, dir) {
+    if (dir === 'right') return stripX + col * (TAB_W + TAB_GAP)
+    return stripX + TAB_STRIP_W - TAB_W - col * (TAB_W + TAB_GAP)
+  }
+
+  function tabRectAt(dock, idx) {
+    var t = TABS[idx]
+    if (dock.compact) {
+      // 한 열 압축 — 차례대로 위에서 아래로
+      return { x: dock.x, y: dock.y + idx * dock.step, w: TAB_W, h: dock.tabH }
+    }
+    var col = Number(t.col) || 0
+    var row = Number(t.row) || 0
+    return { x: tabColumnX(dock.x, col, dock.dir), y: dock.y + row * dock.step, w: TAB_W, h: dock.tabH }
+  }
+
+  function drawSideTab(g, font, x, y, tab, sel, hov, dir, tabH) {
+    var th = tabH || TAB_H
+    var compact = th < 40
     var dx = x
     var dy = y
     var dw = TAB_W
-    var dh = TAB_H
+    var dh = th
     var reg = sel ? W.tab_on : W.tab_off
     var lit = (hov && !sel)
     if (lit) {
       // 호버 — 60x48 판을 1:1 로 찍어 왼쪽으로 4px 튀어나온다 (늘리지 않으므로 선명하다)
       reg = W.tab_hover
       dw = W.tab_hover[2]
-      dh = TAB_H + 2
+      dh = th + 2
       dy = y - 1
       if (dir !== 'right') dx = x - (dw - TAB_W)
       // 바깥으로 번지는 옅은 골드빛
@@ -1265,43 +1315,61 @@
     }
     var ok = txSprite(g, 'widgets', reg, dx, dy, dw, dh)
     if (!ok) {
-      fillRect(g, x, y, TAB_W, TAB_H, sel ? TH.brassMd : (lit ? TH.woodHi : TH.wood))
-      boxBorder(g, x, y, TAB_W, TAB_H, TH.ink)
-      boxBorder(g, x + 1, y + 1, TAB_W - 2, TAB_H - 2, sel ? TH.brassHi : TH.brassDk)
-      drawSlotWell(g, x + 16, y + 4, 24, 24, 'normal')
+      fillRect(g, x, y, TAB_W, th, sel ? TH.brassMd : (lit ? TH.woodHi : TH.wood))
+      boxBorder(g, x, y, TAB_W, th, TH.ink)
+      boxBorder(g, x + 1, y + 1, TAB_W - 2, th - 2, sel ? TH.brassHi : TH.brassDk)
+      var wellH = Math.min(24, Math.max(12, th - 8))
+      drawSlotWell(g, x + 16, y + Math.max(1, Math.round((th - wellH) / 2)), 24, wellH, 'normal')
     }
     if (lit) boxBorder(g, dx, dy, dw, dh, TH.brassHi)
     // 아이콘 (탭 텍스처의 홈 24x24 안 16x16)
-    txIcon(g, tab.glyph, lit ? dx + 24 : x + 20, lit ? dy + 8 : y + 7, 16)
+    var baseY = lit ? dy : y
+    var iconY
+    var labelY
+    if (compact) {
+      // 압축 탭 — 아이콘 16 + 이름 9 가 탭 높이 안에 들어가게 위아래만 줄인다
+      iconY = baseY + Math.max(1, Math.floor((th - 25) / 2))
+      labelY = y + th - 10 + (lit ? 1 : 0)
+    } else {
+      iconY = baseY + (lit ? 8 : 7)
+      labelY = baseY + (lit ? 31 : 30)
+    }
+    txIcon(g, tab.glyph, lit ? dx + 24 : x + 20, iconY, 16)
     // 이름 — 홈 아래, 탭 폭 안에서 축약해 겹치지 않게
     drawCenterStr(g, font, fitText(font, tab.label, TAB_W - 8),
       lit ? dx + Math.round(dw / 2) : x + Math.round(TAB_W / 2),
-      lit ? dy + 31 : y + 30, sel ? TH.ink : (lit ? TH.inkGold : TH.creamDim), false)
+      labelY, sel ? TH.ink : (lit ? TH.inkGold : TH.creamDim), false)
     // 선택된 탭 — 왼쪽에 골드 띠
     if (sel) {
-      fillRect(g, x + 1, y + 10, 2, TAB_H - 20, TH.brassHi)
-      fillRect(g, x, y + 10, 1, TAB_H - 20, TH.brassDeep)
+      var barY = compact ? 5 : 10
+      var barH = compact ? Math.max(4, th - 10) : TAB_H - 20
+      fillRect(g, x + 1, y + barY, 2, barH, TH.brassHi)
+      fillRect(g, x, y + barY, 1, barH, TH.brassDeep)
     }
   }
 
-  function drawTabStrip(g, font, x, y, activeId, mx, my, areas, dir) {
+  function drawTabStrip(g, font, dock, activeId, mx, my, areas) {
     var i
     var hovIdx = -1
+    var rects = []
     // 먼저 호버 아닌 탭을 그리고, 호버된 탭은 맨 나중에 — 커진 판이 옆 탭 위에 온다
     for (i = 0; i < TABS.length; i++) {
-      var ty = y + i * TAB_STEP
+      var r = tabRectAt(dock, i)
+      rects.push(r)
       var sel = (TABS[i].id === activeId)
-      var hov = !sel && hit(mx, my, x, ty, TAB_W, TAB_H)
+      var hov = !sel && hit(mx, my, r.x, r.y, r.w, r.h)
       if (hov) { hovIdx = i; continue }
-      drawSideTab(g, font, x, ty, TABS[i], sel, false, dir)
+      drawSideTab(g, font, r.x, r.y, TABS[i], sel, false, dock.dir, dock.tabH)
     }
     if (hovIdx >= 0) {
-      drawSideTab(g, font, x, y + hovIdx * TAB_STEP, TABS[hovIdx], false, true, dir)
+      var hr = rects[hovIdx]
+      drawSideTab(g, font, hr.x, hr.y, TABS[hovIdx], false, true, dock.dir, dock.tabH)
     }
     if (areas) {
       for (i = 0; i < TABS.length; i++) {
         if (TABS[i].id === activeId) continue
-        areas.push({ x: x, y: y + i * TAB_STEP, w: TAB_W, h: TAB_H, fn: makeTabClick(TABS[i].id) })
+        var ar = rects[i]
+        areas.push({ x: ar.x, y: ar.y, w: ar.w, h: ar.h, fn: makeTabClick(TABS[i].id) })
       }
     }
   }
@@ -1352,6 +1420,19 @@
       return true
     } catch (e) {}
     return runCommand('상점')
+  }
+
+  // 새 탭 3개 — 상점 탭과 같은 runCommand 경로로 서버 명령을 실행한다
+  function openAttendanceTab() {
+    return runCommand('출석')
+  }
+
+  function openRankingTab() {
+    return runCommand('랭킹')
+  }
+
+  function openTradeTab() {
+    return runCommand('경매')
   }
 
   function pressKeyByName(parts) {
@@ -1441,6 +1522,9 @@
     if (id === 'shop') { armReturnToChar(); return openShopTab() }
     if (id === 'map') { armReturnToChar(); return openMapTab() }
     if (id === 'party') { armReturnToChar(); return openPartyTab() }
+    if (id === 'attendance') { armReturnToChar(); return openAttendanceTab() }
+    if (id === 'ranking') { armReturnToChar(); return openRankingTab() }
+    if (id === 'trade') { armReturnToChar(); return openTradeTab() }
     return false
   }
 
@@ -1644,14 +1728,6 @@
     drawBar(g, bx, f.y + hy + 25, f.x + f.w - 10 - bx, 7, pct, 'gold')
   }
 
-  function invDockX(f, geo) {
-    var x = f.x - TAB_W
-    if (x >= 2) return { x: x, right: false }
-    var x2 = f.x + f.w
-    if (x2 + TAB_W <= geo.sw - 2) return { x: x2, right: true }
-    return { x: Math.max(2, geo.sw - TAB_W - 2), right: true }
-  }
-
   // 탭 세로 위치 — 그리기와 클릭이 같은 값을 쓴다.
   //   프레임 높이와 탭 줄 높이가 같으므로 탭 줄 위 끝 = 프레임 위 끝.
   //   화면이 탭 줄보다 짧으면(높이 240 미만) 위 여백 2px 에 붙이고
@@ -1660,6 +1736,39 @@
     var dy = f.y
     if (geo.sh > 0 && dy + TAB_STRIP_H > geo.sh - 2) dy = Math.max(2, geo.sh - 2 - TAB_STRIP_H)
     return dy
+  }
+
+  // 인벤토리 사이드 독 — 2열(폭 116)을 먼저 왼쪽에, 안 되면 오른쪽에 붙인다.
+  //   양옆 모두 자리가 없을 만큼 좁은 화면에서는 한 열로 압축(간격·높이 축소)해서라도
+  //   탭 8개가 화면 안에 들어오게 한다.
+  function invDock(f, geo) {
+    var sw = geo.sw
+    var sh = geo.sh
+    var dy = invDockY(f, geo)
+    var x = f.x - TAB_STRIP_W
+    if (x >= 2) return sideDock(x, dy, 'left')
+    var x2 = f.x + f.w
+    if (!(sw > 0) || x2 + TAB_STRIP_W <= sw - 2) return sideDock(x2, dy, 'right')
+    // 좁은 화면 — 한 열로 압축
+    if (!(sh > 0)) sh = 270
+    var step = Math.floor((sh - 4) / TABS.length)
+    if (step > TAB_STEP) step = TAB_STEP
+    if (step < 24) step = 24
+    var tabH = Math.min(TAB_H, step - 2)
+    var stripH = (TABS.length - 1) * step + tabH
+    var cy = f.y
+    if (cy + stripH > sh - 2) cy = Math.max(2, sh - 2 - stripH)
+    var leftRoom = f.x - 2
+    var rightRoom = sw - 2 - (f.x + f.w)
+    var putRight = (leftRoom < TAB_W && rightRoom > leftRoom)
+    if (putRight) {
+      var rx = f.x + f.w
+      if (rx + TAB_W > sw - 2) rx = Math.max(2, sw - TAB_W - 2)
+      return { x: rx, y: cy, dir: 'right', compact: true, step: step, tabH: tabH }
+    }
+    var lx = f.x - TAB_W
+    if (lx < 2) lx = 2
+    return { x: lx, y: cy, dir: 'left', compact: true, step: step, tabH: tabH }
   }
 
   function drawInventoryOverlay(g, scr, mx, my, areas) {
@@ -1675,16 +1784,15 @@
 
     // 밝은 양피지 패널이라 바닐라 라벨('제작'/'인벤토리')은 그대로 읽힌다.
 
-    var dock = invDockX(f, geo)
-    var dy = invDockY(f, geo)
-    drawTabStrip(g, font, dock.x, dy, 'character', mx, my, areas, dock.right ? 'right' : 'left')
+    var dock = invDock(f, geo)
+    drawTabStrip(g, font, dock, 'character', mx, my, areas)
 
     // 보유 금액 — 제작칸 아래 명판 (툴팁보다 먼저 그려 툴팁이 위에 온다)
     drawInventoryMoney(g, font, geo)
 
     var jl = null
     if (!isCuriosScreen(scr)) {
-      jl = jewelLayout(f, geo, dock.right)
+      jl = jewelLayout(f, geo, dock.dir === 'right')
       var jAreas = []
       drawJewelPanel(g, font, jl, mx, my, jAreas)
       if (areas) {
@@ -1732,18 +1840,16 @@
     var geo = invGeom(scr)
     var f = invFrameGeom(geo)
     var out = []
-    var dock = invDockX(f, geo)
-    var dy = invDockY(f, geo)
+    var dock = invDock(f, geo)
     for (var i = 0; i < TABS.length; i++) {
       var t = TABS[i]
       if (t.id === 'character') continue
-      (function (id, tx, ty) {
-        out.push({ x: tx, y: ty, w: TAB_W, h: TAB_H, fn: function () { tapTab(id) } })
-      })(t.id, dock.x, dy + i * TAB_STEP)
+      var tr = tabRectAt(dock, i)
+      out.push({ x: tr.x, y: tr.y, w: tr.w, h: tr.h, fn: makeTabClick(t.id) })
     }
     out.push({ x: f.x + Math.round(f.w / 2), y: f.y, w: Math.round(f.w / 2), h: f.topPad, fn: profileClick })
     if (!isCuriosScreen(scr)) {
-      var jl = jewelLayout(f, geo, dock.right)
+      var jl = jewelLayout(f, geo, dock.dir === 'right')
       if (jl.visible) {
         // 판 바탕(제목 띠·빈 곳)을 누르면 Curios 화면 — 칸 클릭보다 먼저 넣어 뒤에서 검사된다
         out.push({ x: jl.x, y: jl.y, w: jl.w, h: jl.h, fn: curioOpenClick })
@@ -1822,7 +1928,7 @@
   var LZ = { k: 1, ox: 0, oy: 0, w: 0, h: 0 }
 
   function lifeLayout(sw, sh) {
-    var totalW = TAB_W + BOOK_W
+    var totalW = TAB_STRIP_W + BOOK_W
     var k = 1
     var availW = sw - 6
     var availH = sh - 4
@@ -1835,7 +1941,7 @@
     LZ.k = k
     LZ.w = totalW * k
     LZ.h = BOOK_H * k
-    LZ.ox = Math.round((sw - LZ.w) / 2 + TAB_W * k)
+    LZ.ox = Math.round((sw - LZ.w) / 2 + TAB_STRIP_W * k)
     LZ.oy = Math.round((sh - LZ.h) / 2)
     // 금액 판이 수첩·닫기 단추를 덮지 않도록 아래 자리를 비워 둔다
     var band = (MONEY_H + 4) * k
@@ -2341,8 +2447,8 @@
         if (mRight > scrRight - 2) mRight = scrRight - 2
         drawMoneyPlate(g, font, mRight, mY)
 
-        // 사이드 독 — 수첩 왼쪽에 0px 접합
-        drawTabStrip(g, font, px - TAB_W, py + 8, 'life', vmx, vmy, clickAreas, 'left')
+        // 사이드 독 — 수첩 왼쪽에 0px 접합 (2열 전체 폭 116)
+        drawTabStrip(g, font, sideDock(px - TAB_STRIP_W, py + 8, 'left'), 'life', vmx, vmy, clickAreas)
 
         try { g.pose().popPose() } catch (ePop) {}
       },
@@ -2571,5 +2677,5 @@
     sharedAt = Date.now()
   }))
 
-  console.info(logTag + '생활 수첩 클라이언트(v14 · 50단계·승급 심사·절제 패시브) 준비 완료 (탭 ' + TABS.length + '개)')
+  console.info(logTag + '생활 수첩 클라이언트(v16 · 8탭 2열 · 출석·랭킹·거래소) 준비 완료 (탭 ' + TABS.length + '개)')
 })()

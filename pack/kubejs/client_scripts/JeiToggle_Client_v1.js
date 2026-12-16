@@ -1,5 +1,5 @@
 // kubejs/client_scripts/JeiToggle_Client_v1.js
-// JEI 기본 숨김 + [검색]/[검색 닫기] 버튼 — Life_Client_v15.js 와 독립된 스크립트
+// JEI 기본 숨김 + [검색]/[검색 닫기] 버튼 — Life_Client_v16.js 와 독립된 스크립트
 //
 //  · JEI 의 오버레이 켜짐/꺼짐 값(mezz.jei.common.Internal#getClientToggleState)은
 //    파일에 남지 않고 게임을 켤 때마다 '켜짐'으로 시작한다.
