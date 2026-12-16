@@ -60,13 +60,16 @@
     CLAIM: 'claim',
     CLAIM_ALL: 'claimall',
     DELETE: 'delete',
-    SEND: 'send'
+    SEND: 'send',
+    ADMIN_OPEN: 'adminopen',   // (OP) 관리 발송 화면 열기
+    ADMIN_SEND: 'adminsend'    // (OP) 서버 전체 선물 발송
   }
 
   // 탭 이름
   var TAB = {
     INBOX: 'inbox',
-    WRITE: 'write'
+    WRITE: 'write',
+    ADMIN: 'admin'             // (OP 전용) 관리 발송
   }
 
   // ══════════════════════════════════════════════════════════════

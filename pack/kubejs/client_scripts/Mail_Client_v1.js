@@ -430,6 +430,22 @@
       bodyText: '',
       moneyText: '0',
       sentOk: false,
+      // (OP) 관리 발송 탭
+      isOp: false,
+      adminCount: 0,
+      adminOnline: 0,
+      adminList: [],
+      adminScroll: 0,
+      adminAttach: [],
+      adminFromText: '서버',
+      adminTitleText: '',
+      adminBodyText: '',
+      adminMoneyText: '0',
+      adminOk: false,
+      boxAdminFrom: null,
+      boxAdminTitle: null,
+      boxAdminBody: null,
+      boxAdminMoney: null,
       picker: false,
       pickScroll: 0,
       delArmId: '',
@@ -497,6 +513,19 @@
     return out
   }
 
+  // 관리 발송 대상 목록 — '이름|온라인(1/0)' 줄
+  function decodeTargets(text) {
+    var out = []
+    var lines = Mail.splitLines(text)
+    var i
+    for (i = 0; i < lines.length; i++) {
+      var f = Mail.unpackRec(lines[i])
+      if (f.length < 1) continue
+      out.push({ name: String(f[0]), online: String(f.length > 1 ? f[1] : '0') === '1' })
+    }
+    return out
+  }
+
   function decodeInv(text) {
     var out = []
     var lines = Mail.splitLines(text)
@@ -550,6 +579,11 @@
     var sentOk = false
     try { sentOk = !!d.getBoolean('sentOk') } catch (e) { sentOk = dataNum(d, 'sentOk', 0) > 0 }
     st.sentOk = sentOk
+    st.isOp = dataNum(d, 'isOp', 0) > 0
+    st.adminCount = Math.floor(dataNum(d, 'adminCount', 0))
+    st.adminOnline = Math.floor(dataNum(d, 'adminOnline', 0))
+    st.adminList = decodeTargets(dataStr(d, 'adminList'))
+    st.adminOk = dataNum(d, 'adminOk', 0) > 0
     // 고른 편지 유지
     var found = null
     var i
@@ -558,18 +592,27 @@
     }
     if (!found && st.mails.length > 0) found = st.mails[0]
     st.selId = found ? found.id : ''
-    // 첨부로 고른 칸이 사라졌으면 정리
+    // 첨부로 고른 칸이 사라졌으면 정리 (쓰기 · 관리 발송 둘 다)
+    st.attach = keepSlotsInInv(st.attach, st.inv)
+    st.adminAttach = keepSlotsInInv(st.adminAttach, st.inv)
+    if (!st.isOp) st.adminAttach = []
+    if (st.listScroll > Math.max(0, st.mails.length - 1)) st.listScroll = Math.max(0, st.mails.length - 1)
+  }
+
+  function keepSlotsInInv(list, inv) {
     var keep = []
-    for (i = 0; i < st.attach.length; i++) {
-      var slot = st.attach[i]
+    var i
+    var k
+    if (!list) return keep
+    for (i = 0; i < list.length; i++) {
+      var slot = list[i]
       var okSlot = false
-      for (var k = 0; k < st.inv.length; k++) {
-        if (st.inv[k].slot === slot) { okSlot = true; break }
+      for (k = 0; k < inv.length; k++) {
+        if (inv[k].slot === slot) { okSlot = true; break }
       }
       if (okSlot) keep.push(slot)
     }
-    st.attach = keep
-    if (st.listScroll > Math.max(0, st.mails.length - 1)) st.listScroll = Math.max(0, st.mails.length - 1)
+    return keep
   }
 
   function selMail(st) {
@@ -580,19 +623,34 @@
     return null
   }
 
-  function attachRecords(st) {
+  function attachRecordsFor(st, slots) {
     var out = []
     var i
     var k
-    for (i = 0; i < st.attach.length; i++) {
+    if (!slots) return out
+    for (i = 0; i < slots.length; i++) {
       for (k = 0; k < st.inv.length; k++) {
-        if (st.inv[k].slot === st.attach[i]) {
+        if (st.inv[k].slot === slots[i]) {
           out.push(st.inv[k])
           break
         }
       }
     }
     return out
+  }
+
+  function attachRecords(st) {
+    return attachRecordsFor(st, st.attach)
+  }
+
+  // 지금 탭의 첨부 고른 칸 목록 (쓰기 탭 · 관리 발송 탭)
+  function attachList(st) {
+    if (st.tab === TAB.ADMIN) {
+      if (!st.adminAttach) st.adminAttach = []
+      return st.adminAttach
+    }
+    if (!st.attach) st.attach = []
+    return st.attach
   }
 
   // ══════════════════════════════════════════════════════════════
@@ -641,7 +699,9 @@
     var ax = x + pad
     var bx = ax + colA + 8
     var cx = bx + colB + 8
-    var peopleTop = bodyY + 34
+    // '아는 사람' 머리글 상자 — 첫 번째 사람 줄이 이 아래에서 시작해야 겹치지 않는다
+    var peopleHead = { x: ax + 8, y: bodyY + 42, w: colA - 16, h: 10 }
+    var peopleTop = bodyY + 56
     var peopleRowH = 18
     var peopleRows = Math.max(2, Math.floor((bodyY + bodyH - 6 - peopleTop) / peopleRowH))
     var slot2 = 22
@@ -650,6 +710,19 @@
     var gridY = bodyY + 16
     var pickY = gridY + slot2 * 2 + 12
     var moneyBoxY = pickY + 30
+
+    // 관리 발송 탭 (OP) — 쓰기와 같은 3열 뼈대(대상 / 편지지 / 선물·금액)를 쓴다
+    var aChipW = Math.floor((colB - 20 - 4) / 2)
+    var aFromBox = { x: bx + 10, y: bodyY + 16, w: colB - 20, h: 12 }
+    var aFromServer = { x: bx + 10, y: bodyY + 33, w: aChipW, h: 12 }
+    var aFromAdmin = { x: bx + 10 + aChipW + 4, y: bodyY + 33, w: colB - 20 - aChipW - 4, h: 12 }
+    var aTitleBox = { x: bx + 10, y: bodyY + 61, w: colB - 20, h: 12 }
+    var aBodyBox = { x: bx + 10, y: bodyY + 87, w: colB - 20, h: 12 }
+    var aPrevY = bodyY + 113
+    var aPreview = { x: bx + 10, y: aPrevY, w: colB - 20, h: Math.max(16, bodyH - (aPrevY - bodyY) - 8) }
+    var aListTop = bodyY + 62
+    var aListRowH = 16
+    var aListRows = Math.max(2, Math.floor((bodyY + bodyH - 6 - aListTop) / aListRowH))
 
     var pickW = Math.min(W - 64, 320)
     var pickH = Math.min(bodyH - 16, 216)
@@ -666,7 +739,8 @@
       close: { x: x + W - 26, y: y + 5, w: 16, h: 16 },
       tabs: [
         { id: TAB.INBOX, x: x + pad, y: tabsY, w: tabW, h: tabH },
-        { id: TAB.WRITE, x: x + pad + tabW + 4, y: tabsY, w: tabW, h: tabH }
+        { id: TAB.WRITE, x: x + pad + tabW + 4, y: tabsY, w: tabW, h: tabH },
+        { id: TAB.ADMIN, x: x + pad + (tabW + 4) * 2, y: tabsY, w: tabW, h: tabH }
       ],
       tabChip: { x: x + W - pad - Math.min(148, Math.round(innerW * 0.28)), y: tabsY + 3, w: Math.min(148, Math.round(innerW * 0.28)), h: 16 },
       bodyY: bodyY, bodyH: bodyH,
@@ -699,8 +773,26 @@
       ax: ax, bx: bx, cx: cx, colA: colA, colB: colB, colC: colC,
       wRecipPanel: { x: ax, y: bodyY, w: colA, h: bodyH },
       wToBox: { x: ax + 6, y: bodyY + 18, w: colA - 12, h: 14 },
+      wPeopleHead: peopleHead,
       wPeopleTop: peopleTop, wPeopleRowH: peopleRowH, wPeopleRows: peopleRows,
       wPeople: { x: ax + 4, y: peopleTop, w: colA - 8, h: peopleRows * peopleRowH },
+      // 관리 발송 탭 (OP 전용)
+      aFromLabelY: bodyY + 5,
+      aFromBox: aFromBox,
+      aFromServer: aFromServer,
+      aFromAdmin: aFromAdmin,
+      aTitleLabelY: bodyY + 49,
+      aTitleBox: aTitleBox,
+      aBodyLabelY: bodyY + 76,
+      aBodyBox: aBodyBox,
+      aPrevLabelY: bodyY + 102,
+      aPreview: aPreview,
+      aListTop: aListTop, aListRowH: aListRowH, aListRows: aListRows,
+      aListLabelY: bodyY + 47,
+      aList: { x: ax + 4, y: aListTop, w: colA - 8, h: aListRows * aListRowH },
+      aNote1Y: moneyBoxY + 19,
+      aNote2Y: moneyBoxY + 29,
+      aSend: { x: cx + 6, y: bodyY + bodyH - 22, w: colC - 12, h: 20 },
       wLetter: { x: bx, y: bodyY, w: colB, h: bodyH },
       wTitleBox: { x: bx + 10, y: bodyY + 22, w: colB - 20, h: 14 },
       wBodyBox: { x: bx + 10, y: bodyY + 52, w: colB - 20, h: 14 },
@@ -797,6 +889,17 @@
     drawCenter(g, font, fitText(font, label, r.w - 8), r.x + r.w / 2, r.y + Math.round((r.h - 8) / 2), col, true)
   }
 
+  // 작은 표찰 (보낸 사람 빠른 선택 등)
+  function drawChip(g, font, r, label, on, hovered) {
+    var drew = blitNine(g, 'chip', r.x, r.y, r.w, r.h, NINE.chip, 6)
+    if (!drew) {
+      fillRect(g, r.x, r.y, r.w, r.h, on ? (0xB33A2A14 | 0) : (0xB3150E07 | 0))
+      box(g, r.x, r.y, r.w, r.h, on ? C.gold : C.goldLo)
+    }
+    if (hovered) fillRect(g, r.x + 1, r.y + 1, r.w - 2, 1, (0x40FFF2C8 | 0))
+    drawCenter(g, font, fitText(font, label, r.w - 6), r.x + r.w / 2, r.y + Math.round((r.h - 8) / 2), on ? C.goldHi : C.gray, on)
+  }
+
   // ══════════════════════════════════════════════════════════════
   // 8. 화면
   // ══════════════════════════════════════════════════════════════
@@ -829,7 +932,6 @@
 
     function syncBoxes(st2, screen) {
       var boxes = [st2.boxTo, st2.boxTitle, st2.boxBody, st2.boxMoney]
-      var names = ['to', 'title', 'body', 'money']
       var i
       for (i = 0; i < boxes.length; i++) {
         var b = boxes[i]
@@ -840,25 +942,36 @@
           try { if (screen && screen.getFocused && screen.getFocused() === b) screen.setFocused(null) } catch (e2) {}
         }
       }
+      var aboxes = [st2.boxAdminFrom, st2.boxAdminTitle, st2.boxAdminBody, st2.boxAdminMoney]
+      var showAdmin = (st2.tab === TAB.ADMIN) && !st2.picker && !!st2.isOp
+      for (i = 0; i < aboxes.length; i++) {
+        var ab = aboxes[i]
+        if (!ab) continue
+        try { ab.setVisible(showAdmin) } catch (e3) {}
+        if (!showAdmin) {
+          try { if (screen && screen.getFocused && screen.getFocused() === ab) screen.setFocused(null) } catch (e4) {}
+        }
+      }
     }
 
     function pickSelection(st2, slot) {
+      var list = attachList(st2)
       var i
-      for (i = 0; i < st2.attach.length; i++) {
-        if (st2.attach[i] === slot) {
-          st2.attach.splice(i, 1)
+      for (i = 0; i < list.length; i++) {
+        if (list[i] === slot) {
+          list.splice(i, 1)
           playSfxSet('detach')
           return
         }
       }
-      if (st2.attach.length >= CFG.MAX_ATTACH) {
+      if (list.length >= CFG.MAX_ATTACH) {
         st2.msg = '첨부는 ' + CFG.MAX_ATTACH + '칸까지입니다.'
         st2.msgAt = nowMs()
         st2.msgErr = true
         playSfxSet('error')
         return
       }
-      st2.attach.push(slot)
+      list.push(slot)
       playSfxSet('attach')
     }
 
@@ -913,6 +1026,52 @@
       })
     }
 
+    function doAdminSend(st2) {
+      if (!st2.isOp) {
+        st2.msg = '관리자(OP) 전용입니다.'
+        st2.msgAt = nowMs()
+        st2.msgErr = true
+        playSfxSet('error')
+        return
+      }
+      var from = Mail.trimStr(st2.boxAdminFrom ? String(st2.boxAdminFrom.getValue() || '') : st2.adminFromText)
+      if (!from) from = '서버'
+      var title = Mail.trimStr(st2.boxAdminTitle ? String(st2.boxAdminTitle.getValue() || '') : st2.adminTitleText)
+      var body = String(st2.boxAdminBody ? String(st2.boxAdminBody.getValue() || '') : st2.adminBodyText)
+      var rawMoney = String(st2.boxAdminMoney ? String(st2.boxAdminMoney.getValue() || '') : st2.adminMoneyText)
+      var money = Mail.parseMoney(rawMoney)
+      if (!title) {
+        st2.msg = '제목을 적어 주세요.'
+        st2.msgAt = nowMs()
+        st2.msgErr = true
+        playSfxSet('error')
+        return
+      }
+      if (money < 0) {
+        st2.msg = '동봉 금액은 숫자로 적어 주세요.'
+        st2.msgAt = nowMs()
+        st2.msgErr = true
+        playSfxSet('error')
+        return
+      }
+      var slots = []
+      var i
+      var list = attachList(st2)
+      for (i = 0; i < list.length; i++) slots.push(list[i])
+      st2.msg = '전체 발송 중…'
+      st2.msgAt = nowMs()
+      st2.msgErr = false
+      playSfxSet('send')
+      sendAct({
+        act: ACT.ADMIN_SEND,
+        from: from,
+        title: title,
+        body: body,
+        money: money,
+        slots: slots.join(',')
+      })
+    }
+
     function openPicker(st2, on) {
       st2.picker = !!on
       if (on) playSfxSet('click')
@@ -956,6 +1115,39 @@
         try { this.addRenderableWidget(boxMoney) } catch (e20) {}
         st2.boxMoney = boxMoney
 
+        // (OP) 관리 발송 탭 입력칸
+        var boxAdminFrom = new McEditBox(this.font, L.aFromBox.x, L.aFromBox.y, L.aFromBox.w, L.aFromBox.h, Text.of('보낸 사람'))
+        try { boxAdminFrom.setMaxLength(CFG.NAME_MAX) } catch (e21) {}
+        try { boxAdminFrom.setValue(String(st2.adminFromText || '서버')) } catch (e22) {}
+        try { boxAdminFrom.setBordered(false) } catch (e23) {}
+        try { boxAdminFrom.setTextColor((0xFF2A1D10 | 0)) } catch (e24) {}
+        try { this.addRenderableWidget(boxAdminFrom) } catch (e25) {}
+        st2.boxAdminFrom = boxAdminFrom
+
+        var boxAdminTitle = new McEditBox(this.font, L.aTitleBox.x, L.aTitleBox.y, L.aTitleBox.w, L.aTitleBox.h, Text.of('제목'))
+        try { boxAdminTitle.setMaxLength(CFG.MAX_TITLE) } catch (e26) {}
+        try { boxAdminTitle.setValue(String(st2.adminTitleText || '')) } catch (e27) {}
+        try { boxAdminTitle.setBordered(false) } catch (e28) {}
+        try { boxAdminTitle.setTextColor((0xFF2A1D10 | 0)) } catch (e29) {}
+        try { this.addRenderableWidget(boxAdminTitle) } catch (e30) {}
+        st2.boxAdminTitle = boxAdminTitle
+
+        var boxAdminBody = new McEditBox(this.font, L.aBodyBox.x, L.aBodyBox.y, L.aBodyBox.w, L.aBodyBox.h, Text.of('내용'))
+        try { boxAdminBody.setMaxLength(CFG.MAX_BODY) } catch (e31) {}
+        try { boxAdminBody.setValue(String(st2.adminBodyText || '')) } catch (e32) {}
+        try { boxAdminBody.setBordered(false) } catch (e33) {}
+        try { boxAdminBody.setTextColor((0xFF2A1D10 | 0)) } catch (e34) {}
+        try { this.addRenderableWidget(boxAdminBody) } catch (e35) {}
+        st2.boxAdminBody = boxAdminBody
+
+        var boxAdminMoney = new McEditBox(this.font, L.wMoneyBox.x, L.wMoneyBox.y, L.wMoneyBox.w, L.wMoneyBox.h, Text.of('동봉 금액'))
+        try { boxAdminMoney.setMaxLength(12) } catch (e36) {}
+        try { boxAdminMoney.setValue(String(st2.adminMoneyText || '0')) } catch (e37) {}
+        try { boxAdminMoney.setBordered(false) } catch (e38) {}
+        try { boxAdminMoney.setTextColor((0xFF2A1D10 | 0)) } catch (e39) {}
+        try { this.addRenderableWidget(boxAdminMoney) } catch (e40) {}
+        st2.boxAdminMoney = boxAdminMoney
+
         syncBoxes(st2, this)
       },
 
@@ -980,9 +1172,10 @@
         if (button !== 0) return this.super$mouseClicked(mx, my, button)
         // 입력칸을 누르면 화면 기본 처리가 맡는다
         var boxes = [st2.boxTo, st2.boxTitle, st2.boxBody, st2.boxMoney]
+        if (st2.tab === TAB.ADMIN) boxes = [st2.boxAdminFrom, st2.boxAdminTitle, st2.boxAdminBody, st2.boxAdminMoney]
         var b = null
         var i
-        if (st2.tab === TAB.WRITE) {
+        if (st2.tab === TAB.WRITE || (st2.tab === TAB.ADMIN && st2.isOp)) {
           for (i = 0; i < boxes.length; i++) {
             b = boxes[i]
             if (!b) continue
@@ -1041,6 +1234,16 @@
               return true
             }
             if (a.kind === 'send') { doSend(st2); return true }
+            if (a.kind === 'adminsend') { doAdminSend(st2); return true }
+            if (a.kind === 'adminfrom') {
+              var fromLabel = (a.label === 'admin') ? '관리자' : '서버'
+              if (st2.boxAdminFrom) {
+                try { st2.boxAdminFrom.setValue(fromLabel) } catch (eAF) {}
+              }
+              st2.adminFromText = fromLabel
+              playSfxSet('click')
+              return true
+            }
             if (a.kind === 'pickopen') { openPicker(st2, true); return true }
             if (a.kind === 'pickclose') { openPicker(st2, false); return true }
             if (a.kind === 'wslot') { pickSelection(st2, a.slot); return true }
@@ -1097,6 +1300,13 @@
             return true
           }
         }
+        if (st2.tab === TAB.ADMIN) {
+          if (hit(mx, my, L.aList.x, L.aList.y, L.aList.w, L.aList.h)) {
+            var maxA = Math.max(0, st2.adminList.length - L.aListRows)
+            st2.adminScroll = clampInt(st2.adminScroll - (sy < 0 ? 1 : -1), 0, maxA)
+            return true
+          }
+        }
         return false
       },
 
@@ -1110,7 +1320,14 @@
           return true
         }
         if (keyCode === 258) {
-          switchTab(st2, st2.tab === TAB.INBOX ? TAB.WRITE : TAB.INBOX)
+          if (st2.isOp) {
+            var nextTab = TAB.INBOX
+            if (st2.tab === TAB.INBOX) nextTab = TAB.WRITE
+            else if (st2.tab === TAB.WRITE) nextTab = TAB.ADMIN
+            switchTab(st2, nextTab)
+          } else {
+            switchTab(st2, st2.tab === TAB.INBOX ? TAB.WRITE : TAB.INBOX)
+          }
           return true
         }
         return this.super$keyPressed(keyCode, scanCode, modifiers)
@@ -1120,6 +1337,7 @@
     }, Text.of('우편함'))
 
     try { scr.__mailState = st } catch (eS) {}
+    try { scr.__mailSync = function () { syncBoxes(st, scr) } } catch (eS2) {}
     return scr
   }
 
@@ -1166,6 +1384,8 @@
     var i
     for (i = 0; i < L.tabs.length; i++) {
       var t = L.tabs[i]
+      // 관리 발송 탭은 OP에게만 보인다
+      if (t.id === TAB.ADMIN && !st.isOp) continue
       var on = (st.tab === t.id)
       var hov = hit(mx, my, t.x, t.y, t.w, t.h)
       var nm = on ? 'tabOn' : 'tabOff'
@@ -1174,8 +1394,10 @@
         bevel(g, t.x, t.y, t.w, t.h, on ? (0xFF4A3419 | 0) : (0xFF2A1D10 | 0), (0xFF150E07 | 0), on ? C.gold : C.goldLo)
       }
       if (hov && !on) fillRect(g, t.x + 1, t.y + 1, t.w - 2, 1, (0x40FFF2C8 | 0))
-      var label = (t.id === TAB.INBOX) ? '받은 우편함' : '우편 쓰기'
-      drawCenter(g, font, label, t.x + t.w / 2, t.y + Math.round((t.h - 8) / 2), on ? C.goldHi : C.gray, on)
+      var label = '우편 쓰기'
+      if (t.id === TAB.INBOX) label = '받은 우편함'
+      else if (t.id === TAB.ADMIN) label = '관리 발송'
+      drawCenter(g, font, fitText(font, label, t.w - 8), t.x + t.w / 2, t.y + Math.round((t.h - 8) / 2), on ? C.goldHi : C.gray, on)
       clicks.push({ x: t.x, y: t.y, w: t.w, h: t.h, kind: 'tab', tab: t.id })
     }
 
@@ -1191,7 +1413,9 @@
     if (st.unread > 0) drawWaxDot(g, L.tabChip.x + 3, L.tabChip.y + Math.round(L.tabChip.h / 2) - 4, 8)
 
     if (st.tab === TAB.INBOX) drawInbox(g, font, L, st, mx, my, clicks)
-    else drawWrite(g, font, L, st, mx, my, clicks)
+    else if (st.tab === TAB.WRITE) drawWrite(g, font, L, st, mx, my, clicks)
+    else if (st.tab === TAB.ADMIN && st.isOp) drawAdmin(g, font, L, st, mx, my, clicks)
+    else drawInbox(g, font, L, st, mx, my, clicks)
 
     // 아래줄
     if (st.tab === TAB.INBOX) {
@@ -1206,7 +1430,9 @@
       var col = st.msgErr ? C.redHi : C.greenHi
       drawStr(g, font, fitText(font, msg, L.msgArea.w), L.msgArea.x, L.msgArea.y, col, true)
     } else {
-      drawStr(g, font, 'TAB 탭 전환 · ESC 닫기', L.msgArea.x, L.msgArea.y, C.inkFaint, false)
+      var hint = 'TAB 탭 전환 · ESC 닫기'
+      if (st.tab === TAB.ADMIN && st.isOp) hint = '전체 대상 ' + st.adminCount + '명 · OP 전용'
+      drawStr(g, font, fitText(font, hint, L.msgArea.w), L.msgArea.x, L.msgArea.y, C.inkFaint, false)
     }
 
     // 보유 금액
@@ -1226,6 +1452,11 @@
       drawWidgetAt(g, st.boxTitle, mx, my, pt, 0)
       drawWidgetAt(g, st.boxBody, mx, my, pt, 0)
       drawWidgetAt(g, st.boxMoney, mx, my, pt, 0)
+    } else if (st.tab === TAB.ADMIN && st.isOp && !st.picker) {
+      drawWidgetAt(g, st.boxAdminFrom, mx, my, pt, 0)
+      drawWidgetAt(g, st.boxAdminTitle, mx, my, pt, 0)
+      drawWidgetAt(g, st.boxAdminBody, mx, my, pt, 0)
+      drawWidgetAt(g, st.boxAdminMoney, mx, my, pt, 0)
     }
 
     if (st.picker) drawPicker(g, font, L, st, mx, my, clicks)
@@ -1564,6 +1795,150 @@
   }
 
   // ══════════════════════════════════════════════════════════════
+  // 11-b. 관리 발송 (OP 전용) — 서버 전체 선물
+  //     · 받는 대상: 온라인 + 과거 접속한 모든 오프라인 유저 (몇 명인지 미리 표시)
+  //     · 보낸 사람 표기(기본 서버/관리자) · 제목 · 본문 · 선물 4칸 · 동봉 금액
+  //     · 가방·계좌에서 차감하지 않는다 (복제/서버 지급) — 화면에 명시
+  // ══════════════════════════════════════════════════════════════
+  function drawAdmin(g, font, L, st, mx, my, clicks) {
+    var i
+
+    // ── 받는 대상 ─────────────────────────────────────────────
+    var rp = L.wRecipPanel
+    shadowRect(g, rp.x, rp.y, rp.w, rp.h)
+    var pOk = blitNine(g, 'panel', rp.x, rp.y, rp.w, rp.h, NINE.panel, 10)
+    if (!pOk) {
+      vgrad(g, rp.x, rp.y, rp.w, rp.h, (0xFF2B2013 | 0), (0xFF1A1209 | 0))
+      box(g, rp.x, rp.y, rp.w, rp.h, C.goldLo)
+    }
+    drawStr(g, font, '받는 대상', rp.x + 8, rp.y + 4, C.goldHi, true)
+    drawStr(g, font, fitText(font, '서버 전체 ' + st.adminCount + '명', rp.w - 16), rp.x + 8, rp.y + 17, C.goldHi, true)
+    var offN = Math.max(0, st.adminCount - st.adminOnline)
+    drawStr(g, font, fitText(font, '온라인 ' + st.adminOnline + ' · 오프라인 ' + offN, rp.w - 16), rp.x + 8, rp.y + 30, C.gray, false)
+    fillRect(g, rp.x + 8, rp.y + 43, rp.w - 16, 1, (0x60EBC684 | 0))
+    drawStr(g, font, '받는 사람', rp.x + 8, L.aListLabelY, C.gray, false)
+
+    var maxA = Math.max(0, st.adminList.length - L.aListRows)
+    if (st.adminScroll > maxA) st.adminScroll = maxA
+    if (st.adminScroll < 0) st.adminScroll = 0
+    for (i = 0; i < L.aListRows; i++) {
+      var idx = i + st.adminScroll
+      if (idx >= st.adminList.length) break
+      var tg = st.adminList[idx]
+      var ry = L.aListTop + i * L.aListRowH
+      var rx = L.aList.x
+      var rw = L.aList.w
+      if (hit(mx, my, rx, ry, rw, L.aListRowH - 1)) {
+        fillRect(g, rx, ry, rw, L.aListRowH - 1, (0x30EBC684 | 0))
+      }
+      if (tg.online) {
+        fillRect(g, rx + 3, ry + 5, 5, 5, C.green)
+        fillRect(g, rx + 4, ry + 6, 3, 3, C.greenHi)
+      } else {
+        fillRect(g, rx + 3, ry + 5, 5, 5, C.grayDk)
+      }
+      drawStr(g, font, fitText(font, tg.name, rw - 16), rx + 12, ry + 3, tg.online ? C.paper : C.gray, false)
+    }
+    if (st.adminList.length === 0) {
+      drawStr(g, font, '대상이 없습니다', L.aList.x + 4, L.aListTop + 4, C.inkFaint, false)
+    }
+    if (st.adminList.length > L.aListRows) {
+      var trackH = L.aList.h
+      var thumbH = Math.max(10, Math.round(trackH * L.aListRows / Math.max(1, st.adminList.length)))
+      var tRatio = maxA > 0 ? (st.adminScroll / maxA) : 0
+      var thumbY = L.aList.y + Math.round((trackH - thumbH) * tRatio)
+      var sbx = L.aList.x + L.aList.w - 2
+      if (!blitTex(g, 'scroll', sbx, thumbY, 4, thumbH)) {
+        fillRect(g, sbx, thumbY, 3, thumbH, C.brass)
+      }
+    }
+
+    // ── 편지지 (보낸 사람 · 제목 · 내용 · 미리보기) ──────────────
+    var lt = L.wLetter
+    shadowRect(g, lt.x, lt.y, lt.w, lt.h)
+    var lOk = blitNine(g, 'letter', lt.x, lt.y, lt.w, lt.h, NINE.letter, 12)
+    if (!lOk) {
+      vgrad(g, lt.x, lt.y, lt.w, lt.h, C.paperHi, C.paperDk)
+      box(g, lt.x, lt.y, lt.w, lt.h, C.line)
+    }
+    drawStr(g, font, '보낸 사람', lt.x + 10, L.aFromLabelY, C.inkFaint, false)
+    drawField(g, L.aFromBox, false)
+    var curFrom = ''
+    try { curFrom = st.boxAdminFrom ? String(st.boxAdminFrom.getValue() || '') : String(st.adminFromText || '') } catch (eF) { curFrom = '' }
+    var hovS = hit(mx, my, L.aFromServer.x, L.aFromServer.y, L.aFromServer.w, L.aFromServer.h)
+    drawChip(g, font, L.aFromServer, '서버', curFrom === '서버', hovS)
+    clicks.push({ x: L.aFromServer.x, y: L.aFromServer.y, w: L.aFromServer.w, h: L.aFromServer.h, kind: 'adminfrom', label: 'server' })
+    var hovA = hit(mx, my, L.aFromAdmin.x, L.aFromAdmin.y, L.aFromAdmin.w, L.aFromAdmin.h)
+    drawChip(g, font, L.aFromAdmin, '관리자', curFrom === '관리자', hovA)
+    clicks.push({ x: L.aFromAdmin.x, y: L.aFromAdmin.y, w: L.aFromAdmin.w, h: L.aFromAdmin.h, kind: 'adminfrom', label: 'admin' })
+    drawStr(g, font, '제목', lt.x + 10, L.aTitleLabelY, C.inkFaint, false)
+    drawField(g, L.aTitleBox, false)
+    drawStr(g, font, '내용', lt.x + 10, L.aBodyLabelY, C.inkFaint, false)
+    drawField(g, L.aBodyBox, false)
+    drawStr(g, font, '편지지 미리보기', lt.x + 10, L.aPrevLabelY, C.inkFaint, false)
+
+    var pv = L.aPreview
+    var pvRule = pv.y + 8
+    while (pvRule < pv.y + pv.h - 2) {
+      fillRect(g, pv.x, pvRule, pv.w, 1, (0x1CA88A58 | 0))
+      pvRule += 10
+    }
+    var bodyVal = ''
+    try { bodyVal = st.boxAdminBody ? String(st.boxAdminBody.getValue() || '') : st.adminBodyText } catch (eB) { bodyVal = '' }
+    if (bodyVal) {
+      var lines = Mail.wrapText(bodyVal, pv.w, function (s) { return strW(font, s) })
+      var maxLines = Math.max(1, Math.floor(pv.h / 10))
+      for (i = 0; i < lines.length && i < maxLines; i++) {
+        drawStr(g, font, String(lines[i]), pv.x, pv.y + i * 10, C.inkSoft, false)
+      }
+    } else {
+      drawStr(g, font, '전체 선물 편지입니다.', pv.x, pv.y, C.inkFaint, false)
+      drawStr(g, font, '가방·계좌 차감 없음', pv.x, pv.y + 11, C.inkFaint, false)
+    }
+    drawSeal(g, lt.x + lt.w - 26, lt.y + lt.h - 30, 20, 1)
+
+    // ── 선물 첨부 · 동봉 금액 · 전체 발송 ─────────────────────────
+    var ap = L.wAttachPanel
+    shadowRect(g, ap.x, ap.y, ap.w, ap.h)
+    var aOk = blitNine(g, 'panel', ap.x, ap.y, ap.w, ap.h, NINE.panel, 10)
+    if (!aOk) {
+      vgrad(g, ap.x, ap.y, ap.w, ap.h, (0xFF2B2013 | 0), (0xFF1A1209 | 0))
+      box(g, ap.x, ap.y, ap.w, ap.h, C.goldLo)
+    }
+    drawStr(g, font, '선물 첨부 ' + st.adminAttach.length + '/' + CFG.MAX_ATTACH, ap.x + 7, ap.y + 4, C.goldHi, true)
+    var recs = attachRecordsFor(st, st.adminAttach)
+    for (i = 0; i < 4; i++) {
+      var s = L.wSlots[i]
+      var it = recs[i]
+      var hov = hit(mx, my, s.x, s.y, s.w, s.h)
+      var okT = blitTex(g, (it && hov) ? 'slotSel' : 'slot', s.x, s.y, s.w, s.h)
+      if (!okT) {
+        fillRect(g, s.x, s.y, s.w, s.h, C.slotBg)
+        box(g, s.x, s.y, s.w, s.h, it ? C.goldLo : C.slotEdge)
+      }
+      if (it) {
+        drawItemAt(g, it, s.x + s.w / 2, s.y + s.h / 2 - 1, 1)
+        if (it.count > 1) drawRight(g, font, String(it.count), s.x + s.w - 1, s.y + s.h - 9, C.white, true)
+        if (hov) st.hoverTip = tooltipFor(it)
+        clicks.push({ x: s.x, y: s.y, w: s.w, h: s.h, kind: 'wslot', slot: it.slot })
+      }
+    }
+    var pk = L.wPick
+    drawButton(g, font, pk, '가방에서 고르기', 'gold', true, hit(mx, my, pk.x, pk.y, pk.w, pk.h))
+    clicks.push({ x: pk.x, y: pk.y, w: pk.w, h: pk.h, kind: 'pickopen' })
+
+    drawStr(g, font, '동봉 금액', ap.x + 7, L.wMoneyLabelY + 2, C.gray, false)
+    drawField(g, L.wMoneyBox, false)
+    drawCoin(g, L.wMoneyBox.x + L.wMoneyBox.w - 11, L.wMoneyBox.y + 2, 10)
+    drawStr(g, font, fitText(font, '가방 차감 없음(복제)', ap.w - 12), ap.x + 7, L.aNote1Y, C.inkFaint, false)
+    drawStr(g, font, fitText(font, '계좌 차감 없음(서버)', ap.w - 12), ap.x + 7, L.aNote2Y, C.inkFaint, false)
+
+    var send = L.aSend
+    drawButton(g, font, send, '전체 발송', 'gold', true, hit(mx, my, send.x, send.y, send.w, send.h))
+    clicks.push({ x: send.x, y: send.y, w: send.w, h: send.h, kind: 'adminsend' })
+  }
+
+  // ══════════════════════════════════════════════════════════════
   // 12. 가방에서 첨부 고르기 (모달)
   // ══════════════════════════════════════════════════════════════
   function drawPicker(g, font, L, st, mx, my, clicks) {
@@ -1575,7 +1950,9 @@
       box(g, P.x, P.y, P.w, P.h, C.goldLo)
     }
     drawStr(g, font, '가방에서 첨부 고르기', P.x + 10, P.y + 8, C.goldHi, true)
-    drawStr(g, font, st.attach.length + ' / ' + CFG.MAX_ATTACH, P.x + P.w - 34, P.y + 8, C.gray, false)
+    var adminPick = (st.tab === TAB.ADMIN)
+    var pickList = attachList(st)
+    drawStr(g, font, pickList.length + ' / ' + CFG.MAX_ATTACH, P.x + P.w - 34, P.y + 8, C.gray, false)
     if (!blitTex(g, 'close', P.close.x, P.close.y, P.close.w, P.close.h)) {
       bevel(g, P.close.x, P.close.y, P.close.w, P.close.h, (0xFF3A2A14 | 0), (0xFF1A1208 | 0), C.goldLo)
       drawCenter(g, font, 'X', P.close.x + P.close.w / 2, P.close.y + 3, C.white, false)
@@ -1599,8 +1976,8 @@
       }
       var it = st.inv[idx]
       var chosen = false
-      for (var q = 0; q < st.attach.length; q++) {
-        if (st.attach[q] === it.slot) { chosen = true; break }
+      for (var q = 0; q < pickList.length; q++) {
+        if (pickList[q] === it.slot) { chosen = true; break }
       }
       var hov = hit(mx, my, r.x, r.y, r.w, r.h)
       var okT = blitTex(g, chosen || hov ? 'slotSel' : 'slot', r.x, r.y, r.w, r.h)
@@ -1620,7 +1997,8 @@
     if (st.inv.length === 0) {
       drawCenter(g, font, '가방이 비어 있습니다', P.x + P.w / 2, P.gridY + 20, C.gray, false)
     }
-    drawStr(g, font, '아이템을 누르면 첨부에 담깁니다 · 휠로 넘기기', P.x + 10, P.y + P.h - 12, C.inkFaint, false)
+    var pickHint = adminPick ? '아이템을 누르면 선물에 담깁니다 (가방 차감 없음)' : '아이템을 누르면 첨부에 담깁니다 · 휠로 넘기기'
+    drawStr(g, font, fitText(font, pickHint, P.w - 20), P.x + 10, P.y + P.h - 12, C.inkFaint, false)
   }
 
   // ══════════════════════════════════════════════════════════════
@@ -1672,10 +2050,29 @@
       var before = st.mailCount
       var prevMsg = st.msg
       applyState(st, d)
+      if (kind === 'admin' && st.isOp) {
+        // '/우편함 관리' — 관리 발송 탭으로 연다
+        st.tab = TAB.ADMIN
+        st.picker = false
+      }
+      if (!st.isOp && st.tab === TAB.ADMIN) st.tab = TAB.INBOX
       // 수령 결과에 맞는 효과음 (성공/실패)
       if (st.msg && st.msg !== prevMsg) {
         if (st.msg.indexOf('받았습니다') >= 0) playSfxSet('receive')
         else if (st.msg.indexOf('부족') >= 0 || st.msg.indexOf('못') >= 0 || st.msg.indexOf('없') >= 0) playSfxSet('error')
+      }
+      if (st.adminOk) {
+        st.adminOk = false
+        // 전체 발송 성공 — 보낸 사람 표기는 남기고 나머지 입력을 비운다 (관리 탭 유지)
+        st.adminAttach = []
+        st.adminMoneyText = '0'
+        st.adminTitleText = ''
+        st.adminBodyText = ''
+        if (st.boxAdminTitle) { try { st.boxAdminTitle.setValue('') } catch (eAT) {} }
+        if (st.boxAdminBody) { try { st.boxAdminBody.setValue('') } catch (eAB) {} }
+        if (st.boxAdminMoney) { try { st.boxAdminMoney.setValue('0') } catch (eAM) {} }
+        st.picker = false
+        playSfxSet('send')
       }
       if (st.sentOk) {
         st.sentOk = false
@@ -1693,6 +2090,7 @@
         playSfxSet('send')
       }
       if (st.mailCount > before && before > 0) playSfxSet('newmail')
+      if (activeMail.__mailSync) { try { activeMail.__mailSync() } catch (eSync) {} }
       return
     }
     if (kind === 'end') return
@@ -1702,6 +2100,8 @@
     applyState(st2, d)
     st2.openedAt = nowMs()
     st2.sentOk = false
+    st2.adminOk = false
+    if (kind === 'admin' && st2.isOp) st2.tab = TAB.ADMIN
     openMail(st2)
   }))
 

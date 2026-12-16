@@ -3,7 +3,8 @@
 //  ✉️  우 편 함 — 서버
 //    /우편함            우편함 열기 (받은함 / 우편 쓰기)
 //    /우편              위와 같음 (짧은 이름)
-//    /우편함 관리        (OP) 보관 현황 · 오래된 우편 정리 · 미전달 복구
+//    /우편함 관리        (OP) 보관 현황 · 오래된 우편 정리 · 미전달 복구 + 관리 발송 UI 열기
+//                       (OP 전용: 서버 전체에게 선물 우편 — 가방·계좌에서 차감하지 않고 지급)
 //    /우편함 전체발송 <제목> <내용>          (OP) 모든 플레이어에게 시스템 편지
 //    /우편함 전체지급 <아이템ID> <수량> [제목] (OP) 모든 플레이어에게 아이템 우편
 //
@@ -139,7 +140,23 @@
   }
 
   function isOp(p) {
-    try { return Boolean(p.hasPermissions(2)) } catch (e) { return false }
+    if (!p) return false
+    try { if (typeof p.hasPermissions === 'function' && p.hasPermissions(2)) return true } catch (e0) {}
+    try { if (typeof p.hasPermission === 'function' && p.hasPermission(2)) return true } catch (e1) {}
+    return false
+  }
+
+  // 명령 소스(CommandSourceStack)와 플레이어 어느 쪽이든 OP(권한 2)인지 확인한다.
+  // 관리자 기능은 클라이언트 값을 믿지 않고 서버에서 이 함수로 다시 검증한다.
+  function sourceIsOp(source) {
+    if (!source) return false
+    try {
+      if (typeof source.hasPermission === 'function') return Boolean(source.hasPermission(2))
+    } catch (e0) {}
+    try {
+      if (typeof source.hasPermissions === 'function') return Boolean(source.hasPermissions(2))
+    } catch (e1) {}
+    return false
   }
 
   function serverOf(p) {
@@ -397,6 +414,28 @@
     }
     if (!found) list.push({ uuid: u, name: name, lastSeen: nowMs() })
     writePeople(server, list)
+  }
+
+  // 서버 전체 대상 — 접속 중인 유저 + 과거에 접속한 모든 오프라인 유저(명부)
+  function allTargets(server) {
+    var targets = {}
+    var list = []
+    var online = onlinePlayers(server)
+    var i
+    for (i = 0; i < online.length; i++) {
+      var u = uuidOf(online[i])
+      if (!u || targets[u]) continue
+      targets[u] = 1
+      list.push({ uuid: u, name: playerName(online[i]), online: true })
+    }
+    var people = readPeople(server)
+    for (i = 0; i < people.length; i++) {
+      var pu = String(people[i].uuid)
+      if (!pu || targets[pu]) continue
+      targets[pu] = 1
+      list.push({ uuid: pu, name: String(people[i].name), online: false })
+    }
+    return list
   }
 
   // 받는 사람 찾기 — 접속 중이면 그 사람, 아니면 명부에서
@@ -933,11 +972,27 @@
     return out.join('\n')
   }
 
+  function encodeTargets(list) {
+    var out = []
+    var i
+    for (i = 0; i < list.length; i++) {
+      out.push(Mail.packRec([list[i].name, list[i].online ? 1 : 0]))
+    }
+    return out.join('\n')
+  }
+
   function sendStateTo(server, p, msg, extra) {
     if (!p) return
     var u = uuidOf(p)
     var box = loadBox(server)
     var mine = mailsFor(box, u)
+    var opFlag = isOp(p)
+    var targets = opFlag ? allTargets(server) : []
+    var onlineN = 0
+    var ti
+    for (ti = 0; ti < targets.length; ti++) {
+      if (targets[ti].online) onlineN++
+    }
     var data = {
       kind: (extra && extra.kind) ? String(extra.kind) : 'open',
       meName: Mail.esc(playerName(p)),
@@ -950,7 +1005,12 @@
       inv: encodeInv(p),
       msg: Mail.esc(msg || ''),
       sentOk: (extra && extra.sentOk) ? 1 : 0,
+      adminOk: (extra && extra.adminOk) ? 1 : 0,
       pending: outboxCount(server, u),
+      isOp: opFlag ? 1 : 0,
+      adminCount: opFlag ? targets.length : 0,
+      adminOnline: opFlag ? onlineN : 0,
+      adminList: opFlag ? encodeTargets(targets) : '',
       now: nowMs()
     }
     try {
@@ -963,12 +1023,13 @@
   // ══════════════════════════════════════════════════════════════
   // 8. 우편함 열기 · 읽음
   // ══════════════════════════════════════════════════════════════
-  function openFor(server, p, msg) {
+  function openFor(server, p, msg, kind) {
     if (!p) return
     rememberPlayer(server, p)
     cleanup(server, false)
     var res = deliverOutbox(server, p)
     var extra = {}
+    if (kind) extra.kind = String(kind)
     if (res.given > 0 || res.money > 0) {
       sendStateTo(server, p, msg || ('[우편함] 남아 있던 첨부를 받았습니다. (아이템 ' + res.given + '칸' +
         (res.money > 0 ? ' · ' + Mail.fmtMoney(res.money) + '원' : '') + ')'), extra)
@@ -1187,6 +1248,110 @@
   // 시스템 우편 (OP 전체발송·전체지급·다른 스크립트 보상)
   function sendSystem(server, toUuid, toName, title, body, stacks, money) {
     return sendStacks(server, toUuid, toName, title, body, stacks, money, '', '서버')
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  // 9-b. (OP 전용) 관리 전체 선물 발송
+  //   · 서버 전체(온라인 + 과거 접속한 오프라인)에게 한 번에 우편을 넣는다.
+  //   · 첨부 아이템은 관리자 가방에서 "복제"해서 나눠 준다 — 가방 차감 없음.
+  //   · 동봉 금액은 계좌에서 빼지 않고 서버가 지급한다 — 계좌 차감 없음.
+  //   · 권한은 서버에서 다시 확인한다(클라이언트 값을 믿지 않는다).
+  // ══════════════════════════════════════════════════════════════
+  function cloneRec(rec, idx) {
+    return {
+      idx: idx,
+      id: String(rec.id),
+      count: Math.max(1, Math.floor(Mail.numOf(rec.count, 1))),
+      comps: String(rec.comps === undefined || rec.comps === null ? '' : rec.comps),
+      name: String(rec.name || rec.id),
+      grade: String(rec.grade === undefined || rec.grade === null ? '' : rec.grade),
+      enh: Math.floor(Mail.numOf(rec.enh, 0)),
+      key: String(rec.id) + '\u0001' + Mail.compsKey(rec.comps)
+    }
+  }
+
+  function adminSend(server, p, fromLabel, title, body, slots, money) {
+    if (!server || !p) return { ok: false, why: '보낼 수 없습니다.' }
+    if (!sourceIsOp(p) || !isOp(p)) return { ok: false, why: '관리자(OP) 전용입니다.' }
+    var t = Mail.trimStr(Mail.oneLine(title))
+    if (!t) return { ok: false, why: '제목을 적어 주세요.' }
+    if (t.length > CFG.MAX_TITLE) return { ok: false, why: '제목은 ' + CFG.MAX_TITLE + '자까지입니다.' }
+    var b = String(body === undefined || body === null ? '' : body)
+    if (b.length > CFG.MAX_BODY) b = b.substring(0, CFG.MAX_BODY)
+    var amt = Math.max(0, Math.min(CFG.MAX_MONEY, Math.floor(Mail.numOf(money, 0))))
+    var label = Mail.trimStr(Mail.oneLine(fromLabel))
+    if (!label) label = '서버'
+    if (label.length > CFG.NAME_MAX) label = label.substring(0, CFG.NAME_MAX)
+
+    // 가방에서 고른 칸의 아이템을 "읽기만" 한다 (꺼내지 않는다 → 차감 없음)
+    var picks = cleanSlots(slots)
+    var recs = []
+    var i
+    var k
+    for (i = 0; i < picks.length; i++) {
+      var st = stackAt(invOf(p), picks[i])
+      if (!st) return { ok: false, why: '선물 ' + (i + 1) + '번째 칸에 아이템이 없습니다. 다시 골라 주세요.' }
+      var rec = Mail.itemRec(st)
+      if (!rec) return { ok: false, why: '선물로 넣을 수 없는 아이템입니다.' }
+      recs.push(rec)
+    }
+
+    var targets = allTargets(server)
+    if (targets.length === 0) return { ok: false, why: '보낼 대상이 없습니다.' }
+    var box = loadBox(server)
+    var sentList = []
+    var skipped = 0
+    var stamp = nowMs()
+    for (i = 0; i < targets.length; i++) {
+      var tg = targets[i]
+      if (!tg.uuid) continue
+      if (mailsFor(box, tg.uuid).length >= CFG.MAX_BOX) { skipped++; continue }
+      var id = nextMailId(box)
+      var m = newMailRec()
+      m.id = id
+      m.hid = ''
+      m.toUuid = String(tg.uuid)
+      m.toName = String(tg.name)
+      m.fromUuid = 'admin'
+      m.fromName = label
+      m.sentAt = stamp
+      m.read = false
+      m.claimed = false
+      m.title = t
+      m.body = b
+      m.money = amt
+      for (k = 0; k < recs.length && k < CFG.MAX_ATTACH; k++) {
+        m.items.push(cloneRec(recs[k], k))
+      }
+      box.mails.push(m)
+      box.byId[m.id] = m
+      sentList.push({ uuid: tg.uuid, name: tg.name, online: tg.online })
+    }
+    if (sentList.length === 0) {
+      return { ok: false, why: '모든 플레이어의 우편함이 가득 차 보내지 못했습니다.' }
+    }
+    // 가방·계좌에서 아무것도 빠지지 않았으므로 저장이 실패하면 이번 편지는 통째로 버린다
+    if (!saveBox(server, box)) {
+      return { ok: false, why: '우편함 저장에 실패했습니다. 잠시 뒤 다시 시도해 주세요.' }
+    }
+
+    // 접속 중인 유저에게 즉시 알림 (소리 + 채팅 + 클릭 명령)
+    for (i = 0; i < sentList.length; i++) {
+      var target = playerByUuid(server, sentList[i].uuid)
+      if (!target) continue
+      try { target.sendData(CH.NEWS, { from: Mail.esc(label) }) } catch (eN) {}
+      var line = clickLine([
+        { text: '[우편함] ', color: 'GOLD' },
+        { text: label + ' 선물 우편이 도착했습니다. ', color: 'WHITE' },
+        { text: '(/우편함)', color: 'YELLOW', cmd: '/우편함' }
+      ])
+      if (line) { try { target.tell(line) } catch (eT) {} }
+    }
+    var why = '전체 발송 완료 — ' + sentList.length + '명에게 보냈습니다.'
+    if (skipped > 0) why = why + ' (우편함 가득 ' + skipped + '명 건너뜀)'
+    console.info('[우편함] 관리 전체발송 "' + t + '" → ' + sentList.length + '명 (' + label + ', ' +
+      recs.length + '칸, ' + Mail.fmtMoney(amt) + '원, ' + playerName(p) + ')')
+    return { ok: true, why: why, sent: sentList.length, skipped: skipped, items: recs.length, money: amt }
   }
 
   // ══════════════════════════════════════════════════════════════
@@ -1462,7 +1627,7 @@
     function cmdAdmin(ctx) {
       var p = ctx.source.player
       if (!p) return 0
-      if (!isOp(p)) {
+      if (!sourceIsOp(ctx.source) || !isOp(p)) {
         tell(p, '[우편함] 관리자(OP) 전용입니다.')
         return 0
       }
@@ -1478,13 +1643,15 @@
       var h = recoverHold(ctx.source.server)
       if (h > 0) tell(p, '[우편함 관리] 발송 도중 끊긴 우편 ' + h + '건을 보낸 사람에게 돌려줄 목록에 넣었습니다.')
       tell(p, '[우편함 관리] 사용법 — /우편함 전체발송 <제목> <내용> · /우편함 전체지급 <아이템ID> <수량> [제목]')
+      // 관리 발송 UI 열기 (상태 패킷 kind='admin' → 클라이언트가 관리 탭으로 연다)
+      openFor(ctx.source.server, p, '', 'admin')
       return 1
     }
 
     function cmdBroadcast(ctx) {
       var p = ctx.source.player
       if (!p) return 0
-      if (!isOp(p)) {
+      if (!sourceIsOp(ctx.source) || !isOp(p)) {
         tell(p, '[우편함] 관리자(OP) 전용입니다.')
         return 0
       }
@@ -1495,25 +1662,10 @@
         return 0
       }
       var server = ctx.source.server
-      var targets = {}
-      var list = []
-      var online = onlinePlayers(server)
-      var i
-      for (i = 0; i < online.length; i++) {
-        var u = uuidOf(online[i])
-        if (!u || targets[u]) continue
-        targets[u] = 1
-        list.push({ uuid: u, name: playerName(online[i]) })
-      }
-      var people = readPeople(server)
-      for (i = 0; i < people.length; i++) {
-        var pu = String(people[i].uuid)
-        if (!pu || targets[pu]) continue
-        targets[pu] = 1
-        list.push({ uuid: pu, name: String(people[i].name) })
-      }
+      var list = allTargets(server)
       var sent = 0
       var skipped = 0
+      var i
       for (i = 0; i < list.length; i++) {
         var res = sendSystem(server, list[i].uuid, list[i].name, title, body, null, 0)
         if (res && res.ok) sent++
@@ -1527,7 +1679,7 @@
     function cmdGive(ctx) {
       var p = ctx.source.player
       if (!p) return 0
-      if (!isOp(p)) {
+      if (!sourceIsOp(ctx.source) || !isOp(p)) {
         tell(p, '[우편함] 관리자(OP) 전용입니다.')
         return 0
       }
@@ -1546,24 +1698,9 @@
       }
       var stacks = [st]
       var server = ctx.source.server
-      var targets = {}
-      var list = []
-      var online = onlinePlayers(server)
-      var i
-      for (i = 0; i < online.length; i++) {
-        var u = uuidOf(online[i])
-        if (!u || targets[u]) continue
-        targets[u] = 1
-        list.push({ uuid: u, name: playerName(online[i]) })
-      }
-      var people = readPeople(server)
-      for (i = 0; i < people.length; i++) {
-        var pu = String(people[i].uuid)
-        if (!pu || targets[pu]) continue
-        targets[pu] = 1
-        list.push({ uuid: pu, name: String(people[i].name) })
-      }
+      var list = allTargets(server)
       var sent = 0
+      var i
       for (i = 0; i < list.length; i++) {
         var res = sendSystem(server, list[i].uuid, list[i].name, title, itemId + ' x' + count + ' 지급', stacks, 0)
         if (res && res.ok) sent++
@@ -1616,6 +1753,19 @@
   // ══════════════════════════════════════════════════════════════
   // 14. 클라이언트 요청
   // ══════════════════════════════════════════════════════════════
+  function parseSlots(rawSlots) {
+    var slots = []
+    var raw = String(rawSlots || '')
+    if (!raw) return slots
+    var parts = raw.split(',')
+    var i
+    for (i = 0; i < parts.length; i++) {
+      var n = Math.floor(Mail.numOf(parts[i], -1))
+      if (n >= 0) slots.push(n)
+    }
+    return slots
+  }
+
   NetworkEvents.dataReceived(CH.ACT, event => safe('act', () => {
     var p = event.player
     var server = event.server
@@ -1625,6 +1775,36 @@
     if (!act) return
     if (act === ACT.OPEN || act === ACT.REFRESH) {
       openFor(server, p, '')
+      return
+    }
+    if (act === ACT.ADMIN_OPEN) {
+      // OP가 아니면 즉시 차단 — 관리 상태·대상 명단을 보내지 않는다
+      if (!sourceIsOp(p) || !isOp(p)) {
+        tell(p, '[우편함] 관리자(OP) 전용입니다.')
+        sendStateTo(server, p, '[우편함] 관리자(OP) 전용입니다.', null)
+        return
+      }
+      openFor(server, p, '', 'admin')
+      return
+    }
+    if (act === ACT.ADMIN_SEND) {
+      // 클라이언트 버튼을 믿지 않고 서버에서 다시 OP(권한 2)를 확인한다
+      if (!sourceIsOp(p) || !isOp(p)) {
+        tell(p, '[우편함] 관리자(OP) 전용입니다.')
+        sendStateTo(server, p, '[우편함] 관리자(OP) 전용입니다.', null)
+        return
+      }
+      var resAdmin = adminSend(
+        server, p,
+        nbtStr(data, 'from'),
+        nbtStr(data, 'title'),
+        nbtStr(data, 'body'),
+        parseSlots(nbtStr(data, 'slots')),
+        nbtNum(data, 'money', 0)
+      )
+      var adminExtra = { kind: 'admin', adminOk: !!(resAdmin && resAdmin.ok) }
+      var adminMsg = resAdmin && resAdmin.why ? resAdmin.why : ''
+      sendStateTo(server, p, adminMsg, adminExtra)
       return
     }
     if (act === ACT.READ) {
@@ -1648,22 +1828,12 @@
       return
     }
     if (act === ACT.SEND) {
-      var slots = []
-      var rawSlots = String(nbtStr(data, 'slots') || '')
-      if (rawSlots) {
-        var parts = rawSlots.split(',')
-        var i
-        for (i = 0; i < parts.length; i++) {
-          var n = Math.floor(Mail.numOf(parts[i], -1))
-          if (n >= 0) slots.push(n)
-        }
-      }
       var resSend = sendMail(
         server, p,
         nbtStr(data, 'to'),
         nbtStr(data, 'title'),
         nbtStr(data, 'body'),
-        slots,
+        parseSlots(nbtStr(data, 'slots')),
         nbtNum(data, 'money', 0)
       )
       var extra = { sentOk: !!(resSend && resSend.ok) }
