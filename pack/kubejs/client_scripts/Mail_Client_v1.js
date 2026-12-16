@@ -1533,7 +1533,7 @@
     }
     var winOk = blitNine(g, 'window', L.x, L.y, L.w, L.h, NINE.window, 28)
     if (!winOk) {
-      vgrad(g, L.x, L.y, L.w, L.h, (0xFFFFF4D2 | 0), (0xFFE9D3A3 | 0))
+      vgrad(g, L.x, L.y, L.w, L.h, (0xFFE3C184 | 0), (0xFFC9A25E | 0)) // 외곽은 오래된 양피지, 안쪽 패널만 밝게
       box(g, L.x, L.y, L.w, L.h, C.goldLo)
       box(g, L.x + 2, L.y + 2, L.w - 4, L.h - 4, (0x99C9A24C | 0))
       box(g, L.x + 3, L.y + 3, L.w - 6, L.h - 6, C.leatherDk)

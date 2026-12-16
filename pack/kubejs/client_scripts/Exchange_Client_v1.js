@@ -1142,7 +1142,7 @@
         blitTex(g, 'shadow', L.x - 5, L.y - 5, L.w + 10, L.h + 10)
         var okWin = blitNine(g, 'window', L.x, L.y, L.w, L.h, 96, 26)
         if (!okWin) {
-          vgrad(g, L.x, L.y, L.w, L.h, (0xFFFFF4D2 | 0), (0xFFF0DCAE | 0))
+          vgrad(g, L.x, L.y, L.w, L.h, (0xFFE3C184 | 0), (0xFFC9A25E | 0)) // 외곽은 오래된 양피지, 안쪽 패널만 밝게
           box(g, L.x, L.y, L.w, L.h, C.goldLo)
           box(g, L.x + 2, L.y + 2, L.w - 4, L.h - 4, (0x70B08A46 | 0))
           box(g, L.x + 3, L.y + 3, L.w - 6, L.h - 6, C.ink)
@@ -1673,7 +1673,7 @@
 
     var ok = blitNine(g, 'window', mg.x, mg.y, mg.w, mg.h, 96, 18)
     if (!ok) {
-      vgrad(g, mg.x, mg.y, mg.w, mg.h, (0xFFFFF4D2 | 0), (0xFFF0DCAE | 0))
+      vgrad(g, mg.x, mg.y, mg.w, mg.h, (0xFFE3C184 | 0), (0xFFC9A25E | 0))
       box(g, mg.x, mg.y, mg.w, mg.h, C.gold)
     }
     drawCenter(g, font, '주문 등록', mg.x + mg.w / 2, mg.y + 7, C.goldHi, false)
