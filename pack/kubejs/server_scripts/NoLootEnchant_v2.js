@@ -99,6 +99,10 @@
     books: 0,         // KEEP_BOOKS=true 일 때 남긴 책 인첸트 함수 수
     bookEntries: 0,   // minecraft:enchanted_book → minecraft:book 으로 바꾼 엔트리 수
     fail: 0,          // encode/parse/set 실패
+    partial: 0,       // 부분 결과로 encode 한 테이블 수 (아래 partialOf 참조)
+    decodePartial: 0, // 부분 결과로 decode 한 테이블 수 (일부 엔트리 누락 가능 — 로그 확인)
+    opsFallback: 0,   // 이벤트 registries 가 아닌 ops 로 encode 한 테이블 수
+    skipped: 0,       // 홀더 검증에 걸려 encode 를 건너뛴 테이블 수 (아래 logTableSkip 참조)
     failNames: [],
     spawnStripped: 0, // L2 에서 인첸트를 뗀 장비 수
     spawnBooks: 0,    // L2 에서 마법부여를 뗀 책 수
@@ -148,6 +152,8 @@
   var McLivingEntity = loadClass('net.minecraft.world.entity.LivingEntity')
   var McPlayer = loadClass('net.minecraft.world.entity.player.Player')
   var McBuiltInRegistries = loadClass('net.minecraft.core.registries.BuiltInRegistries')
+  var McRegistryAccess = loadClass('net.minecraft.core.RegistryAccess')
+  var McServerHooks = loadClass('net.neoforged.neoforge.server.ServerLifecycleHooks')
 
   var LOOT_TABLE_READY = !!(McLootTable && McRegistryOps && McJsonOps && McJsonArray && McJsonPrimitive)
 
@@ -620,6 +626,20 @@
     }
   }
 
+  // 홀더 검증 실패로 encode 를 못 한 테이블은 '실패'가 아니라 '스킵'으로 센다.
+  //   2026-12-16 실측(테이블 12998개): 이벤트 registries ops 로는 587개가
+  //   "is not valid in current registry set" 로 실패했고, 내장 레지스트리 ops 를
+  //   후보에 넣자 인첸트 함수 테이블 24개(함수 64개)가 정리됐다.
+  //   남은 459개는 섬세한 손길/행운/약탈 같은 '조건' 참조만 든 블록·몹 테이블로,
+  //   팩 전체 jar 의 루트 JSON 을 전수 스캔해 인첸트 함수를 든 테이블이
+  //   정리된 24개 + 데이터팩 오버라이드로 덮은 바닐라 8개뿐임을 확인했다.
+  //   (ancient_city·bastion_other·trial_chambers 보상·equipment/trial_chamber*·piglin_bartering
+  //    → pack/kubejs/data/minecraft/loot_table/ 아래 정리본이 원본을 덮는다)
+  //   새 모드가 인첸트 테이블을 추가하면 스킵 수가 늘 수 있으니 /루트인첸 에서 확인한다.
+  function isHolderValidationError(err) {
+    return String(err).indexOf('is not valid in current registry set') >= 0
+  }
+
   function logTableFail(name, stage, err) {
     STATS.fail++
     if (STATS.failNames.length < 30) STATS.failNames.push(name + '(' + stage + ')')
@@ -645,6 +665,72 @@
     console.error(TAG + ' ' + name + ' — 원본 테이블이 그대로 남았습니다. 인첸트 루트가 나올 수 있습니다.')
   }
 
+  // DataResult 에서 값을 꺼낸다. 완전한 결과가 없으면 '부분 결과'라도 꺼낸다.
+  //   ⚠ 2026-12-16 실측: LootTableLoadEvent 의 registries 로 만든 RegistryOps 로
+  //     테이블을 encode 하면, 인첸트·태그 홀더를 든 테이블 587개가 전부
+  //     "HolderSet NamedSet(...) is not valid in current registry set" /
+  //     "Element Reference{...enchantment...} is not valid in current registry set"
+  //     오류로 실패했다. 테이블이 파싱될 때 쓰인 레지스트리와 이벤트가 주는
+  //     HolderLookup.Provider 의 홀더 인스턴스가 달라서 생기는 검증 실패로,
+  //     정작 지워야 할 enchant_randomly 테이블(farmersdelight:chests/fd_bastion_treasure 등)이
+  //     전부 여기 걸려 L1 이 0개 수정으로 무력화돼 있었다.
+  //   부분 결과(resultOrPartial)도 실측해 봤지만 이 오류에는 부분 값이 없어서 소용이 없었다.
+  //   → 홀더 인스턴스가 맞는 레지스트리로 만든 ops 를 후보로 여럿 시도한다(opsCandidates).
+  //   돌려주는 값: { value, partial } — value 가 null 이면 진짜 실패.
+  function partialOf(result) {
+    if (result == null) return { value: null, partial: false }
+    try {
+      var opt = result.result()
+      if (opt != null && opt.isPresent()) return { value: opt.get(), partial: false }
+    } catch (e1) {}
+    try {
+      var opt2 = result.resultOrPartial(function (msg) {})
+      if (opt2 != null && opt2.isPresent()) return { value: opt2.get(), partial: true }
+    } catch (e2) {}
+    return { value: null, partial: false }
+  }
+
+  // encode/decode 에 쓸 RegistryOps 후보들.
+  //   이벤트가 주는 registries 만으로는 홀더 검증에 걸리는 테이블이 있어(위 partialOf 주석),
+  //   서버 레지스트리 → 내장 레지스트리 → 이벤트 registries 순으로 시도한다.
+  //   후보 목록은 30초 캐시한다 (테이블 1만여 개가 한꺼번에 로드됨).
+  var OPS_CACHE = { at: 0, list: null }
+  function opsCandidates(event) {
+    var now = 0
+    try { now = Date.now() } catch (eNow) { now = 0 }
+    if (OPS_CACHE.list && now - OPS_CACHE.at < 30000) return OPS_CACHE.list
+    var list = []
+    // ① 현재 서버의 레지스트리 (데이터팩 레지스트리인 인첸트까지 포함)
+    try {
+      if (McServerHooks) {
+        var server = McServerHooks.getCurrentServer()
+        if (server != null) {
+          var access = server.registryAccess()
+          if (access != null) list.push({ label: 'server', ops: McRegistryOps.create(McJsonOps.INSTANCE, access) })
+        }
+      }
+    } catch (eServer) { warnOnce('opsServer', '서버 레지스트리 ops 를 만들지 못했습니다: ' + shortErr(eServer)) }
+    // ② 내장 레지스트리 (아이템 태그 홀더의 소유 레지스트리와 일치할 수 있다)
+    try {
+      if (McRegistryAccess && McBuiltInRegistries && McBuiltInRegistries.REGISTRY) {
+        var frozen = McRegistryAccess.fromRegistryOfRegistries(McBuiltInRegistries.REGISTRY)
+        if (frozen != null) list.push({ label: 'builtin', ops: McRegistryOps.create(McJsonOps.INSTANCE, frozen) })
+      }
+    } catch (eBuiltin) { warnOnce('opsBuiltin', '내장 레지스트리 ops 를 만들지 못했습니다: ' + shortErr(eBuiltin)) }
+    // ③ 이벤트가 주는 registries (원래 방식)
+    try {
+      list.push({ label: 'event', ops: McRegistryOps.create(McJsonOps.INSTANCE, event.getRegistries()) })
+    } catch (eEvent) { warnOnce('opsEvent', '이벤트 registries ops 를 만들지 못했습니다: ' + shortErr(eEvent)) }
+    var labels = []
+    for (var li = 0; li < list.length; li++) labels.push(list[li].label)
+    var labelKey = labels.join(', ')
+    if (OPS_CACHE.labelKey !== labelKey) {
+      console.info(TAG + ' ops 후보: ' + labelKey)
+    }
+    OPS_CACHE = { at: now, list: list, labelKey: labelKey }
+    return list
+  }
+
   // 시간 측정은 바깥에서 감싼다 (중간에 return 이 많아서)
   function onLootTableLoad(event) {
     var t0 = 0
@@ -667,20 +753,35 @@
     try { table = event.getTable() } catch (eT) { table = null }
     if (table == null) return
 
-    var ops = null
-    try { ops = McRegistryOps.create(McJsonOps.INSTANCE, event.getRegistries()) } catch (eO) {
-      logTableFail(name, 'registryOps', eO)
+    var candidates = opsCandidates(event)
+    if (!candidates || candidates.length === 0) {
+      logTableFail(name, 'registryOps', '쓸 수 있는 RegistryOps 후보가 없습니다')
       return
     }
 
-    // ① 테이블 → JSON
+    // ① 테이블 → JSON (홀더 검증에 걸리면 다음 ops 후보로 다시 시도)
     var json = null
-    try {
-      var enc = McLootTable.DIRECT_CODEC.encodeStart(ops, table)
-      var opt = enc.result()
-      if (opt != null && opt.isPresent()) json = opt.get()
-      else { logTableFail(name, 'encode', enc); return }
-    } catch (eEn) { logTableFail(name, 'encode', eEn); return }
+    var ops = null
+    var lastEncErr = null
+    for (var ci = 0; ci < candidates.length && json == null; ci++) {
+      try {
+        var enc = McLootTable.DIRECT_CODEC.encodeStart(candidates[ci].ops, table)
+        var encOut = partialOf(enc)
+        if (encOut.value != null) {
+          json = encOut.value
+          ops = candidates[ci].ops
+          if (encOut.partial) STATS.partial++
+          if (candidates[ci].label !== 'event') {
+            STATS.opsFallback = Number(STATS.opsFallback || 0) + 1
+          }
+        } else lastEncErr = enc
+      } catch (eEn) { lastEncErr = eEn }
+    }
+    if (json == null) {
+      if (isHolderValidationError(lastEncErr)) { STATS.skipped++; return }
+      logTableFail(name, 'encode', lastEncErr)
+      return
+    }
 
     // ② 인첸트 함수·마법부여 책 정리 (실제로 바뀐 게 있을 때만 되돌린다)
     var local = { removed: 0, books: 0, bookEntries: 0, mending: 0 }
@@ -697,12 +798,34 @@
 
     // ③ JSON → 테이블 (여기까지 왔으면 인첸트/책이 있던 테이블 — 실패하면 빈 테이블로 막는다)
     var rebuilt = null
-    try {
-      var dec = McLootTable.DIRECT_CODEC.parse(ops, json)
-      var opt2 = dec.result()
-      if (opt2 != null && opt2.isPresent()) rebuilt = opt2.get()
-      else { emptyTableFailClosed(event, name, 'decode', dec); return }
-    } catch (eDe) { emptyTableFailClosed(event, name, 'decode', eDe); return }
+    var lastDecErr = null
+    // encode 에 성공한 ops 를 먼저, 안 되면 나머지 후보도 시도한다.
+    //   부분 결과 decode 는 엔트리/조건이 빠졌을 수 있어 완전한 결과가 나올 때까지만 쓴다.
+    var decOrder = []
+    for (var di = 0; di < candidates.length; di++) {
+      if (candidates[di].ops === ops) decOrder.unshift(candidates[di])
+      else decOrder.push(candidates[di])
+    }
+    var partialRebuilt = null
+    for (var dj = 0; dj < decOrder.length && rebuilt == null; dj++) {
+      try {
+        var dec = McLootTable.DIRECT_CODEC.parse(decOrder[dj].ops, json)
+        var decOut = partialOf(dec)
+        if (decOut.value != null && !decOut.partial) rebuilt = decOut.value
+        else if (decOut.value != null && partialRebuilt == null) {
+          partialRebuilt = decOut.value
+          lastDecErr = dec
+        } else lastDecErr = dec
+      } catch (eDe) { lastDecErr = eDe }
+    }
+    if (rebuilt == null && partialRebuilt != null) {
+      rebuilt = partialRebuilt
+      STATS.decodePartial++
+      if (STATS.decodePartial <= 10) {
+        console.warn(TAG + ' ' + name + ' — decode 부분 결과 사용: ' + shortErr(lastDecErr))
+      }
+    }
+    if (rebuilt == null) { emptyTableFailClosed(event, name, 'decode', lastDecErr); return }
 
     // ④ 갈아끼운다
     try { event.setTable(rebuilt) } catch (eSet) { emptyTableFailClosed(event, name, 'setTable', eSet); return }
@@ -957,7 +1080,8 @@
       console.info(TAG + ' 루트 정리 — 테이블 ' + STATS.tables + '개 확인 · ' + STATS.changed +
         '개 수정 · 인첸트 함수 ' + STATS.removed + '개 제거 · 마법부여책 ' + STATS.bookEntries +
         '개를 일반 책으로 · 책 인첸트 유지 ' + STATS.books + '개 · 수선 ' +
-        (STATS.tableMending + STATS.spawnMending + STATS.dropMending) + '개 제거 · 실패 ' + STATS.fail + '개 · ' + STATS.ms + 'ms')
+        (STATS.tableMending + STATS.spawnMending + STATS.dropMending) + '개 제거 · 실패 ' + STATS.fail +
+        '개 · 스킵 ' + STATS.skipped + '개 · 부분결과 ' + STATS.partial + '개 · ops대체 ' + STATS.opsFallback + '개 · ' + STATS.ms + 'ms')
       if (STATS.tables === 0 && LOOT_TABLE_READY) {
         console.warn(TAG + ' 루트 테이블 로드 이벤트가 아직 없었습니다. 이번 실행은 L2/L3/L4만 적용되니, ' +
           '한 번 /reload 하거나 서버를 다시 켜 주세요. (그 뒤 /루트인첸 으로 확인)')
@@ -989,6 +1113,7 @@
         p.tell(Text.gray('  fail-closed     : 빈 테이블 ' + STATS.tableEmptied + ' · 몹 장비 제거 ' + STATS.spawnRemoved +
           ' · 드롭 제거 ' + STATS.dropRemoved + '개'))
         p.tell(Text.gray('  L1 소요 시간 : ' + STATS.ms + 'ms'))
+        p.tell(Text.gray('  스킵 ' + STATS.skipped + '개 (홀더 검증 — 조건 참조만 든 테이블)'))
         p.tell(Text.gray('  실패 ' + STATS.fail + '개' +
           (STATS.failNames.length > 0 ? ' — ' + STATS.failNames.slice(0, 6).join(', ') : '')))
         if (STATS.tables === 0) {
