@@ -16,8 +16,17 @@
 //        ────────────────────────────────
 //        정보 보기
 //        파티 초대                     같은 파티
+//        ────────────────────────────────
+//        귓속말
+//        우편 보내기
+//        거래 신청                     오프라인
 //     · 정보 보기 = 프로필 카드(착용 칭호·보유 칭호·생활 6종·플레이 시간·파티)
 //     · 파티 초대 = 한 번 더 묻고(350ms 클릭 가드) [취소]/[초대] → 서버가 FTB Teams 로 초대
+//     · 귓속말    = 채팅 입력창을 열고 `/w <아이디> ` 를 채워 둔다 (이어서 쓰고 Enter)
+//     · 우편 보내기 = 우편함 쓰기 화면(Mail_Client_v1)을 열면서 받는 사람을 채운다 (오프라인도 가능)
+//     · 거래 신청  = `/거래 <아이디>` 를 서버로 바로 보낸다 (거리·전투 판정은 Trade_Server_v1 이 한다)
+//     · 접속하지 않은 사람에게는 귓속말·거래 행을 `오프라인` 으로 비활성 (우편은 그대로 보낼 수 있다)
+//     · 자기 이름은 메뉴를 열지 않는다 — 본인에게 못 보내는 항목이 애초에 보이지 않는다
 //     · 팝업 밖 클릭 · ESC · 휠 = 팝업만 닫힌다 (채팅창은 그대로)
 //     · 우클릭 한 번에 채팅 조회(자바 호출)는 1회, 서버 전송 1회. 메뉴는 즉시 열고 값만 답이 오면 채운다
 //     · 이 경로에서 예외가 두 번 나면 5초만 쉽다 (이번 판 내내 끄지 않는다 — 조용히 안 뜨는 상태 방지)
@@ -514,11 +523,19 @@
   // ══════════════════════════════════════════════
   // 우클릭 팝업
   // ══════════════════════════════════════════════
-  var PAD = 6, HEAD_H = 18, ROW_H = 14, MIN_W = 132, EDGE = 3, Z = 400
+  var PAD = 6, HEAD_H = 18, ROW_H = 14, SEP_H = 5, MIN_W = 132, EDGE = 3, Z = 400
   var ASK_GUARD_MS = 350
   var WAIT_MS = 3000
   var LIT_COLS = 40            // 강조 칸 좌우 조회 한도 (최대 80회)
-  var ROWS = [{ k: 'info', label: '정보 보기' }, { k: 'invite', label: '파티 초대' }]
+  // 메뉴 줄 — sep 은 묶음 사이 구분선(높이 SEP_H). 순서를 바꾸면 클릭 검사도 같이 따라간다(rowRect)
+  var ROWS = [
+    { k: 'info', label: '정보 보기' },
+    { k: 'invite', label: '파티 초대' },
+    { k: 'sep', label: '' },
+    { k: 'whisper', label: '귓속말' },
+    { k: 'mail', label: '우편 보내기' },
+    { k: 'trade', label: '거래 신청' }
+  ]
   var INFO_W = 212
   var INFO_HEAD = 26
   var INFO_LINE = 11
@@ -632,6 +649,98 @@
     return true
   }
 
+  // ══════════════════════════════════════════════
+  // 메뉴 동작 — 귓속말 · 우편 보내기 · 거래 신청
+  //   · 모두 closePop() 으로 팝업만 닫고 채팅창·다른 화면을 새로 연다
+  //   · 실패해도 예외를 밖으로 내보내지 않는다 (메뉴 경로와 같은 규칙)
+  // ══════════════════════════════════════════════
+
+  // 채팅 입력창을 열고 글자를 미리 채워 둔다 (플레이어가 이어서 쓰고 Enter)
+  function prefillChat(text) {
+    closePop()
+    var t = String(text === undefined || text === null ? '' : text)
+    if (!t) return false
+    try {
+      if (!ChatScreenCls) return false
+      mc.setScreen(new ChatScreenCls(t))
+      return true
+    } catch (e) {
+      logOnce('채팅 입력창 열기', e)
+      return false
+    }
+  }
+
+  // 명령 실행 — 입력 기록에 "/거래 닉네임" 이 남지 않게 서버로 바로 보낸다.
+  //   sendCommand(서명 없는 명령) → sendUnsignedCommand → 둘 다 없으면 입력창에 채워 둔다
+  function runCommand(cmd) {
+    var text = String(cmd === undefined || cmd === null ? '' : cmd).replace(/^\s+|\s+$/g, '')
+    if (!text) return false
+    var conn = null
+    try { if (mc.player) conn = mc.player.connection } catch (e0) { conn = null }
+    if (!conn) { try { conn = mc.getConnection() } catch (e1) { conn = null } }
+    var sent = false
+    try {
+      if (conn && typeof conn.sendCommand === 'function') {
+        conn.sendCommand(text)
+        sent = true
+      }
+    } catch (e2) { sent = false }
+    if (!sent) {
+      try {
+        if (conn && typeof conn.sendUnsignedCommand === 'function') {
+          conn.sendUnsignedCommand(text)
+          sent = true
+        }
+      } catch (e3) { sent = false }
+    }
+    if (!sent) prefillChat('/' + text)
+    return sent
+  }
+
+  // 귓속말 — 바닐라 /w <아이디> 뒤에 커서가 있는 채팅 입력창
+  function doWhisper(name) {
+    var who = String(name === undefined || name === null ? '' : name)
+    if (!who) return false
+    dbg('메뉴 → 귓속말 ' + who)
+    return prefillChat('/w ' + who + ' ')
+  }
+
+  // 우편 보내기 — 우편함 쓰기 화면(Mail_Client_v1 의 Mail.cli)을 열면서 받는 사람을 채운다.
+  //   우편함 스크립트가 없으면 /우편함 으로 받은함부터 연다 (받는 사람은 손으로).
+  function doMail(name) {
+    var who = String(name === undefined || name === null ? '' : name)
+    if (!who) return false
+    closePop()
+    var M = null
+    try { M = global.Mail } catch (e0) { M = null }
+    try {
+      if (M && M.cli && typeof M.cli.newState === 'function' && typeof M.cli.openScreen === 'function') {
+        var st = M.cli.newState()
+        st.tab = M.TAB.WRITE       // 쓰기 탭
+        st.toText = who            // init 에서 받는 사람 칸에 그대로 들어간다
+        st.openedAt = Date.now()
+        M.cli.openScreen(st)
+        dbg('메뉴 → 우편 쓰기 ' + who)
+        // 잔액·가방·명단은 서버가 채운다 — 열자마자 한 번 새로고침
+        try {
+          if (mc.player) mc.player.sendData(M.CH.ACT, { act: M.ACT.REFRESH, tab: st.tab })
+        } catch (eR) { logOnce('우편 새로고침', eR) }
+        return true
+      }
+    } catch (e) { logOnce('우편 쓰기 열기', e) }
+    runCommand('우편함')
+    return false
+  }
+
+  // 거래 신청 — /거래 <아이디>. 거리(12블록)·전투 중·이미 거래 중 판정은 Trade_Server_v1 이 한다
+  function doTrade(name) {
+    var who = String(name === undefined || name === null ? '' : name)
+    if (!who) return false
+    closePop()
+    dbg('메뉴 → 거래 신청 ' + who)
+    return runCommand('거래 ' + who)
+  }
+
   // 이름은 굵게 그리지 않는다 — 마인크래프트의 굵게(bold)는 같은 글자를 1px 옆에 한 번 더 찍는
   //   방식이라, 한글 닉네임은 "두 번 겹쳐 찍힌" 것처럼 보였다
   //   (2026-12-16 보고: 프로필 카드 헤더 [광부] 디훈 의 '디훈' 이 굵게 두 번)
@@ -715,13 +824,42 @@
     return '생활 ' + life
   }
 
+  function rowH(i) {
+    return ROWS[i] && ROWS[i].k === 'sep' ? SEP_H : ROW_H
+  }
+
+  // 메뉴 판 높이 — 머리 + 줄들(+구분선) + 아래 여백
+  function menuHeight() {
+    var h = PAD + HEAD_H + 2 + PAD
+    for (var i = 0; i < ROWS.length; i++) h += rowH(i)
+    return h
+  }
+
   function rowRect(p, i) {
-    return { x: p.x + 5, y: p.y + PAD + HEAD_H + 2 + i * ROW_H, w: p.w - 10, h: ROW_H }
+    var y = p.y + PAD + HEAD_H + 2
+    for (var j = 0; j < i; j++) y += rowH(j)
+    return { x: p.x + 5, y: y, w: p.w - 10, h: rowH(i) }
   }
 
   function canInviteRow(p) {
     if (p.same) return false
     return !!p.canInvite
+  }
+
+  // 이 자리에 올 수 없는 사람에게만 이유를 적는다 (누르면 아무 일도 안 한다)
+  function rowOff(p, row) {
+    var k = row && row.k ? String(row.k) : ''
+    if (k === 'invite') return canInviteRow(p) ? '' : inviteBlockWhy(p)
+    if (k === 'whisper' || k === 'trade') return onlineNow(p) ? '' : '오프라인'
+    return ''
+  }
+
+  // 접속 여부 — chat:who 는 접속 중인 사람에게만 답하므로, 답이 없으면(정보 없음) 오프라인으로 본다.
+  //   답을 기다리는 동안은 눌러 볼 수 있게 둔다 (최종 판정은 서버·바닐라 명령이 한다)
+  function onlineNow(p) {
+    if (p.ready) return true
+    if (p.failed) return false
+    return true
   }
 
   function inviteBlockWhy(p) {
@@ -754,8 +892,18 @@
     } else {
       var nameW = nameWidth(font, p)
       p.w = Math.max(MIN_W, 20 + nameW + 8 + tw(font, subText(p), false) + 12)
-      p.h = PAD + HEAD_H + 2 + ROW_H * ROWS.length + PAD
+      p.h = menuHeight()
     }
+    // 줄 오른쪽 안내(같은 파티 · 권한 없음 · 오프라인)까지 들어갈 만큼 넓힌다
+    var hintW = tw(font, '권한 없음', false)
+    if (hintW < tw(font, '오프라인', false)) hintW = tw(font, '오프라인', false)
+    var labelW = 0
+    for (var ri = 0; ri < ROWS.length; ri++) {
+      var lw = tw(font, ROWS[ri].label, false)
+      if (lw > labelW) labelW = lw
+    }
+    var needW = 6 + labelW + 10 + hintW + 6
+    if (p.w < needW) p.w = needW
     p.x = p.mx + 2
     p.y = p.my - p.h - 2
     if (p.y < EDGE) p.y = p.my + 2
@@ -839,12 +987,17 @@
     var i, r, hov, off
     for (i = 0; i < ROWS.length; i++) {
       r = rowRect(p, i)
-      off = ROWS[i].k === 'invite' && !canInviteRow(p)
+      if (ROWS[i].k === 'sep') {
+        // 묶음 사이 구분선 — (정보·파티) 와 (귓속말·우편·거래)
+        fillRect(g, r.x + 1, r.y + Math.floor(SEP_H / 2), r.w - 2, 1, C_LINE)
+        continue
+      }
+      off = rowOff(p, ROWS[i])
       hov = !off && hit(mx, my, r)
       drawRowPlate(g, r, hov, false)
       // 밝은 판 위의 어두운 글자(선택 행)는 굵게 하지 않는다 — 굵게는 1px 두 번 찍기라 겹쳐 보인다
       drawTxt(g, font, ROWS[i].label, r.x + 6, r.y + 3, off ? C_DIM2 : (hov ? C_INK : C_CREAM), false, false)
-      if (off) drawTxtR(g, font, inviteBlockWhy(p), r.x + r.w - 6, r.y + 3, C_DIM2, false, false)
+      if (off) drawTxtR(g, font, off, r.x + r.w - 6, r.y + 3, C_DIM2, false, false)
     }
   }
 
@@ -1145,6 +1298,7 @@
           return
         }
         for (var i = 0; i < ROWS.length; i++) {
+          if (ROWS[i].k === 'sep') continue
           if (!hit(mx, my, rowRect(p, i))) continue
           if (ROWS[i].k === 'invite') {
             if (!canInviteRow(p)) return
@@ -1154,8 +1308,16 @@
             place(p, s, mc.font)
             return
           }
-          p.mode = 'info'
-          place(p, s, mc.font)
+          if (ROWS[i].k === 'info') {
+            p.mode = 'info'
+            place(p, s, mc.font)
+            return
+          }
+          // 오프라인 등 지금 할 수 없는 항목 — 아무것도 보내지 않는다
+          if (rowOff(p, ROWS[i])) return
+          if (ROWS[i].k === 'whisper') { menuTry('귓속말', () => { doWhisper(p.name) }, null); return }
+          if (ROWS[i].k === 'mail') { menuTry('우편 보내기', () => { doMail(p.name) }, null); return }
+          if (ROWS[i].k === 'trade') { menuTry('거래 신청', () => { doTrade(p.name) }, null); return }
           return
         }
         return

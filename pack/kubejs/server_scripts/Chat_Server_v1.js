@@ -418,8 +418,10 @@
   // ───────────────────────── 파티 채팅 ─────────────────────────
   var lastPartyMsg = {}
   function partyChat(p, rawText) {
-    var text = stripCodes(String(rawText || ''))
-    text = text.replace(/[\r\n\t]/g, ' ').replace(/\s+/g, ' ').trim()
+    // 줄바꿈·탭은 먼저 공백으로 바꾼다 — stripCodes 가 제어문자를 지우므로 순서를 바꾸면
+    //   "여러줄메시지" 처럼 붙여 버린다 (아래 \s+ 정리와 같은 뜻)
+    var text = String(rawText || '').replace(/[\r\n\t]/g, ' ')
+    text = stripCodes(text).replace(/\s+/g, ' ').trim()
     if (!text) return
     if (text.length > 256) text = text.substring(0, 256)
     // 파티 채팅 스팸 방지 — 0.35초에 한 번 (명령어 /파티 도 같은 제한)
