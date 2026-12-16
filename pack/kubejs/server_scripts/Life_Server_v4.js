@@ -1107,21 +1107,49 @@
   //   · 저장: server.persistentData 'life_placed_v1' 에 "차원|x|y|z|블록id" 줄 목록 (최대 2만 개, 오래된 것부터 버림)
   //   · 쓰기는 틱에서 5초마다 한 번만 (설치 연타로 매번 긴 문자열을 쓰지 않게), 서버 종료 때도 한 번 더 시도
   //   · 피스톤 이동은 PistonEvent Pre/Post로 기록 좌표를 따라 옮긴다 (아래)
-  //   · 한계: Create 컨트랩션으로 '옮겨진' 설치 블록, 폭발 등으로 사라진 기록은 추적하지 못한다
+  //   · Create 컨트랩션 이동은 엔티티 합류/이탈 이벤트로 기록을 따라 옮긴다 (아래)
+  //   · 한계: 폭발 등으로 사라진 기록, 렌치로 집어 아이템이 된 마인카트 컨트랩션은 추적하지 못한다
   // ══════════════════════════════════════════════
   var PLACED_KEY = 'life_placed_v1'
   var PLACED_MAX = 20000
   var placedCache = null   // { map: {key:1}, order: [key...], dirty: bool }
+  var placedServerRef = null
+
+  // 이 KubeJS 빌드에는 Utils.getServer() 가 없다 (호출하면 예외) — 서버 객체는
+  // ServerEvents.loaded/tick 의 event.server 로 잡아 둔다. 이게 없으면
+  // loadPlaced()가 항상 null 이라 설치 기록 자체가 동작하지 않는다.
+  try {
+    ServerEvents.loaded(event => { try { placedServerRef = event.server } catch (e) {} })
+  } catch (eLoadedPlaced) {}
+  try {
+    ServerEvents.tick(event => { try { if (event.server) placedServerRef = event.server } catch (e) {} })
+  } catch (eTickPlaced) {}
 
   function placedServer() {
-    try { return Utils.getServer() } catch (e) { return null }
+    if (placedServerRef) return placedServerRef
+    try { if (Utils.server) return Utils.server } catch (e) {}
+    return null
+  }
+
+  // 이 KubeJS 빌드에서 level.dimension 은 함수가 아니라 'minecraft:overworld'
+  // 문자열로 읽히는 프로퍼티다 (dimension().location() 은 예외). 설치 기록·
+  // 피스톤·컨트랩션이 같은 차원 표기를 써야 키가 맞으므로 한 곳에서 뽑는다.
+  function levelDimId(level) {
+    if (!level) return ''
+    try {
+      var d = level.dimension
+      if (d) return String(typeof d === 'function' ? d().location() : d)
+    } catch (e1) {}
+    try { return String(level.dimension().location()) } catch (e2) {}
+    return ''
   }
 
   function blockDimId(block) {
-    try { return String(block.level.dimension().location()) } catch (e1) {}
-    try { return String(block.getLevel().dimension().location()) } catch (e2) {}
-    try { return String(block.level.dimensionLocation) } catch (e3) {}
-    return ''
+    var dim = ''
+    try { dim = levelDimId(block.level) } catch (e1) {}
+    if (dim) return dim
+    try { dim = levelDimId(block.getLevel()) } catch (e2) {}
+    return dim
   }
 
   function blockCoord(block, axis) {
@@ -1249,9 +1277,7 @@
   }
 
   function pistonKey(level, pos, id) {
-    var dim = ''
-    try { dim = String(level.dimension().location()) } catch (e) { dim = '' }
-    return dim + '|' + pos.getX() + '|' + pos.getY() + '|' + pos.getZ() + '|' + id
+    return levelDimId(level) + '|' + pos.getX() + '|' + pos.getY() + '|' + pos.getZ() + '|' + id
   }
 
   onNative('net.neoforged.neoforge.event.level.PistonEvent$Pre', 'placed_piston_pre', event => {
@@ -1324,6 +1350,230 @@
       cache.order.push(removed[i])
     }
     if (removed.length > 0 || pending.destroys.length > 0) cache.dirty = true
+  })
+
+  // Create 컨트랩션 이동 추적 — 설치 기록이 블록을 따라간다.
+  // Create 6.0.10 jar 에는 컨트랩션 조립/해체 이벤트가 없다 (api/event 는
+  // PipeCollisionEvent·TrackGraphMergeEvent·BlockEntityBehaviourEvent 뿐이고,
+  // Contraption/AbstractContraptionEntity 는 이벤트를 쏘지 않는다. 해체는
+  // Level.setBlock 직접 호출이라 EntityPlaceEvent 도 안 온다).
+  // 그래서 NeoForge 엔티티 라이프사이클로 우회한다:
+  //   · 조립: 모든 조립 경로(베어링·기계 피스톤·풀리·갠트리·카트 조립기·엘리베이터·
+  //     시계 베어링·열차)가 removeBlocksFromWorld → setPos → addFreshEntity 순서라
+  //     EntityJoinLevelEvent(loadedFromDisk=false) 시점에 엔티티 위치/축이 이미
+  //     조립 자리로 맞춰져 있다. 이때 컨트랩션 안 광석·호박·수박의 월드 좌표를
+  //     계산해 설치 기록이 있으면 기록을 지우고, 로컬 좌표를 엔티티
+  //     persistentData('life_placed_contraption')에 보관한다 (엔티티 NBT에 실려
+  //     청크 언로드·서버 재시작·차원 이동에도 따라간다).
+  //   · 해체: AbstractContraptionEntity.disassemble()이 addBlocksToWorld로 블록을
+  //     놓고 discard 하므로, EntityLeaveLevelEvent 시점에 contraption.disassembled
+  //     가 true 이고 블록이 이미 월드에 있다. 같은 transform 으로 착지 좌표를
+  //     계산하고, 그 자리에 실제로 같은 블록이 있을 때만 기록을 되살린다.
+  //     청크 언로드·킬·아이템 픽업으로 떠날 때는 disassembled=false 라 아무것도
+  //     하지 않는다 (보관은 엔티티에 그대로 남는다).
+  //   · transform 은 makeStructureTransform()이 protected 라, 세 엔티티 타입의
+  //     공식을 public API 로 그대로 재현한다 (jar 바이트코드 확인):
+  //       offset = BlockPos.containing(getAnchorVec() + (0.5,0.5,0.5))
+  //       ControlledContraptionEntity: getRotationAxis() 축에 getAngle(1)도
+  //       OrientedContraptionEntity(+열차 Carriage): Y축에 -yaw + getInitialYaw()도
+  //       GantryContraptionEntity: 회전 없음
+  //     착지 좌표 계산은 StructureTransform.apply(BlockPos) 와 같은 식을 JS 정수
+  //     연산으로 재현한다 (각도를 90도 단위로 스냅한 뒤 VecHelper.rotate 의
+  //     축별 회전식 적용). StructureTransform 을 직접 만들지 않는 이유는 Rhino
+  //     오버로드 해석이 (BlockPos,float,float,float) 대신
+  //     (BlockPos,Axis,Rotation,Mirror) 생성자를 골라 예외를 내기 때문이다
+  //     (2026-12-16 테스트 서버에서 확인).
+  //   · 오탐 방지: 조립 주장(claim)은 ①기록이 계산 좌표에 실제로 있고 ②그 자리
+  //     월드 블록이 공기일 때만 한다 (조립 직후엔 removeBlocksFromWorld 로 비어
+  //     있다. 열차 엔티티가 나중에 다른 자리에서 나타나는 경우처럼 계산 좌표에
+  //     남의 설치 광석이 그대로 서 있으면 주장하지 않는다). 해체 복원은
+  //     ①disassembled=true ②착지 자리에 같은 id 블록이 실제로 있을 때만 한다.
+  //     그래서 자연 광석이 설치 기록으로 잘못 찍힐 경로가 없다.
+  //   · 한계: 렌치로 집어 아이템이 된 마인카트 컨트랩션은 MinecartContraptionItem
+  //     이 Contraption.writeNBT 만 저장해 엔티티 persistentData 가 사라지므로
+  //     보관이 끊긴다. 이 수정 전에 이미 조립돼 있던 컨트랩션도 기록이 옛 자리에
+  //     남아 있어 주장 대상이 아니다 (해체 후 다시 조립하면 그때부터 추적).
+  var CONTRAPTION_STASH_KEY = 'life_placed_contraption'
+  var BlockPosClass = null
+  try { BlockPosClass = Java.loadClass('net.minecraft.core.BlockPos') } catch (eBP) { BlockPosClass = null }
+
+  function contraptionEntityOf(event) {
+    var entity = null
+    try { entity = event.getEntity() } catch (e) { entity = null }
+    if (!entity) return null
+    // AbstractContraptionEntity 계열만 getContraption/getAnchorVec 를 가진다
+    try {
+      if (typeof entity.getContraption !== 'function') return null
+      if (typeof entity.getAnchorVec !== 'function') return null
+    } catch (e2) { return null }
+    return entity
+  }
+
+  function contraptionStashData(entity) {
+    try {
+      var data = entity.getPersistentData()
+      if (data) return data
+    } catch (e) {}
+    try { return entity.persistentData || null } catch (e2) { return null }
+  }
+
+  // makeStructureTransform() 재현 — 실패하면 null (추적만 포기, 게임 진행 무영향)
+  // 반환: { ox, oy, oz, axis: 'x'|'y'|'z'|null, angle: 90도 단위로 스냅된 각도 }
+  function contraptionTransform(entity) {
+    var anchorVec = entity.getAnchorVec()
+    if (!anchorVec) return null
+    var ax = (typeof anchorVec.x === 'number') ? anchorVec.x : Number(anchorVec.x())
+    var ay = (typeof anchorVec.y === 'number') ? anchorVec.y : Number(anchorVec.y())
+    var az = (typeof anchorVec.z === 'number') ? anchorVec.z : Number(anchorVec.z())
+    if (isNaN(ax) || isNaN(ay) || isNaN(az)) return null
+    // offset = BlockPos.containing(getAnchorVec() + (0.5,0.5,0.5))
+    var t = {
+      ox: Math.floor(ax + 0.5), oy: Math.floor(ay + 0.5), oz: Math.floor(az + 0.5),
+      axis: null, angle: 0
+    }
+    var rawAngle = 0
+    if (typeof entity.getRotationAxis === 'function' && typeof entity.getAngle === 'function') {
+      // ControlledContraptionEntity (베어링·기계 피스톤·풀리·엘리베이터·시계 베어링)
+      var axis = entity.getRotationAxis()
+      if (!axis) return t
+      var axisName = String(axis.getName ? axis.getName() : axis)
+      if (axisName !== 'x' && axisName !== 'y' && axisName !== 'z') return null
+      t.axis = axisName
+      rawAngle = Number(entity.getAngle(1))
+    } else if (typeof entity.getInitialYaw === 'function') {
+      // OrientedContraptionEntity (카트 조립기·마인카트·열차 CarriageContraptionEntity)
+      t.axis = 'y'
+      rawAngle = -Number(entity.yaw) + Number(entity.getInitialYaw())
+    }
+    // 그 외(GantryContraptionEntity)는 회전 없음
+    if (isNaN(rawAngle)) return null
+    // StructureTransform 생성자의 스냅: round(angle/90)*90 (JS/Java Math.round 동일)
+    var snapped = Math.round(rawAngle / 90) * 90
+    t.angle = ((snapped % 360) + 360) % 360
+    return t
+  }
+
+  // StructureTransform.apply(BlockPos) 재현 — 로컬 좌표 → 착지 월드 좌표 [x,y,z]
+  // applyWithoutOffset 은 중심 기준 회전이라 정수 로컬 좌표는 그대로 회전하면 된다.
+  function contraptionWorldPos(t, lx, ly, lz) {
+    var x = lx, y = ly, z = lz
+    if (t.axis && t.angle !== 0) {
+      var c = (t.angle === 180) ? -1 : 0
+      var s = (t.angle === 90) ? 1 : (t.angle === 270) ? -1 : 0
+      // VecHelper.rotate 의 축별 식 (sin=s, cos=c)
+      if (t.axis === 'x') { var ny = y * c - z * s; z = z * c + y * s; y = ny }
+      else if (t.axis === 'y') { var nx = x * c + z * s; z = z * c - x * s; x = nx }
+      else if (t.axis === 'z') { var mx = x * c - y * s; y = y * c + x * s; x = mx }
+    }
+    return [t.ox + x, t.oy + y, t.oz + z]
+  }
+
+  function contraptionBlockId(state) {
+    try {
+      if (!state || state.isAir()) return ''
+      if (BuiltInRegistries) return String(BuiltInRegistries.BLOCK.getKey(state.getBlock()))
+    } catch (e) {}
+    return ''
+  }
+
+  function isTrackedContraptionId(id) {
+    if (id === 'minecraft:pumpkin' || id === 'minecraft:melon') return true
+    if (id.indexOf('_ore') >= 0) return true
+    if (id === 'minecraft:ancient_debris') return true
+    // isOreBlock 의 c:ores 태그 검사는 KubeJS 블록 래퍼가 필요해 여기선 못 쓴다.
+    // 이름에 _ore 가 없는 모드 광석은 컨트랩션 추적에서 빠지지만, 그 경우도
+    // 기록이 옛 자리에 남을 뿐 자연 광석을 잘못 찍지는 않는다.
+    return false
+  }
+
+  onNative('net.neoforged.neoforge.event.entity.EntityJoinLevelEvent', 'placed_contraption_join', event => {
+    var entity = contraptionEntityOf(event)
+    if (!entity) return
+    var level = event.getLevel()
+    if (!level || level.isClientSide()) return
+    try { if (event.loadedFromDisk()) return } catch (eDisk) { return }
+    var contraption = entity.getContraption()
+    if (!contraption || contraption.disassembled) return
+    var data = contraptionStashData(entity)
+    if (!data) return
+    if (nbtStr(data, CONTRAPTION_STASH_KEY)) return   // 이미 보관 중 (차원 이동·재합류)
+    var cache = loadPlaced()
+    if (!cache || cache.order.length < 1) return
+    var transform = contraptionTransform(entity)
+    if (!transform) return
+    var dim = levelDimId(level)
+    if (!dim) return
+    var stash = []
+    var it = contraption.getBlocks().entrySet().iterator()
+    while (it.hasNext()) {
+      var entry = it.next()
+      var info = entry.getValue()
+      if (!info) continue
+      var id = contraptionBlockId(info.state())
+      if (!id || !isTrackedContraptionId(id)) continue
+      var local = entry.getKey()
+      var wp = contraptionWorldPos(transform, local.getX(), local.getY(), local.getZ())
+      var key = dim + '|' + wp[0] + '|' + wp[1] + '|' + wp[2] + '|' + id
+      if (!cache.map[key]) continue
+      // 조립 직후 그 자리는 비어 있어야 한다 — 블록이 그대로 서 있으면
+      // 이 컨트랩션의 블록이 아니므로 주장하지 않는다 (오탐 방지)
+      if (!BlockPosClass) return
+      var inWorld = ''
+      try { inWorld = contraptionBlockId(level.getBlockState(new BlockPosClass(wp[0], wp[1], wp[2]))) } catch (eWorld) { inWorld = '?' }
+      if (inWorld) continue
+      delete cache.map[key]
+      var idx = cache.order.indexOf(key)
+      if (idx >= 0) cache.order.splice(idx, 1)
+      cache.dirty = true
+      stash.push(local.getX() + ',' + local.getY() + ',' + local.getZ() + '|' + id)
+    }
+    if (stash.length > 0) data.putString(CONTRAPTION_STASH_KEY, stash.join('\n'))
+  })
+
+  onNative('net.neoforged.neoforge.event.entity.EntityLeaveLevelEvent', 'placed_contraption_leave', event => {
+    var entity = contraptionEntityOf(event)
+    if (!entity) return
+    var level = event.getLevel()
+    if (!level || level.isClientSide()) return
+    var contraption = entity.getContraption()
+    // 해체로 떠나는 경우만 복원한다 — 청크 언로드/킬/픽업은 보관을 그대로 둔다
+    if (!contraption || !contraption.disassembled) return
+    var data = contraptionStashData(entity)
+    if (!data) return
+    var text = nbtStr(data, CONTRAPTION_STASH_KEY)
+    if (!text) return
+    var cache = loadPlaced()
+    if (!cache) return
+    var transform = contraptionTransform(entity)
+    if (!transform || !BlockPosClass) return
+    var dim = levelDimId(level)
+    if (!dim) return
+    var lines = String(text).split('\n')
+    for (var i = 0; i < lines.length; i++) {
+      var parts = String(lines[i]).trim().split('|')
+      if (parts.length !== 2) continue
+      var coords = parts[0].split(',')
+      if (coords.length !== 3) continue
+      var lx = parseInt(coords[0], 10), ly = parseInt(coords[1], 10), lz = parseInt(coords[2], 10)
+      if (isNaN(lx) || isNaN(ly) || isNaN(lz)) continue
+      var id = parts[1]
+      var wp = contraptionWorldPos(transform, lx, ly, lz)
+      // 착지 자리에 실제로 같은 블록이 있을 때만 되살린다 — 막혀서 아이템으로
+      // 떨어졌거나 부서진 블록의 기록을 엉뚱한 자리에 남기지 않는다
+      var inWorld = ''
+      try { inWorld = contraptionBlockId(level.getBlockState(new BlockPosClass(wp[0], wp[1], wp[2]))) } catch (eWorld) { inWorld = '' }
+      if (inWorld !== id) continue
+      var key = dim + '|' + wp[0] + '|' + wp[1] + '|' + wp[2] + '|' + id
+      if (cache.map[key]) continue
+      cache.map[key] = 1
+      cache.order.push(key)
+      while (cache.order.length > PLACED_MAX) {
+        var old = cache.order.shift()
+        delete cache.map[old]
+      }
+      cache.dirty = true
+    }
+    try { data.remove(CONTRAPTION_STASH_KEY) } catch (eRemove) {}
   })
 
   // ══════════════════════════════════════════════
