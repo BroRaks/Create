@@ -3,7 +3,7 @@
 //  ✉️  우 편 함 — 화면 (클라이언트)
 //
 //  필요: startup_scripts/Mail_Shared_v1.js · server_scripts/Mail_Server_v1.js
-//        assets/kubejs/textures/gui/mail_v1/*.png   (없으면 코드 그림으로 자동 폴백)
+//        assets/kubejs/textures/gui/mail_parchment/*.png (밝은 양피지, 없으면 코드 그림 폴백)
 //
 //  화면 구성
 //    [받은 우편함] 왼쪽 우편 목록 → 오른쪽 편지지(본문·첨부 4칸·원) · [수령하기] [삭제]
@@ -27,8 +27,46 @@
   var CH = Mail.CH
   var ACT = Mail.ACT
   var TAB = Mail.TAB
-  var C = Mail.C
-  var TEX = Mail.TEX
+  // 밝은 양피지 리디자인 — 공유 파일은 건드리지 않고 클라이언트에서만 재지정한다.
+  // TEX: 키와 TEX_SIZE/NINE 은 기존과 동일, 경로만 mail_v1 → mail_parchment.
+  var TEX = {}
+  for (var texKey in Mail.TEX) {
+    TEX[texKey] = String(Mail.TEX[texKey]).replace('textures/gui/mail_v1/', 'textures/gui/mail_parchment/')
+  }
+  // C: 어두운 가죽 배경 전제였던 색을 밝은 양피지(#F6E7C3~#FFF4D2) 기준으로 다시 잡는다.
+  //    금색/종이색 글자(goldHi·paper 등)는 잉크색으로, 테두리는 금박(#B08A46/#C9A24C)으로.
+  var C = {}
+  for (var cKey in Mail.C) C[cKey] = Mail.C[cKey]
+  C.ink = (0xFF3A2A16 | 0)
+  C.inkSoft = (0xFF5C4226 | 0)
+  C.inkFaint = (0xFF7C6140 | 0)
+  C.paper = (0xFFF6E7C3 | 0)
+  C.paperHi = (0xFFFFF4D2 | 0)
+  C.paperDk = (0xFFDCC79A | 0)
+  C.line = (0xFFB08A46 | 0)
+  C.leather = (0xFFE9D3A3 | 0)
+  C.leatherHi = (0xFFFFF4D2 | 0)
+  C.leatherDk = (0xFFE9D3A3 | 0)
+  C.gold = (0xFFC9A24C | 0)
+  C.goldHi = (0xFF3A2A16 | 0)      // 옛 금색 글자 자리 → 잉크 (양피지 위 대비)
+  C.goldLo = (0xFFB08A46 | 0)
+  C.brass = (0xFFB08A46 | 0)
+  C.cream = (0xFFFFF4D2 | 0)
+  C.wax = (0xFFA02A1E | 0)
+  C.waxHi = (0xFFC44536 | 0)
+  C.waxDk = (0xFF6E1F16 | 0)
+  C.green = (0xFF2E8F62 | 0)
+  C.greenHi = (0xFF1F6B45 | 0)     // 옛 밝은 초록 글자 → 진한 초록 잉크
+  C.greenDk = (0xFF1F6B45 | 0)
+  C.red = (0xFFB03A2E | 0)
+  C.redHi = (0xFF9E2B1E | 0)       // 옛 밝은 빨강 글자 → 밀랍 잉크
+  C.redDk = (0xFF7A241B | 0)
+  C.blue = (0xFF1F4C7A | 0)
+  C.white = (0xFFFFF8E7 | 0)       // 아이템 수량(그림자 동반) 전용으로 유지
+  C.gray = (0xFF7C6140 | 0)        // 옛 회색 글자 → 옅은 잉크
+  C.grayDk = (0xFF5C4226 | 0)
+  C.slotBg = (0x66DCC79A | 0)
+  C.slotEdge = (0xFFB08A46 | 0)
   var SZ = Mail.TEX_SIZE
   var NINE = Mail.NINE
 
@@ -956,7 +994,7 @@
   function drawCoin(g, x, y, s) {
     if (blitTex(g, 'coin', x, y, s, s)) return
     fillRect(g, x + s * 0.15, y + s * 0.15, s * 0.7, s * 0.7, C.gold)
-    fillRect(g, x + s * 0.3, y + s * 0.3, s * 0.4, s * 0.4, C.goldHi)
+    fillRect(g, x + s * 0.3, y + s * 0.3, s * 0.4, s * 0.4, (0xFFF0D79A | 0))
   }
 
   function drawWaxDot(g, x, y, s) {
@@ -968,7 +1006,7 @@
   function drawGiftBadge(g, x, y, s) {
     if (blitTex(g, 'badgeGift', x, y, s, s)) return
     fillRect(g, x + 1, y + s * 0.35, s - 2, s * 0.6, C.brass)
-    fillRect(g, x + s * 0.42, y + 1, s * 0.16, s - 2, C.goldHi)
+    fillRect(g, x + s * 0.42, y + 1, s * 0.16, s - 2, (0xFFFFF4D2 | 0))
   }
 
   // 단추 — 텍스처(9슬라이스) 우선, 없으면 코드 베벨
@@ -981,29 +1019,29 @@
     if (!enabled) drew = blitNine(g, 'btnOff', r.x, r.y, r.w, r.h, 96, 10)
     else drew = blitNine(g, name, r.x, r.y, r.w, r.h, 96, 10)
     if (!drew) {
-      var top = enabled ? (kind === 'green' ? C.greenDk : (kind === 'red' ? C.redDk : C.leatherHi)) : C.grayDk
-      var bot = enabled ? (kind === 'green' ? (0xFF1C3D2A | 0) : (kind === 'red' ? (0xFF3D1512 | 0) : C.leatherDk)) : (0xFF2A2A2A | 0)
-      bevel(g, r.x, r.y, r.w, r.h, top, bot, enabled ? C.goldLo : C.grayDk)
+      var top = enabled ? (kind === 'green' ? (0xFFF4F7DC | 0) : (kind === 'red' ? (0xFFFDF0DC | 0) : (0xFFFFF9E6 | 0))) : (0xFFEDE3CC | 0)
+      var bot = enabled ? (kind === 'green' ? (0xFFBCD6A4 | 0) : (kind === 'red' ? (0xFFE4B294 | 0) : (0xFFEBC684 | 0))) : (0xFFC4B28E | 0)
+      bevel(g, r.x, r.y, r.w, r.h, top, bot, enabled ? C.goldLo : C.gray)
     }
     if (hovered && enabled) {
-      fillRect(g, r.x + 1, r.y + 1, r.w - 2, 1, (0x60FFF2C8 | 0))
+      fillRect(g, r.x + 1, r.y + 1, r.w - 2, 1, (0x50FFFFFF | 0))
       fillRect(g, r.x + 1, r.y + r.h - 2, r.w - 2, 1, (0x30000000 | 0))
     }
     var col = enabled ? C.goldHi : C.gray
     if (kind === 'green' && enabled) col = C.greenHi
     if (kind === 'red' && enabled) col = C.redHi
-    drawCenter(g, font, fitText(font, label, r.w - 8), r.x + r.w / 2, r.y + Math.round((r.h - 8) / 2), col, true)
+    drawCenter(g, font, fitText(font, label, r.w - 8), r.x + r.w / 2, r.y + Math.round((r.h - 8) / 2), col, false)
   }
 
   // 작은 표찰 (보낸 사람 빠른 선택 등)
   function drawChip(g, font, r, label, on, hovered) {
     var drew = blitNine(g, 'chip', r.x, r.y, r.w, r.h, NINE.chip, 6)
     if (!drew) {
-      fillRect(g, r.x, r.y, r.w, r.h, on ? (0xB33A2A14 | 0) : (0xB3150E07 | 0))
+      fillRect(g, r.x, r.y, r.w, r.h, on ? (0xCCF0CD78 | 0) : (0xB3FFF4D2 | 0))
       box(g, r.x, r.y, r.w, r.h, on ? C.gold : C.goldLo)
     }
-    if (hovered) fillRect(g, r.x + 1, r.y + 1, r.w - 2, 1, (0x40FFF2C8 | 0))
-    drawCenter(g, font, fitText(font, label, r.w - 6), r.x + r.w / 2, r.y + Math.round((r.h - 8) / 2), on ? C.goldHi : C.gray, on)
+    if (hovered) fillRect(g, r.x + 1, r.y + 1, r.w - 2, 1, (0x40FFFFFF | 0))
+    drawCenter(g, font, fitText(font, label, r.w - 6), r.x + r.w / 2, r.y + Math.round((r.h - 8) / 2), on ? C.goldHi : C.gray, false)
   }
 
   // ══════════════════════════════════════════════════════════════
@@ -1218,7 +1256,7 @@
         try { boxTo.setMaxLength(CFG.NAME_MAX) } catch (e1) {}
         try { boxTo.setValue(String(st2.toText || '')) } catch (e2) {}
         try { boxTo.setBordered(false) } catch (e3) {}
-        try { boxTo.setTextColor((0xFF2A1D10 | 0)) } catch (e4) {}
+        try { boxTo.setTextColor((0xFF3A2A16 | 0)) } catch (e4) {}
         try { this.addRenderableWidget(boxTo) } catch (e5) {}
         st2.boxTo = boxTo
 
@@ -1226,7 +1264,7 @@
         try { boxTitle.setMaxLength(CFG.MAX_TITLE) } catch (e6) {}
         try { boxTitle.setValue(String(st2.titleText || '')) } catch (e7) {}
         try { boxTitle.setBordered(false) } catch (e8) {}
-        try { boxTitle.setTextColor((0xFF2A1D10 | 0)) } catch (e9) {}
+        try { boxTitle.setTextColor((0xFF3A2A16 | 0)) } catch (e9) {}
         try { this.addRenderableWidget(boxTitle) } catch (e10) {}
         st2.boxTitle = boxTitle
 
@@ -1234,7 +1272,7 @@
         try { boxBody.setMaxLength(CFG.MAX_BODY) } catch (e11) {}
         try { boxBody.setValue(String(st2.bodyText || '')) } catch (e12) {}
         try { boxBody.setBordered(false) } catch (e13) {}
-        try { boxBody.setTextColor((0xFF2A1D10 | 0)) } catch (e14) {}
+        try { boxBody.setTextColor((0xFF3A2A16 | 0)) } catch (e14) {}
         try { this.addRenderableWidget(boxBody) } catch (e15) {}
         st2.boxBody = boxBody
 
@@ -1242,7 +1280,7 @@
         try { boxMoney.setMaxLength(12) } catch (e16) {}
         try { boxMoney.setValue(String(st2.moneyText || '0')) } catch (e17) {}
         try { boxMoney.setBordered(false) } catch (e18) {}
-        try { boxMoney.setTextColor((0xFF2A1D10 | 0)) } catch (e19) {}
+        try { boxMoney.setTextColor((0xFF3A2A16 | 0)) } catch (e19) {}
         try { this.addRenderableWidget(boxMoney) } catch (e20) {}
         st2.boxMoney = boxMoney
 
@@ -1251,7 +1289,7 @@
         try { boxAdminFrom.setMaxLength(CFG.NAME_MAX) } catch (e21) {}
         try { boxAdminFrom.setValue(String(st2.adminFromText || '서버')) } catch (e22) {}
         try { boxAdminFrom.setBordered(false) } catch (e23) {}
-        try { boxAdminFrom.setTextColor((0xFF2A1D10 | 0)) } catch (e24) {}
+        try { boxAdminFrom.setTextColor((0xFF3A2A16 | 0)) } catch (e24) {}
         try { this.addRenderableWidget(boxAdminFrom) } catch (e25) {}
         st2.boxAdminFrom = boxAdminFrom
 
@@ -1259,7 +1297,7 @@
         try { boxAdminTitle.setMaxLength(CFG.MAX_TITLE) } catch (e26) {}
         try { boxAdminTitle.setValue(String(st2.adminTitleText || '')) } catch (e27) {}
         try { boxAdminTitle.setBordered(false) } catch (e28) {}
-        try { boxAdminTitle.setTextColor((0xFF2A1D10 | 0)) } catch (e29) {}
+        try { boxAdminTitle.setTextColor((0xFF3A2A16 | 0)) } catch (e29) {}
         try { this.addRenderableWidget(boxAdminTitle) } catch (e30) {}
         st2.boxAdminTitle = boxAdminTitle
 
@@ -1267,7 +1305,7 @@
         try { boxAdminBody.setMaxLength(CFG.MAX_BODY) } catch (e31) {}
         try { boxAdminBody.setValue(String(st2.adminBodyText || '')) } catch (e32) {}
         try { boxAdminBody.setBordered(false) } catch (e33) {}
-        try { boxAdminBody.setTextColor((0xFF2A1D10 | 0)) } catch (e34) {}
+        try { boxAdminBody.setTextColor((0xFF3A2A16 | 0)) } catch (e34) {}
         try { this.addRenderableWidget(boxAdminBody) } catch (e35) {}
         st2.boxAdminBody = boxAdminBody
 
@@ -1275,7 +1313,7 @@
         try { boxAdminMoney.setMaxLength(12) } catch (e36) {}
         try { boxAdminMoney.setValue(String(st2.adminMoneyText || '0')) } catch (e37) {}
         try { boxAdminMoney.setBordered(false) } catch (e38) {}
-        try { boxAdminMoney.setTextColor((0xFF2A1D10 | 0)) } catch (e39) {}
+        try { boxAdminMoney.setTextColor((0xFF3A2A16 | 0)) } catch (e39) {}
         try { this.addRenderableWidget(boxAdminMoney) } catch (e40) {}
         st2.boxAdminMoney = boxAdminMoney
 
@@ -1495,24 +1533,24 @@
     }
     var winOk = blitNine(g, 'window', L.x, L.y, L.w, L.h, NINE.window, 28)
     if (!winOk) {
-      vgrad(g, L.x, L.y, L.w, L.h, (0xF2261B11 | 0), (0xF00D0803 | 0))
+      vgrad(g, L.x, L.y, L.w, L.h, (0xFFFFF4D2 | 0), (0xFFE9D3A3 | 0))
       box(g, L.x, L.y, L.w, L.h, C.goldLo)
-      box(g, L.x + 2, L.y + 2, L.w - 4, L.h - 4, (0x70EBC684 | 0))
+      box(g, L.x + 2, L.y + 2, L.w - 4, L.h - 4, (0x99C9A24C | 0))
       box(g, L.x + 3, L.y + 3, L.w - 6, L.h - 6, C.leatherDk)
     }
 
     // 제목 판
     var titleOk = blitTex(g, 'title', L.title.x, L.title.y, L.title.w, L.title.h)
     if (!titleOk) {
-      bevel(g, L.title.x, L.title.y, L.title.w, L.title.h, (0xFF3A2A14 | 0), (0xFF1B1209 | 0), C.goldLo)
+      bevel(g, L.title.x, L.title.y, L.title.w, L.title.h, (0xFFFFF9E6 | 0), (0xFFF0DCAE | 0), C.goldLo)
     }
-    drawCenter(g, font, '우  편  함', L.x + L.w / 2, L.title.y + 9, C.goldHi, true)
+    drawCenter(g, font, '우  편  함', L.x + L.w / 2, L.title.y + 9, C.goldHi, false)
 
     // 닫기
     var closeHov = hit(mx, my, L.close.x, L.close.y, L.close.w, L.close.h)
     if (!blitTex(g, 'close', L.close.x, L.close.y, L.close.w, L.close.h)) {
-      bevel(g, L.close.x, L.close.y, L.close.w, L.close.h, closeHov ? C.brass : (0xFF3A2A14 | 0), (0xFF1A1208 | 0), C.goldLo)
-      drawCenter(g, font, 'X', L.close.x + L.close.w / 2, L.close.y + 4, C.white, false)
+      bevel(g, L.close.x, L.close.y, L.close.w, L.close.h, closeHov ? (0xFFF0CD78 | 0) : (0xFFFFF4D2 | 0), (0xFFDCC79A | 0), C.goldLo)
+      drawCenter(g, font, 'X', L.close.x + L.close.w / 2, L.close.y + 4, C.redHi, false)
     }
     clicks.push({ x: L.close.x, y: L.close.y, w: L.close.w, h: L.close.h, kind: 'close' })
 
@@ -1527,25 +1565,25 @@
       var nm = on ? 'tabOn' : 'tabOff'
       var drew = blitNine(g, nm, t.x, t.y, t.w, t.h, NINE.tabOn, 8)
       if (!drew) {
-        bevel(g, t.x, t.y, t.w, t.h, on ? (0xFF4A3419 | 0) : (0xFF2A1D10 | 0), (0xFF150E07 | 0), on ? C.gold : C.goldLo)
+        bevel(g, t.x, t.y, t.w, t.h, on ? (0xFFF7DE9E | 0) : (0xFFF3E5C2 | 0), on ? (0xFFDEB660 | 0) : (0xFFD8C294 | 0), on ? C.gold : C.goldLo)
       }
-      if (hov && !on) fillRect(g, t.x + 1, t.y + 1, t.w - 2, 1, (0x40FFF2C8 | 0))
+      if (hov && !on) fillRect(g, t.x + 1, t.y + 1, t.w - 2, 1, (0x40FFFFFF | 0))
       var label = '우편 쓰기'
       if (t.id === TAB.INBOX) label = '받은 우편함'
       else if (t.id === TAB.ADMIN) label = '관리 발송'
-      drawCenter(g, font, fitText(font, label, t.w - 8), t.x + t.w / 2, t.y + Math.round((t.h - 8) / 2), on ? C.goldHi : C.gray, on)
+      drawCenter(g, font, fitText(font, label, t.w - 8), t.x + t.w / 2, t.y + Math.round((t.h - 8) / 2), on ? C.goldHi : C.gray, false)
       clicks.push({ x: t.x, y: t.y, w: t.w, h: t.h, kind: 'tab', tab: t.id })
     }
 
     // 탭 오른쪽 표찰 — 읽지 않은 우편 · 보관 수
     var chipOk = blitNine(g, 'chip', L.tabChip.x, L.tabChip.y, L.tabChip.w, L.tabChip.h, NINE.chip, 6)
     if (!chipOk) {
-      fillRect(g, L.tabChip.x, L.tabChip.y, L.tabChip.w, L.tabChip.h, (0xB3150E07 | 0))
+      fillRect(g, L.tabChip.x, L.tabChip.y, L.tabChip.w, L.tabChip.h, (0xB3FFF4D2 | 0))
       box(g, L.tabChip.x, L.tabChip.y, L.tabChip.w, L.tabChip.h, C.goldLo)
     }
     var chipText = '읽지 않음 ' + st.unread + '통 / ' + st.mailCount + '통'
     drawCenter(g, font, fitText(font, chipText, L.tabChip.w - 10), L.tabChip.x + L.tabChip.w / 2, L.tabChip.y + 4,
-      st.unread > 0 ? C.goldHi : C.gray, true)
+      st.unread > 0 ? C.goldHi : C.gray, false)
     if (st.unread > 0) drawWaxDot(g, L.tabChip.x + 3, L.tabChip.y + Math.round(L.tabChip.h / 2) - 4, 8)
 
     if (st.tab === TAB.INBOX) drawInbox(g, font, L, st, mx, my, clicks)
@@ -1564,7 +1602,7 @@
     var msg = st.msg
     if (msg && (nowMs() - st.msgAt) < 6000) {
       var col = st.msgErr ? C.redHi : C.greenHi
-      drawStr(g, font, fitText(font, msg, L.msgArea.w), L.msgArea.x, L.msgArea.y, col, true)
+      drawStr(g, font, fitText(font, msg, L.msgArea.w), L.msgArea.x, L.msgArea.y, col, false)
     } else {
       var hint = 'TAB 탭 전환 · ESC 닫기'
       if (st.tab === TAB.ADMIN && st.isOp) hint = '전체 ' + st.adminList.length + '명 중 ' + pickCount(st) + '명 선택 · OP 전용'
@@ -1575,12 +1613,12 @@
     var bal = L.balance
     var bOk = blitNine(g, 'chip', bal.x, bal.y, bal.w, bal.h, NINE.chip, 6)
     if (!bOk) {
-      fillRect(g, bal.x, bal.y, bal.w, bal.h, (0xB3150E07 | 0))
+      fillRect(g, bal.x, bal.y, bal.w, bal.h, (0xB3FFF4D2 | 0))
       box(g, bal.x, bal.y, bal.w, bal.h, C.goldLo)
     }
     drawCoin(g, bal.x + 4, bal.y + Math.round((bal.h - 10) / 2), 10)
     var balText = (st.balance < 0) ? '계좌 없음' : (Mail.fmtMoney(st.balance) + '원')
-    drawRight(g, font, balText, bal.x + bal.w - 6, bal.y + 4, C.goldHi, true)
+    drawRight(g, font, balText, bal.x + bal.w - 6, bal.y + 4, C.goldHi, false)
 
     // 입력칸은 화면이 직접 그린다 (편지지 위)
     if (st.tab === TAB.WRITE && !st.picker) {
@@ -1625,12 +1663,12 @@
     shadowRect(g, list.x, list.y, list.w, list.h)
     var panelOk = blitNine(g, 'panel', list.x, list.y, list.w, list.h, NINE.panel, 10)
     if (!panelOk) {
-      vgrad(g, list.x, list.y, list.w, list.h, (0xFF2B2013 | 0), (0xFF1A1209 | 0))
+      vgrad(g, list.x, list.y, list.w, list.h, (0xFFF6E7C3 | 0), (0xFFE9D3A3 | 0))
       box(g, list.x, list.y, list.w, list.h, C.goldLo)
     }
-    drawStr(g, font, '받은 편지', list.x + 9, L.listHeadY, C.goldHi, true)
+    drawStr(g, font, '받은 편지', list.x + 9, L.listHeadY, C.goldHi, false)
     drawRight(g, font, st.mailCount + '통', list.x + list.w - 10, L.listHeadY, C.gray, false)
-    fillRect(g, list.x + 8, L.listHeadY + 11, list.w - 16, 1, (0x60EBC684 | 0))
+    fillRect(g, list.x + 8, L.listHeadY + 11, list.w - 16, 1, (0x66B08A46 | 0))
 
     if (st.mails.length === 0) {
       drawEnvelope(g, list.x + Math.round(list.w / 2) - 22, list.y + Math.round(list.h / 2) - 26, 44, 30, false)
@@ -1651,14 +1689,14 @@
       var rowOk = blitNine(g, selected ? 'rowSel' : 'row', rx, ry, rw, L.rowH, NINE.row, 7)
       if (!rowOk) {
         bevel(g, rx, ry, rw, L.rowH,
-          selected ? (0xFF4C3A20 | 0) : (hov ? (0xFF3A2C18 | 0) : (0xFF291E12 | 0)),
-          (0xFF171008 | 0), selected ? C.gold : (0x40EBC684 | 0))
+          selected ? (0xFFF9E3AC | 0) : (hov ? (0xFFFFF9E6 | 0) : (0xFFFFF4D2 | 0)),
+          selected ? (0xFFE4BE6A | 0) : (0xFFEFD9AC | 0), selected ? C.gold : (0x66B08A46 | 0))
       }
       // 새 우편 점
       if (!m.read) drawWaxDot(g, rx + 4, ry + 4, 7)
-      drawStr(g, font, fitText(font, m.fromName, rw - 74), rx + (m.read ? 8 : 14), ry + 3, m.read ? C.gray : C.goldHi, true)
+      drawStr(g, font, fitText(font, m.fromName, rw - 74), rx + (m.read ? 8 : 14), ry + 3, m.read ? C.gray : C.goldHi, false)
       drawRight(g, font, Mail.fmtAgo(m.sentAt, st.now), rx + rw - 6, ry + 3, C.gray, false)
-      drawStr(g, font, fitText(font, m.title, rw - 44), rx + (m.read ? 8 : 14), ry + 13, m.read ? C.paperDk : C.paper, false)
+      drawStr(g, font, fitText(font, m.title, rw - 44), rx + (m.read ? 8 : 14), ry + 13, m.read ? C.inkFaint : C.inkSoft, false)
       if (m.items.length > 0 || m.money > 0) {
         if (m.claimed) {
           drawStr(g, font, '수령', rx + rw - 24, ry + 13, C.grayDk, false)
@@ -1672,7 +1710,7 @@
     // 스크롤 손잡이
     if (st.mails.length > L.rows) {
       var sb = L.listScroll
-      fillRect(g, sb.x, sb.y, sb.w, sb.h, (0x50120D08 | 0))
+      fillRect(g, sb.x, sb.y, sb.w, sb.h, (0x40B08A46 | 0))
       var trackH = sb.h
       var thumbH = Math.max(10, Math.round(trackH * L.rows / Math.max(1, st.mails.length)))
       var t = maxScroll > 0 ? (st.listScroll / maxScroll) : 0
@@ -1689,7 +1727,7 @@
     if (!paperOk) {
       vgrad(g, d.x, d.y, d.w, d.h, C.paperHi, C.paperDk)
       box(g, d.x, d.y, d.w, d.h, C.line)
-      box(g, d.x + 2, d.y + 2, d.w - 4, d.h - 4, (0x40A88A58 | 0))
+      box(g, d.x + 2, d.y + 2, d.w - 4, d.h - 4, (0x40B08A46 | 0))
     }
     var m2 = selMail(st)
     if (!m2) {
@@ -1700,18 +1738,18 @@
 
     // 상단 — 보낸 사람 · 날짜
     drawStr(g, font, '보낸 사람', L.lx, d.y + 8, C.inkFaint, false)
-    drawStr(g, font, fitText(font, m2.fromName, L.lw - 60), L.lx + 46, d.y + 8, C.ink, true)
+    drawStr(g, font, fitText(font, m2.fromName, L.lw - 60), L.lx + 46, d.y + 8, C.ink, false)
     drawStr(g, font, Mail.fmtDate(m2.sentAt), L.lx, d.y + 19, C.inkFaint, false)
     // 우표
     if (!blitTex(g, 'stamp', L.dStamp.x, L.dStamp.y, L.dStamp.w, L.dStamp.h)) {
-      fillRect(g, L.dStamp.x, L.dStamp.y, L.dStamp.w, L.dStamp.h, (0x30B3362B | 0))
+      fillRect(g, L.dStamp.x, L.dStamp.y, L.dStamp.w, L.dStamp.h, (0x26A02A1E | 0))
       box(g, L.dStamp.x, L.dStamp.y, L.dStamp.w, L.dStamp.h, C.waxDk)
       drawSeal(g, L.dStamp.x + 4, L.dStamp.y + 8, L.dStamp.w - 8)
     }
 
     // 제목
-    drawStr(g, font, fitText(font, m2.title, L.lw - 6), L.lx, d.y + 33, C.ink, true)
-    fillRect(g, L.lx, d.y + 44, L.lw, 1, (0x50A88A58 | 0))
+    drawStr(g, font, fitText(font, m2.title, L.lw - 6), L.lx, d.y + 33, C.ink, false)
+    fillRect(g, L.lx, d.y + 44, L.lw, 1, (0x50B08A46 | 0))
 
     // 본문 (옅은 괘선 위에)
     var bodyTop = L.dBodyTop
@@ -1719,7 +1757,7 @@
     var lineH = 10
     var ruleY = bodyTop + 8
     while (ruleY < bodyBottom - 2) {
-      fillRect(g, L.lx, ruleY, L.lw, 1, (0x1CA88A58 | 0))
+      fillRect(g, L.lx, ruleY, L.lw, 1, (0x1CB08A46 | 0))
       ruleY += lineH
     }
     if (m2.body) {
@@ -1764,11 +1802,11 @@
     if (m2.money > 0) {
       var mOk = blitNine(g, 'chip', mny.x, mny.y, mny.w, mny.h, NINE.chip, 6)
       if (!mOk) {
-        fillRect(g, mny.x, mny.y, mny.w, mny.h, (0x30A88A58 | 0))
+        fillRect(g, mny.x, mny.y, mny.w, mny.h, (0x30B08A46 | 0))
         box(g, mny.x, mny.y, mny.w, mny.h, C.line)
       }
       drawCoin(g, mny.x + 3, mny.y + 2, 10)
-      drawStr(g, font, Mail.fmtMoney(m2.money) + '원', mny.x + 16, mny.y + 3, m2.claimed ? C.inkFaint : C.ink, true)
+      drawStr(g, font, Mail.fmtMoney(m2.money) + '원', mny.x + 16, mny.y + 3, m2.claimed ? C.inkFaint : C.ink, false)
     } else {
       drawStr(g, font, '동봉된 금액 없음', mny.x, mny.y + 3, C.inkFaint, false)
     }
@@ -1783,7 +1821,7 @@
     clicks.push({ x: L.dDelete.x, y: L.dDelete.y, w: L.dDelete.w, h: L.dDelete.h, kind: 'delete' })
 
     // 왼쪽 위 봉인 도장 (편지지 머리)
-    drawSeal(g, d.x + 4, d.y + 6, 12, 1)
+    drawSeal(g, d.x + 1, d.y + 5, 8, 1)
   }
 
   // st.mails 길이 (그리기 편하게)
@@ -1794,9 +1832,9 @@
   function tooltipFor(it) {
     var lines = []
     var gname = Mail.gradeName(it.grade)
-    lines.push({ text: it.name, color: Mail.gradeColorHi(it.grade) })
-    if (gname) lines.push({ text: gname + (it.enh > 0 ? (' +' + it.enh) : ''), color: Mail.gradeColor(it.grade) })
-    if (it.count > 1) lines.push({ text: '수량 ' + it.count, color: C.paperDk })
+    lines.push({ text: it.name, color: mixColor(Mail.gradeColorHi(it.grade), C.ink, 0.45) })
+    if (gname) lines.push({ text: gname + (it.enh > 0 ? (' +' + it.enh) : ''), color: mixColor(Mail.gradeColor(it.grade), C.ink, 0.35) })
+    if (it.count > 1) lines.push({ text: '수량 ' + it.count, color: C.inkSoft })
     return { lines: lines }
   }
 
@@ -1812,12 +1850,12 @@
     shadowRect(g, rp.x, rp.y, rp.w, rp.h)
     var pOk = blitNine(g, 'panel', rp.x, rp.y, rp.w, rp.h, NINE.panel, 10)
     if (!pOk) {
-      vgrad(g, rp.x, rp.y, rp.w, rp.h, (0xFF2B2013 | 0), (0xFF1A1209 | 0))
+      vgrad(g, rp.x, rp.y, rp.w, rp.h, (0xFFF6E7C3 | 0), (0xFFE9D3A3 | 0))
       box(g, rp.x, rp.y, rp.w, rp.h, C.goldLo)
     }
-    drawStr(g, font, '받는 사람', rp.x + 8, rp.y + 4, C.goldHi, true)
+    drawStr(g, font, '받는 사람', rp.x + 8, rp.y + 4, C.goldHi, false)
     drawField(g, L.wToBox, false)
-    fillRect(g, rp.x + 8, rp.y + 38, rp.w - 16, 1, (0x60EBC684 | 0))
+    fillRect(g, rp.x + 8, rp.y + 38, rp.w - 16, 1, (0x66B08A46 | 0))
     drawStr(g, font, '아는 사람', rp.x + 8, rp.y + 42, C.gray, false)
 
     for (i = 0; i < L.wPeopleRows; i++) {
@@ -1829,15 +1867,15 @@
       var rw = L.wPeople.w
       var hov = hit(mx, my, rx, ry, rw, L.wPeopleRowH - 1)
       if (hov) {
-        fillRect(g, rx, ry, rw, L.wPeopleRowH - 1, (0x30EBC684 | 0))
+        fillRect(g, rx, ry, rw, L.wPeopleRowH - 1, (0x33C9A24C | 0))
       }
       if (p.online) {
         fillRect(g, rx + 3, ry + 5, 5, 5, C.green)
-        fillRect(g, rx + 4, ry + 6, 3, 3, C.greenHi)
+        fillRect(g, rx + 4, ry + 6, 3, 3, (0xFFAFF0C8 | 0))
       } else {
         fillRect(g, rx + 3, ry + 5, 5, 5, C.grayDk)
       }
-      drawStr(g, font, fitText(font, p.name, rw - 16), rx + 12, ry + 3, p.online ? C.paper : C.gray, false)
+      drawStr(g, font, fitText(font, p.name, rw - 16), rx + 12, ry + 3, p.online ? C.ink : C.inkFaint, false)
       clicks.push({ x: rx, y: ry, w: rw, h: L.wPeopleRowH - 1, kind: 'person', name: p.name, ref: p.ref })
     }
     if (st.people.length === 0) {
@@ -1857,13 +1895,13 @@
     drawStr(g, font, '내용', lt.x + 10, lt.y + 39, C.inkFaint, false)
     drawStr(g, font, '편지지 미리보기', lt.x + 10, lt.y + 69, C.inkFaint, false)
     drawField(g, L.wBodyBox, false)
-    fillRect(g, lt.x + 10, lt.y + 79, lt.w - 20, 1, (0x38A88A58 | 0))
+    fillRect(g, lt.x + 10, lt.y + 79, lt.w - 20, 1, (0x38B08A46 | 0))
 
     // 미리보기 — 입력한 내용이 편지지에 어떻게 보일지
     var pv = L.wPreview
     var pvRule = pv.y + 8
     while (pvRule < pv.y + pv.h - 2) {
-      fillRect(g, pv.x, pvRule, pv.w, 1, (0x1CA88A58 | 0))
+      fillRect(g, pv.x, pvRule, pv.w, 1, (0x1CB08A46 | 0))
       pvRule += 10
     }
     var textVal = ''
@@ -1886,10 +1924,10 @@
     shadowRect(g, ap.x, ap.y, ap.w, ap.h)
     var aOk = blitNine(g, 'panel', ap.x, ap.y, ap.w, ap.h, NINE.panel, 10)
     if (!aOk) {
-      vgrad(g, ap.x, ap.y, ap.w, ap.h, (0xFF2B2013 | 0), (0xFF1A1209 | 0))
+      vgrad(g, ap.x, ap.y, ap.w, ap.h, (0xFFF6E7C3 | 0), (0xFFE9D3A3 | 0))
       box(g, ap.x, ap.y, ap.w, ap.h, C.goldLo)
     }
-    drawStr(g, font, '첨부 ' + st.attach.length + '/' + CFG.MAX_ATTACH, ap.x + 7, ap.y + 4, C.goldHi, true)
+    drawStr(g, font, '첨부 ' + st.attach.length + '/' + CFG.MAX_ATTACH, ap.x + 7, ap.y + 4, C.goldHi, false)
     var recs = attachRecords(st)
     for (i = 0; i < 4; i++) {
       var s = L.wSlots[i]
@@ -1944,14 +1982,14 @@
     shadowRect(g, rp.x, rp.y, rp.w, rp.h)
     var pOk = blitNine(g, 'panel', rp.x, rp.y, rp.w, rp.h, NINE.panel, 10)
     if (!pOk) {
-      vgrad(g, rp.x, rp.y, rp.w, rp.h, (0xFF2B2013 | 0), (0xFF1A1209 | 0))
+      vgrad(g, rp.x, rp.y, rp.w, rp.h, (0xFFF6E7C3 | 0), (0xFFE9D3A3 | 0))
       box(g, rp.x, rp.y, rp.w, rp.h, C.goldLo)
     }
-    drawStr(g, font, '받는 대상', rp.x + 8, rp.y + 4, C.goldHi, true)
-    drawStr(g, font, fitText(font, pickSummary(st), rp.w - 16), rp.x + 8, rp.y + 17, C.goldHi, true)
+    drawStr(g, font, '받는 대상', rp.x + 8, rp.y + 4, C.goldHi, false)
+    drawStr(g, font, fitText(font, pickSummary(st), rp.w - 16), rp.x + 8, rp.y + 17, C.goldHi, false)
     var offN = Math.max(0, st.adminCount - st.adminOnline)
     drawStr(g, font, fitText(font, '온라인 ' + st.adminOnline + ' · 오프라인 ' + offN, rp.w - 16), rp.x + 8, rp.y + 30, C.gray, false)
-    fillRect(g, rp.x + 8, rp.y + 41, rp.w - 16, 1, (0x60EBC684 | 0))
+    fillRect(g, rp.x + 8, rp.y + 41, rp.w - 16, 1, (0x66B08A46 | 0))
 
     // ── 전체 선택 / 선택 해제 ─────────────────────────────────
     var allOn = (st.adminList.length > 0 && pickCount(st) >= st.adminList.length)
@@ -1973,13 +2011,13 @@
       var rw = L.aList.w
       var picked = isPicked(st, tg.ref)
       var rowHov = hit(mx, my, rx, ry, rw, L.aListRowH - 1)
-      if (picked) fillRect(g, rx, ry, rw, L.aListRowH - 1, (0x2CEBC684 | 0))
-      if (rowHov) fillRect(g, rx, ry, rw, L.aListRowH - 1, picked ? (0x3CFFEDBC | 0) : (0x1CFFF2C8 | 0))
+      if (picked) fillRect(g, rx, ry, rw, L.aListRowH - 1, (0x59F0CD78 | 0))
+      if (rowHov) fillRect(g, rx, ry, rw, L.aListRowH - 1, picked ? (0x33FFFFFF | 0) : (0x33C9A24C | 0))
       if (picked) fillRect(g, rx, ry, 2, L.aListRowH - 1, C.gold)
       // 체크 상자
       var cbx = rx + 4
       var cby = ry + 3
-      fillRect(g, cbx, cby, 9, 9, picked ? (0xB33A2A14 | 0) : C.slotBg)
+      fillRect(g, cbx, cby, 9, 9, picked ? (0xCCF0CD78 | 0) : (0xB3FFF4D2 | 0))
       box(g, cbx, cby, 9, 9, picked ? C.goldHi : C.slotEdge)
       if (picked) {
         // ✓ — 짧은 획을 이어 붙인 체크 (1px 대각선은 점처럼 보인다)
@@ -1990,11 +2028,11 @@
         fillRect(g, cbx + 6, cby + 4, 2, 1, C.goldHi)
         fillRect(g, cbx + 7, cby + 3, 1, 1, C.goldHi)
       }
-      drawStr(g, font, fitText(font, tg.name, rw - 34), rx + 16, ry + 3, picked ? C.paperHi : C.gray, false)
+      drawStr(g, font, fitText(font, tg.name, rw - 34), rx + 16, ry + 3, picked ? C.ink : C.inkFaint, false)
       // 접속 중 표시
       if (tg.online) {
         fillRect(g, rx + rw - 10, ry + 6, 5, 5, C.green)
-        fillRect(g, rx + rw - 9, ry + 7, 3, 3, C.greenHi)
+        fillRect(g, rx + rw - 9, ry + 7, 3, 3, (0xFFAFF0C8 | 0))
       } else {
         fillRect(g, rx + rw - 10, ry + 6, 5, 5, C.grayDk)
       }
@@ -2041,7 +2079,7 @@
     var pv = L.aPreview
     var pvRule = pv.y + 8
     while (pvRule < pv.y + pv.h - 2) {
-      fillRect(g, pv.x, pvRule, pv.w, 1, (0x1CA88A58 | 0))
+      fillRect(g, pv.x, pvRule, pv.w, 1, (0x1CB08A46 | 0))
       pvRule += 10
     }
     var bodyVal = ''
@@ -2063,10 +2101,10 @@
     shadowRect(g, ap.x, ap.y, ap.w, ap.h)
     var aOk = blitNine(g, 'panel', ap.x, ap.y, ap.w, ap.h, NINE.panel, 10)
     if (!aOk) {
-      vgrad(g, ap.x, ap.y, ap.w, ap.h, (0xFF2B2013 | 0), (0xFF1A1209 | 0))
+      vgrad(g, ap.x, ap.y, ap.w, ap.h, (0xFFF6E7C3 | 0), (0xFFE9D3A3 | 0))
       box(g, ap.x, ap.y, ap.w, ap.h, C.goldLo)
     }
-    drawStr(g, font, '선물 첨부 ' + st.adminAttach.length + '/' + CFG.MAX_ATTACH, ap.x + 7, ap.y + 4, C.goldHi, true)
+    drawStr(g, font, '선물 첨부 ' + st.adminAttach.length + '/' + CFG.MAX_ATTACH, ap.x + 7, ap.y + 4, C.goldHi, false)
     var recs = attachRecordsFor(st, st.adminAttach)
     for (i = 0; i < 4; i++) {
       var s = L.wSlots[i]
@@ -2109,20 +2147,20 @@
     fillRect(g, 0, 0, L.sw, L.sh, (0x70000000 | 0))
     var wOk = blitNine(g, 'window', P.x, P.y, P.w, P.h, NINE.window, 16)
     if (!wOk) {
-      vgrad(g, P.x, P.y, P.w, P.h, (0xFF2B2013 | 0), (0xFF150E07 | 0))
+      vgrad(g, P.x, P.y, P.w, P.h, (0xFFFFF4D2 | 0), (0xFFE9D3A3 | 0))
       box(g, P.x, P.y, P.w, P.h, C.goldLo)
     }
-    drawStr(g, font, '가방에서 첨부 고르기', P.x + 10, P.y + 8, C.goldHi, true)
+    drawStr(g, font, '가방에서 첨부 고르기', P.x + 10, P.y + 8, C.goldHi, false)
     var adminPick = (st.tab === TAB.ADMIN)
     var pickList = attachList(st)
     drawStr(g, font, pickList.length + ' / ' + CFG.MAX_ATTACH, P.x + P.w - 34, P.y + 8, C.gray, false)
     if (!blitTex(g, 'close', P.close.x, P.close.y, P.close.w, P.close.h)) {
-      bevel(g, P.close.x, P.close.y, P.close.w, P.close.h, (0xFF3A2A14 | 0), (0xFF1A1208 | 0), C.goldLo)
-      drawCenter(g, font, 'X', P.close.x + P.close.w / 2, P.close.y + 3, C.white, false)
+      bevel(g, P.close.x, P.close.y, P.close.w, P.close.h, (0xFFFFF4D2 | 0), (0xFFDCC79A | 0), C.goldLo)
+      drawCenter(g, font, 'X', P.close.x + P.close.w / 2, P.close.y + 3, C.redHi, false)
     }
     clicks.push({ x: P.close.x, y: P.close.y, w: P.close.w, h: P.close.h, kind: 'pickclose' })
 
-    fillRect(g, P.gridX - 4, P.gridY - 4, P.cols * P.cell + 8, P.rows * P.cell + 8, (0x60120D08 | 0))
+    fillRect(g, P.gridX - 4, P.gridY - 4, P.cols * P.cell + 8, P.rows * P.cell + 8, (0x40DCC79A | 0))
     box(g, P.gridX - 4, P.gridY - 4, P.cols * P.cell + 8, P.rows * P.cell + 8, C.goldLo)
 
     var maxScroll = Math.max(0, st.inv.length - P.cols * P.rows)
@@ -2151,8 +2189,8 @@
       drawItemAt(g, it, r.x + r.w / 2, r.y + r.h / 2 - 1, 1)
       if (it.count > 1) drawRight(g, font, String(it.count), r.x + r.w - 1, r.y + r.h - 9, C.white, true)
       if (chosen) {
-        fillRect(g, r.x, r.y, r.w, 1, C.goldHi)
-        fillRect(g, r.x, r.y + r.h - 1, r.w, 1, C.goldHi)
+        fillRect(g, r.x, r.y, r.w, 1, C.gold)
+        fillRect(g, r.x, r.y + r.h - 1, r.w, 1, C.gold)
       }
       if (hov) st.hoverTip = tooltipFor(it)
       clicks.push({ x: r.x, y: r.y, w: r.w, h: r.h, kind: 'invslot', slot: it.slot })
@@ -2186,10 +2224,10 @@
     if (ty < 2) ty = 2
     try {
       fillRect(g, tx - 1, ty - 1, boxW + 2, boxH + 2, (0x70000000 | 0))
-      vgrad(g, tx, ty, boxW, boxH, (0xFF2A2216 | 0), (0xFF100C06 | 0))
+      vgrad(g, tx, ty, boxW, boxH, (0xFFFFF9E6 | 0), (0xFFF6E7C3 | 0))
       box(g, tx, ty, boxW, boxH, C.goldLo)
       for (i = 0; i < lines.length; i++) {
-        drawStr(g, font, String(lines[i].text), tx + 5, ty + 4 + i * 11, (lines[i].color | 0), true)
+        drawStr(g, font, String(lines[i].text), tx + 5, ty + 4 + i * 11, (lines[i].color | 0), false)
       }
     } catch (e) {}
   }
