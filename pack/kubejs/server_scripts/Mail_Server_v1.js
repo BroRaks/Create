@@ -972,11 +972,13 @@
     return out.join('\n')
   }
 
+  // 관리 발송 대상 목록 — 'uuid|이름|온라인(1/0)' 줄
+  //   클라이언트가 고른 사람의 UUID 를 그대로 돌려보낼 수 있어야 하므로 UUID 가 첫 칸이다.
   function encodeTargets(list) {
     var out = []
     var i
     for (i = 0; i < list.length; i++) {
-      out.push(Mail.packRec([list[i].name, list[i].online ? 1 : 0]))
+      out.push(Mail.packRec([String(list[i].uuid || ''), list[i].name, list[i].online ? 1 : 0]))
     }
     return out.join('\n')
   }
@@ -1270,7 +1272,7 @@
     }
   }
 
-  function adminSend(server, p, fromLabel, title, body, slots, money) {
+  function adminSend(server, p, fromLabel, title, body, slots, money, whoRaw) {
     if (!server || !p) return { ok: false, why: '보낼 수 없습니다.' }
     if (!sourceIsOp(p) || !isOp(p)) return { ok: false, why: '관리자(OP) 전용입니다.' }
     var t = Mail.trimStr(Mail.oneLine(title))
@@ -1298,12 +1300,30 @@
 
     var targets = allTargets(server)
     if (targets.length === 0) return { ok: false, why: '보낼 대상이 없습니다.' }
+    // 고른 사람만 보내기 — 클라이언트가 보낸 UUID 는 서버 명단과 대조해서 유효한 대상만 남긴다
+    var pick = Mail.parsePicks(whoRaw)
+    var chosen = null
+    if (pick.all) {
+      chosen = targets
+    } else {
+      if (pick.ids.length === 0) return { ok: false, why: '받는 사람을 한 명 이상 골라 주세요.' }
+      var byUuid = {}
+      for (i = 0; i < targets.length; i++) byUuid[String(targets[i].uuid)] = targets[i]
+      chosen = []
+      for (i = 0; i < pick.ids.length; i++) {
+        var one = byUuid[String(pick.ids[i])]
+        if (one) chosen.push(one)
+      }
+      if (chosen.length === 0) {
+        return { ok: false, why: '고른 받는 사람을 명단에서 찾지 못했습니다. 명단을 새로 받은 뒤 다시 골라 주세요.' }
+      }
+    }
     var box = loadBox(server)
     var sentList = []
     var skipped = 0
     var stamp = nowMs()
-    for (i = 0; i < targets.length; i++) {
-      var tg = targets[i]
+    for (i = 0; i < chosen.length; i++) {
+      var tg = chosen[i]
       if (!tg.uuid) continue
       if (mailsFor(box, tg.uuid).length >= CFG.MAX_BOX) { skipped++; continue }
       var id = nextMailId(box)
@@ -1328,7 +1348,7 @@
       sentList.push({ uuid: tg.uuid, name: tg.name, online: tg.online })
     }
     if (sentList.length === 0) {
-      return { ok: false, why: '모든 플레이어의 우편함이 가득 차 보내지 못했습니다.' }
+      return { ok: false, why: (pick.all ? '모든 플레이어' : '고른 사람들의') + ' 우편함이 가득 차 보내지 못했습니다.' }
     }
     // 가방·계좌에서 아무것도 빠지지 않았으므로 저장이 실패하면 이번 편지는 통째로 버린다
     if (!saveBox(server, box)) {
@@ -1347,9 +1367,9 @@
       ])
       if (line) { try { target.tell(line) } catch (eT) {} }
     }
-    var why = '전체 발송 완료 — ' + sentList.length + '명에게 보냈습니다.'
+    var why = (pick.all ? '전체 발송 완료' : '선택 발송 완료') + ' — ' + sentList.length + '명에게 보냈습니다.'
     if (skipped > 0) why = why + ' (우편함 가득 ' + skipped + '명 건너뜀)'
-    console.info('[우편함] 관리 전체발송 "' + t + '" → ' + sentList.length + '명 (' + label + ', ' +
+    console.info('[우편함] 관리 ' + (pick.all ? '전체' : '선택') + '발송 "' + t + '" → ' + sentList.length + '명 (' + label + ', ' +
       recs.length + '칸, ' + Mail.fmtMoney(amt) + '원, ' + playerName(p) + ')')
     return { ok: true, why: why, sent: sentList.length, skipped: skipped, items: recs.length, money: amt }
   }
@@ -1800,7 +1820,8 @@
         nbtStr(data, 'title'),
         nbtStr(data, 'body'),
         parseSlots(nbtStr(data, 'slots')),
-        nbtNum(data, 'money', 0)
+        nbtNum(data, 'money', 0),
+        nbtStr(data, 'targets')
       )
       var adminExtra = { kind: 'admin', adminOk: !!(resAdmin && resAdmin.ok) }
       var adminMsg = resAdmin && resAdmin.why ? resAdmin.why : ''

@@ -435,6 +435,8 @@
       adminCount: 0,
       adminOnline: 0,
       adminList: [],
+      adminSel: [],             // 관리 발송에서 고른 대상 UUID
+      adminSelInit: false,      // 한 번이라도 손댔는지 (처음 열면 전원 선택)
       adminScroll: 0,
       adminAttach: [],
       adminFromText: '서버',
@@ -513,15 +515,19 @@
     return out
   }
 
-  // 관리 발송 대상 목록 — '이름|온라인(1/0)' 줄
+  // 관리 발송 대상 목록 — 'uuid|이름|온라인(1/0)' 줄
   function decodeTargets(text) {
     var out = []
     var lines = Mail.splitLines(text)
     var i
     for (i = 0; i < lines.length; i++) {
       var f = Mail.unpackRec(lines[i])
-      if (f.length < 1) continue
-      out.push({ name: String(f[0]), online: String(f.length > 1 ? f[1] : '0') === '1' })
+      if (f.length < 2) continue
+      out.push({
+        uuid: String(f[0]),
+        name: String(f[1]),
+        online: String(f.length > 2 ? f[2] : '0') === '1'
+      })
     }
     return out
   }
@@ -584,6 +590,28 @@
     st.adminOnline = Math.floor(dataNum(d, 'adminOnline', 0))
     st.adminList = decodeTargets(dataStr(d, 'adminList'))
     st.adminOk = dataNum(d, 'adminOk', 0) > 0
+    // 고른 대상 유지 — 처음 연 화면은 전원 선택, 그 뒤에는 사라진 사람만 빼고 그대로
+    var keepSel = []
+    var haveUuid = {}
+    var si
+    for (si = 0; si < st.adminList.length; si++) haveUuid[String(st.adminList[si].uuid)] = 1
+    if (!st.adminSelInit && st.adminList.length > 0) {
+      // 처음 받은 명단은 전원 선택으로 시작한다 (예전 '전체 발송'과 같은 기본값)
+      for (si = 0; si < st.adminList.length; si++) keepSel.push(String(st.adminList[si].uuid))
+      st.adminSel = keepSel
+      st.adminSelInit = true
+    } else {
+      var picked = st.adminSel || []
+      var seenUuid = {}
+      for (si = 0; si < picked.length; si++) {
+        var pu = String(picked[si])
+        if (!pu || !haveUuid[pu] || seenUuid[pu]) continue
+        seenUuid[pu] = 1
+        keepSel.push(pu)
+      }
+      st.adminSel = keepSel
+    }
+    if (!st.isOp) st.adminSel = []
     // 고른 편지 유지
     var found = null
     var i
@@ -653,6 +681,66 @@
     return st.attach
   }
 
+  function pickCount(st) {
+    return (st.adminSel || []).length
+  }
+
+  function isPicked(st, uuid) {
+    var u = String(uuid === undefined || uuid === null ? '' : uuid)
+    if (!u) return false
+    var list = st.adminSel || []
+    for (var i = 0; i < list.length; i++) {
+      if (String(list[i]) === u) return true
+    }
+    return false
+  }
+
+  function togglePick(st, uuid) {
+    var u = String(uuid === undefined || uuid === null ? '' : uuid)
+    if (!u) return
+    if (!st.adminSel) st.adminSel = []
+    st.adminSelInit = true
+    for (var i = 0; i < st.adminSel.length; i++) {
+      if (String(st.adminSel[i]) === u) {
+        st.adminSel.splice(i, 1)
+        playSfxSet('detach')
+        return
+      }
+    }
+    st.adminSel.push(u)
+    playSfxSet('attach')
+  }
+
+  function pickAllTargets(st) {
+    var out = []
+    var list = st.adminList || []
+    for (var i = 0; i < list.length; i++) out.push(String(list[i].uuid))
+    st.adminSel = out
+    st.adminSelInit = true
+  }
+
+  function pickNoTargets(st) {
+    st.adminSel = []
+    st.adminSelInit = true
+  }
+
+  // 받는 대상 요약 — 전원이면 '서버 전체 11명 선택', 아니면 '선택 3명 / 전체 11명'
+  function pickSummary(st) {
+    var total = (st.adminList || []).length
+    var n = pickCount(st)
+    if (total > 0 && n >= total) return '서버 전체 ' + total + '명 선택'
+    return '선택 ' + n + '명 / 전체 ' + total + '명'
+  }
+
+  // 발송 단추 글자 — 0명 '선택 0명' / 전원 '전체 발송' / 일부 '선택 발송 (N명)'
+  function pickLabel(st) {
+    var total = (st.adminList || []).length
+    var n = pickCount(st)
+    if (n <= 0) return '선택 0명'
+    if (total > 0 && n >= total) return '전체 발송'
+    return '선택 발송 (' + n + '명)'
+  }
+
   // ══════════════════════════════════════════════════════════════
   // 6. 배치
   // ══════════════════════════════════════════════════════════════
@@ -720,7 +808,12 @@
     var aBodyBox = { x: bx + 10, y: bodyY + 87, w: colB - 20, h: 12 }
     var aPrevY = bodyY + 113
     var aPreview = { x: bx + 10, y: aPrevY, w: colB - 20, h: Math.max(16, bodyH - (aPrevY - bodyY) - 8) }
-    var aListTop = bodyY + 62
+    var aSelH = 12
+    var aSelY = bodyY + 44
+    var aSelW = Math.floor((colA - 16 - 4) / 2)
+    var aSelAll = { x: ax + 8, y: aSelY, w: aSelW, h: aSelH }
+    var aSelNone = { x: ax + 8 + aSelW + 4, y: aSelY, w: colA - 16 - aSelW - 4, h: aSelH }
+    var aListTop = aSelY + aSelH + 4
     var aListRowH = 16
     var aListRows = Math.max(2, Math.floor((bodyY + bodyH - 6 - aListTop) / aListRowH))
 
@@ -788,7 +881,7 @@
       aPrevLabelY: bodyY + 102,
       aPreview: aPreview,
       aListTop: aListTop, aListRowH: aListRowH, aListRows: aListRows,
-      aListLabelY: bodyY + 47,
+      aSelY: aSelY, aSelAll: aSelAll, aSelNone: aSelNone,
       aList: { x: ax + 4, y: aListTop, w: colA - 8, h: aListRows * aListRowH },
       aNote1Y: moneyBoxY + 19,
       aNote2Y: moneyBoxY + 29,
@@ -1040,6 +1133,14 @@
       var body = String(st2.boxAdminBody ? String(st2.boxAdminBody.getValue() || '') : st2.adminBodyText)
       var rawMoney = String(st2.boxAdminMoney ? String(st2.boxAdminMoney.getValue() || '') : st2.adminMoneyText)
       var money = Mail.parseMoney(rawMoney)
+      var picked = pickCount(st2)
+      if (picked <= 0) {
+        st2.msg = '받는 사람을 한 명 이상 골라 주세요.'
+        st2.msgAt = nowMs()
+        st2.msgErr = true
+        playSfxSet('error')
+        return
+      }
       if (!title) {
         st2.msg = '제목을 적어 주세요.'
         st2.msgAt = nowMs()
@@ -1058,7 +1159,10 @@
       var i
       var list = attachList(st2)
       for (i = 0; i < list.length; i++) slots.push(list[i])
-      st2.msg = '전체 발송 중…'
+      // 전원을 골랐으면 '*' (서버 전체), 아니면 고른 사람 UUID 만
+      var allPicked = (st2.adminList.length > 0 && picked >= st2.adminList.length)
+      var who = allPicked ? Mail.PICK_ALL : Mail.joinPicks(st2.adminSel)
+      st2.msg = (allPicked ? '전체 발송 중…' : '선택 발송 중… (' + picked + '명)')
       st2.msgAt = nowMs()
       st2.msgErr = false
       playSfxSet('send')
@@ -1068,7 +1172,8 @@
         title: title,
         body: body,
         money: money,
-        slots: slots.join(',')
+        slots: slots.join(','),
+        targets: who
       })
     }
 
@@ -1235,6 +1340,9 @@
             }
             if (a.kind === 'send') { doSend(st2); return true }
             if (a.kind === 'adminsend') { doAdminSend(st2); return true }
+            if (a.kind === 'adminselall') { pickAllTargets(st2); playSfxSet('click'); return true }
+            if (a.kind === 'adminselnone') { pickNoTargets(st2); playSfxSet('click'); return true }
+            if (a.kind === 'admintarget') { togglePick(st2, a.uuid); return true }
             if (a.kind === 'adminfrom') {
               var fromLabel = (a.label === 'admin') ? '관리자' : '서버'
               if (st2.boxAdminFrom) {
@@ -1431,7 +1539,7 @@
       drawStr(g, font, fitText(font, msg, L.msgArea.w), L.msgArea.x, L.msgArea.y, col, true)
     } else {
       var hint = 'TAB 탭 전환 · ESC 닫기'
-      if (st.tab === TAB.ADMIN && st.isOp) hint = '전체 대상 ' + st.adminCount + '명 · OP 전용'
+      if (st.tab === TAB.ADMIN && st.isOp) hint = '전체 ' + st.adminList.length + '명 중 ' + pickCount(st) + '명 선택 · OP 전용'
       drawStr(g, font, fitText(font, hint, L.msgArea.w), L.msgArea.x, L.msgArea.y, C.inkFaint, false)
     }
 
@@ -1812,11 +1920,18 @@
       box(g, rp.x, rp.y, rp.w, rp.h, C.goldLo)
     }
     drawStr(g, font, '받는 대상', rp.x + 8, rp.y + 4, C.goldHi, true)
-    drawStr(g, font, fitText(font, '서버 전체 ' + st.adminCount + '명', rp.w - 16), rp.x + 8, rp.y + 17, C.goldHi, true)
+    drawStr(g, font, fitText(font, pickSummary(st), rp.w - 16), rp.x + 8, rp.y + 17, C.goldHi, true)
     var offN = Math.max(0, st.adminCount - st.adminOnline)
     drawStr(g, font, fitText(font, '온라인 ' + st.adminOnline + ' · 오프라인 ' + offN, rp.w - 16), rp.x + 8, rp.y + 30, C.gray, false)
-    fillRect(g, rp.x + 8, rp.y + 43, rp.w - 16, 1, (0x60EBC684 | 0))
-    drawStr(g, font, '받는 사람', rp.x + 8, L.aListLabelY, C.gray, false)
+    fillRect(g, rp.x + 8, rp.y + 41, rp.w - 16, 1, (0x60EBC684 | 0))
+
+    // ── 전체 선택 / 선택 해제 ─────────────────────────────────
+    var allOn = (st.adminList.length > 0 && pickCount(st) >= st.adminList.length)
+    drawChip(g, font, L.aSelAll, '전체 선택', allOn, hit(mx, my, L.aSelAll.x, L.aSelAll.y, L.aSelAll.w, L.aSelAll.h))
+    clicks.push({ x: L.aSelAll.x, y: L.aSelAll.y, w: L.aSelAll.w, h: L.aSelAll.h, kind: 'adminselall' })
+    var noneOn = (pickCount(st) === 0)
+    drawChip(g, font, L.aSelNone, '선택 해제', noneOn, hit(mx, my, L.aSelNone.x, L.aSelNone.y, L.aSelNone.w, L.aSelNone.h))
+    clicks.push({ x: L.aSelNone.x, y: L.aSelNone.y, w: L.aSelNone.w, h: L.aSelNone.h, kind: 'adminselnone' })
 
     var maxA = Math.max(0, st.adminList.length - L.aListRows)
     if (st.adminScroll > maxA) st.adminScroll = maxA
@@ -1828,16 +1943,34 @@
       var ry = L.aListTop + i * L.aListRowH
       var rx = L.aList.x
       var rw = L.aList.w
-      if (hit(mx, my, rx, ry, rw, L.aListRowH - 1)) {
-        fillRect(g, rx, ry, rw, L.aListRowH - 1, (0x30EBC684 | 0))
+      var picked = isPicked(st, tg.uuid)
+      var rowHov = hit(mx, my, rx, ry, rw, L.aListRowH - 1)
+      if (picked) fillRect(g, rx, ry, rw, L.aListRowH - 1, (0x2CEBC684 | 0))
+      if (rowHov) fillRect(g, rx, ry, rw, L.aListRowH - 1, picked ? (0x3CFFEDBC | 0) : (0x1CFFF2C8 | 0))
+      if (picked) fillRect(g, rx, ry, 2, L.aListRowH - 1, C.gold)
+      // 체크 상자
+      var cbx = rx + 4
+      var cby = ry + 3
+      fillRect(g, cbx, cby, 9, 9, picked ? (0xB33A2A14 | 0) : C.slotBg)
+      box(g, cbx, cby, 9, 9, picked ? C.goldHi : C.slotEdge)
+      if (picked) {
+        // ✓ — 짧은 획을 이어 붙인 체크 (1px 대각선은 점처럼 보인다)
+        fillRect(g, cbx + 2, cby + 4, 2, 1, C.goldHi)
+        fillRect(g, cbx + 3, cby + 5, 2, 1, C.goldHi)
+        fillRect(g, cbx + 4, cby + 6, 2, 1, C.goldHi)
+        fillRect(g, cbx + 5, cby + 5, 2, 1, C.goldHi)
+        fillRect(g, cbx + 6, cby + 4, 2, 1, C.goldHi)
+        fillRect(g, cbx + 7, cby + 3, 1, 1, C.goldHi)
       }
+      drawStr(g, font, fitText(font, tg.name, rw - 34), rx + 16, ry + 3, picked ? C.paperHi : C.gray, false)
+      // 접속 중 표시
       if (tg.online) {
-        fillRect(g, rx + 3, ry + 5, 5, 5, C.green)
-        fillRect(g, rx + 4, ry + 6, 3, 3, C.greenHi)
+        fillRect(g, rx + rw - 10, ry + 6, 5, 5, C.green)
+        fillRect(g, rx + rw - 9, ry + 7, 3, 3, C.greenHi)
       } else {
-        fillRect(g, rx + 3, ry + 5, 5, 5, C.grayDk)
+        fillRect(g, rx + rw - 10, ry + 6, 5, 5, C.grayDk)
       }
-      drawStr(g, font, fitText(font, tg.name, rw - 16), rx + 12, ry + 3, tg.online ? C.paper : C.gray, false)
+      clicks.push({ x: rx, y: ry, w: rw, h: L.aListRowH - 1, kind: 'admintarget', uuid: String(tg.uuid) })
     }
     if (st.adminList.length === 0) {
       drawStr(g, font, '대상이 없습니다', L.aList.x + 4, L.aListTop + 4, C.inkFaint, false)
@@ -1934,8 +2067,10 @@
     drawStr(g, font, fitText(font, '계좌 차감 없음(서버)', ap.w - 12), ap.x + 7, L.aNote2Y, C.inkFaint, false)
 
     var send = L.aSend
-    drawButton(g, font, send, '전체 발송', 'gold', true, hit(mx, my, send.x, send.y, send.w, send.h))
-    clicks.push({ x: send.x, y: send.y, w: send.w, h: send.h, kind: 'adminsend' })
+    var canSend = (pickCount(st) > 0)
+    drawButton(g, font, send, pickLabel(st), canSend ? 'gold' : 'off', canSend,
+      canSend && hit(mx, my, send.x, send.y, send.w, send.h))
+    if (canSend) clicks.push({ x: send.x, y: send.y, w: send.w, h: send.h, kind: 'adminsend' })
   }
 
   // ══════════════════════════════════════════════════════════════
@@ -2125,5 +2260,15 @@
   Mail.cli.layoutOf = layoutOf
   Mail.cli.openScreen = openMail
   Mail.cli.state = function () { return activeMail ? activeMail.__mailState : null }
+  Mail.cli.newState = newState
+  Mail.cli.applyState = applyState
   Mail.cli.version = Mail.VERSION
+  // 관리 발송 대상 선택 도구 (QA·다른 화면에서 확인)
+  Mail.cli.pickCount = pickCount
+  Mail.cli.isPicked = isPicked
+  Mail.cli.togglePick = togglePick
+  Mail.cli.pickAll = pickAllTargets
+  Mail.cli.pickNone = pickNoTargets
+  Mail.cli.pickSummary = pickSummary
+  Mail.cli.pickLabel = pickLabel
 })()

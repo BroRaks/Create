@@ -72,6 +72,11 @@
     ADMIN: 'admin'             // (OP 전용) 관리 발송
   }
 
+  // 관리 발송 받는 사람 선택 — 패킷 'targets' 한 칸으로 넘긴다
+  //   '*'             → 서버 전체 (접속 중 + 명부의 오프라인)
+  //   'uuid1,uuid2'   → 고른 사람만
+  var PICK_ALL = '*'
+
   // ══════════════════════════════════════════════════════════════
   // 2. 화면 색 — 8자리 색은 반드시 | 0 (부호 있는 32비트 정수)
   // ══════════════════════════════════════════════════════════════
@@ -358,6 +363,42 @@
       if (String(raw[i]).length > 0) out.push(raw[i])
     }
     return out
+  }
+
+  // 고른 대상 UUID 목록 → 패킷 문자열 (빈 값·중복 제거)
+  function joinPicks(list) {
+    var out = []
+    var seen = {}
+    var i
+    if (!list) return ''
+    for (i = 0; i < list.length; i++) {
+      var s = trimStr(list[i])
+      if (!s || s === PICK_ALL) continue
+      if (seen[s]) continue
+      seen[s] = 1
+      out.push(s)
+    }
+    return out.join(',')
+  }
+
+  // 패킷 문자열 → { all: 전체 여부, ids: UUID 목록 }
+  function parsePicks(raw) {
+    var s = trimStr(raw)
+    if (s === PICK_ALL) return { all: true, ids: [] }
+    var ids = []
+    if (s) {
+      var parts = s.split(',')
+      var seen = {}
+      var i
+      for (i = 0; i < parts.length; i++) {
+        var u = trimStr(parts[i])
+        if (!u || u === PICK_ALL) continue
+        if (seen[u]) continue
+        seen[u] = 1
+        ids.push(u)
+      }
+    }
+    return { all: false, ids: ids }
   }
 
   function trimStr(raw) {
@@ -716,6 +757,7 @@
     TAB: TAB,
     C: C,
     NINE: NINE,
+    PICK_ALL: PICK_ALL,
     TEX_BASE: TEX_BASE,
     TEX: TEX,
     TEX_SIZE: TEX_SIZE,
@@ -740,6 +782,8 @@
     trimStr: trimStr,
     oneLine: oneLine,
     wrapText: wrapText,
+    joinPicks: joinPicks,
+    parsePicks: parsePicks,
 
     // 아이템
     bracketPart: bracketPart,
