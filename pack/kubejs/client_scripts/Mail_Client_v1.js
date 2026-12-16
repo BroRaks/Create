@@ -67,7 +67,10 @@
   C.grayDk = (0xFF5C4226 | 0)
   C.slotBg = (0x66DCC79A | 0)
   C.slotEdge = (0xFFB08A46 | 0)
-  var SZ = Mail.TEX_SIZE
+  TEX.claimStamp = 'kubejs:textures/gui/mail_parchment/claim_stamp.png'  // 수령 완료 도장 (신규)
+  var SZ = {}
+  for (var szKey in Mail.TEX_SIZE) SZ[szKey] = Mail.TEX_SIZE[szKey]
+  SZ.claimStamp = [256, 256]
   var NINE = Mail.NINE
 
   var McMinecraft = Java.loadClass('net.minecraft.client.Minecraft')
@@ -979,6 +982,19 @@
     fillRect(g, cx - r * 0.35, cy - r * 0.35, s * 0.35, s * 0.35, C.waxHi)
   }
 
+  // 수령 완료 도장 — 첨부를 받은 우편에만 찍힌다 (미수령엔 없음)
+  function drawClaimStamp(g, font, x, y, s) {
+    if (blitTex(g, 'claimStamp', x, y, s, s)) return
+    // 텍스처가 없을 때 폴백: 붉은 이중 원 + 수령 글자
+    var cx = x + s / 2
+    var cy = y + s / 2
+    var r = s / 2
+    fillRect(g, cx - r, cy - 1, s, 2, C.wax)
+    fillRect(g, cx - 1, cy - r, 2, s, C.wax)
+    box(g, x + 2, y + 2, s - 4, s - 4, C.wax)
+    if (s >= 20) drawCenter(g, font, '수령', cx, cy - 4, C.wax, false)
+  }
+
   function drawEnvelope(g, x, y, w, h, open) {
     if (blitTex(g, 'envelope', x, y, w, h)) return
     bevel(g, x, y, w, h, C.paperHi, C.paperDk, C.line)
@@ -1699,7 +1715,7 @@
       drawStr(g, font, fitText(font, m.title, rw - 44), rx + (m.read ? 8 : 14), ry + 13, m.read ? C.inkFaint : C.inkSoft, false)
       if (m.items.length > 0 || m.money > 0) {
         if (m.claimed) {
-          drawStr(g, font, '수령', rx + rw - 24, ry + 13, C.grayDk, false)
+          drawClaimStamp(g, font, rx + rw - 25, ry + 1, 22)
         } else {
           drawGiftBadge(g, rx + rw - 20, ry + 12, 9)
         }
@@ -1819,6 +1835,11 @@
     var armed = (st.delArmId === m2.id)
     drawButton(g, font, L.dDelete, armed ? '정말?' : '삭제', 'red', true, hit(mx, my, L.dDelete.x, L.dDelete.y, L.dDelete.w, L.dDelete.h))
     clicks.push({ x: L.dDelete.x, y: L.dDelete.y, w: L.dDelete.w, h: L.dDelete.h, kind: 'delete' })
+
+    // 수령 완료 도장 — 받은 우편에만 편지지 오른쪽 아래에 찍힌다
+    if (m2.claimed && (m2.items.length > 0 || m2.money > 0)) {
+      drawClaimStamp(g, font, d.x + d.w - 66, L.dBodyBottom - 54, 54)
+    }
 
     // 왼쪽 위 봉인 도장 (편지지 머리)
     drawSeal(g, d.x + 1, d.y + 5, 8, 1)
@@ -2222,6 +2243,16 @@
     if (ty + boxH > sh - 2) ty = sh - 2 - boxH
     if (tx < 2) tx = 2
     if (ty < 2) ty = 2
+    // 아이템 아이콘·입력칸보다 위에 뜨도록 다른 UI(거래소·상점 등)와 같은 Z로 올린다
+    var pushed = false
+    try {
+      g.pose().pushPose()
+      pushed = true
+      g.pose().translate(0, 0, 400)
+    } catch (eZ) {
+      if (pushed) { try { g.pose().popPose() } catch (eZ2) {} }
+      pushed = false
+    }
     try {
       fillRect(g, tx - 1, ty - 1, boxW + 2, boxH + 2, (0x70000000 | 0))
       vgrad(g, tx, ty, boxW, boxH, (0xFFFFF9E6 | 0), (0xFFF6E7C3 | 0))
@@ -2229,7 +2260,9 @@
       for (i = 0; i < lines.length; i++) {
         drawStr(g, font, String(lines[i].text), tx + 5, ty + 4 + i * 11, (lines[i].color | 0), false)
       }
-    } catch (e) {}
+    } catch (e) {} finally {
+      if (pushed) { try { g.pose().popPose() } catch (eP) {} }
+    }
   }
 
   // ══════════════════════════════════════════════════════════════
