@@ -370,18 +370,15 @@
   function stackFor(rec) {
     if (!rec) return null
     var key = String(rec.id) + '\u0001' + String(rec.comps || '')
-    if (stackCache[key] !== undefined) return stackCache[key]
-    var st = null
-    var comps = String(rec.comps || '')
-    try {
-      st = (comps && comps !== '[]') ? Item.of(String(rec.id) + comps) : Item.of(String(rec.id))
-    } catch (e) { st = null }
-    if (st) {
-      try { if (st.isEmpty()) st = null } catch (e2) {}
+    if (stackCache[key] !== undefined) {
+      var cached = stackCache[key]
+      if (cached) {
+        try { cached.setCount(Math.max(1, Math.floor(Number(rec.count) || 1))) } catch (eC) {}
+      }
+      return cached
     }
-    if (st) {
-      try { st.setCount(Math.max(1, Math.floor(Number(rec.count) || 1))) } catch (e3) {}
-    }
+    // Item.of 직접 호출 금지 — 없는 ID 는 잡히지 않는 예외를 던진다. 존재 검사를 거친다.
+    var st = TA.makeStack(String(rec.id), Math.max(1, Math.floor(Number(rec.count) || 1)), String(rec.comps || ''))
     stackCache[key] = st
     return st
   }
@@ -575,7 +572,9 @@
       hoverTip: null,
       lastRefresh: 0,
       moneyBox: null,
-      boxDirty: false
+      boxDirty: false,
+      readyAt: 0,
+      lastSpaceAt: 0
     }
   }
 
@@ -614,7 +613,9 @@
     st.moneyText = String(st.myMoney)
     st.boxDirty = true
     st.otherMoney = Math.floor(TA.numOf(d.getDouble('otherMoney'), 0))
+    var wasReady = Boolean(st.myReady)
     st.myReady = Boolean(d.getBoolean('myReady'))
+    if (st.myReady && !wasReady) st.readyAt = nowMs()
     st.otherReady = Boolean(d.getBoolean('otherReady'))
     st.myConfirm = Boolean(d.getBoolean('myConfirm'))
     st.otherConfirm = Boolean(d.getBoolean('otherConfirm'))
@@ -643,21 +644,21 @@
       if (closeSent) return
       try { if (scr && scr.__tradeEnded) return } catch (e0) {}
       closeSent = true
-      try { if (mc.player) mc.player.sendData(CH.TRADE_ACT, { act: 'close' }) } catch (e) {}
+      try { if (mc.player) mc.player.sendData(CH.TRADE_ACT, { act: 'close', sid: String(st.sid || '') }) } catch (e) {}
     }
 
     function doAction(st2, action) {
       if (!action) return
       if (action === 'cancel') {
         playSfxSet('cancel')
-        try { mc.player.sendData(CH.TRADE_ACT, { act: 'cancel' }) } catch (e1) {}
+        try { mc.player.sendData(CH.TRADE_ACT, { act: 'cancel', sid: String(st2.sid || '') }) } catch (e1) {}
         return
       }
       if (action === 'ready') {
         if (st2.ended) return
         var on = !st2.myReady
         playSfxSet(on ? 'ready' : 'unready')
-        try { mc.player.sendData(CH.TRADE_ACT, { act: 'ready', on: on }) } catch (e2) {}
+        try { mc.player.sendData(CH.TRADE_ACT, { act: 'ready', on: on, sid: String(st2.sid || '') }) } catch (e2) {}
         return
       }
       if (action === 'confirm') {
@@ -667,7 +668,7 @@
           return
         }
         playSfxSet('confirm')
-        try { mc.player.sendData(CH.TRADE_ACT, { act: 'confirm' }) } catch (e3) {}
+        try { mc.player.sendData(CH.TRADE_ACT, { act: 'confirm', sid: String(st2.sid || '') }) } catch (e3) {}
         return
       }
       if (action.indexOf('add:') === 0) {
@@ -679,14 +680,19 @@
           return
         }
         playSfxSet('add')
-        try { mc.player.sendData(CH.TRADE_ACT, { act: 'add', slot: slot }) } catch (e4) {}
+        var expectAdd = ''
+        for (var ai = 0; ai < st2.inv.length; ai++) {
+          if (st2.inv[ai].slot === slot) { expectAdd = String(st2.inv[ai].key || ''); break }
+        }
+        try { mc.player.sendData(CH.TRADE_ACT, { act: 'add', slot: slot, sid: String(st2.sid || ''), expectKey: expectAdd }) } catch (e4) {}
         return
       }
       if (action.indexOf('take:') === 0) {
         var idx = Math.floor(Number(action.substring(5)))
         if (!(idx >= 0)) return
         playSfxSet('remove')
-        try { mc.player.sendData(CH.TRADE_ACT, { act: 'take', idx: idx }) } catch (e5) {}
+        var expectTake = (idx < st2.myItems.length) ? String(st2.myItems[idx].key || '') : ''
+        try { mc.player.sendData(CH.TRADE_ACT, { act: 'take', idx: idx, sid: String(st2.sid || ''), expectKey: expectTake }) } catch (e5) {}
         return
       }
       if (action.indexOf('money:') === 0) {
@@ -716,7 +722,7 @@
       st2.moneySent = amt
       st2.moneyText = String(amt)
       playSfxSet('click')
-      try { mc.player.sendData(CH.TRADE_ACT, { act: 'money', amount: amt }) } catch (e) {}
+      try { mc.player.sendData(CH.TRADE_ACT, { act: 'money', amount: amt, sid: String(st2.sid || '') }) } catch (e) {}
     }
 
     function applyMoneyBox(st2) {
@@ -853,14 +859,29 @@
           mc.setScreen(null)
           return true
         }
-        if (keyCode === 257 && st2.moneyBox) {
-          // Enter — 송금액 적용
+        var boxFocused = false
+        try {
+          var focused = (typeof this.getFocused === 'function') ? this.getFocused() : null
+          boxFocused = Boolean(st2.moneyBox && (focused === st2.moneyBox ||
+            (typeof st2.moneyBox.isFocused === 'function' && st2.moneyBox.isFocused())))
+        } catch (eF) { boxFocused = false }
+        if (keyCode === 257 && st2.moneyBox && boxFocused) {
+          // Enter — 송금액 적용 (입력칸에 포커스가 있을 때만)
           applyMoneyBox(st2)
           return true
         }
         if (keyCode === 32) {
-          if (st2.myReady) doAction(st2, 'confirm')
-          else doAction(st2, 'ready')
+          // 금액 입력 중 스페이스바는 확정/준비가 아니다 — 입력칸이 받게 넘긴다
+          if (boxFocused) return this.super$keyPressed(keyCode, scanCode, modifiers)
+          if (st2.ended) return true
+          var nowK = nowMs()
+          // 키를 누르고 있으면 반복 입력이 들어온다 — 준비 직후 곧바로 확정되는 것을 막는다
+          if ((nowK - Number(st2.lastSpaceAt || 0)) < 400) return true
+          st2.lastSpaceAt = nowK
+          if (st2.myReady) {
+            if ((nowK - Number(st2.readyAt || 0)) < 600) return true
+            doAction(st2, 'confirm')
+          } else doAction(st2, 'ready')
           return true
         }
         return this.super$keyPressed(keyCode, scanCode, modifiers)
@@ -1158,12 +1179,80 @@
   // ══════════════════════════════════════════════════════════════
   var TOOLTIP_Z = 400
 
+  var ENCH_NAMES = {
+    sharpness: '날카로움', smite: '강타', bane_of_arthropods: '살충', knockback: '밀쳐내기',
+    fire_aspect: '발화', looting: '약탈', sweeping_edge: '휩쓸기', efficiency: '효율',
+    silk_touch: '섬세한 손길', unbreaking: '내구성', fortune: '행운', power: '힘',
+    punch: '밀어내기', flame: '화염', infinity: '무한', protection: '보호',
+    fire_protection: '화염으로부터 보호', feather_falling: '가벼운 착지',
+    blast_protection: '폭발로부터 보호', projectile_protection: '발사체로부터 보호',
+    respiration: '호흡', aqua_affinity: '친수성', thorns: '가시', depth_strider: '물갈퀴',
+    frost_walker: '차가운 걸음', binding_curse: '귀속 저주', soul_speed: '영혼 가속',
+    swift_sneak: '신속한 잠행', mending: '수선', vanishing_curse: '소실 저주',
+    impaling: '찌르기', riptide: '급류', loyalty: '충성', channeling: '집전',
+    multishot: '다중 발사', quick_charge: '빠른 장전', piercing: '관통',
+    luck_of_the_sea: '바다의 행운', lure: '미끼', density: '밀도', breach: '돌파', wind_burst: '돌풍'
+  }
+  var ROMAN = ['', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X']
+
+  // minecraft:enchantments={levels:{"minecraft:sharpness":5}} 최상위 컴포넌트만 읽는다
+  function enchantLines(it) {
+    var out = []
+    var comps = String(it.comps || '')
+    var names = ['enchantments', 'stored_enchantments']
+    for (var n = 0; n < names.length; n++) {
+      var raw = ''
+      try { raw = TA.topComponent(comps, names[n]) } catch (e) { raw = '' }
+      if (!raw) continue
+      var levels = ''
+      try { levels = TA.topKeyValue(raw, 'levels') } catch (e2) { levels = '' }
+      var body = levels || raw
+      if (body.charAt(0) === '{' && body.charAt(body.length - 1) === '}') body = body.substring(1, body.length - 1)
+      var parts = TA.splitTopLevel(body, ',')
+      for (var i = 0; i < parts.length; i++) {
+        var part = String(parts[i]).trim()
+        var m = part.match(/^"?([a-z0-9_.-]+(?::[a-z0-9_.\/-]+)?)"?\s*:\s*(\d+)/)
+        if (!m) continue
+        var id = m[1]
+        var short = id.indexOf(':') >= 0 ? id.substring(id.indexOf(':') + 1) : id
+        var label = ENCH_NAMES[short] || short.replace(/_/g, ' ')
+        var lv = Math.floor(Number(m[2]) || 0)
+        out.push(label + (lv > 1 ? ' ' + (ROMAN[lv] || lv) : ''))
+      }
+    }
+    return out
+  }
+
+  function durabilityLine(it) {
+    var comps = String(it.comps || '')
+    var dmg = 0
+    var max = 0
+    try { dmg = Math.floor(Number(TA.topComponent(comps, 'damage')) || 0) } catch (e) {}
+    try { max = Math.floor(Number(TA.topComponent(comps, 'max_damage')) || 0) } catch (e2) {}
+    if (!(max > 0)) {
+      var st = stackFor(it)
+      if (st) {
+        try { max = Math.floor(Number(st.getMaxDamage())) } catch (e3) {}
+        if (!(dmg > 0)) {
+          try { dmg = Math.floor(Number(st.getDamageValue())) } catch (e4) {}
+        }
+      }
+    }
+    if (!(max > 0)) return ''
+    var left = Math.max(0, max - dmg)
+    return '내구도 ' + left + ' / ' + max
+  }
+
   function itemTip(it) {
     var lines = []
     var nameCol = it.grade ? TA.gradeColor(it.grade) : C.cream
     lines.push({ text: it.name, color: nameCol })
     if (it.grade) lines.push({ text: '등급 · ' + TA.gradeName(it.grade), color: TA.gradeColorHi(it.grade) })
     if (it.enh > 0) lines.push({ text: '강화 +' + it.enh, color: C.goldHi })
+    var ench = enchantLines(it)
+    for (var i = 0; i < ench.length; i++) lines.push({ text: ench[i], color: C.blue })
+    var dur = durabilityLine(it)
+    if (dur) lines.push({ text: dur, color: C.txtDim })
     if (it.count > 1) lines.push({ text: '수량 ' + it.count + '개', color: C.txtDim })
     lines.push({ text: '클릭하면 거래 칸에 올립니다', color: C.txtFaint })
     return lines
@@ -1209,14 +1298,18 @@
   // ══════════════════════════════════════════════════════════════
   // 패킷
   // ══════════════════════════════════════════════════════════════
+  var lastEndedSid = ''
   NetworkEvents.dataReceived(CH.TRADE_STATE, event => safe('state', () => {
     var d = event.data
     var kind = String(d.getString('kind') || 'open')
+    var pktSid = String(TA.unesc(String(d.getString('sid') || '')))
+    if (kind !== 'end' && pktSid && pktSid === lastEndedSid) return
     if (activeTrade && mc.screen === activeTrade) {
       var prevStage = String(activeTrade.__tradeState ? activeTrade.__tradeState.stage : '')
       applyPatch(activeTrade.__tradeState, d)
       var st = activeTrade.__tradeState
       if (st.ended && !st.endAt) {
+        lastEndedSid = String(st.sid || '')
         st.endAt = nowMs()
         playSfxSet(st.endOk ? 'done' : 'cancel')
       }
@@ -1247,6 +1340,6 @@
     var st = null
     try { st = activeTrade.__tradeState } catch (e) { st = null }
     if (!st || st.ended) return
-    try { if (mc.player) mc.player.sendData(CH.TRADE_ACT, { act: 'refresh' }) } catch (e2) {}
+    try { if (mc.player) mc.player.sendData(CH.TRADE_ACT, { act: 'refresh', sid: String(st.sid || '') }) } catch (e2) {}
   })
 })()

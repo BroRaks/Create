@@ -2,11 +2,12 @@
 // ══════════════════════════════════════════════════════════════════════
 //  🔨 서버 경매장 — 화면 (클라이언트)
 //
-//  탭 3종  [경매 목록] [내 경매] [수령함 N]
+//  탭 3종  [경매 목록] [내 경매] [우편함]
 //    목록 : 검색 · 분류(전체/장비/재료·강화/소모품/기타) · 정렬(마감임박/최저가/최고가/최신)
 //           카드 목록(5개/페이지) → 오른쪽 상세에서 입찰 · 즉시구매
 //    내 경매 : 내가 올린 경매 · [내리기] (입찰이 없을 때만)
-//    수령함 : 낙찰 아이템 · 정산금 · 유찰 반환 · 입찰 환불 → [받기] / [모두 받기]
+//    우편함 : 낙찰 아이템 · 정산금 · 유찰 반환 · 입찰 환불은 전부 우편으로 온다
+//             → 탭을 누르면 우편함 화면을 연다 (경매 전용 수령함 없음)
 //    [등록] 단추 → 가방에서 아이템 고르고 시작가·즉시구매가·기간(12/24/48시간) 지정
 //
 //  필요: startup_scripts/TradeAuction_Shared_v1.js · server_scripts/Auction_Server_v1.js
@@ -339,19 +340,15 @@
 
   function stackFor(rec) {
     if (!rec) return null
-    var key = String(rec.id) + '\u0001' + String(rec.comps || '')
+    // 경매 레코드의 id 는 경매 번호다 — 아이템 ID 는 itemId (가방 레코드는 id 가 아이템 ID)
+    var itemId = String(rec.itemId || rec.id || '')
+    if (!itemId) return null
+    var count = Math.max(1, Math.floor(Number(rec.count) || 1))
+    var key = itemId + '\u0001' + String(rec.comps || '') + '\u0001' + count
     if (stackCache[key] !== undefined) return stackCache[key]
-    var comps = String(rec.comps || '')
+    // 잘못된 ID 로 Item.of 를 부르면 잡히지 않는 예외가 날 수 있어 존재 검사 먼저
     var st = null
-    try {
-      st = (comps && comps !== '[]') ? Item.of(String(rec.id) + comps) : Item.of(String(rec.id))
-    } catch (e) { st = null }
-    if (st) {
-      try { if (st.isEmpty()) st = null } catch (e2) {}
-    }
-    if (st) {
-      try { st.setCount(Math.max(1, Math.floor(Number(rec.count) || 1))) } catch (e3) {}
-    }
+    if (TA.itemExists(itemId)) st = TA.makeStack(itemId, count, rec.comps)
     stackCache[key] = st
     return st
   }
@@ -524,10 +521,10 @@
       balance: -1,
       listings: [],
       mine: [],
-      mail: [],
+      pendingCount: 0, // 우편 발송 보류 건수 (표시용)
       inv: [],
       msg: '',
-      tab: 'list',        // list | mine | mail
+      tab: 'list',        // list | mine (우편함 탭은 화면을 연다)
       page: 0,
       cat: 'all',
       sort: 'end',
@@ -538,7 +535,6 @@
       timeAt: 0,
       modal: null,        // null | { kind:'register', slot:-1, invScroll:0, dur:'12h', price:'', buyout:'' }
       openedAt: 0,
-      mailAll: false,
       // 위젯
       searchBox: null,
       bidBox: null,
@@ -570,6 +566,7 @@
       category: String(f[12] || 'etc'),
       seller: String(f[13]),
       isMine: String(f[14]) === '1',
+      isTop: f.length > 15 && String(f[15]) === '1', // 내가 최고 입찰자 (즉시구매 차액 계산)
       key: String(f[1]) + '\u0001' + TA.compsKey(f[3])
     }
   }
@@ -580,33 +577,6 @@
     for (var i = 0; i < lines.length; i++) {
       var L = decodeListing(lines[i])
       if (L) out.push(L)
-    }
-    return out
-  }
-
-  function decodeMail(line) {
-    var f = TA.unpackRec(line)
-    if (f.length < 10) return null
-    return {
-      mid: String(f[0]),
-      kind: String(f[1]),
-      itemId: String(f[2]),
-      count: Math.max(1, Math.floor(TA.numOf(f[3], 1))),
-      comps: String(f[4]),
-      name: String(f[5]),
-      grade: String(f[6]),
-      enh: Math.floor(TA.numOf(f[7], 0)),
-      note: String(f[8]),
-      at: Math.floor(TA.numOf(f[9], 0))
-    }
-  }
-
-  function decodeMailList(text) {
-    var lines = TA.splitLines(text)
-    var out = []
-    for (var i = 0; i < lines.length; i++) {
-      var m = decodeMail(lines[i])
-      if (m) out.push(m)
     }
     return out
   }
@@ -697,9 +667,14 @@
     function doAction(st2, action) {
       if (!action) return
       var L = null
+      if (action === 'open_mail') {
+        send('open_mail')
+        playSfxSet('tab')
+        return
+      }
       if (action.indexOf('tab:') === 0) {
         var tab = action.substring(4)
-        if (tab !== 'list' && tab !== 'mine' && tab !== 'mail') return
+        if (tab !== 'list' && tab !== 'mine') return
         st2.tab = tab
         st2.page = 0
         st2.selId = ''
@@ -754,7 +729,18 @@
       if (action.indexOf('pick:') === 0) {
         var slot = Math.floor(Number(action.substring(5)))
         if (!(slot >= 0)) return
-        if (st2.modal) st2.modal.slot = slot
+        if (st2.modal) {
+          st2.modal.slot = slot
+          // 기대 아이템 스냅샷 — 등록 시 서버가 대조한다 (가방이 바뀌면 거부)
+          st2.modal.expect = null
+          for (var pi2 = 0; pi2 < st2.inv.length; pi2++) {
+            if (st2.inv[pi2].slot === slot) {
+              var pickedRec = st2.inv[pi2]
+              st2.modal.expect = { id: pickedRec.id, count: pickedRec.count, key: TA.compsKey(pickedRec.comps) }
+              break
+            }
+          }
+        }
         playSfxSet('click')
         return
       }
@@ -787,7 +773,13 @@
             return
           }
         }
-        send('register', { slot: m.slot, start: price, buyout: buyout, dur: m.dur })
+        var regPayload = { slot: m.slot, start: price, buyout: buyout, dur: m.dur }
+        if (m.expect) {
+          regPayload.expectId = m.expect.id
+          regPayload.expectCount = m.expect.count
+          regPayload.expectKey = m.expect.key
+        }
+        send('register', regPayload)
         st2.modal = null
         playSfxSet('click')
         return
@@ -821,8 +813,9 @@
         L = findById(st2, st2.selId)
         if (!L) return
         if (!(L.buyout > 0)) return
-        if (st2.balance >= 0 && st2.balance < L.buyout) {
-          setMsg(st2, '잔액이 부족합니다. (필요 ' + TA.fmtMoney(L.buyout) + '원)')
+        var needAmt = L.isTop ? Math.max(0, L.buyout - L.topBid) : L.buyout
+        if (st2.balance >= 0 && st2.balance < needAmt) {
+          setMsg(st2, '잔액이 부족합니다. (필요 ' + TA.fmtMoney(needAmt) + '원)')
           playSfxSet('fail')
           return
         }
@@ -842,16 +835,6 @@
         playSfxSet('click')
         return
       }
-      if (action.indexOf('take:') === 0) {
-        send('take', { mid: action.substring(5) })
-        playSfxSet('take')
-        return
-      }
-      if (action === 'take_all') {
-        send('take_all')
-        playSfxSet('take')
-        return
-      }
       if (action === 'refresh_btn') {
         send('refresh')
         return
@@ -863,7 +846,7 @@
       var i
       // 검색칸: 목록·내 경매 탭에서만
       if (st2.searchBox) {
-        var showSearch = (st2.tab === 'list' || st2.tab === 'mine') && !st2.modal
+        var showSearch = !st2.modal
         try { st2.searchBox.setVisible(showSearch) } catch (e1) { try { st2.searchBox.visible = showSearch } catch (e1b) {} }
         try { st2.searchBox.setX(L.search.x) } catch (e2) {}
         try { st2.searchBox.setY(L.search.y) } catch (e3) {}
@@ -943,7 +926,7 @@
 
         st2.hoverTip = null
         // 위젯 → 상태
-        if (st2.searchBox && st2.tab !== 'mail' && !st2.modal) {
+        if (st2.searchBox && !st2.modal) {
           var sv = ''
           try { sv = String(st2.searchBox.getValue() || '') } catch (e0) { sv = st2.search }
           if (sv !== st2.search) st2.search = sv
@@ -1002,14 +985,9 @@
         drawMoneyChip(g, font, L.close.x - 6, L.close.y, st2)
 
         drawTabs(g, font, L, st2, mx, my, clicks)
-        if (st2.tab !== 'mail') drawFilters(g, font, L, st2, mx, my, clicks)
-
-        if (st2.tab === 'mail') {
-          drawMailTab(g, font, L, st2, mx, my, clicks)
-        } else {
-          drawCards(g, font, L, st2, list, rows, mx, my, clicks)
-          drawDetail(g, font, L, st2, L2, mx, my, clicks)
-        }
+        drawFilters(g, font, L, st2, mx, my, clicks)
+        drawCards(g, font, L, st2, list, rows, mx, my, clicks)
+        drawDetail(g, font, L, st2, L2, mx, my, clicks)
 
         drawStatus(g, font, L, st2, mx, my, clicks)
 
@@ -1047,6 +1025,9 @@
             if (a.action === 'modal_bg') {
               st2.modal = null
               return true
+            }
+            if (a.action === 'modal_panel') {
+              return true // 모달 안쪽 클릭은 닫지 않는다
             }
             if (a.action === 'modal_focus') {
               var which = String(a.which || '')
@@ -1103,8 +1084,21 @@
           return true
         }
         if (!st2.modal && keyCode === 82) {
-          doAction(st2, 'refresh')
-          return true
+          // 검색/입찰 입력 중이면 'r' 은 글자다 — 새로고침으로 가로채지 않는다
+          var typing = false
+          try {
+            var foc = this.getFocused()
+            if (foc && (foc === st2.searchBox || foc === st2.bidBox ||
+                foc === st2.priceBox || foc === st2.buyoutBox)) typing = true
+          } catch (eFoc) {}
+          if (!typing) {
+            try { if (st2.searchBox && st2.searchBox.isFocused()) typing = true } catch (eF1) {}
+            try { if (st2.bidBox && st2.bidBox.isFocused()) typing = true } catch (eF2) {}
+          }
+          if (!typing) {
+            doAction(st2, 'refresh')
+            return true
+          }
         }
         return this.super$keyPressed(keyCode, scanCode, modifiers)
       },
@@ -1146,7 +1140,7 @@
     var tabs = [
       { id: 'list', label: '경매 목록' },
       { id: 'mine', label: '내 경매' },
-      { id: 'mail', label: '수령함' }
+      { id: 'mail', label: '우편함' }
     ]
     var x = L.tabX
     for (var i = 0; i < tabs.length; i++) {
@@ -1154,7 +1148,7 @@
       var on = (st.tab === t.id)
       var w = L.tabW
       var label = t.label
-      if (t.id === 'mail') label = '수령함 ' + (st.mail.length > 0 ? String(st.mail.length) : '')
+      if (t.id === 'mail') label = '우편함' + (st.pendingCount > 0 ? ' ' + st.pendingCount : '')
       var drawn = blitTex(g, on ? 'tabOn' : 'tabOff', x, L.tabY, w, L.tabH)
       if (!drawn) {
         bevel(g, x, L.tabY, w, L.tabH,
@@ -1162,11 +1156,11 @@
           on ? C.gold : C.goldLo)
       }
       drawCenter(g, font, fitText(font, label, w - 6), x + w / 2, L.tabY + 3, on ? C.goldHi : C.txtDim, on)
-      clicks.push({ x: x, y: L.tabY, w: w, h: L.tabH, action: 'tab:' + t.id })
+      clicks.push({ x: x, y: L.tabY, w: w, h: L.tabH, action: t.id === 'mail' ? 'open_mail' : ('tab:' + t.id) })
       x = x + w + L.tabGap
     }
     // 등록 단추는 목록·내 경매 탭 모두에서
-    if (st.tab !== 'mail') {
+    {
       var rb = L.regBtn
       var hov = hit(mx, my, rb.x, rb.y, rb.w, rb.h)
       var okR = blitTex(g, 'btnGold', rb.x, rb.y, rb.w, rb.h)
@@ -1180,6 +1174,7 @@
     // 검색칸 자리(빈 홈) — EditBox 가 위에 그려진다
     fillRect(g, L.search.x, L.search.y, L.search.w, L.search.h, (0xB0120E18 | 0))
     box(g, L.search.x, L.search.y, L.search.w, L.search.h, C.slotEdge)
+    clicks.push({ x: L.search.x, y: L.search.y, w: L.search.w, h: L.search.h, action: 'modal_focus', which: 'search' })
 
     var x = L.catX
     for (var i = 0; i < A.CATEGORIES.length; i++) {
@@ -1391,77 +1386,6 @@
   }
 
   // ══════════════════════════════════════════════════════════════
-  // 그리기 — 수령함
-  // ══════════════════════════════════════════════════════════════
-  function drawMailTab(g, font, L, st, mx, my, clicks) {
-    var r = { x: L.list.x, y: L.bodyY, w: L.list.w + 6 + L.detail.w, h: L.bodyH }
-    var ok = blitNine(g, 'panel', r.x, r.y, r.w, r.h, 64, 5)
-    if (!ok) {
-      vgrad(g, r.x, r.y, r.w, r.h, (0xE0161220 | 0), (0xE00C0912 | 0))
-      box(g, r.x, r.y, r.w, r.h, C.goldLo)
-    }
-    drawStr(g, font, '수령함', r.x + 7, r.y + 5, C.gold, true)
-    var count = st.mail.length
-    drawStr(g, font, count + '칸', r.x + 7 + strW(font, '수령함') + 6, r.y + 5, C.txtFaint, false)
-    // 모두 받기
-    var allBtn = { x: r.x + r.w - 66, y: r.y + 3, w: 60, h: 13 }
-    var hovAll = hit(mx, my, allBtn.x, allBtn.y, allBtn.w, allBtn.h)
-    var okA = blitTex(g, 'btnGold', allBtn.x, allBtn.y, allBtn.w, allBtn.h)
-    if (!okA) bevel(g, allBtn.x, allBtn.y, allBtn.w, allBtn.h, (0xFF4A3418 | 0), (0xFF241808 | 0), C.gold)
-    drawCenter(g, font, '모두 받기', allBtn.x + allBtn.w / 2, allBtn.y + 3, C.goldHi, false)
-    clicks.push({ x: allBtn.x, y: allBtn.y, w: allBtn.w, h: allBtn.h, action: 'take_all' })
-
-    if (count === 0) {
-      drawCenter(g, font, '수령함이 비어 있습니다.', r.x + r.w / 2, r.y + r.h / 2 - 4, C.txtFaint, false)
-      return
-    }
-    var rowH = 18
-    var top = r.y + 18
-    var rows = Math.max(1, Math.floor((r.h - 22) / rowH))
-    var cols = Math.max(1, Math.floor((r.w - 10) / 210))
-    var perPage = rows * cols
-    var pages = Math.max(1, Math.ceil(count / perPage))
-    var page = clampInt(st.page, 0, pages - 1)
-    var start = page * perPage
-    for (var i = 0; i < perPage; i++) {
-      var idx = start + i
-      if (idx >= count) break
-      var m = st.mail[idx]
-      var cx = r.x + 6 + Math.floor(i / rows) * 210
-      var cy = top + (i % rows) * rowH
-      var isMoney = (m.kind === 'money')
-      if (isMoney) {
-        var ci = blitTex(g, 'coin', cx, cy + 1, 13, 13)
-        if (!ci) {
-          fillRect(g, cx + 2, cy + 3, 9, 9, (0xFFE8C482 | 0))
-          box(g, cx + 2, cy + 3, 9, 9, C.goldLo)
-        }
-      } else {
-        drawItemAt(g, m, cx + 7, cy + 8, 0.75)
-      }
-      var label = isMoney ? (TA.fmtMoney(m.count) + '원') : (m.name + ' x' + m.count)
-      var labelCol = isMoney ? C.goldHi : (m.grade ? TA.gradeColor(m.grade) : C.cream)
-      drawStr(g, font, fitText(font, label, 118), cx + 17, cy + 1, labelCol, true)
-      drawStr(g, font, fitText(font, String(m.note || ''), 118), cx + 17, cy + 10, C.txtFaint, false)
-      var takeB = { x: cx + 138, y: cy + 2, w: 30, h: 14 }
-      var hovT = hit(mx, my, takeB.x, takeB.y, takeB.w, takeB.h)
-      var okT = blitTex(g, 'chip', takeB.x, takeB.y, takeB.w, takeB.h)
-      if (!okT) bevel(g, takeB.x, takeB.y, takeB.w, takeB.h, hovT ? (0xFF3A2E1A | 0) : (0xFF1C1624 | 0), (0xFF100C16 | 0), C.goldLo)
-      drawCenter(g, font, '받기', takeB.x + takeB.w / 2, takeB.y + 3, hovT ? C.goldHi : C.txtDim, false)
-      clicks.push({ x: takeB.x, y: takeB.y, w: takeB.w, h: takeB.h, action: 'take:' + m.mid })
-      if (hit(mx, my, cx, cy, 150, rowH - 2)) st.hoverTip = mailTip(m)
-    }
-    if (pages > 1) {
-      var py = r.y + r.h - 12
-      drawStr(g, font, '◀', r.x + 5, py, C.goldLo, false)
-      clicks.push({ x: r.x + 3, y: py - 1, w: 11, h: 11, action: 'prev' })
-      drawCenter(g, font, (page + 1) + ' / ' + pages, r.x + r.w / 2, py, C.txtDim, false)
-      drawRight(g, font, '▶', r.x + r.w - 9, py, C.goldLo, false)
-      clicks.push({ x: r.x + r.w - 13, y: py - 1, w: 11, h: 11, action: 'next' })
-    }
-  }
-
-  // ══════════════════════════════════════════════════════════════
   // 그리기 — 상태줄
   // ══════════════════════════════════════════════════════════════
   function drawStatus(g, font, L, st, mx, my, clicks) {
@@ -1472,13 +1396,11 @@
     if (msg) {
       drawStr(g, font, fitText(font, msg, r.w - 40), r.x, r.y + 2, C.gold, false)
     } else if (st.tab === 'list') {
-      var txt = '카드를 누르면 상세가 열립니다 · 휠로 페이지 · R 새로고침 · 낙찰 수수료 ' + A.FEE_PCT + '%'
+      var txt = '카드를 누르면 상세가 열립니다 · 휠로 페이지 · R 새로고침 · 정산/낙찰은 우편함으로 · 수수료 ' + A.FEE_PCT + '%'
       drawStr(g, font, fitText(font, txt, r.w - 40), r.x, r.y + 2, C.txtFaint, false)
     } else if (st.tab === 'mine') {
       drawStr(g, font, fitText(font, '내가 올린 경매 ' + st.mine.length + ' / ' + A.MAX_LISTINGS + '개 · 입찰이 없으면 내릴 수 있습니다', r.w - 40),
         r.x, r.y + 2, C.txtFaint, false)
-    } else {
-      drawStr(g, font, fitText(font, '받기 를 누르면 가방으로, 정산금은 계좌로 들어갑니다', r.w - 40), r.x, r.y + 2, C.txtFaint, false)
     }
     // 새로고침
     var rb = { x: r.x + r.w - 16, y: r.y, w: 16, h: 13 }
@@ -1497,6 +1419,8 @@
     var modal = st.modal
     fillRect(g, L.x, L.y, L.w, L.h, (0x90000000 | 0))
     clicks.push({ x: L.x, y: L.y, w: L.w, h: L.h, action: 'modal_bg', modal: true })
+    // 모달 안쪽은 닫지 않는다 (뒤에 깔린 modal_bg 보다 나중에 쌓여 먼저 맞는다)
+    clicks.push({ x: mg.x, y: mg.y, w: mg.w, h: mg.h, action: 'modal_panel', modal: true })
 
     var ok = blitNine(g, 'window', mg.x, mg.y, mg.w, mg.h, 96, 18)
     if (!ok) {
@@ -1562,11 +1486,13 @@
     fillRect(g, mg.priceBox.x, mg.priceBox.y, mg.priceBox.w, mg.priceBox.h, (0xC00C0912 | 0))
     box(g, mg.priceBox.x, mg.priceBox.y, mg.priceBox.w, mg.priceBox.h, C.slotEdge)
     drawStr(g, font, '원', mg.priceBox.x + mg.priceBox.w + 2, mg.priceBox.y + 3, C.txtFaint, false)
+    clicks.push({ x: mg.priceBox.x - 1, y: mg.priceBox.y - 1, w: mg.priceBox.w + 2, h: mg.priceBox.h + 2, action: 'modal_focus', which: 'price', modal: true })
 
     drawStr(g, font, '즉시구매가(선택)', mg.buyoutBox.x, mg.buyoutBox.y - 9, C.txtDim, false)
     fillRect(g, mg.buyoutBox.x, mg.buyoutBox.y, mg.buyoutBox.w, mg.buyoutBox.h, (0xC00C0912 | 0))
     box(g, mg.buyoutBox.x, mg.buyoutBox.y, mg.buyoutBox.w, mg.buyoutBox.h, C.slotEdge)
     drawStr(g, font, '원', mg.buyoutBox.x + mg.buyoutBox.w + 2, mg.buyoutBox.y + 3, C.txtFaint, false)
+    clicks.push({ x: mg.buyoutBox.x - 1, y: mg.buyoutBox.y - 1, w: mg.buyoutBox.w + 2, h: mg.buyoutBox.h + 2, action: 'modal_focus', which: 'buyout', modal: true })
 
     drawStr(g, font, '기간', px, mg.durY - 9, C.txtDim, false)
     var dx = px
@@ -1619,15 +1545,6 @@
     var out = itemTip(L)
     out.push({ text: '현재가 ' + TA.fmtMoney(priceOf(L)) + '원', color: C.goldHi })
     out.push({ text: '남은 시간 ' + TA.fmtDuration(remainOf(st, L)), color: C.txtDim })
-    return out
-  }
-
-  function mailTip(m) {
-    if (m.kind === 'money') {
-      return [{ text: TA.fmtMoney(m.count) + '원', color: C.goldHi }, { text: m.note, color: C.txtDim }]
-    }
-    var out = itemTip(m)
-    out.push({ text: m.note, color: C.txtDim })
     return out
   }
 
@@ -1686,14 +1603,14 @@
   }))
 
   function applyState(st, d) {
-    var prevMail = st.mail.length
     var prevMsg = st.msg
     st.meName = TA.unesc(String(d.getString('meName') || ''))
     st.isOp = Boolean(d.getBoolean('isOp'))
     st.balance = Math.floor(TA.numOf(d.getDouble('balance'), -1))
     st.listings = decodeList(String(d.getString('liveText') || ''))
     st.mine = decodeList(String(d.getString('mineText') || ''))
-    st.mail = decodeMailList(String(d.getString('mailText') || ''))
+    try { st.pendingCount = Math.max(0, Math.floor(TA.numOf(d.getDouble('pendingCount'), 0))) }
+    catch (ePend) { st.pendingCount = 0 }
     st.inv = decodeInv(String(d.getString('invText') || ''))
     var serverNow = Math.floor(TA.numOf(d.getDouble('now'), 0))
     if (serverNow > 0) {
@@ -1707,13 +1624,11 @@
     } else if (st.msg && (nowMs() - st.lastMsgAt) > 3000) {
       st.msg = ''
     }
-    // 수령함이 늘었으면 소리로 알린다
-    if (st.mail.length > prevMail && prevMail > 0) playSfxSet('money')
     if (st.modal && st.modal.kind === 'register') {
       // 등록 중 가방이 바뀌었을 수 있으니 선택이 사라졌으면 해제
       var still = false
       for (var i = 0; i < st.inv.length; i++) if (st.inv[i].slot === st.modal.slot) still = true
-      if (!still) st.modal.slot = -1
+      if (!still) { st.modal.slot = -1; st.modal.expect = null }
     }
   }
 

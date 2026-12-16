@@ -4,6 +4,7 @@
 //
 // 서버 랭킹판 화면 — /랭킹 (서버가 보내는 'ranking:open' 패킷으로 열립니다)
 //   · 상단 1~3위 단상(포디움) + 4~10위 목록 + 하단 내 순위 고정
+//     (동점이면 단상은 상위 3명 자리로 채우고 나머지는 목록에 이어진다 — 사라지는 사람 없음)
 //   · 탭 5개(자산·강화·생활·전투·시간) — 전환 애니메이션
 //   · 새로고침 단추(서버에 재집계 요청) · 마우스 휠 스크롤 · 작은 해상도 자동 축소
 //
@@ -238,6 +239,16 @@
   }
 
   // 9조각 — 모서리는 원본 그대로, 가운데만 늘린다
+  // 9조각 좌표 작업 배열 — 매 프레임 새로 만들지 않고 재사용한다
+  var TX9_X = [0, 0, 0]
+  var TX9_W = [0, 0, 0]
+  var TX9_U = [0, 0, 0]
+  var TX9_UW = [0, 0, 0]
+  var TX9_Y = [0, 0, 0]
+  var TX9_H = [0, 0, 0]
+  var TX9_V = [0, 0, 0]
+  var TX9_VH = [0, 0, 0]
+
   function txNine(g, key, x, y, w, h, bsrc, bdst) {
     var sz = TEX_SIZE[key]
     if (!sz) return false
@@ -246,19 +257,19 @@
     var b = Math.max(2, Math.round(bdst))
     var bs = Math.max(2, Math.round(bsrc))
     if (w < b * 3 || h < b * 3 || bs * 2 > tw || bs * 2 > th) return txFit(g, key, x, y, w, h)
-    var xs = [x, x + b, x + w - b]
-    var ws = [b, w - b * 2, b]
-    var us = [0, bs, tw - bs]
-    var uw = [bs, tw - bs * 2, bs]
-    var ys = [y, y + b, y + h - b]
-    var hs = [b, h - b * 2, b]
-    var vs = [0, bs, th - bs]
-    var vh = [bs, th - bs * 2, bs]
+    TX9_X[0] = x; TX9_X[1] = x + b; TX9_X[2] = x + w - b
+    TX9_W[0] = b; TX9_W[1] = w - b * 2; TX9_W[2] = b
+    TX9_U[0] = 0; TX9_U[1] = bs; TX9_U[2] = tw - bs
+    TX9_UW[0] = bs; TX9_UW[1] = tw - bs * 2; TX9_UW[2] = bs
+    TX9_Y[0] = y; TX9_Y[1] = y + b; TX9_Y[2] = y + h - b
+    TX9_H[0] = b; TX9_H[1] = h - b * 2; TX9_H[2] = b
+    TX9_V[0] = 0; TX9_V[1] = bs; TX9_V[2] = th - bs
+    TX9_VH[0] = bs; TX9_VH[1] = th - bs * 2; TX9_VH[2] = bs
     var okAll = true
     for (var rr = 0; rr < 3; rr++) {
       for (var cc = 0; cc < 3; cc++) {
-        if (ws[cc] <= 0 || hs[rr] <= 0) continue
-        if (!txBlit(g, key, xs[cc], ys[rr], ws[cc], hs[rr], us[cc], vs[rr], uw[cc], vh[rr])) okAll = false
+        if (TX9_W[cc] <= 0 || TX9_H[rr] <= 0) continue
+        if (!txBlit(g, key, TX9_X[cc], TX9_Y[rr], TX9_W[cc], TX9_H[rr], TX9_U[cc], TX9_V[rr], TX9_UW[cc], TX9_VH[rr])) okAll = false
       }
     }
     return okAll
@@ -318,23 +329,47 @@
     try { g.drawString(font, s, x0, y0, c) } catch (e3) {}
   }
 
+  // 글자 폭 캐시 — 같은 문자열을 매 프레임 다시 재지 않는다 (폰트 바뀌면 비운다)
+  var widthCache = {}
+  var widthCacheCount = 0
+  var widthCacheFont = null
+  function textWidth(font, text) {
+    var s = String(text === undefined || text === null ? '' : text)
+    if (!s) return 0
+    if (widthCacheFont !== font) {
+      widthCache = {}
+      widthCacheCount = 0
+      widthCacheFont = font
+      fitCache = {}
+      fitCacheCount = 0
+    }
+    var w = widthCache[s]
+    if (w === undefined) {
+      w = font.width(s)
+      if (widthCacheCount > 512) { widthCache = {}; widthCacheCount = 0 }
+      widthCache[s] = w
+      widthCacheCount++
+    }
+    return w
+  }
+
   function drawCenterStr(g, font, text, cx, y, color, shadow) {
     var s = String(text === undefined || text === null ? '' : text)
     if (!s) return
-    drawStr(g, font, s, cx - font.width(s) / 2, y, color, shadow)
+    drawStr(g, font, s, cx - textWidth(font, s) / 2, y, color, shadow)
   }
 
   function drawRightStr(g, font, text, right, y, color, shadow) {
     var s = String(text === undefined || text === null ? '' : text)
     if (!s) return
-    drawStr(g, font, s, right - font.width(s), y, color, shadow)
+    drawStr(g, font, s, right - textWidth(font, s), y, color, shadow)
   }
 
   function drawScaledCenter(g, font, text, cx, y, color, scale) {
     var s = String(text === undefined || text === null ? '' : text)
     if (!s) return
     var k = Number(scale) || 1
-    var w = font.width(s)
+    var w = textWidth(font, s)
     try {
       g.pose().pushPose()
       g.pose().translate(Math.round(cx), Math.round(y), 0)
@@ -346,16 +381,42 @@
     drawCenterStr(g, font, s, cx, y, color, true)
   }
 
+  var fitCache = {}
+  var fitCacheCount = 0
   function fitText(font, text, maxW) {
     var s = String(text === undefined || text === null ? '' : text)
     if (maxW <= 0) return ''
-    if (font.width(s) <= maxW) return s
-    var out = ''
-    for (var i = 0; i < s.length; i++) {
-      if (font.width(out + s.charAt(i) + '..') > maxW) break
-      out += s.charAt(i)
+    var cacheKey = maxW + '|' + s
+    var cached = fitCache[cacheKey]
+    if (cached !== undefined) return cached
+    var result = s
+    if (textWidth(font, s) > maxW) {
+      var out = ''
+      for (var i = 0; i < s.length; i++) {
+        if (textWidth(font, out + s.charAt(i) + '..') > maxW) break
+        out += s.charAt(i)
+      }
+      result = out.length > 0 ? (out + '..') : ''
     }
-    return out.length > 0 ? (out + '..') : ''
+    if (fitCacheCount > 512) { fitCache = {}; fitCacheCount = 0 }
+    fitCache[cacheKey] = result
+    fitCacheCount++
+    return result
+  }
+
+  // 값 표기 캐시 (카테고리|값 → 문자열)
+  var fmtCache = {}
+  var fmtCacheCount = 0
+  function fmtValueCached(catId, value) {
+    var key = catId + '|' + value
+    var v = fmtCache[key]
+    if (v === undefined) {
+      v = S.fmtValue(catId, value)
+      if (fmtCacheCount > 256) { fmtCache = {}; fmtCacheCount = 0 }
+      fmtCache[key] = v
+      fmtCacheCount++
+    }
+    return v
   }
 
   function hit(mx, my, x, y, w, h) {
@@ -560,11 +621,11 @@
         var line = String(lines[i]).trim()
         if (!line) continue
         var a = line.split('|')
-        if (a.length < 4) continue
+        if (a.length < 3) continue
         var uuid = a[0]
         var nm = a[1]
         var v = a[2]
-        var s = a[3]
+        var s = a[3] || ''
         if (!isUuidText(uuid) || !v) continue
         if (!SK.src[uuid]) {
           SK.src[uuid] = { name: nm, v: v, s: s }
@@ -631,7 +692,7 @@
     delete SK.pending[uuid]
     var tex = realTextureOf(skin)
     if (tex) {
-      SK.ready[uuid] = { tex: tex, name: nm, v: vend }
+      SK.ready[uuid] = { tex: tex, name: nm, v: vend, checkedAt: Date.now() }
       delete SK.fail[uuid]
     } else {
       SK.fail[uuid] = { at: Date.now(), v: vend }
@@ -679,7 +740,7 @@
         var quick = sm.getInsecureSkin(profile)
         var qtex = realTextureOf(quick)
         if (qtex) {
-          SK.ready[uuid] = { tex: qtex, name: nm, v: vend }
+          SK.ready[uuid] = { tex: qtex, name: nm, v: vend, checkedAt: Date.now() }
           delete SK.pending[uuid]
           delete SK.fail[uuid]
           return
@@ -699,10 +760,17 @@
   }
 
   // 이 uuid 에 그릴 수 있는 스킨 텍스처(ResourceLocation). 없으면 null → 첫 글자 메달리온
+  var FACE_READY_TTL_MS = 1000
   function faceTextureFor(uuid, displayName) {
     var key = String(uuid || '')
     if (!key || !isUuidText(key)) return null
     if (!SK.diskTried) loadSkinDisk()
+    // 이미 그릴 수 있는 얼굴은 1초에 한 번만 접속자 목록과 대조한다
+    // (매 프레임 PlayerInfo 조회·프로퍼티 파싱을 반복하지 않는다)
+    var readyNow = SK.ready[key]
+    if (readyNow && readyNow.tex && (Date.now() - (readyNow.checkedAt || 0)) < FACE_READY_TTL_MS) {
+      return readyNow.tex
+    }
 
     // 1) 지금 접속 중이면 탭 목록의 PlayerSkin 을 바로 쓴다
     var info = onlineInfoOf(key)
@@ -713,7 +781,7 @@
       try { skin = info.getSkin() } catch (e0) { skin = null }
       var liveTex = realTextureOf(skin)
       if (liveTex) {
-        SK.ready[key] = { tex: liveTex, name: (tx && tx.name) ? tx.name : plainName(displayName), v: tx ? tx.v : '' }
+        SK.ready[key] = { tex: liveTex, name: (tx && tx.name) ? tx.name : plainName(displayName), v: tx ? tx.v : '', checkedAt: Date.now() }
         delete SK.pending[key]
         delete SK.fail[key]
         saveSkinDisk()
@@ -723,7 +791,10 @@
 
     // 2) 메모리에 이미 불러 둔 얼굴
     var r = SK.ready[key]
-    if (r && r.tex) return r.tex
+    if (r && r.tex) {
+      r.checkedAt = Date.now()
+      return r.tex
+    }
 
     // 3) 비동기 로드가 끝났는지 확인
     var p = SK.pending[key]
@@ -768,7 +839,7 @@
   function drawMiniCenter(g, font, text, cx, cy, color) {
     var s = String(text === undefined || text === null ? '' : text)
     if (!s) return
-    var w = font.width(s)
+    var w = textWidth(font, s)
     try {
       g.pose().pushPose()
       g.pose().translate(Math.round(cx), Math.round(cy), 0)
@@ -796,11 +867,26 @@
     refreshAt: 0,
     scroll: 0,
     scrollAt: 0,
-    hasData: false
+    hasData: false,
+    dataVersion: 0,
+    meName: ''
   }
   var LAY = { k: 1, ox: 0, oy: 0, w: W, h: H }
-  var clickAreas = []
   var currentScreen = null
+  var frameNow = 0
+
+  // 클릭 영역 풀 — 매 프레임 객체·클로저를 만들지 않고 재사용한다
+  var clickPool = []
+  var clickCount = 0
+  function addClick(x, y, w, h, kind, id) {
+    var a = clickPool[clickCount]
+    if (!a) {
+      a = { x: 0, y: 0, w: 0, h: 0, kind: '', id: '' }
+      clickPool.push(a)
+    }
+    a.x = x; a.y = y; a.w = w; a.h = h; a.kind = kind; a.id = id || ''
+    clickCount++
+  }
 
   function dStr(data, key) {
     if (!data) return ''
@@ -821,12 +907,14 @@
     return {
       rank: parseInt(a[0], 10) || 0,
       value: parseInt(a[1], 10) || 0,
-      extra: a[2] || ''
+      extra: S.unescapeField(a.slice(2).join('|'))
     }
   }
 
-  // 서버가 내려준 스킨 텍스처 목록 — 줄마다 uuid|name|value|signature
-  function applyPacketSkins(text) {
+  // 서버가 내려준 스킨 텍스처 목록
+  //   지금 형식: 신원번호|textures값 (uuid·이름·서명은 보내지 않는다)
+  //   예전 형식: uuid|name|value|signature 도 읽는다
+  function applyPacketSkins(text, ids) {
     if (!SK.diskTried) loadSkinDisk()
     var s = String(text === undefined || text === null ? '' : text)
     if (!s) return
@@ -835,23 +923,29 @@
       var line = String(lines[i]).trim()
       if (!line) continue
       var a = line.split('|')
-      if (a.length < 4) continue
-      var uuid = a[0]
-      var nm = a[1]
-      var v = a[2]
-      var sg = a[3]
-      if (!isUuidText(uuid) || !v) continue
-      setSkinSource(uuid, nm, v, sg)
+      if (a.length >= 2 && isUuidText(a[0])) {
+        // 예전 형식
+        if (a.length < 3 || !a[2]) continue
+        setSkinSource(a[0], S.unescapeField(a[1] || ''), a[2], a[3] || '')
+        continue
+      }
+      var who = (ids || [])[parseInt(a[0], 10)]
+      if (!who || !who.uuid || a.length < 2) continue
+      var v = S.unescapeField(a.slice(1).join('|'))
+      if (!v) continue
+      setSkinSource(who.uuid, plainName(who.name), v, '')
     }
     saveSkinDisk()
   }
 
   function applyData(data) {
+    var idsText = dStr(data, 'ids')
+    var ids = idsText ? S.decodeIds(idsText) : null
     var cats = {}
     for (var c = 0; c < S.CATEGORIES.length; c++) {
       var id = S.CATEGORIES[c].id
       cats[id] = {
-        rows: S.decodeRows(dStr(data, 'rows_' + id)),
+        rows: ids ? S.decodeRowsIndexed(dStr(data, 'rows_' + id), ids) : S.decodeRows(dStr(data, 'rows_' + id)),
         me: parseMe(dStr(data, 'me_' + id)),
         count: dNum(data, 'count_' + id)
       }
@@ -859,21 +953,39 @@
     state.cats = cats
     state.updated = dNum(data, 'updated')
     state.total = dNum(data, 'total')
-    state.msg = dStr(data, 'msg')
+    state.msg = S.cleanText(dStr(data, 'msg'))
     state.hasData = true
+    state.dataVersion++
     if (!state.cats[state.tab]) state.tab = S.CATEGORIES[0].id
-    try { applyPacketSkins(dStr(data, 'skins')) } catch (eSk) {}
+    state.meName = ''
+    if (ids) {
+      var me = myUuid()
+      for (var i = 0; i < ids.length; i++) {
+        if (ids[i].uuid === me) { state.meName = ids[i].name; break }
+      }
+    }
+    try { applyPacketSkins(dStr(data, 'skins'), ids) } catch (eSk) {}
   }
 
+  var myUuidCache = ''
   function myUuid() {
-    try { return String(mc.player.uuid) } catch (e) {}
-    return ''
+    if (myUuidCache) return myUuidCache
+    try { myUuidCache = String(mc.player.uuid) } catch (e) { myUuidCache = '' }
+    return myUuidCache
   }
 
+  // 새로고침 쿨다운 (서버 쿨다운과 같은 간격) — 연타해도 패킷을 보내지 않는다
+  var REFRESH_COOLDOWN_MS = 5000
+  var lastRefreshSentAt = 0
   function requestRefresh() {
+    var now = Date.now()
+    if (now - lastRefreshSentAt < REFRESH_COOLDOWN_MS) return false
+    lastRefreshSentAt = now
     try { mc.player.sendData(S.PACKET_REFRESH, {}) } catch (e) {
       console.error(logTag + 'refresh 전송 실패: ' + e)
+      return false
     }
+    return true
   }
 
   // ══════════════════════════════════════════════════════════════
@@ -914,10 +1026,12 @@
   // ── 단상 좌표 (1위 가운데) ────────────────────────────────
   var POD_W = 104
   var POD_GAP = 8
+  // idx = 표에서 몇 번째 사람인지. 동점이면 등수가 같아도 자리(왼쪽·가운데·오른쪽)는
+  // 상위 3명으로 채운다 — 등수로 찾으면 동점자 한 명이 단상에서도 목록에서도 사라진다.
   var POD = [
-    { rank: 2, h: 48, crown: 'crownSilver', avatar: 'avatarSilver' },
-    { rank: 1, h: 56, crown: 'crownGold', avatar: 'avatarGold' },
-    { rank: 3, h: 40, crown: 'crownBronze', avatar: 'avatarBronze' }
+    { rank: 2, idx: 1, h: 48, crown: 'crownSilver', avatar: 'avatarSilver', ring: 'ringSilver', pkey: 'podium2' },
+    { rank: 1, idx: 0, h: 56, crown: 'crownGold', avatar: 'avatarGold', ring: 'ringGold', pkey: 'podium1' },
+    { rank: 3, idx: 2, h: 40, crown: 'crownBronze', avatar: 'avatarBronze', ring: 'ringBronze', pkey: 'podium3' }
   ]
 
   function podX(i) {
@@ -937,7 +1051,25 @@
     return { rows: [], me: { rank: 0, value: 0, extra: '' }, count: 0 }
   }
 
+  var extraCache = {}
+  var extraCacheCount = 0
+  function extraInfo(catId, extra) {
+    var key = catId + '|' + String(extra || '')
+    var hitInfo = extraCache[key]
+    if (hitInfo) return hitInfo
+    var info = { text: computeExtraText(catId, extra), color: computeExtraColor(catId, extra) }
+    if (extraCacheCount > 256) { extraCache = {}; extraCacheCount = 0 }
+    extraCache[key] = info
+    extraCacheCount++
+    return info
+  }
+
   function extraText(catId, extra) {
+    if (!extra) return ''
+    return extraInfo(catId, extra).text
+  }
+
+  function computeExtraText(catId, extra) {
     var s = String(extra || '')
     if (!s) return ''
     var a = s.split('~')
@@ -955,7 +1087,7 @@
         }
       } catch (e) {}
       var gname = S.gradeName(gradeId)
-      return gname ? (gname + ' ' + name) : name
+      return S.cleanText(gname ? (gname + ' ' + name) : name)
     }
     if (catId === 'life') {
       var sid = a[0] || ''
@@ -975,6 +1107,11 @@
   }
 
   function extraColor(catId, extra) {
+    if (!extra) return TH.creamDim
+    return extraInfo(catId, extra).color
+  }
+
+  function computeExtraColor(catId, extra) {
     if (catId === 'forge') {
       var a = String(extra || '').split('~')
       return S.gradeColor(a[1] || '')
@@ -1018,11 +1155,11 @@
       boxBorder(g, bx, by, 14, 14, TH.gold)
     }
     if (hov) boxBorder(g, bx - 1, by - 1, 16, 16, (0x88FFE0A0 | 0))
-    clickAreas.push({ x: bx, y: by, w: 14, h: 14, fn: function () { closeScreen() } })
+    addClick(bx, by, 14, 14, 'close', '')
   }
 
   function drawRefresh(g, font, mx, my) {
-    var spin = (Date.now() - state.refreshAt) < 900
+    var spin = (frameNow - state.refreshAt) < 900
     var bx = W - 96
     var by = 11
     var bw = 62
@@ -1035,7 +1172,7 @@
     if (hov) boxBorder(g, bx - 1, by - 1, bw + 2, bh + 2, (0x88FFE0A0 | 0))
     var ix = bx + 4
     var iy = by + 1
-    var t = Date.now()
+    var t = frameNow
     if (spin) {
       // 회전 — 텍스처는 고정, 주위에 도는 점을 찍어 회전을 보여준다
       var cx = ix + 8
@@ -1052,15 +1189,16 @@
       fillRect(g, ix + 5, iy + 5, 6, 6, TH.ink2)
     }
     drawStr(g, font, '새로고침', bx + 22, by + 5, TH.goldHi, true)
-    clickAreas.push({
-      x: bx, y: by, w: bw, h: bh, fn: function () {
-        state.refreshAt = Date.now()
-        sound('UI_BUTTON_CLICK', 1.2)
-        requestRefresh()
-      }
-    })
+    addClick(bx, by, bw, bh, 'refresh', '')
   }
 
+  function doRefresh() {
+    if (!requestRefresh()) return
+    state.refreshAt = Date.now()
+    sound('UI_BUTTON_CLICK', 1.2)
+  }
+
+  var TAB_NUM = ['1', '2', '3', '4', '5']
   function drawTabs(g, font, mx, my) {
     for (var i = 0; i < S.CATEGORIES.length; i++) {
       var cat = S.CATEGORIES[i]
@@ -1078,17 +1216,9 @@
       var iy = TAB_Y + Math.round((TAB_H - isz) / 2)
       if (!txFit(g, ikey, tx + 5, iy, isz, isz)) dot(g, tx + 11, TAB_Y + 9, 3, on ? TH.goldHi : TH.goldDk)
       drawStr(g, font, cat.short, tx + 22, TAB_Y + 5, on ? TH.goldHi : TH.creamDim, on)
-      var idx = String(i + 1)
-      drawRightStr(g, font, idx, tx + TAB_W - 12, TAB_Y + 5, on ? TH.gold : (0x66D8B36A | 0), false)
-      clickAreas.push({
-        x: tx, y: TAB_Y, w: TAB_W, h: TAB_H, fn: tabClicker(S.CATEGORIES[i].id)
-      })
+      drawRightStr(g, font, TAB_NUM[i] || '', tx + TAB_W - 12, TAB_Y + 5, on ? TH.gold : (0x66D8B36A | 0), false)
+      addClick(tx, TAB_Y, TAB_W, TAB_H, 'tab', cat.id)
     }
-  }
-
-  // 탭 단추 — id 를 인자로 받아 클로저가 마지막 탭 값을 물고 있지 않게 한다
-  function tabClicker(id) {
-    return function () { switchTab(id) }
   }
 
   function switchTab(id) {
@@ -1104,7 +1234,7 @@
     var iconKey = CAT_ICON[cat.id] || 'iconCoin'
     if (!txFit(g, iconKey, 12, y, 12, 12)) dot(g, 18, y + 6, 3, TH.gold)
     drawStr(g, font, cat.label, 28, y + 2, TH.goldHi, true)
-    var descX = 28 + font.width(cat.label) + 8
+    var descX = 28 + textWidth(font, cat.label) + 8
     drawStr(g, font, cat.desc, descX, y + 3, TH.faint, false)
     var right = '참가 ' + info.count + '명'
     var ago = updatedAgo()
@@ -1115,12 +1245,21 @@
 
 
 
+  var initialCache = {}
+  var initialCacheCount = 0
   function initialOf(name) {
-    var s = String(name || '')
+    var key = String(name || '')
+    var hitInit = initialCache[key]
+    if (hitInit !== undefined) return hitInit
+    var s = S.cleanText(key)
     var i = s.indexOf('] ')
     if (i >= 0) s = s.substring(i + 2)
     s = s.trim()
-    return s.length > 0 ? s.charAt(0) : '?'
+    var out = s.length > 0 ? s.charAt(0) : '?'
+    if (initialCacheCount > 256) { initialCache = {}; initialCacheCount = 0 }
+    initialCache[key] = out
+    initialCacheCount++
+    return out
   }
 
   function drawPodium(g, font, cat, info) {
@@ -1129,13 +1268,10 @@
       var def = POD[i]
       var x = podX(i)
       var top = podTop(i)
-      var row = null
-      for (var r = 0; r < info.rows.length; r++) {
-        if (info.rows[r].rank === def.rank) { row = info.rows[r]; break }
-      }
-      var bob = def.rank === 1 ? Math.sin((Date.now() % 4000) / 4000 * Math.PI * 2) * 1.2 : 0
+      var row = def.idx < info.rows.length ? info.rows[def.idx] : null
+      var bob = def.rank === 1 ? Math.sin((frameNow % 4000) / 4000 * Math.PI * 2) * 1.2 : 0
       // ── 단상
-      var pkey = 'podium' + def.rank
+      var pkey = def.pkey
       if (!txFit(g, pkey, x, top, POD_W, def.h)) {
         fillRect(g, x, top, POD_W, def.h, TH.ink2)
         boxBorder(g, x, top, POD_W, def.h, def.rank === 1 ? TH.gold : TH.goldDk)
@@ -1158,7 +1294,7 @@
         var bigScale = def.rank === 1 ? 1.4 : (def.rank === 2 ? 1.2 : 1.05)
         var bigY = top + (def.rank === 1 ? 14 : (def.rank === 2 ? 13 : 12))
         var bigColor = def.rank === 1 ? TH.goldHi : (def.rank === 2 ? TH.silver : TH.bronze)
-        drawScaledCenter(g, font, S.fmtValue(cat.id, row.value), x + POD_W / 2, bigY, bigColor, bigScale)
+        drawScaledCenter(g, font, fmtValueCached(cat.id, row.value), x + POD_W / 2, bigY, bigColor, bigScale)
         // 3위 단상은 높이가 모자라 부가 정보를 생략한다
         if (def.rank !== 3) {
           var ex = extraText(cat.id, row.extra)
@@ -1194,8 +1330,7 @@
           drewPodFace = drawFace(g, podFace, fx, fy, fs, true)
           if (drewPodFace) {
             // 얼굴 위에 테두리 띠만 다시 덮어 원형 프레임으로 마감한다
-            var rkey = isMe ? 'ringMe' : ('ring' + String(def.avatar).substring(6))
-            txFit(g, rkey, avX, avY, avSize, avSize)
+            txFit(g, isMe ? 'ringMe' : def.ring, avX, avY, avSize, avSize)
           }
         }
         if (!drewPodFace) {
@@ -1210,7 +1345,7 @@
         var ck = def.rank === 1 ? 'crownKing' : def.crown
         var cw = def.rank === 1 ? 15 : 12
         var chh = def.rank === 1 ? 13 : 12
-        var cx = x + POD_W / 2 + 5 - Math.round(font.width(label) / 2) - cw - 1
+        var cx = x + POD_W / 2 + 5 - Math.round(textWidth(font, label) / 2) - cw - 1
         var cy = nameY - 2 + Math.round(bob)
         if (cx < x + 1) cx = x + 1
         if (!txFit(g, ck, cx, cy, cw, chh)) dot(g, cx + cw / 2, cy + chh / 2, 2, TH.gold)
@@ -1220,8 +1355,12 @@
     }
   }
 
-  // 4위 이하 목록 — 내가 10위 밖이면 내 근처도 한 줄 붙인다
+  // 4위 이하 목록 — 내가 10위 밖이면 내 근처도 한 줄 붙인다.
+  // 데이터·탭이 바뀔 때만 다시 만들고, 매 프레임은 캐시를 쓴다.
+  var modelCache = { key: '', model: null }
   function listModel(cat) {
+    var key = state.dataVersion + '|' + cat.id
+    if (modelCache.key === key && modelCache.model) return modelCache.model
     var info = catOf(cat.id)
     var out = []
     for (var i = 3; i < info.rows.length; i++) out.push({ kind: 'row', e: info.rows[i] })
@@ -1234,14 +1373,20 @@
       out.push({ kind: 'sep', e: null })
       out.push({
         kind: 'row',
-        e: { rank: info.me.rank, uuid: me, name: '(나) ' + myName(), value: info.me.value, extra: info.me.extra }
+        e: { rank: info.me.rank, uuid: me, name: '(나) ' + (state.meName || myName()), value: info.me.value, extra: info.me.extra }
       })
     }
     if (!out.length) out.push({ kind: 'empty', e: null })
+    modelCache.key = key
+    modelCache.model = out
     return out
   }
 
+  var myNameCache = ''
+  var myNameCacheAt = 0
   function myName() {
+    var now = Date.now()
+    if (myNameCache && now - myNameCacheAt < 1000) return myNameCache
     var n = '나'
     try {
       var cn = mc.player.getCustomName()
@@ -1249,7 +1394,9 @@
       if (t) n = t
       else n = String(mc.player.getName().getString())
     } catch (e) {}
-    return n
+    myNameCache = S.cleanText(n)
+    myNameCacheAt = now
+    return myNameCache
   }
 
   function drawList(g, font, cat, info) {
@@ -1264,7 +1411,7 @@
       if (idx >= model.length) break
       var item = model[idx]
       var y = LIST_Y + i * ROW_H
-      var app = ease((Date.now() - state.tabAt) / 240 - i * 0.05)
+      var app = ease((frameNow - state.tabAt) / 240 - i * 0.05)
       var dx = (1 - app) * 8
       var x = 10 + dx
       if (item.kind === 'empty') {
@@ -1306,7 +1453,7 @@
       if (ex) {
         drawRightStr(g, font, fitText(font, ex, 92), x + rowW - 92, y + 1, extraColor(cat.id, e.extra), false)
       }
-      drawRightStr(g, font, S.fmtValue(cat.id, e.value), x + rowW - 8, y + 1, rankCol, false)
+      drawRightStr(g, font, fmtValueCached(cat.id, e.value), x + rowW - 8, y + 1, rankCol, false)
     }
     // 스크롤 막대
     if (maxScroll > 0) {
@@ -1346,23 +1493,31 @@
     drawStr(g, font, '내 순위', 35, y + 5, TH.gold, true)
     var rankText = S.fmtRank(me.rank)
     var rankColor = me.rank === 1 ? TH.goldHi : (me.rank > 0 ? TH.cream : TH.faint)
-    drawStr(g, font, rankText, 35 + font.width('내 순위') + 6, y + 5, rankColor, true)
+    var labelW = textWidth(font, '내 순위')
+    drawStr(g, font, rankText, 35 + labelW + 6, y + 5, rankColor, true)
     var ex = extraText(cat.id, me.extra)
     if (ex) {
-      var exX = 35 + font.width('내 순위') + 6 + font.width(rankText) + 8
+      var exX = 35 + labelW + 6 + textWidth(font, rankText) + 8
       drawStr(g, font, fitText(font, ex, 96), exX, y + 5, extraColor(cat.id, me.extra), false)
     }
-    drawRightStr(g, font, S.fmtValue(cat.id, me.value), W - 16, y + 5, me.rank > 0 ? TH.goldHi : TH.faint, true)
+    drawRightStr(g, font, fmtValueCached(cat.id, me.value), W - 16, y + 5, me.rank > 0 ? TH.goldHi : TH.faint, true)
   }
 
-  // 화면의 '몇 분 전 갱신'
+  // 화면의 '몇 분 전 갱신' — 초가 바뀔 때만 다시 만든다
+  var agoCache = { sec: -1, updated: 0, text: '' }
   function updatedAgo() {
     if (!(state.updated > 0)) return ''
-    var sec = Math.max(0, Math.floor((Date.now() - state.updated) / 1000))
-    if (sec < 10) return '방금 갱신'
-    if (sec < 60) return sec + '초 전'
-    if (sec < 3600) return Math.floor(sec / 60) + '분 전'
-    return Math.floor(sec / 3600) + '시간 전'
+    var sec = Math.max(0, Math.floor((frameNow - state.updated) / 1000))
+    if (agoCache.sec === sec && agoCache.updated === state.updated) return agoCache.text
+    var text
+    if (sec < 10) text = '방금 갱신'
+    else if (sec < 60) text = sec + '초 전'
+    else if (sec < 3600) text = Math.floor(sec / 60) + '분 전'
+    else text = Math.floor(sec / 3600) + '시간 전'
+    agoCache.sec = sec
+    agoCache.updated = state.updated
+    agoCache.text = text
+    return text
   }
 
   function drawScrollHint(g, font, info) {
@@ -1405,7 +1560,8 @@
 
       render(g, mx, my, pt) {
         try { this.super$renderBackground(g, mx, my, pt) } catch (e0) {}
-        clickAreas.length = 0
+        frameNow = Date.now()
+        clickCount = 0
         var font = this.font
         var L = layout(this.width, this.height)
         var k = L.k
@@ -1440,10 +1596,12 @@
         var L = layout(this.width, this.height)
         var vx = (mx - L.ox) / L.k
         var vy = (my - L.oy) / L.k
-        for (var i = clickAreas.length - 1; i >= 0; i--) {
-          var a = clickAreas[i]
+        for (var i = clickCount - 1; i >= 0; i--) {
+          var a = clickPool[i]
           if (hit(vx, vy, a.x, a.y, a.w, a.h)) {
-            a.fn()
+            if (a.kind === 'close') closeScreen()
+            else if (a.kind === 'refresh') doRefresh()
+            else if (a.kind === 'tab') switchTab(a.id)
             return true
           }
         }
@@ -1473,9 +1631,7 @@
       keyPressed(key, sc, mods) {
         if (this.super$keyPressed(key, sc, mods)) return true
         if (key === 82) { // R — 새로고침
-          state.refreshAt = Date.now()
-          sound('UI_BUTTON_CLICK', 1.2)
-          requestRefresh()
+          doRefresh()
           return true
         }
         return false

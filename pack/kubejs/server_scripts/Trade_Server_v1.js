@@ -170,6 +170,7 @@
     reasonHolder: null,
     bank: null,
     tried: false,
+    lastTry: 0,
     cache: {},
     ready: false,
     warns: {}
@@ -180,17 +181,21 @@
   }
 
   function njInit() {
-    if (NJ.tried) return
+    if (NJ.tried && NJ.bank && NJ.bankType && NJ.reasonHolder) return
+    // 실패를 영구히 래치하지 않는다 — 월드 로드 전 BANK 가 비어 있어도 5초 뒤 다시 연결을 시도한다
+    var now = nowMs()
+    if (NJ.tried && (now - NJ.lastTry) < 5000) return
     NJ.tried = true
+    NJ.lastTry = now
     NJ.numismatics = njLoad('dev.ithundxr.createnumismatics.Numismatics')
     NJ.bankType = njLoad('dev.ithundxr.createnumismatics.content.backend.BankAccount$Type')
     NJ.reasonHolder = njLoad('dev.ithundxr.createnumismatics.content.backend.ReasonHolder')
     try {
       if (NJ.numismatics) NJ.bank = NJ.numismatics.BANK
     } catch (e) { NJ.bank = null }
-    NJ.ready = Boolean(NJ.bank && NJ.bankType)
+    NJ.ready = Boolean(NJ.bank && NJ.bankType && NJ.reasonHolder)
     if (!NJ.ready) {
-      console.error('[거래] Create: Numismatics 은행을 연결하지 못했습니다 — 송금 기능이 잠깁니다. (아이템 거래는 가능)')
+      njWarn('njinit', '[거래] Create: Numismatics 은행을 연결하지 못했습니다 — 송금 기능이 잠깁니다. (아이템 거래는 가능, 5초 뒤 재시도)')
     }
   }
 
@@ -210,7 +215,10 @@
     try { uuid = p.uuid } catch (e) { uuid = null }
     if (!uuid) return null
     var key = String(uuid)
-    if (NJ.cache[key]) return NJ.cache[key]
+    if (NJ.cache[key]) {
+      // 캐시된 계좌가 죽었으면(월드 재로드 등) 버리고 다시 찾는다
+      try { NJ.cache[key].getBalance(); return NJ.cache[key] } catch (eC) { delete NJ.cache[key] }
+    }
     var acct = null
     try { acct = NJ.bank.getAccount(uuid) } catch (e1) { acct = null }
     if (!acct) {
@@ -252,50 +260,82 @@
     try { if (NJ.bank) NJ.bank.markBankDirty() } catch (e) {}
   }
 
-  function depositMoney(p, amount) {
+  function acctBalance(acct) {
+    try {
+      var n = Number(acct.getBalance())
+      return isFinite(n) ? Math.floor(n) : -1
+    } catch (e) { return -1 }
+  }
+
+  // 입금 — 반환값이 없는 API 라 전후 잔액 변화가 정확히 amt 일 때만 성공으로 본다.
+  // 실제 늘어난 금액(delta)을 함께 돌려줘, 부분 입금이면 저널이 그만큼만 되돌린다.
+  function depositExact(p, amount) {
     var amt = Math.floor(Number(amount) || 0)
-    if (!(amt > 0)) return true
+    if (!(amt > 0)) return { ok: true, delta: 0 }
     var acct = accountOf(p)
     if (!acct) {
       njWarn('noacct', '[거래] 계좌를 찾지 못해 입금할 수 없습니다. (' + playerName(p) + ')')
-      return false
+      return { ok: false, delta: 0 }
     }
-    try {
-      acct.deposit(amt)
-      njDirty()
-      return true
-    } catch (e) {
+    var before = acctBalance(acct)
+    if (before < 0) return { ok: false, delta: 0 }
+    try { acct.deposit(amt) } catch (e) {
       njWarn('deposit', '[거래] deposit 실패 → ' + e)
-      return false
     }
+    var after = acctBalance(acct)
+    var delta = (after < 0) ? 0 : (after - before)
+    if (delta === amt) { njDirty(); return { ok: true, delta: delta } }
+    if (delta === 0 && after >= 0) {
+      // 잔액이 전혀 안 변했음이 확인됐을 때만 한 번 더 시도한다 (이중 입금 불가)
+      try { acct.deposit(amt) } catch (e2) {}
+      after = acctBalance(acct)
+      delta = (after < 0) ? 0 : (after - before)
+      if (delta === amt) { njDirty(); return { ok: true, delta: delta } }
+    }
+    njWarn('depositdelta', '[거래] 입금 잔액 변화 불일치 (' + playerName(p) + ', 기대 +' + amt + ' 실제 +' + delta + ')')
+    if (delta > 0) njDirty()
+    return { ok: false, delta: Math.max(0, delta) }
   }
 
-  // deduct 는 버전마다 모양이 다르다 — 있는 것부터 차례로
+  function depositMoney(p, amount) {
+    return depositExact(p, amount).ok
+  }
+
+  // 출금 — 팩에 든 CreateNumismatics 1.1.0 의 실제 서명은 deduct(int, ReasonHolder) 하나뿐이다.
+  // 다른 서명으로 재시도하면 '실행됐는데 false' 인 경우 이중 차감이 되므로 절대 재시도하지 않고,
+  // 반환값과 전후 잔액 변화(-amt)가 모두 맞을 때만 성공으로 본다.
   function deductMoney(p, amount) {
     var amt = Math.floor(Number(amount) || 0)
     if (!(amt > 0)) return true
+    njInit()
+    if (!NJ.reasonHolder) {
+      njWarn('noreason', '[거래] ReasonHolder 를 불러오지 못해 출금할 수 없습니다.')
+      return false
+    }
     var acct = accountOf(p)
     if (!acct) return false
-    var have = 0
-    try { have = Math.floor(Number(acct.getBalance())) } catch (e0) { return false }
-    if (have < amt) return false
-    var tries = []
-    if (NJ.reasonHolder) {
-      tries.push(function () { return acct.deduct(amt, NJ.reasonHolder.IGNORED) })
-      tries.push(function () { return acct.deduct(amt, false) })
+    var before = acctBalance(acct)
+    if (before < amt) return false
+    var res = null
+    var threw = null
+    try { res = acct.deduct(amt, NJ.reasonHolder.IGNORED) } catch (e) { threw = e }
+    var after = acctBalance(acct)
+    var delta = (after < 0) ? 0 : (before - after)
+    if (delta === amt) { njDirty(); return true }
+    if (delta > amt) {
+      // 과다 차감 — 초과분만 되돌리고 성공으로 본다
+      console.error('[거래] 과다 차감 감지 (' + playerName(p) + ', 기대 ' + amt + ' 실제 ' + delta + ') — 초과분 환불')
+      depositMoney(p, delta - amt)
+      njDirty()
+      return true
     }
-    tries.push(function () { return acct.deduct(amt) })
-    for (var i = 0; i < tries.length; i++) {
-      try {
-        var res = tries[i]()
-        if (res === true) {
-          njDirty()
-          return true
-        }
-        // 예외 없이 false 가 돌아오면 이 서명은 '실행됐지만 거부'라는 뜻 — 다음 시도로 넘어간다
-      } catch (e) { }
+    if (delta > 0) {
+      // 부분 차감 — 그만큼 되돌려 원상 복구한 뒤 실패로 본다
+      console.error('[거래] 부분 차감 감지 (' + playerName(p) + ', 기대 ' + amt + ' 실제 ' + delta + ') — 전액 환불')
+      if (!depositMoney(p, delta)) console.error('[거래] 부분 차감 환불 실패 — ' + playerName(p) + ' ' + delta + '원')
+      return false
     }
-    njWarn('deduct', '[거래] 출금 실패 (' + playerName(p) + ', ' + amt + '원)')
+    njWarn('deduct', '[거래] 출금 실패 (' + playerName(p) + ', ' + amt + '원, 반환=' + res + (threw ? ', 예외=' + threw : '') + ')')
     return false
   }
 
@@ -350,7 +390,7 @@
   }
 
   // 내 인벤토리에서 이 칸을 꺼낸다. 실제로 꺼낸 개수를 돌려준다(클라이언트 값을 믿지 않는다).
-  function takeSlot(p, slot) {
+  function takeSlot(p, slot, expectKey) {
     var inv = invOf(p)
     if (!inv) return null
     var size = invSize(inv)
@@ -360,47 +400,96 @@
     if (!st) return null
     var rec = TA.itemRec(st)
     if (!rec) return null
+    // 클라이언트가 본 아이템과 실제 칸 내용이 다르면(밀린 패킷·칸 이동) 꺼내지 않는다
+    if (expectKey && String(expectKey) !== rec.key) return null
     try { inv.setItem(idx, null) } catch (e) { return null }
     // 실제로 비었는지 확인 — 실패했다면 아무것도 꺼내지 않은 것으로 본다
     if (stackAt(inv, idx)) return null
     return rec
   }
 
-  // 아이템 한 개(레코드)를 준다. 반환: 'inv' | 'drop' | 'fail'
+  // 아이템 한 개(레코드)를 준다. 반환 { status:'inv'|'drop'|'fail', left:못 준 개수 }
+  // 부분 전달이 일어나도 못 준 개수만 돌려주므로, 호출 쪽이 그만큼만 큐에 넣으면
+  // 소실도 복제도 없다. 드롭은 개수를 셀 수 없어 마지막 수단으로만 쓴다.
   function giveRec(p, rec) {
-    if (!p || !rec) return 'fail'
-    var st = TA.makeStack(rec.id, rec.count, rec.comps)
-    if (!st) return 'fail'
+    var total = Math.max(1, Math.floor(Number(rec && rec.count) || 1))
+    if (!p || !rec) return { status: 'fail', left: total }
+    if (isDead(p)) return { status: 'fail', left: total }
+    var left = total
+    var dropped = false
     var inv = invOf(p)
     if (inv) {
-      try {
-        var ok = inv.add(st)
-        if (ok === true) return 'inv'
-      } catch (e) {}
+      // 1) 같은 아이템 칸에 합치기 + 빈 칸 채우기 (칸 단위로 검증 가능)
+      var size = Math.min(invSize(inv), 36)
+      var key = rec.key ? String(rec.key) : (String(rec.id) + '\u0001' + TA.compsKey(rec.comps))
+      var max = maxStackOf(rec)
+      for (var pass = 0; pass < 2 && left > 0; pass++) {
+        for (var i = 0; i < size && left > 0; i++) {
+          var cur = stackAt(inv, i)
+          if (pass === 0) {
+            if (!cur) continue
+            var curRec = TA.itemRec(cur)
+            if (!curRec || curRec.key !== key) continue
+            var room = max - curRec.count
+            if (room <= 0) continue
+            var put = Math.min(room, left)
+            var merged = TA.makeStack(rec.id, curRec.count + put, rec.comps)
+            if (!merged) continue
+            try { inv.setItem(i, merged) } catch (e1) { continue }
+            var chk = stackAt(inv, i)
+            var chkRec = chk ? TA.itemRec(chk) : null
+            if (chkRec && chkRec.key === key && chkRec.count === curRec.count + put) left -= put
+            else if (chkRec && chkRec.key === key && chkRec.count > curRec.count) left -= (chkRec.count - curRec.count)
+          } else {
+            if (cur) continue
+            var put2 = Math.min(max, left)
+            var st = TA.makeStack(rec.id, put2, rec.comps)
+            if (!st) continue
+            try { inv.setItem(i, st) } catch (e2) { continue }
+            var chk2 = stackAt(inv, i)
+            var chkRec2 = chk2 ? TA.itemRec(chk2) : null
+            if (chkRec2 && chkRec2.key === key) left -= Math.min(put2, chkRec2.count)
+          }
+        }
+      }
     }
-    var left = stackCount(st)
-    if (left <= 0) return 'inv'
-    // 가방이 가득 — 발밑에 떨군다 (증발 금지)
-    try {
-      p.drop(st, false)
-      return 'drop'
-    } catch (e2) {}
-    try {
-      p.give(st)
-      return 'inv'
-    } catch (e3) {}
-    return 'fail'
+    if (left <= 0) return { status: 'inv', left: 0 }
+    // 2) 가방이 가득 — 남은 만큼만 발밑에 떨군다
+    var dropStack = TA.makeStack(rec.id, left, rec.comps)
+    if (dropStack) {
+      try {
+        p.drop(dropStack, false)
+        dropped = true
+        left = 0
+      } catch (e3) {}
+    }
+    if (left > 0) return { status: 'fail', left: left }
+    return { status: dropped ? 'drop' : 'inv', left: 0 }
   }
 
-  // 여러 개를 주고, 떨어진/실패한 개수를 센다
+  function isDead(p) {
+    if (!p) return true
+    try { if (typeof p.isDeadOrDying === 'function' && p.isDeadOrDying()) return true } catch (e) {}
+    try {
+      var h = (typeof p.getHealth === 'function') ? Number(p.getHealth()) : Number(p.health)
+      if (isFinite(h) && h <= 0) return true
+    } catch (e2) {}
+    return false
+  }
+
+  // 여러 개를 주고, 떨어진/실패한 개수를 센다. 실패분은 failedRecs 로 돌려준다.
   function giveRecs(p, list) {
-    var out = { dropped: 0, failed: 0, given: 0 }
+    var out = { dropped: 0, failed: 0, given: 0, failedRecs: [] }
     if (!list) return out
     for (var i = 0; i < list.length; i++) {
-      var r = giveRec(p, list[i])
-      if (r === 'inv') out.given++
-      else if (r === 'drop') { out.given++; out.dropped++ }
-      else out.failed++
+      var r = null
+      try { r = giveRec(p, list[i]) } catch (e) { r = null }
+      if (!r) r = { status: 'fail', left: Math.max(1, Math.floor(Number(list[i].count) || 1)) }
+      if (r.left > 0) {
+        out.failed++
+        out.failedRecs.push({ id: list[i].id, count: r.left, comps: list[i].comps, name: list[i].name, grade: list[i].grade, enh: list[i].enh, key: list[i].key })
+      } else if (r.status === 'drop') { out.given++; out.dropped++ }
+      else out.given++
     }
     return out
   }
@@ -410,7 +499,7 @@
     if (!list || list.length === 0) return true
     var inv = invOf(p)
     if (!inv) return false
-    var size = invSize(inv)
+    var size = Math.min(invSize(inv), 36)
     var sim = []
     var i
     for (i = 0; i < size; i++) {
@@ -496,7 +585,22 @@
     for (var sid in SESS) {
       if (!SESS.hasOwnProperty(sid)) continue
       var s = SESS[sid]
-      var flag = (deliveringSid && String(deliveringSid) === String(sid)) ? 'D' : 'L'
+      // 전달 단계에서는 '아직 못 받은 아이템'을 받을 사람 소유로 기록한다.
+      // 한 칸씩 지급될 때마다 목록에서 빼고 다시 저장하므로, 크래시해도
+      // 남은 것만 복구되고 이미 받은 것은 중복 지급되지 않는다.
+      if (s.deliver) {
+        var dLists = [s.deliver.toA, s.deliver.toB]
+        var dOwners = [s.aUuid, s.bUuid]
+        var dNames = [s.aName, s.bName]
+        for (var dk = 0; dk < 2; dk++) {
+          for (var di = 0; di < dLists[dk].length; di++) {
+            var dit = dLists[dk][di]
+            lines.push(TA.packRec(['D', sid, dOwners[dk], dNames[dk], dit.id, dit.count, dit.comps]))
+          }
+        }
+        continue
+      }
+      var flag = 'L'
       var sides = [s.sideA, s.sideB]
       var owners = [s.aUuid, s.bUuid]
       var names = [s.aName, s.bName]
@@ -519,21 +623,34 @@
     writeKey(server, KEY_RETURNS, text ? (text + '\n' + line) : line)
   }
 
-  function returnsFor(server, uuid) {
+  // 반환 큐를 지우지 않고 읽기만 한다 — 지급이 확인된 줄만 나중에 제거한다
+  function peekReturns(server, uuid) {
     var lines = TA.splitLines(readKey(server, KEY_RETURNS))
     var mine = []
-    var keep = []
     for (var i = 0; i < lines.length; i++) {
       var f = TA.unpackRec(lines[i])
       if (f.length < 5) continue
       if (String(f[0]) === String(uuid)) {
-        mine.push({ id: f[2], count: Math.max(1, Math.floor(TA.numOf(f[3], 1))), comps: f[4] })
-      } else {
-        keep.push(lines[i])
+        mine.push({ line: lines[i], id: f[2], count: Math.max(1, Math.floor(TA.numOf(f[3], 1))), comps: f[4] })
       }
     }
-    if (mine.length > 0) writeKey(server, KEY_RETURNS, keep.join('\n'))
     return mine
+  }
+
+  // 지급 결과(줄별 남은 개수)를 반영해 큐를 다시 쓴다. 남은 게 있으면 줄을 유지한다.
+  function settleReturns(server, uuid, results) {
+    var lines = TA.splitLines(readKey(server, KEY_RETURNS))
+    var keep = []
+    var used = {}
+    for (var i = 0; i < lines.length; i++) {
+      var f = TA.unpackRec(lines[i])
+      if (f.length < 5 || String(f[0]) !== String(uuid) || used[lines[i]]) { keep.push(lines[i]); continue }
+      var left = results[lines[i]]
+      if (left === undefined) { keep.push(lines[i]); continue }
+      used[lines[i]] = 1
+      if (left > 0) keep.push(TA.packRec([f[0], f[1], f[2], left, f[4]]))
+    }
+    writeKey(server, KEY_RETURNS, keep.join('\n'))
   }
 
   // 세션이 없는데 보관 기록이 남아 있으면 주인에게 돌려준다 (재시작·리로드·크래시 복구)
@@ -550,7 +667,8 @@
       var sid = String(f[1])
       if (SESS[sid]) { keep.push(lines[i]); continue }
       rebuild = true
-      if (flag === 'D') continue   // 이미 전달 중이던 것 — 중복 지급하지 않는다
+      // D(전달 중)도 버리지 않는다. 전달 저널은 '남은 것'만 기록하므로 여기 남은 줄은
+      // 아직 못 받은 것이다 — 기록된 주인(전달 대상)에게 돌려줄 목록에 넣는다.
       addReturn(server, String(f[2]), String(f[3]), {
         id: f[4], count: Math.max(1, Math.floor(TA.numOf(f[5], 1))), comps: f[6]
       })
@@ -567,7 +685,39 @@
   var SESS = {}       // sid -> session
   var BY = {}         // uuid -> sid
   var INVITE = {}     // 초대 받은 uuid -> { fromUuid, fromName, at }
+  var INVITE_CD = {}  // 신청자 uuid -> 마지막 신청 시각 (스팸 방지)
+  var LAST_HURT = {}  // uuid -> 마지막 피해 시각 (전투 중 거래/에스크로 악용 방지)
+  var ACT_LOG = {}    // uuid -> [패킷 시각...] (속도 제한)
+  var COMBAT_MS = 10000
   var seq = 0
+
+  function inCombat(p) {
+    var u = uuidOf(p)
+    if (!u) return false
+    var at = Number(LAST_HURT[u] || 0)
+    return at > 0 && (nowMs() - at) < COMBAT_MS
+  }
+
+  // 패킷 속도 제한: 일반 동작 초당 10개, refresh 는 1초에 1개까지
+  function actAllowed(p, act) {
+    var u = uuidOf(p)
+    if (!u) return false
+    var now = nowMs()
+    var log = ACT_LOG[u] || []
+    var keep = []
+    for (var i = 0; i < log.length; i++) if ((now - log[i]) < 1000) keep.push(log[i])
+    if (act === 'refresh') {
+      var lastRef = Number(ACT_LOG[u + ':ref'] || 0)
+      if ((now - lastRef) < 1000) { ACT_LOG[u] = keep; return false }
+      ACT_LOG[u + ':ref'] = now
+      ACT_LOG[u] = keep
+      return true
+    }
+    if (keep.length >= 10) { ACT_LOG[u] = keep; return false }
+    keep.push(now)
+    ACT_LOG[u] = keep
+    return true
+  }
 
   function newSide() {
     return { items: [], money: 0, ready: false, confirm: false }
@@ -625,9 +775,11 @@
       return da === db
     } catch (e) {}
     try {
-      return String(pa.dimension) === String(pb.dimension)
+      var da2 = String(pa.dimension)
+      var db2 = String(pb.dimension)
+      if (da2 && db2 && da2 !== 'undefined' && db2 !== 'undefined') return da2 === db2
     } catch (e2) {}
-    return true
+    return false   // 확인할 수 없으면 거래 불가 쪽으로 닫는다 (fail-close)
   }
 
   function near(pa, pb) {
@@ -645,9 +797,9 @@
         dx = Number(pa.getX()) - Number(pb.getX())
         dy = Number(pa.getY()) - Number(pb.getY())
         dz = Number(pa.getZ()) - Number(pb.getZ())
-      } catch (e2) { return true }
+      } catch (e2) { return false }
     }
-    if (!isFinite(dx) || !isFinite(dy) || !isFinite(dz)) return true
+    if (!isFinite(dx) || !isFinite(dy) || !isFinite(dz)) return false
     return (dx * dx + dy * dy + dz * dz) <= (T.RANGE * T.RANGE)
   }
 
@@ -710,16 +862,19 @@
     if (!items) return { dropped: 0, queued: 0 }
     for (var i = 0; i < items.length; i++) {
       var it = items[i]
-      if (!p) {
+      if (!p || isDead(p)) {
         addReturn(server, uuid, name, it)
         queued++
         continue
       }
-      var r = giveRec(p, it)
-      if (r === 'fail') {
-        addReturn(server, uuid, name, it)
+      var r = null
+      try { r = giveRec(p, it) } catch (e) { r = null }
+      if (!r) r = { status: 'fail', left: Math.max(1, Math.floor(Number(it.count) || 1)) }
+      if (r.left > 0) {
+        // 못 준 만큼만 큐에 넣는다 (준 만큼은 다시 주지 않는다)
+        addReturn(server, uuid, name, { id: it.id, count: r.left, comps: it.comps })
         queued++
-      } else if (r === 'drop') {
+      } else if (r.status === 'drop') {
         dropped++
       }
     }
@@ -727,13 +882,22 @@
   }
 
   function closeSession(server, s, stage, msg) {
-    if (!s) return
+    if (!s || s.closing) return
+    s.closing = true
     s.stage = stage
     var pa = playerByUuid(server, s.aUuid)
     var pb = playerByUuid(server, s.bUuid)
-    // 내놓은 아이템을 주인에게 돌려준다
-    var backA = returnTo(server, pa, s.aUuid, s.aName, s.sideA.items)
-    var backB = returnTo(server, pb, s.bUuid, s.bName, s.sideB.items)
+    // 전달 단계에서 취소로 들어오면 이미 돈이 오간 뒤다 — 남은 전달분은 받을 사람에게 큐로 보낸다
+    var backA
+    var backB
+    if (s.deliver) {
+      backA = returnTo(server, pa, s.aUuid, s.aName, s.deliver.toA)
+      backB = returnTo(server, pb, s.bUuid, s.bName, s.deliver.toB)
+      s.deliver = null
+    } else {
+      backA = returnTo(server, pa, s.aUuid, s.aName, s.sideA.items)
+      backB = returnTo(server, pb, s.bUuid, s.bName, s.sideB.items)
+    }
     s.sideA.items = []
     s.sideB.items = []
     s.sideA.money = 0
@@ -749,10 +913,12 @@
     if (pa) {
       sendStateTo(server, s, 'A', pa, msg || '거래가 취소되었습니다.')
       if (backA.dropped > 0) tell(pa, '[거래] 가방이 가득 차 돌려받은 아이템 ' + backA.dropped + '개를 발밑에 떨어뜨렸습니다.')
+      if (backA.queued > 0) tell(pa, '[거래] 아이템 ' + backA.queued + '칸은 다음 접속 때 돌려드립니다.')
     }
     if (pb) {
       sendStateTo(server, s, 'B', pb, msg || '거래가 취소되었습니다.')
       if (backB.dropped > 0) tell(pb, '[거래] 가방이 가득 차 돌려받은 아이템 ' + backB.dropped + '개를 발밑에 떨어뜨렸습니다.')
+      if (backB.queued > 0) tell(pb, '[거래] 아이템 ' + backB.queued + '칸은 다음 접속 때 돌려드립니다.')
     }
   }
 
@@ -773,11 +939,30 @@
     for (var i = journal.length - 1; i >= 0; i--) {
       var j = journal[i]
       if (j.kind === 'withdraw') {
-        if (!depositMoney(j.p, j.amt)) console.error('[거래] 롤백 입금 실패 — ' + playerName(j.p) + ' ' + j.amt + '원')
+        if (!depositMoney(j.p, j.amt)) console.error('[거래] 롤백 입금 실패 — ' + playerName(j.p) + ' ' + j.amt + '원 (관리자 확인 필요)')
       } else if (j.kind === 'deposit') {
-        if (!deductMoney(j.p, j.amt)) console.error('[거래] 롤백 출금 실패 — ' + playerName(j.p) + ' ' + j.amt + '원')
+        if (!deductMoney(j.p, j.amt)) console.error('[거래] 롤백 출금 실패 — ' + playerName(j.p) + ' ' + j.amt + '원 (관리자 확인 필요)')
       }
     }
+  }
+
+  // 한 사람에게 전달 목록을 한 칸씩 주고, 줄 때마다 저널(에스크로 기록)을 갱신한다.
+  // 실패한 칸은 반환 큐로 보내므로 소실이 없고, 이미 준 칸은 저널에서 빠져 복제가 없다.
+  function deliverList(server, s, p, uuid, name, list) {
+    var out = { dropped: 0, queued: 0 }
+    while (list.length > 0) {
+      var it = list[0]
+      var r = null
+      try { r = (p && !isDead(p)) ? giveRec(p, it) : null } catch (e) { r = null }
+      if (!r) r = { status: 'fail', left: Math.max(1, Math.floor(Number(it.count) || 1)) }
+      if (r.left > 0) {
+        addReturn(server, uuid, name, { id: it.id, count: r.left, comps: it.comps })
+        out.queued++
+      } else if (r.status === 'drop') out.dropped++
+      list.splice(0, 1)
+      saveEscrow(server)
+    }
+    return out
   }
 
   function execTrade(server, s) {
@@ -790,6 +975,8 @@
       return false
     }
     if (!pa || !pb) return abort('상대가 접속을 끊어 거래를 취소했습니다.')
+    if (isDead(pa) || isDead(pb)) return abort('사망 상태에서는 거래를 확정할 수 없습니다.')
+    if (inCombat(pa) || inCombat(pb)) return abort('전투 중이거나 피해를 입은 직후에는 거래를 확정할 수 없습니다.')
     if (!near(pa, pb)) return abort('거리가 너무 멀어 거래를 취소했습니다.')
     if (!(s.sideA.ready && s.sideB.ready)) return abort('준비 완료 상태가 아닙니다.')
     if (!(s.sideA.confirm && s.sideB.confirm)) return abort('양쪽 확정이 아닙니다.')
@@ -798,46 +985,69 @@
     var mB = Math.max(0, Math.floor(Number(s.sideB.money) || 0))
     var balA = balanceOf(pa)
     var balB = balanceOf(pb)
-    if (mA > 0 && balA >= 0 && balA < mA) return abort('내 잔액이 부족해 거래를 취소했습니다. (보유 ' + TA.fmtMoney(balA) + '원)')
-    if (mB > 0 && balB >= 0 && balB < mB) return abort('상대 잔액이 부족해 거래를 취소했습니다.')
+    if (mA > 0 && balA < 0) return abort('내 은행 계좌를 확인하지 못해 거래를 취소했습니다.')
+    if (mB > 0 && balB < 0) return abort('상대 은행 계좌를 확인하지 못해 거래를 취소했습니다.')
+    if (mA > 0 && balA < mA) return abort('내 잔액이 부족해 거래를 취소했습니다. (보유 ' + TA.fmtMoney(balA) + '원)')
+    if (mB > 0 && balB < mB) return abort('상대 잔액이 부족해 거래를 취소했습니다.')
     if (!canFit(pa, s.sideB.items)) return abort('내 가방 공간이 부족해 거래를 취소했습니다. (칸을 비우고 다시 시도해 주세요)')
     if (!canFit(pb, s.sideA.items)) return abort('상대 가방 공간이 부족해 거래를 취소했습니다.')
 
-    // ── 돈 (저널) ────────────────────────────────────────────
+    var fromA = describeSide(s.sideA)
+    var fromB = describeSide(s.sideB)
+
+    // ── 돈 (저널) ── 하나라도 실패하면 실제로 움직인 만큼만 되돌린다
     var journal = []
     var moneyOk = true
-    if (mA > 0) {
-      if (deductMoney(pa, mA)) journal.push({ kind: 'withdraw', p: pa, amt: mA })
-      else moneyOk = false
-    }
-    if (moneyOk && mB > 0) {
-      if (deductMoney(pb, mB)) journal.push({ kind: 'withdraw', p: pb, amt: mB })
-      else moneyOk = false
-    }
-    if (moneyOk && mA > 0) {
-      if (depositMoney(pb, mA)) journal.push({ kind: 'deposit', p: pb, amt: mA })
-      else moneyOk = false
-    }
-    if (moneyOk && mB > 0) {
-      if (depositMoney(pa, mB)) journal.push({ kind: 'deposit', p: pa, amt: mB })
-      else moneyOk = false
+    try {
+      if (mA > 0) {
+        if (deductMoney(pa, mA)) journal.push({ kind: 'withdraw', p: pa, amt: mA })
+        else moneyOk = false
+      }
+      if (moneyOk && mB > 0) {
+        if (deductMoney(pb, mB)) journal.push({ kind: 'withdraw', p: pb, amt: mB })
+        else moneyOk = false
+      }
+      if (moneyOk && mA > 0) {
+        var depB = depositExact(pb, mA)
+        if (depB.delta > 0) journal.push({ kind: 'deposit', p: pb, amt: depB.delta })
+        if (!depB.ok) moneyOk = false
+      }
+      if (moneyOk && mB > 0) {
+        var depA = depositExact(pa, mB)
+        if (depA.delta > 0) journal.push({ kind: 'deposit', p: pa, amt: depA.delta })
+        if (!depA.ok) moneyOk = false
+      }
+    } catch (eMoney) {
+      console.error('[거래] 송금 중 예외 → ' + eMoney)
+      moneyOk = false
     }
     if (!moneyOk) {
       moneyRollback(journal)
       return abort('송금 처리에 실패해 거래를 취소했습니다. (금액은 전액 되돌렸습니다)')
     }
 
-    // ── 아이템: 이제부터 전달. 전달 중 표시를 먼저 남겨 크래시 시 중복 지급을 막는다
-    saveEscrow(server, s.id)
-    var toA = giveRecs(pa, s.sideB.items)
-    var toB = giveRecs(pb, s.sideA.items)
-    // 완료 요약은 아이템을 비우기 **전에** 만든다
-    var fromA = describeSide(s.sideA)
-    var fromB = describeSide(s.sideB)
-
-    s.stage = ST.DONE
+    // ── 아이템 전달 ── 여기서부터는 취소로 되돌리지 않는다.
+    // 남은 전달분을 받을 사람 소유로 저널에 남기고 한 칸씩 지워 나간다.
+    s.deliver = { toA: s.sideB.items.slice(), toB: s.sideA.items.slice() }
     s.sideA.items = []
     s.sideB.items = []
+    saveEscrow(server)
+    var toA = { dropped: 0, queued: 0 }
+    var toB = { dropped: 0, queued: 0 }
+    try {
+      toA = deliverList(server, s, pa, s.aUuid, s.aName, s.deliver.toA)
+      toB = deliverList(server, s, pb, s.bUuid, s.bName, s.deliver.toB)
+    } catch (eItem) {
+      // 예외가 나도 남은 것은 저널에 있다 — 큐로 옮겨 소실/복제를 막는다
+      console.error('[거래] 아이템 전달 중 예외 → ' + eItem)
+      if (s.deliver) {
+        returnTo(server, null, s.aUuid, s.aName, s.deliver.toA)
+        returnTo(server, null, s.bUuid, s.bName, s.deliver.toB)
+        s.deliver = null
+      }
+    }
+    s.deliver = null
+    s.stage = ST.DONE
     s.sideA.ready = false
     s.sideB.ready = false
     s.sideA.confirm = false
@@ -847,7 +1057,6 @@
     delete BY[s.bUuid]
     saveEscrow(server)
 
-    // 완료 요약
     var lineA = '[거래] 완료 — ' + s.bName + ' 님에게 ' + fromA + ' 을(를) 주고 ' + fromB + ' 을(를) 받았습니다.'
     var lineB = '[거래] 완료 — ' + s.aName + ' 님에게 ' + fromB + ' 을(를) 주고 ' + fromA + ' 을(를) 받았습니다.'
     sendStateTo(server, s, 'A', pa, '거래가 완료되었습니다.')
@@ -860,8 +1069,8 @@
     }
     if (toA.dropped > 0) tell(pa, '[거래] 가방이 가득 차 받은 아이템 ' + toA.dropped + '개를 발밑에 떨어뜨렸습니다.')
     if (toB.dropped > 0) tell(pb, '[거래] 가방이 가득 차 받은 아이템 ' + toB.dropped + '개를 발밑에 떨어뜨렸습니다.')
-    if (toA.failed > 0) tell(pa, '[거래] 받은 아이템 ' + toA.failed + '칸을 전달하지 못했습니다. 관리자에게 알려 주세요.')
-    if (toB.failed > 0) tell(pb, '[거래] 받은 아이템 ' + toB.failed + '칸을 전달하지 못했습니다. 관리자에게 알려 주세요.')
+    if (toA.queued > 0) tell(pa, '[거래] 받은 아이템 ' + toA.queued + '칸은 다음 접속 때 지급됩니다.')
+    if (toB.queued > 0) tell(pb, '[거래] 받은 아이템 ' + toB.queued + '칸은 다음 접속 때 지급됩니다.')
     try {
       console.info('[거래] 성사 ' + s.aName + ' ↔ ' + s.bName + ' (A→B ' + fromA + ', B→A ' + fromB + ')')
     } catch (e) {}
@@ -978,6 +1187,20 @@
       tell(p, '[거래] 먼저 ' + (INVITE[uuidOf(p)].fromName) + ' 님의 신청에 답해 주세요. (/거래 수락 · /거래 거절)')
       return
     }
+    if (inviteOf(target)) {
+      tell(p, '[거래] ' + playerName(target) + ' 님은 이미 다른 신청을 받았습니다. 잠시 뒤에 다시 신청해 주세요.')
+      return
+    }
+    var cdLeft = 5000 - (nowMs() - Number(INVITE_CD[uuidOf(p)] || 0))
+    if (cdLeft > 0) {
+      tell(p, '[거래] 신청은 5초에 한 번만 보낼 수 있습니다. (' + Math.ceil(cdLeft / 1000) + '초 뒤)')
+      return
+    }
+    if (inCombat(p) || inCombat(target)) {
+      tell(p, '[거래] 전투 중이거나 피해를 입은 직후(10초)에는 거래를 신청할 수 없습니다.')
+      return
+    }
+    INVITE_CD[uuidOf(p)] = nowMs()
     if (!near(p, target)) {
       tell(p, '[거래] 상대가 너무 멉니다. 가까이(12블록) 가서 신청해 주세요.')
       return
@@ -1009,9 +1232,14 @@
       tell(p, '[거래] 거리가 너무 멉니다. (12블록 안)')
       return
     }
+    if (inCombat(p) || inCombat(from)) {
+      tell(p, '[거래] 전투 중이거나 피해를 입은 직후(10초)에는 거래를 시작할 수 없습니다.')
+      return
+    }
     delete INVITE[uuidOf(p)]
     seq++
-    var sid = 't' + seq
+    // 재시작 뒤에도 겹치지 않는 세션 ID — 옛 화면의 밀린 패킷이 새 거래에 닿지 않게 한다
+    var sid = 't' + nowMs().toString(36) + '-' + seq + '-' + Math.floor(Math.random() * 1679616).toString(36)
     var s = {
       id: sid,
       aUuid: iv.fromUuid,
@@ -1191,6 +1419,7 @@
     if (!p) return
     var act = String(nbtStr(event.data, 'act') || '')
     if (!act) return
+    if (!actAllowed(p, act)) return
     var s = sessionOf(p)
     if (!s) {
       tell(p, '[거래] 진행 중인 거래가 없습니다.')
@@ -1199,6 +1428,13 @@
     var side = sideOf(s, p)
     if (!side) return
     if (s.stage === ST.DONE || s.stage === ST.CANCEL) return
+    if (s.deliver || s.closing) return
+    // 세션 ID 대조 — 이전 거래 화면에서 밀려 온 패킷은 버리고 현재 상태를 다시 보낸다
+    var reqSid = String(nbtStr(event.data, 'sid') || '')
+    if (reqSid && reqSid !== String(s.id)) {
+      sendStateTo(server, s, side.mineKey, p, '')
+      return
+    }
     // 화면이 스스로 새로고침을 요청하는 것은 '사용자 동작'이 아니다 — 무응답 자동 취소 시간을 늘리지 않는다
     if (act === 'refresh') {
       sendStateTo(server, s, side.mineKey, p, '')
@@ -1216,7 +1452,11 @@
         sendStateTo(server, s, side.mineKey, p, '거래 칸은 ' + T.MAX_SLOTS + '칸까지입니다.')
         return
       }
-      var rec = takeSlot(p, slot)
+      if (inCombat(p)) {
+        sendStateTo(server, s, side.mineKey, p, '전투 중이거나 피해를 입은 직후(10초)에는 아이템을 올릴 수 없습니다.')
+        return
+      }
+      var rec = takeSlot(p, slot, String(nbtStr(event.data, 'expectKey') || ''))
       if (!rec) {
         sendStateTo(server, s, side.mineKey, p, '그 칸에 아이템이 없습니다.')
         return
@@ -1231,9 +1471,18 @@
       var idx = Math.floor(nbtNum(event.data, 'idx', -1))
       if (idx < 0 || idx >= side.mine.items.length) return
       var item = side.mine.items[idx]
+      var expectKey = String(nbtStr(event.data, 'expectKey') || '')
+      if (expectKey && expectKey !== String(item.key || '')) {
+        sendStateTo(server, s, side.mineKey, p, '')
+        return
+      }
       var r = giveRec(p, item)
-      if (r === 'fail') {
-        sendStateTo(server, s, side.mineKey, p, '아이템을 돌려받지 못했습니다. (가방이 가득 찼는지 확인)')
+      if (r.left > 0) {
+        // 부분만 돌아온 경우 남은 개수만 거래 칸에 남긴다 (복제/소실 방지)
+        item.count = r.left
+        resetReady(s)
+        saveEscrow(server)
+        sendBoth(server, s, playerName(p) + ' 님이 아이템 일부를 내렸습니다. (준비가 풀렸습니다)')
         return
       }
       side.mine.items.splice(idx, 1)
@@ -1248,7 +1497,11 @@
       if (!isFinite(amount) || amount < 0) amount = 0
       if (amount > T.MAX_MONEY) amount = T.MAX_MONEY
       var bal = balanceOf(p)
-      if (amount > 0 && bal >= 0 && bal < amount) {
+      if (amount > 0 && bal < 0) {
+        sendStateTo(server, s, side.mineKey, p, '은행 계좌를 확인하지 못해 송금액을 정할 수 없습니다.')
+        return
+      }
+      if (amount > 0 && bal < amount) {
         sendStateTo(server, s, side.mineKey, p, '잔액이 부족합니다. (보유 ' + TA.fmtMoney(bal) + '원)')
         return
       }
@@ -1267,7 +1520,11 @@
         // 한쪽이 빈손(선물)이어도 준비할 수 있다 — 상대가 화면에서 보고 판단한다
         var myBal = balanceOf(p)
         var needMoney = Math.floor(Number(side.mine.money) || 0)
-        if (needMoney > 0 && myBal >= 0 && myBal < needMoney) {
+        if (needMoney > 0 && myBal < 0) {
+          sendStateTo(server, s, side.mineKey, p, '은행 계좌를 확인하지 못해 준비할 수 없습니다.')
+          return
+        }
+        if (needMoney > 0 && myBal < needMoney) {
           sendStateTo(server, s, side.mineKey, p, '잔액이 부족해 준비할 수 없습니다.')
           return
         }
@@ -1291,7 +1548,9 @@
         var ok = false
         try { ok = execTrade(server, s) } catch (e) {
           console.error('[거래] 교환 중 예외 → ' + e)
-          if (SESS[s.id]) closeSession(server, s, ST.CANCEL, '교환 중 오류가 나 거래를 취소했습니다. (아이템은 돌려드렸습니다)')
+          // 전달 단계 이후의 예외는 closeSession 이 남은 전달분을 큐로 보내므로 안전하다.
+          // 이미 끝난 세션(SESS 에서 빠짐)은 건드리지 않는다.
+          if (SESS[s.id]) closeSession(server, s, ST.CANCEL, '교환 중 오류가 나 거래를 정리했습니다. (남은 아이템은 돌려드립니다)')
         }
         return
       }
@@ -1314,6 +1573,8 @@
       closeSession(server, s, ST.CANCEL, playerName(p) + ' 님이 접속을 끊어 거래가 취소되었습니다.')
       if (other) tell(other, '[거래] ' + playerName(p) + ' 님이 접속을 끊어 거래가 취소되었습니다. 아이템은 돌려받았습니다.')
     }
+    delete ACT_LOG[u]
+    delete ACT_LOG[u + ':ref']
     // 이 사람에게 걸린 신청도 지운다
     clearInvitesTo(u)
     for (var key in INVITE) {
@@ -1328,13 +1589,63 @@
     if (!p) return
     var u = uuidOf(p)
     if (!u) return
-    var waits = returnsFor(server, u)
+    // 큐를 먼저 지우지 않는다 — 지급이 확인된 줄만 제거하고, 실패분은 큐에 남긴다
+    var waits = peekReturns(server, u)
     if (waits.length === 0) return
-    var res = giveRecs(p, waits)
+    var results = {}
+    var dropped = 0
+    var failed = 0
+    for (var i = 0; i < waits.length; i++) {
+      var w = waits[i]
+      var r = null
+      try { r = giveRec(p, w) } catch (e) { r = null }
+      if (!r) r = { status: 'fail', left: w.count }
+      results[w.line] = r.left
+      if (r.left > 0) failed++
+      else if (r.status === 'drop') dropped++
+    }
+    settleReturns(server, u, results)
     tell(p, '[거래] 거래 중 접속이 끊겨 보관하고 있던 아이템 ' + waits.length + '칸을 돌려드렸습니다.')
-    if (res.dropped > 0) tell(p, '[거래] 가방이 가득 차 ' + res.dropped + '칸을 발밑에 떨어뜨렸습니다.')
-    if (res.failed > 0) tell(p, '[거래] ' + res.failed + '칸을 전달하지 못했습니다. 관리자에게 알려 주세요.')
+    if (dropped > 0) tell(p, '[거래] 가방이 가득 차 ' + dropped + '칸을 발밑에 떨어뜨렸습니다.')
+    if (failed > 0) tell(p, '[거래] ' + failed + '칸은 아직 전달하지 못해 보관 중입니다. 다음 접속 때 다시 드립니다.')
   }))
+
+  // 전투 중 에스크로(거래 칸)를 사망 보호 금고로 쓰는 악용 방지:
+  // 피해를 입으면 시각을 기록하고, 공격자가 있는 전투 피해면 진행 중 거래를 취소해
+  // 보관 아이템을 주인에게 되돌린다 (죽기 전에 숨겨 둘 수 없다).
+  try {
+    EntityEvents.beforeHurt(event => safe('hurt', () => {
+      var target = null
+      try { target = event.entity } catch (e0) { target = null }
+      if (!target) { try { target = event.getEntity() } catch (e1) { target = null } }
+      if (!target) return
+      var isPlayer = false
+      try { isPlayer = Boolean(target.isPlayer()) } catch (e2) { isPlayer = false }
+      if (!isPlayer) return
+      var dmg = 0
+      try { dmg = Number(event.getDamage()) } catch (e3) { dmg = 0 }
+      if (!(dmg > 0)) return
+      var u = uuidOf(target)
+      if (u) LAST_HURT[u] = nowMs()
+      var attacker = null
+      try {
+        var src = event.source || (typeof event.getSource === 'function' ? event.getSource() : null)
+        if (src) attacker = (typeof src.getEntity === 'function') ? src.getEntity() : null
+      } catch (e4) { attacker = null }
+      if (attacker && attacker !== target) {
+        var au = uuidOf(attacker)
+        if (au) LAST_HURT[au] = nowMs()
+        var s = sessionOf(target)
+        var server = serverOf(target)
+        if (s && server && !s.deliver) {
+          closeSession(server, s, ST.CANCEL, '전투가 시작되어 거래가 취소되었습니다. (아이템은 돌아왔습니다)')
+          tell(target, '[거래] 전투가 시작되어 거래가 취소되었습니다. 아이템은 돌아왔습니다.')
+        }
+      }
+    }))
+  } catch (eHurt) {
+    console.warn('[거래] 피해 감지 이벤트를 걸지 못했습니다 — 전투 중 거래 제한이 동작하지 않습니다: ' + eHurt)
+  }
 
   ServerEvents.loaded(event => safe('loaded', () => {
     var server = event.server
@@ -1342,6 +1653,9 @@
     SESS = {}
     BY = {}
     INVITE = {}
+    INVITE_CD = {}
+    LAST_HURT = {}
+    ACT_LOG = {}
     var n = recoverEscrow(server)
     if (n > 0) console.info('[거래] 재시작 후 보관 아이템 ' + n + '개를 복구했습니다.')
   }))
@@ -1383,6 +1697,10 @@
           if (left) tell(left, '[거래] ' + who + ' 님이 접속을 끊어 거래가 취소되었습니다.')
           continue
         }
+        if (isDead(pa) || isDead(pb)) {
+          closeSession(server, s, ST.CANCEL, '사망으로 거래가 취소되었습니다.')
+          continue
+        }
         if (!near(pa, pb)) {
           closeSession(server, s, ST.CANCEL, '거리가 12블록을 넘어 거래가 취소되었습니다.')
           tell(pa, '[거래] 거리가 너무 멀어 거래가 취소되었습니다. 아이템은 돌아왔습니다.')
@@ -1398,6 +1716,13 @@
       }
       // 3) 고아 보관 기록 복구
       recoverEscrow(server)
+      // 4) 오래된 제한 기록 청소
+      for (var hu in LAST_HURT) {
+        if (LAST_HURT.hasOwnProperty(hu) && (now - Number(LAST_HURT[hu])) > 60000) delete LAST_HURT[hu]
+      }
+      for (var cu in INVITE_CD) {
+        if (INVITE_CD.hasOwnProperty(cu) && (now - Number(INVITE_CD[cu])) > 60000) delete INVITE_CD[cu]
+      }
     })
   })
 

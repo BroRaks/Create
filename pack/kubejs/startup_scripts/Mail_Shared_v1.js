@@ -18,6 +18,9 @@
 //  이 모듈의 서버 파일 안에서 따로 구현합니다(다른 파일은 건드리지 않는다).
 //
 //  다른 스크립트에서 쓰는 공용 함수 (docs/mail.md 참고)
+  //    global.Mail.srv.sendSystemMail(server, { toUuid, toName, fromLabel, title, body,
+//        items: [ItemStack 또는 {id,count,comps,name,grade,enh}], money, idemKey, expireDays })
+//        → { ok, id, duplicate, code, why, items, money }  (오프라인 수신 가능, 스팸 제한 예외)
 //    global.Mail.srv.sendTo(server, toUuid, toName, 제목, 내용, [아이템…], 돈)
 //    global.Mail.srv.sendSystem(server, toUuid, toName, 제목, 내용, [아이템…], 돈)
 //    global.Mail.srv.unread(server, uuid)
@@ -33,8 +36,18 @@
     MAX_TITLE: 40,              // 제목 최대 글자
     MAX_BODY: 300,              // 내용 최대 글자
     MAX_MONEY: 1000000000,      // 한 통에 보낼 수 있는 최대 금액 (10억)
-    MAX_BOX: 60,                // 한 사람 보관함 최대 우편 수
+    MAX_BOX: 60,                // 한 사람 보관함 최대 우편 수 (일반 우편)
+    MAX_BOX_HARD: 300,          // 시스템(경매 정산 등) 우편까지 허용하는 절대 상한
     KEEP_DAYS: 30,              // 수령을 마친 우편을 보관하는 기간(일)
+    EXPIRE_DAYS: 30,            // 미수령 일반/관리 우편 만료(일) — 시스템 정산 우편은 기본 만료 없음
+    SEND_COOLDOWN_MS: 3000,     // 일반 발송 쿨다운 (시스템 발송 예외)
+    SEND_DAILY_MAX: 50,         // 일반 발송 일일 한도 (시스템 발송 예외)
+    ADMIN_MAX_TARGETS: 200,     // 관리 발송 1회 최대 대상
+    ADMIN_MAX_MONEY_EACH: 10000000,   // 관리 발송 1인당 최대 동봉 금액
+    ADMIN_MAX_MONEY_TOTAL: 100000000, // 관리 발송 1회 총 동봉 금액 상한
+    ADMIN_COOLDOWN_MS: 10000,   // 관리 발송 쿨다운
+    ADMIN_DAILY_MAX: 20,        // 관리 발송 일일 한도
+    MAX_STACK_COUNT: 10000,     // 첨부 1칸 최대 수량 (복사·오버플로 방지)
     FEE: 0,                     // 발송 수수료 (0원 — 무료)
     NAME_MAX: 16,               // 닉네임 최대 글자 (자바 한도)
     TICK_CHECK: 100,            // 5초마다 정리 점검
@@ -545,11 +558,15 @@
   //   Item.of('없는:아이디') 는 이 Rhino 빌드에서 try/catch 로 잡히지 않는 예외를 던진다.
   //   그래서 부르기 전에 레지스트리 목록으로 먼저 거른다.
   var ITEM_ID_SET = null
-  var ITEM_ID_TRIED = false
+  var ITEM_ID_TRIED_AT = 0
 
   function itemIdSet() {
-    if (ITEM_ID_TRIED) return ITEM_ID_SET
-    ITEM_ID_TRIED = true
+    if (ITEM_ID_SET) return ITEM_ID_SET
+    // 실패를 영구 캐시하지 않는다 — 레지스트리가 늦게 준비되면 다시 시도한다(5초 간격).
+    var nowTry = 0
+    try { nowTry = Number(Date.now()) } catch (eNow) { nowTry = 0 }
+    if (ITEM_ID_TRIED_AT && nowTry && (nowTry - ITEM_ID_TRIED_AT) < 5000) return null
+    ITEM_ID_TRIED_AT = nowTry || 1
     var set = {}
     try {
       var list = Item.getTypeList()
@@ -561,16 +578,24 @@
       }
     } catch (eList) {
       ITEM_ID_SET = null
-      console.warn('[우편함] 아이템 ID 목록을 읽지 못했습니다 — 존재 검사 없이 진행합니다: ' + eList)
+      console.warn('[우편함] 아이템 ID 목록을 읽지 못했습니다 — 아이템 생성을 막습니다(fail-closed): ' + eList)
       return null
     }
     ITEM_ID_SET = set
     return set
   }
 
+  function itemIdFormatOk(itemId) {
+    var id = String(itemId === undefined || itemId === null ? '' : itemId)
+    // 'namespace:path' 형식만 허용 — 대괄호·공백이 섞인 문자열이 Item.of 로 흘러가지 않게 한다.
+    return /^[a-z0-9_.-]+:[a-z0-9_./-]+$/.test(id)
+  }
+
   function itemExists(itemId) {
+    if (!itemIdFormatOk(itemId)) return false
     var set = itemIdSet()
-    if (!set) return true
+    // 목록을 못 읽으면 Item.of(없는 아이디) 의 잡히지 않는 예외를 피하려고 '없음'으로 본다(fail-closed).
+    if (!set) return false
     return set[String(itemId)] === 1
   }
 
@@ -580,7 +605,11 @@
     if (!id || id === 'minecraft:air') return null
     if (!itemExists(id)) return null
     var c = String(comps === undefined || comps === null ? '' : comps)
-    var n = Math.max(1, Math.floor(Number(count) || 1))
+    if (c && c !== '[]') {
+      // 컴포넌트 문자열 형식 검사 — 깨진 저장 데이터가 Item.of 파서를 터뜨리지 않게 한다.
+      if (c.charAt(0) !== '[' || c.charAt(c.length - 1) !== ']' || c.indexOf('\n') >= 0 || c.length > 60000) return null
+    }
+    var n = Math.max(1, Math.min(CFG.MAX_STACK_COUNT, Math.floor(Number(count) || 1)))
     var st = null
     if (c && c !== '[]') {
       try { st = Item.of(id + c) } catch (e) { st = null }
@@ -591,6 +620,87 @@
     try { if (st.isEmpty()) return null } catch (e3) {}
     try { st.setCount(n) } catch (e4) {}
     return st
+  }
+
+  // ── 상태 패킷용 컴포넌트 축소 ───────────────────────────────────
+  //   아이콘 표시에 필요한 컴포넌트만 클라이언트로 보낸다.
+  //   (상자 내용물·책 본문 같은 큰 데이터와 고유 식별자가 패킷에 실리지 않는다)
+  var VISUAL_COMPS = {
+    'custom_model_data': 1, 'dyed_color': 1, 'trim': 1, 'enchantments': 1,
+    'stored_enchantments': 1, 'potion_contents': 1, 'banner_patterns': 1,
+    'base_color': 1, 'charged_projectiles': 1, 'instrument': 1,
+    'ominous_bottle_amplifier': 1, 'suspicious_stew_effects': 1
+  }
+
+  function visualComps(comps) {
+    var s = String(comps === undefined || comps === null ? '' : comps)
+    if (!s || s === '[]') return ''
+    if (s.charAt(0) !== '[' || s.charAt(s.length - 1) !== ']') return ''
+    var parts = splitTopLevel(s.substring(1, s.length - 1), ',')
+    var keep = []
+    for (var i = 0; i < parts.length; i++) {
+      var t = trimStr(parts[i])
+      if (!t) continue
+      var eq = t.indexOf('=')
+      if (eq <= 0) continue
+      var key = trimStr(t.substring(0, eq))
+      var colon = key.lastIndexOf(':')
+      var short = colon >= 0 ? key.substring(colon + 1) : key
+      if (VISUAL_COMPS[short]) keep.push(t)
+    }
+    return keep.length ? ('[' + keep.join(',') + ']') : ''
+  }
+
+  // ── 관리 발송 복제 시 고유 식별자 제거 (가능 범위) ───────────────
+  //   여러 명에게 복제되는 아이템에 uuid/unique/serial 류 식별자가 그대로
+  //   복제되지 않게 지운다. 알려지지 않은 모드 고유 키까지는 보장하지 못한다.
+  function scrubUniqueComps(comps) {
+    var s = String(comps === undefined || comps === null ? '' : comps)
+    if (!s || s === '[]') return s
+    var out = s
+    var re = /([,{])\s*"?[A-Za-z0-9_.-]*(?:uuid|unique|instance_id|serial|owner_id)[A-Za-z0-9_.-]*"?\s*:\s*(\[[^\]]*\]|"(?:[^"\\]|\\.)*"|\{[^}]*\}|[^,}\]]+)/gi
+    var prev = ''
+    var guard = 0
+    while (prev !== out && guard < 8) {
+      prev = out
+      out = out.replace(re, '$1')
+      guard++
+    }
+    out = out.replace(/,\s*,/g, ',').replace(/\{\s*,/g, '{').replace(/,\s*\}/g, '}')
+    out = out.replace(/=\{\}/g, '={}')
+    // custom_data 가 비었으면 통째로 제거
+    if (out.indexOf('custom_data={}') >= 0 || out.indexOf('custom_data = {}') >= 0) {
+      var inner = (out.charAt(0) === '[' && out.charAt(out.length - 1) === ']') ? out.substring(1, out.length - 1) : out
+      var parts = splitTopLevel(inner, ',')
+      var keep = []
+      for (var i = 0; i < parts.length; i++) {
+        var t = trimStr(parts[i])
+        if (!t) continue
+        if (/custom_data\s*=\s*\{\}$/.test(t)) continue
+        keep.push(t)
+      }
+      out = keep.length ? ('[' + keep.join(',') + ']') : ''
+    }
+    if (out === '[]') return ''
+    return out
+  }
+
+  // 짧은 해시 (멱등 키·불투명 참조용 — 보안용 아님)
+  function hashStr(raw) {
+    var s = String(raw === undefined || raw === null ? '' : raw)
+    var h1 = 2166136261
+    var h2 = 5381
+    for (var i = 0; i < s.length; i++) {
+      var ch = s.charCodeAt(i)
+      h1 = Math.imul(h1 ^ ch, 16777619)
+      h2 = Math.imul(h2, 33) ^ ch
+    }
+    function hex(h) {
+      var t = (h >>> 0).toString(16)
+      while (t.length < 8) t = '0' + t
+      return t
+    }
+    return hex(h1) + hex(h2)
   }
 
   // ── 등급 — Forge 쪽 NBT(fsys_grade) 를 읽되, 없으면 기본 목록 ──
@@ -792,6 +902,10 @@
     splitTopLevel: splitTopLevel,
     compsKey: compsKey,
     itemExists: itemExists,
+    itemIdFormatOk: itemIdFormatOk,
+    visualComps: visualComps,
+    scrubUniqueComps: scrubUniqueComps,
+    hashStr: hashStr,
     makeStack: makeStack,
     itemRec: itemRec,
     encodeItem: encodeItem,

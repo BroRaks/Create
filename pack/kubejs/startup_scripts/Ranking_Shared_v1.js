@@ -5,9 +5,14 @@
 // ※ 접속하는 모든 클라이언트의 kubejs/startup_scripts 에도 같은 파일이 있어야 합니다.
 //
 // 저장 형식 (모두 '|' 로 나눈 한 줄, 줄은 '\n' 으로 연결)
-//   캐시 1명 : uuid|name|nick|title|titleColor|balance|forgeAll|forgeItem|forgeGrade|lifeTotal|lifeBestId|lifeBestLv|mobKills|playTicks|updated|skinTex|skinSig
-//              (뒤의 skinTex·skinSig = 접속 중 GameProfile 의 textures 프로퍼티 값/서명 — 랭킹판 캐릭터 얼굴용)
-//   표 1줄   : rank|uuid|name|value|extra
+//   캐시 1명 : uuid|name|nick|title|titleColor|balance|forgeAll|forgeItem|forgeGrade|lifeTotal|lifeBestId|lifeBestLv|mobKills|playTicks|updated|skinTex|skinSig|bankBal|coinBal
+//              (skinTex·skinSig = 접속 중 GameProfile 의 textures 프로퍼티 값/서명 — 랭킹판 캐릭터 얼굴용.
+//               balance = bankBal(계좌) + coinBal(보유 실물 코인). bankBal -1 = 아직 모름(예전 저장).
+//               예전 15칸·17칸 저장도 그대로 읽는다 — 뒤 칸이 없으면 기본값으로 채운다)
+//   표 1줄   : rank|uuid|name|value|extra (예전 형식 — decodeRows 는 계속 읽는다)
+//   패킷 표  : rank|신원번호|value|extra + 신원표(uuid|name 를 한 번만) — uuid·이름 반복 전송을 줄인다
+//   문자열 칸은 escapeField 로 감싼다: '%'→%25, '|'→%7C, '~'→%7E, '§' 색상 코드는 제거.
+//   닉네임·칭호에 구분자가 들어가도 칸이 밀리지 않는다.
 global.RankingShared = (function () {
   var VERSION = 1
 
@@ -20,7 +25,7 @@ global.RankingShared = (function () {
   var CATEGORIES = [
     {
       id: 'wealth', label: '자산 왕', short: '자산', icon: 'coin',
-      unit: '원', desc: 'Numismatics 계좌 잔액', higher: 'rich'
+      unit: '원', desc: '계좌 + 보유 코인', higher: 'rich'
     },
     {
       id: 'forge', label: '최고 강화', short: '강화', icon: 'anvil',
@@ -60,8 +65,8 @@ global.RankingShared = (function () {
     epic: (0xFFC77DFF | 0), unique: (0xFFFFB23E | 0), legendary: (0xFFFF8A3D | 0), mythic: (0xFFFF5470 | 0)
   }
 
-  var MAX_TOP = 10          // 표에 올리는 인원
-  var CACHE_FIELDS = 17     // 지금 저장하는 칸 수 (skinTex · skinSig 포함)
+  var MAX_TOP = 10          // 표에 올리는 인원 (10위와 동점이면 동점자 전원 포함)
+  var CACHE_FIELDS = 19     // 지금 저장하는 칸 수 (skinTex·skinSig·bankBal·coinBal 포함)
   var CACHE_MIN_FIELDS = 15 // 예전 저장(스킨 칸 없음)도 읽는다
 
   // ───────────────────────── 숫자 표기 ─────────────────────────
@@ -241,19 +246,124 @@ global.RankingShared = (function () {
     return null
   }
 
+  // ───────────────────────── 문자열 정리 · 이스케이프 ─────────────────────────
+  // '§' 색상 코드(§c, §l, §x… 와 홀로 남은 §)와 제어문자를 지운다.
+  // 닉네임·칭호에 색상 코드를 넣어 랭킹판 글자색을 바꾸는 것을 막는다.
+  function cleanText(text) {
+    var s = String(text === undefined || text === null ? '' : text)
+    s = s.replace(/§[0-9a-fk-orx]/gi, '')
+    s = s.replace(/§/g, '')
+    s = s.replace(/[\u0000-\u001f\u007f]/g, ' ')
+    return s
+  }
+
+  // '|'·'~'·'%' 를 %XX 로 바꿔 구분자 주입으로 칸이 밀리는 것을 막는다.
+  function escapeField(text) {
+    var s = cleanText(text)
+    s = s.replace(/%/g, '%25')
+    s = s.replace(/\|/g, '%7C')
+    s = s.replace(/~/g, '%7E')
+    return s
+  }
+
+  // escapeField 의 역변환. 예전 저장(이스케이프 없음)도 그대로 읽힌다
+  // (단, 예전 닉네임에 글자 그대로 '%7C' 가 있었다면 '|' 로 읽힌다).
+  function unescapeField(text) {
+    var s = String(text === undefined || text === null ? '' : text)
+    s = s.replace(/%(25|7c|7e)/gi, function (m, code) {
+      var c = String(code).toLowerCase()
+      if (c === '25') return '%'
+      if (c === '7c') return '|'
+      return '~'
+    })
+    return cleanText(s)
+  }
+
+  // 생활 랭킹 최소값 — 전 분야 Lv1 이면 총합이 분야 수와 같다.
+  // 아무것도 안 한 사람이 전부 이 값으로 동점이 되므로 표에는 올리지 않는다.
+  function lifeMinTotal() {
+    return skillTable().length
+  }
+
+  function isLifeRanked(total) {
+    return toInt(total) > lifeMinTotal()
+  }
+
+  // 자산 값을 화면 표기 정밀도까지만 남긴다 (100만 이상은 '만' 단위 표기라
+  // 만 아래를 버려도 화면은 같고, 정확한 잔액이 다른 클라로 새지 않는다).
+  function wealthForDisplay(value) {
+    var v = toInt(value)
+    if (v >= 1000000) return Math.floor(v / 10000) * 10000
+    return v
+  }
+
   // ───────────────────────── 문자열 ↔ 객체 ─────────────────────────
   function encodeRow(e) {
-    return [toInt(e.rank), String(e.uuid || ''), String(e.name || ''),
-      toInt(e.value), String(e.extra || '')].join('|')
+    return [toInt(e.rank), escapeField(e.uuid || ''), escapeField(e.name || ''),
+      toInt(e.value), escapeField(e.extra || '')].join('|')
   }
 
   function decodeRow(line) {
     var a = String(line || '').split('|')
     if (a.length < 5) return null
+    // 예전 저장에서 이름에 '|' 가 들어갔던 줄은 칸이 넘친다 —
+    // rank·uuid 와 뒤의 value·extra 를 고정하고 가운데를 이름으로 합쳐 복구한다.
+    var name = a.length > 5 ? a.slice(2, a.length - 2).join('|') : a[2]
     return {
-      rank: parseInt(a[0], 10) || 0, uuid: a[1], name: a[2],
-      value: parseInt(a[3], 10) || 0, extra: a[4] || ''
+      rank: parseInt(a[0], 10) || 0, uuid: unescapeField(a[1]), name: unescapeField(name),
+      value: parseInt(a[a.length - 2], 10) || 0, extra: unescapeField(a[a.length - 1] || '')
     }
+  }
+
+  // 패킷용 표 — uuid·이름은 신원표에 한 번만 싣고 줄마다 번호만 참조한다.
+  //   신원표 1줄: uuid|name   표 1줄: rank|신원번호|value|extra
+  function encodeIds(ids) {
+    var out = []
+    for (var i = 0; i < (ids || []).length; i++) {
+      out.push(escapeField(ids[i].uuid || '') + '|' + escapeField(ids[i].name || ''))
+    }
+    return out.join('\n')
+  }
+
+  function decodeIds(text) {
+    var out = []
+    var s = String(text === undefined || text === null ? '' : text)
+    if (!s) return out
+    var lines = s.split('\n')
+    for (var i = 0; i < lines.length; i++) {
+      if (!lines[i]) continue
+      var a = String(lines[i]).split('|')
+      out.push({ uuid: unescapeField(a[0] || ''), name: unescapeField(a.slice(1).join('|')) })
+    }
+    return out
+  }
+
+  function encodeRowsIndexed(list, idIndex) {
+    var out = []
+    for (var i = 0; i < (list || []).length; i++) {
+      var e = list[i]
+      var idx = idIndex ? idIndex[String(e.uuid || '')] : undefined
+      out.push([toInt(e.rank), (idx === undefined ? -1 : toInt(idx)),
+        toInt(e.value), escapeField(e.extra || '')].join('|'))
+    }
+    return out.join('\n')
+  }
+
+  function decodeRowsIndexed(text, ids) {
+    var out = []
+    var s = String(text === undefined || text === null ? '' : text)
+    if (!s) return out
+    var lines = s.split('\n')
+    for (var i = 0; i < lines.length; i++) {
+      var a = String(lines[i]).split('|')
+      if (a.length < 4) continue
+      var who = (ids || [])[parseInt(a[1], 10)] || { uuid: '', name: '' }
+      out.push({
+        rank: parseInt(a[0], 10) || 0, uuid: who.uuid, name: who.name,
+        value: parseInt(a[2], 10) || 0, extra: unescapeField(a.slice(3).join('|'))
+      })
+    }
+    return out
   }
 
   function encodeRows(list) {
@@ -280,38 +390,70 @@ global.RankingShared = (function () {
       uuid: String(uuid || ''), name: String(name || ''), nick: String(name || ''),
       title: '', titleColor: '', balance: 0, forgeAll: 0, forgeItem: '', forgeGrade: '',
       lifeTotal: 0, lifeBestId: '', lifeBestLv: 0, mobKills: 0, playTicks: 0, updated: 0,
-      skinTex: '', skinSig: ''
+      skinTex: '', skinSig: '', bankBal: -1, coinBal: 0
     }
   }
 
   function encodeRecord(r) {
-    return [String(r.uuid || ''), String(r.name || ''), String(r.nick || ''),
-      String(r.title || ''), String(r.titleColor || ''), toInt(r.balance),
-      toInt(r.forgeAll), String(r.forgeItem || ''), String(r.forgeGrade || ''),
-      toInt(r.lifeTotal), String(r.lifeBestId || ''), toInt(r.lifeBestLv),
+    return [escapeField(r.uuid || ''), escapeField(r.name || ''), escapeField(r.nick || ''),
+      escapeField(r.title || ''), escapeField(r.titleColor || ''), toInt(r.balance),
+      toInt(r.forgeAll), escapeField(r.forgeItem || ''), escapeField(r.forgeGrade || ''),
+      toInt(r.lifeTotal), escapeField(r.lifeBestId || ''), toInt(r.lifeBestLv),
       toInt(r.mobKills), toInt(r.playTicks), toInt(r.updated),
-      String(r.skinTex || ''), String(r.skinSig || '')].join('|')
+      escapeField(r.skinTex || ''), escapeField(r.skinSig || ''),
+      (r.bankBal === undefined || r.bankBal === null ? -1 : toInt(r.bankBal)),
+      toInt(r.coinBal)].join('|')
+  }
+
+  function isIntField(v) {
+    return /^-?\d+$/.test(String(v === undefined || v === null ? '' : v).trim())
   }
 
   function decodeRecord(line) {
-    var a = String(line || '').split('|')
-    if (a.length < CACHE_MIN_FIELDS) return null
-    var r = newRecord(a[0], a[1])
-    r.nick = a[2] || a[1]
-    r.title = a[3] || ''
-    r.titleColor = a[4] || ''
+    var raw = String(line || '').split('|')
+    if (raw.length < CACHE_MIN_FIELDS) return null
+    // 예전 저장에서 닉네임·칭호에 '|' 가 들어갔던 줄은 칸이 넘친다.
+    // 칸 수 후보(19=지금, 17=스킨까지, 15=최초)를 숫자 칸 위치가 맞는 것으로 골라
+    // 넘친 가운데 칸을 닉네임으로 합친다. 숫자 칸이 밀리지 않는 게 핵심이다.
+    var a = null
+    var candidates = [CACHE_FIELDS, 17, CACHE_MIN_FIELDS]
+    for (var ci = 0; ci < candidates.length && !a; ci++) {
+      var total = candidates[ci]
+      if (raw.length < total) continue
+      var tailCount = total - 5
+      var mid = raw.slice(2, raw.length - tailCount)
+      var nick = mid.slice(0, Math.max(1, mid.length - 2)).join('|')
+      var title = mid.length >= 2 ? mid[mid.length - 2] : ''
+      var titleColor = mid.length >= 1 ? mid[mid.length - 1] : ''
+      var trial = [raw[0], raw[1], nick, title, titleColor].concat(raw.slice(raw.length - tailCount))
+      // balance·forgeAll·lifeTotal·lifeBestLv·mobKills·playTicks·updated 가 숫자여야 한다
+      var numericIdx = [5, 6, 9, 11, 12, 13, 14]
+      var ok = true
+      for (var ni = 0; ni < numericIdx.length; ni++) {
+        if (!isIntField(trial[numericIdx[ni]])) { ok = false; break }
+      }
+      if (ok) a = trial
+    }
+    if (!a) return null
+    var r = newRecord(unescapeField(a[0]), unescapeField(a[1]))
+    r.nick = unescapeField(a[2] || '') || r.name
+    r.title = unescapeField(a[3] || '')
+    r.titleColor = unescapeField(a[4] || '')
     r.balance = parseInt(a[5], 10) || 0
     r.forgeAll = parseInt(a[6], 10) || 0
-    r.forgeItem = a[7] || ''
-    r.forgeGrade = a[8] || ''
+    r.forgeItem = unescapeField(a[7] || '')
+    r.forgeGrade = unescapeField(a[8] || '')
     r.lifeTotal = parseInt(a[9], 10) || 0
-    r.lifeBestId = a[10] || ''
+    r.lifeBestId = unescapeField(a[10] || '')
     r.lifeBestLv = parseInt(a[11], 10) || 0
     r.mobKills = parseInt(a[12], 10) || 0
     r.playTicks = parseInt(a[13], 10) || 0
     r.updated = parseInt(a[14], 10) || 0
-    r.skinTex = a.length > 15 ? (a[15] || '') : ''
-    r.skinSig = a.length > 16 ? (a[16] || '') : ''
+    r.skinTex = a.length > 15 ? unescapeField(a[15] || '') : ''
+    r.skinSig = a.length > 16 ? unescapeField(a[16] || '') : ''
+    r.bankBal = a.length > 17 ? parseInt(a[17], 10) : -1
+    if (isNaN(r.bankBal)) r.bankBal = -1
+    r.coinBal = a.length > 18 ? (parseInt(a[18], 10) || 0) : 0
     return r
   }
 
@@ -335,8 +477,8 @@ global.RankingShared = (function () {
 
   // 표시 이름 — 칭호가 있으면 앞에 붙인다
   function displayName(nick, title) {
-    var n = String(nick || '')
-    var t = String(title || '')
+    var n = cleanText(nick || '')
+    var t = cleanText(title || '')
     if (t && t !== '없음') return '[' + t + '] ' + n
     return n
   }
@@ -379,6 +521,16 @@ global.RankingShared = (function () {
     decodeRow: decodeRow,
     encodeRows: encodeRows,
     decodeRows: decodeRows,
+    cleanText: cleanText,
+    escapeField: escapeField,
+    unescapeField: unescapeField,
+    lifeMinTotal: lifeMinTotal,
+    isLifeRanked: isLifeRanked,
+    wealthForDisplay: wealthForDisplay,
+    encodeIds: encodeIds,
+    decodeIds: decodeIds,
+    encodeRowsIndexed: encodeRowsIndexed,
+    decodeRowsIndexed: decodeRowsIndexed,
     newRecord: newRecord,
     encodeRecord: encodeRecord,
     decodeRecord: decodeRecord,

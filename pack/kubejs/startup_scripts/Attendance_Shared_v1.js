@@ -38,7 +38,11 @@
     KEY_BEST: 'attn_best',          // 최고 연속 기록
     KEY_PENDING: 'attn_pending',    // 수령 대기 아이템 'stone:3|protect:1'
     KEY_OWED: 'attn_owed',          // 은행이 없을 때 못 준 금액
-    KEY_CYCLES_DONE: 'attn_done',   // 완주한 사이클 수
+    KEY_CYCLES_DONE: 'attn_done',   // 완주한 사이클 수 (28일차 도장을 찍는 순간 +1)
+    // 완주 횟수에 이미 반영한 사이클 번호 — 28일차에서 +1 하고, 다음 사이클 시작 때
+    // 또 +1 하지 않기 위한 표시. 옛 데이터에는 없어서 0 으로 읽히고, 그 경우
+    // days=28 인 옛 기록은 다음 출석(새 사이클 시작) 때 한 번만 반영된다.
+    KEY_DONE_CYCLE: 'attn_done_cycle',
     KEY_ALL_TOTAL: 'attn_all_total' // 서버 전체 출석 수 (server.persistentData)
   }
 
@@ -263,19 +267,30 @@
   }
 
   // 'stone:3|protect:1' ↔ [{key, count}] — 아이템을 못 받았을 때(수령 대기) 저장 형식
+  // 같은 키가 여러 번 들어 있어도 하나로 합친다 (부분 수령 뒤 남은 개수를 셀 때
+  // 키 단위로 비교하므로, 중복 키가 남아 있으면 지급/잔량이 어긋난다).
+  var MAX_PENDING_PER_KEY = 100000
+
   function encodeItems(list) {
-    var parts = []
+    var map = {}
+    var order = []
     for (var i = 0; i < list.length; i++) {
       var k = String(list[i].key || list[i])
       var n = Math.floor(Number(list[i].count || 0))
-      if (!n || !A.ITEMS[k]) continue
-      parts.push(k + ':' + n)
+      if (!n || n <= 0 || !A.ITEMS[k]) continue
+      if (map[k] === undefined) { map[k] = 0; order.push(k) }
+      map[k] = Math.min(MAX_PENDING_PER_KEY, map[k] + n)
+    }
+    var parts = []
+    for (var j = 0; j < order.length; j++) {
+      if (map[order[j]] > 0) parts.push(order[j] + ':' + map[order[j]])
     }
     return parts.join('|')
   }
 
   function decodeItems(text) {
     var out = []
+    var byKey = {}
     var s = String(text === undefined || text === null ? '' : text)
     if (!s) return out
     var parts = s.split('|')
@@ -287,7 +302,13 @@
       var k = seg.substring(0, idx)
       var n = parseInt(seg.substring(idx + 1), 10)
       if (!A.ITEMS[k] || isNaN(n) || n <= 0) continue
-      out.push({ key: k, id: A.ITEMS[k], label: A.ITEM_LABEL[k], count: n, color: A.ITEM_COLOR[k] })
+      if (byKey[k]) {
+        byKey[k].count = Math.min(MAX_PENDING_PER_KEY, byKey[k].count + n)
+      } else {
+        var entry = { key: k, id: A.ITEMS[k], label: A.ITEM_LABEL[k], count: Math.min(MAX_PENDING_PER_KEY, n), color: A.ITEM_COLOR[k] }
+        byKey[k] = entry
+        out.push(entry)
+      }
     }
     return out
   }

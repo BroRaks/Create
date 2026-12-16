@@ -11,11 +11,16 @@
 //  ── 복사·증발 방지 설계 (핵심) ─────────────────────────────────
 //   1) 편지의 첨부 아이템·돈은 **발송하는 순간 보낸 사람에게서 빠져 서버가 보관**한다.
 //      (같은 아이템이 내 가방과 편지에 동시에 있는 순간이 없다 → 복사 불가)
-//      가방에서 빼기 전에 '보내는 중(mail_hold)' 기록을 먼저 남기고,
-//      서버가 꺼지거나 스크립트가 리로드되면 그 기록을 보고 보낸 사람에게 돌려준다(증발 없음).
-//   2) 수령은 **한 번만** 된다.  `claimed` 를 먼저 잠그고(저장) 넘겨줄 목록(mail_outbox)을
-//      남긴 뒤 지급한다.  지급 도중 서버가 꺼져도 다음 접속 때 목록에서 이어서 준다.
-//      가방 공간이 모자라면 **아무것도 잠그지 않고** "가방 공간이 부족합니다" 로 보류한다.
+//      가방에서 빼기 전에 발송 저널(mail_h_<hid>, 단계 표시)을 먼저 남기고,
+//      서버가 꺼지면 "빼낸 것이 확인된 만큼만" 보낸 사람에게 돌려준다(복사 방지).
+//   2) 수령은 **한 번만** 된다.  `claimed`+claimId 를 먼저 잠그고(저장) 넘겨줄
+//      목록(mail_o_<oid>)을 기록한 뒤 지급한다. 지급 직전 단계(delivering)를
+//      남겨, 지급 도중 꺼진 건은 다시 주지 않는다(복사 방지, 로그 남김).
+//      가방 공간이 모자라면 발밑에 떨어뜨리지 않고 보류한다.
+//   6) 저장은 항목별 키(mail_m_<id> 등)라 단일 문자열 64KB 한도에 걸리지 않는다.
+//      예전 단일 문자열 데이터는 처음 한 번 자동 마이그레이션한다.
+//   7) 경매 정산 등 시스템 발송: global.Mail.srv.sendSystemMail(server, {…})
+//      멱등 키 지원, 오프라인 수신, 스팸 쿨다운/일일 한도 예외.
 //   3) 아이템은 id + data component(NBT) 를 문자열로 그대로 옮긴다 → 인챈트·이름·강화·각인 보존.
 //   4) 남의 편지는 수령·삭제할 수 없다(서버가 toUuid 를 확인한다). 클라이언트 값을 믿지 않는다.
 //   5) 돈은 계좌(Create: Numismatics)에서 발송 시 차감, 수령 시 입금. 저널을 남겨
@@ -211,132 +216,380 @@
   }
 
   // ══════════════════════════════════════════════════════════════
-  // 1. 저장소 (server.persistentData)
-  //    mail_box   : V|1|seq / M|… (편지) / A|… (첨부)
-  //    mail_out  : OB|…  (수령 중 — 넘겨줄 목록, 지급 후 지운다)
-  //    mail_hold : HL|…  (발송 중 — 가방에서 뺀 아이템·돈, 발송 완료 후 지운다)
-  //    mail_people: P|uuid|이름|마지막접속
+  // 1. 저장소 (server.persistentData) — 항목별 키 (v2)
+  //    예전에는 mail_box 하나의 문자열에 전부 넣어서 64KB(NBT 문자열 한도)를
+  //    넘으면 저장이 깨졌다. 이제 항목마다 키를 나눈다.
+  //      mail_meta            : V|2|seq|outSeq|인덱스세대…|마이그레이션완료
+  //      mail_m_<id>          : 편지 1통 (M 줄 + A 줄들)
+  //      mail_o_<oid>         : 수령 넘김 1건 (OB 줄, stage 포함)
+  //      mail_h_<hid>         : 발송 저널 1건 (HL 줄 + HI 줄들, stage 포함)
+  //      mail_p_<uuid>        : 아는 플레이어 1명
+  //      mail_i_<hash>        : 멱등 키 기록 1건
+  //      mail_s_<uuid>        : 발송 제한 카운터 1명
+  //      mail_idx_<n> 등      : 인덱스 샤드 (id 목록, 샤드당 6KB 이하로 쪼갬)
+  //    인덱스는 append-only 다. 삭제는 레코드 키를 지우는 것으로 끝나고
+  //    인덱스에 남은 id 는 읽을 때 건너뛴다(주기 정리 때 압축).
+  //    레코드가 인덱스보다 먼저 기록되고, 인덱스 append 가 커밋 지점이다.
+  //    한 레코드가 18KB 를 넘으면 mail_x~1, mail_x~2 … 로 쪼개 저장한다.
+  //    예전 단일 문자열(mail_box/mail_out/mail_hold/mail_people)은
+  //    처음 한 번 v2 로 옮기고(마이그레이션) 비운다.
   // ══════════════════════════════════════════════════════════════
   var KEY_BOX = 'mail_box'
   var KEY_OUT = 'mail_out'
   var KEY_HOLD = 'mail_hold'
   var KEY_PEOPLE = 'mail_people'
+  var KEY_META = 'mail_meta'
+  var CHUNK_AT = 18000
+  var SHARD_AT = 6000
 
   function pdata(server) {
     try { return server ? server.persistentData : null } catch (e) { return null }
   }
 
-  function readKey(server, key) {
+  function rawGet(server, key) {
     var data = pdata(server)
     if (!data) return ''
     try { return String(data.getString(key) || '') } catch (e) { return '' }
   }
 
-  function writeKey(server, key, text) {
+  function rawPut(server, key, text) {
     var data = pdata(server)
     if (!data) return false
     try {
-      data.putString(key, String(text || ''))
+      data.putString(key, String(text === undefined || text === null ? '' : text))
       return true
     } catch (e) { return false }
   }
 
+  function rawHas(server, key) {
+    var data = pdata(server)
+    if (!data) return false
+    try {
+      if (typeof data.contains === 'function') return Boolean(data.contains(key))
+    } catch (e) {}
+    return rawGet(server, key).length > 0
+  }
+
+  function rawRemove(server, key) {
+    var data = pdata(server)
+    if (!data) return false
+    try {
+      if (typeof data.remove === 'function') { data.remove(key); return true }
+    } catch (e) {}
+    return rawPut(server, key, '')
+  }
+
+  // 청크 포함 읽기/쓰기/삭제. 쓰기는 읽어 되돌려 확인한다(조용한 절단 방지).
+  function readKey(server, key) {
+    var head = rawGet(server, key)
+    if (!head) return ''
+    if (head.indexOf('CH1|') !== 0) return head
+    var nl = head.indexOf('\n')
+    if (nl < 0) return head
+    var n = Math.floor(Mail.numOf(head.substring(4, nl), 0))
+    var out = head.substring(nl + 1)
+    for (var i = 1; i < n; i++) out += rawGet(server, key + '~' + i)
+    return out
+  }
+
+  function chunkCountOf(server, key) {
+    var head = rawGet(server, key)
+    if (head.indexOf('CH1|') !== 0) return 0
+    var nl = head.indexOf('\n')
+    if (nl < 0) return 0
+    return Math.floor(Mail.numOf(head.substring(4, nl), 0))
+  }
+
+  function writeKey(server, key, text) {
+    var s = String(text === undefined || text === null ? '' : text)
+    var oldChunks = chunkCountOf(server, key)
+    var i
+    if (s.length <= CHUNK_AT) {
+      if (!rawPut(server, key, s)) return false
+      for (i = 1; i < oldChunks; i++) rawRemove(server, key + '~' + i)
+      return readKey(server, key) === s
+    }
+    var parts = []
+    for (i = 0; i < s.length; i += CHUNK_AT) parts.push(s.substring(i, i + CHUNK_AT))
+    // 본문 조각을 먼저 쓰고 머리를 마지막에 쓴다 — 중간에 꺼지면 옛 값이 남는다.
+    for (i = 1; i < parts.length; i++) {
+      if (!rawPut(server, key + '~' + i, parts[i])) return false
+    }
+    if (!rawPut(server, key, 'CH1|' + parts.length + '\n' + parts[0])) return false
+    for (i = parts.length; i < oldChunks; i++) rawRemove(server, key + '~' + i)
+    return readKey(server, key) === s
+  }
+
+  function removeKey(server, key) {
+    var n = chunkCountOf(server, key)
+    var ok = rawRemove(server, key)
+    for (var i = 1; i < n; i++) rawRemove(server, key + '~' + i)
+    return ok
+  }
+
+  // ── 메타 ──────────────────────────────────────────────────────
+  function readMeta(server) {
+    var f = Mail.unpackRec(readKey(server, KEY_META))
+    var meta = { seq: 0, outSeq: 0, gen: { mail: 0, out: 0, hold: 0, people: 0, idem: 0 }, migrated: false }
+    if (String(f[0]) !== 'V') return meta
+    meta.seq = Math.floor(Mail.numOf(f[2], 0))
+    meta.outSeq = Math.floor(Mail.numOf(f[3], 0))
+    meta.gen.mail = Math.floor(Mail.numOf(f[4], 0)) ? 1 : 0
+    meta.gen.out = Math.floor(Mail.numOf(f[5], 0)) ? 1 : 0
+    meta.gen.hold = Math.floor(Mail.numOf(f[6], 0)) ? 1 : 0
+    meta.gen.people = Math.floor(Mail.numOf(f[7], 0)) ? 1 : 0
+    meta.migrated = String(f[8]) === '1'
+    meta.gen.idem = Math.floor(Mail.numOf(f[9], 0)) ? 1 : 0
+    return meta
+  }
+
+  function writeMeta(server, meta) {
+    return writeKey(server, KEY_META, Mail.packRec([
+      'V', 2, Math.floor(Mail.numOf(meta.seq, 0)), Math.floor(Mail.numOf(meta.outSeq, 0)),
+      meta.gen.mail, meta.gen.out, meta.gen.hold, meta.gen.people, meta.migrated ? 1 : 0, meta.gen.idem
+    ]))
+  }
+
+  // ── 인덱스 샤드 ───────────────────────────────────────────────
+  var IDX_PREFIX = { mail: 'mail_idx_', out: 'mail_oidx_', hold: 'mail_hidx_', people: 'mail_pidx_', idem: 'mail_iidx_' }
+  var IDX_PREFIX_B = { mail: 'mail_idxb_', out: 'mail_oidxb_', hold: 'mail_hidxb_', people: 'mail_pidxb_', idem: 'mail_iidxb_' }
+
+  function idxPrefix(server, name) {
+    var meta = readMeta(server)
+    return meta.gen[name] ? IDX_PREFIX_B[name] : IDX_PREFIX[name]
+  }
+
+  function indexRead(server, name) {
+    var prefix = idxPrefix(server, name)
+    var ids = []
+    var seen = {}
+    for (var n = 0; n < 100000; n++) {
+      var text = rawGet(server, prefix + n)
+      if (!text) {
+        if (n === 0 && !rawHas(server, prefix + '0')) break
+        if (!rawHas(server, prefix + n)) break
+        continue
+      }
+      var parts = text.split(',')
+      for (var i = 0; i < parts.length; i++) {
+        var id = String(parts[i])
+        if (!id || seen[id]) continue
+        seen[id] = 1
+        ids.push(id)
+      }
+    }
+    return ids
+  }
+
+  function indexShardTexts(ids) {
+    var shards = []
+    var cur = ''
+    for (var i = 0; i < ids.length; i++) {
+      var id = String(ids[i])
+      if (cur && (cur.length + 1 + id.length) > SHARD_AT) {
+        shards.push(cur)
+        cur = id
+      } else {
+        cur = cur ? (cur + ',' + id) : id
+      }
+    }
+    if (cur || shards.length === 0) shards.push(cur)
+    return shards
+  }
+
+  // 인덱스 끝에 id 들을 붙인다(커밋 지점). 실패하면 마지막 샤드를 되돌린다.
+  function indexAppend(server, name, newIds) {
+    if (!newIds || newIds.length === 0) return true
+    var prefix = idxPrefix(server, name)
+    var existing = indexRead(server, name)
+    var have = {}
+    var i
+    for (i = 0; i < existing.length; i++) have[existing[i]] = 1
+    var add = []
+    for (i = 0; i < newIds.length; i++) {
+      var id = String(newIds[i])
+      if (!id || have[id]) continue
+      have[id] = 1
+      add.push(id)
+    }
+    if (add.length === 0) return true
+    var all = existing.concat(add)
+    var shards = indexShardTexts(all)
+    var oldShards = indexShardTexts(existing)
+    // 마지막 기존 샤드부터 다시 쓴다
+    var startAt = Math.max(0, oldShards.length - 1)
+    var written = []
+    for (i = startAt; i < shards.length; i++) {
+      if (rawGet(server, prefix + i) === shards[i]) continue
+      if (!writeKey(server, prefix + i, shards[i])) {
+        for (var k = 0; k < written.length; k++) {
+          var wi = written[k]
+          writeKey(server, prefix + wi, wi < oldShards.length ? oldShards[wi] : '')
+        }
+        return false
+      }
+      written.push(i)
+    }
+    return true
+  }
+
+  // 인덱스를 통째로 교체한다(마이그레이션·압축). 반대 세대 샤드에 쓰고
+  // 메타의 세대 표시를 뒤집는 것이 커밋 지점이라 중간에 꺼져도 옛 인덱스가 남는다.
+  function indexReplace(server, name, ids) {
+    var meta = readMeta(server)
+    var nextGen = meta.gen[name] ? 0 : 1
+    var prefix = nextGen ? IDX_PREFIX_B[name] : IDX_PREFIX[name]
+    var shards = indexShardTexts(ids)
+    var i
+    for (i = 0; i < shards.length; i++) {
+      if (!writeKey(server, prefix + i, shards[i])) return false
+    }
+    // 새 세대의 남는 옛 샤드 제거
+    for (i = shards.length; i < shards.length + 10000; i++) {
+      if (!rawHas(server, prefix + i)) break
+      rawRemove(server, prefix + i)
+    }
+    meta.gen[name] = nextGen
+    if (!writeMeta(server, meta)) return false
+    return true
+  }
+
+  // ── 편지 레코드 ───────────────────────────────────────────────
+  // flags: 1=시스템(만료·스팸 예외) 2=관리 4=반환 우편
+  var FLAG_SYSTEM = 1
+  var FLAG_ADMIN = 2
+  var FLAG_RETURN = 4
+
   function newMailRec() {
     return {
-      id: '',
-      hid: '',
-      toUuid: '',
-      toName: '',
-      fromUuid: '',
-      fromName: '',
-      sentAt: 0,
-      read: false,
-      claimed: false,
-      title: '',
-      body: '',
-      money: 0,
-      items: []
+      id: '', hid: '', toUuid: '', toName: '', fromUuid: '', fromName: '',
+      sentAt: 0, read: false, claimed: false, title: '', body: '', money: 0,
+      items: [], idem: '', flags: 0, claimId: '', expiresAt: 0
     }
   }
 
-  function loadBox(server) {
-    var box = { seq: 0, mails: [], byId: {} }
-    var lines = Mail.splitLines(readKey(server, KEY_BOX))
-    var i
-    for (i = 0; i < lines.length; i++) {
+  function serializeMail(m) {
+    var lines = [Mail.packRec([
+      'M', m.id, m.hid, m.toUuid, m.toName, m.fromUuid, m.fromName,
+      Math.floor(Mail.numOf(m.sentAt, 0)), m.read ? 1 : 0, m.claimed ? 1 : 0,
+      m.title, m.body, Math.max(0, Math.floor(Mail.numOf(m.money, 0))),
+      m.idem || '', Math.floor(Mail.numOf(m.flags, 0)), m.claimId || '',
+      Math.floor(Mail.numOf(m.expiresAt, 0))
+    ])]
+    for (var k = 0; k < m.items.length; k++) {
+      var it = m.items[k]
+      lines.push(Mail.packRec(['A', m.id, k, it.id, it.count, it.comps, it.name, it.grade, it.enh]))
+    }
+    return lines.join('\n')
+  }
+
+  function parseMailText(text) {
+    var lines = Mail.splitLines(text)
+    var m = null
+    for (var i = 0; i < lines.length; i++) {
       var f = Mail.unpackRec(lines[i])
-      if (f.length < 1) continue
-      var tag = String(f[0])
-      if (tag === 'V') {
-        box.seq = Math.floor(Mail.numOf(f.length > 2 ? f[2] : 0, 0))
-        continue
-      }
-      if (tag === 'M' && f.length >= 13) {
-        var m = newMailRec()
-        m.id = String(f[1])
-        m.hid = String(f[2])
-        m.toUuid = String(f[3])
-        m.toName = String(f[4])
-        m.fromUuid = String(f[5])
-        m.fromName = String(f[6])
+      if (String(f[0]) === 'M' && f.length >= 13) {
+        m = newMailRec()
+        m.id = String(f[1]); m.hid = String(f[2]); m.toUuid = String(f[3]); m.toName = String(f[4])
+        m.fromUuid = String(f[5]); m.fromName = String(f[6])
         m.sentAt = Math.floor(Mail.numOf(f[7], 0))
-        m.read = String(f[8]) === '1'
-        m.claimed = String(f[9]) === '1'
-        m.title = String(f[10])
-        m.body = String(f[11])
+        m.read = String(f[8]) === '1'; m.claimed = String(f[9]) === '1'
+        m.title = String(f[10]); m.body = String(f[11])
         m.money = Math.max(0, Math.floor(Mail.numOf(f[12], 0)))
-        if (m.id) {
-          box.mails.push(m)
-          box.byId[m.id] = m
-        }
+        m.idem = f.length > 13 ? String(f[13]) : ''
+        m.flags = f.length > 14 ? Math.floor(Mail.numOf(f[14], 0)) : 0
+        m.claimId = f.length > 15 ? String(f[15]) : ''
+        m.expiresAt = f.length > 16 ? Math.floor(Mail.numOf(f[16], 0)) : 0
         continue
       }
-      if (tag === 'A' && f.length >= 9) {
-        var owner = box.byId[String(f[1])]
-        if (!owner) continue
+      if (String(f[0]) === 'A' && f.length >= 9 && m) {
         var it = {
-          idx: Math.floor(Mail.numOf(f[2], 0)),
-          id: String(f[3]),
-          count: Math.max(1, Math.floor(Mail.numOf(f[4], 1))),
-          comps: String(f[5]),
-          name: String(f[6] || f[3]),
-          grade: String(f[7]),
-          enh: Math.floor(Mail.numOf(f[8], 0))
+          idx: Math.floor(Mail.numOf(f[2], 0)), id: String(f[3]),
+          count: Math.max(1, Math.floor(Mail.numOf(f[4], 1))), comps: String(f[5]),
+          name: String(f[6] || f[3]), grade: String(f[7]), enh: Math.floor(Mail.numOf(f[8], 0))
         }
         it.key = it.id + '\u0001' + Mail.compsKey(it.comps)
-        owner.items.push(it)
-        continue
+        m.items.push(it)
       }
+    }
+    return (m && m.id) ? m : null
+  }
+
+  function mailKey(id) { return 'mail_m_' + String(id) }
+
+  function loadBox(server) {
+    ensureMigrated(server)
+    var meta = readMeta(server)
+    var ids = indexRead(server, 'mail')
+    var box = { seq: meta.seq, mails: [], byId: {}, _snap: {} }
+    for (var i = 0; i < ids.length; i++) {
+      var text = readKey(server, mailKey(ids[i]))
+      if (!text) continue
+      var m = parseMailText(text)
+      if (!m) continue
+      box.mails.push(m)
+      box.byId[m.id] = m
+      box._snap[m.id] = serializeMail(m)
+      var num = Math.floor(Mail.numOf(String(m.id).substring(1), 0))
+      if (String(m.id).charAt(0) === 'm' && num > box.seq) box.seq = num
     }
     return box
   }
 
+  // 바뀐 편지만 쓴다. 새 편지는 레코드 → 인덱스 append 순으로 커밋하고,
+  // 실패하면 이번에 쓴 것을 되돌린다. 삭제는 레코드 키 삭제가 커밋이다.
   function saveBox(server, box) {
-    var lines = ['V|1|' + Math.floor(Mail.numOf(box.seq, 0))]
+    ensureMigrated(server)
+    var snap = box._snap || {}
+    var current = {}
+    var newIds = []
+    var changed = []
     var i
-    var k
     for (i = 0; i < box.mails.length; i++) {
       var m = box.mails[i]
-      lines.push(Mail.packRec([
-        'M', m.id, m.hid, m.toUuid, m.toName, m.fromUuid, m.fromName,
-        Math.floor(Mail.numOf(m.sentAt, 0)), m.read ? 1 : 0, m.claimed ? 1 : 0,
-        m.title, m.body, Math.max(0, Math.floor(Mail.numOf(m.money, 0)))
-      ]))
-      for (k = 0; k < m.items.length; k++) {
-        var it = m.items[k]
-        lines.push(Mail.packRec([
-          'A', m.id, k, it.id, it.count, it.comps, it.name, it.grade, it.enh
-        ]))
-      }
+      current[m.id] = serializeMail(m)
+      if (snap[m.id] === undefined) newIds.push(m.id)
+      else if (snap[m.id] !== current[m.id]) changed.push(m.id)
     }
-    return writeKey(server, KEY_BOX, lines.join('\n'))
+    var deleted = []
+    for (var oldId in snap) {
+      if (current[oldId] === undefined) deleted.push(oldId)
+    }
+    var writtenNew = []
+    var writtenChanged = []
+    function rollback() {
+      var k
+      for (k = 0; k < writtenNew.length; k++) removeKey(server, mailKey(writtenNew[k]))
+      for (k = 0; k < writtenChanged.length; k++) writeKey(server, mailKey(writtenChanged[k]), snap[writtenChanged[k]])
+    }
+    for (i = 0; i < changed.length; i++) {
+      if (!writeKey(server, mailKey(changed[i]), current[changed[i]])) { rollback(); return false }
+      writtenChanged.push(changed[i])
+    }
+    for (i = 0; i < newIds.length; i++) {
+      if (!writeKey(server, mailKey(newIds[i]), current[newIds[i]])) { rollback(); return false }
+      writtenNew.push(newIds[i])
+    }
+    if (!indexAppend(server, 'mail', newIds)) { rollback(); return false }
+    var ok = true
+    for (i = 0; i < deleted.length; i++) {
+      if (!removeKey(server, mailKey(deleted[i]))) ok = false
+      else delete snap[deleted[i]]
+    }
+    for (var id in current) snap[id] = current[id]
+    box._snap = snap
+    var meta = readMeta(server)
+    if (box.seq > meta.seq) {
+      meta.seq = box.seq
+      writeMeta(server, meta)
+    }
+    return ok
   }
 
   function mailsFor(box, uuid) {
     var out = []
-    var i
     var u = String(uuid)
-    for (i = 0; i < box.mails.length; i++) {
+    for (var i = 0; i < box.mails.length; i++) {
       if (String(box.mails[i].toUuid) === u) out.push(box.mails[i])
     }
     return out
@@ -345,10 +598,7 @@
   function unreadOf(box, uuid) {
     var list = mailsFor(box, uuid)
     var n = 0
-    var i
-    for (i = 0; i < list.length; i++) {
-      if (!list[i].read) n++
-    }
+    for (var i = 0; i < list.length; i++) if (!list[i].read) n++
     return n
   }
 
@@ -364,56 +614,98 @@
   }
 
   function mailWithHid(box, hid) {
-    var i
     var h = String(hid)
     if (!h) return null
-    for (i = 0; i < box.mails.length; i++) {
+    for (var i = 0; i < box.mails.length; i++) {
       if (String(box.mails[i].hid) === h) return box.mails[i]
     }
     return null
+  }
+
+  function mailWithIdem(box, idem) {
+    var k = String(idem || '')
+    if (!k) return null
+    for (var i = 0; i < box.mails.length; i++) {
+      if (String(box.mails[i].idem || '') === k) return box.mails[i]
+    }
+    return null
+  }
+
+  function isUuidLike(s) {
+    return /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(String(s || ''))
+  }
+
+  // ── 멱등 키 기록 ──────────────────────────────────────────────
+  //   mail_i_<hash> : I|원본키|stage(pending/done)|만든시각|페이로드해시 + 자유 줄들
+  function idemKeyOf(rawKey) { return 'mail_i_' + Mail.hashStr(String(rawKey)) }
+
+  function idemGet(server, rawKey) {
+    var key = String(rawKey || '')
+    if (!key) return null
+    var lines = Mail.splitLines(readKey(server, idemKeyOf(key)))
+    if (lines.length === 0) return null
+    var f = Mail.unpackRec(lines[0])
+    if (String(f[0]) !== 'I' || String(f[1]) !== key) return null
+    return {
+      key: key, stage: String(f[2]), created: Math.floor(Mail.numOf(f[3], 0)),
+      hash: String(f[4] || ''), lines: lines.slice(1)
+    }
+  }
+
+  function idemPut(server, rawKey, stage, hash, lines, created) {
+    var key = String(rawKey || '')
+    if (!key) return false
+    var head = Mail.packRec(['I', key, stage, Math.floor(Mail.numOf(created, nowMs())), hash || ''])
+    var all = [head].concat(lines || [])
+    var storeKey = idemKeyOf(key)
+    var isNew = !rawHas(server, storeKey)
+    if (!writeKey(server, storeKey, all.join('\n'))) return false
+    if (isNew) indexAppend(server, 'idem', [storeKey.substring(7)])
+    return true
+  }
+
+  // ── 발송 제한 카운터 ──────────────────────────────────────────
+  function dayKeyKst(ms) {
+    var d = new Date(Math.floor(Number(ms) || 0) + 9 * 3600000)
+    return d.getUTCFullYear() + '-' + Mail.pad2(d.getUTCMonth() + 1) + '-' + Mail.pad2(d.getUTCDate())
+  }
+
+  function spamGet(server, uuid) {
+    var f = Mail.unpackRec(readKey(server, 'mail_s_' + String(uuid)))
+    return {
+      day: String(f[1] || ''), count: Math.floor(Mail.numOf(f[2], 0)), last: Math.floor(Mail.numOf(f[3], 0)),
+      adminDay: String(f[4] || ''), adminCount: Math.floor(Mail.numOf(f[5], 0)), adminLast: Math.floor(Mail.numOf(f[6], 0))
+    }
+  }
+
+  function spamPut(server, uuid, rec) {
+    return writeKey(server, 'mail_s_' + String(uuid), Mail.packRec([
+      'S', rec.day, rec.count, rec.last, rec.adminDay, rec.adminCount, rec.adminLast
+    ]))
   }
 
   // ══════════════════════════════════════════════════════════════
   // 2. 아는 플레이어 명부 (오프라인에게도 보낼 수 있게)
   // ══════════════════════════════════════════════════════════════
   function readPeople(server) {
-    var lines = Mail.splitLines(readKey(server, KEY_PEOPLE))
+    ensureMigrated(server)
+    var ids = indexRead(server, 'people')
     var out = []
-    var i
-    for (i = 0; i < lines.length; i++) {
-      var f = Mail.unpackRec(lines[i])
+    for (var i = 0; i < ids.length; i++) {
+      var f = Mail.unpackRec(readKey(server, 'mail_p_' + ids[i]))
       if (String(f[0]) !== 'P' || f.length < 4) continue
       out.push({ uuid: String(f[1]), name: String(f[2]), lastSeen: Math.floor(Mail.numOf(f[3], 0)) })
     }
     return out
   }
 
-  function writePeople(server, list) {
-    var lines = []
-    var i
-    for (i = 0; i < list.length; i++) {
-      lines.push(Mail.packRec(['P', list[i].uuid, list[i].name, Math.floor(Mail.numOf(list[i].lastSeen, 0))]))
-    }
-    return writeKey(server, KEY_PEOPLE, lines.join('\n'))
-  }
-
   function rememberPlayer(server, p) {
     var u = uuidOf(p)
     if (!u) return
-    var name = playerName(p)
-    var list = readPeople(server)
-    var found = false
-    var i
-    for (i = 0; i < list.length; i++) {
-      if (String(list[i].uuid) === u) {
-        list[i].name = name
-        list[i].lastSeen = nowMs()
-        found = true
-        break
-      }
-    }
-    if (!found) list.push({ uuid: u, name: name, lastSeen: nowMs() })
-    writePeople(server, list)
+    ensureMigrated(server)
+    var isNew = !rawHas(server, 'mail_p_' + u)
+    if (!writeKey(server, 'mail_p_' + u, Mail.packRec(['P', u, playerName(p), nowMs()]))) return
+    if (isNew) indexAppend(server, 'people', [u])
   }
 
   // 서버 전체 대상 — 접속 중인 유저 + 과거에 접속한 모든 오프라인 유저(명부)
@@ -426,15 +718,19 @@
       var u = uuidOf(online[i])
       if (!u || targets[u]) continue
       targets[u] = 1
-      list.push({ uuid: u, name: playerName(online[i]), online: true })
+      list.push({ uuid: u, name: playerName(online[i]), online: true, lastSeen: nowMs() })
     }
     var people = readPeople(server)
     for (i = 0; i < people.length; i++) {
       var pu = String(people[i].uuid)
       if (!pu || targets[pu]) continue
       targets[pu] = 1
-      list.push({ uuid: pu, name: String(people[i].name), online: false })
+      list.push({ uuid: pu, name: String(people[i].name), online: false, lastSeen: people[i].lastSeen })
     }
+    list.sort(function (a, b) {
+      if (a.online !== b.online) return a.online ? -1 : 1
+      return Math.floor(Mail.numOf(b.lastSeen, 0)) - Math.floor(Mail.numOf(a.lastSeen, 0))
+    })
     return list
   }
 
@@ -443,6 +739,10 @@
     var want = Mail.trimStr(Mail.oneLine(name))
     if (want.charAt(0) === '@') want = want.substring(1)
     if (!want) return null
+    if (isUuidLike(want)) {
+      var byUuid = findRecipientByUuid(server, want)
+      if (byUuid) return byUuid
+    }
     var low = want.toLowerCase()
     var online = onlinePlayers(server)
     var i
@@ -460,37 +760,283 @@
     return null
   }
 
+  function findRecipientByUuid(server, uuid) {
+    var u = String(uuid || '')
+    if (!u) return null
+    var p = playerByUuid(server, u)
+    if (p) return { uuid: u, name: playerName(p), online: true }
+    var people = readPeople(server)
+    for (var i = 0; i < people.length; i++) {
+      if (String(people[i].uuid) === u) return { uuid: u, name: String(people[i].name), online: false }
+    }
+    return null
+  }
+
+  // ── 불투명 참조(ref) — UUID 를 클라이언트에 노출하지 않고 수신자를 지정 ──
+  //   서버가 켜질 때마다 바뀌는 소금으로 해시한다. 클라이언트는 ref 만 돌려준다.
+  var REF_SALT = String(nowMs()) + ':' + String(Math.random()) + ':' + String(Math.random())
+
+  function refFor(uuid) {
+    return 'r' + Mail.hashStr(REF_SALT + '|' + String(uuid)).substring(0, 12)
+  }
+
+  function resolveRef(server, ref) {
+    var want = String(ref || '')
+    if (!want) return null
+    var targets = allTargets(server)
+    for (var i = 0; i < targets.length; i++) {
+      if (refFor(targets[i].uuid) === want) return targets[i]
+    }
+    return null
+  }
+
   // ══════════════════════════════════════════════════════════════
-  // 3. 화폐 — Create: Numismatics 계좌 (다른 스크립트와 독립 구현)
+  // 2-b. 예전 단일 문자열 → 항목별 키 마이그레이션 (한 번만)
+  // ══════════════════════════════════════════════════════════════
+  var MIG_DONE = false
+  var MIG_BUSY = false
+
+  function ensureMigrated(server) {
+    if (!server || MIG_DONE || MIG_BUSY) return
+    var meta = readMeta(server)
+    if (meta.migrated) {
+      // 마이그레이션 후 남은 예전 문자열이 있으면 비운다(원본은 v2).
+      if (rawGet(server, KEY_BOX)) rawPut(server, KEY_BOX, '')
+      if (rawGet(server, KEY_OUT)) rawPut(server, KEY_OUT, '')
+      if (rawGet(server, KEY_HOLD)) rawPut(server, KEY_HOLD, '')
+      if (rawGet(server, KEY_PEOPLE)) rawPut(server, KEY_PEOPLE, '')
+      MIG_DONE = true
+      return
+    }
+    var legacyBox = rawGet(server, KEY_BOX)
+    var legacyOut = rawGet(server, KEY_OUT)
+    var legacyHold = rawGet(server, KEY_HOLD)
+    var legacyPeople = rawGet(server, KEY_PEOPLE)
+    MIG_BUSY = true
+    try {
+      if (!legacyBox && !legacyOut && !legacyHold && !legacyPeople) {
+        meta.migrated = true
+        writeMeta(server, meta)
+        MIG_DONE = true
+        return
+      }
+      console.info('[우편함] 예전 저장 형식을 항목별 키로 옮기는 중…')
+      var i
+      var k
+      // 편지
+      var mails = []
+      var byId = {}
+      var seq = meta.seq
+      var lines = Mail.splitLines(legacyBox)
+      for (i = 0; i < lines.length; i++) {
+        var f = Mail.unpackRec(lines[i])
+        if (String(f[0]) === 'V') { seq = Math.max(seq, Math.floor(Mail.numOf(f[2], 0))); continue }
+        if (String(f[0]) === 'M' && f.length >= 13) {
+          var m = newMailRec()
+          m.id = String(f[1]); m.hid = String(f[2]); m.toUuid = String(f[3]); m.toName = String(f[4])
+          m.fromUuid = String(f[5]); m.fromName = String(f[6])
+          m.sentAt = Math.floor(Mail.numOf(f[7], 0))
+          m.read = String(f[8]) === '1'; m.claimed = String(f[9]) === '1'
+          m.title = String(f[10]); m.body = String(f[11])
+          m.money = Math.max(0, Math.floor(Mail.numOf(f[12], 0)))
+          // 예전 일반 우편만 만료를 건다(시스템/관리 우편은 건드리지 않는다).
+          if (!m.claimed && isUuidLike(m.fromUuid)) {
+            m.expiresAt = m.sentAt + CFG.EXPIRE_DAYS * 86400000
+          }
+          if (m.id && !byId[m.id]) { mails.push(m); byId[m.id] = m }
+          continue
+        }
+        if (String(f[0]) === 'A' && f.length >= 9) {
+          var owner = byId[String(f[1])]
+          if (!owner) continue
+          var it = {
+            idx: Math.floor(Mail.numOf(f[2], 0)), id: String(f[3]),
+            count: Math.max(1, Math.floor(Mail.numOf(f[4], 1))), comps: String(f[5]),
+            name: String(f[6] || f[3]), grade: String(f[7]), enh: Math.floor(Mail.numOf(f[8], 0))
+          }
+          it.key = it.id + '\u0001' + Mail.compsKey(it.comps)
+          owner.items.push(it)
+        }
+      }
+      // 이전 마이그레이션 시도가 중간에 실패한 뒤 새로 쌓인 v2 편지가 있으면 합친다
+      var existingMailIds = indexRead(server, 'mail')
+      for (i = 0; i < existingMailIds.length; i++) {
+        if (byId[existingMailIds[i]]) continue
+        var existingMail = parseMailText(readKey(server, mailKey(existingMailIds[i])))
+        if (existingMail) { mails.push(existingMail); byId[existingMail.id] = existingMail }
+      }
+      var mailIds = []
+      for (i = 0; i < mails.length; i++) {
+        if (!writeKey(server, mailKey(mails[i].id), serializeMail(mails[i]))) throw '편지 기록 실패 ' + mails[i].id
+        mailIds.push(mails[i].id)
+        var num = Math.floor(Mail.numOf(String(mails[i].id).substring(1), 0))
+        if (num > seq) seq = num
+      }
+      if (!indexReplace(server, 'mail', mailIds)) throw '편지 인덱스 실패'
+      // 수령 넘김 목록
+      var outIds = []
+      var outLines = Mail.splitLines(legacyOut)
+      for (i = 0; i < outLines.length; i++) {
+        var of = Mail.unpackRec(outLines[i])
+        if (String(of[0]) !== 'OB' || of.length < 4) continue
+        var oid = 'lo' + i
+        var entry = {
+          oid: oid, uuid: String(of[1]), name: String(of[2]), kind: String(of[3]),
+          money: 0, item: null, stamp: Math.floor(Mail.numOf(of[10], 0)), stage: 'pending', claimId: ''
+        }
+        if (entry.kind === 'money') {
+          entry.money = Math.max(0, Math.floor(Mail.numOf(of[4], 0)))
+        } else {
+          entry.item = {
+            id: String(of[4]), count: Math.max(1, Math.floor(Mail.numOf(of[5], 1))),
+            comps: String(of[6]), name: String(of[7] || of[4]), grade: String(of[8]),
+            enh: Math.floor(Mail.numOf(of[9], 0))
+          }
+        }
+        if (!writeKey(server, 'mail_o_' + oid, serializeOutbox(entry))) throw '넘김 기록 실패'
+        outIds.push(oid)
+      }
+      var existingOut = outboxEntries(server)
+      for (i = 0; i < existingOut.length; i++) {
+        if (outIds.indexOf(existingOut[i].oid) >= 0) continue
+        if (!writeKey(server, 'mail_o_' + existingOut[i].oid, serializeOutbox(existingOut[i]))) throw '넘김 기록 실패'
+        outIds.push(existingOut[i].oid)
+      }
+      if (!indexReplace(server, 'out', outIds)) throw '넘김 인덱스 실패'
+      // 발송 저널 — 예전 기록은 단계가 없어서 'legacy' 로 표시한다.
+      //   편지가 이미 있으면 버리고, 없으면 예전처럼 보낸 사람에게 돌려준다.
+      var holdGroups = {}
+      var holdOrder = []
+      var holdLines = Mail.splitLines(legacyHold)
+      for (i = 0; i < holdLines.length; i++) {
+        var hf = Mail.unpackRec(holdLines[i])
+        if (String(hf[0]) !== 'HL' || hf.length < 6) continue
+        var hid = String(hf[1])
+        if (!holdGroups[hid]) {
+          holdGroups[hid] = {
+            hid: hid, uuid: String(hf[2]), name: String(hf[3]), stage: 'legacy',
+            taken: 0, money: 0, moneyTaken: false, mailId: '', created: nowMs(), items: []
+          }
+          holdOrder.push(hid)
+        }
+        var hg = holdGroups[hid]
+        if (String(hf[4]) === 'money') {
+          hg.money += Math.max(0, Math.floor(Mail.numOf(hf[5], 0)))
+          hg.moneyTaken = hg.money > 0
+        } else {
+          hg.items.push({
+            id: String(hf[5]), count: Math.max(1, Math.floor(Mail.numOf(hf[6], 1))),
+            comps: String(hf[7]), name: String(hf[8] || hf[5]), grade: String(hf[9]),
+            enh: Math.floor(Mail.numOf(hf[10], 0))
+          })
+        }
+      }
+      var holdIds = []
+      for (i = 0; i < holdOrder.length; i++) {
+        var h = holdGroups[holdOrder[i]]
+        h.taken = h.items.length
+        if (!writeKey(server, 'mail_h_' + h.hid, serializeHold(h))) throw '저널 기록 실패'
+        holdIds.push(h.hid)
+      }
+      var existingHolds = holdEntries(server)
+      for (i = 0; i < existingHolds.length; i++) {
+        if (holdIds.indexOf(existingHolds[i].hid) >= 0) continue
+        if (!writeKey(server, 'mail_h_' + existingHolds[i].hid, serializeHold(existingHolds[i]))) throw '저널 기록 실패'
+        holdIds.push(existingHolds[i].hid)
+      }
+      if (!indexReplace(server, 'hold', holdIds)) throw '저널 인덱스 실패'
+      // 명부
+      var peopleIds = []
+      var peopleLines = Mail.splitLines(legacyPeople)
+      for (i = 0; i < peopleLines.length; i++) {
+        var pf = Mail.unpackRec(peopleLines[i])
+        if (String(pf[0]) !== 'P' || pf.length < 4) continue
+        var pu = String(pf[1])
+        if (!pu) continue
+        if (!writeKey(server, 'mail_p_' + pu, Mail.packRec(['P', pu, String(pf[2]), Math.floor(Mail.numOf(pf[3], 0))]))) throw '명부 기록 실패'
+        peopleIds.push(pu)
+      }
+      var existingPeople = readPeople(server)
+      for (i = 0; i < existingPeople.length; i++) {
+        if (peopleIds.indexOf(existingPeople[i].uuid) >= 0) continue
+        if (!writeKey(server, 'mail_p_' + existingPeople[i].uuid,
+          Mail.packRec(['P', existingPeople[i].uuid, existingPeople[i].name, existingPeople[i].lastSeen]))) throw '명부 기록 실패'
+        peopleIds.push(existingPeople[i].uuid)
+      }
+      if (!indexReplace(server, 'people', peopleIds)) throw '명부 인덱스 실패'
+      // 완료 표시가 마지막 — 중간에 꺼지면 예전 문자열이 원본으로 남아 다시 옮긴다.
+      meta = readMeta(server)
+      meta.seq = Math.max(meta.seq, seq)
+      meta.migrated = true
+      if (!writeMeta(server, meta)) throw '메타 기록 실패'
+      rawPut(server, KEY_BOX, '')
+      rawPut(server, KEY_OUT, '')
+      rawPut(server, KEY_HOLD, '')
+      rawPut(server, KEY_PEOPLE, '')
+      MIG_DONE = true
+      console.info('[우편함] 마이그레이션 완료 — 편지 ' + mails.length + '통 · 넘김 ' + outIds.length +
+        '건 · 저널 ' + holdIds.length + '건 · 명부 ' + peopleIds.length + '명')
+    } catch (e) {
+      // 이번 세션에서는 다시 시도하지 않는다(재시작 때 병합하며 재시도).
+      // 계속 재시도하면 그 사이 쌓인 새 우편을 덮을 수 있다.
+      MIG_DONE = true
+      console.error('[우편함] 마이그레이션 실패(예전 데이터 유지, 재시작 때 재시도) → ' + e)
+    } finally {
+      MIG_BUSY = false
+    }
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  // 3. 화폐 — Create: Numismatics 계좌 (상점 Shop_Server_v12 방식 참고)
+  //    · deduct 서명은 한 번 성공한 모양만 기억해서 그 뒤로는 그것만 쓴다.
+  //      호출이 먹혔는데 false 가 돌아오면 다른 서명을 시도하지 않는다
+  //      (이중 차감 방지). 예외가 날 때만 다음 서명을 시도한다.
+  //    · 차감/입금 전후 잔액 델타가 금액과 정확히 같은지 검증하고,
+  //      어긋나면 그 자리에서 되맞춘 뒤에만 성공/실패를 돌려준다.
+  //    · 은행 연결 실패를 영구 캐시하지 않고, 계좌 캐시가 stale 하면
+  //      버리고 다시 찾는다.
   // ══════════════════════════════════════════════════════════════
   var NJ = {
     numismatics: null,
     bankType: null,
     reasonHolder: null,
+    bankSavedData: null,
+    coin: null,
+    uuidClass: null,
     bank: null,
-    tried: false,
+    triedAt: 0,
     cache: {},
     ready: false,
+    deductMode: '',   // '' | 'ignored' | 'holder' | 'bool' | 'plain'
     warns: {}
   }
+  var INT_MAX = 2147483647
 
   function njLoad(path) {
     try { return Java.loadClass(path) } catch (e) { return null }
   }
 
-  function njInit() {
-    if (NJ.tried) return
-    NJ.tried = true
-    NJ.numismatics = njLoad('dev.ithundxr.createnumismatics.Numismatics')
-    NJ.bankType = njLoad('dev.ithundxr.createnumismatics.content.backend.BankAccount$Type')
-    NJ.reasonHolder = njLoad('dev.ithundxr.createnumismatics.content.backend.ReasonHolder')
-    try {
-      if (NJ.numismatics) NJ.bank = NJ.numismatics.BANK
-    } catch (e) { NJ.bank = null }
-    NJ.ready = Boolean(NJ.bank && NJ.bankType)
-    if (!NJ.ready) {
-      console.error('[우편함] Create: Numismatics 은행을 연결하지 못했습니다 — 송금이 잠깁니다. (아이템 우편은 정상)')
+  function njInit(force) {
+    if (NJ.ready && NJ.bank) return true
+    var now = nowMs()
+    if (!force && NJ.triedAt && (now - NJ.triedAt) < 5000) return NJ.ready
+    NJ.triedAt = now || 1
+    if (!NJ.numismatics) NJ.numismatics = njLoad('dev.ithundxr.createnumismatics.Numismatics')
+    if (!NJ.bankType) NJ.bankType = njLoad('dev.ithundxr.createnumismatics.content.backend.BankAccount$Type')
+    if (!NJ.reasonHolder) NJ.reasonHolder = njLoad('dev.ithundxr.createnumismatics.content.backend.ReasonHolder')
+    if (!NJ.bankSavedData) NJ.bankSavedData = njLoad('dev.ithundxr.createnumismatics.content.backend.BankSavedData')
+    if (!NJ.coin) NJ.coin = njLoad('dev.ithundxr.createnumismatics.content.backend.Coin')
+    if (!NJ.uuidClass) NJ.uuidClass = njLoad('java.util.UUID')
+    if (!NJ.bank && NJ.numismatics) {
+      try { NJ.bank = NJ.numismatics.BANK } catch (e) { NJ.bank = null }
     }
+    var wasReady = NJ.ready
+    NJ.ready = Boolean(NJ.bank && NJ.bankType)
+    if (!NJ.ready && !wasReady) {
+      njWarn('bankinit', '[우편함] Create: Numismatics 은행을 연결하지 못했습니다 — 송금이 잠깁니다. (아이템 우편은 정상, 5초 뒤 재시도)')
+    }
+    if (NJ.ready && !wasReady) console.info('[우편함] Create: Numismatics 은행 연결됨')
+    return NJ.ready
   }
 
   function njWarn(key, text) {
@@ -501,14 +1047,36 @@
     console.error(text)
   }
 
-  function accountOf(p) {
-    njInit()
+  function njUuidObj(p) {
+    if (!p) return null
+    var u = null
+    try { u = p.getUUID() } catch (e1) { u = null }
+    if (!u) { try { u = p.uuid } catch (e2) { u = null } }
+    if (u && typeof u !== 'string') return u
+    var s = u ? String(u) : ''
+    if (!s) {
+      try { s = String(p.stringUuid || '') } catch (e3) { s = '' }
+    }
+    if (s && NJ.uuidClass) {
+      try { return NJ.uuidClass.fromString(s) } catch (e4) { return null }
+    }
+    return null
+  }
+
+  function njBalance(acct) {
+    if (!acct) return -1
+    try {
+      var n = Number(acct.getBalance())
+      if (isFinite(n)) return Math.floor(n)
+    } catch (e) {}
+    return -1
+  }
+
+  function njResolveAccount(p) {
+    njInit(false)
     if (!NJ.bank || !p) return null
-    var uuid = null
-    try { uuid = p.uuid } catch (e) { uuid = null }
+    var uuid = njUuidObj(p)
     if (!uuid) return null
-    var key = String(uuid)
-    if (NJ.cache[key]) return NJ.cache[key]
     var acct = null
     try { acct = NJ.bank.getAccount(uuid) } catch (e1) { acct = null }
     if (!acct) {
@@ -517,79 +1085,207 @@
         if (m && typeof m.get === 'function') acct = m.get(uuid)
       } catch (e2) { acct = null }
     }
-    if (!acct) {
+    if (!acct && NJ.bankSavedData) {
       try {
         var srv = serverOf(p)
-        var sd = njLoad('dev.ithundxr.createnumismatics.content.backend.BankSavedData')
-        if (srv && sd) {
-          var data = sd.load(srv)
+        if (srv) {
+          var data = NJ.bankSavedData.load(srv)
           if (data) {
             var acc = data.getAccounts()
             if (acc && typeof acc.get === 'function') acct = acc.get(uuid)
+            if (acct) {
+              // 모드와 같은 계좌를 보도록 BANK 맵에 등록
+              try {
+                var map = NJ.bank.accounts
+                if (map && typeof map.put === 'function' && !map.get(uuid)) map.put(uuid, acct)
+              } catch (eAdopt) {}
+            }
           }
         }
       } catch (e3) { acct = null }
     }
     if (!acct) {
+      // 월드 로드 이벤트를 놓쳐 계좌 맵이 비어 있는 경우 한 번 다시 읽힌다
+      try {
+        var srv2 = serverOf(p)
+        var map2 = NJ.bank.accounts
+        var size = (map2 && typeof map2.size === 'function') ? Number(map2.size()) : -1
+        if (srv2 && size === 0 && typeof NJ.bank.levelLoaded === 'function') {
+          NJ.bank.levelLoaded(srv2.overworld())
+          acct = NJ.bank.getAccount(uuid)
+        }
+      } catch (e4) { acct = null }
+    }
+    if (!acct) {
       try {
         var t = NJ.bankType ? NJ.bankType.PLAYER : null
         if (t) acct = NJ.bank.getOrCreateAccount(uuid, t)
-      } catch (e4) { acct = null }
+      } catch (e5) { acct = null }
     }
-    if (acct) NJ.cache[key] = acct
     return acct
   }
 
+  function accountOf(p, forceFresh) {
+    if (!p) return null
+    var key = uuidOf(p)
+    if (!forceFresh && key && NJ.cache[key]) {
+      // 캐시가 살아 있는지 잔액 조회로 확인 — 죽었으면 버리고 다시 찾는다
+      if (njBalance(NJ.cache[key]) >= 0) return NJ.cache[key]
+      delete NJ.cache[key]
+    }
+    var acct = njResolveAccount(p)
+    if (acct && key) NJ.cache[key] = acct
+    return acct
+  }
+
+  function evictAccount(p) {
+    var key = uuidOf(p)
+    if (key) delete NJ.cache[key]
+  }
+
   function balanceOf(p) {
-    var acct = accountOf(p)
+    var acct = accountOf(p, false)
     if (!acct) return -1
-    try { return Math.floor(Number(acct.getBalance())) } catch (e) { return -1 }
+    var bal = njBalance(acct)
+    if (bal < 0) {
+      evictAccount(p)
+      acct = accountOf(p, true)
+      bal = njBalance(acct)
+    }
+    return bal
   }
 
   function njDirty() {
     try { if (NJ.bank) NJ.bank.markBankDirty() } catch (e) {}
   }
 
+  // 입금 1회 시도. 반환: true(호출 먹힘) / false(예외)
+  function njDepositOnce(acct, amt) {
+    try {
+      acct.deposit(amt)
+      return true
+    } catch (e) {}
+    if (NJ.coin) {
+      try {
+        var spur = NJ.coin.SPUR
+        if (spur) {
+          acct.deposit(spur, amt)
+          return true
+        }
+      } catch (e2) {}
+    }
+    return false
+  }
+
+  // 정확히 amt 만큼 입금됐을 때만 true. 어긋나면 되맞추고, 그래도 안 되면
+  // 입금된 만큼을 되돌린 뒤 false (호출자가 재시도할 수 있는 상태로 남긴다).
   function depositMoney(p, amount) {
     var amt = Math.floor(Number(amount) || 0)
     if (!(amt > 0)) return true
-    var acct = accountOf(p)
-    if (!acct) {
-      njWarn('noacct', '[우편함] 계좌를 찾지 못해 입금할 수 없습니다. (' + playerName(p) + ')')
+    if (amt > INT_MAX) return false
+    for (var attempt = 0; attempt < 2; attempt++) {
+      var acct = accountOf(p, attempt > 0)
+      if (!acct) {
+        njWarn('noacct', '[우편함] 계좌를 찾지 못해 입금할 수 없습니다. (' + playerName(p) + ')')
+        continue
+      }
+      var before = njBalance(acct)
+      if (before < 0) { evictAccount(p); continue }
+      njDepositOnce(acct, amt)
+      var after = njBalance(acct)
+      if (after === before + amt) { njDirty(); return true }
+      var delta = after - before
+      if (after >= 0 && delta > 0 && delta < amt) {
+        // 일부만 들어갔다 — 나머지를 마저 넣는다
+        njDepositOnce(acct, amt - delta)
+        after = njBalance(acct)
+        if (after === before + amt) { njDirty(); return true }
+        delta = after - before
+      }
+      if (after >= 0 && delta > amt) {
+        // 과입금 — 초과분만 되돌린다
+        if (njDeductRaw(acct, delta - amt) && njBalance(acct) === before + amt) { njDirty(); return true }
+      }
+      if (after === before) { evictAccount(p); continue }
+      njWarn('depositdelta', '[우편함] 입금 잔액 검증 실패 (' + playerName(p) + ', ' + amt +
+        '원, 전 ' + before + ' → 후 ' + after + ') — 운영자 확인 필요')
       return false
     }
+    njWarn('deposit', '[우편함] 입금 실패 (' + playerName(p) + ', ' + amt + '원)')
+    return false
+  }
+
+  // 서명 하나로 차감 시도. 반환: 'ok' | 'false'(호출 먹혔으나 거부) | 'throw'
+  function njDeductTry(acct, amt, mode) {
     try {
-      acct.deposit(amt)
-      njDirty()
-      return true
+      var res
+      if (mode === 'ignored') res = acct.deduct(amt, NJ.reasonHolder.IGNORED)
+      else if (mode === 'holder') res = acct.deduct(amt, new NJ.reasonHolder())
+      else if (mode === 'bool') res = acct.deduct(amt, false)
+      else res = acct.deduct(amt)
+      return res === true ? 'ok' : 'false'
     } catch (e) {
-      njWarn('deposit', '[우편함] deposit 실패 → ' + e)
-      return false
+      return 'throw'
     }
   }
 
+  function njDeductModes() {
+    if (NJ.deductMode) return [NJ.deductMode]
+    var modes = []
+    if (NJ.reasonHolder) modes = ['ignored', 'holder', 'bool']
+    modes.push('plain')
+    return modes
+  }
+
+  // 잔액 검증 없이 서명만으로 차감 (과입금 되돌리기 등 내부용)
+  function njDeductRaw(acct, amt) {
+    if (!(amt > 0)) return true
+    var modes = njDeductModes()
+    for (var i = 0; i < modes.length; i++) {
+      var r = njDeductTry(acct, amt, modes[i])
+      if (r === 'ok') { NJ.deductMode = modes[i]; njDirty(); return true }
+      if (r === 'false') { NJ.deductMode = modes[i]; return false }
+    }
+    return false
+  }
+
+  // 정확히 amt 만큼 차감됐을 때만 true. 잔액 부족·거부면 아무것도 빠지지 않은 상태로 false.
   function deductMoney(p, amount) {
     var amt = Math.floor(Number(amount) || 0)
     if (!(amt > 0)) return true
-    var acct = accountOf(p)
-    if (!acct) return false
-    var have = 0
-    try { have = Math.floor(Number(acct.getBalance())) } catch (e0) { return false }
-    if (have < amt) return false
-    var tries = []
-    if (NJ.reasonHolder) {
-      tries.push(function () { return acct.deduct(amt, NJ.reasonHolder.IGNORED) })
-      tries.push(function () { return acct.deduct(amt, false) })
-    }
-    tries.push(function () { return acct.deduct(amt) })
-    for (var i = 0; i < tries.length; i++) {
-      try {
-        var res = tries[i]()
-        if (res === true) {
-          njDirty()
-          return true
+    if (amt > INT_MAX) return false
+    for (var attempt = 0; attempt < 2; attempt++) {
+      var acct = accountOf(p, attempt > 0)
+      if (!acct) continue
+      var before = njBalance(acct)
+      if (before < 0) { evictAccount(p); continue }
+      if (before < amt) return false
+      var modes = njDeductModes()
+      var outcome = 'throw'
+      for (var i = 0; i < modes.length; i++) {
+        outcome = njDeductTry(acct, amt, modes[i])
+        if (outcome !== 'throw') {
+          NJ.deductMode = modes[i]   // 먹힌 서명을 단일화해 기억한다
+          break
         }
-      } catch (e) {}
+      }
+      var after = njBalance(acct)
+      if (after === before - amt) { njDirty(); return true }
+      if (after === before) {
+        if (outcome === 'false') return false   // 거부됨 — 다른 서명 시도 금지
+        evictAccount(p)
+        continue   // 전부 예외 + 잔액 그대로 → 계좌를 새로 찾아 한 번 더
+      }
+      var delta = before - after
+      if (after >= 0 && delta > 0 && delta < amt) {
+        if (njDeductRaw(acct, amt - delta) && njBalance(acct) === before - amt) { njDirty(); return true }
+      }
+      if (after >= 0 && delta > amt) {
+        if (njDepositOnce(acct, delta - amt) && njBalance(acct) === before - amt) { njDirty(); return true }
+      }
+      njWarn('deductdelta', '[우편함] 차감 잔액 검증 실패 (' + playerName(p) + ', ' + amt +
+        '원, 전 ' + before + ' → 후 ' + after + ') — 운영자 확인 필요')
+      return false
     }
     njWarn('deduct', '[우편함] 출금 실패 (' + playerName(p) + ', ' + amt + '원)')
     return false
@@ -656,33 +1352,39 @@
     var rec = Mail.itemRec(st)
     if (!rec) return null
     try { inv.setItem(idx, null) } catch (e) { return null }
-    if (stackAt(inv, idx)) return null
+    if (stackAt(inv, idx)) {
+      // 비우지 못했다 — 원래 스택이 그대로 있는지 확인하고 실패로 돌린다
+      return null
+    }
     return rec
   }
 
-  // 아이템 하나(레코드)를 준다. 반환: 'inv' | 'drop' | 'fail'
+  // 아이템 하나(레코드)를 가방에 넣는다. 발밑에 떨어뜨리지 않는다.
+  // 반환: { ok:true } | { ok:false, left: 남은 수량 } — 남은 건 호출자가 보류한다.
   function giveRec(p, rec) {
-    if (!p || !rec) return 'fail'
-    var st = Mail.makeStack(rec.id, rec.count, rec.comps)
-    if (!st) return 'fail'
+    if (!p || !rec) return { ok: false, left: Math.max(1, Math.floor(Mail.numOf(rec && rec.count, 1))) }
+    var total = Math.max(1, Math.min(CFG.MAX_STACK_COUNT, Math.floor(Mail.numOf(rec.count, 1))))
+    if (!Mail.makeStack(rec.id, 1, rec.comps)) return { ok: false, left: total, invalid: true }
     var inv = invOf(p)
-    if (inv) {
-      try {
-        var ok = inv.add(st)
-        if (ok === true) return 'inv'
-      } catch (e) {}
+    if (!inv) return { ok: false, left: total }
+    var max = maxStackOf(rec)
+    var left = total
+    var guard = 0
+    while (left > 0 && guard < 1000) {
+      guard++
+      var chunk = Math.min(max, left)
+      var st = Mail.makeStack(rec.id, chunk, rec.comps)
+      if (!st) return { ok: false, left: left, invalid: true }
+      var before = stackCount(st)
+      try { inv.add(st) } catch (e) {}
+      var remain = stackCount(st)
+      var added = before - remain
+      if (added <= 0) break
+      left -= added
+      if (remain > 0) break
     }
-    var left = stackCount(st)
-    if (left <= 0) return 'inv'
-    try {
-      p.drop(st, false)
-      return 'drop'
-    } catch (e2) {}
-    try {
-      p.give(st)
-      return 'inv'
-    } catch (e3) {}
-    return 'fail'
+    if (left <= 0) return { ok: true, left: 0 }
+    return { ok: false, left: left }
   }
 
   // 받을 공간이 있는지 미리 계산 (가방을 건드리지 않는 시뮬레이션)
@@ -690,19 +1392,23 @@
     if (!list || list.length === 0) return true
     var inv = invOf(p)
     if (!inv) return false
-    var size = invSize(inv)
+    // inv.add 가 실제로 쓰는 칸은 핫바+메인(0~35)뿐이다.
+    // 갑옷·왼손 칸(36~40)을 빈 공간으로 세면 공간이 있는 것처럼 보여
+    // 수령 후 발밑 드롭/부분 지급이 생긴다.
+    var size = Math.min(36, invSize(inv))
     var sim = []
     var i
     for (i = 0; i < size; i++) {
       var st = stackAt(inv, i)
       if (!st) { sim.push(null); continue }
       var rec = Mail.itemRec(st)
-      if (!rec) { sim.push(null); continue }
+      if (!rec) { sim.push({ key: '\u0000unknown' + i, count: 1, max: 1 }); continue }
       sim.push({ key: rec.key, count: rec.count, max: maxStackOf(rec) })
     }
     for (var n = 0; n < list.length; n++) {
       var it = list[n]
-      var left = Math.max(1, Math.floor(Number(it.count) || 1))
+      if (!Mail.makeStack(it.id, 1, it.comps)) return false
+      var left = Math.max(1, Math.min(CFG.MAX_STACK_COUNT, Math.floor(Number(it.count) || 1)))
       var key = it.key ? String(it.key) : (String(it.id) + '\u0001' + Mail.compsKey(it.comps))
       var max = maxStackOf(it)
       for (i = 0; i < size && left > 0; i++) {
@@ -735,197 +1441,354 @@
       if (!st) continue
       var rec = Mail.itemRec(st)
       if (!rec) continue
-      out.push(Mail.packRec([i, rec.id, rec.count, rec.comps, rec.name, rec.grade, rec.enh]))
+      out.push(Mail.packRec([i, rec.id, rec.count, Mail.visualComps(rec.comps), rec.name, rec.grade, rec.enh]))
     }
     return out.join('\n')
   }
 
   // ══════════════════════════════════════════════════════════════
-  // 5. 수령 넘김 목록 (mail_out) — 지급 전에 먼저 기록한다
+  // 5. 수령 넘김 목록 (mail_o_<oid>) — 지급 전에 먼저 기록한다
+  //    stage: pending → (지급 직전) delivering → 지급 후 삭제.
+  //    delivering 상태로 남은 건은 지급 도중 꺼진 것으로 보고 다시 주지
+  //    않는다(복사 방지). 대신 로그를 남겨 운영자가 확인할 수 있게 한다.
   // ══════════════════════════════════════════════════════════════
-  function outboxLines(server) {
-    return Mail.splitLines(readKey(server, KEY_OUT))
+  function serializeOutbox(e) {
+    if (e.kind === 'money') {
+      return Mail.packRec(['OB', e.oid, e.uuid, e.name, 'money', e.money, '', '', '', '', '', e.stamp, e.stage, e.claimId || ''])
+    }
+    var it = e.item || {}
+    return Mail.packRec(['OB', e.oid, e.uuid, e.name, 'item', it.id, it.count, it.comps, it.name, it.grade, it.enh, e.stamp, e.stage, e.claimId || ''])
   }
 
-  function saveOutboxLines(server, lines) {
-    var keep = []
-    var i
-    for (i = 0; i < lines.length; i++) {
-      if (String(lines[i]).length > 0) keep.push(lines[i])
+  function parseOutboxText(text) {
+    var f = Mail.unpackRec(Mail.splitLines(text)[0] || '')
+    if (String(f[0]) !== 'OB' || f.length < 6) return null
+    var e = {
+      oid: String(f[1]), uuid: String(f[2]), name: String(f[3]), kind: String(f[4]),
+      money: 0, item: null, stamp: Math.floor(Mail.numOf(f[11], 0)),
+      stage: String(f[12] || 'pending'), claimId: String(f[13] || '')
     }
-    return writeKey(server, KEY_OUT, keep.join('\n'))
+    if (e.kind === 'money') {
+      e.money = Math.max(0, Math.floor(Mail.numOf(f[5], 0)))
+    } else {
+      e.item = {
+        id: String(f[5]), count: Math.max(1, Math.floor(Mail.numOf(f[6], 1))),
+        comps: String(f[7]), name: String(f[8] || f[5]), grade: String(f[9]),
+        enh: Math.floor(Mail.numOf(f[10], 0))
+      }
+      e.item.key = e.item.id + '\u0001' + Mail.compsKey(e.item.comps)
+    }
+    return e
   }
 
-  function pushOutbox(server, uuid, name, items, money) {
-    var lines = outboxLines(server)
-    var i
-    var stamp = nowMs()
-    for (i = 0; i < items.length; i++) {
-      var it = items[i]
-      lines.push(Mail.packRec(['OB', uuid, name, 'item', it.id, it.count, it.comps, it.name, it.grade, it.enh, stamp]))
+  function outboxEntries(server) {
+    ensureMigrated(server)
+    var ids = indexRead(server, 'out')
+    var out = []
+    for (var i = 0; i < ids.length; i++) {
+      var e = parseOutboxText(readKey(server, 'mail_o_' + ids[i]))
+      if (e) out.push(e)
     }
-    if (money > 0) {
-      lines.push(Mail.packRec(['OB', uuid, name, 'money', money, '', '', '', '', '', stamp]))
-    }
-    return saveOutboxLines(server, lines)
+    out.sort(function (a, b) { return a.stamp - b.stamp })
+    return out
   }
 
   function outboxCount(server, uuid) {
-    var lines = outboxLines(server)
+    var entries = outboxEntries(server)
     var u = String(uuid)
     var n = 0
-    var i
-    for (i = 0; i < lines.length; i++) {
-      var f = Mail.unpackRec(lines[i])
-      if (String(f[0]) !== 'OB' || f.length < 4) continue
-      if (String(f[1]) === u) n++
-    }
+    for (var i = 0; i < entries.length; i++) if (entries[i].uuid === u) n++
     return n
   }
 
-  // 넘겨줄 목록을 실제로 지급한다. 접속이 없으면 아무것도 하지 않는다.
+  function saveOutboxEntry(server, e) {
+    return writeKey(server, 'mail_o_' + e.oid, serializeOutbox(e))
+  }
+
+  function deleteOutboxEntry(server, oid) {
+    return removeKey(server, 'mail_o_' + String(oid))
+  }
+
+  // 넘겨줄 목록에 기록한다. claimId 가 있으면 oid 가 결정적이라
+  // 같은 수령을 다시 기록해도 중복되지 않는다. 기록이 먼저, 지급은 나중.
+  function pushOutbox(server, uuid, name, items, money, claimId) {
+    ensureMigrated(server)
+    var stamp = nowMs()
+    var entries = []
+    var i
+    for (i = 0; i < (items || []).length; i++) {
+      var it = items[i]
+      entries.push({
+        oid: claimId ? (claimId + '-' + i) : '', uuid: String(uuid), name: String(name),
+        kind: 'item', money: 0, stamp: stamp, stage: 'pending', claimId: String(claimId || ''),
+        item: {
+          id: String(it.id), count: Math.max(1, Math.min(CFG.MAX_STACK_COUNT, Math.floor(Mail.numOf(it.count, 1)))),
+          comps: String(it.comps || ''), name: String(it.name || it.id),
+          grade: String(it.grade || ''), enh: Math.floor(Mail.numOf(it.enh, 0))
+        }
+      })
+    }
+    if (Math.floor(Mail.numOf(money, 0)) > 0) {
+      entries.push({
+        oid: claimId ? (claimId + '-money') : '', uuid: String(uuid), name: String(name),
+        kind: 'money', money: Math.floor(Mail.numOf(money, 0)), item: null,
+        stamp: stamp, stage: 'pending', claimId: String(claimId || '')
+      })
+    }
+    if (entries.length === 0) return true
+    if (!claimId) {
+      var meta = readMeta(server)
+      for (i = 0; i < entries.length; i++) {
+        meta.outSeq = Math.floor(Mail.numOf(meta.outSeq, 0)) + 1
+        entries[i].oid = 'o' + meta.outSeq + '-' + stamp
+      }
+      writeMeta(server, meta)
+    }
+    var written = []
+    for (i = 0; i < entries.length; i++) {
+      if (rawHas(server, 'mail_o_' + entries[i].oid) && readKey(server, 'mail_o_' + entries[i].oid)) continue
+      if (!saveOutboxEntry(server, entries[i])) {
+        for (var k = 0; k < written.length; k++) deleteOutboxEntry(server, written[k])
+        return false
+      }
+      written.push(entries[i].oid)
+    }
+    var oids = []
+    for (i = 0; i < entries.length; i++) oids.push(entries[i].oid)
+    if (!indexAppend(server, 'out', oids)) {
+      for (i = 0; i < written.length; i++) deleteOutboxEntry(server, written[i])
+      return false
+    }
+    return true
+  }
+
+  // 넘겨줄 목록을 실제로 지급한다. 가방에 안 들어가면 떨어뜨리지 않고 보류한다.
   function deliverOutbox(server, p) {
-    var res = { given: 0, dropped: 0, failed: 0, money: 0, left: 0 }
+    var res = { given: 0, dropped: 0, failed: 0, money: 0, left: 0, ambiguous: 0 }
     if (!p) return res
     var u = uuidOf(p)
     if (!u) return res
-    var lines = outboxLines(server)
-    if (lines.length === 0) return res
-    var i
-    for (i = 0; i < lines.length; i++) {
-      var raw = String(lines[i])
-      if (!raw) continue
-      var f = Mail.unpackRec(raw)
-      if (String(f[0]) !== 'OB' || f.length < 4) { lines[i] = ''; continue }
-      if (String(f[1]) !== u) continue
-      var kind = String(f[3])
-      if (kind === 'money') {
-        var amt = Math.max(0, Math.floor(Mail.numOf(f[4], 0)))
-        if (amt > 0) {
-          if (!depositMoney(p, amt)) { res.failed++; continue }
-          res.money += amt
+    reconcileClaims(server, u)
+    for (var pass = 0; pass < 3; pass++) {
+      var entries = outboxEntries(server)
+      var mine = []
+      var i
+      for (i = 0; i < entries.length; i++) if (entries[i].uuid === u) mine.push(entries[i])
+      if (mine.length === 0) break
+      var progress = false
+      for (i = 0; i < mine.length; i++) {
+        var e = mine[i]
+        if (e.stage === 'delivering') {
+          // 지급 도중 꺼진 흔적 — 이미 줬을 수 있어 다시 주지 않는다(복사 방지)
+          console.error('[우편함] 지급 도중 끊긴 기록을 정리합니다(재지급 안 함): ' + e.oid + ' ' +
+            (e.kind === 'money' ? (Mail.fmtMoney(e.money) + '원') : (e.item.name + ' x' + e.item.count)) +
+            ' → ' + e.name + ' — 못 받았다면 운영자가 확인해 주세요.')
+          deleteOutboxEntry(server, e.oid)
+          res.ambiguous++
+          res.failed++
+          progress = true
+          continue
         }
-        lines[i] = ''
-        saveOutboxLines(server, lines)
-        continue
+        // 기록 먼저: 지급 직전 단계를 남긴다. 기록에 실패하면 주지 않는다.
+        e.stage = 'delivering'
+        if (!saveOutboxEntry(server, e)) { res.failed++; continue }
+        if (e.kind === 'money') {
+          if (e.money > 0 && !depositMoney(p, e.money)) {
+            e.stage = 'pending'
+            saveOutboxEntry(server, e)
+            res.failed++
+            continue
+          }
+          res.money += e.money
+          deleteOutboxEntry(server, e.oid)
+          progress = true
+          continue
+        }
+        var r = giveRec(p, e.item)
+        if (r.ok) {
+          res.given++
+          deleteOutboxEntry(server, e.oid)
+          progress = true
+          continue
+        }
+        // 부분 지급/공간 부족 — 남은 수량만 보류로 남긴다(발밑 드롭 없음)
+        if (r.left < e.item.count) {
+          res.given++
+          progress = true
+        }
+        e.item.count = Math.max(1, r.left)
+        e.stage = 'pending'
+        saveOutboxEntry(server, e)
+        res.failed++
+        if (r.invalid) {
+          console.error('[우편함] 지급할 수 없는 아이템 기록: ' + e.item.id + ' (' + e.oid + ')')
+        }
       }
-      var rec = {
-        id: String(f[4]),
-        count: Math.max(1, Math.floor(Mail.numOf(f[5], 1))),
-        comps: String(f[6]),
-        name: String(f[7] || f[4]),
-        grade: String(f[8]),
-        enh: Math.floor(Mail.numOf(f[9], 0))
-      }
-      var r = giveRec(p, rec)
-      if (r === 'fail') { res.failed++; continue }
-      if (r === 'drop') res.dropped++
-      res.given++
-      lines[i] = ''
-      saveOutboxLines(server, lines)
+      if (!progress) break
     }
-    for (i = 0; i < lines.length; i++) {
-      if (String(lines[i]).length > 0) {
-        var f2 = Mail.unpackRec(lines[i])
-        if (String(f2[0]) === 'OB' && String(f2[1]) === u) res.left++
-      }
-    }
+    res.left = outboxCount(server, u)
     return res
   }
 
+  // 수령 도중 끊긴 편지 정리 — claimed 로 잠겼지만 첨부가 아직 편지에 남아 있으면
+  // 결정적 oid 로 넘김 목록을 마저 기록하고 편지를 비운다. (중복 기록 없음)
+  function reconcileClaims(server, uuid) {
+    var box = loadBox(server)
+    var changed = false
+    for (var i = 0; i < box.mails.length; i++) {
+      var m = box.mails[i]
+      if (uuid && String(m.toUuid) !== String(uuid)) continue
+      if (!m.claimed || !m.claimId) continue
+      if (m.items.length === 0 && Math.floor(Mail.numOf(m.money, 0)) === 0) continue
+      if (!pushOutbox(server, m.toUuid, m.toName, m.items, m.money, m.claimId)) continue
+      m.items = []
+      m.money = 0
+      changed = true
+    }
+    if (changed) saveBox(server, box)
+    return changed
+  }
+
   // ══════════════════════════════════════════════════════════════
-  // 6. 발송 중 표시 (mail_hold) — 가방에서 빼기 전에 남긴다
+  // 6. 발송 저널 (mail_h_<hid>) — 가방에서 빼기 전에 남긴다
+  //    stage: prepared → taking → itemsTaken → moneyTaken → mailed
+  //           rollback / refunded / legacy(예전 기록)
+  //    taken = 가방에서 빼낸 것이 "확인된" 칸 수, moneyTaken = 차감 확인.
+  //    복구는 확인된 것만 돌려준다 — 아직 안 뺀 아이템을 복제하지 않는다.
   // ══════════════════════════════════════════════════════════════
   var holdSeq = 0
 
   function newHoldId() {
     holdSeq++
-    return 'h' + nowMs() + '-' + holdSeq
+    return 'h' + nowMs() + '-' + holdSeq + '-' + Mail.hashStr(String(Math.random())).substring(0, 6)
   }
 
-  function holdLines(server) {
-    return Mail.splitLines(readKey(server, KEY_HOLD))
+  function serializeHold(h) {
+    var lines = [Mail.packRec([
+      'HL', h.hid, h.uuid, h.name, h.stage, Math.floor(Mail.numOf(h.taken, 0)),
+      Math.max(0, Math.floor(Mail.numOf(h.money, 0))), h.moneyTaken ? 1 : 0,
+      h.mailId || '', Math.floor(Mail.numOf(h.created, 0))
+    ])]
+    for (var i = 0; i < h.items.length; i++) {
+      var it = h.items[i]
+      lines.push(Mail.packRec(['HI', it.id, it.count, it.comps, it.name, it.grade, it.enh]))
+    }
+    return lines.join('\n')
   }
 
-  function holdWrite(server, hid, uuid, name, items, money) {
-    var lines = holdLines(server)
-    var i
-    for (i = 0; i < items.length; i++) {
-      var it = items[i]
-      lines.push(Mail.packRec(['HL', hid, uuid, name, 'item', it.id, it.count, it.comps, it.name, it.grade, it.enh]))
+  function parseHoldText(text) {
+    var lines = Mail.splitLines(text)
+    var h = null
+    for (var i = 0; i < lines.length; i++) {
+      var f = Mail.unpackRec(lines[i])
+      if (String(f[0]) === 'HL' && f.length >= 6) {
+        h = {
+          hid: String(f[1]), uuid: String(f[2]), name: String(f[3]), stage: String(f[4]),
+          taken: Math.floor(Mail.numOf(f[5], 0)), money: Math.max(0, Math.floor(Mail.numOf(f[6], 0))),
+          moneyTaken: String(f[7]) === '1', mailId: String(f[8] || ''),
+          created: Math.floor(Mail.numOf(f[9], 0)), items: []
+        }
+        continue
+      }
+      if (String(f[0]) === 'HI' && f.length >= 7 && h) {
+        h.items.push({
+          id: String(f[1]), count: Math.max(1, Math.floor(Mail.numOf(f[2], 1))),
+          comps: String(f[3]), name: String(f[4] || f[1]), grade: String(f[5]),
+          enh: Math.floor(Mail.numOf(f[6], 0))
+        })
+      }
     }
-    if (money > 0) {
-      lines.push(Mail.packRec(['HL', hid, uuid, name, 'money', money, '', '', '', '', '']))
+    return (h && h.hid) ? h : null
+  }
+
+  function holdEntries(server) {
+    ensureMigrated(server)
+    var ids = indexRead(server, 'hold')
+    var out = []
+    for (var i = 0; i < ids.length; i++) {
+      var h = parseHoldText(readKey(server, 'mail_h_' + ids[i]))
+      if (h) out.push(h)
     }
-    return writeKey(server, KEY_HOLD, lines.join('\n'))
+    return out
+  }
+
+  // 저널을 먼저 기록한다(레코드 → 인덱스). 실패하면 발송을 시작하지 않는다.
+  function holdWrite(server, h) {
+    ensureMigrated(server)
+    if (!writeKey(server, 'mail_h_' + h.hid, serializeHold(h))) return false
+    if (!indexAppend(server, 'hold', [h.hid])) {
+      removeKey(server, 'mail_h_' + h.hid)
+      return false
+    }
+    return true
+  }
+
+  function holdUpdate(server, h) {
+    return writeKey(server, 'mail_h_' + h.hid, serializeHold(h))
   }
 
   function holdClear(server, hid) {
-    var lines = holdLines(server)
-    var keep = []
-    var h = String(hid)
-    var i
-    for (i = 0; i < lines.length; i++) {
-      var f = Mail.unpackRec(lines[i])
-      if (String(f[0]) === 'HL' && String(f[1]) === h) continue
-      keep.push(lines[i])
-    }
-    return writeKey(server, KEY_HOLD, keep.join('\n'))
+    return removeKey(server, 'mail_h_' + String(hid))
   }
 
-  // 서버가 꺼졌다 켜졌을 때: 편지가 이미 들어갔으면 그냥 지우고,
-  // 아직이면 보낸 사람에게 돌려줄 목록(mail_out)에 넣는다.
+  // 서버가 꺼졌다 켜졌을 때: 편지가 이미 들어갔으면 저널만 지우고,
+  // 아니면 확인된 만큼만 보낸 사람에게 돌려줄 목록에 넣는다.
   function recoverHold(server) {
-    var lines = holdLines(server)
-    if (lines.length === 0) return 0
+    ensureMigrated(server)
+    var holds = holdEntries(server)
+    if (holds.length === 0) return 0
     var box = loadBox(server)
-    var groups = {}
-    var order = []
-    var i
-    for (i = 0; i < lines.length; i++) {
-      var f = Mail.unpackRec(lines[i])
-      if (String(f[0]) !== 'HL' || f.length < 6) continue
-      var hid = String(f[1])
-      if (!groups[hid]) { groups[hid] = []; order.push(hid) }
-      groups[hid].push(f)
-    }
     var healed = 0
-    for (i = 0; i < order.length; i++) {
-      var h = order[i]
-      var rows = groups[h]
-      if (mailWithHid(box, h)) continue
-      var uuid = String(rows[0][2])
-      var name = String(rows[0][3])
-      var items = []
-      var money = 0
-      for (var k = 0; k < rows.length; k++) {
-        var r = rows[k]
-        if (String(r[4]) === 'money') { money += Math.max(0, Math.floor(Mail.numOf(r[5], 0))); continue }
-        items.push({
-          id: String(r[5]),
-          count: Math.max(1, Math.floor(Mail.numOf(r[6], 1))),
-          comps: String(r[7]),
-          name: String(r[8] || r[5]),
-          grade: String(r[9]),
-          enh: Math.floor(Mail.numOf(r[10], 0))
-        })
+    for (var i = 0; i < holds.length; i++) {
+      var h = holds[i]
+      if (h.stage === 'refunded' || h.stage === 'mailed' || mailWithHid(box, h.hid) ||
+          (h.mailId && box.byId[h.mailId])) {
+        holdClear(server, h.hid)
+        continue
       }
-      pushOutbox(server, uuid, name, items, money)
+      var takenItems = h.items.slice(0, Math.max(0, Math.min(h.taken, h.items.length)))
+      var refundMoney = h.moneyTaken ? h.money : 0
+      if (takenItems.length === 0 && refundMoney <= 0) {
+        // 아직 아무것도 빼지 않은 단계 — 돌려줄 것이 없다(복사 경로 차단)
+        holdClear(server, h.hid)
+        continue
+      }
+      // 멱등 기록을 먼저 남겨 같은 저널을 두 번 환불하지 않는다
+      var idemKey = 'holdrefund:' + h.hid
+      var prev = idemGet(server, idemKey)
+      if (prev && prev.stage === 'done') {
+        holdClear(server, h.hid)
+        continue
+      }
+      if (!prev) idemPut(server, idemKey, 'pending', '', [], nowMs())
+      if (!pushOutbox(server, h.uuid, h.name, takenItems, refundMoney, 'hold-' + h.hid)) {
+        console.error('[우편함] 발송 저널 복구 기록 실패: ' + h.hid)
+        continue
+      }
+      idemPut(server, idemKey, 'done', '', [], prev ? prev.created : nowMs())
+      h.stage = 'refunded'
+      holdUpdate(server, h)
+      holdClear(server, h.hid)
       healed++
     }
-    writeKey(server, KEY_HOLD, '')
     if (healed > 0) console.info('[우편함] 발송 도중 끊긴 우편 ' + healed + '건을 보낸 사람에게 돌려줄 목록에 넣었습니다.')
     return healed
   }
 
   // ══════════════════════════════════════════════════════════════
-  // 7. 상태 전송 (화면)
+  // 7. 상태 전송 (화면) — 최신순, UUID 대신 불투명 ref, 탭에 필요한
+  //    섹션만 보낸다(페이로드 축소). 첨부/가방 컴포넌트는 아이콘용만.
   // ══════════════════════════════════════════════════════════════
   function encodeMails(list) {
+    var sorted = list.slice()
+    sorted.sort(function (a, b) {
+      var d = Math.floor(Mail.numOf(b.sentAt, 0)) - Math.floor(Mail.numOf(a.sentAt, 0))
+      if (d !== 0) return d
+      return Math.floor(Mail.numOf(String(b.id).substring(1), 0)) - Math.floor(Mail.numOf(String(a.id).substring(1), 0))
+    })
     var out = []
-    var i
-    for (i = 0; i < list.length; i++) {
-      var m = list[i]
+    for (var i = 0; i < sorted.length; i++) {
+      var m = sorted[i]
       out.push(Mail.packRec([
         m.id, m.fromName, Math.floor(Mail.numOf(m.sentAt, 0)),
         m.read ? 1 : 0, m.claimed ? 1 : 0,
@@ -933,55 +1796,43 @@
         m.items.length
       ]))
     }
-    return out.join('\n')
+    return { text: out.join('\n'), sorted: sorted }
   }
 
   function encodeAtts(list) {
     var out = []
-    var i
-    var k
-    for (i = 0; i < list.length; i++) {
+    for (var i = 0; i < list.length; i++) {
       var m = list[i]
-      for (k = 0; k < m.items.length; k++) {
+      for (var k = 0; k < m.items.length; k++) {
         var it = m.items[k]
-        out.push(Mail.packRec([m.id, k, it.id, it.count, it.comps, it.name, it.grade, it.enh]))
+        out.push(Mail.packRec([m.id, k, it.id, it.count, Mail.visualComps(it.comps), it.name, it.grade, it.enh]))
       }
     }
     return out.join('\n')
   }
 
+  // 'ref|이름|온라인(1/0)' — UUID 는 보내지 않는다
   function encodePeople(server, p) {
     var me = uuidOf(p)
+    var targets = allTargets(server)
     var out = []
-    var seen = {}
-    var online = onlinePlayers(server)
-    var i
-    for (i = 0; i < online.length; i++) {
-      var u = uuidOf(online[i])
-      if (!u || u === me || seen[u]) continue
-      seen[u] = 1
-      out.push(Mail.packRec([u, playerName(online[i]), 1]))
-    }
-    var people = readPeople(server)
-    for (i = 0; i < people.length; i++) {
-      var pu = String(people[i].uuid)
-      if (!pu || pu === me || seen[pu]) continue
-      seen[pu] = 1
-      out.push(Mail.packRec([pu, people[i].name, 0]))
+    for (var i = 0; i < targets.length && out.length < 100; i++) {
+      if (targets[i].uuid === me) continue
+      out.push(Mail.packRec([refFor(targets[i].uuid), targets[i].name, targets[i].online ? 1 : 0]))
     }
     return out.join('\n')
   }
 
-  // 관리 발송 대상 목록 — 'uuid|이름|온라인(1/0)' 줄
-  //   클라이언트가 고른 사람의 UUID 를 그대로 돌려보낼 수 있어야 하므로 UUID 가 첫 칸이다.
   function encodeTargets(list) {
     var out = []
-    var i
-    for (i = 0; i < list.length; i++) {
-      out.push(Mail.packRec([String(list[i].uuid || ''), list[i].name, list[i].online ? 1 : 0]))
+    for (var i = 0; i < list.length; i++) {
+      out.push(Mail.packRec([refFor(list[i].uuid), list[i].name, list[i].online ? 1 : 0]))
     }
     return out.join('\n')
   }
+
+  var lastTabByUuid = {}
+  var lastStateHashByUuid = {}
 
   function sendStateTo(server, p, msg, extra) {
     if (!p) return
@@ -989,31 +1840,60 @@
     var box = loadBox(server)
     var mine = mailsFor(box, u)
     var opFlag = isOp(p)
-    var targets = opFlag ? allTargets(server) : []
+    var kind = (extra && extra.kind) ? String(extra.kind) : 'open'
+    var tab = (extra && extra.tab) ? String(extra.tab) : (lastTabByUuid[u] || '')
+    if (kind === 'admin') tab = 'admin'
+    // 섹션 선택: 처음 열 때(open)는 전부, 그 뒤에는 지금 탭에 필요한 것만.
+    var full = kind === 'open' || kind === 'admin' || !tab
+    var secPeople = full || tab === 'write'
+    var secInv = full || tab === 'write' || tab === 'admin'
+    var secAdmin = opFlag && (full || tab === 'admin')
+    var targets = secAdmin ? allTargets(server) : []
     var onlineN = 0
     var ti
-    for (ti = 0; ti < targets.length; ti++) {
-      if (targets[ti].online) onlineN++
-    }
+    for (ti = 0; ti < targets.length; ti++) if (targets[ti].online) onlineN++
+    var enc = encodeMails(mine)
     var data = {
-      kind: (extra && extra.kind) ? String(extra.kind) : 'open',
+      kind: kind,
       meName: Mail.esc(playerName(p)),
       mailCount: mine.length,
       unread: unreadOf(box, u),
       balance: balanceOf(p),
-      mails: encodeMails(mine),
-      atts: encodeAtts(mine),
-      people: encodePeople(server, p),
-      inv: encodeInv(p),
+      mails: enc.text,
+      atts: encodeAtts(enc.sorted),
+      people: secPeople ? encodePeople(server, p) : '',
+      inv: secInv ? encodeInv(p) : '',
+      secPeople: secPeople ? 1 : 0,
+      secInv: secInv ? 1 : 0,
+      secAdmin: secAdmin ? 1 : 0,
       msg: Mail.esc(msg || ''),
       sentOk: (extra && extra.sentOk) ? 1 : 0,
       adminOk: (extra && extra.adminOk) ? 1 : 0,
+      adminConfirm: Mail.esc((extra && extra.adminConfirm) ? String(extra.adminConfirm) : ''),
       pending: outboxCount(server, u),
       isOp: opFlag ? 1 : 0,
-      adminCount: opFlag ? targets.length : 0,
-      adminOnline: opFlag ? onlineN : 0,
-      adminList: opFlag ? encodeTargets(targets) : '',
+      adminCount: secAdmin ? targets.length : 0,
+      adminOnline: secAdmin ? onlineN : 0,
+      adminList: secAdmin ? encodeTargets(targets) : '',
       now: nowMs()
+    }
+    var stateHash = Mail.hashStr(data.mails + '\n' + data.atts + '\n' + data.people + '\n' +
+      data.inv + '\n' + data.adminList + '|' + data.balance + '|' + data.unread + '|' +
+      data.pending + '|' + data.msg + '|' + data.sentOk + '|' + data.adminOk + '|' + data.adminConfirm)
+    if (extra && extra.refresh && lastStateHashByUuid[u] === stateHash) {
+      // 바뀐 게 없으면 본문 목록을 생략한 lite 상태만 보낸다
+      data.mails = ''
+      data.atts = ''
+      data.people = ''
+      data.inv = ''
+      data.adminList = ''
+      data.secPeople = 0
+      data.secInv = 0
+      data.secAdmin = 0
+      data.lite = 1
+    } else {
+      data.lite = 0
+      lastStateHashByUuid[u] = stateHash
     }
     try {
       p.sendData(CH.STATE, data)
@@ -1028,10 +1908,12 @@
   function openFor(server, p, msg, kind) {
     if (!p) return
     rememberPlayer(server, p)
+    recoverHold(server)
     cleanup(server, false)
     var res = deliverOutbox(server, p)
     var extra = {}
-    if (kind) extra.kind = String(kind)
+    if (kind === 'refresh') extra.refresh = true
+    else if (kind) extra.kind = String(kind)
     if (res.given > 0 || res.money > 0) {
       sendStateTo(server, p, msg || ('[우편함] 남아 있던 첨부를 받았습니다. (아이템 ' + res.given + '칸' +
         (res.money > 0 ? ' · ' + Mail.fmtMoney(res.money) + '원' : '') + ')'), extra)
@@ -1070,30 +1952,156 @@
     return out
   }
 
-  function returnItems(p, items) {
-    var dropped = 0
-    var failed = 0
-    var i
-    for (i = 0; i < items.length; i++) {
-      var r = giveRec(p, items[i])
-      if (r === 'drop') dropped++
-      if (r === 'fail') failed++
-    }
-    return { dropped: dropped, failed: failed }
+  // 레코드가 실제로 만들 수 있는 아이템인지 검사 (Item.of 검사 포함)
+  function validateRec(rec) {
+    if (!rec || !rec.id) return false
+    var count = Math.floor(Mail.numOf(rec.count, 0))
+    if (!(count >= 1) || count > CFG.MAX_STACK_COUNT) return false
+    return Boolean(Mail.makeStack(rec.id, 1, rec.comps))
   }
 
-  // 보낸 사람의 가방 → 편지.  하나라도 실패하면 전부 되돌린다.
-  function sendMail(server, p, toName, title, body, slots, money) {
+  function normalizeRec(rec, idx) {
+    return {
+      idx: idx,
+      id: String(rec.id),
+      count: Math.max(1, Math.min(CFG.MAX_STACK_COUNT, Math.floor(Mail.numOf(rec.count, 1)))),
+      comps: String(rec.comps === undefined || rec.comps === null ? '' : rec.comps),
+      name: String(rec.name || rec.id),
+      grade: String(rec.grade === undefined || rec.grade === null ? '' : rec.grade),
+      enh: Math.floor(Mail.numOf(rec.enh, 0)),
+      key: String(rec.id) + '\u0001' + Mail.compsKey(rec.comps)
+    }
+  }
+
+  // ItemStack 이든 레코드({id,count,comps,…})든 레코드로 바꾼다
+  function recFromAny(x, idx) {
+    if (!x) return null
+    if (typeof x === 'object' && x.id && typeof x.getCount !== 'function' &&
+        (x.comps !== undefined || x.count !== undefined)) {
+      return normalizeRec(x, idx)
+    }
+    var rec = Mail.itemRec(x)
+    return rec ? normalizeRec(rec, idx) : null
+  }
+
+  function allocateMailId(server, box) {
+    var id = nextMailId(box)
+    var meta = readMeta(server)
+    if (box.seq > meta.seq) {
+      meta.seq = box.seq
+      writeMeta(server, meta)
+    }
+    return id
+  }
+
+  function notifyNewMail(server, toUuid, fromLabel, text) {
+    var target = playerByUuid(server, toUuid)
+    if (!target) return
+    try { target.sendData(CH.NEWS, { from: Mail.esc(fromLabel) }) } catch (eN) {}
+    var line = clickLine([
+      { text: '[우편함] ', color: 'GOLD' },
+      { text: text + ' ', color: 'WHITE' },
+      { text: '(/우편함)', color: 'YELLOW', cmd: '/우편함' }
+    ])
+    if (line) { try { target.tell(line) } catch (eT) {} }
+  }
+
+  // ── 스팸 제한 (일반 발송만 — 시스템/관리 발송은 각자 규칙) ─────
+  function spamCheck(server, p) {
+    var rec = spamGet(server, uuidOf(p))
+    var now = nowMs()
+    if (rec.last && (now - rec.last) < CFG.SEND_COOLDOWN_MS) {
+      var wait = Math.ceil((CFG.SEND_COOLDOWN_MS - (now - rec.last)) / 1000)
+      return '너무 빠르게 보내고 있습니다. ' + wait + '초 뒤에 다시 시도해 주세요.'
+    }
+    if (rec.day === dayKeyKst(now) && rec.count >= CFG.SEND_DAILY_MAX) {
+      return '오늘 보낼 수 있는 우편 수(' + CFG.SEND_DAILY_MAX + '통)를 다 썼습니다. 내일 다시 보내 주세요.'
+    }
+    return ''
+  }
+
+  function spamRecord(server, p) {
+    var rec = spamGet(server, uuidOf(p))
+    var now = nowMs()
+    var today = dayKeyKst(now)
+    if (rec.day !== today) { rec.day = today; rec.count = 0 }
+    rec.count++
+    rec.last = now
+    spamPut(server, uuidOf(p), rec)
+  }
+
+  // 발송 실패 되돌리기 — 넘김 목록에 먼저 기록하고 바로 지급을 시도한다.
+  // 기록에 실패하면 저널을 남겨 복구가 이어받는다.
+  function rollbackHold(server, p, hold, takenItems) {
+    var refundMoney = hold.moneyTaken ? hold.money : 0
+    if ((!takenItems || takenItems.length === 0) && refundMoney <= 0) {
+      holdClear(server, hold.hid)
+      return true
+    }
+    var idemKey = 'holdrefund:' + hold.hid
+    var prev = idemGet(server, idemKey)
+    if (!prev) idemPut(server, idemKey, 'pending', '', [], nowMs())
+    if (!pushOutbox(server, hold.uuid, hold.name, takenItems, refundMoney, 'hold-' + hold.hid)) {
+      hold.stage = 'rollback'
+      hold.taken = takenItems ? takenItems.length : 0
+      hold.items = takenItems || hold.items
+      holdUpdate(server, hold)
+      return false
+    }
+    idemPut(server, idemKey, 'done', '', [], prev ? prev.created : nowMs())
+    hold.stage = 'refunded'
+    holdUpdate(server, hold)
+    holdClear(server, hold.hid)
+    if (p) deliverOutbox(server, p)
+    return true
+  }
+
+  var recentSendByUuid = {}
+
+  // 보낸 사람의 가방 → 편지. 하나라도 실패하면 전부 되돌린다.
+  // toRef: 명단에서 고른 수신자의 불투명 참조(있으면 이름보다 우선, 정확히 그 사람)
+  // reqId: 클라이언트 요청 멱등 키(더블 클릭 중복 발송 방지)
+  function sendMail(server, p, toName, title, body, slots, money, toRef, reqId) {
     if (!p || !server) return { ok: false, why: '보낼 수 없습니다.' }
     var t = Mail.trimStr(Mail.oneLine(title))
     if (!t) return { ok: false, why: '제목을 적어 주세요.' }
     if (t.length > CFG.MAX_TITLE) return { ok: false, why: '제목은 ' + CFG.MAX_TITLE + '자까지입니다.' }
     var b = String(body === undefined || body === null ? '' : body)
-    if (b.length > CFG.MAX_BODY) b = b.substring(0, CFG.MAX_BODY)
-    var amt = Math.max(0, Math.min(CFG.MAX_MONEY, Math.floor(Mail.numOf(money, 0))))
-    var rc = findRecipient(server, toName)
+    if (b.length > CFG.MAX_BODY) return { ok: false, why: '내용은 ' + CFG.MAX_BODY + '자까지입니다.' }
+    var amtRaw = Number(money)
+    if (!isFinite(amtRaw) || amtRaw < 0 || amtRaw > CFG.MAX_MONEY || amtRaw !== Math.floor(amtRaw)) {
+      return { ok: false, why: '송금액이 올바르지 않습니다. (최대 ' + Mail.fmtMoney(CFG.MAX_MONEY) + '원)' }
+    }
+    var amt = Math.floor(amtRaw)
+    var rc = null
+    if (toRef) {
+      rc = resolveRef(server, toRef)
+      if (!rc) return { ok: false, why: '받는 사람 명단이 오래됐습니다. 우편함을 다시 열고 골라 주세요.' }
+    } else {
+      rc = findRecipient(server, toName)
+    }
     if (!rc) return { ok: false, why: '받는 사람 "' + Mail.trimStr(Mail.oneLine(toName)) + '" 을(를) 찾지 못했습니다.' }
     if (String(rc.uuid) === uuidOf(p)) return { ok: false, why: '자기 자신에게는 보낼 수 없습니다.' }
+
+    // 멱등: 같은 요청이 이미 발송됐으면 다시 보내지 않는다
+    var idemKey = reqId ? ('send:' + uuidOf(p) + ':' + String(reqId).substring(0, 64)) : ''
+    var sendHash = Mail.hashStr(rc.uuid + '|' + t + '|' + b + '|' + amt + '|' + String(slots))
+    if (idemKey) {
+      var prevSend = idemGet(server, idemKey)
+      if (prevSend && prevSend.stage === 'done' && (!prevSend.hash || prevSend.hash === sendHash)) {
+        return { ok: true, duplicate: true, toName: rc.name, why: '이미 보낸 우편입니다.' }
+      }
+      // 같은 reqId 로 내용을 바꿔 보내는 경우는 새 발송으로 취급한다
+    } else {
+      var fp = Mail.hashStr(uuidOf(p) + '|' + rc.uuid + '|' + t + '|' + b + '|' + amt + '|' + String(slots))
+      var recent = recentSendByUuid[uuidOf(p)]
+      if (recent && recent.fp === fp && (nowMs() - recent.at) < 3000) {
+        return { ok: true, duplicate: true, toName: rc.name, why: '이미 보낸 우편입니다.' }
+      }
+    }
+
+    var spamWhy = spamCheck(server, p)
+    if (spamWhy) return { ok: false, why: spamWhy }
 
     var box = loadBox(server)
     if (mailsFor(box, rc.uuid).length >= CFG.MAX_BOX) {
@@ -1107,8 +2115,8 @@
       var st = stackAt(invOf(p), picks[i])
       if (!st) return { ok: false, why: '첨부 ' + (i + 1) + '번째 칸에 아이템이 없습니다. 다시 골라 주세요.' }
       var rec = Mail.itemRec(st)
-      if (!rec) return { ok: false, why: '첨부할 수 없는 아이템입니다.' }
-      recs.push(rec)
+      if (!rec || !validateRec(rec)) return { ok: false, why: '첨부할 수 없는 아이템입니다.' }
+      recs.push(normalizeRec(rec, i))
     }
     if (recs.length === 0 && amt <= 0 && !b) {
       return { ok: false, why: '내용이나 첨부를 하나는 넣어 주세요.' }
@@ -1120,172 +2128,339 @@
       if (bal < amt) return { ok: false, why: '잔액이 부족합니다. (보유 ' + Mail.fmtMoney(bal) + '원)' }
     }
 
-    // ── ① 보내는 중 표시를 먼저 남긴다 (여기서 서버가 꺼져도 아이템·돈은 돌아온다) ──
-    var hid = newHoldId()
-    holdWrite(server, hid, uuidOf(p), playerName(p), recs, amt)
+    // ── ① 저널을 먼저 기록한다 (여기서 꺼져도 확인된 만큼만 돌아온다) ──
+    var mailId = allocateMailId(server, box)
+    var hold = {
+      hid: newHoldId(), uuid: uuidOf(p), name: playerName(p), stage: 'prepared',
+      taken: 0, money: amt, moneyTaken: false, mailId: mailId, created: nowMs(), items: recs
+    }
+    if (!holdWrite(server, hold)) {
+      return { ok: false, why: '우편함 기록에 실패했습니다. 아이템·금액은 그대로입니다.' }
+    }
 
-    // ── ② 가방에서 꺼낸다 ─────────────────────────────────────
+    // ── ② 가방에서 꺼낸다 (칸마다 저널에 확인 표시) ─────────────
+    hold.stage = 'taking'
+    holdUpdate(server, hold)
     var taken = []
     var failWhy = ''
     for (i = 0; i < picks.length; i++) {
       var rec2 = takeSlot(p, picks[i])
       if (!rec2) { failWhy = '가방에서 아이템을 꺼내지 못했습니다. 잠시 뒤 다시 시도해 주세요.'; break }
-      taken.push(rec2)
+      taken.push(normalizeRec(rec2, taken.length))
+      hold.taken = taken.length
+      hold.items = recs
+      if (!holdUpdate(server, hold)) { failWhy = '우편함 기록에 실패했습니다.'; break }
     }
     if (failWhy) {
-      returnItems(p, taken)
-      holdClear(server, hid)
+      rollbackHold(server, p, hold, taken)
       return { ok: false, why: failWhy }
     }
+    hold.stage = 'itemsTaken'
+    holdUpdate(server, hold)
 
-    // ── ③ 돈 (저널) ─────────────────────────────────────────
-    if (amt > 0 && !deductMoney(p, amt)) {
-      returnItems(p, taken)
-      holdClear(server, hid)
-      return { ok: false, why: '송금 처리에 실패했습니다. 아이템·금액은 그대로입니다.' }
+    // ── ③ 돈 차감 (잔액 검증 포함) ─────────────────────────────
+    if (amt > 0) {
+      if (!deductMoney(p, amt)) {
+        rollbackHold(server, p, hold, taken)
+        return { ok: false, why: '송금 처리에 실패했습니다. 아이템·금액은 그대로입니다.' }
+      }
+      hold.moneyTaken = true
+      hold.stage = 'moneyTaken'
+      if (!holdUpdate(server, hold)) {
+        rollbackHold(server, p, hold, taken)
+        return { ok: false, why: '우편함 기록에 실패했습니다. 아이템·금액은 돌려드립니다.' }
+      }
     }
 
-    // ── ④ 편지 넣기 ─────────────────────────────────────────
-    var id = nextMailId(box)
+    // ── ④ 편지 넣기 ─────────────────────────────────────────────
     var m = newMailRec()
-    m.id = id
-    m.hid = hid
+    m.id = mailId
+    m.hid = hold.hid
     m.toUuid = String(rc.uuid)
     m.toName = String(rc.name)
     m.fromUuid = uuidOf(p)
     m.fromName = playerName(p)
     m.sentAt = nowMs()
-    m.read = false
-    m.claimed = false
     m.title = t
     m.body = b
     m.money = amt
-    for (i = 0; i < taken.length; i++) {
-      var it = taken[i]
-      it.idx = i
-      m.items.push(it)
-    }
+    m.expiresAt = m.sentAt + CFG.EXPIRE_DAYS * 86400000
+    for (i = 0; i < taken.length; i++) m.items.push(taken[i])
     box.mails.push(m)
     box.byId[m.id] = m
     if (!saveBox(server, box)) {
-      // 저장 실패 — 편지를 되돌리고 아이템·돈을 돌려준다
-      var idx = box.mails.length - 1
-      if (idx >= 0 && box.mails[idx] === m) box.mails.splice(idx, 1)
-      delete box.byId[m.id]
-      returnItems(p, taken)
-      if (amt > 0) depositMoney(p, amt)
-      holdClear(server, hid)
-      return { ok: false, why: '우편함 저장에 실패했습니다. 아이템·금액은 그대로입니다.' }
+      rollbackHold(server, p, hold, taken)
+      return { ok: false, why: '우편함 저장에 실패했습니다. 아이템·금액은 돌려드립니다.' }
     }
 
-    // ── ⑤ 완료 ──────────────────────────────────────────────
-    holdClear(server, hid)
-
-    var target = playerByUuid(server, rc.uuid)
-    if (target) {
-      var notice = clickLine([
-        { text: '[우편함] ', color: 'GOLD' },
-        { text: playerName(p) + ' 님에게서 편지가 도착했습니다. ', color: 'WHITE' },
-        { text: '(/우편함)', color: 'YELLOW', cmd: '/우편함' }
-      ])
-      if (notice) {
-        try { target.tell(notice) } catch (eN) {}
-      }
-      try { target.sendData(CH.NEWS, { from: Mail.esc(playerName(p)) }) } catch (eNS) {}
-    }
-    console.info('[우편함] 발송 ' + playerName(p) + ' → ' + rc.name + ' (' + id + ', ' + taken.length + '칸, ' + Mail.fmtMoney(amt) + '원)')
-    return { ok: true, id: id, toName: rc.name, online: rc.online, items: taken.length, money: amt }
-  }
-
-  // 다른 스크립트에서 부르는 발송 (가방 대신 스택 목록을 넘긴다)
-  function sendStacks(server, toUuid, toName, title, body, stacks, money, hidIn, fromLabel) {
-    var t = Mail.trimStr(Mail.oneLine(title))
-    if (!t) t = '알림'
-    var b = String(body === undefined || body === null ? '' : body)
-    if (b.length > CFG.MAX_BODY) b = b.substring(0, CFG.MAX_BODY)
-    var amt = Math.max(0, Math.min(CFG.MAX_MONEY, Math.floor(Mail.numOf(money, 0))))
-    var box = loadBox(server)
-    if (String(toUuid) && mailsFor(box, toUuid).length >= CFG.MAX_BOX) return { ok: false, why: '우편함이 가득 찼습니다.' }
-    var id = nextMailId(box)
-    var m = newMailRec()
-    m.id = id
-    m.hid = String(hidIn || '')
-    m.toUuid = String(toUuid || '')
-    m.toName = String(toName || '')
-    m.fromUuid = 'system'
-    m.fromName = String(fromLabel || '서버')
-    m.sentAt = nowMs()
-    m.read = false
-    m.claimed = false
-    m.title = t
-    m.body = b
-    m.money = amt
-    var i
-    var n = 0
-    if (stacks) {
-      for (i = 0; i < stacks.length && n < CFG.MAX_ATTACH; i++) {
-        var rec = Mail.itemRec(stacks[i])
-        if (!rec) continue
-        rec.idx = n
-        m.items.push(rec)
-        n++
-      }
-    }
-    box.mails.push(m)
-    box.byId[m.id] = m
-    if (!saveBox(server, box)) return { ok: false, why: '저장 실패' }
-    var p2 = playerByUuid(server, toUuid)
-    if (p2) {
-      try { p2.sendData(CH.NEWS, { from: Mail.esc(m.fromName) }) } catch (e) {}
-      var line = clickLine([
-        { text: '[우편함] ', color: 'GOLD' },
-        { text: '새 우편이 도착했습니다. ', color: 'WHITE' },
-        { text: '(/우편함)', color: 'YELLOW', cmd: '/우편함' }
-      ])
-      if (line) { try { p2.tell(line) } catch (e2) {} }
-    }
-    return { ok: true, id: id, items: n }
-  }
-
-  // 시스템 우편 (OP 전체발송·전체지급·다른 스크립트 보상)
-  function sendSystem(server, toUuid, toName, title, body, stacks, money) {
-    return sendStacks(server, toUuid, toName, title, body, stacks, money, '', '서버')
+    // ── ⑤ 완료 ──────────────────────────────────────────────────
+    hold.stage = 'mailed'
+    holdUpdate(server, hold)
+    holdClear(server, hold.hid)
+    spamRecord(server, p)
+    if (idemKey) idemPut(server, idemKey, 'done', sendHash, [Mail.packRec(['R', mailId])], nowMs())
+    else recentSendByUuid[uuidOf(p)] = { fp: Mail.hashStr(uuidOf(p) + '|' + rc.uuid + '|' + t + '|' + b + '|' + amt + '|' + String(slots)), at: nowMs() }
+    notifyNewMail(server, rc.uuid, playerName(p), playerName(p) + ' 님에게서 편지가 도착했습니다.')
+    console.info('[우편함] 발송 ' + playerName(p) + ' → ' + rc.name + ' (' + mailId + ', ' + taken.length + '칸, ' + Mail.fmtMoney(amt) + '원)')
+    return { ok: true, id: mailId, toName: rc.name, online: rc.online, items: taken.length, money: amt }
   }
 
   // ══════════════════════════════════════════════════════════════
-  // 9-b. (OP 전용) 관리 전체 선물 발송
-  //   · 서버 전체(온라인 + 과거 접속한 오프라인)에게 한 번에 우편을 넣는다.
+  // 9-a. 시스템 발송 API (경매 정산·낙찰·유찰 반환·상회 입찰 환불 등)
+  //   global.Mail.srv.sendSystemMail(server, {
+  //     toUuid,            // 받는 사람 UUID (오프라인 가능, 필수)
+  //     toName,            // 표시 이름 (없으면 명부에서 찾음)
+  //     fromLabel,         // 보낸 사람 표시 (기본 '서버', 예: '경매장')
+  //     title, body,
+  //     items: [ItemStack | {id,count,comps,name,grade,enh}],  // 최대 4칸
+  //     money,             // 동봉 금액 (계좌 차감 없음, 수령 시 입금)
+  //     idemKey,           // 멱등 키 — 같은 키 재호출은 중복 발송 없이 이전 결과 반환
+  //     expireDays         // 0/없음 = 만료 없음 (정산금은 기본 만료 없음)
+  //   }) → { ok, id, duplicate, code, why, items, money }
+  //   스팸 쿨다운/일일 한도 예외. 일반 우편함 상한(60)도 넘을 수 있고
+  //   절대 상한(300)에서만 code:'box_full' 로 실패한다(호출자가 재시도).
+  //   잘못된 아이템/금액은 조용히 버리지 않고 ok:false 로 돌려준다.
+  // ══════════════════════════════════════════════════════════════
+  function sendSystemMail(server, opts) {
+    var o = opts || {}
+    if (!server) return { ok: false, code: 'no_server', why: '서버를 찾지 못했습니다.' }
+    var toUuid = String(o.toUuid || '')
+    if (!isUuidLike(toUuid)) return { ok: false, code: 'bad_recipient', why: '받는 사람 UUID가 올바르지 않습니다.' }
+    var amtRaw = o.money === undefined || o.money === null ? 0 : Number(o.money)
+    if (!isFinite(amtRaw) || amtRaw < 0 || amtRaw > CFG.MAX_MONEY || amtRaw !== Math.floor(amtRaw)) {
+      return { ok: false, code: 'bad_money', why: '금액이 올바르지 않습니다.' }
+    }
+    var amt = Math.floor(amtRaw)
+    var rawItems = o.items || o.stacks || []
+    if (rawItems.length > CFG.MAX_ATTACH) {
+      return { ok: false, code: 'too_many_items', why: '첨부는 ' + CFG.MAX_ATTACH + '칸까지입니다. 나눠서 보내 주세요.' }
+    }
+    var recs = []
+    var i
+    for (i = 0; i < rawItems.length; i++) {
+      var rec = recFromAny(rawItems[i], i)
+      if (!rec || !validateRec(rec)) {
+        return { ok: false, code: 'bad_item', why: '첨부 ' + (i + 1) + '번째 아이템을 만들 수 없습니다.' }
+      }
+      recs.push(rec)
+    }
+    var title = Mail.trimStr(Mail.oneLine(o.title || '알림'))
+    if (!title) title = '알림'
+    var truncated = false
+    if (title.length > CFG.MAX_TITLE) { title = title.substring(0, CFG.MAX_TITLE); truncated = true }
+    var body = String(o.body === undefined || o.body === null ? '' : o.body)
+    if (body.length > CFG.MAX_BODY) { body = body.substring(0, CFG.MAX_BODY); truncated = true }
+    var label = Mail.trimStr(Mail.oneLine(o.fromLabel || '서버')) || '서버'
+    if (label.length > CFG.NAME_MAX) label = label.substring(0, CFG.NAME_MAX)
+    var toName = String(o.toName || '')
+    if (!toName) {
+      var found = findRecipientByUuid(server, toUuid)
+      toName = found ? found.name : ''
+    }
+    var expireDays = Math.floor(Mail.numOf(o.expireDays, 0))
+
+    var box = loadBox(server)
+    var idemKey = o.idemKey ? ('sys:' + String(o.idemKey).substring(0, 128)) : ''
+    var payloadHash = Mail.hashStr(toUuid + '|' + label + '|' + title + '|' + body + '|' + amt + '|' +
+      recs.map(function (r) { return r.id + 'x' + r.count + r.comps }).join(','))
+    var plannedId = ''
+    if (idemKey) {
+      var prev = idemGet(server, idemKey)
+      if (prev) {
+        if (prev.hash && prev.hash !== payloadHash) {
+          return { ok: false, code: 'idem_conflict', why: '같은 멱등 키로 다른 우편을 보내려 했습니다.' }
+        }
+        var pf = prev.lines.length ? Mail.unpackRec(prev.lines[0]) : []
+        plannedId = String(pf[1] || '')
+        if (plannedId && box.byId[plannedId]) {
+          if (prev.stage !== 'done') idemPut(server, idemKey, 'done', payloadHash, prev.lines, prev.created)
+          return { ok: true, duplicate: true, id: plannedId, items: recs.length, money: amt, why: '이미 보낸 우편입니다.' }
+        }
+        if (prev.stage === 'done' && plannedId) {
+          // 편지가 삭제/만료된 뒤의 재호출 — 다시 보내지 않는다
+          return { ok: true, duplicate: true, id: plannedId, items: recs.length, money: amt, why: '이미 보낸 우편입니다.' }
+        }
+        // pending 인데 편지가 없다 — 계획된 id 로 마저 보낸다
+      }
+    }
+    if (mailsFor(box, toUuid).length >= CFG.MAX_BOX_HARD) {
+      return { ok: false, code: 'box_full', why: '받는 사람 우편함이 가득 찼습니다.' }
+    }
+    var mailId = plannedId || allocateMailId(server, box)
+    var numId = Math.floor(Mail.numOf(String(mailId).substring(1), 0))
+    if (numId > box.seq) box.seq = numId
+    if (idemKey && !plannedId) {
+      if (!idemPut(server, idemKey, 'pending', payloadHash, [Mail.packRec(['P', mailId, toUuid])], nowMs())) {
+        return { ok: false, code: 'storage', why: '멱등 기록에 실패했습니다. 다시 시도해 주세요.' }
+      }
+    }
+    var m = newMailRec()
+    m.id = mailId
+    m.toUuid = toUuid
+    m.toName = toName
+    m.fromUuid = String(o.fromUuid || 'system')
+    m.fromName = label
+    m.sentAt = nowMs()
+    m.title = title
+    m.body = body
+    m.money = amt
+    m.idem = idemKey
+    m.flags = FLAG_SYSTEM | (o.returnMail ? FLAG_RETURN : 0)
+    m.expiresAt = expireDays > 0 ? (m.sentAt + expireDays * 86400000) : 0
+    for (i = 0; i < recs.length; i++) m.items.push(recs[i])
+    box.mails.push(m)
+    box.byId[m.id] = m
+    if (!saveBox(server, box)) {
+      return { ok: false, code: 'storage', why: '우편함 저장에 실패했습니다. 다시 시도해 주세요.' }
+    }
+    if (idemKey) idemPut(server, idemKey, 'done', payloadHash, [Mail.packRec(['P', mailId, toUuid])], nowMs())
+    notifyNewMail(server, toUuid, label, '새 우편이 도착했습니다.')
+    return { ok: true, id: mailId, items: recs.length, money: amt, truncated: truncated }
+  }
+
+  // 다른 스크립트에서 부르는 발송 (예전 시그니처 유지)
+  function sendStacks(server, toUuid, toName, title, body, stacks, money, hidIn, fromLabel) {
+    return sendSystemMail(server, {
+      toUuid: toUuid, toName: toName, title: title, body: body,
+      items: stacks || [], money: money, fromLabel: fromLabel || '서버',
+      idemKey: hidIn ? ('legacy:' + String(hidIn)) : ''
+    })
+  }
+
+  function sendSystem(server, toUuid, toName, title, body, stacks, money, idemKey) {
+    return sendSystemMail(server, {
+      toUuid: toUuid, toName: toName, title: title, body: body,
+      items: stacks || [], money: money, fromLabel: '서버', idemKey: idemKey || ''
+    })
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  // 9-b. (OP 전용) 관리 선물 발송
   //   · 첨부 아이템은 관리자 가방에서 "복제"해서 나눠 준다 — 가방 차감 없음.
-  //   · 동봉 금액은 계좌에서 빼지 않고 서버가 지급한다 — 계좌 차감 없음.
+  //     복제할 때 고유 식별자(uuid/unique/serial 류)는 지운다(가능 범위).
+  //   · 동봉 금액은 계좌에서 빼지 않고 서버가 지급한다 — 상한 있음.
+  //   · 확인 단계: 처음 누르면 요약을 돌려주고, 같은 내용으로 한 번 더
+  //     눌러야(확인 토큰) 실제로 보낸다. 멱등 키로 중복 발송을 막는다.
   //   · 권한은 서버에서 다시 확인한다(클라이언트 값을 믿지 않는다).
   // ══════════════════════════════════════════════════════════════
   function cloneRec(rec, idx) {
-    return {
-      idx: idx,
-      id: String(rec.id),
-      count: Math.max(1, Math.floor(Mail.numOf(rec.count, 1))),
-      comps: String(rec.comps === undefined || rec.comps === null ? '' : rec.comps),
-      name: String(rec.name || rec.id),
-      grade: String(rec.grade === undefined || rec.grade === null ? '' : rec.grade),
-      enh: Math.floor(Mail.numOf(rec.enh, 0)),
-      key: String(rec.id) + '\u0001' + Mail.compsKey(rec.comps)
-    }
+    var c = normalizeRec(rec, idx)
+    c.comps = Mail.scrubUniqueComps(c.comps)
+    c.key = c.id + '\u0001' + Mail.compsKey(c.comps)
+    return c
   }
 
-  function adminSend(server, p, fromLabel, title, body, slots, money, whoRaw) {
+  var adminConfirmByUuid = {}
+
+  function adminSpamCheck(server, p) {
+    var rec = spamGet(server, uuidOf(p))
+    var now = nowMs()
+    if (rec.adminLast && (now - rec.adminLast) < CFG.ADMIN_COOLDOWN_MS) {
+      return '관리 발송 쿨다운 중입니다. ' + Math.ceil((CFG.ADMIN_COOLDOWN_MS - (now - rec.adminLast)) / 1000) + '초 뒤에 다시 시도해 주세요.'
+    }
+    if (rec.adminDay === dayKeyKst(now) && rec.adminCount >= CFG.ADMIN_DAILY_MAX) {
+      return '오늘 관리 발송 한도(' + CFG.ADMIN_DAILY_MAX + '회)를 다 썼습니다.'
+    }
+    return ''
+  }
+
+  function adminSpamRecord(server, p) {
+    var rec = spamGet(server, uuidOf(p))
+    var now = nowMs()
+    var today = dayKeyKst(now)
+    if (rec.adminDay !== today) { rec.adminDay = today; rec.adminCount = 0 }
+    rec.adminCount++
+    rec.adminLast = now
+    spamPut(server, uuidOf(p), rec)
+  }
+
+  function adminSend(server, p, fromLabel, title, body, slots, money, whoRaw, opts) {
+    var o = opts || {}
     if (!server || !p) return { ok: false, why: '보낼 수 없습니다.' }
     if (!sourceIsOp(p) || !isOp(p)) return { ok: false, why: '관리자(OP) 전용입니다.' }
     var t = Mail.trimStr(Mail.oneLine(title))
     if (!t) return { ok: false, why: '제목을 적어 주세요.' }
     if (t.length > CFG.MAX_TITLE) return { ok: false, why: '제목은 ' + CFG.MAX_TITLE + '자까지입니다.' }
     var b = String(body === undefined || body === null ? '' : body)
-    if (b.length > CFG.MAX_BODY) b = b.substring(0, CFG.MAX_BODY)
-    var amt = Math.max(0, Math.min(CFG.MAX_MONEY, Math.floor(Mail.numOf(money, 0))))
-    var label = Mail.trimStr(Mail.oneLine(fromLabel))
-    if (!label) label = '서버'
+    if (b.length > CFG.MAX_BODY) return { ok: false, why: '내용은 ' + CFG.MAX_BODY + '자까지입니다.' }
+    var amtRaw = Number(money)
+    if (!isFinite(amtRaw) || amtRaw < 0 || amtRaw !== Math.floor(amtRaw)) {
+      return { ok: false, why: '동봉 금액이 올바르지 않습니다.' }
+    }
+    var amt = Math.floor(amtRaw)
+    if (amt > CFG.ADMIN_MAX_MONEY_EACH) {
+      return { ok: false, why: '관리 발송 동봉 금액은 1인당 ' + Mail.fmtMoney(CFG.ADMIN_MAX_MONEY_EACH) + '원까지입니다.' }
+    }
+    var label = Mail.trimStr(Mail.oneLine(fromLabel)) || '서버'
     if (label.length > CFG.NAME_MAX) label = label.substring(0, CFG.NAME_MAX)
 
-    // 가방에서 고른 칸의 아이템을 "읽기만" 한다 (꺼내지 않는다 → 차감 없음)
+    // 중단된 관리 발송 재시도 — 저장된 계획(내용·아이템·대상)으로 마저 보낸다.
+    // (그 사이 관리자 가방이 바뀌어도 원래 계획대로 완성된다)
+    var resumed = false
+    var resumeIdemKey = o.idemKey ? ('admin:' + uuidOf(p) + ':' + String(o.idemKey).substring(0, 64)) : ''
+    if (resumeIdemKey) {
+      var prev0 = idemGet(server, resumeIdemKey)
+      if (prev0 && prev0.stage === 'pending') {
+        var hLine = null
+        var iLines = []
+        var pLines = []
+        var sSkipped = 0
+        for (var ri = 0; ri < prev0.lines.length; ri++) {
+          var rf = Mail.unpackRec(prev0.lines[ri])
+          if (String(rf[0]) === 'H') hLine = rf
+          else if (String(rf[0]) === 'I') iLines.push(rf)
+          else if (String(rf[0]) === 'P') pLines.push({ uuid: String(rf[1]), name: String(rf[2]), online: String(rf[3]) === '1', mailId: String(rf[4]) })
+          else if (String(rf[0]) === 'S') sSkipped = Math.floor(Mail.numOf(rf[1], 0))
+        }
+        if (hLine && pLines.length > 0) {
+          label = String(hLine[1]); t = String(hLine[2]); b = String(hLine[3])
+          amt = Math.floor(Mail.numOf(hLine[4], 0))
+          var resumeRecs = []
+          for (var rj = 0; rj < iLines.length; rj++) {
+            resumeRecs.push(normalizeRec({
+              id: String(iLines[rj][1]), count: Math.floor(Mail.numOf(iLines[rj][2], 1)),
+              comps: String(iLines[rj][3]), name: String(iLines[rj][4]),
+              grade: String(iLines[rj][5]), enh: Math.floor(Mail.numOf(iLines[rj][6], 0))
+            }, rj))
+          }
+          resumed = {
+            recs: resumeRecs, plan: pLines, skipped: sSkipped,
+            all: String(hLine[5]) === '1', hash: prev0.hash, created: prev0.created
+          }
+        }
+      }
+    }
+    if (resumed) {
+      var rbox = loadBox(server)
+      var rSent = []
+      var rstamp = nowMs()
+      for (var rk = 0; rk < resumed.plan.length; rk++) {
+        var rtg = resumed.plan[rk]
+        if (rbox.byId[rtg.mailId]) { rSent.push(rtg); continue }
+        var rm = newMailRec()
+        rm.id = rtg.mailId; rm.toUuid = rtg.uuid; rm.toName = rtg.name
+        rm.fromUuid = 'admin'; rm.fromName = label; rm.sentAt = rstamp
+        rm.title = t; rm.body = b; rm.money = amt; rm.flags = FLAG_ADMIN
+        rm.expiresAt = rstamp + CFG.EXPIRE_DAYS * 86400000
+        for (var rmI = 0; rmI < resumed.recs.length; rmI++) rm.items.push(cloneRec(resumed.recs[rmI], rmI))
+        rbox.mails.push(rm); rbox.byId[rm.id] = rm
+        var rnum = Math.floor(Mail.numOf(String(rm.id).substring(1), 0))
+        if (rnum > rbox.seq) rbox.seq = rnum
+        rSent.push(rtg)
+      }
+      if (!saveBox(server, rbox)) {
+        return { ok: false, why: '우편함 저장에 실패했습니다. 다시 누르면 계획대로 마저 보냅니다.' }
+      }
+      var rPrev = idemGet(server, resumeIdemKey)
+      idemPut(server, resumeIdemKey, 'done', resumed.hash, rPrev ? rPrev.lines : [], resumed.created)
+      adminSpamRecord(server, p)
+      for (var rn = 0; rn < rSent.length; rn++) notifyNewMail(server, rSent[rn].uuid, label, label + ' 선물 우편이 도착했습니다.')
+      return {
+        ok: true, sent: rSent.length, skipped: resumed.skipped,
+        why: (resumed.all ? '전체 발송 완료' : '선택 발송 완료') + ' — ' + rSent.length + '명에게 보냈습니다.'
+      }
+    }
+
     var picks = cleanSlots(slots)
     var recs = []
     var i
@@ -1294,84 +2469,164 @@
       var st = stackAt(invOf(p), picks[i])
       if (!st) return { ok: false, why: '선물 ' + (i + 1) + '번째 칸에 아이템이 없습니다. 다시 골라 주세요.' }
       var rec = Mail.itemRec(st)
-      if (!rec) return { ok: false, why: '선물로 넣을 수 없는 아이템입니다.' }
-      recs.push(rec)
+      if (!rec || !validateRec(rec)) return { ok: false, why: '선물로 넣을 수 없는 아이템입니다.' }
+      recs.push(cloneRec(rec, i))
     }
 
     var targets = allTargets(server)
     if (targets.length === 0) return { ok: false, why: '보낼 대상이 없습니다.' }
-    // 고른 사람만 보내기 — 클라이언트가 보낸 UUID 는 서버 명단과 대조해서 유효한 대상만 남긴다
     var pick = Mail.parsePicks(whoRaw)
     var chosen = null
     if (pick.all) {
       chosen = targets
     } else {
       if (pick.ids.length === 0) return { ok: false, why: '받는 사람을 한 명 이상 골라 주세요.' }
-      var byUuid = {}
-      for (i = 0; i < targets.length; i++) byUuid[String(targets[i].uuid)] = targets[i]
+      if (pick.ids.length > CFG.ADMIN_MAX_TARGETS) return { ok: false, why: '한 번에 ' + CFG.ADMIN_MAX_TARGETS + '명까지 보낼 수 있습니다.' }
       chosen = []
+      var seenRef = {}
       for (i = 0; i < pick.ids.length; i++) {
-        var one = byUuid[String(pick.ids[i])]
+        var ref = String(pick.ids[i])
+        if (seenRef[ref]) continue
+        seenRef[ref] = 1
+        var one = resolveRef(server, ref)
         if (one) chosen.push(one)
       }
       if (chosen.length === 0) {
         return { ok: false, why: '고른 받는 사람을 명단에서 찾지 못했습니다. 명단을 새로 받은 뒤 다시 골라 주세요.' }
       }
     }
+    if (chosen.length > CFG.ADMIN_MAX_TARGETS) {
+      return { ok: false, why: '한 번에 ' + CFG.ADMIN_MAX_TARGETS + '명까지 보낼 수 있습니다. (현재 대상 ' + chosen.length + '명)' }
+    }
+    if (amt * chosen.length > CFG.ADMIN_MAX_MONEY_TOTAL) {
+      return { ok: false, why: '관리 발송 총 동봉 금액은 ' + Mail.fmtMoney(CFG.ADMIN_MAX_MONEY_TOTAL) + '원까지입니다.' }
+    }
+
+    var payloadHash = Mail.hashStr(label + '|' + t + '|' + b + '|' + amt + '|' +
+      recs.map(function (r) { return r.id + 'x' + r.count + r.comps }).join(',') + '|' +
+      (pick.all ? '*' : chosen.map(function (c) { return c.uuid }).sort().join(',')))
+    var idemKey = 'admin:' + uuidOf(p) + ':' +
+      (o.idemKey ? String(o.idemKey).substring(0, 64) : ('auto:' + payloadHash + ':' + Math.floor(nowMs() / 10000)))
     var box = loadBox(server)
-    var sentList = []
-    var skipped = 0
+    var prev = idemGet(server, idemKey)
+    var plan = null
+    var plannedSkipped = 0
+    if (prev) {
+      if (prev.hash && prev.hash !== payloadHash) {
+        return { ok: false, why: '같은 멱등 키로 다른 발송을 하려 했습니다. 화면을 다시 열어 주세요.' }
+      }
+      plan = []
+      for (i = 0; i < prev.lines.length; i++) {
+        var pf = Mail.unpackRec(prev.lines[i])
+        if (String(pf[0]) === 'P') plan.push({ uuid: String(pf[1]), name: String(pf[2]), online: String(pf[3]) === '1', mailId: String(pf[4]) })
+        if (String(pf[0]) === 'S') plannedSkipped = Math.floor(Mail.numOf(pf[1], 0))
+      }
+      var allExist = plan.length > 0
+      for (i = 0; i < plan.length; i++) if (!box.byId[plan[i].mailId]) allExist = false
+      if (prev.stage === 'done' || allExist) {
+        if (prev.stage !== 'done') idemPut(server, idemKey, 'done', payloadHash, prev.lines, prev.created)
+        return {
+          ok: true, duplicate: true, sent: plan.length, skipped: plannedSkipped,
+          why: '이미 발송한 관리 우편입니다. (' + plan.length + '명)'
+        }
+      }
+      // pending 인데 일부만 들어갔다 — 계획대로 마저 보낸다(확인 단계 생략)
+    }
+
+    if (!plan) {
+      // 확인 단계 — 같은 내용으로 한 번 더 눌러야 보낸다
+      var spamWhy = adminSpamCheck(server, p)
+      if (spamWhy) return { ok: false, why: spamWhy }
+      var pendingConfirm = adminConfirmByUuid[uuidOf(p)]
+      var confirmOk = pendingConfirm && o.confirm && String(o.confirm) === pendingConfirm.token &&
+        pendingConfirm.hash === payloadHash && nowMs() < pendingConfirm.exp
+      if (!confirmOk) {
+        var token = 'c' + Mail.hashStr(payloadHash + '|' + nowMs() + '|' + Math.random()).substring(0, 12)
+        adminConfirmByUuid[uuidOf(p)] = { token: token, hash: payloadHash, exp: nowMs() + 60000 }
+        return {
+          ok: false, needConfirm: true, confirmToken: token,
+          why: '확인: ' + chosen.length + '명에게 "' + t + '"' +
+            (recs.length ? (' · 아이템 ' + recs.length + '칸') : '') +
+            (amt > 0 ? (' · 1인당 ' + Mail.fmtMoney(amt) + '원 (총 ' + Mail.fmtMoney(amt * chosen.length) + '원)') : '') +
+            ' — 한 번 더 누르면 발송됩니다.'
+        }
+      }
+      delete adminConfirmByUuid[uuidOf(p)]
+      // 계획 확정: 우편함이 가득한 사람은 건너뛰고, 나머지는 mailId 를 미리 정한다
+      plan = []
+      plannedSkipped = 0
+      for (i = 0; i < chosen.length; i++) {
+        if (mailsFor(box, chosen[i].uuid).length >= CFG.MAX_BOX) { plannedSkipped++; continue }
+        plan.push({
+          uuid: String(chosen[i].uuid), name: String(chosen[i].name),
+          online: Boolean(chosen[i].online), mailId: allocateMailId(server, box)
+        })
+      }
+      if (plan.length === 0) {
+        return { ok: false, why: (pick.all ? '모든 플레이어' : '고른 사람들의') + ' 우편함이 가득 차 보내지 못했습니다.' }
+      }
+      var planLines = [
+        Mail.packRec(['S', plannedSkipped]),
+        Mail.packRec(['H', label, t, b, amt, pick.all ? 1 : 0])
+      ]
+      for (i = 0; i < recs.length; i++) {
+        planLines.push(Mail.packRec(['I', recs[i].id, recs[i].count, recs[i].comps, recs[i].name, recs[i].grade, recs[i].enh]))
+      }
+      for (i = 0; i < plan.length; i++) {
+        planLines.push(Mail.packRec(['P', plan[i].uuid, plan[i].name, plan[i].online ? 1 : 0, plan[i].mailId]))
+      }
+      if (!idemPut(server, idemKey, 'pending', payloadHash, planLines, nowMs())) {
+        return { ok: false, why: '우편함 기록에 실패했습니다. 잠시 뒤 다시 시도해 주세요.' }
+      }
+    }
+
     var stamp = nowMs()
-    for (i = 0; i < chosen.length; i++) {
-      var tg = chosen[i]
-      if (!tg.uuid) continue
-      if (mailsFor(box, tg.uuid).length >= CFG.MAX_BOX) { skipped++; continue }
-      var id = nextMailId(box)
+    var sentList = []
+    for (i = 0; i < plan.length; i++) {
+      var tg = plan[i]
+      if (box.byId[tg.mailId]) { sentList.push(tg); continue }
       var m = newMailRec()
-      m.id = id
-      m.hid = ''
+      m.id = tg.mailId
       m.toUuid = String(tg.uuid)
       m.toName = String(tg.name)
       m.fromUuid = 'admin'
       m.fromName = label
       m.sentAt = stamp
-      m.read = false
-      m.claimed = false
       m.title = t
       m.body = b
       m.money = amt
-      for (k = 0; k < recs.length && k < CFG.MAX_ATTACH; k++) {
-        m.items.push(cloneRec(recs[k], k))
-      }
+      m.flags = FLAG_ADMIN
+      m.expiresAt = stamp + CFG.EXPIRE_DAYS * 86400000
+      for (k = 0; k < recs.length; k++) m.items.push(cloneRec(recs[k], k))
       box.mails.push(m)
       box.byId[m.id] = m
-      sentList.push({ uuid: tg.uuid, name: tg.name, online: tg.online })
+      var numId = Math.floor(Mail.numOf(String(m.id).substring(1), 0))
+      if (numId > box.seq) box.seq = numId
+      sentList.push(tg)
     }
-    if (sentList.length === 0) {
-      return { ok: false, why: (pick.all ? '모든 플레이어' : '고른 사람들의') + ' 우편함이 가득 차 보내지 못했습니다.' }
-    }
-    // 가방·계좌에서 아무것도 빠지지 않았으므로 저장이 실패하면 이번 편지는 통째로 버린다
     if (!saveBox(server, box)) {
-      return { ok: false, why: '우편함 저장에 실패했습니다. 잠시 뒤 다시 시도해 주세요.' }
+      return { ok: false, why: '우편함 저장에 실패했습니다. 다시 누르면 계획대로 마저 보냅니다.' }
     }
-
-    // 접속 중인 유저에게 즉시 알림 (소리 + 채팅 + 클릭 명령)
+    var doneLines = [
+      Mail.packRec(['S', plannedSkipped]),
+      Mail.packRec(['H', label, t, b, amt, pick.all ? 1 : 0])
+    ]
+    for (i = 0; i < recs.length; i++) {
+      doneLines.push(Mail.packRec(['I', recs[i].id, recs[i].count, recs[i].comps, recs[i].name, recs[i].grade, recs[i].enh]))
+    }
+    for (i = 0; i < plan.length; i++) {
+      doneLines.push(Mail.packRec(['P', plan[i].uuid, plan[i].name, plan[i].online ? 1 : 0, plan[i].mailId]))
+    }
+    idemPut(server, idemKey, 'done', payloadHash, doneLines, prev ? prev.created : nowMs())
+    adminSpamRecord(server, p)
     for (i = 0; i < sentList.length; i++) {
-      var target = playerByUuid(server, sentList[i].uuid)
-      if (!target) continue
-      try { target.sendData(CH.NEWS, { from: Mail.esc(label) }) } catch (eN) {}
-      var line = clickLine([
-        { text: '[우편함] ', color: 'GOLD' },
-        { text: label + ' 선물 우편이 도착했습니다. ', color: 'WHITE' },
-        { text: '(/우편함)', color: 'YELLOW', cmd: '/우편함' }
-      ])
-      if (line) { try { target.tell(line) } catch (eT) {} }
+      notifyNewMail(server, sentList[i].uuid, label, label + ' 선물 우편이 도착했습니다.')
     }
     var why = (pick.all ? '전체 발송 완료' : '선택 발송 완료') + ' — ' + sentList.length + '명에게 보냈습니다.'
-    if (skipped > 0) why = why + ' (우편함 가득 ' + skipped + '명 건너뜀)'
+    if (plannedSkipped > 0) why = why + ' (우편함 가득 ' + plannedSkipped + '명 건너뜀)'
     console.info('[우편함] 관리 ' + (pick.all ? '전체' : '선택') + '발송 "' + t + '" → ' + sentList.length + '명 (' + label + ', ' +
       recs.length + '칸, ' + Mail.fmtMoney(amt) + '원, ' + playerName(p) + ')')
-    return { ok: true, why: why, sent: sentList.length, skipped: skipped, items: recs.length, money: amt }
+    return { ok: true, why: why, sent: sentList.length, skipped: plannedSkipped, items: recs.length, money: amt }
   }
 
   // ══════════════════════════════════════════════════════════════
@@ -1393,102 +2648,95 @@
   function claimOne(server, p, mailId) {
     if (!p) return { ok: false, why: '플레이어를 찾지 못했습니다.' }
     var u = uuidOf(p)
+    reconcileClaims(server, u)
     var box = loadBox(server)
     var m = box.byId[String(mailId)]
     if (!m) return { ok: false, why: '우편을 찾지 못했습니다. (이미 삭제되었을 수 있습니다)' }
     if (String(m.toUuid) !== u) return { ok: false, why: '내 우편이 아닙니다.' }
     if (m.claimed) return { ok: false, why: '이미 수령한 우편입니다.' }
     var money = Math.max(0, Math.floor(Mail.numOf(m.money, 0)))
-    if (m.items.length === 0 && money === 0) {
+    var items = m.items.slice()
+    if (items.length === 0 && money === 0) {
       m.claimed = true
       m.read = true
-      saveBox(server, box)
+      if (!saveBox(server, box)) return { ok: false, why: '수령 기록을 저장하지 못했습니다. 잠시 뒤 다시 시도해 주세요.' }
       return { ok: true, empty: true, why: '첨부가 없는 편지입니다.' }
     }
-    if (!canFit(p, m.items)) {
+    var i
+    for (i = 0; i < items.length; i++) {
+      if (!validateRec(items[i])) {
+        console.error('[우편함] 수령할 수 없는 아이템이 든 우편: ' + m.id + ' ' + items[i].id)
+        return { ok: false, why: '첨부 아이템을 만들 수 없습니다. 운영자에게 알려 주세요. (우편 ' + m.id + ')' }
+      }
+    }
+    if (items.length > 0 && !canFit(p, items)) {
       return { ok: false, why: '가방 공간이 부족합니다. 칸을 비우고 다시 시도해 주세요.' }
     }
 
-    // ① 넘겨줄 목록을 먼저 저장 (여기서 꺼져도 다음 접속 때 준다)
-    var beforeOut = outboxLines(server).length
-    if (!pushOutbox(server, u, m.toName, m.items, money)) {
-      return { ok: false, why: '수령 기록을 저장하지 못했습니다. 잠시 뒤 다시 시도해 주세요.' }
-    }
-    // ② 편지 잠금 (같은 편지를 두 번 받을 수 없게)
-    var items = m.items
-    m.items = []
-    m.money = 0
+    // ① 편지를 먼저 잠근다(claimed + claimId 기록, 첨부는 아직 편지에 남김)
+    var claimId = 'c' + Mail.hashStr(m.id + '|' + u + '|' + nowMs() + '|' + Math.random()).substring(0, 12)
     m.claimed = true
     m.read = true
+    m.claimId = claimId
     if (!saveBox(server, box)) {
-      // 저장 실패 → 편지를 되돌린다 (넘겨줄 목록도 이번에 붙인 줄만 지운다)
-      m.items = items
-      m.money = money
-      m.claimed = false
-      var lines2 = outboxLines(server)
-      var keep2 = []
-      for (var q = 0; q < beforeOut && q < lines2.length; q++) keep2.push(lines2[q])
-      saveOutboxLines(server, keep2)
       return { ok: false, why: '수령 기록을 저장하지 못했습니다. 잠시 뒤 다시 시도해 주세요.' }
     }
-    // ③ 실제 지급
+    // ② 넘겨줄 목록에 결정적 oid 로 기록한다 (중간에 꺼지면 reconcileClaims 가 마저 한다)
+    if (!pushOutbox(server, u, m.toName, items, money, claimId)) {
+      return { ok: false, why: '수령 기록을 저장하지 못했습니다. 우편함을 다시 열면 이어서 받습니다.' }
+    }
+    // ③ 편지에서 첨부를 비운다
+    m.items = []
+    m.money = 0
+    saveBox(server, box)
+    // ④ 실제 지급 (안 들어가면 발밑에 떨어뜨리지 않고 보류)
     var res = deliverOutbox(server, p)
     var summary = describeAttach(items, money)
     var why = '첨부를 받았습니다 — ' + summary
-    if (res.dropped > 0) why = why + ' (가방이 가득 차 ' + res.dropped + '칸은 발밑에 떨어뜨렸습니다)'
-    if (res.failed > 0) why = why + ' (일부를 받지 못했습니다. 다시 열면 이어서 받습니다)'
-    return { ok: true, why: why, given: res.given, money: money, dropped: res.dropped, failed: res.failed }
+    if (res.failed > 0) why = '일부를 받지 못해 보류했습니다 — ' + summary + ' (가방을 비우고 우편함을 다시 열어 주세요)'
+    return { ok: res.failed === 0, why: why, given: res.given, money: res.money, dropped: 0, failed: res.failed }
   }
 
   function claimAll(server, p) {
     if (!p) return { ok: false, why: '플레이어를 찾지 못했습니다.' }
     var u = uuidOf(p)
+    reconcileClaims(server, u)
+    // 보류 중인 것부터 지급 시도
+    var pre = deliverOutbox(server, p)
     var box = loadBox(server)
     var mine = mailsFor(box, u)
+    mine.sort(function (a, b) { return Math.floor(Mail.numOf(a.sentAt, 0)) - Math.floor(Mail.numOf(b.sentAt, 0)) })
     var targets = []
-    var all = []
     var i
-    var k
     for (i = 0; i < mine.length; i++) {
-      var m = mine[i]
-      if (m.claimed) continue
-      if (m.items.length === 0 && Math.floor(Mail.numOf(m.money, 0)) === 0) {
-        targets.push(m)
-        continue
-      }
-      targets.push(m)
-      for (k = 0; k < m.items.length; k++) all.push(m.items[k])
+      if (!mine[i].claimed) targets.push(mine[i])
     }
-    if (targets.length === 0) return { ok: false, why: '받을 첨부가 없습니다.' }
-    if (all.length > 0 && !canFit(p, all)) {
-      return { ok: false, why: '가방 공간이 부족해 모두 받기를 보류했습니다. 칸을 비우고 다시 시도해 주세요.' }
+    if (targets.length === 0 && pre.given === 0 && pre.money === 0) {
+      return { ok: false, why: '받을 첨부가 없습니다.' }
     }
-    var given = 0
-    var dropped = 0
-    var money = 0
+    // 한 통씩 시도한다 — 공간이 모자란 통만 보류하고 나머지는 받는다
+    var given = pre.given
+    var money = pre.money
     var done = 0
     var failed = 0
-    var sub = null
     for (i = 0; i < targets.length; i++) {
-      sub = claimOne(server, p, targets[i].id)
-      if (sub && sub.ok) {
-        done++
+      var sub = claimOne(server, p, targets[i].id)
+      if (sub && (sub.ok || sub.given > 0 || sub.money > 0)) {
+        if (sub.ok) done++
+        else failed++
         given += Math.floor(Mail.numOf(sub.given, 0))
-        dropped += Math.floor(Mail.numOf(sub.dropped, 0))
         money += Math.floor(Mail.numOf(sub.money, 0))
-        if (sub.failed > 0) failed += sub.failed
       } else {
         failed++
       }
     }
-    if (done === 0) {
+    if (done === 0 && given === 0 && money === 0) {
       return { ok: false, why: '받지 못했습니다. 가방 공간을 확인하고 다시 시도해 주세요.' }
     }
     var why = done + '통의 첨부를 받았습니다 — 아이템 ' + given + '칸' +
       (money > 0 ? ' · ' + Mail.fmtMoney(money) + '원' : '')
-    if (dropped > 0) why = why + ' (가방이 가득 차 ' + dropped + '칸은 발밑에)'
-    if (failed > 0) why = why + ' (' + failed + '통은 받지 못했습니다)'
-    return { ok: true, why: why, done: done, given: given, money: money }
+    if (failed > 0) why = why + ' (' + failed + '통은 가방 공간 부족으로 보류)'
+    return { ok: failed === 0, why: why, done: done, given: given, money: money, failed: failed }
   }
 
   function deleteMail(server, p, mailId, confirm) {
@@ -1501,20 +2749,19 @@
     if (!m.claimed && hasAttach(m) && !confirm) {
       return { ok: false, armed: true, why: '미수령 첨부가 있습니다. 한 번 더 누르면 함께 삭제됩니다.' }
     }
-    var i
-    for (i = 0; i < box.mails.length; i++) {
-      if (box.mails[i] === m) {
-        box.mails.splice(i, 1)
-        break
-      }
+    for (var i = 0; i < box.mails.length; i++) {
+      if (box.mails[i] === m) { box.mails.splice(i, 1); break }
     }
     delete box.byId[m.id]
-    saveBox(server, box)
+    if (!saveBox(server, box)) return { ok: false, why: '삭제 기록에 실패했습니다. 잠시 뒤 다시 시도해 주세요.' }
     return { ok: true, why: '우편을 삭제했습니다.' }
   }
 
   // ══════════════════════════════════════════════════════════════
-  // 11. 보관 기간 정리 — 수령을 마친 우편만 지운다 (첨부는 건드리지 않는다)
+  // 11. 보관 기간 정리 · 미수령 만료 · 인덱스 압축
+  //   · 수령 완료: KEEP_DAYS 뒤 삭제
+  //   · 미수령 만료(EXPIRE_DAYS): 일반 우편은 보낸 사람에게 반환,
+  //     관리 우편은 삭제. 시스템 정산 우편은 기본 만료가 없다.
   // ══════════════════════════════════════════════════════════════
   var lastClean = 0
 
@@ -1523,26 +2770,108 @@
     var now = nowMs()
     if (!force && lastClean && (now - lastClean) < CFG.CLEAN_MS) return 0
     lastClean = now
+    ensureMigrated(server)
+    recoverHold(server)
+    reconcileClaims(server, '')
     var box = loadBox(server)
     var keep = []
     var removed = 0
+    var returned = 0
     var limit = CFG.KEEP_DAYS * 86400000
     var i
     for (i = 0; i < box.mails.length; i++) {
       var m = box.mails[i]
-      if (m.claimed && (now - Math.floor(Mail.numOf(m.sentAt, 0))) > limit) {
+      var age = now - Math.floor(Mail.numOf(m.sentAt, 0))
+      if (m.claimed && age > limit) { removed++; continue }
+      if (!m.claimed && m.expiresAt && now > m.expiresAt) {
+        if ((m.flags & FLAG_SYSTEM) && !(m.flags & FLAG_RETURN)) {
+          // 만료일이 명시된 시스템 우편만 삭제 (기본 정산 우편은 expiresAt=0)
+          removed++
+          console.info('[우편함] 만료된 시스템 우편 삭제: ' + m.id + ' → ' + m.toName)
+          continue
+        }
+        if (m.flags & FLAG_ADMIN) {
+          removed++
+          console.info('[우편함] 만료된 관리 우편 삭제: ' + m.id + ' → ' + m.toName)
+          continue
+        }
+        if (hasAttach(m) && isUuidLike(m.fromUuid) && String(m.fromUuid) !== String(m.toUuid)) {
+          var back = sendSystemMail(server, {
+            toUuid: m.fromUuid, toName: m.fromName, fromLabel: '우편함',
+            title: '반송: ' + m.title,
+            body: m.toName + ' 님이 ' + CFG.EXPIRE_DAYS + '일 동안 받지 않아 첨부를 돌려드립니다.',
+            items: m.items, money: m.money,
+            idemKey: 'expire:' + m.id, returnMail: true, expireDays: 0
+          })
+          if (!back.ok) { keep.push(m); continue }
+          returned++
+          removed++
+          continue
+        }
         removed++
         continue
       }
       keep.push(m)
     }
-    if (removed === 0) return 0
-    box.mails = keep
-    box.byId = {}
-    for (i = 0; i < keep.length; i++) box.byId[keep[i].id] = keep[i]
-    saveBox(server, box)
-    console.info('[우편함] 보관 기간(' + CFG.KEEP_DAYS + '일)이 지난 우편 ' + removed + '통을 정리했습니다.')
+    if (removed > 0) {
+      // 반환 우편이 새로 들어갔을 수 있어 다시 읽고 삭제 대상만 뺀다
+      var fresh = loadBox(server)
+      var keepIds = {}
+      for (i = 0; i < keep.length; i++) keepIds[keep[i].id] = 1
+      var beforeIds = {}
+      for (i = 0; i < box.mails.length; i++) beforeIds[box.mails[i].id] = 1
+      fresh.mails = fresh.mails.filter(function (fm) {
+        return !beforeIds[fm.id] || keepIds[fm.id]
+      })
+      fresh.byId = {}
+      for (i = 0; i < fresh.mails.length; i++) fresh.byId[fresh.mails[i].id] = fresh.mails[i]
+      saveBox(server, fresh)
+      console.info('[우편함] 정리 — ' + removed + '통 삭제' + (returned ? (' (반송 ' + returned + '통)') : ''))
+    }
+    compactIndexes(server)
+    sweepIdem(server, now)
     return removed
+  }
+
+  // 인덱스에 쌓인 삭제된 id 를 걷어낸다 (세대 교체 방식이라 안전)
+  function compactIndexes(server) {
+    var box = loadBox(server)
+    var mailIdx = indexRead(server, 'mail')
+    if (mailIdx.length > box.mails.length * 2 + 100) {
+      indexReplace(server, 'mail', box.mails.map(function (m) { return m.id }))
+    }
+    var out = outboxEntries(server)
+    if (indexRead(server, 'out').length > out.length * 2 + 100) {
+      indexReplace(server, 'out', out.map(function (e) { return e.oid }))
+    }
+    var holds = holdEntries(server)
+    if (indexRead(server, 'hold').length > holds.length * 2 + 100) {
+      indexReplace(server, 'hold', holds.map(function (h) { return h.hid }))
+    }
+    var people = readPeople(server)
+    if (indexRead(server, 'people').length > people.length * 2 + 100) {
+      indexReplace(server, 'people', people.map(function (pp) { return pp.uuid }))
+    }
+  }
+
+  // 오래된 멱등 기록 정리 (90일 지난 것만 — 그 뒤 재호출은 새 발송으로 본다)
+  function sweepIdem(server, now) {
+    var ids = indexRead(server, 'idem')
+    if (ids.length === 0) return
+    var keep = []
+    var removed = 0
+    for (var i = 0; i < ids.length; i++) {
+      var f = Mail.unpackRec(Mail.splitLines(readKey(server, 'mail_i_' + ids[i]))[0] || '')
+      if (String(f[0]) !== 'I') continue
+      var created = Math.floor(Mail.numOf(f[3], 0))
+      if (created && (now - created) > 90 * 86400000) {
+        removeKey(server, 'mail_i_' + ids[i])
+        removed++
+        continue
+      }
+      keep.push(ids[i])
+    }
+    if (removed > 0 || ids.length > keep.length * 2 + 100) indexReplace(server, 'idem', keep)
   }
 
   // ══════════════════════════════════════════════════════════════
@@ -1554,22 +2883,27 @@
     var u = uuidOf(p)
     var unread = unreadOf(box, u)
     var pending = outboxCount(server, u)
-    if (unread <= 0 && pending <= 0) return
-    var parts = []
-    if (unread > 0) {
-      parts.push({ text: '[우편함] ', color: 'GOLD' })
-      parts.push({ text: '읽지 않은 우편 ' + unread + '통이 있습니다! ', color: 'WHITE' })
-      parts.push({ text: '(/우편함)', color: 'YELLOW', cmd: '/우편함' })
-    } else {
-      parts.push({ text: '[우편함] ', color: 'GOLD' })
-      parts.push({ text: '아직 받지 않은 첨부가 있습니다. ', color: 'WHITE' })
-      parts.push({ text: '(/우편함)', color: 'YELLOW', cmd: '/우편함' })
+    var expiring = 0
+    var now = nowMs()
+    var mine = mailsFor(box, u)
+    for (var i = 0; i < mine.length; i++) {
+      var m = mine[i]
+      if (!m.claimed && m.expiresAt && m.expiresAt > now && (m.expiresAt - now) < 3 * 86400000) expiring++
     }
-    var line = clickLine(parts)
+    if (unread <= 0 && pending <= 0 && expiring <= 0) return
+    var text = ''
+    if (unread > 0) text = '읽지 않은 우편 ' + unread + '통이 있습니다! '
+    else if (pending > 0) text = '아직 받지 않은 첨부가 있습니다. '
+    if (expiring > 0) text += '만료가 임박한 우편 ' + expiring + '통이 있습니다. '
+    var line = clickLine([
+      { text: '[우편함] ', color: 'GOLD' },
+      { text: text, color: 'WHITE' },
+      { text: '(/우편함)', color: 'YELLOW', cmd: '/우편함' }
+    ])
     if (line) {
       try { p.tell(line) } catch (e) {}
     } else {
-      tell(p, '[우편함] ' + (unread > 0 ? ('읽지 않은 우편 ' + unread + '통이 있습니다! (/우편함)') : '아직 받지 않은 첨부가 있습니다. (/우편함)'))
+      tell(p, '[우편함] ' + text + '(/우편함)')
     }
   }
 
@@ -1657,7 +2991,7 @@
       var i
       for (i = 0; i < box.mails.length; i++) if (!box.mails[i].claimed) unclaimed++
       tell(p, '[우편함 관리] 편지 ' + box.mails.length + '통 (미수령 ' + unclaimed + '통) · 아는 플레이어 ' + people.length + '명')
-      tell(p, '[우편함 관리] 넘겨줄 목록 ' + outboxLines(ctx.source.server).length + '줄 · 발송 중 표시 ' + holdLines(ctx.source.server).length + '줄')
+      tell(p, '[우편함 관리] 넘겨줄 목록 ' + outboxEntries(ctx.source.server).length + '건 · 발송 저널 ' + holdEntries(ctx.source.server).length + '건')
       var n = cleanup(ctx.source.server, true)
       tell(p, '[우편함 관리] 보관 기간 지난 우편 정리: ' + n + '통')
       var h = recoverHold(ctx.source.server)
@@ -1683,11 +3017,20 @@
       }
       var server = ctx.source.server
       var list = allTargets(server)
+      if (list.length > CFG.ADMIN_MAX_TARGETS) {
+        tell(p, '[우편함] 한 번에 ' + CFG.ADMIN_MAX_TARGETS + '명까지 보낼 수 있습니다. (현재 대상 ' + list.length + '명)')
+        return 0
+      }
+      var stamp = nowMs()
       var sent = 0
       var skipped = 0
       var i
       for (i = 0; i < list.length; i++) {
-        var res = sendSystem(server, list[i].uuid, list[i].name, title, body, null, 0)
+        var res = sendSystemMail(server, {
+          toUuid: list[i].uuid, toName: list[i].name, title: title, body: body,
+          items: [], money: 0, fromLabel: '서버', expireDays: CFG.EXPIRE_DAYS,
+          idemKey: 'broadcast:' + stamp + ':' + list[i].uuid
+        })
         if (res && res.ok) sent++
         else skipped++
       }
@@ -1719,10 +3062,20 @@
       var stacks = [st]
       var server = ctx.source.server
       var list = allTargets(server)
+      if (list.length > CFG.ADMIN_MAX_TARGETS) {
+        tell(p, '[우편함] 한 번에 ' + CFG.ADMIN_MAX_TARGETS + '명까지 보낼 수 있습니다. (현재 대상 ' + list.length + '명)')
+        return 0
+      }
+      var stamp = nowMs()
       var sent = 0
       var i
       for (i = 0; i < list.length; i++) {
-        var res = sendSystem(server, list[i].uuid, list[i].name, title, itemId + ' x' + count + ' 지급', stacks, 0)
+        var res = sendSystemMail(server, {
+          toUuid: list[i].uuid, toName: list[i].name, title: title,
+          body: itemId + ' x' + count + ' 지급', items: stacks, money: 0,
+          fromLabel: '서버', expireDays: CFG.EXPIRE_DAYS,
+          idemKey: 'give:' + stamp + ':' + list[i].uuid
+        })
         if (res && res.ok) sent++
       }
       tell(p, '[우편함] 전체지급 — ' + itemId + ' x' + count + ' 을(를) ' + sent + '명에게 보냈습니다.')
@@ -1786,19 +3139,58 @@
     return slots
   }
 
+  // 패킷 속도 제한 — 플레이어별 시간창 카운터 (상태 패킷 남발 방지)
+  var actRateByUuid = {}
+
+  function actRateOk(p, act) {
+    var u = uuidOf(p)
+    var now = nowMs()
+    var rec = actRateByUuid[u]
+    if (!rec || (now - rec.windowAt) >= 10000) {
+      rec = { windowAt: now, total: 0, refresh: 0, lastRefresh: 0, warnedAt: 0 }
+      actRateByUuid[u] = rec
+    }
+    rec.total++
+    if (act === ACT.REFRESH || act === ACT.OPEN) {
+      rec.refresh++
+      if (rec.lastRefresh && (now - rec.lastRefresh) < 1000) return false
+      rec.lastRefresh = now
+      if (rec.refresh > 10) return false
+    }
+    if (rec.total > 30) return false
+    return true
+  }
+
+  function actRateWarn(p) {
+    var rec = actRateByUuid[uuidOf(p)]
+    var now = nowMs()
+    if (rec && rec.warnedAt && (now - rec.warnedAt) < 5000) return
+    if (rec) rec.warnedAt = now
+    tell(p, '[우편함] 요청이 너무 빠릅니다. 잠시 뒤 다시 시도해 주세요.')
+  }
+
+  function cappedStr(data, key, maxLen) {
+    var s = nbtStr(data, key)
+    return s.length > maxLen ? s.substring(0, maxLen) : s
+  }
+
   NetworkEvents.dataReceived(CH.ACT, event => safe('act', () => {
     var p = event.player
     var server = event.server
-    if (!p) return
+    if (!p || !server) return
     var data = event.data
-    var act = String(nbtStr(data, 'act') || '')
+    var act = cappedStr(data, 'act', 32)
     if (!act) return
+    var known = [ACT.OPEN, ACT.REFRESH, ACT.READ, ACT.CLAIM, ACT.CLAIM_ALL, ACT.DELETE, ACT.SEND, ACT.ADMIN_OPEN, ACT.ADMIN_SEND]
+    if (known.indexOf(act) < 0) return
+    if (!actRateOk(p, act)) { actRateWarn(p); return }
+    var tab = cappedStr(data, 'tab', 16)
+    if (tab === 'inbox' || tab === 'write' || tab === 'admin') lastTabByUuid[uuidOf(p)] = tab
     if (act === ACT.OPEN || act === ACT.REFRESH) {
-      openFor(server, p, '')
+      openFor(server, p, '', act === ACT.REFRESH ? 'refresh' : '')
       return
     }
     if (act === ACT.ADMIN_OPEN) {
-      // OP가 아니면 즉시 차단 — 관리 상태·대상 명단을 보내지 않는다
       if (!sourceIsOp(p) || !isOp(p)) {
         tell(p, '[우편함] 관리자(OP) 전용입니다.')
         sendStateTo(server, p, '[우편함] 관리자(OP) 전용입니다.', null)
@@ -1808,7 +3200,6 @@
       return
     }
     if (act === ACT.ADMIN_SEND) {
-      // 클라이언트 버튼을 믿지 않고 서버에서 다시 OP(권한 2)를 확인한다
       if (!sourceIsOp(p) || !isOp(p)) {
         tell(p, '[우편함] 관리자(OP) 전용입니다.')
         sendStateTo(server, p, '[우편함] 관리자(OP) 전용입니다.', null)
@@ -1816,25 +3207,29 @@
       }
       var resAdmin = adminSend(
         server, p,
-        nbtStr(data, 'from'),
-        nbtStr(data, 'title'),
-        nbtStr(data, 'body'),
-        parseSlots(nbtStr(data, 'slots')),
+        cappedStr(data, 'from', 64),
+        cappedStr(data, 'title', 200),
+        cappedStr(data, 'body', 2000),
+        parseSlots(cappedStr(data, 'slots', 64)),
         nbtNum(data, 'money', 0),
-        nbtStr(data, 'targets')
+        cappedStr(data, 'targets', 8192),
+        { idemKey: cappedStr(data, 'idem', 64), confirm: cappedStr(data, 'confirm', 64) }
       )
-      var adminExtra = { kind: 'admin', adminOk: !!(resAdmin && resAdmin.ok) }
-      var adminMsg = resAdmin && resAdmin.why ? resAdmin.why : ''
-      sendStateTo(server, p, adminMsg, adminExtra)
+      var adminExtra = {
+        kind: 'admin',
+        adminOk: !!(resAdmin && resAdmin.ok),
+        adminConfirm: (resAdmin && resAdmin.needConfirm) ? resAdmin.confirmToken : ''
+      }
+      sendStateTo(server, p, resAdmin && resAdmin.why ? resAdmin.why : '', adminExtra)
       return
     }
     if (act === ACT.READ) {
-      markRead(server, p, nbtStr(data, 'mailId'))
+      markRead(server, p, cappedStr(data, 'mailId', 32))
       sendStateTo(server, p, '', null)
       return
     }
     if (act === ACT.CLAIM) {
-      var res = claimOne(server, p, nbtStr(data, 'mailId'))
+      var res = claimOne(server, p, cappedStr(data, 'mailId', 32))
       sendStateTo(server, p, res && res.why ? res.why : '', null)
       return
     }
@@ -1844,22 +3239,24 @@
       return
     }
     if (act === ACT.DELETE) {
-      var resDel = deleteMail(server, p, nbtStr(data, 'mailId'), nbtBool(data, 'confirm'))
+      var resDel = deleteMail(server, p, cappedStr(data, 'mailId', 32), nbtBool(data, 'confirm'))
       sendStateTo(server, p, resDel && resDel.why ? resDel.why : '', null)
       return
     }
     if (act === ACT.SEND) {
       var resSend = sendMail(
         server, p,
-        nbtStr(data, 'to'),
-        nbtStr(data, 'title'),
-        nbtStr(data, 'body'),
-        parseSlots(nbtStr(data, 'slots')),
-        nbtNum(data, 'money', 0)
+        cappedStr(data, 'to', 64),
+        cappedStr(data, 'title', 200),
+        cappedStr(data, 'body', 2000),
+        parseSlots(cappedStr(data, 'slots', 64)),
+        nbtNum(data, 'money', 0),
+        cappedStr(data, 'toRef', 32),
+        cappedStr(data, 'reqId', 64)
       )
       var extra = { sentOk: !!(resSend && resSend.ok) }
       var msg = resSend && resSend.why ? resSend.why : ''
-      if (resSend && resSend.ok) {
+      if (resSend && resSend.ok && !resSend.duplicate) {
         msg = resSend.toName + ' 님에게 우편을 보냈습니다. (수수료 ' + Mail.fmtMoney(CFG.FEE) + '원)'
       }
       sendStateTo(server, p, msg, extra)
@@ -1875,6 +3272,8 @@
     var server = event.server
     if (!p || !server) return
     rememberPlayer(server, p)
+    recoverHold(server)
+    cleanup(server, false)
     // 발송 도중 끊겨 남은 것이 있으면 먼저 돌려준다
     var res = deliverOutbox(server, p)
     if (res.given > 0 || res.money > 0) {
@@ -1909,9 +3308,17 @@
   // 16. 다른 스크립트에서 쓰는 공용 함수
   // ══════════════════════════════════════════════════════════════
   Mail.srv = {
+    // 시스템 발송 (경매 정산 등) — 멱등 키·오프라인 수신·스팸 제한 예외
+    //   sendSystemMail(server, { toUuid, toName, fromLabel, title, body,
+    //     items: [ItemStack|{id,count,comps,name,grade,enh}], money, idemKey, expireDays })
+    //   → { ok, id, duplicate, code, why, items, money }
+    sendSystemMail: sendSystemMail,
     // 우편 보내기 (가방 대신 스택 목록) — fromLabel 로 보낸 사람 이름을 정할 수 있다
-    sendTo: function (server, toUuid, toName, title, body, stacks, money, fromLabel) {
-      return sendStacks(server, toUuid, toName, title, body, stacks, money, '', fromLabel)
+    sendTo: function (server, toUuid, toName, title, body, stacks, money, fromLabel, idemKey) {
+      return sendSystemMail(server, {
+        toUuid: toUuid, toName: toName, title: title, body: body,
+        items: stacks || [], money: money, fromLabel: fromLabel || '서버', idemKey: idemKey || ''
+      })
     },
     // 시스템(서버) 이름으로 보내기
     sendSystem: sendSystem,
@@ -1923,6 +3330,9 @@
     },
     // 우편함 열기 (다른 스크립트에서 화면을 띄울 때)
     open: openFor,
+    // 정리·복구 (운영/점검용)
+    cleanup: cleanup,
+    recoverHold: recoverHold,
     // 수령
     claim: claimOne,
     claimAll: claimAll,
@@ -1933,10 +3343,10 @@
       var unclaimed = 0
       var i
       for (i = 0; i < box.mails.length; i++) if (!box.mails[i].claimed) unclaimed++
-      return { total: box.mails.length, unclaimed: unclaimed, outbox: outboxLines(server).length }
+      return { total: box.mails.length, unclaimed: unclaimed, outbox: outboxEntries(server).length, holds: holdEntries(server).length }
     },
     // 저장 키 (다른 스크립트가 참고만 하도록)
-    KEYS: { BOX: KEY_BOX, OUT: KEY_OUT, HOLD: KEY_HOLD, PEOPLE: KEY_PEOPLE }
+    KEYS: { META: KEY_META, MAIL_PREFIX: 'mail_m_', OUT_PREFIX: 'mail_o_', HOLD_PREFIX: 'mail_h_' }
   }
 
   console.info('[우편함] Mail_Server_v1.js 준비 완료 (' + Mail.VERSION + ')')

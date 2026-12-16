@@ -369,16 +369,14 @@
     var key = String(rec.id) + '\u0001' + String(rec.comps || '')
     if (stackCache[key] !== undefined) return stackCache[key]
     var comps = String(rec.comps || '')
-    var st = null
-    try {
-      st = (comps && comps !== '[]') ? Item.of(String(rec.id) + comps) : Item.of(String(rec.id))
-    } catch (e) { st = null }
+    var st = Mail.makeStack(String(rec.id), Math.max(1, Math.floor(Number(rec.count) || 1)), comps)
     if (st) {
       try { if (st.isEmpty()) st = null } catch (e2) {}
     }
     if (st) {
       try { st.setCount(Math.max(1, Math.floor(Number(rec.count) || 1))) } catch (e3) {}
     }
+    if (Object.keys(stackCache).length > 500) stackCache = {}
     stackCache[key] = st
     return st
   }
@@ -435,7 +433,7 @@
       adminCount: 0,
       adminOnline: 0,
       adminList: [],
-      adminSel: [],             // 관리 발송에서 고른 대상 UUID
+      adminSel: [],             // 관리 발송에서 고른 대상 ref (UUID 아님)
       adminSelInit: false,      // 한 번이라도 손댔는지 (처음 열면 전원 선택)
       adminScroll: 0,
       adminAttach: [],
@@ -448,6 +446,11 @@
       boxAdminTitle: null,
       boxAdminBody: null,
       boxAdminMoney: null,
+      toRef: '',                // 명단에서 고른 수신자 ref (이름이 같아도 정확한 사람)
+      toRefName: '',
+      sendReqId: '',            // 발송 멱등 키 (더블 클릭 중복 방지)
+      adminIdem: '',            // 관리 발송 멱등 키
+      adminConfirm: '',         // 관리 발송 확인 토큰 (서버가 발급)
       picker: false,
       pickScroll: 0,
       delArmId: '',
@@ -510,12 +513,12 @@
     for (i = 0; i < lines.length; i++) {
       var f = Mail.unpackRec(lines[i])
       if (f.length < 3) continue
-      out.push({ uuid: String(f[0]), name: String(f[1]), online: String(f[2]) === '1' })
+      out.push({ ref: String(f[0]), name: String(f[1]), online: String(f[2]) === '1' })
     }
     return out
   }
 
-  // 관리 발송 대상 목록 — 'uuid|이름|온라인(1/0)' 줄
+  // 관리 발송 대상 목록 — 'ref|이름|온라인(1/0)' 줄 (UUID 는 서버가 숨긴다)
   function decodeTargets(text) {
     var out = []
     var lines = Mail.splitLines(text)
@@ -524,7 +527,7 @@
       var f = Mail.unpackRec(lines[i])
       if (f.length < 2) continue
       out.push({
-        uuid: String(f[0]),
+        ref: String(f[0]),
         name: String(f[1]),
         online: String(f.length > 2 ? f[2] : '0') === '1'
       })
@@ -571,9 +574,14 @@
     st.unread = Math.floor(dataNum(d, 'unread', 0))
     st.pending = Math.floor(dataNum(d, 'pending', 0))
     st.balance = Math.floor(dataNum(d, 'balance', -1))
-    st.mails = decodeMails(dataStr(d, 'mails'), dataStr(d, 'atts'))
-    st.people = decodePeople(dataStr(d, 'people'))
-    st.inv = decodeInv(dataStr(d, 'inv'))
+    if (dataNum(d, 'lite', 0) > 0) {
+      // 바뀐 게 없어 서버가 본문을 생략한 상태 — 기존 목록을 그대로 둔다
+    } else {
+      st.mails = decodeMails(dataStr(d, 'mails'), dataStr(d, 'atts'))
+    }
+    // 서버가 지금 탭에 필요 없는 섹션은 빼고 보낸다 — 그때는 기존 목록을 유지한다
+    if (dataNum(d, 'secPeople', 1) > 0) st.people = decodePeople(dataStr(d, 'people'))
+    if (dataNum(d, 'secInv', 1) > 0) st.inv = decodeInv(dataStr(d, 'inv'))
     var msg = Mail.unesc(dataStr(d, 'msg'))
     if (msg) {
       st.msg = msg
@@ -586,18 +594,23 @@
     try { sentOk = !!d.getBoolean('sentOk') } catch (e) { sentOk = dataNum(d, 'sentOk', 0) > 0 }
     st.sentOk = sentOk
     st.isOp = dataNum(d, 'isOp', 0) > 0
-    st.adminCount = Math.floor(dataNum(d, 'adminCount', 0))
-    st.adminOnline = Math.floor(dataNum(d, 'adminOnline', 0))
-    st.adminList = decodeTargets(dataStr(d, 'adminList'))
+    if (dataNum(d, 'secAdmin', 1) > 0) {
+      st.adminCount = Math.floor(dataNum(d, 'adminCount', 0))
+      st.adminOnline = Math.floor(dataNum(d, 'adminOnline', 0))
+    }
+    if (dataNum(d, 'secAdmin', 1) > 0) st.adminList = decodeTargets(dataStr(d, 'adminList'))
     st.adminOk = dataNum(d, 'adminOk', 0) > 0
+    // 확인 토큰은 새로 발급됐을 때만 바꾼다 (주기 새로고침이 지우지 않게)
+    var confirmTok = Mail.unesc(dataStr(d, 'adminConfirm'))
+    if (confirmTok) st.adminConfirm = confirmTok
     // 고른 대상 유지 — 처음 연 화면은 전원 선택, 그 뒤에는 사라진 사람만 빼고 그대로
     var keepSel = []
     var haveUuid = {}
     var si
-    for (si = 0; si < st.adminList.length; si++) haveUuid[String(st.adminList[si].uuid)] = 1
+    for (si = 0; si < st.adminList.length; si++) haveUuid[String(st.adminList[si].ref)] = 1
     if (!st.adminSelInit && st.adminList.length > 0) {
       // 처음 받은 명단은 전원 선택으로 시작한다 (예전 '전체 발송'과 같은 기본값)
-      for (si = 0; si < st.adminList.length; si++) keepSel.push(String(st.adminList[si].uuid))
+      for (si = 0; si < st.adminList.length; si++) keepSel.push(String(st.adminList[si].ref))
       st.adminSel = keepSel
       st.adminSelInit = true
     } else {
@@ -685,8 +698,8 @@
     return (st.adminSel || []).length
   }
 
-  function isPicked(st, uuid) {
-    var u = String(uuid === undefined || uuid === null ? '' : uuid)
+  function isPicked(st, ref) {
+    var u = String(ref === undefined || ref === null ? '' : ref)
     if (!u) return false
     var list = st.adminSel || []
     for (var i = 0; i < list.length; i++) {
@@ -695,8 +708,8 @@
     return false
   }
 
-  function togglePick(st, uuid) {
-    var u = String(uuid === undefined || uuid === null ? '' : uuid)
+  function togglePick(st, ref) {
+    var u = String(ref === undefined || ref === null ? '' : ref)
     if (!u) return
     if (!st.adminSel) st.adminSel = []
     st.adminSelInit = true
@@ -714,7 +727,7 @@
   function pickAllTargets(st) {
     var out = []
     var list = st.adminList || []
-    for (var i = 0; i < list.length; i++) out.push(String(list[i].uuid))
+    for (var i = 0; i < list.length; i++) out.push(String(list[i].ref))
     st.adminSel = out
     st.adminSelInit = true
   }
@@ -1002,8 +1015,15 @@
   function sendAct(payload) {
     var msg = payload || {}
     try {
+      if (!msg.tab && activeMail && activeMail.__mailState) msg.tab = activeMail.__mailState.tab
+    } catch (eTab) {}
+    try {
       if (mc.player) mc.player.sendData(CH.ACT, msg)
     } catch (e) {}
+  }
+
+  function newReqId(prefix) {
+    return prefix + nowMs() + '-' + Mail.hashStr(String(Math.random()) + '|' + nowMs()).substring(0, 8)
   }
 
   function openMailScreen(st) {
@@ -1109,13 +1129,16 @@
       st2.msgAt = nowMs()
       st2.msgErr = false
       playSfxSet('send')
+      if (!st2.sendReqId) st2.sendReqId = newReqId('s')
       sendAct({
         act: ACT.SEND,
         to: to,
+        toRef: (st2.toRef && st2.toRefName === to) ? st2.toRef : '',
         title: title,
         body: body,
         money: money,
-        slots: slots.join(',')
+        slots: slots.join(','),
+        reqId: st2.sendReqId
       })
     }
 
@@ -1166,6 +1189,7 @@
       st2.msgAt = nowMs()
       st2.msgErr = false
       playSfxSet('send')
+      if (!st2.adminIdem) st2.adminIdem = newReqId('a')
       sendAct({
         act: ACT.ADMIN_SEND,
         from: from,
@@ -1173,7 +1197,9 @@
         body: body,
         money: money,
         slots: slots.join(','),
-        targets: who
+        targets: who,
+        idem: st2.adminIdem,
+        confirm: st2.adminConfirm || ''
       })
     }
 
@@ -1342,7 +1368,7 @@
             if (a.kind === 'adminsend') { doAdminSend(st2); return true }
             if (a.kind === 'adminselall') { pickAllTargets(st2); playSfxSet('click'); return true }
             if (a.kind === 'adminselnone') { pickNoTargets(st2); playSfxSet('click'); return true }
-            if (a.kind === 'admintarget') { togglePick(st2, a.uuid); return true }
+            if (a.kind === 'admintarget') { togglePick(st2, a.ref); return true }
             if (a.kind === 'adminfrom') {
               var fromLabel = (a.label === 'admin') ? '관리자' : '서버'
               if (st2.boxAdminFrom) {
@@ -1364,6 +1390,8 @@
                 try { st2.boxTo.setValue(String(a.name)) } catch (eP) {}
               }
               st2.toText = String(a.name)
+              st2.toRef = String(a.ref || '')
+              st2.toRefName = String(a.name)
               playSfxSet('click')
               return true
             }
@@ -1810,7 +1838,7 @@
         fillRect(g, rx + 3, ry + 5, 5, 5, C.grayDk)
       }
       drawStr(g, font, fitText(font, p.name, rw - 16), rx + 12, ry + 3, p.online ? C.paper : C.gray, false)
-      clicks.push({ x: rx, y: ry, w: rw, h: L.wPeopleRowH - 1, kind: 'person', name: p.name })
+      clicks.push({ x: rx, y: ry, w: rw, h: L.wPeopleRowH - 1, kind: 'person', name: p.name, ref: p.ref })
     }
     if (st.people.length === 0) {
       drawStr(g, font, '함께 접속한 사람이 없습니다', rp.x + 8, L.wPeopleTop + 4, C.inkFaint, false)
@@ -1943,7 +1971,7 @@
       var ry = L.aListTop + i * L.aListRowH
       var rx = L.aList.x
       var rw = L.aList.w
-      var picked = isPicked(st, tg.uuid)
+      var picked = isPicked(st, tg.ref)
       var rowHov = hit(mx, my, rx, ry, rw, L.aListRowH - 1)
       if (picked) fillRect(g, rx, ry, rw, L.aListRowH - 1, (0x2CEBC684 | 0))
       if (rowHov) fillRect(g, rx, ry, rw, L.aListRowH - 1, picked ? (0x3CFFEDBC | 0) : (0x1CFFF2C8 | 0))
@@ -1970,7 +1998,7 @@
       } else {
         fillRect(g, rx + rw - 10, ry + 6, 5, 5, C.grayDk)
       }
-      clicks.push({ x: rx, y: ry, w: rw, h: L.aListRowH - 1, kind: 'admintarget', uuid: String(tg.uuid) })
+      clicks.push({ x: rx, y: ry, w: rw, h: L.aListRowH - 1, kind: 'admintarget', ref: String(tg.ref) })
     }
     if (st.adminList.length === 0) {
       drawStr(g, font, '대상이 없습니다', L.aList.x + 4, L.aListTop + 4, C.inkFaint, false)
@@ -2198,6 +2226,8 @@
       }
       if (st.adminOk) {
         st.adminOk = false
+        st.adminIdem = ''
+        st.adminConfirm = ''
         // 전체 발송 성공 — 보낸 사람 표기는 남기고 나머지 입력을 비운다 (관리 탭 유지)
         st.adminAttach = []
         st.adminMoneyText = '0'
@@ -2211,6 +2241,9 @@
       }
       if (st.sentOk) {
         st.sentOk = false
+        st.sendReqId = ''
+        st.toRef = ''
+        st.toRefName = ''
         // 보낸 편지는 받은함에서 확인하도록
         st.attach = []
         st.moneyText = '0'
@@ -2221,7 +2254,7 @@
         if (st.boxMoney) { try { st.boxMoney.setValue('0') } catch (eM) {} }
         st.tab = TAB.INBOX
         st.picker = false
-        st.selId = st.mails.length > 0 ? st.mails[st.mails.length - 1].id : ''
+        st.selId = st.mails.length > 0 ? st.mails[0].id : ''   // 목록은 최신순
         playSfxSet('send')
       }
       if (st.mailCount > before && before > 0) playSfxSet('newmail')

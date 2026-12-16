@@ -350,32 +350,38 @@
   //   Item.of('없는:아이디') 는 이 Rhino 빌드에서 try/catch 로 잡히지 않는 예외를 던진다.
   //   그래서 부르기 전에 레지스트리 목록으로 먼저 거른다 (Shop v12 와 같은 방식).
   var ITEM_ID_SET = null
-  var ITEM_ID_TRIED = false
+  var ITEM_ID_LAST_TRY = 0
 
   function itemIdSet() {
-    if (ITEM_ID_TRIED) return ITEM_ID_SET
-    ITEM_ID_TRIED = true
+    if (ITEM_ID_SET) return ITEM_ID_SET
+    // 실패를 영구히 래치하지 않는다 (레지스트리 준비 전 호출이면 5초 뒤 재시도)
+    var now = 0
+    try { now = Number(Date.now()) } catch (eNow) { now = 0 }
+    if (ITEM_ID_LAST_TRY && (now - ITEM_ID_LAST_TRY) < 5000) return null
+    ITEM_ID_LAST_TRY = now
     var set = {}
+    var n = 0 // try 안에서 var 로 선언하면 이 Rhino 빌드에서 밖에서 안 보인다
     try {
       var list = Item.getTypeList()
-      var n = 0
       try { n = Number(list.size()) } catch (eSize) { n = 0 }
       for (var i = 0; i < n; i++) {
         var one = list.get(i)
         if (one !== null && one !== undefined) set[String(one)] = 1
       }
     } catch (eList) {
-      ITEM_ID_SET = null
-      console.warn('[거래/경매] 아이템 ID 목록을 읽지 못했습니다 — 존재 검사 없이 진행합니다: ' + eList)
+      console.warn('[거래/경매] 아이템 ID 목록을 읽지 못했습니다 — 확인될 때까지 아이템 생성을 막습니다: ' + eList)
       return null
     }
+    if (n <= 0) return null
     ITEM_ID_SET = set
     return set
   }
 
   function itemExists(itemId) {
     var set = itemIdSet()
-    if (!set) return true
+    // 목록을 못 읽으면 fail-close — 없는 ID 로 Item.of 를 불러 잡히지 않는 예외를 내는 것보다
+    // 아이템 생성을 막는 쪽이 안전하다 (목록은 5초마다 다시 읽는다)
+    if (!set) return false
     return set[String(itemId)] === 1
   }
 
@@ -394,7 +400,16 @@
     }
     if (!st) return null
     try { if (st.isEmpty()) return null } catch (e3) {}
+    // 만들어진 아이템이 요청한 ID 와 같은지 확인 (컴포넌트 파싱 실패 시 다른 아이템이 되는 것 방지)
+    try {
+      var gotId = String(st.id)
+      if (gotId && gotId !== id) return null
+    } catch (eId) {}
     try { st.setCount(n) } catch (e4) {}
+    try {
+      var gotCount = Math.floor(Number(st.getCount()))
+      if (gotCount !== n) return null
+    } catch (e5) {}
     return st
   }
 
@@ -409,7 +424,7 @@
     var name = ''
     try { name = String(stack.getHoverName().getString()) } catch (e3) { name = '' }
     if (!name) name = id
-    var meta = metaOf(comps)
+    var meta = metaOfStack(stack, comps)
     return {
       id: id,
       count: cnt,
@@ -431,14 +446,17 @@
     if (f.length < 2) return null
     var id = String(f[0])
     if (!id) return null
+    var comps = String(f.length > 2 ? f[2] : '')
+    // 표시용 등급/강화는 전송된 문자열을 믿지 않고 컴포넌트(custom_data)에서 다시 읽는다
+    var meta = metaOf(comps)
     return {
       id: id,
-      count: Math.max(1, Math.floor(numOf(f[1], 1))),
-      comps: String(f.length > 2 ? f[2] : ''),
+      count: Math.min(64, Math.max(1, Math.floor(numOf(f[1], 1)))),
+      comps: comps,
       name: String(f.length > 3 && f[3] ? f[3] : id),
-      grade: String(f.length > 4 ? f[4] : ''),
-      enh: Math.floor(numOf(f.length > 5 ? f[5] : 0, 0)),
-      key: id + '\u0001' + compsKey(f.length > 2 ? f[2] : '')
+      grade: meta.grade,
+      enh: meta.enh,
+      key: id + '\u0001' + compsKey(comps)
     }
   }
 
@@ -509,47 +527,96 @@
     return (0xFFE7E9EE | 0)
   }
 
-  // 'fsys_enh:17' 를 찾아 17 을 돌려준다 (없으면 0)
-  function numInComps(comps, key) {
+  // 최상위 컴포넌트 하나만 골라낸다. lore·custom_name 안에 적힌
+  // 'fsys_grade:"mythic"' 같은 문자열로 등급을 위조할 수 없게 하기 위함이다.
+  // 반환: 컴포넌트 값 문자열 (예: custom_data 의 '{fsys_grade:"rare",...}') 또는 ''
+  function topComponent(comps, name) {
     var s = String(comps === undefined || comps === null ? '' : comps)
-    var i = s.indexOf(key + ':')
-    if (i < 0) return 0
-    var j = i + key.length + 1
-    var out = ''
-    while (j < s.length) {
-      var ch = s.charAt(j)
-      if ((ch >= '0' && ch <= '9') || ch === '-' || ch === '+') { out += ch; j++ } else break
+    if (!s || s === '[]') return ''
+    if (s.charAt(0) === '[' && s.charAt(s.length - 1) === ']') s = s.substring(1, s.length - 1)
+    var parts = splitTopLevel(s, ',')
+    for (var i = 0; i < parts.length; i++) {
+      var part = String(parts[i]).trim()
+      var eq = part.indexOf('=')
+      if (eq < 0) continue
+      var key = part.substring(0, eq).trim()
+      if (key === name || key === 'minecraft:' + name) return part.substring(eq + 1).trim()
     }
-    if (!out) return 0
-    var n = parseInt(out, 10)
-    return isNaN(n) ? 0 : n
+    return ''
   }
 
-  // 'fsys_grade:"mythic"' → mythic
-  function strInComps(comps, key) {
-    var s = String(comps === undefined || comps === null ? '' : comps)
-    var i = s.indexOf(key + ':')
-    if (i < 0) return ''
-    var j = i + key.length + 1
-    while (j < s.length && s.charAt(j) === ' ') j++
-    if (s.charAt(j) !== '"') return ''
-    j++
-    var out = ''
-    while (j < s.length) {
-      var ch = s.charAt(j)
-      if (ch === '\\') { out += s.charAt(j + 1); j += 2; continue }
-      if (ch === '"') break
-      out += ch
-      j++
+  // '{a:1,b:"x"}' 최상위 키의 원본 값 문자열
+  function topKeyValue(objText, key) {
+    var s = String(objText === undefined || objText === null ? '' : objText).trim()
+    if (s.charAt(0) === '{' && s.charAt(s.length - 1) === '}') s = s.substring(1, s.length - 1)
+    var parts = splitTopLevel(s, ',')
+    for (var i = 0; i < parts.length; i++) {
+      var part = String(parts[i]).trim()
+      var colon = -1
+      var depth = 0
+      var inStr = false
+      for (var j = 0; j < part.length; j++) {
+        var ch = part.charAt(j)
+        if (inStr) { if (ch === '"') inStr = false; continue }
+        if (ch === '"') inStr = true
+        else if (ch === '{' || ch === '[') depth++
+        else if (ch === '}' || ch === ']') depth--
+        else if (ch === ':' && depth === 0) { colon = j; break }
+      }
+      if (colon < 0) continue
+      var k = part.substring(0, colon).trim()
+      if (k.charAt(0) === '"' && k.charAt(k.length - 1) === '"') k = k.substring(1, k.length - 1)
+      if (k === key) return part.substring(colon + 1).trim()
     }
-    return out
+    return ''
   }
 
+  function validGrade(raw) {
+    var g = String(raw === undefined || raw === null ? '' : raw).toLowerCase()
+    if (g === 'unidentified') return g
+    return gradeInfo(g) ? g : ''
+  }
+
+  function validEnh(raw) {
+    var n = Math.floor(Number(raw) || 0)
+    if (!(n > 0)) return 0
+    return Math.min(20, n)
+  }
+
+  // 등급/강화는 minecraft:custom_data 컴포넌트 안의 fsys_grade/fsys_enh 만 인정한다
   function metaOf(comps) {
-    return {
-      grade: strInComps(comps, 'fsys_grade'),
-      enh: numInComps(comps, 'fsys_enh')
+    var cd = topComponent(comps, 'custom_data')
+    if (!cd) return { grade: '', enh: 0 }
+    var gRaw = topKeyValue(cd, 'fsys_grade')
+    if (gRaw.charAt(0) === '"' && gRaw.charAt(gRaw.length - 1) === '"') {
+      try { gRaw = JSON.parse(gRaw) } catch (e) { gRaw = gRaw.substring(1, gRaw.length - 1) }
     }
+    var eRaw = topKeyValue(cd, 'fsys_enh')
+    return { grade: validGrade(gRaw), enh: validEnh(parseInt(eRaw, 10)) }
+  }
+
+  // 실제 스택에서는 컴포넌트 객체를 직접 읽는다 (문자열 파싱은 폴백)
+  function metaOfStack(stack, comps) {
+    try {
+      if (stack && typeof stack.get === 'function') {
+        var cd = stack.get('minecraft:custom_data')
+        if (cd) {
+          var tag = null
+          try { tag = (typeof cd.copyTag === 'function') ? cd.copyTag() : cd } catch (eT) { tag = null }
+          if (tag) {
+            var g = ''
+            var e = 0
+            try { g = String(tag.getString('fsys_grade') || '') } catch (eG) {}
+            try { e = Number(tag.getInt('fsys_enh')) } catch (eE) {
+              try { e = Number(tag.getDouble('fsys_enh')) } catch (eE2) { e = 0 }
+            }
+            if (g || e) return { grade: validGrade(g), enh: validEnh(e) }
+            return { grade: '', enh: 0 }
+          }
+        }
+      }
+    } catch (eAll) {}
+    return metaOf(comps)
   }
 
   // ══════════════════════════════════════════════════════════════
@@ -703,9 +770,24 @@
     gradeName: gradeName,
     gradeColor: gradeColor,
     gradeColorHi: gradeColorHi,
-    numInComps: numInComps,
-    strInComps: strInComps,
+    // 구버전 호환용 — 이제 custom_data 안에서만 찾는다 (로어 위조 방지)
+    numInComps: function (comps, key) {
+      var cd = topComponent(comps, 'custom_data')
+      return cd ? (parseInt(topKeyValue(cd, key), 10) || 0) : 0
+    },
+    strInComps: function (comps, key) {
+      var cd = topComponent(comps, 'custom_data')
+      if (!cd) return ''
+      var v = topKeyValue(cd, key)
+      if (v.charAt(0) === '"' && v.charAt(v.length - 1) === '"') {
+        try { return String(JSON.parse(v)) } catch (e) { return v.substring(1, v.length - 1) }
+      }
+      return v
+    },
+    topComponent: topComponent,
+    topKeyValue: topKeyValue,
     metaOf: metaOf,
+    metaOfStack: metaOfStack,
 
     // 경매
     classify: classify,

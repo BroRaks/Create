@@ -519,6 +519,7 @@
       best: Math.floor(nbtNum(d, 'best', 0)),
       done: Math.floor(nbtNum(d, 'done', 0)),
       claimedToday: claimed,
+      futureBlocked: nbtNum(d, 'futureBlocked', 0) !== 0,
       todayDay: todayDay,
       todayClaimable: nbtNum(d, 'todayClaimable', claimed ? 0 : 1) !== 0,
       pending: nbtStr(d, 'pending'),
@@ -545,6 +546,7 @@
     st.best = fresh.best
     st.done = fresh.done
     st.claimedToday = fresh.claimedToday
+    st.futureBlocked = fresh.futureBlocked
     st.todayDay = fresh.todayDay
     st.todayClaimable = fresh.todayClaimable
     st.pending = fresh.pending
@@ -1079,6 +1081,7 @@
     }
     if (st.msg) return st.msg
     if (st.pendingCount > 0) return '수령 대기 보상이 ' + st.pendingCount + '개 있습니다 — [수령 대기 받기] (R 새로고침)'
+    if (st.futureBlocked) return '마지막 출석 기록이 오늘보다 미래입니다 — 날짜가 닿으면 다시 찍을 수 있어요.'
     if (st.claimedToday) return '오늘 출석 완료! 내일 다시 찍을 수 있습니다. (연속 ' + st.streak + '일)'
     if (st.todayClaimable) return '오늘 도장을 찍을 수 있습니다 — [출석 체크!] (Enter)'
     return ''
@@ -1127,16 +1130,24 @@
   var state = null
   var clickedScreen = null
 
+  var lastSendAt = { claim: 0, collect: 0, refresh: 0 }
+  function sendThrottled(kind, packet, minMs) {
+    var now = nowMs()
+    if (now - (lastSendAt[kind] || 0) < minMs) return false
+    lastSendAt[kind] = now
+    try { mc.player.sendData(packet, { act: 1 }); return true } catch (e) { return false }
+  }
+
   function sendClaim() {
-    try { mc.player.sendData(A.PACKET.CLAIM, { act: 1 }) } catch (e) {}
+    return sendThrottled('claim', A.PACKET.CLAIM, 1000)
   }
 
   function sendCollect() {
-    try { mc.player.sendData(A.PACKET.COLLECT, { act: 1 }) } catch (e) {}
+    return sendThrottled('collect', A.PACKET.COLLECT, 750)
   }
 
   function sendRefresh() {
-    try { mc.player.sendData(A.PACKET.REFRESH, { act: 1 }) } catch (e) {}
+    return sendThrottled('refresh', A.PACKET.REFRESH, 1000)
   }
 
   function sendClose() {
@@ -1149,7 +1160,7 @@
       try { mc.setScreen(null) } catch (e) {}
       return
     }
-    if (action === 'refresh') { sendRefresh(); playSfxSet('tab'); return }
+    if (action === 'refresh') { if (sendRefresh()) playSfxSet('tab'); return }
     if (action === 'claim') {
       if (!st.todayClaimable) {
         st.msg = st.claimedToday ? '오늘은 이미 출석했습니다 — 내일 다시 찍을 수 있어요.' : '지금은 출석할 수 없습니다.'
@@ -1157,9 +1168,10 @@
         return
       }
       if (st.sent) return
+      if (!sendClaim()) return
       st.sent = true
+      st.sentAt = nowMs()
       st.msg = '출석 확인 중…'
-      sendClaim()
       playSfxSet('click')
       return
     }
@@ -1169,8 +1181,7 @@
         playSfxSet('deny')
         return
       }
-      sendCollect()
-      playSfxSet('click')
+      if (sendCollect()) playSfxSet('click')
       return
     }
     if (action.indexOf('day:') === 0) {
@@ -1311,6 +1322,7 @@
       },
 
       removed() {
+        if (activeAtt === this) activeAtt = null
         sendClose()
       },
 
@@ -1350,6 +1362,16 @@
       var fresh = newState(d)
       var outcome = nbtStr(d, 'outcome')
       var openNow = (activeAtt && mc.screen === activeAtt)
+      // open 플래그가 0 인 패킷(출석/수령/새로고침 결과)은 열린 창만 갱신한다.
+      // 창을 닫은 뒤 늦게 도착한 응답이 창을 다시 열지 않게 한다.
+      // (플래그가 없는 옛 서버 패킷은 기존처럼 연다)
+      var wantOpen = true
+      try {
+        if (d && typeof d.contains === 'function' && d.contains('open')) {
+          wantOpen = nbtNum(d, 'open', 1) !== 0
+        }
+      } catch (eOpen) { wantOpen = true }
+      if (!openNow && !wantOpen) return
 
       if (openNow && state) {
         applyPatch(state, d)
@@ -1395,11 +1417,36 @@
   NetworkEvents.dataReceived(A.PACKET.FORCE_CLOSE, event => {
     try {
       if (activeAtt && mc.screen === activeAtt) mc.setScreen(null)
+      activeAtt = null
     } catch (e) {}
   })
 
+  // 자정(KST) 갱신 — 창을 열어 둔 채 날짜가 바뀌면 서버에 새로고침을 요청한다.
+  // 날짜 기준은 서버와 같은 Asia/Seoul(UTC+9 고정). 클라이언트 시계가 서버보다
+  // 앞서 있으면 서버 날짜가 아직 옛 날짜라 상태가 그대로 돌아오므로, 30초 간격으로만
+  // 다시 시도한다. 판정은 어디까지나 서버가 한다.
+  function kstDateKey() {
+    var t = new Date(nowMs() + 9 * 3600 * 1000)
+    var m = t.getUTCMonth() + 1
+    var d = t.getUTCDate()
+    return String(t.getUTCFullYear()) + '-' + (m < 10 ? '0' : '') + m + '-' + (d < 10 ? '0' : '') + d
+  }
+  var lastMidnightRefreshAt = 0
+
   // 소리 — 찍히는 순간에 한 번만 (render 안에서 프레임마다 울리지 않게 hit 플래그)
   ClientEvents.tick(event => {
+    try {
+      var st0 = state
+      // 응답이 오지 않으면 출석 버튼이 영영 잠기지 않게 5초 뒤 풀어 준다
+      if (st0 && st0.sent && st0.sentAt && nowMs() - st0.sentAt > 5000) st0.sent = false
+      if (st0 && activeAtt && mc.screen === activeAtt && st0.date) {
+        var now0 = nowMs()
+        if (kstDateKey() !== st0.date && now0 - lastMidnightRefreshAt >= 30000) {
+          lastMidnightRefreshAt = now0
+          sendRefresh()
+        }
+      }
+    } catch (eMid) {}
     try {
       var st = state
       if (!st || !st.anim) return
