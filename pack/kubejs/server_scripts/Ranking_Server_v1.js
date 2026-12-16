@@ -71,6 +71,39 @@
     return '?'
   }
 
+  // 접속 중 플레이어의 GameProfile 이 가진 textures 프로퍼티(값/서명).
+  //   정품 서버에서 로그인할 때 채워지는 값 — 오프라인(더미) 서버에는 없을 수 있다.
+  function texturesOf(p) {
+    try {
+      var prof = null
+      try { prof = p.getGameProfile() } catch (e1) { prof = null }
+      if (!prof) return null
+      var props = null
+      try { props = prof.getProperties() } catch (e2) { props = null }
+      if (!props) return null
+      var col = null
+      try { col = props.get('textures') } catch (e3) { col = null }
+      if (!col) return null
+      var it = null
+      try { it = col.iterator() } catch (e4) { it = null }
+      if (!it) return null
+      if (!it.hasNext()) return null
+      var pr = it.next()
+      if (!pr) return null
+      var v = ''
+      try { v = String(pr.value() || '') } catch (e5) { v = '' }
+      if (!v) return null
+      var s = ''
+      try {
+        var sg = pr.signature()
+        if (sg !== null && sg !== undefined) s = String(sg)
+      } catch (e6) { s = '' }
+      return { v: v, s: s }
+    } catch (eAll) {
+      return null
+    }
+  }
+
   function onlinePlayers(server) {
     var out = []
     if (!server) return out
@@ -373,6 +406,14 @@
     var rec = old ? old : S.newRecord(uuid, name)
     rec.uuid = uuid
     rec.name = name
+    if (rec.skinTex === undefined) rec.skinTex = ''
+    if (rec.skinSig === undefined) rec.skinSig = ''
+    // 캐릭터 얼굴용 스킨 텍스처 — 있을 때만 바꿔 넣고, 없으면 지난 값을 유지한다
+    var tx = texturesOf(p)
+    if (tx && tx.v) {
+      rec.skinTex = tx.v
+      rec.skinSig = tx.s || ''
+    }
     var nbt = null
     try { nbt = p.persistentData } catch (e) { nbt = null }
     if (nbt) {
@@ -497,6 +538,36 @@
     return data
   }
 
+  // 랭킹판에 뜨는 인원의 스킨 텍스처 프로퍼티 — 한 줄에 uuid|name|value|signature
+  //   값이 없으면 그 줄을 빼고, 클라이언트는 첫 글자 메달리온으로 폴백한다.
+  function skinPacketText(server, board, meUuid) {
+    var list = readCache(server)
+    var byUuid = {}
+    for (var i = 0; i < list.length; i++) {
+      var rec = list[i]
+      if (!rec || !rec.uuid || !rec.skinTex) continue
+      byUuid[rec.uuid] = rec
+    }
+    var seen = {}
+    var lines = []
+    function add(uuid) {
+      var key = String(uuid || '')
+      if (!key || seen[key]) return
+      seen[key] = true
+      var r = byUuid[key]
+      if (!r) return
+      var val = String(r.skinTex || '')
+      if (!val) return
+      lines.push([key, String(r.name || ''), val, String(r.skinSig || '')].join('|'))
+    }
+    for (var c = 0; c < S.CATEGORIES.length; c++) {
+      var rows = board.rows[S.CATEGORIES[c].id] || []
+      for (var k = 0; k < rows.length; k++) add(rows[k].uuid)
+    }
+    add(meUuid)
+    return lines.join('\n')
+  }
+
   function sendRanking(p, msg) {
     var server = null
     try { server = p.server } catch (e) {}
@@ -508,6 +579,7 @@
     var data = boardPacket(board)
     data.msg = String(msg || '')
     var uuid = uuidOf(p)
+    data.skins = skinPacketText(server, board, uuid)
     for (var c = 0; c < S.CATEGORIES.length; c++) {
       var id = S.CATEGORIES[c].id
       var all = board.me[id] || []

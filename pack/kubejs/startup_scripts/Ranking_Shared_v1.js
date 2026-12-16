@@ -5,7 +5,8 @@
 // ※ 접속하는 모든 클라이언트의 kubejs/startup_scripts 에도 같은 파일이 있어야 합니다.
 //
 // 저장 형식 (모두 '|' 로 나눈 한 줄, 줄은 '\n' 으로 연결)
-//   캐시 1명 : uuid|name|nick|title|titleColor|balance|forgeAll|forgeItem|forgeGrade|lifeTotal|lifeBestId|lifeBestLv|mobKills|playTicks|updated
+//   캐시 1명 : uuid|name|nick|title|titleColor|balance|forgeAll|forgeItem|forgeGrade|lifeTotal|lifeBestId|lifeBestLv|mobKills|playTicks|updated|skinTex|skinSig
+//              (뒤의 skinTex·skinSig = 접속 중 GameProfile 의 textures 프로퍼티 값/서명 — 랭킹판 캐릭터 얼굴용)
 //   표 1줄   : rank|uuid|name|value|extra
 global.RankingShared = (function () {
   var VERSION = 1
@@ -60,7 +61,8 @@ global.RankingShared = (function () {
   }
 
   var MAX_TOP = 10          // 표에 올리는 인원
-  var CACHE_FIELDS = 15
+  var CACHE_FIELDS = 17     // 지금 저장하는 칸 수 (skinTex · skinSig 포함)
+  var CACHE_MIN_FIELDS = 15 // 예전 저장(스킨 칸 없음)도 읽는다
 
   // ───────────────────────── 숫자 표기 ─────────────────────────
   function toInt(n) {
@@ -277,7 +279,8 @@ global.RankingShared = (function () {
     return {
       uuid: String(uuid || ''), name: String(name || ''), nick: String(name || ''),
       title: '', titleColor: '', balance: 0, forgeAll: 0, forgeItem: '', forgeGrade: '',
-      lifeTotal: 0, lifeBestId: '', lifeBestLv: 0, mobKills: 0, playTicks: 0, updated: 0
+      lifeTotal: 0, lifeBestId: '', lifeBestLv: 0, mobKills: 0, playTicks: 0, updated: 0,
+      skinTex: '', skinSig: ''
     }
   }
 
@@ -286,12 +289,13 @@ global.RankingShared = (function () {
       String(r.title || ''), String(r.titleColor || ''), toInt(r.balance),
       toInt(r.forgeAll), String(r.forgeItem || ''), String(r.forgeGrade || ''),
       toInt(r.lifeTotal), String(r.lifeBestId || ''), toInt(r.lifeBestLv),
-      toInt(r.mobKills), toInt(r.playTicks), toInt(r.updated)].join('|')
+      toInt(r.mobKills), toInt(r.playTicks), toInt(r.updated),
+      String(r.skinTex || ''), String(r.skinSig || '')].join('|')
   }
 
   function decodeRecord(line) {
     var a = String(line || '').split('|')
-    if (a.length < CACHE_FIELDS) return null
+    if (a.length < CACHE_MIN_FIELDS) return null
     var r = newRecord(a[0], a[1])
     r.nick = a[2] || a[1]
     r.title = a[3] || ''
@@ -306,6 +310,8 @@ global.RankingShared = (function () {
     r.mobKills = parseInt(a[12], 10) || 0
     r.playTicks = parseInt(a[13], 10) || 0
     r.updated = parseInt(a[14], 10) || 0
+    r.skinTex = a.length > 15 ? (a[15] || '') : ''
+    r.skinSig = a.length > 16 ? (a[16] || '') : ''
     return r
   }
 
@@ -352,6 +358,7 @@ global.RankingShared = (function () {
     CATEGORIES: CATEGORIES,
     MAX_TOP: MAX_TOP,
     CACHE_FIELDS: CACHE_FIELDS,
+    CACHE_MIN_FIELDS: CACHE_MIN_FIELDS,
     GRADE_FALLBACK: GRADE_FALLBACK,
     toInt: toInt,
     fmtInt: fmtInt,

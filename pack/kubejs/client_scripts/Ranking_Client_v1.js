@@ -33,6 +33,26 @@
   var McSoundEvents = null
   try { McSoundEvents = Java.loadClass('net.minecraft.sounds.SoundEvents') } catch (e3) { McSoundEvents = null }
 
+  // 캐릭터 얼굴(스킨) — 1.21.1 바이트코드로 확인한 공개 메서드만 쓴다
+  //   PlayerFaceRenderer.draw(GuiGraphics, ResourceLocation, int, int, int, boolean hat, boolean flip)
+  //   SkinManager.getOrLoad(GameProfile) → CompletableFuture<PlayerSkin> · getInsecureSkin(GameProfile) → PlayerSkin
+  var FaceCls = null
+  try { FaceCls = Java.loadClass('net.minecraft.client.gui.components.PlayerFaceRenderer') } catch (e4) { FaceCls = null }
+  var GameProfileCls = null
+  try { GameProfileCls = Java.loadClass('com.mojang.authlib.GameProfile') } catch (e5) { GameProfileCls = null }
+  var PropertyCls = null
+  try { PropertyCls = Java.loadClass('com.mojang.authlib.properties.Property') } catch (e6) { PropertyCls = null }
+  var UUIDCls = null
+  try { UUIDCls = Java.loadClass('java.util.UUID') } catch (e7) { UUIDCls = null }
+  var FileCls = null
+  try { FileCls = Java.loadClass('java.io.File') } catch (e8) { FileCls = null }
+  var FilesCls = null
+  try { FilesCls = Java.loadClass('java.nio.file.Files') } catch (e9) { FilesCls = null }
+  var PathsCls = null
+  try { PathsCls = Java.loadClass('java.nio.file.Paths') } catch (e10) { PathsCls = null }
+  var CharsetsCls = null
+  try { CharsetsCls = Java.loadClass('java.nio.charset.StandardCharsets') } catch (e11) { CharsetsCls = null }
+
   // ══════════════════════════════════════════════════════════════
   // 색 — 흑요석 바탕 · 금박 · 등급색
   // ══════════════════════════════════════════════════════════════
@@ -82,6 +102,11 @@
     avatarGold: TEX_BASE + 'avatar_gold.png',
     avatarSilver: TEX_BASE + 'avatar_silver.png',
     avatarBronze: TEX_BASE + 'avatar_bronze.png',
+    ringPlain: TEX_BASE + 'ring_plain.png',
+    ringMe: TEX_BASE + 'ring_me.png',
+    ringGold: TEX_BASE + 'ring_gold.png',
+    ringSilver: TEX_BASE + 'ring_silver.png',
+    ringBronze: TEX_BASE + 'ring_bronze.png',
     buttonGold: TEX_BASE + 'button_gold.png',
     buttonOff: TEX_BASE + 'button_off.png',
     close: TEX_BASE + 'close.png',
@@ -120,6 +145,11 @@
     avatarGold: [48, 48],
     avatarSilver: [48, 48],
     avatarBronze: [48, 48],
+    ringPlain: [48, 48],
+    ringMe: [48, 48],
+    ringGold: [48, 48],
+    ringSilver: [48, 48],
+    ringBronze: [48, 48],
     buttonGold: [124, 36],
     buttonOff: [32, 32],
     close: [28, 28],
@@ -383,6 +413,373 @@
     return false
   }
 
+  // ══════════════════════════════════════════════════════════
+  // 캐릭터 얼굴 — 스킨 로딩 · 캐시
+  //
+  //   1) 지금 접속 중이면 탭 목록의 PlayerInfo.getSkin() → PlayerSkin.texture() 를 바로 쓴다
+  //   2) 접속 중이 아니어도 서버가 함께 내려준 textures 프로퍼티(값/서명)로 GameProfile 을 만들어
+  //      SkinManager.getOrLoad(GameProfile) 로 비동기 로드한다 (바닐라 스킨 디스크 캐시도 그대로 탐)
+  //   3) 접속 중에 받은 텍스처 프로퍼티는 클라이언트 메모리와 config/ranking_skins_v1.txt 에 챙겨 둔다
+  //   4) 아직 로딩 중이거나 스킨이 없으면 null → 화면은 첫 글자 메달리온으로 폴백
+  // ══════════════════════════════════════════════════════════
+  var FACE_FILE = 'ranking_skins_v1.txt'
+  var FACE_FAIL_MS = 30000
+  var FACE_DISK_MAX = 200
+  var SK = {
+    src: {},       // uuid -> { name, v, s } — textures 프로퍼티 (서버 패킷 · 접속자 · 디스크)
+    ready: {},     // uuid -> { tex, name, v } — 그릴 수 있는 얼굴
+    pending: {},   // uuid -> { fut, name, v, at }
+    fail: {},      // uuid -> { at, v }
+    uuids: {},     // uuid 문자열 -> java.util.UUID | null
+    diskTried: false,
+    dirty: false,
+    lastSave: 0
+  }
+
+  function isUuidText(key) {
+    var s = String(key || '')
+    if (s.length !== 36) return false
+    for (var i = 0; i < 36; i++) {
+      var c = s.charAt(i)
+      if (i === 8 || i === 13 || i === 18 || i === 23) {
+        if (c !== '-') return false
+        continue
+      }
+      if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'))) return false
+    }
+    return true
+  }
+
+  function uuidObjOf(uuid) {
+    var key = String(uuid || '')
+    if (!key) return null
+    if (SK.uuids[key] !== undefined) return SK.uuids[key]
+    if (!UUIDCls || !isUuidText(key)) { SK.uuids[key] = null; return null }
+    var u = null
+    try { u = UUIDCls.fromString(key) } catch (e) { u = null }
+    SK.uuids[key] = u
+    return u
+  }
+
+  function plainName(name) {
+    var s = String(name === undefined || name === null ? '' : name).trim()
+    var i = s.indexOf('] ')
+    if (i >= 0) s = s.substring(i + 2)
+    if (!s) s = 'player'
+    return s
+  }
+
+  // GameProfile 의 properties 에서 textures 프로퍼티 하나를 꺼낸다
+  function texturesOfProfile(prof) {
+    if (!prof) return null
+    try {
+      var props = prof.getProperties()
+      if (!props) return null
+      var col = props.get('textures')
+      if (!col) return null
+      var it = null
+      try { it = col.iterator() } catch (e1) { it = null }
+      if (!it || !it.hasNext()) return null
+      var pr = it.next()
+      if (!pr) return null
+      var v = ''
+      try { v = String(pr.value() || '') } catch (e2) { v = '' }
+      if (!v) return null
+      var s = ''
+      try {
+        var sg = pr.signature()
+        if (sg !== null && sg !== undefined) s = String(sg)
+      } catch (e3) { s = '' }
+      return { v: v, s: s }
+    } catch (eAll) {}
+    return null
+  }
+
+  function texturesOfInfo(info) {
+    if (!info) return null
+    var prof = null
+    try { prof = info.getProfile() } catch (e0) { prof = null }
+    if (!prof) return null
+    var tx = texturesOfProfile(prof)
+    if (!tx) return null
+    var nm = ''
+    try { nm = String(prof.getName() || '') } catch (e1) { nm = '' }
+    return { v: tx.v, s: tx.s, name: nm }
+  }
+
+  function setSkinSource(uuid, name, v, s) {
+    var key = String(uuid || '')
+    if (!key || !v) return
+    var cur = SK.src[key]
+    if (cur && cur.v === v) {
+      if (name && !cur.name) cur.name = String(name)
+      if (s && !cur.s) cur.s = String(s)
+      return
+    }
+    SK.src[key] = {
+      name: String(name || (cur && cur.name) || ''),
+      v: String(v),
+      s: String(s || '')
+    }
+    SK.dirty = true
+    // 텍스처가 바뀌었으면(스킨 변경) 예전 얼굴을 버리고 다시 불러오게 한다
+    if (SK.ready[key]) delete SK.ready[key]
+    if (SK.pending[key]) delete SK.pending[key]
+    if (SK.fail[key]) delete SK.fail[key]
+  }
+
+  // ── 클라이언트 디스크 캐시 (config/ranking_skins_v1.txt) ──────────
+  function skinFilePath() {
+    if (!FileCls) return ''
+    var base = null
+    try { base = mc.gameDirectory } catch (e0) { base = null }
+    if (!base) return ''
+    try {
+      var dir = new FileCls(base, 'config')
+      var f = new FileCls(dir, FACE_FILE)
+      return String(f.getPath())
+    } catch (e1) {}
+    return ''
+  }
+
+  function loadSkinDisk() {
+    if (SK.diskTried) return
+    SK.diskTried = true
+    if (!FilesCls || !PathsCls) return
+    var path = skinFilePath()
+    if (!path) return
+    try {
+      var p = PathsCls.get(path)
+      if (!FilesCls.exists(p)) return
+      var text = ''
+      try { text = String(FilesCls.readString(p)) } catch (e1) { text = '' }
+      if (!text) return
+      var lines = text.split('\n')
+      var n = 0
+      for (var i = 0; i < lines.length && n < FACE_DISK_MAX; i++) {
+        var line = String(lines[i]).trim()
+        if (!line) continue
+        var a = line.split('|')
+        if (a.length < 4) continue
+        var uuid = a[0]
+        var nm = a[1]
+        var v = a[2]
+        var s = a[3]
+        if (!isUuidText(uuid) || !v) continue
+        if (!SK.src[uuid]) {
+          SK.src[uuid] = { name: nm, v: v, s: s }
+          n++
+        }
+      }
+    } catch (e) {}
+  }
+
+  function saveSkinDisk() {
+    if (!SK.dirty) return
+    var now = Date.now()
+    if (!FilesCls || !PathsCls) { SK.dirty = false; return }
+    var path = skinFilePath()
+    if (!path) { SK.dirty = false; return }
+    var lines = []
+    for (var uuid in SK.src) {
+      var it = SK.src[uuid]
+      if (!it || !it.v || !isUuidText(uuid)) continue
+      lines.push([uuid, String(it.name || ''), String(it.v), String(it.s || '')].join('|'))
+      if (lines.length >= FACE_DISK_MAX) break
+    }
+    try {
+      var p = PathsCls.get(path)
+      try { if (p.getParent()) FilesCls.createDirectories(p.getParent()) } catch (e0) {}
+      var text = lines.join('\n') + '\n'
+      var ok = false
+      try { FilesCls.writeString(p, text); ok = true } catch (e1) { ok = false }
+      if (!ok) {
+        try { FilesCls.writeString(p, text, CharsetsCls.UTF_8); ok = true } catch (e2) { ok = false }
+      }
+      if (ok) { SK.dirty = false; SK.lastSave = now }
+    } catch (eAll) {}
+  }
+
+  // ── 접속 중 PlayerInfo · SkinManager ───────────────────────────
+  function onlineInfoOf(uuid) {
+    var conn = null
+    try { conn = mc.getConnection() } catch (e0) { conn = null }
+    if (!conn) return null
+    var u = uuidObjOf(uuid)
+    if (!u) return null
+    try {
+      var info = conn.getPlayerInfo(u)
+      if (info) return info
+    } catch (e1) {}
+    return null
+  }
+
+  // 기본(스티브) 스킨은 textureUrl() 이 null 이다 — 진짜로 불러온 스킨만 쓴다
+  function realTextureOf(skin) {
+    if (!skin) return null
+    var url = null
+    try { url = skin.textureUrl() } catch (e0) { url = null }
+    if (!url) return null
+    var tex = null
+    try { tex = skin.texture() } catch (e1) { tex = null }
+    return tex || null
+  }
+
+  function resolveSkinFuture(uuid, fut, nm, vend) {
+    var skin = null
+    try { skin = fut.join() } catch (e0) { skin = null }
+    delete SK.pending[uuid]
+    var tex = realTextureOf(skin)
+    if (tex) {
+      SK.ready[uuid] = { tex: tex, name: nm, v: vend }
+      delete SK.fail[uuid]
+    } else {
+      SK.fail[uuid] = { at: Date.now(), v: vend }
+    }
+  }
+
+  function startSkinLoad(uuid, displayName) {
+    var src = SK.src[uuid]
+    var vend = src ? src.v : ''
+    if (!GameProfileCls || !PropertyCls) {
+      SK.fail[uuid] = { at: Date.now(), v: vend }
+      return
+    }
+    var u = uuidObjOf(uuid)
+    if (!u) {
+      SK.fail[uuid] = { at: Date.now(), v: vend }
+      return
+    }
+    var nm = (src && src.name) ? src.name : plainName(displayName)
+    if (!nm) nm = 'player'
+    var sm = null
+    try { sm = mc.getSkinManager() } catch (e0) { sm = null }
+    if (!sm) {
+      SK.fail[uuid] = { at: Date.now(), v: vend }
+      return
+    }
+    try {
+      var profile = new GameProfileCls(u, nm)
+      if (src && src.v) {
+        var prop = null
+        if (src.s) {
+          try { prop = new PropertyCls('textures', src.v, src.s) } catch (e1) { prop = null }
+        }
+        if (!prop) prop = new PropertyCls('textures', src.v)
+        profile.getProperties().put('textures', prop)
+      }
+      var fut = null
+      try { fut = sm.getOrLoad(profile) } catch (e2) { fut = null }
+      if (!fut) {
+        SK.fail[uuid] = { at: Date.now(), v: vend }
+        return
+      }
+      // 이미 메모리 캐시에 올라와 있으면 즉시 쓴다
+      try {
+        var quick = sm.getInsecureSkin(profile)
+        var qtex = realTextureOf(quick)
+        if (qtex) {
+          SK.ready[uuid] = { tex: qtex, name: nm, v: vend }
+          delete SK.pending[uuid]
+          delete SK.fail[uuid]
+          return
+        }
+      } catch (e3) {}
+      var done = false
+      try { done = !!fut.isDone() } catch (e4) { done = false }
+      if (done) {
+        resolveSkinFuture(uuid, fut, nm, vend)
+        if (SK.ready[uuid]) return
+        return
+      }
+      SK.pending[uuid] = { fut: fut, name: nm, v: vend, at: Date.now() }
+    } catch (eAll) {
+      SK.fail[uuid] = { at: Date.now(), v: vend }
+    }
+  }
+
+  // 이 uuid 에 그릴 수 있는 스킨 텍스처(ResourceLocation). 없으면 null → 첫 글자 메달리온
+  function faceTextureFor(uuid, displayName) {
+    var key = String(uuid || '')
+    if (!key || !isUuidText(key)) return null
+    if (!SK.diskTried) loadSkinDisk()
+
+    // 1) 지금 접속 중이면 탭 목록의 PlayerSkin 을 바로 쓴다
+    var info = onlineInfoOf(key)
+    if (info) {
+      var tx = texturesOfInfo(info)
+      if (tx) setSkinSource(key, tx.name || plainName(displayName), tx.v, tx.s)
+      var skin = null
+      try { skin = info.getSkin() } catch (e0) { skin = null }
+      var liveTex = realTextureOf(skin)
+      if (liveTex) {
+        SK.ready[key] = { tex: liveTex, name: (tx && tx.name) ? tx.name : plainName(displayName), v: tx ? tx.v : '' }
+        delete SK.pending[key]
+        delete SK.fail[key]
+        saveSkinDisk()
+        return liveTex
+      }
+    }
+
+    // 2) 메모리에 이미 불러 둔 얼굴
+    var r = SK.ready[key]
+    if (r && r.tex) return r.tex
+
+    // 3) 비동기 로드가 끝났는지 확인
+    var p = SK.pending[key]
+    if (p) {
+      var isDone = false
+      try { isDone = !!p.fut.isDone() } catch (e1) { isDone = false }
+      if (isDone) {
+        resolveSkinFuture(key, p.fut, p.name, p.v)
+        r = SK.ready[key]
+        if (r && r.tex) return r.tex
+      }
+      return null
+    }
+
+    // 4) 실패한 뒤에는 잠시 기다린다 (같은 텍스처면 30초에 한 번 다시 시도)
+    var src = SK.src[key]
+    var sv = src ? src.v : ''
+    var f = SK.fail[key]
+    if (f) {
+      if (f.v === sv && (Date.now() - f.at) < FACE_FAIL_MS) return null
+      delete SK.fail[key]
+    }
+
+    // 5) 새로 불러온다 — 서버 패킷/접속 중에 챙긴 textures 프로퍼티로 GameProfile 을 만든다
+    startSkinLoad(key, displayName)
+    saveSkinDisk()
+    r = SK.ready[key]
+    return (r && r.tex) ? r.tex : null
+  }
+
+  function drawFace(g, tex, x, y, size, hat) {
+    if (!FaceCls || !tex) return false
+    try {
+      FaceCls.draw(g, tex, Math.round(x), Math.round(y), Math.round(size), !!hat, false)
+      return true
+    } catch (e) {
+      return false
+    }
+  }
+
+  // 8x8 첫 글자 메달리온 글자 — 작은 칸에 맞춰 줄여 가운데 그린다
+  function drawMiniCenter(g, font, text, cx, cy, color) {
+    var s = String(text === undefined || text === null ? '' : text)
+    if (!s) return
+    var w = font.width(s)
+    try {
+      g.pose().pushPose()
+      g.pose().translate(Math.round(cx), Math.round(cy), 0)
+      g.pose().scale(0.62, 0.62, 1)
+      drawStr(g, font, s, Math.round(-w / 2), -4, color, true)
+      g.pose().popPose()
+      return
+    } catch (e) {}
+    drawCenterStr(g, font, s, cx, cy - 4, color, true)
+  }
+
   // ══════════════════════════════════════════════════════════════
   // 상태 · 패킷
   // ══════════════════════════════════════════════════════════════
@@ -428,6 +825,27 @@
     }
   }
 
+  // 서버가 내려준 스킨 텍스처 목록 — 줄마다 uuid|name|value|signature
+  function applyPacketSkins(text) {
+    if (!SK.diskTried) loadSkinDisk()
+    var s = String(text === undefined || text === null ? '' : text)
+    if (!s) return
+    var lines = s.split('\n')
+    for (var i = 0; i < lines.length; i++) {
+      var line = String(lines[i]).trim()
+      if (!line) continue
+      var a = line.split('|')
+      if (a.length < 4) continue
+      var uuid = a[0]
+      var nm = a[1]
+      var v = a[2]
+      var sg = a[3]
+      if (!isUuidText(uuid) || !v) continue
+      setSkinSource(uuid, nm, v, sg)
+    }
+    saveSkinDisk()
+  }
+
   function applyData(data) {
     var cats = {}
     for (var c = 0; c < S.CATEGORIES.length; c++) {
@@ -444,6 +862,7 @@
     state.msg = dStr(data, 'msg')
     state.hasData = true
     if (!state.cats[state.tab]) state.tab = S.CATEGORIES[0].id
+    try { applyPacketSkins(dStr(data, 'skins')) } catch (eSk) {}
   }
 
   function myUuid() {
@@ -756,12 +1175,31 @@
       var avY = top - avSize - 2 + Math.round(bob)
       var isMe = row && me && row.uuid === me
       var akey = isMe ? 'avatarMe' : def.avatar
+      var podFace = null
+      if (row) {
+        try { podFace = faceTextureFor(row.uuid, row.name) } catch (eFc) { podFace = null }
+      }
       if (!txFit(g, akey, avX, avY, avSize, avSize)) {
         fillRect(g, avX, avY, avSize, avSize, TH.ink2)
         boxBorder(g, avX, avY, avSize, avSize, def.rank === 1 ? TH.gold : TH.goldDk)
       }
       if (row) {
-        drawCenterStr(g, font, initialOf(row.name), avX + avSize / 2, avY + 8, def.rank === 1 ? TH.goldHi : TH.cream, true)
+        var drewPodFace = false
+        if (podFace) {
+          // 얼굴 16x16 — 원형 틀의 안쪽 지름(20)보다 조금 큰 정사각형이라 네 모서리가 테두리 띠 안으로 숨어든다
+          var fs = 16
+          var fx = avX + Math.round((avSize - fs) / 2)
+          var fy = avY + Math.round((avSize - fs) / 2)
+          drewPodFace = drawFace(g, podFace, fx, fy, fs, true)
+          if (drewPodFace) {
+            // 얼굴 위에 테두리 띠만 다시 덮어 원형 프레임으로 마감한다
+            var rkey = isMe ? 'ringMe' : ('ring' + String(def.avatar).substring(6))
+            txFit(g, rkey, avX, avY, avSize, avSize)
+          }
+        }
+        if (!drewPodFace) {
+          drawCenterStr(g, font, initialOf(row.name), avX + avSize / 2, avY + 8, def.rank === 1 ? TH.goldHi : TH.cream, true)
+        }
         // 이름 (폭에 맞춰 자르고, 왼쪽에 왕관)
         var label = fitText(font, row.name, POD_W - 18)
         var nameColor = def.rank === 1 ? TH.goldHi : TH.cream
@@ -843,12 +1281,22 @@
         fillRect(g, x, y, rowW, ROW_H, isMe ? (0x3340C0FF | 0) : (0x22FFFFFF | 0))
       }
       var rankCol = e.rank === 1 ? TH.goldHi : (e.rank === 2 ? TH.silver : (e.rank === 3 ? TH.bronze : TH.creamDim))
-      // 순위 — 앞에 작은 마름모 (내 줄은 청록)
+      // 순위 — 오른쪽 정렬
       drawRightStr(g, font, String(e.rank), x + 18, y + 1, rankCol, false)
-      if (!isMe) {
-        var markCol = e.rank <= 3 ? rankCol : (0x66D8B36A | 0)
-        fillRect(g, x + 24, y + 3, 4, 4, markCol)
-        fillRect(g, x + 25, y + 2, 2, 6, markCol)
+      // 4위 이하 목록의 얼굴 — 8x8 (스킨 머리가 원래 8x8 텍셀이라 그대로 1:1)
+      var rowFace = null
+      try { rowFace = faceTextureFor(e.uuid, e.name) } catch (eRf) { rowFace = null }
+      var drewRowFace = false
+      if (rowFace) drewRowFace = drawFace(g, rowFace, x + 22, y, 8, true)
+      if (!drewRowFace) {
+        // 첫 글자 메달리온 — 8x8 작은 틀 안에 첫 글자
+        var miniX = x + 22
+        var miniY = y
+        var miniKey = isMe ? 'avatarMe' : 'avatar'
+        if (!txFit(g, miniKey, miniX, miniY, 8, 8)) {
+          fillRect(g, miniX, miniY, 8, 8, (0xFF141821 | 0))
+        }
+        drawMiniCenter(g, font, initialOf(e.name), miniX + 4, miniY + 4, isMe ? TH.goldHi : rankCol)
       }
       var nameColor = isMe ? TH.emerald : (e.rank <= 3 ? TH.cream : (0xFFDCE2EC | 0))
       drawStr(g, font, fitText(font, e.name, 150), x + 33, y + 1, nameColor, false)
@@ -879,8 +1327,20 @@
       boxBorder(g, 10, y, W - 20, ME_H, TH.goldDk)
     }
     var av = 13
+    var meUuid = myUuid()
+    var meNm = myName()
+    var meFace = null
+    try { meFace = faceTextureFor(meUuid, meNm) } catch (eMf) { meFace = null }
     if (!txFit(g, 'avatarMe', 17, y + 2, av, av)) dot(g, 23, y + 8, 3, TH.gold)
-    drawCenterStr(g, font, initialOf(myName()), 17 + av / 2, y + 4, TH.goldHi, true)
+    var drewMeFace = false
+    if (meFace) {
+      var mfs = 8
+      var mfx = 17 + Math.floor((av - mfs) / 2)
+      var mfy = y + 2 + Math.floor((av - mfs) / 2)
+      drewMeFace = drawFace(g, meFace, mfx, mfy, mfs, true)
+      if (drewMeFace) txFit(g, 'ringMe', 17, y + 2, av, av)
+    }
+    if (!drewMeFace) drawCenterStr(g, font, initialOf(meNm), 17 + av / 2, y + 4, TH.goldHi, true)
     drawStr(g, font, '내 순위', 35, y + 5, TH.gold, true)
     var rankText = S.fmtRank(me.rank)
     var rankColor = me.rank === 1 ? TH.goldHi : (me.rank > 0 ? TH.cream : TH.faint)

@@ -17,7 +17,7 @@ NeoForge 1.21.1 / KubeJS 2101.7.2 기준. 서버에 모인 기록으로 5개 분
 | `kubejs/startup_scripts/Ranking_Shared_v1.js` | 카테고리 정의 · 값 표기 · 등수 계산 · 저장 문자열 형식 · 패킷 이름 |
 | `kubejs/server_scripts/Ranking_Server_v1.js` | 접속자 집계, 60초 주기 갱신, `server.persistentData` 캐시, `/랭킹` 명령어 |
 | `kubejs/client_scripts/Ranking_Client_v1.js` | 랭킹판 화면 (단상·목록·내 순위·탭·새로고침·휠) |
-| `kubejs/assets/kubejs/textures/gui/ranking_v1/*.png` | 36장 — 창·판·탭·줄·단상 3종·왕관 4종·아바타 5종·아이콘 6종 등 |
+| `kubejs/assets/kubejs/textures/gui/ranking_v1/*.png` | 41장 — 창·판·탭·줄·단상 3종·왕관 4종·아바타 5종·얼굴 테두리 띠 5종·아이콘 6종 등 |
 
 `Ranking_Shared_v1.js` 는 startup 파일이라 바꾸면 **게임 재시작**이 필요합니다.
 서버에만 있으면 되는 것은 `_Server`, 접속자 전원에게 있어야 하는 것은 `_Shared`·`_Client`·텍스처입니다.
@@ -43,8 +43,11 @@ NeoForge 1.21.1 / KubeJS 2101.7.2 기준. 서버에 모인 기록으로 5개 분
 
 ```
 uuid|name|nick|title|titleColor|balance|forgeAll|forgeItem|forgeGrade|
-lifeTotal|lifeBestId|lifeBestLv|mobKills|playTicks|updated
+lifeTotal|lifeBestId|lifeBestLv|mobKills|playTicks|updated|skinTex|skinSig
 ```
+
+* `skinTex`·`skinSig` 는 접속 중 `GameProfile` 의 `textures` 프로퍼티 값/서명입니다(없으면 빈칸).
+  예전 15칸 캐시도 그대로 읽습니다.
 
 * 접속·접속 종료 때도 그 사람 한 명만 갱신합니다.
 * **역대 최고 강화**는 지금 든 장비보다 캐시에 남은 값이 크면 그대로 둡니다 — 장비를 잃어도 기록이 남습니다.
@@ -59,6 +62,12 @@ lifeTotal|lifeBestId|lifeBestLv|mobKills|playTicks|updated
 * 1위 단상에는 `분야 1위` 리본이 걸립니다.
 * 10위 밖이면 목록 끝에 `· · ·` 구분선과 **내 근처 한 줄**이 붙습니다. 그때 목록이 7줄을 넘어 **마우스 휠 스크롤**이 생기고 오른쪽에 얇은 스크롤 막대가 나옵니다.
 * 하단 고정줄: 내 아바타 · **내 순위** · (분야별 부가 정보) · 내 값. 분야 머리 오른쪽에 `참가 N명 · 몇 분 전`이 표시됩니다.
+* 단상 1~3위·4~10위 목록·내 순위 아바타에는 **실제 마인크래프트 캐릭터 얼굴**이 들어갑니다 (`PlayerFaceRenderer.draw`, 모자 레이어 포함).
+  - 접속 중이면 `getConnection().getPlayerInfo(uuid).getSkin()` 의 스킨을 바로 씁니다.
+  - 오프라인이어도 서버가 `ranking:open` 패킷의 `skins`(한 줄 `uuid|name|value|signature`)로 내려준
+    `textures` 프로퍼티로 `GameProfile` 을 만들어 `SkinManager.getOrLoad()` 로 비동기 로드합니다(바닐라 스킨 디스크 캐시 이용).
+  - 접속 중에 받은 텍스처는 클라이언트 `config/ranking_skins_v1.txt` 에도 남겨, 서버 캐시에 없어도 다시 불러옵니다.
+  - 스킨을 못 불러왔거나 로딩 중이면 기존 **첫 글자 메달리온**으로 폴백합니다(기본 스티브 스킨은 쓰지 않음).
 * 새로고침 단추(오른쪽 위)는 서버에 재집계를 요청하고 900ms 동안 회전 점이 돕니다. `R` 키도 같습니다.
 * 화면이 작으면(창 392×264 가 안 들어가면) 통째로 축소합니다(하한 0.5배). 480×270·854×480 은 1배.
 
@@ -81,8 +90,9 @@ lifeTotal|lifeBestId|lifeBestLv|mobKills|playTicks|updated
 ## 검사
 
 ```
-python3 ranking_qa/run_qa.py          # 구문·재선언·블록 스코프·텍스처 해상도·집계/정렬/동점/캐시·UI 3해상도
+python3 ranking_qa/run_qa.py          # 구문·재선언·블록 스코프·텍스처 해상도·집계/정렬/동점/캐시·얼굴 스킨 경로·UI 3해상도
 python3 ranking_qa/preview_rank.py life 854 480   # 실제 클라 코드로 미리보기 PNG
+python3 ranking_qa/preview_rank.py wealth 480 270 "" Ranking_v1_얼굴스킨_미리보기.png   # 얼굴 스킨 미리보기
 ```
 
 `run_qa.py` 는 서버 스크립트를 quickjs 목 위에서 실제로 돌려 `/랭킹` 패킷을 뜯어보고,
