@@ -161,7 +161,7 @@
     iconSkull: [32, 32],
     iconHourglass: [32, 32],
     chip: [48, 24],
-    tagKing: [112, 28],
+    tagKing: [136, 24],
     divider: [256, 8],
     glow: [128, 128]
   }
@@ -1142,7 +1142,8 @@
       }
       // ── 1위 리본 — 단상 앞면 위쪽에 건다
       if (def.rank === 1) {
-        var rbW = 46
+        // 글자 '분야 1위'(약 39px)가 좌우 장식(마름모)에 붙지 않게 폭을 넉넉히 준다
+        var rbW = 68
         var rbH = 12
         var rbX = x + Math.round((POD_W - rbW) / 2)
         var rbY = top + 1
@@ -1299,7 +1300,8 @@
         drawMiniCenter(g, font, initialOf(e.name), miniX + 4, miniY + 4, isMe ? TH.goldHi : rankCol)
       }
       var nameColor = isMe ? TH.emerald : (e.rank <= 3 ? TH.cream : (0xFFDCE2EC | 0))
-      drawStr(g, font, fitText(font, e.name, 150), x + 33, y + 1, nameColor, false)
+      // 8x8 얼굴(x+22~x+30)과 이름 사이에 6px 여백을 둔다
+      drawStr(g, font, fitText(font, e.name, 150), x + 36, y + 1, nameColor, false)
       var ex = extraText(cat.id, e.extra)
       if (ex) {
         drawRightStr(g, font, fitText(font, ex, 92), x + rowW - 92, y + 1, extraColor(cat.id, e.extra), false)
