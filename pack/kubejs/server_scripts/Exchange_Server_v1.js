@@ -1630,7 +1630,7 @@
     return { legs: legs, matched: qty - left, residual: left }
   }
 
-  function placeOrder(server, p, side, slot, price, qty, expectId, idem) {
+  function placeOrder(server, p, side, slot, price, qty, expectId, idem, itemIdOverride) {
     if (!ensureLoaded(server)) {
       sendState(server, p, '거래소 저장소에 문제가 있어 등록을 잠시 막았습니다. 관리자에게 알려 주세요.')
       return
@@ -1647,7 +1647,28 @@
       sendState(server, p, bad)
       return
     }
-    var peek = peekSlot(p, slot)
+    var peek = null
+    if (side === 'buy' && itemIdOverride) {
+      // 이름 검색 구매 주문 — 가방에 없어도 아이템 ID 만으로 등록한다.
+      // 서버 검증: 형식·존재·생성 가능·거래 불가 아이템 차단.
+      var wantId = String(itemIdOverride)
+      var DENY = {
+        'minecraft:air': 1, 'minecraft:bedrock': 1, 'minecraft:barrier': 1,
+        'minecraft:command_block': 1, 'minecraft:chain_command_block': 1,
+        'minecraft:repeating_command_block': 1, 'minecraft:structure_block': 1,
+        'minecraft:structure_void': 1, 'minecraft:jigsaw': 1,
+        'minecraft:debug_stick': 1, 'minecraft:knowledge_book': 1,
+        'minecraft:light': 1, 'minecraft:spawner': 1
+      }
+      if (DENY[wantId] || !TA.itemExists(wantId) || !TA.makeStack(wantId, 1, '')) {
+        sendState(server, p, '구매 주문을 올릴 수 없는 아이템입니다.')
+        return
+      }
+      peek = { id: wantId, comps: '', name: wantId, grade: '', enh: 0, count: 0, key: keyOf(wantId, '') }
+      slot = -1
+    } else {
+      peek = peekSlot(p, slot)
+    }
     if (!peek) {
       sendState(server, p, '그 칸에 아이템이 없습니다.')
       return
@@ -2475,6 +2496,18 @@
       processAll(server)
       trySendPending(server, uuidOf(p))
       openMailbox(server, p)
+      return
+    }
+    if (act === 'place_buy_item') {
+      var wantItemId = String(nbtStr(event.data, 'itemId') || '').substring(0, 128)
+      if (!wantItemId) {
+        sendState(server, p, '구매할 아이템을 먼저 골라 주세요.')
+        return
+      }
+      placeOrder(server, p, 'buy', -1,
+        Math.floor(nbtNum(event.data, 'price', -1)),
+        Math.floor(nbtNum(event.data, 'qty', -1)),
+        String(nbtStr(event.data, 'expectId') || ''), idem, wantItemId)
       return
     }
     if (act === 'place_sell' || act === 'place_buy') {

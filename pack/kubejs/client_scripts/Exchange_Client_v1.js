@@ -355,6 +355,8 @@
     try { box.setBordered(false) } catch (eB) {}
     try { box.setTextColor(C.txt) } catch (eT) {}
     try { box.setTextColorUneditable(C.txtFaint) } catch (eU) {}
+    // EditBox 기본 글자 그림자는 밝은 양피지 위에서 글자가 두 겹으로 보인다
+    try { box.setTextShadow(false) } catch (eS) {}
     return box
   }
 
@@ -441,12 +443,14 @@
     if (s > 4) s = 4
     var half = 8 * s
     var pushed = false
+    var drawn = false
     try {
       g.pose().pushPose()
       pushed = true
       g.pose().translate(Math.round(cx - half), Math.round(cy - half), 0)
       g.pose().scale(s, s, 1)
       g.renderItem(st, 0, 0)
+      drawn = true
     } catch (e) {
       // 이 아이템만 건너뛰고 나머지는 계속 그린다.
       // push 가 실패했는데 pop 하면 바깥 pose 스택이 깨져 렌더 크래시가 난다.
@@ -455,6 +459,252 @@
     } finally {
       if (pushed) { try { g.pose().popPose() } catch (e2) {} }
     }
+    if (drawn) drawIconDurability(g, rec, st, cx, cy, s)
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  // 호버 툴팁 — 인벤토리처럼 실제 아이템 설명 + 내구도
+  //   표시용 스택에서 바닐라 툴팁 줄(인첸트·공격력·방어력·설명 등)을
+  //   그대로 가져오고, 등급/강화와 내구도(수치+바)를 덧붙인다.
+  //   인첸트 직접 세팅이 실패한 경우에만 문자열 인첸트 줄로 보완한다.
+  // ══════════════════════════════════════════════════════════════
+  var tipCtxCls = null
+  var tipFlagCls = null
+  var tipApiBroken = false
+  var tipCache = {}
+
+  function cleanTipText(c) {
+    var s = ''
+    try { s = String(c.getString()) } catch (e) { s = String(c) }
+    var out = ''
+    for (var i = 0; i < s.length; i++) {
+      if (s.charCodeAt(i) === 167) { i++; continue }
+      out += s.charAt(i)
+    }
+    return out
+  }
+
+  function realTipLines(st) {
+    if (tipApiBroken || !st) return null
+    var out = null
+    try {
+      if (!mc || !mc.level) return null
+      if (!tipCtxCls) {
+        tipCtxCls = Java.loadClass('net.minecraft.world.item.Item$TooltipContext')
+        tipFlagCls = Java.loadClass('net.minecraft.world.item.TooltipFlag$Default')
+      }
+      var list = st.getTooltipLines(tipCtxCls.of(mc.level), mc.player, tipFlagCls.NORMAL)
+      if (!list) return null
+      out = []
+      for (var i = 0; i < list.size() && i < 28; i++) out.push(cleanTipText(list.get(i)))
+    } catch (e) {
+      // 이 환경에서 툴팁 API 를 쓸 수 없으면 다시 시도하지 않고 요약으로 대체한다
+      tipApiBroken = true
+      return null
+    }
+    return (out && out.length > 0) ? out : null
+  }
+
+  function compIntOf(comps, key) {
+    var s = String(comps || '')
+    var re = new RegExp('(^|[,\\[])(minecraft:)?' + key + '=(-?\\d+)')
+    var m = s.match(re)
+    return m ? parseInt(m[3], 10) : null
+  }
+
+  // 내구도 {remain, max, ratio, damaged} — 내구도 없는 아이템은 null
+  function durabilityOf(rec, st) {
+    var max = 0
+    var dmg = 0
+    var ok = false
+    if (st) {
+      try {
+        max = Number(st.getMaxDamage())
+        dmg = Number(st.getDamageValue())
+        ok = isFinite(max) && isFinite(dmg)
+      } catch (e) { ok = false }
+    }
+    if (!ok || !(max > 0)) {
+      var cmax = compIntOf(rec ? rec.comps : '', 'max_damage')
+      var cdmg = compIntOf(rec ? rec.comps : '', 'damage')
+      if (cmax !== null && cmax > 0) max = cmax
+      if (cdmg !== null) dmg = cdmg
+      if (!(max > 0)) return null
+    }
+    if (!(dmg > 0)) dmg = 0
+    if (dmg > max) dmg = max
+    return { remain: max - dmg, max: max, ratio: (max - dmg) / max, damaged: dmg > 0 }
+  }
+
+  function durColorOf(ratio) {
+    if (ratio > 0.5) return C.green
+    if (ratio > 0.25) return (0xFFB06E00 | 0)
+    return C.red
+  }
+
+  function isUnbreakable(rec) {
+    return /(^|[,[])(minecraft:)?unbreakable=/.test(String(rec ? rec.comps || '' : ''))
+  }
+
+  // 아이콘 아래 바닐라식 내구도 바 (닳았을 때만)
+  function drawIconDurability(g, rec, st, cx, cy, scale) {
+    var d = durabilityOf(rec, st)
+    if (!d || !d.damaged) return
+    var w = Math.max(8, Math.round(13 * scale))
+    var x = Math.round(cx - w / 2)
+    var y = Math.round(cy + 6 * scale)
+    var pushed = false
+    try {
+      g.pose().pushPose()
+      pushed = true
+      g.pose().translate(0, 0, 300)
+      fillRect(g, x, y, w, 2, (0xFF000000 | 0))
+      fillRect(g, x, y, Math.max(1, Math.round(w * d.ratio)), 1, durColorOf(d.ratio))
+    } catch (e) {} finally {
+      if (pushed) { try { g.pose().popPose() } catch (eP) {} }
+    }
+  }
+
+  function enhBonusText(itemId, enh) {
+    if (!(enh > 0)) return ''
+    var fs = null
+    try { fs = global.ForgeShared } catch (e) { fs = null }
+    if (!fs || typeof fs.bonusOfItem !== 'function') return ''
+    var b = null
+    try { b = fs.bonusOfItem(String(itemId || ''), enh, []) } catch (e2) { return '' }
+    if (!b) return ''
+    var parts = []
+    if (b.atk > 0) parts.push('공격력 +' + (Math.round(b.atk * 100) / 100))
+    if (b.armor > 0) parts.push('방어력 +' + (Math.round(b.armor * 100) / 100))
+    if (b.minePct > 0) parts.push('채굴 +' + Math.round(b.minePct) + '%')
+    return parts.join(' · ')
+  }
+
+  // 실제 툴팁 줄을 양피지 색으로 옮긴다 (첫 줄=이름은 호출 쪽에서 이미 넣음)
+  function appendRealTipLines(lines, real, ench, name) {
+    var i
+    for (i = 0; i < ench.length; i++) {
+      if (!real || real.indexOf(ench[i]) < 0) lines.push({ text: ench[i], color: C.blue })
+    }
+    if (!real) return
+    var lastSpacer = true
+    for (i = 1; i < real.length && lines.length < 24; i++) {
+      var t = String(real[i] || '')
+      if (!t.replace(/\s/g, '')) {
+        if (!lastSpacer) { lines.push({ text: '', color: C.txtFaint, spacer: true }); lastSpacer = true }
+        continue
+      }
+      if (t === name) continue
+      // 고급 툴팁의 내구도 줄은 아래 바+수치로 대신 보여 준다
+      if (/^내구도\s*[:：]?\s*\d+\s*\/\s*\d+/.test(t)) continue
+      var col = C.txtDim
+      if (ench.indexOf(t) >= 0) col = C.blue
+      else if (/^\s*\+/.test(t)) col = C.blue
+      else if (/^\s*-\d/.test(t)) col = C.red
+      lines.push({ text: t, color: col })
+      lastSpacer = false
+    }
+    while (lines.length > 0 && lines[lines.length - 1].spacer) lines.pop()
+  }
+
+  function appendDurabilityLine(lines, rec, st) {
+    if (isUnbreakable(rec)) {
+      for (var i = 0; i < lines.length; i++) {
+        if (String(lines[i].text).indexOf('파괴 불가') >= 0) return
+      }
+      lines.push({ text: '파괴 불가', color: C.txtDim })
+      return
+    }
+    var d = durabilityOf(rec, st)
+    if (!d) return
+    lines.push({
+      text: '내구도 ' + d.remain + ' / ' + d.max,
+      color: durColorOf(d.ratio),
+      bar: d.ratio
+    })
+  }
+
+  // 개수 배지 — renderItem 은 GUI 깊이(z≈150)로 그려져 z=0 글자가 아이콘 뒤에 깔린다.
+  // 배지를 z=250 으로 올려 아이콘 앞에, 어두운 배경 위에 그린다.
+  function drawCountBadge(g, font, count, rightX, y) {
+    var txt = String(count)
+    var w = strW(font, txt) + 4
+    var x = Math.round(rightX - w)
+    var pushed = false
+    try {
+      g.pose().pushPose(); pushed = true
+      g.pose().translate(0, 0, 250)
+      fillRect(g, x, y, w, 10, (0xC03A2A14 | 0))
+      drawRight(g, font, txt, rightX - 2, y + 1, C.cream, false)
+    } catch (e) {
+    } finally {
+      if (pushed) { try { g.pose().popPose() } catch (e2) {} }
+    }
+  }
+
+  // 아이템 이름 한글화 — 서버가 보낸 이름은 영어 호버명이라, 한글 이름이 아니면
+  // 클라이언트 언어 이름으로 다시 조회한다 (상점 거래기록과 같은 방식).
+  var displayNameCache = {}
+  function displayName(rec) {
+    if (!rec) return ''
+    var raw = String(rec.name || '')
+    if (/[가-힣]/.test(raw)) return raw
+    var itemId = String(rec.itemId || rec.id || '')
+    var key = itemId + '\u0001' + String(rec.comps || '')
+    if (displayNameCache[key] !== undefined) return displayNameCache[key]
+    var n = ''
+    try {
+      var st = stackFor(rec)
+      if (st && !st.isEmpty()) n = String(st.getHoverName().getString())
+    } catch (e) { n = '' }
+    if (!n) n = raw || itemId
+    if (Object.keys(displayNameCache).length > 500) displayNameCache = {}
+    displayNameCache[key] = n
+    return n
+  }
+
+  // ── 구매 주문 이름 검색: 전체 아이템 한글 이름 색인 (한 번만 구축) ──
+  var itemIndex = null
+  function buildItemIndex() {
+    if (itemIndex) return itemIndex
+    var out = []
+    try {
+      var list = Item.getTypeList()
+      var n = 0
+      try { n = Number(list.size()) } catch (eSize) { n = 0 }
+      for (var i = 0; i < n; i++) {
+        var id = String(list.get(i) || '')
+        if (!id || id === 'minecraft:air' || id.indexOf(':') < 0) continue
+        var name = ''
+        try {
+          var st = TA.makeDisplayStack(id, 1, '', regAccess())
+          if (st && !st.isEmpty()) name = String(st.getHoverName().getString())
+        } catch (eItem) { name = '' }
+        out.push({ id: id, name: name || id, comps: '', count: 1, grade: '', enh: 0 })
+      }
+    } catch (eList) {
+      try { console.error('[거래소] 아이템 목록 구축 실패: ' + eList) } catch (eLog) {}
+    }
+    itemIndex = out
+    return out
+  }
+
+  function searchItems(query) {
+    var q = String(query || '').trim().toLowerCase()
+    if (!q) return []
+    var idx = buildItemIndex()
+    var exact = []
+    var starts = []
+    var contains = []
+    for (var i = 0; i < idx.length; i++) {
+      var it = idx[i]
+      var nm = it.name.toLowerCase()
+      if (nm === q) exact.push(it)
+      else if (nm.indexOf(q) === 0) starts.push(it)
+      else if (nm.indexOf(q) >= 0 || it.id.toLowerCase().indexOf(q) >= 0) contains.push(it)
+      if (exact.length + starts.length + contains.length >= 200) break
+    }
+    return exact.concat(starts).concat(contains)
   }
 
   function nowMs() {
@@ -576,27 +826,29 @@
   }
 
   function modalGeom(sw, sh) {
-    var w = Math.min(322, Math.max(276, sw - 120))
-    var h = Math.min(168, Math.max(156, sh - 100))
+    var w = Math.min(448, Math.max(320, sw - 20))
+    var h = Math.min(244, Math.max(200, sh - 20))
     var x = Math.floor((sw - w) / 2)
     var y = Math.floor((sh - h) / 2)
-    var pad = 8
-    var cell = 16
+    var pad = 10
+    var cell = 24
     var cols = 6
     var rows = 4
-    var gridW = cols * cell + (cols - 1)
-    var gridH = rows * (cell + 1) - 1
-    var rightX = x + pad + gridW + 12
+    var gridW = cols * cell + (cols - 1) * 2
+    var gridH = rows * (cell + 2) - 2
+    var rightX = x + pad + gridW + 16
+    var gridY = y + 52
     return {
       x: x, y: y, w: w, h: h, rightX: rightX,
-      gridX: x + pad, gridY: y + 26, gridW: gridW, gridH: gridH,
+      gridX: x + pad, gridY: gridY, gridW: gridW, gridH: gridH,
       cell: cell, cols: cols, rows: rows,
-      sideY: y + 26, sideW: 58, sideH: 14,
-      priceBox: { x: rightX, y: y + 58, w: 88, h: 13 },
-      qtyBox: { x: rightX + 96, y: y + 58, w: 44, h: 13 },
-      infoY: y + 78,
-      ok: { x: x + w - pad - 62, y: y + h - pad - 17, w: 62, h: 17 },
-      cancel: { x: x + w - pad - 62 - 4 - 40, y: y + h - pad - 17, w: 40, h: 17 }
+      itemSearch: { x: x + pad, y: y + 32, w: gridW, h: 14 },
+      sideY: gridY, sideW: 78, sideH: 18,
+      priceBox: { x: rightX, y: gridY + 44, w: 104, h: 15 },
+      qtyBox: { x: rightX + 112, y: gridY + 44, w: 54, h: 15 },
+      infoY: gridY + 68,
+      ok: { x: x + w - pad - 92, y: y + h - pad - 20, w: 92, h: 20 },
+      cancel: { x: x + w - pad - 92 - 6 - 52, y: y + h - pad - 20, w: 52, h: 20 }
     }
   }
 
@@ -630,6 +882,7 @@
       qtyBox: null,
       priceBox: null,
       regQtyBox: null,
+      itemSearchBox: null,
       lastMsgAt: 0
     }
   }
@@ -729,7 +982,7 @@
       else if (o.side !== st.tab) continue
       if (st.cat !== 'all' && o.category !== st.cat) continue
       if (q) {
-        if (String(o.name).toLowerCase().indexOf(q) < 0 &&
+        if (displayName(o).toLowerCase().indexOf(q) < 0 && String(o.name).toLowerCase().indexOf(q) < 0 &&
             String(o.owner).toLowerCase().indexOf(q) < 0) continue
       }
       out.push(o)
@@ -908,7 +1161,7 @@
         return
       }
       if (action === 'register') {
-        if (st2.inv.length === 0) {
+        if (st2.inv.length === 0 && st2.tab !== 'buy') {
           fail(st2, '가방이 비어 있습니다.')
           return
         }
@@ -919,10 +1172,11 @@
         st2.modal = {
           kind: 'register',
           side: st2.tab === 'buy' ? 'buy' : 'sell',
-          slot: -1, invScroll: 0, price: '', qty: '', expect: null
+          slot: -1, invScroll: 0, price: '', qty: '', expect: null, itemQuery: '', pickedItem: null, searchScroll: 0
         }
         try { if (st2.priceBox) st2.priceBox.setValue('') } catch (eP) {}
         try { if (st2.regQtyBox) st2.regQtyBox.setValue('') } catch (eQ) {}
+        try { if (st2.itemSearchBox) st2.itemSearchBox.setValue('') } catch (eS) {}
         playSfxSet('open')
         return
       }
@@ -940,6 +1194,23 @@
         playSfxSet('click')
         return
       }
+      if (action.indexOf('pick_item:') === 0) {
+        if (!st2.modal) return
+        var pid = action.substring(10)
+        var found = null
+        var idx2 = buildItemIndex()
+        for (var pi = 0; pi < idx2.length; pi++) if (idx2[pi].id === pid) { found = idx2[pi]; break }
+        if (!found) return
+        st2.modal.pickedItem = { id: found.id, name: found.name, comps: '', count: 1, grade: '', enh: 0 }
+        st2.modal.slot = -1
+        st2.modal.expect = null
+        if (!TA.parseMoney(st2.modal.qty)) {
+          try { if (st2.regQtyBox) st2.regQtyBox.setValue('1') } catch (eQ3) {}
+          st2.modal.qty = '1'
+        }
+        playSfxSet('click')
+        return
+      }
       if (action.indexOf('side:') === 0) {
         if (!st2.modal) return
         var side = action.substring(5)
@@ -952,10 +1223,12 @@
         if (!st2.modal) return
         var m = st2.modal
         var picked = invRecOf(st2, m.slot)
-        if (!picked) {
-          fail(st2, m.side === 'buy' ? '구매할 아이템을 골라 주세요.' : '팔 아이템을 골라 주세요.')
+        var byName = Boolean(m.side === 'buy' && !picked && m.pickedItem)
+        if (!picked && !byName) {
+          fail(st2, m.side === 'buy' ? '구매할 아이템을 골라 주세요. (가방 또는 이름 검색)' : '팔 아이템을 골라 주세요.')
           return
         }
+        if (byName) picked = m.pickedItem
         var price = TA.parseMoney(m.price)
         var minPrice = Math.max(1, Math.floor(TA.numOf(E.MIN_PRICE, 1)))
         if (price < minPrice) {
@@ -990,9 +1263,13 @@
           fail(st2, '예치할 잔액이 부족합니다. (필요 ' + TA.fmtMoney(total) + '원)')
           return
         }
-        send(m.side === 'buy' ? 'place_buy' : 'place_sell', {
-          slot: m.slot, price: price, qty: qty, expectId: picked.id
-        })
+        if (byName) {
+          send('place_buy_item', { itemId: picked.id, price: price, qty: qty, expectId: picked.id })
+        } else {
+          send(m.side === 'buy' ? 'place_buy' : 'place_sell', {
+            slot: m.slot, price: price, qty: qty, expectId: picked.id
+          })
+        }
         st2.modal = null
         playSfxSet('click')
         return
@@ -1071,6 +1348,8 @@
       var showReg = Boolean(st2.modal && st2.modal.kind === 'register')
       place(st2.priceBox, showReg, L.modal.priceBox.x + 4, L.modal.priceBox.y + 2)
       place(st2.regQtyBox, showReg, L.modal.qtyBox.x + 4, L.modal.qtyBox.y + 2)
+      place(st2.itemSearchBox, Boolean(showReg && st2.modal.side === 'buy'),
+        L.modal.itemSearch.x + 4, L.modal.itemSearch.y + 3)
       var focused = null
       try { focused = scr.getFocused() } catch (eF) { focused = null }
       if (focused && vis.indexOf(focused) < 0) {
@@ -1108,6 +1387,11 @@
         try { rb.setHint(Text.of('수량')) } catch (e13) {}
         // addRenderableWidget 금지: 직접 그리기와 겹쳐 글자가 두 겹이 된다 (포커스는 클릭에서 수동 지정)
         st.regQtyBox = rb
+
+        var ib = styleBox(new McEditBox(this.font, L.modal.itemSearch.x + 4, L.modal.itemSearch.y + 3, L.modal.itemSearch.w - 8, L.modal.itemSearch.h, Text.of('아이템 이름 검색')))
+        try { ib.setMaxLength(32) } catch (e14) {}
+        try { ib.setHint(Text.of('한글 이름으로 검색 (예: 빵)')) } catch (e15) {}
+        st.itemSearchBox = ib
       },
 
       renderBackground(g, mx, my, partialTick) {},
@@ -1130,6 +1414,12 @@
         if (st2.modal && st2.modal.kind === 'register') {
           try { if (st2.priceBox) st2.modal.price = String(st2.priceBox.getValue() || '') } catch (e1) {}
           try { if (st2.regQtyBox) st2.modal.qty = String(st2.regQtyBox.getValue() || '') } catch (e2) {}
+          try {
+            if (st2.itemSearchBox) {
+              var iq = String(st2.itemSearchBox.getValue() || '')
+              if (iq !== st2.modal.itemQuery) { st2.modal.itemQuery = iq; st2.modal.searchScroll = 0 }
+            }
+          } catch (e3) {}
         }
 
         var list = visibleOrders(st2)
@@ -1201,6 +1491,7 @@
         drawWidgetAt(g, st2.qtyBox, mx, my, partialTick, 0)
         drawWidgetAt(g, st2.priceBox, mx, my, partialTick, 320)
         drawWidgetAt(g, st2.regQtyBox, mx, my, partialTick, 320)
+        drawWidgetAt(g, st2.itemSearchBox, mx, my, partialTick, 320)
 
         if (st2.hoverTip) drawTooltip(g, font, mx, my, this.width, this.height, st2.hoverTip)
        } catch (eRender) {
@@ -1243,6 +1534,7 @@
               else if (which === 'regqty') focusBox = st2.regQtyBox
               else if (which === 'qty') focusBox = st2.qtyBox
               else if (which === 'search') focusBox = st2.searchBox
+              else if (which === 'itemsearch') focusBox = st2.itemSearchBox
               if (focusBox) {
                 try { this.setFocused(focusBox) } catch (eF) {}
                 try { focusBox.mouseClicked(mx, my, button) } catch (eClk) {}
@@ -1268,6 +1560,12 @@
         if (st2.modal && st2.modal.kind === 'register') {
           var mg = L.modal
           if (hit(mx, my, mg.gridX, mg.gridY, mg.gridW, mg.gridH)) {
+            if (st2.modal.side === 'buy' && String(st2.modal.itemQuery || '').trim()) {
+              var resN = searchItems(st2.modal.itemQuery).length
+              var maxS = Math.max(0, resN - 8)
+              st2.modal.searchScroll = clampInt(clampInt(st2.modal.searchScroll, 0, maxS) + (sy < 0 ? 1 : -1), 0, maxS)
+              return true
+            }
             var maxStart = Math.max(0, 41 - (mg.cols * mg.rows))
             st2.modal.invScroll = clampInt(clampInt(st2.modal.invScroll, 0, maxStart) + (sy < 0 ? mg.cols : -mg.cols), 0, maxStart)
             return true
@@ -1301,14 +1599,16 @@
         var focused = null
         try { focused = this.getFocused() } catch (eFoc) { focused = null }
         var typing = Boolean(focused && (focused === st2.searchBox || focused === st2.qtyBox ||
-          focused === st2.priceBox || focused === st2.regQtyBox))
+          focused === st2.priceBox || focused === st2.regQtyBox || focused === st2.itemSearchBox))
         if (!typing) {
           try { if (st2.searchBox && st2.searchBox.isFocused()) typing = true } catch (eF1) {}
           try { if (st2.qtyBox && st2.qtyBox.isFocused()) typing = true } catch (eF2) {}
           try { if (st2.priceBox && st2.priceBox.isFocused()) typing = true } catch (eF3) {}
           try { if (st2.regQtyBox && st2.regQtyBox.isFocused()) typing = true } catch (eF4) {}
+          try { if (st2.itemSearchBox && st2.itemSearchBox.isFocused()) typing = true } catch (eF5) {}
         }
         if (keyCode === 257) {
+          if (st2.modal && focused && focused === st2.itemSearchBox) return true
           if (st2.modal) {
             doAction(st2, 'reg_ok')
             return true
@@ -1479,7 +1779,7 @@
       }
       // 아이콘 + 잔량
       drawItemAt(g, o, r.x + 15, ry + 14, 1)
-      if (o.count > 1) drawRight(g, font, String(o.count), r.x + 23, ry + 18, C.cream, true)
+      if (o.count > 1) drawCountBadge(g, font, o.count, r.x + 24, ry + 17)
       // 이름 (+ 내 주문 탭에서는 판매/구매 구분, 그 외 탭에서는 내 주문 표시)
       var nameCol = o.grade ? gradeCol(o.grade) : C.txt
       var badge = ''
@@ -1487,7 +1787,7 @@
       if (st.tab === 'mine') { badge = sideLabel(o); badgeCol = sideColor(o) }
       else if (o.mine) { badge = '내 주문'; badgeCol = C.gold }
       var badgeW = badge ? strW(font, badge) + 5 : 0
-      var nm = fitText(font, o.name, r.w - 104 - badgeW)
+      var nm = fitText(font, displayName(o), r.w - 104 - badgeW)
       drawStr(g, font, nm, r.x + 27, ry + 3, nameCol, false)
       if (badge) drawStr(g, font, badge, r.x + 27 + strW(font, nm) + 4, ry + 3, badgeCol, false)
       // 아랫줄: 잔량/원래수량 · 총액
@@ -1546,12 +1846,12 @@
       box(g, sx, sy, slotSize, slotSize, C.slotEdge)
     }
     drawItemAt(g, o, sx + slotSize / 2, sy + slotSize / 2, compact ? 1.1 : 1.35)
-    if (o.count > 1) drawRight(g, font, String(o.count), sx + slotSize - 2, sy + slotSize - 9, C.cream, true)
+    if (o.count > 1) drawCountBadge(g, font, o.count, sx + slotSize - 1, sy + slotSize - 10)
     if (hit(mx, my, sx, sy, slotSize, slotSize)) st.hoverTip = orderTip(o, st)
 
     // 이름 · 등급 · 주문자
     var nameCol = o.grade ? gradeCol(o.grade) : C.txt
-    drawCenter(g, font, fitText(font, o.name, r.w - 12), r.x + r.w / 2, sy + slotSize + 1, nameCol, false)
+    drawCenter(g, font, fitText(font, displayName(o), r.w - 12), r.x + r.w / 2, sy + slotSize + 1, nameCol, false)
     var sub = [sideLabel(o) + ' 주문']
     if (o.grade) sub.push(TA.gradeName(o.grade))
     if (o.enh > 0) sub.push('+' + o.enh)
@@ -1626,7 +1926,7 @@
             box(g, cx, cellY, cell, cell, isSel ? C.gold : C.slotEdge)
           }
           drawItemAt(g, rec, cx + cell / 2, cellY + cell / 2, 0.8)
-          if (rec.count > 1) drawRight(g, font, String(rec.count), cx + cell - 1, cellY + cell - 8, C.cream, true)
+          if (rec.count > 1) drawCountBadge(g, font, rec.count, cx + cell - 1, cellY + cell - 10)
           clicks.push({ x: cx, y: cellY, w: cell, h: cell, action: 'fillslot:' + rec.slot })
           if (hit(mx, my, cx, cellY, cell, cell)) st.hoverTip = itemTip(rec)
         }
@@ -1731,14 +2031,19 @@
     clicks.push({ x: cl.x, y: cl.y, w: cl.w, h: cl.h, action: 'reg_cancel', modal: true })
 
     // 가방 격자 — 판매는 팔 아이템, 구매는 사고 싶은 아이템(템플릿)
-    drawStr(g, font, modal.side === 'buy' ? '구매할 아이템' : '팔 아이템', mg.gridX, mg.gridY - 9, C.txtDim, false)
+    drawStr(g, font, modal.side === 'buy' ? '구매할 아이템 (가방에서 고르거나 이름 검색)' : '팔 아이템', mg.gridX, mg.itemSearch.y - 10, C.txtDim, false)
+    if (modal.side === 'buy') {
+      fillRect(g, mg.itemSearch.x, mg.itemSearch.y, mg.itemSearch.w, mg.itemSearch.h, (0xFFFFF8E4 | 0))
+      box(g, mg.itemSearch.x, mg.itemSearch.y, mg.itemSearch.w, mg.itemSearch.h, C.slotEdge)
+      clicks.push({ x: mg.itemSearch.x - 1, y: mg.itemSearch.y - 1, w: mg.itemSearch.w + 2, h: mg.itemSearch.h + 2, action: 'modal_focus', which: 'itemsearch', modal: true })
+    }
     var startIdx = clampInt(modal.invScroll, 0, Math.max(0, 41 - (mg.cols * mg.rows)))
     for (var i = 0; i < mg.cols * mg.rows; i++) {
       var slotIdx = startIdx + i
       var col = i % mg.cols
       var row = Math.floor(i / mg.cols)
-      var cx = mg.gridX + col * (mg.cell + 1)
-      var cy = mg.gridY + row * (mg.cell + 1)
+      var cx = mg.gridX + col * (mg.cell + 2)
+      var cy = mg.gridY + row * (mg.cell + 2)
       var rec = invRecOf(st, slotIdx)
       if (rec && !rec.id) rec = null
       var isSel = Boolean(rec && modal.slot === slotIdx)
@@ -1748,21 +2053,46 @@
         box(g, cx, cy, mg.cell, mg.cell, isSel ? C.gold : C.slotEdge)
       }
       if (rec) {
-        drawItemAt(g, rec, cx + mg.cell / 2, cy + mg.cell / 2, 0.8)
-        if (rec.count > 1) drawRight(g, font, String(rec.count), cx + mg.cell - 1, cy + mg.cell - 8, C.cream, true)
+        drawItemAt(g, rec, cx + mg.cell / 2, cy + mg.cell / 2, 1.15)
+        if (rec.count > 1) drawCountBadge(g, font, rec.count, cx + mg.cell - 1, cy + mg.cell - 10)
         clicks.push({ x: cx, y: cy, w: mg.cell, h: mg.cell, action: 'pick:' + slotIdx, modal: true })
         if (hit(mx, my, cx, cy, mg.cell, mg.cell)) st.hoverTip = itemTip(rec)
       }
     }
-    if (st.inv.length === 0) {
+    var searchResults = (modal.side === 'buy' && String(modal.itemQuery || '').trim())
+      ? searchItems(modal.itemQuery) : null
+    if (searchResults) {
+      fillRect(g, mg.gridX, mg.gridY, mg.gridW, mg.gridH, (0xFFFFF8E4 | 0))
+      box(g, mg.gridX, mg.gridY, mg.gridW, mg.gridH, C.slotEdge)
+      var sStart = clampInt(modal.searchScroll, 0, Math.max(0, searchResults.length - 8))
+      var rowH = Math.floor(mg.gridH / 8)
+      for (var ri = 0; ri < 8 && sStart + ri < searchResults.length; ri++) {
+        var rit = searchResults[sStart + ri]
+        var ry2 = mg.gridY + ri * rowH
+        var rSel = Boolean(modal.pickedItem && modal.pickedItem.id === rit.id)
+        if (rSel) fillRect(g, mg.gridX + 1, ry2 + 1, mg.gridW - 2, rowH - 1, (0xFFF3DFAC | 0))
+        drawItemAt(g, rit, mg.gridX + 9, ry2 + rowH / 2, 0.75)
+        drawStr(g, font, fitText(font, rit.name, mg.gridW - 22), mg.gridX + 19, ry2 + 2, rSel ? C.goldHi : C.txt, false)
+        clicks.push({ x: mg.gridX, y: ry2, w: mg.gridW, h: rowH, action: 'pick_item:' + rit.id, modal: true })
+        if (hit(mx, my, mg.gridX, ry2, mg.gridW, rowH)) st.hoverTip = itemTip(rit)
+      }
+      if (searchResults.length === 0) {
+        drawCenter(g, font, '검색 결과 없음', mg.gridX + mg.gridW / 2, mg.gridY + mg.gridH / 2, C.txtFaint, false)
+      } else if (searchResults.length > 8) {
+        drawRight(g, font, (sStart + 1) + '-' + Math.min(searchResults.length, sStart + 8) + '/' + searchResults.length,
+          mg.gridX + mg.gridW - 2, mg.gridY + mg.gridH - 9, C.txtFaint, false)
+      }
+    }
+    if (st.inv.length === 0 && !searchResults) {
       drawCenter(g, font, '가방이 비어 있습니다', mg.gridX + mg.gridW / 2, mg.gridY + mg.gridH / 2, C.txtFaint, false)
     }
     var picked = invRecOf(st, modal.slot)
-    var pickY = mg.gridY + mg.gridH + 5
+    if (!picked && modal.side === 'buy' && modal.pickedItem) picked = modal.pickedItem
+    var pickY = mg.gridY + mg.gridH + 6
     if (picked) {
-      drawStr(g, font, fitText(font, '선택 · ' + picked.name, mg.gridW), mg.gridX, pickY,
+      drawStr(g, font, fitText(font, '선택 · ' + displayName(picked), mg.gridW), mg.gridX, pickY,
         picked.grade ? gradeCol(picked.grade) : C.goldHi, false)
-      drawStr(g, font, '보유 ' + picked.count + '개' + (modal.side === 'buy' ? ' · 차감 없음' : ''),
+      drawStr(g, font, (modal.pickedItem && picked === modal.pickedItem ? '이름 검색으로 선택 · 차감 없음' : '보유 ' + picked.count + '개' + (modal.side === 'buy' ? ' · 차감 없음' : '')),
         mg.gridX, pickY + 10, C.txtFaint, false)
     } else {
       drawStr(g, font, fitText(font, modal.side === 'buy' ? '사고 싶은 아이템을 고르세요' : '팔 아이템을 고르세요', mg.gridW),
@@ -1850,13 +2180,29 @@
 
   function itemTip(it) {
     if (!it) return []
-    var out = []
-    out.push({ text: it.name, color: it.grade ? gradeCol(it.grade) : C.txt })
-    if (it.grade) out.push({ text: '등급 · ' + TA.gradeName(it.grade), color: gradeColHi(it.grade) })
-    if (it.enh > 0) out.push({ text: '강화 +' + it.enh, color: C.goldHi })
-    // 인첸트는 표시용 스택에서 떼어 내므로 툴팁 텍스트로 보여 준다
-    var ench = TA.enchantLines(it.comps || '')
-    for (var ei = 0; ei < ench.length; ei++) out.push({ text: ench[ei], color: C.blue })
+    var itemId = String(it.itemId || it.id || '')
+    var key = itemId + '' + String(it.comps || '') + '' +
+      String(it.grade || '') + '' + (it.enh || 0)
+    var base = tipCache[key]
+    if (!base) {
+      base = []
+      var st = null
+      try { st = stackFor(it) } catch (eSt) { st = null }
+      var name = displayName(it)
+      base.push({ text: name, color: it.grade ? gradeCol(it.grade) : C.txt })
+      if (it.grade || it.enh > 0) {
+        var gtxt = it.grade ? ('등급 · ' + TA.gradeName(it.grade)) : ''
+        if (it.enh > 0) gtxt += (gtxt ? ' · ' : '') + '강화 +' + it.enh
+        var bonus = enhBonusText(itemId, it.enh)
+        if (bonus) gtxt += ' (' + bonus + ')'
+        base.push({ text: gtxt, color: it.grade ? gradeColHi(it.grade) : C.goldHi })
+      }
+      appendRealTipLines(base, realTipLines(st), TA.enchantLines(it.comps || ''), name)
+      appendDurabilityLine(base, it, st)
+      if (Object.keys(tipCache).length > 300) tipCache = {}
+      tipCache[key] = base
+    }
+    var out = base.slice()
     if (it.count > 1) out.push({ text: '수량 ' + it.count + '개', color: C.txtDim })
     return out
   }
@@ -1873,11 +2219,23 @@
 
   function drawTooltip(g, font, mx, my, sw, sh, lines) {
     if (!lines || lines.length === 0) return
+    if (!isFinite(mx)) mx = 0
+    if (!isFinite(my)) my = 0
+    if (!(sw > 0)) sw = 320
+    if (!(sh > 0)) sh = 240
     var maxW = 0
+    var boxH = 6
     var i
-    for (i = 0; i < lines.length; i++) maxW = Math.max(maxW, strW(font, String(lines[i].text)))
-    var boxW = maxW + 10
-    var boxH = lines.length * 10 + 6
+    for (i = 0; i < lines.length; i++) {
+      if (!lines[i]) continue
+      var w = strW(font, String(lines[i].text || ''))
+      if (lines[i].bar !== undefined && w < 96) w = 96
+      if (w > maxW) maxW = w
+      boxH += lines[i].spacer ? 5 : 10
+      if (lines[i].bar !== undefined) boxH += 5
+    }
+    var boxW = Math.min(maxW + 10, sw - 4)
+    if (boxH > sh - 4) boxH = sh - 4
     var tx = mx + 8
     var ty = my - 6
     if (tx + boxW > sw - 4) tx = mx - boxW - 8
@@ -1897,8 +2255,21 @@
       fillRect(g, tx - 1, ty - 1, boxW + 2, boxH + 2, (0x664A3618 | 0))
       vgrad(g, tx, ty, boxW, boxH, (0xFFFFF8E4 | 0), (0xFFF6E7C3 | 0))
       box(g, tx, ty, boxW, boxH, C.goldLo)
+      var ly = ty + 4
       for (var j = 0; j < lines.length; j++) {
-        drawStr(g, font, String(lines[j].text), tx + 5, ty + 4 + j * 10, (lines[j].color | 0), false)
+        if (!lines[j]) continue
+        if (ly + 8 > ty + boxH - 2) break
+        if (lines[j].spacer) { ly += 5; continue }
+        drawStr(g, font, fitText(font, String(lines[j].text || ''), boxW - 10),
+          tx + 5, ly, (lines[j].color | 0), false)
+        ly += 10
+        if (lines[j].bar !== undefined) {
+          var bw = boxW - 10
+          fillRect(g, tx + 5, ly - 3, bw, 3, (0xFF3A2A16 | 0))
+          fillRect(g, tx + 5, ly - 3, Math.max(1, Math.round(bw * lines[j].bar)), 3,
+            durColorOf(lines[j].bar))
+          ly += 5
+        }
       }
     } finally {
       if (pushed) { try { g.pose().popPose() } catch (eP) {} }

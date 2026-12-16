@@ -286,6 +286,25 @@
     drawStr(g, font, s, Math.round(right - strW(font, s)), y, color, shadow)
   }
 
+  // 아이템 개수 — renderItem 은 깊이(Z)를 갖고 그려져서, 그냥 뒤에 쓴 숫자가
+  // 아이콘 뒤에 가려 안 보인다. 툴팁(400)보다는 아래, 아이콘보다는 위인 Z에서 쓴다.
+  function drawCount(g, font, count, right, y) {
+    var pushed = false
+    try {
+      g.pose().pushPose()
+      pushed = true
+      g.pose().translate(0, 0, 300)
+    } catch (eZ) {
+      if (pushed) { try { g.pose().popPose() } catch (eZ2) {} }
+      pushed = false
+    }
+    try {
+      drawRight(g, font, String(count), right, y, C.white, true)
+    } catch (e) {} finally {
+      if (pushed) { try { g.pose().popPose() } catch (eP) {} }
+    }
+  }
+
   function fitText(font, text, maxW) {
     var s = String(text === undefined || text === null ? '' : text)
     if (!(maxW > 0)) return ''
@@ -439,13 +458,14 @@
     if (s > 4) s = 4
     var half = 8 * s
     var pushed = false
+    var drawn = false
     try {
       g.pose().pushPose()
       pushed = true
       g.pose().translate(Math.round(cx - half), Math.round(cy - half), 0)
       g.pose().scale(s, s, 1)
       g.renderItem(st, 0, 0)
-      return true
+      drawn = true
     } catch (e) {
       // 이 아이템만 건너뛰고 나머지는 계속 그린다
       badItemKeys[badKey] = 1
@@ -454,6 +474,189 @@
     } finally {
       if (pushed) { try { g.pose().popPose() } catch (e2) {} }
     }
+    if (drawn) drawIconDurability(g, rec, st, cx, cy, s)
+    return drawn
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  // 호버 툴팁 — 인벤토리처럼 실제 아이템 설명 + 내구도
+  //   표시용 스택에서 바닐라 툴팁 줄(인첸트·공격력·방어력·설명 등)을
+  //   그대로 가져오고, 등급/강화와 내구도(수치+바)를 덧붙인다.
+  //   인첸트 직접 세팅이 실패한 경우에만 문자열 인첸트 줄로 보완한다.
+  // ══════════════════════════════════════════════════════════════
+  var tipCtxCls = null
+  var tipFlagCls = null
+  var tipApiBroken = false
+  var tipCache = {}
+
+  function cleanTipText(c) {
+    var s = ''
+    try { s = String(c.getString()) } catch (e) { s = String(c) }
+    var out = ''
+    for (var i = 0; i < s.length; i++) {
+      if (s.charCodeAt(i) === 167) { i++; continue }
+      out += s.charAt(i)
+    }
+    return out
+  }
+
+  function realTipLines(st) {
+    if (tipApiBroken || !st) return null
+    var out = null
+    try {
+      if (!mc || !mc.level) return null
+      if (!tipCtxCls) {
+        tipCtxCls = Java.loadClass('net.minecraft.world.item.Item$TooltipContext')
+        tipFlagCls = Java.loadClass('net.minecraft.world.item.TooltipFlag$Default')
+      }
+      var list = st.getTooltipLines(tipCtxCls.of(mc.level), mc.player, tipFlagCls.NORMAL)
+      if (!list) return null
+      out = []
+      for (var i = 0; i < list.size() && i < 28; i++) out.push(cleanTipText(list.get(i)))
+    } catch (e) {
+      // 이 환경에서 툴팁 API 를 쓸 수 없으면 다시 시도하지 않고 요약으로 대체한다
+      tipApiBroken = true
+      return null
+    }
+    return (out && out.length > 0) ? out : null
+  }
+
+  function compIntOf(comps, key) {
+    var s = String(comps || '')
+    var re = new RegExp('(^|[,\\[])(minecraft:)?' + key + '=(-?\\d+)')
+    var m = s.match(re)
+    return m ? parseInt(m[3], 10) : null
+  }
+
+  // 내구도 {remain, max, ratio, damaged} — 내구도 없는 아이템은 null
+  function durabilityOf(rec, st) {
+    var max = 0
+    var dmg = 0
+    var ok = false
+    if (st) {
+      try {
+        max = Number(st.getMaxDamage())
+        dmg = Number(st.getDamageValue())
+        ok = isFinite(max) && isFinite(dmg)
+      } catch (e) { ok = false }
+    }
+    if (!ok || !(max > 0)) {
+      var cmax = compIntOf(rec ? rec.comps : '', 'max_damage')
+      var cdmg = compIntOf(rec ? rec.comps : '', 'damage')
+      if (cmax !== null && cmax > 0) max = cmax
+      if (cdmg !== null) dmg = cdmg
+      if (!(max > 0)) return null
+    }
+    if (!(dmg > 0)) dmg = 0
+    if (dmg > max) dmg = max
+    return { remain: max - dmg, max: max, ratio: (max - dmg) / max, damaged: dmg > 0 }
+  }
+
+  function durColorOf(ratio) {
+    if (ratio > 0.5) return C.green
+    if (ratio > 0.25) return (0xFFB06E00 | 0)
+    return C.red
+  }
+
+  function isUnbreakable(rec) {
+    return /(^|[,[])(minecraft:)?unbreakable=/.test(String(rec ? rec.comps || '' : ''))
+  }
+
+  // 아이콘 아래 바닐라식 내구도 바 (닳았을 때만)
+  function drawIconDurability(g, rec, st, cx, cy, scale) {
+    var d = durabilityOf(rec, st)
+    if (!d || !d.damaged) return
+    var w = Math.max(8, Math.round(13 * scale))
+    var x = Math.round(cx - w / 2)
+    var y = Math.round(cy + 6 * scale)
+    var pushed = false
+    try {
+      g.pose().pushPose()
+      pushed = true
+      g.pose().translate(0, 0, 300)
+      fillRect(g, x, y, w, 2, (0xFF000000 | 0))
+      fillRect(g, x, y, Math.max(1, Math.round(w * d.ratio)), 1, durColorOf(d.ratio))
+    } catch (e) {} finally {
+      if (pushed) { try { g.pose().popPose() } catch (eP) {} }
+    }
+  }
+
+  function enhBonusText(itemId, enh) {
+    if (!(enh > 0)) return ''
+    var fs = null
+    try { fs = global.ForgeShared } catch (e) { fs = null }
+    if (!fs || typeof fs.bonusOfItem !== 'function') return ''
+    var b = null
+    try { b = fs.bonusOfItem(String(itemId || ''), enh, []) } catch (e2) { return '' }
+    if (!b) return ''
+    var parts = []
+    if (b.atk > 0) parts.push('공격력 +' + (Math.round(b.atk * 100) / 100))
+    if (b.armor > 0) parts.push('방어력 +' + (Math.round(b.armor * 100) / 100))
+    if (b.minePct > 0) parts.push('채굴 +' + Math.round(b.minePct) + '%')
+    return parts.join(' · ')
+  }
+
+  // 실제 툴팁 줄을 양피지 색으로 옮긴다 (첫 줄=이름은 호출 쪽에서 이미 넣음)
+  function appendRealTipLines(lines, real, ench, name) {
+    var i
+    for (i = 0; i < ench.length; i++) {
+      if (!real || real.indexOf(ench[i]) < 0) lines.push({ text: ench[i], color: C.blue })
+    }
+    if (!real) return
+    var lastSpacer = true
+    for (i = 1; i < real.length && lines.length < 24; i++) {
+      var t = String(real[i] || '')
+      if (!t.replace(/\s/g, '')) {
+        if (!lastSpacer) { lines.push({ text: '', color: C.inkFaint, spacer: true }); lastSpacer = true }
+        continue
+      }
+      if (t === name) continue
+      // 고급 툴팁의 내구도 줄은 아래 바+수치로 대신 보여 준다
+      if (/^내구도\s*[:：]?\s*\d+\s*\/\s*\d+/.test(t)) continue
+      var col = C.inkSoft
+      if (ench.indexOf(t) >= 0) col = C.blue
+      else if (/^\s*\+/.test(t)) col = C.blue
+      else if (/^\s*-\d/.test(t)) col = C.red
+      lines.push({ text: t, color: col })
+      lastSpacer = false
+    }
+    while (lines.length > 0 && lines[lines.length - 1].spacer) lines.pop()
+  }
+
+  function appendDurabilityLine(lines, rec, st) {
+    if (isUnbreakable(rec)) {
+      for (var i = 0; i < lines.length; i++) {
+        if (String(lines[i].text).indexOf('파괴 불가') >= 0) return
+      }
+      lines.push({ text: '파괴 불가', color: C.inkSoft })
+      return
+    }
+    var d = durabilityOf(rec, st)
+    if (!d) return
+    lines.push({
+      text: '내구도 ' + d.remain + ' / ' + d.max,
+      color: durColorOf(d.ratio),
+      bar: d.ratio
+    })
+  }
+
+  // 아이템 이름 한글화 — 서버 이름이 영어면 클라이언트 언어 이름으로 다시 조회
+  var displayNameCache = {}
+  function displayName(it) {
+    if (!it) return ''
+    var raw = String(it.name || '')
+    if (/[가-힣]/.test(raw)) return raw
+    var key = String(it.id || '') + '\u0001' + String(it.comps || '')
+    if (displayNameCache[key] !== undefined) return displayNameCache[key]
+    var n = ''
+    try {
+      var st = stackFor(it)
+      if (st && !st.isEmpty()) n = String(st.getHoverName().getString())
+    } catch (e) { n = '' }
+    if (!n) n = raw || String(it.id || '')
+    if (Object.keys(displayNameCache).length > 500) displayNameCache = {}
+    displayNameCache[key] = n
+    return n
   }
 
   // ══════════════════════════════════════════════════════════════
@@ -892,13 +1095,18 @@
     var aListRowH = 16
     var aListRows = Math.max(2, Math.floor((bodyY + bodyH - 6 - aListTop) / aListRowH))
 
-    var pickW = Math.min(W - 64, 320)
-    var pickH = Math.min(bodyH - 16, 216)
-    var pickX = x + Math.floor((W - pickW) / 2)
-    var pickY2 = y + Math.floor((H - pickH) / 2)
+    // 첨부 고르기 창 — 실제 인벤토리와 같은 9열×4행(36칸) 고정.
+    // 예전엔 창 너비만큼 열이 늘어나(14열) 빈 칸이 과하게 많고 창 밖으로 넘쳐 보였다.
+    // 36칸을 넘는 아이템(갑옷·보조손 등)은 휠 스크롤로 본다.
+    var pickCols = 9
+    var pickRows = 4
     var cell = 20
-    var pickCols = Math.max(4, Math.floor((pickW - 24) / cell))
-    var pickRows = Math.max(2, Math.floor((pickH - 44) / cell))
+    if (sw < pickCols * cell + 40 || sh < 150) cell = 18
+    var pickPad = 12
+    var pickW = pickCols * cell + pickPad * 2
+    var pickH = 28 + pickRows * cell + 18
+    var pickX = Math.max(4, Math.floor((sw - pickW) / 2))
+    var pickY2 = Math.max(4, Math.floor((sh - pickH) / 2))
 
     return {
       sw: sw, sh: sh,
@@ -984,8 +1192,8 @@
         x: pickX, y: pickY2, w: pickW, h: pickH,
         close: { x: pickX + pickW - 20, y: pickY2 + 5, w: 14, h: 14 },
         cols: pickCols, rows: pickRows, cell: cell,
-        gridX: pickX + 12, gridY: pickY2 + 30,
-        gridH: pickRows * cell
+        gridX: pickX + pickPad, gridY: pickY2 + 28,
+        gridW: pickCols * cell, gridH: pickRows * cell
       }
     }
   }
@@ -1313,6 +1521,7 @@
         try { boxTo.setValue(String(st2.toText || '')) } catch (e2) {}
         try { boxTo.setBordered(false) } catch (e3) {}
         try { boxTo.setTextColor((0xFF3A2A16 | 0)) } catch (e4) {}
+        try { boxTo.setTextShadow(false) } catch (e4s) {}
         // addRenderableWidget 금지: 직접 그리기와 겹쳐 글자가 두 겹이 된다 (포커스는 클릭에서 수동 지정)
         st2.boxTo = boxTo
 
@@ -1321,6 +1530,7 @@
         try { boxTitle.setValue(String(st2.titleText || '')) } catch (e7) {}
         try { boxTitle.setBordered(false) } catch (e8) {}
         try { boxTitle.setTextColor((0xFF3A2A16 | 0)) } catch (e9) {}
+        try { boxTitle.setTextShadow(false) } catch (e9s) {}
         // addRenderableWidget 금지: 직접 그리기와 겹쳐 글자가 두 겹이 된다 (포커스는 클릭에서 수동 지정)
         st2.boxTitle = boxTitle
 
@@ -1329,6 +1539,7 @@
         try { boxBody.setValue(String(st2.bodyText || '')) } catch (e12) {}
         try { boxBody.setBordered(false) } catch (e13) {}
         try { boxBody.setTextColor((0xFF3A2A16 | 0)) } catch (e14) {}
+        try { boxBody.setTextShadow(false) } catch (e14s) {}
         // addRenderableWidget 금지: 직접 그리기와 겹쳐 글자가 두 겹이 된다 (포커스는 클릭에서 수동 지정)
         st2.boxBody = boxBody
 
@@ -1337,6 +1548,7 @@
         try { boxMoney.setValue(String(st2.moneyText || '0')) } catch (e17) {}
         try { boxMoney.setBordered(false) } catch (e18) {}
         try { boxMoney.setTextColor((0xFF3A2A16 | 0)) } catch (e19) {}
+        try { boxMoney.setTextShadow(false) } catch (e19s) {}
         // addRenderableWidget 금지: 직접 그리기와 겹쳐 글자가 두 겹이 된다 (포커스는 클릭에서 수동 지정)
         st2.boxMoney = boxMoney
 
@@ -1346,6 +1558,7 @@
         try { boxAdminFrom.setValue(String(st2.adminFromText || '서버')) } catch (e22) {}
         try { boxAdminFrom.setBordered(false) } catch (e23) {}
         try { boxAdminFrom.setTextColor((0xFF3A2A16 | 0)) } catch (e24) {}
+        try { boxAdminFrom.setTextShadow(false) } catch (e24s) {}
         // addRenderableWidget 금지: 직접 그리기와 겹쳐 글자가 두 겹이 된다 (포커스는 클릭에서 수동 지정)
         st2.boxAdminFrom = boxAdminFrom
 
@@ -1354,6 +1567,7 @@
         try { boxAdminTitle.setValue(String(st2.adminTitleText || '')) } catch (e27) {}
         try { boxAdminTitle.setBordered(false) } catch (e28) {}
         try { boxAdminTitle.setTextColor((0xFF3A2A16 | 0)) } catch (e29) {}
+        try { boxAdminTitle.setTextShadow(false) } catch (e29s) {}
         // addRenderableWidget 금지: 직접 그리기와 겹쳐 글자가 두 겹이 된다 (포커스는 클릭에서 수동 지정)
         st2.boxAdminTitle = boxAdminTitle
 
@@ -1362,6 +1576,7 @@
         try { boxAdminBody.setValue(String(st2.adminBodyText || '')) } catch (e32) {}
         try { boxAdminBody.setBordered(false) } catch (e33) {}
         try { boxAdminBody.setTextColor((0xFF3A2A16 | 0)) } catch (e34) {}
+        try { boxAdminBody.setTextShadow(false) } catch (e34s) {}
         // addRenderableWidget 금지: 직접 그리기와 겹쳐 글자가 두 겹이 된다 (포커스는 클릭에서 수동 지정)
         st2.boxAdminBody = boxAdminBody
 
@@ -1370,6 +1585,7 @@
         try { boxAdminMoney.setValue(String(st2.adminMoneyText || '0')) } catch (e37) {}
         try { boxAdminMoney.setBordered(false) } catch (e38) {}
         try { boxAdminMoney.setTextColor((0xFF3A2A16 | 0)) } catch (e39) {}
+        try { boxAdminMoney.setTextShadow(false) } catch (e39s) {}
         // addRenderableWidget 금지: 직접 그리기와 겹쳐 글자가 두 겹이 된다 (포커스는 클릭에서 수동 지정)
         st2.boxAdminMoney = boxAdminMoney
 
@@ -1479,6 +1695,7 @@
             }
             if (a.kind === 'pickopen') { openPicker(st2, true); return true }
             if (a.kind === 'pickclose') { openPicker(st2, false); return true }
+            if (a.kind === 'pickblock') { return true }
             if (a.kind === 'wslot') { pickSelection(st2, a.slot); return true }
             if (a.kind === 'invslot') {
               pickSelection(st2, a.slot)
@@ -1872,14 +2089,14 @@
       }
       if (it) {
         drawItemAt(g, it, s.x + s.w / 2, s.y + s.h / 2 - 1, 1)
-        if (it.count > 1) drawRight(g, font, String(it.count), s.x + s.w - 1, s.y + s.h - 9, C.white, true)
+        if (it.count > 1) drawCount(g, font, it.count, s.x + s.w - 1, s.y + s.h - 9)
         if (slotHov) st.hoverTip = tooltipFor(it)
       }
     }
     // 첨부 요약
     var summary = ''
     if (m2.items.length > 0) {
-      summary = m2.items[0].name + (m2.items.length > 1 ? ' 외 ' + (m2.items.length - 1) + '종' : '')
+      summary = displayName(m2.items[0]) + (m2.items.length > 1 ? ' 외 ' + (m2.items.length - 1) + '종' : '')
     }
     drawStr(g, font, fitText(font, summary, L.lw - 96), L.lx + 98, L.attachY + 4, C.inkSoft, false)
 
@@ -1922,14 +2139,29 @@
 
   function tooltipFor(it) {
     if (!it) return null
-    var lines = []
-    var gname = Mail.gradeName(it.grade)
-    lines.push({ text: it.name, color: mixColor(Mail.gradeColorHi(it.grade), C.ink, 0.45) })
-    if (gname) lines.push({ text: gname + (it.enh > 0 ? (' +' + it.enh) : ''), color: mixColor(Mail.gradeColor(it.grade), C.ink, 0.35) })
-    // 인첸트는 표시용 스택에서 떼어 내므로 툴팁 텍스트로 보여 준다
-    var ench = Mail.enchantLines(it.comps || '')
-    for (var ei = 0; ei < ench.length; ei++) lines.push({ text: ench[ei], color: C.blue })
-    if (it.count > 1) lines.push({ text: '수량 ' + it.count, color: C.inkSoft })
+    var key = String(it.id || '') + '' + String(it.comps || '') + '' +
+      String(it.grade || '') + '' + (it.enh || 0)
+    var base = tipCache[key]
+    if (!base) {
+      base = []
+      var st = null
+      try { st = stackFor(it) } catch (eSt) { st = null }
+      var name = displayName(it)
+      base.push({ text: name, color: mixColor(Mail.gradeColorHi(it.grade), C.ink, 0.45) })
+      var gname = Mail.gradeName(it.grade)
+      if (gname || it.enh > 0) {
+        var gtxt = (gname || '') + (it.enh > 0 ? ((gname ? ' · ' : '') + '강화 +' + it.enh) : '')
+        var bonus = enhBonusText(it.id, it.enh)
+        if (bonus) gtxt += ' (' + bonus + ')'
+        base.push({ text: gtxt, color: mixColor(Mail.gradeColor(it.grade), C.ink, 0.35) })
+      }
+      appendRealTipLines(base, realTipLines(st), Mail.enchantLines(it.comps || ''), name)
+      appendDurabilityLine(base, it, st)
+      if (Object.keys(tipCache).length > 300) tipCache = {}
+      tipCache[key] = base
+    }
+    var lines = base.slice()
+    if (it.count > 1) lines.push({ text: '수량 ' + it.count + '개', color: C.inkSoft })
     return { lines: lines }
   }
 
@@ -2035,7 +2267,7 @@
       }
       if (it) {
         drawItemAt(g, it, s.x + s.w / 2, s.y + s.h / 2 - 1, 1)
-        if (it.count > 1) drawRight(g, font, String(it.count), s.x + s.w - 1, s.y + s.h - 9, C.white, true)
+        if (it.count > 1) drawCount(g, font, it.count, s.x + s.w - 1, s.y + s.h - 9)
         if (hov) st.hoverTip = tooltipFor(it)
         clicks.push({ x: s.x, y: s.y, w: s.w, h: s.h, kind: 'wslot', slot: it.slot })
       }
@@ -2212,7 +2444,7 @@
       }
       if (it) {
         drawItemAt(g, it, s.x + s.w / 2, s.y + s.h / 2 - 1, 1)
-        if (it.count > 1) drawRight(g, font, String(it.count), s.x + s.w - 1, s.y + s.h - 9, C.white, true)
+        if (it.count > 1) drawCount(g, font, it.count, s.x + s.w - 1, s.y + s.h - 9)
         if (hov) st.hoverTip = tooltipFor(it)
         clicks.push({ x: s.x, y: s.y, w: s.w, h: s.h, kind: 'wslot', slot: it.slot })
       }
@@ -2240,23 +2472,27 @@
   function drawPicker(g, font, L, st, mx, my, clicks) {
     var P = L.picker
     fillRect(g, 0, 0, L.sw, L.sh, (0x70000000 | 0))
+    shadowRect(g, P.x, P.y, P.w, P.h)
     var wOk = blitNine(g, 'window', P.x, P.y, P.w, P.h, NINE.window, 16)
     if (!wOk) {
       vgrad(g, P.x, P.y, P.w, P.h, (0xFFFFF4D2 | 0), (0xFFE9D3A3 | 0))
       box(g, P.x, P.y, P.w, P.h, C.goldLo)
     }
+    // 모달 빈 곳 클릭이 아래 화면 버튼으로 새지 않게 먼저 막는다 (칸 클릭이 뒤에 쌓여 우선)
+    clicks.push({ x: P.x, y: P.y, w: P.w, h: P.h, kind: 'pickblock' })
     drawStr(g, font, '가방에서 첨부 고르기', P.x + 10, P.y + 8, C.goldHi, false)
     var adminPick = (st.tab === TAB.ADMIN)
     var pickList = attachList(st)
-    drawStr(g, font, pickList.length + ' / ' + CFG.MAX_ATTACH, P.x + P.w - 34, P.y + 8, C.gray, false)
+    drawRight(g, font, pickList.length + ' / ' + CFG.MAX_ATTACH, P.close.x - 6, P.y + 8, C.gray, false)
     if (!blitTex(g, 'close', P.close.x, P.close.y, P.close.w, P.close.h)) {
       bevel(g, P.close.x, P.close.y, P.close.w, P.close.h, (0xFFFFF4D2 | 0), (0xFFDCC79A | 0), C.goldLo)
       drawCenter(g, font, 'X', P.close.x + P.close.w / 2, P.close.y + 3, C.redHi, false)
     }
     clicks.push({ x: P.close.x, y: P.close.y, w: P.close.w, h: P.close.h, kind: 'pickclose' })
 
-    fillRect(g, P.gridX - 4, P.gridY - 4, P.cols * P.cell + 8, P.rows * P.cell + 8, (0x40DCC79A | 0))
-    box(g, P.gridX - 4, P.gridY - 4, P.cols * P.cell + 8, P.rows * P.cell + 8, C.goldLo)
+    // 그리드 바탕 — 창 안쪽에 딱 맞는 양피지 판 (9열×4행 = 인벤토리 크기)
+    fillRect(g, P.gridX - 4, P.gridY - 4, P.gridW + 8, P.gridH + 8, (0x40DCC79A | 0))
+    box(g, P.gridX - 4, P.gridY - 4, P.gridW + 8, P.gridH + 8, C.goldLo)
 
     if (!st.inv) st.inv = []
     var maxScroll = Math.max(0, st.inv.length - P.cols * P.rows)
@@ -2267,12 +2503,13 @@
       var cx = P.gridX + (i % P.cols) * P.cell
       var cy = P.gridY + Math.floor(i / P.cols) * P.cell
       var r = { x: cx + 1, y: cy + 1, w: P.cell - 2, h: P.cell - 2 }
-      if (idx >= st.inv.length) {
-        fillRect(g, r.x, r.y, r.w, r.h, (0x30000000 | 0))
+      var it = (idx < st.inv.length) ? st.inv[idx] : null
+      if (!it || !it.id) {
+        // 빈 칸 — 어두운 구멍이 아니라 옅은 양피지 슬롯으로
+        fillRect(g, r.x, r.y, r.w, r.h, (0x33DCC79A | 0))
+        box(g, r.x, r.y, r.w, r.h, (0x66B08A46 | 0))
         continue
       }
-      var it = st.inv[idx]
-      if (!it || !it.id) continue
       var chosen = false
       for (var q = 0; q < pickList.length; q++) {
         if (pickList[q] === it.slot) { chosen = true; break }
@@ -2284,19 +2521,21 @@
         box(g, r.x, r.y, r.w, r.h, chosen ? C.gold : C.slotEdge)
       }
       drawItemAt(g, it, r.x + r.w / 2, r.y + r.h / 2 - 1, 1)
-      if (it.count > 1) drawRight(g, font, String(it.count), r.x + r.w - 1, r.y + r.h - 9, C.white, true)
-      if (chosen) {
-        fillRect(g, r.x, r.y, r.w, 1, C.gold)
-        fillRect(g, r.x, r.y + r.h - 1, r.w, 1, C.gold)
-      }
+      if (it.count > 1) drawCount(g, font, it.count, r.x + r.w - 1, r.y + r.h - 9)
+      if (chosen) box(g, r.x, r.y, r.w, r.h, C.gold)
       if (hov) st.hoverTip = tooltipFor(it)
       clicks.push({ x: r.x, y: r.y, w: r.w, h: r.h, kind: 'invslot', slot: it.slot })
     }
     if (st.inv.length === 0) {
-      drawCenter(g, font, '가방이 비어 있습니다', P.x + P.w / 2, P.gridY + 20, C.gray, false)
+      drawCenter(g, font, '가방이 비어 있습니다', P.x + P.w / 2, P.gridY + Math.floor(P.gridH / 2) - 4, C.gray, false)
     }
-    var pickHint = adminPick ? '아이템을 누르면 선물에 담깁니다 (가방 차감 없음)' : '아이템을 누르면 첨부에 담깁니다 · 휠로 넘기기'
-    drawStr(g, font, fitText(font, pickHint, P.w - 20), P.x + 10, P.y + P.h - 12, C.inkFaint, false)
+    var pickHint = adminPick ? '아이템을 누르면 선물에 담깁니다 (가방 차감 없음)' : '아이템을 누르면 첨부에 담깁니다'
+    if (maxScroll > 0) {
+      var pageNow = Math.floor(st.pickScroll / P.cols) + 1
+      var pageAll = Math.floor(maxScroll / P.cols) + 1
+      pickHint += ' · 휠로 넘기기 ' + pageNow + '/' + pageAll
+    }
+    drawStr(g, font, fitText(font, pickHint, P.w - 20), P.x + 10, P.y + P.h - 13, C.inkFaint, false)
   }
 
   // ══════════════════════════════════════════════════════════════
@@ -2312,20 +2551,24 @@
     if (!(sh > 0)) sh = 240
     var i
     var maxW = 0
+    var boxH = 6
     for (i = 0; i < lines.length; i++) {
       if (!lines[i]) continue
       var w = strW(font, lines[i].text)
+      if (lines[i].bar !== undefined && w < 96) w = 96
       if (w > maxW) maxW = w
+      boxH += lines[i].spacer ? 5 : 11
+      if (lines[i].bar !== undefined) boxH += 5
     }
-    var boxW = maxW + 10
-    var boxH = lines.length * 11 + 6
+    var boxW = Math.min(maxW + 10, sw - 4)
+    if (boxH > sh - 4) boxH = sh - 4
     var tx = mx + 8
     var ty = my - 6
-    if (tx + boxW > sw - 2) tx = sw - 2 - boxW
+    if (tx + boxW > sw - 2) tx = mx - boxW - 8
     if (ty + boxH > sh - 2) ty = sh - 2 - boxH
     if (tx < 2) tx = 2
     if (ty < 2) ty = 2
-    // 아이템 아이콘·입력칸보다 위에 뜨도록 다른 UI(거래소·상점 등)와 같은 Z로 올린다
+    // 아이템 아이콘·입력칸·개수 배지보다 위에 뜨도록 Z=400
     var pushed = false
     try {
       g.pose().pushPose()
@@ -2339,9 +2582,21 @@
       fillRect(g, tx - 1, ty - 1, boxW + 2, boxH + 2, (0x70000000 | 0))
       vgrad(g, tx, ty, boxW, boxH, (0xFFFFF9E6 | 0), (0xFFF6E7C3 | 0))
       box(g, tx, ty, boxW, boxH, C.goldLo)
+      var ly = ty + 4
       for (i = 0; i < lines.length; i++) {
         if (!lines[i]) continue
-        drawStr(g, font, String(lines[i].text || ''), tx + 5, ty + 4 + i * 11, (lines[i].color | 0), false)
+        if (ly + 9 > ty + boxH - 2) break
+        if (lines[i].spacer) { ly += 5; continue }
+        drawStr(g, font, fitText(font, String(lines[i].text || ''), boxW - 10),
+          tx + 5, ly, (lines[i].color | 0), false)
+        ly += 11
+        if (lines[i].bar !== undefined) {
+          var bw = boxW - 10
+          fillRect(g, tx + 5, ly - 3, bw, 3, (0xFF3A2A16 | 0))
+          fillRect(g, tx + 5, ly - 3, Math.max(1, Math.round(bw * lines[i].bar)), 3,
+            durColorOf(lines[i].bar))
+          ly += 5
+        }
       }
     } catch (e) {} finally {
       if (pushed) { try { g.pose().popPose() } catch (eP) {} }

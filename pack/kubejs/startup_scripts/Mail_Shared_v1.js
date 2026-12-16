@@ -1009,11 +1009,15 @@
   //   떼어 내고(makeDisplayStack) 글린트·툴팁·직접 세팅에 쓴다.
   //   빼 버리면 툴팁 인첸트 표시와 글린트가 사라진다.
   //   (상자 내용물·책 본문 같은 큰 데이터와 고유 식별자가 패킷에 실리지 않는다)
+  // damage/max_damage/custom_name/item_name/unbreakable 은 호버 툴팁의
+  // 내구도(수치+바)와 커스텀 이름 표시에 필요해서 함께 보낸다.
   var VISUAL_COMPS = {
     'custom_model_data': 1, 'dyed_color': 1, 'trim': 1, 'enchantments': 1,
     'stored_enchantments': 1, 'potion_contents': 1, 'banner_patterns': 1,
     'base_color': 1, 'charged_projectiles': 1, 'instrument': 1,
-    'ominous_bottle_amplifier': 1, 'suspicious_stew_effects': 1
+    'ominous_bottle_amplifier': 1, 'suspicious_stew_effects': 1,
+    'damage': 1, 'max_damage': 1, 'custom_name': 1, 'item_name': 1,
+    'unbreakable': 1
   }
 
   function visualComps(comps) {
