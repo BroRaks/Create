@@ -28,7 +28,7 @@ NeoForge 1.21.1 / KubeJS 2101.7.2 기준. 서버에 모인 기록으로 5개 분
 |---|---|---|
 | 자산 왕 | Create: Numismatics 계좌 잔액(`원`) | `Numismatics.BANK.getAccount(uuid).getBalance()` |
 | 최고 강화 | 보유·착용 장비의 `fsys_enh` 최고치 · 아이템 · 등급 | 인벤토리 41칸의 `minecraft:custom_data` |
-| 생활 마스터 | 6대 숙련 **총합 레벨** (+ 가장 높은 분야) | `persistentData.life_skills` (`Life_Shared_v2` 형식) |
+| 생활 마스터 | 7대 숙련 **총합 레벨** (+ 가장 높은 분야) | `persistentData.life_skills` (`Life_Shared_v3` 형식) |
 | 전투 · 사냥 | 몬스터 처치 수 | `persistentData.stat_mob_kills` 와 바닐라 `mob_kills` 통계 중 큰 값 |
 | 플레이 타임 | 누적 접속 틱 | 바닐라 `play_time` · `play_one_minute`, `stat_play_mins` 중 큰 값 |
 

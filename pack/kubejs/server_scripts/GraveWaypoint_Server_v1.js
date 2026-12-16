@@ -34,7 +34,7 @@
 
   // 이 KubeJS 빌드에서 level.dimension 은 함수가 아니라 'minecraft:overworld'
   // 문자열로 읽히는 프로퍼티다 (dimension().location() 은 항상 예외).
-  // Life_Server_v4 levelDimId 와 같은 방식.
+  // Life_Server_v5 levelDimId 와 같은 방식.
   function levelDimId(level) {
     if (!level) return ''
     try {

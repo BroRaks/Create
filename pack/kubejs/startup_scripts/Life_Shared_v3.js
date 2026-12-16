@@ -1,11 +1,20 @@
-// kubejs/startup_scripts/Life_Shared_v2.js
-// 생활 숙련 · 파티 — 서버(Life_Server_v4.js)와 클라이언트(Life_Client_v16.js)가 함께 쓰는 표와 공용 함수.
+// kubejs/startup_scripts/Life_Shared_v3.js
+// 생활 숙련 · 파티 — 서버(Life_Server_v5.js)와 클라이언트(Life_Client_v17.js)가 함께 쓰는 표와 공용 함수.
 // 이 파일을 넣거나 고치면 게임을 한 번 "재시작"해야 적용됩니다.
+//
+// v3 — 사냥 추가(6종 → 7종) · 요리/사냥 해금 특전
+//   · 7번째 생활 `hunting`(사냥) — 적대 몬스터 처치로 숙련치, 가축은 축산 그대로
+//   · 요리 10단계마다 먹을 때 허기 +1 · 포화도 +1 (Lv.10 +1 … Lv.50 +5)
+//   · 사냥 10단계마다 최대 체력 +2 (Lv.10 +2 … Lv.50 +10)
+//   · 특전 표에 퍼센트(%)가 아닌 수치형 특전을 담을 수 있게 stepAmt · maxAmt 를 두고
+//     stepPct(퍼센트)와 같은 tierAmtOf/perkBadge/perkText 경로로 계산한다
+//   · 저장 포맷은 v1 그대로 "스킬:단계:숙련치\n..." — hunting 줄이 없는 예전 저장값은
+//     parseSkills 가 자동으로 hunting:1:0 을 채운다 (기존 플레이어 데이터 100% 호환)
 //
 // v2.1 — 채광 해금 특전 (10단계마다 채굴 속도 +5%, 최대 +25%)
 //   · 채광 단계 10단위 티어(tier = level / 10)마다 채굴 속도 +5% — Lv.10 +5% … Lv.50 +25%
 //   · 성급함 포션 버프가 아니라 BLOCK_BREAK_SPEED 속성 모디파이어라 HUD 아이콘이 뜨지 않고,
-//     클라이언트 예측과 서버 판정이 함께 빨라진다 (적용은 Life_Server_v4.js 가 한다)
+//     클라이언트 예측과 서버 판정이 함께 빨라진다 (적용은 Life_Server_v5.js 가 한다)
 //   · 해금 특전 줄이 여러 단계로 나뉘는 특전도 표시할 수 있게 PERKS 에 step · stepPct · maxPct 를 두고,
 //     perkBadge(짧은 오른쪽 표기) · perkText(툴팁 한 줄) 가 그 값을 계산해 보여 준다
 //
@@ -21,7 +30,7 @@
 //   · 저장 포맷은 v1 그대로 "스킬:단계:숙련치\n..." — 기존 플레이어 데이터 100% 호환
 //
 // 담긴 것
-//   · 생활 6종(채광·농사·축산·낚시·요리·제련)의 이름·아이콘·단계별 필요 숙련치·칭호·안내 문구
+//   · 생활 7종(채광·농사·축산·낚시·요리·제련·사냥)의 이름·아이콘·단계별 필요 숙련치·칭호·안내 문구
 //   · 승급 심사 재료표 · 숙련치 계산 · 인벤토리 재료 계산(순수 함수) · 저장 문자열 변환
 (() => {
   var MAX_LEVEL = 50
@@ -84,6 +93,13 @@
       20: [['minecraft:iron_ingot', 32, '철 주괴']],
       30: [['minecraft:gold_ingot', 32, '금 주괴']],
       40: [['minecraft:netherite_scrap', 8, '네더라이트 파편']]
+    },
+    // 사냥 — 적대 몬스터의 바닐라 전리품만 (좀비·스켈레톤·크리퍼·엔더맨·블레이즈)
+    hunting: {
+      10: [['minecraft:rotten_flesh', 32, '썩은 살점']],
+      20: [['minecraft:bone', 32, '뼈']],
+      30: [['minecraft:gunpowder', 16, '화약']],
+      40: [['minecraft:blaze_rod', 8, '블레이즈 막대']]
     }
   }
 
@@ -154,6 +170,17 @@
       titles: [
         [2, '초보 대장장이'], [4, '숙련 대장장이'], [6, '노련한 대장장이'], [8, '명장 대장장이'], [10, '절대장인 대장장이'],
         [15, '불꽃의 장인'], [20, '용광로지기'], [30, '대장간의 주인'], [40, '강철의 대가'], [50, '화염의 신']
+      ]
+    },
+    {
+      id: 'hunting', name: '사냥', icon: 'minecraft:iron_sword',
+      color: 0xFF8E3B4E, needPct: 105, per: 5,
+      passive: '전리품 +1',
+      todo: '적대 몬스터를 처치하세요.',
+      accept: '인정: 좀비·스켈레톤·크리퍼·거미·엔더맨·블레이즈 같은 적대 몬스터와 보스(위더·엔더 드래곤). 소·돼지·양처럼 가축은 축산으로 갑니다.',
+      titles: [
+        [2, '초보 사냥꾼'], [4, '숙련 사냥꾼'], [6, '노련한 사냥꾼'], [8, '명장 사냥꾼'], [10, '절대장인 사냥꾼'],
+        [15, '추적자'], [20, '몬스터 헌터'], [30, '밤의 사냥꾼'], [40, '재앙의 사냥꾼'], [50, '전설의 헌터']
       ]
     }
   ]
@@ -302,6 +329,23 @@
     return name + ' ' + pct + '% (다음 ' + next + '단계 ' + passiveChance(next) + '%)'
   }
 
+  // 화면에서 두 줄로 나눠 그릴 때 쓰는 조각
+  //   passiveNow  → '수확 +1 4%'
+  //   passiveNext → '10단계부터' · '최고' · '다음 30단계 6%'  (없으면 '')
+  function passiveNow(id, raw) {
+    var sk = skillById(id)
+    var name = sk ? sk.passive : '생활 보너스 +1'
+    return name + ' ' + passiveChance(raw) + '%'
+  }
+
+  function passiveNext(id, raw) {
+    var pct = passiveChance(raw)
+    if (pct <= 0) return '10단계부터'
+    var next = nextPassiveAt(raw)
+    if (next <= 0) return '최고'
+    return '다음 ' + next + '단계 ' + passiveChance(next) + '%'
+  }
+
   // ── 해금 특전 ───────────────────────────────────────
   // 레벨을 넘기면 열리는 '생활 특전'.
   //   farming : Lv.10 하나로 끝나는 특전 (level · label · short)
@@ -320,6 +364,23 @@
       maxPct: 25,
       label: '10단계마다 채굴 속도 +5% (최대 +25%)',
       short: '채굴 속도'
+    },
+    // 수치형 특전 — stepAmt 만큼씩 세지고 maxAmt 에서 멈춘다 (퍼센트가 아니다)
+    cooking: {
+      level: 10,
+      step: 10,
+      stepAmt: 1,
+      maxAmt: 5,
+      label: '10단계마다 먹을 때 허기 +1 · 포화도 +1 (최대 +5)',
+      short: '포만감'
+    },
+    hunting: {
+      level: 10,
+      step: 10,
+      stepAmt: 2,
+      maxAmt: 10,
+      label: '10단계마다 최대 체력 +2 (최대 +10)',
+      short: '최대 체력'
     }
   }
 
@@ -349,6 +410,32 @@
     return tier * stepPct
   }
 
+  // 수치형 특전(stepAmt)의 지금 보너스 — 특전이 없거나 아직 잠겼으면 0
+  //   예) 요리 Lv.28 → 2 (허기 +2) · 사냥 Lv.50 → 10 (최대 체력 +10)
+  function tierAmtOf(p, raw) {
+    if (!p) return 0
+    var step = Math.floor(Number(p.step) || 0)
+    var stepAmt = Number(p.stepAmt) || 0
+    var maxAmt = Number(p.maxAmt) || 0
+    if (step < 1 || stepAmt <= 0) return 0
+    var tier = Math.floor(clampLevel(raw) / step)
+    var maxTier = Math.floor(maxAmt / stepAmt)
+    if (tier < 0) tier = 0
+    if (maxTier < 0) maxTier = 0
+    if (tier > maxTier) tier = maxTier
+    return tier * stepAmt
+  }
+
+  // 수치형 특전이 다음에 오르는 단계 (더 오를 곳이 없으면 0)
+  function tierNextAmtAt(p, raw) {
+    if (!p || !(Number(p.step) > 0)) return 0
+    var v = clampLevel(raw)
+    if (tierAmtOf(p, v) >= (Number(p.maxAmt) || 0)) return 0
+    var next = (Math.floor(v / p.step) + 1) * p.step
+    if (next > MAX_LEVEL || next <= v) return 0
+    return next
+  }
+
   // 다음에 보너스가 오르는 단계 (더 오를 곳이 없으면 0)
   function tierNextAt(p, raw) {
     if (!p || !(Number(p.step) > 0)) return 0
@@ -369,11 +456,25 @@
     return tierNextAt(PERKS.mining, raw)
   }
 
+  // 요리 포만감 특전 — 먹을 때 더 오르는 허기(·포화도) 양. Lv.10 +1 … Lv.50 +5
+  function cookingSatiety(raw) {
+    return tierAmtOf(PERKS.cooking, raw)
+  }
+
+  // 사냥 최대 체력 특전 — 더 붙는 최대 체력. Lv.10 +2 … Lv.50 +10
+  function huntingHealth(raw) {
+    return tierAmtOf(PERKS.hunting, raw)
+  }
+
   // 좁은 칸에 한 줄로 넣을 짧은 이름 — 단계별 특전은 지금 적용 중인 수치까지 붙인다
   //   예) 채광 Lv.28 → '채굴 속도 +10%' · 채광 Lv.7 → '채굴 속도'
   function perkShort(id, raw) {
     var p = perkOf(id)
     if (!p) return ''
+    if (p.stepAmt) {
+      var amt = tierAmtOf(p, raw)
+      return p.short + (amt > 0 ? (' +' + amt) : '')
+    }
     if (p.step) {
       var pct = tierPctOf(p, raw)
       return p.short + (pct > 0 ? (' +' + pct + '%') : '')
@@ -389,7 +490,7 @@
     if (!p) return null
     var lv = clampLevel(raw)
     if (lv < p.level) return { text: 'Lv.' + p.level + ' 해금', on: false }
-    if (p.step) return { text: 'Lv.' + p.level + '+ ' + perkShort(id, lv), on: true }
+    if (p.stepAmt || p.step) return { text: 'Lv.' + p.level + '+ ' + perkShort(id, lv), on: true }
     return { text: 'Lv.' + p.level + ' ' + p.short, on: true }
   }
 
@@ -399,6 +500,15 @@
     if (!p) return ''
     var lv = clampLevel(raw)
     var head = lv >= p.level ? ('Lv.' + p.level + ' 해금') : ('Lv.' + p.level + ' 해금 예정')
+    if (p.stepAmt) {
+      var t = head + ' · ' + p.label
+      if (lv >= p.level) {
+        t += ' · 지금 +' + tierAmtOf(p, lv)
+        var an = tierNextAmtAt(p, lv)
+        if (an > 0) t += ' (다음 ' + an + '단계 +' + tierAmtOf(p, an) + ')'
+      }
+      return t
+    }
     if (!p.step) return head + ' · ' + p.label
     var text = head + ' · ' + p.label
     if (lv >= p.level) {
@@ -605,7 +715,7 @@
     return out
   }
 
-  // 단계 합 (사진 우측 상단 "단계 합 6 / 300")
+  // 단계 합 (우측 상단 "단계 합 7 / 350")
   function stageSum(skills) {
     var sum = 0
     for (var i = 0; i < SKILLS.length; i++) {
@@ -662,11 +772,17 @@
     passiveChance: passiveChance,
     nextPassiveAt: nextPassiveAt,
     passiveText: passiveText,
+    passiveNow: passiveNow,
+    passiveNext: passiveNext,
     perkOf: perkOf,
     perkLevel: perkLevel,
     perkShort: perkShort,
     perkBadge: perkBadge,
     perkText: perkText,
+    tierAmtOf: tierAmtOf,
+    tierNextAmtAt: tierNextAmtAt,
+    cookingSatiety: cookingSatiety,
+    huntingHealth: huntingHealth,
     miningSpeedPct: miningSpeedPct,
     miningSpeedNextAt: miningSpeedNextAt,
     percentOf: percentOf,

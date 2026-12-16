@@ -1,6 +1,16 @@
-// kubejs/server_scripts/Life_Server_v4.js
+// kubejs/server_scripts/Life_Server_v5.js
 // 생활 숙련 서버 로직 — 인게임 행동으로 숙련치를 쌓고, 승급시키고, 저장한다.
-// 필요: kubejs/startup_scripts/Life_Shared_v2.js (표/공용 함수) + kubejs/client_scripts/Life_Client_v16.js (화면)
+// 필요: kubejs/startup_scripts/Life_Shared_v3.js (표/공용 함수) + kubejs/client_scripts/Life_Client_v17.js (화면)
+//
+// v5 — 사냥(7번째 생활) · 요리/사냥 해금 특전
+//   · 사냥: 적대 몬스터(net.minecraft.world.entity.monster.Monster)를 잡으면 숙련치,
+//     가축(ANIMALS)은 축산 그대로 — 두 곳에 같이 들어가지 않는다
+//   · 요리 특전: 음식을 먹을 때(ItemEvents.foodEaten) 10단계마다 허기 +1 · 포화도 +1 (Lv.50 +5)
+//     바닐라 FoodData.eat 을 그대로 써서 허기 상한 20 · 포화도 ≤ 허기 규칙을 지킨다
+//   · 사냥 특전: 10단계마다 최대 체력 +2 (Lv.50 +10) — 채광 채굴 속도와 같은 방식으로
+//     접속·리스폰·차원 이동·승급·/생활관리 설정·초기화 때 모디파이어(life:hunting_health)를 다시 맞춘다
+//     내려갈 때는 현재 체력이 최대 체력을 넘지 않게 잘라 준다 (올라갈 때 체력을 채우지는 않는다)
+//   · 저장 포맷은 그대로 — hunting 줄이 없는 예전 데이터는 shared 가 hunting:1:0 으로 채운다
 //
 // v4 — 장기 성장 구조(10 → 50단계)
 //   · 숙련치 적립은 Shared 의 applyXp 한 곳에서 처리한다 (서버·클라이언트 검사가 같은 함수를 쓴다)
@@ -55,13 +65,15 @@
 //   농사  다 자란 작물을 거둘 때 +1 (덜 자란 작물은 인정하지 않는다)
 //         Lv.10 이상이면 부수는 대신 우클릭해도 같은 숙련치가 들어간다
 //   축산  가축을 잡을 때 +3 · 양털 깎기 +2 · 우유 짜기 +1 · 번식 성공 +4
+//   사냥  적대 몬스터를 잡을 때 +4~+150 (좀비·스켈레톤 +5, 엔더맨·블레이즈 +8, 보스는 그 이상)
 //   낚시  물고기를 건져 올릴 때 +3
 //   요리  제작대에서 음식 아이템을 만들 때 +1
+//         Lv.10 이상이면 음식을 먹을 때 추가 허기·포화도가 붙는다 (최대 +5)
 //   제련  화로·용광로·훈연기에서 결과물을 꺼낼 때 +1
 (() => {
   var S = global.LifeShared
   if (!S) {
-    console.error('[Life] kubejs/startup_scripts/Life_Shared_v2.js 가 없습니다. 파일을 넣고 게임을 "재시작"하세요.')
+    console.error('[Life] kubejs/startup_scripts/Life_Shared_v3.js 가 없습니다. 파일을 넣고 게임을 "재시작"하세요.')
     return
   }
 
@@ -952,6 +964,8 @@
     // 채광 — 단계가 바뀌었거나 승급 심사 대기로 멈췄으면 채굴 속도 모디파이어를 맞춘다
     // (같은 수치면 applyMiningSpeed 가 아무것도 하지 않는다 — 광석을 캘 때마다 붙이지 않는다)
     if (sk.id === 'mining') applyMiningSpeed(p, res.level, false)
+    // 사냥 — 10단계를 넘을 때마다 최대 체력 +2
+    if (sk.id === 'hunting') applyHuntingHealth(p, res.level, false)
 
     if (res.levels > 0) announce(p, sk, res)
     if (res.pending && !wasPending) pendingNotice(p, sk, res)
@@ -1634,7 +1648,9 @@
     holder: undefined,   // undefined = 아직 안 읽어 봄 · null = 없음 · 그 외 = Holder
     id: null,
     op: undefined,
-    warned: false
+    warned: false,
+    label: '채굴 속도',
+    perk: '채광'
   }
   var MINING_APPLIED = {}   // uuid -> 지금 붙인 보너스 %(문자열)
 
@@ -1686,13 +1702,13 @@
     return null
   }
 
-  function miningCacheKey(p) {
+  function attrCacheKey(p) {
     var u = njUuidOf(p)
     if (!u) return ''
     try { return String(u) } catch (e) { return '' }
   }
 
-  function removeMiningModifierLegacy(p, holder, id) {
+  function attrRemoveModifierLegacy(p, holder, id) {
     try {
       var inst = attributeOf(p, holder)
       if (!inst) return false
@@ -1702,15 +1718,15 @@
     return false
   }
 
-  function removeMiningModifier(p, holder, id) {
+  function attrRemoveModifier(p, holder, id) {
     try {
       p.removeAttribute(holder, id)
       return true
     } catch (e) {}
-    return removeMiningModifierLegacy(p, holder, id)
+    return attrRemoveModifierLegacy(p, holder, id)
   }
 
-  function addMiningModifierLegacy(p, holder, id, amount, op) {
+  function attrAddModifierLegacy(p, holder, id, amount, op) {
     try {
       var AM = njLoad('net.minecraft.world.entity.ai.attributes.AttributeModifier')
       var inst = attributeOf(p, holder)
@@ -1721,20 +1737,25 @@
     return false
   }
 
-  function addMiningModifier(p, holder, id, amount, op) {
+  // 속성 모디파이어 붙이기 — 채광(배율)과 사냥(고정값)이 같은 경로를 쓴다.
+  //   fallbackName: 이 빌드가 enum 대신 문자열 연산 이름을 받는 경우의 마지막 시도
+  //   warnBox: { warned, label, perk } — 실패 로그를 한 번만 남긴다
+  function attrAddModifier(p, holder, id, amount, op, fallbackName, warnBox) {
     try {
       p.modifyAttribute(holder, id, amount, op)
       return true
     } catch (e) {}
-    if (addMiningModifierLegacy(p, holder, id, amount, op)) return true
-    // 마지막 시도 — 이 빌드가 enum 대신 문자열 연산 이름을 받는 경우
-    try {
-      p.modifyAttribute(holder, id, amount, 'multiply_base')
-      return true
-    } catch (e2) {}
-    if (!MINING_ATTR.warned) {
-      MINING_ATTR.warned = true
-      console.error('[Life] 채굴 속도 모디파이어를 붙이지 못했습니다 — 채광 특전이 적용되지 않습니다.')
+    if (attrAddModifierLegacy(p, holder, id, amount, op)) return true
+    if (fallbackName) {
+      try {
+        p.modifyAttribute(holder, id, amount, fallbackName)
+        return true
+      } catch (e2) {}
+    }
+    if (warnBox && !warnBox.warned) {
+      warnBox.warned = true
+      console.error('[Life] ' + (warnBox.label || '속성') + ' 모디파이어를 붙이지 못했습니다 — ' +
+        (warnBox.perk || '생활') + ' 특전이 적용되지 않습니다.')
     }
     return false
   }
@@ -1747,17 +1768,17 @@
     if (holder === undefined) return false       // 아직 클래스를 못 읽었다 — 다음 기회에
     var id = miningModifierId()
     if (!holder || !id) return false
-    var key = miningCacheKey(p)
+    var key = attrCacheKey(p)
     var mark = String(pct)
     if (!force && key && MINING_APPLIED[key] === mark) return true
-    removeMiningModifier(p, holder, id)
+    attrRemoveModifier(p, holder, id)
     if (pct <= 0) {
       if (key) MINING_APPLIED[key] = mark
       return true
     }
     var op = miningOperation()
     if (op === undefined) return false
-    var ok = addMiningModifier(p, holder, id, Number(pct) / 100, op)
+    var ok = attrAddModifier(p, holder, id, Number(pct) / 100, op, 'multiply_base', MINING_ATTR)
     if (ok && key) MINING_APPLIED[key] = mark
     return ok
   }
@@ -1769,6 +1790,115 @@
     var cur = all ? all.mining : null
     var lv = cur ? S.clampLevel(cur.level) : 1
     return applyMiningSpeed(p, lv, force)
+  }
+
+  // ══════════════════════════════════
+  // 사냥 특전 — 10단계마다 최대 체력 +2 (Lv.10 +2 … Lv.50 +10)
+  //   채광 채굴 속도와 같은 방식이다: 저장되지 않는(transient) 모디파이어라서
+  //   접속 · 리스폰 · 차원 이동 · 승급 · /생활관리 설정·초기화 때 다시 붙인다.
+  //   ⚠ 연산은 ADD_VALUE(고정 +2)다 — 채굴 속도의 ADD_MULTIPLIED_BASE 와 다르다.
+  //     고정값을 배율로 붙이면 20 × 2 = 40 이 되어 버린다.
+  //   · 올릴 때 현재 체력을 채우지는 않는다 (치유 효과가 아니다)
+  //   · 내릴 때 현재 체럭이 최대 체력을 넘으면 그만큼 잘라 낸다
+  // ══════════════════════════════════
+  var HEALTH_ATTR = {
+    holder: undefined,
+    id: null,
+    op: undefined,
+    warned: false,
+    label: '최대 체력',
+    perk: '사냥'
+  }
+  var HEALTH_APPLIED = {}   // uuid -> 지금 붙인 값(문자열)
+
+  function healthAttrHolder() {
+    if (HEALTH_ATTR.holder !== undefined) return HEALTH_ATTR.holder
+    var C = njLoad('net.minecraft.world.entity.ai.attributes.Attributes')
+    if (!C) return undefined
+    var h = null
+    try { h = C.MAX_HEALTH } catch (e) { h = null }
+    if (!h) return undefined
+    HEALTH_ATTR.holder = h
+    return h
+  }
+
+  function healthModifierId() {
+    if (HEALTH_ATTR.id) return HEALTH_ATTR.id
+    var RL = njLoad('net.minecraft.resources.ResourceLocation')
+    if (!RL) return null
+    var id = null
+    try { id = RL.parse('life:hunting_health') } catch (e) { id = null }
+    if (!id) {
+      try { id = RL.fromNamespaceAndPath('life', 'hunting_health') } catch (e2) { id = null }
+    }
+    if (!id) return null
+    HEALTH_ATTR.id = id
+    return id
+  }
+
+  // ADD_VALUE — 1.21 은 ADD_VALUE, 예전 이름은 ADDITION
+  function healthOperation() {
+    if (HEALTH_ATTR.op !== undefined) return HEALTH_ATTR.op
+    var C = njLoad('net.minecraft.world.entity.ai.attributes.AttributeModifier$Operation')
+    if (!C) return undefined
+    var op = null
+    try { op = C.ADD_VALUE } catch (e) { op = null }
+    if (!op) { try { op = C.ADDITION } catch (e2) { op = null } }
+    if (!op) return undefined
+    HEALTH_ATTR.op = op
+    return op
+  }
+
+  // 지금 체력이 최대 체력을 넘지 않게 맞춘다 (모디파이어를 내렸을 때)
+  function clampHealthNow(p) {
+    if (!p) return
+    try {
+      var max = Number(p.getMaxHealth())
+      var cur = Number(p.getHealth())
+      if (isNaN(max) || max <= 0) return
+      if (!isNaN(cur) && cur > max) p.setHealth(max)
+    } catch (e) {}
+  }
+
+  // 사냥 레벨에 맞춰 최대 체력 모디파이어를 맞춘다. force = 값이 같아도 다시 붙인다
+  function applyHuntingHealth(p, level, force) {
+    if (!p) return false
+    var amt = S.huntingHealth(level)
+    var holder = healthAttrHolder()
+    if (holder === undefined) return false       // 아직 클래스를 못 읽었다 — 다음 기회에
+    var id = healthModifierId()
+    if (!holder || !id) return false
+    var key = attrCacheKey(p)
+    var mark = String(amt)
+    if (!force && key && HEALTH_APPLIED[key] === mark) return true
+    attrRemoveModifier(p, holder, id)
+    if (amt <= 0) {
+      if (key) HEALTH_APPLIED[key] = mark
+      clampHealthNow(p)
+      return true
+    }
+    var op = healthOperation()
+    if (op === undefined) return false
+    var ok = attrAddModifier(p, holder, id, Number(amt), op, 'add_value', HEALTH_ATTR)
+    if (ok && key) HEALTH_APPLIED[key] = mark
+    clampHealthNow(p)
+    return ok
+  }
+
+  // 저장된 사냥 레벨을 읽어 맞춘다 (접속·리스폰·차원 이동·초기화)
+  function refreshHuntingHealth(p, force) {
+    if (!p) return false
+    var all = loadSkills(p)
+    var cur = all ? all.hunting : null
+    var lv = cur ? S.clampLevel(cur.level) : 1
+    return applyHuntingHealth(p, lv, force)
+  }
+
+  // 접속·리스폰·차원 이동에서 채광·사냥 특전을 한 번에 맞춘다
+  function refreshAttrPerks(p, force) {
+    var a = refreshMiningSpeed(p, force)
+    var b = refreshHuntingHealth(p, force)
+    return Boolean(a || b)
   }
 
   // 이벤트에서 '진짜 플레이어'를 꺼낸다 — KubeJS 래퍼·네이티브 이벤트 둘 다
@@ -1791,7 +1921,7 @@
   try {
     PlayerEvents.loggedIn(event => safe('mining_speed_login', () => {
       var p = playerFromEvent(event)
-      if (p) refreshMiningSpeed(p, true)
+      if (p) refreshAttrPerks(p, true)
     }))
     miningLoginHooked = true
   } catch (eLogin) {
@@ -1801,7 +1931,7 @@
     onNative('net.neoforged.neoforge.event.entity.player.PlayerEvent$PlayerLoggedInEvent',
       'mining_speed_login_native', event => {
         var p = playerFromEvent(event)
-        if (p) refreshMiningSpeed(p, true)
+        if (p) refreshAttrPerks(p, true)
       })
   }
 
@@ -1809,7 +1939,7 @@
   try {
     PlayerEvents.respawned(event => safe('mining_speed_respawn', () => {
       var p = playerFromEvent(event)
-      if (p) refreshMiningSpeed(p, true)
+      if (p) refreshAttrPerks(p, true)
     }))
     miningRespawnHooked = true
   } catch (eRespawn) {
@@ -1819,7 +1949,7 @@
     onNative('net.neoforged.neoforge.event.entity.player.PlayerEvent$PlayerRespawnEvent',
       'mining_speed_respawn_native', event => {
         var p = playerFromEvent(event)
-        if (p) refreshMiningSpeed(p, true)
+        if (p) refreshAttrPerks(p, true)
       })
   }
 
@@ -1827,7 +1957,7 @@
   onNative('net.neoforged.neoforge.event.entity.player.PlayerEvent$PlayerChangedDimensionEvent',
     'mining_speed_dimension', event => {
       var p = playerFromEvent(event)
-      if (p) refreshMiningSpeed(p, true)
+      if (p) refreshAttrPerks(p, true)
     })
 
   // ══════════════════════════════════════════════
@@ -2389,6 +2519,89 @@
     husbandryBonus(p, id, r)
   }))
 
+  // ══════════════════════════════════════════════
+  // 3-b) 사냥 — 적대 몬스터 처치 (축산과 겹치지 않게)
+  //   · 1.21.1 의 적대 몹은 net.minecraft.world.entity.monster.Monster 를 상속한다
+  //     (좀비·스켈레톤·크리퍼·거미·엔더맨·블레이즈·위더·약탈자 …)
+  //   · 가축(ANIMALS)은 축산에서 처리하므로 여기서는 건너뛴다 (호글린도 가축으로 친다)
+  //   · 엔더 드래곤은 Monster 가 아니라 Mob 이라 ID 로 따로 인정한다
+  //   · 클래스 instanceof 가 안 되는 환경을 위해 알려진 ID 목록을 함께 본다
+  // ══════════════════════════════════════════════
+  var MonsterCls = null
+  try { MonsterCls = Java.loadClass('net.minecraft.world.entity.monster.Monster') } catch (eMon) { MonsterCls = null }
+
+  var HOSTILE_IDS = {
+    'minecraft:zombie': 1, 'minecraft:husk': 1, 'minecraft:drowned': 1, 'minecraft:zombie_villager': 1,
+    'minecraft:skeleton': 1, 'minecraft:stray': 1, 'minecraft:bogged': 1, 'minecraft:wither_skeleton': 1,
+    'minecraft:creeper': 1, 'minecraft:spider': 1, 'minecraft:cave_spider': 1, 'minecraft:silverfish': 1,
+    'minecraft:endermite': 1, 'minecraft:enderman': 1, 'minecraft:witch': 1, 'minecraft:slime': 1,
+    'minecraft:magma_cube': 1, 'minecraft:blaze': 1, 'minecraft:ghast': 1, 'minecraft:phantom': 1,
+    'minecraft:pillager': 1, 'minecraft:vindicator': 1, 'minecraft:evoker': 1, 'minecraft:ravager': 1,
+    'minecraft:vex': 1, 'minecraft:illusioner': 1, 'minecraft:guardian': 1, 'minecraft:elder_guardian': 1,
+    'minecraft:shulker': 1, 'minecraft:warden': 1, 'minecraft:wither': 1, 'minecraft:ender_dragon': 1,
+    'minecraft:breeze': 1
+  }
+
+  function isHostile(e, id) {
+    if (MonsterCls) {
+      try { if (e instanceof MonsterCls) return true } catch (e1) {}
+    }
+    return Boolean(HOSTILE_IDS[String(id || '')])
+  }
+
+  // 처치 숙련치 — 흔한 몹 +5, 까다로운 몹 +8, 보스는 크게 (사냥 per = 5)
+  function huntingXpFor(id) {
+    var key = String(id || '')
+    if (key === 'minecraft:ender_dragon') return 150
+    if (key === 'minecraft:wither') return 80
+    if (key === 'minecraft:warden') return 40
+    if (key === 'minecraft:elder_guardian') return 30
+    if (key === 'minecraft:ravager') return 12
+    if (key === 'minecraft:evoker') return 12
+    if (key === 'minecraft:blaze') return 8
+    if (key === 'minecraft:enderman') return 8
+    if (key === 'minecraft:witch') return 6
+    if (key === 'minecraft:slime' || key === 'minecraft:magma_cube') return 4
+    return 5
+  }
+
+  // 적대 몹 → 전리품 (사냥 패시브 '전리품 +1'. 아는 몹만 — 엉뚝한 아이템이 나오지 않게)
+  function huntingDropFor(id) {
+    var key = String(id || '')
+    if (key.indexOf('zombie') >= 0 || key === 'minecraft:husk' || key === 'minecraft:drowned') return 'minecraft:rotten_flesh'
+    if (key.indexOf('skeleton') >= 0 || key === 'minecraft:stray' || key === 'minecraft:bogged') return 'minecraft:bone'
+    if (key === 'minecraft:creeper') return 'minecraft:gunpowder'
+    if (key === 'minecraft:spider' || key === 'minecraft:cave_spider') return 'minecraft:string'
+    if (key === 'minecraft:enderman') return 'minecraft:ender_pearl'
+    if (key === 'minecraft:blaze') return 'minecraft:blaze_powder'
+    if (key === 'minecraft:slime') return 'minecraft:slime_ball'
+    if (key === 'minecraft:magma_cube') return 'minecraft:magma_cream'
+    if (key === 'minecraft:ghast') return 'minecraft:ghast_tear'
+    if (key === 'minecraft:phantom') return 'minecraft:phantom_membrane'
+    if (key === 'minecraft:witch') return 'minecraft:redstone'
+    return ''
+  }
+
+  function huntingBonus(p, mobId, res) {
+    if (!res || res.saveFailed || !bonusRoll('hunting', res.level)) return
+    var item = huntingDropFor(mobId)
+    if (!item) return
+    if (giveItem(p, item, 1)) actionBar(p, '[생활] 전리품 +1 (' + S.passiveChance(res.level) + '%)')
+  }
+
+  EntityEvents.death(event => safe('hunting_death', () => {
+    var p = attackerOf(event)
+    if (!p) return
+    var e = event.entity
+    if (!e) return
+    var id = entityIdOf(e)
+    if (!id) return
+    if (ANIMALS[id]) return              // 가축은 축산이 맡는다
+    if (!isHostile(e, id)) return
+    var r = addXp(p, 'hunting', huntingXpFor(id))
+    huntingBonus(p, id, r)
+  }))
+
   function asPlayer(e) {
     if (!e) return null
     try { if (e.player) return e.player } catch (err) {}
@@ -2565,6 +2778,90 @@
     }))
   } catch (e) {
     console.error('[Life] ItemEvents.crafted 를 쓸 수 없어 요리 숙련이 꺼졌습니다: ' + e)
+  }
+
+  // ══════════════════════════════════════════════
+  // 5-b) 요리 해금 특전 — 먹을 때 포만감 보너스
+  //   · 요리 10단계 티어마다 허기 +1 · 포화도 +1 (Lv.10 +1 … Lv.50 +5)
+  //   · 바닐라 FoodData.eat(허기, 포화계수) 를 그대로 쓴다 — 허기 상한 20 과
+  //     '포화도 ≤ 허기' 규칙을 바닐라가 지켜 준다. eat(1, 0.5) = 허기 +1 · 포화도 +1.
+  //   · 이미 배부르면(허기 20) 더하지 않는다 — 어차피 바닐라가 먹지 못한다
+  //   · KubeJS 2101.7.2 의 ItemEvents.foodEaten (FoodEatenKubeEvent: entity · item)
+  // ══════════════════════════════════════════════
+  function foodDataOf(p) {
+    if (!p) return null
+    try { var fd = p.getFoodData(); if (fd) return fd } catch (e1) {}
+    try { var fd2 = p.foodData; if (fd2) return fd2 } catch (e2) {}
+    return null
+  }
+
+  function cookingLevelOf(p) {
+    var skills = loadSkills(p)
+    if (!skills) return 0
+    var cur = skills.cooking
+    return cur ? S.clampLevel(cur.level) : 1
+  }
+
+  // 티어만큼 허기·포화도를 더한다. 더한 허기 양을 돌려준다 (0 = 변화 없음)
+  function applyCookingSatiety(p, amount) {
+    var add = Math.floor(Number(amount) || 0)
+    if (!p || add <= 0) return 0
+    var fd = foodDataOf(p)
+    if (!fd) return 0
+    var before = 0
+    try { before = Math.floor(Number(fd.getFoodLevel()) || 0) } catch (e0) { return 0 }
+    if (before >= 20) return 0
+    try {
+      // eat(허기, 포화계수) — 포화도는 허기 × 계수 × 2 만큼 오른다 (0.5 → 허기와 같게)
+      fd.eat(add, 0.5)
+      var after = Math.floor(Number(fd.getFoodLevel()) || 0)
+      if (after > 20) after = 20
+      var gained = after - before
+      return gained > 0 ? gained : 0
+    } catch (e1) {}
+    // eat 이 없는 구현을 위한 대체 경로 — 허기 상한 20 · 포화도 ≤ 허기
+    try {
+      var cur = Math.floor(Number(fd.getFoodLevel()) || 0)
+      var next = cur + add
+      if (next > 20) next = 20
+      fd.setFoodLevel(next)
+      try {
+        var sat = Number(fd.getSaturationLevel()) || 0
+        var satNext = sat + add
+        if (satNext > next) satNext = next
+        fd.setSaturation(satNext)
+      } catch (e3) {}
+      return next - cur
+    } catch (e2) {}
+    return 0
+  }
+
+  function onFoodEaten(event) {
+    var p = asPlayer(evEntity(event))
+    if (!p) return
+    var lv = cookingLevelOf(p)
+    var add = S.cookingSatiety(lv)
+    if (add <= 0) return
+    var gained = applyCookingSatiety(p, add)
+    if (gained > 0) actionBar(p, '[요리] 포만감 +' + add + ' (요리 ' + lv + '단계)')
+  }
+
+  var cookingEatenHooked = false
+  try {
+    ItemEvents.foodEaten(event => safe('cooking_eaten', () => onFoodEaten(event)))
+    cookingEatenHooked = true
+  } catch (eEaten) {
+    console.error('[Life] ItemEvents.foodEaten 을 쓸 수 없어 요리 포만감 특전을 네이티브 이벤트로 대체합니다: ' + eEaten)
+  }
+  if (!cookingEatenHooked) {
+    // 아주 예전 KubeJS 처럼 ItemEvents.foodEaten 이 없을 때만 NeoForge 이벤트로 대신한다
+    onNative('net.neoforged.neoforge.event.entity.living.LivingEntityUseItemEvent$Finish',
+      'cooking_eaten_native', event => {
+        var stack = null
+        try { stack = event.getItem() } catch (e1) {}
+        if (!stack || stackEmpty(stack) || !stackIsFood(stack)) return
+        onFoodEaten(event)
+      })
   }
 
   // ══════════════════════════════════════════════
@@ -2833,6 +3130,7 @@
       return false
     }
     if (sk.id === 'mining') applyMiningSpeed(p, to, false)
+    if (sk.id === 'hunting') applyHuntingHealth(p, to, false)
 
     try {
       p.tell(Text.gold('★ 승급 심사 통과! ')
@@ -2941,6 +3239,7 @@
       return
     }
     if (skillId === 'mining') applyMiningSpeed(p, lv, false)
+    if (skillId === 'hunting') applyHuntingHealth(p, lv, false)
     sendLife(p, S.skillById(skillId).name + ' ' + lv + '단계 ' + S.levelName(lv) + '(으)로 설정했습니다.')
   }
 
@@ -2960,8 +3259,8 @@
       tell(p, Text.red('[생활] 숙련치 저장에 실패했습니다.'))
       return
     }
-    // 채광을 초기화했으면 채굴 속도 보너스도 0 으로 (다른 스킬만 초기화하면 채광 값 그대로)
-    refreshMiningSpeed(p, false)
+    // 채광·사냥을 초기화했으면 특전도 0 으로 (다른 스킬만 초기화하면 그 값 그대로)
+    refreshAttrPerks(p, false)
     sendLife(p, skillId ? (S.skillById(skillId).name + ' 숙련을 초기화했습니다.') : '모든 생활 숙련을 초기화했습니다.')
   }
 
@@ -3160,6 +3459,26 @@
       mline += ' · 속성 총값 ' + (total2 >= 0 ? total2.toFixed(3) : '모름')
     }
     lines.push(mline)
+
+    // 사냥 최대 체력 — 지금 붙인 값과 실제 최대·현재 체력
+    var hall = loadSkills(p)
+    var hcur = hall ? hall.hunting : null
+    var hlv = hcur ? S.clampLevel(hcur.level) : 1
+    var hline = '사냥 특전: Lv.' + hlv + ' → 최대 체력 +' + S.huntingHealth(hlv)
+    var hh = healthAttrHolder()
+    if (!hh) {
+      hline += ' · 속성: 읽지 못함'
+    } else {
+      var tmax = -1
+      try { tmax = Number(p.getAttributeTotalValue(hh)) } catch (e7) { tmax = -1 }
+      if (isNaN(tmax) || tmax < 0) {
+        var inst3 = attributeOf(p, hh)
+        if (inst3) { try { tmax = Number(inst3.getValue()) } catch (e8) { tmax = -1 } }
+      }
+      hline += ' · 최대 ' + (tmax >= 0 ? tmax.toFixed(1) : '모름')
+      try { hline += ' · 현재 ' + Number(p.getHealth()).toFixed(1) } catch (e9) {}
+    }
+    lines.push(hline)
     return lines
   }
 
@@ -3251,5 +3570,5 @@
     }
   })
 
-  console.info('[Life] 생활 숙련 서버 스크립트(v4 · 50단계·승급 심사) 준비 완료 (스킬 ' + S.SKILLS.length + '종, 최고 ' + MAX_LEVEL + '단계, 심사 ' + GATES.join('/') + ')')
+  console.info('[Life] 생활 숙련 서버 스크립트(v5 · 50단계·승급 심사·요리 포만감·사냥 최대 체력) 준비 완료 (스킬 ' + S.SKILLS.length + '종, 최고 ' + MAX_LEVEL + '단계, 심사 ' + GATES.join('/') + ')')
 })()
