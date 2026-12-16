@@ -655,6 +655,19 @@
     return n
   }
 
+  // 거래기록 라벨은 서버에서 만든 호버명이라 영어로 저장된 기록이 있다.
+  // 한글 라벨(커스텀 이름 등)은 그대로 쓰고, 그 외에는 itemId 로
+  // 클라이언트 언어(한글) 이름을 다시 조회한다 — 기존 기록도 한글로 보인다.
+  function logDisplayName(log) {
+    var label = String((log && log.label) || '').trim()
+    var marker = label.length > 0 && label.charAt(label.length - 1) === '✦'
+    var base = marker ? label.substring(0, label.length - 1).trim() : label
+    if (base && /[가-힣]/.test(base)) return label
+    var n = cachedItemName(log && log.itemId)
+    if (n && n !== String((log && log.itemId) || '')) return marker ? (n + ' ✦') : n
+    return label || n
+  }
+
   var entryNameCache = {}
   function entryDisplayName(entry) {
     if (!entry) return ''
@@ -2799,7 +2812,7 @@
           var hitId = String(lg0.itemId).toLowerCase().indexOf(lq) >= 0
           var hitAction = String(lg0.action).toLowerCase().indexOf(lq) >= 0
           var hitLabel = String(lg0.label || '').toLowerCase().indexOf(lq) >= 0
-          var hitName = (!hitPlayer && !hitId && !hitAction && !hitLabel) && cachedItemName(lg0.itemId).toLowerCase().indexOf(lq) >= 0
+          var hitName = (!hitPlayer && !hitId && !hitAction && !hitLabel) && logDisplayName(lg0).toLowerCase().indexOf(lq) >= 0
           if (!hitPlayer && !hitId && !hitAction && !hitLabel && !hitName) continue
         }
         rows.push(lg0)
@@ -2836,7 +2849,7 @@
         drawStr(g, font, fitText(font, lg.player, colAction - colPlayer - 4), colPlayer, ry, TH.ink, false)
         var aCol = actionColor(lg.action)
         drawStr(g, font, fitText(font, actionLabel(lg.action), colItem - colAction - 4), colAction, ry, aCol, false)
-        var shownName = lg.label ? lg.label : cachedItemName(lg.itemId)
+        var shownName = logDisplayName(lg)
         var itemLabel = shownName + ' x' + lg.count
         var amtTxt = logAmountText(lg)
         var amtW = font.width(amtTxt)

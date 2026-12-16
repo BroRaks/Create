@@ -2160,6 +2160,17 @@
     return name
   }
 
+  // 거래기록 라벨: 서버 호버명은 영어라 그대로 저장하면 기록이 영어로 보인다.
+  // 커스텀 이름이 붙은 상품만 이름을 남기고, 일반 상품은 비워 둔다
+  // (클라이언트가 itemId 로 한글 이름을 조회한다). 컴포넌트 상품은 ✦ 만 남긴다.
+  function logLabelOf(entry, stack) {
+    var comps = String((entry && entry.componentsStr) || '')
+    if (comps.indexOf('custom_name') >= 0 || comps.indexOf('item_name') >= 0) {
+      return entryDisplayName(entry, stack)
+    }
+    return comps ? '✦' : ''
+  }
+
   function isOp(p) { return p.hasPermissions(CONFIG.OP_LEVEL) }
 
   // ── 점검 모드 (/상점 점검 토글) ──────────────────────────────
@@ -4740,7 +4751,7 @@
     }
     if (changed) saveShop(server, shop)
 
-    pushLog(server, p, '구매', entry.itemId, entryDisplayName(entry, probe), totalItems, totalPrice)
+    pushLog(server, p, '구매', entry.itemId, logLabelOf(entry, probe), totalItems, totalPrice)
 
     var rateNote = ''
     if (entry.dynamic === 1) {
@@ -4850,7 +4861,7 @@
         // 일부만 입금되고 회수도 안 됐다 — 아이템을 돌려주면 돈+아이템 복사가
         // 되므로 돌려주지 않고, 모자란 금액을 저널에 남긴다.
         pushLog(server, p, action || '판매', entry.itemId,
-          entryDisplayName(entry, makeStack(entry.itemId, 1, entry.componentsStr)), totalItems, dep.delta)
+          logLabelOf(entry, makeStack(entry.itemId, 1, entry.componentsStr)), totalItems, dep.delta)
         sendShopState(server, p, '입금이 일부만 처리됐습니다. (' + SHARED.formatMoney(dep.delta) +
           '원 입금, 나머지는 기록 ' + txId + ' 로 남겼으니 관리자에게 알려 주세요)')
         return
@@ -4871,7 +4882,7 @@
       entry.periodSell = clampVolume(entry.periodSell + qty)
       saveShop(server, shop)
     }
-    pushLog(server, p, action || '판매', entry.itemId, entryDisplayName(entry, makeStack(entry.itemId, 1, entry.componentsStr)), totalItems, income)
+    pushLog(server, p, action || '판매', entry.itemId, logLabelOf(entry, makeStack(entry.itemId, 1, entry.componentsStr)), totalItems, income)
     var rateNote = ''
     if (entry.dynamic === 1) {
       var d = entry.priceRate - rateBefore
@@ -5020,7 +5031,7 @@
         items: items,
         cost: lineCost,
         ms: maxStackOf(entry),
-        name: entryDisplayName(entry, probe)
+        name: logLabelOf(entry, probe)
       })
       total += lineCost
       totalItemsAll += items
