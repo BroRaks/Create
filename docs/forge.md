@@ -469,3 +469,48 @@ fsys_seal1~6 : 각인 칸 — "인첸트id@레벨" (빈 칸은 "")
 
 - 강화 재료 5종은 상점(`Shop_Server_v12.js`)에서 살 수 있습니다.
 - 수리 탭과 감정·각인 결과, **도구 채굴 속도(위 항목)** 의 인게임 확인(형락님 테스트) 전입니다.
+
+## ⚔ 무기 모드 교체 — Epic Fight 빼고 Better Combat · Combat Roll · Simply Swords (2026-12-16)
+
+형락님: **"그러면 그것들로 넣고 추가된 무기들 강화가능하게하고 Epic Fight 모드랑 호환모드 빼버리고 강화에서도 빼버려"**
+
+### 팩 모드 (`pack/mods/`)
+
+| 빼낸 jar | 넣은 jar |
+|---|---|
+| `epic-fight-21.17.3.1-mc1.21.1-neoforge.jar` | `bettercombat-neoforge-2.4.0+1.21.1.jar` (Better Combat) |
+| `epic-fight-auto-combat-1.1.1-hammer-fix.jar` | `combat_roll-neoforge-2.0.6+1.21.1.jar` (Combat Roll) |
+| | `simplyswords-neoforge-1.70.2-1.21.1.jar` (Simply Swords) |
+| | `player-animation-lib-forge-2.0.4+1.21.1.jar` (playerAnimator — Better Combat·Combat Roll 선행) |
+| | `SimplyTooltips-neoforge-0.1.5.jar` (Simply Swords 1.63+ 필수 선행) |
+
+- Epic Fight 는 본체와 호환 모드(`epicfightautocombat`) 둘뿐이었고, 다른 jar 가 Epic Fight 를 요구하지 않는다
+  (`mods_qa/run.py` 가 jar 의 `neoforge.mods.toml` 을 전부 읽어 확인).
+- 이미 있던 라이브러리는 그대로 씁니다 — Cloth Config 15.0.140(Better Combat 요구 `[15.0.0,)`) ·
+  Architectury 13.0.12(Simply Swords 요구 `[13.0.11,)`) · Fzzy Config 0.7.7(요구 `[0.6.6,)`).
+- **형락님 서버 `mods/` 에서도 위 두 Epic Fight jar 를 직접 지워야 합니다.** 패처는 팩에서 사라진 jar 를
+  `mods` 삭제 구역에서 지우지만, 서버 폴더는 손대지 않습니다.
+
+### 강화·각인·감정·툴팁 코드 (`Forge_Shared_v5.js`)
+
+- Epic Fight 전용 규칙(`isMeleeWeaponTokens` 안의 `epicfight:glove` 판정과 그 주석)을 **지웠습니다.**
+  `epicfight` 라는 이름은 kubejs 어디에도 남아 있지 않습니다(`forge_qa/run_v14.py` 가 0건을 확인).
+- 대신 이름만 보고 판정하는 일반 토큰표 **`MELEE_WEAPON_TOKENS`**
+  (dagger · spear · katana · tachi · glaive · halberd · scythe · cutlass · claymore · chakram ·
+  twinblade · warglaive · rapier · sai · bokken · longsword · greatsword · shortsword)를 두었습니다.
+  칼집(sheath/scabbard)은 무기가 아닙니다.
+- **Simply Swords 무기 134종은 명시 목록 `SS_WEAPONS`** 로 잡습니다.
+  유니크 무기는 이름에 sword·claymore 같은 말이 없어(`arcanethyst` · `emberlash` · `wraithfang` …)
+  토큰 판정으로는 절대 잡히지 않기 때문입니다. 목록은 jar 의 아이템 태그
+  (`simplyswords:swords` · light/medium/heavy_weapons · spears · uniques · runic_weapons)를 그대로 옮겼고,
+  Gobber·MythicMetals 호환 무기는 그 모드가 없으면 등록되지 않아 뺐습니다.
+  → `categoryOf` = `weapon`, `itemKindOf` = `sword`(Simply Swords 는 모든 무기를
+  `minecraft:enchantable/sword` 태그에 넣는다) → **강화 · 수리 · 감정 · 각인 · 등급 툴팁이 모두 바닐라 장비와 같게 동작**합니다.
+- 목록이 jar 와 어긋나면 `mods_qa/run.py` 가 잡습니다(무기 태그 ↔ `SS_WEAPONS` 를 그대로 대조).
+
+### 검사
+
+- `python3 mods_qa/run.py` — Epic Fight 흔적 0건 · 필수 모드 5종 · 필수 의존(버전 범위까지) · 중복 modId ·
+  Simply Swords 무기 134종 = `SS_WEAPONS`
+- `python3 forge_qa/run_v14.py` — Epic Fight 참조 0건 · Simply Swords 10종이 무기/검으로 분류되고
+  강화 → 수리 → 감정 → 각인이 실제로 통과하는지(서버 패킷까지) 확인
