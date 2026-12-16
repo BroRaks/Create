@@ -394,6 +394,8 @@
   // 4. 아이템 그리기
   // ══════════════════════════════════════════════════════════════
   var stackCache = {}
+  // renderItem 이 한 번 터진 아이템은 다시 그리지 않는다 (매 프레임 재시도 → 크래시 반복 방지)
+  var badItemKeys = {}
 
   function stackFor(rec) {
     if (!rec || !rec.id) return null
@@ -419,7 +421,9 @@
   }
 
   function drawItemAt(g, rec, cx, cy, scale) {
-    if (!g || !isFinite(cx) || !isFinite(cy)) return false
+    if (!g || !rec || !rec.id || !isFinite(cx) || !isFinite(cy)) return false
+    var badKey = String(rec.id) + '\u0001' + String(rec.comps || '')
+    if (badItemKeys[badKey]) return false
     var st = null
     try { st = stackFor(rec) } catch (e0) { st = null }
     if (!st) return false
@@ -436,6 +440,9 @@
       g.renderItem(st, 0, 0)
       return true
     } catch (e) {
+      // 이 아이템만 건너뛰고 나머지는 계속 그린다
+      badItemKeys[badKey] = 1
+      try { console.error('[우편함] 아이템 그리기 실패, 건너뜀: ' + rec.id + ' / ' + e) } catch (eLog) {}
       return false
     } finally {
       if (pushed) { try { g.pose().popPose() } catch (e2) {} }
@@ -582,16 +589,21 @@
     var out = []
     var lines = Mail.splitLines(text)
     var i
-    for (i = 0; i < lines.length; i++) {
+    for (i = 0; i < lines.length && out.length < 200; i++) {
       var f = Mail.unpackRec(lines[i])
       if (f.length < 7) continue
+      var slot = Math.floor(Mail.numOf(f[0], -1))
+      var id = String(f[1] || '')
+      // 깨진 레코드는 버린다 — 잘못된 슬롯/ID 가 고르기 창 렌더를 죽이지 않게
+      if (!(slot >= 0 && slot <= 200)) continue
+      if (!id || id.indexOf(':') < 0) continue
       out.push({
-        slot: Math.floor(Mail.numOf(f[0], -1)),
-        id: String(f[1]),
-        count: Math.max(1, Math.floor(Mail.numOf(f[2], 1))),
-        comps: String(f[3]),
+        slot: slot,
+        id: id,
+        count: Math.max(1, Math.min(999, Math.floor(Mail.numOf(f[2], 1)))),
+        comps: String(f[3] || ''),
         name: String(f[4] || f[1]),
-        grade: String(f[5]),
+        grade: String(f[5] || ''),
         enh: Math.floor(Mail.numOf(f[6], 0))
       })
     }
@@ -1109,6 +1121,7 @@
         var show = (st2.tab === TAB.WRITE) && !st2.picker
         try { b.setVisible(show) } catch (e) {}
         if (!show) {
+          try { if (typeof b.setFocused === 'function') b.setFocused(false) } catch (e2a) {}
           try { if (screen && screen.getFocused && screen.getFocused() === b) screen.setFocused(null) } catch (e2) {}
         }
       }
@@ -1119,13 +1132,18 @@
         if (!ab) continue
         try { ab.setVisible(showAdmin) } catch (e3) {}
         if (!showAdmin) {
+          try { if (typeof ab.setFocused === 'function') ab.setFocused(false) } catch (e4a) {}
           try { if (screen && screen.getFocused && screen.getFocused() === ab) screen.setFocused(null) } catch (e4) {}
         }
       }
     }
 
     function pickSelection(st2, slot) {
+      slot = Math.floor(Number(slot))
+      if (!isFinite(slot) || slot < 0 || slot > 200) return
+      if (!st2.inv) st2.inv = []
       var list = attachList(st2)
+      if (!list) return
       var i
       for (i = 0; i < list.length; i++) {
         if (list[i] === slot) {
@@ -1261,9 +1279,21 @@
     }
 
     function openPicker(st2, on) {
-      st2.picker = !!on
-      if (on) playSfxSet('click')
-      syncBoxes(st2, scr)
+      try {
+        if (!st2.inv) st2.inv = []
+        st2.picker = !!on
+        if (on) {
+          st2.pickScroll = 0
+          playSfxSet('click')
+          // 고르기 창이 뜨면 입력칸 포커스를 확실히 놓는다
+          // (위젯 목록에 없는 박스가 포커스를 쥐고 있으면 클릭/키 처리가 꼬인다)
+          try { if (scr && typeof scr.setFocused === 'function') scr.setFocused(null) } catch (eF) {}
+        }
+        syncBoxes(st2, scr)
+      } catch (e) {
+        try { console.error('[우편함] 고르기 창 열기 오류: ' + e) } catch (eLog) {}
+        st2.picker = false
+      }
     }
 
     scr = new JavaAdapter(McScreen, {
@@ -1355,6 +1385,7 @@
       },
 
       mouseClicked(mx, my, button) {
+       try {
         var st2 = st
         var L = layoutOf(this.width, this.height)
         if (button !== 0) return this.super$mouseClicked(mx, my, button)
@@ -1363,7 +1394,7 @@
         if (st2.tab === TAB.ADMIN) boxes = [st2.boxAdminFrom, st2.boxAdminTitle, st2.boxAdminBody, st2.boxAdminMoney]
         var b = null
         var i
-        if (st2.tab === TAB.WRITE || (st2.tab === TAB.ADMIN && st2.isOp)) {
+        if (!st2.picker && (st2.tab === TAB.WRITE || (st2.tab === TAB.ADMIN && st2.isOp))) {
           for (i = 0; i < boxes.length; i++) {
             b = boxes[i]
             if (!b) continue
@@ -1474,9 +1505,15 @@
         }
         try { this.setFocused(null) } catch (eF) {}
         return this.super$mouseClicked(mx, my, button)
+       } catch (eClick) {
+        // 클릭 핸들러 예외는 그대로 게임 크래시가 된다 — 여기서 끊는다
+        try { console.error('[우편함] 클릭 오류: ' + eClick) } catch (eLog) {}
+        return true
+       }
       },
 
       mouseScrolled(mx, my, sx, sy) {
+       try {
         var st2 = st
         var L = layoutOf(this.width, this.height)
         if (st2.picker) {
@@ -1505,9 +1542,14 @@
           }
         }
         return false
+       } catch (eScroll) {
+        try { console.error('[우편함] 스크롤 오류: ' + eScroll) } catch (eLog) {}
+        return true
+       }
       },
 
       keyPressed(keyCode, scanCode, modifiers) {
+       try {
         var st2 = st
         if (keyCode === 256) {
           if (st2.picker) { openPicker(st2, false); return true }
@@ -1528,6 +1570,17 @@
           return true
         }
         return this.super$keyPressed(keyCode, scanCode, modifiers)
+       } catch (eKey) {
+        try { console.error('[우편함] 키 오류: ' + eKey) } catch (eLog) {}
+        return true
+       }
+      },
+
+      charTyped(ch, modifiers) {
+        try { return this.super$charTyped(ch, modifiers) } catch (eChar) {
+          try { console.error('[우편함] 문자 입력 오류: ' + eChar) } catch (eLog) {}
+          return true
+        }
       },
 
       isPauseScreen() { return false }
@@ -1861,6 +1914,7 @@
   }
 
   function tooltipFor(it) {
+    if (!it) return null
     var lines = []
     var gname = Mail.gradeName(it.grade)
     lines.push({ text: it.name, color: mixColor(Mail.gradeColorHi(it.grade), C.ink, 0.45) })
@@ -2194,8 +2248,9 @@
     fillRect(g, P.gridX - 4, P.gridY - 4, P.cols * P.cell + 8, P.rows * P.cell + 8, (0x40DCC79A | 0))
     box(g, P.gridX - 4, P.gridY - 4, P.cols * P.cell + 8, P.rows * P.cell + 8, C.goldLo)
 
+    if (!st.inv) st.inv = []
     var maxScroll = Math.max(0, st.inv.length - P.cols * P.rows)
-    if (st.pickScroll > maxScroll) st.pickScroll = maxScroll
+    st.pickScroll = clampInt(st.pickScroll, 0, maxScroll)
     var i
     for (i = 0; i < P.cols * P.rows; i++) {
       var idx = i + st.pickScroll
@@ -2207,6 +2262,7 @@
         continue
       }
       var it = st.inv[idx]
+      if (!it || !it.id) continue
       var chosen = false
       for (var q = 0; q < pickList.length; q++) {
         if (pickList[q] === it.slot) { chosen = true; break }

@@ -397,35 +397,57 @@
   // 아이템 · 소리 · 시간
   // ══════════════════════════════════════════════════════════════
   var stackCache = {}
+  // renderItem 이 한 번 터진 아이템은 다시 그리지 않는다 (매 프레임 재시도 → 크래시 반복 방지)
+  var badItemKeys = {}
 
   function stackFor(rec) {
     if (!rec) return null
     // 주문 레코드의 id 는 주문 번호다 — 아이템 ID 는 itemId (가방 레코드는 id 가 아이템 ID)
     var itemId = String(rec.itemId || rec.id || '')
-    if (!itemId) return null
-    var count = Math.max(1, Math.floor(Number(rec.count) || 1))
+    if (!itemId || itemId.indexOf(':') < 0) return null
+    var count = Math.max(1, Math.min(999, Math.floor(Number(rec.count) || 1)))
     var key = itemId + '\u0001' + String(rec.comps || '') + '\u0001' + count
     if (stackCache[key] !== undefined) return stackCache[key]
     // 잘못된 ID 로 Item.of 를 부르면 잡히지 않는 예외가 날 수 있어 존재 검사 먼저
     var st = null
-    if (TA.itemExists(itemId)) st = TA.makeStack(itemId, count, rec.comps)
+    try {
+      if (TA.itemExists(itemId)) st = TA.makeStack(itemId, count, rec.comps)
+      if (st) {
+        try { if (st.isEmpty()) st = null } catch (e2) { st = null }
+      }
+    } catch (e) {
+      st = null
+    }
+    if (Object.keys(stackCache).length > 500) stackCache = {}
     stackCache[key] = st
     return st
   }
 
   function drawItemAt(g, rec, cx, cy, scale) {
-    var st = stackFor(rec)
+    if (!g || !rec || !isFinite(cx) || !isFinite(cy)) return
+    var badKey = String(rec.itemId || rec.id || '') + '\u0001' + String(rec.comps || '')
+    if (badItemKeys[badKey]) return
+    var st = null
+    try { st = stackFor(rec) } catch (e0) { st = null }
     if (!st) return
     var s = Number(scale) || 1
+    if (!isFinite(s) || s <= 0) s = 1
+    if (s > 4) s = 4
     var half = 8 * s
+    var pushed = false
     try {
       g.pose().pushPose()
+      pushed = true
       g.pose().translate(Math.round(cx - half), Math.round(cy - half), 0)
       g.pose().scale(s, s, 1)
       g.renderItem(st, 0, 0)
-      g.pose().popPose()
     } catch (e) {
-      try { g.pose().popPose() } catch (e2) {}
+      // 이 아이템만 건너뛰고 나머지는 계속 그린다.
+      // push 가 실패했는데 pop 하면 바깥 pose 스택이 깨져 렌더 크래시가 난다.
+      badItemKeys[badKey] = 1
+      try { console.error('[거래소] 아이템 그리기 실패, 건너뜀: ' + badKey + ' / ' + e) } catch (eLog) {}
+    } finally {
+      if (pushed) { try { g.pose().popPose() } catch (e2) {} }
     }
   }
 
@@ -653,18 +675,22 @@
   function decodeInv(text) {
     var lines = TA.splitLines(text)
     var out = []
-    for (var i = 0; i < lines.length; i++) {
+    for (var i = 0; i < lines.length && out.length < 200; i++) {
       var f = TA.unpackRec(lines[i])
       if (f.length < 7) continue
+      var slot = Math.floor(TA.numOf(f[0], -1))
+      var id = String(f[1] || '')
+      if (!(slot >= 0 && slot <= 200)) continue
+      if (!id || id.indexOf(':') < 0) continue
       out.push({
-        slot: Math.floor(TA.numOf(f[0], -1)),
-        id: String(f[1]),
-        count: Math.max(1, Math.floor(TA.numOf(f[2], 1))),
-        comps: String(f[3]),
+        slot: slot,
+        id: id,
+        count: Math.max(1, Math.min(999, Math.floor(TA.numOf(f[2], 1)))),
+        comps: String(f[3] || ''),
         name: String(f[4] || f[1]),
-        grade: String(f[5]),
+        grade: String(f[5] || ''),
         enh: Math.floor(TA.numOf(f[6], 0)),
-        key: String(f[1]) + '\u0001' + TA.compsKey(f[3])
+        key: id + '\u0001' + TA.compsKey(f[3])
       })
     }
     return out
@@ -1081,6 +1107,8 @@
       renderBackground(g, mx, my, partialTick) {},
 
       render(g, mx, my, partialTick) {
+       var clicks = []
+       try {
         this.super$renderBackground(g, mx, my, partialTick)
         var font = this.font
         var st2 = st
@@ -1149,7 +1177,6 @@
           bevel(g, L.close.x, L.close.y, L.close.w, L.close.h, closeHov ? C.brass : (0xFFF6E7C3 | 0), (0xFFE8D09E | 0), C.goldLo)
           drawCenter(g, font, 'X', L.close.x + L.close.w / 2, L.close.y + 4, C.red, false)
         }
-        var clicks = []
         clicks.push({ x: L.close.x, y: L.close.y, w: L.close.w, h: L.close.h, action: 'close' })
 
         // 잔액 — 닫기 단추 왼쪽
@@ -1170,11 +1197,14 @@
         drawWidgetAt(g, st2.regQtyBox, mx, my, partialTick, 320)
 
         if (st2.hoverTip) drawTooltip(g, font, mx, my, this.width, this.height, st2.hoverTip)
-
+       } catch (eRender) {
+        try { console.error('[거래소] 그리기 오류: ' + eRender) } catch (eLog) {}
+       }
         this.__clicks = clicks
       },
 
       mouseClicked(mx, my, button) {
+       try {
         if (button !== 0) return this.super$mouseClicked(mx, my, button)
         var st2 = st
         var inModal = Boolean(st2.modal)
@@ -1218,9 +1248,15 @@
           }
         }
         return this.super$mouseClicked(mx, my, button)
+       } catch (eClick) {
+        // 클릭 핸들러 예외는 그대로 게임 크래시가 된다 — 여기서 끊는다
+        try { console.error('[거래소] 클릭 오류: ' + eClick) } catch (eLog) {}
+        return true
+       }
       },
 
       mouseScrolled(mx, my, sx, sy) {
+       try {
         var st2 = st
         var L = layoutOf(this.width, this.height)
         if (st2.modal && st2.modal.kind === 'register') {
@@ -1239,9 +1275,14 @@
           return true
         }
         return false
+       } catch (eScroll) {
+        try { console.error('[거래소] 스크롤 오류: ' + eScroll) } catch (eLog) {}
+        return true
+       }
       },
 
       keyPressed(keyCode, scanCode, modifiers) {
+       try {
         var st2 = st
         if (keyCode === 256) {
           if (st2.modal) {
@@ -1278,6 +1319,17 @@
           return true
         }
         return this.super$keyPressed(keyCode, scanCode, modifiers)
+       } catch (eKey) {
+        try { console.error('[거래소] 키 오류: ' + eKey) } catch (eLog) {}
+        return true
+       }
+      },
+
+      charTyped(ch, modifiers) {
+        try { return this.super$charTyped(ch, modifiers) } catch (eChar) {
+          try { console.error('[거래소] 문자 입력 오류: ' + eChar) } catch (eLog) {}
+          return true
+        }
       },
 
       removed() {},
@@ -1682,6 +1734,7 @@
       var cx = mg.gridX + col * (mg.cell + 1)
       var cy = mg.gridY + row * (mg.cell + 1)
       var rec = invRecOf(st, slotIdx)
+      if (rec && !rec.id) rec = null
       var isSel = Boolean(rec && modal.slot === slotIdx)
       var drawn = blitTex(g, isSel ? 'slotSel' : 'slot', cx, cy, mg.cell, mg.cell)
       if (!drawn) {
@@ -1790,6 +1843,7 @@
   var TOOLTIP_Z = 400
 
   function itemTip(it) {
+    if (!it) return []
     var out = []
     out.push({ text: it.name, color: it.grade ? gradeCol(it.grade) : C.txt })
     if (it.grade) out.push({ text: '등급 · ' + TA.gradeName(it.grade), color: gradeColHi(it.grade) })
