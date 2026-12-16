@@ -99,6 +99,9 @@ DEFAULT_EXCLUDE_GLOBS = [
 # 패처(PatchPlanner)는 이 파일이 없을 때만 추가하고, 있으면 건너뛴다.
 FIRST_RUN_DEFAULTS = [
     "options.txt",
+    # WorldEdit CUI 거리 표시 기본 off. 신규 유저에게만 넣어주고,
+    # 이미 config 가 있는 기존 유저 설정은 건드리지 않는다.
+    "config/worldeditcuimulti.json",
 ]
 
 # 패처가 절대 건드리지 않을 파일/폴더 (manifest 의 preserve)
@@ -128,6 +131,9 @@ DEFAULT_PRESERVE = [
     # 유저마다 다른 파일이라 팩에 넣어도 덮어쓰면 안 된다(없을 때만 기본값으로 넣는다).
     # (근거리 음성채팅을 음성 감지로 바꾸는 일은 kubejs/client_scripts/VoiceActivation_Client_v1.js 가 한다)
     "config/plasmovoice/**",
+    # WorldEdit CUI 개인 설정(거리 표시·색상·청크 모드 등).
+    # 신규 유저는 pack 기본값(거리 표시 off)으로 시작하고, 이후 변경은 보존한다.
+    "config/worldeditcuimulti.json",
 ]
 
 # 이전 버전에서 사라진 파일을 지울 때 허용하는 최상위 폴더
