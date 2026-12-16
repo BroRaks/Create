@@ -597,6 +597,23 @@
     return hasToken(t, 'sword') || tokenEnds(t, 'sword', { password: 1 })
   }
 
+  function itemNamespace(itemId) {
+    var s = String(itemId === undefined || itemId === null ? '' : itemId).toLowerCase()
+    var i = s.indexOf(':')
+    return i >= 0 ? s.substring(0, i) : ''
+  }
+
+  // Epic Fight 무기류 (2026-12-16) — dagger/spear/tachi/uchigatana/bokken 은
+  //   이름 자체가 무기라 다른 모드 것까지 토큰 일치로 잡는다 (부분 문자열 아님).
+  //   glove 는 장갑 방어구/액세서리일 수도 있는 이름이라 epicfight:glove 만 잡는다.
+  //   칼집(uchigatana_sheath 등 sheath/scabbard 토큰)은 무기가 아니므로 제외한다.
+  function isMeleeWeaponTokens(itemId, t) {
+    if (hasToken(t, 'sheath') || hasToken(t, 'scabbard')) return false
+    if (hasToken(t, 'dagger') || hasToken(t, 'spear') || hasToken(t, 'tachi') ||
+        hasToken(t, 'uchigatana') || hasToken(t, 'bokken')) return true
+    return itemNamespace(itemId) === 'epicfight' && itemPath(itemId) === 'glove'
+  }
+
   function isAxeTokens(t) {
     // pickaxe 는 곡괭이다 — 도끼로 세지 않는다 (kind 판정에서 먼저 거른다)
     if (hasToken(t, 'pickaxe') || tokenEnds(t, 'pickaxe')) return false
@@ -608,7 +625,8 @@
     if (!p || p.indexOf('_spawn_egg') >= 0 || p === 'spawn_egg') return ''
     var t = pathTokens(itemId)
     // 무기 — 활·석궁 포함 (보너스 적용 방식은 bonusOfItem 의 ranged/applies 참조)
-    if (isSwordTokens(t) || isBowTokens(t) || hasToken(t, 'trident') || hasToken(t, 'mace')) return 'weapon'
+    if (isSwordTokens(t) || isMeleeWeaponTokens(itemId, t) || isBowTokens(t) ||
+        hasToken(t, 'trident') || hasToken(t, 'mace')) return 'weapon'
     // 방어구 — 방패·겉날개 포함. 방패 보너스는 오프핸드/메인핸드 장착 시 적용(서버 담당)
     if (hasToken(t, 'helmet') || tokenEnds(t, 'helmet') ||
         hasToken(t, 'chestplate') || tokenEnds(t, 'chestplate') ||
@@ -616,6 +634,7 @@
         hasToken(t, 'boots') || tokenEnds(t, 'boots') ||
         hasToken(t, 'elytra') || hasToken(t, 'shield') || tokenEnds(t, 'shield') ||
         hasToken(t, 'tunic') || hasToken(t, 'pants') || hasToken(t, 'robe') ||
+        hasToken(t, 'hat') ||
         hasToken(t, 'cap') || hasToken(t, 'skullcap') || hasToken(t, 'cape')) return 'armor'
     // 도구 — 도끼 포함 (도끼는 채굴+공격력 이중 보너스, bonusOfItem 참조)
     if (hasToken(t, 'pickaxe') || tokenEnds(t, 'pickaxe') || isAxeTokens(t) ||
@@ -639,12 +658,13 @@
     if (isAxeTokens(t)) return 'axe'
     if (hasToken(t, 'shovel') || tokenEnds(t, 'shovel')) return 'shovel'
     if (hasToken(t, 'hoe')) return 'hoe'
-    if (isSwordTokens(t)) return 'sword'
+    // Epic Fight 무기류도 검 인첸트 풀(sword)을 쓴다
+    if (isSwordTokens(t) || isMeleeWeaponTokens(itemId, t)) return 'sword'
     if (hasToken(t, 'trident')) return 'trident'
     if (hasToken(t, 'mace')) return 'mace'
     if (hasToken(t, 'elytra')) return 'elytra'
     if (hasToken(t, 'shield') || tokenEnds(t, 'shield')) return 'shield'
-    if (hasToken(t, 'helmet') || tokenEnds(t, 'helmet') || hasToken(t, 'cap') || hasToken(t, 'skullcap')) return 'helmet'
+    if (hasToken(t, 'helmet') || tokenEnds(t, 'helmet') || hasToken(t, 'hat') || hasToken(t, 'cap') || hasToken(t, 'skullcap')) return 'helmet'
     if (hasToken(t, 'chestplate') || tokenEnds(t, 'chestplate') || hasToken(t, 'tunic') || hasToken(t, 'robe') || hasToken(t, 'cape')) return 'chestplate'
     if (hasToken(t, 'leggings') || tokenEnds(t, 'leggings') || hasToken(t, 'pants')) return 'leggings'
     if (hasToken(t, 'boots') || tokenEnds(t, 'boots')) return 'boots'
