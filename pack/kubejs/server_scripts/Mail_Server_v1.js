@@ -1691,9 +1691,24 @@
     if (!st) return null
     var rec = Mail.itemRec(st)
     if (!rec) return null
-    try { inv.setItem(idx, null) } catch (e) { return null }
+    // ★ inv.setItem(idx, null) 금지 — 바닐라 Inventory.setItem 이
+    //   stack.isEmpty() 를 바로 호출해 null 에서 NPE 가 난다 (거래소와 동일, 2026-12-17).
+    //   수량을 0 으로 줄여 빈 스택으로 만든다.
+    try { st.setCount(0) } catch (e) { return null }
+    try { if (typeof inv.setChanged === 'function') inv.setChanged() } catch (e2) {}
     if (stackAt(inv, idx)) {
-      // 비우지 못했다 — 원래 스택이 그대로 있는지 확인하고 실패로 돌린다
+      // 수량 0 인데 칸이 안 비워졌으면 빈 스택 객체로 교체해 본다 (null 금지)
+      var empty = null
+      try { empty = Item.of('minecraft:air') } catch (e3) { empty = null }
+      if (empty) {
+        try { inv.setItem(idx, empty) } catch (e4) {}
+        try { if (typeof inv.setChanged === 'function') inv.setChanged() } catch (e5) {}
+      }
+    }
+    if (stackAt(inv, idx)) {
+      // 비우지 못했다 — 원래 수량으로 되돌리고 실패로 돌린다 (소실 방지)
+      try { st.setCount(rec.count) } catch (e6) {}
+      try { if (typeof inv.setChanged === 'function') inv.setChanged() } catch (e7) {}
       return null
     }
     return rec
