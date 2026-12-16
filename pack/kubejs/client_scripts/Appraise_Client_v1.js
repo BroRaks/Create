@@ -1183,6 +1183,8 @@
       hasBlock: false,
       msg: '',
       busyT0: 0,
+      lastDoAt: 0,      // 감정 요청 연타 방지 (서버 쿨다운 1초와 맞춤)
+      lastRefreshAt: 0, // 새로고침 연타 방지 (서버 쿨다운 0.5초와 맞춤)
       reveal: null,
       flashT0: 0
     }
@@ -1214,6 +1216,9 @@
       }
       st.flashT0 = nowMs()
       playSfxSet('appraise')
+    } else if (d.msg) {
+      // 실패/거부 안내가 오면 busy 를 풀어 창이 굳지 않게 한다 (연타는 lastDoAt 쿨다운이 막음)
+      st.busyT0 = 0
     }
     return st
   }
@@ -1514,6 +1519,9 @@
   function doAction(st, action) {
     if (!action) return
     if (action === 'refresh') {
+      var rt = nowMs()
+      if (rt - Number(st.lastRefreshAt || 0) < 500) return
+      st.lastRefreshAt = rt
       playSfxSet('click')
       try { mc.player.sendData('appraise:refresh', {}) } catch (e0) {}
       return
@@ -1525,6 +1533,11 @@
       return
     }
     if (action === 'appraise') {
+      // 버튼·Enter·Space 모두 여기를 지난다 — busy/쿨다운 검사를 우회할 수 없게
+      // (예전에는 Enter/Space 연타가 busy 검사를 건너뛰어 다중 차감이 가능했다)
+      if (st.busyT0 > 0) return
+      var dt = nowMs()
+      if (dt - Number(st.lastDoAt || 0) < 1000) return
       var sel = findItem(st, st.selKey)
       if (!sel) { st.msg = '장비를 먼저 고르세요.'; return }
       if (sel.lock) { st.msg = '잠긴 장비입니다. 강화창 [잠금] 탭에서 먼저 풀어 주세요.'; return }
@@ -1533,7 +1546,8 @@
         playSfxSet('fail')
         return
       }
-      st.busyT0 = nowMs()
+      st.lastDoAt = dt
+      st.busyT0 = dt
       st.msg = '수정구가 빛을 모으는 중…'
       playSfxSet('charge')
       var ok = true

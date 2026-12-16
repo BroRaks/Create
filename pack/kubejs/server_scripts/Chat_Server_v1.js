@@ -72,9 +72,21 @@
     return ''
   }
 
+  // § 색상코드·제어문자 제거 — 닉네임/칭호/메시지에 심어 색을 위조하지 못하게 한다
+  function stripCodes(s) {
+    return String(s === undefined || s === null ? '' : s).replace(/§[0-9a-fk-orx]/gi, '').replace(/§/g, '').replace(/[\u0000-\u001f\u007f]/g, '')
+  }
+
+  // 속도 제한 맵이 무한히 자라지 않게 오래된 항목을 버린다
+  function pruneMap(map, now, ttl) {
+    var n = 0
+    for (var k in map) { n++; if (now - map[k] > ttl) delete map[k] }
+    if (n > 512) { for (var k2 in map) delete map[k2] }
+  }
+
   function displayNick(p) {
     var nbt = p.persistentData
-    var nick = strNbt(nbt, 'profile_nick', usernameOf(p))
+    var nick = stripCodes(strNbt(nbt, 'profile_nick', usernameOf(p)))
     return nick || usernameOf(p)
   }
 
@@ -133,7 +145,7 @@
   // 채팅에 쓰는 이름 — [칭호] 닉네임 (아이디 삽입 = 우클릭 대상 식별)
   function nameComp(p, withMarkPlayer) {
     var nbt = p.persistentData
-    var title = strNbt(nbt, 'profile_title', '없음')
+    var title = stripCodes(strNbt(nbt, 'profile_title', '없음'))
     var nick = displayNick(p)
     var nickColor = strNbt(nbt, 'profile_nick_color', 'white')
     var titleColor = strNbt(nbt, 'profile_title_color', '')
@@ -300,7 +312,7 @@
       ok: 1,
       name: usernameOf(target),
       nick: displayNick(target),
-      title: strNbt(nbt, 'profile_title', '없음'),
+      title: stripCodes(strNbt(nbt, 'profile_title', '없음')),
       titleColor: strNbt(nbt, 'profile_title_color', ''),
       nickColor: strNbt(nbt, 'profile_nick_color', 'white'),
       life: life ? life.total : 0,
@@ -320,13 +332,14 @@
   NetworkEvents.dataReceived('chat:who', event => safe('who', () => {
     var viewer = event.player
     if (!viewer) return
-    var name = String(nbtStr(event.data, 'name', '')).trim()
+    var name = stripCodes(String(nbtStr(event.data, 'name', '')).trim()).substring(0, 32)
     if (!name) return
-    // 같은 사람을 연타해도 서버를 두들기지 않게 0.4초 한 번 (대상이 다르면 따로 센다)
+    // 대상을 바꿔가며 우회하지 못하게 조회자 기준 0.4초 한 번
     var now = Date.now()
-    var key = String(uuidOf(viewer)) + '|' + name.toLowerCase()
+    var key = String(uuidOf(viewer))
     if (lastWho[key] && now - lastWho[key] < 400) return
     lastWho[key] = now
+    pruneMap(lastWho, now, 60000)
 
     var target = findOnline(viewer.server, name)
     if (!target) {
@@ -361,13 +374,14 @@
   NetworkEvents.dataReceived('chat:invite', event => safe('invite', () => {
     var p = event.player
     if (!p) return
-    var name = String(nbtStr(event.data, 'name', '')).trim()
+    var name = stripCodes(String(nbtStr(event.data, 'name', '')).trim()).substring(0, 32)
     if (!name) return
 
     var now = Date.now()
     var key = String(uuidOf(p))
     if (lastInvite[key] && now - lastInvite[key] < 1200) return
     lastInvite[key] = now
+    pruneMap(lastInvite, now, 60000)
 
     if (!ftbInit()) {
       p.tell(Text.red('[파티] ' + FTB.err + ' — 파티 초대를 할 수 없습니다.'))
@@ -410,11 +424,18 @@
   }))
 
   // ───────────────────────── 파티 채팅 ─────────────────────────
+  var lastPartyMsg = {}
   function partyChat(p, rawText) {
-    var text = String(rawText || '')
+    var text = stripCodes(String(rawText || ''))
     text = text.replace(/[\r\n\t]/g, ' ').replace(/\s+/g, ' ').trim()
     if (!text) return
     if (text.length > 256) text = text.substring(0, 256)
+    // 파티 채팅 스팸 방지 — 0.35초에 한 번 (명령어 /파티 도 같은 제한)
+    var nowP = Date.now()
+    var keyP = String(uuidOf(p))
+    if (lastPartyMsg[keyP] && nowP - lastPartyMsg[keyP] < 350) return
+    lastPartyMsg[keyP] = nowP
+    pruneMap(lastPartyMsg, nowP, 60000)
     if (!ftbInit()) {
       p.tell(Text.red('[파티] ' + FTB.err + ' — 파티 채팅을 쓸 수 없습니다.'))
       return

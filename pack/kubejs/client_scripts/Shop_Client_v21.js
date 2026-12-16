@@ -1,4 +1,6 @@
 // kubejs/client_scripts/Shop_Client_v21.js
+// 감사 수정 (2026-12-16): 관리자 가격 역전(매입 x 1.05 >= 구매) 사전 차단,
+// 손상 장비 판매가 내구도 비례임을 총 판매가에 표시. 서버가 최종 검증한다.
 // 이전 Shop_Client_v20.js 는 지우고 이 파일만 넣어 주세요.
 // 필요: kubejs/startup_scripts/Shop_Shared_v2.js + Shop_Server_v12.js (그대로 사용)
 //
@@ -2615,6 +2617,12 @@
           if (isNaN(buy) || buy < 0) buy = 0
           var sell = adminSellBox ? Math.floor(Number(adminSellBox.getValue() || 0)) : 0
           if (isNaN(sell) || sell < 0) sell = 0
+          // 숙련 105% 로 되팔아도 이득이 없게: 매입 x 1.05 < 구매 (서버도 같은 규칙으로 거부)
+          if (buy > 0 && sell > 0 && sell * 105 >= buy * 100) {
+            state.statusMsg = '매입가가 너무 높습니다. 구매 ' + buy + '원이면 매입 최대 ' +
+              Math.max(0, Math.floor((buy * 100 - 1) / 105)) + '원까지 가능합니다.'
+            return
+          }
           var catVal = state.adminCategory === 'all' ? 'auto' : state.adminCategory
           var stockVal = readStock()
           if (state.editId) {
@@ -3002,7 +3010,7 @@
         var haveStr = '보유: ' + have + '개'
         drawRightStr(g, font, haveStr, mx0 + mw - 12, my0 + 72, TH.inkGreen, false)
         drawStr(g, font, '총 구매가: ' + (uBuy > 0 ? SHARED.formatMoney(totalBuy) + '원' : '불가'), mx0 + 12, my0 + 84, TH.inkGold, false)
-        drawStr(g, font, '총 판매가: ' + (mObj.sellPrice > 0 ? SHARED.formatMoney(totalSell) + '원' : '불가'), mx0 + 12, my0 + 95, TH.inkGreen, false)
+        drawStr(g, font, fitText(font, '총 판매가: ' + (mObj.sellPrice > 0 ? (SHARED.formatMoney(totalSell) + '원 (손상 시 내구도 비례)') : '불가'), mw - 24), mx0 + 12, my0 + 95, TH.inkGreen, false)
         if (dynOn) {
           drawStr(g, font, fitText(font, '시세 ' + rateText(mObj) + '  (기본가 대비 ' + rateOf(mObj) + '%)', mw - 24), mx0 + 12, my0 + 106, rateColor(mObj), false)
         } else if (mObj.buyPrice > 0 || mObj.sellPrice > 0) {

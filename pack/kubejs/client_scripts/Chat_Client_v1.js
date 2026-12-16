@@ -1069,6 +1069,8 @@
     try { text = String(event.getMessage() || '') } catch (e) { text = '' }
     if (!text) return
     try { event.setCanceled(true) } catch (e2) {}
+    // § 색상코드는 보내기 전에 제거 (서버에서도 제거하지만 이중 방어)
+    text = text.replace(/§[0-9a-fk-orx]/gi, '').replace(/§/g, '')
     try { mc.player.sendData('chat:party_msg', { msg: text }) } catch (e3) { logOnce('chat:party_msg 전송', e3) }
   }))
 

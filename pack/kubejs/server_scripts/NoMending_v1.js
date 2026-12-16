@@ -46,6 +46,7 @@
     books: 0,    // 마법부여 책에서 뺀 수선 수
     plain: 0,    // 수선을 빼고 남는 마법이 없어 일반 책으로 바꾼 수
     seal: 0,     // 비운 각인 칸 수
+    nested: 0,   // 셜커·보따리·백팩 내부에서 정리한 수선 수
     items: 0,    // 손본 아이템 수
     sweeps: 0,   // 인벤토리를 훑은 횟수
     ms: 0        // 마지막 훑기 소요 시간(ms)
@@ -73,8 +74,17 @@
 
   var McDataComponents = loadClass('net.minecraft.core.component.DataComponents')
   var McItemEnch = loadClass('net.minecraft.world.item.enchantment.ItemEnchantments')
+  var McItemEnchMutable = loadClass('net.minecraft.world.item.enchantment.ItemEnchantments$Mutable')
   var McCustomData = loadClass('net.minecraft.world.item.component.CustomData')
   var McBuiltInRegistries = loadClass('net.minecraft.core.registries.BuiltInRegistries')
+  // 컨테이너 내부(셜커 상자·보따리·백팩) 재귀 정리용 — 없으면 그 경로만 꺼진다
+  var McItemContainerContents = loadClass('net.minecraft.world.item.component.ItemContainerContents')
+  var McBundleContents = loadClass('net.minecraft.world.item.component.BundleContents')
+  var McNonNullList = loadClass('net.minecraft.core.NonNullList')
+  var McItemStack = loadClass('net.minecraft.world.item.ItemStack')
+  var McArrayList = loadClass('java.util.ArrayList')
+  var McBackpackWrapper = loadClass('net.p3pp3rf1y.sophisticatedbackpacks.backpack.wrapper.BackpackWrapper')
+  var McCuriosApi = loadClass('top.theillusivec4.curios.api.CuriosApi')
 
   var COMPONENT_READY = !!(McDataComponents && McItemEnch)
   var CUSTOM_READY = !!(McDataComponents && McCustomData)
@@ -156,10 +166,10 @@
       while (it.hasNext()) {
         var h = it.next()
         var id = holderIdOf(h)
-        if (!id) continue
         var lv = 1
         try { lv = Math.max(1, Math.floor(Number(got.getLevel(h)) || 1)) } catch (eLv) { lv = 1 }
-        out.push({ holder: h, id: id, lv: lv })
+        // id 를 못 읽은 항목을 그냥 빼면 재부착 때 조용히 삭제된다 — unknown 으로 표시해 중단시킨다
+        out.push({ holder: h, id: id, lv: lv, unknown: !id })
       }
     } catch (e) {
       warnOnce('read', '인첸트 컴포넌트를 읽지 못했습니다: ' + shortErr(e))
@@ -176,6 +186,10 @@
     var keep = []
     var removed = 0
     for (var i = 0; i < entries.length; i++) {
+      if (entries[i].unknown) {
+        warnOnce('unknownEnch', 'id를 읽을 수 없는 마법부여가 있어 수선 정리를 중단합니다 (다른 마법부여 삭제 방지).')
+        return 0
+      }
       if (isBlocked(entries[i].id)) removed++
       else keep.push(entries[i])
     }
@@ -185,48 +199,75 @@
     var snapshot = null
     try { snapshot = stack.getOrDefault(comp, null) } catch (eSnap) { snapshot = null }
 
-    // 컴포넌트를 비운다 — 여기서 실패하면 원본을 그대로 둔다
-    //   ⚠ 1.21.1 `ItemStack#enchant` 는 컴포넌트가 **없으면**(get == null) 아무것도 쓰지 않고
-    //     EMPTY 를 돌려준다(EnchantmentHelper.updateEnchantments 바이트코드 확인).
-    //     그래서 remove 만 하고 enchant 로 다시 붙이면 전부 조용히 무시된다(2026-12-15).
-    //   → 남길 마법부여가 있으면 컴포넌트를 EMPTY 로 '존재'하게 만들어 두고 다시 붙이고,
-    //     남길 것이 없으면 컴포넌트를 지운다.
-    var cleared = false
-    if (keep.length === 0) {
-      try { stack.remove(comp); cleared = true } catch (e0) {}
-      if (!cleared) {
-        try { stack.set(comp, McItemEnch.EMPTY); cleared = true } catch (e1) {}
-      }
-    } else {
-      try { stack.remove(comp); cleared = true } catch (e2s) {}
-      // 1.21.1: 컴포넌트가 없으면 enchant 가 아무것도 쓰지 않는다 → EMPTY 로 다시 만든다
-      try { stack.set(comp, McItemEnch.EMPTY); cleared = true } catch (e3s) {}
-    }
-    if (!cleared) {
-      warnOnce('clear', '인첸트 컴포넌트를 비우지 못했습니다: 수선을 그대로 둡니다.')
-      return 0
-    }
-
-    var ok = true
-    for (var k = 0; k < keep.length; k++) {
+    // 남길 것만으로 컴포넌트를 새로 만들어 쓴다.
+    //   ⚠ stack.enchant() 재부착은 아이템 종류에 따라 쓰는 컴포넌트가 갈린다
+    //     (책이면 stored, 아니면 enchantments) — 반대쪽 컴포넌트를 정리할 때
+    //     남길 마법부여가 엉뚱한 컴포넌트로 가서 검증에 걸리고 되돌려졌다.
+    //   → ItemEnchantments.Mutable 로 직접 구성해 대상 컴포넌트에 쓴다.
+    var wrote = false
+    if (McItemEnchMutable) {
       try {
-        stack.enchant(keep[k].holder, keep[k].lv)
-      } catch (e2) {
-        ok = false
-        warnOnce('apply', '인첸트를 다시 붙이지 못했습니다 ' + keep[k].id + ': ' + shortErr(e2))
-        try { stack.enchant(keep[k].holder, keep[k].lv) } catch (e3) {}
+        if (keep.length === 0) {
+          try { stack.remove(comp) } catch (eRm) { stack.set(comp, McItemEnch.EMPTY) }
+        } else {
+          var mut = new McItemEnchMutable(McItemEnch.EMPTY)
+          for (var k = 0; k < keep.length; k++) mut.set(keep[k].holder, keep[k].lv)
+          stack.set(comp, mut.toImmutable())
+        }
+        wrote = true
+      } catch (eMut) {
+        warnOnce('mutable', '인첸트 컴포넌트를 다시 만들지 못했습니다: ' + shortErr(eMut))
+        wrote = false
+      }
+    }
+    if (!wrote) {
+      // 폴백: 비우고 enchant 로 다시 붙이기
+      //   ⚠ 1.21.1 ItemStack#enchant 는 컴포넌트가 없으면 아무것도 쓰지 않으므로
+      //     남길 것이 있으면 EMPTY 로 '존재'하게 만들어 두고 붙인다 (2026-12-15).
+      var cleared = false
+      if (keep.length === 0) {
+        try { stack.remove(comp); cleared = true } catch (e0) {}
+        if (!cleared) {
+          try { stack.set(comp, McItemEnch.EMPTY); cleared = true } catch (e1) {}
+        }
+      } else {
+        try { stack.remove(comp); cleared = true } catch (e2s) {}
+        try { stack.set(comp, McItemEnch.EMPTY); cleared = true } catch (e3s) {}
+      }
+      if (!cleared) {
+        warnOnce('clear', '인첸트 컴포넌트를 비우지 못했습니다: 수선을 그대로 둡니다.')
+        return 0
+      }
+      for (var k2 = 0; k2 < keep.length; k2++) {
+        try {
+          stack.enchant(keep[k2].holder, keep[k2].lv)
+        } catch (e2) {
+          warnOnce('apply', '인첸트를 다시 붙이지 못했습니다 ' + keep[k2].id + ': ' + shortErr(e2))
+          try { stack.enchant(keep[k2].holder, keep[k2].lv) } catch (e3) {}
+        }
       }
     }
 
-    // 되읽어 확인 — 수선이 사라졌고, 남긴 마법부여는 그대로인지
+    // 되읽어 확인 — 수선이 사라졌고, 남긴 마법부여가 id·레벨까지 정확히 그대로인지
+    //   (개수만 세면 다른 마법부여로 바뀌거나 레벨이 달라져도 통과해 버린다)
     var after = readEnchEntries(stack, comp)
     var still = false
     var kept = 0
-    for (var j = 0; j < after.length; j++) {
-      if (isBlocked(after[j].id)) still = true
-      else kept++
+    var want = {}
+    for (var w = 0; w < keep.length; w++) {
+      var wk = normId(keep[w].id) + '@' + keep[w].lv
+      want[wk] = Number(want[wk] || 0) + 1
     }
-    if (still || kept < keep.length) {
+    var exact = after.length === keep.length
+    for (var j = 0; j < after.length; j++) {
+      if (after[j].unknown) { exact = false; continue }
+      if (isBlocked(after[j].id)) { still = true; exact = false; continue }
+      kept++
+      var ak = normId(after[j].id) + '@' + after[j].lv
+      if (Number(want[ak] || 0) <= 0) exact = false
+      else want[ak] = want[ak] - 1
+    }
+    if (still || !exact) {
       // 되돌린다 — 수선을 지우다가 다른 마법부여를 잃는 것이 더 나쁘다
       if (snapshot) {
         try { stack.set(comp, snapshot) } catch (eRestore) {
@@ -322,29 +363,166 @@
 
   // ═════════════════════════════════════════════════════════════
   // 아이템 한 개 정리 — 결과 요약을 돌려준다
-  //   { ench, book, plain, seal } : 각각 뺀 수선 수 / 일반 책으로 바꿔야 하는지
+  //   { ench, book, plain, seal, nested } : 각각 뺀 수선 수 / 일반 책으로 바꿔야 하는지
+  //   · 책/장비를 가리지 않고 enchantments + stored_enchantments 양쪽을 본다
+  //     (수선 책은 stored_enchantments 만 있어 isEnchanted() 가 false 라 예전엔 스윕을 통과했다)
+  //   · 셜커 상자(minecraft:container)·보따리(minecraft:bundle_contents)·
+  //     Sophisticated Backpacks 내부까지 재귀로 정리한다 (깊이 제한 4)
   // ═════════════════════════════════════════════════════════════
-  function cleanStack(stack) {
-    var out = { ench: 0, book: 0, plain: 0, seal: 0, touched: false }
+  var MAX_NEST_DEPTH = 4
+
+  function makePlainBook(stack) {
+    if (typeof Item === 'undefined' || !Item || !Item.of) return null
+    var book = null
+    try { book = Item.of(BOOK_ID) } catch (e) { book = null }
+    if (!book) return null
+    try { book.setCount(countOf(stack)) } catch (e2) {}
+    return book
+  }
+
+  function mergeInto(out, r) {
+    if (!r) return
+    out.ench += r.ench
+    out.book += r.book
+    out.seal += r.seal
+    out.nested += r.ench + r.book + r.seal // r 의 합계는 더 깊은 내부까지 이미 포함
+    if (r.touched) out.touched = true
+  }
+
+  // 자바 List<ItemStack> 안을 정리한다. plain 책 교체까지 여기서 하고, 손댔으면 true.
+  function cleanStackList(list, depth, out) {
+    if (!list) return false
+    var n = 0
+    try { n = Math.floor(Number(list.size())) } catch (e) { return false }
+    var touched = false
+    for (var i = 0; i < n; i++) {
+      var inner = null
+      try { inner = list.get(i) } catch (e2) { inner = null }
+      if (isEmptyStack(inner)) continue
+      var r = null
+      try { r = cleanStack(inner, depth + 1) } catch (e3) {
+        warnOnce('nestedClean', '컨테이너 내부 아이템 정리 실패: ' + shortErr(e3))
+        continue
+      }
+      if (!r || !r.touched) continue
+      touched = true
+      mergeInto(out, r)
+      if (r.plain > 0) {
+        var book = makePlainBook(inner)
+        if (book) { try { list.set(i, book) } catch (e4) {} }
+      }
+    }
+    return touched
+  }
+
+  function cleanNested(stack, depth, out) {
+    if (depth >= MAX_NEST_DEPTH || !McDataComponents) return
+    // 셜커 상자 등 minecraft:container
+    try {
+      if (McItemContainerContents && McNonNullList && McItemStack && McArrayList &&
+          stack.has(McDataComponents.CONTAINER)) {
+        var contents = stack.get(McDataComponents.CONTAINER)
+        if (contents) {
+          var list = McNonNullList.withSize(256, McItemStack.EMPTY)
+          contents.copyInto(list)
+          if (cleanStackList(list, depth, out)) {
+            var last = -1
+            for (var i = list.size() - 1; i >= 0; i--) {
+              if (!isEmptyStack(list.get(i))) { last = i; break }
+            }
+            var trimmed = new McArrayList()
+            for (var j = 0; j <= last; j++) trimmed.add(list.get(j))
+            stack.set(McDataComponents.CONTAINER, McItemContainerContents.fromItems(trimmed))
+          }
+        }
+      }
+    } catch (e) {
+      warnOnce('container', '셜커 상자 내부 수선 정리 실패: ' + shortErr(e))
+    }
+    // 보따리 minecraft:bundle_contents
+    try {
+      if (McBundleContents && stack.has(McDataComponents.BUNDLE_CONTENTS)) {
+        var bundle = stack.get(McDataComponents.BUNDLE_CONTENTS)
+        if (bundle) {
+          var items = bundle.itemsCopy()
+          if (cleanStackList(items, depth, out)) {
+            stack.set(McDataComponents.BUNDLE_CONTENTS, new McBundleContents(items))
+          }
+        }
+      }
+    } catch (e2) {
+      warnOnce('bundle', '보따리 내부 수선 정리 실패: ' + shortErr(e2))
+    }
+    // Sophisticated Backpacks — 내용은 월드 저장소에 UUID 로 있어 래퍼로만 접근 가능
+    try {
+      var id = itemIdOf(stack)
+      if (McBackpackWrapper && id.indexOf('sophisticatedbackpacks:') === 0 &&
+          typeof McBackpackWrapper.fromExistingData === 'function') {
+        var opt = McBackpackWrapper.fromExistingData(stack)
+        var wrapper = null
+        if (opt && typeof opt.isPresent === 'function' && opt.isPresent()) wrapper = opt.get()
+        if (wrapper) {
+          cleanBackpackHandler(wrapper.getInventoryHandler(), depth, out)
+          try { cleanBackpackHandler(wrapper.getUpgradeHandler(), depth, out) } catch (eUp) {}
+        }
+      }
+    } catch (e3) {
+      warnOnce('backpack', '백팩 내부 수선 정리 실패: ' + shortErr(e3))
+    }
+  }
+
+  // 백팩 인벤토리/업그레이드 핸들러(IItemHandlerModifiable) 한 개 정리
+  function cleanBackpackHandler(handler, depth, out) {
+    if (!handler) return
+    var slots = 0
+    try { slots = Math.floor(Number(handler.getSlots())) } catch (e) { return }
+    for (var i = 0; i < slots; i++) {
+      var inner = null
+      try { inner = handler.getStackInSlot(i) } catch (e2) { inner = null }
+      if (isEmptyStack(inner)) continue
+      var r = null
+      try { r = cleanStack(inner, depth + 1) } catch (e3) {
+        warnOnce('backpackClean', '백팩 내부 아이템 정리 실패: ' + shortErr(e3))
+        continue
+      }
+      if (!r || !r.touched) continue
+      mergeInto(out, r)
+      // 핸들러에 다시 써야 저장 핸들러가 돌아 월드 저장소에 반영된다
+      try {
+        if (r.plain > 0) {
+          var book = makePlainBook(inner)
+          handler.setStackInSlot(i, book || inner)
+        } else {
+          handler.setStackInSlot(i, inner)
+        }
+      } catch (e4) {
+        warnOnce('backpackPut', '백팩 내부 정리 결과를 쓰지 못했습니다: ' + shortErr(e4))
+      }
+    }
+  }
+
+  function cleanStack(stack, depth) {
+    var d = Math.floor(Number(depth) || 0)
+    var out = { ench: 0, book: 0, plain: 0, seal: 0, nested: 0, touched: false }
     if (isEmptyStack(stack)) return out
 
     var id = itemIdOf(stack)
     var isBook = id === ENCHANTED_BOOK_ID
 
     if (COMPONENT_READY) {
-      if (isBook) {
-        out.book = stripBlockedFromComponent(stack, McDataComponents.STORED_ENCHANTMENTS)
-        if (out.book > 0) {
-          // 남는 마법이 없으면 일반 책으로 바꾼다 (칸 교체는 부르는 쪽에서)
-          if (readEnchEntries(stack, McDataComponents.STORED_ENCHANTMENTS).length === 0) out.plain = 1
-        }
-      } else {
-        out.ench = stripBlockedFromComponent(stack, McDataComponents.ENCHANTMENTS)
+      // 책이든 장비든 양쪽 컴포넌트 모두 — 반대쪽에 붙은 수선도 남기지 않는다
+      out.ench = stripBlockedFromComponent(stack, McDataComponents.ENCHANTMENTS)
+      out.book = stripBlockedFromComponent(stack, McDataComponents.STORED_ENCHANTMENTS)
+      if (isBook && out.book > 0) {
+        // 남는 마법이 없으면 일반 책으로 바꾼다 (칸 교체는 부르는 쪽에서)
+        if (readEnchEntries(stack, McDataComponents.STORED_ENCHANTMENTS).length === 0 &&
+            readEnchEntries(stack, McDataComponents.ENCHANTMENTS).length === 0) out.plain = 1
       }
     }
 
     out.seal = blankBlockedSeals(stack)
-    out.touched = out.ench > 0 || out.book > 0 || out.seal > 0
+    cleanNested(stack, d, out)
+    out.touched = out.ench > 0 || out.book > 0 || out.seal > 0 || out.nested > 0
     return out
   }
 
@@ -353,6 +531,7 @@
     STATS.ench += r.ench
     STATS.books += r.book
     STATS.seal += r.seal
+    STATS.nested += r.nested // nested 는 ench/book/seal 안에 이미 포함된 부분집합 (표시용)
     STATS.items++
     return r.ench + r.book + r.seal
   }
@@ -360,11 +539,8 @@
   // 마법부여 책 → 같은 개수의 일반 책 (실패하면 그대로)
   function toPlainBook(container, index, stack) {
     if (!container) return false
-    if (typeof Item === 'undefined' || !Item || !Item.of) return false
-    var book = null
-    try { book = Item.of(BOOK_ID) } catch (e) { book = null }
+    var book = makePlainBook(stack)
     if (!book) return false
-    try { book.setCount(countOf(stack)) } catch (e2) {}
     try {
       container.setItem(index, book)
       return true
@@ -406,10 +582,26 @@
       try { stack = container.getItem(i) } catch (e) { stack = null }
       if (isEmptyStack(stack)) continue
 
-      // 빠른 통과 — 인첸트도 custom_data 도 없으면 볼 것도 없다
+      // 빠른 통과 — 볼 것이 전혀 없을 때만 건너뛴다.
+      //   ⚠ 수선 책은 stored_enchantments 만 있어 isEnchanted() 가 false 다.
+      //     예전 조건(isEnchanted + custom_data)으로는 수선 책이 영구히 스윕을 통과했다.
+      //   확인 자체가 실패하면 건너뛰지 않고 검사한다 (fail-closed).
       var look = false
       try { look = !!stack.isEnchanted() } catch (e1) { look = true }
-      if (!look) { try { look = !!stack.has(McDataComponents.CUSTOM_DATA) } catch (e2) { look = false } }
+      if (!look && McDataComponents) {
+        try {
+          look = !!stack.has(McDataComponents.STORED_ENCHANTMENTS) ||
+            !!stack.has(McDataComponents.ENCHANTMENTS) ||
+            !!stack.has(McDataComponents.CUSTOM_DATA) ||
+            !!stack.has(McDataComponents.CONTAINER) ||
+            !!stack.has(McDataComponents.BUNDLE_CONTENTS)
+        } catch (e2) { look = true }
+      }
+      if (!look) {
+        var sid = itemIdOf(stack)
+        look = sid === ENCHANTED_BOOK_ID || sid.indexOf('sophisticatedbackpacks:') === 0 ||
+          sid.indexOf('shulker_box') >= 0
+      }
       if (!look) continue
 
       var r = null
@@ -439,6 +631,38 @@
     try { ec = player.getEnderChestInventory() } catch (e3) { ec = null }
     if (!ec) { try { ec = player.enderChestInventory } catch (e4) { ec = null } }
     if (ec) cleaned += sweepContainer(ec, ENDER_SIZE)
+    // Curios 착용 칸 (착용한 백팩 내부까지) — API 가 없거나 실패하면 이 경로만 건너뛴다
+    try {
+      if (McCuriosApi && typeof McCuriosApi.getCuriosInventory === 'function') {
+        var opt = McCuriosApi.getCuriosInventory(player)
+        var curios = null
+        if (opt && typeof opt.isPresent === 'function' && opt.isPresent()) curios = opt.get()
+        if (curios && typeof curios.getEquippedCurios === 'function') {
+          var equipped = curios.getEquippedCurios()
+          var slots = Math.floor(Number(equipped.getSlots()))
+          for (var i = 0; i < slots; i++) {
+            var st = equipped.getStackInSlot(i)
+            if (isEmptyStack(st)) continue
+            var r = cleanStack(st)
+            if (!r || !r.touched) continue
+            cleaned += addStats(r)
+            try {
+              if (r.plain > 0) {
+                var book = makePlainBook(st)
+                equipped.setStackInSlot(i, book || st)
+                if (book) STATS.plain++
+              } else {
+                equipped.setStackInSlot(i, st)
+              }
+            } catch (ePut) {
+              warnOnce('curiosPut', 'Curios 칸 정리 결과를 쓰지 못했습니다: ' + shortErr(ePut))
+            }
+          }
+        }
+      }
+    } catch (eCurios) {
+      warnOnce('curios', 'Curios 착용 칸 수선 정리 실패: ' + shortErr(eCurios))
+    }
     STATS.sweeps++
     return cleaned
   }
@@ -509,7 +733,7 @@
           p.tell(Text.gold('[수선정리] 수선(' + MENDING_ID + ') 정리'))
           p.tell(Text.gray('  이번에 제거 : ' + n + '개 (장비 인첸트 ' + STATS.ench + ' · 책 ' + STATS.books +
             ' · 각인 칸 ' + STATS.seal + ') ' + ms + 'ms'))
-          p.tell(Text.gray('  일반 책으로 바꾼 마법부여 책 : ' + STATS.plain + '권'))
+          p.tell(Text.gray('  일반 책으로 바꾼 마법부여 책 : ' + STATS.plain + '권 · 셜커/백팩 내부 정리 : ' + STATS.nested + '개'))
           p.tell(Text.gray('  지금까지 훑은 횟수 : ' + STATS.sweeps + '회 · 손본 아이템 ' + STATS.items + '개'))
           if (n === 0) p.tell(Text.gray('  인벤토리·엔더 상자에 수선이 없습니다.'))
         } catch (eTell) {}

@@ -25,6 +25,9 @@
     CHAT_FORMAT_ENABLED: true,   // false 로 두면 채팅 포맷을 건드리지 않음(다른 채팅 모드와 충돌 시)
     MAX_OFFLINE_LISTED: 80,      // 관리 UI에 표시할 최근 접속 오프라인 유저 수
     MAX_LOG: 100,
+    MAX_TITLES: 200,             // 칭호 정의 상한 (persistentData 무상한 성장 방지)
+    MAX_KNOWN: 1000,             // 접속자 기록 상한 (최근 접속 순으로 유지)
+    MAX_PENDING: 500,            // 오프라인 변경 대기열 상한
     BROADCAST_UNLOCK: false,     // true 로 두면 누군가 칭호를 해금할 때 전체 채팅에 알림
     UNLOCK_SOUND: true,          // 해금 시 효과음
     MAX_COUNT: 1000000
@@ -155,6 +158,24 @@
   }
 
   function isOp(player) { return player.hasPermissions(CONFIG.OP_LEVEL) }
+
+  // § 색상코드·제어문자 제거 — 닉네임/칭호/채팅에 심어 색을 위조하지 못하게 한다
+  function stripCodes(s) {
+    return String(s === undefined || s === null ? '' : s).replace(/§[0-9a-fk-orx]/gi, '').replace(/§/g, '').replace(/[\u0000-\u001f\u007f]/g, '')
+  }
+
+  // 패킷 속도 제한 — 실패하는 패킷도 세므로, 실패 연타로 전체 재검사 등을 증폭시킬 수 없다
+  var lastPacket = {}
+  function packetAllowed(player, kind, intervalMs) {
+    var now = Date.now()
+    var key = kind + '|' + uuidOf(player)
+    if (lastPacket[key] && now - lastPacket[key] < intervalMs) return false
+    lastPacket[key] = now
+    var n = 0
+    for (var k in lastPacket) { n++; if (now - lastPacket[k] > 60000) delete lastPacket[k] }
+    if (n > 1024) { for (var k2 in lastPacket) delete lastPacket[k2] }
+    return true
+  }
 
   // 보이지 않는 표식 — 채팅 확장(Chat_Client_v1)이 우클릭 대상·탭 분류를 알아보는 데만 쓴다
   function withInsertion(comp, mark) {
@@ -338,6 +359,7 @@
     var nbt = player.persistentData
     var dim = normDim(player.level.dimension)
     var visited = nbt.getString('stat_dims')
+    if (visited.length > 2048) return // 차원 기록이 무상한으로 자라지 않게
     if (visited.indexOf(',' + dim + ',') < 0) {
       nbt.putString('stat_dims', (visited || ',') + dim + ',')
     }
@@ -385,7 +407,7 @@
 
   function bump(player, prefix, target) {
     var k = prefix + target
-    var v = player.persistentData.getInt(k) + 1
+    var v = Math.min(player.persistentData.getInt(k) + 1, CONFIG.MAX_COUNT)
     player.persistentData.putInt(k, v)
     return v
   }
@@ -478,6 +500,8 @@
 
   function checkEntries(player, entries) {
     if (!entries || entries.length === 0) return
+    // 크리에이티브/관전에서는 칭호가 해금되지 않는다 (틱·발전과제·로그인 재검사 포함)
+    if (!isCountable(player)) return
     var unl = getUnlockedSet(player)
     var rev = getRevokedSet(player)
     for (var i = 0; i < entries.length; i++) {
@@ -534,8 +558,8 @@
 
   function buildProfileName(player) {
     var nbt = player.persistentData
-    var title = strNbt(nbt, 'profile_title', '')
-    var nick = strNbt(nbt, 'profile_nick', String(player.username))
+    var title = stripCodes(strNbt(nbt, 'profile_title', ''))
+    var nick = stripCodes(strNbt(nbt, 'profile_nick', String(player.username))) || String(player.username)
     var nickColor = strNbt(nbt, 'profile_nick_color', 'white')
 
     if (title && title !== '없음') {
@@ -599,6 +623,11 @@
     server.players.forEach(p => {
       if (p.username.toLowerCase() === low && uuidOf(p) !== uuid) clash = true
     })
+    // 지금 접속 안 한(과거 접속 기록이 있는) 유저의 아이디도 선점할 수 없다
+    if (!clash) {
+      var known = findKnownByName(server, nick)
+      if (known && known.uuid !== uuid) clash = true
+    }
     if (clash) return '다른 유저의 아이디와 같은 닉네임은 쓸 수 없어요.'
     return null
   }
@@ -651,7 +680,11 @@
   }
 
   function writeKnown(server, arr) {
-    writeList(server.persistentData, 'profile_known', arr.map(knownToLine))
+    var list = arr
+    if (list.length > CONFIG.MAX_KNOWN) {
+      list = list.slice().sort((a, b) => b.lastSeen - a.lastSeen).slice(0, CONFIG.MAX_KNOWN)
+    }
+    writeList(server.persistentData, 'profile_known', list.map(knownToLine))
   }
 
   function upsertKnown(player) {
@@ -688,8 +721,15 @@
 
   // 오프라인 유저에게 줄 변경 사항 대기열: uuid|op|args...
   function addPending(server, uuid, op, args) {
-    var list = readList(server.persistentData, 'profile_pending')
+    // 같은 대상의 같은 종류 변경은 최신 것만 남긴다 (대기열 무상한 성장 방지)
+    var list = readList(server.persistentData, 'profile_pending').filter(s => {
+      var a = s.split('|')
+      if (a[0] !== uuid) return true
+      if (op === 'U') return a[1] !== 'U'
+      return !(a[1] !== 'U' && a[2] === args[0])
+    })
     list.push([uuid, op].concat(args).join('|'))
+    while (list.length > CONFIG.MAX_PENDING) list.shift()
     writeList(server.persistentData, 'profile_pending', list)
   }
 
@@ -844,7 +884,7 @@
   }
 
   function cleanTitleName(raw) {
-    return String(raw || '').replace(/[\|,@]/g, '').replace(/\s+/g, ' ').trim()
+    return stripCodes(String(raw || '')).replace(/[\|,@]/g, '').replace(/\s+/g, ' ').trim()
   }
 
   // 칭호 추가/수정 요청 검증 → { err } 또는 { def }
@@ -927,11 +967,11 @@
     })
   }
 
-  function recheckOnline(server) {
+  function recheckOnline(server, doCheck) {
     server.players.forEach(p => {
       safe('recheck', () => {
         sanitizeEquipped(p)
-        checkAll(p)
+        if (doCheck !== false) checkAll(p)
         applyProfile(p)
       })
     })
@@ -959,7 +999,8 @@
     event.register(
       Commands.literal('프로필')
         .executes(ctx => {
-          openProfile(ctx.source.getPlayerOrException())
+          var p0 = ctx.source.getPlayerOrException()
+          if (packetAllowed(p0, 'open', 500)) openProfile(p0)
           return 1
         })
         .then(
@@ -997,6 +1038,7 @@
   // ───────────────────────── 네트워크 핸들러 ─────────────────────────
   NetworkEvents.dataReceived('profile:save', event => {
     var player = event.player
+    if (!packetAllowed(player, 'save', 400)) return
     var req = {
       title: String(event.data.getString('title') || '없음'),
       nickname: String(event.data.getString('nickname') || ''),
@@ -1012,6 +1054,7 @@
   NetworkEvents.dataReceived('profile:add_title', event => {
     var admin = event.player
     if (!isOp(admin)) return
+    if (!packetAllowed(admin, 'admin', 1000)) return
     var server = admin.server
     var v = validateTitleDef(event.data, undefined)
     if (v.err) { admin.tell(Text.red(v.err)); sendManage(admin, false); return }
@@ -1022,9 +1065,14 @@
       sendManage(admin, false)
       return
     }
+    if (titles.length >= CONFIG.MAX_TITLES) {
+      admin.tell(Text.red('칭호는 최대 ' + CONFIG.MAX_TITLES + '개까지 만들 수 있어요.'))
+      sendManage(admin, false)
+      return
+    }
     titles.push(v.def)
     saveTitles(server, titles)
-    recheckOnline(server)
+    recheckOnline(server, v.def.mode === 'cond')
     logAction(server, `${admin.username} 칭호 추가 [${v.def.name}] ${v.def.mode} ${v.def.cond}`)
     admin.tell(Text.green('새 칭호가 추가되었습니다: ').append(applyColor(Text.of(`[${v.def.name}]`), v.def.color)))
     sendManage(admin, false)
@@ -1033,6 +1081,7 @@
   NetworkEvents.dataReceived('profile:edit_title', event => {
     var admin = event.player
     if (!isOp(admin)) return
+    if (!packetAllowed(admin, 'admin', 1000)) return
     var server = admin.server
     var name = String(event.data.getString('name') || '')
     if (!name || name === '없음') return
@@ -1043,9 +1092,10 @@
     var v = validateTitleDef(event.data, name)
     if (v.err) { admin.tell(Text.red(v.err)); sendManage(admin, false); return }
 
+    var wasCond = titles[idx].mode === 'cond'
     titles[idx] = v.def
     saveTitles(server, titles)
-    recheckOnline(server)
+    recheckOnline(server, wasCond || v.def.mode === 'cond')
     logAction(server, `${admin.username} 칭호 수정 [${name}] ${v.def.mode} ${v.def.cond}`)
     admin.tell(Text.green('칭호를 수정했습니다: ').append(applyColor(Text.of(`[${name}]`), v.def.color)))
     sendManage(admin, false)
@@ -1054,6 +1104,7 @@
   NetworkEvents.dataReceived('profile:remove_title', event => {
     var admin = event.player
     if (!isOp(admin)) return
+    if (!packetAllowed(admin, 'admin', 1000)) return
     var server = admin.server
     var name = String(event.data.getString('name') || '')
     if (!name || name === '없음') return
@@ -1083,6 +1134,7 @@
       admin.tell(Text.red('관리자(OP) 권한이 없어요.'))
       return
     }
+    if (!packetAllowed(admin, 'admin', 500)) return
     try {
     var server = admin.server
 
@@ -1156,6 +1208,7 @@
   NetworkEvents.dataReceived('profile:admin_toggle_unlock', event => {
     var admin = event.player
     if (!isOp(admin)) return
+    if (!packetAllowed(admin, 'admin', 500)) return
     var server = admin.server
 
     var targetName = String(event.data.getString('targetName') || '').trim()
@@ -1318,6 +1371,7 @@
   PlayerEvents.tick(event => {
     var player = event.player
     if (!player || player.age % 20 !== 0 || player.isFake()) return
+    if (!isCountable(player)) return // 크리에이티브/관전에서는 레벨·차원 기록도 쌓지 않는다
 
     var nbt = player.persistentData
     var lv = player.experienceLevel
@@ -1346,7 +1400,7 @@
     if (!player) return
 
     var chatColor = strNbt(player.persistentData, 'profile_chat_color', 'white')
-    var rawMsg = String(event.message)
+    var rawMsg = stripCodes(String(event.message))
 
     var nameComp = buildProfileName(player)
     try {
@@ -1426,6 +1480,33 @@
         if (strNbt(nbt, 'profile_title_color', '') === 'gold') nbt.putString('profile_title_color', '')
         nbt.putInt('profile_tc_migrated', 1)
       }
+    })
+    safe('nick reclaim', () => {
+      // 내 아이디를 닉네임으로 선점한 기록이 있으면 회수하고,
+      // 내 닉네임이 다른 접속 기록 유저의 아이디와 같으면 아이디로 되돌린다 (사칭 방지)
+      var myLow = String(player.username).toLowerCase()
+      var owners = readNickOwners(player.server).filter(e => {
+        var j = e.lastIndexOf('|')
+        return !(e.substring(0, j) === myLow && e.substring(j + 1) !== uuidOf(player))
+      })
+      writeList(player.server.persistentData, 'profile_nick_owner', owners)
+      var myNick = strNbt(nbt, 'profile_nick', String(player.username))
+      if (myNick.toLowerCase() !== myLow) {
+        var victim = findKnownByName(player.server, myNick)
+        if (victim && victim.uuid !== uuidOf(player)) {
+          nbt.putString('profile_nick', String(player.username))
+          player.tell(Text.yellow('닉네임이 다른 유저의 아이디와 같아 아이디로 되돌렸습니다. /프로필 에서 다시 정해 주세요.'))
+        }
+      }
+    })
+    safe('prune titles', () => {
+      // 삭제된 칭호 이름이 해금/회수 목록에 무상한으로 남지 않게 정리
+      var valid = {}
+      getTitles(player.server).forEach(t => { valid[t.name] = true })
+      writeList(nbt, 'profile_unlocked', readList(nbt, 'profile_unlocked').filter(n => valid[n]))
+      writeList(nbt, 'profile_revoked', readList(nbt, 'profile_revoked').filter(n => valid[n]))
+      delete cache.unlocked[uuidOf(player)]
+      delete cache.revoked[uuidOf(player)]
     })
     safe('nick registry', () => setNickOwner(player.server, uuidOf(player), String(player.username), strNbt(nbt, 'profile_nick', String(player.username))))
     safe('pending', () => applyPending(player))

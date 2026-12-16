@@ -1,6 +1,25 @@
 // kubejs/server_scripts/Shop_Server_v12.js
 // 이전 Shop_Server_v11.js 는 지우고 넣어 주세요. (Shop_Shared_v2.js / Shop_Client_v21.js 와 함께 사용)
 //
+// ── 감사 수정 (2026-12-16) ─────────────────────────────────────────
+//   1) 돈: deduct(int, ReasonHolder.IGNORED) 단일 서명만 1회 호출하고 전후 잔액
+//      델타로 검증한다(다른 서명 재시도 금지). 입금도 deposit(int) 단일 서명 +
+//      델타 검증, 부분/과다 입·출금은 되맞추고, 보상 실패는 거래 저널에 남긴다.
+//   2) 은행 계좌 캐시는 BANK.accounts 의 현재 객체와 동일할 때만 쓴다(맵 재로드
+//      뒤 고아 객체에 거래가 쌓이는 일 방지).
+//   3) 아이템 ID 목록이 비어/너무 적게 읽히면 '없는 ID'로 취급하지 않는다
+//      (전 품목 purge 방지 — 목록이 정상일 때만 지우고, 절반 넘게 사라지면 중단).
+//   4) 가격 역전 금지: 매입가 x 1.05 < 구매가 를 관리자 등록/수정·백업 복원·
+//      저장 목록 로드에서 강제한다. 백업 복원은 판매전용(엔더 진주 포함) 구매가
+//      부활과 원목 옛 가격(기계톱 차익)도 되돌린다.
+//   5) 장바구니/단일 구매 지급은 실제로 늘어난 개수로 검증하고, 롤백은 지급된
+//      일반 아이템만 회수한다(원래 있던 인챈트/손상 장비 회수 방지).
+//   6) 판매: 손상 장비는 내구도 비례 매입, 인챈트/각인/커스텀 데이터·내용물 든
+//      가방은 일반가로 팔지 않는다(보유 수량 표시도 팔 수 있는 것만 센다).
+//   7) 요청 속도 제한 + 상점 목록 캐시 + 보유 수량 1회 스캔으로 577종 전체
+//      스캔 비용을 줄이고, 판매전용은 거래 시점에도 강제한다.
+//   8) /상점 진단 OP 전용. 동적 시세 펌프 차익을 가격 감사에서 시뮬레이션한다.
+//
 // ── v21 (2026-12-16) — 상점에 추가한 모드 음식·요리·와인 판매 전용 ─────
 //   형락님: "추가된 음식들 구매는 막고 판매만 가능하게해줘"
 //   1) 모드 음식 217종(farmersdelight · createfood · create_confectionery · create_winery ·
@@ -250,6 +269,11 @@
   var MARKET_PULL_RATIO = 0.2      // 100% 쪽으로 편차의 20% 회귀
   var MARKET_MAX_VOLUME = 1000000
   var MARKET_TICK_KEY = 'shop_last_tick'
+  // 감사 수정: 가격 상한(int 범위) · 거래 저널 키 · 상점 목록 캐시
+  var PRICE_MAX = 2147483647
+  var JOURNAL_KEY = 'shop_tx_journal'
+  var JOURNAL_MAX_LINES = 200
+  var SHOP_CACHE = { ready: false, server: null, list: null }
   // 점검 모드 플래그 (server.persistentData boolean — 재시작 후에도 유지)
   var MAINTENANCE_KEY = 'shop_maintenance'
 
@@ -294,11 +318,13 @@
     coin: null,
     uuidClass: null,
     classClass: null,
+    systemClass: null,
     bank: null,
     error: '',
     warned: {},
     okLogged: false,
-    cache: {}
+    cache: {},
+    cacheBank: null
   }
 
   njInit()
@@ -1314,6 +1340,13 @@
       ver = 0
     }
     if (ver >= CATALOG_VERSION) return false
+    // 아이템 ID 목록을 못 읽는 동안에는 이관을 미룬다 — 없는 ID 를 Item.of 로
+    // 확인하려다 잡히지 않는 예외로 죽거나, 멀쩡한 품목을 건너뛰고 버전을
+    // 올려 버리는 일을 막는다. (버전을 올리지 않으므로 다음 로드에서 재시도)
+    if (!itemIdSet()) {
+      console.warn('[Shop] 아이템 ID 목록을 확인할 수 없어 카탈로그 이관을 미룹니다.')
+      return false
+    }
 
     var shop = readShop(server)
 
@@ -1731,15 +1764,19 @@
       var buyMin = -1
       var sellMax = 0
       var bad = false
-      // 시세가 붙을 수 있는 모든 비율(50~200%)에서 그 품목 자체의 역전을 본다
-      for (var r = RATE_MIN; r <= RATE_MAX; r++) {
+      // 실제로 붙을 수 있는 시세에서 역전을 본다 — 동적 상품은 50~200% 전부,
+      // 고정가 상품은 지금 시세만 (고정가 100/95 를 50% 반올림으로 막지 않기 위해.
+      // 시세를 바꾸는 수정은 그 시세 기준으로 다시 검사된다)
+      var rateFrom = normalizeDynamic(e.dynamic) === 1 ? RATE_MIN : clampRate(e.priceRate)
+      var rateTo = normalizeDynamic(e.dynamic) === 1 ? RATE_MAX : clampRate(e.priceRate)
+      for (var r = rateFrom; r <= rateTo; r++) {
         var buyEff = appliedPrice(buyBase, r)
         var sellEff = Math.floor(appliedPrice(sellBase, r) * SELL_BONUS_MAX)
         if (buyEff > 0 && (buyMin < 0 || buyEff < buyMin)) buyMin = buyEff
         if (sellEff > sellMax) sellMax = sellEff
-        if (buyEff > 0 && sellEff > buyEff && !bad) {
+        if (buyEff > 0 && sellEff >= buyEff && !bad) {
           bad = true
-          out.push(id + ' 같은 품목 안에서 매입가 > 판매가 (시세 ' + r + '%: ' + sellEff + '/' + buyEff + ')')
+          out.push(id + ' 같은 품목 안에서 매입가 >= 판매가 (시세 ' + r + '%: ' + sellEff + '/' + buyEff + ')')
         }
       }
       // v17 — 구매가 0 인 품목은 '판매 전용'. 역전 검사는 구매가 > 0 인 품목에만 적용되고(위 buyEff > 0),
@@ -1754,8 +1791,48 @@
     // 같은 itemId 가 두 줄 이상일 때: 싼 줄에서 사서 비싼 줄에 팔면 돈이 늘어난다
     for (var k in byItem) {
       var rc = byItem[k]
-      if (rc.rows > 1 && rc.buyMin >= 0 && rc.sellMax > rc.buyMin) {
-        out.push(k + ' 같은 품목 ' + rc.rows + '줄: 최고 매입 ' + rc.sellMax + ' > 최저 구매 ' + rc.buyMin)
+      if (rc.rows > 1 && rc.buyMin >= 0 && rc.sellMax >= rc.buyMin) {
+        out.push(k + ' 같은 품목 ' + rc.rows + '줄: 최고 매입 ' + rc.sellMax + ' >= 최저 구매 ' + rc.buyMin)
+      }
+    }
+    // 동적 시세 펌프 — 단계 적용(steppedTotal)을 해도 매입/구매 비율이 높으면
+    // (예: 구매 100 / 매입 95) 대량 구매로 시세를 끌어올린 뒤 되팔아 이득이 난다.
+    // 시작 시세·수량 표본으로 사서 되팔기 / 팔고 되사기 두 방향을 시뮬레이션한다.
+    for (var di = 0; di < list.length; di++) {
+      var de = list[di]
+      if (normalizeDynamic(de.dynamic) !== 1) continue
+      var dBuy = Math.max(0, Math.floor(Number(de.buyPrice) || 0))
+      var dSell = Math.max(0, Math.floor(Number(de.sellPrice) || 0))
+      if (dBuy <= 0 || dSell <= 0) continue
+      var pumpProfit = 0
+      var pumpNote = ''
+      var starts = [50, 75, 100, 125, 150, 175, 200]
+      var qtys = [10, 25, 50, 75, 100]
+      for (var ds = 0; ds < starts.length && pumpProfit <= 0; ds++) {
+        for (var dq = 0; dq < qtys.length && pumpProfit <= 0; dq++) {
+          var q = qtys[dq]
+          var sim = { dynamic: 1, priceRate: starts[ds] }
+          // 사서 되팔기: 구매로 시세가 오른 뒤 판매
+          var buyCost = steppedTotal(sim, dBuy, q, 1)
+          var rateUp = clampRate(starts[ds] + RATE_STEP * q)
+          var sellGain = Math.floor(steppedTotal({ dynamic: 1, priceRate: rateUp }, dSell, q, -1) * SELL_BONUS_MAX)
+          if (sellGain > buyCost) {
+            pumpProfit = sellGain - buyCost
+            pumpNote = '시세 ' + starts[ds] + '%에서 ' + q + '개 사서 되팔면 +' + pumpProfit + '원'
+            break
+          }
+          // 팔고 되사기: 판매로 시세가 내린 뒤 재구매
+          var sellFirst = Math.floor(steppedTotal(sim, dSell, q, -1) * SELL_BONUS_MAX)
+          var rateDown = clampRate(starts[ds] - RATE_STEP * q)
+          var buyBack = steppedTotal({ dynamic: 1, priceRate: rateDown }, dBuy, q, 1)
+          if (sellFirst > buyBack) {
+            pumpProfit = sellFirst - buyBack
+            pumpNote = '시세 ' + starts[ds] + '%에서 ' + q + '개 팔고 되사면 +' + pumpProfit + '원'
+          }
+        }
+      }
+      if (pumpProfit > 0) {
+        out.push(String(de.itemId) + ' 동적 시세 펌프 차익 (' + pumpNote + ', 구매 ' + dBuy + ' / 매입 ' + dSell + ')')
       }
     }
     // 1:N 분해 차익 — 기준가(100%) + 숙련 보너스 최대치에서도 본전을 넘지 않아야 한다
@@ -1821,7 +1898,11 @@
   }
 
   function safe(label, fn) {
-    try { return fn() } catch (e) { console.error('[Shop] ' + label + ': ' + e) }
+    try { return fn() } catch (e) {
+      // 저장 전에 예외가 나면 메모리 캐시가 저장본과 어긋날 수 있어 다음 로드에서 다시 읽는다
+      SHOP_CACHE.ready = false
+      console.error('[Shop] ' + label + ': ' + e)
+    }
     return undefined
   }
 
@@ -1987,15 +2068,26 @@
   //     목록은 한 번만 만들어 캐시한다 (Item.getTypeList = 게임 안 모든 아이템 ID).
   var ITEM_ID_SET = null
   var ITEM_ID_SET_TRIED = false
+  var ITEM_ID_SET_SIZE = 0
+  var ITEM_ID_SET_RETRY_AT = 0
   var MISSING_ID_WARNED = {}
+  // 바닐라 아이템만 해도 1,000종이 넘는다. 이보다 적게 읽히면 레지스트리가
+  // 아직 준비되지 않았거나 읽기에 실패한 것으로 보고 '없는 ID' 판정을 하지 않는다.
+  var ITEM_ID_SET_MIN = 100
 
+  // 목록을 정상으로 읽었을 때만 집합을 돌려준다. 비었거나 너무 적으면 null
+  // (= 판정 불가). 예전에는 빈 목록을 정상으로 캐시해 purgeInvalidShop 이
+  // 전 품목을 '없는 ID'로 지우고 저장까지 했다.
   function itemIdSet() {
-    if (ITEM_ID_SET_TRIED) return ITEM_ID_SET
+    if (ITEM_ID_SET_TRIED && ITEM_ID_SET) return ITEM_ID_SET
+    var now = 0
+    try { now = Number(Date.now()) } catch (eNow) { now = 0 }
+    if (ITEM_ID_SET_TRIED && !ITEM_ID_SET && now > 0 && now < ITEM_ID_SET_RETRY_AT) return null
     ITEM_ID_SET_TRIED = true
     var set = {}
+    var n = 0
     try {
       var list = Item.getTypeList()
-      var n = 0
       try { n = list.size() } catch (eSize) { n = 0 }
       for (var i = 0; i < n; i++) {
         var one = list.get(i)
@@ -2003,10 +2095,22 @@
       }
     } catch (eList) {
       ITEM_ID_SET = null
-      console.warn('[Shop] 아이템 ID 목록을 읽지 못했습니다 — 존재 검사 없이 진행합니다: ' + eList)
+      ITEM_ID_SET_SIZE = 0
+      ITEM_ID_SET_RETRY_AT = now + 60000
+      console.warn('[Shop] 아이템 ID 목록을 읽지 못했습니다 — 존재 검사를 건너뜁니다: ' + eList)
+      return null
+    }
+    var size = 0
+    for (var k in set) size++
+    if (size < ITEM_ID_SET_MIN) {
+      ITEM_ID_SET = null
+      ITEM_ID_SET_SIZE = size
+      ITEM_ID_SET_RETRY_AT = now + 60000
+      console.warn('[Shop] 아이템 ID 목록이 비정상적으로 적습니다(' + size + '종) — 존재 검사를 건너뜁니다.')
       return null
     }
     ITEM_ID_SET = set
+    ITEM_ID_SET_SIZE = size
     return set
   }
 
@@ -2154,6 +2258,101 @@
       sum += appliedPrice(basePrice, rate0 + dir * RATE_STEP * i)
     }
     return sum
+  }
+
+  // ── 감사 수정: 가격 역전 금지 + 판매전용 판정 ─────────────────────
+  // 숙련 보너스 최대 105% 로 팔아도 구매가보다 싸야 한다: 매입 x 1.05 < 구매.
+  // (구매 100 / 매입 99 는 99 x 1.05 = 103.95 라 사서 되파는 무한 루프였다)
+  function maxSellPriceFor(buyPrice) {
+    var buy = Math.floor(Number(buyPrice) || 0)
+    if (!(buy > 0)) return 0
+    return Math.max(0, Math.floor((buy * 100 - 1) / 105))
+  }
+
+  function pricePairOk(buyPrice, sellPrice) {
+    var buy = Math.floor(Number(buyPrice) || 0)
+    var sell = Math.floor(Number(sellPrice) || 0)
+    if (buy <= 0 || sell <= 0) return true
+    return sell * 105 < buy * 100
+  }
+
+  function clampPrice(raw) {
+    var n = Math.floor(Number(raw) || 0)
+    if (!isFinite(n) || n < 0) return 0
+    if (n > PRICE_MAX) return PRICE_MAX
+    return n
+  }
+
+  // 판매전용(구매 불가) 규칙 품목인가 — 저장된 구매가와 무관하게 거래 시점에 막는다.
+  // 식재료 21종 · 광물 28종 · 엔더 진주 · 모드 음식(씨앗 2종 제외).
+  function isSellOnlyItem(itemId, category) {
+    var id = String(itemId)
+    if (SELL_ONLY_PREV[id]) return true
+    if (SELL_ONLY_MINERAL[id]) return true
+    if (SELL_ONLY_PEARL[id]) return true
+    if (isSellOnlyModFood(id, category)) return true
+    return false
+  }
+
+  function isSellOnlyEntry(entry) {
+    return entry ? isSellOnlyItem(entry.itemId, entry.category) : false
+  }
+
+  // 저장 목록/복원 목록의 가격 규칙을 강제한다. 바꾼 내용을 문자열 목록으로 돌려준다.
+  //   · 판매전용 구매가 → 0 (옛 백업의 엔더 진주 구매가 부활 방지)
+  //   · 역전 가격 → 매입가를 허용 최대치로 내림
+  //   · splitFix=true(백업 복원)면 1:N 분해 차익 입력품 구매가를 차익+1 로 올림
+  //     (옛 백업의 원목 8원 → 기계톱 판자 6개 매입 12원보다 비싸게)
+  function sanitizeShopPrices(list, splitFix) {
+    var changes = []
+    if (!list) return changes
+    for (var i = 0; i < list.length; i++) {
+      var e = list[i]
+      var buy = clampPrice(e.buyPrice)
+      var sell = clampPrice(e.sellPrice)
+      if (buy !== Math.floor(Number(e.buyPrice) || 0) || sell !== Math.floor(Number(e.sellPrice) || 0)) {
+        changes.push(String(e.itemId) + ' 가격 범위 보정 ' + e.buyPrice + '/' + e.sellPrice + ' → ' + buy + '/' + sell)
+        e.buyPrice = buy
+        e.sellPrice = sell
+      }
+      if (buy > 0 && isSellOnlyEntry(e)) {
+        changes.push(String(e.itemId) + ' 판매전용 구매가 ' + buy + ' → 0')
+        e.buyPrice = 0
+        buy = 0
+      }
+      if (!pricePairOk(buy, sell)) {
+        var capped = maxSellPriceFor(buy)
+        changes.push(String(e.itemId) + ' 역전 가격 매입 ' + sell + ' → ' + capped + ' (구매 ' + buy + ')')
+        e.sellPrice = capped
+      }
+    }
+    if (splitFix) {
+      for (var s = 0; s < SPLIT_RECIPES.length; s++) {
+        var inId = String(SPLIT_RECIPES[s][0])
+        var outId = String(SPLIT_RECIPES[s][1])
+        var cnt = Math.max(1, Math.floor(Number(SPLIT_RECIPES[s][2]) || 1))
+        var sellUnit = 0
+        for (var t = 0; t < list.length; t++) {
+          if (String(list[t].itemId) === outId) {
+            var sv = clampPrice(list[t].sellPrice)
+            if (sv > sellUnit) sellUnit = sv
+          }
+        }
+        if (sellUnit <= 0) continue
+        var gain = Math.floor(sellUnit * cnt * SELL_BONUS_MAX)
+        for (var u = 0; u < list.length; u++) {
+          var ie = list[u]
+          if (String(ie.itemId) !== inId) continue
+          var iBuy = clampPrice(ie.buyPrice)
+          if (iBuy > 0 && iBuy <= gain) {
+            changes.push(inId + ' 분해 차익 방지 구매가 ' + iBuy + ' → ' + (gain + 1) +
+              ' (' + outId + ' x' + cnt + ' 매입 ' + gain + ')')
+            ie.buyPrice = gain + 1
+          }
+        }
+      }
+    }
+    return changes
   }
 
   // ── 즐겨찾기: 플레이어 persistentData 에 줄바꿈으로 구분해 저장 ──
@@ -2339,6 +2538,7 @@
     NJ.coin = njLoad('dev.ithundxr.createnumismatics.content.backend.Coin', opt)
     NJ.uuidClass = njLoad('java.util.UUID', opt)
     NJ.classClass = njLoad('java.lang.Class', opt)
+    NJ.systemClass = njLoad('java.lang.System', opt)
     NJ.bank = njReadBank(req)
     NJ.error = req.concat(opt).join(' / ')
     if (req.length > 0 || !NJ.bank) {
@@ -2391,6 +2591,9 @@
     if (bank) {
       NJ.bank = bank
       NJ.error = ''
+      // BANK 객체가 바뀌었으면 옛 계좌 캐시는 고아 객체일 수 있어 버린다
+      NJ.cache = {}
+      NJ.cacheBank = bank
       console.info('[Shop] Numismatics.BANK 를 다시 읽는 데 성공했습니다.')
     }
     return NJ.bank
@@ -2587,6 +2790,9 @@
       var level = server.overworld()
       if (!level) return false
       NJ.bank.levelLoaded(level)
+      // 맵이 디스크에서 다시 채워지면 캐시된 계좌 객체는 고아가 된다
+      NJ.cache = {}
+      NJ.cacheBank = NJ.bank
       info.steps.push('재로드')
       return true
     } catch (e) {
@@ -2621,7 +2827,29 @@
     return njReflectAccount(NJ.bank, 'getOrCreateAccount', [uuid, t], info)
   }
 
-  // 계좌 하나를 찾아 온다. 성공한 계좌는 UUID 별로 기억한다.
+  // 같은 Java 객체인지 (Rhino 래퍼가 달라도 identityHashCode 는 같다)
+  function njSameObject(a, b) {
+    if (!a || !b) return false
+    if (a === b) return true
+    if (NJ.systemClass) {
+      try {
+        return Number(NJ.systemClass.identityHashCode(a)) === Number(NJ.systemClass.identityHashCode(b))
+      } catch (e) {}
+    }
+    return false
+  }
+
+  function evictAccount(player) {
+    try {
+      var uuid = njUuidOf(player)
+      if (uuid) delete NJ.cache[String(uuid)]
+    } catch (e) {}
+  }
+
+  // 계좌 하나를 찾아 온다. 성공한 계좌는 UUID 별로 기억하되, 쓸 때마다
+  // BANK.accounts 에 지금 들어 있는 객체와 같은지 확인한다.
+  // (월드/맵 재로드로 맵이 교체되면 캐시 객체는 저장되지 않는 고아가 되어
+  //  거래가 사라질 객체에 쌓였다)
   function njResolve(player) {
     njInit()
     if (!NJ.bank) njRefreshBank()
@@ -2640,11 +2868,21 @@
       return info
     }
 
+    if (NJ.cacheBank && !njSameObject(NJ.cacheBank, NJ.bank)) {
+      NJ.cache = {}
+      NJ.cacheBank = NJ.bank
+    }
     var cached = NJ.cache[info.uuid]
     if (cached) {
-      info.account = cached
-      info.steps.push('캐시')
-      return info
+      var current = njMapGet(njMapOf(NJ.bank), uuid)
+      if (current && njSameObject(current, cached)) {
+        info.account = cached
+        info.steps.push('캐시')
+        return info
+      }
+      // 맵에 없거나 다른 객체로 교체됨 — 고아 캐시를 버리고 새로 찾는다
+      delete NJ.cache[info.uuid]
+      info.steps.push('캐시 만료')
     }
 
     var acct = njCall('getAccount(uuid)', function () { return NJ.bank.getAccount(uuid) }, info)
@@ -2666,6 +2904,7 @@
     if (acct) {
       info.account = acct
       NJ.cache[info.uuid] = acct
+      NJ.cacheBank = NJ.bank
     }
     return info
   }
@@ -2685,14 +2924,20 @@
   }
 
   function balanceOf(acct) {
-    if (!acct) return 0
+    var n = acctBalance(acct)
+    return n < 0 ? 0 : n
+  }
+
+  // 잔액을 못 읽으면 -1 (0 으로 착각해 거래를 진행하지 않기 위해 구분한다)
+  function acctBalance(acct) {
+    if (!acct) return -1
     try {
       var n = Number(acct.getBalance())
-      if (!isNaN(n)) return n
+      if (isFinite(n)) return Math.floor(n)
     } catch (e) {
       njWarn('balance', '[Shop] 잔액 조회 실패 → ' + e)
     }
-    return 0
+    return -1
   }
 
   function getBalance(player) {
@@ -2702,102 +2947,309 @@
   // Numismatics 의 deposit/deduct 는 int 파라미터다. 그 범위를 넘는 금액은 나눠서 처리한다.
   var INT_MAX = 2147483647
 
-  function njDepositOnce(acct, amount) {
-    var errs = []
+  // ── 거래 저널 ────────────────────────────────────────────────────
+  // 돈이 움직이는 거래는 시작할 때 server persistentData 에 한 줄 남기고,
+  // 깨끗이 끝나면 지운다. 보상(환불/아이템 반환)이 실패하거나 서버가 중간에
+  // 죽으면 줄이 남아 /상점 진단(OP)에서 확인할 수 있다. 자동 복구는 하지
+  // 않는다 — 아이템 지급 여부가 불확실한 상태에서 자동 재지급하면 복사가 된다.
+  var JOURNAL_COUNTER = 0
+
+  function journalLines(server) {
     try {
-      acct.deposit(amount)
-      return true
+      var raw = nbtStr(server.persistentData, JOURNAL_KEY)
+      if (!raw) return []
+      var rows = raw.split('\n')
+      var out = []
+      for (var i = 0; i < rows.length; i++) if (rows[i]) out.push(rows[i])
+      return out
     } catch (e) {
-      errs.push('deposit(int) → ' + e)
+      return []
     }
-    if (NJ.coin) {
-      try {
-        var spur = NJ.coin.SPUR
-        if (spur) {
-          acct.deposit(spur, amount)
-          return true
-        }
-      } catch (e2) {
-        errs.push('deposit(Coin,int) → ' + e2)
+  }
+
+  function journalWrite(server, lines) {
+    try {
+      var kept = lines
+      if (kept.length > JOURNAL_MAX_LINES) kept = kept.slice(kept.length - JOURNAL_MAX_LINES)
+      server.persistentData.putString(JOURNAL_KEY, kept.join('\n'))
+    } catch (e) {
+      console.error('[Shop] 거래 저널 저장 실패: ' + e)
+    }
+  }
+
+  function journalAdd(server, player, kind, amount, detail) {
+    if (!server) return ''
+    JOURNAL_COUNTER++
+    var id = 'tx' + marketNow() + '-' + JOURNAL_COUNTER
+    var who = ''
+    try { who = String(player.uuid || player.getUUID()) } catch (e) { who = playerName(player) }
+    var line = [id, nowStamp(), escapeField(who), escapeField(playerName(player)),
+      String(kind), String(Math.floor(Number(amount) || 0)), escapeField(detail || '')].join('|')
+    var lines = journalLines(server)
+    lines.push(line)
+    journalWrite(server, lines)
+    return id
+  }
+
+  function journalRemove(server, id) {
+    if (!server || !id) return
+    var lines = journalLines(server)
+    var out = []
+    for (var i = 0; i < lines.length; i++) {
+      if (lines[i].indexOf(String(id) + '|') !== 0) out.push(lines[i])
+    }
+    if (out.length !== lines.length) journalWrite(server, out)
+  }
+
+  // 보상 실패처럼 운영자가 봐야 하는 일을 저널에 남긴다
+  function journalFail(player, kind, amount, detail) {
+    var server = njServerOf(player)
+    var id = journalAdd(server, player, kind, amount, detail)
+    console.error('[Shop] 거래 보상 실패 기록 ' + id + ' (' + playerName(player) + ', ' +
+      kind + ', ' + amount + '원, ' + detail + ') — /상점 진단 에서 확인')
+    return id
+  }
+
+  // ── 돈 입출금: 단일 서명 + 잔액 델타 검증 ────────────────────────
+  // 팩의 CreateNumismatics 1.1.0 실제 서명은 deduct(int, ReasonHolder) 와
+  // deposit(int) 뿐이다. 예전 코드는 예외가 나면 다른 서명으로 재시도해서,
+  // '실행됐는데 예외/false' 인 경우 이중 차감·이중 입금이 될 수 있었다.
+  // 이제 서명은 하나만 한 번 호출하고, 전후 잔액 변화가 정확히 금액과
+  // 같을 때만 성공으로 본다. 부분/과다 변화는 되맞추고, 되맞추기도
+  // 실패하면 저널에 남긴다.
+
+  // 입금 1덩어리. 반환 { ok, delta } — delta 는 실제로 늘어난 순금액.
+  function njDepositChunk(player, acct, chunk) {
+    var before = acctBalance(acct)
+    if (before < 0) return { ok: false, delta: 0, unknown: true }
+    var threw = null
+    try { acct.deposit(chunk) } catch (e) { threw = e }
+    var after = acctBalance(acct)
+    if (after < 0) {
+      journalFail(player, 'deposit-unknown', chunk, '입금 후 잔액을 읽지 못함' + (threw ? ' 예외=' + threw : ''))
+      return { ok: false, delta: 0, unknown: true }
+    }
+    var delta = after - before
+    if (delta === chunk) { njDirty(); return { ok: true, delta: delta } }
+    if (delta > 0 && delta < chunk) {
+      // 일부만 들어감 — 나머지를 한 번 마저 넣는다
+      try { acct.deposit(chunk - delta) } catch (e2) {}
+      after = acctBalance(acct)
+      delta = after < 0 ? delta : (after - before)
+      if (delta === chunk) { njDirty(); return { ok: true, delta: delta } }
+    }
+    if (delta > chunk) {
+      // 과입금 — 초과분만 되돌린다
+      var excess = delta - chunk
+      if (njDeductRaw(player, acct, excess)) {
+        after = acctBalance(acct)
+        if (after === before + chunk) { njDirty(); return { ok: true, delta: chunk } }
+        delta = after < 0 ? delta : (after - before)
       }
     }
-    njWarn('deperr', '[Shop] deposit 실패: ' + errs.join(' / '), true)
-    return false
+    if (delta !== 0) {
+      // 정확히 맞추지 못했다 — 들어간 만큼 되돌려 순변화를 0 으로 만든다
+      if (delta > 0 && njDeductRaw(player, acct, delta)) {
+        after = acctBalance(acct)
+        if (after === before) return { ok: false, delta: 0 }
+        delta = after < 0 ? delta : (after - before)
+      }
+      njWarn('depositdelta', '[Shop] 입금 잔액 검증 실패 (' + playerName(player) + ', 기대 +' +
+        chunk + ' 실제 +' + delta + (threw ? ', 예외=' + threw : '') + ')', true)
+      if (delta > 0) {
+        journalFail(player, 'deposit-partial', delta, '입금 ' + chunk + '원 중 ' + delta + '원만 반영/회수 실패')
+        njDirty()
+      }
+      return { ok: false, delta: Math.max(0, delta) }
+    }
+    // delta === 0: 아무것도 안 들어갔음이 확인됐다
+    njWarn('depositfail', '[Shop] 입금 실패 (' + playerName(player) + ', ' + chunk + '원' +
+      (threw ? ', 예외=' + threw : '') + ')', true)
+    return { ok: false, delta: 0 }
+  }
+
+  // 정확히 amount 만큼 입금됐을 때만 ok. 실패 시 delta 는 회수하지 못한 순입금액.
+  var MONEY_DEPTH = 0
+
+  function depositExact(player, amount) {
+    var amt = Math.floor(Number(amount) || 0)
+    if (!(amt > 0)) return { ok: true, delta: 0 }
+    if (MONEY_DEPTH > 4) {
+      journalFail(player, 'deposit-depth', amt, '입금 보상 재귀 깊이 초과')
+      return { ok: false, delta: 0 }
+    }
+    MONEY_DEPTH++
+    try {
+      return depositExactInner(player, amt)
+    } finally {
+      MONEY_DEPTH--
+    }
+  }
+
+  function depositExactInner(player, amt) {
+    var acct = getBankAccount(player)
+    if (!acct) return { ok: false, delta: 0 }
+    var done = 0
+    var left = amt
+    var guard = 0
+    while (left > 0 && guard < 1000) {
+      guard++
+      var chunk = left > INT_MAX ? INT_MAX : left
+      var r = njDepositChunk(player, acct, chunk)
+      if (!r.ok) {
+        // 앞 덩어리까지 들어간 돈은 되돌린다 (부분 입금 + 아이템 반환 = 복사 방지)
+        var net = done + Math.max(0, r.delta)
+        // njDeductRaw 는 잔액 델타로 정확히 빠졌을 때만 true 다
+        if (net > 0 && njDeductRaw(player, acct, net)) {
+          return { ok: false, delta: 0, rolledBack: net }
+        }
+        if (net > 0) journalFail(player, 'deposit-rollback', net, '부분 입금 회수 실패')
+        return { ok: false, delta: net }
+      }
+      done += chunk
+      left -= chunk
+    }
+    return { ok: left <= 0, delta: done }
   }
 
   function depositMoney(player, amount) {
-    var left = Math.floor(Number(amount) || 0)
-    if (!(left > 0)) return true
-    var acct = getBankAccount(player)
-    if (!acct) return false
-    var guard = 0
-    while (left > 0 && guard < 1000) {
-      var chunk = left > INT_MAX ? INT_MAX : left
-      if (!njDepositOnce(acct, chunk)) return false
-      left -= chunk
-      guard++
-    }
-    njDirty()
-    return left <= 0
+    return depositExact(player, amount).ok
   }
 
-  // 버전별로 존재하는 deduct 모양이 다르다.
-  //   Numismatics 1.1.x : boolean deduct(int, ReasonHolder) / deduct(int, boolean)
-  //   Numismatics 1.0.x : boolean deduct(int)
-  // 있는 것부터 차례로 시도하고, 호출이 실제로 먹힌 첫 결과를 쓴다 (이중 차감 방지).
+  // 차감 1회 호출 (단일 서명). 반환값이 아니라 잔액 델타로 판정한다.
+  // 반환: 'exact' | 'none'(변화 없음) | 'partial:금액' | 'over:금액' | 'unknown'
+  function njDeductOnce(player, acct, amt) {
+    var holder = null
+    try {
+      holder = NJ.reasonHolder ? (NJ.reasonHolder.IGNORED || new NJ.reasonHolder()) : null
+    } catch (eHolder) {
+      holder = null
+    }
+    if (!holder) {
+      njWarn('noreason', '[Shop] ReasonHolder 를 불러오지 못해 차감할 수 없습니다.', true)
+      return 'none'
+    }
+    var before = acctBalance(acct)
+    if (before < 0) return 'unknown'
+    if (before < amt) return 'none'
+    var res = null
+    var threw = null
+    try { res = acct.deduct(amt, holder) } catch (e) { threw = e }
+    var after = acctBalance(acct)
+    if (after < 0) {
+      journalFail(player, 'deduct-unknown', amt, '차감 후 잔액을 읽지 못함' + (threw ? ' 예외=' + threw : ''))
+      return 'unknown'
+    }
+    var delta = before - after
+    if (delta === amt) {
+      if (res !== true || threw) {
+        njWarn('deductret', '[Shop] deduct 반환/예외가 이상하지만 잔액은 정확히 줄었습니다. (' +
+          playerName(player) + ', ' + amt + '원, 반환=' + res + (threw ? ', 예외=' + threw : '') + ')', true)
+      }
+      njDirty()
+      return 'exact'
+    }
+    if (delta > amt) return 'over:' + delta
+    if (delta > 0) return 'partial:' + delta
+    if (delta < 0) {
+      journalFail(player, 'deduct-negative', amt, '차감했는데 잔액이 ' + (-delta) + '원 늘었습니다')
+      return 'unknown'
+    }
+    njWarn('deductfail', '[Shop] 차감 실패 (' + playerName(player) + ', ' + amt + '원, 반환=' + res +
+      (threw ? ', 예외=' + threw : '') + ')', true)
+    return 'none'
+  }
+
+  // 내부 되돌리기용 차감 — 정확히 amt 만큼 빠졌을 때만 true
+  function njDeductRaw(player, acct, amt) {
+    var n = Math.floor(Number(amt) || 0)
+    if (!(n > 0)) return true
+    if (n > INT_MAX) return false
+    var r = njDeductOnce(player, acct, n)
+    if (r === 'exact') return true
+    if (r.indexOf('over:') === 0) {
+      var delta = Math.floor(Number(r.substring(5)) || 0)
+      var back = depositExact(player, delta - n)
+      return back.ok
+    }
+    if (r.indexOf('partial:') === 0) {
+      var got = Math.floor(Number(r.substring(8)) || 0)
+      var rest = njDeductOnce(player, acct, n - got)
+      if (rest === 'exact') return true
+      // 부분 차감분을 되돌린다
+      depositExact(player, got)
+      return false
+    }
+    return false
+  }
+
+  // 정확히 amount 만큼 차감됐을 때만 true. 실패하면 순차감 0 을 목표로 되돌린다.
   function deductMoney(player, amount) {
     var amt = Math.floor(Number(amount) || 0)
     if (!(amt > 0)) return true
-    var acct = getBankAccount(player)
-    if (!acct) return false
-    if (balanceOf(acct) < amt) return false
-    if (amt > INT_MAX) {
-      njWarn('deductbig', '[Shop] 결제 금액이 int 범위를 넘습니다: ' + amt, true)
+    njInit()
+    if (!NJ.reasonHolder) {
+      njWarn('noreason', '[Shop] ReasonHolder 를 불러오지 못해 결제할 수 없습니다.', true)
       return false
     }
-
-    var holder = null
-    var tries = []
-    if (NJ.reasonHolder) {
-      tries.push({ label: 'deduct(int, IGNORED)', fn: function () {
-        holder = null
-        return acct.deduct(amt, NJ.reasonHolder.IGNORED)
-      } })
-      tries.push({ label: 'deduct(int, new ReasonHolder)', fn: function () {
-        var h = new NJ.reasonHolder()
-        holder = h
-        return acct.deduct(amt, h)
-      } })
-      tries.push({ label: 'deduct(int, false)', fn: function () {
-        holder = null
-        return acct.deduct(amt, false)
-      } })
+    var acct = getBankAccount(player)
+    if (!acct) return false
+    var bal = acctBalance(acct)
+    if (bal < 0) {
+      evictAccount(player)
+      acct = getBankAccount(player)
+      bal = acctBalance(acct)
+      if (bal < 0) return false
     }
-    tries.push({ label: 'deduct(int)', fn: function () {
-      holder = null
-      return acct.deduct(amt)
-    } })
-
-    var lastErr = null
-    for (var i = 0; i < tries.length; i++) {
-      try {
-        var res = tries[i].fn()
-        if (res === true) {
-          njDirty()
-          return true
-        }
-        var why = ''
-        try {
-          if (holder && holder.hasMessage && holder.hasMessage()) why = String(holder.getMessage())
-        } catch (e0) { why = '' }
-        njWarn('deductfalse', '[Shop] deduct 실패(' + tries[i].label + ')' + (why ? ' 이유: ' + why : ''), true)
-        return false
-      } catch (e) {
-        lastErr = e
+    if (bal < amt) return false
+    var done = 0
+    var left = amt
+    var guard = 0
+    while (left > 0 && guard < 1000) {
+      guard++
+      var chunk = left > INT_MAX ? INT_MAX : left
+      var r = njDeductOnce(player, acct, chunk)
+      if (r === 'exact') {
+        done += chunk
+        left -= chunk
+        continue
       }
+      if (r.indexOf('over:') === 0) {
+        var overDelta = Math.floor(Number(r.substring(5)) || 0)
+        var refund = depositExact(player, overDelta - chunk)
+        if (refund.ok) {
+          done += chunk
+          left -= chunk
+          continue
+        }
+        journalFail(player, 'deduct-over-refund', overDelta - chunk, '과다 차감 초과분 환불 실패')
+        // 돈은 이미 빠졌으므로 거래는 진행시키고 초과분은 저널로 남긴다
+        done += chunk
+        left -= chunk
+        continue
+      }
+      if (r.indexOf('partial:') === 0) {
+        var part = Math.floor(Number(r.substring(8)) || 0)
+        var restR = njDeductOnce(player, acct, chunk - part)
+        if (restR === 'exact') {
+          done += chunk
+          left -= chunk
+          continue
+        }
+        // 부분 차감 + 앞 덩어리를 전부 환불하고 실패로 본다
+        var backAmt = done + part
+        if (backAmt > 0 && !depositMoney(player, backAmt)) {
+          journalFail(player, 'deduct-partial-refund', backAmt, '부분 차감 환불 실패')
+        }
+        return false
+      }
+      // 'none' / 'unknown' — 앞 덩어리가 있으면 환불한다
+      if (done > 0 && !depositMoney(player, done)) {
+        journalFail(player, 'deduct-rollback-refund', done, '차감 중단 후 앞부분 환불 실패')
+      }
+      return false
     }
-    if (lastErr) njWarn('deducterr', '[Shop] deduct 실패 → ' + lastErr, true)
-    return false
+    return left <= 0
   }
 
   function rarityOfStack(stack) {
@@ -2870,6 +3322,34 @@
     return prev === tick
   }
 
+  // 감사 수정 — 요청 속도 제한. dupRequest(같은 틱 중복)만으로는 틱마다
+  // 새 요청을 보내 577종 목록 인코딩/인벤토리 스캔을 반복시킬 수 있었다.
+  var RATE_SEEN = {}
+  var RATE_SEEN_COUNT = 0
+
+  function rateLimited(p, bucket, intervalMs) {
+    var now = 0
+    try { now = Number(Date.now()) } catch (e) { now = 0 }
+    if (!(now > 0)) return false
+    var who = ''
+    try { who = String(p.uuid || p.getUUID()) } catch (e2) { who = playerName(p) }
+    var k = who + '\u0001' + String(bucket)
+    var prev = RATE_SEEN[k]
+    if (prev && now - prev < intervalMs) return true
+    RATE_SEEN[k] = now
+    RATE_SEEN_COUNT++
+    if (RATE_SEEN_COUNT > 4000) {
+      var kept = {}
+      var keptCount = 0
+      for (var key in RATE_SEEN) {
+        if (now - RATE_SEEN[key] < 60000) { kept[key] = RATE_SEEN[key]; keptCount++ }
+      }
+      RATE_SEEN = kept
+      RATE_SEEN_COUNT = keptCount
+    }
+    return false
+  }
+
   // v15 — 아이템을 실제로 지급하고, 실제로 늘어난 개수를 돌려준다.
   //   Inventory.add 가 마지막 칸을 반만 채우고 false 를 돌려주면 예전 코드는 그만큼을 '안 준 것'으로
   //   착각해 되돌리지 않았고, 그 아이템이 그대로 남았다(공짜 지급). 이제 늘어난 개수를 직접 세어 돌려준다.
@@ -2914,26 +3394,200 @@
     return have
   }
 
-  // v15 — 내용물(상자·가방)이 든 아이템인지. 팔면 안에 든 것까지 같이 사라지므로 판매를 막는다.
+  // 내용물(상자·가방)이 든 아이템인지. 팔면 안에 든 것까지 같이 사라지므로 제외한다.
+  // 모드 가방은 custom_data 안에 내용물을 넣는 경우가 많아, 일반 상품 판매에서는
+  // custom_data 자체를 아래 hasValuableComponents 로 함께 제외한다.
   function stackHasContents(stack) {
     if (!stack) return false
     var c = ''
     try { c = String(readComponents(stack)) } catch (e) { c = '' }
     if (!c) return false
-    return c.indexOf('container=') >= 0 || c.indexOf('bundle_contents') >= 0 ||
-      c.indexOf('"items"') >= 0 || c.indexOf('items=[') >= 0
+    // 포션 내용물은 용기 내용물이 아니다
+    c = c.split('potion_contents').join('potion_x')
+    return c.indexOf('minecraft:container') >= 0 || c.indexOf('container=[') >= 0 ||
+      c.indexOf('container={') >= 0 || c.indexOf('bundle_contents') >= 0 ||
+      c.indexOf('backpack_contents') >= 0 || c.indexOf('stored_items') >= 0 ||
+      c.indexOf('"items"') >= 0 || c.indexOf('items=[') >= 0 || c.indexOf('items={') >= 0 ||
+      c.indexOf('"Items"') >= 0 || c.indexOf('Items=[') >= 0 || c.indexOf('Items:') >= 0 ||
+      c.indexOf('items:') >= 0 ||
+      c.indexOf('inventory_contents') >= 0 || c.indexOf('contents=[') >= 0 ||
+      c.indexOf('sophisticatedbackpacks') >= 0 || c.indexOf('travelersbackpack') >= 0
   }
 
-  // 인벤토리에 '내용물이 든' 같은 아이템이 하나라도 있으면 그 itemId 를 돌려준다 (없으면 '')
-  function contentsStackName(player, entry) {
+  // 인챈트·각인/강화(custom_data)·이름 등 일반가보다 값어치 있는 데이터가 붙었는지.
+  // 일반 상품(componentsStr 없음)은 이런 스택을 팔지 않는다 — 일반가로 팔려
+  // 인챈트/각인이 공짜로 사라지는 일 방지. 커스텀 상품은 정확히 일치할 때만 판다.
+  function hasValuableComponents(stack) {
+    var c = ''
+    try { c = String(readComponents(stack)) } catch (e) { c = '' }
+    if (!c) return false
+    if (c.indexOf('custom_data') >= 0) return true
+    if (c.indexOf('custom_name') >= 0) return true
+    if (c.indexOf('minecraft:lore') >= 0 || c.indexOf('lore=[') >= 0) return true
+    if (c.indexOf('trim=') >= 0 || c.indexOf('trim={') >= 0) return true
+    if (c.indexOf('dyed_color') >= 0) return true
+    if (c.indexOf('banner_patterns') >= 0) return true
+    if (c.indexOf('charged_projectiles') >= 0) return true
+    if (c.indexOf('written_book_content') >= 0 || c.indexOf('writable_book_content') >= 0) return true
+    if (c.indexOf('map_id') >= 0) return true
+    if (c.indexOf('lodestone_tracker') >= 0) return true
+    // 빈 인챈트 컴포넌트({} / [])는 값어치가 없다
+    var ench = c.indexOf('enchantments=')
+    if (ench >= 0) {
+      var rest = c.substring(ench + 'enchantments='.length)
+      if (rest.indexOf('{}') !== 0 && rest.indexOf('[]') !== 0) return true
+    }
+    var stored = c.indexOf('stored_enchantments=')
+    if (stored >= 0) {
+      var srest = c.substring(stored + 'stored_enchantments='.length)
+      if (srest.indexOf('{}') !== 0 && srest.indexOf('[]') !== 0) return true
+    }
+    return false
+  }
+
+  // 내구도 비율 (1 = 새것). 손상 장비 매입가 비례 계산용.
+  function stackDamageFactor(stack) {
+    try {
+      var max = Number(stack.getMaxDamage())
+      if (!(max > 0)) return 1
+      var dmg = Number(stack.getDamageValue())
+      if (!(dmg > 0)) return 1
+      if (dmg >= max) return 0
+      return (max - dmg) / max
+    } catch (e) {
+      return 1
+    }
+  }
+
+  // 이 스택을 이 상품으로 팔 수 있는지 + 가격 비율.
+  // 반환 { ok, factor, reason } reason: '' | 'contents' | 'valuable' | 'mismatch'
+  function stackSellInfo(stack, entry) {
+    if (!stack || stack.isEmpty()) return { ok: false, factor: 0, reason: 'mismatch' }
+    if (String(stack.id) !== String(entry.itemId)) return { ok: false, factor: 0, reason: 'mismatch' }
+    if (stackHasContents(stack)) return { ok: false, factor: 0, reason: 'contents' }
+    var want = String(entry.componentsStr === undefined || entry.componentsStr === null ? '' : entry.componentsStr)
+    if (want) {
+      // 커스텀 상품은 컴포넌트가 정확히 같은 것만 (가격도 그 값 기준)
+      if (compsKey(readComponents(stack)) !== compsKey(want)) {
+        return { ok: false, factor: 0, reason: 'mismatch' }
+      }
+      return { ok: true, factor: 1, reason: '' }
+    }
+    if (hasValuableComponents(stack)) return { ok: false, factor: 0, reason: 'valuable' }
+    return { ok: true, factor: stackDamageFactor(stack), reason: '' }
+  }
+
+  // 실제로 팔 수 있는 개수 (인챈트/각인/내용물 든 것은 제외, 손상 장비는 포함)
+  function countSellable(player, entry) {
+    var have = 0
     var inv = player.inventory
     for (var i = 0; i < 36; i++) {
       var st = inv.getItem(i)
-      if (st && !st.isEmpty() && sameItemEntry(st, entry) && stackHasContents(st)) {
-        return entryDisplayName(entry, st)
+      if (st && !st.isEmpty() && stackSellInfo(st, entry).ok) have += Number(st.count)
+    }
+    return have
+  }
+
+  // 판매 계획: 어떤 칸에서 몇 개를, 어떤 비율로 팔지 정한다.
+  // 온전한 것부터 팔아 표시가와 가깝게 하고, 손상분은 비율만큼만 받는다.
+  function planSell(player, entry, qty) {
+    var want = Math.floor(Number(qty) || 0)
+    var lines = []
+    var excludedContents = 0
+    var excludedValuable = 0
+    var inv = player.inventory
+    for (var i = 0; i < 36; i++) {
+      var st = inv.getItem(i)
+      if (!st || st.isEmpty() || String(st.id) !== String(entry.itemId)) continue
+      var info = stackSellInfo(st, entry)
+      if (!info.ok) {
+        if (info.reason === 'contents') excludedContents += Number(st.count)
+        else if (info.reason === 'valuable') excludedValuable += Number(st.count)
+        continue
+      }
+      lines.push({ slot: i, stack: st, count: Number(st.count), factor: info.factor, take: 0 })
+    }
+    lines.sort(function (a, b) {
+      if (b.factor !== a.factor) return b.factor - a.factor
+      return a.slot - b.slot
+    })
+    var left = want
+    var total = 0
+    var damagedUnits = 0
+    for (var j = 0; j < lines.length && left > 0; j++) {
+      var take = Math.min(left, lines[j].count)
+      lines[j].take = take
+      total += take
+      left -= take
+      if (lines[j].factor < 1) damagedUnits += take
+    }
+    return {
+      lines: lines, total: total, damagedUnits: damagedUnits,
+      excludedContents: excludedContents, excludedValuable: excludedValuable
+    }
+  }
+
+  // 계획대로 실제로 꺼낸다. 하나라도 어긋나면 원래 개수로 되돌리고 false.
+  function takeSellPlan(plan) {
+    var done = []
+    for (var i = 0; i < plan.lines.length; i++) {
+      var line = plan.lines[i]
+      if (!(line.take > 0)) continue
+      try { line.stack.shrink(line.take) } catch (e) {}
+      var now = -1
+      try { now = Number(line.stack.count) } catch (e2) { now = -1 }
+      if (now !== line.count - line.take) {
+        restoreSellPlan({ lines: done.concat([line]) })
+        return false
+      }
+      done.push(line)
+    }
+    return true
+  }
+
+  // 꺼낸 스택을 원래 개수로 되돌린다 (손상 상태 그대로 — 새 아이템 지급이 아님)
+  function restoreSellPlan(plan) {
+    var ok = true
+    for (var i = 0; i < plan.lines.length; i++) {
+      var line = plan.lines[i]
+      if (!(line.take > 0)) continue
+      try {
+        var now = Number(line.stack.count)
+        if (now < line.count) line.stack.grow(line.count - now)
+      } catch (e) {}
+      var after = -1
+      try { after = Number(line.stack.count) } catch (e2) { after = -1 }
+      if (after !== line.count) ok = false
+    }
+    return ok
+  }
+
+  // 구매 롤백용: 방금 지급된 '일반' 아이템만 회수한다.
+  // 원래 있던 인챈트/각인/손상/내용물 든 스택은 건드리지 않는다.
+  function stackMatchesGiven(stack, entry) {
+    if (!stack || stack.isEmpty()) return false
+    if (String(stack.id) !== String(entry.itemId)) return false
+    var want = String(entry.componentsStr === undefined || entry.componentsStr === null ? '' : entry.componentsStr)
+    if (want) return compsKey(readComponents(stack)) === compsKey(want)
+    if (stackHasContents(stack)) return false
+    if (hasValuableComponents(stack)) return false
+    if (stackDamageFactor(stack) < 1) return false
+    return true
+  }
+
+  function takeGivenItems(player, entry, amount) {
+    var left = Math.floor(Number(amount) || 0)
+    var want = left
+    var inv = player.inventory
+    for (var i = 0; i < 36 && left > 0; i++) {
+      var st = inv.getItem(i)
+      if (st && !st.isEmpty() && stackMatchesGiven(st, entry)) {
+        var take = Math.min(left, Number(st.count))
+        st.shrink(take)
+        left -= take
       }
     }
-    return ''
+    return want - left
   }
 
   function takeItems(player, entry, amount) {
@@ -2958,7 +3612,9 @@
       var st = inv.getItem(i)
       if (!st || st.isEmpty()) {
         cap += ms
-      } else if (sameItemEntry(st, entry)) {
+      } else if (stackMatchesGiven(st, entry)) {
+        // 지급될 일반 아이템과 실제로 합쳐지는 칸만 여유로 센다
+        // (인챈트/손상 스택 칸은 합쳐지지 않는다)
         var c = Number(st.count)
         if (c < ms) cap += (ms - c)
       }
@@ -3018,8 +3674,9 @@
 
   function normalizeStock(raw) {
     var n = Math.floor(Number(raw) || 0)
-    if (isNaN(n)) return -1
+    if (!isFinite(n) || isNaN(n)) return -1
     if (n < 0) return -1
+    if (n > 1000000) return 1000000
     return n
   }
 
@@ -3138,6 +3795,8 @@
   //   아이템 존재 검사는 itemIdExists (Item.getTypeList 캐시) — Item.of 를 부르지 않아 안전하다.
   function purgeInvalidShop(server, list) {
     if (!list || !list.length) return 0
+    // ID 목록을 정상으로 못 읽었으면 아무것도 지우지 않는다 (전 품목 삭제 방지)
+    if (!itemIdSet()) return 0
     var keep = []
     var gone = []
     for (var i = 0; i < list.length; i++) {
@@ -3148,6 +3807,12 @@
       gone.push(String(list[i].itemId))
     }
     if (!gone.length) return 0
+    // 전부/절반 넘게 사라지는 상황은 레지스트리 이상으로 보고 지우지 않는다
+    if (keep.length === 0 || gone.length * 2 > list.length) {
+      console.warn('[Shop] 없는 아이템 ID 가 ' + gone.length + '/' + list.length +
+        '종으로 비정상적으로 많아 상점 목록을 지우지 않았습니다. (레지스트리 확인 필요)')
+      return 0
+    }
     saveShop(server, keep)
     console.warn('[Shop] 이 팩에 없는 아이템 ID ' + gone.length + '종을 상점에서 지웠습니다 → ' + gone.join(', '))
     return gone.length
@@ -3155,6 +3820,11 @@
 
   // 대표 진입점 — v12 이관(없는 품목 보충)이 필요하면 한 번 하고 목록을 다시 읽는다
   function loadShop(server) {
+    // 메모리 캐시: 매 요청마다 577종 NBT 를 다시 파싱하지 않는다.
+    // saveShop 이 캐시를 갱신하고, 예외 시 safe() 가 캐시를 무효화한다.
+    if (SHOP_CACHE.ready && SHOP_CACHE.server === server && SHOP_CACHE.list) {
+      return SHOP_CACHE.list
+    }
     var list = readShop(server)
     // v18 — 저장된 목록에 이 팩에 없는 아이템 ID 가 남아 있으면 지운다
     //   (있으면 카탈로그를 만드는 모든 경로에서 Item.of 가 예외를 던져 상점이 죽는다)
@@ -3166,6 +3836,24 @@
       console.error('[Shop] v12 카탈로그 이관 실패: ' + eMig)
     }
     if (migrated) list = readShop(server)
+    // 가격 규칙 강제(판매전용 구매가·역전 가격) — 어긋난 저장값이 있으면 고쳐 저장한다
+    try {
+      var priceFixes = sanitizeShopPrices(list, false)
+      if (priceFixes.length > 0) {
+        saveShop(server, list)
+        console.warn('[Shop] 가격 규칙 보정 ' + priceFixes.length + '건 → ' + priceFixes.join(' | '))
+      }
+    } catch (eSan) {
+      console.error('[Shop] 가격 규칙 보정 실패: ' + eSan)
+    }
+    // 카탈로그 이관이 보류된 상태면 캐시로 고정하지 않는다 (다음 로드에서 재시도)
+    var catalogVerNow = 0
+    try {
+      if (server.persistentData.contains(CATALOG_KEY)) catalogVerNow = Number(server.persistentData.getInt(CATALOG_KEY))
+    } catch (eVerNow) { catalogVerNow = 0 }
+    SHOP_CACHE.ready = catalogVerNow >= CATALOG_VERSION
+    SHOP_CACHE.server = server
+    SHOP_CACHE.list = list
     return list
   }
 
@@ -3194,6 +3882,14 @@
     // v9: 상점 목록을 한 번이라도 저장했으면 초기화가 끝난 것으로 본다
     //     (백업 복원 직후 loadShop 이 기본 상품으로 되돌려 버리는 일을 막는다)
     server.persistentData.putBoolean('shop_items_init', true)
+    // 캐시 갱신 (다른 서버 객체면 캐시를 버린다)
+    if (SHOP_CACHE.server === server) {
+      SHOP_CACHE.list = list
+    } else {
+      SHOP_CACHE.ready = false
+      SHOP_CACHE.server = server
+      SHOP_CACHE.list = list
+    }
   }
 
   // 줄: id|itemId|count|buyPrice|sellPrice|category|rarity|stock|components|dynamic|priceRate|badge
@@ -3220,22 +3916,47 @@
   }
 
   // 인벤토리 보유 수량을 "상품ID=개수" 줄로 만들어 클라이언트에 보낸다.
+  // 감사 수정: 예전에는 상품 577종 x 인벤토리 36칸을 매번 스캔했다.
+  // 이제 인벤토리를 한 번만 스캔해 아이템별 개수를 만들고 상품마다 조회만 한다.
+  // 개수는 '팔 수 있는 것' 기준이다(인챈트/각인/내용물 든 것은 제외).
   function encodeInvCounts(player, shop) {
+    var byItem = {}
+    var inv = player.inventory
+    for (var i = 0; i < 36; i++) {
+      var st = inv.getItem(i)
+      if (!st || st.isEmpty()) continue
+      var id = String(st.id)
+      var rec = byItem[id]
+      if (!rec) {
+        rec = { plain: 0, byComps: {} }
+        byItem[id] = rec
+      }
+      if (stackHasContents(st)) continue
+      var cnt = Number(st.count)
+      var key = compsKey(readComponents(st))
+      rec.byComps[key] = (rec.byComps[key] || 0) + cnt
+      if (!hasValuableComponents(st)) rec.plain += cnt
+    }
     var lines = []
-    for (var i = 0; i < shop.length; i++) {
-      var entry = shop[i]
-      var c = countItem(player, entry)
+    for (var j = 0; j < shop.length; j++) {
+      var entry = shop[j]
+      var r = byItem[String(entry.itemId)]
+      if (!r) continue
+      var c = 0
+      if (entry.componentsStr) c = r.byComps[compsKey(entry.componentsStr)] || 0
+      else c = r.plain
       if (c > 0) lines.push(String(entry.id) + '=' + c)
     }
     // 예전 클라이언트 호환: 컴포넌트 없는 상품은 아이템 ID 키도 함께 보낸다
     var done = {}
-    for (var j = 0; j < shop.length; j++) {
-      var en = shop[j]
+    for (var k = 0; k < shop.length; k++) {
+      var en = shop[k]
       if (en.componentsStr) continue
-      var key = String(en.itemId)
-      if (done[key]) continue
-      done[key] = true
-      lines.push(escapeField(key) + '=' + countItem(player, en))
+      var itemKey = String(en.itemId)
+      if (done[itemKey]) continue
+      done[itemKey] = true
+      var rr = byItem[itemKey]
+      lines.push(escapeField(itemKey) + '=' + (rr ? rr.plain : 0))
     }
     return lines.join('\n')
   }
@@ -3256,7 +3977,7 @@
     var bal = balanceOf(acct)
     var statusMsg = String(msg || '')
     if (!statusMsg && !acct) {
-      statusMsg = 'Numismatics 은행 계좌를 확인하지 못했습니다. (/상점 진단 으로 원인 확인)'
+      statusMsg = 'Numismatics 은행 계좌를 확인하지 못했습니다. (관리자에게 알려 주세요)'
     }
     // v12: 생활 숙련 배율이 100%가 아니면 창을 열었을 때 한 줄로 알려 준다
     // 표시가 = 실입금액이 되도록 배율을 패킷에 실어 보낸다 (새로고침도 이 경로를 탄다)
@@ -3604,8 +4325,8 @@
       id: String(raw.id === undefined || raw.id === null ? fallbackId : raw.id),
       itemId: itemId,
       count: count,
-      buyPrice: Math.max(0, Math.floor(Number(raw.buyPrice) || 0)),
-      sellPrice: Math.max(0, Math.floor(Number(raw.sellPrice) || 0)),
+      buyPrice: clampPrice(raw.buyPrice),
+      sellPrice: clampPrice(raw.sellPrice),
       category: (cat && cat !== 'auto' && cat !== 'all') ? normalizeCategory(cat, itemId) : SHARED.classifyItemId(itemId),
       rarity: String(raw.rarity || '').trim() || rarityOfStack(st),
       stock: normalizeStock(Number(raw.stock === undefined || raw.stock === null ? -1 : raw.stock)),
@@ -3657,6 +4378,13 @@
       var mfWantB = mfRowB ? Math.max(0, Math.floor(Number(mfRowB[2]) || 0)) : Math.floor(Number(one.sellPrice) || 0)
       one.buyPrice = 0
       if (Math.floor(Number(one.sellPrice) || 0) === 0 && mfWantB > 0) one.sellPrice = mfWantB
+    }
+    // 감사 수정: 엔더 진주·식재료도 옛 백업에서 구매가가 되살아나지 않게 한다
+    if (SELL_ONLY_PEARL[itemId] || SELL_ONLY_PREV[itemId]) {
+      var soRowC = catalogRowOf(itemId)
+      var soWantC = soRowC ? Math.max(0, Math.floor(Number(soRowC[2]) || 0)) : Math.floor(Number(one.sellPrice) || 0)
+      one.buyPrice = 0
+      if (Math.floor(Number(one.sellPrice) || 0) === 0 && soWantC > 0) one.sellPrice = soWantC
     }
     return one
   }
@@ -3835,6 +4563,14 @@
     lines.push('내 계좌: ' + (info.account ? '찾음' : '없음'))
     if (info.account) lines.push('잔액: ' + SHARED.formatMoney(balanceOf(info.account)) + '원')
     if (NJ.error) lines.push('로드 오류: ' + NJ.error)
+    lines.push('아이템 ID 목록: ' + (itemIdSet() ? (ITEM_ID_SET_SIZE + '종') : '확인 불가'))
+    var server = njServerOf(player)
+    if (server) {
+      var journal = journalLines(server)
+      lines.push('거래 저널 미완료: ' + journal.length + '건')
+      var from = Math.max(0, journal.length - 5)
+      for (var ji = from; ji < journal.length; ji++) lines.push('  ' + journal[ji])
+    }
     return lines
   }
 
@@ -3846,6 +4582,10 @@
           var p = ctx.source.player
           if (!p) return 0
           if (blockIfMaintenance(ctx.source.server, p)) return 1
+          if (rateLimited(p, 'open', 1000)) {
+            njTell(p, '[상점] 잠시 후 다시 열어 주세요.')
+            return 1
+          }
           sendShopState(ctx.source.server, p, '')
           return 1
         })
@@ -3882,6 +4622,11 @@
           .executes(ctx => {
             var p = ctx.source.player
             if (!p) return 0
+            // 진단은 계좌 캐시를 비우고 잔액/저널을 보여 주므로 OP 전용
+            if (!isOp(p)) {
+              njTell(p, '관리자(OP) 전용 명령입니다.')
+              return 0
+            }
             var lines = njDiagnose(p)
             for (var i = 0; i < lines.length; i++) njTell(p, lines[i])
             try { console.info('[Shop] 진단: ' + lines.join(' | ')) } catch (e) {}
@@ -3915,6 +4660,7 @@
   })
 
   NetworkEvents.dataReceived('shop:refresh', event => safe('refresh', () => {
+    if (rateLimited(event.player, 'refresh', 1000)) return
     if (blockIfMaintenance(event.server, event.player)) return
     // v15: 같은 틱에 새로고침이 여러 번 오면 한 번만 (화면 전체를 다시 보내는 비싼 요청)
     if (dupRequest(event.server, event.player, 'refresh', '')) return
@@ -3925,6 +4671,7 @@
   NetworkEvents.dataReceived('shop:buy', event => safe('buy', () => {
     var p = event.player
     var server = event.server
+    if (rateLimited(p, 'trade', 250)) return
     if (blockIfMaintenance(server, p)) return
     var shopId = nbtStr(event.data, 'id')
     var qty = parseQty(nbtNum(event.data, 'qty', 0))
@@ -3936,7 +4683,8 @@
 
     var shop = loadShop(server)
     var entry = findEntry(shop, shopId)
-    if (!entry || entry.buyPrice <= 0) {
+    // 판매전용 규칙은 저장된 구매가와 무관하게 거래 시점에 강제한다
+    if (!entry || entry.buyPrice <= 0 || isSellOnlyEntry(entry)) {
       sendShopState(server, p, '구매할 수 없는 상품입니다.')
       return
     }
@@ -3965,7 +4713,7 @@
     }
 
     if (!getBankAccount(p)) {
-      sendShopState(server, p, 'Numismatics 은행 계좌를 찾지 못했습니다. (/상점 진단 으로 원인 확인)')
+      sendShopState(server, p, 'Numismatics 은행 계좌를 찾지 못했습니다. (관리자에게 알려 주세요)')
       return
     }
     var bal = getBalance(p)
@@ -3981,7 +4729,9 @@
       return
     }
 
+    var txId = journalAdd(server, p, 'buy', totalPrice, entry.itemId + ' x' + totalItems)
     if (!deductMoney(p, totalPrice)) {
+      journalRemove(server, txId)
       sendShopState(server, p, 'Numismatics 은행 결제에 실패했습니다.')
       return
     }
@@ -3989,12 +4739,20 @@
     var added = giveItems(p, entry, totalItems)
 
     if (added < totalItems) {
-      // 실제로 받은 만큼만 돌려놓고 전액 환불 (반만 들어간 아이템도 남기지 않는다)
-      if (added > 0) takeItemsVerified(p, entry, added)
-      depositMoney(p, totalPrice)
-      sendShopState(server, p, '인벤토리 공간이 부족하여 구매를 취소했습니다.')
+      // 실제로 받은 만큼만, 지급된 일반 아이템만 회수하고 전액 환불한다
+      // (원래 있던 인챈트/손상 장비는 회수하지 않는다)
+      var takenBack = added > 0 ? takeGivenItems(p, entry, added) : 0
+      var refund = depositExact(p, totalPrice)
+      if (refund.ok && takenBack >= added) {
+        journalRemove(server, txId)
+        sendShopState(server, p, '인벤토리 공간이 부족하여 구매를 취소했습니다.')
+      } else {
+        // 환불/회수 실패 — 저널을 남겨 운영자가 확인할 수 있게 한다
+        sendShopState(server, p, '구매 취소 중 환불에 문제가 생겼습니다. 관리자에게 알려 주세요. (기록 ' + txId + ')')
+      }
       return
     }
+    journalRemove(server, txId)
 
     var changed = false
     if (entry.stock >= 0) {
@@ -4072,43 +4830,68 @@
   function runSell(p, server, shop, entry, qty, action) {
     var unit = Math.max(1, Math.floor(Number(entry.count) || 1))
     var totalItems = unit * qty
-    var have = countItem(p, entry)
-    if (have < totalItems) {
-      var hint = entry.componentsStr ? ' (인챈트·커스텀 데이터가 똑같은 것만 팔 수 있습니다)' : ''
-      sendShopState(server, p, '아이템이 부족합니다. (필요: ' + totalItems + '개 / 보유: ' + have + '개)' + hint)
+    // 감사 수정: 팔 수 있는 스택만 계획한다 — 인챈트/각인/커스텀 데이터와
+    // 내용물 든 가방은 제외하고, 손상 장비는 내구도 비율로 계산한다.
+    var plan = planSell(p, entry, totalItems)
+    if (plan.total < totalItems) {
+      var hint = ''
+      if (entry.componentsStr) hint = ' (인챈트·커스텀 데이터가 똑같은 것만 팔 수 있습니다)'
+      else if (plan.excludedContents > 0) hint = ' (내용물이 든 가방·상자는 팔 수 없습니다. 안을 먼저 비워 주세요)'
+      else if (plan.excludedValuable > 0) hint = ' (인챈트·각인 등 데이터가 붙은 장비는 일반가로 팔 수 없습니다)'
+      sendShopState(server, p, '아이템이 부족합니다. (필요: ' + totalItems + '개 / 팔 수 있는 보유: ' + plan.total + '개)' + hint)
       return
     }
     if (!getBankAccount(p)) {
-      sendShopState(server, p, 'Numismatics 은행 계좌를 찾지 못했습니다. (/상점 진단 으로 원인 확인)')
-      return
-    }
-    // v15: 내용물이 든 상자·가방은 팔지 않는다 (안에 든 것까지 사라지는 사고 방지)
-    var filled = contentsStackName(p, entry)
-    if (filled) {
-      sendShopState(server, p, '내용물이 든 ' + filled + ' 은(는) 팔 수 없습니다. 안을 먼저 비워 주세요.')
+      sendShopState(server, p, 'Numismatics 은행 계좌를 찾지 못했습니다. (관리자에게 알려 주세요)')
       return
     }
     var unitPrice = appliedPrice(entry.sellPrice, entry.priceRate)
     // v12: 생활 숙련 판매 보너스 — 화면 가격에 배율을 곱해 실제 입금액을 정한다
     var lifePct = lifeSellPct(p)
     var rateBefore = clampRate(entry.priceRate)
-    // v19: 동적 상품은 팔수록 시세가 내려가는 단계 합산에 숙련 배율을 곱한다
-    var income = Math.floor(steppedTotal(entry, entry.sellPrice, qty, -1) * lifePct / 100)
+    // v19 단계 합산에 개당 내구도 비율을 곱한다 (온전하면 예전 총액과 동일)
+    var weighted = 0
+    var unitIndex = 0
+    for (var li = 0; li < plan.lines.length; li++) {
+      var line = plan.lines[li]
+      for (var u = 0; u < line.take; u++) {
+        var stepPrice = entry.dynamic === 1
+          ? appliedPrice(entry.sellPrice, rateBefore - RATE_STEP * unitIndex)
+          : unitPrice
+        weighted += stepPrice * line.factor
+        unitIndex++
+      }
+    }
+    var income = Math.floor(weighted * lifePct / 100)
     if (income < 1 && unitPrice > 0) income = 1
-    // v15: 인벤토리에서 실제로 빠진 개수만 인정한다 (클라이언트가 보낸 개수를 믿지 않는다)
-    var took = takeItemsVerified(p, entry, totalItems)
-    if (took < totalItems) {
-      // 팔지 못한 만큼은 되돌려 놓는다
-      if (took > 0 && took < totalItems) giveItems(p, entry, took)
+
+    var txId = journalAdd(server, p, 'sell', income, entry.itemId + ' x' + totalItems)
+    if (!takeSellPlan(plan)) {
+      journalRemove(server, txId)
       sendShopState(server, p, '아이템을 꺼내지 못했습니다.')
       return
     }
-    if (!depositMoney(p, income)) {
-      // 입금 실패 → 아이템을 돌려준다
-      giveItems(p, entry, totalItems)
-      sendShopState(server, p, 'Numismatics 은행 입금에 실패했습니다.')
+    var dep = depositExact(p, income)
+    if (!dep.ok) {
+      if (dep.delta > 0) {
+        // 일부만 입금되고 회수도 안 됐다 — 아이템을 돌려주면 돈+아이템 복사가
+        // 되므로 돌려주지 않고, 모자란 금액을 저널에 남긴다.
+        pushLog(server, p, action || '판매', entry.itemId,
+          entryDisplayName(entry, makeStack(entry.itemId, 1, entry.componentsStr)), totalItems, dep.delta)
+        sendShopState(server, p, '입금이 일부만 처리됐습니다. (' + SHARED.formatMoney(dep.delta) +
+          '원 입금, 나머지는 기록 ' + txId + ' 로 남겼으니 관리자에게 알려 주세요)')
+        return
+      }
+      // 입금 실패 → 꺼낸 스택을 손상 상태 그대로 되돌린다
+      if (restoreSellPlan(plan)) {
+        journalRemove(server, txId)
+        sendShopState(server, p, 'Numismatics 은행 입금에 실패했습니다.')
+      } else {
+        sendShopState(server, p, '입금 실패 후 아이템 반환에 문제가 생겼습니다. 관리자에게 알려 주세요. (기록 ' + txId + ')')
+      }
       return
     }
+    journalRemove(server, txId)
     // 5번: 변동 상품은 팔수록 시세가 내리고, 그 거래량은 1시간 정산에 반영된다
     if (entry.dynamic === 1) {
       entry.priceRate = clampRate(rateBefore - RATE_STEP * qty)
@@ -4122,13 +4905,15 @@
       rateNote = ' [시세 ' + (d >= 0 ? '+' : '') + d + '% → ' + entry.priceRate + '%]'
     }
     var lifeNote = lifePct === 100 ? '' : (' [생활 숙련 ' + lifePct + '%]')
-    sendShopState(server, p, '판매 완료! ' + qty + '개 (+' + SHARED.formatMoney(income) + '원)' + lifeNote + rateNote)
+    var dmgNote = plan.damagedUnits > 0 ? ' (손상 장비 ' + plan.damagedUnits + '개는 내구도 비례)' : ''
+    sendShopState(server, p, '판매 완료! ' + qty + '개 (+' + SHARED.formatMoney(income) + '원)' + lifeNote + rateNote + dmgNote)
   }
 
   // ── 판매: id + qty(개수) ───────────────────────────────
   NetworkEvents.dataReceived('shop:sell', event => safe('sell', () => {
     var p = event.player
     var server = event.server
+    if (rateLimited(p, 'trade', 250)) return
     if (blockIfMaintenance(server, p)) return
     var shopId = nbtStr(event.data, 'id')
     var qty = parseQty(nbtNum(event.data, 'qty', 0))
@@ -4150,6 +4935,7 @@
   NetworkEvents.dataReceived('shop:sell_all', event => safe('sell_all', () => {
     var p = event.player
     var server = event.server
+    if (rateLimited(p, 'trade', 250)) return
     if (blockIfMaintenance(server, p)) return
     var shopId = nbtStr(event.data, 'id')
     if (dupRequest(server, p, 'sell_all', shopId)) return
@@ -4161,11 +4947,13 @@
       return
     }
     var unit = Math.max(1, Math.floor(Number(entry.count) || 1))
-    var have = countItem(p, entry)
+    // 전부 팔기도 팔 수 있는 것만 센다 (인챈트/각인/내용물 든 것은 남긴다)
+    var have = countSellable(p, entry)
     var bundles = Math.floor(have / unit)
     if (bundles < 1) {
-      var hint = entry.componentsStr ? ' (인챈트·커스텀 데이터가 똑같은 것만 팔 수 있습니다)' : ''
-      sendShopState(server, p, '팔 수 있는 아이템이 부족합니다. (보유: ' + have + '개)' + hint)
+      var hint = entry.componentsStr ? ' (인챈트·커스텀 데이터가 똑같은 것만 팔 수 있습니다)'
+        : ' (인챈트·각인·내용물이 든 아이템은 일반가로 팔 수 없습니다)'
+      sendShopState(server, p, '팔 수 있는 아이템이 부족합니다. (팔 수 있는 보유: ' + have + '개)' + hint)
       return
     }
     runSell(p, server, shop, entry, Math.min(bundles, MAX_QTY), '전부판매')
@@ -4205,6 +4993,7 @@
   NetworkEvents.dataReceived('shop:buy_cart', event => safe('buy_cart', () => {
     var p = event.player
     var server = event.server
+    if (rateLimited(p, 'trade', 250)) return
     if (blockIfMaintenance(server, p)) return
     var cartText = nbtStr(event.data, 'itemsText')
     var lines = parseCartText(cartText)
@@ -4228,7 +5017,7 @@
     for (var i = 0; i < lines.length; i++) {
       var line = lines[i]
       var entry = findEntry(shop, line.id)
-      if (!entry || entry.buyPrice <= 0) {
+      if (!entry || entry.buyPrice <= 0 || isSellOnlyEntry(entry)) {
         sendShopState(server, p, '구매할 수 없는 상품이 장바구니에 있습니다. (' + line.id + ')')
         return
       }
@@ -4277,7 +5066,7 @@
 
     // 3단계: 잔액
     if (!getBankAccount(p)) {
-      sendShopState(server, p, 'Numismatics 은행 계좌를 찾지 못했습니다. (/상점 진단 으로 원인 확인)')
+      sendShopState(server, p, 'Numismatics 은행 계좌를 찾지 못했습니다. (관리자에게 알려 주세요)')
       return
     }
     var bal = getBalance(p)
@@ -4287,42 +5076,51 @@
     }
 
     // 4단계: 결제 → 지급 (지급이 실패하면 전부 되돌린다)
+    var txId = journalAdd(server, p, 'buy_cart', total, plan.length + '종 ' + totalItemsAll + '개')
     if (!deductMoney(p, total)) {
+      journalRemove(server, txId)
       sendShopState(server, p, 'Numismatics 은행 결제에 실패했습니다.')
       return
     }
 
-    // 지급 전 보유 수량을 적어 두고, 실제로 늘어난 만큼만 되돌린다 (부분 지급에도 안전)
-    var beforeCounts = []
-    for (var b0 = 0; b0 < plan.length; b0++) beforeCounts.push(countItem(p, plan[b0].entry))
-
+    // 감사 수정: Inventory.add 반환값만 믿지 않고 줄마다 실제로 늘어난
+    // 개수를 센다(giveItems). 하나라도 모자라면 부분 지급으로 보고 전부
+    // 되돌린다 — 예전에는 반만 들어가도 전액 결제될 수 있었다.
+    var givenByKey = {}
+    var givenEntryByKey = {}
     var allGiven = true
     for (var g = 0; g < plan.length; g++) {
       var pl = plan[g]
-      var left = pl.items
-      while (left > 0) {
-        var chunk = Math.min(left, pl.ms)
-        var stack = makeStack(pl.entry.itemId, chunk, pl.entry.componentsStr)
-        if (!stack || stack.isEmpty()) { allGiven = false; break }
-        if (!p.inventory.add(stack)) { allGiven = false; break }
-        left -= chunk
+      var got = giveItems(p, pl.entry, pl.items)
+      var key = String(pl.entry.itemId) + '\u0001' + compsKey(pl.entry.componentsStr)
+      givenByKey[key] = (givenByKey[key] || 0) + got
+      givenEntryByKey[key] = pl.entry
+      if (got < pl.items) {
+        allGiven = false
+        break
       }
-      if (!allGiven) break
-    }
-
-    var given = []
-    for (var b1 = 0; b1 < plan.length; b1++) {
-      given.push(Math.max(0, countItem(p, plan[b1].entry) - beforeCounts[b1]))
     }
 
     if (!allGiven) {
-      for (var r = 0; r < given.length; r++) {
-        if (given[r] > 0) takeItems(p, plan[r].entry, given[r])
+      // 같은 아이템이 여러 줄이어도 합친 만큼만, 지급된 일반 아이템만 회수한다
+      // (원래 있던 인챈트/손상 장비는 회수하지 않는다)
+      var rollbackOk = true
+      for (var rk in givenByKey) {
+        if (givenByKey[rk] > 0) {
+          var tookBack = takeGivenItems(p, givenEntryByKey[rk], givenByKey[rk])
+          if (tookBack < givenByKey[rk]) rollbackOk = false
+        }
       }
-      depositMoney(p, total)
-      sendShopState(server, p, '인벤토리 공간이 부족하여 장바구니 결제를 취소했습니다.')
+      var refund = depositExact(p, total)
+      if (refund.ok && rollbackOk) {
+        journalRemove(server, txId)
+        sendShopState(server, p, '인벤토리 공간이 부족하여 장바구니 결제를 취소했습니다.')
+      } else {
+        sendShopState(server, p, '장바구니 취소 중 환불에 문제가 생겼습니다. 관리자에게 알려 주세요. (기록 ' + txId + ')')
+      }
       return
     }
+    journalRemove(server, txId)
 
     // 5단계: 재고·시세·기록 반영
     for (var c = 0; c < plan.length; c++) {
@@ -4359,6 +5157,7 @@
   NetworkEvents.dataReceived('shop:save_cart', event => safe('save_cart', () => {
     var p = event.player
     if (!p) return
+    if (rateLimited(p, 'save_cart', 50)) return
     if (blockIfMaintenance(event.server, p)) return
     var raw = nbtStr(event.data, 'itemsText')
     if (raw.length > CART_TEXT_MAX) raw = raw.substring(0, CART_TEXT_MAX)
@@ -4371,6 +5170,7 @@
   NetworkEvents.dataReceived('shop:toggle_fav', event => safe('toggle_fav', () => {
     var p = event.player
     var server = event.server
+    if (rateLimited(p, 'fav', 500)) return
     var shopId = nbtStr(event.data, 'id')
     // v15: 더블 클릭으로 같은 틱에 두 번 오면 켰다 꺼지는 일이 없게 한 번만 처리
     if (dupRequest(server, p, 'toggle_fav', shopId)) return
@@ -4399,10 +5199,30 @@
     sendShopState(server, p, removed ? '즐겨찾기에서 뺐습니다.' : '즐겨찾기에 추가했습니다.')
   }))
 
+  // 관리자 변경으로 새로 생기는 가격 위반만 골라낸다 (기존 위반 때문에
+  // unrelated 한 수정까지 막히지 않게). 위반이 새로 생기면 변경을 거부한다.
+  function newAuditViolations(beforeList, afterList) {
+    var before = auditShopPrices(beforeList)
+    var seen = {}
+    for (var i = 0; i < before.length; i++) seen[before[i]] = true
+    var after = auditShopPrices(afterList)
+    var out = []
+    for (var j = 0; j < after.length; j++) {
+      if (!seen[after[j]]) out.push(after[j])
+    }
+    return out
+  }
+
+  function priceRejectMsg(buyPrice, sellPrice) {
+    return '매입가는 구매가보다 충분히 낮아야 합니다. (숙련 105% 기준 매입 x 1.05 < 구매, ' +
+      '구매 ' + buyPrice + '원이면 매입 최대 ' + maxSellPriceFor(buyPrice) + '원)'
+  }
+
   // ── 거래 기록 비우기: OP 전용 ─────────────────────────────
   NetworkEvents.dataReceived('shop:admin_clear_logs', event => safe('admin_clear_logs', () => {
     var p = event.player
     var server = event.server
+    if (rateLimited(p, 'admin:admin_clear_logs', 500)) return
     if (!isOp(p)) {
       sendShopState(server, p, '관리자(OP) 전용 기능입니다.')
       return
@@ -4415,16 +5235,17 @@
   NetworkEvents.dataReceived('shop:admin_add', event => safe('admin_add', () => {
     var p = event.player
     var server = event.server
+    if (rateLimited(p, 'admin:admin_add', 500)) return
     if (!isOp(p)) {
       sendShopState(server, p, '관리자(OP) 전용 기능입니다.')
       return
     }
     var itemId = nbtStr(event.data, 'itemId').trim()
     var count = UNIT_COUNT
-    var buyPrice = Math.max(0, Math.floor(nbtNum(event.data, 'buyPrice', 0)))
-    var sellPrice = Math.max(0, Math.floor(nbtNum(event.data, 'sellPrice', 0)))
-    if (buyPrice > 0 && sellPrice >= buyPrice) {
-      sendShopState(server, p, '매입가는 판매가보다 낮아야 합니다. (같거나 크면 사서 되팔아 돈이 늘어납니다)')
+    var buyPrice = clampPrice(nbtNum(event.data, 'buyPrice', 0))
+    var sellPrice = clampPrice(nbtNum(event.data, 'sellPrice', 0))
+    if (!pricePairOk(buyPrice, sellPrice)) {
+      sendShopState(server, p, priceRejectMsg(buyPrice, sellPrice))
       return
     }
     var chosenCat = nbtStr(event.data, 'category')
@@ -4438,6 +5259,10 @@
       return
     }
     if (itemId.indexOf(':') < 0) itemId = 'minecraft:' + itemId
+    if (!itemIdSet()) {
+      sendShopState(server, p, '아이템 ID 목록을 확인할 수 없어 지금은 등록할 수 없습니다. 잠시 후 다시 시도해 주세요.')
+      return
+    }
     var stack = null
     try { stack = makeStack(itemId, count, compsRaw) } catch (e) {}
     if (!stack || stack.isEmpty()) {
@@ -4446,6 +5271,10 @@
     }
     var stored = readComponents(stack)
     var finalCat = (chosenCat && chosenCat !== 'auto' && chosenCat !== 'all') ? chosenCat : SHARED.classifyItemId(itemId)
+    if (buyPrice > 0 && isSellOnlyItem(itemId, finalCat)) {
+      sendShopState(server, p, '판매전용 상품은 구매가를 정할 수 없습니다. (구매가 0으로 등록해 주세요)')
+      return
+    }
     var shop = loadShop(server)
     var newEntry = {
       id: nextId(server, shop),
@@ -4463,10 +5292,14 @@
       periodBuy: 0,
       periodSell: 0
     }
+    // 분해/가공/동적 펌프 차익이 새로 생기는 등록은 거부한다
+    var violationsAdd = newAuditViolations(shop, shop.concat([newEntry]))
+    if (violationsAdd.length > 0) {
+      sendShopState(server, p, '가격 차익이 생겨 등록할 수 없습니다. (' + violationsAdd.join(' | ') + ')')
+      return
+    }
     shop.push(newEntry)
     saveShop(server, shop)
-    var auditAdd = auditShopPrices(shop)
-    if (auditAdd.length > 0) njTell(p, '[상점] 가격 점검: ' + auditAdd.join(' | '))
     var extra = ''
     if (newEntry.dynamic === 1) extra = ' [시세변동 ' + newEntry.priceRate + '%]'
     if (newEntry.badge) extra = extra + ' [' + badgeLabel(newEntry.badge) + ']'
@@ -4477,16 +5310,17 @@
   NetworkEvents.dataReceived('shop:admin_edit', event => safe('admin_edit', () => {
     var p = event.player
     var server = event.server
+    if (rateLimited(p, 'admin:admin_edit', 500)) return
     if (!isOp(p)) {
       sendShopState(server, p, '관리자(OP) 전용 기능입니다.')
       return
     }
     var shopId = nbtStr(event.data, 'id')
     var count = UNIT_COUNT
-    var buyPrice = Math.max(0, Math.floor(nbtNum(event.data, 'buyPrice', 0)))
-    var sellPrice = Math.max(0, Math.floor(nbtNum(event.data, 'sellPrice', 0)))
-    if (buyPrice > 0 && sellPrice >= buyPrice) {
-      sendShopState(server, p, '매입가는 판매가보다 낮아야 합니다. (같거나 크면 사서 되팔아 돈이 늘어납니다)')
+    var buyPrice = clampPrice(nbtNum(event.data, 'buyPrice', 0))
+    var sellPrice = clampPrice(nbtNum(event.data, 'sellPrice', 0))
+    if (!pricePairOk(buyPrice, sellPrice)) {
+      sendShopState(server, p, priceRejectMsg(buyPrice, sellPrice))
       return
     }
     var chosenCat = nbtStr(event.data, 'category')
@@ -4499,46 +5333,59 @@
       sendShopState(server, p, '수정할 상품을 찾지 못했습니다.')
       return
     }
-    // 아이템 ID 는 수정 모드에서 바뀌지 않으므로, 컴포넌트도 넘어온 값이 있을 때만 새로 확인해 저장한다
+    var finalCat = (chosenCat && chosenCat !== 'auto' && chosenCat !== 'all')
+      ? chosenCat : SHARED.classifyItemId(entry.itemId)
+    if (buyPrice > 0 && isSellOnlyItem(entry.itemId, finalCat)) {
+      sendShopState(server, p, '판매전용 상품은 구매가를 정할 수 없습니다. (구매가 0으로 수정해 주세요)')
+      return
+    }
+    // 후보 객체로 먼저 검증하고, 통과한 뒤에만 실제 항목을 바꾼다
+    // (캐시된 목록을 검증 전에 오염시키지 않기 위해)
+    var candidate = {}
+    for (var fk in entry) candidate[fk] = entry[fk]
     if (compsRaw) {
       var st = makeStack(entry.itemId, 1, compsRaw)
       if (!st || st.isEmpty()) {
         sendShopState(server, p, '커스텀 데이터를 복원하지 못했습니다. (' + entry.itemId + ')')
         return
       }
-      entry.componentsStr = readComponents(st)
+      candidate.componentsStr = readComponents(st)
     }
-    entry.count = count
-    entry.buyPrice = buyPrice
-    entry.sellPrice = sellPrice
-    entry.stock = stock
-    if (chosenCat && chosenCat !== 'auto' && chosenCat !== 'all') {
-      entry.category = chosenCat
-    } else {
-      entry.category = SHARED.classifyItemId(entry.itemId)
-    }
-    // 5번·9번: 넘어온 경우에만 시세/배지를 바꾼다 (안 넘어오면 지금 값 유지)
+    candidate.count = count
+    candidate.buyPrice = buyPrice
+    candidate.sellPrice = sellPrice
+    candidate.stock = stock
+    candidate.category = finalCat
     if (hasKey(event.data, 'dynamic')) {
       var newDyn = normalizeDynamic(nbtNum(event.data, 'dynamic', 0))
       if (newDyn === 1 && entry.dynamic !== 1) {
-        entry.priceRate = 100
-        // 고정가에서 시세변동으로 바뀔 때 예전 거래량이 남아 있지 않게 한다
-        entry.periodBuy = 0
-        entry.periodSell = 0
+        candidate.priceRate = 100
+        candidate.periodBuy = 0
+        candidate.periodSell = 0
       }
-      entry.dynamic = newDyn
+      candidate.dynamic = newDyn
     }
-    if (hasKey(event.data, 'priceRate')) entry.priceRate = clampRate(nbtNum(event.data, 'priceRate', entry.priceRate))
-    if (hasKey(event.data, 'badge')) entry.badge = normalizeBadge(nbtStr(event.data, 'badge'))
+    if (hasKey(event.data, 'priceRate')) candidate.priceRate = clampRate(nbtNum(event.data, 'priceRate', entry.priceRate))
+    if (hasKey(event.data, 'badge')) candidate.badge = normalizeBadge(nbtStr(event.data, 'badge'))
+
+    var candidateList = []
+    for (var ci = 0; ci < shop.length; ci++) {
+      candidateList.push(shop[ci] === entry ? candidate : shop[ci])
+    }
+    var violationsEdit = newAuditViolations(shop, candidateList)
+    if (violationsEdit.length > 0) {
+      sendShopState(server, p, '가격 차익이 생겨 수정할 수 없습니다. (' + violationsEdit.join(' | ') + ')')
+      return
+    }
+    for (var ak in candidate) entry[ak] = candidate[ak]
     saveShop(server, shop)
-    var auditEdit = auditShopPrices(shop)
-    if (auditEdit.length > 0) njTell(p, '[상점] 가격 점검: ' + auditEdit.join(' | '))
     sendShopState(server, p, '상품을 수정했습니다. (' + entryDisplayName(entry, makeStack(entry.itemId, 1, entry.componentsStr)) + ')')
   }))
 
   NetworkEvents.dataReceived('shop:admin_remove', event => safe('admin_remove', () => {
     var p = event.player
     var server = event.server
+    if (rateLimited(p, 'admin:admin_remove', 500)) return
     if (!isOp(p)) {
       sendShopState(server, p, '관리자(OP) 전용 기능입니다.')
       return
@@ -4566,6 +5413,7 @@
   NetworkEvents.dataReceived('shop:admin_move', event => safe('admin_move', () => {
     var p = event.player
     var server = event.server
+    if (rateLimited(p, 'admin:admin_move', 150)) return
     if (!isOp(p)) {
       sendShopState(server, p, '관리자(OP) 전용 기능입니다.')
       return
@@ -4597,6 +5445,7 @@
   NetworkEvents.dataReceived('shop:admin_backup', event => safe('admin_backup', () => {
     var p = event.player
     var server = event.server
+    if (rateLimited(p, 'admin:admin_backup', 1000)) return
     if (!isOp(p)) {
       sendShopState(server, p, '관리자(OP) 전용 기능입니다.')
       return
@@ -4614,8 +5463,13 @@
   NetworkEvents.dataReceived('shop:admin_restore', event => safe('admin_restore', () => {
     var p = event.player
     var server = event.server
+    if (rateLimited(p, 'admin:admin_restore', 1000)) return
     if (!isOp(p)) {
       sendShopState(server, p, '관리자(OP) 전용 기능입니다.')
+      return
+    }
+    if (!itemIdSet()) {
+      sendShopState(server, p, '아이템 ID 목록을 확인할 수 없어 지금은 복원할 수 없습니다. 잠시 후 다시 시도해 주세요.')
       return
     }
     var text = readTextFile(CONFIG.BACKUP_PATH)
@@ -4673,12 +5527,22 @@
       return
     }
 
+    // 감사 수정: 옛 백업의 역전 가격·판매전용 구매가(엔더 진주)·원목 옛 가격
+    // (기계톱 차익)이 되살아나지 않게 가격 규칙을 강제하고 저장한다.
+    var priceFixes = sanitizeShopPrices(restored, true)
     server.persistentData.putInt('shop_next_id', nextNum)
     saveShop(server, restored)
+    if (priceFixes.length > 0) {
+      console.warn('[Shop] 백업 복원 가격 보정 ' + priceFixes.length + '건 → ' + priceFixes.join(' | '))
+      njTell(p, '[상점] 백업 가격 보정 ' + priceFixes.length + '건 (역전/판매전용/분해 차익)')
+    }
+    var auditRestore = auditShopPrices(restored)
+    if (auditRestore.length > 0) njTell(p, '[상점] 가격 점검: ' + auditRestore.join(' | '))
     var msg = '상품 ' + restored.length + '개를 백업에서 복원했습니다.'
     if (skipped > 0) msg = msg + ' (잘못된 항목 ' + skipped + '개 제외)'
     if (meatSkipped > 0) msg = msg + ' (날고기·날생선 ' + meatSkipped + '개 제외)'
     if (modSkipped > 0) msg = msg + ' (구운 고기·Create 품목 ' + modSkipped + '개 제외)'
+    if (priceFixes.length > 0) msg = msg + ' (가격 보정 ' + priceFixes.length + '건)'
     sendShopState(server, p, msg)
   }))
 })()

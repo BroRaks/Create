@@ -74,6 +74,8 @@
   ClientEvents.tick(function (event) {
     if (done) return
     ticks += 1
+    if (ticks % 20 !== 1) return // 매 틱이 아니라 1초에 한 번만 확인
+    if (ticks > 12000) { done = true; return } // 10분 넘게 못 찾으면 이번 실행에서는 포기
 
     var ok = false
     try {
@@ -91,8 +93,8 @@
       return
     }
 
-    // PlasmoVoice 설정이 아직 올라오기 전이면 다음 틱에 다시 본다 (30초쯤 지나면 한 번만 알린다)
-    if (ticks === 600 && !warned) {
+    // PlasmoVoice 설정이 아직 올라오기 전이면 1초 뒤에 다시 본다 (30초쯤 지나면 한 번만 알린다)
+    if (ticks >= 600 && !warned) {
       warned = true
       console.warn('[VoiceMute] PlasmoVoice 단축키를 아직 찾지 못했습니다. 계속 다시 시도합니다.')
     }

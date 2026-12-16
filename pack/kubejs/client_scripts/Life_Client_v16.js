@@ -789,11 +789,16 @@
   var money = { value: 0, known: false, at: 0 }
   var moneyAskAt = 0
 
+  // 확인된 잔액은 잠깐(15초)만 유지한다 — 서버가 계속 "모름(-1)" 을 보내면
+  // 옛 잔액을 영원히 보여 주지 않고 '확인 중' 으로 돌아간다.
+  var MONEY_STALE_MS = 15000
+
   function setMoney(raw) {
     var n = Number(raw)
     if (isNaN(n) || n < 0) {
-      // 서버가 "모름(-1)" 을 보내도 이미 확인된 금액은 지우지 않는다 — 4초마다 깜빡이던 원인
-      if (money.at === 0) money.known = false
+      // 서버가 "모름(-1)" 을 보내도 방금 확인된 금액은 지우지 않는다 — 4초마다 깜빡이던 원인.
+      // 다만 오래된 값이면 지운다 (옛 잔액 영구 표시 방지).
+      if (money.at === 0 || Date.now() - money.at > MONEY_STALE_MS) money.known = false
       return
     }
     money.value = Math.floor(n)
@@ -803,6 +808,7 @@
 
   function moneyText() {
     if (!money.known) return '확인 중'
+    if (money.at > 0 && Date.now() - money.at > MONEY_STALE_MS * 2) return '확인 중'
     return S.fmt(money.value) + '원'
   }
 
@@ -1997,9 +2003,8 @@
     var clickAreas = []
     var selected = lastSkill
     if (!S.skillById(selected)) selected = 'farming'
-    // 금액은 life:open 에 같이 실려 온다
-    var m = nbtNum(data, 'money', -1)
-    if (m >= 0) setMoney(m)
+    // 금액은 life:open 에 같이 실려 온다 (-1 = 모름, setMoney 가 옛 값 만료를 처리한다)
+    setMoney(nbtNum(data, 'money', -1))
 
     function currentOf(id) {
       var c = skills[id]
@@ -2610,8 +2615,7 @@
 
   // 3) 서버 패킷
   NetworkEvents.dataReceived('life:open', event => safe('life_open', () => {
-    var m = nbtNum(event.data, 'money', -1)
-    if (m >= 0) setMoney(m)
+    setMoney(nbtNum(event.data, 'money', -1))
     promoteAt = 0          // 새 화면 데이터가 왔으니 [승급 심사] 버튼을 다시 누를 수 있게 한다
     promoteSkill = ''
     invSnapCache.at = 0

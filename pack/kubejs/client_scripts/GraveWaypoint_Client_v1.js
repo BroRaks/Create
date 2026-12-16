@@ -20,7 +20,11 @@
 
 ;(() => {
   var CHANNEL = 'gravewaypoint:remove'
-  var NEAR_LIMIT_SQ = 16 * 16
+  var ACK_CHANNEL = 'gravewaypoint:ack'
+  // 사망 좌표와 정확히 일치하는 아이콘이 없을 때만 쓰는 근접 허용 범위.
+  // 예전 16블록 최근접은 근처 다른 사망 아이콘을 지울 수 있어 4블록으로 좁히고,
+  // 후보가 여럿이면(어느 것인지 확정 불가) 지우지 않는다.
+  var NEAR_LIMIT_SQ = 4 * 4
 
   function warn(msg) {
     try { console.warn('[GraveWaypoint] ' + msg) } catch (e) {}
@@ -47,22 +51,25 @@
 
   function pickTarget(candidates, data) {
     var exact = null
-    var nearest = null
-    var nearestSq = NEAR_LIMIT_SQ
+    var near = []
     candidates.forEach(c => {
-      if (c.x === data.deathX && c.y === data.deathY && c.z === data.deathZ) exact = c
+      if (!exact && c.x === data.deathX && c.y === data.deathY && c.z === data.deathZ) exact = c
       var dSq = (c.x - data.graveX) * (c.x - data.graveX)
         + (c.y - data.graveY) * (c.y - data.graveY)
         + (c.z - data.graveZ) * (c.z - data.graveZ)
-      if (dSq < nearestSq) { nearestSq = dSq; nearest = c }
+      if (dSq <= NEAR_LIMIT_SQ) near.push(c)
     })
-    return exact || nearest
+    if (exact) return exact
+    // 근접 후보가 정확히 하나일 때만 지운다 — 여럿이면 남의 아이콘을 지울 수 있다
+    return near.length === 1 ? near[0] : null
   }
 
+  // 반환: true = 처리 완료(지웠거나 그 차원에 아이콘 없음 → ACK 가능)
+  //       false = 아직 못 지움(차원 다름·세션 없음 → ACK 안 함, 서버가 다시 보낸다)
   function removeXaeroDeathpoint(data) {
     var BuiltInHudModules = Java.loadClass('xaero.hud.minimap.BuiltInHudModules')
     var session = BuiltInHudModules.MINIMAP.getCurrentSession()
-    if (!session) return
+    if (!session) return false
     var wm = session.getWorldManager()
     var worlds = []
     try { var aw = wm.getAutoWorld(); if (aw) worlds.push(aw) } catch (e0) {}
@@ -71,12 +78,17 @@
       if (cw && worlds.indexOf(cw) === -1) worlds.push(cw)
     } catch (e1) {}
 
+    var sawDim = false
+    var failed = false
     worlds.forEach(world => {
       try {
         if (data.dim) {
           var dimId = ''
           try { dimId = normalizeDim(String(world.getDimId())) } catch (e2) {}
           if (dimId && dimId !== data.dim) return
+          if (dimId === data.dim) sawDim = true
+        } else {
+          sawDim = true
         }
         var candidates = []
         toList(world.getIterableWaypointSets()).forEach(set => {
@@ -93,8 +105,11 @@
         deleter.begin()
         deleter.add(target.w)
         deleter.deleteCollected(session, world, true)
-      } catch (e4) { warn('Xaero 삭제 실패: ' + e4) }
+      } catch (e4) { failed = true; warn('Xaero 삭제 실패: ' + e4) }
     })
+    // 해당 차원의 월드를 실제로 확인했을 때만 완료로 본다.
+    // 다른 차원에 있으면 sawDim=false → ACK를 보내지 않아 대기열에 남는다.
+    return sawDim && !failed
   }
 
   // 기존 FTB 사망 아이콘 정리 (새로 생기지는 않음)
@@ -179,8 +194,16 @@
         graveX: nbtNum(d, 'graveX'), graveY: nbtNum(d, 'graveY'), graveZ: nbtNum(d, 'graveZ'),
         deathX: nbtNum(d, 'deathX'), deathY: nbtNum(d, 'deathY'), deathZ: nbtNum(d, 'deathZ')
       }
-      try { removeXaeroDeathpoint(data) } catch (e0) { warn('Xaero 처리 실패: ' + e0) }
+      var done = false
+      try { done = removeXaeroDeathpoint(data) } catch (e0) { warn('Xaero 처리 실패: ' + e0) }
       removeFtbDeathpoint(data)
+      if (done) {
+        try {
+          var Mc = Java.loadClass('net.minecraft.client.Minecraft')
+          var mc = Mc.getInstance()
+          if (mc && mc.player) mc.player.sendData(ACK_CHANNEL, data)
+        } catch (e1) {}
+      }
     } catch (e) { warn('처리 실패: ' + e) }
   })
 })()

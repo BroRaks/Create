@@ -78,9 +78,38 @@
       }
     }
 
-    // 3) 서버 로그 한 줄 (나중에 무엇이 막혔는지 바로 보이게)
+
+    // 3) 실제로 지워졌는지 다시 확인한다 (fail-open 방지)
+    //    남아 있으면 레시피 id 로 한 번 더 지우고, 그래도 남으면 오류로 크게 남긴다.
+    function collectRemaining() {
+      var out = []
+      for (var a = 0; a < COIN_IDS.length; a++) {
+        collectHits(event, { output: COIN_IDS[a] }, COIN_IDS[a], out)
+      }
+      collectHits(event, { output: COIN_TAG }, COIN_TAG, out)
+      return out
+    }
+    var remaining = collectRemaining()
+    if (remaining.length > 0) {
+      for (var m = 0; m < remaining.length; m++) {
+        var rid = remaining[m].split(' → ')[0]
+        if (!rid || rid === '(id없음)') continue
+        try { event.remove({ id: rid }) } catch (eId) {
+          failed.push(rid + ': ' + eId)
+        }
+      }
+      var still = collectRemaining()
+      if (still.length > 0) {
+        console.error('[NoCoinCraft] 동전 제작 레시피가 아직 남아 있습니다 (차단 실패): ' + still.join(' | '))
+      } else {
+        console.info('[NoCoinCraft] 남아 있던 동전 레시피를 id 로 마저 막았습니다: ' + remaining.join(' | '))
+      }
+      remaining = still
+    }
+    // 4) 서버 로그 한 줄 (나중에 무엇이 막혔는지 바로 보이게)
     if (hits.length > 0) {
-      console.info('[NoCoinCraft] 동전 제작 레시피 ' + hits.length + '건을 막았습니다: ' + hits.join(' | '))
+      console.info('[NoCoinCraft] 동전 제작 레시피 ' + hits.length + '건을 막았습니다: ' + hits.join(' | ') +
+        (remaining.length > 0 ? (' / 아직 남음 ' + remaining.length + '건') : ''))
     } else {
       console.info('[NoCoinCraft] 동전을 만드는 레시피가 없습니다 (차단 규칙 ' + asked + '종 대기 중)' +
         (failed.length > 0 ? (' / 실패: ' + failed.join(' | ')) : ''))

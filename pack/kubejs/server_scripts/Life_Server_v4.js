@@ -37,6 +37,14 @@
 //     붙인다 — HUD 아이콘이 뜨지 않고, 클라이언트 예측과 서버 판정이 함께 빨라진다 (1-b 절)
 //   · 접속 · 리스폰 · 차원 이동 · 승급 · /생활관리 설정·초기화 때 다시 맞추고, /생활 진단에 지금 수치를 보여 준다
 //
+// v4.3 — 감사 지적 수정 (동작·UI·저장 포맷 유지)
+//   · 직접 설치한 광석·호박·수박은 숙련/패시브 제외 (설치 위치를 서버 데이터에 기록, 최대 2만 개)
+//   · 염소 우유 제외, 털깎기·우유는 실제 성공(다음 틱 확인)했을 때만 숙련 지급
+//   · life:* 패킷 채널별 쿨다운, 장신구 교체는 벗기기→장착 순서로 검증해 복사 방지
+//   · 승급 재료 차감 실패 시 롤백, 저장 실패 시 재료 환불, 숙련 읽기 실패 시 덮어쓰지 않음
+//   · 우클릭 수확 도구 내구도 소모(실패 시 행운 미적용)·씨앗 차감 검증, 제련 개수만큼 숙련/보너스
+//   · 잔액을 모르면 0원이 아닌 '확인 중', 위치 공유는 닉네임이 아닌 UUID 기준(옛 형식은 재켜기 필요)
+//
 // v4.1 — 농사 Lv.10 특전
 //   · 다 자란 작물을 우클릭하면 거두고 그 자리에 자동으로 다시 심는다 (2-b 절)
 //   · 다시 심는 씨앗은 방금 나온 드롭에서 1개를 빼서 쓴다 → 아이템이 늘어나지 않는다
@@ -116,6 +124,38 @@
 
   function isOp(p) {
     try { return Boolean(p.hasPermissions(OP_LEVEL)) } catch (e) { return false }
+  }
+
+  // 플레이어 식별자는 닉네임이 아닌 UUID 로 — 닉네임 변경/재사용으로 남의 설정을 물려받지 않게
+  function uuidStr(p) {
+    if (!p) return ''
+    var u = null
+    try { u = p.getUUID() } catch (e1) { u = null }
+    if (!u) { try { u = p.uuid } catch (e2) { u = null } }
+    if (!u) return ''
+    try {
+      var t = String(u)
+      return (t && t !== '[object Object]') ? t : ''
+    } catch (e3) { return '' }
+  }
+
+  // 패킷 속도 제한 — 채널별 쿨다운(ms). 연타로 잔액 조회(리플렉션 등)가 몰리는 것을 막는다.
+  var PACKET_LAST = {}
+  function packetOk(p, channel, ms) {
+    var key = (uuidStr(p) || playerName(p)) + '|' + channel
+    var now = Date.now()
+    var last = PACKET_LAST[key]
+    if (last && now - last < ms) return false
+    PACKET_LAST[key] = now
+    // 오래된 기록 정리 (맵이 무한히 커지지 않게)
+    var n = 0
+    for (var k in PACKET_LAST) n++
+    if (n > 1000) {
+      for (var k2 in PACKET_LAST) {
+        if (now - PACKET_LAST[k2] > 60000) delete PACKET_LAST[k2]
+      }
+    }
+    return true
   }
 
   function tell(p, text) {
@@ -216,26 +256,42 @@
   }
 
   // planTake 의 take 목록을 실제로 적용한다. 하나라도 어긋나면 아무것도 건드리지 않는다.
+  // 빼는 도중 실패하면 이미 뺀 슬롯까지 원래 스택 사본으로 되돌린다 (반쪽 차감으로 재료가 사라지지 않게).
   function applyTake(p, take) {
     var inv = invOf(p)
     if (!inv) return false
     if (!take || take.length < 1) return false
     var i
-    // ① 먼저 전부 확인 (중간에 실패해 아이템이 반쪽만 빠지는 일을 막는다)
+    // ① 먼저 전부 확인 + 원래 스택 사본 보관 (롤백용)
+    var backup = []
     for (i = 0; i < take.length; i++) {
       var chk = invStack(inv, take[i].slot)
       if (stackEmpty(chk)) return false
       if (stackId(chk) !== String(take[i].id)) return false
       if (stackCount(chk) < Number(take[i].count)) return false
+      var copy = null
+      try { copy = chk.copy() } catch (eCopy) { copy = null }
+      if (!copy) return false   // 되돌릴 수 없으면 시작하지 않는다
+      backup.push({ slot: take[i].slot, stack: copy })
     }
-    // ② 빼기
+    function rollbackTake() {
+      for (var r = 0; r < backup.length; r++) {
+        try { inv.setItem(backup[r].slot, backup[r].stack) } catch (eR) {
+          console.error('[Life] 승급 재료 롤백 실패(슬롯 ' + backup[r].slot + '): ' + eR)
+        }
+      }
+      try { if (typeof inv.setChanged === 'function') inv.setChanged() } catch (eR2) {}
+      try { p.containerMenu.broadcastChanges() } catch (eR3) {}
+    }
+    // ② 빼기 — 슬롯마다 실제로 줄었는지 확인한다
     var EMPTY = emptyStack()
     for (i = 0; i < take.length; i++) {
       var t = take[i]
       var st = invStack(inv, t.slot)
       var k = Math.floor(Number(t.count))
+      var beforeCount = stackCount(st)
       try {
-        if (stackCount(st) === k) {
+        if (beforeCount === k) {
           if (EMPTY) inv.setItem(t.slot, EMPTY)
           else st.setCount(0)
         } else {
@@ -243,6 +299,14 @@
         }
       } catch (e) {
         console.error('[Life] 승급 재료를 빼지 못했습니다(슬롯 ' + t.slot + '): ' + e)
+        rollbackTake()
+        return false
+      }
+      var afterStack = invStack(inv, t.slot)
+      var afterCount = stackEmpty(afterStack) ? 0 : stackCount(afterStack)
+      if (afterCount !== beforeCount - k) {
+        console.error('[Life] 승급 재료 차감 확인 실패(슬롯 ' + t.slot + ') — 되돌립니다.')
+        rollbackTake()
         return false
       }
     }
@@ -484,13 +548,22 @@
     return acct || null
   }
 
-  // 잔액 (원). 모르면 -1 · 은행은 읽히는데 계좌가 없으면 0 (모드도 그때 계좌를 만든다)
+  // 잔액 (원). 모르면 -1.
+  // 계좌를 못 찾았다고 0원으로 단정하지 않는다 — 은행 데이터가 아직 안 실렸으면 돈 있는 사람도 0원으로 보인다.
+  // 다른 계좌가 이미 실려 있는 은행에서 이 사람 계좌만 없을 때만 '계좌 없음 = 0원' 으로 본다.
   function moneyOf(p) {
     try {
       var bank = njBank()
       if (!bank) return -1
       var acct = njAccount(p)
-      if (!acct) return 0
+      if (!acct) {
+        var size = -1
+        try {
+          var m = njAccounts(bank)
+          size = m ? Number(m.size()) : -1
+        } catch (eSize) { size = -1 }
+        return size > 0 ? 0 : -1
+      }
       var bal = -1
       try { bal = Math.floor(Number(acct.getBalance())) } catch (e3) { bal = -1 }
       if (isNaN(bal) || bal < 0) return -1
@@ -588,13 +661,17 @@
     return out
   }
 
+  // 아이템을 가방에 넣고, 안 들어가면 발밑에 떨어뜨린다. 실제로 건넸으면 true.
   function giveBack(p, stack) {
-    if (!stack) return
-    var ok = false
-    try { ok = Boolean(p.getInventory().add(stack)) } catch (e1) { ok = false }
-    if (!ok) {
-      try { p.drop(stack, false) } catch (e2) {}
-    }
+    if (!p || !stack || curioIsEmpty(stack)) return true
+    try { p.getInventory().add(stack) } catch (e1) {}
+    if (curioIsEmpty(stack)) return true   // 전부 들어갔다
+    // 일부만 들어갔거나 하나도 못 넣었다 — 남은 개수를 떨어뜨린다
+    var dropped = null
+    try { dropped = p.drop(stack, false) } catch (e2) { dropped = null }
+    if (dropped) return true
+    console.error('[Life] 아이템을 돌려주지 못했습니다: ' + stackId(stack) + ' x' + stackCount(stack))
+    return false
   }
 
   function curioSlotStack(stacks, i) {
@@ -632,17 +709,26 @@
     var menu = null
     try { menu = p.containerMenu } catch (e1) { menu = null }
 
-    var worn = null
-    try { worn = stacks.getStackInSlot(i) } catch (e2) { worn = null }
-    var wornEmpty = true
-    try { wornEmpty = !worn || (typeof worn.isEmpty === 'function' ? worn.isEmpty() : false) } catch (e3) { wornEmpty = true }
+    var worn = curioSlotStack(stacks, i)
+    var wornEmpty = curioIsEmpty(worn)
 
     var carried = null
     if (menu) {
       try { carried = menu.getCarried() } catch (e4) { carried = null }
     }
-    var carriedEmpty = true
-    try { carriedEmpty = !carried || (typeof carried.isEmpty === 'function' ? carried.isEmpty() : false) } catch (e5) { carriedEmpty = true }
+    var carriedEmpty = curioIsEmpty(carried)
+
+    // 칸을 비우고 실제로 비었는지 확인한다 (저주 등으로 거부되면 false — 이때 아무것도 옮기지 않는다)
+    function clearSlot() {
+      try { handler.setEquippedCurio(String(type), i, curioEmptyStack()) } catch (eC) { return false }
+      return curioIsEmpty(curioSlotStack(stacks, i))
+    }
+    // 칸에 넣고 실제로 그 아이템이 들어갔는지 확인한다
+    function putSlot(stack) {
+      try { handler.setEquippedCurio(String(type), i, stack) } catch (eP) { return false }
+      var now = curioSlotStack(stacks, i)
+      return !curioIsEmpty(now) && stackId(now) === stackId(stack)
+    }
 
     // ① 빈 손으로 눌렀다 — 그 칸의 장신구를 커서로 꺼낸다
     if (carriedEmpty) {
@@ -651,24 +737,35 @@
         return
       }
       var back = null
-      try { back = worn.copy() } catch (e6) { back = worn }
-      try {
-        handler.setEquippedCurio(String(type), i, curioEmptyStack())
-      } catch (e7) {
-        tell(p, Text.red('[장신구] 꺼내지 못했습니다: ' + e7))
+      try { back = worn.copy() } catch (e6) { back = null }
+      if (!back) {
+        tell(p, Text.red('[장신구] 아이템을 옮기지 못했습니다.'))
         return
       }
-      // 진짜로 벗겨졌는지 확인 — 안 벗겨졌는데 커서로 보내면 아이템이 복제된다
-      if (!curioIsEmpty(curioSlotStack(stacks, i))) {
+      if (!clearSlot()) {
+        // 안 벗겨졌는데 커서로 보내면 복제된다 — 여기서 멈춘다
         tell(p, Text.red('[장신구] 이 장신구는 지금 벗을 수 없습니다.'))
         return
       }
-      try {
-        if (menu) {
+      var handed = false
+      if (menu) {
+        try {
           menu.setCarried(back)
+          var nowCarried = null
+          try { nowCarried = menu.getCarried() } catch (e7) { nowCarried = null }
+          handed = !curioIsEmpty(nowCarried) && stackId(nowCarried) === stackId(back)
           menu.broadcastChanges()
+        } catch (e8) { handed = false }
+      }
+      if (!handed) {
+        // 커서에 못 올렸으면 가방/바닥으로라도 돌려준다 (벗긴 장신구가 사라지지 않게)
+        if (!giveBack(p, back)) {
+          tell(p, Text.red('[장신구] 장신구를 돌려주지 못했습니다. 관리자에게 알려 주세요.'))
+          return
         }
-      } catch (e8) {}
+        tell(p, Text.green('[장신구] ' + curioKind(type) + ' 칸의 장신구를 꺼냈습니다.'))
+        return
+      }
       tell(p, Text.green('[장신구] ' + curioKind(type) + ' 칸의 장신구를 꺼냈습니다.'))
       return
     }
@@ -697,41 +794,75 @@
         one.setCount(1)
       } catch (e12) { one = null }
     }
-    if (!one) {
+    if (!one || stackCount(one) !== 1) {
       tell(p, Text.red('[장신구] 아이템을 옮기지 못했습니다.'))
       return
     }
 
     var oldCopy = null
     if (!wornEmpty) {
-      try { oldCopy = worn.copy() } catch (e13) { oldCopy = worn }
+      try { oldCopy = worn.copy() } catch (e13) { oldCopy = null }
+      if (!oldCopy) {
+        tell(p, Text.red('[장신구] 아이템을 옮기지 못했습니다.'))
+        return
+      }
     }
 
-    try {
-      handler.setEquippedCurio(String(type), i, one)
-    } catch (e14) {
-      tell(p, Text.red('[장신구] 장착하지 못했습니다: ' + e14))
+    // 교체는 '먼저 벗기고 확인 → 그다음 장착하고 확인' 순서로 한다.
+    // 한 번에 덮어쓰면 교체가 거부돼도 칸이 비어 있지 않아 성공으로 오인하고,
+    // 기존 장신구를 커서로 또 건네 복제가 된다.
+    if (!wornEmpty && !clearSlot()) {
+      tell(p, Text.red('[장신구] 지금 낀 장신구를 벗을 수 없어 교체하지 못했습니다.'))
       return
     }
-
-    // 진짜로 장착됐는지 확인 — 안 됐는데 커서를 비우면 아이템을 잃는다
-    if (curioIsEmpty(curioSlotStack(stacks, i))) {
+    if (!putSlot(one)) {
+      // 장착 실패 — 벗겨 둔 기존 장신구를 되돌린다 (칸 복원 실패 시 가방/바닥으로)
+      if (oldCopy !== null && !putSlot(oldCopy)) giveBack(p, oldCopy)
       tell(p, Text.red('[장신구] ' + itemName + '을(를) 장착하지 못했습니다. (모드가 거절했습니다)'))
       return
     }
 
-    // 커서에서 한 개를 빼고, 벗겨진 장신구는 커서(또는 가방)로 돌려 준다
-    try {
-      var count = 1
-      try { count = Number(carried.getCount()) } catch (e15) { count = 1 }
-      if (count <= 1) {
-        if (menu) menu.setCarried(oldCopy === null ? curioEmptyStack() : oldCopy)
-      } else {
-        try { carried.shrink(1) } catch (e16) {}
-        if (oldCopy !== null) giveBack(p, oldCopy)
+    // 커서에서 한 개를 빼고, 벗겨진 장신구는 커서(또는 가방)로 돌려 준다.
+    // 차감이 실제로 됐는지 확인한다 — 실패를 삼키면 장착본 + 커서본으로 복제된다.
+    var count = 1
+    try { count = Number(carried.getCount()) } catch (e15) { count = 1 }
+    var deducted = false
+    if (count <= 1) {
+      if (menu) {
+        try {
+          menu.setCarried(oldCopy === null ? curioEmptyStack() : oldCopy)
+          var afterCarried = null
+          try { afterCarried = menu.getCarried() } catch (e16) { afterCarried = null }
+          deducted = (oldCopy === null)
+            ? curioIsEmpty(afterCarried)
+            : (!curioIsEmpty(afterCarried) && stackId(afterCarried) === stackId(oldCopy))
+        } catch (e17) { deducted = false }
       }
-      if (menu) menu.broadcastChanges()
-    } catch (e17) {}
+    } else {
+      try { carried.shrink(1) } catch (e18) {}
+      var afterCount = -1
+      try { afterCount = Number(carried.getCount()) } catch (e19) { afterCount = -1 }
+      deducted = (afterCount === count - 1)
+      if (deducted && oldCopy !== null) giveBack(p, oldCopy)
+    }
+    if (menu) { try { menu.broadcastChanges() } catch (e20) {} }
+
+    if (!deducted) {
+      // 커서에서 못 뺐다 — 방금 장착한 것을 되돌려 복제를 막는다
+      console.error('[Life] 장신구 커서 차감 실패 — 장착을 되돌립니다. (' + playerName(p) + ')')
+      if (clearSlot()) {
+        if (oldCopy !== null && count > 1) {
+          // 기존 장신구는 아직 건네지 않았다 — 칸으로 복원 시도, 실패 시 가방/바닥으로
+          if (!putSlot(oldCopy)) giveBack(p, oldCopy)
+        } else if (oldCopy !== null && !putSlot(oldCopy)) {
+          giveBack(p, oldCopy)
+        }
+      } else {
+        console.error('[Life] 장신구 장착 롤백까지 실패했습니다. (' + playerName(p) + ')')
+      }
+      tell(p, Text.red('[장신구] 장착을 완료하지 못해 되돌렸습니다. 다시 시도해 주세요.'))
+      return
+    }
 
     tell(p, Text.green('[장신구] ' + curioKind(type) + ' 칸에 ' + itemName + '을(를) 장착했습니다.'))
   }
@@ -739,20 +870,59 @@
   // ══════════════════════════════════════════════
   // 저장
   // ══════════════════════════════════════════════
+  // 숙련 읽기 — 실패하면 null 을 돌려준다.
+  // 빈 값(새 플레이어)과 읽기 실패를 구분하지 않으면, 실패한 읽기를 초기값으로 덮어써 숙련이 날아간다.
+  // 부르는 쪽은 null 이면 저장하지 말고 중단해야 한다.
   function loadSkills(p) {
-    var text = ''
-    try { text = nbtStr(p.persistentData, SKILL_KEY) } catch (e) { text = '' }
+    if (!p) return null
+    var data = null
+    try { data = p.persistentData } catch (e0) { data = null }
+    if (!data) return null
+    var text = null
+    try {
+      if (typeof data.getString === 'function') text = String(data.getString(SKILL_KEY) || '')
+      else text = nbtStr(data, SKILL_KEY)
+    } catch (e) {
+      console.error('[Life] 숙련치 읽기 실패 — 덮어쓰지 않습니다: ' + e)
+      return null
+    }
+    if (text === null || text === undefined) return null
+    // 알려진 스킬 줄이 숫자로 깨져 있으면 손상으로 보고 보호한다 (초기값으로 덮지 않음)
+    var lines = String(text).split('\n')
+    for (var i = 0; i < lines.length; i++) {
+      var line = String(lines[i]).trim()
+      if (!line) continue
+      var parts = line.split(':')
+      if (parts.length < 3 || !S.skillById(String(parts[0]).trim())) continue
+      if (isNaN(parseInt(parts[1], 10)) || isNaN(parseInt(parts[2], 10))) {
+        console.error('[Life] 숙련치 데이터가 깨져 있어 덮어쓰지 않습니다: ' + line)
+        return null
+      }
+    }
     return S.parseSkills(text)
   }
 
   function saveSkills(p, skills) {
+    if (!p || !skills) return false
+    var text = S.skillsToText(skills)
     try {
-      p.persistentData.putString(SKILL_KEY, S.skillsToText(skills))
-      return true
+      p.persistentData.putString(SKILL_KEY, text)
     } catch (e) {
       console.error('[Life] 숙련치 저장 실패: ' + e)
       return false
     }
+    // 실제로 써졌는지 되읽어 확인한다 (조용히 실패하면 승급 재료만 사라진다)
+    try {
+      var back = nbtStr(p.persistentData, SKILL_KEY)
+      if (back !== text) {
+        console.error('[Life] 숙련치 저장 확인 실패 — 쓴 값과 읽은 값이 다릅니다.')
+        return false
+      }
+    } catch (e2) {
+      console.error('[Life] 숙련치 저장 확인 실패: ' + e2)
+      return false
+    }
+    return true
   }
 
   // ══════════════════════════════════════════════
@@ -766,13 +936,18 @@
     if (amt <= 0) return none
 
     var skills = loadSkills(p)
+    if (!skills) return none   // 읽기 실패 — 초기값으로 덮어쓰지 않는다 (패시브도 주지 않음)
     var before = skills[skillId] || { level: 1, xp: 0 }
     var wasPending = S.isPending(skillId, before.level, before.xp)
     var wasLevel = S.clampLevel(before.level)
 
     // 적립·승급·심사 대기 판정은 Shared 한 곳에서 한다
     var res = S.applyXp(skills, skillId, amt)
-    saveSkills(p, skills)
+    if (!saveSkills(p, skills)) {
+      // 저장 못 했으면 오른 것으로 치지 않는다 — 패시브 보너스도 막는다 (saveFailed 표시)
+      return { levels: 0, level: wasLevel, xp: Number(before.xp) || 0,
+        pending: wasPending, titles: [], gained: 0, saveFailed: true }
+    }
 
     // 채광 — 단계가 바뀌었거나 승급 심사 대기로 멈췄으면 채굴 속도 모디파이어를 맞춘다
     // (같은 수치면 applyMiningSpeed 가 아무것도 하지 않는다 — 광석을 캘 때마다 붙이지 않는다)
@@ -876,44 +1051,183 @@
   }
 
   function miningBonus(p, blockId, res) {
-    if (!res || !bonusRoll('mining', res.level)) return
+    if (!res || res.saveFailed || !bonusRoll('mining', res.level)) return
     var item = oreDropFor(blockId)
     if (!item) return
     if (giveItem(p, item, 1)) actionBar(p, '[생활] 광석 +1 (' + S.passiveChance(res.level) + '%)')
   }
 
   function farmingBonus(p, blockId, res) {
-    if (!res || !bonusRoll('farming', res.level)) return
+    if (!res || res.saveFailed || !bonusRoll('farming', res.level)) return
     var item = cropDropFor(blockId)
     if (!item) return
     if (giveItem(p, item, 1)) actionBar(p, '[생활] 수확 +1 (' + S.passiveChance(res.level) + '%)')
   }
 
   function husbandryBonus(p, animalId, res) {
-    if (!res || !bonusRoll('husbandry', res.level)) return
+    if (!res || res.saveFailed || !bonusRoll('husbandry', res.level)) return
     var item = animalDropFor(animalId)
     if (!item) return
     if (giveItem(p, item, 1)) actionBar(p, '[생활] 부산물 +1 (' + S.passiveChance(res.level) + '%)')
   }
 
   function cookingBonus(p, itemId, res) {
-    if (!res || !bonusRoll('cooking', res.level)) return
+    if (!res || res.saveFailed || !bonusRoll('cooking', res.level)) return
     if (!itemId) return
     if (giveItem(p, itemId, 1)) actionBar(p, '[생활] 요리 1개 더! (' + S.passiveChance(res.level) + '%)')
   }
 
-  function smeltingBonus(p, itemId, res) {
-    if (!res || !bonusRoll('smelting', res.level)) return
-    if (!itemId) return
-    if (giveItem(p, itemId, 1)) actionBar(p, '[생활] 제련 1개 더! (' + S.passiveChance(res.level) + '%)')
+  // 제련 보너스 — 꺼낸 개수만큼 확률을 적용한다 (64개를 한 번에 꺼내도 기대값이 같게)
+  function smeltingBonus(p, itemId, res, count) {
+    if (!res || res.saveFailed || !itemId) return
+    var pct = S.passiveChance(res.level)
+    if (pct <= 0) return
+    var n = Math.max(1, Math.floor(Number(count) || 1))
+    var expected = n * pct / 100
+    var bonus = Math.floor(expected)
+    if (Math.random() < (expected - bonus)) bonus = bonus + 1
+    if (bonus < 1) return
+    if (bonus > n) bonus = n
+    if (giveItem(p, itemId, bonus)) actionBar(p, '[생활] 제련 ' + bonus + '개 더! (' + pct + '%)')
   }
 
   // 낚시는 아이템 대신 추가 숙련 +2 (물고기 복제보다 안전하다)
   function fishingBonus(p, res) {
-    if (!res || !bonusRoll('fishing', res.level)) return
+    if (!res || res.saveFailed || !bonusRoll('fishing', res.level)) return
     addXp(p, 'fishing', 2)
     actionBar(p, '[생활] 추가 숙련 +2 (' + S.passiveChance(res.level) + '%)')
   }
+
+  // ══════════════════════════════════════════════
+  // 0) 직접 설치한 블록은 숙련/패시브 제외
+  //   실크터치로 캔 다이아 광석을 설치→파괴 반복하면 숙련 무한 + 패시브 다이아가 순증식한다.
+  //   호박도 설치→파괴 반복이 그대로 무한 파밍이다.
+  //   그래서 광석·호박·수박을 '설치한 위치'를 서버 데이터에 기록해 두고,
+  //   그 자리에서 부술 때는 한 번 제외하고 기록을 지운다. 자연 생성/줄기에서 자란 것은 기록이 없어 정상 지급.
+  //   · 저장: server.persistentData 'life_placed_v1' 에 "차원|x|y|z|블록id" 줄 목록 (최대 2만 개, 오래된 것부터 버림)
+  //   · 쓰기는 틱에서 5초마다 한 번만 (설치 연타로 매번 긴 문자열을 쓰지 않게), 서버 종료 때도 한 번 더 시도
+  //   · 한계: 피스톤·컨트랩션으로 '옮겨진' 설치 블록, 폭발 등으로 사라진 기록은 추적하지 못한다
+  // ══════════════════════════════════════════════
+  var PLACED_KEY = 'life_placed_v1'
+  var PLACED_MAX = 20000
+  var placedCache = null   // { map: {key:1}, order: [key...], dirty: bool }
+
+  function placedServer() {
+    try { return Utils.getServer() } catch (e) { return null }
+  }
+
+  function blockDimId(block) {
+    try { return String(block.level.dimension().location()) } catch (e1) {}
+    try { return String(block.getLevel().dimension().location()) } catch (e2) {}
+    try { return String(block.level.dimensionLocation) } catch (e3) {}
+    return ''
+  }
+
+  function blockCoord(block, axis) {
+    var v = null
+    try { v = block[axis] } catch (e1) { v = null }
+    if (v === null || v === undefined) {
+      try {
+        var pos = (typeof block.getPos === 'function') ? block.getPos() : block.pos
+        if (pos) v = (axis === 'x') ? pos.getX() : (axis === 'y') ? pos.getY() : pos.getZ()
+      } catch (e2) { v = null }
+    }
+    var n = Math.floor(Number(v))
+    return isNaN(n) ? null : n
+  }
+
+  function placedKeyOf(block, id) {
+    var x = blockCoord(block, 'x')
+    var y = blockCoord(block, 'y')
+    var z = blockCoord(block, 'z')
+    if (x === null || y === null || z === null) return ''
+    return blockDimId(block) + '|' + x + '|' + y + '|' + z + '|' + String(id)
+  }
+
+  function loadPlaced() {
+    if (placedCache) return placedCache
+    var server = placedServer()
+    if (!server || !server.persistentData) return null
+    var text = null
+    try { text = nbtStr(server.persistentData, PLACED_KEY) } catch (e) { text = null }
+    if (text === null) return null   // 아직 못 읽음 — 다음 기회에 다시 (빈 기록으로 덮지 않음)
+    var cache = { map: {}, order: [], dirty: false }
+    var lines = String(text).split('\n')
+    for (var i = 0; i < lines.length; i++) {
+      var key = String(lines[i]).trim()
+      if (!key || cache.map[key]) continue
+      cache.map[key] = 1
+      cache.order.push(key)
+    }
+    while (cache.order.length > PLACED_MAX) {
+      var old = cache.order.shift()
+      delete cache.map[old]
+    }
+    placedCache = cache
+    return placedCache
+  }
+
+  function flushPlaced() {
+    if (!placedCache || !placedCache.dirty) return
+    var server = placedServer()
+    if (!server || !server.persistentData) return
+    try {
+      server.persistentData.putString(PLACED_KEY, placedCache.order.join('\n'))
+      placedCache.dirty = false
+    } catch (e) {
+      console.error('[Life] 설치 블록 기록 저장 실패: ' + e)
+    }
+  }
+
+  function isTrackedBlock(block, id) {
+    if (id === 'minecraft:pumpkin' || id === 'minecraft:melon') return true
+    return isOreBlock(block, id)
+  }
+
+  function markPlaced(block, id) {
+    var cache = loadPlaced()
+    if (!cache) return
+    var key = placedKeyOf(block, id)
+    if (!key || cache.map[key]) return
+    cache.map[key] = 1
+    cache.order.push(key)
+    while (cache.order.length > PLACED_MAX) {
+      var old = cache.order.shift()
+      delete cache.map[old]
+    }
+    cache.dirty = true
+  }
+
+  // 설치 기록이 있으면 지우고 true — 그 파괴는 숙련/패시브를 주지 않는다
+  function consumePlaced(block, id) {
+    var cache = loadPlaced()
+    if (!cache) return false
+    var key = placedKeyOf(block, id)
+    if (!key || !cache.map[key]) return false
+    delete cache.map[key]
+    var idx = cache.order.indexOf(key)
+    if (idx >= 0) cache.order.splice(idx, 1)
+    cache.dirty = true
+    return true
+  }
+
+  try {
+    BlockEvents.placed(event => safe('placed_track', () => {
+      var block = null
+      try { block = event.block } catch (e) { block = null }
+      if (!block) return
+      var id = ''
+      try { id = String(block.id) } catch (e2) { id = '' }
+      if (!id || !isTrackedBlock(block, id)) return
+      markPlaced(block, id)
+    }))
+  } catch (ePlaced) {
+    console.error('[Life] BlockEvents.placed 를 쓸 수 없어 설치 블록 제외가 꺼졌습니다: ' + ePlaced)
+  }
+
+  try {
+    ServerEvents.unloaded(event => safe('placed_flush', () => { flushPlaced() }))
+  } catch (eUnload) {}
 
   // ══════════════════════════════════════════════
   // 1) 채광 — 광물 블록
@@ -943,6 +1257,7 @@
     if (!p) return
     var id = String(event.block.id)
     if (!isOreBlock(event.block, id)) return
+    if (consumePlaced(event.block, id)) return   // 직접 설치한 광석 — 숙련/패시브 없음
     var r = addXp(p, 'mining', miningXp(id))
     miningBonus(p, id, r)
   }))
@@ -1103,8 +1418,8 @@
   // 저장된 채광 레벨을 읽어 맞춘다 (접속·리스폰·차원 이동·초기화)
   function refreshMiningSpeed(p, force) {
     if (!p) return false
-    var cur = null
-    try { cur = loadSkills(p).mining } catch (e) { cur = null }
+    var all = loadSkills(p)
+    var cur = all ? all.mining : null
     var lv = cur ? S.clampLevel(cur.level) : 1
     return applyMiningSpeed(p, lv, force)
   }
@@ -1257,6 +1572,7 @@
     if (!p) return
     var id = String(event.block.id)
     if (RIPE_BLOCKS[id]) {
+      if (consumePlaced(event.block, id)) return   // 직접 설치한 호박/수박 — 숙련/패시브 없음
       var rp = addXp(p, 'farming', 1)
       farmingBonus(p, id, rp)
       return
@@ -1427,6 +1743,94 @@
     return r
   }
 
+  // 아이템에 특정 인첸트가 붙었는지 — 래퍼/원본 어느 쪽으로 읽히든 문자열에서 찾는다
+  function stackHasEnchant(stack, part) {
+    if (!stack) return false
+    var texts = []
+    try { texts.push(String(stack.getEnchantments())) } catch (e1) {}
+    try { texts.push(String(stack.enchantments)) } catch (e2) {}
+    try {
+      if (DataComponents && DataComponents.ENCHANTMENTS) {
+        texts.push(String(stack.get(DataComponents.ENCHANTMENTS)))
+      }
+    } catch (e3) {}
+    try { texts.push(String(stack.toNBT())) } catch (e4) {}
+    try {
+      var raw = (typeof stack.getItemStack === 'function') ? stack.getItemStack() : null
+      if (raw && raw !== stack) {
+        try { texts.push(String(raw.getEnchantments())) } catch (e5) {}
+        try {
+          if (DataComponents && DataComponents.ENCHANTMENTS) {
+            texts.push(String(raw.get(DataComponents.ENCHANTMENTS)))
+          }
+        } catch (e6) {}
+      }
+    } catch (e7) {}
+    for (var i = 0; i < texts.length; i++) {
+      if (texts[i] && texts[i].indexOf(part) >= 0) return true
+    }
+    return false
+  }
+
+  function stackDamageable(stack) {
+    if (!stack || stackEmpty(stack)) return false
+    try { return Boolean(stack.isDamageableItem()) } catch (e1) {}
+    try {
+      var raw = (typeof stack.getItemStack === 'function') ? stack.getItemStack() : null
+      if (raw) return Boolean(raw.isDamageableItem())
+    } catch (e2) {}
+    return false
+  }
+
+  function playerCreative(p) {
+    try { return Boolean(p.isCreative()) } catch (e1) {}
+    try { return Boolean(p.creative) } catch (e2) {}
+    return false
+  }
+
+  // 도구 내구도 1 소모 — 실제로 소모 경로를 탔으면 true (내구 인첸트로 안 닳는 경우도 정상 소모로 본다)
+  function consumeToolDurability(p, stack) {
+    var targets = []
+    try {
+      var mainHand = p.getMainHandItem()
+      if (mainHand && !stackEmpty(mainHand) && stackId(mainHand) === stackId(stack)) {
+        targets.push(mainHand)
+      }
+    } catch (eMain) {}
+    targets.push(stack)
+    try {
+      var raw = (typeof stack.getItemStack === 'function') ? stack.getItemStack() : null
+      if (raw && raw !== stack) targets.push(raw)
+    } catch (e0) {}
+    var slot = null
+    try {
+      var ES = Java.loadClass('net.minecraft.world.entity.EquipmentSlot')
+      if (ES) slot = ES.MAINHAND
+    } catch (e1) { slot = null }
+    for (var i = 0; i < targets.length; i++) {
+      var t = targets[i]
+      if (slot) {
+        try { t.hurtAndBreak(1, p, slot); return true } catch (e2) {}
+      }
+      try { t.hurtAndBreak(1, p); return true } catch (e3) {}
+    }
+    // 마지막 수단 — 손상값을 직접 올리고 실제로 올랐는지 확인한다
+    var fb = targets[0]
+    try {
+      var dmg = Math.floor(Number(fb.getDamageValue()))
+      var max = Math.floor(Number(fb.getMaxDamage()))
+      if (!isNaN(dmg) && !isNaN(max) && max > 0) {
+        if (dmg + 1 >= max) {
+          fb.setCount(0)
+          return stackEmpty(fb)
+        }
+        fb.setDamageValue(dmg + 1)
+        return Math.floor(Number(fb.getDamageValue())) === dmg + 1
+      }
+    } catch (e4) {}
+    return false
+  }
+
   // 다 자란 작물이면 거두고 다시 심는다. 성공하면 { replant, dropped } 를 돌려준다.
   function harvestRipeCrop(p, block, id, heldItem) {
     var state = cropStateOf(block)
@@ -1434,27 +1838,50 @@
     if (!info) return null
     if (info.age < info.max) return null   // 아직 덜 자랐다 — 바닐라에게 맡긴다
 
-    var list = null
-    try { list = block.getDrops(p, heldItem || emptyStack()) } catch (e) { list = null }
-    if (!list) return null
-    var n = 0
-    try { n = Math.floor(Number(list.size())) } catch (e2) { n = 0 }
-    if (n < 1) return null   // 드롭을 못 구하면 아무것도 건드리지 않는다
-
     var seedId = HARVEST_SEED[id] || ''
-    var seedIdx = -1
-    var total = 0
-    var i
-    for (i = 0; i < n; i++) {
-      var st = null
-      try { st = list.get(i) } catch (e3) { st = null }
-      if (stackEmpty(st)) continue
-      var c = stackCount(st)
-      if (c < 1) continue
-      total = total + c
-      if (seedIdx < 0 && seedId && stackId(st) === seedId) seedIdx = i
+    function computeDrops(tool) {
+      var list = null
+      try { list = block.getDrops(p, tool || emptyStack()) } catch (e) { list = null }
+      if (!list) return null
+      var n = 0
+      try { n = Math.floor(Number(list.size())) } catch (e2) { n = 0 }
+      if (n < 1) return null
+      var seedIdx = -1
+      var total = 0
+      for (var i = 0; i < n; i++) {
+        var st = null
+        try { st = list.get(i) } catch (e3) { st = null }
+        if (stackEmpty(st)) continue
+        var c = stackCount(st)
+        if (c < 1) continue
+        total = total + c
+        if (seedIdx < 0 && seedId && stackId(st) === seedId) seedIdx = i
+      }
+      if (total < 1) return null
+      return { list: list, n: n, seedIdx: seedIdx, total: total }
     }
-    if (total < 1) return null
+
+    var drops = computeDrops(heldItem)
+    if (!drops) return null   // 드롭을 못 구하면 아무것도 건드리지 않는다
+
+    // 손에 든 도구 처리
+    //   · 실크터치 — 작물 블록 자체가 드롭되는 경로를 막기 위해 빈손 드롭으로 다시 계산한다
+    //   · 내구도 있는 도구 — 행운 드롭을 공짜로 얻지 않게 내구도 1을 소모한다.
+    //     소모에 실패하면 행운 없는 빈손 드롭으로 다시 계산한다.
+    if (heldItem && !stackEmpty(heldItem)) {
+      if (stackHasEnchant(heldItem, 'silk_touch')) {
+        drops = computeDrops(emptyStack())
+        if (!drops) return null
+      } else if (stackDamageable(heldItem) && !playerCreative(p)) {
+        if (!consumeToolDurability(p, heldItem)) {
+          drops = computeDrops(emptyStack())
+          if (!drops) return null
+        }
+      }
+    }
+    var list = drops.list
+    var n = drops.n
+    var seedIdx = drops.seedIdx
 
     var replant = seedIdx >= 0
     var target = replant ? zeroAgeState(info) : null
@@ -1483,21 +1910,32 @@
       return null
     }
 
-    // ② 다시 심는 씨앗 1개는 드롭에서 덜어 쓴다
+    // ② 다시 심는 씨앗 1개는 드롭에서 덜어 쓴다 — 실제로 줄었는지 확인한다.
+    //    차감에 실패하면 그 씨앗 스택은 아예 떨어뜨리지 않는다 (재식재 + 씨앗 전량 = 복사 방지).
+    var skipSeedDrop = false
     if (replant && seedIdx >= 0) {
       var seedStack = null
       try { seedStack = list.get(seedIdx) } catch (e5) { seedStack = null }
-      if (seedStack) {
+      if (!seedStack) {
+        skipSeedDrop = true
+      } else {
+        var seedBefore = stackCount(seedStack)
         try {
-          if (stackCount(seedStack) > 1) seedStack.shrink(1)
+          if (seedBefore > 1) seedStack.shrink(1)
           else seedStack.setCount(0)
         } catch (e6) {}
+        var seedAfter = stackEmpty(seedStack) ? 0 : stackCount(seedStack)
+        if (seedAfter !== seedBefore - 1) {
+          console.warn('[Life] 재식재 씨앗 차감 확인 실패 — 씨앗 드롭을 건너뜁니다.')
+          skipSeedDrop = true
+        }
       }
     }
 
     // 남은 드롭을 그 자리에 떨어뜨린다
     var dropped = 0
-    for (i = 0; i < n; i++) {
+    for (var i = 0; i < n; i++) {
+      if (skipSeedDrop && i === seedIdx) continue
       var ds = null
       try { ds = list.get(i) } catch (e7) { ds = null }
       if (stackEmpty(ds)) continue
@@ -1506,7 +1944,10 @@
       try {
         block.popItem(ds)
         dropped = dropped + dc
-      } catch (e8) {}
+      } catch (e8) {
+        // 떨어뜨리기 실패 시 가방으로라도 — 수확물이 조용히 사라지지 않게
+        if (giveBack(p, ds)) dropped = dropped + dc
+      }
     }
     return { replant: replant, dropped: dropped }
   }
@@ -1526,8 +1967,8 @@
     try { id = String(block.id) } catch (e3) { id = '' }
     if (!HARVEST_SEED[id]) return null
 
-    var cur = null
-    try { cur = loadSkills(p).farming } catch (e4) { cur = null }
+    var allSkills = loadSkills(p)
+    var cur = allSkills ? allSkills.farming : null
     var lv = cur ? S.clampLevel(cur.level) : 1
     if (lv < HARVEST_LEVEL) return null
 
@@ -1614,6 +2055,13 @@
     var now = Date.now()
     if (lastAction[key] && now - lastAction[key] < 1000) return false
     lastAction[key] = now
+    var n = 0
+    for (var k in lastAction) n++
+    if (n > 1000) {
+      for (var k2 in lastAction) {
+        if (now - lastAction[k2] > 60000) delete lastAction[k2]
+      }
+    }
     return true
   }
 
@@ -1625,6 +2073,40 @@
       console.error('[Life] ' + className + ' 등록 실패: ' + e)
       return false
     }
+  }
+
+  // 상호작용 이벤트는 '시도' 시점에 온다 — 실제로 성공했는지는 다음 틱에 확인하고 그때 숙련을 준다.
+  // (염소 우유·아기 양 털깎기처럼 바닐라가 거절하는 행동에 숙련이 나가지 않게)
+  var pendingActions = []
+  function queueVerify(key, verifyFn) {
+    for (var i = 0; i < pendingActions.length; i++) {
+      if (pendingActions[i].key === key) return false
+    }
+    pendingActions.push({ key: key, due: Date.now() + 75, fn: verifyFn })
+    return true
+  }
+  function processPendingActions() {
+    if (pendingActions.length < 1) return
+    var now = Date.now()
+    for (var i = pendingActions.length - 1; i >= 0; i--) {
+      if (pendingActions[i].due > now) continue
+      var entry = pendingActions[i]
+      pendingActions.splice(i, 1)
+      safe('husbandry_verify', entry.fn)
+    }
+  }
+
+  function countItemInInv(p, itemId) {
+    var snap = invSnap(p)
+    var total = 0
+    for (var i = 0; i < snap.length; i++) {
+      if (snap[i].id === itemId) total += snap[i].count
+    }
+    return total
+  }
+
+  function entityBaby(e) {
+    try { return Boolean(e.isBaby()) } catch (err) { return false }
   }
 
   // 양털 깎기 / 우유 짜기 — 우클릭 상호작용
@@ -1640,21 +2122,38 @@
       var held = ''
       try { held = String(event.getItemStack().id) } catch (e3) {}
       var tid = entityIdOf(target)
-      var nm = playerName(p)
+      var uid = uuidStr(p) || playerName(p)
 
       if (held === 'minecraft:shears' && tid === 'minecraft:sheep') {
+        if (entityBaby(target)) return   // 아기 양은 털을 깎을 수 없다
         var sheared = false
         try { sheared = Boolean(target.isSheared()) } catch (e4) {}
-        if (!sheared && actionOnce('shear|' + nm)) {
+        if (sheared) return
+        if (!actionOnce('shear|' + uid)) return
+        queueVerify('shear|' + uid, () => {
+          var nowSheared = false
+          try { nowSheared = Boolean(target.isSheared()) } catch (e5) {}
+          if (!nowSheared || entityBaby(target)) return   // 실제로 깎였을 때만
           var rs = addXp(p, 'husbandry', 2)
           husbandryBonus(p, 'minecraft:sheep', rs)
-        }
+        })
         return
       }
-      if (held === 'minecraft:bucket' && (tid === 'minecraft:cow' || tid === 'minecraft:mooshroom' || tid === 'minecraft:goat')) {
-        var baby = false
-        try { baby = Boolean(target.isBaby()) } catch (e5) {}
-        if (!baby && actionOnce('milk|' + nm)) addXp(p, 'husbandry', 1)
+      // 우유 — 바닐라에서 실제로 짤 수 있는 소·버섯소만 (염소는 우유를 짤 수 없다)
+      if (held === 'minecraft:bucket' && (tid === 'minecraft:cow' || tid === 'minecraft:mooshroom')) {
+        if (entityBaby(target)) return
+        if (!actionOnce('milk|' + uid)) return
+        var bucketsBefore = countItemInInv(p, 'minecraft:bucket')
+        var milkBefore = countItemInInv(p, 'minecraft:milk_bucket')
+        queueVerify('milk|' + uid, () => {
+          // 빈 양동이가 줄었거나 우유 양동이가 늘었을 때만 성공으로 본다
+          // (크리에이티브는 양동이가 소모되지 않으므로 예외)
+          var ok = playerCreative(p)
+            || countItemInInv(p, 'minecraft:milk_bucket') > milkBefore
+            || countItemInInv(p, 'minecraft:bucket') < bucketsBefore
+          if (!ok) return
+          addXp(p, 'husbandry', 1)
+        })
       }
     })
 
@@ -1721,65 +2220,44 @@
     console.error('[Life] ItemEvents.crafted 를 쓸 수 없어 요리 숙련이 꺼졌습니다: ' + e)
   }
 
-  // 제련 결과 아이템 — 이벤트가 결과를 주기도 하고 입력을 주기도 해서, 입력이면 결과로 바꿔 준다
-  var SMELT_OUT = {
-    'minecraft:raw_iron': 'minecraft:iron_ingot', 'minecraft:iron_ore': 'minecraft:iron_ingot',
-    'minecraft:deepslate_iron_ore': 'minecraft:iron_ingot',
-    'minecraft:raw_gold': 'minecraft:gold_ingot', 'minecraft:gold_ore': 'minecraft:gold_ingot',
-    'minecraft:deepslate_gold_ore': 'minecraft:gold_ingot',
-    'minecraft:raw_copper': 'minecraft:copper_ingot', 'minecraft:copper_ore': 'minecraft:copper_ingot',
-    'minecraft:deepslate_copper_ore': 'minecraft:copper_ingot',
-    'minecraft:ancient_debris': 'minecraft:netherite_scrap',
-    'minecraft:sand': 'minecraft:glass', 'minecraft:red_sand': 'minecraft:glass',
-    'minecraft:cobblestone': 'minecraft:stone', 'minecraft:stone': 'minecraft:smooth_stone',
-    'minecraft:clay_ball': 'minecraft:brick', 'minecraft:clay': 'minecraft:terracotta',
-    'minecraft:potato': 'minecraft:baked_potato', 'minecraft:kelp': 'minecraft:dried_kelp',
-    'minecraft:porkchop': 'minecraft:cooked_porkchop', 'minecraft:beef': 'minecraft:cooked_beef',
-    'minecraft:chicken': 'minecraft:cooked_chicken', 'minecraft:mutton': 'minecraft:cooked_mutton',
-    'minecraft:rabbit': 'minecraft:cooked_rabbit', 'minecraft:cod': 'minecraft:cooked_cod',
-    'minecraft:salmon': 'minecraft:cooked_salmon', 'minecraft:nether_quartz_ore': 'minecraft:quartz'
-  }
-
-  function smeltOutputFor(id) {
-    var key = String(id || '')
-    if (!key) return ''
-    if (SMELT_OUT[key]) return SMELT_OUT[key]
-    return key
-  }
-
   // ══════════════════════════════════════════════
   // 6) 제련 — 화로·용광로·훈연기에서 결과물을 꺼낼 때
+  //   이벤트 아이템은 '꺼낸 결과물' 그 자체다 (ItemSmeltedEvent.getSmelting).
+  //   입력→결과로 다시 변환하면 돌을 꺼냈을 때 보너스가 매끄러운 돌로 바뀌는 식의 오변환이 생긴다.
+  //   숙련·보너스는 꺼낸 개수만큼 적용한다 (Shift 클릭으로 64개를 꺼내도 1개 취급하지 않는다).
   // ══════════════════════════════════════════════
+  function evSmeltItem(event) {
+    try { var a = event.getSmelting(); if (a) return a } catch (e1) {}
+    return evItem(event)
+  }
+
+  function onSmelted(event) {
+    var p = asPlayer(evEntity(event))
+    if (!p) return
+    var out = evSmeltItem(event)
+    var outId = ''
+    var count = 1
+    if (out && !stackEmpty(out)) {
+      try { outId = String(out.id) } catch (es) { outId = '' }
+      count = stackCount(out)
+      if (count < 1) count = 1
+      if (count > 512) count = 512
+    }
+    var r = addXp(p, 'smelting', count)
+    if (outId) smeltingBonus(p, outId, r, count)
+  }
+
   var smeltedOk = false
   try {
-    ItemEvents.smelted(event => safe('smelting', () => {
-      var p = asPlayer(evEntity(event))
-      if (!p) return
-      var r = addXp(p, 'smelting', 1)
-      var outId = ''
-      try {
-        var out = evItem(event)
-        if (out) outId = String(out.id)
-      } catch (es) { outId = '' }
-      if (outId) smeltingBonus(p, smeltOutputFor(outId), r)
-    }))
+    ItemEvents.smelted(event => safe('smelting', () => onSmelted(event)))
     smeltedOk = true
   } catch (e) {
     smeltedOk = false
   }
   if (!smeltedOk) {
     // 아주 예전 KubeJS 처럼 ItemEvents.smelted 가 없을 때만 NeoForge 이벤트로 대신한다
-    onNative('net.neoforged.neoforge.event.entity.player.PlayerEvent$ItemSmeltedEvent', 'smelting', event => {
-      var p = asPlayer(evEntity(event))
-      if (!p) return
-      var r = addXp(p, 'smelting', 1)
-      var outId = ''
-      try {
-        var out = evItem(event)
-        if (out) outId = String(out.id)
-      } catch (es2) { outId = '' }
-      if (outId) smeltingBonus(p, smeltOutputFor(outId), r)
-    })
+    onNative('net.neoforged.neoforge.event.entity.player.PlayerEvent$ItemSmeltedEvent',
+      'smelting', event => onSmelted(event))
   }
 
   // ══════════════════════════════════════════════
@@ -1789,17 +2267,28 @@
   //   20틱(1초)마다 켠 사람이 2명 이상이면 life:pos 로 좌표를 나눠 준다
   // ══════════════════════════════════════════════
   var SHARE_KEY = 'life_pos_share'
-  var shareCache = null
+  var shareCache = null   // { byUuid: {uuid: 이름}, legacy: {소문자이름: 이름} }
 
+  // 저장 형식: "uuid|이름" 줄 목록.
+  // 옛 형식(닉네임만 있는 줄)은 legacy 로 따로 둔다 — 닉네임을 물려받은 다른 계정이
+  // 위치 공유를 자동으로 상속받지 않도록, 본인이 /위치 켜기 를 다시 눌러야 UUID 로 옮겨진다.
   function loadSharers(server) {
     if (shareCache) return shareCache
-    var out = {}
+    var out = { byUuid: {}, legacy: {} }
     try {
       var text = nbtStr(server.persistentData, SHARE_KEY)
       var lines = String(text).split('\n')
       for (var i = 0; i < lines.length; i++) {
-        var n = String(lines[i]).trim()
-        if (n) out[n.toLowerCase()] = n
+        var line = String(lines[i]).trim()
+        if (!line) continue
+        var bar = line.indexOf('|')
+        if (bar > 0) {
+          var uuid = line.substring(0, bar).trim()
+          var name = line.substring(bar + 1).trim()
+          if (uuid && name) out.byUuid[uuid] = name
+        } else {
+          out.legacy[line.toLowerCase()] = line
+        }
       }
       shareCache = out // 성공했을 때만 기억한다 ( 초기 틱에 persistentData 가 없을 수 있음 )
     } catch (e) {
@@ -1809,10 +2298,11 @@
   }
 
   function saveSharers(server, sharers) {
-    var names = []
-    for (var k in sharers) names.push(sharers[k])
-    try { server.persistentData.putString(SHARE_KEY, names.join('\n')) } catch (e) {}
-    return names
+    var lines = []
+    for (var uuid in sharers.byUuid) lines.push(uuid + '|' + sharers.byUuid[uuid])
+    for (var k in sharers.legacy) lines.push(sharers.legacy[k])
+    try { server.persistentData.putString(SHARE_KEY, lines.join('\n')) } catch (e) {}
+    return lines
   }
 
   function dimOf(p) {
@@ -1848,7 +2338,12 @@
     var active = []
     for (var i = 0; i < online.length; i++) {
       var p = online[i]
-      if (sharers[playerName(p).toLowerCase()]) active.push(p)
+      var uuid = uuidStr(p)
+      if (uuid && sharers.byUuid[uuid]) {
+        // 닉네임이 바뀌었으면 표시 이름만 최신으로 (설정 자체는 UUID 로 유지)
+        if (sharers.byUuid[uuid] !== playerName(p)) sharers.byUuid[uuid] = playerName(p)
+        active.push(p)
+      }
     }
     if (active.length < 2) return
     for (var a = 0; a < active.length; a++) {
@@ -1869,6 +2364,8 @@
   var shareTicks = 0
   ServerEvents.tick(event => {
     shareTicks = shareTicks + 1
+    processPendingActions()   // 털깎기·우유 성공 확인 (다음 틱)
+    if (shareTicks % 100 === 0) safe('placed_flush', () => flushPlaced())
     if (shareTicks % 20 !== 0) return
     safe('share_tick', () => {
       var server = null
@@ -1884,6 +2381,10 @@
   // ══════════════════════════════════════════════
   function sendLife(p, msg) {
     var skills = loadSkills(p)
+    if (!skills) {
+      tell(p, Text.red('[생활] 숙련치를 읽지 못했습니다. 잠시 후 다시 시도해 주세요.'))
+      return
+    }
     try {
       p.sendData('life:open', {
         playerName: playerName(p),
@@ -1898,6 +2399,7 @@
   }
 
   NetworkEvents.dataReceived('life:request_open', event => safe('request_open', () => {
+    if (!event.player || !packetOk(event.player, 'request_open', 300)) return
     sendLife(event.player, '')
   }))
 
@@ -1916,6 +2418,10 @@
       return false
     }
     var skills = loadSkills(p)
+    if (!skills) {
+      tell(p, Text.red('[승급 심사] 숙련치를 읽지 못해 중단했습니다. 재료는 그대로입니다.'))
+      return false
+    }
     var cur = skills[sk.id] || { level: 1, xp: 0 }
     var lv = S.clampLevel(cur.level)
 
@@ -1948,6 +2454,22 @@
       return false
     }
 
+    // 저장에 실패하면 재료를 그대로 돌려줄 수 있게, 빼기 전에 환불용 사본을 떠 둔다
+    var refund = []
+    var refundInv = invOf(p)
+    for (var ri = 0; ri < plan.take.length; ri++) {
+      var rt = plan.take[ri]
+      var rStack = refundInv ? invStack(refundInv, rt.slot) : null
+      var rCopy = null
+      try {
+        if (rStack) {
+          rCopy = rStack.copy()
+          rCopy.setCount(Math.floor(Number(rt.count)))
+        }
+      } catch (eRefund) { rCopy = null }
+      refund.push({ id: String(rt.id), count: Math.floor(Number(rt.count)), stack: rCopy })
+    }
+
     if (!applyTake(p, plan.take)) {
       sendLife(p, '승급 심사: 재료를 정리하지 못했습니다. 잠시 후 다시 시도해 주세요.')
       return false
@@ -1955,7 +2477,15 @@
 
     var to = S.promoTo(lv)
     skills[sk.id] = { level: to, xp: 0 }
-    saveSkills(p, skills)
+    if (!saveSkills(p, skills)) {
+      // 재료만 사라지고 단계가 안 오르는 일이 없게 전량 환불한다
+      for (var fi = 0; fi < refund.length; fi++) {
+        if (refund[fi].stack) giveBack(p, refund[fi].stack)
+        else giveItem(p, refund[fi].id, refund[fi].count)
+      }
+      sendLife(p, '승급 심사: 저장에 실패해 재료를 돌려드렸습니다. 잠시 후 다시 시도해 주세요.')
+      return false
+    }
     if (sk.id === 'mining') applyMiningSpeed(p, to, false)
 
     try {
@@ -1976,7 +2506,7 @@
 
   NetworkEvents.dataReceived(PACKET_PROMOTE, event => safe('promote', () => {
     var p = event.player
-    if (!p) return
+    if (!p || !packetOk(p, 'promote', 500)) return
     var id = nbtStr(event.data, 'skill')
     if (!id) id = nbtStr(event.data, 'skillId')
     if (!id) return
@@ -1986,6 +2516,7 @@
   // OP 테스트용 — 지금(또는 다음) 심사 단계의 납품 재료를 준다
   function givePromoMats(p, skillId) {
     var skills = loadSkills(p)
+    if (!skills) return false
     var cur = skills[skillId] || { level: 1, xp: 0 }
     var gate = 0
     for (var i = 0; i < GATES.length; i++) {
@@ -2012,7 +2543,9 @@
   // 인벤토리 위 프로필 바가 "생활 합계 Lv" 를 보여 줄 때 쓰는 가벼운 요청
   NetworkEvents.dataReceived('life:bar', event => safe('bar', () => {
     var p = event.player
+    if (!p || !packetOk(p, 'bar', 1000)) return
     var skills = loadSkills(p)
+    if (!skills) return   // 0 으로 덮지 않는다 — 클라이언트는 마지막 값을 유지한다
     p.sendData('life:bar_info', {
       total: S.stageSum(skills),
       levelsText: S.skillsToText(skills),
@@ -2023,9 +2556,9 @@
   // 인벤토리 장신구 패널에서 칸을 눌렀을 때
   NetworkEvents.dataReceived('life:curio_click', event => safe('curio_click', () => {
     var p = event.player
-    if (!p) return
+    if (!p || !packetOk(p, 'curio_click', 150)) return
     var type = nbtStr(event.data, 'type')
-    if (!type) return
+    if (!type || type.length > 64 || !/^[a-z0-9_:\-]+$/.test(type)) return
     curioClick(p, type, nbtNum(event.data, 'index', -1))
   }))
 
@@ -2051,21 +2584,36 @@
 
   function setLevel(p, skillId, level) {
     var skills = loadSkills(p)
+    if (!skills) {
+      tell(p, Text.red('[생활] 숙련치를 읽지 못해 설정을 중단했습니다.'))
+      return
+    }
     var lv = S.clampLevel(level)
     skills[skillId] = { level: lv, xp: 0 }
-    saveSkills(p, skills)
+    if (!saveSkills(p, skills)) {
+      tell(p, Text.red('[생활] 숙련치 저장에 실패했습니다.'))
+      return
+    }
     if (skillId === 'mining') applyMiningSpeed(p, lv, false)
     sendLife(p, S.skillById(skillId).name + ' ' + lv + '단계 ' + S.levelName(lv) + '(으)로 설정했습니다.')
   }
 
   function resetSkills(p, skillId) {
-    var skills = loadSkills(p)
+    var skills = null
     if (skillId) {
+      skills = loadSkills(p)
+      if (!skills) {
+        tell(p, Text.red('[생활] 숙련치를 읽지 못해 초기화를 중단했습니다.'))
+        return
+      }
       skills[skillId] = { level: 1, xp: 0 }
     } else {
       skills = S.emptySkills()
     }
-    saveSkills(p, skills)
+    if (!saveSkills(p, skills)) {
+      tell(p, Text.red('[생활] 숙련치 저장에 실패했습니다.'))
+      return
+    }
     // 채광을 초기화했으면 채굴 속도 보너스도 0 으로 (다른 스킬만 초기화하면 채광 값 그대로)
     refreshMiningSpeed(p, false)
     sendLife(p, skillId ? (S.skillById(skillId).name + ' 숙련을 초기화했습니다.') : '모든 생활 숙련을 초기화했습니다.')
@@ -2073,6 +2621,7 @@
 
   function infoLines(p) {
     var skills = loadSkills(p)
+    if (!skills) return ['생활 숙련을 읽지 못했습니다.']
     var lines = []
     lines.push('생활 숙련 — 단계 합 ' + S.stageSum(skills) + ' / ' + (S.SKILLS.length * MAX_LEVEL))
     for (var i = 0; i < S.SKILLS.length; i++) {
@@ -2143,7 +2692,7 @@
               var amt = IntegerArgumentType.getInteger(ctx, 'amount')
               addXp(p, id, amt)
               var skills = loadSkills(p)
-              var cur = skills[id]
+              var cur = skills ? skills[id] : { level: 1, xp: 0 }
               tell(p, Text.gray('테스트: ' + S.skillById(id).name + ' +' + amt +
                 ' → ' + cur.level + '단계 · 숙련치 ' + cur.xp))
               sendLife(p, '')
@@ -2248,8 +2797,8 @@
     lines.push('장신구: ' + (handler ? (total + '칸 — ' + kinds.join(', ')) : 'Curios 없음'))
 
     // 채광 채굴 속도 — 지금 붙어 있는 값이 실제로 속성에 반영됐는지 확인
-    var mcur = null
-    try { mcur = loadSkills(p).mining } catch (e4) { mcur = null }
+    var mall = loadSkills(p)
+    var mcur = mall ? mall.mining : null
     var mlv = mcur ? S.clampLevel(mcur.level) : 1
     var mline = '채광 특전: Lv.' + mlv + ' → 채굴 속도 +' + S.miningSpeedPct(mlv) + '%'
     var mh = miningAttrHolder()
@@ -2289,9 +2838,14 @@
       if (!p) return 0
       var server = ctx.source.server
       var sharers = loadSharers(server)
-      var key = playerName(p).toLowerCase()
-      if (on) sharers[key] = playerName(p)
-      else delete sharers[key]
+      var uuid = uuidStr(p)
+      if (!uuid) {
+        tell(p, Text.red('위치 공유 설정을 저장할 수 없습니다. (UUID를 읽지 못함)'))
+        return 0
+      }
+      if (on) sharers.byUuid[uuid] = playerName(p)
+      else delete sharers.byUuid[uuid]
+      delete sharers.legacy[playerName(p).toLowerCase()]   // 옛 닉네임 형식 기록은 정리한다
       saveSharers(server, sharers)
       if (on) {
         tell(p, Text.green('위치 공유를 켰습니다. 같은 설정을 켠 사람끼리 거리·방향이 화면에 보입니다.'))
@@ -2305,7 +2859,8 @@
         var p = ctx.source.player
         if (!p) return 0
         var sharers = loadSharers(ctx.source.server)
-        var on = Boolean(sharers[playerName(p).toLowerCase()])
+        var uuid = uuidStr(p)
+        var on = Boolean(uuid && sharers.byUuid[uuid])
         return applyShare(ctx, !on)
       })
       .then(C.literal('켜기').executes(ctx => applyShare(ctx, true)))
@@ -2315,8 +2870,13 @@
         if (!p) return 0
         var sharers = loadSharers(ctx.source.server)
         var names = []
-        for (var k in sharers) names.push(sharers[k])
+        for (var uuid2 in sharers.byUuid) names.push(sharers.byUuid[uuid2])
+        var legacyCount = 0
+        for (var k in sharers.legacy) legacyCount++
         tell(p, Text.gold('위치 공유 중: ' + (names.length > 0 ? names.join(', ') : '아무도 없습니다')))
+        if (legacyCount > 0) {
+          tell(p, Text.gray('옛 형식으로 켜 둔 ' + legacyCount + '명은 /위치 켜기 를 다시 눌러야 공유됩니다.'))
+        }
         return 1
       }))
   }

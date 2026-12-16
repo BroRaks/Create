@@ -9,9 +9,9 @@
 //    JEI 19.76 에는 구성 버튼을 끄는 공식 설정이 없어서(ClientConfig 확인),
 //    높이 20 버튼이 렌치 버튼(20x20, 오른쪽/아래 6px 여백)을 완전히 덮고
 //    클릭도 먼저 가로채 취소한다. JEI 가 켜져 검색창이 떠도 렌치는 안 보인다.
-//  · 재료 목록 열 수는 8열로 맞춘다. 기본값 9열이면 오른쪽 정렬
-//    목록이 인벤토리 오른쪽 장신구 패널(64px)까지 덮고, 예전에 6열로 맞춰 둔
-//    값이 설정 파일에 남아 있으면 8열이 안 나오므로 값이 다를 때마다 8로 맞춘다.
+//  · 재료 목록 열 수는 최대 8열로 제한한다. 기본값 9열이면 오른쪽 정렬
+//    목록이 인벤토리 오른쪽 장신구 패널(64px)까지 덮기 때문이다. 8열보다 적게
+//    맞춰 둔 개인 설정(예: 6열)은 존중해서 올리지 않고, 8열을 넘을 때만 내린다.
 //    공식 설정 키는 config/jei/jei-client.ini [ingredientList] maxColumns
 //    (기본 9, 최소 2) 이지만, 그 파일은 패처 preserve 규칙(config/*-client.toml만 보존)에
 //    안 걸려 패치마다 덮어써지므로, 런타임 API
@@ -52,10 +52,9 @@
     if (s === null) return
     try { if (!!s.isOverlayEnabled() !== !!on) s.toggleOverlayEnabled() } catch (e) { logOnce('켜고 끄기', e) }
   }
-  function toggle() { setShown(!shown()) }
+  function toggle() { userToggled = true; setShown(!shown()) }
 
-  // 재료 목록 열 수 — 8열.
-  //   값이 8이 아니면(기본 9 · 예전 6열 설정) 8로 맞춘다.
+  // 재료 목록 열 수 — 최대 8열 상한만 강제한다 (그보다 적은 개인 설정은 존중).
   var MAX_COLUMNS = 8
   var $Integer = null
   try { $Integer = Java.loadClass('java.lang.Integer') } catch (eInt) { $Integer = null }
@@ -68,9 +67,9 @@
       if (!cfg) return false
       val = cfg.getIngredientListConfig().maxColumns()
       cur = Number(val.get())   // Rhino: Java Integer 는 Number() 로 풀어야 === 비교가 된다
-      if (cur !== MAX_COLUMNS) {
+      if (cur > MAX_COLUMNS) {
         val.set($Integer ? $Integer.valueOf(MAX_COLUMNS) : MAX_COLUMNS)
-        console.info(TAG + '재료 목록 열 수 ' + cur + ' → ' + MAX_COLUMNS)
+        console.info(TAG + '재료 목록 열 수 ' + cur + ' → ' + MAX_COLUMNS + ' (상한)')
       }
       return true
     } catch (err) {
@@ -79,10 +78,13 @@
     }
   }
 
-  // 월드에 들어갈 때마다 한 번 숨긴다 — 들어온 뒤 JEI 가 늦게 떠도 잡히게 뜰 때까지 본다.
-  // 월드를 나가면(player 없음) 초기화해서 다음 입장 때 다시 숨긴다.
-  // 입장 뒤에는 건드리지 않으므로 버튼/Ctrl+O 로 켠 상태가 유지된다.
-  var hidden = false
+  // 월드에 들어갈 때마다 숨긴다. JEI 가 늦게 뜨거나(상태가 뒤늦게 '켜짐'으로 초기화)
+  // 입장 직후 다시 켜지는 레이스가 있어, 입장 후 5초 동안은 켜져 있으면 다시 끈다.
+  // 단, [검색] 버튼을 직접 누르면 그 뒤로는 건드리지 않는다.
+  // 월드를 나가면 초기화해서 다음 입장 때 다시 숨긴다.
+  var hideUntilTick = 0
+  var userToggled = false
+  var columnsDone = false
   var tickCount = 0
   try {
     ClientEvents.tick(function (event) {
@@ -90,16 +92,16 @@
       var mc = null
       var s = null
       tickCount++
-      if (tickCount % 10 !== 0) return
+      if (tickCount % 5 !== 0) return
       try {
         mc = $Minecraft.getInstance()
-        if (!mc || !mc.player) { hidden = false; return }
-        if (hidden) return
+        if (!mc || !mc.player) { hideUntilTick = 0; userToggled = false; columnsDone = false; return }
+        if (hideUntilTick === 0) hideUntilTick = tickCount + 100 // 입장 후 5초
+        if (!columnsDone) columnsDone = capColumns()
+        if (userToggled || tickCount > hideUntilTick) return
         s = state()
         if (s === null) return
         if (s.isOverlayEnabled()) s.toggleOverlayEnabled()
-        capColumns()
-        hidden = true
       } catch (err) { logOnce('기본 숨김', err) }
     })
   } catch (eTick) { logOnce('틱 등록', eTick) }

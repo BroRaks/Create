@@ -24,6 +24,13 @@
 //     거기에 없는 활성화만 본다. 한 번 처리한 활성화는 그 뒤로 절대 건드리지 않는다.
 //   · 패처는 이 파일을 모르므로(manifest 에 없는 파일) 패치·업데이트로 지워지지 않는다.
 //
+// 타 서버에서는 바꾸지 않는다
+//   · 처음 보는 활성화를 묻지 않고 상시 마이크(음성 감지)로 바꾸면, 다른 서버에 접속했을 때도
+//     마이크가 상시 켜지는 셈이라 위험하다. 그래서 우리 서버(raks.kro.kr)·싱글·로컬에서만
+//     자동 전환하고, 그 밖의 서버에서는 건드리지 않고 '처리함'으로만 기록한다
+//     (그 서버에서 음성 감지를 원하면 음성 설정에서 직접 바꾸면 되고, 그 값은 덮지 않는다).
+//   · 접속 서버를 확인할 수 없으면 바꾸지 않고 다음 틱에 다시 본다.
+//
 // 참고
 //   · 마이크 음소거 키 M → N 은 VoiceMute_Client_v1.js 가 계속 맡는다. 이 파일은 단축키를 건드리지 않는다.
 //   · 근거리(proximity) 활성화만 대상으로 한다. 모드는 근거리 활성화에 INHERIT 를 허용하지 않는다.
@@ -74,6 +81,32 @@
   var passedOnce = false
   var waitWarned = false
   var errorWarned = false
+  var saveFails = 0
+  var retryAtTick = 0 // 저장 실패 시 이 틱 전에는 다시 시도하지 않는다 (매 틱 재시도·로그 폭주 방지)
+
+  // 우리 서버/싱글/로컬인가 — true/false, 확인 불가면 null
+  var McCls = null
+  try { McCls = Java.loadClass('net.minecraft.client.Minecraft') } catch (eMc) { McCls = null }
+  function onOwnServer() {
+    if (!McCls) return null
+    try {
+      var mc = McCls.getInstance()
+      if (!mc) return null
+      try { if (mc.hasSingleplayerServer && mc.hasSingleplayerServer()) return true } catch (e0) {}
+      var sd = null
+      try { sd = mc.getCurrentServer() } catch (e1) { sd = null }
+      if (!sd) return null // 아직 접속 정보 없음 — 판단 보류
+      var ip = ''
+      try { ip = String(sd.ip || '') } catch (e2) { ip = '' }
+      ip = ip.toLowerCase().trim()
+      if (!ip) return null
+      var host = ip.split(':')[0]
+      return host === 'raks.kro.kr' || host.endsWith('.raks.kro.kr')
+        || host === 'localhost' || host === '127.0.0.1' || host === '::1'
+    } catch (e) {
+      return null
+    }
+  }
 
   function markerFile(inst) {
     if (File == null) return null
@@ -164,6 +197,9 @@
     var activations = manager.getActivations()
     if (activations == null || activations.isEmpty()) return false // 서버 접속·활성화 등록 전
 
+    var own = onOwnServer()
+    if (own === null) return false // 접속 서버 확인 전에는 마이크 방식을 바꾸지 않는다
+
     var config = inst.getConfig()
     if (config == null) return false
     var configActivations = config.getActivations()
@@ -198,7 +234,9 @@
       var entry = activationConfig.getConfigType()
       if (entry == null) continue
 
-      if (typeName(entry) === TYPE_PUSH_TO_TALK) {
+      if (!own) {
+        unchanged.push(key) // 타 서버 — 묻지 않고 상시 마이크로 바꾸지 않는다
+      } else if (typeName(entry) === TYPE_PUSH_TO_TALK) {
         entry.set(TypeCls.VOICE)
         changed.push({ key: key, entry: entry })
         console.info('[VoiceActivation] "' + activationName(activation) + '" 활성화를 눌러서 말하기 → 음성 감지로 바꿨습니다')
@@ -217,7 +255,14 @@
         for (var r = 0; r < changed.length; r++) {
           try { changed[r].entry.set(TypeCls.PUSH_TO_TALK) } catch (e5) { /* 무시 */ }
         }
-        console.error('[VoiceActivation] client.toml 저장 실패: ' + e4)
+        saveFails++
+        // 매 틱 다시 시도하면 로그가 폭주한다 — 간격을 늘리고, 5번 실패하면 이번 실행에서는 포기
+        retryAtTick = ticks + Math.min(1200, 100 * saveFails * saveFails)
+        if (saveFails >= 5) {
+          console.error('[VoiceActivation] client.toml 저장에 계속 실패해 이번 실행에서는 중단합니다: ' + e4)
+        } else {
+          console.error('[VoiceActivation] client.toml 저장 실패 (' + saveFails + '/5, 잠시 후 재시도): ' + e4)
+        }
         return false
       }
     }
@@ -235,6 +280,9 @@
   // 서버를 옮겨 다녀도 새 활성화를 처리할 수 있게, 매 틱 확인하되 이미 처리한 것은 바로 건너뛴다.
   ClientEvents.tick(function (event) {
     ticks += 1
+    if (saveFails >= 5) return
+    if (ticks < retryAtTick) return
+    if (passedOnce && ticks % 20 !== 0) return // 적용 뒤에는 새 활성화 확인을 1초에 한 번만
 
     var ok = false
     try {

@@ -47,6 +47,25 @@
   var APPRAISE_MAINTENANCE_KEY = 'appraise_maintenance' // /감정 점검 상태 (강화·각인 점검과 별도)
   var APPRAISE_COST = F.APPRAISE_GOLD || 10000
 
+  // ── 감사 수정(2026-12-16): 원격 감정·연타·환불 ──────────────────
+  //  · 창 세션: 숫돌 우클릭으로 연 경우에만 그 숫돌 근처(8칸)에서 감정/새로고침 가능.
+  //    /감정 · /감정 관리 는 OP 전용 명령이라 그 세션은 거리 제한 없이 유지한다.
+  //    패킷만 보내서는(세션 없음) 감정할 수 없다.
+  //  · 쿨다운: 감정 실행 1초, 새로고침 0.5초 (클라 busy 우회·패킷 연타 차단).
+  //  · 결제: payGold 전후 잔액(은행+금 주괴) 델타로 '실제로 낸 만큼'만 환불한다.
+  //    payGold 가 실패/예외인데 일부만 빠졌으면 빠진 만큼만, 과다 차감이면 초과분만
+  //    즉시 되돌리고, 결제 뒤 예외가 나도 낸 만큼 환불한다 (돈 생성·유실 방지).
+  var DO_COOLDOWN_MS = 1000
+  var REFRESH_COOLDOWN_MS = 500
+  var GRINDSTONE_RANGE = 8 // 블록 중심 기준 거리(칸) — 바닐라 상호작용 거리보다 넉넉하게
+  var OPEN_SESSION = {} // pkey -> { mode:'grindstone'|'command'|'admin', x,y,z, dim }
+  var LAST_DO = {}
+  var LAST_REFRESH = {}
+  var LAST_DENY_MSG = {}
+  var IN_FLIGHT = {}
+  var McBlockPos = null
+  try { McBlockPos = Java.loadClass('net.minecraft.core.BlockPos') } catch (eBP) { McBlockPos = null }
+
   var CORE_WARNED = false
   function core() {
     var c = global.ForgeCore
@@ -61,6 +80,152 @@
       return null
     }
     return c
+  }
+
+  function pkeyOf(c, player) {
+    try { if (c && typeof c.pkey === 'function') return String(c.pkey(player)) } catch (e) {}
+    try { return String(player.username) } catch (e2) {}
+    return 'player'
+  }
+
+  function nowMs() {
+    try { return Number(Date.now()) || 0 } catch (e) { return 0 }
+  }
+
+  // 플레이어 위치/차원 — 환경마다 이름이 달라 쓸 수 있는 경로를 순서대로 본다
+  function playerPos(player) {
+    var x = NaN, y = NaN, z = NaN
+    try { x = Number(player.x); y = Number(player.y); z = Number(player.z) } catch (e) {}
+    if (isNaN(x) || isNaN(y) || isNaN(z)) {
+      try {
+        var p = player.position()
+        x = Number(p.x()); y = Number(p.y()); z = Number(p.z())
+      } catch (e2) {}
+    }
+    if (isNaN(x) || isNaN(y) || isNaN(z)) return null
+    return { x: x, y: y, z: z }
+  }
+
+  function dimOf(player) {
+    try {
+      var d = player.level.dimension
+      if (d) return String(typeof d === 'function' ? d() : d)
+    } catch (e) {}
+    try { return String(player.level.dimension().location()) } catch (e2) {}
+    try { return String(player.dimension) } catch (e3) {}
+    return ''
+  }
+
+  // 그 좌표 블록 id — 읽을 수 없으면 '' (거리 검사만으로 판단, 정상 이용을 막지 않음)
+  function blockIdAtPos(player, x, y, z) {
+    var level = null
+    try { level = player.level } catch (e) { level = null }
+    if (!level) { try { level = player.getLevel() } catch (e2) { level = null } }
+    if (!level) return ''
+    try {
+      var b = level.getBlock(x, y, z)
+      if (b) {
+        try { var a = String(b.id); if (a.indexOf(':') > 0) return a } catch (e3) {}
+        try { var a2 = String(b.kjs$getId()); if (a2.indexOf(':') > 0) return a2 } catch (e4) {}
+      }
+    } catch (e5) {}
+    if (McBlockPos) {
+      try {
+        var pos = new McBlockPos(x, y, z)
+        var st = level.getBlockState(pos)
+        var blk = st.getBlock()
+        try { var k = String(blk.kjs$getKey().location()); if (k.indexOf(':') > 0) return k } catch (e6) {}
+        try { var k2 = String(blk.builtInRegistryHolder().key().location()); if (k2.indexOf(':') > 0) return k2 } catch (e7) {}
+      } catch (e8) {}
+    }
+    return ''
+  }
+
+  // 감정/새로고침 패킷을 받아도 되는 세션인가
+  //   · 관리자 무료 세션(/감정 관리, OP 재확인) → 허용 (기존 동작 유지)
+  //   · /감정 명령 세션 → OP 전용 명령이므로 OP인 동안만 허용 (기존 동작 유지)
+  //   · 숫돌 세션 → 같은 차원 + 숫돌 8칸 이내 + (읽히면) 그 자리에 숫돌이 그대로일 때만
+  //   · 세션 없음 → 거부 (패킷만으로 원격 감정 불가)
+  function sessionAllowed(c, player) {
+    if (!c || !player) return false
+    try { if (c.appraiseFreeOf(player)) return true } catch (e) {}
+    var sess = OPEN_SESSION[pkeyOf(c, player)]
+    if (!sess) return false
+    if (sess.mode === 'admin' || sess.mode === 'command') {
+      try { return typeof c.isOp === 'function' ? !!c.isOp(player) : false } catch (e2) { return false }
+    }
+    if (sess.mode !== 'grindstone') return false
+    var dim = dimOf(player)
+    if (sess.dim && dim && sess.dim !== dim) return false
+    var pp = playerPos(player)
+    if (!pp) return false
+    var dx = pp.x - (sess.x + 0.5)
+    var dy = pp.y - (sess.y + 0.5)
+    var dz = pp.z - (sess.z + 0.5)
+    if (dx * dx + dy * dy + dz * dz > GRINDSTONE_RANGE * GRINDSTONE_RANGE) return false
+    var bid = blockIdAtPos(player, sess.x, sess.y, sess.z)
+    if (bid && bid !== 'minecraft:grindstone') return false
+    return true
+  }
+
+  // 거부 안내 — 연타 패킷으로 안내 패킷을 증폭시키지 않게 0.5초에 한 번만
+  function denySession(c, player) {
+    var key = pkeyOf(c, player)
+    var t = nowMs()
+    if (t - Number(LAST_DENY_MSG[key] || 0) < REFRESH_COOLDOWN_MS) return
+    LAST_DENY_MSG[key] = t
+    sendAppraise(player, '숫돌 가까이에서 감정 창을 다시 열어 주세요.')
+  }
+
+  // ── 결제 델타 검증 ─────────────────────────────────────────────
+  // 은행 잔액(bank, 모르면 -1) + 금 주괴 개수 스냅샷
+  function goldSnapshot(c, player) {
+    try {
+      var gi = c.goldInfo(player)
+      return { bank: Number(gi.bank), ingots: Math.max(0, Math.floor(Number(gi.ingots) || 0)) }
+    } catch (e) {
+      return { bank: -1, ingots: 0 }
+    }
+  }
+
+  // before → after 에서 실제로 빠져나간 양. 은행을 못 읽으면 bankUnknown 표시.
+  function paidDelta(before, after) {
+    var bankKnown = before.bank >= 0 && after.bank >= 0
+    return {
+      bank: bankKnown ? Math.max(0, Math.floor(before.bank - after.bank)) : 0,
+      ingots: Math.max(0, before.ingots - after.ingots),
+      bankUnknown: !bankKnown
+    }
+  }
+
+  // 낸 만큼만 환불. 은행은 입금이 실제로 반영됐는지 델타로 확인해 한 번만 재시도하고,
+  // 금 주괴는 인벤토리가 가득 차면 바닥에 떨어뜨리는 giveId 특성상 개수 델타로
+  // 재시도하면 중복 지급이 되므로 한 번만 준다. 이미 환불한 기록은 다시 환불하지 않는다.
+  function refundPaid(c, player, paid) {
+    if (!paid || paid.refunded) return true
+    paid.refunded = true
+    var bankLeft = Math.max(0, Math.floor(Number(paid.bank) || 0))
+    var ingotsLeft = Math.max(0, Math.floor(Number(paid.ingots) || 0))
+    if (bankLeft <= 0 && ingotsLeft <= 0) return true
+    for (var attempt = 0; attempt < 2 && bankLeft > 0; attempt++) {
+      var before = goldSnapshot(c, player)
+      try { c.refundGold(player, { bank: bankLeft, ingots: 0 }) } catch (e) {}
+      var after = goldSnapshot(c, player)
+      if (before.bank < 0 || after.bank < 0) { bankLeft = 0; break } // 확인 불가 — 중복 입금 방지 위해 중단
+      var got = Math.max(0, Math.floor(after.bank - before.bank))
+      bankLeft = Math.max(0, bankLeft - got)
+    }
+    if (ingotsLeft > 0) {
+      try { c.refundGold(player, { bank: 0, ingots: ingotsLeft }) } catch (e2) {}
+      ingotsLeft = 0
+    }
+    if (bankLeft > 0) {
+      try {
+        console.error('[Appraise] 환불 미완료 — ' + pkeyOf(c, player) + ' 은행 ' + bankLeft + '원 미반환 (관리자 확인 필요)')
+      } catch (e3) {}
+      return false
+    }
+    return true
   }
 
   // 감정 창 열기/새로고침
@@ -97,10 +262,18 @@
 
   // 일반 감정 창 (/감정 · 숫돌) — OP여도 돈이 필요, 무료 세션 전부 해제
   //   무료는 /감정 관리(OP)로 연 세션에서만 (appraiseFreeOf = 감정 세션 + 권한 2)
-  function openAppraise(player) {
+  // sess: { mode:'grindstone', x,y,z } (숫돌 우클릭) 또는 { mode:'command' } (/감정, OP 전용)
+  function openAppraise(player, sess) {
     var c = core()
     if (!c || !player) return
     c.clearAllAdminSessions(player)
+    if (sess && sess.mode === 'grindstone') {
+      OPEN_SESSION[pkeyOf(c, player)] = { mode: 'grindstone', x: Math.floor(sess.x), y: Math.floor(sess.y), z: Math.floor(sess.z), dim: dimOf(player) }
+    } else if (sess && sess.mode === 'command') {
+      OPEN_SESSION[pkeyOf(c, player)] = { mode: 'command', x: 0, y: 0, z: 0, dim: dimOf(player) }
+    } else {
+      delete OPEN_SESSION[pkeyOf(c, player)]
+    }
     sendAppraise(player, '')
   }
 
@@ -111,6 +284,7 @@
     c.clearAllAdminSessions(player)
     c.setAppraiseAdminSession(player)
     c.clearLastBlock(player)
+    OPEN_SESSION[pkeyOf(c, player)] = { mode: 'admin', x: 0, y: 0, z: 0, dim: dimOf(player) }
     sendAppraise(player, '관리자 무료 감정 창입니다 — 이 창에서만 ' + S.goldText(APPRAISE_COST) + '원 없이 감정합니다.')
   }
 
@@ -131,6 +305,7 @@
     // 무료는 /감정 관리로 연 관리자 감정창 세션에서만 (세션 + OP 권한을 서버가 다시 확인)
     var adminFree = c.appraiseFreeOf(player)
     var goldPlan = null
+    var paid = null // 실제로 낸 양 { bank, ingots, refunded } — 환불은 이만큼만
     if (!adminFree) {
       goldPlan = c.planGold(player, APPRAISE_COST)
       if (!goldPlan.ok) {
@@ -138,25 +313,77 @@
           S.goldText(goldPlan.balance) + '원 + 금 주괴 ' + goldPlan.haveIngots + '개)')
         return
       }
-      if (!c.payGold(player, goldPlan)) {
-        c.refundGold(player, goldPlan)
+      // 결제 전후 델타 검증 — payGold 반환값만 믿지 않는다.
+      //   (은행 차감 API 서명이 여럿이라, 성공했는데 실패로 보이거나 여러 번 빠질 수 있다)
+      var beforePay = goldSnapshot(c, player)
+      var payOk = false
+      var payErr = null
+      try { payOk = !!c.payGold(player, goldPlan) } catch (ePay) { payOk = false; payErr = ePay }
+      var delta = paidDelta(beforePay, goldSnapshot(c, player))
+      if (delta.bankUnknown && goldPlan.bank > 0) {
+        // 잔액을 못 읽어 델타를 확정할 수 없음 — 계획만큼 낸 것으로 보고 환불 대상에 넣되 로그를 남긴다
+        delta.bank = goldPlan.bank
+        try { console.error('[Appraise] 결제 뒤 은행 잔액을 읽지 못했습니다 — ' + pkeyOf(c, player)) } catch (eLog) {}
+      }
+      if (!payOk) {
+        // 실패했는데 일부/전부 빠졌으면 빠진 만큼만 환불 (안 빠졌으면 환불 없음 = 돈 생성 방지)
+        refundPaid(c, player, { bank: delta.bank, ingots: delta.ingots, refunded: false })
+        if (payErr) { try { console.error('[Appraise] 결제 예외: ' + payErr) } catch (eLog2) {} }
         sendAppraise(player, '감정 비용을 내지 못했습니다.')
         return
       }
+      if (delta.bank < goldPlan.bank || delta.ingots < goldPlan.ingots) {
+        // 성공이라는데 실제로는 덜 빠짐 — 감정을 진행하지 않고 빠진 만큼만 환불
+        refundPaid(c, player, { bank: delta.bank, ingots: delta.ingots, refunded: false })
+        try {
+          console.error('[Appraise] 결제 델타 부족 — ' + pkeyOf(c, player) +
+            ' 계획 은행 ' + goldPlan.bank + '/주괴 ' + goldPlan.ingots +
+            ' 실제 은행 ' + delta.bank + '/주괴 ' + delta.ingots)
+        } catch (eLog3) {}
+        sendAppraise(player, '감정 비용을 내지 못했습니다.')
+        return
+      }
+      // 과다 차감(여러 번 빠짐)이면 초과분만 즉시 되돌린다. 되돌리기가 안 되면 전부 환불하고 중단.
+      var excess = {
+        bank: delta.bank - goldPlan.bank,
+        ingots: delta.ingots - goldPlan.ingots,
+        refunded: false
+      }
+      if ((excess.bank > 0 || excess.ingots > 0) && !refundPaid(c, player, excess)) {
+        refundPaid(c, player, { bank: goldPlan.bank, ingots: goldPlan.ingots, refunded: false })
+        sendAppraise(player, '감정 비용을 내지 못했습니다.')
+        return
+      }
+      paid = { bank: goldPlan.bank, ingots: goldPlan.ingots, refunded: false }
     }
-    c.syncInv(player)
 
+    // 결제 뒤 예외가 나도 낸 만큼은 반드시 환불한다 (저장이 끝난 뒤 예외는 환불하지 않음)
+    var committed = false
     var prevGrade = state.grade
-    var roll = 0
-    try { roll = Math.floor(Math.random() * S.GRADE_WEIGHT_SUM) } catch (e) { roll = 0 }
-    var grade = S.rollGrade(roll)
-    var slots = S.clampSlots(state.slots, grade) // 줄어든 칸의 인첸트는 여기서 빠진다
-    if (!c.commitState(player, key, stack, state.enh, state.lock, grade, slots)) {
-      if (!adminFree) c.refundGold(player, goldPlan)
-      sendAppraise(player, '감정 결과를 저장하지 못했습니다.' + (adminFree ? '' : ' (비용은 돌려드렸습니다)'))
-      return
+    var grade = prevGrade
+    try {
+      c.syncInv(player)
+      var roll = 0
+      try { roll = Math.floor(Math.random() * S.GRADE_WEIGHT_SUM) } catch (e) { roll = 0 }
+      grade = S.rollGrade(roll)
+      var slots = S.clampSlots(state.slots, grade) // 줄어든 칸의 인첸트는 여기서 빠진다
+      if (!c.commitState(player, key, stack, state.enh, state.lock, grade, slots)) {
+        var refunded = adminFree ? true : refundPaid(c, player, paid)
+        sendAppraise(player, '감정 결과를 저장하지 못했습니다.' +
+          (adminFree ? '' : (refunded ? ' (비용은 돌려드렸습니다)' : ' (환불에 실패했습니다 — 관리자에게 알려 주세요)')))
+        return
+      }
+      committed = true
+      c.refreshPlayer(player)
+    } catch (eRun) {
+      try { console.error('[Appraise] 감정 실행 예외 (저장 ' + (committed ? '완료' : '전') + '): ' + eRun) } catch (eLog4) {}
+      if (!committed && !adminFree) refundPaid(c, player, paid)
+      if (!committed) {
+        try { sendAppraise(player, '감정에 실패했습니다.' + (adminFree ? '' : ' (비용은 돌려드렸습니다)')) } catch (eSend) {}
+        return
+      }
+      // 저장은 됐으므로 결과 안내를 계속 보낸다
     }
-    c.refreshPlayer(player)
     var g = S.gradeById(grade)
     var msg = '감정 완료 — ' + S.gradeTag(grade) + ' ' + (g ? g.name : '') +
       ' · 각인 ' + S.gradeSlots(grade) + '칸' + (S.gradeSlots(grade) > 0 ? (' · 최대 Lv.' + S.gradeMaxLv(grade)) : '') +
@@ -182,6 +409,12 @@
     if (!c) return
     c.safe('appraise_refresh', () => {
       if (c.blockIfMaintenance(event.player, APPRAISE_MAINTENANCE_KEY, '감정')) return
+      // 새로고침 스팸 차단 — 너무 잦으면 응답 없이 버린다 (증폭 방지)
+      var key = pkeyOf(c, event.player)
+      var t = nowMs()
+      if (t - Number(LAST_REFRESH[key] || 0) < REFRESH_COOLDOWN_MS) return
+      LAST_REFRESH[key] = t
+      if (!sessionAllowed(c, event.player)) { denySession(c, event.player); return }
       sendAppraise(event.player, '')
     })
   })
@@ -189,7 +422,10 @@
   NetworkEvents.dataReceived('appraise:close', event => {
     var c = core()
     if (!c) return
-    c.safe('appraise_close', () => { c.clearAppraiseAdminSession(event.player) })
+    c.safe('appraise_close', () => {
+      c.clearAppraiseAdminSession(event.player)
+      delete OPEN_SESSION[pkeyOf(c, event.player)]
+    })
   })
 
   NetworkEvents.dataReceived('appraise:do', event => {
@@ -197,7 +433,19 @@
     if (!c) return
     c.safe('appraise_do', () => {
       if (c.blockIfMaintenance(event.player, APPRAISE_MAINTENANCE_KEY, '감정')) return
-      runAppraise(event.player, c.nbtStr(event.data, 'key'), c.nbtStr(event.data, 'item'))
+      var key = pkeyOf(c, event.player)
+      // 연타 차단 — 실행 중이거나 직전 실행 1초 이내면 응답 없이 버린다 (다중 차감 방지)
+      if (IN_FLIGHT[key]) return
+      var t = nowMs()
+      if (t - Number(LAST_DO[key] || 0) < DO_COOLDOWN_MS) return
+      if (!sessionAllowed(c, event.player)) { denySession(c, event.player); return }
+      LAST_DO[key] = t
+      IN_FLIGHT[key] = true
+      try {
+        runAppraise(event.player, c.nbtStr(event.data, 'key'), c.nbtStr(event.data, 'item'))
+      } finally {
+        delete IN_FLIGHT[key]
+      }
     })
   })
 
@@ -213,6 +461,20 @@
     } catch (e) { return true }
   }
 
+  // 로그아웃하면 창 세션·쿨다운을 지운다 (재접속 후 옛 세션으로 감정 불가)
+  try {
+    PlayerEvents.loggedOut(event => {
+      var c = core()
+      if (!c || !event.player) return
+      var key = pkeyOf(c, event.player)
+      delete OPEN_SESSION[key]
+      delete LAST_DO[key]
+      delete LAST_REFRESH[key]
+      delete LAST_DENY_MSG[key]
+      delete IN_FLIGHT[key]
+    })
+  } catch (eLogout) {}
+
   BlockEvents.rightClicked('minecraft:grindstone', event => {
     // 감정 창 열기 → 그 다음 취소.
     //  ⚠ cancel() 은 EventExit 예외로 핸들러를 끝내므로 try/catch 로 감싸지 말고 마지막에.
@@ -223,7 +485,22 @@
           var player = event.player
           if (!player) return
           c.rememberBlock(player, event.block, 'appraise')
-          openAppraise(player)
+          var lb = c.lastBlockOf(player)
+          var bx = NaN, by = NaN, bz = NaN
+          if (lb && lb.mode === 'appraise') { bx = Number(lb.x); by = Number(lb.y); bz = Number(lb.z) }
+          if (isNaN(bx) || isNaN(by) || isNaN(bz)) {
+            try {
+              var pos = event.block.pos
+              bx = Number(pos.getX()); by = Number(pos.getY()); bz = Number(pos.getZ())
+            } catch (ePos) {}
+          }
+          if (isNaN(bx) || isNaN(by) || isNaN(bz)) {
+            try { bx = Number(event.block.x); by = Number(event.block.y); bz = Number(event.block.z) } catch (ePos2) {}
+          }
+          // 좌표를 못 읽으면 세션을 만들지 않는다 — 거리 검증 없는 감정은 허용하지 않음
+          openAppraise(player, (!isNaN(bx) && !isNaN(by) && !isNaN(bz))
+            ? { mode: 'grindstone', x: bx, y: by, z: bz }
+            : { mode: 'none' })
         })
       }
     }
@@ -245,7 +522,7 @@
       var p = asPlayer(ctx)
       if (!p) return 0
       c.clearLastBlock(p)
-      openAppraise(p)
+      openAppraise(p, { mode: 'command' })
       return 1
     })
     // 관리 진입 = 무료 (OP 전용). 일반 진입(/감정 · 숫돌)은 openAppraise 가 무료 세션을 지운다.

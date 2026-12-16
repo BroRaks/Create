@@ -110,6 +110,10 @@
     dropBooksStripped: 0, // L3 에서 책을 못 바꾸고 stored_enchantments 만 뗀 수
     merchantOpens: 0, // L4 에서 살펴본 상인 수
     merchantBooks: 0, // L4 에서 지운 마법부여 책 거래 수
+    merchantEnchanted: 0, // L4 에서 지운 인첸트 장비 거래 수
+    spawnRemoved: 0,  // L2 에서 인첸트를 못 떼어 통째로 없앤 몹 장비 수 (fail-closed)
+    dropRemoved: 0,   // L3 에서 인첸트를 못 떼어 드롭에서 뺀 아이템 수 (fail-closed)
+    tableEmptied: 0,  // L1 정리 실패로 빈 테이블로 갈아끼운 수 (fail-closed)
     ms: 0             // L1 이 테이블을 훑는 데 쓴 시간(ms)
   }
 
@@ -140,6 +144,7 @@
   var McJsonPrimitive = loadClass('com.google.gson.JsonPrimitive')
   var McDataComponents = loadClass('net.minecraft.core.component.DataComponents')
   var McItemEnch = loadClass('net.minecraft.world.item.enchantment.ItemEnchantments')
+  var McItemEnchMutable = loadClass('net.minecraft.world.item.enchantment.ItemEnchantments$Mutable')
   var McLivingEntity = loadClass('net.minecraft.world.entity.LivingEntity')
   var McPlayer = loadClass('net.minecraft.world.entity.player.Player')
   var McBuiltInRegistries = loadClass('net.minecraft.core.registries.BuiltInRegistries')
@@ -174,15 +179,17 @@
     }
   }
 
-  // 마법부여 책인가 — stored_enchantments 가 있거나, 아이템 자체가 minecraft:enchanted_book
+  // 마법부여 책인가 — 아이템 자체가 minecraft:enchanted_book 일 때만.
+  //   stored_enchantments 만으로 판정하면 stored 가 붙은 장비까지 책으로 오인해
+  //   드롭에서 일반 책으로 바꿔 버린다. id 를 못 읽을 때만 stored 로 추정한다.
   function isEnchantedBookStack(stack) {
     if (!stack) return false
+    var id = itemIdOf(stack)
+    if (id) return id === ENCHANTED_BOOK_ID
     if (McDataComponents) {
-      var has = false
-      try { has = !!stack.has(McDataComponents.STORED_ENCHANTMENTS) } catch (e1) { has = false }
-      if (has) return true
+      try { return !!stack.has(McDataComponents.STORED_ENCHANTMENTS) } catch (e1) { return false }
     }
-    return itemIdOf(stack) === ENCHANTED_BOOK_ID
+    return false
   }
 
   // custom_data 에 fsys_* 가 하나라도 있으면 true (절대 건드리면 안 되는 장비)
@@ -206,34 +213,60 @@
     }
   }
 
+  // 컴포넌트 안 마법부여 개수. 읽을 수 없으면 -1.
+  function enchCount(stack, comp) {
+    if (!McDataComponents || !McItemEnch || stack == null || !comp) return -1
+    try {
+      var got = stack.getOrDefault(comp, McItemEnch.EMPTY)
+      if (!got) return 0
+      return Math.floor(Number(got.keySet().size()))
+    } catch (e) {
+      return -1
+    }
+  }
+
+  // 인첸트가 붙어 있는가 — enchantments/stored_enchantments 양쪽 + isEnchanted.
+  //   stored 만 있는 책·장비는 isEnchanted() 가 false 라 예전엔 통과했다.
+  //   개수를 못 읽는데 isEnchanted 면 true (fail-closed 쪽).
+  function hasAnyEnchant(stack) {
+    if (stack == null) return false
+    var enchanted = false
+    try { enchanted = !!stack.isEnchanted() } catch (e1) { enchanted = false }
+    if (enchanted) return true
+    if (!McDataComponents) return false
+    return enchCount(stack, McDataComponents.ENCHANTMENTS) > 0 ||
+      enchCount(stack, McDataComponents.STORED_ENCHANTMENTS) > 0
+  }
+
   // 아이템 하나를 살핀다.
   //   0 = 그대로, 1 = 장비 인첸트를 뗐다, 2 = 마법부여 책을 찾았다(아직 안 건드림),
-  //   3 = 보호 장비(fsys_*)에서 수선만 뗐다, 4 = 보호 책에서 수선만 뗐다
+  //   3 = 보호 장비(fsys_*)에서 수선만 뗐다, 4 = 보호 책에서 수선만 뗐다,
+  //   5 = 인첸트를 떼지 못해 아직 붙어 있다 (부르는 쪽에서 아이템 자체를 막아야 함)
   function stripStack(stack) {
     if (!McDataComponents || stack == null) return 0
     try { if (stack.isEmpty()) return 0 } catch (e0) { return 0 }
-    var enchanted = false
-    try { enchanted = !!stack.isEnchanted() } catch (e1) { enchanted = false }
-    if (enchanted) {
-      if (isProtected(stack)) {
-        // 보호 장비라도 수선(minecraft:mending)만은 뗀다 — 다른 인첸트·fsys_* 는 그대로
-        return stripBlockedFromComponent(stack, McDataComponents.ENCHANTMENTS) > 0 ? 3 : 0
-      }
-      try {
-        stack.remove(McDataComponents.ENCHANTMENTS)
-        return 1
-      } catch (e2) {
-        warnOnce('strip', '인첸트를 떼지 못했습니다: ' + shortErr(e2))
-        return 0
-      }
+    var isBook = isEnchantedBookStack(stack)
+    if (!hasAnyEnchant(stack) && !isBook) return 0
+    if (isProtected(stack)) {
+      // 보호 장비라도 수선(minecraft:mending)만은 뗀다 — 다른 인첸트·fsys_* 는 그대로
+      var removed = stripBlockedFromComponent(stack, McDataComponents.ENCHANTMENTS) +
+        stripBlockedFromComponent(stack, McDataComponents.STORED_ENCHANTMENTS)
+      return removed > 0 ? (isBook ? 4 : 3) : 0
     }
-    if (isEnchantedBookStack(stack)) {
-      if (isProtected(stack)) {
-        return stripBlockedFromComponent(stack, McDataComponents.STORED_ENCHANTMENTS) > 0 ? 4 : 0
-      }
-      return 2
+    if (isBook) return 2
+    try {
+      stack.remove(McDataComponents.ENCHANTMENTS)
+      stack.remove(McDataComponents.STORED_ENCHANTMENTS)
+    } catch (e2) {
+      warnOnce('strip', '인첸트를 떼지 못했습니다: ' + shortErr(e2))
+      return 5
     }
-    return 0
+    // 떼어낸 뒤에도 남아 있으면 통과시키지 않는다 (fail-closed)
+    if (hasAnyEnchant(stack)) {
+      warnOnce('stripVerify', '인첸트를 뗀 뒤에도 남아 있습니다 — 아이템 자체를 막습니다.')
+      return 5
+    }
+    return 1
   }
 
   // ═════════════════════════════════════════════════════════════
@@ -265,10 +298,10 @@
       while (it.hasNext()) {
         var h = it.next()
         var id = holderIdOf(h)
-        if (!id) continue
         var lv = 1
         try { lv = Math.max(1, Math.floor(Number(got.getLevel(h)) || 1)) } catch (eLv) { lv = 1 }
-        entries.push({ holder: h, id: String(id).toLowerCase(), lv: lv })
+        // id 를 못 읽은 항목을 빼면 재부착 때 조용히 삭제된다 — unknown 으로 표시해 중단시킨다
+        entries.push({ holder: h, id: String(id || '').toLowerCase(), lv: lv, unknown: !id })
       }
     } catch (eRead) {
       warnOnce('mendingRead', '인첸트 컴포넌트를 읽지 못했습니다: ' + shortErr(eRead))
@@ -279,6 +312,10 @@
     var keep = []
     var removed = 0
     for (var i = 0; i < entries.length; i++) {
+      if (entries[i].unknown) {
+        warnOnce('mendingUnknown', 'id를 읽을 수 없는 마법부여가 있어 수선 정리를 중단합니다 (다른 마법부여 삭제 방지).')
+        return 0
+      }
       if (entries[i].id === MENDING_ID) removed++
       else keep.push(entries[i])
     }
@@ -288,45 +325,84 @@
     var snapshot = null
     try { snapshot = stack.getOrDefault(comp, null) } catch (eSnap) { snapshot = null }
 
-    // ⚠ 1.21.1 `ItemStack#enchant` 는 컴포넌트가 없으면(get == null) 아무것도 쓰지 않는다
-    //   (EnchantmentHelper.updateEnchantments 바이트코드 확인). remove 만 하고 다시 붙이면
-    //   전부 무시되므로, 남길 것이 있으면 EMPTY 로 '존재'하게 만든 뒤 붙인다 (2026-12-15).
-    var cleared = false
-    if (keep.length === 0) {
-      try { stack.remove(comp); cleared = true } catch (e0) {}
-      if (!cleared) {
-        try { stack.set(comp, McItemEnch.EMPTY); cleared = true } catch (e1) {}
-      }
-    } else {
-      try { stack.remove(comp); cleared = true } catch (e2s) {}
-      // 1.21.1: 컴포넌트가 없으면 enchant 가 아무것도 쓰지 않는다 → EMPTY 로 다시 만든다
-      try { stack.set(comp, McItemEnch.EMPTY); cleared = true } catch (e3s) {}
-    }
-    if (!cleared) {
-      warnOnce('mendingClear', '인첸트 컴포넌트를 비우지 못했습니다: 수선을 그대로 둡니다.')
-      return 0
-    }
-    for (var k = 0; k < keep.length; k++) {
+    // 남길 것만으로 컴포넌트를 새로 만들어 쓴다.
+    //   ⚠ stack.enchant() 재부착은 아이템 종류에 따라 쓰는 컴포넌트가 갈린다
+    //     (책이면 stored, 아니면 enchantments) — 반대쪽 컴포넌트를 정리할 때
+    //     남길 마법부여가 엉뚱한 컴포넌트로 가서 검증에 걸리고 되돌려졌다.
+    //   → ItemEnchantments.Mutable 로 직접 구성해 대상 컴포넌트에 쓴다.
+    var wrote = false
+    if (McItemEnchMutable) {
       try {
-        stack.enchant(keep[k].holder, keep[k].lv)
-      } catch (e2) {
-        warnOnce('mendingApply', '인첸트를 다시 붙이지 못했습니다 ' + keep[k].id + ': ' + shortErr(e2))
+        if (keep.length === 0) {
+          try { stack.remove(comp) } catch (eRm) { stack.set(comp, McItemEnch.EMPTY) }
+        } else {
+          var mut = new McItemEnchMutable(McItemEnch.EMPTY)
+          for (var k = 0; k < keep.length; k++) mut.set(keep[k].holder, keep[k].lv)
+          stack.set(comp, mut.toImmutable())
+        }
+        wrote = true
+      } catch (eMut) {
+        warnOnce('mendingMutable', '인첸트 컴포넌트를 다시 만들지 못했습니다: ' + shortErr(eMut))
+        wrote = false
+      }
+    }
+    if (!wrote) {
+      // 폴백: 비우고 enchant 로 다시 붙이기
+      //   ⚠ 1.21.1 ItemStack#enchant 는 컴포넌트가 없으면 아무것도 쓰지 않으므로
+      //     남길 것이 있으면 EMPTY 로 '존재'하게 만들어 두고 붙인다 (2026-12-15).
+      var cleared = false
+      if (keep.length === 0) {
+        try { stack.remove(comp); cleared = true } catch (e0) {}
+        if (!cleared) {
+          try { stack.set(comp, McItemEnch.EMPTY); cleared = true } catch (e1) {}
+        }
+      } else {
+        try { stack.remove(comp); cleared = true } catch (e2s) {}
+        try { stack.set(comp, McItemEnch.EMPTY); cleared = true } catch (e3s) {}
+      }
+      if (!cleared) {
+        warnOnce('mendingClear', '인첸트 컴포넌트를 비우지 못했습니다: 수선을 그대로 둡니다.')
+        return 0
+      }
+      for (var k2 = 0; k2 < keep.length; k2++) {
+        try {
+          stack.enchant(keep[k2].holder, keep[k2].lv)
+        } catch (e2) {
+          warnOnce('mendingApply', '인첸트를 다시 붙이지 못했습니다 ' + keep[k2].id + ': ' + shortErr(e2))
+          try { stack.enchant(keep[k2].holder, keep[k2].lv) } catch (e3) {}
+        }
       }
     }
 
-    // 되읽어 확인 — 수선이 사라졌고, 남긴 마법부여는 그대로인지
+    // 되읽어 확인 — 수선이 사라졌고, 남긴 마법부여가 id·레벨까지 정확히 그대로인지
     var still = 0
     var kept = 0
+    var want = {}
+    for (var w = 0; w < keep.length; w++) {
+      var wk = keep[w].id + '@' + keep[w].lv
+      want[wk] = Number(want[wk] || 0) + 1
+    }
+    var exact = true
     try {
       var after = stack.getOrDefault(comp, McItemEnch.EMPTY)
       var it2 = after.keySet().iterator()
+      var afterCount = 0
       while (it2.hasNext()) {
+        afterCount++
         var h2 = it2.next()
-        if (String(holderIdOf(h2)).toLowerCase() === MENDING_ID) still++
-        else kept++
+        var id2 = String(holderIdOf(h2) || '').toLowerCase()
+        if (!id2) { exact = false; continue }
+        if (id2 === MENDING_ID) { still++; exact = false; continue }
+        kept++
+        var lv2 = 1
+        try { lv2 = Math.max(1, Math.floor(Number(after.getLevel(h2)) || 1)) } catch (eLv2) { lv2 = 1 }
+        var ak = id2 + '@' + lv2
+        if (Number(want[ak] || 0) <= 0) exact = false
+        else want[ak] = want[ak] - 1
       }
-    } catch (eVerify) { still = 0 }
-    if (still > 0 || kept < keep.length) {
+      if (afterCount !== keep.length) exact = false
+    } catch (eVerify) { exact = false }
+    if (still > 0 || !exact) {
       if (snapshot) {
         try { stack.set(comp, snapshot) } catch (eRestore) {
           warnOnce('mendingRestore', '원래 인첸트를 되돌리지 못했습니다: ' + shortErr(eRestore))
@@ -343,11 +419,12 @@
     if (!McDataComponents || stack == null) return false
     try {
       stack.remove(McDataComponents.STORED_ENCHANTMENTS)
-      return true
+      stack.remove(McDataComponents.ENCHANTMENTS)
     } catch (e) {
-      warnOnce('stripBook', '마법부여 책의 stored_enchantments 를 떼지 못했습니다: ' + shortErr(e))
+      warnOnce('stripBook', '마법부여 책의 인첸트를 떼지 못했습니다: ' + shortErr(e))
       return false
     }
+    return !hasAnyEnchant(stack)
   }
 
   // 떨어진 마법부여 책을 같은 개수의 '일반 책'으로 바꾼다 (교체 실패 시 false)
@@ -444,25 +521,27 @@
       var path = pathOf(fnName)
 
       // ① 인첸트를 붙이는 함수 (책 포함 — KEEP_BOOKS=true 일 때만 책을 남긴다)
-      if (BLOCKED_FUNCS[path] === 1) {
+      //   이름 목록(denylist)만으로는 모드 함수가 빠져나가므로, 경로에 'enchant' 가
+      //   들어간 함수는 전부 막는다 (enchant_randomly·set_enchantments·모드 변형 포함).
+      if (BLOCKED_FUNCS[path] === 1 || path.indexOf('enchant') >= 0) {
         if (isBook && KEEP_BOOKS) { kept.add(f); books++; continue }
         removed++
         continue
       }
 
-      // ② set_components 로 인첸트를 직접 넣는 경우
-      if (path === 'set_components' && fo.has('components')) {
+      // ② components 로 인첸트를 직접 넣는 경우 — 함수 이름을 가리지 않고 키를 뺀다
+      if (fo.has('components')) {
         var compsEl = fo.get('components')
         if (isObj(compsEl)) {
           var comps = compsEl.getAsJsonObject()
           var dropped = 0
-          // 장비의 인첸트 (책에는 붙지 않는다)
-          if (!isBook && comps.has('minecraft:enchantments')) {
+          // 장비의 인첸트 (책이어도 enchantments 쪽은 뺀다)
+          if (comps.has('minecraft:enchantments')) {
             try {
               comps.remove('minecraft:enchantments')
               dropped++
             } catch (eComp) {
-              warnOnce('components', 'set_components 의 enchantments 정리 실패: ' + shortErr(eComp))
+              warnOnce('components', 'components 의 enchantments 정리 실패: ' + shortErr(eComp))
             }
           }
           // 마법부여 책의 마법 (책을 막을 때만)
@@ -471,12 +550,12 @@
               comps.remove('minecraft:stored_enchantments')
               dropped++
             } catch (eComp2) {
-              warnOnce('components2', 'set_components 의 stored_enchantments 정리 실패: ' + shortErr(eComp2))
+              warnOnce('components2', 'components 의 stored_enchantments 정리 실패: ' + shortErr(eComp2))
             }
           }
           if (dropped > 0) {
             removed += dropped
-            if (comps.size() === 0) continue // 넣을 게 없어진 함수는 통째로 버린다
+            if (path === 'set_components' && comps.size() === 0) continue // 넣을 게 없어진 함수는 통째로 버린다
           }
         }
       }
@@ -545,8 +624,25 @@
     STATS.fail++
     if (STATS.failNames.length < 30) STATS.failNames.push(name + '(' + stage + ')')
     if (STATS.fail <= 10) {
-      console.warn(TAG + ' ' + name + ' — ' + stage + ' 실패, 이 테이블은 원본 그대로 둡니다: ' + shortErr(err))
+      console.warn(TAG + ' ' + name + ' — ' + stage + ' 실패: ' + shortErr(err))
     }
+  }
+
+  // 정리 실패가 확정된 테이블은 원본을 통과시키지 않고 빈 테이블로 막는다 (fail-closed).
+  //   인첸트 루트가 새는 것보다 그 테이블 루트가 안 나오는 쪽을 택한다.
+  function emptyTableFailClosed(event, name, stage, err) {
+    logTableFail(name, stage, err)
+    try {
+      if (McLootTable && McLootTable.EMPTY) {
+        event.setTable(McLootTable.EMPTY)
+        STATS.tableEmptied++
+        console.error(TAG + ' ' + name + ' — 정리 실패로 빈 루트 테이블로 막았습니다 (' + stage + ')')
+        return
+      }
+    } catch (eEmpty) {
+      console.error(TAG + ' ' + name + ' — 빈 테이블 교체까지 실패했습니다: ' + shortErr(eEmpty))
+    }
+    console.error(TAG + ' ' + name + ' — 원본 테이블이 그대로 남았습니다. 인첸트 루트가 나올 수 있습니다.')
   }
 
   // 시간 측정은 바깥에서 감싼다 (중간에 return 이 많아서)
@@ -588,21 +684,28 @@
 
     // ② 인첸트 함수·마법부여 책 정리 (실제로 바뀐 게 있을 때만 되돌린다)
     var local = { removed: 0, books: 0, bookEntries: 0, mending: 0 }
-    try { walkNode(json, local) } catch (eW) { logTableFail(name, 'walk', eW); return }
+    try { walkNode(json, local) } catch (eW) {
+      // 인첸트 흔적이 있는 테이블이면 원본을 통과시키지 않는다
+      var hasEnchantMark = false
+      try { hasEnchantMark = String(json).indexOf('enchant') >= 0 } catch (eMark) { hasEnchantMark = true }
+      if (hasEnchantMark || local.removed > 0 || local.bookEntries > 0) emptyTableFailClosed(event, name, 'walk', eW)
+      else logTableFail(name, 'walk', eW)
+      return
+    }
     STATS.books += local.books
     if (local.removed <= 0 && local.bookEntries <= 0 && local.mending <= 0) return
 
-    // ③ JSON → 테이블
+    // ③ JSON → 테이블 (여기까지 왔으면 인첸트/책이 있던 테이블 — 실패하면 빈 테이블로 막는다)
     var rebuilt = null
     try {
       var dec = McLootTable.DIRECT_CODEC.parse(ops, json)
       var opt2 = dec.result()
       if (opt2 != null && opt2.isPresent()) rebuilt = opt2.get()
-      else { logTableFail(name, 'decode', dec); return }
-    } catch (eDe) { logTableFail(name, 'decode', eDe); return }
+      else { emptyTableFailClosed(event, name, 'decode', dec); return }
+    } catch (eDe) { emptyTableFailClosed(event, name, 'decode', eDe); return }
 
     // ④ 갈아끼운다
-    try { event.setTable(rebuilt) } catch (eSet) { logTableFail(name, 'setTable', eSet); return }
+    try { event.setTable(rebuilt) } catch (eSet) { emptyTableFailClosed(event, name, 'setTable', eSet); return }
 
     STATS.changed++
     STATS.removed += local.removed
@@ -670,6 +773,13 @@
         else if (r === 2) {
           // 몹 장비 칸은 새 아이템으로 갈아 끼우기 어려워서 마법만 뗀다 (일반 책으로 교체는 L3 드롭에서)
           if (stripBookInPlace(st)) STATS.spawnBooks++
+          else r = 5
+        }
+        if (r === 5) {
+          // 인첸트를 떼지 못했으면 장비 자체를 없앤다 (fail-closed)
+          try { st.setCount(0); STATS.spawnRemoved++ } catch (eKill) {
+            warnOnce('spawnKill', '인첸트 장비를 없애지 못했습니다: ' + shortErr(eKill))
+          }
         }
       }
     } catch (e) {
@@ -689,7 +799,8 @@
       if (list == null) return
       var n = 0
       try { n = list.size() } catch (eS) { n = 0 }
-      for (var i = 0; i < n; i++) {
+      // 뒤에서부터 — fail-closed 로 드롭을 뺄 때 인덱스가 밀리지 않게
+      for (var i = n - 1; i >= 0; i--) {
         var ie = null
         try { ie = list.get(i) } catch (eG) { ie = null }
         if (ie == null) continue
@@ -699,9 +810,21 @@
         var r = stripStack(st)
         if (r === 1) { STATS.dropStripped++; continue }
         if (r === 3 || r === 4) { STATS.dropMending++; continue }
-        if (r !== 2) continue
-        if (replaceWithPlainBook(ie, st)) STATS.dropBooks++
-        else if (stripBookInPlace(st)) STATS.dropBooksStripped++
+        if (r === 2) {
+          if (replaceWithPlainBook(ie, st)) { STATS.dropBooks++; continue }
+          if (stripBookInPlace(st)) { STATS.dropBooksStripped++; continue }
+          r = 5
+        }
+        if (r === 5) {
+          // 인첸트를 떼지 못했으면 드롭 자체를 뺀다 (fail-closed)
+          var dropped = false
+          try { dropped = !!list.remove(ie) } catch (eRm) { dropped = false }
+          if (!dropped) {
+            try { list.remove(i); dropped = true } catch (eRm2) { dropped = false }
+          }
+          if (dropped) STATS.dropRemoved++
+          else warnOnce('dropKill', '인첸트 드롭을 빼지 못했습니다.')
+        }
       }
     } catch (e) {
       warnOnce('drops', '드롭 정리 실패: ' + shortErr(e))
@@ -713,14 +836,18 @@
   //   거래 창은 이 이벤트(EntityInteract) 뒤에 열리고, 그때 쓰는 목록이 getOffers() 다.
   //   그래서 이미 책 거래가 만들어진 기존 주민도 창을 열기 전에 정리된다.
   // ═════════════════════════════════════════════════════════════
-  // 오퍼 목록에서 마법부여 책 결과 거래를 지운다. 지운 개수를 돌려준다.
-  function filterBookOffers(offers) {
-    if (offers == null) return 0
+  // 오퍼 목록에서 마법부여 책 + 인첸트 장비 결과 거래를 지운다.
+  //   예전에는 책만 막아서 대장장이 주민의 인첸트 다이아 장비 거래가 그대로였다.
+  //   fsys_* 보호 장비(플레이어 시스템 장비)를 파는 거래는 수선만 떼고 남긴다.
+  //   돌려주는 값: { books, enchanted, failed } — failed>0 이면 거래 자체를 막아야 한다.
+  function filterMerchantOffers(offers) {
+    var out = { books: 0, enchanted: 0, failed: 0 }
+    if (offers == null) return out
     var n = 0
-    try { n = offers.size() } catch (eN) { return 0 }
-    if (!(n > 0)) return 0
+    try { n = offers.size() } catch (eN) { return out }
+    if (!(n > 0)) return out
 
-    var dead = []
+    var dead = [] // { offer, isBook }
     for (var i = 0; i < n; i++) {
       var offer = null
       try { offer = offers.get(i) } catch (eG) { offer = null }
@@ -728,21 +855,48 @@
       var res = null
       try { res = offer.getResult() } catch (eR) { res = null }
       if (res == null) continue
-      if (isEnchantedBookStack(res)) dead.push(offer)
+      var isBook = isEnchantedBookStack(res)
+      if (!isBook && !hasAnyEnchant(res)) continue
+      if (isProtected(res)) {
+        // 보호 장비는 수선만 떼고 거래 유지 — 수선이 안 떨어지면 그 거래를 지운다
+        stripBlockedFromComponent(res, McDataComponents.ENCHANTMENTS)
+        stripBlockedFromComponent(res, McDataComponents.STORED_ENCHANTMENTS)
+        var mendingLeft = false
+        try {
+          var entries = []
+          var comps = [McDataComponents.ENCHANTMENTS, McDataComponents.STORED_ENCHANTMENTS]
+          for (var ci = 0; ci < comps.length; ci++) {
+            var got = res.getOrDefault(comps[ci], McItemEnch.EMPTY)
+            if (!got) continue
+            var it = got.keySet().iterator()
+            while (it.hasNext()) {
+              if (String(holderIdOf(it.next()) || '').toLowerCase() === MENDING_ID) mendingLeft = true
+            }
+          }
+        } catch (eCheck) { mendingLeft = true }
+        if (!mendingLeft) continue
+      }
+      dead.push({ offer: offer, isBook: isBook })
     }
-    if (dead.length === 0) return 0
+    if (dead.length === 0) return out
 
-    var removed = 0
     for (var j = 0; j < dead.length; j++) {
+      var removedOne = false
       try {
         // MerchantOffers extends ArrayList → remove(Object) 로 그 오퍼만 뺀다
-        if (offers.remove(dead[j])) removed++
+        removedOne = !!offers.remove(dead[j].offer)
       } catch (eRm) {
-        warnOnce('merchantRemove', '마법부여 책 거래를 지우지 못했습니다: ' + shortErr(eRm))
-        break
+        warnOnce('merchantRemove', '인첸트 거래를 지우지 못했습니다: ' + shortErr(eRm))
+        removedOne = false
+      }
+      if (removedOne) {
+        if (dead[j].isBook) out.books++
+        else out.enchanted++
+      } else {
+        out.failed++
       }
     }
-    return removed
+    return out
   }
 
   function onEntityInteract(event) {
@@ -757,10 +911,19 @@
     if (offers == null) return
 
     STATS.merchantOpens++
-    var removed = filterBookOffers(offers)
-    if (removed > 0) {
-      STATS.merchantBooks += removed
-      console.info(TAG + ' 상인 거래 — 마법부여 책 ' + removed + '개 차단')
+    var res = filterMerchantOffers(offers)
+    if (res.books > 0 || res.enchanted > 0) {
+      STATS.merchantBooks += res.books
+      STATS.merchantEnchanted += res.enchanted
+      console.info(TAG + ' 상인 거래 — 마법부여 책 ' + res.books + '개 · 인첸트 장비 ' + res.enchanted + '개 차단')
+    }
+    if (res.failed > 0) {
+      // 지우지 못한 인첸트 거래가 남아 있으면 거래 창 자체를 막는다 (fail-closed)
+      var cancelled = false
+      try { event.setCanceled(true); cancelled = true } catch (eCancel) {}
+      if (!cancelled) { try { event.setCancelled(true); cancelled = true } catch (eCancel2) {} }
+      console.error(TAG + ' 상인 거래 — 인첸트 거래 ' + res.failed + '개를 지우지 못해 거래를 ' +
+        (cancelled ? '막았습니다.' : '막지 못했습니다.'))
     }
   }
 
@@ -821,7 +984,10 @@
           (STATS.dropBooks + STATS.dropBooksStripped) + '개'))
         p.tell(Text.gray('  수선(수선) 제거 : 테이블 ' + STATS.tableMending + ' · 몹 스폰 ' + STATS.spawnMending +
           ' · 몹 드롭 ' + STATS.dropMending + '개'))
-        p.tell(Text.gray('  L4 상인 거래    : ' + STATS.merchantBooks + '개 차단 (상인 ' + STATS.merchantOpens + '명 확인)'))
+        p.tell(Text.gray('  L4 상인 거래    : 책 ' + STATS.merchantBooks + '개 · 인첸트 장비 ' + STATS.merchantEnchanted +
+          '개 차단 (상인 ' + STATS.merchantOpens + '명 확인)'))
+        p.tell(Text.gray('  fail-closed     : 빈 테이블 ' + STATS.tableEmptied + ' · 몹 장비 제거 ' + STATS.spawnRemoved +
+          ' · 드롭 제거 ' + STATS.dropRemoved + '개'))
         p.tell(Text.gray('  L1 소요 시간 : ' + STATS.ms + 'ms'))
         p.tell(Text.gray('  실패 ' + STATS.fail + '개' +
           (STATS.failNames.length > 0 ? ' — ' + STATS.failNames.slice(0, 6).join(', ') : '')))

@@ -114,12 +114,18 @@
     return TEX_BASE + kind + '_' + g + '.png'
   }
 
+  var texRLCache = {}
   function texRL(path) {
+    // 매 프레임 blit 마다 ResourceLocation 을 다시 파싱하지 않게 캐시한다
+    if (path && texRLCache[path] !== undefined) return texRLCache[path]
+    var rl = null
     try {
-      if (!path || !McRL) return null
-      if (typeof McRL.parse === 'function') return McRL.parse(path)
-      return new McRL(path)
-    } catch (e) { return null }
+      if (!path || !McRL) rl = null
+      else if (typeof McRL.parse === 'function') rl = McRL.parse(path)
+      else rl = new McRL(path)
+    } catch (e) { rl = null }
+    if (path) texRLCache[path] = rl
+    return rl
   }
 
   function texReady(path) {
@@ -235,13 +241,16 @@
 
   function fitText(font, text, maxW) {
     var s = String(text === undefined || text === null ? '' : text)
-    var guard = 0
     if (strW(font, s) <= maxW) return s
-    while (s.length > 1 && strW(font, s + '…') > maxW && guard < 240) {
-      s = s.substring(0, s.length - 1)
-      guard++
+    // 한 글자씩 줄이면 긴 줄에서 매 프레임 폭 계산이 폭주한다 — 이진 탐색으로 자른다
+    var lo = 1
+    var hi = s.length
+    while (lo < hi) {
+      var mid = Math.ceil((lo + hi) / 2)
+      if (strW(font, s.substring(0, mid) + '…') <= maxW) lo = mid
+      else hi = mid - 1
     }
-    return s + '…'
+    return s.substring(0, lo) + '…'
   }
 
   function drawTextScaled(g, font, text, x, y, scale, color, shadow) {
@@ -289,6 +298,35 @@
       } catch (e3) {}
     }
     return s
+  }
+
+  // 컴포넌트 문자열에서 minecraft:custom_data={...} 구간만 잘라낸다.
+  // 로어/이름에 fsys_grade:"mythic" 같은 글자를 적어 등급을 위조하지 못하게,
+  // 등급·강화·각인은 custom_data 안의 값만 인정한다.
+  function customDataText(text) {
+    var s = String(text || '')
+    var i = s.indexOf('minecraft:custom_data=')
+    if (i < 0) i = s.indexOf('custom_data=')
+    if (i < 0) return ''
+    var j = s.indexOf('{', i)
+    if (j < 0) return ''
+    var depth = 0
+    var inStr = false
+    var k = j
+    while (k < s.length) {
+      var ch = s.charAt(k)
+      if (inStr) {
+        if (ch === '\\') { k += 2; continue }
+        if (ch === '"') inStr = false
+      } else if (ch === '"') inStr = true
+      else if (ch === '{') depth++
+      else if (ch === '}') {
+        depth--
+        if (depth === 0) return s.substring(j, k + 1)
+      }
+      k++
+    }
+    return s.substring(j)
   }
 
   function numInText(text, key) {
@@ -435,7 +473,7 @@
     try { v.name = String(st.getHoverName().getString()) } catch (e2) { v.name = v.id }
     try { v.cat = S.categoryOf(v.id) } catch (e3) { v.cat = '' }
     v.card = !!v.cat
-    var txt = compsOfStack(st)
+    var txt = customDataText(compsOfStack(st))
     var g = S.gradeIdOf(strInText(txt, F.KEY_GRADE))
     v.grade = g
     v.gradeName = S.gradeName(g)
@@ -511,6 +549,7 @@
   // 5. 카드 내용 만들기
   // ══════════════════════════════════════════════════════════════
   function badgeList(info) {
+    if (info._badges) return info._badges
     var out = []
     var i = 0
     var sl = null
@@ -519,17 +558,19 @@
       if (!sl || !sl.id) continue
       out.push({ id: S.normEnchId(sl.id), name: S.enchName(sl.id), lv: sl.lv, kind: chipKindOf(info, sl.id), note: '', sealed: true })
     }
-    if (out.length) return out
+    if (out.length) { info._badges = out; return out }
     // 각인 칸이 비어 있으면 실제 마법부여 컴포넌트를 보여 준다 (마법부여대·루트로 붙은 것)
     for (var id in info.ench) {
       if (!info.ench.hasOwnProperty(id)) continue
       out.push({ id: S.normEnchId(id), name: S.enchName(id), lv: Number(info.ench[id]), kind: chipKindOf(info, id), note: '', sealed: false })
       if (out.length >= 6) break
     }
+    info._badges = out
     return out
   }
 
   function rowsOf(info) {
+    if (info._rows) return info._rows
     var rows = []
     var b = { atk: 0, armor: 0, minePct: 0 }
     var cat = info.cat
@@ -555,6 +596,7 @@
     })
     rows.push({ label: '개수', value: String(info.count) + ' / ' + String(maxStackOf(info)), color: COL.value })
     if (info.lock) rows.push({ label: '잠금', value: '잠김 (강화·각인 금지)', color: COL.warn })
+    info._rows = rows
     return rows
   }
 
@@ -825,8 +867,14 @@
     try {
       var mh = mc.mouseHandler
       if (mh && typeof mh.xpos === 'function' && typeof mh.ypos === 'function') {
-        p.x = Number(mh.xpos())
-        p.y = Number(mh.ypos())
+        // xpos/ypos 는 프레임버퍼 픽셀 — GUI 스케일이 1이 아니면 카드가 엉뚱한 곳에 뜬다.
+        // 창 크기와 GUI 스케일 크기의 비율로 GUI 좌표로 바꾼다.
+        var win = mc.getWindow()
+        var sx = Number(win.getGuiScaledWidth()) / Number(win.getWidth())
+        var sy = Number(win.getGuiScaledHeight()) / Number(win.getHeight())
+        if (!(sx > 0) || !(sy > 0)) { sx = 1; sy = 1 }
+        p.x = Number(mh.xpos()) * sx
+        p.y = Number(mh.ypos()) * sy
       }
     } catch (e) { p.x = null; p.y = null }
     return p
