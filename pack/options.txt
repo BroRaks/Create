@@ -326,3 +326,5 @@ modelPart_left_pants_leg:true
 modelPart_right_pants_leg:true
 modelPart_hat:true
 key_keybinds.combat_roll.roll:key.keyboard.left.alt
+key_key.simplytooltips.cycle_tab:key.keyboard.unknown
+key_key.simplytooltips.capture_gif:key.keyboard.unknown
