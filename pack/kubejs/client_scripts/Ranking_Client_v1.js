@@ -1064,7 +1064,10 @@
       var gradeId = a[1] || ''
       var name = shortId(itemId)
       try {
-        var st = Item.of(itemId)
+        // Item.of 직접 호출 금지 — 없는 ID 는 잡히지 않는 예외를 던진다
+        var TA = null
+        try { TA = global.TradeAuction } catch (eTA) { TA = null }
+        var st = (TA && TA.makeDisplayStack) ? TA.makeDisplayStack(itemId, 1, '', null) : null
         if (st) {
           var hn = st.getHoverName()
           var t = String(hn && hn.getString ? hn.getString() : hn)

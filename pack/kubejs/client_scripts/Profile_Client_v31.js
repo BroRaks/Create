@@ -86,10 +86,25 @@
   // ═══════════════════════════════════════════════════════════════
   // 칭호 조건 → 한글
   // ═══════════════════════════════════════════════════════════════
+  // ⚠ Item.of 직접 호출 금지 — 없는 ID(특히 관리 화면에 직접 입력한 아이콘 ID)는
+  //   잡히지 않는 예외로 렌더를 죽인다. 존재 검사를 거치는 표시용 메이커만 쓴다.
+  var iconStackCache = {}
+  function displayStackOf(itemId) {
+    var key = String(itemId || '')
+    if (iconStackCache[key] !== undefined) return iconStackCache[key]
+    var TA = null
+    try { TA = global.TradeAuction } catch (eTA) { TA = null }
+    var st = null
+    try { st = (TA && TA.makeDisplayStack) ? TA.makeDisplayStack(key, 1, '', null) : null } catch (e) { st = null }
+    if (Object.keys(iconStackCache).length > 200) iconStackCache = {}
+    iconStackCache[key] = st
+    return st
+  }
+
   function toKoreanItemName(id) {
     var full = id.indexOf(':') >= 0 ? id : 'minecraft:' + id
     try {
-      var st = Item.of(full)
+      var st = displayStackOf(full)
       if (st && !st.isEmpty()) return String(st.getHoverName().getString())
     } catch (e) { }
     return id
@@ -612,10 +627,11 @@
       g.pose().pushPose()
       g.pose().translate(ix, iy, 60)
       g.pose().scale(s / 16, s / 16, 1)
-      g.renderItem(Item.of(itemId), 0, 0)
+      var iconSt = displayStackOf(itemId)
+      if (iconSt) g.renderItem(iconSt, 0, 0)
       g.pose().popPose()
     } catch (e) {
-      try { g.renderItem(Item.of(itemId), cx - 8, cy - 8) } catch (e2) { }
+      try { var iconSt2 = displayStackOf(itemId); if (iconSt2) g.renderItem(iconSt2, cx - 8, cy - 8) } catch (e2) { }
     }
   }
 
@@ -2409,7 +2425,7 @@
       drawStr(g, font, '아이콘', cx + 4, py + 145, TH.ink, false)
       var prevIcon = String(newIconText || '').trim()
       if (prevIcon && prevIcon.indexOf(':') < 0) prevIcon = 'minecraft:' + prevIcon
-      try { g.renderItem(Item.of(prevIcon || 'minecraft:enchanted_book'), cx + 34, py + 140) } catch (e) { }
+      try { var prevSt = displayStackOf(prevIcon || 'minecraft:enchanted_book'); if (prevSt) g.renderItem(prevSt, cx + 34, py + 140) } catch (e) { }
       drawBtn(g, font, cx + 120, py + 141, 44, 15, '손아이템',
         { kind: 'wood', hovered: hit(mx, my, cx + 120, py + 141, 44, 15) })
       clickAreas.push({
@@ -2696,7 +2712,7 @@
       drawBorder(g, x, y, w, h, selected ? TH.brassHi : TH.brassDark, 1)
     }
     if (hovered && !selected) fillRect(g, x + 1, y + 1, w - 2, h - 2, (0x18FFFFFF | 0))
-    try { g.renderItem(Item.of(itemId), x + Math.floor((w - 16) / 2), y + 3) } catch (e) { }
+    try { var tabSt = displayStackOf(itemId); if (tabSt) g.renderItem(tabSt, x + Math.floor((w - 16) / 2), y + 3) } catch (e) { }
     drawCenterStr(g, font, fitText(font, label, w - 4), x + Math.floor(w / 2), y + h - 11, selected ? TH.ink : TH.creamDim, false)
     if (selected) fillRect(g, x + w - 3, y + 3, 2, h - 6, TH.brassHi)
   }

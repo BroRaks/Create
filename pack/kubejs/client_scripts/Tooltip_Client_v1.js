@@ -618,7 +618,10 @@
     if (MAXSTACK_CACHE[info.id] !== undefined) return MAXSTACK_CACHE[info.id]
     var n = 64
     try {
-      var st = Item.of(info.id)
+      // Item.of 직접 호출 금지 — 없는 ID 는 잡히지 않는 예외를 던진다
+      var TA = null
+      try { TA = global.TradeAuction } catch (eTA) { TA = null }
+      var st = (TA && TA.makeDisplayStack) ? TA.makeDisplayStack(info.id, 1, '', null) : null
       if (st && typeof st.getMaxStackSize === 'function') n = Number(st.getMaxStackSize())
       else if (st && typeof st.getMaxCount === 'function') n = Number(st.getMaxCount())
     } catch (e) { n = 64 }

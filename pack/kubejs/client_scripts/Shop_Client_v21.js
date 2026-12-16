@@ -585,12 +585,27 @@
     return '+' + amt + '원'
   }
 
-  function safeItem(itemId) {
+  // ⚠ Item.of 직접 호출 금지 — 없는 ID·인첸트 컴포넌트 문자열은
+  //   클라이언트에서 잡히지 않는 예외를 던진다(2026-12-16 렌더 크래시).
+  //   표시용 스택은 TradeAuction_Shared 의 makeDisplayStack 만 쓴다.
+  function regAccess() {
     try {
-      var st = Item.of(String(itemId))
-      if (st && !st.isEmpty()) return st
-    } catch (e) {}
-    return Item.of('minecraft:barrier')
+      var mci = McMinecraft.getInstance()
+      return (mci && mci.level) ? mci.level.registryAccess() : null
+    } catch (e) { return null }
+  }
+
+  function displayStack(itemId, comps) {
+    var TA = null
+    try { TA = global.TradeAuction } catch (e) { TA = null }
+    if (!TA || !TA.makeDisplayStack) return null
+    try { return TA.makeDisplayStack(String(itemId || ''), 1, comps || '', regAccess()) } catch (e2) { return null }
+  }
+
+  function safeItem(itemId) {
+    var st = displayStack(itemId, '')
+    if (st) return st
+    return displayStack('minecraft:barrier', '')
   }
 
   // ── 인챈트·커스텀 데이터가 붙은 아이템 복원 ──────────────────
@@ -604,22 +619,8 @@
   function cachedStack(itemId, comps) {
     var key = stackKey(itemId, comps)
     if (stackCache[key] !== undefined) return stackCache[key]
-    var st = null
-    if (comps && comps !== '[]') {
-      try {
-        var made = Item.of(String(itemId) + String(comps))
-        if (made && !made.isEmpty()) st = made
-      } catch (e) {
-        st = null
-      }
-    } else {
-      try {
-        var plain = Item.of(String(itemId))
-        if (plain && !plain.isEmpty()) st = plain
-      } catch (e2) {
-        st = null
-      }
-    }
+    // 실패(null)도 캐시한다 — 같은 문자열을 매 프레임 다시 만들지 않는다
+    var st = displayStack(itemId, comps)
     if (stackCacheOrder.length > 400) {
       stackCache = {}
       stackCacheOrder = []
@@ -638,7 +639,7 @@
 
   function itemKoreanName(itemId) {
     try {
-      var st = Item.of(String(itemId))
+      var st = displayStack(itemId, '')
       if (st && !st.isEmpty()) return String(st.getHoverName().getString())
     } catch (e) {}
     return String(itemId)
@@ -896,6 +897,14 @@
     if (tooltipCache[key] !== undefined) return tooltipCache[key]
     var real = realTooltipLines(entryStack(entry))
     if (real && real.length > 1) {
+      // 인첸트 직접 세팅이 폴백(글린트만)이면 실제 툴팁에 인첸트 줄이 없다.
+      // 그때만 문자열에서 읽은 인첸트 줄을 앞에 붙인다(중복 방지).
+      var TA2 = null
+      try { TA2 = global.TradeAuction } catch (eTA) { TA2 = null }
+      var ench = (TA2 && TA2.enchantLines) ? TA2.enchantLines(entry.componentsStr || '') : []
+      for (var ei = 0; ei < ench.length && out.length < 7; ei++) {
+        if (real.indexOf(ench[ei]) < 0) out.push({ text: ench[ei], color: COL_ENCH })
+      }
       // 첫 줄은 아이템 이름이라 카드에서 이미 보여 주므로 건너뛴다
       for (var i = 1; i < real.length && out.length < 7; i++) {
         out.push({ text: real[i], color: COL_DIM })
@@ -1304,7 +1313,8 @@
     }
     if (hovered && !selected) g.fill(x + 1, y + 1, x + w - 1, y + h - 1, (0x18FFFFFF | 0))
     var iy = y + Math.floor((h - 16) / 2)
-    g.renderItem(safeItem(itemId), x + 5, iy)
+    var tabSt = safeItem(itemId)
+    if (tabSt) { try { g.renderItem(tabSt, x + 5, iy) } catch (eTab) {} }
     var col = TH.ink
     var sh = false
     drawStr(g, font, fitText(font, label, w - 26), x + 24, y + Math.floor((h - 8) / 2), col, sh)

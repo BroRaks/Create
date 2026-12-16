@@ -400,6 +400,11 @@
   // renderItem 이 한 번 터진 아이템은 다시 그리지 않는다 (매 프레임 재시도 → 크래시 반복 방지)
   var badItemKeys = {}
 
+  // 인첸트 직접 세팅용 레지스트리 (없으면 글린트·툴팁 폴백)
+  function regAccess() {
+    try { return (mc && mc.level) ? mc.level.registryAccess() : null } catch (e) { return null }
+  }
+
   function stackFor(rec) {
     if (!rec) return null
     // 주문 레코드의 id 는 주문 번호다 — 아이템 ID 는 itemId (가방 레코드는 id 가 아이템 ID)
@@ -408,10 +413,11 @@
     var count = Math.max(1, Math.min(999, Math.floor(Number(rec.count) || 1)))
     var key = itemId + '\u0001' + String(rec.comps || '') + '\u0001' + count
     if (stackCache[key] !== undefined) return stackCache[key]
-    // 잘못된 ID 로 Item.of 를 부르면 잡히지 않는 예외가 날 수 있어 존재 검사 먼저
+    // ⚠ makeStack(서버 지급용) 금지 — 인첸트 컴포넌트를 클라이언트에서
+    //   Item.of 로 파싱하면 잡히지 않는 예외로 렌더가 죽는다(2026-12-16).
     var st = null
     try {
-      if (TA.itemExists(itemId)) st = TA.makeStack(itemId, count, rec.comps)
+      st = TA.makeDisplayStack(itemId, count, rec.comps, regAccess())
       if (st) {
         try { if (st.isEmpty()) st = null } catch (e2) { st = null }
       }
@@ -1848,6 +1854,9 @@
     out.push({ text: it.name, color: it.grade ? gradeCol(it.grade) : C.txt })
     if (it.grade) out.push({ text: '등급 · ' + TA.gradeName(it.grade), color: gradeColHi(it.grade) })
     if (it.enh > 0) out.push({ text: '강화 +' + it.enh, color: C.goldHi })
+    // 인첸트는 표시용 스택에서 떼어 내므로 툴팁 텍스트로 보여 준다
+    var ench = TA.enchantLines(it.comps || '')
+    for (var ei = 0; ei < ench.length; ei++) out.push({ text: ench[ei], color: C.blue })
     if (it.count > 1) out.push({ text: '수량 ' + it.count + '개', color: C.txtDim })
     return out
   }

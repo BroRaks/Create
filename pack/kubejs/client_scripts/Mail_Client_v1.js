@@ -397,6 +397,11 @@
   // renderItem 이 한 번 터진 아이템은 다시 그리지 않는다 (매 프레임 재시도 → 크래시 반복 방지)
   var badItemKeys = {}
 
+  // 인첸트 직접 세팅용 레지스트리 (없으면 글린트·툴팁 폴백)
+  function regAccess() {
+    try { return (mc && mc.level) ? mc.level.registryAccess() : null } catch (e) { return null }
+  }
+
   function stackFor(rec) {
     if (!rec || !rec.id) return null
     var count = Math.max(1, Math.min(999, Math.floor(Number(rec.count) || 1)))
@@ -404,8 +409,10 @@
     if (stackCache[key] !== undefined) return stackCache[key]
     var st = null
     try {
-      // 잘못된 아이템 ID/컴포넌트가 렌더 스레드를 죽이지 않게 전부 감싼다
-      st = Mail.makeStack(String(rec.id), count, String(rec.comps || ''))
+      // ⚠ makeStack(서버 지급용) 금지 — 인첸트 컴포넌트를 클라이언트에서
+      //   Item.of 로 파싱하면 잡히지 않는 예외로 렌더가 죽는다(2026-12-16).
+      //   표시용은 위험 컴포넌트를 파서에 넣지 않는 makeDisplayStack 만 쓴다.
+      st = Mail.makeDisplayStack(String(rec.id), count, String(rec.comps || ''), regAccess())
       if (st) {
         try { if (st.isEmpty()) st = null } catch (e2) { st = null }
       }
@@ -1919,6 +1926,9 @@
     var gname = Mail.gradeName(it.grade)
     lines.push({ text: it.name, color: mixColor(Mail.gradeColorHi(it.grade), C.ink, 0.45) })
     if (gname) lines.push({ text: gname + (it.enh > 0 ? (' +' + it.enh) : ''), color: mixColor(Mail.gradeColor(it.grade), C.ink, 0.35) })
+    // 인첸트는 표시용 스택에서 떼어 내므로 툴팁 텍스트로 보여 준다
+    var ench = Mail.enchantLines(it.comps || '')
+    for (var ei = 0; ei < ench.length; ei++) lines.push({ text: ench[ei], color: C.blue })
     if (it.count > 1) lines.push({ text: '수량 ' + it.count, color: C.inkSoft })
     return { lines: lines }
   }

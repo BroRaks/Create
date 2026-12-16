@@ -371,6 +371,13 @@
   // 아이템 · 소리 · 시간
   // ══════════════════════════════════════════════════════════════
   var stackCache = {}
+  // renderItem 이 한 번 터진 아이템은 다시 그리지 않는다 (매 프레임 재시도 방지)
+  var badItemKeys = {}
+
+  // 인첸트 직접 세팅용 레지스트리 (없으면 글린트·툴팁 폴백)
+  function regAccess() {
+    try { return (mc && mc.level) ? mc.level.registryAccess() : null } catch (e) { return null }
+  }
 
   function stackFor(rec) {
     if (!rec) return null
@@ -382,25 +389,40 @@
       }
       return cached
     }
-    // Item.of 직접 호출 금지 — 없는 ID 는 잡히지 않는 예외를 던진다. 존재 검사를 거친다.
-    var st = TA.makeStack(String(rec.id), Math.max(1, Math.floor(Number(rec.count) || 1)), String(rec.comps || ''))
+    // ⚠ Item.of/makeStack 직접 호출 금지 — 없는 ID·인첸트 컴포넌트는
+    //   클라이언트에서 잡히지 않는 예외를 던진다(2026-12-16 렌더 크래시).
+    //   표시용은 makeDisplayStack 만 쓴다. 실패(null)도 캐시해 재시도하지 않는다.
+    var st = null
+    try {
+      st = TA.makeDisplayStack(String(rec.id), Math.max(1, Math.floor(Number(rec.count) || 1)), String(rec.comps || ''), regAccess())
+    } catch (e) { st = null }
     stackCache[key] = st
     return st
   }
 
   function drawItemAt(g, rec, cx, cy, scale) {
-    var st = stackFor(rec)
+    if (!g || !rec) return
+    var badKey = String(rec.id) + '\u0001' + String(rec.comps || '')
+    if (badItemKeys[badKey]) return
+    var st = null
+    try { st = stackFor(rec) } catch (e0) { st = null }
     if (!st) return
     var s = Number(scale) || 1
+    if (!isFinite(s) || s <= 0) s = 1
+    if (s > 4) s = 4
     var half = 8 * s
+    var pushed = false
     try {
       g.pose().pushPose()
+      pushed = true
       g.pose().translate(Math.round(cx - half), Math.round(cy - half), 0)
       g.pose().scale(s, s, 1)
       g.renderItem(st, 0, 0)
-      g.pose().popPose()
     } catch (e) {
-      try { g.pose().popPose() } catch (e2) {}
+      badItemKeys[badKey] = 1
+      try { console.error('[거래] 아이템 그리기 실패, 건너뜀: ' + rec.id + ' / ' + e) } catch (eLog) {}
+    } finally {
+      if (pushed) { try { g.pose().popPose() } catch (e2) {} }
     }
   }
 

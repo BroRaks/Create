@@ -363,7 +363,14 @@
     return set
   }
 
+  function itemIdFormatOk(itemId) {
+    var id = String(itemId === undefined || itemId === null ? '' : itemId)
+    // 'namespace:path' 형식만 허용 — 대괄호·공백이 섞인 문자열이 Item.of 로 흘러가지 않게 한다.
+    return /^[a-z0-9_.-]+:[a-z0-9_./-]+$/.test(id)
+  }
+
   function itemExists(itemId) {
+    if (!itemIdFormatOk(itemId)) return false
     var set = itemIdSet()
     // 목록을 못 읽으면 fail-close — 없는 ID 로 Item.of 를 불러 잡히지 않는 예외를 내는 것보다
     // 아이템 생성을 막는 쪽이 안전하다 (목록은 5초마다 다시 읽는다)
@@ -372,11 +379,18 @@
   }
 
   // Item.of 1인자 규칙 — 컴포넌트가 있으면 'id[comps]' 한 덩어리로 넘긴다
+  // ⚠ 서버 지급용 전용. 클라이언트 표시에는 makeDisplayStack 을 쓴다
+  //   (인첸트 등 데이터팩 레지스트리 컴포넌트는 클라이언트 파싱이
+  //    잡히지 않는 예외로 렌더 스레드를 죽인다 — 아래 표시용 절 참고).
   function makeStack(itemId, count, comps) {
     var id = String(itemId === undefined || itemId === null ? '' : itemId)
     if (!id || id === 'minecraft:air') return null
     if (!itemExists(id)) return null
     var c = String(comps === undefined || comps === null ? '' : comps)
+    if (c && c !== '[]') {
+      // 컴포넌트 문자열 형식 검사 — 깨진 저장 데이터가 Item.of 파서를 터뜨리지 않게 한다.
+      if (c.charAt(0) !== '[' || c.charAt(c.length - 1) !== ']' || c.indexOf('\n') >= 0 || c.length > 60000) return null
+    }
     var n = Math.max(1, Math.floor(Number(count) || 1))
     var st = null
     if (c && c !== '[]') {
@@ -396,6 +410,384 @@
       var gotCount = Math.floor(Number(st.getCount()))
       if (gotCount !== n) return null
     } catch (e5) {}
+    return st
+  }
+
+  // ── 표시용(클라이언트) 스택 — makeStack 과 분리 ──────────────────
+  //   ★ 2026-12-16 렌더 크래시 근본 원인:
+  //     Item.of('minecraft:iron_pickaxe[enchantments={levels:{...}}]') 를
+  //     클라이언트에서 부르면 KubeJS ItemWrapper 가 레지스트리
+  //     (minecraft:enchantment, 데이터팩 레지스트리)에 접근하지 못해
+  //     KubeRuntimeException 을 던지는데, 이 Rhino 빌드에서는 그 예외가
+  //     try/catch 로 잡히지 않는다(없는 아이템 ID 때와 같은 경로).
+  //     그래서 "실패하면 폴백"은 불가능하고, 위험한 컴포넌트 문자열을
+  //     Item.of 파서에 **넣지 않는 것**만이 막는 방법이다.
+  //   규칙:
+  //     · makeStack      = 서버 지급용. 전체 컴포넌트 유지(서버는 레지스트리 있음).
+  //                        클라이언트에서 부르지 말 것.
+  //     · makeDisplayStack = 화면 표시용. 아래 허용 목록의 단순 컴포넌트만
+  //                        값 형식까지 검증해 Item.of 에 넣고, 인첸트·트림·
+  //                        악기·포션은 문자열 파싱 대신 컴포넌트 객체를 직접
+  //                        세팅한다(registryAccess 를 넘겨받은 경우).
+  //                        직접 세팅이 안 되면 enchantment_glint_override 로
+  //                        글린트만 유지하고, 인첸트 목록은 enchantLines() 로
+  //                        툴팁 텍스트에 표시한다.
+  //     · 허용 목록 밖 컴포넌트(상자 내용물·책 본문·배너 패턴·프로필·모드
+  //       컴포넌트 등)는 표시용에서 버린다 — 아이콘은 기본 모습으로 보인다.
+  //   같은 comps 문자열의 해석 결과(계획)는 캐시한다. 실패한 문자열을
+  //   매 프레임 다시 파싱하지 않는다(클라이언트 stackCache 와 이중 방어).
+  var DISPLAY_PLAN_CACHE = {}
+  var DISPLAY_PLAN_COUNT = 0
+  var DISPLAY_JAVA = null
+  var DISPLAY_WARNED = {}
+
+  function displayWarnOnce(key, msg) {
+    if (DISPLAY_WARNED[key]) return
+    DISPLAY_WARNED[key] = 1
+    try { console.warn('[표시용 아이템] ' + msg) } catch (e) {}
+  }
+
+  function compShortKey(key) {
+    var k = String(key || '').trim()
+    var colon = k.lastIndexOf(':')
+    return colon >= 0 ? k.substring(colon + 1) : k
+  }
+
+  function compNsOk(key) {
+    var k = String(key || '').trim()
+    var colon = k.indexOf(':')
+    if (colon < 0) return true
+    return k.substring(0, colon) === 'minecraft'
+  }
+
+  function intCompVal(v, lo, hi) {
+    var s = String(v === undefined || v === null ? '' : v).trim()
+    if (!/^-?\d+$/.test(s)) return null
+    var n = parseInt(s, 10)
+    if (!(n >= lo && n <= hi)) return null
+    return n
+  }
+
+  function boolCompVal(v) {
+    var s = String(v === undefined || v === null ? '' : v).trim()
+    if (s === 'true') return true
+    if (s === 'false') return false
+    return null
+  }
+
+  // custom_name/item_name 값에서 표시 텍스트만 뽑는다 (스타일은 버림)
+  function nameTextOfComp(v) {
+    var s = String(v === undefined || v === null ? '' : v).trim()
+    if (!s || s.length > 4000) return ''
+    // 실제 componentString 형식: custom_name='"멋진 검"' 또는
+    // custom_name='{"text":"멋진 검","italic":false}' (작은따옴표로 감싼 JSON)
+    if (s.length >= 2 && s.charAt(0) === "'" && s.charAt(s.length - 1) === "'") {
+      s = s.substring(1, s.length - 1).replace(/\\'/g, "'")
+    }
+    var m = s.match(/"text"\s*:\s*"((?:\\.|[^"\\])*)"/)
+    if (m) {
+      try { return String(JSON.parse('"' + m[1] + '"')).substring(0, 200) } catch (e) { return '' }
+    }
+    if (s.charAt(0) === '"') {
+      try {
+        var parsed = JSON.parse(s)
+        if (typeof parsed === 'string') return parsed.substring(0, 200)
+      } catch (e2) {}
+    }
+    return ''
+  }
+
+  // comps 문자열 → 표시 계획 { safe, ench, trim, instrument, potion, customName, itemName }
+  function displayPlanOf(comps) {
+    var s = String(comps === undefined || comps === null ? '' : comps)
+    if (DISPLAY_PLAN_CACHE[s] !== undefined) return DISPLAY_PLAN_CACHE[s]
+    var plan = { safe: '', ench: [], trim: null, instrument: '', potion: null, customName: '', itemName: '' }
+    if (s && s !== '[]' && s.charAt(0) === '[' && s.charAt(s.length - 1) === ']' && s.length <= 60000) {
+      var parts = splitTopLevel(s.substring(1, s.length - 1), ',')
+      var keep = []
+      var seen = {}
+      var glintSeen = false
+      var i
+      for (i = 0; i < parts.length; i++) {
+        var t = String(parts[i]).trim()
+        if (!t) continue
+        var eq = t.indexOf('=')
+        if (eq <= 0) continue
+        var rawKey = t.substring(0, eq).trim()
+        if (!compNsOk(rawKey)) continue
+        var key = compShortKey(rawKey)
+        var val = t.substring(eq + 1).trim()
+        if (seen[key]) continue
+        seen[key] = 1
+        var n = null
+        var b = null
+        if (key === 'enchantments' || key === 'stored_enchantments') {
+          // 문자열 파싱 금지 — 목록만 뽑아 직접 세팅/글린트/툴팁에 쓴다
+          var levelsM = val.match(/levels\s*:\s*\{([^}]*)\}/)
+          var body = levelsM ? levelsM[1] : val
+          var re = /"([a-z0-9_.-]+:[a-z0-9_./-]+)"\s*:\s*(\d+)/g
+          var m = null
+          while ((m = re.exec(body)) !== null && plan.ench.length < 32) {
+            var lv = parseInt(m[2], 10)
+            if (lv >= 1) plan.ench.push({ id: m[1], lv: Math.min(255, lv), stored: key === 'stored_enchantments' })
+          }
+        } else if (key === 'trim') {
+          var matM = val.match(/material\s*:\s*"([a-z0-9_.-]+:[a-z0-9_./-]+)"/)
+          var patM = val.match(/pattern\s*:\s*"([a-z0-9_.-]+:[a-z0-9_./-]+)"/)
+          if (matM && patM) plan.trim = { material: matM[1], pattern: patM[1] }
+        } else if (key === 'instrument') {
+          var instM = val.match(/^"?([a-z0-9_.-]+:[a-z0-9_./-]+)"?$/)
+          if (instM) plan.instrument = instM[1]
+        } else if (key === 'potion_contents') {
+          var potM = val.match(/potion\s*:\s*"([a-z0-9_.-]+:[a-z0-9_./-]+)"/)
+          var colM = val.match(/custom_color\s*:\s*(-?\d+)/)
+          if (potM || colM) {
+            plan.potion = {
+              id: potM ? potM[1] : '',
+              color: colM ? intCompVal(colM[1], -2147483648, 2147483647) : null
+            }
+          }
+        } else if (key === 'custom_name') {
+          plan.customName = nameTextOfComp(val)
+        } else if (key === 'item_name') {
+          plan.itemName = nameTextOfComp(val)
+        } else if (key === 'custom_model_data' || key === 'repair_cost' || key === 'map_color') {
+          n = intCompVal(val, -2147483648, 2147483647)
+          if (n !== null) keep.push('minecraft:' + key + '=' + n)
+        } else if (key === 'damage') {
+          n = intCompVal(val, 0, 2147483647)
+          if (n !== null) keep.push('minecraft:damage=' + n)
+        } else if (key === 'max_damage') {
+          n = intCompVal(val, 1, 2147483647)
+          if (n !== null) keep.push('minecraft:max_damage=' + n)
+        } else if (key === 'ominous_bottle_amplifier') {
+          n = intCompVal(val, 0, 255)
+          if (n !== null) keep.push('minecraft:ominous_bottle_amplifier=' + n)
+        } else if (key === 'enchantment_glint_override') {
+          b = boolCompVal(val)
+          if (b !== null) { keep.push('minecraft:enchantment_glint_override=' + b); glintSeen = true }
+        } else if (key === 'dyed_color') {
+          n = intCompVal(val, -2147483648, 2147483647)
+          if (n !== null) {
+            keep.push('minecraft:dyed_color={rgb:' + n + '}')
+          } else {
+            var rgbM = val.match(/rgb\s*:\s*(-?\d+)/)
+            var rgb = rgbM ? intCompVal(rgbM[1], -2147483648, 2147483647) : null
+            if (rgb !== null) {
+              var tipM = val.match(/show_in_tooltip\s*:\s*(true|false)/)
+              keep.push('minecraft:dyed_color={rgb:' + rgb +
+                (tipM ? (',show_in_tooltip:' + tipM[1]) : '') + '}')
+            }
+          }
+        } else if (key === 'unbreakable' || key === 'hide_additional_tooltip' || key === 'hide_tooltip') {
+          if (val === '{}') {
+            keep.push('minecraft:' + key + '={}')
+          } else {
+            var ubM = val.match(/^\{\s*show_in_tooltip\s*:\s*(true|false)\s*\}$/)
+            if (ubM) keep.push('minecraft:' + key + '={show_in_tooltip:' + ubM[1] + '}')
+          }
+        } else if (key === 'base_color') {
+          var bcM = val.match(/^"?(white|orange|magenta|light_blue|yellow|lime|pink|gray|light_gray|cyan|purple|blue|brown|green|red|black)"?$/)
+          if (bcM) keep.push('minecraft:base_color="' + bcM[1] + '"')
+        } else if (key === 'rarity') {
+          var rarM = val.match(/^"?(common|uncommon|rare|epic)"?$/)
+          if (rarM) keep.push('minecraft:rarity="' + rarM[1] + '"')
+        }
+        // 그 외 컴포넌트는 표시용에서 버린다 (위 규칙 참고)
+      }
+      // 인첸트가 있는데 글린트 지정이 없으면 글린트를 켠다.
+      // 직접 세팅에 성공해도 같은 결과이고, 실패하면 글린트만 남는다.
+      if (plan.ench.length > 0 && !glintSeen) keep.push('minecraft:enchantment_glint_override=true')
+      plan.safe = keep.length ? ('[' + keep.join(',') + ']') : ''
+    }
+    if (DISPLAY_PLAN_COUNT > 400) { DISPLAY_PLAN_CACHE = {}; DISPLAY_PLAN_COUNT = 0 }
+    DISPLAY_PLAN_CACHE[s] = plan
+    DISPLAY_PLAN_COUNT++
+    return plan
+  }
+
+  // 표시용으로 Item.of 에 넣어도 되는 컴포넌트 문자열만 돌려준다
+  function displayComps(comps) {
+    return displayPlanOf(comps).safe
+  }
+
+  function enchantEntries(comps) {
+    var src = displayPlanOf(comps).ench
+    var out = []
+    for (var i = 0; i < src.length; i++) out.push({ id: src[i].id, lv: src[i].lv, stored: src[i].stored })
+    return out
+  }
+
+  var ENCH_NAMES_KO = {
+    sharpness: '날카로움', smite: '강타', bane_of_arthropods: '살충', knockback: '밀쳐내기',
+    fire_aspect: '발화', looting: '약탈', sweeping_edge: '휩쓸기', efficiency: '효율',
+    silk_touch: '섬세한 손길', unbreaking: '내구성', fortune: '행운', power: '힘',
+    punch: '밀어내기', flame: '화염', infinity: '무한', protection: '보호',
+    fire_protection: '화염으로부터 보호', feather_falling: '가벼운 착지',
+    blast_protection: '폭발로부터 보호', projectile_protection: '발사체로부터 보호',
+    respiration: '호흡', aqua_affinity: '친수성', thorns: '가시', depth_strider: '물갈퀴',
+    frost_walker: '차가운 걸음', binding_curse: '귀속 저주', soul_speed: '영혼 가속',
+    swift_sneak: '신속한 잠행', mending: '수선', vanishing_curse: '소실 저주',
+    impaling: '찌르기', riptide: '급류', loyalty: '충성', channeling: '집전',
+    multishot: '다중 발사', quick_charge: '빠른 장전', piercing: '관통',
+    luck_of_the_sea: '바다의 행운', lure: '미끼', density: '밀도', breach: '돌파', wind_burst: '돌풍'
+  }
+  var ENCH_ROMAN = ['', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X']
+
+  // 툴팁용 인첸트 줄 (문자열에서만 읽는다 — 스택을 만들지 않는다)
+  function enchantLines(comps) {
+    var entries = enchantEntries(comps)
+    var out = []
+    for (var i = 0; i < entries.length; i++) {
+      var short = compShortKey(entries[i].id)
+      var label = ENCH_NAMES_KO[short] || short.replace(/_/g, ' ')
+      out.push(label + (entries[i].lv > 1 ? ' ' + (ENCH_ROMAN[entries[i].lv] || entries[i].lv) : ''))
+    }
+    return out
+  }
+
+  function displayJava() {
+    if (DISPLAY_JAVA) return DISPLAY_JAVA
+    var j = {}
+    function load(name, path) {
+      try { j[name] = Java.loadClass(path) } catch (e) { j[name] = null }
+    }
+    load('dc', 'net.minecraft.core.component.DataComponents')
+    load('ie', 'net.minecraft.world.item.enchantment.ItemEnchantments')
+    load('iem', 'net.minecraft.world.item.enchantment.ItemEnchantments$Mutable')
+    load('regs', 'net.minecraft.core.registries.Registries')
+    load('rl', 'net.minecraft.resources.ResourceLocation')
+    load('component', 'net.minecraft.network.chat.Component')
+    load('trim', 'net.minecraft.world.item.armortrim.ArmorTrim')
+    load('potionContents', 'net.minecraft.world.item.alchemy.PotionContents')
+    load('builtIn', 'net.minecraft.core.registries.BuiltInRegistries')
+    load('optional', 'java.util.Optional')
+    load('collections', 'java.util.Collections')
+    load('integer', 'java.lang.Integer')
+    DISPLAY_JAVA = j
+    return j
+  }
+
+  function holderOfReg(reg, j, id) {
+    if (!reg || !j.rl) return null
+    var rl = null
+    try { rl = j.rl.tryParse(String(id)) } catch (e) { rl = null }
+    if (!rl) return null
+    var opt = null
+    try { opt = reg.getHolder(rl) } catch (e2) { return null }
+    if (!opt) return null
+    try {
+      if (typeof opt.isPresent === 'function') return opt.isPresent() ? opt.get() : null
+    } catch (e3) { return null }
+    return opt
+  }
+
+  function holderOfAccess(registryAccess, j, regKey, id) {
+    if (!registryAccess || !j.regs || !regKey) return null
+    var reg = null
+    try { reg = registryAccess.registryOrThrow(regKey) } catch (e) { return null }
+    return holderOfReg(reg, j, id)
+  }
+
+  // 인첸트·트림·악기·포션·이름을 컴포넌트 객체로 직접 세팅한다.
+  // 어느 하나가 실패해도 나머지와 아이콘 자체는 그대로 둔다.
+  function attachDisplayComps(st, plan, registryAccess) {
+    if (!st) return
+    if (!plan.ench.length && !plan.trim && !plan.instrument && !plan.potion &&
+        !plan.customName && !plan.itemName) return
+    var j = displayJava()
+    if (!j.dc) return
+    var i
+    if (plan.ench.length && registryAccess && j.ie && j.iem && j.regs) {
+      for (var storedPass = 0; storedPass < 2; storedPass++) {
+        var wantStored = storedPass === 1
+        var mut = null
+        var setCount = 0
+        try {
+          for (i = 0; i < plan.ench.length; i++) {
+            if (!!plan.ench[i].stored !== wantStored) continue
+            var holder = holderOfAccess(registryAccess, j, j.regs.ENCHANTMENT, plan.ench[i].id)
+            if (!holder) continue
+            if (!mut) mut = new j.iem(j.ie.EMPTY)
+            mut.set(holder, plan.ench[i].lv)
+            setCount++
+          }
+          if (mut && setCount > 0) {
+            st.set(wantStored ? j.dc.STORED_ENCHANTMENTS : j.dc.ENCHANTMENTS, mut.toImmutable())
+          }
+        } catch (eEnch) {
+          displayWarnOnce('ench', '인첸트 직접 세팅 실패 — 글린트·툴팁으로만 표시합니다: ' + eEnch)
+        }
+      }
+    }
+    if (plan.trim && registryAccess && j.trim && j.regs) {
+      try {
+        var mat = holderOfAccess(registryAccess, j, j.regs.TRIM_MATERIAL, plan.trim.material)
+        var pat = holderOfAccess(registryAccess, j, j.regs.TRIM_PATTERN, plan.trim.pattern)
+        if (mat && pat) st.set(j.dc.TRIM, new j.trim(mat, pat))
+      } catch (eTrim) {
+        displayWarnOnce('trim', '트림 직접 세팅 실패 — 기본 모습으로 표시합니다: ' + eTrim)
+      }
+    }
+    if (plan.instrument && registryAccess && j.regs) {
+      try {
+        var inst = holderOfAccess(registryAccess, j, j.regs.INSTRUMENT, plan.instrument)
+        if (inst) st.set(j.dc.INSTRUMENT, inst)
+      } catch (eInst) {
+        displayWarnOnce('instrument', '악기 직접 세팅 실패 — 기본 모습으로 표시합니다: ' + eInst)
+      }
+    }
+    if (plan.potion && j.potionContents && j.builtIn && j.optional && j.collections) {
+      try {
+        var potOpt = j.optional.empty()
+        if (plan.potion.id) {
+          var potHolder = holderOfReg(j.builtIn.POTION, j, plan.potion.id)
+          if (potHolder) potOpt = j.optional.of(potHolder)
+        }
+        var colOpt = j.optional.empty()
+        if (plan.potion.color !== null && plan.potion.color !== undefined && j.integer) {
+          colOpt = j.optional.of(j.integer.valueOf(plan.potion.color))
+        }
+        st.set(j.dc.POTION_CONTENTS, new j.potionContents(potOpt, colOpt, j.collections.emptyList()))
+      } catch (ePot) {
+        displayWarnOnce('potion', '포션 직접 세팅 실패 — 기본 모습으로 표시합니다: ' + ePot)
+      }
+    }
+    if (j.component) {
+      try {
+        if (plan.customName) st.set(j.dc.CUSTOM_NAME, j.component.literal(plan.customName))
+      } catch (eName) {
+        displayWarnOnce('custom_name', '이름 직접 세팅 실패: ' + eName)
+      }
+      try {
+        if (plan.itemName) st.set(j.dc.ITEM_NAME, j.component.literal(plan.itemName))
+      } catch (eName2) {
+        displayWarnOnce('item_name', '이름 직접 세팅 실패: ' + eName2)
+      }
+    }
+  }
+
+  // 화면 표시용 스택. registryAccess 는 클라이언트에서
+  // mc.level.registryAccess() 를 넘긴다(없으면 글린트·툴팁 폴백).
+  // 없는 ID·깨진 comps 여도 예외 없이 null 또는 기본 아이템을 돌려준다.
+  function makeDisplayStack(itemId, count, comps, registryAccess) {
+    var id = String(itemId === undefined || itemId === null ? '' : itemId)
+    if (!id || id === 'minecraft:air') return null
+    if (!itemExists(id)) return null
+    var plan = displayPlanOf(comps)
+    var n = Math.max(1, Math.min(999, Math.floor(Number(count) || 1)))
+    var st = null
+    // plan.safe 는 허용 목록+값 검증을 통과한 것만 담는다 — 파서가
+    // 레지스트리를 찾을 일이 없고, 깨진 값도 들어가지 않는다.
+    try { st = Item.of(id + plan.safe) } catch (e) { st = null }
+    if (!st) return null
+    try { if (st.isEmpty()) return null } catch (e2) {}
+    try {
+      var gotId = String(st.id)
+      if (gotId && gotId !== id) return null
+    } catch (e3) {}
+    attachDisplayComps(st, plan, registryAccess || null)
+    try { st.setCount(n) } catch (e4) {}
     return st
   }
 
@@ -701,7 +1093,12 @@
     compsKey: compsKey,
     splitTopLevel: splitTopLevel,
     itemExists: itemExists,
+    itemIdFormatOk: itemIdFormatOk,
     makeStack: makeStack,
+    makeDisplayStack: makeDisplayStack,
+    displayComps: displayComps,
+    enchantEntries: enchantEntries,
+    enchantLines: enchantLines,
     itemRec: itemRec,
     encodeItems: encodeItems,
     decodeItems: decodeItems,

@@ -422,7 +422,11 @@
     if (!key) return null
     if (stackCache[key] !== undefined) return stackCache[key]
     var st = null
-    try { st = Item.of(key) } catch (e) { st = null }
+    // ⚠ Item.of 직접 호출 금지 — 없는 ID 는 잡히지 않는 예외를 던진다.
+    //   존재 검사를 거치는 표시용 메이커만 쓴다(실패 null 도 캐시에 남아 재시도 없음).
+    var TA = null
+    try { TA = global.TradeAuction } catch (eTA) { TA = null }
+    try { st = (TA && TA.makeDisplayStack) ? TA.makeDisplayStack(key, 1, '', null) : null } catch (e) { st = null }
     if (st && typeof st.isEmpty === 'function' && st.isEmpty()) st = null
     stackCache[key] = st
     return st
