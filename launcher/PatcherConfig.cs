@@ -17,8 +17,10 @@ public static class PatcherConfig
     /// <summary>공개 저장소면 비워 두세요. 비공개 저장소에서만 발급한 토큰을 넣습니다.</summary>
     public const string GithubToken = "";
 
-    /// <summary>런처 버전 (창 아래·로그에 표시).</summary>
-    public const string AppVersion = "1.4.36";
+    /// <summary>런처 자체 버전 (팩 버전과 별개). 왼쪽 아래에 "팩 vX · 런처 vY"로 구분해 표시하고,
+    /// manifest 의 launcherVersion 이 이 값보다 높을 때만 런처가 스스로를 갱신한다.
+    /// 런처 코드를 고쳤으면 반드시 이 값을 올려야 기존 사용자에게 새 exe 가 내려간다.</summary>
+    public const string AppVersion = "1.4.37";
 
     /// <summary>설정 창 '로그 공유' 버튼이 로그를 올릴 디스코드 웹훅.</summary>
     public const string DiscordLogWebhookUrl =

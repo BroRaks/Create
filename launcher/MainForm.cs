@@ -580,8 +580,16 @@ public sealed class MainForm : Form
 
     private void PaintVersionTag(Graphics g, int h)
     {
-        DrawText(g, "v" + PatcherConfig.AppVersion, _fVersion, Color.FromArgb(130, 220, 212, 196),
-            new Rectangle(Px(48), h - Px(34), Px(180), Px(20)),
+        // 왼쪽 아래는 팩 버전이 주인공이다. 설치 기록(.packmeta.json)의 버전을 먼저 쓰고,
+        // 아직 설치 전이면 최신 릴리즈(manifest) 버전을 보여준다. 런처 자체 버전은 뒤에 작게 구분해 붙인다.
+        var packVersion = !string.IsNullOrWhiteSpace(_state?.Version) ? _state!.Version
+            : !string.IsNullOrWhiteSpace(_manifest?.Version) ? _manifest!.Version
+            : null;
+        var text = packVersion != null
+            ? $"팩 v{packVersion} · 런처 v{PatcherConfig.AppVersion}"
+            : $"런처 v{PatcherConfig.AppVersion}";
+        DrawText(g, text, _fVersion, Color.FromArgb(130, 220, 212, 196),
+            new Rectangle(Px(48), h - Px(34), Px(340), Px(20)),
             TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding, shadow: true);
     }
 
@@ -791,6 +799,7 @@ public sealed class MainForm : Form
     private void UpdateMyVersion()
     {
         _state = LocalState.TryLoad(GameFiles.GameDir);
+        Invalidate(); // 왼쪽 아래 팩 버전 태그 갱신
     }
 
     private void UpdateIdleStatus()
