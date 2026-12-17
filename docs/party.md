@@ -22,7 +22,7 @@ FTB Teams 의 기본 화면 대신 **모던 글래스** 파티 창을 쓰고, �
 | `kubejs/startup_scripts/Party_Shared_v2.js` | 패킷 이름 · 탭 · 색 팔레트 · 글자 정리 · 상태 문자열(멤버·초대·온라인·동맹) · 검증 · **파티 보이스 상수(PV)** |
 | `kubejs/server_scripts/Party_Server_v2.js` | FTB Teams 연동, 1초마다 화면 상태 push, 초대 알림(클릭 단추), `/파티` 명령, **Plasmo Voice 파티 보이스 중계** |
 | `kubejs/client_scripts/Party_Client_v2.js` | 파티 화면 (헤더 · 파티원 카드 · 3탭 · 확인 창 · 입력칸) + **파티 보이스 토글 · 그룹 보이스 칸 · 음성 설정 바로가기** |
-| `kubejs/client_scripts/Life_Client_v18.js` | 왼쪽 독의 `파티` 탭 → `global.PartyClient.requestOpen()` (없으면 예전 FTB 창으로 폴백) |
+| `kubejs/client_scripts/Life_Client_v18.js` | 왼쪽 독의 `파티` 탭 → `global.PartyShared.cli.requestOpen()` (없으면 예전 FTB 창으로 폴백) |
 | `pack/mods/plasmovoice-neoforge-1.21.1-2.2.1.jar` | Plasmo Voice **2.2.1** (2.1.17 에서 올림 — groups 애드온이 2.2.0 이상을 요구) |
 | `pack/mods/pv-addon-groups-2.0.0-beta.2+1.21.1-neoforge.jar` | 그룹 보이스 애드온 (음성 설정의 `Groups` 탭) |
 | `kubejs/assets/kubejs/textures/gui/party_glass/*.png` | 42장 — 창 · 카드 4종 · 탭 3종 · 단추 6종 · 알약 · 토글 · 얼굴 틀 · 아이콘 14종 · 확인 창 |
@@ -30,6 +30,21 @@ FTB Teams 의 기본 화면 대신 **모던 글래스** 파티 창을 쓰고, �
 `Party_Shared_v2.js` 는 startup 파일이라 바꾸면 **게임 재시작**이 필요합니다.
 서버에는 `_Server` 와 **두 jar**, 접속자 전원에게는 `_Shared`·`_Client`·텍스처와 같은 jar 가 있어야 합니다.
 (기존 `plasmovoice-…-2.1.17.jar` 는 지웠습니다 — 두 버전이 같이 있으면 로더가 죽습니다. 런처는 매니페스트 기준으로 지우므로 자동 정리됩니다.)
+
+## 전역 연결 — `global.PartyShared.cli`
+
+KubeJS 1.21 은 **client/server 스크립트가 `global` 에 키를 새로 만들지 못합니다**
+(`'global' cannot be assigned to in client or server scripts` — 이 오류가 나면 그 파일은 통째로 버려집니다).
+그래서 파티 클라이언트 화면을 다른 스크립트에서 열 수 있게 하는 연결은
+startup 이 담아 둔 `global.PartyShared` 객체의 **`cli` 그릇**에 넣습니다.
+
+| 쓰는 쪽 | 내용 |
+|---|---|
+| `Party_Client_v2.js` | `global.PartyShared.cli` 에 `requestOpen()` · `isOpen()` · `state` · `debug` 를 채운다 |
+| `Life_Client_v18.js` | `global.PartyShared.cli.requestOpen()` 으로 커스텀 파티 화면을 연다 |
+
+새 전역이 필요하면 `Party_Client_v2.js`·`Party_Server_v2.js` 에서 `global.X = …` 를 쓰지 말고
+`Party_Shared_v2.js`(startup)에 그릇을 만들고 그 속성만 채운다 — startup 을 고치면 게임 재시작이 필요하다.
 
 ## 화면
 

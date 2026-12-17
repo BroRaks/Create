@@ -1589,9 +1589,12 @@
 
   // 파티 탭 — 커스텀 파티 화면(Party_Client_v2)이 있으면 그것부터 연다.
   //   없을 때만 예전처럼 FTB Teams 기본 창(OpenGUIMessage)으로 물러난다.
+  //   ⚠ client 스크립트는 global 에 새 키를 만들 수 없어서, startup 의 Party_Shared_v2 가
+  //      담아 둔 global.PartyShared 의 cli 그릇을 본다(Party_Client_v2 가 거기에 넣는다).
   function openPartyTab() {
     try {
-      var pc = global.PartyClient
+      var partyShared = global.PartyShared
+      var pc = partyShared ? partyShared.cli : null
       if (pc && typeof pc.requestOpen === 'function') {
         if (pc.requestOpen()) return true
       }

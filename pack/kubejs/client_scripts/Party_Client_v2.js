@@ -2206,25 +2206,30 @@
     sendAct({ act: ACT.PING })
   })
 
-  // 생활 수첩의 '파티' 탭이 부른다
-  global.PartyClient = {
-    requestOpen: function () {
-      requestOpen()
-      return true
+  // 생활 수첩의 '파티' 탭이 부른다 → global.PartyShared.cli (Life_Client_v18)
+  //   ⚠ KubeJS 1.21 은 client/server 스크립트가 global 에 '키'를 새로 만들지 못한다.
+  //      (global.PartyClient = {...} 로 쓰면 이 파일 로드가 통째로 실패한다 —
+  //       'global' cannot be assigned to in client or server scripts)
+  //      규칙은 global 의 '키'에만 걸린다. startup(Party_Shared_v2)이 담아 둔 객체의
+  //      '속성'은 그대로 채울 수 있으므로, 그 그릇(cli)에만 넣는다.
+  if (!S.cli) S.cli = {}
+  var CLI = S.cli
+  CLI.requestOpen = function () {
+    requestOpen()
+    return true
+  }
+  CLI.isOpen = function () { return !!(currentScreen && mc.screen === currentScreen) }
+  CLI.state = st
+  // QA·미리보기용 — 화면의 입력칸을 직접 만질 수 있게
+  CLI.debug = {
+    boxes: function () {
+      return { create: createBox, search: searchBox, name: nameBox, desc: descBox }
     },
-    isOpen: function () { return !!(currentScreen && mc.screen === currentScreen) },
-    state: st,
-    // QA·미리보기용 — 화면의 입력칸을 직접 만질 수 있게
-    debug: {
-      boxes: function () {
-        return { create: createBox, search: searchBox, name: nameBox, desc: descBox }
-      },
-      // QA·미리보기용 — 그룹 상태 읽기 캐시(2초)를 버리고 바로 다시 읽게 한다
-      groupRefresh: function () {
-        gState.at = 0
-        gState.has = false
-        gState.name = ''
-      }
+    // QA·미리보기용 — 그룹 상태 읽기 캐시(2초)를 버리고 바로 다시 읽게 한다
+    groupRefresh: function () {
+      gState.at = 0
+      gState.has = false
+      gState.name = ''
     }
   }
 
