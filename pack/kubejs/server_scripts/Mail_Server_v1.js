@@ -852,7 +852,9 @@
       if (!m) continue
       box.mails.push(m)
       box.byId[m.id] = m
-      box._snap[m.id] = serializeMail(m)
+      // 행 방지: 스냅샷은 저장된 원문을 그대로 쓴다 (열 때마다 전 우편 재직렬화 방지).
+      // 구 형식이면 saveBox 가 한 번 다시 써서 새 형식으로 옮긴다.
+      box._snap[m.id] = text
       var num = Math.floor(Mail.numOf(String(m.id).substring(1), 0))
       if (String(m.id).charAt(0) === 'm' && num > box.seq) box.seq = num
     }

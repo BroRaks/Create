@@ -440,13 +440,8 @@
   // 줄바꿈을 공백으로 눌러 한 줄로 만든다 (목록·미리보기용)
   function oneLine(raw) {
     var s = String(raw === undefined || raw === null ? '' : raw)
-    var out = ''
-    for (var i = 0; i < s.length; i++) {
-      var ch = s.charAt(i)
-      if (ch === '\n' || ch === '\r' || ch === '\t') out += ' '
-      else out += ch
-    }
-    return out
+    if (s.indexOf('\n') < 0 && s.indexOf('\r') < 0 && s.indexOf('\t') < 0) return s
+    return s.replace(/[\n\r\t]/g, ' ')
   }
 
   // 글자 폭 측정 함수로 줄바꿈 (한글은 글자 단위, 영문은 띄어쓰기 우선)
@@ -520,28 +515,27 @@
     return s
   }
 
+  // 행 방지: 글자 단위 누적(cur += ch) 대신 구간 substring 으로 잘라낸다.
   function splitTopLevel(s, sep) {
     var out = []
     var depth = 0
     var inStr = false
     var escCh = false
-    var cur = ''
+    var start = 0
     for (var i = 0; i < s.length; i++) {
       var ch = s.charAt(i)
       if (inStr) {
-        cur += ch
         if (escCh) escCh = false
         else if (ch === '\\') escCh = true
         else if (ch === '"') inStr = false
         continue
       }
-      if (ch === '"') { inStr = true; cur += ch; continue }
-      if (ch === '[' || ch === '{' || ch === '(') { depth++; cur += ch; continue }
-      if (ch === ']' || ch === '}' || ch === ')') { depth--; cur += ch; continue }
-      if (ch === sep && depth === 0) { out.push(cur); cur = ''; continue }
-      cur += ch
+      if (ch === '"') { inStr = true; continue }
+      if (ch === '[' || ch === '{' || ch === '(') { depth++; continue }
+      if (ch === ']' || ch === '}' || ch === ')') { depth--; continue }
+      if (ch === sep && depth === 0) { out.push(s.substring(start, i)); start = i + 1 }
     }
-    if (cur.length > 0 || out.length > 0) out.push(cur)
+    if (start < s.length || out.length > 0) out.push(s.substring(start))
     return out
   }
 

@@ -2014,28 +2014,27 @@
   }
 
   // 대괄호/중괄호/따옴표 안쪽을 건너뛰고 최상위 구분자로만 나눈다.
+  // 행 방지: 글자 단위 누적(cur += ch) 대신 구간 substring 으로 잘라낸다.
   function splitTopLevel(s, sep) {
     var out = []
     var depth = 0
     var inStr = false
-    var esc = false
-    var cur = ''
+    var escCh = false
+    var start = 0
     for (var i = 0; i < s.length; i++) {
       var ch = s.charAt(i)
       if (inStr) {
-        cur += ch
-        if (esc) esc = false
-        else if (ch === '\\') esc = true
-        else if (ch === '\"') inStr = false
+        if (escCh) escCh = false
+        else if (ch === '\\') escCh = true
+        else if (ch === '"') inStr = false
         continue
       }
-      if (ch === '\"') { inStr = true; cur += ch; continue }
-      if (ch === '[' || ch === '{' || ch === '(') { depth++; cur += ch; continue }
-      if (ch === ']' || ch === '}' || ch === ')') { depth--; cur += ch; continue }
-      if (ch === sep && depth === 0) { out.push(cur); cur = ''; continue }
-      cur += ch
+      if (ch === '"') { inStr = true; continue }
+      if (ch === '[' || ch === '{' || ch === '(') { depth++; continue }
+      if (ch === ']' || ch === '}' || ch === ')') { depth--; continue }
+      if (ch === sep && depth === 0) { out.push(s.substring(start, i)); start = i + 1 }
     }
-    if (cur.length > 0 || out.length > 0) out.push(cur)
+    if (start < s.length || out.length > 0) out.push(s.substring(start))
     return out
   }
 
