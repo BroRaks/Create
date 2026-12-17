@@ -287,7 +287,7 @@ key_key.loconautics.variant_picker:key.keyboard.left.alt
 key_key.loconautics.casing_picker:key.keyboard.c
 key_key.createrailwaysnavigator.route_overlay_options:key.keyboard.r
 key_key.ftbteams.open_gui:key.keyboard.unknown
-key_key.ftbchunks.map:key.keyboard.unknown
+key_key.ftbchunks.map:key.keyboard.t
 key_key.ftbchunks.toggle_minimap:key.keyboard.unknown
 key_key.ftbchunks.claim_manager:key.keyboard.unknown
 key_key.ftbchunks.minimap.zoomIn:key.keyboard.unknown
