@@ -248,50 +248,50 @@
   }
 
   // ══════════════════════════════════════════════
-  // 팔레트 — 오래된 양피지 · 크림/베이지 · 갈색/골드 (v15)
+  // 팔레트 — 레퍼런스 베이지·회색 (밝기 살짝 낮춤, 얇은 테두리 톤)
   //   이름은 v14 그대로 두고 의미만 바꾼다:
-  //   글자(ink/cream 계열)는 밝은 종이 위에서 읽히도록 진한 갈색으로,
+  //   글자(ink/cream 계열)는 베이지 위에서 읽히도록 진한 회갈색으로,
   //   배경(paper/wood 계열)은 크림/베이지로, 강조(brass 계열)는 골드/갈색으로.
   // ══════════════════════════════════════════════
   var TH = {
     // 유리 바탕 (구 가죽 계열)
-    woodDk: (0xFFC8A468 | 0),
-    wood: (0xFFD9B878 | 0),
-    woodHi: (0xFFE8D29E | 0),
+    woodDk: (0xFFB8AC96 | 0),
+    wood: (0xFFCFC6B2 | 0),
+    woodHi: (0xFFDCD4C2 | 0),
     // 골드 포인트 (구 황동 계열)
-    brass: (0xFFB8862E | 0),
-    brassHi: (0xFFE3C078 | 0),
-    brassMd: (0xFF9A7024 | 0),
-    brassDk: (0xFF8A6A3A | 0),
-    brassDeep: (0xFF5E4423 | 0),
-    copper: (0xFFC49A52 | 0),
-    copperHi: (0xFFF0D9A0 | 0),
+    brass: (0xFF9C8558 | 0),
+    brassHi: (0xFFCBB98F | 0),
+    brassMd: (0xFF8A7550 | 0),
+    brassDk: (0xFF77664C | 0),
+    brassDeep: (0xFF554A3A | 0),
+    copper: (0xFFB09A72 | 0),
+    copperHi: (0xFFD8CCB2 | 0),
     // 카드 · 홈 (구 양피지 계열)
-    paper: (0xFFE8D29E | 0),
-    paperHi: (0xFFF3DFAC | 0),
-    paper2: (0xFFDEC08A | 0),
-    paperDk: (0xFFC8A468 | 0),
-    paperEdge: (0xFF8A6A34 | 0),
-    slot: (0xFFB98F4E | 0),
-    slotS: (0xFF8A6A34 | 0),
+    paper: (0xFFD8D0BE | 0),
+    paperHi: (0xFFE2DCCB | 0),
+    paper2: (0xFFCFC6B2 | 0),
+    paperDk: (0xFFB8AC96 | 0),
+    paperEdge: (0xFF8A7F6C | 0),
+    slot: (0xFFA99B84 | 0),
+    slotS: (0xFF8A7F6C | 0),
     // 글자 — 양피지 위 딥 슬레이트
-    ink: (0xFF3E2A16 | 0),
-    inkSoft: (0xFF6B4E2A | 0),
-    inkFaint: (0xFF96754A | 0),
-    inkGold: (0xFF8A5E1E | 0),
-    cream: (0xFF3E2A16 | 0),
-    creamDim: (0xFF6B4E2A | 0),
-    gold: (0xFF8A5E1E | 0),
+    ink: (0xFF453D33 | 0),
+    inkSoft: (0xFF6B6052 | 0),
+    inkFaint: (0xFF8D8172 | 0),
+    inkGold: (0xFF7A6540 | 0),
+    cream: (0xFF453D33 | 0),
+    creamDim: (0xFF6B6052 | 0),
+    gold: (0xFF7A6540 | 0),
     // 상태
-    emerald: (0xFF5E7A34 | 0),
-    emeraldHi: (0xFFE3C078 | 0),
-    emeraldDk: (0xFF465E28 | 0),
+    emerald: (0xFF66784A | 0),
+    emeraldHi: (0xFFCBB98F | 0),
+    emeraldDk: (0xFF4E5E3A | 0),
     ruby: (0xFFC6524A | 0),
     rubyHi: (0xFFE89089 | 0),
     // 반투명
     shade: (0x33081417 | 0),
     shade2: (0x1F081417 | 0),
-    glow: (0x40B8862E | 0),
+    glow: (0x409C8558 | 0),
     hi: (0x66FFFFFF | 0),
   }
   TH.text = TH.ink
@@ -476,7 +476,7 @@
   // 갈색 리벳
   function drawRivet(g, cx, cy, r) {
     var rr = r || 2
-    fillCircle(g, cx, cy, rr + 1, (0x604A351D | 0), 1)
+    fillCircle(g, cx, cy, rr + 1, (0x60554A3A | 0), 1)
     fillCircle(g, cx, cy, rr, TH.brassMd, 1)
     fillRect(g, cx - rr + 1, cy - rr + 1, 1, 1, (0xE0FFF8E8 | 0))
   }
@@ -716,7 +716,7 @@
       vgrad(g, x, y, w, h, top, bot)
       boxBorder(g, x, y, w, h, active ? TH.brassDk : TH.paperEdge)
     }
-    var tx = base === 'mint' ? (0xFF3E2A16 | 0) : TH.ink
+    var tx = base === 'mint' ? (0xFF453D33 | 0) : TH.ink
     if (!active) tx = TH.inkFaint
     else if (hovered && base !== 'mint') tx = TH.inkGold
     drawCenterStr(g, font, fitText(font, String(label), w - 6), x + Math.round(w / 2),
@@ -837,11 +837,11 @@
     '......dddd......'
   ]
   var COIN_PAL = {
-    d: (0xFF4A351D | 0), // 테두리
+    d: (0xFF554A3A | 0), // 테두리
     b: (0xFF7A5A2E | 0), // 그늘진 황동
     e: (0xFFA67C37 | 0), // ₩ 가로줄
-    g: (0xFFC49A52 | 0), // 황동
-    l: (0xFFE3C078 | 0), // 밝은 황동
+    g: (0xFFB09A72 | 0), // 황동
+    l: (0xFFCBB98F | 0), // 밝은 황동
     h: (0xFFFFF0B8 | 0), // 광택
     w: (0xFF5B3A14 | 0)  // ₩ 표식
   }
@@ -901,14 +901,14 @@
     var tw = Math.max(1, font.width(text))
     // 진한 양피지 명판 — 밝은 내부 위에서 chip 텍스처가 묻혀 안 보이던 것을
     // 직접 그린다: 아래 그늘 + 진한 그라데이션 + 진갈색 이중 테두리 + 위쪽 광택선
-    fillRect(g, x + 2, y + h, w - 4, 1, (0x403E2A16 | 0))
-    vgrad(g, x, y, w, h, (0xFFEACF96 | 0), (0xFFD8AF68 | 0))
+    fillRect(g, x + 2, y + h, w - 4, 1, (0x40453D33 | 0))
+    vgrad(g, x, y, w, h, (0xFFD8CCB2 | 0), (0xFFB8A888 | 0))
     boxBorder(g, x, y, w, h, TH.brassDeep)
-    boxBorder(g, x + 1, y + 1, w - 2, h - 2, (0xFF9A7024 | 0))
+    boxBorder(g, x + 1, y + 1, w - 2, h - 2, (0xFF8A7550 | 0))
     fillRect(g, x + 2, y + 2, w - 4, 1, (0x8CFFF6D8 | 0))
     // 동전 뒤 어두운 원판 — 동전이 명판 위에서 또렷하게
-    fillCircle(g, x + 12, y + 8, 7, (0xFFB8862E | 0), 1)
-    fillCircle(g, x + 12, y + 8, 6, (0xFF8A5E1E | 0), 1)
+    fillCircle(g, x + 12, y + 8, 7, (0xFF9C8558 | 0), 1)
+    fillCircle(g, x + 12, y + 8, 6, (0xFF7A6540 | 0), 1)
     drawCoinIcon(g, x + 4, y + Math.round((h - 16) / 2), false)
     // 금액은 조금 키워서(최대 1.15배) 잘 보이게, 큰 금액은 명판을 넘지 않게 비례 축소
     var maxTextW = w - 28
@@ -1407,8 +1407,8 @@
       }
       // 커서에 맞는 장신구를 들었으면 그 칸이 은은하게 빛난다
       if (!item.locked && curioAccepts(item.type, held)) {
-        fillRect(g, sx, sy, jl.cell, jl.cell, (0x40B8862E | 0))
-        boxBorder(g, sx, sy, jl.cell, jl.cell, (0xA0B8862E | 0))
+        fillRect(g, sx, sy, jl.cell, jl.cell, (0x409C8558 | 0))
+        boxBorder(g, sx, sy, jl.cell, jl.cell, (0xA09C8558 | 0))
       }
       if (item.locked) {
         fillRect(g, sx, sy, jl.cell, jl.cell, (0x30081417 | 0))
@@ -2404,7 +2404,7 @@
       fillRect(g, x + 1, y + 2, w, h, (0x40000000 | 0))
       var reg = on ? REG.cardOn : REG.cardOff
       if (!txSprite(g, 'frame', reg, x, y, w, h)) {
-        vgrad(g, x, y, w, h, on ? (0xFFF6E7C3 | 0) : TH.paperHi, on ? (0xFFE8D29E | 0) : TH.paper2)
+        vgrad(g, x, y, w, h, on ? (0xFFE0D8C4 | 0) : TH.paperHi, on ? (0xFFDCD4C2 | 0) : TH.paper2)
         boxBorder(g, x, y, w, h, on ? TH.brass : TH.paperEdge)
       }
       if (hov && !on) boxBorder(g, x, y, w, h, TH.brassMd)
@@ -2505,7 +2505,7 @@
           fillCircle(g, np.x, np.y, 6, on ? TH.brassHi : (done ? TH.emeraldHi : TH.paperHi), 1)
         }
         drawCenterStr(g, font, String(n + 1), np.x, np.y - 4,
-          on ? TH.inkGold : (done ? (0xFF3E2A16 | 0) : TH.creamDim), false)
+          on ? TH.inkGold : (done ? (0xFF453D33 | 0) : TH.creamDim), false)
         // 심사 등급 표식 (노드 오른 아래 작은 루비)
         if (gate) {
           fillRect(g, np.x + 6, np.y + 6, 4, 4, pend && on ? TH.brassHi : TH.ruby)
@@ -2769,7 +2769,7 @@
         // ── 수첩 (텍스처 한 장) ──────────────────────────────
         fillRect(g, px + 3, py + 4, BOOK_W, BOOK_H, (0x50000000 | 0))
         if (!txBlit(g, 'book', px, py, BOOK_W, BOOK_H, 0, 0, TEX_SIZE.book[0], TEX_SIZE.book[1])) {
-          vgrad(g, px, py, BOOK_W, BOOK_H, (0xFFF7F1E2 | 0), (0xFFE3D9C4 | 0))
+          vgrad(g, px, py, BOOK_W, BOOK_H, (0xFFE6E0D0 | 0), (0xFFD8D0BE | 0))
           boxBorder(g, px, py, BOOK_W, BOOK_H, TH.brassDeep)
           boxBorder(g, px + 2, py + 2, BOOK_W - 4, BOOK_H - 4, TH.brassMd)
           fillRect(g, px + 17, py + 15, BOOK_W - 34, BOOK_H - 30, TH.paper)
@@ -2875,7 +2875,7 @@
     }
     txIcon(g, 'map', x + 3, y + 1, 16)
     drawStr(g, font, '공유 위치', x + 16, y + 3, TH.ink, false)
-    fillRect(g, x + 3, y + 13, w - 6, 1, (0x60B98A3E | 0))
+    fillRect(g, x + 3, y + 13, w - 6, 1, (0x60A08B62 | 0))
 
     for (var i = 0; i < rows; i++) {
       var e = sharedPos[i]
