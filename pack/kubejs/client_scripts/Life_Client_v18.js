@@ -2,6 +2,17 @@
 // 생활 수첩 + 인벤토리 확장 창 + 왼쪽 사이드 독 + 장신구(Curios) 칸 + 위치 공유 HUD
 // 필요: kubejs/startup_scripts/Life_Shared_v3.js + kubejs/server_scripts/Life_Server_v5.js
 //
+// v18.2 — 캐릭터 이중 표시 근본 수정
+//   · 바닐라 미리보기는 엔티티 렌더라 깊이 버퍼에 z≈50+모델 깊이로 기록된다. Post 에서
+//     z=0 으로 양피지를 덮으면 그 실루엣에서 깊이 테스트에 져서 바닐라 캐릭터가 그대로
+//     비쳤다 (v18.1 덮기 실패 원인). 덮개를 pose z=120 으로 올려 바닐라 캐릭터보다
+//     앞에 그리고, 다시 그린 캐릭터는 pose z=100 을 더해 덮개 위에 올린다.
+//   · 덮개 범위도 카드(x=34..118)만이 아니라 바닐라 미리보기 경계(x=26..75) 왼쪽
+//     띠까지 x=25 부터 덮는다 (갑옷 슬롯 x=8..24 는 건드리지 않는다).
+//   · 제작 패널은 아래선(219) 맞춤을 유지한 채 높이를 84→78 로 줄이고 재료·결과
+//     슬롯을 10px 내려 내용이 위로 몰리지 않게 한다. 슬롯 홈은 밝은 양피지 위에서
+//     희미하던 텍스처 대신 명시 색+테두리로 그린다.
+//
 // v18.1 — 오래된 양피지 외곽 + 밝은 양피지 내부 (우편/거래소 스타일) (레이아웃·기능은 v17.13 그대로, 그림만 전면 교체)
 //   · 텍스처를 assets/kubejs/textures/gui/life_parchment/ 로 새로 만든다
 //     (frame·widgets·icons·book — 4배 슈퍼샘플로 그려 1:1 픽셀로 굽는다)
@@ -1051,11 +1062,11 @@
   //   좌표는 바닐라 패널(176x166) 기준 상대값. 프레임 오른쪽 끝은 x=182, 제작 패널은 x 185..241.
   var invLayoutOk = false
   var invLayoutTried = false
-  var CRAFT_PANEL = { x: 185, y: 135, w: 96, h: 84 } // 아래선 219 = 프레임 아래선(-49+268)
+  var CRAFT_PANEL = { x: 185, y: 141, w: 96, h: 78 } // 아래선 219 = 프레임 아래선(-49+268)
   var SLOT_MOVES = [
-    { idx: 1, x: 193, y: 159 }, { idx: 2, x: 211, y: 159 },
-    { idx: 3, x: 193, y: 177 }, { idx: 4, x: 211, y: 177 },
-    { idx: 0, x: 253, y: 168 },
+    { idx: 1, x: 193, y: 169 }, { idx: 2, x: 211, y: 169 },
+    { idx: 3, x: 193, y: 187 }, { idx: 4, x: 211, y: 187 },
+    { idx: 0, x: 253, y: 178 },
     { idx: 5, x: 8, y: 6 }, { idx: 6, x: 8, y: 28 },
     { idx: 7, x: 8, y: 50 }, { idx: 8, x: 8, y: 72 },
     { idx: 45, x: 8, y: 94 }
@@ -1170,17 +1181,24 @@
       boxBorder(g, px, py, pw, ph, TH.paperEdge)
     }
     // 제목 + 골드 밑줄
-    drawStr(g, font, '제작', px + 9, py + 7, TH.ink, false)
-    fillRect(g, px + 9, py + 18, 15, 2, TH.brass)
-    // 재료·결과 자리 트레이 (빈 아래 공간을 정리한다)
+    drawStr(g, font, '제작', px + 9, py + 8, TH.ink, false)
+    fillRect(g, px + 9, py + 19, 15, 2, TH.brass)
+    // 재료·결과 자리 트레이 — 패널 아래쪽에 맞춰 내용이 위로 몰리지 않게 한다
     txNineScale(g, 'frame', N9.card, px + 4, py + 24, pw - 8, ph - 30)
+    boxBorder(g, px + 4, py + 24, pw - 8, ph - 30, TH.paperEdge)
     var i
     for (i = 0; i < cells.length; i++) {
-      txNineScale(g, 'frame', N9.well, lx + cells[i].x - 1, ty + cells[i].y - 1, 18, 18)
+      // 슬롯 홈은 텍스처만으로는 밝은 양피지 위에서 희미해 명시 색+테두리로 그린다
+      var wx = lx + cells[i].x - 1
+      var wy = ty + cells[i].y - 1
+      fillRect(g, wx, wy, 18, 18, TH.slot)
+      fillRect(g, wx, wy, 18, 1, TH.slotS)
+      fillRect(g, wx, wy, 1, 18, TH.slotS)
+      boxBorder(g, wx, wy, 18, 18, TH.paperEdge)
     }
     // 화살표 — 골드 화살 (코드 픽셀: 몸통 + 촉)
     var ax = px + 48
-    var ay = py + 40
+    var ay = py + 44
     fillRect(g, ax, ay - 1, 12, 2, TH.brass)
     fillRect(g, ax + 1, ay - 2, 10, 4, TH.brass)
     fillRect(g, ax + 12, ay - 4, 2, 8, TH.brass)
@@ -1981,8 +1999,8 @@
       if (empty) txIcon(g, ac.glyph, lx + 8, ty + ac.y, 16)
     }
 
-    // 캐릭터 미리보기는 Post 에서 그린다 — 바닐라 미리보기가 Background 뒤에 그려져
-    // 카드로 가려지지 않고 두 개로 보였기 때문 (drawCharPreview 참고)
+    // 캐릭터 미리보기는 Post 에서 그린다 — 바닐라 미리보기가 Background 뒤에 그려지고
+    // 깊이 버퍼에도 앞에 기록돼 카드(z=0)로 가려지지 않기 때문 (drawCharPreview 참고)
 
     // 장신구 칸 + 아이템
     var dock = invDock(f, geo)
@@ -2015,18 +2033,50 @@
   }
 
   // 캐릭터 미리보기 (Post) — 바닐라가 그린 미리보기를 불투명 양피지로 덮고 가운데에 다시 그린다.
-  //   덮는 범위는 캐릭터 카드 안쪽뿐이라 갑옷/장신구 칸과 아이템은 건드리지 않는다.
+  //   바닐라 미리보기(renderBg)는 엔티티 렌더라 깊이 버퍼에 z≈50+모델 깊이(방패 등
+  //   앞으로 나온 부분까지 대략 z<90)로 기록된다. 그래서 z=0 채우기로 덮으면 그
+  //   실루엣에서 깊이 테스트에 져 바닐라 캐릭터가 그대로 비쳤다 (두 개로 보인 원인).
+  //   덮개는 pose z=120 으로 바닐라 캐릭터보다 앞에 그리고, 다시 그린 캐릭터는
+  //   pose z=100 을 더해(내부 +50 포함 z≈150) 덮개 위에 올린다. 툴팁(z=500)은 그대로 위.
+  //   덮는 범위는 바닐라 미리보기 경계(패널 기준 x=26..75, y=8..78)를 다 포함하도록
+  //   x=25 부터 카드 오른쪽 끝까지 — 갑옷 슬롯(x=8..24)·장신구 칸은 건드리지 않는다.
   function drawCharPreview(g, scr, mx, my) {
     if (!InvScreenCls || !mc.player) return
     var geo = invGeom(scr)
     var lx = Math.round(geo.left)
     var ty = Math.round(geo.top)
-    txNineScale(g, 'frame', N9.cardHi, lx + CARD_CHAR.x, ty + CARD_CHAR.y, CARD_CHAR.w, CARD_CHAR.h)
-    fillRect(g, lx + CARD_CHAR.x + 3, ty + CARD_CHAR.y + 3, CARD_CHAR.w - 6, CARD_CHAR.h - 6, TH.paper)
+    var pushed = false
+    try {
+      g.pose().pushPose()
+      pushed = true
+      g.pose().translate(0, 0, 120)
+    } catch (eZ) {
+      if (pushed) { try { g.pose().popPose() } catch (eZ2) {} }
+      pushed = false
+    }
+    try {
+      fillRect(g, lx + 25, ty + CARD_CHAR.y, CARD_CHAR.x + CARD_CHAR.w - 25, CARD_CHAR.h, TH.paper)
+      txNineScale(g, 'frame', N9.cardHi, lx + CARD_CHAR.x, ty + CARD_CHAR.y, CARD_CHAR.w, CARD_CHAR.h)
+      fillRect(g, lx + CARD_CHAR.x + 3, ty + CARD_CHAR.y + 3, CARD_CHAR.w - 6, CARD_CHAR.h - 6, TH.paper)
+    } finally {
+      if (pushed) { try { g.pose().popPose() } catch (eP) {} }
+    }
+    pushed = false
+    try {
+      g.pose().pushPose()
+      pushed = true
+      g.pose().translate(0, 0, 100)
+    } catch (eZ3) {
+      if (pushed) { try { g.pose().popPose() } catch (eZ4) {} }
+      pushed = false
+    }
     try {
       InvScreenCls.renderEntityInInventoryFollowsMouse(g,
         lx + 44, ty + 10, lx + 106, ty + 110, 36, 0.0625, mx, my, mc.player)
-    } catch (eEnt) {}
+    } catch (eEnt) {
+    } finally {
+      if (pushed) { try { g.pose().popPose() } catch (eP2) {} }
+    }
   }
 
   function drawInvTooltips(g, scr, mx, my) {
