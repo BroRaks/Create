@@ -65,7 +65,7 @@ global.ChunkCore = (function () {
     BTN_GEAR: { x: 396, y: 8, w: 12, h: 12 },
     BTN_HELP: { x: 412, y: 8, w: 12, h: 12 },
     BTN_CLOSE: { x: 428, y: 8, w: 12, h: 12 },
-    CHIPS_Y: 27,
+    CHIPS_Y: 30,
     CLICK_BTN: { x: 262, w: 182, h: 16, y1: 68, y2: 87, rowY: 106 },
     PERM_ROW0: 142, PERM_ROW_H: 13,
     AREA_BTN: { y: 230, h: 16, w: 88, x1: 262, x2: 354 }

@@ -779,19 +779,19 @@
   }
 
   function drawLegend(g, font) {
-    var y1 = L.MAP.y + L.MAP.h - 16
-    var y2 = y1 + 8
+    // 한 줄 범례 — 지도 아래 남는 12px 를 쓴다
+    var y = L.MAP.y + L.MAP.h - 12
     var items = [
-      { x: 16, y: y1, col: C.skyHi, text: '내 영토' },
-      { x: 118, y: y1, col: C.goldHi, text: '포스 로드' },
-      { x: 16, y: y2, col: (0xFFB4D8C0 | 0), text: '동맹 영토' },
-      { x: 118, y: y2, col: (0xFFB8C6D4 | 0), text: '타인 영토' }
+      { x: 16, col: C.skyHi, text: '내 영토' },
+      { x: 70, col: C.goldHi, text: '포스 로드' },
+      { x: 127, col: (0xFF7FE3A6 | 0), text: '동맹 영토' },
+      { x: 180, col: (0xFFC6D2DE | 0), text: '타인 영토' }
     ]
     for (var i = 0; i < items.length; i++) {
       var it = items[i]
-      fillRect(g, it.x, it.y + 1, 6, 6, it.col)
-      boxBorder(g, it.x, it.y + 1, 6, 6, (0x88000000 | 0))
-      drawStr(g, font, it.text, it.x + 9, it.y, C.txtDim, false)
+      fillRect(g, it.x, y + 1, 6, 6, it.col)
+      boxBorder(g, it.x, y + 1, 6, 6, (0x88000000 | 0))
+      drawStr(g, font, it.text, it.x + 9, y, C.txtDim, false)
     }
   }
 
@@ -885,7 +885,7 @@
     var b = L.AREA_BTN
     drawSmallBtn(g, font, b.x1, b.y, b.w, b.h, '모든 청크 점령 해제', 'area_unclaim', mx, my, 'btnOff')
     drawSmallBtn(g, font, b.x2, b.y, b.w, b.h, '청크 로드 해제', 'area_unload', mx, my, 'btnOff')
-    drawStr(g, font, '실수 방지를 위해 확인 창이 뜹니다', b.x1, b.y + b.h + 3, C.txtFaint, false)
+    drawStr(g, font, '실수 방지를 위해 확인 창이 뜹니다', b.x1, b.y + b.h + 1, C.txtFaint, false)
   }
 
   // ══════════════════════════════════════════════════════════════
