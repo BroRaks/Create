@@ -2,8 +2,8 @@
 // 생활 수첩 + 인벤토리 확장 창 + 왼쪽 사이드 독 + 장신구(Curios) 칸 + 위치 공유 HUD
 // 필요: kubejs/startup_scripts/Life_Shared_v3.js + kubejs/server_scripts/Life_Server_v5.js
 //
-// v18 — 밝은 프로스티드 유리 카드형 (레이아웃·기능은 v17.13 그대로, 그림만 전면 교체)
-//   · 텍스처를 assets/kubejs/textures/gui/life_glass2/ 로 새로 만든다
+// v18.1 — 오래된 양피지 외곽 + 밝은 양피지 내부 (우편/거래소 스타일) (레이아웃·기능은 v17.13 그대로, 그림만 전면 교체)
+//   · 텍스처를 assets/kubejs/textures/gui/life_parchment/ 로 새로 만든다
 //     (frame·widgets·icons·book — 4배 슈퍼샘플로 그려 1:1 픽셀로 굽는다)
 //   · 인벤토리 창을 ScreenEvent$Render$Post 가 아니라 ContainerScreenEvent$Render$Background 에서
 //     그린다. 이 이벤트는 바닐라 판(renderBg) 뒤·슬롯 아이템 앞에서 불리므로, 슬롯 홈과 카드가
@@ -11,10 +11,10 @@
 //   · 슬롯 홈은 SLOT_MOVES 가 아니라 메뉴의 실제 슬롯 x/y 를 읽어 그린다 — 이동이 실패해도
 //     홈과 아이템이 어긋나지 않는다. (v17 은 옛 텍스처의 홈이 남아 격자가 두 번 보였다)
 //   · 바닐라 inventory.png 는 완전 투명으로 바꾼다 (우리가 창을 직접 그린다)
-//   · 밝은 유리 위에서 읽히도록 글자를 딥 슬레이트, 포인트를 민트/에메랄드로 바꾼다
+//   · 양피지 위에서 읽히도록 글자를 딥 슬레이트, 포인트를 골드/에메랄드로 바꾼다
 //   · 바닐라가 그리는 '제작' 이름표는 titleLabelX 를 화면 밖으로 밀어 숨긴다 (직접 '제작' 을 쓴다)
-//   · 왼쪽 9탭 독은 유리 카드 탭, 선택 탭은 민트 카드로 바깥으로 4px 튀어나온다
-//   · 생활 수첩도 같은 톤 (유리 창 + 안쪽 카드 + 민트 다이얼)
+//   · 왼쪽 9탭 독은 양피지 카드 탭, 선택 탭은 골드 카드로 바깥으로 4px 튀어나온다
+//   · 생활 수첩도 같은 톤 (양피지 창 + 안쪽 카드 + 골드 다이얼)
 //
 // v17.13 — 정렬 버튼을 돈 명판 오른쪽(같은 행)으로 이동
 //   · 인벤토리 위 행: 돈 명판 왼쪽(x 8..96), 정렬 버튼 4개 오른쪽(x 100..170), 같은 y 118.
@@ -228,43 +228,43 @@
   // ══════════════════════════════════════════════
   var TH = {
     // 유리 바탕 (구 가죽 계열)
-    woodDk: (0xFFD8E6E8 | 0),
-    wood: (0xFFEDF4F5 | 0),
-    woodHi: (0xFFF8FCFC | 0),
-    // 민트 포인트 (구 황동 계열)
-    brass: (0xFF34C599 | 0),
-    brassHi: (0xFF92ECD0 | 0),
-    brassMd: (0xFF21AB84 | 0),
-    brassDk: (0xFF5C8C92 | 0),
-    brassDeep: (0xFF2E5A63 | 0),
-    copper: (0xFF7FB9B0 | 0),
-    copperHi: (0xFFB8E6DE | 0),
+    woodDk: (0xFFC8A468 | 0),
+    wood: (0xFFE3C893 | 0),
+    woodHi: (0xFFF3E2B8 | 0),
+    // 골드 포인트 (구 황동 계열)
+    brass: (0xFFB8862E | 0),
+    brassHi: (0xFFE3C078 | 0),
+    brassMd: (0xFF9A7024 | 0),
+    brassDk: (0xFF8A6A3A | 0),
+    brassDeep: (0xFF5E4423 | 0),
+    copper: (0xFFC49A52 | 0),
+    copperHi: (0xFFF0D9A0 | 0),
     // 카드 · 홈 (구 양피지 계열)
-    paper: (0xFFF7FBFC | 0),
-    paperHi: (0xFFFFFFFF | 0),
-    paper2: (0xFFEAF3F5 | 0),
-    paperDk: (0xFFDCE8EB | 0),
-    paperEdge: (0xFFC6D8DC | 0),
-    slot: (0xFFD7E3E6 | 0),
-    slotS: (0xFFBFD0D4 | 0),
-    // 글자 — 밝은 유리 위 딥 슬레이트
-    ink: (0xFF1E2F36 | 0),
-    inkSoft: (0xFF4A646C | 0),
-    inkFaint: (0xFF80969C | 0),
-    inkGold: (0xFF178D6E | 0),
-    cream: (0xFF1E2F36 | 0),
-    creamDim: (0xFF4A646C | 0),
-    gold: (0xFF178D6E | 0),
+    paper: (0xFFF6E7C3 | 0),
+    paperHi: (0xFFFFF4D2 | 0),
+    paper2: (0xFFF0DDB2 | 0),
+    paperDk: (0xFFE0C48C | 0),
+    paperEdge: (0xFFB08D57 | 0),
+    slot: (0xFFE8D29E | 0),
+    slotS: (0xFFC8A468 | 0),
+    // 글자 — 양피지 위 딥 슬레이트
+    ink: (0xFF3E2A16 | 0),
+    inkSoft: (0xFF6B4E2A | 0),
+    inkFaint: (0xFF96754A | 0),
+    inkGold: (0xFF8A5E1E | 0),
+    cream: (0xFF3E2A16 | 0),
+    creamDim: (0xFF6B4E2A | 0),
+    gold: (0xFF8A5E1E | 0),
     // 상태
-    emerald: (0xFF1E9B75 | 0),
-    emeraldHi: (0xFF92ECD0 | 0),
-    emeraldDk: (0xFF14775A | 0),
+    emerald: (0xFF5E7A34 | 0),
+    emeraldHi: (0xFFE3C078 | 0),
+    emeraldDk: (0xFF465E28 | 0),
     ruby: (0xFFC6524A | 0),
     rubyHi: (0xFFE89089 | 0),
     // 반투명
     shade: (0x33081417 | 0),
     shade2: (0x1F081417 | 0),
-    glow: (0x4034C599 | 0),
+    glow: (0x40B8862E | 0),
     hi: (0x66FFFFFF | 0),
   }
   TH.text = TH.ink
@@ -273,16 +273,16 @@
 
 
   // ══════════════════════════════════════════════════════════════
-  // 텍스처 — assets/kubejs/textures/gui/life_glass2/ (v18 밝은 유리 · 4배 슈퍼샘플로 구움)
+  // 텍스처 — assets/kubejs/textures/gui/life_parchment/ (v18 양피지 · 4배 슈퍼샘플로 구움)
   //   · 키마다 따로 없어도 되는 구조 (없는 부품만 폴백)
   //   · blit 은 반드시 11인자 (x,y,w,h,u,v,sw,sh,texW,texH)
   //   · 유리는 매끈한 재질이라 9조각의 변·가운데를 '늘려서' 그린다 (txNineScale)
   // ══════════════════════════════════════════════════════════════
   var TEX = {
-    frame: 'kubejs:textures/gui/life_glass2/frame.png',
-    widgets: 'kubejs:textures/gui/life_glass2/widgets.png',
-    icons: 'kubejs:textures/gui/life_glass2/icons.png',
-    book: 'kubejs:textures/gui/life_glass2/book.png'
+    frame: 'kubejs:textures/gui/life_parchment/frame.png',
+    widgets: 'kubejs:textures/gui/life_parchment/widgets.png',
+    icons: 'kubejs:textures/gui/life_parchment/icons.png',
+    book: 'kubejs:textures/gui/life_parchment/book.png'
   }
   var TEX_SIZE = {
     frame: [256, 256],
@@ -293,8 +293,8 @@
 
   // 9조각 판 — [x, y, 모서리c, 변e] (블록 = 2c+e, 모서리는 1:1 · 변/가운데는 늘린다)
   var N9 = {
-    win: [0, 0, 12, 16],        // 창 본체 (밝은 유리)
-    card: [44, 0, 8, 8],        // 안쪽 유리 카드
+    win: [0, 0, 12, 16],        // 창 본체 (양피지)
+    card: [44, 0, 8, 8],        // 안쪽 양피지 카드
     cardHi: [72, 0, 8, 8],      // 불투명 카드 (캐릭터 — 바닐라 미리보기를 가린다)
     well: [100, 0, 4, 6],       // 슬롯 홈
     wellHot: [118, 0, 4, 6],    // 핫바 홈 (조금 진하다)
@@ -634,7 +634,7 @@
   // ══════════════════════════════════════════════
   // 공용 부품 — 오래된 양피지 (텍스처 우선 · 실패하면 fill 폴백)
   // ══════════════════════════════════════════════
-  // 판 — 밝은 유리 카드 (텍스처 우선 · 실패하면 fill 폴백)
+  // 판 — 양피지 카드 (텍스처 우선 · 실패하면 fill 폴백)
   //   tone: win / card / cardHi / well / chip
   function drawPanel(g, x, y, w, h, tone) {
     var t = (tone === undefined || tone === null) ? 'card' : String(tone)
@@ -658,7 +658,7 @@
     return false
   }
 
-  // 게이지 — 밝은 유리 트랙 + 민트/레드 채움 (둥근 9조각)
+  // 게이지 — 양피지 트랙 + 골드/레드 채움 (둥근 9조각)
   function drawBar(g, x, y, w, h, pct, kind) {
     var p = clampNum(pct, 0, 100)
     if (w <= 0 || h <= 0) return
@@ -675,7 +675,7 @@
     }
   }
 
-  // 버튼 — tone: gold(민트) / bronze(유리) / dark(고스트)
+  // 버튼 — tone: gold(골드) / bronze(유리) / dark(고스트)
   function drawButton(g, font, x, y, w, h, label, tone, hovered, active) {
     var t = tone ? String(tone) : 'bronze'
     var base = (t === 'gold') ? 'mint' : (t === 'dark' ? 'ghost' : 'glass')
@@ -689,14 +689,14 @@
       vgrad(g, x, y, w, h, top, bot)
       boxBorder(g, x, y, w, h, active ? TH.brassDk : TH.paperEdge)
     }
-    var tx = base === 'mint' ? (0xFF07352A | 0) : TH.ink
+    var tx = base === 'mint' ? (0xFF3E2A16 | 0) : TH.ink
     if (!active) tx = TH.inkFaint
     else if (hovered && base !== 'mint') tx = TH.inkGold
     drawCenterStr(g, font, fitText(font, String(label), w - 6), x + Math.round(w / 2),
       y + Math.round((h - 8) / 2), tx, false)
   }
 
-  // 가는 구분선 — 옅은 청회 선 + 가운데 민트 다이아몬드
+  // 가는 구분선 — 옅은 청회 선 + 가운데 골드 다이아몬드
   function drawDivider(g, x, y, w) {
     if (w <= 0) return
     fillRect(g, x, y, w, 1, (0x4D8CAEB4 | 0))
@@ -872,7 +872,7 @@
     var h = INV_MONEY_H
     var text = moneyText()
     var tw = Math.max(1, font.width(text))
-    // 밝은 유리 알약 — 그림자 없이 가장자리 선만
+    // 양피지 알약 — 그림자 없이 가장자리 선만
     if (!txNineWScale(g, W.chip, x, y, w, h)) {
       fillRect(g, x, y, w, h, TH.paperHi)
       boxBorder(g, x, y, w, h, TH.paperEdge)
@@ -1155,7 +1155,7 @@
     return out
   }
 
-  // 제작 날개 (v18) — 창 오른쪽 바깥 아래. 유리 카드 + 2x2 → 화살표 → 결과.
+  // 제작 날개 (v18) — 창 오른쪽 바깥 아래. 양피지 카드 + 2x2 → 화살표 → 결과.
   //   배경 이벤트에서 그리므로 홈이 아이템 아래에 깔린다.
   function drawCraftPanel(g, font, geo, cells) {
     var lx = Math.round(geo.left)
@@ -1169,7 +1169,7 @@
       fillRect(g, px, py, pw, ph, TH.wood)
       boxBorder(g, px, py, pw, ph, TH.paperEdge)
     }
-    // 제목 + 민트 밑줄
+    // 제목 + 골드 밑줄
     drawStr(g, font, '제작', px + 9, py + 7, TH.ink, false)
     fillRect(g, px + 9, py + 18, 15, 2, TH.brass)
     // 재료·결과 자리 트레이 (빈 아래 공간을 정리한다)
@@ -1178,7 +1178,7 @@
     for (i = 0; i < cells.length; i++) {
       txNineScale(g, 'frame', N9.well, lx + cells[i].x - 1, ty + cells[i].y - 1, 18, 18)
     }
-    // 화살표 — 민트 화살 (코드 픽셀: 몸통 + 촉)
+    // 화살표 — 골드 화살 (코드 픽셀: 몸통 + 촉)
     var ax = px + 48
     var ay = py + 40
     fillRect(g, ax, ay - 1, 12, 2, TH.brass)
@@ -1263,9 +1263,15 @@
     for (i = 0; i < slots.length && i < JCELLS; i++) {
       out.push({ type: slots[i].type, idx: slots[i].idx, stack: slots[i].stack, locked: false })
     }
-    if (out.length === 0) {
-      for (i = 0; i < CURIO_PLACEHOLDER.length && i < JCELLS; i++) {
-        out.push({ type: CURIO_PLACEHOLDER[i], idx: i, stack: null, locked: true })
+    // 실제 슬롯이 12개보다 적으면(서버 데이터팩 미적용 등) 없는 종류를 잠긴 칸으로 채워
+    // 12칸 전부 아이콘이 보이게 한다
+    if (out.length < JCELLS) {
+      var have = {}
+      for (i = 0; i < out.length; i++) have[out[i].type] = true
+      for (i = 0; i < CURIO_ORDER.length && out.length < JCELLS; i++) {
+        if (!have[CURIO_ORDER[i]]) {
+          out.push({ type: CURIO_ORDER[i], idx: 0, stack: null, locked: true })
+        }
       }
     }
     return out
@@ -1344,8 +1350,8 @@
       }
       // 커서에 맞는 장신구를 들었으면 그 칸이 은은하게 빛난다
       if (!item.locked && curioAccepts(item.type, held)) {
-        fillRect(g, sx, sy, jl.cell, jl.cell, (0x4034C599 | 0))
-        boxBorder(g, sx, sy, jl.cell, jl.cell, (0xA034C599 | 0))
+        fillRect(g, sx, sy, jl.cell, jl.cell, (0x40B8862E | 0))
+        boxBorder(g, sx, sy, jl.cell, jl.cell, (0xA0B8862E | 0))
       }
       if (item.locked) {
         fillRect(g, sx, sy, jl.cell, jl.cell, (0x30081417 | 0))
@@ -1419,8 +1425,8 @@
     return { x: dock.x, y: dock.y + idx * dock.step, w: TAB_W, h: dock.tabH }
   }
 
-  // 큰 탭 한 칸 (v18) — 유리 카드 위에 아이콘(위) + 이름(아래) 가운데 정렬.
-  //   선택된 탭은 민트 카드로 바깥쪽으로 4px 튀어나온다.
+  // 큰 탭 한 칸 (v18) — 양피지 카드 위에 아이콘(위) + 이름(아래) 가운데 정렬.
+  //   선택된 탭은 골드 카드로 바깥쪽으로 4px 튀어나온다.
   function drawSideTab(g, font, x, y, tab, sel, hov, dir, tabH) {
     var th = tabH || TAB_H
     var ox = sel ? (dir === 'right' ? 0 : -4) : 0
@@ -1914,7 +1920,7 @@
   //   (ScreenEvent$Render$Post 에서 채우면 아이템과 그 툴팁을 덮는다 — v17 의 문제)
   //   z 는 올리지 않는다: Tooltip_Client_v1 의 RPG 카드(CARD_Z 800)가 늘 위에 온다.
   // ══════════════════════════════════════════════
-  // 카드 아래 1px 그늘 — 카드가 유리 위에 살짝 떠 보이게
+  // 카드 아래 1px 그늘 — 카드가 양피지 위에 살짝 떠 보이게
   function cardShadow(g, x, y, w, h) {
     fillRect(g, x + 2, y + h, w - 4, 1, (0x2E16333A | 0))
     fillRect(g, x + w, y + 6, 1, h - 8, (0x2416333A | 0))
@@ -1975,13 +1981,8 @@
       if (empty) txIcon(g, ac.glyph, lx + 8, ty + ac.y, 16)
     }
 
-    // 캐릭터 미리보기 — 카드 위에 크게 다시 그린다
-    if (InvScreenCls && mc.player) {
-      try {
-        InvScreenCls.renderEntityInInventoryFollowsMouse(g,
-          lx + 44, ty + 10, lx + 106, ty + 110, 36, 0.0625, mx, my, mc.player)
-      } catch (eEnt) {}
-    }
+    // 캐릭터 미리보기는 Post 에서 그린다 — 바닐라 미리보기가 Background 뒤에 그려져
+    // 카드로 가려지지 않고 두 개로 보였기 때문 (drawCharPreview 참고)
 
     // 장신구 칸 + 아이템
     var dock = invDock(f, geo)
@@ -2011,6 +2012,21 @@
     console.error(logTag + 'ContainerScreenEvent$Render$Background 가 불리지 않아 Post 로 대체합니다')
     drawInvWindow(g, scr, mx, my, null)
     return true
+  }
+
+  // 캐릭터 미리보기 (Post) — 바닐라가 그린 미리보기를 불투명 양피지로 덮고 가운데에 다시 그린다.
+  //   덮는 범위는 캐릭터 카드 안쪽뿐이라 갑옷/장신구 칸과 아이템은 건드리지 않는다.
+  function drawCharPreview(g, scr, mx, my) {
+    if (!InvScreenCls || !mc.player) return
+    var geo = invGeom(scr)
+    var lx = Math.round(geo.left)
+    var ty = Math.round(geo.top)
+    txNineScale(g, 'frame', N9.cardHi, lx + CARD_CHAR.x, ty + CARD_CHAR.y, CARD_CHAR.w, CARD_CHAR.h)
+    fillRect(g, lx + CARD_CHAR.x + 3, ty + CARD_CHAR.y + 3, CARD_CHAR.w - 6, CARD_CHAR.h - 6, TH.paper)
+    try {
+      InvScreenCls.renderEntityInInventoryFollowsMouse(g,
+        lx + 44, ty + 10, lx + 106, ty + 110, 36, 0.0625, mx, my, mc.player)
+    } catch (eEnt) {}
   }
 
   function drawInvTooltips(g, scr, mx, my) {
@@ -2130,6 +2146,10 @@
             Math.abs(wy - (inv.top + 61)) <= 4) {
           w.visible = false
           w.active = false
+          // visible 만 끄면 '제작법 보기' 툴팁이 장신구 칸 위에 남는다 — 화면 밖으로 밀고 툴팁도 지운다
+          try { w.setX(-1000) } catch (eX) { try { w.x = -1000 } catch (eX2) {} }
+          try { w.setY(-1000) } catch (eY) { try { w.y = -1000 } catch (eY2) {} }
+          try { w.setTooltip(null) } catch (eT) {}
         }
       }
     } catch (e) {}
@@ -2292,7 +2312,7 @@
       fillRect(g, x + 1, y + 2, w, h, (0x40000000 | 0))
       var reg = on ? REG.cardOn : REG.cardOff
       if (!txSprite(g, 'frame', reg, x, y, w, h)) {
-        vgrad(g, x, y, w, h, on ? (0xFFE6FBF4 | 0) : TH.paperHi, on ? (0xFFC2EDDD | 0) : TH.paper2)
+        vgrad(g, x, y, w, h, on ? (0xFFF6E7C3 | 0) : TH.paperHi, on ? (0xFFE8D29E | 0) : TH.paper2)
         boxBorder(g, x, y, w, h, on ? TH.brass : TH.paperEdge)
       }
       if (hov && !on) boxBorder(g, x, y, w, h, TH.brassMd)
@@ -2393,7 +2413,7 @@
           fillCircle(g, np.x, np.y, 6, on ? TH.brassHi : (done ? TH.emeraldHi : TH.paperHi), 1)
         }
         drawCenterStr(g, font, String(n + 1), np.x, np.y - 4,
-          on ? TH.inkGold : (done ? (0xFF07352A | 0) : TH.creamDim), false)
+          on ? TH.inkGold : (done ? (0xFF3E2A16 | 0) : TH.creamDim), false)
         // 심사 등급 표식 (노드 오른 아래 작은 루비)
         if (gate) {
           fillRect(g, np.x + 6, np.y + 6, 4, 4, pend && on ? TH.brassHi : TH.ruby)
@@ -2850,6 +2870,7 @@
     var g = evGui(event)
     if (!g) return
     if (drawWindowFallback(g, scr, evMouseX(event), evMouseY(event))) return
+    drawCharPreview(g, scr, evMouseX(event), evMouseY(event))
     drawInvTooltips(g, scr, evMouseX(event), evMouseY(event))
   })
 

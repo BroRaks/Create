@@ -1,9 +1,9 @@
 // kubejs/client_scripts/Party_Client_v2.js
 // v2 (2026-12-17): 파티 전용 보이스 — 푸터에 파티 보이스 ON/OFF 토글, 파티원별 보이스/마이크/말하는 중 표시,
 //                 Plasmo Voice 활성화('party_voice')를 근거리와 병행(INHERIT)으로 켜고 끼다.
-// 파티 화면 — 「모던 글래스」 (시안 2 · ESC 메뉴 pause_glass 와 같은 재료)
+// 파티 화면 — 「양피지」 (오래된 양피지 외곽 + 밝은 양피지 내부 · 우편/거래소와 같은 재료)
 // 필요: kubejs/startup_scripts/Party_Shared_v2.js · server_scripts/Party_Server_v2.js
-//        kubejs/assets/kubejs/textures/gui/party_glass/*.png
+//        kubejs/assets/kubejs/textures/gui/party_parchment/*.png
 //
 // 화면
 //   · 헤더: PARTY · 파티 관리 + 민트 밑줄 · 파티 이름 뱃지 · 인원(3 / 4) · 닫기
@@ -100,31 +100,31 @@
   //  색
   // ══════════════════════════════════════════════════════════════
   var C = {
-    white: (0xFFE9F1EE | 0),
-    whiteHi: (0xFFF6FBF9 | 0),
-    mint: (0xFF34D399 | 0),
-    mintHi: (0xFF6EF0C4 | 0),
-    mintDim: (0xFF1F8F6B | 0),
-    silver: (0xFFC6D0CD | 0),
-    muted: (0xFF8A9A95 | 0),
-    faint: (0xFF6A7A76 | 0),
-    red: (0xFFF07070 | 0),
-    redDim: (0xFFB05252 | 0),
-    amber: (0xFFF5C36B | 0),
+    white: (0xFF3E2A16 | 0),
+    whiteHi: (0xFF2E1F0E | 0),
+    mint: (0xFF9A7024 | 0),
+    mintHi: (0xFFB8862E | 0),
+    mintDim: (0xFF7A581C | 0),
+    silver: (0xFF6B4E2A | 0),
+    muted: (0xFF7A5E38 | 0),
+    faint: (0xFF96754A | 0),
+    red: (0xFFB03A2E | 0),
+    redDim: (0xFF8E2F24 | 0),
+    amber: (0xFFB8862E | 0),
     shade: (0x44000000 | 0),
-    track: (0x33FFFFFF | 0),
-    line: (0x26FFFFFF | 0),
-    lineDim: (0x1AFFFFFF | 0),
-    glass: (0x14FFFFFF | 0),
-    glassHi: (0x24FFFFFF | 0),
+    track: (0x335E4423 | 0),
+    line: (0x265E4423 | 0),
+    lineDim: (0x1A5E4423 | 0),
+    glass: (0x145E4423 | 0),
+    glassHi: (0x245E4423 | 0),
     dim: (0x66000000 | 0),
-    faceBg: (0xFF101617 | 0)
+    faceBg: (0xFFC8A468 | 0)
   }
 
   // ══════════════════════════════════════════════════════════════
   //  텍스처
   // ══════════════════════════════════════════════════════════════
-  var TB = 'kubejs:textures/gui/party_glass/'
+  var TB = 'kubejs:textures/gui/party_parchment/'
   var TEX = {
     window: TB + 'window.png',
     card: TB + 'card.png',
@@ -1015,7 +1015,7 @@
   // ══════════════════════════════════════════════════════════════
   function drawWindow(g) {
     if (!txAt(g, 'window', 0, 0)) {
-      roundRect(g, S_L.win.x, S_L.win.y, S_L.win.w, S_L.win.h, S_L.win.radius, (0xE6101719 | 0), C.line)
+      roundRect(g, S_L.win.x, S_L.win.y, S_L.win.w, S_L.win.h, S_L.win.radius, (0xE6E3C893 | 0), C.line)
     }
   }
 
@@ -1069,7 +1069,7 @@
     var isLead = (m.rank === 'owner')
     var key = isLead ? 'cardLead' : (isMe ? 'cardMe' : (hov ? 'cardHover' : 'card'))
     if (!txNine(g, key, r.x, r.y, r.w, r.h, 10, PAD.card)) {
-      roundRect(g, r.x, r.y, r.w, r.h, 8, isLead ? (0x33207A5E | 0) : C.glass, isLead ? C.mintDim : C.line)
+      roundRect(g, r.x, r.y, r.w, r.h, 8, isLead ? (0x339A7024 | 0) : C.glass, isLead ? C.mintDim : C.line)
     }
     if (isSel) {
       // 선택 표시 — 왼쪽 민트 띠
@@ -1137,7 +1137,7 @@
     if (m.online && pct > 0) {
       var fillW = Math.max(2, Math.round(barW * pct / 100))
       fillRect(g, barX, barY, fillW, cd.barH, hpColor(pct))
-      fillRect(g, barX, barY, fillW, 1, (0x55FFFFFF | 0))
+      fillRect(g, barX, barY, fillW, 1, (0x555E4423 | 0))
     }
     drawStr(g, font, pct + '%', barX + barW + 5, r.y + cd.barY - 2,
       m.online ? C.silver : C.faint, false)
@@ -1173,7 +1173,7 @@
       var hovSwap = hit(mx, my, swapX, by, bsz, bsz)
       var hovKick = hit(mx, my, kickX, by, bsz, bsz)
       if (hovSwap) fillRect(g, swapX, by, bsz, bsz, C.glassHi)
-      if (hovKick) fillRect(g, kickX, by, bsz, bsz, (0x33F07070 | 0))
+      if (hovKick) fillRect(g, kickX, by, bsz, bsz, (0x33B03A2E | 0))
       if (!iconAt(g, 'icSwap', swapX + 2, by + 2, 12)) drawCenter(g, font, '↑', swapX + bsz / 2, by + 4, 1, C.silver, false)
       if (!iconAt(g, 'icKick', kickX + 2, by + 2, 12)) drawCenter(g, font, '×', kickX + bsz / 2, by + 4, 1, C.red, false)
       clicks.push({ x: swapX, y: by, w: bsz, h: bsz, kind: 'transfer', name: m.name })
@@ -1393,7 +1393,7 @@
     var fieldY = y0 + 11
     var fieldW = w - 42
     if (!txNine(g, 'field', x, fieldY, fieldW, 18, 4, PAD.field)) {
-      roundRect(g, x, fieldY, fieldW, 18, 4, (0xCC0B1112 | 0), C.line)
+      roundRect(g, x, fieldY, fieldW, 18, 4, (0xCC2E1F0E | 0), C.line)
     }
     iconAt(g, 'icSearch', x + 4, fieldY + 3, 12)
     if (!searchBox || String(searchBox.getValue() || '') === '') {
@@ -1497,10 +1497,10 @@
     var w = S_L.right.w - 16
     // 이름
     drawStr(g, font, '파티 이름', x, 78, C.muted, false)
-    if (!txNine(g, 'field', x, 87, w, 18, 4, PAD.field)) roundRect(g, x, 87, w, 18, 4, (0xCC0B1112 | 0), C.line)
+    if (!txNine(g, 'field', x, 87, w, 18, 4, PAD.field)) roundRect(g, x, 87, w, 18, 4, (0xCC2E1F0E | 0), C.line)
     // 설명
     drawStr(g, font, '설명', x, 109, C.muted, false)
-    if (!txNine(g, 'field', x, 118, w, 18, 4, PAD.field)) roundRect(g, x, 118, w, 18, 4, (0xCC0B1112 | 0), C.line)
+    if (!txNine(g, 'field', x, 118, w, 18, 4, PAD.field)) roundRect(g, x, 118, w, 18, 4, (0xCC2E1F0E | 0), C.line)
     // 색
     drawStr(g, font, '파티 색', x, 140, C.muted, false)
     var swY = 150
@@ -1514,7 +1514,7 @@
       var chosen = String(st.settingColor).toUpperCase() === String(col).toUpperCase()
       if (chosen) fillRect(g, cx - 1, swY - 1, sw + 2, sw + 2, C.whiteHi)
       fillRect(g, cx, swY, sw, sw, colInt)
-      fillRect(g, cx, swY, sw, 1, (0x44FFFFFF | 0))
+      fillRect(g, cx, swY, sw, 1, (0x445E4423 | 0))
       clicks.push({ x: cx, y: swY, w: sw, h: sw, kind: 'color', color: col })
     }
     var by = swY + sw + 3
@@ -1542,7 +1542,6 @@
       button(g, font, 'btn', 'btnHover', br2.right.x, br2.right.y, br2.right.w, br2.right.h, '청크 지도',
         hit(mx, my, br2.right.x, br2.right.y, br2.right.w, br2.right.h), true, C.muted)
       clicks.push({ x: br2.right.x, y: br2.right.y, w: br2.right.w, h: br2.right.h, kind: 'chunksInfo' })
-      drawGroupRow(g, font, mx, my, clicks)
       return
     }
 
@@ -1583,7 +1582,6 @@
     }
     if (canToggle) clicks.push({ x: ctr.x - 2, y: ctr.y - 2, w: ctr.w + 4, h: ctr.h + 4, kind: 'chunk' })
 
-    drawGroupRow(g, font, mx, my, clicks)
 
     var br = footerBtnRects()
     if (st.hasParty) {
@@ -1614,7 +1612,7 @@
     var gi = groupInfo()
     var hov = hit(mx, my, x, gy, w, f.groupH)
     // '칸' — 유리 바탕 + 민트 테두리 (텍스처 없이도 항상 보이게)
-    fillRect(g, x, gy, w, f.groupH, hov ? (0x3AFFFFFF | 0) : (0x24FFFFFF | 0))
+    fillRect(g, x, gy, w, f.groupH, hov ? (0x3A5E4423 | 0) : (0x245E4423 | 0))
     boxBorder(g, x, gy, w, f.groupH, hov ? C.mintHi : C.mintDim)
     drawStr(g, font, '그룹 보이스', x + 6, gy + 4, C.white, false)
     var gText = !gi.ok ? '연결 안 됨' : (gi.has ? (gi.name + ' · ' + gi.online + '/' + gi.count) : '참여 없음')
@@ -1637,7 +1635,7 @@
 
     drawStr(g, font, '파티 이름', n.nameBox.x, n.nameLabelY, C.muted, false)
     if (!txNine(g, 'field', n.nameBox.x, n.nameBox.y, n.nameBox.w, n.nameBox.h, 4, PAD.field)) {
-      roundRect(g, n.nameBox.x, n.nameBox.y, n.nameBox.w, n.nameBox.h, 4, (0xCC0B1112 | 0), C.line)
+      roundRect(g, n.nameBox.x, n.nameBox.y, n.nameBox.w, n.nameBox.h, 4, (0xCC2E1F0E | 0), C.line)
     }
     if (!createBox || String(createBox.getValue() || '') === '') {
       drawStr(g, font, '예) 아스테리아 길드', n.nameBox.x + 6, n.nameBox.y + 5, C.faint, false)
@@ -1651,7 +1649,7 @@
       var chosen = String(st.settingColor).toUpperCase() === String(S.COLORS[i].hex).toUpperCase()
       if (chosen) fillRect(g, cx - 1, n.swY - 1, n.sw + 2, n.sw + 2, C.whiteHi)
       fillRect(g, cx, n.swY, n.sw, n.sw, colInt)
-      fillRect(g, cx, n.swY, n.sw, 1, (0x44FFFFFF | 0))
+      fillRect(g, cx, n.swY, n.sw, 1, (0x445E4423 | 0))
       clicks.push({ x: cx, y: n.swY, w: n.sw, h: n.sw, kind: 'color', color: S.COLORS[i].hex })
     }
 
@@ -1704,7 +1702,7 @@
     var r = confirmRects()
     fillRect(g, 0, 0, W, H, (0x99000000 | 0))
     if (!txPadded(g, 'confirm', r.cx, r.cy, cf.w, cf.h, PAD.confirm)) {
-      roundRect(g, r.cx, r.cy, cf.w, cf.h, 10, (0xF0141A1B | 0), C.line)
+      roundRect(g, r.cx, r.cy, cf.w, cf.h, 10, (0xF0E3C893 | 0), C.line)
     }
     drawStrScaled(g, font, st.confirm.title, r.cx + 16, r.cy + 16, 1.2, C.whiteHi, false)
     var lines = String(st.confirm.body || '').split('\n')
@@ -1728,8 +1726,8 @@
     var w = Math.min(W - 60, textW(font, st.msg) + 24)
     var x = (W - w) / 2
     var y = 244
-    fillRect(g, x, y, w, 14, (0xE60B1112 | 0))
-    boxBorder(g, x, y, w, 14, (0x44FFFFFF | 0))
+    fillRect(g, x, y, w, 14, (0xE6D9BC82 | 0))
+    boxBorder(g, x, y, w, 14, (0x445E4423 | 0))
     drawCenter(g, font, fit(font, st.msg, w - 12), W / 2, y + 3, 1, col, false)
   }
 
@@ -1747,7 +1745,7 @@
     try { b.setMaxLength(maxLen) } catch (e1) {}
     try { b.setValue(String(value || '')) } catch (e2) {}
     try { b.setBordered(false) } catch (e3) {}
-    try { b.setTextColor((0xFFE9F1EE | 0)) } catch (e4) {}
+    try { b.setTextColor((0xFF3E2A16 | 0)) } catch (e4) {}
     try { b.setTextShadow(false) } catch (e5) {}
     return b
   }
