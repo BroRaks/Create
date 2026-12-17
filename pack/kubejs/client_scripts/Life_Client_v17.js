@@ -2,6 +2,15 @@
 // 생활 수첩 + 인벤토리 확장 창 + 왼쪽 사이드 독 + 장신구(Curios) 칸 + 위치 공유 HUD
 // 필요: kubejs/startup_scripts/Life_Shared_v3.js + kubejs/server_scripts/Life_Server_v5.js
 //
+// v17.11 — 제작 패널 아래선 맞춤
+//   · 제작 패널 y 115 → 135 로 내려 아래선(y 135+84=219)을 인벤토리 프레임
+//     아래선(위 -49 + 높이 268 = 219)과 정확히 맞춘다. 재료·결과 슬롯과 홈도 함께 20px 내린다.
+//
+// v17.10 — 참고 사진처럼 좌우 열 배치
+//   · 캐릭터 가운데, 갑옷+보조손 왼쪽 세로 열, 장신구 12칸 오른쪽 2열x6줄.
+//   · 캐릭터 미리보기는 가운데 상자에 다시 그린다 (실패하면 바닐라 미리보기 유지).
+//   · 돈/정렬 행 y 118, 메인 y 136, 핫바 y 192 로 내린다.
+//
 // v17.9 — 장신구 가로 3칸 x 세로 4줄
 //   · 장신구 12칸을 4열x3줄 → 3열x4줄로 바꾼다 (캐릭터 오른쪽 위치·패널 크기 그대로).
 //     셀 20 유지, 가로 간격 24·세로 간격 21 로 가운데 정렬.
@@ -920,7 +929,7 @@
   // 인벤토리 금액 명판 — 인벤토리 위 행 왼쪽 (v17.6, 참고 이미지처럼).
   //   바닐라 좌표 기준 x 8..86, y 112..128 (78x16, v17.8). 메인 슬롯은 y 130 부터.
   var INV_MONEY_X = 8
-  var INV_MONEY_Y = 112
+  var INV_MONEY_Y = 118
   var INV_MONEY_W = 78
   var INV_MONEY_H = 16
 
@@ -1123,21 +1132,21 @@
   //   좌표는 바닐라 패널(176x166) 기준 상대값. 프레임 오른쪽 끝은 x=182, 제작 패널은 x 185..241.
   var invLayoutOk = false
   var invLayoutTried = false
-  var CRAFT_PANEL = { x: 185, y: 115, w: 96, h: 84 }
+  var CRAFT_PANEL = { x: 185, y: 135, w: 96, h: 84 } // 아래선 219 = 프레임 아래선(-49+268)
   var SLOT_MOVES = [
-    { idx: 1, x: 193, y: 139 }, { idx: 2, x: 211, y: 139 },
-    { idx: 3, x: 193, y: 157 }, { idx: 4, x: 211, y: 157 },
-    { idx: 0, x: 253, y: 148 },
-    { idx: 5, x: 8, y: 8 }, { idx: 6, x: 8, y: 28 },
-    { idx: 7, x: 8, y: 48 }, { idx: 8, x: 8, y: 68 },
-    { idx: 45, x: 8, y: 88 }
+    { idx: 1, x: 193, y: 159 }, { idx: 2, x: 211, y: 159 },
+    { idx: 3, x: 193, y: 177 }, { idx: 4, x: 211, y: 177 },
+    { idx: 0, x: 253, y: 168 },
+    { idx: 5, x: 8, y: 6 }, { idx: 6, x: 8, y: 28 },
+    { idx: 7, x: 8, y: 50 }, { idx: 8, x: 8, y: 72 },
+    { idx: 45, x: 8, y: 94 }
   ]
   // 메인(9~35)·핫바(36~44) 슬롯을 내려 캐릭터 확장 + 돈/정렬 행(y 112..128) 공간을 만든다 (v17.8)
   for (var smi = 9; smi <= 35; smi++) {
-    SLOT_MOVES.push({ idx: smi, x: 8 + ((smi - 9) % 9) * 18, y: 130 + Math.floor((smi - 9) / 9) * 18 })
+    SLOT_MOVES.push({ idx: smi, x: 8 + ((smi - 9) % 9) * 18, y: 136 + Math.floor((smi - 9) / 9) * 18 })
   }
   for (var shi = 36; shi <= 44; shi++) {
-    SLOT_MOVES.push({ idx: shi, x: 8 + (shi - 36) * 18, y: 186 })
+    SLOT_MOVES.push({ idx: shi, x: 8 + (shi - 36) * 18, y: 192 })
   }
   var slotOrig = null
   var SlotCls = null
@@ -1227,8 +1236,8 @@
     fillRect(g, px + 2, py + 3, pw, ph, (0x45000000 | 0))
     // 판 바탕 — 슬롯 구멍(테두리 포함 22x22)을 피해 가로 띠로 나눠 채운다
     var holes = [
-      { x: 191, y: 137, w: 40, h: 40 },
-      { x: 251, y: 146, w: 22, h: 22 }
+      { x: 191, y: 157, w: 40, h: 40 },
+      { x: 251, y: 166, w: 22, h: 22 }
     ]
     var yy
     for (yy = 0; yy < ph; yy++) {
@@ -1259,11 +1268,11 @@
     drawStr(g, font, '제작', px + 8, py + 6, TH.ink, false)
     fillRect(g, px + 8, py + 18, pw - 16, 1, (0x60A67C37 | 0))
     // 재료 2x2 + 결과 홈 (참고 이미지처럼 가로 배치)
-    drawMovedSlotWell(g, lx, ty, 193, 139)
-    drawMovedSlotWell(g, lx, ty, 211, 139)
-    drawMovedSlotWell(g, lx, ty, 193, 157)
-    drawMovedSlotWell(g, lx, ty, 211, 157)
-    drawMovedSlotWell(g, lx, ty, 253, 148)
+    drawMovedSlotWell(g, lx, ty, 193, 159)
+    drawMovedSlotWell(g, lx, ty, 211, 159)
+    drawMovedSlotWell(g, lx, ty, 193, 177)
+    drawMovedSlotWell(g, lx, ty, 211, 177)
+    drawMovedSlotWell(g, lx, ty, 253, 168)
     // 오른쪽 화살표 (코드 픽셀)
     var ay = py + 40
     fillRect(g, px + 50, ay - 1, 10, 3, TH.brassDeep)
@@ -1272,37 +1281,61 @@
     fillRect(g, px + 64, ay, 1, 1, TH.brassDeep)
   }
 
-  // 캐릭터 영역 확장 (v17.8) — 갑옷 4칸 아래 보조손(방패) 칸.
-  //   테두리만 둘러 바닐라 슬롯·아이템을 가리지 않고, 미리보기 아래 띠에 표식을 단다.
-  function drawBottomBand(g, font, geo, scr) {
+  // 캐릭터 영역 (v17.10) — 참고 사진처럼 캐릭터 가운데, 갑옷+보조손 왼쪽 열.
+  //   바닐라 미리보기(x 26..75)를 가운데 상자(x 32..118)에 다시 그린다.
+  //   다시 그리기가 실패하면 바닐라 미리보기를 그대로 둔다 (덮지 않는다).
+  var InvScreenCls = null
+  try { InvScreenCls = Java.loadClass('net.minecraft.client.gui.screens.inventory.InventoryScreen') } catch (eInv) { InvScreenCls = null }
+  var ARMOR_COL = [
+    { idx: 5, y: 6, glyph: 'helmet' }, { idx: 6, y: 28, glyph: 'back' },
+    { idx: 7, y: 50, glyph: 'belt' }, { idx: 8, y: 72, glyph: 'feet' },
+    { idx: 45, y: 94, glyph: 'hands' }
+  ]
+
+  function drawBottomBand(g, font, geo, scr, mx, my) {
     if (!invLayoutOk) return
     var lx = geo.left
     var ty = geo.top
-    // 옛 보조손 홈 자리(x 77..95, y 62..80) 잔상 가리기 — 장신구 패널이 대부분 덮고 왼쪽 3px 만 남는다
-    fillRect(g, lx + 76, ty + 61, 4, 20, TH.paper)
-    // 늘어난 캐릭터 영역 테두리 (갑옷 열 + 미리보기 + 보조손 줄)
-    boxBorder(g, lx + 5, ty + 5, 72, 102, (0x60A67C37 | 0))
-    // 미리보기 아래 띠 — 보조손 표식
-    fillRect(g, lx + 26, ty + 80, 49, 24, TH.paper)
-    drawStr(g, font, '보조손', lx + 32, ty + 92, TH.inkSoft, false)
-    drawMovedSlotWell(g, lx, ty, 8, 88)
-    // 비어 있을 때만 손 표식을 보여 준다 (아이템이 있으면 가리지 않는다)
-    var empty = true
-    try {
-      var menu = scr.getMenu()
-      var st = menu.slots.get(45).getItem()
-      empty = !st || st.isEmpty()
-    } catch (e) {}
-    if (empty) txIcon(g, 'hands', lx + 8, ty + 88, 16)
+    // 옛 보조손 홈 자리(x 77..95, y 62..80) 잔상 가리기
+    fillRect(g, lx + 76, ty + 61, 20, 20, TH.paper)
+    // 캐릭터 가운데 상자
+    var drew = false
+    if (InvScreenCls && mc.player) {
+      try {
+        InvScreenCls.renderEntityInInventoryFollowsMouse(g,
+          lx + 44, ty + 8, lx + 106, ty + 104, 34, 0.0625, mx, my, mc.player)
+        drew = true
+      } catch (eEnt) { drew = false }
+    }
+    if (drew) {
+      // 바닐라 미리보기 잔상 가리기 (새 상자 바깥쪽만)
+      fillRect(g, lx + 26, ty + 4, 6, 112, TH.paper)
+      fillRect(g, lx + 118, ty + 4, 6, 112, TH.paper)
+      fillRect(g, lx + 32, ty + 104, 86, 12, TH.paper)
+      fillRect(g, lx + 32, ty + 2, 86, 6, TH.paper)
+    }
+    boxBorder(g, lx + 32, ty + 4, 86, 112, (0x60A67C37 | 0))
+    // 갑옷+보조손 왼쪽 열 — 홈 테두리 + 비었을 때 표식
+    var menu = null
+    try { menu = scr.getMenu() } catch (eM) { menu = null }
+    for (var ai = 0; ai < ARMOR_COL.length; ai++) {
+      var ac = ARMOR_COL[ai]
+      drawMovedSlotWell(g, lx, ty, 8, ac.y)
+      var empty = true
+      try {
+        var st = menu.slots.get(ac.idx).getItem()
+        empty = !st || st.isEmpty()
+      } catch (eS) {}
+      if (empty) txIcon(g, ac.glyph, lx + 8, ty + ac.y, 16)
+    }
   }
 
-  // 장신구 패널 (v17.9) — 캐릭터 오른쪽, 옛 제작칸 자리에 가로 3칸 x 세로 4줄로 12칸 전부 표시.
-  //   바닐라 좌표 기준 x 80..172, y 4..104 (92x100, v17.8 캐릭터 영역과 높이 맞춤).
-  //   캐릭터 상자(x 26..75) 오른쪽. 셀 20 (아이콘 16 은 셀 가운데),
-  //   가로 간격 24 (padX 12 로 가운데 정렬), 세로 간격 21 (제목 띠 아래 padY 14).
+  // 장신구 패널 (v17.10) — 참고 사진처럼 캐릭터 오른쪽 세로 열, 2열x6줄로 12칸 전부 표시.
+  //   바닐라 좌표 기준 x 124..172, y 2..116 (48x114). 갑옷 열(x 8..26)과 좌우 대칭.
+  //   셀 18 (아이콘 16 은 셀 가운데), 가로 간격 22, 세로 간격 18. 좁은 열이라 제목 띠는 없다.
   //   슬롯 이동(아래 applyInvLayout)이 실패하면 옛 배치인 오른쪽 바깥 2열x6줄 패널로 폴백한다.
   var JCELLS = 12
-  var JIN = { x: 80, y: 4, w: 92, h: 100, cols: 3, rows: 4, cell: 20, step: 24, stepY: 21, padX: 12, padY: 14 }
+  var JIN = { x: 124, y: 2, w: 48, h: 114, cols: 2, rows: 6, cell: 18, step: 22, stepY: 18, padX: 4, padY: 4 }
   var JOUT = { w: 64, h: 188, cols: 2, rows: 6, cell: 22, stepX: 28, stepY: 24, padX: 8, padY: 28 }
 
   function jewelLayout(f, geo, dockRight) {
@@ -1423,10 +1456,7 @@
       if (CUR.slots[i].stack) equipped++
     }
     if (jl.side === 'inside') {
-      // 제목 띠 (12px) — 이름 왼쪽, 장착 수 오른쪽
-      drawStr(g, font, '장신구', jl.x + 5, jl.y + 2, TH.ink, false)
-      var cnt = total > 0 ? (equipped + ' / ' + total) : ''
-      if (cnt) drawStr(g, font, cnt, jl.x + jl.w - 5 - font.width(cnt), jl.y + 2, TH.inkSoft, false)
+      // 좁은 오른쪽 열 — 제목 띠 없이 칸만 (칸 이름은 호버 툴팁으로)
     } else {
       txIcon(g, 'gear', jl.x + 6, jl.y + 5, 16)
       drawStr(g, font, '장신구', jl.x + 26, jl.y + 9, TH.ink, false)
@@ -1996,7 +2026,7 @@
     { mode: 'merge', label: '같은 아이템 합치기' }
   ]
   var SORT_X = 104
-  var SORT_Y = 112
+  var SORT_Y = 118
   var SORT_SZ = 16
   var SORT_GAP = 2
 
@@ -2066,7 +2096,7 @@
     var geo = invGeom(scr)
     var f = invFrameGeom(geo)
     drawInvBands(g, f)
-    drawBottomBand(g, font, geo, scr)
+    drawBottomBand(g, font, geo, scr, mx, my)
     drawCraftPanel(g, font, geo)
     drawInvHeader(g, font, f, hit(mx, my, f.x, f.y, f.w, f.topPad))
 
