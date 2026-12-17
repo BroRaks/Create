@@ -22,7 +22,7 @@ FTB Teams 의 기본 화면 대신 **모던 글래스** 파티 창을 쓰고, �
 | `kubejs/startup_scripts/Party_Shared_v1.js` | 패킷 이름 · 탭 · 색 팔레트 · 글자 정리 · 상태 문자열(멤버·초대·온라인·동맹) · 검증 |
 | `kubejs/server_scripts/Party_Server_v1.js` | FTB Teams 연동, 1초마다 화면 상태 push, 초대 알림(클릭 단추), `/파티` 명령 |
 | `kubejs/client_scripts/Party_Client_v1.js` | 파티 화면 (헤더 · 파티원 카드 · 3탭 · 확인 창 · 입력칸) |
-| `kubejs/client_scripts/Life_Client_v17.js` | 왼쪽 독의 `파티` 탭 → `global.PartyClient.requestOpen()` (없으면 예전 FTB 창으로 폴백) |
+| `kubejs/client_scripts/Life_Client_v18.js` | 왼쪽 독의 `파티` 탭 → `global.PartyClient.requestOpen()` (없으면 예전 FTB 창으로 폴백) |
 | `kubejs/assets/kubejs/textures/gui/party_glass/*.png` | 42장 — 창 · 카드 4종 · 탭 3종 · 단추 6종 · 알약 · 토글 · 얼굴 틀 · 아이콘 14종 · 확인 창 |
 
 `Party_Shared_v1.js` 는 startup 파일이라 바꾸면 **게임 재시작**이 필요합니다.
