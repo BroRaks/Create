@@ -979,12 +979,10 @@
   // ══════════════════════════════════════════════════════════════
   function layout(sw, sh) {
     var k = 1
-    var availW = sw - 6
-    var availH = sh - 6
-    if (W > availW || H > availH) {
-      k = Math.min(availW / W, availH / H)
-      if (k < 0.5) k = 0.5
-    }
+    var availW = sw - 32
+    var availH = sh - 24
+    k = Math.min(1, availW / W, availH / H)
+    if (k < 0.4) k = 0.4
     LAY.k = k
     LAY.w = W * k
     LAY.h = H * k
@@ -1413,10 +1411,8 @@
       }
       var e = item.e
       var isMe = e.uuid === me
-      var key = isMe ? 'rowMe' : (e.rank <= 3 ? 'rowOn' : 'rowOff')
-      if (!txFit(g, key, x, y, rowW, ROW_H - 1)) {
-        fillRect(g, x, y, rowW, ROW_H, isMe ? (0x3340C0FF | 0) : (0x22FFFFFF | 0))
-      }
+      fillRect(g, x, y, rowW, ROW_H - 1, isMe ? (0xFF1E3A34 | 0) : (0xFF141821 | 0))
+      boxBorder(g, x, y, rowW, ROW_H - 1, isMe ? TH.emerald : TH.goldDk)
       var rankCol = e.rank === 1 ? TH.goldHi : (e.rank === 2 ? TH.silver : (e.rank === 3 ? TH.bronze : TH.creamDim))
       // 순위 — 오른쪽 정렬
       drawRightStr(g, font, String(e.rank), x + 18, y + 1, rankCol, false)
