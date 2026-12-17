@@ -9,9 +9,9 @@
 //    JEI 19.76 에는 구성 버튼을 끄는 공식 설정이 없어서(ClientConfig 확인),
 //    높이 20 버튼이 렌치 버튼(20x20, 오른쪽/아래 6px 여백)을 완전히 덮고
 //    클릭도 먼저 가로채 취소한다. JEI 가 켜져 검색창이 떠도 렌치는 안 보인다.
-//  · 재료 목록 열 수는 최대 8열로 제한한다. 기본값 9열이면 오른쪽 정렬
-//    목록이 인벤토리 오른쪽 장신구 패널(64px)까지 덮기 때문이다. 8열보다 적게
-//    맞춰 둔 개인 설정(예: 6열)은 존중해서 올리지 않고, 8열을 넘을 때만 내린다.
+//  · 재료 목록 열 수는 최대 7열로 제한한다. 기본값 9열이면 오른쪽 정렬
+//    목록이 인벤토리 오른쪽 장신구 패널(64px)까지 덮기 때문이다. 7열보다 적게
+//    맞춰 둔 개인 설정(예: 6열)은 존중해서 올리지 않고, 7열을 넘을 때만 내린다.
 //    공식 설정 키는 config/jei/jei-client.ini [ingredientList] maxColumns
 //    (기본 9, 최소 2) 이지만, 그 파일은 패처 preserve 규칙(config/*-client.toml만 보존)에
 //    안 걸려 패치마다 덮어써지므로, 런타임 API
@@ -54,8 +54,8 @@
   }
   function toggle() { userToggled = true; setShown(!shown()) }
 
-  // 재료 목록 열 수 — 최대 8열 상한만 강제한다 (그보다 적은 개인 설정은 존중).
-  var MAX_COLUMNS = 8
+  // 재료 목록 열 수 — 최대 7열 상한만 강제한다 (그보다 적은 개인 설정은 존중).
+  var MAX_COLUMNS = 7 // 제작 패널을 가리지 않게 한 열 줄임
   var $Integer = null
   try { $Integer = Java.loadClass('java.lang.Integer') } catch (eInt) { $Integer = null }
   function capColumns() {

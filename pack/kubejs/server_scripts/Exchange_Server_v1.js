@@ -1175,6 +1175,7 @@
         feePct: E.FEE_PCT,
         maxOrders: E.MAX_ORDERS,
         pendingCount: pendingFor(meUuid).length,
+        logsText: TA.esc(historyTextOf(server, meUuid)),
         msg: TA.esc(msg || '')
       })
     } catch (e) {
@@ -1199,6 +1200,48 @@
 
   function keyOf(itemId, comps) {
     return String(itemId) + '' + TA.compsKey(comps)
+  }
+
+  // ── 거래 기록 (상점 거래기록 방식) — 본인 것만, 최근 200건 ──
+  // 줄: hid|시각|상대|구분|아이템ID|개수|금액|표시이름 (packRec 이스케이프)
+  // 구분: 구매(-총액) / 판매(+수수료 제외 정산) / 취소·만료(반환, 금액은 예치금 또는 0)
+  var HIST_MAX = 200
+  function histTimeText(ms) {
+    var d = new Date(ms + 9 * 3600 * 1000) // KST
+    function p2(n) { return (n < 10 ? '0' : '') + n }
+    return p2(d.getUTCMonth() + 1) + '/' + p2(d.getUTCDate()) + ' ' + p2(d.getUTCHours()) + ':' + p2(d.getUTCMinutes())
+  }
+  function addHistory(server, hid, uuid, counter, action, itemId, count, amount, label) {
+    if (!uuid) return
+    try {
+      var key = 'exchange_h_' + uuid
+      var cur = kvGet(server, key)
+      var lines = cur ? cur.split('\n') : []
+      for (var i = 0; i < lines.length; i++) {
+        if (lines[i].indexOf(hid + '|') === 0) return // 재시도 중복 방지
+      }
+      lines.unshift(TA.packRec([hid, histTimeText(nowMs()), counter || '', action, itemId,
+        Math.max(0, Math.floor(Number(count) || 0)), Math.floor(Number(amount) || 0), label || '']))
+      if (lines.length > HIST_MAX) lines = lines.slice(0, HIST_MAX)
+      kvPut(server, key, lines.join('\n'))
+    } catch (e) { console.error('[거래소] 거래 기록 저장 실패 → ' + e) }
+  }
+  function historyTextOf(server, uuid) {
+    var cur = kvGet(server, 'exchange_h_' + uuid)
+    if (!cur) return ''
+    var out = []
+    var lines = cur.split('\n')
+    for (var i = 0; i < lines.length; i++) {
+      var f = TA.unpackRec(lines[i])
+      if (f.length < 8) continue
+      out.push(TA.packRec([f[1], f[2], f[3], f[4], f[5], f[6], f[7]]))
+    }
+    return out.join('\n')
+  }
+  function recordFill(server, hid, item, qty, price, buyerUuid, buyerName, sellerUuid, sellerName) {
+    var total = price * qty
+    addHistory(server, hid + '-b', buyerUuid, sellerName, '구매', item.id, qty, -total, item.name)
+    addHistory(server, hid + '-s', sellerUuid, buyerName, '판매', item.id, qty, TA.netOf(total), item.name)
   }
 
   function countMine(uuid) {
@@ -1326,6 +1369,8 @@
         net, '거래소 판매 정산(수수료 ' + TA.fmtMoney(fee) + '원)')) return false
       leg.step = leg.step | 4
       saveJournal(server, J)
+      recordFill(server, 'x' + J.jid + '-l' + idx, pl.item, leg.qty, leg.price,
+        leg.buyerUuid, leg.buyerName, leg.sellerUuid, leg.sellerName)
       if (leg.sellerUuid !== J.actorUuid) {
         newsTo(server, leg.sellerUuid, pl.item.name + ' x' + leg.qty + ' 체결 — ' +
           TA.fmtMoney(net) + '원 정산 우편 발송', 'sold')
@@ -1436,6 +1481,8 @@
       }
       pl.step = pl.step | 4
       saveJournal(server, J)
+      recordFill(server, 'x' + J.jid, pl.item, pl.qty, pl.price,
+        pl.buyerUuid, pl.buyerName, pl.sellerUuid, pl.sellerName)
       if (pl.sellerUuid !== J.actorUuid) {
         newsTo(server, pl.sellerUuid, pl.item.name + ' x' + pl.qty + ' 체결 — ' +
           TA.fmtMoney(TA.netOf(pl.price * pl.qty)) + '원 정산 우편 발송', 'sold')
@@ -1519,6 +1566,8 @@
       if (!ok) return false
       o.step = o.step | 1
       saveOrder(server, o)
+      addHistory(server, prefix + o.id, o.ownerUuid, '', o.reason === 'expire' ? '만료' : '취소',
+        o.itemId, o.count, o.side === 'buy' ? o.price * o.count : 0, o.name)
       newsTo(server, o.ownerUuid, o.name + ' 주문이 ' +
         (o.reason === 'expire' ? '만료' : '취소') + '돼 에스크로가 우편으로 반환됩니다.', o.reason === 'expire' ? 'expired' : 'cancel')
     }

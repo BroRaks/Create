@@ -956,7 +956,7 @@
   function layout(sw, sh) {
     var k = Math.min((sw - 8) / W, (sh - 8) / H)
     if (!(k > 0.05)) k = 0.05
-    if (k > 2.6) k = 2.6
+    if (k > 1.35) k = 1.35 // 창 작게 (기존 2.6 상한에서 축소)
     LAY.k = k
     LAY.ox = Math.round((sw - W * k) / 2)
     LAY.oy = Math.round((sh - H * k) / 2)

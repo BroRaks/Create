@@ -928,7 +928,7 @@
       title: { x: x + Math.floor((W - 160) / 2), y: topY - 2, w: 160, h: 22 },
       close: { x: x + W - 27, y: topY, w: 17, h: 17 },
       tabY: tabY, tabH: tabH,
-      tabX: x + inner, tabW: 72, tabGap: 3,
+      tabX: x + inner, tabW: 62, tabGap: 3,
       mailBtn: { x: x + W - inner - 64 - 4 - 52, y: tabY, w: 52, h: tabH },
       regBtn: { x: x + W - inner - 64, y: tabY, w: 64, h: tabH },
       filterY: filterY, filterH: filterH,
@@ -990,7 +990,9 @@
       maxOrders: Math.max(0, Math.floor(TA.numOf(E.MAX_ORDERS, 0))),
       pendingCount: 0,
       msg: '',
-      tab: 'sell',        // sell | buy | mine
+      tab: 'sell',        // sell | buy | mine | logs
+      logs: [],
+      logPage: 0,
       page: 0,
       cat: 'all',
       sort: String(SORTS[0].id),
@@ -1224,7 +1226,7 @@
       }
       if (action.indexOf('tab:') === 0) {
         var tab = action.substring(4)
-        if (tab !== 'sell' && tab !== 'buy' && tab !== 'mine') return
+        if (tab !== 'sell' && tab !== 'buy' && tab !== 'mine' && tab !== 'logs') return
         st2.tab = tab
         st2.page = 0
         st2.selId = ''
@@ -1232,6 +1234,8 @@
         playSfxSet('tab')
         return
       }
+      if (action === 'log_prev') { st2.logPage = Math.max(0, st2.logPage - 1); playSfxSet('click'); return }
+      if (action === 'log_next') { st2.logPage = st2.logPage + 1; playSfxSet('click'); return }
       if (action.indexOf('cat:') === 0) {
         st2.cat = action.substring(4)
         st2.page = 0
@@ -1472,7 +1476,7 @@
       }
       place(st2.searchBox, !st2.modal, L.search.x + 4, L.search.y + 2)
       // 수량칸: 남의 주문을 골랐을 때만 (내 주문은 취소 단추만)
-      place(st2.qtyBox, Boolean(!st2.modal && sel && !sel.mine), L.qtyBox.x + 4, L.qtyBox.y + 2)
+      place(st2.qtyBox, Boolean(!st2.modal && st2.tab !== 'logs' && sel && !sel.mine), L.qtyBox.x + 4, L.qtyBox.y + 2)
       var showReg = Boolean(st2.modal && st2.modal.kind === 'register')
       place(st2.priceBox, showReg, L.modal.priceBox.x + 4, L.modal.priceBox.y + 2)
       place(st2.regQtyBox, showReg, L.modal.qtyBox.x + 4, L.modal.qtyBox.y + 2)
@@ -1607,9 +1611,13 @@
         drawMoneyChip(g, font, L.close.x - 6, L.close.y, st2)
 
         drawTabs(g, font, L, st2, mx, my, clicks)
-        drawFilters(g, font, L, st2, mx, my, clicks)
-        drawCards(g, font, L, st2, list, rows, mx, my, clicks)
-        drawDetail(g, font, L, st2, sel, mx, my, clicks)
+        if (st2.tab === 'logs') {
+          drawLogs(g, font, L, st2, mx, my, clicks)
+        } else {
+          drawFilters(g, font, L, st2, mx, my, clicks)
+          drawCards(g, font, L, st2, list, rows, mx, my, clicks)
+          drawDetail(g, font, L, st2, sel, mx, my, clicks)
+        }
         drawStatus(g, font, L, st2, mx, my, clicks)
 
         if (st2.modal) drawRegisterModal(g, font, L, st2, mx, my, clicks)
@@ -1812,12 +1820,89 @@
       col || (on ? C.goldHi : C.txtDim), false)
   }
 
+  // ── 거래 기록 (상점 거래기록 방식) ──
+  function decodeLogs(text) {
+    var out = []
+    var lines = TA.splitLines(text)
+    for (var i = 0; i < lines.length; i++) {
+      var f = TA.unpackRec(lines[i])
+      if (f.length < 7) continue
+      out.push({ time: f[0], player: f[1], action: f[2], itemId: f[3],
+        count: Math.floor(TA.numOf(f[4], 0)), amount: Math.floor(TA.numOf(f[5], 0)), label: f[6] })
+    }
+    return out
+  }
+  function logActionColor(a) {
+    if (a === '구매') return (0xFFC9760E | 0)
+    if (a === '판매') return C.green
+    if (a === '만료') return C.red
+    return C.txtDim
+  }
+  function drawLogs(g, font, L, st, mx, my, clicks) {
+    var x = L.list.x, y = L.filterY, w = L.detail.x + L.detail.w - x
+    var h = L.status.y - 3 - y
+    var ok = blitNine(g, 'panel', x, y, w, h, 64, 5)
+    if (!ok) { vgrad(g, x, y, w, h, (0xFFF8E9C4 | 0), (0xFFF0DCAE | 0)); box(g, x, y, w, h, C.goldLo) }
+    var cx = x + 8, cw = w - 16, cy = y + 6
+    drawStr(g, font, '내 기록 ' + st.logs.length + '건', cx, cy, C.txtDim, false)
+    var q = String(st.search || '').toLowerCase()
+    var rows = []
+    for (var i = 0; i < st.logs.length; i++) {
+      var lg = st.logs[i]
+      if (q && String(lg.label).toLowerCase().indexOf(q) < 0 &&
+          String(lg.player).toLowerCase().indexOf(q) < 0 &&
+          String(lg.action).indexOf(q) < 0 &&
+          String(lg.itemId).toLowerCase().indexOf(q) < 0) continue
+      rows.push(lg)
+    }
+    var hdrY = cy + 14
+    var colPlayer = cx + 62, colAction = colPlayer + 64, colItem = colAction + 34
+    drawStr(g, font, '시각', cx, hdrY, C.txtFaint, false)
+    drawStr(g, font, '상대', colPlayer, hdrY, C.txtFaint, false)
+    drawStr(g, font, '구분', colAction, hdrY, C.txtFaint, false)
+    drawStr(g, font, '아이템', colItem, hdrY, C.txtFaint, false)
+    drawRight(g, font, '금액', cx + cw, hdrY, C.txtFaint, false)
+    fillRect(g, cx, hdrY + 9, cw, 1, (0x55B08A46 | 0))
+    var per = Math.max(5, Math.floor((h - 58) / 16))
+    var pages = Math.max(1, Math.ceil(rows.length / per))
+    st.logPage = clampInt(st.logPage, 0, pages - 1)
+    if (rows.length === 0) drawCenter(g, font, '거래 기록이 없습니다.', x + w / 2, y + h / 2 - 4, C.txtFaint, false)
+    for (var li = 0; li < per; li++) {
+      var idx = st.logPage * per + li
+      if (idx >= rows.length) break
+      var r = rows[idx]
+      var ry = hdrY + 13 + li * 16
+      if (li % 2 === 1) fillRect(g, cx, ry - 2, cw, 15, (0x10B08A46 | 0))
+      drawStr(g, font, fitText(font, r.time, 58), cx, ry, C.txtFaint, false)
+      drawStr(g, font, fitText(font, r.player || '-', 60), colPlayer, ry, C.txt, false)
+      var aCol = logActionColor(r.action)
+      drawStr(g, font, r.action, colAction, ry, aCol, false)
+      var amt = r.amount === 0 ? '-' : ((r.amount > 0 ? '+' : '-') + TA.fmtMoney(Math.abs(r.amount)) + '원')
+      var amtW = strW(font, amt)
+      var name = displayName({ itemId: r.itemId, name: r.label }) + ' x' + r.count
+      drawStr(g, font, fitText(font, name, cw - (colItem - cx) - amtW - 12), colItem, ry, C.txtDim, false)
+      drawRight(g, font, amt, cx + cw, ry, aCol, false)
+    }
+    var by = y + h - 18
+    var pgLabel = (st.logPage + 1) + ' / ' + pages
+    var pgW = strW(font, pgLabel) + 34
+    var pgX = x + Math.floor((w - pgW) / 2)
+    var prev = { x: pgX, y: by, w: 14, h: 13 }, next = { x: pgX + pgW - 14, y: by, w: 14, h: 13 }
+    drawChipBtn(g, font, prev, '◀', false, hit(mx, my, prev.x, prev.y, 14, 13))
+    drawChipBtn(g, font, next, '▶', false, hit(mx, my, next.x, next.y, 14, 13))
+    drawCenter(g, font, pgLabel, pgX + pgW / 2, by + 3, C.txt, false)
+    clicks.push({ x: prev.x, y: by, w: 14, h: 13, action: 'log_prev' })
+    clicks.push({ x: next.x, y: by, w: 14, h: 13, action: 'log_next' })
+    drawRight(g, font, '총 ' + rows.length + '건 표시 중', cx + cw, by + 3, C.txtFaint, false)
+  }
+
   function drawTabs(g, font, L, st, mx, my, clicks) {
     var mineN = myOrderCount(st)
     var tabs = [
       { id: 'sell', label: '판매 주문' },
       { id: 'buy', label: '구매 주문' },
-      { id: 'mine', label: '내 주문' + (mineN > 0 ? ' ' + mineN : '') }
+      { id: 'mine', label: '내 주문' + (mineN > 0 ? ' ' + mineN : '') },
+      { id: 'logs', label: '거래 기록' }
     ]
     var x = L.tabX
     for (var i = 0; i < tabs.length; i++) {
@@ -2122,6 +2207,9 @@
     } else if (st.tab === 'buy') {
       drawStr(g, font, fitText(font, '구매 주문에 내 가방의 동일 아이템을 팝니다 · 수수료는 판매자(나) ' + st.feePct + '% · 휠로 페이지 · R 새로고침', r.w - 44),
         r.x, r.y + 2, C.txtFaint, false)
+    } else if (st.tab === 'logs') {
+      drawStr(g, font, fitText(font, '내 거래 기록 · 구매/판매/취소/만료 · 검색으로 찾기 · R 새로고침', r.w - 44),
+        r.x, r.y + 2, C.txtFaint, false)
     } else {
       var limit = st.maxOrders > 0 ? (' / ' + st.maxOrders) : ''
       drawStr(g, font, fitText(font, '내 주문 ' + myOrderCount(st) + limit + '개 · 취소하면 남은 물량/예치금이 반환됩니다', r.w - 44),
@@ -2419,6 +2507,7 @@
     st.balance = Math.floor(TA.numOf(d.getDouble('balance'), -1))
     st.orders = decodeOrders(String(d.getString('ordersText') || ''))
     st.inv = decodeInv(String(d.getString('invText') || ''))
+    try { st.logs = decodeLogs(TA.unesc(String(d.getString('logsText') || ''))) } catch (eLog) {}
     var fee = TA.numOf(d.getDouble('feePct'), -1)
     if (fee >= 0) st.feePct = fee
     var maxOrders = Math.floor(TA.numOf(d.getDouble('maxOrders'), 0))
