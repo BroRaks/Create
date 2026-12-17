@@ -3234,6 +3234,141 @@
   }))
 
   // ══════════════════════════════════════════════
+  // 인벤토리 정렬 (life:sort_inv) — 메인 인벤토리(9~35)만, 핫바·갑옷·보조손은 건드리지 않는다.
+  //   같은 아이템+컴포넌트는 먼저 합치고, 모드에 따라 이름/개수/종류순으로 재배열한다.
+  //   merge 모드는 합치기만 하고 순서는 첫 등장 순서를 유지한다.
+  //   쓰기 전 백업 사본을 뜨고, 총 개수가 어긋나면 롤백한다.
+  // ══════════════════════════════════════════════
+  var ItemStackCls = null
+  try { ItemStackCls = Java.loadClass('net.minecraft.world.item.ItemStack') } catch (eIS) { ItemStackCls = null }
+
+  function sameStack(a, b) {
+    if (!a || !b) return false
+    try {
+      if (ItemStackCls && typeof ItemStackCls.isSameItemSameComponents === 'function') {
+        return Boolean(ItemStackCls.isSameItemSameComponents(a, b))
+      }
+    } catch (e) {}
+    // 폴백 — 아이디만 같으면 같은 것으로 본다 (컴포넌트 다른 장비는 개수 1이라 합쳐도 손해가 없다)
+    return stackId(a) === stackId(b) && stackCount(a) > 0
+  }
+
+  function stackName(st) {
+    try { return String(st.getHoverName().getString()) } catch (e) {}
+    return stackId(st)
+  }
+
+  function stackMax(st) {
+    var m = 64
+    try { m = Math.floor(Number(st.getMaxStackSize())) } catch (e) {}
+    if (!(m >= 1)) m = 64
+    return m
+  }
+
+  function sortInventory(p, mode) {
+    var inv = invOf(p)
+    if (!inv) return false
+    var FIRST = 9
+    var LAST = 35
+    // 백업 + 수집
+    var backup = []
+    var groups = []   // { template, total, name, id, order }
+    var totalBefore = 0
+    var i
+    for (i = FIRST; i <= LAST; i++) {
+      var st = invStack(inv, i)
+      if (stackEmpty(st)) { backup.push(null); continue }
+      var copy = null
+      try { copy = st.copy() } catch (eC) { copy = null }
+      if (!copy) return false   // 되돌릴 수 없으면 시작하지 않는다
+      backup.push(copy)
+      totalBefore += stackCount(st)
+      var found = null
+      for (var gi = 0; gi < groups.length; gi++) {
+        if (sameStack(groups[gi].template, st)) { found = groups[gi]; break }
+      }
+      if (found) {
+        found.total += stackCount(st)
+      } else {
+        var tmpl = null
+        try { tmpl = st.copy() } catch (eT) { tmpl = null }
+        if (!tmpl) return false
+        groups.push({ template: tmpl, total: stackCount(st), name: stackName(st), id: stackId(st), order: groups.length })
+      }
+    }
+    if (groups.length === 0) return true
+    // 정렬
+    if (mode === 'name') {
+      groups.sort(function (a, b) {
+        if (a.name !== b.name) return a.name < b.name ? -1 : 1
+        return a.order - b.order
+      })
+    } else if (mode === 'count') {
+      groups.sort(function (a, b) {
+        if (a.total !== b.total) return b.total - a.total
+        return a.order - b.order
+      })
+    } else if (mode === 'type') {
+      groups.sort(function (a, b) {
+        if (a.id !== b.id) return a.id < b.id ? -1 : 1
+        return a.order - b.order
+      })
+    }
+    // 스택으로 펼치기
+    var out = []
+    var totalAfter = 0
+    for (var oi = 0; oi < groups.length; oi++) {
+      var g = groups[oi]
+      var max = stackMax(g.template)
+      var remain = g.total
+      while (remain > 0) {
+        var n = Math.min(max, remain)
+        var piece = null
+        try { piece = g.template.copy(); piece.setCount(n) } catch (eP) { piece = null }
+        if (!piece) return false
+        out.push(piece)
+        totalAfter += n
+        remain -= n
+      }
+    }
+    if (totalAfter !== totalBefore || out.length > (LAST - FIRST + 1)) return false
+    // 쓰기 (빈 칸은 EMPTY, null 금지)
+    var empty = emptyStack()
+    try {
+      for (i = FIRST; i <= LAST; i++) {
+        var idx = i - FIRST
+        inv.setItem(i, idx < out.length ? out[idx] : empty)
+      }
+      if (typeof inv.setChanged === 'function') inv.setChanged()
+    } catch (eW) {
+      console.error('[Life] 인벤토리 정렬 쓰기 실패, 롤백: ' + eW)
+      try {
+        for (i = FIRST; i <= LAST; i++) {
+          inv.setItem(i, backup[i - FIRST] ? backup[i - FIRST] : empty)
+        }
+        if (typeof inv.setChanged === 'function') inv.setChanged()
+      } catch (eR) {
+        console.error('[Life] 인벤토리 정렬 롤백 실패: ' + eR)
+      }
+      return false
+    }
+    // 화면 동기화
+    try { if (p.containerMenu) p.containerMenu.broadcastChanges() } catch (eB) {}
+    try { if (p.inventoryMenu) p.inventoryMenu.broadcastChanges() } catch (eB2) {}
+    return true
+  }
+
+  NetworkEvents.dataReceived('life:sort_inv', event => safe('sort_inv', () => {
+    var p = event.player
+    if (!p || !packetOk(p, 'sort_inv', 300)) return
+    var mode = nbtStr(event.data, 'mode')
+    if (mode !== 'name' && mode !== 'count' && mode !== 'type' && mode !== 'merge') return
+    if (!sortInventory(p, mode)) {
+      tell(p, Text.red('[정렬] 인벤토리를 정리하지 못했습니다. 잠시 후 다시 시도해 주세요.'))
+    }
+  }))
+
+  // ══════════════════════════════════════════════
   // 명령
   // ══════════════════════════════════════════════
   function resolveSkill(raw) {

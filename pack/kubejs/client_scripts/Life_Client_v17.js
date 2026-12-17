@@ -2,6 +2,12 @@
 // 생활 수첩 + 인벤토리 확장 창 + 왼쪽 사이드 독 + 장신구(Curios) 칸 + 위치 공유 HUD
 // 필요: kubejs/startup_scripts/Life_Shared_v3.js + kubejs/server_scripts/Life_Server_v5.js
 //
+// v17.6 — 참고 이미지 스타일 (큰 사이드 탭 · 돈/정렬 행 · 제작 패널 아래쪽)
+//   · 왼쪽 사이드: 아이콘 위·글자 아래 큰 탭 (48x28, 선택 탭은 바깥으로 살짝 튀어나온다)
+//   · 인벤토리 위 행: 왼쪽 돈, 오른쪽 정렬 버튼 4개 (이름/개수/종류/합치기 → life:sort_inv)
+//     행 공간은 메인·핫바 슬롯을 16px 내려 만든다 (프레임 높이 246)
+//   · 제작 패널: 오른쪽 바깥 아래쪽, 2x2 → 화살표 → 결과 가로 배치
+//
 // v17.5 — 조합대 오른쪽 바깥 패널
 //   · 장신구 12칸은 캐릭터 오른쪽(옛 제작칸 자리) 4열x3줄 유지.
 //   · 조합대(2x2+결과)는 하단이 아니라 인벤토리 프레임 오른쪽 바깥 세로 패널로 이동.
@@ -894,13 +900,12 @@
     return w
   }
 
-  // 인벤토리 금액 명판 — 하단 띠에서 보조손 오른쪽을 넓게 채운다 (v17.5).
-  //   바닐라 좌표 기준 x 30..168, y 169..189 (138x20).
-  //   왼쪽 보조손 슬롯(x 8..26, y 170..188)과 겹치지 않는다.
-  var INV_MONEY_X = 30
-  var INV_MONEY_Y = 169
-  var INV_MONEY_W = 138
-  var INV_MONEY_H = 20
+  // 인벤토리 금액 명판 — 인벤토리 위 행 왼쪽 (v17.6, 참고 이미지처럼).
+  //   바닐라 좌표 기준 x 8..86, y 82..98 (78x16). 메인 슬롯은 16px 내려 y 100 부터.
+  var INV_MONEY_X = 8
+  var INV_MONEY_Y = 82
+  var INV_MONEY_W = 78
+  var INV_MONEY_H = 16
 
   function drawInventoryMoney(g, font, geo) {
     var x = Math.round(geo.left + (invLayoutOk ? INV_MONEY_X : 97))
@@ -924,12 +929,12 @@
     drawRivet(g, x + 4, y + h - 5, 1)
     drawRivet(g, x + w - 5, y + h - 5, 1)
 
-    drawCoinIcon(g, x + 4, y + 2, false)
-    fillRect(g, x + 22, y + 4, 1, h - 8, (0x60A67C37 | 0))
+    drawCoinIcon(g, x + 3, y + Math.round((h - 16) / 2), false)
+    fillRect(g, x + 21, y + 3, 1, h - 6, (0x60A67C37 | 0))
 
     // 큰 금액도 명판을 넘지 않게 글자만 비례 축소한다.
     // 예: 987,654,321원도 오른쪽 정렬로 48px 안에 들어간다.
-    var maxTextW = w - 27
+    var maxTextW = w - 26
     var scale = Math.min(1, maxTextW / tw)
     var textX = x + w - 4 - tw * scale
     var textY = y + (h - 8 * scale) / 2
@@ -1100,13 +1105,20 @@
   //   좌표는 바닐라 패널(176x166) 기준 상대값. 프레임 오른쪽 끝은 x=182, 제작 패널은 x 185..241.
   var invLayoutOk = false
   var invLayoutTried = false
-  var CRAFT_PANEL = { x: 185, y: 4, w: 56, h: 92 }
+  var CRAFT_PANEL = { x: 185, y: 104, w: 96, h: 84 }
   var SLOT_MOVES = [
-    { idx: 1, x: 196, y: 20 }, { idx: 2, x: 214, y: 20 },
-    { idx: 3, x: 196, y: 38 }, { idx: 4, x: 214, y: 38 },
-    { idx: 0, x: 204, y: 68 },
-    { idx: 45, x: 8, y: 170 }
+    { idx: 1, x: 193, y: 128 }, { idx: 2, x: 211, y: 128 },
+    { idx: 3, x: 193, y: 146 }, { idx: 4, x: 211, y: 146 },
+    { idx: 0, x: 253, y: 137 },
+    { idx: 45, x: 8, y: 186 }
   ]
+  // 메인(9~35)·핫바(36~44) 슬롯을 16px 내려 돈/정렬 행(y 82..98) 공간을 만든다
+  for (var smi = 9; smi <= 35; smi++) {
+    SLOT_MOVES.push({ idx: smi, x: 8 + ((smi - 9) % 9) * 18, y: 100 + Math.floor((smi - 9) / 9) * 18 })
+  }
+  for (var shi = 36; shi <= 44; shi++) {
+    SLOT_MOVES.push({ idx: shi, x: 8 + (shi - 36) * 18, y: 158 })
+  }
   var slotOrig = null
   var SlotCls = null
   try { SlotCls = Java.loadClass('net.minecraft.world.inventory.Slot') } catch (eSlot) { SlotCls = null }
@@ -1140,7 +1152,7 @@
         }
       }
       invLayoutOk = true
-      console.info(logTag + '인벤토리 레이아웃 이동 적용 (조합대 오른쪽 바깥 · 보조손 하단 띠)')
+      console.info(logTag + '인벤토리 레이아웃 이동 적용 (제작 오른쪽 아래 · 돈/정렬 행 · 보조손 하단 띠)')
     } catch (e) {
       console.error(logTag + '인벤토리 레이아웃 이동 실패, 옛 배치 유지: ' + e)
       invLayoutOk = false
@@ -1156,7 +1168,7 @@
     return invLayoutOk
   }
 
-  // 작은 화면 — 프레임(230)이 화면을 넘으면 패널 자체를 위로 당긴다 (topPos 직접 대입, 실패 시 무시).
+  // 작은 화면 — 프레임(246)이 화면을 넘으면 패널 자체를 위로 당긴다 (topPos 직접 대입, 실패 시 무시).
   //   화면 인스턴스마다 한 번만. 실패하면 그대로 둔다 (아래 띠가 조금 잘릴 뿐).
   var lastShiftedScreen = null
   function shiftInvUpIfNeeded(scr) {
@@ -1164,10 +1176,10 @@
     lastShiftedScreen = scr
     try {
       var sh = Number(scr.height)
-      if (!(sh > 0) || sh >= 238) return
+      if (!(sh > 0) || sh >= 254) return
       var top = Number(scr.getGuiTop())
-      // 프레임 위끝(top-38)이 2 이상, 아래끝(top-38+230)이 sh-2 이하가 되게
-      var want = Math.min(top, sh - 2 - 230 + INV_TOP)
+      // 프레임 위끝(top-38)이 2 이상, 아래끝(top-38+246)이 sh-2 이하가 되게
+      var want = Math.min(top, sh - 2 - 246 + INV_TOP)
       if (want < 40) want = 40
       if (want >= top) return
       scr.topPos = want
@@ -1181,8 +1193,8 @@
     boxBorder(g, lx + x - 2, ty + y - 2, 22, 22, (0x60A67C37 | 0))
   }
 
-  // 제작 패널 (v17.5) — 프레임 오른쪽 바깥 세로 패널.
-  //   제목 / 재료 2x2 / 아래 화살표 / 결과. 슬롯 안쪽은 비워 바닐라 아이템이 그대로 보인다.
+  // 제작 패널 (v17.6) — 프레임 오른쪽 바깥 아래쪽 패널.
+  //   제목 / 재료 2x2 → 화살표 → 결과. 슬롯 안쪽은 비워 바닐라 아이템이 그대로 보인다.
   function drawCraftPanel(g, font, geo) {
     if (!invLayoutOk) return
     var lx = geo.left
@@ -1195,8 +1207,8 @@
     fillRect(g, px + 2, py + 3, pw, ph, (0x45000000 | 0))
     // 판 바탕 — 슬롯 구멍(테두리 포함 22x22)을 피해 가로 띠로 나눠 채운다
     var holes = [
-      { x: 194, y: 18, w: 40, h: 40 },
-      { x: 202, y: 66, w: 22, h: 22 }
+      { x: 191, y: 126, w: 40, h: 40 },
+      { x: 251, y: 135, w: 22, h: 22 }
     ]
     var yy
     for (yy = 0; yy < ph; yy++) {
@@ -1224,28 +1236,28 @@
     boxBorder(g, px + 1, py + 1, pw - 2, ph - 2, TH.brassDk)
     fillRect(g, px + 2, py + 2, pw - 4, 1, TH.paperHi)
     // 제목
-    drawCenterStr(g, font, '제작', px + Math.round(pw / 2), py + 5, TH.ink, false)
-    fillRect(g, px + 8, py + 15, pw - 16, 1, (0x60A67C37 | 0))
-    // 재료 2x2 + 결과 홈
-    drawMovedSlotWell(g, lx, ty, 196, 20)
-    drawMovedSlotWell(g, lx, ty, 214, 20)
-    drawMovedSlotWell(g, lx, ty, 196, 38)
-    drawMovedSlotWell(g, lx, ty, 214, 38)
-    drawMovedSlotWell(g, lx, ty, 204, 68)
-    // 아래 화살표 (코드 픽셀)
-    var cx = px + Math.round(pw / 2)
-    fillRect(g, cx - 1, py + 55, 3, 6, TH.brassDeep)
-    fillRect(g, cx - 4, py + 60, 9, 2, TH.brassDeep)
-    fillRect(g, cx - 2, py + 62, 5, 2, TH.brassDeep)
-    fillRect(g, cx, py + 64, 1, 2, TH.brassDeep)
+    drawStr(g, font, '제작', px + 8, py + 6, TH.ink, false)
+    fillRect(g, px + 8, py + 18, pw - 16, 1, (0x60A67C37 | 0))
+    // 재료 2x2 + 결과 홈 (참고 이미지처럼 가로 배치)
+    drawMovedSlotWell(g, lx, ty, 193, 128)
+    drawMovedSlotWell(g, lx, ty, 211, 128)
+    drawMovedSlotWell(g, lx, ty, 193, 146)
+    drawMovedSlotWell(g, lx, ty, 211, 146)
+    drawMovedSlotWell(g, lx, ty, 253, 137)
+    // 오른쪽 화살표 (코드 픽셀)
+    var ay = py + 40
+    fillRect(g, px + 50, ay - 1, 10, 3, TH.brassDeep)
+    fillRect(g, px + 60, ay - 4, 2, 9, TH.brassDeep)
+    fillRect(g, px + 62, ay - 2, 2, 5, TH.brassDeep)
+    fillRect(g, px + 64, ay, 1, 1, TH.brassDeep)
   }
 
-  // 하단 띠 — 보조손 슬롯만 왼쪽에 둔다 (금액 명판은 drawInventoryMoney 가 오른쪽에 그린다).
+  // 하단 띠 — 보조손 슬롯만 왼쪽에 둔다 (돈은 인벤토리 위 행 왼쪽).
   function drawBottomBand(g, font, geo, scr) {
     if (!invLayoutOk) return
     var lx = geo.left
     var ty = geo.top
-    drawMovedSlotWell(g, lx, ty, 8, 170)
+    drawMovedSlotWell(g, lx, ty, 8, 186)
     // 비어 있을 때만 손 표식을 보여 준다 (아이템이 있으면 가리지 않는다)
     var empty = true
     try {
@@ -1253,7 +1265,7 @@
       var st = menu.slots.get(45).getItem()
       empty = !st || st.isEmpty()
     } catch (e) {}
-    if (empty) txIcon(g, 'hands', lx + 8, ty + 170, 16)
+    if (empty) txIcon(g, 'hands', lx + 8, ty + 186, 16)
     // 옛 보조손 홈 자리(x 77..95, y 62..80) 잔상 가리기 — 장신구 패널이 대부분 덮고 왼쪽 3px 만 남는다
     fillRect(g, lx + 76, ty + 61, 4, 20, TH.paper)
   }
@@ -1450,7 +1462,7 @@
   // ══════════════════════════════════════════════
   // 사이드 독 (9탭 · 1열)
   //   위에서 아래로 한 줄 — 캐릭터 · 상점 · 거래소 · 우편함 · 생활 · 지도 · 파티 · 출석 · 랭킹
-  //   탭 한 칸 56 x 22 (간격 2) · 독 전체 56 x 214 — 인벤토리 프레임 높이(218) 안에 들어간다.
+  //   탭 한 칸 48 x 28 (간격 2) · 독 전체 48 x 268 — 아이콘 위·글자 아래 큰 탭.
   //   화면이 세로로 짧으면 간격·높이를 줄여(compact) 9탭이 화면 안에 들어오게 한다.
   // ══════════════════════════════════════════════
   var TABS = [
@@ -1464,15 +1476,15 @@
     { id: 'attendance', label: '출석', glyph: 'calendar' },
     { id: 'ranking', label: '랭킹', glyph: 'crown' }
   ]
-  var TAB_W = 56
-  var TAB_H = 22
+  var TAB_W = 48
+  var TAB_H = 28
   // 탭 사이 간격 — 9탭이 한 줄로 붙어 보이지 않을 만큼만
   var TAB_GAP = 2
   var TAB_STEP = TAB_H + TAB_GAP
   var TAB_ROWS = TABS.length
   // 독 전체 폭 = 탭 폭 (1열)
   var TAB_STRIP_W = TAB_W
-  // 독 전체 높이 — 8*24 + 22 = 214 (프레임 218 안에 들어간다)
+  // 독 전체 높이 — 8*30 + 28 = 268 (프레임 246 보다 길어 위아래로 조금 나온다, 참고 이미지처럼)
   var TAB_STRIP_H = (TAB_ROWS - 1) * TAB_STEP + TAB_H
   // 아이콘 — 16 은 1:1 픽셀이라 선명하다. 탭이 아주 낮아지면 12 로 줄인다.
   var TAB_ICON = 16
@@ -1490,39 +1502,30 @@
     return { x: dock.x, y: dock.y + idx * dock.step, w: TAB_W, h: dock.tabH }
   }
 
-  // 1열 탭 한 칸 — 납작한 양피지 판 위에 아이콘(왼쪽) + 이름(오른쪽)을 가로로 놓는다
+  // 큰 탭 한 칸 (v17.6, 참고 이미지 스타일) — 양피지 판 위에 아이콘(위) + 이름(아래) 가운데 정렬.
+  //   선택된 탭은 바깥쪽으로 4px 튀어나오고 밝아진다.
   function drawSideTab(g, font, x, y, tab, sel, hov, dir, tabH) {
     var th = tabH || TAB_H
     var lit = (hov && !sel)
-    var reg = sel ? W.tab2_on : W.tab2_off
-    var ok = txSprite(g, 'widgets', reg, x, y, TAB_W, th)
-    if (!ok) {
-      fillRect(g, x, y, TAB_W, th, sel ? TH.brassMd : TH.wood)
-      boxBorder(g, x, y, TAB_W, th, TH.ink)
-      boxBorder(g, x + 1, y + 1, TAB_W - 2, th - 2, sel ? TH.brassHi : TH.brassDk)
-    }
-    if (lit) {
-      // 호버 — 판을 키우지 않고 바깥 1px 골드 테두리 + 옅은 빛만 두른다
-      //   (옆 탭과 1px 도 겹치지 않는다 · 간격 2px)
-      fillRect(g, x - 1, y - 1, TAB_W + 2, th + 2, (0x28B98A3E | 0))
-      boxBorder(g, x - 1, y - 1, TAB_W + 2, th + 2, TH.brassHi)
-    }
-    // 아이콘 — 탭 왼쪽. 위아래 가운데.
-    var isz = th >= 20 ? TAB_ICON : TAB_ICON_SMALL
-    var iconX = x + 5
-    var iconY = y + Math.max(1, Math.round((th - isz) / 2))
+    var ox = sel ? (dir === 'right' ? 0 : -4) : 0
+    var ow = sel ? TAB_W + 4 : TAB_W
+    var bx = x + ox
+    // 그림자 + 판
+    fillRect(g, bx + 2, y + 2, ow, th, (0x40000000 | 0))
+    fillRect(g, bx, y, ow, th, sel ? TH.paperHi : (lit ? TH.paper : TH.paperEdge))
+    boxBorder(g, bx, y, ow, th, TH.ink)
+    boxBorder(g, bx + 1, y + 1, ow - 2, th - 2, sel ? TH.brassMd : TH.brassDk)
+    fillRect(g, bx + 2, y + 2, ow - 4, 1, (0x80FFF8E8 | 0))
+    if (lit) boxBorder(g, bx - 1, y - 1, ow + 2, th + 2, TH.brassHi)
+    // 아이콘 — 위 가운데 (16 은 1:1 픽셀이라 선명하다, 탭이 낮으면 줄인다)
+    var isz = th >= 26 ? 16 : (th >= 22 ? 12 : 10)
+    var iconX = bx + Math.round((ow - isz) / 2)
+    var iconY = y + (th >= 26 ? 1 : 1)
     txIcon(g, tab.glyph, iconX, iconY, isz)
-    // 이름 — 아이콘 오른쪽부터 왼쪽 정렬, 탭 폭을 넘지 않게 줄여 쓴다
-    var labelX = iconX + isz + 2
-    var room = (x + TAB_W - 4) - labelX
-    var labelY = y + Math.round((th - 9) / 2)
-    drawStr(g, font, fitText(font, tab.label, room), labelX, labelY,
+    // 이름 — 아이콘 아래 가운데
+    var label = fitText(font, tab.label, ow - 4)
+    drawCenterStr(g, font, label, bx + Math.round(ow / 2), y + th - 10,
       sel ? TH.ink : (lit ? TH.inkGold : TH.inkSoft), false)
-    // 선택된 탭 — 왼쪽에 골드 띠
-    if (sel && th >= 14) {
-      fillRect(g, x + 1, y + 4, 2, th - 8, TH.brassMd)
-      fillRect(g, x + 1, y + 4, 1, th - 8, TH.brassHi)
-    }
   }
 
   function drawTabStrip(g, font, dock, activeId, mx, my, areas) {
@@ -1826,13 +1829,12 @@
   }
 
   // ══════════════════════════════════════════════
-  // 인벤토리 확장 창 — 바닐라 176x166 슬롯은 1px 도 가리지 않고 바깥 4면만
-  //   좌우 +6 · 위 +38 · 아래 +26 → 창 188 x 230 (v17.5 하단 띠는 보조손·금액만). 겉벽을 얇게 줄여
-  //   바닐라 판이 창 대부분을 차지하게 했다 (폭 비율 83% → 94%).
-  //   왼쪽 탭 줄(214)을 이 프레임 가운데에 맞춰 붙인다 (invDock).
+  // 인벤토리 확장 창 — 바닐라 176x166 슬롯은 바깥 4면만 감싼다.
+  //   좌우 +6 · 위 +38 · 아래 +42 → 창 188 x 246 (v17.6 메인·핫바를 16px 내려 돈/정렬 행 확보).
+  //   왼쪽 큰 탭 줄(268)을 이 프레임 가운데에 맞춰 붙인다 (invDock).
   var INV_SIDE = 6
   var INV_TOP = 38
-  var INV_BOT = 26
+  var INV_BOT = 42
 
   function invFrameGeom(geo) {
     var bot = invLayoutOk ? INV_BOT : 14
@@ -1919,7 +1921,7 @@
   }
 
   // 탭 세로 위치 — 그리기와 클릭이 같은 값을 쓴다.
-  //   독 전체 높이(214)를 프레임(218) 가운데에 맞춘다 — 위아래 2px 씩 남는다.
+  //   독 전체 높이(268)를 프레임(246) 가운데에 맞춘다 — 위아래로 조금 나온다.
   //   화면이 짧으면 화면 안(위아래 2px 여백)으로 당기고, 그래도 안 들어가면
   //   간격·높이를 줄여(compact) 9탭이 모두 화면 안에 들어오게 한다.
   function dockMetrics(sh) {
@@ -1934,7 +1936,7 @@
     return { step: step, tabH: tabH, h: (TAB_ROWS - 1) * step + tabH }
   }
 
-  // 인벤토리 사이드 독 — 폭 56 한 줄을 왼쪽에 먼저, 안 되면 오른쪽에 붙인다.
+  // 인벤토리 사이드 독 — 폭 48 한 줄을 왼쪽에 먼저, 안 되면 오른쪽에 붙인다.
   function invDock(f, geo) {
     var sw = geo.sw
     var sh = geo.sh
@@ -1946,14 +1948,83 @@
     }
     var x = f.x - TAB_STRIP_W
     if (x >= 2) return sideDock(x, y, 'left', m.tabH)
-    // 오른쪽에 붙일 때는 제작 패널(프레임 오른쪽 +3..+59)을 건너뛰어 그 바깥에 붙인다
-    var x2 = f.x + f.w + (invLayoutOk ? 60 : 0)
+    // 오른쪽에 붙일 때는 제작 패널(프레임 오른쪽 +3..+99)을 건너뛰어 그 바깥에 붙인다
+    var x2 = f.x + f.w + (invLayoutOk ? 102 : 0)
     if (!(sw > 0) || x2 + TAB_STRIP_W <= sw - 2) return sideDock(x2, y, 'right', m.tabH)
     // 양옆 다 좁다 — 화면 안에 들어가게만 당겨 왼쪽에 붙인다
     var lx = x
     if (sw > 0 && lx + TAB_STRIP_W > sw - 2) lx = sw - 2 - TAB_STRIP_W
     if (lx < 2) lx = 2
     return sideDock(lx, y, 'left', m.tabH)
+  }
+
+  // ── 인벤토리 정렬 버튼 (v17.6) — 인벤토리 위 행 오른쪽, 돈 명판과 같은 줄 ──
+  //   이름순 / 개수순 / 종류순 / 합치기. 실제 정렬은 서버(life:sort_inv)가 메인 인벤토리(9~35)만 한다.
+  var SORT_BTNS = [
+    { mode: 'name', label: '이름순으로 정렬' },
+    { mode: 'count', label: '개수 많은 순으로 정렬' },
+    { mode: 'type', label: '종류순으로 정렬' },
+    { mode: 'merge', label: '같은 아이템 합치기' }
+  ]
+  var SORT_X = 104
+  var SORT_Y = 82
+  var SORT_SZ = 16
+  var SORT_GAP = 2
+
+  function sortBtnRect(geo, i) {
+    return { x: geo.left + SORT_X + i * (SORT_SZ + SORT_GAP), y: geo.top + SORT_Y, w: SORT_SZ, h: SORT_SZ }
+  }
+
+  function makeSortClick(mode) {
+    return function () {
+      try { mc.player.sendData('life:sort_inv', { mode: String(mode) }) } catch (e) {
+        chat('[정렬] 서버로 보내지 못했습니다: ' + e)
+      }
+    }
+  }
+
+  // 버튼 아이콘 — 코드 픽셀 (막대 길이로 정렬 느낌을 낸다)
+  function drawSortIcon(g, mode, x, y) {
+    var col = TH.brassDeep
+    if (mode === 'merge') {
+      // 두 칸이 하나로
+      boxBorder(g, x + 2, y + 3, 5, 5, col)
+      boxBorder(g, x + 9, y + 3, 5, 5, col)
+      fillRect(g, x + 7, y + 9, 2, 2, col)
+      boxBorder(g, x + 5, y + 11, 6, 4, col)
+      return
+    }
+    var lens = mode === 'count' ? [10, 7, 4] : (mode === 'type' ? [4, 10, 7] : [4, 7, 10])
+    for (var i = 0; i < 3; i++) {
+      fillRect(g, x + 3, y + 3 + i * 4, lens[i], 2, col)
+    }
+    if (mode === 'name') {
+      // 가나다 느낌 점
+      fillRect(g, x + 12, y + 3, 2, 2, TH.ruby)
+    }
+  }
+
+  function drawSortButtons(g, font, geo, mx, my, areas) {
+    if (!invLayoutOk) return
+    var hovLabel = ''
+    var hovX = 0
+    var hovY = 0
+    for (var i = 0; i < SORT_BTNS.length; i++) {
+      var r = sortBtnRect(geo, i)
+      var hov = hit(mx, my, r.x, r.y, r.w, r.h)
+      fillRect(g, r.x, r.y, r.w, r.h, hov ? TH.paperHi : TH.paper)
+      boxBorder(g, r.x, r.y, r.w, r.h, hov ? TH.brassHi : TH.brassDk)
+      drawSortIcon(g, SORT_BTNS[i].mode, r.x, r.y)
+      if (areas) areas.push({ x: r.x, y: r.y, w: r.w, h: r.h, fn: makeSortClick(SORT_BTNS[i].mode) })
+      if (hov) { hovLabel = SORT_BTNS[i].label; hovX = r.x + r.w; hovY = r.y - 14 }
+    }
+    if (hovLabel) {
+      var tw = font.width(hovLabel) + 8
+      var tx = Math.max(2, hovX - tw)
+      fillRect(g, tx, hovY, tw, 13, (0xE62A1E12 | 0))
+      boxBorder(g, tx, hovY, tw, 13, TH.brassMd)
+      drawStr(g, font, hovLabel, tx + 4, hovY + 2, TH.paperHi, false)
+    }
   }
 
   function drawInventoryOverlay(g, scr, mx, my, areas) {
@@ -1975,8 +2046,10 @@
     var dock = invDock(f, geo)
     drawTabStrip(g, font, dock, 'character', mx, my, areas)
 
-    // 보유 금액 — 하단 띠 명판 (툴팁보다 먼저 그려 툴팁이 위에 온다)
+    // 보유 금액 — 인벤토리 위 행 왼쪽 (툴팁보다 먼저 그려 툴팁이 위에 온다)
     drawInventoryMoney(g, font, geo)
+    // 정렬 버튼 — 같은 행 오른쪽
+    drawSortButtons(g, font, geo, mx, my, areas)
 
     var jl = null
     if (!isCuriosScreen(scr)) {
@@ -2037,6 +2110,12 @@
       out.push({ x: tr.x, y: tr.y, w: tr.w, h: tr.h, fn: makeTabClick(t.id) })
     }
     out.push({ x: f.x + Math.round(f.w / 2), y: f.y, w: Math.round(f.w / 2), h: f.topPad, fn: profileClick })
+    if (invLayoutOk) {
+      for (var si2 = 0; si2 < SORT_BTNS.length; si2++) {
+        var sr = sortBtnRect(geo, si2)
+        out.push({ x: sr.x, y: sr.y, w: sr.w, h: sr.h, fn: makeSortClick(SORT_BTNS[si2].mode) })
+      }
+    }
     if (!isCuriosScreen(scr)) {
       var jl = jewelLayout(f, geo, dock.dir === 'right')
       if (jl.visible) {
@@ -2648,7 +2727,7 @@
         if (mRight > scrRight - 2) mRight = scrRight - 2
         drawMoneyPlate(g, font, mRight, mY)
 
-        // 사이드 독 — 수첩 왼쪽에 0px 접합 (1열 · 폭 56 · 높이 214)
+        // 사이드 독 — 수첩 왼쪽에 0px 접합 (1열 · 폭 48 · 높이 268)
         //   수첩 높이(302) 안에서 위아래 가운데에 맞춘다
         drawTabStrip(g, font, sideDock(px - TAB_STRIP_W, py + Math.round((BOOK_H - TAB_STRIP_H) / 2), 'left'),
           'life', vmx, vmy, clickAreas)
