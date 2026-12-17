@@ -51,9 +51,9 @@
     cardX: 92, cardW: 196, cardH: 63, cardPad: 5,
     cardIcon: 20, cardIconX: 18, cardTextX: 46, cardTextScale: 2,
     tileX: 358, tileW: 90, tileGap: 10, tileH: 63, tilePad: 4,
-    tileIcon: 22, tileIconY: 14, tileTextY: 40,
+    tileIcon: 34, tileIconY: 6, tileTextY: 44,
     rows: [90, 163, 236],
-    head: { x: 24, titleY: 14, titleScale: 2, subY: 36, ruleY: 50, ruleW: 22, right: 616, rightY: 14 },
+    head: { x: 24, titleY: 28, titleScale: 2, subY: 50, ruleY: 64, ruleW: 22, right: 616, rightY: 28 },
     // 하단 안내는 창 테두리 안쪽에 둔다 — 예전 textY 344 는 키캡 하단이 359(캔버스 360)에
     // 붙어 화면 맨 아래 테두리에 걸쳤다 (2026-12-18). 12px 올리고 좌우 여백도 넓혔다.
     foot: { lineY: 324, bandY: 325, textY: 332, pad: 32, keyW: 27, keyH: 14, keyPad: 2 },
@@ -122,8 +122,8 @@
     pill: [90, 26], pill_hover: [90, 26], pill_on: [90, 26], pill_on_hover: [90, 26],
     keycap: [31, 18], dot: [7, 7],
     ic_play: [20, 20], ic_gear: [20, 20], ic_power: [20, 20],
-    ic_profile: [22, 22], ic_shop: [22, 22], ic_attend: [22, 22],
-    ic_mail: [22, 22], ic_rank: [22, 22], ic_exchange: [22, 22], ic_wifi: [13, 13]
+    ic_profile: [128, 128], ic_shop: [128, 128], ic_attend: [128, 128],
+    ic_mail: [128, 128], ic_rank: [128, 128], ic_exchange: [128, 128], ic_wifi: [13, 13]
   }
 
   var TX = { tried: false, map: {}, fail: 0 }
