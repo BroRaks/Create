@@ -1,19 +1,24 @@
-// kubejs/startup_scripts/Party_Shared_v1.js
-// 파티 UI(모던 글래스) — 서버(Party_Server_v1)와 클라(Party_Client_v1)가 함께 쓰는 정의.
+// kubejs/startup_scripts/Party_Shared_v2.js
+// 파티 UI(모던 글래스) — 서버(Party_Server_v2)와 클라(Party_Client_v2)가 함께 쓰는 정의.
 //   · 패킷 이름 · 탭 · 색 팔레트 · 글자 정리 · 상태 문자열 형식(멤버·초대·온라인·동맹)
 //   · FTB Teams 실제 값과 화면 표기 사이의 규칙(등급 이름·HP 퍼센트·거리)
+//   · v2 (2026-12-17): 파티 전용 보이스 — 동작 이름·Plasmo Voice 활성화 이름·멤버 줄에 보이스 3칸 추가
 // ※ startup 파일이라 이 파일을 바꾸면 게임을 "재시작"해야 적용된다.
 // ※ 접속하는 모든 클라이언트의 kubejs/startup_scripts 에도 같은 파일이 있어야 한다.
 //
 // 저장/전송 형식 (모두 '|' 로 나눈 한 줄, 줄은 '\n')
-//   멤버   : uuid|name|lv|hp|maxHp|online|x|z|dim|rank|skinv|skinsig
+//   멤버   : uuid|name|lv|hp|maxHp|online|x|z|dim|rank|skinv|skinsig|voice|mic|speaking
+//            voice    1 = 이 사람이 파티 보이스를 켜 두었다
+//            mic      1 = 이 사람이 마이크를 음소거했다 (Plasmo Voice 가 알려 준 값)
+//            speaking 1 = 지금 파티 보이스로 말하는 중 (0.8초 안에 음성이 왔다)
+//            → 칸이 없는 예전 서버/클라와 섞여도 0 으로 읽는다(뒤에 붙인 칸이라 호환).
 //   초대   : teamShort|teamName|inviter|count|color
 //   보낸초대: name|teamShort
 //   온라인 : uuid|name|lv|canInvite|skinv|skinsig
 //   동맹   : uuid|name|teamName
 //   문자열 칸은 esc() 로 감싼다 — '%'→%25, '|'→%7C, '~'→%7E, '§' 색코드 제거.
 global.PartyShared = (function () {
-  var VERSION = 1
+  var VERSION = 2
 
   // 채널
   var PACKET_STATE = 'party:state'   // 서버 → 클라 (화면 상태)
@@ -26,7 +31,19 @@ global.PartyShared = (function () {
     ACCEPT: 'accept', DECLINE: 'decline',
     KICK: 'kick', TRANSFER: 'transfer', LEAVE: 'leave', DISBAND: 'disband',
     SETTINGS: 'settings', CHUNK: 'chunk',
-    ALLY_ADD: 'ally_add', ALLY_REMOVE: 'ally_remove'
+    ALLY_ADD: 'ally_add', ALLY_REMOVE: 'ally_remove',
+    VOICE: 'voice'   // 파티 보이스 켜기/끄기 (msg.on = '1'/'0', 없으면 토글)
+  }
+
+  // ───────────────────── 파티 보이스 (Plasmo Voice) ─────────────────────
+  // 서버가 등록하는 전용 activation 이름. 클라이언트도 같은 이름으로 찾는다.
+  //   · 근거리(proximity) 활성화와 별개라 근접 음성은 그대로 동작한다.
+  //   · 클라이언트는 이 활성화를 '상속(INHERIT)' 으로 두어, 평소 말할 때(음성 감지/눌러서 말하기)
+  //     근접과 파티 양쪽으로 동시에 나간다.
+  var PV = {
+    ACTIVATION: 'party_voice',
+    LABEL: '파티 보이스',
+    ICON: 'plasmovoice:textures/icons/microphone.png'
   }
 
   // 우측 3탭 — 순서가 화면 순서
@@ -181,7 +198,8 @@ global.PartyShared = (function () {
       Math.round(Number(m.hp) || 0), Math.round(Number(m.maxHp) || 0),
       m.online ? 1 : 0, Math.round(Number(m.x) || 0), Math.round(Number(m.z) || 0),
       esc(m.dim || ''), esc(m.rank || 'member'),
-      esc(m.skinv || ''), esc(m.skinsig || '')].join('|')
+      esc(m.skinv || ''), esc(m.skinsig || ''),
+      m.voice ? 1 : 0, m.mic ? 1 : 0, m.speaking ? 1 : 0].join('|')
   }
 
   function decMember(line) {
@@ -195,7 +213,10 @@ global.PartyShared = (function () {
       x: parseInt(a[6], 10) || 0, z: parseInt(a[7], 10) || 0,
       dim: unesc(a[8]), rank: unesc(a[9]),
       skinv: a.length > 10 ? unesc(a[10]) : '',
-      skinsig: a.length > 11 ? unesc(a[11]) : ''
+      skinsig: a.length > 11 ? unesc(a[11]) : '',
+      voice: a.length > 12 ? String(a[12]) === '1' : false,
+      mic: a.length > 13 ? String(a[13]) === '1' : false,
+      speaking: a.length > 14 ? String(a[14]) === '1' : false
     }
   }
 
@@ -281,6 +302,7 @@ global.PartyShared = (function () {
     PACKET_STATE: PACKET_STATE,
     PACKET_ACT: PACKET_ACT,
     ACT: ACT,
+    PV: PV,
     TABS: TABS,
     COLORS: COLORS,
     NAME_MIN: NAME_MIN,

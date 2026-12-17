@@ -1,6 +1,8 @@
-// kubejs/client_scripts/Party_Client_v1.js
+// kubejs/client_scripts/Party_Client_v2.js
+// v2 (2026-12-17): 파티 전용 보이스 — 푸터에 파티 보이스 ON/OFF 토글, 파티원별 보이스/마이크/말하는 중 표시,
+//                 Plasmo Voice 활성화('party_voice')를 근거리와 병행(INHERIT)으로 켜고 끼다.
 // 파티 화면 — 「모던 글래스」 (시안 2 · ESC 메뉴 pause_glass 와 같은 재료)
-// 필요: kubejs/startup_scripts/Party_Shared_v1.js · server_scripts/Party_Server_v1.js
+// 필요: kubejs/startup_scripts/Party_Shared_v2.js · server_scripts/Party_Server_v2.js
 //        kubejs/assets/kubejs/textures/gui/party_glass/*.png
 //
 // 화면
@@ -19,11 +21,13 @@
 (() => {
   var S = global.PartyShared
   if (!S) {
-    console.error('[Party] kubejs/startup_scripts/Party_Shared_v1.js 가 없습니다. 파일을 넣고 게임을 "재시작"하세요.')
+    console.error('[Party] kubejs/startup_scripts/Party_Shared_v2.js 가 없습니다. 파일을 넣고 게임을 "재시작"하세요.')
     return
   }
   var logTag = '[Party] '
   var ACT = S.ACT
+  // 공유 파일이 v1 이라도 화면이 죽지 않게 기본값을 갖는다
+  var PVN = (S.PV && S.PV.ACTIVATION) ? String(S.PV.ACTIVATION) : 'party_voice'
 
   var mc = null
   try { mc = Java.loadClass('net.minecraft.client.Minecraft').getInstance() } catch (e0) { mc = null }
@@ -77,8 +81,8 @@
   S_L.tab = { y: 56, h: 18, w: 55, gap: 3 }
   S_L.body = { y0: 80, y1: 182 }
   S_L.rf = {
-    divY: 186, chunkY: 190, chunkToggleY: 192, toggleW: 28, toggleH: 14,
-    hintY: 206, btnY: 222, btnH: 18, btnW: 84, btnGap: 4
+    divY: 186, voiceY: 188, voiceLabelY: 190, chunkY: 204, chunkLabelY: 206,
+    groupY: 220, groupH: 16, toggleW: 28, toggleH: 14, btnY: 238, btnH: 18, btnW: 84, btnGap: 4
   }
   S_L.confirm = { w: 240, h: 104, pad: 6, btnW: 76, btnH: 20, btnY: 70 }
   S_L.nobody = {
@@ -592,12 +596,207 @@
   }
 
   // ══════════════════════════════════════════════════════════════
+  //  파티 보이스 (Plasmo Voice 클라이언트)
+  // ══════════════════════════════════════════════════════════════
+  //  · 서버가 등록한 'party_voice' 활성화를 찾아
+  //    - 설정 타입을 '상속(INHERIT)' 으로 한 번 맞춘다 → 평소 말할 때 근거리와 동시에 파티로도 나간다
+  //    - 파티 보이스를 끄면 그 활성화만 disabled → 근거리 음성은 그대로
+  //  · 설정 항목 이름이 버전마다 다르다: 2.2.x = 활성화 이름(String), 2.1.x = UUID → 둘 다 시도
+  //  · 확인한 바이트코드 (plasmovoice 2.2.1)
+  //    ModVoiceClient.INSTANCE · getActivationManager().getActivationByName(name)
+  //    ClientActivation.setDisabled/isDisabled · getConfig().getActivations().getOrCreateActivation(name)
+  //    ConfigClientActivation.getConfigType() → EnumConfigEntry.value()/set(Type)
+  //    new VoiceSettingsScreen(BaseVoiceClient) · Minecraft.setScreen(Screen)
+  var McPVClient = null
+  try { McPVClient = Java.loadClass('su.plo.voice.client.ModVoiceClient') } catch (ePV0) { McPVClient = null }
+  var McPVType = null
+  try { McPVType = Java.loadClass('su.plo.voice.api.client.audio.capture.ClientActivation$Type') } catch (ePV1) { McPVType = null }
+  var McPVScreen = null
+  try { McPVScreen = Java.loadClass('su.plo.voice.client.gui.settings.VoiceSettingsScreen') } catch (ePV2) { McPVScreen = null }
+
+  var pvState = { at: 0, inheritMarked: false, warned: false }
+
+  function pvClient() {
+    if (!McPVClient) return null
+    try { return McPVClient.INSTANCE } catch (e) { return null }
+  }
+
+  function pvActivation() {
+    var inst = pvClient()
+    if (!inst) return null
+    var mgr = null
+    try { mgr = inst.getActivationManager() } catch (e) { return null }
+    if (!mgr) return null
+    try {
+      var o = mgr.getActivationByName(PVN)
+      if (o && o.isPresent()) return o.get()
+    } catch (e2) {}
+    return null
+  }
+
+  function pvConfigEntry(inst, act) {
+    var cfg = null
+    try { cfg = inst.getConfig() } catch (e0) { return null }
+    if (!cfg) return null
+    var acts = null
+    try { acts = cfg.getActivations() } catch (e1) { return null }
+    if (!acts) return null
+    try {
+      if (acts.getOrCreateActivation) return acts.getOrCreateActivation(String(act.getName()))
+    } catch (e2) {}
+    try {
+      var o = acts.getActivation(act.getId())
+      if (o && o.isPresent) return o.orElse(null)
+      return o
+    } catch (e3) {}
+    return null
+  }
+
+  // 상태(파티·내 보이스 설정)에 맞춰 활성화를 켜고 끼다
+  function pvApplyFromState() {
+    var act = pvActivation()
+    if (!act) return
+    var wantOff = !(st.hasParty && st.voiceOn)
+
+    if (!pvState.inheritMarked && McPVType) {
+      var inst = pvClient()
+      var entry = inst ? pvConfigEntry(inst, act) : null
+      if (entry) {
+        var cur = ''
+        try { cur = String(entry.getConfigType().value()) } catch (e4) { cur = '' }
+        if (cur === 'PUSH_TO_TALK') {
+          try {
+            entry.getConfigType().set(McPVType.INHERIT)
+            try { inst.getConfig().save(false) } catch (eS) {}
+            pvState.inheritMarked = true
+            console.info('[Party] 파티 보이스 활성화를 상속(INHERIT) 모드로 맞춤 — 근거리와 함께 나간다')
+          } catch (e5) {}
+        } else if (cur) {
+          pvState.inheritMarked = true // 유저가 정해 둔 값 — 건드리지 않는다
+        }
+      }
+    }
+
+    try {
+      var dis = false
+      try { dis = act.isDisabled() ? true : false } catch (e6) { dis = false }
+      if (dis !== wantOff) act.setDisabled(wantOff)
+    } catch (e7) {}
+  }
+
+  // ── 그룹 보이스 (pv-addon-groups) ─────────────────────────────
+  //   · 이 애드온은 자기 화면을 Plasmo Voice 설정 창의 'Groups' 탭으로 꽂는다
+  //     (MixinVoiceSettingsNavigation → VoiceSettingsNavigation.addTab → GroupsTabWidget)
+  //   · 그래서 설정 창을 열고 getNavigation().openTab(i) 로 탭을 넘겨
+  //     활성 탭 클래스가 GroupsTabWidget 인 자리를 찾아 그 탭으로 맞춘다
+  var McGroupsClient = null
+  try { McGroupsClient = Java.loadClass('su.plo.voice.groups.client.service.GroupsClient') } catch (eG0) { McGroupsClient = null }
+  var gState = { at: 0, name: '', online: 0, count: 0, has: false, ok: false }
+
+  function groupsService() {
+    if (!McGroupsClient) return null
+    try { return McGroupsClient.getService() } catch (e) { return null }
+  }
+
+  // 지금 참여 중인 그룹 — 2초에 한 번만 읽는다
+  function groupInfo() {
+    var now = Date.now()
+    if (now - gState.at < 2000) return gState
+    gState.at = now
+    gState.ok = false
+    gState.has = false
+    gState.name = ''
+    gState.online = 0
+    gState.count = 0
+    var svc = groupsService()
+    if (!svc) return gState
+    try {
+      var state = svc.getState()
+      if (!state) return gState
+      gState.ok = true
+      var cur = state.getCurrent()
+      if (cur) {
+        var sum = cur.getSummary()
+        if (sum) {
+          gState.has = true
+          gState.name = S.cleanText(String(sum.getName() || ''))
+          gState.online = Number(sum.getOnlineCount() || 0)
+          gState.count = Number(sum.getPlayerCount() || 0)
+        }
+      }
+    } catch (e) {}
+    return gState
+  }
+
+  function openGroupsScreen() {
+    var inst = pvClient()
+    if (!inst || !McPVScreen) return false
+    try {
+      mc.setScreen(new McPVScreen(inst))
+      var scr = mc.screen
+      var nav = null
+      try { nav = scr.getNavigation() } catch (eN) { nav = null }
+      if (!nav) return true // 설정 창이라도 열린다
+      var found = -1
+      for (var i = 0; i < 12; i++) {
+        try { nav.openTab(i) } catch (eT) { break }
+        var cls = ''
+        try {
+          var t = nav.getActiveTab()
+          if (t && t.isPresent && t.isPresent()) cls = String(t.get().getClass().getName())
+        } catch (eC) { cls = '' }
+        if (cls.indexOf('GroupsTabWidget') >= 0) { found = i; break }
+      }
+      if (found < 0) {
+        try { nav.openTab(0) } catch (eR) {}
+        st.msg = '음성 설정에서 Groups 탭을 열어 주세요.'
+        st.msgKind = ''
+        st.msgAt = Date.now()
+      }
+      return true
+    } catch (e) {
+      if (!pvState.warned) {
+        pvState.warned = true
+        console.error('[Party] 그룹 보이스 화면을 열지 못했습니다: ' + e)
+      }
+      st.msg = '그룹 보이스는 음성 설정의 Groups 탭에서 열 수 있습니다.'
+      st.msgKind = ''
+      st.msgAt = Date.now()
+      return false
+    }
+  }
+
+  function openVoiceSettings() {
+    var inst = pvClient()
+    var ok = false
+    if (inst && McPVScreen) {
+      try {
+        mc.setScreen(new McPVScreen(inst))
+        ok = true
+      } catch (e) {
+        if (!pvState.warned) {
+          pvState.warned = true
+          console.error('[Party] 음성 설정 화면을 열지 못했습니다: ' + e)
+        }
+        ok = false
+      }
+    }
+    if (!ok) {
+      st.msg = '음성 설정은 C 키로 열 수 있습니다.'
+      st.msgKind = ''
+      st.msgAt = Date.now()
+    }
+    return ok
+  }
+
+  // ══════════════════════════════════════════════════════════════
   //  상태
   // ══════════════════════════════════════════════════════════════
   var st = {
     hasParty: false, name: '', desc: '', color: '#34D399', owner: '', ownerName: '', short: '',
     count: 0, maxSize: 0, invited: 0, isOwner: false, canManage: false,
     chunkShare: false, chunkReady: true, freeJoin: false,
+    voiceOn: true, voiceReady: false, voiceCount: 0,
     members: [], invites: [], sent: [], online: [], allies: [],
     me: '', tab: 'members', selUuid: '', scroll: 0, invScroll: 0,
     confirm: null, hover: '', msg: '', msgKind: '', msgAt: 0,
@@ -691,6 +890,9 @@
     st.chunkShare = dNum(d, 'chunkShare', 0) === 1
     st.chunkReady = dNum(d, 'chunkReady', 0) === 1
     st.freeJoin = dNum(d, 'freeJoin', 0) === 1
+    st.voiceOn = dNum(d, 'voiceOn', 1) !== 0
+    st.voiceReady = dNum(d, 'voiceReady', 0) === 1
+    st.voiceCount = Math.floor(dNum(d, 'voiceCount', 0))
     st.me = dStr(d, 'me')
     st.members = S.decMembers(dStr(d, 'members'))
     st.invites = S.decInvites(dStr(d, 'invites'))
@@ -732,6 +934,7 @@
     if (!st.dirty) {
       st.settingColor = st.color
     }
+    pvApplyFromState()
   }
 
   function selMember() {
@@ -786,7 +989,12 @@
 
   function toggleRect() {
     var f = S_L.rf
-    return { x: S_L.right.x + S_L.right.w - f.toggleW, y: f.chunkToggleY, w: f.toggleW, h: f.toggleH }
+    return { x: S_L.right.x + S_L.right.w - f.toggleW, y: f.voiceY, w: f.toggleW, h: f.toggleH }
+  }
+
+  function chunkToggleRect() {
+    var f = S_L.rf
+    return { x: S_L.right.x + S_L.right.w - f.toggleW, y: f.chunkY, w: f.toggleW, h: f.toggleH }
   }
 
   function confirmRects() {
@@ -884,6 +1092,8 @@
       drawCenter(g, font, initialOf(m.name), fx + fs / 2, fy + Math.round((fs - 9) / 2), 1,
         isLead ? C.mintHi : C.silver, false)
     }
+    // 말하는 중 — 얼굴 틀 둘레에 민트 테두리
+    if (m.speaking && m.online) boxBorder(g, fx - 1, fy - 1, fs + 2, fs + 2, C.mintHi)
     // Lv 칩 (얼굴 아래)
     var lvText = m.lv > 0 ? ('Lv.' + m.lv) : 'Lv.-'
     var lvW = Math.max(cd.lvW, Math.round(textW(font, lvText)) + 8)
@@ -899,8 +1109,12 @@
     drawStr(g, font, fit(font, m.name, nameMax), tx, r.y + cd.nameY, isMe ? C.mintHi : C.white, false)
     var nameW = Math.min(nameMax, textW(font, m.name))
     var badgeKey = m.rank === 'owner' ? C.mint : (m.rank === 'officer' ? C.amber : C.muted)
-    labelBadge(g, font, S.rankLabel(m.rank), tx + nameW + 5, r.y + cd.nameY - 1, 12,
+    var badgeW = labelBadge(g, font, S.rankLabel(m.rank), tx + nameW + 5, r.y + cd.nameY - 1, 12,
       m.rank === 'owner' ? C.mint : null, badgeKey, m.rank !== 'owner')
+    // 마이크 음소거 — 등급 배지 옆에 호박색 칩
+    if (m.mic && m.online) {
+      labelBadge(g, font, '음소거', tx + nameW + 5 + badgeW + 4, r.y + cd.nameY - 1, 12, null, C.amber, true)
+    }
 
     // 오른쪽 아이콘 — 접속 상태 · 위치 표시
     var ix = r.x + r.w - 15
@@ -1048,12 +1262,26 @@
     var rankCol = m.rank === 'owner' ? C.mint : (m.rank === 'officer' ? C.amber : C.muted)
     labelBadge(g, font, S.rankLabel(m.rank), x + 28, fy + 11, 11,
       m.rank === 'owner' ? C.mint : null, rankCol, m.rank !== 'owner')
+    // 생활 레벨은 이름줄 오른쪽으로 — 상태줄은 보이스 표시에 넓게 쓴다
+    var lvText = m.lv > 0 ? ('생활 Lv.' + m.lv) : '생활 기록 없음'
+    drawRight(g, font, lvText, x + w, fy + 1, 1, C.silver, false)
 
     var ly = fy + 30
     drawStr(g, font, '상태', x, ly, C.faint, false)
-    drawStr(g, font, m.online ? '온라인' : '오프라인', x + 34, ly, m.online ? C.mint : C.faint, false)
-    var lvText = m.lv > 0 ? ('생활 Lv.' + m.lv) : '생활 기록 없음'
-    drawRight(g, font, lvText, x + w, ly, 1, C.silver, false)
+    var statusText = '오프라인'
+    var statusCol = C.faint
+    if (m.online) {
+      statusCol = m.voice ? C.mint : C.muted
+      if (m.speaking) {
+        statusText = '말하는 중 · ' + (m.voice ? '보이스 켬' : '보이스 끔')
+        statusCol = C.mintHi
+      } else {
+        statusText = '온라인 · ' + (m.voice ? '보이스 켬' : '보이스 끔')
+      }
+    }
+    var micW = (m.online && m.mic) ? 46 : 0
+    drawStr(g, font, fit(font, statusText, w - 34 - micW), x + 34, ly, statusCol, false)
+    if (micW > 0) drawRight(g, font, '마이크 끔', x + w, ly, 1, C.amber, false)
 
     ly += 12
     var posText = ''
@@ -1090,10 +1318,14 @@
       drawStr(g, font, fit(font, st.desc, w - 36), x + 34, dy, C.muted, false)
     }
 
-    // 동맹 요약 — 관리는 초대 탭 > 동맹
+    // 동맹 요약 — 관리 화면은 초대 탭 / 오른쪽은 음성 설정 바로가기
     var ay = S_L.rf.divY - 12
     drawStr(g, font, '동맹 ' + st.allies.length + '팀', x, ay, C.faint, false)
-    drawRight(g, font, '관리는 초대 탭 › 동맹', x + w, ay, 1, C.faint, false)
+    var vsLabel = '음성 설정 C'
+    var vsW = Math.round(textW(font, vsLabel))
+    var vsHov = hit(mx, my, x + w - vsW - 2, ay - 2, vsW + 4, 12)
+    drawRight(g, font, vsLabel, x + w, ay, 1, vsHov ? C.mintHi : C.mint, false)
+    clicks.push({ x: x + w - vsW - 2, y: ay - 2, w: vsW + 4, h: 12, kind: 'voiceSettings' })
   }
 
   // ── 초대 탭 (초대 / 동맹) ─────────────────────────────────────
@@ -1302,7 +1534,7 @@
     var w = S_L.right.w
     fillRect(g, x, f.divY, w, 1, C.line)
     if (!st.hasParty) {
-      drawStr(g, font, '파티에 가입하면 체력·위치·땅을 함께 씁니다', x + 2, f.chunkY + 2, C.muted, false)
+      drawStr(g, font, fit(font, '파티에 가입하면 체력·위치·땅·파티 보이스를 함께 씁니다', w - 4), x + 2, f.voiceLabelY, C.muted, false)
       var br2 = footerBtnRects()
       button(g, font, 'btn', 'btnHover', br2.left.x, br2.left.y, br2.left.w, br2.left.h, '새로고침',
         hit(mx, my, br2.left.x, br2.left.y, br2.left.w, br2.left.h), true, C.silver)
@@ -1310,24 +1542,48 @@
       button(g, font, 'btn', 'btnHover', br2.right.x, br2.right.y, br2.right.w, br2.right.h, '청크 지도',
         hit(mx, my, br2.right.x, br2.right.y, br2.right.w, br2.right.h), true, C.muted)
       clicks.push({ x: br2.right.x, y: br2.right.y, w: br2.right.w, h: br2.right.h, kind: 'chunksInfo' })
+      drawGroupRow(g, font, mx, my, clicks)
       return
     }
-    drawStr(g, font, '청크 공유', x + 2, f.chunkY, C.white, false)
-    var sub = st.chunkReady ? '동맹 파티에게 우리 땅 개방' : 'FTB Chunks 가 없습니다'
-    drawStr(g, font, fit(font, sub, w - 40), x + 2, f.hintY - 2, C.faint, false)
 
-    var tr = toggleRect()
+    // ── 파티 보이스 (내 설정 — 파티원 누구나 바꿀 수 있다)
+    var vOn = st.voiceOn
+    var vReady = st.voiceReady
+    var vCount = st.voiceCount
+    var vName = vOn ? C.whiteHi : C.muted
+    drawStr(g, font, '파티 보이스', x + 2, f.voiceLabelY, vName, false)
+    var vState = !vReady ? '준비 안 됨' : (vOn ? ('켜짐 · ' + vCount + '/' + st.count) : '꺼짐')
+    var vStateCol = !vReady ? C.faint : (vOn ? C.mint : C.faint)
+    var vtr = toggleRect()
+    drawRight(g, font, vState, vtr.x - 5, f.voiceLabelY, 1, vStateCol, false)
+    if (!txNine(g, vOn && vReady ? 'toggleOn' : 'toggleOff', vtr.x, vtr.y, vtr.w, vtr.h, 6, PAD.toggle)) {
+      roundRect(g, vtr.x, vtr.y, vtr.w, vtr.h, vtr.h / 2, vOn && vReady ? C.mintDim : C.glass, C.line)
+    }
+    var vKnob = 10
+    var vKnobX = vOn && vReady ? vtr.x + vtr.w - vKnob - 2 : vtr.x + 2
+    if (!iconAt(g, vOn && vReady ? 'knobOn' : 'knobOff', vKnobX, vtr.y + Math.round((vtr.h - vKnob) / 2), vKnob)) {
+      fillRect(g, vKnobX, vtr.y + 4, vKnob, vKnob, vOn && vReady ? C.whiteHi : C.silver)
+    }
+    if (vReady) clicks.push({ x: vtr.x - 2, y: vtr.y - 2, w: vtr.w + 4, h: vtr.h + 4, kind: 'voice' })
+
+    // ── 청크 공유 (파티장·부파티장)
+    drawStr(g, font, '청크 공유', x + 2, f.chunkLabelY, C.white, false)
+    var ctr = chunkToggleRect()
     var canToggle = st.hasParty && st.canManage && st.chunkReady
     var on = st.chunkShare
-    if (!txNine(g, on ? 'toggleOn' : 'toggleOff', tr.x, tr.y, tr.w, tr.h, 6, PAD.toggle)) {
-      roundRect(g, tr.x, tr.y, tr.w, tr.h, tr.h / 2, on ? C.mintDim : C.glass, C.line)
+    var cState = !st.chunkReady ? 'FTB Chunks 없음' : (on ? '동맹에게 열림' : '파티만')
+    drawRight(g, font, cState, ctr.x - 5, f.chunkLabelY, 1, st.chunkReady ? C.faint : C.faint, false)
+    if (!txNine(g, on ? 'toggleOn' : 'toggleOff', ctr.x, ctr.y, ctr.w, ctr.h, 6, PAD.toggle)) {
+      roundRect(g, ctr.x, ctr.y, ctr.w, ctr.h, ctr.h / 2, on ? C.mintDim : C.glass, C.line)
     }
     var knobSize = 10
-    var knobX = on ? tr.x + tr.w - knobSize - 2 : tr.x + 2
-    if (!iconAt(g, on ? 'knobOn' : 'knobOff', knobX, tr.y + Math.round((tr.h - knobSize) / 2), knobSize)) {
-      fillRect(g, knobX, tr.y + 4, knobSize, knobSize, on ? C.whiteHi : C.silver)
+    var knobX = on ? ctr.x + ctr.w - knobSize - 2 : ctr.x + 2
+    if (!iconAt(g, on ? 'knobOn' : 'knobOff', knobX, ctr.y + Math.round((ctr.h - knobSize) / 2), knobSize)) {
+      fillRect(g, knobX, ctr.y + 4, knobSize, knobSize, on ? C.whiteHi : C.silver)
     }
-    if (canToggle) clicks.push({ x: tr.x - 2, y: tr.y - 2, w: tr.w + 4, h: tr.h + 4, kind: 'chunk' })
+    if (canToggle) clicks.push({ x: ctr.x - 2, y: ctr.y - 2, w: ctr.w + 4, h: ctr.h + 4, kind: 'chunk' })
+
+    drawGroupRow(g, font, mx, my, clicks)
 
     var br = footerBtnRects()
     if (st.hasParty) {
@@ -1347,6 +1603,25 @@
         hit(mx, my, br.right.x, br.right.y, br.right.w, br.right.h), true, C.muted)
       clicks.push({ x: br.right.x, y: br.right.y, w: br.right.w, h: br.right.h, kind: 'chunksInfo' })
     }
+  }
+
+  // 그룹 보이스 줄 — 누르면 pv-addon-groups 의 그룹 화면(음성 설정 > Groups 탭)이 열린다
+  function drawGroupRow(g, font, mx, my, clicks) {
+    var f = S_L.rf
+    var x = S_L.right.x
+    var w = S_L.right.w
+    var gy = f.groupY
+    var gi = groupInfo()
+    var hov = hit(mx, my, x, gy, w, f.groupH)
+    // '칸' — 유리 바탕 + 민트 테두리 (텍스처 없이도 항상 보이게)
+    fillRect(g, x, gy, w, f.groupH, hov ? (0x3AFFFFFF | 0) : (0x24FFFFFF | 0))
+    boxBorder(g, x, gy, w, f.groupH, hov ? C.mintHi : C.mintDim)
+    drawStr(g, font, '그룹 보이스', x + 6, gy + 4, C.white, false)
+    var gText = !gi.ok ? '연결 안 됨' : (gi.has ? (gi.name + ' · ' + gi.online + '/' + gi.count) : '참여 없음')
+    var gCol = !gi.ok ? C.faint : (gi.has ? C.mint : C.muted)
+    drawRight(g, font, fit(font, gText, w - 84), x + w - 14, gy + 4, 1, gCol, false)
+    drawRight(g, font, '›', x + w - 5, gy + 3, 1, hov ? C.mintHi : C.muted, false)
+    clicks.push({ x: x, y: gy, w: w, h: f.groupH, kind: 'groups' })
   }
 
   // ══════════════════════════════════════════════════════════════
@@ -1679,6 +1954,22 @@
       sendAct({ act: ACT.ALLY_REMOVE, uuid: a.uuid })
       return
     }
+    if (kind === 'voice') {
+      if (!st.voiceReady) return
+      sound('UI_BUTTON_CLICK', 1.2)
+      sendAct({ act: ACT.VOICE, on: st.voiceOn ? 0 : 1 })
+      return
+    }
+    if (kind === 'voiceSettings') {
+      sound('UI_BUTTON_CLICK', 1.1)
+      openVoiceSettings()
+      return
+    }
+    if (kind === 'groups') {
+      sound('UI_BUTTON_CLICK', 1.1)
+      openGroupsScreen()
+      return
+    }
     if (kind === 'chunk') {
       if (!st.canManage) return
       sound('UI_BUTTON_CLICK', 1.2)
@@ -1900,6 +2191,10 @@
   var tickN = 0
   ClientEvents.tick(event => {
     tickN++
+    // 파티 보이스: 활성화는 서버에 들어간 뒤에야 등록된다 — 1초에 한 번 맞춘다
+    if (tickN % 20 === 0) {
+      try { pvApplyFromState() } catch (ePV) {}
+    }
     // 서버 응답이 없어도 3초 뒤에는 빈 화면으로라도 연다
     if (pendingOpen && (Date.now() - pendingAt) > 3000) {
       pendingOpen = false
@@ -1923,6 +2218,12 @@
     debug: {
       boxes: function () {
         return { create: createBox, search: searchBox, name: nameBox, desc: descBox }
+      },
+      // QA·미리보기용 — 그룹 상태 읽기 캐시(2초)를 버리고 바로 다시 읽게 한다
+      groupRefresh: function () {
+        gState.at = 0
+        gState.has = false
+        gState.name = ''
       }
     }
   }

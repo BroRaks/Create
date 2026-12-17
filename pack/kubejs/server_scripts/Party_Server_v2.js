@@ -1,5 +1,7 @@
-// kubejs/server_scripts/Party_Server_v1.js
-// 필요: kubejs/startup_scripts/Party_Shared_v1.js (없으면 조용히 아무것도 하지 않습니다)
+// kubejs/server_scripts/Party_Server_v2.js
+// 필요: kubejs/startup_scripts/Party_Shared_v2.js (없으면 조용히 아무것도 하지 않습니다)
+//
+// v2 (2026-12-17): 파티 전용 보이스(Plasmo Voice 2.2.1) — 근거리 음성과 병행, /파티 화면에서 ON/OFF
 //
 // 파티 화면의 서버 쪽 — FTB Teams(1.21.1 / ftb-teams-neoforge-2101.1.12)의 **실제 API만** 쓴다.
 //   확인한 바이트코드(javap)
@@ -24,7 +26,7 @@
 (() => {
   var S = global.PartyShared
   if (!S) {
-    console.error('[Party] kubejs/startup_scripts/Party_Shared_v1.js 가 없습니다. 파일을 넣고 게임을 "재시작"하세요.')
+    console.error('[Party] kubejs/startup_scripts/Party_Shared_v2.js 가 없습니다. 파일을 넣고 게임을 "재시작"하세요.')
     return
   }
   var ACT = S.ACT
@@ -439,6 +441,288 @@
   // ── 상태 만들기 ───────────────────────────────────────────────
   var serverRef = null
 
+  // ══════════════════════════════════════════════════════════════
+  //  파티 보이스 (Plasmo Voice 2.2.1)
+  // ══════════════════════════════════════════════════════════════
+  //  무엇을 하나
+  //   · PV 서버에 'party_voice' 활성화를 하나 등록한다. 근거리('proximity')와 별개다.
+  //   · 파티원이 이 활성화로 말하면(클라는 INHERIT 로 근거리와 동시에 보낸다) 서버가 받아서
+  //     **파티원에게만** broadcast 소스로 다시 보낸다 — 거리·차원과 무관하게 들린다.
+  //   · 근거리 음성은 건드리지 않는다(다른 활성화·다른 소스라 그대로 들린다).
+  //   · 파티 보이스를 끈 사람은 보내지도 받지도 않는다(명단에서 뺀다).
+  //
+  //  확인한 바이트코드 (plasmovoice-neoforge-1.21.1-2.2.1, javap)
+  //   · ModVoiceServer.INSTANCE → PlasmoVoiceServer
+  //   · getActivationManager().createBuilder(addon, id, name, icon, translation, weight)
+  //   · ServerActivation.onPlayerActivation({ onActivation }) · onPlayerActivationEnd({ onActivationEnd })
+  //   · 결과는 ServerActivation$Result.HANDLED / IGNORED
+  //   · getSourceLineManager().getLineByName('proximity') → line.createBroadcastSource(bool, CodecInfo, Consumer)
+  //   · ServerBroadcastSource.setPlayers(Collection) · setSender(VoicePlayer) · setCameraRelative(bool)
+  //   · new SourceAudioPacket(seq, (byte) source.getState(), data, source.getId(), distance)
+  //   · source.sendAudioPacket(packet, PlayerActivationInfo) · source.sendAudioEnd(seq)
+  //   · VoicePlayer.isMicrophoneMuted() · getInstance().getUuid()/getName()
+  //  ※ 소스 라인은 새로 만들지 않고 'proximity' 를 쓴다 — 클라이언트가 모르는 라인 id 면 소리를 못 만든다.
+  function pvLoad(name) {
+    try { return Java.loadClass(name) } catch (e) { return null }
+  }
+  var McModVoiceServer = pvLoad('su.plo.voice.server.ModVoiceServer')
+  var McActResult = pvLoad('su.plo.voice.api.server.audio.capture.ServerActivation$Result')
+  var McPermDefault = pvLoad('su.plo.slib.api.permission.PermissionDefault')
+  var McSourceAudioPacket = pvLoad('su.plo.voice.proto.packets.udp.clientbound.SourceAudioPacket')
+  var McActivationInfo = pvLoad('su.plo.voice.api.server.audio.capture.PlayerActivationInfo')
+  // (java.util.ArrayList 는 위에서 이미 McArrayList 로 불러 두었다 — 새로 선언하지 않는다)
+
+  var SPEAK_MS = 800          // 마지막 음성에서 이 시간 안이면 '말하는 중'
+  var VOICE_KEY = 'party_voice_off_v1'
+  var VOICE = {
+    ready: false, error: '',
+    server: null, activation: null, line: null,
+    sources: {},    // uuid → broadcast 소스
+    off: {},        // uuid → true (파티 보이스 끔)
+    speakAt: {},    // uuid → 마지막 파티 음성 시각
+    loaded: false
+  }
+
+  function voiceEnabled(uuid) { return !VOICE.off[String(uuid)] }
+
+  function readVoiceOff(server) {
+    if (VOICE.loaded || !server) return
+    VOICE.loaded = true
+    try {
+      var text = nbtStr(server.persistentData, VOICE_KEY)
+      if (!text) return
+      var parts = text.split('\n')
+      for (var i = 0; i < parts.length; i++) {
+        var u = String(parts[i]).trim()
+        if (u) VOICE.off[u] = true
+      }
+    } catch (e) { console.error(logTag + '파티 보이스 설정 읽기 실패: ' + e) }
+  }
+
+  function saveVoiceOff(server) {
+    if (!server) return
+    try {
+      var out = []
+      for (var u in VOICE.off) if (VOICE.off[u]) out.push(u)
+      server.persistentData.putString(VOICE_KEY, out.join('\n'))
+    } catch (e) { console.error(logTag + '파티 보이스 설정 저장 실패: ' + e) }
+  }
+
+  // 이 uuid 의 접속 중 파티 (FTB Teams)
+  function partyOfUuid(uuidText) {
+    try {
+      var m = manager()
+      if (!m) return null
+      var o = m.getTeamForPlayerID(uuidObj(String(uuidText)))
+      if (!o || !o.isPresent()) return null
+      var t = o.get()
+      if (!t) return null
+      var isParty = false
+      try { isParty = t.isPartyTeam() } catch (eP) { isParty = false }
+      return isParty ? t : null
+    } catch (e) { return null }
+  }
+
+  // PV 쪽 플레이어 (음성 채팅에 접속하지 않았으면 null)
+  function pvVoicePlayer(uuidText) {
+    var vs = VOICE.server
+    if (!vs) return null
+    var pm = null
+    try { pm = vs.getPlayerManager() } catch (e) { pm = null }
+    if (!pm) return null
+    try {
+      var o = pm.getPlayerById(uuidObj(String(uuidText)))
+      if (o && o.isPresent()) return o.get()
+    } catch (e2) {}
+    return null
+  }
+
+  function pvUuidOf(player) {
+    try {
+      var inst = player.getInstance()
+      if (inst) return String(inst.getUuid())
+    } catch (e) {}
+    try {
+      var info = player.createPlayerInfo()
+      if (info) return String(info.getPlayerId())
+    } catch (e2) {}
+    return ''
+  }
+
+  // 서버 시작 뒤 한 번 — 활성화 등록 + 리스너 연결
+  function pvSetup(server) {
+    if (VOICE.ready) return true
+    if (!McModVoiceServer || !McActResult || !McSourceAudioPacket) return false
+    var vs = null
+    try { vs = McModVoiceServer.INSTANCE } catch (e) { vs = null }
+    if (!vs) return false
+    VOICE.server = vs
+
+    var am = null
+    try { am = vs.getActivationManager() } catch (e2) { am = null }
+    if (!am) return false
+
+    var act = null
+    try {
+      var found = am.getActivationByName(S.PV.ACTIVATION)
+      if (found && found.isPresent()) act = found.get()
+    } catch (e3) { act = null }
+
+    if (!act) {
+      try {
+        // 내장 근거리 활성화와 같은 방법 — addon 자리에 서버 자신을 넣는다
+        var builder = am.createBuilder(vs, S.PV.ACTIVATION, S.PV.LABEL, S.PV.ICON, S.PV.LABEL, 2)
+        builder.setProximity(false)
+        builder.setTransitive(false)
+        builder.setStereoSupported(false)
+        try { if (McPermDefault) builder.setPermissionDefault(McPermDefault.TRUE) } catch (eP) {}
+        act = builder.build()
+        console.info(logTag + 'Plasmo Voice 활성화 "' + S.PV.ACTIVATION + '" 등록')
+      } catch (eB) {
+        VOICE.error = 'activation'
+        console.error(logTag + '파티 보이스 활성화를 등록하지 못했습니다: ' + eB)
+        return false
+      }
+    }
+    VOICE.activation = act
+
+    var line = null
+    try {
+      var lo = vs.getSourceLineManager().getLineByName('proximity')
+      if (lo && lo.isPresent()) line = lo.get()
+    } catch (eL) { line = null }
+    if (!line) {
+      VOICE.error = 'line'
+      console.error(logTag + '근거리 소스 라인을 찾지 못해 파티 보이스를 켜지 못했습니다')
+      return false
+    }
+    VOICE.line = line
+
+    try {
+      act.onPlayerActivation({
+        onActivation: function (player, packet) { return pvOnAudio(player, packet) }
+      })
+      act.onPlayerActivationEnd({
+        onActivationEnd: function (player, packet) { return pvOnAudioEnd(player, packet) }
+      })
+    } catch (eR) {
+      VOICE.error = 'listener'
+      console.error(logTag + '파티 보이스 리스너를 연결하지 못했습니다: ' + eR)
+      return false
+    }
+
+    VOICE.ready = true
+    VOICE.error = ''
+    console.info(logTag + '파티 보이스 준비 완료 (거리·차원 무관·파티원 전용)')
+    return true
+  }
+
+  // 말하는 사람 한 명의 broadcast 소스 (없으면 만든다)
+  function pvSource(uuid, player) {
+    var cur = VOICE.sources[uuid]
+    if (cur) return cur
+    if (!VOICE.line) return null
+    var holder = { v: null }
+    var src = null
+    try {
+      VOICE.line.createBroadcastSource(false, null, { accept: function (s) { holder.v = s } })
+      src = holder.v
+    } catch (e) { src = null }
+    if (!src) return null
+    try { src.setSender(player) } catch (eS) {}
+    try { src.setCameraRelative(true) } catch (eC) {}
+    try { src.setName(nameOfUuid(uuid)) } catch (eN) {}
+    try { src.setIconVisible(true) } catch (eI) {}
+    VOICE.sources[uuid] = src
+    return src
+  }
+
+  function pvDropSource(uuid) {
+    var src = VOICE.sources[uuid]
+    delete VOICE.sources[uuid]
+    if (!src) return
+    try { if (VOICE.line) VOICE.line.removeSource(src) } catch (e) {
+      try { src.remove() } catch (e2) {}
+    }
+  }
+
+  // 들을 사람 — 같은 파티 + 보이스 켜 둠 + 음성 채팅 접속 중 (말하는 본인 제외)
+  function pvRecipients(team, speakerUuid) {
+    var list = null
+    try { list = McArrayList ? new McArrayList() : [] } catch (e0) { list = [] }
+    if (!team) return list
+    var uuids = memberUuids(team)
+    for (var i = 0; i < uuids.length; i++) {
+      var u = String(uuids[i])
+      if (u === speakerUuid) continue
+      if (!voiceEnabled(u)) continue
+      var vp = pvVoicePlayer(u)
+      if (!vp) continue
+      var ok = true
+      try { ok = vp.hasVoiceChat() } catch (eH) { ok = true }
+      if (!ok) continue
+      try { list.add(vp) } catch (eA) { if (list.push) list.push(vp) }
+    }
+    return list
+  }
+
+  function pvOnAudio(player, packet) {
+    try {
+      var uuid = pvUuidOf(player)
+      if (!uuid) return McActResult.IGNORED
+      if (!voiceEnabled(uuid)) return McActResult.IGNORED
+      var team = partyOfUuid(uuid)
+      if (!team) return McActResult.IGNORED
+      VOICE.speakAt[uuid] = nowMs()
+      var rec = pvRecipients(team, uuid)
+      var empty = true
+      try { empty = !rec || rec.isEmpty() } catch (eE) { empty = true }
+      if (empty) return McActResult.HANDLED
+      var src = pvSource(uuid, player)
+      if (!src) return McActResult.IGNORED
+      try { src.setPlayers(rec) } catch (eP) {}
+      var pkt = new McSourceAudioPacket(packet.getSequenceNumber(), src.getState(),
+        packet.getData(), src.getId(), packet.getDistance())
+      var info = null
+      try { if (McActivationInfo) info = new McActivationInfo(player, packet) } catch (eI) { info = null }
+      src.sendAudioPacket(pkt, info)
+      return McActResult.HANDLED
+    } catch (e) {
+      if (VOICE.error !== 'audio') {
+        VOICE.error = 'audio'
+        console.error(logTag + '파티 보이스 전달 실패: ' + e)
+      }
+      return McActResult.IGNORED
+    }
+  }
+
+  function pvOnAudioEnd(player, packet) {
+    try {
+      var uuid = pvUuidOf(player)
+      if (!uuid) return McActResult.IGNORED
+      delete VOICE.speakAt[uuid]
+      var src = VOICE.sources[uuid]
+      if (!src) return McActResult.HANDLED
+      try { src.sendAudioEnd(packet.getSequenceNumber()) } catch (e) {}
+      return McActResult.HANDLED
+    } catch (e2) {
+      return McActResult.IGNORED
+    }
+  }
+
+  // 멤버 한 줄에 넣을 보이스 값
+  function voiceFlags(server, uuid) {
+    var vp = pvVoicePlayer(uuid)
+    var mic = 0
+    if (vp) {
+      try { mic = vp.isMicrophoneMuted() ? 1 : 0 } catch (e) { mic = 0 }
+    }
+    var speaking = 0
+    var at = VOICE.speakAt[uuid]
+    if (at && (nowMs() - at) < SPEAK_MS) speaking = 1
+    return { voice: voiceEnabled(uuid) ? 1 : 0, mic: mic, speaking: speaking }
+  }
+
   function memberLine(server, team, uuid, viewer) {
     var p = onlinePlayer(server, uuid)
     var name = p ? nameOf(p) : nameOfUuid(uuid)
@@ -465,9 +749,11 @@
       var c = nameCache ? nameCache[uuid] : null
       if (c) { lv = c.lv || 0; skinv = c.skinv || ''; skinsig = c.skinsig || '' }
     }
+    var vf = voiceFlags(server, String(uuid))
     return S.encMember({
       uuid: uuid, name: name, lv: lv, hp: hp, maxHp: maxHp, online: online,
-      x: x, z: z, dim: dim, rank: rankOf(team, uuid), skinv: skinv, skinsig: skinsig
+      x: x, z: z, dim: dim, rank: rankOf(team, uuid), skinv: skinv, skinsig: skinsig,
+      voice: vf.voice, mic: vf.mic, speaking: vf.speaking
     })
   }
 
@@ -484,6 +770,7 @@
       count: 0, maxSize: maxPartySize(), invited: 0,
       isOwner: 0, canManage: 0,
       chunkShare: 0, chunkReady: McChunkProps ? 1 : 0, freeJoin: 0,
+      voiceOn: 1, voiceReady: 0, voiceCount: 0,
       members: '', invites: '', sent: '', online: '', allies: '',
       msg: String(msg || ''), msgKind: String(msgKind || '')
     }
@@ -517,6 +804,8 @@
     data.invites = invitesOut.join('\n')
 
     if (team) {
+      data.voiceReady = (VOICE.ready && McSourceAudioPacket) ? 1 : 0
+      data.voiceOn = voiceEnabled(me) ? 1 : 0
       data.name = S.cleanText(teamName(team))
       try { data.desc = S.cleanText(String(team.getDescription() || '')) } catch (eD) {}
       data.color = teamColorHex(team)
@@ -555,9 +844,15 @@
         return a.name < b.name ? -1 : (a.name > b.name ? 1 : 0)
       })
       var lines = []
-      for (var i3 = 0; i3 < rows.length; i3++) lines.push(rows[i3].line)
+      var vCount = 0
+      for (var i3 = 0; i3 < rows.length; i3++) {
+        lines.push(rows[i3].line)
+        var dec = S.decMember(rows[i3].line)
+        if (dec && dec.voice) vCount++
+      }
       data.members = lines.join('\n')
       data.count = uuids.length
+      data.voiceCount = vCount
 
       // 보낸 초대
       var sentUuids = invitedUuids(team)
@@ -987,6 +1282,27 @@
     }
   }
 
+  // 파티 보이스 켜기/끄기 — 내 설정만 바꾼다 (파티 전체 설정 아님)
+  //   켜고 끼는 '내 설정'이라 Plasmo Voice 준비 여부와 상관없이 저장해 둔다.
+  //   (화면의 토글은 voiceReady=0 이면 눌리지 않는다)
+  function doVoice(p, msg) {
+    var team = partyOf(p)
+    if (!team) return fail(p, '파티에 가입해야 파티 보이스를 쓸 수 있습니다.')
+    var me = uuidOf(p)
+    var want = null
+    try {
+      var v = ns(msg, 'on')
+      if (v === '1' || v === '0') want = (v === '1')
+    } catch (e) { want = null }
+    var next = (want === null) ? !voiceEnabled(me) : want
+    if (next) delete VOICE.off[me]
+    else VOICE.off[me] = true
+    if (!next) delete VOICE.speakAt[me]
+    saveVoiceOff(p.server)
+    return pushState(p, next ? '파티 보이스를 켰습니다 — 파티원에게 거리와 상관없이 들립니다.'
+      : '파티 보이스를 껏습니다 — 근거리 음성은 그대로입니다.', 'ok', true)
+  }
+
   function handleAct(p, msg) {
     var me = uuidOf(p)
     var now = nowMs()
@@ -1015,6 +1331,7 @@
     if (act === ACT.DISBAND) return doDisband(p)
     if (act === ACT.SETTINGS) return doSettings(p, msg)
     if (act === ACT.CHUNK) return doChunk(p, msg)
+    if (act === ACT.VOICE) return doVoice(p, msg)
     if (act === ACT.ALLY_ADD) return doAllyAdd(p, msg)
     if (act === ACT.ALLY_REMOVE) return doAllyRemove(p, msg)
   }
@@ -1039,7 +1356,12 @@
     try { server = event.server } catch (e) { server = null }
     if (!server) return
     serverRef = server
+    readVoiceOff(server)
     tickCount++
+    // Plasmo Voice 가 올라오기를 기다렸다가 한 번만 등록한다
+    if (!VOICE.ready && tickCount % 40 === 1) {
+      try { pvSetup(server) } catch (ePV) { console.error(logTag + '파티 보이스 초기화: ' + ePV) }
+    }
     if (tickCount % CONFIG.SWEEP_TICKS === 0) {
       try { sweep(server) } catch (e) { console.error(logTag + 'sweep: ' + e) }
     }
@@ -1053,6 +1375,8 @@
       var u = uuidOf(event.player)
       delete openScreens[u]
       delete lastActAt[u]
+      delete VOICE.speakAt[u]
+      pvDropSource(u)
     } catch (e) {}
   })
 

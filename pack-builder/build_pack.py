@@ -129,7 +129,7 @@ DEFAULT_PRESERVE = [
     "config/*-client.toml",
     # PlasmoVoice 개인 설정(마이크 장치·볼륨·음성 감지/눌러서 말하기·단축키).
     # 유저마다 다른 파일이라 팩에 넣어도 덮어쓰면 안 된다(없을 때만 기본값으로 넣는다).
-    # (근거리 음성채팅을 음성 감지로 바꾸는 일은 kubejs/client_scripts/VoiceActivation_Client_v1.js 가 한다)
+    # (근거리 음성채팅을 음성 감지로 바꾸는 일은 kubejs/client_scripts/VoiceActivation_Client_v2.js 가 한다)
     "config/plasmovoice/**",
     # WorldEdit CUI 개인 설정(거리 표시·색상·청크 모드 등).
     # 신규 유저는 pack 기본값(거리 표시 off)으로 시작하고, 이후 변경은 보존한다.

@@ -1,4 +1,6 @@
-// kubejs/client_scripts/VoiceActivation_Client_v1.js
+// kubejs/client_scripts/VoiceActivation_Client_v2.js
+// v2 (2026-12-17): Plasmo Voice 2.2.1 대응 — 활성화 설정 칸의 키가 UUID → 이름(String) 으로 바뀌었다.
+//                 (2.2.x: getOrCreateActivation(name) · 2.1.x: getActivation(UUID).orElse(null))
 // v1 (2026-12-16) — 형락님: "근거리 음성채팅 눌러서 말하기 되어있는거 음성감지로 바꿔줘"
 //
 // 무엇을 하나
@@ -239,9 +241,20 @@
 
       var activationConfig = null
       try {
-        activationConfig = configActivations.getActivation(id).orElse(null)
-      } catch (e2) {
+        // 2.2.x — 설정 칸이 활성화 이름으로 잡힌다
+        if (configActivations.getOrCreateActivation) {
+          activationConfig = configActivations.getOrCreateActivation(String(activationName(activation)))
+        }
+      } catch (e2a) {
         activationConfig = null
+      }
+      if (activationConfig == null) {
+        // 2.1.x — UUID 로 찾는다 (Optional)
+        try {
+          activationConfig = configActivations.getActivation(id).orElse(null)
+        } catch (e2) {
+          activationConfig = null
+        }
       }
       if (activationConfig == null) continue // 설정 항목이 아직 없으면 다음 틱에 다시 본다
 

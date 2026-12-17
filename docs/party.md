@@ -1,4 +1,4 @@
-# 👥 파티 — /파티 (Party v1 · 모던 글래스)
+# 👥 파티 — /파티 (Party v2 · 모던 글래스 · 파티 보이스/그룹 보이스 연동)
 
 NeoForge 1.21.1 / KubeJS 2101.7.2 / FTB Teams 2101.1.12 기준.
 FTB Teams 의 기본 화면 대신 **모던 글래스** 파티 창을 쓰고, 뒤에서는 **FTB Teams API 를 그대로**
@@ -15,18 +15,21 @@ FTB Teams 의 기본 화면 대신 **모던 글래스** 파티 창을 쓰고, �
 /파티 정보            채팅 요약
 ```
 
-## 파일 세트 (v1)
+## 파일 세트 (v2 · 2026-12-17)
 
 | 파일 | 역할 |
 |---|---|
-| `kubejs/startup_scripts/Party_Shared_v1.js` | 패킷 이름 · 탭 · 색 팔레트 · 글자 정리 · 상태 문자열(멤버·초대·온라인·동맹) · 검증 |
-| `kubejs/server_scripts/Party_Server_v1.js` | FTB Teams 연동, 1초마다 화면 상태 push, 초대 알림(클릭 단추), `/파티` 명령 |
-| `kubejs/client_scripts/Party_Client_v1.js` | 파티 화면 (헤더 · 파티원 카드 · 3탭 · 확인 창 · 입력칸) |
+| `kubejs/startup_scripts/Party_Shared_v2.js` | 패킷 이름 · 탭 · 색 팔레트 · 글자 정리 · 상태 문자열(멤버·초대·온라인·동맹) · 검증 · **파티 보이스 상수(PV)** |
+| `kubejs/server_scripts/Party_Server_v2.js` | FTB Teams 연동, 1초마다 화면 상태 push, 초대 알림(클릭 단추), `/파티` 명령, **Plasmo Voice 파티 보이스 중계** |
+| `kubejs/client_scripts/Party_Client_v2.js` | 파티 화면 (헤더 · 파티원 카드 · 3탭 · 확인 창 · 입력칸) + **파티 보이스 토글 · 그룹 보이스 칸 · 음성 설정 바로가기** |
 | `kubejs/client_scripts/Life_Client_v18.js` | 왼쪽 독의 `파티` 탭 → `global.PartyClient.requestOpen()` (없으면 예전 FTB 창으로 폴백) |
+| `pack/mods/plasmovoice-neoforge-1.21.1-2.2.1.jar` | Plasmo Voice **2.2.1** (2.1.17 에서 올림 — groups 애드온이 2.2.0 이상을 요구) |
+| `pack/mods/pv-addon-groups-2.0.0-beta.2+1.21.1-neoforge.jar` | 그룹 보이스 애드온 (음성 설정의 `Groups` 탭) |
 | `kubejs/assets/kubejs/textures/gui/party_glass/*.png` | 42장 — 창 · 카드 4종 · 탭 3종 · 단추 6종 · 알약 · 토글 · 얼굴 틀 · 아이콘 14종 · 확인 창 |
 
-`Party_Shared_v1.js` 는 startup 파일이라 바꾸면 **게임 재시작**이 필요합니다.
-서버에는 `_Server`, 접속자 전원에게는 `_Shared`·`_Client`·텍스처가 있어야 합니다.
+`Party_Shared_v2.js` 는 startup 파일이라 바꾸면 **게임 재시작**이 필요합니다.
+서버에는 `_Server` 와 **두 jar**, 접속자 전원에게는 `_Shared`·`_Client`·텍스처와 같은 jar 가 있어야 합니다.
+(기존 `plasmovoice-…-2.1.17.jar` 는 지웠습니다 — 두 버전이 같이 있으면 로더가 죽습니다. 런처는 매니페스트 기준으로 지우므로 자동 정리됩니다.)
 
 ## 화면
 
@@ -42,7 +45,13 @@ FTB Teams 의 기본 화면 대신 **모던 글래스** 파티 창을 쓰고, �
   * `초대하기` — 접속자 검색 · `[초대]` 단추 · 이미 초대한 사람은 `초대함`, 다른 파티에 있으면 `파티 있음`.
     위의 `초대 / 동맹` 칩으로 **동맹 맺기** 목록으로 바뀝니다(파티에 속한 사람만).
   * `파티 설정` — 이름 · 설명 · 파티 색 8종 · `[적용]` (FTB Teams DISPLAY_NAME·DESCRIPTION·COLOR)
-  * 오른쪽 아래 공통 — **청크 공유** 토글 · `[파티 탈퇴]`(파티장이면 `[파티 해산]`) · `[초대하기]`
+  * 오른쪽 아래 공통 — **파티 보이스 토글**(내 설정 · `켜짐 · 3/3` 처럼 몇 명이 켰는지) · **청크 공유** 토글 ·
+    **그룹 보이스 칸**(누르면 음성 설정의 Groups 탭 · 참여 중이면 `수다방 · 2/3`) ·
+    `[파티 탈퇴]`(파티장이면 `[파티 해산]`) · `[초대하기]`
+  * 멤버 탭의 음성 표시 — 선택한 파티원 상태줄에 `온라인 · 보이스 켬/끔`, 말할 땐 `말하는 중`,
+    마이크를 끈 사람은 오른쪽에 `마이크 끔`. 카드도 말하는 중이면 얼굴 테두리 민트, 음소거면 `음소거` 칩.
+    멤버 탭 아래 `음성 설정 C` 는 Plasmo Voice 설정 화면(이 팩은 C 키)을 엽니다.
+  * 미가입 화면에서도 오른쪽 아래에 `그룹 보이스` 칸이 있어 파티 없이도 그룹 화면을 열 수 있습니다.
   * 미가입 화면의 `[청크 지도]` 는 `/청크` 영토 보호 화면으로 넘어갑니다(없으면 안내만).
 * **미가입 화면** — 새 파티 만들기(이름 3~32자 · 색 · `[파티 만들기]`) + 받은 초대(수락/거절) + 새로고침.
 * **초대 알림** — 초대받으면 채팅에 `[파티] ○○님의 파티 「…」에 초대받았습니다. [수락] [거절] [파티 열기]`.
@@ -72,10 +81,54 @@ FTB Chunks 는 **팀 기준**으로 땅을 보호합니다. 파티를 만들면 
 `FTBChunksProperties.BLOCK_EDIT_AND_INTERACT_MODE` 를 `PrivacyMode.ALLIES`(ON) ↔ `PRIVATE`(OFF) 로
 바꿉니다 (FTB Chunks 팀 설정의 Block Edit/Interact Mode 와 같은 값).
 
+## 파티 보이스 (Plasmo Voice 2.2.1 API)
+
+근거리 음성은 **그대로** 두고, 파티원끼리만 거리·차원과 상관없이 들리는 채널을 하나 더 얹었습니다.
+
+```
+서버  →  활성화 'party_voice' 등록 (근거리 'proximity' 와 별개)
+         파티원이 이 활성화로 말하면 → 같은 파티원(보이스 켠 사람)에게만 broadcast 소스로 재전송
+클라  →  'party_voice' 활성화 타입을 상속(INHERIT) — 평소 말할 때 근거리와 동시에 파티로도 나간다
+         끄면 그 활성화만 disabled — 근거리 음성은 손대지 않는다
+```
+
+| 확인한 바이트코드 (javap) | 쓰는 곳 |
+|---|---|
+| `ModVoiceServer.INSTANCE` → `PlasmoVoiceServer` | 서버 |
+| `getActivationManager().createBuilder(addon, id, name, icon, translation, weight)` | 활성화 등록 |
+| `ServerActivation.onPlayerActivation({ onActivation })` · `onPlayerActivationEnd` | 음성 받기/끝 |
+| `ServerActivation$Result.HANDLED / IGNORED` | 처리 결과 |
+| `getSourceLineManager().getLineByName('proximity')` → `createBroadcastSource(bool, CodecInfo, Consumer)` | 소리 보내기 |
+| `ServerBroadcastSource.setPlayers(Collection)` · `setSender(VoicePlayer)` · `setCameraRelative(true)` | 들을 사람 = 파티원 |
+| `new SourceAudioPacket(seq, (byte) source.getState(), data, source.getId(), distance)` | 패킷 |
+| `source.sendAudioPacket(packet, PlayerActivationInfo)` · `sendAudioEnd(seq)` | 전송 |
+| `VoicePlayer.isMicrophoneMuted()` | 마이크 음소거 표시 |
+| `ModVoiceClient.INSTANCE.getActivationManager().getActivationByName(name)` | 클라 활성화 찾기 |
+| `ClientActivation.setDisabled/isDisabled` · `getConfig().getActivations().getOrCreateActivation(name)` | 켜기/끄기·상속 설정 |
+| `new VoiceSettingsScreen(BaseVoiceClient)` · `Minecraft.setScreen` | 음성 설정 열기 |
+| `GroupsClient.getService().getState().getCurrent().getSummary()` | 그룹 참여 상태 |
+| `VoiceSettingsNavigation.openTab(int)` + `getActiveTab()` 클래스명 | 그룹 화면(Groups 탭) 열기 |
+
+* 소스 라인은 **새로 만들지 않고 `proximity` 를 그대로** 씁니다 — 클라이언트가 모르는 라인 id 면 소리를 만들지 못합니다.
+* 파티 보이스는 **내 설정**입니다(파티 전체 설정 아님). 끈 사람은 보내지도 받지도 않습니다(`party_voice_off_v1` 에 저장).
+* 클라의 활성화 설정 칸 이름이 버전마다 다릅니다 → 2.2.x 는 활성화 이름(String), 2.1.x 는 UUID. 둘 다 시도합니다.
+* 저음질·끊김은 PV 쪽 문제라 여기서 손대지 않았습니다.
+
+## 그룹 보이스 (pv-addon-groups)
+
+* 애드온은 자기 화면을 Plasmo Voice 설정 창의 **`Groups` 탭**으로 꽂습니다 (`MixinVoiceSettingsNavigation`).
+  그래서 푸터 `그룹 보이스` 칸을 누르면 설정 창을 열고 `openTab()` 으로 탭을 넘겨 **Groups 탭까지 이동**합니다
+  (탭을 못 찾으면 설정 창만 열고 안내 문구를 띄웁니다).
+* 칸 오른쪽에 참여 중인 그룹 이름과 인원(`수다방 · 2/3`), 없으면 `참여 없음` 이 보입니다.
+* 그룹 만들기·초대·나가기는 그 화면에서 합니다(애드온 API 가 suspend 함수라 KubeJS 에서 직접 부르지 않습니다).
+* 이 애드온은 **키를 하나도 등록하지 않습니다** — jar 안에 `KeyMapping` 참조도, lang 의 `key.*` 항목도 없고,
+  PV 가 활성화마다 만드는 단축키는 기본값이 '지정 안 됨'입니다(`ConfigHotkeys.register(name, [], "hidden", …)`).
+  그래서 `pack/options.txt` 에 추가할 키가 없습니다(형락님 지시: 단축키 지정 안 함).
+
 ## 동작 규칙
 
 * 화면은 서버가 보내는 `party:state` 패킷 하나로 그립니다. 화면을 연 사람에게만 **1초마다** 다시 보내
-  HP·좌표가 실시간으로 움직입니다 (닫으면 `party:close`).
+  HP·좌표·보이스 상태가 실시간으로 움직입니다 (닫으면 `party:close`).
 * 모든 동작은 `party:act` 패킷 → 서버가 FTB API 호출 → 결과 문구를 `party:state.msg` 로 돌려줍니다.
   실패 문구는 FTB 예외 메시지를 사람이 읽을 수 있게 바꿔 보여 줍니다(파티가 가득 참·이미 파티 등).
 * 초대는 **접속 중인 플레이어**만 가능합니다(FTB 제약). 오프라인 파티원은 캐시된 이름·스킨으로 표시.
@@ -89,8 +142,10 @@ python3 party_qa/preview_party.py            # downloads/Party_v1_미리보기.p
 python3 party_qa/preview_party.py invite     # 초대 탭
 python3 party_qa/preview_party.py settings   # 설정 탭
 python3 party_qa/preview_party.py noparty    # 미가입/초대 화면
-python3 party_qa/run_qa.py                   # 정적 + 서버(77) + 클라(54) + audit 9/9
+python3 party_qa/run_qa.py                   # 정적 + 서버(89) + 클라(69) + audit 9/9
 ```
 
-미리보기는 게임과 같은 그리기 순서(fill → blit → 얼굴 → 글자)로 `Party_Client_v1.js` 가 실제로 남긴
+미리보기는 게임과 같은 그리기 순서(fill → blit → 얼굴 → 글자)로 `Party_Client_v2.js` 가 실제로 남긴
 draw op 을 PIL 로 재현한 것입니다. 텍스처는 `party_art/build_tex.py` 로 다시 만들 수 있습니다.
+
+보이스 연동 미리보기: `downloads/Party_v1_보이스연동_미리보기.png` · `downloads/Party_v1_보이스연동_미가입_미리보기.png`
