@@ -5,15 +5,16 @@ namespace PackPatcher;
 /// <summary>
 /// options.txt 일회성 갱신. 버전 플래그(LauncherSettings.OptionsResetVersion)로 딱 한 번만 돈다.
 ///
-/// v4: FTB 청크 지도 키(key_key.ftbchunks.map)만 T에서 E로 교체한다.
-/// 지도 안에서 T가 텔레포트 키라, 지도를 연 상태에서 T를 다시 누르면 그곳으로 이동해 버렸다.
+/// v5: FTB 청크 지도 키(key_key.ftbchunks.map)를 T로 되돌린다.
+/// 지도 안 텔레포트(T/클릭)는 FTB Chunks jar 패치로 서버에서 막았으므로 T를 써도 이동하지 않는다.
+/// v4: 지도 키만 T에서 E로 교체했었다(지도 안에서 T가 텔레포트 키라 겹쳤음).
 /// v3를 이미 받은 유저는 이 키 하나만 바꾸고 다른 키·설정은 건드리지 않는다.
 ///
 /// v3: 모든 유저의 키(key_ 항목)를 팩 기본 options.txt 와 동일하게 맞춘다.
 /// 단, 인벤토리 키(key_key.inventory)와 웅크리기 키(key_key.sneak)만
 /// 각자 바꿔 둔 기존 값을 보존한다. 키가 아닌 설정(그래픽·사운드 등)은 개인 설정 그대로 둔다.
 /// 팩에 없는 key_ 항목은 팩과 동일하게 맞추기 위해 제거한다(인벤토리·웅크리기 키는 예외로 보존).
-/// v3를 아직 못 받은 유저는 이 전체 교체 경로를 그대로 타며, 팩 기본값이 이미 E라 지도 키도 함께 적용된다.
+/// v3를 아직 못 받은 유저는 이 전체 교체 경로를 그대로 타며, 팩 기본값이 이미 T라 지도 키도 함께 적용된다.
 ///
 /// 팩 기본값은 빌드 때 pack/options.txt 를 내장 리소스로 넣어 읽으므로,
 /// 릴리즈 전에 pack/options.txt 를 바꾸면 그 내용이 그대로 적용된다.
@@ -46,7 +47,7 @@ public static class OptionsReset
     /// false 면(마치지 못했으면) 플래그를 저장하지 않아 다음 실행에서 다시 시도한다.
     /// </summary>
     /// <param name="fromVersion">지금 저장돼 있는 OptionsResetVersion.
-    /// 3 이상이면 FTB 지도 키 하나만 E로 바꾸고, 3 미만이면 v3 전체 교체 경로를 탄다.</param>
+    /// 3 이상이면 FTB 지도 키 하나만 T로 바꾸고, 3 미만이면 v3 전체 교체 경로를 탄다.</param>
     public static bool TryResetOnce(string instanceDir, PackManifest manifest, LocalState? stateBefore, int fromVersion, Action<string> log)
     {
         if (!ManifestHasOptions(manifest))
@@ -69,21 +70,21 @@ public static class OptionsReset
                 return true;
             }
 
-            // v3를 이미 받은 유저는 FTB 지도 키 하나만 E로 바꾼다. 내장 팩 기본값은 필요 없다.
+            // v3를 이미 받은 유저는 FTB 지도 키 하나만 T로 바꾼다. 내장 팩 기본값은 필요 없다.
             if (fromVersion >= 3)
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(backupPath)!);
                 File.Copy(target, backupPath, true);
                 try { File.SetAttributes(target, FileAttributes.Normal); } catch { /* 읽기 전용이 아니면 그대로 */ }
 
-                var singleChanged = ReplaceSingleKey(target, "key_key.ftbchunks.map", "key.keyboard.e");
+                var singleChanged = ReplaceSingleKey(target, "key_key.ftbchunks.map", "key.keyboard.t");
                 if (singleChanged == 0)
                 {
-                    log("[설정] FTB 청크 지도 키가 이미 E라 options.txt 를 그대로 둡니다.");
+                    log("[설정] FTB 청크 지도 키가 이미 T라 options.txt 를 그대로 둡니다.");
                 }
                 else
                 {
-                    log("[설정] FTB 청크 지도 키를 E로 바꿨습니다(지도 안에서 T가 텔레포트 키라 겹쳤습니다). " +
+                    log("[설정] FTB 청크 지도 키를 T로 되돌렸습니다(지도 안 텔레포트는 막아 뒀습니다). " +
                         $"다른 키와 개인 설정은 그대로 두고, 바꾸기 전 파일은 {PatcherConfig.BackupFolderName}\\{versionFolder}\\{FileName} 에 백업했습니다.");
                 }
                 return true;
