@@ -1,9 +1,9 @@
 // kubejs/client_scripts/Party_Client_v2.js
 // v2 (2026-12-17): 파티 전용 보이스 — 푸터에 파티 보이스 ON/OFF 토글, 파티원별 보이스/마이크/말하는 중 표시,
 //                 Plasmo Voice 활성화('party_voice')를 근거리와 병행(INHERIT)으로 켜고 끼다.
-// 파티 화면 — 「양피지」 (오래된 양피지 외곽 + 밝은 양피지 내부 · 우편/거래소와 같은 재료)
+// 파티 화면 — 「양피지」 새로 그림 (2026-12-17: 텍스처 없이 코드로만 그리는 작은 창)
 // 필요: kubejs/startup_scripts/Party_Shared_v2.js · server_scripts/Party_Server_v2.js
-//        kubejs/assets/kubejs/textures/gui/party_parchment/*.png
+//        (party_parchment 텍스처는 더 이상 쓰지 않는다 — 노이즈 깨짐 제거)
 //
 // 화면
 //   · 헤더: PARTY · 파티 관리 + 민트 밑줄 · 파티 이름 뱃지 · 인원(3 / 4) · 닫기
@@ -112,11 +112,11 @@
     redDim: (0xFF8E2F24 | 0),
     amber: (0xFFB8862E | 0),
     shade: (0x44000000 | 0),
-    track: (0x335E4423 | 0),
-    line: (0x265E4423 | 0),
-    lineDim: (0x1A5E4423 | 0),
-    glass: (0x145E4423 | 0),
-    glassHi: (0x245E4423 | 0),
+    track: (0x665E4423 | 0),
+    line: (0xFFB08A46 | 0),
+    lineDim: (0x88B08A46 | 0),
+    glass: (0xFFFFF4D2 | 0),
+    glassHi: (0xFFFFF9E6 | 0),
     dim: (0x66000000 | 0),
     faceBg: (0xFFC8A468 | 0)
   }
@@ -124,163 +124,48 @@
   // ══════════════════════════════════════════════════════════════
   //  텍스처
   // ══════════════════════════════════════════════════════════════
-  var TB = 'kubejs:textures/gui/party_parchment/'
-  var TEX = {
-    window: TB + 'window.png',
-    card: TB + 'card.png',
-    cardHover: TB + 'card_hover.png',
-    cardLead: TB + 'card_lead.png',
-    cardMe: TB + 'card_me.png',
-    panel: TB + 'panel.png',
-    tabOn: TB + 'tab_on.png',
-    tabOff: TB + 'tab_off.png',
-    tabHover: TB + 'tab_hover.png',
-    btn: TB + 'btn.png',
-    btnHover: TB + 'btn_hover.png',
-    btnMint: TB + 'btn_mint.png',
-    btnMintHover: TB + 'btn_mint_hover.png',
-    btnDanger: TB + 'btn_danger.png',
-    btnDangerHover: TB + 'btn_danger_hover.png',
-    pill: TB + 'pill.png',
-    pillDim: TB + 'pill_dim.png',
-    toggleOn: TB + 'toggle_on.png',
-    toggleOff: TB + 'toggle_off.png',
-    field: TB + 'field.png',
-    faceFrame: TB + 'face_frame.png',
-    confirm: TB + 'confirm.png',
-    crown: TB + 'crown.png',
-    dotOn: TB + 'dot_on.png',
-    dotOff: TB + 'dot_off.png',
-    knobOn: TB + 'knob_on.png',
-    knobOff: TB + 'knob_off.png',
-    logo: TB + 'logo.png',
-    icCrown: TB + 'ic_crown.png',
-    icPin: TB + 'ic_pin.png',
-    icShield: TB + 'ic_shield.png',
-    icSwap: TB + 'ic_swap.png',
-    icKick: TB + 'ic_kick.png',
-    icSearch: TB + 'ic_search.png',
-    icRefresh: TB + 'ic_refresh.png',
-    icClose: TB + 'ic_close.png',
-    icCheck: TB + 'ic_check.png',
-    icPlus: TB + 'ic_plus.png',
-    icLink: TB + 'ic_link.png',
-    icUsers: TB + 'ic_users.png',
-    icGear: TB + 'ic_gear.png',
-    icFlag: TB + 'ic_flag.png'
+  // ── 양피지 그리기 (텍스처 없음 — 코드로만) ─────────────────────
+  var PAD = { card: 0, panel: 0, tab: 0, btn: 0, pill: 0, toggle: 0, field: 0, faceFrame: 0, confirm: 0 }
+  var PAPER = {
+    outerTop: (0xFFD9B878 | 0), outerBot: (0xFFB98F4E | 0),
+    innerTop: (0xFFFFF4D2 | 0), innerBot: (0xFFF3DFAC | 0),
+    card: (0xFFFFF9E6 | 0), cardSel: (0xFFF9E3AC | 0),
+    gold: (0xFFB8862E | 0), goldHi: (0xFF9A7024 | 0), edge: (0xFF8A6A34 | 0),
+    btn: (0xFFF3DFAC | 0), btnHover: (0xFFFFF0C4 | 0),
+    mint: (0xFFE8C87A | 0), mintHover: (0xFFF0D48E | 0),
+    danger: (0xFFF3D2C4 | 0), dangerHover: (0xFFF8DCCB | 0),
+    field: (0xFFFFFBEC | 0), toggleOn: (0xFFC9A24C | 0), toggleOff: (0xFFE4D2A4 | 0)
   }
-  var TEX_SIZE = {
-    window: [480, 270],
-    card: [258, 62], cardHover: [258, 62], cardLead: [258, 62], cardMe: [258, 62],
-    panel: [178, 208],
-    tabOn: [59, 22], tabOff: [59, 22], tabHover: [59, 22],
-    btn: [90, 24], btnHover: [90, 24], btnMint: [90, 24], btnMintHover: [90, 24],
-    btnDanger: [90, 24], btnDangerHover: [90, 24],
-    pill: [44, 18], pillDim: [44, 18],
-    toggleOn: [32, 18], toggleOff: [32, 18],
-    field: [176, 22], faceFrame: [42, 42], confirm: [252, 116],
-    crown: [14, 10], dotOn: [7, 7], dotOff: [7, 7], logo: [24, 24],
-    knobOn: [10, 10], knobOff: [10, 10],
-    icCrown: [12, 12], icPin: [12, 12], icShield: [12, 12], icSwap: [12, 12],
-    icKick: [12, 12], icSearch: [12, 12], icRefresh: [12, 12], icClose: [14, 14],
-    icCheck: [12, 12], icPlus: [12, 12], icLink: [12, 12], icUsers: [12, 12],
-    icGear: [12, 12], icFlag: [12, 12]
+  function parchRect(g, x, y, w, h, top, bot, edge) {
+    // fillRect/vgrad/boxBorder 는 아래에서 정의되지만 함수 선언이라 호출 시점에 있다
+    vgrad(g, x, y, w, h, top, bot)
+    boxBorder(g, x, y, w, h, edge)
+    boxBorder(g, x + 2, y + 2, w - 4, h - 4, (0x55B08A46 | 0))
   }
-  var PAD = { card: 3, panel: 3, tab: 2, btn: 3, pill: 2, toggle: 2, field: 2, faceFrame: 3, confirm: 6 }
-
-  var TX = { tried: false, map: {}, fail: 0 }
-
-  function txRl(path) {
-    try {
-      var RL = Java.loadClass('net.minecraft.resources.ResourceLocation')
-      try { return RL.fromNamespaceAndPath('kubejs', path) } catch (e1) {}
-      try { return RL.parse('kubejs:' + path) } catch (e2) {}
-    } catch (e) {}
-    return null
-  }
-
-  function txInit() {
-    if (TX.tried) return
-    TX.tried = true
-    try {
-      var rm = null
-      try { rm = mc.getResourceManager() } catch (eRm) { rm = null }
-      if (!rm) { TX.tried = false; return }
-      for (var k in TEX) {
-        try {
-          var p = String(TEX[k])
-          if (p.indexOf('kubejs:') === 0) p = p.substring(7)
-          var rl = txRl(p)
-          if (!rl) continue
-          var res = rm.getResource(rl)
-          var present = !!(res && (typeof res.isPresent === 'function' ? res.isPresent() : true))
-          if (present) TX.map[k] = rl
-        } catch (e1) {}
-      }
-    } catch (e) {}
-  }
-
-  // 11인자 blit — 목적 사각형과 소스 사각형을 따로 준다
-  function txBlit(g, key, dx, dy, dw, dh, u, v, sw, sh) {
-    if (!TX.tried) txInit()
-    var rl = TX.map[key]
-    var sz = TEX_SIZE[key]
-    if (!rl || !sz) return false
-    var x0 = Math.round(dx)
-    var y0 = Math.round(dy)
-    var w0 = Math.round(dw)
-    var h0 = Math.round(dh)
-    if (w0 <= 0 || h0 <= 0) return true
-    try {
-      g.blit(rl, x0, y0, w0, h0, Math.round(u), Math.round(v), Math.round(sw), Math.round(sh), sz[0], sz[1])
-      return true
-    } catch (e) {
-      TX.fail++
-      delete TX.map[key]
-      if (TX.fail <= 3) console.error(logTag + 'blit 실패(' + key + ') → fill 폴백: ' + e)
-      return false
-    }
-  }
-
   function txAt(g, key, x, y) {
-    var sz = TEX_SIZE[key]
-    if (!sz) return false
-    return txBlit(g, key, x, y, sz[0], sz[1], 0, 0, sz[0], sz[1])
+    if (key !== 'window') return false
+    // 오래된 양피지 외곽 + 밝은 양피지 내부
+    fillRect(g, x + 3, y + 4, W - 6, H - 6, (0x40000000 | 0))
+    parchRect(g, S_L.win.x, S_L.win.y, S_L.win.w, S_L.win.h, PAPER.outerTop, PAPER.outerBot, PAPER.edge)
+    parchRect(g, S_L.win.x + 6, S_L.win.y + 6, S_L.win.w - 12, S_L.win.h - 12, PAPER.innerTop, PAPER.innerBot, PAPER.gold)
+    return true
   }
-
-  // 패드가 있는 텍스처를 논리 사각형에 맞춰 찍는다 (글로우 여백 유지)
-  function txPadded(g, key, x, y, w, h, pad) {
-    var sz = TEX_SIZE[key]
-    if (!sz) return false
-    var p = (pad === undefined) ? 0 : pad
-    return txBlit(g, key, x - p, y - p, w + p * 2, h + p * 2, 0, 0, sz[0], sz[1])
-  }
-
-  // 9조각 — 모서리는 그대로, 가운데만 늘린다 (알약·단추)
+  function txPadded(g, key, x, y, w, h, pad) { return txNine(g, key, x, y, w, h, 4, 0) }
   function txNine(g, key, x, y, w, h, srcBorder, pad) {
-    var sz = TEX_SIZE[key]
-    if (!sz) return false
-    var p = pad || 0
-    var b = srcBorder
-    var tw = sz[0] - p * 2
-    var th = sz[1] - p * 2
-    if (w < b * 2 + 2 || h < b * 2 + 2) return txPadded(g, key, x, y, w, h, p)
-    var xs = [x, x + b, x + w - b]
-    var ws = [b, w - b * 2, b]
-    var us = [p, p + b, p + tw - b]
-    var uws = [b, tw - b * 2, b]
-    var ys = [y, y + b, y + h - b]
-    var hs = [b, h - b * 2, b]
-    var vs = [p, p + b, p + th - b]
-    var vhs = [b, th - b * 2, b]
-    var okAll = true
-    for (var r = 0; r < 3; r++) {
-      for (var c = 0; c < 3; c++) {
-        if (ws[c] <= 0 || hs[r] <= 0) continue
-        if (!txBlit(g, key, xs[c], ys[r], ws[c], hs[r], us[c], vs[r], uws[c], vhs[r])) okAll = false
-      }
-    }
-    return okAll
+    var top = PAPER.card
+    var bot = PAPER.btn
+    var edge = PAPER.gold
+    if (key === 'cardMe' || key === 'cardLead' || key === 'cardHover' || key === 'tabOn') { top = PAPER.cardSel; bot = PAPER.mint }
+    else if (key === 'btnMint' || key === 'btnMintHover') { top = PAPER.mintHover; bot = PAPER.mint; edge = PAPER.goldHi }
+    else if (key === 'btnDanger' || key === 'btnDangerHover') { top = PAPER.dangerHover; bot = PAPER.danger; edge = (0xFFB03A2E | 0) }
+    else if (key === 'btnHover' || key === 'tabHover') { top = PAPER.btnHover; bot = PAPER.btn }
+    else if (key === 'field') { top = PAPER.field; bot = PAPER.innerTop }
+    else if (key === 'toggleOn') { top = PAPER.toggleOn; bot = PAPER.gold; edge = PAPER.goldHi }
+    else if (key === 'toggleOff') { top = PAPER.toggleOff; bot = PAPER.btn }
+    else if (key === 'confirm' || key === 'panel') { top = PAPER.innerTop; bot = PAPER.innerBot; edge = PAPER.edge }
+    else if (key === 'faceFrame') { top = PAPER.btn; bot = PAPER.mint }
+    parchRect(g, x, y, w, h, top, bot, edge)
+    return true
   }
 
   // ══════════════════════════════════════════════════════════════
@@ -434,9 +319,17 @@
   }
 
   function iconAt(g, key, x, y, size) {
-    var sz = TEX_SIZE[key]
-    if (!sz) return false
-    return txBlit(g, key, x, y, size, size, 0, 0, sz[0], sz[1])
+    var cx = x + size / 2
+    var cy = y + size / 2
+    if (key === 'dotOn') { fillRect(g, cx - 2, cy - 2, 5, 5, (0xFF4E9A51 | 0)); return true }
+    if (key === 'dotOff') { fillRect(g, cx - 2, cy - 2, 5, 5, (0xFF9A8A6A | 0)); return true }
+    if (key === 'knobOn' || key === 'knobOff') {
+      fillRect(g, x, y, size, size, key === 'knobOn' ? PAPER.field : PAPER.card)
+      boxBorder(g, x, y, size, size, PAPER.edge)
+      return true
+    }
+    if (key === 'logo') { dot(g, cx, cy, 5, PAPER.goldHi); return true }
+    return false // 나머지는 부르는 쪽의 글자/점 폴백을 쓴다
   }
 
   // ══════════════════════════════════════════════════════════════
@@ -956,7 +849,7 @@
   function layout(sw, sh) {
     var k = Math.min((sw - 8) / W, (sh - 8) / H)
     if (!(k > 0.05)) k = 0.05
-    if (k > 1.35) k = 1.35 // 창 작게 (기존 2.6 상한에서 축소)
+    if (k > 0.9) k = 0.9 // 작게 띄운다 (전체화면처럼 차지 않게)
     LAY.k = k
     LAY.ox = Math.round((sw - W * k) / 2)
     LAY.oy = Math.round((sh - H * k) / 2)

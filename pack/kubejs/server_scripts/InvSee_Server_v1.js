@@ -493,16 +493,82 @@
     delete sessions[viewerUuid]
   }
 
-  // 대상 해결: 온라인 → 프로필 캐시(usercache) → UUID 직접
+  // ── 알려진 플레이어 (탭 완성·프로필 닉네임 조회용) ─────────────
+  // 프로필 시스템 저장값 재사용: server.persistentData
+  //   profile_known:      uuid|username|title|nick|... (접속 기록)
+  //   profile_nick_owner: 소문자닉네임|uuid
+  function readServerList(server, key) {
+    var out = []
+    try {
+      var nbt = server.persistentData
+      if (!nbt || !nbt.contains(key)) return out
+      var raw = nbt.getList(key, 8)
+      for (var i = 0; i < raw.size(); i++) out.push(String(raw.getString(i)))
+    } catch (e) {}
+    return out
+  }
+  function profileNickOf(p) {
+    try {
+      var s = String(p.persistentData.getString('profile_nick') || '')
+      if (s) return s
+    } catch (e) {}
+    return playerName(p)
+  }
+  // [{uuid, username, nick, online}] — 온라인이 먼저, 중복 uuid 제거
+  function knownPlayers(server) {
+    var out = []
+    var seen = {}
+    function add(uuid, username, nick, online) {
+      if (!uuid || seen[uuid]) return
+      seen[uuid] = true
+      out.push({ uuid: uuid, username: username || '', nick: nick || username || '', online: !!online })
+    }
+    var ps = onlinePlayers(server)
+    for (var i = 0; i < ps.length; i++) add(uuidOf(ps[i]), playerName(ps[i]), profileNickOf(ps[i]), true)
+    var known = readServerList(server, 'profile_known')
+    for (var k = 0; k < known.length; k++) {
+      var a = known[k].split('|')
+      if (a.length >= 2 && isUuidLike(a[0])) add(a[0], a[1], a[3] || a[1], false)
+    }
+    return out
+  }
+  function nickOwnerUuid(server, wantLower) {
+    var list = readServerList(server, 'profile_nick_owner')
+    for (var i = 0; i < list.length; i++) {
+      var j = list[i].lastIndexOf('|')
+      if (j > 0 && list[i].substring(0, j) === wantLower) return list[i].substring(j + 1)
+    }
+    return null
+  }
+
+  // 대상 해결: 온라인(아이디/프로필 닉네임) → 접속 기록(아이디/닉네임)
+  //            → 닉네임 소유자 기록 → 프로필 캐시(usercache) → UUID 직접
   function resolveTarget(server, wantRaw) {
     var want = IS.trimStr(wantRaw)
     if (!want) return null
+    var wantLower = want.toLowerCase()
     var ps = onlinePlayers(server)
     var i
     for (i = 0; i < ps.length; i++) {
-      if (playerName(ps[i]).toLowerCase() === want.toLowerCase() || uuidOf(ps[i]) === want) {
+      if (playerName(ps[i]).toLowerCase() === wantLower || uuidOf(ps[i]) === want ||
+          profileNickOf(ps[i]).toLowerCase() === wantLower) {
         return { uuid: uuidOf(ps[i]), name: playerName(ps[i]), online: true }
       }
+    }
+    var known = knownPlayers(server)
+    for (i = 0; i < known.length; i++) {
+      if (known[i].username.toLowerCase() === wantLower ||
+          known[i].nick.toLowerCase() === wantLower || known[i].uuid === want) {
+        return { uuid: known[i].uuid, name: known[i].username || known[i].nick, online: false }
+      }
+    }
+    var ownerUuid = nickOwnerUuid(server, wantLower)
+    if (ownerUuid && isUuidLike(ownerUuid)) {
+      var ownerName = want
+      for (i = 0; i < known.length; i++) if (known[i].uuid === ownerUuid) ownerName = known[i].username
+      var op2 = playerByUuid(server, ownerUuid)
+      if (op2) return { uuid: ownerUuid, name: playerName(op2), online: true }
+      return { uuid: ownerUuid, name: ownerName, online: false }
     }
     var j = java()
     try {
@@ -1016,10 +1082,32 @@
     var Commands = event.commands
     if (!Commands) return
     function strArg(name) {
+      // 프로필 닉네임에 공백이 있을 수 있어 greedy 로 받는다 (단일 인자라 문제 없음)
+      try { return Java.loadClass('com.mojang.brigadier.arguments.StringArgumentType').greedyString() } catch (e) {}
       try {
         if (event.arguments && event.arguments.STRING) return event.arguments.STRING.create(event)
-      } catch (e) {}
-      try { return Java.loadClass('com.mojang.brigadier.arguments.StringArgumentType').word() } catch (e2) { return null }
+      } catch (e2) {}
+      try { return Java.loadClass('com.mojang.brigadier.arguments.StringArgumentType').word() } catch (e3) { return null }
+    }
+    // 탭 완성: 온라인 + 오프라인(접속 기록) 아이디와 프로필 닉네임 전부
+    function suggestPlayers(ctx, builder) {
+      try {
+        var server = ctx.source.server
+        var remaining = ''
+        try { remaining = String(builder.getRemaining() || '').toLowerCase() } catch (e) {}
+        var seenName = {}
+        var list = knownPlayers(server)
+        for (var i = 0; i < list.length; i++) {
+          var names = [list[i].username, list[i].nick]
+          for (var n = 0; n < names.length; n++) {
+            var nm = names[n]
+            if (!nm || seenName[nm.toLowerCase()]) continue
+            seenName[nm.toLowerCase()] = true
+            if (!remaining || nm.toLowerCase().indexOf(remaining) === 0) builder.suggest(nm)
+          }
+        }
+      } catch (e2) {}
+      return builder.buildFuture()
     }
     function cmdOpen(ctx) {
       var p = null
@@ -1033,7 +1121,20 @@
         return 0
       }
       var want = ''
-      try { want = String(ctx.getArgument('플레이어')) } catch (e2) { want = '' }
+      // getArgument(name) 만으로는 빈 문자열이 온다 — String 클래스를 명시해야 한다
+      try { want = String(ctx.getArgument('player', Java.loadClass('java.lang.String')) || '') } catch (e2) { want = '' }
+      if (!want) {
+        try { want = String(ctx.getArgument('player') || '') } catch (e3) { want = '' }
+      }
+      if (!want) {
+        // 폴백: 입력 문자열에서 명령어 뒤를 직접 자른다
+        try {
+          var input = String(ctx.input || '')
+          var sp = input.indexOf(' ')
+          if (sp >= 0) want = input.substring(sp + 1)
+        } catch (e4) {}
+      }
+      want = IS.trimStr(want)
       try { openFor(ctx.source.server, p, want) } catch (err) {
         console.error('[인벤토리] 열기 실패: ' + err)
         tell(p, '[인벤토리] 여는 데 실패했습니다. 서버 로그를 확인해 주세요.')
@@ -1043,9 +1144,11 @@
     function rootOf(name) {
       var root = Commands.literal(name)
       try { root = root.requires(function (source) { return source.hasPermission(OP_LEVEL) }) } catch (e) {}
-      var arg = strArg('플레이어')
+      var arg = strArg('player')
       if (arg) {
-        try { root = root.then(Commands.argument('플레이어', arg).executes(cmdOpen)) } catch (e2) {}
+        var node = Commands.argument('player', arg)
+        try { node = node.suggests(suggestPlayers) } catch (e2) {}
+        try { root = root.then(node.executes(cmdOpen)) } catch (e3) {}
       }
       return root
     }

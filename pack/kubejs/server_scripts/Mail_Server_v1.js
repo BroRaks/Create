@@ -1681,7 +1681,7 @@
   }
 
   // 내 가방의 이 칸을 꺼낸다. 실제로 꺼냈는지 확인하고 레코드를 돌려준다.
-  function takeSlot(p, slot) {
+  function takeSlot(p, slot, wantCount) {
     var inv = invOf(p)
     if (!inv) return null
     var size = invSize(inv)
@@ -1691,6 +1691,19 @@
     if (!st) return null
     var rec = Mail.itemRec(st)
     if (!rec) return null
+    var want = Math.floor(Number(wantCount) || 0)
+    if (want > 0 && want < rec.count) {
+      // 일부만 꺼낸다 — 나머지는 칸에 남긴다
+      try { st.setCount(rec.count - want) } catch (eP) { return null }
+      try { if (typeof inv.setChanged === 'function') inv.setChanged() } catch (eP2) {}
+      var left = stackAt(inv, idx)
+      if (!left || Math.floor(Number(left.getCount())) !== rec.count - want) {
+        try { st.setCount(rec.count) } catch (eP3) {}
+        return null
+      }
+      rec.count = want
+      return rec
+    }
     // ★ inv.setItem(idx, null) 금지 — 바닐라 Inventory.setItem 이
     //   stack.isEmpty() 를 바로 호출해 null 에서 NPE 가 난다 (거래소와 동일, 2026-12-17).
     //   수량을 0 으로 줄여 빈 스택으로 만든다.
@@ -2291,17 +2304,21 @@
   // ══════════════════════════════════════════════════════════════
   // 9. 발송
   // ══════════════════════════════════════════════════════════════
+  // slots 원소: 숫자(칸) 또는 '칸:개수' — 개수 없으면 칸 전체
   function cleanSlots(slots) {
     var out = []
     var seen = {}
     var i
     if (!slots) return out
     for (i = 0; i < slots.length; i++) {
-      var n = Math.floor(Number(slots[i]))
+      var raw = String(slots[i])
+      var colon = raw.indexOf(':')
+      var n = Math.floor(Number(colon >= 0 ? raw.substring(0, colon) : raw))
+      var cnt = colon >= 0 ? Math.floor(Number(raw.substring(colon + 1))) : 0
       if (!(n >= 0)) continue
       if (seen[n]) continue
       seen[n] = 1
-      out.push(n)
+      out.push({ slot: n, count: cnt > 0 ? cnt : 0 })
       if (out.length >= CFG.MAX_ATTACH) break
     }
     return out
@@ -2467,10 +2484,11 @@
     var recs = []
     var i
     for (i = 0; i < picks.length; i++) {
-      var st = stackAt(invOf(p), picks[i])
+      var st = stackAt(invOf(p), picks[i].slot)
       if (!st) return { ok: false, why: '첨부 ' + (i + 1) + '번째 칸에 아이템이 없습니다. 다시 골라 주세요.' }
       var rec = Mail.itemRec(st)
       if (!rec || !validateRec(rec)) return { ok: false, why: '첨부할 수 없는 아이템입니다.' }
+      if (picks[i].count > 0) rec.count = Math.min(rec.count, picks[i].count)
       recs.push(normalizeRec(rec, i))
     }
     if (recs.length === 0 && amt <= 0 && !b) {
@@ -2499,7 +2517,7 @@
     var taken = []
     var failWhy = ''
     for (i = 0; i < picks.length; i++) {
-      var rec2 = takeSlot(p, picks[i])
+      var rec2 = takeSlot(p, picks[i].slot, picks[i].count)
       if (!rec2) { failWhy = '가방에서 아이템을 꺼내지 못했습니다. 잠시 뒤 다시 시도해 주세요.'; break }
       taken.push(normalizeRec(rec2, taken.length))
       hold.taken = taken.length
@@ -3030,10 +3048,11 @@
     var i
     var k
     for (i = 0; i < picks.length; i++) {
-      var st = stackAt(invOf(p), picks[i])
+      var st = stackAt(invOf(p), picks[i].slot)
       if (!st) return { ok: false, why: '선물 ' + (i + 1) + '번째 칸에 아이템이 없습니다. 다시 골라 주세요.' }
       var rec = Mail.itemRec(st)
       if (!rec || !validateRec(rec)) return { ok: false, why: '선물로 넣을 수 없는 아이템입니다.' }
+      if (picks[i].count > 0) rec.count = Math.min(rec.count, picks[i].count)
       recs.push(cloneRec(rec, i))
     }
 
@@ -3812,8 +3831,10 @@
     var parts = raw.split(',')
     var i
     for (i = 0; i < parts.length; i++) {
-      var n = Math.floor(Mail.numOf(parts[i], -1))
-      if (n >= 0) slots.push(n)
+      var colon = parts[i].indexOf(':')
+      var n = Math.floor(Mail.numOf(colon >= 0 ? parts[i].substring(0, colon) : parts[i], -1))
+      var cnt = colon >= 0 ? Math.floor(Mail.numOf(parts[i].substring(colon + 1), 0)) : 0
+      if (n >= 0) slots.push(cnt > 0 ? (n + ':' + cnt) : String(n))
     }
     return slots
   }

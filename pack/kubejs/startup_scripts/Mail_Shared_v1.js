@@ -1079,7 +1079,12 @@
     var h1 = 2166136261
     var h2 = 5381
     for (var i = 0; i < s.length; i++) {
-      var ch = s.charCodeAt(i)
+      // Rhino 에서는 charCodeAt 이 java.lang.Character 를 돌려줘 비트 연산에서
+      // 0 으로 취급된다 — 같은 길이 문자열이 전부 같은 해시가 됐다 (대상 ref 충돌).
+      // codePointAt 은 숫자를 돌려준다 (전용 서버 실측: '1'->49, '2'->50).
+      var ch = 0
+      try { ch = Number(s.codePointAt(i)) } catch (eCh) { ch = 0 }
+      if (!isFinite(ch) || ch === 0) ch = (i + 1) * 131 + s.length
       h1 = Math.imul(h1 ^ ch, 16777619)
       h2 = Math.imul(h2, 33) ^ ch
     }

@@ -683,6 +683,8 @@
       peopleScroll: 0,
       invScroll: 0,
       attach: [],
+      attachCounts: {},       // 칸 -> 첨부 개수 (없으면 칸 전체)
+      countPick: null,        // 개수 고르기 창 {slot, max, cur, wasChosen}
       toText: '',
       titleText: '',
       bodyText: '',
@@ -697,6 +699,7 @@
       adminSelInit: false,      // 한 번이라도 손댔는지 (처음 열면 전원 선택)
       adminScroll: 0,
       adminAttach: [],
+      adminAttachCounts: {},
       adminFromText: '서버',
       adminTitleText: '',
       adminBodyText: '',
@@ -957,6 +960,15 @@
     }
     if (!st.attach) st.attach = []
     return st.attach
+  }
+
+  function attachCounts(st) {
+    if (st.tab === TAB.ADMIN) {
+      if (!st.adminAttachCounts) st.adminAttachCounts = {}
+      return st.adminAttachCounts
+    }
+    if (!st.attachCounts) st.attachCounts = {}
+    return st.attachCounts
   }
 
   function pickCount(st) {
@@ -1359,23 +1371,54 @@
       if (!st2.inv) st2.inv = []
       var list = attachList(st2)
       if (!list) return
+      var counts = attachCounts(st2)
+      var it = null
       var i
-      for (i = 0; i < list.length; i++) {
-        if (list[i] === slot) {
-          list.splice(i, 1)
-          playSfxSet('detach')
-          return
+      for (i = 0; i < st2.inv.length; i++) if (st2.inv[i].slot === slot) { it = st2.inv[i]; break }
+      var max = it ? Math.max(1, Math.floor(Number(it.count) || 1)) : 1
+      var chosenAt = -1
+      for (i = 0; i < list.length; i++) if (list[i] === slot) chosenAt = i
+      if (max <= 1) {
+        if (chosenAt >= 0) { list.splice(chosenAt, 1); delete counts[slot]; playSfxSet('detach'); return }
+        if (list.length >= CFG.MAX_ATTACH) {
+          st2.msg = '첨부는 ' + CFG.MAX_ATTACH + '칸까지입니다.'
+          st2.msgAt = nowMs(); st2.msgErr = true; playSfxSet('error'); return
         }
+        list.push(slot); counts[slot] = 1; playSfxSet('attach'); return
       }
-      if (list.length >= CFG.MAX_ATTACH) {
+      // 개수 고르기 창 — 누른 아이템의 개수를 정한다
+      if (chosenAt < 0 && list.length >= CFG.MAX_ATTACH) {
         st2.msg = '첨부는 ' + CFG.MAX_ATTACH + '칸까지입니다.'
-        st2.msgAt = nowMs()
-        st2.msgErr = true
-        playSfxSet('error')
-        return
+        st2.msgAt = nowMs(); st2.msgErr = true; playSfxSet('error'); return
       }
-      list.push(slot)
-      playSfxSet('attach')
+      var cur = chosenAt >= 0 ? Math.floor(Number(counts[slot]) || max) : max
+      st2.countPick = { slot: slot, max: max, cur: Math.max(1, Math.min(max, cur)), wasChosen: chosenAt >= 0, name: it ? String(it.name || it.id || '') : '' }
+      playSfxSet('click')
+    }
+
+    function countPickAction(st2, kind, amount) {
+      var cp = st2.countPick
+      if (!cp) return
+      var list = attachList(st2)
+      var counts = attachCounts(st2)
+      if (kind === 'countadj') {
+        cp.cur = Math.max(1, Math.min(cp.max, cp.cur + Math.floor(Number(amount) || 0)))
+        playSfxSet('click'); return
+      }
+      if (kind === 'countall') { cp.cur = cp.max; playSfxSet('click'); return }
+      if (kind === 'countcancel') { st2.countPick = null; playSfxSet('click'); return }
+      if (kind === 'countremove') {
+        for (var i = 0; i < list.length; i++) if (list[i] === cp.slot) list.splice(i, 1)
+        delete counts[cp.slot]
+        st2.countPick = null; playSfxSet('detach'); return
+      }
+      if (kind === 'countok') {
+        var found = false
+        for (var j = 0; j < list.length; j++) if (list[j] === cp.slot) found = true
+        if (!found) list.push(cp.slot)
+        counts[cp.slot] = Math.max(1, Math.min(cp.max, cp.cur))
+        st2.countPick = null; playSfxSet('attach'); return
+      }
     }
 
     function doSend(st2) {
@@ -1414,7 +1457,10 @@
       }
       var slots = []
       var i
-      for (i = 0; i < st2.attach.length; i++) slots.push(st2.attach[i])
+      for (i = 0; i < st2.attach.length; i++) {
+        var ac = Math.floor(Number((st2.attachCounts || {})[st2.attach[i]]) || 0)
+        slots.push(ac > 0 ? (st2.attach[i] + ':' + ac) : st2.attach[i])
+      }
       st2.msg = '보내는 중…'
       st2.msgAt = nowMs()
       st2.msgErr = false
@@ -1471,7 +1517,11 @@
       var slots = []
       var i
       var list = attachList(st2)
-      for (i = 0; i < list.length; i++) slots.push(list[i])
+      var counts2 = attachCounts(st2)
+      for (i = 0; i < list.length; i++) {
+        var ac2 = Math.floor(Number(counts2[list[i]]) || 0)
+        slots.push(ac2 > 0 ? (list[i] + ':' + ac2) : list[i])
+      }
       // 전원을 골랐으면 '*' (서버 전체), 아니면 고른 사람 UUID 만
       var allPicked = (st2.adminList.length > 0 && picked >= st2.adminList.length)
       var who = allPicked ? Mail.PICK_ALL : Mail.joinPicks(st2.adminSel)
@@ -1693,6 +1743,8 @@
               playSfxSet('click')
               return true
             }
+            if (a.kind === 'countadj' || a.kind === 'countok' || a.kind === 'countcancel' || a.kind === 'countremove' || a.kind === 'countall') { countPickAction(st2, a.kind, a.amount); return true }
+            if (a.kind === 'countblock') { return true }
             if (a.kind === 'pickopen') { openPicker(st2, true); return true }
             if (a.kind === 'pickclose') { openPicker(st2, false); return true }
             if (a.kind === 'pickblock') { return true }
@@ -2521,7 +2573,8 @@
         box(g, r.x, r.y, r.w, r.h, chosen ? C.gold : C.slotEdge)
       }
       drawItemAt(g, it, r.x + r.w / 2, r.y + r.h / 2 - 1, 1)
-      if (it.count > 1) drawCount(g, font, it.count, r.x + r.w - 1, r.y + r.h - 9)
+      var showCount = chosen ? Math.floor(Number(attachCounts(st)[it.slot]) || it.count) : it.count
+      if (showCount > 1 || chosen) drawCount(g, font, showCount, r.x + r.w - 1, r.y + r.h - 9)
       if (chosen) box(g, r.x, r.y, r.w, r.h, C.gold)
       if (hov) st.hoverTip = tooltipFor(it)
       clicks.push({ x: r.x, y: r.y, w: r.w, h: r.h, kind: 'invslot', slot: it.slot })
@@ -2529,13 +2582,56 @@
     if (st.inv.length === 0) {
       drawCenter(g, font, '가방이 비어 있습니다', P.x + P.w / 2, P.gridY + Math.floor(P.gridH / 2) - 4, C.gray, false)
     }
-    var pickHint = adminPick ? '아이템을 누르면 선물에 담깁니다 (가방 차감 없음)' : '아이템을 누르면 첨부에 담깁니다'
+    var pickHint = adminPick ? '아이템을 누르면 개수를 정해 선물에 담깁니다 (가방 차감 없음)' : '아이템을 누르면 개수를 정해 첨부에 담깁니다'
     if (maxScroll > 0) {
       var pageNow = Math.floor(st.pickScroll / P.cols) + 1
       var pageAll = Math.floor(maxScroll / P.cols) + 1
       pickHint += ' · 휠로 넘기기 ' + pageNow + '/' + pageAll
     }
     drawStr(g, font, fitText(font, pickHint, P.w - 20), P.x + 10, P.y + P.h - 13, C.inkFaint, false)
+    drawCountPick(g, font, L, st, mx, my, clicks)
+  }
+
+  // 개수 고르기 창 — 아이템을 누른 뒤 개수를 정한다
+  function drawCountPick(g, font, L, st, mx, my, clicks) {
+    var cp = st.countPick
+    if (!cp) return
+    var P = L.picker
+    var w = 196
+    var h = 92
+    var x = P.x + Math.floor((P.w - w) / 2)
+    var y = P.y + Math.floor((P.h - h) / 2)
+    fillRect(g, 0, 0, L.sw, L.sh, (0x55000000 | 0))
+    clicks.push({ x: 0, y: 0, w: L.sw, h: L.sh, kind: 'countblock' })
+    shadowRect(g, x, y, w, h)
+    vgrad(g, x, y, w, h, (0xFFFFF4D2 | 0), (0xFFF0DCA8 | 0))
+    box(g, x, y, w, h, C.goldLo)
+    box(g, x + 3, y + 3, w - 6, h - 6, (0x66B08A46 | 0))
+    drawCenter(g, font, fitText(font, cp.name || '아이템', w - 20), x + w / 2, y + 8, C.goldHi, false)
+    drawCenter(g, font, cp.cur + ' / ' + cp.max + '개', x + w / 2, y + 24, C.ink, false)
+    var btns = [
+      { label: '-10', kind: 'countadj', amount: -10 }, { label: '-1', kind: 'countadj', amount: -1 },
+      { label: '+1', kind: 'countadj', amount: 1 }, { label: '+10', kind: 'countadj', amount: 10 },
+      { label: '전체', kind: 'countall', amount: 0 }
+    ]
+    var bw = 34
+    var bx = x + Math.floor((w - (bw * 5 + 16)) / 2)
+    for (var i = 0; i < btns.length; i++) {
+      var r = { x: bx + i * (bw + 4), y: y + 40, w: bw, h: 16 }
+      drawChip(g, font, r, btns[i].label, false, hit(mx, my, r.x, r.y, r.w, r.h))
+      clicks.push({ x: r.x, y: r.y, w: r.w, h: r.h, kind: btns[i].kind, amount: btns[i].amount })
+    }
+    var okR = { x: x + w - 62, y: y + h - 24, w: 52, h: 16 }
+    drawChip(g, font, okR, '확인', true, hit(mx, my, okR.x, okR.y, okR.w, okR.h))
+    clicks.push({ x: okR.x, y: okR.y, w: okR.w, h: okR.h, kind: 'countok' })
+    var caR = { x: okR.x - 56, y: y + h - 24, w: 52, h: 16 }
+    drawChip(g, font, caR, '취소', false, hit(mx, my, caR.x, caR.y, caR.w, caR.h))
+    clicks.push({ x: caR.x, y: caR.y, w: caR.w, h: caR.h, kind: 'countcancel' })
+    if (cp.wasChosen) {
+      var rmR = { x: x + 10, y: y + h - 24, w: 52, h: 16 }
+      drawChip(g, font, rmR, '빼기', false, hit(mx, my, rmR.x, rmR.y, rmR.w, rmR.h))
+      clicks.push({ x: rmR.x, y: rmR.y, w: rmR.w, h: rmR.h, kind: 'countremove' })
+    }
   }
 
   // ══════════════════════════════════════════════════════════════
@@ -2639,6 +2735,8 @@
         st.adminConfirm = ''
         // 전체 발송 성공 — 보낸 사람 표기는 남기고 나머지 입력을 비운다 (관리 탭 유지)
         st.adminAttach = []
+        st.adminAttachCounts = {}
+        st.countPick = null
         st.adminMoneyText = '0'
         st.adminTitleText = ''
         st.adminBodyText = ''
@@ -2655,6 +2753,8 @@
         st.toRefName = ''
         // 보낸 편지는 받은함에서 확인하도록
         st.attach = []
+        st.attachCounts = {}
+        st.countPick = null
         st.moneyText = '0'
         st.titleText = ''
         st.bodyText = ''

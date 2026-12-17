@@ -256,8 +256,8 @@
   var TH = {
     // 유리 바탕 (구 가죽 계열)
     woodDk: (0xFFC8A468 | 0),
-    wood: (0xFFE3C893 | 0),
-    woodHi: (0xFFF3E2B8 | 0),
+    wood: (0xFFD9B878 | 0),
+    woodHi: (0xFFE8D29E | 0),
     // 골드 포인트 (구 황동 계열)
     brass: (0xFFB8862E | 0),
     brassHi: (0xFFE3C078 | 0),
@@ -267,13 +267,13 @@
     copper: (0xFFC49A52 | 0),
     copperHi: (0xFFF0D9A0 | 0),
     // 카드 · 홈 (구 양피지 계열)
-    paper: (0xFFF6E7C3 | 0),
-    paperHi: (0xFFFFF4D2 | 0),
-    paper2: (0xFFF0DDB2 | 0),
-    paperDk: (0xFFE0C48C | 0),
-    paperEdge: (0xFFB08D57 | 0),
-    slot: (0xFFE8D29E | 0),
-    slotS: (0xFFC8A468 | 0),
+    paper: (0xFFE8D29E | 0),
+    paperHi: (0xFFF3DFAC | 0),
+    paper2: (0xFFDEC08A | 0),
+    paperDk: (0xFFC8A468 | 0),
+    paperEdge: (0xFF8A6A34 | 0),
+    slot: (0xFFB98F4E | 0),
+    slotS: (0xFF8A6A34 | 0),
     // 글자 — 양피지 위 딥 슬레이트
     ink: (0xFF3E2A16 | 0),
     inkSoft: (0xFF6B4E2A | 0),
