@@ -5,10 +5,15 @@ namespace PackPatcher;
 /// <summary>
 /// options.txt 일회성 갱신. 버전 플래그(LauncherSettings.OptionsResetVersion)로 딱 한 번만 돈다.
 ///
-/// v3 (이번 릴리즈): 모든 유저의 키(key_ 항목)를 팩 기본 options.txt 와 동일하게 맞춘다.
+/// v4: FTB 청크 지도 키(key_key.ftbchunks.map)만 T에서 E로 교체한다.
+/// 지도 안에서 T가 텔레포트 키라, 지도를 연 상태에서 T를 다시 누르면 그곳으로 이동해 버렸다.
+/// v3를 이미 받은 유저는 이 키 하나만 바꾸고 다른 키·설정은 건드리지 않는다.
+///
+/// v3: 모든 유저의 키(key_ 항목)를 팩 기본 options.txt 와 동일하게 맞춘다.
 /// 단, 인벤토리 키(key_key.inventory)와 웅크리기 키(key_key.sneak)만
 /// 각자 바꿔 둔 기존 값을 보존한다. 키가 아닌 설정(그래픽·사운드 등)은 개인 설정 그대로 둔다.
 /// 팩에 없는 key_ 항목은 팩과 동일하게 맞추기 위해 제거한다(인벤토리·웅크리기 키는 예외로 보존).
+/// v3를 아직 못 받은 유저는 이 전체 교체 경로를 그대로 타며, 팩 기본값이 이미 E라 지도 키도 함께 적용된다.
 ///
 /// 팩 기본값은 빌드 때 pack/options.txt 를 내장 리소스로 넣어 읽으므로,
 /// 릴리즈 전에 pack/options.txt 를 바꾸면 그 내용이 그대로 적용된다.
@@ -40,7 +45,8 @@ public static class OptionsReset
     /// 일회성 갱신을 수행한다. true 면 이번 실행에서 마친 것이라 호출한 쪽이 플래그를 저장하면 된다.
     /// false 면(마치지 못했으면) 플래그를 저장하지 않아 다음 실행에서 다시 시도한다.
     /// </summary>
-    /// <param name="fromVersion">지금 저장돼 있는 OptionsResetVersion. v3에서는 값과 무관하게 모두 같은 방식으로 맞춘다.</param>
+    /// <param name="fromVersion">지금 저장돼 있는 OptionsResetVersion.
+    /// 3 이상이면 FTB 지도 키 하나만 E로 바꾸고, 3 미만이면 v3 전체 교체 경로를 탄다.</param>
     public static bool TryResetOnce(string instanceDir, PackManifest manifest, LocalState? stateBefore, int fromVersion, Action<string> log)
     {
         if (!ManifestHasOptions(manifest))
@@ -60,6 +66,26 @@ public static class OptionsReset
             {
                 // 신규 유저: 패치가 팩의 기본 options.txt 를 넣어 준다.
                 log("[설정] 기본 게임 설정(options.txt)을 새로 설치합니다.");
+                return true;
+            }
+
+            // v3를 이미 받은 유저는 FTB 지도 키 하나만 E로 바꾼다. 내장 팩 기본값은 필요 없다.
+            if (fromVersion >= 3)
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(backupPath)!);
+                File.Copy(target, backupPath, true);
+                try { File.SetAttributes(target, FileAttributes.Normal); } catch { /* 읽기 전용이 아니면 그대로 */ }
+
+                var singleChanged = ReplaceSingleKey(target, "key_key.ftbchunks.map", "key.keyboard.e");
+                if (singleChanged == 0)
+                {
+                    log("[설정] FTB 청크 지도 키가 이미 E라 options.txt 를 그대로 둡니다.");
+                }
+                else
+                {
+                    log("[설정] FTB 청크 지도 키를 E로 바꿨습니다(지도 안에서 T가 텔레포트 키라 겹쳤습니다). " +
+                        $"다른 키와 개인 설정은 그대로 두고, 바꾸기 전 파일은 {PatcherConfig.BackupFolderName}\\{versionFolder}\\{FileName} 에 백업했습니다.");
+                }
                 return true;
             }
 
@@ -116,6 +142,51 @@ public static class OptionsReset
         if (!line.StartsWith("key_", StringComparison.Ordinal)) return null;
         var colon = line.IndexOf(':');
         return colon > 0 ? line[..colon] : null;
+    }
+
+    /// <summary>
+    /// 지정한 키 하나만 새 값으로 교체한다. 다른 줄은 순서·줄바꿈 방식(CRLF/LF)·
+    /// 마지막 줄바꿈 유무까지 그대로 두고, 키가 없으면 파일 끝에 추가한다.
+    /// 같은 키가 중복돼 있으면 전부 새 값으로 통일한다.
+    /// 이미 새 값뿐이면 파일을 다시 쓰지 않는다. 바뀐 줄 수를 돌려준다.
+    /// </summary>
+    private static int ReplaceSingleKey(string target, string keyName, string newValue)
+    {
+        var newLine = keyName + ":" + newValue;
+        var original = File.ReadAllText(target);
+        var newline = original.Contains("\r\n") ? "\r\n" : "\n";
+        var hadTrailingNewline = original.EndsWith("\n", StringComparison.Ordinal);
+
+        var lines = new List<string>();
+        foreach (var raw in original.Split('\n'))
+            lines.Add(raw.EndsWith("\r", StringComparison.Ordinal) ? raw[..^1] : raw);
+        if (hadTrailingNewline && lines.Count > 0 && lines[^1].Length == 0)
+            lines.RemoveAt(lines.Count - 1);
+
+        var changed = 0;
+        var found = false;
+        for (var i = 0; i < lines.Count; i++)
+        {
+            if (!string.Equals(KeyNameOf(lines[i]), keyName, StringComparison.Ordinal)) continue;
+            found = true;
+            if (string.Equals(lines[i], newLine, StringComparison.Ordinal)) continue;
+            lines[i] = newLine;
+            changed++;
+        }
+        if (!found)
+        {
+            lines.Add(newLine);
+            changed++;
+        }
+
+        if (changed == 0) return 0;
+
+        var merged = string.Join(newline, lines) + (hadTrailingNewline ? newline : "");
+        // 임시 파일에 먼저 쓰고 교체해, 도중에 꺼져도 options.txt 가 반쪽이 되지 않게 한다.
+        var temp = target + ".tmp";
+        File.WriteAllText(temp, merged);
+        File.Move(temp, target, true);
+        return changed;
     }
 
     /// <summary>

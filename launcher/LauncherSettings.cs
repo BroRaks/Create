@@ -29,9 +29,12 @@ public sealed class LauncherSettings
     /// 1 = 1.4.29 최초 일회성 설치, 2 = B키 가방 충돌 해소로 전원 1회 덮어쓰기,
     /// 3 = 인벤토리·앉기 키만 보존하고 나머지 키를 팩 기본 options.txt 와 동일하게 교체
     /// (팩에 없는 키는 제거, 그래픽·사운드 등 비키 설정은 보존). 이전 버전을 못 받은 유저도
-    /// 같은 방식으로 맞춘다. 어느 쪽이든 기존 파일은 백업하고,
+    /// 같은 방식으로 맞춘다. 4 = FTB 청크 지도 키만 T에서 E로 교체
+    /// (지도 안에서 T가 텔레포트 키라 겹침. v3를 받은 유저는 이 키 하나만 바꾸고,
+    /// v3 미만 유저는 위 전체 교체 경로로 E까지 한 번에 적용된다).
+    /// 어느 쪽이든 기존 파일은 백업하고,
     /// 그다음부터는 다시 보존 목록에 걸려 유저 설정이 유지된다.</summary>
-    public const int CurrentOptionsResetVersion = 3;
+    public const int CurrentOptionsResetVersion = 4;
 
     /// <summary>options.txt 일회성 갱신을 어디까지 마쳤는가.</summary>
     public int OptionsResetVersion { get; set; }
