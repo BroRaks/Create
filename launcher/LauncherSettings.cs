@@ -25,16 +25,18 @@ public sealed class LauncherSettings
     /// <summary>저장된 설정의 형식 버전. 예전 파일에는 없으므로 0으로 읽힌다.</summary>
     public int SettingsSchemaVersion { get; set; }
 
-    /// <summary>기본 게임 설정(options.txt)을 새로 설치한 버전. 예전 파일에는 없으므로 0으로 읽힌다.
-    /// 1 = 1.4.29 최초 일회성 설치, 2 = B키 가방 충돌 해소로 전원 1회 덮어쓰기.
-    /// 이 값을 올리면 전원이 딱 한 번 기본 options.txt 를 새로 받고(기존 파일은 백업),
+    /// <summary>options.txt 일회성 갱신을 마친 버전. 예전 파일에는 없으므로 0으로 읽힌다.
+    /// 1 = 1.4.29 최초 일회성 설치, 2 = B키 가방 충돌 해소로 전원 1회 덮어쓰기,
+    /// 3 = 지정 키 몇 개(구르기 왼쪽 Alt·FTB 청크 지도 T·Simply Tooltips H/G 해제)만 교체하고
+    /// 나머지 개인 설정은 보존(OptionsReset.ForcedEntriesV3). v2를 아직 못 받은 유저는
+    /// v3에서도 예전 전체 교체 경로를 탄다. 어느 쪽이든 기존 파일은 백업하고,
     /// 그다음부터는 다시 보존 목록에 걸려 유저 설정이 유지된다.</summary>
     public const int CurrentOptionsResetVersion = 3;
 
-    /// <summary>options.txt 1회 초기화를 이미 마쳤는가.</summary>
+    /// <summary>options.txt 일회성 갱신을 어디까지 마쳤는가.</summary>
     public int OptionsResetVersion { get; set; }
 
-    /// <summary>이번 실행에서 options.txt 를 한 번 새로 설치해야 하는가.</summary>
+    /// <summary>이번 실행에서 options.txt 일회성 갱신을 해야 하는가.</summary>
     public bool NeedsOptionsReset => OptionsResetVersion < CurrentOptionsResetVersion;
 
     /// <summary>게임 시작 시 서버에 자동 접속. (1.4.28부터 기본 꺼짐)</summary>

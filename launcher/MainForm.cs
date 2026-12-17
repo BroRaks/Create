@@ -1100,8 +1100,8 @@ public sealed class MainForm : Form
     private bool NeedsPatch()
     {
         if (_manifest == null) return false;
-        // 1.4.29: 기본 options.txt 를 아직 새로 설치하지 않았으면(팩 버전이 이미 같아도)
-        // 한 번은 패치 흐름을 돌려 지우고 다시 받게 한다.
+        // options.txt 일회성 갱신을 아직 안 했으면(팩 버전이 이미 같아도)
+        // 한 번은 패치 흐름을 돌려 갱신하게 한다.
         if (_settings.NeedsOptionsReset) return true;
         var state = LocalState.TryLoad(GameFiles.GameDir);
         return string.IsNullOrWhiteSpace(state?.Version) ||
@@ -1116,10 +1116,11 @@ public sealed class MainForm : Form
         var gameDir = AppPaths.EnsureGameFolder();
         var stateBefore = LocalState.TryLoad(gameDir);
 
-        // 1.4.29: 기본 options.txt 를 딱 한 번 새로 설치한다. (패치 비교 전에 지워 두면
-        // PatchPlanner 가 "없음→새 파일"로 보고 팩의 기본값을 받아 온다.)
+        // options.txt 일회성 갱신(딱 한 번). v2 미만이면 패치 비교 전에 지워 두어
+        // PatchPlanner 가 "없음→새 파일"로 팩 기본값을 받아 오고,
+        // v2→v3이면 지정 키만 교체해 개인 설정을 보존한다.
         if (_settings.NeedsOptionsReset &&
-            OptionsReset.TryResetOnce(gameDir, manifest, stateBefore, AppendLog))
+            OptionsReset.TryResetOnce(gameDir, manifest, stateBefore, _settings.OptionsResetVersion, AppendLog))
         {
             _settings.OptionsResetVersion = LauncherSettings.CurrentOptionsResetVersion;
             _settings.Save();
