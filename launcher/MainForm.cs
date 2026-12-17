@@ -1116,9 +1116,8 @@ public sealed class MainForm : Form
         var gameDir = AppPaths.EnsureGameFolder();
         var stateBefore = LocalState.TryLoad(gameDir);
 
-        // options.txt 일회성 갱신(딱 한 번). v2 미만이면 패치 비교 전에 지워 두어
-        // PatchPlanner 가 "없음→새 파일"로 팩 기본값을 받아 오고,
-        // v2→v3이면 지정 키만 교체해 개인 설정을 보존한다.
+        // options.txt 일회성 갱신(딱 한 번). v3에서는 인벤토리·앉기 키만 보존하고
+        // 나머지 키를 팩 기본 options.txt 와 동일하게 맞춘다.
         if (_settings.NeedsOptionsReset &&
             OptionsReset.TryResetOnce(gameDir, manifest, stateBefore, _settings.OptionsResetVersion, AppendLog))
         {

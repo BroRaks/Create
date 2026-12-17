@@ -31,6 +31,8 @@
     <!-- 런처 배경 일러스트와 아이콘을 exe 안에 넣는다 (단일 파일 배포) -->
     <EmbeddedResource Include="Resources\launcher_bg.jpg" />
     <EmbeddedResource Include="Resources\app.ico" />
+    <!-- 옵션 일회성 갱신용 팩 기본 options.txt (빌드 시점의 pack 파일이 그대로 들어간다) -->
+    <EmbeddedResource Include="..\pack\options.txt" LogicalName="pack-options.txt" />
   </ItemGroup>
 
   <ItemGroup>

@@ -27,9 +27,9 @@ public sealed class LauncherSettings
 
     /// <summary>options.txt 일회성 갱신을 마친 버전. 예전 파일에는 없으므로 0으로 읽힌다.
     /// 1 = 1.4.29 최초 일회성 설치, 2 = B키 가방 충돌 해소로 전원 1회 덮어쓰기,
-    /// 3 = 지정 키 몇 개(구르기 왼쪽 Alt·FTB 청크 지도 T·Simply Tooltips H/G 해제)만 교체하고
-    /// 나머지 개인 설정은 보존(OptionsReset.ForcedEntriesV3). v2를 아직 못 받은 유저는
-    /// v3에서도 예전 전체 교체 경로를 탄다. 어느 쪽이든 기존 파일은 백업하고,
+    /// 3 = 인벤토리·앉기 키만 보존하고 나머지 키를 팩 기본 options.txt 와 동일하게 교체
+    /// (팩에 없는 키는 제거, 그래픽·사운드 등 비키 설정은 보존). 이전 버전을 못 받은 유저도
+    /// 같은 방식으로 맞춘다. 어느 쪽이든 기존 파일은 백업하고,
     /// 그다음부터는 다시 보존 목록에 걸려 유저 설정이 유지된다.</summary>
     public const int CurrentOptionsResetVersion = 3;
 
