@@ -1,0 +1,95 @@
+# 👥 파티 — /파티 (Party v1 · 모던 글래스)
+
+NeoForge 1.21.1 / KubeJS 2101.7.2 / FTB Teams 2101.1.12 기준.
+FTB Teams 의 기본 화면 대신 **모던 글래스** 파티 창을 쓰고, 뒤에서는 **FTB Teams API 를 그대로**
+호출해 FTB Chunks 땅 보호·동맹이 그대로 동작합니다. (시안 `party_시안_2_모던글래스` — 2026-12-17 형락님 선택)
+
+```
+/파티                 화면 열기
+/파티 초대 <닉네임>    초대 (파티장·부파티장)
+/파티 수락 <팀>       받은 초대 수락 (채팅 [수락] 단추와 같은 명령)
+/파티 거절 <팀>       초대 거절
+/파티 위임 <닉네임>    파티장 넘기기
+/파티 추방 <닉네임>    내보내기
+/파티 탈퇴 / /파티 해산
+/파티 정보            채팅 요약
+```
+
+## 파일 세트 (v1)
+
+| 파일 | 역할 |
+|---|---|
+| `kubejs/startup_scripts/Party_Shared_v1.js` | 패킷 이름 · 탭 · 색 팔레트 · 글자 정리 · 상태 문자열(멤버·초대·온라인·동맹) · 검증 |
+| `kubejs/server_scripts/Party_Server_v1.js` | FTB Teams 연동, 1초마다 화면 상태 push, 초대 알림(클릭 단추), `/파티` 명령 |
+| `kubejs/client_scripts/Party_Client_v1.js` | 파티 화면 (헤더 · 파티원 카드 · 3탭 · 확인 창 · 입력칸) |
+| `kubejs/client_scripts/Life_Client_v17.js` | 왼쪽 독의 `파티` 탭 → `global.PartyClient.requestOpen()` (없으면 예전 FTB 창으로 폴백) |
+| `kubejs/assets/kubejs/textures/gui/party_glass/*.png` | 42장 — 창 · 카드 4종 · 탭 3종 · 단추 6종 · 알약 · 토글 · 얼굴 틀 · 아이콘 14종 · 확인 창 |
+
+`Party_Shared_v1.js` 는 startup 파일이라 바꾸면 **게임 재시작**이 필요합니다.
+서버에는 `_Server`, 접속자 전원에게는 `_Shared`·`_Client`·텍스처가 있어야 합니다.
+
+## 화면
+
+* 디자인 캔버스 **480×270**. 실제 화면에서는 `k = min((w-8)/480, (h-8)/270)` (최대 2.6)로 통째로
+  확대/축소하고 가운데 정렬합니다 — GUI 배율이 달라도 겹치거나 잘리지 않습니다.
+  텍스처는 이 캔버스 기준 1:1 픽셀 크기로 만들어 `blit` 합니다 (`TEX_SIZE` = PNG 해상도).
+* **헤더** — `PARTY` · 파티 관리 · 민트 밑줄 · 파티 이름 뱃지(팀 색 점) · 인원 `3 / 4` · 닫기 `X`.
+* **좌측 파티원 카드** — 스킨 얼굴(`PlayerFaceRenderer`, 서버가 보낸 textures 값/서명으로 오프라인도 표시),
+  닉네임 · `파티장`/`부파티장`/`멤버` 배지 · 생활 레벨 칩 · 실시간 HP 게이지 · `X, Z · 거리` ·
+  접속 상태 점. 파티장이면 카드 오른쪽에 **[위임] [추방]** 단추(확인 창). 4명이 넘으면 휠 스크롤.
+* **우측 3탭**
+  * `멤버` — 선택한 파티원 상세(상태·생활 Lv·위치/거리·체력·파티 설명) + 위임/추방, 동맹 요약
+  * `초대하기` — 접속자 검색 · `[초대]` 단추 · 이미 초대한 사람은 `초대함`, 다른 파티에 있으면 `파티 있음`.
+    위의 `초대 / 동맹` 칩으로 **동맹 맺기** 목록으로 바뀝니다(파티에 속한 사람만).
+  * `파티 설정` — 이름 · 설명 · 파티 색 8종 · `[적용]` (FTB Teams DISPLAY_NAME·DESCRIPTION·COLOR)
+  * 오른쪽 아래 공통 — **청크 공유** 토글 · `[파티 탈퇴]`(파티장이면 `[파티 해산]`) · `[초대하기]`
+* **미가입 화면** — 새 파티 만들기(이름 3~32자 · 색 · `[파티 만들기]`) + 받은 초대(수락/거절) + 새로고침.
+* **초대 알림** — 초대받으면 채팅에 `[파티] ○○님의 파티 「…」에 초대받았습니다. [수락] [거절] [파티 열기]`.
+  `[수락]` 은 `/파티 수락 <팀 앞 8자>` 를 실행합니다. 같은 초대는 한 번만 알립니다.
+
+## FTB Teams 연동 (javap 로 확인한 메서드만)
+
+| 화면 동작 | 실제 호출 |
+|---|---|
+| 내 팀 찾기 | `FTBTeamsAPI.api().getManager()` → `getTeamForPlayer(player)` → `isPartyTeam()` |
+| 파티 만들기 | `TeamManager.createPartyTeam(ServerPlayer, name, description, Color4I)` |
+| 초대 | `PartyTeam.invite(ServerPlayer, Collection<GameProfile>)` |
+| 수락 | `PartyTeam.join(ServerPlayer)` |
+| 거절 | `AbstractTeam.declineInvitation(CommandSourceStack)` |
+| 추방 | `PartyTeam.kick(CommandSourceStack, Collection<GameProfile>)` |
+| 위임 | `PartyTeam.transferOwnership(CommandSourceStack, GameProfile)` |
+| 탈퇴 / 해산 | `PartyTeam.leave(UUID)` / `forceDisband(CommandSourceStack)` |
+| 설정 | `Team.setProperty(TeamProperties.DISPLAY_NAME·DESCRIPTION·COLOR)` + `syncOnePropertyToAll(MinecraftServer, prop, val)` |
+| 동맹 | `PartyTeam.addAlly/removeAlly(CommandSourceStack, Collection<GameProfile>)` |
+| 등급 | `Team.getRankForPlayer(UUID)` → `TeamRank.getSerializedName()` (`owner`/`officer`/`member`/`invited`/`ally`) |
+| 인원 상한 | `ServerConfig.MAX_TEAM_SIZE.get()` (0 = 무제한) |
+
+### 청크 공유 토글의 뜻
+
+FTB Chunks 는 **팀 기준**으로 땅을 보호합니다. 파티를 만들면 파티원끼리는 claim 한 땅을
+이미 함께 쓰므로, 토글은 그 위에 **동맹 파티까지 열어 줄지**를 정합니다 —
+`FTBChunksProperties.BLOCK_EDIT_AND_INTERACT_MODE` 를 `PrivacyMode.ALLIES`(ON) ↔ `PRIVATE`(OFF) 로
+바꿉니다 (FTB Chunks 팀 설정의 Block Edit/Interact Mode 와 같은 값).
+
+## 동작 규칙
+
+* 화면은 서버가 보내는 `party:state` 패킷 하나로 그립니다. 화면을 연 사람에게만 **1초마다** 다시 보내
+  HP·좌표가 실시간으로 움직입니다 (닫으면 `party:close`).
+* 모든 동작은 `party:act` 패킷 → 서버가 FTB API 호출 → 결과 문구를 `party:state.msg` 로 돌려줍니다.
+  실패 문구는 FTB 예외 메시지를 사람이 읽을 수 있게 바꿔 보여 줍니다(파티가 가득 참·이미 파티 등).
+* 초대는 **접속 중인 플레이어**만 가능합니다(FTB 제약). 오프라인 파티원은 캐시된 이름·스킨으로 표시.
+* 파티장은 위임 없이 나갈 수 없고(FTB 규칙), 해산은 파티장만.
+* 다른 스크립트(생활·상점·랭킹)는 건드리지 않습니다. 생활 수첩의 파티 탭 연결만 바꿨습니다.
+
+## 미리보기 · QA
+
+```
+python3 party_qa/preview_party.py            # downloads/Party_v1_미리보기.png
+python3 party_qa/preview_party.py invite     # 초대 탭
+python3 party_qa/preview_party.py settings   # 설정 탭
+python3 party_qa/preview_party.py noparty    # 미가입/초대 화면
+python3 party_qa/run_qa.py                   # 정적 + 서버(77) + 클라(54) + audit 9/9
+```
+
+미리보기는 게임과 같은 그리기 순서(fill → blit → 얼굴 → 글자)로 `Party_Client_v1.js` 가 실제로 남긴
+draw op 을 PIL 로 재현한 것입니다. 텍스처는 `party_art/build_tex.py` 로 다시 만들 수 있습니다.

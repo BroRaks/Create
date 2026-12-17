@@ -80,7 +80,7 @@
 //   인벤토리 왼쪽 세로 탭 8개(1열) — 캐릭터 · 생활 · 상점 · 지도 · 파티 · 출석 · 랭킹 · 거래소
 //   캐릭터: 인벤토리 화면 그대로 / 생활: life:request_open / 상점: shop:refresh
 //   출석: /출석 / 랭킹: /랭킹 / 거래소: /경매
-//   지도: Xaero 월드맵 → FTB Chunks → 키바인딩 / 파티: FTB Teams GUI
+//   지도: Xaero 월드맵 → FTB Chunks → 키바인딩 / 파티: 커스텀 파티 화면(/파티)
 //   위치 공유 HUD — /위치 켜기 로 켜면 파티가 아니어도 공유 중인 사람의 거리·방향이 보인다
 (() => {
   var S = global.LifeShared
@@ -1463,7 +1463,15 @@
     return false
   }
 
+  // 파티 탭 — 커스텀 파티 화면(Party_Client_v1)이 있으면 그것부터 연다.
+  //   없을 때만 예전처럼 FTB Teams 기본 창(OpenGUIMessage)으로 물러난다.
   function openPartyTab() {
+    try {
+      var pc = global.PartyClient
+      if (pc && typeof pc.requestOpen === 'function') {
+        if (pc.requestOpen()) return true
+      }
+    } catch (eP) {}
     try {
       var OpenGUIMessage = Java.loadClass('dev.ftb.mods.ftbteams.net.OpenGUIMessage')
       OpenGUIMessage.sendToServer()
@@ -1471,7 +1479,7 @@
     } catch (e) {}
     try { mc.setScreen(null) } catch (e2) {}
     if (pressKeyByName(['ftbteams'])) return true
-    chat('[파티] FTB Teams 창을 열지 못했습니다. FTB Teams 모드가 설치돼 있는지 확인해 주세요.')
+    chat('[파티] 파티 화면을 열지 못했습니다. /파티 를 입력해 보세요.')
     return false
   }
 
