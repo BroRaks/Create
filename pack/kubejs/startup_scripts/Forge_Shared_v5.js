@@ -597,11 +597,6 @@
     return hasToken(t, 'sword') || tokenEnds(t, 'sword', { password: 1 })
   }
 
-  function itemNamespace(itemId) {
-    var s = String(itemId === undefined || itemId === null ? '' : itemId).toLowerCase()
-    var i = s.indexOf(':')
-    return i >= 0 ? s.substring(0, i) : ''
-  }
 
   // 무기 이름 토큰 (2026-12-16) — 이름 자체가 무기인 말들. 다른 모드의 같은 이름 무기도 같이 잡는다
   //   (부분 문자열이 아니라 '_' 토큰 일치). 칼집(sheath/scabbard)은 무기가 아니므로 제외한다.
@@ -619,50 +614,6 @@
     return false
   }
 
-  // Simply Swords 무기 (2026-12-16) — simplyswords-neoforge-1.70.2-1.21.1.jar 의 아이템 태그
-  //   (simplyswords:swords · light/medium/heavy_weapons · spears · uniques · runic_weapons)를
-  //   그대로 옮긴 목록이다. 유니크 무기는 이름에 sword·claymore 같은 말이 없어
-  //   (arcanethyst · emberlash · wraithfang …) 토큰 판정으로는 절대 잡히지 않는다 — 그래서 명시 목록.
-  //   Gobber·MythicMetals 호환 무기는 그 모드가 없으면 등록되지 않으므로 빼 두었다.
-  //   무기 태그가 늘면 이 목록도 같이 늘려야 한다(mods_qa/run.py 가 jar 와 대조한다).
-  var SS_WEAPONS = {
-    'arcanethyst': 1, 'awakened_lichblade': 1, 'bloodwake': 1, 'bramblethorn': 1,
-    'brimstone_claymore': 1, 'caelestis': 1, 'chompolotl': 1, 'dawnquiver': 1, 'decaying_relic': 1,
-    'diamond_chakram': 1, 'diamond_claymore': 1, 'diamond_cutlass': 1, 'diamond_glaive': 1,
-    'diamond_greataxe': 1, 'diamond_greathammer': 1, 'diamond_halberd': 1, 'diamond_katana': 1,
-    'diamond_longsword': 1, 'diamond_rapier': 1, 'diamond_sai': 1, 'diamond_scythe': 1,
-    'diamond_spear': 1, 'diamond_twinblade': 1, 'diamond_warglaive': 1, 'dormant_relic': 1,
-    'dreadtide': 1, 'dreadwhisper': 1, 'emberblade': 1, 'emberlash': 1, 'enigma': 1, 'flamewind': 1,
-    'frostfall': 1, 'gloampiercer': 1, 'gold_chakram': 1, 'gold_claymore': 1, 'gold_cutlass': 1,
-    'gold_glaive': 1, 'gold_greataxe': 1, 'gold_greathammer': 1, 'gold_halberd': 1,
-    'gold_katana': 1, 'gold_longsword': 1, 'gold_rapier': 1, 'gold_sai': 1, 'gold_scythe': 1,
-    'gold_spear': 1, 'gold_twinblade': 1, 'gold_warglaive': 1, 'harbinger': 1, 'hearthflame': 1,
-    'hiveheart': 1, 'icewhisper': 1, 'ionbound_stormscale': 1, 'iron_chakram': 1,
-    'iron_claymore': 1, 'iron_cutlass': 1, 'iron_glaive': 1, 'iron_greataxe': 1,
-    'iron_greathammer': 1, 'iron_halberd': 1, 'iron_katana': 1, 'iron_longsword': 1,
-    'iron_rapier': 1, 'iron_sai': 1, 'iron_scythe': 1, 'iron_spear': 1, 'iron_twinblade': 1,
-    'iron_warglaive': 1, 'livyatan': 1, 'magiblade': 1, 'magiscythe': 1, 'magispear': 1,
-    'mjolnir': 1, 'molten_edge': 1, 'netherite_chakram': 1, 'netherite_claymore': 1,
-    'netherite_cutlass': 1, 'netherite_glaive': 1, 'netherite_greataxe': 1,
-    'netherite_greathammer': 1, 'netherite_halberd': 1, 'netherite_katana': 1,
-    'netherite_longsword': 1, 'netherite_rapier': 1, 'netherite_sai': 1, 'netherite_scythe': 1,
-    'netherite_spear': 1, 'netherite_twinblade': 1, 'netherite_warglaive': 1, 'ribboncleaver': 1,
-    'riftmane': 1, 'righteous_relic': 1, 'runic_chakram': 1, 'runic_claymore': 1,
-    'runic_cutlass': 1, 'runic_glaive': 1, 'runic_greataxe': 1, 'runic_greathammer': 1,
-    'runic_halberd': 1, 'runic_katana': 1, 'runic_longsword': 1, 'runic_rapier': 1, 'runic_sai': 1,
-    'runic_scythe': 1, 'runic_spear': 1, 'runic_twinblade': 1, 'runic_warglaive': 1,
-    'shadowsting': 1, 'slumbering_lichblade': 1, 'soulkeeper': 1, 'soulpyre': 1, 'soulrender': 1,
-    'soulstalker': 1, 'soulstealer': 1, 'stars_edge': 1, 'stormbringer': 1, 'storms_edge': 1,
-    'stormscale': 1, 'sunfire': 1, 'sword_on_a_stick': 1, 'tainted_relic': 1, 'tempest': 1,
-    'the_devourer': 1, 'thunderbrand': 1, 'toxic_longsword': 1, 'twisted_blade': 1,
-    'waking_lichblade': 1, 'watcher_claymore': 1, 'watching_warglaive': 1, 'waxweaver': 1,
-    'whisperwind': 1, 'wickpiercer': 1, 'wraithfang': 1, 'wraithmaw': 1
-  }
-
-  function isSimplySwordsWeapon(itemId) {
-    if (itemNamespace(itemId) !== 'simplyswords') return false
-    return SS_WEAPONS[itemPath(itemId)] === 1
-  }
 
   function isAxeTokens(t) {
     // pickaxe 는 곡괭이다 — 도끼로 세지 않는다 (kind 판정에서 먼저 거른다)
@@ -675,8 +626,7 @@
     if (!p || p.indexOf('_spawn_egg') >= 0 || p === 'spawn_egg') return ''
     var t = pathTokens(itemId)
     // 무기 — 활·석궁 포함 (보너스 적용 방식은 bonusOfItem 의 ranged/applies 참조)
-    //   Simply Swords 무기는 이름과 상관없이 먼저 무기로 잡는다(유니크 무기 이름 대응)
-    if (isSimplySwordsWeapon(itemId) || isSwordTokens(t) || isMeleeWeaponTokens(t) || isBowTokens(t) ||
+    if (isSwordTokens(t) || isMeleeWeaponTokens(t) || isBowTokens(t) ||
         hasToken(t, 'trident') || hasToken(t, 'mace')) return 'weapon'
     // 방어구 — 방패·겉날개 포함. 방패 보너스는 오프핸드/메인핸드 장착 시 적용(서버 담당)
     if (hasToken(t, 'helmet') || tokenEnds(t, 'helmet') ||
@@ -709,8 +659,8 @@
     if (isAxeTokens(t)) return 'axe'
     if (hasToken(t, 'shovel') || tokenEnds(t, 'shovel')) return 'shovel'
     if (hasToken(t, 'hoe')) return 'hoe'
-    // Simply Swords 무기·이름이 무기인 것들은 모두 검 인첸트 풀(sword)을 쓴다
-    if (isSimplySwordsWeapon(itemId) || isSwordTokens(t) || isMeleeWeaponTokens(t)) return 'sword'
+    // 이름이 무기인 것들은 모두 검 인첸트 풀(sword)을 쓴다
+    if (isSwordTokens(t) || isMeleeWeaponTokens(t)) return 'sword'
     if (hasToken(t, 'trident')) return 'trident'
     if (hasToken(t, 'mace')) return 'mace'
     if (hasToken(t, 'elytra')) return 'elytra'
