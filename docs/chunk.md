@@ -10,7 +10,7 @@
 | `kubejs/startup_scripts/Chunk_Shared_v1.js` | 채널·색·LAYOUT·텍스처 목록·권한 표 (startup → **재시작 필요**) |
 | `kubejs/server_scripts/Chunk_Server_v1.js` | `/청크` 명령, 지도 데이터 생성(지형색·영토), 점령·해제·포스로드·권한·전체해제 |
 | `kubejs/client_scripts/Chunk_Client_v1.js` | 화면 렌더·클릭·툴팁·확인 창, FTB `ChunkScreen` 대체 |
-| `kubejs/assets/kubejs/textures/gui/chunk_v1/` | 텍스처 31장 + `layout.json` (모두 GUI 단위 2배 크기) |
+| `kubejs/assets/kubejs/textures/gui/chunk_v1/` | 텍스처 39장 + `layout.json` (모두 GUI 단위 2배 크기) |
 
 생성기: `work/chunk_art/make_tex.py` (4배 슈퍼샘플링 → 2배 PNG). 좌표를 고치면 생성기와
 `Chunk_Shared_v1.js` 의 `LAYOUT` 을 **함께** 고치고 다시 만든다 — `chunk_qa` 가 둘을 대조한다.

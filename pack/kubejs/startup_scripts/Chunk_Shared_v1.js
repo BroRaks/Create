@@ -104,7 +104,15 @@ global.ChunkCore = (function () {
     icLocate: TEX_BASE + 'ic_locate.png',
     icGear: TEX_BASE + 'ic_gear.png',
     icHelp: TEX_BASE + 'ic_help.png',
-    icClose: TEX_BASE + 'ic_close.png'
+    icClose: TEX_BASE + 'ic_close.png',
+    arrow_0: TEX_BASE + 'arrow_0.png',
+    arrow_1: TEX_BASE + 'arrow_1.png',
+    arrow_2: TEX_BASE + 'arrow_2.png',
+    arrow_3: TEX_BASE + 'arrow_3.png',
+    arrow_4: TEX_BASE + 'arrow_4.png',
+    arrow_5: TEX_BASE + 'arrow_5.png',
+    arrow_6: TEX_BASE + 'arrow_6.png',
+    arrow_7: TEX_BASE + 'arrow_7.png'
   }
   // TEX_SIZE 는 PNG 픽셀 크기와 반드시 같다 (11인자 blit 의 texW/texH)
   var TEX_SIZE = {
@@ -138,7 +146,15 @@ global.ChunkCore = (function () {
     icLocate: [24, 24],
     icGear: [24, 24],
     icHelp: [24, 24],
-    icClose: [24, 24]
+    icClose: [24, 24],
+    arrow_0: [28, 28],
+    arrow_1: [28, 28],
+    arrow_2: [28, 28],
+    arrow_3: [28, 28],
+    arrow_4: [28, 28],
+    arrow_5: [28, 28],
+    arrow_6: [28, 28],
+    arrow_7: [28, 28]
   }
 
   // ── 영토 종류 ────────────────────────────────────────────────
