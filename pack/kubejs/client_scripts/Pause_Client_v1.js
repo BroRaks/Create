@@ -530,6 +530,15 @@
       cancelHover ? (0xFF5A3A14 | 0) : COL.silver, false)
   }
 
+  // 같은 예외가 매 프레임 로그를 덮지 않게 한 번만 남긴다
+  var reported = {}
+  function reportOnce(key, e) {
+    var k = String(key || '')
+    if (reported[k]) return
+    reported[k] = true
+    try { console.error(logTag + '[' + k + '] 오류 — 창은 계속 그립니다: ' + e) } catch (eLog) {}
+  }
+
   // ══════════════════════════════════════════════════════════════
   //  화면
   // ══════════════════════════════════════════════════════════════
@@ -563,22 +572,34 @@
         // 배경 블러를 못 그렸으면(다른 버전) 어둡게만이라도 깔아 글자가 읽히게
         if (!bgOK) fillRect(g, 0, 0, sw, sh, (0x99000000 | 0))
 
+        // 글꼴 — Screen 이 init 에서 채워 주는 this.font 를 쓴다.
+        //   2026-12-18: 사이드 패널로 바꾸면서 이 한 줄이 지워져
+        //   render 첫 프레임에 ReferenceError("font" is not defined)로 클라이언트가 죽었다.
+        var font = null
+        try { font = this.font } catch (eFont) { font = null }
+        if (!font) { try { font = mc.font } catch (eFont2) { font = null } }
+
         try {
           g.pose().pushPose()
           g.pose().translate(L.ox, L.oy, 0)
           if (k !== 1) g.pose().scale(k, k, 1)
         } catch (ePose) {}
 
-        drawPanel(g)
-        drawHeader(g, font)
-        var i = 0
-        for (i = 0; i < TILES.length; i++) {
-          drawTile(g, font, TILES[i], hoverId === ('tile:' + TILES[i].id))
+        // 그리기 한 번이 실패해도 게임을 죽이지 않는다 (예외는 로그 한 번만)
+        try {
+          drawPanel(g)
+          drawHeader(g, font)
+          var i = 0
+          for (i = 0; i < TILES.length; i++) {
+            drawTile(g, font, TILES[i], hoverId === ('tile:' + TILES[i].id))
+          }
+          for (i = 0; i < CARDS.length; i++) {
+            drawButton(g, font, CARDS[i], i, hoverId === CARDS[i].id)
+          }
+          if (confirmOpen) drawConfirm(g, font)
+        } catch (eDraw) {
+          reportOnce('draw', eDraw)
         }
-        for (i = 0; i < CARDS.length; i++) {
-          drawButton(g, font, CARDS[i], i, hoverId === CARDS[i].id)
-        }
-        if (confirmOpen) drawConfirm(g, font)
 
         try { g.pose().popPose() } catch (ePop) {}
       },

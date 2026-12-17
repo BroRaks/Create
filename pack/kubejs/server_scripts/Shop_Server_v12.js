@@ -274,6 +274,7 @@
   var JOURNAL_KEY = 'shop_tx_journal'
   var JOURNAL_MAX_LINES = 200
   var SHOP_CACHE = { ready: false, server: null, list: null }
+  var shopTextWarned = false   // 목록이 너무 클 때 경고를 한 번만
   // 점검 모드 플래그 (server.persistentData boolean — 재시작 후에도 유지)
   var MAINTENANCE_KEY = 'shop_maintenance'
 
@@ -1958,6 +1959,9 @@
   // 파싱이 깨지지 않게 ASCII 안전 형태로 바꾼다 (역변환 가능).
   function escapeField(raw) {
     var s = String(raw === undefined || raw === null ? '' : raw)
+    // 행 방지: 이스케이프할 글자가 없는 흔한 경우는 정규식 판정(Java 엔진) 한 번으로 끝낸다.
+    //   아이템 컴포넌트 문자열이 수십 KB 인 품목이 여럿이면 글자 단위 루프가 그대로 비용이 된다.
+    if (!/[%|\n\r\x00-\x1F\x80-\uFFFF]/.test(s)) return s
     // 행 방지: 글자 단위 문자열 누적 대신 배열 join (ConsString 평탄화 반복 방지).
     // charCodeAt 은 Rhino 에서 Character 를 돌려줘 toString(16) 이 깨지므로 codePointAt 사용.
     var out = []
@@ -4050,11 +4054,21 @@
     // v11: 저장된 장바구니 — 상점을 새로 열 때 클라이언트가 이 값으로 복원한다
     var cartText = getCartText(player)
     if (cartText !== getCartRaw(player)) saveCartText(player, cartText)
+    var shopText = encodeShopText(shop)
+    // NBT 문자열 한도(65,535바이트)에 가까워지면 한 번만 알린다 → 넘으면 패킷 인코딩이 실패해
+    // 접속이 끊긴다. 컴포넌트가 큰 품목이 많은 경우가 원인이라 관리자에게 그대로 알린다.
+    if (shopText.length > 60000 && !shopTextWarned) {
+      shopTextWarned = true
+      try {
+        console.warn('[Shop] 상점 목록이 너무 큽니다 (' + shopText.length + '자) — 컴포넌트가 큰 품목을 줄여 주세요. ' +
+          '패킷 한도를 넘으면 창이 열리지 않습니다.')
+      } catch (eWarn) {}
+    }
     player.sendData('shop:open', {
       balance: bal,
       isOp: op,
       selfName: escapeField(me),
-      shopText: encodeShopText(shop),
+      shopText: shopText,
       invCountsText: encodeInvCounts(player, shop),
       heldItemId: heldId,
       heldItemComponents: escapeField(heldComps),
