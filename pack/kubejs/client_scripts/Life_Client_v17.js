@@ -2,6 +2,13 @@
 // 생활 수첩 + 인벤토리 확장 창 + 왼쪽 사이드 독 + 장신구(Curios) 칸 + 위치 공유 HUD
 // 필요: kubejs/startup_scripts/Life_Shared_v3.js + kubejs/server_scripts/Life_Server_v5.js
 //
+// v17.8 — 캐릭터 영역 세로 확장 + 갑옷 아래 보조손 칸
+//   · 갑옷 4칸 간격을 18 → 20 으로 벌리고 그 아래(y 88)에 보조손(방패) 칸을 둔다.
+//     하단 띠에 있던 보조손은 여기로 이동 (하단 띠는 빈 여백).
+//   · 캐릭터 영역 테두리를 y 5..107 로 늘리고, 미리보기 아래 띠에 '보조손' 표식을 단다.
+//   · 장신구는 4열x3줄 유지하되 패널 높이를 78 → 100 으로 늘려 캐릭터 영역과 맞춘다.
+//   · 돈/정렬 행 y 88 → 112, 메인 y 106 → 130, 핫바 y 164 → 186 으로 내린다.
+//
 // v17.7 — 프레임 세로 확장 (사이드 바와 높이 맞춤)
 //   · 프레임 246 → 268 로 위(+11)·아래(+11) 늘려 큰 사이드 탭 줄(268)과 높이를 정확히 맞춘다.
 //     사이드 바가 위아래로 튀어나오지 않는다.
@@ -907,9 +914,9 @@
   }
 
   // 인벤토리 금액 명판 — 인벤토리 위 행 왼쪽 (v17.6, 참고 이미지처럼).
-  //   바닐라 좌표 기준 x 8..86, y 82..98 (78x16). 메인 슬롯은 16px 내려 y 100 부터.
+  //   바닐라 좌표 기준 x 8..86, y 112..128 (78x16, v17.8). 메인 슬롯은 y 130 부터.
   var INV_MONEY_X = 8
-  var INV_MONEY_Y = 88
+  var INV_MONEY_Y = 112
   var INV_MONEY_W = 78
   var INV_MONEY_H = 16
 
@@ -1105,7 +1112,8 @@
   }
 
   // ── 인벤토리 레이아웃 이동 (v17.5) ───────────────────────────────────
-  //   조합대(결과 0 · 재료 1~4)는 프레임 오른쪽 바깥 패널로, 보조손(45)은 하단 띠 왼쪽으로 옮긴다.
+  //   조합대(결과 0 · 재료 1~4)는 프레임 오른쪽 바깥 패널로, 갑옷(5~8)은 간격을 벌리고
+  //   보조손(45)은 갑옷 아래 칸으로 옮긴다 (v17.8).
   //   Slot.x/y 는 final 이지만 Rhino 직접 대입이 통한다 (프로브 실측). 한 번이라도 실패하면 전부 되돌리고
   //   옛 배치로 폴백한다 (invLayoutOk=false → 장신구 바깥 패널 + 금액 명판 옛 자리).
   //   좌표는 바닐라 패널(176x166) 기준 상대값. 프레임 오른쪽 끝은 x=182, 제작 패널은 x 185..241.
@@ -1116,14 +1124,16 @@
     { idx: 1, x: 193, y: 139 }, { idx: 2, x: 211, y: 139 },
     { idx: 3, x: 193, y: 157 }, { idx: 4, x: 211, y: 157 },
     { idx: 0, x: 253, y: 148 },
-    { idx: 45, x: 8, y: 192 }
+    { idx: 5, x: 8, y: 8 }, { idx: 6, x: 8, y: 28 },
+    { idx: 7, x: 8, y: 48 }, { idx: 8, x: 8, y: 68 },
+    { idx: 45, x: 8, y: 88 }
   ]
-  // 메인(9~35)·핫바(36~44) 슬롯을 22px 내려 돈/정렬 행(y 88..104) 공간을 만든다 (v17.7 프레임 확장분 포함)
+  // 메인(9~35)·핫바(36~44) 슬롯을 내려 캐릭터 확장 + 돈/정렬 행(y 112..128) 공간을 만든다 (v17.8)
   for (var smi = 9; smi <= 35; smi++) {
-    SLOT_MOVES.push({ idx: smi, x: 8 + ((smi - 9) % 9) * 18, y: 106 + Math.floor((smi - 9) / 9) * 18 })
+    SLOT_MOVES.push({ idx: smi, x: 8 + ((smi - 9) % 9) * 18, y: 130 + Math.floor((smi - 9) / 9) * 18 })
   }
   for (var shi = 36; shi <= 44; shi++) {
-    SLOT_MOVES.push({ idx: shi, x: 8 + (shi - 36) * 18, y: 164 })
+    SLOT_MOVES.push({ idx: shi, x: 8 + (shi - 36) * 18, y: 186 })
   }
   var slotOrig = null
   var SlotCls = null
@@ -1158,7 +1168,7 @@
         }
       }
       invLayoutOk = true
-      console.info(logTag + '인벤토리 레이아웃 이동 적용 (제작 오른쪽 아래 · 돈/정렬 행 · 보조손 하단 띠)')
+      console.info(logTag + '인벤토리 레이아웃 이동 적용 (제작 오른쪽 아래 · 돈/정렬 행 · 보조손 갑옷 아래)')
     } catch (e) {
       console.error(logTag + '인벤토리 레이아웃 이동 실패, 옛 배치 유지: ' + e)
       invLayoutOk = false
@@ -1258,12 +1268,20 @@
     fillRect(g, px + 64, ay, 1, 1, TH.brassDeep)
   }
 
-  // 하단 띠 — 보조손 슬롯만 왼쪽에 둔다 (돈은 인벤토리 위 행 왼쪽).
+  // 캐릭터 영역 확장 (v17.8) — 갑옷 4칸 아래 보조손(방패) 칸.
+  //   테두리만 둘러 바닐라 슬롯·아이템을 가리지 않고, 미리보기 아래 띠에 표식을 단다.
   function drawBottomBand(g, font, geo, scr) {
     if (!invLayoutOk) return
     var lx = geo.left
     var ty = geo.top
-    drawMovedSlotWell(g, lx, ty, 8, 192)
+    // 옛 보조손 홈 자리(x 77..95, y 62..80) 잔상 가리기 — 장신구 패널이 대부분 덮고 왼쪽 3px 만 남는다
+    fillRect(g, lx + 76, ty + 61, 4, 20, TH.paper)
+    // 늘어난 캐릭터 영역 테두리 (갑옷 열 + 미리보기 + 보조손 줄)
+    boxBorder(g, lx + 5, ty + 5, 72, 102, (0x60A67C37 | 0))
+    // 미리보기 아래 띠 — 보조손 표식
+    fillRect(g, lx + 26, ty + 80, 49, 24, TH.paper)
+    drawStr(g, font, '보조손', lx + 32, ty + 92, TH.inkSoft, false)
+    drawMovedSlotWell(g, lx, ty, 8, 88)
     // 비어 있을 때만 손 표식을 보여 준다 (아이템이 있으면 가리지 않는다)
     var empty = true
     try {
@@ -1271,24 +1289,22 @@
       var st = menu.slots.get(45).getItem()
       empty = !st || st.isEmpty()
     } catch (e) {}
-    if (empty) txIcon(g, 'hands', lx + 8, ty + 192, 16)
-    // 옛 보조손 홈 자리(x 77..95, y 62..80) 잔상 가리기 — 장신구 패널이 대부분 덮고 왼쪽 3px 만 남는다
-    fillRect(g, lx + 76, ty + 61, 4, 20, TH.paper)
+    if (empty) txIcon(g, 'hands', lx + 8, ty + 88, 16)
   }
 
   // 장신구 패널 (v17.4, v17.5 에서도 유지) — 캐릭터 오른쪽, 옛 제작칸 자리에 4열x3줄로 12칸 전부 표시.
-  //   바닐라 좌표 기준 x 80..172, y 4..82 (92x78). 캐릭터 상자(x 26..75) 오른쪽이며
-  //   메인 슬롯 위(y 84)를 넘지 않는다. 셀 20, 간격 1 (아이콘 16 은 셀 가운데).
+  //   바닐라 좌표 기준 x 80..172, y 4..104 (92x100, v17.8 캐릭터 영역과 높이 맞춤).
+  //   캐릭터 상자(x 26..75) 오른쪽. 셀 20 (아이콘 16 은 셀 가운데), 줄 간격 25.
   //   슬롯 이동(아래 applyInvLayout)이 실패하면 옛 배치인 오른쪽 바깥 2열x6줄 패널로 폴백한다.
   var JCELLS = 12
-  var JIN = { x: 80, y: 4, w: 92, h: 78, cols: 4, rows: 3, cell: 20, step: 21, padX: 4, padY: 12 }
+  var JIN = { x: 80, y: 4, w: 92, h: 100, cols: 4, rows: 3, cell: 20, step: 21, stepY: 25, padX: 4, padY: 18 }
   var JOUT = { w: 64, h: 188, cols: 2, rows: 6, cell: 22, stepX: 28, stepY: 24, padX: 8, padY: 28 }
 
   function jewelLayout(f, geo, dockRight) {
     if (invLayoutOk) {
       return { x: geo.left + JIN.x, y: geo.top + JIN.y, w: JIN.w, h: JIN.h,
                cols: JIN.cols, rows: JIN.rows, cell: JIN.cell,
-               stepX: JIN.step, stepY: JIN.step, padX: JIN.padX, padY: JIN.padY,
+               stepX: JIN.step, stepY: JIN.stepY, padX: JIN.padX, padY: JIN.padY,
                visible: true, side: 'inside' }
     }
     var JW = JOUT.w
@@ -1975,7 +1991,7 @@
     { mode: 'merge', label: '같은 아이템 합치기' }
   ]
   var SORT_X = 104
-  var SORT_Y = 88
+  var SORT_Y = 112
   var SORT_SZ = 16
   var SORT_GAP = 2
 
