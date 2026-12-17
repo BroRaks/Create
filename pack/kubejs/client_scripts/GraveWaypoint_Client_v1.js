@@ -177,11 +177,20 @@
       var Options = Java.loadClass(
         'xaero.hud.minimap.common.config.option.MinimapProfiledConfigOptions')
       var manager = HudMod.INSTANCE.getHudConfigs().getClientConfigManager()
+      var Bool = Java.loadClass('java.lang.Boolean')
       var current = manager.getEffective(Options.DELETE_REACHED_DEATHPOINTS)
       if (current && String(current) === 'true') {
-        var Bool = Java.loadClass('java.lang.Boolean')
         manager.getCurrentProfile().set(
           Options.DELETE_REACHED_DEATHPOINTS, Bool.valueOf(false))
+      }
+      // 사망지점 전부 표시: 최신 것만이 아니라 이전 사망지점도 유지/표시
+      var dp = manager.getEffective(Options.DEATHPOINTS)
+      if (!dp || String(dp) !== 'true') {
+        manager.getCurrentProfile().set(Options.DEATHPOINTS, Bool.valueOf(true))
+      }
+      var oldDp = manager.getEffective(Options.OLD_DEATHPOINTS)
+      if (!oldDp || String(oldDp) !== 'true') {
+        manager.getCurrentProfile().set(Options.OLD_DEATHPOINTS, Bool.valueOf(true))
       }
     } catch (e) {}
   })
