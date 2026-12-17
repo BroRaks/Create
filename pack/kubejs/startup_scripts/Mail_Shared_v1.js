@@ -320,36 +320,42 @@
   // ══════════════════════════════════════════════════════════════
   function esc(raw) {
     var s = String(raw === undefined || raw === null ? '' : raw)
-    var out = ''
+    // 행 방지: 글자 단위 문자열 누적(out += ch)은 Rhino ConsString 평탄화가
+    // 반복돼 큰 문자열에서 제곱 시간으로 느려진다. 배열에 모아 join 한다.
+    if (s.indexOf('%') < 0 && s.indexOf('|') < 0 &&
+        s.indexOf('\n') < 0 && s.indexOf('\r') < 0) return s
+    var out = []
     for (var i = 0; i < s.length; i++) {
       var ch = s.charAt(i)
-      if (ch === '%') out += '%25'
-      else if (ch === '|') out += '%7C'
-      else if (ch === '\n') out += '%0A'
-      else if (ch === '\r') out += '%0D'
-      else out += ch
+      if (ch === '%') out.push('%25')
+      else if (ch === '|') out.push('%7C')
+      else if (ch === '\n') out.push('%0A')
+      else if (ch === '\r') out.push('%0D')
+      else out.push(ch)
     }
-    return out
+    return out.join('')
   }
 
   function unesc(raw) {
     var s = String(raw === undefined || raw === null ? '' : raw)
     if (s.indexOf('%') < 0) return s
-    var out = ''
+    // 행 방지: 글자 단위 문자열 누적(out += ch)은 Rhino ConsString 평탄화가
+    // 반복돼 큰 문자열에서 제곱 시간으로 느려진다. 배열에 모아 join 한다.
+    var out = []
     var i = 0
     while (i < s.length) {
       var ch = s.charAt(i)
       if (ch === '%' && i + 2 < s.length) {
         var code = s.substring(i + 1, i + 3).toUpperCase()
-        if (code === '25') { out += '%'; i += 3; continue }
-        if (code === '7C') { out += '|'; i += 3; continue }
-        if (code === '0A') { out += '\n'; i += 3; continue }
-        if (code === '0D') { out += '\r'; i += 3; continue }
+        if (code === '25') { out.push('%'); i += 3; continue }
+        if (code === '7C') { out.push('|'); i += 3; continue }
+        if (code === '0A') { out.push('\n'); i += 3; continue }
+        if (code === '0D') { out.push('\r'); i += 3; continue }
       }
-      out += ch
+      out.push(ch)
       i++
     }
-    return out
+    return out.join('')
   }
 
   function packRec(fields) {

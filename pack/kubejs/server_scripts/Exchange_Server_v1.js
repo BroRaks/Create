@@ -566,20 +566,24 @@
     var head = readKey(server, key)
     if (head.substring(0, 3) !== '~c:') return head
     var n = Math.floor(TA.numOf(head.substring(3), 0))
-    var out = ''
+    // 행 방지: 깨진 청크 수로 무한에 가까운 문자열 누적 루프가 되지 않게 상한을 둔다.
+    if (!(n >= 1) || n > 512) return ''
+    var parts = []
     for (var i = 0; i < n; i++) {
       var part = readKey(server, key + '~' + i)
       if (!part && i < n - 1) return ''
-      out += part
+      parts.push(part)
     }
-    return out
+    return parts.join('')
   }
 
   function kvDel(server, key) {
     var head = readKey(server, key)
     if (head.substring(0, 3) === '~c:') {
       var n = Math.floor(TA.numOf(head.substring(3), 0))
-      for (var i = 0; i < n; i++) removeKey(server, key + '~' + i)
+      if (n >= 1 && n <= 512) {
+        for (var i = 0; i < n; i++) removeKey(server, key + '~' + i)
+      }
     }
     return removeKey(server, key)
   }
@@ -1113,7 +1117,8 @@
     if (amt <= 0) return true
     var part = 0
     var left = amt
-    while (left > 0) {
+    // 행 방지: chunk 가 0 이하로 계산되는 비정상 값에서도 루프가 끝나게 횟수를 제한한다.
+    while (left > 0 && part < 10000) {
       var chunk = Math.min(left, MAIL_MAX_MONEY)
       var partPid = part === 0 ? pid : (pid + '-part' + (part + 1))
       var partOpts = opts

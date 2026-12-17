@@ -236,12 +236,13 @@
   function unescapeField(raw) {
     var s = String(raw === undefined || raw === null ? '' : raw)
     if (s.indexOf('%') < 0) return s
-    var out = ''
+    // 행 방지: 글자 단위 문자열 누적 대신 배열 join (ConsString 평탄화 반복 방지)
+    var out = []
     var i = 0
     while (i < s.length) {
       var ch = s.charAt(i)
       if (ch !== '%' || i + 1 >= s.length) {
-        out += ch
+        out.push(ch)
         i++
         continue
       }
@@ -253,17 +254,17 @@
           if (d < 0) { ok = false; break }
           v = v * 16 + d
         }
-        if (ok) { out += String.fromCharCode(v); i += 6; continue }
+        if (ok) { out.push(String.fromCharCode(v)); i += 6; continue }
       }
       if (i + 2 < s.length) {
         var h1 = hexVal(s.charAt(i + 1))
         var h2 = hexVal(s.charAt(i + 2))
-        if (h1 >= 0 && h2 >= 0) { out += String.fromCharCode(h1 * 16 + h2); i += 3; continue }
+        if (h1 >= 0 && h2 >= 0) { out.push(String.fromCharCode(h1 * 16 + h2)); i += 3; continue }
       }
-      out += ch
+      out.push(ch)
       i++
     }
-    return out
+    return out.join('')
   }
 
   function rarityHex(rarity) {

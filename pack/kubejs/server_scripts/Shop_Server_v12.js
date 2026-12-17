@@ -1942,13 +1942,15 @@
 
   function flattenStr(raw) {
     var s = String(raw === undefined || raw === null ? '' : raw)
-    var out = ''
+    if (s.indexOf('\n') < 0 && s.indexOf('\r') < 0) return s
+    // 행 방지: 글자 단위 문자열 누적은 Rhino ConsString 평탄화가 반복돼
+    // 큰 문자열에서 제곱 시간으로 느려진다. 배열에 모아 join 한다.
+    var out = []
     for (var i = 0; i < s.length; i++) {
       var ch = s.charAt(i)
-      if (ch === '\n' || ch === '\r') out += ' '
-      else out += ch
+      out.push((ch === '\n' || ch === '\r') ? ' ' : ch)
     }
-    return out
+    return out.join('')
   }
 
   // ── 텍스트 필드 이스케이프 ────────────────────────────────
@@ -1956,23 +1958,25 @@
   // 파싱이 깨지지 않게 ASCII 안전 형태로 바꾼다 (역변환 가능).
   function escapeField(raw) {
     var s = String(raw === undefined || raw === null ? '' : raw)
-    var out = ''
+    // 행 방지: 글자 단위 문자열 누적 대신 배열 join (ConsString 평탄화 반복 방지).
+    // charCodeAt 은 Rhino 에서 Character 를 돌려줘 toString(16) 이 깨지므로 codePointAt 사용.
+    var out = []
     for (var i = 0; i < s.length; i++) {
       var ch = s.charAt(i)
-      var c = s.charCodeAt(i)
-      if (ch === '%') out += '%25'
-      else if (ch === '|') out += '%7C'
-      else if (ch === '\n') out += '%0A'
-      else if (ch === '\r') out += '%0D'
+      var c = s.codePointAt(i)
+      if (ch === '%') out.push('%25')
+      else if (ch === '|') out.push('%7C')
+      else if (ch === '\n') out.push('%0A')
+      else if (ch === '\r') out.push('%0D')
       else if (c < 32 || c > 126) {
         var h = c.toString(16)
         while (h.length < 4) h = '0' + h
-        out += '%u' + h
+        out.push('%u' + h)
       } else {
-        out += ch
+        out.push(ch)
       }
     }
-    return out
+    return out.join('')
   }
 
   // ── 인챈트·커스텀 데이터(1.21.1 data components) ──────────
@@ -4076,22 +4080,24 @@
   // ── 12번: JSON 백업 파일 ─────────────────────────────────
   function jsonQuote(raw) {
     var s = String(raw === undefined || raw === null ? '' : raw)
-    var out = '\"'
+    // 행 방지: 글자 단위 문자열 누적 대신 배열 join. charCodeAt 대신 codePointAt.
+    var out = ['\"']
     for (var i = 0; i < s.length; i++) {
       var ch = s.charAt(i)
-      var c = s.charCodeAt(i)
-      if (ch === '\"') out += '\\\"'
-      else if (ch === '\\') out += '\\\\'
-      else if (ch === '\n') out += '\\n'
-      else if (ch === '\r') out += '\\r'
-      else if (ch === '\t') out += '\\t'
+      var c = s.codePointAt(i)
+      if (ch === '\"') out.push('\\\"')
+      else if (ch === '\\') out.push('\\\\')
+      else if (ch === '\n') out.push('\\n')
+      else if (ch === '\r') out.push('\\r')
+      else if (ch === '\t') out.push('\\t')
       else if (c < 32) {
         var h = c.toString(16)
         while (h.length < 4) h = '0' + h
-        out += '\\u' + h
-      } else out += ch
+        out.push('\\u' + h)
+      } else out.push(ch)
     }
-    return out + '\"'
+    out.push('\"')
+    return out.join('')
   }
 
   function jsonInt(raw) {

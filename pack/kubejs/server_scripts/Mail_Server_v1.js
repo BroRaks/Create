@@ -293,9 +293,12 @@
     var nl = head.indexOf('\n')
     if (nl < 0) return head
     var n = Math.floor(Mail.numOf(head.substring(4, nl), 0))
-    var out = head.substring(nl + 1)
-    for (var i = 1; i < n; i++) out += rawGet(server, key + '~' + i)
-    return out
+    // 행 방지: 저장값이 깨져 청크 수가 비정상적으로 크면 무한에 가까운
+    // 문자열 누적 루프가 된다. 상한을 넘으면 깨진 값으로 보고 버린다.
+    if (!(n >= 1) || n > 512) return ''
+    var parts = [head.substring(nl + 1)]
+    for (var i = 1; i < n; i++) parts.push(rawGet(server, key + '~' + i))
+    return parts.join('')
   }
 
   function chunkCountOf(server, key) {
@@ -303,7 +306,8 @@
     if (head.indexOf('CH1|') !== 0) return 0
     var nl = head.indexOf('\n')
     if (nl < 0) return 0
-    return Math.floor(Mail.numOf(head.substring(4, nl), 0))
+    var cn = Math.floor(Mail.numOf(head.substring(4, nl), 0))
+    return (cn >= 1 && cn <= 512) ? cn : 0
   }
 
   function writeKey(server, key, text) {
