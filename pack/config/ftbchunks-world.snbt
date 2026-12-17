@@ -1,0 +1,14 @@
+# Server-specific configuration for FTB Chunks
+# Modpack defaults should be defined in <instance>/config/ftbchunks-world.snbt
+#   (may be overwritten on modpack update)
+# Server admins may locally override this by copying into <instance>/world/serverconfig/ftbchunks-world.snbt
+#   (will NOT be overwritten on modpack update)
+#
+# 파티가 아니어도 전 플레이어가 지도/미니맵에 얼굴 아이콘으로 보이게 한다.
+# 나머지 항목은 적지 않으면 FTB Library가 기본값으로 채운다.
+
+{
+	# If true, "Location Visibility" team settings are ignored, and all players can see each other anywhere on the map.
+	# Default: false
+	location_mode_override: true
+}
