@@ -2,6 +2,14 @@
 // 생활 수첩 + 인벤토리 확장 창 + 왼쪽 사이드 독 + 장신구(Curios) 칸 + 위치 공유 HUD
 // 필요: kubejs/startup_scripts/Life_Shared_v3.js + kubejs/server_scripts/Life_Server_v5.js
 //
+// v18.3 — 사망/리스폰 후 인벤토리 위로 올라감 수정
+//   · 슬롯 이동(applyInvLayout)을 게임 시작 후 딱 한 번만 적용하고 있었다. 사망하면
+//     플레이어 엔티티와 함께 인벤토리 메뉴(InventoryMenu)가 새로 만들어져 슬롯 좌표가
+//     바닐라 위치로 돌아가는데, 적용 완료 플래그(invLayoutTried)가 남아 다시 옮기지
+//     않았다 → 슬롯이 위로 올라가 돈/정렬 행을 덮고 아래가 비었다.
+//   · 적용한 메뉴를 기억해 두고, 메뉴가 바뀌었거나(리스폰·차원 이동 등) 슬롯 좌표가
+//     되돌아가 있으면 다시 적용한다. 같은 메뉴에서 실패한 경우엔 매 프레임 재시도하지 않는다.
+//
 // v18.2 — 캐릭터 이중 표시 근본 수정
 //   · 바닐라 미리보기는 엔티티 렌더라 깊이 버퍼에 z≈50+모델 깊이로 기록된다. Post 에서
 //     z=0 으로 양피지를 덮으면 그 실루엣에서 깊이 테스트에 져서 바닐라 캐릭터가 그대로
@@ -1062,6 +1070,7 @@
   //   좌표는 바닐라 패널(176x166) 기준 상대값. 프레임 오른쪽 끝은 x=182, 제작 패널은 x 185..241.
   var invLayoutOk = false
   var invLayoutTried = false
+  var invLayoutMenu = null // 슬롯 이동을 적용(시도)한 메뉴 — 리스폰하면 메뉴가 새로 생긴다
   var CRAFT_PANEL = { x: 185, y: 141, w: 96, h: 78 } // 아래선 219 = 프레임 아래선(-49+268)
   var SLOT_MOVES = [
     { idx: 1, x: 193, y: 169 }, { idx: 2, x: 211, y: 169 },
@@ -1090,21 +1099,38 @@
   }
 
   function applyInvLayout(scr) {
-    if (invLayoutTried) return invLayoutOk
     if (!SlotCls || !scr) return false
     var menu = null
     try { menu = scr.getMenu() } catch (e0) { menu = null }
     if (!menu || !menu.slots) return false
+    if (invLayoutTried && menu === invLayoutMenu) {
+      if (!invLayoutOk) return false // 같은 메뉴에서 실패했으면 매 프레임 재시도하지 않는다
+      // 같은 메뉴라도 슬롯 좌표가 되돌아갔으면(다른 모드·리스폰 등) 다시 적용한다
+      try {
+        var chk9 = menu.slots.get(9)
+        var chk36 = menu.slots.get(36)
+        var chk0 = menu.slots.get(0)
+        if (Number(chk9.x) === 8 && Number(chk9.y) === 136 &&
+            Number(chk36.x) === 8 && Number(chk36.y) === 192 &&
+            Number(chk0.x) === 253 && Number(chk0.y) === 178) return true
+      } catch (eChk) { return invLayoutOk }
+    }
+    // 메뉴가 바뀌었다(사망/리스폰·차원 이동으로 InventoryMenu 재생성) → 새 메뉴에 다시 적용
+    invLayoutMenu = menu
     invLayoutTried = true
+    invLayoutOk = false
     try {
       var slots = menu.slots
       if (Number(slots.size()) <= 45) return false
-      slotOrig = []
-      var i
-      for (i = 0; i < SLOT_MOVES.length; i++) {
-        var sl = slots.get(SLOT_MOVES[i].idx)
-        slotOrig.push({ idx: SLOT_MOVES[i].idx, x: Number(sl.x), y: Number(sl.y) })
+      if (!slotOrig) {
+        // 되돌릴 바닐라 좌표는 처음 한 번만 기록한다 (재적용 때 이동된 좌표를 원본으로 잡지 않게)
+        slotOrig = []
+        for (var oi = 0; oi < SLOT_MOVES.length; oi++) {
+          var sl = slots.get(SLOT_MOVES[oi].idx)
+          slotOrig.push({ idx: SLOT_MOVES[oi].idx, x: Number(sl.x), y: Number(sl.y) })
+        }
       }
+      var i
       for (i = 0; i < SLOT_MOVES.length; i++) {
         if (!setSlotXY(slots.get(SLOT_MOVES[i].idx), SLOT_MOVES[i].x, SLOT_MOVES[i].y)) {
           throw new Error('slot move verify failed')
