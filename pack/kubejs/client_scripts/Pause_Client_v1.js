@@ -68,7 +68,7 @@
   ]
 
   var CARDS = [
-    { id: 'resume', label: '계속하기', row: 0, icon: 'ic_play', tex: 'card_on', texHover: 'card_on_hover' },
+    { id: 'resume', label: '계속하기', row: 0, icon: 'ic_play', tex: 'card_off', texHover: 'card_on_hover' },
     { id: 'settings', label: '설정', row: 1, icon: 'ic_gear', tex: 'card_off', texHover: 'card_off_hover' },
     { id: 'quit', label: '나가기', row: 2, icon: 'ic_power', tex: 'card_off', texHover: 'card_off_hover' }
   ]
@@ -532,8 +532,8 @@
     var pad = S.cardPad
     var key = isHover ? card.texHover : card.tex
     if (!txBlit(g, key, r.x - pad, r.y - pad, r.w + pad * 2, r.h + pad * 2)) {
-      var body = card.id === 'resume' ? (0xA8E8D5A8 | 0) : (0x9AF2E2B8 | 0)
-      var edge = card.id === 'resume' ? (0xD0A87C3A | 0) : (0x40FFFFFF | 0)
+      var body = (0x9AF2E2B8 | 0)
+      var edge = (0x40FFFFFF | 0)
       roundRect(g, r.x, r.y, r.w, r.h, 8, body, isHover ? (0x9AC49448 | 0) : edge)
     }
     var iconKey = card.icon
@@ -541,8 +541,8 @@
       fillRect(g, r.x + S.cardIconX + 4, r.y + r.h / 2 - 5, 10, 10, (0x66A87C3A | 0))
     }
     drawStrScaled(g, font, card.label, r.x + S.cardTextX, r.y + (r.h - 8 * S.cardTextScale) / 2,
-      S.cardTextScale, card.id === 'resume' ? COL.mintWhite : COL.white, false)
-    if (card.id === 'resume') {
+      S.cardTextScale, isHover ? COL.mintWhite : COL.white, false)
+    if (card.id === 'resume' && isHover) {
       // 은은한 점 — 천천히 커졌다 작아진다
       var t = 0
       try { t = Date.now() % 1600 } catch (eT) { t = 0 }
@@ -605,16 +605,20 @@
 
     var okHover = hoverId === 'confirm_ok'
     var cancelHover = hoverId === 'confirm_cancel'
-    if (!txBlit(g, okHover ? 'pill_on_hover' : 'pill_on', c.ok.x - 3, c.ok.y - 3, c.ok.w + 6, c.ok.h + 6)) {
-      roundRect(g, c.ok.x, c.ok.y, c.ok.w, c.ok.h, 5, (0xCCE8D5A8 | 0), (0xC8A87C3A | 0))
+    if (!txBlit(g, okHover ? 'pill_on_hover' : 'pill', c.ok.x - 3, c.ok.y - 3, c.ok.w + 6, c.ok.h + 6)) {
+      roundRect(g, c.ok.x, c.ok.y, c.ok.w, c.ok.h, 5, (0xCCF2E2B8 | 0),
+        okHover ? (0xC8A87C3A | 0) : (0x66A87C3A | 0))
     }
-    drawCenter(g, font, '나가기', c.ok.x + c.ok.w / 2, c.ok.y + 6, 1, (0xFF5A3A14 | 0), false)
+    drawCenter(g, font, '나가기', c.ok.x + c.ok.w / 2, c.ok.y + 6, 1,
+      okHover ? (0xFF5A3A14 | 0) : COL.silver, false)
 
     if (!txBlit(g, cancelHover ? 'pill_hover' : 'pill', c.cancel.x - 3, c.cancel.y - 3,
       c.cancel.w + 6, c.cancel.h + 6)) {
-      roundRect(g, c.cancel.x, c.cancel.y, c.cancel.w, c.cancel.h, 5, (0xCCF2E2B8 | 0), (0x66A87C3A | 0))
+      roundRect(g, c.cancel.x, c.cancel.y, c.cancel.w, c.cancel.h, 5, (0xCCF2E2B8 | 0),
+        cancelHover ? (0xC8A87C3A | 0) : (0x66A87C3A | 0))
     }
-    drawCenter(g, font, '취소', c.cancel.x + c.cancel.w / 2, c.cancel.y + 6, 1, COL.silver, false)
+    drawCenter(g, font, '취소', c.cancel.x + c.cancel.w / 2, c.cancel.y + 6, 1,
+      cancelHover ? (0xFF5A3A14 | 0) : COL.silver, false)
   }
 
   // ══════════════════════════════════════════════════════════════
