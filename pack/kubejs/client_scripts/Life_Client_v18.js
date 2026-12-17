@@ -1911,6 +1911,12 @@
   //   (ScreenEvent$Render$Post 에서 채우면 아이템과 그 툴팁을 덮는다 — v17 의 문제)
   //   z 는 올리지 않는다: Tooltip_Client_v1 의 RPG 카드(CARD_Z 800)가 늘 위에 온다.
   // ══════════════════════════════════════════════
+  // 카드 아래 1px 그늘 — 카드가 유리 위에 살짝 떠 보이게
+  function cardShadow(g, x, y, w, h) {
+    fillRect(g, x + 2, y + h, w - 4, 1, (0x2E16333A | 0))
+    fillRect(g, x + w, y + 6, 1, h - 8, (0x2416333A | 0))
+  }
+
   function drawInvWindow(g, scr, mx, my, areas) {
     var font = mc.font
     applyInvLayout(scr)
@@ -1930,11 +1936,16 @@
     drawInvHeader(g, font, f, lx, ty, hit(mx, my, f.x, f.y, f.w, f.topPad))
 
     // 안쪽 카드 3장 — 갑옷 / 캐릭터(불투명: 바닐라 미리보기를 가린다) / 장신구
+    //   카드 아래에 1px 그늘을 깔아 살짝 떠 보이게 한다
+    cardShadow(g, lx + CARD_ARMOR.x, ty + CARD_ARMOR.y, CARD_ARMOR.w, CARD_ARMOR.h)
     txNineScale(g, 'frame', N9.card, lx + CARD_ARMOR.x, ty + CARD_ARMOR.y, CARD_ARMOR.w, CARD_ARMOR.h)
+    cardShadow(g, lx + CARD_CHAR.x, ty + CARD_CHAR.y, CARD_CHAR.w, CARD_CHAR.h)
     txNineScale(g, 'frame', N9.cardHi, lx + CARD_CHAR.x, ty + CARD_CHAR.y, CARD_CHAR.w, CARD_CHAR.h)
+    cardShadow(g, lx + CARD_JEWEL.x, ty + CARD_JEWEL.y, CARD_JEWEL.w, CARD_JEWEL.h)
     txNineScale(g, 'frame', N9.card, lx + CARD_JEWEL.x, ty + CARD_JEWEL.y, CARD_JEWEL.w, CARD_JEWEL.h)
 
     // 소지품 카드 — 9x3 + 핫바를 한 덩어리로 묶는다 (홈보다 먼저 깔아야 아래에 온다)
+    cardShadow(g, lx + 2, ty + 133, 172, 82)
     txNineScale(g, 'frame', N9.card, lx + 2, ty + 133, 172, 82)
 
     // 슬롯 홈 — 메뉴의 실제 좌표에서 1px 바깥 18x18 (갑옷 · 메인 9x3 · 핫바)
