@@ -451,13 +451,33 @@
     return false
   }
 
+  // 표식은 루트뿐 아니라 자식 조각에도 있을 수 있다 (빈 루트 표식이 전송 중 떨어지는 경우 대비)
+  function findMark(comp, depth) {
+    if (!comp || depth > 4) return ''
+    var ins = compInsertion(comp)
+    if (ins === 'chat:party' || ins === 'chat:whisper' || ins === 'chat:player') return ins
+    try {
+      var sibs = comp.getSiblings()
+      if (sibs) {
+        for (var i = 0; i < sibs.size(); i++) {
+          var found = findMark(sibs.get(i), depth + 1)
+          if (found) return found
+        }
+      }
+    } catch (e) {}
+    return ''
+  }
+
   // 'chat' = 일반 플레이어 채팅 · 'party' = 파티 채팅 · 'whisper' = 귓속말 · 'system' = 그 밖(입장·알림)
   function kindOf(comp) {
-    var ins = compInsertion(comp)
+    var ins = findMark(comp, 0)
     if (ins === 'chat:party') return 'party'
     if (ins === 'chat:whisper') return 'whisper'
     if (ins === 'chat:player') return 'chat'
     var t = plainOf(comp)
+    // 표식이 떨어져도 접두사로 분류 — 귓속말 폴백([귓속말])과 같은 방식.
+    // 이게 없어서 파티 메시지가 '시스템'으로 분류돼 파티 탭에서 숨겨졌다.
+    if (t.indexOf('[파티] ') === 0 || t.indexOf('[파티]') === 0) return 'party'
     if (isVanillaWhisper(comp, t)) return 'whisper'
     if (t.charAt(0) === '<') {
       var gt = t.indexOf('> ')

@@ -136,9 +136,15 @@
   try { StyleCls = Java.loadClass('net.minecraft.network.chat.Style') } catch (eS) { StyleCls = null }
 
   // 보이지 않는 분류 표식 — Style.insertion 은 화면에 그려지지 않는다
+  // 기존 색·서식은 유지한 채 insertion 만 얹는다 (EMPTY 로 갈면 색이 날아간다)
   function withMark(comp, mark) {
     if (!StyleCls || !comp) return comp
-    try { return comp.withStyle(StyleCls.EMPTY.withInsertion(String(mark))) } catch (e) { return comp }
+    try {
+      var st = null
+      try { st = comp.getStyle() } catch (e1) { st = null }
+      if (st && typeof st.withInsertion === 'function') return comp.withStyle(st.withInsertion(String(mark)))
+      return comp.withStyle(StyleCls.EMPTY.withInsertion(String(mark)))
+    } catch (e) { return comp }
   }
 
   // 채팅에 쓰는 이름 — [칭호] 닉네임 (아이디 삽입 = 우클릭 대상 식별)
@@ -158,7 +164,8 @@
   function chatLine(p, prefixText, prefixColor, message, mark) {
     var line = Text.of('')
     line = withMark(line, mark)
-    if (prefixText) line.append(applyColor(Text.of(prefixText), prefixColor))
+    // 빈 루트의 표식은 전송 중 떨어질 수 있어 접두사 조각에도 같은 표식을 단다
+    if (prefixText) line.append(withMark(applyColor(Text.of(prefixText), prefixColor), mark))
     line.append(nameComp(p, false))
     line.append(Text.gray(' : '))
     line.append(applyColor(Text.of(message), chatColorOf(p)))
@@ -471,14 +478,14 @@
   // 귓속말 표식 안내 — 귓속말 탭에서도 보이게 같은 표식을 단다
   function whisperNotice(p, text, color) {
     var line = withMark(Text.of(''), MARK_WHISPER)
-    line.append(applyColor(Text.of('[귓속말] '), 'light_purple'))
+    line.append(withMark(applyColor(Text.of('[귓속말] '), 'light_purple'), MARK_WHISPER))
     line.append(applyColor(Text.of(String(text)), color || 'gray'))
     try { p.tell(line) } catch (e) {}
   }
 
   function whisperLine(from, to, text, outgoing) {
     var line = withMark(Text.of(''), MARK_WHISPER)
-    line.append(applyColor(Text.of('[귓속말] '), 'light_purple'))
+    line.append(withMark(applyColor(Text.of('[귓속말] '), 'light_purple'), MARK_WHISPER))
     if (outgoing) {
       line.append(nameComp(from, false))
       line.append(Text.gray(' → '))
