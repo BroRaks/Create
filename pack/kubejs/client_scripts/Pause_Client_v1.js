@@ -54,7 +54,9 @@
     tileIcon: 22, tileIconY: 14, tileTextY: 40,
     rows: [90, 163, 236],
     head: { x: 24, titleY: 14, titleScale: 2, subY: 36, ruleY: 50, ruleW: 22, right: 616, rightY: 14 },
-    foot: { lineY: 336, bandY: 337, textY: 344, pad: 24, keyW: 27, keyH: 14, keyPad: 2 },
+    // 하단 안내는 창 테두리 안쪽에 둔다 — 예전 textY 344 는 키캡 하단이 359(캔버스 360)에
+    // 붙어 화면 맨 아래 테두리에 걸쳤다 (2026-12-18). 12px 올리고 좌우 여백도 넓혔다.
+    foot: { lineY: 324, bandY: 325, textY: 332, pad: 32, keyW: 27, keyH: 14, keyPad: 2 },
     confirm: { w: 240, h: 104, pad: 6, btnW: 84, btnH: 20, btnY: 68 }
   }
 
@@ -262,7 +264,8 @@
   var LZ = { k: 1, ox: 0, oy: 0 }
 
   function layout(sw, sh) {
-    var k = Math.min((sw - 8) / S.W, (sh - 8) / S.H)
+    // 화면 가장자리 여백 12px — 예전 4px 는 창이 화면 끝에 붙어 보였다 (2026-12-18)
+    var k = Math.min((sw - 24) / S.W, (sh - 24) / S.H)
     if (!(k > 0.05)) k = 0.05
     if (k > 2.0) k = 2.0
     LZ.k = k
