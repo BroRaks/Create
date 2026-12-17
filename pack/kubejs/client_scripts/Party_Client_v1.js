@@ -582,6 +582,15 @@
     } catch (e) {}
   }
 
+  // 명령 실행 — /청크 같은 다른 화면으로 넘길 때 (생활 수첩 탭과 같은 경로)
+  function runCommand(cmd) {
+    var c = String(cmd === undefined || cmd === null ? '' : cmd)
+    if (c.charAt(0) === '/') c = c.substring(1)
+    try { mc.player.connection.sendCommand(c); return true } catch (e) {}
+    try { mc.player.connection.sendUnsignedCommand(c); return true } catch (e2) {}
+    return false
+  }
+
   // ══════════════════════════════════════════════════════════════
   //  상태
   // ══════════════════════════════════════════════════════════════
@@ -1682,9 +1691,13 @@
       return
     }
     if (kind === 'chunksInfo') {
-      st.msg = 'FTB Chunks 지도(J)에서 청크를 claim 하면 파티 땅이 됩니다.'
-      st.msgKind = ''
-      st.msgAt = Date.now()
+      // 영토 보호 화면(/청크)으로 넘긴다 — 없으면 안내만
+      sound('UI_BUTTON_CLICK', 1.1)
+      if (!runCommand('청크')) {
+        st.msg = 'FTB Chunks 지도(J)에서 청크를 claim 하면 파티 땅이 됩니다.'
+        st.msgKind = ''
+        st.msgAt = Date.now()
+      }
       return
     }
     if (kind === 'color') {
