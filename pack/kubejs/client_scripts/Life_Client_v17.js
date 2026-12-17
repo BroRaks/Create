@@ -2,13 +2,13 @@
 // 생활 수첩 + 인벤토리 확장 창 + 왼쪽 사이드 독 + 장신구(Curios) 칸 + 위치 공유 HUD
 // 필요: kubejs/startup_scripts/Life_Shared_v3.js + kubejs/server_scripts/Life_Server_v5.js
 //
-// v17.4 — 인벤토리 레이아웃 변경
-//   · 장신구 12칸 전부 표시 — 캐릭터 오른쪽(옛 제작칸 자리)에 4열x3줄 패널로 이동.
-//     (2열x6줄 세로 패널은 캐릭터 오른쪽 공간(높이 78)에 들어가지 않아 4x3 으로 눕혔다)
-//   · 조합대(2x2+결과)와 보조손 슬롯을 인벤토리 하단 띠 오른쪽/왼쪽으로 이동
+// v17.5 — 조합대 오른쪽 바깥 패널
+//   · 장신구 12칸은 캐릭터 오른쪽(옛 제작칸 자리) 4열x3줄 유지.
+//   · 조합대(2x2+결과)는 하단이 아니라 인벤토리 프레임 오른쪽 바깥 세로 패널로 이동.
 //     (Slot x/y 직접 대입으로 실제 슬롯 좌표를 옮긴다 — 클릭·툴팁·드래그가 그대로 동작.
-//      실패하면 옛 배치(오른쪽 바깥 2x6 패널 + 바닐라 제작칸)로 폴백)
-//   · 금액 명판은 하단 띠 가운데로 이동. 프레임 아래 띠 14 -> 42 (전체 높이 246)
+//      실패하면 옛 배치(오른쪽 바깥 장신구 2x6 패널 + 바닐라 제작칸)로 폴백)
+//   · 보조손은 하단 띠 왼쪽, 금액 명판은 그 오른쪽을 넓게 채운다.
+//     프레임 아래 띠 26 (전체 높이 230)
 //
 // v17.3 — 사이드 독 탭 순서 변경 (자주 쓰는 순)
 //   · 캐릭터 · 상점 · 거래소 · 우편함 · 생활 · 지도 · 파티 · 출석 · 랭킹
@@ -894,18 +894,18 @@
     return w
   }
 
-  // 인벤토리 금액 명판 — 하단 띠 가운데에 고정한다 (v17.4).
-  //   바닐라 좌표 기준 x 30..105, y 177..197 (75x20):
-  //   왼쪽 보조손 슬롯(x 8..26), 오른쪽 조합대(x 108..)와 겹치지 않는다.
+  // 인벤토리 금액 명판 — 하단 띠에서 보조손 오른쪽을 넓게 채운다 (v17.5).
+  //   바닐라 좌표 기준 x 30..168, y 169..189 (138x20).
+  //   왼쪽 보조손 슬롯(x 8..26, y 170..188)과 겹치지 않는다.
   var INV_MONEY_X = 30
-  var INV_MONEY_Y = 177
-  var INV_MONEY_W = 75
+  var INV_MONEY_Y = 169
+  var INV_MONEY_W = 138
   var INV_MONEY_H = 20
 
   function drawInventoryMoney(g, font, geo) {
     var x = Math.round(geo.left + (invLayoutOk ? INV_MONEY_X : 97))
     var y = Math.round(geo.top + (invLayoutOk ? INV_MONEY_Y : 58))
-    var w = INV_MONEY_W
+    var w = invLayoutOk ? INV_MONEY_W : 75
     var h = INV_MONEY_H
     var text = moneyText()
     var tw = Math.max(1, font.width(text))
@@ -929,7 +929,7 @@
 
     // 큰 금액도 명판을 넘지 않게 글자만 비례 축소한다.
     // 예: 987,654,321원도 오른쪽 정렬로 48px 안에 들어간다.
-    var maxTextW = 48
+    var maxTextW = w - 27
     var scale = Math.min(1, maxTextW / tw)
     var textX = x + w - 4 - tw * scale
     var textY = y + (h - 8 * scale) / 2
@@ -1093,18 +1093,19 @@
     return function () { tapTab(id) }
   }
 
-  // ── 인벤토리 레이아웃 이동 (v17.4) ───────────────────────────────────
-  //   조합대(결과 0 · 재료 1~4)와 보조손(45) 슬롯의 실제 좌표를 하단 띠로 옮긴다.
+  // ── 인벤토리 레이아웃 이동 (v17.5) ───────────────────────────────────
+  //   조합대(결과 0 · 재료 1~4)는 프레임 오른쪽 바깥 패널로, 보조손(45)은 하단 띠 왼쪽으로 옮긴다.
   //   Slot.x/y 는 final 이지만 Rhino 직접 대입이 통한다 (프로브 실측). 한 번이라도 실패하면 전부 되돌리고
   //   옛 배치로 폴백한다 (invLayoutOk=false → 장신구 바깥 패널 + 금액 명판 옛 자리).
-  //   좌표는 바닐라 패널(176x166) 기준 상대값 — 하단 띠는 y 166..208.
+  //   좌표는 바닐라 패널(176x166) 기준 상대값. 프레임 오른쪽 끝은 x=182, 제작 패널은 x 185..241.
   var invLayoutOk = false
   var invLayoutTried = false
+  var CRAFT_PANEL = { x: 185, y: 4, w: 56, h: 92 }
   var SLOT_MOVES = [
-    { idx: 1, x: 108, y: 168 }, { idx: 2, x: 126, y: 168 },
-    { idx: 3, x: 108, y: 186 }, { idx: 4, x: 126, y: 186 },
-    { idx: 0, x: 154, y: 177 },
-    { idx: 45, x: 8, y: 177 }
+    { idx: 1, x: 196, y: 20 }, { idx: 2, x: 214, y: 20 },
+    { idx: 3, x: 196, y: 38 }, { idx: 4, x: 214, y: 38 },
+    { idx: 0, x: 204, y: 68 },
+    { idx: 45, x: 8, y: 170 }
   ]
   var slotOrig = null
   var SlotCls = null
@@ -1139,7 +1140,7 @@
         }
       }
       invLayoutOk = true
-      console.info(logTag + '인벤토리 레이아웃 이동 적용 (조합대·보조손 하단 띠)')
+      console.info(logTag + '인벤토리 레이아웃 이동 적용 (조합대 오른쪽 바깥 · 보조손 하단 띠)')
     } catch (e) {
       console.error(logTag + '인벤토리 레이아웃 이동 실패, 옛 배치 유지: ' + e)
       invLayoutOk = false
@@ -1155,7 +1156,7 @@
     return invLayoutOk
   }
 
-  // 작은 화면 — 프레임(246)이 화면을 넘으면 패널 자체를 위로 당긴다 (topPos 직접 대입, 실패 시 무시).
+  // 작은 화면 — 프레임(230)이 화면을 넘으면 패널 자체를 위로 당긴다 (topPos 직접 대입, 실패 시 무시).
   //   화면 인스턴스마다 한 번만. 실패하면 그대로 둔다 (아래 띠가 조금 잘릴 뿐).
   var lastShiftedScreen = null
   function shiftInvUpIfNeeded(scr) {
@@ -1163,44 +1164,101 @@
     lastShiftedScreen = scr
     try {
       var sh = Number(scr.height)
-      if (!(sh > 0) || sh >= 254) return
+      if (!(sh > 0) || sh >= 238) return
       var top = Number(scr.getGuiTop())
-      // 프레임 위끝(top-38)이 2 이상, 아래끝(top-38+246)이 sh-2 이하가 되게
-      var want = Math.min(top, sh - 2 - 246 + INV_TOP)
+      // 프레임 위끝(top-38)이 2 이상, 아래끝(top-38+230)이 sh-2 이하가 되게
+      var want = Math.min(top, sh - 2 - 230 + INV_TOP)
       if (want < 40) want = 40
       if (want >= top) return
       scr.topPos = want
     } catch (e) {}
   }
 
-  // 하단 띠 홈 그리기 — 옮긴 슬롯 아래에 홈을 깐다 (아이템은 바닐라가 슬롯 좌표에 그린다).
-  //   오버레이는 Render Post 라 바닐라 아이템보다 나중에 그려지므로, 홈은 아이템을
-  //   가리지 않게 테두리만 두르고 안쪽은 비운다.
-  function drawBottomBand(g, font, geo) {
+  // 슬롯 홈 테두리 — 오버레이는 Render Post 라 바닐라 아이템보다 나중에 그려지므로
+  //   안쪽을 채우면 아이템·개수·내구도가 가려진다. 테두리만 두르고 안쪽은 비운다.
+  function drawMovedSlotWell(g, lx, ty, x, y) {
+    boxBorder(g, lx + x - 1, ty + y - 1, 20, 20, TH.brassDeep)
+    boxBorder(g, lx + x - 2, ty + y - 2, 22, 22, (0x60A67C37 | 0))
+  }
+
+  // 제작 패널 (v17.5) — 프레임 오른쪽 바깥 세로 패널.
+  //   제목 / 재료 2x2 / 아래 화살표 / 결과. 슬롯 안쪽은 비워 바닐라 아이템이 그대로 보인다.
+  function drawCraftPanel(g, font, geo) {
     if (!invLayoutOk) return
     var lx = geo.left
     var ty = geo.top
-    function well(x, y) {
-      boxBorder(g, lx + x - 1, ty + y - 1, 20, 20, TH.brassDeep)
-      boxBorder(g, lx + x - 2, ty + y - 2, 22, 22, (0x60A67C37 | 0))
+    var px = lx + CRAFT_PANEL.x
+    var py = ty + CRAFT_PANEL.y
+    var pw = CRAFT_PANEL.w
+    var ph = CRAFT_PANEL.h
+    // 그림자
+    fillRect(g, px + 2, py + 3, pw, ph, (0x45000000 | 0))
+    // 판 바탕 — 슬롯 구멍(테두리 포함 22x22)을 피해 가로 띠로 나눠 채운다
+    var holes = [
+      { x: 194, y: 18, w: 40, h: 40 },
+      { x: 202, y: 66, w: 22, h: 22 }
+    ]
+    var yy
+    for (yy = 0; yy < ph; yy++) {
+      var ay = CRAFT_PANEL.y + yy
+      var segs = [[CRAFT_PANEL.x, CRAFT_PANEL.x + pw]]
+      for (var hi = 0; hi < holes.length; hi++) {
+        var hole = holes[hi]
+        if (ay < hole.y || ay >= hole.y + hole.h) continue
+        var next = []
+        for (var si = 0; si < segs.length; si++) {
+          var a = segs[si][0]
+          var b = segs[si][1]
+          if (hole.x > a) next.push([a, Math.min(b, hole.x)])
+          if (hole.x + hole.w < b) next.push([Math.max(a, hole.x + hole.w), b])
+        }
+        segs = next
+      }
+      for (var sj = 0; sj < segs.length; sj++) {
+        if (segs[sj][1] > segs[sj][0]) {
+          fillRect(g, lx + segs[sj][0], py + yy, segs[sj][1] - segs[sj][0], 1, TH.paper)
+        }
+      }
     }
-    // 보조손
-    well(8, 177)
-    drawStr(g, font, '보조손', lx + 2, ty + 199, TH.inkSoft, false)
-    // 조합대 2x2
-    well(108, 168)
-    well(126, 168)
-    well(108, 186)
-    well(126, 186)
-    // 화살표 + 결과
-    txIcon(g, 'arrow', lx + 142, ty + 178, 16)
-    well(154, 177)
-    drawStr(g, font, '제작', lx + 155, ty + 167, TH.inkSoft, false)
+    boxBorder(g, px, py, pw, ph, TH.ink)
+    boxBorder(g, px + 1, py + 1, pw - 2, ph - 2, TH.brassDk)
+    fillRect(g, px + 2, py + 2, pw - 4, 1, TH.paperHi)
+    // 제목
+    drawCenterStr(g, font, '제작', px + Math.round(pw / 2), py + 5, TH.ink, false)
+    fillRect(g, px + 8, py + 15, pw - 16, 1, (0x60A67C37 | 0))
+    // 재료 2x2 + 결과 홈
+    drawMovedSlotWell(g, lx, ty, 196, 20)
+    drawMovedSlotWell(g, lx, ty, 214, 20)
+    drawMovedSlotWell(g, lx, ty, 196, 38)
+    drawMovedSlotWell(g, lx, ty, 214, 38)
+    drawMovedSlotWell(g, lx, ty, 204, 68)
+    // 아래 화살표 (코드 픽셀)
+    var cx = px + Math.round(pw / 2)
+    fillRect(g, cx - 1, py + 55, 3, 6, TH.brassDeep)
+    fillRect(g, cx - 4, py + 60, 9, 2, TH.brassDeep)
+    fillRect(g, cx - 2, py + 62, 5, 2, TH.brassDeep)
+    fillRect(g, cx, py + 64, 1, 2, TH.brassDeep)
+  }
+
+  // 하단 띠 — 보조손 슬롯만 왼쪽에 둔다 (금액 명판은 drawInventoryMoney 가 오른쪽에 그린다).
+  function drawBottomBand(g, font, geo, scr) {
+    if (!invLayoutOk) return
+    var lx = geo.left
+    var ty = geo.top
+    drawMovedSlotWell(g, lx, ty, 8, 170)
+    // 비어 있을 때만 손 표식을 보여 준다 (아이템이 있으면 가리지 않는다)
+    var empty = true
+    try {
+      var menu = scr.getMenu()
+      var st = menu.slots.get(45).getItem()
+      empty = !st || st.isEmpty()
+    } catch (e) {}
+    if (empty) txIcon(g, 'hands', lx + 8, ty + 170, 16)
     // 옛 보조손 홈 자리(x 77..95, y 62..80) 잔상 가리기 — 장신구 패널이 대부분 덮고 왼쪽 3px 만 남는다
     fillRect(g, lx + 76, ty + 61, 4, 20, TH.paper)
   }
 
-  // 장신구 패널 (v17.4) — 캐릭터 오른쪽, 옛 제작칸 자리에 4열x3줄로 12칸 전부 표시.
+  // 장신구 패널 (v17.4, v17.5 에서도 유지) — 캐릭터 오른쪽, 옛 제작칸 자리에 4열x3줄로 12칸 전부 표시.
   //   바닐라 좌표 기준 x 80..172, y 4..82 (92x78). 캐릭터 상자(x 26..75) 오른쪽이며
   //   메인 슬롯 위(y 84)를 넘지 않는다. 셀 20, 간격 1 (아이콘 16 은 셀 가운데).
   //   슬롯 이동(아래 applyInvLayout)이 실패하면 옛 배치인 오른쪽 바깥 2열x6줄 패널로 폴백한다.
@@ -1769,12 +1827,12 @@
 
   // ══════════════════════════════════════════════
   // 인벤토리 확장 창 — 바닐라 176x166 슬롯은 1px 도 가리지 않고 바깥 4면만
-  //   좌우 +6 · 위 +38 · 아래 +42 → 창 188 x 246 (v17.4 하단 띠). 겉벽을 얇게 줄여
+  //   좌우 +6 · 위 +38 · 아래 +26 → 창 188 x 230 (v17.5 하단 띠는 보조손·금액만). 겉벽을 얇게 줄여
   //   바닐라 판이 창 대부분을 차지하게 했다 (폭 비율 83% → 94%).
-  //   높이는 246 — 왼쪽 탭 줄(214)을 이 프레임 가운데에 맞춰 붙인다 (invDock).
+  //   왼쪽 탭 줄(214)을 이 프레임 가운데에 맞춰 붙인다 (invDock).
   var INV_SIDE = 6
   var INV_TOP = 38
-  var INV_BOT = 42
+  var INV_BOT = 26
 
   function invFrameGeom(geo) {
     var bot = invLayoutOk ? INV_BOT : 14
@@ -1783,8 +1841,7 @@
     if (geo.sh > 0) {
       // 작은 화면 — 프레임이 화면(위아래 2px 여백)을 넘지 않게 높이를 줄이고
       //   위치를 화면 안으로 당긴다. 바닐라 패널은 그대로 두고 위/아래 띠
-      //   두께(topPad/botPad)만 줄어든다. 예) 427x240 → h=218, y=2,
-      //   topPad=35(머리띠 내용물 32px 은 들어간다), botPad=17.
+      //   두께(topPad/botPad)만 줄어든다.
       var maxH = geo.sh - 4
       if (h > maxH) h = Math.max(geo.h + 52, maxH)
       if (y < 2) y = 2
@@ -1889,7 +1946,8 @@
     }
     var x = f.x - TAB_STRIP_W
     if (x >= 2) return sideDock(x, y, 'left', m.tabH)
-    var x2 = f.x + f.w
+    // 오른쪽에 붙일 때는 제작 패널(프레임 오른쪽 +3..+59)을 건너뛰어 그 바깥에 붙인다
+    var x2 = f.x + f.w + (invLayoutOk ? 60 : 0)
     if (!(sw > 0) || x2 + TAB_STRIP_W <= sw - 2) return sideDock(x2, y, 'right', m.tabH)
     // 양옆 다 좁다 — 화면 안에 들어가게만 당겨 왼쪽에 붙인다
     var lx = x
@@ -1908,7 +1966,8 @@
     var geo = invGeom(scr)
     var f = invFrameGeom(geo)
     drawInvBands(g, f)
-    drawBottomBand(g, font, geo)
+    drawBottomBand(g, font, geo, scr)
+    drawCraftPanel(g, font, geo)
     drawInvHeader(g, font, f, hit(mx, my, f.x, f.y, f.w, f.topPad))
 
     // 밝은 양피지 패널이라 바닐라 라벨('제작'/'인벤토리')은 그대로 읽힌다.
@@ -1916,7 +1975,7 @@
     var dock = invDock(f, geo)
     drawTabStrip(g, font, dock, 'character', mx, my, areas)
 
-    // 보유 금액 — 제작칸 아래 명판 (툴팁보다 먼저 그려 툴팁이 위에 온다)
+    // 보유 금액 — 하단 띠 명판 (툴팁보다 먼저 그려 툴팁이 위에 온다)
     drawInventoryMoney(g, font, geo)
 
     var jl = null
