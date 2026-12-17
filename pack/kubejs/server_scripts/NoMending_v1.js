@@ -80,7 +80,6 @@
   // 컨테이너 내부(셜커 상자·보따리·백팩) 재귀 정리용 — 없으면 그 경로만 꺼진다
   var McItemContainerContents = loadClass('net.minecraft.world.item.component.ItemContainerContents')
   var McBundleContents = loadClass('net.minecraft.world.item.component.BundleContents')
-  var McNonNullList = loadClass('net.minecraft.core.NonNullList')
   var McItemStack = loadClass('net.minecraft.world.item.ItemStack')
   var McArrayList = loadClass('java.util.ArrayList')
   var McBackpackWrapper = loadClass('net.p3pp3rf1y.sophisticatedbackpacks.backpack.wrapper.BackpackWrapper')
@@ -415,24 +414,54 @@
     return touched
   }
 
+  // 컨테이너(셜커 상자) 칸을 칸 번호 그대로 훑어 정리한다.
+  //   { changed, items } — items 는 칸 번호 순서대로 담은 결과 아이템(빈 칸은 EMPTY).
+  //   copyInto(NonNullList) 는 Rhino 가 인자를 ArrayList 로 바꿔 넘겨 ClassCastException 이 났고
+  //   (2026-12-17 20:57 서버 로그), 그래서 칸 번호로 읽고(getSlots·getStackInSlot)
+  //   ArrayList 로 다시 담아 fromItems(List) 로 쓴다.
+  function cleanContainerContents(contents, slots, depth, out) {
+    var items = new McArrayList()
+    var changed = false
+    for (var i = 0; i < slots; i++) {
+      var inner = null
+      try { inner = contents.getStackInSlot(i) } catch (eGet) { inner = null }
+      if (isEmptyStack(inner)) { items.add(McItemStack.EMPTY); continue }
+      var r = null
+      try { r = cleanStack(inner, depth + 1) } catch (eClean) {
+        warnOnce('nestedClean', '컨테이너 내부 아이템 정리 실패: ' + shortErr(eClean))
+        items.add(inner)
+        continue
+      }
+      if (!r || !r.touched) { items.add(inner); continue }
+      changed = true
+      mergeInto(out, r)
+      if (r.plain > 0) {
+        var book = makePlainBook(inner)
+        items.add(book || inner)
+      } else {
+        items.add(inner)
+      }
+    }
+    return { changed: changed, items: items }
+  }
+
   function cleanNested(stack, depth, out) {
     if (depth >= MAX_NEST_DEPTH || !McDataComponents) return
     // 셜커 상자 등 minecraft:container
     try {
-      if (McItemContainerContents && McNonNullList && McItemStack && McArrayList &&
+      if (McItemContainerContents && McItemStack && McArrayList &&
           stack.has(McDataComponents.CONTAINER)) {
         var contents = stack.get(McDataComponents.CONTAINER)
         if (contents) {
-          var list = McNonNullList.withSize(256, McItemStack.EMPTY)
-          contents.copyInto(list)
-          if (cleanStackList(list, depth, out)) {
-            var last = -1
-            for (var i = list.size() - 1; i >= 0; i--) {
-              if (!isEmptyStack(list.get(i))) { last = i; break }
+          var slots = -1
+          try { slots = Math.floor(Number(contents.getSlots())) } catch (eSlots) { slots = -1 }
+          if (slots < 0) {
+            warnOnce('containerSlots', '셜커 상자의 칸 수를 읽지 못해 내부 정리를 건너뜁니다.')
+          } else {
+            var res = cleanContainerContents(contents, slots, depth, out)
+            if (res.changed) {
+              stack.set(McDataComponents.CONTAINER, McItemContainerContents.fromItems(res.items))
             }
-            var trimmed = new McArrayList()
-            for (var j = 0; j <= last; j++) trimmed.add(list.get(j))
-            stack.set(McDataComponents.CONTAINER, McItemContainerContents.fromItems(trimmed))
           }
         }
       }
