@@ -991,10 +991,10 @@
     return LAY
   }
 
-  var TAB_W = 72
+  var TAB_W = 70
   var TAB_H = 18
   var TAB_Y = 40
-  var TAB_GAP = 3
+  var TAB_GAP = 4
   var POD_BOTTOM = 168
   var LIST_Y = 174
   var ROW_H = 9
@@ -1122,20 +1122,20 @@
 
   function drawTitle(g, font) {
     var tw = 150
-    var th = 28
+    var th = 30
     var tx = Math.round((W - tw) / 2)
     if (!txFit(g, 'title', tx, 6, tw, th)) {
       fillRect(g, tx, 6, tw, th, TH.ink)
       boxBorder(g, tx, 6, tw, th, TH.gold)
     }
-    drawCenterStr(g, font, '서버 랭킹', W / 2, 11, TH.goldHi, true)
+    drawCenterStr(g, font, '서버 랭킹', W / 2, 10, TH.goldHi, true)
     var sub = 'SERVER RANKING'
-    drawCenterStr(g, font, sub, W / 2, 22, TH.gold, false)
+    drawCenterStr(g, font, sub, W / 2, 21, TH.gold, false)
   }
 
   function drawClose(g, font, mx, my) {
     var bx = W - 24
-    var by = 12
+    var by = 14
     var hov = hit(mx, my, bx, by, 14, 14)
     if (!txFit(g, 'close', bx, by, 14, 14)) {
       fillRect(g, bx, by, 14, 14, hov ? TH.gold : TH.ink2)
@@ -1148,7 +1148,7 @@
   function drawRefresh(g, font, mx, my) {
     var spin = (frameNow - state.refreshAt) < 900
     var bx = W - 96
-    var by = 11
+    var by = 12
     var bw = 62
     var bh = 18
     var hov = hit(mx, my, bx, by, bw, bh)
@@ -1203,7 +1203,7 @@
       var iy = TAB_Y + Math.round((TAB_H - isz) / 2)
       if (!txFit(g, ikey, tx + 5, iy, isz, isz)) dot(g, tx + 11, TAB_Y + 9, 3, on ? TH.goldHi : TH.goldDk)
       drawStr(g, font, cat.short, tx + 22, TAB_Y + 5, on ? TH.goldHi : TH.creamDim, on)
-      drawRightStr(g, font, TAB_NUM[i] || '', tx + TAB_W - 12, TAB_Y + 5, on ? TH.gold : (0x66D8B36A | 0), false)
+      drawRightStr(g, font, TAB_NUM[i] || '', tx + TAB_W - 7, TAB_Y + 5, on ? TH.gold : (0x66D8B36A | 0), false)
       addClick(tx, TAB_Y, TAB_W, TAB_H, 'tab', cat.id)
     }
   }
@@ -1279,7 +1279,7 @@
       // ── 값 (단상 몸통)
       if (row) {
         var bigScale = def.rank === 1 ? 1.4 : (def.rank === 2 ? 1.2 : 1.05)
-        var bigY = top + (def.rank === 1 ? 14 : (def.rank === 2 ? 13 : 12))
+        var bigY = top + (def.rank === 1 ? 17 : (def.rank === 2 ? 13 : 12))
         var bigColor = def.rank === 1 ? TH.goldHi : (def.rank === 2 ? TH.silver : TH.bronze)
         drawScaledCenter(g, font, fmtValueCached(cat.id, row.value), x + POD_W / 2, bigY, bigColor, bigScale)
         // 3위 단상은 높이가 모자라 부가 정보를 생략한다
@@ -1287,7 +1287,7 @@
           var ex = extraText(cat.id, row.extra)
           if (ex) {
             var exColor = extraColor(cat.id, row.extra)
-            drawCenterStr(g, font, fitText(font, ex, POD_W - 12), x + POD_W / 2, top + 28, exColor, false)
+            drawCenterStr(g, font, fitText(font, ex, POD_W - 12), x + POD_W / 2, top + 31, exColor, false)
           }
         }
       } else {
@@ -1303,7 +1303,7 @@
       if (row) {
         try { podFace = faceTextureFor(row.uuid, row.name) } catch (eFc) { podFace = null }
       }
-      if (!txFit(g, akey, avX, avY, avSize, avSize)) {
+      if (!podFace && !txFit(g, akey, avX, avY, avSize, avSize)) {
         fillRect(g, avX, avY, avSize, avSize, TH.ink2)
         boxBorder(g, avX, avY, avSize, avSize, def.rank === 1 ? TH.gold : TH.goldDk)
       }
@@ -1328,13 +1328,15 @@
         var nameColor = def.rank === 1 ? TH.goldHi : TH.cream
         if (isMe) nameColor = TH.emerald
         var nameY = avY - 10
-        drawCenterStr(g, font, label, x + POD_W / 2 + 5, nameY, nameColor, true)
         var ck = def.rank === 1 ? 'crownKing' : def.crown
         var cw = def.rank === 1 ? 15 : 12
         var chh = def.rank === 1 ? 13 : 12
-        var cx = x + POD_W / 2 + 5 - Math.round(textWidth(font, label) / 2) - cw - 1
+        var labelW = textWidth(font, label)
+        var groupX = x + Math.round((POD_W - (cw + 2 + labelW)) / 2)
+        if (groupX < x + 1) groupX = x + 1
+        drawStr(g, font, label, groupX + cw + 2, nameY, nameColor, true)
+        var cx = groupX
         var cy = nameY - 2 + Math.round(bob)
-        if (cx < x + 1) cx = x + 1
         if (!txFit(g, ck, cx, cy, cw, chh)) dot(g, cx + cw / 2, cy + chh / 2, 2, TH.gold)
       } else {
         drawCenterStr(g, font, '-', x + POD_W / 2, avY + 8, TH.faint, false)

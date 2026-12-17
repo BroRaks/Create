@@ -269,7 +269,7 @@
   function getCustomStat(player, statId) {
     try {
       var rl = McResourceLocation.parse(fullId(statId))
-      return player.getStats().getValue(McStats.CUSTOM.get(rl))
+      return player.getStats().get(rl)
     } catch (e) {
       return 0
     }
@@ -302,7 +302,10 @@
       if (!reg.containsKey(rl)) return 0
       var obj = regValue(reg, rl)
       if (obj === null || obj === undefined) return 0
-      return player.getStats().getValue(type, obj)
+      // PlayerStatsJS 에는 getValue 가 없다 (전용 메서드 사용)
+      if (kind === 'mined') return player.getStats().getBlocksMined(obj)
+      if (kind === 'killed') return player.getStats().getKilled(obj)
+      return player.getStats().getItemsUsed(obj)
     } catch (e) {
       return 0
     }
@@ -1427,23 +1430,23 @@
   // 기존 유저의 누적 통계를 바닐라 통계로 1회 보정
   function seedTotals(player) {
     var nbt = player.persistentData
-    if (nbt.getInt('stat_seeded') === 1) return
+    if (nbt.getInt('stat_seeded') >= 2) return
     safe('seedTotals', () => {
       if (!McRegistries) return
       var stats = player.getStats()
       var mined = 0
       var kills = 0
       var it = McRegistries.BLOCK.iterator()
-      while (it.hasNext()) mined += stats.getValue(McStats.BLOCK_MINED, it.next())
+      while (it.hasNext()) mined += stats.getBlocksMined(it.next())
       var it2 = McRegistries.ENTITY_TYPE.iterator()
       while (it2.hasNext()) {
         var et = it2.next()
-        if (String(et.getCategory()).toLowerCase() === 'monster') kills += stats.getValue(McStats.ENTITY_KILLED, et)
+        if (String(et.getCategory()).toLowerCase() === 'monster') kills += stats.getKilled(et)
       }
       nbt.putInt('stat_mined_blocks', Math.max(nbt.getInt('stat_mined_blocks'), mined))
       nbt.putInt('stat_mob_kills', Math.max(nbt.getInt('stat_mob_kills'), kills))
     })
-    nbt.putInt('stat_seeded', 1)
+    nbt.putInt('stat_seeded', 2)
   }
 
   PlayerEvents.loggedIn(event => {

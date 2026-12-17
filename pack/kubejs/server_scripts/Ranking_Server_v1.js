@@ -540,7 +540,7 @@
     if (!McStats || !McRL) return 0
     try {
       var rl = McRL.parse('minecraft:' + String(id))
-      return Math.floor(Number(p.getStats().getValue(McStats.CUSTOM.get(rl))) || 0)
+      return Math.floor(Number(p.getStats().get(rl)) || 0)
     } catch (e) {}
     return 0
   }
