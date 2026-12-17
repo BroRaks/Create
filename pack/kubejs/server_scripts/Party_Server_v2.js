@@ -475,7 +475,7 @@
   var SPEAK_MS = 800          // 마지막 음성에서 이 시간 안이면 '말하는 중'
   var VOICE_KEY = 'party_voice_off_v1'
   var VOICE = {
-    ready: false, error: '',
+    ready: false, error: '', fails: 0,
     server: null, activation: null, line: null,
     sources: {},    // uuid → broadcast 소스
     off: {},        // uuid → true (파티 보이스 끔)
@@ -580,7 +580,8 @@
         console.info(logTag + 'Plasmo Voice 활성화 "' + S.PV.ACTIVATION + '" 등록')
       } catch (eB) {
         VOICE.error = 'activation'
-        console.error(logTag + '파티 보이스 활성화를 등록하지 못했습니다: ' + eB)
+        VOICE.fails++
+        if (VOICE.fails <= 3) console.error(logTag + '파티 보이스 활성화를 등록하지 못했습니다: ' + eB)
         return false
       }
     }
@@ -607,7 +608,8 @@
       })
     } catch (eR) {
       VOICE.error = 'listener'
-      console.error(logTag + '파티 보이스 리스너를 연결하지 못했습니다: ' + eR)
+      VOICE.fails++
+      if (VOICE.fails <= 3) console.error(logTag + '파티 보이스 리스너를 연결하지 못했습니다: ' + eR)
       return false
     }
 
