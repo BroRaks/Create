@@ -40,7 +40,10 @@
 //     마이크가 작게 잡히면 그 화면의 임계값(activation threshold, 기본 -30dB)을 내리면 된다.
 
 (function () {
-  var MARKER_NAME = '.raks-voice-activation.txt'
+  // 2.2.x 로 올리면 client.toml 의 활성화 설정 칸 이름이 UUID → 이름으로 바뀌어
+  // 예전 값이 없는 칸으로 보인다(기본 눌러서 말하기). 그래서 기록 파일 이름을 v2 로 새로 써서
+  // 이번 한 번은 다시 '음성 감지' 로 맞춰 준다. 이후 유지은 기존과 같다(한 번 처리한 활성화는 안 건드린다).
+  var MARKER_NAME = '.raks-voice-activation-v2.txt'
   var TYPE_PUSH_TO_TALK = 'PUSH_TO_TALK'
   var TYPE_VOICE = 'VOICE'
 
