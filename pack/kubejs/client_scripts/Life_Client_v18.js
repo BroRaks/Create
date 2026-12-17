@@ -2807,6 +2807,8 @@
     try { scr = event.getContainerScreen() } catch (e0) { scr = null }
     if (!scr) { try { scr = event.getScreen() } catch (e1) { scr = null } }
     if (!isInventoryScreen(scr)) return
+    // Curios 화면은 자기 판을 그리므로 우리 창을 겹쳐 그리지 않는다 (장신구 칸은 인벤토리에서 직접 쓴다)
+    if (isCuriosScreen(scr)) return
     if (!loggedBgOnce) {
       loggedBgOnce = true
       console.info(logTag + 'ContainerScreenEvent$Render$Background fired: ' + screenClassName(scr))
