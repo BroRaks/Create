@@ -586,8 +586,8 @@ public sealed class MainForm : Form
             : !string.IsNullOrWhiteSpace(_manifest?.Version) ? _manifest!.Version
             : null;
         var text = packVersion != null
-            ? $"팩 v{packVersion} · 런처 v{PatcherConfig.AppVersion}"
-            : $"런처 v{PatcherConfig.AppVersion}";
+            ? $"v{packVersion}"
+            : $"v{PatcherConfig.AppVersion}";
         DrawText(g, text, _fVersion, Color.FromArgb(130, 220, 212, 196),
             new Rectangle(Px(48), h - Px(34), Px(340), Px(20)),
             TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding, shadow: true);
