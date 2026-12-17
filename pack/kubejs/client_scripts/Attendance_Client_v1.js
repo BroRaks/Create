@@ -286,7 +286,7 @@
     if (!s) return
     var x0 = Math.round(x)
     var y0 = Math.round(y)
-    var sh = !!shadow
+    var sh = false // 글씨 그림자 끔 (양피지에서 두 겹으로 보임)
     var col = color | 0
     try {
       if (typeof g[DRAW_STR_SIG] === 'function') {
@@ -849,8 +849,7 @@
       fillRect(g, dx2 - 2, dcy - 2, 5, 5, argb(Math.round(alpha * 0.9), 210, 160, 70))
       fillRect(g, dx2 - 1, dcy - 1, 3, 3, argb(Math.round(alpha * 0.9), 255, 232, 168))
     }
-    drawCenterScaled(g, font, String(b.text), x + w / 2, y + 7, 1.05, argb(alpha, 62, 32, 8), false)
-    drawCenterScaled(g, font, String(b.text), x + w / 2, y + 6, 1.05, argb(Math.round(alpha * 0.55), 255, 238, 180), false)
+    drawCenterScaled(g, font, String(b.text), x + w / 2, y + 6, 1.05, argb(alpha, 62, 32, 8), false)
   }
 
   function drawGrid(g, font, L, st, now, mx, my, pushClick) {
