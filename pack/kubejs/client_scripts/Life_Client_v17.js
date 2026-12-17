@@ -2,6 +2,14 @@
 // 생활 수첩 + 인벤토리 확장 창 + 왼쪽 사이드 독 + 장신구(Curios) 칸 + 위치 공유 HUD
 // 필요: kubejs/startup_scripts/Life_Shared_v3.js + kubejs/server_scripts/Life_Server_v5.js
 //
+// v17.4 — 인벤토리 레이아웃 변경
+//   · 장신구 12칸 전부 표시 — 캐릭터 오른쪽(옛 제작칸 자리)에 4열x3줄 패널로 이동.
+//     (2열x6줄 세로 패널은 캐릭터 오른쪽 공간(높이 78)에 들어가지 않아 4x3 으로 눕혔다)
+//   · 조합대(2x2+결과)와 보조손 슬롯을 인벤토리 하단 띠 오른쪽/왼쪽으로 이동
+//     (Slot x/y 직접 대입으로 실제 슬롯 좌표를 옮긴다 — 클릭·툴팁·드래그가 그대로 동작.
+//      실패하면 옛 배치(오른쪽 바깥 2x6 패널 + 바닐라 제작칸)로 폴백)
+//   · 금액 명판은 하단 띠 가운데로 이동. 프레임 아래 띠 14 -> 42 (전체 높이 246)
+//
 // v17.3 — 사이드 독 탭 순서 변경 (자주 쓰는 순)
 //   · 캐릭터 · 상점 · 거래소 · 우편함 · 생활 · 지도 · 파티 · 출석 · 랭킹
 //
@@ -886,18 +894,17 @@
     return w
   }
 
-  // 인벤토리 금액 명판 — 제작칸 아래 빈 공간에 고정한다.
-  //   바닐라 좌표 기준 x 97..172, y 58..78 (75x20):
-  //   제작칸 아래 끝(y=54)과 메인 슬롯 위(y=84) 사이이며,
-  //   왼손 슬롯(x 77..95, y 62..80)과도 겹치지 않는다.
-  var INV_MONEY_X = 97
-  var INV_MONEY_Y = 58
+  // 인벤토리 금액 명판 — 하단 띠 가운데에 고정한다 (v17.4).
+  //   바닐라 좌표 기준 x 30..105, y 177..197 (75x20):
+  //   왼쪽 보조손 슬롯(x 8..26), 오른쪽 조합대(x 108..)와 겹치지 않는다.
+  var INV_MONEY_X = 30
+  var INV_MONEY_Y = 177
   var INV_MONEY_W = 75
   var INV_MONEY_H = 20
 
   function drawInventoryMoney(g, font, geo) {
-    var x = Math.round(geo.left + INV_MONEY_X)
-    var y = Math.round(geo.top + INV_MONEY_Y)
+    var x = Math.round(geo.left + (invLayoutOk ? INV_MONEY_X : 97))
+    var y = Math.round(geo.top + (invLayoutOk ? INV_MONEY_Y : 58))
     var w = INV_MONEY_W
     var h = INV_MONEY_H
     var text = moneyText()
@@ -946,15 +953,15 @@
     slots: [], at: 0, fail: 0, err: ''
   }
 
-  var CURIO_ORDER = ['necklace', 'ring', 'belt', 'charm', 'back', 'head', 'hands', 'feet', 'curio']
+  var CURIO_ORDER = ['necklace', 'ring', 'bracelet', 'belt', 'charm', 'back', 'head', 'body', 'hands', 'curio', 'bank_meter', 'card']
   var CURIO_NAME = {
     necklace: '목걸이', ring: '반지', belt: '허리띠', charm: '부적', back: '등',
-    head: '머리', hands: '손', feet: '발', curio: '장신구'
+    head: '머리', hands: '손', feet: '발', curio: '장신구', body: '몸', bracelet: '팔찌', bank_meter: '은행계량기', card: '카드'
   }
   var CURIO_GLYPH = {
     necklace: 'necklace', ring: 'ring', belt: 'belt', charm: 'charm', back: 'back',
     head: 'head', hands: 'hands', feet: 'feet', curio: 'trinket', trinket: 'trinket',
-    bracelet: 'hands', 'body': 'back', 'token': 'charm'
+    bracelet: 'hands', 'body': 'back', 'token': 'charm', bank_meter: 'coinbag', card: 'trinket'
   }
 
   function curioGlyph(type) {
@@ -1086,38 +1093,159 @@
     return function () { tapTab(id) }
   }
 
-  // 장신구 패널 — 오른쪽(자리가 없으면 아래/위)에 놓는다. 크기는 64x140 고정.
-  //   판은 텍스처 스프라이트(REG.jewel 88x168)를 줄이면 홈이 왜곡되므로
-  //   코드로 그린다 (drawPanel + drawSlotWell). 프레임과의 간격은 3px.
-  var JW = 64
-  var JH = 140
-  var JCOLS = 2
-  var JROWS = 4
-  var JCELL = 22
-  var JCELLS = 8
+  // ── 인벤토리 레이아웃 이동 (v17.4) ───────────────────────────────────
+  //   조합대(결과 0 · 재료 1~4)와 보조손(45) 슬롯의 실제 좌표를 하단 띠로 옮긴다.
+  //   Slot.x/y 는 final 이지만 Rhino 직접 대입이 통한다 (프로브 실측). 한 번이라도 실패하면 전부 되돌리고
+  //   옛 배치로 폴백한다 (invLayoutOk=false → 장신구 바깥 패널 + 금액 명판 옛 자리).
+  //   좌표는 바닐라 패널(176x166) 기준 상대값 — 하단 띠는 y 166..208.
+  var invLayoutOk = false
+  var invLayoutTried = false
+  var SLOT_MOVES = [
+    { idx: 1, x: 108, y: 168 }, { idx: 2, x: 126, y: 168 },
+    { idx: 3, x: 108, y: 186 }, { idx: 4, x: 126, y: 186 },
+    { idx: 0, x: 154, y: 177 },
+    { idx: 45, x: 8, y: 177 }
+  ]
+  var slotOrig = null
+  var SlotCls = null
+  try { SlotCls = Java.loadClass('net.minecraft.world.inventory.Slot') } catch (eSlot) { SlotCls = null }
+
+  function setSlotXY(slot, x, y) {
+    // Slot.x/y 는 final 이지만 Rhino 직접 대입이 통한다 (서버 부팅 프로브 실측)
+    slot.x = x
+    slot.y = y
+    return Number(slot.x) === x && Number(slot.y) === y
+  }
+
+  function applyInvLayout(scr) {
+    if (invLayoutTried) return invLayoutOk
+    if (!SlotCls || !scr) return false
+    var menu = null
+    try { menu = scr.getMenu() } catch (e0) { menu = null }
+    if (!menu || !menu.slots) return false
+    invLayoutTried = true
+    try {
+      var slots = menu.slots
+      if (Number(slots.size()) <= 45) return false
+      slotOrig = []
+      var i
+      for (i = 0; i < SLOT_MOVES.length; i++) {
+        var sl = slots.get(SLOT_MOVES[i].idx)
+        slotOrig.push({ idx: SLOT_MOVES[i].idx, x: Number(sl.x), y: Number(sl.y) })
+      }
+      for (i = 0; i < SLOT_MOVES.length; i++) {
+        if (!setSlotXY(slots.get(SLOT_MOVES[i].idx), SLOT_MOVES[i].x, SLOT_MOVES[i].y)) {
+          throw new Error('slot move verify failed')
+        }
+      }
+      invLayoutOk = true
+      console.info(logTag + '인벤토리 레이아웃 이동 적용 (조합대·보조손 하단 띠)')
+    } catch (e) {
+      console.error(logTag + '인벤토리 레이아웃 이동 실패, 옛 배치 유지: ' + e)
+      invLayoutOk = false
+      // 부분 적용됐으면 원래 좌표로 되돌린다
+      try {
+        if (slotOrig) {
+          for (var j = 0; j < slotOrig.length; j++) {
+            setSlotXY(menu.slots.get(slotOrig[j].idx), slotOrig[j].x, slotOrig[j].y)
+          }
+        }
+      } catch (e2) {}
+    }
+    return invLayoutOk
+  }
+
+  // 작은 화면 — 프레임(246)이 화면을 넘으면 패널 자체를 위로 당긴다 (topPos 직접 대입, 실패 시 무시).
+  //   화면 인스턴스마다 한 번만. 실패하면 그대로 둔다 (아래 띠가 조금 잘릴 뿐).
+  var lastShiftedScreen = null
+  function shiftInvUpIfNeeded(scr) {
+    if (!invLayoutOk || !scr || scr === lastShiftedScreen) return
+    lastShiftedScreen = scr
+    try {
+      var sh = Number(scr.height)
+      if (!(sh > 0) || sh >= 254) return
+      var top = Number(scr.getGuiTop())
+      // 프레임 위끝(top-38)이 2 이상, 아래끝(top-38+246)이 sh-2 이하가 되게
+      var want = Math.min(top, sh - 2 - 246 + INV_TOP)
+      if (want < 40) want = 40
+      if (want >= top) return
+      scr.topPos = want
+    } catch (e) {}
+  }
+
+  // 하단 띠 홈 그리기 — 옮긴 슬롯 아래에 홈을 깐다 (아이템은 바닐라가 슬롯 좌표에 그린다).
+  //   오버레이는 Render Post 라 바닐라 아이템보다 나중에 그려지므로, 홈은 아이템을
+  //   가리지 않게 테두리만 두르고 안쪽은 비운다.
+  function drawBottomBand(g, font, geo) {
+    if (!invLayoutOk) return
+    var lx = geo.left
+    var ty = geo.top
+    function well(x, y) {
+      boxBorder(g, lx + x - 1, ty + y - 1, 20, 20, TH.brassDeep)
+      boxBorder(g, lx + x - 2, ty + y - 2, 22, 22, (0x60A67C37 | 0))
+    }
+    // 보조손
+    well(8, 177)
+    drawStr(g, font, '보조손', lx + 2, ty + 199, TH.inkSoft, false)
+    // 조합대 2x2
+    well(108, 168)
+    well(126, 168)
+    well(108, 186)
+    well(126, 186)
+    // 화살표 + 결과
+    txIcon(g, 'arrow', lx + 142, ty + 178, 16)
+    well(154, 177)
+    drawStr(g, font, '제작', lx + 155, ty + 167, TH.inkSoft, false)
+    // 옛 보조손 홈 자리(x 77..95, y 62..80) 잔상 가리기 — 장신구 패널이 대부분 덮고 왼쪽 3px 만 남는다
+    fillRect(g, lx + 76, ty + 61, 4, 20, TH.paper)
+  }
+
+  // 장신구 패널 (v17.4) — 캐릭터 오른쪽, 옛 제작칸 자리에 4열x3줄로 12칸 전부 표시.
+  //   바닐라 좌표 기준 x 80..172, y 4..82 (92x78). 캐릭터 상자(x 26..75) 오른쪽이며
+  //   메인 슬롯 위(y 84)를 넘지 않는다. 셀 20, 간격 1 (아이콘 16 은 셀 가운데).
+  //   슬롯 이동(아래 applyInvLayout)이 실패하면 옛 배치인 오른쪽 바깥 2열x6줄 패널로 폴백한다.
+  var JCELLS = 12
+  var JIN = { x: 80, y: 4, w: 92, h: 78, cols: 4, rows: 3, cell: 20, step: 21, padX: 4, padY: 12 }
+  var JOUT = { w: 64, h: 188, cols: 2, rows: 6, cell: 22, stepX: 28, stepY: 24, padX: 8, padY: 28 }
 
   function jewelLayout(f, geo, dockRight) {
+    if (invLayoutOk) {
+      return { x: geo.left + JIN.x, y: geo.top + JIN.y, w: JIN.w, h: JIN.h,
+               cols: JIN.cols, rows: JIN.rows, cell: JIN.cell,
+               stepX: JIN.step, stepY: JIN.step, padX: JIN.padX, padY: JIN.padY,
+               visible: true, side: 'inside' }
+    }
+    var JW = JOUT.w
+    var JH = JOUT.h
     var x = f.x + f.w + 3
     var y = f.y + Math.round((f.h - JH) / 2)
     if (y < 2) y = 2
     if (y + JH > geo.sh - 2) y = geo.sh - 2 - JH
     if (!dockRight && x + JW <= geo.sw - 2 && y >= 2 && y + JH <= geo.sh - 2) {
-      return { x: x, y: y, w: JW, h: JH, visible: true, side: 'right' }
+      return { x: x, y: y, w: JW, h: JH, cols: JOUT.cols, rows: JOUT.rows, cell: JOUT.cell,
+               stepX: JOUT.stepX, stepY: JOUT.stepY, padX: JOUT.padX, padY: JOUT.padY,
+               visible: true, side: 'right' }
     }
-    // 아래
     if (f.y + f.h + 4 + JH <= geo.sh - 2) {
-      return { x: Math.max(2, Math.min(f.x + Math.round((f.w - JW) / 2), geo.sw - 2 - JW)), y: f.y + f.h + 4, w: JW, h: JH, visible: true, side: 'below' }
+      return { x: Math.max(2, Math.min(f.x + Math.round((f.w - JW) / 2), geo.sw - 2 - JW)), y: f.y + f.h + 4, w: JW, h: JH,
+               cols: JOUT.cols, rows: JOUT.rows, cell: JOUT.cell,
+               stepX: JOUT.stepX, stepY: JOUT.stepY, padX: JOUT.padX, padY: JOUT.padY,
+               visible: true, side: 'below' }
     }
-    // 위
     if (f.y - 4 - JH >= 2) {
-      return { x: Math.max(2, Math.min(f.x + Math.round((f.w - JW) / 2), geo.sw - 2 - JW)), y: f.y - 4 - JH, w: JW, h: JH, visible: true, side: 'above' }
+      return { x: Math.max(2, Math.min(f.x + Math.round((f.w - JW) / 2), geo.sw - 2 - JW)), y: f.y - 4 - JH, w: JW, h: JH,
+               cols: JOUT.cols, rows: JOUT.rows, cell: JOUT.cell,
+               stepX: JOUT.stepX, stepY: JOUT.stepY, padX: JOUT.padX, padY: JOUT.padY,
+               visible: true, side: 'above' }
     }
-    return { x: 0, y: 0, w: JW, h: JH, visible: false, side: 'none' }
+    return { x: 0, y: 0, w: JW, h: JH, cols: JOUT.cols, rows: JOUT.rows, cell: JOUT.cell,
+             stepX: JOUT.stepX, stepY: JOUT.stepY, padX: JOUT.padX, padY: JOUT.padY,
+             visible: false, side: 'none' }
   }
 
-  // 칸 위치 (텍스처에 파인 홈과 같은 좌표)
-  function jewelCellX(jl, col) { return jl.x + 8 + col * 28 }
-  function jewelCellY(jl, row) { return jl.y + 28 + row * 24 }
+  // 칸 위치 — 그리기와 클릭 판정이 같은 값을 쓴다
+  function jewelCellX(jl, col) { return jl.x + jl.padX + col * jl.stepX }
+  function jewelCellY(jl, row) { return jl.y + jl.padY + row * jl.stepY }
 
   // ── 패널에 그릴 칸 목록 ─────────────────────────────────────────────
   //   실제 Curios 슬롯을 순서대로 담는다. 슬롯을 못 읽으면(모드 없음) 빈 칸 6개를 보여 준다.
@@ -1180,69 +1308,75 @@
 
   function drawJewelPanel(g, font, jl, mx, my, areas) {
     if (!jl || !jl.visible) return
-    // 판 — 코드로 그린다 (작아진 크기에 맞춰 홈 위치가 정확히 맞는다)
+    // 판 — 코드로 그린다 (홈 위치가 칸 좌표와 정확히 맞는다)
     drawPanel(g, jl.x, jl.y, jl.w, jl.h, 'leather')
     var r0
     var c0
-    for (r0 = 0; r0 < JROWS; r0++) {
-      for (c0 = 0; c0 < JCOLS; c0++) {
-        drawSlotWell(g, jewelCellX(jl, c0), jewelCellY(jl, r0), JCELL, JCELL, 'normal')
+    for (r0 = 0; r0 < jl.rows; r0++) {
+      for (c0 = 0; c0 < jl.cols; c0++) {
+        drawSlotWell(g, jewelCellX(jl, c0), jewelCellY(jl, r0), jl.cell, jl.cell, 'normal')
       }
     }
-    // 제목 띠 — 톱니 + 이름 + 구분선
-    txIcon(g, 'gear', jl.x + 6, jl.y + 5, 16)
-    drawStr(g, font, '장신구', jl.x + 26, jl.y + 9, TH.ink, false)
-    fillRect(g, jl.x + 6, jl.y + 24, jl.w - 12, 1, (0x50000000 | 0))
-
-    var list = curioCellList()
-    var held = carriedStack()
-    var i
-    for (i = 0; i < list.length; i++) {
-      var col = i % JCOLS
-      var row = Math.floor(i / JCOLS)
-      var sx = jewelCellX(jl, col)
-      var sy = jewelCellY(jl, row)
-      var hov = hit(mx, my, sx, sy, JCELL, JCELL)
-      var item = list[i]
-      var has = !!item.stack
-      if (has) {
-        drawStackAt(g, item.stack, sx + 3, sy + 3)
-      } else {
-        txIcon(g, curioGlyph(item.type), sx + 3, sy + 3, 16)
-      }
-      // 커서에 맞는 장신구를 들었으면 그 칸이 은은하게 빛난다
-      if (!item.locked && curioAccepts(item.type, held)) {
-        fillRect(g, sx, sy, JCELL, JCELL, (0x38B98A3E | 0))
-        boxBorder(g, sx, sy, JCELL, JCELL, (0x80B98A3E | 0))
-      }
-      if (item.locked) {
-        fillRect(g, sx, sy, JCELL, JCELL, (0x44000000 | 0))
-      }
-      if (hov) {
-        boxBorder(g, sx - 1, sy - 1, JCELL + 2, JCELL + 2, TH.brassHi)
-        fillRect(g, sx, sy, JCELL, 1, (0x50FFF8E8 | 0))
-      }
-      if (areas) {
-        areas.push({ x: sx, y: sy, w: JCELL, h: JCELL, fn: makeCurioClick(item), tip: item })
-      }
-    }
-    // 칸이 8개보다 적으면 남는 홈은 잠근 것처럼 어둡게 — 텍스처 홈은 그대로 보인다
-    for (i = list.length; i < JCELLS; i++) {
-      var ex = jewelCellX(jl, i % JCOLS)
-      var ey = jewelCellY(jl, Math.floor(i / JCOLS))
-      fillRect(g, ex, ey, JCELL, JCELL, (0x55000000 | 0))
-    }
-
-    // 아래 — 장착 수 / 안내
+    // 장착 수
     var equipped = 0
     var total = 0
+    var i
     for (i = 0; i < CUR.slots.length; i++) {
       total++
       if (CUR.slots[i].stack) equipped++
     }
-    var foot = total > 0 ? (equipped + ' / ' + total) : '장신구 없음'
-    drawStr(g, font, fitText(font, foot, JW - 32), jl.x + 8, jl.y + JH - 14, TH.creamDim, false)
-    txIcon(g, 'arrow', jl.x + JW - 22, jl.y + JH - 19, 16)
+    if (jl.side === 'inside') {
+      // 제목 띠 (12px) — 이름 왼쪽, 장착 수 오른쪽
+      drawStr(g, font, '장신구', jl.x + 5, jl.y + 2, TH.ink, false)
+      var cnt = total > 0 ? (equipped + ' / ' + total) : ''
+      if (cnt) drawStr(g, font, cnt, jl.x + jl.w - 5 - font.width(cnt), jl.y + 2, TH.inkSoft, false)
+    } else {
+      txIcon(g, 'gear', jl.x + 6, jl.y + 5, 16)
+      drawStr(g, font, '장신구', jl.x + 26, jl.y + 9, TH.ink, false)
+      fillRect(g, jl.x + 6, jl.y + 24, jl.w - 12, 1, (0x50000000 | 0))
+      var foot = total > 0 ? (equipped + ' / ' + total) : '장신구 없음'
+      drawStr(g, font, fitText(font, foot, jl.w - 32), jl.x + 8, jl.y + jl.h - 14, TH.creamDim, false)
+      txIcon(g, 'arrow', jl.x + jl.w - 22, jl.y + jl.h - 19, 16)
+    }
+
+    var list = curioCellList()
+    var held = carriedStack()
+    var iconOff = Math.round((jl.cell - 16) / 2)
+    for (i = 0; i < list.length; i++) {
+      var col = i % jl.cols
+      var row = Math.floor(i / jl.cols)
+      var sx = jewelCellX(jl, col)
+      var sy = jewelCellY(jl, row)
+      var hov = hit(mx, my, sx, sy, jl.cell, jl.cell)
+      var item = list[i]
+      var has = !!item.stack
+      if (has) {
+        drawStackAt(g, item.stack, sx + iconOff, sy + iconOff)
+      } else {
+        txIcon(g, curioGlyph(item.type), sx + iconOff, sy + iconOff, 16)
+      }
+      // 커서에 맞는 장신구를 들었으면 그 칸이 은은하게 빛난다
+      if (!item.locked && curioAccepts(item.type, held)) {
+        fillRect(g, sx, sy, jl.cell, jl.cell, (0x38B98A3E | 0))
+        boxBorder(g, sx, sy, jl.cell, jl.cell, (0x80B98A3E | 0))
+      }
+      if (item.locked) {
+        fillRect(g, sx, sy, jl.cell, jl.cell, (0x44000000 | 0))
+      }
+      if (hov) {
+        boxBorder(g, sx - 1, sy - 1, jl.cell + 2, jl.cell + 2, TH.brassHi)
+        fillRect(g, sx, sy, jl.cell, 1, (0x50FFF8E8 | 0))
+      }
+      if (areas) {
+        areas.push({ x: sx, y: sy, w: jl.cell, h: jl.cell, fn: makeCurioClick(item), tip: item })
+      }
+    }
+    // 칸이 12개보다 적으면 남는 홈은 잠근 것처럼 어둡게
+    for (i = list.length; i < JCELLS; i++) {
+      var ex = jewelCellX(jl, i % jl.cols)
+      var ey = jewelCellY(jl, Math.floor(i / jl.cols))
+      fillRect(g, ex, ey, jl.cell, jl.cell, (0x55000000 | 0))
+    }
   }
 
   // 툴팁용 — 마우스가 올라간 장신구 칸
@@ -1635,15 +1769,16 @@
 
   // ══════════════════════════════════════════════
   // 인벤토리 확장 창 — 바닐라 176x166 슬롯은 1px 도 가리지 않고 바깥 4면만
-  //   좌우 +6 · 위 +38 · 아래 +14 → 창 188 x 218. 겉벽을 얇게 줄여
+  //   좌우 +6 · 위 +38 · 아래 +42 → 창 188 x 246 (v17.4 하단 띠). 겉벽을 얇게 줄여
   //   바닐라 판이 창 대부분을 차지하게 했다 (폭 비율 83% → 94%).
-  //   높이는 218 — 왼쪽 탭 줄(214)을 이 프레임 가운데에 맞춰 붙인다 (invDock).
+  //   높이는 246 — 왼쪽 탭 줄(214)을 이 프레임 가운데에 맞춰 붙인다 (invDock).
   var INV_SIDE = 6
   var INV_TOP = 38
-  var INV_BOT = 14
+  var INV_BOT = 42
 
   function invFrameGeom(geo) {
-    var h = geo.h + INV_TOP + INV_BOT
+    var bot = invLayoutOk ? INV_BOT : 14
+    var h = geo.h + INV_TOP + bot
     var y = geo.top - INV_TOP
     if (geo.sh > 0) {
       // 작은 화면 — 프레임이 화면(위아래 2px 여백)을 넘지 않게 높이를 줄이고
@@ -1769,9 +1904,11 @@
     //   Tooltip_Client_v1 의 RPG 툴팁 카드는 CARD_Z(800) 로, 그것도 ScreenEvent$Render$Post 의
     //   가장 낮은 우선순위에서 이 오버레이보다 나중에 그리므로 카드가 늘 위에 온다
     //   (2026-12-15 "UI가 뒤에있어" 수정). 여기서 z 를 올리면 카드가 다시 가려지므로 올리지 않는다.
+    applyInvLayout(scr)
     var geo = invGeom(scr)
     var f = invFrameGeom(geo)
     drawInvBands(g, f)
+    drawBottomBand(g, font, geo)
     drawInvHeader(g, font, f, hit(mx, my, f.x, f.y, f.w, f.topPad))
 
     // 밝은 양피지 패널이라 바닐라 라벨('제작'/'인벤토리')은 그대로 읽힌다.
@@ -1829,6 +1966,7 @@
 
   // 인벤토리 클릭 판정 — 먼저 그려 둔 영역(areas)을 뒤에서부터 검사
   function invAreas(scr) {
+    applyInvLayout(scr)
     var geo = invGeom(scr)
     var f = invFrameGeom(geo)
     var out = []
@@ -1849,10 +1987,10 @@
         var c
         for (c = 0; c < cells.length; c++) {
           out.push({
-            x: jewelCellX(jl, c % JCOLS),
-            y: jewelCellY(jl, Math.floor(c / JCOLS)),
-            w: JCELL,
-            h: JCELL,
+            x: jewelCellX(jl, c % jl.cols),
+            y: jewelCellY(jl, Math.floor(c / jl.cols)),
+            w: jl.cell,
+            h: jl.cell,
             fn: makeCurioClick(cells[c])
           })
         }
@@ -2562,6 +2700,8 @@
       console.info(logTag + 'ScreenEvent$Init$Post fired: ' + screenClassName(scr))
     }
     if (!isInventoryScreen(scr)) return
+    applyInvLayout(scr)
+    shiftInvUpIfNeeded(scr)
     hideRecipeBookButton(scr)
     hideCuriosButton(scr)
     requestBarInfo()
