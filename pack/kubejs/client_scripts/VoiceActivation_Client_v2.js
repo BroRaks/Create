@@ -78,7 +78,10 @@
     FileReader = null
     BufferedReader = null
     Files = null
-    console.warn('[VoiceActivation] 파일 API 를 쓸 수 없습니다(기록 없이 동작): ' + e3)
+    //  KubeJS 2101 은 java.io.File · java.nio.file.Files 를 '클래스 필터'로 막는다
+    //  (Class is not allowed by class filter!). 이 팩에서는 늘 그렇기 때문에 WARN 을 남기지 않는다.
+    //  기록 파일이 없으면 '기록 없이' 동작한다 — 접속할 때마다 한 번 활성화 방식을 VOICE 로 맞춘다(예전과 같다).
+    console.info('[VoiceActivation] 파일 API 는 이 KubeJS 버전에서 막혀 있습니다(클래스 필터) — 기록 없이 동작')
   }
 
   var known = null // { '활성화 UUID': true } — 이미 처리한 활성화
