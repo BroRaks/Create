@@ -1,13 +1,13 @@
 // kubejs/client_scripts/Pause_Client_v1.js
-// ESC 일시정지 메뉴 — 「오래된 양피지 + 밝은 양피지」 (인벤토리·파티와 같은 스타일)
-// 필요: kubejs/assets/kubejs/textures/gui/pause_parchment/ · kubejs/assets/minecraft/font/maplestory.ttf
+// ESC 일시정지 메뉴 — 「왼쪽 사이드 패널」 (시안 B, 2026-12-18)
 //
 // ── 무엇을 하나 ────────────────────────────────────────────────────
-//   ESC 를 누르면 바닐라 PauseScreen 대신 이 창이 뜬다.
-//     · 좌측: 계속하기(민트 발광) · 설정 · 나가기 — 같은 크기의 유리 카드 3장
-//     · 우측: 2×3 타일 — 프로필 · 상점 · 출석 · 우편함 · 랭킹 · 거래소
+//   ESC 를 누르면 바닐라 PauseScreen 대신 왼쪽에 양피지 패널이 뜬다 (게임 화면은 뒤에 비친다).
+//     · 상단: PAUSE / 일시 정지 · 서버 이름
+//     · 목록: 프로필 · 상점 · 출석 · 우편함 · 랭킹 · 거래소 (아이콘+이름 한 줄씩)
 //         누르면 창을 닫고 각각 /프로필 /상점 /출석 /우편함 /랭킹 /경매 를 실행한다
-//     · 상단: PAUSE / 일시 정지 + 서버 상태 뱃지 · 하단: [ESC] · [TAB] 안내
+//     · 하단: 계속하기 · 설정 · 나가기 버튼 3개 (나가기는 확인 창)
+//     · ESC = 게임으로, TAB/F1 = UI 숨기기 (안내 문구는 시안대로 생략)
 //   바닐라의 피드백 보내기 · 버그 신고 · LAN 에 열기 · 발전 과제 · 통계 단추는 창 자체를
 //   갈아 끼우므로 남지 않는다.
 //
@@ -29,10 +29,10 @@
 //       → JavaAdapter 의 mouseClicked + ScreenEvent$MouseButtonPressed$Pre 두 길로 받는다
 //
 // ── 그리기 규칙 (다른 스크립트와 같다) ──────────────────────────────
-//   · 텍스처는 1:1 픽셀 blit (11인자). 디자인 캔버스 640x360 기준 크기 그대로 찍는다.
-//   · 화면이 작으면 k = min((w-8)/640, (h-8)/360) 로 통째로 줄이고 가운데 정렬한다 (최대 2배).
-//   · g.fill 은 끝점 좌표 → fillRect 헬퍼만 쓴다. 8자리 색은 |0.
-//   · 텍스처가 없거나 blit 이 실패하면 그 조각만 fill 로 폴백한다.
+//   · 패널·목록·버튼은 코드로 그린다 (텍스처는 아이콘과 확인 창만). 디자인 기준 높이 360,
+ //     패널 폭 216. 화면 높이에 맞춰 통째로 줄이고 왼쪽 끝에 붙인다 (최대 2.5배).
+ //   · g.fill 은 끝점 좌표 → fillRect 헬퍼만 쓴다. 8자리 색은 |0.
+ //   · 아이콘 텍스처가 없거나 blit 이 실패하면 그 조각만 fill 로 폴백한다.
 
 (() => {
   var McMinecraft = Java.loadClass('net.minecraft.client.Minecraft')
@@ -47,32 +47,27 @@
   //  좌표 — work/esc/spec.py 와 같은 값 (텍스처·미리보기·게임이 한 기준을 본다)
   // ══════════════════════════════════════════════════════════════
   var S = {
-    W: 640, H: 360,
-    cardX: 92, cardW: 196, cardH: 63, cardPad: 5,
-    cardIcon: 20, cardIconX: 18, cardTextX: 46, cardTextScale: 2,
-    tileX: 358, tileW: 90, tileGap: 10, tileH: 63, tilePad: 4,
-    tileIcon: 34, tileIconY: 6, tileTextY: 44,
-    rows: [90, 163, 236],
-    head: { x: 24, titleY: 28, titleScale: 2, subY: 50, ruleY: 64, ruleW: 22, right: 616, rightY: 28 },
-    // 하단 안내는 창 테두리 안쪽에 둔다 — 예전 textY 344 는 키캡 하단이 359(캔버스 360)에
-    // 붙어 화면 맨 아래 테두리에 걸쳤다 (2026-12-18). 12px 올리고 좌우 여백도 넓혔다.
-    foot: { lineY: 324, bandY: 325, textY: 332, pad: 32, keyW: 27, keyH: 14, keyPad: 2 },
+    W: 216, H: 360,
+    head: { x: 24, titleY: 26, titleScale: 2, subY: 50, ruleY: 64 },
+    tileX: 16, tileW: 184, tileH: 34, tileGap: 6, tileY: 76,
+    tileIcon: 24, tileIconX: 12, tileTextX: 46, tileTextScale: 1.25,
+    btnY: 318, btnW: 58, btnH: 30, btnGap: 5,
     confirm: { w: 240, h: 104, pad: 6, btnW: 84, btnH: 20, btnY: 68 }
   }
 
   var TILES = [
-    { id: 'profile', label: '프로필', cmd: '프로필', col: 0, row: 0 },
-    { id: 'shop', label: '상점', cmd: '상점', col: 1, row: 0 },
-    { id: 'attend', label: '출석', cmd: '출석', col: 0, row: 1 },
-    { id: 'mail', label: '우편함', cmd: '우편함', col: 1, row: 1 },
-    { id: 'rank', label: '랭킹', cmd: '랭킹', col: 0, row: 2 },
-    { id: 'exchange', label: '거래소', cmd: '경매', col: 1, row: 2 }
+    { id: 'profile', label: '프로필', cmd: '프로필' },
+    { id: 'shop', label: '상점', cmd: '상점' },
+    { id: 'attend', label: '출석', cmd: '출석' },
+    { id: 'mail', label: '우편함', cmd: '우편함' },
+    { id: 'rank', label: '랭킹', cmd: '랭킹' },
+    { id: 'exchange', label: '거래소', cmd: '경매' }
   ]
 
   var CARDS = [
-    { id: 'resume', label: '계속하기', row: 0, icon: 'ic_play', tex: 'card_off', texHover: 'card_on_hover' },
-    { id: 'settings', label: '설정', row: 1, icon: 'ic_gear', tex: 'card_off', texHover: 'card_off_hover' },
-    { id: 'quit', label: '나가기', row: 2, icon: 'ic_power', tex: 'card_off', texHover: 'card_off_hover' }
+    { id: 'resume', label: '계속하기' },
+    { id: 'settings', label: '설정' },
+    { id: 'quit', label: '나가기' }
   ]
 
   var COL = {
@@ -87,43 +82,23 @@
   //  텍스처
   // ══════════════════════════════════════════════════════════════
   var TEX = {
-    window: 'kubejs:textures/gui/pause_parchment/window.png',
-    card_on: 'kubejs:textures/gui/pause_parchment/card_on.png',
-    card_on_hover: 'kubejs:textures/gui/pause_parchment/card_on_hover.png',
-    card_off: 'kubejs:textures/gui/pause_parchment/card_off.png',
-    card_off_hover: 'kubejs:textures/gui/pause_parchment/card_off_hover.png',
-    tile: 'kubejs:textures/gui/pause_parchment/tile.png',
-    tile_hover: 'kubejs:textures/gui/pause_parchment/tile_hover.png',
-    chip: 'kubejs:textures/gui/pause_parchment/chip.png',
     confirm: 'kubejs:textures/gui/pause_parchment/confirm.png',
     pill: 'kubejs:textures/gui/pause_parchment/pill.png',
     pill_hover: 'kubejs:textures/gui/pause_parchment/pill_hover.png',
     pill_on: 'kubejs:textures/gui/pause_parchment/pill_on.png',
     pill_on_hover: 'kubejs:textures/gui/pause_parchment/pill_on_hover.png',
-    keycap: 'kubejs:textures/gui/pause_parchment/keycap.png',
-    dot: 'kubejs:textures/gui/pause_parchment/dot.png',
-    ic_play: 'kubejs:textures/gui/pause_parchment/ic_play.png',
-    ic_gear: 'kubejs:textures/gui/pause_parchment/ic_gear.png',
-    ic_power: 'kubejs:textures/gui/pause_parchment/ic_power.png',
     ic_profile: 'kubejs:textures/gui/pause_parchment/ic_profile.png',
     ic_shop: 'kubejs:textures/gui/pause_parchment/ic_shop.png',
     ic_attend: 'kubejs:textures/gui/pause_parchment/ic_attend.png',
     ic_mail: 'kubejs:textures/gui/pause_parchment/ic_mail.png',
     ic_rank: 'kubejs:textures/gui/pause_parchment/ic_rank.png',
-    ic_exchange: 'kubejs:textures/gui/pause_parchment/ic_exchange.png',
-    ic_wifi: 'kubejs:textures/gui/pause_parchment/ic_wifi.png'
+    ic_exchange: 'kubejs:textures/gui/pause_parchment/ic_exchange.png'
   }
   var TEX_SIZE = {
-    window: [640, 360],
-    card_on: [206, 73], card_on_hover: [206, 73],
-    card_off: [206, 73], card_off_hover: [206, 73],
-    tile: [98, 71], tile_hover: [98, 71],
-    chip: [42, 20], confirm: [252, 116],
+    confirm: [252, 116],
     pill: [90, 26], pill_hover: [90, 26], pill_on: [90, 26], pill_on_hover: [90, 26],
-    keycap: [31, 18], dot: [7, 7],
-    ic_play: [20, 20], ic_gear: [20, 20], ic_power: [20, 20],
     ic_profile: [128, 128], ic_shop: [128, 128], ic_attend: [128, 128],
-    ic_mail: [128, 128], ic_rank: [128, 128], ic_exchange: [128, 128], ic_wifi: [13, 13]
+    ic_mail: [128, 128], ic_rank: [128, 128], ic_exchange: [128, 128]
   }
 
   var TX = { tried: false, map: {}, fail: 0 }
@@ -261,36 +236,35 @@
   // ══════════════════════════════════════════════════════════════
   //  배치
   // ══════════════════════════════════════════════════════════════
-  var LZ = { k: 1, ox: 0, oy: 0 }
+  var LZ = { k: 1, ox: 0, oy: 0, vw: 640, vh: 360 }
 
   function layout(sw, sh) {
-    // 화면 가장자리 여백 12px — 예전 4px 는 창이 화면 끝에 붙어 보였다 (2026-12-18)
-    var k = Math.min((sw - 24) / S.W, (sh - 24) / S.H)
+    // 패널은 화면 왼쪽 끝에서 위아래를 꽉 채운다. 좁은 화면에서는 패널이
+    // 화면의 절반을 넘지 않게 더 줄인다.
+    var k = Math.min(sh / S.H, (sw * 0.55) / S.W)
     if (!(k > 0.05)) k = 0.05
-    if (k > 2.0) k = 2.0
+    if (k > 2.5) k = 2.5
     LZ.k = k
-    LZ.ox = Math.round((sw - S.W * k) / 2)
+    LZ.ox = 0
     LZ.oy = Math.round((sh - S.H * k) / 2)
+    LZ.vw = sw / k
+    LZ.vh = sh / k
     return LZ
   }
 
   function cardRect(i) {
-    return { x: S.cardX, y: S.rows[i], w: S.cardW, h: S.cardH }
+    return { x: S.tileX + i * (S.btnW + S.btnGap), y: S.btnY, w: S.btnW, h: S.btnH }
   }
 
   function tileRect(t) {
-    return {
-      x: S.tileX + t.col * (S.tileW + S.tileGap),
-      y: S.rows[t.row],
-      w: S.tileW,
-      h: S.tileH
-    }
+    var i = TILES.indexOf(t)
+    return { x: S.tileX, y: S.tileY + i * (S.tileH + S.tileGap), w: S.tileW, h: S.tileH }
   }
 
   function confirmRects() {
     var cw = S.confirm.w, ch = S.confirm.h
-    var cx = (S.W - cw) / 2
-    var cy = (S.H - ch) / 2
+    var cx = (LZ.vw - cw) / 2
+    var cy = (LZ.vh - ch) / 2
     var okX = cx + cw - 18 - S.confirm.btnW
     var cancelX = okX - 8 - S.confirm.btnW
     return {
@@ -439,7 +413,7 @@
     }
     var i = 0
     for (i = 0; i < CARDS.length; i++) {
-      var r = cardRect(CARDS[i].row)
+      var r = cardRect(i)
       if (hit(vmx, vmy, r.x, r.y, r.w, r.h)) return CARDS[i].id
     }
     for (i = 0; i < TILES.length; i++) {
@@ -452,14 +426,6 @@
   // ══════════════════════════════════════════════════════════════
   //  그리기 — 헤더 · 카드 · 타일 · 하단 · 확인 창
   // ══════════════════════════════════════════════════════════════
-  function nowClock() {
-    try {
-      var d = new Date()
-      var hh = d.getHours(), mm = d.getMinutes()
-      return (hh < 10 ? '0' + hh : '' + hh) + ':' + (mm < 10 ? '0' + mm : '' + mm)
-    } catch (e) { return '' }
-  }
-
   function serverName() {
     try {
       if (mc.hasSingleplayerServer && mc.hasSingleplayerServer()) return '싱글 플레이'
@@ -476,126 +442,66 @@
     return 'RAKS CREATE'
   }
 
-  function pingMs() {
-    try {
-      var conn = mc.getConnection()
-      var pl = mc.player
-      if (!conn || !pl) return -1
-      var info = conn.getPlayerInfo(pl.getUUID())
-      if (!info) return -1
-      var ms = Number(info.getLatency())
-      if (!isFinite(ms) || ms < 0) return -1
-      return ms
-    } catch (e) { return -1 }
-  }
-
-  // 우측 상단 — 접속 중인 서버 이름 · 핑 · 시간 (실제 값만 쓴다)
-  function drawServerChip(g, font) {
-    var H = S.head
-    var clock = nowClock()
-    var rightEdge = H.right
-    var clockW = 0
-    if (clock) {
-      drawRight(g, font, clock, rightEdge, H.rightY, 1, COL.silver, false)
-      clockW = textW(font, clock, 1)
+  // 왼쪽 양피지 패널 — 코드로 그린다 (얼룩은 고정 좌표라 매 프레임 같다)
+  var STAINS = [
+    [30, 18, 46, 14], [120, 40, 60, 16], [70, 96, 52, 14], [150, 150, 44, 12],
+    [24, 196, 58, 15], [128, 238, 54, 14], [56, 286, 62, 15], [160, 330, 40, 12],
+    [96, 66, 38, 10], [176, 96, 30, 10], [40, 140, 36, 10], [104, 316, 42, 11]
+  ]
+  function drawPanel(g) {
+    vgrad(g, 0, 0, S.W, S.H, (0xFFEEDCB4 | 0), (0xFFE0C48C | 0))
+    var i = 0
+    for (i = 0; i < STAINS.length; i++) {
+      var st = STAINS[i]
+      roundRect(g, st[0], st[1], st[2], st[3], 6, (i % 2 ? (0x14B98A4A | 0) : (0x18FFF6DC | 0)), null)
     }
-    var wifiX = rightEdge - (clock ? clockW + 5 : 0) - 13
-    if (!txBlit(g, 'ic_wifi', wifiX, H.rightY + 1, 13, 13)) {
-      fillRect(g, wifiX + 1, H.rightY + 4, 11, 1, (0x996B4E2A | 0))
-      fillRect(g, wifiX + 9, H.rightY + 8, 3, 2, (0x996B4E2A | 0))
-    }
-
-    var ms = pingMs()
-    var chipW = 38
-    var chipX = wifiX - 6 - chipW
-    if (ms >= 0) {
-      if (!txBlit(g, 'chip', chipX - 2, H.rightY - 2, chipW + 4, 20)) {
-        roundRect(g, chipX, H.rightY - 1, chipW, 16, 4, (0x99E8D5A8 | 0), (0x66A87C3A | 0))
-      }
-      drawCenter(g, font, ms + 'ms', chipX + chipW / 2, H.rightY + 3, 1, COL.silver, false)
-    } else {
-      chipX = wifiX + 6
-    }
-
-    drawRight(g, font, 'SERVER: ' + serverName(), chipX - 9, H.rightY, 1, (0xFF6B4E2A | 0), false)
+    // 안쪽 테두리 + 오른쪽 진한 경계 (시안의 어두운 세로선)
+    fillRect(g, 6, 6, S.W - 12, 1, (0x66A87C3A | 0))
+    fillRect(g, 6, S.H - 7, S.W - 12, 1, (0x66A87C3A | 0))
+    fillRect(g, 6, 6, 1, S.H - 12, (0x66A87C3A | 0))
+    fillRect(g, S.W - 3, 0, 3, S.H, (0xFF6E4C22 | 0))
+    fillRect(g, S.W - 5, 0, 2, S.H, (0xFFA87C3A | 0))
+    fillRect(g, S.W - 7, 0, 1, S.H, (0x99FFF6DC | 0))
   }
 
   function drawHeader(g, font) {
     var H = S.head
     drawStrScaled(g, font, 'PAUSE', H.x, H.titleY, H.titleScale, COL.white, false)
-    drawStr(g, font, '일시 정지', H.x + 1, H.subY, COL.muted, false)
-    fillRect(g, H.x, H.ruleY, H.ruleW, 1, (0xE8A87C3A | 0))
-    fillRect(g, H.x + H.ruleW + 5, H.ruleY, 2, 2, (0x78A87C3A | 0))
-    fillRect(g, H.x + H.ruleW + 10, H.ruleY, 2, 2, (0x46A87C3A | 0))
-    drawServerChip(g, font)
-  }
-
-  function drawCard(g, font, card, isHover) {
-    var r = cardRect(card.row)
-    var pad = S.cardPad
-    var key = isHover ? card.texHover : card.tex
-    if (!txBlit(g, key, r.x - pad, r.y - pad, r.w + pad * 2, r.h + pad * 2)) {
-      var body = (0x9AF2E2B8 | 0)
-      var edge = (0x40FFFFFF | 0)
-      roundRect(g, r.x, r.y, r.w, r.h, 8, body, isHover ? (0x9AC49448 | 0) : edge)
-    }
-    var iconKey = card.icon
-    if (!txBlit(g, iconKey, r.x + S.cardIconX, r.y + (r.h - S.cardIcon) / 2, S.cardIcon, S.cardIcon)) {
-      fillRect(g, r.x + S.cardIconX + 4, r.y + r.h / 2 - 5, 10, 10, (0x66A87C3A | 0))
-    }
-    drawStrScaled(g, font, card.label, r.x + S.cardTextX, r.y + (r.h - 8 * S.cardTextScale) / 2,
-      S.cardTextScale, isHover ? COL.mintWhite : COL.white, false)
-    if (card.id === 'resume' && isHover) {
-      // 은은한 점 — 천천히 커졌다 작아진다
-      var t = 0
-      try { t = Date.now() % 1600 } catch (eT) { t = 0 }
-      var ph = t / 1600
-      var pulse = 0.5 + 0.5 * Math.sin(ph * Math.PI * 2)
-      var dsz = 5 + pulse * 3
-      var dx = r.x + r.w - 27 - (dsz - 5) / 2
-      var dy = r.y + r.h / 2 - dsz / 2
-      if (!txBlit(g, 'dot', dx, dy, dsz, dsz)) {
-        fillRect(g, r.x + r.w - 27, r.y + r.h / 2 - 2, 4, 4, (0xF0C49448 | 0))
-      }
-    }
+    drawStr(g, font, '일시 정지 · ' + serverName(), H.x + 1, H.subY, COL.muted, false)
+    fillRect(g, H.x, H.ruleY, 34, 1, (0xE8A87C3A | 0))
+    fillRect(g, H.x + 39, H.ruleY, 2, 2, (0x78A87C3A | 0))
+    fillRect(g, H.x + 44, H.ruleY, 2, 2, (0x46A87C3A | 0))
   }
 
   function drawTile(g, font, t, isHover) {
     var r = tileRect(t)
-    var pad = S.tilePad
-    var key = isHover ? 'tile_hover' : 'tile'
-    if (!txBlit(g, key, r.x - pad, r.y - pad, r.w + pad * 2, r.h + pad * 2)) {
-      roundRect(g, r.x, r.y, r.w, r.h, 8, (0xB2F2E2B8 | 0), isHover ? (0xA0C49448 | 0) : (0x46A87C3A | 0))
-    }
+    roundRect(g, r.x, r.y, r.w, r.h, 6,
+      isHover ? (0xFFFFF0C8 | 0) : (0xFFFFF6DC | 0),
+      isHover ? (0xFF8A5E24 | 0) : (0xFFA87C3A | 0))
+    if (isHover) fillRect(g, r.x + 6, r.y + 1, r.w - 12, 1, (0xFFFFF6DC | 0))
     var ic = 'ic_' + t.id
-    if (!txBlit(g, ic, r.x + (r.w - S.tileIcon) / 2, r.y + S.tileIconY, S.tileIcon, S.tileIcon)) {
-      fillRect(g, r.x + r.w / 2 - 8, r.y + S.tileIconY + 3, 16, 16, (0x66A87C3A | 0))
+    if (!txBlit(g, ic, r.x + S.tileIconX, r.y + (r.h - S.tileIcon) / 2, S.tileIcon, S.tileIcon)) {
+      fillRect(g, r.x + S.tileIconX + 4, r.y + r.h / 2 - 6, 14, 14, (0x66A87C3A | 0))
     }
-    drawCenter(g, font, t.label, r.x + r.w / 2, r.y + S.tileTextY, 1,
-      isHover ? (0xFF5A3A14 | 0) : COL.white, false)
+    drawStrScaled(g, font, t.label, r.x + S.tileTextX,
+      r.y + (r.h - 8 * S.tileTextScale) / 2, S.tileTextScale,
+      isHover ? COL.mintWhite : COL.white, false)
   }
 
-  function drawKeyCap(g, font, x, y, label) {
-    var f = S.foot
-    if (!txBlit(g, 'keycap', x - f.keyPad, y - 3, f.keyW + f.keyPad * 2, f.keyH + f.keyPad * 2)) {
-      roundRect(g, x, y - 2, f.keyW, f.keyH + 1, 3, (0xC0E8D5A8 | 0), (0x66A87C3A | 0))
-    }
-    drawCenter(g, font, label, x + f.keyW / 2, y, 1, COL.key, false)
-  }
-
-  function drawFooter(g, font) {
-    var f = S.foot
-    drawKeyCap(g, font, f.pad, f.textY, 'ESC')
-    drawStr(g, font, '게임으로 돌아가기', f.pad + f.keyW + 8, f.textY, COL.muted, false)
-
-    var rightText = 'UI 숨기기'
-    drawRight(g, font, rightText, S.W - f.pad, f.textY, 1, COL.muted, false)
-    var keyX = S.W - f.pad - textW(font, rightText, 1) - 8 - f.keyW
-    drawKeyCap(g, font, keyX, f.textY, 'TAB')
+  function drawButton(g, font, card, i, isHover) {
+    var r = cardRect(i)
+    var quit = card.id === 'quit'
+    var body = quit
+      ? (isHover ? (0xFFA83A2C | 0) : (0xFF8E2B22 | 0))
+      : (isHover ? (0xFF6B4A26 | 0) : (0xFF4A341C | 0))
+    roundRect(g, r.x, r.y, r.w, r.h, 6, body,
+      isHover ? (0xFFC49448 | 0) : (0xFF2E1F10 | 0))
+    drawCenter(g, font, card.label, r.x + r.w / 2, r.y + (r.h - 8) / 2, 1,
+      (0xFFFFF0D2 | 0), false)
   }
 
   function drawConfirm(g, font) {
-    fillRect(g, 0, 0, S.W, S.H, (0x703A2812 | 0))
+    fillRect(g, -LZ.ox / LZ.k, -LZ.oy / LZ.k, LZ.vw, LZ.vh, (0x703A2812 | 0))
     var c = confirmRects()
     var cp = S.confirm.pad
     if (!txBlit(g, 'confirm', c.cx - cp, c.cy - cp, S.confirm.w + cp * 2, S.confirm.h + cp * 2)) {
@@ -657,35 +563,21 @@
         // 배경 블러를 못 그렸으면(다른 버전) 어둡게만이라도 깔아 글자가 읽히게
         if (!bgOK) fillRect(g, 0, 0, sw, sh, (0x99000000 | 0))
 
-        // 배경이 밝아도 헤더·하단이 읽히게 위아래만 살짝 더 어둡게 (화면 전체 기준)
-        vgrad(g, 0, 0, sw, sh * 0.27, (0x26000000 | 0), (0x00000000 | 0))
-        vgrad(g, 0, sh * 0.86, sw, sh * 0.14, (0x00000000 | 0), (0x1A000000 | 0))
-        // 하단 안내 띠 — 창 폭이 남아도 화면 끝까지 (딱 떨어지는 세로 경계가 보이지 않게)
-        var footPx = L.oy + S.foot.lineY * k
-        fillRect(g, 0, footPx, sw, 1, (0x1CA87C3A | 0))
-        fillRect(g, 0, footPx + k, sw, sh - (footPx + k) + 1, (0x00000000 | 0))
-
-        var font = this.font
         try {
           g.pose().pushPose()
           g.pose().translate(L.ox, L.oy, 0)
           if (k !== 1) g.pose().scale(k, k, 1)
         } catch (ePose) {}
 
-        if (!txBlit(g, 'window', 0, 0, S.W, S.H)) {
-          roundRect(g, 2, 2, S.W - 4, S.H - 4, 14, (0xFFD8B67C | 0), (0xFF6E4E26 | 0))
-          roundRect(g, 12, 12, S.W - 24, S.H - 24, 11, (0xFFFAECC8 | 0), (0xFFA87C3A | 0))
-        }
+        drawPanel(g)
         drawHeader(g, font)
-
         var i = 0
-        for (i = 0; i < CARDS.length; i++) {
-          drawCard(g, font, CARDS[i], hoverId === CARDS[i].id)
-        }
         for (i = 0; i < TILES.length; i++) {
           drawTile(g, font, TILES[i], hoverId === ('tile:' + TILES[i].id))
         }
-        drawFooter(g, font)
+        for (i = 0; i < CARDS.length; i++) {
+          drawButton(g, font, CARDS[i], i, hoverId === CARDS[i].id)
+        }
         if (confirmOpen) drawConfirm(g, font)
 
         try { g.pose().popPose() } catch (ePop) {}
@@ -823,6 +715,6 @@
     activate(id)
   })
 
-  console.info(logTag + 'ESC 메뉴(양피지 v1) 준비 완료 — 텍스처 ' +
-    Object.keys(TEX).length + '종 · 타일 6개 · 카드 3개')
+  console.info(logTag + 'ESC 메뉴(왼쪽 사이드 패널) 준비 완료 — 텍스처 ' +
+    Object.keys(TEX).length + '종 · 목록 6개 · 버튼 3개')
 })()
