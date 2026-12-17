@@ -1,5 +1,5 @@
 // kubejs/server_scripts/Chat_Server_v1.js
-// 채팅 확장 서버 — ① 이름 우클릭 메뉴 조회(chat:who) ② 파티 초대(chat:invite) ③ 파티 채팅(chat:party_msg · /파티)
+// 채팅 확장 서버 — ① 이름 우클릭 메뉴 조회(chat:who) ② 파티 초대(chat:invite) ③ 파티 채팅(chat:party_msg · /파티) ④ 귓속말(chat:whisper_msg · /귓속말 · /답장)
 //
 // 필요 파일
 //   kubejs/client_scripts/Chat_Client_v1.js   (탭·우클릭 팝업 화면)
@@ -14,11 +14,17 @@
 //                        play, party, partyN, same, canInvite }
 //   C→S  chat:invite   { name }            FTB Teams 파티 초대
 //   C→S  chat:party_msg{ msg }             파티에게만 보내는 채팅
+//   C→S  chat:whisper_msg{ msg }           마지막 귓속말 상대에게 보내는 채팅 (귓속말 탭 입력)
+//   S→C  chat:whisper_peer{ name, nick }   마지막 귓속말 상대 알림 (귓속말 탭 안내 표시용)
 //
 // 규칙
 //   · 파티 = FTB Teams 의 파티(PartyTeam). 초대는 파티장·임원(TeamRank.OFFICER 이상)만.
 //   · 파티 채팅은 파티원에게만 가고, 줄 맨 앞에 보이지 않는 표식(insertion = chat:party)을 달아
 //     클라이언트 채팅 탭이 '파티' 로 분류한다. 이름 부분에는 아이디(insertion)가 붙어 우클릭 메뉴가 뜬다.
+//   · 귓속말도 같은 방식으로 표식(insertion = chat:whisper)을 달아 '귓속말' 탭으로 분류한다.
+//     바닐라 /w · /msg · /tell (단순 이름 대상)은 CommandEvent 에서 가로채 이 경로로 보내고,
+//     선택자(@a 등)처럼 가로채지 못한 것은 클라이언트가 번역 키로 분류한다.
+//     마지막 귓속말 상대는 서버가 기억한다 (귓속말 탭 입력·/답장 의 목적지).
 //   · 모든 처리는 try/catch — FTB Teams 가 없거나 API 가 바뀌어도 일반 채팅은 멀쩡해야 한다.
 (() => {
   var TAG = '[Chat] '
@@ -27,6 +33,7 @@
 
   var CHAT_COLORS = (PS && PS.CHAT_COLORS) ? PS.CHAT_COLORS : []
   var MARK_PARTY = 'chat:party'
+  var MARK_WHISPER = 'chat:whisper'
 
   // ───────────────────────── 공용 ─────────────────────────
   function safe(label, fn) {
@@ -456,6 +463,132 @@
     if (event.player) partyChat(event.player, nbtStr(event.data, 'msg', ''))
   }))
 
+
+  // ───────────────────────── 귓속말 ─────────────────────────
+  var lastWhisperPeer = {}   // uuid -> 마지막 귓속말 상대 아이디
+  var lastWhisperMsg = {}
+
+  // 귓속말 표식 안내 — 귓속말 탭에서도 보이게 같은 표식을 단다
+  function whisperNotice(p, text, color) {
+    var line = withMark(Text.of(''), MARK_WHISPER)
+    line.append(applyColor(Text.of('[귓속말] '), 'light_purple'))
+    line.append(applyColor(Text.of(String(text)), color || 'gray'))
+    try { p.tell(line) } catch (e) {}
+  }
+
+  function whisperLine(from, to, text, outgoing) {
+    var line = withMark(Text.of(''), MARK_WHISPER)
+    line.append(applyColor(Text.of('[귓속말] '), 'light_purple'))
+    if (outgoing) {
+      line.append(nameComp(from, false))
+      line.append(Text.gray(' → '))
+      line.append(nameComp(to, false))
+    } else {
+      line.append(nameComp(from, false))
+    }
+    line.append(Text.gray(' : '))
+    line.append(applyColor(Text.of(text), chatColorOf(from)))
+    return line
+  }
+
+  // 귓속말 전송 — targetName 이 비면 마지막 상대에게. 처리했으면 true (바닐라 명령 가로채기 판단용)
+  function sendWhisper(from, targetName, rawText) {
+    var text = String(rawText || '').replace(/[\r\n\t]/g, ' ')
+    text = stripCodes(text).replace(/\s+/g, ' ').trim()
+    if (!text) return false
+    if (text.length > 256) text = text.substring(0, 256)
+
+    var nowW = Date.now()
+    var keyW = String(uuidOf(from))
+    if (lastWhisperMsg[keyW] && nowW - lastWhisperMsg[keyW] < 250) return true   // 너무 빠름 — 조용히 버린다
+    lastWhisperMsg[keyW] = nowW
+    pruneMap(lastWhisperMsg, nowW, 60000)
+
+    var wanted = stripCodes(String(targetName || '').trim()).substring(0, 32)
+    if (!wanted) wanted = String(lastWhisperPeer[keyW] || '')
+    if (!wanted) {
+      whisperNotice(from, '귓속말 상대가 없습니다. 먼저 /w 이름 내용 으로 보내세요.', 'gray')
+      return true
+    }
+    var to = findOnline(from.server, wanted)
+    if (!to) {
+      whisperNotice(from, wanted + ' 님은 지금 접속해 있지 않습니다.', 'gray')
+      return true
+    }
+    var self = String(uuidOf(to)) === keyW
+    try {
+      to.tell(whisperLine(from, to, text, false))
+      if (!self) from.tell(whisperLine(from, to, text, true))
+    } catch (e) {
+      console.error(TAG + '귓속말 전송 실패: ' + e)
+      return false
+    }
+    lastWhisperPeer[keyW] = usernameOf(to)
+    lastWhisperPeer[String(uuidOf(to))] = usernameOf(from)
+    try { from.sendData('chat:whisper_peer', { name: usernameOf(to), nick: displayNick(to) }) } catch (e1) {}
+    try { to.sendData('chat:whisper_peer', { name: usernameOf(from), nick: displayNick(from) }) } catch (e2) {}
+    return true
+  }
+
+  NetworkEvents.dataReceived('chat:whisper_msg', event => safe('whisper_msg', () => {
+    if (event.player) sendWhisper(event.player, nbtStr(event.data, 'name', ''), nbtStr(event.data, 'msg', ''))
+  }))
+
+  // 바닐라 /w · /msg · /tell 가로채기 — 단순 이름 대상만 우리 귓속말로 보내고 표식을 단다.
+  //   선택자·UUID 등은 바닐라에 맡긴다 (클라이언트가 번역 키로 귓속말 탭에 분류한다).
+  //   처리 실패 시에는 취소하지 않아 바닐라 귓속말이 그대로 나간다.
+  function onCommandEvent(event) {
+    var input = ''
+    var source = null
+    try {
+      var parse = event.getParseResults()
+      input = String(parse.getReader().getString() || '')
+      source = parse.getContext().getSource()
+    } catch (e1) { return }
+    var m = input.replace(/^\s+/, '').match(/^(w|msg|tell)\s+([A-Za-z0-9_]{2,16})\s+([\s\S]+)$/)
+    if (!m) return
+    var sender = null
+    try { sender = source.getPlayer() } catch (e2) { sender = null }
+    if (!sender) {
+      // 콘솔·명령 블록은 바닐라에 맡긴다. 원본 객체에 KubeJS 메서드가 없을 수도 있어
+      //   아이디로 접속자 목록에서 다시 찾는다.
+      return
+    }
+    var senderName = ''
+    try { senderName = String(sender.getGameProfile().getName()) } catch (e3) { senderName = '' }
+    if (!senderName) return
+    var server = null
+    try { server = source.getServer() } catch (e4) { server = null }
+    var from = null
+    if (server) {
+      try {
+        var players = server.getPlayerList().getPlayers()
+        for (var i = 0; i < players.size(); i++) {
+          var cand = players.get(i)
+          var candName = ''
+          try { candName = String(cand.getGameProfile().getName()) } catch (e5) { candName = '' }
+          if (candName.toLowerCase() === senderName.toLowerCase()) { from = cand; break }
+        }
+      } catch (e6) { from = null }
+    }
+    if (!from) from = sender
+    // KubeJS 확장 메서드가 없는 객체면 가로채지 않는다 (바닐라 귓속말 유지)
+    if (!from || typeof from.tell !== 'function' || !from.server) return
+    if (sendWhisper(from, String(m[2]), String(m[3]))) {
+      try { event.setCanceled(true) } catch (e7) {}
+    }
+  }
+
+  try {
+    if (typeof NativeEvents !== 'undefined' && NativeEvents && NativeEvents.onEvent) {
+      NativeEvents.onEvent('net.neoforged.neoforge.event.CommandEvent', event => safe('whisper_cmd', () => onCommandEvent(event)))
+    } else {
+      console.error(TAG + 'NativeEvents 가 없습니다 — /w 가로채기는 꺼지고 귓속말 탭 분류만 동작합니다.')
+    }
+  } catch (eCmd) {
+    console.error(TAG + 'CommandEvent 등록 실패: ' + eCmd)
+  }
+
   // ───────────────────────── /파티 ─────────────────────────
   //  탭을 안 쓰는 사람도 파티에게 말할 수 있게 명령어도 둔다
   var SArgCls = null
@@ -493,7 +626,43 @@
       }
     }
     event.register(node)
+
+    // /귓속말 <이름> <할 말> · /답장 <할 말> — 귓속말 탭과 같은 경로
+    if (SArgCls) {
+      try {
+        var wnode = C.literal('귓속말')
+        wnode.then(C.argument('target', SArgCls.word()).then(C.argument('msg', SArgCls.greedyString()).executes(ctx => {
+          var p2 = null
+          try { p2 = ctx.source.player } catch (e) { p2 = null }
+          if (!p2) return 0
+          var target = ''
+          var text2 = ''
+          try { target = String(SArgCls.getString(ctx, 'target')) } catch (e2) { target = '' }
+          try { text2 = String(SArgCls.getString(ctx, 'msg')) } catch (e3) { text2 = '' }
+          sendWhisper(p2, target, text2)
+          return 1
+        })))
+        event.register(wnode)
+      } catch (eW) {
+        console.error(TAG + '/귓속말 등록 실패: ' + eW)
+      }
+      try {
+        var rnode = C.literal('답장')
+        rnode.then(C.argument('msg', SArgCls.greedyString()).executes(ctx => {
+          var p3 = null
+          try { p3 = ctx.source.player } catch (e) { p3 = null }
+          if (!p3) return 0
+          var text3 = ''
+          try { text3 = String(SArgCls.getString(ctx, 'msg')) } catch (e2) { text3 = '' }
+          sendWhisper(p3, '', text3)
+          return 1
+        }))
+        event.register(rnode)
+      } catch (eR) {
+        console.error(TAG + '/답장 등록 실패: ' + eR)
+      }
+    }
   })
 
-  console.info(TAG + '채팅 서버 준비 완료 (who·invite·party_msg) · FTB Teams=' + (ftbInit() ? '있음' : '없음'))
+  console.info(TAG + '채팅 서버 준비 완료 (who·invite·party_msg·whisper) · FTB Teams=' + (ftbInit() ? '있음' : '없음'))
 })()

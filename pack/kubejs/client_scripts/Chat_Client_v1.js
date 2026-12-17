@@ -1,16 +1,18 @@
 // kubejs/client_scripts/Chat_Client_v1.js
-// 채팅 확장 클라이언트 — ① 채팅 이름 우클릭 메뉴 ② 채팅 탭(전체 / 파티 / 시스템)
+// 채팅 확장 클라이언트 — ① 채팅 이름 우클릭 메뉴 ② 채팅 탭(전체 / 파티 / 귓속말 / 시스템)
 //
 // 필요 파일
-//   kubejs/server_scripts/Chat_Server_v1.js       (chat:who · chat:invite · chat:party_msg)
+//   kubejs/server_scripts/Chat_Server_v1.js       (chat:who · chat:invite · chat:party_msg · chat:whisper_msg)
 //   kubejs/server_scripts/Profile_Server_v18.js   (이름에 아이디 삽입 + chat:player 표식)
 //   kubejs/assets/kubejs/textures/gui/chat_v1/panel.png · tab_on.png · tab_off.png
 //
 // 동작
-//   · 채팅창(ChatScreen) 왼쪽 아래, 입력줄 바로 위 빈 띠에 [전체][파티][시스템] 탭을 그린다.
+//   · 채팅창(ChatScreen) 왼쪽 아래, 입력줄 바로 위 빈 띠에 [전체][파티][귓속말][시스템] 탭을 그린다.
 //     한글패치 모드의 [한글]/[ENG] 표시 자리(height-27 ~ height-16)를 비켜 탭을 height-39 에 앉힌다 (아래 TAB_TOP).
-//     탭을 누르면 그 분류의 메시지만 보인다 (전체 = 모두, 파티 = 파티 채팅, 시스템 = 입장·알림 등).
+//     탭을 누르면 그 분류의 메시지만 보인다 (전체 = 모두, 파티 = 파티 채팅, 귓속말 = 귓속말, 시스템 = 입장·알림 등).
 //     '파티' 탭에서 글을 치면 /파티 를 치지 않아도 파티원에게만 간다 (ClientChatEvent → chat:party_msg).
+//     '귓속말' 탭에서 글을 치면 마지막 귓속말 상대에게 간다 (ClientChatEvent → chat:whisper_msg,
+//     상대는 서버가 기억하고 chat:whisper_peer 로 알려 준다. 상대가 없으면 서버가 안내를 띄운다).
 //   · 채팅에서 사람 이름(칭호·닉네임)을 우클릭하면 마우스 옆에 작은 메뉴가 뜬다.
 //        [face] [칭호] 닉네임            생활 42
 //        ────────────────────────────────
@@ -32,7 +34,8 @@
 //     · 이 경로에서 예외가 두 번 나면 5초만 쉽다 (이번 판 내내 끄지 않는다 — 조용히 안 뜨는 상태 방지)
 //
 // 분류 표식 (Profile_Server_v18 · Chat_Server_v1 이 심는다)
-//   줄 맨 앞 Style.insertion = 'chat:player' | 'chat:party'  → 화면에는 안 보이고 분류에만 쓴다
+//   줄 맨 앞 Style.insertion = 'chat:player' | 'chat:party' | 'chat:whisper'  → 화면에는 안 보이고 분류에만 쓴다
+//   표식이 없는 바닐라 귓속말(/w 선택자 등 서버가 못 가로챈 것)은 번역 키·문구로 귓속말로 분류한다
 //   이름 부분 Style.insertion = 아이디                         → 우클릭 대상 식별
 //
 // Rhino 규칙
@@ -409,9 +412,10 @@
   // ══════════════════════════════════════════════
   // 탭
   // ══════════════════════════════════════════════
-  var TAB_ALL = 0, TAB_PARTY = 1, TAB_SYS = 2
-  var TAB_LABELS = ['전체', '파티', '시스템']
+  var TAB_ALL = 0, TAB_PARTY = 1, TAB_WHISPER = 2, TAB_SYS = 3
+  var TAB_LABELS = ['전체', '파티', '귓속말', '시스템']
   var tab = TAB_ALL
+  var lastWhisper = { name: '', nick: '' }   // 서버(chat:whisper_peer)가 알려 주는 마지막 귓속말 상대
 
   var arch = []          // 받은 메시지 (최신이 0번) { msg, kind, name }
   var ARCH_MAX = 100
@@ -433,12 +437,28 @@
     try { return String(comp.getString()) } catch (e) { return '' }
   }
 
-  // 'chat' = 일반 플레이어 채팅 · 'party' = 파티 채팅 · 'system' = 그 밖(입장·알림)
+  // 표식 없는 바닐라 귓속말 판정 — 번역 키가 정확하고, 문구는 폴백이다
+  //   수신 commands.message.display.incoming / 발신 commands.message.display.outgoing
+  function isVanillaWhisper(comp, t) {
+    var key = ''
+    try { if (comp && typeof comp.getKey === 'function') key = String(comp.getKey() || '') } catch (e1) { key = '' }
+    if (!key) { try { key = String(comp.key || '') } catch (e2) { key = '' } }
+    if (key === 'commands.message.display.incoming' || key === 'commands.message.display.outgoing') return true
+    if (t.indexOf(' whispers to you: ') > 0) return true
+    if (t.indexOf('You whisper to ') === 0) return true
+    if (t.indexOf('귓속말을 보냈습니다') > 0) return true
+    if (t.indexOf('귓속말: ') === 0 || t.indexOf('[귓속말]') === 0) return true
+    return false
+  }
+
+  // 'chat' = 일반 플레이어 채팅 · 'party' = 파티 채팅 · 'whisper' = 귓속말 · 'system' = 그 밖(입장·알림)
   function kindOf(comp) {
     var ins = compInsertion(comp)
     if (ins === 'chat:party') return 'party'
+    if (ins === 'chat:whisper') return 'whisper'
     if (ins === 'chat:player') return 'chat'
     var t = plainOf(comp)
+    if (isVanillaWhisper(comp, t)) return 'whisper'
     if (t.charAt(0) === '<') {
       var gt = t.indexOf('> ')
       if (gt > 0 && t.substring(0, gt).indexOf(' @') > 0) return 'party'   // FTB 팀 채팅 "<이름 @팀> ..."
@@ -449,6 +469,7 @@
   function allowed(kind) {
     if (tab === TAB_ALL) return true
     if (tab === TAB_PARTY) return kind === 'party'
+    if (tab === TAB_WHISPER) return kind === 'whisper'
     return kind === 'system'
   }
 
@@ -513,10 +534,18 @@
       //   밝은 판 위에서는 "글씨가 두 번 적힌" 것처럼 보였다 → 한 번만 또렷하게 그린다 (shadow=false)
       drawTxtC(g, font, TAB_LABELS[i], r.x + Math.floor(r.w / 2), r.y + 2, on ? C_INK : (hov ? C_CREAM : C_DIM), false, false)
     }
-    // 파티 탭일 때만 — 지금 치는 말이 파티로 간다는 안내
-    if (tab === TAB_PARTY) {
+    // 파티·귓속말 탭일 때만 — 지금 치는 말이 어디로 가는지 안내
+    if (tab === TAB_PARTY || tab === TAB_WHISPER) {
       var last = rects[rects.length - 1]
-      drawTxt(g, font, '파티에게 말하는 중', last.x + last.w + 8, last.y + 2, C_GOLD_DK, false, false)
+      var hint = '파티에게 말하는 중'
+      if (tab === TAB_WHISPER) {
+        hint = lastWhisper.name
+          ? '귓속말 상대: ' + (lastWhisper.nick || lastWhisper.name)
+          : '귓속말 상대 없음 — /w 이름 으로 먼저 보내세요'
+      }
+      var hintX = last.x + last.w + 8
+      var hintMax = Math.max(0, num(s && s.width, 320) - hintX - 4)
+      if (hintMax > 24) drawTxt(g, font, fitText(font, hint, hintMax, false), hintX, last.y + 2, C_GOLD_DK, false, false)
     }
   }
 
@@ -1213,16 +1242,29 @@
   // 1) 채팅 수신 — 탭 분류
   tryNative('HIGHEST', 'net.neoforged.neoforge.client.event.ClientChatReceivedEvent', event => safe('chat_in', () => onChatReceived(event)))
 
-  // 2) 파티 탭에서 보낸 일반 채팅은 파티에게만
+  // 2) 마지막 귓속말 상대 — 서버가 귓속말을 주고받을 때마다 알려 준다 (탭 안내 표시용)
+  NetworkEvents.dataReceived('chat:whisper_peer', event => safe('whisper_peer', () => {
+    var d = event.data
+    if (!d) return
+    lastWhisper.name = nbtStr(d, 'name', '')
+    lastWhisper.nick = nbtStr(d, 'nick', lastWhisper.name)
+  }))
+
+  // 3) 파티·귓속말 탭에서 보낸 일반 채팅은 그 채널로만 (명령어는 이 이벤트를 타지 않는다)
   tryNative('HIGHEST', 'net.neoforged.neoforge.client.event.ClientChatEvent', event => safe('chat_out', () => {
-    if (tab !== TAB_PARTY) return
+    if (tab !== TAB_PARTY && tab !== TAB_WHISPER) return
     var text = ''
     try { text = String(event.getMessage() || '') } catch (e) { text = '' }
     if (!text) return
     try { event.setCanceled(true) } catch (e2) {}
     // § 색상코드는 보내기 전에 제거 (서버에서도 제거하지만 이중 방어)
     text = text.replace(/§[0-9a-fk-orx]/gi, '').replace(/§/g, '')
-    try { mc.player.sendData('chat:party_msg', { msg: text }) } catch (e3) { logOnce('chat:party_msg 전송', e3) }
+    if (tab === TAB_PARTY) {
+      try { mc.player.sendData('chat:party_msg', { msg: text }) } catch (e3) { logOnce('chat:party_msg 전송', e3) }
+    } else {
+      // 상대는 서버가 기억한 마지막 귓속말 상대 — 없으면 서버가 귓속말 표식 안내를 띄운다
+      try { mc.player.sendData('chat:whisper_msg', { msg: text }) } catch (e4) { logOnce('chat:whisper_msg 전송', e4) }
+    }
   }))
 
   // 3) 그리기 — 탭 + 팝업
@@ -1394,5 +1436,5 @@
     logOnce('ClientEvents.tick 등록', eTick)
   }
 
-  console.info(TAG + '채팅 클라이언트 준비 완료 (탭 3종 · 이름 우클릭 메뉴)')
+  console.info(TAG + '채팅 클라이언트 준비 완료 (탭 4종 · 이름 우클릭 메뉴)')
 })()
