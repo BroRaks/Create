@@ -1,0 +1,1416 @@
+// kubejs/client_scripts/Chunk_Client_v1.js
+// 필요: kubejs/startup_scripts/Chunk_Shared_v1.js + 서버의 Chunk_Server_v1.js
+//        kubejs/assets/kubejs/textures/gui/chunk_v1/*.png
+//
+// 영토 보호 화면 (3번 시안 · 슬레이트 전술 맵) — /청크
+//   · 헤더: 영토 보호 (FTB Chunks) · 서버/파티/보호 칩 · 점령·포스로드 프로그레스 · 설정·도움말·닫기
+//   · 좌  : 확대·축소·새로고침·내 위치 + 15x15 청크 지도(지형색 4분할 · 영토/포스로드 · 플레이어 화살표) + 범례
+//   · 우  : 클릭 모드 선택 · 파티 권한 설정 · 영역 관리(확인 창)
+//   · 클릭: 점령/해제 · Shift+클릭: 청크 로드 · Ctrl+클릭: 다중 선택(영역) · 휠: 확대/축소 · 우클릭 끌기: 이동
+//
+// Rhino 규칙: var 만 사용, 8자리 색은 |0, blit 은 11인자, drawString 은 시그니처 명시.
+(() => {
+  var S = global.ChunkCore
+  if (!S) {
+    console.error('[청크] kubejs/startup_scripts/Chunk_Shared_v1.js 가 없습니다. 파일을 넣고 게임을 "재시작"하세요.')
+    return
+  }
+  var logTag = '[청크] '
+  var L = S.LAYOUT
+  var C = S.C
+  var CH = S.CH
+  var TEX = S.TEX
+  var TEX_SIZE = S.TEX_SIZE
+  var REL = S.REL
+  var W = L.W
+  var H = L.H
+  var GN = L.GRID.n
+  var CELL = L.GRID.cell
+
+  var mc = null
+  try { mc = Java.loadClass('net.minecraft.client.Minecraft').getInstance() } catch (e0) { mc = null }
+  if (!mc) {
+    console.error(logTag + 'Minecraft 인스턴스를 얻지 못했습니다.')
+    return
+  }
+  var McScreen = null
+  try { McScreen = Java.loadClass('net.minecraft.client.gui.screens.Screen') } catch (e1) { McScreen = null }
+  if (!McScreen) {
+    console.error(logTag + 'Screen 클래스를 읽지 못했습니다.')
+    return
+  }
+  var McRL = null
+  try { McRL = Java.loadClass('net.minecraft.resources.ResourceLocation') } catch (e2) { McRL = null }
+  var McSimpleSound = null
+  try { McSimpleSound = Java.loadClass('net.minecraft.client.resources.sounds.SimpleSoundInstance') } catch (e3) { McSimpleSound = null }
+  var McSoundEvents = null
+  try { McSoundEvents = Java.loadClass('net.minecraft.sounds.SoundEvents') } catch (e4) { McSoundEvents = null }
+
+  // ══════════════════════════════════════════════════════════════
+  // 텍스처
+  // ══════════════════════════════════════════════════════════════
+  var texCache = {}
+  var rlCache = {}
+  function texRL(name) {
+    if (rlCache[name] !== undefined) return rlCache[name]
+    var rl = null
+    try {
+      var path = TEX[name]
+      if (path && McRL) {
+        if (typeof McRL.parse === 'function') rl = McRL.parse(path)
+        else rl = new McRL(path)
+      }
+    } catch (e) { rl = null }
+    rlCache[name] = rl
+    return rl
+  }
+
+  function texReady(name) {
+    if (texCache[name] !== undefined) return texCache[name]
+    var ok = false
+    try {
+      var rl = texRL(name)
+      if (rl && mc && typeof mc.getResourceManager === 'function') {
+        var res = mc.getResourceManager().getResource(rl)
+        if (res) ok = (typeof res.isPresent === 'function') ? !!res.isPresent() : !!res
+      }
+    } catch (e2) { ok = false }
+    texCache[name] = ok
+    return ok
+  }
+
+  function blitTex(g, name, x, y, w, h) {
+    if (!(w > 0) || !(h > 0)) return false
+    if (!texReady(name)) return false
+    var rl = texRL(name)
+    if (!rl) return false
+    var sz = TEX_SIZE[name] || [64, 64]
+    var x0 = Math.round(x)
+    var y0 = Math.round(y)
+    var w0 = Math.round(w)
+    var h0 = Math.round(h)
+    var tw = Math.round(sz[0])
+    var th = Math.round(sz[1])
+    try {
+      g.blit(rl, x0, y0, w0, h0, 0, 0, tw, th, tw, th)
+      return true
+    } catch (e1) {}
+    return false
+  }
+
+  // 9-슬라이스 — 모서리는 원본 그대로, 변만 늘린다
+  function blitNine(g, name, x, y, w, h, bsrc, bdst) {
+    if (!(w > 0) || !(h > 0)) return false
+    if (!texReady(name)) return false
+    var rl = texRL(name)
+    if (!rl) return false
+    var sz = TEX_SIZE[name] || [64, 64]
+    var tw = Math.round(sz[0])
+    var th = Math.round(sz[1])
+    var x0 = Math.round(x)
+    var y0 = Math.round(y)
+    var w0 = Math.round(w)
+    var h0 = Math.round(h)
+    var b = Math.max(2, Math.round(bdst || 6))
+    var bs = Math.max(2, Math.round(bsrc || b * 2))
+    if (w0 < b * 3 + 2 || h0 < b * 3 + 2) return blitTex(g, name, x0, y0, w0, h0)
+    if (bs * 2 > tw || bs * 2 > th) return blitTex(g, name, x0, y0, w0, h0)
+    var xs = [x0, x0 + b, x0 + w0 - b]
+    var ws = [b, w0 - b * 2, b]
+    var us = [0, bs, tw - bs]
+    var uw = [bs, tw - bs * 2, bs]
+    var ys = [y0, y0 + b, y0 + h0 - b]
+    var hs = [b, h0 - b * 2, b]
+    var vs = [0, bs, th - bs]
+    var vh = [bs, th - bs * 2, bs]
+    try {
+      for (var rr = 0; rr < 3; rr++) {
+        for (var cc = 0; cc < 3; cc++) {
+          if (ws[cc] <= 0 || hs[rr] <= 0) continue
+          g.blit(rl, xs[cc], ys[rr], ws[cc], hs[rr], us[cc], vs[rr], uw[cc], vh[rr], tw, th)
+        }
+      }
+      return true
+    } catch (eNine) {}
+    return blitTex(g, name, x0, y0, w0, h0)
+  }
+
+  function safe(label, fn) {
+    try { return fn() } catch (e) {
+      console.error(logTag + label + ': ' + e)
+      return undefined
+    }
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  // 그리기 도구
+  // ══════════════════════════════════════════════════════════════
+  function fillRect(g, x, y, w, h, col) {
+    var ww = Math.round(Number(w) || 0)
+    var hh = Math.round(Number(h) || 0)
+    if (!(ww > 0) || !(hh > 0)) return false
+    var x0 = Math.round(Number(x) || 0)
+    var y0 = Math.round(Number(y) || 0)
+    g.fill(x0, y0, x0 + ww, y0 + hh, col)
+    return true
+  }
+
+  function boxBorder(g, x, y, w, h, col) {
+    if (!(w > 0) || !(h > 0)) return
+    fillRect(g, x, y, w, 1, col)
+    fillRect(g, x, y + h - 1, w, 1, col)
+    fillRect(g, x, y, 1, h, col)
+    fillRect(g, x + w - 1, y, 1, h, col)
+  }
+
+  function mixColor(c1, c2, t) {
+    var a1 = (c1 >> 24) & 0xFF
+    var r1 = (c1 >> 16) & 0xFF
+    var g1 = (c1 >> 8) & 0xFF
+    var b1 = c1 & 0xFF
+    var a2 = (c2 >> 24) & 0xFF
+    var r2 = (c2 >> 16) & 0xFF
+    var g2 = (c2 >> 8) & 0xFF
+    var b2 = c2 & 0xFF
+    var k = Math.max(0, Math.min(1, Number(t) || 0))
+    var a = Math.round(a1 + (a2 - a1) * k)
+    var r = Math.round(r1 + (r2 - r1) * k)
+    var gg = Math.round(g1 + (g2 - g1) * k)
+    var b = Math.round(b1 + (b2 - b1) * k)
+    return ((a << 24) | (r << 16) | (gg << 8) | b) | 0
+  }
+
+  function vgrad(g, x, y, w, h, top, bot) {
+    var hh = Math.round(Number(h) || 0)
+    if (!(hh > 0)) return
+    var step = 2
+    for (var i = 0; i < hh; i += step) {
+      var t = hh <= step ? 0 : i / hh
+      var band = Math.min(step, hh - i)
+      fillRect(g, x, y + i, w, band, mixColor(top, bot, t))
+    }
+  }
+
+  var DRAW_STR_SIG = 'drawString(net.minecraft.client.gui.Font,java.lang.String,int,int,int,boolean)'
+
+  function drawStr(g, font, text, x, y, color, shadow) {
+    var s = String(text === undefined || text === null ? '' : text)
+    if (!s) return
+    var x0 = Math.round(x)
+    var y0 = Math.round(y)
+    var sh = !!shadow
+    try {
+      if (typeof g[DRAW_STR_SIG] === 'function') {
+        g[DRAW_STR_SIG](font, s, x0, y0, (color | 0), sh)
+        return
+      }
+    } catch (e0) {}
+    try {
+      g.drawString(font, s, x0, y0, (color | 0), sh)
+      return
+    } catch (e1) {}
+    try { g.drawString(font, s, x0, y0, (color | 0)) } catch (e2) {}
+  }
+
+  var widthCache = {}
+  var widthCacheCount = 0
+  function strW(font, text) {
+    var s = String(text === undefined || text === null ? '' : text)
+    var v = widthCache[s]
+    if (v !== undefined) return v
+    var w = 0
+    try { w = font.width(s) } catch (e) { w = s.length * 6 }
+    if (widthCacheCount > 512) { widthCache = {}; widthCacheCount = 0 }
+    widthCache[s] = w
+    widthCacheCount++
+    return w
+  }
+
+  function fitText(font, text, maxW) {
+    var s = String(text === undefined || text === null ? '' : text)
+    if (maxW <= 0) return ''
+    if (strW(font, s) <= maxW) return s
+    var out = s
+    while (out.length > 1 && strW(font, out + '..') > maxW) out = out.substring(0, out.length - 1)
+    return out + '..'
+  }
+
+  function drawCenter(g, font, text, cx, y, color, shadow) {
+    var s = String(text === undefined || text === null ? '' : text)
+    drawStr(g, font, s, Math.round(cx - strW(font, s) / 2), y, color, shadow)
+  }
+
+  function drawRight(g, font, text, right, y, color, shadow) {
+    var s = String(text === undefined || text === null ? '' : text)
+    drawStr(g, font, s, Math.round(right - strW(font, s)), y, color, shadow)
+  }
+
+  function drawScaled(g, font, text, x, y, scale, color, shadow) {
+    var s = String(text === undefined || text === null ? '' : text)
+    if (!s) return
+    try {
+      g.pose().pushPose()
+      g.pose().translate(x, y, 0)
+      g.pose().scale(scale, scale, 1)
+      drawStr(g, font, s, 0, 0, color, shadow)
+      g.pose().popPose()
+    } catch (e) {
+      try { g.pose().popPose() } catch (e2) {}
+      drawStr(g, font, s, x, y, color, shadow)
+    }
+  }
+
+  function hit(mx, my, x, y, w, h) {
+    return mx >= x && mx < x + w && my >= y && my < y + h
+  }
+
+  function fmtNum(n) {
+    var v = Math.floor(Number(n) || 0)
+    if (v < 0) return '-' + fmtNum(-v)
+    var s = String(v)
+    var out = ''
+    var c = 0
+    for (var i = s.length - 1; i >= 0; i--) {
+      out = s.charAt(i) + out
+      c++
+      if (c % 3 === 0 && i > 0) out = ',' + out
+    }
+    return out
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  // 상태
+  // ══════════════════════════════════════════════════════════════
+  var LAY = { k: 1, ox: 0, oy: 0 }
+  var currentScreen = null
+  var frameNow = 0
+  var openPendingUntil = 0
+  var clickPool = []
+  var clickCount = 0
+
+  var st = {
+    ready: 0,
+    cx: 0, cz: 0, span: 15, spanIdx: 1,
+    cols: null,          // 900색 int 배열
+    claims: null,        // 225 char
+    force: null,         // 225 char
+    names: [], rels: [],
+    claimed: 0, maxClaim: 0, forceCount: 0, maxForce: 0,
+    bypass: 0, party: '', perms: [0, 0, 0, 0, 0],
+    px: 0, pz: 0,
+    have: false
+  }
+  var clickMode = 0      // 0 = 점령/해제 · 1 = 청크 로드
+  var selection = {}
+  var selectionCount = 0
+  var hoverCell = -1
+  var confirmKind = ''
+  var msgText = ''
+  var msgOk = true
+  var msgAt = 0
+  var busy = 0
+
+  function addClick(x, y, w, h, kind, id) {
+    var a = clickPool[clickCount]
+    if (!a) {
+      a = { x: 0, y: 0, w: 0, h: 0, kind: '', id: '' }
+      clickPool.push(a)
+    }
+    a.x = x; a.y = y; a.w = w; a.h = h; a.kind = kind; a.id = id || ''
+    clickCount++
+  }
+
+  function notify(kindKey) {
+    try {
+      var ev = null
+      if (McSoundEvents && McSimpleSound) {
+        if (kindKey === 'click') ev = McSoundEvents.UI_BUTTON_CLICK
+        else if (kindKey === 'ok') ev = McSoundEvents.NOTE_BLOCK_PLING
+        else if (kindKey === 'err') ev = McSoundEvents.NOTE_BLOCK_BASS
+        if (ev) {
+          var inst = McSimpleSound.create(ev, 0.9, kindKey === 'err' ? 0.8 : 1.0)
+          mc.getSoundManager().play(inst)
+        }
+      }
+    } catch (e) {}
+  }
+
+  function sendAct(obj) {
+    var p = mc.player
+    if (!p) return
+    var payload = {
+      cx: st.cx, cz: st.cz, span: st.span
+    }
+    for (var k in obj) payload[k] = obj[k]
+    try { p.sendData(CH.ACT, payload) } catch (e) {
+      console.error(logTag + '요청 전송 실패: ' + e)
+    }
+  }
+
+  function requestRefresh() {
+    sendAct({ act: 'refresh' })
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  // 데이터 해석
+  // ══════════════════════════════════════════════════════════════
+  function dStr(d, key) {
+    if (!d) return ''
+    var v = ''
+    try { v = String(d.getString(key)) } catch (e) { v = '' }
+    if (v === 'null' || v === 'undefined') v = ''
+    return v
+  }
+
+  function dNum(d, key) {
+    if (!d) return 0
+    var v = 0
+    try { v = Number(d.getInt(key)) } catch (e0) {
+      try { v = Number(d.getDouble(key)) } catch (e1) { v = 0 }
+    }
+    if (!isFinite(v)) v = 0
+    return Math.floor(v)
+  }
+
+  function parseColors(hex) {
+    var n = GN * GN * 4
+    var out = new Array(n)
+    var s = String(hex || '')
+    for (var i = 0; i < n; i++) {
+      var off = i * 6
+      if (off + 6 > s.length) { out[i] = 0x5A6B58; continue }
+      var v = parseInt(s.substring(off, off + 6), 16)
+      if (!isFinite(v)) v = 0x5A6B58
+      out[i] = v
+    }
+    return out
+  }
+
+  function applyData(d) {
+    if (!d) return
+    st.ready = dNum(d, 'ready')
+    var span = dNum(d, 'span')
+    if (span > 0) {
+      st.span = span
+      st.spanIdx = S.spanIndex(span)
+    }
+    st.cx = dNum(d, 'cx')
+    st.cz = dNum(d, 'cz')
+    var cols = dStr(d, 'cols')
+    st.cols = parseColors(cols)
+    st.claims = dStr(d, 'claims')
+    st.force = dStr(d, 'force')
+    var names = dStr(d, 'teams')
+    var rels = dStr(d, 'rels')
+    st.names = names ? names.split('|') : []
+    st.rels = rels ? rels.split('|') : []
+    st.claimed = dNum(d, 'claimed')
+    st.maxClaim = dNum(d, 'maxClaim')
+    st.forceCount = dNum(d, 'forceCount')
+    st.maxForce = dNum(d, 'maxForce')
+    st.bypass = dNum(d, 'bypass')
+    st.party = dStr(d, 'party')
+    var ps = dStr(d, 'perms')
+    var parts = ps ? ps.split(',') : []
+    for (var i = 0; i < 5; i++) st.perms[i] = parts.length > i ? (parseInt(parts[i], 10) || 0) : 0
+    st.px = dNum(d, 'px')
+    st.pz = dNum(d, 'pz')
+    st.have = true
+    busy = 0
+    var m = dStr(d, 'msg')
+    if (m) {
+      msgText = m
+      msgOk = dNum(d, 'msgOk') !== 0
+      msgAt = Date.now()
+      notify(msgOk ? 'ok' : 'err')
+    }
+  }
+
+  function claimAt(i, j) {
+    if (!st.claims) return '0'
+    var k = j * GN + i
+    if (k < 0 || k >= st.claims.length) return '0'
+    return st.claims.charAt(k)
+  }
+
+  function forceAt(i, j) {
+    if (!st.force) return '0'
+    var k = j * GN + i
+    if (k < 0 || k >= st.force.length) return '0'
+    return st.force.charAt(k)
+  }
+
+  var B36 = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ'
+
+  function relOf(ch) {
+    if (!ch || ch === '0') return REL.NONE
+    var idx = B36.indexOf(ch)
+    if (idx <= 0) return REL.NONE
+    var r = st.rels.length >= idx ? parseInt(st.rels[idx - 1], 10) : 3
+    if (!isFinite(r) || r < 1 || r > 3) r = 3
+    return r
+  }
+
+  function nameOf(ch) {
+    if (!ch || ch === '0') return ''
+    var idx = B36.indexOf(ch)
+    if (idx <= 0 || st.names.length < idx) return ''
+    return String(st.names[idx - 1] || '')
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  // 레이아웃 · 배치
+  // ══════════════════════════════════════════════════════════════
+  function layout(sw, sh) {
+    var k = 1
+    var availW = sw - 8
+    var availH = sh - 8
+    if (W > availW || H > availH) {
+      k = Math.min(availW / W, availH / H)
+      if (k < 0.5) k = 0.5
+    }
+    LAY.k = k
+    LAY.ox = Math.round((sw - W * k) / 2)
+    LAY.oy = Math.round((sh - H * k) / 2)
+    return LAY
+  }
+
+  function gridX(i) { return L.GRID.x + i * CELL }
+  function gridY(j) { return L.GRID.y + j * CELL }
+
+  function permRowY(i) { return L.PERM_ROW0 + i * L.PERM_ROW_H }
+
+  // 플레이어의 지도 위 위치 (GUI 좌표)
+  function playerMapPos() {
+    var px = st.px
+    var pz = st.pz
+    try {
+      if (mc.player) {
+        px = Number(mc.player.getX())
+        pz = Number(mc.player.getZ())
+      }
+    } catch (e) {}
+    var chunkF = px / 16
+    var chunkFz = pz / 16
+    var left = st.cx - st.span / 2
+    var top = st.cz - st.span / 2
+    var sx = L.GRID.x + (chunkF - left) * (GN * CELL / st.span)
+    var sy = L.GRID.y + (chunkFz - top) * (GN * CELL / st.span)
+    return { x: sx, y: sy }
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  // 창 · 헤더
+  // ══════════════════════════════════════════════════════════════
+  function drawWindow(g, font) {
+    var ox = Math.round(-LAY.ox / LAY.k)
+    var oy = Math.round(-LAY.oy / LAY.k)
+    var overW = Math.round((LAY.ox / LAY.k) * 2 + W)
+    var overH = Math.round((LAY.oy / LAY.k) * 2 + H)
+    fillRect(g, ox, oy, overW, overH, (0x40000000 | 0))
+    if (!blitTex(g, 'shadow', -8, -8, W + 16, H + 16)) fillRect(g, 2, 3, W, H, C.shade)
+    if (!blitTex(g, 'window', 0, 0, W, H)) {
+      vgrad(g, 0, 0, W, H, C.card, C.bg)
+      boxBorder(g, 0, 0, W, H, C.line)
+    }
+  }
+
+  function serverLabel() {
+    var s = ''
+    try {
+      var sd = mc.getCurrentServer()
+      if (sd) s = String(sd.name)
+    } catch (e) {}
+    if (!s) s = mc.hasSingleplayerServer && mc.hasSingleplayerServer() ? '싱글 플레이' : '싱글 플레이'
+    return s
+  }
+
+  function drawChip(g, font, x, y, text, color, dotColor) {
+    var w = strW(font, text) + 12
+    if (dotColor) w += 7
+    if (!blitNine(g, 'chip', x, y, w, 12, 10, 4)) {
+      fillRect(g, x, y, w, 12, C.cardHi)
+      boxBorder(g, x, y, w, 12, C.line)
+    }
+    var tx = x + 5
+    if (dotColor) {
+      fillRect(g, tx, y + 4, 4, 4, dotColor)
+      tx += 7
+    }
+    drawStr(g, font, text, tx, y + 2, color, false)
+    return w
+  }
+
+  function drawBar(g, font, x, y, label, value, cur, max, fillTex) {
+    drawStr(g, font, label, x, y - 12, C.txtDim, false)
+    drawRight(g, font, value, x + L.BAR1.w, y - 12, C.txt, false)
+    if (!blitNine(g, 'barTrack', x, y, L.BAR1.w, L.BAR1.h, 8, 4)) {
+      fillRect(g, x, y, L.BAR1.w, L.BAR1.h, C.cardHi)
+    }
+    var frac = 0
+    if (max > 0) frac = cur / max
+    if (frac < 0) frac = 0
+    if (frac > 1) frac = 1
+    var fw = Math.round((L.BAR1.w - 0) * frac)
+    if (fw > 0) {
+      if (!blitNine(g, fillTex, x, y, fw, L.BAR1.h, 8, 4)) {
+        fillRect(g, x, y, fw, L.BAR1.h, fillTex === 'barGold' ? C.gold : C.sky)
+      }
+    }
+    // 25칸 눈금 (설계 시안의 칸 표시)
+    if (max > 0 && max <= 40) {
+      var seg = max
+      for (var i = 1; i < seg; i++) {
+        var sx = x + Math.round(L.BAR1.w * i / seg)
+        fillRect(g, sx, y + 1, 1, L.BAR1.h - 2, (0x33000000 | 0))
+      }
+    }
+  }
+
+  function drawHeader(g, font, mx, my) {
+    // 아이콘 + 제목
+    if (!blitTex(g, 'iconMap', L.ICON.x, L.ICON.y, L.ICON.size, L.ICON.size)) {
+      fillRect(g, L.ICON.x, L.ICON.y, L.ICON.size, L.ICON.size, C.cardHi)
+    }
+    drawScaled(g, font, '영토 보호', L.TITLE.x, L.TITLE.y, 1.75, C.txt, true)
+    var titleW = strW(font, '영토 보호') * 1.75
+    drawStr(g, font, '(FTB Chunks)', L.TITLE.x + titleW + 6, L.TITLE.y + 6, C.sky, false)
+
+    // 칩 줄
+    var cx = L.TITLE.x
+    var w1 = drawChip(g, font, cx, L.CHIPS_Y, '서버: ' + fitText(font, serverLabel(), 90), C.txtDim, null)
+    cx += w1 + 4
+    var partyText = st.party ? ('파티: ' + st.party) : '파티: 없음'
+    var w2 = drawChip(g, font, cx, L.CHIPS_Y, fitText(font, partyText, 96), st.party ? C.skyHi : C.txtDim, null)
+    cx += w2 + 4
+    var guard = st.ready
+      ? (st.bypass ? '보호: 관리자 우회' : '보호: 활성')
+      : '보호: 모드 없음'
+    drawChip(g, font, cx, L.CHIPS_Y, guard, st.ready ? (st.bypass ? C.gold : C.green) : C.red,
+      st.ready ? (st.bypass ? C.gold : C.green) : C.red)
+
+    // 프로그레스
+    var maxC = st.maxClaim
+    var maxF = st.maxForce
+    drawBar(g, font, L.BAR1.x, L.BAR1.y, '점령한 청크', fmt2(st.claimed, maxC), st.claimed, maxC, 'barSky')
+    drawBar(g, font, L.BAR2.x, L.BAR2.y, '포스 로드', fmt2(st.forceCount, maxF), st.forceCount, maxF, 'barGold')
+
+    // 오른쪽 단추
+    drawIconBtn(g, font, L.BTN_GEAR, 'icGear', mx, my, 'gear')
+    drawIconBtn(g, font, L.BTN_HELP, 'icHelp', mx, my, 'help')
+    drawIconBtn(g, font, L.BTN_CLOSE, 'icClose', mx, my, 'close')
+  }
+
+  function fmt2(a, b) {
+    if (b < 0) return fmtNum(a) + ' / ∞'
+    return fmtNum(a) + ' / ' + fmtNum(b)
+  }
+
+  function drawIconBtn(g, font, box, tex, mx, my, kind) {
+    var hov = hit(mx, my, box.x, box.y, box.w, box.h)
+    if (!blitNine(g, hov ? 'btnHover' : 'btnOff', box.x, box.y, box.w, box.h, 12, 4)) {
+      fillRect(g, box.x, box.y, box.w, box.h, hov ? C.cardHi : C.card)
+      boxBorder(g, box.x, box.y, box.w, box.h, hov ? C.lineHi : C.line)
+    }
+    if (!blitTex(g, tex, box.x, box.y, box.w, box.h)) {
+      drawCenter(g, font, '?', box.x + box.w / 2, box.y + 2, C.txtDim, false)
+    }
+    addClick(box.x, box.y, box.w, box.h, kind, '')
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  // 지도 (15x15 청크)
+  // ══════════════════════════════════════════════════════════════
+  var showGrid = true
+  var showHatch = true
+
+  function cellColor(idx) {
+    if (!st.cols) return 0xFF5A6B58
+    var v = st.cols[idx]
+    if (v === undefined || v === null) v = 0x5A6B58
+    return (0xFF000000 | (v & 0xFFFFFF)) | 0
+  }
+
+  function tintOf(ch, fl) {
+    if (fl) return C.tintForce
+    var rel = relOf(ch)
+    if (rel === REL.MINE) return C.tintMine
+    if (rel === REL.ALLY) return C.tintAlly
+    if (rel === REL.OTHER) return C.tintOther
+    return 0
+  }
+
+  function accentOf(ch, fl) {
+    if (fl) return C.goldHi
+    var rel = relOf(ch)
+    if (rel === REL.MINE) return C.skyHi
+    if (rel === REL.ALLY) return (0xFFB4D8C0 | 0)
+    if (rel === REL.OTHER) return (0xFFB8C6D4 | 0)
+    return 0
+  }
+
+  function drawCell(g, i, j, hovered, selected) {
+    var x = gridX(i)
+    var y = gridY(j)
+    var b = (j * GN + i) * 4
+    fillRect(g, x, y, 6, 6, cellColor(b))
+    fillRect(g, x + 6, y, 5, 6, cellColor(b + 1))
+    fillRect(g, x, y + 6, 6, 5, cellColor(b + 2))
+    fillRect(g, x + 6, y + 6, 5, 5, cellColor(b + 3))
+    var ch = claimAt(i, j)
+    var fl = forceAt(i, j) === '1'
+    var rel = relOf(ch)
+    var tint = tintOf(ch, fl)
+    if (tint) {
+      blitTex(g, fl ? 'glowGold' : 'glowSky', x - 3, y - 3, CELL + 6, CELL + 6)
+      // 영토 칸은 지형을 조금 눌러 두고 색을 얹는다 — 초록 지형 위에서도 한눈에 구분된다
+      fillRect(g, x, y, CELL, CELL, (0x4A000000 | 0))
+      fillRect(g, x, y, CELL, CELL, tint)
+    }
+    if (rel !== REL.NONE || fl) {
+      if (showHatch) blitTex(g, fl ? 'hatchGold' : 'hatchSky', x, y, CELL, CELL)
+      boxBorder(g, x, y, CELL, CELL, accentOf(ch, fl))
+      var ic = null
+      var iw = 7
+      var ih = 8
+      if (fl) { ic = 'anchor'; iw = 8; ih = 8 }
+      else if (rel === REL.MINE) { ic = 'pin'; iw = 7; ih = 9 }
+      else if (rel === REL.ALLY) { ic = 'flag'; iw = 7; ih = 8 }
+      else { ic = 'person'; iw = 7; ih = 8 }
+      var ix = x + Math.round((CELL - iw) / 2)
+      var iy = y + Math.round((CELL - ih) / 2)
+      blitTex(g, ic, ix, iy, iw, ih)
+    }
+    if (selected) {
+      fillRect(g, x, y, CELL, CELL, (0x44FFFFFF | 0))
+      boxBorder(g, x, y, CELL, CELL, C.white)
+    }
+    if (hovered) boxBorder(g, x, y, CELL, CELL, C.white)
+  }
+
+  function drawMap(g, font, mx, my) {
+    var G = L.GRID
+    var gw = GN * CELL
+    // 지도 바탕 (지형이 없을 때)
+    fillRect(g, G.x, G.y, gw, gw, (0xFF0C1319 | 0))
+    hoverCell = -1
+    var hoverI = -1
+    var hoverJ = -1
+    if (hit(mx, my, G.x, G.y, gw, gw)) {
+      hoverI = Math.floor((mx - G.x) / CELL)
+      hoverJ = Math.floor((my - G.y) / CELL)
+      if (hoverI >= 0 && hoverI < GN && hoverJ >= 0 && hoverJ < GN) hoverCell = hoverJ * GN + hoverI
+    }
+    var i, j
+    for (j = 0; j < GN; j++) {
+      for (i = 0; i < GN; i++) {
+        var sel = false
+        if (selectionCount > 0) {
+          var cxk = S.chunkOfCell(i, st.cx, st.span, GN)
+          var czk = S.chunkOfCell(j, st.cz, st.span, GN)
+          sel = !!selection[cxk + ',' + czk]
+        }
+        drawCell(g, i, j, hoverI === i && hoverJ === j, sel)
+      }
+    }
+    // 격자선
+    if (showGrid) {
+      for (i = 0; i <= GN; i++) fillRect(g, G.x + i * CELL, G.y, 1, gw, C.grid)
+      for (j = 0; j <= GN; j++) fillRect(g, G.x, G.y + j * CELL, gw, 1, C.grid)
+    }
+    boxBorder(g, G.x, G.y, gw, gw, C.lineHi)
+
+    // 축 라벨
+    var half = st.span / 2
+    var bx0 = Math.round((st.cx - half) * 16)
+    var bx1 = Math.round((st.cx + half) * 16)
+    var bz0 = Math.round((st.cz - half) * 16)
+    var bz1 = Math.round((st.cz + half) * 16)
+    drawRight(g, font, 'X: ' + bx0 + ' ~ ' + bx1, L.MAP.x + L.MAP.w - 6, L.TOOLS.y + 1, C.txtFaint, false)
+    drawStr(g, font, 'Z:', 12, G.y + 1, C.txtFaint, false)
+    drawStr(g, font, String(bz0), 12, G.y + 10, C.txtFaint, false)
+    drawStr(g, font, String(bz1), 12, G.y + gw - 10, C.txtFaint, false)
+
+    // 플레이어
+    drawPlayerMark(g)
+  }
+
+  var lastArrow = -1
+  function drawPlayerMark(g) {
+    var p = playerMapPos()
+    var inMap = p.x >= L.GRID.x - 2 && p.x <= L.GRID.x + GN * CELL + 2 && p.y >= L.GRID.y - 2 && p.y <= L.GRID.y + GN * CELL + 2
+    if (!inMap) return
+    var x = Math.round(p.x)
+    var y = Math.round(p.y)
+    fillRect(g, x - 5, y - 5, 11, 11, (0x99000000 | 0))
+    fillRect(g, x - 4, y - 4, 9, 9, (0xE6101A24 | 0))
+    boxBorder(g, x - 4, y - 4, 9, 9, C.goldHi)
+    var yaw = 0
+    try { yaw = Number(mc.player.getYRot()) } catch (e) { yaw = 0 }
+    var idx = Math.round((yaw + 180) / 45) % 8
+    if (idx < 0) idx += 8
+    lastArrow = idx
+    var at = 'arrow_' + idx
+    if (!blitTex(g, at, x - 3, y - 3, 7, 7)) {
+      fillRect(g, x - 1, y - 2, 3, 5, C.white)
+    }
+  }
+
+  function drawTools(g, font, mx, my) {
+    var t = L.TOOLS
+    var gap = t.size + t.gap
+    var defs = [
+      { kind: 'zoomIn', tex: 'icPlus', tip: '확대' },
+      { kind: 'zoomOut', tex: 'icMinus', tip: '축소' },
+      { kind: 'refresh', tex: 'icRefresh', tip: '새로고침' },
+      { kind: 'locate', tex: 'icLocate', tip: '내 위치' }
+    ]
+    for (var i = 0; i < defs.length; i++) {
+      var d = defs[i]
+      var x = t.x + i * gap
+      var hov = hit(mx, my, x, t.y, t.size, t.size)
+      if (!blitNine(g, hov ? 'btnHover' : 'btnOff', x, t.y, t.size, t.size, 12, 3)) {
+        fillRect(g, x, t.y, t.size, t.size, hov ? C.cardHi : C.card)
+        boxBorder(g, x, t.y, t.size, t.size, hov ? C.lineHi : C.line)
+      }
+      if (!blitTex(g, d.tex, x, t.y, t.size, t.size)) drawCenter(g, font, '.', x + t.size / 2, t.y + 2, C.txtDim, false)
+      addClick(x, t.y, t.size, t.size, d.kind, '')
+    }
+  }
+
+  function drawLegend(g, font) {
+    var y1 = L.MAP.y + L.MAP.h - 16
+    var y2 = y1 + 8
+    var items = [
+      { x: 16, y: y1, col: C.skyHi, text: '내 영토' },
+      { x: 118, y: y1, col: C.goldHi, text: '포스 로드' },
+      { x: 16, y: y2, col: (0xFFB4D8C0 | 0), text: '동맹 영토' },
+      { x: 118, y: y2, col: (0xFFB8C6D4 | 0), text: '타인 영토' }
+    ]
+    for (var i = 0; i < items.length; i++) {
+      var it = items[i]
+      fillRect(g, it.x, it.y + 1, 6, 6, it.col)
+      boxBorder(g, it.x, it.y + 1, 6, 6, (0x88000000 | 0))
+      drawStr(g, font, it.text, it.x + 9, it.y, C.txtDim, false)
+    }
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  // 오른쪽 — 클릭 모드 · 파티 권한 · 영역 관리
+  // ══════════════════════════════════════════════════════════════
+  function drawPanelTitle(g, font, x, y, text) {
+    fillRect(g, x, y + 3, 2, 8, C.sky)
+    drawStr(g, font, text, x + 6, y, C.txt, true)
+  }
+
+  function drawModeBtn(g, font, x, y, w, h, active, tex, label, kindId, mx, my) {
+    var hov = hit(mx, my, x, y, w, h)
+    var key = active ? tex : (hov ? 'btnHover' : 'btnOff')
+    if (!blitNine(g, key, x, y, w, h, 14, 5)) {
+      fillRect(g, x, y, w, h, active ? (tex === 'btnGold' ? (0xFF3A2A10 | 0) : (0xFF12303F | 0)) : C.card)
+      boxBorder(g, x, y, w, h, active ? (tex === 'btnGold' ? C.gold : C.sky) : C.line)
+    }
+    var col = active ? (tex === 'btnGold' ? C.goldHi : C.skyHi) : (hov ? C.txt : C.txtDim)
+    // 아이콘
+    if (label.toLowerCase().indexOf('shift') >= 0) {
+      blitTex(g, 'anchor', x + 3, y + Math.round((h - 9) / 2), 9, 9)
+      drawStr(g, font, fitText(font, label, w - 16), x + 14, y + Math.round((h - 8) / 2), col, false)
+    } else {
+      blitTex(g, 'pin', x + 3, y + Math.round((h - 10) / 2), 8, 10)
+      drawStr(g, font, fitText(font, label, w - 16), x + 14, y + Math.round((h - 8) / 2), col, false)
+    }
+    if (active) {
+      fillRect(g, x + w - 9, y + Math.round(h / 2) - 3, 6, 6, tex === 'btnGold' ? C.gold : C.sky)
+      fillRect(g, x + w - 7, y + Math.round(h / 2) - 1, 3, 3, (0xFF0F1720 | 0))
+    }
+    addClick(x, y, w, h, 'mode', kindId)
+  }
+
+  function drawClickPanel(g, font, mx, my) {
+    var p = L.CLICK
+    drawPanelTitle(g, font, p.x + 10, p.y + 6, '클릭 모드 선택')
+    var b = L.CLICK_BTN
+    drawModeBtn(g, font, b.x, b.y1, b.w, b.h, clickMode === 0, 'btnSky', '클릭: 점령 / 해제', '0', mx, my)
+    drawModeBtn(g, font, b.x, b.y2, b.w, b.h, clickMode === 1, 'btnGold', 'Shift+클릭: 청크 로드', '1', mx, my)
+    var ry = b.rowY
+    if (selectionCount > 0) {
+      drawStr(g, font, '선택 ' + selectionCount + '칸', p.x + 10, ry + 3, C.skyHi, false)
+      var bx = p.x + 74
+      drawSmallBtn(g, font, bx, ry, 36, 14, '점령', 'sel_claim', mx, my, 'btnSky')
+      drawSmallBtn(g, font, bx + 39, ry, 36, 14, '해제', 'sel_unclaim', mx, my, 'btnGold')
+      drawSmallBtn(g, font, bx + 78, ry, 30, 14, '취소', 'sel_clear', mx, my, 'btnOff')
+    } else {
+      if (!blitNine(g, 'chip', p.x + 10, ry, p.w - 20, 14, 10, 4)) {
+        fillRect(g, p.x + 10, ry, p.w - 20, 14, C.cardHi)
+      }
+      drawStr(g, font, 'Ctrl+클릭: 다중 선택 (영역 지정)', p.x + 15, ry + 3, C.txtFaint, false)
+    }
+  }
+
+  function drawSmallBtn(g, font, x, y, w, h, label, kind, mx, my, tex) {
+    var hov = hit(mx, my, x, y, w, h)
+    if (!blitNine(g, tex === 'btnOff' ? (hov ? 'btnHover' : 'btnOff') : tex, x, y, w, h, 14, 4)) {
+      fillRect(g, x, y, w, h, C.card)
+      boxBorder(g, x, y, w, h, C.line)
+    }
+    drawCenter(g, font, label, x + w / 2, y + Math.round((h - 8) / 2), C.txt, false)
+    addClick(x, y, w, h, kind, '')
+  }
+
+  function drawPermPanel(g, font, mx, my) {
+    var p = L.PERM
+    drawPanelTitle(g, font, p.x + 10, p.y + 6, '파티 권한 설정')
+    for (var i = 0; i < S.PERMS.length; i++) {
+      var def = S.PERMS[i]
+      var y = permRowY(i)
+      var idx = st.perms[i]
+      var on = i === 4 ? (idx >= 2) : (idx >= 1)
+      var hov = hit(mx, my, p.x + 6, y - 2, p.w - 12, L.PERM_ROW_H - 1)
+      if (hov) fillRect(g, p.x + 6, y - 2, p.w - 12, L.PERM_ROW_H - 1, (0x1AFFFFFF | 0))
+      if (!blitTex(g, on ? 'checkOn' : 'checkOff', p.x + 8, y + 1, 9, 9)) {
+        fillRect(g, p.x + 8, y + 1, 9, 9, on ? C.sky : C.cardHi)
+        boxBorder(g, p.x + 8, y + 1, 9, 9, on ? C.skyHi : C.line)
+      }
+      drawStr(g, font, fitText(font, def.label, 108), p.x + 22, y + 1, on ? C.txt : C.txtDim, false)
+      var tag = i === 4 ? (on ? '허용' : '파티원만') : S.privacyName(idx)
+      var tagCol = i === 4 ? (on ? C.gold : C.txtFaint) : (idx === 2 ? C.skyHi : (idx === 1 ? C.txtDim : C.txtFaint))
+      drawRight(g, font, tag, p.x + p.w - 10, y + 1, tagCol, false)
+      addClick(p.x + 6, y - 2, p.w - 12, L.PERM_ROW_H - 1, 'perm', def.id)
+    }
+  }
+
+  function drawAreaPanel(g, font, mx, my) {
+    var p = L.AREA
+    drawPanelTitle(g, font, p.x + 10, p.y + 3, '영역 관리')
+    var b = L.AREA_BTN
+    drawSmallBtn(g, font, b.x1, b.y, b.w, b.h, '모든 청크 점령 해제', 'area_unclaim', mx, my, 'btnOff')
+    drawSmallBtn(g, font, b.x2, b.y, b.w, b.h, '청크 로드 해제', 'area_unload', mx, my, 'btnOff')
+    drawStr(g, font, '실수 방지를 위해 확인 창이 뜹니다', b.x1, b.y + b.h + 3, C.txtFaint, false)
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  // 툴팁 · 안내창 · 토스트
+  // ══════════════════════════════════════════════════════════════
+  var TOOLTIP_Z = 400
+  var MODAL_Z = 600
+
+  function drawTooltip(g, font, mx, my, sw, sh, lines) {
+    if (!lines || lines.length === 0) return
+    var maxW = 0
+    var i
+    for (i = 0; i < lines.length; i++) {
+      var w = strW(font, String(lines[i].text))
+      if (w > maxW) maxW = w
+    }
+    var boxW = maxW + 10
+    var boxH = lines.length * 10 + 6
+    var tx = mx + 8
+    var ty = my - 6
+    if (tx + boxW > sw - 4) tx = mx - boxW - 8
+    if (tx < 4) tx = 4
+    if (ty + boxH > sh - 4) ty = sh - boxH - 4
+    if (ty < 4) ty = 4
+    var pushed = false
+    try {
+      g.pose().pushPose()
+      pushed = true
+      g.pose().translate(0, 0, TOOLTIP_Z)
+    } catch (eZ) {
+      if (pushed) { try { g.pose().popPose() } catch (eZ2) {} }
+      pushed = false
+    }
+    try {
+      fillRect(g, tx - 1, ty - 1, boxW + 2, boxH + 2, (0x70000000 | 0))
+      if (!blitNine(g, 'tooltip', tx, ty, boxW, boxH, 12, 4)) {
+        vgrad(g, tx, ty, boxW, boxH, C.cardHi, C.bg)
+        boxBorder(g, tx, ty, boxW, boxH, C.lineHi)
+      }
+      for (var j = 0; j < lines.length; j++) {
+        drawStr(g, font, String(lines[j].text), tx + 5, ty + 4 + j * 10, (lines[j].color | 0), false)
+      }
+    } finally {
+      if (pushed) { try { g.pose().popPose() } catch (eP) {} }
+    }
+  }
+
+  function hoverLines() {
+    var out = []
+    if (hoverCell < 0) return out
+    var i = hoverCell % GN
+    var j = Math.floor(hoverCell / GN)
+    var cxk = S.chunkOfCell(i, st.cx, st.span, GN)
+    var czk = S.chunkOfCell(j, st.cz, st.span, GN)
+    out.push({ text: '청크 ' + cxk + ', ' + czk, color: C.txt })
+    var ch = claimAt(i, j)
+    var rel = relOf(ch)
+    var fl = forceAt(i, j) === '1'
+    if (rel === REL.NONE) out.push({ text: '미점령 청크', color: C.txtFaint })
+    else if (rel === REL.MINE) out.push({ text: '내 영토', color: C.skyHi })
+    else if (rel === REL.ALLY) out.push({ text: '동맹: ' + (nameOf(ch) || '?'), color: (0xFFB4D8C0 | 0) })
+    else out.push({ text: '타인: ' + (nameOf(ch) || '?'), color: (0xFFB8C6D4 | 0) })
+    if (fl) out.push({ text: '포스 로드 중', color: C.goldHi })
+    if (selectionCount > 0) out.push({ text: 'Ctrl+클릭: 선택에 추가/제외', color: C.txtFaint })
+    else if (rel === REL.MINE) out.push({ text: '클릭: 영토 해제 · Shift: 로드 해제', color: C.txtFaint })
+    else if (rel === REL.NONE) out.push({ text: '클릭: 점령 · Shift: 로드', color: C.txtFaint })
+    else out.push({ text: '다른 팀 영토는 점령할 수 없습니다', color: C.txtFaint })
+    return out
+  }
+
+  function modalBox() {
+    return { x: Math.round((W - 240) / 2), y: Math.round((H - 96) / 2), w: 240, h: 96 }
+  }
+
+  function drawModal(g, font, mx, my) {
+    if (!modal) return
+    var b = modalBox()
+    var pushed = false
+    try {
+      g.pose().pushPose()
+      pushed = true
+      g.pose().translate(0, 0, MODAL_Z)
+    } catch (eZ) {
+      if (pushed) { try { g.pose().popPose() } catch (e2) {} }
+      pushed = false
+    }
+    try {
+      fillRect(g, -20, -20, W + 40, H + 40, (0x99000000 | 0))
+      if (!blitNine(g, 'panel', b.x, b.y, b.w, b.h, 12, 5)) {
+        vgrad(g, b.x, b.y, b.w, b.h, C.cardHi, C.bg)
+        boxBorder(g, b.x, b.y, b.w, b.h, C.lineHi)
+      }
+      if (modal === 'unclaim_all' || modal === 'unload_all') {
+        drawStr(g, font, modal === 'unclaim_all' ? '모든 청크 점령 해제' : '청크 로드 전체 해제', b.x + 12, b.y + 10, C.txt, true)
+        drawStr(g, font, '이 작업은 되돌릴 수 없습니다.', b.x + 12, b.y + 26, C.txtDim, false)
+        drawStr(g, font, modal === 'unclaim_all'
+          ? '점령한 청크 ' + fmtNum(st.claimed) + '개를 모두 해제할까요?'
+          : '포스 로드 ' + fmtNum(st.forceCount) + '개를 모두 해제할까요?', b.x + 12, b.y + 38, C.gold, false)
+        drawSmallBtn(g, font, b.x + 60, b.y + b.h - 26, 56, 16, '취소', 'modal_no', mx, my, 'btnOff')
+        drawSmallBtn(g, font, b.x + 124, b.y + b.h - 26, 56, 16, '해제', 'modal_yes', mx, my, 'btnGold')
+        return
+      }
+      if (modal === 'help') {
+        drawStr(g, font, '조작 방법', b.x + 12, b.y + 8, C.txt, true)
+        var lines = [
+          '클릭 — 점령 / 해제',
+          'Shift+클릭 — 청크 로드 / 해제',
+          'Ctrl+클릭 — 여러 칸 선택 후 한꺼번에',
+          '휠 — 확대 / 축소 · 우클릭 끌기 — 지도 이동',
+          'R — 새로고침 · ESC — 닫기'
+        ]
+        for (var i = 0; i < lines.length; i++) drawStr(g, font, lines[i], b.x + 12, b.y + 22 + i * 11, C.txtDim, false)
+        drawSmallBtn(g, font, b.x + b.w - 68, b.y + b.h - 24, 56, 16, '닫기', 'modal_no', mx, my, 'btnOff')
+        return
+      }
+      if (modal === 'settings') {
+        drawStr(g, font, '지도 설정', b.x + 12, b.y + 8, C.txt, true)
+        var o1 = showGrid
+        var o2 = showHatch
+        if (!blitTex(g, o1 ? 'checkOn' : 'checkOff', b.x + 12, b.y + 24, 9, 9)) boxBorder(g, b.x + 12, b.y + 24, 9, 9, C.line)
+        drawStr(g, font, '격자선 표시', b.x + 26, b.y + 24, C.txtDim, false)
+        addClick(b.x + 12, b.y + 22, 90, 12, 'set_grid', '')
+        if (!blitTex(g, o2 ? 'checkOn' : 'checkOff', b.x + 12, b.y + 38, 9, 9)) boxBorder(g, b.x + 12, b.y + 38, 9, 9, C.line)
+        drawStr(g, font, '영토 빗금 표시', b.x + 26, b.y + 38, C.txtDim, false)
+        addClick(b.x + 12, b.y + 36, 90, 12, 'set_hatch', '')
+        drawStr(g, font, '설정은 이번 접속에만 적용됩니다', b.x + 12, b.y + 56, C.txtFaint, false)
+        drawSmallBtn(g, font, b.x + b.w - 68, b.y + b.h - 24, 56, 16, '닫기', 'modal_no', mx, my, 'btnOff')
+        return
+      }
+    } finally {
+      if (pushed) { try { g.pose().popPose() } catch (eP2) {} }
+    }
+  }
+
+  var modal = ''
+
+  function drawToast(g, font) {
+    if (!msgText) return
+    var age = Date.now() - msgAt
+    if (age > 4200) return
+    var alpha = 255
+    if (age > 3400) alpha = Math.round(255 * (4200 - age) / 800)
+    var col = msgOk ? C.green : C.red
+    var text = fitText(font, msgText, 300)
+    var w = strW(font, text) + 20
+    var x = Math.round((W - w) / 2)
+    var y = H - 18
+    fillRect(g, x, y, w, 13, (0xCC0E1620 | 0))
+    boxBorder(g, x, y, w, 13, col)
+    fillRect(g, x + 4, y + 5, 3, 3, col)
+    drawStr(g, font, text, x + 10, y + 3, msgOk ? C.txt : C.red, false)
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  // 조작
+  // ══════════════════════════════════════════════════════════════
+  function hasShift() {
+    try { return !!McScreen.hasShiftDown() } catch (e) { return false }
+  }
+
+  function hasCtrl() {
+    try { return !!McScreen.hasControlDown() } catch (e) { return false }
+  }
+
+  function clampSpanIdx(idx) {
+    return S.clampInt(idx, 0, S.SPANS.length - 1)
+  }
+
+  function setSpan(idx) {
+    st.spanIdx = clampSpanIdx(idx)
+    st.span = S.spanOf(st.spanIdx)
+    notify('click')
+    requestRefresh()
+  }
+
+  function locateMe() {
+    try {
+      st.cx = Math.floor(Number(mc.player.getX()) / 16)
+      st.cz = Math.floor(Number(mc.player.getZ()) / 16)
+    } catch (e) {}
+    notify('click')
+    requestRefresh()
+  }
+
+  function toggleSelection(cxk, czk) {
+    var key = cxk + ',' + czk
+    if (selection[key]) {
+      delete selection[key]
+      selectionCount--
+    } else {
+      selection[key] = 1
+      selectionCount++
+    }
+    if (selectionCount < 0) selectionCount = 0
+    notify('click')
+  }
+
+  function clearSelection() {
+    selection = {}
+    selectionCount = 0
+  }
+
+  function sendSelection(mode) {
+    if (selectionCount <= 0) return
+    var parts = []
+    for (var key in selection) parts.push(key)
+    sendAct({ act: 'batch', mode: mode, cells: parts.join(';') })
+    clearSelection()
+    notify('click')
+  }
+
+  function clickCell(cxk, czk, shift) {
+    var i = S.cellOfChunk(cxk, st.cx, st.span, GN)
+    var j = S.cellOfChunk(czk, st.cz, st.span, GN)
+    var ch = claimAt(i, j)
+    var rel = relOf(ch)
+    var fl = forceAt(i, j) === '1'
+    var forceMode = shift || clickMode === 1
+    if (forceMode) {
+      if (fl) sendAct({ act: 'unforceload', x: cxk, z: czk })
+      else {
+        if (rel === REL.NONE || rel !== REL.MINE) {
+          // 포스 로드는 먼저 점령이 필요하다 (FTB 규칙)
+          if (rel === REL.NONE) {
+            sendAct({ act: 'claim', x: cxk, z: czk })
+            return
+          }
+          if (rel !== REL.MINE) {
+            msgText = '다른 팀 영토는 로드할 수 없습니다.'
+            msgOk = false
+            msgAt = Date.now()
+            notify('err')
+            return
+          }
+        }
+        sendAct({ act: 'forceload', x: cxk, z: czk })
+      }
+      return
+    }
+    if (rel === REL.NONE) sendAct({ act: 'claim', x: cxk, z: czk })
+    else if (rel === REL.MINE) sendAct({ act: 'unclaim', x: cxk, z: czk })
+    else {
+      msgText = '다른 팀 영토는 점령할 수 없습니다.'
+      msgOk = false
+      msgAt = Date.now()
+      notify('err')
+    }
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  // 화면
+  // ══════════════════════════════════════════════════════════════
+  var drag = { on: false, x: 0, y: 0, accX: 0, accY: 0 }
+
+  function drawAll(g, mx, my, sw, sh) {
+    var font = mc.font
+    clickCount = 0
+    frameNow = Date.now()
+    drawWindow(g, font)
+    drawHeader(g, font, mx, my)
+    drawMap(g, font, mx, my)
+    drawTools(g, font, mx, my)
+    drawLegend(g, font)
+    drawClickPanel(g, font, mx, my)
+    drawPermPanel(g, font, mx, my)
+    drawAreaPanel(g, font, mx, my)
+    if (modal) drawModal(g, font, mx, my)
+    else if (hoverCell >= 0 && !drag.on) drawTooltip(g, font, mx, my, sw, sh, hoverLines())
+    drawToast(g, font)
+  }
+
+  function makeScreen() {
+    return new JavaAdapter(McScreen, {
+      init() { this.super$init() },
+
+      render(g, mx, my, pt) {
+        try { this.super$renderBackground(g, mx, my, pt) } catch (e0) {}
+        var L2 = layout(this.width, this.height)
+        var vmx = (mx - L2.ox) / L2.k
+        var vmy = (my - L2.oy) / L2.k
+        try {
+          g.pose().pushPose()
+          g.pose().translate(L2.ox, L2.oy, 0)
+          if (L2.k !== 1) g.pose().scale(L2.k, L2.k, 1)
+        } catch (eP) {}
+        try {
+          drawAll(g, vmx, vmy, this.width / L2.k, this.height / L2.k)
+        } catch (eD) {
+          console.error(logTag + '그리기 오류: ' + eD)
+        }
+        try { g.pose().popPose() } catch (ePop) {}
+      },
+
+      mouseClicked(mx, my, button) {
+        try { if (this.super$mouseClicked(mx, my, button)) return true } catch (eS) {}
+        var L2 = layout(this.width, this.height)
+        var vx = (mx - L2.ox) / L2.k
+        var vy = (my - L2.oy) / L2.k
+        if (modal) {
+          var b = modalBox()
+          for (var m = clickCount - 1; m >= 0; m--) {
+            var am = clickPool[m]
+            if (!hit(vx, vy, am.x, am.y, am.w, am.h)) continue
+            if (am.kind === 'modal_yes') {
+              var k = modal
+              modal = ''
+              if (k === 'unclaim_all') sendAct({ act: 'unclaim_all' })
+              else if (k === 'unload_all') sendAct({ act: 'unload_all' })
+              notify('click')
+              return true
+            }
+            if (am.kind === 'modal_no') { modal = ''; notify('click'); return true }
+            if (am.kind === 'set_grid') { showGrid = !showGrid; notify('click'); return true }
+            if (am.kind === 'set_hatch') { showHatch = !showHatch; notify('click'); return true }
+            return true
+          }
+          if (hit(vx, vy, b.x, b.y, b.w, b.h)) return true
+          modal = ''
+          return true
+        }
+        if (button === 1) {
+          // 우클릭 끌기 — 지도 이동
+          if (hit(vx, vy, L.GRID.x, L.GRID.y, GN * CELL, GN * CELL)) {
+            drag.on = true
+            drag.x = vx
+            drag.y = vy
+            drag.accX = 0
+            drag.accY = 0
+            return true
+          }
+          return false
+        }
+        if (button !== 0) return false
+        for (var i = clickCount - 1; i >= 0; i--) {
+          var a = clickPool[i]
+          if (!hit(vx, vy, a.x, a.y, a.w, a.h)) continue
+          if (a.kind === 'close') { closeScreen(); return true }
+          if (a.kind === 'gear') { modal = 'settings'; notify('click'); return true }
+          if (a.kind === 'help') { modal = 'help'; notify('click'); return true }
+          if (a.kind === 'zoomIn') { setSpan(st.spanIdx + 1); return true }
+          if (a.kind === 'zoomOut') { setSpan(st.spanIdx - 1); return true }
+          if (a.kind === 'refresh') { notify('click'); requestRefresh(); return true }
+          if (a.kind === 'locate') { locateMe(); return true }
+          if (a.kind === 'mode') { clickMode = a.id === '1' ? 1 : 0; notify('click'); return true }
+          if (a.kind === 'perm') {
+            var pi = permIndexById(a.id)
+            var cur = st.perms[pi]
+            var on = 0
+            if (pi === 4) on = cur >= 2 ? 0 : 1
+            else on = cur >= 1 ? 0 : 1
+            if (a.id === 'guest') sendAct({ act: 'guest', on: on })
+            else sendAct({ act: 'perm', id: a.id, on: on })
+            notify('click')
+            return true
+          }
+          if (a.kind === 'area_unclaim') { modal = 'unclaim_all'; notify('click'); return true }
+          if (a.kind === 'area_unload') { modal = 'unload_all'; notify('click'); return true }
+          if (a.kind === 'sel_claim') { sendSelection('claim'); return true }
+          if (a.kind === 'sel_unclaim') { sendSelection('unclaim'); return true }
+          if (a.kind === 'sel_clear') { clearSelection(); notify('click'); return true }
+          if (a.kind === 'cell') {
+            var xy = a.id.split(',')
+            var cxk = parseInt(xy[0], 10)
+            var czk = parseInt(xy[1], 10)
+            if (!isFinite(cxk) || !isFinite(czk)) return true
+            if (hasCtrl()) { toggleSelection(cxk, czk); return true }
+            clickCell(cxk, czk, hasShift())
+            return true
+          }
+          return true
+        }
+        // 셀 클릭 (등록된 영역이 없을 때를 대비해 좌표로 직접 판정)
+        if (hit(vx, vy, L.GRID.x, L.GRID.y, GN * CELL, GN * CELL)) {
+          var ci = Math.floor((vx - L.GRID.x) / CELL)
+          var cj = Math.floor((vy - L.GRID.y) / CELL)
+          var cx2 = S.chunkOfCell(ci, st.cx, st.span, GN)
+          var cz2 = S.chunkOfCell(cj, st.cz, st.span, GN)
+          if (hasCtrl()) { toggleSelection(cx2, cz2); return true }
+          clickCell(cx2, cz2, hasShift())
+          return true
+        }
+        return false
+      },
+
+      mouseReleased(mx, my, button) {
+        if (drag.on && button === 1) {
+          drag.on = false
+          if (drag.accX !== 0 || drag.accY !== 0) {
+            var perPx = st.span / (GN * CELL)
+            st.cx = Math.round(st.cx - drag.accX * perPx)
+            st.cz = Math.round(st.cz - drag.accY * perPx)
+            notify('click')
+            requestRefresh()
+          }
+          return true
+        }
+        try { return this.super$mouseReleased(mx, my, button) } catch (e) { return false }
+      },
+
+      mouseDragged(mx, my, button, dx, dy) {
+        if (drag.on) {
+          var L2 = layout(this.width, this.height)
+          var vx = (mx - L2.ox) / L2.k
+          var vy = (my - L2.oy) / L2.k
+          drag.accX += (vx - drag.x)
+          drag.accY += (vy - drag.y)
+          drag.x = vx
+          drag.y = vy
+          return true
+        }
+        try { return this.super$mouseDragged(mx, my, button, dx, dy) } catch (e) { return false }
+      },
+
+      mouseScrolled(mx, my, sx, sy) {
+        var L2 = layout(this.width, this.height)
+        var vx = (mx - L2.ox) / L2.k
+        var vy = (my - L2.oy) / L2.k
+        if (!hit(vx, vy, L.GRID.x, L.GRID.y, GN * CELL, GN * CELL)) {
+          try { return this.super$mouseScrolled(mx, my, sx, sy) } catch (e) { return false }
+        }
+        if (sy > 0) setSpan(st.spanIdx - 1)
+        else if (sy < 0) setSpan(st.spanIdx + 1)
+        return true
+      },
+
+      keyPressed(key, sc, mods) {
+        try { if (this.super$keyPressed(key, sc, mods)) return true } catch (e) {}
+        if (key === 82) { requestRefresh(); return true }
+        if (key === 61 || key === 334) { setSpan(st.spanIdx + 1); return true }
+        if (key === 45 || key === 333) { setSpan(st.spanIdx - 1); return true }
+        return false
+      },
+
+      isPauseScreen() { return false },
+
+      onClose() { currentScreen = null }
+    })
+  }
+
+  function permIndexById(id) {
+    for (var i = 0; i < S.PERMS.length; i++) if (S.PERMS[i].id === id) return i
+    return 0
+  }
+
+  function openScreen() {
+    if (!st.have) {
+      try {
+        st.cx = Math.floor(Number(mc.player.getX()) / 16)
+        st.cz = Math.floor(Number(mc.player.getZ()) / 16)
+      } catch (e) {}
+    }
+    var scr = makeScreen()
+    currentScreen = scr
+    try { mc.setScreen(scr) } catch (e) {
+      console.error(logTag + '화면 열기 실패: ' + e)
+      currentScreen = null
+    }
+  }
+
+  function closeScreen() {
+    notify('click')
+    try { mc.setScreen(null) } catch (e) {}
+    currentScreen = null
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  // 패킷
+  // ══════════════════════════════════════════════════════════════
+  NetworkEvents.dataReceived(CH.OPEN, event => safe('open', () => {
+    var d = event.data
+    var wantOpen = dNum(d, 'open') === 1
+    applyData(d)
+    if (wantOpen) {
+      if (currentScreen && mc.screen === currentScreen) return
+      openScreen()
+    }
+  }))
+
+  // ══════════════════════════════════════════════════════════════
+  // FTB Chunks 기본 화면 → 우리 창
+  // ══════════════════════════════════════════════════════════════
+  //   LargeMapScreen(지도)과 미니맵은 FTB 기능 그대로 둔다.
+  //   영토 화면(ChunkScreen)만 우리 창으로 바꾼다.
+  function registerFtbScreenGuard() {
+    var ChunkScreenCls = null
+    try { ChunkScreenCls = Java.loadClass('dev.ftb.mods.ftbchunks.client.gui.ChunkScreen') } catch (e0) { ChunkScreenCls = null }
+    if (!ChunkScreenCls) {
+      console.error(logTag + 'FTB ChunkScreen 클래스를 찾지 못해 기본 화면 연결을 건너뜁니다.')
+      return
+    }
+    try {
+      NativeEvents.onEvent('net.neoforged.neoforge.client.event.ScreenEvent$Opening', event => {
+        var scr = null
+        try { scr = event.getNewScreen() } catch (e1) { return }
+        if (!scr) return
+        var our = false
+        try { our = (scr instanceof ChunkScreenCls) } catch (e2) { our = false }
+        if (!our) return
+        if (!mc || !mc.player) return
+        try { event.setCanceled(true) } catch (eC) {}
+        openPendingUntil = Date.now() + 3000
+      })
+    } catch (eR) {
+      console.error(logTag + 'ScreenEvent$Opening 등록 실패: ' + eR)
+    }
+    try {
+      ClientEvents.tick(event => {
+        if (!openPendingUntil) return
+        if (Date.now() > openPendingUntil) { openPendingUntil = 0; return }
+        if (!mc || !mc.player) { openPendingUntil = 0; return }
+        var cur = null
+        try { cur = mc.screen } catch (e3) { cur = null }
+        if (cur && cur !== currentScreen) {
+          try { mc.setScreen(null) } catch (e4) {}
+          return
+        }
+        openPendingUntil = 0
+        openScreen()
+        requestRefresh()
+      })
+    } catch (eTick) {
+      console.error(logTag + 'ClientEvents.tick 등록 실패: ' + eTick)
+    }
+  }
+  registerFtbScreenGuard()
+
+  console.info(logTag + '클라이언트 v1 준비 완료 (슬레이트 전술 맵 · 지도 15x15 · 권한 5종 · FTB ChunkScreen 연결)')
+})()
