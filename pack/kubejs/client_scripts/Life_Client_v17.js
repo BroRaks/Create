@@ -2,10 +2,9 @@
 // 생활 수첩 + 인벤토리 확장 창 + 왼쪽 사이드 독 + 장신구(Curios) 칸 + 위치 공유 HUD
 // 필요: kubejs/startup_scripts/Life_Shared_v3.js + kubejs/server_scripts/Life_Server_v5.js
 //
-// v17.12 — 정렬 버튼을 캐릭터 상자 아래(옛 프리셋 자리)로 이동
-//   · 프리셋 1~4 는 없다. 정렬 버튼 4개를 캐릭터 상자 아래 띠(x 40..110, y 97..113)에 둔다.
-//   · 캐릭터 미리보기는 정렬 띠 위(y 8..94)로 줄여 겹치지 않는다.
-//   · 돈/정렬 행은 돈 명판만 남기고 인벤토리 폭(x 8..170)으로 넓힌다.
+// v17.13 — 정렬 버튼을 돈 명판 오른쪽(같은 행)으로 이동
+//   · 인벤토리 위 행: 돈 명판 왼쪽(x 8..96), 정렬 버튼 4개 오른쪽(x 100..170), 같은 y 118.
+//   · 캐릭터 상자 아래 띠는 비우고, 캐릭터 미리보기는 원래 크기(y 8..104, 크기 34)로 복원한다.
 //
 // v17.11 — 제작 패널 아래선 맞춤
 //   · 제작 패널 y 115 → 135 로 내려 아래선(y 135+84=219)을 인벤토리 프레임
@@ -931,11 +930,11 @@
     return w
   }
 
-  // 인벤토리 금액 명판 — 인벤토리 위 행 (v17.12: 정렬이 캐릭터 상자 아래로 가서 돈만 남음).
-  //   바닐라 좌표 기준 x 8..170, y 118..134 (162x16, 인벤토리 격자와 같은 폭). 메인 슬롯은 y 136 부터.
+  // 인벤토리 금액 명판 — 인벤토리 위 행 왼쪽 (v17.13: 정렬 버튼은 명판 오른쪽 같은 행).
+  //   바닐라 좌표 기준 x 8..96, y 118..134 (88x16). 정렬 버튼 x 100..170. 메인 슬롯은 y 136 부터.
   var INV_MONEY_X = 8
   var INV_MONEY_Y = 118
-  var INV_MONEY_W = 162
+  var INV_MONEY_W = 88
   var INV_MONEY_H = 16
 
   function drawInventoryMoney(g, font, geo) {
@@ -1186,7 +1185,7 @@
         }
       }
       invLayoutOk = true
-      console.info(logTag + '인벤토리 레이아웃 이동 적용 (제작 오른쪽 아래 · 돈 행 · 정렬 캐릭터 아래 · 보조손 갑옷 아래)')
+      console.info(logTag + '인벤토리 레이아웃 이동 적용 (제작 오른쪽 아래 · 돈 왼쪽/정렬 오른쪽 · 보조손 갑옷 아래)')
     } catch (e) {
       console.error(logTag + '인벤토리 레이아웃 이동 실패, 옛 배치 유지: ' + e)
       invLayoutOk = false
@@ -1308,7 +1307,7 @@
     if (InvScreenCls && mc.player) {
       try {
         InvScreenCls.renderEntityInInventoryFollowsMouse(g,
-          lx + 44, ty + 8, lx + 106, ty + 94, 30, 0.0625, mx, my, mc.player)
+          lx + 44, ty + 8, lx + 106, ty + 104, 34, 0.0625, mx, my, mc.player)
         drew = true
       } catch (eEnt) { drew = false }
     }
@@ -1316,8 +1315,7 @@
       // 바닐라 미리보기 잔상 가리기 (새 상자 바깥쪽만)
       fillRect(g, lx + 26, ty + 4, 6, 112, TH.paper)
       fillRect(g, lx + 118, ty + 4, 6, 112, TH.paper)
-      // 캐릭터 상자 아래 띠(y 94..116)는 정렬 버튼 자리 — 미리보기 잔상을 덮는다
-      fillRect(g, lx + 32, ty + 94, 86, 22, TH.paper)
+      fillRect(g, lx + 32, ty + 104, 86, 12, TH.paper)
       fillRect(g, lx + 32, ty + 2, 86, 6, TH.paper)
     }
     boxBorder(g, lx + 32, ty + 4, 86, 112, (0x60A67C37 | 0))
@@ -2023,8 +2021,8 @@
     return sideDock(lx, y, 'left', m.tabH)
   }
 
-  // ── 인벤토리 정렬 버튼 (v17.12) — 캐릭터 상자 아래 띠, 옛 프리셋 1~4 자리 ──
-  //   상자(x 32..118) 가운데 정렬: 버튼 4개 70px → x 40..110, y 97..113.
+  // ── 인벤토리 정렬 버튼 (v17.13) — 돈 명판 오른쪽, 같은 행 ──
+  //   돈 명판(x 8..96) 오른쪽: 버튼 4개 70px → x 100..170, y 118..134 (인벤토리 격자 오른쪽 끝과 맞춤).
   //   이름순 / 개수순 / 종류순 / 합치기. 실제 정렬은 서버(life:sort_inv)가 메인 인벤토리(9~35)만 한다.
   var SORT_BTNS = [
     { mode: 'name', label: '이름순으로 정렬' },
@@ -2032,8 +2030,8 @@
     { mode: 'type', label: '종류순으로 정렬' },
     { mode: 'merge', label: '같은 아이템 합치기' }
   ]
-  var SORT_X = 40
-  var SORT_Y = 97
+  var SORT_X = 100
+  var SORT_Y = 118
   var SORT_SZ = 16
   var SORT_GAP = 2
 
@@ -2112,9 +2110,9 @@
     var dock = invDock(f, geo)
     drawTabStrip(g, font, dock, 'character', mx, my, areas)
 
-    // 보유 금액 — 인벤토리 위 행, 돈 명판만 (툴팁보다 먼저 그려 툴팁이 위에 온다)
+    // 보유 금액 — 인벤토리 위 행 왼쪽 (툴팁보다 먼저 그려 툴팁이 위에 온다)
     drawInventoryMoney(g, font, geo)
-    // 정렬 버튼 — 캐릭터 상자 아래 띠 (프리셋 자리)
+    // 정렬 버튼 — 돈 명판 오른쪽, 같은 행
     drawSortButtons(g, font, geo, mx, my, areas)
 
     var jl = null
