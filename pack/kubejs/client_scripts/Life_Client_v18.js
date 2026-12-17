@@ -2,6 +2,14 @@
 // 생활 수첩 + 인벤토리 확장 창 + 왼쪽 사이드 독 + 장신구(Curios) 칸 + 위치 공유 HUD
 // 필요: kubejs/startup_scripts/Life_Shared_v3.js + kubejs/server_scripts/Life_Server_v5.js
 //
+// v18.4 — 돈 명판 잘 보이게 + 장신구 칸 '제작법 보기' 툴팁 제거
+//   · 돈 명판: 밝은 양피지 위에서 chip 텍스처가 배경에 묻혀 안 보였다. 텍스처 대신
+//     진한 양피지 그라데이션 + 진갈색 이중 테두리로 직접 그리고, 금액 글자를 조금 키운다.
+//   · 레시피북 버튼 숨기기가 위치(left+104, top+61 ±4) 조건에 걸려 있었다. 작은 화면에서
+//     shiftInvUpIfNeeded 가 topPos 를 밀면 버튼 실제 좌표와 어긋나 숨기기가 빗나갔고,
+//     장신구(팔찌) 칸 위에 '제작법 보기' 툴팁이 남았다. 위치 조건을 없애고 인벤토리
+//     화면의 20x18 위젯(레시피북 버튼)을 전부 숨긴다 (조합대 쪽 RecipeBookHide 와 같은 방식).
+//
 // v18.3 — 사망/리스폰 후 인벤토리 위로 올라감 수정
 //   · 슬롯 이동(applyInvLayout)을 게임 시작 후 딱 한 번만 적용하고 있었다. 사망하면
 //     플레이어 엔티티와 함께 인벤토리 메뉴(InventoryMenu)가 새로 만들어져 슬롯 좌표가
@@ -891,18 +899,23 @@
     var h = INV_MONEY_H
     var text = moneyText()
     var tw = Math.max(1, font.width(text))
-    // 양피지 알약 — 그림자 없이 가장자리 선만
-    if (!txNineWScale(g, W.chip, x, y, w, h)) {
-      fillRect(g, x, y, w, h, TH.paperHi)
-      boxBorder(g, x, y, w, h, TH.paperEdge)
-    }
+    // 진한 양피지 명판 — 밝은 내부 위에서 chip 텍스처가 묻혀 안 보이던 것을
+    // 직접 그린다: 아래 그늘 + 진한 그라데이션 + 진갈색 이중 테두리 + 위쪽 광택선
+    fillRect(g, x + 2, y + h, w - 4, 1, (0x403E2A16 | 0))
+    vgrad(g, x, y, w, h, (0xFFEACF96 | 0), (0xFFD8AF68 | 0))
+    boxBorder(g, x, y, w, h, TH.brassDeep)
+    boxBorder(g, x + 1, y + 1, w - 2, h - 2, (0xFF9A7024 | 0))
+    fillRect(g, x + 2, y + 2, w - 4, 1, (0x8CFFF6D8 | 0))
+    // 동전 뒤 어두운 원판 — 동전이 명판 위에서 또렷하게
+    fillCircle(g, x + 12, y + 8, 7, (0xFFB8862E | 0), 1)
+    fillCircle(g, x + 12, y + 8, 6, (0xFF8A5E1E | 0), 1)
     drawCoinIcon(g, x + 4, y + Math.round((h - 16) / 2), false)
-    // 큰 금액도 명판을 넘지 않게 글자만 비례 축소한다 (987,654,321원도 48px 안에)
-    var maxTextW = w - 26
-    var scale = Math.min(1, maxTextW / tw)
+    // 금액은 조금 키워서(최대 1.15배) 잘 보이게, 큰 금액은 명판을 넘지 않게 비례 축소
+    var maxTextW = w - 28
+    var scale = Math.min(1.15, maxTextW / tw)
     var textX = x + w - 6 - tw * scale
     var textY = y + (h - 8 * scale) / 2
-    if (scale >= 0.999) {
+    if (scale >= 0.999 && scale <= 1.001) {
       drawStr(g, font, text, textX, textY, TH.ink, false)
     } else {
       drawTextScaled(g, font, text, textX, textY, scale, TH.ink)
@@ -2206,26 +2219,29 @@
 
   function hideRecipeBookButton(scr) {
     try {
-      var inv = invGeom(scr)
-      if (!inv) return
-      var list = scr.renderables
-      if (!list || typeof list.size !== "function") return
-      for (var i = 0; i < list.size(); i++) {
-        var w = list.get(i)
-        if (!w) continue
-        var ww = Number(typeof w.getWidth === "function" ? w.getWidth() : w.width)
-        var wh = Number(typeof w.getHeight === "function" ? w.getHeight() : w.height)
-        var wx = Number(typeof w.getX === "function" ? w.getX() : w.x)
-        var wy = Number(typeof w.getY === "function" ? w.getY() : w.y)
-        if (ww === 20 && wh === 18 &&
-            Math.abs(wx - (inv.left + 104)) <= 4 &&
-            Math.abs(wy - (inv.top + 61)) <= 4) {
+      // 위치로 찾지 않는다 — 작은 화면에서 shiftInvUpIfNeeded 가 topPos 를 밀면
+      // 버튼 실제 좌표와 어긋나 숨기기가 빗나가고 장신구 칸 위에 '제작법 보기'
+      // 툴팁이 남았다. 인벤토리 화면의 20x18 위젯은 레시피북 버튼뿐이라 전부 숨긴다
+      // (조합대 쪽 RecipeBookHide_Client_v1 과 같은 방식).
+      var lists = []
+      try { if (scr.renderables) lists.push(scr.renderables) } catch (e0) {}
+      try { if (typeof scr.children === 'function') lists.push(scr.children()) } catch (e1) {}
+      for (var l = 0; l < lists.length; l++) {
+        var list = lists[l]
+        if (!list || typeof list.size !== 'function') continue
+        for (var i = 0; i < list.size(); i++) {
+          var w = null
+          try { w = list.get(i) } catch (e2) { w = null }
+          if (!w) continue
+          var ww = Number(typeof w.getWidth === 'function' ? w.getWidth() : w.width)
+          var wh = Number(typeof w.getHeight === 'function' ? w.getHeight() : w.height)
+          if (ww !== 20 || wh !== 18) continue
+          // visible 만 끄면 '제작법 보기' 툴팁이 남을 수 있어 툴팁부터 지우고 화면 밖으로 민다
+          try { w.setTooltip(null) } catch (eT) {}
           w.visible = false
           w.active = false
-          // visible 만 끄면 '제작법 보기' 툴팁이 장신구 칸 위에 남는다 — 화면 밖으로 밀고 툴팁도 지운다
           try { w.setX(-1000) } catch (eX) { try { w.x = -1000 } catch (eX2) {} }
           try { w.setY(-1000) } catch (eY) { try { w.y = -1000 } catch (eY2) {} }
-          try { w.setTooltip(null) } catch (eT) {}
         }
       }
     } catch (e) {}
