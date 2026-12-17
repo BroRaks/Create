@@ -65,6 +65,15 @@
     if (!p) return false
     try { if (typeof p.hasPermissions === 'function' && p.hasPermissions(OP_LEVEL)) return true } catch (e) {}
     try { if (typeof p.hasPermission === 'function' && p.hasPermission(OP_LEVEL)) return true } catch (e2) {}
+    try {
+      var lv = p.permissionLevel
+      if (lv !== undefined && lv !== null) return Number(lv) >= OP_LEVEL
+    } catch (e3) {}
+    try {
+      if (typeof p.getPermissionLevel === 'function') {
+        return Number(p.getPermissionLevel()) >= OP_LEVEL
+      }
+    } catch (e4) {}
     return false
   }
   function sourceIsOp(source) {
@@ -306,9 +315,9 @@
         slot = Math.floor(Number(c.getByte('Slot')))
         st = parseStackTag(server, c)
         if (!st) { data.rawInv.push(c); continue }
-        if (slot >= 0 && slot <= 35) data.main[slot] = st
-        else if (slot >= 100 && slot <= 103) data.armor[slot] = st
-        else if (slot === -106) data.off = st
+        if (slot >= 0 && slot <= 35 && !data.main[slot]) data.main[slot] = st
+        else if (slot >= 100 && slot <= 103 && !data.armor[slot]) data.armor[slot] = st
+        else if (slot === -106 && !data.off) data.off = st
         else data.rawInv.push(c)
       }
     } catch (e) {}
@@ -318,7 +327,7 @@
         c = ender.getCompound(i)
         slot = Math.floor(Number(c.getByte('Slot')))
         st = parseStackTag(server, c)
-        if (!st || slot < 0 || slot > 26) { data.rawEnder.push(c); continue }
+        if (!st || slot < 0 || slot > 26 || data.ender[slot]) { data.rawEnder.push(c); continue }
         data.ender[slot] = st
       }
     } catch (e2) {}
@@ -400,6 +409,7 @@
       var newList = new j.ListTag()
       var seen = {}
       var writeCurioEntry = function (type) {
+        if (seen[type]) return
         var rec = data.curios[type]
         var entry = byType[type]
         if (!entry) {
@@ -440,7 +450,32 @@
 
       var path = playerDataPath(server, uuid)
       if (!path) return false
-      j.NbtIo.writeCompressed(root, path)
+      // 임시 파일에 다 쓰고 교체 — 쓰는 중 죽어도 원본 playerdata 가 깨지지 않는다.
+      // (java.nio.file.Files 는 KubeJS 클래스 필터에 막혀 있어 renameTo 를 쓴다)
+      var tmp = path['resolveSibling(java.lang.String)'](String(uuid) + '.dat.invsee-tmp')
+      var bak = path['resolveSibling(java.lang.String)'](String(uuid) + '.dat.invsee-bak')
+      j.NbtIo.writeCompressed(root, tmp)
+      var destFile = path.toFile()
+      var tmpFile = tmp.toFile()
+      var bakFile = bak.toFile()
+      var moved = false
+      try { moved = Boolean(tmpFile.renameTo(destFile)) } catch (eMove) { moved = false }
+      if (!moved && destFile.exists()) {
+        // Windows 에서는 대상이 있으면 rename 이 실패한다 — 원본을 백업으로 밀고 교체
+        try { if (bakFile.exists()) bakFile.delete() } catch (eBak) {}
+        var backed = false
+        try { backed = Boolean(destFile.renameTo(bakFile)) } catch (eBak2) { backed = false }
+        if (backed) {
+          try { moved = Boolean(tmpFile.renameTo(destFile)) } catch (eMove2) { moved = false }
+          if (moved) { try { bakFile.delete() } catch (eDel) {} }
+          else { try { bakFile.renameTo(destFile) } catch (eRestore) {} }
+        }
+      }
+      if (!moved) {
+        // 교체가 안 되면 직접 쓰기 (기존 동작) 후 임시 파일 정리
+        j.NbtIo.writeCompressed(root, path)
+        try { tmpFile.delete() } catch (eDel2) {}
+      }
       return true
     } catch (e) {
       console.error('[인벤토리] 오프라인 저장 실패 (' + uuid + '): ' + e)
@@ -714,6 +749,19 @@
         if (!fits) return { ok: false, why: stackName(stack) + '은(는) ' + IS.curioLabel(ref.type) + ' 칸에 낄 수 없습니다.' }
         return { ok: true }
       }
+      // 화면에 없는 칸 번호(조작 패킷)로 칸 수를 늘리지 못하게 막는다
+      var sizeLimit = 0
+      if (session.offline && session.offline.curios[ref.type]) {
+        sizeLimit = session.offline.curios[ref.type].size
+      } else {
+        var allTypes = curioTypesAll()
+        for (var ti = 0; ti < allTypes.length; ti++) {
+          if (allTypes[ti].type === ref.type) sizeLimit = allTypes[ti].size
+        }
+      }
+      if (!(sizeLimit > 0) || ref.slot >= sizeLimit) {
+        return { ok: false, why: IS.curioLabel(ref.type) + ' 칸이 없습니다.' }
+      }
       var level = null
       try { level = viewer.level() } catch (e3) { try { level = viewer.level } catch (e4) { level = null } }
       if (!curioFitsOffline(stack, ref.type, level)) {
@@ -739,6 +787,13 @@
   // ── 이동 (원자적) ──────────────────────────────────────────────
   function doMove(server, session, viewer, fromRef, toRef, amountRaw, expectId, expectCount) {
     if (fromRef.raw === toRef.raw) return { ok: false, why: '같은 칸입니다.' }
+    // 자기 인벤토리를 열면 main:N 과 me:N 이 같은 실제 칸 — 합치기로 복제되지 않게 막는다
+    if (session.targetUuid === session.viewerUuid &&
+        ((fromRef.section === 'main' && toRef.section === 'me') ||
+         (fromRef.section === 'me' && toRef.section === 'main')) &&
+        fromRef.slot === toRef.slot) {
+      return { ok: false, why: '같은 칸입니다.' }
+    }
     var a = getRef(server, session, viewer, fromRef)
     var b = getRef(server, session, viewer, toRef)
     if (isEmpty(a)) return { ok: false, why: refLabel(fromRef) + '이(가) 비어 있습니다.', refresh: true }
@@ -773,6 +828,9 @@
       if (!v2.ok) return { ok: false, why: v2.why }
       var v3 = validateDest(server, session, viewer, fromRef, b)
       if (!v3.ok) return { ok: false, why: v3.why }
+      if (aCount > destLimit(toRef) || stackCount(b) > destLimit(fromRef)) {
+        return { ok: false, why: '그 칸에는 1개만 넣을 수 있습니다.' }
+      }
       moved = aCount
       newA = copyStack(b)
       newB = copyStack(a)
@@ -830,6 +888,10 @@
         for (i = 0; i < Math.min(9, sizes[sec]); i++) order.push(i)
         for (i = 0; i < order.length; i++) {
           var ref = { section: sec, slot: order[i], raw: sec + ':' + order[i] }
+          if (session.targetUuid === session.viewerUuid &&
+              ((fromRef.section === 'main' && sec === 'me') ||
+               (fromRef.section === 'me' && sec === 'main')) &&
+              fromRef.slot === order[i]) continue
           var b = getRef(server, session, viewer, ref)
           if (pass === 0) {
             if (!isEmpty(b) && sameItem(a, b) &&
@@ -846,20 +908,21 @@
     var byType = {}
     var list = []
     var i, t
-    var all = curioTypesAll()
-    for (i = 0; i < all.length; i++) { byType[all[i].type] = all[i]; list.push(all[i].type) }
     if (session.online) {
+      // 온라인은 실제 핸들러에 있는 칸만 — 없는 칸을 보여 주면 넣을 수 없는 칸이 된다
       var target = playerByUuid(server, session.targetUuid)
       var on = target ? curioTypesOnline(target) : []
-      for (i = 0; i < on.length; i++) {
-        if (!byType[on[i].type]) list.push(on[i].type)
-        byType[on[i].type] = on[i]
-      }
-    } else if (session.offline) {
-      for (t in session.offline.curios) {
-        var rec = session.offline.curios[t]
-        if (!byType[t]) list.push(t)
-        byType[t] = { type: t, size: Math.max(rec.size, byType[t] ? byType[t].size : 1) }
+      for (i = 0; i < on.length; i++) { byType[on[i].type] = on[i]; list.push(on[i].type) }
+    } else {
+      var all = curioTypesAll()
+      for (i = 0; i < all.length; i++) { byType[all[i].type] = all[i]; list.push(all[i].type) }
+      if (session.offline) {
+        for (t in session.offline.curios) {
+          var rec = session.offline.curios[t]
+          if (!byType[t]) list.push(t)
+          // 저장된 칸 수가 실제 칸 수 — API 기본값으로 늘려 보여 주지 않는다
+          byType[t] = { type: t, size: Math.max(1, rec.size) }
+        }
       }
     }
     var sorted = IS.curioSort(list)
@@ -868,7 +931,7 @@
     return out
   }
 
-  function sendState(server, session, viewer, msg, msgErr) {
+  function sendState(server, session, viewer, msg, msgErr, isOpen) {
     ensureMode(server, session)
     session.rev = (session.rev || 0) + 1
     var lines = []
@@ -900,7 +963,8 @@
       items: lines.join('\n'),
       curioTypes: typeLines.join('\n'),
       msg: IS.esc(msg || note || ''),
-      msgErr: msgErr ? 1 : 0
+      msgErr: msgErr ? 1 : 0,
+      open: isOpen ? 1 : 0
     }
     try { viewer.sendData(CH.STATE, data) } catch (e) {
       console.error('[인벤토리] 상태 전송 실패: ' + e)
@@ -944,7 +1008,7 @@
     locks[target.uuid] = viewerUuid
     console.info('[인벤토리] 열람 ' + session.viewerName + ' → ' + target.name +
       ' (' + (target.online ? '온라인' : '오프라인') + ')')
-    sendState(server, session, viewer, '')
+    sendState(server, session, viewer, '', false, true)
   }
 
   // ── 명령어 ─────────────────────────────────────────────────────
@@ -1010,16 +1074,26 @@
       var session = sessions[viewerUuid]
       var act = dataStr(event.data, 'act')
       if (act === 'close') { releaseSession(viewerUuid); return }
-      if (!session) return
+      if (!session) {
+        // 세션이 만료됐으면 클라이언트 화면을 닫아 pending 에 갇히지 않게 한다
+        try { viewer.sendData(CH.STATE, { closed: 1 }) } catch (e0) {}
+        tell(viewer, '[인벤토리] 편집 세션이 만료됐습니다. 다시 열어 주세요.')
+        return
+      }
       // 잠금이 내 것인지 확인 (다른 관리자가 가져갔으면 중단)
       if (locks[session.targetUuid] !== viewerUuid) {
         releaseSession(viewerUuid)
+        try { viewer.sendData(CH.STATE, { closed: 1 }) } catch (e0b) {}
         tell(viewer, '[인벤토리] 편집 잠금이 풀렸습니다. 다시 열어 주세요.')
         return
       }
       var now = nowMs()
       if (act === 'move' || act === 'quick') {
-        if (now - (session.lastMoveAt || 0) < 80) return
+        if (now - (session.lastMoveAt || 0) < 80) {
+          // 응답 없이 버리면 클라이언트 pending 이 영원히 풀리지 않는다
+          sendState(server, session, viewer, '너무 빠릅니다. 다시 시도해 주세요.', true)
+          return
+        }
         session.lastMoveAt = now
       }
       session.lastActAt = now

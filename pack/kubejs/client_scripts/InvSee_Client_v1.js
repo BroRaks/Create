@@ -99,10 +99,10 @@
     return out + '…'
   }
   // 개수 — 아이콘(renderItem Z)보다 앞, 툴팁(400)보다 뒤
-  function drawCount(g, font, count, right, y) {
+  function drawCount(g, font, count, right, y, z) {
     var pushed = false
     try {
-      g.pose().pushPose(); pushed = true; g.pose().translate(0, 0, 300)
+      g.pose().pushPose(); pushed = true; g.pose().translate(0, 0, z || 300)
     } catch (e) { pushed = false }
     try {
       var s = String(count)
@@ -168,7 +168,7 @@
     if (ratio > 0.25) return (0xFFB06E00 | 0)
     return C.red
   }
-  function drawItemAt(g, rec, cx, cy, scale) {
+  function drawItemAt(g, rec, cx, cy, scale, zBase) {
     if (!g || !rec || !rec.id) return false
     var badKey = String(rec.id) + '\u0001' + String(rec.comps || '')
     if (badItemKeys[badKey]) return false
@@ -179,7 +179,7 @@
     var pushed = false
     try {
       g.pose().pushPose(); pushed = true
-      g.pose().translate(Math.round(cx - half), Math.round(cy - half), 0)
+      g.pose().translate(Math.round(cx - half), Math.round(cy - half), zBase || 0)
       g.pose().scale(s, s, 1)
       g.renderItem(st, 0, 0)
     } catch (e) {
@@ -196,7 +196,7 @@
       var y = Math.round(cy + 6 * s)
       var p2 = false
       try {
-        g.pose().pushPose(); p2 = true; g.pose().translate(0, 0, 300)
+        g.pose().pushPose(); p2 = true; g.pose().translate(0, 0, zBase ? zBase + 160 : 300)
         fillRect(g, x, y, w, 2, (0xFF000000 | 0))
         fillRect(g, x, y, Math.max(1, Math.round(w * d.ratio)), 1, durColorOf(d.ratio))
       } catch (e4) {} finally {
@@ -207,7 +207,7 @@
   }
 
   // ── 툴팁 ───────────────────────────────────────────────────────
-  var tipCtxCls = null, tipFlagCls = null, tipApiBroken = false, tipCache = {}
+  var tipCtxCls = null, tipFlagCls = null, tipApiBrokenUntil = 0, tipCache = {}
   function cleanTipText(c) {
     var s = ''
     try { s = String(c.getString()) } catch (e) { s = String(c) }
@@ -219,7 +219,7 @@
     return out
   }
   function realTipLines(st) {
-    if (tipApiBroken || !st || !mc || !mc.level) return null
+    if (nowMs() < tipApiBrokenUntil || !st || !mc || !mc.level) return null
     try {
       if (!tipCtxCls) {
         tipCtxCls = Java.loadClass('net.minecraft.world.item.Item$TooltipContext')
@@ -231,7 +231,7 @@
       for (var i = 0; i < list.size() && i < 28; i++) out.push(cleanTipText(list.get(i)))
       return out.length ? out : null
     } catch (e) {
-      tipApiBroken = true
+      tipApiBrokenUntil = nowMs() + 5000
       return null
     }
   }
@@ -303,8 +303,10 @@
         var d = durabilityOf(rec, st)
         if (d) base.push({ text: '내구도 ' + d.remain + ' / ' + d.max, color: durColorOf(d.ratio), bar: d.ratio })
       }
-      if (Object.keys(tipCache).length > 300) tipCache = {}
-      tipCache[key] = base
+      if (real) {
+        if (Object.keys(tipCache).length > 300) tipCache = {}
+        tipCache[key] = base
+      }
     }
     var lines = base.slice()
     if (rec.count > 1) lines.push({ text: '수량 ' + rec.count + '개', color: C.inkSoft })
@@ -363,7 +365,7 @@
       targetName: '', online: false, rev: 0,
       items: {}, curioTypes: [], tab: 'inv',
       msg: '', msgErr: false, msgAt: 0,
-      selected: null, press: null, pending: false, shiftDown: false,
+      selected: null, press: null, pending: false, pendingSince: 0, shiftDown: false, curioScroll: 0,
       hoverTip: null, openedAt: 0
     }
   }
@@ -410,6 +412,7 @@
       st.msgAt = nowMs()
     }
     st.pending = false
+    st.pendingSince = 0
     // 선택한 칸 내용이 바뀌었으면 선택 해제
     if (st.selected) {
       var cur = st.items[st.selected.ref]
@@ -422,69 +425,57 @@
 
   // ── 배치 ───────────────────────────────────────────────────────
   function layoutOf(sw, sh, st) {
-    var c = 22
-    if (sh < 380) c = 20
-    if (sh < 330) c = 18
-    if (sh < 290) c = 16
+    var curioSlots = 0
+    for (var i = 0; i < st.curioTypes.length; i++) curioSlots += st.curioTypes[i].size
+    var curioRows = Math.max(1, Math.ceil(curioSlots / 3))
+    // 큰 칸부터 시도해 화면 안에 들어가는 첫 크기를 쓴다.
+    // 악세서리가 많으면 창을 늘리지 않고 스크롤한다(아래 curioVisibleRows).
+    var sizes = [22, 21, 20, 19, 18, 17, 16, 15, 14, 13, 12]
+    for (var k = 0; k < sizes.length; k++) {
+      var L = layoutScaled(sw, sh, st, sizes[k], curioRows)
+      if (L.fits || k === sizes.length - 1) return L
+    }
+    return layoutScaled(sw, sh, st, 12, curioRows)
+  }
+  function layoutScaled(sw, sh, st, c, curioRows) {
+    var compact = sh < 320
+    var headerH = compact ? 22 : 30
+    var tabH = compact ? 20 : 22
+    var footerH = compact ? 16 : 30
+    var pad = compact ? 8 : 16
     var curioCols = 3
     var curioCellW = c + 10
     var curioCellH = c + 10
-    var curioSlots = 0
-    for (var i = 0; i < st.curioTypes.length; i++) curioSlots += st.curioTypes[i].size
-    var curioRows = Math.max(1, Math.ceil(curioSlots / curioCols))
     var armorW = c + 6
     var gridW = 9 * c
     var curioW = curioCols * curioCellW
     var innerW = armorW + 10 + gridW + 10 + curioW
     var winW = innerW + 28
-    var headerH = 30
-    var tabH = 22
-    var targetH = Math.max(4 * c + 16, 5 * c + 4, curioRows * curioCellH + 16)
+    // 악세서리 행은 최대 3행까지만 창 높이에 반영, 나머지는 스크롤
+    var targetH = Math.max(4 * c + 16, 5 * c + 4,
+      Math.min(curioRows, 3) * curioCellH + 16)
     var meH = 16 + 4 * c
-    var footerH = 30
-    var winH = headerH + tabH + targetH + meH + footerH + 16
-    if (winH > sh - 8) {
-      // 화면이 낮으면 칸을 줄여 다시 계산 (한 번만, 최소 14)
-      var c2 = Math.max(14, c - 2)
-      if (c2 !== c) {
-        var st2 = { curioTypes: st.curioTypes }
-        var L2 = layoutScaled(sw, sh, st2, c2)
-        return L2
-      }
-    }
-    return layoutScaled(sw, sh, st, c)
-  }
-  function layoutScaled(sw, sh, st, c) {
-    var curioCols = 3
-    var curioCellW = c + 10
-    var curioCellH = c + 10
-    var curioSlots = 0
-    for (var i = 0; i < st.curioTypes.length; i++) curioSlots += st.curioTypes[i].size
-    var curioRows = Math.max(1, Math.ceil(curioSlots / curioCols))
-    var armorW = c + 6
-    var gridW = 9 * c
-    var curioW = curioCols * curioCellW
-    var innerW = armorW + 10 + gridW + 10 + curioW
-    var winW = Math.min(sw - 8, innerW + 28)
-    var headerH = 30, tabH = 22
-    var targetH = Math.max(4 * c + 16, 5 * c + 4, curioRows * curioCellH + 16)
-    var meH = 16 + 4 * c
-    var footerH = 30
-    var winH = Math.min(sh - 8, headerH + tabH + targetH + meH + footerH + 16)
+    var winH = headerH + tabH + targetH + meH + footerH + pad
+    var fits = winW <= sw - 8 && winH <= sh - 8
+    winW = Math.min(sw - 8, winW)
+    winH = Math.min(sh - 8, winH)
     var x = Math.round((sw - winW) / 2)
     var y = Math.round((sh - winH) / 2)
     var contentX = x + Math.round((winW - innerW) / 2)
-    var targetY = y + headerH + tabH + 6
+    var targetY = y + headerH + tabH + 4
+    var curioVisibleRows = Math.max(1, Math.floor((targetH - 16) / curioCellH))
     return {
-      c: c, x: x, y: y, w: winW, h: winH,
-      close: { x: x + winW - 24, y: y + 6, w: 18, h: 18 },
-      refresh: { x: x + winW - 86, y: y + 6, w: 56, h: 18 },
-      tabInv: { x: x + 14, y: y + headerH, w: 92, h: 20 },
-      tabEnder: { x: x + 110, y: y + headerH, w: 92, h: 20 },
+      c: c, x: x, y: y, w: winW, h: winH, fits: fits, compact: compact,
+      headerH: headerH, footerH: footerH,
+      close: { x: x + winW - 24, y: y + (compact ? 2 : 6), w: 18, h: 18 },
+      refresh: { x: x + winW - 86, y: y + (compact ? 2 : 6), w: 56, h: 18 },
+      tabInv: { x: x + 14, y: y + headerH, w: 92, h: tabH - 2 },
+      tabEnder: { x: x + 110, y: y + headerH, w: 92, h: tabH - 2 },
       armorX: contentX, armorY: targetY + 16,
       gridX: contentX + armorW + 10, gridY: targetY + 16,
       curioX: contentX + armorW + 10 + gridW + 10, curioY: targetY + 16,
       curioCols: curioCols, curioCellW: curioCellW, curioCellH: curioCellH,
+      curioRows: curioRows, curioVisibleRows: curioVisibleRows,
       targetLabelY: targetY + 3,
       meLabelY: targetY + targetH + 4,
       meX: contentX + armorW + 10, meY: targetY + targetH + 18,
@@ -545,18 +536,18 @@
 
     // 제목 + 온라인 표시
     var title = st.targetName + ' 님 인벤토리'
-    drawStr(g, font, fitText(font, title, L.w - 150), L.x + 16, L.y + 11, C.ink)
-    var tw = strW(font, fitText(font, title, L.w - 150))
-    fillRect(g, L.x + 20 + tw, L.y + 14, 6, 6, st.online ? C.green : C.inkFaint)
-    drawStr(g, font, st.online ? '온라인' : '오프라인', L.x + 29 + tw, L.y + 11, C.inkSoft)
+    drawStr(g, font, fitText(font, title, L.w - 175), L.x + 16, L.y + (L.compact ? 7 : 11), C.ink)
+    var tw = strW(font, fitText(font, title, L.w - 175))
+    fillRect(g, L.x + 20 + tw, L.y + (L.compact ? 10 : 14), 6, 6, st.online ? C.green : C.inkFaint)
+    drawStr(g, font, st.online ? '온라인' : '오프라인', L.x + 29 + tw, L.y + (L.compact ? 7 : 11), C.inkSoft)
     // 새로고침/닫기
     var rb = L.refresh
     bevel(g, rb.x, rb.y, rb.w, rb.h, C.paperHi, C.paperDk, C.goldLo)
-    drawCenter(g, font, '새로고침', rb.x + rb.w / 2, rb.y + 5, C.ink)
+    drawCenter(g, font, '새로고침', rb.x + rb.w / 2, rb.y + rb.h / 2 - 4, C.ink)
     clicks.push({ x: rb.x, y: rb.y, w: rb.w, h: rb.h, kind: 'refresh' })
     var cb = L.close
     bevel(g, cb.x, cb.y, cb.w, cb.h, C.paperHi, C.paperDk, C.goldLo)
-    drawCenter(g, font, '✕', cb.x + cb.w / 2, cb.y + 5, C.red)
+    drawCenter(g, font, '✕', cb.x + cb.w / 2, cb.y + cb.h / 2 - 4, C.red)
     clicks.push({ x: cb.x, y: cb.y, w: cb.w, h: cb.h, kind: 'close' })
 
     // 탭
@@ -569,7 +560,7 @@
       var on = st.tab === t.id
       bevel(g, t.rect.x, t.rect.y, t.rect.w, t.rect.h,
         on ? C.paperHi : C.paperDk, on ? C.paper : C.paperDk, on ? C.gold : C.line)
-      drawCenter(g, font, (on ? '◆ ' : '') + t.label, t.rect.x + t.rect.w / 2, t.rect.y + 6, on ? C.ink : C.inkSoft)
+      drawCenter(g, font, (on ? '◆ ' : '') + t.label, t.rect.x + t.rect.w / 2, t.rect.y + t.rect.h / 2 - 4, on ? C.ink : C.inkSoft)
       clicks.push({ x: t.rect.x, y: t.rect.y, w: t.rect.w, h: t.rect.h, kind: 'tab', tab: t.id })
     }
 
@@ -593,36 +584,72 @@
       drawGrid(g, font, st, mx, my, clicks, 'main', L.gridX, L.gridY, c, 4, true)
     }
 
-    // 악세서리 (Curios)
+    // 악세서리 (Curios) — 보이는 행만 그리고 나머지는 휠 스크롤
+    var maxScroll = Math.max(0, L.curioRows - L.curioVisibleRows)
+    if (st.curioScroll > maxScroll) st.curioScroll = maxScroll
+    if (st.curioScroll < 0) st.curioScroll = 0
     var idx = 0
     for (var ci = 0; ci < st.curioTypes.length; ci++) {
       var ct = st.curioTypes[ci]
       for (var k = 0; k < ct.size; k++) {
-        var cx = L.curioX + (idx % L.curioCols) * L.curioCellW
-        var cy = L.curioY + Math.floor(idx / L.curioCols) * L.curioCellH
-        drawSlot(g, font, st, mx, my, clicks, 'curio:' + ct.type + ':' + k,
-          cx, cy, L.curioCellW - 2, L.curioCellH - 2, '', ct.label)
+        var row = Math.floor(idx / L.curioCols)
+        if (row >= st.curioScroll && row < st.curioScroll + L.curioVisibleRows) {
+          var cx = L.curioX + (idx % L.curioCols) * L.curioCellW
+          var cy = L.curioY + (row - st.curioScroll) * L.curioCellH
+          drawSlot(g, font, st, mx, my, clicks, 'curio:' + ct.type + ':' + k,
+            cx, cy, L.curioCellW - 2, L.curioCellH - 2, '', ct.label)
+        }
         idx++
       }
     }
     if (idx === 0) {
       drawStr(g, font, '악세서리 칸 없음', L.curioX, L.curioY + 4, C.inkFaint)
+    } else if (maxScroll > 0) {
+      // 스크롤바 (슬롯보다 앞, 툴팁보다 뒤)
+      var trackH = L.curioVisibleRows * L.curioCellH - 2
+      var thumbH = Math.max(12, Math.round(trackH * L.curioVisibleRows / L.curioRows))
+      var thumbY = L.curioY + Math.round((trackH - thumbH) * st.curioScroll / maxScroll)
+      var sp = false
+      try {
+        g.pose().pushPose(); sp = true; g.pose().translate(0, 0, 320)
+        fillRect(g, L.curioX + L.curioCols * L.curioCellW - 4, L.curioY, 3, trackH, C.paperDk)
+        fillRect(g, L.curioX + L.curioCols * L.curioCellW - 4, thumbY, 3, thumbH, C.goldLo)
+      } catch (e) {} finally {
+        if (sp) { try { g.pose().popPose() } catch (e2) {} }
+      }
+      drawStr(g, font, '휠 스크롤', L.curioX + 40, L.targetLabelY, C.inkFaint)
     }
 
     // 내 인벤토리
     drawStr(g, font, '내 인벤토리', L.meX, L.meLabelY, C.inkSoft)
     drawGrid(g, font, st, mx, my, clicks, 'me', L.meX, L.meY, c, 4, true)
 
-    // 안내/메시지
+    // 안내/메시지 (압축 화면에선 한 줄만 — 그리드와 겹치지 않게)
     var hint = '클릭 선택→놓기 · 드래그 · 우클릭 절반/1개 · Shift+클릭 빠른 이동'
-    drawStr(g, font, fitText(font, hint, L.w - 32), L.x + 16, L.footerY, C.inkFaint)
+    var msgLine = ''
+    var msgColor = C.inkSoft
     if (st.msg && nowMs() - st.msgAt < 6000) {
-      drawStr(g, font, fitText(font, st.msg, L.w - 32), L.x + 16, L.footerY + 12,
-        st.msgErr ? C.red : C.green)
+      msgLine = st.msg
+      msgColor = st.msgErr ? C.red : C.green
     } else if (st.selected) {
-      var sel = st.items[st.selected.ref]
-      drawStr(g, font, fitText(font, '선택: ' + (sel ? displayName(sel) : '') +
-        ' — 놓을 칸을 클릭하세요 (ESC 취소)', L.w - 32), L.x + 16, L.footerY + 12, C.inkSoft)
+      var sel0 = st.items[st.selected.ref]
+      msgLine = '선택: ' + (sel0 ? displayName(sel0) : '') + ' — 놓을 칸을 클릭하세요 (ESC 취소)'
+    }
+    if (L.compact) {
+      drawStr(g, font, fitText(font, msgLine || hint, L.w - 32), L.x + 16, L.footerY, msgLine ? msgColor : C.inkFaint)
+    } else {
+      drawStr(g, font, fitText(font, hint, L.w - 32), L.x + 16, L.footerY, C.inkFaint)
+      if (msgLine) drawStr(g, font, fitText(font, msgLine, L.w - 32), L.x + 16, L.footerY + 12, msgColor)
+    }
+    // 선택한 아이템은 커서를 따라다닌다 (슬롯 개수보다 앞, 툴팁보다 뒤)
+    if (st.selected) {
+      var selRec = st.items[st.selected.ref]
+      if (selRec) {
+        var showCount = st.selected.amount === -1
+          ? Math.ceil(selRec.count / 2) : selRec.count
+        drawItemAt(g, selRec, mx + 8, my + 8, 0.95, 180)
+        if (showCount > 1) drawCount(g, font, showCount, mx + 17, my + 9, 345)
+      }
     }
     if (st.hoverTip) drawTooltip(g, font, mx, my, sw, sh, st.hoverTip)
   }
@@ -631,7 +658,7 @@
   function openScreen(st) {
     function closeScreen() {
       lastClosedAt = nowMs()
-      sendAct({ act: 'close' })
+      if (!scr.__closeSent) { scr.__closeSent = true; sendAct({ act: 'close' }) }
       try { mc.setScreen(null) } catch (e) {}
       if (activeScreen === scr) activeScreen = null
     }
@@ -647,7 +674,7 @@
     function doMove(fromRef, toRef, amount) {
       var rec = st.items[fromRef]
       if (!rec || st.pending) return
-      st.pending = true
+      st.pending = true; st.pendingSince = nowMs()
       st.selected = null
       sendAct({
         act: 'move', from: fromRef, to: toRef, amount: amount,
@@ -657,7 +684,7 @@
     function doQuick(fromRef) {
       var rec = st.items[fromRef]
       if (!rec || st.pending) return
-      st.pending = true
+      st.pending = true; st.pendingSince = nowMs()
       st.selected = null
       sendAct({
         act: 'quick', from: fromRef, prefer: st.tab === 'ender' ? 'ender' : 'main',
@@ -691,7 +718,7 @@
             if (!hit(mx, my, a.x, a.y, a.w, a.h)) continue
             if (a.kind === 'close') { closeScreen(); return true }
             if (a.kind === 'refresh') {
-              if (!st.pending) { st.pending = true; sendAct({ act: 'refresh' }) }
+              if (!st.pending) { st.pending = true; st.pendingSince = nowMs(); sendAct({ act: 'refresh' }) }
               return true
             }
             if (a.kind === 'tab') { st.tab = a.tab; st.selected = null; return true }
@@ -764,12 +791,32 @@
           return this.super$keyReleased(keyCode, scanCode, modifiers)
         } catch (e) { return true }
       },
+      mouseScrolled(mx, my, sx, sy) {
+        try {
+          var st2 = st
+          var L2 = layoutOf(this.width, this.height, st2)
+          var maxScroll = Math.max(0, L2.curioRows - L2.curioVisibleRows)
+          if (maxScroll > 0 && hit(mx, my, L2.curioX - 4, L2.curioY - 14,
+              L2.curioCols * L2.curioCellW + 8, L2.curioVisibleRows * L2.curioCellH + 16)) {
+            st2.curioScroll = clampInt(st2.curioScroll + (sy < 0 ? 1 : -1), 0, maxScroll)
+            return true
+          }
+          return this.super$mouseScrolled(mx, my, sx, sy)
+        } catch (e) { return true }
+      },
       isPauseScreen() { return false },
       onClose() {
         lastClosedAt = nowMs()
-        sendAct({ act: 'close' })
+        if (!scr.__closeSent) { scr.__closeSent = true; sendAct({ act: 'close' }) }
         if (activeScreen === scr) activeScreen = null
         try { this.super$onClose() } catch (e) {}
+      },
+      removed() {
+        // 다른 화면으로 교체·사망 등으로 닫혀도 잠금을 푼다
+        lastClosedAt = nowMs()
+        if (!scr.__closeSent) { scr.__closeSent = true; sendAct({ act: 'close' }) }
+        if (activeScreen === scr) activeScreen = null
+        try { this.super$removed() } catch (e) {}
       }
     }, Text.of('인벤토리 조회'))
     scr.__invState = st
@@ -777,11 +824,22 @@
   }
 
   NetworkEvents.dataReceived(CH.STATE, event => safe('state', () => {
+    if (dataNum(event.data, 'closed', 0) > 0) {
+      if (activeScreen && mc.screen === activeScreen) {
+        var cs = activeScreen
+        activeScreen = null
+        lastClosedAt = nowMs()
+        try { mc.setScreen(null) } catch (e) {}
+      }
+      return
+    }
     if (activeScreen && mc.screen === activeScreen) {
       applyState(activeScreen.__invState, event.data)
       return
     }
-    if (nowMs() - lastClosedAt < 900) return
+    // 새로 여는 패킷만 화면을 연다 — 닫은 뒤 늦게 온 새로고침/이동 응답이
+    // 화면을 다시 열지 않게 한다.
+    if (dataNum(event.data, 'open', 0) <= 0) return
     var st = newState()
     applyState(st, event.data)
     st.openedAt = nowMs()
@@ -797,8 +855,20 @@
     if (tickCount % 40 !== 0) return
     if (!activeScreen || mc.screen !== activeScreen) return
     var st = activeScreen.__invState
-    if (!st || st.pending || st.selected) return
+    if (!st || st.selected) return
+    // 응답이 안 오면 pending 에 갇히지 않게 풀어 준다
+    if (st.pending) {
+      if (st.pendingSince && nowMs() - st.pendingSince > 4000) {
+        st.pending = false
+        st.pendingSince = 0
+        st.msg = '서버 응답이 없어 잠금을 풀었습니다.'
+        st.msgErr = true
+        st.msgAt = nowMs()
+      }
+      return
+    }
     st.pending = true
+    st.pendingSince = nowMs()
     sendAct({ act: 'refresh' })
   })
 
