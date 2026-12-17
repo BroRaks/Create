@@ -2,10 +2,16 @@
 // 생활 수첩 + 인벤토리 확장 창 + 왼쪽 사이드 독 + 장신구(Curios) 칸 + 위치 공유 HUD
 // 필요: kubejs/startup_scripts/Life_Shared_v3.js + kubejs/server_scripts/Life_Server_v5.js
 //
+// v17.7 — 프레임 세로 확장 (사이드 바와 높이 맞춤)
+//   · 프레임 246 → 268 로 위(+11)·아래(+11) 늘려 큰 사이드 탭 줄(268)과 높이를 정확히 맞춘다.
+//     사이드 바가 위아래로 튀어나오지 않는다.
+//   · 늘어난 만큼 내부 재배치 — 돈/정렬 행·메인·핫바·보조손 슬롯을 6px, 제작 패널을 11px 내려
+//     빈 공간이 한쪽에 몰리지 않게 한다. 머리띠 내용은 topPad 가운데 정렬이라 자동 중앙.
+//
 // v17.6 — 참고 이미지 스타일 (큰 사이드 탭 · 돈/정렬 행 · 제작 패널 아래쪽)
 //   · 왼쪽 사이드: 아이콘 위·글자 아래 큰 탭 (48x28, 선택 탭은 바깥으로 살짝 튀어나온다)
 //   · 인벤토리 위 행: 왼쪽 돈, 오른쪽 정렬 버튼 4개 (이름/개수/종류/합치기 → life:sort_inv)
-//     행 공간은 메인·핫바 슬롯을 16px 내려 만든다 (프레임 높이 246)
+//     행 공간은 메인·핫바 슬롯을 22px 내려 만든다 (프레임 높이 268, v17.7)
 //   · 제작 패널: 오른쪽 바깥 아래쪽, 2x2 → 화살표 → 결과 가로 배치
 //
 // v17.5 — 조합대 오른쪽 바깥 패널
@@ -903,7 +909,7 @@
   // 인벤토리 금액 명판 — 인벤토리 위 행 왼쪽 (v17.6, 참고 이미지처럼).
   //   바닐라 좌표 기준 x 8..86, y 82..98 (78x16). 메인 슬롯은 16px 내려 y 100 부터.
   var INV_MONEY_X = 8
-  var INV_MONEY_Y = 82
+  var INV_MONEY_Y = 88
   var INV_MONEY_W = 78
   var INV_MONEY_H = 16
 
@@ -1105,19 +1111,19 @@
   //   좌표는 바닐라 패널(176x166) 기준 상대값. 프레임 오른쪽 끝은 x=182, 제작 패널은 x 185..241.
   var invLayoutOk = false
   var invLayoutTried = false
-  var CRAFT_PANEL = { x: 185, y: 104, w: 96, h: 84 }
+  var CRAFT_PANEL = { x: 185, y: 115, w: 96, h: 84 }
   var SLOT_MOVES = [
-    { idx: 1, x: 193, y: 128 }, { idx: 2, x: 211, y: 128 },
-    { idx: 3, x: 193, y: 146 }, { idx: 4, x: 211, y: 146 },
-    { idx: 0, x: 253, y: 137 },
-    { idx: 45, x: 8, y: 186 }
+    { idx: 1, x: 193, y: 139 }, { idx: 2, x: 211, y: 139 },
+    { idx: 3, x: 193, y: 157 }, { idx: 4, x: 211, y: 157 },
+    { idx: 0, x: 253, y: 148 },
+    { idx: 45, x: 8, y: 192 }
   ]
-  // 메인(9~35)·핫바(36~44) 슬롯을 16px 내려 돈/정렬 행(y 82..98) 공간을 만든다
+  // 메인(9~35)·핫바(36~44) 슬롯을 22px 내려 돈/정렬 행(y 88..104) 공간을 만든다 (v17.7 프레임 확장분 포함)
   for (var smi = 9; smi <= 35; smi++) {
-    SLOT_MOVES.push({ idx: smi, x: 8 + ((smi - 9) % 9) * 18, y: 100 + Math.floor((smi - 9) / 9) * 18 })
+    SLOT_MOVES.push({ idx: smi, x: 8 + ((smi - 9) % 9) * 18, y: 106 + Math.floor((smi - 9) / 9) * 18 })
   }
   for (var shi = 36; shi <= 44; shi++) {
-    SLOT_MOVES.push({ idx: shi, x: 8 + (shi - 36) * 18, y: 158 })
+    SLOT_MOVES.push({ idx: shi, x: 8 + (shi - 36) * 18, y: 164 })
   }
   var slotOrig = null
   var SlotCls = null
@@ -1168,7 +1174,7 @@
     return invLayoutOk
   }
 
-  // 작은 화면 — 프레임(246)이 화면을 넘으면 패널 자체를 위로 당긴다 (topPos 직접 대입, 실패 시 무시).
+  // 작은 화면 — 프레임(268)이 화면을 넘으면 패널 자체를 위로 당긴다 (topPos 직접 대입, 실패 시 무시).
   //   화면 인스턴스마다 한 번만. 실패하면 그대로 둔다 (아래 띠가 조금 잘릴 뿐).
   var lastShiftedScreen = null
   function shiftInvUpIfNeeded(scr) {
@@ -1176,10 +1182,10 @@
     lastShiftedScreen = scr
     try {
       var sh = Number(scr.height)
-      if (!(sh > 0) || sh >= 254) return
+      if (!(sh > 0) || sh >= 276) return
       var top = Number(scr.getGuiTop())
-      // 프레임 위끝(top-38)이 2 이상, 아래끝(top-38+246)이 sh-2 이하가 되게
-      var want = Math.min(top, sh - 2 - 246 + INV_TOP)
+      // 프레임 위끝(top-49)이 2 이상, 아래끝(top-49+268)이 sh-2 이하가 되게
+      var want = Math.min(top, sh - 2 - 268 + INV_TOP)
       if (want < 40) want = 40
       if (want >= top) return
       scr.topPos = want
@@ -1207,8 +1213,8 @@
     fillRect(g, px + 2, py + 3, pw, ph, (0x45000000 | 0))
     // 판 바탕 — 슬롯 구멍(테두리 포함 22x22)을 피해 가로 띠로 나눠 채운다
     var holes = [
-      { x: 191, y: 126, w: 40, h: 40 },
-      { x: 251, y: 135, w: 22, h: 22 }
+      { x: 191, y: 137, w: 40, h: 40 },
+      { x: 251, y: 146, w: 22, h: 22 }
     ]
     var yy
     for (yy = 0; yy < ph; yy++) {
@@ -1239,11 +1245,11 @@
     drawStr(g, font, '제작', px + 8, py + 6, TH.ink, false)
     fillRect(g, px + 8, py + 18, pw - 16, 1, (0x60A67C37 | 0))
     // 재료 2x2 + 결과 홈 (참고 이미지처럼 가로 배치)
-    drawMovedSlotWell(g, lx, ty, 193, 128)
-    drawMovedSlotWell(g, lx, ty, 211, 128)
-    drawMovedSlotWell(g, lx, ty, 193, 146)
-    drawMovedSlotWell(g, lx, ty, 211, 146)
-    drawMovedSlotWell(g, lx, ty, 253, 137)
+    drawMovedSlotWell(g, lx, ty, 193, 139)
+    drawMovedSlotWell(g, lx, ty, 211, 139)
+    drawMovedSlotWell(g, lx, ty, 193, 157)
+    drawMovedSlotWell(g, lx, ty, 211, 157)
+    drawMovedSlotWell(g, lx, ty, 253, 148)
     // 오른쪽 화살표 (코드 픽셀)
     var ay = py + 40
     fillRect(g, px + 50, ay - 1, 10, 3, TH.brassDeep)
@@ -1257,7 +1263,7 @@
     if (!invLayoutOk) return
     var lx = geo.left
     var ty = geo.top
-    drawMovedSlotWell(g, lx, ty, 8, 186)
+    drawMovedSlotWell(g, lx, ty, 8, 192)
     // 비어 있을 때만 손 표식을 보여 준다 (아이템이 있으면 가리지 않는다)
     var empty = true
     try {
@@ -1265,7 +1271,7 @@
       var st = menu.slots.get(45).getItem()
       empty = !st || st.isEmpty()
     } catch (e) {}
-    if (empty) txIcon(g, 'hands', lx + 8, ty + 186, 16)
+    if (empty) txIcon(g, 'hands', lx + 8, ty + 192, 16)
     // 옛 보조손 홈 자리(x 77..95, y 62..80) 잔상 가리기 — 장신구 패널이 대부분 덮고 왼쪽 3px 만 남는다
     fillRect(g, lx + 76, ty + 61, 4, 20, TH.paper)
   }
@@ -1484,7 +1490,7 @@
   var TAB_ROWS = TABS.length
   // 독 전체 폭 = 탭 폭 (1열)
   var TAB_STRIP_W = TAB_W
-  // 독 전체 높이 — 8*30 + 28 = 268 (프레임 246 보다 길어 위아래로 조금 나온다, 참고 이미지처럼)
+  // 독 전체 높이 — 8*30 + 28 = 268 (v17.7 프레임 268 과 정확히 같은 높이 — 튀어나오지 않는다)
   var TAB_STRIP_H = (TAB_ROWS - 1) * TAB_STEP + TAB_H
   // 아이콘 — 16 은 1:1 픽셀이라 선명하다. 탭이 아주 낮아지면 12 로 줄인다.
   var TAB_ICON = 16
@@ -1830,16 +1836,18 @@
 
   // ══════════════════════════════════════════════
   // 인벤토리 확장 창 — 바닐라 176x166 슬롯은 바깥 4면만 감싼다.
-  //   좌우 +6 · 위 +38 · 아래 +42 → 창 188 x 246 (v17.6 메인·핫바를 16px 내려 돈/정렬 행 확보).
-  //   왼쪽 큰 탭 줄(268)을 이 프레임 가운데에 맞춰 붙인다 (invDock).
+  //   좌우 +6 · 위 +49 · 아래 +53 → 창 188 x 268 (v17.7 사이드 탭 줄 268 과 높이 일치).
+  //   슬롯 이동이 실패한 폴백에서는 옛 위 +38 · 아래 +14 (창 188 x 218) 그대로 둔다.
+  //   왼쪽 큰 탭 줄(268)을 이 프레임에 맞춰 붙인다 (invDock — 높이가 같아 위끝이 일치).
   var INV_SIDE = 6
-  var INV_TOP = 38
-  var INV_BOT = 42
+  var INV_TOP = 49
+  var INV_BOT = 53
 
   function invFrameGeom(geo) {
+    var topPad0 = invLayoutOk ? INV_TOP : 38
     var bot = invLayoutOk ? INV_BOT : 14
-    var h = geo.h + INV_TOP + bot
-    var y = geo.top - INV_TOP
+    var h = geo.h + topPad0 + bot
+    var y = geo.top - topPad0
     if (geo.sh > 0) {
       // 작은 화면 — 프레임이 화면(위아래 2px 여백)을 넘지 않게 높이를 줄이고
       //   위치를 화면 안으로 당긴다. 바닐라 패널은 그대로 두고 위/아래 띠
@@ -1921,7 +1929,7 @@
   }
 
   // 탭 세로 위치 — 그리기와 클릭이 같은 값을 쓴다.
-  //   독 전체 높이(268)를 프레임(246) 가운데에 맞춘다 — 위아래로 조금 나온다.
+  //   독 전체 높이(268)와 프레임(268)이 같아 위끝·아래끝이 정확히 맞는다.
   //   화면이 짧으면 화면 안(위아래 2px 여백)으로 당기고, 그래도 안 들어가면
   //   간격·높이를 줄여(compact) 9탭이 모두 화면 안에 들어오게 한다.
   function dockMetrics(sh) {
@@ -1967,7 +1975,7 @@
     { mode: 'merge', label: '같은 아이템 합치기' }
   ]
   var SORT_X = 104
-  var SORT_Y = 82
+  var SORT_Y = 88
   var SORT_SZ = 16
   var SORT_GAP = 2
 
