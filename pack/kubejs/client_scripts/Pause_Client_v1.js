@@ -1,6 +1,6 @@
 // kubejs/client_scripts/Pause_Client_v1.js
-// ESC 일시정지 메뉴 — 「에메랄드 모던 글래스」 (시안 5)
-// 필요: kubejs/assets/kubejs/textures/gui/pause_glass/ · kubejs/assets/minecraft/font/maplestory.ttf
+// ESC 일시정지 메뉴 — 「오래된 양피지 + 밝은 양피지」 (인벤토리·파티와 같은 스타일)
+// 필요: kubejs/assets/kubejs/textures/gui/pause_parchment/ · kubejs/assets/minecraft/font/maplestory.ttf
 //
 // ── 무엇을 하나 ────────────────────────────────────────────────────
 //   ESC 를 누르면 바닐라 PauseScreen 대신 이 창이 뜬다.
@@ -74,43 +74,45 @@
   ]
 
   var COL = {
-    white: (0xFFF2F6F4 | 0),
-    mintWhite: (0xFFF0FFF8 | 0),
-    silver: (0xFFCDD6D2 | 0),
-    muted: (0xFF96A5A0 | 0),
-    key: (0xFFE4ECE8 | 0)
+    white: (0xFF4A341C | 0),
+    mintWhite: (0xFF5A3A14 | 0),
+    silver: (0xFF6B4E2A | 0),
+    muted: (0xFF8A6B42 | 0),
+    key: (0xFF4A341C | 0)
   }
 
   // ══════════════════════════════════════════════════════════════
   //  텍스처
   // ══════════════════════════════════════════════════════════════
   var TEX = {
-    card_on: 'kubejs:textures/gui/pause_glass/card_on.png',
-    card_on_hover: 'kubejs:textures/gui/pause_glass/card_on_hover.png',
-    card_off: 'kubejs:textures/gui/pause_glass/card_off.png',
-    card_off_hover: 'kubejs:textures/gui/pause_glass/card_off_hover.png',
-    tile: 'kubejs:textures/gui/pause_glass/tile.png',
-    tile_hover: 'kubejs:textures/gui/pause_glass/tile_hover.png',
-    chip: 'kubejs:textures/gui/pause_glass/chip.png',
-    confirm: 'kubejs:textures/gui/pause_glass/confirm.png',
-    pill: 'kubejs:textures/gui/pause_glass/pill.png',
-    pill_hover: 'kubejs:textures/gui/pause_glass/pill_hover.png',
-    pill_on: 'kubejs:textures/gui/pause_glass/pill_on.png',
-    pill_on_hover: 'kubejs:textures/gui/pause_glass/pill_on_hover.png',
-    keycap: 'kubejs:textures/gui/pause_glass/keycap.png',
-    dot: 'kubejs:textures/gui/pause_glass/dot.png',
-    ic_play: 'kubejs:textures/gui/pause_glass/ic_play.png',
-    ic_gear: 'kubejs:textures/gui/pause_glass/ic_gear.png',
-    ic_power: 'kubejs:textures/gui/pause_glass/ic_power.png',
-    ic_profile: 'kubejs:textures/gui/pause_glass/ic_profile.png',
-    ic_shop: 'kubejs:textures/gui/pause_glass/ic_shop.png',
-    ic_attend: 'kubejs:textures/gui/pause_glass/ic_attend.png',
-    ic_mail: 'kubejs:textures/gui/pause_glass/ic_mail.png',
-    ic_rank: 'kubejs:textures/gui/pause_glass/ic_rank.png',
-    ic_exchange: 'kubejs:textures/gui/pause_glass/ic_exchange.png',
-    ic_wifi: 'kubejs:textures/gui/pause_glass/ic_wifi.png'
+    window: 'kubejs:textures/gui/pause_parchment/window.png',
+    card_on: 'kubejs:textures/gui/pause_parchment/card_on.png',
+    card_on_hover: 'kubejs:textures/gui/pause_parchment/card_on_hover.png',
+    card_off: 'kubejs:textures/gui/pause_parchment/card_off.png',
+    card_off_hover: 'kubejs:textures/gui/pause_parchment/card_off_hover.png',
+    tile: 'kubejs:textures/gui/pause_parchment/tile.png',
+    tile_hover: 'kubejs:textures/gui/pause_parchment/tile_hover.png',
+    chip: 'kubejs:textures/gui/pause_parchment/chip.png',
+    confirm: 'kubejs:textures/gui/pause_parchment/confirm.png',
+    pill: 'kubejs:textures/gui/pause_parchment/pill.png',
+    pill_hover: 'kubejs:textures/gui/pause_parchment/pill_hover.png',
+    pill_on: 'kubejs:textures/gui/pause_parchment/pill_on.png',
+    pill_on_hover: 'kubejs:textures/gui/pause_parchment/pill_on_hover.png',
+    keycap: 'kubejs:textures/gui/pause_parchment/keycap.png',
+    dot: 'kubejs:textures/gui/pause_parchment/dot.png',
+    ic_play: 'kubejs:textures/gui/pause_parchment/ic_play.png',
+    ic_gear: 'kubejs:textures/gui/pause_parchment/ic_gear.png',
+    ic_power: 'kubejs:textures/gui/pause_parchment/ic_power.png',
+    ic_profile: 'kubejs:textures/gui/pause_parchment/ic_profile.png',
+    ic_shop: 'kubejs:textures/gui/pause_parchment/ic_shop.png',
+    ic_attend: 'kubejs:textures/gui/pause_parchment/ic_attend.png',
+    ic_mail: 'kubejs:textures/gui/pause_parchment/ic_mail.png',
+    ic_rank: 'kubejs:textures/gui/pause_parchment/ic_rank.png',
+    ic_exchange: 'kubejs:textures/gui/pause_parchment/ic_exchange.png',
+    ic_wifi: 'kubejs:textures/gui/pause_parchment/ic_wifi.png'
   }
   var TEX_SIZE = {
+    window: [640, 360],
     card_on: [206, 73], card_on_hover: [206, 73],
     card_off: [206, 73], card_off_hover: [206, 73],
     tile: [98, 71], tile_hover: [98, 71],
@@ -496,8 +498,8 @@
     }
     var wifiX = rightEdge - (clock ? clockW + 5 : 0) - 13
     if (!txBlit(g, 'ic_wifi', wifiX, H.rightY + 1, 13, 13)) {
-      fillRect(g, wifiX + 1, H.rightY + 4, 11, 1, (0x99BEEAD6 | 0))
-      fillRect(g, wifiX + 9, H.rightY + 8, 3, 2, (0x99BEEAD6 | 0))
+      fillRect(g, wifiX + 1, H.rightY + 4, 11, 1, (0x996B4E2A | 0))
+      fillRect(g, wifiX + 9, H.rightY + 8, 3, 2, (0x996B4E2A | 0))
     }
 
     var ms = pingMs()
@@ -505,23 +507,23 @@
     var chipX = wifiX - 6 - chipW
     if (ms >= 0) {
       if (!txBlit(g, 'chip', chipX - 2, H.rightY - 2, chipW + 4, 20)) {
-        roundRect(g, chipX, H.rightY - 1, chipW, 16, 4, (0x99202826 | 0), (0x66FFFFFF | 0))
+        roundRect(g, chipX, H.rightY - 1, chipW, 16, 4, (0x99E8D5A8 | 0), (0x66A87C3A | 0))
       }
       drawCenter(g, font, ms + 'ms', chipX + chipW / 2, H.rightY + 3, 1, COL.silver, false)
     } else {
       chipX = wifiX + 6
     }
 
-    drawRight(g, font, 'SERVER: ' + serverName(), chipX - 9, H.rightY, 1, (0xFFC4D2CB | 0), false)
+    drawRight(g, font, 'SERVER: ' + serverName(), chipX - 9, H.rightY, 1, (0xFF6B4E2A | 0), false)
   }
 
   function drawHeader(g, font) {
     var H = S.head
     drawStrScaled(g, font, 'PAUSE', H.x, H.titleY, H.titleScale, COL.white, false)
     drawStr(g, font, '일시 정지', H.x + 1, H.subY, COL.muted, false)
-    fillRect(g, H.x, H.ruleY, H.ruleW, 1, (0xE85FE3B0 | 0))
-    fillRect(g, H.x + H.ruleW + 5, H.ruleY, 2, 2, (0x78FFFFFF | 0))
-    fillRect(g, H.x + H.ruleW + 10, H.ruleY, 2, 2, (0x46FFFFFF | 0))
+    fillRect(g, H.x, H.ruleY, H.ruleW, 1, (0xE8A87C3A | 0))
+    fillRect(g, H.x + H.ruleW + 5, H.ruleY, 2, 2, (0x78A87C3A | 0))
+    fillRect(g, H.x + H.ruleW + 10, H.ruleY, 2, 2, (0x46A87C3A | 0))
     drawServerChip(g, font)
   }
 
@@ -530,13 +532,13 @@
     var pad = S.cardPad
     var key = isHover ? card.texHover : card.tex
     if (!txBlit(g, key, r.x - pad, r.y - pad, r.w + pad * 2, r.h + pad * 2)) {
-      var body = card.id === 'resume' ? (0xA81A2C26 | 0) : (0x9A141A18 | 0)
-      var edge = card.id === 'resume' ? (0xD05FE3B0 | 0) : (0x40FFFFFF | 0)
-      roundRect(g, r.x, r.y, r.w, r.h, 8, body, isHover ? (0x9A8CF6CE | 0) : edge)
+      var body = card.id === 'resume' ? (0xA8E8D5A8 | 0) : (0x9AF2E2B8 | 0)
+      var edge = card.id === 'resume' ? (0xD0A87C3A | 0) : (0x40FFFFFF | 0)
+      roundRect(g, r.x, r.y, r.w, r.h, 8, body, isHover ? (0x9AC49448 | 0) : edge)
     }
     var iconKey = card.icon
     if (!txBlit(g, iconKey, r.x + S.cardIconX, r.y + (r.h - S.cardIcon) / 2, S.cardIcon, S.cardIcon)) {
-      fillRect(g, r.x + S.cardIconX + 4, r.y + r.h / 2 - 5, 10, 10, (0x66FFFFFF | 0))
+      fillRect(g, r.x + S.cardIconX + 4, r.y + r.h / 2 - 5, 10, 10, (0x66A87C3A | 0))
     }
     drawStrScaled(g, font, card.label, r.x + S.cardTextX, r.y + (r.h - 8 * S.cardTextScale) / 2,
       S.cardTextScale, card.id === 'resume' ? COL.mintWhite : COL.white, false)
@@ -550,7 +552,7 @@
       var dx = r.x + r.w - 27 - (dsz - 5) / 2
       var dy = r.y + r.h / 2 - dsz / 2
       if (!txBlit(g, 'dot', dx, dy, dsz, dsz)) {
-        fillRect(g, r.x + r.w - 27, r.y + r.h / 2 - 2, 4, 4, (0xF08CF6CE | 0))
+        fillRect(g, r.x + r.w - 27, r.y + r.h / 2 - 2, 4, 4, (0xF0C49448 | 0))
       }
     }
   }
@@ -560,20 +562,20 @@
     var pad = S.tilePad
     var key = isHover ? 'tile_hover' : 'tile'
     if (!txBlit(g, key, r.x - pad, r.y - pad, r.w + pad * 2, r.h + pad * 2)) {
-      roundRect(g, r.x, r.y, r.w, r.h, 8, (0xB2181E1C | 0), isHover ? (0xA08CF6CE | 0) : (0x46FFFFFF | 0))
+      roundRect(g, r.x, r.y, r.w, r.h, 8, (0xB2F2E2B8 | 0), isHover ? (0xA0C49448 | 0) : (0x46A87C3A | 0))
     }
     var ic = 'ic_' + t.id
     if (!txBlit(g, ic, r.x + (r.w - S.tileIcon) / 2, r.y + S.tileIconY, S.tileIcon, S.tileIcon)) {
-      fillRect(g, r.x + r.w / 2 - 8, r.y + S.tileIconY + 3, 16, 16, (0x66FFFFFF | 0))
+      fillRect(g, r.x + r.w / 2 - 8, r.y + S.tileIconY + 3, 16, 16, (0x66A87C3A | 0))
     }
     drawCenter(g, font, t.label, r.x + r.w / 2, r.y + S.tileTextY, 1,
-      isHover ? (0xFFE1FFF3 | 0) : COL.white, false)
+      isHover ? (0xFF5A3A14 | 0) : COL.white, false)
   }
 
   function drawKeyCap(g, font, x, y, label) {
     var f = S.foot
     if (!txBlit(g, 'keycap', x - f.keyPad, y - 3, f.keyW + f.keyPad * 2, f.keyH + f.keyPad * 2)) {
-      roundRect(g, x, y - 2, f.keyW, f.keyH + 1, 3, (0xC0202724 | 0), (0x66FFFFFF | 0))
+      roundRect(g, x, y - 2, f.keyW, f.keyH + 1, 3, (0xC0E8D5A8 | 0), (0x66A87C3A | 0))
     }
     drawCenter(g, font, label, x + f.keyW / 2, y, 1, COL.key, false)
   }
@@ -590,11 +592,11 @@
   }
 
   function drawConfirm(g, font) {
-    fillRect(g, 0, 0, S.W, S.H, (0xA0000000 | 0))
+    fillRect(g, 0, 0, S.W, S.H, (0x703A2812 | 0))
     var c = confirmRects()
     var cp = S.confirm.pad
     if (!txBlit(g, 'confirm', c.cx - cp, c.cy - cp, S.confirm.w + cp * 2, S.confirm.h + cp * 2)) {
-      roundRect(g, c.cx, c.cy, S.confirm.w, S.confirm.h, 10, (0xF0181D1B | 0), (0x50FFFFFF | 0))
+      roundRect(g, c.cx, c.cy, S.confirm.w, S.confirm.h, 10, (0xF0F2E2B8 | 0), (0x50A87C3A | 0))
     }
     drawStr(g, font, '게임을 나갈까요?', c.cx + 18, c.cy + 15, COL.white, false)
     var body = '연결을 끊고 타이틀 화면으로 돌아갑니다.'
@@ -604,13 +606,13 @@
     var okHover = hoverId === 'confirm_ok'
     var cancelHover = hoverId === 'confirm_cancel'
     if (!txBlit(g, okHover ? 'pill_on_hover' : 'pill_on', c.ok.x - 3, c.ok.y - 3, c.ok.w + 6, c.ok.h + 6)) {
-      roundRect(g, c.ok.x, c.ok.y, c.ok.w, c.ok.h, 5, (0xCC20503F | 0), (0xC85FE3B0 | 0))
+      roundRect(g, c.ok.x, c.ok.y, c.ok.w, c.ok.h, 5, (0xCCE8D5A8 | 0), (0xC8A87C3A | 0))
     }
-    drawCenter(g, font, '나가기', c.ok.x + c.ok.w / 2, c.ok.y + 6, 1, (0xFFF0FFF8 | 0), false)
+    drawCenter(g, font, '나가기', c.ok.x + c.ok.w / 2, c.ok.y + 6, 1, (0xFF5A3A14 | 0), false)
 
     if (!txBlit(g, cancelHover ? 'pill_hover' : 'pill', c.cancel.x - 3, c.cancel.y - 3,
       c.cancel.w + 6, c.cancel.h + 6)) {
-      roundRect(g, c.cancel.x, c.cancel.y, c.cancel.w, c.cancel.h, 5, (0xCC141A18 | 0), (0x66FFFFFF | 0))
+      roundRect(g, c.cancel.x, c.cancel.y, c.cancel.w, c.cancel.h, 5, (0xCCF2E2B8 | 0), (0x66A87C3A | 0))
     }
     drawCenter(g, font, '취소', c.cancel.x + c.cancel.w / 2, c.cancel.y + 6, 1, COL.silver, false)
   }
@@ -649,12 +651,12 @@
         if (!bgOK) fillRect(g, 0, 0, sw, sh, (0x99000000 | 0))
 
         // 배경이 밝아도 헤더·하단이 읽히게 위아래만 살짝 더 어둡게 (화면 전체 기준)
-        vgrad(g, 0, 0, sw, sh * 0.27, (0x4C000000 | 0), (0x00000000 | 0))
-        vgrad(g, 0, sh * 0.86, sw, sh * 0.14, (0x00000000 | 0), (0x33000000 | 0))
+        vgrad(g, 0, 0, sw, sh * 0.27, (0x26000000 | 0), (0x00000000 | 0))
+        vgrad(g, 0, sh * 0.86, sw, sh * 0.14, (0x00000000 | 0), (0x1A000000 | 0))
         // 하단 안내 띠 — 창 폭이 남아도 화면 끝까지 (딱 떨어지는 세로 경계가 보이지 않게)
         var footPx = L.oy + S.foot.lineY * k
-        fillRect(g, 0, footPx, sw, 1, (0x1CFFFFFF | 0))
-        fillRect(g, 0, footPx + k, sw, sh - (footPx + k) + 1, (0x50000000 | 0))
+        fillRect(g, 0, footPx, sw, 1, (0x1CA87C3A | 0))
+        fillRect(g, 0, footPx + k, sw, sh - (footPx + k) + 1, (0x00000000 | 0))
 
         var font = this.font
         try {
@@ -663,6 +665,10 @@
           if (k !== 1) g.pose().scale(k, k, 1)
         } catch (ePose) {}
 
+        if (!txBlit(g, 'window', 0, 0, S.W, S.H)) {
+          roundRect(g, 2, 2, S.W - 4, S.H - 4, 14, (0xFFD8B67C | 0), (0xFF6E4E26 | 0))
+          roundRect(g, 12, 12, S.W - 24, S.H - 24, 11, (0xFFFAECC8 | 0), (0xFFA87C3A | 0))
+        }
         drawHeader(g, font)
 
         var i = 0
@@ -810,6 +816,6 @@
     activate(id)
   })
 
-  console.info(logTag + 'ESC 메뉴(에메랄드 모던 글래스 v1) 준비 완료 — 텍스처 ' +
+  console.info(logTag + 'ESC 메뉴(양피지 v1) 준비 완료 — 텍스처 ' +
     Object.keys(TEX).length + '종 · 타일 6개 · 카드 3개')
 })()
