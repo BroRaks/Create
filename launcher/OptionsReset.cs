@@ -6,9 +6,9 @@ namespace PackPatcher;
 /// options.txt 일회성 갱신. 버전 플래그(LauncherSettings.OptionsResetVersion)로 딱 한 번만 돈다.
 ///
 /// v3 (이번 릴리즈): 모든 유저의 키(key_ 항목)를 팩 기본 options.txt 와 동일하게 맞춘다.
-/// 단, 인벤토리 키(key_key.inventory)와 앉기 키(키 이름에 sit/seat 토큰이 든 항목)만
+/// 단, 인벤토리 키(key_key.inventory)와 웅크리기 키(key_key.sneak)만
 /// 각자 바꿔 둔 기존 값을 보존한다. 키가 아닌 설정(그래픽·사운드 등)은 개인 설정 그대로 둔다.
-/// 팩에 없는 key_ 항목은 팩과 동일하게 맞추기 위해 제거한다(인벤토리·앉기 키는 예외로 보존).
+/// 팩에 없는 key_ 항목은 팩과 동일하게 맞추기 위해 제거한다(인벤토리·웅크리기 키는 예외로 보존).
 ///
 /// 팩 기본값은 빌드 때 pack/options.txt 를 내장 리소스로 넣어 읽으므로,
 /// 릴리즈 전에 pack/options.txt 를 바꾸면 그 내용이 그대로 적용된다.
@@ -82,7 +82,7 @@ public static class OptionsReset
             else
             {
                 log($"[설정] 키를 팩 기본값으로 맞췄습니다(변경·추가 {changed}개, 팩에 없는 키 제거 {removed}개, " +
-                    $"인벤토리·앉기 키 {kept}개는 쓰던 값 유지). 그래픽·사운드 등 나머지 개인 설정은 그대로 두고, " +
+                    $"인벤토리·웅크리기 키 {kept}개는 쓰던 값 유지). 그래픽·사운드 등 나머지 개인 설정은 그대로 두고, " +
                     $"바꾸기 전 파일은 {PatcherConfig.BackupFolderName}\\{versionFolder}\\{FileName} 에 백업했습니다.");
             }
             return true;
@@ -103,19 +103,11 @@ public static class OptionsReset
         return reader.ReadToEnd();
     }
 
-    /// <summary>인벤토리·앉기 키인가. 이 키들만 기존 값을 보존한다.</summary>
+    /// <summary>인벤토리·웅크리기 키인가. 이 키들만 기존 값을 보존한다.</summary>
     private static bool IsPreservedKey(string keyName)
     {
-        if (string.Equals(keyName, "key_key.inventory", StringComparison.Ordinal)) return true;
-        // 앉기 키는 팩 기본 파일에 없어 모드마다 이름이 다를 수 있다.
-        // 이름 토큰(. _ 로 나눈 조각)에 sit/seat 가 든 항목을 앉기 키로 본다. (예: key_key.gsit.sit, key_sit.sit)
-        foreach (var token in keyName.Split('.', '_'))
-        {
-            if (string.Equals(token, "sit", StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(token, "seat", StringComparison.OrdinalIgnoreCase))
-                return true;
-        }
-        return false;
+        return string.Equals(keyName, "key_key.inventory", StringComparison.Ordinal) ||
+               string.Equals(keyName, "key_key.sneak", StringComparison.Ordinal);
     }
 
     /// <summary>줄이 key_ 항목이면 키 이름을, 아니면 null 을 돌려준다.</summary>
@@ -128,7 +120,7 @@ public static class OptionsReset
 
     /// <summary>
     /// 기존 options.txt 의 key_ 항목을 팩 기본값과 동일하게 맞춘다.
-    /// 인벤토리·앉기 키와 키가 아닌 줄은 그대로 두고, 팩에 없는 key_ 항목은 제거한다.
+    /// 인벤토리·웅크리기 키와 키가 아닌 줄은 그대로 두고, 팩에 없는 key_ 항목은 제거한다.
     /// 줄 순서·줄바꿈 방식(CRLF/LF)·마지막 줄바꿈 유무는 유지하고, 없는 키는 파일 끝에 추가한다.
     /// 달라진 게 없으면 파일을 다시 쓰지 않는다. (변경·추가 수, 제거 수, 보존 수)를 돌려준다.
     /// </summary>
