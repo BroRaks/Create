@@ -2,6 +2,12 @@
 // 생활 수첩 + 인벤토리 확장 창 + 왼쪽 사이드 독 + 장신구(Curios) 칸 + 위치 공유 HUD
 // 필요: kubejs/startup_scripts/Life_Shared_v3.js + kubejs/server_scripts/Life_Server_v5.js
 //
+// v17.2 — 사이드 독 9탭 축소 + 우편함 탭
+//   · 탭 56x29 → 56x22 (간격 2 유지) — 9탭 전체 높이 214 로 인벤토리 프레임(218) 안에 들어간다.
+//     예전 8탭 246 은 프레임보다 길어 위아래로 튀어나왔다.
+//   · 우편함 탭 추가 (거래소 아래) — 클릭 시 /우편함 명령으로 기존 우편 화면을 연다.
+//     아이콘은 icons.png 빈 칸(0,48)에 봉투를 새로 그렸다.
+//
 // v17.1 — 제련 제거로 6종(3×2) 카드 복원
 //   · Life_Shared_v3 의 SKILLS 가 6종이 되면서 카드를 3×2 대칭 그리드로 되돌렸다
 //     (v17 의 4×2 · 폭 61 은 7종용이었다). 카드 72×44 · 아이콘 + 이름 / 퍼센트 / 단계 + 등급 / 게이지
@@ -281,7 +287,9 @@
     trinket: [0, 32, 16, 16], arrow: [16, 32, 16, 16], lock: [32, 32, 16, 16],
     check: [48, 32, 16, 16], book: [64, 32, 16, 16],
     // v16 사이드 탭 — 출석(달력+도장) · 랭킹(왕관) · 거래소(저울)
-    calendar: [80, 32, 16, 16], crown: [96, 32, 16, 16], scales: [112, 32, 16, 16]
+    calendar: [80, 32, 16, 16], crown: [96, 32, 16, 16], scales: [112, 32, 16, 16],
+    // v17.2 우편함 탭 — 봉투 (빈 줄 y=48 첫 칸)
+    mail: [0, 48, 16, 16]
   }
 
   var TX = { tried: false, map: {}, n: 0, fail: 0 }
@@ -1245,10 +1253,10 @@
   }
 
   // ══════════════════════════════════════════════
-  // 사이드 독 (8탭 · 1열)
-  //   위에서 아래로 한 줄 — 캐릭터 · 생활 · 상점 · 지도 · 파티 · 출석 · 랭킹 · 거래소
-  //   탭 한 칸 56 x 29 (간격 2) · 독 전체 56 x 246 — 기존 5탭과 같은 폭을 지킨다.
-  //   화면이 세로로 짧으면 간격·높이를 줄여(compact) 8탭이 화면 안에 들어오게 한다.
+  // 사이드 독 (9탭 · 1열)
+  //   위에서 아래로 한 줄 — 캐릭터 · 생활 · 상점 · 지도 · 파티 · 출석 · 랭킹 · 거래소 · 우편함
+  //   탭 한 칸 56 x 22 (간격 2) · 독 전체 56 x 214 — 인벤토리 프레임 높이(218) 안에 들어간다.
+  //   화면이 세로로 짧으면 간격·높이를 줄여(compact) 9탭이 화면 안에 들어오게 한다.
   // ══════════════════════════════════════════════
   var TABS = [
     { id: 'character', label: '캐릭터', glyph: 'helmet' },
@@ -1258,17 +1266,18 @@
     { id: 'party', label: '파티', glyph: 'party' },
     { id: 'attendance', label: '출석', glyph: 'calendar' },
     { id: 'ranking', label: '랭킹', glyph: 'crown' },
-    { id: 'trade', label: '거래소', glyph: 'scales' }
+    { id: 'trade', label: '거래소', glyph: 'scales' },
+    { id: 'mail', label: '우편함', glyph: 'mail' }
   ]
   var TAB_W = 56
-  var TAB_H = 29
-  // 탭 사이 간격 — 8탭이 한 줄로 붙어 보이지 않을 만큼만
+  var TAB_H = 22
+  // 탭 사이 간격 — 9탭이 한 줄로 붙어 보이지 않을 만큼만
   var TAB_GAP = 2
   var TAB_STEP = TAB_H + TAB_GAP
   var TAB_ROWS = TABS.length
   // 독 전체 폭 = 탭 폭 (1열)
   var TAB_STRIP_W = TAB_W
-  // 독 전체 높이 — 7*31 + 29 = 246 (프레임 218 보다 조금 길다)
+  // 독 전체 높이 — 8*24 + 22 = 214 (프레임 218 안에 들어간다)
   var TAB_STRIP_H = (TAB_ROWS - 1) * TAB_STEP + TAB_H
   // 아이콘 — 16 은 1:1 픽셀이라 선명하다. 탭이 아주 낮아지면 12 로 줄인다.
   var TAB_ICON = 16
@@ -1304,7 +1313,7 @@
       boxBorder(g, x - 1, y - 1, TAB_W + 2, th + 2, TH.brassHi)
     }
     // 아이콘 — 탭 왼쪽. 위아래 가운데.
-    var isz = th >= 24 ? TAB_ICON : TAB_ICON_SMALL
+    var isz = th >= 20 ? TAB_ICON : TAB_ICON_SMALL
     var iconX = x + 5
     var iconY = y + Math.max(1, Math.round((th - isz) / 2))
     txIcon(g, tab.glyph, iconX, iconY, isz)
@@ -1408,6 +1417,10 @@
     return runCommand('경매')
   }
 
+  function openMailTab() {
+    return runCommand('우편함')
+  }
+
   function pressKeyByName(parts) {
     try {
       var KeyMapping = Java.loadClass('net.minecraft.client.KeyMapping')
@@ -1506,6 +1519,7 @@
     if (id === 'attendance') { armReturnToChar(); return openAttendanceTab() }
     if (id === 'ranking') { armReturnToChar(); return openRankingTab() }
     if (id === 'trade') { armReturnToChar(); return openTradeTab() }
+    if (id === 'mail') { armReturnToChar(); return openMailTab() }
     return false
   }
 
@@ -1620,7 +1634,7 @@
   // 인벤토리 확장 창 — 바닐라 176x166 슬롯은 1px 도 가리지 않고 바깥 4면만
   //   좌우 +6 · 위 +38 · 아래 +14 → 창 188 x 218. 겉벽을 얇게 줄여
   //   바닐라 판이 창 대부분을 차지하게 했다 (폭 비율 83% → 94%).
-  //   높이는 218 — 왼쪽 탭 줄(246)을 이 프레임 가운데에 맞춰 붙인다 (invDock).
+  //   높이는 218 — 왼쪽 탭 줄(214)을 이 프레임 가운데에 맞춰 붙인다 (invDock).
   var INV_SIDE = 6
   var INV_TOP = 38
   var INV_BOT = 14
@@ -1710,9 +1724,9 @@
   }
 
   // 탭 세로 위치 — 그리기와 클릭이 같은 값을 쓴다.
-  //   독 전체 높이(246)를 프레임(218) 가운데에 맞춘다 — 위아래로 조금씩 더 내려온다.
+  //   독 전체 높이(214)를 프레임(218) 가운데에 맞춘다 — 위아래 2px 씩 남는다.
   //   화면이 짧으면 화면 안(위아래 2px 여백)으로 당기고, 그래도 안 들어가면
-  //   간격·높이를 줄여(compact) 8탭이 모두 화면 안에 들어오게 한다.
+  //   간격·높이를 줄여(compact) 9탭이 모두 화면 안에 들어오게 한다.
   function dockMetrics(sh) {
     var step = TAB_STEP
     var tabH = TAB_H
@@ -2434,7 +2448,7 @@
         if (mRight > scrRight - 2) mRight = scrRight - 2
         drawMoneyPlate(g, font, mRight, mY)
 
-        // 사이드 독 — 수첩 왼쪽에 0px 접합 (1열 · 폭 56 · 높이 246)
+        // 사이드 독 — 수첩 왼쪽에 0px 접합 (1열 · 폭 56 · 높이 214)
         //   수첩 높이(302) 안에서 위아래 가운데에 맞춘다
         drawTabStrip(g, font, sideDock(px - TAB_STRIP_W, py + Math.round((BOOK_H - TAB_STRIP_H) / 2), 'left'),
           'life', vmx, vmy, clickAreas)
