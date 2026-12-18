@@ -2147,14 +2147,6 @@
         g.renderItem(entryStack(obj), wellCX - 8, wellCY - 8)
       }
 
-      // 등급 색 아이콘 발광
-      if (obj.rarity === 'epic' || obj.rarity === 'rare' || obj.rarity === 'uncommon') {
-        var rc = rarityHex(obj.rarity)
-        var gaL = obj.rarity === 'epic' ? 0.20 : (obj.rarity === 'rare' ? 0.15 : 0.10)
-        var ga = Math.floor(gaL * 255)
-        g.fill(x + 5, wellCY - 1, x + w - 5, wellCY + 1, (((ga << 24) | (rc & 0x00FFFFFF)) | 0))
-      }
-
       // 인기/추천 배지 — 슬롯 안쪽 왼쪽 위 (카드·슬롯 테두리를 가로지르지 않는다)
       if (bTagW > 0) drawTag(g, font, wellX + 2, wellY + 2, bTxt, bStyle, 9, 4)
 
