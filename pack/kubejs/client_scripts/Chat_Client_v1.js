@@ -42,7 +42,8 @@
 //   · var 만 쓴다 (let/const/템플릿리터럴/옵셔널체이닝 금지) · 함수 선언은 밖에 두고 콜백에서는 부르기만
 //   · g.fill 은 끝점 좌표 → fillRect(g,x,y,w,h,col) 로 통일
 //   · drawString 은 시그니처를 명시한다 (6인자 int/float 오버로드 충돌)
-//   · blit 은 11인자, 얼굴은 PlayerFaceRenderer.draw 7인자만
+//   · blit 은 11인자만 — 얼굴도 PlayerFaceRenderer(블렌드를 직접 끄고 켬) 대신 11인자 blit 으로 그린다
+//   · 서버 답(chat:who_res) 처리와 틱 안전망에서는 자바 렌더·레이아웃 호출을 하지 않는다(표시만 세우고 렌더 단계에서 반영)
 (() => {
   var TAG = '[Chat] '
 
@@ -51,8 +52,6 @@
 
   var ChatScreenCls = null
   try { ChatScreenCls = Java.loadClass('net.minecraft.client.gui.screens.ChatScreen') } catch (e0) { ChatScreenCls = null }
-  var FaceCls = null
-  try { FaceCls = Java.loadClass('net.minecraft.client.gui.components.PlayerFaceRenderer') } catch (e1) { FaceCls = null }
   var StyleCls = null
   try { StyleCls = Java.loadClass('net.minecraft.network.chat.Style') } catch (e3) { StyleCls = null }
   var HoverActionCls = null
@@ -671,6 +670,8 @@
       ownedMax: 0,
       ready: false,
       failed: false,
+      expired: false,
+      litPending: false,
       mx: Math.floor(num(mx, 0)),
       my: Math.floor(num(my, 0)),
       lit: null,
@@ -831,40 +832,63 @@
     return (0xFFFFFFFF | 0)
   }
 
+  // 얼굴 스킨 텍스처 — 이름마다 한 번씩만 조회해 캐시한다 (매 프레임 getPlayerInfo/getSkin 호출 금지)
+  //   실제 스킨이 붙기 전에는 서버가 기본 스킨(스티브 등)을 준다 — 그 텍스처도 그대로 쓴다(바닐라와 같음)
+  //   못 받은 이름(null)은 3초 뒤 다시 시도한다 (막 접속해 스킨을 불러오는 중일 수 있다)
+  var FACE_TEX = {}
+  var FACE_TTL = 60000
+  var FACE_NULL_TTL = 3000
+
   function skinOf(name) {
+    var nm = String(name === undefined || name === null ? '' : name)
+    if (!nm) return null
+    var c = FACE_TEX[nm]
+    var now = Date.now()
+    if (c) {
+      var ttl = c.tex ? FACE_TTL : FACE_NULL_TTL
+      if (now - c.at < ttl) return c.tex || null
+    }
+    var tex = null
     try {
       var conn = mc.getConnection()
-      if (!conn) return null
-      var info = null
-      try { info = conn.getPlayerInfo(String(name)) } catch (e1) { info = null }
-      if (!info) return null
-      var skin = info.getSkin()
-      if (!skin) return null
-      var tex = skin.texture()
-      return tex || null
-    } catch (e) { return null }
+      if (conn) {
+        var info = null
+        try { info = conn.getPlayerInfo(nm) } catch (e1) { info = null }
+        if (info) {
+          var skin = null
+          try { skin = info.getSkin() } catch (e2) { skin = null }
+          if (skin) { try { tex = skin.texture() } catch (e3) { tex = null } }
+        }
+      }
+    } catch (e) { tex = null }
+    FACE_TEX[nm] = { tex: tex || null, at: now }
+    return tex || null
   }
 
-  // 얼굴 — PlayerFaceRenderer.draw 7인자만 (5인자 두 개는 Rhino 가 못 가린다)
-  // 얼굴 — PlayerFaceRenderer.draw 7인자만 (5인자 두 개는 Rhino 가 못 가린다)
-  //   블렌드 켜고 끄기는 PlayerFaceRenderer 가 안에서 직접 한다(1.21.1 바이트코드 확인)
-  //   → 여기서 RenderSystem 을 건드리면 뒤따라 그리는 GUI 의 블렌드 상태를 꼬이게 한다
+  // 얼굴 — PlayerFaceRenderer 를 거치지 않고 우리가 이미 쓰는 11인자 blit 으로 직접 그린다
+  //   · 바닐라 PlayerFaceRenderer.draw(…, hat=true) 는 안에서 RenderSystem.enableBlend/disableBlend 를 직접 부른다.
+  //     그 상태 변화가 뒤따라 그리는 다른 GUI/모드 렌더 상태를 꼬을 수 있어 쓰지 않는다.
+  //   · 텍스처 좌표는 바닐라와 같은 머리 부분 (u=8, v=8, 8x8, 시트 64x64).
+  function faceBlit(g, tex, px, py, ps) {
+    try {
+      g.blit(tex, px, py, ps, ps, 8, 8, 8, 8, 64, 64)
+      return true
+    } catch (e) {
+      logOnce('얼굴', e)
+      return false
+    }
+  }
+
   function drawFace(g, name, x, y, s) {
     var tex = skinOf(name)
     var ok = false
-    if (FaceCls && tex) {
-      try {
-        FaceCls.draw(g, tex, Math.round(x), Math.round(y), Math.round(s), true, false)
-        ok = true
-      } catch (e) {
-        logOnce('얼굴', e)
-      }
-    }
+    var px = Math.round(x), py = Math.round(y), ps = Math.round(s)
+    if (tex && ps > 0) ok = faceBlit(g, tex, px, py, ps)
     if (!ok) {
       fillRect(g, x, y, s, s, C_WOOD)
       fillRect(g, x + 1, y + 1, s - 2, 1, C_GOLD_DK)
     }
-    boxBorder(g, Math.round(x) - 1, Math.round(y) - 1, Math.round(s) + 2, Math.round(s) + 2, C_GOLD_DK)
+    boxBorder(g, px - 1, py - 1, ps + 2, ps + 2, C_GOLD_DK)
   }
 
   function subText(p) {
@@ -1162,8 +1186,9 @@
   }
 
   function drawPop(g, font, p, mx, my) {
-    // 우클릭한 줄 — 아직 같은 줄이면 옅게 강조
-    if (p.lit && p.mode !== 'info' && sameWho(p.lit.cx, p.lit.cy, p.name)) {
+    if (!p) return
+    // 우클릭한 줄 — 강조 칸은 클릭 직후 렌더 단계에서 한 번만 재 둔다 (여기서 채팅 조회를 다시 하지 않는다)
+    if (p.lit && p.mode !== 'info') {
       fillRect(g, p.lit.x, p.lit.y, p.lit.w, p.lit.h, (0x30FFFFFF | 0))
     }
     drawShell(g, font, p)
@@ -1181,23 +1206,25 @@
   // 서버 답 — chat:who_res
   // ══════════════════════════════════════════════
   // 답이 끝내 안 오면(서버가 안 받았거나 늦음) 카드에 '정보 없음' 만 남긴다
+  //   여기서는 표시만 세워 둔다 — 자바 호출(place 등)은 다음 렌더 단계(화면·폰트가 확실한 곳)에서 한다
   function whoFailed() {
     var nm = pending ? String(pending.name) : ''
     // 다른 사람 메뉴를 열어 둔 상태라면 건드리지 않는다
     if (pop && !pop.ready && (!nm || String(pop.name) === nm)) {
       dbg('who_res 없음 — 카드에 정보 없음 표시')
-      pop.failed = true
-      place(pop, mc.screen, mc.font)
+      pop.expired = true
     }
     pending = null
   }
 
+  // 서버 답은 값만 담아 둔다 (데이터 처리만 — 레이아웃·폰트·채팅 조회 같은 자바 호출 없음)
+  //   받자마자 자바 렌더 API 를 부르면 패킷이 처리되는 시점(티크/네트워크 문맥)에 따라
+  //   잡히지 않는 자바 오류로 게임이 통째로 튕길 수 있다. 그리기는 렌더 핸들러가 맡는다.
   NetworkEvents.dataReceived('chat:who_res', event => safe('who_res', () => {
     var d = event.data
     if (!d) return
     if (!pending) return
     if (Date.now() - Number(pending.at || 0) > WAIT_MS) { whoFailed(); return }
-    if (!isChat(mc.screen)) { pending = null; return }
     var name = nbtStr(d, 'name', pending.name)
     if (String(name) !== String(pending.name)) return
     if (nbtInt(d, 'ok', 0) !== 1) { dbg('who_res ' + name + ' ok 아님 — 정보 없음'); whoFailed(); return }
@@ -1220,12 +1247,11 @@
     p.ownedMax = nbtInt(d, 'ownedMax', 0)
     p.ready = true
     p.failed = false
+    p.expired = false
+    if (!p.lit) p.litPending = true     // 강조 칸은 다음 렌더에서 한 번만 잰다
     dbg('who_res ' + name + ' ok — 카드 채움')
     pending = null
     pop = p
-    // 강조 칸은 팝업이 열린 뒤 한 번만 잰다 (예외는 여기서 삼킨다)
-    if (!p.lit) menuTry('강조 칸', () => { p.lit = litRect(p.mx, p.my, p.name) }, null)
-    place(pop, mc.screen, mc.font)
   }))
 
   // ══════════════════════════════════════════════
@@ -1299,6 +1325,19 @@
     drawTabs(g, font, s, mx, my)
     if (!pop) return
     if (menuOff()) { closePop(); return }
+    // 서버 답·시간 초과로 세워 둔 표시를 렌더 단계에서 반영한다 (모두 menuTry 로 감싼다)
+    if (pop.litPending) {
+      pop.litPending = false
+      menuTry('강조 칸', () => { if (pop) pop.lit = litRect(pop.mx, pop.my, pop.name) }, null)
+      if (pop) menuOk()
+    }
+    if (!pop) return
+    if (pop.expired) {
+      pop.expired = false
+      if (!pop.ready) pop.failed = true
+      menuTry('답 없음 배치', () => { if (pop) place(pop, s, font) }, null)
+      if (!pop) return
+    }
     var pose = null
     var pushed = false
     // Z 올리기는 따로 시도한다 — 여기서 예외가 나도 팝업 그리기는 계속한다
@@ -1446,6 +1485,7 @@
   }))
 
   // 9) 안전망 — 채팅창을 벗어나거나 답이 너무 늦으면 쌓인 상태를 스스로 비운다
+  //   틱에서는 표시(expired)만 세운다 — 자바 레이아웃 호출은 렌더 핸들러가 한다
   try {
     ClientEvents.tick(event => safe('tick_net', () => {
       if (!pop && !pending) return
