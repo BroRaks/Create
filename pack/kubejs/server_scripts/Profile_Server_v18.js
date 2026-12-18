@@ -22,6 +22,7 @@
     SAVE_COOLDOWN_MS: 1500,      // 저장 연타 방지(OP 제외)
     NICK_REGEX: /^[가-힣a-zA-Z0-9_ ]{1,16}$/,
     BANNED_NICK_WORDS: ['admin', 'administrator', 'owner', 'moderator', '관리자', '운영자', '오너'], // OP는 무시
+    RESERVED_NICKNAMES: ['락스', '락이', '형락'], // 관리자(OP) 전용 예약 닉네임 (일반 유저 차단)
     CHAT_FORMAT_ENABLED: true,   // false 로 두면 채팅 포맷을 건드리지 않음(다른 채팅 모드와 충돌 시)
     MAX_OFFLINE_LISTED: 80,      // 관리 UI에 표시할 최근 접속 오프라인 유저 수
     MAX_LOG: 100,
@@ -593,35 +594,78 @@
     return readList(server.persistentData, 'profile_nick_owner')
   }
 
-  function nickOwnerOf(server, key) {
-    var list = readNickOwners(server)
-    for (var i = 0; i < list.length; i++) {
-      var j = list[i].lastIndexOf('|')
-      if (list[i].substring(0, j) === key) return list[i].substring(j + 1)
+  // 닉네임 비교 키 — 기존 저장 방식과 같은 정규화(공백 정리·소문자)
+  function nickKeyOf(raw) {
+    return normNick(raw).toLowerCase()
+  }
+
+  // 공백을 모두 지운 비교 키 — '락 스' 처럼 띄어 쓴 우회까지 잡는다
+  function nickCompactKeyOf(raw) {
+    return String(raw || '').replace(/\s+/g, '').toLowerCase()
+  }
+
+  function isReservedNick(raw) {
+    var key = nickKeyOf(raw)
+    var compact = nickCompactKeyOf(raw)
+    for (var i = 0; i < CONFIG.RESERVED_NICKNAMES.length; i++) {
+      var r = CONFIG.RESERVED_NICKNAMES[i]
+      if (key === nickKeyOf(r) || compact === nickCompactKeyOf(r)) return true
     }
-    return null
+    return false
   }
 
   function setNickOwner(server, uuid, username, nick) {
-    var lowUser = username.toLowerCase()
-    var lowNick = String(nick || username).toLowerCase()
+    var lowUser = nickKeyOf(username)
+    var lowNick = nickKeyOf(nick || username)
     var list = readNickOwners(server).filter(s => s.substring(s.lastIndexOf('|') + 1) !== uuid)
     list.push(lowUser + '|' + uuid)
     if (lowNick !== lowUser) list.push(lowNick + '|' + uuid)
     writeList(server.persistentData, 'profile_nick_owner', list)
   }
 
+  // 다른 유저가 이미 쓰고 있는 닉네임인지 (자기 자신 uuid 는 제외)
+  //   · 서버 저장소 profile_nick_owner 등록부
+  //   · 접속 중인 플레이어의 persistentData 'profile_nick'
+  //   · 오프라인 유저의 접속 기록 profile_known (접속 중인 유저는 persistentData 가 최신이라 건너뛴다)
+  function nickUsedByOther(server, uuid, nick) {
+    var key = nickKeyOf(nick)
+    if (!key) return false
+    var owners = readNickOwners(server)
+    for (var i = 0; i < owners.length; i++) {
+      var j = owners[i].lastIndexOf('|')
+      if (j < 0) continue
+      if (owners[i].substring(j + 1) === uuid) continue
+      if (nickKeyOf(owners[i].substring(0, j)) === key) return true
+    }
+    var onlineIds = {}
+    var onlineClash = false
+    server.players.forEach(p => {
+      onlineIds[uuidOf(p)] = true
+      if (uuidOf(p) === uuid) return
+      var pn = strNbt(p.persistentData, 'profile_nick', String(p.username))
+      if (nickKeyOf(pn) === key) onlineClash = true
+    })
+    if (onlineClash) return true
+    var known = readKnown(server)
+    for (var k = 0; k < known.length; k++) {
+      if (known[k].uuid === uuid) continue
+      if (onlineIds[known[k].uuid]) continue
+      if (nickKeyOf(known[k].nick || known[k].username) === key) return true
+    }
+    return false
+  }
+
   // 오류 문구를 돌려주고, 문제 없으면 null
-  function checkNick(server, uuid, username, nick, bypassBanned) {
+  //   opActor : 예약 닉네임(락스·락이·형락)을 쓸 수 있는 OP 본인/대상 여부
+  function checkNick(server, uuid, username, nick, bypassBanned, opActor) {
     if (!CONFIG.NICK_REGEX.test(nick)) return '닉네임은 한글/영문/숫자/_/공백만 쓸 수 있어요 (1~16자).'
     var low = nick.toLowerCase()
+    if (!opActor && isReservedNick(nick)) return '해당 닉네임은 관리자(OP)만 사용할 수 있습니다.'
     if (!bypassBanned) {
       for (var i = 0; i < CONFIG.BANNED_NICK_WORDS.length; i++) {
         if (low.indexOf(CONFIG.BANNED_NICK_WORDS[i].toLowerCase()) >= 0) return '사용할 수 없는 단어가 포함되어 있어요.'
       }
     }
-    var owner = nickOwnerOf(server, low)
-    if (owner && owner !== uuid) return '이미 다른 유저가 쓰는 닉네임이에요.'
     var clash = false
     server.players.forEach(p => {
       if (p.username.toLowerCase() === low && uuidOf(p) !== uuid) clash = true
@@ -632,6 +676,7 @@
       if (known && known.uuid !== uuid) clash = true
     }
     if (clash) return '다른 유저의 아이디와 같은 닉네임은 쓸 수 없어요.'
+    if (nickUsedByOther(server, uuid, nick)) return '이미 사용 중인 닉네임입니다.'
     return null
   }
 
@@ -824,7 +869,10 @@
     if (nickChanged) {
       var cd = nickCooldownLeft(player)
       if (cd > 0) return { ok: false, msg: `닉네임은 ${cd}초 뒤에 다시 바꿀 수 있어요.` }
-      var err = checkNick(server, uuidOf(player), String(player.username), nick, op)
+    }
+    // 닉네임을 바꿀 때는 전체 규칙 검사, 같은 닉네임을 유지해 저장할 때도 OP 전용 예약 닉네임은 막는다
+    if (nickChanged || (!op && isReservedNick(nick))) {
+      var err = checkNick(server, uuidOf(player), String(player.username), nick, op, op)
       if (err) return { ok: false, msg: err }
     }
 
@@ -1149,7 +1197,8 @@
       var curNick = strNbt(target.persistentData, 'profile_nick', String(target.username))
       if (nickname.length === 0) nickname = String(target.username)
       if (nickname !== curNick) {
-        var err = checkNick(server, uuidOf(target), String(target.username), nickname, true)
+        // 예약 닉네임은 OP 본인(대상이 OP)에게만 허용, 중복 검사는 그대로 적용
+        var err = checkNick(server, uuidOf(target), String(target.username), nickname, true, isOp(target))
         if (err) { admin.tell(Text.red(err)); sendManage(admin, false); return }
       }
       adminApplyOnline(target, { title: title, nickname: nickname, chatColor: chatColor, nickColor: nickColor, titleColor: titleColor })
@@ -1173,7 +1222,9 @@
     }
     if (nickname.length === 0) nickname = k.username
     if (nickname !== k.nick) {
-      var err2 = checkNick(server, k.uuid, k.username, nickname, true)
+      // 오프라인 대상은 OP 여부를 확인할 수 없어 예약 닉네임을 허용하지 않는다 (관리자 본인 계정이면 허용)
+      var offlineOp = (k.uuid === uuidOf(admin)) && isOp(admin)
+      var err2 = checkNick(server, k.uuid, k.username, nickname, true, offlineOp)
       if (err2) { admin.tell(Text.red(err2)); sendManage(admin, false); return }
     }
     setNickOwner(server, k.uuid, k.username, nickname)
