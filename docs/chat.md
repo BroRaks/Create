@@ -33,6 +33,20 @@ NeoForge 1.21.1 / KubeJS 2101.7.2 기준. 채팅창에 두 가지를 더합니�
 * **파티** 탭에서 글을 치면 `/파티` 없이 파티원에게만 갑니다(`ClientChatEvent` → `chat:party_msg`).
   명령어(`/…`)는 그대로 서버로 갑니다.
 
+## 채팅창 레이어 · 여백 (2026-12-19)
+
+* 채팅창(ChatScreen)이 열려 있을 때 슬레이트 카드 배경은 `RenderGuiEvent$Post`(모든 바닐라 HUD — 핫바·체력·갑옷·경험치·배고픔 — 가 끝난 뒤)에서
+  `g.flush()` → `pose.translate(0, 0, 500)` → `RenderSystem.disableDepthTest()` 로 그립니다(끝나면 `flush` · `popPose` · `enableDepthTest`).
+  `ChatScreen.render` 는 그 뒤에 실행되므로 채팅 글자·입력 글자는 카드 위에 그려지고, 카드가 핫바·체력바를 덮습니다.
+  채팅창이 닫혀 있을 때는 바닐라 채팅 레이어가 HOTBAR·체력바 레이어보다 위(레이어 12번째)라 그대로 둡니다.
+* 패널 왼쪽 여백 `PANEL_X = 8` — 라운드 모서리가 화면 밖으로 잘리지 않게 카드 왼쪽을 8px 띄우고 오른쪽도 8px 여유를 둡니다(폭이 좁은 화면도 `sw - 16` 안에 맞춤).
+* 바닐라 채팅 줄은 `x = 4 * chatScale` 에서 시작하므로, `ScreenEvent$Render$Pre` 에서 채팅 화면만 오른쪽으로
+  `PANEL_X + PANEL_PAD - 4*chatScale`(기본 12px) 만큼 밀고 `ScreenEvent$Render$Post` 에서 되돌립니다. 그래서 글자는 패널 왼쪽 안쪽 패딩(16px)에서 시작합니다.
+* 입력줄: `fitInputBox()` 가 채팅 `EditBox` 를 `setBordered(false)` 로 두고
+  `x = 입력 테두리 + INPUT_PAD(8) - 화면 민 양`, `y = 입력칸 높이-14 + 2`(세로 가운데), `width = 입력칸 폭 - 16` 으로 맞춥니다.
+  안내 문구(`메시지를 입력하세요... (Enter)`)도 같은 `ix + 8`, `iy + 2` 에서 시작합니다.
+  한글패치 배지(`영문`)는 `EditBox.getX()` 를 따라오므로 같은 안쪽 패딩에 정렬됩니다.
+
 ## 이름 우클릭 메뉴
 
 * 채팅에서 칭호·닉네임을 **우클릭**하면 마우스 옆에 작은 메뉴가 뜹니다.

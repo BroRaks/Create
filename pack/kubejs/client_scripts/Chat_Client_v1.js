@@ -9,8 +9,10 @@
 //
 // 디자인 (2026-12-18 · 3번 시안 '차콜 슬레이트 모던 RPG')
 //   · 채팅창 전체(메시지 · 탭 · 입력줄)를 어두운 차콜 슬레이트 반투명 라운드 카드(#1E2229 + #3A414E 테두리)로 감싼다.
-//     카드 배경은 RenderGuiEvent$Pre 에서 그려 HUD 채팅 글자 뒤에 깔고, 탭·팝업은 ScreenEvent$Render$Post 에서 그린다.
-//     입력줄은 Pre 에서 알약 바를 깔고(바닐라 반투명 입력 띠가 그 위에 덮임) Post 에서 테두리 링 + 보내기 화살을 얹는다.
+//     카드 배경은 RenderGuiEvent$Post(모든 바닐라 HUD — 핫바·체력·갑옷·경험치·배고픔 — 가 끝난 뒤)에서 Z=500 · 깊이 검사 끔으로 그려
+//     HUD 가 카드 위로 올라오지 않게 한다(2026-12-19 '채팅창이 핫바에 가려져' 수정). ChatScreen.render 는 그 뒤라 채팅 글자·입력 글자는 카드 위다.
+//     탭·테두리 링·팝업은 ScreenEvent$Render$Post 에서 그린다.
+//     왼쪽 여백(PANEL_X=8)을 두어 라운드 모서리가 화면 밖으로 잘리지 않게 하고, 채팅 화면을 오른쪽으로 민 양만큼 EditBox 도 안쪽 패딩에 맞춘다.
 //   · 탭은 둥근 알약(pill) — 활성 탭은 청록 테두리(#4AB3D4) · 비활성은 차분한 슬레이트 알약.
 //   · 우클릭 팝업·프로필 카드: 둥근 슬레이트 카드 + 얼굴 액자 + 닉네임 + [칭호] + 생활 Lv.XX + 구분선
 //     + 각 행 앞 모던 아이콘(정보 · 초대 · 귓속말 · 우편 · 거래) + 호버 시 슬레이트 하이라이트 바.
@@ -62,6 +64,8 @@
 
   var ChatScreenCls = null
   try { ChatScreenCls = Java.loadClass('net.minecraft.client.gui.screens.ChatScreen') } catch (e0) { ChatScreenCls = null }
+  var RenderSysCls = null
+  try { RenderSysCls = Java.loadClass('com.mojang.blaze3d.systems.RenderSystem') } catch (eRS) { RenderSysCls = null }
   var StyleCls = null
   try { StyleCls = Java.loadClass('net.minecraft.network.chat.Style') } catch (e3) { StyleCls = null }
   var HoverActionCls = null
@@ -617,6 +621,16 @@
   var TAB_TOP = 39
   var TAB_H = 12
 
+  // 패널 여백 · 최상단 Z
+  //   PANEL_X  화면 왼쪽 여백 — 카드 라운드 모서리가 화면 밖으로 잘리지 않게(X >= 8)
+  //   PANEL_PAD 패널 안쪽 여백 — 탭 알약 · 채팅 글자 시작
+  //   INPUT_PAD 입력 테두리 안쪽 여백 — 입력 글자(EditBox) · 안내 문구 시작
+  //   CHAT_Z   RenderGuiEvent$Post 에서 HUD 를 덮는 카드의 Z
+  var PANEL_X = 8
+  var PANEL_PAD = 8
+  var INPUT_PAD = 8
+  var CHAT_Z = 500
+
   // 채팅 카드 영역 — 채팅 HUD 가 쓰는 폭(getWidth) · 높이(getHeight) · 배율(getChatScale) 에 맞춘다
   //   기본값: 폭 320 · 높이 180(20줄) · 배율 1.  테스트 목처럼 메서드가 없으면 기본값을 쓴다.
   function chatMetrics() {
@@ -666,22 +680,33 @@
     if (sw <= 0 || sh <= 0) { sw = 320; sh = 240 }
     var m = chatMetrics()
     var cw = Math.round(m.w * m.sc) + 20
-    if (cw > sw - 8) cw = sw - 8
-    if (cw < 120) cw = Math.min(sw - 8, 120)
+    var maxW = sw - PANEL_X * 2
+    if (maxW < 80) maxW = Math.max(40, sw - 4)
+    if (cw > maxW) cw = maxW
+    if (cw < 120) cw = Math.min(maxW, 120)
+    var cx = PANEL_X
+    if (cx + cw > sw - 2) cx = Math.max(2, sw - 2 - cw)
     var lines = visibleLineCount()
     var msgH = Math.round(lines * 9 * m.sc)
     var top = Math.round(sh - 40 - msgH - 6)
     if (top < 2) top = 2
     var bottom = Math.round(sh)
     if (bottom < top + 40) bottom = top + 40
-    return { x: 2, y: top, w: cw, h: bottom - top }
+    return { x: cx, y: top, w: cw, h: bottom - top }
+  }
+
+  // 입력줄 알약 자리 — 카드 안쪽 좌우 6 여백, 화면 아래 height-14 ~ height-2 (높이 12)
+  function inputGeom(s) {
+    var card = cardRect(s)
+    var sh = num(s && s.height, 240)
+    return { x: card.x + 6, y: Math.round(sh - 14), w: card.w - 12, h: 12, card: card, sh: sh }
   }
 
   function tabRects(s) {
     var out = []
     var card = cardRect(s)
     var y = s.height - TAB_TOP
-    var x = card.x + 8
+    var x = card.x + PANEL_PAD
     for (var i = 0; i < TAB_LABELS.length; i++) {
       var w = Math.max(26, tw(mc.font, TAB_LABELS[i], false) + 12)
       out.push({ x: x, y: y, w: w, h: TAB_H, i: i })
@@ -737,10 +762,10 @@
   // 채팅 카드 위 얹는 장식 (Post) — 메시지↔탭 구분선 · 입력줄 테두리 링 · 보내기 화살
   //   입력줄 가운데는 투명으로 둔다 (바닐라 입력 글자를 가리지 않는다)
   function drawChatFrame(g, font, s) {
-    var card = cardRect(s)
-    var sh = num(s && s.height, 240)
-    fillRect(g, card.x + 8, Math.round(sh - 40), card.w - 16, 1, C_LINE)
-    var ix = card.x + 6, iy = Math.round(sh - 14), iw = card.w - 12, ih = 12
+    var io = inputGeom(s)
+    var card = io.card
+    fillRect(g, card.x + PANEL_PAD, Math.round(io.sh - 40), card.w - PANEL_PAD * 2, 1, C_LINE)
+    var ix = io.x, iy = io.y, iw = io.w, ih = io.h
     if (iw > 24) {
       if (!txThreeSlate(g, 'inputRing', ix, iy, iw, ih)) {
         boxBorder(g, ix, iy, iw, ih, C_BORDER_HI)
@@ -749,15 +774,57 @@
         fillRect(g, ix + iw - 13, iy + 5, 6, 2, C_DIM2)
       }
       // 입력칸이 비어 있으면 안내 문구 (글자가 있으면 바닐라가 그린 글자를 그대로 둔다)
+      //   시작 자리 = EditBox 글자와 같은 테두리 안쪽 패딩(ix + INPUT_PAD), 세로 iy + 2
       if (inputTextOf(s) === '') {
-        var ph = fitText(font, '메시지를 입력하세요... (Enter)', iw - 28, false)
-        drawTxt(g, font, ph, ix + 4, iy + 2, (0xFF8C97A9 | 0), false, false)
+        var phMax = iw - INPUT_PAD - 18
+        if (phMax < 0) phMax = 0
+        var ph = fitText(font, '메시지를 입력하세요... (Enter)', phMax, false)
+        drawTxt(g, font, ph, ix + INPUT_PAD, iy + 2, (0xFF8C97A9 | 0), false, false)
       }
     }
   }
 
-  // 채팅 카드 배경 (RenderGuiEvent$Pre) — HUD · 채팅 글자보다 먼저 그려서 글자 뒤에 깔린다
-  //   카드 안에 메시지 · 탭 · 입력줄이 모두 들어가고, 입력줄 알약 바를 바닥에 한 번 더 깔아 준다.
+  // 채팅 입력 위젯(EditBox) — ChatScreen.getFocused() 또는 필드 input
+  function inputWidgetOf(s) {
+    var w = null
+    try { if (s && typeof s.getFocused === 'function') w = s.getFocused() } catch (e1) { w = null }
+    if (!w) { try { w = s && s.input ? s.input : null } catch (e2) { w = null } }
+    if (w && typeof w.setX === 'function') return w
+    return null
+  }
+
+  // 채팅 화면을 오른쪽으로 미는 거리(px) — 바닐라 ChatComponent 줄은 x = 4*chatScale 에서 시작한다
+  //   패널 왼쪽 여백(PANEL_X) 안쪽(PANEL_PAD)에서 글자가 시작하도록 그만큼 화면을 민다
+  function chatTextShift() {
+    var m = chatMetrics()
+    var dx = (PANEL_X + PANEL_PAD) - Math.round(4 * m.sc)
+    if (dx < 0) dx = 0
+    if (dx > 24) dx = 24
+    return dx
+  }
+
+  // EditBox 자리를 커스텀 입력 테두리 안쪽 패딩에 맞춘다
+  //   · setBordered(false) → 글자·커서는 getX(), getY() 에서 시작하고 폭은 getWidth() 그대로 쓴다
+  //   · 화면 자체를 shift 만큼 민 상태(ScreenEvent$Render$Pre)라 위젯 좌표는 shift 를 빼 둔다
+  //   · 세로는 테두리 안(height 12)에 9px 글자가 가운데 오도록 +2 (바닐라 테두리 입력칸과 같은 계산)
+  function fitInputBox(s, shift) {
+    var w = inputWidgetOf(s)
+    if (!w) return
+    var io = inputGeom(s)
+    if (!(io.w > 24)) return
+    var pad = num(shift, 0)
+    var bx = Math.round(io.x + INPUT_PAD - pad)
+    var by = Math.round(io.y + 2)
+    var bw = Math.round(io.w - INPUT_PAD * 2)
+    if (bw < 16) bw = 16
+    try { if (typeof w.setBordered === 'function') w.setBordered(false) } catch (e1) {}
+    try { if (typeof w.setX === 'function' && Math.floor(num(w.getX(), -99999)) !== bx) w.setX(bx) } catch (e2) {}
+    try { if (typeof w.setY === 'function' && Math.floor(num(w.getY(), -99999)) !== by) w.setY(by) } catch (e3) {}
+    try { if (typeof w.setWidth === 'function' && Math.floor(num(w.getWidth(), -99999)) !== bw) w.setWidth(bw) } catch (e4) {}
+  }
+
+  // 채팅 카드 배경 (RenderGuiEvent$Post) — 모든 바닐라 HUD 가 끝난 뒤 HUD 위에 그린다
+  //   채팅창(ChatScreen)이 열려 있을 때만. ChatScreen.render 가 이어서 채팅 글자·입력 글자를 카드 위에 그린다.
   function drawChatBackdrop(g, s) {
     if (!isChat(s)) return
     try { if (mc.options && mc.options.hideGui) return } catch (eH) {}
@@ -769,11 +836,10 @@
       boxBorder(g, card.x + 1, card.y + 1, card.w - 2, card.h - 2, (0x5559657A | 0))
     }
     // 입력줄 알약 바 — 바닐라가 그 위에 반투명 입력 띠를 덮으므로 여기서는 채움만 깐다
-    var sh = num(s && s.height, 240)
-    var ix = card.x + 6, iy = Math.round(sh - 14), iw = card.w - 12, ih = 12
-    if (iw > 24) {
-      if (!txThreeSlate(g, 'input', ix, iy, iw, ih)) {
-        fillRect(g, ix, iy, iw, ih, C_BG_HI)
+    var io = inputGeom(s)
+    if (io.w > 24) {
+      if (!txThreeSlate(g, 'input', io.x, io.y, io.w, io.h)) {
+        fillRect(g, io.x, io.y, io.w, io.h, C_BG_HI)
       }
     }
   }
@@ -1576,13 +1642,41 @@
   // 1) 채팅 수신 — 탭 분류
   tryNative('HIGHEST', 'net.neoforged.neoforge.client.event.ClientChatReceivedEvent', event => safe('chat_in', () => onChatReceived(event)))
 
-  // 1-2) 채팅 카드 배경 — RenderGuiEvent$Pre (HUD 레이어보다 먼저 · 채팅 글자 뒤에 깔린다)
-  //   채팅창(ChatScreen)이 열려 있을 때만 그린다. 실패해도 게임에는 영향이 없게 safe 로 감싼다.
-  tryNative('LOWEST', 'net.neoforged.neoforge.client.event.RenderGuiEvent$Pre', event => safe('hud_pre', () => {
+  // 1-2) 채팅 카드 배경 — RenderGuiEvent$Post
+  //   모든 바닐라 HUD(핫바·체력·갑옷·경험치·배고픔)가 그려진 뒤에, Z=500 · 깊이 검사 끔으로 그려
+  //   카드가 HUD 위를 덮게 한다(2026-12-19 '채팅창이 인벤토리 핫바에 가려져' 수정).
+  //   채팅창(ChatScreen)이 열려 있을 때만 그린다. ChatScreen.render 는 이 뒤(화면 단계)에 실행되므로
+  //   채팅 글자·입력 글자는 카드 위에 그대로 그려진다. 실패해도 게임에는 영향이 없게 safe 로 감싼다.
+  tryNative('LOWEST', 'net.neoforged.neoforge.client.event.RenderGuiEvent$Post', event => safe('hud_post', () => {
     var g = evGui(event)
     if (!g) return
-    if (!mc.screen) return
-    drawChatBackdrop(g, mc.screen)
+    if (!mc.screen || !isChat(mc.screen)) return
+    try { if (mc.options && mc.options.hideGui) return } catch (eH) {}
+    var s = mc.screen
+    try { if (typeof g.flush === 'function') g.flush() } catch (eF0) {}
+    var pose = null
+    var pushed = false
+    try {
+      pose = g.pose()
+      pose.pushPose()
+      pushed = true
+      pose.translate(0, 0, CHAT_Z)
+    } catch (eP) {
+      if (pushed) { try { pose.popPose() } catch (eP2) {} }
+      pushed = false
+      pose = null
+      logOnce('채팅 카드 pose', eP)
+    }
+    try { if (RenderSysCls) RenderSysCls.disableDepthTest() } catch (eD) {}
+    try {
+      drawChatBackdrop(g, s)
+      try { if (typeof g.flush === 'function') g.flush() } catch (eF1) {}
+    } catch (eB) {
+      logOnce('채팅 카드', eB)
+    } finally {
+      if (pushed) { try { pose.popPose() } catch (eP3) {} }
+      try { if (RenderSysCls) RenderSysCls.enableDepthTest() } catch (eE) {}
+    }
   }))
 
   // 2) 마지막 귓속말 상대 — 서버가 귓속말을 주고받을 때마다 알려 준다 (탭 안내 표시용)
@@ -1610,11 +1704,42 @@
     }
   }))
 
+  // 3-0) 채팅 화면 열림(ScreenEvent$Render$Pre — ChatScreen.render 직전)
+  //   · 패널 왼쪽 여백 밖에서 바닐라 채팅 줄(x = 4*chatScale)이 시작하지 않도록 채팅 화면을 오른쪽으로 민다
+  //     (ScreenEvent$Render$Post 에서 popPose 로 되돌린다)
+  //   · EditBox 를 커스텀 입력 테두리 안쪽 패딩에 맞춘다 — 같은 프레임의 ChatScreen.render 부터 새 자리로 그린다
+  var chatScreenShift = 0
+  tryNative('HIGHEST', 'net.neoforged.neoforge.client.event.ScreenEvent$Render$Pre', event => safe('render_pre', () => {
+    chatScreenShift = 0
+    var s = evScreen(event)
+    if (!isChat(s)) return
+    var g = evGui(event)
+    var dx = chatTextShift()
+    if (g && dx > 0) {
+      var pose = null
+      try {
+        pose = g.pose()
+        pose.pushPose()
+        try { pose.translate(dx, 0, 0) } catch (eT) { try { pose.popPose() } catch (eT2) {}; pose = null; throw eT }
+        chatScreenShift = dx
+      } catch (eShift) {
+        chatScreenShift = 0
+        logOnce('채팅 화면 이동', eShift)
+      }
+    }
+    fitInputBox(s, chatScreenShift)
+  }))
+
   // 3) 그리기 — 탭 + 입력줄 장식 + 팝업
   tryNative('LOWEST', 'net.neoforged.neoforge.client.event.ScreenEvent$Render$Post', event => safe('render', () => {
     var s = evScreen(event)
     if (!isChat(s)) return
     var g = evGui(event)
+    // 3-0) 에서 민 화면 자리를 먼저 되돌린다 (탭·테두리·팝업은 화면 좌표 그대로)
+    if (chatScreenShift > 0) {
+      chatScreenShift = 0
+      if (g) { try { g.pose().popPose() } catch (ePop) { logOnce('채팅 화면 복구', ePop) } }
+    }
     if (!g) return
     var font = mc.font
     var mx = evMouseX(event)
