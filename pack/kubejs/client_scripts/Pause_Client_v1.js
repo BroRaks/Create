@@ -71,11 +71,11 @@
   ]
 
   var COL = {
-    white: (0xFF4A341C | 0),
-    mintWhite: (0xFF4F2F08 | 0),
-    silver: (0xFF5E411C | 0),
-    muted: (0xFF795A31 | 0),
-    key: (0xFF4A341C | 0)
+    white: (0xFF453D33 | 0),
+    mintWhite: (0xFF453D33 | 0),
+    silver: (0xFF5A5044 | 0),
+    muted: (0xFF7A6F5F | 0),
+    key: (0xFF453D33 | 0)
   }
 
   // ══════════════════════════════════════════════════════════════
@@ -449,39 +449,39 @@
     [96, 66, 38, 10], [176, 96, 30, 10], [40, 140, 36, 10], [104, 316, 42, 11]
   ]
   function drawPanel(g) {
-    vgrad(g, 0, 0, S.W, S.H, (0xFFB09B6C | 0), (0xFFA68749 | 0))
+    vgrad(g, 0, 0, S.W, S.H, (0xFFD8CDB8 | 0), (0xFFC4B59A | 0))
     var i = 0
     for (i = 0; i < STAINS.length; i++) {
       var st = STAINS[i]
-      roundRect(g, st[0], st[1], st[2], st[3], 6, (i % 2 ? (0x14895815 | 0) : (0x18BDB18E | 0)), null)
+      roundRect(g, st[0], st[1], st[2], st[3], 6, (i % 2 ? (0x14895815 | 0) : (0x18D8CDB8 | 0)), null)
     }
     // 안쪽 테두리 + 오른쪽 진한 경계 (시안의 어두운 세로선)
-    fillRect(g, 6, 6, S.W - 12, 1, (0x667C4F0A | 0))
-    fillRect(g, 6, S.H - 7, S.W - 12, 1, (0x667C4F0A | 0))
-    fillRect(g, 6, 6, 1, S.H - 12, (0x667C4F0A | 0))
-    fillRect(g, S.W - 3, 0, 3, S.H, (0xFF613E14 | 0))
-    fillRect(g, S.W - 5, 0, 2, S.H, (0xFF7C4F0A | 0))
-    fillRect(g, S.W - 7, 0, 1, S.H, (0x99BDB18E | 0))
+    fillRect(g, 6, 6, S.W - 12, 1, (0x66A99B84 | 0))
+    fillRect(g, 6, S.H - 7, S.W - 12, 1, (0x66A99B84 | 0))
+    fillRect(g, 6, 6, 1, S.H - 12, (0x66A99B84 | 0))
+    fillRect(g, S.W - 3, 0, 3, S.H, (0xFF8A7F6C | 0))
+    fillRect(g, S.W - 5, 0, 2, S.H, (0xFFA99B84 | 0))
+    fillRect(g, S.W - 7, 0, 1, S.H, (0x99D8CDB8 | 0))
   }
 
   function drawHeader(g, font) {
     var H = S.head
     drawStrScaled(g, font, 'PAUSE', H.x, H.titleY, H.titleScale, COL.white, false)
     drawStr(g, font, '일시 정지 · ' + serverName(), H.x + 1, H.subY, COL.muted, false)
-    fillRect(g, H.x, H.ruleY, 34, 1, (0xE87C4F0A | 0))
-    fillRect(g, H.x + 39, H.ruleY, 2, 2, (0x787C4F0A | 0))
-    fillRect(g, H.x + 44, H.ruleY, 2, 2, (0x467C4F0A | 0))
+    fillRect(g, H.x, H.ruleY, 34, 1, (0xE8A99B84 | 0))
+    fillRect(g, H.x + 39, H.ruleY, 2, 2, (0x78A99B84 | 0))
+    fillRect(g, H.x + 44, H.ruleY, 2, 2, (0x46A99B84 | 0))
   }
 
   function drawTile(g, font, t, isHover) {
     var r = tileRect(t)
     roundRect(g, r.x, r.y, r.w, r.h, 6,
-      isHover ? (0xFFBDAB7B | 0) : (0xFFBDB18E | 0),
-      isHover ? (0xFF794D12 | 0) : (0xFF7C4F0A | 0))
-    if (isHover) fillRect(g, r.x + 6, r.y + 1, r.w - 12, 1, (0xFFBDB18E | 0))
+      isHover ? (0xFFE6DCC8 | 0) : (0xFFD8CDB8 | 0),
+      isHover ? (0xFF8A7F6C | 0) : (0xFFA99B84 | 0))
+    if (isHover) fillRect(g, r.x + 6, r.y + 1, r.w - 12, 1, (0xFFD8CDB8 | 0))
     var ic = 'ic_' + t.id
     if (!txBlit(g, ic, r.x + S.tileIconX, r.y + (r.h - S.tileIcon) / 2, S.tileIcon, S.tileIcon)) {
-      fillRect(g, r.x + S.tileIconX + 4, r.y + r.h / 2 - 6, 14, 14, (0x667C4F0A | 0))
+      fillRect(g, r.x + S.tileIconX + 4, r.y + r.h / 2 - 6, 14, 14, (0x66A99B84 | 0))
     }
     drawStrScaled(g, font, t.label, r.x + S.tileTextX,
       r.y + (r.h - 8 * S.tileTextScale) / 2, S.tileTextScale,
@@ -493,11 +493,11 @@
     var quit = card.id === 'quit'
     var body = quit
       ? (isHover ? (0xFFA83A2C | 0) : (0xFF8E2B22 | 0))
-      : (isHover ? (0xFF5E3D18 | 0) : (0xFF4A341C | 0))
+      : (isHover ? (0xFF6B5F4E | 0) : (0xFF453D33 | 0))
     roundRect(g, r.x, r.y, r.w, r.h, 6, body,
-      isHover ? (0xFF915F10 | 0) : (0xFF2E1F10 | 0))
+      isHover ? (0xFFA99B84 | 0) : (0xFF453D33 | 0))
     drawCenter(g, font, card.label, r.x + r.w / 2, r.y + (r.h - 8) / 2, 1,
-      (0xFFBDAA84 | 0), false)
+      (0xFFE6DCC8 | 0), false)
   }
 
   function drawConfirm(g, font) {
@@ -505,7 +505,7 @@
     var c = confirmRects()
     var cp = S.confirm.pad
     if (!txBlit(g, 'confirm', c.cx - cp, c.cy - cp, S.confirm.w + cp * 2, S.confirm.h + cp * 2)) {
-      roundRect(g, c.cx, c.cy, S.confirm.w, S.confirm.h, 10, (0xF0B3A06F | 0), (0x507C4F0A | 0))
+      roundRect(g, c.cx, c.cy, S.confirm.w, S.confirm.h, 10, (0xF0B3A06F | 0), (0x50A99B84 | 0))
     }
     drawStr(g, font, '게임을 나갈까요?', c.cx + 18, c.cy + 15, COL.white, false)
     var body = '연결을 끊고 타이틀 화면으로 돌아갑니다.'
@@ -516,18 +516,18 @@
     var cancelHover = hoverId === 'confirm_cancel'
     if (!txBlit(g, okHover ? 'pill_on_hover' : 'pill', c.ok.x - 3, c.ok.y - 3, c.ok.w + 6, c.ok.h + 6)) {
       roundRect(g, c.ok.x, c.ok.y, c.ok.w, c.ok.h, 5, (0xCCB3A06F | 0),
-        okHover ? (0xC87C4F0A | 0) : (0x667C4F0A | 0))
+        okHover ? (0xC8A99B84 | 0) : (0x66A99B84 | 0))
     }
     drawCenter(g, font, '나가기', c.ok.x + c.ok.w / 2, c.ok.y + 6, 1,
-      okHover ? (0xFF4F2F08 | 0) : COL.silver, false)
+      okHover ? (0xFF453D33 | 0) : COL.silver, false)
 
     if (!txBlit(g, cancelHover ? 'pill_hover' : 'pill', c.cancel.x - 3, c.cancel.y - 3,
       c.cancel.w + 6, c.cancel.h + 6)) {
       roundRect(g, c.cancel.x, c.cancel.y, c.cancel.w, c.cancel.h, 5, (0xCCB3A06F | 0),
-        cancelHover ? (0xC87C4F0A | 0) : (0x667C4F0A | 0))
+        cancelHover ? (0xC8A99B84 | 0) : (0x66A99B84 | 0))
     }
     drawCenter(g, font, '취소', c.cancel.x + c.cancel.w / 2, c.cancel.y + 6, 1,
-      cancelHover ? (0xFF4F2F08 | 0) : COL.silver, false)
+      cancelHover ? (0xFF453D33 | 0) : COL.silver, false)
   }
 
   // 같은 예외가 매 프레임 로그를 덮지 않게 한 번만 남긴다

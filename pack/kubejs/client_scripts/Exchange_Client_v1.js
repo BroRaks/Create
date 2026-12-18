@@ -206,28 +206,28 @@
   // ══════════════════════════════════════════════════════════════
   // 색 · 도구
   // ══════════════════════════════════════════════════════════════
-  // 밝은 양피지(#F6E7C3~#FFF4D2) 위 잉크 글자 — 상점 양피지 팔레트와 통일.
+  // 밝은 양피지(#F6E7C3~#F2EBDB) 위 잉크 글자 — 상점 양피지 팔레트와 통일.
   // goldHi 는 양피지/금 버튼 위에서 읽히는 진한 호박색, greenHi/redHi 는
   // 초록/빨강 버튼 위 크림 글자다. 양피지 위 글자는 그림자 없이 그린다.
   var C = {
     dim: (0x8C241708 | 0),
-    txt: (0xFF3A2A16 | 0),
-    txtDim: (0xFF51371A | 0),
-    txtFaint: (0xFF6D5230 | 0),
+    txt: (0xFF453D33 | 0),
+    txtDim: (0xFF5A5044 | 0),
+    txtFaint: (0xFF7A6F5F | 0),
     gold: (0xFF794700 | 0),
     goldHi: (0xFF6B4200 | 0),
     goldLo: (0xFF795416 | 0),
     brass: (0xFF7C4D0A | 0),
-    cream: (0xFFBDB18E | 0),
-    ink: (0xFF3A2A16 | 0),
+    cream: (0xFFD8CDB8 | 0),
+    ink: (0xFF453D33 | 0),
     red: (0xFF9E2B1E | 0),
     redHi: (0xFFBDA396 | 0),
-    green: (0xFF1F6B45 | 0),
-    greenHi: (0xFFBDB18E | 0),
+    green: (0xFF4A6B3E | 0),
+    greenHi: (0xFFD8CDB8 | 0),
     blue: (0xFF1F4C7A | 0),
     purple: (0xFF5E2E82 | 0),
     slotBg: (0xFFAC9158 | 0),
-    slotEdge: (0xFF825A13 | 0),
+    slotEdge: (0xFF8A7F6C | 0),
     paper: (0xFF4A3618 | 0)
   }
 
@@ -1584,13 +1584,13 @@
         if (!okWin) {
           vgrad(g, L.x, L.y, L.w, L.h, (0xFFA88341 | 0), (0xFF956B23 | 0)) // 외곽은 오래된 양피지, 안쪽 패널만 밝게
           box(g, L.x, L.y, L.w, L.h, C.goldLo)
-          box(g, L.x + 2, L.y + 2, L.w - 4, L.h - 4, (0x70825A13 | 0))
+          box(g, L.x + 2, L.y + 2, L.w - 4, L.h - 4, (0x708A7F6C | 0))
           box(g, L.x + 3, L.y + 3, L.w - 6, L.h - 6, C.ink)
         }
 
         // 제목
         var tp = blitTex(g, 'title', L.title.x, L.title.y, L.title.w, L.title.h)
-        if (!tp) bevel(g, L.title.x, L.title.y, L.title.w, L.title.h, (0xFFB6A478 | 0), (0xFFB49D63 | 0), C.goldLo)
+        if (!tp) bevel(g, L.title.x, L.title.y, L.title.w, L.title.h, (0xFFD8CDB8 | 0), (0xFFCFC2AA | 0), C.goldLo)
         var ci = blitTex(g, 'coin', L.title.x + 5, L.title.y + 3, 16, 16)
         if (!ci) {
           fillRect(g, L.title.x + 8, L.title.y + 6, 10, 10, (0xFFA87C1A | 0))
@@ -1602,7 +1602,7 @@
         var closeHov = hit(mx, my, L.close.x, L.close.y, L.close.w, L.close.h)
         var closeOk = blitTex(g, 'close', L.close.x, L.close.y, L.close.w, L.close.h)
         if (!closeOk) {
-          bevel(g, L.close.x, L.close.y, L.close.w, L.close.h, closeHov ? C.brass : (0xFFB6A478 | 0), (0xFFAC9158 | 0), C.goldLo)
+          bevel(g, L.close.x, L.close.y, L.close.w, L.close.h, closeHov ? C.brass : (0xFFD8CDB8 | 0), (0xFFAC9158 | 0), C.goldLo)
           drawCenter(g, font, 'X', L.close.x + L.close.w / 2, L.close.y + 4, C.red, false)
         }
         clicks.push({ x: L.close.x, y: L.close.y, w: L.close.w, h: L.close.h, action: 'close' })
@@ -1862,7 +1862,7 @@
     drawStr(g, font, '구분', colAction, hdrY, C.txtFaint, false)
     drawStr(g, font, '아이템', colItem, hdrY, C.txtFaint, false)
     drawRight(g, font, '금액', cx + cw, hdrY, C.txtFaint, false)
-    fillRect(g, cx, hdrY + 9, cw, 1, (0x55825A13 | 0))
+    fillRect(g, cx, hdrY + 9, cw, 1, (0x558A7F6C | 0))
     var per = Math.max(5, Math.floor((h - 58) / 16))
     var pages = Math.max(1, Math.ceil(rows.length / per))
     st.logPage = clampInt(st.logPage, 0, pages - 1)
@@ -1872,7 +1872,7 @@
       if (idx >= rows.length) break
       var r = rows[idx]
       var ry = hdrY + 13 + li * 16
-      if (li % 2 === 1) fillRect(g, cx, ry - 2, cw, 15, (0x10825A13 | 0))
+      if (li % 2 === 1) fillRect(g, cx, ry - 2, cw, 15, (0x108A7F6C | 0))
       drawStr(g, font, fitText(font, r.time, 58), cx, ry, C.txtFaint, false)
       drawStr(g, font, fitText(font, r.player || '-', 60), colPlayer, ry, C.txt, false)
       var aCol = logActionColor(r.action)
@@ -1988,7 +1988,7 @@
         var rs = blitTex(g, 'rowSel', r.x + 3, ry, r.w - 6, CARD_H)
         if (!rs) fillRect(g, r.x + 3, ry, r.w - 6, CARD_H, (0x59AE8C39 | 0))
       } else if (hov) {
-        fillRect(g, r.x + 3, ry, r.w - 6, CARD_H, (0x33956C12 | 0))
+        fillRect(g, r.x + 3, ry, r.w - 6, CARD_H, (0x33A8842C | 0))
       }
       // 아이콘 + 잔량
       drawItemAt(g, o, r.x + 15, ry + 14, 1)
@@ -2241,7 +2241,7 @@
     var cl = { x: mg.x + mg.w - 20, y: mg.y + 5, w: 14, h: 14 }
     var okC = blitTex(g, 'close', cl.x, cl.y, cl.w, cl.h)
     if (!okC) {
-      bevel(g, cl.x, cl.y, cl.w, cl.h, (0xFFB6A478 | 0), (0xFFAC9158 | 0), C.goldLo)
+      bevel(g, cl.x, cl.y, cl.w, cl.h, (0xFFD8CDB8 | 0), (0xFFAC9158 | 0), C.goldLo)
       drawCenter(g, font, 'X', cl.x + cl.w / 2, cl.y + 3, C.red, false)
     }
     clicks.push({ x: cl.x, y: cl.y, w: cl.w, h: cl.h, action: 'reg_cancel', modal: true })
@@ -2286,7 +2286,7 @@
         var rit = searchResults[sStart + ri]
         var ry2 = mg.gridY + ri * rowH
         var rSel = Boolean(modal.pickedItem && modal.pickedItem.id === rit.id)
-        if (rSel) fillRect(g, mg.gridX + 1, ry2 + 1, mg.gridW - 2, rowH - 1, (0xFFB49D63 | 0))
+        if (rSel) fillRect(g, mg.gridX + 1, ry2 + 1, mg.gridW - 2, rowH - 1, (0xFFCFC2AA | 0))
         drawItemAt(g, rit, mg.gridX + 9, ry2 + rowH / 2, 0.75)
         drawStr(g, font, fitText(font, rit.name, mg.gridW - 22), mg.gridX + 19, ry2 + 2, rSel ? C.goldHi : C.txt, false)
         clicks.push({ x: mg.gridX, y: ry2, w: mg.gridW, h: rowH, action: 'pick_item:' + rit.id, modal: true })
@@ -2475,7 +2475,7 @@
     }
     try {
       fillRect(g, tx - 1, ty - 1, boxW + 2, boxH + 2, (0x664A3618 | 0))
-      vgrad(g, tx, ty, boxW, boxH, (0xFFBDB396 | 0), (0xFFB6A478 | 0))
+      vgrad(g, tx, ty, boxW, boxH, (0xFFBDB396 | 0), (0xFFD8CDB8 | 0))
       box(g, tx, ty, boxW, boxH, C.goldLo)
       var ly = ty + 4
       for (var j = 0; j < lines.length; j++) {
@@ -2487,7 +2487,7 @@
         ly += 10
         if (lines[j].bar !== undefined) {
           var bw = boxW - 10
-          fillRect(g, tx + 5, ly - 3, bw, 3, (0xFF3A2A16 | 0))
+          fillRect(g, tx + 5, ly - 3, bw, 3, (0xFF453D33 | 0))
           fillRect(g, tx + 5, ly - 3, Math.max(1, Math.round(bw * lines[j].bar)), 3,
             durColorOf(lines[j].bar))
           ly += 5

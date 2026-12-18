@@ -100,25 +100,25 @@
   //  색
   // ══════════════════════════════════════════════════════════════
   var C = {
-    white: (0xFF3E2A16 | 0),
-    whiteHi: (0xFF2E1F0E | 0),
-    mint: (0xFF724900 | 0),
-    mintHi: (0xFF885700 | 0),
-    mintDim: (0xFF6B490C | 0),
-    silver: (0xFF5E411C | 0),
-    muted: (0xFF6B4F29 | 0),
-    faint: (0xFF6F4C1E | 0),
+    white: (0xFF453D33 | 0),
+    whiteHi: (0xFF453D33 | 0),
+    mint: (0xFF8A6D2F | 0),
+    mintHi: (0xFFA8842C | 0),
+    mintDim: (0xFF7A6F5F | 0),
+    silver: (0xFF5A5044 | 0),
+    muted: (0xFF7A6F5F | 0),
+    faint: (0xFF7A6F5F | 0),
     red: (0xFFB03A2E | 0),
     redDim: (0xFF8E2F24 | 0),
-    amber: (0xFF885700 | 0),
+    amber: (0xFFA8842C | 0),
     shade: (0x44000000 | 0),
     track: (0x66533817 | 0),
-    line: (0xFF825A13 | 0),
-    lineDim: (0x88825A13 | 0),
-    glass: (0xFFBDAF84 | 0),
-    glassHi: (0xFFBDB497 | 0),
+    line: (0xFF8A7F6C | 0),
+    lineDim: (0x888A7F6C | 0),
+    glass: (0xFFE6DCC8 | 0),
+    glassHi: (0xFFE6DCC8 | 0),
     dim: (0x66000000 | 0),
-    faceBg: (0xFF946D2D | 0)
+    faceBg: (0xFFA99B84 | 0)
   }
 
   // ══════════════════════════════════════════════════════════════
@@ -127,20 +127,20 @@
   // ── 양피지 그리기 (텍스처 없음 — 코드로만) ─────────────────────
   var PAD = { card: 0, panel: 0, tab: 0, btn: 0, pill: 0, toggle: 0, field: 0, faceFrame: 0, confirm: 0 }
   var PAPER = {
-    outerTop: (0xFFA17D38 | 0), outerBot: (0xFF895D18 | 0),
-    innerTop: (0xFFBDAF84 | 0), innerBot: (0xFFB49D63 | 0),
-    card: (0xFFBDB497 | 0), cardSel: (0xFFB89F61 | 0),
-    gold: (0xFF885700 | 0), goldHi: (0xFF724900 | 0), edge: (0xFF795922 | 0),
-    btn: (0xFFB49D63 | 0), btnHover: (0xFFBDAB77 | 0),
-    mint: (0xFFAC8936 | 0), mintHover: (0xFFB29347 | 0),
+    outerTop: (0xFFC4B59A | 0), outerBot: (0xFFB7A98F | 0),
+    innerTop: (0xFFE6DCC8 | 0), innerBot: (0xFFCFC2AA | 0),
+    card: (0xFFE6DCC8 | 0), cardSel: (0xFFD8CDB8 | 0),
+    gold: (0xFFA8842C | 0), goldHi: (0xFF8A6D2F | 0), edge: (0xFF8A7F6C | 0),
+    btn: (0xFFCFC2AA | 0), btnHover: (0xFFE6DCC8 | 0),
+    mint: (0xFFB7A98F | 0), mintHover: (0xFFC4B59A | 0),
     danger: (0xFFB48B7A | 0), dangerHover: (0xFFB8957F | 0),
-    field: (0xFFBDB69D | 0), toggleOn: (0xFF956C12 | 0), toggleOff: (0xFFA9945F | 0)
+    field: (0xFFE6DCC8 | 0), toggleOn: (0xFFA8842C | 0), toggleOff: (0xFFC4B59A | 0)
   }
   function parchRect(g, x, y, w, h, top, bot, edge) {
     // fillRect/vgrad/boxBorder 는 아래에서 정의되지만 함수 선언이라 호출 시점에 있다
     vgrad(g, x, y, w, h, top, bot)
     boxBorder(g, x, y, w, h, edge)
-    boxBorder(g, x + 2, y + 2, w - 4, h - 4, (0x55825A13 | 0))
+    boxBorder(g, x + 2, y + 2, w - 4, h - 4, (0x558A7F6C | 0))
   }
   function txAt(g, key, x, y) {
     if (key !== 'window') return false
@@ -322,7 +322,7 @@
     var cx = x + size / 2
     var cy = y + size / 2
     if (key === 'dotOn') { fillRect(g, cx - 2, cy - 2, 5, 5, (0xFF4E9A51 | 0)); return true }
-    if (key === 'dotOff') { fillRect(g, cx - 2, cy - 2, 5, 5, (0xFF72603C | 0)); return true }
+    if (key === 'dotOff') { fillRect(g, cx - 2, cy - 2, 5, 5, (0xFF8A7F6C | 0)); return true }
     if (key === 'knobOn' || key === 'knobOff') {
       fillRect(g, x, y, size, size, key === 'knobOn' ? PAPER.field : PAPER.card)
       boxBorder(g, x, y, size, size, PAPER.edge)
@@ -962,7 +962,7 @@
     var isLead = (m.rank === 'owner')
     var key = isLead ? 'cardLead' : (isMe ? 'cardMe' : (hov ? 'cardHover' : 'card'))
     if (!txNine(g, key, r.x, r.y, r.w, r.h, 10, PAD.card)) {
-      roundRect(g, r.x, r.y, r.w, r.h, 8, isLead ? (0x33724900 | 0) : C.glass, isLead ? C.mintDim : C.line)
+      roundRect(g, r.x, r.y, r.w, r.h, 8, isLead ? (0x338A6D2F | 0) : C.glass, isLead ? C.mintDim : C.line)
     }
     if (isSel) {
       // 선택 표시 — 왼쪽 민트 띠
@@ -1286,7 +1286,7 @@
     var fieldY = y0 + 11
     var fieldW = w - 42
     if (!txNine(g, 'field', x, fieldY, fieldW, 18, 4, PAD.field)) {
-      roundRect(g, x, fieldY, fieldW, 18, 4, (0xCC2E1F0E | 0), C.line)
+      roundRect(g, x, fieldY, fieldW, 18, 4, (0xCC453D33 | 0), C.line)
     }
     iconAt(g, 'icSearch', x + 4, fieldY + 3, 12)
     if (!searchBox || String(searchBox.getValue() || '') === '') {
@@ -1390,10 +1390,10 @@
     var w = S_L.right.w - 16
     // 이름
     drawStr(g, font, '파티 이름', x, 78, C.muted, false)
-    if (!txNine(g, 'field', x, 87, w, 18, 4, PAD.field)) roundRect(g, x, 87, w, 18, 4, (0xCC2E1F0E | 0), C.line)
+    if (!txNine(g, 'field', x, 87, w, 18, 4, PAD.field)) roundRect(g, x, 87, w, 18, 4, (0xCC453D33 | 0), C.line)
     // 설명
     drawStr(g, font, '설명', x, 109, C.muted, false)
-    if (!txNine(g, 'field', x, 118, w, 18, 4, PAD.field)) roundRect(g, x, 118, w, 18, 4, (0xCC2E1F0E | 0), C.line)
+    if (!txNine(g, 'field', x, 118, w, 18, 4, PAD.field)) roundRect(g, x, 118, w, 18, 4, (0xCC453D33 | 0), C.line)
     // 색
     drawStr(g, font, '파티 색', x, 140, C.muted, false)
     var swY = 150
@@ -1528,7 +1528,7 @@
 
     drawStr(g, font, '파티 이름', n.nameBox.x, n.nameLabelY, C.muted, false)
     if (!txNine(g, 'field', n.nameBox.x, n.nameBox.y, n.nameBox.w, n.nameBox.h, 4, PAD.field)) {
-      roundRect(g, n.nameBox.x, n.nameBox.y, n.nameBox.w, n.nameBox.h, 4, (0xCC2E1F0E | 0), C.line)
+      roundRect(g, n.nameBox.x, n.nameBox.y, n.nameBox.w, n.nameBox.h, 4, (0xCC453D33 | 0), C.line)
     }
     if (!createBox || String(createBox.getValue() || '') === '') {
       drawStr(g, font, '예) 아스테리아 길드', n.nameBox.x + 6, n.nameBox.y + 5, C.faint, false)
@@ -1638,7 +1638,7 @@
     try { b.setMaxLength(maxLen) } catch (e1) {}
     try { b.setValue(String(value || '')) } catch (e2) {}
     try { b.setBordered(false) } catch (e3) {}
-    try { b.setTextColor((0xFF3E2A16 | 0)) } catch (e4) {}
+    try { b.setTextColor((0xFF453D33 | 0)) } catch (e4) {}
     try { b.setTextShadow(false) } catch (e5) {}
     return b
   }
