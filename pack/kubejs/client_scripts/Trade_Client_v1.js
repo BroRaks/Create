@@ -183,24 +183,24 @@
   var C = {
     dim: (0x90000000 | 0),
     dim2: (0x60000000 | 0),
-    txt: (0xFFF4E7C8 | 0),
-    txtDim: (0xFFB4A387 | 0),
-    txtFaint: (0xFF8A7C63 | 0),
-    gold: (0xFFEBC684 | 0),
-    goldHi: (0xFFFFEBB8 | 0),
-    goldLo: (0xFF9A7434 | 0),
-    brass: (0xFFB6834A | 0),
-    cream: (0xFFF7EFD9 | 0),
-    ink: (0xFF20160B | 0),
-    paper: (0xFFE7D3A8 | 0),
-    red: (0xFFE0604C | 0),
-    redHi: (0xFFFF9280 | 0),
-    green: (0xFF69C892 | 0),
-    greenHi: (0xFFA8F2C8 | 0),
-    blue: (0xFF79BCFF | 0),
+    txt: (0xFF453D33 | 0),
+    txtDim: (0xFF5A5044 | 0),
+    txtFaint: (0xFF7A6F5F | 0),
+    gold: (0xFF8A6420 | 0),
+    goldHi: (0xFF453D33 | 0),
+    goldLo: (0xFF8A7F6C | 0),
+    brass: (0xFF8A7F6C | 0),
+    cream: (0xFF453D33 | 0),
+    ink: (0xFF93866E | 0),
+    paper: (0xFF453D33 | 0),
+    red: (0xFFB03A2E | 0),
+    redHi: (0xFF9E2B1E | 0),
+    green: (0xFF5F7D4F | 0),
+    greenHi: (0xFF4A6B3E | 0),
+    blue: (0xFF8DAAC7 | 0),
     shadow: (0xA0000000 | 0),
-    slotBg: (0xB3120D08 | 0),
-    slotEdge: (0xFF6E5327 | 0)
+    slotBg: (0xB3A99B84 | 0),
+    slotEdge: (0xFF8A7F6C | 0)
   }
 
   function fillRect(g, x, y, w, h, col) {
@@ -802,16 +802,16 @@
         blitTex(g, 'shadow', L.x - 5, L.y - 5, L.w + 10, L.h + 10)
         var panelOk = blitNine(g, 'window', L.x, L.y, L.w, L.h, 96, 28)
         if (!panelOk) {
-          vgrad(g, L.x, L.y, L.w, L.h, (0xF01B1409 | 0), (0xF00D0904 | 0))
+          vgrad(g, L.x, L.y, L.w, L.h, (0xF091836C | 0), (0xF08A7D66 | 0))
           box(g, L.x, L.y, L.w, L.h, C.goldLo)
-          box(g, L.x + 2, L.y + 2, L.w - 4, L.h - 4, (0x80EBC684 | 0))
+          box(g, L.x + 2, L.y + 2, L.w - 4, L.h - 4, (0x80EEE0C7 | 0))
           box(g, L.x + 3, L.y + 3, L.w - 6, L.h - 6, C.ink)
         }
 
         // 제목
         var tp = blitTex(g, 'title', L.title.x, L.title.y, L.title.w, L.title.h)
         if (!tp) {
-          bevel(g, L.title.x, L.title.y, L.title.w, L.title.h, (0xFF3A2A14 | 0), (0xFF20160B | 0), C.goldLo)
+          bevel(g, L.title.x, L.title.y, L.title.w, L.title.h, (0xFF9F9077 | 0), (0xFF93866E | 0), C.goldLo)
         }
         drawCenter(g, font, '1 : 1  안 전  거 래', L.x + L.w / 2, L.title.y + 7, C.goldHi, true)
 
@@ -819,7 +819,7 @@
         var closeHov = hit(mx, my, L.close.x, L.close.y, L.close.w, L.close.h)
         var closeOk = blitTex(g, 'close', L.close.x, L.close.y, L.close.w, L.close.h)
         if (!closeOk) {
-          bevel(g, L.close.x, L.close.y, L.close.w, L.close.h, closeHov ? C.brass : (0xFF3A2A14 | 0), (0xFF1A1208 | 0), C.goldLo)
+          bevel(g, L.close.x, L.close.y, L.close.w, L.close.h, closeHov ? C.brass : (0xFF9F9077 | 0), (0xFF90826A | 0), C.goldLo)
           drawCenter(g, font, 'X', L.close.x + L.close.w / 2, L.close.y + 4, C.cream, false)
         }
         clicks.push({ x: L.close.x, y: L.close.y, w: L.close.w, h: L.close.h, action: 'cancel' })
@@ -947,7 +947,7 @@
     var r = L.inv
     var ok = blitNine(g, 'panel', r.x, r.y, r.w, r.h, 64, 6)
     if (!ok) {
-      vgrad(g, r.x, r.y, r.w, r.h, (0xE02A1E10 | 0), (0xE0181008 | 0))
+      vgrad(g, r.x, r.y, r.w, r.h, (0xE0988A74 | 0), (0xE08F826B | 0))
       box(g, r.x, r.y, r.w, r.h, C.goldLo)
     }
     drawStr(g, font, '내 가방', r.x + 6, r.y + 4, C.gold, true)
@@ -969,7 +969,7 @@
       var hov = hit(mx, my, r.x + 3, ry - 1, r.w - 6, ROW_H)
       if (hov) {
         var rs = blitTex(g, 'rowSel', r.x + 3, ry - 1, r.w - 6, ROW_H)
-        if (!rs) fillRect(g, r.x + 3, ry - 1, r.w - 6, ROW_H, (0x50EBC684 | 0))
+        if (!rs) fillRect(g, r.x + 3, ry - 1, r.w - 6, ROW_H, (0x50EEE0C7 | 0))
         st.hoverTip = itemTip(it)
       }
       drawItemAt(g, it, r.x + 10, ry + 4, 0.5)
@@ -1000,7 +1000,7 @@
     var r = isMine ? L.mine : L.theirs
     var ok = blitNine(g, 'inset', r.x, r.y, r.w, r.h, 48, 6)
     if (!ok) {
-      vgrad(g, r.x, r.y, r.w, r.h, (0xC0221809 | 0), (0xC0120C05 | 0))
+      vgrad(g, r.x, r.y, r.w, r.h, (0xC094856B | 0), (0xC08D7F66 | 0))
       box(g, r.x, r.y, r.w, r.h, C.goldLo)
     }
     var title = isMine ? '내 제안' : (String(st.otherName || '') + '의 제안')
@@ -1043,7 +1043,7 @@
       drawStr(g, font, '송금', r.x + 4, mY + 3, C.txtDim, false)
       var aOk = blitTex(g, 'chip', L.apply.x, L.apply.y, L.apply.w, L.apply.h)
       if (!aOk) {
-        bevel(g, L.apply.x, L.apply.y, L.apply.w, L.apply.h, (0xFF4A3418 | 0), (0xFF241808 | 0), C.goldLo)
+        bevel(g, L.apply.x, L.apply.y, L.apply.w, L.apply.h, (0xFFA6967B | 0), (0xFF958569 | 0), C.goldLo)
       }
       drawCenter(g, font, '적용', L.apply.x + L.apply.w / 2, L.apply.y + 3, C.goldHi, false)
       clicks.push({ x: L.apply.x, y: L.apply.y, w: L.apply.w, h: L.apply.h, action: 'apply' })
@@ -1064,7 +1064,7 @@
       var ix = r.x + Math.floor(r.w / 2) - 22
       var coinOk = blitTex(g, 'coin', ix, tY - 1, 12, 12)
       if (!coinOk) {
-        fillRect(g, ix + 2, tY + 2, 8, 8, (0xFFE8C07A | 0))
+        fillRect(g, ix + 2, tY + 2, 8, 8, (0xFFEDDDC2 | 0))
         box(g, ix + 2, tY + 2, 8, 8, C.goldLo)
       }
       drawStr(g, font, moneyLabel, ix + 15, tY + 2, money > 0 ? C.goldHi : C.txtFaint, true)
@@ -1076,7 +1076,7 @@
     var drawn = blitTex(g, 'chip', box2.x, box2.y, box2.w, box2.h)
     if (!drawn) {
       bevel(g, box2.x, box2.y, box2.w, box2.h,
-        hov ? (0xFF5A4020 | 0) : (0xFF3A2A14 | 0), (0xFF1C1206 | 0), C.goldLo)
+        hov ? (0xFFAD9E83 | 0) : (0xFF9F9077 | 0), (0xFF918166 | 0), C.goldLo)
     }
     drawCenter(g, font, label, box2.x + box2.w / 2, box2.y + 2, hov ? C.goldHi : C.txtDim, false)
     clicks.push({ x: box2.x, y: box2.y, w: box2.w, h: box2.h, action: action })
@@ -1106,14 +1106,14 @@
     var r = L.console
     var ok = blitNine(g, 'panel', r.x, r.y, r.w, r.h, 64, 6)
     if (!ok) {
-      vgrad(g, r.x, r.y, r.w, r.h, (0xE02A1E10 | 0), (0xE0181008 | 0))
+      vgrad(g, r.x, r.y, r.w, r.h, (0xE0988A74 | 0), (0xE08F826B | 0))
       box(g, r.x, r.y, r.w, r.h, C.goldLo)
     }
     // 왼쪽: 잔액 · 남은 시간 · 상태 문구
     var bal = Math.floor(Number(st.myBalance) || 0)
     var coinOk = blitTex(g, 'coin', r.x + 6, r.y + 4, 11, 11)
     if (!coinOk) {
-      fillRect(g, r.x + 8, r.y + 6, 7, 7, (0xFFE8C07A | 0))
+      fillRect(g, r.x + 8, r.y + 6, 7, 7, (0xFFEDDDC2 | 0))
       box(g, r.x + 8, r.y + 6, 7, 7, C.goldLo)
     }
     var balTxt = (st.myBalance < 0) ? '잔액 확인 불가' : (TA.fmtMoney(bal) + '원')
@@ -1163,12 +1163,12 @@
     else if (kind === 'danger') texName = 'btnDanger'
     var drawn = blitTex(g, texName, rect.x, rect.y, rect.w, rect.h)
     if (!drawn) {
-      var top = (0xFF4A3418 | 0)
-      var bot = (0xFF241808 | 0)
+      var top = (0xFFA6967B | 0)
+      var bot = (0xFF958569 | 0)
       var edge = C.goldLo
-      if (kind === 'ok') { top = (0xFF2F6B45 | 0); bot = (0xFF16341F | 0); edge = (0xFF7FD0A0 | 0) }
-      else if (kind === 'gold') { top = (0xFF7A5620 | 0); bot = (0xFF3A2608 | 0); edge = C.gold }
-      else if (kind === 'danger') { top = (0xFF6B2320 | 0); bot = (0xFF2A0C0A | 0); edge = (0xFFE0604C | 0) }
+      if (kind === 'ok') { top = (0xFF4A6B56 | 0); bot = (0xFF243428 | 0); edge = (0xFF9CC7AE | 0) }
+      else if (kind === 'gold') { top = (0xFFBCA887 | 0); bot = (0xFF9F8C6B | 0); edge = C.gold }
+      else if (kind === 'danger') { top = (0xFF6B312F | 0); bot = (0xFF2A1210 | 0); edge = (0xFFE07A6A | 0) }
       if (hov && kind !== 'off') { top = mixColor(top, C.cream, 0.18); edge = mixColor(edge, C.cream, 0.3) }
       bevel(g, rect.x, rect.y, rect.w, rect.h, top, bot, edge)
     } else if (hov && kind !== 'off') {
@@ -1190,8 +1190,8 @@
     var bx = L.x + Math.floor((L.w - bw) / 2)
     var by = L.y + Math.floor((L.h - bh) / 2)
     fillRect(g, L.x, L.y, L.w, L.h, (0x80000000 | 0))
-    var top = st.endOk ? (0xFF2F6B45 | 0) : (0xFF5A2320 | 0)
-    var bot = st.endOk ? (0xFF12301B | 0) : (0xFF240C0A | 0)
+    var top = st.endOk ? (0xFF4A6B56 | 0) : (0xFF5A2E2C | 0)
+    var bot = st.endOk ? (0xFF203024 | 0) : (0xFF24110F | 0)
     vgrad(g, bx, by, bw, bh, top, bot)
     box(g, bx, by, bw, bh, st.endOk ? C.greenHi : C.redHi)
     box(g, bx + 2, by + 2, bw - 4, bh - 4, (0x60FFFFFF | 0))
@@ -1321,7 +1321,7 @@
     }
     try {
       fillRect(g, tx - 1, ty - 1, boxW + 2, boxH + 2, (0x70000000 | 0))
-      vgrad(g, tx, ty, boxW, boxH, (0xFF2A2216 | 0), (0xFF100C06 | 0))
+      vgrad(g, tx, ty, boxW, boxH, (0xFF988D7C | 0), (0xFF8C806B | 0))
       box(g, tx, ty, boxW, boxH, C.goldLo)
       for (var j = 0; j < lines.length; j++) {
         drawStr(g, font, String(lines[j].text), tx + 5, ty + 4 + j * 10, (lines[j].color | 0), true)

@@ -158,46 +158,46 @@
   // ═══════════════════════════════════════════════════════════════
   var TH = {
     // 양피지 위 잉크
-    ink: (0xFF3A2A16 | 0),
-    inkSoft: (0xFF5C4226 | 0),
-    inkFaint: (0xFF7C6140 | 0),
-    inkGold: (0xFF8A560E | 0),
-    inkGoldHi: (0xFFB5730A | 0),
-    inkGreen: (0xFF1F6B45 | 0),
-    inkRed: (0xFF9E2B1E | 0),
-    inkBlue: (0xFF1F4C7A | 0),
-    inkPurple: (0xFF5E2E82 | 0),
+    ink: (0xFF453D33 | 0),
+    inkSoft: (0xFF5A5044 | 0),
+    inkFaint: (0xFF7A6F5F | 0),
+    inkGold: (0xFF8A6420 | 0),
+    inkGoldHi: (0xFFA8842C | 0),
+    inkGreen: (0xFF416B56 | 0),
+    inkRed: (0xFF9E4238 | 0),
+    inkBlue: (0xFF48617A | 0),
+    inkPurple: (0xFF6E5482 | 0),
     // 어두운 목재·금색 버튼 위 크림
-    cream: (0xFFF6E4BE | 0),
-    creamHi: (0xFFFFF4D2 | 0),
-    creamDim: (0xFFCBB48A | 0),
-    creamGold: (0xFFF0C468 | 0),
-    creamRed: (0xFFFFB4A0 | 0),
+    cream: (0xFF453D33 | 0),
+    creamHi: (0xFF453D33 | 0),
+    creamDim: (0xFF7A6F5F | 0),
+    creamGold: (0xFF8A6420 | 0),
+    creamRed: (0xFF9E2B1E | 0),
     // 재질
-    wood: (0xFF4A3220 | 0),
-    woodDark: (0xFF22150C | 0),
-    woodLine: (0xFF7A5230 | 0),
-    brass: (0xFFC9A24C | 0),
-    brassHi: (0xFFF0D79A | 0),
-    brassDark: (0xFF6B4A1E | 0),
-    paper: (0xFFF4E6C6 | 0),
-    paperEdge: (0xFFB08A46 | 0),
-    paperShade: (0xFFDCC79A | 0),
+    wood: (0xFFB7A98F | 0),
+    woodDark: (0xFF8A7F6C | 0),
+    woodLine: (0xFF8A7F6C | 0),
+    brass: (0xFFA8842C | 0),
+    brassHi: (0xFFD8CDB8 | 0),
+    brassDark: (0xFF8A7F6C | 0),
+    paper: (0xFFE6DCC8 | 0),
+    paperEdge: (0xFF8A7F6C | 0),
+    paperShade: (0xFFD8CDB8 | 0),
     shade: (0x55000000 | 0),
     // 상태색
-    green: (0xFF1F7A4E | 0),
-    greenBg: (0xFFCDE8D6 | 0),
-    grey: (0xFF6F6A5E | 0),
-    greyBg: (0xFFD9D2C0 | 0),
-    redBg: (0xFFF0CBC2 | 0),
-    purple: (0xFF6A3A94 | 0),
-    purpleBg: (0xFFDCCBE8 | 0),
-    gold: (0xFFB5730A | 0),
-    danger: (0xFFB03A2A | 0),
-    slotBg: (0xFF241708 | 0),
-    barBg: (0xFF2A1A0E | 0),
-    barFill: (0xFFE0A93C | 0),
-    barFillHi: (0xFFFFD87A | 0)
+    green: (0xFF487A62 | 0),
+    greenBg: (0xFFBAC7BE | 0),
+    grey: (0xFFB7B3AC | 0),
+    greyBg: (0xFFE6E3DC | 0),
+    redBg: (0xFFF0D2CB | 0),
+    purple: (0xFF7D6294 | 0),
+    purpleBg: (0xFFC1B9C7 | 0),
+    gold: (0xFFA8842C | 0),
+    danger: (0xFFB05245 | 0),
+    slotBg: (0xFFA99B84 | 0),
+    barBg: (0xFFB7A98F | 0),
+    barFill: (0xFFA8842C | 0),
+    barFillHi: (0xFFC4B59A | 0)
   }
   // v29 관리 화면 코드 호환용 이름
   TH.text = TH.ink
@@ -513,7 +513,7 @@
       fillRect(g, x + 2, y + 3, w, h, (0x55000000 | 0))
     } catch (e0) { }
     if (txBlit(g, 'panel', x, y, w, h, 0, 0, TEX_SIZE.panel[0], TEX_SIZE.panel[1])) return
-    vgrad(g, x, y, w, h, (0xFF5A3A22 | 0), (0xFF2A190E | 0))
+    vgrad(g, x, y, w, h, (0xFFAD9E84 | 0), (0xFF988971 | 0))
     drawBorder(g, x, y, w, h, TH.woodDark, 2)
     drawBorder(g, x + 2, y + 2, w - 4, h - 4, TH.brass, 1)
     drawBorder(g, x + 5, y + 5, w - 10, h - 10, TH.brassDark, 1)
@@ -524,7 +524,7 @@
     if (!(w > 0) || !(h > 0)) return
     var drew = txNine(g, 'soft', x, y, w, h, 14, Math.max(2, Math.min(8, Math.floor(Math.min(w, h) / 6))))
     if (!drew) {
-      vgrad(g, x, y, w, h, (0xFFF8EED6 | 0), (0xFFE7D5B0 | 0))
+      vgrad(g, x, y, w, h, (0xFFF4F0E7 | 0), (0xFFEDE5D7 | 0))
       drawBorder(g, x, y, w, h, TH.paperEdge, 1)
     }
     if (tint) {
@@ -536,7 +536,7 @@
   function drawPlate(g, font, x, y, w, h, text) {
     var drew = txThree(g, 'title', x, y, w, h, 26, Math.min(14, Math.floor(w / 2) - 1))
     if (!drew) {
-      vgrad(g, x, y, w, h, (0xFFFFE9A0 | 0), (0xFFC08A22 | 0))
+      vgrad(g, x, y, w, h, (0xFFF7EBD4 | 0), (0xFFDBC297 | 0))
       drawBorder(g, x, y, w, h, TH.woodDark, 1)
       drawBorder(g, x + 1, y + 1, w - 2, h - 2, TH.brassHi, 1)
     }
@@ -554,25 +554,25 @@
     var capDst = Math.max(2, Math.min(9, Math.round(h * 0.42)))
     var drew = txThree(g, key, x, y, w, h, capSrc, capDst)
     if (!drew) {
-      var top = kind === 'gold' ? (0xFFFFE9A0 | 0) : (kind === 'red' ? (0xFFA83A2C | 0) : (0xFF4A3420 | 0))
-      var bot = kind === 'gold' ? (0xFFC08A22 | 0) : (kind === 'red' ? (0xFF4E120E | 0) : (0xFF231609 | 0))
+      var top = kind === 'gold' ? (0xFFF7EBD4 | 0) : (kind === 'red' ? (0xFFA85045 | 0) : (0xFFA69982 | 0))
+      var bot = kind === 'gold' ? (0xFFDBC297 | 0) : (kind === 'red' ? (0xFF4E1E1B | 0) : (0xFF94856A | 0))
       vgrad(g, x, y, w, h, top, bot)
       drawBorder(g, x, y, w, h, TH.woodDark, 1)
       fillRect(g, x + 1, y + 1, w - 2, 1, (0x40FFFFFF | 0))
     }
     if (!active) {
-      fillRect(g, x, y, w, h, (0x88141008 | 0))
+      fillRect(g, x, y, w, h, (0x888E826D | 0))
     } else if (hovered) {
       fillRect(g, x, y, w, h, (0x22FFFFFF | 0))
       fillRect(g, x, y, w, 1, (0x66FFFFFF | 0))
     } else if (opt.selected) {
-      fillRect(g, x + 1, y + 1, w - 2, h - 2, (0x33FFF0B0 | 0))
+      fillRect(g, x + 1, y + 1, w - 2, h - 2, (0x33F7EDDA | 0))
     }
     var light = (kind === 'gold')
     var col = opt.color !== undefined && opt.color !== null ? (opt.color | 0) : (light ? TH.ink : TH.cream)
     var shadow = opt.shadow !== undefined && opt.shadow !== null ? !!opt.shadow : !light
     if (!active) {
-      col = light ? (0xFF9A8558 | 0) : (0xFFAD9878 | 0)
+      col = light ? (0xFF9A9283 | 0) : (0xFF5A5044 | 0)
       shadow = false
     }
     if (opt.selected && active && !light) col = TH.creamGold
@@ -588,7 +588,7 @@
     var cap = Math.max(2, Math.floor(h / 2))
     var drew = txThree(g, 'chip', x, y, w, h, 14, cap)
     if (!drew) {
-      vgrad(g, x, y, w, h, (0xFFFFF6E2 | 0), (0xFFE3CEA2 | 0))
+      vgrad(g, x, y, w, h, (0xFFF7F3ED | 0), (0xFFEBE1D1 | 0))
       drawBorder(g, x, y, w, h, TH.paperEdge, 1)
     }
     if (fillCol) fillRect(g, x + 2, y + 1, w - 4, h - 2, withAlpha(fillCol, 150))
@@ -599,7 +599,7 @@
   function drawRibbon(g, font, x, y, w, h, text) {
     var drew = txThree(g, 'ribbon', x, y, w, h, 16, Math.max(3, Math.min(10, Math.floor(w / 2) - 1)))
     if (!drew) {
-      vgrad(g, x, y, w, h, (0xFFB0382C | 0), (0xFF5A1612 | 0))
+      vgrad(g, x, y, w, h, (0xFFB05046 | 0), (0xFF5A2420 | 0))
       drawBorder(g, x, y, w, h, TH.woodDark, 1)
     }
     drawCenterStr(g, font, fitText(font, text, w - 7), x + Math.floor(w / 2), y + Math.floor((h - 8) / 2), TH.creamHi, true)
@@ -610,15 +610,15 @@
     var r = d / 2
     var drew = txBlit(g, 'medal', cx - r, cy - r, d, d, 0, 0, TEX_SIZE.medal[0], TEX_SIZE.medal[1])
     if (!drew) {
-      fillCircle(g, cx, cy, r, (0xFF2A1A0E | 0))
+      fillCircle(g, cx, cy, r, (0xFF988971 | 0))
       ringCircle(g, cx, cy, r, r - Math.max(1, d * 0.07), TH.brass)
     }
     if (state === 'locked') {
-      fillCircle(g, cx, cy, r * 0.86, withAlpha(0xFF3A3A46, 150))
+      fillCircle(g, cx, cy, r * 0.86, withAlpha(0xFF3F3F46, 150))
     } else if (state === 'hidden') {
-      fillCircle(g, cx, cy, r * 0.86, withAlpha(0xFF241E2E, 210))
+      fillCircle(g, cx, cy, r * 0.86, withAlpha(0xFF28252E, 210))
     } else if (state === 'selected') {
-      ringCircle(g, cx, cy, r + 1, r, (0xFFFFE9A0 | 0))
+      ringCircle(g, cx, cy, r + 1, r, (0xFFF7EBD4 | 0))
     }
     var s = Math.max(8, Math.round(d * 0.58))
     var ix = cx - Math.floor(s / 2)
@@ -652,7 +652,7 @@
     var fw = Math.floor(inner * p / 100)
     if (fw <= 0) return
     var fh = h - pad * 2
-    var c = (kind === 2) ? (0xFF4FBF86 | 0) : ((kind === 1) ? (0xFFC96A4A | 0) : TH.barFill)
+    var c = (kind === 2) ? (0xFF81BFA0 | 0) : ((kind === 1) ? (0xFFDFCBA9 | 0) : TH.barFill)
     fillRect(g, x + pad, y + pad, fw, fh, c)
     fillRect(g, x + pad, y + pad, fw, Math.max(1, Math.round(fh * 0.34)), withAlpha(TH.barFillHi, 150))
   }
@@ -665,10 +665,10 @@
     var key = selected ? 'swatchOn' : 'swatch'
     var drew = txBlit(g, key, cx - r, cy - r, d, d, 0, 0, 48, 48)
     if (!drew) {
-      ringCircle(g, cx, cy, r, r - Math.max(1, d * 0.10), selected ? (0xFFFFE9A0 | 0) : TH.brass)
+      ringCircle(g, cx, cy, r, r - Math.max(1, d * 0.10), selected ? (0xFFF7EBD4 | 0) : TH.brass)
     }
-    if (hovered && !selected) ringCircle(g, cx, cy, r + 1, r, (0xAAFFF0B0 | 0))
-    if (enabled === false) fillCircle(g, cx, cy, r, (0x77141008 | 0))
+    if (hovered && !selected) ringCircle(g, cx, cy, r + 1, r, (0xAAF7EDDA | 0))
+    if (enabled === false) fillCircle(g, cx, cy, r, (0x778E826D | 0))
   }
 
   // 자물쇠 (비밀 칭호)
@@ -684,8 +684,8 @@
 
   // 닫기 버튼 (✕ 글리프 대신 두 줄)
   function drawClose(g, x, y, s, hovered) {
-    if (hovered) vgrad(g, x, y, s, s, (0xFFB05A42 | 0), (0xFF7A2A18 | 0))
-    else vgrad(g, x, y, s, s, (0xFF4A3420 | 0), (0xFF231609 | 0))
+    if (hovered) vgrad(g, x, y, s, s, (0xFFD4C1A1 | 0), (0xFF7A3A2C | 0))
+    else vgrad(g, x, y, s, s, (0xFFA69982 | 0), (0xFF94856A | 0))
     drawBorder(g, x, y, s, s, hovered ? TH.brassHi : TH.brassDark, 1)
     var pad = Math.max(2, Math.floor(s / 4))
     var x0 = x + pad, y0 = y + pad, x1 = x + s - pad - 1, y1 = y + s - pad - 1
@@ -720,7 +720,7 @@
   // 스크롤바
   function drawScroll(g, x, y, h, scroll, maxScroll, w) {
     var ww = w || 4
-    fillRect(g, x, y, ww, h, (0x66241208 | 0))
+    fillRect(g, x, y, ww, h, (0x66958569 | 0))
     drawBorder(g, x, y, ww, h, withAlpha(TH.brassDark, 170), 1)
     var thumbH = Math.max(12, Math.floor(h * h / (h + Math.max(1, maxScroll))))
     if (thumbH > h) thumbH = h
@@ -805,9 +805,9 @@
   function drawFigure(g, mc, x, y, w, h) {
     var glowY = y + h * 0.54
     var gr = Math.min(w, h) * 0.44
-    fillCircle(g, x + w * 0.5, glowY, gr, (0x12FFD89A | 0))
-    fillCircle(g, x + w * 0.5, glowY, gr * 0.68, (0x14FFD89A | 0))
-    fillCircle(g, x + w * 0.5, glowY, gr * 0.38, (0x18FFE6B4 | 0))
+    fillCircle(g, x + w * 0.5, glowY, gr, (0x12F7EAD2 | 0))
+    fillCircle(g, x + w * 0.5, glowY, gr * 0.68, (0x14F7EAD2 | 0))
+    fillCircle(g, x + w * 0.5, glowY, gr * 0.38, (0x18F7EDDC | 0))
     if (FIG_OK) {
       var rl = skinTexture(mc)
       if (rl) {
@@ -816,7 +816,7 @@
           var originX = x + (w - 16 * unit) / 2
           var originY = y + (h - 32 * unit) / 2 + unit * 1.5
           var ok = true
-          var oc = (0x55201508 | 0)
+          var oc = (0x55938469 | 0)
           // 몸통 테두리(스티커 느낌) — 부품 사이 경계를 살린다
           fillRect(g, originX + 4 * unit, originY + 8 * unit, 8 * unit, 12 * unit, oc)
           fillRect(g, originX, originY + 8 * unit, 4 * unit, 12 * unit, oc)
@@ -858,12 +858,12 @@
     for (var r = 0; r < steps; r++) {
       var t = r / steps
       var ww = bw * (0.42 + 0.58 * t)
-      fillRect(g, cx - ww / 2, by + r, ww, 1, mixCol((0xFF3E5A78 | 0), (0xFF24313F | 0)))
+      fillRect(g, cx - ww / 2, by + r, ww, 1, mixCol((0xFF586778 | 0), (0xFF30373F | 0)))
     }
-    fillRect(g, cx - bw * 0.10, by - bh * 0.05, bw * 0.20, bh * 0.12, (0xFFC2554A | 0))
-    fillCircle(g, cx, by - bh * 0.20, Math.max(3, bw * 0.20), (0xFFD9B48A | 0))
-    fillCircle(g, cx, by - bh * 0.24, Math.max(3, bw * 0.21), (0xFF6B4A2E | 0))
-    fillCircle(g, cx, by - bh * 0.17, Math.max(2, bw * 0.17), (0xFFD9B48A | 0))
+    fillRect(g, cx - bw * 0.10, by - bh * 0.05, bw * 0.20, bh * 0.12, (0xFFC26B62 | 0))
+    fillCircle(g, cx, by - bh * 0.20, Math.max(3, bw * 0.20), (0xFFE6DBC6 | 0))
+    fillCircle(g, cx, by - bh * 0.24, Math.max(3, bw * 0.21), (0xFFB5A68E | 0))
+    fillCircle(g, cx, by - bh * 0.17, Math.max(2, bw * 0.17), (0xFFE6DBC6 | 0))
     return false
   }
 
@@ -1121,7 +1121,7 @@
           searchBox.visible = !state.editing
         } catch (eS) { }
         fillRect(g, L.searchX - 2, L.searchY - 2, L.searchW + 4, L.searchH + 4, (0x66000000 | 0))
-        fillRect(g, L.searchX - 1, L.searchY - 1, L.searchW + 2, L.searchH + 2, (0xFF2A1A0E | 0))
+        fillRect(g, L.searchX - 1, L.searchY - 1, L.searchW + 2, L.searchH + 2, (0xFF988971 | 0))
         drawBorder(g, L.searchX - 2, L.searchY - 2, L.searchW + 4, L.searchH + 4, TH.brassDark, 1)
       }
 
@@ -1134,7 +1134,7 @@
         var key = on ? 'tabOn' : 'tabOff'
         var drew = txThree(g, key, bx, L.fY, L.fW, L.fH, 14, Math.max(2, Math.min(8, Math.floor(L.fW / 2) - 1)))
         if (!drew) {
-          vgrad(g, bx, L.fY, L.fW, L.fH, on ? (0xFFFFE9A4 | 0) : (0xFF57381F | 0), on ? (0xFFC99022 | 0) : (0xFF2A1A0D | 0))
+          vgrad(g, bx, L.fY, L.fW, L.fH, on ? (0xFFF7EBD6 | 0) : (0xFFAC9C82 | 0), on ? (0xFFDFC599 | 0) : (0xFF988970 | 0))
           drawBorder(g, bx, L.fY, L.fW, L.fH, on ? TH.woodDark : TH.brassDark, 1)
         }
         if (hit(mx, my, bx, L.fY, L.fW, L.fH) && !on) fillRect(g, bx + 1, L.fY + 1, L.fW - 2, L.fH - 2, (0x1AFFFFFF | 0))
@@ -1198,7 +1198,7 @@
         out.push({ s: pre, c: fix(effTitleColor(t)) })
       }
       out.push({ s: state.nick, c: fix(state.nickColor) })
-      out.push({ s: ': ', c: (0xFFB9A275 | 0) })
+      out.push({ s: ': ', c: (0xFFD8CDBA | 0) })
       out.push({ s: '안녕하세요!', c: fix(state.chatColor) })
       return out
     }
@@ -1211,13 +1211,13 @@
 
     function drawBubble(g, font, x, y, w, h) {
       fillRect(g, x + 1, y + 2, w, h, (0x30000000 | 0))
-      fillRect(g, x, y, w, h, (0xFFFDF6E4 | 0))
+      fillRect(g, x, y, w, h, (0xFFF6F3ED | 0))
       drawBorder(g, x, y, w, h, withAlpha(TH.paperEdge, 210), 1)
       fillRect(g, x + 1, y + 1, w - 2, 1, (0x88FFFFFF | 0))
       // 꼬리 (계단 삼각형)
-      fillRect(g, x + 9, y + h, 7, 1, (0xFFFDF6E4 | 0))
-      fillRect(g, x + 10, y + h + 1, 5, 1, (0xFFFDF6E4 | 0))
-      fillRect(g, x + 11, y + h + 2, 3, 1, (0xFFFDF6E4 | 0))
+      fillRect(g, x + 9, y + h, 7, 1, (0xFFF6F3ED | 0))
+      fillRect(g, x + 10, y + h + 1, 5, 1, (0xFFF6F3ED | 0))
+      fillRect(g, x + 11, y + h + 2, 3, 1, (0xFFF6F3ED | 0))
       fillRect(g, x + 9, y + h, 1, 1, withAlpha(TH.paperEdge, 210))
       fillRect(g, x + 15, y + h, 1, 1, withAlpha(TH.paperEdge, 210))
       fillRect(g, x + 10, y + h + 1, 1, 1, withAlpha(TH.paperEdge, 210))
@@ -1229,7 +1229,7 @@
       var iy = y + 3
       var iw2 = w - 6
       var ih2 = h - 6
-      fillRect(g, ix, iy, iw2, ih2, (0xE6151008 | 0))
+      fillRect(g, ix, iy, iw2, ih2, (0xE68E826D | 0))
       fillRect(g, ix, iy, iw2, 1, (0x40FFFFFF | 0))
       var parts = previewParts(font, true)
       var need = partsWidth(font, parts)
@@ -1324,7 +1324,7 @@
         // 작은 초상 + 이름(+연필) 한 줄
         var pd = Math.min(archH, 40)
         var pcy = y + Math.floor(pd / 2)
-        fillCircle(g, innerX + Math.floor(pd / 2), pcy, pd / 2, (0xFF241708 | 0))
+        fillCircle(g, innerX + Math.floor(pd / 2), pcy, pd / 2, (0xFF958569 | 0))
         txBlit(g, 'archBg', innerX, y, pd, pd, 0, 0, 192, 160)
         drawFigure(g, mc, innerX, y, pd, pd)
         ringCircle(g, innerX + Math.floor(pd / 2), pcy, pd / 2, pd / 2 - 1, TH.brass)
@@ -1408,7 +1408,7 @@
       fillRect(g, bx + w - 1, y + er, 1, bodyH, edge)
       for (var i = 0; i < tip; i++) {
         var ww = Math.max(1, w - Math.round(w * (i + 1) / tip))
-        fillRect(g, bx + Math.floor((w - ww) / 2), y + er + bodyH + i, ww, 1, i >= tip - 1 ? (0xFF241708 | 0) : edge)
+        fillRect(g, bx + Math.floor((w - ww) / 2), y + er + bodyH + i, ww, 1, i >= tip - 1 ? (0xFF958569 | 0) : edge)
       }
     }
 
@@ -1416,8 +1416,8 @@
     function drawPencilBtn(g, font, x, y, s, mx, my) {
       var hov = hit(mx, my, x, y, s, s)
       var on = state.editing
-      if (on) vgrad(g, x, y, s, s, (0xFFFFE9A0 | 0), (0xFFC08A22 | 0))
-      else vgrad(g, x, y, s, s, hov ? (0xFF5E4228 | 0) : (0xFF4A3420 | 0), (0xFF231609 | 0))
+      if (on) vgrad(g, x, y, s, s, (0xFFF7EBD4 | 0), (0xFFDBC297 | 0))
+      else vgrad(g, x, y, s, s, hov ? (0xFFAFA189 | 0) : (0xFFA69982 | 0), (0xFF94856A | 0))
       drawBorder(g, x, y, s, s, on ? TH.woodDark : (hov ? TH.brassHi : TH.brassDark), 1)
       fillRect(g, x + 1, y + 1, s - 2, 1, (0x3AFFFFFF | 0))
       var pad2 = Math.max(2, Math.round(s * 0.20))
@@ -1543,7 +1543,7 @@
           nickBox.visible = true
         } catch (e) { }
         fillRect(g, ix - 2, cy2 - 2, iw + 4, boxH + 4, (0x66000000 | 0))
-        fillRect(g, ix - 1, cy2 - 1, iw + 2, boxH + 2, (0xFF241708 | 0))
+        fillRect(g, ix - 1, cy2 - 1, iw + 2, boxH + 2, (0xFF958569 | 0))
         drawBorder(g, ix - 2, cy2 - 2, iw + 4, boxH + 4, TH.brassDark, 1)
       }
       cy2 += boxH + 3
@@ -1629,18 +1629,18 @@
 
       var drew = txNine(g, 'card', bx, by, w, h, 10, Math.max(2, Math.min(8, Math.floor(h / 3))))
       if (!drew) {
-        vgrad(g, bx, by, w, h, (0xFFFBF1DA | 0), (0xFFE6D2A8 | 0))
+        vgrad(g, bx, by, w, h, (0xFFF6F1E9 | 0), (0xFFECE3D4 | 0))
         drawBorder(g, bx, by, w, h, TH.paperEdge, 1)
       }
-      if (!owned) fillRect(g, bx + 1, by + 1, w - 2, h - 2, t.hidden ? (0x55251F2E | 0) : (0x5546423A | 0))
+      if (!owned) fillRect(g, bx + 1, by + 1, w - 2, h - 2, t.hidden ? (0x5529262E | 0) : (0x55A4A099 | 0))
       if (equipped) {
-        fillRect(g, bx, by, w, 1, (0xFFB5730A | 0))
-        fillRect(g, bx, by + h - 1, w, 1, (0xFFB5730A | 0))
-        fillRect(g, bx, by, 1, h, (0xFFB5730A | 0))
-        fillRect(g, bx + w - 1, by, 1, h, (0xFFB5730A | 0))
+        fillRect(g, bx, by, w, 1, (0xFFD6BA89 | 0))
+        fillRect(g, bx, by + h - 1, w, 1, (0xFFD6BA89 | 0))
+        fillRect(g, bx, by, 1, h, (0xFFD6BA89 | 0))
+        fillRect(g, bx + w - 1, by, 1, h, (0xFFD6BA89 | 0))
       }
-      if (sel) drawBorder(g, bx - 1, by - 1, w + 2, h + 2, (0xFFE8C87A | 0), 1)
-      if (hov && !sel) fillRect(g, bx + 1, by + 1, w - 2, h - 2, (0x18FFE9A0 | 0))
+      if (sel) drawBorder(g, bx - 1, by - 1, w + 2, h + 2, (0xFF453D33 | 0), 1)
+      if (hov && !sel) fillRect(g, bx + 1, by + 1, w - 2, h - 2, (0x18F7EBD4 | 0))
 
       var pad = Math.max(2, Math.round(h * 0.07))
       var md = Math.max(14, Math.min(h - pad * 2, Math.round(w * 0.42)))
@@ -1752,7 +1752,7 @@
       } else if (owned) {
         stateTxt = (t.name === state.pending) ? '착용 중' : '보유 중'
         stateCol = (t.name === state.pending) ? TH.inkGoldHi : TH.green
-        chipBg = (t.name === state.pending) ? (0xFFFFE9B0 | 0) : TH.greenBg
+        chipBg = (t.name === state.pending) ? (0xFFF7EDDA | 0) : TH.greenBg
       } else {
         stateTxt = '미보유 · 적용할 수 없습니다'
         stateCol = TH.danger
@@ -2708,7 +2708,7 @@
   function drawSideTab(g, font, x, y, w, h, label, itemId, selected, hovered) {
     var drew = txThree(g, selected ? 'tabOn' : 'tabOff', x, y, w, h, 14, 6)
     if (!drew) {
-      vgrad(g, x, y, w, h, selected ? (0xFFF6D98A | 0) : (0xFF5E442A | 0), selected ? (0xFFC08A22 | 0) : (0xFF2E1E10 | 0))
+      vgrad(g, x, y, w, h, selected ? (0xFFF3E4CB | 0) : (0xFFAFA18A | 0), selected ? (0xFFDBC297 | 0) : (0xFF998B73 | 0))
       drawBorder(g, x, y, w, h, selected ? TH.brassHi : TH.brassDark, 1)
     }
     if (hovered && !selected) fillRect(g, x + 1, y + 1, w - 2, h - 2, (0x18FFFFFF | 0))

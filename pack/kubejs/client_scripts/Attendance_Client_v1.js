@@ -32,6 +32,12 @@
   }
   var A = GA.A
   var C = A.C
+  // 베이지 통일 — 공유 표는 그대로 두고 이 화면 색만 덮는다
+  C.ink=(0xFF453D33|0); C.inkSoft=(0xFF5A5044|0); C.leather=(0xFFC4B59A|0); C.leatherHi=(0xFFD8CDB8|0)
+  C.gold=(0xFFA8842C|0); C.goldHi=(0xFF453D33|0); C.goldDeep=(0xFF8A7F6C|0); C.goldDim=(0xFF8A7F6C|0)
+  C.parchment=(0xFFE6DCC8|0); C.parchment2=(0xFFD8CDB8|0); C.parchment3=(0xFFC4B59A|0)
+  C.textDark=(0xFF453D33|0); C.textSoft=(0xFF5A5044|0); C.textFaint=(0xFF7A6F5F|0)
+  C.crimson=(0xFFB03A2E|0); C.crimsonHi=(0xFF9E2B1E|0); C.green=(0xFF5F7D4F|0); C.greenHi=(0xFF4A6B3E|0)
 
   var McMinecraft = Java.loadClass('net.minecraft.client.Minecraft')
   var McScreen = Java.loadClass('net.minecraft.client.gui.screens.Screen')
@@ -600,9 +606,9 @@
   // 9. 화면 그리기 — 배경 · 창틀
   // ══════════════════════════════════════════════════════════════
   function drawBackdrop(g, w, h) {
-    fillRect(g, 0, 0, w, h, argb(0xD8, 8, 6, 4))
+    fillRect(g, 0, 0, w, h, argb(0xD8, 136, 127, 110))
     // 위아래 그라데이션으로 은은한 조명
-    vgrad(g, 0, 0, w, Math.round(h * 0.5), argb(0x38, 40, 27, 12), argb(0x00, 0, 0, 0))
+    vgrad(g, 0, 0, w, Math.round(h * 0.5), argb(0x38, 151, 136, 111), argb(0x00, 0, 0, 0))
     vgrad(g, 0, h - Math.round(h * 0.45), w, Math.round(h * 0.45), argb(0x00, 0, 0, 0), argb(0x50, 0, 0, 0))
   }
 
@@ -613,28 +619,28 @@
       return
     }
     // 폴백 그림 — 가죽 + 금테
-    vgrad(g, L.x, L.y, L.w, L.h, argb(0xFF, 45, 33, 22), argb(0xFF, 24, 18, 12))
+    vgrad(g, L.x, L.y, L.w, L.h, argb(0xFF, 153, 142, 123), argb(0xFF, 143, 133, 116))
     box(g, L.x, L.y, L.w, L.h, C.goldDeep)
-    box(g, L.x + 2, L.y + 2, L.w - 4, L.h - 4, argb(0xFF, 18, 14, 9))
+    box(g, L.x + 2, L.y + 2, L.w - 4, L.h - 4, argb(0xFF, 141, 131, 114))
     box(g, L.x + 3, L.y + 3, L.w - 6, L.h - 6, C.gold)
-    box(g, L.x + 12, L.y + 12, L.w - 24, L.h - 24, argb(0xFF, 12, 10, 6))
+    box(g, L.x + 12, L.y + 12, L.w - 24, L.h - 24, argb(0xFF, 138, 128, 112))
   }
 
   function drawRibbon(g, L) {
     var r = L.ribbon
     var ok = blitTex(g, A.TEX.ribbon, r.x, r.y, r.w, r.h)
     if (!ok) {
-      vgrad(g, r.x + 6, r.y + 4, r.w - 12, r.h - 8, argb(0xFF, 58, 42, 24), argb(0xFF, 34, 24, 14))
+      vgrad(g, r.x + 6, r.y + 4, r.w - 12, r.h - 8, argb(0xFF, 159, 146, 123), argb(0xFF, 148, 136, 115))
       box(g, r.x + 6, r.y + 4, r.w - 12, r.h - 8, C.goldDim)
-      box(g, r.x + 7, r.y + 5, r.w - 14, r.h - 10, argb(0xFF, 20, 15, 9))
+      box(g, r.x + 7, r.y + 5, r.w - 14, r.h - 10, argb(0xFF, 142, 131, 112))
     }
     // 왼쪽 밀랍 인장 = 지금 사이클 번호
     var waxX = r.x + 18
     var waxY = r.y + Math.round((r.h - 15) / 2)
     if (!blitTex(g, A.TEX.wax, waxX, waxY, 15, 15)) {
-      ringCircle(g, waxX + 7, waxY + 7, 6, argb(0xFF, 120, 36, 28), 3)
+      ringCircle(g, waxX + 7, waxY + 7, 6, argb(0xFF, 120, 53, 46), 3)
     }
-    drawCenterScaled(g, L.fontRef, String(L.cycleNum || 1), waxX + 7, waxY + 4, 0.8, argb(0xFF, 255, 232, 200), true)
+    drawCenterScaled(g, L.fontRef, String(L.cycleNum || 1), waxX + 7, waxY + 4, 0.8, argb(0xFF, 69, 61, 51), true)
   }
 
   function drawTitle(g, font, L, st) {
@@ -650,10 +656,10 @@
     // 리본 아래 부제 — 위쪽 빈 자리를 채우고 규칙을 알려 준다
     var subY = L.y + 22
     var subTxt = '매일 한 번 도장을 찍어 보상을 받으세요'
-    drawCenterScaled(g, font, subTxt, gx, subY, 0.86, argb(0xC0, 226, 196, 148), true)
+    drawCenterScaled(g, font, subTxt, gx, subY, 0.86, argb(0xC0, 69, 61, 51), true)
     var half = Math.round(strW(font, subTxt) * 0.43) + 8
-    dashedLine(g, L.gx, subY + 4, Math.max(0, gx - half - L.gx), argb(0x60, 190, 160, 104))
-    dashedLine(g, gx + half, subY + 4, Math.max(0, L.gx + L.gridW - (gx + half)), argb(0x60, 190, 160, 104))
+    dashedLine(g, L.gx, subY + 4, Math.max(0, gx - half - L.gx), argb(0x60, 218, 204, 181))
+    dashedLine(g, gx + half, subY + 4, Math.max(0, L.gx + L.gridW - (gx + half)), argb(0x60, 218, 204, 181))
   }
 
   // ══════════════════════════════════════════════════════════════
@@ -681,9 +687,9 @@
     var ok = blitTex(g, tex, r.x, r.y, r.w, r.h)
     if (!ok) {
       // 폴백: 1px 베벨 카드
-      var top = done ? argb(0xFF, 62, 48, 28) : argb(0xFF, 40, 31, 20)
-      var bot = done ? argb(0xFF, 38, 28, 16) : argb(0xFF, 24, 18, 12)
-      bevelBox(g, r.x, r.y, r.w, r.h, top, bot, done ? C.goldDim : argb(0xFF, 16, 12, 8))
+      var top = done ? argb(0xFF, 160, 148, 127) : argb(0xFF, 151, 140, 122)
+      var bot = done ? argb(0xFF, 150, 138, 117) : argb(0xFF, 143, 133, 116)
+      bevelBox(g, r.x, r.y, r.w, r.h, top, bot, done ? C.goldDim : argb(0xFF, 140, 130, 113))
     }
 
     if (done) {
@@ -692,15 +698,15 @@
     }
 
     if (isSel) {
-      box(g, r.x - 1, r.y - 1, r.w + 2, r.h + 2, argb(0xCC, 255, 236, 176))
+      box(g, r.x - 1, r.y - 1, r.w + 2, r.h + 2, argb(0xCC, 247, 237, 218))
     } else if (isHover) {
-      box(g, r.x, r.y, r.w, r.h, argb(0x88, 240, 220, 170))
+      box(g, r.x, r.y, r.w, r.h, argb(0x88, 241, 231, 214))
     }
 
     // 날짜 숫자 — 양피지 위라 어두운 잉크. 찍힌 칸은 살짝 바랜 색.
-    var numCol = argb(0xFF, 86, 62, 30)
-    if (done) numCol = argb(0xFF, 132, 96, 44)
-    if (isToday) numCol = argb(0xFF, 150, 34, 26)
+    var numCol = argb(0xFF, 86, 79, 66)
+    if (done) numCol = argb(0xFF, 132, 121, 101)
+    if (isToday) numCol = argb(0xFF, 150, 57, 51)
     drawStr(g, font, String(r.day), r.x + 3, r.y + 3, numCol, true)
 
     // 완주 칸은 상자 아이콘 — 오늘 칸은 「오늘」 표와 겹치지 않게 위쪽에
@@ -718,9 +724,9 @@
       var tagW = strW(font, '오늘') + 6
       var tx = r.x + Math.round((r.w - tagW) / 2)
       var ty = r.y + r.h - 10
-      fillRect(g, tx, ty, tagW, 9, argb(0xE0, 120, 30, 24))
-      box(g, tx, ty, tagW, 9, argb(0xFF, 240, 200, 140))
-      drawCenterScaled(g, font, '오늘', r.x + r.w / 2, ty + 1, 0.82, argb(0xFF, 255, 232, 196), false)
+      fillRect(g, tx, ty, tagW, 9, argb(0xE0, 120, 48, 43))
+      box(g, tx, ty, tagW, 9, argb(0xFF, 241, 227, 203))
+      drawCenterScaled(g, font, '오늘', r.x + r.w / 2, ty + 1, 0.82, argb(0xFF, 69, 61, 51), false)
     }
   }
 
@@ -840,8 +846,8 @@
 
     // 금빛 명판 (버튼과 같은 텍스처) — 도장이 찍히는 순간 툭 나타난다
     if (!blitNine(g, A.TEX.btnGold, x, y, w, h)) {
-      fillRect(g, x, y, w, h, argb(0xF0, 40, 13, 9))
-      box(g, x, y, w, h, argb(0xFF, 238, 196, 116))
+      fillRect(g, x, y, w, h, argb(0xF0, 40, 18, 15))
+      box(g, x, y, w, h, argb(0xFF, 240, 223, 193))
     }
     for (var dxi = 0; dxi < 2; dxi++) {
       var dx2 = dxi === 0 ? x - 4 : x + w + 4
@@ -865,7 +871,7 @@
         if (el > 190 && el < 420) {
           var shake = Math.round(Math.sin((el - 190) / 18) * (1 - (el - 190) / 230) * 2)
           if (shake !== 0) {
-            fillRect(g, r.x + shake, r.y, 1, r.h, argb(0x60, 255, 226, 150))
+            fillRect(g, r.x + shake, r.y, 1, r.h, argb(0x60, 247, 233, 209))
           }
         }
       }
@@ -882,9 +888,9 @@
     var pw = L.pw
     var ph = L.ph
     if (!blitNine(g, A.TEX.page, px, py, pw, ph)) {
-      vgrad(g, px, py, pw, ph, argb(0xF2, 42, 33, 22), argb(0xF2, 26, 20, 13))
-      box(g, px, py, pw, ph, argb(0xFF, 16, 12, 8))
-      box(g, px + 1, py + 1, pw - 2, ph - 2, argb(0xFF, 92, 70, 34))
+      vgrad(g, px, py, pw, ph, argb(0xF2, 152, 141, 124), argb(0xF2, 144, 134, 117))
+      box(g, px, py, pw, ph, argb(0xFF, 140, 130, 113))
+      box(g, px + 1, py + 1, pw - 2, ph - 2, argb(0xFF, 174, 159, 132))
     }
 
     var day = panelDay(st)
@@ -898,16 +904,16 @@
     if (st.days >= A.CYCLE && !st.claimedToday) head = '다음 출석부 1일차'
     else if (done) head = day + '일차 · 완료'
     else if (isToday && st.todayClaimable) head = day + '일차 · 오늘'
-    drawTextScaled(g, font, head, px + 8, py + 7, 1.0, done ? argb(0xFF, 200, 176, 128) : C.goldHi, true)
+    drawTextScaled(g, font, head, px + 8, py + 7, 1.0, done ? argb(0xFF, 90, 80, 68) : C.goldHi, true)
 
     // 완주 배지
     if (reward.mile > 0) {
       var badgeW = 30
       var bx = px + pw - badgeW - 7
       var by = py + 6
-      fillRect(g, bx, by, badgeW, 10, argb(0xE0, 118, 30, 24))
-      box(g, bx, by, badgeW, 10, argb(0xFF, 246, 206, 140))
-      drawCenterScaled(g, font, '완주', bx + badgeW / 2, by + 1, 0.8, argb(0xFF, 255, 236, 200), false)
+      fillRect(g, bx, by, badgeW, 10, argb(0xE0, 118, 48, 43))
+      box(g, bx, by, badgeW, 10, argb(0xFF, 243, 229, 203))
+      drawCenterScaled(g, font, '완주', bx + badgeW / 2, by + 1, 0.8, argb(0xFF, 69, 61, 51), false)
     }
 
     // 금액
@@ -916,12 +922,12 @@
       ringCircle(g, px + 13, my2 + 5, 4, C.goldDeep, 2)
     }
     var moneyText = fmtMoney(reward.money) + '원'
-    drawTextScaled(g, font, moneyText, px + 21, my2 + 1, 1.12, argb(0xFF, 138, 88, 14), true)
+    drawTextScaled(g, font, moneyText, px + 21, my2 + 1, 1.12, argb(0xFF, 138, 122, 95), true)
 
     // 아이템 목록 — 최대 4종까지 한 줄에 하나씩
     var iy = py + 33
     if (items.length === 0) {
-      drawStr(g, font, '재료 없음', px + 9, iy + 1, argb(0xFF, 132, 110, 74), false)
+      drawStr(g, font, '재료 없음', px + 9, iy + 1, argb(0xFF, 132, 125, 112), false)
     } else {
       for (var i = 0; i < items.length && i < 4; i++) {
         var row = iy + i * 12
@@ -934,22 +940,22 @@
 
     // 구분선
     var dy = py + 84
-    dashedLine(g, px + 8, dy, pw - 16, argb(0x66, 210, 180, 120))
+    dashedLine(g, px + 8, dy, pw - 16, argb(0x66, 227, 214, 190))
 
     // 연속 · 누적
-    drawTextScaled(g, font, '연속 ' + st.streak + '일 · 최고 ' + st.best + '일', px + 8, dy + 6, 0.94, argb(0xFF, 74, 56, 30), false)
-    drawTextScaled(g, font, '누적 ' + st.total + '일 · ' + st.cycle + '번째 출석부', px + 8, dy + 18, 0.94, argb(0xFF, 92, 72, 42), false)
+    drawTextScaled(g, font, '연속 ' + st.streak + '일 · 최고 ' + st.best + '일', px + 8, dy + 6, 0.94, argb(0xFF, 74, 68, 59), false)
+    drawTextScaled(g, font, '누적 ' + st.total + '일 · ' + st.cycle + '번째 출석부', px + 8, dy + 18, 0.94, argb(0xFF, 92, 86, 74), false)
 
     // 도장 진행
     var barY = dy + 26
-    drawTextScaled(g, font, '도장 ' + st.days + ' / ' + A.CYCLE, px + 8, barY, 0.94, argb(0xFF, 58, 42, 22), true)
+    drawTextScaled(g, font, '도장 ' + st.days + ' / ' + A.CYCLE, px + 8, barY, 0.94, argb(0xFF, 58, 53, 45), true)
     var bw = pw - 16
     var bx2 = px + 8
-    fillRect(g, bx2, barY + 12, bw, 5, argb(0xFF, 22, 16, 10))
-    box(g, bx2, barY + 12, bw, 5, argb(0xFF, 90, 68, 34))
+    fillRect(g, bx2, barY + 12, bw, 5, argb(0xFF, 142, 132, 113))
+    box(g, bx2, barY + 12, bw, 5, argb(0xFF, 173, 158, 132))
     var fillW = Math.round(bw * clamp(st.days / A.CYCLE, 0, 1))
     if (fillW > 0) {
-      vgrad(g, bx2 + 1, barY + 13, Math.max(1, fillW - 1), 3, argb(0xFF, 255, 224, 150), argb(0xFF, 200, 150, 60))
+      vgrad(g, bx2 + 1, barY + 13, Math.max(1, fillW - 1), 3, argb(0xFF, 247, 233, 209), argb(0xFF, 223, 201, 163))
     }
     // 다음 완주
     var nextMile = 0
@@ -957,7 +963,7 @@
       if (st.days < A.MILESTONES[m].day) { nextMile = A.MILESTONES[m].day; break }
     }
     var hint = nextMile > 0 ? ('다음 완주까지 ' + (nextMile - st.days) + '일') : '이번 출석부 완주!'
-    drawTextScaled(g, font, hint, px + 8, barY + 20, 0.9, argb(0xFF, 104, 82, 48), false)
+    drawTextScaled(g, font, hint, px + 8, barY + 20, 0.9, argb(0xFF, 104, 97, 84), false)
 
     // 수령 대기 / 밀린 금액
     var noteY = py + ph - 15
@@ -966,9 +972,9 @@
       drawTextScaled(g, font, '수령 대기 ' + st.pendingCount + '개', px + 8, noteY, 0.94,
         argb(Math.round(255 * blink), 168, 44, 30), true)
     } else if (st.owed > 0) {
-      drawTextScaled(g, font, '밀린 금액 ' + fmtMoney(st.owed) + '원', px + 8, noteY, 0.9, argb(0xFF, 170, 60, 30), true)
+      drawTextScaled(g, font, '밀린 금액 ' + fmtMoney(st.owed) + '원', px + 8, noteY, 0.9, argb(0xFF, 90, 80, 68), true)
     } else if (shouldShowHint(st)) {
-      drawTextScaled(g, font, '칸을 눌러 보상 보기', px + 8, noteY, 0.86, argb(0xFF, 128, 106, 70), false)
+      drawTextScaled(g, font, '칸을 눌러 보상 보기', px + 8, noteY, 0.86, argb(0xFF, 128, 121, 108), false)
     }
   }
 
@@ -982,20 +988,20 @@
   // ══════════════════════════════════════════════════════════════
   function drawGauge(g, font, L, st, now) {
     var G0 = L.gauge
-    drawTextScaled(g, font, '완주 보상', G0.x + 1, G0.y + 3, 0.92, argb(0xFF, 220, 196, 150), true)
+    drawTextScaled(g, font, '완주 보상', G0.x + 1, G0.y + 3, 0.92, argb(0xFF, 90, 80, 68), true)
 
     var barX = G0.x + 58
     var barW = G0.w - 62
     var barY = G0.y + 10
     var barH = 6
-    vgrad(g, barX, barY, barW, barH, argb(0xFF, 44, 33, 20), argb(0xFF, 30, 22, 13))
-    box(g, barX - 1, barY - 1, barW + 2, barH + 2, argb(0xFF, 104, 80, 42))
-    box(g, barX, barY, barW, barH, argb(0xFF, 14, 10, 6))
+    vgrad(g, barX, barY, barW, barH, argb(0xFF, 152, 141, 121), argb(0xFF, 146, 135, 115))
+    box(g, barX - 1, barY - 1, barW + 2, barH + 2, argb(0xFF, 179, 164, 139))
+    box(g, barX, barY, barW, barH, argb(0xFF, 139, 128, 109))
     var fw = Math.round(barW * clamp(st.days / A.CYCLE, 0, 1))
     if (fw > 0) {
-      vgrad(g, barX, barY, fw, barH, argb(0xFF, 255, 230, 158), argb(0xFF, 188, 136, 52))
-      fillRect(g, barX, barY, fw, 1, argb(0xFF, 255, 246, 200))
-      fillRect(g, barX + fw - 1, barY, 1, barH, argb(0xFF, 255, 240, 180))
+      vgrad(g, barX, barY, fw, barH, argb(0xFF, 247, 234, 212), argb(0xFF, 217, 195, 157))
+      fillRect(g, barX, barY, fw, 1, argb(0xFF, 247, 240, 227))
+      fillRect(g, barX + fw - 1, barY, 1, barH, argb(0xFF, 247, 237, 220))
     }
 
     for (var i = 0; i < A.MILESTONES.length; i++) {
@@ -1011,13 +1017,13 @@
         ringCircle(g, nx, cy, 8, argb(Math.round(90 + 120 * pulse), 255, 206, 120), 1)
       }
       if (lit) {
-        ringCircle(g, nx, cy, 7, argb(0x55, 255, 214, 130), 1)
+        ringCircle(g, nx, cy, 7, argb(0x55, 247, 230, 201), 1)
       }
       if (!blitTex(g, tex, nx - 6, cy - 6, 13, 13)) {
         ringCircle(g, nx, cy, 5, lit ? C.goldHi : C.goldDeep, 2)
       }
       drawCenterScaled(g, font, ms.short, nx, barY + barH + 5, 0.78,
-        lit ? argb(0xFF, 255, 226, 158) : argb(0xFF, 180, 158, 118), true)
+        lit ? argb(0xFF, 247, 234, 212) : argb(0xFF, 214, 203, 186), true)
     }
   }
 
@@ -1035,24 +1041,24 @@
     var tex = enabled ? A.TEX.btnGold : A.TEX.btnOff
     var ok = blitNine(g, tex, rect.x, rect.y, rect.w, rect.h)
     if (!ok) {
-      var top = enabled ? argb(0xFF, 92, 68, 30) : argb(0xFF, 46, 38, 28)
-      var bot = enabled ? argb(0xFF, 54, 38, 16) : argb(0xFF, 28, 22, 16)
+      var top = enabled ? argb(0xFF, 174, 158, 129) : argb(0xFF, 153, 145, 131)
+      var bot = enabled ? argb(0xFF, 157, 142, 115) : argb(0xFF, 145, 137, 122)
       vgrad(g, rect.x, rect.y, rect.w, rect.h, top, bot)
-      box(g, rect.x, rect.y, rect.w, rect.h, enabled ? C.gold : argb(0xFF, 30, 24, 16))
-      box(g, rect.x + 1, rect.y + 1, rect.w - 2, rect.h - 2, enabled ? argb(0xFF, 60, 44, 20) : argb(0xFF, 20, 16, 11))
+      box(g, rect.x, rect.y, rect.w, rect.h, enabled ? C.gold : argb(0xFF, 146, 137, 120))
+      box(g, rect.x + 1, rect.y + 1, rect.w - 2, rect.h - 2, enabled ? argb(0xFF, 160, 145, 119) : argb(0xFF, 142, 133, 117))
     }
     if (enabled && hover) {
-      fillRect(g, rect.x + 2, rect.y + 2, rect.w - 4, rect.h - 4, argb(0x24, 255, 240, 200))
+      fillRect(g, rect.x + 2, rect.y + 2, rect.w - 4, rect.h - 4, argb(0x24, 247, 240, 227))
     }
     if (enabled && pulse) {
       var pulse2 = 0.5 + 0.5 * Math.sin(now / 300)
       box(g, rect.x - 1, rect.y - 1, rect.w + 2, rect.h + 2, argb(Math.round(60 + 110 * pulse2), 255, 214, 130))
     }
 
-    var col = enabled ? argb(0xFF, 255, 236, 180) : argb(0xFF, 140, 126, 104)
+    var col = enabled ? argb(0xFF, 69, 61, 51) : argb(0xFF, 140, 135, 127)
     if (sub) {
       drawCenterScaled(g, font, label, rect.x + rect.w / 2, rect.y + 4, 1.0, col, true)
-      drawCenterScaled(g, font, sub, rect.x + rect.w / 2, rect.y + 13, 0.78, argb(0xFF, 210, 190, 150), false)
+      drawCenterScaled(g, font, sub, rect.x + rect.w / 2, rect.y + 13, 0.78, argb(0xFF, 90, 80, 68), false)
     } else {
       drawCenterScaled(g, font, label, rect.x + rect.w / 2, rect.y + Math.round((rect.h - 9) / 2), 1.0, col, true)
     }
@@ -1103,10 +1109,10 @@
     if (ty + th > h - 4) ty = h - th - 4
     if (tx < 4) tx = 4
     if (ty < 4) ty = 4
-    fillRect(g, tx, ty, tw, th, argb(0xEE, 18, 14, 9))
-    box(g, tx, ty, tw, th, argb(0xFF, 150, 118, 60))
+    fillRect(g, tx, ty, tw, th, argb(0xEE, 141, 131, 114))
+    box(g, tx, ty, tw, th, argb(0xFF, 200, 183, 154))
     for (var k = 0; k < lines.length; k++) {
-      var col = k === 0 ? C.goldHi : (k === lines.length - 1 && lines[k] === '완료' ? argb(0xFF, 150, 200, 150) : argb(0xFF, 226, 208, 168))
+      var col = k === 0 ? C.goldHi : (k === lines.length - 1 && lines[k] === '완료' ? argb(0xFF, 87, 110, 87) : argb(0xFF, 69, 61, 51))
       drawStr(g, font, lines[k], tx + 5, ty + 3 + k * 10, col, true)
     }
   }
@@ -1232,9 +1238,9 @@
         var closeX = L.x + L.w - 28
         var closeY = L.y + 6
         var closeHov = hit(mx, my, closeX, closeY, 14, 14)
-        fillRect(g, closeX, closeY, 14, 14, closeHov ? argb(0xE0, 120, 34, 26) : argb(0x90, 28, 20, 12))
-        box(g, closeX, closeY, 14, 14, closeHov ? argb(0xFF, 255, 220, 160) : argb(0xFF, 120, 92, 48))
-        drawCenterScaled(g, font, '×', closeX + 7, closeY + 3, 1.0, argb(0xFF, 255, 226, 180), false)
+        fillRect(g, closeX, closeY, 14, 14, closeHov ? argb(0xE0, 120, 51, 45) : argb(0x90, 145, 134, 114))
+        box(g, closeX, closeY, 14, 14, closeHov ? argb(0xFF, 247, 235, 212) : argb(0xFF, 187, 171, 144))
+        drawCenterScaled(g, font, '×', closeX + 7, closeY + 3, 1.0, argb(0xFF, 69, 61, 51), false)
         pushClick(closeX, closeY, 14, 14, 'close')
 
         // 메인 버튼
@@ -1252,7 +1258,7 @@
           drawButton(g, font, colRect, '수령 대기 받기', null, true, cHov, now, pushClick, 'collect', true)
         } else {
           drawTextScaled(g, font, 'R 새로고침 · ESC 닫기', colRect.x + 2, colRect.y + 4, 0.82,
-            argb(0xFF, 168, 150, 116), false)
+            argb(0xFF, 208, 199, 184), false)
         }
 
         // 연출
@@ -1263,7 +1269,7 @@
         var msg = statusText(st, now)
         if (msg) {
           var sc2 = fitText(font, msg, L.status.w, 1.0)
-          drawCenterScaled(g, font, msg, L.status.x + L.status.w / 2, L.status.y, Math.min(1.0, sc2), argb(0xFF, 236, 218, 176), true)
+          drawCenterScaled(g, font, msg, L.status.x + L.status.w / 2, L.status.y, Math.min(1.0, sc2), argb(0xFF, 69, 61, 51), true)
         }
 
         if (st.hoverDay) drawTooltip(g, font, st, L, mx, my, W, H)

@@ -19,13 +19,13 @@
 
   var C = {
     dim: (0x9E000000 | 0), shadow: (0x80000000 | 0),
-    ink: (0xFF3A2A16 | 0), inkSoft: (0xFF5C4226 | 0), inkFaint: (0xFF7C6140 | 0),
-    paper: (0xFFF6E7C3 | 0), paperHi: (0xFFFFF4D2 | 0), paperDk: (0xFFDCC79A | 0),
-    outerHi: (0xFFE3C184 | 0), outerLo: (0xFFC9A25E | 0),
-    line: (0xFFB08A46 | 0), gold: (0xFFC9A24C | 0), goldLo: (0xFFB08A46 | 0),
-    cream: (0xFFFFF4D2 | 0), white: (0xFFFFF8E7 | 0),
-    green: (0xFF2E8F62 | 0), red: (0xFFB03A2E | 0), blue: (0xFF1F4C7A | 0),
-    slotBg: (0x66DCC79A | 0), slotEdge: (0xFFB08A46 | 0)
+    ink: (0xFF453D33 | 0), inkSoft: (0xFF5A5044 | 0), inkFaint: (0xFF7A6F5F | 0),
+    paper: (0xFFE6DCC8 | 0), paperHi: (0xFFE6DCC8 | 0), paperDk: (0xFFD8CDB8 | 0),
+    outerHi: (0xFFD8CDB8 | 0), outerLo: (0xFFC4B59A | 0),
+    line: (0xFF8A7F6C | 0), gold: (0xFFA8842C | 0), goldLo: (0xFF8A7F6C | 0),
+    cream: (0xFFE6DCC8 | 0), white: (0xFFE6DCC8 | 0),
+    green: (0xFF5F7D4F | 0), red: (0xFFB05248 | 0), blue: (0xFF48617A | 0),
+    slotBg: (0x66D8CDB8 | 0), slotEdge: (0xFF8A7F6C | 0)
   }
 
   function safe(label, fn) {
@@ -165,7 +165,7 @@
   }
   function durColorOf(ratio) {
     if (ratio > 0.5) return C.green
-    if (ratio > 0.25) return (0xFFB06E00 | 0)
+    if (ratio > 0.25) return (0xFFD4B683 | 0)
     return C.red
   }
   function drawItemAt(g, rec, cx, cy, scale, zBase) {
@@ -337,7 +337,7 @@
     } catch (e) { pushed = false }
     try {
       fillRect(g, tx - 1, ty - 1, boxW + 2, boxH + 2, (0x70000000 | 0))
-      vgrad(g, tx, ty, boxW, boxH, (0xFFFFF9E6 | 0), C.paper)
+      vgrad(g, tx, ty, boxW, boxH, (0xFFF7F4EE | 0), C.paper)
       box(g, tx, ty, boxW, boxH, C.goldLo)
       var ly = ty + 4
       for (i = 0; i < lines.length; i++) {
@@ -489,7 +489,7 @@
     var rec = st.items[ref] || null
     var hov = hit(mx, my, x, y, w, h)
     var selected = st.selected && st.selected.ref === ref
-    fillRect(g, x, y, w, h, hov ? (0x88FFF4D2 | 0) : C.slotBg)
+    fillRect(g, x, y, w, h, hov ? (0x88F7F1E7 | 0) : C.slotBg)
     box(g, x, y, w, h, selected ? C.gold : C.slotEdge)
     if (selected) box(g, x + 1, y + 1, w - 2, h - 2, C.gold)
     var iconCy = labelBelow ? y + (h - 9) / 2 : y + h / 2
@@ -530,7 +530,7 @@
     // 오래된 양피지 외곽 + 밝은 안쪽
     vgrad(g, L.x, L.y, L.w, L.h, C.outerHi, C.outerLo)
     box(g, L.x, L.y, L.w, L.h, C.goldLo)
-    box(g, L.x + 2, L.y + 2, L.w - 4, L.h - 4, (0x99C9A24C | 0))
+    box(g, L.x + 2, L.y + 2, L.w - 4, L.h - 4, (0x99DFCCAA | 0))
     vgrad(g, L.x + 8, L.y + 8, L.w - 16, L.h - 16, C.paperHi, C.paper)
     box(g, L.x + 8, L.y + 8, L.w - 16, L.h - 16, C.line)
 
