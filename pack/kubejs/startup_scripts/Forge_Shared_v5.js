@@ -12,6 +12,12 @@
 //   kubejs/server_scripts/NoMending_v1.js          (수선 차단 — 이미 붙은 수선 정리)
 //   kubejs/assets/kubejs/...                      ← 재료 아이템 · GUI(forge_v15/engrave_v1/appraise_v1)
 //
+// ── v16 (2026-12-18) — 각인 수만큼 수리비 인상
+//   형락님: "각인도 수리비 영향 조금만줘"
+//   채워진 각인 1칸당 수리비 +10% (빈 칸은 0). 서버·클라이언트 모두
+//   repairQuote 에 실제 각인 칸(slots)을 넘겨 표시=실제 청구를 일치시킨다.
+//   예) 유니크 다이아 곡괭이 +7 각인 3칸 완전 손상 29,820원 → 38,770원.
+//
 // ── v15 (2026-12-18) — 좋은 장비 수리비 인상 ─────────────────────
 //   형락님: "좋은 장비 수리비 조금 올려줘"
 //   유니크 이상 등급 배수만 약 40% 인상 (유니크 3.0→4.2 · 레전드리 4.0→5.6 ·
@@ -322,6 +328,7 @@
   // ══════════════════════════════════════════════════════════════
   // 5-b. 수리(Repair) 비용 — 모루 「수리」 탭
   //    수리비 = 손상 비율 × 기본가(재질·종류) × 등급 배수 × (1 + 강화 보정)
+  //             × (1 + 각인 보정)
   //      · FULL[재질][종류] = 내구도가 완전히 0 이 됐을 때의 수리비(원).
   //        (2026-12-15 상향) 다이아몬드 검 5,000 · 다이아몬드 흉갑 18,000 ·
   //          네더라이트 흉갑 100,000 · 겉날개 180,000 — 상점가의 22~28% 수준.
@@ -330,12 +337,14 @@
   //      · 손상 50% 면 절반, 최소 1,000원, 10원 단위 반올림.
   //      · 등급 배수: 미확인·노말 1.0 → 신화 7.7 (좋은 장비일수록 손이 더 간다)
   //      · 강화 보정: +1마다 +6% ( +20 = 2.2배 ) — 강화된 장비일수록 복구가 어렵다
+  //      · 각인 보정: 채워진 각인 1칸마다 +10% ( 최대 6칸 = 1.6배 )
   //    표를 바꾸면 서버·클라이언트·미리보기가 모두 이 함수를 쓰므로 같이 따라옵니다.
   // ══════════════════════════════════════════════════════════════
   var REPAIR = {
     MIN: 1000,
     STEP: 10,
     ENH_PER: 0.06,
+    ENGRAVE_PER: 0.10,
     FULL: {
       wood: { weapon: 800, tool: 700, armor: 1000 },
       stone: { weapon: 1200, tool: 1100, armor: 1500 },
@@ -501,8 +510,11 @@
 
   // 수리 한 번 견적
   //   damage / maxDamage : 지금 손상도와 최대 내구도 (0 이면 수리 불필요)
-  //   반환 { ok, gold, ratio, pct, max, damage, cur, full, gradeMult, enhMult }
-  function repairQuote(itemId, damage, maxDamage, enh, grade) {
+  //   engraves : 채워진 각인 칸 수(숫자) 또는 slots 배열 — 배열이면 id 있는 칸만 센다.
+  //              생략하면 0칸(옛 호출 호환).
+  //   반환 { ok, gold, ratio, pct, max, damage, cur, full, gradeMult, enhMult,
+  //          engraveCount, engraveMult }
+  function repairQuote(itemId, damage, maxDamage, enh, grade, engraves) {
     var mRaw = Number(maxDamage)
     var dRaw = Number(damage)
     var m = isFinite(mRaw) ? Math.floor(mRaw) : 0
@@ -513,7 +525,7 @@
     var out = {
       ok: false, gold: 0, ratio: 0, pct: 0,
       max: m, damage: m > 0 ? d : 0, cur: m > 0 ? (m - d) : 0,
-      full: 0, gradeMult: 1, enhMult: 1
+      full: 0, gradeMult: 1, enhMult: 1, engraveCount: 0, engraveMult: 1
     }
     if (m <= 0) return out
     out.ratio = d / m
@@ -522,9 +534,20 @@
     out.full = full
     out.gradeMult = REPAIR.GRADE_MULT[gradeIdOf(grade)] || 1
     out.enhMult = 1 + clampInt(enh, 0, F.MAX_ENH) * REPAIR.ENH_PER
+    var engCount = 0
+    if (engraves && typeof engraves === 'object' && typeof engraves.length === 'number') {
+      for (var ei = 0; ei < engraves.length && ei < F.MAX_SLOTS; ei++) {
+        var es = engraves[ei]
+        if (es && es.id) engCount++
+      }
+    } else {
+      engCount = clampInt(engraves, 0, F.MAX_SLOTS)
+    }
+    out.engraveCount = engCount
+    out.engraveMult = 1 + engCount * REPAIR.ENGRAVE_PER
     if (d <= 0) return out
     if (!isFinite(full) || full <= 0) return out
-    var raw = full * out.ratio * out.gradeMult * out.enhMult
+    var raw = full * out.ratio * out.gradeMult * out.enhMult * out.engraveMult
     var gold = Math.round(raw / REPAIR.STEP) * REPAIR.STEP
     if (!isFinite(gold)) return out
     if (gold < REPAIR.MIN) gold = REPAIR.MIN

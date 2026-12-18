@@ -81,7 +81,7 @@
 // ── v9 (2026-12-15) ──────────────────────────────────────────────
 //  1) 모루 창에 「수리」 탭이 붙었습니다 (forge:repair).
 //     · 손상된(damage > 0) 장비만 수리. 내구도가 가득 찬 장비는 거절합니다.
-//     · 비용은 ForgeCore(Forge_Shared)의 S.repairQuote — 손상 비율 × 기본가 × 등급 × 강화 보정,
+//     · 비용은 ForgeCore(Forge_Shared)의 S.repairQuote — 손상 비율 × 기본가 × 등급 × 강화 보정 × 각인 보정(칸당 +10%),
 //       최소 1,000원. 관리자 무료 세션(/강화 관리)이면 0원.
 //     · stack.setDamageValue(0) 으로 내구도를 100% 복구하고, fsys_enh/fsys_lock/fsys_grade/
 //       fsys_seal1~6 과 minecraft:enchantments 는 건드리지 않습니다 (복구 뒤 한 번 더 확인).
@@ -2693,7 +2693,7 @@
   // ══════════════════════════════════════════════════════════════
   // 수리 — 손상된 장비의 내구도를 100% 로 (강화·각인·잠금은 그대로)
   //   · 잠긴 장비도 수리할 수 있다 (잠금은 강화·각인만 막는다)
-  //   · 비용은 서버가 실제 아이템(damage/maxDamage/강화/등급)으로 다시 계산한다
+  //   · 비용은 서버가 실제 아이템(damage/maxDamage/강화/등급/각인 칸)으로 다시 계산한다
   // ══════════════════════════════════════════════════════════════
   function runRepair(player, key, expectId, win) {
     var stack = stackAt(player, key)
@@ -2708,7 +2708,7 @@
     if (maxDmg <= 0) { sendForge(player, '내구도가 없는 아이템은 수리할 수 없습니다.'); return }
     var dmgBefore = Math.min(maxDmg, itemDamageOf(stack))
     var state = stateOf(stack)
-    var quote = S.repairQuote(state.itemId, dmgBefore, maxDmg, state.enh, state.grade)
+    var quote = S.repairQuote(state.itemId, dmgBefore, maxDmg, state.enh, state.grade, state.slots)
     // 수리비 NaN/비정상값 방지 — 견적이 숫자가 아니면 과금하지 않는다
     if (!quote || isNaN(Number(quote.gold)) || !isFinite(Number(quote.gold)) || Number(quote.gold) < 0) {
       sendForge(player, '수리비를 계산하지 못했습니다. 잠시 후 다시 시도해 주세요.')

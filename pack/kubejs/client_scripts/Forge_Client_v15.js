@@ -2520,12 +2520,12 @@
     if (state.tab === 'repair') {
       var dpR = dmgPartsOf(item)
       var yR = drawPanelHead(g, font, r, '수리', item ? (dpR.pct > 0 ? ('손상 ' + dpR.pct + '%') : '가득') : '')
-      // 수리비 안내 — 장비를 고르기 전에도 보이게 (강화 단계·장비 등급이 높을수록 비싸진다)
+      // 수리비 안내 — 장비를 고르기 전에도 보이게 (강화·등급·각인이 많을수록 비싸진다)
       var drawRepairCostNote = function (ny) {
         if (ny + 30 > r.y + r.h - 2) return ny
         drawInset(g, r.x + 3, ny, r.w - 6, 30)
         box(g, r.x + 3, ny, r.w - 6, 30, argb(160, 0xB08A4C))
-        drawFitCentered(g, font, '강화 단계·장비 등급이', r.x + r.w / 2, ny + 2, r.w - 10, 1, T.amber, true)
+        drawFitCentered(g, font, '강화·등급·각인이', r.x + r.w / 2, ny + 2, r.w - 10, 1, T.amber, true)
         drawFitCentered(g, font, '높을수록 수리비가', r.x + r.w / 2, ny + 11, r.w - 10, 1, T.amber, true)
         drawFitCentered(g, font, '올라갑니다', r.x + r.w / 2, ny + 20, r.w - 10, 1, T.amber, true)
         return ny + 34
@@ -2985,7 +2985,7 @@
     if (!it) return { ok: false, gold: 0, pct: 0, max: 0, damage: 0, cur: 0 }
     try {
       if (typeof S.repairQuote === 'function') {
-        var q = S.repairQuote(it.itemId, it.dmg || 0, it.maxDmg || 0, it.enh || 0, it.grade || '')
+        var q = S.repairQuote(it.itemId, it.dmg || 0, it.maxDmg || 0, it.enh || 0, it.grade || '', it.slots || [])
         if (!q || isNaN(Number(q.gold)) || !isFinite(Number(q.gold)) || Number(q.gold) < 0) {
           return { ok: false, gold: 0, pct: 0, max: 0, damage: 0, cur: 0 }
         }
