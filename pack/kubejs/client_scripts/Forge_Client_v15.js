@@ -2520,7 +2520,17 @@
     if (state.tab === 'repair') {
       var dpR = dmgPartsOf(item)
       var yR = drawPanelHead(g, font, r, '수리', item ? (dpR.pct > 0 ? ('손상 ' + dpR.pct + '%') : '가득') : '')
-      if (!item) return
+      // 수리비 안내 — 장비를 고르기 전에도 보이게 (강화 단계·장비 등급이 높을수록 비싸진다)
+      var drawRepairCostNote = function (ny) {
+        if (ny + 30 > r.y + r.h - 2) return ny
+        drawInset(g, r.x + 3, ny, r.w - 6, 30)
+        box(g, r.x + 3, ny, r.w - 6, 30, argb(160, 0xB08A4C))
+        drawFitCentered(g, font, '강화 단계·장비 등급이', r.x + r.w / 2, ny + 2, r.w - 10, 1, T.amber, true)
+        drawFitCentered(g, font, '높을수록 수리비가', r.x + r.w / 2, ny + 11, r.w - 10, 1, T.amber, true)
+        drawFitCentered(g, font, '올라갑니다', r.x + r.w / 2, ny + 20, r.w - 10, 1, T.amber, true)
+        return ny + 34
+      }
+      if (!item) { drawRepairCostNote(yR + 2); return }
       var qR = repairQuoteOf(item)
       drawStr(g, font, '내구도', r.x + 4, yR, T.txtDim, true)
       drawRightStr(g, font, fmtMoney(dpR.cur) + ' / ' + fmtMoney(dpR.max), r.x + r.w - 4, yR + 9,
@@ -2541,6 +2551,7 @@
       drawRightStr(g, font, repTxt, r.x + r.w - 4, repTwo ? (iy + 20) : (iy + 9), repCol, true)
       var yyR = iy + (repTwo ? 33 : 22)
       fillRect(g, r.x + 4, yyR - 3, r.w - 8, 1, argb(90, 0xB08A4C))
+      yyR = drawRepairCostNote(yyR)
       var notes = ['잠금 가능', '강화 유지', '실패 없음']
       for (var ni = 0; ni < notes.length; ni++) {
         if (yyR + ni * 10 > r.y + r.h - 11) break
