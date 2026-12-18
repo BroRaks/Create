@@ -1168,21 +1168,36 @@
       if (sorted[i].state !== 'live') continue
       live.push(orderRecord(sorted[i], meUuid))
     }
+    // NBT 문자열은 writeUTF 64KB 한계가 있어 긴 텍스트를 한 필드에 넣으면
+    // 패킷 인코딩 실패로 접속이 끊긴다. 12000자 조각 필드로 나눠 보낸다.
+    var payload = {
+      open: true,
+      meName: TA.esc(playerName(p)),
+      isOp: isOp(p),
+      balance: balanceOf(p),
+      now: nowMs(),
+      feePct: E.FEE_PCT,
+      maxOrders: E.MAX_ORDERS,
+      pendingCount: pendingFor(meUuid).length,
+      msg: TA.esc(msg || '')
+    }
+    var texts = [
+      ['ordersText', live.join('\n')],
+      ['invText', encodeInv(p)],
+      ['logsText', TA.esc(historyTextOf(server, meUuid))]
+    ]
+    for (var ti = 0; ti < texts.length; ti++) {
+      var full = String(texts[ti][1] || '')
+      var parts = []
+      for (var ci = 0; ci < full.length && parts.length < 512; ci += 12000) {
+        parts.push(full.substring(ci, ci + 12000))
+      }
+      if (parts.length === 0) parts.push('')
+      payload[texts[ti][0] + 'Parts'] = parts.length
+      for (var pi = 0; pi < parts.length; pi++) payload[texts[ti][0] + pi] = parts[pi]
+    }
     try {
-      p.sendData(CH_STATE, {
-        open: true,
-        meName: TA.esc(playerName(p)),
-        isOp: isOp(p),
-        balance: balanceOf(p),
-        ordersText: live.join('\n'),
-        invText: encodeInv(p),
-        now: nowMs(),
-        feePct: E.FEE_PCT,
-        maxOrders: E.MAX_ORDERS,
-        pendingCount: pendingFor(meUuid).length,
-        logsText: TA.esc(historyTextOf(server, meUuid)),
-        msg: TA.esc(msg || '')
-      })
+      p.sendData(CH_STATE, payload)
     } catch (e) {
       console.error('[거래소] 상태 전송 실패 → ' + e)
     }

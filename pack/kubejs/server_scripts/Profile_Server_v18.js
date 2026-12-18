@@ -268,8 +268,16 @@
 
   function getCustomStat(player, statId) {
     try {
-      var rl = McResourceLocation.parse(fullId(statId))
-      return player.getStats().get(rl)
+      // CUSTOM.get(rl/문자열) 은 Rhino 제네릭 변환에서 null 이 돼 NPE (실측).
+      // Stats 상수 필드만 통과하므로 상수로 조회한다. 상수 없는 커스텀 통계는 0.
+      var path = fullId(statId)
+      var ci = path.indexOf(':')
+      if (ci >= 0) path = path.substring(ci + 1)
+      var key = path.toUpperCase()
+      if (key === 'PLAY_ONE_MINUTE') key = 'PLAY_TIME'
+      var loc = McStats[key]
+      if (!loc) return 0
+      return player.getStats().get(McStats.CUSTOM.get(loc))
     } catch (e) {
       return 0
     }

@@ -2501,13 +2501,23 @@
   // ══════════════════════════════════════════════════════════════
   // 패킷
   // ══════════════════════════════════════════════════════════════
+  function joinedText(d, key) {
+    var n = 0
+    try { n = Math.floor(TA.numOf(d.getDouble(key + 'Parts'), 0)) } catch (e) { n = 0 }
+    if (!(n > 0)) return String(d.getString(key) || '')
+    if (n > 512) n = 512
+    var parts = []
+    for (var i = 0; i < n; i++) parts.push(String(d.getString(key + i) || ''))
+    return parts.join('')
+  }
+
   function applyState(st, d) {
     st.meName = TA.unesc(String(d.getString('meName') || ''))
     st.isOp = Boolean(d.getBoolean('isOp'))
     st.balance = Math.floor(TA.numOf(d.getDouble('balance'), -1))
-    st.orders = decodeOrders(String(d.getString('ordersText') || ''))
-    st.inv = decodeInv(String(d.getString('invText') || ''))
-    try { st.logs = decodeLogs(TA.unesc(String(d.getString('logsText') || ''))) } catch (eLog) {}
+    st.orders = decodeOrders(joinedText(d, 'ordersText'))
+    st.inv = decodeInv(joinedText(d, 'invText'))
+    try { st.logs = decodeLogs(TA.unesc(joinedText(d, 'logsText'))) } catch (eLog) {}
     var fee = TA.numOf(d.getDouble('feePct'), -1)
     if (fee >= 0) st.feePct = fee
     var maxOrders = Math.floor(TA.numOf(d.getDouble('maxOrders'), 0))

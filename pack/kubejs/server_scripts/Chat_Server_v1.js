@@ -181,8 +181,9 @@
   function playMinutes(p) {
     if (!McStats || !McRL) return -1
     try {
-      var rl = McRL.parse('minecraft:play_time')
-      var ticks = Number(p.getStats().get(rl))
+      // CUSTOM.get(rl/문자열) 은 Rhino 제네릭 변환에서 null 이 돼 NPE (실측).
+      // Stats 상수 필드만 통과하므로 상수로 조회한다.
+      var ticks = Number(p.getStats().get(McStats.CUSTOM.get(McStats.PLAY_TIME)))
       if (isNaN(ticks) || ticks < 0) return -1
       return Math.floor(ticks / 1200)
     } catch (e) {

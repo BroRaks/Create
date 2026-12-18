@@ -539,8 +539,13 @@
   function customStat(p, id) {
     if (!McStats || !McRL) return 0
     try {
-      var rl = McRL.parse('minecraft:' + String(id))
-      return Math.floor(Number(p.getStats().get(rl)) || 0)
+      // CUSTOM.get(rl/문자열) 은 Rhino 제네릭 변환에서 null 이 돼 NPE (실측).
+      // Stats 상수 필드만 통과하므로 상수로 조회한다.
+      var key = String(id).toUpperCase()
+      if (key === 'PLAY_ONE_MINUTE') key = 'PLAY_TIME'
+      var loc = McStats[key]
+      if (!loc) return 0
+      return Math.floor(Number(p.getStats().get(McStats.CUSTOM.get(loc))) || 0)
     } catch (e) {}
     return 0
   }
