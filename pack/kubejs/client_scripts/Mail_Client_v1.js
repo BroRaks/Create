@@ -829,6 +829,16 @@
     return s
   }
 
+  // 조각 전송된 긴 텍스트 합치기 (구형 서버의 단일 필드도 폴백으로 읽는다)
+  function joinedText(d, key) {
+    var n = Math.floor(dataNum(d, key + 'Parts', 0))
+    if (!(n > 0)) return dataStr(d, key)
+    if (n > 512) n = 512
+    var parts = []
+    for (var i = 0; i < n; i++) parts.push(dataStr(d, key + i))
+    return parts.join('')
+  }
+
   function dataNum(d, key, defVal) {
     var n = defVal
     try { n = Number(d.getDouble(key)) } catch (e) { n = defVal }
@@ -845,11 +855,11 @@
     if (dataNum(d, 'lite', 0) > 0) {
       // 바뀐 게 없어 서버가 본문을 생략한 상태 — 기존 목록을 그대로 둔다
     } else {
-      st.mails = decodeMails(dataStr(d, 'mails'), dataStr(d, 'atts'))
+      st.mails = decodeMails(joinedText(d, 'mails'), joinedText(d, 'atts'))
     }
     // 서버가 지금 탭에 필요 없는 섹션은 빼고 보낸다 — 그때는 기존 목록을 유지한다
-    if (dataNum(d, 'secPeople', 1) > 0) st.people = decodePeople(dataStr(d, 'people'))
-    if (dataNum(d, 'secInv', 1) > 0) st.inv = decodeInv(dataStr(d, 'inv'))
+    if (dataNum(d, 'secPeople', 1) > 0) st.people = decodePeople(joinedText(d, 'people'))
+    if (dataNum(d, 'secInv', 1) > 0) st.inv = decodeInv(joinedText(d, 'inv'))
     var msg = Mail.unesc(dataStr(d, 'msg'))
     if (msg) {
       st.msg = msg
@@ -866,7 +876,7 @@
       st.adminCount = Math.floor(dataNum(d, 'adminCount', 0))
       st.adminOnline = Math.floor(dataNum(d, 'adminOnline', 0))
     }
-    if (dataNum(d, 'secAdmin', 1) > 0) st.adminList = decodeTargets(dataStr(d, 'adminList'))
+    if (dataNum(d, 'secAdmin', 1) > 0) st.adminList = decodeTargets(joinedText(d, 'adminList'))
     st.adminOk = dataNum(d, 'adminOk', 0) > 0
     // 확인 토큰은 새로 발급됐을 때만 바꾼다 (주기 새로고침이 지우지 않게)
     var confirmTok = Mail.unesc(dataStr(d, 'adminConfirm'))

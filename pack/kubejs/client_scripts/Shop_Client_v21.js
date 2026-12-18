@@ -193,6 +193,16 @@
     return s
   }
 
+  // 조각 전송된 긴 텍스트 합치기 (구형 서버의 단일 필드도 폴백으로 읽는다)
+  function joinedText(data, key) {
+    var n = Math.floor(nbtNum(data, key + 'Parts', 0))
+    if (!(n > 0)) return nbtStr(data, key)
+    if (n > 512) n = 512
+    var parts = []
+    for (var i = 0; i < n; i++) parts.push(nbtStr(data, key + i))
+    return parts.join('')
+  }
+
   function nbtNum(data, key, defVal) {
     if (!data) return defVal
     try {
@@ -1645,7 +1655,7 @@
     // v13: 장바구니 서버 저장이 한 번 실패하면(구버전 서버 등) 이 화면에서는 더 보내지 않는다
     var cartSaveBroken = false
 
-    var shopItems = parseShopText(nbtStr(d, 'shopText'))
+    var shopItems = parseShopText(joinedText(d, 'shopText'))
     var cartText = nbtStr(d, 'cartText')
     // 생활 숙련 판매 배율 갱신 (구버전 서버면 기본 100% 유지)
     var pctIn = Math.floor(nbtNum(d, 'lifeSellPct', 100))
@@ -1656,14 +1666,14 @@
       isOp: nbtBool(d, 'isOp'),
       selfName: unescapeField(nbtStr(d, 'selfName')),
       shopItems: shopItems,
-      invCounts: parseInvCounts(nbtStr(d, 'invCountsText')),
+      invCounts: parseInvCounts(joinedText(d, 'invCountsText')),
       heldItemId: nbtStr(d, 'heldItemId'),
-      heldItemComponents: unescapeField(nbtStr(d, 'heldItemComponents')),
+      heldItemComponents: unescapeField(joinedText(d, 'heldItemComponents')),
       heldItemName: flattenStr(unescapeField(nbtStr(d, 'heldItemName'))),
       statusMsg: nbtStr(d, 'statusMsg'),
       clearCart: nbtBool(d, 'clearCart'),
-      favs: parseFavs(nbtStr(d, 'favsText')),
-      logs: parseLogs(nbtStr(d, 'logsText')),
+      favs: parseFavs(joinedText(d, 'favsText')),
+      logs: parseLogs(joinedText(d, 'logsText')),
       tab: 'browse',
       category: 'all',
       adminCategory: 'all',
@@ -3577,7 +3587,7 @@
 
   NetworkEvents.dataReceived('shop:market_update', event => {
     if (!activeMarket) return
-    var items = parseShopText(nbtStr(event.data, 'shopText'))
+    var items = parseShopText(joinedText(event.data, 'shopText'))
     if (!items || items.length < 1) return
     activeMarket(items)
   })

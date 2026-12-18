@@ -997,6 +997,21 @@
     return out
   }
 
+  // NBT 문자열은 writeUTF 64KB 한계가 있어 긴 텍스트를 한 필드에 넣으면
+  // 패킷 인코딩 실패로 접속이 끊긴다. 거래소와 같은 방식으로 12000자
+  // 조각 필드(<key>0.. + <key>Parts)로 나눠 보내고, 원래 필드는 비운다.
+  function putChunked(data, key, full) {
+    var s = String(full || '')
+    var parts = []
+    for (var ci = 0; ci < s.length && parts.length < 512; ci += 12000) {
+      parts.push(s.substring(ci, ci + 12000))
+    }
+    if (parts.length === 0) parts.push('')
+    data[key + 'Parts'] = parts.length
+    for (var pi = 0; pi < parts.length; pi++) data[key + pi] = parts[pi]
+    data[key] = ''
+  }
+
   function sendState(server, session, viewer, msg, msgErr, isOpen) {
     ensureMode(server, session)
     session.rev = (session.rev || 0) + 1
@@ -1032,6 +1047,9 @@
       msgErr: msgErr ? 1 : 0,
       open: isOpen ? 1 : 0
     }
+    // 대상+조회자 인벤토리 전체라 무거운 아이템이 많으면 64KB를 넘을 수 있어 조각 전송
+    putChunked(data, 'items', data.items)
+    putChunked(data, 'curioTypes', data.curioTypes)
     try { viewer.sendData(CH.STATE, data) } catch (e) {
       console.error('[인벤토리] 상태 전송 실패: ' + e)
     }

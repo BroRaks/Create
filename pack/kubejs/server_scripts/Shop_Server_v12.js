@@ -4027,6 +4027,21 @@
     return lines.join('\n')
   }
 
+  // NBT 문자열은 writeUTF 64KB 한계가 있어 긴 텍스트를 한 필드에 넣으면
+  // 패킷 인코딩 실패로 접속이 끊긴다. 거래소와 같은 방식으로 12000자
+  // 조각 필드(<key>0.. + <key>Parts)로 나눠 보내고, 원래 필드는 비운다.
+  function putChunked(data, key, full) {
+    var s = String(full || '')
+    var parts = []
+    for (var ci = 0; ci < s.length && parts.length < 512; ci += 12000) {
+      parts.push(s.substring(ci, ci + 12000))
+    }
+    if (parts.length === 0) parts.push('')
+    data[key + 'Parts'] = parts.length
+    for (var pi = 0; pi < parts.length; pi++) data[key + pi] = parts[pi]
+    data[key] = ''
+  }
+
   function sendShopState(server, player, msg, clearCart) {
     var mainHand = player.mainHandItem
     var heldId = (mainHand && !mainHand.isEmpty()) ? String(mainHand.id) : ''
@@ -4055,16 +4070,9 @@
     var cartText = getCartText(player)
     if (cartText !== getCartRaw(player)) saveCartText(player, cartText)
     var shopText = encodeShopText(shop)
-    // NBT 문자열 한도(65,535바이트)에 가까워지면 한 번만 알린다 → 넘으면 패킷 인코딩이 실패해
-    // 접속이 끊긴다. 컴포넌트가 큰 품목이 많은 경우가 원인이라 관리자에게 그대로 알린다.
-    if (shopText.length > 60000 && !shopTextWarned) {
-      shopTextWarned = true
-      try {
-        console.warn('[Shop] 상점 목록이 너무 큽니다 (' + shopText.length + '자) — 컴포넌트가 큰 품목을 줄여 주세요. ' +
-          '패킷 한도를 넘으면 창이 열리지 않습니다.')
-      } catch (eWarn) {}
-    }
-    player.sendData('shop:open', {
+    // 카탈로그/기록/든 아이템 컴포넌트는 길어질 수 있어 아래에서 조각 전송한다
+    // (단일 필드로 보내면 NBT 문자열 64KB 한계를 넘어 접속이 끊긴다).
+    var payload = {
       balance: bal,
       isOp: op,
       selfName: escapeField(me),
@@ -4080,7 +4088,13 @@
       clearCart: Boolean(clearCart),
       lifeSellPct: openPct,
       statusMsg: statusMsg
-    })
+    }
+    putChunked(payload, 'shopText', payload.shopText)
+    putChunked(payload, 'invCountsText', payload.invCountsText)
+    putChunked(payload, 'heldItemComponents', payload.heldItemComponents)
+    putChunked(payload, 'favsText', payload.favsText)
+    putChunked(payload, 'logsText', payload.logsText)
+    player.sendData('shop:open', payload)
   }
 
   function findEntry(list, shopId) {
@@ -4531,12 +4545,14 @@
     var list = onlinePlayers(server)
     if (list.length < 1) return 0
     var text = encodeShopText(shop)
+    var payload = {}
+    putChunked(payload, 'shopText', text)
     var sent = 0
     for (var k = 0; k < list.length; k++) {
       var p = list[k]
       if (!p) continue
       try {
-        p.sendData('shop:market_update', { shopText: text })
+        p.sendData('shop:market_update', payload)
         sent++
       } catch (e3) {}
     }

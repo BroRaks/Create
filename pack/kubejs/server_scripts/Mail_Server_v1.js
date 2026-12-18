@@ -2208,6 +2208,21 @@
   var lastTabByUuid = {}
   var lastStateHashByUuid = {}
 
+  // NBT 문자열은 writeUTF 64KB 한계가 있어 긴 텍스트를 한 필드에 넣으면
+  // 패킷 인코딩 실패로 접속이 끊긴다. 거래소와 같은 방식으로 12000자
+  // 조각 필드(<key>0.. + <key>Parts)로 나눠 보내고, 원래 필드는 비운다.
+  function putChunked(data, key, full) {
+    var s = String(full || '')
+    var parts = []
+    for (var ci = 0; ci < s.length && parts.length < 512; ci += 12000) {
+      parts.push(s.substring(ci, ci + 12000))
+    }
+    if (parts.length === 0) parts.push('')
+    data[key + 'Parts'] = parts.length
+    for (var pi = 0; pi < parts.length; pi++) data[key + pi] = parts[pi]
+    data[key] = ''
+  }
+
   function sendStateTo(server, p, msg, extra) {
     if (!p) return
     var u = uuidOf(p)
@@ -2269,6 +2284,12 @@
       data.lite = 0
       lastStateHashByUuid[u] = stateHash
     }
+    // 길어질 수 있는 목록 텍스트는 조각 전송 (우편/첨부가 쌓이면 64KB 초과)
+    putChunked(data, 'mails', data.mails)
+    putChunked(data, 'atts', data.atts)
+    putChunked(data, 'people', data.people)
+    putChunked(data, 'inv', data.inv)
+    putChunked(data, 'adminList', data.adminList)
     try {
       p.sendData(CH.STATE, data)
     } catch (e) {

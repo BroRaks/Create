@@ -378,12 +378,21 @@
       return isFinite(n) ? n : defVal
     } catch (e) { return defVal }
   }
+  // 조각 전송된 긴 텍스트 합치기 (구형 서버의 단일 필드도 폴백으로 읽는다)
+  function joinedText(d, key) {
+    var n = Math.floor(dataNum(d, key + 'Parts', 0))
+    if (!(n > 0)) return dataStr(d, key)
+    if (n > 512) n = 512
+    var parts = []
+    for (var i = 0; i < n; i++) parts.push(dataStr(d, key + i))
+    return parts.join('')
+  }
   function applyState(st, d) {
     st.targetName = IS.unesc(dataStr(d, 'targetName'))
     st.online = dataNum(d, 'online', 0) > 0
     st.rev = Math.floor(dataNum(d, 'rev', 0))
     st.items = {}
-    var lines = IS.splitLines(dataStr(d, 'items'))
+    var lines = IS.splitLines(joinedText(d, 'items'))
     for (var i = 0; i < lines.length; i++) {
       var f = IS.unpackRec(lines[i])
       if (f.length < 8) continue
@@ -396,7 +405,7 @@
       }
     }
     st.curioTypes = []
-    var tl = IS.splitLines(dataStr(d, 'curioTypes'))
+    var tl = IS.splitLines(joinedText(d, 'curioTypes'))
     for (var k = 0; k < tl.length; k++) {
       var g = IS.unpackRec(tl[k])
       if (g.length < 3) continue

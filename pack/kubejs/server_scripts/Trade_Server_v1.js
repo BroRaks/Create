@@ -823,6 +823,31 @@
   // ══════════════════════════════════════════════════════════════
   // 5. 상태 전송
   // ══════════════════════════════════════════════════════════════
+  // NBT 문자열은 writeUTF 64KB 한계가 있어 긴 텍스트를 한 필드에 넣으면
+  // 패킷 인코딩 실패로 접속이 끊긴다. 거래소와 같은 방식으로 12000자
+  // 조각 필드(<key>0.. + <key>Parts)로 나눠 보내고, 원래 필드는 비운다.
+  function putChunked(data, key, full) {
+    var s = String(full || '')
+    var parts = []
+    for (var ci = 0; ci < s.length && parts.length < 512; ci += 12000) {
+      parts.push(s.substring(ci, ci + 12000))
+    }
+    if (parts.length === 0) parts.push('')
+    data[key + 'Parts'] = parts.length
+    for (var pi = 0; pi < parts.length; pi++) data[key + pi] = parts[pi]
+    data[key] = ''
+  }
+
+  // 클라이언트가 조각으로 보낸 긴 텍스트 합치기 (구형 단일 필드 폴백)
+  function joinedText(data, key) {
+    var n = Math.floor(nbtNum(data, key + 'Parts', 0))
+    if (!(n > 0)) return nbtStr(data, key)
+    if (n > 512) n = 512
+    var parts = []
+    for (var i = 0; i < n; i++) parts.push(nbtStr(data, key + i))
+    return parts.join('')
+  }
+
   function sendStateTo(server, s, sideKey, p, msg) {
     if (!p || !s) return
     var mine = (sideKey === 'A') ? s.sideA : s.sideB
@@ -832,8 +857,7 @@
     var otherP = playerByUuid(server, (sideKey === 'A') ? s.bUuid : s.aUuid)
     var deadline = s.stage === ST.DONE || s.stage === ST.CANCEL ? 0 : (Number(s.tAct) + T.IDLE_MS)
     var bal = balanceOf(p)
-    try {
-      p.sendData(CH.TRADE_STATE, {
+    var payload = {
         kind: (s.stage === ST.DONE || s.stage === ST.CANCEL) ? 'end' : 'open',
         sid: String(s.id),
         stage: String(s.stage),
@@ -855,7 +879,13 @@
         deadline: deadline,
         remainMs: deadline > 0 ? Math.max(0, deadline - nowMs()) : 0,
         msg: TA.esc(msg || '')
-      })
+      }
+    // 아이템 comps가 큰 인벤토리/제안은 단일 필드로 64KB를 넘을 수 있어 조각 전송
+    putChunked(payload, 'myItems', payload.myItems)
+    putChunked(payload, 'otherItems', payload.otherItems)
+    putChunked(payload, 'invText', payload.invText)
+    try {
+      p.sendData(CH.TRADE_STATE, payload)
     } catch (e) {
       console.error('[거래] 상태 전송 실패 → ' + e)
     }
@@ -1490,7 +1520,7 @@
         sendStateTo(server, s, side.mineKey, p, '전투 중이거나 피해를 입은 직후(10초)에는 아이템을 올릴 수 없습니다.')
         return
       }
-      var rec = takeSlot(p, slot, String(nbtStr(event.data, 'expectKey') || ''))
+      var rec = takeSlot(p, slot, joinedText(event.data, 'expectKey'))
       if (!rec) {
         sendStateTo(server, s, side.mineKey, p, '그 칸에 아이템이 없습니다.')
         return
@@ -1505,7 +1535,7 @@
       var idx = Math.floor(nbtNum(event.data, 'idx', -1))
       if (idx < 0 || idx >= side.mine.items.length) return
       var item = side.mine.items[idx]
-      var expectKey = String(nbtStr(event.data, 'expectKey') || '')
+      var expectKey = joinedText(event.data, 'expectKey')
       if (expectKey && expectKey !== String(item.key || '')) {
         sendStateTo(server, s, side.mineKey, p, '')
         return

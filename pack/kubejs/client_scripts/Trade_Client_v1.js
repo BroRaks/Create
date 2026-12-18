@@ -625,14 +625,39 @@
     return out
   }
 
+  // 조각 전송된 긴 텍스트 합치기 (구형 서버의 단일 필드도 폴백으로 읽는다)
+  function joinedText(d, key) {
+    var n = 0
+    try { n = Math.floor(TA.numOf(d.getDouble(key + 'Parts'), 0)) } catch (e) { n = 0 }
+    if (!(n > 0)) return String(d.getString(key) || '')
+    if (n > 512) n = 512
+    var parts = []
+    for (var i = 0; i < n; i++) parts.push(String(d.getString(key + i) || ''))
+    return parts.join('')
+  }
+
+  // 긴 텍스트를 12000자 조각 필드로 나눠 담기 (서버 joinedText가 합친다)
+  function putChunked(data, key, full) {
+    var s = String(full || '')
+    var parts = []
+    for (var ci = 0; ci < s.length && parts.length < 512; ci += 12000) {
+      parts.push(s.substring(ci, ci + 12000))
+    }
+    if (parts.length === 0) parts.push('')
+    data[key + 'Parts'] = parts.length
+    for (var pi = 0; pi < parts.length; pi++) data[key + pi] = parts[pi]
+    data[key] = ''
+    return data
+  }
+
   function applyPatch(st, d) {
     st.sid = String(TA.unesc(String(d.getString('sid') || '')))
     st.stage = String(d.getString('stage') || ST.OPEN)
     st.side = String(d.getString('side') || 'A')
     st.meName = TA.unesc(String(d.getString('meName') || ''))
     st.otherName = TA.unesc(String(d.getString('otherName') || ''))
-    st.myItems = TA.decodeItems(String(d.getString('myItems') || ''))
-    st.otherItems = TA.decodeItems(String(d.getString('otherItems') || ''))
+    st.myItems = TA.decodeItems(joinedText(d, 'myItems'))
+    st.otherItems = TA.decodeItems(joinedText(d, 'otherItems'))
     var prevMoney = Math.floor(Number(st.myMoney) || 0)
     st.myMoney = Math.floor(TA.numOf(d.getDouble('myMoney'), 0))
     // 서버가 알려 준 송금액이 기준이다 — 입력칸도 따라가게 표시(입력 중이면 syncMoneyBox 가 건너뛴다)
@@ -647,7 +672,7 @@
     st.myConfirm = Boolean(d.getBoolean('myConfirm'))
     st.otherConfirm = Boolean(d.getBoolean('otherConfirm'))
     st.myBalance = Math.floor(TA.numOf(d.getDouble('myBalance'), -1))
-    st.inv = decodeInv(String(d.getString('invText') || ''))
+    st.inv = decodeInv(joinedText(d, 'invText'))
     st.msg = TA.unesc(String(d.getString('msg') || ''))
     st.deadline = Number(TA.numOf(d.getDouble('deadline'), 0))
     var srvNow = Math.round(TA.numOf(d.getDouble('now'), 0))
@@ -711,7 +736,7 @@
         for (var ai = 0; ai < st2.inv.length; ai++) {
           if (st2.inv[ai].slot === slot) { expectAdd = String(st2.inv[ai].key || ''); break }
         }
-        try { mc.player.sendData(CH.TRADE_ACT, { act: 'add', slot: slot, sid: String(st2.sid || ''), expectKey: expectAdd }) } catch (e4) {}
+        try { mc.player.sendData(CH.TRADE_ACT, putChunked({ act: 'add', slot: slot, sid: String(st2.sid || '') }, 'expectKey', expectAdd)) } catch (e4) {}
         return
       }
       if (action.indexOf('take:') === 0) {
@@ -719,7 +744,7 @@
         if (!(idx >= 0)) return
         playSfxSet('remove')
         var expectTake = (idx < st2.myItems.length) ? String(st2.myItems[idx].key || '') : ''
-        try { mc.player.sendData(CH.TRADE_ACT, { act: 'take', idx: idx, sid: String(st2.sid || ''), expectKey: expectTake }) } catch (e5) {}
+        try { mc.player.sendData(CH.TRADE_ACT, putChunked({ act: 'take', idx: idx, sid: String(st2.sid || '') }, 'expectKey', expectTake)) } catch (e5) {}
         return
       }
       if (action.indexOf('money:') === 0) {
