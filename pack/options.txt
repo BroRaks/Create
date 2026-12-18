@@ -130,7 +130,7 @@ key_key.curios.open.desc:key.keyboard.unknown
 key_key.dynamic_fps.toggle_forced:key.keyboard.unknown
 key_key.dynamic_fps.toggle_disabled:key.keyboard.unknown
 key_key.jetpack.toggle_active.description:key.keyboard.g
-key_key.jetpack.toggle_hover.description:key.keyboard.h
+key_key.jetpack.toggle_hover.description:key.keyboard.unknown
 key_key.jetpack.activate_elytra.description:key.keyboard.unknown
 key_key.wi_zoom.zoom:key.keyboard.z
 key_key.jei.toggleOverlay:key.keyboard.o:CONTROL
@@ -203,7 +203,7 @@ key_key.buildprint.undo:key.keyboard.unknown
 key_key.buildprint.settings:key.keyboard.unknown
 key_key.buildprint.sessions:key.keyboard.unknown
 key_key.plasmovoice.settings:key.keyboard.c
-key_talkingheads.keybinding.modToggle:key.keyboard.h
+key_talkingheads.keybinding.modToggle:key.keyboard.unknown
 key_talkingheads.keybinding.modSettings:key.keyboard.unknown
 key_tooltipoverhaul.binds.compare_bind:key.keyboard.left.shift
 key_tooltipoverhaul.binds.open_config:key.keyboard.unknown
@@ -287,9 +287,9 @@ key_key.loconautics.variant_picker:key.keyboard.left.alt
 key_key.loconautics.casing_picker:key.keyboard.c
 key_key.createrailwaysnavigator.route_overlay_options:key.keyboard.r
 key_key.ftbteams.open_gui:key.keyboard.unknown
-key_key.ftbchunks.map:key.keyboard.t
+key_key.ftbchunks.map:key.keyboard.unknown
 key_key.ftbchunks.toggle_minimap:key.keyboard.unknown
-key_key.ftbchunks.claim_manager:key.keyboard.unknown
+key_key.ftbchunks.claim_manager:key.keyboard.t
 key_key.ftbchunks.minimap.zoomIn:key.keyboard.unknown
 key_key.ftbchunks.minimap.zoomOut:key.keyboard.unknown
 key_key.ftbchunks.add_waypoint:key.keyboard.unknown
@@ -301,7 +301,7 @@ key_key.jade.show_recipes:key.keyboard.keypad.3
 key_key.jade.show_uses:key.keyboard.keypad.4
 key_key.jade.narrate:key.keyboard.keypad.5
 key_key.jade.show_details:key.keyboard.left.shift
-key_key.create_kart.toggle_overlay:key.keyboard.h
+key_key.create_kart.toggle_overlay:key.keyboard.unknown
 key_key.create_kart.Kart_Forward:key.keyboard.w
 key_key.create_kart.Kart_Backward:key.keyboard.s
 key_key.create_kart.Kart_Left:key.keyboard.a

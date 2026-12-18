@@ -2232,8 +2232,9 @@
     var kind = (extra && extra.kind) ? String(extra.kind) : 'open'
     var tab = (extra && extra.tab) ? String(extra.tab) : (lastTabByUuid[u] || '')
     if (kind === 'admin') tab = 'admin'
-    // 섹션 선택: 처음 열 때(open)는 전부, 그 뒤에는 지금 탭에 필요한 것만.
-    var full = kind === 'open' || kind === 'admin' || !tab
+    // 섹션 선택: 열 때는 받은함만 보내고 사람/가방/관리자 명단은 해당 탭으로
+    // 옮길 때(refresh+tab) 받는다. 처음부터 전부 보내면 열림이 느려진다.
+    var full = kind === 'admin'
     var secPeople = full || tab === 'write'
     var secInv = full || tab === 'write' || tab === 'admin'
     var secAdmin = opFlag && (full || tab === 'admin')
@@ -2300,10 +2301,12 @@
   // ══════════════════════════════════════════════════════════════
   // 8. 우편함 열기 · 읽음
   // ══════════════════════════════════════════════════════════════
+  var lastRecoverAt = 0
   function openFor(server, p, msg, kind) {
     if (!p) return
     rememberPlayer(server, p)
-    recoverHold(server)
+    // 저널 복구는 1분에 한 번만 (열 때마다 전 우편 재파싱 방지)
+    if (nowMs() - lastRecoverAt >= 60000) { lastRecoverAt = nowMs(); recoverHold(server) }
     cleanup(server, false)
     var res = deliverOutbox(server, p)
     var extra = {}

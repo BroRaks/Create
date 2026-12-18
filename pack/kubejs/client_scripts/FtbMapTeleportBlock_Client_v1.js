@@ -1,6 +1,8 @@
 // kubejs/client_scripts/FtbMapTeleportBlock_Client_v1.js
 // FTB 청크 지도(LargeMapScreen) 안에서 T 를 누르면 원래 그 지점으로 텔레포트한다(OP 전용).
-// 지도 키를 T 로 되돌렸으므로, 지도 안에서 T 를 다시 누르면 텔레포트 대신 지도를 닫는다.
+// T 는 청크로드 UI 키라 지도 안에서는 텔레포트 대신 지도를 닫는다.
+// ⚠ LargeMapScreen 도 FTB Library Panel 이라 실제 화면은 ScreenWrapper 다.
+//   wrapper.getGui() 로 안쪽을 꺼내 판정하지 않으면 안 걸린다.
 // 우클릭 메뉴·웨이포인트 클릭 텔레포트는 서버 쪽 FTB Chunks jar 패치가 막는다
 // (TeleportFromMapPacket 권한 검사를 아무도 못 넘는 레벨로 올려 둠).
 (() => {
@@ -28,7 +30,12 @@
   function isLargeMap(scr) {
     if (!scr) return false
     try { if (LargeMapCls && (scr instanceof LargeMapCls)) return true } catch (e) {}
-    return screenName(scr).indexOf('LargeMapScreen') >= 0
+    if (screenName(scr).indexOf('LargeMapScreen') >= 0) return true
+    var gui = null
+    try { if (typeof scr.getGui === 'function') gui = scr.getGui() } catch (e2) { gui = null }
+    if (!gui) return false
+    try { if (LargeMapCls && (gui instanceof LargeMapCls)) return true } catch (e3) {}
+    return screenName(gui).indexOf('LargeMapScreen') >= 0
   }
 
   function evScreen(event) {

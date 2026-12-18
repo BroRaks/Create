@@ -1368,7 +1368,12 @@
   // FTB Chunks 기본 화면 → 우리 창
   // ══════════════════════════════════════════════════════════════
   //   LargeMapScreen(지도)과 미니맵은 FTB 기능 그대로 둔다.
-  //   영토 화면(ChunkScreen)만 우리 창으로 바꾼다.
+  //   영토 화면(ChunkScreen)만 우리 창으로 바꾼다. T 키는 claim_manager 에
+  //   묶여 있어(FtbMapKeyFix) T 를 누르면 이 경로로 우리 창이 열린다.
+  //   ⚠ ChunkScreen 은 마인크래프트 Screen 이 아니라 FTB Library Panel 이라,
+  //     실제로 열리는 화면은 ScreenWrapper 다. getNewScreen() 에 바로
+  //     instanceof 를 하면 영원히 안 걸려 FTB 창이 그대로 떴다.
+  //     wrapper.getGui() 로 안쪽 패널을 꺼내서 판정해야 한다.
   function registerFtbScreenGuard() {
     var ChunkScreenCls = null
     try { ChunkScreenCls = Java.loadClass('dev.ftb.mods.ftbchunks.client.gui.ChunkScreen') } catch (e0) { ChunkScreenCls = null }
@@ -1376,14 +1381,30 @@
       console.error(logTag + 'FTB ChunkScreen 클래스를 찾지 못해 기본 화면 연결을 건너뜁니다.')
       return
     }
+    function isChunkScreen(scr) {
+      if (!scr) return false
+      try { if (scr instanceof ChunkScreenCls) return true } catch (e2) {}
+      var gui = null
+      try { if (typeof scr.getGui === 'function') gui = scr.getGui() } catch (e3) { gui = null }
+      if (gui) {
+        try { if (gui instanceof ChunkScreenCls) return true } catch (e4) {}
+        try {
+          var gn = String(gui.getClass().getName())
+          if (gn === 'dev.ftb.mods.ftbchunks.client.gui.ChunkScreen') return true
+        } catch (e5) {}
+      }
+      try {
+        var sn = String(scr.getClass().getName())
+        if (sn === 'dev.ftb.mods.ftbchunks.client.gui.ChunkScreen') return true
+      } catch (e6) {}
+      return false
+    }
     try {
       NativeEvents.onEvent('net.neoforged.neoforge.client.event.ScreenEvent$Opening', event => {
         var scr = null
         try { scr = event.getNewScreen() } catch (e1) { return }
         if (!scr) return
-        var our = false
-        try { our = (scr instanceof ChunkScreenCls) } catch (e2) { our = false }
-        if (!our) return
+        if (!isChunkScreen(scr)) return
         if (!mc || !mc.player) return
         try { event.setCanceled(true) } catch (eC) {}
         openPendingUntil = Date.now() + 3000

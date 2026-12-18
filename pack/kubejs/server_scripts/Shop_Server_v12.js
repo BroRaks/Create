@@ -273,7 +273,7 @@
   var PRICE_MAX = 2147483647
   var JOURNAL_KEY = 'shop_tx_journal'
   var JOURNAL_MAX_LINES = 200
-  var SHOP_CACHE = { ready: false, server: null, list: null }
+  var SHOP_CACHE = { ready: false, server: null, list: null, text: null }
   var shopTextWarned = false   // 목록이 너무 클 때 경고를 한 번만
   // 점검 모드 플래그 (server.persistentData boolean — 재시작 후에도 유지)
   var MAINTENANCE_KEY = 'shop_maintenance'
@@ -3944,6 +3944,7 @@
       t.putInt('periodSell', clampVolume(s.periodSell))
       arr.add(t)
     }
+    SHOP_CACHE.text = null
     server.persistentData.put('shop_items', arr)
     // v9: 상점 목록을 한 번이라도 저장했으면 초기화가 끝난 것으로 본다
     //     (백업 복원 직후 loadShop 이 기본 상품으로 되돌려 버리는 일을 막는다)
@@ -4069,7 +4070,9 @@
     // v11: 저장된 장바구니 — 상점을 새로 열 때 클라이언트가 이 값으로 복원한다
     var cartText = getCartText(player)
     if (cartText !== getCartRaw(player)) saveCartText(player, cartText)
-    var shopText = encodeShopText(shop)
+    // 카탈로그 텍스트 캐시 — 열 때마다 577종 재인코딩 방지 (saveShop 에서 무효화)
+    if (!SHOP_CACHE.text) SHOP_CACHE.text = encodeShopText(shop)
+    var shopText = SHOP_CACHE.text
     // 카탈로그/기록/든 아이템 컴포넌트는 길어질 수 있어 아래에서 조각 전송한다
     // (단일 필드로 보내면 NBT 문자열 64KB 한계를 넘어 접속이 끊긴다).
     var payload = {
