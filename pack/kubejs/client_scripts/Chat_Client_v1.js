@@ -1864,6 +1864,22 @@
       }
     }
 
+    // 입력줄 클릭 — 채팅 화면을 민 양(chatTextShift)만큼 EditBox 좌표와 화면 좌표가 다르다
+    //   입력 테두리 안을 왼쪽 클릭하면 보정한 좌표로 EditBox 에 넘긴다 (커서가 클릭 지점에 오도록)
+    if (b === 0) {
+      var iio = inputGeom(s)
+      if (iio.w > 24 && hit(mx, my, { x: iio.x, y: iio.y, w: iio.w, h: iio.h })) {
+        var icw = inputWidgetOf(s)
+        if (icw && typeof icw.mouseClicked === 'function') {
+          try {
+            icw.mouseClicked(mx - chatTextShift(), my, b)
+            try { event.setCanceled(true) } catch (eIC) {}
+            return
+          } catch (eMC) { logOnce('입력줄 클릭', eMC) }
+        }
+      }
+    }
+
     // 이름 우클릭 — 여기가 크래시 보고(2026-12-15 22:30:03)가 난 자리다.
     //   클릭 한 번에 자바 호출을 최소로 줄이고(조회 1회 + 전송 1회), 예외는 전부 menuTry 로 삼킨다.
     if (b !== 1) return
