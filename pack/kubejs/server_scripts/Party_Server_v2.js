@@ -459,6 +459,10 @@
   //   · getSourceLineManager().getLineByName('proximity') → line.createBroadcastSource(bool, CodecInfo, Consumer)
   //   · ServerBroadcastSource.setPlayers(Collection) · setSender(VoicePlayer) · setCameraRelative(bool)
   //   · new SourceAudioPacket(seq, (byte) source.getState(), data, source.getId(), distance)
+  //     ※ Rhino 포크(2101.2.7)는 자바 byte[] (NativeJavaArray)를 byte[] 매개변수에 그대로 넘기면
+  //       ArrayTypeInfo 변환에서 배열 하나를 원소 타입(byte)으로 바꾸려다 실패한다
+  //       (InternalError: Cannot convert dev.latvian.mods.rhino.NativeJavaArray@… to byte, #686).
+  //       JS 숫자 배열로 풀어 넘기면 Rhino가 byte[]로 정확히 변환한다 — pvByteArray 참고.
   //   · source.sendAudioPacket(packet, PlayerActivationInfo) · source.sendAudioEnd(seq)
   //   · VoicePlayer.isMicrophoneMuted() · getInstance().getUuid()/getName()
   //  ※ 소스 라인은 새로 만들지 않고 'proximity' 를 쓴다 — 클라이언트가 모르는 라인 id 면 소리를 못 만든다.
@@ -481,6 +485,25 @@
     off: {},        // uuid → true (파티 보이스 끔)
     speakAt: {},    // uuid → 마지막 파티 음성 시각
     loaded: false
+  }
+
+  //  자바 byte[] (NativeJavaArray) → JS 숫자 배열.
+  //  Rhino 포크는 NativeJavaArray 를 byte[] 매개변수에 그대로 넘기면 변환에 실패한다
+  //  (Cannot convert NativeJavaArray@… to byte). JS 배열(NativeArray)은 원소마다 byte 로 바꿔 준다.
+  //  원소 값은 자바 byte 와 같은 부호 있는 수(-128~127)라 그대로 넣어야 한다(& 255 로 바꾸면 범위 초과).
+  function pvByteArray(data) {
+    var out = []
+    if (!data) return out
+    var n = 0
+    try { n = Number(data.length) || 0 } catch (eN) { n = 0 }
+    for (var i = 0; i < n; i++) out.push(Number(data[i]))
+    return out
+  }
+
+  //  자바 (byte) 캐스팅과 같은 부호 있는 8비트 — Rhino 는 128 이상 숫자를 byte 로 바꾸지 못한다
+  function pvToByte(v) {
+    var n = Math.floor(Number(v) || 0) & 255
+    return n > 127 ? n - 256 : n
   }
 
   function voiceEnabled(uuid) { return !VOICE.off[String(uuid)] }
@@ -683,8 +706,8 @@
       var src = pvSource(uuid, player)
       if (!src) return McActResult.IGNORED
       try { src.setPlayers(rec) } catch (eP) {}
-      var pkt = new McSourceAudioPacket(packet.getSequenceNumber(), src.getState(),
-        packet.getData(), src.getId(), packet.getDistance())
+      var pkt = new McSourceAudioPacket(packet.getSequenceNumber(), pvToByte(src.getState()),
+        pvByteArray(packet.getData()), src.getId(), packet.getDistance())
       var info = null
       try { if (McActivationInfo) info = new McActivationInfo(player, packet) } catch (eI) { info = null }
       src.sendAudioPacket(pkt, info)
@@ -938,6 +961,20 @@
   // ── 초대 알림 (채팅 클릭 단추) ────────────────────────────────
   var notified = {}     // uuid -> { short: 1 }
 
+  //  Style.withColor 은 withColor(TextColor) · withColor(ChatFormatting) 오버로드가 겹쳐
+  //  Rhino 가 ChatFormatting 인자를 "모호하다"며 InternalError 를 낸다(2026-12-17 20:53 서버 로그).
+  //  ChatFormatting 시그니처를 명시해 고르고, 안 되면 TextColor(fmt.getColor()) 로 폴백한다.
+  var STYLE_COLOR_FMT_SIG = 'withColor(net.minecraft.ChatFormatting)'
+  function styleWithColor(fmt) {
+    if (!McStyle) return null
+    var none = McStyle.EMPTY
+    if (!fmt) return none
+    try { return none[STYLE_COLOR_FMT_SIG](fmt) } catch (e1) {}
+    try { return none.withColor(fmt) } catch (e2) {}
+    try { return none.withColor(fmt.getColor()) } catch (e3) {}
+    return none
+  }
+
   function inviteNotice(p, team, short) {
     var me = uuidOf(p)
     if (!notified[me]) notified[me] = {}
@@ -951,18 +988,18 @@
         var root = McComponent.literal('')
         var grey = McChatFormatting ? McChatFormatting.GRAY : null
         var mint = McChatFormatting ? McChatFormatting.GREEN : null
-        var head = McComponent.literal('[파티] ').withStyle(McStyle.EMPTY.withColor(mint))
+        var head = McComponent.literal('[파티] ').withStyle(styleWithColor(mint))
         root.append(head)
         root.append(McComponent.literal(owner + '님의 파티 「' + tname + '」에 초대받았습니다. '))
-        var stA = McStyle.EMPTY.withColor(mint)
+        var stA = styleWithColor(mint)
         try { stA = stA.withClickEvent(new McClickEvent(McClickEvent.Action.RUN_COMMAND, '/파티 수락 ' + short)) } catch (e1) {}
         root.append(McComponent.literal('[수락]').withStyle(stA))
         root.append(McComponent.literal('  '))
-        var stR = McStyle.EMPTY.withColor(McChatFormatting ? McChatFormatting.RED : null)
+        var stR = styleWithColor(McChatFormatting ? McChatFormatting.RED : null)
         try { stR = stR.withClickEvent(new McClickEvent(McClickEvent.Action.RUN_COMMAND, '/파티 거절 ' + short)) } catch (e3) {}
         root.append(McComponent.literal('[거절]').withStyle(stR))
         root.append(McComponent.literal('  '))
-        var stO = McStyle.EMPTY.withColor(grey)
+        var stO = styleWithColor(grey)
         try { stO = stO.withClickEvent(new McClickEvent(McClickEvent.Action.RUN_COMMAND, '/파티')) } catch (e4) {}
         root.append(McComponent.literal('[파티 열기]').withStyle(stO))
         p.sendSystemMessage(root)
