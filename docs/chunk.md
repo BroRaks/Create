@@ -1,19 +1,21 @@
 # 영토 보호 (FTB Chunks) — `/청크`
 
-3번 시안(슬레이트 전술 맵) 기준 커스텀 영토 보호 화면. FTB Chunks 기본 영토 화면 대신 이 창을 쓴다.
-(FTB Chunks 지도 `LargeMapScreen` 과 미니맵은 그대로 둔다 — 손대지 않는다.)
+다크 베이지 & 올리브 카드형(2026-12-18 리뉴얼 — 인벤토리 · 우편함 · ESC · 프로필 · 상점 · 출석과 같은 팔레트) 기준
+커스텀 영토 보호 화면. 독립 창이라 9탭 사이드바 없이 지도 카드 + 오른쪽 카드 3장(클릭 모드 · 파티 권한 · 영역 관리)으로
+구성한다. FTB Chunks 기본 영토 화면 대신 이 창을 쓰고, FTB Chunks 지도 `LargeMapScreen` 과 미니맵은 그대로 둔다.
 
 ## 파일
 
 | 파일 | 역할 |
 |---|---|
-| `kubejs/startup_scripts/Chunk_Shared_v1.js` | 채널·색·LAYOUT·텍스처 목록·권한 표 (startup → **재시작 필요**) |
+| `kubejs/startup_scripts/Chunk_Shared_v1.js` | 채널·LAYOUT·권한 표·`TEX`(구 slate 경로) (startup → **재시작 필요**) |
 | `kubejs/server_scripts/Chunk_Server_v1.js` | `/청크` 명령, 지도 데이터 생성(지형색·영토), 점령·해제·포스로드·권한·전체해제 |
-| `kubejs/client_scripts/Chunk_Client_v1.js` | 화면 렌더·클릭·툴팁·확인 창, FTB `ChunkScreen` 대체 |
-| `kubejs/assets/kubejs/textures/gui/chunk_v1/` | 텍스처 39장 + `layout.json` (모두 GUI 단위 2배 크기) |
+| `kubejs/client_scripts/Chunk_Client_v1.js` | 다크 베이지 & 올리브 팔레트 · `chunk_parchment` 텍스처 경로 · 화면 렌더·클릭·툴팁·확인 창, FTB `ChunkScreen` 대체 |
+| `kubejs/assets/kubejs/textures/gui/chunk_parchment/` | 텍스처 43장 + `layout.json` (모두 GUI 단위 2배 크기 · 4배 슈퍼샘플) |
 
-생성기: `work/chunk_art/make_tex.py` (4배 슈퍼샘플링 → 2배 PNG). 좌표를 고치면 생성기와
-`Chunk_Shared_v1.js` 의 `LAYOUT` 을 **함께** 고치고 다시 만든다 — `chunk_qa` 가 둘을 대조한다.
+생성기: `work/chunk_parchment_art/build.py` (4배 슈퍼샘플링 → 2배 PNG). `LAYOUT` 좌표는 `Chunk_Shared_v1.js` 그대로이고
+`chunk_parchment/layout.json` 이 같은 값을 적어 둔다(`chunk_parchment_qa/qa.py` 가 대조). 팔레트와 텍스처 경로는
+클라이언트가 정의하므로 `Chunk_Shared_v1.js` 는 바꾸지 않는다 — 새 텍스처는 리소스 리로드(F3+T)면 적용된다.
 
 ## 조작
 
@@ -92,12 +94,12 @@
 ## QA
 
 ```
-python3 chunk_qa/run_qa.py                                   # 8종 ALL PASS (기능 64항목)
-KJ_PACK=work/Create_chunk/pack/kubejs python3 audit_qa/run_all.py   # 9/9 ALL PASS
-python3 chunk_qa/preview_chunk.py                            # downloads/Chunk_v1_미리보기.png
+python3 chunk_parchment_qa/qa.py                              # 구문·텍스처 43키·blit 키·layout·기능 64항목 ALL PASS
+python3 chunk_parchment_qa/preview.py                         # downloads/Chunk_우편함톤_미리보기.png (+호버·확인창·선택)
+KJ_PACK=work/Create_chunk_parchment/pack/kubejs python3 audit_qa/run_all.py   # 9/9 ALL PASS
 ```
 
-`chunk_qa` 는 목 위에서 **서버가 만든 진짜 패킷을 클라이언트가 받아** 그리는 것까지 확인한다
+`chunk_qa` 하네스를 그대로 쓴다 — 목 위에서 **서버가 만든 진짜 패킷을 클라이언트가 받아** 그리는 것까지 확인한다
 (점령·해제·포스로드·쿼터 초과·권한 저장·전체 해제·클릭/Shift/Ctrl·확인 창·툴팁).
 
 ## 인게임 확인
