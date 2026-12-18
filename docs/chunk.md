@@ -44,6 +44,20 @@
 쿼터는 FTB 가 최종 판정한다(우리는 결과 메시지를 그대로 전달). 화면의 `X / MAX` 는
 `getClaimedChunks().size()` · `getMaxClaimChunks()` 값이다.
 
+### 서버 청크 한도 자동 적용 — 점령 27 / 청크로드 9
+
+`Chunk_Server_v1.js` 의 `ServerEvents.loaded` 가 서버가 뜰 때 FTB Chunks 설정을 직접 맞춘다.
+기존 월드의 `world/serverconfig/ftbchunks-world.snbt` 가 예전 값이어도 **서버 재시작만으로** 적용된다.
+
+- `dev.ftb.mods.ftbchunks.FTBChunksWorldConfig.MAX_CLAIMED_CHUNKS.set(Integer.valueOf(27))`
+- `dev.ftb.mods.ftbchunks.FTBChunksWorldConfig.MAX_FORCE_LOADED_CHUNKS.set(Integer.valueOf(9))`
+  (`IntValue.set(java.lang.Integer)` — `set(Object)` 브리지와 겹치지 않게 시그니처를 명시)
+- `dev.ftb.mods.ftblibrary.config.manager.ConfigManager.getInstance().save('ftbchunks.config.server')`
+  — 실제 로드된 파일(`world/serverconfig/ftbchunks-world.snbt` 또는 `config/ftbchunks-world.snbt`)에 저장
+- `FTBChunksWorldConfig.onConfigChanged(true)` — 캐시를 비우고 모든 팀 `ChunkTeamDataImpl.updateLimits()` 실행
+- 팩 기본값 `pack/config/ftbchunks-world.snbt` 도 `max_claimed_chunks: 27` · `max_force_loaded_chunks: 9` 로 맞춰 둔다
+  (나머지 항목 — `party_limit_mode: "sum"` · `hard_team_claim_limit: 512` · `force_load_mode: "never"` 등 — 은 그대로).
+
 ## 파티 권한 (실제 프로퍼티)
 
 | 화면 줄 | FTB 프로퍼티 | 값 |

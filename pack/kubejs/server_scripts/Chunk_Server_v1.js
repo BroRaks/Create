@@ -48,6 +48,87 @@
     try { HM_TYPES = HeightmapCls.WORLD_SURFACE } catch (e6) { HM_TYPES = null }
   }
 
+  // ══════════════════════════════════════════════════════════════
+  // 서버 청크 한도 자동 적용 — 점령 27 / 청크로드 9
+  //   서버가 기존 world/serverconfig/ftbchunks-world.snbt 를 쓰고 있어도
+  //   서버를 재시작하면 ServerEvents.loaded 에서 바로 맞춘다.
+  //   FTBChunksWorldConfig.MAX_CLAIMED_CHUNKS / MAX_FORCE_LOADED_CHUNKS : IntValue
+  //     · IntValue.set(java.lang.Integer) — Object 브리지와 겹치므로 시그니처를 명시한다
+  //     · ConfigManager.getInstance().save('ftbchunks.config.server') — 실제 로드된 파일로 저장
+  //     · FTBChunksWorldConfig.onConfigChanged(true) — 캐시 비우고 모든 팀 한도 updateLimits()
+  // ══════════════════════════════════════════════════════════════
+  var FTB_CLAIM_TARGET = 27
+  var FTB_FORCE_TARGET = 9
+  var FTB_CFG_NAME = 'ftbchunks.config.server'
+  var FtbcWorldCfgCls = null
+  var FtbcConfigMgrCls = null
+  var FtbcIntCls = null
+  try { FtbcWorldCfgCls = Java.loadClass('dev.ftb.mods.ftbchunks.FTBChunksWorldConfig') } catch (e7) { FtbcWorldCfgCls = null }
+  try { FtbcConfigMgrCls = Java.loadClass('dev.ftb.mods.ftblibrary.config.manager.ConfigManager') } catch (e8) { FtbcConfigMgrCls = null }
+  try { FtbcIntCls = Java.loadClass('java.lang.Integer') } catch (e9) { FtbcIntCls = null }
+
+  function ftbIntNow(holder) {
+    if (!holder) return -1
+    var v = null
+    try { v = holder.get() } catch (e0) { return -1 }
+    var n = Number(String(v))
+    if (!isFinite(n)) return -1
+    return Math.floor(n)
+  }
+
+  function ftbSetInt(holder, n) {
+    if (!holder) return false
+    var boxed = null
+    if (FtbcIntCls) {
+      try { boxed = FtbcIntCls.valueOf(n) } catch (e0) { boxed = null }
+    }
+    var arg = boxed !== null ? boxed : n
+    try { holder['set(java.lang.Integer)'](arg); return true } catch (e1) {}
+    try { holder.set(arg); return true } catch (e2) {}
+    console.error(logTag + 'FTB 설정값 저장 실패 (' + n + '): ' + e2)
+    return false
+  }
+
+  function applyFtbChunkLimits() {
+    if (!FtbcWorldCfgCls) {
+      console.error(logTag + 'FTBChunksWorldConfig 없음 — 청크 한도(' + FTB_CLAIM_TARGET + '/' + FTB_FORCE_TARGET + ')를 적용하지 못했습니다')
+      return
+    }
+    try {
+      var beforeClaim = ftbIntNow(FtbcWorldCfgCls.MAX_CLAIMED_CHUNKS)
+      var beforeForce = ftbIntNow(FtbcWorldCfgCls.MAX_FORCE_LOADED_CHUNKS)
+      var changed = false
+      if (beforeClaim !== FTB_CLAIM_TARGET) {
+        if (ftbSetInt(FtbcWorldCfgCls.MAX_CLAIMED_CHUNKS, FTB_CLAIM_TARGET)) changed = true
+      }
+      if (beforeForce !== FTB_FORCE_TARGET) {
+        if (ftbSetInt(FtbcWorldCfgCls.MAX_FORCE_LOADED_CHUNKS, FTB_FORCE_TARGET)) changed = true
+      }
+      if (changed) {
+        if (FtbcConfigMgrCls) {
+          try { FtbcConfigMgrCls.getInstance().save(FTB_CFG_NAME) } catch (eSave) {
+            console.error(logTag + 'FTB 설정 파일 저장 실패: ' + eSave)
+          }
+        } else {
+          console.error(logTag + 'ConfigManager 없음 — FTB 설정 파일에 저장하지 못했습니다')
+        }
+      }
+      var teamRefreshOk = true
+      try { FtbcWorldCfgCls.onConfigChanged(true) } catch (eChg) {
+        teamRefreshOk = false
+        console.error(logTag + 'FTB 팀 한도 갱신 실패: ' + eChg)
+      }
+      var afterClaim = ftbIntNow(FtbcWorldCfgCls.MAX_CLAIMED_CHUNKS)
+      var afterForce = ftbIntNow(FtbcWorldCfgCls.MAX_FORCE_LOADED_CHUNKS)
+      console.info(logTag + 'FTB 청크 한도 적용: 점령 ' + beforeClaim + '→' + afterClaim +
+        ' · 청크로드 ' + beforeForce + '→' + afterForce +
+        (changed ? ' (설정 파일 저장)' : ' (변경 없음)') +
+        ' · 팀 한도 갱신 ' + (teamRefreshOk ? 'OK' : '실패'))
+    } catch (eAll) {
+      console.error(logTag + 'FTB 청크 한도 적용 오류: ' + eAll)
+    }
+  }
+
   function api() {
     try { return ApiCls.api() } catch (e) { return null }
   }
@@ -822,6 +903,15 @@
       return 1
     }))
   })
+
+  // 서버 시작(월드 로드) 때 FTB Chunks 한도를 27/9 로 맞춘다
+  try {
+    ServerEvents.loaded(function (event) {
+      applyFtbChunkLimits()
+    })
+  } catch (eReg) {
+    console.error(logTag + 'ServerEvents.loaded 등록 실패: ' + eReg)
+  }
 
   console.info(logTag + '서버 v1 준비 완료 (FTB Chunks ' + (ftbReady() ? '연동됨' : '없음') + ' · /청크)')
 })()

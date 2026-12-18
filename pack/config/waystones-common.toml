@@ -1,0 +1,8 @@
+# Waystones (Balm) 공통 설정 — 팩 기본값
+# 텔포비석(Waystones) 순간이동 경험치 소모를 끈다. (2026-12-18)
+# 서버에 이미 예전 waystones-common.toml 이 있으면 이 파일이 안 덮어써질 수 있어서,
+# 서버 시작 때 WaystoneConfig_Server_v1.js 가 [teleports] enableCosts = false 를 한 번 더 맞춘다.
+
+[teleports]
+	#Set to false to simply disable all xp costs. See warpRequirements for more fine-grained control.
+	enableCosts = false
