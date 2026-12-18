@@ -2202,6 +2202,7 @@
       },
 
       keyPressed(key, sc, mods) {
+        if (key === 256) { closeMap(); return true }   // ESC — 지도 창 닫기 (열려 있는 모달 없음)
         try { if (this.super$keyPressed(key, sc, mods)) return true } catch (e) { }
         if (key === 61 || key === 334) { setZoom(St.zoom + 1); return true }      // = / + (넘패드 +)
         if (key === 45 || key === 333) { setZoom(St.zoom - 1); return true }      // - (넘패드 -)
@@ -2216,7 +2217,9 @@
       isPauseScreen() { return false },
 
       onClose() {
-        St.screen = null
+        // 바닐라 Screen.onClose 는 mc.setScreen(null) 로 창을 닫는다 — 여기서 St.screen 만 비우면
+        // ESC(keyCode 256)를 눌러도 화면이 그대로 남는다. 바닐라 닫기를 그대로 부른다.
+        try { this.super$onClose() } catch (e) { closeMap() }
       },
 
       removed() {
