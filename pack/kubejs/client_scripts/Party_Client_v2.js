@@ -102,23 +102,23 @@
   var C = {
     white: (0xFF3E2A16 | 0),
     whiteHi: (0xFF2E1F0E | 0),
-    mint: (0xFF9A7024 | 0),
-    mintHi: (0xFFB8862E | 0),
-    mintDim: (0xFF7A581C | 0),
-    silver: (0xFF6B4E2A | 0),
-    muted: (0xFF7A5E38 | 0),
-    faint: (0xFF96754A | 0),
+    mint: (0xFF724900 | 0),
+    mintHi: (0xFF885700 | 0),
+    mintDim: (0xFF6B490C | 0),
+    silver: (0xFF5E411C | 0),
+    muted: (0xFF6B4F29 | 0),
+    faint: (0xFF6F4C1E | 0),
     red: (0xFFB03A2E | 0),
     redDim: (0xFF8E2F24 | 0),
-    amber: (0xFFB8862E | 0),
+    amber: (0xFF885700 | 0),
     shade: (0x44000000 | 0),
-    track: (0x665E4423 | 0),
-    line: (0xFFB08A46 | 0),
-    lineDim: (0x88B08A46 | 0),
-    glass: (0xFFFFF4D2 | 0),
-    glassHi: (0xFFFFF9E6 | 0),
+    track: (0x66533817 | 0),
+    line: (0xFF825A13 | 0),
+    lineDim: (0x88825A13 | 0),
+    glass: (0xFFBDAF84 | 0),
+    glassHi: (0xFFBDB497 | 0),
     dim: (0x66000000 | 0),
-    faceBg: (0xFFC8A468 | 0)
+    faceBg: (0xFF946D2D | 0)
   }
 
   // ══════════════════════════════════════════════════════════════
@@ -127,20 +127,20 @@
   // ── 양피지 그리기 (텍스처 없음 — 코드로만) ─────────────────────
   var PAD = { card: 0, panel: 0, tab: 0, btn: 0, pill: 0, toggle: 0, field: 0, faceFrame: 0, confirm: 0 }
   var PAPER = {
-    outerTop: (0xFFD9B878 | 0), outerBot: (0xFFB98F4E | 0),
-    innerTop: (0xFFFFF4D2 | 0), innerBot: (0xFFF3DFAC | 0),
-    card: (0xFFFFF9E6 | 0), cardSel: (0xFFF9E3AC | 0),
-    gold: (0xFFB8862E | 0), goldHi: (0xFF9A7024 | 0), edge: (0xFF8A6A34 | 0),
-    btn: (0xFFF3DFAC | 0), btnHover: (0xFFFFF0C4 | 0),
-    mint: (0xFFE8C87A | 0), mintHover: (0xFFF0D48E | 0),
-    danger: (0xFFF3D2C4 | 0), dangerHover: (0xFFF8DCCB | 0),
-    field: (0xFFFFFBEC | 0), toggleOn: (0xFFC9A24C | 0), toggleOff: (0xFFE4D2A4 | 0)
+    outerTop: (0xFFA17D38 | 0), outerBot: (0xFF895D18 | 0),
+    innerTop: (0xFFBDAF84 | 0), innerBot: (0xFFB49D63 | 0),
+    card: (0xFFBDB497 | 0), cardSel: (0xFFB89F61 | 0),
+    gold: (0xFF885700 | 0), goldHi: (0xFF724900 | 0), edge: (0xFF795922 | 0),
+    btn: (0xFFB49D63 | 0), btnHover: (0xFFBDAB77 | 0),
+    mint: (0xFFAC8936 | 0), mintHover: (0xFFB29347 | 0),
+    danger: (0xFFB48B7A | 0), dangerHover: (0xFFB8957F | 0),
+    field: (0xFFBDB69D | 0), toggleOn: (0xFF956C12 | 0), toggleOff: (0xFFA9945F | 0)
   }
   function parchRect(g, x, y, w, h, top, bot, edge) {
     // fillRect/vgrad/boxBorder 는 아래에서 정의되지만 함수 선언이라 호출 시점에 있다
     vgrad(g, x, y, w, h, top, bot)
     boxBorder(g, x, y, w, h, edge)
-    boxBorder(g, x + 2, y + 2, w - 4, h - 4, (0x55B08A46 | 0))
+    boxBorder(g, x + 2, y + 2, w - 4, h - 4, (0x55825A13 | 0))
   }
   function txAt(g, key, x, y) {
     if (key !== 'window') return false
@@ -322,7 +322,7 @@
     var cx = x + size / 2
     var cy = y + size / 2
     if (key === 'dotOn') { fillRect(g, cx - 2, cy - 2, 5, 5, (0xFF4E9A51 | 0)); return true }
-    if (key === 'dotOff') { fillRect(g, cx - 2, cy - 2, 5, 5, (0xFF9A8A6A | 0)); return true }
+    if (key === 'dotOff') { fillRect(g, cx - 2, cy - 2, 5, 5, (0xFF72603C | 0)); return true }
     if (key === 'knobOn' || key === 'knobOff') {
       fillRect(g, x, y, size, size, key === 'knobOn' ? PAPER.field : PAPER.card)
       boxBorder(g, x, y, size, size, PAPER.edge)
@@ -908,7 +908,7 @@
   // ══════════════════════════════════════════════════════════════
   function drawWindow(g) {
     if (!txAt(g, 'window', 0, 0)) {
-      roundRect(g, S_L.win.x, S_L.win.y, S_L.win.w, S_L.win.h, S_L.win.radius, (0xE6E3C893 | 0), C.line)
+      roundRect(g, S_L.win.x, S_L.win.y, S_L.win.w, S_L.win.h, S_L.win.radius, (0xE6A88A4F | 0), C.line)
     }
   }
 
@@ -962,7 +962,7 @@
     var isLead = (m.rank === 'owner')
     var key = isLead ? 'cardLead' : (isMe ? 'cardMe' : (hov ? 'cardHover' : 'card'))
     if (!txNine(g, key, r.x, r.y, r.w, r.h, 10, PAD.card)) {
-      roundRect(g, r.x, r.y, r.w, r.h, 8, isLead ? (0x339A7024 | 0) : C.glass, isLead ? C.mintDim : C.line)
+      roundRect(g, r.x, r.y, r.w, r.h, 8, isLead ? (0x33724900 | 0) : C.glass, isLead ? C.mintDim : C.line)
     }
     if (isSel) {
       // 선택 표시 — 왼쪽 민트 띠
@@ -1030,7 +1030,7 @@
     if (m.online && pct > 0) {
       var fillW = Math.max(2, Math.round(barW * pct / 100))
       fillRect(g, barX, barY, fillW, cd.barH, hpColor(pct))
-      fillRect(g, barX, barY, fillW, 1, (0x555E4423 | 0))
+      fillRect(g, barX, barY, fillW, 1, (0x55533817 | 0))
     }
     drawStr(g, font, pct + '%', barX + barW + 5, r.y + cd.barY - 2,
       m.online ? C.silver : C.faint, false)
@@ -1407,7 +1407,7 @@
       var chosen = String(st.settingColor).toUpperCase() === String(col).toUpperCase()
       if (chosen) fillRect(g, cx - 1, swY - 1, sw + 2, sw + 2, C.whiteHi)
       fillRect(g, cx, swY, sw, sw, colInt)
-      fillRect(g, cx, swY, sw, 1, (0x445E4423 | 0))
+      fillRect(g, cx, swY, sw, 1, (0x44533817 | 0))
       clicks.push({ x: cx, y: swY, w: sw, h: sw, kind: 'color', color: col })
     }
     var by = swY + sw + 3
@@ -1505,7 +1505,7 @@
     var gi = groupInfo()
     var hov = hit(mx, my, x, gy, w, f.groupH)
     // '칸' — 유리 바탕 + 민트 테두리 (텍스처 없이도 항상 보이게)
-    fillRect(g, x, gy, w, f.groupH, hov ? (0x3A5E4423 | 0) : (0x245E4423 | 0))
+    fillRect(g, x, gy, w, f.groupH, hov ? (0x3A533817 | 0) : (0x24533817 | 0))
     boxBorder(g, x, gy, w, f.groupH, hov ? C.mintHi : C.mintDim)
     drawStr(g, font, '그룹 보이스', x + 6, gy + 4, C.white, false)
     var gText = !gi.ok ? '연결 안 됨' : (gi.has ? (gi.name + ' · ' + gi.online + '/' + gi.count) : '참여 없음')
@@ -1542,7 +1542,7 @@
       var chosen = String(st.settingColor).toUpperCase() === String(S.COLORS[i].hex).toUpperCase()
       if (chosen) fillRect(g, cx - 1, n.swY - 1, n.sw + 2, n.sw + 2, C.whiteHi)
       fillRect(g, cx, n.swY, n.sw, n.sw, colInt)
-      fillRect(g, cx, n.swY, n.sw, 1, (0x445E4423 | 0))
+      fillRect(g, cx, n.swY, n.sw, 1, (0x44533817 | 0))
       clicks.push({ x: cx, y: n.swY, w: n.sw, h: n.sw, kind: 'color', color: S.COLORS[i].hex })
     }
 
@@ -1595,7 +1595,7 @@
     var r = confirmRects()
     fillRect(g, 0, 0, W, H, (0x99000000 | 0))
     if (!txPadded(g, 'confirm', r.cx, r.cy, cf.w, cf.h, PAD.confirm)) {
-      roundRect(g, r.cx, r.cy, cf.w, cf.h, 10, (0xF0E3C893 | 0), C.line)
+      roundRect(g, r.cx, r.cy, cf.w, cf.h, 10, (0xF0A88A4F | 0), C.line)
     }
     drawStrScaled(g, font, st.confirm.title, r.cx + 16, r.cy + 16, 1.2, C.whiteHi, false)
     var lines = String(st.confirm.body || '').split('\n')
@@ -1619,8 +1619,8 @@
     var w = Math.min(W - 60, textW(font, st.msg) + 24)
     var x = (W - w) / 2
     var y = 244
-    fillRect(g, x, y, w, 14, (0xE6D9BC82 | 0))
-    boxBorder(g, x, y, w, 14, (0x445E4423 | 0))
+    fillRect(g, x, y, w, 14, (0xE6A18142 | 0))
+    boxBorder(g, x, y, w, 14, (0x44533817 | 0))
     drawCenter(g, font, fit(font, st.msg, w - 12), W / 2, y + 3, 1, col, false)
   }
 
