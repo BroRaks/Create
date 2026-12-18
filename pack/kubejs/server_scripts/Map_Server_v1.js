@@ -29,10 +29,17 @@
   var HeightmapCls = null
   var HM_SURFACE = null
   var ApiCls = null
+  var fallbackHeightBudget = 0
   try { BlockPosCls = Java.loadClass('net.minecraft.core.BlockPos') } catch (e0) { BlockPosCls = null }
   try { HeightmapCls = Java.loadClass('net.minecraft.world.level.levelgen.Heightmap$Types') } catch (e1) { HeightmapCls = null }
-  if (HeightmapCls) { try { HM_SURFACE = HeightmapCls.WORLD_SURFACE } catch (e2) { HM_SURFACE = null } }
+  if (HeightmapCls) {
+    try { HM_SURFACE = HeightmapCls.WORLD_SURFACE } catch (e2) { HM_SURFACE = null }
+    if (!HM_SURFACE) { try { HM_SURFACE = HeightmapCls.WORLD_SURFACE_WG } catch (e2b) { HM_SURFACE = null } }
+    if (!HM_SURFACE) { try { HM_SURFACE = HeightmapCls.MOTION_BLOCKING } catch (e2c) { HM_SURFACE = null } }
+  }
   try { ApiCls = Java.loadClass('dev.ftb.mods.ftbchunks.api.FTBChunksAPI') } catch (e3) { ApiCls = null }
+  if (!BlockPosCls) { try { console.warn(logTag + 'BlockPos 클래스를 찾지 못했습니다 — 기본 지형색으로 표시합니다.') } catch (eW0) { } }
+  if (!HM_SURFACE) { try { console.warn(logTag + 'Heightmap WORLD_SURFACE 를 찾지 못했습니다 — 대체 높이 읽기를 씁니다.') } catch (eW1) { } }
 
   // ── 타일 캐시 ────────────────────────────────────────────────
   var TILE_TTL = 60000        // 로드된 청크 타일: 60초
@@ -95,23 +102,62 @@
     return n || '?'
   }
 
-  function onlinePlayers(player) {
+  function onlinePlayers(player, serverHint) {
     var out = []
-    var server = null
+    var server = serverHint || null
     var list = null
+    var pl = null
     var n = 0
     var i = 0
     var p = null
-    try { server = player.server } catch (e0) { server = null }
+    var it = null
+    if (!server) { try { server = player.server } catch (e0) { server = null } }
+    if (!server) { try { server = player.getServer() } catch (e0b) { server = null } }
     if (!server) return out
+    try { list = server.players } catch (e1) { list = null }
+    if (!list) { try { list = server.getPlayers() } catch (e2) { list = null } }
+    if (!list) {
+      try {
+        pl = server.getPlayerList()
+        if (pl) {
+          if (typeof pl.getPlayers === 'function') list = pl.getPlayers()
+          else if (pl.players) list = pl.players
+        }
+      } catch (e3) { list = null }
+    }
+    if (!list) return out
     try {
-      list = server.players
-      n = Number(list.size())
-      for (i = 0; i < n; i++) {
-        p = list.get(i)
-        if (p) out.push(p)
+      if (typeof list.size === 'function' && typeof list.get === 'function') {
+        n = Number(list.size())
+        for (i = 0; i < n; i++) {
+          p = list.get(i)
+          if (p) out.push(p)
+        }
+      } else if (list.length !== undefined) {
+        n = Number(list.length)
+        for (i = 0; i < n; i++) {
+          p = list[i]
+          if (p) out.push(p)
+        }
+      } else if (typeof list.iterator === 'function') {
+        it = list.iterator()
+        while (it.hasNext()) {
+          p = it.next()
+          if (p) out.push(p)
+        }
       }
-    } catch (e1) { }
+    } catch (e4) {
+      try {
+        pl = server.getPlayerList()
+        if (pl && typeof pl.getPlayers === 'function') {
+          it = pl.getPlayers().iterator()
+          while (it.hasNext()) {
+            p = it.next()
+            if (p) out.push(p)
+          }
+        }
+      } catch (e5) { }
+    }
     return out
   }
 
@@ -133,6 +179,35 @@
       if (id && td && td.isTeamMember(id)) ok = 1
     } catch (e) { ok = 0 }
     return ok
+  }
+
+  // ── 높이 읽기 — Heightmap 이 없거나 실패해도 예외 없이 대체 ──
+  function heightAt(lv, bx, bz) {
+    var y = NaN
+    var top = 320
+    var bp = null
+    var st = null
+    var air = false
+    if (HM_SURFACE) {
+      try { y = Number(lv.getHeight(HM_SURFACE, bx, bz)) } catch (eh) { y = NaN }
+    }
+    if (isFinite(y) && y > -128 && y < 512) return y
+    // 대체 경로 — 위에서 아래로 가장 높은 비-공기 블록 (호출 횟수 제한)
+    if (!BlockPosCls || fallbackHeightBudget <= 0) return 64
+    fallbackHeightBudget--
+    try { top = Number(lv.getMaxBuildHeight()) - 1 } catch (e0) { top = 320 }
+    if (!isFinite(top) || top < 0 || top > 511) top = 320
+    try {
+      for (y = top; y > -65; y--) {
+        bp = new BlockPosCls(bx, y, bz)
+        st = lv.getBlockState(bp)
+        if (!st) continue
+        air = false
+        try { air = !!st.isAir() } catch (e1) { air = false }
+        if (!air) return y + 1
+      }
+    } catch (e2) { }
+    return 64
   }
 
   // ── 지형 타일 (청크 하나 = 4x4칸 = 12글자 x 4줄) ─────────────
@@ -164,22 +239,23 @@
       for (i = 0; i < G.PER_CHUNK; i++) {
         bx = ccx * 16 + i * 4 + 2
         bz = ccz * 16 + j * 4 + 2
-        y = 64
-        if (HM_SURFACE) {
-          try { y = Number(lv.getHeight(HM_SURFACE, bx, bz)) } catch (eh) { y = 64 }
-        }
+        y = heightAt(lv, bx, bz)
         if (!isFinite(y)) y = 64
         col = 0x7FB238
         try {
-          by = y - 1
+          by = Math.floor(y) - 1
           if (by < -64) by = -64
+          if (by > 511) by = 511
           if (BlockPosCls) {
             bp = new BlockPosCls(bx, by, bz)
             st = lv.getBlockState(bp)
-            mc = st.getMapColor(lv, bp)
-            if (mc !== null && mc !== undefined) {
-              cv = mc.col
-              if (cv !== null && cv !== undefined) col = Number(cv) | 0
+            if (st) {
+              try { mc = st.getMapColor(lv, bp) } catch (eM) { mc = null }
+              if (mc !== null && mc !== undefined) {
+                cv = null
+                try { cv = mc.col } catch (eC) { cv = null }
+                if (cv !== null && cv !== undefined && isFinite(Number(cv))) col = Number(cv) | 0
+              }
             }
           }
         } catch (ec) { col = 0x7FB238 }
@@ -200,12 +276,16 @@
   }
 
   function chunkLoaded(lv, ccx, ccz) {
-    var ok = true
+    var ok = false
+    var cs = null
     try { ok = !!lv.hasChunk(ccx, ccz) } catch (e0) {
       ok = false
       try {
-        var cs = lv.getChunkSource()
-        if (cs && typeof cs.getChunkNow === 'function') ok = !!cs.getChunkNow(ccx, ccz)
+        cs = lv.getChunkSource()
+        if (cs) {
+          if (typeof cs.getChunkNow === 'function') ok = !!cs.getChunkNow(ccx, ccz)
+          else if (typeof cs.hasChunk === 'function') ok = !!cs.hasChunk(ccx, ccz)
+        }
       } catch (e1) { ok = false }
     }
     return ok
@@ -254,6 +334,7 @@
     var sub = 0
     var t = null
     var parts = null
+    fallbackHeightBudget = 512
     for (q = 0; q < per; q++) unkRow.push(M.UNKNOWN)
     var unkLine = unkRow.join('')
     for (j = 0; j < n; j++) {
@@ -381,21 +462,49 @@
   }
 
   // ── 상태 전송 ────────────────────────────────────────────────
-  function sendState(player, opts) {
-    var o = opts || {}
-    var lv = levelOf(player)
-    var dim = dimOf(player)
-    var cc = clampCenter(player, o.cx, o.cz)
-    var data = {
+  //   어떤 단계에서 예외가 나도 최소한 빈 상태(ready=0 · 안내 문구)라도 돌려보낸다.
+  function sendFallbackState(player, openFlag, msg) {
+    var base = {
       ver: M.VERSION,
-      open: o.open ? 1 : 0,
+      open: openFlag ? 1 : 0,
       ready: 0,
-      msg: '',
-      dim: dim || 'minecraft:overworld',
-      cx: cc.cx, cz: cc.cz, n: G.N, cell: G.CELL,
+      msg: msg || '지도 데이터를 불러오지 못했습니다.',
+      dim: 'minecraft:overworld',
+      cx: 0, cz: 0, n: G.N, cell: G.CELL,
       px: 0, py: 64, pz: 0, yaw: 0,
       cols: '', players: '', markers: '',
       ts: nowMs()
+    }
+    try { player.sendData(STATE_CH, base) } catch (eF) {
+      console.error(logTag + '대체 상태 전송 실패: ' + eF)
+    }
+    return base
+  }
+
+  function sendState(player, opts) {
+    var o = opts || {}
+    var lv = null
+    var dim = ''
+    var cc = { cx: 0, cz: 0 }
+    var data = null
+    try {
+      lv = levelOf(player)
+      dim = dimOf(player)
+      cc = clampCenter(player, o.cx, o.cz)
+      data = {
+        ver: M.VERSION,
+        open: o.open ? 1 : 0,
+        ready: 0,
+        msg: '',
+        dim: dim || 'minecraft:overworld',
+        cx: cc.cx, cz: cc.cz, n: G.N, cell: G.CELL,
+        px: 0, py: 64, pz: 0, yaw: 0,
+        cols: '', players: '', markers: '',
+        ts: nowMs()
+      }
+    } catch (eInit) {
+      console.error(logTag + '지도 상태 준비 실패: ' + eInit)
+      return sendFallbackState(player, o.open, '지도 상태를 준비하지 못했습니다.')
     }
     try { data.px = Math.round(Number(player.getX()) * 10) / 10 } catch (e0) { data.px = cc.cx * 16 }
     try { data.py = Math.round(Number(player.getY()) * 10) / 10 } catch (e1) { data.py = 64 }
@@ -403,8 +512,8 @@
     try { data.yaw = Math.round(Number(player.getYRot()) * 10) / 10 } catch (e3) { data.yaw = 0 }
     if (!lv) {
       data.msg = '월드 정보를 읽지 못했습니다.'
-      try { player.sendData(STATE_CH, data) } catch (e4) { }
-      return
+      try { player.sendData(STATE_CH, data) } catch (e4) { console.error(logTag + '월드 없음 상태 전송 실패: ' + e4) }
+      return data
     }
     data.ready = 1
     try {
@@ -412,16 +521,32 @@
     } catch (eG) {
       console.error(logTag + '지형 격자 생성 실패: ' + eG)
       data.cols = ''
+    }
+    if (!data.cols) {
       data.ready = 0
       data.msg = '지형 데이터를 만들지 못했습니다.'
     }
-    try { data.players = buildPlayers(player, dim) } catch (eP) { data.players = '' }
-    try { data.markers = markerList(player, lv, dim) } catch (eM) { data.markers = '' }
+    try { data.players = buildPlayers(player, dim) } catch (eP) {
+      console.error(logTag + '플레이어 목록 실패: ' + eP)
+      data.players = ''
+    }
+    try { data.markers = markerList(player, lv, dim) } catch (eM) {
+      console.error(logTag + '마커 목록 실패: ' + eM)
+      data.markers = ''
+    }
     try {
       player.sendData(STATE_CH, data)
     } catch (eS) {
       console.error(logTag + '상태 전송 실패: ' + eS)
+      // 큰 지형 문자열이 문제면 빈 지도라도 보내 화면이 멈추지 않게
+      if (data.cols) {
+        data.cols = ''
+        data.ready = 0
+        data.msg = '지도 데이터를 전송하지 못했습니다.'
+        try { player.sendData(STATE_CH, data) } catch (eS2) { console.error(logTag + '빈 지도 전송도 실패: ' + eS2) }
+      }
     }
+    return data
   }
 
   // ── NBT 읽기 도우미 ──────────────────────────────────────────
@@ -465,7 +590,7 @@
     var g = null
     try { player = event.player } catch (e0) { player = null }
     if (!player) return
-    d = event.data
+    try { d = event.data } catch (eD) { d = null }
     now = nowMs()
     id = uuidOf(player)
     // 같은 요청 연타 방지 (0.15초)
@@ -475,7 +600,12 @@
     act = strOf(d, 'act', '')
     cx = numOrNull(d, 'cx')
     cz = numOrNull(d, 'cz')
-    sendState(player, { open: act === 'open' ? 1 : 0, cx: cx, cz: cz })
+    try {
+      sendState(player, { open: act === 'open' ? 1 : 0, cx: cx, cz: cz })
+    } catch (eSend) {
+      console.error(logTag + '요청 처리 실패: ' + eSend)
+      sendFallbackState(player, act === 'open', '지도 데이터를 불러오지 못했습니다.')
+    }
   }))
 
   // ── 명령어 /지도 ─────────────────────────────────────────────
@@ -488,7 +618,12 @@
         var p = null
         try { p = ctx.source.player } catch (e0) { p = null }
         if (!p) return 0
-        sendState(p, { open: 1 })
+        try {
+          sendState(p, { open: 1 })
+        } catch (e1) {
+          console.error(logTag + '/지도 상태 생성 실패: ' + e1)
+          sendFallbackState(p, true, '지도 데이터를 불러오지 못했습니다.')
+        }
         return 1
       })
       event.register(root)

@@ -96,8 +96,11 @@
   // 상태
   // ══════════════════════════════════════════════
   var St = {
-    data: null,            // 서버 상태 (파싱)
-    cells: null,           // n*n 칸 색 (0xFFRRGGBB · -1 미탐사)
+    data: null,            // 지금 그리는 데이터 (서버 state 또는 로컬 스캔 폴백)
+    server: null,          // 서버 maptab:state (파싱)
+    serverCells: null,     // 서버 지형 n*n 칸 색
+    cells: null,           // 지금 그리는 n*n 칸 색 (0xFFRRGGBB · -1 미탐사)
+    activeKind: '',        // 'server' | 'local'
     texRl: null,           // 동적 텍스처 ResourceLocation
     texObj: null,          // DynamicTexture
     texFail: false,        // 텍스처 실패 → 칸 fill 폴백
@@ -108,6 +111,8 @@
     toggles: { grid: true, players: true, markers: true },
     drag: { on: false, lastX: 0, lastY: 0, moved: false },
     lastReqAt: 0,
+    reqCx: null,
+    reqCz: null,
     screen: null,
     clickAreas: []
   }
@@ -157,6 +162,622 @@
       try { var raw = Number(data[key]); if (!isNaN(raw)) n = raw } catch (e1) { }
     }
     return isNaN(n) ? defVal : n
+  }
+
+  // ══════════════════════════════════════════════
+  // 클라이언트 로컬 지형 스캔 — 서버 응답이 없거나 늦어도 지도가 바로 뜨게 하는 폴백
+  //   · mc.level 에서 '이미 로드된' 청크만 읽는다 (동기 청크 로드 금지)
+  //   · 청크 하나(4x4칸)를 타일로 캐시하고, 열 때 가까운 곳만 먼저 스캔한 뒤 틱마다 나눠 읽는다
+  //   · 서버 maptab:state 가 도착하면 서버 지형으로 갈아탄다
+  // ══════════════════════════════════════════════
+  var LC = {
+    data: null,            // 로컬 지형 데이터 (서버 state 와 같은 모양)
+    cells: null,           // 로컬 n*n 칸 색
+    tiles: {},             // 청크 타일 캐시
+    tileOrder: [],
+    tileMax: 384,
+    loadedTtl: 8000,
+    unloadedTtl: 1500,
+    pending: null,         // 아직 안 읽은 청크 목록
+    pendingIdx: 0,
+    syncTiles: 49,         // 열 때 바로 읽는 가까운 청크 수 (7x7)
+    tickTiles: 14,         // 틱마다 이어 읽는 청크 수
+    metaAt: 0,
+    lastReleaseAt: 0,
+    scanned: 0,
+    scanFallback: 0,
+    recenterMargin: 32
+  }
+  var CPOS_CLS = null
+  var CPOS_TRIED = false
+  var CHM_CLS = null
+  var CHM_SURF = null
+  var CHM_TRIED = false
+
+  function clientLevel() {
+    var lv = null
+    try { lv = mc.level } catch (e0) { lv = null }
+    if (!lv) { try { lv = mc.world } catch (e1) { lv = null } }
+    return lv
+  }
+
+  function clientPosClass() {
+    if (CPOS_TRIED) return CPOS_CLS
+    CPOS_TRIED = true
+    try { CPOS_CLS = Java.loadClass('net.minecraft.core.BlockPos') } catch (e0) { CPOS_CLS = null }
+    return CPOS_CLS
+  }
+
+  function clientHeightType() {
+    if (CHM_TRIED) return CHM_SURF
+    CHM_TRIED = true
+    try { CHM_CLS = Java.loadClass('net.minecraft.world.level.levelgen.Heightmap$Types') } catch (e0) { CHM_CLS = null }
+    if (CHM_CLS) {
+      try { CHM_SURF = CHM_CLS.WORLD_SURFACE } catch (e1) { CHM_SURF = null }
+      if (!CHM_SURF) { try { CHM_SURF = CHM_CLS.WORLD_SURFACE_WG } catch (e2) { CHM_SURF = null } }
+      if (!CHM_SURF) { try { CHM_SURF = CHM_CLS.MOTION_BLOCKING } catch (e3) { CHM_SURF = null } }
+    }
+    return CHM_SURF
+  }
+
+  function clientChunkLoaded(lv, ccx, ccz) {
+    var ok = false
+    var cs = null
+    try { ok = !!lv.hasChunk(ccx, ccz) } catch (e0) {
+      ok = false
+      try {
+        cs = lv.getChunkSource()
+        if (cs) {
+          if (typeof cs.hasChunk === 'function') ok = !!cs.hasChunk(ccx, ccz)
+          else if (typeof cs.getChunkNow === 'function') ok = !!cs.getChunkNow(ccx, ccz)
+        }
+      } catch (e1) { ok = false }
+    }
+    return ok
+  }
+
+  function clientChunkOf(lv, ccx, ccz) {
+    var ck = null
+    var cs = null
+    try { ck = lv.getChunk(ccx, ccz) } catch (e0) { ck = null }
+    if (!ck) {
+      try {
+        cs = lv.getChunkSource()
+        if (cs && typeof cs.getChunkNow === 'function') ck = cs.getChunkNow(ccx, ccz)
+      } catch (e1) { ck = null }
+    }
+    return ck
+  }
+
+  // 높이맵 API 가 없거나 실패할 때만 쓰는 제한된 세로 스캔
+  function clientScanHeight(lv, bx, bz) {
+    var top = 160
+    var bottom = -64
+    var bp = null
+    var st = null
+    var air = false
+    var y = 0
+    var bpCls = clientPosClass()
+    if (!bpCls || LC.scanFallback <= 0) return 64
+    LC.scanFallback--
+    try { top = Number(lv.getMaxBuildHeight()) - 1 } catch (e0) { top = 160 }
+    try { bottom = Number(lv.getMinBuildHeight()) } catch (e1) { bottom = -64 }
+    if (!isFinite(top) || !isFinite(bottom) || top < bottom) { top = 160; bottom = -64 }
+    if (top > 511) top = 511
+    try {
+      for (y = top; y >= bottom; y--) {
+        bp = new bpCls(bx, y, bz)
+        st = lv.getBlockState(bp)
+        if (!st) continue
+        air = false
+        try { air = !!st.isAir() } catch (e2) { air = false }
+        if (!air) return y + 1
+      }
+    } catch (e3) { }
+    return 64
+  }
+
+  function clientHeightAt(lv, ck, bx, bz) {
+    var hm = null
+    var y = NaN
+    var lx = 0
+    var lz = 0
+    hm = clientHeightType()
+    if (hm) {
+      try { y = Number(lv.getHeight(hm, bx, bz)) } catch (e0) { y = NaN }
+      if ((!isFinite(y) || y < -128 || y > 512) && ck) {
+        lx = ((bx % 16) + 16) % 16
+        lz = ((bz % 16) + 16) % 16
+        try { y = Number(ck.getHeight(hm, lx, lz)) } catch (e1) { y = NaN }
+      }
+    }
+    if (!isFinite(y) || y < -128 || y > 512) y = clientScanHeight(lv, bx, bz)
+    if (!isFinite(y) || y < -128 || y > 512) y = 64
+    return y
+  }
+
+  function clientMapColor(lv, bx, by, bz) {
+    var col = 0x7FB238
+    var bpCls = clientPosClass()
+    var bp = null
+    var st = null
+    var mc0 = null
+    var cv = null
+    if (!bpCls) return col
+    try { bp = new bpCls(bx, by, bz) } catch (e0) { bp = null }
+    if (!bp) return col
+    try { st = lv.getBlockState(bp) } catch (e1) { st = null }
+    if (!st) return col
+    try { mc0 = st.getMapColor(lv, bp) } catch (e2) { mc0 = null }
+    if (!mc0) { try { mc0 = st.getMapColor() } catch (e3) { mc0 = null } }
+    if (mc0) {
+      try { cv = mc0.col } catch (e4) { cv = null }
+      if (cv !== null && cv !== undefined && isFinite(Number(cv))) col = Number(cv) | 0
+    }
+    return col
+  }
+
+  function buildClientTile(lv, ccx, ccz) {
+    var cols = []
+    var ck = clientChunkOf(lv, ccx, ccz)
+    var j = 0
+    var i = 0
+    var bx = 0
+    var bz = 0
+    var y = 64
+    var by = 0
+    var col = 0
+    var r = 0
+    var g = 0
+    var b = 0
+    var hn = 0
+    var k = 1
+    var hsh = 0
+    var rgb = 0
+    for (j = 0; j < G.PER_CHUNK; j++) {
+      for (i = 0; i < G.PER_CHUNK; i++) {
+        bx = ccx * 16 + i * 4 + 2
+        bz = ccz * 16 + j * 4 + 2
+        y = clientHeightAt(lv, ck, bx, bz)
+        if (!isFinite(y)) y = 64
+        by = Math.floor(y) - 1
+        if (by < -64) by = -64
+        if (by > 511) by = 511
+        col = clientMapColor(lv, bx, by, bz)
+        r = (col >> 16) & 0xFF
+        g = (col >> 8) & 0xFF
+        b = col & 0xFF
+        hn = (y - 40) / 90
+        if (hn < 0) hn = 0
+        if (hn > 1) hn = 1
+        k = 0.84 + 0.30 * hn
+        hsh = ((bx * 73856093) ^ (bz * 19349663)) & 255
+        k = k * (0.965 + (hsh / 255) * 0.07)
+        rgb = M.dec555(M.enc555(Math.round(r * k), Math.round(g * k), Math.round(b * k)))
+        cols.push(rgb)
+      }
+    }
+    return { loaded: 1, cols: cols, at: nowMs() }
+  }
+
+  function clientTileFor(lv, dim, ccx, ccz, now) {
+    var key = dim + '|' + ccx + ',' + ccz
+    var t = LC.tiles[key]
+    var ttl = 0
+    var drop = null
+    if (t) {
+      ttl = t.loaded ? LC.loadedTtl : LC.unloadedTtl
+      if ((now - t.at) < ttl) return t
+    }
+    if (clientChunkLoaded(lv, ccx, ccz)) {
+      try { t = buildClientTile(lv, ccx, ccz) } catch (e0) {
+        t = { loaded: 0, cols: null, at: now }
+      }
+    } else {
+      t = { loaded: 0, cols: null, at: now }
+    }
+    LC.tiles[key] = t
+    LC.tileOrder.push(key)
+    while (LC.tileOrder.length > LC.tileMax) {
+      drop = LC.tileOrder.shift()
+      if (drop) { try { delete LC.tiles[drop] } catch (e1) { } }
+    }
+    LC.scanned++
+    return t
+  }
+
+  // 격자 안 16x16 청크를 중심에서 가까운 순서로
+  function localQueueFor(cx, cz) {
+    var out = []
+    var list = []
+    var i = 0
+    var j = 0
+    var cx0 = cx - G.HALF
+    var cz0 = cz - G.HALF
+    var dx = 0
+    var dz = 0
+    var item = null
+    for (j = 0; j < G.CHUNKS; j++) {
+      for (i = 0; i < G.CHUNKS; i++) {
+        dx = i - G.HALF
+        dz = j - G.HALF
+        list.push({ x: cx0 + i, z: cz0 + j, d: dx * dx + dz * dz })
+      }
+    }
+    list.sort(function (a, b) { return a.d - b.d })
+    for (i = 0; i < list.length; i++) {
+      item = list[i]
+      out.push({ x: item.x, z: item.z, d: item.d })
+    }
+    return out
+  }
+
+  function localWriteTile(ccx, ccz, tile) {
+    var data = LC.data
+    var cells = LC.cells
+    var cx0 = 0
+    var cz0 = 0
+    var ti = 0
+    var tj = 0
+    var i = 0
+    var j = 0
+    var idx = 0
+    var v = 0
+    var changed = false
+    if (!data || !cells || !tile || !tile.loaded || !tile.cols) return false
+    cx0 = data.cx - G.HALF
+    cz0 = data.cz - G.HALF
+    ti = (ccx - cx0) * G.PER_CHUNK
+    tj = (ccz - cz0) * G.PER_CHUNK
+    if (ti < 0 || tj < 0 || ti + G.PER_CHUNK > data.n || tj + G.PER_CHUNK > data.n) return false
+    for (j = 0; j < G.PER_CHUNK; j++) {
+      for (i = 0; i < G.PER_CHUNK; i++) {
+        idx = (tj + j) * data.n + (ti + i)
+        v = tile.cols[j * G.PER_CHUNK + i]
+        if (cells[idx] !== v) {
+          cells[idx] = v
+          changed = true
+        }
+      }
+    }
+    return changed
+  }
+
+  function entityNameOf(p) {
+    var n = ''
+    if (!p) return '?'
+    try { n = String(p.getName().getString()) } catch (e0) { n = '' }
+    if (!n || n === 'undefined' || n === 'null') { try { n = String(p.getScoreboardName()) } catch (e1) { n = '' } }
+    if (!n || n === 'undefined' || n === 'null') { try { n = String(p.username) } catch (e2) { n = '' } }
+    if (!n || n === 'undefined' || n === 'null') { try { n = String(p.name) } catch (e3) { n = '' } }
+    if (!n || n === 'undefined' || n === 'null') n = '?'
+    return n
+  }
+
+  function entityUuidOf(p) {
+    var id = ''
+    if (!p) return ''
+    try { id = String(p.getUUID()) } catch (e0) { id = '' }
+    if (!id || id === 'undefined' || id === 'null') { try { id = String(p.uuid) } catch (e1) { id = '' } }
+    if (!id || id === 'undefined' || id === 'null') id = ''
+    return id
+  }
+
+  function entityDimOf(p) {
+    var out = ''
+    var lv = null
+    var d = null
+    if (!p) return ''
+    try { lv = p.level } catch (e0) { lv = null }
+    if (!lv) { try { lv = p.level() } catch (e1) { lv = null } }
+    if (!lv) return ''
+    try {
+      d = lv.dimension
+      if (typeof d === 'function') out = M.normalizeDim(d().location())
+      else if (d) out = M.normalizeDim(d)
+    } catch (e2) { out = '' }
+    if (!out) { try { out = M.normalizeDim(lv.dimension().location()) } catch (e3) { out = '' } }
+    return out
+  }
+
+  function localPlayerRows(lv, dim) {
+    var out = []
+    var list = null
+    var me = null
+    var meId = ''
+    var meName = ''
+    var n = 0
+    var i = 0
+    var p = null
+    var nm = ''
+    var pd = ''
+    var px = 0
+    var py = 0
+    var pz = 0
+    if (!lv) return out
+    try { me = mc.player } catch (e0) { me = null }
+    if (me) {
+      meId = entityUuidOf(me)
+      meName = entityNameOf(me)
+    }
+    try {
+      if (typeof lv.players === 'function') list = lv.players()
+      else list = lv.players
+    } catch (e1) { list = null }
+    if (!list) return out
+    try {
+      if (typeof list.size === 'function' && typeof list.get === 'function') n = Number(list.size())
+      else if (list.length !== undefined) n = Number(list.length)
+      for (i = 0; i < n; i++) {
+        try { p = typeof list.get === 'function' ? list.get(i) : list[i] } catch (e2) { p = null }
+        if (!p) continue
+        if (me && p === me) continue
+        if (meId && entityUuidOf(p) === meId) continue
+        nm = entityNameOf(p)
+        if (meName && nm === meName) continue
+        pd = entityDimOf(p)
+        if (pd && dim && pd !== dim) continue
+        try { px = Math.round(Number(p.getX())) } catch (e3) { px = 0 }
+        try { py = Math.round(Number(p.getY())) } catch (e4) { py = 0 }
+        try { pz = Math.round(Number(p.getZ())) } catch (e5) { pz = 0 }
+        out.push([M.cleanName(nm), String(px), String(py), String(pz), '0'])
+      }
+    } catch (e6) { }
+    return out
+  }
+
+  function localMarkerRows(lv, dim) {
+    var out = []
+    var me = null
+    var sp = null
+    var sx = 0
+    var sy = 64
+    var sz = 0
+    var od = null
+    var gp = null
+    var dp = null
+    var dd = ''
+    var rp = null
+    var rd = ''
+    var present = false
+    if (!lv) return out
+    if (dim === 'minecraft:overworld') {
+      try { sp = lv.getSharedSpawnPos() } catch (e0) { sp = null }
+      if (!sp) { try { sp = lv.getLevelData().getSpawnPos() } catch (e1) { sp = null } }
+      if (sp) {
+        try { sx = Math.round(Number(sp.getX())) } catch (e2) { sx = 0 }
+        try { sy = Math.round(Number(sp.getY())) } catch (e3) { sy = 64 }
+        try { sz = Math.round(Number(sp.getZ())) } catch (e4) { sz = 0 }
+        out.push(['spawn', '월드 스폰', String(sx), String(sy), String(sz), dim])
+      }
+    }
+    try { me = mc.player } catch (e5) { me = null }
+    if (me) {
+      try {
+        od = me.getLastDeathLocation()
+        if (od) {
+          present = true
+          try { if (typeof od.isPresent === 'function') present = !!od.isPresent() } catch (e6) { present = false }
+          if (present) {
+            try { gp = od.get() } catch (e7) { gp = od }
+            dd = ''
+            try { dd = M.normalizeDim(gp.dimension().location()) } catch (e8) { dd = '' }
+            if (dd === dim) {
+              try { dp = gp.pos() } catch (e9) { dp = null }
+              if (dp) {
+                out.push(['death', '사망 지점', String(Math.round(Number(dp.getX()))), String(Math.round(Number(dp.getY()))), String(Math.round(Number(dp.getZ()))), dim])
+              }
+            }
+          }
+        }
+      } catch (eD) { }
+      try {
+        rp = me.getRespawnPosition()
+        if (rp) {
+          rd = dim
+          try { rd = M.normalizeDim(me.getRespawnDimension().location()) } catch (e10) { rd = dim }
+          if (rd === dim) {
+            out.push(['bed', '침대', String(Math.round(Number(rp.getX()))), String(Math.round(Number(rp.getY()))), String(Math.round(Number(rp.getZ()))), dim])
+          }
+        }
+      } catch (eB) { }
+    }
+    return out
+  }
+
+  function localNewData(cx, cz, dim, lv) {
+    var cells = []
+    var data = null
+    var total = G.N * G.N
+    var i = 0
+    var me = myClientPos()
+    for (i = 0; i < total; i++) cells.push(-1)
+    data = {
+      open: 0,
+      ready: 1,
+      local: 1,
+      msg: '',
+      dim: dim,
+      cx: cx,
+      cz: cz,
+      n: G.N,
+      cell: G.CELL,
+      px: me ? me.x : cx * 16,
+      py: me ? me.y : 64,
+      pz: me ? me.z : cz * 16,
+      yaw: me ? me.yaw : 0,
+      cols: '',
+      players: localPlayerRows(lv, dim),
+      markers: localMarkerRows(lv, dim),
+      ts: nowMs()
+    }
+    LC.data = data
+    LC.cells = cells
+    LC.pending = localQueueFor(cx, cz)
+    LC.pendingIdx = 0
+    LC.metaAt = nowMs()
+    LC.scanFallback = 32
+    return data
+  }
+
+  function localRunBatch(lv, limit) {
+    var data = LC.data
+    var list = LC.pending
+    var idx = LC.pendingIdx
+    var count = 0
+    var item = null
+    var now = 0
+    var tile = null
+    var changed = false
+    var dim = ''
+    var me = null
+    if (!data || !list) return 0
+    now = nowMs()
+    dim = data.dim
+    while (idx < list.length && count < limit) {
+      item = list[idx]
+      idx++
+      if (!item) continue
+      tile = clientTileFor(lv, dim, item.x, item.z, now)
+      if (localWriteTile(item.x, item.z, tile)) changed = true
+      count++
+    }
+    LC.pendingIdx = idx
+    if (changed) {
+      me = myClientPos()
+      if (me) {
+        data.px = me.x
+        data.py = me.y
+        data.pz = me.z
+        data.yaw = me.yaw
+      }
+      data.ts = now
+      if (St.data === data) {
+        St.texDirty = true
+        // 점진 스캔 중에는 0.25초에 한 번/완료 시에만 텍스처를 다시 굽는다 (매 틱 재생성 방지)
+        if (idx >= list.length || (now - LC.lastReleaseAt) >= 250) {
+          if (St.texRl && !St.texFail) {
+            releaseTexture()
+            LC.lastReleaseAt = now
+          }
+        }
+      }
+    }
+    if (idx >= list.length) {
+      LC.pending = null
+      LC.pendingIdx = 0
+    }
+    return count
+  }
+
+  function localEnsure() {
+    var lv = clientLevel()
+    var view = null
+    var cx = 0
+    var cz = 0
+    var dim = ''
+    var span = G.N * G.CELL
+    var data = LC.data
+    var needNew = false
+    var now = 0
+    var me = null
+    if (!lv) return false
+    view = viewCenter()
+    cx = Math.floor(view.x / 16)
+    cz = Math.floor(view.z / 16)
+    if (!isFinite(cx)) cx = 0
+    if (!isFinite(cz)) cz = 0
+    dim = myClientDim() || 'minecraft:overworld'
+    if (!data) needNew = true
+    else if (data.dim !== dim || data.n !== G.N) needNew = true
+    else if (Math.abs(view.x - data.cx * 16) > span / 2 - LC.recenterMargin) needNew = true
+    else if (Math.abs(view.z - data.cz * 16) > span / 2 - LC.recenterMargin) needNew = true
+    if (needNew) {
+      localNewData(cx, cz, dim, lv)
+      localRunBatch(lv, LC.syncTiles)
+      return true
+    }
+    now = nowMs()
+    if ((now - LC.metaAt) >= 500) {
+      LC.metaAt = now
+      data.players = localPlayerRows(lv, dim)
+      data.markers = localMarkerRows(lv, dim)
+      me = myClientPos()
+      if (me) {
+        data.px = me.x
+        data.py = me.y
+        data.pz = me.z
+        data.yaw = me.yaw
+      }
+      data.ts = now
+    }
+    return false
+  }
+
+  function localTick() {
+    var lv = clientLevel()
+    if (!lv) return 0
+    if (!LC.data) {
+      localEnsure()
+      return 0
+    }
+    if (LC.pending && LC.pendingIdx < LC.pending.length) return localRunBatch(lv, LC.tickTiles)
+    return 0
+  }
+
+  // 지도를 새로 열 때 — 캐시는 살리고 현재 중심 격자를 다시 훑는다
+  function localKick() {
+    var data = LC.data
+    var lv = null
+    if (data) {
+      LC.pending = localQueueFor(data.cx, data.cz)
+      LC.pendingIdx = 0
+      LC.metaAt = 0
+      LC.scanFallback = 32
+    }
+    localEnsure()
+    lv = clientLevel()
+    if (lv && LC.pending) localRunBatch(lv, LC.syncTiles)
+  }
+
+  function dataCovers(data, view) {
+    var span = 0
+    if (!data || !data.ready) return false
+    span = data.n * data.cell
+    if (Math.abs(view.x - data.cx * 16) > span / 2 - 8) return false
+    if (Math.abs(view.z - data.cz * 16) > span / 2 - 8) return false
+    return true
+  }
+
+  function setActiveData(nextData, nextCells, kind) {
+    if (St.data === nextData && St.cells === nextCells) {
+      St.activeKind = kind
+      return false
+    }
+    St.data = nextData
+    St.cells = nextCells
+    St.activeKind = kind
+    if (!St.texFail) releaseTexture()
+    St.texDirty = true
+    return true
+  }
+
+  function refreshActiveData() {
+    var view = viewCenter()
+    var srv = St.server
+    var local = LC.data
+    if (srv && srv.ready && St.serverCells && dataCovers(srv, view)) {
+      setActiveData(srv, St.serverCells, 'server')
+      return St.data
+    }
+    if (local && local.ready && LC.cells && dataCovers(local, view)) {
+      setActiveData(local, LC.cells, 'local')
+      return St.data
+    }
+    if (srv && (!local || !local.ready)) {
+      setActiveData(srv, srv.ready ? St.serverCells : null, 'server')
+    }
+    return St.data
   }
 
   // ══════════════════════════════════════════════
@@ -690,11 +1311,9 @@
 
   function applyState(d) {
     var data = null
-    var oldN = 0
-    var oldCx = 0
-    var oldCz = 0
-    var had = false
     var cols = ''
+    var cells = null
+    var view = null
     if (!d) return
     data = {
       open: nbtNum(d, 'open', 0) ? 1 : 0,
@@ -715,26 +1334,24 @@
       ts: nbtNum(d, 'ts', 0)
     }
     cols = nbtStr(d, 'cols')
-    if (St.data) {
-      had = true
-      oldN = St.data.n
-      oldCx = St.data.cx
-      oldCz = St.data.cz
-    }
-    St.data = data
+    St.server = data
     if (!data.ready) {
-      St.cells = null
-      if (!St.texFail) releaseTexture()
+      St.serverCells = null
+      // 서버가 지형을 못 만들었어도 로컬 폴백 데이터가 있으면 지도는 그대로 보여 준다
+      if (!LC.data || !LC.data.ready) setActiveData(data, null, 'server')
       return
     }
-    St.cells = decodeCells(cols, data.n)
-    // 격자가 바뀌면(새 중심/새 칸 수) 동적 텍스처를 다시 굽는다
-    if (!had || oldN !== data.n || oldCx !== data.cx || oldCz !== data.cz || St.texFail) {
-      if (!St.texFail) releaseTexture()
-      St.texDirty = true
-    } else {
-      St.texDirty = true
+    cells = decodeCells(cols, data.n)
+    St.serverCells = cells
+    view = viewCenter()
+    if (dataCovers(data, view)) {
+      // 지금 보는 곳을 덮으면 서버 지형(플레이어·파티·마커 포함)으로 갈아탄다
+      setActiveData(data, cells, 'server')
+    } else if (!LC.data || !LC.data.ready) {
+      // 로컬 데이터가 없으면 일단 서버 데이터를 그대로 받아 둔다
+      setActiveData(data, cells, 'server')
     }
+    // 현재 보는 곳 밖에서 온 늦은 응답이면 로컬 지형을 유지한다 (다음 응답이 오면 갈아탄다)
   }
 
   // ══════════════════════════════════════════════
@@ -746,6 +1363,8 @@
     if (cx !== undefined && cx !== null && isFinite(Number(cx))) payload.cx = Math.round(Number(cx))
     if (cz !== undefined && cz !== null && isFinite(Number(cz))) payload.cz = Math.round(Number(cz))
     St.lastReqAt = nowMs()
+    St.reqCx = payload.cx === undefined ? null : payload.cx
+    St.reqCz = payload.cz === undefined ? null : payload.cz
     try {
       mc.player.sendData('maptab:req', payload)
     } catch (e) {
@@ -753,9 +1372,9 @@
     }
   }
 
-  // 보는 중심이 데이터 범위 밖으로 나갔으면 그 청크를 다시 요청
+  // 보는 중심이 서버 데이터 범위 밖으로 나갔으면 그 청크를 다시 요청
   function checkCenterRequest() {
-    var data = St.data
+    var data = St.server
     var span = 0
     var view = null
     var half = 0
@@ -765,9 +1384,6 @@
     var ncz = 0
     var now = 0
     var me = null
-    if (!data || !data.ready) return false
-    span = data.n * data.cell
-    half = span / 2
     view = viewCenter()
     ncx = Math.floor(view.x / 16)
     ncz = Math.floor(view.z / 16)
@@ -777,6 +1393,16 @@
       if (Math.abs(ncx - Math.floor(me.x / 16)) > 63) return false
       if (Math.abs(ncz - Math.floor(me.z / 16)) > 63) return false
     }
+    if (!data || !data.ready) {
+      // 서버 응답이 아직 없거나 아예 오지 않을 때 — 보는 청크가 바뀌면 그 청크로 한 번 요청
+      if (St.reqCx === ncx && St.reqCz === ncz) return false
+      now = nowMs()
+      if (now - St.lastReqAt < 700) return false
+      sendReq('view', ncx, ncz)
+      return true
+    }
+    span = data.n * data.cell
+    half = span / 2
     if (Math.abs(view.x - data.cx * 16) > half - margin) need = true
     if (Math.abs(view.z - data.cz * 16) > half - margin) need = true
     if (!need) return false
@@ -1473,6 +2099,11 @@
         LZ.k = k
         LZ.ox = L.ox
         LZ.oy = L.oy
+        // 로컬 지형 폴백 — 서버 응답이 없거나 늦어도 보는 곳 주변을 바로 그린다
+        try {
+          localEnsure()
+          refreshActiveData()
+        } catch (eLoc) { }
         try {
           g.pose().pushPose()
           g.pose().translate(L.ox, L.oy, 0)
@@ -1608,7 +2239,13 @@
     St.follow = true
     St.drag.on = false
     St.lastReqAt = 0
+    St.reqCx = null
+    St.reqCz = null
     centerOnPlayer()
+    try {
+      localKick()
+      refreshActiveData()
+    } catch (eLocO) { }
     try {
       mc.setScreen(St.screen)
     } catch (e) {
@@ -1628,6 +2265,10 @@
     St.follow = true
     St.drag.on = false
     centerOnPlayer()
+    try {
+      localKick()
+      refreshActiveData()
+    } catch (eLocS) { }
     try {
       mc.setScreen(St.screen)
     } catch (e) {
@@ -1652,8 +2293,10 @@
   try {
     ClientEvents.tick(event => {
       if (!St.screen || mc.screen !== St.screen) return
-      if (St.follow) return
-      checkCenterRequest()
+      try { localEnsure() } catch (eL0) { }
+      try { localTick() } catch (eL1) { }
+      try { refreshActiveData() } catch (eR1) { }
+      try { checkCenterRequest() } catch (eReq) { }
     })
   } catch (eTick) { }
 
@@ -1669,9 +2312,13 @@
     setZoom: setZoom,
     switchTab: switchTab,
     requestCenter: function () {
-      if (St.data) sendReq('view', St.data.cx, St.data.cz)
+      if (St.server) sendReq('view', St.server.cx, St.server.cz)
       else sendReq('open')
-    }
+    },
+    local: function () { return LC },
+    refreshActive: refreshActiveData,
+    localEnsure: localEnsure,
+    localTick: localTick
   }
 
   console.info(logTag + '클라이언트 v1 준비 완료 (사이드 9탭 · 64x64 지형 · 동적 텍스처 지도)')
