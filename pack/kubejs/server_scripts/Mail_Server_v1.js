@@ -116,6 +116,63 @@
     return ''
   }
 
+  // ── 프로필 닉네임 (우편 받는 사람 표시용) ─────────────────────
+  //   프로필 시스템의 persistentData 'profile_nick' 을 그대로 읽는다.
+  //   표시는 "프로필닉 (마크아이디)", 닉네임이 없거나 아이디와 같으면 아이디만.
+  function stripNickCodes(s) {
+    try { return String(s === undefined || s === null ? '' : s).replace(/§./g, '').trim() } catch (e) { return '' }
+  }
+
+  function profileNickOnline(p) {
+    if (!p) return ''
+    try {
+      var nbt = p.persistentData
+      if (nbt) {
+        var s = stripNickCodes(nbt.getString('profile_nick'))
+        if (s) return s
+      }
+    } catch (e) {}
+    return ''
+  }
+
+  // 프로필 시스템이 server.persistentData 'profile_known' 에 남긴 접속 기록
+  //   uuid|username|title|nick|... — 오프라인 플레이어 닉네임 조회용
+  function knownProfiles(server) {
+    var out = {}
+    try {
+      var nbt = server ? server.persistentData : null
+      if (!nbt) return out
+      try { if (typeof nbt.contains === 'function' && !nbt.contains('profile_known')) return out } catch (eC) {}
+      var raw = nbt.getList('profile_known', 8)
+      var size = 0
+      try { size = Number(raw.size()) } catch (e0) { size = 0 }
+      for (var i = 0; i < size && i < 5000; i++) {
+        var line = ''
+        try { line = String(raw.getString(i) || '') } catch (e1) { line = '' }
+        var a = line.split('|')
+        if (a.length < 4) continue
+        var uname = String(a[1] || '')
+        out[String(a[0])] = { username: uname, nick: stripNickCodes(a[3]) || uname }
+      }
+    } catch (e2) {}
+    return out
+  }
+
+  // 대상({uuid,name,online})의 프로필 닉네임 — 없으면 ''
+  //   known 은 knownProfiles(server) 로 미리 만들어 넘긴다 (없으면 온라인만 조회)
+  function profileNickOfTarget(server, t, known) {
+    if (!t) return ''
+    if (t.online) {
+      var op = playerByUuid(server, t.uuid)
+      var on = profileNickOnline(op)
+      if (on) return on
+    }
+    if (!t.uuid || !known) return ''
+    var k = known[String(t.uuid)]
+    if (k && k.nick) return k.nick
+    return ''
+  }
+
   function onlinePlayers(server) {
     var list = []
     if (!server) return list
@@ -1081,26 +1138,52 @@
   }
 
   // 받는 사람 찾기 — 접속 중이면 그 사람, 아니면 명부에서
+  //   "닉네임 (아이디)" 표시 그대로 적어도 찾고, 프로필 닉네임으로도 찾는다
   function findRecipient(server, name) {
     var want = Mail.trimStr(Mail.oneLine(name))
     if (want.charAt(0) === '@') want = want.substring(1)
     if (!want) return null
-    if (isUuidLike(want)) {
-      var byUuid = findRecipientByUuid(server, want)
-      if (byUuid) return byUuid
-    }
-    var low = want.toLowerCase()
-    var online = onlinePlayers(server)
-    var i
-    for (i = 0; i < online.length; i++) {
-      if (playerName(online[i]).toLowerCase() === low) {
-        return { uuid: uuidOf(online[i]), name: playerName(online[i]), online: true }
+    var tries = [want]
+    try {
+      var m = want.match(/^(.*?)\s*\(([^()]+)\)\s*$/)
+      if (m && m[2]) {
+        var inner = Mail.trimStr(m[2])
+        if (inner && inner.toLowerCase() !== want.toLowerCase()) tries.push(inner)
       }
-    }
-    var people = readPeople(server)
-    for (i = 0; i < people.length; i++) {
-      if (String(people[i].name).toLowerCase() === low) {
-        return { uuid: String(people[i].uuid), name: String(people[i].name), online: false }
+    } catch (eM) {}
+    var known = null
+    for (var t = 0; t < tries.length; t++) {
+      var w = tries[t]
+      if (!w) continue
+      if (isUuidLike(w)) {
+        var byUuid = findRecipientByUuid(server, w)
+        if (byUuid) return byUuid
+      }
+      var low = w.toLowerCase()
+      var online = onlinePlayers(server)
+      var i
+      for (i = 0; i < online.length; i++) {
+        if (playerName(online[i]).toLowerCase() === low) {
+          return { uuid: uuidOf(online[i]), name: playerName(online[i]), online: true }
+        }
+        var onNick = profileNickOnline(online[i])
+        if (onNick && onNick.toLowerCase() === low) {
+          return { uuid: uuidOf(online[i]), name: playerName(online[i]), online: true }
+        }
+      }
+      var people = readPeople(server)
+      for (i = 0; i < people.length; i++) {
+        if (String(people[i].name).toLowerCase() === low) {
+          return { uuid: String(people[i].uuid), name: String(people[i].name), online: false }
+        }
+      }
+      if (!known) known = knownProfiles(server)
+      for (var pu in known) {
+        var kp = known[pu]
+        if (kp && kp.nick && String(kp.nick).toLowerCase() === low) {
+          var byNick = findRecipientByUuid(server, pu)
+          if (byNick) return byNick
+        }
       }
     }
     return null
@@ -2185,22 +2268,34 @@
     return out.join('\n')
   }
 
-  // 'ref|이름|온라인(1/0)' — UUID 는 보내지 않는다
+  // 'ref|아이디|온라인(1/0)|프로필닉네임' — UUID 는 보내지 않는다
   function encodePeople(server, p) {
     var me = uuidOf(p)
     var targets = allTargets(server)
+    var known = null
     var out = []
     for (var i = 0; i < targets.length && out.length < 100; i++) {
       if (targets[i].uuid === me) continue
-      out.push(Mail.packRec([refFor(targets[i].uuid), targets[i].name, targets[i].online ? 1 : 0]))
+      var nick = profileNickOfTarget(server, targets[i], known)
+      if (!nick && !targets[i].online) {
+        if (!known) known = knownProfiles(server)
+        nick = profileNickOfTarget(server, targets[i], known)
+      }
+      out.push(Mail.packRec([refFor(targets[i].uuid), targets[i].name, targets[i].online ? 1 : 0, nick]))
     }
     return out.join('\n')
   }
 
-  function encodeTargets(list) {
+  function encodeTargets(server, list) {
+    var known = null
     var out = []
     for (var i = 0; i < list.length; i++) {
-      out.push(Mail.packRec([refFor(list[i].uuid), list[i].name, list[i].online ? 1 : 0]))
+      var nick = profileNickOfTarget(server, list[i], known)
+      if (!nick && !list[i].online) {
+        if (!known) known = knownProfiles(server)
+        nick = profileNickOfTarget(server, list[i], known)
+      }
+      out.push(Mail.packRec([refFor(list[i].uuid), list[i].name, list[i].online ? 1 : 0, nick]))
     }
     return out.join('\n')
   }
@@ -2264,7 +2359,7 @@
       isOp: opFlag ? 1 : 0,
       adminCount: secAdmin ? targets.length : 0,
       adminOnline: secAdmin ? onlineN : 0,
-      adminList: secAdmin ? encodeTargets(targets) : '',
+      adminList: secAdmin ? encodeTargets(server, targets) : '',
       now: nowMs()
     }
     var stateHash = Mail.hashStr(data.mails + '\n' + data.atts + '\n' + data.people + '\n' +

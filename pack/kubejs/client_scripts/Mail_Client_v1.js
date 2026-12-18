@@ -77,6 +77,8 @@
 
   var McRL = null
   try { McRL = Java.loadClass('net.minecraft.resources.ResourceLocation') } catch (eRL) { McRL = null }
+  var RenderSysCls = null
+  try { RenderSysCls = Java.loadClass('com.mojang.blaze3d.systems.RenderSystem') } catch (eRS) { RenderSysCls = null }
 
   function safe(label, fn) {
     try { return fn() } catch (e) {
@@ -286,8 +288,41 @@
     drawStr(g, font, s, Math.round(right - strW(font, s)), y, color, shadow)
   }
 
+  // ── 최상단 레이어 ─────────────────────────────────────────────
+  //   renderItem 은 3D 깊이 버퍼(z≈150+)에 깊이를 남긴다. 그 위에 뜨는 모달·팝업·툴팁은
+  //   z=0 에서 그리면 그 깊이값에 지고 아이콘 뒤로 가려진다(개수 선택 창이 가방 아이콘 뒤에
+  //   숨던 버그). 그래서 모달은 Z 를 크게 올리고(중첩 500 → 700 → 툴팁 1200) 깊이 검사를
+  //   끈 채로 그린다. 끝나면 반드시 popPose + enableDepthTest 로 되돌린다.
+  var topLayerDepth = 0
+
+  function beginTopLayer(g, z) {
+    var layer = { pushed: false, depthOff: false }
+    if (RenderSysCls) {
+      try { RenderSysCls.disableDepthTest(); layer.depthOff = true; topLayerDepth++ } catch (eD) {}
+    }
+    try {
+      g.pose().pushPose()
+      layer.pushed = true
+      g.pose().translate(0, 0, Number(z) || 0)
+    } catch (eZ) {
+      if (layer.pushed) { try { g.pose().popPose() } catch (eZ2) {} }
+      layer.pushed = false
+    }
+    return layer
+  }
+
+  function endTopLayer(g, layer) {
+    if (!layer) return
+    if (layer.pushed) { try { g.pose().popPose() } catch (eP) {} }
+    if (layer.depthOff && RenderSysCls) {
+      if (topLayerDepth > 0) topLayerDepth--
+      if (topLayerDepth === 0) { try { RenderSysCls.enableDepthTest() } catch (eE) {} }
+    }
+  }
+
   // 아이템 개수 — renderItem 은 깊이(Z)를 갖고 그려져서, 그냥 뒤에 쓴 숫자가
-  // 아이콘 뒤에 가려 안 보인다. 툴팁(400)보다는 아래, 아이콘보다는 위인 Z에서 쓴다.
+  // 아이콘 뒤에 가려 안 보인다. 툴팁보다는 아래, 아이콘보다는 위인 Z 에서 쓴다
+  // (모달 레이어 안에서는 그 레이어의 Z 에 더해진다).
   function drawCount(g, font, count, right, y) {
     var pushed = false
     try {
@@ -464,7 +499,15 @@
       pushed = true
       g.pose().translate(Math.round(cx - half), Math.round(cy - half), 0)
       g.pose().scale(s, s, 1)
-      g.renderItem(st, 0, 0)
+      // 윗 레이어(깊이 검사 끔) 안에서 그리는 아이콘은 3D 아이템 렌더가 깊이를 쓸 수 있게
+      // 잠깐 깊이 검사를 켰다가 끝나면 다시 끈다.
+      var depthWasOff = topLayerDepth > 0
+      if (depthWasOff && RenderSysCls) { try { RenderSysCls.enableDepthTest() } catch (eOn) {} }
+      try {
+        g.renderItem(st, 0, 0)
+      } finally {
+        if (depthWasOff && RenderSysCls) { try { RenderSysCls.disableDepthTest() } catch (eOff) {} }
+      }
       drawn = true
     } catch (e) {
       // 이 아이템만 건너뛰고 나머지는 계속 그린다
@@ -776,12 +819,30 @@
     for (i = 0; i < lines.length; i++) {
       var f = Mail.unpackRec(lines[i])
       if (f.length < 3) continue
-      out.push({ ref: String(f[0]), name: String(f[1]), online: String(f[2]) === '1' })
+      var uname = String(f[1] || '')
+      // 4번째 = 프로필 닉네임 (구형 서버면 없음 → 아이디로 표시)
+      var nick = (f.length > 3 && String(f[3] || '')) ? String(f[3]) : uname
+      out.push({
+        ref: String(f[0]),
+        name: uname, username: uname, nick: nick,
+        label: personLabel(nick, uname),
+        online: String(f[2]) === '1'
+      })
     }
     return out
   }
 
-  // 관리 발송 대상 목록 — 'ref|이름|온라인(1/0)' 줄 (UUID 는 서버가 숨긴다)
+  // 받는 사람 표시 — 프로필 닉네임이 있으면 "닉네임 (아이디)", 없거나 같으면 아이디만
+  function personLabel(nick, username) {
+    var u = String(username === undefined || username === null ? '' : username).trim()
+    var n = String(nick === undefined || nick === null ? '' : nick).replace(/§./g, '').trim()
+    if (!n) return u
+    if (!u) return n
+    if (n.toLowerCase() === u.toLowerCase()) return u
+    return n + ' (' + u + ')'
+  }
+
+  // 관리 발송 대상 목록 — 'ref|아이디|온라인(1/0)|프로필닉네임' 줄 (UUID 는 서버가 숨긴다)
   function decodeTargets(text) {
     var out = []
     var lines = Mail.splitLines(text)
@@ -789,9 +850,12 @@
     for (i = 0; i < lines.length; i++) {
       var f = Mail.unpackRec(lines[i])
       if (f.length < 2) continue
+      var uname2 = String(f[1] || '')
+      var nick2 = (f.length > 3 && String(f[3] || '')) ? String(f[3]) : uname2
       out.push({
         ref: String(f[0]),
-        name: String(f[1]),
+        name: uname2, username: uname2, nick: nick2,
+        label: personLabel(nick2, uname2),
         online: String(f.length > 2 ? f[2] : '0') === '1'
       })
     }
@@ -1803,6 +1867,8 @@
         var st2 = st
         var L = layoutOf(this.width, this.height)
         if (st2.picker) {
+          // 개수 선택 창이 떠 있는 동안에는 뒤쪽 가방 스크롤이 움직이지 않게 막는다
+          if (st2.countPick) return true
           var maxPick = Math.max(0, st2.inv.length - L.picker.cols * L.picker.rows)
           st2.pickScroll = clampInt(st2.pickScroll - (sy < 0 ? 1 : -1) * L.picker.cols, 0, maxPick)
           return true
@@ -1838,7 +1904,10 @@
        try {
         var st2 = st
         if (keyCode === 256) {
-          if (st2.picker) { openPicker(st2, false); return true }
+          if (st2.picker) {
+            if (st2.countPick) { st2.countPick = null; playSfxSet('click'); return true }
+            openPicker(st2, false); return true
+          }
           if (st2.delArmId) { st2.delArmId = ''; return true }
           playSfxSet('click')
           closeScreen()
@@ -2000,6 +2069,8 @@
 
     if (st.picker) drawPicker(g, font, L, st, mx, my, clicks)
 
+    // 개수 선택 모달이 떠 있으면 뒤쪽 아이템 툴팁은 띄우지 않는다 (호버 관통 방지)
+    if (st.countPick) st.hoverTip = null
     if (st.hoverTip) drawTooltip(g, font, mx, my, screen.width, screen.height, st.hoverTip, pt)
   }
 
@@ -2264,8 +2335,8 @@
       } else {
         fillRect(g, rx + 3, ry + 5, 5, 5, C.grayDk)
       }
-      drawStr(g, font, fitText(font, p.name, rw - 16), rx + 12, ry + 3, p.online ? C.ink : C.inkFaint, false)
-      clicks.push({ x: rx, y: ry, w: rw, h: L.wPeopleRowH - 1, kind: 'person', name: p.name, ref: p.ref })
+      drawStr(g, font, fitText(font, p.label || p.name, rw - 16), rx + 12, ry + 3, p.online ? C.ink : C.inkFaint, false)
+      clicks.push({ x: rx, y: ry, w: rw, h: L.wPeopleRowH - 1, kind: 'person', name: p.label || p.name, ref: p.ref })
     }
     if (st.people.length === 0) {
       drawStr(g, font, '함께 접속한 사람이 없습니다', rp.x + 8, L.wPeopleTop + 4, C.inkFaint, false)
@@ -2417,7 +2488,7 @@
         fillRect(g, cbx + 6, cby + 4, 2, 1, C.goldHi)
         fillRect(g, cbx + 7, cby + 3, 1, 1, C.goldHi)
       }
-      drawStr(g, font, fitText(font, tg.name, rw - 34), rx + 16, ry + 3, picked ? C.ink : C.inkFaint, false)
+      drawStr(g, font, fitText(font, tg.label || tg.name, rw - 34), rx + 16, ry + 3, picked ? C.ink : C.inkFaint, false)
       // 접속 중 표시
       if (tg.online) {
         fillRect(g, rx + rw - 10, ry + 6, 5, 5, C.green)
@@ -2533,72 +2604,81 @@
   // ══════════════════════════════════════════════════════════════
   function drawPicker(g, font, L, st, mx, my, clicks) {
     var P = L.picker
-    fillRect(g, 0, 0, L.sw, L.sh, (0x70000000 | 0))
-    shadowRect(g, P.x, P.y, P.w, P.h)
-    var wOk = blitNine(g, 'window', P.x, P.y, P.w, P.h, NINE.window, 16)
-    if (!wOk) {
-      vgrad(g, P.x, P.y, P.w, P.h, (0xFFE6DCC8 | 0), (0xFFC4B59A | 0))
-      box(g, P.x, P.y, P.w, P.h, C.goldLo)
-    }
-    // 모달 빈 곳 클릭이 아래 화면 버튼으로 새지 않게 먼저 막는다 (칸 클릭이 뒤에 쌓여 우선)
-    clicks.push({ x: P.x, y: P.y, w: P.w, h: P.h, kind: 'pickblock' })
-    drawStr(g, font, '가방에서 첨부 고르기', P.x + 10, P.y + 8, C.goldHi, false)
-    var adminPick = (st.tab === TAB.ADMIN)
-    var pickList = attachList(st)
-    drawRight(g, font, pickList.length + ' / ' + CFG.MAX_ATTACH, P.close.x - 6, P.y + 8, C.gray, false)
-    if (!blitTex(g, 'close', P.close.x, P.close.y, P.close.w, P.close.h)) {
-      bevel(g, P.close.x, P.close.y, P.close.w, P.close.h, (0xFFE6DCC8 | 0), (0xFFB7A98F | 0), C.goldLo)
-      drawCenter(g, font, 'X', P.close.x + P.close.w / 2, P.close.y + 3, C.redHi, false)
-    }
-    clicks.push({ x: P.close.x, y: P.close.y, w: P.close.w, h: P.close.h, kind: 'pickclose' })
+    // 고르기 창 전체를 맨 위 레이어(Z=500 · 깊이 검사 끔)에 그린다 — 뒤 화면 아이콘의 깊이에 가리지 않게
+    var layer = beginTopLayer(g, 500)
+    try {
+      fillRect(g, 0, 0, L.sw, L.sh, (0x70000000 | 0))
+      shadowRect(g, P.x, P.y, P.w, P.h)
+      var wOk = blitNine(g, 'window', P.x, P.y, P.w, P.h, NINE.window, 16)
+      if (!wOk) {
+        vgrad(g, P.x, P.y, P.w, P.h, (0xFFE6DCC8 | 0), (0xFFC4B59A | 0))
+        box(g, P.x, P.y, P.w, P.h, C.goldLo)
+      }
+      // 모달 빈 곳 클릭이 아래 화면 버튼으로 새지 않게 먼저 막는다 (칸 클릭이 뒤에 쌓여 우선)
+      clicks.push({ x: P.x, y: P.y, w: P.w, h: P.h, kind: 'pickblock' })
+      drawStr(g, font, '가방에서 첨부 고르기', P.x + 10, P.y + 8, C.goldHi, false)
+      var adminPick = (st.tab === TAB.ADMIN)
+      var pickList = attachList(st)
+      drawRight(g, font, pickList.length + ' / ' + CFG.MAX_ATTACH, P.close.x - 6, P.y + 8, C.gray, false)
+      if (!blitTex(g, 'close', P.close.x, P.close.y, P.close.w, P.close.h)) {
+        bevel(g, P.close.x, P.close.y, P.close.w, P.close.h, (0xFFE6DCC8 | 0), (0xFFB7A98F | 0), C.goldLo)
+        drawCenter(g, font, 'X', P.close.x + P.close.w / 2, P.close.y + 3, C.redHi, false)
+      }
+      clicks.push({ x: P.close.x, y: P.close.y, w: P.close.w, h: P.close.h, kind: 'pickclose' })
 
-    // 그리드 바탕 — 창 안쪽에 딱 맞는 양피지 판 (9열×4행 = 인벤토리 크기)
-    fillRect(g, P.gridX - 4, P.gridY - 4, P.gridW + 8, P.gridH + 8, (0x40B7A98F | 0))
-    box(g, P.gridX - 4, P.gridY - 4, P.gridW + 8, P.gridH + 8, C.goldLo)
+      // 그리드 바탕 — 창 안쪽에 딱 맞는 양피지 판 (9열×4행 = 인벤토리 크기)
+      fillRect(g, P.gridX - 4, P.gridY - 4, P.gridW + 8, P.gridH + 8, (0x40B7A98F | 0))
+      box(g, P.gridX - 4, P.gridY - 4, P.gridW + 8, P.gridH + 8, C.goldLo)
 
-    if (!st.inv) st.inv = []
-    var maxScroll = Math.max(0, st.inv.length - P.cols * P.rows)
-    st.pickScroll = clampInt(st.pickScroll, 0, maxScroll)
-    var i
-    for (i = 0; i < P.cols * P.rows; i++) {
-      var idx = i + st.pickScroll
-      var cx = P.gridX + (i % P.cols) * P.cell
-      var cy = P.gridY + Math.floor(i / P.cols) * P.cell
-      var r = { x: cx + 1, y: cy + 1, w: P.cell - 2, h: P.cell - 2 }
-      var it = (idx < st.inv.length) ? st.inv[idx] : null
-      if (!it || !it.id) {
-        // 빈 칸 — 어두운 구멍이 아니라 옅은 양피지 슬롯으로
-        fillRect(g, r.x, r.y, r.w, r.h, (0x33B7A98F | 0))
-        box(g, r.x, r.y, r.w, r.h, (0x668A7F6C | 0))
-        continue
+      if (!st.inv) st.inv = []
+      var maxScroll = Math.max(0, st.inv.length - P.cols * P.rows)
+      st.pickScroll = clampInt(st.pickScroll, 0, maxScroll)
+      // 개수 선택 창이 떠 있는 동안에는 뒤쪽 가방 칸 호버/툴팁이 관통하지 않게 막는다
+      var countOpen = !!st.countPick
+      var i
+      for (i = 0; i < P.cols * P.rows; i++) {
+        var idx = i + st.pickScroll
+        var cx = P.gridX + (i % P.cols) * P.cell
+        var cy = P.gridY + Math.floor(i / P.cols) * P.cell
+        var r = { x: cx + 1, y: cy + 1, w: P.cell - 2, h: P.cell - 2 }
+        var it = (idx < st.inv.length) ? st.inv[idx] : null
+        if (!it || !it.id) {
+          // 빈 칸 — 어두운 구멍이 아니라 옅은 양피지 슬롯으로
+          fillRect(g, r.x, r.y, r.w, r.h, (0x33B7A98F | 0))
+          box(g, r.x, r.y, r.w, r.h, (0x668A7F6C | 0))
+          continue
+        }
+        var chosen = false
+        for (var q = 0; q < pickList.length; q++) {
+          if (pickList[q] === it.slot) { chosen = true; break }
+        }
+        var hov = !countOpen && hit(mx, my, r.x, r.y, r.w, r.h)
+        var okT = blitTex(g, chosen || hov ? 'slotSel' : 'slot', r.x, r.y, r.w, r.h)
+        if (!okT) {
+          fillRect(g, r.x, r.y, r.w, r.h, C.slotBg)
+          box(g, r.x, r.y, r.w, r.h, chosen ? C.gold : C.slotEdge)
+        }
+        drawItemAt(g, it, r.x + r.w / 2, r.y + r.h / 2 - 1, 1)
+        var showCount = chosen ? Math.floor(Number(attachCounts(st)[it.slot]) || it.count) : it.count
+        if (showCount > 1 || chosen) drawCount(g, font, showCount, r.x + r.w - 1, r.y + r.h - 9)
+        if (chosen) box(g, r.x, r.y, r.w, r.h, C.gold)
+        if (hov) st.hoverTip = tooltipFor(it)
+        clicks.push({ x: r.x, y: r.y, w: r.w, h: r.h, kind: 'invslot', slot: it.slot })
       }
-      var chosen = false
-      for (var q = 0; q < pickList.length; q++) {
-        if (pickList[q] === it.slot) { chosen = true; break }
+      if (st.inv.length === 0) {
+        drawCenter(g, font, '가방이 비어 있습니다', P.x + P.w / 2, P.gridY + Math.floor(P.gridH / 2) - 4, C.gray, false)
       }
-      var hov = hit(mx, my, r.x, r.y, r.w, r.h)
-      var okT = blitTex(g, chosen || hov ? 'slotSel' : 'slot', r.x, r.y, r.w, r.h)
-      if (!okT) {
-        fillRect(g, r.x, r.y, r.w, r.h, C.slotBg)
-        box(g, r.x, r.y, r.w, r.h, chosen ? C.gold : C.slotEdge)
+      var pickHint = adminPick ? '아이템을 누르면 개수를 정해 선물에 담깁니다 (가방 차감 없음)' : '아이템을 누르면 개수를 정해 첨부에 담깁니다'
+      if (maxScroll > 0) {
+        var pageNow = Math.floor(st.pickScroll / P.cols) + 1
+        var pageAll = Math.floor(maxScroll / P.cols) + 1
+        pickHint += ' · 휠로 넘기기 ' + pageNow + '/' + pageAll
       }
-      drawItemAt(g, it, r.x + r.w / 2, r.y + r.h / 2 - 1, 1)
-      var showCount = chosen ? Math.floor(Number(attachCounts(st)[it.slot]) || it.count) : it.count
-      if (showCount > 1 || chosen) drawCount(g, font, showCount, r.x + r.w - 1, r.y + r.h - 9)
-      if (chosen) box(g, r.x, r.y, r.w, r.h, C.gold)
-      if (hov) st.hoverTip = tooltipFor(it)
-      clicks.push({ x: r.x, y: r.y, w: r.w, h: r.h, kind: 'invslot', slot: it.slot })
+      drawStr(g, font, fitText(font, pickHint, P.w - 20), P.x + 10, P.y + P.h - 13, C.inkFaint, false)
+    } finally {
+      endTopLayer(g, layer)
     }
-    if (st.inv.length === 0) {
-      drawCenter(g, font, '가방이 비어 있습니다', P.x + P.w / 2, P.gridY + Math.floor(P.gridH / 2) - 4, C.gray, false)
-    }
-    var pickHint = adminPick ? '아이템을 누르면 개수를 정해 선물에 담깁니다 (가방 차감 없음)' : '아이템을 누르면 개수를 정해 첨부에 담깁니다'
-    if (maxScroll > 0) {
-      var pageNow = Math.floor(st.pickScroll / P.cols) + 1
-      var pageAll = Math.floor(maxScroll / P.cols) + 1
-      pickHint += ' · 휠로 넘기기 ' + pageNow + '/' + pageAll
-    }
-    drawStr(g, font, fitText(font, pickHint, P.w - 20), P.x + 10, P.y + P.h - 13, C.inkFaint, false)
+    // 개수 선택 창은 그 위(Z=700)에 겹쳐 띄운다
     drawCountPick(g, font, L, st, mx, my, clicks)
   }
 
@@ -2611,36 +2691,42 @@
     var h = 92
     var x = P.x + Math.floor((P.w - w) / 2)
     var y = P.y + Math.floor((P.h - h) / 2)
-    fillRect(g, 0, 0, L.sw, L.sh, (0x55000000 | 0))
-    clicks.push({ x: 0, y: 0, w: L.sw, h: L.sh, kind: 'countblock' })
-    shadowRect(g, x, y, w, h)
-    vgrad(g, x, y, w, h, (0xFFE6DCC8 | 0), (0xFFB29B60 | 0))
-    box(g, x, y, w, h, C.goldLo)
-    box(g, x + 3, y + 3, w - 6, h - 6, (0x668A7F6C | 0))
-    drawCenter(g, font, fitText(font, cp.name || '아이템', w - 20), x + w / 2, y + 8, C.goldHi, false)
-    drawCenter(g, font, cp.cur + ' / ' + cp.max + '개', x + w / 2, y + 24, C.ink, false)
-    var btns = [
-      { label: '-10', kind: 'countadj', amount: -10 }, { label: '-1', kind: 'countadj', amount: -1 },
-      { label: '+1', kind: 'countadj', amount: 1 }, { label: '+10', kind: 'countadj', amount: 10 },
-      { label: '전체', kind: 'countall', amount: 0 }
-    ]
-    var bw = 34
-    var bx = x + Math.floor((w - (bw * 5 + 16)) / 2)
-    for (var i = 0; i < btns.length; i++) {
-      var r = { x: bx + i * (bw + 4), y: y + 40, w: bw, h: 16 }
-      drawChip(g, font, r, btns[i].label, false, hit(mx, my, r.x, r.y, r.w, r.h))
-      clicks.push({ x: r.x, y: r.y, w: r.w, h: r.h, kind: btns[i].kind, amount: btns[i].amount })
-    }
-    var okR = { x: x + w - 62, y: y + h - 24, w: 52, h: 16 }
-    drawChip(g, font, okR, '확인', true, hit(mx, my, okR.x, okR.y, okR.w, okR.h))
-    clicks.push({ x: okR.x, y: okR.y, w: okR.w, h: okR.h, kind: 'countok' })
-    var caR = { x: okR.x - 56, y: y + h - 24, w: 52, h: 16 }
-    drawChip(g, font, caR, '취소', false, hit(mx, my, caR.x, caR.y, caR.w, caR.h))
-    clicks.push({ x: caR.x, y: caR.y, w: caR.w, h: caR.h, kind: 'countcancel' })
-    if (cp.wasChosen) {
-      var rmR = { x: x + 10, y: y + h - 24, w: 52, h: 16 }
-      drawChip(g, font, rmR, '빼기', false, hit(mx, my, rmR.x, rmR.y, rmR.w, rmR.h))
-      clicks.push({ x: rmR.x, y: rmR.y, w: rmR.w, h: rmR.h, kind: 'countremove' })
+    // 가방 아이콘·고르기 창(Z=500)보다 위인 Z=700 · 깊이 검사 끔으로 그린다
+    var layer = beginTopLayer(g, 700)
+    try {
+      fillRect(g, 0, 0, L.sw, L.sh, (0x55000000 | 0))
+      clicks.push({ x: 0, y: 0, w: L.sw, h: L.sh, kind: 'countblock' })
+      shadowRect(g, x, y, w, h)
+      vgrad(g, x, y, w, h, (0xFFE6DCC8 | 0), (0xFFB29B60 | 0))
+      box(g, x, y, w, h, C.goldLo)
+      box(g, x + 3, y + 3, w - 6, h - 6, (0x668A7F6C | 0))
+      drawCenter(g, font, fitText(font, cp.name || '아이템', w - 20), x + w / 2, y + 8, C.goldHi, false)
+      drawCenter(g, font, cp.cur + ' / ' + cp.max + '개', x + w / 2, y + 24, C.ink, false)
+      var btns = [
+        { label: '-10', kind: 'countadj', amount: -10 }, { label: '-1', kind: 'countadj', amount: -1 },
+        { label: '+1', kind: 'countadj', amount: 1 }, { label: '+10', kind: 'countadj', amount: 10 },
+        { label: '전체', kind: 'countall', amount: 0 }
+      ]
+      var bw = 34
+      var bx = x + Math.floor((w - (bw * 5 + 16)) / 2)
+      for (var i = 0; i < btns.length; i++) {
+        var r = { x: bx + i * (bw + 4), y: y + 40, w: bw, h: 16 }
+        drawChip(g, font, r, btns[i].label, false, hit(mx, my, r.x, r.y, r.w, r.h))
+        clicks.push({ x: r.x, y: r.y, w: r.w, h: r.h, kind: btns[i].kind, amount: btns[i].amount })
+      }
+      var okR = { x: x + w - 62, y: y + h - 24, w: 52, h: 16 }
+      drawChip(g, font, okR, '확인', true, hit(mx, my, okR.x, okR.y, okR.w, okR.h))
+      clicks.push({ x: okR.x, y: okR.y, w: okR.w, h: okR.h, kind: 'countok' })
+      var caR = { x: okR.x - 56, y: y + h - 24, w: 52, h: 16 }
+      drawChip(g, font, caR, '취소', false, hit(mx, my, caR.x, caR.y, caR.w, caR.h))
+      clicks.push({ x: caR.x, y: caR.y, w: caR.w, h: caR.h, kind: 'countcancel' })
+      if (cp.wasChosen) {
+        var rmR = { x: x + 10, y: y + h - 24, w: 52, h: 16 }
+        drawChip(g, font, rmR, '빼기', false, hit(mx, my, rmR.x, rmR.y, rmR.w, rmR.h))
+        clicks.push({ x: rmR.x, y: rmR.y, w: rmR.w, h: rmR.h, kind: 'countremove' })
+      }
+    } finally {
+      endTopLayer(g, layer)
     }
   }
 
@@ -2674,16 +2760,8 @@
     if (ty + boxH > sh - 2) ty = sh - 2 - boxH
     if (tx < 2) tx = 2
     if (ty < 2) ty = 2
-    // 아이템 아이콘·입력칸·개수 배지보다 위에 뜨도록 Z=400
-    var pushed = false
-    try {
-      g.pose().pushPose()
-      pushed = true
-      g.pose().translate(0, 0, 400)
-    } catch (eZ) {
-      if (pushed) { try { g.pose().popPose() } catch (eZ2) {} }
-      pushed = false
-    }
+    // 아이템 아이콘·입력칸·개수 배지·모달(500/700)보다 위에 뜨도록 Z=1200 + 깊이 검사 끔
+    var layer = beginTopLayer(g, 1200)
     try {
       fillRect(g, tx - 1, ty - 1, boxW + 2, boxH + 2, (0x70000000 | 0))
       vgrad(g, tx, ty, boxW, boxH, (0xFFE6DCC8 | 0), (0xFFD8CDB8 | 0))
@@ -2705,7 +2783,7 @@
         }
       }
     } catch (e) {} finally {
-      if (pushed) { try { g.pose().popPose() } catch (eP) {} }
+      endTopLayer(g, layer)
     }
   }
 
