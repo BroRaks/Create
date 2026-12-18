@@ -29,10 +29,10 @@
 //       → JavaAdapter 의 mouseClicked + ScreenEvent$MouseButtonPressed$Pre 두 길로 받는다
 //
 // ── 그리기 규칙 (다른 스크립트와 같다) ──────────────────────────────
-//   · 패널·목록·버튼은 코드로 그린다 (텍스처는 아이콘과 확인 창만). 디자인 기준 높이 360,
+//   · 패널·타일·버튼은 pause_parchment 텍스처(txBlit)로 그리고, 실패하면 그 조각만 fill 로 폴백한다. 디자인 기준 높이 360,
  //     패널 폭 216. 화면 높이에 맞춰 통째로 줄이고 왼쪽 끝에 붙인다 (최대 2.5배).
  //   · g.fill 은 끝점 좌표 → fillRect 헬퍼만 쓴다. 8자리 색은 |0.
- //   · 아이콘 텍스처가 없거나 blit 이 실패하면 그 조각만 fill 로 폴백한다.
+ //   · 텍스처가 없거나 blit 이 실패하면 그 조각만 fill 로 폴백한다.
 
 (() => {
   var McMinecraft = Java.loadClass('net.minecraft.client.Minecraft')
@@ -71,17 +71,29 @@
   ]
 
   var COL = {
-    white: (0xFF453D33 | 0),
-    mintWhite: (0xFF453D33 | 0),
-    silver: (0xFF5A5044 | 0),
-    muted: (0xFF7A6F5F | 0),
-    key: (0xFF453D33 | 0)
+    title: (0xFF4F4432 | 0),
+    white: (0xFF2E2717 | 0),
+    mintWhite: (0xFF241E12 | 0),
+    silver: (0xFF33291F | 0),
+    muted: (0xFF6B604D | 0),
+    key: (0xFF453D33 | 0),
+    offwhite: (0xFFF4F1EA | 0),
+    btnDark: (0xFF2E2A22 | 0)
   }
 
   // ══════════════════════════════════════════════════════════════
   //  텍스처
   // ══════════════════════════════════════════════════════════════
   var TEX = {
+    panel: 'kubejs:textures/gui/pause_parchment/panel.png',
+    tile: 'kubejs:textures/gui/pause_parchment/tile.png',
+    tile_hover: 'kubejs:textures/gui/pause_parchment/tile_hover.png',
+    btn_resume: 'kubejs:textures/gui/pause_parchment/btn_resume.png',
+    btn_resume_hover: 'kubejs:textures/gui/pause_parchment/btn_resume_hover.png',
+    btn_settings: 'kubejs:textures/gui/pause_parchment/btn_settings.png',
+    btn_settings_hover: 'kubejs:textures/gui/pause_parchment/btn_settings_hover.png',
+    btn_quit: 'kubejs:textures/gui/pause_parchment/btn_quit.png',
+    btn_quit_hover: 'kubejs:textures/gui/pause_parchment/btn_quit_hover.png',
     confirm: 'kubejs:textures/gui/pause_parchment/confirm.png',
     pill: 'kubejs:textures/gui/pause_parchment/pill.png',
     pill_hover: 'kubejs:textures/gui/pause_parchment/pill_hover.png',
@@ -95,10 +107,15 @@
     ic_exchange: 'kubejs:textures/gui/pause_parchment/ic_exchange.png'
   }
   var TEX_SIZE = {
-    confirm: [252, 116],
-    pill: [90, 26], pill_hover: [90, 26], pill_on: [90, 26], pill_on_hover: [90, 26],
-    ic_profile: [128, 128], ic_shop: [128, 128], ic_attend: [128, 128],
-    ic_mail: [128, 128], ic_rank: [128, 128], ic_exchange: [128, 128]
+    panel: [432, 720],
+    tile: [376, 82], tile_hover: [376, 82],
+    btn_resume: [124, 72], btn_resume_hover: [124, 72],
+    btn_settings: [124, 72], btn_settings_hover: [124, 72],
+    btn_quit: [124, 72], btn_quit_hover: [124, 72],
+    confirm: [504, 232],
+    pill: [180, 52], pill_hover: [180, 52], pill_on: [180, 52], pill_on_hover: [180, 52],
+    ic_profile: [144, 144], ic_shop: [144, 144], ic_attend: [144, 144],
+    ic_mail: [144, 144], ic_rank: [144, 144], ic_exchange: [144, 144]
   }
 
   var TX = { tried: false, map: {}, fail: 0 }
@@ -449,36 +466,34 @@
     [96, 66, 38, 10], [176, 96, 30, 10], [40, 140, 36, 10], [104, 316, 42, 11]
   ]
   function drawPanel(g) {
-    vgrad(g, 0, 0, S.W, S.H, (0xFFD8CDB8 | 0), (0xFFC4B59A | 0))
-    var i = 0
-    for (i = 0; i < STAINS.length; i++) {
-      var st = STAINS[i]
-      roundRect(g, st[0], st[1], st[2], st[3], 6, (i % 2 ? (0x14895815 | 0) : (0x18D8CDB8 | 0)), null)
+    // 우편함톤 1번(다크 베이지 & 올리브) 매트 패널 텍스처 — 실패하면 코드로 그린다
+    if (txBlit(g, 'panel', 0, 0, S.W, S.H)) return
+    vgrad(g, 0, 0, S.W, S.H, (0xFFC7BBA5 | 0), (0xFFBCB09A | 0))
+    var st = 0
+    for (st = 0; st < STAINS.length; st++) {
+      var sg = STAINS[st]
+      roundRect(g, sg[0], sg[1], sg[2], sg[3], 6, (st % 2 ? (0x14895815 | 0) : (0x18D8CDB8 | 0)), null)
     }
-    // 안쪽 테두리 + 오른쪽 진한 경계 (시안의 어두운 세로선)
-    fillRect(g, 6, 6, S.W - 12, 1, (0x66A99B84 | 0))
-    fillRect(g, 6, S.H - 7, S.W - 12, 1, (0x66A99B84 | 0))
-    fillRect(g, 6, 6, 1, S.H - 12, (0x66A99B84 | 0))
-    fillRect(g, S.W - 3, 0, 3, S.H, (0xFF8A7F6C | 0))
-    fillRect(g, S.W - 5, 0, 2, S.H, (0xFFA99B84 | 0))
-    fillRect(g, S.W - 7, 0, 1, S.H, (0x99D8CDB8 | 0))
+    fillRect(g, 0, 0, S.W, 3, (0xFFD6CBB5 | 0))
+    fillRect(g, 0, S.H - 3, S.W, 3, (0xFFD6CBB5 | 0))
+    fillRect(g, 0, 0, 3, S.H, (0xFFD6CBB5 | 0))
+    fillRect(g, S.W - 3, 0, 3, S.H, (0xFFD6CBB5 | 0))
+    fillRect(g, S.W - 2, 0, 2, S.H, (0xFF4A4232 | 0))
   }
 
   function drawHeader(g, font) {
     var H = S.head
-    drawStrScaled(g, font, 'PAUSE', H.x, H.titleY, H.titleScale, COL.white, false)
+    drawStrScaled(g, font, 'PAUSE', H.x, H.titleY, H.titleScale, COL.title, false)
     drawStr(g, font, '일시 정지 · ' + serverName(), H.x + 1, H.subY, COL.muted, false)
-    fillRect(g, H.x, H.ruleY, 34, 1, (0xE8A99B84 | 0))
-    fillRect(g, H.x + 39, H.ruleY, 2, 2, (0x78A99B84 | 0))
-    fillRect(g, H.x + 44, H.ruleY, 2, 2, (0x46A99B84 | 0))
   }
 
   function drawTile(g, font, t, isHover) {
     var r = tileRect(t)
-    roundRect(g, r.x, r.y, r.w, r.h, 6,
-      isHover ? (0xFFE6DCC8 | 0) : (0xFFD8CDB8 | 0),
-      isHover ? (0xFF8A7F6C | 0) : (0xFFA99B84 | 0))
-    if (isHover) fillRect(g, r.x + 6, r.y + 1, r.w - 12, 1, (0xFFD8CDB8 | 0))
+    if (!txBlit(g, isHover ? 'tile_hover' : 'tile', r.x - 2, r.y - 2, r.w + 4, r.h + 7)) {
+      roundRect(g, r.x, r.y, r.w, r.h, 4,
+        isHover ? (0xFFE2D9C5 | 0) : (0xFFD8CDB7 | 0),
+        isHover ? (0xFF5E7646 | 0) : (0xFF4E4535 | 0))
+    }
     var ic = 'ic_' + t.id
     if (!txBlit(g, ic, r.x + S.tileIconX, r.y + (r.h - S.tileIcon) / 2, S.tileIcon, S.tileIcon)) {
       fillRect(g, r.x + S.tileIconX + 4, r.y + r.h / 2 - 6, 14, 14, (0x66A99B84 | 0))
@@ -491,43 +506,48 @@
   function drawButton(g, font, card, i, isHover) {
     var r = cardRect(i)
     var quit = card.id === 'quit'
-    var body = quit
-      ? (isHover ? (0xFFA83A2C | 0) : (0xFF8E2B22 | 0))
-      : (isHover ? (0xFF6B5F4E | 0) : (0xFF453D33 | 0))
-    roundRect(g, r.x, r.y, r.w, r.h, 6, body,
-      isHover ? (0xFFA99B84 | 0) : (0xFF453D33 | 0))
-    drawCenter(g, font, card.label, r.x + r.w / 2, r.y + (r.h - 8) / 2, 1,
-      (0xFFE6DCC8 | 0), false)
+    var key = 'btn_' + card.id + (isHover ? '_hover' : '')
+    if (!txBlit(g, key, r.x - 2, r.y - 2, r.w + 4, r.h + 6)) {
+      var body = quit
+        ? (isHover ? (0xFFC2A296 | 0) : (0xFFB8968A | 0))
+        : (isHover ? (0xFFC1B8A4 | 0) : (0xFFB5AB95 | 0))
+      roundRect(g, r.x, r.y, r.w, r.h, 4, body,
+        isHover ? (0xFF5E7646 | 0) : (0xFF5A5040 | 0))
+    }
+    if (card.id === 'resume') {
+      drawCenter(g, font, card.label, r.x + r.w / 2, r.y + (r.h - 8) / 2, 1, COL.offwhite, false)
+    } else {
+      drawCenter(g, font, card.label, r.x + r.w / 2, r.y + (r.h - 8) / 2, 1, COL.btnDark, false)
+    }
   }
 
   function drawConfirm(g, font) {
-    fillRect(g, -LZ.ox / LZ.k, -LZ.oy / LZ.k, LZ.vw, LZ.vh, (0x703A2812 | 0))
+    fillRect(g, -LZ.ox / LZ.k, -LZ.oy / LZ.k, LZ.vw, LZ.vh, (0x80301F0E | 0))
     var c = confirmRects()
     var cp = S.confirm.pad
     if (!txBlit(g, 'confirm', c.cx - cp, c.cy - cp, S.confirm.w + cp * 2, S.confirm.h + cp * 2)) {
-      roundRect(g, c.cx, c.cy, S.confirm.w, S.confirm.h, 10, (0xF0B3A06F | 0), (0x50A99B84 | 0))
+      roundRect(g, c.cx, c.cy, S.confirm.w, S.confirm.h, 10, (0xF0C8BCA4 | 0), (0xFF4A4232 | 0))
     }
-    drawStr(g, font, '게임을 나갈까요?', c.cx + 18, c.cy + 15, COL.white, false)
+    drawStr(g, font, '게임을 나갈까요?', c.cx + 18, c.cy + 15, COL.title, false)
     var body = '연결을 끊고 타이틀 화면으로 돌아갑니다.'
     try { if (mc.hasSingleplayerServer()) body = '월드를 저장하고 타이틀 화면으로 돌아갑니다.' } catch (eB) {}
     drawStr(g, font, body, c.cx + 18, c.cy + 33, COL.muted, false)
 
     var okHover = hoverId === 'confirm_ok'
     var cancelHover = hoverId === 'confirm_cancel'
-    if (!txBlit(g, okHover ? 'pill_on_hover' : 'pill', c.ok.x - 3, c.ok.y - 3, c.ok.w + 6, c.ok.h + 6)) {
-      roundRect(g, c.ok.x, c.ok.y, c.ok.w, c.ok.h, 5, (0xCCB3A06F | 0),
-        okHover ? (0xC8A99B84 | 0) : (0x66A99B84 | 0))
+    if (!txBlit(g, okHover ? 'pill_on_hover' : 'pill_on', c.ok.x - 3, c.ok.y - 3, c.ok.w + 6, c.ok.h + 6)) {
+      roundRect(g, c.ok.x, c.ok.y, c.ok.w, c.ok.h, 4, okHover ? (0xFFC2A296 | 0) : (0xFFB8968A | 0),
+        okHover ? (0xFF74584A | 0) : (0xFF684E42 | 0))
     }
-    drawCenter(g, font, '나가기', c.ok.x + c.ok.w / 2, c.ok.y + 6, 1,
-      okHover ? (0xFF453D33 | 0) : COL.silver, false)
+    drawCenter(g, font, '나가기', c.ok.x + c.ok.w / 2, c.ok.y + 6, 1, COL.btnDark, false)
 
     if (!txBlit(g, cancelHover ? 'pill_hover' : 'pill', c.cancel.x - 3, c.cancel.y - 3,
       c.cancel.w + 6, c.cancel.h + 6)) {
-      roundRect(g, c.cancel.x, c.cancel.y, c.cancel.w, c.cancel.h, 5, (0xCCB3A06F | 0),
-        cancelHover ? (0xC8A99B84 | 0) : (0x66A99B84 | 0))
+      roundRect(g, c.cancel.x, c.cancel.y, c.cancel.w, c.cancel.h, 4,
+        cancelHover ? (0xFFC1B8A4 | 0) : (0xFFB5AB95 | 0),
+        cancelHover ? (0xFF665C4A | 0) : (0xFF5A5040 | 0))
     }
-    drawCenter(g, font, '취소', c.cancel.x + c.cancel.w / 2, c.cancel.y + 6, 1,
-      cancelHover ? (0xFF453D33 | 0) : COL.silver, false)
+    drawCenter(g, font, '취소', c.cancel.x + c.cancel.w / 2, c.cancel.y + 6, 1, COL.btnDark, false)
   }
 
   // 같은 예외가 매 프레임 로그를 덮지 않게 한 번만 남긴다
