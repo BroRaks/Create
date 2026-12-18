@@ -1,0 +1,1678 @@
+// kubejs/client_scripts/Map_Client_v1.js
+// 인벤토리 사이드바형 전용 지도 (Map v1) — 다크 베이지 & 올리브 (life_parchment)
+// 필요: kubejs/startup_scripts/Map_Shared_v1.js + kubejs/server_scripts/Map_Server_v1.js
+//
+//  형락님 요청: "인벤토리에 지도 누르면 전체화면되는 그 지도 말고 따로 인벤텝처럼
+//              사이드 버튼있으면서 지도가 안에서 켜지게 하는 js"
+//
+//  · 왼쪽 9탭 사이드바는 인벤토리(Life_Client_v18)와 똑같은 모양 그대로 —
+//    '지도' 탭만 세이지 올리브로 켜지고, 다른 탭을 누르면 Life_Client_v18 의 탭 전환
+//    (global.MapCore.cli.tapTab)을 그대로 불러 인벤토리·상점·거래소·우편함·생활·파티·출석·랭킹으로 넘어간다.
+//  · 오른쪽 카드 안에서 지도가 열린다 (전체화면 Xaero 아님):
+//      상단 바 — 월드 지도 · 차원 · 내 좌표 · 방향 · 줌 -/+ · 내 위치로 · 전체 지도(Xaero)
+//      중앙    — 지형 캔버스 (드래그 이동 · 휠 확대/축소 · 호버 좌표 · 내 위치 화살표 ·
+//                다른 플레이어/파티원 마커 · 웨이포인트(스폰·사망·침대) · 청크 격자 토글)
+//      오른쪽  — 커서 위치 카드 + 플레이어/웨이포인트 목록 · 범례
+//      하단    — 격자 / 플레이어 / 웨이포인트 토글 · 조작 안내 · 닫기
+//  · 지형은 서버가 보낸 64x64칸(RGB555)을 NativeImage 동적 텍스처로 구워 blit 한다
+//    (4천 개 fill 대신 1번의 blit). 텍스처 생성이 실패하면 보이는 칸만 fill 로 그린다.
+//  · 데이터 갱신: maptab:req { act:'open'|'view', cx, cz } → maptab:state.
+//    드래그로 지도 밖까지 나가면 0.7초 간격으로 보던 중심 청크를 다시 요청한다.
+// ※ 이 파일을 바꾸면 게임을 "재시작"해야 적용됩니다.
+(() => {
+  var M = global.MapCore
+  if (!M) {
+    console.error('[지도] kubejs/startup_scripts/Map_Shared_v1.js 가 없습니다. 파일을 넣고 게임을 "재시작"하세요.')
+    return
+  }
+  var McMinecraft = Java.loadClass('net.minecraft.client.Minecraft')
+  var McScreen = Java.loadClass('net.minecraft.client.gui.screens.Screen')
+  var McInventoryScreen = null
+  try { McInventoryScreen = Java.loadClass('net.minecraft.client.gui.screens.inventory.InventoryScreen') } catch (e0) { McInventoryScreen = null }
+  var mc = McMinecraft.getInstance()
+  var logTag = '[지도] '
+
+  var S = M.TH            // 팔레트 (life_parchment TH)
+  var MAPC = M.MAPC       // 지도 전용 색
+  var TEX = M.TEX
+  var TEX_SIZE = M.TEX_SIZE
+  var N9 = M.N9
+  var W = M.W
+  var IC = M.IC
+  var ICON_CELL = M.ICON_CELL
+  var G = M.GRID
+
+  // ══════════════════════════════════════════════
+  // 창 배치 (GUI 단위 · Life_Client_v18 수첩과 같은 520x302 카드)
+  // ══════════════════════════════════════════════
+  var WIN_W = 520
+  var WIN_H = 302
+  var TAB_W = 48
+  var TAB_H = 28
+  var TAB_GAP = 2
+  var TAB_STEP = TAB_H + TAB_GAP
+  var TAB_COUNT = 9
+  var TAB_STRIP_H = (TAB_COUNT - 1) * TAB_STEP + TAB_H   // 268
+  var MAPX = 10
+  var MAPY = 36
+  var MAPW = 352
+  var MAPH = 228
+  var PANX = 368
+  var PANY = 36
+  var PANW = 142
+  var PANH = 228
+  var BAR_Y = 272
+  // 줌 단계 — 블록당 픽셀 수. ZOOMS[0] 은 16청크(256블록)가 캔버스 높이 228px 에 딱 맞는 배율
+  var ZOOMS = [0.890625, 1.336, 2.0, 3.0, 4.5]
+  var ZOOM_DEFAULT = 1
+
+  var TABS = [
+    { id: 'character', label: '캐릭터', glyph: 'knight' },
+    { id: 'shop', label: '상점', glyph: 'coinbag' },
+    { id: 'trade', label: '거래소', glyph: 'scales' },
+    { id: 'mail', label: '우편함', glyph: 'mail' },
+    { id: 'life', label: '생활', glyph: 'sprout' },
+    { id: 'map', label: '지도', glyph: 'map' },
+    { id: 'party', label: '파티', glyph: 'party' },
+    { id: 'attendance', label: '출석', glyph: 'calendar' },
+    { id: 'ranking', label: '랭킹', glyph: 'crown' }
+  ]
+
+  // 버튼 자리 (창 기준 좌표)
+  var BTN = {
+    zoomOut: { x: 342, y: 9, w: 18, h: 18 },
+    zoomIn: { x: 364, y: 9, w: 18, h: 18 },
+    locate: { x: 386, y: 9, w: 58, h: 18 },
+    full: { x: 448, y: 9, w: 62, h: 18 },
+    close: { x: 496, y: BAR_Y + 2, w: 14, h: 14 }
+  }
+  var TOGGLES = [
+    { id: 'grid', label: '격자', x: 12, w: 46 },
+    { id: 'players', label: '플레이어', x: 62, w: 58 },
+    { id: 'markers', label: '웨이포인트', x: 124, w: 72 }
+  ]
+
+  // ══════════════════════════════════════════════
+  // 상태
+  // ══════════════════════════════════════════════
+  var St = {
+    data: null,            // 서버 상태 (파싱)
+    cells: null,           // n*n 칸 색 (0xFFRRGGBB · -1 미탐사)
+    texRl: null,           // 동적 텍스처 ResourceLocation
+    texObj: null,          // DynamicTexture
+    texFail: false,        // 텍스처 실패 → 칸 fill 폴백
+    texDirty: true,
+    zoom: ZOOM_DEFAULT,
+    vx: 0, vz: 0,          // 보는 중심 (월드 블록 좌표)
+    follow: true,          // 내 위치를 따라간다
+    toggles: { grid: true, players: true, markers: true },
+    drag: { on: false, lastX: 0, lastY: 0, moved: false },
+    lastReqAt: 0,
+    screen: null,
+    clickAreas: []
+  }
+  var LZ = { k: 1, ox: 0, oy: 0 }
+  var NI_CLS = null
+  var DT_CLS = null
+  var TX = { tried: false, map: {}, n: 0, fail: 0 }
+
+  function safe(label, fn) {
+    try { return fn() } catch (e) {
+      console.error(logTag + label + ': ' + e)
+      return undefined
+    }
+  }
+  function nowMs() {
+    var t = 0
+    try { t = Number(Date.now()) || 0 } catch (e) { t = 0 }
+    return t
+  }
+  function hit(mx, my, x, y, w, h) {
+    return mx >= x && mx < x + w && my >= y && my < y + h
+  }
+  function clampNum(v, lo, hi) {
+    var n = Number(v)
+    if (isNaN(n)) n = lo
+    if (n < lo) n = lo
+    if (n > hi) n = hi
+    return n
+  }
+  function nbtStr(data, key) {
+    var s = ''
+    if (!data) return ''
+    try { if (typeof data.getString === 'function') s = String(data.getString(key) || '') } catch (e0) { s = '' }
+    if (!s) {
+      try { s = String(data[key] || '') } catch (e1) { s = '' }
+    }
+    if (s.length >= 2 && s.charAt(0) === '"' && s.charAt(s.length - 1) === '"') s = s.substring(1, s.length - 1)
+    return s
+  }
+  function nbtNum(data, key, defVal) {
+    var n = defVal
+    if (!data) return defVal
+    try {
+      if (typeof data.contains === 'function' && data.contains(key)) n = Number(data.getDouble(key))
+    } catch (e0) { n = defVal }
+    if (n === defVal) {
+      try { var raw = Number(data[key]); if (!isNaN(raw)) n = raw } catch (e1) { }
+    }
+    return isNaN(n) ? defVal : n
+  }
+
+  // ══════════════════════════════════════════════
+  // 그리기 도구 — Life_Client_v18 과 같은 모양 (fill 끝점 함정 피하려 항상 fillRect)
+  // ══════════════════════════════════════════════
+  function txRl(path) {
+    var out = null
+    try {
+      var RL = Java.loadClass('net.minecraft.resources.ResourceLocation')
+      try { out = RL.fromNamespaceAndPath('kubejs', path) } catch (e1) { out = null }
+      if (!out) { try { out = RL.parse('kubejs:' + path) } catch (e2) { out = null } }
+    } catch (e) { out = null }
+    return out
+  }
+
+  function txInit() {
+    var rm = null
+    var k = ''
+    var p = ''
+    var rl = null
+    var res = null
+    var present = false
+    if (TX.tried) return
+    TX.tried = true
+    try {
+      try { rm = mc.getResourceManager() } catch (eRm) { rm = null }
+      if (!rm) {
+        TX.tried = false
+        return
+      }
+      for (k in TEX) {
+        try {
+          p = String(TEX[k])
+          if (p.indexOf('kubejs:') === 0) p = p.substring(7)
+          rl = txRl(p)
+          if (!rl) continue
+          res = rm.getResource(rl)
+          present = !!(res && (typeof res.isPresent === 'function' ? res.isPresent() : true))
+          if (present) TX.map[k] = rl
+        } catch (e1) { }
+      }
+    } catch (e) { }
+  }
+
+  // 11인자 blit — 목적 크기와 소스 사각형을 따로 준다
+  function txBlit(g, key, dx, dy, dw, dh, u, v, sw, sh) {
+    var rl = null
+    var sz = null
+    if (!TX.tried) txInit()
+    rl = TX.map[key]
+    sz = TEX_SIZE[key]
+    if (!rl || !sz) return false
+    dx = Math.round(dx); dy = Math.round(dy)
+    dw = Math.round(dw); dh = Math.round(dh)
+    if (dw <= 0 || dh <= 0 || sw <= 0 || sh <= 0) return true
+    try {
+      g.blit(rl, dx, dy, dw, dh, u, v, sw, sh, sz[0], sz[1])
+      TX.n++
+      return true
+    } catch (e) {
+      TX.fail++
+      delete TX.map[key]
+      console.error(logTag + '텍스처 blit 실패(' + key + ') → 기본 그리기로 전환: ' + e)
+      return false
+    }
+  }
+
+  function fillRect(g, x, y, w, h, col) {
+    if (!(w > 0) || !(h > 0)) return
+    try { g.fill(Math.round(x), Math.round(y), Math.round(x + w), Math.round(y + h), (col | 0)) } catch (e) { }
+  }
+
+  function vgrad(g, x, y, w, h, topCol, botCol) {
+    if (!(w > 0) || !(h > 0)) return
+    try {
+      g.fillGradient(Math.round(x), Math.round(y), Math.round(x + w), Math.round(y + h), topCol | 0, botCol | 0)
+    } catch (e) {
+      fillRect(g, x, y, w, h, topCol)
+    }
+  }
+
+  function boxBorder(g, x, y, w, h, col) {
+    if (!(w > 0) || !(h > 0)) return
+    fillRect(g, x, y, w, 1, col)
+    fillRect(g, x, y + h - 1, w, 1, col)
+    fillRect(g, x, y, 1, h, col)
+    fillRect(g, x + w - 1, y, 1, h, col)
+  }
+
+  function fillCircle(g, cx, cy, r, col) {
+    var dy = 0
+    var dx = 0
+    if (!(r > 0)) return
+    cx = Math.round(cx); cy = Math.round(cy)
+    for (dy = -Math.floor(r); dy <= Math.floor(r); dy++) {
+      dx = Math.floor(Math.sqrt(Math.max(0, r * r - dy * dy)))
+      fillRect(g, cx - dx, cy + dy, dx * 2 + 1, 1, col)
+    }
+  }
+
+  // 삼각형 — y 스캔라인으로 가로줄 채우기 (화살표·핀에 쓴다)
+  function fillTriangle(g, x1, y1, x2, y2, x3, y3, col) {
+    var xs = [x1, x2, x3]
+    var ys = [y1, y2, y3]
+    var i = 0
+    var j = 0
+    var tx = 0
+    var ty = 0
+    for (i = 0; i < 2; i++) {
+      for (j = 0; j < 2 - i; j++) {
+        if (ys[j] > ys[j + 1]) {
+          ty = ys[j]; ys[j] = ys[j + 1]; ys[j + 1] = ty
+          tx = xs[j]; xs[j] = xs[j + 1]; xs[j + 1] = tx
+        }
+      }
+    }
+    var yTop = Math.round(ys[0])
+    var yBot = Math.round(ys[2])
+    var y = yTop
+    var xa = 0
+    var xb = 0
+    var t = 0
+    var xL = 0
+    var xR = 0
+    if (yBot - yTop > 64) yBot = yTop + 64
+    for (y = yTop; y <= yBot; y++) {
+      // 왼쪽 변 (ys[0]→ys[2]) 과 나머지 두 점 사이의 변
+      xa = edgeXAt(ys[0], xs[0], ys[2], xs[2], y)
+      if (y < ys[1]) xb = edgeXAt(ys[0], xs[0], ys[1], xs[1], y)
+      else xb = edgeXAt(ys[1], xs[1], ys[2], xs[2], y)
+      if (xa > xb) { t = xa; xa = xb; xb = t }
+      xL = Math.round(xa); xR = Math.round(xb)
+      fillRect(g, xL, y, xR - xL + 1, 1, col)
+    }
+  }
+
+  function edgeXAt(ya, xa, yb, xb, y) {
+    if (yb === ya) return xa
+    var t = (y - ya) / (yb - ya)
+    if (t < 0) t = 0
+    if (t > 1) t = 1
+    return xa + (xb - xa) * t
+  }
+
+  function drawLine(g, x1, y1, x2, y2, col, thick) {
+    var t = thick || 2
+    var dx = x2 - x1
+    var dy = y2 - y1
+    var steps = Math.max(Math.abs(dx), Math.abs(dy))
+    var s = 0
+    if (steps < 1) {
+      fillRect(g, x1, y1, t, t, col)
+      return
+    }
+    for (s = 0; s <= steps; s += 2) {
+      fillRect(g, Math.round(x1 + dx * s / steps), Math.round(y1 + dy * s / steps), t, t, col)
+    }
+  }
+
+  var DRAW_STR_SIG = 'drawString(net.minecraft.client.gui.Font,java.lang.String,int,int,int,boolean)'
+  function drawStr(g, font, text, x, y, color, shadow) {
+    var s = String(text === undefined || text === null ? '' : text)
+    var x0 = Math.round(x)
+    var y0 = Math.round(y)
+    var c = (color | 0)
+    var sh = !!shadow
+    if (!s) return
+    try {
+      if (typeof g[DRAW_STR_SIG] === 'function') {
+        g[DRAW_STR_SIG](font, s, x0, y0, c, sh)
+        return
+      }
+    } catch (e1) { }
+    try { g.drawString(font, s, x0, y0, c, sh); return } catch (e2) { }
+    try { g.drawString(font, s, x0, y0, c) } catch (e3) { }
+  }
+
+  function drawCenterStr(g, font, text, cx, y, color, shadow) {
+    var s = String(text === undefined || text === null ? '' : text)
+    if (!s) return
+    drawStr(g, font, s, cx - font.width(s) / 2, y, color, shadow)
+  }
+
+  function drawRightStr(g, font, text, right, y, color, shadow) {
+    var s = String(text === undefined || text === null ? '' : text)
+    if (!s) return
+    drawStr(g, font, s, right - font.width(s), y, color, shadow)
+  }
+
+  function fitText(font, text, maxW) {
+    var s = String(text === undefined || text === null ? '' : text)
+    var out = ''
+    var i = 0
+    if (maxW <= 0) return ''
+    if (font.width(s) <= maxW) return s
+    for (i = 0; i < s.length; i++) {
+      if (font.width(out + s.charAt(i) + '..') > maxW) break
+      out = out + s.charAt(i)
+    }
+    return out.length > 0 ? (out + '..') : ''
+  }
+
+  // ══════════════════════════════════════════════
+  // 9조각 · 스프라이트 · 아이콘 (Life_Client_v18 과 동일한 규칙)
+  // ══════════════════════════════════════════════
+  function txNineScale(g, key, reg, x, y, w, h) {
+    var sx = 0
+    var sy = 0
+    var c = 0
+    var e = 0
+    var full = 0
+    var mw = 0
+    var mh = 0
+    if (!reg) return false
+    sx = reg[0]; sy = reg[1]; c = reg[2]; e = reg[3]
+    x = Math.round(x); y = Math.round(y); w = Math.round(w); h = Math.round(h)
+    if (w <= 0 || h <= 0) return true
+    full = 2 * c + e
+    if (w < 2 * c + 2 || h < 2 * c + 2) return txBlit(g, key, x, y, w, h, sx, sy, full, full)
+    mw = w - 2 * c
+    mh = h - 2 * c
+    if (!txBlit(g, key, x, y, c, c, sx, sy, c, c)) return false
+    if (!txBlit(g, key, x + w - c, y, c, c, sx + c + e, sy, c, c)) return false
+    if (!txBlit(g, key, x, y + h - c, c, c, sx, sy + c + e, c, c)) return false
+    if (!txBlit(g, key, x + w - c, y + h - c, c, c, sx + c + e, sy + c + e, c, c)) return false
+    if (!txBlit(g, key, x + c, y, mw, c, sx + c, sy, e, c)) return false
+    if (!txBlit(g, key, x + c, y + h - c, mw, c, sx + c, sy + c + e, e, c)) return false
+    if (!txBlit(g, key, x, y + c, c, mh, sx, sy + c, c, e)) return false
+    if (!txBlit(g, key, x + w - c, y + c, c, mh, sx + c + e, sy + c, c, e)) return false
+    if (!txBlit(g, key, x + c, y + c, mw, mh, sx + c, sy + c, e, e)) return false
+    return true
+  }
+
+  function txNineWScale(g, reg, x, y, w, h) {
+    if (!reg) return false
+    return txNineScale(g, 'widgets', reg, x, y, w, h)
+  }
+
+  function txSprite(g, key, reg, x, y, w, h) {
+    if (!reg) return false
+    return txBlit(g, key, x, y, w, h, reg[0], reg[1], reg[2], reg[3])
+  }
+
+  function txIcon(g, name, x, y, size) {
+    var reg = IC[name]
+    var s = size || 16
+    if (!reg) return false
+    return txBlit(g, 'icons', x, y, s, s, reg[0], reg[1], ICON_CELL, ICON_CELL)
+  }
+
+  function drawButton(g, font, x, y, w, h, label, tone, hovered, active) {
+    var t = tone ? String(tone) : 'bronze'
+    var base = (t === 'gold') ? 'mint' : (t === 'dark' ? 'ghost' : 'glass')
+    var st = !active ? 'disabled' : (hovered ? 'hover' : 'normal')
+    var reg = W['btn_' + base + '_' + st]
+    var ok = false
+    var top = 0
+    var bot = 0
+    var tx = 0
+    if (reg) ok = txNineWScale(g, reg, x, y, w, h)
+    if (!ok) {
+      top = base === 'mint' ? S.brassHi : (active ? S.paperHi : S.paper2)
+      bot = base === 'mint' ? S.brass : (active ? S.paper : S.paperDk)
+      vgrad(g, x, y, w, h, top, bot)
+      boxBorder(g, x, y, w, h, active ? S.brassDk : S.paperEdge)
+    }
+    tx = base === 'mint' ? S.offwhite : S.ink
+    if (!active) tx = S.inkFaint
+    else if (hovered && base !== 'mint') tx = S.inkGold
+    drawCenterStr(g, font, fitText(font, String(label), w - 6), x + Math.round(w / 2),
+      y + Math.round((h - 8) / 2), tx, false)
+  }
+
+  function drawCloseButton(g, font, x, y, hovered) {
+    var reg = hovered ? W.close1 : W.close0
+    if (txSprite(g, 'widgets', reg, x, y, 14, 14)) return true
+    fillRect(g, x, y, 14, 14, hovered ? S.ruby : S.paper2)
+    boxBorder(g, x, y, 14, 14, S.paperEdge)
+    drawLine(g, x + 4, y + 4, x + 9, y + 9, S.ink, 1)
+    drawLine(g, x + 9, y + 4, x + 4, y + 9, S.ink, 1)
+    return false
+  }
+
+  function drawPanel(g, x, y, w, h, tone) {
+    var t = (tone === undefined || tone === null) ? 'card' : String(tone)
+    var reg = N9[t] ? N9[t] : N9.card
+    if (txNineScale(g, 'frame', reg, x, y, w, h)) return true
+    fillRect(g, x, y, w, h, S.paper)
+    boxBorder(g, x, y, w, h, S.paperEdge)
+    return false
+  }
+
+  // ══════════════════════════════════════════════
+  // 화면 배치 — 수첩과 같은 방식(작은 화면이면 통째로 축소)
+  // ══════════════════════════════════════════════
+  function mapLayout(sw, sh) {
+    var totalW = TAB_W + WIN_W
+    var k = 1
+    var availW = sw - 6
+    var availH = sh - 4
+    var ox = 0
+    var oy = 0
+    if (totalW > availW || WIN_H > availH) {
+      k = Math.min(availW / totalW, availH / WIN_H)
+      if (k < 0.5) k = 0.5
+    }
+    ox = Math.round((sw - totalW * k) / 2 + TAB_W * k)
+    oy = Math.round((sh - WIN_H * k) / 2)
+    return { k: k, ox: ox, oy: oy, w: totalW * k, h: WIN_H * k }
+  }
+
+  // ══════════════════════════════════════════════
+  // 클라이언트 내 위치·차원
+  // ══════════════════════════════════════════════
+  function myClientPos() {
+    var pl = null
+    var x = 0
+    var y = 64
+    var z = 0
+    var yaw = 0
+    try { pl = mc.player } catch (e0) { pl = null }
+    if (!pl) return null
+    try { x = Number(pl.getX()) } catch (e1) { x = 0 }
+    try { y = Number(pl.getY()) } catch (e2) { y = 64 }
+    try { z = Number(pl.getZ()) } catch (e3) { z = 0 }
+    try { yaw = Number(pl.getYRot()) } catch (e4) {
+      try { yaw = Number(pl.yRot) } catch (e5) { yaw = 0 }
+    }
+    if (!isFinite(x)) x = 0
+    if (!isFinite(y)) y = 64
+    if (!isFinite(z)) z = 0
+    if (!isFinite(yaw)) yaw = 0
+    return { x: x, y: y, z: z, yaw: yaw }
+  }
+
+  function myClientDim() {
+    var d = null
+    var out = ''
+    try {
+      d = mc.level.dimension
+      if (typeof d === 'function') {
+        try { out = M.normalizeDim(d().location()) } catch (e0) { out = M.normalizeDim(d()) }
+      } else if (d) {
+        out = M.normalizeDim(d)
+      }
+    } catch (e1) { out = '' }
+    return out
+  }
+
+  // ══════════════════════════════════════════════
+  // 보는 중심 · 좌표 변환
+  // ══════════════════════════════════════════════
+  function viewCenter() {
+    var me = null
+    if (St.follow) {
+      me = myClientPos()
+      if (me) {
+        St.vx = me.x
+        St.vz = me.z
+      } else if (St.data) {
+        St.vx = St.data.px
+        St.vz = St.data.pz
+      }
+    }
+    return { x: St.vx, z: St.vz }
+  }
+
+  function centerOnPlayer() {
+    var me = myClientPos()
+    if (me) {
+      St.vx = me.x
+      St.vz = me.z
+    } else if (St.data) {
+      St.vx = St.data.px
+      St.vz = St.data.pz
+    }
+    St.follow = true
+  }
+
+  function worldToScreen(wx, wz) {
+    var view = viewCenter()
+    var s = ZOOMS[St.zoom]
+    return {
+      x: (MAPX + MAPW / 2) + (wx - view.x) * s,
+      y: (MAPY + MAPH / 2) + (wz - view.z) * s
+    }
+  }
+
+  function insideMap(x, y, pad) {
+    var p = pad || 0
+    return x >= MAPX - p && x <= MAPX + MAPW + p && y >= MAPY - p && y <= MAPY + MAPH + p
+  }
+
+  function hoverInfo(mx, my) {
+    var view = null
+    var s = ZOOMS[St.zoom]
+    if (!(mx >= MAPX && mx <= MAPX + MAPW && my >= MAPY && my <= MAPY + MAPH)) return null
+    view = viewCenter()
+    return {
+      mx: mx, my: my,
+      wx: view.x + (mx - (MAPX + MAPW / 2)) / s,
+      wz: view.z + (my - (MAPY + MAPH / 2)) / s
+    }
+  }
+
+  function setZoom(nz, vmx, vmy) {
+    var oldS = ZOOMS[St.zoom]
+    var newS = 0
+    var wxc = 0
+    var wzc = 0
+    nz = Math.round(clampNum(nz, 0, ZOOMS.length - 1))
+    if (nz === St.zoom) return
+    if (vmx !== undefined && vmy !== undefined && !St.follow) {
+      // 커서 아래 지점을 그대로 두고 확대/축소
+      newS = ZOOMS[nz]
+      wxc = St.vx + (vmx - (MAPX + MAPW / 2)) / oldS
+      wzc = St.vz + (vmy - (MAPY + MAPH / 2)) / oldS
+      St.zoom = nz
+      St.vx = wxc - (vmx - (MAPX + MAPW / 2)) / newS
+      St.vz = wzc - (vmy - (MAPY + MAPH / 2)) / newS
+    } else {
+      St.zoom = nz
+    }
+  }
+
+  // ══════════════════════════════════════════════
+  // 서버 데이터 — 파싱 · 격자 디코드 · 동적 텍스처
+  // ══════════════════════════════════════════════
+  function parseLines(text, fields) {
+    var out = []
+    var lines = String(text || '').split('\n')
+    var i = 0
+    var parts = null
+    var line = ''
+    for (i = 0; i < lines.length; i++) {
+      line = String(lines[i])
+      if (!line) continue
+      parts = line.split('|')
+      if (parts.length < fields) continue
+      out.push(parts)
+    }
+    return out
+  }
+
+  function decodeCells(cols, n) {
+    var total = n * n
+    var out = []
+    var i = 0
+    var code = ''
+    if (!cols || cols.length < total * 3) {
+      for (i = 0; i < total; i++) out.push(-1)
+      return out
+    }
+    for (i = 0; i < total; i++) {
+      var v = M.dec555(cols.substring(i * 3, i * 3 + 3))
+      // 0xFFRRGGBB 는 int32 로 음수다 — 미탐사(-1)와 헷갈리지 않게 부호 없는 수로 보관한다
+      out.push(v === -1 ? -1 : (v >>> 0))
+    }
+    return out
+  }
+
+  function releaseTexture() {
+    var old = St.texRl
+    var tm = null
+    St.texRl = null
+    St.texObj = null
+    St.texDirty = true
+    if (old) {
+      try {
+        tm = mc.getTextureManager()
+        if (tm) tm.release(old)
+      } catch (e) { }
+    }
+  }
+
+  function argbToAbgr(c) {
+    // 0xFFRRGGBB → NativeImage.setPixelRGBA 가 받는 ABGR (0xAABBGGRR)
+    return ((0xFF000000 | ((c & 0xFF) << 16) | (c & 0xFF00) | ((c >> 16) & 0xFF)) | 0)
+  }
+
+  function ensureTexture() {
+    var n = 0
+    var ni = null
+    var i = 0
+    var j = 0
+    var c = 0
+    var dt = null
+    var tm = null
+    var old = null
+    var rl = null
+    if (St.texRl || St.texFail || !St.cells || !St.data) return
+    if (!NI_CLS) {
+      try { NI_CLS = Java.loadClass('com.mojang.blaze3d.platform.NativeImage') } catch (e0) { NI_CLS = null }
+    }
+    if (!DT_CLS) {
+      try { DT_CLS = Java.loadClass('net.minecraft.client.renderer.texture.DynamicTexture') } catch (e1) { DT_CLS = null }
+    }
+    if (!NI_CLS || !DT_CLS) {
+      St.texFail = true
+      console.error(logTag + '동적 텍스처 클래스를 찾지 못했습니다 → 칸 그리기로 전환')
+      return
+    }
+    try {
+      n = St.data.n
+      ni = new NI_CLS(n, n, true)
+      for (j = 0; j < n; j++) {
+        for (i = 0; i < n; i++) {
+          c = St.cells[j * n + i]
+          if (c === undefined || c === null || c < 0) ni.setPixelRGBA(i, j, argbToAbgr(0xFF241F18 | 0))
+          else ni.setPixelRGBA(i, j, argbToAbgr(c))
+        }
+      }
+      dt = new DT_CLS(ni)
+      tm = mc.getTextureManager()
+      old = St.texRl
+      rl = tm.register('maptab_map', dt)
+      if (rl) {
+        St.texObj = dt
+        St.texRl = rl
+        St.texDirty = false
+        if (old) { try { tm.release(old) } catch (eR) { } }
+      } else {
+        St.texFail = true
+      }
+    } catch (e2) {
+      St.texFail = true
+      console.error(logTag + '지도 텍스처 생성 실패 → 칸 그리기로 전환: ' + e2)
+      try { if (ni && typeof ni.close === 'function') ni.close() } catch (eC) { }
+    }
+  }
+
+  function applyState(d) {
+    var data = null
+    var oldN = 0
+    var oldCx = 0
+    var oldCz = 0
+    var had = false
+    var cols = ''
+    if (!d) return
+    data = {
+      open: nbtNum(d, 'open', 0) ? 1 : 0,
+      ready: nbtNum(d, 'ready', 0) ? 1 : 0,
+      msg: nbtStr(d, 'msg'),
+      dim: M.normalizeDim(nbtStr(d, 'dim')),
+      cx: Math.round(nbtNum(d, 'cx', 0)),
+      cz: Math.round(nbtNum(d, 'cz', 0)),
+      n: Math.max(4, Math.round(nbtNum(d, 'n', G.N))),
+      cell: Math.max(1, Math.round(nbtNum(d, 'cell', G.CELL))),
+      px: nbtNum(d, 'px', 0),
+      py: nbtNum(d, 'py', 64),
+      pz: nbtNum(d, 'pz', 0),
+      yaw: nbtNum(d, 'yaw', 0),
+      cols: '',
+      players: parseLines(nbtStr(d, 'players'), 5),
+      markers: parseLines(nbtStr(d, 'markers'), 6),
+      ts: nbtNum(d, 'ts', 0)
+    }
+    cols = nbtStr(d, 'cols')
+    if (St.data) {
+      had = true
+      oldN = St.data.n
+      oldCx = St.data.cx
+      oldCz = St.data.cz
+    }
+    St.data = data
+    if (!data.ready) {
+      St.cells = null
+      if (!St.texFail) releaseTexture()
+      return
+    }
+    St.cells = decodeCells(cols, data.n)
+    // 격자가 바뀌면(새 중심/새 칸 수) 동적 텍스처를 다시 굽는다
+    if (!had || oldN !== data.n || oldCx !== data.cx || oldCz !== data.cz || St.texFail) {
+      if (!St.texFail) releaseTexture()
+      St.texDirty = true
+    } else {
+      St.texDirty = true
+    }
+  }
+
+  // ══════════════════════════════════════════════
+  // 요청
+  // ══════════════════════════════════════════════
+  function sendReq(act, cx, cz) {
+    var payload = { act: String(act) }
+    if (!mc || !mc.player) return
+    if (cx !== undefined && cx !== null && isFinite(Number(cx))) payload.cx = Math.round(Number(cx))
+    if (cz !== undefined && cz !== null && isFinite(Number(cz))) payload.cz = Math.round(Number(cz))
+    St.lastReqAt = nowMs()
+    try {
+      mc.player.sendData('maptab:req', payload)
+    } catch (e) {
+      console.error(logTag + '지도 요청 전송 실패: ' + e)
+    }
+  }
+
+  // 보는 중심이 데이터 범위 밖으로 나갔으면 그 청크를 다시 요청
+  function checkCenterRequest() {
+    var data = St.data
+    var span = 0
+    var view = null
+    var half = 0
+    var margin = 40
+    var need = false
+    var ncx = 0
+    var ncz = 0
+    var now = 0
+    var me = null
+    if (!data || !data.ready) return false
+    span = data.n * data.cell
+    half = span / 2
+    view = viewCenter()
+    ncx = Math.floor(view.x / 16)
+    ncz = Math.floor(view.z / 16)
+    // 서버가 응답하는 범위(플레이어 청크에서 64청크) 밖이면 더 요청하지 않는다 (연속 재요청 방지)
+    me = myClientPos()
+    if (me) {
+      if (Math.abs(ncx - Math.floor(me.x / 16)) > 63) return false
+      if (Math.abs(ncz - Math.floor(me.z / 16)) > 63) return false
+    }
+    if (Math.abs(view.x - data.cx * 16) > half - margin) need = true
+    if (Math.abs(view.z - data.cz * 16) > half - margin) need = true
+    if (!need) return false
+    if (ncx === data.cx && ncz === data.cz) return false
+    now = nowMs()
+    if (now - St.lastReqAt < 700) return false
+    sendReq('view', ncx, ncz)
+    return true
+  }
+
+  // ══════════════════════════════════════════════
+  // 지도 그리기
+  // ══════════════════════════════════════════════
+  function drawTerrain(g) {
+    var data = St.data
+    var n = 0
+    var cell = 0
+    var span = 0
+    var s = 0
+    var view = null
+    var wx0 = 0
+    var wz0 = 0
+    var FX = 0
+    var FY = 0
+    var FS = 0
+    var iu0 = 0
+    var iu1 = 0
+    var iv0 = 0
+    var iv1 = 0
+    var dx0 = 0
+    var dy0 = 0
+    var dx1 = 0
+    var dy1 = 0
+    var i = 0
+    var j = 0
+    var cw = 0
+    var runStart = -1
+    var runCol = 0
+    var c = 0
+    var col = 0
+    var done = false
+    if (!data || !data.ready || !St.cells) return
+    n = data.n
+    cell = data.cell
+    span = n * cell
+    s = ZOOMS[St.zoom]
+    view = viewCenter()
+    wx0 = data.cx * 16 - span / 2
+    wz0 = data.cz * 16 - span / 2
+    FX = (MAPX + MAPW / 2) + (wx0 - view.x) * s
+    FY = (MAPY + MAPH / 2) + (wz0 - view.z) * s
+    FS = span * s
+    if (FX + FS <= MAPX || FX >= MAPX + MAPW || FY + FS <= MAPY || FY >= MAPY + MAPH) return
+    ensureTexture()
+    if (St.texRl && !St.texFail) {
+      iu0 = Math.floor((MAPX - FX) / FS * n)
+      iu1 = Math.ceil((MAPX + MAPW - FX) / FS * n)
+      iv0 = Math.floor((MAPY - FY) / FS * n)
+      iv1 = Math.ceil((MAPY + MAPH - FY) / FS * n)
+      if (iu0 < 0) iu0 = 0
+      if (iv0 < 0) iv0 = 0
+      if (iu1 > n) iu1 = n
+      if (iv1 > n) iv1 = n
+      if (iu1 > iu0 && iv1 > iv0) {
+        dx0 = Math.round(FX + iu0 / n * FS)
+        dy0 = Math.round(FY + iv0 / n * FS)
+        dx1 = Math.round(FX + iu1 / n * FS)
+        dy1 = Math.round(FY + iv1 / n * FS)
+        try {
+          g.blit(St.texRl, dx0, dy0, dx1 - dx0, dy1 - dy0, iu0, iv0, iu1 - iu0, iv1 - iv0, n, n)
+          done = true
+        } catch (eB) {
+          St.texFail = true
+          console.error(logTag + '지도 텍스처 blit 실패 → 칸 그리기로 전환: ' + eB)
+        }
+      } else {
+        done = true
+      }
+    }
+    if (done) return
+    // 폴백 — 보이는 칸만 fill (가로 같은 색은 묶어서)
+    iu0 = Math.floor((MAPX - FX) / FS * n)
+    iu1 = Math.ceil((MAPX + MAPW - FX) / FS * n)
+    iv0 = Math.floor((MAPY - FY) / FS * n)
+    iv1 = Math.ceil((MAPY + MAPH - FY) / FS * n)
+    if (iu0 < 0) iu0 = 0
+    if (iv0 < 0) iv0 = 0
+    if (iu1 > n) iu1 = n
+    if (iv1 > n) iv1 = n
+    cw = FS / n
+    for (j = iv0; j < iv1; j++) {
+      runStart = -1
+      runCol = -2
+      for (i = iu0; i < iu1; i++) {
+        c = St.cells[j * n + i]
+        col = (c === undefined || c === null || c < 0) ? (MAPC.unknown | 0) : (c | 0)
+        if (runStart < 0) {
+          runStart = i
+          runCol = col
+          continue
+        }
+        if (col !== runCol) {
+          fillRect(g, FX + runStart * cw, FY + j * cw, (i - runStart) * cw + 1, cw + 1, runCol)
+          runStart = i
+          runCol = col
+        }
+      }
+      if (runStart >= 0) fillRect(g, FX + runStart * cw, FY + j * cw, (iu1 - runStart) * cw + 1, cw + 1, runCol)
+    }
+  }
+
+  function drawChunkGrid(g) {
+    var view = viewCenter()
+    var s = ZOOMS[St.zoom]
+    var x0 = view.x - (MAPW / 2) / s
+    var x1 = view.x + (MAPW / 2) / s
+    var z0 = view.z - (MAPH / 2) / s
+    var z1 = view.z + (MAPH / 2) / s
+    var c0 = Math.floor(x0 / 16)
+    var c1 = Math.ceil(x1 / 16)
+    var r0 = Math.floor(z0 / 16)
+    var r1 = Math.ceil(z1 / 16)
+    var cx = 0
+    var cz = 0
+    var sx = 0
+    var sy = 0
+    var major = false
+    for (cx = c0; cx <= c1; cx++) {
+      sx = Math.round((MAPX + MAPW / 2) + (cx * 16 - view.x) * s)
+      if (sx <= MAPX || sx >= MAPX + MAPW) continue
+      major = (cx % 4 === 0)
+      fillRect(g, sx, MAPY, 1, MAPH, major ? MAPC.gridHi : MAPC.grid)
+    }
+    for (cz = r0; cz <= r1; cz++) {
+      sy = Math.round((MAPY + MAPH / 2) + (cz * 16 - view.z) * s)
+      if (sy <= MAPY || sy >= MAPY + MAPH) continue
+      major = (cz % 4 === 0)
+      fillRect(g, MAPX, sy, MAPW, 1, major ? MAPC.gridHi : MAPC.grid)
+    }
+  }
+
+  function drawPin(g, x, y, col, hi) {
+    fillTriangle(g, x, y - 8, x - 6, y, x + 6, y, MAPC.edge)
+    fillTriangle(g, x, y + 7, x - 6, y, x + 6, y, MAPC.edge)
+    fillTriangle(g, x, y - 5.5, x - 4, y, x + 4, y, col)
+    fillTriangle(g, x, y + 4.5, x - 4, y, x + 4, y, col)
+    fillRect(g, x - 1, y - 2, 2, 2, hi)
+  }
+
+  function drawArrowTri(g, cx, cy, dx, dy, tipLen, baseLen, halfW, col) {
+    var px = -dy
+    var py = dx
+    var tipX = cx + dx * tipLen
+    var tipY = cy + dy * tipLen
+    var bx = cx - dx * baseLen
+    var by = cy - dy * baseLen
+    fillTriangle(g, tipX, tipY, bx + px * halfW, by + py * halfW, bx - px * halfW, by - py * halfW, col)
+  }
+
+  function drawOtherPlayers(g, font) {
+    var data = St.data
+    var i = 0
+    var p = null
+    var sp = null
+    var party = false
+    var col = 0
+    var hi = 0
+    var nm = ''
+    if (!data) return
+    for (i = 0; i < data.players.length; i++) {
+      p = data.players[i]
+      if (!p || p.length < 5) continue
+      sp = worldToScreen(Number(p[1]) || 0, Number(p[3]) || 0)
+      if (!insideMap(sp.x, sp.y, 0)) continue
+      party = (String(p[4]) === '1')
+      col = party ? MAPC.party : MAPC.other
+      hi = party ? MAPC.partyHi : MAPC.otherHi
+      fillCircle(g, sp.x, sp.y, 5.5, MAPC.edge)
+      fillCircle(g, sp.x, sp.y, 4.2, col)
+      fillRect(g, sp.x - 1, sp.y - 2, 2, 2, hi)
+      nm = fitText(font, String(p[0]), 64)
+      drawStr(g, font, nm, sp.x + 8, sp.y - 4, S.offwhite, true)
+    }
+  }
+
+  function drawWaypoints(g, font) {
+    var data = St.data
+    var i = 0
+    var mk = null
+    var sp = null
+    var dim = ''
+    if (!data) return
+    for (i = 0; i < data.markers.length; i++) {
+      mk = data.markers[i]
+      if (!mk || mk.length < 6) continue
+      dim = M.normalizeDim(mk[5])
+      if (dim && data.dim && dim !== data.dim) continue
+      sp = worldToScreen(Number(mk[2]) || 0, Number(mk[4]) || 0)
+      if (!insideMap(sp.x, sp.y, 0)) continue
+      drawPin(g, sp.x, sp.y, MAPC.marker, MAPC.markerHi)
+      drawStr(g, font, fitText(font, String(mk[1]), 64), sp.x + 8, sp.y - 4, (0xFFFFE0A0 | 0), true)
+    }
+  }
+
+  function drawMe(g) {
+    var data = St.data
+    var me = myClientPos()
+    var wx = 0
+    var wz = 0
+    var yaw = 0
+    var sp = null
+    var rad = 0
+    var dx = 0
+    var dy = 0
+    if (!data && !me) return
+    wx = me ? me.x : (data ? data.px : 0)
+    wz = me ? me.z : (data ? data.pz : 0)
+    yaw = me ? me.yaw : (data ? data.yaw : 0)
+    sp = worldToScreen(wx, wz)
+    if (!insideMap(sp.x, sp.y, 0)) return
+    rad = yaw * Math.PI / 180
+    dx = -Math.sin(rad)
+    dy = Math.cos(rad)
+    // 은은한 바탕 원 + 테두리 삼각형 + 밝은 삼각형
+    fillCircle(g, sp.x + dx * 1.5, sp.y + dy * 1.5, 9, (0x551A1812 | 0))
+    drawArrowTri(g, sp.x, sp.y, dx, dy, 10.5, 5, 7.2, MAPC.edge)
+    drawArrowTri(g, sp.x, sp.y, dx, dy, 7.6, 2.6, 4.6, MAPC.player)
+    fillCircle(g, sp.x - dx * 1.6, sp.y - dy * 1.6, 2.2, S.sage)
+  }
+
+  function drawMapArea(g, font, mx, my, hv) {
+    var ok = false
+    var clipX1 = 0
+    var clipY1 = 0
+    var clipX2 = 0
+    var clipY2 = 0
+    // 움푹 들어간 판 테두리 (well 9조각 + 안쪽 어두운 바탕)
+    txNineScale(g, 'frame', N9.well, MAPX - 2, MAPY - 2, MAPW + 4, MAPH + 4)
+    fillRect(g, MAPX, MAPY, MAPW, MAPH, MAPC.bg)
+
+    // 지도 내용은 판 안으로 가둔다 (스크롤·마커 이름표가 밖으로 나가지 않게)
+    clipX1 = Math.round(LZ.ox + MAPX * LZ.k)
+    clipY1 = Math.round(LZ.oy + MAPY * LZ.k)
+    clipX2 = Math.round(LZ.ox + (MAPX + MAPW) * LZ.k)
+    clipY2 = Math.round(LZ.oy + (MAPY + MAPH) * LZ.k)
+    ok = false
+    try {
+      g.enableScissor(clipX1, clipY1, clipX2, clipY2)
+      ok = true
+    } catch (eC) { ok = false }
+    try {
+      drawTerrain(g)
+      if (St.toggles.grid) drawChunkGrid(g)
+      if (St.toggles.markers) drawWaypoints(g, font)
+      if (St.toggles.players) drawOtherPlayers(g, font)
+      drawMe(g)
+      if (hv) {
+        fillRect(g, hv.mx - 5, hv.my, 11, 1, MAPC.hover)
+        fillRect(g, hv.mx, hv.my - 5, 1, 11, MAPC.hover)
+      }
+    } finally {
+      if (ok) { try { g.disableScissor() } catch (eD) { } }
+    }
+
+    // 판 테두리 — 안쪽 1px 어두운 홈 + 바깥 1px 밝은 선
+    boxBorder(g, MAPX, MAPY, MAPW, MAPH, (0x661A1812 | 0))
+    fillRect(g, MAPX + 1, MAPY + 1, MAPW - 2, 1, (0x33201912 | 0))
+    fillRect(g, MAPX + 1, MAPY + 1, 1, MAPH - 2, (0x33201912 | 0))
+
+    // 상태 안내
+    if (!St.data) {
+      drawCenterStr(g, font, '지도 데이터를 불러오는 중...', MAPX + MAPW / 2, MAPY + MAPH / 2 - 4, S.offwhite, false)
+    } else if (!St.data.ready) {
+      drawCenterStr(g, font, fitText(font, St.data.msg || '지도를 불러오지 못했습니다.', MAPW - 20),
+        MAPX + MAPW / 2, MAPY + MAPH / 2 - 4, S.offwhite, false)
+    }
+  }
+
+  // ══════════════════════════════════════════════
+  // 상단 바 · 오른쪽 패널 · 하단 바 · 사이드 탭
+  // ══════════════════════════════════════════════
+  function drawTopBar(g, font, mx, my) {
+    var data = St.data
+    var me = myClientPos()
+    var px = me ? me.x : (data ? data.px : 0)
+    var py = me ? me.y : (data ? data.py : 64)
+    var pz = me ? me.z : (data ? data.pz : 0)
+    var yaw = me ? me.yaw : (data ? data.yaw : 0)
+    var dim = data && data.dim ? data.dim : myClientDim()
+    var dimText = M.dimLabel(dim)
+    var dimW = Math.max(40, font.width(dimText) + 14)
+    var coordText = 'X ' + M.fmtInt(px) + ' · Y ' + M.fmtInt(py) + ' · Z ' + M.fmtInt(pz) + ' · ' + M.facingName(yaw)
+    var coordW = font.width(coordText) + 14
+    var coordX = 0
+    var dimX = 0
+    var zTxt = ''
+    var hov = false
+
+    // 아이콘 + 제목
+    txIcon(g, 'map', 12, 9, 16)
+    drawStr(g, font, '월드 지도', 32, 13, S.ink, false)
+
+    // 차원 칩 — 제목 오른쪽 (제목 폭만큼 띄운다)
+    dimX = 32 + font.width('월드 지도') + 5
+    drawPanel(g, dimX, 10, dimW, 16, 'chip')
+    drawCenterStr(g, font, dimText, dimX + dimW / 2, 14, S.inkGold, false)
+
+    // 내 좌표 칩
+    coordX = dimX + dimW + 4
+    drawPanel(g, coordX, 10, coordW, 16, 'chip')
+    drawStr(g, font, coordText, coordX + 7, 14, S.ink, false)
+
+    // 줌 % — 버튼 왼쪽
+    zTxt = Math.round(ZOOMS[St.zoom] / ZOOMS[0] * 100) + '%'
+    drawRightStr(g, font, zTxt, BTN.zoomOut.x - 4, 14, S.inkSoft, false)
+
+    // 줌 - / +
+    hov = hit(mx, my, BTN.zoomOut.x, BTN.zoomOut.y, BTN.zoomOut.w, BTN.zoomOut.h)
+    drawButton(g, font, BTN.zoomOut.x, BTN.zoomOut.y, BTN.zoomOut.w, BTN.zoomOut.h, '-', 'bronze', hov, St.zoom > 0)
+    St.clickAreas.push({ x: BTN.zoomOut.x, y: BTN.zoomOut.y, w: BTN.zoomOut.w, h: BTN.zoomOut.h, fn: function () { setZoom(St.zoom - 1) } })
+    hov = hit(mx, my, BTN.zoomIn.x, BTN.zoomIn.y, BTN.zoomIn.w, BTN.zoomIn.h)
+    drawButton(g, font, BTN.zoomIn.x, BTN.zoomIn.y, BTN.zoomIn.w, BTN.zoomIn.h, '+', 'bronze', hov, St.zoom < ZOOMS.length - 1)
+    St.clickAreas.push({ x: BTN.zoomIn.x, y: BTN.zoomIn.y, w: BTN.zoomIn.w, h: BTN.zoomIn.h, fn: function () { setZoom(St.zoom + 1) } })
+
+    // 내 위치로
+    hov = hit(mx, my, BTN.locate.x, BTN.locate.y, BTN.locate.w, BTN.locate.h)
+    drawButton(g, font, BTN.locate.x, BTN.locate.y, BTN.locate.w, BTN.locate.h, '내 위치로', 'bronze', hov, true)
+    St.clickAreas.push({ x: BTN.locate.x, y: BTN.locate.y, w: BTN.locate.w, h: BTN.locate.h, fn: function () {
+      centerOnPlayer()
+      St.lastReqAt = 0
+      checkCenterRequest()
+    } })
+
+    // 전체 지도 (Xaero) — 보조
+    hov = hit(mx, my, BTN.full.x, BTN.full.y, BTN.full.w, BTN.full.h)
+    drawButton(g, font, BTN.full.x, BTN.full.y, BTN.full.w, BTN.full.h, '전체 지도', 'bronze', hov, true)
+    St.clickAreas.push({ x: BTN.full.x, y: BTN.full.y, w: BTN.full.w, h: BTN.full.h, fn: function () { openXaeroFullMap() } })
+
+    // 구분선
+    fillRect(g, 10, 31, WIN_W - 20, 1, MAPC.sep)
+  }
+
+  function drawSidePanel(g, font, mx, my, hv) {
+    var data = St.data
+    var me = myClientPos()
+    var px0 = PANX + 9
+    var px1 = PANX + PANW - 9
+    var cardAY = PANY
+    var cardAH = 46
+    var cardBY = PANY + cardAH + 6
+    var cardBH = PANH - cardAH - 6
+    var y = 0
+    var i = 0
+    var p = null
+    var mk = null
+    var ox = 0
+    var oz = 0
+    var dist = 0
+    var dx = 0
+    var dz = 0
+    var nm = ''
+    var cnt = 0
+    var lgY = 0
+    var dotX = 0
+
+    // 카드 A — 커서 위치
+    txNineScale(g, 'frame', N9.card, PANX, cardAY, PANW, cardAH)
+    drawStr(g, font, '커서 위치', px0, cardAY + 6, S.inkSoft, false)
+    if (hv) {
+      drawStr(g, font, 'X ' + M.fmtInt(Math.floor(hv.wx)) + ' · Z ' + M.fmtInt(Math.floor(hv.wz)), px0, cardAY + 19, S.ink, false)
+      drawStr(g, font, '청크 ' + Math.floor(hv.wx / 16) + ', ' + Math.floor(hv.wz / 16), px0, cardAY + 31, S.inkFaint, false)
+    } else {
+      drawStr(g, font, fitText(font, '지도 위에 마우스를 올려 주세요', PANW - 18), px0, cardAY + 22, S.inkFaint, false)
+    }
+
+    // 카드 B — 플레이어 · 웨이포인트 목록 + 범례
+    txNineScale(g, 'frame', N9.card, PANX, cardBY, PANW, cardBH)
+    y = cardBY + 7
+    cnt = data ? data.players.length : 0
+    drawStr(g, font, '플레이어', px0, y, S.inkSoft, false)
+    drawRightStr(g, font, String(cnt), px1, y, S.inkFaint, false)
+    y += 12
+    if (!data) {
+      drawStr(g, font, '불러오는 중...', px0, y, S.inkFaint, false)
+      y += 11
+    } else if (cnt === 0) {
+      drawStr(g, font, fitText(font, '같은 차원에 다른 플레이어가 없어요', PANW - 18), px0, y, S.inkFaint, false)
+      y += 11
+    } else {
+      for (i = 0; i < data.players.length && i < 5; i++) {
+        p = data.players[i]
+        if (!p || p.length < 5) continue
+        fillCircle(g, px0 + 3, y + 4, 3.2, MAPC.edge)
+        fillCircle(g, px0 + 3, y + 4, 2.4, String(p[4]) === '1' ? MAPC.party : MAPC.other)
+        nm = fitText(font, String(p[0]), 54)
+        drawStr(g, font, nm, px0 + 10, y, S.ink, false)
+        if (me) {
+          dx = (Number(p[1]) || 0) - me.x
+          dz = (Number(p[3]) || 0) - me.z
+          dist = Math.round(Math.sqrt(dx * dx + dz * dz))
+          drawRightStr(g, font, dist + 'm', px1, y, S.emeraldDk, false)
+        }
+        y += 11
+      }
+    }
+
+    // 웨이포인트
+    y += 4
+    fillRect(g, px0, y - 3, PANW - 18, 1, MAPC.sep)
+    y += 2
+    cnt = data ? data.markers.length : 0
+    drawStr(g, font, '웨이포인트', px0, y, S.inkSoft, false)
+    drawRightStr(g, font, String(cnt), px1, y, S.inkFaint, false)
+    y += 12
+    if (data && cnt === 0) {
+      drawStr(g, font, fitText(font, '스폰·사망 지점이 없어요', PANW - 18), px0, y, S.inkFaint, false)
+      y += 11
+    } else if (data) {
+      for (i = 0; i < data.markers.length && i < 4; i++) {
+        mk = data.markers[i]
+        if (!mk || mk.length < 6) continue
+        if (String(mk[5]) !== data.dim && M.normalizeDim(mk[5]) !== data.dim) continue
+        drawPin(g, px0 + 4, y + 4, MAPC.marker, MAPC.markerHi)
+        nm = fitText(font, String(mk[1]), 54)
+        drawStr(g, font, nm, px0 + 12, y, S.ink, false)
+        if (me) {
+          dx = (Number(mk[2]) || 0) - me.x
+          dz = (Number(mk[4]) || 0) - me.z
+          dist = Math.round(Math.sqrt(dx * dx + dz * dz))
+          drawRightStr(g, font, dist + 'm', px1, y, S.inkSoft, false)
+        }
+        y += 11
+      }
+    }
+
+    // 범례 — 카드 아래쪽
+    lgY = cardBY + cardBH - 28
+    fillRect(g, px0, lgY - 4, PANW - 18, 1, MAPC.sep)
+    dotX = px0
+    // 1행: 나 · 파티원
+    drawArrowTri(g, dotX + 4, lgY + 4, 0, -1, 4, 2, 2.6, S.sage)
+    drawStr(g, font, '나', dotX + 11, lgY, S.inkSoft, false)
+    fillCircle(g, dotX + 66, lgY + 4, 3.2, MAPC.edge)
+    fillCircle(g, dotX + 66, lgY + 4, 2.4, MAPC.party)
+    drawStr(g, font, '파티원', dotX + 73, lgY, S.inkSoft, false)
+    // 2행: 다른 플레이어 · 웨이포인트
+    fillCircle(g, dotX + 4, lgY + 15, 3.2, MAPC.edge)
+    fillCircle(g, dotX + 4, lgY + 15, 2.4, MAPC.other)
+    drawStr(g, font, '플레이어', dotX + 11, lgY + 11, S.inkSoft, false)
+    drawPin(g, dotX + 66, lgY + 15, MAPC.marker, MAPC.markerHi)
+    drawStr(g, font, fitText(font, '웨이포인트', 50), dotX + 73, lgY + 11, S.inkSoft, false)
+  }
+
+  function drawBottomBar(g, font, mx, my) {
+    var i = 0
+    var tg = null
+    var on = false
+    var hov = false
+    var hint = '드래그 이동 · 휠 확대/축소 · 우클릭/버튼 내 위치'
+    for (i = 0; i < TOGGLES.length; i++) {
+      tg = TOGGLES[i]
+      on = !!St.toggles[tg.id]
+      hov = hit(mx, my, tg.x, BAR_Y, tg.w, 18)
+      drawButton(g, font, tg.x, BAR_Y, tg.w, 18, tg.label, on ? 'gold' : 'bronze', hov, true)
+      St.clickAreas.push({ x: tg.x, y: BAR_Y, w: tg.w, h: 18, fn: makeToggleClick(tg.id) })
+    }
+    drawRightStr(g, font, fitText(font, hint, 280), BTN.close.x - 8, BAR_Y + 5, S.inkFaint, false)
+    hov = hit(mx, my, BTN.close.x, BTN.close.y, BTN.close.w, BTN.close.h)
+    drawCloseButton(g, font, BTN.close.x, BTN.close.y, hov)
+    St.clickAreas.push({ x: BTN.close.x, y: BTN.close.y, w: BTN.close.w, h: BTN.close.h, fn: function () { closeMap() } })
+  }
+
+  function makeToggleClick(id) {
+    return function () { St.toggles[id] = !St.toggles[id] }
+  }
+
+  // ── 사이드 9탭 — Life_Client_v18 과 똑같은 모양 ──────────────
+  function drawSideTab(g, font, x, y, tab, sel, hov, tabH) {
+    var th = tabH || TAB_H
+    var ox = sel ? -4 : 0
+    var ow = sel ? TAB_W + 4 : TAB_W
+    var bx = x + ox
+    var reg = sel ? W.tab_on : (hov ? W.tab_hover : W.tab_off)
+    var isz = th >= 26 ? 16 : (th >= 22 ? 12 : 10)
+    var label = ''
+    if (!txNineWScale(g, reg, bx, y, ow, th)) {
+      fillRect(g, bx, y, ow, th, sel ? S.emerald : S.paper)
+      boxBorder(g, bx, y, ow, th, sel ? S.emeraldDk : S.paperEdge)
+    }
+    txIcon(g, tab.glyph, bx + Math.round((ow - isz) / 2), y + 1, isz)
+    label = fitText(font, tab.label, ow - 4)
+    drawCenterStr(g, font, label, bx + Math.round(ow / 2), y + th - 10,
+      sel ? S.offwhite : (hov ? S.ink : S.inkSoft), false)
+  }
+
+  function tabRectAt(dock, idx) {
+    return { x: dock.x, y: dock.y + idx * dock.step, w: TAB_W, h: dock.tabH }
+  }
+
+  function drawTabStrip(g, font, dock, mx, my) {
+    var i = 0
+    var hovIdx = -1
+    var rects = []
+    var r = null
+    var sel = false
+    var hov = false
+    for (i = 0; i < TABS.length; i++) {
+      r = tabRectAt(dock, i)
+      rects.push(r)
+      sel = (TABS[i].id === 'map')
+      hov = !sel && hit(mx, my, r.x, r.y, r.w, r.h)
+      if (hov) { hovIdx = i; continue }
+      drawSideTab(g, font, r.x, r.y, TABS[i], sel, false, dock.tabH)
+    }
+    if (hovIdx >= 0) {
+      r = rects[hovIdx]
+      drawSideTab(g, font, r.x, r.y, TABS[hovIdx], false, true, dock.tabH)
+    }
+    for (i = 0; i < TABS.length; i++) {
+      if (TABS[i].id === 'map') continue
+      St.clickAreas.push({
+        x: rects[i].x, y: rects[i].y, w: rects[i].w, h: rects[i].h,
+        fn: makeTabSwitch(TABS[i].id)
+      })
+    }
+  }
+
+  function makeTabSwitch(id) {
+    return function () { switchTab(id) }
+  }
+
+  // ══════════════════════════════════════════════
+  // 탭 전환 · 전체 지도(Xaero) · 닫기
+  // ══════════════════════════════════════════════
+  function chat(text) {
+    try { mc.player.displayClientMessage(Text.of(String(text)), false); return } catch (e) { }
+    try { mc.gui.getChat().addMessage(Text.of(String(text))) } catch (e2) { }
+  }
+
+  function runCommand(cmd) {
+    var c = String(cmd === undefined || cmd === null ? '' : cmd)
+    if (c.charAt(0) === '/') c = c.substring(1)
+    try { mc.player.connection.sendCommand(c); return true } catch (e) { }
+    try { mc.player.connection.sendUnsignedCommand(c); return true } catch (e2) { }
+    chat('[안내] /' + c + ' 명령을 실행하지 못했습니다.')
+    return false
+  }
+
+  function pressKeyByName(parts) {
+    var i = 0
+    var maps = null
+    var n = 0
+    var k = null
+    var nm = ''
+    var all = false
+    var j = 0
+    var key = null
+    try {
+      var KeyMapping = Java.loadClass('net.minecraft.client.KeyMapping')
+      maps = mc.options.keyMappings
+      n = maps.length
+      for (i = 0; i < n; i++) {
+        k = maps[i]
+        nm = String(k.getName()).toLowerCase()
+        all = true
+        for (j = 0; j < parts.length; j++) if (nm.indexOf(parts[j]) < 0) all = false
+        if (!all) continue
+        key = k.getKey()
+        try { KeyMapping.click(key); return true } catch (e1) {
+          try { KeyMapping.set(key, true); KeyMapping.set(key, false); return true } catch (e2) { }
+        }
+      }
+    } catch (e) { }
+    return false
+  }
+
+  // 전체 지도(Xaero) — 예전 인벤토리 '지도' 탭이 열던 전체화면 지도 (보조 버튼)
+  function openXaeroFullMap() {
+    var GuiMap = null
+    var scr = null
+    try { GuiMap = Java.loadClass('xaero.map.gui.GuiMap') } catch (e0) { GuiMap = null }
+    try {
+      if (GuiMap) {
+        try { scr = new GuiMap(null) } catch (e1) { scr = null }
+        if (!scr) { try { scr = new GuiMap(mc.screen) } catch (e2) { scr = null } }
+        if (!scr) { try { scr = new GuiMap() } catch (e3) { scr = null } }
+        if (scr) {
+          mc.setScreen(scr)
+          return true
+        }
+      }
+    } catch (e) { }
+    try {
+      var LMS = Java.loadClass('dev.ftb.mods.ftbchunks.client.gui.LargeMapScreen')
+      if (LMS.openMap()) return true
+    } catch (e2) { }
+    try { mc.setScreen(null) } catch (e3) { }
+    if (pressKeyByName(['xaero', 'map'])) return true
+    if (pressKeyByName(['xaeroworldmap'])) return true
+    if (pressKeyByName(['xaero', 'waypoint'])) return true
+    if (pressKeyByName(['xaero', 'enlarge'])) return true
+    if (pressKeyByName(['ftbchunks', 'map'])) return true
+    chat('[지도] 전체 지도를 열지 못했습니다. Xaero 지도/미니맵 모드의 단축키(M 등)를 확인해 주세요.')
+    return false
+  }
+
+  // 다른 탭 — Life_Client_v18 의 탭 전환(tapTab)을 그대로 부른다
+  function switchTab(id) {
+    var core = null
+    var cli = null
+    var ps = null
+    var pc = null
+    if (id === 'map') return true
+    try { core = global.MapCore; cli = core ? core.cli : null } catch (e0) { cli = null }
+    if (cli && typeof cli.tapTab === 'function') {
+      try { if (cli.tapTab(id)) return true } catch (e1) { }
+    }
+    // 폴백 — Life_Client_v18 이 없을 때도 탭이 동작하게
+    if (id === 'character') {
+      try { if (McInventoryScreen) { mc.setScreen(new McInventoryScreen(mc.player)); return true } } catch (e2) { }
+      closeMap()
+      return true
+    }
+    if (id === 'shop') {
+      try { mc.player.sendData('shop:refresh', {}); return true } catch (e3) { }
+      return runCommand('상점')
+    }
+    if (id === 'trade') return runCommand('경매')
+    if (id === 'mail') return runCommand('우편함')
+    if (id === 'life') {
+      try { mc.player.sendData('life:request_open', {}); return true } catch (e4) { }
+      return runCommand('생활')
+    }
+    if (id === 'party') {
+      try {
+        ps = global.PartyShared
+        pc = ps ? ps.cli : null
+        if (pc && typeof pc.requestOpen === 'function' && pc.requestOpen()) return true
+      } catch (e5) { }
+      return runCommand('파티')
+    }
+    if (id === 'attendance') return runCommand('출석')
+    if (id === 'ranking') return runCommand('랭킹')
+    return false
+  }
+
+  function closeMap() {
+    try { mc.setScreen(null) } catch (e) { }
+  }
+
+  // ══════════════════════════════════════════════
+  // 그리기 전체
+  // ══════════════════════════════════════════════
+  function drawAll(g, font, mx, my, hv) {
+    var dockX = -TAB_W
+    var dockY = Math.round((WIN_H - TAB_STRIP_H) / 2)
+    // 창 그림자 + 양피지 판
+    txNineScale(g, 'frame', N9.shadow, -6, -5, WIN_W + 12, WIN_H + 14)
+    if (!txNineScale(g, 'frame', N9.win, 0, 0, WIN_W, WIN_H)) {
+      fillRect(g, 0, 0, WIN_W, WIN_H, S.wood)
+      boxBorder(g, 0, 0, WIN_W, WIN_H, S.paperEdge)
+    }
+    // 머리 위 얇은 하이라이트 (카드가 떠 보이게)
+    fillRect(g, 12, 3, WIN_W - 24, 1, (0x33FFF7E8 | 0))
+
+    drawTopBar(g, font, mx, my)
+    drawMapArea(g, font, mx, my, hv)
+    drawSidePanel(g, font, mx, my, hv)
+    drawBottomBar(g, font, mx, my)
+    drawTabStrip(g, font, { x: dockX, y: dockY, dir: 'left', compact: false, step: TAB_STEP, tabH: TAB_H }, mx, my)
+  }
+
+  // ══════════════════════════════════════════════
+  // Screen
+  // ══════════════════════════════════════════════
+  function makeScreen() {
+    return new JavaAdapter(McScreen, {
+      init() {
+        this.super$init()
+      },
+
+      // 배경은 바닐라와 같다 — 게임 화면이 비쳐 보이게 super 에 맡긴다
+      renderBackground(g, mx, my, pt) { },
+
+      render(g, mx, my, pt) {
+        this.super$renderBackground(g, mx, my, pt)
+        St.clickAreas.length = 0
+        var font = this.font
+        var L = mapLayout(this.width, this.height)
+        var k = L.k
+        var vmx = (mx - L.ox) / k
+        var vmy = (my - L.oy) / k
+        var hv = null
+        LZ.k = k
+        LZ.ox = L.ox
+        LZ.oy = L.oy
+        try {
+          g.pose().pushPose()
+          g.pose().translate(L.ox, L.oy, 0)
+          if (k !== 1) g.pose().scale(k, k, 1)
+        } catch (ePose) { }
+        try {
+          hv = hoverInfo(vmx, vmy)
+          drawAll(g, font, vmx, vmy, hv)
+        } catch (eD) {
+          console.error(logTag + '그리기 오류: ' + eD)
+        }
+        try { g.pose().popPose() } catch (ePop) { }
+      },
+
+      mouseClicked(mx, my, button) {
+        var L = null
+        var vx = 0
+        var vy = 0
+        var i = 0
+        var a = null
+        try { if (this.super$mouseClicked(mx, my, button)) return true } catch (eS) { }
+        L = mapLayout(this.width, this.height)
+        vx = (mx - L.ox) / L.k
+        vy = (my - L.oy) / L.k
+        if (button === 0) {
+          for (i = St.clickAreas.length - 1; i >= 0; i--) {
+            a = St.clickAreas[i]
+            if (!hit(vx, vy, a.x, a.y, a.w, a.h)) continue
+            a.fn()
+            return true
+          }
+        }
+        if (hit(vx, vy, MAPX, MAPY, MAPW, MAPH)) {
+          // 우클릭 — 내 위치로
+          if (button === 1) {
+            centerOnPlayer()
+            St.lastReqAt = 0
+            checkCenterRequest()
+            return true
+          }
+          // 좌클릭 — 드래그 이동 시작
+          if (button === 0) {
+            St.drag.on = true
+            St.drag.lastX = vx
+            St.drag.lastY = vy
+            St.drag.moved = false
+            return true
+          }
+        }
+        return false
+      },
+
+      mouseDragged(mx, my, button, dx, dy) {
+        var L = null
+        var vx = 0
+        var vy = 0
+        var s = 0
+        if (St.drag.on && button === 0) {
+          L = mapLayout(this.width, this.height)
+          vx = (mx - L.ox) / L.k
+          vy = (my - L.oy) / L.k
+          s = ZOOMS[St.zoom]
+          St.vx -= (vx - St.drag.lastX) / s
+          St.vz -= (vy - St.drag.lastY) / s
+          St.drag.lastX = vx
+          St.drag.lastY = vy
+          St.drag.moved = true
+          St.follow = false
+          return true
+        }
+        try { return this.super$mouseDragged(mx, my, button, dx, dy) } catch (e) { return false }
+      },
+
+      mouseReleased(mx, my, button) {
+        if (St.drag.on && button === 0) {
+          St.drag.on = false
+          if (St.drag.moved) checkCenterRequest()
+          return true
+        }
+        try { return this.super$mouseReleased(mx, my, button) } catch (e) { return false }
+      },
+
+      mouseScrolled(mx, my, sx, sy) {
+        var L = null
+        var vx = 0
+        var vy = 0
+        L = mapLayout(this.width, this.height)
+        vx = (mx - L.ox) / L.k
+        vy = (my - L.oy) / L.k
+        if (hit(vx, vy, MAPX, MAPY, MAPW, MAPH)) {
+          if (sy > 0) setZoom(St.zoom + 1, vx, vy)
+          else if (sy < 0) setZoom(St.zoom - 1, vx, vy)
+          return true
+        }
+        try { return this.super$mouseScrolled(mx, my, sx, sy) } catch (e) { return false }
+      },
+
+      keyPressed(key, sc, mods) {
+        try { if (this.super$keyPressed(key, sc, mods)) return true } catch (e) { }
+        if (key === 61 || key === 334) { setZoom(St.zoom + 1); return true }      // = / + (넘패드 +)
+        if (key === 45 || key === 333) { setZoom(St.zoom - 1); return true }      // - (넘패드 -)
+        if (key === 82) {   // R — 다시 받기
+          if (St.data) sendReq('view', St.data.cx, St.data.cz)
+          else sendReq('open')
+          return true
+        }
+        return false
+      },
+
+      isPauseScreen() { return false },
+
+      onClose() {
+        St.screen = null
+      },
+
+      removed() {
+        releaseTexture()
+        St.screen = null
+      }
+    }, Text.of('월드 지도'))
+  }
+
+  // ══════════════════════════════════════════════
+  // 열기 / 요청
+  // ══════════════════════════════════════════════
+  function openMap() {
+    if (St.screen && mc.screen === St.screen) {
+      St.follow = true
+      return true
+    }
+    St.screen = makeScreen()
+    St.zoom = ZOOM_DEFAULT
+    St.follow = true
+    St.drag.on = false
+    St.lastReqAt = 0
+    centerOnPlayer()
+    try {
+      mc.setScreen(St.screen)
+    } catch (e) {
+      console.error(logTag + '화면 열기 실패: ' + e)
+      St.screen = null
+      return false
+    }
+    sendReq('open')
+    return true
+  }
+
+  // 서버가 밀어 준 열기(/지도 명령)
+  function openFromServer() {
+    if (St.screen && mc.screen === St.screen) return
+    St.screen = makeScreen()
+    St.zoom = ZOOM_DEFAULT
+    St.follow = true
+    St.drag.on = false
+    centerOnPlayer()
+    try {
+      mc.setScreen(St.screen)
+    } catch (e) {
+      console.error(logTag + '화면 열기 실패: ' + e)
+      St.screen = null
+    }
+  }
+
+  // ══════════════════════════════════════════════
+  // 이벤트 · 패킷 · 다리(global.MapCore.cli)
+  // ══════════════════════════════════════════════
+  NetworkEvents.dataReceived('maptab:state', event => safe('state', () => {
+    var d = null
+    var wantOpen = false
+    try { d = event.data } catch (e0) { d = null }
+    if (!d) return
+    applyState(d)
+    wantOpen = nbtNum(d, 'open', 0) ? true : false
+    if (wantOpen) openFromServer()
+  }))
+
+  try {
+    ClientEvents.tick(event => {
+      if (!St.screen || mc.screen !== St.screen) return
+      if (St.follow) return
+      checkCenterRequest()
+    })
+  } catch (eTick) { }
+
+  // 인벤토리(Life_Client_v18)의 '지도' 탭이 이 창을 연다
+  var CLI = M.cli
+  CLI.open = function () { return openMap() }
+  CLI.isOpen = function () { return !!(St.screen && mc.screen === St.screen) }
+  CLI.close = function () { closeMap() }
+  CLI.debug = {
+    state: function () { return St },
+    layout: mapLayout,
+    hoverInfo: hoverInfo,
+    setZoom: setZoom,
+    switchTab: switchTab,
+    requestCenter: function () {
+      if (St.data) sendReq('view', St.data.cx, St.data.cz)
+      else sendReq('open')
+    }
+  }
+
+  console.info(logTag + '클라이언트 v1 준비 완료 (사이드 9탭 · 64x64 지형 · 동적 텍스처 지도)')
+})()

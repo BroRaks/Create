@@ -1697,6 +1697,16 @@
   }
 
   function openMapTab() {
+    // 인벤토리형 전용 지도 창 (Map_Client_v1) — 왼쪽 9탭을 유지한 채 카드 안에서 지도가 열린다.
+    //   열 수 있으면 그 창이 뜨고, 없을 때만 예전 Xaero 전체화면으로 물러난다.
+    try {
+      var mapCore = global.MapCore
+      if (mapCore && mapCore.cli && typeof mapCore.cli.open === 'function') {
+        if (mapCore.cli.open()) return true
+      }
+    } catch (eMapCore) {
+      console.error(logTag + '전용 지도 창 열기 실패: ' + eMapCore)
+    }
     try {
       var GuiMap = Java.loadClass('xaero.map.gui.GuiMap')
       var scr = null
@@ -1757,6 +1767,17 @@
     returnWatch.active = false
     returnWatch.seenSub = false
     returnWatch.ticks = 0
+  }
+
+  // 전용 지도 창(Map_Client_v1)의 왼쪽 9탭이 이 파일의 탭 전환을 그대로 쓴다
+  //   → startup Map_Shared_v1 이 담아 둔 global.MapCore.cli 그릇에 넣는다.
+  try {
+    var mapCoreBridge = global.MapCore
+    if (mapCoreBridge && mapCoreBridge.cli) {
+      mapCoreBridge.cli.tapTab = function (id) { return tapTab(id) }
+    }
+  } catch (eMapBridge) {
+    console.error(logTag + '지도 탭 다리 연결 실패: ' + eMapBridge)
   }
 
   function tapTab(id) {
