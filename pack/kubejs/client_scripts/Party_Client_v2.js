@@ -1,23 +1,32 @@
 // kubejs/client_scripts/Party_Client_v2.js
-// v2 (2026-12-17): 파티 전용 보이스 — 푸터에 파티 보이스 ON/OFF 토글, 파티원별 보이스/마이크/말하는 중 표시,
-//                 Plasmo Voice 활성화('party_voice')를 근거리와 병행(INHERIT)으로 켜고 끼다.
-// 파티 화면 — 「양피지」 새로 그림 (2026-12-17: 텍스처 없이 코드로만 그리는 작은 창)
-// 필요: kubejs/startup_scripts/Party_Shared_v2.js · server_scripts/Party_Server_v2.js
-//        (party_parchment 텍스처는 더 이상 쓰지 않는다 — 노이즈 깨짐 제거)
+// ══════════════════════════════════════════════════════════════════════
+//  파티 화면 — 2번 시안 · 인벤토리 9탭 일체형 (다크 베이지 & 올리브)
 //
-// 화면
-//   · 헤더: PARTY · 파티 관리 + 민트 밑줄 · 파티 이름 뱃지 · 인원(3 / 4) · 닫기
-//   · 좌측: 파티원 카드 — 얼굴 스킨 · 닉네임 · 파티장 배지 · 실시간 HP · 좌표/거리
-//           파티장이면 카드 오른쪽에 [위임] [추방]
-//   · 우측: 3탭(멤버 · 초대하기 · 파티 설정) + 검색/온라인 초대 목록 + 청크 공유 토글 + 탈퇴/해산
-//   · 미가입: 새 파티 만들기(이름·색) + 받은 초대(수락/거절)
-//   · 확인 창: 위임 · 추방 · 탈퇴 · 해산
+//  v3 (2026-12-18) — 인벤토리(Life_Client_v18)·인벤토리 조회(InvSee_Client_v1)와
+//    같은 '다크 베이지 & 올리브' 카드형 텍스처로 전면 교체.
+//    · 텍스처 assets/kubejs/textures/gui/party_parchment/ (4배 슈퍼샘플 → 설계 px×2)
+//      frame.png · icons.png · toggle_*.png · close*.png · face_frame.png
+//    · 왼쪽 9탭 세로 독은 Life_Client_v18 과 똑같다 — life_parchment/widgets.png 의
+//      tab_on·tab_hover·tab_off 판과 life_parchment/icons.png 의 48x48 컬러 아이콘을 그대로 쓴다.
+//      '파티' 탭이 세이지 올리브(#506B3E) 활성 · 다른 탭을 누르면 Life 와 같은 경로로 화면 전환.
+//    · 바깥 틀 #C5B9A1 매트 다크 베이지 · 외곽 #4A4232
+//      헤더: PARTY · 파티 관리 · [파티명 배지] · 인원수(3/4) · 닫기(✕)
+//    · 왼쪽: 파티원 카드(웜 샌드 #D6CCB7 · 선택 시 세이지 하이라이트) — 초상화 · Lv 칩 ·
+//      이름 · 등급/음소거 배지 · 올리브 체력 바 · HP/좌표 · 왕관/핀/온라인 점 · 위임/추방 단추
+//    · 오른쪽: 3탭(멤버/초대하기/파티 설정 — 활성 #506B3E) → 상세 카드 → 파티 보이스/청크 공유
+//      토글 → 그룹 보이스 줄 → 파티 해산(테라코타 #B8968A)/초대하기(세이지 #506B3E)
+//    · 미가입 화면도 같은 9탭 독 + 다크 베이지 & 올리브(파티 만들기 · 받은 초대 · 그룹 보이스)
+//    · 텍스처가 없거나 blit 이 실패하면 그 조각만 fill 그리기로 폴백한다.
+//    · 동작(생성·초대·수락·추방·위임·설정·청크·보이스·동맹·그룹 보이스·확인 창)은 그대로.
+//
+// 필요: kubejs/startup_scripts/Party_Shared_v2.js · server_scripts/Party_Server_v2.js
 //
 // 규칙 (다른 UI 스크립트와 같다)
-//   · 디자인 캔버스 480x270 · k = min((w-8)/480, (h-8)/270) (최대 2.6) · 가운데 정렬
-//   · 텍스처는 1:1 픽셀 blit (11인자), TEX_SIZE 는 PNG 크기와 같다
-//   · g.fill 은 끝점 → fillRect 헬퍼만 · 8자리 색은 |0 · drawString 시그니처 명시
-//   · 텍스처가 없거나 blit 이 실패하면 그 조각만 fill 로 폴백
+//   · 설계 좌표 = GUI 논리 픽셀 1:1 (인벤토리와 같은 크기) · 블록 560x316 (독 48 + 창 512)
+//     화면이 작으면 Life 처럼 통째로 k 배율로 줄인다 (pose translate + scale)
+//   · g.fill 은 끝점 → fillRect 헬퍼만 · 8자리 색은 | 0 · drawString 시그니처 명시
+//   · 텍스처는 11인자 blit — (x,y,w,h,u,v,sw,sh,texW,texH)
+// ══════════════════════════════════════════════════════════════════════
 (() => {
   var S = global.PartyShared
   if (!S) {
@@ -55,117 +64,256 @@
   try { PropertyCls = Java.loadClass('com.mojang.authlib.properties.Property') } catch (e7) { PropertyCls = null }
   var UUIDCls = null
   try { UUIDCls = Java.loadClass('java.util.UUID') } catch (e8) { UUIDCls = null }
+  var McInventoryScreen = null
+  try { McInventoryScreen = Java.loadClass('net.minecraft.client.gui.screens.inventory.InventoryScreen') } catch (e9) { McInventoryScreen = null }
 
   // ══════════════════════════════════════════════════════════════
-  //  좌표 — party_art/spec.py 와 같은 값
+  //  배치 — 설계 좌표 (GUI 논리 픽셀 1:1 · Life_Client_v18 과 같은 크기)
+  //    블록 560 x 316 = [왼쪽 9탭 독 48] + [파티 창 512]
   // ══════════════════════════════════════════════════════════════
-  var S_L = {}
-  S_L.W = 480
-  S_L.H = 270
-  S_L.win = { x: 8, y: 8, w: 464, h: 254, pad: 8, radius: 10 }
-  S_L.head = {
-    titleX: 24, titleY: 16, titleScale: 1.5, subX: 92, subY: 23,
-    ruleX: 24, ruleY: 38, ruleW: 26, ruleH: 2,
-    badgeX: 152, badgeY: 21, badgeH: 16, badgeMaxW: 176,
-    countRight: 430, countY: 23, closeX: 440, closeY: 22, closeSize: 16,
-    divY: 46, divX0: 24, divX1: 456
+  var W = 560
+  var H = 316
+
+  // 왼쪽 9탭 독 — Life_Client_v18 의 TABS 와 같은 순서·아이콘
+  var SIDE_TABS = [
+    { id: 'character', label: '캐릭터', glyph: 'knight' },
+    { id: 'shop', label: '상점', glyph: 'coinbag' },
+    { id: 'trade', label: '거래소', glyph: 'scales' },
+    { id: 'mail', label: '우편함', glyph: 'mail' },
+    { id: 'life', label: '생활', glyph: 'sprout' },
+    { id: 'map', label: '지도', glyph: 'map' },
+    { id: 'party', label: '파티', glyph: 'party' },
+    { id: 'attendance', label: '출석', glyph: 'calendar' },
+    { id: 'ranking', label: '랭킹', glyph: 'crown' }
+  ]
+  var TAB_W = 48
+  var TAB_H = 28
+  var TAB_GAP = 2
+  var TAB_STEP = TAB_H + TAB_GAP
+  var TAB_ROWS = SIDE_TABS.length
+  var TAB_STRIP_W = TAB_W
+  var TAB_STRIP_H = (TAB_ROWS - 1) * TAB_STEP + TAB_H   // 268
+  var DOCK_Y = Math.round((H - TAB_STRIP_H) / 2)         // 24 — 독(268)을 창(316) 세로 가운데에
+  // Life 아이콘 (life_parchment/icons.png 48x48 셀 · 8열x5행) — Life_Client_v18 의 IC 와 같은 값
+  var LIC = {
+    knight: [0, 192, 48, 48], sprout: [48, 0, 48, 48], coinbag: [96, 0, 48, 48],
+    map: [144, 0, 48, 48], party: [192, 0, 48, 48], calendar: [240, 96, 48, 48],
+    crown: [288, 96, 48, 48], scales: [336, 96, 48, 48], mail: [0, 144, 48, 48]
   }
-  S_L.left = { x: 24, y: 56, w: 252, h: 202, footY: 240 }
-  S_L.card = {
-    h: 56, gap: 6, pad: 3, radius: 8, face: 36, faceX: 6, faceY: 6,
-    lvX: 6, lvY: 42, lvW: 30, lvH: 10, textX: 48, nameY: 6,
-    barY: 21, barW: 100, barH: 6, hpY: 29, posY: 40,
-    iconY: 7, iconSize: 10, btnY: 34, btnSize: 16, btnGap: 2
-  }
-  S_L.right = { x: 284, y: 56, w: 172, h: 202 }
-  S_L.tab = { y: 56, h: 18, w: 55, gap: 3 }
-  S_L.body = { y0: 80, y1: 182 }
-  S_L.rf = {
-    divY: 186, voiceY: 188, voiceLabelY: 190, chunkY: 204, chunkLabelY: 206,
-    groupY: 220, groupH: 16, toggleW: 28, toggleH: 14, btnY: 238, btnH: 18, btnW: 84, btnGap: 4
-  }
-  S_L.confirm = { w: 240, h: 104, pad: 6, btnW: 76, btnH: 20, btnY: 70 }
-  S_L.nobody = {
-    card: { x: 24, y: 56, w: 252, h: 198 },
-    logoX: 48, logoY: 72, logo: 28, titleX: 86, titleY: 76, titleScale: 1.3, subX: 86, subY: 92,
-    nameLabelY: 112, nameBox: { x: 48, y: 124, w: 204, h: 18 },
-    colorLabelY: 152, swY: 164, sw: 18, swGap: 4,
-    make: { x: 48, y: 196, w: 150, h: 20 }, hintY: 222
+  // Life 위젯 탭 판 (life_parchment/widgets.png 1:1) — Life_Client_v18 의 W 와 같은 값
+  var LW = { tab_off: [0, 52, 6, 8], tab_on: [44, 52, 6, 8], tab_hover: [88, 52, 6, 8] }
+
+  // 파티 창 (블록 좌표)
+  var M = { x: 48, y: 0, w: 512, h: 316 }
+  var HDR = { titleX: 64, titleY: 12, titleScale: 1.8, subGap: 7, subX: 0, subY: 17,
+              badgeY: 13, badgeH: 16, countRight: 518, countY: 17,
+              closeX: 528, closeY: 10, closeSize: 18, divY: 40, divX0: 62, divX1: 546 }
+  var LEFT = { x: 62, y: 50, w: 272, viewH: 228, footY: 286 }
+  var RIGHT = { x: 342, y: 50, w: 204 }
+  var CARD = { h: 72, gap: 5, face: 40, faceX: 7, faceY: 7, textX: 54 }
+  var RTAB = { y: 50, h: 20, w: 65, gap: 4 }
+  var PANEL = { y: 73, h: 145 }
+  var VOICE = { y: 223, tw: 26, th: 13 }
+  var CHUNK = { y: 238, tw: 26, th: 13 }
+  var GROUP = { y: 255, h: 17 }
+  var BTN = { y: 279, h: 22, gap: 6 }
+  var CONFIRM = { w: 250, h: 104, btnW: 78, btnH: 20 }
+  var NOBODY = {
+    card: { x: 62, y: 50, w: 272, h: 192 },
+    inv: { x: 342, y: 50, w: 204, h: 168 }
   }
 
-  var W = S_L.W
-  var H = S_L.H
-
   // ══════════════════════════════════════════════════════════════
-  //  색
+  //  팔레트 — 다크 베이지 & 올리브 (life_parchment · invsee_parchment 와 같은 값)
   // ══════════════════════════════════════════════════════════════
   var C = {
-    white: (0xFF453D33 | 0),
-    whiteHi: (0xFF453D33 | 0),
-    mint: (0xFF8A6D2F | 0),
-    mintHi: (0xFFA8842C | 0),
-    mintDim: (0xFF7A6F5F | 0),
-    silver: (0xFF5A5044 | 0),
-    muted: (0xFF7A6F5F | 0),
-    faint: (0xFF7A6F5F | 0),
-    red: (0xFFB03A2E | 0),
-    redDim: (0xFF8E2F24 | 0),
-    amber: (0xFFA8842C | 0),
-    shade: (0x44000000 | 0),
-    track: (0x66533817 | 0),
-    line: (0xFF8A7F6C | 0),
-    lineDim: (0x888A7F6C | 0),
-    glass: (0xFFE6DCC8 | 0),
-    glassHi: (0xFFE6DCC8 | 0),
-    dim: (0x66000000 | 0),
-    faceBg: (0xFFA99B84 | 0)
+    ink: (0xFF2E2A22 | 0), inkSoft: (0xFF57503F | 0), inkFaint: (0xFF7A7260 | 0),
+    paper: (0xFFC5B9A1 | 0), paperHi: (0xFFD6CCB7 | 0), paperDk: (0xFFB6AA92 | 0),
+    sand: (0xFFD6CCB7 | 0), card: (0xFFD0C5AF | 0),
+    line: (0xFF6E6654 | 0), edgeDark: (0xFF4A4232 | 0), edgeMid: (0xFF6E6654 | 0),
+    offwhite: (0xFFF4F1EA | 0), cream: (0xFFFFF9EC | 0),
+    sage: (0xFF506B3E | 0), sageHi: (0xFF92B27A | 0), sageDk: (0xFF33462A | 0), sageDeep: (0xFF3D562F | 0),
+    sageLight: (0xFFCDE6B6 | 0),
+    terra: (0xFFB8968A | 0), red: (0xFFA1453C | 0), redDim: (0xFF8E3A30 | 0),
+    amber: (0xFF8A6420 | 0), blue: (0xFF425E78 | 0),
+    white: (0xFFFFFFFF | 0), dim: (0xB316130E | 0), dimSoft: (0x99120F0B | 0),
+    shadow: (0x66000000 | 0), hoverWash: (0x55FFF7E0 | 0), dangerWash: (0x38A1453C | 0),
+    faceBg: (0xFF3A3026 | 0), faceBgHi: (0xFF6B5B45 | 0),
+    lineSoft: (0x886E6654 | 0), hiLine: (0x66F7F0E0 | 0)
   }
+  var HP_COL = { olive: (0xFF7BA35A | 0), amber: (0xFFC8943A | 0), red: (0xFFBE5846 | 0) }
 
   // ══════════════════════════════════════════════════════════════
-  //  텍스처
+  //  텍스처 — assets/kubejs/textures/gui/party_parchment/ (+ life_parchment 탭·아이콘)
+  //    · TEX_SCALE: 설계 px → 텍스처 texel 배율 (party_parchment = 2배, life 원본 = 1배)
+  //    · 텍스처가 없거나 blit 이 실패하면 그 조각만 fill 그리기로 폴백
   // ══════════════════════════════════════════════════════════════
-  // ── 양피지 그리기 (텍스처 없음 — 코드로만) ─────────────────────
-  var PAD = { card: 0, panel: 0, tab: 0, btn: 0, pill: 0, toggle: 0, field: 0, faceFrame: 0, confirm: 0 }
-  var PAPER = {
-    outerTop: (0xFFC4B59A | 0), outerBot: (0xFFB7A98F | 0),
-    innerTop: (0xFFE6DCC8 | 0), innerBot: (0xFFCFC2AA | 0),
-    card: (0xFFE6DCC8 | 0), cardSel: (0xFFD8CDB8 | 0),
-    gold: (0xFFA8842C | 0), goldHi: (0xFF8A6D2F | 0), edge: (0xFF8A7F6C | 0),
-    btn: (0xFFCFC2AA | 0), btnHover: (0xFFE6DCC8 | 0),
-    mint: (0xFFB7A98F | 0), mintHover: (0xFFC4B59A | 0),
-    danger: (0xFFB48B7A | 0), dangerHover: (0xFFB8957F | 0),
-    field: (0xFFE6DCC8 | 0), toggleOn: (0xFFA8842C | 0), toggleOff: (0xFFC4B59A | 0)
+  var PP = 'kubejs:textures/gui/party_parchment/'
+  var TEX = {
+    frame: PP + 'frame.png',
+    icons: PP + 'icons.png',
+    toggleOn: PP + 'toggle_on.png',
+    toggleOnHover: PP + 'toggle_on_hover.png',
+    toggleOff: PP + 'toggle_off.png',
+    toggleOffHover: PP + 'toggle_off_hover.png',
+    close: PP + 'close.png',
+    closeHover: PP + 'close_hover.png',
+    faceFrame: PP + 'face_frame.png',
+    lifeWidgets: 'kubejs:textures/gui/life_parchment/widgets.png',
+    lifeIcons: 'kubejs:textures/gui/life_parchment/icons.png'
   }
-  function parchRect(g, x, y, w, h, top, bot, edge) {
-    // fillRect/vgrad/boxBorder 는 아래에서 정의되지만 함수 선언이라 호출 시점에 있다
-    vgrad(g, x, y, w, h, top, bot)
-    boxBorder(g, x, y, w, h, edge)
-    boxBorder(g, x + 2, y + 2, w - 4, h - 4, (0x558A7F6C | 0))
+  var TEX_SIZE = {
+    frame: [512, 512], icons: [384, 96],
+    toggleOn: [52, 26], toggleOnHover: [52, 26], toggleOff: [52, 26], toggleOffHover: [52, 26],
+    close: [36, 36], closeHover: [36, 36], faceFrame: [80, 80],
+    lifeWidgets: [256, 128], lifeIcons: [384, 240]
   }
-  function txAt(g, key, x, y) {
-    if (key !== 'window') return false
-    // 오래된 양피지 외곽 + 밝은 양피지 내부
-    fillRect(g, x + 3, y + 4, W - 6, H - 6, (0x40000000 | 0))
-    parchRect(g, S_L.win.x, S_L.win.y, S_L.win.w, S_L.win.h, PAPER.outerTop, PAPER.outerBot, PAPER.edge)
-    parchRect(g, S_L.win.x + 6, S_L.win.y + 6, S_L.win.w - 12, S_L.win.h - 12, PAPER.innerTop, PAPER.innerBot, PAPER.gold)
+  var TEX_SCALE = {
+    frame: 2, icons: 1,
+    toggleOn: 2, toggleOnHover: 2, toggleOff: 2, toggleOffHover: 2,
+    close: 2, closeHover: 2, faceFrame: 2,
+    lifeWidgets: 1, lifeIcons: 1
+  }
+  // frame.png 9조각 — [x, y, 모서리 c, 변 e] (설계 px)
+  var N9 = {
+    win: [0, 0, 14, 16],
+    card: [48, 0, 9, 10],
+    cardHover: [80, 0, 9, 10],
+    cardSel: [112, 0, 9, 10],
+    panel: [144, 0, 7, 8],
+    field: [170, 0, 5, 8],
+    rowBar: [192, 0, 6, 8],
+    shadow: [0, 48, 14, 8],
+    tab_on: [44, 48, 6, 8],
+    tab_off: [68, 48, 6, 8],
+    tab_hover: [92, 48, 6, 8],
+    btn: [116, 48, 6, 8],
+    btnHover: [140, 48, 6, 8],
+    btnSage: [164, 48, 6, 8],
+    btnSageHover: [188, 48, 6, 8],
+    btnDanger: [212, 48, 6, 8],
+    btnDangerHover: [236, 48, 6, 8],
+    pillSage: [0, 84, 5, 6],
+    pillNeutral: [20, 84, 5, 6],
+    pillAmber: [40, 84, 5, 6],
+    pillDark: [60, 84, 5, 6],
+    barTrack: [96, 84, 2, 6],
+    barOlive: [108, 84, 2, 6],
+    barAmber: [120, 84, 2, 6],
+    barRed: [132, 84, 2, 6]
+  }
+  // party_parchment/icons.png — 48x48 셀 · 8열 x 2행 (설계 px = texel)
+  var IC = {
+    crown: [0, 0, 48, 48], pin: [48, 0, 48, 48], swap: [96, 0, 48, 48], kick: [144, 0, 48, 48],
+    search: [192, 0, 48, 48], plus: [240, 0, 48, 48], link: [288, 0, 48, 48], refresh: [336, 0, 48, 48],
+    chevron: [0, 48, 48, 48], close: [48, 48, 48, 48], dotOn: [96, 48, 48, 48], dotOff: [144, 48, 48, 48],
+    banner: [192, 48, 48, 48], users: [240, 48, 48, 48]
+  }
+  var TX = { tried: false, map: {}, n: 0, fail: 0 }
+
+  function txRl(path) {
+    try {
+      var RL = Java.loadClass('net.minecraft.resources.ResourceLocation')
+      try { return RL.fromNamespaceAndPath('kubejs', path) } catch (e1) {}
+      try { return RL.parse('kubejs:' + path) } catch (e2) {}
+      return null
+    } catch (e) { return null }
+  }
+
+  function txInit() {
+    if (TX.tried) return
+    TX.tried = true
+    try {
+      var rm = null
+      try { rm = mc.getResourceManager() } catch (eRm) { rm = null }
+      if (!rm) {
+        TX.tried = false
+        return
+      }
+      for (var k in TEX) {
+        try {
+          var p = String(TEX[k])
+          if (p.indexOf('kubejs:') === 0) p = p.substring(7)
+          var rl = txRl(p)
+          if (!rl) continue
+          var res = rm.getResource(rl)
+          var present = !!(res && (typeof res.isPresent === 'function' ? res.isPresent() : true))
+          if (present) TX.map[k] = rl
+        } catch (e1) {}
+      }
+    } catch (e) {}
+  }
+
+  // 11인자 blit — u/v/sw/sh 는 설계 px 로 넘기고 여기서 TEX_SCALE 배 한다
+  function txBlit(g, key, dx, dy, dw, dh, u, v, sw, sh) {
+    if (!TX.tried) txInit()
+    var rl = TX.map[key]
+    var sz = TEX_SIZE[key]
+    if (!rl || !sz) return false
+    dx = Math.round(dx); dy = Math.round(dy)
+    dw = Math.round(dw); dh = Math.round(dh)
+    if (dw <= 0 || dh <= 0 || sw <= 0 || sh <= 0) return true
+    var sc = TEX_SCALE[key] || 1
+    try {
+      g.blit(rl, dx, dy, dw, dh, u * sc, v * sc, sw * sc, sh * sc, sz[0], sz[1])
+      TX.n++
+      return true
+    } catch (e) {
+      TX.fail++
+      delete TX.map[key]
+      console.error(logTag + '텍스처 blit 실패(' + key + ') → 기본 그리기로 전환: ' + e)
+      return false
+    }
+  }
+
+  // 고정 크기 PNG — 파일 전체를 표시 크기로
+  function txSprite(g, key, x, y, w, h) {
+    var sz = TEX_SIZE[key]
+    if (!sz) return false
+    var sc = TEX_SCALE[key] || 1
+    return txBlit(g, key, x, y, w, h, 0, 0, sz[0] / sc, sz[1] / sc)
+  }
+
+  // 9조각 — 모서리는 1:1, 변·가운데는 늘린다
+  function txNineReg(g, key, reg, x, y, w, h) {
+    if (!reg) return false
+    var sx = reg[0], sy = reg[1], c = reg[2], e = reg[3]
+    x = Math.round(x); y = Math.round(y); w = Math.round(w); h = Math.round(h)
+    if (w <= 0 || h <= 0) return true
+    var full = 2 * c + e
+    if (w < 2 * c + 2 || h < 2 * c + 2) return txBlit(g, key, x, y, w, h, sx, sy, full, full)
+    var mw = w - 2 * c
+    var mh = h - 2 * c
+    if (!txBlit(g, key, x, y, c, c, sx, sy, c, c)) return false
+    if (!txBlit(g, key, x + w - c, y, c, c, sx + c + e, sy, c, c)) return false
+    if (!txBlit(g, key, x, y + h - c, c, c, sx, sy + c + e, c, c)) return false
+    if (!txBlit(g, key, x + w - c, y + h - c, c, c, sx + c + e, sy + c + e, c, c)) return false
+    if (!txBlit(g, key, x + c, y, mw, c, sx + c, sy, e, c)) return false
+    if (!txBlit(g, key, x + c, y + h - c, mw, c, sx + c, sy + c + e, e, c)) return false
+    if (!txBlit(g, key, x, y + c, c, mh, sx, sy + c, c, e)) return false
+    if (!txBlit(g, key, x + w - c, y + c, c, mh, sx + c + e, sy + c, c, e)) return false
+    if (!txBlit(g, key, x + c, y + c, mw, mh, sx + c, sy + c, e, e)) return false
     return true
   }
-  function txPadded(g, key, x, y, w, h, pad) { return txNine(g, key, x, y, w, h, 4, 0) }
-  function txNine(g, key, x, y, w, h, srcBorder, pad) {
-    var top = PAPER.card
-    var bot = PAPER.btn
-    var edge = PAPER.gold
-    if (key === 'cardMe' || key === 'cardLead' || key === 'cardHover' || key === 'tabOn') { top = PAPER.cardSel; bot = PAPER.mint }
-    else if (key === 'btnMint' || key === 'btnMintHover') { top = PAPER.mintHover; bot = PAPER.mint; edge = PAPER.goldHi }
-    else if (key === 'btnDanger' || key === 'btnDangerHover') { top = PAPER.dangerHover; bot = PAPER.danger; edge = (0xFFB03A2E | 0) }
-    else if (key === 'btnHover' || key === 'tabHover') { top = PAPER.btnHover; bot = PAPER.btn }
-    else if (key === 'field') { top = PAPER.field; bot = PAPER.innerTop }
-    else if (key === 'toggleOn') { top = PAPER.toggleOn; bot = PAPER.gold; edge = PAPER.goldHi }
-    else if (key === 'toggleOff') { top = PAPER.toggleOff; bot = PAPER.btn }
-    else if (key === 'confirm' || key === 'panel') { top = PAPER.innerTop; bot = PAPER.innerBot; edge = PAPER.edge }
-    else if (key === 'faceFrame') { top = PAPER.btn; bot = PAPER.mint }
-    parchRect(g, x, y, w, h, top, bot, edge)
-    return true
+
+  function txNine(g, key, name, x, y, w, h) {
+    return txNineReg(g, key, N9[name], x, y, w, h)
+  }
+
+  // 48x48 아이콘 (party_parchment/icons.png) — 화면에는 size(12~16) 크기로
+  function txIcon(g, name, x, y, size) {
+    var reg = IC[name]
+    if (!reg) return false
+    var s = size || 16
+    return txBlit(g, 'icons', x, y, s, s, reg[0], reg[1], 48, 48)
+  }
+
+  // 48x48 Life 아이콘 (life_parchment/icons.png) — 탭 독 전용
+  function txLifeIcon(g, name, x, y, size) {
+    var reg = LIC[name]
+    if (!reg) return false
+    var s = size || 16
+    return txBlit(g, 'lifeIcons', x, y, s, s, reg[0], reg[1], 48, 48)
   }
 
   // ══════════════════════════════════════════════════════════════
@@ -203,7 +351,13 @@
     fillRect(g, x + w - 1, y + r, 1, h - r * 2, edge)
   }
 
-  // 점선 테두리 — 빈 자리 카드용
+  function boxBorder(g, x, y, w, h, col) {
+    fillRect(g, x, y, w, 1, col)
+    fillRect(g, x, y + h - 1, w, 1, col)
+    fillRect(g, x, y, 1, h, col)
+    fillRect(g, x + w - 1, y, 1, h, col)
+  }
+
   function dashBorder(g, x, y, w, h, col, dash, gap) {
     var d = Math.max(2, dash || 4)
     var gp = Math.max(2, gap || 3)
@@ -218,13 +372,6 @@
       fillRect(g, x, y + i, 1, sh, col)
       fillRect(g, x + w - 1, y + i, 1, sh, col)
     }
-  }
-
-  function boxBorder(g, x, y, w, h, col) {
-    fillRect(g, x, y, w, 1, col)
-    fillRect(g, x, y + h - 1, w, 1, col)
-    fillRect(g, x, y, 1, h, col)
-    fillRect(g, x + w - 1, y, 1, h, col)
   }
 
   var DRAW_STR_SIG = 'drawString(net.minecraft.client.gui.Font,java.lang.String,int,int,int,boolean)'
@@ -289,6 +436,12 @@
     return out + '…'
   }
 
+  // 작은 마름모 점 — 배지 앞 점 표식
+  function gemDot(g, cx, cy, r, col) {
+    fillRect(g, cx - 1, cy - r, 3, r * 2 + 1, col)
+    fillRect(g, cx - r, cy - 1, r * 2 + 1, 3, col)
+  }
+
   function dot(g, cx, cy, r, col) {
     fillRect(g, cx - r, cy, r * 2, 1, col)
     fillRect(g, cx, cy - r, 1, r * 2, col)
@@ -298,38 +451,54 @@
     return mx >= x && mx < x + w && my >= y && my < y + h
   }
 
-  // 버튼 — 텍스처(9조각) + 가운데 글자. 클릭 영역은 부르는 쪽이 넣는다
+  // 버튼 — 9조각 텍스처 + 가운데 글자
   function button(g, font, key, keyHover, x, y, w, h, label, hov, enabled, colText) {
     var key2 = hov ? keyHover : key
-    if (!txNine(g, key2, x, y, w, h, 5, PAD.btn)) {
-      roundRect(g, x, y, w, h, 4, hov ? C.glassHi : C.glass, C.line)
+    if (!txNine(g, 'frame', enabled ? key2 : 'btn', x, y, w, h)) {
+      roundRect(g, x, y, w, h, 4, hov ? C.paperHi : C.paper, C.edgeDark)
     }
-    var tc = colText === undefined || colText === null ? (enabled ? C.white : C.faint) : colText
-    drawCenter(g, font, label, x + w / 2, y + Math.round((h - 9) / 2) + 1, 1, tc, false)
+    var tc = colText === undefined || colText === null ? (enabled ? C.ink : C.inkFaint) : colText
+    if (!enabled) tc = C.inkFaint
+    drawCenter(g, font, fit(font, label, w - 8), x + w / 2, y + Math.round((h - 9) / 2), 1, tc, false)
   }
 
-  function labelBadge(g, font, text, x, y, h, tint, colText, dim) {
-    var padL = tint ? 9 : 6
+  // 알약 배지 — kind: pillSage / pillNeutral / pillAmber / pillDark
+  function pillBadge(g, font, text, x, y, h, kind, dotCol) {
+    var padL = dotCol ? 11 : 6
     var w = Math.max(16, Math.round(textW(font, text)) + padL + 6)
-    var ok = txNine(g, dim ? 'pillDim' : 'pill', x, y, w, h, 5, PAD.pill)
-    if (!ok) roundRect(g, x, y, w, h, h / 2, C.glass, C.line)
-    if (tint) fillRect(g, x + 3, y + Math.round(h / 2) - 1, 2, 2, tint)
-    drawStr(g, font, fit(font, text, w - padL - 4), x + padL, y + Math.round((h - 9) / 2), colText || C.white, false)
+    if (!txNine(g, 'frame', kind, x, y, w, h)) {
+      var bc = kind === 'pillSage' ? C.sage : (kind === 'pillAmber' ? C.amber : (kind === 'pillDark' ? C.inkSoft : C.inkFaint))
+      roundRect(g, x, y, w, h, h / 2, bc, C.edgeDark)
+    }
+    if (dotCol) gemDot(g, x + 6, y + Math.round(h / 2), 1, dotCol)
+    var tc = (kind === 'pillDark') ? C.cream : C.offwhite
+    drawStr(g, font, fit(font, text, w - padL - 4), x + padL, y + Math.round((h - 9) / 2), tc, false)
     return w
   }
 
-  function iconAt(g, key, x, y, size) {
-    var cx = x + size / 2
-    var cy = y + size / 2
-    if (key === 'dotOn') { fillRect(g, cx - 2, cy - 2, 5, 5, (0xFF4E9A51 | 0)); return true }
-    if (key === 'dotOff') { fillRect(g, cx - 2, cy - 2, 5, 5, (0xFF8A7F6C | 0)); return true }
-    if (key === 'knobOn' || key === 'knobOff') {
-      fillRect(g, x, y, size, size, key === 'knobOn' ? PAPER.field : PAPER.card)
-      boxBorder(g, x, y, size, size, PAPER.edge)
-      return true
+  // 체력 바 — 트랙 + 올리브/호박/붉은 채움
+  function drawHpBar(g, x, y, w, h, pct, online) {
+    if (!txNine(g, 'frame', 'barTrack', x, y, w, h)) {
+      roundRect(g, x, y, w, h, 2, (0xFFA89C86 | 0), C.line)
     }
-    if (key === 'logo') { dot(g, cx, cy, 5, PAPER.goldHi); return true }
-    return false // 나머지는 부르는 쪽의 글자/점 폴백을 쓴다
+    if (!online || pct <= 0) return
+    var fw = Math.max(3, Math.round(w * pct / 100))
+    var reg = pct > 55 ? 'barOlive' : (pct > 25 ? 'barAmber' : 'barRed')
+    if (!txNine(g, 'frame', reg, x, y, fw, h)) {
+      fillRect(g, x + 1, y + 1, fw - 2, h - 2, pct > 55 ? HP_COL.olive : (pct > 25 ? HP_COL.amber : HP_COL.red))
+    }
+  }
+
+  // 토글 — 26x13 스프라이트 (켜짐/꺼짐 · 호버)
+  function drawToggle(g, x, y, on, hov, enabled) {
+    var key = on ? (hov ? 'toggleOnHover' : 'toggleOn') : (hov ? 'toggleOffHover' : 'toggleOff')
+    if (!txSprite(g, key, x, y, VOICE.tw, VOICE.th)) {
+      roundRect(g, x, y, VOICE.tw, VOICE.th, VOICE.th / 2, on ? C.sage : C.paperDk, C.line)
+      var ks = 9
+      var kx2 = on ? x + VOICE.tw - ks - 2 : x + 2
+      fillRect(g, kx2, y + 2, ks, ks, C.offwhite)
+    }
+    if (!enabled) fillRect(g, x, y, VOICE.tw, VOICE.th, (0x33FFFFFF | 0))
   }
 
   // ══════════════════════════════════════════════════════════════
@@ -467,8 +636,28 @@
     return s ? s.charAt(0).toUpperCase() : '?'
   }
 
+  // 초상화 — 틀 텍스처(face_frame.png) + 얼굴. 틀 두께 = size/10 (40→4 · 24→2)
+  function drawPortrait(g, font, m, x, y, size) {
+    var ok = txSprite(g, 'faceFrame', x, y, size, size)
+    var o = Math.max(2, Math.round(size * 0.1))
+    if (!ok) {
+      roundRect(g, x, y, size, size, 4, C.faceBgHi, C.edgeDark)
+      o = Math.max(2, Math.round(size * 0.12))
+    }
+    var fs = size - o * 2
+    var face = null
+    try { face = faceTextureFor(m.uuid, m.name) } catch (eF) { face = null }
+    var drew = false
+    if (face) drew = drawFace(g, face, x + o, y + o, fs)
+    if (!drew) {
+      fillRect(g, x + o, y + o, fs, fs, C.faceBg)
+      drawCenter(g, font, initialOf(m.name), x + size / 2, y + Math.round((size - 9) / 2), 1, C.sageHi, false)
+    }
+    if (m.speaking && m.online) boxBorder(g, x - 1, y - 1, size + 2, size + 2, C.sageHi)
+  }
+
   // ══════════════════════════════════════════════════════════════
-  //  소리
+  //  소리 · 명령 · 화면 전환 (Life_Client_v18 과 같은 경로)
   // ══════════════════════════════════════════════════════════════
   function sound(name, pitch) {
     try {
@@ -479,12 +668,136 @@
     } catch (e) {}
   }
 
-  // 명령 실행 — /청크 같은 다른 화면으로 넘길 때 (생활 수첩 탭과 같은 경로)
+  function chat(text) {
+    try {
+      mc.player.displayClientMessage(Text.of(String(text)), false)
+      return
+    } catch (e) {}
+    try { mc.gui.getChat().addMessage(Text.of(String(text))) } catch (e2) {}
+  }
+
   function runCommand(cmd) {
     var c = String(cmd === undefined || cmd === null ? '' : cmd)
     if (c.charAt(0) === '/') c = c.substring(1)
     try { mc.player.connection.sendCommand(c); return true } catch (e) {}
     try { mc.player.connection.sendUnsignedCommand(c); return true } catch (e2) {}
+    chat('[안내] /' + c + ' 명령을 실행하지 못했습니다.')
+    return false
+  }
+
+  function openCharacterTab() {
+    try {
+      if (McInventoryScreen) {
+        mc.setScreen(new McInventoryScreen(mc.player))
+        return true
+      }
+    } catch (e) {}
+    try { mc.setScreen(null) } catch (e2) {}
+    return false
+  }
+
+  function openLifeTab() {
+    try {
+      mc.player.sendData('life:request_open', {})
+      return true
+    } catch (e) {}
+    return runCommand('생활')
+  }
+
+  function openShopTab() {
+    try {
+      mc.player.sendData('shop:refresh', {})
+      return true
+    } catch (e) {}
+    return runCommand('상점')
+  }
+
+  function openAttendanceTab() { return runCommand('출석') }
+  function openRankingTab() { return runCommand('랭킹') }
+  function openTradeTab() { return runCommand('경매') }
+  function openMailTab() { return runCommand('우편함') }
+
+  function pressKeyByName(parts) {
+    try {
+      var KeyMapping = Java.loadClass('net.minecraft.client.KeyMapping')
+      var maps = mc.options.keyMappings
+      var n = maps.length
+      for (var i = 0; i < n; i++) {
+        var k = maps[i]
+        var nm = String(k.getName()).toLowerCase()
+        var all = true
+        for (var j = 0; j < parts.length; j++) {
+          if (nm.indexOf(parts[j]) < 0) all = false
+        }
+        if (!all) continue
+        var key = k.getKey()
+        try {
+          KeyMapping.click(key)
+          return true
+        } catch (e1) {
+          try {
+            KeyMapping.set(key, true)
+            KeyMapping.set(key, false)
+            return true
+          } catch (e2) {}
+        }
+      }
+    } catch (e) {}
+    return false
+  }
+
+  function openMapTab() {
+    // 인벤토리형 전용 지도 창 (Map_Client_v1) — Life_Client_v18 의 openMapTab 과 같은 순서:
+    //   열 수 있으면 전용 지도 창을 먼저 열고, 없을 때만 예전 Xaero 전체화면으로 물러난다.
+    try {
+      var mapCore = global.MapCore
+      if (mapCore && mapCore.cli && typeof mapCore.cli.open === 'function') {
+        if (mapCore.cli.open()) return true
+      }
+    } catch (eMapCore) {
+      console.error(logTag + '전용 지도 창 열기 실패: ' + eMapCore)
+    }
+    try {
+      var GuiMap = Java.loadClass('xaero.map.gui.GuiMap')
+      var scr = null
+      try { scr = new GuiMap(null) } catch (e1) { scr = null }
+      if (!scr) { try { scr = new GuiMap(mc.screen) } catch (e2) { scr = null } }
+      if (!scr) { try { scr = new GuiMap() } catch (e3) { scr = null } }
+      if (scr) {
+        mc.setScreen(scr)
+        return true
+      }
+    } catch (e) {}
+    try {
+      var LMS = Java.loadClass('dev.ftb.mods.ftbchunks.client.gui.LargeMapScreen')
+      if (LMS.openMap()) return true
+    } catch (e2) {}
+    try { mc.setScreen(null) } catch (e3) {}
+    if (pressKeyByName(['xaero', 'map'])) return true
+    if (pressKeyByName(['xaeroworldmap'])) return true
+    if (pressKeyByName(['xaero', 'waypoint'])) return true
+    if (pressKeyByName(['xaero', 'enlarge'])) return true
+    if (pressKeyByName(['ftbchunks', 'map'])) return true
+    chat('[지도] 지도 화면을 열지 못했습니다. Xaero 지도/미니맵 모드의 단축키(M 등)를 확인해 주세요.')
+    return false
+  }
+
+  // 사이드 독의 다른 탭을 누르면 — 파티 창을 닫고 Life 와 같은 경로로 그 화면을 연다
+  function switchSideTab(id) {
+    if (!id || id === 'party') return false
+    sound('UI_BUTTON_CLICK', 1.1)
+    try { sendAct({ act: ACT.CLOSE }) } catch (e0) {}
+    try { mc.setScreen(null) } catch (e1) {}
+    currentScreen = null
+    pendingOpen = false
+    if (id === 'character') return openCharacterTab()
+    if (id === 'life') return openLifeTab()
+    if (id === 'shop') return openShopTab()
+    if (id === 'map') return openMapTab()
+    if (id === 'attendance') return openAttendanceTab()
+    if (id === 'ranking') return openRankingTab()
+    if (id === 'trade') return openTradeTab()
+    if (id === 'mail') return openMailTab()
     return false
   }
 
@@ -495,11 +808,6 @@
   //    - 설정 타입을 '상속(INHERIT)' 으로 한 번 맞춘다 → 평소 말할 때 근거리와 동시에 파티로도 나간다
   //    - 파티 보이스를 끄면 그 활성화만 disabled → 근거리 음성은 그대로
   //  · 설정 항목 이름이 버전마다 다르다: 2.2.x = 활성화 이름(String), 2.1.x = UUID → 둘 다 시도
-  //  · 확인한 바이트코드 (plasmovoice 2.2.1)
-  //    ModVoiceClient.INSTANCE · getActivationManager().getActivationByName(name)
-  //    ClientActivation.setDisabled/isDisabled · getConfig().getActivations().getOrCreateActivation(name)
-  //    ConfigClientActivation.getConfigType() → EnumConfigEntry.value()/set(Type)
-  //    new VoiceSettingsScreen(BaseVoiceClient) · Minecraft.setScreen(Screen)
   var McPVClient = null
   try { McPVClient = Java.loadClass('su.plo.voice.client.ModVoiceClient') } catch (ePV0) { McPVClient = null }
   var McPVType = null
@@ -578,10 +886,6 @@
   }
 
   // ── 그룹 보이스 (pv-addon-groups) ─────────────────────────────
-  //   · 이 애드온은 자기 화면을 Plasmo Voice 설정 창의 'Groups' 탭으로 꽂는다
-  //     (MixinVoiceSettingsNavigation → VoiceSettingsNavigation.addTab → GroupsTabWidget)
-  //   · 그래서 설정 창을 열고 getNavigation().openTab(i) 로 탭을 넘겨
-  //     활성 탭 클래스가 GroupsTabWidget 인 자리를 찾아 그 탭으로 맞춘다
   var McGroupsClient = null
   try { McGroupsClient = Java.loadClass('su.plo.voice.groups.client.service.GroupsClient') } catch (eG0) { McGroupsClient = null }
   var gState = { at: 0, name: '', online: 0, count: 0, has: false, ok: false }
@@ -844,62 +1148,117 @@
   }
 
   // ══════════════════════════════════════════════════════════════
-  //  배치
+  //  배치 — 화면에 맞춘 배율 (Life 의 lifeLayout 과 같은 방식 · 큰 화면은 1:1)
   // ══════════════════════════════════════════════════════════════
   function layout(sw, sh) {
-    var k = Math.min((sw - 8) / W, (sh - 8) / H)
-    if (!(k > 0.05)) k = 0.05
-    if (k > 0.9) k = 0.9 // 작게 띄운다 (전체화면처럼 차지 않게)
+    var k = 1
+    var availW = sw - 12
+    var availH = sh - 8
+    if (W > availW || H > availH) {
+      k = Math.min(availW / W, availH / H)
+      if (k < 0.45) k = 0.45
+    }
     LAY.k = k
     LAY.ox = Math.round((sw - W * k) / 2)
     LAY.oy = Math.round((sh - H * k) / 2)
     return LAY
   }
 
+  function sideTabRect(i) {
+    return { x: 0, y: DOCK_Y + i * TAB_STEP, w: TAB_W, h: TAB_H }
+  }
+
   function cardRect(i) {
-    var cd = S_L.card
-    return { x: S_L.left.x, y: S_L.left.y + i * (cd.h + cd.gap), w: S_L.left.w, h: cd.h }
+    return { x: LEFT.x, y: LEFT.y + i * (CARD.h + CARD.gap), w: LEFT.w, h: CARD.h }
   }
 
   function visibleCards() {
-    var cd = S_L.card
-    return Math.max(1, Math.floor((S_L.left.h + cd.gap) / (cd.h + cd.gap)))
+    return Math.max(1, Math.floor((LEFT.viewH + CARD.gap) / (CARD.h + CARD.gap)))
   }
 
-  function tabRect(i) {
-    var t = S_L.tab
-    return { x: S_L.right.x + i * (t.w + t.gap), y: t.y, w: t.w, h: t.h }
+  function rightTabRect(i) {
+    return { x: RIGHT.x + i * (RTAB.w + RTAB.gap), y: RTAB.y, w: RTAB.w, h: RTAB.h }
+  }
+
+  function panelRect() {
+    return { x: RIGHT.x, y: PANEL.y, w: RIGHT.w, h: PANEL.h }
   }
 
   function footerBtnRects() {
-    var f = S_L.rf
-    var y = f.btnY
+    var w = Math.round((RIGHT.w - BTN.gap) / 2)
     return {
-      left: { x: S_L.right.x, y: y, w: f.btnW, h: f.btnH },
-      right: { x: S_L.right.x + f.btnW + f.btnGap, y: y, w: f.btnW, h: f.btnH }
+      left: { x: RIGHT.x, y: BTN.y, w: w, h: BTN.h },
+      right: { x: RIGHT.x + w + BTN.gap, y: BTN.y, w: w, h: BTN.h }
     }
   }
 
-  function toggleRect() {
-    var f = S_L.rf
-    return { x: S_L.right.x + S_L.right.w - f.toggleW, y: f.voiceY, w: f.toggleW, h: f.toggleH }
+  function voiceToggleRect() {
+    return { x: RIGHT.x + RIGHT.w - VOICE.tw, y: VOICE.y, w: VOICE.tw, h: VOICE.th }
   }
 
   function chunkToggleRect() {
-    var f = S_L.rf
-    return { x: S_L.right.x + S_L.right.w - f.toggleW, y: f.chunkY, w: f.toggleW, h: f.toggleH }
+    return { x: RIGHT.x + RIGHT.w - CHUNK.tw, y: CHUNK.y, w: CHUNK.tw, h: CHUNK.th }
+  }
+
+  function groupRect() {
+    return { x: RIGHT.x, y: GROUP.y, w: RIGHT.w, h: GROUP.h }
   }
 
   function confirmRects() {
-    var cf = S_L.confirm
-    var cx = (W - cf.w) / 2
-    var cy = (H - cf.h) / 2
+    var cf = CONFIRM
+    var cx = Math.round((W - cf.w) / 2)
+    var cy = Math.round((H - cf.h) / 2)
     var okX = cx + cf.w - 18 - cf.btnW
     var cancelX = okX - 8 - cf.btnW
     return {
       cx: cx, cy: cy,
-      ok: { x: okX, y: cy + cf.btnY, w: cf.btnW, h: cf.btnH },
-      cancel: { x: cancelX, y: cy + cf.btnY, w: cf.btnW, h: cf.btnH }
+      ok: { x: okX, y: cy + cf.h - 8 - cf.btnH, w: cf.btnW, h: cf.btnH },
+      cancel: { x: cancelX, y: cy + cf.h - 8 - cf.btnH, w: cf.btnW, h: cf.btnH }
+    }
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  //  그리기 — 왼쪽 9탭 독 (Life_Client_v18 과 같은 모양)
+  // ══════════════════════════════════════════════════════════════
+  function drawSideTab(g, font, x, y, tab, sel, hov) {
+    var th = TAB_H
+    var ox = sel ? -4 : 0
+    var ow = sel ? TAB_W + 4 : TAB_W
+    var bx = x + ox
+    var reg = sel ? LW.tab_on : (hov ? LW.tab_hover : LW.tab_off)
+    if (!txNineReg(g, 'lifeWidgets', reg, bx, y, ow, th)) {
+      fillRect(g, bx, y, ow, th, sel ? C.sage : C.paperHi)
+      boxBorder(g, bx, y, ow, th, sel ? C.sageDk : C.line)
+    }
+    var isz = 16
+    var iconX = bx + Math.round((ow - isz) / 2)
+    if (!txLifeIcon(g, tab.glyph, iconX, y + 1, isz)) {
+      fillRect(g, iconX + 3, y + 4, 10, 10, sel ? C.sageHi : C.sageDeep)
+    }
+    var label = fit(font, tab.label, ow - 4)
+    drawCenter(g, font, label, bx + Math.round(ow / 2), y + th - 10,
+      1, sel ? C.offwhite : (hov ? C.ink : C.inkSoft), false)
+  }
+
+  function drawSidebar(g, font, mx, my, clicks) {
+    var i
+    var hovIdx = -1
+    var rects = []
+    for (i = 0; i < SIDE_TABS.length; i++) {
+      var r = sideTabRect(i)
+      rects.push(r)
+      var sel = (SIDE_TABS[i].id === 'party')
+      var hov = !sel && hit(mx, my, r.x, r.y, r.w, r.h)
+      if (hov) { hovIdx = i; continue }
+      drawSideTab(g, font, r.x, r.y, SIDE_TABS[i], sel, false)
+    }
+    if (hovIdx >= 0) {
+      drawSideTab(g, font, rects[hovIdx].x, rects[hovIdx].y, SIDE_TABS[hovIdx], false, true)
+    }
+    for (i = 0; i < SIDE_TABS.length; i++) {
+      if (SIDE_TABS[i].id === 'party') continue
+      var ar = rects[i]
+      clicks.push({ x: ar.x, y: ar.y, w: ar.w, h: ar.h, kind: 'sideTab', id: SIDE_TABS[i].id })
     }
   }
 
@@ -907,172 +1266,170 @@
   //  그리기 — 창 · 헤더
   // ══════════════════════════════════════════════════════════════
   function drawWindow(g) {
-    if (!txAt(g, 'window', 0, 0)) {
-      roundRect(g, S_L.win.x, S_L.win.y, S_L.win.w, S_L.win.h, S_L.win.radius, (0xE6A88A4F | 0), C.line)
+    if (!txNine(g, 'frame', 'shadow', M.x - 5, M.y - 2, M.w + 10, M.h + 6)) {
+      fillRect(g, M.x - 4, M.y + 2, M.w + 8, M.h + 2, C.shadow)
+    }
+    if (!txNine(g, 'frame', 'win', M.x, M.y, M.w, M.h)) {
+      vgrad(g, M.x, M.y, M.w, M.h, C.paperHi, C.paperDk)
+      boxBorder(g, M.x, M.y, M.w, M.h, C.edgeDark)
+      boxBorder(g, M.x + 4, M.y + 4, M.w - 8, M.h - 8, C.line)
     }
   }
 
   function drawHeader(g, font, mx, my, clicks) {
-    var h = S_L.head
-    drawStrScaled(g, font, 'PARTY', h.titleX, h.titleY, h.titleScale, C.whiteHi, false)
-    drawStr(g, font, '· 파티 관리', h.subX, h.subY, C.muted, false)
-    fillRect(g, h.ruleX, h.ruleY, h.ruleW, h.ruleH, C.mint)
-
-    // 파티 이름 뱃지 — 팀 색 점 + 이름
+    var h = HDR
+    drawStrScaled(g, font, 'PARTY', h.titleX, h.titleY, h.titleScale, C.ink, false)
+    var titleW = textW(font, 'PARTY', h.titleScale)
+    var subX = h.titleX + titleW + h.subGap
+    drawStr(g, font, '· 파티 관리', subX, h.subY, C.inkSoft, false)
+    h.subX = subX
+    var subW = textW(font, '· 파티 관리')
+    var badgeX = Math.round(subX + subW + 10)
     var badgeText = st.hasParty ? st.name : '파티 없음'
-    var badgeCol = st.hasParty ? S.parseHex(st.color) : null
-    var tint = badgeCol ? ((0xFF000000 | (badgeCol.r << 16) | (badgeCol.g << 8) | badgeCol.b) | 0) : C.faint
-    var maxW = h.badgeMaxW
-    var bw = Math.min(maxW, Math.max(34, Math.round(textW(font, badgeText)) + 16))
-    var okBadge = txNine(g, st.hasParty ? 'pill' : 'pillDim', h.badgeX, h.badgeY, bw, h.badgeH, 5, PAD.pill)
-    if (!okBadge) roundRect(g, h.badgeX, h.badgeY, bw, h.badgeH, 8, C.glass, C.line)
-    fillRect(g, h.badgeX + 5, h.badgeY + Math.round(h.badgeH / 2) - 1, 3, 3, tint)
-    drawStr(g, font, fit(font, badgeText, bw - 16), h.badgeX + 12, h.badgeY + 4,
-      st.hasParty ? C.white : C.muted, false)
-
-    // 인원
-    var countText = st.hasParty ? (st.count + (st.maxSize > 0 ? ' / ' + st.maxSize : '명')) : '미가입'
-    drawRight(g, font, countText, h.countRight, h.countY, 1, st.hasParty ? C.silver : C.faint, false)
-
-    // 닫기
-    var chov = hit(mx, my, h.closeX, h.closeY, h.closeSize, h.closeSize)
-    if (chov) fillRect(g, h.closeX - 2, h.closeY - 2, h.closeSize + 4, h.closeSize + 4, C.glass)
-    if (!iconAt(g, 'icClose', h.closeX + 1, h.closeY + 1, 14)) {
-      drawCenter(g, font, '×', h.closeX + h.closeSize / 2, h.closeY + 3, 1, C.silver, false)
+    var maxBadgeW = Math.max(40, h.countRight - 44 - badgeX)
+    var bw0 = Math.max(34, Math.round(textW(font, badgeText)) + 22)
+    var bw = Math.min(maxBadgeW, bw0)
+    var bkind = st.hasParty ? 'pillSage' : 'pillNeutral'
+    if (!txNine(g, 'frame', bkind, badgeX, h.badgeY, bw, h.badgeH)) {
+      roundRect(g, badgeX, h.badgeY, bw, h.badgeH, h.badgeH / 2, st.hasParty ? C.sage : C.inkFaint, C.edgeDark)
     }
-    clicks.push({ x: h.closeX, y: h.closeY, w: h.closeSize, h: h.closeSize, kind: 'close' })
+    var dotCol = C.sageLight
+    if (st.hasParty) {
+      try {
+        var pc = S.parseHex(st.color)
+        dotCol = (0xFF000000 | (pc.r << 16) | (pc.g << 8) | pc.b) | 0
+      } catch (eC) { dotCol = C.sageLight }
+    }
+    gemDot(g, badgeX + 7, h.badgeY + Math.round(h.badgeH / 2), 2, dotCol)
+    drawStr(g, font, fit(font, badgeText, bw - 19), badgeX + 13, h.badgeY + Math.round((h.badgeH - 9) / 2),
+      C.offwhite, false)
+    // 인원수
+    var countText = st.hasParty ? (st.count + (st.maxSize > 0 ? ' / ' + st.maxSize : '명')) : '미가입'
+    drawRight(g, font, countText, h.countRight, h.countY, 1, st.hasParty ? C.ink : C.inkFaint, false)
 
-    fillRect(g, h.divX0, h.divY, h.divX1 - h.divX0, 1, C.line)
+    // 닫기 — 텍스처 단추
+    var cb = { x: h.closeX, y: h.closeY, w: h.closeSize, h: h.closeSize }
+    var chov = hit(mx, my, cb.x, cb.y, cb.w, cb.h)
+    if (!txSprite(g, chov ? 'closeHover' : 'close', cb.x, cb.y, cb.w, cb.h)) {
+      roundRect(g, cb.x, cb.y, cb.w, cb.h, 4, chov ? C.terra : C.inkSoft, C.edgeDark)
+      drawCenter(g, font, '✕', cb.x + cb.w / 2, cb.y + 5, 1, C.cream, false)
+    }
+    clicks.push({ x: cb.x, y: cb.y, w: cb.w, h: cb.h, kind: 'close' })
+
+    // 구분선 — 가는 선 + 아래 밝은 선
+    fillRect(g, h.divX0, h.divY, h.divX1 - h.divX0, 1, C.lineSoft)
+    fillRect(g, h.divX0, h.divY + 1, h.divX1 - h.divX0, 1, C.hiLine)
   }
 
   // ══════════════════════════════════════════════════════════════
-  //  그리기 — 파티원 카드
+  //  그리기 — 파티원 카드 (왼쪽 목록)
   // ══════════════════════════════════════════════════════════════
-  function hpColor(pct) {
-    if (pct > 55) return C.mint
-    if (pct > 25) return C.amber
-    return C.red
+  function memberStatus(m) {
+    if (!m.online) return { text: '오프라인', col: C.inkFaint }
+    if (m.speaking) return { text: '말하는 중 · ' + (m.voice ? '보이스 켬' : '보이스 끔'), col: C.sageDeep }
+    return { text: '온라인 · ' + (m.voice ? '보이스 켬' : '보이스 끔'), col: m.voice ? C.sage : C.inkSoft }
+  }
+
+  function memberPosText(m) {
+    if (!m.online) return '위치 비공개 (오프라인)'
+    if (m.uuid === st.me) return 'X: ' + S.fmtInt(m.x) + ', Z: ' + S.fmtInt(m.z)
+    if (String(m.dim) && String(m.dim) !== myDim()) return '다른 차원'
+    var mp = myPos()
+    var d = mp.ok ? S.distText(m.x - mp.x, m.z - mp.z) : ''
+    return 'X: ' + S.fmtInt(m.x) + ', Z: ' + S.fmtInt(m.z) + (d ? ' · ' + d : '')
   }
 
   function drawCard(g, font, m, r, mx, my, clicks, index) {
-    var cd = S_L.card
+    var cd = CARD
     var hov = hit(mx, my, r.x, r.y, r.w, r.h)
     var isSel = (m.uuid === st.selUuid)
-    var isMe = (m.uuid === st.me)
     var isLead = (m.rank === 'owner')
-    var key = isLead ? 'cardLead' : (isMe ? 'cardMe' : (hov ? 'cardHover' : 'card'))
-    if (!txNine(g, key, r.x, r.y, r.w, r.h, 10, PAD.card)) {
-      roundRect(g, r.x, r.y, r.w, r.h, 8, isLead ? (0x338A6D2F | 0) : C.glass, isLead ? C.mintDim : C.line)
+    var key = isSel ? 'cardSel' : (hov ? 'cardHover' : 'card')
+    if (!txNine(g, 'frame', key, r.x, r.y, r.w, r.h)) {
+      roundRect(g, r.x, r.y, r.w, r.h, 6, isSel ? (0xFFDCD2BC | 0) : C.sand, isSel ? C.sage : C.line)
     }
     if (isSel) {
-      // 선택 표시 — 왼쪽 민트 띠
-      fillRect(g, r.x + 1, r.y + 10, 2, r.h - 20, C.mint)
+      // 선택 표시 — 왼쪽 세이지 띠
+      fillRect(g, r.x + 2, r.y + 14, 2, r.h - 28, C.sage)
     }
 
-    // 얼굴
+    // 초상화 + Lv 칩
     var fx = r.x + cd.faceX
     var fy = r.y + cd.faceY
-    var fs = cd.face
-    if (!txPadded(g, 'faceFrame', fx, fy, fs, fs, PAD.faceFrame)) {
-      fillRect(g, fx, fy, fs, fs, C.faceBg)
-    }
-    var face = null
-    try { face = faceTextureFor(m.uuid, m.name) } catch (eF) { face = null }
-    var drew = false
-    if (face) drew = drawFace(g, face, fx + 3, fy + 3, fs - 6)
-    if (!drew) {
-      fillRect(g, fx + 3, fy + 3, fs - 6, fs - 6, C.faceBg)
-      drawCenter(g, font, initialOf(m.name), fx + fs / 2, fy + Math.round((fs - 9) / 2), 1,
-        isLead ? C.mintHi : C.silver, false)
-    }
-    // 말하는 중 — 얼굴 틀 둘레에 민트 테두리
-    if (m.speaking && m.online) boxBorder(g, fx - 1, fy - 1, fs + 2, fs + 2, C.mintHi)
-    // Lv 칩 (얼굴 아래)
+    drawPortrait(g, font, m, fx, fy, cd.face)
     var lvText = m.lv > 0 ? ('Lv.' + m.lv) : 'Lv.-'
-    var lvW = Math.max(cd.lvW, Math.round(textW(font, lvText)) + 8)
-    var lvX = fx + Math.round((fs - lvW) / 2)
-    if (!txNine(g, 'pillDim', lvX, r.y + cd.lvY, lvW, cd.lvH, 4, PAD.pill)) {
-      roundRect(g, lvX, r.y + cd.lvY, lvW, cd.lvH, 4, C.glass, C.line)
-    }
-    drawCenter(g, font, lvText, lvX + lvW / 2, r.y + cd.lvY + 1, 1, C.muted, false)
+    var lvW = Math.max(30, Math.round(textW(font, lvText)) + 12)
+    var lvX = fx + Math.round((cd.face - lvW) / 2)
+    var lvY = r.y + 40
+    if (!txNine(g, 'frame', 'pillDark', lvX, lvY, lvW, 12)) roundRect(g, lvX, lvY, lvW, 12, 4, C.inkSoft, C.edgeDark)
+    drawCenter(g, font, lvText, lvX + lvW / 2, lvY + 1, 1, C.cream, false)
 
-    // 이름 + 등급 배지
+    // 이름 + 배지
     var tx = r.x + cd.textX
-    var nameMax = r.w - cd.textX - 74
-    drawStr(g, font, fit(font, m.name, nameMax), tx, r.y + cd.nameY, isMe ? C.mintHi : C.white, false)
-    var nameW = Math.min(nameMax, textW(font, m.name))
-    var badgeKey = m.rank === 'owner' ? C.mint : (m.rank === 'officer' ? C.amber : C.muted)
-    var badgeW = labelBadge(g, font, S.rankLabel(m.rank), tx + nameW + 5, r.y + cd.nameY - 1, 12,
-      m.rank === 'owner' ? C.mint : null, badgeKey, m.rank !== 'owner')
-    // 마이크 음소거 — 등급 배지 옆에 호박색 칩
-    if (m.mic && m.online) {
-      labelBadge(g, font, '음소거', tx + nameW + 5 + badgeW + 4, r.y + cd.nameY - 1, 12, null, C.amber, true)
+    var rankText = S.rankLabel(m.rank)
+    var micOn = !!(m.mic && m.online)
+    var rankW = Math.round(textW(font, rankText)) + (isLead || m.rank === 'officer' ? 17 : 12)
+    var micW = micOn ? (Math.round(textW(font, '음소거')) + 12) : 0
+    var iconsW = isLead ? 40 : (m.online ? 34 : 22)
+    var nameMax = r.w - cd.textX - 6 - iconsW - rankW - 5 - (micW > 0 ? micW + 4 : 0)
+    if (nameMax < 22) nameMax = 22
+    var nameShown = fit(font, m.name, nameMax)
+    drawStr(g, font, nameShown, tx, r.y + 8, C.ink, false)
+    var nameW = Math.min(nameMax, Math.round(textW(font, m.name)))
+    var badgeX = tx + nameW + 5
+    var rkind = (isLead || m.rank === 'officer') ? 'pillSage' : 'pillNeutral'
+    var rdot = (isLead || m.rank === 'officer') ? C.sageLight : null
+    var rw = pillBadge(g, font, rankText, badgeX, r.y + 7, 13, rkind, rdot)
+    if (micOn) {
+      pillBadge(g, font, '음소거', badgeX + rw + 4, r.y + 7, 13, 'pillAmber', null)
     }
 
-    // 오른쪽 아이콘 — 접속 상태 · 위치 표시
-    var ix = r.x + r.w - 15
-    if (!iconAt(g, m.online ? 'dotOn' : 'dotOff', ix + 2, r.y + cd.iconY, 7)) {
-      dot(g, ix + 5, r.y + cd.iconY + 3, 2, m.online ? C.mint : C.faint)
+    // 오른쪽 위 아이콘 — 왕관(파티장) / 핀(접속 중) · 온라인 점
+    var dotSize = 9
+    var dotX = r.x + r.w - 16
+    if (!txIcon(g, m.online ? 'dotOn' : 'dotOff', dotX, r.y + 9, dotSize)) {
+      dot(g, dotX + 4, r.y + 13, 2, m.online ? C.sage : C.inkFaint)
     }
-    if (m.online) {
-      iconAt(g, 'icPin', ix - 12, r.y + cd.iconY - 1, 11)
-    }
-    if (m.rank === 'owner') {
-      if (!iconAt(g, 'icCrown', ix - 27, r.y + cd.iconY - 1, 11)) dot(g, ix - 22, r.y + cd.iconY + 4, 2, C.mintHi)
+    if (isLead) {
+      if (!txIcon(g, 'crown', dotX - 17, r.y + 5, 14)) gemDot(g, dotX - 10, r.y + 12, 2, C.amber)
+    } else if (m.online) {
+      if (!txIcon(g, 'pin', dotX - 16, r.y + 6, 13)) gemDot(g, dotX - 10, r.y + 12, 2, C.terra)
     }
 
-    // HP 게이지
+    // 체력 바 + 퍼센트
     var barX = tx
-    var barY = r.y + cd.barY
-    var barW = cd.barW
+    var barY = r.y + 25
+    var barW = 132
+    var barH = 7
     var pct = S.hpPercent(m.hp, m.maxHp)
-    fillRect(g, barX, barY, barW, cd.barH, C.track)
-    if (m.online && pct > 0) {
-      var fillW = Math.max(2, Math.round(barW * pct / 100))
-      fillRect(g, barX, barY, fillW, cd.barH, hpColor(pct))
-      fillRect(g, barX, barY, fillW, 1, (0x55533817 | 0))
-    }
-    drawStr(g, font, pct + '%', barX + barW + 5, r.y + cd.barY - 2,
-      m.online ? C.silver : C.faint, false)
+    drawHpBar(g, barX, barY, barW, barH, pct, m.online)
+    drawStr(g, font, pct + '%', barX + barW + 6, r.y + 24, m.online ? C.ink : C.inkFaint, false)
 
-    // HP 수치
+    // 체력 수치
     var hpText = m.online ? (S.fmtInt(m.hp) + ' / ' + S.fmtInt(m.maxHp) + ' HP') : '오프라인'
-    drawStr(g, font, fit(font, hpText, 84), barX, r.y + cd.hpY, C.muted, false)
+    drawStr(g, font, fit(font, hpText, 150), barX, r.y + 36, C.inkSoft, false)
 
-    // 좌표 · 거리 (내 카드면 '나')
-    var posText = ''
-    if (!m.online) {
-      posText = '마지막 접속 정보 없음'
-    } else if (m.uuid === st.me) {
-      posText = 'X: ' + S.fmtInt(m.x) + ', Z: ' + S.fmtInt(m.z)
-    } else if (String(m.dim) && String(m.dim) !== myDim()) {
-      posText = '다른 차원에 있습니다'
-    } else {
-      var mp = myPos()
-      var d = mp.ok ? S.distText(m.x - mp.x, m.z - mp.z) : ''
-      posText = 'X: ' + S.fmtInt(m.x) + ', Z: ' + S.fmtInt(m.z) + (d ? ' · ' + d : '')
-    }
-    drawStr(g, font, fit(font, posText, 150), barX, r.y + cd.posY, C.faint, false)
+    // 좌표 · 거리
+    drawStr(g, font, fit(font, memberPosText(m), 190), barX, r.y + 48, C.inkFaint, false)
 
     // 카드 선택 (버튼보다 먼저 넣어야 버튼이 클릭을 가져간다 — 역순 탐색)
     clicks.push({ x: r.x, y: r.y, w: r.w, h: r.h, kind: 'selMember', uuid: m.uuid })
 
     // 파티장용 [위임] [추방] — 파티장 카드가 아닌 사람에게
     if (st.canManage && m.rank !== 'owner') {
-      var bsz = cd.btnSize
-      var by = r.y + cd.btnY
-      var kickX = r.x + r.w - bsz - 5
-      var swapX = kickX - bsz - cd.btnGap
+      var bsz = 16
+      var by = r.y + r.h - 21
+      var kickX = r.x + r.w - 20
+      var swapX = kickX - 19
       var hovSwap = hit(mx, my, swapX, by, bsz, bsz)
       var hovKick = hit(mx, my, kickX, by, bsz, bsz)
-      if (hovSwap) fillRect(g, swapX, by, bsz, bsz, C.glassHi)
-      if (hovKick) fillRect(g, kickX, by, bsz, bsz, (0x33B03A2E | 0))
-      if (!iconAt(g, 'icSwap', swapX + 2, by + 2, 12)) drawCenter(g, font, '↑', swapX + bsz / 2, by + 4, 1, C.silver, false)
-      if (!iconAt(g, 'icKick', kickX + 2, by + 2, 12)) drawCenter(g, font, '×', kickX + bsz / 2, by + 4, 1, C.red, false)
+      if (hovSwap) fillRect(g, swapX - 1, by - 1, bsz + 2, bsz + 2, C.hoverWash)
+      if (hovKick) fillRect(g, kickX - 1, by - 1, bsz + 2, bsz + 2, C.dangerWash)
+      if (!txIcon(g, 'swap', swapX, by, bsz)) drawCenter(g, font, '↑', swapX + bsz / 2, by + 4, 1, C.sage, false)
+      if (!txIcon(g, 'kick', kickX, by, bsz)) drawCenter(g, font, '×', kickX + bsz / 2, by + 4, 1, C.red, false)
       clicks.push({ x: swapX, y: by, w: bsz, h: bsz, kind: 'transfer', name: m.name })
       clicks.push({ x: kickX, y: by, w: bsz, h: bsz, kind: 'kick', name: m.name })
     }
-
   }
 
   function drawMembers(g, font, mx, my, clicks) {
@@ -1090,211 +1447,237 @@
     // 빈 자리 — 남은 슬롯을 점선 카드로
     for (var e = count; e < vis; e++) {
       var er = cardRect(e)
-      dashBorder(g, er.x, er.y, er.w, er.h, C.line, 5, 4)
-      var iconX = er.x + er.w / 2 - 6
-      iconAt(g, 'icPlus', iconX, er.y + er.h / 2 - 12, 12)
-      drawCenter(g, font, '빈 자리', er.x + er.w / 2, er.y + er.h / 2 + 2, 1, C.faint, false)
+      roundRect(g, er.x, er.y, er.w, er.h, 6, (0x1FD6CCB7 | 0), null)
+      dashBorder(g, er.x, er.y, er.w, er.h, C.lineSoft, 5, 4)
+      var icX = er.x + er.w / 2 - 8
+      if (!txIcon(g, 'plus', icX, er.y + er.h / 2 - 20, 16)) dot(g, er.x + er.w / 2, er.y + er.h / 2 - 12, 3, C.inkFaint)
+      drawCenter(g, font, '빈 자리', er.x + er.w / 2, er.y + er.h / 2 + 1, 1, C.inkFaint, false)
     }
     // 스크롤 막대
     if (maxScroll > 0) {
-      var trackX = S_L.left.x + S_L.left.w + 2
-      var trackY = S_L.left.y
-      var trackH = vis * (S_L.card.h + S_L.card.gap) - S_L.card.gap
-      fillRect(g, trackX, trackY, 2, trackH, C.lineDim)
-      var knobH = Math.max(12, Math.round(trackH * vis / total))
+      var trackX = LEFT.x + LEFT.w + 3
+      var trackY = LEFT.y
+      var trackH = LEFT.viewH - 2
+      fillRect(g, trackX, trackY, 2, trackH, C.lineSoft)
+      var knobH = Math.max(14, Math.round(trackH * vis / total))
       var knobY = trackY + Math.round((trackH - knobH) * (st.scroll / maxScroll))
-      fillRect(g, trackX, knobY, 2, knobH, C.mintDim)
+      fillRect(g, trackX, knobY, 2, knobH, C.sage)
     }
     // 아래 안내
-    var fy = S_L.left.footY
+    var fy = LEFT.footY
     var foot = st.hasParty
       ? ('파티원 ' + st.count + '명' + (st.invited > 0 ? ' · 초대 ' + st.invited + '명' : ''))
-      : '파티에 가입하면 파티원과 땅을 함께 씁니다'
-    drawStr(g, font, fit(font, foot, 200), S_L.left.x, fy, C.muted, false)
-    if (maxScroll > 0) drawRight(g, font, '휠: 스크롤', S_L.left.x + S_L.left.w, fy, 1, C.faint, false)
+      : ''
+    drawStr(g, font, fit(font, foot, 190), LEFT.x, fy, C.inkSoft, false)
+    if (maxScroll > 0) drawRight(g, font, '휠: 스크롤', LEFT.x + LEFT.w, fy, 1, C.inkFaint, false)
   }
 
   // ══════════════════════════════════════════════════════════════
-  //  그리기 — 우측 탭
+  //  그리기 — 오른쪽 3탭
   // ══════════════════════════════════════════════════════════════
   function drawTabs(g, font, mx, my, clicks) {
     for (var i = 0; i < S.TABS.length; i++) {
       var t = S.TABS[i]
-      var r = tabRect(i)
+      var r = rightTabRect(i)
       var sel = (st.tab === t.id)
       var hov = hit(mx, my, r.x, r.y, r.w, r.h)
-      var key = sel ? 'tabOn' : (hov ? 'tabHover' : 'tabOff')
-      if (!txPadded(g, key, r.x, r.y, r.w, r.h, PAD.tab)) {
-        if (sel) fillRect(g, r.x, r.y + r.h - 2, r.w, 2, C.mintHi)
+      var key = sel ? 'tab_on' : (hov ? 'tab_hover' : 'tab_off')
+      if (!txNine(g, 'frame', key, r.x, r.y, r.w, r.h)) {
+        roundRect(g, r.x, r.y, r.w, r.h, 5, sel ? C.sage : C.paper, sel ? C.sageDk : C.line)
       }
-      drawCenter(g, font, fit(font, t.label, r.w - 6), r.x + r.w / 2, r.y + 5, 1,
-        sel ? C.whiteHi : (hov ? C.silver : C.muted), false)
+      drawCenter(g, font, fit(font, t.label, r.w - 6), r.x + r.w / 2, r.y + Math.round((r.h - 9) / 2),
+        1, sel ? C.offwhite : (hov ? C.ink : C.inkSoft), false)
       clicks.push({ x: r.x, y: r.y, w: r.w, h: r.h, kind: 'tab', tab: t.id })
     }
   }
 
-  // ── 멤버 탭 ──────────────────────────────────────────────────
+  // ── 멤버 탭 — 선택한 파티원 상세 카드 ─────────────────────────
   function drawTabMembers(g, font, mx, my, clicks) {
-    var x = S_L.right.x + 8
-    var w = S_L.right.w - 16
+    var p = panelRect()
+    if (!txNine(g, 'frame', 'panel', p.x, p.y, p.w, p.h)) {
+      roundRect(g, p.x, p.y, p.w, p.h, 5, C.card, C.line)
+    }
+    var x = p.x + 8
+    var w = p.w - 16
+    var right = x + w
     var m = selMember()
-    drawStr(g, font, '선택한 파티원', x, S_L.body.y0, C.muted, false)
+    drawStr(g, font, '선택한 파티원', x, p.y + 7, C.inkSoft, false)
     if (!m) {
-      drawCenter(g, font, '파티원을 고르세요', S_L.right.x + S_L.right.w / 2, S_L.body.y0 + 36, 1, C.faint, false)
+      drawCenter(g, font, '파티원을 고르세요', p.x + p.w / 2, p.y + 62, 1, C.inkFaint, false)
       return
     }
-    // 얼굴 + 이름 + 등급
-    var fy = S_L.body.y0 + 12
-    if (!txPadded(g, 'faceFrame', x, fy, 22, 22, PAD.faceFrame)) fillRect(g, x, fy, 22, 22, C.faceBg)
-    var face = null
-    try { face = faceTextureFor(m.uuid, m.name) } catch (eF) { face = null }
-    var drew = false
-    if (face) drew = drawFace(g, face, x + 2, fy + 2, 18)
-    if (!drew) drawCenter(g, font, initialOf(m.name), x + 11, fy + 7, 1, C.silver, false)
-    drawStr(g, font, fit(font, m.name, w - 50), x + 28, fy + 1, C.white, false)
-    var rankCol = m.rank === 'owner' ? C.mint : (m.rank === 'officer' ? C.amber : C.muted)
-    labelBadge(g, font, S.rankLabel(m.rank), x + 28, fy + 11, 11,
-      m.rank === 'owner' ? C.mint : null, rankCol, m.rank !== 'owner')
-    // 생활 레벨은 이름줄 오른쪽으로 — 상태줄은 보이스 표시에 넓게 쓴다
+    // 초상화 + 이름 + 등급 + 생활 Lv
+    var fy = p.y + 19
+    drawPortrait(g, font, m, x, fy, 24)
+    drawStr(g, font, fit(font, m.name, w - 36 - 64), x + 30, fy + 1, C.ink, false)
     var lvText = m.lv > 0 ? ('생활 Lv.' + m.lv) : '생활 기록 없음'
-    drawRight(g, font, lvText, x + w, fy + 1, 1, C.silver, false)
+    drawRight(g, font, lvText, right, fy + 1, 1, C.inkSoft, false)
+    var isLead = (m.rank === 'owner')
+    var rkind = (isLead || m.rank === 'officer') ? 'pillSage' : 'pillNeutral'
+    var rdot = (isLead || m.rank === 'officer') ? C.sageLight : null
+    pillBadge(g, font, S.rankLabel(m.rank), x + 30, fy + 13, 11, rkind, rdot)
+    if (m.online && m.mic) drawRight(g, font, '마이크 끔', right, fy + 14, 1, C.amber, false)
 
-    var ly = fy + 30
-    drawStr(g, font, '상태', x, ly, C.faint, false)
-    var statusText = '오프라인'
-    var statusCol = C.faint
-    if (m.online) {
-      statusCol = m.voice ? C.mint : C.muted
-      if (m.speaking) {
-        statusText = '말하는 중 · ' + (m.voice ? '보이스 켬' : '보이스 끔')
-        statusCol = C.mintHi
-      } else {
-        statusText = '온라인 · ' + (m.voice ? '보이스 켬' : '보이스 끔')
-      }
-    }
-    var micW = (m.online && m.mic) ? 46 : 0
-    drawStr(g, font, fit(font, statusText, w - 34 - micW), x + 34, ly, statusCol, false)
-    if (micW > 0) drawRight(g, font, '마이크 끔', x + w, ly, 1, C.amber, false)
-
-    ly += 12
-    var posText = ''
-    if (!m.online) posText = '위치 비공개 (오프라인)'
-    else if (m.uuid === st.me) posText = 'X: ' + S.fmtInt(m.x) + ', Z: ' + S.fmtInt(m.z)
-    else if (String(m.dim) && String(m.dim) !== myDim()) posText = '다른 차원'
-    else {
-      var mp = myPos()
-      var d = mp.ok ? S.distText(m.x - mp.x, m.z - mp.z) : ''
-      posText = 'X: ' + S.fmtInt(m.x) + ', Z: ' + S.fmtInt(m.z) + (d ? ' · ' + d : '')
-    }
-    drawStr(g, font, '위치', x, ly, C.faint, false)
-    drawStr(g, font, fit(font, posText, w - 36), x + 34, ly, C.silver, false)
-
-    ly += 12
+    // 상세 줄 — 라벨 / 값
+    var lx = x
+    var vx = x + 32
+    var vw = w - 32
+    var ly = p.y + 50
+    var lh = 11
+    var status = memberStatus(m)
+    drawStr(g, font, '상태', lx, ly, C.inkFaint, false)
+    drawStr(g, font, fit(font, status.text, vw), vx, ly, status.col, false)
+    ly += lh
+    drawStr(g, font, '위치', lx, ly, C.inkFaint, false)
+    drawStr(g, font, fit(font, memberPosText(m), vw), vx, ly, C.ink, false)
+    ly += lh
     var hpText = m.online ? (S.fmtInt(m.hp) + ' / ' + S.fmtInt(m.maxHp) + ' HP (' + S.hpPercent(m.hp, m.maxHp) + '%)') : '—'
-    drawStr(g, font, '체력', x, ly, C.faint, false)
-    drawStr(g, font, fit(font, hpText, w - 36), x + 34, ly, C.silver, false)
+    drawStr(g, font, '체력', lx, ly, C.inkFaint, false)
+    drawStr(g, font, fit(font, hpText, vw), vx, ly, C.ink, false)
+    ly += lh
+    drawStr(g, font, '설명', lx, ly, C.inkFaint, false)
+    drawStr(g, font, fit(font, st.desc ? st.desc : '—', vw), vx, ly, st.desc ? C.ink : C.inkFaint, false)
+    ly += lh
+    var allyText = '없음'
+    if (st.allies.length > 0) {
+      var a0 = st.allies[0]
+      allyText = st.allies.length + '팀 · ' + String(a0.team || a0.name)
+      if (st.allies.length > 1) allyText = allyText + ' 외'
+    }
+    drawStr(g, font, '동맹', lx, ly, C.inkFaint, false)
+    drawStr(g, font, fit(font, allyText, vw), vx, ly, st.allies.length ? C.ink : C.inkFaint, false)
 
-    // 위임 / 추방
+    // 파티장·부파티장 — 위임 / 내보내기 (선택한 파티원이 파티장이 아닐 때)
     if (st.canManage && m.rank !== 'owner') {
-      var by = ly + 14
-      var bw = (w - 6) / 2
-      button(g, font, 'btn', 'btnHover', x, by, bw, 16, '파티장 위임', hit(mx, my, x, by, bw, 16), true, C.silver)
-      button(g, font, 'btnDanger', 'btnDangerHover', x + bw + 6, by, bw, 16, '내보내기', hit(mx, my, x + bw + 6, by, bw, 16), true, C.red)
-      clicks.push({ x: x, y: by, w: bw, h: 16, kind: 'transfer', name: m.name })
-      clicks.push({ x: x + bw + 6, y: by, w: bw, h: 16, kind: 'kick', name: m.name })
+      var by = p.y + 106
+      var bw2 = Math.round((w - 6) / 2)
+      var hovT = hit(mx, my, x, by, bw2, 14)
+      var hovK = hit(mx, my, x + bw2 + 6, by, bw2, 14)
+      button(g, font, 'btn', 'btnHover', x, by, bw2, 14, '파티장 위임', hovT, true, C.ink)
+      button(g, font, 'btnDanger', 'btnDangerHover', x + bw2 + 6, by, bw2, 14, '내보내기', hovK, true, C.offwhite)
+      clicks.push({ x: x, y: by, w: bw2, h: 14, kind: 'transfer', name: m.name })
+      clicks.push({ x: x + bw2 + 6, y: by, w: bw2, h: 14, kind: 'kick', name: m.name })
     }
 
-    // 파티 설명 — 있으면 한 줄
-    var dy = ly + 14
-    if (st.desc) {
-      drawStr(g, font, '설명', x, dy, C.faint, false)
-      drawStr(g, font, fit(font, st.desc, w - 36), x + 34, dy, C.muted, false)
-    }
-
-    // 동맹 요약 — 관리 화면은 초대 탭 / 오른쪽은 음성 설정 바로가기
-    var ay = S_L.rf.divY - 12
-    drawStr(g, font, '동맹 ' + st.allies.length + '팀', x, ay, C.faint, false)
+    // 아래 — 음성 설정 바로가기 (오른쪽)
     var vsLabel = '음성 설정 C'
     var vsW = Math.round(textW(font, vsLabel))
-    var vsHov = hit(mx, my, x + w - vsW - 2, ay - 2, vsW + 4, 12)
-    drawRight(g, font, vsLabel, x + w, ay, 1, vsHov ? C.mintHi : C.mint, false)
-    clicks.push({ x: x + w - vsW - 2, y: ay - 2, w: vsW + 4, h: 12, kind: 'voiceSettings' })
+    var vsX = right - vsW
+    var vsY = p.y + p.h - 17
+    var vsHov = hit(mx, my, vsX - 3, vsY - 2, vsW + 6, 13)
+    if (vsHov) fillRect(g, vsX - 3, vsY + 9, vsW + 6, 1, C.sage)
+    drawStr(g, font, vsLabel, vsX, vsY, vsHov ? C.sageDeep : C.sage, false)
+    clicks.push({ x: vsX - 3, y: vsY - 2, w: vsW + 6, h: 13, kind: 'voiceSettings' })
   }
 
   // ── 초대 탭 (초대 / 동맹) ─────────────────────────────────────
   var invMode = 'invite'
+  var INV_LIST_TOP = 114
+  var INV_ROW_H = 21
+
+  function visibleInvRows() {
+    var area = PANEL.y + PANEL.h - 4 - INV_LIST_TOP
+    return Math.max(1, Math.floor(area / INV_ROW_H))
+  }
+
+  function drawSearchField(g, font, x, y, w, h, hint) {
+    if (!txNine(g, 'frame', 'field', x, y, w, h)) {
+      roundRect(g, x, y, w, h, 4, (0xFFD8CEBA | 0), C.line)
+      boxBorder(g, x, y, w, h, C.line)
+    }
+    if (!txIcon(g, 'search', x + 2, y + 2, 12)) dot(g, x + 7, y + 7, 2, C.inkFaint)
+    var empty = !searchBox || String(searchBox.getValue() || '') === ''
+    if (empty) drawStr(g, font, hint, x + 16, y + Math.round((h - 9) / 2), C.inkFaint, false)
+  }
+
+  function drawInviteRow(g, font, p, x, w, ry, mx, my, clicks) {
+    var rowH = INV_ROW_H
+    var hov = hit(mx, my, x, ry, w, rowH - 2)
+    if (hov) fillRect(g, x, ry, w, rowH - 2, (0x33FFF7E0 | 0))
+    drawPortrait(g, font, p, x + 1, ry + 2, 16)
+    drawStr(g, font, fit(font, p.name, w - 78), x + 21, ry + 1, C.ink, false)
+    drawStr(g, font, p.lv > 0 ? ('Lv.' + p.lv) : '생활 기록 없음', x + 21, ry + 10, C.inkFaint, false)
+    var br = { x: x + w - 54, y: ry + 3, w: 54, h: 14 }
+    var hovB = hit(mx, my, br.x, br.y, br.w, br.h)
+    var wasSent = false
+    for (var s2 = 0; s2 < st.sent.length; s2++) {
+      if (String(st.sent[s2].name).toLowerCase() === String(p.name).toLowerCase()) wasSent = true
+    }
+    if (wasSent) {
+      button(g, font, 'btn', 'btnHover', br.x, br.y, br.w, br.h, '초대함', false, false, C.inkFaint)
+    } else if (p.canInvite) {
+      button(g, font, 'btnSage', 'btnSageHover', br.x, br.y, br.w, br.h, '초대', hovB, true, C.offwhite)
+      clicks.push({ x: br.x, y: br.y, w: br.w, h: br.h, kind: 'invite', name: p.name })
+    } else {
+      button(g, font, 'btn', 'btnHover', br.x, br.y, br.w, br.h, '파티 있음', false, false, C.inkFaint)
+    }
+  }
 
   function drawTabInvite(g, font, mx, my, clicks) {
-    var x = S_L.right.x + 8
-    var w = S_L.right.w - 16
-    var y0 = S_L.body.y0
+    var p = panelRect()
+    if (!txNine(g, 'frame', 'panel', p.x, p.y, p.w, p.h)) {
+      roundRect(g, p.x, p.y, p.w, p.h, 5, C.card, C.line)
+    }
+    var x = p.x + 8
+    var w = p.w - 16
+    var y0 = p.y + 5
     // 모드 칩
-    var chips = [{ id: 'invite', label: '초대' }, { id: 'ally', label: '동맹' }]
-    var cw = 42
+    var chips = [{ id: 'invite', label: '초대' }, { id: 'ally', label: '동맹' + (st.allies.length ? ' ' + st.allies.length : '') }]
+    var cw = 44
     for (var i = 0; i < chips.length; i++) {
       var cp = chips[i]
-      var cr = { x: x + i * (cw + 3), y: y0 - 2, w: cw, h: 13 }
+      var cr = { x: x + i * (cw + 3), y: y0, w: cw, h: 13 }
       var on = invMode === cp.id
       var hovC = hit(mx, my, cr.x, cr.y, cr.w, cr.h)
-      button(g, font, on ? 'btnMint' : 'btn', on ? 'btnMintHover' : 'btnHover', cr.x, cr.y, cr.w, cr.h,
-        cp.label + (cp.id === 'ally' && st.allies.length ? ' ' + st.allies.length : ''), hovC, true, on ? C.whiteHi : C.silver)
+      button(g, font, on ? 'btnSage' : 'btn', on ? 'btnSageHover' : 'btnHover', cr.x, cr.y, cr.w, cr.h,
+        cp.label, hovC, true, on ? C.offwhite : C.ink)
       clicks.push({ x: cr.x, y: cr.y, w: cr.w, h: cr.h, kind: 'invMode', mode: cp.id })
     }
 
     if (invMode === 'ally') {
-      drawTabAlly(g, font, mx, my, clicks, x, w, y0 + 20)
+      drawTabAlly(g, font, mx, my, clicks, x, w, y0 + 22)
       return
     }
 
     // 동맹 맺기 모드 — 파티에 속한 사람만 고른다
     if (st.allyFor) {
-      drawStr(g, font, '동맹으로 맺을 파티원을 고르세요', x, y0 + 22, C.mintHi, false)
-      var cancelR = { x: x + w - 34, y: y0 + 20, w: 34, h: 13 }
+      drawStr(g, font, fit(font, '동맹으로 맺을 파티원을 고르세요', w - 38), x, y0 + 18, C.sageDeep, false)
+      var cancelR = { x: x + w - 34, y: y0 + 16, w: 34, h: 13 }
       button(g, font, 'btn', 'btnHover', cancelR.x, cancelR.y, cancelR.w, cancelR.h, '취소',
-        hit(mx, my, cancelR.x, cancelR.y, cancelR.w, cancelR.h), true, C.muted)
+        hit(mx, my, cancelR.x, cancelR.y, cancelR.w, cancelR.h), true, C.ink)
       clicks.push({ x: cancelR.x, y: cancelR.y, w: cancelR.w, h: cancelR.h, kind: 'allyCancel' })
-      var topA = y0 + 34
-      var rowHA = 22
-      var areaA = S_L.rf.divY - 4 - topA
-      var visA = Math.max(1, Math.floor(areaA / rowHA))
+      var topA = y0 + 32
+      var rowHA = 21
+      var visA = Math.max(1, Math.floor((p.y + p.h - 4 - topA) / rowHA))
       var listA = []
       for (var ia = 0; ia < st.online.length; ia++) if (!st.online[ia].canInvite) listA.push(st.online[ia])
       if (!listA.length) {
-        drawCenter(g, font, '동맹을 맺을 수 있는 파티원이 없습니다', S_L.right.x + S_L.right.w / 2, topA + 24, 1, C.faint, false)
+        drawCenter(g, font, '동맹을 맺을 수 있는 파티원이 없습니다', p.x + p.w / 2, topA + 26, 1, C.inkFaint, false)
         return
       }
       for (var ja = 0; ja < Math.min(visA, listA.length); ja++) {
         var pa = listA[ja]
         var rya = topA + ja * rowHA
-        if (hit(mx, my, x, rya, w, rowHA - 2)) fillRect(g, x, rya, w, rowHA - 2, C.glass)
-        var faceA = null
-        try { faceA = faceTextureFor(pa.uuid, pa.name) } catch (eFA) { faceA = null }
-        var drewA = false
-        if (faceA) drewA = drawFace(g, faceA, x + 4, rya + 4, 14)
-        if (!drewA) drawCenter(g, font, initialOf(pa.name), x + 11, rya + 7, 1, C.silver, false)
-        drawStr(g, font, fit(font, pa.name, w - 76), x + 26, rya + 1, C.white, false)
-        drawStr(g, font, pa.lv > 0 ? ('Lv.' + pa.lv) : '생활 기록 없음', x + 26, rya + 11, C.faint, false)
-        var brA = { x: x + w - 44, y: rya + 4, w: 44, h: 14 }
-        button(g, font, 'btnMint', 'btnMintHover', brA.x, brA.y, brA.w, brA.h, '동맹',
-          hit(mx, my, brA.x, brA.y, brA.w, brA.h), true, C.whiteHi)
+        if (hit(mx, my, x, rya, w, rowHA - 2)) fillRect(g, x, rya, w, rowHA - 2, (0x33FFF7E0 | 0))
+        drawPortrait(g, font, pa, x + 1, rya + 2, 16)
+        drawStr(g, font, fit(font, pa.name, w - 62), x + 21, rya + 1, C.ink, false)
+        drawStr(g, font, pa.lv > 0 ? ('Lv.' + pa.lv) : '생활 기록 없음', x + 21, rya + 10, C.inkFaint, false)
+        var brA = { x: x + w - 44, y: rya + 3, w: 44, h: 14 }
+        button(g, font, 'btnSage', 'btnSageHover', brA.x, brA.y, brA.w, brA.h, '동맹',
+          hit(mx, my, brA.x, brA.y, brA.w, brA.h), true, C.offwhite)
         clicks.push({ x: brA.x, y: brA.y, w: brA.w, h: brA.h, kind: 'allyAdd', name: pa.name })
       }
       return
     }
 
-    // 초대 — 검색 + 접속자 목록 (보낸 초대는 목록에 '초대함' 표시)
-    var fieldY = y0 + 11
-    var fieldW = w - 42
-    if (!txNine(g, 'field', x, fieldY, fieldW, 18, 4, PAD.field)) {
-      roundRect(g, x, fieldY, fieldW, 18, 4, (0xCC453D33 | 0), C.line)
-    }
-    iconAt(g, 'icSearch', x + 4, fieldY + 3, 12)
-    if (!searchBox || String(searchBox.getValue() || '') === '') {
-      drawStr(g, font, '플레이어 검색', x + 19, fieldY + 5, C.faint, false)
-    }
-    var refR = { x: x + w - 36, y: fieldY, w: 36, h: 18 }
-    button(g, font, 'btn', 'btnHover', refR.x, refR.y, refR.w, refR.h, '새로고침',
-      hit(mx, my, refR.x, refR.y, refR.w, refR.h), true, C.silver)
+    // 초대 — 검색 + 접속자 목록
+    var fieldY = y0 + 17
+    var fieldH = 17
+    var fieldW = w - 50
+    drawSearchField(g, font, x, fieldY, fieldW, fieldH, '플레이어 검색')
+    var refR = { x: x + fieldW + 4, y: fieldY, w: 46, h: fieldH }
+    var hovRef = hit(mx, my, refR.x, refR.y, refR.w, refR.h)
+    button(g, font, 'btn', 'btnHover', refR.x, refR.y, refR.w, refR.h, '새로고침', hovRef, true, C.ink)
     clicks.push({ x: refR.x, y: refR.y, w: refR.w, h: refR.h, kind: 'refresh' })
 
     var q = searchBox ? String(searchBox.getValue() || '').toLowerCase().trim() : ''
@@ -1304,79 +1687,56 @@
       if (q && String(o.name).toLowerCase().indexOf(q) < 0) continue
       list.push(o)
     }
-    var top = fieldY + 21
-    var rowH = 22
-    var area = S_L.rf.divY - 4 - top
-    var vis = Math.max(1, Math.floor(area / rowH))
+    var top = fieldY + fieldH + 2
+    var rowH = INV_ROW_H
+    var vis = visibleInvRows()
     var maxScroll = Math.max(0, list.length - vis)
     if (st.invScroll > maxScroll) st.invScroll = maxScroll
     if (st.invScroll < 0) st.invScroll = 0
     if (!list.length) {
       drawCenter(g, font, st.online.length ? '검색 결과가 없습니다' : '접속 중인 다른 플레이어가 없습니다',
-        S_L.right.x + S_L.right.w / 2, top + 26, 1, C.faint, false)
+        p.x + p.w / 2, top + 26, 1, C.inkFaint, false)
       return
     }
-    var sentMap = {}
-    for (var s2 = 0; s2 < st.sent.length; s2++) sentMap[String(st.sent[s2].name).toLowerCase()] = 1
     for (var j = 0; j < Math.min(vis, list.length - st.invScroll); j++) {
-      var p = list[st.invScroll + j]
-      var ry = top + j * rowH
-      var hov = hit(mx, my, x, ry, w, rowH - 2)
-      if (hov) fillRect(g, x, ry, w, rowH - 2, C.glass)
-      if (!txPadded(g, 'faceFrame', x + 2, ry + 2, 18, 18, PAD.faceFrame)) fillRect(g, x + 2, ry + 2, 18, 18, C.faceBg)
-      var face = null
-      try { face = faceTextureFor(p.uuid, p.name) } catch (eF) { face = null }
-      var drew = false
-      if (face) drew = drawFace(g, face, x + 4, ry + 4, 14)
-      if (!drew) drawCenter(g, font, initialOf(p.name), x + 11, ry + 7, 1, C.silver, false)
-      drawStr(g, font, fit(font, p.name, w - 76), x + 26, ry + 1, C.white, false)
-      drawStr(g, font, p.lv > 0 ? ('Lv.' + p.lv) : '생활 기록 없음', x + 26, ry + 11, C.faint, false)
-      var br = { x: x + w - 44, y: ry + 4, w: 44, h: 14 }
-      var wasSent = !!sentMap[String(p.name).toLowerCase()]
-      if (wasSent) {
-        button(g, font, 'btn', 'btnHover', br.x, br.y, br.w, br.h, '초대함', false, false, C.mintDim)
-      } else if (p.canInvite) {
-        button(g, font, 'btnMint', 'btnMintHover', br.x, br.y, br.w, br.h, '초대',
-          hit(mx, my, br.x, br.y, br.w, br.h), true, C.whiteHi)
-        clicks.push({ x: br.x, y: br.y, w: br.w, h: br.h, kind: 'invite', name: p.name })
-      } else {
-        button(g, font, 'btn', 'btnHover', br.x, br.y, br.w, br.h, '파티 있음', false, false, C.faint)
-      }
+      var pp = list[st.invScroll + j]
+      drawInviteRow(g, font, pp, x, w, top + j * rowH, mx, my, clicks)
     }
     if (maxScroll > 0) {
-      var trackX = S_L.right.x + S_L.right.w - 3
-      fillRect(g, trackX, top, 2, area, C.lineDim)
+      var trackX = p.x + p.w - 3
+      var area = p.y + p.h - 4 - top
+      fillRect(g, trackX, top, 2, area, C.lineSoft)
       var knobH = Math.max(10, Math.round(area * vis / list.length))
-      fillRect(g, trackX, top + Math.round((area - knobH) * (st.invScroll / maxScroll)), 2, knobH, C.mintDim)
+      fillRect(g, trackX, top + Math.round((area - knobH) * (st.invScroll / maxScroll)), 2, knobH, C.sage)
     }
   }
 
   // ── 초대 탭 > 동맹 ───────────────────────────────────────────
   function drawTabAlly(g, font, mx, my, clicks, x, w, top) {
-    drawStr(g, font, '동맹 파티 — 서로의 땅을 함께 씁니다', x, top, C.faint, false)
+    drawStr(g, font, fit(font, '동맹 파티 — 서로의 땅을 함께 씁니다', w), x, top, C.inkFaint, false)
     if (st.canManage) {
-      var addR = { x: x + w - 48, y: top - 3, w: 48, h: 14 }
-      button(g, font, 'btn', 'btnHover', addR.x, addR.y, addR.w, addR.h, '+ 동맹 맺기',
-        hit(mx, my, addR.x, addR.y, addR.w, addR.h), true, C.mintHi)
+      var addR = { x: x + w - 62, y: top + 13, w: 62, h: 14 }
+      button(g, font, 'btnSage', 'btnSageHover', addR.x, addR.y, addR.w, addR.h, '동맹 맺기',
+        hit(mx, my, addR.x, addR.y, addR.w, addR.h), true, C.offwhite)
       clicks.push({ x: addR.x, y: addR.y, w: addR.w, h: addR.h, kind: 'allyPick' })
     }
-    var listTop = top + 14
+    var listTop = top + 32
     var rows = st.allies
     if (!rows.length) {
-      drawCenter(g, font, '아직 동맹이 없습니다', S_L.right.x + S_L.right.w / 2, listTop + 26, 1, C.faint, false)
-      drawCenter(g, font, '다른 파티원을 동맹으로 맺어 보세요', S_L.right.x + S_L.right.w / 2, listTop + 40, 1, C.faint, false)
+      drawCenter(g, font, '아직 동맹이 없습니다', RIGHT.x + RIGHT.w / 2, listTop + 22, 1, C.inkFaint, false)
+      drawCenter(g, font, '다른 파티원을 동맹으로 맺어 보세요', RIGHT.x + RIGHT.w / 2, listTop + 36, 1, C.inkFaint, false)
       return
     }
-    var rowH = 22
-    var area = S_L.rf.divY - 4 - listTop
+    var rowH = 21
+    var area = PANEL.y + PANEL.h - 4 - listTop
     var vis = Math.max(1, Math.floor(area / rowH))
     for (var i = 0; i < Math.min(vis, rows.length); i++) {
       var a = rows[i]
       var ry = listTop + i * rowH
-      fillRect(g, x, ry, w, rowH - 2, C.glass)
-      drawStr(g, font, fit(font, a.team || a.name, w - 56), x + 6, ry + 5, C.silver, false)
-      var rem = { x: x + w - 42, y: ry + 3, w: 40, h: 14 }
+      fillRect(g, x, ry, w, rowH - 2, (0x2AFFF7E0 | 0))
+      drawStr(g, font, fit(font, a.team || a.name, w - 48), x + 6, ry + 5, C.ink, false)
       if (st.canManage) {
+        var rem = { x: x + w - 40, y: ry + 3, w: 38, h: 14 }
         button(g, font, 'btn', 'btnHover', rem.x, rem.y, rem.w, rem.h, '해제',
           hit(mx, my, rem.x, rem.y, rem.w, rem.h), true, C.red)
         clicks.push({ x: rem.x, y: rem.y, w: rem.w, h: rem.h, kind: 'allyRemove', uuid: a.uuid, name: a.team || a.name })
@@ -1386,204 +1746,214 @@
 
   // ── 설정 탭 ──────────────────────────────────────────────────
   function drawTabSettings(g, font, mx, my, clicks) {
-    var x = S_L.right.x + 8
-    var w = S_L.right.w - 16
-    // 이름
-    drawStr(g, font, '파티 이름', x, 78, C.muted, false)
-    if (!txNine(g, 'field', x, 87, w, 18, 4, PAD.field)) roundRect(g, x, 87, w, 18, 4, (0xCC453D33 | 0), C.line)
-    // 설명
-    drawStr(g, font, '설명', x, 109, C.muted, false)
-    if (!txNine(g, 'field', x, 118, w, 18, 4, PAD.field)) roundRect(g, x, 118, w, 18, 4, (0xCC453D33 | 0), C.line)
-    // 색
-    drawStr(g, font, '파티 색', x, 140, C.muted, false)
-    var swY = 150
+    var p = panelRect()
+    if (!txNine(g, 'frame', 'panel', p.x, p.y, p.w, p.h)) {
+      roundRect(g, p.x, p.y, p.w, p.h, 5, C.card, C.line)
+    }
+    var x = p.x + 8
+    var w = p.w - 16
+    drawStr(g, font, '파티 이름', x, p.y + 6, C.inkSoft, false)
+    if (!txNine(g, 'frame', 'field', x, p.y + 16, w, 17)) roundRect(g, x, p.y + 16, w, 17, 4, (0xFFD8CEBA | 0), C.line)
+    drawStr(g, font, '설명', x, p.y + 37, C.inkSoft, false)
+    if (!txNine(g, 'frame', 'field', x, p.y + 47, w, 17)) roundRect(g, x, p.y + 47, w, 17, 4, (0xFFD8CEBA | 0), C.line)
+    drawStr(g, font, '파티 색', x, p.y + 68, C.inkSoft, false)
+    var swY = p.y + 78
     var sw = 16
-    var gap = 3
+    var gap = 4
     for (var i = 0; i < S.COLORS.length; i++) {
       var cx = x + i * (sw + gap)
       var col = S.COLORS[i].hex
       var hex = S.parseHex(col)
       var colInt = (0xFF000000 | (hex.r << 16) | (hex.g << 8) | hex.b) | 0
       var chosen = String(st.settingColor).toUpperCase() === String(col).toUpperCase()
-      if (chosen) fillRect(g, cx - 1, swY - 1, sw + 2, sw + 2, C.whiteHi)
+      if (chosen) boxBorder(g, cx - 2, swY - 2, sw + 4, sw + 4, C.cream)
       fillRect(g, cx, swY, sw, sw, colInt)
-      fillRect(g, cx, swY, sw, 1, (0x44533817 | 0))
+      boxBorder(g, cx, swY, sw, sw, chosen ? C.sageDk : C.line)
+      fillRect(g, cx + 1, swY + 1, sw - 2, 1, (0x55FFFFFF | 0))
       clicks.push({ x: cx, y: swY, w: sw, h: sw, kind: 'color', color: col })
     }
-    var by = swY + sw + 3
-    var saveR = { x: x + w - 62, y: by, w: 62, h: 15 }
+    var by = p.y + 101
+    var saveR = { x: x + w - 64, y: by, w: 64, h: 16 }
     var disabled = !st.canManage
-    button(g, font, disabled ? 'btn' : 'btnMint', 'btnMintHover', saveR.x, saveR.y, saveR.w, saveR.h, '적용',
-      !disabled && hit(mx, my, saveR.x, saveR.y, saveR.w, saveR.h), !disabled, disabled ? C.faint : C.whiteHi)
+    button(g, font, disabled ? 'btn' : 'btnSage', 'btnSageHover', saveR.x, saveR.y, saveR.w, saveR.h, '적용',
+      !disabled && hit(mx, my, saveR.x, saveR.y, saveR.w, saveR.h), !disabled, disabled ? C.inkFaint : C.offwhite)
     if (!disabled) clicks.push({ x: saveR.x, y: saveR.y, w: saveR.w, h: saveR.h, kind: 'settingsSave' })
-    if (disabled) drawStr(g, font, '파티장만 바꿀 수 있습니다', x, by + 4, C.faint, false)
-    else drawStr(g, font, 'FTB 저장', x, by + 3, C.faint, false)
+    if (disabled) drawStr(g, font, '파티장만 바꿀 수 있습니다', x, by + 4, C.inkFaint, false)
+    else drawStr(g, font, fit(font, 'FTB 저장', w - 70), x, by + 4, C.inkFaint, false)
   }
 
-  // ── 우측 하단 (항상) ──────────────────────────────────────────
-  function drawFooter(g, font, mx, my, clicks) {
-    var f = S_L.rf
-    var x = S_L.right.x
-    var w = S_L.right.w
-    fillRect(g, x, f.divY, w, 1, C.line)
-    if (!st.hasParty) {
-      drawStr(g, font, fit(font, '파티에 가입하면 체력·위치·땅·파티 보이스를 함께 씁니다', w - 4), x + 2, f.voiceLabelY, C.muted, false)
-      var br2 = footerBtnRects()
-      button(g, font, 'btn', 'btnHover', br2.left.x, br2.left.y, br2.left.w, br2.left.h, '새로고침',
-        hit(mx, my, br2.left.x, br2.left.y, br2.left.w, br2.left.h), true, C.silver)
-      clicks.push({ x: br2.left.x, y: br2.left.y, w: br2.left.w, h: br2.left.h, kind: 'refresh' })
-      button(g, font, 'btn', 'btnHover', br2.right.x, br2.right.y, br2.right.w, br2.right.h, '청크 지도',
-        hit(mx, my, br2.right.x, br2.right.y, br2.right.w, br2.right.h), true, C.muted)
-      clicks.push({ x: br2.right.x, y: br2.right.y, w: br2.right.w, h: br2.right.h, kind: 'chunksInfo' })
-      return
-    }
-
-    // ── 파티 보이스 (내 설정 — 파티원 누구나 바꿀 수 있다)
+  // ── 우측 하단 — 파티 보이스 · 청크 공유 · 그룹 보이스 · 액션 버튼 ──
+  function drawVoiceRow(g, font, mx, my, clicks) {
+    var f = VOICE
+    var x = RIGHT.x
     var vOn = st.voiceOn
     var vReady = st.voiceReady
     var vCount = st.voiceCount
-    var vName = vOn ? C.whiteHi : C.muted
-    drawStr(g, font, '파티 보이스', x + 2, f.voiceLabelY, vName, false)
+    drawStr(g, font, '파티 보이스', x + 2, f.y + 2, C.ink, false)
     var vState = !vReady ? '준비 안 됨' : (vOn ? ('켜짐 · ' + vCount + '/' + st.count) : '꺼짐')
-    var vStateCol = !vReady ? C.faint : (vOn ? C.mint : C.faint)
-    var vtr = toggleRect()
-    drawRight(g, font, vState, vtr.x - 5, f.voiceLabelY, 1, vStateCol, false)
-    if (!txNine(g, vOn && vReady ? 'toggleOn' : 'toggleOff', vtr.x, vtr.y, vtr.w, vtr.h, 6, PAD.toggle)) {
-      roundRect(g, vtr.x, vtr.y, vtr.w, vtr.h, vtr.h / 2, vOn && vReady ? C.mintDim : C.glass, C.line)
-    }
-    var vKnob = 10
-    var vKnobX = vOn && vReady ? vtr.x + vtr.w - vKnob - 2 : vtr.x + 2
-    if (!iconAt(g, vOn && vReady ? 'knobOn' : 'knobOff', vKnobX, vtr.y + Math.round((vtr.h - vKnob) / 2), vKnob)) {
-      fillRect(g, vKnobX, vtr.y + 4, vKnob, vKnob, vOn && vReady ? C.whiteHi : C.silver)
-    }
+    var vStateCol = !vReady ? C.inkFaint : (vOn ? C.sage : C.inkFaint)
+    var vtr = voiceToggleRect()
+    drawRight(g, font, vState, vtr.x - 6, f.y + 2, 1, vStateCol, false)
+    var vHov = vReady && hit(mx, my, vtr.x - 2, vtr.y - 2, vtr.w + 4, vtr.h + 4)
+    drawToggle(g, vtr.x, vtr.y, vOn && vReady, vHov, vReady)
     if (vReady) clicks.push({ x: vtr.x - 2, y: vtr.y - 2, w: vtr.w + 4, h: vtr.h + 4, kind: 'voice' })
+  }
 
-    // ── 청크 공유 (파티장·부파티장)
-    drawStr(g, font, '청크 공유', x + 2, f.chunkLabelY, C.white, false)
-    var ctr = chunkToggleRect()
+  function drawChunkRow(g, font, mx, my, clicks) {
+    var c = CHUNK
+    var x = RIGHT.x
     var canToggle = st.hasParty && st.canManage && st.chunkReady
     var on = st.chunkShare
+    drawStr(g, font, '청크 공유', x + 2, c.y + 2, C.ink, false)
     var cState = !st.chunkReady ? 'FTB Chunks 없음' : (on ? '동맹에게 열림' : '파티만')
-    drawRight(g, font, cState, ctr.x - 5, f.chunkLabelY, 1, st.chunkReady ? C.faint : C.faint, false)
-    if (!txNine(g, on ? 'toggleOn' : 'toggleOff', ctr.x, ctr.y, ctr.w, ctr.h, 6, PAD.toggle)) {
-      roundRect(g, ctr.x, ctr.y, ctr.w, ctr.h, ctr.h / 2, on ? C.mintDim : C.glass, C.line)
-    }
-    var knobSize = 10
-    var knobX = on ? ctr.x + ctr.w - knobSize - 2 : ctr.x + 2
-    if (!iconAt(g, on ? 'knobOn' : 'knobOff', knobX, ctr.y + Math.round((ctr.h - knobSize) / 2), knobSize)) {
-      fillRect(g, knobX, ctr.y + 4, knobSize, knobSize, on ? C.whiteHi : C.silver)
-    }
+    var ctr = chunkToggleRect()
+    drawRight(g, font, cState, ctr.x - 6, c.y + 2, 1, !st.chunkReady ? C.inkFaint : (on ? C.sage : C.inkSoft), false)
+    var cHov = canToggle && hit(mx, my, ctr.x - 2, ctr.y - 2, ctr.w + 4, ctr.h + 4)
+    drawToggle(g, ctr.x, ctr.y, on, cHov, canToggle)
     if (canToggle) clicks.push({ x: ctr.x - 2, y: ctr.y - 2, w: ctr.w + 4, h: ctr.h + 4, kind: 'chunk' })
-
-
-    var br = footerBtnRects()
-    if (st.hasParty) {
-      var dangerLabel = st.isOwner ? '파티 해산' : '파티 탈퇴'
-      var dangerKind = st.isOwner ? 'disband' : 'leave'
-      button(g, font, 'btnDanger', 'btnDangerHover', br.left.x, br.left.y, br.left.w, br.left.h, dangerLabel,
-        hit(mx, my, br.left.x, br.left.y, br.left.w, br.left.h), true, C.red)
-      clicks.push({ x: br.left.x, y: br.left.y, w: br.left.w, h: br.left.h, kind: dangerKind })
-      button(g, font, 'btnMint', 'btnMintHover', br.right.x, br.right.y, br.right.w, br.right.h, '초대하기',
-        hit(mx, my, br.right.x, br.right.y, br.right.w, br.right.h), true, C.whiteHi)
-      clicks.push({ x: br.right.x, y: br.right.y, w: br.right.w, h: br.right.h, kind: 'tab', tab: 'invite' })
-    } else {
-      button(g, font, 'btn', 'btnHover', br.left.x, br.left.y, br.left.w, br.left.h, '새로고침',
-        hit(mx, my, br.left.x, br.left.y, br.left.w, br.left.h), true, C.silver)
-      clicks.push({ x: br.left.x, y: br.left.y, w: br.left.w, h: br.left.h, kind: 'refresh' })
-      button(g, font, 'btn', 'btnHover', br.right.x, br.right.y, br.right.w, br.right.h, 'FTB Chunks',
-        hit(mx, my, br.right.x, br.right.y, br.right.w, br.right.h), true, C.muted)
-      clicks.push({ x: br.right.x, y: br.right.y, w: br.right.w, h: br.right.h, kind: 'chunksInfo' })
-    }
   }
 
   // 그룹 보이스 줄 — 누르면 pv-addon-groups 의 그룹 화면(음성 설정 > Groups 탭)이 열린다
   function drawGroupRow(g, font, mx, my, clicks) {
-    var f = S_L.rf
-    var x = S_L.right.x
-    var w = S_L.right.w
-    var gy = f.groupY
+    var gr = groupRect()
     var gi = groupInfo()
-    var hov = hit(mx, my, x, gy, w, f.groupH)
-    // '칸' — 유리 바탕 + 민트 테두리 (텍스처 없이도 항상 보이게)
-    fillRect(g, x, gy, w, f.groupH, hov ? (0x3A533817 | 0) : (0x24533817 | 0))
-    boxBorder(g, x, gy, w, f.groupH, hov ? C.mintHi : C.mintDim)
-    drawStr(g, font, '그룹 보이스', x + 6, gy + 4, C.white, false)
+    var hov = hit(mx, my, gr.x, gr.y, gr.w, gr.h)
+    if (!txNine(g, 'frame', 'rowBar', gr.x, gr.y, gr.w, gr.h)) {
+      roundRect(g, gr.x, gr.y, gr.w, gr.h, 5, C.paperHi, C.line)
+    }
+    if (hov) fillRect(g, gr.x + 2, gr.y + 2, gr.w - 4, gr.h - 4, (0x2EFFF7E0 | 0))
+    drawStr(g, font, '그룹 보이스', gr.x + 8, gr.y + 4, C.ink, false)
     var gText = !gi.ok ? '연결 안 됨' : (gi.has ? (gi.name + ' · ' + gi.online + '/' + gi.count) : '참여 없음')
-    var gCol = !gi.ok ? C.faint : (gi.has ? C.mint : C.muted)
-    drawRight(g, font, fit(font, gText, w - 84), x + w - 14, gy + 4, 1, gCol, false)
-    drawRight(g, font, '›', x + w - 5, gy + 3, 1, hov ? C.mintHi : C.muted, false)
-    clicks.push({ x: x, y: gy, w: w, h: f.groupH, kind: 'groups' })
+    var gCol = !gi.ok ? C.inkFaint : (gi.has ? C.sage : C.inkSoft)
+    drawRight(g, font, fit(font, gText, gr.w - 72), gr.x + gr.w - 18, gr.y + 4, 1, gCol, false)
+    if (!txIcon(g, 'chevron', gr.x + gr.w - 13, gr.y + 3, 11)) {
+      drawRight(g, font, '›', gr.x + gr.w - 5, gr.y + 4, 1, hov ? C.sage : C.inkSoft, false)
+    }
+    clicks.push({ x: gr.x, y: gr.y, w: gr.w, h: gr.h, kind: 'groups' })
+  }
+
+  function drawFooter(g, font, mx, my, clicks) {
+    var br = footerBtnRects()
+    if (!st.hasParty) {
+      drawStr(g, font, fit(font, '파티에 가입하면 체력·위치·땅·', RIGHT.w - 4), RIGHT.x + 2, 224, C.inkSoft, false)
+      drawStr(g, font, fit(font, '파티 보이스를 함께 씁니다', RIGHT.w - 4), RIGHT.x + 2, 235, C.inkSoft, false)
+      drawGroupRow(g, font, mx, my, clicks)
+      var hovR = hit(mx, my, br.left.x, br.left.y, br.left.w, br.left.h)
+      button(g, font, 'btn', 'btnHover', br.left.x, br.left.y, br.left.w, br.left.h, '새로고침', hovR, true, C.ink)
+      clicks.push({ x: br.left.x, y: br.left.y, w: br.left.w, h: br.left.h, kind: 'refresh' })
+      var hovC = hit(mx, my, br.right.x, br.right.y, br.right.w, br.right.h)
+      button(g, font, 'btnSage', 'btnSageHover', br.right.x, br.right.y, br.right.w, br.right.h, '청크 지도', hovC, true, C.offwhite)
+      clicks.push({ x: br.right.x, y: br.right.y, w: br.right.w, h: br.right.h, kind: 'chunksInfo' })
+      return
+    }
+
+    drawVoiceRow(g, font, mx, my, clicks)
+    drawChunkRow(g, font, mx, my, clicks)
+    drawGroupRow(g, font, mx, my, clicks)
+
+    var dangerLabel = st.isOwner ? '파티 해산' : '파티 탈퇴'
+    var dangerKind = st.isOwner ? 'disband' : 'leave'
+    var hovD = hit(mx, my, br.left.x, br.left.y, br.left.w, br.left.h)
+    button(g, font, 'btnDanger', 'btnDangerHover', br.left.x, br.left.y, br.left.w, br.left.h, dangerLabel, hovD, true, C.offwhite)
+    clicks.push({ x: br.left.x, y: br.left.y, w: br.left.w, h: br.left.h, kind: dangerKind })
+    var hovI = hit(mx, my, br.right.x, br.right.y, br.right.w, br.right.h)
+    button(g, font, 'btnSage', 'btnSageHover', br.right.x, br.right.y, br.right.w, br.right.h, '초대하기', hovI, true, C.offwhite)
+    clicks.push({ x: br.right.x, y: br.right.y, w: br.right.w, h: br.right.h, kind: 'tab', tab: 'invite' })
   }
 
   // ══════════════════════════════════════════════════════════════
-  //  그리기 — 미가입 화면
+  //  그리기 — 미가입 화면 (새 파티 만들기 · 받은 초대)
   // ══════════════════════════════════════════════════════════════
-  function drawNoParty(g, font, mx, my, clicks) {
-    var n = S_L.nobody
-    var c = n.card
-    if (!txNine(g, 'card', c.x, c.y, c.w, c.h, 10, PAD.card)) roundRect(g, c.x, c.y, c.w, c.h, 8, C.glass, C.line)
-    if (!iconAt(g, 'logo', n.logoX, n.logoY, n.logo)) dot(g, n.logoX + n.logo / 2, n.logoY + n.logo / 2, 4, C.mint)
-    drawStrScaled(g, font, '새 파티 만들기', n.titleX, n.titleY, n.titleScale, C.whiteHi, false)
-    drawStr(g, font, '이름을 정하면 바로 파티가 만들어집니다', n.subX, n.subY, C.muted, false)
+  function drawCreateCard(g, font, mx, my, clicks) {
+    var n = NOBODY.card
+    if (!txNine(g, 'frame', 'card', n.x, n.y, n.w, n.h)) {
+      roundRect(g, n.x, n.y, n.w, n.h, 6, C.sand, C.line)
+    }
+    var x = n.x + 14
+    var w = n.w - 28
+    if (!txIcon(g, 'banner', x, n.y + 12, 30)) dot(g, x + 15, n.y + 27, 4, C.sage)
+    drawStrScaled(g, font, '새 파티 만들기', x + 38, n.y + 15, 1.35, C.ink, false)
+    drawStr(g, font, fit(font, '이름을 정하면 바로 파티가 만들어집니다', w - 38), x + 38, n.y + 31, C.inkSoft, false)
 
-    drawStr(g, font, '파티 이름', n.nameBox.x, n.nameLabelY, C.muted, false)
-    if (!txNine(g, 'field', n.nameBox.x, n.nameBox.y, n.nameBox.w, n.nameBox.h, 4, PAD.field)) {
-      roundRect(g, n.nameBox.x, n.nameBox.y, n.nameBox.w, n.nameBox.h, 4, (0xCC453D33 | 0), C.line)
+    drawStr(g, font, '파티 이름', x, n.y + 48, C.inkSoft, false)
+    var fb = { x: x, y: n.y + 58, w: w, h: 20 }
+    if (!txNine(g, 'frame', 'field', fb.x, fb.y, fb.w, fb.h)) {
+      roundRect(g, fb.x, fb.y, fb.w, fb.h, 4, (0xFFD8CEBA | 0), C.line)
     }
     if (!createBox || String(createBox.getValue() || '') === '') {
-      drawStr(g, font, '예) 아스테리아 길드', n.nameBox.x + 6, n.nameBox.y + 5, C.faint, false)
+      drawStr(g, font, '예) 아스테리아 길드', fb.x + 8, fb.y + 6, C.inkFaint, false)
     }
 
-    drawStr(g, font, '파티 색', n.nameBox.x, n.colorLabelY, C.muted, false)
+    drawStr(g, font, '파티 색', x, n.y + 84, C.inkSoft, false)
+    var sw = 20
+    var gap = 5
+    var swY = n.y + 95
     for (var i = 0; i < S.COLORS.length; i++) {
-      var cx = n.nameBox.x + i * (n.sw + n.swGap)
+      var cx = x + i * (sw + gap)
       var hex = S.parseHex(S.COLORS[i].hex)
       var colInt = (0xFF000000 | (hex.r << 16) | (hex.g << 8) | hex.b) | 0
       var chosen = String(st.settingColor).toUpperCase() === String(S.COLORS[i].hex).toUpperCase()
-      if (chosen) fillRect(g, cx - 1, n.swY - 1, n.sw + 2, n.sw + 2, C.whiteHi)
-      fillRect(g, cx, n.swY, n.sw, n.sw, colInt)
-      fillRect(g, cx, n.swY, n.sw, 1, (0x44533817 | 0))
-      clicks.push({ x: cx, y: n.swY, w: n.sw, h: n.sw, kind: 'color', color: S.COLORS[i].hex })
+      if (chosen) boxBorder(g, cx - 2, swY - 2, sw + 4, sw + 4, C.cream)
+      fillRect(g, cx, swY, sw, sw, colInt)
+      boxBorder(g, cx, swY, sw, sw, chosen ? C.sageDk : C.line)
+      fillRect(g, cx + 1, swY + 1, sw - 2, 1, (0x55FFFFFF | 0))
+      clicks.push({ x: cx, y: swY, w: sw, h: sw, kind: 'color', color: S.COLORS[i].hex })
     }
 
-    var mk = n.make
-    var hov = hit(mx, my, mk.x, mk.y, mk.w, mk.h)
-    button(g, font, 'btnMint', 'btnMintHover', mk.x, mk.y, mk.w, mk.h, '파티 만들기', hov, true, C.whiteHi)
+    var mk = { x: x, y: n.y + 125, w: 156, h: 24 }
+    button(g, font, 'btnSage', 'btnSageHover', mk.x, mk.y, mk.w, mk.h, '파티 만들기',
+      hit(mx, my, mk.x, mk.y, mk.w, mk.h), true, C.offwhite)
     clicks.push({ x: mk.x, y: mk.y, w: mk.w, h: mk.h, kind: 'create' })
-    drawStr(g, font, S.NAME_MIN + '~' + S.NAME_MAX + '자 · 만든 사람이 파티장이 됩니다', n.nameBox.x, n.hintY, C.faint, false)
-    fillRect(g, n.nameBox.x, n.hintY + 12, n.nameBox.w, 1, C.lineDim)
-    drawStr(g, font, '파티를 만들면 초대 탭에서 친구를 부를 수 있어요', n.nameBox.x, n.hintY + 18, C.faint, false)
+    drawStr(g, font, S.NAME_MIN + '~' + S.NAME_MAX + '자 · 만든 사람이 파티장이 됩니다', x, n.y + 156, C.inkFaint, false)
+    fillRect(g, x, n.y + 169, w, 1, C.lineSoft)
+    fillRect(g, x, n.y + 170, w, 1, C.hiLine)
+    drawStr(g, font, fit(font, '파티를 만들면 초대 탭에서 친구를 부를 수 있어요', w), x, n.y + 175, C.inkFaint, false)
+  }
 
-    // 받은 초대
-    var x = S_L.right.x + 4
-    var w = S_L.right.w - 8
-    drawStr(g, font, '받은 초대', x, S_L.body.y0 - 14, C.muted, false)
+  function drawInvitePanel(g, font, mx, my, clicks) {
+    var iv = NOBODY.inv
+    if (!txNine(g, 'frame', 'panel', iv.x, iv.y, iv.w, iv.h)) {
+      roundRect(g, iv.x, iv.y, iv.w, iv.h, 5, C.card, C.line)
+    }
+    var x = iv.x + 8
+    var w = iv.w - 16
+    drawStr(g, font, '받은 초대', x, iv.y + 8, C.inkSoft, false)
+    drawRight(g, font, st.invites.length ? (st.invites.length + '건') : '', x + w, iv.y + 8, 1, C.sage, false)
     if (!st.invites.length) {
-      drawCenter(g, font, '받은 초대가 없습니다', S_L.right.x + S_L.right.w / 2, S_L.body.y0 + 26, 1, C.faint, false)
-      drawCenter(g, font, '초대되면 채팅에 [수락] 단추가 뜹니다', S_L.right.x + S_L.right.w / 2, S_L.body.y0 + 40, 1, C.faint, false)
+      var iy = iv.y + 62
+      drawCenter(g, font, '받은 초대가 없습니다', iv.x + iv.w / 2, iy, 1, C.inkSoft, false)
+      drawCenter(g, font, '초대되면 채팅에 [수락] 단추가 뜹니다', iv.x + iv.w / 2, iy + 14, 1, C.inkFaint, false)
       return
     }
-    var rowH = 48
-    var area = S_L.rf.divY - 6 - S_L.body.y0
+    var rowH = 46
+    var top = iv.y + 24
+    var area = iv.y + iv.h - 6 - top
     var vis = Math.max(1, Math.floor(area / rowH))
     for (var j = 0; j < Math.min(vis, st.invites.length); j++) {
       var inv = st.invites[j]
-      var ry = S_L.body.y0 + j * rowH
-      if (!txNine(g, 'card', x, ry, w, rowH - 6, 6, PAD.card)) roundRect(g, x, ry, w, rowH - 6, 6, C.glass, C.line)
+      var ry = top + j * rowH
+      if (!txNine(g, 'frame', 'card', x, ry, w, rowH - 4)) roundRect(g, x, ry, w, rowH - 4, 5, C.sand, C.line)
       var hex2 = S.parseHex(inv.color)
       var cInt = (0xFF000000 | (hex2.r << 16) | (hex2.g << 8) | hex2.b) | 0
-      fillRect(g, x + 7, ry + 8, 3, 10, cInt)
-      drawStr(g, font, fit(font, inv.name, w - 26), x + 14, ry + 6, C.white, false)
+      fillRect(g, x + 7, ry + 7, 3, 12, cInt)
+      fillRect(g, x + 7, ry + 7, 1, 12, (0x66FFFFFF | 0))
+      drawStr(g, font, fit(font, inv.name, w - 24), x + 14, ry + 5, C.ink, false)
       var sub2 = inv.inviter + '님 초대' + (inv.count > 0 ? ' · ' + inv.count + '명' : '')
-      drawStr(g, font, fit(font, sub2, w - 26), x + 14, ry + 17, C.faint, false)
-      var aw = 54
-      var ar = { x: x + w - aw * 2 - 10, y: ry + 26, w: aw, h: 14 }
-      var rr = { x: x + w - aw - 4, y: ry + 26, w: aw, h: 14 }
-      button(g, font, 'btnMint', 'btnMintHover', ar.x, ar.y, aw, 14, '수락', hit(mx, my, ar.x, ar.y, aw, 14), true, C.whiteHi)
-      button(g, font, 'btn', 'btnHover', rr.x, rr.y, aw, 14, '거절', hit(mx, my, rr.x, rr.y, aw, 14), true, C.silver)
+      drawStr(g, font, fit(font, sub2, w - 24), x + 14, ry + 15, C.inkSoft, false)
+      var aw = 52
+      var aw2 = 40
+      var ar = { x: x + w - aw - aw2 - 8 - 3, y: ry + 26, w: aw, h: 14 }
+      var rr = { x: x + w - aw2 - 5, y: ry + 26, w: aw2, h: 14 }
+      button(g, font, 'btnSage', 'btnSageHover', ar.x, ar.y, aw, 14, '수락', hit(mx, my, ar.x, ar.y, aw, 14), true, C.offwhite)
+      button(g, font, 'btn', 'btnHover', rr.x, rr.y, aw2, 14, '거절', hit(mx, my, rr.x, rr.y, aw2, 14), true, C.ink)
       clicks.push({ x: ar.x, y: ar.y, w: aw, h: 14, kind: 'accept', short: inv.short })
-      clicks.push({ x: rr.x, y: rr.y, w: aw, h: 14, kind: 'decline', short: inv.short })
+      clicks.push({ x: rr.x, y: rr.y, w: aw2, h: 14, kind: 'decline', short: inv.short })
     }
+  }
+
+  function drawNoParty(g, font, mx, my, clicks) {
+    drawCreateCard(g, font, mx, my, clicks)
+    drawInvitePanel(g, font, mx, my, clicks)
   }
 
   // ══════════════════════════════════════════════════════════════
@@ -1591,21 +1961,23 @@
   // ══════════════════════════════════════════════════════════════
   function drawConfirm(g, font, mx, my, clicks) {
     if (!st.confirm) return
-    var cf = S_L.confirm
+    var cf = CONFIRM
     var r = confirmRects()
-    fillRect(g, 0, 0, W, H, (0x99000000 | 0))
-    if (!txPadded(g, 'confirm', r.cx, r.cy, cf.w, cf.h, PAD.confirm)) {
-      roundRect(g, r.cx, r.cy, cf.w, cf.h, 10, (0xF0A88A4F | 0), C.line)
+    if (!txNine(g, 'frame', 'shadow', r.cx - 6, r.cy - 4, cf.w + 12, cf.h + 10)) {}
+    if (!txNine(g, 'frame', 'win', r.cx, r.cy, cf.w, cf.h)) {
+      roundRect(g, r.cx, r.cy, cf.w, cf.h, 10, C.paperHi, C.edgeDark)
+      boxBorder(g, r.cx + 4, r.cy + 4, cf.w - 8, cf.h - 8, C.line)
     }
-    drawStrScaled(g, font, st.confirm.title, r.cx + 16, r.cy + 16, 1.2, C.whiteHi, false)
+    var tx = r.cx + 18
+    drawStrScaled(g, font, st.confirm.title, tx, r.cy + 14, 1.2, C.ink, false)
     var lines = String(st.confirm.body || '').split('\n')
     for (var i = 0; i < lines.length && i < 3; i++) {
-      drawStr(g, font, fit(font, lines[i], cf.w - 32), r.cx + 16, r.cy + 40 + i * 12, C.muted, false)
+      drawStr(g, font, fit(font, lines[i], cf.w - 36), tx, r.cy + 36 + i * 11, C.inkSoft, false)
     }
     button(g, font, 'btn', 'btnHover', r.cancel.x, r.cancel.y, r.cancel.w, r.cancel.h, '취소',
-      hit(mx, my, r.cancel.x, r.cancel.y, r.cancel.w, r.cancel.h), true, C.silver)
+      hit(mx, my, r.cancel.x, r.cancel.y, r.cancel.w, r.cancel.h), true, C.ink)
     button(g, font, 'btnDanger', 'btnDangerHover', r.ok.x, r.ok.y, r.ok.w, r.ok.h, st.confirm.ok || '확인',
-      hit(mx, my, r.ok.x, r.ok.y, r.ok.w, r.ok.h), true, C.red)
+      hit(mx, my, r.ok.x, r.ok.y, r.ok.w, r.ok.h), true, C.offwhite)
     clicks.push({ x: r.cancel.x, y: r.cancel.y, w: r.cancel.w, h: r.cancel.h, kind: 'confirmCancel' })
     clicks.push({ x: r.ok.x, y: r.ok.y, w: r.ok.w, h: r.ok.h, kind: 'confirmOk' })
   }
@@ -1614,14 +1986,14 @@
     if (!st.msg) return
     var age = Date.now() - st.msgAt
     if (age > 4000) return
-    var alpha = age > 3200 ? Math.max(0, 1 - (age - 3200) / 800) : 1
-    var col = st.msgKind === 'err' ? C.red : (st.msgKind === 'ok' ? C.mintHi : C.silver)
-    var w = Math.min(W - 60, textW(font, st.msg) + 24)
-    var x = (W - w) / 2
-    var y = 244
-    fillRect(g, x, y, w, 14, (0xE6A18142 | 0))
-    boxBorder(g, x, y, w, 14, (0x44533817 | 0))
-    drawCenter(g, font, fit(font, st.msg, w - 12), W / 2, y + 3, 1, col, false)
+    var col = st.msgKind === 'err' ? (0xFFFFD2C2 | 0) : (st.msgKind === 'ok' ? (0xFFD6EFC0 | 0) : C.cream)
+    var w = Math.min(M.w - 40, textW(font, st.msg) + 26)
+    var x = Math.round(M.x + (M.w - w) / 2)
+    var y = 301
+    if (!txNine(g, 'frame', 'pillDark', x, y, w, 13)) {
+      roundRect(g, x, y, w, 13, 5, C.edgeDark, C.sageDk)
+    }
+    drawCenter(g, font, fit(font, st.msg, w - 14), M.x + M.w / 2, y + 2, 1, col, false)
   }
 
   // ══════════════════════════════════════════════════════════════
@@ -1638,7 +2010,7 @@
     try { b.setMaxLength(maxLen) } catch (e1) {}
     try { b.setValue(String(value || '')) } catch (e2) {}
     try { b.setBordered(false) } catch (e3) {}
-    try { b.setTextColor((0xFF453D33 | 0)) } catch (e4) {}
+    try { b.setTextColor((0xFF2E2A22 | 0)) } catch (e4) {}
     try { b.setTextShadow(false) } catch (e5) {}
     return b
   }
@@ -1669,13 +2041,13 @@
   function syncBoxes(screen) {
     if (!screen) return
     var L = layout(screen.width, screen.height)
-    var n = S_L.nobody
-    if (createBox) placeBox(createBox, L, n.nameBox.x + 4, n.nameBox.y + 3, n.nameBox.w - 8, n.nameBox.h - 6)
-    if (searchBox) placeBox(searchBox, L, S_L.right.x + 8 + 19, S_L.body.y0 + 15, S_L.right.w - 16 - 42 - 22, 12)
-    if (nameBox) placeBox(nameBox, L, S_L.right.x + 12, 90, S_L.right.w - 24, 12)
-    if (descBox) placeBox(descBox, L, S_L.right.x + 12, 121, S_L.right.w - 24, 12)
+    var nc = NOBODY.card
+    if (createBox) placeBox(createBox, L, nc.x + 14 + 6, nc.y + 58 + 3, nc.w - 28 - 12, 13)
+    if (searchBox) placeBox(searchBox, L, RIGHT.x + 8 + 16, PANEL.y + 5 + 17 + 2, RIGHT.w - 16 - 50 - 20, 13)
+    if (nameBox) placeBox(nameBox, L, RIGHT.x + 12, PANEL.y + 19, RIGHT.w - 24, 12)
+    if (descBox) placeBox(descBox, L, RIGHT.x + 12, PANEL.y + 50, RIGHT.w - 24, 12)
     try { if (createBox) createBox.visible = !st.hasParty } catch (e1) {}
-    try { if (searchBox) searchBox.visible = st.hasParty && st.tab === 'invite' } catch (e2) {}
+    try { if (searchBox) searchBox.visible = st.hasParty && st.tab === 'invite' && invMode === 'invite' && !st.allyFor } catch (e2) {}
     try {
       if (nameBox) nameBox.visible = st.hasParty && st.tab === 'settings' && st.canManage
       if (descBox) descBox.visible = st.hasParty && st.tab === 'settings' && st.canManage
@@ -1794,6 +2166,7 @@
   }
 
   function handleClick(kind, a, mx, my) {
+    if (kind === 'sideTab') return switchSideTab(a.id)
     if (kind === 'close') return closeScreen()
     if (kind === 'tab') return switchTab(a.tab)
     if (kind === 'selMember') {
@@ -1936,6 +2309,7 @@
           var vmy = (my - L.oy) / k
           syncBoxes(this)
           syncBoxValues()
+          if (st.confirm) fillRect(g, 0, 0, this.width, this.height, C.dimSoft)
           try {
             g.pose().pushPose()
             g.pose().translate(L.ox, L.oy, 0)
@@ -1943,6 +2317,7 @@
           } catch (eP) {}
           clickPool = []
           drawWindow(g)
+          drawSidebar(g, font, vmx, vmy, clickPool)
           drawHeader(g, font, vmx, vmy, clickPool)
           if (st.hasParty) {
             drawTabs(g, font, vmx, vmy, clickPool)
@@ -1955,8 +2330,8 @@
             drawNoParty(g, font, vmx, vmy, clickPool)
             drawFooter(g, font, vmx, vmy, clickPool)
           }
-          drawConfirm(g, font, vmx, vmy, clickPool)
           drawToast(g, font)
+          drawConfirm(g, font, vmx, vmy, clickPool)
           try { g.pose().popPose() } catch (ePop) {}
           // 입력칸은 화면 좌표에 직접 그린다 (글자 크기는 게임 폰트 그대로)
           drawBox(g, createBox, this, mx, my)
@@ -2004,16 +2379,18 @@
         var vy = (my - L.oy) / L.k
         if (!st.hasParty) return false
         if (st.confirm) return false
-        if (vx >= S_L.left.x && vx <= S_L.left.x + S_L.left.w && vy >= S_L.left.y && vy <= S_L.left.y + S_L.left.h) {
+        // 왼쪽 파티원 목록
+        if (vx >= LEFT.x && vx <= LEFT.x + LEFT.w && vy >= LEFT.y && vy <= LEFT.y + LEFT.viewH) {
           var vis = visibleCards()
           var max = Math.max(0, st.members.length - vis)
           if (max <= 0) return false
           if (sy > 0 && st.scroll > 0) { st.scroll--; return true }
           if (sy < 0 && st.scroll < max) { st.scroll++; return true }
         }
-        if (st.tab === 'invite' && vx >= S_L.right.x && vx <= S_L.right.x + S_L.right.w && vy >= S_L.body.y0 && vy <= S_L.rf.divY) {
-          var area = S_L.rf.divY - 6 - (S_L.body.y0 + 26)
-          var vis2 = Math.max(1, Math.floor(area / 30))
+        // 초대 목록
+        if (st.tab === 'invite' && invMode === 'invite' && !st.allyFor &&
+            vx >= RIGHT.x && vx <= RIGHT.x + RIGHT.w && vy >= INV_LIST_TOP && vy <= PANEL.y + PANEL.h) {
+          var vis2 = visibleInvRows()
           var max2 = Math.max(0, st.online.length - vis2)
           if (max2 <= 0) return false
           if (sy > 0 && st.invScroll > 0) { st.invScroll--; return true }
@@ -2099,9 +2476,7 @@
 
   // 생활 수첩의 '파티' 탭이 부른다 → global.PartyShared.cli (Life_Client_v18)
   //   ⚠ KubeJS 1.21 은 client/server 스크립트가 global 에 '키'를 새로 만들지 못한다.
-  //      (global.PartyClient = {...} 로 쓰면 이 파일 로드가 통째로 실패한다 —
-  //       'global' cannot be assigned to in client or server scripts)
-  //      규칙은 global 의 '키'에만 걸린다. startup(Party_Shared_v2)이 담아 둔 객체의
+  //      global 의 '키'에만 걸린다. startup(Party_Shared_v2)이 담아 둔 객체의
   //      '속성'은 그대로 채울 수 있으므로, 그 그릇(cli)에만 넣는다.
   if (!S.cli) S.cli = {}
   var CLI = S.cli
@@ -2121,8 +2496,11 @@
       gState.at = 0
       gState.has = false
       gState.name = ''
-    }
+    },
+    // QA·미리보기용 — 마지막 render 가 만든 클릭 영역(블록 좌표)
+    clicks: function () { return clickPool.slice() },
+    layout: function () { return LAY }
   }
 
-  console.info(logTag + '클라이언트 준비 완료 ( /파티 )')
+  console.info(logTag + '클라이언트 준비 완료 ( /파티 ) — 인벤토리 9탭 일체형 v3')
 })()
