@@ -2,6 +2,18 @@
 // 생활 수첩 + 인벤토리 확장 창 + 왼쪽 사이드 독 + 장신구(Curios) 칸 + 위치 공유 HUD
 // 필요: kubejs/startup_scripts/Life_Shared_v3.js + kubejs/server_scripts/Life_Server_v5.js
 //
+// v18.5 — 슬롯 홈 밝기 & 고퀄리티 컬러 아이콘 리뉴얼 (좌표·배치·기능 그대로, 그림만)
+//   · 슬롯 홈(frame.png well · wellHot): 어둡고 칙칙하던 홈을 환하고 깔끔한 웜 베이지-샌드 톤으로
+//     (#BDB29B~#C4B9A2 · 위쪽 얇은 그림자 #9C9079 · 아래쪽 은은한 빛 #D9D0BD · 핫바만 한 톤 구분).
+//   · icons.png 를 16x16 단색 도트(128x64) → 48x48 컬러 RPG 아이콘 33종(384x240 · 8열x5행)으로
+//     전면 교체. TEX_SIZE.icons 와 IC 좌표·txIcon 소스 UV(48)를 새 아틀라스에 맞춘다.
+//     화면에 그려지는 크기(16 · 12)와 위치는 그대로 — 텍스처 밀도만 올려 선명하게.
+//   · 사이드 9탭 · 머리 문장 · 동전 · 정렬 4버튼 · 제작 화살표까지 전부 컬러 아이콘 텍스처로
+//     (은전·정렬·제작 화살표는 코드 픽셀 drawCoinIcon/drawSortIcon/제작 화살표를 텍스처 우선으로
+//      바꾸고, 텍스처가 없을 때만 예전 코드 픽셀로 폴백).
+//   · 빈 칸 실루엣(갑옷 투구·갑옷·바지·부츠·방패, 장신구 12칸)은 은은한 실버-브론즈 톤으로 절제.
+//     캐릭터 탭만 컬러 기사 투구(knight) 글리프로 분리, 갑옷 3칸은 바지(leggings) · 보조손은 방패(shield).
+//
 // v18.4 — 돈 명판 잘 보이게 + 장신구 칸 '제작법 보기' 툴팁 제거
 //   · 돈 명판: 밝은 양피지 위에서 chip 텍스처가 배경에 묻혀 안 보였다. 텍스처 대신
 //     진한 양피지 그라데이션 + 진갈색 이중 테두리로 직접 그리고, 금액 글자를 조금 키운다.
@@ -273,8 +285,8 @@
     paper2: (0xFFBEB29A | 0),
     paperDk: (0xFFAFA38B | 0),
     paperEdge: (0xFF6E6654 | 0),
-    slot: (0xFFAEA28A | 0),
-    slotS: (0xFF6E6654 | 0),
+    slot: (0xFFBEB39C | 0),
+    slotS: (0xFF9C9079 | 0),
     // 글자 — 차분한 베이지 위 짙은 에스프레소 올리브
     ink: (0xFF2E2A22 | 0),
     inkSoft: (0xFF57503F | 0),
@@ -315,7 +327,7 @@
   var TEX_SIZE = {
     frame: [256, 256],
     widgets: [256, 128],
-    icons: [128, 64],
+    icons: [384, 240],
     book: [520, 302]
   }
 
@@ -347,20 +359,25 @@
     node_off: [0, 80, 18, 18], node_on: [20, 80, 18, 18], node_done: [40, 80, 18, 18],
     close0: [60, 80, 14, 14], close1: [76, 80, 14, 14]
   }
-  // 아이콘 (icons.png) — 16x16
+  // 아이콘 (icons.png) — 48x48 셀 · 8열 x 5행 (TEX_SIZE.icons = 384x240 · 4배 슈퍼샘플)
+  //   v18.5 — 전 아이콘 고퀄리티 컬러 리뉴얼. 화면에는 size(16 등) 그대로 그리고 소스만 48x48.
+  //   빈 칸 실루엣(투구·갑옷·바지·부츠·방패·장신구)은 은은한 실버-브론즈, 탭·동전·정렬·화살표는 컬러.
+  var ICON_CELL = 48
   var IC = {
-    helmet: [0, 0, 16, 16], sprout: [16, 0, 16, 16], coinbag: [32, 0, 16, 16],
-    map: [48, 0, 16, 16], party: [64, 0, 16, 16], crest: [80, 0, 16, 16],
-    gear: [96, 0, 16, 16], coin: [112, 0, 16, 16],
-    necklace: [0, 16, 16, 16], ring: [16, 16, 16, 16], belt: [32, 16, 16, 16],
-    charm: [48, 16, 16, 16], back: [64, 16, 16, 16], head: [80, 16, 16, 16],
-    hands: [96, 16, 16, 16], feet: [112, 16, 16, 16],
-    trinket: [0, 32, 16, 16], arrow: [16, 32, 16, 16], lock: [32, 32, 16, 16],
-    check: [48, 32, 16, 16], book: [64, 32, 16, 16],
-    // v16 사이드 탭 — 출석(달력+도장) · 랭킹(왕관) · 거래소(저울)
-    calendar: [80, 32, 16, 16], crown: [96, 32, 16, 16], scales: [112, 32, 16, 16],
-    // v17.2 우편함 탭 — 봉투 (빈 줄 y=48 첫 칸)
-    mail: [0, 48, 16, 16]
+    helmet: [0, 0, 48, 48], sprout: [48, 0, 48, 48], coinbag: [96, 0, 48, 48],
+    map: [144, 0, 48, 48], party: [192, 0, 48, 48], crest: [240, 0, 48, 48],
+    gear: [288, 0, 48, 48], coin: [336, 0, 48, 48],
+    necklace: [0, 48, 48, 48], ring: [48, 48, 48, 48], belt: [96, 48, 48, 48],
+    charm: [144, 48, 48, 48], back: [192, 48, 48, 48], head: [240, 48, 48, 48],
+    hands: [288, 48, 48, 48], feet: [336, 48, 48, 48],
+    trinket: [0, 96, 48, 48], arrow: [48, 96, 48, 48], lock: [96, 96, 48, 48],
+    check: [144, 96, 48, 48], book: [192, 96, 48, 48], calendar: [240, 96, 48, 48],
+    crown: [288, 96, 48, 48], scales: [336, 96, 48, 48],
+    mail: [0, 144, 48, 48], leggings: [48, 144, 48, 48], shield: [96, 144, 48, 48],
+    sort_name: [144, 144, 48, 48], sort_count: [192, 144, 48, 48],
+    sort_type: [240, 144, 48, 48], sort_merge: [288, 144, 48, 48], craft_arrow: [336, 144, 48, 48],
+    // v18.5 — 캐릭터 탭 전용 컬러 기사 투구 (빈 칸 'helmet' 실루엣과 분리)
+    knight: [0, 192, 48, 48]
   }
 
   var TX = { tried: false, map: {}, n: 0, fail: 0 }
@@ -651,12 +668,12 @@
     return txBlit(g, key, x, y, w, h, reg[0], reg[1], reg[2], reg[3])
   }
 
-  // 16x16 아이콘 — 정수배 크기로만 그린다 (14 같은 크기는 뭉개진다)
+  // 48x48 아이콘 — 화면에는 size(16 · 12 등) 크기로 그린다 (소스는 고해상도 셀 48x48)
   function txIcon(g, name, x, y, size) {
     var reg = IC[name]
     if (!reg) return false
     var s = size || 16
-    return txBlit(g, 'icons', x, y, s, s, reg[0], reg[1], 16, 16)
+    return txBlit(g, 'icons', x, y, s, s, reg[0], reg[1], ICON_CELL, ICON_CELL)
   }
 
   // ══════════════════════════════════════════════
@@ -816,9 +833,9 @@
     return S.fmt(money.value) + '원'
   }
 
-  // 새 동전 아이콘 — PNG 없이 16x16 픽셀맵으로 그린다.
-  //   황동 동전 + 안쪽 링 + ₩ 표식. money_won.png 는 상점 스크립트도 쓰므로
-  //   파일 자체는 그대로 두고, 이 화면에서는 더 이상 참조하지 않는다.
+  // 새 동전 아이콘 — v18.5 부터 icons.png 의 입체 금화('coin')를 쓰고,
+  //   텍스처가 없을 때만 아래 16x16 픽셀맵(황동 동전 + 안쪽 링 + ₩)으로 폴백한다.
+  //   money_won.png 는 상점 스크립트도 쓰므로 파일 자체는 그대로 둔다.
   var COIN_MAP = [
     '......dddd......',
     '....ddlllldd....',
@@ -854,6 +871,8 @@
     y = Math.round(y)
     // 명판 위에 살짝 떠 보이도록 아래 그림자
     if (shadow !== false) fillCircle(g, x + 8, y + 15, 6, (0x38000000 | 0), 1)
+    // v18.5 — 입체 금화 아이콘 (icons.png 48x48). 텍스처가 없을 때만 아래 코드 픽셀로 폴백
+    if (txIcon(g, 'coin', x, y, 16)) return
     for (var row = 0; row < COIN_MAP.length; row++) {
       var line = COIN_MAP[row]
       for (var col = 0; col < line.length; col++) {
@@ -1228,31 +1247,35 @@
     boxBorder(g, px + 4, py + 24, pw - 8, ph - 30, TH.paperEdge)
     var i
     for (i = 0; i < cells.length; i++) {
-      // 슬롯 홈은 텍스처만으로는 밝은 양피지 위에서 희미해 명시 색+테두리로 그린다
+      // v18.5 — 제작 칸도 다른 칸과 같은 밝은 샌드 홈 텍스처 (실패할 때만 예전 폴백 색)
       var wx = lx + cells[i].x - 1
       var wy = ty + cells[i].y - 1
-      fillRect(g, wx, wy, 18, 18, TH.slot)
-      fillRect(g, wx, wy, 18, 1, TH.slotS)
-      fillRect(g, wx, wy, 1, 18, TH.slotS)
-      boxBorder(g, wx, wy, 18, 18, TH.paperEdge)
+      if (!txNineScale(g, 'frame', N9.well, wx, wy, 18, 18)) {
+        fillRect(g, wx, wy, 18, 18, TH.slot)
+        fillRect(g, wx, wy, 18, 1, TH.slotS)
+        fillRect(g, wx, wy, 1, 18, TH.slotS)
+        boxBorder(g, wx, wy, 18, 18, TH.paperEdge)
+      }
     }
-    // 화살표 — 골드 화살 (코드 픽셀: 몸통 + 촉)
+    // 화살표 — 금빛 입체 화살 아이콘 (실패할 때만 예전 코드 픽셀 화살)
     var ax = px + 48
     var ay = py + 44
-    fillRect(g, ax, ay - 1, 12, 2, TH.brass)
-    fillRect(g, ax + 1, ay - 2, 10, 4, TH.brass)
-    fillRect(g, ax + 12, ay - 4, 2, 8, TH.brass)
-    fillRect(g, ax + 14, ay - 3, 1, 6, TH.brass)
-    fillRect(g, ax + 15, ay - 2, 1, 4, TH.brass)
-    fillRect(g, ax + 16, ay - 1, 1, 2, TH.brass)
-    fillRect(g, ax, ay - 1, 12, 1, TH.brassHi)
+    if (!txIcon(g, 'craft_arrow', ax, ay - 8, 16)) {
+      fillRect(g, ax, ay - 1, 12, 2, TH.brass)
+      fillRect(g, ax + 1, ay - 2, 10, 4, TH.brass)
+      fillRect(g, ax + 12, ay - 4, 2, 8, TH.brass)
+      fillRect(g, ax + 14, ay - 3, 1, 6, TH.brass)
+      fillRect(g, ax + 15, ay - 2, 1, 4, TH.brass)
+      fillRect(g, ax + 16, ay - 1, 1, 2, TH.brass)
+      fillRect(g, ax, ay - 1, 12, 1, TH.brassHi)
+    }
   }
 
   // 캐릭터 카드 안쪽 — 바닐라 미리보기를 가리는 자리. 미리보기 자체는 Post 에서 그린다.
   var ARMOR_COL = [
     { idx: 5, y: 6, glyph: 'helmet' }, { idx: 6, y: 28, glyph: 'back' },
-    { idx: 7, y: 50, glyph: 'belt' }, { idx: 8, y: 72, glyph: 'feet' },
-    { idx: 45, y: 94, glyph: 'hands' }
+    { idx: 7, y: 50, glyph: 'leggings' }, { idx: 8, y: 72, glyph: 'feet' },
+    { idx: 45, y: 94, glyph: 'shield' }
   ]
   var InvScreenCls = null
   try { InvScreenCls = Java.loadClass('net.minecraft.client.gui.screens.inventory.InventoryScreen') } catch (eInv) { InvScreenCls = null }
@@ -1447,7 +1470,7 @@
   //   화면이 세로로 짧으면 간격·높이를 줄여(compact) 9탭이 화면 안에 들어오게 한다.
   // ══════════════════════════════════════════════
   var TABS = [
-    { id: 'character', label: '캐릭터', glyph: 'helmet' },
+    { id: 'character', label: '캐릭터', glyph: 'knight' },
     { id: 'shop', label: '상점', glyph: 'coinbag' },
     { id: 'trade', label: '거래소', glyph: 'scales' },
     { id: 'mail', label: '우편함', glyph: 'mail' },
@@ -1929,7 +1952,7 @@
     }
   }
 
-  // 버튼 아이콘 — 코드 픽셀 (막대 길이로 정렬 느낌을 낸다)
+  // 버튼 아이콘 — v18.5 부터 icons.png 의 컬러 아이콘(sort_*)을 쓰고, 아래는 폴백용 코드 픽셀
   function drawSortIcon(g, mode, x, y, hov) {
     var col = hov ? TH.inkGold : TH.brassDeep
     if (mode === 'merge') {
@@ -1956,7 +1979,9 @@
         fillRect(g, r.x, r.y, r.w, r.h, hov ? TH.paperHi : TH.paper)
         boxBorder(g, r.x, r.y, r.w, r.h, TH.paperEdge)
       }
-      drawSortIcon(g, SORT_BTNS[i].mode, r.x, r.y, hov)
+      if (!txIcon(g, 'sort_' + SORT_BTNS[i].mode, r.x, r.y, r.w)) {
+        drawSortIcon(g, SORT_BTNS[i].mode, r.x, r.y, hov)
+      }
       if (areas) areas.push({ x: r.x, y: r.y, w: r.w, h: r.h, fn: makeSortClick(SORT_BTNS[i].mode) })
     }
   }
