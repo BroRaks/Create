@@ -55,24 +55,24 @@
   try { CharsetsCls = Java.loadClass('java.nio.charset.StandardCharsets') } catch (e11) { CharsetsCls = null }
 
   // ══════════════════════════════════════════════════════════════
-  // 색 — 흑요석 바탕 · 금박 · 등급색
+  // 색 — 인벤토리 베이지 통일 · 금박 · 등급색
   // ══════════════════════════════════════════════════════════════
   var TH = {
-    gold: (0xFFD8B36A | 0),
-    goldHi: (0xFFFFE8B0 | 0),
-    goldDk: (0xFF8A6420 | 0),
-    cream: (0xFFF4EAD6 | 0),
-    creamDim: (0xFFB9AE97 | 0),
-    ink: (0xFF0B0C12 | 0),
-    ink2: (0xFF14161F | 0),
+    gold: (0xFF8A6420 | 0),
+    goldHi: (0xFF453D33 | 0),
+    goldDk: (0xFF8A7F6C | 0),
+    cream: (0xFF453D33 | 0),
+    creamDim: (0xFF5A5044 | 0),
+    ink: (0xFFE6DCC8 | 0),
+    ink2: (0xFFD8CDB8 | 0),
     shade: (0x66000000 | 0),
     shade2: (0x33000000 | 0),
-    line: (0x66A8823C | 0),
-    silver: (0xFFD8DEE9 | 0),
-    bronze: (0xFFE0A870 | 0),
-    ruby: (0xFFFF6A6A | 0),
-    emerald: (0xFF79D8A0 | 0),
-    faint: (0xFF8A8F9C | 0)
+    line: (0x668A7F6C | 0),
+    silver: (0xFF6B7280 | 0),
+    bronze: (0xFF9A5F2E | 0),
+    ruby: (0xFFB03A2E | 0),
+    emerald: (0xFF4A6B3E | 0),
+    faint: (0xFF7A6F5F | 0)
   }
 
   // ══════════════════════════════════════════════════════════════
@@ -304,7 +304,7 @@
     var x0 = Math.round(x)
     var y0 = Math.round(y)
     var c = (color | 0)
-    var sh = !!shadow
+    var sh = false // 베이지 배경 — 그림자 겹침 방지
     try {
       if (typeof g[DRAW_STR_SIG] === 'function') {
         g[DRAW_STR_SIG](font, s, x0, y0, c, sh)
@@ -997,8 +997,8 @@
   var TAB_GAP = 4
   var POD_BOTTOM = 168
   var LIST_Y = 174
-  var ROW_H = 9
-  var LIST_ROWS = 7
+  var ROW_H = 13
+  var LIST_ROWS = 5
   var ME_Y = 241
   var ME_H = 17
 
@@ -1101,7 +1101,11 @@
   function computeExtraColor(catId, extra) {
     if (catId === 'forge') {
       var a = String(extra || '').split('~')
-      return S.gradeColor(a[1] || '')
+      var gc = S.gradeColor(a[1] || '')
+      var gr = ((gc >> 16) & 255) * 0.58 + 0x45 * 0.42
+      var gg = ((gc >> 8) & 255) * 0.58 + 0x3D * 0.42
+      var gb = (gc & 255) * 0.58 + 0x33 * 0.42
+      return ((0xFF000000 | (Math.round(gr) << 16) | (Math.round(gg) << 8) | Math.round(gb)) | 0)
     }
     return TH.creamDim
   }
@@ -1114,7 +1118,7 @@
     fillRect(g, ox, oy, overW, overH, (0x40000000 | 0))
     if (!txFit(g, 'shadow', 3, 6, W, H)) fillRect(g, 2, 4, W, H, TH.shade)
     if (!txFit(g, 'window', 0, 0, W, H)) {
-      vgrad(g, 0, 0, W, H, (0xFF1A2030 | 0), (0xFF0A0C14 | 0))
+      vgrad(g, 0, 0, W, H, (0xFFE6DCC8 | 0), (0xFFD8CDB8 | 0))
       boxBorder(g, 0, 0, W, H, TH.goldDk)
       boxBorder(g, 3, 3, W - 6, H - 6, TH.line)
     }
@@ -1141,7 +1145,7 @@
       fillRect(g, bx, by, 14, 14, hov ? TH.gold : TH.ink2)
       boxBorder(g, bx, by, 14, 14, TH.gold)
     }
-    if (hov) boxBorder(g, bx - 1, by - 1, 16, 16, (0x88FFE0A0 | 0))
+    if (hov) boxBorder(g, bx - 1, by - 1, 16, 16, (0xFFA8842C | 0))
     addClick(bx, by, 14, 14, 'close', '')
   }
 
@@ -1153,10 +1157,10 @@
     var bh = 18
     var hov = hit(mx, my, bx, by, bw, bh)
     if (!txFit(g, 'buttonGold', bx, by, bw, bh)) {
-      fillRect(g, bx, by, bw, bh, hov ? (0xFF7A5A22 | 0) : (0xFF4A3818 | 0))
+      fillRect(g, bx, by, bw, bh, hov ? (0xFFC4B59A | 0) : (0xFFD8CDB8 | 0))
       boxBorder(g, bx, by, bw, bh, TH.gold)
     }
-    if (hov) boxBorder(g, bx - 1, by - 1, bw + 2, bh + 2, (0x88FFE0A0 | 0))
+    if (hov) boxBorder(g, bx - 1, by - 1, bw + 2, bh + 2, (0xFFA8842C | 0))
     var ix = bx + 4
     var iy = by + 1
     var t = frameNow
@@ -1168,7 +1172,7 @@
         var ang = (t % 900) / 900 * Math.PI * 2 + d * Math.PI / 4
         var px = cx + Math.cos(ang) * 8
         var py = cy + Math.sin(ang) * 8
-        fillRect(g, px - 1, py - 1, 2, 2, (0xCCFFE8B0 | 0))
+        fillRect(g, px - 1, py - 1, 2, 2, (0xFFA8842C | 0))
       }
     }
     if (!txFit(g, 'refresh', ix, iy, 16, 16)) {
@@ -1194,16 +1198,16 @@
       var hov = hit(mx, my, tx, TAB_Y, TAB_W, TAB_H)
       var key = on ? 'tabOn' : 'tabOff'
       if (!txFit(g, key, tx, TAB_Y, TAB_W, TAB_H)) {
-        fillRect(g, tx, TAB_Y, TAB_W, TAB_H, on ? (0xFF3A2C10 | 0) : TH.ink2)
+        fillRect(g, tx, TAB_Y, TAB_W, TAB_H, on ? (0xFFC4B59A | 0) : TH.ink2)
         boxBorder(g, tx, TAB_Y, TAB_W, TAB_H, on ? TH.gold : TH.goldDk)
       }
-      if (hov && !on) boxBorder(g, tx, TAB_Y, TAB_W, TAB_H, (0x66FFE0A0 | 0))
+      if (hov && !on) boxBorder(g, tx, TAB_Y, TAB_W, TAB_H, (0x66A8842C | 0))
       var ikey = CAT_ICON[cat.id] || 'iconCoin'
       var isz = 13
       var iy = TAB_Y + Math.round((TAB_H - isz) / 2)
       if (!txFit(g, ikey, tx + 5, iy, isz, isz)) dot(g, tx + 11, TAB_Y + 9, 3, on ? TH.goldHi : TH.goldDk)
       drawStr(g, font, cat.short, tx + 22, TAB_Y + 5, on ? TH.goldHi : TH.creamDim, on)
-      drawRightStr(g, font, TAB_NUM[i] || '', tx + TAB_W - 7, TAB_Y + 5, on ? TH.gold : (0x66D8B36A | 0), false)
+      drawRightStr(g, font, TAB_NUM[i] || '', tx + TAB_W - 7, TAB_Y + 5, on ? TH.gold : (0x668A6420 | 0), false)
       addClick(tx, TAB_Y, TAB_W, TAB_H, 'tab', cat.id)
     }
   }
@@ -1344,7 +1348,9 @@
     }
   }
 
-  // 4위 이하 목록 — 내가 10위 밖이면 내 근처도 한 줄 붙인다.
+  // 아래 목록 — 단상(상위 3명)에 이미 나온 사람은 빼고 4번째 사람부터 보여준다.
+  // 동점이면 등수 표시는 3위일 수 있지만, 단상에 못 올라간 사람은 사라지지 않고 여기 이어진다.
+  // 내가 목록 밖이면 내 줄도 붙인다.
   // 데이터·탭이 바뀔 때만 다시 만들고, 매 프레임은 캐시를 쓴다.
   var modelCache = { key: '', model: null }
   function listModel(cat) {
@@ -1365,7 +1371,7 @@
         e: { rank: info.me.rank, uuid: me, name: '(나) ' + (state.meName || myName()), value: info.me.value, extra: info.me.extra }
       })
     }
-    if (!out.length) out.push({ kind: 'empty', e: null })
+    if (!out.length) out.push({ kind: info.rows.length ? 'empty4' : 'empty', e: null })
     modelCache.key = key
     modelCache.model = out
     return out
@@ -1403,51 +1409,51 @@
       var app = ease((frameNow - state.tabAt) / 240 - i * 0.05)
       var dx = (1 - app) * 8
       var x = 10 + dx
-      if (item.kind === 'empty') {
-        drawCenterStr(g, font, '아직 기록이 없습니다. 조금 뒤 새로고침해 보세요.', W / 2, y + 2, TH.faint, false)
+      if (item.kind === 'empty' || item.kind === 'empty4') {
+        drawCenterStr(g, font, item.kind === 'empty4' ? '4위부터는 아직 기록이 없습니다.' : '아직 기록이 없습니다. 조금 뒤 새로고침해 보세요.', W / 2, y + 2, TH.faint, false)
         break
       }
       if (item.kind === 'sep') {
-        drawCenterStr(g, font, '· · ·', W / 2, y, TH.goldDk, false)
+        drawCenterStr(g, font, '· · ·', W / 2, y + 2, TH.goldDk, false)
         continue
       }
       var e = item.e
       var isMe = e.uuid === me
-      fillRect(g, x, y, rowW, ROW_H - 1, isMe ? (0xFF1E3A34 | 0) : (0xFF141821 | 0))
+      fillRect(g, x, y, rowW, ROW_H - 1, isMe ? (0xFFDCE2CC | 0) : (0xFFEDE4D2 | 0))
       boxBorder(g, x, y, rowW, ROW_H - 1, isMe ? TH.emerald : TH.goldDk)
       var rankCol = e.rank === 1 ? TH.goldHi : (e.rank === 2 ? TH.silver : (e.rank === 3 ? TH.bronze : TH.creamDim))
       // 순위 — 오른쪽 정렬
-      drawRightStr(g, font, String(e.rank), x + 18, y + 1, rankCol, false)
+      drawRightStr(g, font, String(e.rank), x + 18, y + 2, rankCol, false)
       // 4위 이하 목록의 얼굴 — 8x8 (스킨 머리가 원래 8x8 텍셀이라 그대로 1:1)
       var rowFace = null
       try { rowFace = faceTextureFor(e.uuid, e.name) } catch (eRf) { rowFace = null }
       var drewRowFace = false
-      if (rowFace) drewRowFace = drawFace(g, rowFace, x + 22, y, 8, true)
+      if (rowFace) drewRowFace = drawFace(g, rowFace, x + 22, y + 1, 10, true)
       if (!drewRowFace) {
         // 첫 글자 메달리온 — 8x8 작은 틀 안에 첫 글자
         var miniX = x + 22
         var miniY = y
         var miniKey = isMe ? 'avatarMe' : 'avatar'
         if (!txFit(g, miniKey, miniX, miniY, 8, 8)) {
-          fillRect(g, miniX, miniY, 8, 8, (0xFF141821 | 0))
+          fillRect(g, miniX, miniY + 1, 10, 10, (0xFFA99B84 | 0))
         }
-        drawMiniCenter(g, font, initialOf(e.name), miniX + 4, miniY + 4, isMe ? TH.goldHi : rankCol)
+        drawMiniCenter(g, font, initialOf(e.name), miniX + 5, miniY + 5, isMe ? TH.goldHi : rankCol)
       }
-      var nameColor = isMe ? TH.emerald : (e.rank <= 3 ? TH.cream : (0xFFDCE2EC | 0))
+      var nameColor = isMe ? TH.emerald : (e.rank <= 3 ? TH.cream : (0xFF5A5044 | 0))
       // 8x8 얼굴(x+22~x+30)과 이름 사이에 6px 여백을 둔다
-      drawStr(g, font, fitText(font, e.name, 150), x + 36, y + 1, nameColor, false)
+      drawStr(g, font, fitText(font, e.name, 150), x + 36, y + 2, nameColor, false)
       var ex = extraText(cat.id, e.extra)
       if (ex) {
-        drawRightStr(g, font, fitText(font, ex, 92), x + rowW - 92, y + 1, extraColor(cat.id, e.extra), false)
+        drawRightStr(g, font, fitText(font, ex, 92), x + rowW - 92, y + 2, extraColor(cat.id, e.extra), false)
       }
-      drawRightStr(g, font, fmtValueCached(cat.id, e.value), x + rowW - 8, y + 1, rankCol, false)
+      drawRightStr(g, font, fmtValueCached(cat.id, e.value), x + rowW - 8, y + 2, rankCol, false)
     }
     // 스크롤 막대
     if (maxScroll > 0) {
       var trackX = W - 8
       var trackY = LIST_Y
       var trackH = LIST_ROWS * ROW_H
-      fillRect(g, trackX, trackY, 2, trackH, (0x40FFFFFF | 0))
+      fillRect(g, trackX, trackY, 2, trackH, (0x408A7F6C | 0))
       var knobH = Math.max(8, Math.round(trackH * LIST_ROWS / model.length))
       var knobY = trackY + Math.round((trackH - knobH) * (state.scroll / maxScroll))
       fillRect(g, trackX, knobY, 2, knobH, TH.gold)
@@ -1459,7 +1465,7 @@
     var y = ME_Y
     var me = catOf(cat.id).me
     if (!txNine(g, 'panel', 10, y, W - 20, ME_H, 26, 6)) {
-      fillRect(g, 10, y, W - 20, ME_H, (0xFF12151E | 0))
+      fillRect(g, 10, y, W - 20, ME_H, (0xFFD8CDB8 | 0))
       boxBorder(g, 10, y, W - 20, ME_H, TH.goldDk)
     }
     var av = 13

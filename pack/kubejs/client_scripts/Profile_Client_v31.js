@@ -602,7 +602,7 @@
       vgrad(g, x, y, w, h, (0xFFB05046 | 0), (0xFF5A2420 | 0))
       drawBorder(g, x, y, w, h, TH.woodDark, 1)
     }
-    drawCenterStr(g, font, fitText(font, text, w - 7), x + Math.floor(w / 2), y + Math.floor((h - 8) / 2), TH.creamHi, true)
+    drawCenterStr(g, font, fitText(font, text, w - 7), x + Math.floor(w / 2), y + Math.floor((h - 8) / 2), (0xFFF7EBD4 | 0), true)
   }
 
   // 아이콘 메달 (금장 테 + 아이템)

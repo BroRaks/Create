@@ -281,7 +281,7 @@
     if (rarity === 'epic') return (0xFF7A3FA8 | 0)
     if (rarity === 'rare') return (0xFF0E6FA8 | 0)
     if (rarity === 'uncommon') return (0xFF5F7D4F | 0)
-    return (0xFF242C3A | 0)
+    return (0xFF453D33 | 0)
   }
 
   function parseStock(raw) {

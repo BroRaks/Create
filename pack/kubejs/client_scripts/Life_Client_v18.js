@@ -1949,9 +1949,6 @@
   }
 
   function drawSortButtons(g, font, geo, mx, my, areas) {
-    var hovLabel = ''
-    var hovX = 0
-    var hovY = 0
     for (var i = 0; i < SORT_BTNS.length; i++) {
       var r = sortBtnRect(geo, i)
       var hov = hit(mx, my, r.x, r.y, r.w, r.h)
@@ -1961,13 +1958,22 @@
       }
       drawSortIcon(g, SORT_BTNS[i].mode, r.x, r.y, hov)
       if (areas) areas.push({ x: r.x, y: r.y, w: r.w, h: r.h, fn: makeSortClick(SORT_BTNS[i].mode) })
-      if (hov) { hovLabel = SORT_BTNS[i].label; hovX = r.x + r.w; hovY = r.y - 15 }
     }
-    if (hovLabel) {
-      var tw = font.width(hovLabel) + 10
-      var tx = Math.max(2, hovX - tw)
-      txNineScale(g, 'frame', N9.cardHi, tx, hovY, tw, 14)
-      drawStr(g, font, hovLabel, tx + 5, hovY + 3, TH.ink, false)
+  }
+
+  // 정렬 설명 — Post 단계(아이템·슬롯 위)에서 버튼 위쪽에 그린다.
+  // Background 에서 그리면 장신구 슬롯이 위에 그려져 설명이 가려졌다.
+  function drawSortTooltip(g, font, geo, mx, my) {
+    for (var i = 0; i < SORT_BTNS.length; i++) {
+      var r = sortBtnRect(geo, i)
+      if (!hit(mx, my, r.x, r.y, r.w, r.h)) continue
+      var label = SORT_BTNS[i].label
+      var tw = font.width(label) + 10
+      var tx = Math.max(2, r.x + r.w - tw)
+      var ty = r.y - 20
+      txNineScale(g, 'frame', N9.cardHi, tx, ty, tw, 14)
+      drawStr(g, font, label, tx + 5, ty + 3, TH.ink, false)
+      return
     }
   }
 
@@ -2962,9 +2968,13 @@
     hideCuriosButton(scr)
     var g = evGui(event)
     if (!g) return
-    if (drawWindowFallback(g, scr, evMouseX(event), evMouseY(event))) return
+    if (drawWindowFallback(g, scr, evMouseX(event), evMouseY(event))) {
+      drawSortTooltip(g, mc.font, invGeom(scr), evMouseX(event), evMouseY(event))
+      return
+    }
     drawCharPreview(g, scr, evMouseX(event), evMouseY(event))
     drawInvTooltips(g, scr, evMouseX(event), evMouseY(event))
+    drawSortTooltip(g, mc.font, invGeom(scr), evMouseX(event), evMouseY(event))
   })
 
   try {
