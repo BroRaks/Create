@@ -2,6 +2,17 @@
 // 생활 수첩 + 인벤토리 확장 창 + 왼쪽 사이드 독 + 장신구(Curios) 칸 + 위치 공유 HUD
 // 필요: kubejs/startup_scripts/Life_Shared_v3.js + kubejs/server_scripts/Life_Server_v5.js
 //
+// v18.6 — 정렬·장신구 커스텀 툴팁이 3D 캐릭터 모델 뒤로 가려지던 문제 수정 (모양·위치·문구 그대로)
+//   · 원인: 정렬 버튼 툴팁(drawSortTooltip)이 z=0 그대로 ScreenEvent$Render$Post 에서 그려져,
+//     InventoryScreen 이 그리는 3D 캐릭터 미리보기(깊이 버퍼 z≈100~150 + Depth Test)와 겹치는
+//     부분이 깊이 테스트에 져 잘렸다. drawTooltip(z=500)도 Depth Test 를 끄지 않았다.
+//   · Life 가 직접 그리는 커스텀 툴팁(정렬·장신구 칸)은 pendingTip 대기열에 요청만 담아 두고,
+//     화면이 모두 끝난 ScreenEvent$Render$Post 끝(flushPendingTip)에서 z=500 + Depth Test 끔
+//     (finally 에서 복구)으로 한 번에 그린다.
+//   · pendingTip 은 매 프레임 처음(Background)과 끝(Post)에서 비우고, 인벤토리 화면이 아니면
+//     비우기만 한다 — 화면을 닫거나 다른 화면으로 가도 툴팁이 남지 않는다.
+//   · ContainerScreenEvent$Render$Background 는 배경·패널·버튼·슬롯만 그린다 (툴팁 없음).
+//
 // v18.5 — 슬롯 홈 밝기 & 고퀄리티 컬러 아이콘 리뉴얼 (좌표·배치·기능 그대로, 그림만)
 //   · 슬롯 홈(frame.png well · wellHot): 어둡고 칙칙하던 홈을 환하고 깔끔한 웜 베이지-샌드 톤으로
 //     (#BDB29B~#C4B9A2 · 위쪽 얇은 그림자 #9C9079 · 아래쪽 은은한 빛 #D9D0BD · 핫바만 한 톤 구분).
@@ -215,6 +226,11 @@
   var McCreativeScreen = null
   try { McCreativeScreen = Java.loadClass('net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen') } catch (eCr) {
     McCreativeScreen = null
+  }
+  // 최상단 툴팁 — 그리는 동안 Depth Test 를 끄고, 끝나면 finally 에서 복구한다
+  var RenderSysCls = null
+  try { RenderSysCls = Java.loadClass('com.mojang.blaze3d.systems.RenderSystem') } catch (eRS) {
+    RenderSysCls = null
   }
 
   var mc = McMinecraft.getInstance()
@@ -765,9 +781,35 @@
   // 툴팁 — 밝은 카드 + 딥 슬레이트 글자
   //   z=500 — 장신구·생활 패널은 아이콘(z=150)을 먼저 그리고, 툴팁은 패널 그리는 중간에
   //   호출된다. z 를 올리지 않으면 뒤에 그리는 패널/아이콘이 툴팁을 덮는다.
+  //   v18.6 — InventoryScreen 의 3D 캐릭터 미리보기는 깊이 버퍼에 z≈100~150 을 남긴다.
+  //   그래서 툴팁은 z=500 으로 올리고 Depth Test 도 끈다 (beginTopTip/endTopTip).
   var TOOLTIP_Z = 500
 
-  function drawTooltip(g, font, mx, my, sw, sh, lines) {
+  // 툴팁 상단 렌더 상태 — pose z=TOOLTIP_Z + Depth Test 끔. 끝나면 endTopTip 으로 복구한다.
+  function beginTopTip(g) {
+    var st = { pushed: false, depthOff: false }
+    if (RenderSysCls) {
+      try { RenderSysCls.disableDepthTest(); st.depthOff = true } catch (eD) {}
+    }
+    try {
+      g.pose().pushPose()
+      st.pushed = true
+      g.pose().translate(0, 0, TOOLTIP_Z)
+    } catch (eZ) {
+      if (st.pushed) { try { g.pose().popPose() } catch (eZ2) {} }
+      st.pushed = false
+    }
+    return st
+  }
+
+  function endTopTip(g, st) {
+    if (!st) return
+    if (st.pushed) { try { g.pose().popPose() } catch (eP) {} }
+    if (st.depthOff && RenderSysCls) { try { RenderSysCls.enableDepthTest() } catch (eE) {} }
+  }
+
+  // 실제 양피지 툴팁 — 위치·모양은 그대로. 렌더 상태(z·Depth Test)는 부르는 쪽에서 잡는다.
+  function drawTooltipBox(g, font, mx, my, sw, sh, lines) {
     var maxW = 0
     var i
     for (i = 0; i < lines.length; i++) {
@@ -782,26 +824,23 @@
     if (tx < 4) tx = 4
     if (ty + boxH > sh - 4) ty = sh - boxH - 6
     if (ty < 4) ty = 4
-    var pushed = false
-    try {
-      g.pose().pushPose()
-      pushed = true
-      g.pose().translate(0, 0, TOOLTIP_Z)
-    } catch (eZ) {
-      if (pushed) { try { g.pose().popPose() } catch (eZ2) {} }
-      pushed = false
+    fillRect(g, tx + 2, ty + 3, boxW, boxH, (0x40241F18 | 0))
+    if (!txNineScale(g, 'frame', N9.cardHi, tx, ty, boxW, boxH)) {
+      fillRect(g, tx, ty, boxW, boxH, TH.paper)
+      boxBorder(g, tx, ty, boxW, boxH, TH.paperEdge)
     }
+    for (i = 0; i < lines.length; i++) {
+      drawStr(g, font, String(lines[i].text), tx + 7, ty + 5 + i * 9, (lines[i].color | 0), false)
+    }
+  }
+
+  // 생활 수첩 화면 등에서 바로 부르는 툴팁 — 최상단 렌더 상태로 감싼다
+  function drawTooltip(g, font, mx, my, sw, sh, lines) {
+    var st = beginTopTip(g)
     try {
-      fillRect(g, tx + 2, ty + 3, boxW, boxH, (0x40241F18 | 0))
-      if (!txNineScale(g, 'frame', N9.cardHi, tx, ty, boxW, boxH)) {
-        fillRect(g, tx, ty, boxW, boxH, TH.paper)
-        boxBorder(g, tx, ty, boxW, boxH, TH.paperEdge)
-      }
-      for (i = 0; i < lines.length; i++) {
-        drawStr(g, font, String(lines[i].text), tx + 7, ty + 5 + i * 9, (lines[i].color | 0), false)
-      }
+      drawTooltipBox(g, font, mx, my, sw, sh, lines)
     } finally {
-      if (pushed) { try { g.pose().popPose() } catch (eP) {} }
+      endTopTip(g, st)
     }
   }
 
@@ -1986,9 +2025,11 @@
     }
   }
 
-  // 정렬 설명 — Post 단계(아이템·슬롯 위)에서 버튼 위쪽에 그린다.
-  // Background 에서 그리면 장신구 슬롯이 위에 그려져 설명이 가려졌다.
-  function drawSortTooltip(g, font, geo, mx, my) {
+  // 정렬 설명 — 양피지 한 줄 박스. 버튼 위쪽에 오른쪽 정렬로 그린다.
+  //   v18.6 — 예전에는 Post 단계에서 z=0 그대로 그려, 캐릭터 미리보기(깊이 버퍼 z≈100~150)와
+  //   겹치는 부분이 깊이 테스트에 져 가려졌다(2026-12-18 제보 사진). 이제는 pendingTip 에
+  //   요청만 담고, flushPendingTip 이 Post 끝에서 z=500 · Depth Test 끔 으로 그린다.
+  function drawSortTooltipBox(g, font, geo, mx, my) {
     for (var i = 0; i < SORT_BTNS.length; i++) {
       var r = sortBtnRect(geo, i)
       if (!hit(mx, my, r.x, r.y, r.w, r.h)) continue
@@ -1999,6 +2040,46 @@
       txNineScale(g, 'frame', N9.cardHi, tx, ty, tw, 14)
       drawStr(g, font, label, tx + 5, ty + 3, TH.ink, false)
       return
+    }
+  }
+
+  // ── 커스텀 툴팁 대기열 (v18.6) ─────────────────────────────────
+  //   배경(Background)에서 바로 그리거나 낮은 z 로 그리면 바닐라 InventoryScreen 이 그리는
+  //   3D 캐릭터 모델(깊이 버퍼 z≈100~150 + Depth Test) 뒤에 묻힌다.
+  //   그래서 Life 가 직접 그리는 툴팁(정렬·장신구 칸)은 그리는 대신 여기에 '요청'만 담아 두고,
+  //   화면이 모두 끝난 ScreenEvent$Render$Post 끝(flushPendingTip)에서 z=500 · Depth Test 끔
+  //   으로 한 번에 그린다. pendingTip 은 매 프레임 처음(Background)과 끝(Post)에서 비운다.
+  var pendingTip = null
+
+  function clearPendingTip() { pendingTip = null }
+
+  function requestLineTip(mx, my, sw, sh, lines) {
+    if (!lines || !lines.length) return
+    pendingTip = { kind: 'lines', mx: mx, my: my, sw: sw, sh: sh, lines: lines, at: Date.now() }
+  }
+
+  function requestSortTip(geo, mx, my) {
+    for (var i = 0; i < SORT_BTNS.length; i++) {
+      var r = sortBtnRect(geo, i)
+      if (!hit(mx, my, r.x, r.y, r.w, r.h)) continue
+      pendingTip = { kind: 'sort', geo: geo, mx: mx, my: my, at: Date.now() }
+      return
+    }
+  }
+
+  // ScreenEvent$Render$Post 끝에서 대기 중인 툴팁 하나를 최상단에 그리고 비운다
+  function flushPendingTip(g) {
+    var tip = pendingTip
+    pendingTip = null
+    if (!tip || !g) return
+    if (tip.at && Date.now() - tip.at > 1000) return
+    var font = mc.font
+    var st = beginTopTip(g)
+    try {
+      if (tip.kind === 'sort') drawSortTooltipBox(g, font, tip.geo, tip.mx, tip.my)
+      else drawTooltipBox(g, font, tip.mx, tip.my, tip.sw, tip.sh, tip.lines)
+    } finally {
+      endTopTip(g, st)
     }
   }
 
@@ -2091,7 +2172,8 @@
     drawTabStrip(g, font, dock, 'character', mx, my, areas)
   }
 
-  // 아이템 위에 와야 하는 것 (ScreenEvent$Render$Post) — 장신구 칸 툴팁만
+  // 아이템 위에 와야 하는 것 (ScreenEvent$Render$Post) — 캐릭터 미리보기 + 커스텀 툴팁 대기열
+  //   커스텀 툴팁은 flushPendingTip 이 z=500 · Depth Test 끔 으로 맨 마지막에 그린다.
   var bgFiredOnce = false
 
   // 안전망 — ContainerScreenEvent$Render$Background 가 한 번도 안 불리면(다른 모드가 가로채는 등)
@@ -2150,7 +2232,9 @@
     }
   }
 
-  function drawInvTooltips(g, scr, mx, my) {
+  // 장신구 칸 툴팁 — 바로 그리지 않고 대기열(pendingTip)에 담는다.
+  //   flushPendingTip 이 ScreenEvent$Render$Post 끝에서 z=500 · Depth Test 끔 으로 그린다.
+  function requestInvTooltips(scr, mx, my) {
     if (isCuriosScreen(scr)) return
     var font = mc.font
     var geo = invGeom(scr)
@@ -2180,7 +2264,7 @@
     } else {
       lines.push({ text: '아이템을 들고 누르면 장착합니다', color: TH.inkSoft })
     }
-    drawTooltip(g, font, mx, my, geo.sw, geo.sh, lines)
+    requestLineTip(mx, my, geo.sw, geo.sh, lines)
   }
 
   function openProfile() {
@@ -2949,6 +3033,7 @@
       loggedInitOnce = true
       console.info(logTag + 'ScreenEvent$Init$Post fired: ' + screenClassName(scr))
     }
+    clearPendingTip()
     if (!isInventoryScreen(scr)) return
     applyInvLayout(scr)
     shiftInvUpIfNeeded(scr)
@@ -2960,7 +3045,9 @@
   })
 
   // 인벤토리 창 — 바닐라 판 뒤 · 아이템 앞 (Background)
+  //   여기서는 배경·패널·버튼·슬롯만 그린다. 툴팁은 담지 않고 Post 끝(flushPendingTip)에서 그린다.
   onNative('net.neoforged.neoforge.client.event.ContainerScreenEvent$Render$Background', 'inv_bg', event => {
+    clearPendingTip()   // 매 프레임 처음 — 지난 프레임 요청이 남지 않게
     var scr = null
     try { scr = event.getContainerScreen() } catch (e0) { scr = null }
     if (!scr) { try { scr = event.getScreen() } catch (e1) { scr = null } }
@@ -2985,21 +3072,25 @@
     drawInvWindow(g, scr, mx, my, null)
   })
 
-  // 아이템 위에 와야 하는 것 (Post) — 장신구 칸 툴팁
+  // 아이템·캐릭터 위에 와야 하는 것 (Post) — 캐릭터 미리보기 + 커스텀 툴팁(대기열 비우기)
   onNative('net.neoforged.neoforge.client.event.ScreenEvent$Render$Post', 'inv_front', event => {
     var scr = evScreen(event)
-    if (!isInventoryScreen(scr)) return
+    if (!isInventoryScreen(scr)) { clearPendingTip(); return }
     hideRecipeBookButton(scr)
     hideCuriosButton(scr)
     var g = evGui(event)
-    if (!g) return
-    if (drawWindowFallback(g, scr, evMouseX(event), evMouseY(event))) {
-      drawSortTooltip(g, mc.font, invGeom(scr), evMouseX(event), evMouseY(event))
+    if (!g) { clearPendingTip(); return }
+    var mx = evMouseX(event)
+    var my = evMouseY(event)
+    if (drawWindowFallback(g, scr, mx, my)) {
+      requestSortTip(invGeom(scr), mx, my)
+      flushPendingTip(g)
       return
     }
-    drawCharPreview(g, scr, evMouseX(event), evMouseY(event))
-    drawInvTooltips(g, scr, evMouseX(event), evMouseY(event))
-    drawSortTooltip(g, mc.font, invGeom(scr), evMouseX(event), evMouseY(event))
+    drawCharPreview(g, scr, mx, my)
+    requestInvTooltips(scr, mx, my)
+    requestSortTip(invGeom(scr), mx, my)
+    flushPendingTip(g)
   })
 
   try {
