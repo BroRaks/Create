@@ -4,7 +4,17 @@
 // 필요 파일
 //   kubejs/server_scripts/Chat_Server_v1.js       (chat:who · chat:invite · chat:party_msg · chat:whisper_msg)
 //   kubejs/server_scripts/Profile_Server_v18.js   (이름에 아이디 삽입 + chat:player 표식)
-//   kubejs/assets/kubejs/textures/gui/chat_v1/panel.png · tab_on.png · tab_off.png
+//   kubejs/assets/kubejs/textures/gui/chat_v1/panel.png · tab_on.png · tab_off.png   (차콜 슬레이트 카드 · 알약 탭)
+//   kubejs/assets/kubejs/textures/gui/chat_slate/frame.png · icons.png                (설계 px×2 아틀라스 · 48x48 아이콘 6종)
+//
+// 디자인 (2026-12-18 · 3번 시안 '차콜 슬레이트 모던 RPG')
+//   · 채팅창 전체(메시지 · 탭 · 입력줄)를 어두운 차콜 슬레이트 반투명 라운드 카드(#1E2229 + #3A414E 테두리)로 감싼다.
+//     카드 배경은 RenderGuiEvent$Pre 에서 그려 HUD 채팅 글자 뒤에 깔고, 탭·팝업은 ScreenEvent$Render$Post 에서 그린다.
+//     입력줄은 Pre 에서 알약 바를 깔고(바닐라 반투명 입력 띠가 그 위에 덮임) Post 에서 테두리 링 + 보내기 화살을 얹는다.
+//   · 탭은 둥근 알약(pill) — 활성 탭은 청록 테두리(#4AB3D4) · 비활성은 차분한 슬레이트 알약.
+//   · 우클릭 팝업·프로필 카드: 둥근 슬레이트 카드 + 얼굴 액자 + 닉네임 + [칭호] + 생활 Lv.XX + 구분선
+//     + 각 행 앞 모던 아이콘(정보 · 초대 · 귓속말 · 우편 · 거래) + 호버 시 슬레이트 하이라이트 바.
+//     텍스처가 없거나 blit 이 실패하면 그 조각만 fill 그리기로 폴백한다.
 //
 // 동작
 //   · 채팅창(ChatScreen) 왼쪽 아래, 입력줄 바로 위 빈 띠에 [전체][파티][귓속말][시스템] 탭을 그린다.
@@ -60,18 +70,23 @@
   var SHARED = global.ProfileShared
 
   // ══════════════════════════════════════════════
-  // 색 — 짙은 호두나무 + 금장 (profile_rpg 와 같은 톤)
+  // 색 — 차콜 슬레이트 + 청록 포인트 (3번 시안)
   // ══════════════════════════════════════════════
-  var C_GOLD = (0xFFFFE9B0 | 0)
-  var C_GOLD_MD = (0xFFE4C783 | 0)
-  var C_GOLD_DK = (0xFFB0862F | 0)
-  var C_CREAM = (0xFFF6EEDC | 0)
-  var C_DIM = (0xFFC8B692 | 0)
-  var C_DIM2 = (0xFF8E7B5C | 0)
-  var C_INK = (0xFF2E2110 | 0)
-  var C_WOOD = (0xFF33200F | 0)
-  var C_LINE = (0x66C09A48 | 0)
-  var C_GREEN = (0xFF9BD9A4 | 0)
+  var C_TEAL = (0xFF5CC6E8 | 0)         // 청록 테두리 · 강조
+  var C_TEAL_TXT = (0xFFA9E9FC | 0)     // 활성 탭 · 하이라이트 글자
+  var C_TEAL_BG = (0xFF1B3A47 | 0)      // 활성 탭 바탕(폴백)
+  var C_TEXT = (0xFFEDF2F9 | 0)         // 본문 글자
+  var C_DIM = (0xFFAEB9C9 | 0)          // 보조 글자(라벨 · 비활성 탭)
+  var C_DIM2 = (0xFF6F7A8B | 0)         // 흐린 글자(오프라인 · 구분)
+  var C_GREEN = (0xFF79D794 | 0)        // 생활 Lv
+  var C_GOLD = (0xFFE9C46A | 0)         // 칭호 기본색
+  var C_BG = (0xEA1B1F27 | 0)           // 카드 바탕(폴백)
+  var C_BG_HI = (0xFF262C36 | 0)
+  var C_BG_LO = (0xFF141A21 | 0)
+  var C_BORDER = (0xFF3A414E | 0)
+  var C_BORDER_HI = (0xFF59657A | 0)
+  var C_LINE = (0x993A414E | 0)         // 구분선
+  var C_ROW_HOV = (0xFF2E3542 | 0)      // 호버 행 바탕(폴백)
 
   // ══════════════════════════════════════════════
   // 텍스처 — assets/kubejs/textures/gui/chat_v1/
@@ -83,6 +98,32 @@
     tabOff: 'kubejs:textures/gui/chat_v1/tab_off.png'
   }
   var TEX_SIZE = { panel: [32, 32], tabOn: [32, 12], tabOff: [32, 12] }
+
+  // 차콜 슬레이트 아틀라스 — assets/kubejs/textures/gui/chat_slate/ (4배 슈퍼샘플 → 설계 px×2)
+  var SL = 'kubejs:textures/gui/chat_slate/'
+  var STEX = { frame: SL + 'frame.png', icons: SL + 'icons.png' }
+  var STEX_SIZE = { frame: [256, 256], icons: [288, 48] }
+  var STEX_SCALE = { frame: 2, icons: 1 }
+  // frame.png 9조각 [x, y, 모서리 c, 변 e] (설계 px)
+  var N9 = {
+    card: [0, 0, 12, 16],
+    rowHover: [48, 16, 5, 12],
+    btnSlate: [74, 16, 6, 12],
+    btnSlateH: [102, 16, 6, 12],
+    btnTeal: [0, 48, 6, 12],
+    btnTealH: [28, 48, 6, 12],
+    faceFrame: [56, 48, 7, 10]
+  }
+  // frame.png 3조각 [x, y, w, h, cap] (설계 px) — 입력줄 알약 바 · 테두리 링
+  var S3 = {
+    input: [48, 0, 32, 12, 6],
+    inputRing: [84, 0, 32, 12, 6]
+  }
+  // icons.png — 48x48 셀 6개 (화면에는 12px 안팎)
+  var IC = {
+    info: [0, 0, 48, 48], invite: [48, 0, 48, 48], whisper: [96, 0, 48, 48],
+    mail: [144, 0, 48, 48], trade: [192, 0, 48, 48], send: [240, 0, 48, 48]
+  }
   var TX = { tried: false, map: {} }
 
   function txRl(path) {
@@ -101,30 +142,34 @@
       var rm = null
       try { rm = mc.getResourceManager() } catch (eRm) { rm = null }
       if (!rm) { TX.tried = false; return }
-      for (var k in TEX) {
-        try {
-          var p = String(TEX[k])
-          if (p.indexOf('kubejs:') === 0) p = p.substring(7)
-          var rl = txRl(p)
-          if (!rl) continue
-          var res = rm.getResource(rl)
-          var present = !!(res && (typeof res.isPresent === 'function' ? res.isPresent() : true))
-          if (present) TX.map[k] = rl
-        } catch (e1) {}
+      for (var grp = 0; grp < 2; grp++) {
+        var tbl = grp === 0 ? TEX : STEX
+        for (var k in tbl) {
+          try {
+            var p = String(tbl[k])
+            if (p.indexOf('kubejs:') === 0) p = p.substring(7)
+            var rl = txRl(p)
+            if (!rl) continue
+            var res = rm.getResource(rl)
+            var present = !!(res && (typeof res.isPresent === 'function' ? res.isPresent() : true))
+            if (present) TX.map[k] = rl
+          } catch (e1) {}
+        }
       }
     } catch (e) {}
   }
 
-  // 11인자 blit
+  // 11인자 blit — u/v/sw/sh 는 설계 px 로 넘기고 아틀라스(STEX_SCALE)만 배 해 준다
   function txBlit(g, key, dx, dy, dw, dh, u, v, sw, sh) {
     if (!TX.tried) txInit()
     var rl = TX.map[key]
-    var sz = TEX_SIZE[key]
+    var sz = TEX_SIZE[key] || STEX_SIZE[key]
     if (!rl || !sz) return false
     dx = Math.round(dx); dy = Math.round(dy); dw = Math.round(dw); dh = Math.round(dh)
     if (dw <= 0 || dh <= 0 || sw <= 0 || sh <= 0) return true
+    var sc = STEX_SCALE[key] || 1
     try {
-      g.blit(rl, dx, dy, dw, dh, u, v, sw, sh, sz[0], sz[1])
+      g.blit(rl, dx, dy, dw, dh, u * sc, v * sc, sw * sc, sh * sc, sz[0], sz[1])
       return true
     } catch (e) {
       delete TX.map[key]
@@ -166,6 +211,54 @@
     if (!txBlit(g, key, x, y, cap, h, 0, 0, cap, th)) return false
     if (!txBlit(g, key, x + w - cap, y, cap, h, tw - cap, 0, cap, th)) return false
     return txBlit(g, key, x + cap, y, w - 2 * cap, h, cap, 0, tw - 2 * cap, th)
+  }
+
+  // 아틀라스(frame.png) 9조각 — reg = [x, y, 모서리 c, 변 e] (설계 px)
+  function txNineReg(g, key, reg, x, y, w, h) {
+    if (!reg) return false
+    var sx = reg[0], sy = reg[1], c = reg[2], e = reg[3]
+    x = Math.round(x); y = Math.round(y); w = Math.round(w); h = Math.round(h)
+    if (w <= 0 || h <= 0) return true
+    var full = 2 * c + e
+    if (w < 2 * c + 2 || h < 2 * c + 2) return txBlit(g, key, x, y, w, h, sx, sy, full, full)
+    var mw = w - 2 * c
+    var mh = h - 2 * c
+    if (!txBlit(g, key, x, y, c, c, sx, sy, c, c)) return false
+    if (!txBlit(g, key, x + w - c, y, c, c, sx + c + e, sy, c, c)) return false
+    if (!txBlit(g, key, x, y + h - c, c, c, sx, sy + c + e, c, c)) return false
+    if (!txBlit(g, key, x + w - c, y + h - c, c, c, sx + c + e, sy + c + e, c, c)) return false
+    if (!txBlit(g, key, x + c, y, mw, c, sx + c, sy, e, c)) return false
+    if (!txBlit(g, key, x + c, y + h - c, mw, c, sx + c, sy + c + e, e, c)) return false
+    if (!txBlit(g, key, x, y + c, c, mh, sx, sy + c, c, e)) return false
+    if (!txBlit(g, key, x + w - c, y + c, c, mh, sx + c + e, sy + c, c, e)) return false
+    return txBlit(g, key, x + c, y + c, mw, mh, sx + c, sy + c, e, e)
+  }
+
+  function txNineSlate(g, name, x, y, w, h) {
+    return txNineReg(g, 'frame', N9[name], x, y, w, h)
+  }
+
+  // 아틀라스(frame.png) 3조각 — reg = [x, y, w, h, cap] (설계 px)
+  function txThreeReg(g, key, reg, x, y, w, h) {
+    if (!reg) return false
+    var sx = reg[0], sy = reg[1], sw = reg[2], sh = reg[3], cap = reg[4]
+    x = Math.round(x); y = Math.round(y); w = Math.round(w); h = Math.round(h)
+    if (w <= 0 || h <= 0) return true
+    if (w < 2 * cap + 2) return txBlit(g, key, x, y, w, h, sx, sy, sw, sh)
+    if (!txBlit(g, key, x, y, cap, h, sx, sy, cap, sh)) return false
+    if (!txBlit(g, key, x + w - cap, y, cap, h, sx + sw - cap, sy, cap, sh)) return false
+    return txBlit(g, key, x + cap, y, w - 2 * cap, h, sx + cap, sy, sw - 2 * cap, sh)
+  }
+
+  function txThreeSlate(g, name, x, y, w, h) {
+    return txThreeReg(g, 'frame', S3[name], x, y, w, h)
+  }
+
+  // 48x48 아이콘 (chat_slate/icons.png) — 화면에는 12px 안팎으로 그린다
+  function txIcon(g, name, x, y, s) {
+    var reg = IC[name]
+    if (!reg) return false
+    return txBlit(g, 'icons', x, y, s, s, reg[0], reg[1], reg[2], reg[3])
   }
 
   // ══════════════════════════════════════════════
@@ -524,14 +617,75 @@
   var TAB_TOP = 39
   var TAB_H = 12
 
+  // 채팅 카드 영역 — 채팅 HUD 가 쓰는 폭(getWidth) · 높이(getHeight) · 배율(getChatScale) 에 맞춘다
+  //   기본값: 폭 320 · 높이 180(20줄) · 배율 1.  테스트 목처럼 메서드가 없으면 기본값을 쓴다.
+  function chatMetrics() {
+    var w = 320, ht = 180, sc = 1
+    var c = hud()
+    if (c) {
+      try { if (typeof c.getWidth === 'function') w = num(c.getWidth(), 320) } catch (e1) {}
+      try { if (typeof c.getHeight === 'function') ht = num(c.getHeight(), 180) } catch (e2) {}
+      try { if (typeof c.getChatScale === 'function') sc = num(c.getChatScale(), 1) } catch (e3) {}
+      try { if (sc === 1 && typeof c.getScale === 'function') sc = num(c.getScale(), 1) } catch (e4) {}
+    }
+    if (!(w > 60)) w = 320
+    if (!(ht > 18)) ht = 180
+    if (!(sc > 0.25)) sc = 1
+    if (sc > 4) sc = 4
+    return { w: w, h: ht, sc: sc }
+  }
+
+  // 지금 채팅창에 보이는 줄 수 어림 — 지금 탭에 맞는 보관 메시지 수(최대 표시 줄 수까지)
+  //   3번 시안처럼 메시지가 적을 때는 카드가 그만큼만 감싸고, 많으면 표시 한도까지 늘어난다
+  function visibleLineCount() {
+    var m = chatMetrics()
+    var cap = Math.floor(m.h / 9)
+    if (cap < 3) cap = 3
+    if (cap > 40) cap = 40
+    var chars = Math.floor(m.w / 7)
+    if (chars < 8) chars = 8
+    var n = 0
+    for (var i = 0; i < arch.length && n < cap; i++) {
+      if (!allowed(arch[i].kind)) continue
+      var len = 0
+      if (typeof arch[i].len === 'number') len = arch[i].len
+      else { try { len = String(plainOf(arch[i].msg)).length } catch (eL) { len = 0 } }
+      var wrap = Math.ceil(len / chars)
+      if (!(wrap >= 1)) wrap = 1
+      n += wrap
+    }
+    if (n < 1) n = 1
+    if (n > cap) n = cap
+    return n
+  }
+
+  // 카드 사각형 — 화면 아래 왼쪽. 채팅 줄 + 탭 + 입력줄을 한 카드로 감싼다
+  function cardRect(s) {
+    var sw = num(s && s.width, 320)
+    var sh = num(s && s.height, 240)
+    if (sw <= 0 || sh <= 0) { sw = 320; sh = 240 }
+    var m = chatMetrics()
+    var cw = Math.round(m.w * m.sc) + 20
+    if (cw > sw - 8) cw = sw - 8
+    if (cw < 120) cw = Math.min(sw - 8, 120)
+    var lines = visibleLineCount()
+    var msgH = Math.round(lines * 9 * m.sc)
+    var top = Math.round(sh - 40 - msgH - 6)
+    if (top < 2) top = 2
+    var bottom = Math.round(sh)
+    if (bottom < top + 40) bottom = top + 40
+    return { x: 2, y: top, w: cw, h: bottom - top }
+  }
+
   function tabRects(s) {
     var out = []
+    var card = cardRect(s)
     var y = s.height - TAB_TOP
-    var x = 4
+    var x = card.x + 8
     for (var i = 0; i < TAB_LABELS.length; i++) {
       var w = Math.max(26, tw(mc.font, TAB_LABELS[i], false) + 12)
       out.push({ x: x, y: y, w: w, h: TAB_H, i: i })
-      x += w + 2
+      x += w + 3
     }
     return out
   }
@@ -544,16 +698,16 @@
       var hov = !on && hit(mx, my, r)
       var key = on ? 'tabOn' : 'tabOff'
       if (!txThree(g, key, r.x, r.y, r.w, r.h, 6)) {
-        fillRect(g, r.x, r.y, r.w, r.h, on ? C_GOLD_MD : C_WOOD)
-        boxBorder(g, r.x, r.y, r.w, r.h, on ? C_GOLD_DK : C_GOLD_DK)
+        fillRect(g, r.x, r.y, r.w, r.h, on ? C_TEAL_BG : C_BG_HI)
+        boxBorder(g, r.x, r.y, r.w, r.h, on ? C_TEAL : C_BORDER)
       }
-      if (hov) fillRect(g, r.x + 2, r.y + 1, r.w - 4, 1, C_GOLD)
-      // 선택된 탭은 밝은 금색 판 위의 어두운 글자다.
+      if (hov) fillRect(g, r.x + 7, r.y + 1, r.w - 14, 1, C_BORDER_HI)
+      // 선택된 탭은 청록 알약 위의 밝은 청록 글자다.
       //   굵게(bold)는 마인크래프트가 같은 글자를 1px 옆에 한 번 더 찍는 방식이라,
-      //   밝은 판 위에서는 "글씨가 두 번 적힌" 것처럼 보였다 → 한 번만 또렷하게 그린다 (shadow=false)
-      drawTxtC(g, font, TAB_LABELS[i], r.x + Math.floor(r.w / 2), r.y + 2, on ? C_INK : (hov ? C_CREAM : C_DIM), false, false)
+      //   한글은 "글씨가 두 번 적힌" 것처럼 보였다 → 한 번만 또렷하게 그린다 (shadow=false)
+      drawTxtC(g, font, TAB_LABELS[i], r.x + Math.floor(r.w / 2), r.y + 2, on ? C_TEAL_TXT : (hov ? C_TEXT : C_DIM), false, false)
     }
-    // 파티·귓속말 탭일 때만 — 지금 치는 말이 어디로 가는지 안내
+    // 파티·귓속말 탭일 때만 — 지금 치는 말이 어디로 가는지 안내 (카드 안쪽으로 줄여 맞춘다)
     if (tab === TAB_PARTY || tab === TAB_WHISPER) {
       var last = rects[rects.length - 1]
       var hint = '파티에게 말하는 중'
@@ -562,16 +716,72 @@
           ? '귓속말 상대: ' + (lastWhisper.nick || lastWhisper.name)
           : '귓속말 상대 없음 — /w 이름 으로 먼저 보내세요'
       }
+      var card = cardRect(s)
       var hintX = last.x + last.w + 8
-      var hintMax = Math.max(0, num(s && s.width, 320) - hintX - 4)
-      if (hintMax > 24) drawTxt(g, font, fitText(font, hint, hintMax, false), hintX, last.y + 2, C_GOLD_DK, false, false)
+      var hintMax = Math.max(0, card.x + card.w - 8 - hintX)
+      if (hintMax > 24) drawTxt(g, font, fitText(font, hint, hintMax, false), hintX, last.y + 2, C_TEAL, false, false)
+    }
+  }
+
+  // 입력칸 글자 읽기 — 비었을 때만 안내 문구를 그린다. 못 읽으면 null (바닐라 글자에 손대지 않는다)
+  function inputTextOf(s) {
+    try {
+      if (!s || typeof s.getFocused !== 'function') return null
+      var w = s.getFocused()
+      if (!w || typeof w.getValue !== 'function') return null
+      var v = w.getValue()
+      return (v === null || v === undefined) ? '' : String(v)
+    } catch (eF) { return null }
+  }
+
+  // 채팅 카드 위 얹는 장식 (Post) — 메시지↔탭 구분선 · 입력줄 테두리 링 · 보내기 화살
+  //   입력줄 가운데는 투명으로 둔다 (바닐라 입력 글자를 가리지 않는다)
+  function drawChatFrame(g, font, s) {
+    var card = cardRect(s)
+    var sh = num(s && s.height, 240)
+    fillRect(g, card.x + 8, Math.round(sh - 40), card.w - 16, 1, C_LINE)
+    var ix = card.x + 6, iy = Math.round(sh - 14), iw = card.w - 12, ih = 12
+    if (iw > 24) {
+      if (!txThreeSlate(g, 'inputRing', ix, iy, iw, ih)) {
+        boxBorder(g, ix, iy, iw, ih, C_BORDER_HI)
+      }
+      if (!txIcon(g, 'send', ix + iw - 15, iy + 1, 10)) {
+        fillRect(g, ix + iw - 13, iy + 5, 6, 2, C_DIM2)
+      }
+      // 입력칸이 비어 있으면 안내 문구 (글자가 있으면 바닐라가 그린 글자를 그대로 둔다)
+      if (inputTextOf(s) === '') {
+        var ph = fitText(font, '메시지를 입력하세요... (Enter)', iw - 28, false)
+        drawTxt(g, font, ph, ix + 4, iy + 2, (0xFF8C97A9 | 0), false, false)
+      }
+    }
+  }
+
+  // 채팅 카드 배경 (RenderGuiEvent$Pre) — HUD · 채팅 글자보다 먼저 그려서 글자 뒤에 깔린다
+  //   카드 안에 메시지 · 탭 · 입력줄이 모두 들어가고, 입력줄 알약 바를 바닥에 한 번 더 깔아 준다.
+  function drawChatBackdrop(g, s) {
+    if (!isChat(s)) return
+    try { if (mc.options && mc.options.hideGui) return } catch (eH) {}
+    var card = cardRect(s)
+    if (!(card.w > 40) || !(card.h > 40)) return
+    if (!txNineSlate(g, 'card', card.x, card.y, card.w, card.h)) {
+      fillRect(g, card.x, card.y, card.w, card.h, C_BG)
+      boxBorder(g, card.x, card.y, card.w, card.h, C_BORDER)
+      boxBorder(g, card.x + 1, card.y + 1, card.w - 2, card.h - 2, (0x5559657A | 0))
+    }
+    // 입력줄 알약 바 — 바닐라가 그 위에 반투명 입력 띠를 덮으므로 여기서는 채움만 깐다
+    var sh = num(s && s.height, 240)
+    var ix = card.x + 6, iy = Math.round(sh - 14), iw = card.w - 12, ih = 12
+    if (iw > 24) {
+      if (!txThreeSlate(g, 'input', ix, iy, iw, ih)) {
+        fillRect(g, ix, iy, iw, ih, C_BG_HI)
+      }
     }
   }
 
   // ══════════════════════════════════════════════
   // 우클릭 팝업
   // ══════════════════════════════════════════════
-  var PAD = 6, HEAD_H = 18, ROW_H = 14, SEP_H = 5, MIN_W = 132, EDGE = 3, Z = 400
+  var PAD = 7, HEAD_H = 28, ROW_H = 14, SEP_H = 5, MIN_W = 138, EDGE = 3, Z = 400
   var ASK_GUARD_MS = 350
   var WAIT_MS = 3000
   var LIT_COLS = 40            // 강조 칸 좌우 조회 한도 (최대 80회)
@@ -584,9 +794,12 @@
     { k: 'mail', label: '우편 보내기' },
     { k: 'trade', label: '거래 신청' }
   ]
-  var INFO_W = 212
-  var INFO_HEAD = 26
+  var INFO_W = 224
+  var INFO_HEAD = 28
   var INFO_LINE = 11
+  var FACE_FRAME = 24, FACE_SZ = 20     // 얼굴 액자(24) · 스킨 얼굴(20)
+  var ROW_ICON = 12                     // 행 앞 아이콘 크기(48x48 셀을 줄여 그린다)
+  var ROW_TX = 22                       // 행 글씨 시작(행 왼쪽 + 22)
 
   var pop = null
   var pending = null
@@ -885,16 +1098,26 @@
     var px = Math.round(x), py = Math.round(y), ps = Math.round(s)
     if (tex && ps > 0) ok = faceBlit(g, tex, px, py, ps)
     if (!ok) {
-      fillRect(g, x, y, s, s, C_WOOD)
-      fillRect(g, x + 1, y + 1, s - 2, 1, C_GOLD_DK)
+      fillRect(g, x, y, s, s, C_BG_HI)
+      fillRect(g, x + 2, y + s - 5, s - 4, 3, C_BORDER)
     }
-    boxBorder(g, px - 1, py - 1, ps + 2, ps + 2, C_GOLD_DK)
+    boxBorder(g, px - 1, py - 1, ps + 2, ps + 2, C_BORDER)
+  }
+
+  // 얼굴 액자 — 어두운 홈(24x24 9조각) 위에 스킨 얼굴(20x20)
+  function drawFaceBox(g, name, x, y, ps) {
+    var fr = ps + 4
+    if (!txNineSlate(g, 'faceFrame', x, y, fr, fr)) {
+      fillRect(g, x, y, fr, fr, C_BG_LO)
+      boxBorder(g, x, y, fr, fr, C_BORDER)
+    }
+    drawFace(g, name, x + 2, y + 2, ps)
   }
 
   function subText(p) {
     if (!p.ready) return p.failed ? '정보 없음' : '불러오는 중'
     var life = Math.floor(Number(p.life) || 0)
-    return '생활 ' + life
+    return '생활 Lv.' + life
   }
 
   function rowH(i) {
@@ -963,8 +1186,16 @@
       p.w = INFO_W
       p.h = infoHeight(p)
     } else {
-      var nameW = nameWidth(font, p)
-      p.w = Math.max(MIN_W, 20 + nameW + 8 + tw(font, subText(p), false) + 12)
+      // 새 머리(얼굴 액자 + 닉네임 + [칭호] + 생활 Lv)에 맞춘 폭 — 세 줄 중 가장 넓은 줄
+      var nameW = tw(font, String(p.nick || p.name || '?'), false)
+      var ttl = String(p.title || '')
+      if (p.ready && ttl && ttl !== '없음') {
+        var tW = tw(font, '[' + ttl + ']', false)
+        if (tW > nameW) nameW = tW
+      }
+      var subW = tw(font, subText(p), false)
+      if (subW > nameW) nameW = subW
+      p.w = Math.max(MIN_W, PAD + FACE_FRAME + 6 + nameW + PAD + 4)
       p.h = menuHeight()
     }
     // 줄 오른쪽 안내(같은 파티 · 권한 없음 · 오프라인)까지 들어갈 만큼 넓힌다
@@ -975,8 +1206,22 @@
       var lw = tw(font, ROWS[ri].label, false)
       if (lw > labelW) labelW = lw
     }
-    var needW = 6 + labelW + 10 + hintW + 6
+    var needW = ROW_TX + labelW + 8 + hintW + 8
     if (p.w < needW) p.w = needW
+    // 채팅 카드 안 이름을 우클릭한 경우 → 카드를 가리지 않게 카드 오른쪽 옆에 세운다 (3번 시안처럼 옆에선다)
+    var card = null
+    try { if (isChat(s)) card = cardRect(s) } catch (eC) { card = null }
+    if (card && p.mx >= card.x - 2 && p.mx <= card.x + card.w + 2 && p.my >= card.y - 2 && p.my <= card.y + card.h + 2) {
+      var nx = card.x + card.w + 8
+      if (nx + p.w <= sw - EDGE) {
+        var ny = card.y + 8
+        if (ny + p.h > sh - EDGE) ny = sh - EDGE - p.h
+        if (ny < EDGE) ny = EDGE
+        p.x = Math.floor(num(nx, EDGE))
+        p.y = Math.floor(num(ny, EDGE))
+        return
+      }
+    }
     p.x = p.mx + 2
     p.y = p.my - p.h - 2
     if (p.y < EDGE) p.y = p.my + 2
@@ -1029,30 +1274,67 @@
     return out
   }
 
-  // 팝업 판 + 머리
+  // 팝업 판 — 차콜 슬레이트 반투명 라운드 카드 (chat_v1/panel.png 9조각 · 모서리 8)
   function drawShell(g, font, p) {
     if (!txNine(g, 'panel', p.x, p.y, p.w, p.h, 8)) {
-      fillRect(g, p.x, p.y, p.w, p.h, C_WOOD)
-      boxBorder(g, p.x, p.y, p.w, p.h, C_GOLD_DK)
-      boxBorder(g, p.x + 1, p.y + 1, p.w - 2, p.h - 2, C_GOLD_MD)
+      fillRect(g, p.x, p.y, p.w, p.h, C_BG)
+      boxBorder(g, p.x, p.y, p.w, p.h, C_BORDER)
+      boxBorder(g, p.x + 1, p.y + 1, p.w - 2, p.h - 2, (0x5559657A | 0))
     }
   }
 
-  function drawHeader(g, font, p, faceSize) {
-    drawFace(g, p.name, p.x + 8, p.y + PAD, faceSize)
-    drawName(g, font, p, p.x + 8 + faceSize + 4, p.y + PAD + 1)
-    drawTxtR(g, font, subText(p), p.x + p.w - 8, p.y + PAD + 1, C_DIM, false, false)
+  // 머리 — 얼굴 액자(24) + 스킨 얼굴(20), 닉네임 · [칭호] · 생활 Lv.XX 세 줄
+  function drawHeader(g, font, p) {
+    var fx = p.x + PAD
+    var fy = p.y + PAD
+    drawFaceBox(g, p.name, fx, fy, FACE_SZ)
+    var tx = fx + FACE_FRAME + 6
+    var avail = p.w - (tx - p.x) - PAD
+    if (avail < 30) avail = 30
+    // 1줄 — 닉네임 (굵게는 1px 두 번 찍기라 한글이 겹쳐 보여서 쓰지 않는다)
+    var nick = String(p.nick || p.name || '?')
+    drawTxt(g, font, fitText(font, nick, avail, false), tx, fy, colorInt(p.nickColor || 'white'), true, false)
+    // 2줄 — [칭호] (골드 계열)
+    var title = String(p.title || '')
+    if (p.ready) {
+      if (title && title !== '없음') {
+        drawTxt(g, font, fitText(font, '[' + title + ']', avail, false), tx, fy + 9, colorInt(p.titleColor || 'gold'), false, false)
+      } else {
+        drawTxt(g, font, '칭호 없음', tx, fy + 9, C_DIM2, false, false)
+      }
+    }
+    // 3줄 — 생활 Lv.XX (초록) · 불러오는 중 / 정보 없음
+    var sub = subText(p)
+    drawTxt(g, font, fitText(font, sub, avail, false), tx, fy + 18, p.ready ? C_GREEN : C_DIM2, false, false)
   }
 
-  function drawRowPlate(g, r, on, hov) {
-    if (on) {
-      if (!txThree(g, 'tabOn', r.x, r.y, r.w, r.h, 6)) {
-        fillRect(g, r.x, r.y, r.w, r.h, C_GOLD_MD)
-        boxBorder(g, r.x, r.y, r.w, r.h, C_GOLD_DK)
+  // 메뉴 행 앞 아이콘 이름
+  function rowIcon(k) {
+    if (k === 'info') return 'info'
+    if (k === 'invite') return 'invite'
+    if (k === 'whisper') return 'whisper'
+    if (k === 'mail') return 'mail'
+    if (k === 'trade') return 'trade'
+    return ''
+  }
+
+  // 행 판 — 호버면 슬레이트 하이라이트 바(9조각), 비활성이면 옅은 그늘
+  function drawRowPlate(g, r, hov, off) {
+    if (hov) {
+      if (!txNineSlate(g, 'rowHover', r.x, r.y, r.w, r.h)) {
+        fillRect(g, r.x, r.y, r.w, r.h, C_ROW_HOV)
+        boxBorder(g, r.x, r.y, r.w, r.h, C_BORDER_HI)
       }
-    } else if (hov) {
-      fillRect(g, r.x, r.y, r.w, r.h, (0x33E4C783 | 0))
-      fillRect(g, r.x, r.y, r.w, 1, C_LINE)
+      return
+    }
+    if (off) fillRect(g, r.x, r.y, r.w, r.h, (0x14000000 | 0))
+  }
+
+  function drawRowIcon(g, k, r, off) {
+    var ik = rowIcon(k)
+    if (!ik) return
+    if (!txIcon(g, ik, r.x + 6, r.y + 1, ROW_ICON)) {
+      fillRect(g, r.x + 10, r.y + 5, 4, 4, off ? C_DIM2 : C_DIM)
     }
   }
 
@@ -1062,40 +1344,40 @@
       r = rowRect(p, i)
       if (ROWS[i].k === 'sep') {
         // 묶음 사이 구분선 — (정보·파티) 와 (귓속말·우편·거래)
-        fillRect(g, r.x + 1, r.y + Math.floor(SEP_H / 2), r.w - 2, 1, C_LINE)
+        fillRect(g, r.x + 4, r.y + Math.floor(SEP_H / 2), r.w - 8, 1, C_LINE)
         continue
       }
       off = rowOff(p, ROWS[i])
       hov = !off && hit(mx, my, r)
-      drawRowPlate(g, r, hov, false)
-      // 밝은 판 위의 어두운 글자(선택 행)는 굵게 하지 않는다 — 굵게는 1px 두 번 찍기라 겹쳐 보인다
-      drawTxt(g, font, ROWS[i].label, r.x + 6, r.y + 3, off ? C_DIM2 : (hov ? C_INK : C_CREAM), false, false)
+      drawRowPlate(g, r, hov, off)
+      drawRowIcon(g, ROWS[i].k, r, off)
+      // 굵게는 1px 두 번 찍기라 한글이 겹쳐 보인다 → 한 번만 또렷하게 (hover 는 흰색)
+      drawTxt(g, font, ROWS[i].label, r.x + ROW_TX, r.y + 3, off ? C_DIM2 : (hov ? (0xFFFFFFFF | 0) : C_TEXT), false, false)
       if (off) drawTxtR(g, font, off, r.x + r.w - 6, r.y + 3, C_DIM2, false, false)
     }
   }
 
   function drawAsk(g, font, p, mx, my) {
     var r0 = rowRect(p, 0)
-    drawTxt(g, font, '파티에 초대할까요?', r0.x + 6, r0.y + 3, C_CREAM, false, false)
+    drawTxt(g, font, '파티에 초대할까요?', r0.x + 4, r0.y + 3, C_TEXT, false, false)
     for (var side = 0; side < 2; side++) {
       var r = askRect(p, side)
       var label = side === 0 ? '취소' : '초대'
       var hov = askReady(p) && hit(mx, my, r)
       if (side === 1) {
-        drawRowPlate(g, r, false, false)
-        if (!txThree(g, 'tabOn', r.x, r.y, r.w, r.h, 6)) {
-          fillRect(g, r.x, r.y, r.w, r.h, C_GOLD_MD)
+        if (!txNineSlate(g, hov ? 'btnTealH' : 'btnTeal', r.x, r.y, r.w, r.h)) {
+          fillRect(g, r.x, r.y, r.w, r.h, C_TEAL_BG)
+          boxBorder(g, r.x, r.y, r.w, r.h, hov ? C_TEAL_TXT : C_TEAL)
         }
-        drawTxtC(g, font, label, r.x + Math.floor(r.w / 2), r.y + 3, C_INK, false, false)
+        drawTxtC(g, font, label, r.x + Math.floor(r.w / 2), r.y + 3, C_TEXT, false, false)
       } else {
-        if (!txThree(g, 'tabOff', r.x, r.y, r.w, r.h, 6)) {
-          fillRect(g, r.x, r.y, r.w, r.h, C_WOOD)
-          boxBorder(g, r.x, r.y, r.w, r.h, C_GOLD_DK)
+        if (!txNineSlate(g, hov ? 'btnSlateH' : 'btnSlate', r.x, r.y, r.w, r.h)) {
+          fillRect(g, r.x, r.y, r.w, r.h, C_BG_HI)
+          boxBorder(g, r.x, r.y, r.w, r.h, hov ? C_BORDER_HI : C_BORDER)
         }
         // 마우스를 올리면 색만 바꾼다 — 굵게는 1px 두 번 찍기라 한글이 겹쳐 보인다
-        drawTxtC(g, font, label, r.x + Math.floor(r.w / 2), r.y + 3, hov ? C_GOLD : C_CREAM, false, false)
+        drawTxtC(g, font, label, r.x + Math.floor(r.w / 2), r.y + 3, hov ? C_TEAL_TXT : C_DIM, false, false)
       }
-      if (hov) boxBorder(g, r.x, r.y, r.w, r.h, C_GOLD)
     }
   }
 
@@ -1112,27 +1394,26 @@
 
   function drawInfo(g, font, p, mx, my) {
     var i, y, cells, half, first, second
-    // 머리
-    drawFace(g, p.name, p.x + 8, p.y + PAD + 1, 16)
-    drawName(g, font, p, p.x + 8 + 16 + 6, p.y + PAD + 2)
-    drawTxt(g, font, '@' + String(p.name || ''), p.x + 8 + 16 + 6, p.y + PAD + 13, C_DIM2, false, false)
-    drawTxtR(g, font, subText(p), p.x + p.w - 8, p.y + PAD + 2, C_GOLD_DK, false, false)
+    var lx = p.x + 10, vx = p.x + 58
+    // 머리 — 메뉴와 같은 차콜 슬레이트 머리 + 아이디
+    drawHeader(g, font, p)
+    drawTxtR(g, font, fitText(font, '@' + String(p.name || ''), 80, false), p.x + p.w - PAD, p.y + PAD + 18, C_DIM2, false, false)
 
-    fillRect(g, p.x + 7, p.y + PAD + INFO_HEAD, p.w - 14, 1, C_LINE)
+    fillRect(g, p.x + PAD + 1, p.y + PAD + INFO_HEAD, p.w - (PAD + 1) * 2, 1, C_LINE)
 
     var title = String(p.title || '없음')
     var titleLine = !p.ready ? '—' : (title && title !== '없음' ? '[' + title + ']' : '없음')
     y = infoLineY(p, 0)
-    drawTxt(g, font, '착용 칭호', p.x + 9, y, C_DIM2, false, false)
-    drawTxt(g, font, titleLine, p.x + 58, y, title && title !== '없음' ? colorInt(p.titleColor || 'gold') : C_DIM, false, false)
+    drawTxt(g, font, '착용 칭호', lx, y, C_DIM, false, false)
+    drawTxt(g, font, titleLine, vx, y, title && title !== '없음' ? colorInt(p.titleColor || 'gold') : C_DIM, false, false)
     var ownedLine = p.ready ? '보유 칭호 ' + (Math.floor(Number(p.owned) || 0)) + ' / ' + (Math.floor(Number(p.ownedMax) || 0)) : '보유 칭호 —'
-    drawTxtR(g, font, ownedLine, p.x + p.w - 9, y, C_DIM2, false, false)
+    drawTxtR(g, font, ownedLine, p.x + p.w - 10, y, C_DIM2, false, false)
 
     y = infoLineY(p, 1)
-    drawTxt(g, font, '생활', p.x + 9, y, C_DIM2, false, false)
+    drawTxt(g, font, '생활', lx, y, C_DIM, false, false)
     var lifeLine = p.ready ? 'Lv.' + (Math.floor(Number(p.life) || 0)) : 'Lv.—'
     if (p.ready && p.tier) lifeLine += ' · ' + String(p.tier)
-    drawTxt(g, font, lifeLine, p.x + 58, y, C_GOLD_MD, false, false)
+    drawTxt(g, font, lifeLine, vx, y, C_GREEN, false, false)
     // 단계 합은 Lv 와 같은 값이라 오른쪽에 또 쓰지 않는다 (겹침 방지)
 
     cells = skillCells(p)
@@ -1145,43 +1426,47 @@
         else second += (second ? ' · ' : '') + cells[i]
       }
       y = infoLineY(p, 2)
-      drawTxt(g, font, fitText(font, first, p.w - 20, false), p.x + 58, y, C_DIM, false, false)
+      drawTxt(g, font, fitText(font, first, p.w - 68, false), vx, y, C_DIM, false, false)
       if (second) {
         y = infoLineY(p, 3)
-        drawTxt(g, font, fitText(font, second, p.w - 20, false), p.x + 58, y, C_DIM, false, false)
+        drawTxt(g, font, fitText(font, second, p.w - 68, false), vx, y, C_DIM, false, false)
       }
     }
 
     y = infoLineY(p, 4)
-    drawTxt(g, font, '플레이', p.x + 9, y, C_DIM2, false, false)
-    drawTxt(g, font, playText(p.play), p.x + 58, y, C_CREAM, false, false)
+    drawTxt(g, font, '플레이', lx, y, C_DIM, false, false)
+    drawTxt(g, font, playText(p.play), vx, y, C_TEXT, false, false)
 
     y = infoLineY(p, 5)
-    drawTxt(g, font, '파티', p.x + 9, y, C_DIM2, false, false)
-    drawTxt(g, font, fitText(font, partyText(p), p.w - 68, false), p.x + 58, y, p.same ? C_GREEN : C_CREAM, false, false)
+    drawTxt(g, font, '파티', lx, y, C_DIM, false, false)
+    drawTxt(g, font, fitText(font, partyText(p), p.w - 68, false), vx, y, p.same ? C_GREEN : C_TEXT, false, false)
 
     // 아래 단추 — [← 돌아가기]  [파티 초대]
     var btns = infoButtons(p)
     var left = btns.left
     var right = btns.right
-    fillRect(g, p.x + 7, left.y - 6, p.w - 14, 1, C_LINE)
+    fillRect(g, p.x + 8, left.y - 6, p.w - 16, 1, C_LINE)
     var lh = hit(mx, my, left)
-    if (!txThree(g, 'tabOff', left.x, left.y, left.w, left.h, 6)) {
-      fillRect(g, left.x, left.y, left.w, left.h, C_WOOD)
-      boxBorder(g, left.x, left.y, left.w, left.h, C_GOLD_DK)
+    if (!txNineSlate(g, lh ? 'btnSlateH' : 'btnSlate', left.x, left.y, left.w, left.h)) {
+      fillRect(g, left.x, left.y, left.w, left.h, C_BG_HI)
+      boxBorder(g, left.x, left.y, left.w, left.h, lh ? C_BORDER_HI : C_BORDER)
     }
-    drawTxtC(g, font, '← 돌아가기', left.x + Math.floor(left.w / 2), left.y + 3, lh ? C_GOLD : C_CREAM, false, false)
-    if (lh) boxBorder(g, left.x, left.y, left.w, left.h, C_GOLD)
+    drawTxtC(g, font, '← 돌아가기', left.x + Math.floor(left.w / 2), left.y + 3, lh ? C_TEAL_TXT : C_TEXT, false, false)
 
     var rOff = !canInviteRow(p)
     var rh = !rOff && hit(mx, my, right)
     if (rOff) {
-      if (!txThree(g, 'tabOff', right.x, right.y, right.w, right.h, 6)) fillRect(g, right.x, right.y, right.w, right.h, C_WOOD)
+      if (!txNineSlate(g, 'btnSlate', right.x, right.y, right.w, right.h)) {
+        fillRect(g, right.x, right.y, right.w, right.h, C_BG_HI)
+        boxBorder(g, right.x, right.y, right.w, right.h, C_BORDER)
+      }
       drawTxtC(g, font, inviteBlockWhy(p), right.x + Math.floor(right.w / 2), right.y + 3, C_DIM2, false, false)
     } else {
-      if (!txThree(g, 'tabOn', right.x, right.y, right.w, right.h, 6)) fillRect(g, right.x, right.y, right.w, right.h, C_GOLD_MD)
-      drawTxtC(g, font, '파티 초대', right.x + Math.floor(right.w / 2), right.y + 3, C_INK, false, false)
-      if (rh) boxBorder(g, right.x, right.y, right.w, right.h, C_GOLD)
+      if (!txNineSlate(g, rh ? 'btnTealH' : 'btnTeal', right.x, right.y, right.w, right.h)) {
+        fillRect(g, right.x, right.y, right.w, right.h, C_TEAL_BG)
+        boxBorder(g, right.x, right.y, right.w, right.h, rh ? C_TEAL_TXT : C_TEAL)
+      }
+      drawTxtC(g, font, '파티 초대', right.x + Math.floor(right.w / 2), right.y + 3, C_TEXT, false, false)
     }
   }
 
@@ -1189,15 +1474,15 @@
     if (!p) return
     // 우클릭한 줄 — 강조 칸은 클릭 직후 렌더 단계에서 한 번만 재 둔다 (여기서 채팅 조회를 다시 하지 않는다)
     if (p.lit && p.mode !== 'info') {
-      fillRect(g, p.lit.x, p.lit.y, p.lit.w, p.lit.h, (0x30FFFFFF | 0))
+      fillRect(g, p.lit.x, p.lit.y, p.lit.w, p.lit.h, (0x3363C8E8 | 0))
     }
     drawShell(g, font, p)
     if (p.mode === 'info') {
       drawInfo(g, font, p, mx, my)
       return
     }
-    drawHeader(g, font, p, 8)
-    fillRect(g, p.x + 7, p.y + PAD + HEAD_H - 1, p.w - 14, 1, C_LINE)
+    drawHeader(g, font, p)
+    fillRect(g, p.x + PAD + 1, p.y + PAD + HEAD_H, p.w - (PAD + 1) * 2, 1, C_LINE)
     if (p.mode === 'ask') drawAsk(g, font, p, mx, my)
     else drawMenu(g, font, p, mx, my)
   }
@@ -1263,7 +1548,10 @@
     if (!msg) return
     var kind = kindOf(msg)
     var name = kind === 'chat' ? compInsertion(msg) : ''
-    arch.unshift({ msg: msg, kind: kind, name: name })
+    // 줄 너비 어림용 글자 수 — 매 프레임 getString 을 다시 부르지 않게 받을 때 한 번만 잰다
+    var plen = 0
+    try { plen = plainOf(msg).length } catch (eLen) { plen = 0 }
+    arch.unshift({ msg: msg, kind: kind, name: name, len: plen })
     while (arch.length > ARCH_MAX) arch.pop()
     if (!allowed(kind)) {
       try { event.setCanceled(true) } catch (e2) { logOnce('메시지 숨기기', e2) }
@@ -1287,6 +1575,15 @@
 
   // 1) 채팅 수신 — 탭 분류
   tryNative('HIGHEST', 'net.neoforged.neoforge.client.event.ClientChatReceivedEvent', event => safe('chat_in', () => onChatReceived(event)))
+
+  // 1-2) 채팅 카드 배경 — RenderGuiEvent$Pre (HUD 레이어보다 먼저 · 채팅 글자 뒤에 깔린다)
+  //   채팅창(ChatScreen)이 열려 있을 때만 그린다. 실패해도 게임에는 영향이 없게 safe 로 감싼다.
+  tryNative('LOWEST', 'net.neoforged.neoforge.client.event.RenderGuiEvent$Pre', event => safe('hud_pre', () => {
+    var g = evGui(event)
+    if (!g) return
+    if (!mc.screen) return
+    drawChatBackdrop(g, mc.screen)
+  }))
 
   // 2) 마지막 귓속말 상대 — 서버가 귓속말을 주고받을 때마다 알려 준다 (탭 안내 표시용)
   NetworkEvents.dataReceived('chat:whisper_peer', event => safe('whisper_peer', () => {
@@ -1313,7 +1610,7 @@
     }
   }))
 
-  // 3) 그리기 — 탭 + 팝업
+  // 3) 그리기 — 탭 + 입력줄 장식 + 팝업
   tryNative('LOWEST', 'net.neoforged.neoforge.client.event.ScreenEvent$Render$Post', event => safe('render', () => {
     var s = evScreen(event)
     if (!isChat(s)) return
@@ -1323,6 +1620,7 @@
     var mx = evMouseX(event)
     var my = evMouseY(event)
     drawTabs(g, font, s, mx, my)
+    drawChatFrame(g, font, s)
     if (!pop) return
     if (menuOff()) { closePop(); return }
     // 서버 답·시간 초과로 세워 둔 표시를 렌더 단계에서 반영한다 (모두 menuTry 로 감싼다)
