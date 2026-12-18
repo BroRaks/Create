@@ -289,14 +289,24 @@
   }
 
   // ── 최상단 레이어 ─────────────────────────────────────────────
-  //   renderItem 은 3D 깊이 버퍼(z≈150+)에 깊이를 남긴다. 그 위에 뜨는 모달·팝업·툴팁은
-  //   z=0 에서 그리면 그 깊이값에 지고 아이콘 뒤로 가려진다(개수 선택 창이 가방 아이콘 뒤에
-  //   숨던 버그). 그래서 모달은 Z 를 크게 올리고(중첩 500 → 700 → 툴팁 1200) 깊이 검사를
-  //   끈 채로 그린다. 끝나면 반드시 popPose + enableDepthTest 로 되돌린다.
+  //   GuiGraphics 는 그리기 명령을 RenderType 별 버퍼에 쌓아 두었다가 g.flush() 때 그린다.
+  //   RenderSystem.disableDepthTest() 같은 깊이 상태는 flush 되는 순간에 적용되므로,
+  //   레이어 경계에서 g.flush() 로 배치를 먼저 비워야 깊이 검사가 실제로 먹는다.
+  //   Z 계층은 레이어 안의 renderItem(+150)·개수/내구도 바(+300)·renderItemDecorations(+200)가
+  //   다음 레이어 Z 에 닿지 못하게 넉넉히 벌린다: 고르기 창 400 → 개수 선택 창 1000 → 툴팁 1500.
+  //   끝나면 반드시 g.flush() 후 popPose + enableDepthTest 로 되돌린다.
   var topLayerDepth = 0
+
+  // 버퍼에 쌓인 그리기 명령을 지금의 GL 상태 그대로 즉시 그려 낸다
+  function flushGfx(g) {
+    if (!g) return
+    try { if (typeof g.flush === 'function') g.flush() } catch (eFl) {}
+  }
 
   function beginTopLayer(g, z) {
     var layer = { pushed: false, depthOff: false }
+    // 이전 레이어 배치를 지금 상태(깊이 검사 켜짐)로 먼저 비운다
+    flushGfx(g)
     if (RenderSysCls) {
       try { RenderSysCls.disableDepthTest(); layer.depthOff = true; topLayerDepth++ } catch (eD) {}
     }
@@ -313,6 +323,8 @@
 
   function endTopLayer(g, layer) {
     if (!layer) return
+    // 이 레이어 배치는 자세를 되돌리기 전에, 깊이 검사가 꺼진 상태로 지금 그려 낸다
+    flushGfx(g)
     if (layer.pushed) { try { g.pose().popPose() } catch (eP) {} }
     if (layer.depthOff && RenderSysCls) {
       if (topLayerDepth > 0) topLayerDepth--
@@ -500,11 +512,16 @@
       g.pose().translate(Math.round(cx - half), Math.round(cy - half), 0)
       g.pose().scale(s, s, 1)
       // 윗 레이어(깊이 검사 끔) 안에서 그리는 아이콘은 3D 아이템 렌더가 깊이를 쓸 수 있게
-      // 잠깐 깊이 검사를 켰다가 끝나면 다시 끈다.
+      // 잠깐 깊이 검사를 켰다가 끝나면 다시 끈다. 깊이 상태는 flush 되는 순간 적용되므로
+      // 켜기 전과 끄기 전에 각각 flush 해서 이 아이콘만 깊이 검사 켠 상태로 그려지게 한다.
       var depthWasOff = topLayerDepth > 0
-      if (depthWasOff && RenderSysCls) { try { RenderSysCls.enableDepthTest() } catch (eOn) {} }
+      if (depthWasOff && RenderSysCls) {
+        flushGfx(g)
+        try { RenderSysCls.enableDepthTest() } catch (eOn) {}
+      }
       try {
         g.renderItem(st, 0, 0)
+        if (depthWasOff && RenderSysCls) flushGfx(g)
       } finally {
         if (depthWasOff && RenderSysCls) { try { RenderSysCls.disableDepthTest() } catch (eOff) {} }
       }
@@ -2604,8 +2621,8 @@
   // ══════════════════════════════════════════════════════════════
   function drawPicker(g, font, L, st, mx, my, clicks) {
     var P = L.picker
-    // 고르기 창 전체를 맨 위 레이어(Z=500 · 깊이 검사 끔)에 그린다 — 뒤 화면 아이콘의 깊이에 가리지 않게
-    var layer = beginTopLayer(g, 500)
+    // 고르기 창 전체를 맨 위 레이어(Z=400 · 깊이 검사 끔)에 그린다 — 뒤 화면 아이콘의 깊이에 가리지 않게
+    var layer = beginTopLayer(g, 400)
     try {
       fillRect(g, 0, 0, L.sw, L.sh, (0x70000000 | 0))
       shadowRect(g, P.x, P.y, P.w, P.h)
@@ -2678,7 +2695,7 @@
     } finally {
       endTopLayer(g, layer)
     }
-    // 개수 선택 창은 그 위(Z=700)에 겹쳐 띄운다
+    // 개수 선택 창은 그 위(Z=1000)에 겹쳐 띄운다
     drawCountPick(g, font, L, st, mx, my, clicks)
   }
 
@@ -2691,8 +2708,8 @@
     var h = 92
     var x = P.x + Math.floor((P.w - w) / 2)
     var y = P.y + Math.floor((P.h - h) / 2)
-    // 가방 아이콘·고르기 창(Z=500)보다 위인 Z=700 · 깊이 검사 끔으로 그린다
-    var layer = beginTopLayer(g, 700)
+    // 가방 아이콘·고르기 창(400 · 안쪽 숫자/내구도 바 700)보다 위인 Z=1000 · 깊이 검사 끔으로 그린다
+    var layer = beginTopLayer(g, 1000)
     try {
       fillRect(g, 0, 0, L.sw, L.sh, (0x55000000 | 0))
       clicks.push({ x: 0, y: 0, w: L.sw, h: L.sh, kind: 'countblock' })
@@ -2760,8 +2777,8 @@
     if (ty + boxH > sh - 2) ty = sh - 2 - boxH
     if (tx < 2) tx = 2
     if (ty < 2) ty = 2
-    // 아이템 아이콘·입력칸·개수 배지·모달(500/700)보다 위에 뜨도록 Z=1200 + 깊이 검사 끔
-    var layer = beginTopLayer(g, 1200)
+    // 아이템 아이콘·입력칸·개수 배지·모달(400/1000)보다 위에 뜨도록 Z=1500 + 깊이 검사 끔
+    var layer = beginTopLayer(g, 1500)
     try {
       fillRect(g, tx - 1, ty - 1, boxW + 2, boxH + 2, (0x70000000 | 0))
       vgrad(g, tx, ty, boxW, boxH, (0xFFE6DCC8 | 0), (0xFFD8CDB8 | 0))
