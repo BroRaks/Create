@@ -12,6 +12,10 @@
 //   · pendingTip 은 매 프레임 처음(Background)과 끝(Post)에서 비우고, 인벤토리 화면이 아니면
 //     비우기만 한다 — 화면을 닫거나 다른 화면으로 가도 툴팁이 남지 않는다.
 //   · ContainerScreenEvent$Render$Background 는 배경·패널·버튼·슬롯만 그린다 (툴팁 없음).
+//   · 갑옷·보조손 빈 칸 아이콘 — 바닐라 empty_armor_slot_* 스프라이트는 투명 16x16 으로 덮어
+//     바닐라 기본 아이콘이 커스텀 실루엣과 겹치지 않게 했다. Life 쪽 실루엣은 전용 글리프
+//     (armor_helmet·armor_chest·armor_leggings·armor_boots·armor_shield — 연한 웜 올리브 톤)로
+//     바꿔 깔끔하게 한 겹만 보이게 했다. 슬롯이 실제로 비어 있을 때(!slot.hasItem())만 그린다.
 //
 // v18.5 — 슬롯 홈 밝기 & 고퀄리티 컬러 아이콘 리뉴얼 (좌표·배치·기능 그대로, 그림만)
 //   · 슬롯 홈(frame.png well · wellHot): 어둡고 칙칙하던 홈을 환하고 깔끔한 웜 베이지-샌드 톤으로
@@ -393,7 +397,11 @@
     sort_name: [144, 144, 48, 48], sort_count: [192, 144, 48, 48],
     sort_type: [240, 144, 48, 48], sort_merge: [288, 144, 48, 48], craft_arrow: [336, 144, 48, 48],
     // v18.5 — 캐릭터 탭 전용 컬러 기사 투구 (빈 칸 'helmet' 실루엣과 분리)
-    knight: [0, 192, 48, 48]
+    knight: [0, 192, 48, 48],
+    // v18.6 — 갑옷·보조손 빈 칸 전용 연한 웜 올리브 실루엣 (장신구 글리프와 분리)
+    armor_helmet: [48, 192, 48, 48], armor_chest: [96, 192, 48, 48],
+    armor_leggings: [144, 192, 48, 48], armor_boots: [192, 192, 48, 48],
+    armor_shield: [240, 192, 48, 48]
   }
 
   var TX = { tried: false, map: {}, n: 0, fail: 0 }
@@ -1311,10 +1319,11 @@
   }
 
   // 캐릭터 카드 안쪽 — 바닐라 미리보기를 가리는 자리. 미리보기 자체는 Post 에서 그린다.
+  // v18.6 — 갑옷·보조손 빈 칸은 전용 연한 웜 올리브 실루엣 글리프 (장신구 칸 글리프와 분리)
   var ARMOR_COL = [
-    { idx: 5, y: 6, glyph: 'helmet' }, { idx: 6, y: 28, glyph: 'back' },
-    { idx: 7, y: 50, glyph: 'leggings' }, { idx: 8, y: 72, glyph: 'feet' },
-    { idx: 45, y: 94, glyph: 'shield' }
+    { idx: 5, y: 6, glyph: 'armor_helmet' }, { idx: 6, y: 28, glyph: 'armor_chest' },
+    { idx: 7, y: 50, glyph: 'armor_leggings' }, { idx: 8, y: 72, glyph: 'armor_boots' },
+    { idx: 45, y: 94, glyph: 'armor_shield' }
   ]
   var InvScreenCls = null
   try { InvScreenCls = Java.loadClass('net.minecraft.client.gui.screens.inventory.InventoryScreen') } catch (eInv) { InvScreenCls = null }
@@ -2138,16 +2147,26 @@
       txNineScale(g, 'frame', wreg, lx + c.x - 1, ty + c.y - 1, 18, 18)
     }
 
-    // 갑옷 빈 칸 표식 (아이콘)
+    // 갑옷·보조손 빈 칸 표식 (아이콘) — 슬롯이 실제로 비어 있을 때(!slot.hasItem())만 그린다.
+    //   아이템이 있으면 실루엣이 삐져나오지 않게 어떤 오류에서도 빈 칸으로 단정하지 않는다.
+    //   (바닐라 empty_armor_slot_* 스프라이트는 투명으로 덮어 둬 바닐라 아이콘과 겹치지 않는다)
     var menu = null
     try { menu = scr.getMenu() } catch (eM) { menu = null }
     for (i = 0; i < ARMOR_COL.length; i++) {
       var ac = ARMOR_COL[i]
-      var empty = true
-      try {
-        var st = menu.slots.get(ac.idx).getItem()
-        empty = !st || (typeof st.isEmpty === 'function' && st.isEmpty())
-      } catch (eS) { empty = true }
+      var slot = null
+      var empty = false
+      try { slot = menu.slots.get(ac.idx) } catch (eSlot) { slot = null }
+      if (slot) {
+        try {
+          empty = !slot.hasItem()
+        } catch (eHas) {
+          try {
+            var st = slot.getItem()
+            empty = !st || (typeof st.isEmpty === 'function' && st.isEmpty())
+          } catch (eS) { empty = false }
+        }
+      }
       if (empty) txIcon(g, ac.glyph, lx + 8, ty + ac.y, 16)
     }
 
