@@ -18,6 +18,10 @@
 //    · 미가입 화면도 같은 9탭 독 + 다크 베이지 & 올리브(파티 만들기 · 받은 초대 · 그룹 보이스)
 //    · 텍스처가 없거나 blit 이 실패하면 그 조각만 fill 그리기로 폴백한다.
 //    · 동작(생성·초대·수락·추방·위임·설정·청크·보이스·동맹·그룹 보이스·확인 창)은 그대로.
+//  v4 (2026-12-19) — 서버 파티 목록 · 가입 신청
+//    · 미가입 화면: 왼쪽 [새 파티 만들기(압축) + 받은 초대], 오른쪽 [서버 파티 목록(스크롤)]
+//    · 가입 화면: 오른쪽 4번째 탭 [파티 목록] + 초대 탭 칩 [신청 N] (들어온 가입 신청 수락/거절)
+//    · 설정 탭에 [공개 파티] 토글 (누구나 바로 가입 — FTB Teams FREE_TO_JOIN)
 //
 // 필요: kubejs/startup_scripts/Party_Shared_v2.js · server_scripts/Party_Server_v2.js
 //
@@ -119,9 +123,12 @@
   var BTN = { y: 279, h: 22, gap: 6 }
   var CONFIRM = { w: 250, h: 104, btnW: 78, btnH: 20 }
   var NOBODY = {
-    card: { x: 62, y: 50, w: 272, h: 192 },
-    inv: { x: 342, y: 50, w: 204, h: 168 }
+    card: { x: 62, y: 50, w: 272, h: 142 },
+    inv: { x: 62, y: 198, w: 272, h: 76 },
+    list: { x: 342, y: 50, w: 204, h: 200 }
   }
+  var RECV = { rowH: 25, btnH: 13 }
+  var REQ = { rowH: 22, btnW: 40, btnH: 14, btnW2: 34 }
 
   // ══════════════════════════════════════════════════════════════
   //  팔레트 — 다크 베이지 & 올리브 (life_parchment · invsee_parchment 와 같은 값)
@@ -995,7 +1002,9 @@
     chunkShare: false, chunkReady: true, freeJoin: false,
     voiceOn: true, voiceReady: false, voiceCount: 0,
     members: [], invites: [], sent: [], online: [], allies: [],
+    partyList: [], requests: [],
     me: '', tab: 'members', selUuid: '', scroll: 0, invScroll: 0,
+    listScroll: 0, reqScroll: 0, recvScroll: 0,
     confirm: null, hover: '', msg: '', msgKind: '', msgAt: 0,
     loaded: false, tabAt: 0, lastState: 0, settingColor: '#34D399', dirty: false, allyFor: false
   }
@@ -1096,6 +1105,8 @@
     st.sent = S.decSent(dStr(d, 'sent'))
     st.online = S.decOnline(dStr(d, 'online'))
     st.allies = S.decAllies(dStr(d, 'allies'))
+    st.partyList = S.decParties(dStr(d, 'partyList'))
+    st.requests = S.decRequests(dStr(d, 'requests'))
     st.lastState = Date.now()
     st.loaded = true
     // 스킨 값 등록
@@ -1113,7 +1124,7 @@
       st.selUuid = first
     }
     if (!st.hasParty) st.tab = 'invite'
-    else if (st.tab !== 'members' && st.tab !== 'invite' && st.tab !== 'settings') st.tab = 'members'
+    else if (st.tab !== 'members' && st.tab !== 'invite' && st.tab !== 'settings' && st.tab !== 'browse') st.tab = 'members'
     if (!wasParty && st.hasParty) {
       // 방금 파티가 생겼다 — 파티원 탭부터 보여 준다
       st.tab = 'members'
@@ -1176,8 +1187,16 @@
     return Math.max(1, Math.floor((LEFT.viewH + CARD.gap) / (CARD.h + CARD.gap)))
   }
 
+  // 4탭(멤버·초대하기·파티 설정·파티 목록)이 204 폭에 고르게 들어가도록 폭을 나눈다
+  function rtabW() {
+    var n = S.TABS ? S.TABS.length : 3
+    if (n <= 0) return RTAB.w
+    return Math.floor((RIGHT.w - RTAB.gap * (n - 1)) / n)
+  }
+
   function rightTabRect(i) {
-    return { x: RIGHT.x + i * (RTAB.w + RTAB.gap), y: RTAB.y, w: RTAB.w, h: RTAB.h }
+    var tw = rtabW()
+    return { x: RIGHT.x + i * (tw + RTAB.gap), y: RTAB.y, w: tw, h: RTAB.h }
   }
 
   function panelRect() {
@@ -1466,7 +1485,8 @@
     // 아래 안내
     var fy = LEFT.footY
     var foot = st.hasParty
-      ? ('파티원 ' + st.count + '명' + (st.invited > 0 ? ' · 초대 ' + st.invited + '명' : ''))
+      ? ('파티원 ' + st.count + '명' + (st.invited > 0 ? ' · 초대 ' + st.invited + '명' : '') +
+          (st.requests.length > 0 ? ' · 신청 ' + st.requests.length + '건' : ''))
       : ''
     drawStr(g, font, fit(font, foot, 190), LEFT.x, fy, C.inkSoft, false)
     if (maxScroll > 0) drawRight(g, font, '휠: 스크롤', LEFT.x + LEFT.w, fy, 1, C.inkFaint, false)
@@ -1621,8 +1641,12 @@
     var x = p.x + 8
     var w = p.w - 16
     var y0 = p.y + 5
-    // 모드 칩
-    var chips = [{ id: 'invite', label: '초대' }, { id: 'ally', label: '동맹' + (st.allies.length ? ' ' + st.allies.length : '') }]
+    // 모드 칩 — 초대 / 동맹 / 신청(들어온 가입 신청)
+    var chips = [
+      { id: 'invite', label: '초대' },
+      { id: 'ally', label: '동맹' + (st.allies.length ? ' ' + st.allies.length : '') },
+      { id: 'requests', label: '신청' + (st.requests.length ? ' ' + st.requests.length : '') }
+    ]
     var cw = 44
     for (var i = 0; i < chips.length; i++) {
       var cp = chips[i]
@@ -1636,6 +1660,10 @@
 
     if (invMode === 'ally') {
       drawTabAlly(g, font, mx, my, clicks, x, w, y0 + 22)
+      return
+    }
+    if (invMode === 'requests') {
+      drawTabRequests(g, font, mx, my, clicks)
       return
     }
 
@@ -1711,6 +1739,59 @@
     }
   }
 
+  // ── 초대 탭 > 신청 (들어온 가입 신청 수락/거절) ────────────────
+  function drawTabRequests(g, font, mx, my, clicks) {
+    var p = panelRect()
+    var x = p.x + 8
+    var w = p.w - 16
+    var y0 = p.y + 5
+    if (!st.requests.length) {
+      drawCenter(g, font, '들어온 가입 신청이 없습니다', p.x + p.w / 2, p.y + 62, 1, C.inkSoft, false)
+      drawCenter(g, font, '파티 목록에서 신청을 받을 수 있어요', p.x + p.w / 2, p.y + 76, 1, C.inkFaint, false)
+      if (st.freeJoin) drawCenter(g, font, '공개 파티 — 누구나 바로 가입', p.x + p.w / 2, p.y + 90, 1, C.sageDeep, false)
+      return
+    }
+    drawStr(g, font, st.canManage ? '들어온 가입 신청' : '파티장·부파티장만 처리할 수 있어요', x, y0 + 17, C.inkSoft, false)
+    var top2 = y0 + 30
+    var vis = Math.max(1, Math.floor((p.y + p.h - 4 - top2) / REQ.rowH))
+    var maxScroll = Math.max(0, st.requests.length - vis)
+    if (st.reqScroll > maxScroll) st.reqScroll = maxScroll
+    if (st.reqScroll < 0) st.reqScroll = 0
+    var count = Math.min(vis, st.requests.length - st.reqScroll)
+    for (var j = 0; j < count; j++) {
+      var rq = st.requests[st.reqScroll + j]
+      var ry = top2 + j * REQ.rowH
+      if (hit(mx, my, x, ry, w, REQ.rowH - 2)) fillRect(g, x, ry, w, REQ.rowH - 2, (0x33FFF7E0 | 0))
+      drawPortrait(g, font, { uuid: rq.uuid, name: rq.name, online: true, speaking: false }, x + 1, ry + 2, 16)
+      var bw = REQ.btnW
+      var bw2 = REQ.btnW2
+      var bh = REQ.btnH
+      var by = ry + Math.round((REQ.rowH - 2 - bh) / 2)
+      var decX = x + w - bw2 - 2
+      var accX = decX - bw - 3
+      var nameMax = accX - (x + 21) - 4
+      if (nameMax < 20) nameMax = 20
+      drawStr(g, font, fit(font, rq.name, nameMax), x + 21, ry + 1, C.ink, false)
+      drawStr(g, font, rq.lv > 0 ? ('Lv.' + rq.lv) : '생활 기록 없음', x + 21, ry + 10, C.inkFaint, false)
+      var accOn = st.canManage
+      button(g, font, accOn ? 'btnSage' : 'btn', 'btnSageHover', accX, by, bw, bh, '수락',
+        accOn && hit(mx, my, accX, by, bw, bh), accOn, accOn ? C.offwhite : C.inkFaint)
+      button(g, font, 'btn', 'btnHover', decX, by, bw2, bh, '거절',
+        accOn && hit(mx, my, decX, by, bw2, bh), accOn, accOn ? C.red : C.inkFaint)
+      if (accOn) {
+        clicks.push({ x: accX, y: by, w: bw, h: bh, kind: 'reqAccept', uuid: rq.uuid })
+        clicks.push({ x: decX, y: by, w: bw2, h: bh, kind: 'reqDecline', uuid: rq.uuid })
+      }
+    }
+    if (maxScroll > 0) {
+      var trackX = p.x + p.w - 3
+      var area2 = p.y + p.h - 4 - top2
+      fillRect(g, trackX, top2, 2, area2, C.lineSoft)
+      var knobH = Math.max(10, Math.round(area2 * vis / st.requests.length))
+      fillRect(g, trackX, top2 + Math.round((area2 - knobH) * (st.reqScroll / maxScroll)), 2, knobH, C.sage)
+    }
+  }
+
   // ── 초대 탭 > 동맹 ───────────────────────────────────────────
   function drawTabAlly(g, font, mx, my, clicks, x, w, top) {
     drawStr(g, font, fit(font, '동맹 파티 — 서로의 땅을 함께 씁니다', w), x, top, C.inkFaint, false)
@@ -1780,6 +1861,16 @@
     if (!disabled) clicks.push({ x: saveR.x, y: saveR.y, w: saveR.w, h: saveR.h, kind: 'settingsSave' })
     if (disabled) drawStr(g, font, '파티장만 바꿀 수 있습니다', x, by + 4, C.inkFaint, false)
     else drawStr(g, font, fit(font, 'FTB 저장', w - 70), x, by + 4, C.inkFaint, false)
+
+    // 공개 파티 — 누구나 바로 가입 (FTB Teams FREE_TO_JOIN)
+    var fjY = p.y + 122
+    drawStr(g, font, '공개 파티', x, fjY + 2, C.ink, false)
+    var fjText = st.freeJoin ? '누구나 바로 가입' : '신청 후 수락'
+    var fjTr = { x: x + w - VOICE.tw, y: fjY, w: VOICE.tw, h: VOICE.th }
+    drawRight(g, font, fit(font, fjText, fjTr.x - x - 46), fjTr.x - 6, fjY + 2, 1, st.freeJoin ? C.sageDeep : C.inkSoft, false)
+    var fjHov = !disabled && hit(mx, my, fjTr.x - 2, fjTr.y - 2, fjTr.w + 4, fjTr.h + 4)
+    drawToggle(g, fjTr.x, fjTr.y, st.freeJoin, fjHov, !disabled)
+    if (!disabled) clicks.push({ x: fjTr.x - 2, y: fjTr.y - 2, w: fjTr.w + 4, h: fjTr.h + 4, kind: 'freeJoin' })
   }
 
   // ── 우측 하단 — 파티 보이스 · 청크 공유 · 그룹 보이스 · 액션 버튼 ──
@@ -1835,8 +1926,6 @@
   function drawFooter(g, font, mx, my, clicks) {
     var br = footerBtnRects()
     if (!st.hasParty) {
-      drawStr(g, font, fit(font, '파티에 가입하면 체력·위치·땅·', RIGHT.w - 4), RIGHT.x + 2, 224, C.inkSoft, false)
-      drawStr(g, font, fit(font, '파티 보이스를 함께 씁니다', RIGHT.w - 4), RIGHT.x + 2, 235, C.inkSoft, false)
       drawGroupRow(g, font, mx, my, clicks)
       var hovR = hit(mx, my, br.left.x, br.left.y, br.left.w, br.left.h)
       button(g, font, 'btn', 'btnHover', br.left.x, br.left.y, br.left.w, br.left.h, '새로고침', hovR, true, C.ink)
@@ -1871,12 +1960,13 @@
     }
     var x = n.x + 14
     var w = n.w - 28
-    if (!txIcon(g, 'banner', x, n.y + 12, 30)) dot(g, x + 15, n.y + 27, 4, C.sage)
-    drawStrScaled(g, font, '새 파티 만들기', x + 38, n.y + 15, 1.35, C.ink, false)
-    drawStr(g, font, fit(font, '이름을 정하면 바로 파티가 만들어집니다', w - 38), x + 38, n.y + 31, C.inkSoft, false)
+    if (!txIcon(g, 'banner', x, n.y + 10, 26)) dot(g, x + 13, n.y + 23, 4, C.sage)
+    drawStrScaled(g, font, '새 파티 만들기', x + 34, n.y + 12, 1.25, C.ink, false)
+    drawStr(g, font, fit(font, '이름을 정하면 바로 만들어집니다', w - 34), x + 34, n.y + 28, C.inkSoft, false)
 
-    drawStr(g, font, '파티 이름', x, n.y + 48, C.inkSoft, false)
-    var fb = { x: x, y: n.y + 58, w: w, h: 20 }
+    drawStr(g, font, '파티 이름', x, n.y + 44, C.inkSoft, false)
+    drawRight(g, font, S.NAME_MIN + '~' + S.NAME_MAX + '자', x + w, n.y + 44, 1, C.inkFaint, false)
+    var fb = { x: x, y: n.y + 54, w: w, h: 20 }
     if (!txNine(g, 'frame', 'field', fb.x, fb.y, fb.w, fb.h)) {
       roundRect(g, fb.x, fb.y, fb.w, fb.h, 4, (0xFFD8CEBA | 0), C.line)
     }
@@ -1884,10 +1974,10 @@
       drawStr(g, font, '예) 아스테리아 길드', fb.x + 8, fb.y + 6, C.inkFaint, false)
     }
 
-    drawStr(g, font, '파티 색', x, n.y + 84, C.inkSoft, false)
+    drawStr(g, font, '파티 색', x, n.y + 79, C.inkSoft, false)
     var sw = 20
     var gap = 5
-    var swY = n.y + 95
+    var swY = n.y + 89
     for (var i = 0; i < S.COLORS.length; i++) {
       var cx = x + i * (sw + gap)
       var hex = S.parseHex(S.COLORS[i].hex)
@@ -1900,14 +1990,16 @@
       clicks.push({ x: cx, y: swY, w: sw, h: sw, kind: 'color', color: S.COLORS[i].hex })
     }
 
-    var mk = { x: x, y: n.y + 125, w: 156, h: 24 }
+    var mk = { x: x, y: n.y + 114, w: w, h: 22 }
     button(g, font, 'btnSage', 'btnSageHover', mk.x, mk.y, mk.w, mk.h, '파티 만들기',
       hit(mx, my, mk.x, mk.y, mk.w, mk.h), true, C.offwhite)
     clicks.push({ x: mk.x, y: mk.y, w: mk.w, h: mk.h, kind: 'create' })
-    drawStr(g, font, S.NAME_MIN + '~' + S.NAME_MAX + '자 · 만든 사람이 파티장이 됩니다', x, n.y + 156, C.inkFaint, false)
-    fillRect(g, x, n.y + 169, w, 1, C.lineSoft)
-    fillRect(g, x, n.y + 170, w, 1, C.hiLine)
-    drawStr(g, font, fit(font, '파티를 만들면 초대 탭에서 친구를 부를 수 있어요', w), x, n.y + 175, C.inkFaint, false)
+  }
+
+  function visibleRecvRows() {
+    var iv = NOBODY.inv
+    var area = iv.y + iv.h - 4 - (iv.y + 20)
+    return Math.max(1, Math.floor(area / RECV.rowH))
   }
 
   function drawInvitePanel(g, font, mx, my, clicks) {
@@ -1915,45 +2007,158 @@
     if (!txNine(g, 'frame', 'panel', iv.x, iv.y, iv.w, iv.h)) {
       roundRect(g, iv.x, iv.y, iv.w, iv.h, 5, C.card, C.line)
     }
-    var x = iv.x + 8
-    var w = iv.w - 16
-    drawStr(g, font, '받은 초대', x, iv.y + 8, C.inkSoft, false)
-    drawRight(g, font, st.invites.length ? (st.invites.length + '건') : '', x + w, iv.y + 8, 1, C.sage, false)
+    var x = iv.x + 10
+    var w = iv.w - 20
+    drawStr(g, font, '받은 초대', x, iv.y + 6, C.inkSoft, false)
+    drawRight(g, font, st.invites.length ? (st.invites.length + '건') : '', x + w, iv.y + 6, 1, C.sage, false)
     if (!st.invites.length) {
-      var iy = iv.y + 62
-      drawCenter(g, font, '받은 초대가 없습니다', iv.x + iv.w / 2, iy, 1, C.inkSoft, false)
-      drawCenter(g, font, '초대되면 채팅에 [수락] 단추가 뜹니다', iv.x + iv.w / 2, iy + 14, 1, C.inkFaint, false)
+      drawCenter(g, font, '받은 초대가 없습니다', iv.x + iv.w / 2, iv.y + 34, 1, C.inkSoft, false)
+      drawCenter(g, font, '초대되면 채팅에 [수락] 단추가 뜹니다', iv.x + iv.w / 2, iv.y + 47, 1, C.inkFaint, false)
       return
     }
-    var rowH = 46
-    var top = iv.y + 24
-    var area = iv.y + iv.h - 6 - top
-    var vis = Math.max(1, Math.floor(area / rowH))
-    for (var j = 0; j < Math.min(vis, st.invites.length); j++) {
-      var inv = st.invites[j]
+    var rowH = RECV.rowH
+    var top = iv.y + 20
+    var vis = visibleRecvRows()
+    var maxScroll = Math.max(0, st.invites.length - vis)
+    if (st.recvScroll > maxScroll) st.recvScroll = maxScroll
+    if (st.recvScroll < 0) st.recvScroll = 0
+    var count = Math.min(vis, st.invites.length - st.recvScroll)
+    for (var j = 0; j < count; j++) {
+      var inv = st.invites[st.recvScroll + j]
       var ry = top + j * rowH
-      if (!txNine(g, 'frame', 'card', x, ry, w, rowH - 4)) roundRect(g, x, ry, w, rowH - 4, 5, C.sand, C.line)
+      if (hit(mx, my, x, ry, w, rowH - 2)) fillRect(g, x, ry, w, rowH - 2, (0x2AFFF7E0 | 0))
       var hex2 = S.parseHex(inv.color)
       var cInt = (0xFF000000 | (hex2.r << 16) | (hex2.g << 8) | hex2.b) | 0
-      fillRect(g, x + 7, ry + 7, 3, 12, cInt)
-      fillRect(g, x + 7, ry + 7, 1, 12, (0x66FFFFFF | 0))
-      drawStr(g, font, fit(font, inv.name, w - 24), x + 14, ry + 5, C.ink, false)
+      fillRect(g, x + 4, ry + 6, 3, 11, cInt)
+      var aw = 44
+      var aw2 = 32
+      var bh = RECV.btnH
+      var rr = { x: x + w - aw2 - 2, y: ry + Math.round((rowH - 2 - bh) / 2), w: aw2, h: bh }
+      var ar = { x: rr.x - aw - 3, y: rr.y, w: aw, h: bh }
+      var textMax = ar.x - (x + 11) - 4
+      drawStr(g, font, fit(font, inv.name, textMax), x + 11, ry + 2, C.ink, false)
       var sub2 = inv.inviter + '님 초대' + (inv.count > 0 ? ' · ' + inv.count + '명' : '')
-      drawStr(g, font, fit(font, sub2, w - 24), x + 14, ry + 15, C.inkSoft, false)
-      var aw = 52
-      var aw2 = 40
-      var ar = { x: x + w - aw - aw2 - 8 - 3, y: ry + 26, w: aw, h: 14 }
-      var rr = { x: x + w - aw2 - 5, y: ry + 26, w: aw2, h: 14 }
-      button(g, font, 'btnSage', 'btnSageHover', ar.x, ar.y, aw, 14, '수락', hit(mx, my, ar.x, ar.y, aw, 14), true, C.offwhite)
-      button(g, font, 'btn', 'btnHover', rr.x, rr.y, aw2, 14, '거절', hit(mx, my, rr.x, rr.y, aw2, 14), true, C.ink)
-      clicks.push({ x: ar.x, y: ar.y, w: aw, h: 14, kind: 'accept', short: inv.short })
-      clicks.push({ x: rr.x, y: rr.y, w: aw2, h: 14, kind: 'decline', short: inv.short })
+      drawStr(g, font, fit(font, sub2, textMax), x + 11, ry + 11, C.inkSoft, false)
+      button(g, font, 'btnSage', 'btnSageHover', ar.x, ar.y, aw, bh, '수락', hit(mx, my, ar.x, ar.y, aw, bh), true, C.offwhite)
+      button(g, font, 'btn', 'btnHover', rr.x, rr.y, aw2, bh, '거절', hit(mx, my, rr.x, rr.y, aw2, bh), true, C.ink)
+      clicks.push({ x: ar.x, y: ar.y, w: aw, h: bh, kind: 'accept', short: inv.short })
+      clicks.push({ x: rr.x, y: rr.y, w: aw2, h: bh, kind: 'decline', short: inv.short })
     }
+    if (maxScroll > 0) {
+      var trackX = iv.x + iv.w - 4
+      var area = iv.y + iv.h - 4 - top
+      fillRect(g, trackX, top, 2, area, C.lineSoft)
+      var knobH = Math.max(8, Math.round(area * vis / st.invites.length))
+      fillRect(g, trackX, top + Math.round((area - knobH) * (st.recvScroll / maxScroll)), 2, knobH, C.sage)
+    }
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  //  그리기 — 서버 파티 목록 (미가입 오른쪽 · 가입 화면 [파티 목록] 탭 공용)
+  // ══════════════════════════════════════════════════════════════
+  var PARTY_LIST_ROW = { h: 28, step: 30, btnW: 52, btnH: 13 }
+
+  function partyPanelRect() {
+    if (st.hasParty) return panelRect()
+    return NOBODY.list
+  }
+  function partyListTop() { return partyPanelRect().y + (st.hasParty ? 20 : 22) }
+  function visiblePartyRows() {
+    var p = partyPanelRect()
+    var area = p.y + p.h - 4 - partyListTop()
+    return Math.max(1, Math.floor(area / PARTY_LIST_ROW.step))
+  }
+
+  function partyRowButton(pt) {
+    if (pt.status === 'member') return { text: '내 파티', enabled: false, kind: 'btn', act: '' }
+    if (st.hasParty) return { text: '파티 있음', enabled: false, kind: 'btn', act: '' }
+    if (pt.status === 'invited') return { text: '초대 수락', enabled: true, kind: 'btnSage', act: 'accept' }
+    if (pt.status === 'requested') return { text: '신청됨', enabled: false, kind: 'btn', act: '' }
+    if (st.maxSize > 0 && pt.count >= st.maxSize) return { text: '인원 마감', enabled: false, kind: 'btn', act: '' }
+    return { text: '가입 신청', enabled: true, kind: 'btnSage', act: 'joinReq' }
+  }
+
+  function drawPartyRow(g, font, pt, x, y, w, h, mx, my, clicks) {
+    var hov = hit(mx, my, x, y, w, h)
+    if (!txNine(g, 'frame', hov ? 'cardHover' : 'card', x, y, w, h)) {
+      roundRect(g, x, y, w, h, 4, hov ? (0xFFDCD2BC | 0) : C.sand, C.line)
+    }
+    var hex = S.parseHex(pt.color)
+    var cInt = (0xFF000000 | (hex.r << 16) | (hex.g << 8) | hex.b) | 0
+    fillRect(g, x + 4, y + 7, 3, 13, cInt)
+
+    var br = partyRowButton(pt)
+    var btnW = PARTY_LIST_ROW.btnW
+    var btnH = PARTY_LIST_ROW.btnH
+    var btnX = x + w - btnW - 4
+    var btnY = y + 12
+
+    // 1줄 — 파티 이름 (왼쪽) · 온라인/전체 인원 (오른쪽)
+    var countText = '온라인 ' + pt.online + '/' + pt.count
+    var countW = Math.round(textW(font, countText))
+    var nameMax = w - 10 - countW - 12
+    if (nameMax < 24) nameMax = 24
+    drawStr(g, font, fit(font, pt.name, nameMax), x + 10, y + 2, C.ink, false)
+    drawRight(g, font, countText, x + w - 5, y + 2, 1, pt.online > 0 ? C.sageDeep : C.inkFaint, false)
+
+    // 2줄 — 파티장 (+ 공개 표시) · 오른쪽 단추
+    var sub = (pt.freeJoin ? '공개 · ' : '') + '파티장 ' + pt.owner
+    var subMax = btnX - (x + 10) - 4
+    if (subMax < 24) subMax = 24
+    drawStr(g, font, fit(font, sub, subMax), x + 10, y + 13, pt.freeJoin ? C.sageDeep : C.inkSoft, false)
+
+    var hovB = br.enabled && hit(mx, my, btnX, btnY, btnW, btnH)
+    var key = br.enabled ? br.kind : 'btn'
+    var keyH = br.enabled && br.kind === 'btnSage' ? 'btnSageHover' : 'btnHover'
+    button(g, font, key, keyH, btnX, btnY, btnW, btnH, br.text, hovB, br.enabled, br.enabled ? C.offwhite : C.inkFaint)
+    if (br.enabled) clicks.push({ x: btnX, y: btnY, w: btnW, h: btnH, kind: br.act, short: pt.short })
+  }
+
+  function drawPartyList(g, font, mx, my, clicks) {
+    var p = partyPanelRect()
+    if (!txNine(g, 'frame', 'panel', p.x, p.y, p.w, p.h)) {
+      roundRect(g, p.x, p.y, p.w, p.h, 5, C.card, C.line)
+    }
+    var x = p.x + 8
+    var w = p.w - 16
+    drawStr(g, font, '서버 파티 목록', x, p.y + 6, C.inkSoft, false)
+    drawRight(g, font, st.partyList.length ? (st.partyList.length + '곳') : '', x + w, p.y + 6, 1, C.sage, false)
+    if (!st.partyList.length) {
+      var cy = p.y + Math.round(p.h * 0.42)
+      drawCenter(g, font, '아직 만들어진 파티가 없습니다', p.x + p.w / 2, cy, 1, C.inkSoft, false)
+      drawCenter(g, font, '첫 파티를 만들어 보세요', p.x + p.w / 2, cy + 14, 1, C.inkFaint, false)
+      return
+    }
+    var rowH = PARTY_LIST_ROW.h
+    var step = PARTY_LIST_ROW.step
+    var top = partyListTop()
+    var vis = visiblePartyRows()
+    var maxScroll = Math.max(0, st.partyList.length - vis)
+    if (st.listScroll > maxScroll) st.listScroll = maxScroll
+    if (st.listScroll < 0) st.listScroll = 0
+    var count = Math.min(vis, st.partyList.length - st.listScroll)
+    for (var i = 0; i < count; i++) {
+      var pt = st.partyList[st.listScroll + i]
+      drawPartyRow(g, font, pt, x, top + i * step, w, rowH, mx, my, clicks)
+    }
+    if (maxScroll > 0) {
+      var trackX = p.x + p.w - 3
+      var area = p.y + p.h - 4 - top
+      fillRect(g, trackX, top, 2, area, C.lineSoft)
+      var knobH = Math.max(10, Math.round(area * vis / st.partyList.length))
+      fillRect(g, trackX, top + Math.round((area - knobH) * (st.listScroll / maxScroll)), 2, knobH, C.sage)
+    }
+  }
+
+  // 가입 화면 [파티 목록] 탭 — 다른 파티 구경 (가입은 미가입 상태에서)
+  function drawTabBrowse(g, font, mx, my, clicks) {
+    drawPartyList(g, font, mx, my, clicks)
   }
 
   function drawNoParty(g, font, mx, my, clicks) {
     drawCreateCard(g, font, mx, my, clicks)
     drawInvitePanel(g, font, mx, my, clicks)
+    drawPartyList(g, font, mx, my, clicks)
   }
 
   // ══════════════════════════════════════════════════════════════
@@ -2042,7 +2247,7 @@
     if (!screen) return
     var L = layout(screen.width, screen.height)
     var nc = NOBODY.card
-    if (createBox) placeBox(createBox, L, nc.x + 14 + 6, nc.y + 58 + 3, nc.w - 28 - 12, 13)
+    if (createBox) placeBox(createBox, L, nc.x + 14 + 6, nc.y + 54 + 3, nc.w - 28 - 12, 13)
     if (searchBox) placeBox(searchBox, L, RIGHT.x + 8 + 16, PANEL.y + 5 + 17 + 2, RIGHT.w - 16 - 50 - 20, 13)
     if (nameBox) placeBox(nameBox, L, RIGHT.x + 12, PANEL.y + 19, RIGHT.w - 24, 12)
     if (descBox) placeBox(descBox, L, RIGHT.x + 12, PANEL.y + 50, RIGHT.w - 24, 12)
@@ -2273,6 +2478,27 @@
       sendAct({ act: ACT.DECLINE, short: a.short })
       return
     }
+    if (kind === 'joinReq') {
+      sound('UI_BUTTON_CLICK', 1.3)
+      sendAct({ act: ACT.JOIN_REQUEST, short: a.short })
+      return
+    }
+    if (kind === 'reqAccept') {
+      sound('UI_BUTTON_CLICK', 1.3)
+      sendAct({ act: ACT.REQ_ACCEPT, uuid: a.uuid })
+      return
+    }
+    if (kind === 'reqDecline') {
+      sound('UI_BUTTON_CLICK', 1.0)
+      sendAct({ act: ACT.REQ_DECLINE, uuid: a.uuid })
+      return
+    }
+    if (kind === 'freeJoin') {
+      if (!st.canManage) return
+      sound('UI_BUTTON_CLICK', 1.2)
+      sendAct({ act: ACT.FREE_JOIN, on: st.freeJoin ? 0 : 1 })
+      return
+    }
     if (kind === 'confirmCancel') { st.confirm = null; sound('UI_BUTTON_CLICK', 0.9); return }
     if (kind === 'confirmOk') return doConfirm()
   }
@@ -2324,6 +2550,7 @@
             drawMembers(g, font, vmx, vmy, clickPool)
             if (st.tab === 'members') drawTabMembers(g, font, vmx, vmy, clickPool)
             else if (st.tab === 'invite') drawTabInvite(g, font, vmx, vmy, clickPool)
+            else if (st.tab === 'browse') drawTabBrowse(g, font, vmx, vmy, clickPool)
             else drawTabSettings(g, font, vmx, vmy, clickPool)
             drawFooter(g, font, vmx, vmy, clickPool)
           } else {
@@ -2377,8 +2604,28 @@
         var L = layout(this.width, this.height)
         var vx = (mx - L.ox) / L.k
         var vy = (my - L.oy) / L.k
-        if (!st.hasParty) return false
         if (st.confirm) return false
+        if (!st.hasParty) {
+          // 서버 파티 목록 (오른쪽)
+          var lr = NOBODY.list
+          if (vx >= lr.x && vx <= lr.x + lr.w && vy >= lr.y && vy <= lr.y + lr.h) {
+            var maxL = Math.max(0, st.partyList.length - visiblePartyRows())
+            if (maxL <= 0) return false
+            if (sy > 0 && st.listScroll > 0) { st.listScroll--; return true }
+            if (sy < 0 && st.listScroll < maxL) { st.listScroll++; return true }
+            return false
+          }
+          // 받은 초대 (왼쪽 아래)
+          var ir = NOBODY.inv
+          if (vx >= ir.x && vx <= ir.x + ir.w && vy >= ir.y && vy <= ir.y + ir.h) {
+            var maxR = Math.max(0, st.invites.length - visibleRecvRows())
+            if (maxR <= 0) return false
+            if (sy > 0 && st.recvScroll > 0) { st.recvScroll--; return true }
+            if (sy < 0 && st.recvScroll < maxR) { st.recvScroll++; return true }
+            return false
+          }
+          return false
+        }
         // 왼쪽 파티원 목록
         if (vx >= LEFT.x && vx <= LEFT.x + LEFT.w && vy >= LEFT.y && vy <= LEFT.y + LEFT.viewH) {
           var vis = visibleCards()
@@ -2386,6 +2633,25 @@
           if (max <= 0) return false
           if (sy > 0 && st.scroll > 0) { st.scroll--; return true }
           if (sy < 0 && st.scroll < max) { st.scroll++; return true }
+        }
+        // 오른쪽 [파티 목록] 탭
+        if (st.tab === 'browse' && vx >= RIGHT.x && vx <= RIGHT.x + RIGHT.w && vy >= PANEL.y && vy <= PANEL.y + PANEL.h) {
+          var maxB = Math.max(0, st.partyList.length - visiblePartyRows())
+          if (maxB <= 0) return false
+          if (sy > 0 && st.listScroll > 0) { st.listScroll--; return true }
+          if (sy < 0 && st.listScroll < maxB) { st.listScroll++; return true }
+          return false
+        }
+        // 초대 탭 > 신청 (받은 가입 신청)
+        if (st.tab === 'invite' && invMode === 'requests' &&
+            vx >= RIGHT.x && vx <= RIGHT.x + RIGHT.w && vy >= PANEL.y && vy <= PANEL.y + PANEL.h) {
+          var rTop = PANEL.y + 10 + 30
+          var visR = Math.max(1, Math.floor((PANEL.y + PANEL.h - 4 - rTop) / REQ.rowH))
+          var maxQ = Math.max(0, st.requests.length - visR)
+          if (maxQ <= 0) return false
+          if (sy > 0 && st.reqScroll > 0) { st.reqScroll--; return true }
+          if (sy < 0 && st.reqScroll < maxQ) { st.reqScroll++; return true }
+          return false
         }
         // 초대 목록
         if (st.tab === 'invite' && invMode === 'invite' && !st.allyFor &&
@@ -2411,7 +2677,7 @@
             return true
           }
           if (keyCode === 258) {
-            var ids = ['members', 'invite', 'settings']
+            var ids = ['members', 'invite', 'settings', 'browse']
             var idx = 0
             for (var i = 0; i < ids.length; i++) if (ids[i] === st.tab) idx = i
             switchTab(ids[(idx + 1) % ids.length])

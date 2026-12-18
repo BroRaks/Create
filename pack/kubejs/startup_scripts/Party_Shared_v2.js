@@ -32,7 +32,11 @@ global.PartyShared = (function () {
     KICK: 'kick', TRANSFER: 'transfer', LEAVE: 'leave', DISBAND: 'disband',
     SETTINGS: 'settings', CHUNK: 'chunk',
     ALLY_ADD: 'ally_add', ALLY_REMOVE: 'ally_remove',
-    VOICE: 'voice'   // 파티 보이스 켜기/끄기 (msg.on = '1'/'0', 없으면 토글)
+    VOICE: 'voice',  // 파티 보이스 켜기/끄기 (msg.on = '1'/'0', 없으면 토글)
+    JOIN_REQUEST: 'join_request', // 서버 파티 목록에서 가입 신청 (msg.short)
+    REQ_ACCEPT: 'req_accept',     // 들어온 가입 신청 수락 (msg.uuid)
+    REQ_DECLINE: 'req_decline',   // 들어온 가입 신청 거절 (msg.uuid)
+    FREE_JOIN: 'free_join'        // 공개 파티(바로 가입) 켜기/끄기 (msg.on = '1'/'0')
   }
 
   // ───────────────────── 파티 보이스 (Plasmo Voice) ─────────────────────
@@ -50,7 +54,8 @@ global.PartyShared = (function () {
   var TABS = [
     { id: 'members', label: '멤버' },
     { id: 'invite', label: '초대하기' },
-    { id: 'settings', label: '파티 설정' }
+    { id: 'settings', label: '파티 설정' },
+    { id: 'browse', label: '파티 목록' }
   ]
 
   // 파티 색 — FTB Teams COLOR 속성에 그대로 넣는다 (#RRGGBB)
@@ -297,6 +302,43 @@ global.PartyShared = (function () {
     return out
   }
 
+  // 파티 목록 — short|name|ownerName|count|online|color|freeJoin|status
+  function decParties(text) {
+    var out = []
+    var s = String(text === undefined || text === null ? '' : text)
+    if (!s) return out
+    var lines = s.split('\n')
+    for (var i = 0; i < lines.length; i++) {
+      if (!lines[i]) continue
+      var a = String(lines[i]).split('|')
+      if (a.length < 8) continue
+      out.push({
+        short: unesc(a[0]), name: unesc(a[1]), owner: unesc(a[2]),
+        count: parseInt(a[3], 10) || 0,
+        online: parseInt(a[4], 10) || 0,
+        color: unesc(a[5]),
+        freeJoin: String(a[6]) === '1',
+        status: unesc(a[7])
+      })
+    }
+    return out
+  }
+
+  // 들어온 가입 신청 — uuid|name|lv
+  function decRequests(text) {
+    var out = []
+    var s = String(text === undefined || text === null ? '' : text)
+    if (!s) return out
+    var lines = s.split('\n')
+    for (var i = 0; i < lines.length; i++) {
+      if (!lines[i]) continue
+      var a = String(lines[i]).split('|')
+      if (a.length < 3) continue
+      out.push({ uuid: unesc(a[0]), name: unesc(a[1]), lv: parseInt(a[2], 10) || 0 })
+    }
+    return out
+  }
+
   return {
     VERSION: VERSION,
     PACKET_STATE: PACKET_STATE,
@@ -328,6 +370,8 @@ global.PartyShared = (function () {
     decInvites: decInvites,
     decSent: decSent,
     decOnline: decOnline,
-    decAllies: decAllies
+    decAllies: decAllies,
+    decParties: decParties,
+    decRequests: decRequests
   }
 })()

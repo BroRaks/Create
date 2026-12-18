@@ -2,6 +2,7 @@
 // 필요: kubejs/startup_scripts/Party_Shared_v2.js (없으면 조용히 아무것도 하지 않습니다)
 //
 // v2 (2026-12-17): 파티 전용 보이스(Plasmo Voice 2.2.1) — 근거리 음성과 병행, /파티 화면에서 ON/OFF
+// v2.1 (2026-12-19): 서버 파티 목록(partyList) · 가입 신청 큐(요청수락/요청거절) · 공개 파티(바로 가입)
 //
 // 파티 화면의 서버 쪽 — FTB Teams(1.21.1 / ftb-teams-neoforge-2101.1.12)의 **실제 API만** 쓴다.
 //   확인한 바이트코드(javap)
@@ -288,6 +289,111 @@
       while (it.hasNext()) out.push(String(it.next()))
     } catch (e) {}
     return out
+  }
+
+  // ── 공개 파티 · 가입 신청 큐 ─────────────────────────────────
+  //  FTB Teams 의 team.join(p) 은 초대 여부를 따지지 않고 바로 가입시킨다(초대·공개 여부는 명령 쪽 규칙).
+  //  그래서 비공개 파티의 '가입 신청'은 이 서버 스크립트의 큐에 쌓아 두고,
+  //  파티장·부파티장이 수락하면 초대(invited) → join 으로 FTB 에 반영한다.
+  var JOIN_REQ_KEY = 'party_join_requests_v1'
+  var JR = { loaded: false, teams: {} }   // teamId(전체 uuid) → { uuid: { name, at } }
+
+  function teamKey(team) {
+    try { return String(team.getId()) } catch (e) { return '' }
+  }
+
+  function sameTeamId(a, b) {
+    var x = String(a || '').replace(/-/g, '').toLowerCase()
+    var y = String(b || '').replace(/-/g, '').toLowerCase()
+    return !!x && x === y
+  }
+
+  function isEmptyObj(o) {
+    for (var k in o) { if (Object.prototype.hasOwnProperty.call(o, k)) return false }
+    return true
+  }
+
+  // java.lang.Boolean 객체는 Rhino 에서 truthy 로 읽힐 수 있어 값으로 판정한다
+  function boolProp(v) {
+    if (v === true) return true
+    if (v === false || v === null || v === undefined) return false
+    try { if (typeof v.booleanValue === 'function') return !!v.booleanValue() } catch (e) {}
+    return String(v) === 'true'
+  }
+
+  function freeJoinOf(team) {
+    try { return boolProp(team.getProperty(McTeamProperties.FREE_TO_JOIN)) } catch (e) { return false }
+  }
+
+  function loadJoinReqs(server) {
+    if (JR.loaded || !server) return
+    JR.loaded = true
+    try {
+      var text = nbtStr(server.persistentData, JOIN_REQ_KEY)
+      if (!text) return
+      var lines = text.split('\n')
+      for (var i = 0; i < lines.length; i++) {
+        if (!lines[i]) continue
+        var a = String(lines[i]).split('|')
+        if (a.length < 4) continue
+        var tid = String(a[0])
+        if (!JR.teams[tid]) JR.teams[tid] = {}
+        JR.teams[tid][String(a[1])] = { name: S.unesc(a[2]), at: parseInt(a[3], 10) || 0 }
+      }
+    } catch (e) { console.error(logTag + '가입 신청 읽기 실패: ' + e) }
+  }
+
+  function saveJoinReqs(server) {
+    if (!server) return
+    try {
+      var out = []
+      for (var tid in JR.teams) {
+        var map = JR.teams[tid]
+        for (var u in map) {
+          var r = map[u]
+          out.push([tid, u, S.esc(r && r.name ? r.name : ''), Math.floor((r && r.at) || 0)].join('|'))
+        }
+      }
+      server.persistentData.putString(JOIN_REQ_KEY, out.join('\n'))
+    } catch (e) { console.error(logTag + '가입 신청 저장 실패: ' + e) }
+  }
+
+  function reqOf(team, uuid) {
+    var tid = teamKey(team)
+    var map = JR.teams[tid]
+    return (map && uuid) ? map[String(uuid)] || null : null
+  }
+
+  function removeReqOnTeam(server, team, uuid) {
+    if (!team || !uuid) return false
+    var tid = teamKey(team)
+    var map = JR.teams[tid]
+    if (!map || !map[String(uuid)]) return false
+    delete map[String(uuid)]
+    if (isEmptyObj(map)) delete JR.teams[tid]
+    saveJoinReqs(server)
+    return true
+  }
+
+  // 이 사람이 다른 파티들에 넣어 둔 신청을 모두 지운다 (파티에 들어갔을 때)
+  function clearReqsOfUser(server, uuid, exceptTeamId) {
+    var changed = false
+    for (var tid in JR.teams) {
+      if (exceptTeamId && sameTeamId(tid, exceptTeamId)) continue
+      var map = JR.teams[tid]
+      if (map && map[String(uuid)]) {
+        delete map[String(uuid)]
+        changed = true
+      }
+      if (map && isEmptyObj(map)) { delete JR.teams[tid]; changed = true }
+    }
+    if (changed) saveJoinReqs(server)
+  }
+
+  function isPartyFull(team) {
+    var max = maxPartySize()
+    if (max <= 0) return false
+    return memberUuids(team).length >= max
   }
 
   // ── 이름·스킨 캐시 (오프라인 파티원 표시용) ─────────────────────
@@ -797,6 +903,7 @@
       chunkShare: 0, chunkReady: McChunkProps ? 1 : 0, freeJoin: 0,
       voiceOn: 1, voiceReady: 0, voiceCount: 0,
       members: '', invites: '', sent: '', online: '', allies: '',
+      partyList: '', requests: '',
       msg: String(msg || ''), msgKind: String(msgKind || '')
     }
     // 받은 초대 — 파티가 없을 때도 항상 계산한다 (미가입 화면의 초대 목록)
@@ -843,7 +950,7 @@
       data.short = S.shortId(id2)
       data.isOwner = (owner === me) ? 1 : 0
       data.canManage = isManager(team, me) ? 1 : 0
-      try { data.freeJoin = team.getProperty(McTeamProperties.FREE_TO_JOIN) ? 1 : 0 } catch (eFj) {}
+      data.freeJoin = freeJoinOf(team) ? 1 : 0
 
       // 청크 공유 (동맹에게 땅 개방)
       if (McChunkProps && McPrivacyMode) {
@@ -928,6 +1035,86 @@
         S.esc(qtex ? qtex.v : ''), S.esc(qtex ? qtex.s : '')].join('|'))
     }
     data.online = onlineLines.join('\n')
+
+    // ── 서버 파티 목록 ──────────────────────────────────────────
+    //  FTB Teams 의 모든 파티 팀(멤버 1명 이상)을 훑어 내 상태(member/invited/requested/none)를 붙인다.
+    loadJoinReqs(server)
+    var listRows = []
+    try {
+      var lm = manager()
+      if (lm) {
+        var ownId = team ? teamKey(team) : ''
+        var lit = lm.getTeams().iterator()
+        while (lit.hasNext()) {
+          var lt = lit.next()
+          var lIsParty = false
+          try { lIsParty = lt.isPartyTeam() } catch (eLP) { lIsParty = false }
+          if (!lIsParty) continue
+          var lMembers = memberUuids(lt)
+          if (!lMembers || lMembers.length < 1) continue
+          var lId = ''
+          try { lId = String(lt.getId()) } catch (eLI) {}
+          if (!lId) continue
+          var lShort = S.shortId(lId)
+          var lOwner = ''
+          try { lOwner = String(lt.getOwner()) } catch (eLO) {}
+          var lOn = 0
+          for (var lj = 0; lj < lMembers.length; lj++) {
+            if (onlinePlayer(server, lMembers[lj])) lOn++
+          }
+          var lStatus = 'none'
+          if (ownId && sameTeamId(lId, ownId)) lStatus = 'member'
+          else if (myInvited[lShort]) lStatus = 'invited'
+          else if (reqOf(lt, me)) lStatus = 'requested'
+          listRows.push({
+            short: lShort, name: S.cleanText(teamName(lt)), owner: nameOfUuid(lOwner),
+            count: lMembers.length, online: lOn, color: teamColorHex(lt),
+            free: freeJoinOf(lt), status: lStatus, sortName: teamName(lt)
+          })
+        }
+      }
+    } catch (eList) { console.error(logTag + '파티 목록: ' + eList) }
+    listRows.sort(function (a, b) {
+      if (b.count !== a.count) return b.count - a.count
+      return a.sortName < b.sortName ? -1 : (a.sortName > b.sortName ? 1 : 0)
+    })
+    var listLines = []
+    for (var lk = 0; lk < listRows.length; lk++) {
+      var lr2 = listRows[lk]
+      listLines.push([S.esc(lr2.short), S.esc(lr2.name), S.esc(lr2.owner), lr2.count, lr2.online,
+        S.esc(lr2.color), lr2.free ? 1 : 0, S.esc(lr2.status)].join('|'))
+    }
+    data.partyList = listLines.join('\n')
+
+    // ── 내 파티에 들어온 가입 신청 ──────────────────────────────
+    var reqLines = []
+    if (team) {
+      var rmap = JR.teams[teamKey(team)]
+      if (rmap) {
+        var rkeys = []
+        for (var rk in rmap) rkeys.push(rk)
+        rkeys.sort(function (a, b) {
+          var ra = rmap[a]
+          var rb = rmap[b]
+          return ((ra && ra.at) || 0) - ((rb && rb.at) || 0)
+        })
+        for (var ri = 0; ri < rkeys.length; ri++) {
+          var ru = rkeys[ri]
+          var rrec = rmap[ru]
+          var rName = nameOfUuid(ru)
+          if (rrec && rrec.name) rName = rrec.name
+          var ron = onlinePlayer(server, ru)
+          var rLv = ron ? lifeLevelOf(ron) : 0
+          if (!ron) {
+            var rcache = nameCache ? nameCache[ru] : null
+            if (rcache) rLv = rcache.lv || 0
+          }
+          reqLines.push([S.esc(ru), S.esc(rName), rLv].join('|'))
+        }
+      }
+    }
+    data.requests = reqLines.join('\n')
+
     saveNameCache(server)
     return data
   }
@@ -1010,6 +1197,42 @@
     tell(p, '[파티] ' + owner + '님의 파티 「' + tname + '」에 초대받았습니다. /파티 를 열어 수락하세요.')
   }
 
+  // 가입 신청 알림 — 온라인 파티원에게 알리고, 파티장·부파티장에게는 [수락]/[거절] 단추를 붙인다
+  function notifyJoinRequest(server, team, requester) {
+    var rname = S.cleanText(nameOf(requester))
+    var tname = S.cleanText(teamName(team))
+    var members = memberUuids(team)
+    for (var i = 0; i < members.length; i++) {
+      var u = members[i]
+      var op = onlinePlayer(server, u)
+      if (!op) continue
+      var can = isManager(team, u)
+      try {
+        if (McComponent && McStyle && McClickEvent) {
+          var root = McComponent.literal('')
+          root.append(McComponent.literal('[파티] ').withStyle(styleWithColor(McChatFormatting ? McChatFormatting.GREEN : null)))
+          root.append(McComponent.literal(rname + '님이 「' + tname + '」 파티에 가입을 신청했습니다. '))
+          if (can) {
+            var stA = styleWithColor(McChatFormatting ? McChatFormatting.GREEN : null)
+            try { stA = stA.withClickEvent(new McClickEvent(McClickEvent.Action.RUN_COMMAND, '/파티 요청수락 ' + rname)) } catch (e1) {}
+            root.append(McComponent.literal('[수락]').withStyle(stA))
+            root.append(McComponent.literal(' '))
+            var stR = styleWithColor(McChatFormatting ? McChatFormatting.RED : null)
+            try { stR = stR.withClickEvent(new McClickEvent(McClickEvent.Action.RUN_COMMAND, '/파티 요청거절 ' + rname)) } catch (e3) {}
+            root.append(McComponent.literal('[거절]').withStyle(stR))
+            root.append(McComponent.literal(' '))
+          }
+          var stO = styleWithColor(McChatFormatting ? McChatFormatting.GRAY : null)
+          try { stO = stO.withClickEvent(new McClickEvent(McClickEvent.Action.RUN_COMMAND, '/파티')) } catch (e4) {}
+          root.append(McComponent.literal('[파티 열기]').withStyle(stO))
+          op.sendSystemMessage(root)
+          continue
+        }
+      } catch (e) { console.error(logTag + '가입 신청 알림: ' + e) }
+      tell(op, '[파티] ' + rname + '님이 「' + tname + '」 파티에 가입을 신청했습니다. /파티 를 열어 확인하세요.')
+    }
+  }
+
   function sweep(server) {
     var cache = readNameCache(server)
     // 접속자 이름·스킨·생활 레벨 갱신
@@ -1025,6 +1248,7 @@
     var m = manager()
     if (!m) return
     var seen = {}
+    var validParties = {}
     try {
       var it = m.getTeams().iterator()
       while (it.hasNext()) {
@@ -1034,6 +1258,7 @@
         if (!isParty) continue
         var id = ''
         try { id = String(t.getId()) } catch (eI) {}
+        if (id) validParties[id] = t
         var sh = S.shortId(id)
         var inv = invitedUuids(t)
         for (var j = 0; j < inv.length; j++) {
@@ -1046,6 +1271,24 @@
         }
       }
     } catch (e) { console.error(logTag + '초대 알림: ' + e) }
+
+    // 사라진 파티·이미 파티원이 된 사람의 가입 신청을 정리한다
+    loadJoinReqs(server)
+    var rqChanged = false
+    for (var rtid in JR.teams) {
+      var rteam = validParties[rtid]
+      if (!rteam) { delete JR.teams[rtid]; rqChanged = true; continue }
+      var rqMap = JR.teams[rtid]
+      for (var rqu in rqMap) {
+        var rqRank = rankOf(rteam, rqu)
+        if (rqRank === 'owner' || rqRank === 'officer' || rqRank === 'member') {
+          delete rqMap[rqu]
+          rqChanged = true
+        }
+      }
+      if (isEmptyObj(rqMap)) { delete JR.teams[rtid]; rqChanged = true }
+    }
+    if (rqChanged) saveJoinReqs(server)
 
     // 사라진 초대는 기억에서 지운다 (다시 초대받으면 또 알린다)
     for (var uu in notified) {
@@ -1084,6 +1327,8 @@
       console.error(logTag + '파티 만들기: ' + e)
       return fail(p, '파티를 만들지 못했습니다 — ' + msgOf(e))
     }
+    loadJoinReqs(p.server)
+    clearReqsOfUser(p.server, uuidOf(p), '')
     ok(p, '「' + name + '」 파티를 만들었습니다.')
   }
 
@@ -1101,6 +1346,8 @@
       var tu2 = uuidOf(target)
       if (!notified[tu2]) notified[tu2] = {}
       delete notified[tu2][S.shortId(String(team.getId()))]
+      loadJoinReqs(p.server)
+      removeReqOnTeam(p.server, team, tu2)
       inviteNotice(target, team, S.shortId(String(team.getId())))
       ok(p, nameOf(target) + ' 님을 초대했습니다.')
     } catch (e) {
@@ -1138,6 +1385,8 @@
       return fail(p, '가입하지 못했습니다 — ' + msgOf(e))
     }
     try { delete notified[uuidOf(p)][S.shortId(String(team.getId()))] } catch (eN) {}
+    loadJoinReqs(p.server)
+    clearReqsOfUser(p.server, uuidOf(p), '')
     ok(p, '「' + teamName(team) + '」 파티에 가입했습니다.')
   }
 
@@ -1321,6 +1570,136 @@
     }
   }
 
+  // ── 서버 파티 목록 가입 신청 ──────────────────────────────────
+  function doJoinRequest(p, msg) {
+    loadJoinReqs(p.server)
+    if (partyOf(p)) return fail(p, '이미 파티에 속해 있습니다.')
+    var short = ns(msg, 'short').toLowerCase()
+    var team = teamById(short)
+    if (!team) return fail(p, '그 파티를 찾지 못했습니다.')
+    var isParty = false
+    try { isParty = team.isPartyTeam() } catch (eIP) { isParty = false }
+    if (!isParty) return fail(p, '그 파티를 찾지 못했습니다.')
+    var members = memberUuids(team)
+    if (!members || members.length < 1) return fail(p, '그 파티를 찾지 못했습니다.')
+    var me = uuidOf(p)
+    var tname = teamName(team)
+    if (isPartyFull(team)) return fail(p, '파티가 가득 찼습니다.')
+    // 이미 초대받은 파티면 곧바로 가입
+    if (rankOf(team, me) === 'invited') {
+      try { team.join(p) } catch (eJi) {
+        console.error(logTag + '초대 수락: ' + eJi)
+        return fail(p, '가입하지 못했습니다 — ' + msgOf(eJi))
+      }
+      try { delete notified[me][S.shortId(String(team.getId()))] } catch (eJn) {}
+      clearReqsOfUser(p.server, me, '')
+      return ok(p, '「' + tname + '」 파티에 가입했습니다.')
+    }
+    // 공개 파티 — 바로 가입 (FTB Teams team.join 은 초대 없이도 가입시킨다)
+    if (freeJoinOf(team)) {
+      try { team.join(p) } catch (eJf) {
+        console.error(logTag + '공개 파티 가입: ' + eJf)
+        return fail(p, '가입하지 못했습니다 — ' + msgOf(eJf))
+      }
+      clearReqsOfUser(p.server, me, '')
+      return ok(p, '「' + tname + '」 파티에 가입했습니다.')
+    }
+    var tid = teamKey(team)
+    if (!JR.teams[tid]) JR.teams[tid] = {}
+    if (JR.teams[tid][me]) return ok(p, '이미 가입을 신청했습니다. 파티장의 수락을 기다리는 중입니다.')
+    JR.teams[tid][me] = { name: nameOf(p), at: nowMs() }
+    saveJoinReqs(p.server)
+    notifyJoinRequest(p.server, team, p)
+    ok(p, '「' + tname + '」 파티에 가입을 신청했습니다. 파티장이 수락하면 가입됩니다.')
+  }
+
+  // 가입 신청 하나 찾기 — uuid 로 먼저, 없으면 이름(닉네임)으로
+  function findRequestTarget(team, msg) {
+    var tid = teamKey(team)
+    var map = JR.teams[tid] || {}
+    var tu = ns(msg, 'uuid')
+    var byName = ns(msg, 'name')
+    if (!tu && byName) {
+      for (var u in map) {
+        var nm = (map[u] && map[u].name) ? map[u].name : nameOfUuid(u)
+        if (String(nm).toLowerCase() === byName.toLowerCase()) { tu = u; break }
+      }
+    }
+    if (!tu || !map[tu]) return null
+    return { uuid: tu, rec: map[tu], name: (map[tu].name || nameOfUuid(tu)) }
+  }
+
+  function doReqAccept(p, msg) {
+    loadJoinReqs(p.server)
+    var team = partyOf(p)
+    if (!team) return fail(p, '파티에 속해 있지 않습니다.')
+    if (!isManager(team, uuidOf(p))) return fail(p, '파티장·부파티장만 가입 신청을 처리할 수 있습니다.')
+    var tgt = findRequestTarget(team, msg)
+    if (!tgt) return fail(p, '가입 신청을 찾지 못했습니다.')
+    var tu = tgt.uuid
+    var rname = S.cleanText(tgt.name)
+    var rk = rankOf(team, tu)
+    if (rk === 'owner' || rk === 'officer' || rk === 'member') {
+      removeReqOnTeam(p.server, team, tu)
+      return fail(p, rname + ' 님은 이미 파티원입니다.')
+    }
+    if (isPartyFull(team)) return fail(p, '파티가 가득 찼습니다.')
+    var target = onlinePlayer(p.server, tu)
+    if (!target) return fail(p, rname + ' 님이 접속 중이 아닙니다. 접속하면 다시 수락해 주세요.')
+    if (partyOf(target)) {
+      removeReqOnTeam(p.server, team, tu)
+      return fail(p, rname + ' 님은 이미 다른 파티에 속해 있습니다.')
+    }
+    try {
+      if (rk !== 'invited') team.invite(p, profilesOf([target]))
+      team.join(target)
+    } catch (e) {
+      console.error(logTag + '가입 신청 수락: ' + e)
+      return fail(p, '가입을 수락하지 못했습니다 — ' + msgOf(e))
+    }
+    clearReqsOfUser(p.server, tu, '')
+    try { delete notified[tu][S.shortId(String(team.getId()))] } catch (eN) {}
+    var tname = teamName(team)
+    ok(p, rname + ' 님의 가입을 수락했습니다.')
+    try { tell(target, '[파티] 「' + tname + '」 파티 가입이 수락되었습니다.') } catch (eT) {}
+    try { pushState(target, '「' + tname + '」 파티 가입이 수락되었습니다.', 'ok') } catch (eP) {}
+  }
+
+  function doReqDecline(p, msg) {
+    loadJoinReqs(p.server)
+    var team = partyOf(p)
+    if (!team) return fail(p, '파티에 속해 있지 않습니다.')
+    if (!isManager(team, uuidOf(p))) return fail(p, '파티장·부파티장만 가입 신청을 처리할 수 있습니다.')
+    var tgt = findRequestTarget(team, msg)
+    if (!tgt) return fail(p, '가입 신청을 찾지 못했습니다.')
+    var tu = tgt.uuid
+    var rname = S.cleanText(tgt.name)
+    removeReqOnTeam(p.server, team, tu)
+    var tname = teamName(team)
+    ok(p, rname + ' 님의 가입 신청을 거절했습니다.')
+    var target = onlinePlayer(p.server, tu)
+    if (target) {
+      try { tell(target, '[파티] 「' + tname + '」 파티 가입 신청이 거절되었습니다.') } catch (eT) {}
+      try { pushState(target, '「' + tname + '」 파티 가입 신청이 거절되었습니다.', '') } catch (eP) {}
+    }
+  }
+
+  // 공개 파티 — 누구나 바로 가입 (FTB Teams FREE_TO_JOIN)
+  function doFreeJoin(p, msg) {
+    var team = partyOf(p)
+    if (!team) return fail(p, '파티에 속해 있지 않습니다.')
+    if (!isManager(team, uuidOf(p))) return fail(p, '파티장·부파티장만 바꿀 수 있습니다.')
+    var on = nn(msg, 'on', 0) === 1
+    try {
+      team.setProperty(McTeamProperties.FREE_TO_JOIN, on)
+      try { team.syncOnePropertyToAll(p.server, McTeamProperties.FREE_TO_JOIN, on) } catch (e1) {}
+      ok(p, on ? '공개 파티로 바꿨습니다 — 누구나 바로 가입할 수 있습니다.' : '공개 파티를 껐습니다 — 가입 신청을 받아 수락합니다.')
+    } catch (e) {
+      console.error(logTag + '공개 파티 설정: ' + e)
+      fail(p, '바꾸지 못했습니다 — ' + msgOf(e))
+    }
+  }
+
   // 파티 보이스 켜기/끄기 — 내 설정만 바꾼다 (파티 전체 설정 아님)
   //   켜고 끼는 '내 설정'이라 Plasmo Voice 준비 여부와 상관없이 저장해 둔다.
   //   (화면의 토글은 voiceReady=0 이면 눌리지 않는다)
@@ -1370,6 +1749,10 @@
     if (act === ACT.DISBAND) return doDisband(p)
     if (act === ACT.SETTINGS) return doSettings(p, msg)
     if (act === ACT.CHUNK) return doChunk(p, msg)
+    if (act === ACT.JOIN_REQUEST) return doJoinRequest(p, msg)
+    if (act === ACT.REQ_ACCEPT) return doReqAccept(p, msg)
+    if (act === ACT.REQ_DECLINE) return doReqDecline(p, msg)
+    if (act === ACT.FREE_JOIN) return doFreeJoin(p, msg)
     if (act === ACT.VOICE) return doVoice(p, msg)
     if (act === ACT.ALLY_ADD) return doAllyAdd(p, msg)
     if (act === ACT.ALLY_REMOVE) return doAllyRemove(p, msg)
@@ -1475,6 +1858,18 @@
         var p = ctx.source.player
         if (!p) return 0
         try { doTransfer(p, { name: StringArgumentType.getString(ctx, '닉네임') }) } catch (e) { console.error(logTag + e) }
+        return 1
+      })))
+      root = root.then(Commands.literal('요청수락').then(Commands.argument('닉네임', argWord).executes(ctx => {
+        var p = ctx.source.player
+        if (!p) return 0
+        try { doReqAccept(p, { name: StringArgumentType.getString(ctx, '닉네임') }) } catch (e) { console.error(logTag + e) }
+        return 1
+      })))
+      root = root.then(Commands.literal('요청거절').then(Commands.argument('닉네임', argWord).executes(ctx => {
+        var p = ctx.source.player
+        if (!p) return 0
+        try { doReqDecline(p, { name: StringArgumentType.getString(ctx, '닉네임') }) } catch (e) { console.error(logTag + e) }
         return 1
       })))
     }
