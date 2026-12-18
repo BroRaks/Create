@@ -16,18 +16,18 @@
 
 	claiming: {
 		# 팀당 클레임 한도: 기본 500 -> 256 (16x16청크, 집+공장 충분)
-		max_claimed_chunks: 256
+		max_claimed_chunks: 128
 		# 파티는 인원수만큼 한도 합산 (기본 largest는 파티 전체가 1인 한도)
 		party_limit_mode: "sum"
 		# 파티가 커져도 팀 총 클레임 상한
-		hard_team_claim_limit: 1024
+		hard_team_claim_limit: 512
 	}
 
 	force_loading: {
 		# 1인당 포스로드: 기본 25 -> 16 (4x4청크). Create 기계 상시 가동이 가장 큰 부하.
-		max_force_loaded_chunks: 16
+		max_force_loaded_chunks: 8
 		# 팀 총 포스로드 상한 (10명 전원 파티여도 64청크까지만 상시 로드)
-		hard_team_force_limit: 64
+		hard_team_force_limit: 32
 		# 팀 전원 오프라인이면 포스로드 해제 (접속 중일 때만 공장 가동)
 		force_load_mode: "never"
 		# 14일 미접속 팀의 포스로드는 자동 해제
