@@ -991,6 +991,20 @@
     return gState
   }
 
+  // 파티 창의 '그룹 보이스' 줄 → 우리 그룹 보이스 UI(VoiceGroup_Client_v1)를 바로 연다.
+  //   · VoiceGroup_Client_v1 은 startup 의 global.VoiceGroupShared.cli.requestOpen 으로 열린다
+  //     (서버에 vg:act open 을 보내고, vg:state(force=1)가 오면 그 화면으로 바뀐다 — 응답이 없어도 3초 뒤 연다)
+  //   · 그 스크립트가 없는 클라이언트에서만 예전처럼 Plasmo Voice 설정(그룹 탭) 화면으로 넘어간다
+  function openVoiceGroupUI() {
+    try {
+      var VG = global.VoiceGroupShared
+      if (VG && VG.cli && typeof VG.cli.requestOpen === 'function') {
+        return VG.cli.requestOpen()
+      }
+    } catch (eVG) {}
+    return openGroupsScreen()
+  }
+
   function openGroupsScreen() {
     var inst = pvClient()
     if (!inst || !McPVScreen) return false
@@ -1963,7 +1977,7 @@
     if (canToggle) clicks.push({ x: ctr.x - 2, y: ctr.y - 2, w: ctr.w + 4, h: ctr.h + 4, kind: 'chunk' })
   }
 
-  // 그룹 보이스 줄 — 누르면 pv-addon-groups 의 그룹 화면(음성 설정 > Groups 탭)이 열린다
+  // 그룹 보이스 줄 — 누르면 우리 그룹 보이스 UI(VoiceGroup_Client_v1)가 열린다 (없으면 pv-addon-groups 의 그룹 화면)
   function drawGroupRow(g, font, mx, my, clicks) {
     var gr = groupRect()
     var gi = groupInfo()
@@ -2495,7 +2509,7 @@
     }
     if (kind === 'groups') {
       sound('UI_BUTTON_CLICK', 1.1)
-      openGroupsScreen()
+      openVoiceGroupUI()
       return
     }
     if (kind === 'chunk') {
