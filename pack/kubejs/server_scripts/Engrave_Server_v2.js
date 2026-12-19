@@ -1427,6 +1427,8 @@
       ledger.settled = true
       try { c.refreshPlayer(player) } catch (eRef) {}
       try { c.syncInv(player) } catch (eSync2) {}
+      // 생활 '대장장이' — 각인을 마치면 숙련 +3 (Forge_Server_v9 의 lifeXp 경로)
+      try { if (typeof c.lifeXp === 'function') c.lifeXp(player, 'blacksmith', 3) } catch (eLifeXp) {}
       sendEngrave(player, session, '◆ 각인 완료 — ' + pick.name + ' ' + S.roman(pick.lv) + ' (Lv.' + pick.lv + ')' +
         (adminFree ? '  [관리자 무료]' : ''), {
         outcome: 'rolled', grade: grade, slot: target.slot,

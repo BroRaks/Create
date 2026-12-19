@@ -1,6 +1,18 @@
-// kubejs/server_scripts/Life_Server_v5.js
+// kubejs/server_scripts/Life_Server_v6.js
 // 생활 숙련 서버 로직 — 인게임 행동으로 숙련치를 쌓고, 승급시키고, 저장한다.
-// 필요: kubejs/startup_scripts/Life_Shared_v3.js (표/공용 함수) + kubejs/client_scripts/Life_Client_v17.js (화면)
+// 필요: kubejs/startup_scripts/Life_Shared_v4.js (표/공용 함수) + kubejs/client_scripts/Life_Client_v19.js (화면)
+//
+// v6 — 생활 10종 (형락님 요청 순서)
+//   · 채광 → 벌목 → 농사 → 축산 → 요리 → 낚시 → 건축 → 사냥 → 탐험 → 대장장이
+//   · 벌목: 원목(#minecraft:logs)을 캘 때 +2. Lv.20 해금 '찹트리' — 도끼를 들고 웅크리지 않은 상태로
+//           원목을 캐면 26방향 BFS 로 연결된 같은 계열 원목을 최대 160개까지 한꺼번에 (도끼 내구도 정상 소모)
+//           웅크리기 = 1칸만. 직접 설치한 원목은 설치 기록으로 걸러 숙련·패시브·찹트리 모두 제외
+//   · 건축: 건축 블록(판자·계단·반블록·울타리·문·유리·벽돌 등)을 설치할 때 +1 (같은 자리 10분 반복 제외)
+//   · 탐험: 20틱마다 이동 거리를 재어 16블록마다 +1. 레벨마다 이동 속도 +0.5% (Attributes.MOVEMENT_SPEED,
+//           life_exploration_speed · ADD_MULTIPLIED_BASE, Lv.50 +25%) — 채광 속도와 같은 방식으로 재적용
+//   · 대장장이: 강화·각인을 마칠 때마다 조금씩 (Forge·Engrave 가 global.LifeShared.addLifeXp 호출).
+//           레벨마다 수리비 -0.5% 할인 (Lv.50 -25%) — Forge_Server 가 blacksmithInfo 로 읽는다
+//   · 저장 포맷·기존 데이터는 그대로 — 새 스킬 줄이 없는 예전 값은 Shared.parseSkills 가 1단계·0숙련으로 채운다
 //
 // v5.1 — 제련(smelting) 제거 (7종 → 6종)
 //   · 화로·용광로·훈연기에서 결과물을 꺼낼 때 주던 제련 숙련치·`제련 1개 더` 패시브를 걷어냈다
@@ -78,7 +90,7 @@
 (() => {
   var S = global.LifeShared
   if (!S) {
-    console.error('[Life] kubejs/startup_scripts/Life_Shared_v3.js 가 없습니다. 파일을 넣고 게임을 "재시작"하세요.')
+    console.error('[Life] kubejs/startup_scripts/Life_Shared_v4.js 가 없습니다. 파일을 넣고 게임을 "재시작"하세요.')
     return
   }
 
@@ -1047,6 +1059,8 @@
     if (sk.id === 'mining') applyMiningSpeed(p, res.level, false)
     // 사냥 — 10단계를 넘을 때마다 최대 체력 +2
     if (sk.id === 'hunting') applyHuntingHealth(p, res.level, false)
+    // 탐험 — 레벨마다 이동 속도 +0.5%
+    if (sk.id === 'exploration') applyExplorationSpeed(p, res.level, false)
 
     if (res.levels > 0) announce(p, sk, res)
     if (res.pending && !wasPending) pendingNotice(p, sk, res)
@@ -1291,6 +1305,7 @@
 
   function isTrackedBlock(block, id) {
     if (id === 'minecraft:pumpkin' || id === 'minecraft:melon') return true
+    if (isLogBlock(block, id)) return true      // v6 — 직접 설치한 원목은 벌목 숙련·찹트리 제외
     return isOreBlock(block, id)
   }
 
@@ -1690,6 +1705,239 @@
     miningBonus(p, id, r)
   }))
 
+  // ══════════════════════════════════════════════
+  // 1-a) 벌목 — 원목(#minecraft:logs)
+  // ══════════════════════════════════════════════
+  var CHOP_MAX = 160
+  var CHOP_ACTIVE = false
+  var ChopBlockPos = null
+  try { ChopBlockPos = Java.loadClass('net.minecraft.core.BlockPos') } catch (eCBP) { ChopBlockPos = null }
+  var CHOP_NEIGHBORS = []
+  ;(function () {
+    for (var cx = -1; cx <= 1; cx++) {
+      for (var cy = -1; cy <= 1; cy++) {
+        for (var cz = -1; cz <= 1; cz++) {
+          if (cx === 0 && cy === 0 && cz === 0) continue
+          CHOP_NEIGHBORS.push([cx, cy, cz])
+        }
+      }
+    }
+  })()
+
+  function isLogSuffix(id) {
+    var key = String(id || '')
+    return key.indexOf('_log') >= 0 || key.indexOf('_wood') >= 0 ||
+      key.indexOf('_stem') >= 0 || key.indexOf('_hyphae') >= 0
+  }
+
+  function isLogBlock(block, id) {
+    if (!id) return false
+    try {
+      if (block && typeof block.hasTag === 'function' && block.hasTag('minecraft:logs')) return true
+    } catch (e) {}
+    return isLogSuffix(id)
+  }
+
+  function isLogState(state, id) {
+    if (state) {
+      try {
+        if (typeof state.hasTag === 'function' && state.hasTag('minecraft:logs')) return true
+      } catch (e) {}
+    }
+    return isLogSuffix(id)
+  }
+
+  // 같은 계열 원목인지 — 네임스페이스 + 나무 종류 (stripped_ 와 _log/_wood/_stem/_hyphae 를 뗀다)
+  //   minecraft:oak_log · minecraft:oak_wood → minecraft:oak
+  function logFamilyOf(id) {
+    var key = String(id || '')
+    var ns = 'minecraft'
+    var path = key
+    var colon = key.indexOf(':')
+    if (colon >= 0) { ns = key.substring(0, colon); path = key.substring(colon + 1) }
+    if (path.indexOf('stripped_') === 0) path = path.substring(9)
+    var suf = ['_log', '_wood', '_stem', '_hyphae']
+    for (var i = 0; i < suf.length; i++) {
+      var s = suf[i]
+      if (path.length > s.length && path.substring(path.length - s.length) === s) {
+        path = path.substring(0, path.length - s.length)
+        break
+      }
+    }
+    return ns + ':' + path
+  }
+
+  // 원목 한 개 숙련치 (logging.per = 2)
+  function loggingXp(id) {
+    return 2
+  }
+
+  function loggingBonus(p, blockId, res) {
+    if (!res || res.saveFailed || !bonusRoll('logging', res.level)) return
+    if (!blockId) return
+    if (giveItem(p, blockId, 1)) actionBar(p, '[생활] 원목 +1 (' + S.passiveChance(res.level) + '%)')
+  }
+
+  function isAxeItem(stack) {
+    if (!stack || stackEmpty(stack)) return false
+    var id = stackId(stack)
+    try {
+      if (typeof stack.hasTag === 'function' && stack.hasTag('minecraft:axes')) return true
+    } catch (e) {}
+    if (id.indexOf('_axe') >= 0 || id.indexOf('axe:') >= 0) return true
+    return false
+  }
+
+  // 좌표의 블록 읽기 — { pos, state, id, block }
+  function levelBlockAt(level, x, y, z) {
+    if (!level) return null
+    try {
+      if (!ChopBlockPos) ChopBlockPos = Java.loadClass('net.minecraft.core.BlockPos')
+      var pos = new ChopBlockPos(x, y, z)
+      var st = level.getBlockState(pos)
+      if (!st || st.isAir()) return null
+      var id = ''
+      try { id = String(st.getBlock().kjs$getKey().location()) } catch (e1) { id = '' }
+      if (!id) { try { id = String(st.kjs$getId()) } catch (e2) { id = '' } }
+      if (!id) return null
+      var lb = null
+      try { lb = level.kjs$getBlock(pos) } catch (e3) { lb = null }
+      return { pos: pos, state: st, id: id, block: lb }
+    } catch (e) {}
+    return null
+  }
+
+  // 이 자리에 플레이어가 직접 설치한 블록 기록이 있는가 (기록은 지우지 않는다)
+  function isPlacedKeyOf(block, id) {
+    var cache = loadPlaced()
+    if (!cache) return false
+    var key = placedKeyOf(block, id)
+    if (!key) return false
+    return Boolean(cache.map[key])
+  }
+
+  // 찹트리 — 원본 원목 주변에서 연결된 같은 계열 원목을 BFS 로 찾아 한꺼번에 캔다
+  //   · 최대 CHOP_MAX 개 · 도끼 내구도는 캔 개수만큼 1씩 정상 소모 · 부서지면 멈춘다
+  //   · 플레이어가 설치한 원목은 경계로 보고 캐지 않는다
+  //   · CHOP_ACTIVE 로 재진입/이벤트 폭주를 막는다
+  function chopTreeAround(p, originBlock, originId, held) {
+    var out = { blocks: 0, xp: 0 }
+    if (CHOP_ACTIVE) return out
+    CHOP_ACTIVE = true
+    try {
+      var level = null
+      try { level = originBlock.getLevel() } catch (eL) { level = null }
+      if (!level) return out
+      var ox = blockCoord(originBlock, 'x')
+      var oy = blockCoord(originBlock, 'y')
+      var oz = blockCoord(originBlock, 'z')
+      if (ox === null || oy === null || oz === null) return out
+      var air = airBlockState()
+      if (!air) return out
+      var fam = logFamilyOf(originId)
+      var seen = {}
+      var sk0 = ox + '|' + oy + '|' + oz
+      seen[sk0] = 1
+      var queue = [[ox, oy, oz]]
+      var qi = 0
+      var targets = []
+      while (qi < queue.length && targets.length < CHOP_MAX) {
+        var cur = queue[qi]
+        qi++
+        for (var ni = 0; ni < CHOP_NEIGHBORS.length; ni++) {
+          var o = CHOP_NEIGHBORS[ni]
+          var nx = cur[0] + o[0]
+          var ny = cur[1] + o[1]
+          var nz = cur[2] + o[2]
+          var k = nx + '|' + ny + '|' + nz
+          if (seen[k]) continue
+          seen[k] = 1
+          var info = levelBlockAt(level, nx, ny, nz)
+          if (!info) continue
+          if (!isLogBlock(info.block, info.id) && !isLogState(info.state, info.id)) continue
+          if (logFamilyOf(info.id) !== fam) continue
+          if (info.block && isPlacedKeyOf(info.block, info.id)) continue   // 플레이어가 설치한 원목 — 건드리지 않는다
+          targets.push(info)
+          queue.push([nx, ny, nz])
+          if (targets.length >= CHOP_MAX) break
+        }
+      }
+      var creative = playerCreative(p)
+      var broken = 0
+      var xp = 0
+      for (var ti = 0; ti < targets.length; ti++) {
+        var t = targets[ti]
+        var lb = t.block
+        if (!lb) continue
+        if (!creative) {
+          if (!held || stackEmpty(held)) break
+          if (!consumeToolDurability(p, held)) break   // 내구도 1 소모 실패 — 더 캐지 않는다
+        }
+        var tool = (held && !stackEmpty(held)) ? held : emptyStack()
+        var list = null
+        try { list = lb.getDrops(p, tool) } catch (eDrops) { list = null }
+        if (!list) continue
+        var n = 0
+        try { n = Math.floor(Number(list.size())) } catch (eN) { n = 0 }
+        try { lb.setBlockState(air, 3) } catch (eSet) { continue }
+        var after = freshStateOf(lb)
+        if (after && !stateIsAir(after)) continue
+        for (var di = 0; di < n; di++) {
+          var ds = null
+          try { ds = list.get(di) } catch (eG) { ds = null }
+          if (stackEmpty(ds)) continue
+          try { lb.popItem(ds) } catch (ePop) { giveBack(p, ds) }
+        }
+        broken = broken + 1
+        xp = xp + loggingXp(t.id)
+        if (held && stackEmpty(held)) break
+      }
+      out.blocks = broken
+      out.xp = xp
+    } catch (e) {
+      console.error('[Life] chop_tree: ' + e)
+    } finally {
+      CHOP_ACTIVE = false
+    }
+    return out
+  }
+
+  BlockEvents.broken(event => safe('logging', () => {
+    var p = null
+    try { p = event.player } catch (e0) { p = null }
+    if (!p) return
+    var block = null
+    try { block = event.block } catch (e1) { block = null }
+    if (!block) return
+    var id = ''
+    try { id = String(block.id) } catch (e2) { id = '' }
+    if (!id) return
+    var st = null
+    try { st = block.getBlockState() } catch (e3) { st = null }
+    if (!isLogBlock(block, id) && !isLogState(st, id)) return
+    if (CHOP_ACTIVE) return
+    if (consumePlaced(block, id)) return   // 직접 설치한 원목 — 숙련/패시브/찹트리 없음
+    var r = addXp(p, 'logging', loggingXp(id))
+    if (r && r.saveFailed) return
+    loggingBonus(p, id, r)
+
+    // ── 찹트리: 벌목 Lv.20 이상 · 도끼 · 웅크리지 않음 ──
+    var lv = r ? r.level : 1
+    if (lv < S.loggingChopLevel()) return
+    var crouch = false
+    try { crouch = Boolean(p.isCrouching()) } catch (e4) { crouch = false }
+    if (crouch) return
+    var held = null
+    try { held = p.getMainHandItem() } catch (e5) { held = null }
+    if (!held || stackEmpty(held) || !isAxeItem(held)) return
+    var res = chopTreeAround(p, block, id, held)
+    if (res.blocks > 0 && res.xp > 0) {
+      var r2 = addXp(p, 'logging', res.xp)
+      loggingBonus(p, id, r2)
+      actionBar(p, '[벌목] 찹트리 +' + res.blocks + '개')
+    }
+  }))
+
   // ══════════════════════════════════
   // 1-b) 채광 특전 — 10단계마다 채굴 속도 +5% (최대 +25%)
   //
@@ -1961,11 +2209,97 @@
     return applyHuntingHealth(p, lv, force)
   }
 
-  // 접속·리스폰·차원 이동에서 채광·사냥 특전을 한 번에 맞춘다
+  // ══════════════════════════════════
+  // 탐험 특전 — 레벨마다 이동 속도 +0.5% (Lv.1 +0.5% … Lv.50 +25%)
+  //   채광 속도와 같은 방식: Attributes.MOVEMENT_SPEED (1.21.1 Holder<Attribute>) 에
+  //   ADD_MULTIPLIED_BASE 모디파이어(life:exploration_speed, 값 = pct/100)를 붙인다.
+  //   저장되지 않는(transient) 값이라 접속 · 리스폰 · 차원 이동 · 승급 · 설정·초기화 때 다시 맞춘다.
+  // ══════════════════════════════════
+  var EXPLORE_ATTR = {
+    holder: undefined,
+    id: null,
+    op: undefined,
+    warned: false,
+    label: '이동 속도',
+    perk: '탐험'
+  }
+  var EXPLORE_APPLIED = {}   // uuid -> 지금 붙인 보너스 %(문자열)
+
+  function exploreAttrHolder() {
+    if (EXPLORE_ATTR.holder !== undefined) return EXPLORE_ATTR.holder
+    var C = njLoad('net.minecraft.world.entity.ai.attributes.Attributes')
+    if (!C) return undefined
+    var h = null
+    try { h = C.MOVEMENT_SPEED } catch (e) { h = null }
+    if (!h) return undefined
+    EXPLORE_ATTR.holder = h
+    return h
+  }
+
+  function exploreModifierId() {
+    if (EXPLORE_ATTR.id) return EXPLORE_ATTR.id
+    var RL = njLoad('net.minecraft.resources.ResourceLocation')
+    if (!RL) return null
+    var id = null
+    try { id = RL.parse('life:exploration_speed') } catch (e) { id = null }
+    if (!id) {
+      try { id = RL.fromNamespaceAndPath('life', 'exploration_speed') } catch (e2) { id = null }
+    }
+    if (!id) return null
+    EXPLORE_ATTR.id = id
+    return id
+  }
+
+  function exploreOperation() {
+    if (EXPLORE_ATTR.op !== undefined) return EXPLORE_ATTR.op
+    var C = njLoad('net.minecraft.world.entity.ai.attributes.AttributeModifier$Operation')
+    if (!C) return undefined
+    var op = null
+    try { op = C.ADD_MULTIPLIED_BASE } catch (e) { op = null }
+    if (!op) { try { op = C.ADD_MULTIPLIED_TOTAL } catch (e2) { op = null } }
+    if (!op) return undefined
+    EXPLORE_ATTR.op = op
+    return op
+  }
+
+  // 탐험 레벨에 맞춰 이동 속도 모디파이어를 맞춘다. force = 값이 같아도 다시 붙인다
+  function applyExplorationSpeed(p, level, force) {
+    if (!p) return false
+    var pct = S.explorationSpeedPct(level)
+    var holder = exploreAttrHolder()
+    if (holder === undefined) return false
+    var id = exploreModifierId()
+    if (!holder || !id) return false
+    var key = attrCacheKey(p)
+    var mark = String(pct)
+    if (!force && key && EXPLORE_APPLIED[key] === mark) return true
+    attrRemoveModifier(p, holder, id)
+    if (pct <= 0) {
+      if (key) EXPLORE_APPLIED[key] = mark
+      return true
+    }
+    var op = exploreOperation()
+    if (op === undefined) return false
+    var ok = attrAddModifier(p, holder, id, Number(pct) / 100, op, 'multiply_base', EXPLORE_ATTR)
+    if (ok && key) EXPLORE_APPLIED[key] = mark
+    return ok
+  }
+
+  // 저장된 탐험 레벨을 읽어 맞춘다 (접속·리스폰·차원 이동·초기화)
+  function refreshExplorationSpeed(p, force) {
+    if (!p) return false
+    var all = loadSkills(p)
+    var cur = all ? all.exploration : null
+    var lv = cur ? S.clampLevel(cur.level) : 1
+    return applyExplorationSpeed(p, lv, force)
+  }
+
+  // 접속·리스폰·차원 이동에서 채광·사냥·탐험 특전을 한 번에 맞춘다
   function refreshAttrPerks(p, force) {
     var a = refreshMiningSpeed(p, force)
     var b = refreshHuntingHealth(p, force)
-    return Boolean(a || b)
+    var c = refreshExplorationSpeed(p, force)
+    return Boolean(a || b || c)
   }
 
   // 이벤트에서 '진짜 플레이어'를 꺼낸다 — KubeJS 래퍼·네이티브 이벤트 둘 다
@@ -2932,6 +3266,153 @@
   }
 
   // ══════════════════════════════════════════════
+  // 6) 건축 — 건축 블록 설치
+  //   · 판자·계단·반블록·울타리·문·트랩도어·양털·테라코타·벽돌·유리 등 (태그 + 이름 접미사)
+  //   · 같은 플레이어가 같은 좌표에 10분 안에 다시 설치하면 숙련을 주지 않는다 (설치→파괴 반복 방지)
+  //   · 직접 설치한 원목은 설치 기록(placed_track)에 남아 벌목 숙련·찹트리에서 빠진다
+  // ══════════════════════════════════════════════
+  var BUILD_AWARD = {}
+  var BUILD_AWARD_MAX = 20000
+  var BUILD_AWARD_MS = 10 * 60 * 1000
+  var BUILD_TAGS = ['minecraft:planks', 'minecraft:stairs', 'minecraft:slabs', 'minecraft:walls',
+    'minecraft:fences', 'minecraft:fence_gates', 'minecraft:doors', 'minecraft:trapdoors',
+    'minecraft:wool', 'minecraft:terracotta', 'minecraft:stone_bricks', 'minecraft:signs',
+    'minecraft:buttons', 'minecraft:pressure_plates', 'minecraft:logs']
+
+  function isBuildingBlock(block, id) {
+    var key = String(id || '')
+    if (!key) return false
+    if (block) {
+      for (var i = 0; i < BUILD_TAGS.length; i++) {
+        try {
+          if (typeof block.hasTag === 'function' && block.hasTag(BUILD_TAGS[i])) return true
+        } catch (e) {}
+      }
+    }
+    var suf = ['_planks', '_slab', '_stairs', '_wall', '_fence', '_fence_gate', '_door', '_trapdoor',
+      '_sign', '_button', '_pressure_plate', '_bricks', '_glass', '_glass_pane', '_terracotta', '_wool',
+      '_carpet', '_concrete', '_pillar', '_beam', '_post']
+    for (var j = 0; j < suf.length; j++) {
+      var s = suf[j]
+      if (key.length > s.length && key.substring(key.length - s.length) === s) return true
+    }
+    if (key === 'minecraft:glass' || key === 'minecraft:bricks' || key === 'minecraft:stone' ||
+        key === 'minecraft:cobblestone' || key === 'minecraft:stone_bricks' || key === 'minecraft:quartz_block' ||
+        key === 'minecraft:prismarine' || key === 'minecraft:bookshelf') return true
+    return false
+  }
+
+  function buildingBonus(p, blockId, res) {
+    if (!res || res.saveFailed || !bonusRoll('building', res.level)) return
+    if (!blockId) return
+    if (giveItem(p, blockId, 1)) actionBar(p, '[생활] 건축 자재 +1 (' + S.passiveChance(res.level) + '%)')
+  }
+
+  try {
+    BlockEvents.placed(event => safe('building_place', () => {
+      var p = playerFromEvent(event)
+      if (!p) return
+      var block = null
+      try { block = event.block } catch (e0) { block = null }
+      if (!block) return
+      var id = ''
+      try { id = String(block.id) } catch (e1) { id = '' }
+      if (!id || !isBuildingBlock(block, id)) return
+      var bx = blockCoord(block, 'x')
+      var by = blockCoord(block, 'y')
+      var bz = blockCoord(block, 'z')
+      if (bx === null || by === null || bz === null) return
+      var key = (uuidStr(p) || playerName(p)) + '|' + blockDimId(block) + '|' + bx + '|' + by + '|' + bz
+      var now = Date.now()
+      var prev = BUILD_AWARD[key]
+      if (prev && now - prev < BUILD_AWARD_MS) return   // 같은 자리 반복 설치 — 숙련 없음
+      if (!prev) {
+        var cnt = 0
+        for (var k in BUILD_AWARD) cnt++
+        if (cnt > BUILD_AWARD_MAX) {
+          for (var k2 in BUILD_AWARD) {
+            if (now - BUILD_AWARD[k2] > BUILD_AWARD_MS) delete BUILD_AWARD[k2]
+          }
+          if (cnt > BUILD_AWARD_MAX * 1.2) {
+            var cut = 0
+            for (var k3 in BUILD_AWARD) {
+              delete BUILD_AWARD[k3]
+              cut++
+              if (cut > 10000) break
+            }
+          }
+        }
+      }
+      BUILD_AWARD[key] = now
+      var r = addXp(p, 'building', 1)
+      buildingBonus(p, id, r)
+    }))
+  } catch (eBP) {
+    console.error('[Life] BlockEvents.placed 를 쓸 수 없어 건축 숙련이 꺼졌습니다: ' + eBP)
+  }
+
+  // ══════════════════════════════════════════════
+  // 7) 탐험 — 이동 거리 (16블록마다 +1)
+  //   · 서버 틱에서 1초마다 온라인 플레이어의 이동 거리를 잰다
+  //   · 한 번에 128블록 넘게 이동(텔레포트)했거나 차원이 바뀌면 거리를 초기화한다
+  //   · 레벨마다 이동 속도 +0.5% — applyExplorationSpeed 가 Attributes.MOVEMENT_SPEED 를 맞춘다
+  // ══════════════════════════════════════════════
+  var EXPLORE_STEP_BLOCKS = 16
+  var EXPLORE_MAX_JUMP = 128
+  var exploreTrack = {}
+
+  function explorationBonus(p, res) {
+    if (!res || res.saveFailed || !bonusRoll('exploration', res.level)) return
+    addXp(p, 'exploration', 2)
+    actionBar(p, '[생활] 추가 숙련 +2 (' + S.passiveChance(res.level) + '%)')
+  }
+
+  function explorePosOf(p) {
+    var x = 0
+    var y = 0
+    var z = 0
+    try {
+      x = Number(p.getX())
+      y = Number(p.getY())
+      z = Number(p.getZ())
+    } catch (e) { return null }
+    if (isNaN(x) || isNaN(y) || isNaN(z)) return null
+    return { x: x, y: y, z: z, dim: dimOf(p) }
+  }
+
+  function exploreTick(server) {
+    var online = onlinePlayers(server)
+    for (var i = 0; i < online.length; i++) {
+      var p = online[i]
+      var key = attrCacheKey(p)
+      if (!key) continue
+      var cur = explorePosOf(p)
+      if (!cur) continue
+      var prev = exploreTrack[key]
+      var sameDim = Boolean(prev && prev.dim === cur.dim)
+      var st = { x: cur.x, y: cur.y, z: cur.z, dim: cur.dim, dist: sameDim ? (prev.dist || 0) : 0 }
+      exploreTrack[key] = st
+      if (!sameDim) continue
+      var dx = cur.x - prev.x
+      var dy = cur.y - prev.y
+      var dz = cur.z - prev.z
+      var d = Math.sqrt(dx * dx + dy * dy + dz * dz)
+      if (!(d > 0.5) || d > EXPLORE_MAX_JUMP) { st.dist = 0; continue }
+      var spectator = false
+      try { spectator = Boolean(p.isSpectator()) } catch (eSp) { spectator = false }
+      if (spectator) { st.dist = 0; continue }
+      st.dist = (st.dist || 0) + d
+      var steps = 0
+      while (st.dist >= EXPLORE_STEP_BLOCKS && steps < 12) {
+        st.dist = st.dist - EXPLORE_STEP_BLOCKS
+        steps = steps + 1
+        var r = addXp(p, 'exploration', 1)
+        explorationBonus(p, r)
+      }
+    }
+  }
+
+  // ══════════════════════════════════════════════
   // 위치 공유 — 파티(FTB 팀)가 아니어도 켠 사람끼리 좌표가 보인다
   //   /위치            켜기/끄기
   //   /위치 켜기 · 끄기 · 목록
@@ -3043,6 +3524,7 @@
       try { server = event.server } catch (e) {}
       if (!server) return
       shareTick(server)
+      safe('explore_tick', () => exploreTick(server))
     })
   })
 
@@ -3158,6 +3640,7 @@
     }
     if (sk.id === 'mining') applyMiningSpeed(p, to, false)
     if (sk.id === 'hunting') applyHuntingHealth(p, to, false)
+    if (sk.id === 'exploration') applyExplorationSpeed(p, to, false)
 
     try {
       p.tell(Text.gold('★ 승급 심사 통과! ')
@@ -3402,6 +3885,7 @@
     }
     if (skillId === 'mining') applyMiningSpeed(p, lv, false)
     if (skillId === 'hunting') applyHuntingHealth(p, lv, false)
+    if (skillId === 'exploration') applyExplorationSpeed(p, lv, false)
     sendLife(p, S.skillById(skillId).name + ' ' + lv + '단계 ' + S.levelName(lv) + '(으)로 설정했습니다.')
   }
 
@@ -3430,14 +3914,14 @@
     var skills = loadSkills(p)
     if (!skills) return ['생활 숙련을 읽지 못했습니다.']
     var lines = []
-    lines.push('생활 숙련 — 단계 합 ' + S.stageSum(skills) + ' / ' + (S.SKILLS.length * MAX_LEVEL))
+    lines.push('생활 숙련 — 단계 합 ' + S.stageSum(skills) + ' / ' + (S.SKILLS.length * MAX_LEVEL) +
+      ' · 상점 판매 보너스 +' + S.sellBonusPct(skills) + '% (총합 레벨 10당 +1%)')
     for (var i = 0; i < S.SKILLS.length; i++) {
       var sk = S.SKILLS[i]
       var cur = skills[sk.id] || { level: 1, xp: 0 }
       var need = cur.level >= MAX_LEVEL ? 0 : S.needFor(sk.id, cur.level)
       var line = '  ' + sk.name + ': ' + cur.level + '단계 ' + S.levelName(cur.level) +
         ' · 숙련치 ' + S.fmt(cur.xp) + (need > 0 ? (' / ' + S.fmt(need)) : ' (최고 단계)') +
-        ' · 판매 ' + S.bonusPct(cur.level) + '%' +
         ' · 보너스 ' + S.passiveChance(cur.level) + '%'
       if (S.isPending(sk.id, cur.level, cur.xp)) {
         var mats = S.promoMats(sk.id, cur.level)
@@ -3641,6 +4125,31 @@
       try { hline += ' · 현재 ' + Number(p.getHealth()).toFixed(1) } catch (e9) {}
     }
     lines.push(hline)
+
+    // 탐험 이동 속도 — 지금 붙은 보너스와 실제 속성 총값
+    var eall = loadSkills(p)
+    var ecur = eall ? eall.exploration : null
+    var elv = ecur ? S.clampLevel(ecur.level) : 1
+    var eline = '탐험 특전: Lv.' + elv + ' → 이동 속도 +' + S.explorationSpeedPct(elv) + '%'
+    var eh = exploreAttrHolder()
+    if (!eh) {
+      eline += ' · 속성: 읽지 못함'
+    } else {
+      var etotal = -1
+      try { etotal = Number(p.getAttributeTotalValue(eh)) } catch (e10) { etotal = -1 }
+      if (isNaN(etotal) || etotal < 0) {
+        var einst = attributeOf(p, eh)
+        if (einst) { try { etotal = Number(einst.getValue()) } catch (e11) { etotal = -1 } }
+      }
+      eline += ' · 속성 총값 ' + (etotal >= 0 ? etotal.toFixed(3) : '모름')
+    }
+    lines.push(eline)
+
+    // 대장장이 — 지금 수리비 할인
+    var ball = loadSkills(p)
+    var bcur = ball ? ball.blacksmith : null
+    var blv = bcur ? S.clampLevel(bcur.level) : 1
+    lines.push('대장장이 특전: Lv.' + blv + ' → 수리비 -' + S.blacksmithDiscountPct(blv) + '%')
     return lines
   }
 
@@ -3732,5 +4241,20 @@
     }
   })
 
-  console.info('[Life] 생활 숙련 서버 스크립트(v5 · 50단계·승급 심사·요리 포만감·사냥 최대 체력) 준비 완료 (스킬 ' + S.SKILLS.length + '종, 최고 ' + MAX_LEVEL + '단계, 심사 ' + GATES.join('/') + ')')
+  // 다른 서버 스크립트(Forge·Engrave)가 대장장이 숙련을 올릴 때 쓰는 문
+  //   global.LifeShared 는 startup(Life_Shared_v4.js)이 만든 객체 — 거기에 속성만 채운다
+  S.addLifeXp = function (player, skillId, amount) {
+    try { return addXp(player, skillId, amount) } catch (eBridge) { return null }
+  }
+  S.blacksmithInfo = function (player) {
+    try {
+      if (!player) return { level: 1, pct: 0 }
+      var skills = loadSkills(player)
+      var cur = skills ? skills.blacksmith : null
+      var lv = cur ? S.clampLevel(cur.level) : 1
+      return { level: lv, pct: S.blacksmithDiscountPct(lv) }
+    } catch (eInfo) { return { level: 1, pct: 0 } }
+  }
+
+  console.info('[Life] 생활 숙련 서버 스크립트(v6 · 10종·찹트리·탐험 이속·대장장이 수리 할인) 준비 완료 (스킬 ' + S.SKILLS.length + '종, 최고 ' + MAX_LEVEL + '단계, 심사 ' + GATES.join('/') + ')')
 })()

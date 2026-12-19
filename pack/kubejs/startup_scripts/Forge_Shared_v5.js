@@ -519,9 +519,12 @@
   //   damage / maxDamage : 지금 손상도와 최대 내구도 (0 이면 수리 불필요)
   //   engraves : 채워진 각인 칸 수(숫자) 또는 slots 배열 — 배열이면 id 있는 칸만 센다.
   //              생략하면 0칸(옛 호출 호환).
-  //   반환 { ok, gold, ratio, pct, max, damage, cur, full, gradeMult, enhMult,
+  //   discountPct : (선택) 생활 '대장장이' 레벨 할인율(%). 0~90 으로 자른다 — 생략하면 0.
+  //                 할인은 최소 수리비를 붙인 뒤 금액에 적용하고 10원 단위로 다시 반올림한다.
+  //                 (최소 STEP=10원 보장) baseGold = 할인 전 금액, discountPct = 적용한 할인율(%)
+  //   반환 { ok, gold, baseGold, discountPct, ratio, pct, max, damage, cur, full, gradeMult, enhMult,
   //          engraveCount, engraveMult }
-  function repairQuote(itemId, damage, maxDamage, enh, grade, engraves) {
+  function repairQuote(itemId, damage, maxDamage, enh, grade, engraves, discountPct) {
     var mRaw = Number(maxDamage)
     var dRaw = Number(damage)
     var m = isFinite(mRaw) ? Math.floor(mRaw) : 0
@@ -530,7 +533,7 @@
     if (d < 0) d = 0
     if (m > 0 && d > m) d = m
     var out = {
-      ok: false, gold: 0, ratio: 0, pct: 0,
+      ok: false, gold: 0, baseGold: 0, discountPct: 0, ratio: 0, pct: 0,
       max: m, damage: m > 0 ? d : 0, cur: m > 0 ? (m - d) : 0,
       full: 0, gradeMult: 1, enhMult: 1, engraveCount: 0, engraveMult: 1
     }
@@ -558,6 +561,15 @@
     var gold = Math.round(raw / REPAIR.STEP) * REPAIR.STEP
     if (!isFinite(gold)) return out
     if (gold < REPAIR.MIN) gold = REPAIR.MIN
+    out.baseGold = gold
+    var disc = Number(discountPct)
+    if (!isFinite(disc) || disc < 0) disc = 0
+    if (disc > 90) disc = 90
+    out.discountPct = disc
+    if (disc > 0) {
+      gold = Math.round(gold * (100 - disc) / 100 / REPAIR.STEP) * REPAIR.STEP
+      if (!isFinite(gold) || gold < REPAIR.STEP) gold = REPAIR.STEP
+    }
     out.gold = gold
     out.ok = true
     return out

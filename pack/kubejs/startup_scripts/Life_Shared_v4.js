@@ -1,6 +1,17 @@
-// kubejs/startup_scripts/Life_Shared_v3.js
-// 생활 숙련 · 파티 — 서버(Life_Server_v5.js)와 클라이언트(Life_Client_v17.js)가 함께 쓰는 표와 공용 함수.
+// kubejs/startup_scripts/Life_Shared_v4.js
+// 생활 숙련 — 서버(Life_Server_v6.js)와 클라이언트(Life_Client_v19.js)가 함께 쓰는 표와 공용 함수.
 // 이 파일을 넣거나 고치면 게임을 한 번 "재시작"해야 적용됩니다.
+//
+// v4 — 생활 10종으로 확장 (형락님 요청 순서)
+//   · 순서: 채광 → 벌목 → 농사 → 축산 → 요리 → 낚시 → 건축 → 사냥 → 탐험 → 대장장이
+//   · 벌목(logging)  : 원목을 캘 때 숙련치. Lv.20 해금 특전 '찹트리' — 도끼로 원목을 캐면
+//                      연결된 같은 계열 원목을 한꺼번에 (웅크리면 1칸만)
+//   · 건축(building) : 건축 블록을 설치할 때 숙련치. 패시브 '건축 자재 +1'
+//   · 탐험(exploration): 16블록 이동할 때마다 숙련치. 레벨마다 이동 속도 +0.5% (최대 +25%)
+//   · 대장장이(blacksmith): 강화·각인을 마치면 숙련치. 레벨마다 수리비 -0.5% 할인 (최대 -25%)
+//   · 저장 포맷은 v1 그대로 "스킬:단계:숙련치\n..." — 예전 저장값에 없는 새 스킬 줄은
+//     parseSkills 가 level 1 · xp 0 으로 채운다 (기존 플레이어 데이터 100% 호환)
+//   · 단계 합 최고 = 10 × 50 = 500
 //
 // v3.1 — 제련(smelting) 제거 (7종 → 6종)
 //   · 형락님 요청 "생활에 재련은 빼줘" — 화로·용광로로 오르던 `제련`을 표에서 뺐다
@@ -100,6 +111,30 @@
       20: [['minecraft:bone', 32, '뼈']],
       30: [['minecraft:gunpowder', 16, '화약']],
       40: [['minecraft:blaze_rod', 8, '블레이즈 막대']]
+    },
+    logging: {
+      10: [['minecraft:oak_log', 64, '참나무 원목']],
+      20: [['minecraft:oak_planks', 64, '참나무 판자']],
+      30: [['minecraft:charcoal', 32, '숯']],
+      40: [['minecraft:campfire', 8, '모닥불']]
+    },
+    building: {
+      10: [['minecraft:stone_bricks', 64, '석재 벽돌']],
+      20: [['minecraft:glass', 64, '유리']],
+      30: [['minecraft:bricks', 64, '벽돌']],
+      40: [['minecraft:quartz_block', 16, '석영 블록']]
+    },
+    exploration: {
+      10: [['minecraft:compass', 4, '나침반']],
+      20: [['minecraft:spyglass', 4, '망원경']],
+      30: [['minecraft:map', 16, '빈 지도']],
+      40: [['minecraft:ender_pearl', 16, '엔더 진주']]
+    },
+    blacksmith: {
+      10: [['minecraft:iron_ingot', 32, '철 주괴']],
+      20: [['minecraft:iron_block', 8, '철 블록']],
+      30: [['minecraft:diamond', 8, '다이아몬드']],
+      40: [['minecraft:anvil', 2, '모루']]
     }
   }
 
@@ -115,6 +150,17 @@
       titles: [
         [2, '초보 광부'], [4, '숙련 광부'], [6, '노련한 광부'], [8, '명장 광부'], [10, '절대장인 광부'],
         [15, '은빛 곡괭이'], [20, '광맥의 눈'], [30, '지하의 지배자'], [40, '지맥의 주인'], [50, '전설의 광부']
+      ]
+    },
+    {
+      id: 'logging', name: '벌목', icon: 'minecraft:iron_axe',
+      color: 0xFF6B7A3A, needPct: 100, per: 2,
+      passive: '원목 +1',
+      todo: '도끼로 원목을 캐세요.',
+      accept: '인정: 원목을 캘 때. Lv.20부터 도끼로 캐면 찹트리(웅크리면 1칸만).',
+      titles: [
+        [2, '초보 나무꾼'], [4, '숙련 나무꾼'], [6, '노련한 나무꾼'], [8, '명장 나무꾼'], [10, '절대장인 나무꾼'],
+        [15, '숲지기'], [20, '벌목의 달인'], [30, '숲의 지배자'], [40, '대지의 벌목꾼'], [50, '전설의 나무꾼']
       ]
     },
     {
@@ -140,17 +186,6 @@
       ]
     },
     {
-      id: 'fishing', name: '낚시', icon: 'minecraft:fishing_rod',
-      color: 0xFF2E7F92, needPct: 90, per: 3,
-      passive: '추가 숙련 +2',
-      todo: '낚싯대로 물고기를 건져 올리세요.',
-      accept: '인정: 낚싯대로 물고기를 건져 올릴 때. 쓰레기와 보물도 인정됩니다.',
-      titles: [
-        [2, '초보 낚시꾼'], [4, '숙련 낚시꾼'], [6, '노련한 낚시꾼'], [8, '명장 낚시꾼'], [10, '절대장인 낚시꾼'],
-        [15, '물결의 눈'], [20, '강태공'], [30, '바다의 사냥꾼'], [40, '심해의 지배자'], [50, '전설의 어부']
-      ]
-    },
-    {
       id: 'cooking', name: '요리', icon: 'minecraft:cooked_beef',
       color: 0xFFB0662A, needPct: 110, per: 1,
       passive: '요리 1개 더',
@@ -162,6 +197,28 @@
       ]
     },
     {
+      id: 'fishing', name: '낚시', icon: 'minecraft:fishing_rod',
+      color: 0xFF2E7F92, needPct: 90, per: 3,
+      passive: '추가 숙련 +2',
+      todo: '낚싯대로 물고기를 건져 올리세요.',
+      accept: '인정: 낚싯대로 물고기를 건져 올릴 때. 쓰레기와 보물도 인정됩니다.',
+      titles: [
+        [2, '초보 낚시꾼'], [4, '숙련 낚시꾼'], [6, '노련한 낚시꾼'], [8, '명장 낚시꾼'], [10, '절대장인 낚시꾼'],
+        [15, '물결의 눈'], [20, '강태공'], [30, '바다의 사냥꾼'], [40, '심해의 지배자'], [50, '전설의 어부']
+      ]
+    },
+    {
+      id: 'building', name: '건축', icon: 'minecraft:stone_bricks',
+      color: 0xFF7A6A50, needPct: 100, per: 1,
+      passive: '건축 자재 +1',
+      todo: '건축 블록을 설치하세요.',
+      accept: '인정: 판자·계단·문·유리·벽돌 같은 건축 블록 설치. 같은 자리 반복은 빠집니다.',
+      titles: [
+        [2, '초보 건축가'], [4, '숙련 건축가'], [6, '노련한 건축가'], [8, '명장 건축가'], [10, '절대장인 건축가'],
+        [15, '집짓기 장인'], [20, '석공의 눈'], [30, '성벽의 설계자'], [40, '도시의 건축가'], [50, '전설의 건축가']
+      ]
+    },
+    {
       id: 'hunting', name: '사냥', icon: 'minecraft:iron_sword',
       color: 0xFF8E3B4E, needPct: 105, per: 5,
       passive: '전리품 +1',
@@ -170,6 +227,28 @@
       titles: [
         [2, '초보 사냥꾼'], [4, '숙련 사냥꾼'], [6, '노련한 사냥꾼'], [8, '명장 사냥꾼'], [10, '절대장인 사냥꾼'],
         [15, '추적자'], [20, '몬스터 헌터'], [30, '밤의 사냥꾼'], [40, '재앙의 사냥꾼'], [50, '전설의 헌터']
+      ]
+    },
+    {
+      id: 'exploration', name: '탐험', icon: 'minecraft:compass',
+      color: 0xFF3F7A6E, needPct: 95, per: 1,
+      passive: '추가 숙련 +2',
+      todo: '걸어 다니며 세상을 둘러보세요.',
+      accept: '인정: 16블록 이동할 때마다 +1. 레벨마다 이동 속도 +0.5% (최대 +25%).',
+      titles: [
+        [2, '초보 모험가'], [4, '숙련 모험가'], [6, '노련한 모험가'], [8, '명장 모험가'], [10, '절대장인 모험가'],
+        [15, '길잡이'], [20, '지도 제작자'], [30, '세상의 발자취'], [40, '차원의 여행자'], [50, '전설의 탐험가']
+      ]
+    },
+    {
+      id: 'blacksmith', name: '대장장이', icon: 'minecraft:anvil',
+      color: 0xFF6E5A4A, needPct: 100, per: 2,
+      passive: '추가 숙련 +2',
+      todo: '장비를 강화하거나 각인하세요.',
+      accept: '인정: 모루에서 강화하거나 마법부여대에서 각인을 마칠 때. 레벨마다 수리비 -0.5% (최대 -25%).',
+      titles: [
+        [2, '초보 대장장이'], [4, '숙련 대장장이'], [6, '노련한 대장장이'], [8, '명장 대장장이'], [10, '절대장인 대장장이'],
+        [15, '불꽃의 장인'], [20, '강철의 손'], [30, '제련장의 주인'], [40, '명검의 대장장이'], [50, '전설의 대장장이']
       ]
     }
   ]
@@ -274,7 +353,9 @@
   }
 
   // ── 판매 보너스 · 패시브 ─────────────────────────────────
-  // 팔 때 받는 값 (%) — 1단계 90%, 50단계 105%, 단계마다 완만하게
+  // [구] 스킬 하나의 단계로 보던 값 (%) — 1단계 90%, 50단계 105%.
+  //   실제 상점 판매 보너스(Shop_Server.lifeSellPct)는 예전부터 **전체 평균 레벨** 기준이었다.
+  //   화면 표기를 실제 계산과 맞추기 위해 지금은 sellBonusPct(skills) 를 쓴다 (아래).
   function bonusPct(raw) {
     var v = clampLevel(raw)
     if (v >= MAX_LEVEL) return 105
@@ -285,6 +366,35 @@
     var v = clampLevel(raw)
     if (v >= MAX_LEVEL) return 105
     return bonusPct(v + 1)
+  }
+
+  // v4.1 — 상점 판매 보너스(%) — 전체 생활 **총합 레벨 10당 +1%** (형락님 확정: "전체 총합 10렙당 1퍼")은
+  //   예) 총합 Lv.50 → +5% · Lv.120 → +12% · 최대 총합 Lv.500 → +50%
+  //   Shop_Server.lifeSellPct 는 이 값을 100 에 더해 판매 배율(100 + 보너스)%로 쓴다.
+  //   skills: parseSkills 결과 객체 — 없거나 빈 값이면 전부 1단계로 보고 총합 10 → +1%
+  function sellBonusPct(skills) {
+    var sum = 0
+    for (var i = 0; i < SKILLS.length; i++) {
+      var cur = skills ? skills[SKILLS[i].id] : null
+      sum += clampLevel(cur ? cur.level : 1)
+    }
+    return Math.floor(sum / 10)
+  }
+
+  // 총합 단계로 바로 계산하는 판매 보너스(%) — sellBonusPct 와 같은 식
+  function sellBonusAt(totalSum) {
+    var total = Math.floor(Number(totalSum) || 0)
+    if (total < 0) total = 0
+    return Math.floor(total / 10)
+  }
+
+  // 다음에 판매 보너스가 오르는 총합 단계 — { total, pct } (최대 총합 500 이면 total 0)
+  function nextSellBonus(totalSum) {
+    var cur = sellBonusAt(totalSum)
+    var maxTotal = SKILLS.length * MAX_LEVEL
+    var t = (cur + 1) * 10
+    if (t > maxTotal) return { total: 0, pct: cur }
+    return { total: t, pct: cur + 1 }
   }
 
   // 소소한 생활 패시브 확률(%) — 10단계 2% 에서 50단계 10%
@@ -370,6 +480,31 @@
       maxAmt: 10,
       label: '10단계마다 최대 체력 +2 (최대 +10)',
       short: '최대 체력'
+    },
+    // v4 — 벌목 Lv.20 찹트리 (한 단계로 열리는 특전)
+    logging: {
+      level: 20,
+      label: '찹트리 — 도끼로 원목을 캐면 연결된 같은 계열 원목을 한꺼번에 (웅크리면 1칸만)',
+      short: '찹트리'
+    },
+    // v4 — 탐험: 레벨마다 이동 속도 +0.5% (Lv.1 +0.5% … Lv.50 +25%)
+    exploration: {
+      level: 1,
+      step: 1,
+      stepPct: 0.5,
+      maxPct: 25,
+      label: '레벨마다 이동 속도 +0.5% (최대 +25%)',
+      short: '이동 속도'
+    },
+    // v4 — 대장장이: 레벨마다 수리비 -0.5% 할인 (Lv.1 -0.5% … Lv.50 -25%)
+    blacksmith: {
+      level: 1,
+      step: 1,
+      stepPct: 0.5,
+      maxPct: 25,
+      neg: true,
+      label: '레벨마다 수리비 -0.5% 할인 (최대 -25%)',
+      short: '수리비 할인'
     }
   }
 
@@ -455,6 +590,37 @@
     return tierAmtOf(PERKS.hunting, raw)
   }
 
+  // v4 — 소수 퍼센트 표기 (0.5 단위) — 12.5% / 10%
+  function pctNum(v) {
+    var n = Math.round((Number(v) || 0) * 10) / 10
+    return n
+  }
+
+  // 탐험 이동 속도 보너스(%) — Lv.1 +0.5% … Lv.50 +25%
+  function explorationSpeedPct(raw) {
+    return pctNum(tierPctOf(PERKS.exploration, raw))
+  }
+
+  // 탐험 이동 속도가 다음에 오르는 단계 (Lv.50 이면 0)
+  function explorationSpeedNextAt(raw) {
+    return tierNextAt(PERKS.exploration, raw)
+  }
+
+  // 대장장이 수리비 할인(%) — Lv.1 -0.5% … Lv.50 -25%
+  function blacksmithDiscountPct(raw) {
+    return pctNum(tierPctOf(PERKS.blacksmith, raw))
+  }
+
+  // 대장장이 할인이 다음에 오르는 단계 (Lv.50 이면 0)
+  function blacksmithDiscountNextAt(raw) {
+    return tierNextAt(PERKS.blacksmith, raw)
+  }
+
+  // 벌목 찹트리 해금 단계
+  function loggingChopLevel() {
+    return PERKS.logging ? PERKS.logging.level : 20
+  }
+
   // 좁은 칸에 한 줄로 넣을 짧은 이름 — 단계별 특전은 지금 적용 중인 수치까지 붙인다
   //   예) 채광 Lv.28 → '채굴 속도 +10%' · 채광 Lv.7 → '채굴 속도'
   function perkShort(id, raw) {
@@ -465,8 +631,9 @@
       return p.short + (amt > 0 ? (' +' + amt) : '')
     }
     if (p.step) {
-      var pct = tierPctOf(p, raw)
-      return p.short + (pct > 0 ? (' +' + pct + '%') : '')
+      var pct = pctNum(tierPctOf(p, raw))
+      if (pct > 0) return p.short + (p.neg ? ' -' : ' +') + pct + '%'
+      return p.short
     }
     return p.short
   }
@@ -478,7 +645,8 @@
     var p = perkOf(id)
     if (!p) return null
     var lv = clampLevel(raw)
-    if (lv < p.level) return { text: 'Lv.' + p.level + ' 해금', on: false }
+    if (lv < p.level) return { text: (p.level > 1 ? ('Lv.' + p.level + ' ') : '') + '해금', on: false }
+    if (p.level <= 1 && (p.stepAmt || p.step)) return { text: perkShort(id, lv), on: true }
     if (p.stepAmt || p.step) return { text: 'Lv.' + p.level + '+ ' + perkShort(id, lv), on: true }
     return { text: 'Lv.' + p.level + ' ' + p.short, on: true }
   }
@@ -489,6 +657,7 @@
     if (!p) return ''
     var lv = clampLevel(raw)
     var head = lv >= p.level ? ('Lv.' + p.level + ' 해금') : ('Lv.' + p.level + ' 해금 예정')
+    if (p.level <= 1) head = '기본 적용'
     if (p.stepAmt) {
       var t = head + ' · ' + p.label
       if (lv >= p.level) {
@@ -501,9 +670,9 @@
     if (!p.step) return head + ' · ' + p.label
     var text = head + ' · ' + p.label
     if (lv >= p.level) {
-      text += ' · 지금 +' + tierPctOf(p, lv) + '%'
+      text += ' · 지금 ' + (p.neg ? '-' : '+') + pctNum(tierPctOf(p, lv)) + '%'
       var next = tierNextAt(p, lv)
-      if (next > 0) text += ' (다음 ' + next + '단계 +' + tierPctOf(p, next) + '%)'
+      if (next > 0) text += ' (다음 ' + next + '단계 ' + (p.neg ? '-' : '+') + pctNum(tierPctOf(p, next)) + '%)'
     }
     return text
   }
@@ -760,6 +929,9 @@
     promoTo: promoTo,
     bonusPct: bonusPct,
     nextBonusPct: nextBonusPct,
+    sellBonusPct: sellBonusPct,
+    sellBonusAt: sellBonusAt,
+    nextSellBonus: nextSellBonus,
     passiveChance: passiveChance,
     nextPassiveAt: nextPassiveAt,
     passiveText: passiveText,
@@ -776,6 +948,12 @@
     huntingHealth: huntingHealth,
     miningSpeedPct: miningSpeedPct,
     miningSpeedNextAt: miningSpeedNextAt,
+    explorationSpeedPct: explorationSpeedPct,
+    explorationSpeedNextAt: explorationSpeedNextAt,
+    blacksmithDiscountPct: blacksmithDiscountPct,
+    blacksmithDiscountNextAt: blacksmithDiscountNextAt,
+    loggingChopLevel: loggingChopLevel,
+    pctNum: pctNum,
     percentOf: percentOf,
     leftXp: leftXp,
     titleAt: titleAt,
@@ -788,6 +966,10 @@
     matStatus: matStatus,
     planTake: planTake,
     stageSum: stageSum,
-    fmt: fmt
+    fmt: fmt,
+    // v6 — 서버(Life_Server_v6)가 로드될 때 실제 함수로 채우는 브리지 자리 (여기서는 null)
+    //   Forge_Server · Engrave_Server 가 typeof === 'function' 을 확인하고 부른다
+    addLifeXp: null,
+    blacksmithInfo: null
   }
 })()

@@ -4878,14 +4878,13 @@
   }))
 
   // ══════════════════════════════════════════════════════════════
-  // v12 — 생활 숙련 판매 보너스 (90% ~ 105%)
-  //   평균 단계 1 → 90%, 10(절대장인) → 100%
-  //   가장 높은 스킬이 10단계면 +5%p (최대 105%)
-  //   global.LifeShared(Life_Shared_v3.js) 가 없거나 저장값이 깨졌으면 100% — 안전 폴백
+  // v12.1 — 생활 숙련 판매 보너스 — 전체 생활 **총합 레벨 10당 +1%** (형락님 확정)
+  //   예) 총합 Lv.50 → +5% (배율 105%) · Lv.120 → +12% (112%) · 최대 총합 500 → +50% (150%)
+  //   계산은 Life_Shared_v4.sellBonusPct 한 곳 — 생활 화면 표기와 실제 입금액이 같은 식
+  //   global.LifeShared 가 없거나 저장값이 깨졌으면 100% — 안전 폴백
   // ══════════════════════════════════════════════════════════════
-  var LIFE_PCT_MIN = 90
-  var LIFE_PCT_MAX = 105
-  var LIFE_BEST_BONUS = 5
+  var LIFE_PCT_MIN = 100
+  var LIFE_PCT_MAX = 150
   var LIFE_SKILL_KEY = 'life_skills'
 
   function lifeSellPct(player) {
@@ -4898,30 +4897,27 @@
     var skills = null
     try { skills = LS.parseSkills(text) } catch (e2) { skills = null }
     if (!skills) return 100
-    var list = LS.SKILLS
-    var maxLv = Math.floor(Number(LS.MAX_LEVEL) || 10)
-    if (maxLv < 2) maxLv = 10
-    var sum = 0
-    var cnt = 0
-    var best = 1
-    for (var i = 0; i < list.length; i++) {
-      var cur = skills[list[i].id]
-      var lv = 1
-      try {
-        if (LS.clampLevel) lv = Number(LS.clampLevel(cur ? cur.level : 1))
-        else lv = Math.floor(Number(cur ? cur.level : 1) || 1)
-      } catch (e3) { lv = 1 }
-      if (!(lv >= 1)) lv = 1
-      if (lv > maxLv) lv = maxLv
-      sum += lv
-      cnt++
-      if (lv > best) best = lv
+    var bonus = -1
+    if (typeof LS.sellBonusPct === 'function') {
+      try { bonus = Math.floor(Number(LS.sellBonusPct(skills))) } catch (eSh) { bonus = -1 }
     }
-    if (cnt <= 0) return 100
-    var avg = sum / cnt
-    var pct = LIFE_PCT_MIN + (avg - 1) * (100 - LIFE_PCT_MIN) / (maxLv - 1)
-    if (best >= maxLv) pct += LIFE_BEST_BONUS
-    pct = Math.floor(pct + 0.5)
+    if (!(bonus >= 0)) {
+      // 폴백 — 총합 단계 10당 +1%
+      var sum = 0
+      for (var i = 0; i < LS.SKILLS.length; i++) {
+        var cur = skills[LS.SKILLS[i].id]
+        var lv = 1
+        try {
+          if (LS.clampLevel) lv = Number(LS.clampLevel(cur ? cur.level : 1))
+          else lv = Math.floor(Number(cur ? cur.level : 1) || 1)
+        } catch (e3) { lv = 1 }
+        if (!(lv >= 1)) lv = 1
+        if (lv > 50) lv = 50
+        sum += lv
+      }
+      bonus = Math.floor(sum / 10)
+    }
+    var pct = 100 + bonus
     if (pct < LIFE_PCT_MIN) pct = LIFE_PCT_MIN
     if (pct > LIFE_PCT_MAX) pct = LIFE_PCT_MAX
     return pct

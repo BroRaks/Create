@@ -2285,9 +2285,9 @@
           tip.push({ text: '◆ ' + slotLabel(sList[k]), color: T.mint })
         }
         if (state.tab === 'repair' && itDmg.max > 0) {
-          var itQ = repairQuoteOf(it)
+          var itQ = repairQuoteOf(it, state.repairDiscount)
           tip.push({ text: '내구도 ' + fmtMoney(itDmg.cur) + ' / ' + fmtMoney(itDmg.max) +
-            (itQ.ok ? ('  ·  수리비 ' + fmtMoney(itQ.gold) + '원') : '  ·  수리 불필요'),
+            (itQ.ok ? ('  ·  수리비 ' + fmtMoney(itQ.gold) + '원' + (Number(itQ.discountPct) > 0 ? (' (대장장이 -' + itQ.discountPct + '%)') : '')) : '  ·  수리 불필요'),
             color: itQ.ok ? (itDmg.pct >= 70 ? T.redHi : T.amber) : T.green })
         }
         if (stackCount(it) > 1) tip.push({ text: stackCount(it) + '개 겹쳐 있음 — 1개만 분리해야 강화할 수 있습니다', color: T.redHi })
@@ -2531,7 +2531,7 @@
         return ny + 34
       }
       if (!item) { drawRepairCostNote(yR + 2); return }
-      var qR = repairQuoteOf(item)
+      var qR = repairQuoteOf(item, state.repairDiscount)
       drawStr(g, font, '내구도', r.x + 4, yR, T.txtDim, true)
       drawRightStr(g, font, fmtMoney(dpR.cur) + ' / ' + fmtMoney(dpR.max), r.x + r.w - 4, yR + 9,
         dpR.max <= 0 ? T.txtFaint : (dpR.pct >= 70 ? T.redHi : T.txt), true)
@@ -2550,8 +2550,15 @@
       var repTwo = strW(font, repTxt) > (r.w - 8) - strW(font, '수리비') - 6
       drawRightStr(g, font, repTxt, r.x + r.w - 4, repTwo ? (iy + 20) : (iy + 9), repCol, true)
       var yyR = iy + (repTwo ? 33 : 22)
-      fillRect(g, r.x + 4, yyR - 3, r.w - 8, 1, argb(90, 0xB08A4C))
-      yyR = drawRepairCostNote(yyR)
+      // 대장장이 할인율 — 일반 유료 수리에서 할인율이 0 보다 크면 한 줄 보여 준다
+      var discR = Number(qR.discountPct) || 0
+      if (!state.freeMode && qR.ok && discR > 0) {
+        drawStr(g, font, '대장장이', r.x + 4, yyR, T.mint, true)
+        drawRightStr(g, font, '-' + discR + '%', r.x + r.w - 4, yyR, T.mint, true)
+        yyR += 10
+      }
+      fillRect(g, r.x + 4, yyR - 1, r.w - 8, 1, argb(90, 0xB08A4C))
+      yyR = drawRepairCostNote(yyR + 2)
       var notes = ['잠금 가능', '강화 유지', '실패 없음']
       for (var ni = 0; ni < notes.length; ni++) {
         if (yyR + ni * 10 > r.y + r.h - 11) break
@@ -2680,7 +2687,7 @@
     var curD = Math.max(0, maxD - dmgD)
     var pctD = maxD > 0 ? Math.round(dmgD / maxD * 100) : 0
     var pctCol = pctD >= 70 ? T.redHi : (pctD > 0 ? T.amber : T.green)
-    var q = repairQuoteOf(item)
+    var q = repairQuoteOf(item, state.repairDiscount)
     var costW = clampInt(G0.cw * 0.235, 84, 112)
     var mainW = G0.cw - G0.levW - costW - 12
     var bx = G0.x0
@@ -2717,6 +2724,9 @@
     var cxp = bx + mainW + 4
     drawInset(g, cxp, by, costW, G0.ch)
     drawStr(g, font, '수리비', cxp + 4, by + 3, T.txtDim, true)
+    if (!adminFree && q && q.ok && Number(q.discountPct) > 0) {
+      drawRightStr(g, font, '-' + q.discountPct + '%', cxp + costW - 4, by + 3, T.mint, true)
+    }
     if (adminFree) {
       drawStr(g, font, '무료', cxp + 5, by + 16, (0xFF9BE3B4 | 0), true)
       drawStr(g, font, '관리자', cxp + 5, by + 27, T.brassHi, true)
@@ -2885,6 +2895,9 @@
       freeMode: nbtBool(d, 'freeAdmin'),
       // 창 번호 — 강화·수리 요청에 그대로 되돌려 보낸다 (관리자 창이 아니면 0)
       win: nbtNum(d, 'win', 0),
+      // 생활 '대장장이' — 수리비 할인율(%)과 레벨 (서버가 blacksmithInfo 로 계산해 보낸다)
+      repairDiscount: nbtNum(d, 'repairDiscount', 0),
+      blacksmithLv: nbtNum(d, 'blacksmithLv', 1),
       lastOutcome: nbtStr(d, 'outcome'),
       lastFrom: nbtNum(d, 'from', -1),
       lastTo: nbtNum(d, 'to', -1),
@@ -2965,6 +2978,8 @@
     st.hasBlock = patch.hasBlock
     st.freeMode = !!patch.freeMode
     st.win = (patch.win === undefined || patch.win === null) ? 0 : patch.win
+    st.repairDiscount = (patch.repairDiscount === undefined || patch.repairDiscount === null) ? 0 : patch.repairDiscount
+    st.blacksmithLv = (patch.blacksmithLv === undefined || patch.blacksmithLv === null) ? 1 : patch.blacksmithLv
     st.lastOutcome = clientOutcome(patch.lastOutcome)
     st.lastFrom = (patch.lastFrom === undefined || patch.lastFrom === null) ? -1 : patch.lastFrom
     st.lastTo = (patch.lastTo === undefined || patch.lastTo === null) ? -1 : patch.lastTo
@@ -2981,19 +2996,22 @@
   }
 
   // ── 수리 견적 — 서버와 같은 공식(Forge_Shared.repairQuote)을 그대로 쓴다 ──
-  function repairQuoteOf(it) {
-    if (!it) return { ok: false, gold: 0, pct: 0, max: 0, damage: 0, cur: 0 }
+  //   discountPct: 생활 '대장장이' 할인율(%) — 서버가 forge:open_anvil 로 보낸 값을 그대로 넘긴다
+  function repairQuoteOf(it, discountPct) {
+    if (!it) return { ok: false, gold: 0, baseGold: 0, discountPct: 0, pct: 0, max: 0, damage: 0, cur: 0 }
     try {
       if (typeof S.repairQuote === 'function') {
-        var q = S.repairQuote(it.itemId, it.dmg || 0, it.maxDmg || 0, it.enh || 0, it.grade || '', it.slots || [])
+        var disc = Number(discountPct)
+        if (!isFinite(disc) || disc < 0) disc = 0
+        var q = S.repairQuote(it.itemId, it.dmg || 0, it.maxDmg || 0, it.enh || 0, it.grade || '', it.slots || [], disc)
         if (!q || isNaN(Number(q.gold)) || !isFinite(Number(q.gold)) || Number(q.gold) < 0) {
-          return { ok: false, gold: 0, pct: 0, max: 0, damage: 0, cur: 0 }
+          return { ok: false, gold: 0, baseGold: 0, discountPct: 0, pct: 0, max: 0, damage: 0, cur: 0 }
         }
         q.gold = Math.floor(Number(q.gold))
         return q
       }
     } catch (e) {}
-    return { ok: false, gold: 0, pct: 0, max: 0, damage: 0, cur: 0 }
+    return { ok: false, gold: 0, baseGold: 0, discountPct: 0, pct: 0, max: 0, damage: 0, cur: 0 }
   }
 
   // 내구도 숫자 (없으면 0)
@@ -3167,7 +3185,7 @@
       if (action === 'repair') {
         if (!sel || animBusy(st)) return
         if (stackCount(sel) > 1) { st.msg = '겹쳐 있는 아이템은 수리할 수 없습니다. 1개만 분리해 주세요.'; return }
-        var rq = repairQuoteOf(sel)
+        var rq = repairQuoteOf(sel, st.repairDiscount)
         var rp = dmgPartsOf(sel)
         if (rp.max <= 0) { st.msg = '내구도가 없는 아이템은 수리할 수 없습니다.'; return }
         if (rp.dmg <= 0) { st.msg = '수리할 필요가 없습니다 — 내구도가 가득 찼습니다. (' + rp.max + ' / ' + rp.max + ')'; return }

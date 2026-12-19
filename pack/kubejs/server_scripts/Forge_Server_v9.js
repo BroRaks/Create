@@ -1745,6 +1745,7 @@
     try { xp = Number(player.experienceLevel) } catch (e) {}
     var lb = lastBlock[uid(player)] || null
     var gi = goldInfo(player)
+    var bsInfo = blacksmithInfoOf(player)
     var data = {
       mode: 'anvil',
       itemsText: S.encodeItems(list),
@@ -1765,6 +1766,8 @@
       blockZ: lb ? lb.z : 0,
       freeAdmin: freeOf(player) ? 1 : 0,
       win: freeOf(player) ? adminWinOf(player) : 0,
+      repairDiscount: bsInfo.pct,
+      blacksmithLv: bsInfo.level,
       outcome: res && res.outcome ? String(res.outcome) : '',
       from: res && res.from !== undefined && res.from !== null ? Number(res.from) : -1,
       to: res && res.to !== undefined && res.to !== null ? Number(res.to) : -1,
@@ -2206,6 +2209,8 @@
       if (adminFree) sessionTouch(ADMIN_SESSION, player)
 
       refreshPlayer(player)
+      // 생활 '대장장이' — 강화를 마칠 때마다 숙련치 (성공 +5 · 유지/하락 +2 · 파괴 +1)
+      lifeXp(player, 'blacksmith', blacksmithXpForEnhance(res.outcome))
       var extras = []
       if (usedProtect) extras.push('방지석')
       if (usedDown) extras.push('하락방지권')
@@ -2695,6 +2700,38 @@
   //   · 잠긴 장비도 수리할 수 있다 (잠금은 강화·각인만 막는다)
   //   · 비용은 서버가 실제 아이템(damage/maxDamage/강화/등급/각인 칸)으로 다시 계산한다
   // ══════════════════════════════════════════════════════════════
+  // 생활 '대장장이' 연동 — 강화를 마칠 때마다 숙련치, 수리비는 레벨 비례 할인
+  //   · Life_Server_v6 이 global.LifeShared.addLifeXp · blacksmithInfo 를 채운다
+  //   · Life 스크립트가 없거나 깨졌으면 술련·할인 없이(0) 그대로 동작한다
+  function lifeXp(player, skillId, amount) {
+    if (!player) return null
+    try {
+      var LS = global.LifeShared
+      if (LS && typeof LS.addLifeXp === 'function') return LS.addLifeXp(player, skillId, amount)
+    } catch (e) {}
+    return null
+  }
+
+  function blacksmithInfoOf(player) {
+    try {
+      var LS = global.LifeShared
+      if (LS && typeof LS.blacksmithInfo === 'function') {
+        var info = LS.blacksmithInfo(player)
+        if (info && typeof info.pct === 'number' && isFinite(info.pct)) {
+          return { level: Math.max(1, Math.floor(Number(info.level) || 1)), pct: info.pct }
+        }
+      }
+    } catch (e) {}
+    return { level: 1, pct: 0 }
+  }
+
+  // 강화 결과별 대장장이 숙련치 — 성공 +5 · 유지 +2 · 하락 +2 · 파괴 +1
+  function blacksmithXpForEnhance(outcome) {
+    if (outcome === 'success') return 5
+    if (outcome === 'destroy') return 1
+    return 2
+  }
+
   function runRepair(player, key, expectId, win) {
     var stack = stackAt(player, key)
     if (!stack) { sendForge(player, '장비를 찾지 못했습니다. 인벤토리를 확인해 주세요.'); return }
@@ -2708,7 +2745,8 @@
     if (maxDmg <= 0) { sendForge(player, '내구도가 없는 아이템은 수리할 수 없습니다.'); return }
     var dmgBefore = Math.min(maxDmg, itemDamageOf(stack))
     var state = stateOf(stack)
-    var quote = S.repairQuote(state.itemId, dmgBefore, maxDmg, state.enh, state.grade, state.slots)
+    var bsInfo = blacksmithInfoOf(player)
+    var quote = S.repairQuote(state.itemId, dmgBefore, maxDmg, state.enh, state.grade, state.slots, bsInfo.pct)
     // 수리비 NaN/비정상값 방지 — 견적이 숫자가 아니면 과금하지 않는다
     if (!quote || isNaN(Number(quote.gold)) || !isFinite(Number(quote.gold)) || Number(quote.gold) < 0) {
       sendForge(player, '수리비를 계산하지 못했습니다. 잠시 후 다시 시도해 주세요.')
@@ -2775,6 +2813,7 @@
     syncInv(player)
     refreshPlayer(player)
     var costTxt = adminFree ? '무료' : (S.goldText(quote.gold) + '원')
+    if (!adminFree && Number(quote.discountPct) > 0) costTxt += ' (대장장이 -' + quote.discountPct + '%)'
     var msg = '수리 완료!  ' + itemNameOf(state.itemId) + '  ' + maxDmg + ' / ' + maxDmg + ' (100%)  ·  ' + costTxt
     if (adminFree) msg += '  [관리자 무료]'
     sendForge(player, msg, { outcome: 'repair', from: -1, to: -1 })
@@ -3832,6 +3871,9 @@
     itemDamageOf: itemDamageOf,
     itemMaxDamageOf: itemMaxDamageOf,
     repairStackToFull: repairStackToFull,
+    lifeXp: lifeXp,
+    blacksmithInfoOf: blacksmithInfoOf,
+    blacksmithXpForEnhance: blacksmithXpForEnhance,
     openAdminForge: openAdminForge,
     openForgeNormal: openForgeNormal,
     countOf: countOf,

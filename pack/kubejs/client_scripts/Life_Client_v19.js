@@ -1,6 +1,18 @@
-// kubejs/client_scripts/Life_Client_v18.js
+// kubejs/client_scripts/Life_Client_v19.js
 // 생활 수첩 + 인벤토리 확장 창 + 왼쪽 사이드 독 + 장신구(Curios) 칸 + 위치 공유 HUD
-// 필요: kubejs/startup_scripts/Life_Shared_v3.js + kubejs/server_scripts/Life_Server_v5.js
+// 필요: kubejs/startup_scripts/Life_Shared_v4.js + kubejs/server_scripts/Life_Server_v6.js
+//
+// v19 — 생활 10종 화면 재설계 (형락님 지시 "3개 더 추가하면서 자리가 없어지니까 UI 좀 너가 수정해보고")
+//   · 생활이 10종(채광·벌목·농사·축산·요리·낚시·건축·사냥·탐험·대장장이)이 되면서 왼쪽 면이 좁아진 문제
+//     → 카드를 3×2(72×44)에서 **2열×5행 컴팩트 카드(115×40)**로 바꿔 왼쪽 면 전체에 균형 있게 채운다
+//     · 카드 안: 아이콘 16 + 이름 + 오른쪽 칠/심사/MAX · 아래 줄 Lv.N 등급 · 맨 아래 게이지
+//     · 선택 카드는 밝은 올리브-골드 테두리 + 왼쪽 강조 막대, 호버 카드는 브론즈 테두리
+//     · 카드 배경은 frame.png 의 9조각 N9.card/N9.cardHi 를 늘려 그려 크기가 달라도 모서리가 맑다
+//   · 왼쪽 면 아래 10등급 원형 다이얼 → **가로 10등급 노선**으로 바꿔 카드 아래에 깔끔하게 넣는다
+//     (노드 10개 · 심사 등급 2·4·6·8·10 루비 표식 · 지금 등급 하이라이트 · 선택 스킬의 등급 진행)
+//   · 오른쪽 상세는 위쪽부터 25px 로 당기고, 첫 줄에 선택한 생활 아이콘 + 이름 + Lv.N / 50 등급을 둔다
+//   · 벌목·건축·탐험·대장장이의 해금/기본 특전 줄은 Shared.perkBadge 가 그대로 그려 준다
+//     (찹트리 Lv.20 · 이동 속도 +X% · 수리비 할인 -X%)
 //
 // v18.6 — 정렬·장신구 커스텀 툴팁이 3D 캐릭터 모델 뒤로 가려지던 문제 수정 (모양·위치·문구 그대로)
 //   · 원인: 정렬 버튼 툴팁(drawSortTooltip)이 z=0 그대로 ScreenEvent$Render$Post 에서 그려져,
@@ -206,7 +218,7 @@
 (() => {
   var S = global.LifeShared
   if (!S) {
-    console.error('[Life] kubejs/startup_scripts/Life_Shared_v3.js 가 없습니다. 파일을 넣고 게임을 "재시작"하세요.')
+    console.error('[Life] kubejs/startup_scripts/Life_Shared_v4.js 가 없습니다. 파일을 넣고 게임을 "재시작"하세요.')
     return
   }
 
@@ -2555,117 +2567,107 @@
       }
     }
 
-    // ── 6장 카드 (양피지 + 갈색 테) ────────────────────
+    // ── 생활 카드 2열×5행 (115×40) ─────────────────
+    //   10종이 모두 들어가면서 카드가 좁아지지 않게 왼쪽 면을 꽉 채운다.
+    //   카드 안: 아이콘 + 이름 / 퍼센트 · 둘째 줄 Lv.N 등급 · 아래 게이지
     function drawCard(g, font, x, y, w, h, on, hov) {
       fillRect(g, x + 1, y + 2, w, h, (0x40000000 | 0))
-      var reg = on ? REG.cardOn : REG.cardOff
-      if (!txSprite(g, 'frame', reg, x, y, w, h)) {
+      var okCard = txNineScale(g, 'frame', on ? N9.cardHi : N9.card, x, y, w, h)
+      if (!okCard) {
         vgrad(g, x, y, w, h, on ? (0xFFD4C9B4 | 0) : TH.paperHi, on ? (0xFFCBC0AA | 0) : TH.paper2)
-        boxBorder(g, x, y, w, h, on ? TH.brass : TH.paperEdge)
       }
-      if (hov && !on) boxBorder(g, x, y, w, h, TH.brassMd)
+      if (on) {
+        boxBorder(g, x, y, w, h, TH.brassMd)
+        fillRect(g, x + 1, y + 1, w - 2, 1, TH.brassHi)
+        fillRect(g, x + 3, y + 5, 2, h - 10, TH.brassMd)
+      } else if (hov) {
+        boxBorder(g, x, y, w, h, TH.brassMd)
+      } else {
+        boxBorder(g, x, y, w, h, (0x806E6654 | 0))
+      }
     }
 
-    // ── 6장 카드 (3×2 대칭 그리드) ──────────────────
-    //   카드 72×44 — 아이콘(16) + 이름을 첫 줄에, 퍼센트를 오른쪽에,
-    //   둘째 줄에 단계 + 등급 이름, 아래에 게이지. 3열 × 2줄 = 6종
     function drawCards(g, font, px, py, mx, my) {
-      var cols = 3
-      var cw = 72
-      var ch = 44
+      var cols = 2
+      var cw = 115
+      var ch = 40
       var gapX = 4
-      var startX = px + 21
+      var gapY = 3
+      var startX = px + 22
+      var startY = py + 26
       for (var i = 0; i < S.SKILLS.length; i++) {
         var sk = S.SKILLS[i]
         var col = i % cols
         var row = Math.floor(i / cols)
         var x = startX + col * (cw + gapX)
-        var y = py + 26 + row * (ch + 4)
+        var y = startY + row * (ch + gapY)
         var cur = currentOf(sk.id)
         var on = (sk.id === selected)
         var hov = hit(mx, my, x, y, cw, ch)
         var pend = S.isPending(sk.id, cur.level, cur.xp)
         drawCard(g, font, x, y, cw, ch, on, hov)
         // 아이콘
-        drawItemAt(g, sk.icon, x + 5, y + 6)
+        drawItemAt(g, sk.icon, x + 7, y + 5)
         // 이름
-        drawStr(g, font, sk.name, x + 23, y + 5, on ? TH.inkGold : TH.ink, false)
+        drawStr(g, font, sk.name, x + 26, y + 4, on ? TH.inkGold : TH.ink, false)
         // 퍼센트 (오른쪽 위) — 승급 심사 대기면 '심사'
         var pct = S.percentOf(sk.id, cur.level, cur.xp)
         var pctText = pend ? '심사' : (cur.level >= S.MAX_LEVEL ? 'MAX' : (pct + '%'))
         var pctCol = pend ? TH.ruby : (cur.level >= S.MAX_LEVEL ? TH.emerald : (on ? TH.inkGold : TH.inkSoft))
-        drawRightStr(g, font, pctText, x + cw - 6, y + 5, pctCol, false)
-        // 단계 + 등급 이름 (카드가 좁아 등급 이름이 잘리면 Lv.N 만)
-        var lvText = cur.level + ' ' + S.levelName(cur.level)
-        var lvShown = fitText(font, lvText, cw - 30)
-        if (lvShown.indexOf('..') >= 0) lvShown = 'Lv.' + cur.level
-        drawStr(g, font, lvShown, x + 23, y + 16, TH.inkSoft, false)
+        drawRightStr(g, font, pctText, x + cw - 6, y + 4, pctCol, false)
+        // 단계 + 등급 이름
+        var lvText = 'Lv.' + cur.level + ' ' + S.levelName(cur.level)
+        drawStr(g, font, fitText(font, lvText, cw - 32), x + 26, y + 16, on ? TH.ink : TH.inkSoft, false)
         // 게이지
-        drawBar(g, x + 5, y + ch - 10, cw - 10, 6, pct, cur.level >= S.MAX_LEVEL ? 'green' : 'gold')
+        drawBar(g, x + 6, y + ch - 11, cw - 12, 6, pct, cur.level >= S.MAX_LEVEL ? 'green' : 'gold')
         clickAreas.push({ x: x, y: y, w: cw, h: ch, fn: makeSkillSelect(sk.id) })
       }
     }
 
-    // ── 10등급 링 + 다이얼 (50단계를 5단계씩 10칸으로) ────────
-    function drawRing(g, font, px, py, mx, my) {
-      var sk = S.skillById(selected)
+    // ── 10등급 가로 노선 (5단계씩 10칸, 카드 아래 왼쪽 면 하단) ─────
+    function drawTiers(g, font, px, py, mx, my) {
       var cur = currentOf(selected)
-      var cx = px + 134
-      var cy = py + 204
-      var R = 57
+      var x0 = px + 26
+      var y0 = py + 256
+      var step = 23
+      var NT = S.TIER_COUNT
       var tier = S.tierOf(cur.level)
       var pend = S.isPending(selected, cur.level, cur.xp)
-      var NT = S.TIER_COUNT
-
+      // 라벨 줄
+      drawStr(g, font, '등급', px + 22, y0 - 11, TH.inkSoft, false)
+      drawRightStr(g, font, tier + ' / ' + NT + '등급', px + 256, y0 - 11,
+        pend ? TH.ruby : TH.inkGold, false)
       // 연결선 — 다음 등급 첫 단계까지 왔으면 진한 선
       for (var i = 0; i < NT - 1; i++) {
-        var a = nodePos(i, cx, cy, R)
-        var b = nodePos(i + 1, cx, cy, R)
+        var ax = x0 + i * step + 9
+        var bx = x0 + (i + 1) * step + 9
+        var cy = y0 + 9
         var passed = cur.level >= S.tierRange(i + 2).from
-        drawLine(g, a.x, a.y, b.x, b.y, passed ? TH.brassMd : (0x406E6654 | 0), 2)
+        drawLine(g, ax, cy, bx, cy, passed ? TH.brassMd : (0x406E6654 | 0), 2)
       }
-
-      // 다이얼 (갈색 링 + 양피지 원판)
-      if (!txSprite(g, 'frame', REG.dial, cx - 48, cy - 48, 96, 96)) {
-        fillCircle(g, cx, cy, 47, TH.paperHi, 1)
-        fillCircle(g, cx, cy, 46, TH.brassHi, 1)
-        fillCircle(g, cx, cy, 41, TH.paper2, 1)
-      }
-
-      // 아이콘 + 단계 숫자
-      drawItemScaled(g, sk.icon, cx - 15, cy - 20, 1.35)
-      drawTextScaled(g, font, String(cur.level), cx + 8, cy - 32, 1.7, TH.inkGold)
-
-      var need = cur.level >= S.MAX_LEVEL ? 0 : S.needFor(selected, cur.level)
-      drawCenterStr(g, font, fitText(font, S.levelName(cur.level), 80), cx, cy + 4, TH.ink, false)
-      var xpText
-      if (cur.level >= S.MAX_LEVEL) xpText = 'Lv.50 최고'
-      else if (pend) xpText = '심사 대기'
-      else xpText = cur.xp + ' / ' + need
-      drawCenterStr(g, font, fitText(font, xpText, 80), cx, cy + 15, pend ? TH.ruby : TH.inkSoft, false)
-
-      // 등급 노드 1~10 — 2·4·6·8등급 끝이 승급 심사
+      // 노드 1~10 — 2·4·6·8등급 끝이 승급 심사
       for (var n = 0; n < NT; n++) {
-        var np = nodePos(n, cx, cy, R)
+        var nx = x0 + n * step
+        var ny = y0
         var range = S.tierRange(n + 1)
         var done = cur.level > range.to
         var on = (tier === n + 1)
         var gate = S.isGate(range.to)
         var reg = on ? W.node_on : (done ? W.node_done : W.node_off)
         if (on) {
-          fillCircle(g, np.x, np.y, 12, pend ? (0x50E89089 | 0) : (0x505D7E4F | 0), 1)
-          fillCircle(g, np.x, np.y, 11, pend ? (0x30E89089 | 0) : (0x305D7E4F | 0), 1)
+          fillCircle(g, nx + 9, ny + 9, 12, pend ? (0x50E89089 | 0) : (0x505D7E4F | 0), 1)
+          fillCircle(g, nx + 9, ny + 9, 11, pend ? (0x30E89089 | 0) : (0x305D7E4F | 0), 1)
         }
-        if (!txSprite(g, 'widgets', reg, np.x - 9, np.y - 9, 18, 18)) {
-          fillCircle(g, np.x, np.y, 8, on ? TH.brass : (done ? TH.emerald : TH.paperEdge), 1)
-          fillCircle(g, np.x, np.y, 6, on ? TH.brassHi : (done ? TH.emeraldHi : TH.paperHi), 1)
+        if (!txSprite(g, 'widgets', reg, nx, ny, 18, 18)) {
+          fillCircle(g, nx + 9, ny + 9, 8, on ? TH.brass : (done ? TH.emerald : TH.paperEdge), 1)
+          fillCircle(g, nx + 9, ny + 9, 6, on ? TH.brassHi : (done ? TH.emeraldHi : TH.paperHi), 1)
         }
-        drawCenterStr(g, font, String(n + 1), np.x, np.y - 4,
+        drawCenterStr(g, font, String(n + 1), nx + 9, ny + 5,
           on ? TH.inkGold : (done ? TH.ink : TH.creamDim), false)
         // 심사 등급 표식 (노드 오른 아래 작은 루비)
         if (gate) {
-          fillRect(g, np.x + 6, np.y + 6, 4, 4, pend && on ? TH.brassHi : TH.ruby)
-          fillRect(g, np.x + 6, np.y + 6, 4, 1, TH.rubyHi)
+          fillRect(g, nx + 14, ny + 15, 4, 4, pend && on ? TH.brassHi : TH.ruby)
+          fillRect(g, nx + 14, ny + 15, 4, 1, TH.rubyHi)
         }
       }
     }
@@ -2676,7 +2678,7 @@
       var cur = currentOf(selected)
       var x = px + 276
       var w = 224
-      var y = py + 44
+      var y = py + 25
       var maxLevel = S.MAX_LEVEL
       var need = cur.level >= maxLevel ? 0 : S.needFor(selected, cur.level)
       var left = need > 0 ? Math.max(0, need - cur.xp) : 0
@@ -2686,23 +2688,16 @@
       var readyMat = !!(stat && stat.ok)
       var canDo = pend && readyMat && !promoteWaiting()
 
-      // ① Lv.N / 50 · 등급
-      drawStr(g, font, 'Lv.' + cur.level + ' / ' + maxLevel, x, y, TH.inkGold, false)
-      drawRightStr(g, font, S.levelName(cur.level), x + w - 2, y, TH.ink, false)
-      y += 12
+      // ① 선택한 생활 — 아이콘 · 이름 · Lv.N / 50 등급
+      drawItemAt(g, sk.icon, x, y - 1)
+      drawStr(g, font, sk.name, x + 20, y, TH.ink, false)
+      var lvHead = 'Lv.' + cur.level + ' / ' + maxLevel + ' ' + S.levelName(cur.level)
+      drawRightStr(g, font, fitText(font, lvHead, w - 72), x + w - 2, y, TH.inkGold, false)
+      y += 13
 
-      // ② 팔 때 받는 값 — 다음에 실제로 오르는 값까지 보여 준다
-      drawStr(g, font, '팔 때 받는 값', x, y, TH.ink, false)
-      var bonus = S.bonusPct(cur.level)
-      var upBonus = bonus
-      for (var bl = cur.level + 1; bl <= maxLevel; bl++) {
-        if (S.bonusPct(bl) > bonus) { upBonus = S.bonusPct(bl); break }
-      }
-      var bonusText = (upBonus > bonus) ? (bonus + '% > ' + upBonus + '%') : (bonus + '%')
-      drawRightStr(g, font, bonusText, x + w - 2, y, TH.inkGold, false)
+      // ② 지금 할 일 (판매 보너스는 스킬별이 아니라 상단 요약의 총합 기준 한 곳으로 통합 — v19.1)
+      drawDivider(g, x, y + 3, w - 4)
       y += 9
-      drawDivider(g, x, y + 2, w - 4)
-      y += 8
 
       // ③ 지금 할 일
       drawStr(g, font, '지금 할 일', x, y, TH.ink, false)
@@ -2934,9 +2929,14 @@
         // 제목 (수첩 위쪽)
         drawCenterStr(g, font, '생활 수첩', px + BOOK_W / 2, py + 10, TH.ink, false)
 
-        // 단계 합 — 표지 위 왼쪽
-        var sumText = '단계 합 ' + S.stageSum(skills) + ' / ' + (S.SKILLS.length * S.MAX_LEVEL)
+        // 상단 요약 — 전체 총합 레벨과 상점 판매 보너스(총합 기준) 한 곳에
+        //   · 판매 보너스는 스킬별이 아니라 전체 생활 총합(평균) 레벨 기준 — 실제 상점 계산과 같은 Shared.sellBonusPct
+        var totalSum = S.stageSum(skills)
+        var sumText = '총합 Lv.' + totalSum + ' / ' + (S.SKILLS.length * S.MAX_LEVEL)
         drawStr(g, font, sumText, px + 22, py + 8, TH.creamDim, false)
+        var sellPct = S.sellBonusPct(skills)
+        var sellText = '상점 판매 보너스 +' + sellPct + '%'
+        drawRightStr(g, font, sellText, px + BOOK_W - 22, py + 8, TH.inkGold, false)
 
         // 닫기 (아래 오른쪽 모서리)
         var closeX = px + BOOK_W - 20
@@ -2945,7 +2945,7 @@
         clickAreas.push({ x: closeX, y: closeY, w: 14, h: 14, fn: function () { mc.setScreen(null) } })
 
         drawCards(g, font, px, py, vmx, vmy)
-        drawRing(g, font, px, py, vmx, vmy)
+        drawTiers(g, font, px, py, vmx, vmy)
         drawDetail(g, font, px, py, vmx, vmy, this.width, this.height)
 
         if (statusMsg) {
