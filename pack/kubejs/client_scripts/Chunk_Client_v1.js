@@ -95,6 +95,8 @@
   try { McSimpleSound = Java.loadClass('net.minecraft.client.resources.sounds.SimpleSoundInstance') } catch (e3) { McSimpleSound = null }
   var McSoundEvents = null
   try { McSoundEvents = Java.loadClass('net.minecraft.sounds.SoundEvents') } catch (e4) { McSoundEvents = null }
+  var McInputConstants = null
+  try { McInputConstants = Java.loadClass('com.mojang.blaze3d.platform.InputConstants') } catch (e5) { McInputConstants = null }
 
   // ══════════════════════════════════════════════════════════════
   // 텍스처
@@ -1377,7 +1379,16 @@
 
       isPauseScreen() { return false },
 
-      onClose() { currentScreen = null }
+      onClose() {
+        // 바닐라 Screen.onClose 는 mc.setScreen(null) 로 창을 닫는다 — 여기서 currentScreen 만
+        // 비우면 ESC(keyCode 256)를 눌러도 화면이 그대로 남는다. 바닐라 닫기를 그대로 부른다.
+        currentScreen = null
+        try { this.super$onClose() } catch (eC) { try { mc.setScreen(null) } catch (eC2) {} }
+      },
+
+      removed() {
+        if (currentScreen === this) currentScreen = null
+      }
     })
   }
 
@@ -1475,7 +1486,9 @@
         if (!mc || !mc.player) { openPendingUntil = 0; return }
         var cur = null
         try { cur = mc.screen } catch (e3) { cur = null }
-        if (cur && cur !== currentScreen) {
+        // 이미 우리 창이 열려 있으면(T 키 직접 열기와 겹친 경우) 다시 열지 않는다
+        if (cur && cur === currentScreen) { openPendingUntil = 0; return }
+        if (cur) {
           try { mc.setScreen(null) } catch (e4) {}
           return
         }
@@ -1488,6 +1501,85 @@
     }
   }
   registerFtbScreenGuard()
+
+  // ══════════════════════════════════════════════════════════════
+  // T 키 직접 열기 — FTB 키매핑/키 이벤트에 기대지 않는다
+  // ══════════════════════════════════════════════════════════════
+  //   FTB Chunks 의 doesKeybindMatch 는 modifiers == 0 만 허용한다.
+  //   Caps Lock · Num Lock 이 켜져 있으면 GLFW modifiers 에 그 비트(CAPS=16, NUM=32)가
+  //   실려 와서 T(key.ftbchunks.claim_manager)가 통째로 씹힌다. 또 로컬 options.txt 의
+  //   키매핑이 claim_manager 가 아닌 다른 값(LargeMap 등)으로 남아 있어도 T 로는
+  //   청크 UI 가 열리지 않는다.
+  //   → KeyMapping 과 무관하게 GLFW T 를 직접 보고 우리 창을 연다.
+  //     1) InputEvent$Key (누를 때 action=1) — 게임 중 화면이 없을 때
+  //     2) ClientEvents.tick 에서 InputConstants.isKeyDown 폴백 (이벤트가 안 올 때 대비)
+  //   화면(채팅·인벤토리 등)이 열려 있거나 F3 조합(F3+T 리로드)일 때는 무시한다.
+  var T_GLFW_KEY = 84
+  var F3_GLFW_KEY = 292
+  var tPollDown = false
+  var tErrLogged = false
+
+  function glfwKeyDown(code) {
+    if (!McInputConstants) return false
+    try {
+      var h = mc.getWindow().getWindow()
+      return !!McInputConstants.isKeyDown(h, code)
+    } catch (e) { return false }
+  }
+
+  function canOpenByT() {
+    if (!mc || !mc.player) return false
+    var scr = null
+    try { scr = mc.screen } catch (e0) { scr = null }
+    if (scr) return false
+    if (glfwKeyDown(F3_GLFW_KEY)) return false
+    return true
+  }
+
+  function openByT() {
+    try {
+      if (currentScreen && mc.screen === currentScreen) return
+      openPendingUntil = 0
+      openScreen()
+      requestRefresh()
+      console.info(logTag + 'T 키 → 영토 보호 화면 열기')
+    } catch (eT) {
+      if (!tErrLogged) { tErrLogged = true; console.error(logTag + 'T 키 처리 실패: ' + eT) }
+    }
+  }
+
+  try {
+    NativeEvents.onEvent('net.neoforged.neoforge.client.event.InputEvent$Key', event => {
+      try {
+        var key = 0
+        var action = 0
+        try { key = Number(event.getKey()) } catch (eK) { key = 0 }
+        try { action = Number(event.getAction()) } catch (eA) { action = 0 }
+        if (key !== T_GLFW_KEY) return
+        if (action !== 1) return // GLFW_PRESS (0 = release, 2 = repeat)
+        if (!canOpenByT()) return
+        openByT()
+      } catch (eI) {
+        if (!tErrLogged) { tErrLogged = true; console.error(logTag + 'T 키 이벤트 처리 실패: ' + eI) }
+      }
+    })
+  } catch (eRegT) {
+    console.error(logTag + 'InputEvent$Key 등록 실패: ' + eRegT)
+  }
+
+  try {
+    ClientEvents.tick(event => {
+      var down = glfwKeyDown(T_GLFW_KEY)
+      if (down && !tPollDown) {
+        tPollDown = true
+        if (canOpenByT()) openByT()
+        return
+      }
+      if (!down) tPollDown = false
+    })
+  } catch (ePollReg) {
+    console.error(logTag + 'T 키 tick 감시 등록 실패: ' + ePollReg)
+  }
 
   console.info(logTag + '클라이언트 v1 준비 완료 (다크 베이지 & 올리브 카드형 · 지도 15x15 · 권한 5종 · FTB ChunkScreen 연결)')
 })()
