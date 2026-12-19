@@ -2,14 +2,14 @@
 // 🗺️ RRPG 대륙 지도 UI (v1 · 2026-12-20) — 형락님 사진('동글 대륙 지도') 감성
 // 필요: kubejs/startup_scripts/RRPG_World_Shared_v1.js + 서버의 RRPG_Continent_Server_v1.js · RRPG_Portal_Server_v1.js
 //
-//   · 여는 법: 인게임 N 단축키(GLFW 78 직접 판정) · /대륙지도 · /RRPG지도
+//   · 여는 법: /대륙지도 · /RRPG지도 명령어 전용 (단축키 없음)
 //   · 화면(480x270 설계 좌표): 파스텔 블루 바다(미세한 물결) 위 4대륙 9개 섬 픽셀 실루엣
 //     상단 — 지도 / 길 안내 탭 · 대륙 필터 버튼 · 제목(RRPG 대륙 지도) · 우상단 전체/−/+/닫기(✕)
 //     마커 — 잠긴 마을(어두운 집+자물쇠) · 해금된 마을(빛나는 집) · 사냥터(초록 십자) · 보스(빨간 해골)
 //            · 시련의 탑(보라 탑) · 정예 거처(파랑) · 사신 출몰지(회색) · 포탈(보라 포탈) · 내 위치 핀 · 길 안내 핀
 //     하단 — 범례 바(잠긴 마을 · 사냥터 · 보스 · 시련의 탑 · 정예 거처 · 사신 출몰지 · 포탈) + 조작 안내
 //   · 조작: 마커 호버 → 툴팁 / 클릭 → 선택(+ [이동하기]·[길 안내]) / 해금 마을 더블클릭 → 즉시 워프
-//           휠 → 확대·축소 / 드래그 → 지도 이동 / ESC·N·✕ → 닫기
+//           휠 → 확대·축소 / 드래그 → 지도 이동 / ESC·✕ → 닫기
 //   · 통신: 클라 → 서버 'rrpg:map_act' {act: open|refresh|warp|nav|nav_stop, island, poi}
 //           서버 → 클라 'rrpg:map_state' {ver, open, msg, msgOk, dim, unlocked, built, px, py, pz, yaw, cur, nav, navX, navZ, navName}
 //
@@ -34,8 +34,6 @@
   var McScreen = null
   try { McScreen = Java.loadClass('net.minecraft.client.gui.screens.Screen') } catch (e1) { McScreen = null }
   if (!McScreen) { console.error(logTag + 'Screen 클래스를 읽지 못했습니다.'); return }
-  var McInputConstants = null
-  try { McInputConstants = Java.loadClass('com.mojang.blaze3d.platform.InputConstants') } catch (e2) { McInputConstants = null }
 
   // ══════════════════════════════════════════════════════════════
   // 1) 색 · 아이콘 · 레이아웃
@@ -141,7 +139,6 @@
   var markerPool = []    // 이번 프레임 마커 영역 {poi, x, y}
   var layoutCache = null
   var runsCache = {}
-  var tPoll = { down: false, err: false }
   var hb = { screen: null, openedAt: 0, lastSent: 0 }
   var errLogged = false
 
@@ -625,7 +622,7 @@
       drawStr(g, font, item.label, x + 11, y + 1, C.ink, false)
       x += 11 + strW(font, item.label) + 8
     }
-    var hint = '휠: 확대/축소 · 드래그: 지도 이동 · 클릭: 선택 · 더블클릭: 마을 이동 · N: 지도'
+    var hint = '휠: 확대/축소 · 드래그: 지도 이동 · 클릭: 선택 · 더블클릭: 마을 이동'
     drawStr(g, font, fitText(font, hint, L.w - 14), L.x + 7, L.y + 16, C.inkSoft, false)
   }
 
@@ -932,7 +929,6 @@
   }
   function onKeyPressed(key, sc, mods) {
     if (key === 256) { closeScreen(); return true }           // ESC
-    if (key === 78) { closeScreen(); return true }            // N — 다시 눌러 닫기
     if (key === 61 || key === 334) { setZoom(st.zoom + 1); return true }
     if (key === 45 || key === 333) { setZoom(st.zoom - 1); return true }
     return false
@@ -1028,67 +1024,7 @@
   })
 
   // ══════════════════════════════════════════════════════════════
-  // 11) N 단축키 — GLFW 78 직접 판정 (M/Xaero 월드맵 · FTB 키매핑과 겹치지 않는다)
-  // ══════════════════════════════════════════════════════════════
-  var N_GLFW_KEY = 78
-  var F3_GLFW_KEY = 292
-  function glfwKeyDown(code) {
-    if (!McInputConstants) return false
-    try {
-      var h = mc.getWindow().getWindow()
-      return !!McInputConstants.isKeyDown(h, code)
-    } catch (e) { return false }
-  }
-  function canOpenByN() {
-    if (!mc || !mc.player) return false
-    var scr = null
-    try { scr = mc.screen } catch (e0) { scr = null }
-    if (scr) return false
-    if (glfwKeyDown(F3_GLFW_KEY)) return false
-    return true
-  }
-  function openByN() {
-    try {
-      if (currentScreen && mc.screen === currentScreen) return
-      requestOpen()
-      console.info(logTag + 'N 키 → RRPG 대륙 지도 열기')
-    } catch (eT) {
-      if (!errLogged) { errLogged = true; console.error(logTag + 'N 키 처리 실패: ' + eT) }
-    }
-  }
-  try {
-    NativeEvents.onEvent('net.neoforged.neoforge.client.event.InputEvent$Key', function (event) {
-      try {
-        var key = 0, action = 0
-        try { key = Number(event.getKey()) } catch (eK) { key = 0 }
-        try { action = Number(event.getAction()) } catch (eA) { action = 0 }
-        if (key !== N_GLFW_KEY) return
-        if (action !== 1) return
-        if (!canOpenByN()) return
-        openByN()
-      } catch (eI) {
-        if (!errLogged) { errLogged = true; console.error(logTag + 'N 키 이벤트 처리 실패: ' + eI) }
-      }
-    })
-  } catch (eRegN) {
-    console.error(logTag + 'InputEvent$Key 등록 실패: ' + eRegN)
-  }
-  try {
-    ClientEvents.tick(function (event) {
-      var down = glfwKeyDown(N_GLFW_KEY)
-      if (down && !tPoll.down) {
-        tPoll.down = true
-        if (canOpenByN()) openByN()
-        return
-      }
-      if (!down) tPoll.down = false
-    })
-  } catch (ePoll) {
-    console.error(logTag + 'N 키 tick 감시 등록 실패: ' + ePoll)
-  }
-
-  // ══════════════════════════════════════════════════════════════
-  // 12) 상태 갱신 감시 — 화면이 열려 있으면 2.5초마다 refresh
+  // 11) 상태 갱신 감시 — 화면이 열려 있으면 2.5초마다 refresh
   // ══════════════════════════════════════════════════════════════
   try {
     ClientEvents.tick(function (event) {
@@ -1116,5 +1052,5 @@
   W.cli.close = closeScreen
   W.cli.state = function () { return st }
 
-  console.info(logTag + '클라 v1 준비 완료 (N 단축키 · /대륙지도 · 파스텔 바다 · 9개 섬 실루엣 · 마커 12종 · 툴팁 · 워프 · 길 안내)')
+  console.info(logTag + '클라 v1 준비 완료 (/대륙지도 · /RRPG지도 명령어 · 파스텔 바다 · 9개 섬 실루엣 · 마커 12종 · 툴팁 · 워프 · 길 안내)')
 })()
