@@ -47,6 +47,14 @@ NeoForge 1.21.1 / KubeJS 2101.7.2 기준. 채팅창에 두 가지를 더합니�
   안내 문구(`메시지를 입력하세요... (Enter)`)도 같은 `ix + 8`, `iy + 2` 에서 시작합니다.
   한글패치 배지(`영문`)는 `EditBox.getX()` 를 따라오므로 같은 안쪽 패딩에 정렬됩니다.
   입력줄 왼쪽 클릭은 `MouseButtonPressed$Pre` 에서 화면을 민 양만큼 뺀 좌표로 `EditBox.mouseClicked` 에 넘겨 커서 위치가 어긋나지 않게 합니다.
+* 우클릭 이름 찾기·강조 칸도 같은 이동(`chatShiftX`, 실제로 적용된 `dx`)을 보정합니다(2026-12-19 수정).
+  바닐라 `ChatComponent.getClickedComponentStyleAt(x, y)` 는 화면을 밀기 전 좌표계 기준이라,
+  `styleAt()` 이 마우스 화면 좌표에서 `chatShiftX` 를 빼고 조회합니다. 그래서 닉네임 어느 부분을 눌러도 대상이 잡히고,
+  강조 칸도 화면에 보이는 닉네임 위에 정렬됩니다(보정 전에는 12px 오른쪽 글자를 찾아 우클릭이 빗나가고, 강조 칸이 왼쪽에 그려졌습니다).
+* 우클릭 팝업·프로필 카드는 채팅 카드(`CHAT_Z = 500`)보다 위 `POP_Z = 650` 에서 깊이 검사를 끄고 그립니다.
+  `beginPopLayer`/`endPopLayer` 가 `g.flush()` → `RenderSystem.disableDepthTest()` → `pose.translate(0, 0, 650)` → 그리기 → `g.flush()` → `popPose` → `enableDepthTest` 순서로 처리합니다(2026-12-19 수정).
+  (`RenderType.gui` 는 깊이 검사(LEQUAL)와 깊이 쓰기를 함께 한다 — 카드가 남긴 `z = 500` 깊이보다 낮은 `Z = 400` 에 그린 팝업은 그 깊이가 남아 있으면 깊이 검사에 걸려 가려집니다.
+  그래서 카드보다 위 Z · 깊이 검사 끔 · flush 로 그려 어떤 상태에서도 팝업이 가려지지 않게 했습니다.)
 
 ## 이름 우클릭 메뉴
 

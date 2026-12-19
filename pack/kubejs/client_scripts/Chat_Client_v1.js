@@ -13,6 +13,12 @@
 //     HUD 가 카드 위로 올라오지 않게 한다(2026-12-19 '채팅창이 핫바에 가려져' 수정). ChatScreen.render 는 그 뒤라 채팅 글자·입력 글자는 카드 위다.
 //     탭·테두리 링·팝업은 ScreenEvent$Render$Post 에서 그린다.
 //     왼쪽 여백(PANEL_X=8)을 두어 라운드 모서리가 화면 밖으로 잘리지 않게 하고, 채팅 화면을 오른쪽으로 민 양만큼 EditBox 도 안쪽 패딩에 맞춘다.
+//   · 팝업(우클릭 메뉴·프로필 카드)은 카드(CHAT_Z=500)보다 위 Z(POP_Z=650)에서 깊이 검사를 끄고 g.flush() 로 그린다.
+//     (RenderType.gui 는 깊이 검사(LEQUAL)·깊이 쓰기를 함께 해서, 카드가 남긴 z=500 깊이보다 아래 Z(예전 400)에 그린 팝업은
+//      그 깊이가 남아 있으면 가려져 안 보인다 — 2026-12-19)
+//   · 채팅 화면을 오른쪽으로 민 양(chatShiftX)은 마우스 좌표 → 바닐라 채팅 좌표 변환에도 그대로 쓴다:
+//     ChatComponent.getClickedComponentStyleAt(x, y) 는 밀기 전 좌표계 기준이라 x 에서 chatShiftX 를 빼고 조회한다.
+//     (안 빼면 닉네임보다 12px 오른쪽 글자를 찾아 우클릭해도 아무것도 안 뜨거나 강조 칸이 닉네임 왼쪽에 어긋난다)
 //   · 탭은 둥근 알약(pill) — 활성 탭은 청록 테두리(#4AB3D4) · 비활성은 차분한 슬레이트 알약.
 //   · 우클릭 팝업·프로필 카드: 둥근 슬레이트 카드 + 얼굴 액자 + 닉네임 + [칭호] + 생활 Lv.XX + 구분선
 //     + 각 행 앞 모던 아이콘(정보 · 초대 · 귓속말 · 우편 · 거래) + 호버 시 슬레이트 하이라이트 바.
@@ -847,7 +853,10 @@
   // ══════════════════════════════════════════════
   // 우클릭 팝업
   // ══════════════════════════════════════════════
-  var PAD = 7, HEAD_H = 28, ROW_H = 14, SEP_H = 5, MIN_W = 138, EDGE = 3, Z = 400
+  var PAD = 7, HEAD_H = 28, ROW_H = 14, SEP_H = 5, MIN_W = 138, EDGE = 3
+  // 팝업 Z — 채팅 카드(CHAT_Z=500)보다 위에 그려야 카드/깊이 버퍼에 가리지 않는다.
+  //   Tooltip_Client_v1 의 아이템 카드(CARD_Z=800)보다는 아래라 팝업 위에 아이템 툴팁은 그대로 뜬다.
+  var POP_Z = 650
   var ASK_GUARD_MS = 350
   var WAIT_MS = 3000
   var LIT_COLS = 40            // 강조 칸 좌우 조회 한도 (최대 80회)
@@ -875,10 +884,13 @@
     pending = null
   }
 
+  // x, y 는 마우스 화면 좌표 — 바닐라 ChatComponent 는 채팅 화면을 오른쪽으로 민 양(chatShiftX)을 모르는
+  //   밀기 전 좌표계로 글자를 찾으므로, 민 양만큼 빼서 넘긴다.
+  //   (안 빼면 화면에 보이는 닉네임보다 12px 오른쪽 글자를 찾아 우클릭이 빗나갔다 — 2026-12-19)
   function styleAt(x, y) {
     var c = hud()
     if (!c) return null
-    try { return c.getClickedComponentStyleAt(x, y) } catch (e) { return null }
+    try { return c.getClickedComponentStyleAt(num(x, 0) - chatShiftX, num(y, 0)) } catch (e) { return null }
   }
 
   // 마우스 아래 글자의 삽입값 = 아이디 (chat: 로 시작하면 우리 표식이므로 대상 아님)
@@ -903,6 +915,7 @@
     return nm
   }
 
+  // mx, my — 마우스 화면 좌표 (styleAt 이 chatShiftX 를 빼고 바닐라 좌표로 조회한다)
   function whoAt(mx, my) {
     var st = styleAt(mx, my)
     var ins = styleInsertion(st)
@@ -916,6 +929,7 @@
 
   // 이름 칸(줄의 왼쪽 부분)을 찾아 옅게 표시한다
   //   좌우로만(LIT_COLS 칸), 같은 높이에서만 잰다 — 예전에는 위아래까지 240번 조회해 클릭 순간이 무거웠다
+  //   whoAt 이 화면 좌표를 그대로 받아 내부에서 chatShiftX 를 빼므로, 돌려주는 x·w 도 화면(그리기) 좌표다
   function litRect(mx, my, name) {
     var cx = Math.floor(mx)
     var x0 = cx, x1 = cx
@@ -923,6 +937,36 @@
     while (n < LIT_COLS && sameWho(x0 - 1, my, name)) { x0--; n++ }
     while (n < LIT_COLS && sameWho(x1 + 1, my, name)) { x1++; n++ }
     return { x: x0, y: Math.floor(my) - 3, w: x1 - x0 + 1, h: 9, cx: cx, cy: Math.floor(my) }
+  }
+
+  // 팝업 레이어 — 채팅 카드(CHAT_Z=500)보다 위 Z(POP_Z=650) · 깊이 검사 끔으로 그린다
+  //   · RenderType.gui 는 깊이 검사(LEQUAL)·깊이 쓰기를 함께 해서, 카드가 쓴 깊이(z=500)보다 낮은 Z(z=400)에 그린 팝업은 그 깊이가 남아 있으면 가려진다
+  //   · RenderSystem.disableDepthTest() 같은 상태는 g.flush() 되는 순간 적용되므로
+  //     그리기 전에 한 번 flush(이전 배치를 원래 상태로 비움) → disableDepthTest → 그리기 → flush → popPose → enableDepthTest
+  //   · 중간에 무엇이 터져도 finally 에서 endPopLayer 로 자세·깊이 상태를 되돌린다
+  function beginPopLayer(g) {
+    var layer = { pushed: false, depthOff: false }
+    try { if (typeof g.flush === 'function') g.flush() } catch (eF) {}
+    if (RenderSysCls) {
+      try { RenderSysCls.disableDepthTest(); layer.depthOff = true } catch (eD) {}
+    }
+    try {
+      g.pose().pushPose()
+      layer.pushed = true
+      g.pose().translate(0, 0, POP_Z)
+    } catch (eZ) {
+      if (layer.pushed) { try { g.pose().popPose() } catch (eZ2) {} }
+      layer.pushed = false
+    }
+    return layer
+  }
+
+  function endPopLayer(g, layer) {
+    if (!layer) return
+    // 그린 배치를 지금 상태(Z=POP_Z · 깊이 검사 끔)로 먼저 비운 뒤에 자세·상태를 되돌린다
+    try { if (typeof g.flush === 'function') g.flush() } catch (eF) {}
+    if (layer.pushed) { try { g.pose().popPose() } catch (eP) {} }
+    if (layer.depthOff && RenderSysCls) { try { RenderSysCls.enableDepthTest() } catch (eE) {} }
   }
 
   // 우클릭 → 메뉴는 곧바로 뜬다 (서버 답을 기다리지 않는다)
@@ -967,7 +1011,8 @@
     var p = blankPop(name, mx, my)
     pop = p
     pending = { name: p.name, mx: p.mx, my: p.my, at: Date.now(), lit: null }
-    place(p, mc.screen, mc.font)
+    // 자리 계산이 실패해도 메뉴는 열고 서버 조회는 보낸다 (크기 0 이면 렌더 단계에서 한 번 더 배치한다)
+    try { place(p, mc.screen, mc.font) } catch (ePl) { logOnce('팝업 배치', ePl) }
     dbg('우클릭 → ' + p.name + ' (chat:who 전송)')
     try {
       mc.player.sendData('chat:who', { name: p.name })
@@ -1708,9 +1753,13 @@
   //   · 패널 왼쪽 여백 밖에서 바닐라 채팅 줄(x = 4*chatScale)이 시작하지 않도록 채팅 화면을 오른쪽으로 민다
   //     (ScreenEvent$Render$Post 에서 popPose 로 되돌린다)
   //   · EditBox 를 커스텀 입력 테두리 안쪽 패딩에 맞춘다 — 같은 프레임의 ChatScreen.render 부터 새 자리로 그린다
+  //   · chatShiftX = 실제로 적용된 이동(px). 마우스는 이 이동을 모르므로 whoAt/styleAt·EditBox 클릭에서 이만큼 뺀다
+  //     (chatScreenShift 는 Pre→Post 사이에만 살아 있는 pose 복구용 값이라 따로 둔다)
   var chatScreenShift = 0
+  var chatShiftX = 0
   tryNative('HIGHEST', 'net.neoforged.neoforge.client.event.ScreenEvent$Render$Pre', event => safe('render_pre', () => {
     chatScreenShift = 0
+    chatShiftX = 0
     var s = evScreen(event)
     if (!isChat(s)) return
     var g = evGui(event)
@@ -1722,8 +1771,10 @@
         pose.pushPose()
         try { pose.translate(dx, 0, 0) } catch (eT) { try { pose.popPose() } catch (eT2) {}; pose = null; throw eT }
         chatScreenShift = dx
+        chatShiftX = dx
       } catch (eShift) {
         chatScreenShift = 0
+        chatShiftX = 0
         logOnce('채팅 화면 이동', eShift)
       }
     }
@@ -1761,30 +1812,21 @@
       menuTry('답 없음 배치', () => { if (pop) place(pop, s, font) }, null)
       if (!pop) return
     }
-    var pose = null
-    var pushed = false
-    // Z 올리기는 따로 시도한다 — 여기서 예외가 나도 팝업 그리기는 계속한다
-    try {
-      if (g.pose) {
-        pose = g.pose()
-        pose.pushPose()
-        pushed = true
-      }
-    } catch (ePose0) {
-      pose = null
-      pushed = false
-      logOnce('팝업 pose', ePose0)
+    // 자리·크기가 비어 있으면(openWho 의 place 가 실패한 경우) 렌더 단계에서 한 번 더 배치한다
+    //   크기 0 인 팝업은 아무것도 안 보이므로 조용히 실패한 상태로 두지 않는다
+    if (!(pop.w > 0) || !(pop.h > 0)) {
+      menuTry('팝업 재배치', () => { if (pop) place(pop, s, font) }, null)
+      if (!pop) return
     }
-    if (pushed) {
-      try { pose.translate(0, 0, Z) } catch (ePose1) { logOnce('팝업 z', ePose1) }
-    }
+    // 팝업은 카드(CHAT_Z=500)보다 위 Z(POP_Z=650) · 깊이 검사 끔 · flush 로 그리고 finally 에서 상태를 되돌린다
+    var layer = beginPopLayer(g)
     try {
       drawPop(g, font, pop, mx, my)
       menuOk()
     } catch (e) {
       menuFail('팝업 그리기', e)
     } finally {
-      if (pushed) { try { pose.popPose() } catch (e4) {} }
+      endPopLayer(g, layer)
     }
   }))
 
@@ -1872,7 +1914,7 @@
         var icw = inputWidgetOf(s)
         if (icw && typeof icw.mouseClicked === 'function') {
           try {
-            icw.mouseClicked(mx - chatTextShift(), my, b)
+            icw.mouseClicked(mx - chatShiftX, my, b)
             try { event.setCanceled(true) } catch (eIC) {}
             return
           } catch (eMC) { logOnce('입력줄 클릭', eMC) }
