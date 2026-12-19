@@ -467,6 +467,15 @@
     return id
   }
 
+  // 관전 모드이거나 투명 상태인 플레이어인가 — 지도 아이콘·목록에서 숨긴다
+  function entityHiddenForMap(p) {
+    var hidden = false
+    if (!p) return false
+    try { if (typeof p.isSpectator === 'function' && p.isSpectator()) hidden = true } catch (e0) { }
+    try { if (!hidden && typeof p.isInvisible === 'function' && p.isInvisible()) hidden = true } catch (e1) { }
+    return hidden
+  }
+
   function entityDimOf(p) {
     var out = ''
     var lv = null
@@ -517,6 +526,7 @@
         if (!p) continue
         if (me && p === me) continue
         if (meId && entityUuidOf(p) === meId) continue
+        if (entityHiddenForMap(p)) continue
         nm = entityNameOf(p)
         if (meName && nm === meName) continue
         pd = entityDimOf(p)
@@ -1332,6 +1342,7 @@
       py: nbtNum(d, 'py', 64),
       pz: nbtNum(d, 'pz', 0),
       yaw: nbtNum(d, 'yaw', 0),
+      hideSelf: nbtNum(d, 'hideSelf', 0) ? 1 : 0,
       cols: '',
       players: parseLines(nbtStr(d, 'players'), 5),
       markers: parseLines(nbtStr(d, 'markers'), 6),
@@ -2138,7 +2149,12 @@
     var rad = 0
     var dx = 0
     var dy = 0
+    var self = null
     if (!data && !me) return
+    // 관전 모드·투명 상태면 내 아이콘(화살표)을 그리지 않는다 — 서버 플래그와 로컬 상태 둘 다 확인
+    if (data && data.hideSelf) return
+    try { self = mc ? mc.player : null } catch (eSelf) { self = null }
+    if (entityHiddenForMap(self)) return
     wx = me ? me.x : (data ? data.px : 0)
     wz = me ? me.z : (data ? data.pz : 0)
     yaw = me ? me.yaw : (data ? data.yaw : 0)

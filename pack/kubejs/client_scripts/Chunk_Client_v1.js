@@ -537,6 +537,17 @@
 
   function permRowY(i) { return L.PERM_ROW0 + i * L.PERM_ROW_H }
 
+  // 관전 모드·투명 상태면 청크 지도에 내 위치 표시를 그리지 않는다
+  function isSelfHiddenOnMap() {
+    var p = null
+    var hidden = false
+    try { p = mc ? mc.player : null } catch (e0) { p = null }
+    if (!p) return false
+    try { if (typeof p.isSpectator === 'function' && p.isSpectator()) hidden = true } catch (e1) { }
+    try { if (!hidden && typeof p.isInvisible === 'function' && p.isInvisible()) hidden = true } catch (e2) { }
+    return hidden
+  }
+
   // 플레이어의 지도 위 위치 (GUI 좌표)
   function playerMapPos() {
     var px = st.px
@@ -1008,6 +1019,7 @@
 
   var lastArrow = -1
   function drawPlayerMark(g) {
+    if (isSelfHiddenOnMap()) { lastArrow = -1; return }
     var p = playerMapPos()
     var inMap = p.x >= L.GRID.x - 2 && p.x <= L.GRID.x + GN * CELL + 2 && p.y >= L.GRID.y - 2 && p.y <= L.GRID.y + GN * CELL + 2
     if (!inMap) return

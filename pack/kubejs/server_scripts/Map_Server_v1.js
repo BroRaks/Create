@@ -102,6 +102,15 @@
     return n || '?'
   }
 
+  // 관전 모드이거나 투명 상태인 플레이어는 지도·목록에서 숨긴다 (본인 아이콘 판정에도 쓴다)
+  function isHiddenPlayer(p) {
+    var hidden = false
+    if (!p) return false
+    try { if (typeof p.isSpectator === 'function' && p.isSpectator()) hidden = true } catch (e0) { }
+    try { if (!hidden && typeof p.isInvisible === 'function' && p.isInvisible()) hidden = true } catch (e1) { }
+    return hidden
+  }
+
   function onlinePlayers(player, serverHint) {
     var out = []
     var server = serverHint || null
@@ -429,6 +438,7 @@
       p = others[i]
       if (!p) continue
       if (uuidOf(p) === me) continue
+      if (isHiddenPlayer(p)) continue
       if (dimOf(p) !== dim) continue
       px = 0
       py = 0
@@ -472,6 +482,7 @@
       dim: 'minecraft:overworld',
       cx: 0, cz: 0, n: G.N, cell: G.CELL,
       px: 0, py: 64, pz: 0, yaw: 0,
+      hideSelf: isHiddenPlayer(player) ? 1 : 0,
       cols: '', players: '', markers: '',
       ts: nowMs()
     }
@@ -499,6 +510,7 @@
         dim: dim || 'minecraft:overworld',
         cx: cc.cx, cz: cc.cz, n: G.N, cell: G.CELL,
         px: 0, py: 64, pz: 0, yaw: 0,
+        hideSelf: 0,
         cols: '', players: '', markers: '',
         ts: nowMs()
       }
@@ -510,6 +522,7 @@
     try { data.py = Math.round(Number(player.getY()) * 10) / 10 } catch (e1) { data.py = 64 }
     try { data.pz = Math.round(Number(player.getZ()) * 10) / 10 } catch (e2) { data.pz = cc.cz * 16 }
     try { data.yaw = Math.round(Number(player.getYRot()) * 10) / 10 } catch (e3) { data.yaw = 0 }
+    try { data.hideSelf = isHiddenPlayer(player) ? 1 : 0 } catch (eH) { data.hideSelf = 0 }
     if (!lv) {
       data.msg = '월드 정보를 읽지 못했습니다.'
       try { player.sendData(STATE_CH, data) } catch (e4) { console.error(logTag + '월드 없음 상태 전송 실패: ' + e4) }
