@@ -1216,6 +1216,10 @@
   }
 
   function makeScreen() {
+    // ⚠ 세 번째 인자(제목 Component)는 반드시 필요하다.
+    //   1.21.1 의 Screen 생성자는 Screen(Component) 하나뿐이라, JavaAdapter 를 2인자로 부르면
+    //   어댑터의 (Scriptable, Context) 생성자가 없어 NoSuchMethodException 이 나고 화면이 열리지 않는다.
+    //   (다른 화면들도 모두 }, Text.of('...') 로 제목을 넘긴다.)
     return new JavaAdapter(McScreen, {
       init() { this.super$init() },
 
@@ -1389,7 +1393,7 @@
       removed() {
         if (currentScreen === this) currentScreen = null
       }
-    })
+    }, Text.of('영토 보호'))
   }
 
   function permIndexById(id) {
