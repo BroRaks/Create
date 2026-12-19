@@ -595,8 +595,9 @@ function rrpgFillPonds(level) {
     for (x = a0; x <= a1 && canes < 10; x++) {
       for (z = b0; z <= b1 && canes < 10; z++) {
         if (rrpgHeightAt(x, z) !== 63) continue
+        if (rrpgSurfaceId(x, z, 63) !== 'minecraft:sand') continue // 사탕수수는 모래 위에서만 자란다
         if (!rrpgNearWaterCol(x, z)) continue
-        if (rrpgHash2(x + 31, z - 17) > 0.03) continue
+        if (rrpgHash2(x + 31, z - 17) > 0.06) continue
         rrpgPlaceId(level, x, 64, z, 'minecraft:sugar_cane')
         rrpgPlaceId(level, x, 65, z, 'minecraft:sugar_cane')
         canes++
@@ -699,7 +700,7 @@ function rrpgJsonText(text, color, bold) {
 function rrpgSignSnbt(line1, line2) {
   var m1 = rrpgJsonText(line1, 'gold', true)
   var m2 = rrpgJsonText(line2, 'white', false)
-  var e = '""'
+  var e = '{"text":""}'
   return '{front_text:{messages:[\'' + m1 + '\',\'' + m2 + '\',\'' + e + '\',\'' + e + '\'],color:"black",has_glowing_text:0b}}'
 }
 
@@ -1279,8 +1280,8 @@ function rrpgBuildZone1(level) {
     else rrpgTreeSmallOak(level, tx, tz, th, 3 + (i % 3))
     rrpgReserve(tx, tz, 3)
   }
-  // 길가 랜턴 기둥 + 덤불
-  rrpgPathLanterns(level, 17, 31, 6, 'minecraft:oak_fence', 'minecraft:oak_leaves')
+  // 길가 랜턴 기둥(원목 받침 — 랜턴이 확실히 설 수 있는 온전한 블록) + 덤불
+  rrpgPathLanterns(level, 17, 31, 6, 'minecraft:oak_log', 'minecraft:oak_leaves')
   // 꽃밭 클러스터
   var clusters = rrpgScatterSpots(10, 16, 30.5, 5, 0.5)
   var flowers = ['minecraft:poppy', 'minecraft:dandelion', 'minecraft:azure_bluet', 'minecraft:oxeye_daisy', 'minecraft:cornflower', 'minecraft:allium', 'minecraft:lily_of_the_valley']
@@ -1334,8 +1335,8 @@ function rrpgBuildZone2(level) {
     rrpgBuildZone2Ruin(level, ruins[i][0], ruins[i][1], i % 3)
     rrpgReserve(ruins[i][0], ruins[i][1], 4)
   }
-  // 길가 돌기둥 랜턴 (드물게)
-  rrpgPathLanterns(level, 37, 60, 12, 'minecraft:stone_brick_wall', '')
+  // 길가 돌기둥 랜턴 (드물게 — 돌벽돌 받침 위 랜턴)
+  rrpgPathLanterns(level, 37, 60, 12, 'minecraft:stone_bricks', '')
   // 풀·들꽃
   rrpgScatterPlants(level, 33, 62, 160, ['minecraft:short_grass', 'minecraft:short_grass', 'minecraft:fern', 'minecraft:fern', 'minecraft:poppy', 'minecraft:dandelion', 'minecraft:oxeye_daisy', 'minecraft:lily_of_the_valley'])
 }
