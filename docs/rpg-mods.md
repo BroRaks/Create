@@ -41,6 +41,15 @@ RRPG 월드에도 자연스폰 안하고 따로 몹으로 만들꺼야"**.
 - Illager Invasion 의 extensibleenums 21.1.1 은 jar 안 `META-INF/jars/` 번들.
 - Easy NPC 의 `version = "${file.jarVersion}"` 은 MANIFEST 의 Implementation-Version(7.23.0)으로 채워진다.
 - 25개 파일 모두 Modrinth 공식 파일명·sha1 과 일치 확인.
+- **Cataclysm jar 만 조각으로 분할** — `L_Ender's Cataclysm 1.21.1-3.33.jar`(73,375,667바이트)는
+  GitHub 푸시 요청 크기 제한(약 50~64MB) 때문에 Git 에 통째로 올릴 수 없어
+  `pack-builder/split-mods/cataclysm-3.33.jar.part1~3`(25MB + 25MB + 23.4MB)으로 나눠 두었다.
+  `pack-builder/build_pack.py` 가 저장소의 `pack` 폴더를 빌드할 때 jar 가 없으면 세 조각을
+  이어 붙여(sha256 `371956d0c2e3b56729ee93b955e936875d210e372fe734cdb74326d89ef79875`,
+  sha1 `f0310277167c82fd16a5c2bab220b5c5c262f133` 검증) **pack.zip 안에는 원래 jar 파일 하나**
+  (`mods/L_Ender's Cataclysm 1.21.1-3.33.jar`)로 넣는다. 릴리즈 워크플로(release.yml)는 그대로
+  `build_pack.py pack ...` 을 실행하므로 추가 설정 없이 동작한다. 다른 인스턴스 폴더를 빌드할 때는
+  조각을 끼워 넣지 않는다.
 
 ## 2. 자연 스폰 차단 (기본 월드 + RRPG)
 
