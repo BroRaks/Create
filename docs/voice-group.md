@@ -1,0 +1,145 @@
+# 🎙️ 그룹 보이스 — G 키 (VoiceGroup v1 · 인벤토리 9탭 일체형 다크 베이지 & 올리브)
+
+NeoForge 1.21.1 / KubeJS 2101.7.2 / Plasmo Voice 2.2.1 + **pv-addon-groups 2.0.0-beta.2** 기준.
+(2026-12-19 형락님 요청 — "G키에다 그룹보이스설정 UI 따로 만들고 초대하면 채팅에 따로 떠서 수락눌러서 받을수도있고
+G키 눌러들어와서 그룹 수락할수도있고 따로 그룹목록나와서 가입신청 보낼수있게 해줘")
+
+`G` 키로 여는 **그룹 보이스 전용 창**입니다. 파티(`Party_*`)와는 **독립된 별도 시스템**이고,
+뒤에서는 Plasmo Voice 그룹 애드온(`pv-addon-groups`)의 서버 API(`GroupsApi`)를 그대로 씁니다 —
+그래서 여기서 만든 그룹·가입·초대는 **실제 Plasmo Voice 그룹 보이스**로 이어집니다(거리·차원 무관, 그룹원 전용).
+인벤토리(`Life_Client_v18`)·파티(`Party_Client_v2`)·우편함과 같은 **다크 베이지 & 올리브 양피지 톤**,
+같은 9탭 사이드 독(`life_parchment`)과 같은 틀·단추·토글(`party_parchment`)을 씁니다.
+
+## 조작 한눈에
+
+```
+G                  그룹 보이스 창 열기 / 닫기(ESC · ✕ · G 다시 눌러도 열림 — 열려 있을 때 G 는 무시)
+탭                 오른쪽 탭 순환 (초대하기 → 그룹 관리 → 그룹 목록 → 보이스)
+Enter              그룹 만들기 / 그룹 설정 적용
+왼쪽 9탭 독        캐릭터·상점·거래소·우편함·생활·지도·파티·출석·랭킹 — 누르면 그 화면으로 이동
+```
+
+그룹에 속했을 때: 왼쪽 **그룹원 카드**(프로필·Lv·HP·보이스 상태·좌표/거리, 그룹장은 [위임]·[추방])
++ 오른쪽 4탭 **초대하기 / 그룹 관리 / 그룹 목록 / 보이스**.
+그룹이 없을 때: 왼쪽 **새 그룹 만들기**(이름 · 공개/비공개) + **받은 초대**, 오른쪽 2탭 **그룹 목록 / 보이스**.
+
+## 채팅 알림 (클릭 단추)
+
+- **초대** — 초대받은 사람에게
+  `[그룹] 형락님이 「수다방」 그룹 보이스에 초대했습니다. [수락] [거절] [그룹 열기]`
+  `[수락]` → `/그룹 수락 <초대id>` · `[거절]` → `/그룹 거절 <초대id>` · `[그룹 열기]` → `/그룹` (G 키 창과 같은 화면).
+  같은 초대는 한 번만 알리고, 스윕이 1초마다 받은 초대 목록을 맞춰 사라진 초대는 기억에서 지웁니다.
+- **가입 신청** — 온라인 그룹원 전원에게 (그룹원 누구나 처리 가능)
+  `[그룹] 노바님이 「수다방」 그룹에 가입을 신청했습니다. [수락] [거절] [그룹 열기]`
+  `[수락]` → `/그룹 신청수락 <닉네임>` · `[거절]` → `/그룹 신청거절 <닉네임>`.
+- 초대·신청은 **G 키 창 안에서도** 그대로 수락/거절합니다 (초대하기 탭 `받은 초대` · 그룹 관리 탭 `가입 신청`).
+
+> pv-addon-groups 자체도 초대 때 자기 방식(영문/번역 키 + `/groups join`)의 채팅 알림을 한 줄 보냅니다.
+> 애드온 알림은 끌 수 없어서 초대 때 두 줄이 보일 수 있고, 우리 한국어 알림이 주 단추입니다.
+
+## 명령어 `/그룹`
+
+```
+/그룹                      창 열기 (= /그룹 열기)
+/그룹 수락 <초대id>         받은 초대 수락   (채팅 [수락] 단추와 같은 명령) — = /그룹 가입 <그룹id>
+/그룹 거절 <초대id>         받은 초대 거절
+/그룹 초대 <닉네임>         그룹원 초대 (그룹원 누구나)
+/그룹 초대취소 <닉네임>     보낸 초대 취소
+/그룹 가입 <그룹id>         공개 그룹 바로 가입 (초대받은 그룹이면 수락으로 처리)
+/그룹 신청수락 <닉네임>     가입 신청 수락 (그룹원 누구나)
+/그룹 신청거절 <닉네임>     가입 신청 거절
+/그룹 추방 <닉네임>         그룹원 내보내기 (그룹장)
+/그룹 위임 <닉네임>         그룹장 위임 (그룹장)
+/그룹 나가기                그룹 나가기 (그룹원)
+/그룹 해산                  그룹 해산 (그룹장)
+/그룹 정보                  채팅 요약
+```
+
+애드온의 `/groups` 와는 이름이 달라 겹치지 않습니다. (창이 열려 있을 때 `G` 는 마인크래프트 키매핑이 아니라
+GLFW 키 직접 판정이라 키매핑 화면에서 바꿔도 그대로 동작합니다.)
+
+## 파일 세트 (v1 · 2026-12-19)
+
+| 파일 | 역할 |
+|---|---|
+| `kubejs/startup_scripts/VoiceGroup_Shared_v1.js` | 채널(`vg:state`·`vg:act`) · 동작 이름(`ACT`) · 탭 · 입력 모드 3종 · `PV.ACTIVATION='groups'` · 글자 정리(`esc`/`cleanText`) · 상태 줄 인코딩/디코딩 · `global.VoiceGroupShared` |
+| `kubejs/server_scripts/VoiceGroup_Server_v1.js` | pv-addon-groups `GroupsApi` 연동 · 그룹 생성/초대/수락/거절/가입/신청/추방/위임/나가기/해산/설정 · 채팅 클릭 단추 알림 · 스윕(초대 알림·이름 캐시·신청 정리) · `/그룹` 명령 · 열린 화면에 1초마다 상태 푸시 |
+| `kubejs/client_scripts/VoiceGroup_Client_v1.js` | G 키 창(9탭 독 · 헤더 · 그룹원 카드 · 4탭/2탭 · 확인 창 · 입력칸 · 토스트) · Plasmo Voice `groups` 활성화 입력 모드/켜고 끄기 · 음성 설정 화면 열기 · G 겹침 키매핑 정리 |
+| `kubejs/assets/kubejs/textures/gui/voicegroup_parchment/icons.png` | 384×144 (48×48 셀 8열×3행) — 행 0~1 = `party_parchment/icons.png` 14종 그대로, 행 2 = 새 보이스 아이콘 8종(`mic` `micOff` `speaker` `speakerOff` `globe` `gear` `wave` `inbox`) |
+| `party_parchment/*` · `life_parchment/*` | 틀·단추·토글·닫기·얼굴틀 / 사이드 9탭 판·아이콘을 그대로 참조 (새로 만들지 않음) |
+
+`VoiceGroup_Shared_v1.js` 는 startup 파일이라 바꾸면 **게임 재시작**이 필요합니다.
+서버에는 `_Shared`·`_Server`, 접속자 전원에게는 `_Shared`·`_Client`·`voicegroup_parchment/icons.png` 와
+`pv-addon-groups` jar 가 있어야 합니다. 파티·다른 화면 스크립트는 건드리지 않았습니다.
+
+`global.VoiceGroupShared.cli` — 클라가 채워 두는 연결(`requestOpen()`, `isOpen()`, `state`, `debug`)만 있고,
+client/server 스크립트는 `global` 에 새 키를 만들지 않습니다(startup 이 `cli: {}` 그릇만 만듦).
+
+## Plasmo Voice 연동 (javap 로 확인한 실제 API)
+
+`pack/mods/pv-addon-groups-2.0.0-beta.2+1.21.1-neoforge.jar` 의 바이트코드를 `javap` 로 열어 확인한 것만 씁니다.
+애드온이 클라이언트로 그룹 상태·음성 라우팅을 스스로 밀어 주므로, 서버 스크립트는 **API 호출만** 하면 됩니다.
+
+- `su.plo.voice.groups.api.GroupsApiProvider.INSTANCE.getInstance()`(없으면 `require()` → `GroupsApi`)
+  `getGroups()` · `getGroup(UUID)` · `getPlayerGroup(UUID)` · `getPlayerInvites(UUID)` · `declineInvite(GroupInvite)` ·
+  `createGroup()` → `GroupCreateBuilder.owner(VoicePlayer).name(String).password(String).permissions(Set).persistent(boolean).create()`
+  (permissions 는 null 불가 → `new HashSet()` · persistent=true 로 상시 유지 · 이름 3~32자)
+  `join(VoicePlayer, Group, String password)` · `leave(UUID)` · `deleteGroup(Group)`
+  결과는 Kotlin sealed class → `getClass().getSimpleName()` 으로 `Success` / `AlreadyInGroup` / `Banned` /
+  `NoPermission` / `PasswordRequired` / `WrongPassword` / `NotInGroup` / `NameLengthInvalid` / `Self` / `AlreadyOwner` 등을 구분.
+- `Group`: `getId/getName/setName/getOwner/getPlayers/getPlayerCount/getOnlinePlayerCount/getInvites/
+  invite(inviter, target)/cancelInvite(UUID)/kick(UUID)/transferOwnership(UUID)/isDeleted`
+- `su.plo.voice.server.ModVoiceServer.INSTANCE.getPlayerManager().getPlayerById(UUID)` → `VoicePlayer`
+  (`hasVoiceChat()` = 음성 채팅 연결 · `isMicrophoneMuted()` = 마이크 음소거 표시에 사용).
+- 클라이언트: 활성화 이름 `'groups'`(`GroupsAddon.ACTIVATION_NAME`).
+  `ModVoiceClient.INSTANCE.getActivationManager().getActivationByName('groups')` →
+  `isDisabled()/setDisabled(boolean)` 로 **내 그룹 보이스만** 끄고 켜며(그룹 소리는 계속 들림),
+  `getConfig().getActivations().getOrCreateActivation('groups')` → `ClientActivation$Type`
+  `INHERIT`(상속) / `VOICE`(음성 감지) / `PUSH_TO_TALK`(눌러서 말하기) 를 `set(...)` + `config.save(false)`.
+  음성 설정 화면은 `VoiceSettingsScreen(inst)` · 애드온의 그룹 화면은 그 화면의 `GroupsTabWidget` 탭으로 엽니다.
+- **처음 한 번** 유저가 아직 아무것도 안 골랐을 때(서버 `actInit=0`, 모드가 `PUSH_TO_TALK` 기본값)만
+  `INHERIT`(평소 음성 설정을 따라 그룹으로도 말함)로 맞추고 `act_init` 을 보내 기록합니다.
+  한 번 맞춘 뒤에는 유저가 고른 값을 덮어쓰지 않습니다.
+- 그룹 보이스를 끄거나 그룹이 없으면 `groups` 활성화를 `disabled` 로 둡니다(내 목소리만 안 나감).
+
+## 규칙
+
+- 한 사람은 **그룹 하나** — 다른 그룹에 속한 사람은 초대 불가, 다른 그룹 초대 수락·가입 불가(먼저 나가기).
+- **공개 그룹**(기본) = 누구나 `바로 가입`. **비공개 그룹** = `가입 신청` → 그룹원 누구나 수락/거절.
+  그룹장의 `그룹 관리 > 그룹 설정` 에서 이름(3~32자)과 공개/비공개를 바꿉니다. (그룹장만)
+- **그룹장**은 바로 나갈 수 없습니다 — 다른 그룹원에게 위임하거나 해산. `추방`·`위임`·`해산`·`설정` 은 그룹장만.
+- 초대·가입 신청 알림은 온라인 그룹원에게만 가고, 화면은 연 사람에게만 1초마다 상태를 밀어 줍니다
+  (알림 때문에 남의 화면이 갑자기 열리지 않음).
+
+## 저장 (`server.persistentData` — KubeJS 서버 데이터)
+
+| 키 | 내용 |
+|---|---|
+| `vg_group_meta_v1` | 그룹별 공개/비공개 — `그룹id(하이픈 제거)|1` 줄들 (그룹은 애드온이 저장) |
+| `vg_join_requests_v1` | 가입 신청 큐 — `그룹id|uuid|닉네임|시각` 줄들 |
+| `vg_voice_off_v1` | 내 그룹 보이스 끔 — uuid 줄들 |
+| `vg_act_init_v1` | `groups` 입력 모드 1회 자동 설정 완료 표시 — uuid 줄들 |
+| `vg_names_v1` | 오프라인 그룹원 표시용 이름·Lv·스킨 캐시 — `uuid|이름|lv|스킨값|스킨서명` (최근 400) |
+
+## G 키 · 겹침 정리
+
+- `G` 는 `InputEvent$Key`(GLFW 71 · 누름만) + `ClientEvents.tick` 의 `InputConstants.isKeyDown` 폴백으로 봅니다.
+  화면(채팅·인벤토리 등)이 열려 있거나 `F3` 조합일 때는 무시합니다. (`Chunk_Client_v1` 의 T 키와 같은 방법)
+- 이 팩의 `options.txt` 에서 `G` 를 쓰던 키매핑(예: jetpack `toggle_active`)은 `FtbMapKeyFix` 처럼
+  처음 한 번 `key.keyboard.unknown` 으로 비우고 `KeyMapping.resetMapping()` · `options.save()` 합니다.
+  Plasmo Voice 기본 단축키(M·C·마우스)에는 `G` 가 없습니다.
+- 서버 응답이 없어도 `G` 를 누른 뒤 3초가 지나면 빈 화면으로라도 열립니다.
+
+## QA
+
+```bash
+python3 voicegroup_qa/run_qa.py              # 정적 · 텍스처 · 서버(173) · 클라(178+177) · audit_qa 9/9
+python3 voicegroup_qa/run_qa.py --previews   # downloads/VoiceGroup_v1_*.png 다시 그리기
+python3 voicegroup_qa/preview_voicegroup.py all
+python3 voicegroup_art/build_tex.py          # voicegroup_parchment/icons.png 다시 만들기
+```
+
+- `voicegroup_qa/test_server.js` — pv-addon-groups API 목 위에서 148개 검사
+- `voicegroup_qa/test_server_noaddon.js` — 애드온/PV 클래스가 없어도 조용히 로드 + `애드온 없음` 상태 25개 검사
+- `voicegroup_qa/test_client.js` — G 키 · 키매핑 정리 · 탭별 렌더 · 클릭 전송 · 확인 창 · PV 활성화/입력 모드 ·
+  텍스처 있음/없음(폴백) 두 경우
