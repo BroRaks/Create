@@ -16,10 +16,10 @@
 //      하단    — 격자 / 플레이어 / 웨이포인트 토글 · 조작 안내 · 닫기
 //  · 지형은 서버가 보낸 64x64칸(RGB555)을 NativeImage 동적 텍스처로 구워 blit 한다
 //    (4천 개 fill 대신 1번의 blit). 텍스처 생성이 실패하면 보이는 칸만 fill 로 그린다.
-//  · 그 위에 Xaero's World Map 이 메모리에 올려 둔 리프 타일(64x64px = 64x64블록 ·
-//    1블록 = 1픽셀)을 우리 동적 텍스처에 복사해 바닐라 blit 으로 덧그려 선명한 Xaero 지도를
-//    보여 준다. Xaero 타일이 아직 없는 곳은 아래 깔린 서버/로컬 지형이 그대로 보인다.
-//    (Xaero 의 GL 텍스처 id 를 직접 그리면 Missing Texture 체커보드가 떠서 픽셀 복사 방식으로 바꿈 — 아래 XR 블록 주석)
+//  · 그 위에 Xaero's World Map 이 GPU 에 올려 둔 리프 타일(64x64px = 64x64블록 ·
+//    1블록 = 1픽셀)을 glGetTexImage 로 되읽어 우리 동적 텍스처에 복사한 뒤 바닐라 blit 으로
+//    덧그려 선명한 Xaero 지도를 보여 준다. Xaero 타일이 아직 없는 곳은 아래 깔린 서버/로컬 지형이 그대로 보인다.
+//    (왜 CPU 버퍼(getDirectColorBuffer)가 아니라 GL 되읽기인지 · 왜 GuiMap 자체는 못 넣는지는 아래 XR 블록 주석)
 //  · 데이터 갱신: maptab:req { act:'open'|'view', cx, cz } → maptab:state.
 //    드래그로 지도 밖까지 나가면 0.7초 간격으로 보던 중심 청크를 다시 요청한다.
 // ※ 이 파일을 바꾸면 게임을 "재시작"해야 적용됩니다.
@@ -1418,27 +1418,36 @@
   }
 
   // ══════════════════════════════════════════════
-  // Xaero's World Map 리프 타일 — Xaero 가 메모리에 올려 둔 64x64 RGBA 타일을
-  // 우리 동적 텍스처에 복사해 바닐라 GuiGraphics.blit 으로 그린다 (1블록 = 1픽셀).
-  //   · xaeroworldmap-neoforge-1.21.1-1.47.0.jar 구조 확인 (전부 public · 난독화/리플렉션 불필요):
+  // Xaero's World Map 리프 타일 — Xaero 가 GPU 에 올려 둔 64x64 RGBA 텍스처를 되읽어
+  // 우리 동적 텍스처에 복사한 뒤 바닐라 GuiGraphics.blit 으로 그린다 (1블록 = 1픽셀).
+  //   · xaeroworldmap-neoforge-1.21.1-1.47.0.jar 구조 (javap 확인 · 전부 public):
   //       WorldMapSession.getCurrentSession().getMapProcessor()
   //       MapProcessor.getLeafMapRegion(caveLayer, regionX, regionZ, false)   regionX = blockX >> 9 (512블록 구역)
   //       MapRegion.getTexture(i, j)                    i = (blockX >> 6) & 7 · 64블록 타일 → LeafRegionTexture
   //       LeafRegionTexture.getTextureVersion()         타일 내용이 갱신될 때마다 올라가는 버전
-  //       LeafRegionTexture.getDirectColorBuffer()      64x64 RGBA ByteBuffer 16384바이트 (타일을 GPU 로 올릴 때 쓰는 원본)
-  //   · 왜 Xaero 의 GL 텍스처 id(glColorTexture) 를 직접 그리지 않는가:
-  //       Xaero 는 자기 전용 멀티텍스처 셰이더(WorldMapShader · MultiTextureRenderTypeRenderer)로 타일을 그린다.
-  //       2026-12-19 인게임에서 RenderSystem.setShaderTexture(0, glId) + position_tex 로 그려 봤더니
-  //       모든 64x64 타일이 마젠타/검정 Missing Texture(missingno) 체커보드로 떴다(형락님 제보 사진).
-  //       그래서 GL id 바인딩 대신, Xaero 타일의 CPU 원본 바이트(getDirectColorBuffer)를 읽어 우리
-  //       DynamicTexture 에 복사하고, 화면의 다른 모든 UI 와 똑같은 바닐라 blit(ResourceLocation) 경로로 그린다.
-  //   · 바이트 해석 (RegionTexture.writeToUnpackPBO · LeafRegionTexture.onDownloadedBuffer · MapTileChunk.putColour 확인):
-  //       colorBuffer DirectByteBuffer(네이티브 = 리틀엔디언) 를 getInt 로 읽으면 B<<24 | G<<16 | R<<8 | A
-  //       → NativeImage.setPixelRGBA 가 받는 ABGR(0xAABBGGRR = A<<24 | B<<16 | G<<8 | R) 로 바꿔 쓴다.
-  //     행 = z (byteIndex = (z * 64 + x) * 4) · 행 0 = 북(-Z) = 화면 위 · 열 = +X (U = +X, V = +Z, 왼쪽 위 = 북서)
+  //       LeafRegionTexture.getGlColorTexture()         64x64 GL_RGBA8 텍스처 id (-1 = 아직 GPU 에 없음)
+  //   · 왜 CPU 원본(getDirectColorBuffer)을 쓰지 않는가 (bfe6d12 가 이걸 써서 타일이 하나도 안 그려졌다):
+  //       RegionTexture.getDirectColorBuffer() = colorBuffer==null ? null : colorBuffer.getDirectBuffer()
+  //       RegionTexture.uploadBufferHelper() 는 업로드를 마치면 colorBufferFormat = -1 로 바꾸고,
+  //       uploadBuffer() 가 colorBufferFormat==-1 이면 deleteColorBuffer() 를 불러
+  //       colorBuffer 를 풀에 돌려주고 null 로 비운다. → 이미 GPU 에 올라간 타일은 CPU 버퍼가 항상 null.
+  //       (그래서 bfe6d12 는 모든 타일을 '없음'으로 처리 → 폴백 서버 지형만 보였음)
+  //   · 왜 GuiMap 자체를 틀 안에 넣지 않는가:
+  //       GuiMap.render 는 Window.getWidth()/Height() 기준 전체화면 전용이고, 자체 전체화면 FBO(primaryScaleFBO)에
+  //       그린 뒤 mc.mainRenderTarget 을 갈아끼워(리플렉션) 화면 전체에 blit 한다. enableScissor 는 GL 전역 상태라
+  //       그 FBO 렌더까지 잘라 버리고, 마우스/드래그/호버는 전달받은 x,y 가 아니라 Misc.getMouseX/Y(실제 마우스)로만
+  //       계산하며 카메라(cameraX/Z·userScale)는 private 라 공개 API 가 없다 → 우리 352x228 칸에 직접 임베드 불가.
+  //   · 그래서 타일 픽셀은 GL 텍스처에서 되읽는다 (그리기는 우리 blit 경로 그대로):
+  //       GlStateManager._activeTexture(33984) → _bindTexture(glId)
+  //       → NativeImage(64x64, calloc).downloadTexture(0, false)  (= GlStateManager._getTexImage GL_TEXTURE_2D/GL_RGBA/GL_UNSIGNED_BYTE)
+  //       → copyRect 로 합성 NativeImage 의 (col*64, row*64) 칸에 복사
+  //       GL_RGBA/UNSIGNED_BYTE 로 받은 바이트(R,G,B,A)를 리틀엔디언 int 로 보면 곧 NativeImage 의 ABGR 이라 변환 없이 들어간다.
+  //       row 0 = Xaero 가 올린 첫 행 = 북(-Z) = 화면 위 · 열 = +X (V 가 blockZ&63 그대로라 위아래 뒤집힘 없음)
+  //   · GL 오류가 남으면 Xaero 의 OpenGLException.checkGLError 를 건드릴 수 있어 _getError 로 끝까지 비운다(그 프레임은 실패 처리)
   //   · 보이는 타일 격자 전체를 합성 NativeImage 하나(DynamicTexture 하나)로 만들어 blit 한 번으로 그린다.
   //     타일 복사는 프레임당 예산(최대 copyBudget 장 · copyMs ms)만큼만 나눠 하고, 아직 복사하지 못한 칸은
   //     투명하게 두어 아래 깔린 서버/로컬 지형(Map_Server_v1)이 그대로 보이게 한다.
+  //   · 되읽은 타일이 전부 투명이면(업로드 직후 아직 내용이 없음) 몇 프레임 재시도 후 빈 타일로 넘긴다.
   //   · Missing Texture(missingno 마젠타) 픽셀이 대부분인 타일은 아예 복사하지 않는다(2차 안전장치).
   //   · Xaero 가 아직 로드하지 않은 타일은 건너뛴다 → 아래 깔린 서버/로컬 지형이 보인다
   //   · 보는 곳 주변 중 Xaero 세이브에 있는 구역(regionExists)은 GuiMap 과 같은 requestLoad 로
@@ -1453,6 +1462,11 @@
     niCls: null,           // com.mojang.blaze3d.platform.NativeImage
     dtCls: null,           // net.minecraft.client.renderer.texture.DynamicTexture
     rsCls: null,           // com.mojang.blaze3d.systems.RenderSystem (밤밝기 색)
+    glsmCls: null,         // com.mojang.blaze3d.platform.GlStateManager (GL 텍스처 되읽기)
+    tmpNi: null,           // 64x64 NativeImage — GL 텍스처 되읽기 착지용
+    tileRetry: {},         // 'tx,tz@버전' → 빈 타일 재시도 횟수
+    tileEmpty: {},         // 'tx,tz' → 빈 타일/ missingno 로 넘긴 textureVersion
+    readTotal: 0,          // 지금까지 GL 에서 되읽어 복사한 타일 수 (진단용)
     lastReqAt: 0,
     reqGapMs: 400,         // 구역 불러오기 부탁 간격
     drew: 0,               // 이번 프레임에 화면에 그려진(합성에 들어 있는) Xaero 타일 수
@@ -1468,6 +1482,7 @@
     texH: 0,
     gx0: 0, gz0: 0, gx1: -1, gz1: -1,   // 합성 중인 타일 격자 범위
     tileVer: {},           // 'tx,tz' → 합성에 복사해 둔 textureVersion (-2 = 이 버전은 빼기로 함)
+    rebuildSeq: 0,         // 합성 텍스처 이름을 매번 새로 만들어 이전 텍스처를 깔끔히 release
     dirty: false,          // 픽셀 변경 → upload() 필요
     lastUpAt: 0,           // 마지막 upload() 시각
     copiedTotal: 0,        // 지금까지 복사한 타일 수 (진단용)
@@ -1483,6 +1498,7 @@
       XR.worldMapCls = Java.loadClass('xaero.map.WorldMap')
       XR.niCls = Java.loadClass('com.mojang.blaze3d.platform.NativeImage')
       XR.dtCls = Java.loadClass('net.minecraft.client.renderer.texture.DynamicTexture')
+      XR.glsmCls = Java.loadClass('com.mojang.blaze3d.platform.GlStateManager')
     } catch (e) {
       XR.ready = false
       XR.lastErr = String(e)
@@ -1591,7 +1607,8 @@
       ni = new XR.niCls(w, h, true)
       dt = new XR.dtCls(ni)
       tm = mc.getTextureManager()
-      rl = tm.register('maptab_xaero', dt)
+      XR.rebuildSeq++
+      rl = tm.register('maptab_xaero_' + XR.rebuildSeq, dt)
       if (!rl) throw 'register failed'
     } catch (e) {
       XR.lastErr = String(e)
@@ -1614,6 +1631,8 @@
     XR.gx1 = tx1
     XR.gz1 = tz1
     XR.tileVer = {}
+    XR.tileRetry = {}
+    XR.tileEmpty = {}
     XR.dirty = false
     XR.drew = 0
     if (oldRl && String(oldRl) !== String(rl)) {
@@ -1622,62 +1641,93 @@
     return true
   }
 
-  // 복사하기 전 검사 — missingno 체커보드(마젠타 248,0,248)가 타일 대부분이면 그리지 않는다
-  function xrTileMissingno(buf) {
-    var x = 0
-    var y = 0
-    var off = 0
-    var v = 0
-    var a = 0
-    var r = 0
-    var g2 = 0
-    var b = 0
-    var mag = 0
-    var smp = 0
-    for (y = 0; y < 64; y += 8) {
-      for (x = 0; x < 64; x += 8) {
-        off = (y * 64 + x) * 4
-        v = buf.getInt(off) | 0
-        a = v & 0xFF
-        r = (v >> 8) & 0xFF
-        g2 = (v >> 16) & 0xFF
-        b = (v >>> 24) & 0xFF
-        smp++
-        if (a === 255 && r >= 235 && g2 <= 12 && b >= 235) mag++
-      }
+  // 64x64 되읽기 착지용 NativeImage — 한 번만 만든다
+  function xrEnsureTmp() {
+    if (XR.tmpNi) return true
+    try {
+      XR.tmpNi = new XR.niCls(64, 64, true)
+      return true
+    } catch (e) {
+      XR.tmpNi = null
+      XR.lastErr = String(e)
+      return false
     }
-    return smp > 0 && mag * 100 >= smp * 45
   }
 
-  // Xaero 타일 하나(64x64)를 합성 이미지의 (col, row) 칸으로 복사한다
-  //   buf.getInt = B<<24 | G<<16 | R<<8 | A  →  NativeImage.setPixelRGBA 용 ABGR = A<<24 | B<<16 | G<<8 | R
-  function xrCopyTile(buf, col, row) {
-    var ni = XR.texNi
-    var bx = col * 64
-    var by = row * 64
-    var x = 0
-    var y = 0
-    var off = 0
+  // 되읽은 64x64 타일(NativeImage · ABGR int) 검사 — 빈 타일인지 · missingno 체커보드인지
+  //   ABGR = A<<24 | B<<16 | G<<8 | R (리틀엔디언으로 GL_RGBA 바이트를 받은 그대로)
+  //   empty  : 보이는 픽셀(alpha>0) 이 하나도 없다 (업로드 직후 아직 내용이 없거나 그은 곳이 없는 타일)
+  //   missing: 마젠타(248,0,248) 체커보드가 픽셀의 45% 이상
+  function xrScanTmp() {
+    var res = { empty: false, missing: false }
+    var px = null
+    var n = 0
+    var i = 0
     var v = 0
     var a = 0
     var r = 0
     var g2 = 0
     var b = 0
-    var abgr = 0
-    for (y = 0; y < 64; y++) {
-      off = y * 64 * 4
-      for (x = 0; x < 64; x++) {
-        v = buf.getInt(off) | 0
-        off += 4
-        a = v & 0xFF
-        r = (v >> 8) & 0xFF
-        g2 = (v >> 16) & 0xFF
-        b = (v >>> 24) & 0xFF
-        abgr = ((a << 24) | (b << 16) | (g2 << 8) | r) | 0
-        ni.setPixelRGBA(bx + x, by + y, abgr)
-      }
+    var nonEmpty = 0
+    var mag = 0
+    try { px = XR.tmpNi.getPixelsRGBA() } catch (e0) { px = null }
+    if (!px) return res
+    n = Number(px.length) || 0
+    for (i = 0; i < n; i++) {
+      v = px[i] | 0
+      a = (v >>> 24) & 0xFF
+      if (a === 0) continue
+      nonEmpty++
+      r = v & 0xFF
+      g2 = (v >>> 8) & 0xFF
+      b = (v >>> 16) & 0xFF
+      if (a === 255 && r >= 235 && g2 <= 12 && b >= 235) mag++
     }
-    return true
+    res.empty = (n > 0 && nonEmpty === 0)
+    res.missing = (n > 0 && mag * 100 >= n * 45)
+    return res
+  }
+
+  // Xaero 타일 하나(LeafRegionTexture)를 GL 에서 되읽어 합성 이미지의 (col, row) 칸으로 복사한다
+  //   반환: 1 = 복사함 · 0 = 아직 비어/못 읽음(다음 프레임 재시도) · -1 = missingno(그리지 않음)
+  function xrReadTile(tex, col, row) {
+    var gl = -1
+    var err = 0
+    var n = 0
+    var scan = null
+    if (!tex) return 0
+    try { gl = Number(tex.getGlColorTexture()) } catch (eG) { gl = -1 }
+    if (!(gl >= 0)) return 0
+    if (!xrEnsureTmp()) return 0
+    try {
+      // 되읽기 — 현재 GL_TEXTURE_2D 바인딩에서 64x64 RGBA 를 tmpNi 로 받는다
+      XR.glsmCls._activeTexture(33984)
+      XR.glsmCls._bindTexture(gl)
+      XR.tmpNi.downloadTexture(0, false)
+      XR.glsmCls._bindTexture(0)
+    } catch (eD) {
+      try { XR.glsmCls._bindTexture(0) } catch (eB) { }
+      return 0
+    }
+    // GL 오류는 여기서 끝까지 비운다 (Xaero 의 checkGLError 가 물고 가지 않도록) · 오류가 있었으면 실패 처리
+    try {
+      while (n < 16) {
+        if (XR.glsmCls._getError() === 0) break
+        err++
+        n++
+      }
+    } catch (eE) { }
+    if (err > 0) return 0
+    scan = xrScanTmp()
+    if (scan.empty) return 0
+    if (scan.missing) return -1
+    try {
+      // copyRect(다른 이미지, sx, sy, dx, dy, w, h, 가로뒤집기, 세로뒤집기) — this 가 원본(방금 되읽은 타일)
+      XR.tmpNi.copyRect(XR.texNi, 0, 0, col * 64, row * 64, 64, 64, false, false)
+    } catch (eC2) {
+      return 0
+    }
+    return 1
   }
 
   // 보이는 64블록 타일을 우리 합성 텍스처에 복사해 덧그린다 — 없는 타일은 그냥 비운다
@@ -1709,10 +1759,12 @@
     var region = null
     var tex = null
     var ver = -1
-    var buf = null
     var filled = 0
     var copied = 0
-    var ok = false
+    var tried = 0
+    var res = 0
+    var rk = ''
+    var rc = 0
     var t0 = 0
     var bright = 1
     var rs = null
@@ -1781,17 +1833,12 @@
           filled++
           continue
         }
-        buf = null
-        try { buf = tex.getDirectColorBuffer() } catch (eB) { buf = null }
-        if (buf) {
-          try { if (buf.remaining() < 16384) buf = null } catch (eL) { buf = null }
-        }
-        if (!buf) {
+        // 이 버전은 이미 빈 타일/missingno 로 넘겼다 — 다시 되읽지 않는다
+        if (XR.tileEmpty[key] === ver) {
           XR.missing++
-          if (!nudged) nudged = xrNudge(mp, layer, tx, tz, now)
           continue
         }
-        pend.push({ key: key, buf: buf, col: tx - tx0, row: tz - tz0, ver: ver })
+        pend.push({ key: key, tex: tex, col: tx - tx0, row: tz - tz0, ver: ver })
         pendN++
         // 이전 버전 픽셀이 아직 합성에 남아 있으면 이번 프레임에도 그 타일은 보인다
         if (XR.tileVer[key] !== undefined && XR.tileVer[key] !== -2) filled++
@@ -1799,25 +1846,39 @@
     }
     XR.tiles = cols * rows
 
-    // 3) 새 타일을 프레임 예산만큼 복사한다
+    // 3) 새 타일을 프레임 예산만큼 GL 에서 되읽어 복사한다
     t0 = nowMs()
     copied = 0
-    for (i = 0; i < pendN && copied < XR.copyBudget; i++) {
+    tried = 0
+    for (i = 0; i < pendN && tried < XR.copyBudget; i++) {
       p = pend[i]
-      if (copied > 0 && (nowMs() - t0) >= XR.copyMs) break
-      ok = false
-      try {
-        if (!xrTileMissingno(p.buf)) ok = xrCopyTile(p.buf, p.col, p.row)
-      } catch (eCp) { ok = false }
-      if (ok) {
+      if (tried > 0 && (nowMs() - t0) >= XR.copyMs) break
+      tried++
+      res = 0
+      try { res = xrReadTile(p.tex, p.col, p.row) } catch (eCp) { res = 0 }
+      if (res === 1) {
         XR.tileVer[p.key] = p.ver
         XR.dirty = true
         XR.copiedTotal++
+        XR.readTotal++
         copied++
         filled++
-      } else {
+      } else if (res === -1) {
+        // missingno 체커보드 — 이 버전은 그리지 않는다
         XR.tileVer[p.key] = -2
+        XR.tileEmpty[p.key] = p.ver
         XR.missing++
+      } else {
+        // 아직 내용이 없거나 못 읽음 — 몇 프레임 재시도 후 빈 타일로 넘긴다
+        rk = p.key + '@' + p.ver
+        rc = (Number(XR.tileRetry[rk]) || 0) + 1
+        if (rc >= 8) {
+          XR.tileRetry[rk] = 0
+          XR.tileEmpty[p.key] = p.ver
+          XR.missing++
+        } else {
+          XR.tileRetry[rk] = rc
+        }
       }
     }
 
