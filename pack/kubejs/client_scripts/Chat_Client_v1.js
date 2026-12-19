@@ -416,6 +416,15 @@
     try { console.info(TAG + msg) } catch (e) {}
   }
 
+  // 탭 분류·전환 진단 — 이번 판에서 16줄만 client.log 에 남긴다 (탭이 안 걸러지는 문제 추적용)
+  var kindLogLeft = 16
+
+  function kindLog(msg) {
+    if (kindLogLeft <= 0) return
+    kindLogLeft--
+    try { console.info(TAG + msg) } catch (e) {}
+  }
+
   // 우클릭 메뉴 경로 전용 — 어떤 예외도 밖으로 내보내지 않는다
   function menuTry(where, fn, defVal) {
     try { return fn() } catch (e) { menuFail(where, e); return defVal }
@@ -555,7 +564,7 @@
 
   // 표식은 루트뿐 아니라 자식 조각에도 있을 수 있다 (빈 루트 표식이 전송 중 떨어지는 경우 대비)
   function findMark(comp, depth) {
-    if (!comp || depth > 4) return ''
+    if (!comp || depth > 6) return ''
     var ins = compInsertion(comp)
     if (ins === 'chat:party' || ins === 'chat:whisper' || ins === 'chat:player') return ins
     try {
@@ -570,21 +579,89 @@
     return ''
   }
 
+  // 분류 표식(chat:...)이 떨어져도 프로필 채팅 줄에만 심는 '이름 칸 아이디'(ASCII 아이디)가 남아 있으면
+  // 일반 채팅 줄이다 — Profile_Server_v18 이 이름 칸에만 아이디를 심고 분류 표식은 chat: 로 시작한다.
+  function hasPlayerNameMark(comp, depth) {
+    if (!comp || depth > 6) return false
+    var ins = compInsertion(comp)
+    if (ins && ins.indexOf('chat:') !== 0 && /^[A-Za-z0-9_]{2,16}$/.test(ins)) return true
+    try {
+      var sibs = comp.getSiblings()
+      if (sibs) {
+        for (var i = 0; i < sibs.size(); i++) {
+          if (hasPlayerNameMark(sibs.get(i), depth + 1)) return true
+        }
+      }
+    } catch (e) {}
+    return false
+  }
+
+  // 시스템 알림에 쓰는 [태그] — 프로필 채팅의 [칭호] 와 구별하는 데만 쓴다
+  var SYSTEM_TAGS = {
+    '파티': 1, '귓속말': 1, '우편': 1, '우편함': 1, '청소': 1, '출석': 1, '거래': 1, '경매': 1,
+    '상점': 1, '모루': 1, '강화': 1, '각인': 1, '감정': 1, '영토': 1, '생활': 1, '랭킹': 1,
+    '서버': 1, '공지': 1, '알림': 1, '시스템': 1, '채팅': 1, '사냥': 1, '요리': 1, '채굴': 1,
+    '제련': 1, '낚시': 1, '축산': 1, '농사': 1, 'Forge': 1, 'Engrave': 1, 'Appraise': 1,
+    'Life': 1, 'Ranking': 1, 'Attendance': 1, 'Chunk': 1, 'Party': 1, 'Trade': 1, 'Mail': 1,
+    'Exchange': 1, 'Shop': 1, 'Chat': 1, 'Voice': 1, 'Group': 1, 'FTB': 1, 'Server': 1, 'WorldEdit': 1
+  }
+
+  // 표식도 이름 삽입값도 없이 글자만 남은 프로필 형식 일반 채팅: "[칭호] 닉네임 : 내용" / "닉네임 : 내용"
+  //   ' : ' 앞은 (선택)[칭호] + 닉네임(한글/영문/숫자/_/공백 1~16자 — /프로필 닉네임 규칙)이어야 한다.
+  //   [우편]·[청소]·[출석] 같은 시스템 태그나 안내 문장은 걸러진다.
+  function looksLikeProfileChat(t) {
+    if (!t) return false
+    var idx = t.indexOf(' : ')
+    if (idx <= 0 || idx > 36) return false
+    var head = t.substring(0, idx)
+    var body = t.substring(idx + 3)
+    if (!body) return false
+    if (head.charAt(0) === ' ') return false   // 앞공백으로 시작하는 안내·진단 문장("  L1 루트 테이블 : …") 제외
+    var rest = head
+    if (rest.charAt(0) === '[') {
+      var close = rest.indexOf('] ')
+      if (close < 2 || close > 22) return false
+      var tag = rest.substring(1, close)
+      if (SYSTEM_TAGS[tag]) return false
+      rest = rest.substring(close + 2)
+    }
+    rest = rest.replace(/^\s+|\s+$/g, '')
+    if (!rest || rest.length > 16) return false
+    if (rest.indexOf('[') >= 0 || rest.indexOf(']') >= 0) return false
+    if (SYSTEM_TAGS[rest]) return false
+    return /^[가-힣A-Za-z0-9_ ]+$/.test(rest)
+  }
+
+  // ClientChatReceivedEvent$Player(PlayerChatMessage) 인가 — 플레이어가 친 채팅은 표식이 없어도 일반 대화다
+  function isPlayerChatEvent(event) {
+    try {
+      if (event && typeof event.getPlayerChatMessage === 'function') return true
+    } catch (e1) {}
+    try {
+      if (event && typeof event.isSystem === 'function') return event.isSystem() === false
+    } catch (e2) {}
+    return false
+  }
+
   // 'chat' = 일반 플레이어 채팅 · 'party' = 파티 채팅 · 'whisper' = 귓속말 · 'system' = 그 밖(입장·알림)
-  function kindOf(comp) {
+  function kindOf(comp, fromPlayer) {
     var ins = findMark(comp, 0)
     if (ins === 'chat:party') return 'party'
     if (ins === 'chat:whisper') return 'whisper'
     if (ins === 'chat:player') return 'chat'
     var t = plainOf(comp)
-    // 표식이 떨어져도 접두사로 분류 — 귓속말 폴백([귓속말])과 같은 방식.
-    // 이게 없어서 파티 메시지가 '시스템'으로 분류돼 파티 탭에서 숨겨졌다.
+    // 표식이 떨어져도 분류하는 폴백 — 파티·귓속말은 접두사, 일반 채팅은 아래 규칙.
+    // (파티 메시지가 '시스템'으로 분류돼 파티 탭에서 숨겨졌던 것과 같은 일이 일반 채팅에도 생긴다)
     if (t.indexOf('[파티] ') === 0 || t.indexOf('[파티]') === 0) return 'party'
     if (isVanillaWhisper(comp, t)) return 'whisper'
     if (t.charAt(0) === '<') {
       var gt = t.indexOf('> ')
       if (gt > 0 && t.substring(0, gt).indexOf(' @') > 0) return 'party'   // FTB 팀 채팅 "<이름 @팀> ..."
+      if (gt > 0) return 'chat'                                            // 바닐라 플레이어 채팅 "<이름> 내용"
     }
+    if (fromPlayer) return 'chat'
+    if (hasPlayerNameMark(comp, 0)) return 'chat'
+    if (looksLikeProfileChat(t)) return 'chat'
     return 'system'
   }
 
@@ -596,23 +673,33 @@
   }
 
   // 탭을 바꾸면 지금 탭에 맞는 메시지만 남기고 다시 채운다 (바닐라 API 만 쓴다)
+  //   1.21.1 ChatComponent.clearMessages(boolean) · addMessage(Component[, MessageSignature, GuiMessageTag])
+  //   (javap 로 확인한 시그니처 그대로 — 달라지면 addMessage 1인자로 한 번 더 시도한다)
   function rebuild() {
     var c = hud()
-    if (!c) return
-    try { c.clearMessages(false) } catch (e1) { logOnce('clearMessages', e1); return }
+    if (!c) return -1
+    try { c.clearMessages(false) } catch (e1) { logOnce('clearMessages', e1); return -1 }
     var n = 0
     for (var i = arch.length - 1; i >= 0; i--) {
       if (!allowed(arch[i].kind)) continue
-      try { c.addMessage(arch[i].msg, null, null); n++ } catch (e2) { logOnce('addMessage', e2); break }
+      var added = false
+      try { c.addMessage(arch[i].msg, null, null); added = true } catch (e2a) {}
+      if (!added) {
+        try { c.addMessage(arch[i].msg); added = true } catch (e2b) { logOnce('addMessage', e2b); break }
+      }
+      if (!added) break
+      n++
       if (n >= 100) break
     }
+    return n
   }
 
   function switchTab(i) {
     if (tab === i) return
     tab = i
     closePop()
-    rebuild()
+    var shown = rebuild()
+    kindLog('탭 → ' + TAB_LABELS[i] + ' · 표시 ' + shown + '줄 / 보관 ' + arch.length + '줄')
   }
 
   // 탭 줄 자리 — 화면 아래에서 탭 위까지 39px (탭 높이 12 → 탭은 height-39 ~ height-28)
@@ -1668,13 +1755,19 @@
     var msg = null
     try { msg = event.getMessage() } catch (e) { return }
     if (!msg) return
-    var kind = kindOf(msg)
+    var fromPlayer = isPlayerChatEvent(event)
+    var kind = kindOf(msg, fromPlayer)
     var name = kind === 'chat' ? compInsertion(msg) : ''
     // 줄 너비 어림용 글자 수 — 매 프레임 getString 을 다시 부르지 않게 받을 때 한 번만 잰다
-    var plen = 0
-    try { plen = plainOf(msg).length } catch (eLen) { plen = 0 }
+    var raw = ''
+    try { raw = plainOf(msg) } catch (eLen) { raw = '' }
+    var plen = raw.length
     arch.unshift({ msg: msg, kind: kind, name: name, len: plen })
     while (arch.length > ARCH_MAX) arch.pop()
+    // 진단 — 어떤 줄이 어떤 종류로 분류됐는지 처음 몇 줄만 남긴다
+    if (kind !== 'chat' || kindLogLeft > 8) {
+      kindLog('수신 ' + kind + (fromPlayer ? '(player)' : '(system)') + ' 「' + String(raw).substring(0, 32) + '」')
+    }
     if (!allowed(kind)) {
       try { event.setCanceled(true) } catch (e2) { logOnce('메시지 숨기기', e2) }
     }

@@ -1456,11 +1456,16 @@
     nameComp = withInsertion(nameComp, String(player.username))
 
     // 줄 맨 앞에 분류 표식 (본문은 이 표식을 물려받아 우클릭 대상이 되지 않는다)
+    //   빈 루트(Text.of(''))의 표식만 심으면 전송 과정에서 표식이 떨어져 클라이언트가 이 줄을
+    //   '시스템'으로 분류할 수 있다(파티 채팅에서 같은 일을 겪어 접두사 조각에도 표식을 단다).
+    //   그래서 보이는 조각(구분자·본문)에도 같은 표식을 함께 심는다 — 이름 칸은 아이디 표식(우클릭 대상)을 쓴다.
     var formatted = withInsertion(Text.of(''), 'chat:player')
+    var sepComp = withInsertion(Text.gray(' : '), 'chat:player')
+    var bodyComp = withInsertion(applyColor(Text.of(rawMsg), chatColor), 'chat:player')
     formatted = formatted
       .append(nameComp)
-      .append(Text.gray(' : '))
-      .append(applyColor(Text.of(rawMsg), chatColor))
+      .append(sepComp)
+      .append(bodyComp)
 
     player.server.tell(formatted)
     event.cancel()
