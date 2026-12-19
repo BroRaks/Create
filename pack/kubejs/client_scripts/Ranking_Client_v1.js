@@ -18,6 +18,8 @@
 //   · 동작(패킷 ranking:open·ranking:refresh · 스킨 얼굴 로딩 · 휠 스크롤 · R 새로고침 · 축소)은 그대로.
 //   · 2026-12-19 비율 수정 — 단상 48/44/40 으로 축소, 얼굴 메달 44·스킨 32 로 확대,
 //     3위 단상에도 세부 문구(생활 최고 스킬·레벨) 표시, 4등 이하 목록 줄 20(4줄·얼굴 14).
+//   · 2026-12-19 사각 얼굴 · 생활 종합 레벨 — 둥근 원 메달 테를 모두 빼고 마크 사각 얼굴만
+//     (단상 36 · 목록 16 · 내 순위 16 · 1px 사각 테), 생활 탭은 최고 분야 대신 종합 레벨만 표시.
 //
 // Rhino 규칙: var 만 사용, 8자리 색은 | 0, blit 은 11인자, drawString 은 시그니처 명시.
 (() => {
@@ -100,15 +102,6 @@
     podium1: RP + 'podium1.png',
     podium2: RP + 'podium2.png',
     podium3: RP + 'podium3.png',
-    medalGold: RP + 'medal_gold.png',
-    medalSilver: RP + 'medal_silver.png',
-    medalBronze: RP + 'medal_bronze.png',
-    medalPlain: RP + 'medal_plain.png',
-    medalMe: RP + 'medal_me.png',
-    medalGoldBig: RP + 'medal_gold_big.png',
-    medalSilverBig: RP + 'medal_silver_big.png',
-    medalBronzeBig: RP + 'medal_bronze_big.png',
-    medalMeBig: RP + 'medal_me_big.png',
     crownKing: RP + 'crown_king.png',
     crownSilver: RP + 'crown_silver.png',
     crownBronze: RP + 'crown_bronze.png',
@@ -122,15 +115,6 @@
     podium1: [300, 96],
     podium2: [300, 88],
     podium3: [300, 80],
-    medalGold: [64, 64],
-    medalSilver: [64, 64],
-    medalBronze: [64, 64],
-    medalPlain: [64, 64],
-    medalMe: [64, 64],
-    medalGoldBig: [88, 88],
-    medalSilverBig: [88, 88],
-    medalBronzeBig: [88, 88],
-    medalMeBig: [88, 88],
     crownKing: [40, 32],
     crownSilver: [28, 22],
     crownBronze: [28, 22],
@@ -141,8 +125,6 @@
   var TEX_SCALE = {
     frame: 2, icons: 1,
     podium1: 2, podium2: 2, podium3: 2,
-    medalGold: 2, medalSilver: 2, medalBronze: 2, medalPlain: 2, medalMe: 2,
-    medalGoldBig: 2, medalSilverBig: 2, medalBronzeBig: 2, medalMeBig: 2,
     crownKing: 2, crownSilver: 2, crownBronze: 2,
     ribbon: 2,
     lwidgets: 1, licons: 1
@@ -195,8 +177,7 @@
     combat: 'sword',
     play: 'hourglass'
   }
-  // 분야별 단상·메달·왕관
-  var MEDAL = { 1: 'medalGold', 2: 'medalSilver', 3: 'medalBronze' }
+  // 분야별 단상·왕관
 
   var TX = { tried: false, map: {}, fail: 0 }
 
@@ -863,20 +844,18 @@
     }
   }
 
-  // 8x8 첫 글자 메달리온 글자 — 작은 칸에 맞춰 줄여 가운데 그린다
-  function drawMiniCenter(g, font, text, cx, cy, color) {
-    var s = String(text === undefined || text === null ? '' : text)
-    if (!s) return
-    var w = textWidth(font, s)
-    try {
-      g.pose().pushPose()
-      g.pose().translate(Math.round(cx), Math.round(cy), 0)
-      g.pose().scale(0.62, 0.62, 1)
-      drawStr(g, font, s, Math.round(-w / 2), -4, color, false)
-      g.pose().popPose()
-      return
-    } catch (e) {}
-    drawCenterStr(g, font, s, cx, cy - 4, color, false)
+  // 사각 얼굴 테 — 둥근 원 메달 테 없이 1px 사각 테두리(+옅은 그림자)만 뒤에 깐다
+  function avatarPlate(g, x, y, size, borderCol, shadowOff) {
+    if (shadowOff) fillRect(g, x - 1 + shadowOff, y - 1 + shadowOff, size + 2, size + 2, TH.shadeSoft)
+    fillRect(g, x - 1, y - 1, size + 2, size + 2, borderCol)
+  }
+
+  // 스킨을 아직 못 불러왔을 때 — 얼굴 자리에 사각 판을 깔고 첫 글자를 가운데에 그린다
+  function drawAvatarInitial(g, font, text, x, y, size, color) {
+    fillRect(g, x, y, size, size, TH.paper)
+    fillRect(g, x, y, size, 1, TH.cardHi)
+    fillRect(g, x, y, 1, size, TH.cardHi)
+    drawCenterStr(g, font, text, x + size / 2, y + Math.round((size - 9) / 2), color, false)
   }
 
   // ══════════════════════════════════════════════════════════════
@@ -1062,28 +1041,27 @@
   var HDR = { iconX: 12, iconY: 6, iconS: 16, titleX: 32, titleY: 10, divX: 92, subX: 98,
               refW: 66, refH: 16, refY: 7, closeX: 494, closeY: 8, closeS: 14 }
   var HEAD_Y = 58
-  // 단상 (1위 가운데) — 2026-12-19 비율 수정
-  //   · 단상 높이를 줄여(60/52/44 → 48/44/40) 값과 세부 문구가 알차게 차도록 했다
-  //   · 얼굴 메달 테 32 → 44 · 스킨 22 → 32 로 키워 단상을 꽉 채운다
+  // 단상 (1위 가운데) — 2026-12-19 비율 수정 · 사각 얼굴
+  //   · 단상 높이를 줄여(60/52/44 → 48/44/40) 값이 알차게 차도록 했다
+  //   · 둥근 메달 테를 빼고 마크 사각 얼굴만 36×36 으로 크게 — 1px 사각 테두리 + 그림자
   var POD_W = 150
   var POD_GAP = 8
   var POD_BOTTOM = 182
-  var POD_AV = 44        // 단상 얼굴 메달 테 크기
-  var POD_FACE = 32      // 그 안의 스킨 얼굴 크기 (메달 구멍 30.8 을 꽉 채우게 살짝 크게)
+  var POD_FACE = 36      // 단상 마크 사각 얼굴 크기 (원형 메달 테 없음)
   // idx = 표에서 몇 번째 사람인지. 동점이면 등수가 같아도 자리(왼쪽·가운데·오른쪽)는
   // 상위 3명으로 채운다 — 등수로 찾으면 동점자 한 명이 단상에서도 목록에서도 사라진다.
   var POD = [
-    { rank: 2, idx: 1, h: 44, crown: 'crownSilver', crownW: 14, crownH: 11, medal: 'medalSilver', pkey: 'podium2' },
-    { rank: 1, idx: 0, h: 48, crown: 'crownKing', crownW: 20, crownH: 16, medal: 'medalGold', pkey: 'podium1' },
-    { rank: 3, idx: 2, h: 40, crown: 'crownBronze', crownW: 14, crownH: 11, medal: 'medalBronze', pkey: 'podium3' }
+    { rank: 2, idx: 1, h: 44, crown: 'crownSilver', crownW: 14, crownH: 11, pkey: 'podium2' },
+    { rank: 1, idx: 0, h: 48, crown: 'crownKing', crownW: 20, crownH: 16, pkey: 'podium1' },
+    { rank: 3, idx: 2, h: 40, crown: 'crownBronze', crownW: 14, crownH: 11, pkey: 'podium3' }
   ]
   // 목록 · 내 순위 — 단상을 줄여 확보한 자리로 4등 이하 줄을 15 → 20 으로 키웠다 (4줄 + 휠 스크롤)
   var LIST_Y = 186
   var ROW_H = 20
   var LIST_ROWS = 4
   var LIST_X = 14
-  var ROW_AV = 18        // 목록 줄 얼굴 메달 테
-  var ROW_FACE = 14      // 그 안의 스킨 얼굴 (예전 10 → 14)
+  var ROW_FACE = 16      // 목록 줄 마크 사각 얼굴 크기 (원형 메달 테 없음)
+  var ME_FACE = 16       // 하단 내 순위 마크 사각 얼굴 크기
   var ME_Y = 268
   var ME_H = 22
 
@@ -1149,12 +1127,7 @@
       var gname = S.gradeName(gradeId)
       return S.cleanText(gname ? (gname + ' ' + name) : name)
     }
-    if (catId === 'life') {
-      var sid = a[0] || ''
-      var lv = parseInt(a[1], 10) || 0
-      if (!sid) return ''
-      return S.skillName(sid) + ' ' + lv + 'Lv'
-    }
+    // 생활 탭은 최고 분야(채광·농사 …)를 나누지 않고 값(종합 레벨)만 보여준다
     return ''
   }
 
@@ -1341,8 +1314,8 @@
       if (row) {
         var bigScale = def.rank === 1 ? 1.3 : (def.rank === 2 ? 1.15 : 1.05)
         var bigColor = def.rank === 1 ? TH.goldDk : (def.rank === 2 ? TH.silver : TH.bronze)
-        // 부가 정보(강화 아이템·생활 최고 스킬) — 1·2·3위 모두 값 아래에 새긴다.
-        // 세부 문구가 없는 분야(자산·전투·시간)는 값이 빈칸 가운데 오도록 조금 내린다.
+        // 부가 정보(강화 아이템·등급) — 1·2·3위 모두 값 아래에 새긴다.
+        // 세부 문구가 없는 분야(자산·생활·전투·시간)는 값이 빈칸 가운데 오도록 조금 내린다.
         var ex = extraText(cat.id, row.extra)
         var bigY
         var exY
@@ -1357,28 +1330,20 @@
       } else {
         drawCenterStr(g, font, '기록 없음', x + POD_W / 2, top + Math.round(def.h / 2) - 4, TH.inkFaint, false)
       }
-      // ── 아바타 · 메달 테 · 이름 · 왕관 (얼굴을 크게 — 메달 테 44 · 스킨 32)
-      var avSize = POD_AV
-      var avX = x + Math.round((POD_W - avSize) / 2)
-      var avY = top - avSize - 1 + Math.round(bob)
+      // ── 아바타 · 이름 · 왕관 — 둥근 원 메달 테 없이 마크 사각 얼굴만 (36×36 + 1px 사각 테)
+      var fs = POD_FACE
+      var avX = x + Math.round((POD_W - fs) / 2)
+      var avY = top - fs - 1 + Math.round(bob)
       var isMe = row && me && row.uuid === me
-      var mkey = isMe ? 'medalMeBig' : (def.medal + 'Big')
+      var avBorder = isMe ? TH.sage : (def.rank === 1 ? TH.gold : (def.rank === 2 ? TH.silver : TH.bronze))
       if (row) {
         var podFace = null
         try { podFace = faceTextureFor(row.uuid, row.name) } catch (eFc) { podFace = null }
+        avatarPlate(g, avX, avY, fs, avBorder, 2)
         var drewPodFace = false
-        if (podFace) {
-          var fs = POD_FACE
-          var fx = avX + Math.round((avSize - fs) / 2)
-          var fy = avY + Math.round((avSize - fs) / 2)
-          drewPodFace = drawFace(g, podFace, fx, fy, fs, true)
-        }
+        if (podFace) drewPodFace = drawFace(g, podFace, avX, avY, fs, true)
         if (!drewPodFace) {
-          drawCenterStr(g, font, initialOf(row.name), avX + avSize / 2, avY + Math.round((avSize - 9) / 2), def.rank === 1 ? TH.goldDk : TH.inkSoft, false)
-        }
-        // 메달 테 — 얼굴 위에 덮어 원형 프레임으로 마감한다
-        if (!txFit(g, mkey, avX, avY, avSize, avSize)) {
-          boxBorder(g, avX, avY, avSize, avSize, def.rank === 1 ? TH.gold : TH.edgeMid)
+          drawAvatarInitial(g, font, initialOf(row.name), avX, avY, fs, def.rank === 1 ? TH.goldDk : TH.inkSoft)
         }
         // 이름 (폭에 맞춰 자르고, 왼쪽에 왕관)
         var label = fitText(font, row.name, POD_W - 26)
@@ -1397,7 +1362,8 @@
           dot(g, cx + cw / 2, cy + Math.round(chh / 2), 2, def.rank === 1 ? TH.gold : (def.rank === 2 ? TH.silver : TH.bronze))
         }
       } else {
-        drawCenterStr(g, font, '-', x + POD_W / 2, avY + Math.round((avSize - 9) / 2), TH.inkFaint, false)
+        avatarPlate(g, avX, avY, fs, TH.edgeMid, 2)
+        drawCenterStr(g, font, '-', x + POD_W / 2, avY + Math.round((fs - 9) / 2), TH.inkFaint, false)
       }
     }
   }
@@ -1482,26 +1448,21 @@
       var ty = y + Math.round((ROW_H - 1 - 9) / 2)
       // 순위 — 오른쪽 정렬
       drawRightStr(g, font, String(e.rank), x + 26, ty, rankCol, false)
-      // 4위 이하 목록의 얼굴 — 메달 테 18 · 안쪽 스킨 14 (예전 14 / 10)
-      var ringKey = isMe ? 'medalMe' : (e.rank === 1 ? 'medalGold' : (e.rank === 2 ? 'medalSilver' : (e.rank === 3 ? 'medalBronze' : 'medalPlain')))
-      var ringX = x + 30
-      var ringY = y + Math.round((ROW_H - 1 - ROW_AV) / 2)
+      // 4위 이하 목록의 얼굴 — 둥근 메달 테 없이 마크 사각 얼굴 16×16 + 1px 사각 테
+      var avX = x + 30
+      var avY = y + Math.round((ROW_H - 1 - ROW_FACE) / 2)
+      var avCol = isMe ? TH.sage : rankCol
       var rowFace = null
       try { rowFace = faceTextureFor(e.uuid, e.name) } catch (eRf) { rowFace = null }
+      avatarPlate(g, avX, avY, ROW_FACE, avCol, 0)
       var drewRowFace = false
-      if (rowFace) {
-        var rfOff = Math.round((ROW_AV - ROW_FACE) / 2)
-        drewRowFace = drawFace(g, rowFace, ringX + rfOff, ringY + rfOff, ROW_FACE, true)
-      }
+      if (rowFace) drewRowFace = drawFace(g, rowFace, avX, avY, ROW_FACE, true)
       if (!drewRowFace) {
-        drawMiniCenter(g, font, initialOf(e.name), ringX + Math.round(ROW_AV / 2), ringY + Math.round(ROW_AV / 2) - 1, isMe ? TH.inkGreen : rankCol)
-      }
-      if (!txFit(g, ringKey, ringX, ringY, ROW_AV, ROW_AV)) {
-        boxBorder(g, ringX, ringY, ROW_AV, ROW_AV, rankCol)
+        drawAvatarInitial(g, font, initialOf(e.name), avX, avY, ROW_FACE, isMe ? TH.inkGreen : rankCol)
       }
       var nameColor = isMe ? TH.inkGreen : (e.rank <= 3 ? TH.ink : TH.inkSoft)
-      // 메달 테(x+30~x+48)와 이름 사이에 5px 여백 → x+53
-      drawStr(g, font, fitText(font, e.name, 200), x + 53, ty, nameColor, false)
+      // 사각 얼굴(x+30~x+45)과 이름 사이에 5px 여백 → x+51
+      drawStr(g, font, fitText(font, e.name, 200), x + 51, ty, nameColor, false)
       var ex = extraText(cat.id, e.extra)
       if (ex) {
         drawRightStr(g, font, fitText(font, ex, 108), x + rowW - 105, ty, extraColor(cat.id, e.extra), false)
@@ -1528,22 +1489,18 @@
       fillRect(g, LIST_X, y, WIN_W - 28, ME_H, TH.cardHi)
       boxBorder(g, LIST_X, y, WIN_W - 28, ME_H, TH.sage)
     }
-    var av = 18
+    // 하단 내 순위 아바타 — 둥근 메달 테 없이 마크 사각 얼굴 16×16 + 1px 사각 테
+    var av = ME_FACE
     var avX = LIST_X + 6
-    var avY = y + 2
+    var avY = y + Math.round((ME_H - av) / 2)
     var meUuid = myUuid()
     var meNm = myName()
     var meFace = null
     try { meFace = faceTextureFor(meUuid, meNm) } catch (eMf) { meFace = null }
+    avatarPlate(g, avX, avY, av, TH.sage, 0)
     var drewMeFace = false
-    if (meFace) {
-      var mfs = 12
-      var mfx = avX + Math.floor((av - mfs) / 2)
-      var mfy = avY + Math.floor((av - mfs) / 2)
-      drewMeFace = drawFace(g, meFace, mfx, mfy, mfs, true)
-    }
-    if (!drewMeFace) drawCenterStr(g, font, initialOf(meNm), avX + av / 2, avY + 4, TH.inkGreen, false)
-    if (!txFit(g, 'medalMe', avX, avY, av, av)) dot(g, avX + 9, avY + 9, 3, TH.sage)
+    if (meFace) drewMeFace = drawFace(g, meFace, avX, avY, av, true)
+    if (!drewMeFace) drawAvatarInitial(g, font, initialOf(meNm), avX, avY, av, TH.inkGreen)
     var tx = avX + av + 6
     drawStr(g, font, '내 순위', tx, y + 7, TH.inkGold, false)
     var rankText = S.fmtRank(me.rank)

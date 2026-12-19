@@ -32,7 +32,7 @@ global.RankingShared = (function () {
     },
     {
       id: 'life', label: '생활 마스터', short: '생활', icon: 'sprout',
-      unit: 'Lv', desc: '6대 생활 숙련 총합', higher: 'high'
+      unit: 'Lv', desc: '생활 숙련 종합 레벨', higher: 'high'
     },
     {
       id: 'combat', label: '전투 · 사냥', short: '전투', icon: 'sword',
@@ -125,7 +125,7 @@ global.RankingShared = (function () {
     var v = toInt(value)
     if (catId === 'wealth') return fmtMoney(v) + '원'
     if (catId === 'forge') return '+' + v + '강'
-    if (catId === 'life') return fmtInt(v) + ' Lv'
+    if (catId === 'life') return '종합 ' + fmtInt(v) + ' Lv'
     if (catId === 'combat') return fmtInt(v) + ' 킬'
     if (catId === 'play') return fmtTicks(v)
     return fmtInt(v)
