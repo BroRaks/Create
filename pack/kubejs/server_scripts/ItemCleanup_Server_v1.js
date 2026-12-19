@@ -3,9 +3,17 @@
 //
 // ── 목표 ────────────────────────────────────────────────────────
 //   바닥에 떨어진 아이템(minecraft:item 엔티티)만 15분마다 정리한다.
-//   30초 · 10초 · 5초 · 3 · 2 · 1초 전에 채팅으로 알린 뒤 정리하고,
-//   몇 개를 지웠는지 · 몇 개를 안전하게 남겼는지 한 줄로 알린다.
+//   30초 · 10초 · 5초 · 3 · 2 · 1초 전에 화면 아래(핫바 위) 반투명 배너로 알린 뒤 정리하고,
+//   몇 개를 지웠는지 · 몇 개를 안전하게 남겼는지 완료 배너로 알린다(채팅 방송 없음).
+//   10 · 5 · 3 · 2 · 1초에는 알림음(block.note_block.pling)도 함께 울린다.
 //   서버 렉의 큰 몫이 바닥 아이템이므로, 몹·기계·설치물은 손대지 않는다.
+//
+// ── 알림 (2026-12-20 변경 — 형락님 요청) ────────────────────────
+//   · 배너 : 접속자 전원에게 cleanup:banner 패킷 { kind, sec, title, sub, sound }
+//            → client_scripts/ItemCleanup_Client_v1.js 가 RenderGuiEvent$Post 에서 그린다
+//   · 소리 : 10 · 5 · 3 · 2 · 1초에만 player.playNotifySound(NOTE_BLOCK_PLING, PLAYERS, 1.0, 피치)
+//   · 채팅 : 접속자 전원 공지 없음. OP 명령 응답(reply)과 콘솔 로그만 남긴다
+//   · 공용 상수(문구 · 색 · 배치 · 피치) : startup_scripts/ItemCleanup_Shared_v1.js
 //
 // ── 절대 건드리지 않는 것 ───────────────────────────────────────
 //   1) 종류가 minecraft:item 이 아닌 모든 엔티티
@@ -60,6 +68,10 @@
   var KEY_ENABLED = 'itemcleanup_enabled'
   var KEY_INTERVAL = 'itemcleanup_interval_min'
   var ITEM_ID = 'minecraft:item'
+  var CH_BANNER = 'cleanup:banner'   // startup_scripts/ItemCleanup_Shared_v1.js 의 CHANNEL 과 같은 값
+  var SOUND_VOL = 1.0
+  // 공용 정의 — startup 스크립트가 먼저 로드된다. 없으면 같은 값의 폴백을 쓴다.
+  var SH = (typeof global !== 'undefined' && global.ItemCleanupShared) ? global.ItemCleanupShared : null
 
   // 남길 귀중품 (id 그대로 비교). 목록에 없는 id 는 아무 영향이 없으므로
   // 오타가 있어도 게임이 멈추지 않고 그 아이템만 보호에서 빠진다.
@@ -159,8 +171,9 @@
   }
 
   // ══════════════════════════════════════════════════════════════
-  // 2. 채팅 — 접속자 전원에게 한 줄
-  //    MinecraftServer.tell 이 있으면 그걸로, 없으면 접속자에게 직접.
+  // 2. 알림 — 핫바 위 배너 패킷 + 알림음 (채팅 방송 없음)
+  //    · 배너 : 접속자 전원에게 cleanup:banner 패킷 (클라이언트가 그림)
+  //    · 소리 : 10 · 5 · 3 · 2 · 1초에만 그 플레이어에게 playNotifySound
   // ══════════════════════════════════════════════════════════════
   function onlinePlayers(server) {
     var list = []
@@ -180,14 +193,103 @@
     return list
   }
 
-  function broadcast(server, text) {
-    if (!server || !text) return
+  // 공용 정의(Shared)가 있으면 그 문구/피치를 쓰고, 없으면 같은 값으로 돌아간다.
+  function countdownTitle(sec) {
+    if (SH && typeof SH.countdownTitle === 'function') { try { return String(SH.countdownTitle(sec)) } catch (e1) {} }
+    return '청소 ' + sec + '초 전'
+  }
+  function countdownSubtitle() {
+    if (SH && typeof SH.countdownSub === 'function') { try { return String(SH.countdownSub()) } catch (e1) {} }
+    return '바닥 아이템이 사라집니다 (방금 떨어진 아이템 · 귀중품 · 강화 장비 · Create 기계 위 제외)'
+  }
+  function doneTitle() {
+    if (SH && typeof SH.doneTitle === 'function') { try { return String(SH.doneTitle()) } catch (e1) {} }
+    return '청소 완료'
+  }
+  function errorTitle() {
+    if (SH && typeof SH.errorTitle === 'function') { try { return String(SH.errorTitle()) } catch (e1) {} }
+    return '청소 오류'
+  }
+  function errorSubtitle() {
+    if (SH && typeof SH.errorSub === 'function') { try { return String(SH.errorSub()) } catch (e1) {} }
+    return '정리 중 오류가 났습니다. 서버 로그를 확인해 주세요.'
+  }
+  function soundPitchFor(sec) {
+    if (SH && typeof SH.soundPitch === 'function') { try { return Number(SH.soundPitch(sec)) || 0 } catch (e1) {} }
+    if (sec === 10 || sec === 5) return 1.0
+    if (sec === 3) return 1.1
+    if (sec === 2) return 1.2
+    if (sec === 1) return 1.35
+    return 0
+  }
+  function soundVolume() {
+    if (SH && SH.SOUND_VOL !== undefined) { var v = Number(SH.SOUND_VOL); if (v > 0 && isFinite(v)) return v }
+    return SOUND_VOL
+  }
+
+  function sendBanner(server, payload) {
+    if (!server || !payload) return 0
     var players = onlinePlayers(server)
-    if (players.length === 0) return   // 아무도 없으면 알릴 필요 없다 (정리는 그대로 한다)
-    try { server.tell(text); return } catch (e1) {}
+    if (players.length === 0) return 0   // 아무도 없으면 보낼 곳이 없다 (정리는 그대로 한다)
+    var sent = 0
     for (var i = 0; i < players.length; i++) {
-      try { players[i].tell(text) } catch (e2) {}
+      var p = players[i]
+      if (!p) continue
+      try {
+        if (typeof p.sendData === 'function') { p.sendData(CH_BANNER, payload); sent++ }
+      } catch (e1) {}
     }
+    return sent
+  }
+
+  // 알림음 — 1.21.1 SoundEvents.NOTE_BLOCK_PLING (Holder 로 감싸진 경우 value() 로 벗긴다)
+  var SE_CLASS = 0
+  var SE_TRIED = false
+  function soundEventsClass() {
+    if (!SE_TRIED) {
+      SE_TRIED = true
+      try { SE_CLASS = Java.loadClass('net.minecraft.sounds.SoundEvents') || false } catch (eSe) { SE_CLASS = false }
+    }
+    return SE_CLASS || null
+  }
+  var SS_CLASS = 0
+  var SS_TRIED = false
+  function soundSourceClass() {
+    if (!SS_TRIED) {
+      SS_TRIED = true
+      try { SS_CLASS = Java.loadClass('net.minecraft.sounds.SoundSource') || false } catch (eSs) { SS_CLASS = false }
+    }
+    return SS_CLASS || null
+  }
+  function notePlingEvent() {
+    var se = soundEventsClass()
+    if (!se) return null
+    try {
+      var raw = se.NOTE_BLOCK_PLING
+      if (raw === undefined || raw === null) return null
+      try { if (typeof raw.value === 'function') { var v = raw.value(); if (v) return v } } catch (e1) {}
+      return raw
+    } catch (e2) { return null }
+  }
+
+  // 그 초(10 · 5 · 3 · 2 · 1)에만 그 플레이어에게 알림음을 보낸다.
+  function playCountdownSound(player, sec) {
+    if (!player) return false
+    var pitch = soundPitchFor(sec)
+    if (!(pitch > 0)) return false
+    var ev = notePlingEvent()
+    if (!ev) return false
+    var ss = soundSourceClass()
+    if (!ss) return false
+    var src = ss.PLAYERS
+    if (!src) return false
+    try {
+      if (typeof player.playNotifySound === 'function') {
+        player.playNotifySound(ev, src, soundVolume(), pitch)
+        return true
+      }
+    } catch (e1) {}
+    return false
   }
 
   function reply(ctx, text) {
@@ -202,22 +304,24 @@
     try { ctx.source.sendSystemMessage(text) } catch (e2) {}
   }
 
-  function countdownMessage(sec) {
-    if (sec >= 30) {
-      return Text.gold('[청소] ' + sec + '초 뒤 바닥에 떨어진 아이템을 정리합니다. ' +
-        '(귀중품 · 강화 장비 · 방금 떨어진 것 · Create 기계 위 아이템은 그대로 둡니다)')
-    }
-    if (sec > 5) return Text.yellow('[청소] ' + sec + '초 뒤 바닥 아이템을 정리합니다.')
-    if (sec === 5) return Text.yellow('[청소] 5초 뒤 정리합니다.')
-    return Text.red('[청소] ' + sec + '초 뒤 정리합니다.')
-  }
-
   function announceCountdown(server, sec) {
-    broadcast(server, countdownMessage(sec))
+    var pitch = soundPitchFor(sec)
+    sendBanner(server, {
+      kind: 'countdown',
+      sec: sec,
+      title: countdownTitle(sec),
+      sub: countdownSubtitle(),
+      sound: pitch > 0 ? pitch : 0
+    })
+    if (!(pitch > 0)) return   // 30 · 60 · 4초 등에는 소리 없음
+    var players = onlinePlayers(server)
+    for (var i = 0; i < players.length; i++) {
+      try { playCountdownSound(players[i], sec) } catch (e1) {}
+    }
   }
 
-  function resultMessage(r) {
-    if (!r) return Text.gray('[청소] 아직 정리한 적이 없습니다.')
+  function resultSummary(r) {
+    if (!r) return ''
     var kept = []
     if (r.protectedCount > 0) kept.push('귀중품·보호 ' + r.protectedCount)
     if (r.unknownAgeCount > 0) kept.push('나이 확인 불가 ' + r.unknownAgeCount)
@@ -226,12 +330,17 @@
     if (r.createCount > 0) kept.push('Create 기계 위 ' + r.createCount)
     if (r.infiniteCount > 0) kept.push('수명 무한 ' + r.infiniteCount)
     var tail = kept.length > 0 ? ' — 남긴 것: ' + kept.join(' · ') : ''
-    if (r.removed <= 0) {
-      return Text.gray('[청소] 정리할 바닥 아이템이 없습니다.' + tail)
-    }
-    var head = '[청소] 바닥 아이템 ' + r.removed + '개'
+    if (r.removed <= 0) return '정리할 바닥 아이템이 없습니다.' + tail
+    var head = '바닥 아이템 ' + r.removed + '개'
     if (r.itemCount > r.removed) head += '(스택 ' + r.itemCount + '개)'
-    return Text.aqua(head + '를 정리했습니다.' + tail)
+    return head + '를 정리했습니다.' + tail
+  }
+
+  function resultMessage(r) {
+    if (!r) return Text.gray('[청소] 아직 정리한 적이 없습니다.')
+    var summary = resultSummary(r)
+    if (r.removed <= 0) return Text.gray('[청소] ' + summary)
+    return Text.aqua('[청소] ' + summary)
   }
 
   // ══════════════════════════════════════════════════════════════
@@ -626,8 +735,11 @@
       r = sweep(server)
     } catch (e) {
       warn('정리 중 오류: ' + e)
-      var line = Text.red('[청소] 정리 중 오류가 났습니다. 서버 로그를 확인해 주세요.')
-      broadcast(server, line)
+      // 오류 안내도 채팅 방송 대신 배너로 띄운다.
+      sendBanner(server, { kind: 'error', sec: 0, title: errorTitle(), sub: errorSubtitle() })
+      if (actor) {
+        try { reply(actor, Text.red('[청소] 정리 중 오류가 났습니다. 서버 로그를 확인해 주세요.')) } catch (eA) {}
+      }
       return null
     }
     S.last = r
@@ -637,14 +749,12 @@
         ' · 나이 불명 ' + r.unknownAgeCount + ' · 스택 불명 ' + r.unknownStackCount +
         ' · 레벨 ' + r.levels + ' · 오류 ' + r.errors)
     } catch (e2) {}
-    var msg = resultMessage(r)
-    // 정리 결과는 서버 전체 공지다 (지워진 아이템은 모두의 것이다).
-    // 콘솔/명령 블록에서 돌렸으면 플레이어가 없으니 로그로 남긴다.
-    broadcast(server, msg)
+    var summary = resultSummary(r)
+    // 완료 배너 — 접속자 전원에게 (채팅 방송은 하지 않는다)
+    sendBanner(server, { kind: 'done', sec: 0, title: doneTitle(), sub: summary })
+    // OP 명령(/청소 · /청소 지금)으로 돌렸을 때만 명령 실행자에게 응답 (콘솔 포함)
     if (actor) {
-      try {
-        if (!actor.source.player) reply(actor, msg)
-      } catch (eA) {}
+      try { reply(actor, resultMessage(r)) } catch (eA) {}
     }
     return r
   }
