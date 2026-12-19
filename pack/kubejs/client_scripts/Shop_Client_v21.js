@@ -15,8 +15,10 @@
 //     구매하기 · 장바구니 담기 · 판매 · 전부 팔기) · 장바구니 서버 저장 · 일괄 결제 · 거래기록 ·
 //     OP 상점 관리 · 수량·확인 모달 · 1시간 자동 시세 변동
 //
-// 감사 수정 (2026-12-16): 관리자 가격 역전(매입 x 1.05 >= 구매) 사전 차단,
-// 손상 장비 판매가 내구도 비례임을 총 판매가에 표시. 서버가 최종 검증한다.
+// 감사 수정 (2026-12-16): 관리자 가격 역전(매입 x 1.05 >= 구매) 사전 차단. 서버가 최종 검증한다.
+// 2026-12-19 (형락님 "상점에 내구도 달은 갑옷 장비들은 못팔게해줘"): 내구도가 닳은 장비는 판매 불가.
+//   서버가 damagedCountsText 로 손상 보유 수를 내려주면 카드 툴팁·상세·수량 창에
+//   '내구도 손상 · 판매 불가' 안내를 띄우고, 손상분만 있으면 판매 단추를 '판매 불가' 로 잠근다.
 // 이전 Shop_Client_v20.js 는 지우고 이 파일만 넣어 주세요.
 // 필요: kubejs/startup_scripts/Shop_Shared_v2.js + Shop_Server_v12.js (그대로 사용)
 //
@@ -1834,6 +1836,7 @@
       selfName: unescapeField(nbtStr(d, 'selfName')),
       shopItems: shopItems,
       invCounts: parseInvCounts(joinedText(d, 'invCountsText')),
+      damagedCounts: parseInvCounts(joinedText(d, 'damagedCountsText')),
       heldItemId: nbtStr(d, 'heldItemId'),
       heldItemComponents: unescapeField(joinedText(d, 'heldItemComponents')),
       heldItemName: flattenStr(unescapeField(nbtStr(d, 'heldItemName'))),
@@ -2109,6 +2112,7 @@
     // 카드 한 장
     function drawCard(g, font, x, y, w, h, entry, obj, selected, hovered, mx, my) {
       var invN = invCount(obj)
+      var invDmg = damagedCount(obj)
       var bStyle = badgeStyle(obj.badge)
       drawCardFrame(g, x, y, w, h, selected ? 'sel' : (hovered ? 'hov' : 'normal'))
 
@@ -2225,6 +2229,7 @@
         }
         lines.push({ text: '재고: ' + (obj.stock < 0 ? '무제한' : (obj.stock === 0 ? '품절' : obj.stock + '개')), color: TH.inkGreen })
         lines.push({ text: '보유: ' + invN + '개', color: TH.ink })
+        if (invDmg > 0 && obj.sellPrice > 0) lines.push({ text: '내구도 손상 ' + invDmg + '개 · 판매 불가', color: TH.inkRed })
         if (obj.buyPrice > 0 && obj.sellPrice <= 0) lines.push({ text: '구매전용 상품', color: TH.inkGoldHi })
         if (obj.buyPrice <= 0 && obj.sellPrice > 0) lines.push({ text: '판매전용 상품', color: TH.inkGreen })
         lines.push({ text: '클릭하여 선택 · 더블클릭하면 상세 창', color: TH.inkFaint })
@@ -2434,6 +2439,7 @@
       var mStock = Number(obj.stock)
       if (isNaN(mStock)) mStock = -1
       var dynOn = parseDynamic(obj.dynamic) === 1
+      var dmgN = damagedCount(obj)
 
       // 버튼 자리 (아래에서부터)
       var secH = 12
@@ -2488,9 +2494,13 @@
       }
       drawCenterStr(g, font, fitText(font, entryDisplayName(obj), w - 20), x + Math.floor(w / 2), ribY + Math.floor((ribH - 8) / 2), TH.offwhite, false)
 
-      // 설명
+      // 설명 (내구도가 닳은 장비를 보유 중이면 판매 불가 안내를 먼저 보여 준다)
       var desc = ''
-      if (obj.componentsStr) {
+      var descCol = TH.inkSoft
+      if (dmgN > 0 && obj.sellPrice > 0) {
+        desc = '내구도 손상 ' + dmgN + '개 · 판매 불가\n수리 후 판매해 주세요'
+        descCol = TH.inkRed
+      } else if (obj.componentsStr) {
         var cl = customTooltipLines(obj)
         desc = cl.length > 0 ? cl[0].text : '인챈트·커스텀 데이터가 붙은 상품입니다.'
       } else {
@@ -2498,7 +2508,7 @@
       }
       var dl = wrapLines(font, desc, innerW, descH > 9 ? 2 : 1)
       for (var di = 0; di < dl.length; di++) {
-        drawCenterStr(g, font, dl[di], x + Math.floor(w / 2), descY + di * 9, TH.inkSoft, false)
+        drawCenterStr(g, font, dl[di], x + Math.floor(w / 2), descY + di * 9, descCol, false)
       }
 
       // 정보 격자 (2열 × 3행)
@@ -2605,7 +2615,9 @@
         fn: () => {
           if (uSell <= 0) return
           if (haveBundles < 1) {
-            state.statusMsg = '팔 수 있는 ' + entryDisplayName(obj) + ' 이(가) 없습니다.'
+            state.statusMsg = dmgN > 0
+              ? '내구도가 닳은 장비는 판매할 수 없습니다. 수리 후 판매해 주세요.'
+              : ('팔 수 있는 ' + entryDisplayName(obj) + ' 이(가) 없습니다.')
             return
           }
           state.selId = obj.id
@@ -3152,6 +3164,7 @@
         var totalSell = sellTotalPrice(mObj, qtyNum)
         var have = invCount(mObj)
         var haveBundles = Math.floor(have / unit)
+        var dmgModal = damagedCount(mObj)
         var mStock = Number(mObj.stock)
         if (isNaN(mStock)) mStock = -1
         var dynOn = parseDynamic(mObj.dynamic) === 1
@@ -3215,10 +3228,13 @@
         g.fill(mx0 + 12, my0 + 68, mx0 + mw - 12, my0 + 69, (0x556E6654 | 0))
         drawStr(g, font, '총 ' + totalItems + '개', mx0 + 12, my0 + 72, TH.ink, false)
         var haveStr = '보유: ' + have + '개'
-        drawRightStr(g, font, haveStr, mx0 + mw - 12, my0 + 72, TH.inkGreen, false)
+        if (dmgModal > 0 && mObj.sellPrice > 0) haveStr = '보유: ' + have + '개 · 손상 ' + dmgModal + '개'
+        drawRightStr(g, font, haveStr, mx0 + mw - 12, my0 + 72, dmgModal > 0 && mObj.sellPrice > 0 ? TH.inkRed : TH.inkGreen, false)
         drawStr(g, font, '총 구매가: ' + (uBuy > 0 ? SHARED.formatMoney(totalBuy) + '원' : '불가'), mx0 + 12, my0 + 84, TH.inkGold, false)
-        drawStr(g, font, fitText(font, '총 판매가: ' + (mObj.sellPrice > 0 ? (SHARED.formatMoney(totalSell) + '원 (손상 시 내구도 비례)') : '불가'), mw - 24), mx0 + 12, my0 + 95, TH.inkGreen, false)
-        if (dynOn) {
+        drawStr(g, font, fitText(font, '총 판매가: ' + (mObj.sellPrice > 0 ? (SHARED.formatMoney(totalSell) + '원') : '불가'), mw - 24), mx0 + 12, my0 + 95, TH.inkGreen, false)
+        if (dmgModal > 0 && mObj.sellPrice > 0) {
+          drawStr(g, font, fitText(font, '내구도 손상 ' + dmgModal + '개 · 판매 불가 (수리 후 판매)', mw - 24), mx0 + 12, my0 + 106, TH.inkRed, false)
+        } else if (dynOn) {
           drawStr(g, font, fitText(font, '시세 ' + rateText(mObj) + '  (기본가 대비 ' + rateOf(mObj) + '%)', mw - 24), mx0 + 12, my0 + 106, rateColor(mObj), false)
         } else if (mObj.buyPrice > 0 || mObj.sellPrice > 0) {
           drawStr(g, font, '고정가 상품', mx0 + 12, my0 + 106, TH.inkFaint, false)
@@ -3240,9 +3256,11 @@
             mc.player.sendData('shop:buy', { id: sid, qty: qv })
           }
         })
-        var canSell = mObj.sellPrice > 0
+        // 내구도가 닳은 장비만 있으면 판매 단추를 잠가(=판매 불가) 패킷을 보내지 않는다
+        var dmgOnly = dmgModal > 0 && haveBundles < 1
+        var canSell = mObj.sellPrice > 0 && !dmgOnly
         var b2X = mx0 + 12 + bW + 4
-        drawButton(g, font, b2X, sbY, bW, 18, '판매', { kind: 'red', active: canSell, hovered: hit(mx, my, b2X, sbY, bW, 18) })
+        drawButton(g, font, b2X, sbY, bW, 18, dmgOnly ? '판매 불가' : '판매', { kind: 'red', active: canSell, hovered: hit(mx, my, b2X, sbY, bW, 18) })
         clickAreas.push({
           x: b2X, y: sbY, w: bW, h: 18,
           fn: () => {
@@ -3299,6 +3317,15 @@
       var byId = state.invCounts[String(entry.id)]
       if (byId !== undefined && byId !== null) return Number(byId) || 0
       if (!entry.componentsStr) return Number(state.invCounts[String(entry.itemId)] || 0)
+      return 0
+    }
+
+    // 내구도가 닳아 판매할 수 없는 보유 수 (서버 damagedCountsText)
+    function damagedCount(entry) {
+      if (!entry || !state.damagedCounts) return 0
+      var byId = state.damagedCounts[String(entry.id)]
+      if (byId !== undefined && byId !== null) return Number(byId) || 0
+      if (!entry.componentsStr) return Number(state.damagedCounts[String(entry.itemId)] || 0)
       return 0
     }
 
@@ -3753,6 +3780,7 @@
       state.selfName = newState.selfName
       state.shopItems = newState.shopItems
       state.invCounts = newState.invCounts
+      state.damagedCounts = newState.damagedCounts
       state.heldItemId = newState.heldItemId
       state.heldItemComponents = newState.heldItemComponents
       state.heldItemName = newState.heldItemName

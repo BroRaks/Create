@@ -14,8 +14,9 @@
 //      부활과 원목 옛 가격(기계톱 차익)도 되돌린다.
 //   5) 장바구니/단일 구매 지급은 실제로 늘어난 개수로 검증하고, 롤백은 지급된
 //      일반 아이템만 회수한다(원래 있던 인챈트/손상 장비 회수 방지).
-//   6) 판매: 손상 장비는 내구도 비례 매입, 인챈트/각인/커스텀 데이터·내용물 든
-//      가방은 일반가로 팔지 않는다(보유 수량 표시도 팔 수 있는 것만 센다).
+//   6) 판매: 내구도가 닳은 장비는 판매 불가(2026-12-19 형락님 "상점에 내구도 달은 갑옷
+//      장비들은 못팔게해줘"), 인챈트/각인/커스텀 데이터·내용물 든 가방은 일반가로
+//      팔지 않는다(보유 수량 표시도 팔 수 있는 것만 센다).
 //   7) 요청 속도 제한 + 상점 목록 캐시 + 보유 수량 1회 스캔으로 577종 전체
 //      스캔 비용을 줄이고, 판매전용은 거래 시점에도 강제한다.
 //   8) /상점 진단 OP 전용. 동적 시세 펌프 차익을 가격 감사에서 시뮬레이션한다.
@@ -3525,7 +3526,25 @@
     return false
   }
 
-  // 내구도 비율 (1 = 새것). 손상 장비 매입가 비례 계산용.
+  // 내구도가 1이라도 닳은 장비(갑옷·무기·도구 등 내구도 있는 모든 아이템)인가.
+  //   isDamageableItem() 은 내구도 시스템이 없는 일반 아이템이면 false → 영향 없음.
+  //   isDamaged() 는 1.21.1 ItemStack 에서 isDamageableItem() && getDamageValue() > 0 이다.
+  function stackIsDamaged(stack) {
+    if (!stack || stack.isEmpty()) return false
+    try {
+      var damageable = false
+      if (typeof stack.isDamageableItem === 'function') damageable = Boolean(stack.isDamageableItem())
+      else if (typeof stack.getMaxDamage === 'function') damageable = Number(stack.getMaxDamage()) > 0
+      if (!damageable) return false
+      if (typeof stack.isDamaged === 'function') {
+        try { if (stack.isDamaged()) return true } catch (eD) {}
+      }
+      if (typeof stack.getDamageValue === 'function') return Number(stack.getDamageValue()) > 0
+    } catch (e) {}
+    return false
+  }
+
+  // 내구도 비율 (1 = 새것). 구매 롤백 비교용(지급된 새 아이템 판정).
   function stackDamageFactor(stack) {
     try {
       var max = Number(stack.getMaxDamage())
@@ -3540,7 +3559,7 @@
   }
 
   // 이 스택을 이 상품으로 팔 수 있는지 + 가격 비율.
-  // 반환 { ok, factor, reason } reason: '' | 'contents' | 'valuable' | 'mismatch'
+  // 반환 { ok, factor, reason } reason: '' | 'contents' | 'valuable' | 'damaged' | 'mismatch'
   function stackSellInfo(stack, entry) {
     if (!stack || stack.isEmpty()) return { ok: false, factor: 0, reason: 'mismatch' }
     if (String(stack.id) !== String(entry.itemId)) return { ok: false, factor: 0, reason: 'mismatch' }
@@ -3551,13 +3570,16 @@
       if (compsKey(readComponents(stack)) !== compsKey(want)) {
         return { ok: false, factor: 0, reason: 'mismatch' }
       }
+      if (stackIsDamaged(stack)) return { ok: false, factor: 0, reason: 'damaged' }
       return { ok: true, factor: 1, reason: '' }
     }
     if (hasValuableComponents(stack)) return { ok: false, factor: 0, reason: 'valuable' }
-    return { ok: true, factor: stackDamageFactor(stack), reason: '' }
+    // 내구도가 닳은 장비는 일반 상품으로 팔 수 없다 — 수리 후 판매
+    if (stackIsDamaged(stack)) return { ok: false, factor: 0, reason: 'damaged' }
+    return { ok: true, factor: 1, reason: '' }
   }
 
-  // 실제로 팔 수 있는 개수 (인챈트/각인/내용물 든 것은 제외, 손상 장비는 포함)
+  // 실제로 팔 수 있는 개수 (인챈트/각인/내용물 든 것·내구도가 닳은 장비는 제외)
   function countSellable(player, entry) {
     var have = 0
     var inv = player.inventory
@@ -3568,13 +3590,26 @@
     return have
   }
 
-  // 판매 계획: 어떤 칸에서 몇 개를, 어떤 비율로 팔지 정한다.
-  // 온전한 것부터 팔아 표시가와 가깝게 하고, 손상분은 비율만큼만 받는다.
+  // 이 상품으로 볼 때 '내구도가 닳아서'만 못 파는 개수 — 안내 문구용
+  function countDamagedFor(player, entry) {
+    var n = 0
+    var inv = player.inventory
+    for (var i = 0; i < 36; i++) {
+      var st = inv.getItem(i)
+      if (!st || st.isEmpty() || String(st.id) !== String(entry.itemId)) continue
+      if (stackSellInfo(st, entry).reason === 'damaged') n += Number(st.count)
+    }
+    return n
+  }
+
+  // 판매 계획: 어떤 칸에서 몇 개를 팔지 정한다.
+  // 내구도가 닳은 장비·인챈트/각인/내용물 든 것은 제외하고, 팔 수 있는 것만 계획한다.
   function planSell(player, entry, qty) {
     var want = Math.floor(Number(qty) || 0)
     var lines = []
     var excludedContents = 0
     var excludedValuable = 0
+    var excludedDamaged = 0
     var inv = player.inventory
     for (var i = 0; i < 36; i++) {
       var st = inv.getItem(i)
@@ -3583,6 +3618,7 @@
       if (!info.ok) {
         if (info.reason === 'contents') excludedContents += Number(st.count)
         else if (info.reason === 'valuable') excludedValuable += Number(st.count)
+        else if (info.reason === 'damaged') excludedDamaged += Number(st.count)
         continue
       }
       lines.push({ slot: i, stack: st, count: Number(st.count), factor: info.factor, take: 0 })
@@ -3593,17 +3629,16 @@
     })
     var left = want
     var total = 0
-    var damagedUnits = 0
     for (var j = 0; j < lines.length && left > 0; j++) {
       var take = Math.min(left, lines[j].count)
       lines[j].take = take
       total += take
       left -= take
-      if (lines[j].factor < 1) damagedUnits += take
     }
     return {
-      lines: lines, total: total, damagedUnits: damagedUnits,
-      excludedContents: excludedContents, excludedValuable: excludedValuable
+      lines: lines, total: total,
+      excludedContents: excludedContents, excludedValuable: excludedValuable,
+      excludedDamaged: excludedDamaged
     }
   }
 
@@ -3985,13 +4020,14 @@
   // 인벤토리 보유 수량을 "상품ID=개수" 줄로 만들어 클라이언트에 보낸다.
   // 감사 수정: 예전에는 상품 577종 x 인벤토리 36칸을 매번 스캔했다.
   // 이제 인벤토리를 한 번만 스캔해 아이템별 개수를 만들고 상품마다 조회만 한다.
-  // 개수는 '팔 수 있는 것' 기준이다(인챈트/각인/내용물 든 것은 제외).
+  // 개수는 '팔 수 있는 것' 기준이다(인챈트/각인/내용물 든 것·내구도가 닳은 장비는 제외).
   function encodeInvCounts(player, shop) {
     var byItem = {}
     var inv = player.inventory
     for (var i = 0; i < 36; i++) {
       var st = inv.getItem(i)
       if (!st || st.isEmpty()) continue
+      if (stackIsDamaged(st)) continue
       var id = String(st.id)
       var rec = byItem[id]
       if (!rec) {
@@ -4024,6 +4060,31 @@
       done[itemKey] = true
       var rr = byItem[itemKey]
       lines.push(escapeField(itemKey) + '=' + (rr ? rr.plain : 0))
+    }
+    return lines.join('\n')
+  }
+
+  // 내구도가 닳은 장비 보유 수량 — "상품ID=개수" 줄. 클라이언트가 '내구도 손상 · 판매 불가'
+  // 안내를 띄우는 데 쓴다. 인챈트·각인 등 값어치 있는 데이터가 붙은 것과 내용물 든 것은
+  // 어차피 다른 이유로 못 팔므로 여기서는 세지 않는다(순수 내구도 때문임을 분명히).
+  function encodeDamagedCounts(player, shop) {
+    var byItem = {}
+    var inv = player.inventory
+    for (var i = 0; i < 36; i++) {
+      var st = inv.getItem(i)
+      if (!st || st.isEmpty()) continue
+      if (!stackIsDamaged(st)) continue
+      if (stackHasContents(st)) continue
+      if (hasValuableComponents(st)) continue
+      var id = String(st.id)
+      byItem[id] = (byItem[id] || 0) + Number(st.count)
+    }
+    var lines = []
+    for (var j = 0; j < shop.length; j++) {
+      var entry = shop[j]
+      if (entry.componentsStr) continue
+      var c = byItem[String(entry.itemId)] || 0
+      if (c > 0) lines.push(String(entry.id) + '=' + c)
     }
     return lines.join('\n')
   }
@@ -4081,6 +4142,7 @@
       selfName: escapeField(me),
       shopText: shopText,
       invCountsText: encodeInvCounts(player, shop),
+      damagedCountsText: encodeDamagedCounts(player, shop),
       heldItemId: heldId,
       heldItemComponents: escapeField(heldComps),
       heldItemName: escapeField(heldName),
@@ -4094,6 +4156,7 @@
     }
     putChunked(payload, 'shopText', payload.shopText)
     putChunked(payload, 'invCountsText', payload.invCountsText)
+    putChunked(payload, 'damagedCountsText', payload.damagedCountsText)
     putChunked(payload, 'heldItemComponents', payload.heldItemComponents)
     putChunked(payload, 'favsText', payload.favsText)
     putChunked(payload, 'logsText', payload.logsText)
@@ -4927,11 +4990,12 @@
     var unit = Math.max(1, Math.floor(Number(entry.count) || 1))
     var totalItems = unit * qty
     // 감사 수정: 팔 수 있는 스택만 계획한다 — 인챈트/각인/커스텀 데이터와
-    // 내용물 든 가방은 제외하고, 손상 장비는 내구도 비율로 계산한다.
+    // 내용물 든 가방, 내구도가 닳은 장비(2026-12-19)는 제외한다.
     var plan = planSell(p, entry, totalItems)
     if (plan.total < totalItems) {
       var hint = ''
-      if (entry.componentsStr) hint = ' (인챈트·커스텀 데이터가 똑같은 것만 팔 수 있습니다)'
+      if (plan.excludedDamaged > 0) hint = ' (내구도가 닳은 장비는 판매할 수 없습니다. 수리 후 판매해 주세요. 손상 ' + plan.excludedDamaged + '개)'
+      else if (entry.componentsStr) hint = ' (인챈트·커스텀 데이터가 똑같은 것만 팔 수 있습니다)'
       else if (plan.excludedContents > 0) hint = ' (내용물이 든 가방·상자는 팔 수 없습니다. 안을 먼저 비워 주세요)'
       else if (plan.excludedValuable > 0) hint = ' (인챈트·각인 등 데이터가 붙은 장비는 일반가로 팔 수 없습니다)'
       sendShopState(server, p, '아이템이 부족합니다. (필요: ' + totalItems + '개 / 팔 수 있는 보유: ' + plan.total + '개)' + hint)
@@ -4945,7 +5009,7 @@
     // v12: 생활 숙련 판매 보너스 — 화면 가격에 배율을 곱해 실제 입금액을 정한다
     var lifePct = lifeSellPct(p)
     var rateBefore = clampRate(entry.priceRate)
-    // v19 단계 합산에 개당 내구도 비율을 곱한다 (온전하면 예전 총액과 동일)
+    // v19 단계 합산 — 팔 수 있는 스택은 모두 온전한 장비라 factor 는 1 (곱셈은 그대로 둠)
     var weighted = 0
     var unitIndex = 0
     for (var li = 0; li < plan.lines.length; li++) {
@@ -4978,7 +5042,7 @@
           '원 입금, 나머지는 기록 ' + txId + ' 로 남겼으니 관리자에게 알려 주세요)')
         return
       }
-      // 입금 실패 → 꺼낸 스택을 손상 상태 그대로 되돌린다
+      // 입금 실패 → 꺼낸 스택을 원래 상태 그대로 되돌린다(새 아이템 지급이 아님)
       if (restoreSellPlan(plan)) {
         journalRemove(server, txId)
         sendShopState(server, p, 'Numismatics 은행 입금에 실패했습니다.')
@@ -5001,7 +5065,7 @@
       rateNote = ' [시세 ' + (d >= 0 ? '+' : '') + d + '% → ' + entry.priceRate + '%]'
     }
     var lifeNote = lifePct === 100 ? '' : (' [생활 숙련 ' + lifePct + '%]')
-    var dmgNote = plan.damagedUnits > 0 ? ' (손상 장비 ' + plan.damagedUnits + '개는 내구도 비례)' : ''
+    var dmgNote = plan.excludedDamaged > 0 ? ' (내구도가 닳은 장비 ' + plan.excludedDamaged + '개는 판매 불가로 남겼습니다)' : ''
     sendShopState(server, p, '판매 완료! ' + qty + '개 (+' + SHARED.formatMoney(income) + '원)' + lifeNote + rateNote + dmgNote)
   }
 
@@ -5047,8 +5111,10 @@
     var have = countSellable(p, entry)
     var bundles = Math.floor(have / unit)
     if (bundles < 1) {
+      var dmgHave = countDamagedFor(p, entry)
       var hint = entry.componentsStr ? ' (인챈트·커스텀 데이터가 똑같은 것만 팔 수 있습니다)'
-        : ' (인챈트·각인·내용물이 든 아이템은 일반가로 팔 수 없습니다)'
+        : (dmgHave > 0 ? ' (내구도가 닳은 장비는 판매할 수 없습니다. 수리 후 판매해 주세요. 손상 ' + dmgHave + '개)'
+          : ' (인챈트·각인·내용물이 든 아이템은 일반가로 팔 수 없습니다)')
       sendShopState(server, p, '팔 수 있는 아이템이 부족합니다. (팔 수 있는 보유: ' + have + '개)' + hint)
       return
     }
