@@ -1,19 +1,23 @@
-# 🎙️ 그룹 보이스 — G 키 (VoiceGroup v1 · 인벤토리 9탭 일체형 다크 베이지 & 올리브)
+# 🎙️ 그룹 보이스 — `` ` `` 키 (VoiceGroup v1 · 인벤토리 9탭 일체형 다크 베이지 & 올리브)
 
 NeoForge 1.21.1 / KubeJS 2101.7.2 / Plasmo Voice 2.2.1 + **pv-addon-groups 2.0.0-beta.2** 기준.
 (2026-12-19 형락님 요청 — "G키에다 그룹보이스설정 UI 따로 만들고 초대하면 채팅에 따로 떠서 수락눌러서 받을수도있고
 G키 눌러들어와서 그룹 수락할수도있고 따로 그룹목록나와서 가입신청 보낼수있게 해줘")
 
-`G` 키로 여는 **그룹 보이스 전용 창**입니다. 파티(`Party_*`)와는 **독립된 별도 시스템**이고,
+`` ` `` 키로 여는 **그룹 보이스 전용 창**입니다. 파티(`Party_*`)와는 **독립된 별도 시스템**이고,
 뒤에서는 Plasmo Voice 그룹 애드온(`pv-addon-groups`)의 서버 API(`GroupsApi`)를 그대로 씁니다 —
 그래서 여기서 만든 그룹·가입·초대는 **실제 Plasmo Voice 그룹 보이스**로 이어집니다(거리·차원 무관, 그룹원 전용).
 인벤토리(`Life_Client_v18`)·파티(`Party_Client_v2`)·우편함과 같은 **다크 베이지 & 올리브 양피지 톤**,
 같은 9탭 사이드 독(`life_parchment`)과 같은 틀·단추·토글(`party_parchment`)을 씁니다.
 
+> 2026-12-19 형락님 단축키 일괄 정리: 그룹 보이스 UI는 `` ` `` · 그룹 보이스 입력 모드 토글은 **G** ·
+> 파티 보이스 입력 모드 토글은 **P** · 제트팩 엔진은 **J** · 제트팩 호버 모드는 **H** 입니다.
+
 ## 조작 한눈에
 
 ```
-G                  그룹 보이스 창 열기 / 닫기(ESC · ✕ · G 다시 눌러도 열림 — 열려 있을 때 G 는 무시)
+`                  그룹 보이스 창 열기 / 닫기(ESC · ✕ · ` 다시 눌러도 열림 — 열려 있을 때 ` 는 무시)
+G                  그룹 보이스 입력 모드 토글 (상속 → 음성 감지 → 눌러서 말하기 → 상속 · 액션바 표시)
 탭                 오른쪽 탭 순환 (초대하기 → 그룹 관리 → 그룹 목록 → 보이스)
 Enter              그룹 만들기 / 그룹 설정 적용
 왼쪽 9탭 독        캐릭터·상점·거래소·우편함·생활·지도·파티·출석·랭킹 — 누르면 그 화면으로 이동
@@ -27,12 +31,12 @@ Enter              그룹 만들기 / 그룹 설정 적용
 
 - **초대** — 초대받은 사람에게
   `[그룹] 형락님이 「수다방」 그룹 보이스에 초대했습니다. [수락] [거절] [그룹 열기]`
-  `[수락]` → `/그룹 수락 <초대id>` · `[거절]` → `/그룹 거절 <초대id>` · `[그룹 열기]` → `/그룹` (G 키 창과 같은 화면).
+  `[수락]` → `/그룹 수락 <초대id>` · `[거절]` → `/그룹 거절 <초대id>` · `[그룹 열기]` → `/그룹` (`` ` `` 키 창과 같은 화면).
   같은 초대는 한 번만 알리고, 스윕이 1초마다 받은 초대 목록을 맞춰 사라진 초대는 기억에서 지웁니다.
 - **가입 신청** — 온라인 그룹원 전원에게 (그룹원 누구나 처리 가능)
   `[그룹] 노바님이 「수다방」 그룹에 가입을 신청했습니다. [수락] [거절] [그룹 열기]`
   `[수락]` → `/그룹 신청수락 <닉네임>` · `[거절]` → `/그룹 신청거절 <닉네임>`.
-- 초대·신청은 **G 키 창 안에서도** 그대로 수락/거절합니다 (초대하기 탭 `받은 초대` · 그룹 관리 탭 `가입 신청`).
+- 초대·신청은 `` ` `` 키 창 안에서도 그대로 수락/거절합니다 (초대하기 탭 `받은 초대` · 그룹 관리 탭 `가입 신청`).
 
 > pv-addon-groups 자체도 초대 때 자기 방식(영문/번역 키 + `/groups join`)의 채팅 알림을 한 줄 보냅니다.
 > 애드온 알림은 끌 수 없어서 초대 때 두 줄이 보일 수 있고, 우리 한국어 알림이 주 단추입니다.
@@ -55,7 +59,7 @@ Enter              그룹 만들기 / 그룹 설정 적용
 /그룹 정보                  채팅 요약
 ```
 
-애드온의 `/groups` 와는 이름이 달라 겹치지 않습니다. (창이 열려 있을 때 `G` 는 마인크래프트 키매핑이 아니라
+애드온의 `/groups` 와는 이름이 달라 겹치지 않습니다. (창이 열려 있을 때 `` ` `` 는 마인크래프트 키매핑이 아니라
 GLFW 키 직접 판정이라 키매핑 화면에서 바꿔도 그대로 동작합니다.)
 
 ## 파일 세트 (v1 · 2026-12-19)
@@ -64,7 +68,8 @@ GLFW 키 직접 판정이라 키매핑 화면에서 바꿔도 그대로 동작�
 |---|---|
 | `kubejs/startup_scripts/VoiceGroup_Shared_v1.js` | 채널(`vg:state`·`vg:act`) · 동작 이름(`ACT`) · 탭 · 입력 모드 3종 · `PV.ACTIVATION='groups'` · 글자 정리(`esc`/`cleanText`) · 상태 줄 인코딩/디코딩 · `global.VoiceGroupShared` |
 | `kubejs/server_scripts/VoiceGroup_Server_v1.js` | pv-addon-groups `GroupsApi` 연동 · 그룹 생성/초대/수락/거절/가입/신청/추방/위임/나가기/해산/설정 · 채팅 클릭 단추 알림 · 스윕(초대 알림·이름 캐시·신청 정리) · `/그룹` 명령 · 열린 화면에 1초마다 상태 푸시 |
-| `kubejs/client_scripts/VoiceGroup_Client_v1.js` | G 키 창(9탭 독 · 헤더 · 그룹원 카드 · 4탭/2탭 · 확인 창 · 입력칸 · 토스트) · Plasmo Voice `groups` 활성화 입력 모드/켜고 끄기 · 음성 설정 화면 열기 · G 겹침 키매핑 정리 |
+| `kubejs/client_scripts/VoiceGroup_Client_v1.js` | `` ` `` 키 창(9탭 독 · 헤더 · 그룹원 카드 · 4탭/2탭 · 확인 창 · 입력칸 · 토스트) · G 키 그룹 보이스 입력 모드 토글 · Plasmo Voice `groups` 활성화 입력 모드/켜고 끄기 · 음성 설정 화면 열기 · G·`` ` `` 겹침 키매핑 정리 |
+| `kubejs/client_scripts/HotkeyLayout_Client_v1.js` | 기존 유저 1회 단축키 정리 — G·P·J·H·`` ` `` 에 묶인 키매핑 해제 · 제트팩 엔진 J · 호버 H · `config/.raks-hotkeys-v1.txt` 기록으로 1회만 |
 | `kubejs/assets/kubejs/textures/gui/voicegroup_parchment/icons.png` | 384×144 (48×48 셀 8열×3행) — 행 0~1 = `party_parchment/icons.png` 14종 그대로, 행 2 = 새 보이스 아이콘 8종(`mic` `micOff` `speaker` `speakerOff` `globe` `gear` `wave` `inbox`) |
 | `party_parchment/*` · `life_parchment/*` | 틀·단추·토글·닫기·얼굴틀 / 사이드 9탭 판·아이콘을 그대로 참조 (새로 만들지 않음) |
 
@@ -121,19 +126,27 @@ client/server 스크립트는 `global` 에 새 키를 만들지 않습니다(sta
 | `vg_act_init_v1` | `groups` 입력 모드 1회 자동 설정 완료 표시 — uuid 줄들 |
 | `vg_names_v1` | 오프라인 그룹원 표시용 이름·Lv·스킨 캐시 — `uuid|이름|lv|스킨값|스킨서명` (최근 400) |
 
-## G 키 · 겹침 정리
+## 단축키 · 겹침 정리
 
-- `G` 는 `InputEvent$Key`(GLFW 71 · 누름만) + `ClientEvents.tick` 의 `InputConstants.isKeyDown` 폴백으로 봅니다.
+- `` ` `` (GLFW 96 = GRAVE_ACCENT) = 창 열기 · `G` (GLFW 71) = 그룹 보이스 입력 모드 토글.
+  둘 다 `InputEvent$Key`(누름만) + `ClientEvents.tick` 의 `InputConstants.isKeyDown` 폴백으로 봅니다.
   화면(채팅·인벤토리 등)이 열려 있거나 `F3` 조합일 때는 무시합니다. (`Chunk_Client_v1` 의 T 키와 같은 방법)
-- 이 팩의 `options.txt` 에서 `G` 를 쓰던 키매핑(예: jetpack `toggle_active`)은 `FtbMapKeyFix` 처럼
-  처음 한 번 `key.keyboard.unknown` 으로 비우고 `KeyMapping.resetMapping()` · `options.save()` 합니다.
-  Plasmo Voice 기본 단축키(M·C·마우스)에는 `G` 가 없습니다.
-- 서버 응답이 없어도 `G` 를 누른 뒤 3초가 지나면 빈 화면으로라도 열립니다.
+- **G 입력 모드 토글** — 누를 때마다 `상속(INHERIT) → 음성 감지(VOICE) → 눌러서 말하기(PUSH_TO_TALK) → 상속` 으로
+  순환하고 `[그룹 보이스] 입력 모드: ○○` 를 액션바로 바로 보여 줍니다(화면 없이). 고른 값은 `config.save(false)` 로 저장되고,
+  서버에 `act_init` 을 보내 1회 자동 상속 설정이 덮어쓰지 않습니다. 음성 서버에 연결 전이면 안내만 보여 줍니다.
+- **겹침 정리** — `pack/options.txt` 에서 예전에 `G` 를 쓰던 제트팩 엔진 키를 `J` 로, 호버를 `H` 로 옮기고
+  `P`(socialInteractions) · `J`(buildprint) 를 비웠습니다. 기존 유저 PC 의 `options.txt` 는 패처가 보존하므로
+  `HotkeyLayout_Client_v1.js` 가 접속할 때 한 번만 `G · P · J · H · `` ` `` 에 묶인 키매핑을 `key.keyboard.unknown` 으로 비우고
+  제트팩 두 키를 `J` · `H` 로 맞춘 뒤 `KeyMapping.resetMapping()` · `options.save()` 하고 `config/.raks-hotkeys-v1.txt` 를 남깁니다
+  (그 뒤 유저가 게임 설정에서 바꾼 키는 다시 덮지 않음). `VoiceGroup_Client_v1` 의 `applyGKeyFix` 도 `G · `` ` `` 겹침을 한 번 더 정리합니다.
+  Plasmo Voice 기본 단축키(M·C·마우스)에는 `G` · `` ` `` 가 없습니다.
+- 서버 응답이 없어도 `` ` `` 를 누른 뒤 3초가 지나면 빈 화면으로라도 열립니다.
 
 ## QA
 
 ```bash
-python3 voicegroup_qa/run_qa.py              # 정적 · 텍스처 · 서버(173) · 클라(178+177) · audit_qa 9/9
+python3 voicegroup_qa/run_qa.py              # 정적 · 텍스처 · 서버(148+25) · 클라(195+194) · audit_qa 9/9
+python3 hotkey_qa/run_qa.py                  # options.txt · 단축키 소스 · HotkeyLayout 1회 정리 동작
 python3 voicegroup_qa/run_qa.py --previews   # downloads/VoiceGroup_v1_*.png 다시 그리기
 python3 voicegroup_qa/preview_voicegroup.py all
 python3 voicegroup_art/build_tex.py          # voicegroup_parchment/icons.png 다시 만들기
@@ -141,5 +154,5 @@ python3 voicegroup_art/build_tex.py          # voicegroup_parchment/icons.png �
 
 - `voicegroup_qa/test_server.js` — pv-addon-groups API 목 위에서 148개 검사
 - `voicegroup_qa/test_server_noaddon.js` — 애드온/PV 클래스가 없어도 조용히 로드 + `애드온 없음` 상태 25개 검사
-- `voicegroup_qa/test_client.js` — G 키 · 키매핑 정리 · 탭별 렌더 · 클릭 전송 · 확인 창 · PV 활성화/입력 모드 ·
+- `voicegroup_qa/test_client.js` — `` ` `` 키 창 · G 입력 모드 토글 · 키매핑 정리 · 탭별 렌더 · 클릭 전송 · 확인 창 · PV 활성화/입력 모드 ·
   텍스처 있음/없음(폴백) 두 경우

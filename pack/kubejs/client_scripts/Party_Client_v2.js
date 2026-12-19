@@ -70,6 +70,8 @@
   try { UUIDCls = Java.loadClass('java.util.UUID') } catch (e8) { UUIDCls = null }
   var McInventoryScreen = null
   try { McInventoryScreen = Java.loadClass('net.minecraft.client.gui.screens.inventory.InventoryScreen') } catch (e9) { McInventoryScreen = null }
+  var McInputConstants = null
+  try { McInputConstants = Java.loadClass('com.mojang.blaze3d.platform.InputConstants') } catch (e10) { McInputConstants = null }
 
   // ══════════════════════════════════════════════════════════════
   //  배치 — 설계 좌표 (GUI 논리 픽셀 1:1 · Life_Client_v18 과 같은 크기)
@@ -858,6 +860,63 @@
       return o
     } catch (e3) {}
     return null
+  }
+
+  // getOrCreateActivation(name) → ConfigClientActivation
+  //   .getConfigType() → EnumConfigEntry<ClientActivation$Type> (value() / set(E))
+  function pvConfigEntryOf(entry) {
+    if (!entry) return null
+    try {
+      var ce = entry.getConfigType()
+      if (ce) return ce
+    } catch (e0) {}
+    return entry
+  }
+
+  function pvEntryType(entry) {
+    var ce = pvConfigEntryOf(entry)
+    if (!ce) return ''
+    try {
+      var v = ce.value()
+      if (v !== null && v !== undefined) return String(v)
+    } catch (e1) {}
+    try {
+      var g = ce.get()
+      if (g !== null && g !== undefined) return String(g)
+    } catch (e2) {}
+    return ''
+  }
+
+  // 지금 파티 보이스 활성화의 입력 모드 (연결 안 됨이면 '')
+  function pvCurrentType() {
+    var act = pvActivation()
+    var inst = pvClient()
+    if (!act || !inst) return ''
+    return pvEntryType(pvConfigEntry(inst, act))
+  }
+
+  // 입력 모드 바꾸기 — 상속 / 음성 감지 / 눌러서 말하기
+  function pvSetType(modeId) {
+    var id = String(modeId || '')
+    if (id !== 'INHERIT' && id !== 'VOICE' && id !== 'PUSH_TO_TALK') return false
+    var act = pvActivation()
+    var inst = pvClient()
+    if (!act || !inst) return false
+    var ce = pvConfigEntryOf(pvConfigEntry(inst, act))
+    if (!ce) return false
+    var target = null
+    try { target = McPVType ? McPVType[id] : null } catch (e0) { target = null }
+    if (!target) return false
+    try {
+      ce.set(target)
+      try { inst.getConfig().save(false) } catch (eS) { console.warn(logTag + '음성 설정 저장 실패: ' + eS) }
+      pvState.inheritMarked = true // 유저가 고른 값 — 1회 자동 설정이 덮지 않게
+      console.info(logTag + '파티 보이스 입력 모드 → ' + id)
+      return true
+    } catch (e) {
+      console.error(logTag + '파티 보이스 입력 모드 변경 실패: ' + e)
+      return false
+    }
   }
 
   // 상태(파티·내 보이스 설정)에 맞춰 활성화를 켜고 끼다
@@ -2704,6 +2763,91 @@
   }
 
   // ══════════════════════════════════════════════════════════════
+  //  P 키 — 파티 보이스 입력 모드 토글 (GLFW 80)
+  // ══════════════════════════════════════════════════════════════
+  //   · KeyMapping 에 기대지 않고 GLFW P 를 직접 본다 (Chunk T · VoiceGroup ` · G 와 같은 방식)
+  //   · InputEvent$Key(누름만) + ClientEvents.tick 의 InputConstants.isKeyDown 폴백
+  //   · 화면(채팅·인벤토리 등)이 열려 있거나 F3 조합일 때는 무시한다
+  //   · P 에 있던 다른 키매핑(socialInteractions 등)은 HotkeyLayout_Client_v1 · options.txt 가 비운다
+  var P_GLFW_KEY = 80
+  var F3_GLFW_KEY = 292
+  var pPollDown = false
+  var pErrLogged = false
+  var PMODE_CYCLE = ['INHERIT', 'VOICE', 'PUSH_TO_TALK']
+  var PMODE_LABELS = { INHERIT: '상속', VOICE: '음성 감지', PUSH_TO_TALK: '눌러서 말하기' }
+
+  function glfwKeyDown(code) {
+    if (!McInputConstants) return false
+    try {
+      var h = mc.getWindow().getWindow()
+      return !!McInputConstants.isKeyDown(h, code)
+    } catch (e) { return false }
+  }
+
+  // 게임 중 화면(채팅 · 인벤토리 등)이 없고 F3 조합이 아닐 때만 단축키를 받는다
+  function canPressByP() {
+    if (!mc || !mc.player) return false
+    var scr = null
+    try { scr = mc.screen } catch (e0) { scr = null }
+    if (scr) return false
+    if (glfwKeyDown(F3_GLFW_KEY)) return false
+    return true
+  }
+
+  // 액션바(화면 위 한 줄) — 실패하면 채팅 줄로라도 보여 준다
+  function pActionBar(text) {
+    var s = String(text === undefined || text === null ? '' : text)
+    try { mc.player.displayClientMessage(Text.of(s), true); return } catch (e0) {}
+    try { chat(s) } catch (e1) {}
+  }
+
+  function pModeKo(id) {
+    var s = String(id || '')
+    if (PMODE_LABELS[s]) return PMODE_LABELS[s]
+    return s
+  }
+
+  // P 키 — 파티 보이스 입력 모드 순환: 상속 → 음성 감지 → 눌러서 말하기 → 상속
+  function togglePartyInputMode() {
+    if (!mc || !mc.player) return false
+    var cur = pvCurrentType()
+    if (!pvActivation()) {
+      pActionBar('[파티 보이스] 음성 서버에 연결되면 입력 모드를 바꿀 수 있습니다.')
+      return false
+    }
+    var idx = -1
+    var i = 0
+    for (i = 0; i < PMODE_CYCLE.length; i++) if (PMODE_CYCLE[i] === cur) idx = i
+    var next = PMODE_CYCLE[(idx + 1) % PMODE_CYCLE.length]
+    if (pvSetType(next)) {
+      pActionBar('[파티 보이스] 입력 모드: ' + pModeKo(next))
+      return true
+    }
+    pActionBar('[파티 보이스] 입력 모드를 바꿀 수 없습니다.')
+    return false
+  }
+
+  try {
+    NativeEvents.onEvent('net.neoforged.neoforge.client.event.InputEvent$Key', event => {
+      try {
+        var key = 0
+        var action = 0
+        try { key = Number(event.getKey()) } catch (eK) { key = 0 }
+        try { action = Number(event.getAction()) } catch (eA) { action = 0 }
+        if (key !== P_GLFW_KEY) return
+        if (action !== 1) return // GLFW_PRESS (0 = release, 2 = repeat)
+        if (!canPressByP()) return
+        pPollDown = true // 같은 누름을 tick 폴백이 또 처리하지 않게
+        togglePartyInputMode()
+      } catch (eI) {
+        if (!pErrLogged) { pErrLogged = true; console.error(logTag + 'P 키 이벤트 처리 실패: ' + eI) }
+      }
+    })
+  } catch (eRegP) {
+    console.error(logTag + 'InputEvent$Key 등록 실패: ' + eRegP)
+  }
+
+  // ══════════════════════════════════════════════════════════════
   //  패킷 · 주기
   // ══════════════════════════════════════════════════════════════
   NetworkEvents.dataReceived(S.PACKET_STATE, event => {
@@ -2725,6 +2869,14 @@
   var tickN = 0
   ClientEvents.tick(event => {
     tickN++
+    // InputEvent$Key 가 안 올 때를 위한 폴백 — P = 파티 보이스 입력 모드 토글
+    var pDown = glfwKeyDown(P_GLFW_KEY)
+    if (pDown && !pPollDown) {
+      pPollDown = true
+      if (canPressByP()) togglePartyInputMode()
+    } else if (!pDown) {
+      pPollDown = false
+    }
     // 파티 보이스: 활성화는 서버에 들어간 뒤에야 등록된다 — 1초에 한 번 맞춘다
     if (tickN % 20 === 0) {
       try { pvApplyFromState() } catch (ePV) {}
@@ -2765,6 +2917,7 @@
     },
     // QA·미리보기용 — 마지막 render 가 만든 클릭 영역(블록 좌표)
     clicks: function () { return clickPool.slice() },
+    toggleInputMode: function () { return togglePartyInputMode() },
     layout: function () { return LAY }
   }
 

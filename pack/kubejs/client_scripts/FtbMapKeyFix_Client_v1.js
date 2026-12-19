@@ -6,7 +6,9 @@
 //   T 를 claim_manager 로 옮기고 map 은 해제한다.
 //   옵션 리셋(v5)이 map=T 로 되돌린 유저도 여기서 바로잡는다.
 //   지도 자체는 Xaero 지도(M)가 그대로 담당한다.
-// H 키 설정도 제거한다 (제트팩 호버 · TalkingHeads 토글 · Create Kart 오버레이).
+// H 키는 이제 제트팩 호버 모드(key.jetpack.toggle_hover.description)가 쓴다 — 여기서 지우지 않는다.
+// (2026-12-19 형락님 단축키 정리: J = 제트팩 엔진 · H = 호버 모드 · HotkeyLayout_Client_v1 이 맞춘다)
+// TalkingHeads 토글 · Create Kart 오버레이 키는 계속 해제한다.
 //
 // ⚠ 예전에는 스크립트 로드 시점에 1회만 실행했는데, 그때는 FTB Chunks 의
 //   키매핑(key.ftbchunks.claim_manager 등)이 아직 mc.options.keyMappings 에
@@ -22,7 +24,6 @@
   var UNKNOWN_KEY_NAME = 'key.keyboard.unknown'
   var CLEAR_NAMES = [
     'key.ftbchunks.map',
-    'key.jetpack.toggle_hover.description',
     'talkingheads.keybinding.modToggle',
     'key.create_kart.toggle_overlay'
   ]

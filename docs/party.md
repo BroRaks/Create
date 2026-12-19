@@ -33,7 +33,7 @@ FTB Teams 의 기본 화면 대신 **커스텀 파티 창**을 쓰고, 뒤에서
 |---|---|
 | `kubejs/startup_scripts/Party_Shared_v2.js` | 패킷 이름 · 탭 · 색 팔레트 · 글자 정리 · 상태 문자열(멤버·초대·온라인·동맹·파티목록·가입신청) · 검증 · **파티 보이스 상수(PV)** |
 | `kubejs/server_scripts/Party_Server_v2.js` | FTB Teams 연동, 1초마다 화면 상태 push, 초대 알림(클릭 단추), **파티 목록·가입 신청 큐(`party_join_requests_v1`)**, `/파티` 명령, **Plasmo Voice 파티 보이스 중계** |
-| `kubejs/client_scripts/Party_Client_v2.js` | 파티 화면 (9탭 사이드 독 · 헤더 · 파티원 카드 · 4탭(파티 목록 포함) · 확인 창 · 입력칸) + **서버 파티 목록 · 가입 신청 처리 · 공개 파티 토글 · 파티 보이스 토글 · 그룹 보이스 칸** |
+| `kubejs/client_scripts/Party_Client_v2.js` | 파티 화면 (9탭 사이드 독 · 헤더 · 파티원 카드 · 4탭(파티 목록 포함) · 확인 창 · 입력칸) + **서버 파티 목록 · 가입 신청 처리 · 공개 파티 토글 · 파티 보이스 토글 · 그룹 보이스 칸 · P 키 파티 보이스 입력 모드 토글** |
 | `kubejs/client_scripts/Life_Client_v18.js` | 왼쪽 독의 `파티` 탭 → `global.PartyShared.cli.requestOpen()` (없으면 예전 FTB 창으로 폴백). 파티 화면의 왼쪽 9탭 독도 같은 `life_parchment` 위젯·아이콘을 쓴다 |
 | `pack/mods/plasmovoice-neoforge-1.21.1-2.2.1.jar` | Plasmo Voice **2.2.1** (2.1.17 에서 올림 — groups 애드온이 2.2.0 이상을 요구) |
 | `pack/mods/pv-addon-groups-2.0.0-beta.2+1.21.1-neoforge.jar` | 그룹 보이스 애드온 (음성 설정의 `Groups` 탭) |
@@ -155,6 +155,11 @@ FTB Chunks 는 **팀 기준**으로 땅을 보호합니다. 파티를 만들면 
 
 * 소스 라인은 **새로 만들지 않고 `proximity` 를 그대로** 씁니다 — 클라이언트가 모르는 라인 id 면 소리를 만들지 못합니다.
 * 파티 보이스는 **내 설정**입니다(파티 전체 설정 아님). 끈 사람은 보내지도 받지도 않습니다(`party_voice_off_v1` 에 저장).
+* **P 키 = 파티 보이스 입력 모드 토글** (2026-12-19 형락님 단축키 정리) — GLFW 80 을 `InputEvent$Key` +
+  tick 폴백으로 직접 보고, 화면(채팅·인벤토리 등)이 없을 때만 `상속 → 음성 감지 → 눌러서 말하기 → 상속` 순환,
+  액션바로 `[파티 보이스] 입력 모드: ○○` 를 보여 줍니다. 고른 값은 `config.save(false)` 로 저장되고 1회 자동 상속 설정이 덮지 않습니다.
+  P 에 있던 다른 키매핑(`socialInteractions` 등)은 `pack/options.txt` 와 `HotkeyLayout_Client_v1.js` 가 해제합니다.
+  (그룹 보이스 UI는 `` ` `` · 그룹 입력 모드 토글은 G · 제트팩 엔진은 J · 제트팩 호버는 H — `docs/voice-group.md`)
 * 클라의 활성화 설정 칸 이름이 버전마다 다릅니다 → 2.2.x 는 활성화 이름(String), 2.1.x 는 UUID. 둘 다 시도합니다.
 * 저음질·끊김은 PV 쪽 문제라 여기서 손대지 않았습니다.
 
