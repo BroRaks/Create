@@ -46,7 +46,7 @@
 //     · 우편 보내기 = 우편함 쓰기 화면(Mail_Client_v1)을 열면서 받는 사람을 채운다 (오프라인도 가능)
 //     · 거래 신청  = `/거래 <아이디>` 를 서버로 바로 보낸다 (거리·전투 판정은 Trade_Server_v1 이 한다)
 //     · 접속하지 않은 사람에게는 귓속말·거래 행을 `오프라인` 으로 비활성 (우편은 그대로 보낼 수 있다)
-//     · 자기 이름은 메뉴를 열지 않는다 — 본인에게 못 보내는 항목이 애초에 보이지 않는다
+//     · 자기 이름도 우클릭으로 열린다 (2026-12-19) — 정보 보기만 되고 초대·귓속말·우편·거래는 `본인` 으로 비활성
 //     · 팝업 밖 클릭 · ESC · 휠 = 팝업만 닫힌다 (채팅창은 그대로)
 //     · 우클릭 한 번에 채팅 조회(자바 호출)는 1회, 서버 전송 1회. 메뉴는 즉시 열고 값만 답이 오면 채운다
 //     · 이 경로에서 예외가 두 번 나면 5초만 쉽다 (이번 판 내내 끄지 않는다 — 조용히 안 뜨는 상태 방지)
@@ -911,7 +911,7 @@
     var m = txt.match(/\(([A-Za-z0-9_]{2,16})\)/)
     if (!m) return ''
     var nm = String(m[1])
-    if (!nm || nm === myName()) return ''
+    if (!nm) return ''
     return nm
   }
 
@@ -1248,7 +1248,16 @@
     return { x: p.x + 5, y: y, w: p.w - 10, h: rowH(i) }
   }
 
+  // 본인 이름인가 — 본인은 정보 보기만 되고 초대·귓속말·우편·거래는 할 수 없다 (2026-12-19)
+  //   서버 답을 기다리지 않고 이름만으로 판정한다 (우클릭 즉시 행을 비활성으로 그려야 한다)
+  function selfOf(p) {
+    var n = String(p && p.name ? p.name : '').toLowerCase()
+    var me = String(myName() || '').toLowerCase()
+    return !!n && !!me && n === me
+  }
+
   function canInviteRow(p) {
+    if (selfOf(p)) return false
     if (p.same) return false
     return !!p.canInvite
   }
@@ -1257,6 +1266,7 @@
   function rowOff(p, row) {
     var k = row && row.k ? String(row.k) : ''
     if (k === 'invite') return canInviteRow(p) ? '' : inviteBlockWhy(p)
+    if (selfOf(p)) return '본인'
     if (k === 'whisper' || k === 'trade') return onlineNow(p) ? '' : '오프라인'
     return ''
   }
@@ -1270,6 +1280,7 @@
   }
 
   function inviteBlockWhy(p) {
+    if (selfOf(p)) return '본인'
     if (!p.ready) return p.failed ? '정보 없음' : '…'
     if (p.same) return '같은 파티'
     if (!p.myParty) return '파티 없음'
@@ -1929,7 +1940,6 @@
     menuTry('이름 찾기', () => {
       var who = whoAt(mx, my)
       if (!who) return
-      if (who === myName()) return
       try { event.setCanceled(true) } catch (e6) {}
       openWho(who, mx, my)
     }, null)

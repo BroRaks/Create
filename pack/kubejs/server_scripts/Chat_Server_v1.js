@@ -10,8 +10,8 @@
 //
 // 패킷
 //   C→S  chat:who      { name }            상대 정보 조회 (채팅 이름 우클릭)
-//   S→C  chat:who_res  { ok, name, nick, title, titleColor, nickColor, life, tier, skills,
-//                        play, party, partyN, same, canInvite }
+//   S→C  chat:who_res  { ok, self, name, nick, title, titleColor, nickColor, life, tier, skills,
+//                        play, party, partyN, same, canInvite, owned, ownedMax }   (self = 본인 조회)
 //   C→S  chat:invite   { name }            FTB Teams 파티 초대
 //   C→S  chat:party_msg{ msg }             파티에게만 보내는 채팅
 //   C→S  chat:whisper_msg{ msg }           마지막 귓속말 상대에게 보내는 채팅 (귓속말 탭 입력)
@@ -305,6 +305,8 @@
     var life = lifeOf(target)
     var mine = sameTeam
     var theirs = teamOf(target)
+    // 본인 조회 (2026-12-19) — 정보 보기는 내 프로필로 그대로 답한다. 초대·같은 파티 표시는 끈다
+    var self = String(uuidOf(target)) === String(uuidOf(viewer))
     var partyName = ''
     var partyN = 0
     if (isParty(theirs)) {
@@ -312,11 +314,12 @@
       partyN = teamMembers(theirs)
     }
     var same = 0
-    if (mine && theirs && teamId(mine) === teamId(theirs) && teamId(mine) !== '') same = 1
+    if (!self && mine && theirs && teamId(mine) === teamId(theirs) && teamId(mine) !== '') same = 1
     var myParty = isParty(mine) ? teamName(mine) : ''
     var counts = titleCounts(target)
     return {
       ok: 1,
+      self: self ? 1 : 0,
       name: usernameOf(target),
       nick: displayNick(target),
       title: stripCodes(strNbt(nbt, 'profile_title', '없음')),
@@ -332,7 +335,7 @@
       same: same,
       owned: counts.owned,
       ownedMax: counts.max,
-      canInvite: canInvite(mine, viewer) ? 1 : 0
+      canInvite: (!self && canInvite(mine, viewer)) ? 1 : 0
     }
   }
 
@@ -353,10 +356,7 @@
       viewer.tell(Text.gray('[채팅] ' + name + ' 님은 지금 접속해 있지 않습니다.'))
       return
     }
-    if (String(uuidOf(target)) === String(uuidOf(viewer))) {
-      viewer.tell(Text.gray('[채팅] 자기 자신입니다.'))
-      return
-    }
+    // 자기 자신도 정상 응답한다 (본인 정보 보기 — 2026-12-19)
     var mine = teamOf(viewer)
     viewer.sendData('chat:who_res', whoPayload(viewer, target, mine))
   }))
