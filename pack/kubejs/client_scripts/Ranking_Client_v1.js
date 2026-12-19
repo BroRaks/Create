@@ -16,6 +16,8 @@
 //     내 순위 바.
 //   · 텍스처가 없거나 blit 이 실패하면 그 조각만 fill 그리기로 폴백한다.
 //   · 동작(패킷 ranking:open·ranking:refresh · 스킨 얼굴 로딩 · 휠 스크롤 · R 새로고침 · 축소)은 그대로.
+//   · 2026-12-19 비율 수정 — 단상 48/44/40 으로 축소, 얼굴 메달 44·스킨 32 로 확대,
+//     3위 단상에도 세부 문구(생활 최고 스킬·레벨) 표시, 4등 이하 목록 줄 20(4줄·얼굴 14).
 //
 // Rhino 규칙: var 만 사용, 8자리 색은 | 0, blit 은 11인자, drawString 은 시그니처 명시.
 (() => {
@@ -103,6 +105,10 @@
     medalBronze: RP + 'medal_bronze.png',
     medalPlain: RP + 'medal_plain.png',
     medalMe: RP + 'medal_me.png',
+    medalGoldBig: RP + 'medal_gold_big.png',
+    medalSilverBig: RP + 'medal_silver_big.png',
+    medalBronzeBig: RP + 'medal_bronze_big.png',
+    medalMeBig: RP + 'medal_me_big.png',
     crownKing: RP + 'crown_king.png',
     crownSilver: RP + 'crown_silver.png',
     crownBronze: RP + 'crown_bronze.png',
@@ -113,14 +119,18 @@
   var TEX_SIZE = {
     frame: [512, 512],
     icons: [288, 48],
-    podium1: [300, 120],
-    podium2: [300, 104],
-    podium3: [300, 88],
+    podium1: [300, 96],
+    podium2: [300, 88],
+    podium3: [300, 80],
     medalGold: [64, 64],
     medalSilver: [64, 64],
     medalBronze: [64, 64],
     medalPlain: [64, 64],
     medalMe: [64, 64],
+    medalGoldBig: [88, 88],
+    medalSilverBig: [88, 88],
+    medalBronzeBig: [88, 88],
+    medalMeBig: [88, 88],
     crownKing: [40, 32],
     crownSilver: [28, 22],
     crownBronze: [28, 22],
@@ -132,6 +142,7 @@
     frame: 2, icons: 1,
     podium1: 2, podium2: 2, podium3: 2,
     medalGold: 2, medalSilver: 2, medalBronze: 2, medalPlain: 2, medalMe: 2,
+    medalGoldBig: 2, medalSilverBig: 2, medalBronzeBig: 2, medalMeBig: 2,
     crownKing: 2, crownSilver: 2, crownBronze: 2,
     ribbon: 2,
     lwidgets: 1, licons: 1
@@ -1051,22 +1062,28 @@
   var HDR = { iconX: 12, iconY: 6, iconS: 16, titleX: 32, titleY: 10, divX: 92, subX: 98,
               refW: 66, refH: 16, refY: 7, closeX: 494, closeY: 8, closeS: 14 }
   var HEAD_Y = 58
-  // 단상 (1위 가운데)
+  // 단상 (1위 가운데) — 2026-12-19 비율 수정
+  //   · 단상 높이를 줄여(60/52/44 → 48/44/40) 값과 세부 문구가 알차게 차도록 했다
+  //   · 얼굴 메달 테 32 → 44 · 스킨 22 → 32 로 키워 단상을 꽉 채운다
   var POD_W = 150
   var POD_GAP = 8
-  var POD_BOTTOM = 184
+  var POD_BOTTOM = 182
+  var POD_AV = 44        // 단상 얼굴 메달 테 크기
+  var POD_FACE = 32      // 그 안의 스킨 얼굴 크기 (메달 구멍 30.8 을 꽉 채우게 살짝 크게)
   // idx = 표에서 몇 번째 사람인지. 동점이면 등수가 같아도 자리(왼쪽·가운데·오른쪽)는
   // 상위 3명으로 채운다 — 등수로 찾으면 동점자 한 명이 단상에서도 목록에서도 사라진다.
   var POD = [
-    { rank: 2, idx: 1, h: 52, crown: 'crownSilver', crownW: 14, crownH: 11, medal: 'medalSilver', pkey: 'podium2' },
-    { rank: 1, idx: 0, h: 60, crown: 'crownKing', crownW: 20, crownH: 16, medal: 'medalGold', pkey: 'podium1' },
-    { rank: 3, idx: 2, h: 44, crown: 'crownBronze', crownW: 14, crownH: 11, medal: 'medalBronze', pkey: 'podium3' }
+    { rank: 2, idx: 1, h: 44, crown: 'crownSilver', crownW: 14, crownH: 11, medal: 'medalSilver', pkey: 'podium2' },
+    { rank: 1, idx: 0, h: 48, crown: 'crownKing', crownW: 20, crownH: 16, medal: 'medalGold', pkey: 'podium1' },
+    { rank: 3, idx: 2, h: 40, crown: 'crownBronze', crownW: 14, crownH: 11, medal: 'medalBronze', pkey: 'podium3' }
   ]
-  // 목록 · 내 순위
-  var LIST_Y = 188
-  var ROW_H = 15
-  var LIST_ROWS = 5
+  // 목록 · 내 순위 — 단상을 줄여 확보한 자리로 4등 이하 줄을 15 → 20 으로 키웠다 (4줄 + 휠 스크롤)
+  var LIST_Y = 186
+  var ROW_H = 20
+  var LIST_ROWS = 4
   var LIST_X = 14
+  var ROW_AV = 18        // 목록 줄 얼굴 메달 테
+  var ROW_FACE = 14      // 그 안의 스킨 얼굴 (예전 10 → 14)
   var ME_Y = 268
   var ME_H = 22
 
@@ -1320,35 +1337,38 @@
         }
         drawCenterStr(g, font, '분야 1위', rbX + rbW / 2, rbY + 2, TH.offwhite, false)
       }
-      // ── 값 (단상 몸통)
+      // ── 값 (단상 몸통) — 세부 문구 유무에 따라 값 높이를 맞춘다
       if (row) {
-        var bigScale = def.rank === 1 ? 1.4 : (def.rank === 2 ? 1.2 : 1.05)
-        var bigY = top + (def.rank === 1 ? 16 : (def.rank === 2 ? 13 : 11))
+        var bigScale = def.rank === 1 ? 1.3 : (def.rank === 2 ? 1.15 : 1.05)
         var bigColor = def.rank === 1 ? TH.goldDk : (def.rank === 2 ? TH.silver : TH.bronze)
+        // 부가 정보(강화 아이템·생활 최고 스킬) — 1·2·3위 모두 값 아래에 새긴다.
+        // 세부 문구가 없는 분야(자산·전투·시간)는 값이 빈칸 가운데 오도록 조금 내린다.
+        var ex = extraText(cat.id, row.extra)
+        var bigY
+        var exY
+        if (def.rank === 1) { bigY = top + (ex ? 15 : 19); exY = top + 29 }
+        else if (def.rank === 2) { bigY = top + (ex ? 11 : 17); exY = top + 24 }
+        else { bigY = top + (ex ? 10 : 16); exY = top + 22 }
         drawScaledCenter(g, font, fmtValueCached(cat.id, row.value), x + POD_W / 2, bigY, bigColor, bigScale)
-        // 3위 단상은 높이가 모자라 부가 정보를 생략한다
-        if (def.rank !== 3) {
-          var ex = extraText(cat.id, row.extra)
-          if (ex) {
-            var exColor = extraColor(cat.id, row.extra)
-            drawCenterStr(g, font, fitText(font, ex, POD_W - 18), x + POD_W / 2, top + 33, exColor, false)
-          }
+        if (ex) {
+          var exColor = extraColor(cat.id, row.extra)
+          drawCenterStr(g, font, fitText(font, ex, POD_W - 18), x + POD_W / 2, exY, exColor, false)
         }
       } else {
-        drawCenterStr(g, font, '기록 없음', x + POD_W / 2, top + 20, TH.inkFaint, false)
+        drawCenterStr(g, font, '기록 없음', x + POD_W / 2, top + Math.round(def.h / 2) - 4, TH.inkFaint, false)
       }
-      // ── 아바타 · 메달 테 · 이름 · 왕관
-      var avSize = 32
+      // ── 아바타 · 메달 테 · 이름 · 왕관 (얼굴을 크게 — 메달 테 44 · 스킨 32)
+      var avSize = POD_AV
       var avX = x + Math.round((POD_W - avSize) / 2)
       var avY = top - avSize - 1 + Math.round(bob)
       var isMe = row && me && row.uuid === me
-      var mkey = isMe ? 'medalMe' : def.medal
+      var mkey = isMe ? 'medalMeBig' : (def.medal + 'Big')
       if (row) {
         var podFace = null
         try { podFace = faceTextureFor(row.uuid, row.name) } catch (eFc) { podFace = null }
         var drewPodFace = false
         if (podFace) {
-          var fs = 22
+          var fs = POD_FACE
           var fx = avX + Math.round((avSize - fs) / 2)
           var fy = avY + Math.round((avSize - fs) / 2)
           drewPodFace = drawFace(g, podFace, fx, fy, fs, true)
@@ -1364,7 +1384,7 @@
         var label = fitText(font, row.name, POD_W - 26)
         var nameColor = def.rank === 1 ? TH.ink : TH.ink
         if (isMe) nameColor = TH.inkGreen
-        var nameY = avY - 11
+        var nameY = avY - 10
         var cw = def.crownW
         var chh = def.crownH
         var labelW = textWidth(font, label)
@@ -1377,7 +1397,7 @@
           dot(g, cx + cw / 2, cy + Math.round(chh / 2), 2, def.rank === 1 ? TH.gold : (def.rank === 2 ? TH.silver : TH.bronze))
         }
       } else {
-        drawCenterStr(g, font, '-', x + POD_W / 2, avY + 11, TH.inkFaint, false)
+        drawCenterStr(g, font, '-', x + POD_W / 2, avY + Math.round((avSize - 9) / 2), TH.inkFaint, false)
       }
     }
   }
@@ -1444,11 +1464,11 @@
       var dx = Math.round((1 - app) * 8)
       var x = LIST_X + dx
       if (item.kind === 'empty' || item.kind === 'empty4') {
-        drawCenterStr(g, font, item.kind === 'empty4' ? '4위부터는 아직 기록이 없습니다.' : '아직 기록이 없습니다. 조금 뒤 새로고침해 보세요.', WIN_W / 2, y + 2, TH.inkFaint, false)
+        drawCenterStr(g, font, item.kind === 'empty4' ? '4위부터는 아직 기록이 없습니다.' : '아직 기록이 없습니다. 조금 뒤 새로고침해 보세요.', WIN_W / 2, y + 6, TH.inkFaint, false)
         break
       }
       if (item.kind === 'sep') {
-        drawCenterStr(g, font, '· · ·', WIN_W / 2, y + 2, TH.edgeMid, false)
+        drawCenterStr(g, font, '· · ·', WIN_W / 2, y + 6, TH.edgeMid, false)
         continue
       }
       var e = item.e
@@ -1458,30 +1478,35 @@
         boxBorder(g, x, y, rowW, ROW_H - 1, isMe ? TH.sage : TH.edgeMid)
       }
       var rankCol = e.rank === 1 ? TH.goldDk : (e.rank === 2 ? TH.silver : (e.rank === 3 ? TH.bronze : TH.inkFaint))
+      // 줄 안 세로 가운데 — 20 높이 줄(그리는 높이 19)에 9px 글자를 맞춘다
+      var ty = y + Math.round((ROW_H - 1 - 9) / 2)
       // 순위 — 오른쪽 정렬
-      drawRightStr(g, font, String(e.rank), x + 22, y + 3, rankCol, false)
-      // 4위 이하 목록의 얼굴 — 14 메달 테 · 안쪽 10x10 얼굴
+      drawRightStr(g, font, String(e.rank), x + 26, ty, rankCol, false)
+      // 4위 이하 목록의 얼굴 — 메달 테 18 · 안쪽 스킨 14 (예전 14 / 10)
       var ringKey = isMe ? 'medalMe' : (e.rank === 1 ? 'medalGold' : (e.rank === 2 ? 'medalSilver' : (e.rank === 3 ? 'medalBronze' : 'medalPlain')))
-      var ringX = x + 26
-      var ringY = y
+      var ringX = x + 30
+      var ringY = y + Math.round((ROW_H - 1 - ROW_AV) / 2)
       var rowFace = null
       try { rowFace = faceTextureFor(e.uuid, e.name) } catch (eRf) { rowFace = null }
       var drewRowFace = false
-      if (rowFace) drewRowFace = drawFace(g, rowFace, ringX + 2, ringY + 2, 10, true)
-      if (!drewRowFace) {
-        drawMiniCenter(g, font, initialOf(e.name), ringX + 7, ringY + 6, isMe ? TH.inkGreen : rankCol)
+      if (rowFace) {
+        var rfOff = Math.round((ROW_AV - ROW_FACE) / 2)
+        drewRowFace = drawFace(g, rowFace, ringX + rfOff, ringY + rfOff, ROW_FACE, true)
       }
-      if (!txFit(g, ringKey, ringX, ringY, 14, 14)) {
-        boxBorder(g, ringX, ringY, 14, 14, rankCol)
+      if (!drewRowFace) {
+        drawMiniCenter(g, font, initialOf(e.name), ringX + Math.round(ROW_AV / 2), ringY + Math.round(ROW_AV / 2) - 1, isMe ? TH.inkGreen : rankCol)
+      }
+      if (!txFit(g, ringKey, ringX, ringY, ROW_AV, ROW_AV)) {
+        boxBorder(g, ringX, ringY, ROW_AV, ROW_AV, rankCol)
       }
       var nameColor = isMe ? TH.inkGreen : (e.rank <= 3 ? TH.ink : TH.inkSoft)
-      // 14 메달 테(x+26~x+40)와 이름 사이에 5px 여백 → x+45
-      drawStr(g, font, fitText(font, e.name, 200), x + 45, y + 3, nameColor, false)
+      // 메달 테(x+30~x+48)와 이름 사이에 5px 여백 → x+53
+      drawStr(g, font, fitText(font, e.name, 200), x + 53, ty, nameColor, false)
       var ex = extraText(cat.id, e.extra)
       if (ex) {
-        drawRightStr(g, font, fitText(font, ex, 100), x + rowW - 100, y + 3, extraColor(cat.id, e.extra), false)
+        drawRightStr(g, font, fitText(font, ex, 108), x + rowW - 105, ty, extraColor(cat.id, e.extra), false)
       }
-      drawRightStr(g, font, fmtValueCached(cat.id, e.value), x + rowW - 10, y + 3, rankCol, false)
+      drawRightStr(g, font, fmtValueCached(cat.id, e.value), x + rowW - 10, ty, rankCol, false)
     }
     // 스크롤 막대
     if (maxScroll > 0) {
@@ -1724,7 +1749,7 @@
         var L = layout(this.width, this.height)
         var vx = (mx - L.ox) / L.k
         var vy = (my - L.oy) / L.k
-        if (vy < LIST_Y - 4 || vy > LIST_Y + LIST_ROWS * ROW_H + 4) return false
+        if (vy < LIST_Y - 4 || vy > ME_Y) return false
         var cat = S.category(state.tab)
         var model = listModel(cat)
         var maxScroll = Math.max(0, model.length - LIST_ROWS)

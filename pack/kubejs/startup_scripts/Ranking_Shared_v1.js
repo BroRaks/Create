@@ -44,8 +44,13 @@ global.RankingShared = (function () {
     }
   ]
 
-  // 생활 숙련 — Life_Shared_v3 가 있으면 그 이름표를 쓰고, 없을 때만 이 표를 쓴다
-  //   6종(채광·농사·축산·낚시·요리·사냥) — 제련은 빠졌다
+  // 생활 숙련 — Life_Shared 가 있으면 그 이름표를 쓰고, 없을 때만 이 표를 쓴다
+  //   지금 6종(채광·농사·축산·낚시·요리·사냥) — 제련은 빠졌다.
+  //   ※ 실제 이름표는 항상 global.LifeShared.SKILLS 를 먼저 읽는다(skillTable).
+  //     곧 추가될 벌목(logging)도 Life_Shared 에만 넣으면 랭킹의 스킬 이름·총합·최고 분야·표시에
+  //     자동으로 반영된다 — 여기 사본을 따로 고칠 필요가 없다.
+  //     (이 사본에 벌목을 미리 넣으면 Life_Shared 가 6종인 동안 없던 Lv1 이 하나 더해져
+  //      총합·최소값이 어긋나므로, Life_Shared 와 같은 6종으로 둔다)
   var SKILL_FALLBACK = [
     { id: 'mining', name: '채광' },
     { id: 'farming', name: '농사' },
