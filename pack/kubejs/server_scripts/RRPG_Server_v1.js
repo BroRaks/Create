@@ -175,6 +175,24 @@ function isRrpgDimension(entity) {
   return rrpgDimString(entity) === RRPG_DIM
 }
 
+// 다중 대륙(RRPG_World_Shared_v1 · RRPG_Continent_Server_v1 · RRPG_Portal_Server_v1) 연동 지점.
+//   · 시작 섬(광장 중심 반경 96 + 여유) 밖의 테마 섬은 대륙 스크립트가 구역 안내·안전지대·몹 레벨을 맡는다.
+function rrpgOnStarterIsland(x, z) {
+  var ex = Number(x), ez = Number(z)
+  if (!isFinite(ex) || !isFinite(ez)) return true
+  var lim = RRPG_RADIUS + 8
+  return (ex * ex + ez * ez) <= lim * lim
+}
+function rrpgContinentHook(name) {
+  try {
+    if (typeof global !== 'undefined' && global && global.RRPGWorld && global.RRPGWorld.srv) {
+      var fn = global.RRPGWorld.srv[name]
+      if (typeof fn === 'function') return fn
+    }
+  } catch (e) {}
+  return null
+}
+
 function rrpgResourceKeyId(key) {
   if (!key) return ''
   try {
@@ -296,7 +314,12 @@ function rrpgInSafeZone(x, z) {
   var ex = Number(x)
   var ez = Number(z)
   if (!isFinite(ex) || !isFinite(ez)) return false
-  return ex * ex + ez * ez <= RRPG_PLAZA_R2
+  if (ex * ex + ez * ez <= RRPG_PLAZA_R2) return true
+  var hz = rrpgContinentHook('isInSafeZone')
+  if (hz) {
+    try { return !!hz(ex, ez) } catch (e) {}
+  }
+  return false
 }
 
 // 거리 기반 몹 레벨(0 = 안전지대). 1구간 1~3 · 2구간 4~7 · 3구간 8~10
@@ -1831,6 +1854,15 @@ function rrpgOnEntitySpawned(event) {
   var ex = Number(ent.x), ez = Number(ent.z)
   if (!isFinite(ex) || !isFinite(ez)) return null
   var lv = rrpgMobLevelAt(ex, ez)
+  if (!rrpgOnStarterIsland(ex, ez)) {
+    var hl = rrpgContinentHook('mobLevelAt')
+    if (hl) {
+      try {
+        var hv = hl(ex, ez)
+        if (hv !== undefined && hv !== null && hv >= 0) lv = hv
+      } catch (eH) {}
+    }
+  }
   if (lv <= 0) {
     // 안전지대(광장) 안에서 생겨난 적대 몹은 즉시 제거
     rrpgDiscard(ent)
@@ -1860,7 +1892,7 @@ function rrpgShouldBlockSpawn(event) {
     bz = Number(ent.z)
   }
   if (!isFinite(bx) || !isFinite(bz)) return false
-  return (bx * bx + bz * bz) <= (RRPG_SAFE_RADIUS + 0.5) * (RRPG_SAFE_RADIUS + 0.5)
+  return rrpgInSafeZone(bx, bz)
 }
 
 function rrpgCollectInto(src, out) {
@@ -1939,9 +1971,22 @@ function rrpgRescueFromVoid(p) {
   try { if (typeof p.resetFallDistance === 'function') p.resetFallDistance() } catch (e0) {}
   try { p.fallDistance = 0 } catch (e1) {}
   try { if (typeof p.setDeltaMovement === 'function') p.setDeltaMovement(0, 0, 0) } catch (e2) {}
+  // 다중 대륙 — 가장 가까운 해금 섬 마을(없으면 시작 광장)로 복귀
+  var tx = 0.5, ty = RRPG_TOP_Y + 1, tz = 0.5
+  var placeName = '모험가 광장'
+  var hr = rrpgContinentHook('rescueTarget')
+  if (hr) {
+    try {
+      var dest = hr(p)
+      if (dest && isFinite(Number(dest.x)) && isFinite(Number(dest.y)) && isFinite(Number(dest.z))) {
+        tx = Number(dest.x); ty = Number(dest.y); tz = Number(dest.z)
+        if (dest.name) placeName = String(dest.name)
+      }
+    } catch (eH) {}
+  }
   var name = rrpgPlayerName(p)
-  try { p.server.runCommandSilent('execute in ' + RRPG_DIM + ' run tp ' + name + ' 0.5 ' + (RRPG_TOP_Y + 1) + ' 0.5 0 0') } catch (e3) {}
-  try { p.tell('§b[RRPG] 공허로 떨어져 모험가 광장으로 안전하게 귀환했어요.') } catch (e4) {}
+  try { p.server.runCommandSilent('execute in ' + RRPG_DIM + ' run tp ' + name + ' ' + tx + ' ' + ty + ' ' + tz + ' 0 0') } catch (e3) {}
+  try { p.tell('§b[RRPG] 공허로 떨어져 「' + placeName + '」으로 안전하게 귀환했어요.') } catch (e4) {}
   delete RRPG_ZONE_CACHE[rrpgPlayerKey(p)]
   RRPG_RESCUE_COUNT++
 }
@@ -1972,6 +2017,11 @@ function rrpgOnPlayerTick(event) {
   if (age % 10 !== 0) return
   var px = Number(p.x), pz = Number(p.z)
   if (!isFinite(px) || !isFinite(pz)) return
+  // 테마 섬(시작 섬 밖)에서는 대륙 스크립트가 구역 안내·마을 정리를 맡는다
+  if (!rrpgOnStarterIsland(px, pz)) {
+    if (RRPG_ZONE_CACHE[key] !== undefined) delete RRPG_ZONE_CACHE[key]
+    return
+  }
   var zone = rrpgZoneOf(px, pz)
   if (RRPG_ZONE_CACHE[key] !== zone) {
     RRPG_ZONE_CACHE[key] = zone
@@ -2210,4 +2260,11 @@ rrpgRegisterNative('net.neoforged.neoforge.event.level.ExplosionEvent$Detonate',
   try { rrpgOnExplosionDetonate(event) } catch (e) { rrpgWarnOnce('explosion', e) }
 })
 
+// 다중 대륙 스크립트에게 '기존 보호·공허 구제가 이미 켜져 있음'을 알린다 (중복 안내·중복 구제 방지)
+try {
+  if (typeof global !== 'undefined' && global && global.RRPGWorld && global.RRPGWorld.srv) {
+    global.RRPGWorld.srv.legacyProtect = true
+    global.RRPGWorld.srv.legacyVoidRescue = true
+  }
+} catch (eLegacyFlag) {}
 console.info('[RRPG] 로드 완료 — /RRPG · /rrpg · /모험차원 · /생활월드 · /RRPG재생성 (사냥터 구간 안내·몹 레벨·섬 보호)')
