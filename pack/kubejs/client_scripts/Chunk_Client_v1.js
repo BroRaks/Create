@@ -361,6 +361,10 @@
   var msgOk = true
   var msgAt = 0
   var busy = 0
+  var lastStateAt = 0        // 마지막으로 서버 상태(chunk:open)를 받은 시각 — 응답 감시용
+  var hbScreen = null
+  var hbOpenedAt = 0
+  var hbLastSent = 0
 
   function addClick(x, y, w, h, kind, id) {
     var a = clickPool[clickCount]
@@ -469,6 +473,7 @@
     st.pz = dNum(d, 'pz')
     st.have = true
     busy = 0
+    lastStateAt = Date.now()
     var m = dStr(d, 'msg')
     if (m) {
       msgText = m
@@ -701,7 +706,205 @@
     return 0
   }
 
-  function drawCell(g, i, j, hovered, selected) {
+  // ══════════════════════════════════════════════════════════════
+  // FTB Chunks 지형 레이어 (방안 A — 픽셀 복사 → 우리 동적 텍스처 blit)
+  // ══════════════════════════════════════════════════════════════
+  //   ftb-chunks-neoforge-2101.1.25 바이트코드(javap)로 확인한 실제 구조:
+  //     · FTBChunksClient.renderHud → updateMinimapIfNeeded(playerChunkX, playerChunkZ, dim, blur) 가
+  //       240×240 GL 텍스처(minimapTextureId)를 채운다 — 15×15 청크 × 16px = 240px (1px = 1블록).
+  //     · 그 원본은 MapRegion.getRenderedMapImage(): 구역(32×32청크 = 512블록)마다 512×512 RGBA NativeImage.
+  //       RenderMapImageTask 가 지형을 그리고, FTB 는 그중 청크 자리 16×16 픽셀을 미니맵 텍스처에 upload 한다.
+  //     · ChunkScreenPanel.drawBackground 는 minimapTextureId(GL id)를 RenderSystem.setShaderTexture 로
+  //       직접 묶어 그린다.
+  //   → 우리는 GL id 대신 MapRegion.getRenderedMapImage() 의 픽셀을 NativeImage.copyRect 로
+  //     우리 240×240 NativeImage(DynamicTexture)에 복사해 바닐라 blit(ResourceLocation) 으로 그린다.
+  //     (Map_Client_v1.js 의 Xaero 타일과 같은 방식 — 이 팩(Sodium/Iris/ImmediatelyFast)에서 GL id 직접 묶기는
+  //      Missing Texture 가 떴던 전례가 있다. 또 FTB 미니맵 텍스처는 항상 '플레이어 중심' 고정이라
+  //      이동·확대/축소가 자유로운 우리 지도에는 그대로 쓸 수 없다.)
+  //   · FTB 클라이언트 지도 클래스가 없거나 텍스처를 못 만들면 조용히 꺼지고 서버 지형색 4분할 격자가 폴백이다.
+  //   · FTB 지도에 아직 안 찍힌 칸은 픽셀 alpha 가 0(투명)이라 아래 폴백 지형이 그대로 비친다.
+  var FT_SUB = 16                 // 칸(청크) 하나 = 16블록 = FTB 지도 16px
+  var FT_SZ = GN * FT_SUB         // 240×240
+  var FT_REFRESH_MS = 2500        // FTB 가 지형을 다시 그리는 속도에 맞춘 재복사 간격
+  var FT_UP_GAP_MS = 50           // DynamicTexture.upload 최소 간격
+  var FT_NI_CLS = null
+  var FT_DT_CLS = null
+  var FT_XZ_CLS = null
+  var FT_DIM_CLS = null
+  var FT = {
+    ready: 0, fail: 0, ni: null, dt: null, rl: null,
+    key: '', builtAt: 0, dirty: false, lastUpAt: 0, cells: 0, missing: 0
+  }
+  var ftXzCache = {}
+  var ftXzCount = 0
+
+  function ftbTerrainSetup() {
+    if (FT.ready) return true
+    if (FT.fail) return false
+    try { FT_NI_CLS = Java.loadClass('com.mojang.blaze3d.platform.NativeImage') } catch (e0) { FT_NI_CLS = null }
+    try { FT_DT_CLS = Java.loadClass('net.minecraft.client.renderer.texture.DynamicTexture') } catch (e1) { FT_DT_CLS = null }
+    try { FT_XZ_CLS = Java.loadClass('dev.ftb.mods.ftblibrary.math.XZ') } catch (e2) { FT_XZ_CLS = null }
+    try { FT_DIM_CLS = Java.loadClass('dev.ftb.mods.ftbchunks.client.map.MapDimension') } catch (e3) { FT_DIM_CLS = null }
+    if (!FT_NI_CLS || !FT_DT_CLS || !FT_XZ_CLS || !FT_DIM_CLS) {
+      FT.fail = 1
+      console.info(logTag + 'FTB Chunks 지형 클래스를 찾지 못했습니다 → 서버 지형색 격자로 그립니다')
+      return false
+    }
+    FT.ready = 1
+    return true
+  }
+
+  function ftbTerrainEnsureTexture() {
+    if (FT.rl) return true
+    if (FT.fail) return false
+    var ni = null
+    var dt = null
+    try {
+      ni = new FT_NI_CLS(FT_SZ, FT_SZ, true)
+      dt = new FT_DT_CLS(ni)
+      var tm = mc.getTextureManager()
+      var rl = null
+      if (tm) rl = tm.register('chunk_ftb_map', dt)
+      if (!rl) throw 'register 실패'
+      FT.ni = ni
+      FT.dt = dt
+      FT.rl = rl
+      return true
+    } catch (eTex) {
+      FT.fail = 1
+      FT.rl = null
+      console.error(logTag + 'FTB 지형 텍스처를 만들지 못했습니다 → 서버 지형색 격자로 그립니다: ' + eTex)
+      try { if (dt && typeof dt.close === 'function') dt.close() } catch (eC1) {}
+      try { if (ni && typeof ni.close === 'function') ni.close() } catch (eC2) {}
+      return false
+    }
+  }
+
+  // 구역(32청크) 좌표 → XZ 키 (자주 쓰는 키만 캐시)
+  function ftbRegionXZ(rx, rz) {
+    var k = rx + ',' + rz
+    var v = ftXzCache[k]
+    if (v) return v
+    if (ftXzCount > 256) { ftXzCache = {}; ftXzCount = 0 }
+    var xz = null
+    try { xz = FT_XZ_CLS.of(rx, rz) } catch (e0) { xz = null }
+    if (!xz) return null
+    ftXzCache[k] = xz
+    ftXzCount++
+    return xz
+  }
+
+  // 보이는 15×15 칸의 지형을 FTB MapRegion.getRenderedMapImage()(512×512 RGBA)에서 복사한다
+  function ftbTerrainRebuild(cx, cz, span, nowMs) {
+    var dim = null
+    try {
+      var opt = FT_DIM_CLS.getCurrent()
+      if (opt && opt.isPresent()) dim = opt.get()
+    } catch (e0) { dim = null }
+    if (!dim) { FT.cells = 0; ftMissingReset(); FT.builtAt = nowMs; FT.dirty = true; return }
+    var regions = null
+    try { regions = dim.getRegions() } catch (e1) { regions = null }
+    try { FT.ni.fillRect(0, 0, FT_SZ, FT_SZ, 0) } catch (eClear) {}
+    var cells = 0
+    var missing = 0
+    var i, j
+    if (regions) {
+      for (j = 0; j < GN; j++) {
+        var czk = S.chunkOfCell(j, cz, span, GN)
+        var rz = czk >> 5
+        var lz = (czk & 31) * 16
+        for (i = 0; i < GN; i++) {
+          var cxk = S.chunkOfCell(i, cx, span, GN)
+          var rx = cxk >> 5
+          var region = null
+          var xz = ftbRegionXZ(rx, rz)
+          if (xz) { try { region = regions.get(xz) } catch (eR) { region = null } }
+          if (!region) { missing++; continue }
+          var img = null
+          try { img = region.getRenderedMapImage() } catch (eImg) { img = null }
+          if (!img) { missing++; continue }
+          var lx = (cxk & 31) * 16
+          var dx = i * FT_SUB
+          var dz = j * FT_SUB
+          var copied = false
+          try {
+            // NativeImage.copyRect(복사 받는 쪽, srcX, srcY, destX, destY, w, h, flipX, flipY)
+            //   1.21.1 바이트코드: 수신자(this)에서 읽어 첫 인자 쪽으로 쓴다 → 구역 이미지가 수신자
+            img.copyRect(FT.ni, lx, lz, dx, dz, FT_SUB, FT_SUB, false, false)
+            copied = true
+          } catch (eCp) { copied = false }
+          if (!copied) {
+            try {
+              for (var yy = 0; yy < FT_SUB; yy++) {
+                for (var xx = 0; xx < FT_SUB; xx++) {
+                  FT.ni.setPixelRGBA(dx + xx, dz + yy, img.getPixelRGBA(lx + xx, lz + yy))
+                }
+              }
+              copied = true
+            } catch (eMan) { copied = false }
+          }
+          if (copied) cells++
+          else missing++
+        }
+      }
+    } else {
+      missing = GN * GN
+    }
+    FT.cells = cells
+    FT.missing = missing
+    FT.builtAt = nowMs
+    FT.dirty = true
+  }
+
+  function ftMissingReset() { FT.missing = GN * GN }
+
+  // 지도 칸에 FTB 지형을 덧그린다 (칸 폴백 지형 위 · 점령 오버레이 아래)
+  function drawFtbTerrain(g) {
+    if (!ftbTerrainSetup()) return 0
+    // 리소스 리로드(F3+T) 후에는 TextureManager 가 동적 텍스처를 닫아 버리므로 다시 만들어야 한다
+    if (FT.rl) {
+      var tm0 = null
+      try { tm0 = mc.getTextureManager() } catch (eTm) { tm0 = null }
+      if (tm0 && typeof tm0.getTexture === 'function') {
+        var still = null
+        try { still = tm0.getTexture(FT.rl) } catch (eGt) { still = null }
+        if (!still) { FT.rl = null; FT.dt = null; FT.ni = null; FT.dirty = false; FT.builtAt = 0; FT.key = '' }
+      }
+    }
+    if (!ftbTerrainEnsureTexture()) return 0
+    var now = Date.now()
+    var dimStr = ''
+    try { dimStr = String(mc.level.dimension().location()) } catch (eD) { dimStr = '' }
+    var key = st.cx + ',' + st.cz + ',' + st.span + ',' + dimStr
+    if (key !== FT.key || (now - FT.builtAt) >= FT_REFRESH_MS) {
+      FT.key = key
+      try { ftbTerrainRebuild(st.cx, st.cz, st.span, now) } catch (eR) {
+        FT.builtAt = now
+        console.error(logTag + 'FTB 지형 복사 실패: ' + eR)
+      }
+    }
+    if (FT.dirty && (now - FT.lastUpAt) >= FT_UP_GAP_MS) {
+      try {
+        FT.dt.upload()   // NativeImage → GL 텍스처 올리기 (DynamicTexture.upload)
+        FT.dirty = false
+        FT.lastUpAt = now
+      } catch (eUp) {}
+    }
+    if (FT.cells <= 0) return 0
+    var G = L.GRID
+    var gw = GN * CELL
+    try {
+      g.blit(FT.rl, G.x, G.y, gw, gw, 0, 0, FT_SZ, FT_SZ, FT_SZ, FT_SZ)
+      return FT.cells
+    } catch (eBl) {
+      FT.fail = 1
+      console.error(logTag + 'FTB 지형 blit 실패 → 서버 지형색 격자로 그립니다: ' + eBl)
+    }
+    return 0
+  }
+
+  // 칸의 폴백 지형 — 서버가 보낸 4분할 지형색 (FTB 지형이 없거나 덮지 않은 곳에 보인다)
+  function drawCellTerrain(g, i, j) {
     var x = gridX(i)
     var y = gridY(j)
     var b = (j * GN + i) * 4
@@ -709,8 +912,12 @@
     fillRect(g, x + 6, y, 5, 6, cellColor(b + 1))
     fillRect(g, x, y + 6, 6, 5, cellColor(b + 2))
     fillRect(g, x + 6, y + 6, 5, 5, cellColor(b + 3))
-    // 양피지 지도 느낌 — 지형색을 옅은 웜그레이즈로 한 번 눌러 둔다
-    fillRect(g, x, y, CELL, CELL, (0x42D2BC90 | 0))
+  }
+
+  // 칸 위에 얹는 우리 표시 — 점령 틴트 · 빗금 · 테두리 · 아이콘 · 선택 · 호버
+  function drawCellOverlay(g, i, j, hovered, selected) {
+    var x = gridX(i)
+    var y = gridY(j)
     var ch = claimAt(i, j)
     var fl = forceAt(i, j) === '1'
     var rel = relOf(ch)
@@ -757,6 +964,15 @@
       if (hoverI >= 0 && hoverI < GN && hoverJ >= 0 && hoverJ < GN) hoverCell = hoverJ * GN + hoverI
     }
     var i, j
+    // 1) 칸 폴백 지형 (서버 지형색 4분할)
+    for (j = 0; j < GN; j++) {
+      for (i = 0; i < GN; i++) drawCellTerrain(g, i, j)
+    }
+    // 2) FTB Chunks 실제 지형 — 픽셀 복사한 동적 텍스처를 바닐라 blit 으로 덧그린다 (없는 칸은 투명 → 폴백이 보임)
+    drawFtbTerrain(g)
+    // 3) 양피지 지도 느낌 — 지형을 옅은 웜그레이즈로 한 번 눌러 둔다 (칸 전체에 같은 농도)
+    fillRect(g, G.x, G.y, gw, gw, (0x42D2BC90 | 0))
+    // 4) 우리 영토 표시 — 점령 틴트 · 빗금 · 테두리 · 아이콘 · 선택 · 호버
     for (j = 0; j < GN; j++) {
       for (i = 0; i < GN; i++) {
         var sel = false
@@ -765,7 +981,7 @@
           var czk = S.chunkOfCell(j, st.cz, st.span, GN)
           sel = !!selection[cxk + ',' + czk]
         }
-        drawCell(g, i, j, hoverI === i && hoverJ === j, sel)
+        drawCellOverlay(g, i, j, hoverI === i && hoverJ === j, sel)
       }
     }
     // 격자선
@@ -1583,6 +1799,43 @@
     })
   } catch (ePollReg) {
     console.error(logTag + 'T 키 tick 감시 등록 실패: ' + ePollReg)
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  // 서버 응답 감시 — 화면이 열렸는데 서버 상태가 안 오면 refresh 를 다시 보낸다
+  // ══════════════════════════════════════════════════════════════
+  //   · 화면을 연 뒤 1.8초가 지나도 아직 상태가 없으면 1.5초 간격으로 refresh 재전송
+  //   · 상태가 온 뒤에는 4초마다 refresh (다른 사람의 점령·FTB 명령으로 바뀐 상태를 따라간다)
+  //   · 3.5초 동안 응답이 없으면 토스트로 원인(서버 스크립트 미로드 → 서버 재시작/리로드 필요)을 알린다
+  //   · 서버가 예전 Chunk_Server_v1.js 거나 아예 없어도 화면은 열리므로, 무반응이면 이 안내가 뜬다.
+  try {
+    ClientEvents.tick(event => {
+      if (!currentScreen) { hbScreen = null; return }
+      var cur = null
+      try { cur = mc.screen } catch (eA) { cur = null }
+      if (cur !== currentScreen) { hbScreen = null; return }
+      var now = Date.now()
+      if (hbScreen !== cur) {
+        hbScreen = cur
+        hbOpenedAt = now
+        hbLastSent = 0
+      }
+      var need = false
+      if (!st.have) need = (now - hbOpenedAt) >= 1800 && (now - hbLastSent) >= 1500
+      else need = (now - lastStateAt) >= 4000 && (now - hbLastSent) >= 2500
+      if (need) {
+        hbLastSent = now
+        sendAct({ act: 'refresh' })
+      }
+      // 응답이 계속 없으면 토스트를 3초마다 다시 띄워 화면에 남겨 둔다 (4.2초 뒤 사라지는 토스트라서)
+      if (!st.have && (now - hbOpenedAt) >= 3500 && (now - msgAt) >= 3000) {
+        msgText = '서버 응답이 없습니다 · 서버에 Chunk_Server_v1.js 가 로드됐는지 확인하세요 (서버 재시작 필요)'
+        msgOk = false
+        msgAt = now
+      }
+    })
+  } catch (eHb) {
+    console.error(logTag + 'tick 응답 감시 등록 실패: ' + eHb)
   }
 
   console.info(logTag + '클라이언트 v1 준비 완료 (다크 베이지 & 올리브 카드형 · 지도 15x15 · 권한 5종 · FTB ChunkScreen 연결)')

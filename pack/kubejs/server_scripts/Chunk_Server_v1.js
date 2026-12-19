@@ -196,12 +196,18 @@
     try { return new ChunkDimPosCls(d, Math.floor(x), Math.floor(z)) } catch (e) { return null }
   }
 
+  // 플레이어의 현재 청크 좌표
+  //   ⚠ 1.21.1 Entity 에는 chunkX/chunkZ 프로퍼티가 없다(ChunkPos chunkPosition() 뿐 — client.txt 확인).
+  //     예전 코드의 player.chunkX 는 undefined → Number(undefined)=NaN → 0 으로 떨어져
+  //     /청크·/청크 점령 이 항상 (0,0) 을 대상으로 삼았다.
   function chunkOf(player, axis) {
-    var v = 0
+    var v = NaN
     if (axis === 'x') {
-      try { v = Number(player.chunkX) } catch (e0) { try { v = Math.floor(Number(player.getX()) / 16) } catch (e1) { v = 0 } }
+      try { v = Number(player.chunkPosition().x) } catch (e0) { v = NaN }
+      if (!isFinite(v)) { try { v = Math.floor(Number(player.getX()) / 16) } catch (e1) { v = NaN } }
     } else {
-      try { v = Number(player.chunkZ) } catch (e2) { try { v = Math.floor(Number(player.getZ()) / 16) } catch (e3) { v = 0 } }
+      try { v = Number(player.chunkPosition().z) } catch (e2) { v = NaN }
+      if (!isFinite(v)) { try { v = Math.floor(Number(player.getZ()) / 16) } catch (e3) { v = NaN } }
     }
     if (!isFinite(v)) v = 0
     return Math.floor(v)
@@ -579,7 +585,10 @@
     data.maxForce = q.maxForce
     data.bypass = q.bypass
     data.party = q.party
-    data.perms = permString(player)
+    try { data.perms = permString(player) } catch (ePm) {
+      console.error(logTag + '권한 읽기 실패: ' + ePm)
+      data.perms = '0,0,0,0,0'
+    }
     var lv = levelOf(player)
     if (lv) {
       try { data.cols = buildColors(lv, cx, cz, span, n) } catch (eC) {
@@ -587,7 +596,10 @@
         data.cols = ''
       }
     }
-    var cs = buildClaimStrings(player, cx, cz, span, n)
+    var cs = { claims: '', force: '', names: [], rels: [] }
+    try { cs = buildClaimStrings(player, cx, cz, span, n) } catch (eCs) {
+      console.error(logTag + '영토 표 읽기 실패: ' + eCs)
+    }
     data.claims = cs.claims
     data.force = cs.force
     data.teams = cs.names.join('|')
@@ -735,11 +747,7 @@
     }
   }
 
-  NetworkEvents.dataReceived(CH.ACT, event => safe('act', () => {
-    var player = null
-    try { player = event.player } catch (e0) { player = null }
-    if (!player) return
-    var d = event.data
+  function handleAct(player, d) {
     var act = str(d, 'act', '')
     var v = view(d)
     var msg = ''
@@ -832,7 +840,26 @@
       return
     }
     sendState(player, { cx: v.cx, cz: v.cz, span: v.span })
-  }))
+  }
+
+  NetworkEvents.dataReceived(CH.ACT, event => {
+    var player = null
+    try { player = event.player } catch (e0) { player = null }
+    if (!player) return
+    var d = null
+    try { d = event.data } catch (eD) { return }
+    var vSafe = { cx: null, cz: null, span: 0 }
+    try { vSafe = view(d) } catch (ePre) { vSafe = { cx: null, cz: null, span: 0 } }
+    try {
+      handleAct(player, d)
+    } catch (eAct) {
+      // 예기치 못한 오류가 나도 반드시 상태를 보낸다 — 클라이언트가 '무반응'으로 보지 않게
+      console.error(logTag + '동작 처리 오류: ' + eAct)
+      try {
+        sendState(player, { cx: vSafe.cx, cz: vSafe.cz, span: vSafe.span, msg: '서버 처리 오류: ' + eAct, msgOk: false })
+      } catch (eRep) {}
+    }
+  })
 
   // ══════════════════════════════════════════════════════════════
   // 명령어 — /청크
