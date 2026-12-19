@@ -51,7 +51,13 @@ RRPG 월드에도 자연스폰 안하고 따로 몹으로 만들꺼야"**.
   `build_pack.py pack ...` 을 실행하므로 추가 설정 없이 동작한다. 다른 인스턴스 폴더를 빌드할 때는
   조각을 끼워 넣지 않는다.
 
-## 2. 자연 스폰 차단 (기본 월드 + RRPG)
+## 2. 자연 스폰 차단 (기본 월드 = RPG 모드 19종 · RRPG = 모든 몹)
+
+- **기본 월드 3종**(`minecraft:overworld` · `minecraft:the_nether` · `minecraft:the_end`) — 아래 19개
+  RPG 모드의 몹만 자연 스폰을 막는다. 바닐라 좀비·동물 등은 정상 스폰된다.
+- **RRPG 차원**(`kubejs:rrpg`) — 모드 여부와 상관없이 **모든 몹(바닐라 기본 몹·동물·기존 모드 몹 전부)** 의
+  자연 스폰을 막는다(2026-12-20 갱신: "RRPG 월드에도 자연스폰 안하고 따로 몹으로 만들꺼야").
+  직접 소환(`/summon` · 스폰 알 · 스포너 · KubeJS 소환수)은 그대로 허용한다.
 
 ### 2-1. 19개 모드의 실제 엔티티 네임스페이스 (jar 에서 직접 확인)
 
@@ -82,32 +88,50 @@ RRPG 월드에도 자연스폰 안하고 따로 몹으로 만들꺼야"**.
 
 ### 2-2. 1차 — InControl `pack/config/incontrol/spawn.json`
 
-`incontrol-1.21-10.3.1.jar` 바이트코드(`SpawnRule` · `GenericRuleEvaluator` · `RulesManager`)로
-확인한 스키마 그대로 두 규칙을 둔다(규칙 파일은 `config/incontrol/` 에서 읽는다).
+`incontrol-1.21-10.3.1.jar` 바이트코드(`SpawnRule` · `GenericRuleEvaluator` · `RulesManager` ·
+`GenericAttributeMapFactory` · `JSonTools.asArrayOrSingle`)로 확인한 스키마 그대로 **네 규칙**을 둔다
+(규칙 파일은 `config/incontrol/` 에서 읽는다).
 
-| 규칙 | `when` | 동작하는 이벤트 | 효과 |
+| 규칙 | `when` | 대상 | 조건 |
 |---|---|---|---|
-| 1 | 생략 = `POSITION` | `MobSpawnEvent.PositionCheck` → 결과 `FAIL` | 자연 스폰 배치 단계에서 거름 |
-| 2 | `finalize` | `FinalizeSpawnEvent` → `setCanceled(true)` + `setSpawnCancelled(true)` | 마무리 단계에서 한 번 더 거름 |
+| 1 | 생략 = `POSITION` | `MobSpawnEvent.PositionCheck` → 결과 `FAIL` | 19개 모드 · 4개 차원 · 4개 사유 |
+| 2 | `finalize` | `FinalizeSpawnEvent` → `setCanceled(true)` + `setSpawnCancelled(true)` | 19개 모드 · 4개 차원 · 4개 사유 |
+| 3 | 생략 = `POSITION` | `MobSpawnEvent.PositionCheck` → 결과 `FAIL` | **`kubejs:rrpg` 차원 전체(모든 몹)** · 5개 사유 |
+| 4 | `finalize` | `FinalizeSpawnEvent` → `setCanceled(true)` + `setSpawnCancelled(true)` | **`kubejs:rrpg` 차원 전체(모든 몹)** · 5개 사유 |
 
-두 규칙 모두 조건은 같다(모두 AND).
+규칙 1·2 (기존 그대로 유지 — 19개 RPG 모드):
 
 - `"mod"`: 위 19개 네임스페이스 (InControl `mod` 검사는 엔티티 타입의 레지스트리 네임스페이스와 비교)
 - `"dimension"`: `minecraft:overworld`, `minecraft:the_nether`, `minecraft:the_end`, `kubejs:rrpg`
 - `"spawntype"`: `NATURAL`, `CHUNK_GENERATION`, `STRUCTURE`, `PATROL`
 - `"result"`: `"deny"`
 
+규칙 3·4 (2026-12-20 추가 — RRPG 차원 모든 몹):
+
+- `"mod"` 조건 없음 → InControl 은 조건이 없는 항목을 거르지 않으므로 **모든 엔티티**에 적용된다
+- `"dimension"`: `"kubejs:rrpg"` (단일 문자열. `GenericAttributeMapFactory` 가 `JSonTools.asArrayOrSingle` 로
+  읽어 배열·단일 문자열 둘 다 받는다)
+- `"spawntype"`: `NATURAL`, `CHUNK_GENERATION`, `STRUCTURE`, `PATROL`, **`REINFORCEMENT`**(증원)
+- `"result"`: `"deny"`
+
 `spawntype` 에 넣지 않은 사유는 통과한다 — **`COMMAND`(/summon) · `SPAWN_EGG`(스폰 알) ·
-`MOB_SUMMONED`(보스 소환수) · `BREEDING` · `BUCKET` · `DISPENSER` · `SPAWNER`(몹 스포너)** 등.
+`SPAWNER`(몹 스포너) · `MOB_SUMMONED`(보스 소환수) · `BREEDING` · `BUCKET` · `DISPENSER` ·
+`EVENT` · `CONVERSION` · `JOCKEY` · `TRIGGERED` · `TRIAL_SPAWNER`** 등.
 그래서 *"따로 몹으로 만들기"* 는 그대로 가능하다. InControl 의 `spawntype` 은
 `MobSpawnType.valueOf(대문자)` 로 읽으므로 1.21.1 에 실제로 있는 이름만 쓴다
 (NATURAL, CHUNK_GENERATION, SPAWNER, STRUCTURE, BREEDING, MOB_SUMMONED, JOCKEY, EVENT,
-CONVERSION, REINFORCEMENT, TRIGGERED, BUCKET, SPAWN_EGG, COMMAND, DISPENSER, PATROL, TRIAL_SPAWNER).
+CONVERSION, REINFORCEMENT, TRIGGERED, BUCKET, SPAWN_EGG, COMMAND, DISPENSER, PATROL, TRIAL_SPAWNER — 17종.
+`REINFORCEMENT` 존재 확인, 1.21.1 에 `CUSTOM` 이라는 enum 값은 없다).
 
 ### 2-3. 2차 — KubeJS `pack/kubejs/server_scripts/RpgModSpawnBlock_Server_v1.js`
 
-`EntityEvents.checkSpawn`(= NeoForge `FinalizeSpawnEvent`)에서 같은 조건(19개 네임스페이스 +
-기본 월드·`kubejs:rrpg` + `NATURAL`·`CHUNK_GENERATION`·`STRUCTURE`·`PATROL`)일 때만 `event.cancel()`.
+`EntityEvents.checkSpawn`(= NeoForge `FinalizeSpawnEvent`)에서 차원별로 나눠 취소한다.
+
+- **`kubejs:rrpg` 차원** — 엔티티의 모드·종류와 무관하게 **모든 엔티티**가
+  `NATURAL`·`CHUNK_GENERATION`·`STRUCTURE`·`PATROL`·`REINFORCEMENT` 사유이면 `event.cancel()`.
+- **기본 월드 3종** — 기존과 같이 19개 네임스페이스 + `NATURAL`·`CHUNK_GENERATION`·`STRUCTURE`·`PATROL`
+  일 때만 `event.cancel()` (바닐라 좀비·동물은 정상 스폰).
+- 그 밖의 차원(`otherside` 등)은 건드리지 않는다.
 
 - `EntityEvents.spawned`(= `EntityJoinLevelEvent`)는 쓰지 않는다. 그 이벤트는 스폰 사유가 없어
   `/summon` · 스폰 알 · 직접 소환까지 같이 취소되기 때문이다.
@@ -156,7 +180,16 @@ InControl(POSITION+FINALIZE) + KubeJS checkSpawn 이 커스텀 모디파이어·
 
 ## 4. 검증
 
-- `KJ_PACK=work/Create_rpgmods/pack/kubejs python3 audit_qa/run_all.py` → **ALL PASS (9/9)**
+- `KJ_PACK=work/Create_rrpg_nobase/pack/kubejs python3 audit_qa/run_all.py` → **ALL PASS (9/9)**
+  (2026-12-20 RRPG 전체 몹 차단 갱신 후 재실행)
+- `python3 rrpg_nobase_qa/run_qa.py` → **ALL PASS** — `spawn.json` 스키마·enum 검증
+  (규칙 4개: 19개 모드 2개 + RRPG 전체 2개, spawntype 17종 enum 대조, REINFORCEMENT 포함,
+  COMMAND·SPAWN_EGG·SPAWNER·MOB_SUMMONED 등 허용 사유 미포함) +
+  `RpgModSpawnBlock_Server_v1.js` QuickJS 단위 테스트 34/34
+  (RRPG 바닐라 좀비·소·RPG몹 NATURAL/CHUNK_GENERATION/STRUCTURE/PATROL/REINFORCEMENT → 차단,
+   RRPG COMMAND/SPAWN_EGG/SPAWNER/MOB_SUMMONED/EVENT/BREEDING/BUCKET/TRIAL_SPAWNER → 허용,
+   오버월드 바닐라 좀비·소 NATURAL·REINFORCEMENT → 허용, 오버월드 RPG몹 NATURAL·STRUCTURE → 차단,
+   네더·엔드 RPG몹 차단/바닐라 허용, otherside 등 다른 차원 → 허용).
 - 팩 전체 jar 169개(상위 모드 166 + JarJar 내장 107)의 `neoforge.mods.toml` 의존성 교차 검증
   → **필수 누락 0건**. 새 25개 jar 의 필수 의존성 모두 버전 범위 충족
   (geckolib 4.9.6 · curios 9.6.1+1.21.1 · cloth_config 15.0.140 · architectury 13.0.12 ·
@@ -169,7 +202,13 @@ InControl(POSITION+FINALIZE) + KubeJS checkSpawn 이 커스텀 모디파이어·
 
 ## 5. 유지보수 메모
 
-새 RPG 모드를 추가할 때는 ① `pack/config/incontrol/spawn.json` 두 규칙의 `mod` 목록
+새 RPG 모드를 추가할 때는 ① `pack/config/incontrol/spawn.json` 의 19개 모드 규칙 두 개(규칙 1·2)의 `mod` 목록
 ② `RpgModSpawnBlock_Server_v1.js` 의 `BLOCK_NS` ③ 구조물이 있으면 `worldgen/structure_set`
 덮어쓰기(원본에서 `structures` 만 `[]`)를 함께 넣는다. 네임스페이스는 반드시 그 jar 의
 `neoforge.mods.toml` 과 `assets/<ns>/lang` 으로 확인한다(modId 와 다른 경우가 있다).
+
+- `spawn.json` 규칙 3·4 (`dimension: "kubejs:rrpg"`, `mod` 없음) 와 `RpgModSpawnBlock_Server_v1.js` 의
+  RRPG 분기는 모드 목록과 무관하게 모든 엔티티를 막으므로 새 RPG 모드를 추가해도 고칠 필요가 없다.
+- RRPG 에서도 소환수(`MOB_SUMMONED`)·이벤트(`EVENT`)·명령(`COMMAND`)·스폰 알(`SPAWN_EGG`)·스포너(`SPAWNER`)는
+  통과하므로 “따로 몹으로 만들기”는 그대로 가능하다. `REINFORCEMENT` 는 RRPG 에서만 막는다
+  (기본 월드 3종의 19개 모드 규칙은 기존 4종 사유 그대로 유지).

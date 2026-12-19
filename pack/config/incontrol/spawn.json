@@ -71,5 +71,28 @@
       "PATROL"
     ],
     "result": "deny"
+  },
+  {
+    "dimension": "kubejs:rrpg",
+    "spawntype": [
+      "NATURAL",
+      "CHUNK_GENERATION",
+      "STRUCTURE",
+      "PATROL",
+      "REINFORCEMENT"
+    ],
+    "result": "deny"
+  },
+  {
+    "when": "finalize",
+    "dimension": "kubejs:rrpg",
+    "spawntype": [
+      "NATURAL",
+      "CHUNK_GENERATION",
+      "STRUCTURE",
+      "PATROL",
+      "REINFORCEMENT"
+    ],
+    "result": "deny"
   }
 ]
