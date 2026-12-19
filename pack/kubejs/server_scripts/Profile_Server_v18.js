@@ -1444,30 +1444,10 @@
 
     var nameComp = buildProfileName(player)
     try {
-      var nbt = player.persistentData
-      var curTitle = strNbt(nbt, 'profile_title', '없음')
-      var foundT = (curTitle !== '없음') ? findTitle(player.server, curTitle) : null
-      var allTitles = getTitles(player.server).filter(t => t.name !== '없음')
-      var unl = getUnlockedSet(player)
-      var ownedCnt = 0
-      allTitles.forEach(t => { if (unl.has(t.name)) ownedCnt++ })
-
+      // 호버 툴팁은 첫 줄([칭호] 닉네임 (아이디))만 — 착용 칭호·보유 칭호 줄은 표시하지 않는다
+      // (아이디)는 Chat_Client_v1.js nameFromHover 폴백이 읽으므로 유지한다
       var hoverComp = buildProfileName(player)
         .append(Text.darkGray(` (${player.username})`))
-      if (foundT) {
-        hoverComp = hoverComp
-          .append(Text.of('\n'))
-          .append(Text.gray('착용 칭호: '))
-          .append(applyColor(Text.of(`[${foundT.name}]`), strNbt(nbt, 'profile_title_color', foundT.color)))
-        if (foundT.desc) {
-          hoverComp = hoverComp.append(Text.of('\n')).append(Text.white(foundT.desc))
-        }
-      } else {
-        hoverComp = hoverComp.append(Text.of('\n')).append(Text.gray('착용 칭호: 없음'))
-      }
-      hoverComp = hoverComp
-        .append(Text.of('\n'))
-        .append(Text.aqua(`보유 칭호: ${ownedCnt} / ${allTitles.length}개`))
 
       nameComp = nameComp.hover(hoverComp)
     } catch (e) {}
