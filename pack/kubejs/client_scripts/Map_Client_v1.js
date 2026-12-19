@@ -16,9 +16,10 @@
 //      하단    — 격자 / 플레이어 / 웨이포인트 토글 · 조작 안내 · 닫기
 //  · 지형은 서버가 보낸 64x64칸(RGB555)을 NativeImage 동적 텍스처로 구워 blit 한다
 //    (4천 개 fill 대신 1번의 blit). 텍스처 생성이 실패하면 보이는 칸만 fill 로 그린다.
-//  · 그 위에 Xaero's World Map 이 이미 메모리에 올려 둔 리프 타일(GL · 64x64px = 64x64블록 ·
-//    1블록 = 1픽셀)을 덧그려 선명한 Xaero 지도를 보여 준다. Xaero 타일이 아직 없는 곳은
-//    아래 깔린 서버/로컬 지형이 그대로 보인다. (자세한 구조는 아래 XR 블록 주석)
+//  · 그 위에 Xaero's World Map 이 메모리에 올려 둔 리프 타일(64x64px = 64x64블록 ·
+//    1블록 = 1픽셀)을 우리 동적 텍스처에 복사해 바닐라 blit 으로 덧그려 선명한 Xaero 지도를
+//    보여 준다. Xaero 타일이 아직 없는 곳은 아래 깔린 서버/로컬 지형이 그대로 보인다.
+//    (Xaero 의 GL 텍스처 id 를 직접 그리면 Missing Texture 체커보드가 떠서 픽셀 복사 방식으로 바꿈 — 아래 XR 블록 주석)
 //  · 데이터 갱신: maptab:req { act:'open'|'view', cx, cz } → maptab:state.
 //    드래그로 지도 밖까지 나가면 0.7초 간격으로 보던 중심 청크를 다시 요청한다.
 // ※ 이 파일을 바꾸면 게임을 "재시작"해야 적용됩니다.
@@ -1417,18 +1418,29 @@
   }
 
   // ══════════════════════════════════════════════
-  // Xaero's World Map 리프 타일 — Xaero 가 이미 메모리에 올려 둔 64x64 RGBA(GL) 타일을
-  // 그대로 그려 1블록 = 1픽셀의 선명한 지도를 만든다.
+  // Xaero's World Map 리프 타일 — Xaero 가 메모리에 올려 둔 64x64 RGBA 타일을
+  // 우리 동적 텍스처에 복사해 바닐라 GuiGraphics.blit 으로 그린다 (1블록 = 1픽셀).
   //   · xaeroworldmap-neoforge-1.21.1-1.47.0.jar 구조 확인 (전부 public · 난독화/리플렉션 불필요):
   //       WorldMapSession.getCurrentSession().getMapProcessor()
   //       MapProcessor.getLeafMapRegion(caveLayer, regionX, regionZ, false)   regionX = blockX >> 9 (512블록 구역)
   //       MapRegion.getTexture(i, j)                    i = (blockX >> 6) & 7 · 64블록 타일 → LeafRegionTexture
-  //       LeafRegionTexture.getGlColorTexture()         GL_TEXTURE_2D id · -1 이면 아직 없음 (RegionTexture · public final)
-  //   · MapTileChunk 하나 = 64x64 블록 = 64x64 픽셀(RGBA8 · 1블록 1픽셀). U = +X · V = +Z (왼쪽 위 = 북서)
-  //   · 그리기 경로는 바닐라 GuiGraphics.innerBlit 과 같다:
-  //       g.flush() → RenderSystem.setShader(GameRenderer::getPositionTexShader)
-  //       → setShaderTexture(0, glId) → Tesselator QUADS(POSITION_TEX) → BufferUploader.drawWithShader
-  //   · Xaero 가 아직 로드하지 않은 타일은 건너뛴다 → 아래 깔린 서버/로컬 지형(Map_Server_v1)이 보인다
+  //       LeafRegionTexture.getTextureVersion()         타일 내용이 갱신될 때마다 올라가는 버전
+  //       LeafRegionTexture.getDirectColorBuffer()      64x64 RGBA ByteBuffer 16384바이트 (타일을 GPU 로 올릴 때 쓰는 원본)
+  //   · 왜 Xaero 의 GL 텍스처 id(glColorTexture) 를 직접 그리지 않는가:
+  //       Xaero 는 자기 전용 멀티텍스처 셰이더(WorldMapShader · MultiTextureRenderTypeRenderer)로 타일을 그린다.
+  //       2026-12-19 인게임에서 RenderSystem.setShaderTexture(0, glId) + position_tex 로 그려 봤더니
+  //       모든 64x64 타일이 마젠타/검정 Missing Texture(missingno) 체커보드로 떴다(형락님 제보 사진).
+  //       그래서 GL id 바인딩 대신, Xaero 타일의 CPU 원본 바이트(getDirectColorBuffer)를 읽어 우리
+  //       DynamicTexture 에 복사하고, 화면의 다른 모든 UI 와 똑같은 바닐라 blit(ResourceLocation) 경로로 그린다.
+  //   · 바이트 해석 (RegionTexture.writeToUnpackPBO · LeafRegionTexture.onDownloadedBuffer · MapTileChunk.putColour 확인):
+  //       colorBuffer DirectByteBuffer(네이티브 = 리틀엔디언) 를 getInt 로 읽으면 B<<24 | G<<16 | R<<8 | A
+  //       → NativeImage.setPixelRGBA 가 받는 ABGR(0xAABBGGRR = A<<24 | B<<16 | G<<8 | R) 로 바꿔 쓴다.
+  //     행 = z (byteIndex = (z * 64 + x) * 4) · 행 0 = 북(-Z) = 화면 위 · 열 = +X (U = +X, V = +Z, 왼쪽 위 = 북서)
+  //   · 보이는 타일 격자 전체를 합성 NativeImage 하나(DynamicTexture 하나)로 만들어 blit 한 번으로 그린다.
+  //     타일 복사는 프레임당 예산(최대 copyBudget 장 · copyMs ms)만큼만 나눠 하고, 아직 복사하지 못한 칸은
+  //     투명하게 두어 아래 깔린 서버/로컬 지형(Map_Server_v1)이 그대로 보이게 한다.
+  //   · Missing Texture(missingno 마젠타) 픽셀이 대부분인 타일은 아예 복사하지 않는다(2차 안전장치).
+  //   · Xaero 가 아직 로드하지 않은 타일은 건너뛴다 → 아래 깔린 서버/로컬 지형이 보인다
   //   · 보는 곳 주변 중 Xaero 세이브에 있는 구역(regionExists)은 GuiMap 과 같은 requestLoad 로
   //     불러오게 간격을 두고 부탁한다 (pauseRequests · affectingLoadingFrequencyCount 로 제한 · 실패는 조용히 무시)
   // ══════════════════════════════════════════════
@@ -1438,45 +1450,47 @@
     fail: false,           // 타일 그리기 경로 실패 → 다시 시도하지 않고 서버 지형만 그린다
     sessionCls: null,      // xaero.map.WorldMapSession
     worldMapCls: null,     // xaero.map.WorldMap (pauseRequests)
-    rsCls: null,           // com.mojang.blaze3d.systems.RenderSystem
-    grCls: null,           // net.minecraft.client.renderer.GameRenderer
-    tessCls: null,         // com.mojang.blaze3d.vertex.Tesselator
-    uploaderCls: null,     // com.mojang.blaze3d.vertex.BufferUploader
-    fmtCls: null,          // com.mojang.blaze3d.vertex.DefaultVertexFormat
-    modeCls: null,         // com.mojang.blaze3d.vertex.VertexFormat$Mode
-    shaderSupplier: null,  // RenderSystem.setShader(Supplier<ShaderInstance>)
+    niCls: null,           // com.mojang.blaze3d.platform.NativeImage
+    dtCls: null,           // net.minecraft.client.renderer.texture.DynamicTexture
+    rsCls: null,           // com.mojang.blaze3d.systems.RenderSystem (밤밝기 색)
     lastReqAt: 0,
     reqGapMs: 400,         // 구역 불러오기 부탁 간격
-    drew: 0,               // 이번 프레임에 실제로 그린 Xaero 타일 수
-    tiles: 0,              // 보이는 Xaero 타일 수
+    drew: 0,               // 이번 프레임에 화면에 그려진(합성에 들어 있는) Xaero 타일 수
+    tiles: 0,              // 보이는 Xaero 타일 칸 수 (격자 전체)
     missing: 0,            // Xaero 타일이 없어 건너뛴 타일 수
     reqs: 0,               // requestLoad 부탁 횟수
-    lastErr: ''
+    lastErr: '',
+    // 합성 텍스처 — 보이는 타일 격자 전체 (cols*64 x rows*64)
+    texRl: null,           // DynamicTexture ResourceLocation
+    texDt: null,           // DynamicTexture
+    texNi: null,           // NativeImage
+    texW: 0,
+    texH: 0,
+    gx0: 0, gz0: 0, gx1: -1, gz1: -1,   // 합성 중인 타일 격자 범위
+    tileVer: {},           // 'tx,tz' → 합성에 복사해 둔 textureVersion (-2 = 이 버전은 빼기로 함)
+    dirty: false,          // 픽셀 변경 → upload() 필요
+    lastUpAt: 0,           // 마지막 upload() 시각
+    copiedTotal: 0,        // 지금까지 복사한 타일 수 (진단용)
+    copyBudget: 3,         // 프레임당 복사할 최대 타일 수
+    copyMs: 4              // 프레임당 복사 시간 예산(ms)
   }
 
   function xrInit() {
-    var supplier = null
     if (XR.tried) return XR.ready
     XR.tried = true
     try {
       XR.sessionCls = Java.loadClass('xaero.map.WorldMapSession')
       XR.worldMapCls = Java.loadClass('xaero.map.WorldMap')
-      XR.rsCls = Java.loadClass('com.mojang.blaze3d.systems.RenderSystem')
-      XR.grCls = Java.loadClass('net.minecraft.client.renderer.GameRenderer')
-      XR.tessCls = Java.loadClass('com.mojang.blaze3d.vertex.Tesselator')
-      XR.uploaderCls = Java.loadClass('com.mojang.blaze3d.vertex.BufferUploader')
-      XR.fmtCls = Java.loadClass('com.mojang.blaze3d.vertex.DefaultVertexFormat')
-      XR.modeCls = Java.loadClass('com.mojang.blaze3d.vertex.VertexFormat$Mode')
-      XR.ready = true
+      XR.niCls = Java.loadClass('com.mojang.blaze3d.platform.NativeImage')
+      XR.dtCls = Java.loadClass('net.minecraft.client.renderer.texture.DynamicTexture')
     } catch (e) {
       XR.ready = false
       XR.lastErr = String(e)
       console.warn(logTag + 'Xaero World Map 타일 API를 찾지 못했습니다 → 서버 지형으로 그립니다: ' + e)
       return false
     }
-    // 바닐라 innerBlit 이 쓰는 바로 그 셰이더(position_tex) — Rhino 가 JS 함수를 Supplier 로 바꿔 준다
-    supplier = function () { return XR.grCls.getPositionTexShader() }
-    XR.shaderSupplier = supplier
+    try { XR.rsCls = Java.loadClass('com.mojang.blaze3d.systems.RenderSystem') } catch (eR) { XR.rsCls = null }
+    XR.ready = true
     return true
   }
 
@@ -1562,7 +1576,111 @@
     } catch (e4) { XR.lastReqAt = now; return false }
   }
 
-  // 보이는 64블록 타일마다 Xaero 리프 텍스처(GL)를 그린다 — 없는 타일은 그냥 비운다
+  // 보이는 타일 격자 크기에 맞춰 합성 텍스처(NativeImage + DynamicTexture)를 새로 만든다
+  function xrRebuild(tx0, tz0, tx1, tz1) {
+    var cols = tx1 - tx0 + 1
+    var rows = tz1 - tz0 + 1
+    var w = cols * 64
+    var h = rows * 64
+    var ni = null
+    var dt = null
+    var tm = null
+    var rl = null
+    var oldRl = XR.texRl
+    try {
+      ni = new XR.niCls(w, h, true)
+      dt = new XR.dtCls(ni)
+      tm = mc.getTextureManager()
+      rl = tm.register('maptab_xaero', dt)
+      if (!rl) throw 'register failed'
+    } catch (e) {
+      XR.lastErr = String(e)
+      XR.fail = true
+      XR.texRl = null
+      XR.texDt = null
+      XR.texNi = null
+      console.error(logTag + 'Xaero 타일 텍스처를 만들지 못했습니다 → 서버 지형으로 그립니다: ' + e)
+      try { if (dt && typeof dt.close === 'function') dt.close() } catch (eC) { }
+      try { if (ni && typeof ni.close === 'function') ni.close() } catch (eN) { }
+      return false
+    }
+    XR.texNi = ni
+    XR.texDt = dt
+    XR.texRl = rl
+    XR.texW = w
+    XR.texH = h
+    XR.gx0 = tx0
+    XR.gz0 = tz0
+    XR.gx1 = tx1
+    XR.gz1 = tz1
+    XR.tileVer = {}
+    XR.dirty = false
+    XR.drew = 0
+    if (oldRl && String(oldRl) !== String(rl)) {
+      try { tm.release(oldRl) } catch (eR) { }
+    }
+    return true
+  }
+
+  // 복사하기 전 검사 — missingno 체커보드(마젠타 248,0,248)가 타일 대부분이면 그리지 않는다
+  function xrTileMissingno(buf) {
+    var x = 0
+    var y = 0
+    var off = 0
+    var v = 0
+    var a = 0
+    var r = 0
+    var g2 = 0
+    var b = 0
+    var mag = 0
+    var smp = 0
+    for (y = 0; y < 64; y += 8) {
+      for (x = 0; x < 64; x += 8) {
+        off = (y * 64 + x) * 4
+        v = buf.getInt(off) | 0
+        a = v & 0xFF
+        r = (v >> 8) & 0xFF
+        g2 = (v >> 16) & 0xFF
+        b = (v >>> 24) & 0xFF
+        smp++
+        if (a === 255 && r >= 235 && g2 <= 12 && b >= 235) mag++
+      }
+    }
+    return smp > 0 && mag * 100 >= smp * 45
+  }
+
+  // Xaero 타일 하나(64x64)를 합성 이미지의 (col, row) 칸으로 복사한다
+  //   buf.getInt = B<<24 | G<<16 | R<<8 | A  →  NativeImage.setPixelRGBA 용 ABGR = A<<24 | B<<16 | G<<8 | R
+  function xrCopyTile(buf, col, row) {
+    var ni = XR.texNi
+    var bx = col * 64
+    var by = row * 64
+    var x = 0
+    var y = 0
+    var off = 0
+    var v = 0
+    var a = 0
+    var r = 0
+    var g2 = 0
+    var b = 0
+    var abgr = 0
+    for (y = 0; y < 64; y++) {
+      off = y * 64 * 4
+      for (x = 0; x < 64; x++) {
+        v = buf.getInt(off) | 0
+        off += 4
+        a = v & 0xFF
+        r = (v >> 8) & 0xFF
+        g2 = (v >> 16) & 0xFF
+        b = (v >>> 24) & 0xFF
+        abgr = ((a << 24) | (b << 16) | (g2 << 8) | r) | 0
+        ni.setPixelRGBA(bx + x, by + y, abgr)
+      }
+    }
+    return true
+  }
+
+  // 보이는 64블록 타일을 우리 합성 텍스처에 복사해 덧그린다 — 없는 타일은 그냥 비운다
   function drawXaeroTerrain(g) {
     var mp = null
     var layer = 0
@@ -1580,23 +1698,34 @@
     var rows = 0
     var now = 0
     var cache = null
-    var quads = null
     var nudged = false
+    var pend = null
+    var pendN = 0
     var i = 0
+    var p = null
     var tx = 0
     var tz = 0
+    var key = ''
     var region = null
     var tex = null
-    var gl = -1
+    var ver = -1
+    var buf = null
+    var filled = 0
+    var copied = 0
+    var ok = false
+    var t0 = 0
     var bright = 1
+    var rs = null
     var cx = 0
     var cy = 0
-    var rs = null
-    var tess = null
-    var up = null
-    var mat = null
-    var quad = null
-    var t = null
+    var sx = 0
+    var sy = 0
+    var sw = 0
+    var sh = 0
+    var dx = 0
+    var dy = 0
+    var dw = 0
+    var dh = 0
     XR.drew = 0
     XR.tiles = 0
     XR.missing = 0
@@ -1618,45 +1747,103 @@
     cols = tx1 - tx0 + 1
     rows = tz1 - tz0 + 1
     if (cols <= 0 || rows <= 0) return 0
-    if (cols * rows > 256) return 0      // 안전 상한 (정상 범위는 8x5 이하)
+    if (cols * rows > 64) return 0      // 안전 상한 (정상 범위는 8x5 이하)
     now = nowMs()
-    cx = MAPX + MAPW / 2
-    cy = MAPY + MAPH / 2
+
+    // 1) 격자가 바뀌면(드래그 · 줌) 합성 텍스처를 새로 만든다
+    if (!XR.texRl || !XR.texNi || !XR.texDt || tx0 !== XR.gx0 || tz0 !== XR.gz0 || tx1 !== XR.gx1 || tz1 !== XR.gz1) {
+      if (!xrRebuild(tx0, tz0, tx1, tz1)) return 0
+    }
+
+    // 2) 보이는 타일을 훑는다 — 없는 타일은 불러오기 부탁(nudge), 새 내용만 복사 후보(pend)로 모은다
     cache = {}
-    quads = []
+    pend = []
+    pendN = 0
+    filled = 0
     for (tz = tz0; tz <= tz1; tz++) {
       for (tx = tx0; tx <= tx1; tx++) {
+        key = tx + ',' + tz
         region = xrRegionAt(mp, layer, tx, tz, cache)
-        if (!region) {
-          XR.missing++
-          if (!nudged) nudged = xrNudge(mp, layer, tx, tz, now)
-          continue
-        }
         tex = null
-        try { tex = region.getTexture(tx & 7, tz & 7) } catch (eT) { tex = null }
-        if (!tex) {
+        if (region) {
+          try { tex = region.getTexture(tx & 7, tz & 7) } catch (eT) { tex = null }
+        }
+        ver = -1
+        if (tex) {
+          try { ver = Number(tex.getTextureVersion()) } catch (eV) { ver = -1 }
+        }
+        if (!tex || !(ver >= 0)) {
           XR.missing++
           if (!nudged) nudged = xrNudge(mp, layer, tx, tz, now)
           continue
         }
-        gl = -1
-        try { gl = Number(tex.getGlColorTexture()) } catch (eG) { gl = -1 }
-        if (!(gl >= 0)) {
+        if (XR.tileVer[key] === ver) {
+          filled++
+          continue
+        }
+        buf = null
+        try { buf = tex.getDirectColorBuffer() } catch (eB) { buf = null }
+        if (buf) {
+          try { if (buf.remaining() < 16384) buf = null } catch (eL) { buf = null }
+        }
+        if (!buf) {
           XR.missing++
           if (!nudged) nudged = xrNudge(mp, layer, tx, tz, now)
           continue
         }
-        quads.push({
-          gl: gl,
-          x1: cx + (tx * 64 - view.x) * s,
-          y1: cy + (tz * 64 - view.z) * s,
-          x2: cx + ((tx + 1) * 64 - view.x) * s,
-          y2: cy + ((tz + 1) * 64 - view.z) * s
-        })
+        pend.push({ key: key, buf: buf, col: tx - tx0, row: tz - tz0, ver: ver })
+        pendN++
+        // 이전 버전 픽셀이 아직 합성에 남아 있으면 이번 프레임에도 그 타일은 보인다
+        if (XR.tileVer[key] !== undefined && XR.tileVer[key] !== -2) filled++
       }
     }
-    XR.tiles = quads.length
-    if (quads.length === 0) return 0
+    XR.tiles = cols * rows
+
+    // 3) 새 타일을 프레임 예산만큼 복사한다
+    t0 = nowMs()
+    copied = 0
+    for (i = 0; i < pendN && copied < XR.copyBudget; i++) {
+      p = pend[i]
+      if (copied > 0 && (nowMs() - t0) >= XR.copyMs) break
+      ok = false
+      try {
+        if (!xrTileMissingno(p.buf)) ok = xrCopyTile(p.buf, p.col, p.row)
+      } catch (eCp) { ok = false }
+      if (ok) {
+        XR.tileVer[p.key] = p.ver
+        XR.dirty = true
+        XR.copiedTotal++
+        copied++
+        filled++
+      } else {
+        XR.tileVer[p.key] = -2
+        XR.missing++
+      }
+    }
+
+    // 4) 바뀐 픽셀을 GPU 로 올린다 (최소 간격)
+    if (XR.dirty && (nowMs() - XR.lastUpAt) >= 50) {
+      try {
+        XR.texDt.upload()
+        XR.dirty = false
+        XR.lastUpAt = nowMs()
+      } catch (eUp) { }
+    }
+
+    // 5) 합성 텍스처를 지도 캔버스에 blit 한다 (아래 서버/로컬 지형 위에 덧그림 · 바닐라 blit 경로)
+    XR.drew = filled
+    if (filled <= 0) return 0
+    cx = MAPX + MAPW / 2
+    cy = MAPY + MAPH / 2
+    sx = cx + (tx0 * 64 - view.x) * s
+    sy = cy + (tz0 * 64 - view.z) * s
+    sw = cols * 64 * s
+    sh = rows * 64 * s
+    dx = Math.round(sx)
+    dy = Math.round(sy)
+    dw = Math.round(sx + sw) - dx
+    dh = Math.round(sy + sh) - dy
+    if (dw <= 0 || dh <= 0) return 0
     // Xaero 전체 지도와 같은 밤밝기 — MapProcessor.getBrightness() (1 = 낮 · 0.2 근처 = 밤)
     try {
       bright = Number(mp.getBrightness())
@@ -1664,34 +1851,19 @@
       if (bright > 1) bright = 1
     } catch (eBr) { bright = 1 }
     try {
-      // 대기 중인 fill 을 먼저 비워 순서를 지킨다 (fill 은 나중에 flush 되므로)
-      try { g.flush() } catch (eF) { }
-      rs = XR.rsCls
-      tess = XR.tessCls.getInstance()
-      up = XR.uploaderCls
-      try { rs.enableBlend(); rs.defaultBlendFunc() } catch (eB) { }
-      rs.setShader(XR.shaderSupplier)
       if (bright < 0.999) {
-        try { rs.setShaderColor(bright, bright, bright, 1) } catch (eCol) { bright = 1 }
+        rs = XR.rsCls
+        if (rs) { try { rs.setShaderColor(bright, bright, bright, 1) } catch (eCol) { rs = null } }
       }
-      mat = g.pose().last().pose()
-      for (i = 0; i < quads.length; i++) {
-        t = quads[i]
-        rs.setShaderTexture(0, t.gl)
-        quad = tess.begin(XR.modeCls.QUADS, XR.fmtCls.POSITION_TEX)
-        quad.addVertex(mat, t.x1, t.y1, 0).setUv(0, 0)
-        quad.addVertex(mat, t.x1, t.y2, 0).setUv(0, 1)
-        quad.addVertex(mat, t.x2, t.y2, 0).setUv(1, 1)
-        quad.addVertex(mat, t.x2, t.y1, 0).setUv(1, 0)
-        up.drawWithShader(quad.buildOrThrow())
-        XR.drew++
+      try {
+        g.blit(XR.texRl, dx, dy, dw, dh, 0, 0, XR.texW, XR.texH, XR.texW, XR.texH)
+      } catch (eBl) {
+        XR.fail = true
+        XR.lastErr = String(eBl)
+        XR.drew = 0
+        console.error(logTag + 'Xaero 타일 blit 실패 → 서버 지형만 그립니다: ' + eBl)
+        return 0
       }
-    } catch (eD) {
-      XR.fail = true
-      XR.lastErr = String(eD)
-      XR.drew = 0
-      console.error(logTag + 'Xaero 타일 그리기 실패 → 서버 지형만 그립니다: ' + eD)
-      return 0
     } finally {
       // 다음 바닐라 blit 을 위해 색을 원래(흰색)로 돌려 둔다
       if (bright < 0.999 && rs) {
