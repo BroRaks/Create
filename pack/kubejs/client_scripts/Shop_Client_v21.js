@@ -602,7 +602,10 @@
   }
 
   function actionLabel(action) {
-    if (action === '전부판매') return '전부'
+    // 거래기록 '구분' 칸에는 판매 · 구매만 표시한다 — 전부 팔기로 기록된
+    // 옛 줄(action '전부판매')도 판매로 보여 준다 (형락님: "구분에 판매 구매만 떠야하는데
+    // 전부는 또뭐야"). 서버 기록의 '전부판매' 구분 값은 그대로 둔다.
+    if (action === '전부판매') return '판매'
     return String(action || '')
   }
 
