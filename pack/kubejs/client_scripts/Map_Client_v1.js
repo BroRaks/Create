@@ -16,6 +16,9 @@
 //      하단    — 격자 / 플레이어 / 웨이포인트 토글 · 조작 안내 · 닫기
 //  · 지형은 서버가 보낸 64x64칸(RGB555)을 NativeImage 동적 텍스처로 구워 blit 한다
 //    (4천 개 fill 대신 1번의 blit). 텍스처 생성이 실패하면 보이는 칸만 fill 로 그린다.
+//  · 그 위에 Xaero's World Map 이 이미 메모리에 올려 둔 리프 타일(GL · 64x64px = 64x64블록 ·
+//    1블록 = 1픽셀)을 덧그려 선명한 Xaero 지도를 보여 준다. Xaero 타일이 아직 없는 곳은
+//    아래 깔린 서버/로컬 지형이 그대로 보인다. (자세한 구조는 아래 XR 블록 주석)
 //  · 데이터 갱신: maptab:req { act:'open'|'view', cx, cz } → maptab:state.
 //    드래그로 지도 밖까지 나가면 0.7초 간격으로 보던 중심 청크를 다시 요청한다.
 // ※ 이 파일을 바꾸면 게임을 "재시작"해야 적용됩니다.
@@ -1414,6 +1417,291 @@
   }
 
   // ══════════════════════════════════════════════
+  // Xaero's World Map 리프 타일 — Xaero 가 이미 메모리에 올려 둔 64x64 RGBA(GL) 타일을
+  // 그대로 그려 1블록 = 1픽셀의 선명한 지도를 만든다.
+  //   · xaeroworldmap-neoforge-1.21.1-1.47.0.jar 구조 확인 (전부 public · 난독화/리플렉션 불필요):
+  //       WorldMapSession.getCurrentSession().getMapProcessor()
+  //       MapProcessor.getLeafMapRegion(caveLayer, regionX, regionZ, false)   regionX = blockX >> 9 (512블록 구역)
+  //       MapRegion.getTexture(i, j)                    i = (blockX >> 6) & 7 · 64블록 타일 → LeafRegionTexture
+  //       LeafRegionTexture.getGlColorTexture()         GL_TEXTURE_2D id · -1 이면 아직 없음 (RegionTexture · public final)
+  //   · MapTileChunk 하나 = 64x64 블록 = 64x64 픽셀(RGBA8 · 1블록 1픽셀). U = +X · V = +Z (왼쪽 위 = 북서)
+  //   · 그리기 경로는 바닐라 GuiGraphics.innerBlit 과 같다:
+  //       g.flush() → RenderSystem.setShader(GameRenderer::getPositionTexShader)
+  //       → setShaderTexture(0, glId) → Tesselator QUADS(POSITION_TEX) → BufferUploader.drawWithShader
+  //   · Xaero 가 아직 로드하지 않은 타일은 건너뛴다 → 아래 깔린 서버/로컬 지형(Map_Server_v1)이 보인다
+  //   · 보는 곳 주변 중 Xaero 세이브에 있는 구역(regionExists)은 GuiMap 과 같은 requestLoad 로
+  //     불러오게 간격을 두고 부탁한다 (pauseRequests · affectingLoadingFrequencyCount 로 제한 · 실패는 조용히 무시)
+  // ══════════════════════════════════════════════
+  var XR = {
+    tried: false,
+    ready: false,          // 타일 API 클래스 로드 성공
+    fail: false,           // 타일 그리기 경로 실패 → 다시 시도하지 않고 서버 지형만 그린다
+    sessionCls: null,      // xaero.map.WorldMapSession
+    worldMapCls: null,     // xaero.map.WorldMap (pauseRequests)
+    rsCls: null,           // com.mojang.blaze3d.systems.RenderSystem
+    grCls: null,           // net.minecraft.client.renderer.GameRenderer
+    tessCls: null,         // com.mojang.blaze3d.vertex.Tesselator
+    uploaderCls: null,     // com.mojang.blaze3d.vertex.BufferUploader
+    fmtCls: null,          // com.mojang.blaze3d.vertex.DefaultVertexFormat
+    modeCls: null,         // com.mojang.blaze3d.vertex.VertexFormat$Mode
+    shaderSupplier: null,  // RenderSystem.setShader(Supplier<ShaderInstance>)
+    lastReqAt: 0,
+    reqGapMs: 400,         // 구역 불러오기 부탁 간격
+    drew: 0,               // 이번 프레임에 실제로 그린 Xaero 타일 수
+    tiles: 0,              // 보이는 Xaero 타일 수
+    missing: 0,            // Xaero 타일이 없어 건너뛴 타일 수
+    reqs: 0,               // requestLoad 부탁 횟수
+    lastErr: ''
+  }
+
+  function xrInit() {
+    var supplier = null
+    if (XR.tried) return XR.ready
+    XR.tried = true
+    try {
+      XR.sessionCls = Java.loadClass('xaero.map.WorldMapSession')
+      XR.worldMapCls = Java.loadClass('xaero.map.WorldMap')
+      XR.rsCls = Java.loadClass('com.mojang.blaze3d.systems.RenderSystem')
+      XR.grCls = Java.loadClass('net.minecraft.client.renderer.GameRenderer')
+      XR.tessCls = Java.loadClass('com.mojang.blaze3d.vertex.Tesselator')
+      XR.uploaderCls = Java.loadClass('com.mojang.blaze3d.vertex.BufferUploader')
+      XR.fmtCls = Java.loadClass('com.mojang.blaze3d.vertex.DefaultVertexFormat')
+      XR.modeCls = Java.loadClass('com.mojang.blaze3d.vertex.VertexFormat$Mode')
+      XR.ready = true
+    } catch (e) {
+      XR.ready = false
+      XR.lastErr = String(e)
+      console.warn(logTag + 'Xaero World Map 타일 API를 찾지 못했습니다 → 서버 지형으로 그립니다: ' + e)
+      return false
+    }
+    // 바닐라 innerBlit 이 쓰는 바로 그 셰이더(position_tex) — Rhino 가 JS 함수를 Supplier 로 바꿔 준다
+    supplier = function () { return XR.grCls.getPositionTexShader() }
+    XR.shaderSupplier = supplier
+    return true
+  }
+
+  // 지금 세션의 MapProcessor — Xaero 가 없거나 월드를 바꾸는 중이면 null
+  function xrMapProcessor() {
+    var sess = null
+    var mp = null
+    var mw = null
+    var dim = ''
+    var mine = ''
+    try {
+      sess = XR.sessionCls.getCurrentSession()
+      if (!sess) return null
+      try { if (typeof sess.isUsable === 'function' && !sess.isUsable()) return null } catch (e0) { }
+      mp = sess.getMapProcessor()
+      if (!mp) return null
+      try { if (typeof mp.isMapWorldUsable === 'function' && !mp.isMapWorldUsable()) return null } catch (e1) { }
+      mw = mp.getMapWorld()
+      if (!mw) return null
+      // Xaero 가 보고 있는 차원과 내 클라이언트 차원이 다르면 다른 차원 타일이 섞이므로 쓰지 않는다
+      //   ※ MapProcessor.getCurrentDimension() 은 'placeholder' 를 돌려주는 스텁이라 쓰지 않는다
+      try {
+        dim = M.normalizeDim(String(mw.getCurrentDimension().getDimId().location()))
+      } catch (e2) { dim = '' }
+      mine = myClientDim()
+      if (dim && mine && dim !== mine) return null
+      return mp
+    } catch (e) { return null }
+  }
+
+  // Xaero 가 지금 보고 있는 지도 레이어(지표면 = 0 · 동굴 모드면 그 레이어) — GuiMap 과 같은 값
+  function xrCaveLayer(mp) {
+    var layer = 0
+    try { layer = Number(mp.getCurrentCaveLayer()) || 0 } catch (e) { layer = 0 }
+    return layer
+  }
+
+  // 64블록 타일(tx, tz)이 속한 구역(regionX = tx >> 3)의 MapRegion — 한 프레임 안에서 한 번만 묻는다
+  function xrRegionAt(mp, layer, tx, tz, cache) {
+    var rx = tx >> 3
+    var rz = tz >> 3
+    var key = rx + ',' + rz
+    var region = null
+    if (Object.prototype.hasOwnProperty.call(cache, key)) return cache[key]
+    try { region = mp.getLeafMapRegion(layer, rx, rz, false) } catch (e) { region = null }
+    cache[key] = region || null
+    return cache[key]
+  }
+
+  // Xaero 세이브에 존재하는 구역이면 GuiMap 처럼 requestLoad 로 불러오게 부탁한다
+  //   · 한 번에 한 구역 · reqGapMs 간격 · pauseRequests/과부하(freq>=16)일 때는 쉰다
+  function xrNudge(mp, layer, tx, tz, now) {
+    var rx = tx >> 3
+    var rz = tz >> 3
+    var exists = false
+    var region = null
+    var freq = 0
+    var saveLoad = null
+    if (now - XR.lastReqAt < XR.reqGapMs) return false
+    try { if (XR.worldMapCls && XR.worldMapCls.pauseRequests) return false } catch (e0) { }
+    // 이미 만들어 둔 구역이 있으면 그것을 쓰고, 없으면 세이브에 있는 구역만 새로 만든다
+    try { region = mp.getLeafMapRegion(layer, rx, rz, false) } catch (eA) { region = null }
+    if (!region) {
+      try { exists = !!mp.regionExists(layer, rx, rz) } catch (e1) { exists = false }
+      if (!exists) return false
+      try { region = mp.getLeafMapRegion(layer, rx, rz, true) } catch (e2) { region = null }
+      if (!region) return false
+    }
+    try {
+      if (typeof region.canRequestReload_unsynced === 'function' && !region.canRequestReload_unsynced()) return false
+      try { freq = Number(mp.getAffectingLoadingFrequencyCount()) || 0 } catch (e3) { freq = 0 }
+      if (freq >= 16) return false
+      saveLoad = mp.getMapSaveLoad()
+      if (!saveLoad) return false
+      XR.lastReqAt = now
+      if (Number(region.getLoadState()) === 2) {
+        region.requestRefresh(mp)
+      } else {
+        saveLoad.requestLoad(region, 'MapTab')
+      }
+      XR.reqs++
+      return true
+    } catch (e4) { XR.lastReqAt = now; return false }
+  }
+
+  // 보이는 64블록 타일마다 Xaero 리프 텍스처(GL)를 그린다 — 없는 타일은 그냥 비운다
+  function drawXaeroTerrain(g) {
+    var mp = null
+    var layer = 0
+    var s = 0
+    var view = null
+    var x0 = 0
+    var x1 = 0
+    var z0 = 0
+    var z1 = 0
+    var tx0 = 0
+    var tx1 = 0
+    var tz0 = 0
+    var tz1 = 0
+    var cols = 0
+    var rows = 0
+    var now = 0
+    var cache = null
+    var quads = null
+    var nudged = false
+    var i = 0
+    var tx = 0
+    var tz = 0
+    var region = null
+    var tex = null
+    var gl = -1
+    var bright = 1
+    var cx = 0
+    var cy = 0
+    var rs = null
+    var tess = null
+    var up = null
+    var mat = null
+    var quad = null
+    var t = null
+    XR.drew = 0
+    XR.tiles = 0
+    XR.missing = 0
+    if (XR.fail) return 0
+    if (!xrInit()) return 0
+    mp = xrMapProcessor()
+    if (!mp) return 0
+    layer = xrCaveLayer(mp)
+    s = ZOOMS[St.zoom]
+    view = viewCenter()
+    x0 = view.x - (MAPW / 2) / s
+    x1 = view.x + (MAPW / 2) / s
+    z0 = view.z - (MAPH / 2) / s
+    z1 = view.z + (MAPH / 2) / s
+    tx0 = Math.floor(x0 / 64)
+    tx1 = Math.floor((x1 - 0.0001) / 64)
+    tz0 = Math.floor(z0 / 64)
+    tz1 = Math.floor((z1 - 0.0001) / 64)
+    cols = tx1 - tx0 + 1
+    rows = tz1 - tz0 + 1
+    if (cols <= 0 || rows <= 0) return 0
+    if (cols * rows > 256) return 0      // 안전 상한 (정상 범위는 8x5 이하)
+    now = nowMs()
+    cx = MAPX + MAPW / 2
+    cy = MAPY + MAPH / 2
+    cache = {}
+    quads = []
+    for (tz = tz0; tz <= tz1; tz++) {
+      for (tx = tx0; tx <= tx1; tx++) {
+        region = xrRegionAt(mp, layer, tx, tz, cache)
+        if (!region) {
+          XR.missing++
+          if (!nudged) nudged = xrNudge(mp, layer, tx, tz, now)
+          continue
+        }
+        tex = null
+        try { tex = region.getTexture(tx & 7, tz & 7) } catch (eT) { tex = null }
+        if (!tex) {
+          XR.missing++
+          if (!nudged) nudged = xrNudge(mp, layer, tx, tz, now)
+          continue
+        }
+        gl = -1
+        try { gl = Number(tex.getGlColorTexture()) } catch (eG) { gl = -1 }
+        if (!(gl >= 0)) {
+          XR.missing++
+          if (!nudged) nudged = xrNudge(mp, layer, tx, tz, now)
+          continue
+        }
+        quads.push({
+          gl: gl,
+          x1: cx + (tx * 64 - view.x) * s,
+          y1: cy + (tz * 64 - view.z) * s,
+          x2: cx + ((tx + 1) * 64 - view.x) * s,
+          y2: cy + ((tz + 1) * 64 - view.z) * s
+        })
+      }
+    }
+    XR.tiles = quads.length
+    if (quads.length === 0) return 0
+    // Xaero 전체 지도와 같은 밤밝기 — MapProcessor.getBrightness() (1 = 낮 · 0.2 근처 = 밤)
+    try {
+      bright = Number(mp.getBrightness())
+      if (!(bright >= 0.05)) bright = 1
+      if (bright > 1) bright = 1
+    } catch (eBr) { bright = 1 }
+    try {
+      // 대기 중인 fill 을 먼저 비워 순서를 지킨다 (fill 은 나중에 flush 되므로)
+      try { g.flush() } catch (eF) { }
+      rs = XR.rsCls
+      tess = XR.tessCls.getInstance()
+      up = XR.uploaderCls
+      try { rs.enableBlend(); rs.defaultBlendFunc() } catch (eB) { }
+      rs.setShader(XR.shaderSupplier)
+      if (bright < 0.999) {
+        try { rs.setShaderColor(bright, bright, bright, 1) } catch (eCol) { bright = 1 }
+      }
+      mat = g.pose().last().pose()
+      for (i = 0; i < quads.length; i++) {
+        t = quads[i]
+        rs.setShaderTexture(0, t.gl)
+        quad = tess.begin(XR.modeCls.QUADS, XR.fmtCls.POSITION_TEX)
+        quad.addVertex(mat, t.x1, t.y1, 0).setUv(0, 0)
+        quad.addVertex(mat, t.x1, t.y2, 0).setUv(0, 1)
+        quad.addVertex(mat, t.x2, t.y2, 0).setUv(1, 1)
+        quad.addVertex(mat, t.x2, t.y1, 0).setUv(1, 0)
+        up.drawWithShader(quad.buildOrThrow())
+        XR.drew++
+      }
+    } catch (eD) {
+      XR.fail = true
+      XR.lastErr = String(eD)
+      XR.drew = 0
+      console.error(logTag + 'Xaero 타일 그리기 실패 → 서버 지형만 그립니다: ' + eD)
+      return 0
+    } finally {
+      // 다음 바닐라 blit 을 위해 색을 원래(흰색)로 돌려 둔다
+      if (bright < 0.999 && rs) {
+        try { rs.setShaderColor(1, 1, 1, 1) } catch (eCol2) { }
+      }
+    }
+    return XR.drew
+  }
+
+  // ══════════════════════════════════════════════
   // 지도 그리기
   // ══════════════════════════════════════════════
   function drawTerrain(g) {
@@ -1655,6 +1943,7 @@
     } catch (eC) { ok = false }
     try {
       drawTerrain(g)
+      drawXaeroTerrain(g)       // Xaero 리프 타일을 위에 덧그린다 — 없는 곳은 아래 폴백이 보인다
       if (St.toggles.grid) drawChunkGrid(g)
       if (St.toggles.markers) drawWaypoints(g, font)
       if (St.toggles.players) drawOtherPlayers(g, font)
@@ -1672,10 +1961,10 @@
     fillRect(g, MAPX + 1, MAPY + 1, MAPW - 2, 1, (0x33201912 | 0))
     fillRect(g, MAPX + 1, MAPY + 1, 1, MAPH - 2, (0x33201912 | 0))
 
-    // 상태 안내
-    if (!St.data) {
+    // 상태 안내 — Xaero 타일이라도 그렸으면 안내를 띄우지 않는다
+    if (XR.drew <= 0 && !St.data) {
       drawCenterStr(g, font, '지도 데이터를 불러오는 중...', MAPX + MAPW / 2, MAPY + MAPH / 2 - 4, S.offwhite, false)
-    } else if (!St.data.ready) {
+    } else if (XR.drew <= 0 && St.data && !St.data.ready) {
       drawCenterStr(g, font, fitText(font, St.data.msg || '지도를 불러오지 못했습니다.', MAPW - 20),
         MAPX + MAPW / 2, MAPY + MAPH / 2 - 4, S.offwhite, false)
     }
@@ -2318,11 +2607,12 @@
       if (St.server) sendReq('view', St.server.cx, St.server.cz)
       else sendReq('open')
     },
+    xaero: function () { return XR },
     local: function () { return LC },
     refreshActive: refreshActiveData,
     localEnsure: localEnsure,
     localTick: localTick
   }
 
-  console.info(logTag + '클라이언트 v1 준비 완료 (사이드 9탭 · 64x64 지형 · 동적 텍스처 지도)')
+  console.info(logTag + '클라이언트 v1 준비 완료 (사이드 9탭 · 64x64 지형 · 동적 텍스처 지도 · Xaero World Map 타일)')
 })()
