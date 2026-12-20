@@ -1,9 +1,9 @@
 // kubejs/server_scripts/RRPG_Portal_Server_v1.js
-// 🔮 RRPG 시작 섬 — 지도 상태 · 빠른 이동(워프) · 길 안내 · 방문 기록 · 모험가 포탈 (v1 · 2026-12-20 v6 자연형 4구역 · 보스 없음)
+// 🔮 RRPG 시작 섬 — 지도 상태 · 빠른 이동(워프) · 길 안내 · 방문 기록 · 모험가 포탈 (v1 · 2026-12-20 v7 4구역: 초원·숲·어두운 숲·늪지 + 늪지 보스 텔포진)
 //
 // ── 하는 일 ───────────────────────────────────────────────────
 //   1) 단일 섬(시작의 섬 · 자연형 4구역) — 다른 대륙 섬 · 포탈 사슬은 제거했다. 'starter' 는 항상 해금.
-//   2) 방문 기록 : RRPG 차원에서 20틱마다 확인 — 10개 POI(마을·포탈·사냥터 8 · 보스 없음) 반경 14블록 안이면
+//   2) 방문 기록 : RRPG 차원에서 20틱마다 확인 — 7개 POI(마을·포탈·구역 사냥터 4 · 늪지 보스 텔포진 1) 반경 14블록 안이면
 //      player persistentData 'rrpg_visited_pois' (CSV) 에 기록한다. 지도 팝업의 [이동] 은
 //      마을(모험가 광장) 또는 한 번 방문한 장소에서만 열린다.
 //   3) 지도 동작 (클라 → 서버 rrpg:map_act):
@@ -330,7 +330,7 @@
     var px = Number(p.x), pz = Number(p.z)
     if (!isFinite(px) || !isFinite(pz)) return
 
-    // 1) 방문 기록 — 10개 POI 반경 14블록
+    // 1) 방문 기록 — 7개 POI 반경 14블록
     var visited = visitedOf(p)
     var changed = false
     var lim = VISIT_R * VISIT_R

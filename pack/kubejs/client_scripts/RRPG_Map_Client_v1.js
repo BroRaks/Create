@@ -1,5 +1,5 @@
 // kubejs/client_scripts/RRPG_Map_Client_v1.js
-// 🗺️ RRPG 시작의 섬 모험 지도 — 인벤토리 통합 UI(512×302 + 왼쪽 7탭 독) 안의 고퀄 지도 (v1 · 2026-12-20 v6 자연형 4구역 · 보스 없음)
+// 🗺️ RRPG 시작의 섬 모험 지도 — 인벤토리 통합 UI(512×302 + 왼쪽 7탭 독) 안의 고퀄 지도 (v1 · 2026-12-20 v7 4구역: 초원·숲·어두운 숲·늪지 + 늪지 보스 텔포진)
 // 필요: kubejs/startup_scripts/RRPG_World_Shared_v1.js + 서버 RRPG_Portal_Server_v1.js · RRPG_Server_v1.js
 //
 // ── 무엇을 하나 ────────────────────────────────────────────────────
@@ -62,6 +62,7 @@
     mk_village: { id: 'kubejs:textures/gui/rrpg_map/marker_village.png', w: 16, h: 16 },
     mk_hunt: { id: 'kubejs:textures/gui/rrpg_map/marker_hunt.png', w: 16, h: 16 },
     mk_portal: { id: 'kubejs:textures/gui/rrpg_map/marker_portal.png', w: 16, h: 16 },
+    mk_boss: { id: 'kubejs:textures/gui/rrpg_map/marker_boss.png', w: 16, h: 16 },
     mk_player: { id: 'kubejs:textures/gui/rrpg_map/marker_player.png', w: 16, h: 16 },
     mk_flag: { id: 'kubejs:textures/gui/rrpg_map/marker_flag.png', w: 16, h: 16 }
   }
@@ -555,7 +556,7 @@
     var title = '시작의 섬'
     drawTextScaled(g, font, title, WX + 36, 8, 1.8, C.ink, false)
     var tw = strW(font, title) * 1.8
-    drawStr(g, font, '모험 지도 · 4구역 · 10개 장소', Math.round(WX + 36 + tw + 8), 16, C.inkSoft, false)
+    drawStr(g, font, '모험 지도 · 4구역 · ' + W.POIS.length + '개 장소', Math.round(WX + 36 + tw + 8), 16, C.inkSoft, false)
     // 닫기 (오른쪽 위)
     var cx = WX + WW - 26
     var cy = 10
@@ -608,12 +609,14 @@
   function markerKeyOf(poi) {
     if (poi.type === 'village') return 'mk_village'
     if (poi.type === 'portal') return 'mk_portal'
+    if (poi.type === 'boss') return 'mk_boss'
     return 'mk_hunt'
   }
   function fallbackMarker(g, poi, sx, sy) {
     var col = C.sageHi
     if (poi.type === 'portal') col = (0xFFB98BE0 | 0)
     else if (poi.type === 'village') col = C.gold
+    else if (poi.type === 'boss') col = C.redHi
     fillRect(g, sx - 4, sy - 4, 8, 8, C.ink)
     fillRect(g, sx - 3, sy - 3, 6, 6, col)
   }
@@ -626,7 +629,7 @@
       var isl = W.ISLANDS[i]
       for (j = 0; j < isl.pois.length; j++) order.push(isl.pois[j])
     }
-    // 그리기 순서: 사냥터 → 포탈 → 마을(맨 위)
+    // 그리기 순서: 사냥터·보스 → 포탈 → 마을(맨 위)
     var rank = function (p) { return p.type === 'village' ? 3 : (p.type === 'portal' ? 2 : 1) }
     order.sort(function (a, b) { return rank(a) - rank(b) })
     for (i = 0; i < order.length; i++) {
@@ -671,6 +674,7 @@
       else if (m.poi.id === st.selPoi) pr = 90
       else if (m.poi.id === st.hoverPoi) pr = 80
       else if (m.poi.type === 'portal') pr = 60
+      else if (m.poi.type === 'boss') pr = 50
       else pr = 40 - (m.poi.zone || 0)
       if (np && np.id === m.poi.id) pr += 30
       cand.push({ m: m, pr: pr })
@@ -686,7 +690,7 @@
       // 선택 팝업이 열려 있으면 선택된 마커 라벨은 팝업이 대신한다
       if (st.selPoi && poi.id === st.selPoi) continue
       // 가까이 확대하지 않았으면 모든 사냥터 라벨을 줄이고 주요 장소만 (겹침 방지)
-      if (st.zoomIdx === 0 && poi.type !== 'village' && poi.type !== 'portal' && poi.id !== st.hoverPoi) continue
+      if (st.zoomIdx === 0 && poi.type !== 'village' && poi.type !== 'portal' && poi.type !== 'boss' && poi.id !== st.hoverPoi) continue
       var tries = [
         { x: mm.x - tw / 2, y: mm.y + 12 },
         { x: mm.x - tw / 2, y: mm.y - 21 },
@@ -728,6 +732,7 @@
       var col = C.label
       if (poi.type === 'village') col = (0xFFFFE58A | 0)
       else if (poi.type === 'portal') col = (0xFFE2C8FF | 0)
+      else if (poi.type === 'boss') col = (0xFFFF8C7A | 0)
       drawLabelOutlined(g, font, text, put.x, put.y, col)
     }
   }
@@ -795,6 +800,7 @@
       { key: 'mk_village', label: '마을', col: C.gold },
       { key: 'mk_hunt', label: '사냥터', col: C.sageHi },
       { key: 'mk_portal', label: '포탈', col: (0xFFB98BE0 | 0) },
+      { key: 'mk_boss', label: '보스', col: C.redHi },
       { key: 'mk_player', label: '내 위치', col: (0xFF7FD0FF | 0) },
       { key: 'mk_flag', label: '길 안내', col: C.goldHi }
     ]
@@ -834,6 +840,7 @@
       if (poi.lvMin === poi.lvMax) return '적정 레벨 Lv.' + poi.lvMin
       return '적정 레벨 Lv.' + poi.lvMin + '~' + poi.lvMax
     }
+    if (poi.type === 'boss') return '보스 텔포진'
     return poi.lvText
   }
   function statusTextOf(poi) {

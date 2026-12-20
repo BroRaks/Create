@@ -1,12 +1,12 @@
 // kubejs/server_scripts/RRPG_Continent_Server_v1.js
-// 🏝️ RRPG 단일 섬 다리 (v1 · 2026-12-20 v6 자연형 4구역 개편 — 다중 대륙 섬 8곳 제거)
+// 🏝️ RRPG 단일 섬 다리 (v1 · 2026-12-20 v7 4구역 통합 — 초원/숲/어두운 숲/늪지 + 늪지 보스 텔포진)
 //
 // ── 하는 일 ───────────────────────────────────────────────────
 //   2026-12-20 v5 개편으로 다른 대륙 테마 섬 8곳(sakura_mushroom ~ dragon_jungle)은 모두 제거하고
-//   시작 섬(starter · 반경 580 · 자연형 4구역 · 보스 없음) 하나만 남겼다. 이 파일은 그 단일 섬을 기준으로
+//   시작 섬(starter · 반경 580 · 4구역: 초원·숲·어두운 숲·늪지 · 늪지 보스 텔포진 1곳) 하나만 남겼다. 이 파일은 그 단일 섬을 기준으로
 //   포탈 · 지도 스크립트가 부르는 다리(global.RRPGWorld.srv)만 채운다.
 //
-//   · 실제 섬 생성은 RRPG_Server_v1.js (분할 생성기 · rrpg_built_v6) 가 한다.
+//   · 실제 섬 생성은 RRPG_Server_v1.js (분할 생성기 · rrpg_built_v7) 가 한다.
 //     이 파일은 srv.isIslandBuilt · srv.ensureIsland · srv.isInSafeZone · srv.buildIsland 만 연결한다.
 //   · RRPG_Server_v1.js 가 먼저(또는 나중에) 로드돼도 동작하도록 모든 호출은 런타임에 SRV 를 찾아 부른다.
 //
@@ -66,5 +66,5 @@
 
   var RRPG_FORCE_STARTER_REBUILD = false
 
-  console.info(TAG + '로드 완료 — 단일 시작 섬(v6 자연형 · 반경 ' + W.STARTER.radius + ' · 4구역 · 보스 없음) 다리 (다른 대륙 섬 0곳)')
+  console.info(TAG + '로드 완료 — 단일 시작 섬(v7 · 반경 ' + W.STARTER.radius + ' · 4구역 초원/숲/어두운 숲/늪지 · 보스 텔포진 1곳) 다리 (다른 대륙 섬 0곳)')
 })()
