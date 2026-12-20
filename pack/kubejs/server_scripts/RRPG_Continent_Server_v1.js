@@ -80,17 +80,20 @@
   function stateOf(id) {
     var cached = STATES[id]
     if (cached !== undefined) return cached
+    // 나뭇잎(*_leaves)은 persistent=true 로 배치한다 — 시간이 지나도 저절로 사라지지 않는다(2026-12-20)
+    var realId = id
+    if (realId.indexOf('_leaves') >= 0 && realId.indexOf('[') < 0 && realId.indexOf('{') < 0) realId = realId + '[persistent=true]'
     var B = blocks()
     var st = null
-    if (B && id.indexOf('[') < 0 && id.indexOf('{') < 0) {
+    if (B && realId.indexOf('[') < 0 && realId.indexOf('{') < 0) {
       try {
-        var cut = id.indexOf(':')
-        var path = cut >= 0 ? id.substring(cut + 1) : id
+        var cut = realId.indexOf(':')
+        var path = cut >= 0 ? realId.substring(cut + 1) : realId
         var blk = B[path.toUpperCase()]
         if (blk && typeof blk.defaultBlockState === 'function') st = blk.defaultBlockState()
       } catch (e) {}
     }
-    if (!st) st = id
+    if (!st) st = realId
     STATES[id] = st
     return st
   }
@@ -119,6 +122,8 @@
       var b = level.getBlock(x, y, z)
       if (b) {
         var id = String(b.id)
+        var bi = id.indexOf('[')
+        if (bi >= 0) id = id.substring(0, bi)
         if (id && id.indexOf(':') > 0) return id
       }
     } catch (e) {}
@@ -1490,14 +1495,23 @@
     var isl = W.islandById(id)
     if (!isl) return false
     if (isl.builtBy === 'legacy') {
-      try { return String(server.persistentData.getString('rrpg_built_v3') || '') === '1' } catch (e) { return false }
+      // 시작 섬은 새 대개편(v4) 완료 표식을 본다 — v3 는 구버전 섬이 있던 시절 표식이다
+      var sk = W.STARTER_BUILT_KEY || 'rrpg_built_v4'
+      try { return String(server.persistentData.getString(sk) || '') === '1' } catch (e) { return false }
     }
     try { return String(server.persistentData.getString(W.builtFlagKey(id)) || '') === '1' } catch (e2) { return false }
   }
   function ensureIsland(server, id) {
     var isl = W.islandById(id)
     if (!isl) return false
-    if (isl.builtBy === 'legacy') return true
+    if (isl.builtBy === 'legacy') {
+      // 시작 섬은 RRPG_Server_v1.js 의 분할 생성기가 맡는다 — 준비 중이면 false
+      if (isIslandBuilt(server, id)) return true
+      if (typeof SRV.ensureStarter === 'function') {
+        try { return !!SRV.ensureStarter(server) } catch (e0) { return false }
+      }
+      return false
+    }
     if (isIslandBuilt(server, id)) return true
     var res = buildIslandNow(server, isl, false)
     return !!res.ok
@@ -1506,8 +1520,12 @@
     var isl = W.islandById(id)
     if (!isl) return { ok: false, id: String(id), ms: 0, placed: 0, errors: 0, checks: 0, cmds: 0 }
     if (isl.builtBy === 'legacy') {
-      // 시작 섬은 기존 RRPG_Server_v1.js 가 관리한다
-      return { ok: true, id: isl.id, ms: 0, placed: 0, errors: 0, checks: 0, cmds: 0, legacy: true }
+      // 시작 섬은 기존 RRPG_Server_v1.js 가 관리한다 (분할 생성 — 진행 중이면 아직 false)
+      var ready = isIslandBuilt(server, id)
+      if (!ready && typeof SRV.ensureStarter === 'function') {
+        try { ready = !!SRV.ensureStarter(server) } catch (e0) { ready = false }
+      }
+      return { ok: !!ready, id: isl.id, ms: 0, placed: 0, errors: 0, checks: 0, cmds: 0, legacy: true }
     }
     return buildIslandNow(server, isl, !!force)
   }
@@ -1535,7 +1553,7 @@
     }
     if (!best) best = W.ISLAND_BY_ID[W.STARTER_ID]
     return {
-      x: best.center.x + 0.5, y: TOP_Y + 1, z: best.center.z + 0.5,
+      x: best.village.x + 0.5, y: TOP_Y + 1, z: best.village.z + 0.5,
       island: best.id, name: best.villageName
     }
   }
@@ -1665,7 +1683,7 @@
       if (!isHostile(ent, id)) continue
       var ex = Number(ent.x), ez = Number(ent.z)
       if (!isFinite(ex) || !isFinite(ez)) continue
-      var dx = ex - isl.center.x, dz = ez - isl.center.z
+      var dx = ex - isl.village.x, dz = ez - isl.village.z
       if (dx * dx + dz * dz <= lim) { discard(ent); removed++ }
     }
     return removed
@@ -1745,7 +1763,7 @@
       if (ZONE_CACHE[key] !== curId) {
         ZONE_CACHE[key] = curId
         if (isl && isl.builtBy !== 'legacy') {
-          var dx = px - isl.center.x, dz = pz - isl.center.z
+          var dx = px - isl.village.x, dz = pz - isl.village.z
           var r = Math.sqrt(dx * dx + dz * dz)
           if (r <= SAFE_R) actionBar(p, '§b🛡 [안전지대] ' + isl.villageName + ' · ' + isl.name + ' (Lv.' + isl.minLv + '~' + isl.maxLv + ')')
           else actionBar(p, '§e⚔ [' + isl.name + '] (권장 Lv.' + isl.minLv + '~' + isl.maxLv + ')')
@@ -1870,7 +1888,7 @@
     } else {
       var isl = W.islandById(arg)
       if (!isl) { say('§c알 수 없는 섬: ' + arg + '  §7섬: ' + islandIdList().join(', ')); return 0 }
-      if (isl.builtBy === 'legacy') { say('§e시작 섬(starter)은 기존 RRPG_Server_v1.js 가 생성합니다.'); return 1 }
+      if (isl.builtBy === 'legacy') { say('§e시작 섬(starter)은 RRPG_Server_v1.js 의 분할 생성기가 만듭니다 (/rrpg재생성).'); return 1 }
       targets.push(isl.id)
     }
     var okCount = 0

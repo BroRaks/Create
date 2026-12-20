@@ -1,91 +1,64 @@
-// RRPG 차원 (kubejs:rrpg) — 공허 월드 + 입체 사냥터 섬 + 사냥터 보호/안내
+// RRPG 차원 (kubejs:rrpg) — 공허 월드 + 시작 섬(예시 대개편 v4) + 사냥터 보호/안내
 //
-// ── 몹 레벨링은 Remnants: RPG Mobs 담당 (2026-12-20) ──────────
-//   pack/mods/remnant_mobs-neoforge-1.21.1-3.3.0.jar 가 RRPG 차원 몹의 레벨(1~60) · 등급 · 특성 ·
-//   스탯 배수 · 이름표를 맡는다. 예전 이 스크립트의 거리 기반 몹 레벨(Lv.1~10) · 체력/공격력 스탯 배수 ·
-//   커스텀 이름 [Lv.N] · 레벨링용 EntityEvents.spawned 훅(rrpgOnEntitySpawned)은 전부 제거했다.
-//   · RRPG 차원(kubejs:rrpg): pack/config/remnant_mobs/levels.json 의 default_band(1~60) 적용
-//     (거리는 섬 중심 (0,0)에서, 좌표 배율 1 차원이라 Threat 가 원점 기준 거리로 계산).
-//   · 기본 월드(오버월드·네더·엔드): levels.json dimensions 밴드 0..0 → Lv.0 Common(스탯·등급·특성·이름 없음),
-//     기본 월드의 잔여 Remnants 데이터(이름표용)는 RemnantMobs_DefaultWorldCleanup_Server_v1.js 가 지운다.
-//   · 구간 안내 문구·표지판의 '권장 Lv.1~3 / 4~7 / 8~10' 은 고정 안내 문구로만 남긴다.
+// ── 2026-12-20 시작 섬 예시 대개편 (v4 · 반경 300) ──────────────
+//   · 기존 반경 96 원형 섬 → 반경 300(면적 약 9.4배) 불규칙 섬 + 주변 부속 섬 8곳
+//   · 모양·높이·구간·도로·연못·개울·부속 섬은 startup 의 RRPG_World_Shared_v1.js 가 단일 정의
+//   · 마을/스폰을 남서쪽 해안 「모험가 광장」(-180,150) 으로 옮기고, 동북쪽 끝(195,-165)으로
+//     멀어질수록 1구간(Lv.1~4) → 2구간(Lv.5~10) → 3구간(Lv.11~16) → 4구간(Lv.17~21) 로 어려워진다.
+//   · 블록 약 100만 개를 한 틱에 배치하면 서버 워치독이 죽이므로 ServerEvents.tick 에서
+//     매 틱 5ms/800블록 예산으로 나눠 짓는 분할 생성기(rrpgBuildTick)로 만든다.
+//     진행률은 콘솔 로그 + RRPG 차원 플레이어 액션바로 안내하고, 완료 표식은 rrpg_built_v4.
+//   · 구버전(v3, 반경 96) 섬이 있던 서버는 첫 부팅 때 옛 섬 영역만 비우고 새 섬을 지으며,
+//     완료 전까지 플레이어를 안전한 광장(또는 재생성 대기 발판)으로 옮긴다.
 //
-// ── 구조 ──────────────────────────────────────────────────────
-//   차원 자체는 아무것도 생성되지 않는 공허(flat, 빈 레이어, 평원 바이옴)이고,
-//   시작 지점(0, 64, 0)에 반경 96(지름 192) 사냥터 섬을 최초 1회 자동 생성한다.
-//   섬은 heightAt(x, z) 결정적 지형 함수(사인/코사인)로 언덕(64~68)·연못 분지(62~63)·
-//   외곽 전망 구릉이 입체적으로 만들어진다.
+// ── 몹 레벨링은 Remnants: RPG Mobs 담당 ─────────────────────────
+//   (2026-12-20 자체 거리 기반 레벨링·스탯 배수·EntityEvents.spawned 훅 제거 — 이 스크립트는 몹 스탯을 만지지 않는다.
+//    구간 안내 문구·표지판의 권장 Lv.x~y 는 섬 설계 구간 값이다.)
 //
-// ── 사냥터 구간 (광장 중심에서의 거리) ────────────────────────
-//   반경 0~14   : 안전지대 — 모험가 광장 (적대 몹 스폰/침입 차단 · PvP 차단)
-//   반경 14~32  : 1구간 — 평원 초원        (권장 Lv.1~3)
-//   반경 32~64  : 2구간 — 숲과 바위 지대    (권장 Lv.4~7)
-//   반경 64~96  : 3구간 — 고대 유적 고지대  (권장 Lv.8~10)
+// ── 나뭇잎 ─────────────────────────────────────────────────────
+//   모든 *_leaves 블록은 rrpgState() 가 자동으로 persistent=true 상태로 바꿔 배치한다 — 시간이 지나도 사라지지 않는다.
 //
 // ── 명령어 (대소문자 모두 등록) ───────────────────────────────
-//   /RRPG, /rrpg, /모험차원  -> RRPG 차원 사냥터 광장으로 이동 (떠나기 전 위치를 기억)
+//   /RRPG, /rrpg, /모험차원  -> RRPG 차원 모험가 광장(-180,150)으로 이동 (떠나기 전 위치 기억)
 //   /생활월드                -> 떠나기 전 위치로 복귀 (기록이 없으면 오버월드 지표면)
-//   /RRPG재생성, /rrpg재생성 -> OP 전용. 섬을 처음 상태로 다시 생성 (섬 위 건축물 삭제됨)
+//   /RRPG재생성, /rrpg재생성 -> OP 전용. 시작 섬을 분할 생성으로 처음부터 다시 만든다
 //
 // ── 어디에 반영하나 ───────────────────────────────────────────
-//   pack/kubejs/server_scripts/RRPG_Server_v1.js
+//   pack/kubejs/startup_scripts/RRPG_World_Shared_v1.js  (시작 섬 모양·높이·구간·도로·POI·실루엣)
+//   pack/kubejs/server_scripts/RRPG_Server_v1.js          (이 파일 — 분할 생성기 · 보호 · 안내)
 //   pack/kubejs/data/kubejs/dimension/rrpg.json
-//   pack/kubejs/data/kubejs/dimension_type/rrpg.json (monster_spawn_light_level 0..15 — 낮에도 일부 스폰)
-//
-// ── 능력치(RPG 스탯)는 이 차원에서만 적용하는 설계 규칙 ────────
-//   판정은 항상 차원 ID 검사로 한다: isRrpgDimension(entity).
-//   생활 월드(오버월드 등)에서는 스탯 보너스를 전부 끄고,
-//   차원 이동 시(PlayerChangedDimensionEvent) 재계산해 보너스가 즉시 빠지게 한다.
-//   (몹 레벨링은 위에 적은 대로 Remnants: RPG Mobs 가 맡는다 — 이 스크립트는 몹 스탯을 만지지 않는다.)
-//   연동 지점은 rrpgOnRpgDimensionState(player, inRrpg, fromId, toId) 한 곳으로 모아 둔다.
-//
-// ── 1.21.1 API 확인 메모 ─────────────────────────────────────
-//   · Level.setBlock(BlockPos, BlockState, int):boolean
-//       — kubejs-neoforge-2101.7.2-build.381.jar 바이트코드에서 signature
-//         (Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;I)Z 확인.
-//     대량 생성은 명령어(setblock/fill) 대신 이 네이티브 호출을 쓴다.
-//   · BlockState 인자: KubeJS TypeWrapperRegistry 가 BlockState 를 등록해 두어
-//     'minecraft:oak_log[axis=z]' 같은 문자열과 Block.defaultBlockState() 객체를 모두 받는다.
-//     기본 상태는 Blocks.X.defaultBlockState() 를 한 번 만든 뒤 캐시한다(문자열 파싱 반복 방지).
-//   · 엔티티 시선각: 1.21.1 Entity 는 getYRot()/getXRot() 이 정식이고 p.yaw/p.pitch 는 없다.
-//     rrpgYawOf/rrpgPitchOf 가 getYRot() → yRot → yaw 순으로 isFinite 를 확인해 읽는다(NaN 저장 방지).
-//   · PlayerEvents 에 changedDimension 은 없다 → NativeEvents 로
-//     net.neoforged.neoforge.event.entity.player.PlayerEvent$PlayerChangedDimensionEvent 를 등록한다.
-//   · 폭발 보호: NativeEvents ExplosionEvent$Detonate 의 getAffectedBlocks().clear()
-//     (OP/크리에이티브 플레이어가 원인인 폭발은 허용).
-//   · PvP: AttackEntityEvent + LivingIncomingDamageEvent(화살 등 투사체 포함).
+//   pack/kubejs/data/kubejs/dimension_type/rrpg.json
 
 var RRPG_DIM = 'kubejs:rrpg'
 var RRPG_TOP_Y = 64
-var RRPG_RADIUS = 96
 var RRPG_SAFE_RADIUS = 14
-var RRPG_PLAZA_R2 = 196            // 14^2 — 안전지대(광장) 반경
-var RRPG_ZONE1_R2 = 1024           // 32^2
-var RRPG_ZONE2_R2 = 4096           // 64^2
-var RRPG_WALL_MIN_R2 = 8930.25     // 94.5^2 — 외곽 돌담 링
-var RRPG_WALL_MAX_R2 = 9120.25     // 95.5^2
-var RRPG_BUILT_KEY = 'rrpg_built_v3'
+var RRPG_RADIUS = 300
+var RRPG_SCAN_R = 380
+var RRPG_VILLAGE_X = -180
+var RRPG_VILLAGE_Z = 150
+var RRPG_BUILT_KEY = 'rrpg_built_v4'
+var RRPG_LEGACY_BUILT_KEY = 'rrpg_built_v3'
 var RRPG_RETURN_KEY = 'rrpg_return_pos'
 var RRPG_LAST_DIM_KEY = 'rrpg_last_dim'
 
-// 연못 4곳 — 각 구간 안에 들어오도록 배치. (cx, cz) 중심, rx/rz 반지름
-//   분지: 중심 타원 거리 e < 0.55 -> 62(물), 0.55 <= e < 1.0 -> 63(모래·자갈 호안)
-var RRPG_PONDS = [
-  { cx: 22, cz: -15, rx: 4.2, rz: 6.4 },   // 1구간 작은 연못 (나무 다리)
-  { cx: 42, cz: 36, rx: 8, rz: 5.5 },      // 2구간 연못
-  { cx: -42, cz: 28, rx: 7, rz: 5 },       // 2구간 연못
-  { cx: -48, cz: -60, rx: 8.5, rz: 6.5 }   // 3구간 연못
-]
+var RRPG_W = (typeof global !== 'undefined' && global && global.RRPGWorld) ? global.RRPGWorld : null
+if (RRPG_W && RRPG_W.STARTER) {
+  RRPG_RADIUS = RRPG_W.STARTER.radius
+  RRPG_VILLAGE_X = RRPG_W.STARTER.village.x
+  RRPG_VILLAGE_Z = RRPG_W.STARTER.village.z
+  if (RRPG_W.STARTER_BUILT_KEY) RRPG_BUILT_KEY = RRPG_W.STARTER_BUILT_KEY
+  if (RRPG_W.STARTER_LEGACY_BUILT_KEY) RRPG_LEGACY_BUILT_KEY = RRPG_W.STARTER_LEGACY_BUILT_KEY
+} else {
+  try { console.error('[RRPG] RRPG_World_Shared_v1.js(global.RRPGWorld) 를 찾지 못했습니다 — 시작 섬 지형 함수를 쓸 수 없어요.') } catch (e0) {}
+}
 
-// 3구간 고대 유적 제단 고정 4곳
-var RRPG_RUIN_SITES = [[-70, 20], [40, -74], [74, -18], [18, 74]]
-
-// 사냥터 구간 안내 문구
+// 5개 구간 안내 문구 (0 = 안전지대, 1~4 = 권장 레벨 구간)
 var RRPG_ZONE_TEXT = [
   '🛡 [안전지대] 모험가 광장',
-  '⚔ [1구간] 평원 초원 (권장 Lv.1~3)',
-  '⚔ [2구간] 숲과 바위 지대 (권장 Lv.4~7)',
-  '☠ [3구간] 고대 유적 고지대 (권장 Lv.8~10)'
+  '⚔ [1구간] 평원 초원 · 벚꽃 해안 (권장 Lv.1~4)',
+  '⚔ [2구간] 자작나무·참나무 숲 (권장 Lv.5~10)',
+  '☠ [3구간] 어두운 이끼·바위 언덕 (권장 Lv.11~16)',
+  '☠ [4구간] 고대 유적 고지대 (권장 Lv.17~21)'
 ]
 
 // 적대 몹 판정용 (net.minecraft.world.entity.monster.Monster 상속 + 알려진 ID)
@@ -99,10 +72,26 @@ var RRPG_HOSTILE_IDS = {
   'minecraft:vex': 1, 'minecraft:illusioner': 1, 'minecraft:guardian': 1, 'minecraft:shulker': 1,
   'minecraft:breeze': 1
 }
-// 보스는 광장 스폰 차단·정리 대상에서 제외 (레벨링은 Remnants 담당 — 이 스크립트에는 몹 레벨 코드가 없다)
+// 보스는 광장 스폰 차단·정리 대상에서 제외
 var RRPG_BOSS_IDS = {
   'minecraft:wither': 1, 'minecraft:ender_dragon': 1, 'minecraft:warden': 1, 'minecraft:elder_guardian': 1
 }
+
+// 구간 경계 관문 (메인 도로 위) 스타일 — RRPG_W.STARTER.gates 와 같은 순서
+var RRPG_GATE_STYLES = [
+  {
+    pillar: ['minecraft:mossy_stone_bricks', 'minecraft:stone_bricks', 'minecraft:stone_bricks', 'minecraft:chiseled_stone_bricks'],
+    beam: 'minecraft:stone_bricks', beamEdge: 'minecraft:mossy_stone_bricks'
+  },
+  {
+    pillar: ['minecraft:deepslate_bricks', 'minecraft:mossy_stone_bricks', 'minecraft:deepslate_bricks', 'minecraft:chiseled_deepslate'],
+    beam: 'minecraft:deepslate_bricks', beamEdge: 'minecraft:cracked_deepslate_bricks'
+  },
+  {
+    pillar: ['minecraft:deepslate_tiles', 'minecraft:deepslate_bricks', 'minecraft:cracked_deepslate_bricks', 'minecraft:chiseled_deepslate'],
+    beam: 'minecraft:deepslate_tiles', beamEdge: 'minecraft:polished_deepslate'
+  }
+]
 
 // 모듈 상태
 var RRPG_STATES = {}
@@ -121,11 +110,18 @@ var RRPG_TICK_FALLBACK = 0
 var RRPG_PROTECT_MSG_AT = {}
 var RRPG_RESCUE_COUNT = 0
 
+// 분할 생성 작업 상태 (null 이면 생성 중 아님)
+var RRPG_JOB = null
+var RRPG_TICK_BUDGET_MS = 5
+var RRPG_MAX_OPS_PER_TICK = 800
+
 function rrpgWarnOnce(key, err) {
   if (RRPG_WARNED[key]) return
   RRPG_WARNED[key] = true
   try { console.error('[RRPG] ' + key + ' 오류: ' + err) } catch (e) {}
 }
+
+function rrpgW() { return RRPG_W }
 
 // ══════════════════════════════════════════════════════════════
 // 1) 차원 판정 (설계 규칙의 단일 진입점)
@@ -173,12 +169,11 @@ function isRrpgDimension(entity) {
   return rrpgDimString(entity) === RRPG_DIM
 }
 
-// 다중 대륙(RRPG_World_Shared_v1 · RRPG_Continent_Server_v1 · RRPG_Portal_Server_v1) 연동 지점.
-//   · 시작 섬(광장 중심 반경 96 + 여유) 밖의 테마 섬은 대륙 스크립트가 구역 안내·안전지대를 맡는다.
-//     (몹 레벨링은 Remnants: RPG Mobs 담당 — 대륙 스크립트의 srv.mobLevelAt 다리는 남아 있지만 이 스크립트는 부르지 않는다.)
+// 다중 대륙 연동 지점 — 시작 섬 영역(반경 300 + 여유) 밖의 테마 섬은 대륙 스크립트가 맡는다
 function rrpgOnStarterIsland(x, z) {
   var ex = Number(x), ez = Number(z)
   if (!isFinite(ex) || !isFinite(ez)) return true
+  if (RRPG_W && RRPG_W.insideStarter) return RRPG_W.insideStarter(ex, ez, 8)
   var lim = RRPG_RADIUS + 8
   return (ex * ex + ez * ez) <= lim * lim
 }
@@ -201,7 +196,6 @@ function rrpgResourceKeyId(key) {
   } catch (e0) {}
   try {
     var s2 = String(key)
-    // ResourceKey[minecraft:dimension / kubejs:rrpg]
     var m0 = /\/\s*([a-z0-9_.-]+:[a-z0-9_.\/-]+)\s*\]/.exec(s2)
     if (m0) return m0[1]
     var all = s2.match(/[a-z0-9_.-]+:[a-z0-9_.\/-]+/g)
@@ -211,7 +205,7 @@ function rrpgResourceKeyId(key) {
 }
 
 // ══════════════════════════════════════════════════════════════
-// 2) 지형 함수 — heightAt(x, z) · 구간 판정
+// 2) 지형 함수 — 시작 섬 공용 함수(shared) 위에 얹는 래퍼 · 구간 판정
 // ══════════════════════════════════════════════════════════════
 function rrpgClamp(v, lo, hi) {
   if (v < lo) return lo
@@ -238,82 +232,39 @@ function rrpgHash3(x, y, z) {
 }
 
 function rrpgInCampCell(x, z) {
-  return x >= -17 && x <= -5 && z >= -17 && z <= -5
+  if (!RRPG_W || !RRPG_W.STARTER) return false
+  var c = RRPG_W.STARTER.camp
+  return x >= c.x0 && x <= c.x1 && z >= c.z0 && z <= c.z1
 }
 
-function rrpgIsPathPoint(x, z) {
-  if (x >= -1 && x <= 1 && Math.abs(z) >= 14 && Math.abs(z) <= 93) return true
-  if (z >= -1 && z <= 1 && Math.abs(x) >= 14 && Math.abs(x) <= 93) return true
-  return false
+function rrpgStarterIsland() {
+  return RRPG_W ? RRPG_W.islandById('starter') : null
 }
 
-function rrpgIsTrailPoint(x, z) {
-  // 동쪽 길 → 1구간 연못 나무 다리로 이어지는 1칸 오솔길
-  return x === 16 && z >= -13 && z <= -2
-}
-
-// 실제 지표(맨 위 고체 블록)의 y. 광장·캠프는 64 평지, 연못 분지는 62~63, 그 외 완만한 언덕 64~68.
 function rrpgHeightAt(x, z) {
-  var r = Math.sqrt(x * x + z * z)
-  if (r <= 14) return RRPG_TOP_Y
-  if (rrpgInCampCell(x, z)) return RRPG_TOP_Y
-  var i
-  for (i = 0; i < RRPG_PONDS.length; i++) {
-    var p = RRPG_PONDS[i]
-    var ex = (x - p.cx) / p.rx
-    var ez = (z - p.cz) / p.rz
-    var e = Math.sqrt(ex * ex + ez * ez)
-    if (e < 0.55) return 62
-    if (e < 1.0) return 63
-  }
-  var h = 65.3
-    + 1.15 * Math.sin(x * 0.085) * Math.cos(z * 0.075)
-    + 0.85 * Math.sin((x + z) * 0.05 + 1.3)
-    + 0.5 * Math.cos(x * 0.16 - z * 0.12)
-  var t = rrpgSmooth(rrpgClamp((r - 14) / 7, 0, 1))
-  h = 64 + (h - 64) * t
-  // 외곽으로 갈수록 높아지는 전망 구릉 (r 76~92)
-  var rim = rrpgClamp((r - 76) / 16, 0, 1)
-  h += rim * rim * 2.0
-  // 작은 기복
-  h += 0.35 * Math.sin(x * 0.37 + z * 0.21) * Math.sin(z * 0.31 - x * 0.11 + 0.7)
-  // 연못 가장자리는 완만하게 64 로 이어 준다
-  for (i = 0; i < RRPG_PONDS.length; i++) {
-    var p2 = RRPG_PONDS[i]
-    var ex2 = (x - p2.cx) / p2.rx
-    var ez2 = (z - p2.cz) / p2.rz
-    var e2 = Math.sqrt(ex2 * ex2 + ez2 * ez2)
-    if (e2 < 1.6) {
-      var w = rrpgSmooth(rrpgClamp((e2 - 1.0) / 0.6, 0, 1))
-      h = 64 + (h - 64) * w
-    }
-  }
-  var out = Math.round(h)
-  if (out < 64) out = 64
-  if (out > 68) out = 68
-  return out
+  if (RRPG_W && RRPG_W.starterHeightAt) return RRPG_W.starterHeightAt(x, z)
+  return RRPG_TOP_Y
 }
 
 function rrpgZoneOf(x, z) {
-  var r2 = x * x + z * z
-  if (r2 <= RRPG_PLAZA_R2) return 0
-  if (r2 <= RRPG_ZONE1_R2) return 1
-  if (r2 <= RRPG_ZONE2_R2) return 2
-  return 3
+  if (RRPG_W && RRPG_W.starterZoneOf) return RRPG_W.starterZoneOf(x, z)
+  return 0
 }
 
 function rrpgZoneMessage(zone) {
   if (zone === 0) return '§b' + RRPG_ZONE_TEXT[0]
   if (zone === 1) return '§a' + RRPG_ZONE_TEXT[1]
   if (zone === 2) return '§e' + RRPG_ZONE_TEXT[2]
-  return '§c' + RRPG_ZONE_TEXT[3]
+  if (zone === 3) return '§6' + RRPG_ZONE_TEXT[3]
+  return '§c' + RRPG_ZONE_TEXT[4]
 }
 
 function rrpgInSafeZone(x, z) {
   var ex = Number(x)
   var ez = Number(z)
   if (!isFinite(ex) || !isFinite(ez)) return false
-  if (ex * ex + ez * ez <= RRPG_PLAZA_R2) return true
+  var dx = ex - RRPG_VILLAGE_X, dz = ez - RRPG_VILLAGE_Z
+  if (dx * dx + dz * dz <= RRPG_SAFE_RADIUS * RRPG_SAFE_RADIUS) return true
   var hz = rrpgContinentHook('isInSafeZone')
   if (hz) {
     try { return !!hz(ex, ez) } catch (e) {}
@@ -321,41 +272,90 @@ function rrpgInSafeZone(x, z) {
   return false
 }
 
+function rrpgOnRoadCell(x, z) {
+  if (!RRPG_W || !RRPG_W.starterRoadDistance) return false
+  return RRPG_W.starterRoadDistance(x, z) <= 0.25
+}
 
 // ══════════════════════════════════════════════════════════════
-// 3) 지표 블록 결정 (지형·연못·길·구간 테마)
+// 3) 지표 블록 결정 (구간별 테마 · 광장 · 도로 · 연못/개울 · 부속 섬)
 // ══════════════════════════════════════════════════════════════
+function rrpgPlazaFloorId(dx, dz) {
+  var r = Math.sqrt(dx * dx + dz * dz)
+  if (dx === 0 && dz === 0) return 'minecraft:polished_andesite'
+  if (r <= 2.9) return 'minecraft:polished_andesite'
+  if (Math.abs(r - 5.5) <= 0.55) return 'minecraft:stone_bricks'
+  if (Math.abs(r - 10.5) <= 0.55) return 'minecraft:stone_bricks'
+  if (r >= 12.9) {
+    var hb = rrpgHash2(dx, dz)
+    return hb < 0.3 ? 'minecraft:mossy_stone_bricks' : 'minecraft:stone_bricks'
+  }
+  var h = rrpgHash2(dx, dz)
+  if (h < 0.42) return 'minecraft:stone_bricks'
+  if (h < 0.57) return 'minecraft:mossy_stone_bricks'
+  if (h < 0.82) return 'minecraft:andesite'
+  return 'minecraft:cobblestone'
+}
+
 function rrpgSurfaceId(x, z, h) {
+  var w = RRPG_W
+  if (w && w.starterIsletAt) {
+    var il = w.starterIsletAt(x, z)
+    if (il) {
+      var ti = il.d / il.rr
+      if (ti > 0.78) return 'minecraft:sand'
+      var zni = w.starterZoneOf(x, z)
+      if (zni >= 4) return 'minecraft:moss_block'
+      if (zni === 3) return 'minecraft:podzol'
+      return 'minecraft:grass_block'
+    }
+  }
   if (h < 64) {
-    if (h <= 62) return 'minecraft:sand'
     var hp = rrpgHash2(x + 11, z - 7)
-    if (hp < 0.5) return 'minecraft:sand'
-    if (hp < 0.8) return 'minecraft:gravel'
+    if (h <= 62) {
+      if (hp < 0.80) return 'minecraft:sand'
+      if (hp < 0.93) return 'minecraft:gravel'
+      return 'minecraft:clay'
+    }
+    if (hp < 0.55) return 'minecraft:sand'
+    if (hp < 0.85) return 'minecraft:gravel'
     return 'minecraft:clay'
   }
-  if (rrpgIsPathPoint(x, z) || rrpgIsTrailPoint(x, z)) return 'minecraft:dirt_path'
+  var dxv = x - RRPG_VILLAGE_X, dzv = z - RRPG_VILLAGE_Z
+  if (dxv * dxv + dzv * dzv <= RRPG_SAFE_RADIUS * RRPG_SAFE_RADIUS) return rrpgPlazaFloorId(dxv, dzv)
   if (rrpgInCampCell(x, z)) return 'minecraft:coarse_dirt'
+  if (w && w.starterRoadDistance && w.starterRoadDistance(x, z) <= 0) return 'minecraft:dirt_path'
+  if (!w) return 'minecraft:grass_block'
   var r = Math.sqrt(x * x + z * z)
-  if (r > 93.5) return 'minecraft:cobbled_deepslate'
-  if (r <= 14) return 'minecraft:grass_block' // 광장 바닥으로 덮어 쓴다
+  var sr = w.shapeRadius(rrpgStarterIsland(), x, z)
+  var edge = sr - r
+  var cliff = w.starterCliffAt(x, z)
+  var zn = w.starterZoneOf(x, z)
+  if (edge < 11 && cliff > 0.35) return zn >= 3 ? 'minecraft:deepslate' : 'minecraft:stone'
+  if (edge < 4.5) return 'minecraft:sand'
   var hsh = rrpgHash2(x, z)
-  if (r <= 32) {
-    if (hsh < 0.03) return 'minecraft:coarse_dirt'
+  if (zn <= 1) {
+    if (hsh < 0.04) return 'minecraft:coarse_dirt'
+    if (hsh < 0.08) return 'minecraft:podzol'
     return 'minecraft:grass_block'
   }
-  if (r <= 64) {
-    var n2 = Math.sin(x * 0.21 + 1.1) * Math.cos(z * 0.19) + Math.sin((x - z) * 0.11)
-    if (hsh > 0.965) return 'minecraft:podzol'
-    if (n2 < -1.2) return 'minecraft:moss_block'
-    if (hsh < 0.05) return 'minecraft:coarse_dirt'
+  if (zn === 2) {
+    if (hsh < 0.10) return 'minecraft:podzol'
+    if (hsh < 0.16) return 'minecraft:coarse_dirt'
+    if (hsh < 0.22) return 'minecraft:moss_block'
     return 'minecraft:grass_block'
   }
-  // 3구간: 어두운 흙·이끼·돌이 섞인 고지대
-  if (hsh < 0.22) return 'minecraft:coarse_dirt'
-  if (hsh < 0.42) return 'minecraft:podzol'
-  if (hsh < 0.62) return 'minecraft:moss_block'
-  if (hsh < 0.76) return 'minecraft:stone'
-  if (hsh < 0.84) return 'minecraft:mossy_cobblestone'
+  if (zn === 3) {
+    if (hsh < 0.22) return 'minecraft:moss_block'
+    if (hsh < 0.40) return 'minecraft:podzol'
+    if (hsh < 0.52) return 'minecraft:coarse_dirt'
+    if (hsh < 0.58) return 'minecraft:stone'
+    return 'minecraft:grass_block'
+  }
+  if (hsh < 0.30) return 'minecraft:coarse_dirt'
+  if (hsh < 0.50) return 'minecraft:stone'
+  if (hsh < 0.64) return 'minecraft:moss_block'
+  if (hsh < 0.72) return 'minecraft:podzol'
   return 'minecraft:grass_block'
 }
 
@@ -363,45 +363,38 @@ function rrpgSoilId(surfaceId) {
   if (surfaceId === 'minecraft:sand') return 'minecraft:sand'
   if (surfaceId === 'minecraft:clay') return 'minecraft:clay'
   if (surfaceId === 'minecraft:gravel') return 'minecraft:sand'
-  if (surfaceId === 'minecraft:stone' || surfaceId === 'minecraft:mossy_cobblestone' || surfaceId === 'minecraft:cobbled_deepslate') return 'minecraft:cobbled_deepslate'
+  if (surfaceId === 'minecraft:stone' || surfaceId === 'minecraft:deepslate' || surfaceId === 'minecraft:cobbled_deepslate') return 'minecraft:cobbled_deepslate'
   return 'minecraft:dirt'
 }
 
-function rrpgDeepId(x, y, z, r, yb) {
+function rrpgDeepId(x, y, z, zone, yb, islet) {
   var n = rrpgHash3(x, y, z)
-  // 밑동 아래쪽 2칸은 더 어두운 바위
+  if (islet) {
+    if (y <= yb + 1) return n < 0.55 ? 'minecraft:stone' : 'minecraft:deepslate'
+    if (zone >= 3) return n < 0.5 ? 'minecraft:deepslate' : 'minecraft:stone'
+    return n < 0.6 ? 'minecraft:stone' : 'minecraft:deepslate'
+  }
   if (y <= yb + 1) {
-    if (r > 64) return 'minecraft:deepslate'
+    if (zone >= 3) return n < 0.55 ? 'minecraft:deepslate' : 'minecraft:stone'
     return n < 0.55 ? 'minecraft:stone' : 'minecraft:deepslate'
   }
-  if (r > 64) {
-    if (n < 0.46) return 'minecraft:deepslate'
-    if (n < 0.68) return 'minecraft:stone'
-    if (n < 0.82) return 'minecraft:tuff'
-    if (n < 0.93) return 'minecraft:andesite'
-    return 'minecraft:cobbled_deepslate'
+  if (zone <= 1) {
+    if (n < 0.72) return 'minecraft:stone'
+    if (n < 0.84) return 'minecraft:andesite'
+    if (n < 0.92) return 'minecraft:diorite'
+    return 'minecraft:deepslate'
   }
-  if (n < 0.72) return 'minecraft:stone'
-  if (n < 0.84) return 'minecraft:andesite'
-  if (n < 0.92) return 'minecraft:diorite'
-  return 'minecraft:deepslate'
-}
-
-function rrpgPlazaFloorId(x, z) {
-  var r = Math.sqrt(x * x + z * z)
-  if (x === 0 && z === 0) return 'minecraft:polished_andesite'
-  if (r <= 2.9) return 'minecraft:polished_andesite'
-  if (Math.abs(r - 5.5) <= 0.55) return 'minecraft:stone_bricks'
-  if (Math.abs(r - 10.5) <= 0.55) return 'minecraft:stone_bricks'
-  if (r >= 12.9) {
-    var hb = rrpgHash2(x, z)
-    return hb < 0.3 ? 'minecraft:mossy_stone_bricks' : 'minecraft:stone_bricks'
+  if (zone === 2) {
+    if (n < 0.56) return 'minecraft:stone'
+    if (n < 0.74) return 'minecraft:andesite'
+    if (n < 0.86) return 'minecraft:tuff'
+    return 'minecraft:deepslate'
   }
-  var h = rrpgHash2(x, z)
-  if (h < 0.42) return 'minecraft:stone_bricks'
-  if (h < 0.57) return 'minecraft:mossy_stone_bricks'
-  if (h < 0.82) return 'minecraft:andesite'
-  return 'minecraft:cobblestone'
+  if (n < 0.42) return 'minecraft:deepslate'
+  if (n < 0.64) return 'minecraft:stone'
+  if (n < 0.80) return 'minecraft:tuff'
+  if (n < 0.92) return 'minecraft:cobbled_deepslate'
+  return 'minecraft:andesite'
 }
 
 // ══════════════════════════════════════════════════════════════
@@ -421,24 +414,25 @@ function rrpgPosClass() {
   return RRPG_POS_CLASS
 }
 
-
 // 기본 상태 BlockState 캐시 — 'minecraft:oak_log' 같은 단순 ID 는 Blocks.X.defaultBlockState()
 // 속성이 필요한 소수 블록은 문자열 그대로 넘겨 KubeJS 가 BlockState 로 변환하게 한다.
+// 나뭇잎(*_leaves)은 항상 persistent=true 상태 문자열로 바꿔 기억한다(시간이 지나도 안 사라짐).
 function rrpgState(id) {
   var cached = RRPG_STATES[id]
   if (cached !== undefined) return cached
+  var realId = id
+  if (realId.indexOf('_leaves') >= 0 && realId.indexOf('[') < 0 && realId.indexOf('{') < 0) realId = realId + '[persistent=true]'
   var B = rrpgBlocks()
   var st = null
-  if (B && id.indexOf('[') < 0 && id.indexOf('{') < 0) {
+  if (B && realId.indexOf('[') < 0 && realId.indexOf('{') < 0) {
     try {
-      var cut = id.indexOf(':')
-      var path = cut >= 0 ? id.substring(cut + 1) : id
-      var field = path.toUpperCase()
-      var blk = B[field]
+      var cut = realId.indexOf(':')
+      var path = cut >= 0 ? realId.substring(cut + 1) : realId
+      var blk = B[path.toUpperCase()]
       if (blk && typeof blk.defaultBlockState === 'function') st = blk.defaultBlockState()
     } catch (e) {}
   }
-  if (!st) st = id
+  if (!st) st = realId
   RRPG_STATES[id] = st
   return st
 }
@@ -462,7 +456,7 @@ function rrpgPlaceId(level, x, y, z, id) {
 }
 
 function rrpgPlaceFoundation(level, x, z, h, baseY, id) {
-  for (var y = h + 1; y < baseY; y++) rrpgPlaceId(level, x, y, z, id)
+  for (var y = h + 1; y <= baseY; y++) rrpgPlaceId(level, x, y, z, id)
 }
 
 function rrpgSet(server, x, y, z, block) {
@@ -483,6 +477,8 @@ function rrpgBlockIdAt(level, x, y, z) {
     var b = level.getBlock(x, y, z)
     if (b) {
       var id = String(b.id)
+      var bi = id.indexOf('[')
+      if (bi >= 0) id = id.substring(0, bi)
       if (id && id.indexOf(':') > 0) return id
     }
   } catch (e) {}
@@ -494,6 +490,8 @@ function rrpgBlockIdAt(level, x, y, z) {
         var id2 = ''
         try { id2 = String(st.getBlock().kjs$getId()) } catch (e2) {}
         if (!id2) { try { id2 = String(st.id) } catch (e3) {} }
+        var bi2 = id2.indexOf('[')
+        if (bi2 >= 0) id2 = id2.substring(0, bi2)
         if (id2 && id2.indexOf(':') > 0) return id2
       }
     }
@@ -502,151 +500,8 @@ function rrpgBlockIdAt(level, x, y, z) {
 }
 
 // ══════════════════════════════════════════════════════════════
-// 5) 월드(섬) 생성 — 지형 · 광장 · 캠프 · 관문 · 구간별 테마 · 외곽 담
+// 5) 구조물 도우미 — 아치 관문 · 표지판 · 캠프 · 광장 · 다리
 // ══════════════════════════════════════════════════════════════
-function rrpgClearAll(server) {
-  // y 48..86, x -96..96, z -96..96 을 z 4행씩 49개 fill 로 비운다
-  //   한 명령 = 193 * 39 * 4 = 30,108 블록 (바닐라 fill 한도 32,768 이하)
-  for (var z0 = -96; z0 <= 96; z0 += 4) {
-    var z1 = Math.min(96, z0 + 3)
-    rrpgCmd(server, 'fill -96 48 ' + z0 + ' 96 86 ' + z1 + ' minecraft:air')
-  }
-}
-
-function rrpgBuildTerrain(level) {
-  var R = RRPG_RADIUS
-  var x, z
-  for (x = -R; x <= R; x++) {
-    for (z = -R; z <= R; z++) {
-      var r2 = x * x + z * z
-      if (r2 > R * R) continue
-      var r = Math.sqrt(r2)
-      var h = rrpgHeightAt(x, z)
-      var surf = rrpgSurfaceId(x, z, h)
-      rrpgPlaceId(level, x, h, z, surf)
-      var soil = rrpgSoilId(surf)
-      // 부유섬 두께: 가장자리로 갈수록 얇아지고, 사인 굴곡 + 종유석 돌기가 붙는다
-      var thick = 3 + 8.5 * Math.pow(1 - r / R, 1.2)
-        + 1.8 * Math.sin(x * 0.19 + z * 0.07) * Math.cos(z * 0.16 - 0.5)
-        + 1.0 * Math.sin(x * 0.41 + 0.3)
-      var spike = Math.sin(x * 0.53 + 0.3) * Math.sin(z * 0.47 + 1.1)
-      if (spike > 0.7) thick += (spike - 0.7) * 14
-      var depth = Math.round(thick)
-      if (depth < 2) depth = 2
-      var yb = h - depth + 1
-      if (yb < 42) yb = 42
-      for (var y = h - 1; y >= yb; y--) {
-        var id = y >= h - 3 ? soil : rrpgDeepId(x, y, z, r, yb)
-        rrpgPlaceId(level, x, y, z, id)
-      }
-    }
-  }
-  // 생성 확인용 심층 표식 (광장 한가운데 아래 바위 속)
-  rrpgPlaceId(level, 0, 53, 0, 'minecraft:bedrock')
-}
-
-function rrpgNearWaterCol(x, z) {
-  return rrpgHeightAt(x + 1, z) === 62 || rrpgHeightAt(x - 1, z) === 62 ||
-    rrpgHeightAt(x, z + 1) === 62 || rrpgHeightAt(x, z - 1) === 62
-}
-
-function rrpgFillPonds(level) {
-  var i, x, z
-  for (i = 0; i < RRPG_PONDS.length; i++) {
-    var p = RRPG_PONDS[i]
-    var x0 = Math.floor(p.cx - p.rx - 1), x1 = Math.ceil(p.cx + p.rx + 1)
-    var z0 = Math.floor(p.cz - p.rz - 1), z1 = Math.ceil(p.cz + p.rz + 1)
-    for (x = x0; x <= x1; x++) {
-      for (z = z0; z <= z1; z++) {
-        if (rrpgHeightAt(x, z) === 62) rrpgPlaceId(level, x, 63, z, 'minecraft:water')
-      }
-    }
-  }
-  // 수련잎 (물 위 y=64)
-  var pads = [
-    [21, -12], [23, -12], [22, -18], [21, -17],
-    [40, 35], [43, 37], [45, 35], [41, 38],
-    [-44, 27], [-41, 29], [-43, 31],
-    [-50, -60], [-47, -58], [-52, -62]
-  ]
-  for (var j = 0; j < pads.length; j++) {
-    if (rrpgHeightAt(pads[j][0], pads[j][1]) === 62) rrpgPlaceId(level, pads[j][0], 64, pads[j][1], 'minecraft:lily_pad')
-  }
-  // 호안(63) 중 물(62)에 인접한 칸에 사탕수수 (결정적 해시로 몇 그루만)
-  var canes = 0
-  for (i = 0; i < RRPG_PONDS.length; i++) {
-    var p2 = RRPG_PONDS[i]
-    var a0 = Math.floor(p2.cx - p2.rx - 1), a1 = Math.ceil(p2.cx + p2.rx + 1)
-    var b0 = Math.floor(p2.cz - p2.rz - 1), b1 = Math.ceil(p2.cz + p2.rz + 1)
-    for (x = a0; x <= a1 && canes < 10; x++) {
-      for (z = b0; z <= b1 && canes < 10; z++) {
-        if (rrpgHeightAt(x, z) !== 63) continue
-        if (rrpgSurfaceId(x, z, 63) !== 'minecraft:sand') continue // 사탕수수는 모래 위에서만 자란다
-        if (!rrpgNearWaterCol(x, z)) continue
-        if (rrpgHash2(x + 31, z - 17) > 0.06) continue
-        rrpgPlaceId(level, x, 64, z, 'minecraft:sugar_cane')
-        rrpgPlaceId(level, x, 65, z, 'minecraft:sugar_cane')
-        canes++
-      }
-    }
-  }
-}
-
-function rrpgBuildBridge(level) {
-  // 1구간 작은 연못 (22, -15) 위 나무 다리 — x 16..28, z -16..-14, 판자 y=64
-  for (var x = 16; x <= 28; x++) {
-    for (var z = -16; z <= -14; z++) {
-      var edge = (z === -16 || z === -14)
-      var id = edge ? 'minecraft:oak_planks'
-        : ((x % 2 === 0) ? 'minecraft:spruce_planks' : 'minecraft:oak_planks')
-      rrpgPlaceId(level, x, 64, z, id)
-      if (x >= 17 && x <= 27) {
-        rrpgPlaceId(level, x, 65, -16, 'minecraft:oak_fence')
-        rrpgPlaceId(level, x, 65, -14, 'minecraft:oak_fence')
-      }
-    }
-  }
-  // 물속 받침 통나무 기둥
-  var supports = [[21, -16], [23, -16], [21, -14], [23, -14]]
-  for (var s = 0; s < supports.length; s++) rrpgPlaceId(level, supports[s][0], 63, supports[s][1], 'minecraft:oak_log')
-}
-
-function rrpgBuildPlaza(level) {
-  var top = RRPG_TOP_Y
-  var x, z
-  for (x = -14; x <= 14; x++) {
-    for (z = -14; z <= 14; z++) {
-      if (x * x + z * z > RRPG_PLAZA_R2) continue
-      rrpgPlaceId(level, x, top, z, rrpgPlazaFloorId(x, z))
-    }
-  }
-  // 중앙 워프 제단/분수 — 5x5 테두리 + 3x3 물 + 중앙 기둥 + 등대
-  for (x = -2; x <= 2; x++) {
-    for (z = -2; z <= 2; z++) {
-      if (x === 0 && z === 0) continue
-      if (Math.abs(x) === 2 || Math.abs(z) === 2) {
-        var corner = (Math.abs(x) === 2 && Math.abs(z) === 2)
-        rrpgPlaceId(level, x, top + 1, z, corner ? 'minecraft:chiseled_stone_bricks' : 'minecraft:stone_bricks')
-      } else {
-        rrpgPlaceId(level, x, top + 1, z, 'minecraft:water')
-      }
-    }
-  }
-  rrpgPlaceId(level, 0, top + 1, 0, 'minecraft:polished_andesite')
-  rrpgPlaceId(level, 0, top + 2, 0, 'minecraft:polished_andesite')
-  rrpgPlaceId(level, 0, top + 3, 0, 'minecraft:chiseled_stone_bricks')
-  rrpgPlaceId(level, 0, top + 4, 0, 'minecraft:sea_lantern')
-  // 광장 네 모서리 랜턴 기둥
-  var posts = [[8, 8], [8, -8], [-8, 8], [-8, -8]]
-  for (var i = 0; i < posts.length; i++) {
-    var px = posts[i][0], pz = posts[i][1]
-    rrpgPlaceId(level, px, top + 1, pz, 'minecraft:stone_bricks')
-    rrpgPlaceId(level, px, top + 2, pz, 'minecraft:stone_bricks')
-    rrpgPlaceId(level, px, top + 3, pz, 'minecraft:chiseled_stone_bricks')
-    rrpgPlaceId(level, px, top + 4, pz, 'minecraft:lantern')
-  }
-}
-
 // 진행축에 수직 ±3 까지 들보가 놓인 아치 관문.
 // alongZ=true 이면 길이 z 축(북/남 관문), false 면 x 축(동/서 관문).
 function rrpgArchGate(level, gx, gz, alongZ, baseY, pillarH, pillarIds, beamId, beamEdgeId) {
@@ -672,10 +527,7 @@ function rrpgArchGate(level, gx, gz, alongZ, baseY, pillarH, pillarIds, beamId, 
     rrpgPlaceId(level, bx, beamY, bz, bid)
     if (perp === -3 || perp === 3) rrpgPlaceId(level, bx, beamY + 1, bz, 'minecraft:stone_brick_slab')
   }
-  // 들보 아래 중앙에 매다는 랜턴
-  var lx = alongZ ? gx : gx
-  var lz = alongZ ? gz : gz
-  rrpgPlace(level, lx, beamY - 1, lz, 'minecraft:lantern[hanging=true]')
+  rrpgPlace(level, gx, beamY - 1, gz, 'minecraft:lantern[hanging=true]')
 }
 
 function rrpgJsonText(text, color, bold) {
@@ -695,8 +547,6 @@ function rrpgPlaceSign(server, x, y, z, signBlockId, line1, line2) {
 }
 
 function rrpgGateBaseY(gx, gz, alongZ) {
-  // 기둥(±2) 뿐 아니라 통행로(±1, 0) 의 지형 높이까지 포함해야 아치 입구를
-  // 언덕이 막지 않는다.
   var baseY = 0
   for (var o = -2; o <= 2; o++) {
     var h = alongZ ? rrpgHeightAt(gx + o, gz) : rrpgHeightAt(gx, gz + o)
@@ -705,87 +555,19 @@ function rrpgGateBaseY(gx, gz, alongZ) {
   return baseY
 }
 
-function rrpgBuildExitArches(level, server) {
-  // [dirX, dirZ, signRotation, line1, line2]
-  var exits = [
-    [0, -1, 0, '북쪽 · 숲길', '1구간 Lv.1~3'],
-    [0, 1, 8, '남쪽 · 초원 연못', '1구간 Lv.1~3'],
-    [1, 0, 12, '동쪽 · 바위 지대', '2구간 Lv.4~7'],
-    [-1, 0, 4, '서쪽 · 유적 고지대', '3구간 Lv.8~10']
-  ]
-  for (var i = 0; i < exits.length; i++) {
-    var dx = exits[i][0], dz = exits[i][1], rot = exits[i][2]
-    var alongZ = dz !== 0
-    var gx = dx * 14, gz = dz * 14
-    var baseY = rrpgGateBaseY(gx, gz, alongZ)
-    rrpgArchGate(level, gx, gz, alongZ, baseY, 4,
-      ['minecraft:chiseled_stone_bricks', 'minecraft:stone_bricks', 'minecraft:stone_bricks', 'minecraft:mossy_stone_bricks'],
-      'minecraft:stone_bricks', 'minecraft:mossy_stone_bricks')
-    var sx = alongZ ? (dz < 0 ? -3 : 3) : dx * 16
-    var sz = alongZ ? dz * 16 : (dx > 0 ? 3 : -3)
-    var sy = rrpgHeightAt(sx, sz) + 1
-    rrpgPlaceSign(server, sx, sy, sz, 'minecraft:oak_sign[rotation=' + rot + ']', exits[i][3], exits[i][4])
-  }
+function rrpgGateSignPos(g) {
+  return { x: g.x - 3, z: g.z + 3 }
 }
 
-function rrpgBuildCamp(level) {
-  var top = RRPG_TOP_Y
-  var x, z
-  for (x = -15; x <= -6; x++) {
-    for (z = -15; z <= -6; z++) rrpgPlaceId(level, x, top, z, 'minecraft:coarse_dirt')
-  }
-  // 모닥불 화덕 바닥
-  for (x = -12; x <= -10; x++) {
-    for (z = -12; z <= -10; z++) rrpgPlaceId(level, x, top, z, 'minecraft:stone_bricks')
-  }
-  // 양털 천막 지붕 (5x5, 테두리 주황 · 안쪽 흰색) y=67
-  for (x = -14; x <= -10; x++) {
-    for (z = -13; z <= -9; z++) {
-      var border = (x === -14 || x === -10 || z === -13 || z === -9)
-      rrpgPlaceId(level, x, top + 3, z, border ? 'minecraft:orange_wool' : 'minecraft:white_wool')
+function rrpgFootprintBaseY(cx, cz, half) {
+  var baseY = 0
+  for (var dx = -half; dx <= half; dx++) {
+    for (var dz = -half; dz <= half; dz++) {
+      var h = rrpgHeightAt(cx + dx, cz + dz)
+      if (h > baseY) baseY = h
     }
   }
-  // 천막 기둥 4개
-  var posts = [[-14, -13], [-10, -13], [-14, -9], [-10, -9]]
-  for (var i = 0; i < posts.length; i++) {
-    rrpgPlaceId(level, posts[i][0], top + 1, posts[i][1], 'minecraft:oak_log')
-    rrpgPlaceId(level, posts[i][0], top + 2, posts[i][1], 'minecraft:oak_log')
-  }
-  // 모닥불 · 통나무 의자
-  rrpgPlaceId(level, -12, top + 1, -11, 'minecraft:campfire')
-  rrpgPlace(level, -14, top + 1, -11, 'minecraft:oak_log[axis=z]')
-  rrpgPlace(level, -10, top + 1, -11, 'minecraft:oak_log[axis=z]')
-  rrpgPlace(level, -12, top + 1, -13, 'minecraft:oak_log[axis=x]')
-  // 모루 · 작업대 · 배럴 · 랜턴
-  rrpgPlaceId(level, -8, top + 1, -13, 'minecraft:anvil')
-  rrpgPlaceId(level, -8, top + 1, -12, 'minecraft:crafting_table')
-  rrpgPlaceId(level, -8, top + 1, -11, 'minecraft:barrel')
-  rrpgPlaceId(level, -7, top + 1, -14, 'minecraft:barrel')
-  rrpgPlaceId(level, -7, top + 1, -9, 'minecraft:lantern')
-  rrpgPlace(level, -13, top + 2, -10, 'minecraft:lantern[hanging=true]')
-  rrpgPlace(level, -11, top + 2, -12, 'minecraft:lantern[hanging=true]')
-}
-
-function rrpgBuildGates(level) {
-  var dirs1 = [[0, -32], [0, 32], [32, 0], [-32, 0]]
-  var i
-  for (i = 0; i < dirs1.length; i++) {
-    var gx = dirs1[i][0], gz = dirs1[i][1]
-    var alongZ = gx === 0
-    var baseY = rrpgGateBaseY(gx, gz, alongZ)
-    rrpgArchGate(level, gx, gz, alongZ, baseY, 4,
-      ['minecraft:stone_bricks', 'minecraft:stone_bricks', 'minecraft:mossy_stone_bricks', 'minecraft:chiseled_stone_bricks'],
-      'minecraft:stone_bricks', 'minecraft:mossy_stone_bricks')
-  }
-  var dirs2 = [[0, -64], [0, 64], [64, 0], [-64, 0]]
-  for (i = 0; i < dirs2.length; i++) {
-    var gx2 = dirs2[i][0], gz2 = dirs2[i][1]
-    var alongZ2 = gx2 === 0
-    var baseY2 = rrpgGateBaseY(gx2, gz2, alongZ2)
-    rrpgArchGate(level, gx2, gz2, alongZ2, baseY2, 5,
-      ['minecraft:mossy_stone_bricks', 'minecraft:stone_bricks', 'minecraft:cracked_stone_bricks', 'minecraft:mossy_stone_bricks', 'minecraft:chiseled_stone_bricks'],
-      'minecraft:mossy_stone_bricks', 'minecraft:cracked_stone_bricks')
-  }
+  return baseY
 }
 
 // ── 장식 배치 공통 도우미 ──────────────────────────────────────
@@ -795,36 +577,31 @@ function rrpgReserve(x, z, r) {
 
 function rrpgResetReserved() {
   RRPG_RESERVED = []
-  rrpgReserve(0, 0, 15.5)
-  rrpgReserve(-10.5, -10.5, 7.5)
+  var w = RRPG_W
+  if (!w) return
+  var vx = RRPG_VILLAGE_X, vz = RRPG_VILLAGE_Z
   var i
-  for (i = 0; i < RRPG_PONDS.length; i++) rrpgReserve(RRPG_PONDS[i].cx, RRPG_PONDS[i].cz, Math.max(RRPG_PONDS[i].rx, RRPG_PONDS[i].rz) + 1.5)
-  rrpgReserve(22, -15, 6.5)
-  var gates = [[0, -32], [0, 32], [32, 0], [-32, 0], [0, -64], [0, 64], [64, 0], [-64, 0]]
-  for (i = 0; i < gates.length; i++) rrpgReserve(gates[i][0], gates[i][1], 5)
-  for (i = 0; i < RRPG_RUIN_SITES.length; i++) rrpgReserve(RRPG_RUIN_SITES[i][0], RRPG_RUIN_SITES[i][1], 5)
-  rrpgReserve(66, 34, 5.5)
-  rrpgReserve(61.5, 32, 4)
-  var signs = [[-3, -16], [3, 16], [16, 3], [-16, -3]]
-  for (i = 0; i < signs.length; i++) rrpgReserve(signs[i][0], signs[i][1], 2)
+  rrpgReserve(vx, vz, 16)
+  rrpgReserve(vx - 10, vz - 10, 8)
+  var ps = w.STARTER.ponds
+  for (i = 0; i < ps.length; i++) rrpgReserve(ps[i].x, ps[i].z, Math.max(ps[i].rx, ps[i].rz) + 2)
+  var gs = w.STARTER.gates
+  for (i = 0; i < gs.length; i++) rrpgReserve(gs[i].x, gs[i].z, 5)
+  var st = w.islandById('starter')
+  for (i = 0; i < st.pois.length; i++) {
+    var p = st.pois[i]
+    if (p.type === 'village' || p.type === 'portal') continue
+    if (p.type === 'boss') rrpgReserve(p.x, p.z, 13)
+    else rrpgReserve(p.x, p.z, 9)
+  }
+  // 주요 랜드마크 (보초탑 · 유적 제단 · 참나무 유적)
+  rrpgReserve(39, -146, 4.5)
+  rrpgReserve(154, -95, 4)
+  rrpgReserve(137, -97, 4)
+  rrpgReserve(-37, -7, 4)
 }
 
-function rrpgSpotFree(x, z, margin) {
-  var r = Math.sqrt(x * x + z * z)
-  if (r < 15.5 + margin || r > 91 - margin) return false
-  // 길(3칸) · 오솔길 · 다리 주변
-  if (Math.abs(x) <= 3 + margin && Math.abs(z) >= 12) return false
-  if (Math.abs(z) <= 3 + margin && Math.abs(x) >= 12) return false
-  if (x >= 14 - margin && x <= 18 + margin && z >= -17 - margin && z <= -1) return false
-  // 캠프
-  if (x >= -18 - margin && x <= -4 + margin && z >= -18 - margin && z <= -4 + margin) return false
-  // 연못
-  for (var i = 0; i < RRPG_PONDS.length; i++) {
-    var p = RRPG_PONDS[i]
-    var ex = (x - p.cx) / (p.rx + 1.5 + margin)
-    var ez = (z - p.cz) / (p.rz + 1.5 + margin)
-    if (ex * ex + ez * ez < 1) return false
-  }
+function rrpgReservedFree(x, z, margin) {
   for (var j = 0; j < RRPG_RESERVED.length; j++) {
     var q = RRPG_RESERVED[j]
     var dx = x - q.x, dz = z - q.z
@@ -834,19 +611,37 @@ function rrpgSpotFree(x, z, margin) {
   return true
 }
 
-// 길 가장자리(±2칸)에 놓는 랜턴 기둥 — 길 통행로 자체를 막지 않도록 별도 판정
-function rrpgEdgeFree(x, z) {
-  var r = Math.sqrt(x * x + z * z)
-  if (r < 15 || r > 92) return false
+// 작업용 나무 자리 판정 — 도로·개울·연못·광장·캠프·예약 구역을 피한다
+function rrpgTreeSpotOk(x, z, clear) {
+  var w = RRPG_W
+  if (!w) return false
+  if (!w.insideIsland(rrpgStarterIsland(), x, z)) return false
   var h = rrpgHeightAt(x, z)
   if (h < 64) return false
+  if (w.starterRoadDistance(x, z) <= (clear || 2.2)) return false
+  if (w.starterPondE(x, z) < 1.35) return false
+  if (w.starterStreamDistance(x, z) < 3.2) return false
+  var dxv = x - RRPG_VILLAGE_X, dzv = z - RRPG_VILLAGE_Z
+  if (dxv * dxv + dzv * dzv <= 16.5 * 16.5) return false
   if (rrpgInCampCell(x, z)) return false
-  for (var j = 0; j < RRPG_RESERVED.length; j++) {
-    var q = RRPG_RESERVED[j]
-    var dx = x - q.x, dz = z - q.z
-    if (dx * dx + dz * dz < q.r * q.r) return false
-  }
+  if (!rrpgReservedFree(x, z, 0)) return false
   return true
+}
+
+function rrpgPlantableCell(x, z) {
+  var w = RRPG_W
+  if (!w) return false
+  if (!w.insideIsland(rrpgStarterIsland(), x, z)) return false
+  var h = rrpgHeightAt(x, z)
+  if (h < 64) return false
+  if (w.starterRoadDistance(x, z) <= 1.2) return false
+  if (w.starterStreamDistance(x, z) <= 2.6) return false
+  if (w.starterPondE(x, z) <= 1.05) return false
+  if (rrpgInCampCell(x, z)) return false
+  var dxv = x - RRPG_VILLAGE_X, dzv = z - RRPG_VILLAGE_Z
+  if (dxv * dxv + dzv * dzv <= 15 * 15) return false
+  var s = rrpgSurfaceId(x, z, h)
+  return s === 'minecraft:grass_block' || s === 'minecraft:podzol' || s === 'minecraft:moss_block'
 }
 
 function rrpgRnd() {
@@ -857,84 +652,6 @@ function rrpgRnd() {
   return ((n ^ (n >>> 14)) >>> 0) / 4294967296
 }
 
-function rrpgScatterSpots(count, rMin, rMax, spacing, margin) {
-  var out = []
-  var attempts = count * 60
-  // 좌표는 항상 정수 블록 — 경계값(rMax)이 소수여도 정수 범위로 뽑는다
-  var hi = Math.floor(rMax)
-  var span = hi * 2 + 1
-  for (var a = 0; a < attempts && out.length < count; a++) {
-    var x = Math.floor(rrpgRnd() * span) - hi
-    var z = Math.floor(rrpgRnd() * span) - hi
-    var r = Math.sqrt(x * x + z * z)
-    if (r < rMin || r > rMax) continue
-    if (!rrpgSpotFree(x, z, margin)) continue
-    var ok = true
-    for (var k = 0; k < out.length; k++) {
-      var dx = x - out[k][0], dz = z - out[k][1]
-      if (dx * dx + dz * dz < spacing * spacing) { ok = false; break }
-    }
-    if (!ok) continue
-    out.push([x, z])
-  }
-  return out
-}
-
-function rrpgPlantableCell(x, z) {
-  if (!rrpgSpotFree(x, z, 0)) return false
-  var h = rrpgHeightAt(x, z)
-  if (h < 64) return false
-  var s = rrpgSurfaceId(x, z, h)
-  return s === 'minecraft:grass_block' || s === 'minecraft:podzol' || s === 'minecraft:moss_block'
-}
-
-function rrpgScatterPlants(level, rMin, rMax, count, idList) {
-  var placed = 0
-  var hi = Math.floor(rMax)
-  var span = hi * 2 + 1
-  for (var a = 0; a < count * 10 && placed < count; a++) {
-    var x = Math.floor(rrpgRnd() * span) - hi
-    var z = Math.floor(rrpgRnd() * span) - hi
-    var r = Math.sqrt(x * x + z * z)
-    if (r < rMin || r > rMax) continue
-    if (!rrpgPlantableCell(x, z)) continue
-    var h = rrpgHeightAt(x, z)
-    rrpgPlaceId(level, x, h + 1, z, idList[Math.floor(rrpgRnd() * idList.length)])
-    placed++
-  }
-  return placed
-}
-
-function rrpgPathLanterns(level, dMin, dMax, step, postId, bushId) {
-  var arms = [[0, -1], [0, 1], [1, 0], [-1, 0]]
-  for (var a = 0; a < arms.length; a++) {
-    var dx = arms[a][0], dz = arms[a][1]
-    var side = 1
-    for (var d = dMin; d <= dMax; d += step) {
-      if (Math.abs(d - 32) < 4 || Math.abs(d - 64) < 4) continue
-      var px, pz
-      if (dz !== 0) { px = 2 * side; pz = dz * d } else { px = dx * d; pz = 2 * side }
-      side = -side
-      if (!rrpgEdgeFree(px, pz)) continue
-      var h = rrpgHeightAt(px, pz)
-      rrpgPlaceId(level, px, h + 1, pz, postId)
-      rrpgPlaceId(level, px, h + 2, pz, 'minecraft:lantern')
-      if (bushId && (d % (step * 2)) === 0) {
-        var bx = px + (dz !== 0 ? 2 * side : 0)
-        var bz = pz + (dx !== 0 ? 2 * side : 0)
-        if (rrpgEdgeFree(bx, bz)) {
-          var bh = rrpgHeightAt(bx, bz)
-          if (bh >= 64 && rrpgSurfaceId(bx, bz, bh) === 'minecraft:grass_block') {
-            rrpgPlaceId(level, bx, bh + 1, bz, bushId)
-            rrpgPlaceId(level, bx, bh + 2, bz, bushId)
-            rrpgPlaceId(level, bx + 1, bh + 1, bz, bushId)
-          }
-        }
-      }
-    }
-  }
-}
-
 // ── 나무 ──────────────────────────────────────────────────────
 function rrpgTrunkColumn(level, x, z, h, topY, id) {
   for (var y = h + 1; y <= topY; y++) rrpgPlaceId(level, x, y, z, id)
@@ -943,7 +660,7 @@ function rrpgTrunkColumn(level, x, z, h, topY, id) {
 function rrpgLeafLayer(level, cx, cz, y, radius, leafId, mode, holeRate) {
   for (var dx = -radius; dx <= radius; dx++) {
     for (var dz = -radius; dz <= radius; dz++) {
-      if (dx === 0 && dz === 0) continue // 원목 기둥을 잎으로 덮지 않는다 (잎 소멸 거리 유지)
+      if (dx === 0 && dz === 0) continue
       var ax = Math.abs(dx), az = Math.abs(dz)
       if (mode === 'cross' && ax > 0 && az > 0) continue
       if (mode === 'round' && dx * dx + dz * dz > radius * radius + 1) continue
@@ -972,13 +689,48 @@ function rrpgTreeBirch(level, x, z, h, trunkH) {
   rrpgPlaceId(level, x, topY + 2, z, 'minecraft:birch_leaves')
 }
 
-// 굵은 참나무(2x2 원목) 전용 잎 층 — 원목 기둥 4칸까지 맨해튼 거리 6 이내만 둔다
-// (LeavesBlock 이 원목과 7칸 이상 멀어지면 스스로 사라지기 때문)
+function rrpgTreeCherry(level, x, z, h, trunkH) {
+  var topY = h + trunkH
+  rrpgTrunkColumn(level, x, z, h, topY, 'minecraft:cherry_log')
+  rrpgLeafLayer(level, x, z, topY - 1, 2, 'minecraft:cherry_leaves', 'round', 0.16)
+  rrpgLeafLayer(level, x, z, topY, 2, 'minecraft:cherry_leaves', 'round', 0.12)
+  rrpgLeafLayer(level, x, z, topY + 1, 1, 'minecraft:cherry_leaves', 'cross', 0)
+  rrpgPlaceId(level, x, topY + 2, z, 'minecraft:cherry_leaves')
+  if (rrpgHash2(x + 3, z + 7) < 0.5) rrpgPlaceId(level, x + 1, topY + 2, z, 'minecraft:cherry_leaves')
+}
+
+function rrpgTreeBigOak(level, x, z, h, trunkH) {
+  rrpgBigTree(level, x, z, h, trunkH, 'minecraft:oak_log', 'minecraft:oak_leaves')
+}
+
+// 굵은 2x2 원목 큰 나무 (참나무·어두운 참나무 공용) — 잎은 원목 기둥 4칸까지 맨해튼 거리 6 이내
+function rrpgBigTree(level, x, z, h, trunkH, logId, leafId) {
+  var h1 = rrpgHeightAt(x, z)
+  var h2 = rrpgHeightAt(x + 1, z)
+  var h3 = rrpgHeightAt(x, z + 1)
+  var h4 = rrpgHeightAt(x + 1, z + 1)
+  var baseY = Math.max(Math.max(h1, h2), Math.max(h3, h4))
+  var topY = baseY + trunkH
+  rrpgTrunkColumn(level, x, z, h1, topY, logId)
+  rrpgTrunkColumn(level, x + 1, z, h2, topY, logId)
+  rrpgTrunkColumn(level, x, z + 1, h3, topY, logId)
+  rrpgTrunkColumn(level, x + 1, z + 1, h4, topY, logId)
+  if (rrpgHeightAt(x - 1, z) >= 64) rrpgPlaceId(level, x - 1, rrpgHeightAt(x - 1, z) + 1, z, logId)
+  if (rrpgHeightAt(x + 1, z + 2) >= 64) rrpgPlaceId(level, x + 1, rrpgHeightAt(x + 1, z + 2) + 1, z + 2, logId)
+  rrpgBigOakLayer(level, x, z, topY - 2, topY, 4, leafId, 0.15)
+  rrpgBigOakLayer(level, x, z, topY - 1, topY, 4, leafId, 0.12)
+  rrpgBigOakLayer(level, x, z, topY, topY, 4, leafId, 0.10)
+  rrpgBigOakLayer(level, x, z, topY + 1, topY, 3, leafId, 0.12)
+  rrpgBigOakLayer(level, x, z, topY + 2, topY, 2, leafId, 0.10)
+  rrpgBigOakLayer(level, x, z, topY + 3, topY, 1, leafId, 0)
+  rrpgPlaceId(level, x, topY + 4, z, leafId)
+}
+
 function rrpgBigOakLayer(level, x, z, y, topY, radius, leafId, holeRate) {
   var dy = Math.abs(y - topY)
   for (var dx = -radius; dx <= radius; dx++) {
     for (var dz = -radius; dz <= radius; dz++) {
-      if (dx >= 0 && dx <= 1 && dz >= 0 && dz <= 1) continue // 2x2 원목 기둥 보존
+      if (dx >= 0 && dx <= 1 && dz >= 0 && dz <= 1) continue
       if (dx * dx + dz * dz > radius * radius + 1) continue
       var adx = dx < 0 ? -dx : (dx > 1 ? dx - 1 : 0)
       var adz = dz < 0 ? -dz : (dz > 1 ? dz - 1 : 0)
@@ -989,30 +741,6 @@ function rrpgBigOakLayer(level, x, z, y, topY, radius, leafId, holeRate) {
   }
 }
 
-function rrpgTreeBigOak(level, x, z, h, trunkH) {
-  var h1 = rrpgHeightAt(x, z)
-  var h2 = rrpgHeightAt(x + 1, z)
-  var h3 = rrpgHeightAt(x, z + 1)
-  var h4 = rrpgHeightAt(x + 1, z + 1)
-  var baseY = Math.max(Math.max(h1, h2), Math.max(h3, h4))
-  var topY = baseY + trunkH
-  rrpgTrunkColumn(level, x, z, h1, topY, 'minecraft:oak_log')
-  rrpgTrunkColumn(level, x + 1, z, h2, topY, 'minecraft:oak_log')
-  rrpgTrunkColumn(level, x, z + 1, h3, topY, 'minecraft:oak_log')
-  rrpgTrunkColumn(level, x + 1, z + 1, h4, topY, 'minecraft:oak_log')
-  // 굵은 뿌리 느낌
-  if (rrpgHeightAt(x - 1, z) >= 64) rrpgPlaceId(level, x - 1, rrpgHeightAt(x - 1, z) + 1, z, 'minecraft:oak_log')
-  if (rrpgHeightAt(x + 1, z + 2) >= 64) rrpgPlaceId(level, x + 1, rrpgHeightAt(x + 1, z + 2) + 1, z + 2, 'minecraft:oak_log')
-  // 큰 잎 왕관
-  rrpgBigOakLayer(level, x, z, topY - 2, topY, 4, 'minecraft:oak_leaves', 0.15)
-  rrpgBigOakLayer(level, x, z, topY - 1, topY, 4, 'minecraft:oak_leaves', 0.12)
-  rrpgBigOakLayer(level, x, z, topY, topY, 4, 'minecraft:oak_leaves', 0.10)
-  rrpgBigOakLayer(level, x, z, topY + 1, topY, 3, 'minecraft:oak_leaves', 0.12)
-  rrpgBigOakLayer(level, x, z, topY + 2, topY, 2, 'minecraft:oak_leaves', 0.10)
-  rrpgBigOakLayer(level, x, z, topY + 3, topY, 1, 'minecraft:oak_leaves', 0)
-  rrpgPlaceId(level, x, topY + 4, z, 'minecraft:oak_leaves')
-}
-
 function rrpgTreeSpruce(level, x, z, h, trunkH) {
   var topY = h + trunkH
   rrpgTrunkColumn(level, x, z, h, topY, 'minecraft:spruce_log')
@@ -1020,7 +748,6 @@ function rrpgTreeSpruce(level, x, z, h, trunkH) {
   rrpgLeafLayer(level, x, z, topY, 1, 'minecraft:spruce_leaves', 'cross', 0)
   rrpgLeafLayer(level, x, z, topY - 1, 1, 'minecraft:spruce_leaves', 'cross', 0)
   rrpgLeafLayer(level, x, z, topY - 2, 2, 'minecraft:spruce_leaves', 'sum', 0.08)
-  // 'sum' 모드 반경 2 는 |dx|+|dz|<=2 — dy 2 와 합쳐도 원목까지 4 이하
   rrpgLeafLayer(level, x, z, topY - 3, 1, 'minecraft:spruce_leaves', 'cross', 0)
   rrpgLeafLayer(level, x, z, topY - 4, 2, 'minecraft:spruce_leaves', 'sum', 0.05)
   rrpgLeafLayer(level, x, z, topY - 5, 1, 'minecraft:spruce_leaves', 'sum', 0)
@@ -1029,13 +756,12 @@ function rrpgTreeSpruce(level, x, z, h, trunkH) {
 function rrpgTreeDead(level, x, z, h, trunkH) {
   var topY = h + trunkH
   rrpgTrunkColumn(level, x, z, h, topY, 'minecraft:spruce_log')
-  // 마른 가지
   rrpgPlace(level, x + 1, topY - 1, z, 'minecraft:spruce_log[axis=x]')
   if (rrpgHash2(x + 5, z + 3) < 0.7) rrpgPlace(level, x + 2, topY - 1, z, 'minecraft:spruce_log[axis=x]')
   rrpgPlace(level, x, topY - 2, z - 1, 'minecraft:spruce_log[axis=z]')
   if (rrpgHash2(x - 7, z + 1) < 0.6) rrpgPlace(level, x, topY - 2, z - 2, 'minecraft:spruce_log[axis=z]')
-  rrpgPlace(level, x - 1, topY, z, 'minecraft:spruce_leaves')
-  if (rrpgHash2(x + 2, z + 9) < 0.6) rrpgPlace(level, x, topY, z + 1, 'minecraft:spruce_leaves')
+  rrpgPlaceId(level, x - 1, topY, z, 'minecraft:spruce_leaves')
+  if (rrpgHash2(x + 2, z + 9) < 0.6) rrpgPlaceId(level, x, topY, z + 1, 'minecraft:spruce_leaves')
 }
 
 // ── 바위 · 잔해 ───────────────────────────────────────────────
@@ -1045,7 +771,7 @@ function rrpgBoulder(level, x, z, matA, matB, matC) {
     var bx = x + pattern[i][0], bz = z + pattern[i][1]
     var gh = rrpgHeightAt(bx, bz)
     if (gh < 64) continue
-    if (rrpgIsPathPoint(bx, bz) || rrpgIsTrailPoint(bx, bz) || rrpgInCampCell(bx, bz)) continue
+    if (rrpgOnRoadCell(bx, bz) || rrpgInCampCell(bx, bz)) continue
     var mat = i === 0 ? matA : (rrpgHash2(bx, bz) < 0.5 ? matB : matC)
     for (var dy = 1; dy <= pattern[i][2]; dy++) rrpgPlaceId(level, bx, gh + dy, bz, mat)
   }
@@ -1057,7 +783,7 @@ function rrpgFallenLog(level, x, z, axis, len) {
     var lz = axis === 'z' ? z + i : z
     var gh = rrpgHeightAt(lx, lz)
     if (gh < 64) continue
-    if (rrpgIsPathPoint(lx, lz) || rrpgIsTrailPoint(lx, lz) || rrpgInCampCell(lx, lz)) continue
+    if (rrpgOnRoadCell(lx, lz) || rrpgInCampCell(lx, lz)) continue
     rrpgPlace(level, lx, gh + 1, lz, 'minecraft:oak_log[axis=' + axis + ']')
     if (i === 1 && rrpgHash2(lx + 9, lz) < 0.5) rrpgPlaceId(level, lx, gh + 2, lz, 'minecraft:moss_block')
   }
@@ -1078,14 +804,13 @@ function rrpgRubble(level, x, z, h) {
     var bx = x + offs[i][0], bz = z + offs[i][1]
     var gh = rrpgHeightAt(bx, bz)
     if (gh < 64) continue
-    if (rrpgIsPathPoint(bx, bz) || rrpgIsTrailPoint(bx, bz) || rrpgInCampCell(bx, bz)) continue
+    if (rrpgOnRoadCell(bx, bz) || rrpgInCampCell(bx, bz)) continue
     rrpgPlaceId(level, bx, gh + 1, bz, mats[Math.floor(rrpgHash2(bx, bz) * mats.length)])
   }
 }
 
 function rrpgBuildZone2Ruin(level, x, z, variant) {
   if (variant === 0) {
-    // 부러진 석조 기둥
     var h = rrpgHeightAt(x, z)
     rrpgPlaceId(level, x, h + 1, z, 'minecraft:stone_bricks')
     rrpgPlaceId(level, x, h + 2, z, 'minecraft:mossy_stone_bricks')
@@ -1094,7 +819,6 @@ function rrpgBuildZone2Ruin(level, x, z, variant) {
     return
   }
   if (variant === 1) {
-    // 무너진 아치 — 한쪽 들보가 떨어져 나간 모양
     var ax = x - 2, bx = x + 2
     var ha = rrpgHeightAt(ax, z), hb = rrpgHeightAt(bx, z)
     var baseY = Math.max(ha, hb)
@@ -1108,7 +832,6 @@ function rrpgBuildZone2Ruin(level, x, z, variant) {
     for (var xx = ax; xx <= x + 1; xx++) rrpgPlaceId(level, xx, baseY + 5, z, xx % 2 === 0 ? 'minecraft:mossy_stone_bricks' : 'minecraft:stone_bricks')
     return
   }
-  // 무너진 석조 담장 (5칸)
   var baseY2 = rrpgHeightAt(x - 2, z)
   var i
   for (i = -2; i <= 2; i++) {
@@ -1123,17 +846,6 @@ function rrpgBuildZone2Ruin(level, x, z, variant) {
     if (hs > 0.25) rrpgPlaceId(level, wx, baseY2 + 2, z, hs < 0.55 ? 'minecraft:stone_bricks' : 'minecraft:mossy_stone_bricks')
     if (hs > 0.68 && Math.abs(i) <= 1) rrpgPlaceId(level, wx, baseY2 + 3, z, 'minecraft:stone_bricks')
   }
-}
-
-function rrpgFootprintBaseY(cx, cz, half) {
-  var baseY = 0
-  for (var dx = -half; dx <= half; dx++) {
-    for (var dz = -half; dz <= half; dz++) {
-      var h = rrpgHeightAt(cx + dx, cz + dz)
-      if (h > baseY) baseY = h
-    }
-  }
-  return baseY
 }
 
 function rrpgRuinPlatformId(cx, cz, dx, dz) {
@@ -1160,12 +872,10 @@ function rrpgBuildZone3Ruin(level, cx, cz) {
       rrpgPlaceId(level, x, baseY + 1, z, rrpgRuinPlatformId(cx, cz, dx, dz))
     }
   }
-  // 중앙 제단 — 심층암 받침 + 흑요석
   rrpgPlaceId(level, cx, baseY + 2, cz, 'minecraft:chiseled_deepslate')
   rrpgPlaceId(level, cx, baseY + 3, cz, 'minecraft:obsidian')
   rrpgPlaceId(level, cx + 1, baseY + 2, cz + 1, 'minecraft:obsidian')
   rrpgPlaceId(level, cx - 1, baseY + 2, cz - 1, 'minecraft:obsidian')
-  // 네 모서리 기둥 + 소울 랜턴
   var corners = [[-2, -2], [2, -2], [-2, 2], [2, 2]]
   for (var i = 0; i < corners.length; i++) {
     var px = cx + corners[i][0], pz = cz + corners[i][1]
@@ -1174,7 +884,6 @@ function rrpgBuildZone3Ruin(level, cx, cz) {
     rrpgPlaceId(level, px, baseY + 4, pz, 'minecraft:chiseled_deepslate')
     rrpgPlaceId(level, px, baseY + 5, pz, 'minecraft:soul_lantern')
   }
-  // 부서진 가장자리 잔해
   rrpgPlaceId(level, cx + 2, baseY + 2, cz, 'minecraft:deepslate_tiles')
   rrpgPlaceId(level, cx - 2, baseY + 2, cz, 'minecraft:mossy_cobblestone')
   rrpgPlaceId(level, cx, baseY + 2, cz - 2, 'minecraft:cracked_deepslate_bricks')
@@ -1193,7 +902,6 @@ function rrpgBuildWatchtower(level, cx, cz) {
       rrpgPlaceId(level, x, baseY + 1, z, edge ? 'minecraft:polished_deepslate' : 'minecraft:deepslate_tiles')
     }
   }
-  // 4 모서리 기둥
   var corners = [[-2, -2], [2, -2], [-2, 2], [2, 2]]
   for (var i = 0; i < corners.length; i++) {
     var px = cx + corners[i][0], pz = cz + corners[i][1]
@@ -1202,7 +910,6 @@ function rrpgBuildWatchtower(level, cx, cz) {
     rrpgPlaceId(level, px, baseY + 4, pz, 'minecraft:deepslate_bricks')
     rrpgPlaceId(level, px, baseY + 5, pz, 'minecraft:chiseled_deepslate')
   }
-  // 가장자리 낮은 담 (남쪽 z+2 가운데는 입구로 비움)
   for (dx = -1; dx <= 1; dx++) {
     for (dz = -1; dz <= 1; dz++) {
       if (Math.abs(dx) + Math.abs(dz) !== 1) continue
@@ -1213,206 +920,1196 @@ function rrpgBuildWatchtower(level, cx, cz) {
       if (rrpgHash2(ex, ez) < 0.5) rrpgPlaceId(level, ex, baseY + 4, ez, 'minecraft:deepslate_tiles')
     }
   }
-  // 중앙 등대
   rrpgPlaceId(level, cx, baseY + 2, cz, 'minecraft:polished_deepslate')
   rrpgPlaceId(level, cx, baseY + 3, cz, 'minecraft:soul_lantern')
 }
 
-function rrpgBuildTargets(level) {
-  var spots = [[61, 30], [62, 34]]
-  for (var i = 0; i < spots.length; i++) {
-    var tx = spots[i][0], tz = spots[i][1]
-    var h = rrpgHeightAt(tx, tz)
-    rrpgPlaceId(level, tx, h + 1, tz, 'minecraft:oak_log')
-    rrpgPlaceId(level, tx, h + 2, tz, 'minecraft:target')
+// ── 보스 투기장 (반경 9 심층암 원형 제단) ──────────────────────
+function rrpgBossFloorId(dx, dz, r) {
+  if (r > 8.3) return rrpgHash2(dx + 91, dz - 37) < 0.5 ? 'minecraft:cracked_deepslate_bricks' : 'minecraft:mossy_cobblestone'
+  if (r > 6.3) {
+    var h = rrpgHash2(dx + 51, dz + 13)
+    if (h < 0.55) return 'minecraft:deepslate_bricks'
+    if (h < 0.8) return 'minecraft:cracked_deepslate_bricks'
+    return 'minecraft:deepslate_tiles'
+  }
+  return rrpgHash2(dx + 7, dz - 19) < 0.5 ? 'minecraft:deepslate_tiles' : 'minecraft:polished_deepslate'
+}
+
+function rrpgBuildBossArena(level, cx, cz) {
+  var rad = 9
+  var baseY = rrpgFootprintBaseY(cx, cz, rad)
+  var dx, dz
+  for (dx = -rad; dx <= rad; dx++) {
+    for (dz = -rad; dz <= rad; dz++) {
+      var r = Math.sqrt(dx * dx + dz * dz)
+      if (r > rad + 0.4) continue
+      var x = cx + dx, z = cz + dz
+      var gh = rrpgHeightAt(x, z)
+      rrpgPlaceFoundation(level, x, z, gh, baseY, 'minecraft:cobbled_deepslate')
+      rrpgPlaceId(level, x, baseY + 1, z, rrpgBossFloorId(dx, dz, r))
+    }
+  }
+  // 중앙 3x3 제단
+  for (dx = -1; dx <= 1; dx++) {
+    for (dz = -1; dz <= 1; dz++) {
+      if (dx === 0 && dz === 0) continue
+      var corner = Math.abs(dx) === 1 && Math.abs(dz) === 1
+      rrpgPlaceId(level, cx + dx, baseY + 2, cz + dz, corner ? 'minecraft:polished_deepslate' : 'minecraft:chiseled_deepslate')
+    }
+  }
+  rrpgPlaceId(level, cx, baseY + 2, cz, 'minecraft:chiseled_deepslate')
+  rrpgPlaceId(level, cx, baseY + 3, cz, 'minecraft:obsidian')
+  // 네 모서리 기둥 + 영혼 랜턴
+  var corners = [[-6, -6], [6, -6], [-6, 6], [6, 6]]
+  var pils = ['minecraft:deepslate_bricks', 'minecraft:cracked_deepslate_bricks', 'minecraft:deepslate_tiles', 'minecraft:chiseled_deepslate']
+  for (var i = 0; i < corners.length; i++) {
+    var px = cx + corners[i][0], pz = cz + corners[i][1]
+    for (var k = 0; k < 4; k++) rrpgPlaceId(level, px, baseY + 2 + k, pz, pils[k])
+    rrpgPlaceId(level, px, baseY + 6, pz, 'minecraft:soul_lantern')
+  }
+  // 입구 표석 (접근로 쪽 — 북서쪽)
+  var ex = cx - 7, ez = cz + 7
+  var eh = rrpgHeightAt(ex, ez)
+  rrpgPlaceFoundation(level, ex, ez, eh, baseY, 'minecraft.cobbled_deepslate'.replace('.', ':'))
+  rrpgPlaceId(level, ex, baseY + 2, ez, 'minecraft:polished_deepslate')
+  rrpgPlaceId(level, ex, baseY + 3, ez, 'minecraft:soul_lantern')
+}
+
+// ── 나무 다리 (연못1 · 개울) ───────────────────────────────────
+function rrpgBuildPond1Bridge(level) {
+  var z, x
+  for (x = -124; x <= -100; x++) {
+    var hMid = rrpgHeightAt(x, 105)
+    if (hMid > 64) continue
+    for (z = 104; z <= 106; z++) {
+      var edge = (z === 104 || z === 106)
+      var id = edge ? 'minecraft:oak_planks' : ((x % 2 === 0) ? 'minecraft:spruce_planks' : 'minecraft:oak_planks')
+      rrpgPlaceId(level, x, 64, z, id)
+      if (edge && x >= -122 && x <= -101) rrpgPlaceId(level, x, 65, z, 'minecraft:oak_fence')
+    }
+  }
+  var sups = [[-119, 104], [-119, 106], [-112, 104], [-112, 106], [-106, 104], [-106, 106]]
+  for (var i = 0; i < sups.length; i++) {
+    if (rrpgHeightAt(sups[i][0], sups[i][1]) < 64) rrpgPlaceId(level, sups[i][0], 63, sups[i][1], 'minecraft:oak_log')
   }
 }
 
-function rrpgBuildOuterWall(level) {
-  var R = RRPG_RADIUS
-  var pillarStep = Math.PI * 2 / 12
-  for (var x = -R; x <= R; x++) {
-    for (var z = -R; z <= R; z++) {
-      var r2 = x * x + z * z
-      if (r2 < RRPG_WALL_MIN_R2 || r2 > RRPG_WALL_MAX_R2) continue
-      var h = rrpgHeightAt(x, z)
-      var ang = Math.atan2(z, x)
-      if (ang < 0) ang += Math.PI * 2
-      var seg = Math.round(ang / pillarStep)
-      var ca = seg * pillarStep
-      var perp = Math.abs(x * Math.sin(ca) - z * Math.cos(ca))
-      if (perp < 0.55) {
-        // 30도마다 랜턴 기둥 (정동·정서·정남·정북 포함)
-        rrpgPlaceId(level, x, h + 1, z, 'minecraft:deepslate_tiles')
-        rrpgPlaceId(level, x, h + 2, z, 'minecraft:deepslate_bricks')
-        rrpgPlaceId(level, x, h + 3, z, 'minecraft:chiseled_deepslate')
-        rrpgPlaceId(level, x, h + 4, z, 'minecraft:lantern')
+function rrpgBuildStreamBridge(level) {
+  var z, x
+  for (z = 64; z <= 81; z++) {
+    var xmin = 999, xmax = -999
+    for (x = -46; x <= -30; x++) {
+      if (rrpgHeightAt(x, z) < 64) {
+        if (x < xmin) xmin = x
+        if (x > xmax) xmax = x
+      }
+    }
+    if (xmin > xmax) continue
+    for (x = xmin; x <= xmax; x++) {
+      rrpgPlaceId(level, x, 64, z, (x % 2 === 0) ? 'minecraft:spruce_planks' : 'minecraft:oak_planks')
+      if ((x === xmin || x === xmax) && rrpgHeightAt(x, z) < 64) rrpgPlaceId(level, x, 65, z, 'minecraft:oak_fence')
+    }
+  }
+}
+
+// ══════════════════════════════════════════════════════════════
+// 6) 분할 생성기 — 스테이지별로 나눠 ServerEvents.tick 에서 조금씩 짓는다
+// ══════════════════════════════════════════════════════════════
+function rrpgClearOldCoreCmds() {
+  var cmds = []
+  for (var z = -100; z <= 100; z += 2) {
+    cmds.push('fill -100 40 ' + z + ' 100 95 ' + (z + 1) + ' minecraft:air')
+  }
+  return cmds
+}
+
+function rrpgFullClearCmds() {
+  // x -360..372 (130칸 × 6줄) · y 38..96 (59) · z -325..355 (4줄) = 30,680블록 ≤ 32,768
+  var cmds = []
+  var xs = [-360, -230, -100, 30, 160, 290]
+  var xe = [-231, -101, 29, 159, 289, 372]
+  for (var xi = 0; xi < xs.length; xi++) {
+    for (var z = -325; z <= 355; z += 4) {
+      var z1 = Math.min(355, z + 3)
+      cmds.push('fill ' + xs[xi] + ' 38 ' + z + ' ' + xe[xi] + ' 96 ' + z1 + ' minecraft:air')
+    }
+  }
+  return cmds
+}
+
+function rrpgForceloadAll(server, add) {
+  // 49청크 × 5청크 = 245 (한도 256 이하) 밴드 10개로 전체 섬 영역을 잠근다
+  var tag = add ? 'add' : 'remove'
+  for (var i = 0; i < 10; i++) {
+    var z0 = -384 + i * 80
+    var z1 = z0 + 79
+    rrpgCmd(server, 'forceload ' + tag + ' -384 ' + z0 + ' 384 ' + z1)
+  }
+}
+
+function rrpgBuildColumn(level, starter, x, z) {
+  var h = rrpgHeightAt(x, z)
+  var surf = rrpgSurfaceId(x, z, h)
+  var zone = rrpgZoneOf(x, z)
+  var w = RRPG_W
+  var isl = (w && w.starterIsletAt) ? w.starterIsletAt(x, z) : null
+  var rr, r, sr
+  if (isl) {
+    rr = isl.d / isl.rr
+  } else {
+    r = Math.sqrt(x * x + z * z)
+    sr = w.shapeRadius(starter, x, z)
+    rr = r / sr
+  }
+  if (!isl && h < 64) {
+    rrpgPlaceId(level, x, h, z, surf)
+    if (h === 62) rrpgPlaceId(level, x, 63, z, 'minecraft:water')
+    rrpgPlaceId(level, x, h - 1, z, rrpgSoilId(surf))
+    rrpgPlaceId(level, x, h - 2, z, 'minecraft:stone')
+    return
+  }
+  rrpgPlaceId(level, x, h, z, surf)
+  var soil = rrpgSoilId(surf)
+  rrpgPlaceId(level, x, h - 1, z, soil)
+  if (h - 2 >= 40) rrpgPlaceId(level, x, h - 2, z, soil)
+  var thick = 2.4 + 3.0 * Math.pow(1 - rr, 1.2)
+    + 0.9 * Math.sin(x * 0.19 + z * 0.07) * Math.cos(z * 0.16 - 0.5)
+    + 0.5 * Math.sin(x * 0.41 + 0.3)
+  if (!isl) {
+    var spike = Math.sin(x * 0.53 + 0.3) * Math.sin(z * 0.47 + 1.1)
+    if (spike > 0.8) thick += (spike - 0.8) * 9
+  }
+  var depth = Math.round(thick)
+  if (depth < 2) depth = 2
+  var yb = h - depth + 1
+  if (yb < 40) yb = 40
+  for (var y = h - 3; y >= yb; y--) {
+    rrpgPlaceId(level, x, y, z, rrpgDeepId(x, y, z, zone, yb, isl !== null))
+  }
+  if (x === RRPG_VILLAGE_X && z === RRPG_VILLAGE_Z) rrpgPlaceId(level, x, 53, z, 'minecraft:bedrock')
+}
+
+function rrpgBuildWaitingPlatform(level) {
+  var vx = RRPG_VILLAGE_X, vz = RRPG_VILLAGE_Z, y = 120
+  var dx, dz
+  for (dx = -3; dx <= 3; dx++) {
+    for (dz = -3; dz <= 3; dz++) rrpgPlaceId(level, vx + dx, y, vz + dz, 'minecraft:stone_bricks')
+  }
+  rrpgPlaceId(level, vx, y + 1, vz, 'minecraft:lantern')
+}
+
+function rrpgGetPlayers(server) {
+  var list = []
+  if (!server) return list
+  try { rrpgCollectInto(server.getPlayers(), list) } catch (e0) {}
+  if (list.length === 0) { try { rrpgCollectInto(server.mcPlayers, list) } catch (e1) {} }
+  return list
+}
+
+function rrpgMoveRrpgPlayersToVillage(server) {
+  var list = rrpgGetPlayers(server)
+  for (var i = 0; i < list.length; i++) {
+    var p = list[i]
+    if (!p) continue
+    if (!isRrpgDimension(p)) continue
+    var name = rrpgPlayerName(p)
+    try {
+      server.runCommandSilent('execute in ' + RRPG_DIM + ' run tp ' + name + ' ' +
+        rrpgFormatCoord(RRPG_VILLAGE_X + 0.5) + ' ' + (RRPG_TOP_Y + 1) + ' ' + rrpgFormatCoord(RRPG_VILLAGE_Z + 0.5) + ' 0 0')
+    } catch (e2) {}
+    delete RRPG_ZONE_CACHE[rrpgPlayerKey(p)]
+  }
+}
+
+function rrpgMoveRrpgPlayersToWait(job) {
+  var server = job.server
+  var list = rrpgGetPlayers(server)
+  for (var i = 0; i < list.length; i++) {
+    var p = list[i]
+    if (!p) continue
+    if (!isRrpgDimension(p)) continue
+    var name = rrpgPlayerName(p)
+    try {
+      server.runCommandSilent('execute in ' + RRPG_DIM + ' run tp ' + name + ' ' +
+        rrpgFormatCoord(RRPG_VILLAGE_X + 0.5) + ' ' + (job.waitY + 1) + ' ' + rrpgFormatCoord(RRPG_VILLAGE_Z + 0.5) + ' 0 0')
+      p.tell('§e[RRPG] 시작 섬을 새로 만드는 중이에요. 완성될 때까지 대기 발판에서 잠시 기다려 주세요.')
+    } catch (e2) {}
+    delete RRPG_ZONE_CACHE[rrpgPlayerKey(p)]
+  }
+}
+
+function rrpgMoveWaitPlayersToVillage(job) {
+  var server = job.server
+  var list = rrpgGetPlayers(server)
+  var moved = 0
+  for (var i = 0; i < list.length; i++) {
+    var p = list[i]
+    if (!p) continue
+    if (!isRrpgDimension(p)) continue
+    var py = Number(p.y)
+    if (isFinite(py) && py < 110) continue
+    var name = rrpgPlayerName(p)
+    try {
+      server.runCommandSilent('execute in ' + RRPG_DIM + ' run tp ' + name + ' ' +
+        rrpgFormatCoord(RRPG_VILLAGE_X + 0.5) + ' ' + (RRPG_TOP_Y + 1) + ' ' + rrpgFormatCoord(RRPG_VILLAGE_Z + 0.5) + ' 0 0')
+      p.tell('§a[RRPG] 시작 섬 생성이 끝났어요! 모험가 광장으로 이동했어요.')
+      moved++
+    } catch (e2) {}
+    delete RRPG_ZONE_CACHE[rrpgPlayerKey(p)]
+  }
+  return moved
+}
+
+function rrpgNotifyRrpgPlayers(server, text) {
+  var list = rrpgGetPlayers(server)
+  for (var i = 0; i < list.length; i++) {
+    var p = list[i]
+    if (!p) continue
+    if (!isRrpgDimension(p)) continue
+    rrpgActionBar(p, '§e' + text)
+  }
+}
+
+function rrpgStartBuild(server, force) {
+  if (!server) return false
+  if (!RRPG_W) { console.error('[RRPG] 공용 설정(RRPG_World_Shared_v1.js) 없이는 시작 섬을 만들 수 없어요.'); return false }
+  if (RRPG_JOB) return false
+  var level = null
+  try { level = server.getLevel(RRPG_DIM) } catch (eL) { level = null }
+  if (!level) {
+    console.error('[RRPG] 차원 레벨을 찾지 못했습니다: ' + RRPG_DIM)
+    return false
+  }
+  var v4 = false, v3 = false
+  try { v4 = String(server.persistentData.getString(RRPG_BUILT_KEY) || '') === '1' } catch (e1) {}
+  try { v3 = String(server.persistentData.getString(RRPG_LEGACY_BUILT_KEY) || '') === '1' } catch (e2) {}
+  var fullClear = !!force && v4
+  RRPG_BUILD_ERRORS = 0
+  RRPG_PLACED_COUNT = 0
+  RRPG_CMD_COUNT = 0
+  RRPG_STATES = {}
+  RRPG_RNG_STATE = 20261220
+  RRPG_RESERVED = []
+  rrpgResetReserved()
+  var job = {
+    server: server, level: level, force: !!force, v4: v4, v3: v3,
+    fullClear: fullClear, stage: 'init', startedAt: Date.now(),
+    x: 0, z: 0, cmdIdx: 0, taskIdx: 0, tasks: [],
+    villageReady: false, waiting: false, waitY: 120,
+    progress: 0, lastLogPct: -1, lastNotifyPct: -1,
+    clearCmds: [], vfIx: -14, vfIz: -14,
+    terrZ: -RRPG_SCAN_R, terrX: -RRPG_SCAN_R,
+    scatter: null, plant: null,
+    forceloadOn: false
+  }
+  RRPG_JOB = job
+  var how = fullClear ? '전체 재생성' : (v3 ? '구버전(v3) 섬 → v4 대개편' : '새 시작 섬 생성')
+  console.info('[RRPG] 시작 섬 생성 작업 시작 — ' + how + ' · 반경 ' + RRPG_RADIUS + ' · 틱당 예산 ' + RRPG_TICK_BUDGET_MS + 'ms/' + RRPG_MAX_OPS_PER_TICK + '블록')
+  return true
+}
+
+function rrpgJobProgressPct(job) {
+  var st = job.stage
+  var pct = 0
+  var i, sum, tot
+  if (st === 'init') pct = 0
+  else if (st === 'forceload') pct = 1
+  else if (st === 'village_early') {
+    var vfDone = (job.vfIx + 14) * 29 + (job.vfIz + 14)
+    pct = 1 + Math.floor(2 * Math.max(0, Math.min(1, vfDone / 841)))
+  }
+  else if (st === 'clear') {
+    var cl = job.clearCmds.length || 1
+    pct = 3 + Math.floor(4 * Math.min(1, job.cmdIdx / cl))
+  }
+  else if (st === 'terrain') {
+    var doneRows = job.terrZ + RRPG_SCAN_R
+    pct = 7 + Math.floor(72 * Math.max(0, Math.min(1, doneRows / (RRPG_SCAN_R * 2 + 1))))
+  }
+  else if (st === 'tasks') {
+    var tl = job.tasks.length || 1
+    pct = 79 + Math.floor(8 * Math.min(1, job.taskIdx / tl))
+  }
+  else if (st === 'scatter') {
+    var tgs = [0, 45, 105, 105, 42]
+    tot = 297
+    sum = 0
+    if (job.scatter) {
+      for (i = 1; i < job.scatter.zone && i <= 4; i++) sum += tgs[i]
+      if (job.scatter.zone <= 4) sum += Math.min(tgs[job.scatter.zone], job.scatter.placed)
+    }
+    pct = 87 + Math.floor(10 * Math.max(0, Math.min(1, sum / tot)))
+  }
+  else if (st === 'plants') {
+    var ptgs = [0, 700, 450, 320, 160]
+    tot = 1630
+    sum = 0
+    if (job.plant) {
+      for (i = 1; i < job.plant.zone && i <= 4; i++) sum += ptgs[i]
+      if (job.plant.zone <= 4) sum += Math.min(ptgs[job.plant.zone], job.plant.placed)
+    }
+    pct = 97 + Math.floor(2 * Math.max(0, Math.min(1, sum / tot)))
+  }
+  else pct = 100
+  return pct
+}
+
+function rrpgJobTickProgress(job) {
+  var pct = rrpgJobProgressPct(job)
+  job.progress = pct
+  if (pct >= job.lastLogPct + 10) {
+    job.lastLogPct = pct - (pct % 10)
+    console.info('[RRPG] 시작 섬 생성 진행 ' + pct + '% — 단계 ' + job.stage + ' · 배치 ' + RRPG_PLACED_COUNT + ' · 명령 ' + RRPG_CMD_COUNT)
+  }
+  if (pct >= 20 && pct <= 90 && pct >= job.lastNotifyPct + 25) {
+    job.lastNotifyPct = pct - (pct % 25)
+    rrpgNotifyRrpgPlayers(job.server, '🏗 [RRPG] 시작 섬 생성 중... ' + pct + '% — 모험가 광장에서 잠시 기다려 주세요')
+  }
+}
+
+function rrpgBuildTick(server) {
+  var job = RRPG_JOB
+  if (!job) return
+  if (!server) server = job.server
+  if (!server) { RRPG_JOB = null; return }
+  var deadline = Date.now() + RRPG_TICK_BUDGET_MS
+  var startPlaced = RRPG_PLACED_COUNT
+  try {
+    var guard = 0
+    while (guard < 5000 && RRPG_JOB === job) {
+      guard++
+      var st = job.stage
+      if (st === 'done') break
+      if (st === 'init') {
+        rrpgJobInit(job)
+        rrpgJobTickProgress(job)
+        continue
+      }
+      if (st === 'forceload') {
+        rrpgJobForceload(job)
+        rrpgJobTickProgress(job)
+        continue
+      }
+      if (st === 'village_early') {
+        var ve = rrpgJobVillageEarly(job, deadline, startPlaced)
+        rrpgJobTickProgress(job)
+        if (!ve) break
+        continue
+      }
+      if (st === 'clear') {
+        var cl = rrpgJobClear(job, deadline)
+        rrpgJobTickProgress(job)
+        if (!cl) break
+        continue
+      }
+      if (st === 'terrain') {
+        var te = rrpgJobTerrain(job, deadline, startPlaced)
+        rrpgJobTickProgress(job)
+        if (!te) break
+        continue
+      }
+      if (st === 'tasks') {
+        var tk = rrpgJobTasks(job, deadline, startPlaced)
+        rrpgJobTickProgress(job)
+        if (!tk) break
+        continue
+      }
+      if (st === 'scatter') {
+        var sc = rrpgJobScatter(job, deadline, startPlaced)
+        rrpgJobTickProgress(job)
+        if (!sc) break
+        continue
+      }
+      if (st === 'plants') {
+        var pl = rrpgJobPlants(job, deadline, startPlaced)
+        rrpgJobTickProgress(job)
+        if (!pl) break
+        continue
+      }
+      if (st === 'finish') {
+        rrpgJobFinish(job)
+        break
+      }
+      console.error('[RRPG] 알 수 없는 생성 단계: ' + st)
+      RRPG_JOB = null
+      break
+    }
+  } catch (eTick) {
+    console.error('[RRPG] 생성 틱 오류 (' + job.stage + '): ' + eTick)
+    try { RRPG_JOB = null } catch (e2) {}
+  }
+}
+
+function rrpgJobInit(job) {
+  if (job.fullClear) {
+    rrpgBuildWaitingPlatform(job.level)
+    rrpgMoveRrpgPlayersToWait(job)
+    job.waiting = true
+    job.clearCmds = rrpgFullClearCmds()
+  } else {
+    if (job.v3) job.clearCmds = rrpgClearOldCoreCmds()
+    else job.clearCmds = []
+  }
+  job.stage = 'forceload'
+}
+
+function rrpgJobForceload(job) {
+  rrpgForceloadAll(job.server, true)
+  job.forceloadOn = true
+  if (job.fullClear) {
+    job.stage = 'clear'
+  } else {
+    job.stage = 'village_early'
+  }
+}
+
+function rrpgJobVillageEarly(job, deadline, startPlaced) {
+  var level = job.level
+  while (job.vfIx <= 14) {
+    var dx = job.vfIx, dz = job.vfIz
+    if (dx * dx + dz * dz <= RRPG_SAFE_RADIUS * RRPG_SAFE_RADIUS) {
+      rrpgPlaceId(level, RRPG_VILLAGE_X + dx, RRPG_TOP_Y, RRPG_VILLAGE_Z + dz, rrpgPlazaFloorId(dx, dz))
+    }
+    job.vfIz++
+    if (job.vfIz > 14) { job.vfIz = -14; job.vfIx++ }
+    if (Date.now() >= deadline || (RRPG_PLACED_COUNT - startPlaced) >= RRPG_MAX_OPS_PER_TICK) {
+      if (job.vfIx > 14) break
+      return false
+    }
+  }
+  job.villageReady = true
+  if (job.fullClear) {
+    job.stage = 'terrain'
+  } else {
+    rrpgMoveRrpgPlayersToVillage(job.server)
+    job.stage = job.clearCmds.length > 0 ? 'clear' : 'terrain'
+  }
+  return true
+}
+
+function rrpgJobClear(job, deadline) {
+  var cmds = job.clearCmds
+  while (job.cmdIdx < cmds.length) {
+    rrpgCmd(job.server, cmds[job.cmdIdx])
+    job.cmdIdx++
+    if (Date.now() >= deadline) break
+  }
+  if (job.cmdIdx < cmds.length) return false
+  if (job.fullClear) {
+    if (!job.villageReady) {
+      job.vfIx = -14
+      job.vfIz = -14
+      job.stage = 'village_early'
+    } else {
+      job.stage = 'terrain'
+    }
+  } else {
+    job.stage = 'terrain'
+  }
+  return true
+}
+
+function rrpgJobTerrain(job, deadline, startPlaced) {
+  var level = job.level
+  var starter = rrpgStarterIsland()
+  var w = RRPG_W
+  var colCount = 0
+  while (job.terrZ <= RRPG_SCAN_R) {
+    var x = job.terrX, z = job.terrZ
+    if (w.insideIsland(starter, x, z)) rrpgBuildColumn(level, starter, x, z)
+    job.terrX++
+    if (job.terrX > RRPG_SCAN_R) {
+      job.terrX = -RRPG_SCAN_R
+      job.terrZ++
+      colCount = 0
+    }
+    colCount++
+    if ((RRPG_PLACED_COUNT - startPlaced) >= RRPG_MAX_OPS_PER_TICK) return false
+    if ((colCount & 31) === 0 && Date.now() >= deadline) return false
+  }
+  job.stage = 'tasks'
+  return true
+}
+
+function rrpgBuildTaskList(job) {
+  job.tasks = [
+    { kind: 'village_fountain' },
+    { kind: 'village_posts' },
+    { kind: 'village_arch', dir: 'north' },
+    { kind: 'village_arch', dir: 'east' },
+    { kind: 'village_arch', dir: 'south' },
+    { kind: 'village_arch', dir: 'west' },
+    { kind: 'camp' },
+    { kind: 'pond_decor' },
+    { kind: 'bridge_pond1' },
+    { kind: 'bridge_stream' },
+    { kind: 'gate', idx: 0 },
+    { kind: 'gate', idx: 1 },
+    { kind: 'gate', idx: 2 },
+    { kind: 'road_lanterns' },
+    { kind: 'hunt', idx: 1 },
+    { kind: 'hunt', idx: 2 },
+    { kind: 'hunt', idx: 3 },
+    { kind: 'hunt', idx: 4 },
+    { kind: 'hunt', idx: 5 },
+    { kind: 'hunt', idx: 6 },
+    { kind: 'hunt', idx: 7 },
+    { kind: 'boss' },
+    { kind: 'islet_decor' }
+  ]
+}
+
+function rrpgJobTasks(job, deadline, startPlaced) {
+  if (job.tasks.length === 0) rrpgBuildTaskList(job)
+  while (job.taskIdx < job.tasks.length) {
+    if (Date.now() >= deadline || (RRPG_PLACED_COUNT - startPlaced) >= RRPG_MAX_OPS_PER_TICK) return false
+    var task = job.tasks[job.taskIdx]
+    job.taskIdx++
+    try { rrpgRunTask(job, task) } catch (eT) { console.error('[RRPG] 작업 오류 ' + task.kind + ': ' + eT) }
+  }
+  job.stage = 'scatter'
+  return true
+}
+
+function rrpgRunTask(job, task) {
+  var level = job.level
+  var server = job.server
+  var k = task.kind
+  if (k === 'village_fountain') { rrpgTaskVillageFountain(level); return }
+  if (k === 'village_posts') { rrpgTaskVillagePosts(level); return }
+  if (k === 'village_arch') { rrpgTaskVillageArch(level, server, task.dir); return }
+  if (k === 'camp') { rrpgTaskCamp(level); return }
+  if (k === 'pond_decor') { rrpgTaskPondDecor(level); return }
+  if (k === 'bridge_pond1') { rrpgBuildPond1Bridge(level); return }
+  if (k === 'bridge_stream') { rrpgBuildStreamBridge(level); return }
+  if (k === 'gate') { rrpgTaskGate(level, server, task.idx); return }
+  if (k === 'road_lanterns') { rrpgTaskRoadLanterns(level); return }
+  if (k === 'hunt') { rrpgTaskHunt(level, task.idx); return }
+  if (k === 'boss') { rrpgTaskBoss(level); return }
+  if (k === 'islet_decor') { rrpgTaskIsletDecor(level); return }
+}
+
+// ── 작업: 광장 분수 · 랜턴 기둥 ──────────────────────────────
+function rrpgTaskVillageFountain(level) {
+  var top = RRPG_TOP_Y, vx = RRPG_VILLAGE_X, vz = RRPG_VILLAGE_Z
+  var dx, dz
+  for (dx = -2; dx <= 2; dx++) {
+    for (dz = -2; dz <= 2; dz++) {
+      if (dx === 0 && dz === 0) continue
+      if (Math.abs(dx) === 2 || Math.abs(dz) === 2) {
+        var corner = (Math.abs(dx) === 2 && Math.abs(dz) === 2)
+        rrpgPlaceId(level, vx + dx, top + 1, vz + dz, corner ? 'minecraft:chiseled_stone_bricks' : 'minecraft:stone_bricks')
       } else {
-        rrpgPlaceId(level, x, h + 1, z, 'minecraft:deepslate_brick_wall')
-        rrpgPlaceId(level, x, h + 2, z, 'minecraft:deepslate_brick_wall')
+        rrpgPlaceId(level, vx + dx, top + 1, vz + dz, 'minecraft:water')
+      }
+    }
+  }
+  rrpgPlaceId(level, vx, top + 1, vz, 'minecraft:polished_andesite')
+  rrpgPlaceId(level, vx, top + 2, vz, 'minecraft:polished_andesite')
+  rrpgPlaceId(level, vx, top + 3, vz, 'minecraft:chiseled_stone_bricks')
+  rrpgPlaceId(level, vx, top + 4, vz, 'minecraft:sea_lantern')
+}
+
+function rrpgTaskVillagePosts(level) {
+  var top = RRPG_TOP_Y, vx = RRPG_VILLAGE_X, vz = RRPG_VILLAGE_Z
+  var posts = [[8, 8], [8, -8], [-8, 8], [-8, -8]]
+  for (var i = 0; i < posts.length; i++) {
+    var px = vx + posts[i][0], pz = vz + posts[i][1]
+    rrpgPlaceId(level, px, top + 1, pz, 'minecraft:stone_bricks')
+    rrpgPlaceId(level, px, top + 2, pz, 'minecraft:stone_bricks')
+    rrpgPlaceId(level, px, top + 3, pz, 'minecraft:chiseled_stone_bricks')
+    rrpgPlaceId(level, px, top + 4, pz, 'minecraft:lantern')
+  }
+}
+
+function rrpgTaskVillageArch(level, server, dir) {
+  var vx = RRPG_VILLAGE_X, vz = RRPG_VILLAGE_Z
+  var dx = 0, dz = 0, rot = 0, l1 = '', l2 = ''
+  if (dir === 'north') { dx = 0; dz = -1; rot = 0; l1 = '북쪽 · 평원 초원'; l2 = '1구간 Lv.1~4' }
+  else if (dir === 'south') { dx = 0; dz = 1; rot = 8; l1 = '남쪽 · 벚꽃 해안'; l2 = '1구간 Lv.1~4' }
+  else if (dir === 'east') { dx = 1; dz = 0; rot = 12; l1 = '동쪽 · 초원 포탈'; l2 = '대륙으로 가는 길' }
+  else { dx = -1; dz = 0; rot = 4; l1 = '서쪽 · 서해안 전망로'; l2 = '산책로' }
+  var alongZ = dz !== 0
+  var gx = vx + dx * 14, gz = vz + dz * 14
+  var baseY = rrpgGateBaseY(gx, gz, alongZ)
+  rrpgArchGate(level, gx, gz, alongZ, baseY, 4,
+    ['minecraft:chiseled_stone_bricks', 'minecraft:stone_bricks', 'minecraft:stone_bricks', 'minecraft:mossy_stone_bricks'],
+    'minecraft:stone_bricks', 'minecraft:mossy_stone_bricks')
+  var sx, sz
+  if (alongZ) { sx = vx + (dz < 0 ? -3 : 3); sz = vz + dz * 16 }
+  else { sx = vx + dx * 16; sz = vz + (dx > 0 ? 3 : -3) }
+  var sy = rrpgHeightAt(sx, sz) + 1
+  rrpgPlaceSign(server, sx, sy, sz, 'minecraft:oak_sign[rotation=' + rot + ']', l1, l2)
+}
+
+function rrpgTaskCamp(level) {
+  var top = RRPG_TOP_Y, vx = RRPG_VILLAGE_X, vz = RRPG_VILLAGE_Z
+  var x, z
+  for (x = -15; x <= -6; x++) {
+    for (z = -15; z <= -6; z++) rrpgPlaceId(level, vx + x, top, vz + z, 'minecraft:coarse_dirt')
+  }
+  for (x = -12; x <= -10; x++) {
+    for (z = -12; z <= -10; z++) rrpgPlaceId(level, vx + x, top, vz + z, 'minecraft:stone_bricks')
+  }
+  for (x = -14; x <= -10; x++) {
+    for (z = -13; z <= -9; z++) {
+      var border = (x === -14 || x === -10 || z === -13 || z === -9)
+      rrpgPlaceId(level, vx + x, top + 3, vz + z, border ? 'minecraft:orange_wool' : 'minecraft:white_wool')
+    }
+  }
+  var posts = [[-14, -13], [-10, -13], [-14, -9], [-10, -9]]
+  for (var i = 0; i < posts.length; i++) {
+    rrpgPlaceId(level, vx + posts[i][0], top + 1, vz + posts[i][1], 'minecraft:oak_log')
+    rrpgPlaceId(level, vx + posts[i][0], top + 2, vz + posts[i][1], 'minecraft:oak_log')
+  }
+  rrpgPlaceId(level, vx - 12, top + 1, vz - 11, 'minecraft:campfire')
+  rrpgPlace(level, vx - 14, top + 1, vz - 11, 'minecraft:oak_log[axis=z]')
+  rrpgPlace(level, vx - 10, top + 1, vz - 11, 'minecraft:oak_log[axis=z]')
+  rrpgPlace(level, vx - 12, top + 1, vz - 13, 'minecraft:oak_log[axis=x]')
+  rrpgPlaceId(level, vx - 8, top + 1, vz - 13, 'minecraft:anvil')
+  rrpgPlaceId(level, vx - 8, top + 1, vz - 12, 'minecraft:crafting_table')
+  rrpgPlaceId(level, vx - 8, top + 1, vz - 11, 'minecraft:barrel')
+  rrpgPlaceId(level, vx - 7, top + 1, vz - 14, 'minecraft:barrel')
+  rrpgPlaceId(level, vx - 7, top + 1, vz - 9, 'minecraft:lantern')
+  rrpgPlace(level, vx - 13, top + 2, vz - 10, 'minecraft:lantern[hanging=true]')
+  rrpgPlace(level, vx - 11, top + 2, vz - 12, 'minecraft:lantern[hanging=true]')
+}
+
+// ── 작업: 연못 장식 (수련잎 · 사탕수수) ──────────────────────
+function rrpgNearWaterCol(x, z) {
+  return rrpgHeightAt(x + 1, z) === 62 || rrpgHeightAt(x - 1, z) === 62 ||
+    rrpgHeightAt(x, z + 1) === 62 || rrpgHeightAt(x, z - 1) === 62
+}
+
+function rrpgTaskPondDecor(level) {
+  var ps = RRPG_W.STARTER.ponds
+  var i, x, z
+  for (i = 0; i < ps.length; i++) {
+    var p = ps[i]
+    var x0 = Math.floor(p.x - p.rx - 1), x1 = Math.ceil(p.x + p.rx + 1)
+    var z0 = Math.floor(p.z - p.rz - 1), z1 = Math.ceil(p.z + p.rz + 1)
+    for (x = x0; x <= x1; x++) {
+      for (z = z0; z <= z1; z++) {
+        // 연못1 나무 다리( z 104..106 · x -124..-100 )가 덮는 칸에는 수초를 심지 않는다
+        if (i === 0 && z >= 104 && z <= 106 && x >= -124 && x <= -100) continue
+        var h = rrpgHeightAt(x, z)
+        if (h === 62) {
+          if (rrpgHash2(x + 31, z - 17) < 0.045) rrpgPlaceId(level, x, 64, z, 'minecraft:lily_pad')
+        } else if (h === 63) {
+          if (rrpgSurfaceId(x, z, 63) === 'minecraft:sand' && rrpgNearWaterCol(x, z) && rrpgHash2(x + 13, z + 7) < 0.06) {
+            rrpgPlaceId(level, x, 64, z, 'minecraft:sugar_cane')
+            rrpgPlaceId(level, x, 65, z, 'minecraft:sugar_cane')
+          }
+        }
+      }
+    }
+  }
+  // 개울가에도 사탕수수·수련잎 몇 개
+  var st = RRPG_W.STARTER.stream
+  for (i = 0; i < st.length - 1; i++) {
+    var ax = st[i][0], az = st[i][1], bx = st[i + 1][0], bz = st[i + 1][1]
+    var steps = Math.floor(Math.sqrt((bx - ax) * (bx - ax) + (bz - az) * (bz - az)) * 2)
+    for (var s = 1; s < steps; s++) {
+      var t = s / steps
+      var cx = Math.round(ax + (bx - ax) * t), cz = Math.round(az + (bz - az) * t)
+      for (var ox = -2; ox <= 2; ox++) {
+        for (var oz = -2; oz <= 2; oz++) {
+          var wx = cx + ox, wz = cz + oz
+          // 개울 다리( x -46..-30 · z 64..81 )가 덮는 칸은 건너뛴다
+          if (wx >= -46 && wx <= -30 && wz >= 64 && wz <= 81) continue
+          var hh = rrpgHeightAt(wx, wz)
+          if (hh === 63 && rrpgSurfaceId(wx, wz, 63) === 'minecraft:sand' && rrpgNearWaterCol(wx, wz) && rrpgHash2(wx + 23, wz - 11) < 0.035) {
+            rrpgPlaceId(level, wx, 64, wz, 'minecraft:sugar_cane')
+            rrpgPlaceId(level, wx, 65, wz, 'minecraft:sugar_cane')
+          } else if (hh === 62 && rrpgHash2(wx + 41, wz + 5) < 0.012) {
+            rrpgPlaceId(level, wx, 64, wz, 'minecraft:lily_pad')
+          }
+        }
       }
     }
   }
 }
 
-function rrpgBuildZone1(level) {
-  var i
-  // 작은 참나무·자작나무 12그루
-  var trees = rrpgScatterSpots(12, 16, 31, 5.5, 0.5)
-  for (i = 0; i < trees.length; i++) {
-    var tx = trees[i][0], tz = trees[i][1]
-    var th = rrpgHeightAt(tx, tz)
-    if ((i % 3) === 1) rrpgTreeBirch(level, tx, tz, th, 4 + (i % 2))
-    else rrpgTreeSmallOak(level, tx, tz, th, 3 + (i % 3))
-    rrpgReserve(tx, tz, 3)
-  }
-  // 길가 랜턴 기둥(원목 받침 — 랜턴이 확실히 설 수 있는 온전한 블록) + 덤불
-  rrpgPathLanterns(level, 17, 31, 6, 'minecraft:oak_log', 'minecraft:oak_leaves')
-  // 꽃밭 클러스터
-  var clusters = rrpgScatterSpots(10, 16, 30.5, 5, 0.5)
-  var flowers = ['minecraft:poppy', 'minecraft:dandelion', 'minecraft:azure_bluet', 'minecraft:oxeye_daisy', 'minecraft:cornflower', 'minecraft:allium', 'minecraft:lily_of_the_valley']
-  for (i = 0; i < clusters.length; i++) {
-    var cx = clusters[i][0], cz = clusters[i][1]
-    var n = 4 + Math.floor(rrpgRnd() * 6)
-    for (var t = 0; t < n; t++) {
-      var fx = cx + Math.floor(rrpgRnd() * 5) - 2
-      var fz = cz + Math.floor(rrpgRnd() * 5) - 2
-      if (!rrpgPlantableCell(fx, fz)) continue
-      rrpgPlaceId(level, fx, rrpgHeightAt(fx, fz) + 1, fz, flowers[Math.floor(rrpgRnd() * flowers.length)])
+// ── 작업: 구간 경계 관문 ─────────────────────────────────────
+function rrpgTaskGate(level, server, idx) {
+  var g = RRPG_W.STARTER.gates[idx]
+  var st = RRPG_GATE_STYLES[idx]
+  var baseY = rrpgGateBaseY(g.x, g.z, g.alongZ)
+  rrpgArchGate(level, g.x, g.z, g.alongZ, baseY, 4, st.pillar, st.beam, st.beamEdge)
+  var sg = rrpgGateSignPos(g)
+  var sy = rrpgHeightAt(sg.x, sg.z) + 1
+  rrpgPlaceSign(server, sg.x, sy, sg.z, 'minecraft:oak_sign[rotation=12]', g.title, g.sub)
+  rrpgReserve(g.x, g.z, 5)
+}
+
+// ── 작업: 길가 랜턴 (구간별 기둥·등 색) ─────────────────────
+function rrpgTaskRoadLanterns(level) {
+  var w = RRPG_W
+  var lanes = [
+    { name: 'main', step: 18 },
+    { name: 'hunt2', step: 18 },
+    { name: 'west', step: 11 },
+    { name: 'north', step: 10 },
+    { name: 'pond1', step: 9 }
+  ]
+  var li, i, k
+  for (li = 0; li < lanes.length; li++) {
+    var rd = w.STARTER.roads[lanes[li].name]
+    if (!rd) continue
+    var pts = rd.pts
+    var side = 1
+    for (i = 0; i < pts.length - 1; i++) {
+      var ax = pts[i][0], az = pts[i][1], bx = pts[i + 1][0], bz = pts[i + 1][1]
+      var vx = bx - ax, vz = bz - az
+      var len = Math.sqrt(vx * vx + vz * vz)
+      if (len < 0.5) continue
+      var nx = -vz / len, nz = vx / len
+      var steps = Math.floor(len / lanes[li].step)
+      for (k = 1; k <= steps; k++) {
+        var t = (k * lanes[li].step) / len
+        var px = ax + vx * t, pz = az + vz * t
+        var off = 3.1 * side
+        side = -side
+        var lx = Math.round(px + nx * off), lz = Math.round(pz + nz * off)
+        if (!w.insideIsland(rrpgStarterIsland(), lx, lz)) continue
+        var h = rrpgHeightAt(lx, lz)
+        if (h < 64) continue
+        if (w.starterRoadDistance(lx, lz) <= 0.7) continue
+        if (w.starterStreamDistance(lx, lz) <= 3.2) continue
+        if (w.starterPondE(lx, lz) <= 1.3) continue
+        if (rrpgInCampCell(lx, lz)) continue
+        var dxv = lx - RRPG_VILLAGE_X, dzv = lz - RRPG_VILLAGE_Z
+        if (dxv * dxv + dzv * dzv <= 16 * 16) continue
+        if (!rrpgReservedFree(lx, lz, 1.2)) continue
+        var zn = w.starterZoneOf(lx, lz)
+        var postId = 'minecraft:oak_log'
+        var lightId = 'minecraft:lantern'
+        if (zn === 2) { postId = 'minecraft:stone_bricks'; lightId = 'minecraft:lantern' }
+        else if (zn === 3) { postId = 'minecraft:spruce_log'; lightId = 'minecraft:lantern' }
+        else if (zn >= 4) { postId = 'minecraft:deepslate_tiles'; lightId = 'minecraft:soul_lantern' }
+        rrpgPlaceId(level, lx, h + 1, lz, postId)
+        rrpgPlaceId(level, lx, h + 2, lz, lightId)
+        rrpgReserve(lx, lz, 1.6)
+      }
     }
-    rrpgReserve(cx, cz, 2)
   }
-  // 풀·들꽃 흩뿌리기
-  rrpgScatterPlants(level, 15.5, 31.5, 300, ['minecraft:short_grass', 'minecraft:short_grass', 'minecraft:short_grass', 'minecraft:fern', 'minecraft:poppy', 'minecraft:dandelion', 'minecraft:azure_bluet', 'minecraft:oxeye_daisy', 'minecraft:cornflower'])
 }
 
-function rrpgBuildZone2(level) {
-  var i
-  // 굵은 참나무 7그루
-  var bigs = rrpgScatterSpots(7, 34, 62, 9, 2.5)
-  for (i = 0; i < bigs.length; i++) {
-    rrpgTreeBigOak(level, bigs[i][0], bigs[i][1], rrpgHeightAt(bigs[i][0], bigs[i][1]), 6 + (i % 2))
-    rrpgReserve(bigs[i][0], bigs[i][1], 4.5)
-  }
-  // 자작나무·작은 참나무 12그루
-  var mids = rrpgScatterSpots(12, 34, 62, 5.5, 2)
-  for (i = 0; i < mids.length; i++) {
-    var mx = mids[i][0], mz = mids[i][1]
-    var mh = rrpgHeightAt(mx, mz)
-    if (i % 2 === 0) rrpgTreeBirch(level, mx, mz, mh, 5 + (i % 2))
-    else rrpgTreeSmallOak(level, mx, mz, mh, 4 + (i % 2))
-    rrpgReserve(mx, mz, 3)
-  }
-  // 쓰러진 통나무 7개
-  var logs = rrpgScatterSpots(7, 36, 62, 7, 3)
-  for (i = 0; i < logs.length; i++) {
-    rrpgFallenLog(level, logs[i][0], logs[i][1], (i % 2) === 0 ? 'x' : 'z', 3 + (i % 3))
-    rrpgReserve(logs[i][0], logs[i][1], 3)
-  }
-  // 이끼 낀 큰 바위 군락 14곳
-  var rocks = rrpgScatterSpots(14, 34, 62, 5, 1.5)
-  for (i = 0; i < rocks.length; i++) {
-    rrpgBoulder(level, rocks[i][0], rocks[i][1], 'minecraft:mossy_cobblestone', 'minecraft:cobblestone', 'minecraft:stone')
-    rrpgReserve(rocks[i][0], rocks[i][1], 2.5)
-  }
-  // 무너진 고대 석조 유적 5곳
-  var ruins = rrpgScatterSpots(5, 36, 61, 11, 2.5)
-  for (i = 0; i < ruins.length; i++) {
-    rrpgBuildZone2Ruin(level, ruins[i][0], ruins[i][1], i % 3)
-    rrpgReserve(ruins[i][0], ruins[i][1], 4)
-  }
-  // 길가 돌기둥 랜턴 (드물게 — 돌벽돌 받침 위 랜턴)
-  rrpgPathLanterns(level, 37, 60, 12, 'minecraft:stone_bricks', '')
-  // 풀·들꽃
-  rrpgScatterPlants(level, 33, 62, 160, ['minecraft:short_grass', 'minecraft:short_grass', 'minecraft:fern', 'minecraft:fern', 'minecraft:poppy', 'minecraft:dandelion', 'minecraft:oxeye_daisy', 'minecraft:lily_of_the_valley'])
+// ── 작업: 사냥터별 랜드마크 ───────────────────────────────────
+function rrpgPlaceFixedTree(level, kind, x, z, trunkH) {
+  if (!rrpgTreeSpotOk(x, z, 2.2)) return false
+  var h = rrpgHeightAt(x, z)
+  if (kind === 'cherry') rrpgTreeCherry(level, x, z, h, trunkH)
+  else if (kind === 'birch') rrpgTreeBirch(level, x, z, h, trunkH)
+  else if (kind === 'oak') rrpgTreeSmallOak(level, x, z, h, trunkH)
+  else if (kind === 'spruce') rrpgTreeSpruce(level, x, z, h, trunkH)
+  else if (kind === 'dead') rrpgTreeDead(level, x, z, h, trunkH)
+  else return false
+  rrpgReserve(x, z, 3)
+  return true
 }
 
-function rrpgBuildZone3(level) {
-  var i
-  for (i = 0; i < RRPG_RUIN_SITES.length; i++) rrpgBuildZone3Ruin(level, RRPG_RUIN_SITES[i][0], RRPG_RUIN_SITES[i][1])
-  rrpgBuildWatchtower(level, 66, 34)
-  rrpgBuildTargets(level)
-  // 가문비나무 8그루
-  var spruces = rrpgScatterSpots(8, 66, 90, 5, 1.5)
-  for (i = 0; i < spruces.length; i++) {
-    rrpgTreeSpruce(level, spruces[i][0], spruces[i][1], rrpgHeightAt(spruces[i][0], spruces[i][1]), 6 + (i % 3))
-    rrpgReserve(spruces[i][0], spruces[i][1], 3)
-  }
-  // 고목 6그루
-  var deads = rrpgScatterSpots(6, 66, 90, 5, 1.5)
-  for (i = 0; i < deads.length; i++) {
-    rrpgTreeDead(level, deads[i][0], deads[i][1], rrpgHeightAt(deads[i][0], deads[i][1]), 3 + (i % 3))
-    rrpgReserve(deads[i][0], deads[i][1], 2.5)
-  }
-  // 무너진 기둥 8개
-  var pillars = rrpgScatterSpots(8, 66, 90, 4, 1)
-  for (i = 0; i < pillars.length; i++) {
-    rrpgBrokenPillar(level, pillars[i][0], pillars[i][1], rrpgHeightAt(pillars[i][0], pillars[i][1]), 2 + (i % 3))
-    rrpgReserve(pillars[i][0], pillars[i][1], 2)
-  }
-  // 잔해·바위 무더기 18곳
-  var rubble = rrpgScatterSpots(18, 66, 90, 2.5, 0.5)
-  for (i = 0; i < rubble.length; i++) {
-    rrpgRubble(level, rubble[i][0], rubble[i][1], rrpgHeightAt(rubble[i][0], rubble[i][1]))
-    rrpgReserve(rubble[i][0], rubble[i][1], 1.5)
-  }
-  rrpgScatterPlants(level, 65, 91, 90, ['minecraft:short_grass', 'minecraft:fern', 'minecraft:fern'])
+function rrpgPlaceBigTreeFixed(level, kind, x, z, trunkH) {
+  if (!rrpgTreeSpotOk(x, z, 3) || !rrpgTreeSpotOk(x + 1, z, 3) || !rrpgTreeSpotOk(x, z + 1, 3) || !rrpgTreeSpotOk(x + 1, z + 1, 3)) return false
+  var h = rrpgHeightAt(x, z)
+  if (kind === 'dark') rrpgBigTree(level, x, z, h, trunkH, 'minecraft:dark_oak_log', 'minecraft:dark_oak_leaves')
+  else rrpgTreeBigOak(level, x, z, h, trunkH)
+  rrpgReserve(x, z, 4.5)
+  return true
 }
 
-// 생성 확인 — 지형 함수/구조 좌표와 실제 블록을 대조 (테스트에서도 같은 목록을 쓴다)
+function rrpgFlowerCluster(level, cx, cz, rad, count, flowerIds) {
+  for (var t = 0; t < count; t++) {
+    var ox = Math.floor(rrpgRnd() * (rad * 2 + 1)) - rad
+    var oz = Math.floor(rrpgRnd() * (rad * 2 + 1)) - rad
+    var fx = cx + ox, fz = cz + oz
+    if (!rrpgPlantableCell(fx, fz)) continue
+    rrpgPlaceId(level, fx, rrpgHeightAt(fx, fz) + 1, fz, flowerIds[Math.floor(rrpgRnd() * flowerIds.length)])
+  }
+}
+
+function rrpgTaskHunt(level, idx) {
+  var w = RRPG_W
+  var st = rrpgStarterIsland()
+  var p = w.poiById('starter:hunt' + idx)
+  if (!p) return
+  if (idx === 1) {
+    // 평원 초원 — 꽃밭 + 벚꽃·참나무 + 연못 다리(별도 작업)
+    var flowers1 = ['minecraft:poppy', 'minecraft:dandelion', 'minecraft:azure_bluet', 'minecraft:oxeye_daisy', 'minecraft:cornflower', 'minecraft:allium', 'minecraft:lily_of_the_valley']
+    var c1 = [[-4, -8], [7, 5], [-9, 2], [4, 9], [-2, 12], [12, 2], [-13, -6], [10, -8]]
+    for (var i = 0; i < c1.length; i++) rrpgFlowerCluster(level, p.x + c1[i][0], p.z + c1[i][1], 2, 8, flowers1)
+    var t1 = [['cherry', -138, 75, 5], ['cherry', -123, 72, 4], ['cherry', -120, 83, 5], ['cherry', -131, 69, 4], ['oak', -136, 72, 4]]
+    for (i = 0; i < t1.length; i++) rrpgPlaceFixedTree(level, t1[i][0], t1[i][1], t1[i][2], t1[i][3])
+    return
+  }
+  if (idx === 2) {
+    // 벚꽃 해안 — 벚꽃 군락 + 분홍 꽃잎 + 돌 랜턴
+    var t2 = [['cherry', -110, 200, 5], ['cherry', -91, 198, 5], ['cherry', -87, 208, 4], ['cherry', -112, 210, 4], ['cherry', -100, 217, 4], ['cherry', -91, 215, 5], ['cherry', -105, 194, 5]]
+    for (var j = 0; j < t2.length; j++) rrpgPlaceFixedTree(level, t2[j][0], t2[j][1], t2[j][2], t2[j][3])
+    for (var t = 0; t < 70; t++) {
+      var ox = Math.floor(rrpgRnd() * 27) - 13
+      var oz = Math.floor(rrpgRnd() * 27) - 13
+      var px = p.x + ox, pz = p.z + oz
+      if (!rrpgPlantableCell(px, pz)) continue
+      if (rrpgHash2(px, pz) < 0.55) rrpgPlaceId(level, px, rrpgHeightAt(px, pz) + 1, pz, 'minecraft:pink_petals')
+    }
+    var lamps = [[-105, 200], [-95, 210]]
+    for (var l = 0; l < lamps.length; l++) {
+      var lx = lamps[l][0], lz = lamps[l][1]
+      if (!rrpgTreeSpotOk(lx, lz, 1.5)) continue
+      var lh = rrpgHeightAt(lx, lz)
+      rrpgPlaceId(level, lx, lh + 1, lz, 'minecraft:stone_bricks')
+      rrpgPlaceId(level, lx, lh + 2, lz, 'minecraft:stone_bricks')
+      rrpgPlaceId(level, lx, lh + 3, lz, 'minecraft:chiseled_stone_bricks')
+      rrpgPlaceId(level, lx, lh + 4, lz, 'minecraft:lantern')
+      rrpgReserve(lx, lz, 2.5)
+    }
+    return
+  }
+  if (idx === 3) {
+    // 자작나무 숲길
+    var b3 = [['birch', -49, 75, 5], ['birch', -29, 78, 5], ['birch', -46, 89, 4], ['birch', -37, 93, 5], ['birch', -26, 89, 4], ['oak', -52, 67, 4], ['oak', -24, 72, 4]]
+    for (var k3 = 0; k3 < b3.length; k3++) rrpgPlaceFixedTree(level, b3[k3][0], b3[k3][1], b3[k3][2], b3[k3][3])
+    return
+  }
+  if (idx === 4) {
+    // 참나무 숲과 바위 지대 — 굵은 참나무 2 + 이끼 바위 + 무너진 아치 유적
+    rrpgPlaceBigTreeFixed(level, 'oak', -33, -10, 6)
+    rrpgPlaceBigTreeFixed(level, 'oak', -18, 2, 7)
+    rrpgBoulder(level, -33, 1, 'minecraft:mossy_cobblestone', 'minecraft:cobblestone', 'minecraft:moss_block')
+    rrpgBoulder(level, -24, -16, 'minecraft:mossy_cobblestone', 'minecraft:cobblestone', 'minecraft:stone')
+    rrpgBoulder(level, -15, 5, 'minecraft:mossy_cobblestone', 'minecraft:cobblestone', 'minecraft:stone')
+    rrpgReserve(-33, 1, 2.5); rrpgReserve(-24, -16, 2.5); rrpgReserve(-15, 5, 2.5)
+    rrpgBuildZone2Ruin(level, -37, -7, 1)
+    rrpgReserve(-37, -7, 4)
+    rrpgFallenLog(level, -21, -14, 'x', 3)
+    rrpgReserve(-21, -14, 3)
+    rrpgPlaceFixedTree(level, 'oak', -16, -12, 4)
+    return
+  }
+  if (idx === 5) {
+    // 어두운 이끼 언덕 — 큰 어두운 참나무 + 가문비 + 이끼 바위 + 부러진 기둥
+    rrpgPlaceBigTreeFixed(level, 'dark', 48, -41, 6)
+    rrpgPlaceBigTreeFixed(level, 'dark', 63, -30, 7)
+    rrpgPlaceFixedTree(level, 'spruce', 61, -44, 6)
+    rrpgPlaceFixedTree(level, 'spruce', 44, -36, 6)
+    rrpgBoulder(level, 64, -26, 'minecraft:mossy_cobblestone', 'minecraft:cobblestone', 'minecraft:moss_block')
+    rrpgBoulder(level, 66, -36, 'minecraft:mossy_cobblestone', 'minecraft:cobblestone', 'minecraft:stone')
+    rrpgReserve(64, -26, 2.5); rrpgReserve(66, -36, 2.5)
+    var bh = rrpgHeightAt(51, -45)
+    if (bh >= 64) { rrpgBrokenPillar(level, 51, -45, bh, 3); rrpgReserve(51, -45, 2) }
+    return
+  }
+  if (idx === 6) {
+    // 잿빛 바위 고지대 — 보초탑 + 바위 + 부러진 기둥 + 고목
+    rrpgBuildWatchtower(level, 39, -146)
+    rrpgBoulder(level, 36, -138, 'minecraft:stone', 'minecraft:cobbled_deepslate', 'minecraft:tuff')
+    rrpgBoulder(level, 55, -148, 'minecraft:stone', 'minecraft:cobbled_deepslate', 'minecraft:tuff')
+    rrpgReserve(36, -138, 2.5); rrpgReserve(55, -148, 2.5)
+    var ph1 = rrpgHeightAt(35, -148), ph2 = rrpgHeightAt(52, -144)
+    if (ph1 >= 64) { rrpgBrokenPillar(level, 35, -148, ph1, 3); rrpgReserve(35, -148, 2) }
+    if (ph2 >= 64) { rrpgBrokenPillar(level, 52, -144, ph2, 2); rrpgReserve(52, -144, 2) }
+    rrpgPlaceFixedTree(level, 'dead', 54, -134, 4)
+    rrpgPlaceFixedTree(level, 'dead', 42, -132, 4)
+    return
+  }
+  if (idx === 7) {
+    // 고대 유적 고지대 — 심층암 유적 제단 2곳 + 부러진 기둥 + 고목
+    rrpgBuildZone3Ruin(level, 154, -95)
+    rrpgBuildZone3Ruin(level, 137, -97)
+    rrpgReserve(154, -95, 4); rrpgReserve(137, -97, 4)
+    var q1 = rrpgHeightAt(145, -91), q2 = rrpgHeightAt(142, -111)
+    if (q1 >= 64) { rrpgBrokenPillar(level, 145, -91, q1, 3); rrpgReserve(145, -91, 2) }
+    if (q2 >= 64) { rrpgBrokenPillar(level, 142, -111, q2, 2); rrpgReserve(142, -111, 2) }
+    rrpgPlaceFixedTree(level, 'dead', 147, -113, 4)
+    return
+  }
+}
+
+function rrpgTaskBoss(level) {
+  var p = RRPG_W.poiById('starter:boss')
+  if (!p) return
+  rrpgBuildBossArena(level, p.x, p.z)
+  rrpgReserve(p.x, p.z, 13)
+}
+
+// ── 작업: 부속 섬 장식 ───────────────────────────────────────
+function rrpgTaskIsletDecor(level) {
+  var w = RRPG_W
+  var lbs = w.STARTER.islets
+  var i, j
+  for (i = 0; i < lbs.length; i++) {
+    var il = lbs[i]
+    var ix = il[0], iz = il[1], ir = il[2]
+    var zn = w.starterZoneOf(ix, iz)
+    var nTrees = ir >= 24 ? 2 : 1
+    for (j = 0; j < nTrees; j++) {
+      var a = i * 1.7 + j * 2.4
+      var rr0 = ir * (0.18 + 0.18 * j)
+      var tx = Math.round(ix + Math.cos(a) * rr0)
+      var tz = Math.round(iz + Math.sin(a) * rr0)
+      var kind = 'oak'
+      if (zn >= 4) kind = (j % 2 === 0) ? 'dead' : 'spruce'
+      else if (zn === 3) kind = (j % 2 === 0) ? 'spruce' : 'birch'
+      else if (zn === 2) kind = (j % 2 === 0) ? 'birch' : 'oak'
+      else kind = (i % 2 === 0) ? 'cherry' : 'oak'
+      if (rrpgTreeSpotOk(tx, tz, 1)) {
+        var th = rrpgHeightAt(tx, tz)
+        if (th >= 64) {
+          if (kind === 'cherry') rrpgTreeCherry(level, tx, tz, th, 4)
+          else if (kind === 'birch') rrpgTreeBirch(level, tx, tz, th, 4)
+          else if (kind === 'oak') rrpgTreeSmallOak(level, tx, tz, th, 4)
+          else if (kind === 'spruce') rrpgTreeSpruce(level, tx, tz, th, 5)
+          else rrpgTreeDead(level, tx, tz, th, 3)
+        }
+      }
+    }
+    // 꽃·풀 몇 점
+    for (j = 0; j < 8; j++) {
+      var a2 = i * 0.9 + j * 0.8
+      var rr2 = ir * (0.1 + (j % 4) * 0.14)
+      var fx = Math.round(ix + Math.cos(a2) * rr2)
+      var fz = Math.round(iz + Math.sin(a2) * rr2)
+      if (!w.insideIsland(rrpgStarterIsland(), fx, fz)) continue
+      var fh = rrpgHeightAt(fx, fz)
+      if (fh < 64) continue
+      var fs = rrpgSurfaceId(fx, fz, fh)
+      if (fs !== 'minecraft:grass_block' && fs !== 'minecraft:podzol' && fs !== 'minecraft:moss_block') continue
+      var pid = 'minecraft:short_grass'
+      if (zn >= 4) pid = (j % 2 === 0) ? 'minecraft:short_grass' : 'minecraft:fern'
+      else if (j === 0) pid = (j % 2 === 0) ? 'minecraft:poppy' : 'minecraft:dandelion'
+      else if (j === 3) pid = 'minecraft:dandelion'
+      else if (j === 5) pid = 'minecraft:azure_bluet'
+      rrpgPlaceId(level, fx, fh + 1, fz, pid)
+    }
+  }
+}
+
+// ── 산개 장식 (구역별 나무·바위·폐허) ─────────────────────────
+function rrpgScatterSpotFree(x, z, spots) {
+  var w = RRPG_W
+  if (rrpgInCampCell(x, z)) return false
+  var dxv = x - RRPG_VILLAGE_X, dzv = z - RRPG_VILLAGE_Z
+  if (dxv * dxv + dzv * dzv <= 17 * 17) return false
+  var h = rrpgHeightAt(x, z)
+  if (h < 64) return false
+  if (w.starterRoadDistance(x, z) <= 2.6) return false
+  if (w.starterStreamDistance(x, z) <= 3.4) return false
+  if (w.starterPondE(x, z) <= 1.32) return false
+  var r = Math.sqrt(x * x + z * z)
+  var sr = w.starterShapeRadius(x, z)
+  if (sr - r < 5) return false
+  if (!rrpgReservedFree(x, z, 0.5)) return false
+  for (var i = 0; i < spots.length; i++) {
+    var dx = x - spots[i][0], dz = z - spots[i][1]
+    if (dx * dx + dz * dz < 6.5 * 6.5) return false
+  }
+  return true
+}
+
+function rrpgPlaceScatterFeature(level, x, z, zone) {
+  var roll = rrpgRnd()
+  var h = rrpgHeightAt(x, z)
+  var th
+  if (zone === 1) {
+    if (roll < 0.42) { rrpgTreeCherry(level, x, z, h, 4 + Math.floor(rrpgRnd() * 2)); return }
+    if (roll < 0.72) { rrpgTreeSmallOak(level, x, z, h, 3 + Math.floor(rrpgRnd() * 2)); return }
+    if (roll < 0.86) { rrpgTreeBirch(level, x, z, h, 4 + Math.floor(rrpgRnd() * 2)); return }
+    if (roll < 0.92) { rrpgBoulder(level, x, z, 'minecraft:mossy_cobblestone', 'minecraft:cobblestone', 'minecraft:stone'); return }
+    if (roll < 0.97) { rrpgFallenLog(level, x, z, rrpgRnd() < 0.5 ? 'x' : 'z', 3); return }
+    rrpgTreeBirch(level, x, z, h, 4)
+    return
+  }
+  if (zone === 2) {
+    if (roll < 0.40) { rrpgTreeBirch(level, x, z, h, 4 + Math.floor(rrpgRnd() * 2)); return }
+    if (roll < 0.65) { rrpgTreeSmallOak(level, x, z, h, 4 + Math.floor(rrpgRnd() * 2)); return }
+    if (roll < 0.76) {
+      var okB = rrpgTreeSpotOk(x + 1, z, 2.2) && rrpgTreeSpotOk(x, z + 1, 2.2) && rrpgTreeSpotOk(x + 1, z + 1, 2.2)
+      var ha = rrpgHeightAt(x, z), hb = rrpgHeightAt(x + 1, z), hc = rrpgHeightAt(x, z + 1), hd = rrpgHeightAt(x + 1, z + 1)
+      if (okB && Math.max(Math.max(ha, hb), Math.max(hc, hd)) - Math.min(Math.min(ha, hb), Math.min(hc, hd)) <= 2) {
+        rrpgTreeBigOak(level, x, z, ha, 5 + Math.floor(rrpgRnd() * 2))
+        return
+      }
+      rrpgTreeSmallOak(level, x, z, h, 4)
+      return
+    }
+    if (roll < 0.86) { rrpgBoulder(level, x, z, 'minecraft:mossy_cobblestone', 'minecraft:cobblestone', 'minecraft:stone'); return }
+    if (roll < 0.94) { rrpgFallenLog(level, x, z, rrpgRnd() < 0.5 ? 'x' : 'z', 3 + Math.floor(rrpgRnd() * 2)); return }
+    rrpgTreeSmallOak(level, x, z, h, 4)
+    return
+  }
+  if (zone === 3) {
+    if (roll < 0.34) { rrpgTreeSpruce(level, x, z, h, 5 + Math.floor(rrpgRnd() * 3)); return }
+    if (roll < 0.54) {
+      var okD = rrpgTreeSpotOk(x + 1, z, 2.2) && rrpgTreeSpotOk(x, z + 1, 2.2) && rrpgTreeSpotOk(x + 1, z + 1, 2.2)
+      var d1 = rrpgHeightAt(x, z), d2 = rrpgHeightAt(x + 1, z), d3 = rrpgHeightAt(x, z + 1), d4 = rrpgHeightAt(x + 1, z + 1)
+      if (okD && Math.max(Math.max(d1, d2), Math.max(d3, d4)) - Math.min(Math.min(d1, d2), Math.min(d3, d4)) <= 2) {
+        rrpgBigTree(level, x, z, d1, 5 + Math.floor(rrpgRnd() * 2), 'minecraft:dark_oak_log', 'minecraft:dark_oak_leaves')
+        return
+      }
+      rrpgTreeSpruce(level, x, z, h, 5)
+      return
+    }
+    if (roll < 0.66) { rrpgTreeDead(level, x, z, h, 3 + Math.floor(rrpgRnd() * 3)); return }
+    if (roll < 0.78) { rrpgBoulder(level, x, z, 'minecraft:mossy_cobblestone', 'minecraft:cobblestone', 'minecraft:moss_block'); return }
+    if (roll < 0.87) { rrpgBrokenPillar(level, x, z, h, 2 + Math.floor(rrpgRnd() * 2)); return }
+    if (roll < 0.95) { rrpgRubble(level, x, z, h); return }
+    rrpgTreeSpruce(level, x, z, h, 5)
+    return
+  }
+  // zone 4
+  if (roll < 0.30) { rrpgTreeDead(level, x, z, h, 3 + Math.floor(rrpgRnd() * 3)); return }
+  if (roll < 0.50) { rrpgTreeSpruce(level, x, z, h, 5 + Math.floor(rrpgRnd() * 2)); return }
+  if (roll < 0.58) {
+    var okE = rrpgTreeSpotOk(x + 1, z, 2.2) && rrpgTreeSpotOk(x, z + 1, 2.2) && rrpgTreeSpotOk(x + 1, z + 1, 2.2)
+    var e1 = rrpgHeightAt(x, z), e2 = rrpgHeightAt(x + 1, z), e3 = rrpgHeightAt(x, z + 1), e4 = rrpgHeightAt(x + 1, z + 1)
+    if (okE && Math.max(Math.max(e1, e2), Math.max(e3, e4)) - Math.min(Math.min(e1, e2), Math.min(e3, e4)) <= 2) {
+      rrpgBigTree(level, x, z, e1, 5 + Math.floor(rrpgRnd()), 'minecraft:dark_oak_log', 'minecraft:dark_oak_leaves')
+      return
+    }
+    rrpgTreeDead(level, x, z, h, 4)
+    return
+  }
+  if (roll < 0.80) { rrpgBoulder(level, x, z, 'minecraft:cobbled_deepslate', 'minecraft:deepslate', 'minecraft:tuff'); return }
+  if (roll < 0.90) { rrpgBrokenPillar(level, x, z, h, 2 + Math.floor(rrpgRnd() * 2)); return }
+  rrpgRubble(level, x, z, h)
+}
+
+function rrpgJobScatter(job, deadline, startPlaced) {
+  if (!job.scatter) {
+    job.scatter = { zone: 1, placed: 0, attempts: 0, spots: [], targets: [0, 45, 105, 105, 42] }
+  }
+  var sc = job.scatter
+  var w = RRPG_W
+  var starter = rrpgStarterIsland()
+  while (sc.zone <= 4) {
+    var target = sc.targets[sc.zone]
+    if (sc.placed >= target || sc.attempts >= target * 45) {
+      sc.zone++
+      sc.placed = 0
+      sc.attempts = 0
+      sc.spots = []
+      continue
+    }
+    if (Date.now() >= deadline || (RRPG_PLACED_COUNT - startPlaced) >= RRPG_MAX_OPS_PER_TICK) return false
+    sc.attempts++
+    var x = Math.floor(rrpgRnd() * 662) - 330
+    var z = Math.floor(rrpgRnd() * 662) - 330
+    if (!w.insideIsland(starter, x, z)) continue
+    if (w.starterZoneOf(x, z) !== sc.zone) continue
+    if (!rrpgScatterSpotFree(x, z, sc.spots)) continue
+    try { rrpgPlaceScatterFeature(job.level, x, z, sc.zone) } catch (eS) { console.error('[RRPG] 산개 장식 오류: ' + eS) }
+    sc.spots.push([x, z])
+    sc.placed++
+  }
+  job.stage = 'plants'
+  return true
+}
+
+// ── 풀·꽃 산개 ───────────────────────────────────────────────
+function rrpgJobPlants(job, deadline, startPlaced) {
+  if (!job.plant) job.plant = { zone: 1, placed: 0, attempts: 0, targets: [0, 700, 450, 320, 160] }
+  var pl = job.plant
+  var w = RRPG_W
+  var starter = rrpgStarterIsland()
+  var ids, i, x, z
+  while (pl.zone <= 4) {
+    var target = pl.targets[pl.zone]
+    if (pl.placed >= target || pl.attempts >= target * 30) {
+      pl.zone++
+      pl.placed = 0
+      pl.attempts = 0
+      continue
+    }
+    if (Date.now() >= deadline || (RRPG_PLACED_COUNT - startPlaced) >= RRPG_MAX_OPS_PER_TICK) return false
+    for (i = 0; i < 120; i++) {
+      pl.attempts++
+      x = Math.floor(rrpgRnd() * 662) - 330
+      z = Math.floor(rrpgRnd() * 662) - 330
+      if (!w.insideIsland(starter, x, z)) continue
+      if (w.starterZoneOf(x, z) !== pl.zone) continue
+      if (!rrpgPlantableCell(x, z)) continue
+      if (pl.zone === 1) ids = ['minecraft:short_grass', 'minecraft:short_grass', 'minecraft:short_grass', 'minecraft:fern', 'minecraft:poppy', 'minecraft:dandelion', 'minecraft:azure_bluet', 'minecraft:oxeye_daisy', 'minecraft:cornflower']
+      else if (pl.zone === 2) ids = ['minecraft:short_grass', 'minecraft:fern', 'minecraft:fern', 'minecraft:poppy', 'minecraft:oxeye_daisy', 'minecraft:lily_of_the_valley', 'minecraft:dandelion']
+      else if (pl.zone === 3) ids = ['minecraft:short_grass', 'minecraft:fern', 'minecraft:fern', 'minecraft:brown_mushroom', 'minecraft:red_mushroom']
+      else ids = ['minecraft:short_grass', 'minecraft:fern', 'minecraft:dead_bush']
+      rrpgPlaceId(job.level, x, rrpgHeightAt(x, z) + 1, z, ids[Math.floor(rrpgRnd() * ids.length)])
+      pl.placed++
+      if (pl.placed >= target) break
+      if ((RRPG_PLACED_COUNT - startPlaced) >= RRPG_MAX_OPS_PER_TICK) break
+    }
+    if (Date.now() >= deadline || (RRPG_PLACED_COUNT - startPlaced) >= RRPG_MAX_OPS_PER_TICK) return false
+  }
+  job.stage = 'finish'
+  return true
+}
+
+// ── 생성 확인 목록 ───────────────────────────────────────────
 function rrpgBuildChecks() {
   var checks = []
   function add(x, y, z, id) { checks.push({ x: x, y: y, z: z, id: id }) }
+  var vx = RRPG_VILLAGE_X, vz = RRPG_VILLAGE_Z
+  var i
   // 광장 바닥 · 분수
-  add(0, 64, 0, 'minecraft:polished_andesite')
-  add(1, 65, 0, 'minecraft:water')
-  add(2, 65, 0, 'minecraft:stone_bricks')
-  add(0, 68, 0, 'minecraft:sea_lantern')
-  add(8, 68, 8, 'minecraft:lantern')
-  // 출구 아치 (북)
-  add(2, 65, -14, 'minecraft:chiseled_stone_bricks')
-  add(0, 69, -14, 'minecraft:stone_bricks')
-  add(0, 68, -14, 'minecraft:lantern')
-  // 표지판 (북) — 명령어 setblock 으로 배치
-  add(-3, rrpgHeightAt(-3, -16) + 1, -16, 'minecraft:oak_sign')
+  add(vx, 64, vz, 'minecraft:polished_andesite')
+  add(vx + 1, 65, vz, 'minecraft:water')
+  add(vx + 2, 65, vz, 'minecraft:stone_bricks')
+  add(vx, 68, vz, 'minecraft:sea_lantern')
+  add(vx + 8, 68, vz + 8, 'minecraft:lantern')
+  // 동쪽 출구 아치 = 초원 포탈 (chiseled_stone_bricks)
+  var bE = rrpgGateBaseY(vx + 14, vz, false)
+  add(vx + 14, bE + 1, vz + 2, 'minecraft:chiseled_stone_bricks')
+  add(vx + 14, bE + 5, vz + 2, 'minecraft:stone_bricks')
+  add(vx + 14, bE + 4, vz, 'minecraft:lantern')
+  // 북쪽 출구 표지판
+  add(vx - 3, rrpgHeightAt(vx - 3, vz - 16) + 1, vz - 16, 'minecraft:oak_sign')
   // 캠프
-  add(-12, 65, -11, 'minecraft:campfire')
-  add(-8, 65, -12, 'minecraft:crafting_table')
-  add(-8, 65, -13, 'minecraft:anvil')
-  add(-12, 67, -11, 'minecraft:white_wool')
-  add(-14, 67, -13, 'minecraft:orange_wool')
-  // 연못 물
-  add(42, 63, 36, 'minecraft:water')
-  // 길 · 초원
-  add(0, rrpgHeightAt(0, 20), 20, 'minecraft:dirt_path')
-  add(18, rrpgHeightAt(18, 6), 6, 'minecraft:grass_block')
-  // 나무 다리
-  add(22, 64, -15, 'minecraft:spruce_planks')
-  add(21, 63, -16, 'minecraft:oak_log')
-  add(17, 65, -16, 'minecraft:oak_fence')
-  // 경계 관문 r=32 · r=64 (북쪽)
-  var base32 = rrpgGateBaseY(0, -32, true)
-  add(2, base32 + 1, -32, 'minecraft:stone_bricks')
-  add(0, base32 + 4, -32, 'minecraft:lantern')
-  var base64 = rrpgGateBaseY(0, -64, true)
-  add(2, base64 + 1, -64, 'minecraft:mossy_stone_bricks')
-  add(0, base64 + 6, -64, 'minecraft:mossy_stone_bricks')
-  // 외곽 돌담 (정동 기둥 + 일반 담)
-  var hWallPillar = rrpgHeightAt(95, 0)
-  add(95, hWallPillar + 1, 0, 'minecraft:deepslate_tiles')
-  add(95, hWallPillar + 4, 0, 'minecraft:lantern')
-  add(91, rrpgHeightAt(91, 27) + 2, 27, 'minecraft:deepslate_brick_wall')
-  // 3구간 유적 제단 (-70, 20) · 보초탑 · 과녁
-  var baseRuin = rrpgFootprintBaseY(-70, 20, 2)
-  add(-70, baseRuin + 3, 20, 'minecraft:obsidian')
-  add(-72, baseRuin + 5, 18, 'minecraft:soul_lantern')
-  var baseTower = rrpgFootprintBaseY(66, 34, 2)
-  add(66, baseTower + 1, 34, 'minecraft:deepslate_tiles')
-  add(68, baseTower + 5, 36, 'minecraft:chiseled_deepslate')
-  add(66, baseTower + 3, 34, 'minecraft:soul_lantern')
-  add(61, rrpgHeightAt(61, 30) + 2, 30, 'minecraft:target')
+  add(vx - 12, 65, vz - 11, 'minecraft:campfire')
+  add(vx - 8, 65, vz - 12, 'minecraft:crafting_table')
+  add(vx - 8, 65, vz - 13, 'minecraft:anvil')
+  add(vx - 12, 67, vz - 11, 'minecraft:white_wool')
+  add(vx - 14, 67, vz - 13, 'minecraft:orange_wool')
+  // 연못1 물 (분지 62 → 물 63) · 개울 물
+  add(-112, 63, 105, 'minecraft:water')
+  add(-39, 63, 72, 'minecraft:water')
+  // 도로 · 광장 밖 길
+  add(-100, rrpgHeightAt(-100, 74), 74, 'minecraft:dirt_path')
+  add(-130, rrpgHeightAt(-130, 80), 80, 'minecraft:dirt_path')
+  // 나무 다리 (연못1) · 개울 다리
+  add(-112, 64, 105, 'minecraft:spruce_planks')
+  add(-111, 65, 104, 'minecraft:oak_fence')
+  add(-39, 64, 72, 'minecraft:oak_planks')
+  // 구간 경계 관문 3곳
+  var gs = RRPG_W.STARTER.gates
+  for (i = 0; i < gs.length; i++) {
+    var g = gs[i]
+    var style = RRPG_GATE_STYLES[i]
+    var bY = rrpgGateBaseY(g.x, g.z, g.alongZ)
+    add(g.x, bY + 1, g.z + 2, style.pillar[0])
+    add(g.x, bY + 5, g.z + 3, style.beamEdge)
+    add(g.x, bY + 4, g.z, 'minecraft:lantern')
+    var sg = rrpgGateSignPos(g)
+    add(sg.x, rrpgHeightAt(sg.x, sg.z) + 1, sg.z, 'minecraft:oak_sign')
+  }
+  // 보초탑 (hunt6)
+  var wb = rrpgFootprintBaseY(39, -146, 2)
+  add(39, wb + 1, -146, 'minecraft:deepslate_tiles')
+  add(39, wb + 3, -146, 'minecraft:soul_lantern')
+  add(41, wb + 5, -148, 'minecraft:chiseled_deepslate')
+  // 유적 제단 2곳 (hunt7)
+  var rb1 = rrpgFootprintBaseY(154, -95, 2)
+  add(154, rb1 + 3, -95, 'minecraft:obsidian')
+  add(156, rb1 + 5, -97, 'minecraft:soul_lantern')
+  var rb2 = rrpgFootprintBaseY(137, -97, 2)
+  add(137, rb2 + 3, -97, 'minecraft:obsidian')
+  // 보스 투기장 (반경 9 심층암 원형 제단)
+  var bb = rrpgFootprintBaseY(195, -165, 9)
+  add(195, bb + 3, -165, 'minecraft:obsidian')
+  add(201, bb + 6, -159, 'minecraft:soul_lantern')
+  add(198, bb + 1, -165, rrpgBossFloorId(3, 0, 3))
   // 심층 표식
-  add(0, 53, 0, 'minecraft:bedrock')
+  add(vx, 53, vz, 'minecraft:bedrock')
   return checks
 }
 
@@ -1429,67 +2126,48 @@ function rrpgVerifyBuild(level) {
   return true
 }
 
-function rrpgBuild(server) {
-  var t0 = Date.now()
-  RRPG_BUILD_ERRORS = 0
-  RRPG_PLACED_COUNT = 0
-  RRPG_CMD_COUNT = 0
-  RRPG_STATES = {}
-  RRPG_RNG_STATE = 20261220
-  var level = null
-  try { level = server.getLevel(RRPG_DIM) } catch (eL) { level = null }
-  if (!level) {
-    console.error('[RRPG] 차원 레벨을 찾지 못했습니다: ' + RRPG_DIM)
-    return false
+function rrpgJobFinish(job) {
+  var ok = false
+  try { ok = rrpgVerifyBuild(job.level) } catch (eV) { ok = false }
+  if (job.forceloadOn) rrpgForceloadAll(job.server, false)
+  job.forceloadOn = false
+  var ms = Date.now() - job.startedAt
+  var good = ok && RRPG_BUILD_ERRORS === 0
+  if (good) {
+    try { job.server.persistentData.putString(RRPG_BUILT_KEY, '1') } catch (eS) {}
+    console.info('[RRPG] 시작 섬 생성 완료 — ' + ms + 'ms · 배치 ' + RRPG_PLACED_COUNT + ' · 명령 ' + RRPG_CMD_COUNT + ' · 배치 오류 ' + RRPG_BUILD_ERRORS + ' (v4 반경 ' + RRPG_RADIUS + ')')
+  } else {
+    console.error('[RRPG] 시작 섬 생성 확인 실패 — 검증=' + ok + ' · 배치 오류 ' + RRPG_BUILD_ERRORS + ' · 다음 요청 때 다시 시도')
   }
-  rrpgCmd(server, 'forceload add -96 -96 96 96')
-  // 청크를 먼저 만들어 둔다 (공허라 생성은 가볍다)
-  try {
-    for (var cx = -6; cx <= 6; cx++) {
-      for (var cz = -6; cz <= 6; cz++) {
-        try { level.getBlock(cx * 16 + 8, RRPG_TOP_Y, cz * 16 + 8) } catch (eChunk) {}
-      }
-    }
-  } catch (eLevel) {}
-  rrpgClearAll(server)
-  rrpgBuildTerrain(level)
-  rrpgFillPonds(level)
-  rrpgBuildBridge(level)
-  rrpgBuildPlaza(level)
-  rrpgBuildExitArches(level, server)
-  rrpgBuildCamp(level)
-  rrpgBuildGates(level)
-  rrpgResetReserved()
-  rrpgBuildZone1(level)
-  rrpgBuildZone2(level)
-  rrpgBuildZone3(level)
-  rrpgBuildOuterWall(level)
-  rrpgCmd(server, 'forceload remove -96 -96 96 96')
-  var ok = rrpgVerifyBuild(level)
-  var ms = Date.now() - t0
-  console.info('[RRPG] 사냥터 섬 생성 ' + (ok ? '완료' : '확인 실패') + ' — ' + ms + 'ms · 배치 ' + RRPG_PLACED_COUNT + ' · 명령 ' + RRPG_CMD_COUNT + ' · 배치 오류 ' + RRPG_BUILD_ERRORS)
-  return ok
+  if (job.waiting) rrpgMoveWaitPlayersToVillage(job)
+  if (good) rrpgJobTickProgress(job)
+  job.stage = 'done'
+  RRPG_JOB = null
 }
 
 function rrpgEnsureBuilt(server, force) {
   try {
     if (!force && String(server.persistentData.getString(RRPG_BUILT_KEY) || '') === '1') {
-      console.info('[RRPG] 사냥터 섬 이미 생성됨 (건너뜀)')
       return true
     }
   } catch (eFlag) {}
-  console.info('[RRPG] 사냥터 섬 생성 시작 (반경 ' + RRPG_RADIUS + ')')
-  if (!rrpgBuild(server)) {
-    console.error('[RRPG] 섬 생성 실패 — 다음 서버 시작 때 다시 시도합니다')
-    return false
-  }
-  try { server.persistentData.putString(RRPG_BUILT_KEY, '1') } catch (eSave) {}
-  console.info('[RRPG] 사냥터 섬 생성 완료 (지름 ' + (RRPG_RADIUS * 2) + ', 지표면 y=' + RRPG_TOP_Y + ')')
-  return true
+  if (RRPG_JOB) return false
+  rrpgStartBuild(server, !!force)
+  return false
+}
+
+// 대륙·포탈 스크립트에서 부르는 시작 섬 준비 확인 — 완료면 true, 진행 중이면 생성 시작/유지 후 false
+function rrpgEnsureStarterReady(server) {
+  if (!server) return false
+  try {
+    if (String(server.persistentData.getString(RRPG_BUILT_KEY) || '') === '1') return true
+  } catch (e0) {}
+  if (!RRPG_JOB) rrpgStartBuild(server, false)
+  return false
 }
 
 // ══════════════════════════════════════════════════════════════
-// 6) 플레이어 상태 · 시선각 · 복귀 좌표
+// 7) 플레이어 상태 · 시선각 · 복귀 좌표
 // ══════════════════════════════════════════════════════════════
 function rrpgPlayerKey(p) {
   if (!p) return 'player'
@@ -1562,13 +2240,25 @@ function rrpgGoRrpg(ctx) {
   var p = null
   try { p = ctx.source.player } catch (e) { p = null }
   if (!p) return 0
-  if (!rrpgEnsureBuilt(p.server, false)) {
-    p.tell('§cRRPG 사냥터가 아직 준비되지 않았어요. 잠시 뒤 다시 시도해주세요.')
+  var ready = rrpgEnsureBuilt(p.server, false)
+  if (!ready) {
+    var job = RRPG_JOB
+    var pct = job ? (job.progress | 0) : 0
+    if (job && job.villageReady && !job.fullClear) {
+      var vn = rrpgPlayerName(p)
+      try {
+        p.server.runCommandSilent('execute in ' + RRPG_DIM + ' run tp ' + vn + ' ' +
+          rrpgFormatCoord(RRPG_VILLAGE_X + 0.5) + ' ' + (RRPG_TOP_Y + 1) + ' ' + rrpgFormatCoord(RRPG_VILLAGE_Z + 0.5) + ' 0 0')
+      } catch (eTp0) {}
+      delete RRPG_ZONE_CACHE[rrpgPlayerKey(p)]
+      p.tell('§eRRPG 시작 섬을 새로 만드는 중이에요 (진행률 ' + pct + '%). 모험가 광장에서 잠시 기다려 주세요.')
+      return 1
+    }
+    p.tell('§cRRPG 사냥터를 준비하고 있어요. 잠시 뒤 다시 시도해 주세요. (진행률 ' + pct + '%)')
     return 0
   }
   var inRrpg = isRrpgDimension(p)
   if (!inRrpg) {
-    // 떠나기 전 위치 기억 — 시선각은 getYRot()/getXRot() 로 안전하게 읽어 NaN 이 저장되지 않게 한다
     try {
       var px = Number(p.x), py = Number(p.y), pz = Number(p.z)
       if (!isFinite(px)) px = 0
@@ -1583,7 +2273,8 @@ function rrpgGoRrpg(ctx) {
     } catch (eSave) {}
   }
   var name = rrpgPlayerName(p)
-  p.server.runCommandSilent('execute in ' + RRPG_DIM + ' run tp ' + name + ' 0.5 ' + (RRPG_TOP_Y + 1) + ' 0.5 0 0')
+  p.server.runCommandSilent('execute in ' + RRPG_DIM + ' run tp ' + name + ' ' +
+    rrpgFormatCoord(RRPG_VILLAGE_X + 0.5) + ' ' + (RRPG_TOP_Y + 1) + ' ' + rrpgFormatCoord(RRPG_VILLAGE_Z + 0.5) + ' 0 0')
   delete RRPG_ZONE_CACHE[rrpgPlayerKey(p)]
   if (inRrpg) p.tell('§a이미 RRPG 사냥터에 있어요. 모험가 광장으로 이동했어요.')
   else p.tell('§aRRPG 사냥터로 이동했어요. 돌아갈 땐 §e/생활월드')
@@ -1614,36 +2305,31 @@ function rrpgGoHome(ctx) {
 }
 
 function rrpgRegenerate(ctx) {
-  var ok = false
-  try { ok = rrpgEnsureBuilt(ctx.source.server, true) } catch (e) {}
+  var srv = null
+  try { srv = ctx.source.server } catch (e0) { srv = null }
+  var p = null
+  try { p = ctx.source.player } catch (e1) { p = null }
+  if (!srv) return 0
+  if (RRPG_JOB) {
+    try { if (p) p.tell('§e이미 시작 섬을 만드는 중이에요. (진행률 ' + (RRPG_JOB.progress | 0) + '%)') } catch (e2) {}
+    return 0
+  }
+  var started = rrpgStartBuild(srv, true)
   try {
-    if (ctx.source.player) {
-      ctx.source.player.tell(ok ? '§aRRPG 사냥터 섬을 재생성했어요.' : '§c재생성에 실패했어요. 서버 로그를 확인해주세요.')
+    if (p) {
+      if (started) p.tell('§aRRPG 시작 섬 재생성을 시작했어요. 완성될 때까지 안내에 따라 잠시 기다려 주세요.')
+      else p.tell('§c재생성을 시작하지 못했어요. 서버 로그를 확인해주세요.')
     }
-  } catch (e2) {}
-  if (ok) rrpgMoveRrpgPlayersToPlaza(ctx.source.server)
-  return ok ? 1 : 0
+  } catch (e3) {}
+  return started ? 1 : 0
 }
 
 function rrpgMoveRrpgPlayersToPlaza(server) {
-  if (!server) return
-  var list = []
-  try { rrpgCollectInto(server.getPlayers(), list) } catch (e0) {}
-  if (list.length === 0) {
-    try { rrpgCollectInto(server.mcPlayers, list) } catch (e1) {}
-  }
-  for (var i = 0; i < list.length; i++) {
-    var p = list[i]
-    if (!p) continue
-    if (!isRrpgDimension(p)) continue
-    var name = rrpgPlayerName(p)
-    try { server.runCommandSilent('execute in ' + RRPG_DIM + ' run tp ' + name + ' 0.5 ' + (RRPG_TOP_Y + 1) + ' 0.5 0 0') } catch (e2) {}
-    delete RRPG_ZONE_CACHE[rrpgPlayerKey(p)]
-  }
+  rrpgMoveRrpgPlayersToVillage(server)
 }
 
 // ══════════════════════════════════════════════════════════════
-// 7) 엔티티 판정 · 구간 안내 · 공허 구제
+// 8) 엔티티 판정 · 구간 안내 · 공허 구제
 // ══════════════════════════════════════════════════════════════
 function rrpgNormalizeId(raw) {
   var s = String(raw || '').toLowerCase()
@@ -1775,7 +2461,8 @@ function rrpgSweepPlaza(server) {
     if (!rrpgIsHostile(ent, id)) continue
     var ex = Number(ent.x), ez = Number(ent.z)
     if (!isFinite(ex) || !isFinite(ez)) continue
-    if (ex * ex + ez * ez <= limit) {
+    var dx = ex - RRPG_VILLAGE_X, dz = ez - RRPG_VILLAGE_Z
+    if (dx * dx + dz * dz <= limit) {
       rrpgDiscard(ent)
       removed++
     }
@@ -1796,8 +2483,7 @@ function rrpgRescueFromVoid(p) {
   try { if (typeof p.resetFallDistance === 'function') p.resetFallDistance() } catch (e0) {}
   try { p.fallDistance = 0 } catch (e1) {}
   try { if (typeof p.setDeltaMovement === 'function') p.setDeltaMovement(0, 0, 0) } catch (e2) {}
-  // 다중 대륙 — 가장 가까운 해금 섬 마을(없으면 시작 광장)로 복귀
-  var tx = 0.5, ty = RRPG_TOP_Y + 1, tz = 0.5
+  var tx = RRPG_VILLAGE_X + 0.5, ty = RRPG_TOP_Y + 1, tz = RRPG_VILLAGE_Z + 0.5
   var placeName = '모험가 광장'
   var hr = rrpgContinentHook('rescueTarget')
   if (hr) {
@@ -1808,6 +2494,10 @@ function rrpgRescueFromVoid(p) {
         if (dest.name) placeName = String(dest.name)
       }
     } catch (eH) {}
+  }
+  if (RRPG_JOB && RRPG_JOB.waiting) {
+    tx = RRPG_VILLAGE_X + 0.5; ty = RRPG_JOB.waitY + 1; tz = RRPG_VILLAGE_Z + 0.5
+    placeName = '대기 발판'
   }
   var name = rrpgPlayerName(p)
   try { p.server.runCommandSilent('execute in ' + RRPG_DIM + ' run tp ' + name + ' ' + tx + ' ' + ty + ' ' + tz + ' 0 0') } catch (e3) {}
@@ -1827,13 +2517,11 @@ function rrpgOnPlayerTick(event) {
     if (RRPG_ZONE_CACHE[key] !== undefined) delete RRPG_ZONE_CACHE[key]
     return
   }
-  // 1) 공허 추락 구제 — y < 20 이면 낙하 데미지 없이 즉시 광장으로
   var py = Number(p.y)
   if (isFinite(py) && py < 20) {
     rrpgRescueFromVoid(p)
     return
   }
-  // 2) 구간 판정·안내 (10틱마다) — 구간이 바뀔 때만 액션바
   var age = Number(p.age)
   if (!isFinite(age)) {
     RRPG_TICK_FALLBACK = (RRPG_TICK_FALLBACK + 1) % 10000
@@ -1842,7 +2530,6 @@ function rrpgOnPlayerTick(event) {
   if (age % 10 !== 0) return
   var px = Number(p.x), pz = Number(p.z)
   if (!isFinite(px) || !isFinite(pz)) return
-  // 테마 섬(시작 섬 밖)에서는 대륙 스크립트가 구역 안내·마을 정리를 맡는다
   if (!rrpgOnStarterIsland(px, pz)) {
     if (RRPG_ZONE_CACHE[key] !== undefined) delete RRPG_ZONE_CACHE[key]
     return
@@ -1852,7 +2539,6 @@ function rrpgOnPlayerTick(event) {
     RRPG_ZONE_CACHE[key] = zone
     rrpgActionBar(p, rrpgZoneMessage(zone))
   }
-  // 3) 광장 안의 적대 몹 정리 (20틱마다)
   if (age % 20 === 0) {
     var srv = null
     try { srv = p.server } catch (e3) { srv = null }
@@ -1861,7 +2547,7 @@ function rrpgOnPlayerTick(event) {
 }
 
 // ══════════════════════════════════════════════════════════════
-// 8) 보호 로직 — 블록 · 폭발 · PvP · 차원 이동 훅
+// 9) 보호 로직 — 블록 · 폭발 · PvP · 차원 이동 훅
 // ══════════════════════════════════════════════════════════════
 function rrpgIsOp(p) {
   if (!p) return false
@@ -1978,8 +2664,6 @@ function rrpgOnIncomingDamage(event) {
 }
 
 // 향후 RPG 스탯(공격력·체력·방어력 보너스) 연동 지점 — 차원 진입/이탈 때마다 호출된다.
-//   RRPG 스탯 시스템이 생기면 여기서 inRrpg 일 때만 보너스를 적용하고,
-//   생활 월드(inRrpg === false)에서는 보너스를 전부 빼면 된다.
 function rrpgOnRpgDimensionState(player, inRrpg) {
   if (!player) return
   try { player.persistentData.putBoolean('rrpg_in_dimension', !!inRrpg) } catch (e0) {}
@@ -2017,11 +2701,29 @@ function rrpgRegisterNative(className, label, fn) {
 }
 
 // ══════════════════════════════════════════════════════════════
-// 9) 이벤트 등록
+// 10) 이벤트 등록
 // ══════════════════════════════════════════════════════════════
 ServerEvents.loaded(function (event) {
-  try { rrpgEnsureBuilt(event.server, false) } catch (e) {
+  try {
+    var built = String(event.server.persistentData.getString(RRPG_BUILT_KEY) || '') === '1'
+    if (built) {
+      console.info('[RRPG] 사냥터 섬 이미 생성됨 (건너뜀)')
+      return
+    }
+    rrpgEnsureBuilt(event.server, false)
+  } catch (e) {
     console.error('[RRPG] 초기화 오류: ' + e)
+  }
+})
+
+// 분할 생성 진행 — 매 서버 틱마다 예산만큼만 짓는다 (워치독 방지)
+ServerEvents.tick(function (event) {
+  try {
+    var srv = null
+    try { srv = event.server } catch (e0) { srv = null }
+    if (RRPG_JOB) rrpgBuildTick(srv || RRPG_JOB.server)
+  } catch (e) {
+    rrpgWarnOnce('server_tick', e)
   }
 })
 
@@ -2081,11 +2783,13 @@ rrpgRegisterNative('net.neoforged.neoforge.event.level.ExplosionEvent$Detonate',
   try { rrpgOnExplosionDetonate(event) } catch (e) { rrpgWarnOnce('explosion', e) }
 })
 
-// 다중 대륙 스크립트에게 '기존 보호·공허 구제가 이미 켜져 있음'을 알린다 (중복 안내·중복 구제 방지)
+// 다중 대륙 스크립트에게 '기존 보호·공허 구제가 이미 켜져 있음'과 시작 섬 준비 확인 다리를 알린다
 try {
   if (typeof global !== 'undefined' && global && global.RRPGWorld && global.RRPGWorld.srv) {
     global.RRPGWorld.srv.legacyProtect = true
     global.RRPGWorld.srv.legacyVoidRescue = true
+    global.RRPGWorld.srv.ensureStarter = function (server) { return rrpgEnsureStarterReady(server) }
+    global.RRPGWorld.srv.starterProgress = function () { return RRPG_JOB ? RRPG_JOB.progress : 0 }
   }
 } catch (eLegacyFlag) {}
-console.info('[RRPG] 로드 완료 — /RRPG · /rrpg · /모험차원 · /생활월드 · /RRPG재생성 (사냥터 구간 안내·섬 보호 · 몹 레벨은 Remnants: RPG Mobs)')
+console.info('[RRPG] 로드 완료 — /RRPG · /rrpg · /모험차원 · /생활월드 · /RRPG재생성 (시작 섬 v4 · 반경 ' + RRPG_RADIUS + ' · 분할 생성 · 섬 보호 · 몹 레벨은 Remnants: RPG Mobs)')

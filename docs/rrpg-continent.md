@@ -1,19 +1,20 @@
 # 🗺️ RRPG 다중 대륙 · 포탈 해금 · 대륙 지도 UI
 
-NeoForge 1.21.1 / KubeJS 2101.7.2 기준. 기존 `kubejs:rrpg` 공허 차원의 시작 섬 `(0, 0)` 은 그대로 두고,
-그 바깥에 **4대륙 8개 테마 섬**(총 9개 구역 · 64개 POI)을 두어 포탈 제단으로 해금하며 다니는 시스템입니다.
-섬은 서버 부팅 때 만들지 않고 **플레이어가 포탈/지도 워프로 갈 때 또는 OP가 명령을 칠 때만** 생성합니다.
+NeoForge 1.21.1 / KubeJS 2101.7.2 기준. 기존 `kubejs:rrpg` 공허 차원의 **시작 섬은 v4 대개편(반경 300 · 불규칙 섬 · 남서 광장 `(-180,150)`)**(2026-12-20,
+`docs/rrpg.md`)을 두고, 그 바깥에 **4대륙 8개 테마 섬**(총 9개 구역 · **68개 POI**)을 두어 포탈 제단으로 해금하며 다니는 시스템입니다.
+**테마 섬 8개**는 서버 부팅 때 만들지 않고 **플레이어가 포탈/지도 워프로 갈 때 또는 OP가 명령을 칠 때만** 생성합니다.
+(시작 섬 1곳만 `RRPG_Server_v1.js` 의 분할 생성기(`ServerEvents.tick`)가 비동기로 만듭니다.)
 
 ## 파일
 
 | 파일 | 역할 |
 |---|---|
-| `kubejs/startup_scripts/RRPG_World_Shared_v1.js` | 채널(`rrpg:map_state`·`rrpg:map_act`) · 액션 · **4대륙 9섬 64 POI 데이터 표** · 맵 위 표시 좌표(`mx,my`) · 픽셀 실루엣 톤 · 지형 함수(`shapeRadius`/`terrainHeight`) · 해금 CSV 도우미 · `global.RRPGWorld`(서버/클라 다리 그릇 `srv`·`cli`) |
+| `kubejs/startup_scripts/RRPG_World_Shared_v1.js` | 채널(`rrpg:map_state`·`rrpg:map_act`) · 액션 · **4대륙 9섬 68 POI 데이터 표** · 맵 위 표시 좌표(`mx,my`) · 픽셀 실루엣 톤 · 지형 함수(`shapeRadius`/`terrainHeight`) · **시작 섬 v4 `STARTER` 설정**(반경 300 · 불규칙 해안선 · 부속 섬 8 · 연못 4 · 개울 · 도로 5 · 구간 관문 3 · 마을 `(-180,150)`) · 해금 CSV 도우미 · `global.RRPGWorld`(`srv`·`cli`) |
 | `kubejs/server_scripts/RRPG_Continent_Server_v1.js` | **온디맨드 테마 섬 생성기**(네이티브 `Level.setBlock` + `fillbiome`) · 마을/포탈 제단/보스 투기장/시련의 탑·정예 거처·사신 출몰지/사냥터 랜드마크/외곽 담장 · 보호 · 테마 섬 안전지대·몹 레벨·구역 안내 · 공허 구제 대상 계산 · `/RRPG대륙생성` |
 | `kubejs/server_scripts/RRPG_Portal_Server_v1.js` | 플레이어별 **포탈 해금** · 자동 해금(마을 중심·포탈 제단 반경 4) · 포탈 우클릭 이동 · **지도 워프** · **길 안내(네비게이션 — 20틱마다 도착 판정만, 다른 차원 이탈 시 자동 해제)** · `/대륙지도`·`/RRPG지도` · `/RRPG포탈 해금|초기화` |
 | `kubejs/client_scripts/RRPG_Map_Client_v1.js` | **대륙 지도 UI**(`/대륙지도`·`/RRPG지도` 명령어 전용) — 파스텔 블루 바다, 9섬 픽셀 실루엣, 마커 12종, 툴팁, 선택 패널, 길 안내 탭, 대륙 필터, 줌, 드래그 · `rrpg:map_state` 수신(`st.nav`) |
 | `kubejs/client_scripts/RRPG_NavPing_Client_v1.js` | **길 안내 3D 위치 핑 HUD**(`RenderGuiEvent$Post`) — 시야 안 골드 핀+이름·실시간 거리 배지+펄스 링 / 시야 밖 가장자리 클램프+방향 화살표+배지 / 지도 화면·F1·다른 차원·중지/도착 시 숨김 |
-| `kubejs/server_scripts/RRPG_Server_v1.js` | 기존 시작 섬 스크립트 — **최소 연계만** 추가(아래 표) |
+| `kubejs/server_scripts/RRPG_Server_v1.js` | 시작 섬 스크립트 — **v4 분할 생성기** + 대륙/포탈 연계 훅(`ensureStarter` 등, 아래 표) |
 
 > ※ startup 파일을 바꿨으므로 게임 **재시작**이 필요합니다. 접속하는 모든 클라이언트도
 > `RRPG_World_Shared_v1.js`·`RRPG_Map_Client_v1.js`·`RRPG_NavPing_Client_v1.js` 를 각자 받아야 지도 UI·3D 위치 핑이 보입니다.
@@ -22,19 +23,19 @@ NeoForge 1.21.1 / KubeJS 2101.7.2 기준. 기존 `kubejs:rrpg` 공허 차원의 
 
 | 위치 | 추가한 것 |
 |---|---|
-| `rrpgOnStarterIsland(x,z)` · `rrpgContinentHook(name)` | 시작 섬(반경 96+8) 밖은 대륙 스크립트 담당 — `global.RRPGWorld.srv` 의 함수를 안전하게 부름 |
+| `rrpgOnStarterIsland(x,z)` · `rrpgContinentHook(name)` | 시작 섬 영역(반경 300 + 여유 8, 부속 섬 포함) 밖은 대륙 스크립트 담당 — `global.RRPGWorld.srv` 의 함수를 안전하게 부름 |
 | `rrpgInSafeZone(x,z)` | 시작 광장 외에 테마 섬 마을 안전지대(`srv.isInSafeZone`)도 true — PvP·스폰 차단에 그대로 반영 |
 | `rrpgShouldBlockSpawn` | 거리 계산 대신 `rrpgInSafeZone(bx,bz)` 사용 |
 | ~~`rrpgOnEntitySpawned`~~ (2026-12-20 제거) | 자체 몹 레벨링 제거(Remnants: RPG Mobs 담당). `srv.mobLevelAt(x,z)` 다리는 대륙 스크립트에 남아 있지만 `RRPG_Server_v1.js` 가 더 이상 부르지 않음 |
-| `rrpgRescueFromVoid` | `srv.rescueTarget(p)` 가 돌려준 가장 가까운 해금 섬 마을(없으면 시작 광장)로 복귀 + 마을 이름 안내 |
-| `rrpgOnPlayerTick` | 테마 섬에서는 시작 섬 3구간 안내/광장 정리를 건너뜀(대륙 스크립트가 구역 안내·마을 정리) |
-| 로드 끝 | `srv.legacyProtect = true` · `srv.legacyVoidRescue = true` — 중복 안내·중복 구제 방지 |
+| `rrpgRescueFromVoid` | `srv.rescueTarget(p)` 가 돌려준 가장 가까운 해금 섬 마을(없으면 시작 광장 `(-180,150)`)로 복귀 + 마을 이름 안내. 시작 섬 생성 중 대기(재생성)면 대기 발판으로 |
+| `rrpgOnPlayerTick` | 테마 섬에서는 시작 섬 구간(1~4구간) 안내/광장 정리를 건너뜀(대륙 스크립트가 구역 안내·마을 정리) |
+| 로드 끝 | `srv.legacyProtect = true` · `srv.legacyVoidRescue = true` · `srv.ensureStarter(server)` · `srv.starterProgress()` — 중복 방지 + 시작 섬 준비 확인 훅 |
 
 ## 4대륙 · 9개 구역
 
 | 대륙 | 섬 id | 이름 | 중심 (x,z) | 반경 | Lv | 바이옴(`fillbiome`) |
 |---|---|---|---|---|---|---|
-| 시작 | `starter` | 시작의 섬 (모험가 광장) | (0, 0) | 96 | 1~10 | `minecraft:plains` **(기존 생성 · 기본 해금)** |
+| 시작 | `starter` | 시작의 섬 (모험가 광장 `(-180,150)`) | (0, 0) | **300** | 1~21 | `minecraft:plains` **(v4 분할 생성 · 기본 해금)** |
 | 제1대륙 초원·숲 군도 | `sakura_mushroom` | 벚꽃 숲 & 버섯골 | (420, -120) | 80 | 11~20 | `minecraft:cherry_grove` |
 | 제1대륙 초원·숲 군도 | `dark_pumpkin` | 어두운 이끼 숲 & 호박숲 | (440, 260) | 80 | 21~30 | `minecraft:dark_forest` |
 | 제2대륙 사막·설원 고원 | `rock_savanna` | 바위 고원 & 사바나 | (920, 40) | 85 | 31~42 | `minecraft:savanna` |
@@ -44,11 +45,13 @@ NeoForge 1.21.1 / KubeJS 2101.7.2 기준. 기존 `kubejs:rrpg` 공허 차원의 
 | 제4대륙 고대 왕국 & 용의 밀림 | `ruined_factory` | 무너진 왕국 & 고대 공장 | (2160, -240) | 85 | 81~90 | `minecraft:stony_peaks` |
 | 제4대륙 고대 왕국 & 용의 밀림 | `dragon_jungle` | 용의 밀림 & 심해 해역 | (2220, 180) | 95 | 91~100 | `minecraft:jungle` |
 
-### POI (총 64개)
+### POI (총 68개)
 
-- 섬마다 **마을 1**(중심) · **포탈 1**(중심 동쪽 +10) · **사냥터 2~3** · **보스 1** · **특수 1~2**(시련의 탑/정예 거처/사신 출몰지).
+- 테마 섬마다 **마을 1**(중심) · **포탈 1**(중심 동쪽 +10) · **사냥터 2~3** · **보스 1** · **특수 1~2**(시련의 탑/정예 거처/사신 출몰지).
+- **시작 섬은 10개**: 마을 `(-180,150)`(남서 해안) · 초원 포탈 `(-166,150)`(동쪽 관문) · 사냥터 7곳(평원 초원·벚꽃 해안 → 자작나무 숲길·참나무 숲과 바위 지대 → 어두운 이끼 언덕·잿빛 바위 고지대 → 고대 유적 고지대, 권장 Lv.1~20) · 보스 `유적의 수호자 (195,-165)` Lv.21.
 - POI 마다 `id` · `tag` · `type` · `name` · 월드 좌표 `(x,z)` · `dx,dz`(섬 중심 기준) · `lvMin/lvMax/lvText` · `desc` · **맵 위 표시 좌표 `(mx,my)`** 가 들어 있습니다.
-- 맵 표시 좌표는 섬 중심 둘레에 **겹치지 않게 방사형(고리)** 으로 미리 계산해 둡니다(마을 = 섬 중심, 나머지는 반지름 13~14px 고리, 마커 간 최소 9.8px).
+- 맵 표시 좌표: 테마 섬은 섬 중심 둘레 방사형 고리(마을 = 섬 중심, 반지름 13~14px).
+  **시작 섬은 실제 월드 좌표를 지도에 그대로 투영(`projectWorld`)** 해 구석 마을과 점점 멀어지는 사냥터·보스가 그대로 보이고, 겹치지 않게 결정적 미세 조정(최소 간격 10.6px)을 겁니다. 지도 기준 배율은 반경 300 섬이 들어오도록 `BASE_SCALE 0.17 · MID (980,-17)` 로 조정했습니다.
 - 특수 POI 배치: `sakura`·`desert`·`frozen`·`ruined` — **시련의 탑**(7×7×20 석탑 · 옥탑 등대),
   `dark_pumpkin`·`rock_savanna` — **정예 거처**(11×11 팔각 제단 + 담 + 코어), `cursed_grave` — **사신 출몰지 + 정예 거처**,
   `dragon_jungle` — **사신 출몰지 + 정예 거처**.
@@ -58,12 +61,12 @@ NeoForge 1.21.1 / KubeJS 2101.7.2 기준. 기존 `kubejs:rrpg` 공허 차원의 
 
 - 저장: 플레이어 `persistentData` 의 `rrpg_unlocked_islands` (CSV, 예 `starter,sakura_mushroom`). `starter` 는 항상 기본 해금.
 - **자동 해금** (`PlayerEvents.tick`, 20틱마다):
-  - 서 있는 섬의 **마을 중심 반경 4블록** → 그 섬이 잠겨 있으면 해금 (OP가 데려다 놓은 경우 등).
+  - 서 있는 섬의 **마을 중심 반경 4블록** → 그 섬이 잠겨 있으면 해금 (OP가 데려다 놓은 경우 등). (`isl.village` 기준 — 시작 섬은 `(-180,150)`)
   - 어느 섬의 **포탈 제단(또는 시작 섬 동쪽 관문) 반경 4블록** → 포탈이 이어지는 **다음 섬** 해금 (해당 섬도 잠겨 있으면 함께 해금).
-  - 시작 광장 스폰 `(0.5,65,0.5)` 는 어느 포탈과도 4블록 밖(초원 포탈은 `(14,0)`)이라 접속만으로 해금되지 않습니다.
+  - 시작 광장 스폰 `(-179.5,65,150.5)` 는 어느 포탈과도 4블록 밖(초원 포탈은 `(-166,150)`)이라 접속만으로 해금되지 않습니다.
 - **우클릭으로 포탈 타기**:
   - 테마 섬 포탈 제단의 **로드스톤**(`minecraft:lodestone`, 중심+10)을 우클릭 → 다음 섬 해금 + 미생성 섬이면 생성 후 그 마을로 이동.
-  - 시작 섬 **동쪽 관문의 뾰족 돌벽돌**(`minecraft:chiseled_stone_bricks`, `(14, 0)` 반경 5.5 안)을 우클릭 → 제1대륙 `sakura_mushroom` 해금 + 이동.
+  - 시작 섬 **동쪽 관문의 뾰족 돌벽돌**(`minecraft:chiseled_stone_bricks`, `(-166,150)` 반경 5.5 안)을 우클릭 → 제1대륙 `sakura_mushroom` 해금 + 이동.
   - 그 밖의 같은 블록은 건드리지 않습니다(이벤트 취소는 포탈일 때만).
 - 해금 순간: 타이틀 `✨ [지역명] 포탈이 해금되었습니다!` + 부제목 + `entity.player.levelup` 사운드 + 채팅 안내 + `rrpg:map_state` 동기화.
 
@@ -102,7 +105,9 @@ NeoForge 1.21.1 / KubeJS 2101.7.2 기준. 기존 `kubejs:rrpg` 공허 차원의 
    - 성공 시 `server.persistentData` 의 **`rrpg_island_built_<id> = '1'`** 저장. 실패하면 저장하지 않아 다음 요청에 다시 시도.
 3. **비용**: 섬당 배치 약 11.2만~16.0만 블록 · 명령 167~197개(forceload 2 · fillbiome 79~95 · 공기 비우기 0 또는 90여 · setblock 표지 없음).
    QuickJS 목 기준 섬당 **0.30~0.43초**(실제 KubeJS Rhino 는 기존 시작 섬 17만 블록이 약 2초로 측정됨 → 섬당 1~2초대).
-4. **부팅**: `ServerEvents.loaded` 에서는 아무 섬도 짓지 않고 준비 로그만 남깁니다(시작 섬 `rrpg_built_v3` 는 기존 `RRPG_Server_v1` 이 담당).
+4. **부팅**: 대륙 스크립트의 `ServerEvents.loaded` 는 테마 섬을 짓지 않습니다. 시작 섬만 `RRPG_Server_v1.js` 의 분할 생성기(`ServerEvents.tick`, 5ms/800블록 예산)가 v4 완료 표식 `rrpg_built_v4` 를 향해 비동기로 만들고,
+   생성 중에는 `srv.ensureIsland/ensureStarter` 가 `false` 를 돌려줘 포탈·지도 워프·길 안내가 완성 전 반쪽 섬으로 이동시키지 않습니다.
+   구버전 `rrpg_built_v3`(반경 96)만 있던 서버는 첫 부팅 뒤 자동으로 v4 섬으로 바뀝니다.
 
 ## 보호 · 안전 · 구제
 
@@ -116,7 +121,7 @@ NeoForge 1.21.1 / KubeJS 2101.7.2 기준. 기존 `kubejs:rrpg` 공허 차원의 
 - 대륙 지도·마커 툴팁의 `Lv.11~20` 같은 **권장 레벨 표기는 섬 설계 구간 값**으로 남아 있습니다(Remnants 레벨과 별개).
 - **공허 추락**(`y < 20`): `srv.rescueTarget(p)` 이 **해금된 섬 중 가장 가까운 마을**(없으면 시작 광장)을 돌려주고, `RRPG_Server_v1.rrpgRescueFromVoid` 가 그곳으로 이동시키며 `「마을 이름」으로 안전하게 귀환` 안내.
   `RRPG_Server_v1` 이 없는 환경에서는 대륙 스크립트 tick 이 직접 같은 구제를 합니다(`srv.legacyVoidRescue` 로 구분).
-- **구역 안내**(10틱마다, 바뀔 때만): 테마 섬 안전지대 `🛡 [안전지대] 벚꽃 마을 · 벚꽃 숲 & 버섯골 (Lv.11~20)`, 바깥 `⚔ [벚꽃 숲 & 버섯골] (권장 Lv.11~20)`. 기존 시작 섬 3구간 안내는 그대로.
+- **구역 안내**(10틱마다, 바뀔 때만): 테마 섬 안전지대 `🛡 [안전지대] 벚꽃 마을 · 벚꽃 숲 & 버섯골 (Lv.11~20)`, 바깥 `⚔ [벚꽃 숲 & 버섯골] (권장 Lv.11~20)`. 시작 섬은 광장 `(-180,150)` 기준 5종(안전지대 + 1~4구간, `docs/rrpg.md`).
 
 ## 통신 프로토콜
 
@@ -125,7 +130,7 @@ NeoForge 1.21.1 / KubeJS 2101.7.2 기준. 기존 `kubejs:rrpg` 공허 차원의 
 | `rrpg:map_state` | 서버 → 클라 | `ver, open(0/1), msg, msgOk, dim, unlocked(CSV), built(CSV), px, py, pz, yaw, cur, nav(poiId), navX, navZ, navName` |
 | `rrpg:map_act` | 클라 → 서버 | `act`: `open` · `refresh` · `warp`(+`island`) · `nav`(+`poi`) · `nav_stop` |
 
-- **워프**: 해금된 마을만 허용. 미생성 섬이면 `ensureIsland` 후 `execute in kubejs:rrpg run tp <name> <중심+0.5> 65 <중심+0.5> 0 0`.
+- **워프**: 해금된 마을만 허용. 미생성 섬이면 `ensureIsland` 후 `execute in kubejs:rrpg run tp <name> <village.x+0.5> 65 <village.z+0.5> 0 0` (테마 섬은 중심, 시작 섬은 `(-180,150) -> -179.5 65 150.5`).
   RRPG 밖에서 워프하면 기존 `/생활월드` 와 같은 `rrpg_return_pos` 에 복귀 좌표를 저장합니다.
 - **길 안내**: 목표는 해금된 섬의 POI. `player.persistentData.rrpg_nav_target` = `poiId|x|z|이름`.
   - 시작: 상태 메시지 `🧭 [벚꽃 숲] 길 안내를 시작했어요. 화면의 위치 핑을 따라가세요.` + `rrpg:map_state`(`nav`, `navX`, `navZ`, `navName`).
@@ -149,7 +154,8 @@ NeoForge 1.21.1 / KubeJS 2101.7.2 기준. 기존 `kubejs:rrpg` 공허 차원의 
 - **열기**: `/대륙지도` · `/RRPG지도` 명령어로만 엽니다(키 단축키 없음).
   열려 있을 때 `ESC`·`✕` 로 닫습니다. `M`·`N`(PlasmoVoice 음소거)·인벤토리 지도 탭과 충돌하지 않습니다.
 - **화면**(480×270 설계 좌표, 창 크기에 맞춰 비율 스케일): 바다 그라데이션 + 잔물결 →
-  9섬 픽셀 실루엣(2px 셀 · 기본/어두움/밝음/해안/얕은 바다 테두리 5톤 · 같은 톤 가로 런 병합으로 fill 호출 절약) →
+  9섬 픽셀 실루엣(2px 셀 · 기본/어두움/밝음/해안/얕은 바다 테두리 5톤 · 같은 톤 가로 런 병합으로 fill 호출 절약;
+  시작 섬은 반경 300 불규칙 해안선 + 부속 섬 8곳 = 2,355셀에 구간별 명암 — 1구간 밝음 → 4구간 어두움) →
   섬 이름 라벨 → 길 안내 점선 → 마커(사냥터·특수 → 포탈 → 마을 순) → 내 위치 핀 → 상단 바/탭/필터/줌/닫기 → 길 안내 패널 → 선택 패널 → 범례 → 툴팁 → 토스트.
 - **상단**: `지도` / `길 안내` 탭 · `▼ 대륙 필터` 버튼(전체 대륙 → 시작의 섬 → 초원·숲 군도 → 사막·설원 고원 → 저주받은 땅 → 고대 왕국·밀림 순환, 고르면 해당 대륙에 맞춰 자동 확대·중심 이동) ·
   제목 `RRPG 대륙 지도` · `전체` / `-` / `+` / `✕`.
@@ -174,7 +180,8 @@ NeoForge 1.21.1 / KubeJS 2101.7.2 기준. 기존 `kubejs:rrpg` 공허 차원의 
   클릭 → 선택 패널(이름 · 종류 · 레벨 + `[이동하기]`(마을 · 해금 시 활성) · `[길 안내]` · `[닫기]`) /
   **해금 마을 더블클릭(450ms 이내)** → 즉시 워프 후 화면 닫힘 / 잠긴 마을·지역은 버튼 비활성 + 토스트 안내.
 - **길 안내 탭**: 진행 중이면 `목표: … · 방향 거리 · [중지]`, 아래에 해금된 지역의 POI 목록(11줄 · 휠 스크롤 · 클릭하면 바로 길 안내 시작).
-- **줌/이동**: `+`/`-` 버튼 · 휠(0.185 → 1.05 px/block 8단계) · 빈 바다 드래그로 이동 · `전체` 로 초기화.
+- **줌/이동**: `+`/`-` 버튼 · 휠(0.17 → 1.05 px/block 8단계) · 빈 바다 드래그로 이동 · `전체` 로 초기화.
+- 시작 섬은 섬 이름 라벨이 남쪽 부속 섬 아래(`labelY`)에 놓이고, 대륙 필터(시작의 섬)는 부속 섬까지 포함한 `mapBounds` 로 맞춥니다.
 - **하단 범례 바**: `잠긴 마을 · 사냥터 · 보스 · 시련의 탑 · 정예 거처 · 사신 출몰지 · 포탈` + `휠: 확대/축소 · 드래그: 지도 이동 · 클릭: 선택 · 더블클릭: 마을 이동`.
 - 화면이 열려 있는 동안 2.5초 이상 상태가 오래되면 `refresh` 를 자동 요청합니다.
 
@@ -182,10 +189,10 @@ NeoForge 1.21.1 / KubeJS 2101.7.2 기준. 기존 `kubejs:rrpg` 공허 차원의 
 
 - `python3 audit_qa/run_all.py` (KJ_PACK=work/Create_rrpg_continent/pack/kubejs) — **ALL PASS**
   (Rhino 파스 86파일 · 재선언 0 · 블록 스코프 0 · 규칙 린트 fatal 0 · 이벤트 0 unknown · 채널 0 불일치 · 로드 스모크 통과).
-- `KJS_REPO=work/Create_navping/pack/kubejs python3 rrpg_continent_qa/run_qa.py` — 전용 QuickJS 하네스 **342항목 ALL PASS**:
+- `KJS_REPO=work/Create_navping/pack/kubejs python3 rrpg_continent_qa/run_qa.py` — 전용 QuickJS 하네스 **347항목 ALL PASS**:
   - 구문·재선언·스코프·린트 · 배치 블록 ID 레지스트리 대조
-  - 공용 데이터(9섬·64 POI·마커 간격·실루엣 5톤·지형 함수·해금 CSV)
-  - 부팅 시 시작 섬만 · 지도 워프 온디맨드 생성 · 8개 섬 전수 생성(지형/`fillbiome`/마을/포탈 제단/보스 투기장/시련 탑·정예 거처·사신 출몰지/사냥터 랜드마크/흙길/외곽 담장/공허 분리/재생성 결정성)
+  - 공용 데이터(9섬·68 POI·마커 간격·실루엣 5톤·지형 함수·해금 CSV · 시작 섬 v4 반경 300/구석 마을/구간별 실루엣·투영)
+  - 부팅 시 시작 섬(v4) 분할 생성(틱 예산 · 나뭇잎 persistent=true 전수) · 지도 워프 온디맨드 생성 · 8개 섬 전수 생성(지형/`fillbiome`/마을/포탈 제단/보스 투기장/시련 탑·정예 거처·사신 출몰지/사냥터 랜드마크/흙길/외곽 담장/공허 분리/재생성 결정성)
   - 보호(파괴·설치·폭발 · OP 허용) · 테마 섬 안전지대 · 몹 레벨 · 공허 구제(해금 섬 기준) · 구역 안내
   - 포탈 자동 해금(마을 중심·포탈 반경 4 · 6.5블록 밖 미해금) · 로드스톤/관문 우클릭 포탈 · OP 명령 · 지도 명령
   - 길 안내 시작 상태 메시지(위치 핑 안내) · 20틱 액션바 방향·거리 문구 없음 · 반경 6 도착 완료 · 다른 차원 이탈 자동 해제 · 중지 · 거부
@@ -195,9 +202,10 @@ NeoForge 1.21.1 / KubeJS 2101.7.2 기준. 기존 `kubejs:rrpg` 공허 차원의 
   - 거리/각도/카메라 기저 · 3D→2D 투영(정면·좌우·위·pitch·FOV 70/110·뒤쪽·도착 반경 6·기본 높이 68)
   - 가장자리 클램프(좌우 28 · 상하 36 · 대각·영벡터·작은 화면) · HUD 렌더(핀·펄스·배지·화살표·숨김 조건·3인칭·카메라 실패 대체) · 서버 연계
   - 미리보기 ops → `rrpg_navping_qa/preview_ping.py`
-- `KJS_REPO=work/Create_rrpg_continent/pack/kubejs python3 rrpg_qa/run_qa.py` — 기존 RRPG 539항목 **ALL PASS** (연계 수정 후 회귀 없음).
+- `KJS_REPO=work/Create_navping/pack/kubejs python3 rrpg_qa/run_qa.py` — RRPG 606항목 **ALL PASS** (시작 섬 v4 분할 생성 · 나뭇잎 persistent · 연계 수정 후 회귀 없음).
 - **미리보기 PNG**(실제 `RRPG_Map_Client_v1.js` 를 quickjs 목에서 렌더한 `GuiGraphics.fill/drawString` 기록을 1280×720 으로 다시 칠함):
   - `downloads/RRPG_대륙지도_미리보기.png` — 기본 화면(전체 대륙 · 시작/벚꽃 숲/호박숲 해금 · 시작 광장→벚꽃 숲 길 안내)
   - `downloads/RRPG_대륙지도_미리보기_호버.png` · `…_선택.png` · `…_길안내.png` · `…_대륙필터.png`
+  - `downloads/RRPG_시작섬_예시_미리보기.png` — 시작 섬 v4 지형 탑뷰(구간 명암·도로·연못/개울·POI 표시) + 대륙 지도 표시 모습 합성(`work/rrpg_ref/make_preview.py`).
   - 생성기: `rrpg_continent_qa/preview.py` (run_qa.py 가 `last_ops.json` 을 남기면 언제든 다시 렌더 가능)
 - **길 안내 3D 핑 미리보기**: `downloads/RRPG_길안내_핑_미리보기.png` — 실제 `RRPG_NavPing_Client_v1.js` 의 `RenderGuiEvent$Post` 렌더 기록을 인게임 스크린샷 스타일 장면 위에 합성(왼쪽: 시야 안 골드 핀·이름·`37m` 배지, 오른쪽: 시야 밖 가장자리 금색 화살표·배지). 생성기 `rrpg_navping_qa/preview_ping.py`.

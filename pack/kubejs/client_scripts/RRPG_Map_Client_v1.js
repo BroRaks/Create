@@ -316,6 +316,13 @@
     for (var i = 0; i < c.islands.length; i++) {
       var isl = W.islandById(c.islands[i])
       if (!isl) continue
+      if (isl.mapBounds) {
+        if (isl.mapBounds.x0 < minX) minX = isl.mapBounds.x0
+        if (isl.mapBounds.x1 > maxX) maxX = isl.mapBounds.x1
+        if (isl.mapBounds.y0 < minY) minY = isl.mapBounds.y0
+        if (isl.mapBounds.y1 > maxY) maxY = isl.mapBounds.y1
+        continue
+      }
       if (isl.mxc - isl.mr < minX) minX = isl.mxc - isl.mr
       if (isl.mxc + isl.mr > maxX) maxX = isl.mxc + isl.mr
       if (isl.myc - isl.mr < minY) minY = isl.myc - isl.mr
@@ -488,7 +495,8 @@
       var isl = W.ISLANDS[i]
       if (!islandVisible(isl)) continue
       var sx = projectMapX(isl.mxc)
-      var sy = projectMapY(isl.myc + isl.mr + 3)
+      var labelBase = (isl.labelY !== undefined) ? isl.labelY : (isl.myc + isl.mr + 3)
+      var sy = projectMapY(labelBase)
       if (sy > 236) sy = 236
       var un = isUnlocked(isl.id)
       var label = isl.short

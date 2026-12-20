@@ -169,7 +169,7 @@
       var ok = false
       try {
         if (typeof SRV.isIslandBuilt === 'function') ok = SRV.isIslandBuilt(p.server, isl.id)
-        else if (isl.builtBy === 'legacy') ok = String(p.server.persistentData.getString('rrpg_built_v3') || '') === '1'
+        else if (isl.builtBy === 'legacy') ok = String(p.server.persistentData.getString(W.STARTER_BUILT_KEY || 'rrpg_built_v4') || '') === '1'
         else ok = String(p.server.persistentData.getString(W.builtFlagKey(isl.id)) || '') === '1'
       } catch (eB) { ok = false }
       if (ok) built.push(isl.id)
@@ -236,7 +236,15 @@
   }
   function ensureIslandBuilt(server, isl) {
     if (!isl) return false
-    if (isl.builtBy === 'legacy') return true
+    if (isl.builtBy === 'legacy') {
+      if (typeof SRV.isIslandBuilt === 'function') {
+        try { if (SRV.isIslandBuilt(server, isl.id)) return true } catch (e0) {}
+      }
+      if (typeof SRV.ensureStarter === 'function') {
+        try { return !!SRV.ensureStarter(server) } catch (e1) { return false }
+      }
+      return false
+    }
     if (typeof SRV.ensureIsland === 'function') return !!SRV.ensureIsland(server, isl.id)
     try { return String(server.persistentData.getString(W.builtFlagKey(isl.id)) || '') === '1' } catch (e) { return false }
   }
@@ -244,9 +252,9 @@
     var server = null
     try { server = p.server } catch (e0) { server = null }
     if (!server) return false
-    var x = isl.center.x + 0.5
+    var x = isl.village.x + 0.5
     var y = W.TOP_Y + 1
-    var z = isl.center.z + 0.5
+    var z = isl.village.z + 0.5
     try {
       server.runCommandSilent('execute in ' + DIM + ' run tp ' + playerName(p) + ' ' + fmt(x) + ' ' + fmt(y) + ' ' + fmt(z) + ' 0 0')
       return true
@@ -268,7 +276,8 @@
     try { server = p.server } catch (e0) { server = null }
     if (!server) return false
     if (!ensureIslandBuilt(server, isl)) {
-      sendState(p, { open: 0, msg: '[' + isl.name + '] 섬을 생성하지 못했어요. 잠시 뒤 다시 시도해 주세요.', msgOk: false })
+      var waitMsg = isl.builtBy === 'legacy' ? '시작 섬을 새로 만드는 중이에요. 잠시 뒤 다시 시도해 주세요.' : ('[' + isl.name + '] 섬을 생성하지 못했어요. 잠시 뒤 다시 시도해 주세요.')
+      sendState(p, { open: 0, msg: waitMsg, msgOk: false })
       return false
     }
     saveReturnIfNeeded(p)
@@ -295,7 +304,7 @@
     try { server = p.server } catch (e0) { server = null }
     if (!server) return false
     if (!ensureIslandBuilt(server, target)) {
-      tell(p, '§c[' + target.name + '] 섬을 생성하지 못했어요. 잠시 뒤 다시 시도해 주세요.')
+      tell(p, target.builtBy === 'legacy' ? '§e시작 섬을 새로 만드는 중이에요. 잠시 뒤 다시 시도해 주세요.' : ('§c[' + target.name + '] 섬을 생성하지 못했어요. 잠시 뒤 다시 시도해 주세요.'))
       return true
     }
     saveReturnIfNeeded(p)
@@ -327,7 +336,7 @@
     var server = null
     try { server = p.server } catch (e0) { server = null }
     if (server && isl && !ensureIslandBuilt(server, isl)) {
-      sendState(p, { open: 0, msg: '[' + isl.name + '] 섬을 생성하지 못했어요.', msgOk: false })
+      sendState(p, { open: 0, msg: isl.builtBy === 'legacy' ? '시작 섬을 새로 만드는 중이에요.' : ('[' + isl.name + '] 섬을 생성하지 못했어요.'), msgOk: false })
       return false
     }
     var nav = { poi: poi.id, x: poi.x, z: poi.z, name: poi.name }
@@ -377,7 +386,7 @@
     var isl = W.islandAt(px, pz, 1)
     if (isl) {
       var unlocked = unlockedOf(p)
-      var vdx = px - isl.center.x, vdz = pz - isl.center.z
+      var vdx = px - isl.village.x, vdz = pz - isl.village.z
       var nearVillage = (vdx * vdx + vdz * vdz) <= (PORTAL_R * PORTAL_R)
       if (nearVillage && isl.builtBy !== 'legacy' && !unlocked[isl.id]) unlockIsland(p, isl.id, false)
       var portal = W.portalPoiOf(isl.id)
