@@ -20,6 +20,13 @@
 //   (2026-12-20 자체 거리 기반 레벨링·스탯 배수·EntityEvents.spawned 훅 제거 — 이 스크립트는 몹 스탯을 만지지 않는다.
 //    구간 안내 문구·표지판의 권장 Lv.x~y 는 섬 설계 구간 값이다.)
 //
+// ── 모래·자갈 낙하 방지 ───────────────────────────────────────
+//   · 지표가 모래/자갈(중력 블록)인 열은 아래 토양을 중력 없는 블록(사암/흙)으로 깔고,
+//     그 아래 심층 돌 지지층을 최소 1층 보장한다. 예전에는 얕은 가장자리 열(depth<=3)에
+//     심층층이 생기지 않아 모래·자갈 아래가 공허였고, 그대로 떨어져 사라졌다.
+//   · 이미 생성된 섬은 부팅 때 1회 복구 스캔(rrpgRepairTick)이 설계상 모래/자갈 열만 골라
+//     비어 있는 지지층과 떨어져 나간 표면을 아래층부터 채운다 (재생성 아님 · 기존 블록은 덮지 않음).
+//
 // ── 나뭇잎 ─────────────────────────────────────────────────────
 //   모든 *_leaves 블록은 rrpgState() 가 자동으로 persistent=true 상태로 바꿔 배치한다 — 시간이 지나도 사라지지 않는다.
 //
@@ -47,6 +54,7 @@ var RRPG_LEGACY_BUILT_KEY = 'rrpg_built_v6'
 var RRPG_LEGACY5_BUILT_KEY = 'rrpg_built_v5'
 var RRPG_LEGACY4_BUILT_KEY = 'rrpg_built_v4'
 var RRPG_LEGACY3_BUILT_KEY = 'rrpg_built_v3'
+var RRPG_GRAVITY_REPAIR_KEY = 'rrpg_gravity_repair_v1'
 var RRPG_RETURN_KEY = 'rrpg_return_pos'
 var RRPG_LAST_DIM_KEY = 'rrpg_last_dim'
 
@@ -123,6 +131,8 @@ var RRPG_RESCUE_COUNT = 0
 
 // 분할 생성 작업 상태 (null 이면 생성 중 아님)
 var RRPG_JOB = null
+// 기존 섬 모래·자갈 지지층 1회 복구 작업 상태 (null 이면 복구 중 아님)
+var RRPG_REPAIR = null
 // 2026-12-20 지시 — 기존 5ms/800의 4배속(20ms/3,200블록). 1틱 50ms 이내라 워치독에 안전하고 생성 시간이 1/4로 줄어든다.
 //   · fill 명령 1회 한도 32,768블록(rrpgFullClearCmds)·forceload 238청크(≤256) 한도는 그대로 지킨다.
 var RRPG_TICK_BUDGET_MS = 20
@@ -364,9 +374,11 @@ function rrpgSurfaceId(x, z, h) {
 }
 
 function rrpgSoilId(surfaceId) {
-  if (surfaceId === 'minecraft:sand') return 'minecraft:sand'
+  // 모래·자갈은 중력 블록이라 아래 토양까지 모래로 깔면 열 전체가 공허로 떨어진다.
+  // 토양은 반드시 중력 없는 블록(모래→사암, 자갈→흙)으로 깐다.
+  if (surfaceId === 'minecraft:sand') return 'minecraft:sandstone'
   if (surfaceId === 'minecraft:clay') return 'minecraft:clay'
-  if (surfaceId === 'minecraft:gravel') return 'minecraft:sand'
+  if (surfaceId === 'minecraft:gravel') return 'minecraft:dirt'
   if (surfaceId === 'minecraft:stone' || surfaceId === 'minecraft:deepslate' || surfaceId === 'minecraft:cobbled_deepslate') return 'minecraft:cobbled_deepslate'
   return 'minecraft:dirt'
 }
@@ -1293,13 +1305,99 @@ function rrpgBuildColumn(level, starter, x, z) {
   var spike = Math.sin(x * 0.53 + 0.3) * Math.sin(z * 0.47 + 1.1)
   if (spike > 0.8) thick += (spike - 0.8) * 9
   var depth = Math.round(thick)
-  if (depth < 2) depth = 2
+  // 최소 4층(지표+토양2+심층1)을 보장한다. depth<=3이면 심층 루프가 한 층도 안 돌아
+  // 토양 아래가 공허가 되고, 모래·자갈 열은 그대로 떨어져 사라진다.
+  if (depth < 4) depth = 4
   var yb = h - depth + 1
   if (yb < 40) yb = 40
   for (var y = h - 3; y >= yb; y--) {
     rrpgPlaceId(level, x, y, z, rrpgDeepId(x, y, z, zone, yb, false))
   }
   if (x === RRPG_VILLAGE_X && z === RRPG_VILLAGE_Z) rrpgPlaceId(level, x, 53, z, 'minecraft:bedrock')
+}
+
+// ── 기존 섬 모래·자갈 지지층 1회 복구 ─────────────────────────
+// 설계상 지표가 모래/자갈인 열만 골라, 비어 있는 지지층(심층→토양→표면 순)과
+// 떨어져 나간 표면을 채운다. 이미 있는 블록은 덮지 않으므로 장식·OP 수정은 그대로 남는다.
+// 섬 전체를 한 번에 스캔하면 워치독에 걸리므로 생성기와 같은 틱 예산으로 나눠 돈다.
+function rrpgIsGravitySurface(id) {
+  return id === 'minecraft:sand' || id === 'minecraft:gravel'
+}
+
+function rrpgRepairFillIfEmpty(level, x, y, z, id, allowWater) {
+  var cur = rrpgBlockIdAt(level, x, y, z)
+  if (cur !== 'minecraft:air' && cur !== 'minecraft:cave_air' && !(allowWater && cur === 'minecraft:water')) return 0
+  return rrpgPlaceId(level, x, y, z, id) ? 1 : 0
+}
+
+function rrpgRepairColumn(level, x, z) {
+  var h = rrpgHeightAt(x, z)
+  var zone = rrpgZoneOf(x, z)
+  RRPG_COL.x = x; RRPG_COL.z = z
+  RRPG_COL.sr = RRPG_W.shapeRadius(rrpgStarterIsland(), x, z)
+  RRPG_COL.zone = zone; RRPG_COL.h = h
+  var surf = rrpgSurfaceId(x, z, h)
+  if (!rrpgIsGravitySurface(surf)) return 0
+  var soil = rrpgSoilId(surf)
+  var filled = 0
+  // 아래층부터 채워야 새로 놓는 모래·자갈이 지지층 위에서 바로 선다.
+  if (h < 64) {
+    filled += rrpgRepairFillIfEmpty(level, x, h - 2, z, 'minecraft:stone', false)
+    filled += rrpgRepairFillIfEmpty(level, x, h - 1, z, soil, true)
+    filled += rrpgRepairFillIfEmpty(level, x, h, z, surf, true)
+    if (h === 62) filled += rrpgRepairFillIfEmpty(level, x, 63, z, 'minecraft:water', false)
+    return filled
+  }
+  filled += rrpgRepairFillIfEmpty(level, x, h - 3, z, rrpgDeepId(x, h - 3, z, zone, h - 3, false), false)
+  filled += rrpgRepairFillIfEmpty(level, x, h - 2, z, soil, false)
+  filled += rrpgRepairFillIfEmpty(level, x, h - 1, z, soil, false)
+  filled += rrpgRepairFillIfEmpty(level, x, h, z, surf, false)
+  return filled
+}
+
+function rrpgStartGravityRepair(server) {
+  if (RRPG_REPAIR || RRPG_JOB || !RRPG_W) return false
+  var level = null
+  try { level = server.getLevel(RRPG_DIM) } catch (eL) { level = null }
+  if (!level) return false
+  RRPG_REPAIR = {
+    server: server, level: level, x: -RRPG_SCAN_R, z: -RRPG_SCAN_R,
+    checked: 0, filled: 0, startedAt: Date.now()
+  }
+  console.info('[RRPG] 모래·자갈 지지층 복구 시작 — 떨어진 표면과 빈 지지층을 채웁니다 (재생성 아님)')
+  return true
+}
+
+function rrpgRepairTick(server) {
+  var job = RRPG_REPAIR
+  if (!job) return
+  if (!server) server = job.server
+  var deadline = Date.now() + RRPG_TICK_BUDGET_MS
+  var startPlaced = RRPG_PLACED_COUNT
+  var starter = rrpgStarterIsland()
+  var colCount = 0
+  try {
+    while (job.z <= RRPG_SCAN_R) {
+      var x = job.x, z = job.z
+      if (Math.sqrt(x * x + z * z) <= RRPG_W.shapeRadius(starter, x, z)) {
+        job.checked++
+        job.filled += rrpgRepairColumn(job.level, x, z)
+      }
+      job.x++
+      if (job.x > RRPG_SCAN_R) { job.x = -RRPG_SCAN_R; job.z++; colCount = 0 }
+      colCount++
+      if ((RRPG_PLACED_COUNT - startPlaced) >= RRPG_MAX_OPS_PER_TICK) return
+      if ((colCount & 31) === 0 && Date.now() >= deadline) return
+    }
+  } catch (eRepair) {
+    // 실패하면 완료 표식을 남기지 않아 다음 부팅 때 다시 시도한다.
+    console.error('[RRPG] 모래·자갈 지지층 복구 오류: ' + eRepair)
+    RRPG_REPAIR = null
+    return
+  }
+  try { server.persistentData.putString(RRPG_GRAVITY_REPAIR_KEY, '1') } catch (eS) {}
+  console.info('[RRPG] 모래·자갈 지지층 복구 완료 — 검사 열 ' + job.checked + ' · 채운 블록 ' + job.filled + ' · ' + (Date.now() - job.startedAt) + 'ms')
+  RRPG_REPAIR = null
 }
 
 function rrpgBuildWaitingPlatform(level) {
@@ -1387,6 +1485,7 @@ function rrpgStartBuild(server, force) {
   if (!server) return false
   if (!RRPG_W) { console.error('[RRPG] 공용 설정(RRPG_World_Shared_v1.js) 없이는 시작 섬을 만들 수 없어요.'); return false }
   if (RRPG_JOB) return false
+  RRPG_REPAIR = null // 재생성이 시작되면 복구 스캔은 중단한다 (새 섬은 지지층이 보장됨)
   var level = null
   try { level = server.getLevel(RRPG_DIM) } catch (eL) { level = null }
   if (!level) {
@@ -2686,6 +2785,8 @@ function rrpgJobFinish(job) {
   var good = ok && RRPG_BUILD_ERRORS === 0
   if (good) {
     try { job.server.persistentData.putString(RRPG_BUILT_KEY, '1') } catch (eS) {}
+    // 새로 지은 섬은 모래·자갈 지지층이 보장되므로 복구 스캔이 필요 없다.
+    try { job.server.persistentData.putString(RRPG_GRAVITY_REPAIR_KEY, '1') } catch (eR) {}
     console.info('[RRPG] 시작 섬 생성 완료 — ' + ms + 'ms · 배치 ' + RRPG_PLACED_COUNT + ' · 명령 ' + RRPG_CMD_COUNT + ' · 배치 오류 ' + RRPG_BUILD_ERRORS + ' (v7 4구역 · 초원/숲/어두운 숲/늪지 · 반경 ' + RRPG_RADIUS + ')')
   } else {
     console.error('[RRPG] 시작 섬 생성 확인 실패 — 검증=' + ok + ' · 배치 오류 ' + RRPG_BUILD_ERRORS + ' · 다음 요청 때 다시 시도')
@@ -3258,7 +3359,9 @@ ServerEvents.loaded(function (event) {
   try {
     var built = String(event.server.persistentData.getString(RRPG_BUILT_KEY) || '') === '1'
     if (built) {
-      console.info('[RRPG] 사냥터 섬 이미 생성됨 (건너뜀)')
+      var repaired = String(event.server.persistentData.getString(RRPG_GRAVITY_REPAIR_KEY) || '') === '1'
+      if (!repaired) rrpgStartGravityRepair(event.server)
+      else console.info('[RRPG] 사냥터 섬 이미 생성됨 (건너뜀)')
       return
     }
     rrpgEnsureBuilt(event.server, false)
@@ -3273,6 +3376,7 @@ ServerEvents.tick(function (event) {
     var srv = null
     try { srv = event.server } catch (e0) { srv = null }
     if (RRPG_JOB) rrpgBuildTick(srv || RRPG_JOB.server)
+    else if (RRPG_REPAIR) rrpgRepairTick(srv || RRPG_REPAIR.server)
   } catch (e) {
     rrpgWarnOnce('server_tick', e)
   }
