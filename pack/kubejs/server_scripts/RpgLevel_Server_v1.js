@@ -320,7 +320,8 @@
     if (inRrpg) {
       setModifier(p, 'ATTACK_DAMAGE', 'raks:rpg_str', st.str * 0.4, OP_ADD)
       setModifier(p, 'MAX_HEALTH', 'raks:rpg_vit', st.vit * 2, OP_ADD)
-      setModifier(p, 'MOVEMENT_SPEED', 'raks:rpg_agi_move', st.agi * 0.004, OP_MULT_BASE)
+      // 민첩은 공격 속도만 — 옛 이동 속도 모디파이어가 남아 있으면 떼어낸다
+      removeModifier(p, 'MOVEMENT_SPEED', 'raks:rpg_agi_move')
       setModifier(p, 'ATTACK_SPEED', 'raks:rpg_agi_atk', st.agi * 0.008, OP_MULT_BASE)
       setModifier(p, 'LUCK', 'raks:rpg_luk', st.luk * 1, OP_ADD)
     } else {

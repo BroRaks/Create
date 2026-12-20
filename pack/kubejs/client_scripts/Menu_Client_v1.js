@@ -931,7 +931,7 @@
   var RPG_STAT_ROWS = [
     { id: 'str', label: '힘', desc: '공격력 +0.4', icon: 'knight' },
     { id: 'vit', label: '체력', desc: '최대 체력 +2', icon: 'crest' },
-    { id: 'agi', label: '민첩', desc: '이동 +0.4% · 공격 속도 +0.8%', icon: 'feet' },
+    { id: 'agi', label: '민첩', desc: '공격 속도 +0.8%', icon: 'feet' },
     { id: 'luk', label: '행운', desc: '행운 +1', icon: 'trinket' }
   ]
 
