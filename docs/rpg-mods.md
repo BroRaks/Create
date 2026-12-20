@@ -1,16 +1,22 @@
-# 📦 RPG 모드 22종 + 선행 9종 추가 · 자연 스폰·구조물 차단 (1차 19종 → 2차 +4종 → 3차 +1종 Remnants: RPG Mobs)
+# 📦 RPG 모드 21종 + 선행 5종 추가 · 자연 스폰·구조물 차단 (1차 19종 유지 + 2차 잔존 RpgMounts · Remnants: RPG Mobs)
 
 NeoForge 1.21.1 / NeoForge 21.1.268 / KubeJS 2101.7.2 기준. 형락님 확정(2026-12-20)
 **"1번 빼고, 2번 바이옴 안건드는걸로"** · **"기본 world에는 스폰하지 않게 하고
 RRPG 월드에도 자연스폰 안하고 따로 몹으로 만들꺼야"** · **"응 우리꺼 빼고"**(RRPG 자체 몹 레벨링 제거,
-Remnants: RPG Mobs 로 대체) · **"기본월드는 레벨안걸리게 가능하지?"**
+Remnants: RPG Mobs 로 대체) · **"기본월드는 레벨안걸리게 가능하지?"** · **"Cataclysm: Spellbooks (+ M Iron's Spells 이건빼"**
+· **"Cataclysm's Rise Mowzie's Cataclysm 이거도 빼"**
 
-- 1차(25개 jar): RPG 모드 19항목(24개 jar) + 선행 라이브러리 5종 + Easy NPC Config UI 1개
+- 1차(25개 jar): RPG 모드 19항목(24개 jar) + 선행 라이브러리 5종 + Easy NPC Config UI 1개 — **현재 유지**
 - 2차(8개 jar, 2026-12-20 00:22 `cataclysm_rise, cataclysm_spellbooks, mowzies_cataclysm, rpg-mobs, rpg-mounts` 요청):
   Cataclysm's Rise · Cataclysm: Spellbooks(+선행 AzureLib · Ace's Spell Utils · Iron's Spells 'n Spellbooks · Iron's Lib)
   · Mowzie's Cataclysm · RpgMounts. Remnants | RPG Mobs(`rpg-mobs`)는 이때 제외했다가(근거는 6-2)
   형락님이 우리 자체 레벨링을 빼고 넣기로 정해 **3차로 추가**(7장)
 - 3차(1개 jar, 2026-12-20): **Remnants: RPG Mobs 3.3.0** — RRPG_Server_v1.js 자체 몹 레벨링(Lv.1~10) 제거 후 단독 레벨링 담당
+- **2차분 중 7개 jar 제거(2026-12-20 "Cataclysm: Spellbooks (+ M Iron's Spells 이건빼" · "Cataclysm's Rise Mowzie's Cataclysm 이거도 빼")**:
+  Cataclysm: Spellbooks · Iron's Spells 'n Spellbooks · Cataclysm's Rise · Mowzie's Cataclysm 과 선행 AzureLib ·
+  Ace's Spell Utils · Iron's Lib 를 빼고, **2차분은 `remnant_mobs`(Remnants: RPG Mobs) · `rpgmounts`(RpgMounts) 2개만 남았다**(8장).
+  그 결과 RPG 모드 **19(1차) + 1(RpgMounts) + 1(Remnants) = 21종**, 자연 스폰 차단 네임스페이스 **19개**(1차 그대로),
+  구조물 차단 덮어쓰기 **92개**(1차 그대로), 선행 라이브러리도 **1차 5종(+Easy NPC Config UI) 그대로**
 - 제외: Saint's Dragons(1.20.1 전용), Alex's Caves(+Citadel/CodxLib), Creatures and Beasts Continued,
   Luminous Overworld / Nether / Tag
 - 릴리즈 태그와 `PATCH_NOTES.txt` 는 건드리지 않음
@@ -57,37 +63,30 @@ Remnants: RPG Mobs 로 대체) · **"기본월드는 레벨안걸리게 가능�
   `build_pack.py pack ...` 을 실행하므로 추가 설정 없이 동작한다. 다른 인스턴스 폴더를 빌드할 때는
   조각을 끼워 넣지 않는다.
 
-### 1-2. 2차·3차 추가 jar (`pack/mods/`, 9개)
+### 1-2. 2차·3차 추가 jar (`pack/mods/`, 현재 2개 — 2차분 잔존)
 
 | 모드 | 파일 | modId | 비고 |
 |---|---|---|---|
-| Cataclysm's Rise | `cataclysm_rise-1.1.3.jar` | `cataclysm_rise` | CyberRat2. **엔티티·구조물·바이옴 없음** — 구조물 위치 아이템 5종 + 레시피. 코드가 `com.github.L_Ender.cataclysm.*` 직접 참조(Cataclysm 3.33 필요), 구조물 태그는 `block_factorys_bosses:*` 구조물 참조 |
-| Mowzie's Cataclysm | `mowzies_cataclysm-1.2.2.jar` | `mowzies_cataclysm` | CyberRat2. **엔티티·구조물·바이옴 없음** — 구조물 위치 아이템 4종 + 레시피. 필수 `cataclysm [2.13,)`(3.33 OK) · `mowziesmobs [1.6.4,)`(1.8.2 OK) |
-| Cataclysm: Spellbooks | `cataclysm_spellbooks-1.1.15-1.21.jar` | `cataclysm_spellbooks` | Cataclysm × Iron's Spells 통합(방어구·주문서·주문·소환수). neoforge [21.1.219,) · azurelib [3.1.0,) · aces_spell_utils [1.1.6,), Modrinth 필수 의존성에 `l_enders-cataclysm` · `irons_spellbooks` 포함. 구조물 없음 |
-| AzureLib | `azurelib-neo-1.21.1-3.2.12.jar` | `azurelib` | Cataclysm: Spellbooks 선행 애니메이션 라이브러리. Better Combat 호환 mixin(옵션, required=false) 포함 |
-| Ace's Spell Utils | `aces_spell_utils-1.2.7.5-1.21.1.jar` | `aces_spell_utils` | Iron's Spells 애드온 API. **엔티티 타입 등록 없음**(`test_boss` 는 텍스처·언어 키만). Modrinth 필수 의존성 `irons_spellbooks` |
-| Iron's Spells 'n Spellbooks | `irons_spellbooks-1.21.1-3.16.5.jar` | `irons_spellbooks` | Cataclysm: Spellbooks 필수. 엔티티 95키. geckolib 4.9.6 · playeranimator 2.0.4+1.21.1 · curios 9.6.1+1.21.1 · irons_lib 2.5.0 충족 |
-| Iron's Lib | `irons_lib-1.21.1-2.5.0.jar` | `irons_lib` | Iron's Spells 필수 `[1.21.1-2,1.21.1-3)`. neoforge [21.1.221,) · minecraft [1.21.1] |
 | RpgMounts for servers | `rpgmounts-0.9.5.jar` | `epicka` | SirDrake2. **엔티티·월드젠 없음** — 탈것 유틸리티(아이템 5종 · `/rpgmounts` 명령 · 키바인드 3종). modId ≠ 이름 |
 | Remnants: RPG Mobs (3차) | `remnant_mobs-neoforge-1.21.1-3.3.0.jar` | `remnant_mobs` | NightBeam Studio. **엔티티·구조물·바이옴 없음** — 모든 적대 몹에 레벨·등급·특성·이름표 부여. CurseForge 공식 파일(sha1 `f320894acfbfa34037076fa96c17daec179e52a7`). 기본 월드는 `pack/config/remnant_mobs/levels.json` 밴드 0..0 으로 제외(7장) |
 
-- 2차 8개 파일 모두 Modrinth 공식 파일명·sha1 일치 확인(25MB 미만이라 조각 분할 없음).
-- Iron's Lib 의 geckolib 표기는 브래킷 없는 soft 표기 `4.9.3`(설치 4.9.6). NeoForge soft requirement 라
-  로드 차단이 아니다(같은 형식의 팩 기존 모드 예: Legendary Monsters 의 neoforge `1.20.1,1.21.1`).
-- `cataclysm_rise` toml 은 Cataclysm 을 의존성으로 선언하지 않지만 바이트코드가 Cataclysm 클래스를 직접
-  참조한다(3.33 있음). `block_factorys_bosses`·`mowziesmobs` 구조물 태그 대상 구조물도 팩에 확인.
-- Cataclysm: Spellbooks 는 Modrinth 필수 의존성 4개(`aces_spell_utils` · `l_enders-cataclysm` · `azurelib` ·
-  `irons_spellbooks`)를 명시한다. Iron's Spells 는 최신 1.21.1 빌드 3.16.5(2026-12-19) + Iron's Lib 2.5.0(2026-12-16) 조합.
+- **제거된 2차 jar 7개(8장)**: `cataclysm_spellbooks-1.1.15-1.21.jar`(Cataclysm: Spellbooks) ·
+  `irons_spellbooks-1.21.1-3.16.5.jar`(Iron's Spells 'n Spellbooks) · `irons_lib-1.21.1-2.5.0.jar`(Iron's Lib) ·
+  `aces_spell_utils-1.2.7.5-1.21.1.jar`(Ace's Spell Utils) · `azurelib-neo-1.21.1-3.2.12.jar`(AzureLib) ·
+  `cataclysm_rise-1.1.3.jar`(Cataclysm's Rise) · `mowzies_cataclysm-1.2.2.jar`(Mowzie's Cataclysm).
+  세 라이브러리(`azurelib`·`aces_spell_utils`·`irons_lib`)를 쓰는 다른 모드도, 제거한 두 연결 모드를 쓰는 다른 모드도
+  팩에 없다(전체 jar 의존성·클래스 참조 교차 검증).
+- 1차 19종 + 선행 5종(+Easy NPC Config UI)은 그대로다. 남은 2차분 2개(RpgMounts·Remnants)는 Modrinth/CurseForge 공식 파일과 sha1 일치, 25MB 미만이라 조각 분할 없음. L'Ender's Cataclysm 은 1차의 `pack-builder/split-mods/cataclysm-3.33.jar.part1~3` 그대로.
 
-## 2. 자연 스폰 차단 (기본 월드 = RPG 모드 21종 · RRPG = 모든 몹)
+## 2. 자연 스폰 차단 (기본 월드 = RPG 모드 19종 · RRPG = 모든 몹)
 
-- **기본 월드 3종**(`minecraft:overworld` · `minecraft:the_nether` · `minecraft:the_end`) — 아래 21개
+- **기본 월드 3종**(`minecraft:overworld` · `minecraft:the_nether` · `minecraft:the_end`) — 아래 19개
   RPG 모드의 몹만 자연 스폰을 막는다. 바닐라 좀비·동물 등은 정상 스폰된다.
 - **RRPG 차원**(`kubejs:rrpg`) — 모드 여부와 상관없이 **모든 몹(바닐라 기본 몹·동물·기존 모드 몹 전부)** 의
   자연 스폰을 막는다(2026-12-20 갱신: "RRPG 월드에도 자연스폰 안하고 따로 몹으로 만들꺼야").
   직접 소환(`/summon` · 스폰 알 · 스포너 · KubeJS 소환수)은 그대로 허용한다.
 
-### 2-1. 21개 모드의 실제 엔티티 네임스페이스 (jar 에서 직접 확인)
+### 2-1. 19개 모드의 실제 엔티티 네임스페이스 (jar 에서 직접 확인)
 
 각 jar 의 `assets/<ns>/lang/en_us.json` 의 `entity.<ns>.*` 키, `neoforge:add_spawns` 의
 `spawners.type`, `data/<ns>/` 로 확인했다. modId 와 다른 것에 주의.
@@ -113,14 +112,11 @@ Remnants: RPG Mobs 로 대체) · **"기본월드는 레벨안걸리게 가능�
 | Luminous: Beasts | `luminous_beasts` | `luminous_beasts` |
 | Luminous: Halloween | `luminous_halloween` | `luminous_halloween` |
 | Luminous: Butterflies | `luminous_butterflies` | `luminous_butterflies` |
-| Cataclysm: Spellbooks | `cataclysm_spellbooks` | `cataclysm_spellbooks` |
-| Iron's Spells 'n Spellbooks | `irons_spellbooks` | `irons_spellbooks` |
 
-- 2차 추가 중 엔티티를 등록하는 것은 `cataclysm_spellbooks`(엔티티 키 33개 — `summoned_*` 소환수·`nameless_sorcerer`(WIP)·투사체 등,
-  자연 스폰 데이터는 없지만 향후 대비해 차단 목록에 넣음)와 `irons_spellbooks`(엔티티 키 95개 — `necromancer` 는
-  `neoforge:add_spawns`(오버월드, weight 18)로 자연 스폰, 나머지는 구조물·스포너·소환수) 둘뿐이다.
-- `cataclysm_rise` · `mowzies_cataclysm` · `azurelib` · `aces_spell_utils` · `irons_lib` · `epicka`(RpgMounts)는
-  엔티티 타입을 등록하지 않아 `spawn.json`·`BLOCK_NS` 에 넣지 않는다.
+- 2차로 넣었다가 8장에서 제거한 `cataclysm_spellbooks`(엔티티 키 33개) · `irons_spellbooks`(엔티티 키 95개)는
+  목록에서도 빠졌다 → **19개 네임스페이스**(1차 그대로).
+- `epicka`(RpgMounts) · `remnant_mobs`(Remnants)는 엔티티 타입을 등록하지 않아 `spawn.json`·`BLOCK_NS` 에 넣지 않는다.
+  (2차분이던 `cataclysm_rise` · `mowzies_cataclysm` 도 엔티티가 없었고 8장에서 jar 자체가 제거됐다.)
 
 ### 2-2. 1차 — InControl `pack/config/incontrol/spawn.json`
 
@@ -130,14 +126,14 @@ Remnants: RPG Mobs 로 대체) · **"기본월드는 레벨안걸리게 가능�
 
 | 규칙 | `when` | 대상 | 조건 |
 |---|---|---|---|
-| 1 | 생략 = `POSITION` | `MobSpawnEvent.PositionCheck` → 결과 `FAIL` | 21개 모드 · 4개 차원 · 4개 사유 |
-| 2 | `finalize` | `FinalizeSpawnEvent` → `setCanceled(true)` + `setSpawnCancelled(true)` | 21개 모드 · 4개 차원 · 4개 사유 |
+| 1 | 생략 = `POSITION` | `MobSpawnEvent.PositionCheck` → 결과 `FAIL` | 19개 모드 · 4개 차원 · 4개 사유 |
+| 2 | `finalize` | `FinalizeSpawnEvent` → `setCanceled(true)` + `setSpawnCancelled(true)` | 19개 모드 · 4개 차원 · 4개 사유 |
 | 3 | 생략 = `POSITION` | `MobSpawnEvent.PositionCheck` → 결과 `FAIL` | **`kubejs:rrpg` 차원 전체(모든 몹)** · 5개 사유 |
 | 4 | `finalize` | `FinalizeSpawnEvent` → `setCanceled(true)` + `setSpawnCancelled(true)` | **`kubejs:rrpg` 차원 전체(모든 몹)** · 5개 사유 |
 
-규칙 1·2 (2차 추가로 21개 RPG 모드):
+규칙 1·2 (19개 RPG 모드 — 1차 19종 그대로, 2차 추가분 2개는 8장에서 제거):
 
-- `"mod"`: 위 21개 네임스페이스 (InControl `mod` 검사는 엔티티 타입의 레지스트리 네임스페이스와 비교)
+- `"mod"`: 위 19개 네임스페이스 (InControl `mod` 검사는 엔티티 타입의 레지스트리 네임스페이스와 비교)
 - `"dimension"`: `minecraft:overworld`, `minecraft:the_nether`, `minecraft:the_end`, `kubejs:rrpg`
 - `"spawntype"`: `NATURAL`, `CHUNK_GENERATION`, `STRUCTURE`, `PATROL`
 - `"result"`: `"deny"`
@@ -165,7 +161,7 @@ CONVERSION, REINFORCEMENT, TRIGGERED, BUCKET, SPAWN_EGG, COMMAND, DISPENSER, PAT
 
 - **`kubejs:rrpg` 차원** — 엔티티의 모드·종류와 무관하게 **모든 엔티티**가
   `NATURAL`·`CHUNK_GENERATION`·`STRUCTURE`·`PATROL`·`REINFORCEMENT` 사유이면 `event.cancel()`.
-- **기본 월드 3종** — 기존과 같이 21개 네임스페이스 + `NATURAL`·`CHUNK_GENERATION`·`STRUCTURE`·`PATROL`
+- **기본 월드 3종** — 기존과 같이 19개 네임스페이스 + `NATURAL`·`CHUNK_GENERATION`·`STRUCTURE`·`PATROL`
   일 때만 `event.cancel()` (바닐라 좀비·동물은 정상 스폰).
 - 그 밖의 차원(`otherside` 등)은 건드리지 않는다.
 
@@ -190,7 +186,7 @@ InControl(POSITION+FINALIZE) + KubeJS checkSpawn 이 커스텀 모디파이어·
 ## 3. 구조물 차단 — `pack/kubejs/data/<ns>/worldgen/structure_set/*.json`
 
 원본 jar 의 `structure_set` JSON 에서 **`structures` 만 `[]` 로 비우고 `placement` 와 나머지 키는
-그대로** 둔 덮어쓰기 파일 **101개** (1차 92개 + 2차 9개, 기본 월드 오버월드·네더·엔드에 생성되는 구조물).
+그대로** 둔 덮어쓰기 파일 **92개** (1차 92개, 기본 월드 오버월드·네더·엔드에 생성되는 구조물).
 
 | 모드 | 비운 structure_set 수 |
 |---|---|
@@ -198,7 +194,6 @@ InControl(POSITION+FINALIZE) + KubeJS checkSpawn 이 커스텀 모디파이어·
 | Legendary Monsters | 13 |
 | L'Ender's Cataclysm | 11 |
 | Cult of Azazel (`netherman`) | 9 |
-| Iron's Spells 'n Spellbooks (`irons_spellbooks`, 2차) | 9 |
 | Aquamirae | 5 |
 | Bosses'Rise (`block_factorys_bosses`) | 5 |
 | Illager Invasion | 5 |
@@ -206,20 +201,14 @@ InControl(POSITION+FINALIZE) + KubeJS checkSpawn 이 커스텀 모디파이어·
 | Bosses of Mass Destruction | 4 |
 | Mowzie's Mobs | 4 |
 
-- **2차 Iron's Spells 9개** (`pack/kubejs/data/irons_spellbooks/worldgen/structure_set/`):
-  `ancient_battleground` · `catacombs` · `citadel` · `evoker_fort` · `ice_spider_den` · `impaled_icebreaker` ·
-  `mangrove_hut` · `mountain_tower` · `pyromancer_tower`. `ancient_battleground`·`citadel` 은 네더
-  (`#minecraft:has_structure/bastion_remnant`), 나머지 7개는 오버월드 바이옴이다.
-- **2차 나머지는 structure_set 없음**: `cataclysm_rise` · `mowzies_cataclysm` 은 구조물을 추가하지 않고
-  이미 팩에 있는 Bosses'Rise 5개 · Mowzie 4개 · Cataclysm 구조물을 가리키는 '구조물 위치 눈' 아이템만
-  추가한다. 그 대상 구조물은 이미 1차 차단 목록에 있어 새 월드에서는 생성되지 않으므로, 두 모드의
-  눈 아이템은 새 월드·RRPG 에서 목적지 구조물을 찾지 못한다(아이템·레시피 자체는 정상 동작, 이미
-  생성된 청크에 남은 구조물은 찾을 수 있음). `cataclysm_spellbooks` · `azurelib` · `aces_spell_utils` ·
-  `irons_lib` · `epicka`(RpgMounts)도 structure_set 이 없다.
-- **Iron's Spells 의 구조물 외 월드젠**: `neoforge:add_features` 로 오버월드에 미스릴 광석
-  (`irons_spellbooks:ore_mithril`)을 추가한다(바이옴 추가는 없음 — 그대로 둠). 자체 차원
-  `irons_spellbooks:pocket_dimension`(허공 평지)도 추가하지만 기본 월드 3종·`kubejs:rrpg` 가 아닌
-  차원이라 자연 스폰 차단 대상 밖이다(허공이라 자연 스폰 없음).
+- **2차 Iron's Spells 덮어쓰기 9개는 제거됨(8장)**: `pack/kubejs/data/irons_spellbooks/worldgen/structure_set/`
+  (`ancient_battleground` · `catacombs` · `citadel` · `evoker_fort` · `ice_spider_den` · `impaled_icebreaker` ·
+  `mangrove_hut` · `mountain_tower` · `pyromancer_tower`) 디렉터리째 삭제 — 모드 jar 를 뺐으므로 차단할 구조물도 없다.
+- **2차 잔존분은 structure_set 없음**: `epicka`(RpgMounts) · `remnant_mobs`(Remnants) 모두 구조물·월드젠 데이터가 없다.
+  (2차분이던 Cataclysm's Rise · Mowzie's Cataclysm 은 구조물을 추가하지 않고 기존 Bosses'Rise·Mowzie·Cataclysm 구조물을
+  가리키는 '구조물 위치 눈' 아이템만 더하는 모드였는데, 8장에서 jar 자체를 제거했다.)
+- (2차 추가 당시 기록) Iron's Spells 는 `neoforge:add_features` 미스릴 광석·자체 차원
+  `irons_spellbooks:pocket_dimension` 도 더했으나, 모드 jar 와 함께 모두 사라졌다.
 
 - `kubejs/data` 는 KubeJS 데이터팩으로 같은 경로의 모드 데이터를 덮는다(이미 `kubejs:rrpg`
   차원·바닐라 루트 테이블 덮어쓰기가 이 방식으로 동작 중).
@@ -232,6 +221,7 @@ InControl(POSITION+FINALIZE) + KubeJS checkSpawn 이 커스텀 모디파이어·
 
 ## 4. 검증
 
+- *(2차 추가 당시 기록 — 이후 8장 제거로 21→19 ns·101→92 structure_set·177→172 jar 로 바뀜. 현재 수치는 8-4)*
 - `KJ_PACK=work/Create_rpgmods/pack/kubejs python3 audit_qa/run_all.py` → **ALL PASS (9/9)**
   (2차 추가 후 재실행 — rhino parse / redecl / block-scope / lint / events / ids / channels /
   load smoke client 54파일·server 53파일 0 fail)
@@ -257,7 +247,7 @@ InControl(POSITION+FINALIZE) + KubeJS checkSpawn 이 커스텀 모디파이어·
 
 ## 5. 유지보수 메모
 
-새 RPG 모드를 추가할 때는 ① `pack/config/incontrol/spawn.json` 의 21개 모드 규칙 두 개(규칙 1·2)의 `mod` 목록
+새 RPG 모드를 추가할 때는 ① `pack/config/incontrol/spawn.json` 의 19개 모드 규칙 두 개(규칙 1·2)의 `mod` 목록
 ② `RpgModSpawnBlock_Server_v1.js` 의 `BLOCK_NS` ③ 구조물이 있으면 `worldgen/structure_set`
 덮어쓰기(원본에서 `structures` 만 `[]`)를 함께 넣는다. 네임스페이스는 반드시 그 jar 의
 `neoforge.mods.toml` 과 `assets/<ns>/lang` 으로 확인한다(modId 와 다른 경우가 있다).
@@ -266,9 +256,14 @@ InControl(POSITION+FINALIZE) + KubeJS checkSpawn 이 커스텀 모디파이어·
   RRPG 분기는 모드 목록과 무관하게 모든 엔티티를 막으므로 새 RPG 모드를 추가해도 고칠 필요가 없다.
 - RRPG 에서도 소환수(`MOB_SUMMONED`)·이벤트(`EVENT`)·명령(`COMMAND`)·스폰 알(`SPAWN_EGG`)·스포너(`SPAWNER`)는
   통과하므로 “따로 몹으로 만들기”는 그대로 가능하다. `REINFORCEMENT` 는 RRPG 에서만 막는다
-  (기본 월드 3종의 21개 모드 규칙은 기존 4종 사유 그대로 유지).
+  (기본 월드 3종의 19개 모드 규칙은 기존 4종 사유 그대로 유지).
 
-## 6. 2차 추가 (2026-12-20 00:22 요청 5종)
+## 6. 2차 추가 (2026-12-20 00:22 요청 5종) — *추가 당시 기록*
+
+> ⚠️ 후속 요청 **"Cataclysm: Spellbooks (+ M Iron's Spells 이건빼"** · **"Cataclysm's Rise Mowzie's Cataclysm 이거도 빼"** 로
+> 아래 2차분 중 Cataclysm: Spellbooks · Iron's Spells 'n Spellbooks · Cataclysm's Rise · Mowzie's Cataclysm 과
+> 선행 3종(AzureLib · Ace's Spell Utils · Iron's Lib) = 7개 jar 는 **8장에서 제거**했다(남은 2차분: RpgMounts · Remnants).
+> 이 장은 2차 추가 당시의 조사·검증 기록으로 남긴다(현재 구성은 1장·2~3장·8장 기준).
 
 | 요청 이름 | 정식 이름 · 버전 · 배포처 | 1.21.1 NeoForge | modId | 결과 |
 |---|---|---|---|---|
@@ -408,3 +403,61 @@ jar 바이트코드(`LevelsConfig`·`Threat`·`MobLeveler`·`Stats`·`RanksConfi
   - `RemnantMobs_DefaultWorldCleanup_Server_v1.js` QuickJS 단위 테스트 — 기본 월드 몹 대기열 등록, 첫 틱 후 `MobLeveler.reset` 호출,
     RRPG 차원·비-Mob·플레이어·죽은 몹 제외, 클래스 로드 실패 시 무해 통과, 대기열 상한·수명
 - 미검증: 이 환경에서 실제 NeoForge 서버를 기동해 Remnants 런타임(클라이언트 이름표 포함)을 눈으로 확인하지는 못했다.
+- (7-5 의 178개 jar·의존성 수치도 3차 시점 기록 — 8장 제거 후 173개. 현재 수치는 8-4)
+
+## 8. 2차분 7개 jar 제거 — Cataclysm: Spellbooks · Iron's Spells 'n Spellbooks · Cataclysm's Rise · Mowzie's Cataclysm (+선행 3종) (2026-12-20)
+
+형락님 요청: **"Cataclysm: Spellbooks (+ M Iron's Spells 이건빼"** · **"Cataclysm's Rise Mowzie's Cataclysm 이거도 빼"**
+
+### 8-1. 제거한 jar 7개 (`pack/mods/`)
+
+| 제거 파일 | modId | 원래 역할 |
+|---|---|---|
+| `cataclysm_spellbooks-1.1.15-1.21.jar` | `cataclysm_spellbooks` | Cataclysm: Spellbooks (Cataclysm × Iron's Spells 통합) |
+| `irons_spellbooks-1.21.1-3.16.5.jar` | `irons_spellbooks` | Iron's Spells 'n Spellbooks |
+| `irons_lib-1.21.1-2.5.0.jar` | `irons_lib` | Iron's Spells 필수 라이브러리 |
+| `aces_spell_utils-1.2.7.5-1.21.1.jar` | `aces_spell_utils` | Iron's Spells 애드온 API |
+| `azurelib-neo-1.21.1-3.2.12.jar` | `azurelib` | Cataclysm: Spellbooks 선행 애니메이션 라이브러리 |
+| `cataclysm_rise-1.1.3.jar` | `cataclysm_rise` | Cataclysm's Rise (구조물 위치 아이템 5종 + 레시피) |
+| `mowzies_cataclysm-1.2.2.jar` | `mowzies_cataclysm` | Mowzie's Cataclysm (구조물 위치 아이템 4종 + 레시피) |
+
+- **다른 모드가 쓰지 않는 것 확인**: 팩 전체 jar 의 `neoforge.mods.toml`(모든 의존성 type) 을 스캔한 결과
+  `azurelib`·`aces_spell_utils` 를 요구하는 모드는 `cataclysm_spellbooks`(같이 제거), `irons_lib` 를 요구하는
+  모드는 `irons_spellbooks`(같이 제거) 뿐이었다. `cataclysm_rise`·`mowzies_cataclysm` 을 요구하는 모드는 없었고(둘은
+  각각 L'Ender's Cataclysm 3.33 · Mowzie's Mobs 1.8.2 를 참조하는 소형 연결 모드였으며, 원본 모드들은 1차 그대로 유지),
+  두 jar 명칭·클래스 참조도 남은 jar 어디에도 없다.
+- 나머지 모드 중 클래스 상수풀에 제거된 5개 모드 패키지(`mod/azure/azurelib`, `io/redspace/ironslib`,
+  `io/redspace/ironsspellbooks`, `net/acetheeldritchking/aces_spell_utils`, `net/acetheeldritchking/cataclysm_spellbooks`)
+  이름이 나오는 것은 **Iceberg 1.3.3**(`azurelib`·`azurelibarmor` 호환 mixin 8개)와 **ImmediatelyFast 1.6.15**
+  (`irons_spellbooks` 호환 mixin 1개) 둘뿐인데, 둘 다 `mixin plugin`(`MixinConfig`·`ImmediatelyFastMixinPlugin`)이
+  모드 존재 여부를 보고 선택 등록하는 **옵션 호환용**이라 toml 의존성도 없고 해당 모드가 없으면 로드되지 않는다
+  (이 두 jar 는 azurelib·irons_spellbooks 추가 전부터 팩에 있었다).
+- **남은 2차분**: `rpgmounts-0.9.5.jar`(`epicka`) · `remnant_mobs-neoforge-1.21.1-3.3.0.jar`(`remnant_mobs`).
+  1차 RPG 모드 19종 + 선행 5종(+Easy NPC Config UI)은 그대로다.
+
+### 8-2. 함께 지운 데이터·목록
+
+- `pack/kubejs/data/irons_spellbooks/` (구조물 차단 `worldgen/structure_set/*.json` 9개) 디렉터리째 삭제 → 구조물 차단 덮어쓰기 **101 → 92개**(1차 그대로).
+- `pack/config/incontrol/spawn.json` 규칙 1·2(기본 월드 3종) `mod` 목록에서 `cataclysm_spellbooks` · `irons_spellbooks` 제거 → **21 → 19개**(`cataclysm_rise`·`mowzies_cataclysm` 은 원래 엔티티가 없어 목록에 없었음).
+- `pack/kubejs/server_scripts/RpgModSpawnBlock_Server_v1.js` `BLOCK_NS` 에서 같은 2개 제거 → **19개**. 주석도 19개·제거 내역으로 정리.
+- `Remnants`·`RRPG_Server_v1.js`·`pack/config/remnant_mobs/*` 는 그대로(7장).
+
+### 8-3. 제거 후 구성
+
+- 팩 jar: `pack/mods/` **170개** + `split-mods/` 가상 Cataclysm(`L_Ender's Cataclysm 1.21.1-3.33.jar`) 1 = **171개**.
+- RPG 모드 **21종** = 1차 19 + RpgMounts + Remnants: RPG Mobs. 선행 라이브러리는 1차 5종(+Easy NPC Config UI)만 남음.
+- 기본 월드 자연 스폰 차단 **19개 네임스페이스** · RRPG 차원 전체 몹 차단 · 구조물 덮어쓰기 **92개**.
+
+### 8-4. 검증
+
+- `KJ_PACK=work/Create_rrpg_remnants/pack/kubejs python3 audit_qa/run_all.py` → **ALL PASS (9/9)** (load smoke server 54파일 0 fail)
+- `REPO=work/Create_rrpg_remnants python3 rpgmods_drop_qa/run_qa.py` → **ALL PASS**
+  - 제거 jar 7개 없음 · `pack/kubejs/data/irons_spellbooks` 없음 · 남은 2차분은 `rpgmounts-0.9.5.jar`·`remnant_mobs-neoforge-1.21.1-3.3.0.jar` 뿐
+  - `spawn.json` 규칙 4개 · 기본 월드 규칙 `mod` **19개**(제거 2개 없음) · RRPG 전체 규칙 유지
+  - `RpgModSpawnBlock_Server_v1.js` `BLOCK_NS` 19개 + QuickJS 단위 테스트(19개 모드 차단 유지 · 제거된 2개 네임스페이스는 기본 월드에서 허용 · RRPG 전체 차단 유지 · COMMAND/SPAWN_EGG/SPAWNER/MOB_SUMMONED 허용 · 다른 차원 허용)
+  - 팩 전체 jar **171개** 의존성 교차 검증 → **필수 누락 0 · modId 중복 0**. 남은 jar 가 제거된 7개 모드에 toml 의존 없음 · 바이트코드 참조는 Iceberg·ImmediatelyFast 옵션 mixin-plugin 2건뿐
+  - `pack/kubejs`·`pack/config` 에 제거된 7개 모드의 네임스페이스/파일 참조 0(`spawn.json`·`BLOCK_NS`·데이터팩)
+- `KJS_REPO=work/Create_rrpg_remnants/pack/kubejs python3 rrpg_qa/run_qa.py` → **ALL PASS**
+- `KJS_REPO=work/Create_rrpg_remnants/pack/kubejs python3 rrpg_continent_qa/run_qa.py` → **ALL PASS (340/340)**
+- `REPO=work/Create_rrpg_remnants python3 remnants_qa/run_qa.py` → **ALL PASS** (jar 수 171 로 갱신)
+- 미검증: 실제 NeoForge 서버 기동.

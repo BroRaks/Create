@@ -2,6 +2,9 @@
 // 🚫 자연 스폰 차단 (v1) — 기본 월드(오버월드·네더·엔드)는 RPG 모드 21종, RRPG 차원은 모든 몹
 // 2026-12-20 2차 추가: RPG 모드 19종 → 21종 (Cataclysm: Spellbooks = cataclysm_spellbooks,
 //   Iron's Spells 'n Spellbooks = irons_spellbooks. cataclysm_spellbooks 의 선행 모드)
+// 2026-12-20 제거: 형락님 "Cataclysm: Spellbooks (+ M Iron's Spells 이건빼" — Cataclysm: Spellbooks ·
+//   Iron's Spells 'n Spellbooks 와 선행 3종(Ace's Spell Utils · Iron's Lib · AzureLib)을 빼서
+//   RPG 모드 21종 → 19종·네임스페이스 19개로 복귀(BLOCK_NS 에서 cataclysm_spellbooks · irons_spellbooks 제거).
 //
 // 형락님 조건(2026-12-20): "기본 world에는 스폰하지 않게 하고 RRPG 월드에도 자연스폰 안하고
 // 따로 몹으로 만들꺼야"
@@ -10,7 +13,7 @@
 //
 // ── 막는 것 / 안 막는 것 ──────────────────────────────────────
 //   막음 : ① 기본 월드(minecraft:overworld · minecraft:the_nether · minecraft:the_end)
-//             → 아래 21개 RPG 모드의 몹만 NATURAL(자연 스폰) · CHUNK_GENERATION(청크 생성) ·
+//             → 아래 19개 RPG 모드의 몹만 NATURAL(자연 스폰) · CHUNK_GENERATION(청크 생성) ·
 //               STRUCTURE(구조물) · PATROL(순찰) 사유로 스폰되는 것.
 //               바닐라 좀비·동물 등은 그대로 정상 스폰된다.
 //          ② RRPG 차원(kubejs:rrpg) → 모드 여부와 무관하게 모든 엔티티의
@@ -28,21 +31,21 @@
 //
 // ── 이중 방어 ─────────────────────────────────────────────────
 //   1차: pack/config/incontrol/spawn.json — InControl POSITION + FINALIZE 두 단계에서 deny
-//        (21개 모드 규칙 2개 + RRPG 전체 규칙 2개, 자연 스폰 배치 단계에서 먼저 거르고,
+//        (19개 모드 규칙 2개 + RRPG 전체 규칙 2개, 자연 스폰 배치 단계에서 먼저 거르고,
 //         마무리 단계에서 한 번 더 거른다)
 //   2차: 이 스크립트 — KubeJS EntityEvents.checkSpawn(FinalizeSpawnEvent)에서도 같은 조건으로 취소
 //   (InControl 규칙 파일이 빠지거나 읽히지 않아도 이 스크립트가 막고, 이 스크립트가 실패해도
 //    InControl 이 막는다. 둘 다 같은 네임스페이스·같은 사유·같은 차원만 대상으로 한다.)
 //
 // ── 확인한 사실 (jar 바이트코드·데이터 직접 확인) ─────────────
-//   · 21개 모드의 실제 엔티티 네임스페이스 — 각 jar 의 assets/<ns>/lang/en_us.json 의
+//   · 19개 모드의 실제 엔티티 네임스페이스 — 각 jar 의 assets/<ns>/lang/en_us.json 의
 //     entity.<ns>.* 키와 biome_modifier 의 spawners.type 으로 확인.
 //     modId 와 다른 것: Born in Chaos = born_in_chaos_v1, Cult of Azazel = netherman,
 //     Bosses'Rise = block_factorys_bosses, It Takes a Pillage = takesapillage.
-//     2차 추가 엔티티 모드: Cataclysm: Spellbooks = cataclysm_spellbooks (엔티티 33종 키),
-//     Iron's Spells 'n Spellbooks = irons_spellbooks (엔티티 95종 키, necromancer 스폰 모디파이어).
-//     나머지 2차 추가분(cataclysm_rise · mowzies_cataclysm · azurelib · aces_spell_utils ·
-//     irons_lib · epicka=RpgMounts)은 엔티티 타입을 등록하지 않아 목록에 없다.
+//     2차 추가분 중 남은 모드 epicka(RpgMounts) · remnant_mobs(Remnants)는 엔티티 타입을 등록하지 않아 목록에 없다.
+//     (2차로 넣었던 Cataclysm: Spellbooks · Iron's Spells 'n Spellbooks 와 선행 azurelib · aces_spell_utils ·
+//      irons_lib, 그리고 Cataclysm's Rise · Mowzie's Cataclysm 은 2026-12-20 제거 — 그래서 그 두 네임스페이스도
+//      목록에서 뺐다.)
 //   · MobSpawnType(1.21.1): NATURAL, CHUNK_GENERATION, SPAWNER, STRUCTURE, BREEDING,
 //     MOB_SUMMONED, JOCKEY, EVENT, CONVERSION, REINFORCEMENT, TRIGGERED, BUCKET,
 //     SPAWN_EGG, COMMAND, DISPENSER, PATROL, TRIAL_SPAWNER (17종 — REINFORCEMENT 존재,
@@ -61,19 +64,17 @@
 
   var RRPG_DIM = 'kubejs:rrpg'
 
-  // 21개 모드의 실제 엔티티 네임스페이스 (기본 월드 3종에서 차단)
+  // 19개 모드의 실제 엔티티 네임스페이스 (기본 월드 3종에서 차단)
   var BLOCK_NS = {
     'aquamirae': true,
     'block_factorys_bosses': true,
     'born_in_chaos_v1': true,
     'bosses_of_mass_destruction': true,
     'cataclysm': true,
-    'cataclysm_spellbooks': true,
     'deeperdarker': true,
     'easy_npc': true,
     'golemoverhaul': true,
     'illagerinvasion': true,
-    'irons_spellbooks': true,
     'legendary_monsters': true,
     'luminous_beasts': true,
     'luminous_butterflies': true,
@@ -86,7 +87,7 @@
     'takesapillage': true
   }
 
-  // 기본 월드 3종에서 21개 모드에 적용되는 자연 스폰 사유
+  // 기본 월드 3종에서 19개 모드에 적용되는 자연 스폰 사유
   // — COMMAND(/summon) · SPAWN_EGG(스폰 알) · SPAWNER(스포너) · MOB_SUMMONED(소환수) ·
   //   BREEDING · BUCKET · EVENT 등은 여기에 없다.
   var BLOCK_SPAWN_TYPES = {
@@ -164,7 +165,7 @@
           if (RRPG_SPAWN_TYPES[st] !== true) return
           block = true
         } else {
-          // 기본 월드 3종 — 21개 RPG 모드만 차단 (바닐라 좀비·동물은 정상 스폰)
+          // 기본 월드 3종 — 19개 RPG 모드만 차단 (바닐라 좀비·동물은 정상 스폰)
           var ns = entityNamespace(ent)
           if (ns === '' || BLOCK_NS[ns] !== true) return
           if (BLOCK_SPAWN_TYPES[st] !== true) return
