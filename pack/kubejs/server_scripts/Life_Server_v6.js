@@ -138,6 +138,20 @@
     return null
   }
 
+  // 플레이어 객체인지 확인한다.
+  //   ⚠ 엔티티의 .player 는 플레이어 객체가 아니라 boolean 이다 (KubeJS EntityKJS.isPlayer()
+  //     가 프로퍼티로 노출됨). 그래서 `if (e.player) return e.player` 로 꺼내면 true 가
+  //     플레이어인 척 넘어가, 접속 때 이동 속도 모디파이어가
+  //     "Cannot find function modifyAttribute in object true" 로 실패했다 (2026-12-20).
+  function isPlayerLike(x) {
+    if (!x || typeof x === 'boolean') return false
+    // 엔티티면 .player 가 boolean true 인 것 자체가 플레이어라는 뜻이다.
+    // 플레이어만 있는 inventory 로도 한 번 더 확인한다 (몹은 둘 다 없음).
+    try { if (x.player === true) return true } catch (e) {}
+    try { if (x.inventory) return true } catch (e2) {}
+    return false
+  }
+
   function evItem(event) {
     try { var s = event.item; if (s) return s } catch (err4) {}
     try { var s2 = event.getItem(); if (s2) return s2 } catch (err5) {}
@@ -2060,6 +2074,7 @@
   //   fallbackName: 이 빌드가 enum 대신 문자열 연산 이름을 받는 경우의 마지막 시도
   //   warnBox: { warned, label, perk } — 실패 로그를 한 번만 남긴다
   function attrAddModifier(p, holder, id, amount, op, fallbackName, warnBox) {
+    if (!p || typeof p === 'boolean') return false
     var lastErr = ''
     try {
       p.modifyAttribute(holder, id, amount, op)
@@ -2894,21 +2909,15 @@
     var src = null
     try { src = event.source } catch (e0) {}
     if (!src) return null
-    try { var w0 = src.player; if (w0) return w0 } catch (e1) {}
-    try { var w1 = src.getPlayer(); if (w1) return w1 } catch (e2) {}
+    try { var w0 = src.player; if (isPlayerLike(w0)) return w0 } catch (e1) {}
+    try { var w1 = src.getPlayer(); if (isPlayerLike(w1)) return w1 } catch (e2) {}
     try {
       var c = src.getEntity()
-      if (c) {
-        if (c.player) return c.player
-        if (c.username || c.inventory) return c
-      }
+      if (c && isPlayerLike(c)) return c
     } catch (e3) {}
     try {
       var d = src.getDirectEntity()
-      if (d) {
-        if (d.player) return d.player
-        if (d.username || d.inventory) return d
-      }
+      if (d && isPlayerLike(d)) return d
     } catch (e4) {}
     return null
   }
@@ -3011,9 +3020,11 @@
   }))
 
   function asPlayer(e) {
-    if (!e) return null
-    try { if (e.player) return e.player } catch (err) {}
-    try { if (e.username || e.inventory) return e } catch (err2) {}
+    if (!e || typeof e === 'boolean') return null
+    if (isPlayerLike(e)) return e
+    // 이벤트 래퍼처럼 .player 에 실제 플레이어 객체가 들어 있는 경우만 꺼낸다.
+    // 엔티티의 .player 는 boolean(isPlayer)이라 isPlayerLike 로 걸러진다.
+    try { if (isPlayerLike(e.player)) return e.player } catch (err) {}
     return null
   }
 
