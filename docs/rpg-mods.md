@@ -17,7 +17,11 @@ Remnants: RPG Mobs 로 대체) · **"기본월드는 레벨안걸리게 가능�
   Ace's Spell Utils · Iron's Lib 를 빼고, **2차분은 `remnant_mobs`(Remnants: RPG Mobs) · `rpgmounts`(RpgMounts) 2개만 남았다**(8장).
   그 결과 RPG 모드 **19(1차) + 1(RpgMounts) + 1(Remnants) = 21종**, 자연 스폰 차단 네임스페이스 **19개**(1차 그대로),
   구조물 차단 덮어쓰기 **92개**(1차 그대로), 선행 라이브러리도 **1차 5종(+Easy NPC Config UI) 그대로**
-- 제외: Saint's Dragons(1.20.1 전용), Alex's Caves(+Citadel/CodxLib), Creatures and Beasts Continued,
+- 4차(1개 jar, 2026-12-20): **Creatures and Beasts: Continued 1.7.20** (`CNB-1.21.1-neoforge-1.7.20.jar`, modId `cnb`,
+  CurseForge 프로젝트 1197295 · 파일 9839778, 선행 geckolib [4.8.3,) — 팩 4.9.6 충족) — 초원 갈색 포자쟁이
+  (`cnb:sporeling` + `SporelingType:"cnb:brown_overworld"`) 전용. 기본 월드 자연 스폰 차단 네임스페이스에 `cnb` 추가(19→20개),
+  ko_kr 98항목은 `pack/kubejs/assets/cnb/lang/ko_kr.json` 으로 자체 번역(모드에 ko_kr 없음)
+- 제외: Saint's Dragons(1.20.1 전용), Alex's Caves(+Citadel/CodxLib),
   Luminous Overworld / Nether / Tag
 - 릴리즈 태그와 `PATCH_NOTES.txt` 는 건드리지 않음
 

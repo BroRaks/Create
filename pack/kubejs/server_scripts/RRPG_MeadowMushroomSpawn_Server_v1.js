@@ -1,5 +1,5 @@
 // kubejs/server_scripts/RRPG_MeadowMushroomSpawn_Server_v1.js
-// 🍄 RRPG 초원 버섯 몬스터 스폰 (v1 · 2026-12-20)
+// 🍄 RRPG 초원 갈색 포자쟁이 스폰 (v1 · 2026-12-20)
 //
 // 지시: "초원에 안전구역밖에 버섯 몬스터 넣을꺼야 띄엄띄엄 몹 젠 조금씩"
 //       + "초원 구역에만" + "안전구역 진입/젠 금지"
@@ -20,22 +20,27 @@
 //   · 시작 섬 생성이 끝나기 전(rrpg_built_v7 표식 없음 / 생성 진행 중)에는 젠하지 않는다.
 //
 // ── 어떤 몹인가 ─────────────────────────────────────────────────
-//   사진의 갈색 포자쟁이(Creatures and Beasts sporeling)는 이 팩에 그 모드가 없어
-//   그대로 소환할 수 없다. 팩에 이미 있는 버섯 몬스터 중 적대 몹인
-//   Luminous Beasts 의 Crimson Mushlin King(luminous_beasts:crimson_mushlin_king)을 쓰되,
-//   원래 보스급 스탯(체력 240 · 공격 8 · 트로피/디스크 드랍)을 초원 Lv.1~4에 맞게
-//   소환 NBT 로 낮춘다: 체력 24 · 공격 3 · 방어 0 · 크기 0.65배 · 추적 24블록,
-//   보스 드랍 테이블은 비우고(DeathLootTable minecraft:empty) 이름은 "버섯 몬스터".
+//   사진의 갈색 포자쟁이 그 자체다. Creatures and Beasts: Continued 1.7.20
+//   (CNB-1.21.1-neoforge-1.7.20.jar, modId cnb)을 2026-12-20 에 팩에 추가했고,
+//   cnb:sporeling 에 SporelingType:"cnb:brown_overworld" 를 줘서 갈색 오버월드
+//   변형으로 소환한다 (부팅 프로브 6마리 전부 갈색 유지 확인 — 소환 NBT 가
+//   finalizeSpawn 의 무작위 변형보다 뒤에 적용된다).
+//   스탯은 초원 Lv.1~4에 맞게 소환 NBT 로 맞춘다: 체력 24(기본 16) · 공격 3(기본값) ·
+//   방어 0 · 이동 속도 0.2(기본값) · 추적 24블록(기본 35), 이름은 "갈색 포자쟁이".
+//   주의: 갈색 오버월드 포자쟁이는 모드 기본 행동이 우호적(FRIENDLY)이라 먼저
+//   공격하지 않고, 뼛가루로 길들일 수 있다. 길들여진 개체는 점검(sweep)에서
+//   태그만 떼어 상한에서 빼고, 안전지대에 들어와도 지우지 않는다(펫 보호).
 //   레벨·이름표는 다른 RRPG 몹과 같이 Remnants: RPG Mobs 가 차원 밴드로 붙인다.
 //   자연 스폰 차단은 그대로다 — 이 스크립트는 /summon(COMMAND 사유)으로만 소환하므로
 //   RpgModSpawnBlock_Server_v1.js · incontrol spawn.json 의 자연 스폰 deny 에 걸리지 않는다.
+//   (cnb 전체가 기본 월드 자연 스폰 차단 목록에 들어가 있어 생활 월드에는 안 나온다.)
 //
 // ── 로그 ────────────────────────────────────────────────────────
 //   logs/kubejs/server.log → [RRPG버섯] 으로 시작하는 줄 (로드 완료 1줄 + 오류 시 1회)
 (() => {
   var TAG = '[RRPG버섯]'
   var DIM = 'kubejs:rrpg'
-  var ENTITY_ID = 'luminous_beasts:crimson_mushlin_king'
+  var ENTITY_ID = 'cnb:sporeling'
   var MOB_TAG = 'rrpg_meadow_mushroom'
   var BUILT_KEY = 'rrpg_built_v7'
 
@@ -246,16 +251,15 @@
   }
 
   function summonNbt() {
-    return '{Tags:["' + MOB_TAG + '"],PersistenceRequired:0b,Health:24f,' +
-      'CustomName:\'{"text":"버섯 몬스터"}\',' +
-      'DeathLootTable:"minecraft:empty",' +
+    return '{Tags:["' + MOB_TAG + '"],SporelingType:"cnb:brown_overworld",' +
+      'PersistenceRequired:0b,Health:24f,' +
+      'CustomName:\'{"text":"갈색 포자쟁이"}\',' +
       'attributes:[' +
       '{id:"minecraft:generic.max_health",base:24d},' +
       '{id:"minecraft:generic.attack_damage",base:3d},' +
       '{id:"minecraft:generic.armor",base:0d},' +
-      '{id:"minecraft:generic.movement_speed",base:0.23d},' +
-      '{id:"minecraft:generic.follow_range",base:24d},' +
-      '{id:"minecraft:generic.scale",base:0.65d}' +
+      '{id:"minecraft:generic.movement_speed",base:0.2d},' +
+      '{id:"minecraft:generic.follow_range",base:24d}' +
       ']}'
   }
 
@@ -308,13 +312,23 @@
     }
   }
 
-  // 안전구역 진입 금지 — 들어온 버섯 몬스터는 제거한다
+  function isTamed(ent) {
+    try { return typeof ent.isTame === 'function' && !!ent.isTame() } catch (e) {}
+    return false
+  }
+
+  // 안전구역 진입 금지 — 들어온 포자쟁이는 제거한다.
+  // 단, 플레이어가 길들인 개체는 펫이라 지우지 않고 태그만 떼어 상한에서 뺀다.
   function sweepSafeZone(server) {
     var level = null
     try { level = server.getLevel(DIM) } catch (e) { level = null }
     if (!level) return
     var mobs = taggedMobs(level)
     for (var i = 0; i < mobs.length; i++) {
+      if (isTamed(mobs[i].ent)) {
+        try { mobs[i].ent.removeTag(MOB_TAG) } catch (e0) {}
+        continue
+      }
       if (!inSafeZone(mobs[i].x, mobs[i].z)) continue
       try { mobs[i].ent.discard() } catch (e1) {
         try { mobs[i].ent.kill() } catch (e2) {}
@@ -339,5 +353,5 @@
     console.error(TAG + ' ServerEvents.tick 등록 실패: ' + eReg)
   }
 
-  console.info(TAG + ' 로드 완료 — 초원(1구역) 안전지대 밖 버섯 몬스터 젠 활성 (15초에 1마리 시도 · 전체 최대 ' + MAX_TOTAL + '마리)')
+  console.info(TAG + ' 로드 완료 — 초원(1구역) 안전지대 밖 갈색 포자쟁이 젠 활성 (15초에 1마리 시도 · 전체 최대 ' + MAX_TOTAL + '마리)')
 })()
