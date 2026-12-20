@@ -3,13 +3,14 @@
 //
 // ── 목표 ────────────────────────────────────────────────────────
 //   바닥에 떨어진 아이템(minecraft:item 엔티티)만 15분마다 정리한다.
-//   30초 · 10초 · 5초 · 3 · 2 · 1초 전에 화면 아래(핫바 위) 반투명 배너로 알린 뒤 정리하고,
+//   30 · 20 · 10초 전에는 각 1회(약 2.5초 표시) 배너만 띄우고,
+//   5 · 4 · 3 · 2 · 1초 전에는 1초씩 이어서 카운트다운 배너를 띄운 뒤 정리하고,
 //   몇 개를 지웠는지 · 몇 개를 안전하게 남겼는지 완료 배너로 알린다(채팅 방송 없음).
-//   10 · 5 · 3 · 2 · 1초에는 알림음(block.note_block.pling)도 함께 울린다.
+//   10 · 5 · 3 · 2 · 1초에는 알림음(block.note_block.pling)도 함께 울린다 (20 · 4초는 무음).
 //   서버 렉의 큰 몫이 바닥 아이템이므로, 몹·기계·설치물은 손대지 않는다.
 //
 // ── 알림 (2026-12-20 변경 — 형락님 요청) ────────────────────────
-//   · 배너 : 접속자 전원에게 cleanup:banner 패킷 { kind, sec, title, sub, sound }
+//   · 배너 : 접속자 전원에게 cleanup:banner 패킷 { kind, sec, title, sub, sound, holdMs }
 //            → client_scripts/ItemCleanup_Client_v1.js 가 RenderGuiEvent$Post 에서 그린다
 //   · 소리 : 10 · 5 · 3 · 2 · 1초에만 player.playNotifySound(NOTE_BLOCK_PLING, PLAYERS, 1.0, 피치)
 //   · 채팅 : 접속자 전원 공지 없음. OP 명령 응답(reply)과 콘솔 로그만 남긴다
@@ -61,7 +62,9 @@
   var DEFAULT_INTERVAL_MIN = 15
   var MIN_INTERVAL_MIN = 1
   var MAX_INTERVAL_MIN = 120
-  var WARN_SEC = [30, 10, 5, 3, 2, 1]
+  var WARN_SEC = [30, 20, 10, 5, 4, 3, 2, 1]
+  var PREVIEW_SHOW_MS = 2500       // 30 · 20 · 10초 예고 — 1회 표시 시간
+  var STEP_SHOW_MS = 1000          // 5 · 4 · 3 · 2 · 1초 — 1초씩 이어서
   var MIN_AGE_TICKS = 600         // 30초 — 이보다 최근에 떨어진 아이템은 남긴다
   var DEFAULT_MANUAL_SEC = 10
   var OP_LEVEL = 2
@@ -72,6 +75,12 @@
   var SOUND_VOL = 1.0
   // 공용 정의 — startup 스크립트가 먼저 로드된다. 없으면 같은 값의 폴백을 쓴다.
   var SH = (typeof global !== 'undefined' && global.ItemCleanupShared) ? global.ItemCleanupShared : null
+  if (SH && SH.TIMING) {
+    try {
+      if (Number(SH.TIMING.PREVIEW_SHOW_MS) > 0) PREVIEW_SHOW_MS = Number(SH.TIMING.PREVIEW_SHOW_MS)
+      if (Number(SH.TIMING.STEP_SHOW_MS) > 0) STEP_SHOW_MS = Number(SH.TIMING.STEP_SHOW_MS)
+    } catch (eShT) {}
+  }
 
   // 남길 귀중품 (id 그대로 비교). 목록에 없는 id 는 아무 영향이 없으므로
   // 오타가 있어도 게임이 멈추지 않고 그 아이템만 보호에서 빠진다.
@@ -304,14 +313,18 @@
     try { ctx.source.sendSystemMessage(text) } catch (e2) {}
   }
 
-  function announceCountdown(server, sec) {
+  // holdMs — 이 배너를 보여 줄 시간(ms). 30·20·10초 예고는 2500, 5·4·3·2·1초와 수동 카운트다운은 1000.
+  function announceCountdown(server, sec, holdMs) {
     var pitch = soundPitchFor(sec)
+    var hold = Number(holdMs)
+    if (!(hold > 0)) hold = (sec >= 10) ? PREVIEW_SHOW_MS : STEP_SHOW_MS
     sendBanner(server, {
       kind: 'countdown',
       sec: sec,
       title: countdownTitle(sec),
       sub: countdownSubtitle(),
-      sound: pitch > 0 ? pitch : 0
+      sound: pitch > 0 ? pitch : 0,
+      holdMs: hold
     })
     if (!(pitch > 0)) return   // 30 · 60 · 4초 등에는 소리 없음
     var players = onlinePlayers(server)
@@ -774,7 +787,7 @@
       if (S.manual > 0) {
         S.manual--
         if (S.manual > 0 && S.manual % TPS === 0) {
-          announceCountdown(server, Math.ceil(S.manual / TPS))
+          announceCountdown(server, Math.ceil(S.manual / TPS), STEP_SHOW_MS)
         }
         if (S.manual <= 0) {
           S.manual = 0
@@ -791,11 +804,14 @@
       S.elapsed++
       var total = intervalTicks()
 
-      // 예고 — 주기 안에 들어가는 초만 사용한다
+      // 예고 — 주기 안에 들어가는 초만 사용한다.
+      // 30 · 20 · 10초는 2.5초짜리 예고 1회, 5 · 4 · 3 · 2 · 1초는 1초씩 이어지는 카운트다운.
       for (var i = 0; i < WARN_SEC.length; i++) {
         var sec = WARN_SEC[i]
         var at = total - sec * TPS
-        if (at > 0 && S.elapsed === at) announceCountdown(server, sec)
+        if (at > 0 && S.elapsed === at) {
+          announceCountdown(server, sec, sec >= 10 ? PREVIEW_SHOW_MS : STEP_SHOW_MS)
+        }
       }
 
       if (S.elapsed >= total) {
@@ -901,7 +917,7 @@
       }
       var s = clampInt(sec, 3, 60)
       S.manual = s * TPS
-      announceCountdown(server, s)
+      announceCountdown(server, s, STEP_SHOW_MS)
       reply(ctx, Text.gold('[청소] ' + s + '초 뒤 정리합니다.'))
       return 1
     }

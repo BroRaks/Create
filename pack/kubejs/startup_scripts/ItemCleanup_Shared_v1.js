@@ -2,16 +2,19 @@
 // 🧹 바닥 청소 배너 — 서버(ItemCleanup_Server_v1)·클라(ItemCleanup_Client_v1) 공용 정의
 //
 // 형락님 요청(2026-12-20): 청소 알림을 채팅창 대신 "핫바 위 반투명 가로 배너"로.
-//   · 사진과 같은 2줄 구성 — 1줄 제목(시안색) · 2줄 부제(흰색), 중앙 정렬
-//   · 카운트다운 10 · 5 · 3 · 2 · 1초에 알림음(블록 노트 '플링') — 10·5초 1.0,
-//     3초 1.1 · 2초 1.2 · 1초 1.35 로 점점 높아진다. 30초 예고에는 소리가 없다.
+//   · 2줄 구성 — 1줄 제목(시안색) · 2줄 부제(흰색), 가운데 정렬
+//   · 글자는 굵게(bold)·그림자 없이 한 겹으로만 그린다 (메이플체에서 두 겹으로 겹쳐 보이던 문제 제거)
+//   · 배경 폭은 글자 길이에 맞춰(max(제목폭, 부제폭) + 좌우 여백) 컴팩트하게, 글씨도 조금 작게
+//   · 표시 타이밍 — 30초 1회 · 20초 1회 · 10초 1회(각 2.5초 표시) · 5·4·3·2·1초 각 1초씩 이어서
+//   · 알림음 10 · 5 · 3 · 2 · 1초에 알림음(블록 노트 '플링') — 10·5초 1.0,
+//     3초 1.1 · 2초 1.2 · 1초 1.35 로 점점 높아진다. 30·20·4초 예고에는 소리가 없다.
 //
 // 이 파일은 startup 스크립트라서, 넣은 뒤 게임을 한 번 "재시작"해야 적용됩니다.
 //   startup_scripts/ItemCleanup_Shared_v1.js   ← 이 파일 (채널 · 색 · 배치 · 문구 · 소리)
 //   server_scripts/ItemCleanup_Server_v1.js    (주기 · 카운트다운 · 훑기 · 보호 · /청소)
 //   client_scripts/ItemCleanup_Client_v1.js    (RenderGuiEvent$Post 배너 그리기 · 만료/페이드)
 global.ItemCleanupShared = (function () {
-  var VERSION = 1
+  var VERSION = 2
 
   // ── 채널 (서버 → 클라) ────────────────────────────────────────
   //   서버가 sendData, 클라가 NetworkEvents.dataReceived 로 받는다.
@@ -37,26 +40,31 @@ global.ItemCleanupShared = (function () {
 
   // ── 배치 (GUI 단위 px) ───────────────────────────────────────
   //   화면 맨 아래에서 TOP_FROM_BOTTOM 만큼 위 = 핫바(바닥 22px) · 체력 · 경험치 줄 위의 빈 자리.
-  //   좌우 MARGIN_X 만 남기고 화면 전체 폭으로 깔리는 가로 띠.
+  //   배경 폭은 화면 전체가 아니라 max(제목폭 × TITLE_SCALE, 부제폭 × SUB_SCALE) + PAD_X × 2,
+  //   가운데 정렬한다. MARGIN_X 는 화면이 아주 좁을 때만 걸리는 최소 좌우 여백이다.
   var LAYOUT = {
     MARGIN_X: 4,
-    HEIGHT: 32,
-    TOP_FROM_BOTTOM: 88,
-    TITLE_DY: 5,
-    SUB_DY: 18,
-    PAD_X: 8
+    HEIGHT: 26,
+    TOP_FROM_BOTTOM: 82,
+    TITLE_DY: 4,
+    SUB_DY: 14,
+    PAD_X: 10,
+    TITLE_SCALE: 0.88,
+    SUB_SCALE: 0.75
   }
 
   // ── 표시 시간 (ms) ───────────────────────────────────────────
   var TIMING = {
-    FADE_IN_MS: 180,     // 처음 나타날 때 알파 페이드 인
-    DONE_SHOW_MS: 4500,  // 청소 완료 배너가 보이는 시간
-    FADE_OUT_MS: 600,    // 사라지기 직전 부드럽게 페이드 아웃
-    ERROR_SHOW_MS: 5000  // 오류 배너가 보이는 시간
+    FADE_IN_MS: 150,       // 처음 나타날 때 알파 페이드 인
+    PREVIEW_SHOW_MS: 2500, // 30 · 20 · 10초 예고 — 1회 표시하고 스스로 사라진다
+    STEP_SHOW_MS: 1000,    // 5 · 4 · 3 · 2 · 1초 — 1초씩 이어서 (다음 패킷이 이어 받는다)
+    DONE_SHOW_MS: 3000,    // 청소 완료 배너가 보이는 시간
+    FADE_OUT_MS: 300,      // 예고 · 완료 · 오류가 사라지기 직전 페이드 아웃
+    ERROR_SHOW_MS: 5000    // 오류 배너가 보이는 시간
   }
 
   // ── 알림음 ───────────────────────────────────────────────────
-  //   10 · 5 · 3 · 2 · 1초에만 소리 — 그 밖의 초(30 · 60 · 4 · 0 완료 등)에는 없다.
+  //   10 · 5 · 3 · 2 · 1초에만 소리 — 그 밖의 초(30 · 20 · 4 · 0 완료 등)에는 없다.
   //   소리는 서버가 플레이어에게 playNotifySound(SoundEvent, SoundSource, vol, pitch) 로 보낸다.
   var SOUND_ID = 'minecraft:block.note_block.pling'
   var SOUND_VOL = 1.0

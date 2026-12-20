@@ -2,26 +2,35 @@
 // 🧹 바닥 청소 배너 UI (클라이언트 전용)
 //
 // 형락님 요청(2026-12-20): 청소 알림을 채팅창 대신 "핫바 위 반투명 가로 배너"로.
-//   사진처럼 화면 아래(핫바 바로 위)에 좌우로 넓게 깔리는 어두운 반투명 띠(0x88000000)를 깔고
+//   화면 아래(핫바 바로 위)에 어두운 반투명 띠(0x88000000)를 글자 길이에 딱 맞춰 가운데로 깔고
 //   1줄 제목(시안 — '청소 5초 전', 완료 시 연두/민트 '청소 완료') · 2줄 부제(흰색)를 가운데 정렬로 그린다.
+//
+//   형락님 피드백(2026-12-20) 반영:
+//     · 글씨 두 겹 겹침 제거 — 굵게(bold)를 위해 같은 글자를 1px 옆에 한 번 더 그리던 것을 뺀다.
+//       제목 · 부제 모두 bold 없이 그림자 없이 한 겹(drawString 1회)으로만 그린다.
+//     · 좌우로 너무 길던 바 → max(제목폭, 부제폭) + 좌우 여백 으로 글자에 맞춘 컴팩트 배경.
+//     · 글씨 크기 축소 — 제목 0.88배 · 부제 0.75배, 배너 높이도 26으로 슬림하게.
+//     · 표시 타이밍 — 30 · 20 · 10초 전은 1회만(2.5초 후 사라짐), 5 · 4 · 3 · 2 · 1초는 1초씩 이어서.
 //
 // 동작
 //   · 서버(ItemCleanup_Server_v1.js)가 'cleanup:banner' 패킷을 보낸다.
-//       { kind: 'countdown' | 'done' | 'error', sec: 남은 초, title: 제목, sub: 부제 }
-//   · countdown — 받은 순간부터 sec 초가 지나면 사라진다. 남은 초는 매 프레임 계산해서
-//       제목이 '청소 5초 전' → '4초 전' → … → '1초 전' 으로 자연스럽게 줄어든다.
-//       (서버는 30 · 10 · 5 · 3 · 2 · 1초에 보내므로 30초와 10초 사이도 스스로 센다)
-//   · done — '청소 완료' + 정리 결과 부제. 4.5초 보여 주고 마지막 0.6초 동안 부드럽게 사라진다.
+//       { kind: 'countdown' | 'done' | 'error', sec: 남은 초, title: 제목, sub: 부제, holdMs: 표시 시간 }
+//   · countdown — 받은 제목을 그대로 holdMs 동안 보여 주고 사라진다. 남은 초를 스스로 세지 않는다.
+//       · 30 · 20 · 10초 예고 : holdMs 2500 — '청소 30초 전' 을 2.5초 보여 주고 숨김(마지막 0.3초 페이드 아웃)
+//       · 5 · 4 · 3 · 2 · 1초 : holdMs 1000 — 매초 새 패킷이 이어 받아 '청소 5초 전' → '4초 전' → … → '1초 전'
+//         (이미 배너가 떠 있으면 페이드 인을 다시 하지 않아 깜빡임 없이 내용만 바뀐다)
+//   · done — '청소 완료' + 정리 결과 부제. 3초 보여 주고 마지막 0.3초 동안 부드럽게 사라진다.
 //   · error — '청소 오류' + 안내. 5초 보여 주고 같은 방식으로 사라진다.
-//   · 처음 나타날 때 0.18초 알파 페이드 인. 이미 배너가 떠 있을 때 새 패킷이 오면 깜빡임 없이 내용만 바뀐다.
+//   · 처음 나타날 때 0.15초 알파 페이드 인.
 //   · 소리는 서버가 10 · 5 · 3 · 2 · 1초에만 playNotifySound 로 보낸다 (이 파일은 소리를 내지 않는다).
 //   · F1(숨은 HUD) · 타이틀 화면(mc.player 없음)에서는 그리지 않는다.
 //
 // 그리기
 //   · RenderGuiEvent$Post — 모든 바닐라 HUD(핫바 · 체력 · 경험치 · 배고픔)가 끝난 뒤.
-//   · y = 화면 높이 - 88 (배치 상수는 startup_scripts/ItemCleanup_Shared_v1.js 의 LAYOUT).
-//     배너 높이 32 → 화면 아래에서 88 ~ 56px 띠. 핫바(바닥 22px) · 체력 줄(~39px)과 겹치지 않는다.
-//   · 부제가 화면 폭보다 길면 가운데를 기준으로 좌우를 살짝 줄여(scale) 넘치지 않게 한다.
+//   · y = 화면 높이 - 82 · 높이 26 (배치 상수는 startup_scripts/ItemCleanup_Shared_v1.js 의 LAYOUT).
+//     배너 아래 끝은 화면 아래에서 56px — 핫바(바닥 22px) · 체력 줄(~39px)과 겹치지 않는다.
+//   · 배경 폭 = ceil(max(제목폭 × 0.88, 부제폭 × 0.75)) + 좌우 PAD_X(10) × 2, 화면 중앙 정렬.
+//     화면보다 넓으면 좌우 MARGIN_X 만 남기고, 글자를 가운데 기준으로 더 줄여(scale) 배너 안에 넣는다.
 //   · g.fill 은 끝점 좌표 → fillRect(g,x,y,w,h,col) 로 통일. drawString 은 시그니처를 명시한다(6인자).
 
 (function () {
@@ -38,14 +47,18 @@
   var COL_TITLE_ERR = (0xFFFF8080 | 0)
   var COL_SUB = (0xFFF4F8FC | 0)
   var MARGIN_X = 4
-  var BANNER_H = 32
-  var TOP_FROM_BOTTOM = 88
-  var TITLE_DY = 5
-  var SUB_DY = 18
-  var PAD_X = 8
-  var FADE_IN_MS = 180
-  var DONE_SHOW_MS = 4500
-  var FADE_OUT_MS = 600
+  var BANNER_H = 26
+  var TOP_FROM_BOTTOM = 82
+  var TITLE_DY = 4
+  var SUB_DY = 14
+  var PAD_X = 10
+  var TITLE_SCALE = 0.88
+  var SUB_SCALE = 0.75
+  var FADE_IN_MS = 150
+  var PREVIEW_SHOW_MS = 2500
+  var STEP_SHOW_MS = 1000
+  var DONE_SHOW_MS = 3000
+  var FADE_OUT_MS = 300
   var ERROR_SHOW_MS = 5000
   var SUB_FALLBACK = '바닥 아이템이 사라집니다 (방금 떨어진 아이템 · 귀중품 · 강화 장비 · Create 기계 위 제외)'
 
@@ -65,9 +78,13 @@
         if (SH.LAYOUT.TITLE_DY !== undefined) TITLE_DY = Number(SH.LAYOUT.TITLE_DY) || 0
         if (SH.LAYOUT.SUB_DY !== undefined) SUB_DY = Number(SH.LAYOUT.SUB_DY) || 0
         if (SH.LAYOUT.PAD_X !== undefined) PAD_X = Number(SH.LAYOUT.PAD_X) || 0
+        if (SH.LAYOUT.TITLE_SCALE !== undefined) { var ts = Number(SH.LAYOUT.TITLE_SCALE); if (ts > 0) TITLE_SCALE = ts }
+        if (SH.LAYOUT.SUB_SCALE !== undefined) { var ss = Number(SH.LAYOUT.SUB_SCALE); if (ss > 0) SUB_SCALE = ss }
       }
       if (SH.TIMING) {
         if (SH.TIMING.FADE_IN_MS !== undefined) FADE_IN_MS = Number(SH.TIMING.FADE_IN_MS) || 0
+        if (SH.TIMING.PREVIEW_SHOW_MS !== undefined) { var pm = Number(SH.TIMING.PREVIEW_SHOW_MS); if (pm > 0) PREVIEW_SHOW_MS = pm }
+        if (SH.TIMING.STEP_SHOW_MS !== undefined) { var sm = Number(SH.TIMING.STEP_SHOW_MS); if (sm > 0) STEP_SHOW_MS = sm }
         if (SH.TIMING.DONE_SHOW_MS !== undefined) DONE_SHOW_MS = Number(SH.TIMING.DONE_SHOW_MS) || DONE_SHOW_MS
         if (SH.TIMING.FADE_OUT_MS !== undefined) FADE_OUT_MS = Number(SH.TIMING.FADE_OUT_MS) || 0
         if (SH.TIMING.ERROR_SHOW_MS !== undefined) ERROR_SHOW_MS = Number(SH.TIMING.ERROR_SHOW_MS) || ERROR_SHOW_MS
@@ -168,6 +185,8 @@
   //   banner = { kind, sec, title, sub, startAt, deadline, hideAt }
   // ══════════════════════════════════════════════
   var banner = null
+  var lastStartAt = 0   // 방금 사라진 배너의 시작 시각 (1초 스텝이 프레임 경계에서 먼저 끝난 뒤 패킷을 받을 때 깜빡임 방지)
+  var lastEndAt = 0
 
   function onPacket(event) {
     var d = null
@@ -178,19 +197,27 @@
     var prev = banner
     // 이미 배너가 떠 있으면 이어서 바뀌게(페이드 인 다시 안 함) — 없을 때만 페이드 인
     var startAt = (prev && FADE_IN_MS > 0) ? (now - FADE_IN_MS) : now
+    // 바로 직전까지 떠 있던 배너가 프레임 경계에서 먼저 끝났다면 그 흐름을 이어 받는다
+    if (!prev && lastEndAt > 0 && now >= lastEndAt && (now - lastEndAt) <= 250) startAt = lastStartAt
     if (kind === 'countdown') {
       var sec = Math.floor(dNum(d, 'sec', 0))
       if (!(sec > 0)) return
       if (sec > 600) sec = 600
       var title = dStr(d, 'title', '')
       var sub = dStr(d, 'sub', '')
+      // holdMs — 이 배너를 보여 줄 시간. 30·20·10초 예고는 2500, 5·4·3·2·1초는 1000.
+      // 패킷에 없으면 남은 초로 추정한다(10초 이상 = 예고 2.5초, 그 미만 = 1초 스텝).
+      var holdMs = dNum(d, 'holdMs', 0)
+      if (!(holdMs > 0)) holdMs = (sec >= 10) ? PREVIEW_SHOW_MS : STEP_SHOW_MS
+      if (holdMs > 60000) holdMs = 60000
       banner = {
         kind: 'countdown',
         sec: sec,
         title: title || countdownTitle(sec),
         sub: sub || countdownSub(),
         startAt: startAt,
-        deadline: now + sec * 1000,
+        holdMs: holdMs,
+        deadline: now + holdMs,
         hideAt: 0
       }
       return
@@ -219,40 +246,37 @@
       }
       return
     }
-    if (kind === 'clear' || kind === 'hide') banner = null
+    if (kind === 'clear' || kind === 'hide') { banner = null; lastEndAt = 0 }
   }
 
   // 지금 그려야 할 모습 — 없으면 null (만료된 배너는 여기서 지운다)
+  //   제목은 받은 패킷 그대로 보여 준다(스스로 세지 않음).
+  //   페이드 아웃은 예고(holdMs ≥ PREVIEW_SHOW_MS) · 완료 · 오류에만 적용하고,
+  //   1초씩 이어지는 카운트다운 스텝은 다음 패킷이 이어 받으므로 페이드 아웃 없이 끝난다.
   function viewAt(now) {
     if (!banner) return null
     var b = banner
-    if (b.kind === 'countdown') {
-      var leftMs = b.deadline - now
-      if (leftMs <= 0) { banner = null; return null }
-      var rem = Math.ceil(leftMs / 1000)
-      if (rem < 1) rem = 1
-      var aIn = 1
-      if (FADE_IN_MS > 0) {
-        aIn = (now - b.startAt) / FADE_IN_MS
-        if (aIn < 0) aIn = 0
-        if (aIn > 1) aIn = 1
-      }
-      return { kind: 'countdown', sec: rem, title: countdownTitle(rem), sub: b.sub, alpha: aIn }
+    var endAt = (b.kind === 'countdown') ? b.deadline : b.hideAt
+    var left = endAt - now
+    if (left <= 0) {
+      lastStartAt = b.startAt
+      lastEndAt = endAt
+      banner = null
+      return null
     }
-    var left = b.hideAt - now
-    if (left <= 0) { banner = null; return null }
     var a = 1
-    if (FADE_OUT_MS > 0 && left < FADE_OUT_MS) a = left / FADE_OUT_MS
+    var fadeOut = (b.kind !== 'countdown') || (Number(b.holdMs) >= PREVIEW_SHOW_MS)
+    if (fadeOut && FADE_OUT_MS > 0 && left < FADE_OUT_MS) a = left / FADE_OUT_MS
     if (FADE_IN_MS > 0) {
-      var aIn2 = (now - b.startAt) / FADE_IN_MS
-      if (aIn2 < 1) {
-        if (aIn2 < 0) aIn2 = 0
-        if (aIn2 < a) a = aIn2
+      var aIn = (now - b.startAt) / FADE_IN_MS
+      if (aIn < 1) {
+        if (aIn < 0) aIn = 0
+        if (aIn < a) a = aIn
       }
     }
     if (a < 0) a = 0
     if (a > 1) a = 1
-    return { kind: b.kind, sec: 0, title: b.title, sub: b.sub, alpha: a }
+    return { kind: b.kind, sec: b.sec, title: b.title, sub: b.sub, alpha: a }
   }
 
   // ══════════════════════════════════════════════
@@ -264,58 +288,27 @@
   }
 
   var DRAW_STR_SIG = 'drawString(net.minecraft.client.gui.Font,java.lang.String,int,int,int,boolean)'
-  var DRAW_COMP_SIG = 'drawString(net.minecraft.client.gui.Font,net.minecraft.network.chat.Component,int,int,int,boolean)'
 
-  function componentOf(s, bold) {
-    var t = null
-    try { t = Text.of(String(s === undefined || s === null ? '' : s)) } catch (e0) { return null }
-    if (bold) {
-      try { t = t.bold() } catch (e1) {}
-    }
-    return t
-  }
-
-  function drawTxt(g, font, s, x, y, col, shadow, bold) {
+  // 한 겹 텍스트 — 굵게(bold) 덧그리기 · 그림자 없이 drawString 한 번만 호출한다.
+  // (메이플체에서 굵게 처리를 위해 같은 글자를 1px 옆에 한 번 더 그리던 것이 두 겹으로 보이던 원인)
+  function drawTxt(g, font, s, x, y, col) {
     var str = String(s === undefined || s === null ? '' : s)
     if (!str) return
     var x0 = Math.round(x)
     var y0 = Math.round(y)
     var c = col | 0
-    var sh = !!shadow
-    if (bold) {
-      try {
-        var comp = componentOf(str, true)
-        if (comp && typeof g[DRAW_COMP_SIG] === 'function') {
-          g[DRAW_COMP_SIG](font, comp, x0, y0, c, sh)
-          return
-        }
-      } catch (e1) {}
-    }
     try {
       if (typeof g[DRAW_STR_SIG] === 'function') {
-        g[DRAW_STR_SIG](font, str, x0, y0, c, sh)
-        if (bold) g[DRAW_STR_SIG](font, str, x0 + 1, y0, c, false)
+        g[DRAW_STR_SIG](font, str, x0, y0, c, false)
         return
       }
-    } catch (e2) {}
-    try {
-      g.drawString(font, str, x0, y0, c, sh)
-      if (bold) g.drawString(font, str, x0 + 1, y0, c, false)
-    } catch (e3) {}
+    } catch (e1) {}
+    try { g.drawString(font, str, x0, y0, c, false) } catch (e2) {}
   }
 
-  function tw(font, s, bold) {
+  function tw(font, s) {
     var str = String(s === undefined || s === null ? '' : s)
     if (!str) return 0
-    if (bold) {
-      try {
-        var comp = componentOf(str, true)
-        if (comp) {
-          var wc = Number(font.width(comp))
-          if (isFinite(wc) && wc > 0) return wc
-        }
-      } catch (e1) {}
-    }
     try {
       var w = Number(font.width(str))
       if (isFinite(w) && w > 0) return w
@@ -323,32 +316,32 @@
     return str.length * 6
   }
 
-  // 가운데 정렬 — maxW 보다 길면 가운데를 기준으로 글자만 좌우로 줄여(precision) 배너 안에 넣는다
-  function drawCentered(g, font, text, cx, y, col, shadow, bold, maxW) {
+  // 가운데 정렬 + 글자 배율(scale) — maxW 보다 길면 가운데를 기준으로 배율을 더 줄여 배너 안에 넣는다
+  function drawScaledCentered(g, font, text, cx, y, col, scale, maxW) {
     var str = String(text === undefined || text === null ? '' : text)
     if (!str) return
-    var w = tw(font, str, bold)
+    var w = tw(font, str)
     if (!(w > 0)) return
-    if (maxW > 0 && w > maxW) {
-      var sc = maxW / w
-      if (sc < 0.35) sc = 0.35
-      var pose = null
-      var pushed = false
-      try {
-        pose = g.pose()
-        pose.pushPose()
-        pushed = true
-        pose.translate(cx, y, 0)
-        pose.scale(sc, sc, 1)
-        drawTxt(g, font, str, -w / 2, 0, col, shadow, bold)
-        return
-      } catch (e1) {
-        // 확대 실패 → 아래에서 원래 크기로 그린다
-      } finally {
-        if (pushed) { try { pose.popPose() } catch (e2) {} }
-      }
+    var sc = Number(scale)
+    if (!(sc > 0)) sc = 1
+    if (maxW > 0 && w * sc > maxW) sc = maxW / w
+    if (sc < 0.35) sc = 0.35
+    var pose = null
+    var pushed = false
+    try {
+      pose = g.pose()
+      pose.pushPose()
+      pushed = true
+      pose.translate(cx, y, 0)
+      pose.scale(sc, sc, 1)
+      drawTxt(g, font, str, -w / 2, 0, col)
+    } catch (e1) {
+      // 포즈를 못 쓰면 원래 크기로라도 그린다
+      if (pushed) { try { pose.popPose() } catch (e2) {}; pushed = false }
+      drawTxt(g, font, str, Math.round(cx - w / 2), y, col)
+    } finally {
+      if (pushed) { try { pose.popPose() } catch (e3) {} }
     }
-    drawTxt(g, font, str, Math.round(cx - w / 2), y, col, shadow, bold)
   }
 
   // 알파 배율 — 0x88 배경 · 글자색을 한꺼번에 페이드
@@ -394,20 +387,26 @@
   function drawBanner(g, font, sw, sh, view) {
     var a = view.alpha
     if (!(a > 0)) return
-    var x = MARGIN_X
-    var w = Math.round(sw - MARGIN_X * 2)
-    if (w < 40) { x = 0; w = Math.round(sw) }
-    if (!(w > 0)) return
+    // 배경 폭 — max(제목폭 × TITLE_SCALE, 부제폭 × SUB_SCALE) + 좌우 PAD_X, 글자에 딱 맞춘 컴팩트 띠
+    var titleW = tw(font, view.title) * TITLE_SCALE
+    var subW = view.sub ? tw(font, view.sub) * SUB_SCALE : 0
+    var contentW = Math.max(titleW, subW)
+    var w = Math.ceil(contentW) + PAD_X * 2
+    var maxTotal = Math.round(sw - MARGIN_X * 2)
+    if (maxTotal < 20) maxTotal = Math.round(sw)
+    if (w > maxTotal) w = maxTotal
+    if (w < 20) w = 20
+    var x = Math.round((sw - w) / 2)
     var y = Math.round(sh - TOP_FROM_BOTTOM)
     fillRect(g, x, y, w, BANNER_H, fadeColor(COL_BG, a))
     var cx = sw / 2
     var titleCol = COL_TITLE_WARN
     if (view.kind === 'done') titleCol = COL_TITLE_DONE
     else if (view.kind === 'error') titleCol = COL_TITLE_ERR
-    var maxW = w - PAD_X * 2
-    if (maxW < 20) maxW = w
-    drawCentered(g, font, view.title, cx, y + TITLE_DY, fadeColor(titleCol, a), true, true, maxW)
-    if (view.sub) drawCentered(g, font, view.sub, cx, y + SUB_DY, fadeColor(COL_SUB, a), true, false, maxW)
+    var maxTextW = w - PAD_X * 2
+    if (maxTextW < 20) maxTextW = w
+    drawScaledCentered(g, font, view.title, cx, y + TITLE_DY, fadeColor(titleCol, a), TITLE_SCALE, maxTextW)
+    if (view.sub) drawScaledCentered(g, font, view.sub, cx, y + SUB_DY, fadeColor(COL_SUB, a), SUB_SCALE, maxTextW)
   }
 
   function onHud(event) {
