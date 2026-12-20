@@ -478,3 +478,14 @@ jar 바이트코드(`LevelsConfig`·`Threat`·`MobLeveler`·`Stats`·`RanksConfi
   상한 +15 · 기본 1 · 오차 ±2)으로는 초원(Lv.1~4 구역)에서도 Lv.21 · 체력 55가
   됐기 때문이다. 다른 RRPG 몹은 같은 공식을 그대로 쓰므로 구역 표기보다 높게
   나올 수 있다.
+
+## 10. 자체 RPG 레벨 시스템으로 교체 (2026-12-21, §9 대체)
+
+- 사용자 승인 설계로 Remnants 레벨링을 끄고 자체 시스템으로 교체했다:
+  `RpgLevel_Shared/Server/Client_v1.js` — 구역 레벨(초원 Lv.1~4 · 숲 5~9 ·
+  어두운 숲 10~14 · 늪지 15~20, 붉은 포자쟁이 Lv.2~4), `Lv.1 갈색 포자쟁이`
+  이름표+체력바(클라 HUD, `rpg:mobs` 패킷), 마크 경험치와 분리된 RPG 경험치
+  (RRPG 차원 사냥만), 능력치 탭 스탯 분배(힘/체력/민첩/행운, 효과는 RRPG에서만).
+- `levels.json` 의 `kubejs:rrpg` 밴드는 0/0, `level_locks` 는 비웠다.
+  §9의 Plate 패치 jar 는 그대로 두지만 Remnants 이름표는 더 이상 뜨지 않는다
+  (잔여 데이터는 RemnantCleanup 이 RRPG 차원까지 지운다).

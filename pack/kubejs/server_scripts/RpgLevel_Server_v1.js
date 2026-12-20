@@ -1,0 +1,912 @@
+// kubejs/server_scripts/RpgLevel_Server_v1.js
+// ⚔️ RRPG RPG 레벨 시스템 — 서버 (v1 · 2026-12-21)
+//   필요: kubejs/startup_scripts/RpgLevel_Shared_v1.js (수치·곡선·채널)
+//         kubejs/startup_scripts/RRPG_World_Shared_v1.js (구역 판정 starterZoneOf)
+//         kubejs/client_scripts/RpgLevel_Client_v1.js (이름표·체력바 · 상태 수신)
+//         kubejs/client_scripts/Menu_Client_v1.js (능력치 탭 스탯 분배 UI)
+//
+// ── 몬스터 레벨 ─────────────────────────────────────────────────
+//   · RRPG 차원(kubejs:rrpg) 시작 섬 안에서 젠/로드된 몬스터에게 스폰 구역 기준
+//     레벨을 붙인다: 초원 Lv.1~4 · 숲 Lv.5~9 · 어두운 숲 Lv.10~14 · 늪지 Lv.15~20.
+//     안전지대(구역 0)·섬 밖·생활 월드 몹에게는 붙이지 않는다.
+//   · 붉은 포자쟁이(선공)는 초원에서도 Lv.2~4 만 나온다.
+//   · 레벨은 엔티티 persistentData(raks_rpg_mob_level)에 저장되고, 근처 플레이어에게
+//     rpg:mobs 패킷(엔티티ID:레벨)으로 보내 클라가 "Lv.1 갈색 포자쟁이" 이름표+체력바를 그린다.
+//     커스텀 이름 자체는 건드리지 않는다 (바닐라 이름표와 중복 표시 방지).
+//   · 능력치는 구역 최저 레벨 대비 단계마다 체력 +8% · 공격 +5% · 방어 +0.15
+//     (transient 모디파이어 — 청크 재로드 때 spawned 에서 다시 붙인다).
+//   · Remnants: RPG Mobs 의 RRPG 밴드는 0/0 으로 꺼져 있고(config/remnant_mobs/levels.json),
+//     RemnantMobs_DefaultWorldCleanup_Server_v1.js 가 RRPG 몹의 잔여 Remnants 데이터까지
+//     지우므로 이름표·스탯이 이중으로 붙지 않는다. (예전 Lv.21·체력 55 의 원인 제거)
+//   · 길들인 개체·주인 있는 소환수는 레벨을 떼고 이름표도 지운다 (펫 보호).
+//
+// ── 플레이어 레벨 · 별도 경험치 ─────────────────────────────────
+//   · 마인크래프트 경험치와 분리된 RPG 경험치. RRPG 차원에서 레벨 붙은 몬스터를
+//     잡을 때만 쌓인다 — 생활 월드 사냥은 경험치 0 (사용자 지시 2026-12-21).
+//   · 경험치 = (12 + 몹레벨×6) × 종류 배율(우호 0.6 · 선공 1 · 보스 20) × 레벨차 보정.
+//     파티원(48블록 안 · RRPG 차원)은 50% 공유. 죽어도 레벨·경험치 손실 없음. 상한 Lv.100.
+//   · 레벨업마다 스탯 포인트 3점. 능력치 탭에서 힘·체력·민첩·행운에 분배하고,
+//     효과는 RRPG 차원에서만 적용된다 (생활 월드로 나가면 모디파이어 제거).
+//   · 저장은 플레이어 persistentData (raks_rpg_level/exp/str/vit/agi/luk).
+//     남은 포인트는 (레벨-1)×3 - 쓴 포인트 로 계산한다 (따로 저장하지 않음).
+//   · 스탯 초기화는 무료 — 단 RRPG 차원 안에서는 안전지대에서만 (전투 중 재배분 방지).
+//     생활 월드에서는 언제든 가능하다.
+//
+// ── 명령어 (OP) ─────────────────────────────────────────────────
+//   /RPG레벨 <플레이어> <레벨>  — 레벨 강제 설정 (경험치 0 으로, 포인트는 레벨 기준 재계산)
+//   /RPG경험치 <플레이어> <양>  — RPG 경험치 지급
+//
+// ── 로그 ────────────────────────────────────────────────────────
+//   logs/kubejs/server.log → [RPG레벨] 로 시작하는 줄
+(() => {
+  var R = (typeof global !== 'undefined' && global) ? global.RpgLevel : null
+  if (!R) {
+    console.error('[RPG레벨] kubejs/startup_scripts/RpgLevel_Shared_v1.js 가 없습니다. 파일을 넣고 게임을 "재시작"하세요.')
+    return
+  }
+  var TAG = '[RPG레벨]'
+  var DIM = R.DIM
+
+  // 플레이어 persistentData 키
+  var K_LEVEL = 'raks_rpg_level'
+  var K_EXP = 'raks_rpg_exp'
+  var K_STAT = { str: 'raks_rpg_str', vit: 'raks_rpg_vit', agi: 'raks_rpg_agi', luk: 'raks_rpg_luk' }
+  // 몹 persistentData 키
+  var MK_LEVEL = 'raks_rpg_mob_level'
+  var MK_ZONE = 'raks_rpg_mob_zone'
+  var MK_KIND = 'raks_rpg_mob_kind'
+  var MK_NAME = 'raks_rpg_mob_name'
+
+  var WARNED = {}
+  function warnOnce(key, err) {
+    if (WARNED[key]) return
+    WARNED[key] = true
+    try { console.error(TAG + ' ' + key + ' 오류: ' + err) } catch (e) {}
+  }
+  function safe(label, fn) {
+    try { return fn() } catch (e) { warnOnce(label, e); return null }
+  }
+
+  // ── 자바 클래스 ────────────────────────────────────────────────
+  function loadClass(name) {
+    try { return Java.loadClass(name) } catch (e) { return null }
+  }
+  var MobCls = loadClass('net.minecraft.world.entity.Mob')
+  var EnemyCls = loadClass('net.minecraft.world.entity.monster.Enemy')
+  var MonsterCls = loadClass('net.minecraft.world.entity.monster.Monster')
+  var AttributesCls = loadClass('net.minecraft.world.entity.ai.attributes.Attributes')
+  var OperationCls = loadClass('net.minecraft.world.entity.ai.attributes.AttributeModifier$Operation')
+  var ResourceLocationCls = loadClass('net.minecraft.resources.ResourceLocation')
+  var FTBTeamsAPI = loadClass('dev.ftb.mods.ftbteams.api.FTBTeamsAPI')
+  var McTeamRank = loadClass('dev.ftb.mods.ftbteams.api.TeamRank')
+  var McUUID = loadClass('java.util.UUID')
+
+  function rl(path) {
+    if (!ResourceLocationCls) return null
+    try { return ResourceLocationCls.parse(path) } catch (e) {}
+    try {
+      var cut = path.indexOf(':')
+      return ResourceLocationCls.fromNamespaceAndPath(path.substring(0, cut), path.substring(cut + 1))
+    } catch (e2) {}
+    return null
+  }
+  var OP_ADD = OperationCls ? OperationCls.ADD_VALUE : null
+  var OP_MULT_BASE = OperationCls ? OperationCls.ADD_MULTIPLIED_BASE : null
+
+  // ── 공통 도우미 (기존 스크립트들과 같은 방식) ───────────────────
+  function world() {
+    try {
+      if (typeof global !== 'undefined' && global && global.RRPGWorld) return global.RRPGWorld
+    } catch (e) {}
+    return null
+  }
+  function levelDimId(level) {
+    if (!level) return ''
+    try {
+      var d = level.dimension
+      if (d) return String(typeof d === 'function' ? d().location() : d)
+    } catch (e1) {}
+    try { return String(level.dimension().location()) } catch (e2) {}
+    return ''
+  }
+  function entityDimId(ent) {
+    if (!ent) return ''
+    var d = ''
+    try { d = levelDimId(ent.level) } catch (e1) {}
+    if (d) return d
+    try { d = levelDimId(ent.getLevel()) } catch (e2) {}
+    return d
+  }
+  function isPlayerLike(x) {
+    if (!x || typeof x === 'boolean') return false
+    try { if (x.player === true) return true } catch (e) {}
+    try { if (x.inventory) return true } catch (e2) {}
+    return false
+  }
+  function entityIdOf(ent) {
+    try { return String(ent.type) } catch (e) {}
+    return ''
+  }
+  function hasTag(ent, tag) {
+    try {
+      var tags = ent.getTags()
+      if (!tags) return false
+      var it = tags.iterator()
+      var n = 0
+      while (it.hasNext() && n < 64) {
+        n++
+        if (String(it.next()) === tag) return true
+      }
+    } catch (e) {}
+    return false
+  }
+  function collectInto(src, out) {
+    if (!src) return
+    try {
+      if (typeof src.size === 'function' && typeof src.get === 'function') {
+        var n = Number(src.size())
+        for (var i = 0; i < n; i++) out.push(src.get(i))
+        return
+      }
+    } catch (e1) {}
+    try {
+      var it = src.iterator()
+      while (it.hasNext()) out.push(it.next())
+      return
+    } catch (e2) {}
+    try {
+      if (src.length !== undefined) {
+        for (var j = 0; j < src.length; j++) out.push(src[j])
+      }
+    } catch (e3) {}
+  }
+  function playersOf(server) {
+    var out = []
+    if (!server) return out
+    try { collectInto(server.players, out) } catch (e1) {}
+    if (out.length === 0) {
+      try { collectInto(server.getPlayers(), out) } catch (e2) {}
+    }
+    if (out.length === 0) {
+      try { collectInto(server.getPlayerList().getPlayers(), out) } catch (e3) {}
+    }
+    return out
+  }
+  function uuidStr(p) {
+    if (!p) return ''
+    var u = null
+    try { u = p.getUUID() } catch (e1) { u = null }
+    if (!u) { try { u = p.uuid } catch (e2) { u = null } }
+    if (!u) return ''
+    try {
+      var t = String(u)
+      return (t && t !== '[object Object]') ? t : ''
+    } catch (e3) { return '' }
+  }
+  function actionBar(p, text) {
+    try { p.displayClientMessage(Text.of(String(text)), true) } catch (e) {}
+  }
+  function tell(p, text) {
+    try { p.tell(String(text)) } catch (e) {}
+  }
+  function nbtStr(data, key) {
+    if (!data) return ''
+    try {
+      if (typeof data.getString === 'function') return String(data.getString(key) || '')
+    } catch (e) {}
+    var s = ''
+    try { var v = data[key]; if (v !== undefined && v !== null) s = String(v) } catch (e2) { s = '' }
+    if (s.length >= 2 && s.charAt(0) === '"' && s.charAt(s.length - 1) === '"') s = s.substring(1, s.length - 1)
+    return s
+  }
+
+  // 좌표 → 구역 번호 (1~4). 안전지대·섬 밖·판정 불가는 0.
+  function zoneAt(x, z) {
+    var W = world()
+    if (!W || typeof W.starterZoneOf !== 'function') return 0
+    try {
+      if (typeof W.insideStarter === 'function' && !W.insideStarter(x, z, 8)) return 0
+      var zid = Number(W.starterZoneOf(x, z))
+      if (zid >= 1 && zid <= 4) return zid
+    } catch (e) { warnOnce('zone', e) }
+    return 0
+  }
+
+  // ── 속성 모디파이어 ────────────────────────────────────────────
+  // Life_Server_v6 attrAddModifier 와 같은 경로. 같은 ID 는 지우고 다시 붙인다.
+  function attrHolder(name) {
+    if (!AttributesCls) return null
+    try { return AttributesCls[name] || null } catch (e) { return null }
+  }
+  function setModifier(ent, attrName, idPath, amount, op) {
+    var holder = attrHolder(attrName)
+    var id = rl(idPath)
+    if (!holder || !id || !op) return false
+    try { ent.removeAttribute(holder, id) } catch (e0) {
+      try {
+        var inst0 = ent.getAttribute(holder)
+        if (inst0) inst0.removeModifier(id)
+      } catch (e0b) {}
+    }
+    if (!amount) return true
+    try {
+      ent.modifyAttribute(holder, id, Number(amount), op)
+      return true
+    } catch (e1) {}
+    try {
+      var AM = loadClass('net.minecraft.world.entity.ai.attributes.AttributeModifier')
+      var inst = ent.getAttribute(holder)
+      if (AM && inst) {
+        inst.addTransientModifier(new AM(id, Number(amount), op))
+        return true
+      }
+    } catch (e2) { warnOnce('modifier_' + idPath, e2) }
+    return false
+  }
+  function removeModifier(ent, attrName, idPath) {
+    return setModifier(ent, attrName, idPath, 0, OP_ADD)
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  // 1) 플레이어 상태 — 읽기/쓰기/동기화
+  // ══════════════════════════════════════════════════════════════
+  function pdInt(p, key, defVal) {
+    try {
+      var v = Number(p.persistentData.getInt(key))
+      if (isFinite(v)) return Math.floor(v)
+    } catch (e) {}
+    return defVal
+  }
+  function stateOf(p) {
+    var level = pdInt(p, K_LEVEL, 1)
+    if (level < 1) level = 1
+    if (level > R.MAX_LEVEL) level = R.MAX_LEVEL
+    var st = {
+      level: level,
+      exp: Math.max(0, pdInt(p, K_EXP, 0)),
+      str: Math.max(0, pdInt(p, K_STAT.str, 0)),
+      vit: Math.max(0, pdInt(p, K_STAT.vit, 0)),
+      agi: Math.max(0, pdInt(p, K_STAT.agi, 0)),
+      luk: Math.max(0, pdInt(p, K_STAT.luk, 0))
+    }
+    var cap = R.statCap(level)
+    st.str = Math.min(st.str, cap); st.vit = Math.min(st.vit, cap)
+    st.agi = Math.min(st.agi, cap); st.luk = Math.min(st.luk, cap)
+    st.need = R.expNeed(level)
+    st.spent = st.str + st.vit + st.agi + st.luk
+    st.points = Math.max(0, R.totalPoints(level) - st.spent)
+    st.inRrpg = entityDimId(p) === DIM
+    return st
+  }
+  function saveState(p, st) {
+    try {
+      p.persistentData.putInt(K_LEVEL, st.level)
+      p.persistentData.putInt(K_EXP, st.exp)
+      p.persistentData.putInt(K_STAT.str, st.str)
+      p.persistentData.putInt(K_STAT.vit, st.vit)
+      p.persistentData.putInt(K_STAT.agi, st.agi)
+      p.persistentData.putInt(K_STAT.luk, st.luk)
+    } catch (e) { warnOnce('save', e) }
+  }
+  function syncState(p) {
+    if (!p) return null
+    var st = stateOf(p)
+    try {
+      p.sendData(R.CH.STATE, {
+        level: st.level, exp: st.exp, need: st.need, points: st.points,
+        str: st.str, vit: st.vit, agi: st.agi, luk: st.luk,
+        inRrpg: st.inRrpg ? 1 : 0
+      })
+    } catch (e) { warnOnce('sync', e) }
+    return st
+  }
+
+  // 스탯 효과를 차원에 맞게 붙이거나 뗀다. 체력은 비율을 유지한다 (풀피 악용 방지).
+  function applyStats(p, force) {
+    if (!p || !isPlayerLike(p)) return
+    var st = stateOf(p)
+    var inRrpg = st.inRrpg
+    var sig = (inRrpg ? 'rrpg' : 'life') + '|' + st.str + '|' + st.vit + '|' + st.agi + '|' + st.luk
+    var key = uuidStr(p)
+    if (!force && key && APPLIED[key] === sig) return
+
+    var hpRatio = -1
+    try {
+      var maxHp = Number(p.getMaxHealth())
+      var hp = Number(p.getHealth())
+      if (maxHp > 0 && hp > 0) hpRatio = hp / maxHp
+    } catch (e0) {}
+
+    if (inRrpg) {
+      setModifier(p, 'ATTACK_DAMAGE', 'raks:rpg_str', st.str * 0.4, OP_ADD)
+      setModifier(p, 'MAX_HEALTH', 'raks:rpg_vit', st.vit * 2, OP_ADD)
+      setModifier(p, 'MOVEMENT_SPEED', 'raks:rpg_agi_move', st.agi * 0.004, OP_MULT_BASE)
+      setModifier(p, 'ATTACK_SPEED', 'raks:rpg_agi_atk', st.agi * 0.008, OP_MULT_BASE)
+      setModifier(p, 'LUCK', 'raks:rpg_luk', st.luk * 1, OP_ADD)
+    } else {
+      removeModifier(p, 'ATTACK_DAMAGE', 'raks:rpg_str')
+      removeModifier(p, 'MAX_HEALTH', 'raks:rpg_vit')
+      removeModifier(p, 'MOVEMENT_SPEED', 'raks:rpg_agi_move')
+      removeModifier(p, 'ATTACK_SPEED', 'raks:rpg_agi_atk')
+      removeModifier(p, 'LUCK', 'raks:rpg_luk')
+    }
+
+    if (hpRatio > 0) {
+      try {
+        var newMax = Number(p.getMaxHealth())
+        if (newMax > 0) {
+          var target = Math.max(1, Math.min(newMax, newMax * hpRatio))
+          if (Math.abs(Number(p.getHealth()) - target) > 0.01) p.setHealth(target)
+        }
+      } catch (e1) {}
+    }
+    if (key) APPLIED[key] = sig
+  }
+  var APPLIED = {}   // uuid -> 마지막으로 붙인 스탯 서명
+
+  // RPG 경험치 지급 (레벨업 처리 포함). 반환: { level, gained, leveled }
+  function grantExp(p, amount) {
+    var gain = Math.max(0, Math.floor(Number(amount) || 0))
+    var st = stateOf(p)
+    if (gain <= 0) return { level: st.level, gained: 0, leveled: 0 }
+    if (st.level >= R.MAX_LEVEL) {
+      st.exp = 0
+      saveState(p, st)
+      syncState(p)
+      return { level: st.level, gained: 0, leveled: 0 }
+    }
+    st.exp += gain
+    var leveled = 0
+    while (st.level < R.MAX_LEVEL) {
+      var need = R.expNeed(st.level)
+      if (need <= 0 || st.exp < need) break
+      st.exp -= need
+      st.level++
+      leveled++
+    }
+    if (st.level >= R.MAX_LEVEL) st.exp = 0
+    saveState(p, st)
+    if (leveled > 0) {
+      actionBar(p, '§6[RPG] 레벨 업! Lv.' + st.level + ' §7(스탯 포인트 +' + (leveled * R.POINTS_PER_LEVEL) + ' · 능력치 탭에서 분배)')
+      try {
+        var SE = loadClass('net.minecraft.sounds.SoundEvents')
+        if (SE && SE.PLAYER_LEVELUP) p.playNotifySound(SE.PLAYER_LEVELUP, 1.0, 1.0)
+      } catch (eS) {}
+      try {
+        p.server.runCommandSilent('execute in ' + DIM + ' positioned ' + p.x + ' ' + (Number(p.y) + 1) + ' ' + p.z +
+          ' run particle minecraft:totem_of_undying ~ ~ ~ 0.5 0.8 0.5 0.1 40')
+      } catch (eP) {}
+    }
+    syncState(p)
+    return { level: st.level, gained: gain, leveled: leveled }
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  // 2) 몬스터 레벨 부여
+  // ══════════════════════════════════════════════════════════════
+  function isMob(ent) {
+    if (!ent || !MobCls) return false
+    try { return ent instanceof MobCls } catch (e) { return false }
+  }
+  function isEnemy(ent) {
+    if (EnemyCls) {
+      try { if (ent instanceof EnemyCls) return true } catch (e1) {}
+    }
+    if (MonsterCls) {
+      try { if (ent instanceof MonsterCls) return true } catch (e2) {}
+    }
+    return false
+  }
+  function isOwned(ent) {
+    try { if (typeof ent.isTame === 'function' && ent.isTame()) return true } catch (e1) {}
+    try {
+      if (typeof ent.getOwnerUUID === 'function' && ent.getOwnerUUID()) return true
+    } catch (e2) {}
+    try {
+      if (typeof ent.getOwner === 'function' && ent.getOwner()) return true
+    } catch (e3) {}
+    return false
+  }
+  // 레벨 대상인가 — 적대 몹 전부 + 갈색 포자쟁이(우호적이지만 사냥 대상)
+  function isLevelTarget(ent) {
+    if (!isMob(ent)) return false
+    if (isPlayerLike(ent)) return false
+    if (isOwned(ent)) return false
+    if (entityIdOf(ent) === 'cnb:sporeling') return true
+    return isEnemy(ent)
+  }
+  function mobKind(ent) {
+    var maxHp = 0
+    try { maxHp = Number(ent.getMaxHealth()) } catch (e) {}
+    if (maxHp >= 250) return 'boss'
+    if (entityIdOf(ent) === 'cnb:sporeling' && !hasTag(ent, 'rrpg_meadow_red_sporeling')) return 'friendly'
+    return 'hostile'
+  }
+  function stripLvPrefix(name) {
+    var s = String(name || '')
+    var m = s.match(/^Lv\.\d+\s+/)
+    if (m) return s.substring(m[0].length)
+    return s
+  }
+  function baseNameOf(ent) {
+    var saved = ''
+    try { saved = String(ent.persistentData.getString(MK_NAME) || '') } catch (e0) {}
+    if (saved) return saved
+    var cur = ''
+    try {
+      var cn = ent.getCustomName()
+      if (cn) cur = String(cn.getString())
+    } catch (e1) {}
+    cur = stripLvPrefix(cur)
+    if (cur) return cur
+    try { return String(ent.getName().getString()) } catch (e2) {}
+    return '몬스터'
+  }
+  // 옛 방식(커스텀 이름 Lv. 접두사)이 남아 있으면 원래 이름으로 돌린다
+  function stripLvName(ent) {
+    try {
+      var cn = ent.getCustomName()
+      var cur = cn ? String(cn.getString()) : ''
+      if (/^Lv\.\d+\s+/.test(cur)) {
+        var base = ''
+        try { base = String(ent.persistentData.getString(MK_NAME) || '') } catch (e1) {}
+        if (!base) base = stripLvPrefix(cur)
+        ent.setCustomName(base ? Text.of(base) : null)
+        ent.setCustomNameVisible(false)
+      }
+    } catch (e2) {}
+  }
+  function clearMobLevel(ent) {
+    try {
+      ent.persistentData.putInt(MK_LEVEL, 0)
+      ent.persistentData.putInt(MK_ZONE, 0)
+      ent.persistentData.putString(MK_KIND, '')
+    } catch (e0) {}
+    removeModifier(ent, 'MAX_HEALTH', 'raks:rpg_mob_hp')
+    removeModifier(ent, 'ATTACK_DAMAGE', 'raks:rpg_mob_atk')
+    removeModifier(ent, 'ARMOR', 'raks:rpg_mob_armor')
+    stripLvName(ent)
+  }
+  function applyMobScaling(ent, level, zone) {
+    var range = R.zoneRange(zone)
+    var step = range ? Math.max(0, level - range.min) : 0
+    var hpRatio = -1
+    try {
+      var maxHp = Number(ent.getMaxHealth())
+      var hp = Number(ent.getHealth())
+      if (maxHp > 0 && hp >= maxHp) hpRatio = 1
+      else if (maxHp > 0 && hp > 0 && hp < maxHp) hpRatio = hp / maxHp
+    } catch (e0) {}
+    setModifier(ent, 'MAX_HEALTH', 'raks:rpg_mob_hp', step * 0.08, OP_MULT_BASE)
+    setModifier(ent, 'ATTACK_DAMAGE', 'raks:rpg_mob_atk', step * 0.05, OP_MULT_BASE)
+    setModifier(ent, 'ARMOR', 'raks:rpg_mob_armor', step * 0.15, OP_ADD)
+    try {
+      var newMax = Number(ent.getMaxHealth())
+      if (newMax > 0) {
+        if (hpRatio > 0) ent.setHealth(Math.max(1, Math.min(newMax, newMax * hpRatio)))
+        else if (Number(ent.getHealth()) > newMax) ent.setHealth(newMax)
+      }
+    } catch (e1) {}
+  }
+
+  // 몹에게 구역 레벨을 붙인다 (이미 있으면 이름·스케일만 다시 맞춘다)
+  function assignMobLevel(ent) {
+    if (!ent) return 0
+    if (entityDimId(ent) !== DIM) return 0
+    if (!isLevelTarget(ent)) {
+      // 길들여진 포자쟁이 등 — 붙어 있던 레벨을 떼어 펫 이름표로 돌린다
+      var had = 0
+      try { had = Number(ent.persistentData.getInt(MK_LEVEL)) } catch (e0) {}
+      if (had > 0) clearMobLevel(ent)
+      return 0
+    }
+    var x = Number(ent.x), z = Number(ent.z)
+    if (!isFinite(x) || !isFinite(z)) return 0
+    var zone = zoneAt(x, z)
+    var level = 0
+    try { level = Number(ent.persistentData.getInt(MK_LEVEL)) } catch (e1) {}
+    if (level > 0) {
+      var savedZone = 0
+      try { savedZone = Number(ent.persistentData.getInt(MK_ZONE)) } catch (e2) {}
+      if (savedZone >= 1 && savedZone <= 4) zone = savedZone
+      if (zone < 1) zone = 1
+      var zr = R.zoneRange(zone)
+      var loLv = zr ? zr.min + (hasTag(ent, 'rrpg_meadow_red_sporeling') ? 1 : 0) : 1
+      if (zr && (level < loLv || level > zr.max)) {
+        level = Math.max(loLv, Math.min(zr.max, level))
+        try { ent.persistentData.putInt(MK_LEVEL, level); ent.persistentData.putInt(MK_ZONE, zone) } catch (e2b) {}
+      }
+      stripLvName(ent)
+      applyMobScaling(ent, level, zone)
+      return level
+    }
+    if (zone < 1) return 0   // 안전지대·섬 밖 — 레벨 없음
+    var minOffset = hasTag(ent, 'rrpg_meadow_red_sporeling') ? 1 : 0
+    level = R.rollZoneLevel(zone, Math.random(), minOffset)
+    if (level < 1) return 0
+    try {
+      ent.persistentData.putInt(MK_LEVEL, level)
+      ent.persistentData.putInt(MK_ZONE, zone)
+      ent.persistentData.putString(MK_KIND, mobKind(ent))
+    } catch (e3) { warnOnce('mob_save', e3) }
+    stripLvName(ent)
+    applyMobScaling(ent, level, zone)
+    return level
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  // 3) 처치 경험치 (RRPG 차원만)
+  // ══════════════════════════════════════════════════════════════
+  function attackerOf(event) {
+    var src = null
+    try { src = event.source } catch (e0) {}
+    if (!src) return null
+    try { var w0 = src.player; if (isPlayerLike(w0)) return w0 } catch (e1) {}
+    try { var w1 = src.getPlayer(); if (isPlayerLike(w1)) return w1 } catch (e2) {}
+    try {
+      var c = src.getEntity()
+      if (c && isPlayerLike(c)) return c
+      // 길들인 펫·소환수가 잡은 경우 주인에게 준다
+      if (c && isMob(c)) {
+        try {
+          var owner = (typeof c.getOwner === 'function') ? c.getOwner() : null
+          if (owner && isPlayerLike(owner)) return owner
+        } catch (e2b) {}
+      }
+    } catch (e3) {}
+    try {
+      var d = src.getDirectEntity()
+      if (d && isPlayerLike(d)) return d
+    } catch (e4) {}
+    return null
+  }
+
+  function partyMemberUuids(p) {
+    var out = []
+    if (!FTBTeamsAPI) return out
+    try {
+      var api = FTBTeamsAPI.api()
+      if (!api || !api.isManagerLoaded()) return out
+      var mgr = api.getManager()
+      if (!mgr) return out
+      var opt = mgr.getTeamForPlayer(p)
+      if (!opt || !opt.isPresent()) return out
+      var team = opt.get()
+      if (!team || !team.isPartyTeam()) return out
+      if (McTeamRank) {
+        var ranks = [McTeamRank.OWNER, McTeamRank.OFFICER, McTeamRank.MEMBER]
+        for (var i = 0; i < ranks.length; i++) {
+          var map = team.getPlayersByRank(ranks[i])
+          if (!map) continue
+          var it = map.keySet().iterator()
+          while (it.hasNext()) {
+            var u = String(it.next())
+            if (out.indexOf(u) < 0) out.push(u)
+          }
+        }
+      }
+      if (out.length === 0) {
+        var set = team.getMembers()
+        var it2 = set.iterator()
+        while (it2.hasNext()) out.push(String(it2.next()))
+      }
+    } catch (e) { warnOnce('party', e) }
+    return out
+  }
+
+  function onMobDeath(event) {
+    var ent = null
+    try { ent = event.entity } catch (e0) {}
+    if (!ent) { try { ent = event.getEntity() } catch (e1) {} }
+    if (!ent || isPlayerLike(ent)) return
+    if (entityDimId(ent) !== DIM) return   // 생활 월드 사냥은 RPG 경험치 없음
+    var mobLevel = 0
+    var kind = ''
+    try {
+      mobLevel = Number(ent.persistentData.getInt(MK_LEVEL))
+      kind = String(ent.persistentData.getString(MK_KIND) || '')
+    } catch (e2) {}
+    if (!(mobLevel > 0)) return
+    if (isOwned(ent)) return
+    if (!kind) kind = mobKind(ent)
+    var killer = attackerOf(event)
+    if (!killer) return
+    if (entityDimId(killer) !== DIM) return
+
+    var server = null
+    try { server = killer.server } catch (e4) {}
+    var mx = Number(ent.x), mz = Number(ent.z)
+
+    // 처치자 본인 100% + 파티원(48블록 안 · RRPG) 50%
+    var recipients = [{ p: killer, share: 1.0 }]
+    var memberUuids = partyMemberUuids(killer)
+    if (memberUuids.length > 1 && server) {
+      var killerUuid = uuidStr(killer)
+      var players = playersOf(server)
+      for (var i = 0; i < players.length; i++) {
+        var q = players[i]
+        if (!q || q === killer) continue
+        var qu = uuidStr(q)
+        if (!qu || qu === killerUuid) continue
+        if (memberUuids.indexOf(qu) < 0) continue
+        if (entityDimId(q) !== DIM) continue
+        var dx = Number(q.x) - mx, dz = Number(q.z) - mz
+        if (dx * dx + dz * dz > 48 * 48) continue
+        recipients.push({ p: q, share: 0.5 })
+      }
+    }
+
+    for (var r = 0; r < recipients.length; r++) {
+      var rp = recipients[r].p
+      var st = stateOf(rp)
+      var gain = Math.max(1, Math.round(R.mobExp(st.level, mobLevel, kind) * recipients[r].share))
+      var res = grantExp(rp, gain)
+      if (res.gained > 0 && res.leveled === 0) {
+        actionBar(rp, '§a[RPG] +' + res.gained + ' EXP §7(Lv.' + res.level + ')')
+      }
+    }
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  // 4) 클라이언트 요청 (능력치 탭)
+  // ══════════════════════════════════════════════════════════════
+  var LAST_REQ = {}
+  function onRequest(event) {
+    var p = null
+    try { p = event.player } catch (e0) {}
+    if (!p || !isPlayerLike(p)) return
+    var data = null
+    try { data = event.data } catch (e1) { return }
+    var act = nbtStr(data, 'act')
+    var stat = nbtStr(data, 'stat')
+
+    if (act === 'sync') {
+      applyStats(p, false)
+      syncState(p)
+      return
+    }
+    // 연타 방지 (alloc/reset)
+    var key = uuidStr(p) || 'unknown'
+    var now = Date.now()
+    if (LAST_REQ[key] && now - LAST_REQ[key] < 120) { syncState(p); return }
+    LAST_REQ[key] = now
+
+    if (act === 'alloc') {
+      if (!R.statById(stat)) { syncState(p); return }
+      var st = stateOf(p)
+      if (st.points < 1) {
+        tell(p, '§c[RPG] 남은 스탯 포인트가 없어요. RRPG 차원에서 몬스터를 잡아 레벨을 올리세요.')
+        syncState(p)
+        return
+      }
+      if (st[stat] >= R.statCap(st.level)) {
+        tell(p, '§c[RPG] ' + R.statById(stat).label + '은(는) 지금 레벨에서 최대 ' + R.statCap(st.level) + '까지만 찍을 수 있어요.')
+        syncState(p)
+        return
+      }
+      st[stat]++
+      saveState(p, st)
+      applyStats(p, true)
+      syncState(p)
+      return
+    }
+    if (act === 'reset') {
+      var st2 = stateOf(p)
+      if (st2.spent < 1) { syncState(p); return }
+      if (entityDimId(p) === DIM) {
+        // RRPG 안에서는 안전지대에서만 초기화 (섬 밖도 구역 0이라 zoneAt 만으로는 우회됨)
+        var W = world()
+        var inSafe = false
+        try { inSafe = !!(W && typeof W.inSafeZone === 'function' && W.inSafeZone(Number(p.x), Number(p.z))) } catch (e2) {}
+        if (!inSafe) {
+          tell(p, '§c[RPG] 스탯 초기화는 안전지대(모험가 광장)에서만 할 수 있어요.')
+          syncState(p)
+          return
+        }
+      }
+      st2.str = 0; st2.vit = 0; st2.agi = 0; st2.luk = 0
+      saveState(p, st2)
+      applyStats(p, true)
+      syncState(p)
+      tell(p, '§a[RPG] 스탯을 초기화했어요. 포인트 ' + stateOf(p).points + '점을 다시 분배할 수 있어요.')
+      return
+    }
+  }
+
+
+  // 이름표용 몹 레벨 동기화 — RRPG 플레이어에게 근처(48블록) 몹의 ID:레벨 목록을 보낸다
+  function syncMobs(server) {
+    var players = playersOf(server)
+    var targets = []
+    for (var i = 0; i < players.length; i++) {
+      if (players[i] && isPlayerLike(players[i]) && entityDimId(players[i]) === DIM) targets.push(players[i])
+    }
+    if (targets.length === 0) return
+    var level = null
+    try { level = server.getLevel(DIM) } catch (e0) {}
+    if (!level) return
+    var all = []
+    try { collectInto(level.getAllEntities(), all) } catch (e1) { return }
+    var mobs = []
+    for (var j = 0; j < all.length; j++) {
+      var ent = all[j]
+      if (!ent || !isMob(ent)) continue
+      var lv = 0
+      try { lv = Number(ent.persistentData.getInt(MK_LEVEL)) } catch (e2) {}
+      if (!(lv > 0)) continue
+      if (isOwned(ent)) continue
+      var id = NaN
+      try { id = Number(ent.getId()) } catch (e3) {}
+      if (!isFinite(id)) continue
+      mobs.push({ id: Math.floor(id), level: lv, x: Number(ent.x), z: Number(ent.z) })
+    }
+    for (var t = 0; t < targets.length; t++) {
+      var p = targets[t]
+      var px = Number(p.x), pz = Number(p.z)
+      var near = []
+      for (var m = 0; m < mobs.length; m++) {
+        var dx = mobs[m].x - px, dz = mobs[m].z - pz
+        var d2 = dx * dx + dz * dz
+        if (d2 > 48 * 48) continue
+        near.push({ id: mobs[m].id, level: mobs[m].level, d2: d2 })
+      }
+      near.sort(function (a, b) { return a.d2 - b.d2 })
+      var parts = []
+      for (var n = 0; n < near.length && n < 64; n++) parts.push(near[n].id + ':' + near[n].level)
+      try { p.sendData(R.CH.MOBS, { list: parts.join(',') }) } catch (e4) { warnOnce('sync_mobs', e4) }
+    }
+  }
+
+  // 주기 점검 — 길들여진 개체 레벨 제거 + Remnants 잔여 모디파이어 제거 뒤 체력 상한 맞추기
+  function sweepMobs(server) {
+    var level = null
+    try { level = server.getLevel(DIM) } catch (e0) {}
+    if (!level) return
+    var all = []
+    try { collectInto(level.getAllEntities(), all) } catch (e1) { return }
+    for (var i = 0; i < all.length; i++) {
+      var ent = all[i]
+      if (!ent || !isMob(ent)) continue
+      var lv = 0
+      try { lv = Number(ent.persistentData.getInt(MK_LEVEL)) } catch (e2) {}
+      if (!(lv > 0)) { assignMobLevel(ent); continue }
+      if (isOwned(ent)) { clearMobLevel(ent); continue }
+      try {
+        var maxHp = Number(ent.getMaxHealth())
+        var hp = Number(ent.getHealth())
+        if (maxHp > 0 && hp > maxHp) ent.setHealth(maxHp)
+      } catch (e3) {}
+    }
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  // 5) 이벤트 등록
+  // ══════════════════════════════════════════════════════════════
+  try {
+    EntityEvents.spawned(function (event) {
+      safe('spawned', function () {
+        var ent = null
+        try { ent = event.getEntity() } catch (e0) {}
+        if (!ent) { try { ent = event.entity } catch (e1) {} }
+        if (ent) assignMobLevel(ent)
+      })
+    })
+  } catch (eReg1) { console.error(TAG + ' EntityEvents.spawned 등록 실패: ' + eReg1) }
+
+  try {
+    EntityEvents.death(function (event) {
+      safe('death', function () { onMobDeath(event) })
+    })
+  } catch (eReg2) { console.error(TAG + ' EntityEvents.death 등록 실패: ' + eReg2) }
+
+  try {
+    NetworkEvents.dataReceived(R.CH.REQUEST, function (event) {
+      safe('request', function () { onRequest(event) })
+    })
+  } catch (eReg3) { console.error(TAG + ' NetworkEvents.dataReceived 등록 실패: ' + eReg3) }
+
+  try {
+    PlayerEvents.loggedIn(function (event) {
+      safe('login', function () {
+        var p = event.player
+        if (!p) return
+        applyStats(p, true)
+        syncState(p)
+      })
+    })
+  } catch (eReg4) { console.error(TAG + ' PlayerEvents.loggedIn 등록 실패: ' + eReg4) }
+
+  try {
+    PlayerEvents.respawned(function (event) {
+      safe('respawn', function () {
+        var p = event.player
+        if (!p) return
+        applyStats(p, true)
+        syncState(p)
+      })
+    })
+  } catch (eReg5) { console.error(TAG + ' PlayerEvents.respawned 등록 실패: ' + eReg5) }
+
+  // 차원 이동 감지 — 1초마다 서명이 바뀐 플레이어만 다시 맞춘다 (생활 월드에서는 효과 제거)
+  var tickCount = 0
+  try {
+    ServerEvents.tick(function (event) {
+      tickCount++
+      if (tickCount % 20 !== 0) return
+      safe('tick', function () {
+        var server = null
+        try { server = event.server } catch (e0) {}
+        syncMobs(server)
+        if (tickCount % 100 === 0) sweepMobs(server)
+        var players = playersOf(server)
+        for (var i = 0; i < players.length; i++) {
+          var p = players[i]
+          if (!p || !isPlayerLike(p)) continue
+          var st = stateOf(p)
+          var sig = (st.inRrpg ? 'rrpg' : 'life') + '|' + st.str + '|' + st.vit + '|' + st.agi + '|' + st.luk
+          if (APPLIED[uuidStr(p)] !== sig) {
+            applyStats(p, false)
+            syncState(p)
+          }
+        }
+      })
+    })
+  } catch (eReg6) { console.error(TAG + ' ServerEvents.tick 등록 실패: ' + eReg6) }
+
+  // OP 명령어 — 테스트/운영용
+  try {
+    ServerEvents.commandRegistry(function (event) {
+      var C = event.commands
+      var EA = loadClass('net.minecraft.commands.arguments.EntityArgument')
+      var IArg = loadClass('com.mojang.brigadier.arguments.IntegerArgumentType')
+      if (!EA || !IArg) return
+      function targetPlayer(ctx) {
+        try {
+          var t = EA.getPlayer(ctx, 'target')
+          if (t) return t
+        } catch (e0) {}
+        try { return ctx.source.player } catch (e1) {}
+        return null
+      }
+      function intArg(ctx, name, defVal) {
+        try { return Math.floor(Number(IArg.getInteger(ctx, name))) } catch (e0) {}
+        return defVal
+      }
+      var lvRoot = C.literal('RPG레벨')
+      lvRoot.requires(function (source) { return source.hasPermission(2) })
+      lvRoot.then(C.argument('target', EA.player())
+        .then(C.argument('level', IArg.integer(1, R.MAX_LEVEL))
+          .executes(function (ctx) {
+            var p = targetPlayer(ctx)
+            if (!p) return 0
+            var lv = intArg(ctx, 'level', 1)
+            if (lv < 1) lv = 1
+            if (lv > R.MAX_LEVEL) lv = R.MAX_LEVEL
+            var st = stateOf(p)
+            st.level = lv
+            st.exp = 0
+            // 포인트 총량보다 많이 찍혀 있으면 초기화해서 음수 포인트를 막는다
+            if (st.spent > R.totalPoints(lv)) { st.str = 0; st.vit = 0; st.agi = 0; st.luk = 0 }
+            saveState(p, st)
+            applyStats(p, true)
+            syncState(p)
+            tell(p, '§6[RPG] 레벨이 Lv.' + lv + '(으)로 설정됐어요.')
+            return 1
+          })))
+      event.register(lvRoot)
+      var expRoot = C.literal('RPG경험치')
+      expRoot.requires(function (source) { return source.hasPermission(2) })
+      expRoot.then(C.argument('target', EA.player())
+        .then(C.argument('amount', IArg.integer(0, 1000000))
+          .executes(function (ctx) {
+            var p = targetPlayer(ctx)
+            if (!p) return 0
+            grantExp(p, intArg(ctx, 'amount', 0))
+            return 1
+          })))
+      event.register(expRoot)
+    })
+  } catch (eReg7) { console.error(TAG + ' 명령어 등록 실패: ' + eReg7) }
+
+  console.info(TAG + ' 로드 완료 — 구역 레벨(초원1~4·숲5~9·어두운숲10~14·늪지15~20) · 별도 경험치(RRPG만) · 스탯 분배(능력치 탭 · RRPG에서만 적용)')
+})()

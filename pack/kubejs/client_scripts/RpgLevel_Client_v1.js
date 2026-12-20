@@ -1,0 +1,432 @@
+// kubejs/client_scripts/RpgLevel_Client_v1.js
+// ⚔️ RRPG RPG 레벨 시스템 — 클라이언트 (v1 · 2026-12-21)
+//   필요: kubejs/startup_scripts/RpgLevel_Shared_v1.js
+//         kubejs/server_scripts/RpgLevel_Server_v1.js
+//
+//   · 서버가 rpg:mobs 패킷으로 보낸 몹 레벨(엔티티ID:레벨)을 받아 머리 위에
+//     "Lv.1 갈색 포자쟁이" 이름표 + 체력바(현재/최대)를 직접 그린다.
+//     (Remnants 이름표는 RRPG 에서 꺼져 있어 중복되지 않는다.)
+//   · 표시 거리 24블록 · 벽 뒤는 가림 검사로 숨긴다 · 길들인 개체는 이름표 없음
+//     (서버가 레벨 접두사를 떼므로 자동으로 사라진다).
+//   · 레벨 색상: 내 레벨과 비슷하면 흰색 · 3~4 높으면 노랑 · 5 이상 높으면 빨강 ·
+//     5 이상 낮으면 회색. 내 레벨은 서버 상태(rpg:state)로 받는다.
+//   · 플레이어 상태 수신 + 능력치 탭(Menu_Client)이 쓰는 다리(global.RpgLevel.cli) 제공.
+//
+//   Rhino 규칙: var 만 · 화살표 함수/템플릿 금지 · 8자리 색은 |0 · drawString 시그니처 명시.
+(function () {
+  var R = (typeof global !== 'undefined' && global) ? global.RpgLevel : null
+  if (!R) {
+    console.error('[RPG레벨] kubejs/startup_scripts/RpgLevel_Shared_v1.js 가 없습니다. 파일을 넣고 게임을 "재시작"하세요.')
+    return
+  }
+  var TAG = '[RPG레벨] '
+  var DIM = R.DIM
+  var SHOW_DIST = 24
+  var DEG = Math.PI / 180
+
+  var C = {
+    ink: (0xE61A1710 | 0),
+    bg: (0xB3141A18 | 0),
+    border: (0xFF8E9A5B | 0),
+    cream: (0xFFF4F1EA | 0),
+    yellow: (0xFFF2C94C | 0),
+    red: (0xFFFF6B5E | 0),
+    grey: (0xFFB8B2A4 | 0),
+    hp: (0xFFE5484D | 0),
+    hpLow: (0xFFF2C94C | 0),
+    hpBg: (0xFF3A1518 | 0),
+    hpText: (0xFFFFF9EC | 0)
+  }
+
+  var mc = null
+  try { mc = Java.loadClass('net.minecraft.client.Minecraft').getInstance() } catch (e0) { mc = null }
+  if (!mc) { console.error(TAG + 'Minecraft 인스턴스를 얻지 못했습니다.'); return }
+
+  var errOnce = {}
+  function logOnce(key, err) {
+    if (errOnce[key]) return
+    errOnce[key] = true
+    try { console.error(TAG + key + ' 오류: ' + err) } catch (e) {}
+  }
+
+  // ── 플레이어 상태 ──────────────────────────────────────────────
+  var myState = null
+  function nbtNum(data, key, defVal) {
+    if (!data) return defVal
+    try {
+      if (typeof data.contains === 'function' && data.contains(key)) return Number(data.getDouble(key))
+    } catch (e) {}
+    var n = Number(data[key])
+    return isNaN(n) ? defVal : n
+  }
+  function request(act, stat) {
+    try {
+      var pl = mc.player
+      if (pl && typeof pl.sendData === 'function') {
+        pl.sendData(R.CH.REQUEST, { act: String(act || 'sync'), stat: String(stat || '') })
+        return true
+      }
+    } catch (e) { logOnce('request', e) }
+    return false
+  }
+  try {
+    NetworkEvents.dataReceived(R.CH.STATE, function (event) {
+      try {
+        var d = event.data
+        myState = {
+          level: Math.max(1, Math.floor(nbtNum(d, 'level', 1))),
+          exp: Math.max(0, Math.floor(nbtNum(d, 'exp', 0))),
+          need: Math.max(0, Math.floor(nbtNum(d, 'need', 0))),
+          points: Math.max(0, Math.floor(nbtNum(d, 'points', 0))),
+          str: Math.max(0, Math.floor(nbtNum(d, 'str', 0))),
+          vit: Math.max(0, Math.floor(nbtNum(d, 'vit', 0))),
+          agi: Math.max(0, Math.floor(nbtNum(d, 'agi', 0))),
+          luk: Math.max(0, Math.floor(nbtNum(d, 'luk', 0))),
+          inRrpg: nbtNum(d, 'inRrpg', 0) !== 0
+        }
+      } catch (e) { logOnce('state', e) }
+    })
+  } catch (eReg) { console.error(TAG + 'rpg:state 등록 실패: ' + eReg) }
+
+  var mobLevels = {}
+  var mobLevelsAt = 0
+  try {
+    NetworkEvents.dataReceived(R.CH.MOBS, function (event) {
+      try {
+        var d = event.data
+        var list = ''
+        try { list = String(d.getString('list') || '') } catch (e0) { list = String(d.list || '') }
+        var next = {}
+        if (list) {
+          var parts = list.split(',')
+          for (var i = 0; i < parts.length; i++) {
+            var kv = parts[i].split(':')
+            if (kv.length === 2) next[kv[0]] = Number(kv[1]) || 0
+          }
+        }
+        mobLevels = next
+        mobLevelsAt = Date.now()
+      } catch (e) { logOnce('mobs', e) }
+    })
+  } catch (eRegM) { console.error(TAG + 'rpg:mobs 등록 실패: ' + eRegM) }
+
+  try {
+    R.cli.state = function () { return myState }
+    R.cli.request = function (act, stat) { return request(act, stat) }
+    R.cli.sync = function () { return request('sync', '') }
+  } catch (eCli) {}
+
+  try {
+    if (ClientEvents.loggedIn) {
+      ClientEvents.loggedIn(function (event) {
+        myState = null
+        mobLevels = {}
+        request('sync', '')
+      })
+    }
+  } catch (eLogin) {}
+
+  // ── 그리기 도우미 (RRPG_NavPing_Client 와 같은 방식) ────────────
+  var DRAW_STR_SIG = 'drawString(net.minecraft.client.gui.Font,java.lang.String,int,int,int,boolean)'
+  function fillRect(g, x, y, w, h, col) {
+    var ww = Math.round(Number(w) || 0)
+    var hh = Math.round(Number(h) || 0)
+    if (!(ww > 0) || !(hh > 0)) return
+    try { g.fill(Math.round(x), Math.round(y), Math.round(x) + ww, Math.round(y) + hh, col | 0) } catch (e) {}
+  }
+  function drawStr(g, font, text, x, y, color, shadow) {
+    var s = String(text === undefined || text === null ? '' : text)
+    if (!s) return
+    var x0 = Math.round(x), y0 = Math.round(y), sh = !!shadow
+    try {
+      if (typeof g[DRAW_STR_SIG] === 'function') { g[DRAW_STR_SIG](font, s, x0, y0, color | 0, sh); return }
+    } catch (e0) {}
+    try { g.drawString(font, s, x0, y0, color | 0, sh); return } catch (e1) {}
+    try { g.drawString(font, s, x0, y0, color | 0) } catch (e2) {}
+  }
+  var widthCache = {}
+  var widthCacheN = 0
+  function strWidth(font, text) {
+    var s = String(text === undefined || text === null ? '' : text)
+    var v = widthCache[s]
+    if (v !== undefined) return v
+    var w = 0
+    try { w = Number(font.width(s)) } catch (e) { w = s.length * 6 }
+    if (!isFinite(w)) w = s.length * 6
+    if (widthCacheN > 400) { widthCache = {}; widthCacheN = 0 }
+    widthCache[s] = w
+    widthCacheN++
+    return w
+  }
+
+  // ── 카메라 · 투영 (NavPing camBasis 와 같은 기저) ───────────────
+  function camBasis(yawDeg, pitchDeg) {
+    var yaw = (Number(yawDeg) || 0) * DEG
+    var pitch = (Number(pitchDeg) || 0) * DEG
+    var cp = Math.cos(pitch)
+    var fx = -Math.sin(yaw) * cp
+    var fy = -Math.sin(pitch)
+    var fz = Math.cos(yaw) * cp
+    var rl = Math.sqrt(fz * fz + fx * fx)
+    var rx, rz
+    if (rl < 1e-6) { rx = -Math.cos(yaw); rz = -Math.sin(yaw); rl = 1 }
+    else { rx = -fz / rl; rz = fx / rl }
+    var ux = 0 * fz - rz * fy
+    var uy = rz * fx - rx * fz
+    var uz = rx * fy - 0 * fx
+    return { fx: fx, fy: fy, fz: fz, rx: rx, ry: 0, rz: rz, ux: ux, uy: uy, uz: uz }
+  }
+  function vecX(v) {
+    try { if (v && typeof v.x === 'function') { var a = Number(v.x()); if (isFinite(a)) return a } } catch (e0) {}
+    try { var b = Number(v.x); if (isFinite(b)) return b } catch (e1) {}
+    return NaN
+  }
+  function vecY(v) {
+    try { if (v && typeof v.y === 'function') { var a = Number(v.y()); if (isFinite(a)) return a } } catch (e0) {}
+    try { var b = Number(v.y); if (isFinite(b)) return b } catch (e1) {}
+    return NaN
+  }
+  function vecZ(v) {
+    try { if (v && typeof v.z === 'function') { var a = Number(v.z()); if (isFinite(a)) return a } } catch (e0) {}
+    try { var b = Number(v.z); if (isFinite(b)) return b } catch (e1) {}
+    return NaN
+  }
+  function readFov() {
+    var fov = 70
+    try {
+      var opt = mc.options
+      if (opt && typeof opt.fov === 'function') {
+        var oi = opt.fov()
+        var fv = NaN
+        if (oi && typeof oi.get === 'function') fv = Number(oi.get())
+        else fv = Number(oi)
+        if (isFinite(fv) && fv >= 20 && fv <= 130) fov = fv
+      }
+    } catch (e0) {}
+    return fov
+  }
+  function readCamera() {
+    var out = { x: NaN, y: NaN, z: NaN, yaw: 0, pitch: 0, fov: readFov() }
+    try {
+      var cam = mc.gameRenderer.getMainCamera()
+      if (cam) {
+        var p = cam.getPosition()
+        out.x = vecX(p); out.y = vecY(p); out.z = vecZ(p)
+        out.yaw = Number(cam.getYRot()) || 0
+        out.pitch = Number(cam.getXRot()) || 0
+        if (isFinite(out.x) && isFinite(out.y) && isFinite(out.z)) return out
+      }
+    } catch (e1) {}
+    try {
+      var pl = mc.player
+      var ep = pl.getEyePosition()
+      out.x = vecX(ep); out.y = vecY(ep); out.z = vecZ(ep)
+      out.yaw = Number(pl.getYRot()) || 0
+      out.pitch = Number(pl.getXRot()) || 0
+    } catch (e2) {}
+    return out
+  }
+  function clientDimId() {
+    var out = ''
+    try {
+      var lv = mc.level
+      if (lv) {
+        try { out = String(lv.dimension().location()) } catch (e0) { out = '' }
+        if (!out || out === 'undefined') {
+          try { var d0 = lv.dimension; if (d0 !== undefined && d0 !== null) out = String(d0) } catch (e1) {}
+        }
+      }
+    } catch (e2) {}
+    if (out === 'undefined' || out === 'null') out = ''
+    return out
+  }
+  function screenSize(g) {
+    var sw = 0, sh = 0
+    try {
+      if (g && typeof g.guiWidth === 'function') { sw = Number(g.guiWidth()); sh = Number(g.guiHeight()) }
+    } catch (e0) {}
+    if (!(sw > 0) || !(sh > 0)) {
+      try {
+        var win = mc.getWindow()
+        if (win) { sw = Number(win.getGuiScaledWidth()); sh = Number(win.getGuiScaledHeight()) }
+      } catch (e1) {}
+    }
+    if (!(sw > 0)) sw = 320
+    if (!(sh > 0)) sh = 240
+    return { w: sw, h: sh }
+  }
+
+  // 벽 가림 검사 — 실패하면 보이는 것으로 친다 (이름표가 아예 사라지는 것보다 낫다)
+  var ClipContextCls = null
+  var Vec3Cls = null
+  var clipTried = false
+  function occluded(cam, tx, ty, tz) {
+    try {
+      if (!clipTried) {
+        clipTried = true
+        try { ClipContextCls = Java.loadClass('net.minecraft.world.level.ClipContext') } catch (e0) { ClipContextCls = null }
+        try { Vec3Cls = Java.loadClass('net.minecraft.world.phys.Vec3') } catch (e1) { Vec3Cls = null }
+      }
+      if (!ClipContextCls || !Vec3Cls || !mc.level || !mc.player) return false
+      var from = new Vec3Cls(cam.x, cam.y, cam.z)
+      var to = new Vec3Cls(tx, ty, tz)
+      var ctx = new ClipContextCls(from, to,
+        ClipContextCls.Block.COLLIDER, ClipContextCls.Fluid.NONE, mc.player)
+      var hit = mc.level.clip(ctx)
+      if (!hit) return false
+      var type = ''
+      try { type = String(hit.getType()) } catch (e2) {}
+      if (type !== 'BLOCK') return false
+      var loc = null
+      try { loc = hit.getLocation() } catch (e3) {}
+      if (!loc) return true
+      var hx = vecX(loc), hy = vecY(loc), hz = vecZ(loc)
+      var dx = hx - tx, dy = hy - ty, dz = hz - tz
+      // 몹 몸통 바로 앞 블록에 닿은 정도면 가린 것으로 보지 않는다
+      return (dx * dx + dy * dy + dz * dz) > 0.64
+    } catch (e) {
+      return false
+    }
+  }
+
+  function levelColor(mobLevel) {
+    var my = myState ? myState.level : 1
+    var diff = mobLevel - my
+    if (diff >= 5) return C.red
+    if (diff >= 3) return C.yellow
+    if (diff <= -5) return C.grey
+    return C.cream
+  }
+
+  function drawPlate(g, font, sx, sy, scale, name, mobLevel, hp, maxHp) {
+    var hpText = Math.ceil(Math.max(0, hp)) + '/' + Math.ceil(Math.max(1, maxHp))
+    var nameW = strWidth(font, name)
+    var hpW = strWidth(font, hpText)
+    var barW = Math.max(44, nameW)
+    var w = Math.max(nameW, barW + 4 + hpW) + 8
+    var h = 24
+    try {
+      g.pose().pushPose()
+      g.pose().translate(Math.round(sx), Math.round(sy), 0)
+      g.pose().scale(scale, scale, 1)
+      var x0 = -Math.round(w / 2)
+      var y0 = -h
+      // 배경 + 테두리
+      fillRect(g, x0 + 1, y0, w - 2, h, C.bg)
+      fillRect(g, x0, y0 + 1, w, h - 2, C.bg)
+      fillRect(g, x0 + 1, y0, w - 2, 1, C.border)
+      fillRect(g, x0 + 1, y0 + h - 1, w - 2, 1, C.border)
+      fillRect(g, x0, y0 + 1, 1, h - 2, C.border)
+      fillRect(g, x0 + w - 1, y0 + 1, 1, h - 2, C.border)
+      // 이름 (Lv. 부분만 위험도 색)
+      var lvPart = 'Lv.' + mobLevel
+      var rest = name.substring(lvPart.length)
+      var tx = x0 + Math.round((w - nameW) / 2)
+      drawStr(g, font, lvPart, tx, y0 + 3, levelColor(mobLevel), true)
+      drawStr(g, font, rest, tx + strWidth(font, lvPart), y0 + 3, C.cream, true)
+      // 체력바 + 숫자
+      var bx = x0 + 4
+      var by = y0 + 14
+      var bw = w - 8 - hpW - 4
+      if (bw < 24) bw = 24
+      fillRect(g, bx, by, bw, 5, C.hpBg)
+      var ratio = maxHp > 0 ? Math.max(0, Math.min(1, hp / maxHp)) : 0
+      var fillW = Math.round((bw - 2) * ratio)
+      if (fillW > 0) fillRect(g, bx + 1, by + 1, fillW, 3, ratio <= 0.3 ? C.hpLow : C.hp)
+      drawStr(g, font, hpText, bx + bw + 4, by - 2, C.hpText, true)
+      g.pose().popPose()
+    } catch (e) {
+      try { g.pose().popPose() } catch (e2) {}
+      logOnce('plate', e)
+    }
+  }
+
+  function onHud(event) {
+    var g = null
+    try { g = event.getGuiGraphics() } catch (e0) {}
+    if (!g) { try { g = event.guiGraphics } catch (e1) {} }
+    if (!g || !mc.player || !mc.level) return
+    try { if (mc.screen != null) return } catch (eS) {}
+    try { if (mc.options && mc.options.hideGui) return } catch (eH) {}
+    var dim = clientDimId()
+    if (!dim || dim.indexOf(DIM) < 0) { mobLevels = {}; return }
+    if (Date.now() - mobLevelsAt > 3000) return
+
+    var font = null
+    try { font = mc.font } catch (eF) {}
+    if (!font) return
+    var size = screenSize(g)
+    var cam = readCamera()
+    if (!isFinite(cam.x) || !isFinite(cam.y) || !isFinite(cam.z)) return
+    var basis = camBasis(cam.yaw, cam.pitch)
+    var tanH = Math.tan(cam.fov * DEG / 2)
+    var aspect = size.w / size.h
+
+    var entities = null
+    try { entities = mc.level.entitiesForRendering() } catch (eE) { return }
+    if (!entities) return
+    var it = null
+    try { it = entities.iterator() } catch (eI) { return }
+    var drawn = 0
+    var guard = 0
+    while (it.hasNext() && guard < 512 && drawn < 32) {
+      guard++
+      var ent = it.next()
+      if (!ent || ent === mc.player) continue
+      var entId = NaN
+      try { entId = Number(ent.getId()) } catch (eId) { continue }
+      var mobLevel = mobLevels[String(Math.floor(entId))]
+      if (!mobLevel) continue
+      var baseName = ''
+      try { baseName = String(ent.getName().getString()) } catch (eN) {}
+      if (!baseName) continue
+      var name = 'Lv.' + mobLevel + ' ' + baseName
+      var hp = NaN, maxHp = NaN
+      try { hp = Number(ent.getHealth()); maxHp = Number(ent.getMaxHealth()) } catch (eHp) { continue }
+      if (!isFinite(hp) || !isFinite(maxHp) || hp <= 0) continue
+      try { if (typeof ent.isAlive === 'function' && !ent.isAlive()) continue } catch (eA) {}
+      try { if (typeof ent.isInvisible === 'function' && ent.isInvisible()) continue } catch (eInv) {}
+
+      var ex = NaN, ey = NaN, ez = NaN, eh = 1.8
+      try { ex = Number(ent.getX()); ey = Number(ent.getY()); ez = Number(ent.getZ()) } catch (eP) {}
+      if (!isFinite(ex)) { try { ex = Number(ent.x); ey = Number(ent.y); ez = Number(ent.z) } catch (eP2) {} }
+      if (!isFinite(ex) || !isFinite(ey) || !isFinite(ez)) continue
+      try { eh = Number(ent.getBbHeight()) || 1.8 } catch (eH2) {}
+      var tx = ex, ty = ey + eh + 0.35, tz = ez
+      var dx = tx - cam.x, dy = ty - cam.y, dz = tz - cam.z
+      var dist = Math.sqrt(dx * dx + dy * dy + dz * dz)
+      if (dist > SHOW_DIST || dist < 0.5) continue
+      var zr = dx * basis.fx + dy * basis.fy + dz * basis.fz
+      if (zr <= 0.1) continue
+      var xr = dx * basis.rx + dy * basis.ry + dz * basis.rz
+      var yr = dx * basis.ux + dy * basis.uy + dz * basis.uz
+      var ndcX = (xr / zr) / (tanH * aspect)
+      var ndcY = (yr / zr) / tanH
+      if (ndcX < -1.1 || ndcX > 1.1 || ndcY < -1.1 || ndcY > 1.1) continue
+      var sx = size.w / 2 + ndcX * (size.w / 2)
+      var sy = size.h / 2 - ndcY * (size.h / 2)
+      if (occluded(cam, ex, ey + eh * 0.6, ez)) continue
+      var scale = 9 / dist
+      if (scale > 1.1) scale = 1.1
+      if (scale < 0.55) scale = 0.55
+      drawPlate(g, font, sx, sy, scale, name, mobLevel, hp, maxHp)
+      drawn++
+    }
+  }
+
+  try {
+    NativeEvents.onEvent('LOWEST', 'net.neoforged.neoforge.client.event.RenderGuiEvent$Post', function (event) {
+      try { onHud(event) } catch (e) { logOnce('hud', e) }
+    })
+  } catch (e1) {
+    try {
+      NativeEvents.onEvent('net.neoforged.neoforge.client.event.RenderGuiEvent$Post', function (event) {
+        try { onHud(event) } catch (e) { logOnce('hud', e) }
+      })
+    } catch (e2) {
+      console.error(TAG + 'RenderGuiEvent$Post 등록 실패: ' + e2)
+    }
+  }
+
+  console.info(TAG + '클라 v1 준비 완료 (Lv. 이름표 · 체력바 · RPG 상태 수신)')
+})()

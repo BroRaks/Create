@@ -18,7 +18,7 @@
 //       겹친 키 자동 정리 : HotkeyLayout_Client 가 접속 때 단축키를 정리할지
 //       JEI 자동 숨김 : JeiToggle_Client 가 월드 입장 때 JEI 를 끌지
 //     설정은 게임 폴더 config/.raks-menu-v1.txt 에 저장되고, 바꾸는 즉시 적용된다.
-//   · 같은 파일이 '능력치'(기본 스탯 요약) · '도감'(준비 중 안내) · '서버 안내' · '조작 안내' 화면도 그린다.
+//   · 같은 파일이 '능력치'(RPG 레벨·경험치·스탯 분배 + 실제 능력치) · '도감'(준비 중 안내) · '서버 안내' · '조작 안내' 화면도 그린다.
 //     모두 같은 7탭 독을 쓰고, 능력치/도감은 그 탭이 활성으로 보인다.
 //
 // ── 그리기 규칙 (다른 화면과 같다) ────────────────────────────────
@@ -694,7 +694,7 @@
   var HEAD_TITLE = { menu: '메뉴', stats: '능력치', codex: '도감', rules: '서버 안내', keys: '조작 안내' }
   var HEAD_SUB = {
     menu: '· 서버 메뉴와 설정',
-    stats: '· 캐릭터 기본 능력치',
+    stats: '· RPG 레벨 · 스탯 분배 (RRPG 차원 전용)',
     codex: '· 수집 도감',
     rules: '· 이 서버의 규칙',
     keys: '· 단축키와 명령어'
@@ -911,50 +911,128 @@
     { label: '행운', key: 'LUCK', digits: 1, icon: 'trinket' }
   ]
 
-  function drawStatsBody(g, font, mx, my) {
+  // RPG 상태 — RpgLevel_Client_v1.js 가 서버(rpg:state)에서 받아 global.RpgLevel.cli 에 둔다
+  var rpgLastSyncReq = 0
+  var rpgResetConfirmAt = 0
+  function rpgState() {
+    try {
+      var R = global.RpgLevel
+      if (R && R.cli && typeof R.cli.state === 'function') return R.cli.state()
+    } catch (e) {}
+    return null
+  }
+  function rpgRequest(act, stat) {
+    try {
+      var R = global.RpgLevel
+      if (R && R.cli && typeof R.cli.request === 'function') return R.cli.request(act, stat)
+    } catch (e) {}
+    return false
+  }
+  var RPG_STAT_ROWS = [
+    { id: 'str', label: '힘', desc: '공격력 +0.4', icon: 'knight' },
+    { id: 'vit', label: '체력', desc: '최대 체력 +2', icon: 'crest' },
+    { id: 'agi', label: '민첩', desc: '이동 +0.4% · 공격 속도 +0.8%', icon: 'feet' },
+    { id: 'luk', label: '행운', desc: '행운 +1', icon: 'trinket' }
+  ]
+
+  function drawStatsBody(g, font, mx, my, pushClick) {
     var LX = 60, LY = 46, LW = 350, LH = 246
     var RX = 420, RY = 46, RW = 174, RH = 246
     if (!txNine(g, 'frame', 'card', LX, LY, LW, LH)) roundRect(g, LX, LY, LW, LH, 6, C.card, C.line)
     if (!txNine(g, 'frame', 'card', RX, RY, RW, RH)) roundRect(g, RX, RY, RW, RH, 6, C.card, C.line)
 
-    // 왼쪽 — 이름 + 6행 스탯
-    if (!txIcon(g, 'knight', LX + 12, LY + 10, 16)) fillRect(g, LX + 16, LY + 14, 8, 8, C.sage)
+    var st = rpgState()
+    if (!st) {
+      var now = nowMs()
+      if (now - rpgLastSyncReq > 2000) { rpgLastSyncReq = now; rpgRequest('sync', '') }
+    }
+    var level = st ? st.level : 1
+    var exp = st ? st.exp : 0
+    var need = st ? st.need : 0
+    var points = st ? st.points : 0
+    var spent = st ? (st.str + st.vit + st.agi + st.luk) : 0
+    var cap = 10 + level
+
+    // ── 왼쪽 — RPG 레벨 · 경험치 · 스탯 분배 ──
+    if (!txIcon(g, 'crest', LX + 12, LY + 10, 16)) fillRect(g, LX + 16, LY + 14, 8, 8, C.sage)
     drawStr(g, font, playerName(), LX + 34, LY + 12, C.ink, false)
-    var chipTxt = '기본 능력치'
-    var chipW = Math.max(44, strW(font, chipTxt) + 14)
+    var chipTxt = st ? ('Lv.' + level) : '불러오는 중'
+    var chipW = Math.max(48, strW(font, chipTxt) + 16)
     var chipX = LX + LW - 12 - chipW
     if (!txNine(g, 'frame', 'well', chipX, LY + 10, chipW, 15)) roundRect(g, chipX, LY + 10, chipW, 15, 3, C.paper, C.line)
     drawCenterStr(g, font, chipTxt, chipX + chipW / 2, LY + 14, C.sageDeep, false)
     fillRect(g, LX + 12, LY + 30, LW - 24, 1, C.lineSoft)
 
-    var rows = STAT_ROWS
-    for (var i = 0; i < rows.length; i++) {
-      var ry = LY + 40 + i * 32
-      var row = rows[i]
-      if (i % 2 === 0) fillRect(g, LX + 10, ry - 2, LW - 20, 27, (0x0E506B3E | 0))
-      if (!txIcon(g, row.icon, LX + 16, ry + 4, 16)) fillRect(g, LX + 20, ry + 8, 8, 8, C.sage)
-      drawStr(g, font, row.label, LX + 40, ry + 8, C.ink, false)
-      drawRightStr(g, font, fmtAttr(attrNum(row.key), row.digits), LX + LW - 16, ry + 8, C.sageDeep, false)
-      if (i < rows.length - 1) dashedLine(g, LX + 40, ry + 28, LW - 60, (0x446E6654 | 0))
+    // 경험치 바 (마크 경험치와 분리된 RPG 경험치)
+    var expTxt = !st ? '불러오는 중' : (need > 0 ? (exp + ' / ' + need + ' EXP') : '최대 레벨')
+    drawStr(g, font, 'RPG 경험치', LX + 14, LY + 38, C.inkSoft, false)
+    drawRightStr(g, font, expTxt, LX + LW - 14, LY + 38, C.sageDeep, false)
+    var barX = LX + 14, barY = LY + 52, barW = LW - 28, barH = 9
+    roundRect(g, barX, barY, barW, barH, 3, C.paperDk, C.line)
+    var ratio = need > 0 ? Math.max(0, Math.min(1, exp / need)) : 1
+    if (ratio > 0) {
+      var fillW = Math.max(4, Math.round((barW - 2) * ratio))
+      fillRect(g, barX + 1, barY + 1, fillW, barH - 2, C.sage)
+      fillRect(g, barX + 1, barY + 1, fillW, 2, C.sageHi)
+    }
+    if (need > 0) {
+      drawCenterStr(g, font, Math.floor(ratio * 100) + '%', barX + barW / 2, barY + 1, C.cream, true)
     }
 
-    // 오른쪽 — 안내 (줄바꿈은 카드 폭에 맞춰 미리 나눠 둔 문단)
+    // 남은 포인트 + 초기화 버튼
+    drawStr(g, font, '남은 스탯 포인트', LX + 14, LY + 70, C.ink, false)
+    var ptTxt = String(points)
+    drawStr(g, font, ptTxt, LX + 14 + strW(font, '남은 스탯 포인트') + 8, LY + 70, points > 0 ? C.inkGold : C.inkFaint, false)
+    var resetTxt = (nowMs() - rpgResetConfirmAt < 3000) ? '정말 초기화?' : '스탯 초기화'
+    var resetW = strW(font, resetTxt) + 18
+    var resetX = LX + LW - 12 - resetW
+    var resetY = LY + 66
+    var resetOn = !!st && spent > 0
+    var resetHover = resetOn && hit(mx, my, resetX, resetY, resetW, 17)
+    roundRect(g, resetX, resetY, resetW, 17, 3, resetHover ? C.cardHi : C.paper, resetOn ? C.line : C.lineSoft)
+    drawCenterStr(g, font, resetTxt, resetX + resetW / 2, resetY + 4, resetOn ? C.ink : C.inkFaint, false)
+    if (resetOn && pushClick) pushClick(resetX, resetY, resetW, 17, 'rpg:reset')
+
+    // 스탯 4행 + [+] 버튼
+    for (var i = 0; i < RPG_STAT_ROWS.length; i++) {
+      var row = RPG_STAT_ROWS[i]
+      var ry = LY + 92 + i * 33
+      if (i % 2 === 0) fillRect(g, LX + 10, ry - 3, LW - 20, 30, (0x0E506B3E | 0))
+      if (!txIcon(g, row.icon, LX + 16, ry + 3, 16)) fillRect(g, LX + 20, ry + 7, 8, 8, C.sage)
+      drawStr(g, font, row.label, LX + 40, ry + 2, C.ink, false)
+      drawStr(g, font, row.desc, LX + 40, ry + 15, C.inkFaint, false)
+      var val = st ? Number(st[row.id] || 0) : 0
+      drawRightStr(g, font, String(val) + ' / ' + cap, LX + LW - 48, ry + 7, C.sageDeep, false)
+      var btnX = LX + LW - 38, btnY = ry + 1, btnS = 22
+      var btnOn = !!st && points > 0 && val < cap
+      var btnHover = btnOn && hit(mx, my, btnX, btnY, btnS, btnS)
+      roundRect(g, btnX, btnY, btnS, btnS, 3, btnHover ? C.sageHi : (btnOn ? C.sage : C.paperDk), btnOn ? C.sageDk : C.lineSoft)
+      drawCenterStr(g, font, '+', btnX + btnS / 2, btnY + 6, btnOn ? C.cream : C.inkFaint, false)
+      if (btnOn && pushClick) pushClick(btnX, btnY, btnS, btnS, 'rpg:alloc:' + row.id)
+    }
+
+    drawCenterStr(g, font, '경험치는 RRPG 차원 사냥으로만 · 스탯 효과도 RRPG에서만 적용', LX + LW / 2, LY + LH - 16, C.inkFaint, false)
+
+    // ── 오른쪽 — 실제 능력치 (장비 + 스탯 합산) ──
     if (!txIcon(g, 'book', RX + 12, RY + 10, 16)) fillRect(g, RX + 16, RY + 14, 8, 8, C.sage)
-    drawStr(g, font, '안내', RX + 34, RY + 12, C.ink, false)
+    drawStr(g, font, '실제 능력치', RX + 34, RY + 12, C.ink, false)
     fillRect(g, RX + 12, RY + 30, RW - 24, 1, C.lineSoft)
-    var guide = [
-      ['지금 값은 착용한 장비와', '버프를 포함한 실제 수치입니다.'],
-      ['세부 능력치(치명타 ·', '생활 보너스 등)는 다음', '업데이트에서 더 자세히', '보여 드릴게요.']
-    ]
-    var y = RY + 40
+    var rows = STAT_ROWS
+    for (var j = 0; j < rows.length; j++) {
+      var ry2 = RY + 38 + j * 26
+      var row2 = rows[j]
+      if (j % 2 === 0) fillRect(g, RX + 8, ry2 - 2, RW - 16, 25, (0x0E506B3E | 0))
+      if (!txIcon(g, row2.icon, RX + 14, ry2 + 3, 16)) fillRect(g, RX + 18, ry2 + 7, 8, 8, C.sage)
+      drawStr(g, font, row2.label, RX + 36, ry2 + 7, C.ink, false)
+      drawRightStr(g, font, fmtAttr(attrNum(row2.key), row2.digits), RX + RW - 14, ry2 + 7, C.sageDeep, false)
+    }
+    var guide = st && st.inRrpg
+      ? ['지금 RRPG 차원이라', '스탯 효과가 적용 중입니다.']
+      : ['지금은 생활 월드라', '스탯 효과가 빠져 있습니다.', 'RRPG에 들어가면 붙습니다.']
+    var gy = RY + 38 + rows.length * 26 + 4
     for (var q = 0; q < guide.length; q++) {
-      var ls = guide[q]
-      for (var l = 0; l < ls.length; l++) {
-        if (l === 0) fillRect(g, RX + 14, y + 3, 3, 3, C.sage)
-        drawStr(g, font, ls[l], RX + 22, y, C.inkSoft, false)
-        y += 13
-      }
-      y += 8
+      drawStr(g, font, guide[q], RX + 14, gy, C.inkSoft, false)
+      gy += 13
     }
   }
 
@@ -1154,6 +1232,7 @@
 
   function openScreen(kind) {
     var kd = String(kind || 'menu')
+    if (kd === 'stats') { try { rpgRequest('sync', '') } catch (eSync) {} }
     if (kd !== 'menu' && kd !== 'stats' && kd !== 'codex' && kd !== 'rules' && kd !== 'keys') kd = 'menu'
     var scr = new JavaAdapter(McScreen, {
       init() { this.super$init() },
@@ -1181,7 +1260,7 @@
           drawDock(g, font, activeTabOf(k), vmx, vmy, pushClick)
           drawHeader(g, font, k, vmx, vmy, pushClick)
           if (k === 'menu') drawMenuBody(g, font, vmx, vmy, pushClick)
-          else if (k === 'stats') drawStatsBody(g, font, vmx, vmy)
+          else if (k === 'stats') drawStatsBody(g, font, vmx, vmy, pushClick)
           else if (k === 'codex') drawCodexBody(g, font, vmx, vmy)
           else if (k === 'rules' || k === 'keys') drawGuideBody(g, font, k, vmx, vmy)
         } catch (eDraw) {
@@ -1213,6 +1292,8 @@
             }
             if (act.indexOf('card:') === 0) { doCard(act.substring(5)); return true }
             if (act.indexOf('set:') === 0) { toggleSetting(act.substring(4)); return true }
+            if (act.indexOf('rpg:alloc:') === 0) { playSfxSet('click'); rpgRequest('alloc', act.substring(10)); return true }
+            if (act === 'rpg:reset') { playSfxSet('click'); if (nowMs() - rpgResetConfirmAt < 3000) { rpgResetConfirmAt = 0; rpgRequest('reset', '') } else { rpgResetConfirmAt = nowMs() } return true }
             return true
           }
         }

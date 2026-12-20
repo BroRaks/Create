@@ -28,9 +28,9 @@
       "distance_scale": 1.0
     },
     "kubejs:rrpg": {
-      "min": 1,
-      "max": 60,
-      "distance_scale": 1.0
+      "min": 0,
+      "max": 0,
+      "distance_scale": 0.0
     }
   },
   "distance": {
@@ -110,9 +110,7 @@
   "scale_projectile_damage": true,
   "mobs": {
     "exclude": [],
-    "level_locks": {
-      "cnb:sporeling": 1
-    },
+    "level_locks": {},
     "boss_stats": false
   },
   "hunters_moon": {
