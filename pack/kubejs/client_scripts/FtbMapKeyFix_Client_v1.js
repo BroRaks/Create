@@ -1,11 +1,15 @@
 // kubejs/client_scripts/FtbMapKeyFix_Client_v1.js
-// T 키 = 청크로드 UI(영토 보호 화면)로 강제
-//   기존에는 T 가 key.ftbchunks.map(LargeMapScreen, FTB 청크 지도)에 묶여 있어
-//   T 를 눌러도 커스텀 청크 UI 가 아니라 FTB 창이 열렸다.
-//   커스텀 UI 는 ChunkScreen(claim_manager) 을 가로채는 구조이므로,
-//   T 를 claim_manager 로 옮기고 map 은 해제한다.
-//   옵션 리셋(v5)이 map=T 로 되돌린 유저도 여기서 바로잡는다.
-//   지도 자체는 Xaero 지도(M)가 그대로 담당한다.
+// T 키 = FTB Chunks 기본 청크 점유 화면(ChunkScreen) 열기 (claim_manager)
+//   · 2026-12-20 전환: T 키를 누르면 우리 커스텀 창이 아니라 FTB Chunks 의 기본 청크 점유 화면
+//     (dev.ftb.mods.ftbchunks.client.gui.ChunkScreen.openChunkScreen) 이 바로 열린다.
+//     Chunk_Client_v1.js 의 ScreenEvent$Opening 가드는 제거됐고, FTB 키매핑 key.ftbchunks.claim_manager 가
+//     T 에 묶여 있으면 FTB 가 직접 ChunkScreen 을 띄운다(Caps Lock 등 modifiers 로 씹힐 때는
+//     Chunk_Client_v1.js 가 GLFW T 를 직접 보고 openChunkScreen() 을 호출하는 폴백을 담당).
+//   · 기존에는 T 가 key.ftbchunks.map(LargeMapScreen, FTB 청크 지도)에 묶여 있어
+//     T 를 눌러도 청크 점유 화면이 아니라 FTB 청크 지도가 열렸다.
+//     → T 를 claim_manager 로 옮기고 map 은 해제한다.
+//     옵션 리셋(v5)이 map=T 로 되돌린 유저도 여기서 바로잡는다.
+//     지도 자체는 Xaero 지도(M)가 그대로 담당한다.
 // H 키는 이제 제트팩 호버 모드(key.jetpack.toggle_hover.description)가 쓴다 — 여기서 지우지 않는다.
 // (2026-12-19 형락님 단축키 정리: J = 제트팩 엔진 · H = 호버 모드 · HotkeyLayout_Client_v1 이 맞춘다)
 // TalkingHeads 토글 · Create Kart 오버레이 키는 계속 해제한다.
@@ -92,7 +96,7 @@
         if (currentKeyName(km) !== T_KEY_NAME) {
           km.setKey(tKey)
           changed = true
-          console.info(TAG + '청크로드 UI 키 T 로 설정 (claim_manager)')
+          console.info(TAG + '청크 점유 화면 키 T 로 설정 (claim_manager)')
         }
       } else if (CLEAR_NAMES.indexOf(name) >= 0) {
         var before = currentKeyName(km)

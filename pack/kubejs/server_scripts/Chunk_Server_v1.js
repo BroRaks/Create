@@ -3,7 +3,8 @@
 //        모드: ftb-chunks-neoforge-2101.1.25 · ftb-teams-neoforge-2101.1.12 · ftb-library 2101.1.41
 //
 // FTB Chunks 영토(청크) 보호 — 서버 쪽 실제 처리
-//   · /청크            → 커스텀 영토 보호 화면 열기 (지도·쿼터·권한 데이터 전송)
+//   · T 키 → FTB Chunks 기본 청크 점유 화면(ChunkScreen) — 클라이언트 Chunk_Client_v1.js · FtbMapKeyFix_Client_v1.js
+//   · /청크            → 커스텀 영토 보호 화면 열기 (보조 수단 · 지도·쿼터·권한 데이터 전송)
 //   · /청크 점령|해제|로드|로드해제|정보 → 채팅 명령만으로도 같은 일 (화면이 안 열려도 동작)
 //   · 클라 요청('chunk:act') : claim / unclaim / forceload / unforceload / batch / perm / guest
 //                              / unclaim_all / unload_all / refresh
@@ -89,7 +90,7 @@
     return false
   }
 
-  function applyFtbChunkLimits() {
+  function applyFtbChunkLimits(reason) {
     if (!FtbcWorldCfgCls) {
       console.error(logTag + 'FTBChunksWorldConfig 없음 — 청크 한도(' + FTB_CLAIM_TARGET + '/' + FTB_FORCE_TARGET + ')를 적용하지 못했습니다')
       return
@@ -120,7 +121,7 @@
       }
       var afterClaim = ftbIntNow(FtbcWorldCfgCls.MAX_CLAIMED_CHUNKS)
       var afterForce = ftbIntNow(FtbcWorldCfgCls.MAX_FORCE_LOADED_CHUNKS)
-      console.info(logTag + 'FTB 청크 한도 적용: 점령 ' + beforeClaim + '→' + afterClaim +
+      console.info(logTag + 'FTB 청크 한도 적용' + (reason ? ' [' + reason + ']' : '') + ': 점령 ' + beforeClaim + '→' + afterClaim +
         ' · 청크로드 ' + beforeForce + '→' + afterForce +
         (changed ? ' (설정 파일 저장)' : ' (변경 없음)') +
         ' · 팀 한도 갱신 ' + (teamRefreshOk ? 'OK' : '실패'))
@@ -304,11 +305,22 @@
     if (!team || !f || !mode) return false
     try {
       team.setProperty(f, mode)
-      return true
     } catch (e) {
       console.error(logTag + '권한 저장 실패 ' + propName + ': ' + e)
       return false
     }
+    // setProperty 는 서버 팀 데이터만 바꾸고 클라이언트 동기화 패킷을 보내지 않는다
+    //   → 접속 중인 파티원·본인 화면에 바로 반영되도록 syncOnePropertyToTeam(prop, mode) 를 보낸다
+    try {
+      team.syncOnePropertyToTeam(f, mode)
+    } catch (eSync1) {
+      try {
+        team['syncOnePropertyToTeam(dev.ftb.mods.ftbteams.api.property.TeamProperty,java.lang.Object)'](f, mode)
+      } catch (eSync2) {
+        console.error(logTag + '권한 동기화 실패 ' + propName + ': ' + eSync2)
+      }
+    }
+    return true
   }
 
   // 네 가지 권한 + 묶음 프로퍼티(BLOCK_EDIT_AND_INTERACT_MODE)를 함께 맞춘다
@@ -934,10 +946,36 @@
   // 서버 시작(월드 로드) 때 FTB Chunks 한도를 27/9 로 맞춘다
   try {
     ServerEvents.loaded(function (event) {
-      applyFtbChunkLimits()
+      applyFtbChunkLimits('서버 시작')
     })
   } catch (eReg) {
     console.error(logTag + 'ServerEvents.loaded 등록 실패: ' + eReg)
+  }
+
+  // 플레이어 접속 시에도 27/9 한도를 다시 맞춘다
+  //   · 서버 시작 시점에 FTB 설정/팀 데이터가 아직 준비되지 않았거나, 월드 serverconfig 가
+  //     예전 값으로 남아 있어도 접속한 플레이어의 팀에는 즉시 27/9 가 적용된다
+  //   · onConfigChanged(true) 가 기존 팀 전체를 갱신하고, 새로 만든 접속자 팀은 updateLimits() 로 직접 갱신
+  try {
+    PlayerEvents.loggedIn(function (event) {
+      try {
+        applyFtbChunkLimits('플레이어 접속')
+        var lp = null
+        try { lp = event.player } catch (ePl) { lp = null }
+        if (lp) {
+          var ltd = teamData(lp)
+          if (ltd) {
+            try { ltd.updateLimits() } catch (eU) {
+              console.error(logTag + '접속 팀 한도 갱신 실패: ' + eU)
+            }
+          }
+        }
+      } catch (eLogin) {
+        console.error(logTag + '접속 한도 적용 오류: ' + eLogin)
+      }
+    })
+  } catch (eRegLogin) {
+    console.error(logTag + 'PlayerEvents.loggedIn 등록 실패: ' + eRegLogin)
   }
 
   console.info(logTag + '서버 v1 준비 완료 (FTB Chunks ' + (ftbReady() ? '연동됨' : '없음') + ' · /청크)')

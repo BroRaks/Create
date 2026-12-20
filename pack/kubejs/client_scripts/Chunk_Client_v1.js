@@ -3,6 +3,8 @@
 //        kubejs/assets/kubejs/textures/gui/chunk_parchment/*.png
 //
 // 영토 보호 화면 (다크 베이지 & 올리브 카드형 · 2026-12-18 리뉴얼) — /청크
+//   · T 키 → FTB Chunks 기본 청크 점유 화면(ChunkScreen.openChunkScreen()) 바로 열기 (2026-12-20 전환)
+//   · /청크 → 이 커스텀 영토 보호 화면 (보조 수단 · ScreenEvent$Opening 가드 없음)
 //   · 바깥 틀 #C5B9A1 매트 다크 베이지 · 외곽 #4A4232 · 내부 라운드 카드 #D6CCB7
 //     활성/점령 세이지 올리브 #506B3E · 강제 로드 앰버/골드 · 타인 뮤트 테라코타 #B8968A · 글자 #2E2A22
 //     (인벤토리 · 우편함 · ESC · 프로필 · 상점 · 출석과 같은 팔레트 · 독립 창이라 9탭 사이드바 없음)
@@ -336,7 +338,6 @@
   var LAY = { k: 1, ox: 0, oy: 0 }
   var currentScreen = null
   var frameNow = 0
-  var openPendingUntil = 0
   var clickPool = []
   var clickCount = 0
 
@@ -1664,75 +1665,38 @@
   }))
 
   // ══════════════════════════════════════════════════════════════
-  // FTB Chunks 기본 화면 → 우리 창
+  // FTB Chunks 기본 점유 화면(ChunkScreen) 연결 — T 키
   // ══════════════════════════════════════════════════════════════
-  //   LargeMapScreen(지도)과 미니맵은 FTB 기능 그대로 둔다.
-  //   영토 화면(ChunkScreen)만 우리 창으로 바꾼다. T 키는 claim_manager 에
-  //   묶여 있어(FtbMapKeyFix) T 를 누르면 이 경로로 우리 창이 열린다.
-  //   ⚠ ChunkScreen 은 마인크래프트 Screen 이 아니라 FTB Library Panel 이라,
-  //     실제로 열리는 화면은 ScreenWrapper 다. getNewScreen() 에 바로
-  //     instanceof 를 하면 영원히 안 걸려 FTB 창이 그대로 떴다.
-  //     wrapper.getGui() 로 안쪽 패널을 꺼내서 판정해야 한다.
-  function registerFtbScreenGuard() {
-    var ChunkScreenCls = null
-    try { ChunkScreenCls = Java.loadClass('dev.ftb.mods.ftbchunks.client.gui.ChunkScreen') } catch (e0) { ChunkScreenCls = null }
-    if (!ChunkScreenCls) {
-      console.error(logTag + 'FTB ChunkScreen 클래스를 찾지 못해 기본 화면 연결을 건너뜁니다.')
-      return
-    }
-    function isChunkScreen(scr) {
-      if (!scr) return false
-      try { if (scr instanceof ChunkScreenCls) return true } catch (e2) {}
-      var gui = null
-      try { if (typeof scr.getGui === 'function') gui = scr.getGui() } catch (e3) { gui = null }
-      if (gui) {
-        try { if (gui instanceof ChunkScreenCls) return true } catch (e4) {}
-        try {
-          var gn = String(gui.getClass().getName())
-          if (gn === 'dev.ftb.mods.ftbchunks.client.gui.ChunkScreen') return true
-        } catch (e5) {}
+  //   T 키를 누르면 우리 커스텀 창이 아니라 FTB Chunks 의 기본 청크 점유 화면을 그대로 연다.
+  //   · 예전에는 ScreenEvent$Opening 에서 ChunkScreen(ScreenWrapper) 열기를 가로채 취소하고
+  //     우리 창을 띄웠지만, 이제 그 가드를 두지 않는다 — FTB 키매핑(key.ftbchunks.claim_manager = T,
+  //     FtbMapKeyFix 가 맞춤)이 여는 ChunkScreen 이 그대로 뜬다.
+  //   · ChunkScreen 은 마크 Screen 이 아니라 FTB Library Panel(AbstractThreePanelScreen) 이라
+  //     우리 창 안에 임베드할 수 없다 → FTB 가 제공하는 정적 팩토리 ChunkScreen.openChunkScreen() 로 띄운다.
+  //     (javap 로 확인: public static void openChunkScreen() — MapDimension.getCurrent() 가 있으면
+  //      ScreenWrapper 를 mc.setScreen 으로 바로 열고, 없으면 경고만 남긴다.)
+  //   · LargeMapScreen(지도)과 미니맵은 FTB 기능 그대로 둔다.
+  //   · 우리 커스텀 영토 보호 화면은 /청크 명령(서버 chunk:open 패킷)으로 여는 보조 수단으로 남긴다.
+  var FtbChunkScreenCls = null
+  try { FtbChunkScreenCls = Java.loadClass('dev.ftb.mods.ftbchunks.client.gui.ChunkScreen') } catch (eFtb0) { FtbChunkScreenCls = null }
+  if (!FtbChunkScreenCls) {
+    console.error(logTag + 'FTB ChunkScreen 클래스를 찾지 못했습니다 — T 키는 우리 영토 보호 창으로 대체합니다.')
+  }
+  var ftbScreenErrLogged = false
+  var tOpenLogDone = false
+
+  function openFtbChunkScreen() {
+    if (!FtbChunkScreenCls) return false
+    try {
+      try { FtbChunkScreenCls.openChunkScreen() } catch (ePlain) {
+        FtbChunkScreenCls['openChunkScreen()']()
       }
-      try {
-        var sn = String(scr.getClass().getName())
-        if (sn === 'dev.ftb.mods.ftbchunks.client.gui.ChunkScreen') return true
-      } catch (e6) {}
+      return true
+    } catch (eOpenF) {
+      if (!ftbScreenErrLogged) { ftbScreenErrLogged = true; console.error(logTag + 'FTB ChunkScreen 열기 실패: ' + eOpenF) }
       return false
     }
-    try {
-      NativeEvents.onEvent('net.neoforged.neoforge.client.event.ScreenEvent$Opening', event => {
-        var scr = null
-        try { scr = event.getNewScreen() } catch (e1) { return }
-        if (!scr) return
-        if (!isChunkScreen(scr)) return
-        if (!mc || !mc.player) return
-        try { event.setCanceled(true) } catch (eC) {}
-        openPendingUntil = Date.now() + 3000
-      })
-    } catch (eR) {
-      console.error(logTag + 'ScreenEvent$Opening 등록 실패: ' + eR)
-    }
-    try {
-      ClientEvents.tick(event => {
-        if (!openPendingUntil) return
-        if (Date.now() > openPendingUntil) { openPendingUntil = 0; return }
-        if (!mc || !mc.player) { openPendingUntil = 0; return }
-        var cur = null
-        try { cur = mc.screen } catch (e3) { cur = null }
-        // 이미 우리 창이 열려 있으면(T 키 직접 열기와 겹친 경우) 다시 열지 않는다
-        if (cur && cur === currentScreen) { openPendingUntil = 0; return }
-        if (cur) {
-          try { mc.setScreen(null) } catch (e4) {}
-          return
-        }
-        openPendingUntil = 0
-        openScreen()
-        requestRefresh()
-      })
-    } catch (eTick) {
-      console.error(logTag + 'ClientEvents.tick 등록 실패: ' + eTick)
-    }
   }
-  registerFtbScreenGuard()
 
   // ══════════════════════════════════════════════════════════════
   // T 키 직접 열기 — FTB 키매핑/키 이벤트에 기대지 않는다
@@ -1741,11 +1705,12 @@
   //   Caps Lock · Num Lock 이 켜져 있으면 GLFW modifiers 에 그 비트(CAPS=16, NUM=32)가
   //   실려 와서 T(key.ftbchunks.claim_manager)가 통째로 씹힌다. 또 로컬 options.txt 의
   //   키매핑이 claim_manager 가 아닌 다른 값(LargeMap 등)으로 남아 있어도 T 로는
-  //   청크 UI 가 열리지 않는다.
-  //   → KeyMapping 과 무관하게 GLFW T 를 직접 보고 우리 창을 연다.
+  //   청크 화면이 열리지 않는다.
+  //   → KeyMapping 과 무관하게 GLFW T 를 직접 보고 FTB 기본 점유 화면을 연다.
   //     1) InputEvent$Key (누를 때 action=1) — 게임 중 화면이 없을 때
   //     2) ClientEvents.tick 에서 InputConstants.isKeyDown 폴백 (이벤트가 안 올 때 대비)
   //   화면(채팅·인벤토리 등)이 열려 있거나 F3 조합(F3+T 리로드)일 때는 무시한다.
+  //   FTB ChunkScreen 클래스가 없을 때만 우리 /청크 창을 대신 연다.
   var T_GLFW_KEY = 84
   var F3_GLFW_KEY = 292
   var tPollDown = false
@@ -1770,11 +1735,18 @@
 
   function openByT() {
     try {
+      if (!mc || !mc.player) return
+      var cur = null
+      try { cur = mc.screen } catch (eS) { cur = null }
+      if (cur) return
+      if (openFtbChunkScreen()) {
+        if (!tOpenLogDone) { tOpenLogDone = true; console.info(logTag + 'T 키 → FTB Chunks 기본 점유 화면(ChunkScreen) 열기') }
+        return
+      }
+      // FTB Chunks 클라이언트 클래스가 없을 때만 우리 영토 보호 창으로 대체
       if (currentScreen && mc.screen === currentScreen) return
-      openPendingUntil = 0
       openScreen()
       requestRefresh()
-      console.info(logTag + 'T 키 → 영토 보호 화면 열기')
     } catch (eT) {
       if (!tErrLogged) { tErrLogged = true; console.error(logTag + 'T 키 처리 실패: ' + eT) }
     }
@@ -1850,5 +1822,5 @@
     console.error(logTag + 'tick 응답 감시 등록 실패: ' + eHb)
   }
 
-  console.info(logTag + '클라이언트 v1 준비 완료 (다크 베이지 & 올리브 카드형 · 지도 15x15 · 권한 5종 · FTB ChunkScreen 연결)')
+  console.info(logTag + '클라이언트 v1 준비 완료 (다크 베이지 & 올리브 카드형 · 지도 15x15 · 권한 5종 · T → FTB ChunkScreen · /청크 커스텀)')
 })()
