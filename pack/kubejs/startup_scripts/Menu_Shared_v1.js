@@ -31,6 +31,42 @@ global.MenuCore = (function () {
   //   '메뉴' 탭이 활성으로 보인다.
   var MENU_TAB = 'menu'
 
+  // ── 왼쪽 7탭 독 세로 배치 (2026-12-20 형락님) ─────────────
+  //   "이거 사이드도 맨위에 부터 시작하고 메뉴만 제일아래로"
+  //   위 6탭(캐릭터·능력치·생활·상점·파티·도감)은 창 맨 위에서 시작하고,
+  //   마지막 '메뉴' 탭 1개만 창 맨 아래에 고정한다.
+  //     탭 한 칸 48×28 · 간격 2(step 30) · 위/아래 여백 14px
+  //     302 창: 14..192 (6탭) · 260..288 (메뉴)   ← 도감↔메뉴 사이 68px
+  //     316 창: 14..192 (6탭) · 274..302 (메뉴)   ← 도감↔메뉴 사이 82px
+  //     340 창: 14..192 (6탭) · 298..326 (메뉴)   ← 도감↔메뉴 사이 106px
+  var DOCK_TOP = 14
+  var DOCK_BOTTOM = 14
+  var DOCK_TAB_W = 48
+  var DOCK_TAB_H = 28
+  var DOCK_GAP = 2
+  var DOCK_STEP = DOCK_TAB_H + DOCK_GAP   // 30
+
+  // index번째 탭의 창 기준 세로 위치
+  //   h = 창 높이 · count = 탭 수(기본 7) · tabH/step = 짧은 화면용 compact 값
+  function dockTabY(index, h, count, tabH, step) {
+    var n = (count && count > 0) ? count : TABS.length
+    var th = (tabH && tabH > 0) ? tabH : DOCK_TAB_H
+    var st = (step && step > 0) ? step : (th + DOCK_GAP)
+    if (n > 0 && index >= n - 1) return Math.round(h - DOCK_BOTTOM - th)
+    return DOCK_TOP + Math.round(index * st)
+  }
+
+  // 7탭 전체 사각형 (창 기준 x=0 · w=48)
+  function dockTabRects(h, count, tabH, step) {
+    var n = (count && count > 0) ? count : TABS.length
+    var th = (tabH && tabH > 0) ? tabH : DOCK_TAB_H
+    var out = []
+    for (var i = 0; i < n; i++) {
+      out.push({ x: 0, y: dockTabY(i, h, n, th, step), w: DOCK_TAB_W, h: th })
+    }
+    return out
+  }
+
   // ── 메뉴 왼쪽 아이콘 카드 ──────────────────────────────────
   //   icon 은 life_parchment/icons.png 아이콘 이름, voiceIcons 쪽은 atlas:'voice'.
   //   실제 서버에 있는 기능만 — 누르면 바로 그 화면이 열린다.
@@ -146,6 +182,14 @@ global.MenuCore = (function () {
     VERSION: VERSION,
     TABS: TABS,
     MENU_TAB: MENU_TAB,
+    DOCK_TOP: DOCK_TOP,
+    DOCK_BOTTOM: DOCK_BOTTOM,
+    DOCK_TAB_W: DOCK_TAB_W,
+    DOCK_TAB_H: DOCK_TAB_H,
+    DOCK_GAP: DOCK_GAP,
+    DOCK_STEP: DOCK_STEP,
+    dockTabY: dockTabY,
+    dockTabRects: dockTabRects,
     CATEGORIES: CATEGORIES,
     SETTINGS: SETTINGS,
     CHAT_TAB_IDS: CHAT_TAB_IDS,

@@ -590,7 +590,11 @@
   var TABS = MC.TABS
   var TAB_ROWS = TABS.length
   var TAB_STRIP_H = (TAB_ROWS - 1) * TAB_STEP + TAB_H   // 7탭 → 6*30 + 28 = 208
-  var DOCK_Y = Math.round((HT - TAB_STRIP_H) / 2)       // 316 → 54 (세로 가운데)
+  // 2026-12-20 형락님: 위 6탭은 창 맨 위에서 시작 · '메뉴' 탭 1개만 창 맨 아래 고정
+  var DOCK_TOP = 14
+  var DOCK_BOTTOM = 14
+  var DOCK_Y = DOCK_TOP                                  // 14 — 첫 탭(캐릭터) 위 여백
+  var DOCK_MENU_Y = HT - DOCK_BOTTOM - TAB_H             // 316 → 274 (메뉴 탭 위끝 · 아래 여백 14)
 
   // 메뉴 왼쪽 카드 그리드
   var GRID_X = 60
@@ -624,8 +628,13 @@
     return LAY
   }
 
+  function dockRectY(i) {
+    if (i === TABS.length - 1) return DOCK_MENU_Y
+    return DOCK_Y + i * TAB_STEP
+  }
+
   function dockRect(i) {
-    return { x: 0, y: DOCK_Y + i * TAB_STEP, w: TAB_W, h: TAB_H }
+    return { x: 0, y: dockRectY(i), w: TAB_W, h: TAB_H }
   }
 
   // ══════════════════════════════════════════════════════════════
@@ -1260,6 +1269,7 @@
       cfg: function () { return MC.cfg },
       windowRect: function () { return { x: WX, y: 0, w: WW, h: WH } },
       dockY: function () { return DOCK_Y },
+      dockMenuY: function () { return DOCK_MENU_Y },
       dockRect: function (i) { return dockRect(i) }
     }
   } catch (eCl) {

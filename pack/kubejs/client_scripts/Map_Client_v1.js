@@ -56,7 +56,11 @@
   var TAB_GAP = 2
   var TAB_STEP = TAB_H + TAB_GAP
   var TAB_COUNT = 7
-  var TAB_STRIP_H = (TAB_COUNT - 1) * TAB_STEP + TAB_H   // 7탭 → 208 (세로 가운데)
+  var TAB_STRIP_H = (TAB_COUNT - 1) * TAB_STEP + TAB_H   // 7탭 → 208 (참고값)
+  // 2026-12-20 형락님: 위 6탭은 창 맨 위에서 시작 · '메뉴' 탭 1개만 창 맨 아래 고정
+  var DOCK_TOP = 14
+  var DOCK_BOTTOM = 14
+  var DOCK_MENU_Y = WIN_H - DOCK_BOTTOM - TAB_H           // 302 → 260
   var MAPX = 10
   var MAPY = 36
   var MAPW = 352
@@ -2435,7 +2439,9 @@
   }
 
   function tabRectAt(dock, idx) {
-    return { x: dock.x, y: dock.y + idx * dock.step, w: TAB_W, h: dock.tabH }
+    var y = dock.y + idx * dock.step
+    if (dock.menuY !== undefined && dock.menuY !== null && idx === TABS.length - 1) y = dock.menuY
+    return { x: dock.x, y: y, w: TAB_W, h: dock.tabH }
   }
 
   function drawTabStrip(g, font, dock, mx, my) {
@@ -2609,7 +2615,7 @@
   // ══════════════════════════════════════════════
   function drawAll(g, font, mx, my, hv) {
     var dockX = -TAB_W
-    var dockY = Math.round((WIN_H - TAB_STRIP_H) / 2)
+    var dockY = DOCK_TOP
     // 창 그림자 + 양피지 판
     txNineScale(g, 'frame', N9.shadow, -6, -5, WIN_W + 12, WIN_H + 14)
     if (!txNineScale(g, 'frame', N9.win, 0, 0, WIN_W, WIN_H)) {
@@ -2623,7 +2629,7 @@
     drawMapArea(g, font, mx, my, hv)
     drawSidePanel(g, font, mx, my, hv)
     drawBottomBar(g, font, mx, my)
-    drawTabStrip(g, font, { x: dockX, y: dockY, dir: 'left', compact: false, step: TAB_STEP, tabH: TAB_H }, mx, my)
+    drawTabStrip(g, font, { x: dockX, y: dockY, dir: 'left', compact: false, step: TAB_STEP, tabH: TAB_H, menuY: DOCK_MENU_Y }, mx, my)
   }
 
   // ══════════════════════════════════════════════

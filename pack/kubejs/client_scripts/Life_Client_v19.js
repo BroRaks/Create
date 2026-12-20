@@ -1547,22 +1547,29 @@
   var TAB_ROWS = TABS.length
   // 독 전체 폭 = 탭 폭 (1열)
   var TAB_STRIP_W = TAB_W
-  // 독 전체 높이 — 7탭: 6*30 + 28 = 208 (창 높이 안에서 위아래 가운데에 놓는다)
+  // 독 전체 높이 — 7탭: 6*30 + 28 = 208
   var TAB_STRIP_H = (TAB_ROWS - 1) * TAB_STEP + TAB_H
+  // 2026-12-20 형락님: 위 6탭은 창 맨 위에서 시작 · '메뉴' 탭 1개만 창 맨 아래 고정
+  var DOCK_TOP = 14
+  var DOCK_BOTTOM = 14
   // 아이콘 — 16 은 1:1 픽셀이라 선명하다. 탭이 아주 낮아지면 12 로 줄인다.
   var TAB_ICON = 16
   var TAB_ICON_SMALL = 12
 
   // 독 하나의 모양 — 그리기와 클릭 판정이 같은 값을 쓴다
-  //   { x, y, dir, compact, step, tabH }  (x 는 독의 왼쪽 끝)
-  function sideDock(x, y, dir, tabH) {
+  //   { x, y, dir, compact, step, tabH, menuY }  (x 는 독의 왼쪽 끝 · y 는 첫 탭 위끝)
+  //   menuY 가 있으면 마지막 '메뉴' 탭만 그 세로 위치(창 맨 아래 고정)에 그린다.
+  function sideDock(x, y, dir, tabH, menuY) {
     var th = (tabH && tabH > 0) ? Math.min(TAB_H, tabH) : TAB_H
     return { x: x, y: y, dir: (dir === 'right' ? 'right' : 'left'),
-             compact: th < TAB_H, step: th + TAB_GAP, tabH: th }
+             compact: th < TAB_H, step: th + TAB_GAP, tabH: th,
+             menuY: (menuY === undefined || menuY === null) ? null : menuY }
   }
 
   function tabRectAt(dock, idx) {
-    return { x: dock.x, y: dock.y + idx * dock.step, w: TAB_W, h: dock.tabH }
+    var y = dock.y + idx * dock.step
+    if (dock.menuY !== null && dock.menuY !== undefined && idx === TABS.length - 1) y = dock.menuY
+    return { x: dock.x, y: y, w: TAB_W, h: dock.tabH }
   }
 
   // 큰 탭 한 칸 (v18) — 양피지 카드 위에 아이콘(위) + 이름(아래) 가운데 정렬.
@@ -1960,41 +1967,55 @@
   }
 
   // 탭 세로 위치 — 그리기와 클릭이 같은 값을 쓴다.
-  //   독 전체 높이(268)와 프레임(268)이 같아 위끝·아래끝이 정확히 맞는다.
-  //   화면이 짧으면 화면 안(위아래 2px 여백)으로 당기고, 그래도 안 들어가면
-  //   간격·높이를 줄여(compact) 9탭이 모두 화면 안에 들어오게 한다.
+  //   위 6탭은 프레임 맨 위(14px)에서 시작 · '메뉴' 탭 1개만 프레임 맨 아래(14px)에 고정.
+  //   프레임이 짧으면 위아래 여백을 먼저 4px 까지 줄이고, 그래도 안 들어가면
+  //   간격·높이를 줄여(compact) 7탭이 모두 프레임 안에 들어오게 한다.
   function dockMetrics(sh) {
     var step = TAB_STEP
     var tabH = TAB_H
-    if (sh > 0 && sh - 4 < TAB_STRIP_H) {
-      step = Math.floor((sh - 4) / TAB_ROWS)
+    var top = DOCK_TOP
+    var bot = DOCK_BOTTOM
+    // 전체 높이 = 위 여백 + 5*step + tabH(도감) + 최소 간격(TAB_GAP) + tabH(메뉴) + 아래 여백
+    var need = top + (TAB_ROWS - 2) * step + tabH + TAB_GAP + tabH + bot
+    if (sh > 0 && need > sh) {
+      var over = need - sh
+      var ct = Math.min(top - 4, Math.ceil(over / 2))
+      var cb = Math.min(bot - 4, over - ct)
+      top -= ct
+      bot -= cb
+      need = top + (TAB_ROWS - 2) * step + tabH + TAB_GAP + tabH + bot
+    }
+    if (sh > 0 && need > sh) {
+      step = Math.floor((sh - top - bot + TAB_GAP) / TAB_ROWS)
       if (step < 20) step = 20
       tabH = Math.min(TAB_H, step - TAB_GAP)
       if (tabH < 12) tabH = 12
+      need = top + (TAB_ROWS - 2) * step + tabH + TAB_GAP + tabH + bot
     }
-    return { step: step, tabH: tabH, h: (TAB_ROWS - 1) * step + tabH }
+    return { step: step, tabH: tabH, top: top, bot: bot, h: need }
   }
 
   // 인벤토리 사이드 독 — 폭 48 한 줄을 왼쪽에 먼저, 안 되면 오른쪽에 붙인다.
   function invDock(f, geo) {
     var sw = geo.sw
     var sh = geo.sh
-    var m = dockMetrics(sh)
-    var y = f.y - Math.round((m.h - f.h) / 2)
+    var m = dockMetrics(f.h)
+    var y = f.y + m.top
+    var menuY = f.y + f.h - m.bot - m.tabH
     if (sh > 0) {
-      if (y + m.h > sh - 2) y = sh - 2 - m.h
       if (y < 2) y = 2
+      if (menuY + m.tabH > sh - 2) menuY = sh - 2 - m.tabH
     }
     var x = f.x - TAB_STRIP_W
-    if (x >= 2) return sideDock(x, y, 'left', m.tabH)
+    if (x >= 2) return sideDock(x, y, 'left', m.tabH, menuY)
     // 오른쪽에 붙일 때는 제작 패널(프레임 오른쪽 +3..+99)을 건너뛰어 그 바깥에 붙인다
     var x2 = f.x + f.w + (invLayoutOk ? 102 : 0)
-    if (!(sw > 0) || x2 + TAB_STRIP_W <= sw - 2) return sideDock(x2, y, 'right', m.tabH)
+    if (!(sw > 0) || x2 + TAB_STRIP_W <= sw - 2) return sideDock(x2, y, 'right', m.tabH, menuY)
     // 양옆 다 좁다 — 화면 안에 들어가게만 당겨 왼쪽에 붙인다
     var lx = x
     if (sw > 0 && lx + TAB_STRIP_W > sw - 2) lx = sw - 2 - TAB_STRIP_W
     if (lx < 2) lx = 2
-    return sideDock(lx, y, 'left', m.tabH)
+    return sideDock(lx, y, 'left', m.tabH, menuY)
   }
 
   // ── 인벤토리 정렬 버튼 (v17.13) — 돈 명판 오른쪽, 같은 행 ──
@@ -2953,10 +2974,10 @@
         if (mRight > scrRight - 2) mRight = scrRight - 2
         drawMoneyPlate(g, font, mRight, mY)
 
-        // 사이드 독 — 수첩 왼쪽에 0px 접합 (1열 · 폭 48 · 높이 268)
-        //   수첩 높이(302) 안에서 위아래 가운데에 맞춘다
-        drawTabStrip(g, font, sideDock(px - TAB_STRIP_W, py + Math.round((BOOK_H - TAB_STRIP_H) / 2), 'left'),
-          'life', vmx, vmy, clickAreas)
+        // 사이드 독 — 수첩 왼쪽에 0px 접합 (1열 · 폭 48)
+        //   위 6탭은 수첩 맨 위(14px)에서 시작 · '메뉴' 탭 1개만 수첩 맨 아래(14px)에 고정
+        drawTabStrip(g, font, sideDock(px - TAB_STRIP_W, py + DOCK_TOP, 'left', TAB_H,
+          py + BOOK_H - DOCK_BOTTOM - TAB_H), 'life', vmx, vmy, clickAreas)
 
         try { g.pose().popPose() } catch (ePop) {}
       },

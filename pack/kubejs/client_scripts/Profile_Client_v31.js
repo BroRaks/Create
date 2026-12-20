@@ -1196,7 +1196,10 @@
   var TAB_STEP = TAB_H + TAB_GAP
   // 7탭 (2026-12-20 개편) — 캐릭터 · 능력치 · 생활 · 상점 · 파티 · 도감 · 메뉴
   var TAB_COUNT = 7
-  var TAB_STRIP_H = (TAB_COUNT - 1) * TAB_STEP + TAB_H   // 208 — 창 높이 안에서 세로 가운데
+  var TAB_STRIP_H = (TAB_COUNT - 1) * TAB_STEP + TAB_H   // 208 (참고값 — 실제 배치는 아래 DOCK_TOP/BOTTOM)
+  // 2026-12-20 형락님: 위 6탭은 창 맨 위에서 시작 · '메뉴' 탭 1개만 창 맨 아래 고정
+  var DOCK_TOP = 14
+  var DOCK_BOTTOM = 14
   var TABS_DEF = [
     { id: 'character', label: '캐릭터', glyph: 'knight' },
     { id: 'stats', label: '능력치', glyph: 'crest' },
@@ -1992,14 +1995,18 @@
         sel ? TH.offwhite : (hov ? TH.ink : TH.inkSoft), false)
     }
 
+    function dockRectY(i) {
+      if (i === TABS_DEF.length - 1) return WIN_H - DOCK_BOTTOM - TAB_H
+      return DOCK_TOP + i * TAB_STEP
+    }
+
     function drawDock(g, font, mx, my) {
       var dockX = -TAB_W
-      var dockY = Math.round((WIN_H - TAB_STRIP_H) / 2)
       var i = 0
       var hovIdx = -1
       var rects = []
       for (i = 0; i < TABS_DEF.length; i++) {
-        var r = { x: dockX, y: dockY + i * TAB_STEP, w: TAB_W, h: TAB_H }
+        var r = { x: dockX, y: dockRectY(i), w: TAB_W, h: TAB_H }
         rects.push(r)
         var sel = (TABS_DEF[i].id === 'character')
         var hov = !sel && hit(mx, my, r.x, r.y, r.w, r.h)

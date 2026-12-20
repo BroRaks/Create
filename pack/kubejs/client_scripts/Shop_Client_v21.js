@@ -1689,7 +1689,10 @@
   var TAB_H = 28
   var TAB_GAP = 2
   var TAB_STEP = TAB_H + TAB_GAP
-  var TAB_STRIP_H = 7 * (TAB_H + TAB_GAP) - TAB_GAP   // 7탭: 6*30 + 28 = 208 — 세로 가운데
+  var TAB_STRIP_H = 7 * (TAB_H + TAB_GAP) - TAB_GAP   // 7탭: 6*30 + 28 = 208
+  // 2026-12-20 형락님: 위 6탭은 창 맨 위에서 시작 · '메뉴' 탭 1개만 창 맨 아래 고정
+  var DOCK_TOP = 14
+  var DOCK_BOTTOM = 14
   var TABS = [
     { id: 'character', label: '캐릭터', glyph: 'knight' },
     { id: 'stats', label: '능력치', glyph: 'crest' },
@@ -1701,7 +1704,9 @@
   ]
 
   function tabRectAt(dock, idx) {
-    return { x: dock.x, y: dock.y + idx * dock.step, w: TAB_W, h: dock.tabH }
+    var y = dock.y + idx * dock.step
+    if (dock.menuY !== undefined && dock.menuY !== null && idx === TABS.length - 1) y = dock.menuY
+    return { x: dock.x, y: y, w: TAB_W, h: dock.tabH }
   }
 
   // 사이드 탭 한 칸 — 아이콘(위) + 이름(아래) 가운데 정렬, 선택 탭은 왼쪽으로 4px 튀어나온다
@@ -1968,7 +1973,8 @@
       L.top = top; L.bot = bot; L.catH = catH; L.bottomH = bottomH; L.statusH = statusH
       L.gridTop = gridTop; L.gridBot = gridBot
       L.dockX = -TAB_W
-      L.dockY = Math.round((ph - TAB_STRIP_H) / 2)
+      L.dockY = DOCK_TOP
+      L.dockMenuY = ph - DOCK_BOTTOM - TAB_H
       return L
     }
 
@@ -3681,7 +3687,7 @@
             if (k !== 1) g.pose().scale(k, k, 1)
 
             drawWindow(g, L.px, L.py, L.pw, L.ph)
-            drawTabStrip(g, this.font, { x: L.dockX, y: L.dockY, step: TAB_STEP, tabH: TAB_H }, vmx, vmy, clickAreas)
+            drawTabStrip(g, this.font, { x: L.dockX, y: L.dockY, step: TAB_STEP, tabH: TAB_H, menuY: L.dockMenuY }, vmx, vmy, clickAreas)
             drawTopBar(g, this.font, L, vmx, vmy)
             drawTabs(g, this.font, L, vmx, vmy)
 

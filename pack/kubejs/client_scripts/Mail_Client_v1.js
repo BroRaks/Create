@@ -1372,8 +1372,12 @@
   var TAB_GAP = 2
   var TAB_STEP = TAB_H + TAB_GAP
   var TAB_ROWS = SIDE_TABS.length
-  var TAB_STRIP_H = (TAB_ROWS - 1) * TAB_STEP + TAB_H   // 268
-  var DOCK_Y = Math.round((DH - TAB_STRIP_H) / 2)       // 17
+  var TAB_STRIP_H = (TAB_ROWS - 1) * TAB_STEP + TAB_H   // 208 (참고값)
+  // 2026-12-20 형락님: 위 6탭은 창 맨 위에서 시작 · '메뉴' 탭 1개만 창 맨 아래 고정
+  var DOCK_TOP = 14
+  var DOCK_BOTTOM = 14
+  var DOCK_Y = DOCK_TOP                                 // 14 — 첫 탭(캐릭터) 위 여백
+  var DOCK_MENU_Y = DH - DOCK_BOTTOM - TAB_H            // 302 → 260
 
   var HEAD = {
     iconX: 62, iconY: 10, iconSize: 16,
@@ -2481,7 +2485,7 @@
     var hovIdx = -1
     var rects = []
     for (i = 0; i < SIDE_TABS.length; i++) {
-      var r = { x: 0, y: DOCK_Y + i * TAB_STEP, w: TAB_W, h: TAB_H }
+      var r = { x: 0, y: (i === SIDE_TABS.length - 1) ? DOCK_MENU_Y : (DOCK_Y + i * TAB_STEP), w: TAB_W, h: TAB_H }
       rects.push(r)
       var sel = (SIDE_TABS[i].id === 'menu')
       var hov = !sel && hit(mx, my, r.x, r.y, r.w, r.h)
