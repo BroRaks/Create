@@ -50,7 +50,7 @@
   }
 
   // ══════════════════════════════════════════════════════════════
-  // 서버 청크 한도 자동 적용 — 점령 27 / 청크로드 9
+  // 서버 청크 한도 자동 적용 — 점령 18 / 청크로드 6
   //   서버가 기존 world/serverconfig/ftbchunks-world.snbt 를 쓰고 있어도
   //   서버를 재시작하면 ServerEvents.loaded 에서 바로 맞춘다.
   //   FTBChunksWorldConfig.MAX_CLAIMED_CHUNKS / MAX_FORCE_LOADED_CHUNKS : IntValue
@@ -58,8 +58,8 @@
   //     · ConfigManager.getInstance().save('ftbchunks.config.server') — 실제 로드된 파일로 저장
   //     · FTBChunksWorldConfig.onConfigChanged(true) — 캐시 비우고 모든 팀 한도 updateLimits()
   // ══════════════════════════════════════════════════════════════
-  var FTB_CLAIM_TARGET = 27
-  var FTB_FORCE_TARGET = 9
+  var FTB_CLAIM_TARGET = 18
+  var FTB_FORCE_TARGET = 6
   var FTB_CFG_NAME = 'ftbchunks.config.server'
   var FtbcWorldCfgCls = null
   var FtbcConfigMgrCls = null
@@ -943,7 +943,7 @@
     }))
   })
 
-  // 서버 시작(월드 로드) 때 FTB Chunks 한도를 27/9 로 맞춘다
+  // 서버 시작(월드 로드) 때 FTB Chunks 한도를 18/6 으로 맞춘다
   try {
     ServerEvents.loaded(function (event) {
       applyFtbChunkLimits('서버 시작')
@@ -952,9 +952,9 @@
     console.error(logTag + 'ServerEvents.loaded 등록 실패: ' + eReg)
   }
 
-  // 플레이어 접속 시에도 27/9 한도를 다시 맞춘다
+  // 플레이어 접속 시에도 18/6 한도를 다시 맞춘다
   //   · 서버 시작 시점에 FTB 설정/팀 데이터가 아직 준비되지 않았거나, 월드 serverconfig 가
-  //     예전 값으로 남아 있어도 접속한 플레이어의 팀에는 즉시 27/9 가 적용된다
+  //     예전 값으로 남아 있어도 접속한 플레이어의 팀에는 즉시 18/6 이 적용된다
   //   · onConfigChanged(true) 가 기존 팀 전체를 갱신하고, 새로 만든 접속자 팀은 updateLimits() 로 직접 갱신
   try {
     PlayerEvents.loggedIn(function (event) {
