@@ -88,7 +88,7 @@
 * 각 화면의 왼쪽 독에서 다른 탭을 누르면 `global.MapCore.cli.tapTab(id)`(Life_Client) 또는
   `global.MenuCore.cli.openTab(id)`(Menu_Client) 로 이어서 이동한다.
 
-## 3. 지도 → 대륙지도 통일
+## 3. 지도 → 대륙지도 통일 (2026-12-20 v5: 인벤 통합 「시작의 섬」 지도 — `rrpg-continent.md`)
 
 * 메뉴의 `지도` 카드 → `RRPGWorld.cli.open()` (RRPG 대륙지도)
 * `/지도` (`Map_Server_v1.js`) → `RRPGWorld.srv.openMap(player)` (RRPG_Portal_Server 가 놓은 다리) 로 대륙지도
