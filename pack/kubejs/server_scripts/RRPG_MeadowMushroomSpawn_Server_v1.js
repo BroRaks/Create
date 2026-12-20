@@ -46,10 +46,19 @@
 //   소환 NBT 의 SporelingType 이 finalizeSpawn 의 무작위 변형 뒤에 적용되고
 //   readAdditionalSaveData 가 reassessGoals() 를 다시 불러 HOSTILE 목표
 //   (SporelingAttackGoal + NearestAttackableTargetGoal<Player>)가 붙는다.
-//   스탯: 체력 18 · 공격 2 · 방어 0 · 속도 0.2 · 추적 20블록, 이름 "붉은 포자쟁이".
+//   스탯: 체력 18 · 공격 2 · 방어 0 · 속도 0.2 · 추적 32블록, 이름 "붉은 포자쟁이".
 //   젠은 갈색과 같은 자리 규칙(초원 1구역만 · 안전지대 밖 · 도로/연못 제외)이되
-//   훨씬 드물다: 45초에 1마리 시도, 초원 전체 최대 3마리,
-//   플레이어 주변 48블록 안 최대 1마리, 다른 포자쟁이와 32블록 이상 간격.
+//   훨씬 드물다: 30초에 1마리 시도, 초원 전체 최대 3마리,
+//   플레이어 주변 48블록 안 최대 1마리, 붉은끼리 32블록·갈색과는 12블록 이상 간격.
+//   (2026-12-21 수정: 안 보인다는 지적 — 전에는 갈색과도 32블록 간격이라
+//    갈색이 주변 6마리까지 찬 초원에서는 자리 자체가 거의 안 나왔고,
+//    젠 거리 26~44블록이 추적 20블록보다 멀어 선공을 못 했으며,
+//    HOSTILE 변형은 removeWhenFarAway 라 32블록 밖이면 디스폰 대상이었다.
+//    그래서 붉은만 젠 링을 20~30블록으로 당기고 추적을 32블록으로 올렸다.)
+//   레벨은 Remnants levels.json 의 level_locks 로 cnb:sporeling = 1 고정이다.
+//   (전에는 차원 밴드 계산 — 거리 약 +4 · 월드 일수 상한 +15 · 기본 1 — 으로
+//    초원에서도 Lv.21 · 체력 55가 됐다. 이름표는 패치한 Remnants jar 가
+//    "Lv.1 갈색 포자쟁이" 형식으로 표시한다.)
 //   안전구역에 들어오면 갈색과 같이 1초 점검에서 제거한다.
 //   HOSTILE 변형은 뼛가루 길들이기 대상이 아니고(길들이기는 FRIENDLY 만),
 //   불 면역 · 평화 난이도 디스폰 · 멀어지면 디스폰은 모드 기본 동작 그대로다.
@@ -81,10 +90,14 @@
   var TRIES_PER_ATTEMPT = 24     // 한 번 시도할 때 후보 자리 뽑는 횟수
 
   // 붉은 포자쟁이(선공) — 갈색보다 훨씬 드물게
-  var RED_INTERVAL_TICKS = 900   // 45초에 한 번만 시도
+  var RED_INTERVAL_TICKS = 600   // 30초에 한 번만 시도
   var RED_MAX_TOTAL = 3          // 초원 전체 상한
   var RED_MAX_NEAR_PLAYER = 1    // 플레이어 주변 48블록 안 상한
-  var RED_MIN_SEPARATION = 32    // 다른 포자쟁이(갈색 포함)와 최소 거리
+  var RED_MIN_SEPARATION = 32    // 붉은 포자쟁이끼리 최소 거리
+  var RED_BROWN_SEPARATION = 12  // 갈색 포자쟁이와의 최소 거리 (32면 자리가 거의 안 나옴)
+  var RED_RING_MIN = 20          // 플레이어에서 젠 자리까지 거리 (추적 32 안쪽)
+  var RED_RING_MAX = 30          // 32블록 밖이면 HOSTILE 디스폰 대상이라 그 안쪽
+  var RED_TRIES_PER_ATTEMPT = 48 // 후보 자리 뽑는 횟수
 
   var tickCount = 0
   var WARNED = {}
@@ -265,7 +278,7 @@
   }
 
   // 초원(1구역) · 안전지대 밖 · 도로 밖 · 잔디 바닥인 자리인지
-  function spotOk(level, x, z, mobs, minSeparation) {
+  function spotOk(level, x, z, mobs, minSeparation, redMode) {
     if (zoneOf(x, z) !== 1) return -1            // 초원 구역에만 (안전지대 0 · 숲 2 · 어두운 숲 3 · 늪지 4 제외)
     if (inSafeZone(x, z)) return -1              // 안전구역 젠 금지
     if (dist2(x, z, SAFE_X, SAFE_Z) < SPAWN_MIN_SAFE_DIST * SPAWN_MIN_SAFE_DIST) return -1
@@ -281,7 +294,8 @@
     if (!isPassable(blockIdAt(level, x, y + 2, z))) return -1
     var sep = minSeparation || MIN_SEPARATION
     for (var i = 0; i < mobs.length; i++) {
-      if (dist2(x, z, mobs[i].x, mobs[i].z) < sep * sep) return -1
+      var need = (redMode && mobs[i].tag === MOB_TAG) ? RED_BROWN_SEPARATION : sep
+      if (dist2(x, z, mobs[i].x, mobs[i].z) < need * need) return -1
     }
     return y
   }
@@ -297,7 +311,7 @@
         '{id:"minecraft:generic.attack_damage",base:2d},' +
         '{id:"minecraft:generic.armor",base:0d},' +
         '{id:"minecraft:generic.movement_speed",base:0.2d},' +
-        '{id:"minecraft:generic.follow_range",base:20d}' +
+        '{id:"minecraft:generic.follow_range",base:32d}' +
         ']}'
     }
     return '{Tags:["' + MOB_TAG + '"],SporelingType:"cnb:brown_overworld",' +
@@ -351,12 +365,15 @@
     if (anchors.length === 0) return
 
     var anchor = anchors[Math.floor(Math.random() * anchors.length)]
-    for (var t = 0; t < TRIES_PER_ATTEMPT; t++) {
+    var ringMin = red ? RED_RING_MIN : RING_MIN
+    var ringMax = red ? RED_RING_MAX : RING_MAX
+    var tries = red ? RED_TRIES_PER_ATTEMPT : TRIES_PER_ATTEMPT
+    for (var t = 0; t < tries; t++) {
       var ang = Math.random() * Math.PI * 2
-      var r = RING_MIN + Math.random() * (RING_MAX - RING_MIN)
+      var r = ringMin + Math.random() * (ringMax - ringMin)
       var x = Math.floor(anchor.x + Math.cos(ang) * r)
       var z = Math.floor(anchor.z + Math.sin(ang) * r)
-      var y = spotOk(level, x, z, allMobs, separation)
+      var y = spotOk(level, x, z, allMobs, separation, red)
       if (y < 0) continue
       try {
         server.runCommandSilent('execute in ' + DIM + ' run summon ' + ENTITY_ID + ' ' +
@@ -401,8 +418,8 @@
       try {
         if (tickCount % SWEEP_TICKS === 0) sweepSafeZone(server)
         if (tickCount % INTERVAL_TICKS === 0) trySpawn(server, false)
-        // 붉은(선공)은 45초 간격 — 갈색 시도와 겹치지 않게 450틱 어긋나게
-        if (tickCount % RED_INTERVAL_TICKS === 450) trySpawn(server, true)
+        // 붉은(선공)은 30초 간격 — 갈색 시도와 겹치지 않게 300틱 어긋나게
+        if (tickCount % RED_INTERVAL_TICKS === 300) trySpawn(server, true)
       } catch (err) {
         warnOnce('tick', err)
       }
@@ -411,5 +428,5 @@
     console.error(TAG + ' ServerEvents.tick 등록 실패: ' + eReg)
   }
 
-  console.info(TAG + ' 로드 완료 — 초원(1구역) 안전지대 밖 갈색 포자쟁이 젠 활성 (5초에 1마리 시도 · 전체 최대 ' + MAX_TOTAL + '마리) + 붉은 포자쟁이 선공 (45초에 1마리 시도 · 전체 최대 ' + RED_MAX_TOTAL + '마리)')
+  console.info(TAG + ' 로드 완료 — 초원(1구역) 안전지대 밖 갈색 포자쟁이 젠 활성 (5초에 1마리 시도 · 전체 최대 ' + MAX_TOTAL + '마리) + 붉은 포자쟁이 선공 (30초에 1마리 시도 · 전체 최대 ' + RED_MAX_TOTAL + '마리)')
 })()

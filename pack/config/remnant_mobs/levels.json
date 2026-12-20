@@ -110,7 +110,9 @@
   "scale_projectile_damage": true,
   "mobs": {
     "exclude": [],
-    "level_locks": {},
+    "level_locks": {
+      "cnb:sporeling": 1
+    },
     "boss_stats": false
   },
   "hunters_moon": {

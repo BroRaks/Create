@@ -465,3 +465,16 @@ jar 바이트코드(`LevelsConfig`·`Threat`·`MobLeveler`·`Stats`·`RanksConfi
 - `KJS_REPO=work/Create_rrpg_remnants/pack/kubejs python3 rrpg_continent_qa/run_qa.py` → **ALL PASS (340/340)**
 - `REPO=work/Create_rrpg_remnants python3 remnants_qa/run_qa.py` → **ALL PASS** (jar 수 171 로 갱신)
 - 미검증: 실제 NeoForge 서버 기동.
+
+## 9. Remnants 이름표 "Lv.N" 패치 + 포자쟁이 레벨 고정 (2026-12-21)
+
+- 이름표 레벨 표시는 `Plate.class` 에 `String.valueOf(level)` 로 고정돼 있어 설정으로
+  못 바꾼다. jar 의 그 한 호출만 `"Lv." + String.valueOf(level)` 로 패치했다
+  (이름표가 `Lv.1 갈색 포자쟁이` 형식). 나머지 228개 항목은 원본과 바이트 동일.
+  **Remnants 업데이트 시 패치를 다시 적용해야 한다** (스크립트:
+  `~/workspace/red-sporeling-fix/patch_plate.py`, 원본 jar 를 인자로 받는다).
+- 초원 포자쟁이(갈색·붉은 모두 `cnb:sporeling`)는 `levels.json` 의
+  `mobs.level_locks` 로 **Lv.1 고정**이다. 차원 밴드 계산(거리 약 +4 · 월드 일수
+  상한 +15 · 기본 1 · 오차 ±2)으로는 초원(Lv.1~4 구역)에서도 Lv.21 · 체력 55가
+  됐기 때문이다. 다른 RRPG 몹은 같은 공식을 그대로 쓰므로 구역 표기보다 높게
+  나올 수 있다.
