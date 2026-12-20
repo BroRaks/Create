@@ -1,0 +1,343 @@
+// kubejs/server_scripts/RRPG_MeadowMushroomSpawn_Server_v1.js
+// 🍄 RRPG 초원 버섯 몬스터 스폰 (v1 · 2026-12-20)
+//
+// 지시: "초원에 안전구역밖에 버섯 몬스터 넣을꺼야 띄엄띄엄 몹 젠 조금씩"
+//       + "초원 구역에만" + "안전구역 진입/젠 금지"
+//
+// ── 어디에 / 얼마나 ─────────────────────────────────────────────
+//   · RRPG 차원(kubejs:rrpg) 시작 섬 1구역 초원(Lv.1~4)에서만 젠한다.
+//     구역 판정은 startup RRPG_World_Shared_v1.js 의 starterZoneOf(x,z) === 1.
+//     (0 = 안전지대 광장 반경 30 + 캠프, 2 = 숲, 3 = 어두운 숲, 4 = 늪지 — 전부 제외)
+//   · 안전지대 젠 금지: 광장 중심(-382,330)에서 48블록 미만인 자리는 후보에서 제외한다
+//     (안전 반경 30 + 여유 18). 젠된 몹이 안전지대 안으로 들어오면 1초 간격 점검에서 제거한다.
+//   · 띄엄띄엄 조금씩: 15초(300틱)에 한 번만, 한 번에 1마리만 젠을 시도한다.
+//     초원 전체 상한 8마리, 플레이어 주변 48블록 안 상한 2마리,
+//     이미 있는 버섯 몬스터와 24블록 이상 떨어진 자리만 고른다.
+//   · 플레이어 기준 26~44블록 떨어진 링에서 자리를 뽑는다 — 눈앞에 갑자기 뜨지 않고,
+//     너무 멀어 바로 디스폰되지도 않는다. 초원에 있는 플레이어가 없으면 젠하지 않는다.
+//   · 도로 위·연못/개울·절벽 아래에는 젠하지 않는다
+//     (starterRoadDistance > 2.5, 지표 높이 64 이상, 바닥이 잔디 블록, 머리 위 2칸 비어 있음).
+//   · 시작 섬 생성이 끝나기 전(rrpg_built_v7 표식 없음 / 생성 진행 중)에는 젠하지 않는다.
+//
+// ── 어떤 몹인가 ─────────────────────────────────────────────────
+//   사진의 갈색 포자쟁이(Creatures and Beasts sporeling)는 이 팩에 그 모드가 없어
+//   그대로 소환할 수 없다. 팩에 이미 있는 버섯 몬스터 중 적대 몹인
+//   Luminous Beasts 의 Crimson Mushlin King(luminous_beasts:crimson_mushlin_king)을 쓰되,
+//   원래 보스급 스탯(체력 240 · 공격 8 · 트로피/디스크 드랍)을 초원 Lv.1~4에 맞게
+//   소환 NBT 로 낮춘다: 체력 24 · 공격 3 · 방어 0 · 크기 0.65배 · 추적 24블록,
+//   보스 드랍 테이블은 비우고(DeathLootTable minecraft:empty) 이름은 "버섯 몬스터".
+//   레벨·이름표는 다른 RRPG 몹과 같이 Remnants: RPG Mobs 가 차원 밴드로 붙인다.
+//   자연 스폰 차단은 그대로다 — 이 스크립트는 /summon(COMMAND 사유)으로만 소환하므로
+//   RpgModSpawnBlock_Server_v1.js · incontrol spawn.json 의 자연 스폰 deny 에 걸리지 않는다.
+//
+// ── 로그 ────────────────────────────────────────────────────────
+//   logs/kubejs/server.log → [RRPG버섯] 으로 시작하는 줄 (로드 완료 1줄 + 오류 시 1회)
+(() => {
+  var TAG = '[RRPG버섯]'
+  var DIM = 'kubejs:rrpg'
+  var ENTITY_ID = 'luminous_beasts:crimson_mushlin_king'
+  var MOB_TAG = 'rrpg_meadow_mushroom'
+  var BUILT_KEY = 'rrpg_built_v7'
+
+  // 안전지대(모험가 광장) — RRPG_World_Shared_v1.js STARTER.village / SAFE_R 와 같은 값
+  var SAFE_X = -382
+  var SAFE_Z = 330
+  var SAFE_R = 30
+  var SPAWN_MIN_SAFE_DIST = 48   // 광장 중심에서 이 거리 미만인 자리는 젠 금지 (안전 반경 30 + 18)
+
+  var INTERVAL_TICKS = 300       // 15초에 한 번만 시도
+  var SWEEP_TICKS = 20           // 안전지대 진입 점검 1초 간격
+  var MAX_TOTAL = 8              // 초원 전체 상한
+  var MAX_NEAR_PLAYER = 2        // 플레이어 주변 48블록 안 상한
+  var NEAR_R = 48
+  var MIN_SEPARATION = 24        // 이미 있는 버섯 몬스터와 최소 거리 (띄엄띄엄)
+  var RING_MIN = 26              // 플레이어에서 젠 자리까지 거리
+  var RING_MAX = 44
+  var TRIES_PER_ATTEMPT = 24     // 한 번 시도할 때 후보 자리 뽑는 횟수
+
+  var tickCount = 0
+  var WARNED = {}
+
+  function warnOnce(key, err) {
+    if (WARNED[key]) return
+    WARNED[key] = true
+    try { console.error(TAG + ' ' + key + ' 오류: ' + err) } catch (e) {}
+  }
+
+  function world() {
+    try {
+      if (typeof global !== 'undefined' && global && global.RRPGWorld) return global.RRPGWorld
+    } catch (e) {}
+    return null
+  }
+
+  // Life_Server_v6 · RpgModSpawnBlock_Server_v1 과 같은 방식 (이 빌드에서 level.dimension 은 문자열)
+  function levelDimId(level) {
+    if (!level) return ''
+    try {
+      var d = level.dimension
+      if (d) return String(typeof d === 'function' ? d().location() : d)
+    } catch (e1) {}
+    try { return String(level.dimension().location()) } catch (e2) {}
+    return ''
+  }
+
+  function entityDimId(ent) {
+    if (!ent) return ''
+    var d = ''
+    try { d = levelDimId(ent.level) } catch (e1) {}
+    if (d) return d
+    try { d = levelDimId(ent.getLevel()) } catch (e2) {}
+    return d
+  }
+
+  function collectInto(src, out) {
+    if (!src) return
+    try {
+      if (typeof src.size === 'function' && typeof src.get === 'function') {
+        var n = Number(src.size())
+        for (var i = 0; i < n; i++) out.push(src.get(i))
+        return
+      }
+    } catch (e1) {}
+    try {
+      var it = src.iterator()
+      while (it.hasNext()) out.push(it.next())
+      return
+    } catch (e2) {}
+    try {
+      if (src.length !== undefined) {
+        for (var j = 0; j < src.length; j++) out.push(src[j])
+      }
+    } catch (e3) {}
+  }
+
+  function playersOf(server) {
+    var out = []
+    try { collectInto(server.players, out) } catch (e1) {}
+    if (out.length === 0) {
+      try { collectInto(server.getPlayers(), out) } catch (e2) {}
+    }
+    if (out.length === 0) {
+      try { collectInto(server.getPlayerList().getPlayers(), out) } catch (e3) {}
+    }
+    return out
+  }
+
+  function hasMobTag(ent) {
+    try {
+      var tags = ent.getTags()
+      if (!tags) return false
+      var it = tags.iterator()
+      var n = 0
+      while (it.hasNext() && n < 64) {
+        n++
+        if (String(it.next()) === MOB_TAG) return true
+      }
+    } catch (e) {}
+    return false
+  }
+
+  function isAlive(ent) {
+    try { if (typeof ent.isAlive === 'function' && !ent.isAlive()) return false } catch (e1) {}
+    try { if (typeof ent.isRemoved === 'function' && ent.isRemoved()) return false } catch (e2) {}
+    return true
+  }
+
+  // RRPG 차원에 있는 이 스크립트가 젠한 버섯 몬스터 목록 [{ent,x,z}, ...]
+  function taggedMobs(level) {
+    var out = []
+    var all = []
+    try { collectInto(level.getAllEntities(), all) } catch (e) { warnOnce('entities', e) }
+    for (var i = 0; i < all.length; i++) {
+      var ent = all[i]
+      if (!ent || !isAlive(ent)) continue
+      if (!hasMobTag(ent)) continue
+      var ex = Number(ent.x), ez = Number(ent.z)
+      if (!isFinite(ex) || !isFinite(ez)) continue
+      out.push({ ent: ent, x: ex, z: ez })
+    }
+    return out
+  }
+
+  function dist2(ax, az, bx, bz) {
+    var dx = ax - bx, dz = az - bz
+    return dx * dx + dz * dz
+  }
+
+  function inSafeZone(x, z) {
+    var W = world()
+    if (W && typeof W.inSafeZone === 'function') {
+      try { return !!W.inSafeZone(x, z) } catch (e) {}
+    }
+    return dist2(x, z, SAFE_X, SAFE_Z) <= (SAFE_R + 0.5) * (SAFE_R + 0.5)
+  }
+
+  function zoneOf(x, z) {
+    var W = world()
+    if (W && typeof W.starterZoneOf === 'function') {
+      try { return Number(W.starterZoneOf(x, z)) } catch (e) {}
+    }
+    return -1
+  }
+
+  function blockIdAt(level, x, y, z) {
+    try {
+      var b = level.getBlock(x, y, z)
+      if (b) {
+        var id = String(b.id)
+        var cut = id.indexOf('[')
+        if (cut >= 0) id = id.substring(0, cut)
+        if (id && id.indexOf(':') > 0) return id
+      }
+    } catch (e) {}
+    return ''
+  }
+
+  function isPassable(id) {
+    if (!id) return false
+    if (id === 'minecraft:air' || id === 'minecraft:cave_air' || id === 'minecraft:void_air') return true
+    // 초원 풀·꽃 위에는 젠해도 된다 (밟고 서는 자리)
+    return id === 'minecraft:short_grass' || id === 'minecraft:tall_grass' ||
+      id === 'minecraft:fern' || id === 'minecraft:large_fern' ||
+      id.indexOf('_flower') > 0 || id === 'minecraft:dandelion' || id === 'minecraft:poppy' ||
+      id === 'minecraft:azure_bluet' || id === 'minecraft:oxeye_daisy' ||
+      id === 'minecraft:cornflower' || id === 'minecraft:allium' ||
+      id === 'minecraft:red_tulip' || id === 'minecraft:orange_tulip' ||
+      id === 'minecraft:white_tulip' || id === 'minecraft:pink_tulip' ||
+      id === 'minecraft:lily_of_the_valley' || id === 'minecraft:brown_mushroom' ||
+      id === 'minecraft:red_mushroom' || id === 'minecraft:snow'
+  }
+
+  function islandReady(server) {
+    try {
+      if (String(server.persistentData.getString(BUILT_KEY) || '') !== '1') return false
+    } catch (e) { return false }
+    // 재생성 진행 중이면 젠하지 않는다 (진행률 다리 — RRPG_Server_v1.js 가 채운다)
+    var W = world()
+    if (W && W.srv && typeof W.srv.starterProgress === 'function') {
+      try {
+        var pct = Number(W.srv.starterProgress())
+        if (isFinite(pct) && pct > 0 && pct < 100) return false
+      } catch (e2) {}
+    }
+    return true
+  }
+
+  // 초원(1구역) · 안전지대 밖 · 도로 밖 · 잔디 바닥인 자리인지
+  function spotOk(level, x, z, mobs) {
+    if (zoneOf(x, z) !== 1) return -1            // 초원 구역에만 (안전지대 0 · 숲 2 · 어두운 숲 3 · 늪지 4 제외)
+    if (inSafeZone(x, z)) return -1              // 안전구역 젠 금지
+    if (dist2(x, z, SAFE_X, SAFE_Z) < SPAWN_MIN_SAFE_DIST * SPAWN_MIN_SAFE_DIST) return -1
+    var W = world()
+    if (!W || typeof W.starterHeightAt !== 'function') return -1
+    if (typeof W.starterRoadDistance === 'function') {
+      try { if (Number(W.starterRoadDistance(x, z)) <= 2.5) return -1 } catch (e) {}
+    }
+    var y = Number(W.starterHeightAt(x, z))
+    if (!isFinite(y) || y < 64) return -1        // 연못·개울·협곡 바닥 제외
+    if (blockIdAt(level, x, y, z) !== 'minecraft:grass_block') return -1
+    if (!isPassable(blockIdAt(level, x, y + 1, z))) return -1
+    if (!isPassable(blockIdAt(level, x, y + 2, z))) return -1
+    for (var i = 0; i < mobs.length; i++) {
+      if (dist2(x, z, mobs[i].x, mobs[i].z) < MIN_SEPARATION * MIN_SEPARATION) return -1
+    }
+    return y
+  }
+
+  function summonNbt() {
+    return '{Tags:["' + MOB_TAG + '"],PersistenceRequired:0b,Health:24f,' +
+      'CustomName:\'{"text":"버섯 몬스터"}\',' +
+      'DeathLootTable:"minecraft:empty",' +
+      'attributes:[' +
+      '{id:"minecraft:generic.max_health",base:24d},' +
+      '{id:"minecraft:generic.attack_damage",base:3d},' +
+      '{id:"minecraft:generic.armor",base:0d},' +
+      '{id:"minecraft:generic.movement_speed",base:0.23d},' +
+      '{id:"minecraft:generic.follow_range",base:24d},' +
+      '{id:"minecraft:generic.scale",base:0.65d}' +
+      ']}'
+  }
+
+  function trySpawn(server) {
+    if (!islandReady(server)) return
+    var level = null
+    try { level = server.getLevel(DIM) } catch (e) { level = null }
+    if (!level) return
+
+    var mobs = taggedMobs(level)
+    if (mobs.length >= MAX_TOTAL) return
+
+    // 초원(1구역) · 안전지대 밖에 있는 플레이어만 기준점으로 쓴다
+    var anchors = []
+    var players = playersOf(server)
+    for (var i = 0; i < players.length; i++) {
+      var p = players[i]
+      if (!p) continue
+      try { if (typeof p.isFake === 'function' && p.isFake()) continue } catch (e1) {}
+      try { if (typeof p.isSpectator === 'function' && p.isSpectator()) continue } catch (e2) {}
+      if (entityDimId(p) !== DIM) continue
+      var px = Number(p.x), pz = Number(p.z)
+      if (!isFinite(px) || !isFinite(pz)) continue
+      if (zoneOf(px, pz) !== 1) continue
+      if (inSafeZone(px, pz)) continue
+      var near = 0
+      for (var j = 0; j < mobs.length; j++) {
+        if (dist2(px, pz, mobs[j].x, mobs[j].z) <= NEAR_R * NEAR_R) near++
+      }
+      if (near >= MAX_NEAR_PLAYER) continue
+      anchors.push({ x: px, z: pz })
+    }
+    if (anchors.length === 0) return
+
+    var anchor = anchors[Math.floor(Math.random() * anchors.length)]
+    for (var t = 0; t < TRIES_PER_ATTEMPT; t++) {
+      var ang = Math.random() * Math.PI * 2
+      var r = RING_MIN + Math.random() * (RING_MAX - RING_MIN)
+      var x = Math.floor(anchor.x + Math.cos(ang) * r)
+      var z = Math.floor(anchor.z + Math.sin(ang) * r)
+      var y = spotOk(level, x, z, mobs)
+      if (y < 0) continue
+      try {
+        server.runCommandSilent('execute in ' + DIM + ' run summon ' + ENTITY_ID + ' ' +
+          (x + 0.5) + ' ' + (y + 1) + ' ' + (z + 0.5) + ' ' + summonNbt())
+      } catch (e3) {
+        warnOnce('summon', e3)
+      }
+      return // 한 번에 1마리만 — 띄엄띄엄 조금씩
+    }
+  }
+
+  // 안전구역 진입 금지 — 들어온 버섯 몬스터는 제거한다
+  function sweepSafeZone(server) {
+    var level = null
+    try { level = server.getLevel(DIM) } catch (e) { level = null }
+    if (!level) return
+    var mobs = taggedMobs(level)
+    for (var i = 0; i < mobs.length; i++) {
+      if (!inSafeZone(mobs[i].x, mobs[i].z)) continue
+      try { mobs[i].ent.discard() } catch (e1) {
+        try { mobs[i].ent.kill() } catch (e2) {}
+      }
+    }
+  }
+
+  try {
+    ServerEvents.tick(function (event) {
+      tickCount++
+      var server = null
+      try { server = event.server } catch (e) { server = null }
+      if (!server) return
+      try {
+        if (tickCount % SWEEP_TICKS === 0) sweepSafeZone(server)
+        if (tickCount % INTERVAL_TICKS === 0) trySpawn(server)
+      } catch (err) {
+        warnOnce('tick', err)
+      }
+    })
+  } catch (eReg) {
+    console.error(TAG + ' ServerEvents.tick 등록 실패: ' + eReg)
+  }
+
+  console.info(TAG + ' 로드 완료 — 초원(1구역) 안전지대 밖 버섯 몬스터 젠 활성 (15초에 1마리 시도 · 전체 최대 ' + MAX_TOTAL + '마리)')
+})()
