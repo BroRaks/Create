@@ -1,0 +1,9 @@
+{
+  "enabled": false,
+  "exclude_dimensions": [
+    "#remnant_mobs:no_difficulty",
+    "minecraft:overworld",
+    "minecraft:the_nether",
+    "minecraft:the_end"
+  ]
+}

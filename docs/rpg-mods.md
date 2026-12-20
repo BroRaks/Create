@@ -1,15 +1,18 @@
-# 📦 RPG 모드 21종 + 선행 9종 추가 · 자연 스폰·구조물 차단 (1차 19종 → 2차 +2종)
+# 📦 RPG 모드 22종 + 선행 9종 추가 · 자연 스폰·구조물 차단 (1차 19종 → 2차 +4종 → 3차 +1종 Remnants: RPG Mobs)
 
 NeoForge 1.21.1 / NeoForge 21.1.268 / KubeJS 2101.7.2 기준. 형락님 확정(2026-12-20)
 **"1번 빼고, 2번 바이옴 안건드는걸로"** · **"기본 world에는 스폰하지 않게 하고
-RRPG 월드에도 자연스폰 안하고 따로 몹으로 만들꺼야"**.
+RRPG 월드에도 자연스폰 안하고 따로 몹으로 만들꺼야"** · **"응 우리꺼 빼고"**(RRPG 자체 몹 레벨링 제거,
+Remnants: RPG Mobs 로 대체) · **"기본월드는 레벨안걸리게 가능하지?"**
 
 - 1차(25개 jar): RPG 모드 19항목(24개 jar) + 선행 라이브러리 5종 + Easy NPC Config UI 1개
 - 2차(8개 jar, 2026-12-20 00:22 `cataclysm_rise, cataclysm_spellbooks, mowzies_cataclysm, rpg-mobs, rpg-mounts` 요청):
   Cataclysm's Rise · Cataclysm: Spellbooks(+선행 AzureLib · Ace's Spell Utils · Iron's Spells 'n Spellbooks · Iron's Lib)
-  · Mowzie's Cataclysm · RpgMounts. **Remnants | RPG Mobs(`rpg-mobs`)는 제외**(근거는 6-2)
+  · Mowzie's Cataclysm · RpgMounts. Remnants | RPG Mobs(`rpg-mobs`)는 이때 제외했다가(근거는 6-2)
+  형락님이 우리 자체 레벨링을 빼고 넣기로 정해 **3차로 추가**(7장)
+- 3차(1개 jar, 2026-12-20): **Remnants: RPG Mobs 3.3.0** — RRPG_Server_v1.js 자체 몹 레벨링(Lv.1~10) 제거 후 단독 레벨링 담당
 - 제외: Saint's Dragons(1.20.1 전용), Alex's Caves(+Citadel/CodxLib), Creatures and Beasts Continued,
-  Luminous Overworld / Nether / Tag, Remnants | RPG Mobs(기존 RRPG 레벨 시스템과 충돌)
+  Luminous Overworld / Nether / Tag
 - 릴리즈 태그와 `PATCH_NOTES.txt` 는 건드리지 않음
 
 ## 1. 추가한 jar (`pack/mods/`)
@@ -54,7 +57,7 @@ RRPG 월드에도 자연스폰 안하고 따로 몹으로 만들꺼야"**.
   `build_pack.py pack ...` 을 실행하므로 추가 설정 없이 동작한다. 다른 인스턴스 폴더를 빌드할 때는
   조각을 끼워 넣지 않는다.
 
-### 1-2. 2차 추가 jar (`pack/mods/`, 8개)
+### 1-2. 2차·3차 추가 jar (`pack/mods/`, 9개)
 
 | 모드 | 파일 | modId | 비고 |
 |---|---|---|---|
@@ -66,6 +69,7 @@ RRPG 월드에도 자연스폰 안하고 따로 몹으로 만들꺼야"**.
 | Iron's Spells 'n Spellbooks | `irons_spellbooks-1.21.1-3.16.5.jar` | `irons_spellbooks` | Cataclysm: Spellbooks 필수. 엔티티 95키. geckolib 4.9.6 · playeranimator 2.0.4+1.21.1 · curios 9.6.1+1.21.1 · irons_lib 2.5.0 충족 |
 | Iron's Lib | `irons_lib-1.21.1-2.5.0.jar` | `irons_lib` | Iron's Spells 필수 `[1.21.1-2,1.21.1-3)`. neoforge [21.1.221,) · minecraft [1.21.1] |
 | RpgMounts for servers | `rpgmounts-0.9.5.jar` | `epicka` | SirDrake2. **엔티티·월드젠 없음** — 탈것 유틸리티(아이템 5종 · `/rpgmounts` 명령 · 키바인드 3종). modId ≠ 이름 |
+| Remnants: RPG Mobs (3차) | `remnant_mobs-neoforge-1.21.1-3.3.0.jar` | `remnant_mobs` | NightBeam Studio. **엔티티·구조물·바이옴 없음** — 모든 적대 몹에 레벨·등급·특성·이름표 부여. CurseForge 공식 파일(sha1 `f320894acfbfa34037076fa96c17daec179e52a7`). 기본 월드는 `pack/config/remnant_mobs/levels.json` 밴드 0..0 으로 제외(7장) |
 
 - 2차 8개 파일 모두 Modrinth 공식 파일명·sha1 일치 확인(25MB 미만이라 조각 분할 없음).
 - Iron's Lib 의 geckolib 표기는 브래킷 없는 soft 표기 `4.9.3`(설치 4.9.6). NeoForge soft requirement 라
@@ -299,7 +303,7 @@ InControl(POSITION+FINALIZE) + KubeJS checkSpawn 이 커스텀 모디파이어·
   탈것 데이터는 `config/epicka/` 에 저장. 키바인드가 팩 단축키(`G`/`P`/`J`/`H`/`` ` ``/`T`)와 겹치면
   각 플레이어가 조작 설정에서 바꿀 수 있다.
 
-### 6-2. 제외 — Remnants | RPG Mobs (`rpg-mobs`) 3.3.0
+### 6-2. 2차 때 제외 → 3차에 추가 — Remnants | RPG Mobs (`rpg-mobs`) 3.3.0
 
 호환 자체는 됐다: CurseForge 공식 파일 `remnant_mobs-neoforge-1.21.1-3.3.0.jar`(577,374B, sha1
 `f320894acfbfa34037076fa96c17daec179e52a7`, 파일 10351387), modId `remnant_mobs`, 필수 `neoforge [21.1.268,)`
@@ -323,6 +327,84 @@ InControl(POSITION+FINALIZE) + KubeJS checkSpawn 이 커스텀 모디파이어·
    설치 기본값이 켜짐이고 기본 차원이 오버월드다.
 4. Modrinth 에서는 검색 비노출(moderator withheld) 상태라 CurseForge 에서만 받을 수 있었다.
 
-그래서 억지로 넣지 않고 제외했다. 원본 jar 는 `work/mod-research/jars5/remnant_mobs-neoforge-1.21.1-3.3.0.jar`
-에 보관했다. 넣으려면 (a) 기본 월드·RRPG 양쪽에 그대로 적용(이중 스케일링 감수), (b) RRPG 스크립트의
-거리 레벨링을 끄고 Remnants 단독 사용, (c) `levels.json` 으로 일부만 조정 — 중 방향 결정이 필요하다.
+그래서 이때는 제외했다. 같은 날 형락님이 **"응 우리꺼 빼고"** 로 (b) 방향을 정하고, 이어서 **"기본월드는 레벨안걸리게 가능하지?"** 를 물어 **7장처럼 3차 추가**했다(자체 레벨링 제거 + 기본 월드 밴드 0..0 + 잔여 데이터 정리).
+
+## 7. 3차 추가 — Remnants: RPG Mobs 3.3.0 (`rpg-mobs`) + RRPG 자체 몹 레벨링 제거 (2026-12-20)
+
+형락님 확정: **"응 우리꺼 빼고"**(RRPG 자체 레벨링 제거, Remnants 추가) · **"기본월드는 레벨안걸리게 가능하지?"**
+
+### 7-1. 추가한 jar (1개)
+
+- **Remnants: RPG Mobs 3.3.0** — `pack/mods/remnant_mobs-neoforge-1.21.1-3.3.0.jar` (577,374B, sha1
+  `f320894acfbfa34037076fa96c17daec179e52a7` = CurseForge 공식 파일 10351387 과 일치). modId `remnant_mobs`.
+  필수 `neoforge [21.1.268,)` · `minecraft [1.21.1, 1.21.2)`, 선택 `rpg_attribute_system [4.0,)`(미설치 — 없어도 동작),
+  구버전 `rpgmoblevelingsystem` incompatible. **엔티티 타입·구조물·월드젠 데이터 없음** → `spawn.json`·
+  `RpgModSpawnBlock_Server_v1.js`·`structure_set` 차단 목록은 그대로(변경 없음). 25MB 미만이라 조각 분할 없음.
+
+### 7-2. `RRPG_Server_v1.js` 자체 몹 레벨링 제거
+
+거리 기반 몹 레벨(Lv.1~10) 부여·체력/공격력 스탯 배수 스케일링·커스텀 이름 `[Lv.N]`·`EntityEvents.spawned` 훅만
+깔끔히 제거했다. 나머지(지형 생성·명령어·복귀 좌표·구간 액션바 안내·시작 섬/안전지대 보호·공허 구제·PvP 차단·
+섬 파괴/폭발 차단·`RRPG_Continent_Server_v1.js` 연계)는 그대로다.
+
+- **제거**: `rrpgMobLevelAt` · `rrpgHealthScale` · `rrpgAttackScale` · `rrpgLevelColor` · `rrpgPrettyId` ·
+  `rrpgMobBaseName` · `rrpgColoredLevelName` · `rrpgIsAlreadyLeveled` · `rrpgGetAttrBase` · `rrpgSetAttrBase` ·
+  `rrpgApplyMobLevel` · `rrpgAttrClass`/`rrpgAttrHolder` · `rrpgOnEntitySpawned` 와 `EntityEvents.spawned` 등록,
+  `RRPG_LEVEL_KEY`/`RRPG_LEVELED_KEY`/`RRPG_MOB_NAMES`/`RRPG_ATTRIBUTES_CLASS` 상수.
+- **유지**: 광장 적대 몹 스폰 차단(`EntityEvents.checkSpawn` → `rrpgShouldBlockSpawn`, `rrpgInSafeZone` 이
+  대륙 스크립트의 테마 섬 마을 안전지대까지 포함) · 20틱마다 광장 정리(`rrpgSweepPlaza`) · 구간 안내 문구/표지판의
+  '권장 Lv.1~3 / 4~7 / 8~10'(고정 안내 문구로만 유지) · `RRPG_HOSTILE_IDS`/`RRPG_BOSS_IDS`/`rrpgIsHostile`(스폰 차단·정리 판정용).
+- `global.RRPGWorld.srv` 연계(`isInSafeZone`·`rescueTarget`)는 그대로, `srv.mobLevelAt` 다리는 대륙 스크립트에 남아 있지만
+  이 스크립트가 더 이상 부르지 않는다(대륙 스크립트 파일은 건드리지 않음).
+- 머리 주석·`docs/rrpg.md`·`docs/rrpg-continent.md` 를 **"몹 레벨링은 Remnants: RPG Mobs 담당"** 으로 정리.
+
+### 7-3. `pack/config/remnant_mobs/` — 기본 월드 레벨 제외 (`levels.json` 밴드 0..0)
+
+jar 바이트코드(`LevelsConfig`·`Threat`·`MobLeveler`·`Stats`·`RanksConfig`·`DifficultyConfig`·`EventsConfig`·
+`HuntersMoon`·`RemnantsConfig`)를 직접 확인해 정했다.
+
+| 파일 | 내용 | 이유 |
+|---|---|---|
+| `levels.json` | 모드 기본값 그대로 + `dimensions` 에서 `minecraft:overworld`·`minecraft:the_nether`·`minecraft:the_end` 를 `{"min":0,"max":0,"distance_scale":0.0}`, `kubejs:rrpg` 를 `{"min":1,"max":60,"distance_scale":1.0}`, `remnant_bosses:eclipsed_realm` 30..100 유지 | `LevelsConfig` 에 차원 on/off 스위치는 없고 **차원별 밴드(min~max)** 만 있다. `Threat.at` 은 `band(dim)` 으로 레벨을 `Mth.clamp(level, min, max)` 하므로 밴드 0..0 이면 **항상 Lv.0** → 등급 `rollRank` 은 모든 등급 `min_level`(Veteran 1 / Elite 8 / Champion 15 / Remnant 30) 미만이라 항상 Common → 특성 롤 없음 → `Stats.amount(rule, 0)` 이 additive/percent/multiplicative 모두 0 → **속성 모디파이어 없음**, 커스텀 이름 없음, 경험치 배율 1.0, 추가 롤 0, `Remnant Shards` 0개, Hunter's Moon +5 도 0..0 클램프 |
+| `difficulty.json` | `enabled:false` + `exclude_dimensions` 에 기본 월드 3종 포함(기본 `#remnant_mobs:no_difficulty` 유지) | 3.1 난이도 엔진(gear/played/depth/distance) 은 `exclude_dimensions` 로 차원 제외가 가능하지만, RRPG 는 3.0 공식(기본 밴드 1~60 · 거리/시간/깊이)을 그대로 쓰도록 전체 off. 나중에 RRPG 만 켜려면 `enabled:true` 로 바꾸면 된다(기본 월드 3종은 exclude 목록에 이미 있음) |
+| `events.json` | `enabled:false`, `grim_vigil.enabled:false`, `grim_vigil.dimensions:[]` | Grim Vigil 기본값은 켜짐 + `dimensions:["minecraft:overworld"]` → 생활 월드에 10일마다(7일차부터, 50%) 사냥꾼 웨이브 3×3 이 오므로 껐다. RRPG 에서 열려면 `events.enabled:true`, `grim_vigil.enabled:true`, `dimensions:["kubejs:rrpg"]` |
+
+- `RemnantsConfig.load` 의 `isFreshInstall`: `config/remnant_mobs/levels.json` 이 이미 있으면 `fresh=false` → 3.1 신규 시스템
+  (`difficulty`·`events`·`progression`·`elites`·`loot`) 은 모드 자체 규칙으로 꺼진 상태로 생성된다(우리가 명시한 3개 파일과 같은 결과).
+  `progression`(Vital Ember·추가 하트)·`elites`(등급 오라·보스바)·`loot`(Mob LootBags·빔) 은 쓰지 않는다.
+- `client.json` 은 넣지 않았다(기본값 `nameplates.common_distance:12` 유지). RRPG 차원 Common 몹 이름표를 그대로 쓰기 위해서다.
+- **남는 것 · 안 남는 것**: 기본 월드 몹은 Lv.0 Common — 스탯/등급/특성/이름/드랍/경험치 변화 **없음**. 다만 Remnants 는
+  Lv.0 몹에도 `MobData`(태그 `remnant_mobs:data|…`)를 붙이고 12칸 안에서 `0 좀비` 이름표를 그리므로, 그 잔여 데이터만
+  `RemnantMobs_DefaultWorldCleanup_Server_v1.js` 가 지운다(7-4).
+- **Hunter's Moon**: `levels.json hunters_moon.enabled` 는 전역(기본 true). 기본 월드에서는 레벨 +5 가 0..0 으로 클램프돼
+  효과가 없지만, 보름달 밤 타이틀/채팅/소리 안내는 전역으로 뜬다. 완전히 끄려면 `levels.json` 의 `hunters_moon.enabled` 를 `false` 로
+  (그러면 RRPG 의 Hunter's Moon 도 함께 꺼진다).
+
+### 7-4. `RemnantMobs_DefaultWorldCleanup_Server_v1.js` — 기본 월드 잔여 데이터 제거
+
+- 저장 방식: `MobMixin` 이 Mob 에 붙인 전용 필드 `remnants$state`(MobState) + 엔티티 태그
+  (`remnant_mobs:data|…`, `remnant_mobs.<rank>`, `remnant_mobs.trait.<trait>`) + 속성 모디파이어 id
+  `remnant_mobs:level`/`remnant_mobs:rank`/`remnant_mobs.<trait>`. **persistentData·Attachment 가 아니다.**
+- 적용 시점: `LivingEntityMixin.tick` → 몹 첫 틱에 `MobLeveler.firstTick` (MobState.checked=false 일 때).
+  `EntityEvents.spawned`(EntityJoinLevelEvent)는 그보다 먼저라 그 자리에서 되돌릴 수 없다.
+- 그래서 `EntityEvents.spawned`(디스크 로드 몹에도 발생 — `loadedFromDisk` 플래그 확인)에서 기본 월드 3종의 Mob 을
+  대기열에 넣고, `ServerEvents.tick` 마다 태그가 붙었는지 확인한 뒤 `MobLeveler.reset(Mob)` 을 부른다.
+  `reset` 은 공개 정적 메서드로 태그 제거 · `Stats.clear` · `MobState.data=null` · `RemnantBars.remove` ·
+  `Network.syncMob(빈 payload)` 를 하고 `checked` 는 유지하므로 같은 몹에 다시 적용되지 않는다.
+- 호출이 실패해도(모드 업데이트 등) 밴드 0 이 이미 스탯·등급을 막고 있어 피해는 "0 이름표 잔존" 뿐이다. 모든 호출은 try/catch.
+- 범위: 기본 월드 3종의 Mob 만. RRPG 차원·기타 차원은 건드리지 않는다.
+
+### 7-5. 검증
+
+- `KJ_PACK=work/Create_rrpg_remnants/pack/kubejs python3 audit_qa/run_all.py` → **ALL PASS (9/9)**
+- `KJS_REPO=work/Create_rrpg_remnants/pack/kubejs python3 rrpg_qa/run_qa.py` → **ALL PASS**
+  (자체 레벨링 제거 반영: `rrpgMobLevelAt`·스케일 함수·`EntityEvents.spawned` 훅이 없음을 정적 검사로 고정,
+  광장 스폰 차단·정리·구간 안내·보호·복귀 좌표·월드 생성은 그대로 통과)
+- `KJS_REPO=work/Create_rrpg_remnants/pack/kubejs python3 rrpg_continent_qa/run_qa.py` → **ALL PASS**
+- `python3 remnants_qa/run_qa.py` → **ALL PASS**
+  - jar sha1 · 팩 전체 jar **178개**(176 `pack/mods` + 가상 Cataclysm + Remnants) 의존성 교차 검증(필수 누락 0 · modId 중복 0)
+  - `levels.json` 등 설정: 모드 기본 구조 키 전부 포함 · 기본 월드 3종 밴드 0..0 · `kubejs:rrpg` 1..60 · `difficulty`/`events` off
+  - Remnants 바이트코드 상수 대조(기본 밴드·등급 `min_level`·`percent`/`additive` 속성 규칙·`percent` 모드 0 레벨 시 0)
+  - `RemnantMobs_DefaultWorldCleanup_Server_v1.js` QuickJS 단위 테스트 — 기본 월드 몹 대기열 등록, 첫 틱 후 `MobLeveler.reset` 호출,
+    RRPG 차원·비-Mob·플레이어·죽은 몹 제외, 클래스 로드 실패 시 무해 통과, 대기열 상한·수명
+- 미검증: 이 환경에서 실제 NeoForge 서버를 기동해 Remnants 런타임(클라이언트 이름표 포함)을 눈으로 확인하지는 못했다.

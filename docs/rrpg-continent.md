@@ -24,7 +24,7 @@ NeoForge 1.21.1 / KubeJS 2101.7.2 기준. 기존 `kubejs:rrpg` 공허 차원의 
 | `rrpgOnStarterIsland(x,z)` · `rrpgContinentHook(name)` | 시작 섬(반경 96+8) 밖은 대륙 스크립트 담당 — `global.RRPGWorld.srv` 의 함수를 안전하게 부름 |
 | `rrpgInSafeZone(x,z)` | 시작 광장 외에 테마 섬 마을 안전지대(`srv.isInSafeZone`)도 true — PvP·스폰 차단에 그대로 반영 |
 | `rrpgShouldBlockSpawn` | 거리 계산 대신 `rrpgInSafeZone(bx,bz)` 사용 |
-| `rrpgOnEntitySpawned` | 시작 섬 밖 몹은 `srv.mobLevelAt(x,z)` 로 섬 권장 레벨(마을 안 0 → 제거) |
+| ~~`rrpgOnEntitySpawned`~~ (2026-12-20 제거) | 자체 몹 레벨링 제거(Remnants: RPG Mobs 담당). `srv.mobLevelAt(x,z)` 다리는 대륙 스크립트에 남아 있지만 `RRPG_Server_v1.js` 가 더 이상 부르지 않음 |
 | `rrpgRescueFromVoid` | `srv.rescueTarget(p)` 가 돌려준 가장 가까운 해금 섬 마을(없으면 시작 광장)로 복귀 + 마을 이름 안내 |
 | `rrpgOnPlayerTick` | 테마 섬에서는 시작 섬 3구간 안내/광장 정리를 건너뜀(대륙 스크립트가 구역 안내·마을 정리) |
 | 로드 끝 | `srv.legacyProtect = true` · `srv.legacyVoidRescue = true` — 중복 안내·중복 구제 방지 |
@@ -109,7 +109,10 @@ NeoForge 1.21.1 / KubeJS 2101.7.2 기준. 기존 `kubejs:rrpg` 공허 차원의 
   `RRPG_Server_v1` 도 같은 보호를 하므로 **이중 안전장치**이며, `srv.legacyProtect` 가 켜져 있으면 대륙 스크립트는 중복 안내를 띄우지 않습니다.
 - **테마 섬 마을 안전지대**(반경 14): `srv.isInSafeZone` → 기존 PvP 차단·스폰 차단에 연결, 20틱마다 마을 안의 적대 몹을 제거(`sweepIslandVillage`).
 - **몹 레벨**: `srv.mobLevelAt(x,z)` — 마을 안 0, 바깥은 섬 중심 거리 비례(안전지대 14.5 → 섬 반경 88%)로 `minLv..maxLv`.
-  `RRPG_Server_v1` 의 `EntityEvents.spawned` 스케일링이 시작 섬 밖에서 이 값을 사용합니다(체력·공격력 배율·`[Lv.N]` 이름 그대로).
+  **2026-12-20 부터 `RRPG_Server_v1.js` 의 자체 레벨링(`EntityEvents.spawned` 훅)이 제거되어 이 다리는 사용되지 않습니다.**
+  실제 몹 레벨링은 `Remnants: RPG Mobs` 담당 — `kubejs:rrpg` 밴드 1~60, 거리는 섬 중심 (0,0)에서의 거리(`blocks_per_level 128`)라
+  바깥 대륙 섬일수록 거리 보정이 커집니다(`docs/rpg-mods.md` 7장 · `docs/rrpg.md`). 마을 안전지대 스폰 차단(`isInSafeZone`)은 그대로 동작합니다.
+- 대륙 지도·마커 툴팁의 `Lv.11~20` 같은 **권장 레벨 표기는 섬 설계 구간 값**으로 남아 있습니다(Remnants 레벨과 별개).
 - **공허 추락**(`y < 20`): `srv.rescueTarget(p)` 이 **해금된 섬 중 가장 가까운 마을**(없으면 시작 광장)을 돌려주고, `RRPG_Server_v1.rrpgRescueFromVoid` 가 그곳으로 이동시키며 `「마을 이름」으로 안전하게 귀환` 안내.
   `RRPG_Server_v1` 이 없는 환경에서는 대륙 스크립트 tick 이 직접 같은 구제를 합니다(`srv.legacyVoidRescue` 로 구분).
 - **구역 안내**(10틱마다, 바뀔 때만): 테마 섬 안전지대 `🛡 [안전지대] 벚꽃 마을 · 벚꽃 숲 & 버섯골 (Lv.11~20)`, 바깥 `⚔ [벚꽃 숲 & 버섯골] (권장 Lv.11~20)`. 기존 시작 섬 3구간 안내는 그대로.

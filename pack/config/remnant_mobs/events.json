@@ -1,0 +1,9 @@
+{
+  "enabled": false,
+  "events": {
+    "grim_vigil": {
+      "enabled": false,
+      "dimensions": []
+    }
+  }
+}

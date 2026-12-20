@@ -1,7 +1,8 @@
 # ⚔️ RRPG 차원 — 모험가 사냥터 섬 (`/rrpg`)
 
 NeoForge 1.21.1 / KubeJS 2101.7.2 기준. 공허 차원 `kubejs:rrpg` 에 자동 생성되는
-반경 96(지름 192) 입체 사냥터 섬과 구간 안내 · 거리 기반 몹 레벨 · 섬 보호 · 공허 추락 구제를 담당합니다.
+반경 96(지름 192) 입체 사냥터 섬과 구간 안내 · 섬 보호 · 공허 추락 구제를 담당합니다.
+몹 레벨링은 **`Remnants: RPG Mobs` 3.3.0(`remnant_mobs`) 담당**입니다(2026-12-20 자체 거리 기반 레벨링 제거 — 아래 참고).
 
 > 🗺️ 다중 대륙 · 포탈 해금 · 대륙 지도 UI 는 [rrpg-continent.md](rrpg-continent.md) 참고.
 
@@ -9,7 +10,7 @@ NeoForge 1.21.1 / KubeJS 2101.7.2 기준. 공허 차원 `kubejs:rrpg` 에 자동
 
 | 파일 | 역할 |
 |---|---|
-| `kubejs/server_scripts/RRPG_Server_v1.js` | 지형 생성(네이티브 `Level.setBlock`) · 광장/캠프/관문/구간별 테마 · 명령어 · 구간 안내 · 몹 레벨 · 보호 로직 |
+| `kubejs/server_scripts/RRPG_Server_v1.js` | 지형 생성(네이티브 `Level.setBlock`) · 광장/캠프/관문/구간별 테마 · 명령어 · 구간 안내 · 보호 로직 (몹 레벨 코드 없음 — Remnants 담당) |
 | `kubejs/data/kubejs/dimension/rrpg.json` | `kubejs:rrpg` 차원 — 빈 평원 flat(공허), 바이옴 `minecraft:plains` |
 | `kubejs/data/kubejs/dimension_type/rrpg.json` | 차원 타입 — 하늘빛 있음 · 몬스터 스폰 광도 `0..15`(낮에도 일부 스폰) · 블록 광원 한도 `0`(랜턴 밑은 스폰 차단) |
 
@@ -34,24 +35,37 @@ NeoForge 1.21.1 / KubeJS 2101.7.2 기준. 공허 차원 `kubejs:rrpg` 에 자동
 
 ## 구간 안내 (액션바 — 바뀔 때만)
 
-| 반경 | 구간 | 문구 | 몹 레벨 |
-|---|---|---|---|
-| 0~14 | 안전지대 | `🛡 [안전지대] 모험가 광장` | 0 (스폰 · 침입 차단) |
-| 14~32 | 1구간 평원 초원 | `⚔ [1구간] 평원 초원 (권장 Lv.1~3)` | 1~3 |
-| 32~64 | 2구간 숲과 바위 지대 | `⚔ [2구간] 숲과 바위 지대 (권장 Lv.4~7)` | 4~7 |
-| 64~96 | 3구간 고대 유적 고지대 | `☠ [3구간] 고대 유적 고지대 (권장 Lv.8~10)` | 8~10 |
+| 반경 | 구간 | 문구 |
+|---|---|---|
+| 0~14 | 안전지대 | `🛡 [안전지대] 모험가 광장` (적대 몹 스폰 · 침입 차단) |
+| 14~32 | 1구간 평원 초원 | `⚔ [1구간] 평원 초원 (권장 Lv.1~3)` |
+| 32~64 | 2구간 숲과 바위 지대 | `⚔ [2구간] 숲과 바위 지대 (권장 Lv.4~7)` |
+| 64~96 | 3구간 고대 유적 고지대 | `☠ [3구간] 고대 유적 고지대 (권장 Lv.8~10)` |
+
+- 문구·출구 표지판의 `권장 Lv.x~y` 는 고정 안내 문구입니다(예전 자체 레벨링 공식을 지칭하지 않음 — 실제 몹 레벨은 Remnants).
 
 - `PlayerEvents.tick` 에서 10틱(0.5초)마다 현재 위치를 판정하고, 구간이 바뀐 그 순간에만 `displayClientMessage(..., true)` 로 액션바를 띄웁니다.
 - 차원 이동(`PlayerChangedDimensionEvent`) · RRPG 진입 · 공허 구제 때 캐시를 지워 같은 자리로 돌아와도 다시 안내합니다.
 
-## 거리 기반 몹 레벨 스케일링
+## 몹 레벨링 — `Remnants: RPG Mobs` 3.3.0 담당 (자체 레벨링 제거)
 
-- `EntityEvents.spawned` 에서 RRPG 차원의 적대 몹(`Monster` 상속 또는 알려진 적대 ID · 보스/플레이어 제외)에게 광장 중심 `(0, 0)` 거리 기반 레벨을 붙입니다.
-- 레벨 = `1구간 1+floor((r-14)/6)` · `2구간 4+floor((r-32)/8)` · `3구간 8+floor((r-64)/11)` (각 구간 상한으로 자름).
-- 스케일: **Lv.1 = 1.0배, Lv.10 = 체력 2.2배 · 공격력 1.6배**(선형).
-  `max_health`·`attack_damage` 의 기본값(`setAttributeBaseValue`, 없으면 `AttributeInstance.setBaseValue`)을 키우고 현재 체력을 새 최대 체력으로 채웁니다.
-- 커스텀 네임: `[Lv.5] 좀비` — 1~3 연두(`Text.green`) · 4~7 노랑(`Text.yellow`) · 8~10 빨강(`Text.red`), 이름 표시(true).
-- 이미 이름에 `[Lv.` 가 있거나 `persistentData.rrpg_mob_leveled` 가 있으면 다시 계산하지 않습니다(청크 재로드 시 중복 스케일 방지). 레벨은 `rrpg_mob_level` 에도 저장.
+2026-12-20 형락님 확정("응 우리꺼 빼고" · "기본월드는 레벨안걸리게 가능하지?")으로 `RRPG_Server_v1.js` 의
+거리 기반 몹 레벨(Lv.1~10) · 체력/공격력 스탯 배수 스케일링 · 커스텀 이름 `[Lv.N]` · 레벨링용
+`EntityEvents.spawned` 훅(`rrpgOnEntitySpawned` · `rrpgMobLevelAt` · `rrpgApplyMobLevel` 등)을 **전부 제거**했습니다.
+
+- **몹 레벨링은 `pack/mods/remnant_mobs-neoforge-1.21.1-3.3.0.jar` 가 맡습니다.**
+  몹의 첫 틱에 레벨·등급(Veteran/Elite/Champion/Remnant)·특성·이름표(Plate)를 붙입니다.
+  레벨·특성·이름표 동작과 설정은 [rpg-mods.md](rpg-mods.md) 7장 참고.
+- **RRPG 차원(`kubejs:rrpg`)**: `pack/config/remnant_mobs/levels.json` 의 `kubejs:rrpg` 밴드 **1~60** ·
+  `distance_scale 1.0` · `blocks_per_level 128`(섬 중심 (0,0)에서의 거리, 좌표 배율 1) · `time` 4일당 +1(최대 +15) ·
+  `depth` y=32 아래 12칸당 +1(최대 +8, 섬 지표 y=64·하늘광 있음이라 보통 0) · `spread ±2`.
+  난이도 엔진(`difficulty.json`)·이벤트 밤(`events.json`)·진행도/엘리트/루트(3.1 신규 시스템)는 꺼 둠 — 3.0 공식 그대로.
+- **기본 월드 3종(오버월드·네더·엔드)**: 같은 `levels.json` 에서 밴드를 `min 0 / max 0` 으로 막아 두었습니다.
+  Lv.0 Common — 스탯 변화 없음(속성 모디파이어 0) · 등급 없음(모든 등급 `min_level` 미만) · 특성 없음 · 커스텀 이름 없음 ·
+  추가 드랍/경험치 배수 없음. `RemnantMobs_DefaultWorldCleanup_Server_v1.js` 가 Remnants 가 Lv.0 몹에도 붙이는
+  잔여 `MobData`(클라이언트 `0` 이름표용)를 첫 틱 뒤 `MobLeveler.reset` 으로 지웁니다.
+- **여전히 `RRPG_Server_v1.js` 가 맡는 보호**: 광장 적대 몹 스폰 차단(`EntityEvents.checkSpawn` → `rrpgShouldBlockSpawn`) ·
+  20틱마다 광장 적대 몹 정리(`rrpgSweepPlaza`) · 공허 구제 · PvP·블록·폭발 보호 · 구간 안내.
 
 ### 낮 스폰 점검 (`dimension_type/rrpg.json`)
 
@@ -116,6 +130,10 @@ NeoForge 1.21.1 / KubeJS 2101.7.2 기준. 공허 차원 `kubejs:rrpg` 에 자동
 ## QA
 
 - `audit_qa/run_all.py` (Rhino 파스 · 재선언 · 규칙 린트 · 이벤트/ID/채널 · 로드 스모크) — 전부 PASS.
-- `rrpg_qa/run_qa.py` — `RRPG_Server_v1.js` 전용 QuickJS 테스트 539개 항목:
-  지형/구간/몹 레벨 공식 · 월드 생성(생성 확인 전수 대조 · 물/길/광장/관문/외곽 담 · 식물 지지 · 원목/잎 거리 · 결정성) · 명령어 별칭 · 복귀 좌표(yRot/xRot · NaN 폴백 · 생활 월드 안내) · 몹 스케일링/멱등 · 스폰 차단 · 구간 액션바 · 공허 구제 · 광장 정리 · 블록/폭발/PvP 보호 · 차원 이동 훅 · loaded 건너뜀 · 블록 ID 레지스트리 대조.
+- `rrpg_qa/run_qa.py` — `RRPG_Server_v1.js` 전용 QuickJS 테스트 (항목 수는 실행 출력 참고):
+  지형/구간 · 월드 생성(생성 확인 전수 대조 · 물/길/광장/관문/외곽 담 · 식물 지지 · 원목/잎 거리 · 결정성) · 명령어 별칭 ·
+  복귀 좌표(yRot/xRot · NaN 폴백 · 생활 월드 안내) · **자체 몹 레벨링 제거 확인**(레벨 함수·`EntityEvents.spawned` 훅·
+  레벨/스케일 상수 부재, 몹을 건드리지 않음) · 스폰 차단 · 구간 액션바 · 공허 구제 · 광장 정리 · 블록/폭발/PvP 보호 ·
+  차원 이동 훅 · loaded 건너뜀 · 블록 ID 레지스트리 대조.
+- `remnants_qa/run_qa.py` — Remnants 설정·jar 의존성·`RemnantMobs_DefaultWorldCleanup_Server_v1.js` 단위 테스트 (rpg-mods.md 7-5).
 - `rrpg_qa/rhino/RrpgBench.java` — 실제 KubeJS Rhino 포크에서 `rrpgBuild` 실행(호환성/속도 확인).

@@ -1,4 +1,14 @@
-// RRPG 차원 (kubejs:rrpg) — 공허 월드 + 입체 사냥터 섬(1~10레벨) + 사냥터 보호/안내
+// RRPG 차원 (kubejs:rrpg) — 공허 월드 + 입체 사냥터 섬 + 사냥터 보호/안내
+//
+// ── 몹 레벨링은 Remnants: RPG Mobs 담당 (2026-12-20) ──────────
+//   pack/mods/remnant_mobs-neoforge-1.21.1-3.3.0.jar 가 RRPG 차원 몹의 레벨(1~60) · 등급 · 특성 ·
+//   스탯 배수 · 이름표를 맡는다. 예전 이 스크립트의 거리 기반 몹 레벨(Lv.1~10) · 체력/공격력 스탯 배수 ·
+//   커스텀 이름 [Lv.N] · 레벨링용 EntityEvents.spawned 훅(rrpgOnEntitySpawned)은 전부 제거했다.
+//   · RRPG 차원(kubejs:rrpg): pack/config/remnant_mobs/levels.json 의 default_band(1~60) 적용
+//     (거리는 섬 중심 (0,0)에서, 좌표 배율 1 차원이라 Threat 가 원점 기준 거리로 계산).
+//   · 기본 월드(오버월드·네더·엔드): levels.json dimensions 밴드 0..0 → Lv.0 Common(스탯·등급·특성·이름 없음),
+//     기본 월드의 잔여 Remnants 데이터(이름표용)는 RemnantMobs_DefaultWorldCleanup_Server_v1.js 가 지운다.
+//   · 구간 안내 문구·표지판의 '권장 Lv.1~3 / 4~7 / 8~10' 은 고정 안내 문구로만 남긴다.
 //
 // ── 구조 ──────────────────────────────────────────────────────
 //   차원 자체는 아무것도 생성되지 않는 공허(flat, 빈 레이어, 평원 바이옴)이고,
@@ -7,7 +17,7 @@
 //   외곽 전망 구릉이 입체적으로 만들어진다.
 //
 // ── 사냥터 구간 (광장 중심에서의 거리) ────────────────────────
-//   반경 0~14   : 안전지대 — 모험가 광장 (적대 몹 스폰/침입 차단 · PvP 차단 · Lv.0)
+//   반경 0~14   : 안전지대 — 모험가 광장 (적대 몹 스폰/침입 차단 · PvP 차단)
 //   반경 14~32  : 1구간 — 평원 초원        (권장 Lv.1~3)
 //   반경 32~64  : 2구간 — 숲과 바위 지대    (권장 Lv.4~7)
 //   반경 64~96  : 3구간 — 고대 유적 고지대  (권장 Lv.8~10)
@@ -24,8 +34,9 @@
 //
 // ── 능력치(RPG 스탯)는 이 차원에서만 적용하는 설계 규칙 ────────
 //   판정은 항상 차원 ID 검사로 한다: isRrpgDimension(entity).
-//   생활 월드(오버월드 등)에서는 스탯 보너스·몹 레벨 보정을 전부 끄고,
+//   생활 월드(오버월드 등)에서는 스탯 보너스를 전부 끄고,
 //   차원 이동 시(PlayerChangedDimensionEvent) 재계산해 보너스가 즉시 빠지게 한다.
+//   (몹 레벨링은 위에 적은 대로 Remnants: RPG Mobs 가 맡는다 — 이 스크립트는 몹 스탯을 만지지 않는다.)
 //   연동 지점은 rrpgOnRpgDimensionState(player, inRrpg, fromId, toId) 한 곳으로 모아 둔다.
 //
 // ── 1.21.1 API 확인 메모 ─────────────────────────────────────
@@ -56,8 +67,6 @@ var RRPG_WALL_MAX_R2 = 9120.25     // 95.5^2
 var RRPG_BUILT_KEY = 'rrpg_built_v3'
 var RRPG_RETURN_KEY = 'rrpg_return_pos'
 var RRPG_LAST_DIM_KEY = 'rrpg_last_dim'
-var RRPG_LEVEL_KEY = 'rrpg_mob_level'
-var RRPG_LEVELED_KEY = 'rrpg_mob_leveled'
 
 // 연못 4곳 — 각 구간 안에 들어오도록 배치. (cx, cz) 중심, rx/rz 반지름
 //   분지: 중심 타원 거리 e < 0.55 -> 62(물), 0.55 <= e < 1.0 -> 63(모래·자갈 호안)
@@ -90,26 +99,15 @@ var RRPG_HOSTILE_IDS = {
   'minecraft:vex': 1, 'minecraft:illusioner': 1, 'minecraft:guardian': 1, 'minecraft:shulker': 1,
   'minecraft:breeze': 1
 }
-// 보스는 레벨 스케일링에서 제외
+// 보스는 광장 스폰 차단·정리 대상에서 제외 (레벨링은 Remnants 담당 — 이 스크립트에는 몹 레벨 코드가 없다)
 var RRPG_BOSS_IDS = {
   'minecraft:wither': 1, 'minecraft:ender_dragon': 1, 'minecraft:warden': 1, 'minecraft:elder_guardian': 1
-}
-// 한국어 몹 이름 (없으면 getName() / ID 로 대체)
-var RRPG_MOB_NAMES = {
-  'minecraft:zombie': '좀비', 'minecraft:husk': '허스크', 'minecraft:drowned': '익사한 좀비',
-  'minecraft:zombie_villager': '좀비 주민', 'minecraft:skeleton': '스켈레톤', 'minecraft:stray': '스트레이',
-  'minecraft:creeper': '크리퍼', 'minecraft:spider': '거미', 'minecraft:cave_spider': '동굴 거미',
-  'minecraft:witch': '마녀', 'minecraft:slime': '슬라임', 'minecraft:magma_cube': '마그마 큐브',
-  'minecraft:enderman': '엔더맨', 'minecraft:endermite': '엔더마이트', 'minecraft:phantom': '팬텀',
-  'minecraft:pillager': '약탈자', 'minecraft:vindicator': '변명자', 'minecraft:evoker': '소환사',
-  'minecraft:blaze': '블레이즈', 'minecraft:ghast': '가스트', 'minecraft:guardian': '가디언'
 }
 
 // 모듈 상태
 var RRPG_STATES = {}
 var RRPG_POS_CLASS = null
 var RRPG_BLOCKS_CLASS = null
-var RRPG_ATTRIBUTES_CLASS = null
 var RRPG_MONSTER_CLASS = null
 var RRPG_PLAYER_CLASS = null
 var RRPG_WARNED = {}
@@ -176,7 +174,8 @@ function isRrpgDimension(entity) {
 }
 
 // 다중 대륙(RRPG_World_Shared_v1 · RRPG_Continent_Server_v1 · RRPG_Portal_Server_v1) 연동 지점.
-//   · 시작 섬(광장 중심 반경 96 + 여유) 밖의 테마 섬은 대륙 스크립트가 구역 안내·안전지대·몹 레벨을 맡는다.
+//   · 시작 섬(광장 중심 반경 96 + 여유) 밖의 테마 섬은 대륙 스크립트가 구역 안내·안전지대를 맡는다.
+//     (몹 레벨링은 Remnants: RPG Mobs 담당 — 대륙 스크립트의 srv.mobLevelAt 다리는 남아 있지만 이 스크립트는 부르지 않는다.)
 function rrpgOnStarterIsland(x, z) {
   var ex = Number(x), ez = Number(z)
   if (!isFinite(ex) || !isFinite(ez)) return true
@@ -212,7 +211,7 @@ function rrpgResourceKeyId(key) {
 }
 
 // ══════════════════════════════════════════════════════════════
-// 2) 지형 함수 — heightAt(x, z) · 구간 판정 · 몹 레벨
+// 2) 지형 함수 — heightAt(x, z) · 구간 판정
 // ══════════════════════════════════════════════════════════════
 function rrpgClamp(v, lo, hi) {
   if (v < lo) return lo
@@ -322,31 +321,6 @@ function rrpgInSafeZone(x, z) {
   return false
 }
 
-// 거리 기반 몹 레벨(0 = 안전지대). 1구간 1~3 · 2구간 4~7 · 3구간 8~10
-function rrpgMobLevelAt(x, z) {
-  var r = Math.sqrt(x * x + z * z)
-  if (r <= 14) return 0
-  if (r <= 32) return 1 + Math.min(2, Math.floor((r - 14) / 6))
-  if (r <= 64) return 4 + Math.min(3, Math.floor((r - 32) / 8))
-  return 8 + Math.min(2, Math.floor((r - 64) / 11))
-}
-
-// Lv.1 = 1.0배, Lv.10 = 체력 2.2배 · 공격력 1.6배 (선형)
-function rrpgHealthScale(lv) {
-  if (lv <= 1) return 1
-  return Math.round((1 + (lv - 1) * (1.2 / 9)) * 1000) / 1000
-}
-
-function rrpgAttackScale(lv) {
-  if (lv <= 1) return 1
-  return Math.round((1 + (lv - 1) * (0.6 / 9)) * 1000) / 1000
-}
-
-function rrpgLevelColor(lv) {
-  if (lv <= 3) return 'green'
-  if (lv <= 7) return 'yellow'
-  return 'red'
-}
 
 // ══════════════════════════════════════════════════════════════
 // 3) 지표 블록 결정 (지형·연못·길·구간 테마)
@@ -447,17 +421,6 @@ function rrpgPosClass() {
   return RRPG_POS_CLASS
 }
 
-function rrpgAttrClass() {
-  if (RRPG_ATTRIBUTES_CLASS !== null) return RRPG_ATTRIBUTES_CLASS
-  try { RRPG_ATTRIBUTES_CLASS = Java.loadClass('net.minecraft.world.entity.ai.attributes.Attributes') } catch (e) { RRPG_ATTRIBUTES_CLASS = undefined }
-  return RRPG_ATTRIBUTES_CLASS
-}
-
-function rrpgAttrHolder(name) {
-  var C = rrpgAttrClass()
-  if (!C) return null
-  try { return C[name] || null } catch (e) { return null }
-}
 
 // 기본 상태 BlockState 캐시 — 'minecraft:oak_log' 같은 단순 ID 는 Blocks.X.defaultBlockState()
 // 속성이 필요한 소수 블록은 문자열 그대로 넘겨 KubeJS 가 BlockState 로 변환하게 한다.
@@ -1680,7 +1643,7 @@ function rrpgMoveRrpgPlayersToPlaza(server) {
 }
 
 // ══════════════════════════════════════════════════════════════
-// 7) 엔티티 판정 · 몹 레벨 스케일링 · 구간 안내 · 공허 구제
+// 7) 엔티티 판정 · 구간 안내 · 공허 구제
 // ══════════════════════════════════════════════════════════════
 function rrpgNormalizeId(raw) {
   var s = String(raw || '').toLowerCase()
@@ -1728,149 +1691,11 @@ function rrpgIsHostile(ent, id) {
   return false
 }
 
-function rrpgPrettyId(id) {
-  var s = String(id || 'mob')
-  var i = s.indexOf(':')
-  if (i >= 0) s = s.substring(i + 1)
-  return s.replace(/_/g, ' ')
-}
-
-function rrpgMobBaseName(ent, id) {
-  if (RRPG_MOB_NAMES[id]) return RRPG_MOB_NAMES[id]
-  var n = ''
-  try { n = String(ent.getName().getString()) } catch (e0) {}
-  if (!n || n.indexOf('entity.') === 0 || n.indexOf('minecraft:') === 0) n = rrpgPrettyId(id)
-  return n
-}
-
-function rrpgColoredLevelName(lv, baseName) {
-  var s = '[Lv.' + lv + '] ' + baseName
-  var comp = null
-  try { if (typeof Text !== 'undefined' && Text && Text.of) comp = Text.of(s) } catch (e0) { comp = null }
-  if (!comp) return s
-  try {
-    if (lv <= 3) return Text.green(comp)
-    if (lv <= 7) return Text.yellow(comp)
-    return Text.red(comp)
-  } catch (e1) {
-    return comp
-  }
-}
-
-function rrpgIsAlreadyLeveled(ent) {
-  try {
-    var name = ent.getCustomName()
-    if (name) {
-      var s = String(name.getString())
-      if (s.indexOf('[Lv.') >= 0) return true
-    }
-  } catch (e0) {}
-  try {
-    var pd = ent.persistentData
-    if (pd && pd.getBoolean(RRPG_LEVELED_KEY)) return true
-  } catch (e1) {}
-  return false
-}
-
-// KubeJS kjs$getAttributeBaseValue/setAttributeBaseValue 가 1순위, 없으면 AttributeInstance 직접 호출
-function rrpgGetAttrBase(ent, holder) {
-  try {
-    if (typeof ent.getAttributeBaseValue === 'function') {
-      var v = Number(ent.getAttributeBaseValue(holder))
-      if (isFinite(v)) return v
-    }
-  } catch (e0) {}
-  try {
-    var inst = ent.getAttribute(holder)
-    if (inst) {
-      var v2 = Number(inst.getValue())
-      if (isFinite(v2)) return v2
-    }
-  } catch (e1) {}
-  return -1
-}
-
-function rrpgSetAttrBase(ent, holder, value) {
-  try {
-    if (typeof ent.setAttributeBaseValue === 'function') {
-      ent.setAttributeBaseValue(holder, value)
-      return true
-    }
-  } catch (e0) {}
-  try {
-    var inst = ent.getAttribute(holder)
-    if (inst && typeof inst.setBaseValue === 'function') {
-      inst.setBaseValue(value)
-      return true
-    }
-  } catch (e1) {}
-  return false
-}
-
-function rrpgApplyMobLevel(ent, id, lv) {
-  var baseMax = 20
-  try { baseMax = Number(ent.getMaxHealth()) } catch (e0) { baseMax = 20 }
-  if (!isFinite(baseMax) || baseMax <= 0) baseMax = 20
-  var newMax = Math.round(baseMax * rrpgHealthScale(lv) * 100) / 100
-  var maxHolder = rrpgAttrHolder('MAX_HEALTH')
-  var atkHolder = rrpgAttrHolder('ATTACK_DAMAGE')
-  var baseAtk = -1
-  if (atkHolder) baseAtk = rrpgGetAttrBase(ent, atkHolder)
-  if (maxHolder) rrpgSetAttrBase(ent, maxHolder, newMax)
-  if (atkHolder && isFinite(baseAtk) && baseAtk > 0) {
-    var newAtk = Math.round(baseAtk * rrpgAttackScale(lv) * 100) / 100
-    rrpgSetAttrBase(ent, atkHolder, newAtk)
-  }
-  // 현재 체력을 새 최대 체력으로 가득 채운다
-  var filled = false
-  try { ent.setHealth(newMax); filled = true } catch (e5) { filled = false }
-  if (!filled) {
-    try { ent.setHealth(ent.getMaxHealth()) } catch (e6) {}
-  }
-  var comp = rrpgColoredLevelName(lv, rrpgMobBaseName(ent, id))
-  try { ent.setCustomName(comp) } catch (e7) {}
-  try { ent.setCustomNameVisible(true) } catch (e8) {}
-  try { ent.persistentData.putBoolean(RRPG_LEVELED_KEY, true) } catch (e9) {}
-  try { ent.persistentData.putInt(RRPG_LEVEL_KEY, lv) } catch (e10) {}
-  return newMax
-}
-
 function rrpgDiscard(ent) {
   if (!ent) return false
   try { if (typeof ent.discard === 'function') { ent.discard(); return true } } catch (e0) {}
   try { if (typeof ent.kill === 'function') { ent.kill(); return true } } catch (e1) {}
   return false
-}
-
-function rrpgOnEntitySpawned(event) {
-  var ent = null
-  try { ent = event.getEntity() } catch (e0) { ent = null }
-  if (!ent) { try { ent = event.entity } catch (e1) { ent = null } }
-  if (!ent) return null
-  if (rrpgIsPlayerEntity(ent)) return null
-  if (!isRrpgDimension(ent)) return null
-  var id = rrpgEntityId(ent)
-  if (!rrpgIsHostile(ent, id)) return null
-  var ex = Number(ent.x), ez = Number(ent.z)
-  if (!isFinite(ex) || !isFinite(ez)) return null
-  var lv = rrpgMobLevelAt(ex, ez)
-  if (!rrpgOnStarterIsland(ex, ez)) {
-    var hl = rrpgContinentHook('mobLevelAt')
-    if (hl) {
-      try {
-        var hv = hl(ex, ez)
-        if (hv !== undefined && hv !== null && hv >= 0) lv = hv
-      } catch (eH) {}
-    }
-  }
-  if (lv <= 0) {
-    // 안전지대(광장) 안에서 생겨난 적대 몹은 즉시 제거
-    rrpgDiscard(ent)
-    return 0
-  }
-  if (rrpgIsAlreadyLeveled(ent)) return null
-  rrpgApplyMobLevel(ent, id, lv)
-  return lv
 }
 
 function rrpgShouldBlockSpawn(event) {
@@ -2214,10 +2039,6 @@ ServerEvents.commandRegistry(function (event) {
     .executes(function (ctx) { return rrpgRegenerate(ctx) }))
 })
 
-EntityEvents.spawned(function (event) {
-  try { rrpgOnEntitySpawned(event) } catch (e) { rrpgWarnOnce('spawned', e) }
-})
-
 EntityEvents.checkSpawn(function (event) {
   var block = false
   try { block = rrpgShouldBlockSpawn(event) } catch (e) { rrpgWarnOnce('checkSpawn', e) }
@@ -2267,4 +2088,4 @@ try {
     global.RRPGWorld.srv.legacyVoidRescue = true
   }
 } catch (eLegacyFlag) {}
-console.info('[RRPG] 로드 완료 — /RRPG · /rrpg · /모험차원 · /생활월드 · /RRPG재생성 (사냥터 구간 안내·몹 레벨·섬 보호)')
+console.info('[RRPG] 로드 완료 — /RRPG · /rrpg · /모험차원 · /생활월드 · /RRPG재생성 (사냥터 구간 안내·섬 보호 · 몹 레벨은 Remnants: RPG Mobs)')
