@@ -1055,6 +1055,7 @@
     scroll: 0, invScroll: 0, listScroll: 0, reqScroll: 0, recvScroll: 0, sentScroll: 0,
     confirm: null, msg: '', msgKind: '', msgAt: 0, loaded: false, tabAt: 0, lastState: 0,
     createPrivate: false, dirty: false, settingPrivate: false,
+    pendingInvite: '', pendingInviteUuid: '', pendingInviteAt: 0,
     voiceType: '', voiceTypeAt: 0
   }
   var LAY = { k: 1, ox: 0, oy: 0 }
@@ -1082,9 +1083,25 @@
     return out
   }
 
-  function sendAct(data) {
-    try { mc.player.sendData(S.PACKET_ACT, data) } catch (e) {
+  function showLocalToast(text, kind) {
+    st.msg = String(text === undefined || text === null ? '' : text)
+    st.msgKind = kind || ''
+    st.msgAt = Date.now()
+    if (kind === 'err') sound('NOTE_BLOCK_BASS', 0.8)
+  }
+
+  function sendAct(data, quiet) {
+    try {
+      mc.player.sendData(S.PACKET_ACT, data)
+      return true
+    } catch (e) {
       console.error(logTag + '동작 전송 실패: ' + e)
+      var a = data ? String(data.act || '') : ''
+      var housekeeping = (a === ACT.OPEN || a === ACT.CLOSE || a === ACT.PING || a === ACT.ACT_INIT)
+      if (!quiet && !housekeeping) {
+        showLocalToast('서버로 요청을 보내지 못했습니다. 잠시 뒤 다시 시도해 주세요.', 'err')
+      }
+      return false
     }
   }
 
@@ -1137,8 +1154,38 @@
     return false
   }
 
+  function clearPendingInvite() {
+    st.pendingInvite = ''
+    st.pendingInviteUuid = ''
+    st.pendingInviteAt = 0
+  }
+
+  function hasSentInvite(uuid, name) {
+    var u = String(uuid || '')
+    var n = String(name || '')
+    for (var i = 0; i < st.sent.length; i++) {
+      var s = st.sent[i]
+      if (u && String(s.uuid) === u) return true
+      if (n && String(s.name) === n) return true
+    }
+    return false
+  }
+
   function applyData(d) {
     if (!d) return
+    // buildState 가 실패해 토스트만 따로 보낸 경우 — 지금 화면 상태는 건드리지 않는다
+    if (dNum(d, 'keepState', 0) === 1) {
+      var keepMsg = dStr(d, 'msg')
+      if (keepMsg) {
+        st.msg = keepMsg
+        st.msgKind = dStr(d, 'msgKind') || 'err'
+        st.msgAt = Date.now()
+        if (st.msgKind === 'ok') sound('NOTE_BLOCK_PLING', 1.4)
+        else if (st.msgKind === 'err') sound('NOTE_BLOCK_BASS', 0.8)
+        if (st.pendingInvite) clearPendingInvite()
+      }
+      return
+    }
     var wasGroup = st.hasGroup
     var wasAddon = st.addonReady
     st.hasGroup = dNum(d, 'hasGroup', 0) === 1
@@ -1204,6 +1251,10 @@
       st.msgAt = Date.now()
       if (st.msgKind === 'ok') sound('NOTE_BLOCK_PLING', 1.4)
       else if (st.msgKind === 'err') sound('NOTE_BLOCK_BASS', 0.8)
+      if (st.pendingInvite) clearPendingInvite()
+    } else if (st.pendingInvite && hasSentInvite(st.pendingInviteUuid, st.pendingInvite)) {
+      // 응답 메시지를 놓쳐도 보낸 초대 목록에 들어왔으면 요청 완료로 본다
+      clearPendingInvite()
     }
     pvApplyFromState()
     pvRefreshType(false)
@@ -1628,7 +1679,10 @@
     for (var s2 = 0; s2 < st.sent.length; s2++) {
       if (String(st.sent[s2].uuid) === String(p.uuid)) wasSent = true
     }
-    if (wasSent) {
+    var isPending = (st.pendingInvite && String(st.pendingInvite) === String(p.name))
+    if (isPending) {
+      button(g, font, 'btn', 'btnHover', br.x, br.y, br.w, br.h, '초대 중…', false, false, C.inkFaint)
+    } else if (wasSent) {
       button(g, font, 'btn', 'btnHover', br.x, br.y, br.w, br.h, '초대함', false, false, C.inkFaint)
     } else if (p.canInvite) {
       button(g, font, 'btnSage', 'btnSageHover', br.x, br.y, br.w, br.h, '초대', hovB, true, C.offwhite)
@@ -2438,8 +2492,19 @@
       return
     }
     if (kind === 'invite') {
+      if (st.pendingInvite) {
+        showLocalToast('「' + st.pendingInvite + '」 님 초대 요청을 기다리는 중입니다…', '')
+        return
+      }
       sound('UI_BUTTON_CLICK', 1.3)
-      sendAct({ act: ACT.INVITE, name: a.name })
+      st.pendingInvite = String(a.name || '')
+      st.pendingInviteUuid = String(a.uuid || '')
+      st.pendingInviteAt = Date.now()
+      showLocalToast('「' + st.pendingInvite + '」 님에게 초대를 보내는 중…', '')
+      if (!sendAct({ act: ACT.INVITE, name: a.name, uuid: a.uuid }, true)) {
+        clearPendingInvite()
+        showLocalToast('서버로 초대 요청을 보내지 못했습니다. 잠시 뒤 다시 시도해 주세요.', 'err')
+      }
       return
     }
     if (kind === 'cancelInvite') {
@@ -2521,6 +2586,15 @@
     if (kind === 'confirmOk') return doConfirm()
   }
 
+  function handleClickSafe(kind, a, mx, my) {
+    try {
+      handleClick(kind, a, mx, my)
+    } catch (e) {
+      console.error(logTag + '클릭 처리 실패: ' + e)
+      showLocalToast('요청을 처리하지 못했습니다. 잠시 뒤 다시 시도해 주세요.', 'err')
+    }
+  }
+
   // ══════════════════════════════════════════════════════════════
   //  화면 클래스
   // ══════════════════════════════════════════════════════════════
@@ -2589,7 +2663,10 @@
 
       mouseClicked(mx, my, button) {
         try {
-          if (this.super$mouseClicked(mx, my, button)) return true
+          // super 쪽(포커스된 입력칸 등)이 예외를 내도 우리 클릭 처리는 계속한다
+          try { if (this.super$mouseClicked(mx, my, button)) return true } catch (eSuper) {
+            console.error(logTag + '입력칸 클릭 처리 오류: ' + eSuper)
+          }
           if (button !== 0) return false
           var L = layout(this.width, this.height)
           var vx = (mx - L.ox) / L.k
@@ -2600,7 +2677,7 @@
               var ca = clickPool[c]
               if (ca.kind !== 'confirmOk' && ca.kind !== 'confirmCancel') continue
               if (!hit(vx, vy, ca.x, ca.y, ca.w, ca.h)) continue
-              handleClick(ca.kind, ca, vx, vy)
+              handleClickSafe(ca.kind, ca, vx, vy)
               return true
             }
             return true
@@ -2618,12 +2695,13 @@
           for (var i = clickPool.length - 1; i >= 0; i--) {
             var a = clickPool[i]
             if (!hit(vx, vy, a.x, a.y, a.w, a.h)) continue
-            handleClick(a.kind, a, vx, vy)
+            handleClickSafe(a.kind, a, vx, vy)
             return true
           }
           return false
         } catch (e) {
           console.error(logTag + '클릭 오류: ' + e)
+          showLocalToast('클릭을 처리하지 못했습니다. 잠시 뒤 다시 시도해 주세요.', 'err')
           return true
         }
       },
@@ -2971,6 +3049,12 @@
     if (tickN % 20 === 0) {
       try { pvApplyFromState() } catch (ePV) {}
       try { pvRefreshType(false) } catch (ePT) {}
+    }
+    // 초대 요청은 보냈는데 서버 응답이 3초 넘게 없으면 멈춘 버튼으로 두지 않고 이유를 알려 준다
+    if (st.pendingInvite && (Date.now() - st.pendingInviteAt) > 3000) {
+      var stuckName = st.pendingInvite
+      clearPendingInvite()
+      showLocalToast('「' + stuckName + '」 님 초대 요청에 응답이 없습니다. 다시 시도해 주세요.', 'err')
     }
     // 서버 응답이 없어도 3초 뒤에는 빈 화면으로라도 연다
     if (pendingOpen && (Date.now() - pendingAt) > 3000) {

@@ -916,11 +916,33 @@
 
   function pushState(p, msg, msgKind, force) {
     if (!p) return
+    var data = null
     try {
-      var data = buildState(p, msg, msgKind)
+      data = buildState(p, msg, msgKind)
       if (force) data.force = 1
+    } catch (e) {
+      console.error(logTag + '상태 만들기 실패: ' + e)
+      // 상태를 통째로 만들지 못해도 버튼을 누른 이유는 반드시 보여 준다.
+      // keepState=1 이면 클라는 지금 화면 상태를 그대로 두고 토스트만 바꾼다.
+      var keepMsg = String(msg || '')
+      var keepKind = String(msgKind || '')
+      if (!keepMsg && force) { keepMsg = '화면 상태를 불러오지 못했습니다. 잠시 뒤 다시 시도해 주세요.'; keepKind = 'err' }
+      data = { act: 'state', tick: nowMs(), keepState: 1, msg: keepMsg, msgKind: keepKind }
+    }
+    try {
       p.sendData(S.PACKET_STATE, data)
-    } catch (e) { console.error(logTag + '상태 전송 실패: ' + e) }
+    } catch (e2) {
+      console.error(logTag + '상태 전송 실패: ' + e2)
+      if (!data.keepState && String(msg || '')) {
+        try {
+          p.sendData(S.PACKET_STATE, {
+            act: 'state', tick: nowMs(), keepState: 1,
+            msg: String(msg), msgKind: String(msgKind || 'err')
+          })
+        } catch (e3) { console.error(logTag + '오류 안내 전송 실패: ' + e3)
+        }
+      }
+    }
   }
 
   // 화면을 열어 둔 사람에게만 알림 상태를 보낸다 (안 연 사람 화면을 갑자기 열지 않는다)
@@ -1149,6 +1171,7 @@
     if (tu === me) return fail(p, '자기 자신은 초대할 수 없습니다.')
     if (isMember(group, tu)) return fail(p, nameOf(target) + ' 님은 이미 이 그룹의 그룹원입니다.')
     if (groupOfUuid(api, tu)) return fail(p, nameOf(target) + ' 님은 이미 다른 그룹에 속해 있습니다.')
+    if (findInviteOfGroup(api, tu, gshort(group))) return ok(p, nameOf(target) + ' 님에게 이미 초대를 보냈습니다.')
     var vpMe = pvPlayer(me)
     var vpT = pvPlayer(tu)
     if (!vpMe || !vpT) return fail(p, MSG_NO_VOICE)
@@ -1523,14 +1546,19 @@
     return pushState(p, '', '')
   }
 
+  // 화면 유지용 PING · 열기/닫기 · 입력모드 1회 기록은 사용자가 누른 동작이 아니므로 쿨다운에서 뺀다.
+  // (예전에는 1초마다 오는 PING 이 lastActAt 을 갱신해, 그 150ms 안에 누른 [초대] 가 아무 안내 없이 사라졌다.)
+  // 초대 · 수락 · 거절처럼 여러 번 눌러도 결과가 같은 동작도 쿨다운으로 버리지 않는다.
+  // 정말로 연타를 막아야 하는 동작만 막고, 막을 때도 이유를 화면에 보낸다.
+  var COOLDOWN_ACTS = {
+    create: true, leave: true, disband: true, kick: true, transfer: true, settings: true, join_request: true
+  }
+
   function handleAct(p, msg) {
     var me = uuidOf(p)
     var now = nowMs()
-    var last = lastActAt[me] || 0
-    if (now - last < CONFIG.ACTION_COOLDOWN_MS) return
-    lastActAt[me] = now
-
     var act = ns(msg, 'act')
+
     if (act === ACT.OPEN) {
       openScreens[me] = { at: now }
       return pushState(p, '', '', true)
@@ -1540,6 +1568,16 @@
       openScreens[me] = { at: now }
       return
     }
+    if (act === ACT.ACT_INIT) return doActInit(p)
+
+    if (COOLDOWN_ACTS[act]) {
+      var last = lastActAt[me] || 0
+      if (now - last < CONFIG.ACTION_COOLDOWN_MS) {
+        return fail(p, '요청이 너무 빠릅니다. 잠시 뒤 다시 눌러 주세요.')
+      }
+      lastActAt[me] = now
+    }
+
     if (act === ACT.CREATE) return doCreate(p, msg)
     if (act === ACT.INVITE) return doInvite(p, msg)
     if (act === ACT.CANCEL_INVITE) return doCancelInvite(p, msg)
@@ -1555,7 +1593,8 @@
     if (act === ACT.TRANSFER) return doTransfer(p, msg)
     if (act === ACT.SETTINGS) return doSettings(p, msg)
     if (act === ACT.VOICE) return doVoice(p, msg)
-    if (act === ACT.ACT_INIT) return doActInit(p)
+    console.warn(logTag + '알 수 없는 동작: ' + act)
+    return fail(p, '알 수 없는 요청입니다.' + (act ? ' (' + act + ')' : ''))
   }
 
   // ── 패킷 ──────────────────────────────────────────────────────
