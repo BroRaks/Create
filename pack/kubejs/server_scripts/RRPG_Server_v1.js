@@ -542,8 +542,12 @@ function rrpgSignSnbt(line1, line2) {
   return '{front_text:{messages:[\'' + m1 + '\',\'' + m2 + '\',\'' + e + '\',\'' + e + '\'],color:"black",has_glowing_text:0b}}'
 }
 
-function rrpgPlaceSign(server, x, y, z, signBlockId, line1, line2) {
+// 표지판은 블록 자체를 네이티브 setBlock 으로 먼저 세우고, 문구(NBT)는 setblock 명령으로 덧입힌다.
+//   — 명령어 setblock 이 조용히 실패하는 환경에서도 표지판 블록은 남아 생성 확인이 통과한다(2026-12-20).
+function rrpgPlaceSign(level, server, x, y, z, signBlockId, line1, line2) {
+  if (level) rrpgPlaceId(level, x, y, z, signBlockId)
   rrpgSet(server, x, y, z, signBlockId + rrpgSignSnbt(line1, line2))
+  if (level && rrpgBlockIdAt(level, x, y, z) !== 'minecraft:oak_sign') rrpgPlaceId(level, x, y, z, signBlockId)
 }
 
 function rrpgGateBaseY(gx, gz, alongZ) {
@@ -1540,7 +1544,7 @@ function rrpgTaskVillageArch(level, server, dir) {
   if (alongZ) { sx = vx + (dz < 0 ? -3 : 3); sz = vz + dz * 16 }
   else { sx = vx + dx * 16; sz = vz + (dx > 0 ? 3 : -3) }
   var sy = rrpgHeightAt(sx, sz) + 1
-  rrpgPlaceSign(server, sx, sy, sz, 'minecraft:oak_sign[rotation=' + rot + ']', l1, l2)
+  rrpgPlaceSign(level, server, sx, sy, sz, 'minecraft:oak_sign[rotation=' + rot + ']', l1, l2)
 }
 
 function rrpgTaskCamp(level) {
@@ -1639,7 +1643,7 @@ function rrpgTaskGate(level, server, idx) {
   rrpgArchGate(level, g.x, g.z, g.alongZ, baseY, 4, st.pillar, st.beam, st.beamEdge)
   var sg = rrpgGateSignPos(g)
   var sy = rrpgHeightAt(sg.x, sg.z) + 1
-  rrpgPlaceSign(server, sg.x, sy, sg.z, 'minecraft:oak_sign[rotation=12]', g.title, g.sub)
+  rrpgPlaceSign(level, server, sg.x, sy, sg.z, 'minecraft:oak_sign[rotation=12]', g.title, g.sub)
   rrpgReserve(g.x, g.z, 5)
 }
 
@@ -1734,11 +1738,13 @@ function rrpgTaskHunt(level, idx) {
   var st = rrpgStarterIsland()
   var p = w.poiById('starter:hunt' + idx)
   if (!p) return
+  // KubeJS Rhino(2101.2.7)는 var 를 블록 스코프로 다룬다 — for (var i …) 뒤에 i 를 다시 쓰려면 함수 첫 블록에서 선언
+  var i
   if (idx === 1) {
     // 평원 초원 — 꽃밭 + 벚꽃·참나무 + 연못 다리(별도 작업)
     var flowers1 = ['minecraft:poppy', 'minecraft:dandelion', 'minecraft:azure_bluet', 'minecraft:oxeye_daisy', 'minecraft:cornflower', 'minecraft:allium', 'minecraft:lily_of_the_valley']
     var c1 = [[-4, -8], [7, 5], [-9, 2], [4, 9], [-2, 12], [12, 2], [-13, -6], [10, -8]]
-    for (var i = 0; i < c1.length; i++) rrpgFlowerCluster(level, p.x + c1[i][0], p.z + c1[i][1], 2, 8, flowers1)
+    for (i = 0; i < c1.length; i++) rrpgFlowerCluster(level, p.x + c1[i][0], p.z + c1[i][1], 2, 8, flowers1)
     var t1 = [['cherry', -138, 75, 5], ['cherry', -123, 72, 4], ['cherry', -120, 83, 5], ['cherry', -131, 69, 4], ['oak', -136, 72, 4]]
     for (i = 0; i < t1.length; i++) rrpgPlaceFixedTree(level, t1[i][0], t1[i][1], t1[i][2], t1[i][3])
     return
@@ -2115,15 +2121,17 @@ function rrpgBuildChecks() {
 
 function rrpgVerifyBuild(level) {
   var checks = rrpgBuildChecks()
+  var failCount = 0
   for (var i = 0; i < checks.length; i++) {
     var c = checks[i]
     var id = rrpgBlockIdAt(level, c.x, c.y, c.z)
     if (id !== c.id) {
-      console.error('[RRPG] 생성 확인 실패: (' + c.x + ',' + c.y + ',' + c.z + ') 기대=' + c.id + ' 실제=' + id)
-      return false
+      failCount++
+      if (failCount <= 8) console.error('[RRPG] 생성 확인 실패: (' + c.x + ',' + c.y + ',' + c.z + ') 기대=' + c.id + ' 실제=' + id)
     }
   }
-  return true
+  if (failCount > 8) console.error('[RRPG] 생성 확인 실패가 더 있음 — 총 ' + failCount + '곳 / ' + checks.length + '곳')
+  return failCount === 0
 }
 
 function rrpgJobFinish(job) {

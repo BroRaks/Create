@@ -145,7 +145,10 @@ NeoForge 1.21.1 / KubeJS 2101.7.2 기준. 공허 차원 `kubejs:rrpg` 에 자동
 7. **finish** — `rrpgBuildChecks()` 약 30곳을 `level.getBlock` 으로 대조(`rrpgVerifyBuild`), 성공 시 `rrpg_built_v4='1'` 저장 · `forceload remove` 10밴드 · 대기 중이던 플레이어를 광장으로 복귀 · 완료 로그.
 
 - 대량 배치는 `level.setBlock(BlockPos, BlockState, 3)` **네이티브 호출**입니다. 기본 BlockState 는 `Blocks.X.defaultBlockState()` 로 캐시하고, 속성이 필요한 블록(`axis` 통나무·`hanging` 랜턴·**모든 `*_leaves` 의 `[persistent=true]`**)은 상태 문자열로 넘깁니다.
-- 명령어는 새 생성 시 **27개**: forceload add 10 + remove 10 + 안내 표지판 setblock 7(마을 출구 4 + 구간 관문 3). 표지판만 NBT 가 필요해 명령을 씁니다.
+- 명령어는 새 생성 시 **27개**: forceload add 10 + remove 10 + 안내 표지판 문구 setblock 7(마을 출구 4 + 구간 관문 3).
+- 표지판은 `rrpgPlaceSign` 이 **블록(oak_sign[rotation=N])을 네이티브 setBlock 으로 먼저 세운 뒤** `setblock ... {front_text:…}` 명령으로 문구를 덧입힌다 — 명령어 setblock 이 조용히 실패하는 환경에서도 표지판 블록은 남아 생성 확인이 통과한다(명령 뒤 블록이 없으면 네이티브로 다시 세움 · 2026-12-20).
+- KubeJS Rhino(2101.2.7)는 `var` 를 **블록 스코프**로 다룬다 — `for (var i …)` 뒤 같은 함수에서 `i` 를 다시 쓰려면 함수 첫 블록에서 `var i` 를 선언해야 한다(`rrpgTaskHunt` 의 `Assignment to undeclared variable i` 수정, 2026-12-20).
+- `rrpgVerifyBuild` 는 불일치를 최대 8곳까지 모두 로그로 남긴다(첫 곳에서 멈추지 않음).
 - 완료 못 하면 `rrpg_built_v4` 를 저장하지 않아 다음 `/rrpg`·`/RRPG재생성`·대륙 포탈 요청 때 다시 시도합니다. 생성 중 `/rrpg` 는 진행률을 안내하고 마을 바닥이 준비되면 광장으로 이동시킵니다.
 - 대륙·포탈 스크립트는 `global.RRPGWorld.srv.ensureStarter(server)` 훅으로 시작 섬 준비 여부를 확인합니다(완료면 true, 진행 중이면 작업 유지 후 false).
 

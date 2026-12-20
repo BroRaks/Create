@@ -2041,14 +2041,18 @@
     return attrRemoveModifierLegacy(p, holder, id)
   }
 
+  // 마지막 실패 원인 — 경고 로그에 한 번만 붙여 실제 예외를 남긴다(2026-12-20)
+  var ATTR_LAST_ERR = ''
+
   function attrAddModifierLegacy(p, holder, id, amount, op) {
     try {
       var AM = njLoad('net.minecraft.world.entity.ai.attributes.AttributeModifier')
       var inst = attributeOf(p, holder)
-      if (!AM || !inst) return false
+      if (!AM) { ATTR_LAST_ERR = 'AttributeModifier 클래스 없음'; return false }
+      if (!inst) { ATTR_LAST_ERR = '속성 인스턴스 없음 (' + holder + ')'; return false }
       inst.addTransientModifier(new AM(id, amount, op))
       return true
-    } catch (e) {}
+    } catch (e) { ATTR_LAST_ERR = 'legacy: ' + e }
     return false
   }
 
@@ -2056,21 +2060,24 @@
   //   fallbackName: 이 빌드가 enum 대신 문자열 연산 이름을 받는 경우의 마지막 시도
   //   warnBox: { warned, label, perk } — 실패 로그를 한 번만 남긴다
   function attrAddModifier(p, holder, id, amount, op, fallbackName, warnBox) {
+    var lastErr = ''
     try {
       p.modifyAttribute(holder, id, amount, op)
       return true
-    } catch (e) {}
+    } catch (e) { lastErr = 'modifyAttribute: ' + e }
+    ATTR_LAST_ERR = ''
     if (attrAddModifierLegacy(p, holder, id, amount, op)) return true
+    if (ATTR_LAST_ERR) lastErr = lastErr + ' / ' + ATTR_LAST_ERR
     if (fallbackName) {
       try {
         p.modifyAttribute(holder, id, amount, fallbackName)
         return true
-      } catch (e2) {}
+      } catch (e2) { lastErr = lastErr + ' / name: ' + e2 }
     }
     if (warnBox && !warnBox.warned) {
       warnBox.warned = true
       console.error('[Life] ' + (warnBox.label || '속성') + ' 모디파이어를 붙이지 못했습니다 — ' +
-        (warnBox.perk || '생활') + ' 특전이 적용되지 않습니다.')
+        (warnBox.perk || '생활') + ' 특전이 적용되지 않습니다.' + (lastErr ? ' (' + lastErr + ')' : ''))
     }
     return false
   }
