@@ -1,0 +1,1284 @@
+// kubejs/client_scripts/Menu_Client_v1.js
+// 🧭 메뉴 화면 (v1 · 2026-12-20) — 인벤토리 7탭 통일 · 다크 베이지 & 세이지 올리브(#506B3E)
+//
+// 필요: kubejs/startup_scripts/Menu_Shared_v1.js (탭 · 카드 · 설정 정의 · 채널)
+//       kubejs/server_scripts/Menu_Server_v1.js  (/메뉴 · 설정 동기화)
+//
+// ── 무엇을 하나 ────────────────────────────────────────────────────
+//   · 왼쪽 7탭 사이드 독의 마지막 '메뉴' 탭을 누르면(또는 /메뉴) 이 화면이 열린다.
+//     탭 순서: 캐릭터 · 능력치 · 생활 · 상점 · 파티 · 도감 · 메뉴
+//   · 참고 사진의 2분할 구조 — 왼쪽: 분류별 4열 아이콘 카드 그리드 / 오른쪽: '켜고 끄기' 스위치 목록
+//     ① 소통 · 경제 : 우편함(/우편함) · 출석(/출석) · 거래소(/거래소) · 랭킹(/랭킹)
+//     ② 이동 · 모험 : 지도(/대륙지도 — RRPG 대륙지도) · 영토 보호(/청크) · 그룹 보이스(그룹 보이스 UI) · 이름변경(/이름변경)
+//     ③ 안내 · 기타 : 서버 안내 · 조작 안내 · ESC 메뉴(일시정지 메뉴)
+//   · 오른쪽 '켜고 끄기' — 실제로 동작하는 설정만 (startup Menu_Shared.SETTINGS):
+//       청소 알림음   : 서버 ItemCleanup 이 카운트다운 소리를 낼지 (menu:pref 로 서버에 전달)
+//       청소 배너     : ItemCleanup_Client 가 화면 아래 배너를 그릴지 (MenuCore.cfg)
+//       채팅 기본 탭  : Chat_Client 탭 [전체·파티·귀속말·시스템] 중 기본 탭 (전체→파티→시스템 순환)
+//       겹친 키 자동 정리 : HotkeyLayout_Client 가 접속 때 단축키를 정리할지
+//       JEI 자동 숨김 : JeiToggle_Client 가 월드 입장 때 JEI 를 끌지
+//     설정은 게임 폴더 config/.raks-menu-v1.txt 에 저장되고, 바꾸는 즉시 적용된다.
+//   · 같은 파일이 '능력치'(기본 스탯 요약) · '도감'(준비 중 안내) · '서버 안내' · '조작 안내' 화면도 그린다.
+//     모두 같은 7탭 독을 쓰고, 능력치/도감은 그 탭이 활성으로 보인다.
+//
+// ── 그리기 규칙 (다른 화면과 같다) ────────────────────────────────
+//   · 텍스처: life_parchment(frame·widgets·icons) + voicegroup_parchment/icons + party_parchment/toggle_*
+//     없거나 blit 실패하면 그 조각만 fill 로 폴백.
+//   · g.fill 은 끝점 좌표 → fillRect 헬퍼만. 8자리 색은 |0. drawString 은 시그니처를 명시한다.
+//   · Rhino: var 만 · 화살표 함수/템플릿/구조분해 금지.
+(() => {
+  'use strict'
+
+  var MC = (typeof global !== 'undefined' && global) ? global.MenuCore : null
+  if (!MC) {
+    console.error('[메뉴] kubejs/startup_scripts/Menu_Shared_v1.js 가 없습니다. 파일을 넣고 게임을 "재시작"하세요.')
+    return
+  }
+  var logTag = '[메뉴] '
+
+  var McMinecraft = Java.loadClass('net.minecraft.client.Minecraft')
+  var mc = McMinecraft.getInstance()
+  var McScreen = null
+  try { McScreen = Java.loadClass('net.minecraft.client.gui.screens.Screen') } catch (e0) { McScreen = null }
+  if (!McScreen) { console.error(logTag + 'Screen 클래스를 읽지 못했습니다.'); return }
+
+  var McSoundEvents = null
+  try { McSoundEvents = Java.loadClass('net.minecraft.sounds.SoundEvents') } catch (eS0) { McSoundEvents = null }
+  var McSimpleSound = null
+  try { McSimpleSound = Java.loadClass('net.minecraft.client.resources.sounds.SimpleSoundInstance') } catch (eS1) { McSimpleSound = null }
+  var SysClass = null
+  try { SysClass = Java.loadClass('java.lang.System') } catch (eS2) { SysClass = null }
+
+  // ══════════════════════════════════════════════════════════════
+  // 1. 색 — 다크 베이지 & 세이지 올리브 (다른 화면과 같은 값)
+  // ══════════════════════════════════════════════════════════════
+  var C = {
+    ink: (0xFF2E2A22 | 0), inkSoft: (0xFF57503F | 0), inkFaint: (0xFF7A7260 | 0),
+    inkGold: (0xFF6E5A2C | 0),
+    paper: (0xFFC5B9A1 | 0), paperHi: (0xFFD6CCB7 | 0), paperDk: (0xFFB6AA92 | 0),
+    card: (0xFFD0C5AF | 0), cardHi: (0xFFD9CFBB | 0),
+    line: (0xFF6E6654 | 0), lineSoft: (0x886E6654 | 0), edgeDark: (0xFF4A4232 | 0),
+    hiLine: (0x66F7F0E0 | 0), offwhite: (0xFFF4F1EA | 0), cream: (0xFFFFF9EC | 0),
+    sage: (0xFF506B3E | 0), sageHi: (0xFF92B27A | 0), sageDk: (0xFF33462A | 0),
+    sageDeep: (0xFF3D562F | 0), sageLight: (0xFFCDE6B6 | 0),
+    wash: (0x1F506B3E | 0), washHi: (0x2E506B3E | 0),
+    red: (0xFFA1453C | 0),
+    shadow: (0x66000000 | 0), shade: (0x22000000 | 0),
+    white: (0xFFFFFFFF | 0)
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  // 2. 텍스처
+  // ══════════════════════════════════════════════════════════════
+  var TEX = {
+    icons: 'kubejs:textures/gui/life_parchment/icons.png',
+    widgets: 'kubejs:textures/gui/life_parchment/widgets.png',
+    frame: 'kubejs:textures/gui/life_parchment/frame.png',
+    voiceIcons: 'kubejs:textures/gui/voicegroup_parchment/icons.png',
+    toggleOn: 'kubejs:textures/gui/party_parchment/toggle_on.png',
+    toggleOnHover: 'kubejs:textures/gui/party_parchment/toggle_on_hover.png',
+    toggleOff: 'kubejs:textures/gui/party_parchment/toggle_off.png',
+    toggleOffHover: 'kubejs:textures/gui/party_parchment/toggle_off_hover.png'
+  }
+  var TEX_SIZE = {
+    icons: [384, 240], widgets: [256, 128], frame: [256, 256], voiceIcons: [384, 144],
+    toggleOn: [52, 26], toggleOnHover: [52, 26], toggleOff: [52, 26], toggleOffHover: [52, 26]
+  }
+  var TEX_SCALE = {
+    icons: 1, widgets: 1, frame: 1, voiceIcons: 1,
+    toggleOn: 2, toggleOnHover: 2, toggleOff: 2, toggleOffHover: 2
+  }
+  // frame.png 9조각 — [x, y, 모서리 c, 변 e] (Life_Client 와 같은 값)
+  var N9 = {
+    win: [0, 0, 12, 16],
+    card: [44, 0, 8, 8],
+    cardHi: [72, 0, 8, 8],
+    well: [100, 0, 4, 6],
+    wellHot: [118, 0, 4, 6],
+    chip: [136, 0, 5, 6],
+    shadow: [156, 0, 14, 8]
+  }
+  // widgets.png — 탭 판 · 닫기 단추 [x, y, w, h] / 9조각 [x, y, c, e]
+  var WG = {
+    tab_off: [0, 52, 6, 8], tab_on: [44, 52, 6, 8], tab_hover: [88, 52, 6, 8],
+    close0: [60, 80, 14, 14], close1: [76, 80, 14, 14]
+  }
+  // life_parchment/icons.png — 48x48 셀 · 8열 x 5행
+  var ICON_CELL = 48
+  var IC = {
+    helmet: [0, 0, 48, 48], sprout: [48, 0, 48, 48], coinbag: [96, 0, 48, 48],
+    map: [144, 0, 48, 48], party: [192, 0, 48, 48], crest: [240, 0, 48, 48],
+    gear: [288, 0, 48, 48], coin: [336, 0, 48, 48],
+    necklace: [0, 48, 48, 48], ring: [48, 48, 48, 48], belt: [96, 48, 48, 48],
+    charm: [144, 48, 48, 48], back: [192, 48, 48, 48], head: [240, 48, 48, 48],
+    hands: [288, 48, 48, 48], feet: [336, 48, 48, 48],
+    trinket: [0, 96, 48, 48], arrow: [48, 96, 48, 48], lock: [96, 96, 48, 48],
+    check: [144, 96, 48, 48], book: [192, 96, 48, 48], calendar: [240, 96, 48, 48],
+    crown: [288, 96, 48, 48], scales: [336, 96, 48, 48],
+    mail: [0, 144, 48, 48], leggings: [48, 144, 48, 48], shield: [96, 144, 48, 48],
+    sort_name: [144, 144, 48, 48], sort_count: [192, 144, 48, 48],
+    sort_type: [240, 144, 48, 48], sort_merge: [288, 144, 48, 48], craft_arrow: [336, 144, 48, 48],
+    knight: [0, 192, 48, 48],
+    armor_helmet: [48, 192, 48, 48], armor_chest: [96, 192, 48, 48],
+    armor_leggings: [144, 192, 48, 48], armor_boots: [192, 192, 48, 48],
+    armor_shield: [240, 192, 48, 48]
+  }
+  // voicegroup_parchment/icons.png — 48x48 · 8열 x 3행 (3행: mic …)
+  var VOICE_IC = {
+    mic: [0, 96, 48, 48], micOff: [48, 96, 48, 48], speaker: [96, 96, 48, 48],
+    speakerOff: [144, 96, 48, 48], globe: [192, 96, 48, 48], gear: [240, 96, 48, 48],
+    wave: [288, 96, 48, 48], inbox: [336, 96, 48, 48]
+  }
+
+  var TX = { tried: false, map: {}, n: 0, fail: 0 }
+
+  function txRl(path) {
+    try {
+      var RL = Java.loadClass('net.minecraft.resources.ResourceLocation')
+      try { if (typeof RL.fromNamespaceAndPath === 'function') return RL.fromNamespaceAndPath('kubejs', path) } catch (e0) {}
+      try { return RL.parse('kubejs:' + path) } catch (e1) {}
+      return null
+    } catch (e2) { return null }
+  }
+
+  function txInit() {
+    if (TX.tried) return
+    TX.tried = true
+    try {
+      var rm = null
+      try { rm = mc.getResourceManager() } catch (eRm) { rm = null }
+      if (!rm) { TX.tried = false; return }
+      for (var k in TEX) {
+        try {
+          var p = String(TEX[k])
+          if (p.indexOf('kubejs:') === 0) p = p.substring(7)
+          var rl = txRl(p)
+          if (!rl) continue
+          var res = rm.getResource(rl)
+          var ok = false
+          try { ok = !!(res && res.isPresent()) } catch (eP) { ok = false }
+          if (ok) TX.map[k] = rl
+        } catch (eOne) {}
+      }
+    } catch (eAll) { TX.tried = false }
+  }
+
+  function txBlit(g, key, dx, dy, dw, dh, u, v, sw, sh) {
+    if (!TX.tried) txInit()
+    var rl = TX.map[key]
+    var sz = TEX_SIZE[key]
+    if (!rl || !sz) return false
+    dx = Math.round(dx); dy = Math.round(dy)
+    dw = Math.round(dw); dh = Math.round(dh)
+    if (dw <= 0 || dh <= 0 || sw <= 0 || sh <= 0) return true
+    var sc = TEX_SCALE[key] || 1
+    try {
+      g.blit(rl, dx, dy, dw, dh, u * sc, v * sc, sw * sc, sh * sc, sz[0], sz[1])
+      TX.n++
+      return true
+    } catch (e) {
+      TX.fail++
+      delete TX.map[key]
+      console.error(logTag + '텍스처 blit 실패(' + key + ') → 기본 그리기로 전환: ' + e)
+      return false
+    }
+  }
+
+  function txSprite(g, key, x, y, w, h) {
+    var sz = TEX_SIZE[key]
+    if (!sz) return false
+    var sc = TEX_SCALE[key] || 1
+    return txBlit(g, key, x, y, w, h, 0, 0, sz[0] / sc, sz[1] / sc)
+  }
+
+  function txNineReg(g, key, reg, x, y, w, h) {
+    if (!reg) return false
+    var sx = reg[0], sy = reg[1], c = reg[2], e = reg[3]
+    x = Math.round(x); y = Math.round(y); w = Math.round(w); h = Math.round(h)
+    if (w <= 0 || h <= 0) return true
+    var full = 2 * c + e
+    if (w < 2 * c + 2 || h < 2 * c + 2) return txBlit(g, key, x, y, w, h, sx, sy, full, full)
+    var mw = w - 2 * c
+    var mh = h - 2 * c
+    if (!txBlit(g, key, x, y, c, c, sx, sy, c, c)) return false
+    if (!txBlit(g, key, x + w - c, y, c, c, sx + c + e, sy, c, c)) return false
+    if (!txBlit(g, key, x, y + h - c, c, c, sx, sy + c + e, c, c)) return false
+    if (!txBlit(g, key, x + w - c, y + h - c, c, c, sx + c + e, sy + c + e, c, c)) return false
+    if (!txBlit(g, key, x + c, y, mw, c, sx + c, sy, e, c)) return false
+    if (!txBlit(g, key, x + c, y + h - c, mw, c, sx + c, sy + c + e, e, c)) return false
+    if (!txBlit(g, key, x, y + c, c, mh, sx, sy + c, c, e)) return false
+    if (!txBlit(g, key, x + w - c, y + c, c, mh, sx + c + e, sy + c, c, e)) return false
+    if (!txBlit(g, key, x + c, y + c, mw, mh, sx + c, sy + c, e, e)) return false
+    return true
+  }
+
+  function txNine(g, key, name, x, y, w, h) {
+    return txNineReg(g, key, N9[name], x, y, w, h)
+  }
+
+  // widgets.png 고정 스프라이트 — reg [x, y, w, h] (닫기 단추 등 · 1:1)
+  function txWidgetSprite(g, reg, x, y) {
+    if (!reg) return false
+    return txBlit(g, 'widgets', x, y, reg[2], reg[3], reg[0], reg[1], reg[2], reg[3])
+  }
+
+  function txIcon(g, name, x, y, size) {
+    var reg = IC[name]
+    if (!reg) return false
+    var s = size || 16
+    return txBlit(g, 'icons', x, y, s, s, reg[0], reg[1], ICON_CELL, ICON_CELL)
+  }
+
+  function txVoiceIcon(g, name, x, y, size) {
+    var reg = VOICE_IC[name]
+    if (!reg) return false
+    var s = size || 16
+    return txBlit(g, 'voiceIcons', x, y, s, s, reg[0], reg[1], 48, 48)
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  // 3. 그리기 기본
+  // ══════════════════════════════════════════════════════════════
+  function fillRect(g, x, y, w, h, col) {
+    if (w <= 0 || h <= 0) return
+    try { g.fill(Math.round(x), Math.round(y), Math.round(x + w), Math.round(y + h), (col | 0)) } catch (e) {}
+  }
+
+  function boxBorder(g, x, y, w, h, col) {
+    if (w <= 0 || h <= 0) return
+    fillRect(g, x, y, w, 1, col)
+    fillRect(g, x, y + h - 1, w, 1, col)
+    fillRect(g, x, y, 1, h, col)
+    fillRect(g, x + w - 1, y, 1, h, col)
+  }
+
+  function roundRect(g, x, y, w, h, r, body, edge) {
+    if (w <= 0 || h <= 0) return
+    fillRect(g, x + r, y, w - r * 2, h, body)
+    fillRect(g, x, y + r, r, h - r * 2, body)
+    fillRect(g, x + w - r, y + r, r, h - r * 2, body)
+    if (edge === undefined || edge === null) return
+    fillRect(g, x + r, y, w - r * 2, 1, edge)
+    fillRect(g, x + r, y + h - 1, w - r * 2, 1, edge)
+    fillRect(g, x, y + r, 1, h - r * 2, edge)
+    fillRect(g, x + w - 1, y + r, 1, h - r * 2, edge)
+  }
+
+  var GRAD_OK = true
+  function vgrad(g, x, y, w, h, top, bot) {
+    if (w <= 0 || h <= 0) return
+    if (GRAD_OK) {
+      try {
+        g.fillGradient(Math.round(x), Math.round(y), Math.round(x + w), Math.round(y + h), top | 0, bot | 0)
+        return
+      } catch (e) { GRAD_OK = false }
+    }
+    fillRect(g, x, y, w, h, top)
+  }
+
+  function dashedLine(g, x, y, w, col) {
+    for (var i = 0; i < w; i += 4) fillRect(g, x + i, y, Math.min(2, w - i), 1, col)
+  }
+
+  function hit(mx, my, x, y, w, h) {
+    return mx >= x && mx < x + w && my >= y && my < y + h
+  }
+
+  function nowMs() {
+    try { var n = Date.now(); if (n) return Number(n) } catch (e) {}
+    try { if (SysClass) return Number(SysClass.currentTimeMillis()) } catch (e2) {}
+    return 0
+  }
+
+  // ── 글자 — 6인자 명시 시그니처 + 폴백 ──
+  var DRAW_STR_SIG = 'drawString(net.minecraft.client.gui.Font,java.lang.String,int,int,int,boolean)'
+  function drawStr(g, font, text, x, y, color, shadow) {
+    var s = String(text === undefined || text === null ? '' : text)
+    if (!s) return
+    var x0 = Math.round(x)
+    var y0 = Math.round(y)
+    var sh = !!shadow
+    var col = color | 0
+    try {
+      if (typeof g[DRAW_STR_SIG] === 'function') { g[DRAW_STR_SIG](font, s, x0, y0, col, sh); return }
+    } catch (e0) {}
+    try { g.drawString(font, s, x0, y0, col, sh); return } catch (e1) {}
+    try { g.drawString(font, s, x0, y0, col) } catch (e2) {}
+  }
+
+  var widthCache = {}
+  var widthFont = null
+  function strW(font, text) {
+    var s = String(text === undefined || text === null ? '' : text)
+    if (!s) return 0
+    if (widthFont !== font) { widthCache = {}; widthFont = font }
+    var w = widthCache[s]
+    if (w === undefined) {
+      try { w = Number(font.width(s)) || 0 } catch (e) { w = s.length * 6 }
+      widthCache[s] = w
+    }
+    return w
+  }
+
+  function drawTextScaled(g, font, text, x, y, scale, color, shadow) {
+    var s = String(text === undefined || text === null ? '' : text)
+    if (!s) return
+    var sc = Number(scale) || 1
+    if (sc <= 0.01) return
+    if (Math.abs(sc - 1) < 0.01) { drawStr(g, font, s, x, y, color, shadow); return }
+    try {
+      g.pose().pushPose()
+      g.pose().translate(Math.round(x), Math.round(y), 0)
+      g.pose().scale(sc, sc, 1)
+      drawStr(g, font, s, 0, 0, color, shadow)
+      g.pose().popPose()
+    } catch (e) {
+      try { g.pose().popPose() } catch (e2) {}
+      drawStr(g, font, s, x, y, color, shadow)
+    }
+  }
+
+  function drawCenterScaled(g, font, text, cx, y, scale, color, shadow) {
+    var s = String(text === undefined || text === null ? '' : text)
+    var sc = Number(scale) || 1
+    var w = strW(font, s) * sc
+    drawTextScaled(g, font, s, Math.round(cx - w / 2), y, sc, color, shadow)
+  }
+
+  function drawCenterStr(g, font, text, cx, y, color, shadow) {
+    var s = String(text === undefined || text === null ? '' : text)
+    drawStr(g, font, s, Math.round(cx - strW(font, s) / 2), y, color, shadow)
+  }
+
+  function drawRightStr(g, font, text, right, y, color, shadow) {
+    var s = String(text === undefined || text === null ? '' : text)
+    drawStr(g, font, s, Math.round(right - strW(font, s)), y, color, shadow)
+  }
+
+  function fit(font, text, maxW) {
+    var s = String(text === undefined || text === null ? '' : text)
+    if (strW(font, s) <= maxW) return s
+    var out = s
+    while (out.length > 1 && strW(font, out + '…') > maxW) out = out.substring(0, out.length - 1)
+    return out + '…'
+  }
+
+  // 글자 단위 줄바꿈 — 한글은 글자 폭이 넓어 charAt 폭을 그대로 잰다
+  function wrapText(font, text, maxW) {
+    var s = String(text === undefined || text === null ? '' : text)
+    var lines = []
+    if (!s) return lines
+    var cur = ''
+    var curW = 0
+    for (var i = 0; i < s.length; i++) {
+      var ch = s.charAt(i)
+      if (ch === '\n') { lines.push(cur); cur = ''; curW = 0; continue }
+      var cw = strW(font, ch)
+      if (curW + cw > maxW && cur.length > 0) {
+        lines.push(cur)
+        cur = ''
+        curW = 0
+      }
+      cur += ch
+      curW += cw
+    }
+    if (cur.length > 0) lines.push(cur)
+    return lines
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  // 4. 효과음
+  // ══════════════════════════════════════════════════════════════
+  function soundField(name) {
+    if (!McSoundEvents) return null
+    try {
+      var v = McSoundEvents[name]
+      if (v === undefined || v === null) return null
+      try { if (typeof v.value === 'function') return v.value() } catch (e1) {}
+      try { var inner = v.value; if (inner !== undefined && inner !== null) return inner } catch (e2) {}
+      return v
+    } catch (e3) { return null }
+  }
+
+  function playSfx(name, pitch, volume) {
+    try {
+      var ev = soundField(name)
+      if (!ev) return false
+      var p = Number(pitch)
+      if (!p || p <= 0 || isNaN(p)) p = 1
+      var vol = Number(volume)
+      if (!vol || vol <= 0 || isNaN(vol)) vol = 1
+      var played = false
+      try {
+        if (McSimpleSound && mc && typeof mc.getSoundManager === 'function') {
+          var mgr = mc.getSoundManager()
+          if (mgr) {
+            var inst = null
+            try { inst = McSimpleSound.forUI(ev, p) } catch (e4) { inst = McSimpleSound.forUI(ev, p, vol) }
+            if (inst) { mgr.play(inst); played = true }
+          }
+        }
+      } catch (e5) { played = false }
+      if (!played) {
+        try {
+          var pl = mc ? mc.player : null
+          if (pl && typeof pl.playSound === 'function') { pl.playSound(ev, vol, p); played = true }
+        } catch (e6) { played = false }
+      }
+      return played
+    } catch (eAll) { return false }
+  }
+
+  var SFX = {
+    click: [['UI_BUTTON_CLICK', 1.0, 0.33]],
+    tab: [['UI_BUTTON_CLICK', 1.24, 0.28]],
+    toggleOn: [['UI_BUTTON_CLICK', 1.1, 0.3], ['NOTE_BLOCK_PLING', 1.6, 0.12]],
+    toggleOff: [['UI_BUTTON_CLICK', 0.9, 0.28]],
+    open: [['UI_TOAST_IN', 1.02, 0.3]]
+  }
+  function playSfxSet(key) {
+    var set = SFX[key]
+    if (!set) return
+    for (var i = 0; i < set.length; i++) playSfx(set[i][0], set[i][1], set[i][2])
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  // 5. 설정 파일 (config/.raks-menu-v1.txt) · 서버 동기화
+  // ══════════════════════════════════════════════════════════════
+  var FileCls = null
+  try { FileCls = Java.loadClass('java.io.File') } catch (eF0) { FileCls = null }
+  var FilesCls = null
+  try { FilesCls = Java.loadClass('java.nio.file.Files') } catch (eF1) { FilesCls = null }
+  var PathsCls = null
+  try { PathsCls = Java.loadClass('java.nio.file.Paths') } catch (eF2) { PathsCls = null }
+  var CharsetsCls = null
+  try { CharsetsCls = Java.loadClass('java.nio.charset.StandardCharsets') } catch (eF3) { CharsetsCls = null }
+
+  function cfgPath() {
+    if (!FileCls) return ''
+    var base = null
+    try { base = mc.gameDirectory } catch (e0) { base = null }
+    if (!base) return ''
+    try {
+      var dir = new FileCls(base, MC.CFG_DIR)
+      var f = new FileCls(dir, MC.CFG_FILE)
+      return String(f.getPath())
+    } catch (e1) {}
+    return ''
+  }
+
+  function loadCfg() {
+    MC.cfgReset()
+    if (!FilesCls || !PathsCls) return false
+    var path = cfgPath()
+    if (!path) return false
+    try {
+      var p = PathsCls.get(path)
+      if (!FilesCls.exists(p)) return false
+      var text = ''
+      try { text = String(FilesCls.readString(p)) } catch (e1) { text = '' }
+      if (!text) return false
+      var lines = text.split('\n')
+      for (var i = 0; i < lines.length; i++) {
+        var line = String(lines[i]).trim()
+        if (!line || line.charAt(0) === '#') continue
+        var eq = line.indexOf('=')
+        if (eq <= 0) continue
+        var k = String(line.substring(0, eq)).trim()
+        var v = String(line.substring(eq + 1)).trim()
+        var def = MC.settingById(k)
+        if (!def) continue
+        var n = Math.floor(Number(v))
+        if (isNaN(n)) continue
+        if (def.kind === 'toggle') MC.cfg[k] = n ? 1 : 0
+        else if (def.kind === 'cycle' && n >= 0 && n < def.values.length) MC.cfg[k] = n
+      }
+      return true
+    } catch (e2) {}
+    return false
+  }
+
+  function saveCfg() {
+    if (!FilesCls || !PathsCls) return false
+    var path = cfgPath()
+    if (!path) return false
+    var lines = ['# Raks Create Server — 메뉴 설정 v1', '# 게임 안 메뉴 화면에서 바꿀 수 있습니다.']
+    for (var i = 0; i < MC.SETTINGS.length; i++) {
+      var s = MC.SETTINGS[i]
+      lines.push(s.id + '=' + MC.cfgInt(s.id))
+    }
+    var text = lines.join('\n') + '\n'
+    try {
+      var p = PathsCls.get(path)
+      try { FilesCls.writeString(p, text); return true } catch (e1) {}
+      try { if (CharsetsCls) { FilesCls.writeString(p, text, CharsetsCls.UTF_8); return true } } catch (e2) {}
+    } catch (e3) {}
+    return false
+  }
+
+  function sendPref(key, on) {
+    try {
+      var pl = mc ? mc.player : null
+      if (pl && typeof pl.sendData === 'function') {
+        pl.sendData('menu:pref', { key: String(key), value: on ? '1' : '0' })
+        return true
+      }
+    } catch (e) {}
+    return false
+  }
+
+  // 설정 하나를 실제 스크립트에 적용
+  function applySetting(id) {
+    var v = MC.cfgInt(id)
+    if (id === 'cleanupSound') { sendPref('cleanupSound', v !== 0); return }
+    if (id === 'chatTab') {
+      try {
+        if (MC.cli && typeof MC.cli.chatSetTab === 'function') {
+          MC.cli.chatSetTab(MC.CHAT_TAB_IDS[v] || 0)
+        }
+      } catch (e) {}
+      return
+    }
+    // cleanupBanner · hotkeyFix · jeiAutoHide 는 각 스크립트가 MenuCore.cfgInt(...) 를 그때그때 읽는다
+  }
+
+  function toggleSetting(id) {
+    var def = MC.settingById(id)
+    if (!def) return false
+    if (def.kind === 'toggle') {
+      MC.cfg[id] = MC.cfgInt(id) ? 0 : 1
+    } else if (def.kind === 'cycle') {
+      var n = MC.cfgInt(id) + 1
+      if (n >= def.values.length) n = 0
+      MC.cfg[id] = n
+    }
+    saveCfg()
+    applySetting(id)
+    if (def.kind === 'toggle') playSfxSet(MC.cfgInt(id) ? 'toggleOn' : 'toggleOff')
+    else playSfxSet('click')
+    return true
+  }
+
+  // 설정 파일을 읽고 '읽음' 표시 — 게임 폴더(mc.gameDirectory)가 준비되기 전이면 다음 틱에 다시 시도한다
+  function initCfg() {
+    var p = cfgPath()
+    if (!FilesCls || !PathsCls || !p) return false
+    loadCfg()
+    try { MC.cli.cfgLoaded = true } catch (eLoaded) {}
+    return true
+  }
+  initCfg()
+  try {
+    ClientEvents.tick(function (event) {
+      try { if (!MC.cli.cfgLoaded) initCfg() } catch (e) {}
+    })
+  } catch (eCfgTick) {}
+
+  // ══════════════════════════════════════════════════════════════
+  // 6. 화면 배치 — 설계 좌표 608x316 = [왼쪽 7탭 독 48] + [창 560x316]
+  // ══════════════════════════════════════════════════════════════
+  var W = 608
+  var HT = 316
+  var WX = 48
+  var WW = 560
+  var WH = 316
+
+  var TAB_W = 48
+  var TAB_H = 28
+  var TAB_GAP = 2
+  var TAB_STEP = TAB_H + TAB_GAP
+  var TABS = MC.TABS
+  var TAB_ROWS = TABS.length
+  var TAB_STRIP_H = (TAB_ROWS - 1) * TAB_STEP + TAB_H   // 7탭 → 6*30 + 28 = 208
+  var DOCK_Y = Math.round((HT - TAB_STRIP_H) / 2)       // 316 → 54 (세로 가운데)
+
+  // 메뉴 왼쪽 카드 그리드
+  var GRID_X = 60
+  var GRID_W = 330
+  var CARD_W = 78
+  var CARD_H = 62
+  var CARD_GAP = 6
+  var CAT_TITLE_Y = [42, 124, 206]
+  var CARD_TOP_Y = [54, 136, 218]
+  // 오른쪽 '켜고 끄기' 패널
+  var PANEL_X = 398
+  var PANEL_Y = 42
+  var PANEL_W = 196
+  var PANEL_H = 262
+  var ROWS_Y = 72
+  var ROW_H = 42
+
+  var LAY = { k: 1, ox: 0, oy: 0 }
+
+  function layout(sw, sh) {
+    var k = 1
+    var availW = sw - 12
+    var availH = sh - 8
+    if (W > availW || HT > availH) {
+      k = Math.min(availW / W, availH / HT)
+      if (k < 0.45) k = 0.45
+    }
+    LAY.k = k
+    LAY.ox = Math.round((sw - W * k) / 2)
+    LAY.oy = Math.round((sh - HT * k) / 2)
+    return LAY
+  }
+
+  function dockRect(i) {
+    return { x: 0, y: DOCK_Y + i * TAB_STEP, w: TAB_W, h: TAB_H }
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  // 7. 공용 그리기 — 창 · 독 · 머리띠
+  // ══════════════════════════════════════════════════════════════
+  function drawWindow(g) {
+    try { txNine(g, 'frame', 'shadow', WX - 6, -5, WW + 12, WH + 14) } catch (e0) {}
+    if (!txNine(g, 'frame', 'win', WX, 0, WW, WH)) {
+      vgrad(g, WX, 0, WW, WH, C.paperHi, C.paperDk)
+      boxBorder(g, WX, 0, WW, WH, C.edgeDark)
+      boxBorder(g, WX + 4, 4, WW - 8, WH - 8, C.line)
+    }
+    fillRect(g, WX + 12, 3, WW - 24, 1, (0x33FFF7E8 | 0))
+  }
+
+  function drawSideTab(g, font, x, y, tab, sel, hov) {
+    var ox = sel ? -4 : 0
+    var ow = sel ? TAB_W + 4 : TAB_W
+    var bx = x + ox
+    var reg = sel ? WG.tab_on : (hov ? WG.tab_hover : WG.tab_off)
+    if (!txNineReg(g, 'widgets', reg, bx, y, ow, TAB_H)) {
+      roundRect(g, bx, y, ow, TAB_H, 4, sel ? C.sage : (hov ? C.paperHi : C.paper), sel ? C.sageDk : C.line)
+    }
+    var isz = 16
+    var iconX = bx + Math.round((ow - isz) / 2)
+    if (!txIcon(g, tab.glyph, iconX, y + 1, isz)) {
+      fillRect(g, iconX + 3, y + 4, 10, 10, sel ? C.sageHi : C.sageDeep)
+    }
+    var label = fit(font, tab.label, ow - 4)
+    drawCenterScaled(g, font, label, bx + Math.round(ow / 2), y + TAB_H - 10, 1,
+      sel ? C.offwhite : (hov ? C.ink : C.inkSoft), false)
+  }
+
+  function drawDock(g, font, activeId, mx, my, pushClick) {
+    var i
+    var hovIdx = -1
+    var rects = []
+    for (i = 0; i < TABS.length; i++) {
+      var r = dockRect(i)
+      rects.push(r)
+      var sel = (TABS[i].id === activeId)
+      var hov = !sel && hit(mx, my, r.x, r.y, r.w, r.h)
+      if (hov) { hovIdx = i; continue }
+      drawSideTab(g, font, r.x, r.y, TABS[i], sel, false)
+    }
+    if (hovIdx >= 0) {
+      drawSideTab(g, font, rects[hovIdx].x, rects[hovIdx].y, TABS[hovIdx], false, true)
+    }
+    for (i = 0; i < TABS.length; i++) {
+      if (TABS[i].id === activeId) continue
+      var ar = rects[i]
+      pushClick(ar.x, ar.y, ar.w, ar.h, 'tab:' + TABS[i].id)
+    }
+  }
+
+  var HEAD_ICON = { menu: 'gear', stats: 'crest', codex: 'book', rules: 'book', keys: 'check' }
+  var HEAD_TITLE = { menu: '메뉴', stats: '능력치', codex: '도감', rules: '서버 안내', keys: '조작 안내' }
+  var HEAD_SUB = {
+    menu: '· 서버 메뉴와 설정',
+    stats: '· 캐릭터 기본 능력치',
+    codex: '· 수집 도감',
+    rules: '· 이 서버의 규칙',
+    keys: '· 단축키와 명령어'
+  }
+
+  function drawHeader(g, font, kind, mx, my, pushClick) {
+    var icon = HEAD_ICON[kind] || 'gear'
+    var title = HEAD_TITLE[kind] || '메뉴'
+    var sub = HEAD_SUB[kind] || ''
+    if (!txIcon(g, icon, WX + 12, 10, 18)) fillRect(g, WX + 15, 13, 12, 12, C.sage)
+    drawTextScaled(g, font, title, WX + 36, 8, 1.8, C.ink, false)
+    var tw = strW(font, title) * 1.8
+    drawStr(g, font, sub, Math.round(WX + 36 + tw + 8), 16, C.inkSoft, false)
+
+    // 닫기 (오른쪽 위)
+    var cx = WX + WW - 26
+    var cy = 10
+    var cs = 14
+    var chov = hit(mx, my, cx, cy, cs, cs)
+    if (!txWidgetSprite(g, chov ? WG.close1 : WG.close0, cx, cy)) {
+      roundRect(g, cx, cy, cs, cs, 3, chov ? C.red : C.paperDk, C.line)
+      drawCenterStr(g, font, '✕', cx + cs / 2, cy + 3, chov ? C.offwhite : C.ink, false)
+    }
+    pushClick(cx, cy, cs, cs, 'close')
+
+    // 안내 화면 — 메뉴로 돌아가기
+    if (kind === 'rules' || kind === 'keys') {
+      var bw = 70
+      var bh = 14
+      var bx = cx - 8 - bw
+      var by = 10
+      var bhov = hit(mx, my, bx, by, bw, bh)
+      if (!txNine(g, 'frame', 'chip', bx, by, bw, bh)) {
+        roundRect(g, bx, by, bw, bh, 3, bhov ? C.paperHi : C.card, C.line)
+      }
+      drawCenterStr(g, font, '← 메뉴로', bx + bw / 2, by + 3, bhov ? C.ink : C.inkSoft, false)
+      pushClick(bx, by, bw, bh, 'back')
+    }
+
+    fillRect(g, WX + 12, 36, WW - 24, 1, (0xAA6E6654 | 0))
+    fillRect(g, WX + 12, 37, WW - 24, 1, (0x33FFF7E8 | 0))
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  // 8. 메뉴 화면 — 왼쪽 카드 그리드 · 오른쪽 켜고 끄기
+  // ══════════════════════════════════════════════════════════════
+  function drawSectionTitle(g, font, x, y, text, w) {
+    fillRect(g, x, y + 1, 3, 8, C.sage)
+    fillRect(g, x + 1, y + 2, 1, 6, C.sageHi)
+    drawStr(g, font, text, x + 9, y, C.sageDeep, false)
+    var lx = x + 9 + strW(font, text) + 8
+    if (lx < x + w) fillRect(g, lx, y + 4, x + w - lx, 1, (0x556E6654 | 0))
+  }
+
+  function drawCard(g, font, x, y, item, hov) {
+    if (hov) fillRect(g, x + 1, y + 3, CARD_W, CARD_H, C.shade)
+    if (!txNine(g, 'frame', hov ? 'cardHi' : 'card', x, y, CARD_W, CARD_H)) {
+      vgrad(g, x, y, CARD_W, CARD_H, hov ? C.paperHi : C.paper, C.paperDk)
+      boxBorder(g, x, y, CARD_W, CARD_H, C.line)
+    }
+    if (hov) {
+      fillRect(g, x + 2, y + 2, CARD_W - 4, CARD_H - 4, C.wash)
+      boxBorder(g, x, y, CARD_W, CARD_H, C.sage)
+      boxBorder(g, x + 1, y + 1, CARD_W - 2, CARD_H - 2, C.sageHi)
+      fillRect(g, x + 6, y + 2, CARD_W - 12, 1, (0x88FFF7E8 | 0))
+    }
+    var isz = 32
+    var ix = x + Math.round((CARD_W - isz) / 2)
+    var iy = y + 7
+    var ok = false
+    if (item.atlas === 'voice') ok = txVoiceIcon(g, item.icon, ix, iy, isz)
+    else ok = txIcon(g, item.icon, ix, iy, isz)
+    if (!ok) {
+      roundRect(g, ix + 6, iy + 6, isz - 12, isz - 12, 3, C.sage, C.sageDk)
+    }
+    var label = fit(font, item.label, CARD_W - 10)
+    drawCenterStr(g, font, label, x + Math.round(CARD_W / 2), y + CARD_H - 16,
+      hov ? C.ink : C.inkSoft, false)
+  }
+
+  function drawToggle(g, x, y, on, hov) {
+    var key = on ? (hov ? 'toggleOnHover' : 'toggleOn') : (hov ? 'toggleOffHover' : 'toggleOff')
+    if (!txSprite(g, key, x, y, 26, 13)) {
+      roundRect(g, x, y, 26, 13, 6, on ? C.sage : C.paperDk, C.line)
+      var ks = 9
+      fillRect(g, on ? x + 26 - ks - 2 : x + 2, y + 2, ks, ks, C.offwhite)
+    }
+    return true
+  }
+
+  function drawSettingRow(g, font, def, idx, mx, my, pushClick) {
+    var rowX = PANEL_X + 6
+    var rowW = PANEL_W - 12
+    var ry = ROWS_Y + idx * ROW_H
+    var rowH = ROW_H - 2
+    var hov = hit(mx, my, rowX, ry, rowW, rowH)
+    if (hov) {
+      fillRect(g, rowX, ry, rowW, rowH, C.wash)
+      fillRect(g, rowX, ry, 2, rowH, C.sage)
+    }
+    var val = MC.cfgInt(def.id)
+    var ty = ry + Math.round((rowH - 9) / 2)
+    if (def.kind === 'toggle') {
+      var on = val !== 0
+      drawToggle(g, rowX + 8, ry + Math.round((rowH - 13) / 2), on, hov)
+      drawStr(g, font, def.label, rowX + 42, ty, C.ink, false)
+      drawRightStr(g, font, on ? '켬' : '끔', rowX + rowW - 8, ty, on ? C.sage : C.inkFaint, false)
+    } else {
+      drawStr(g, font, def.label, rowX + 10, ty, C.ink, false)
+      var txt = ''
+      try { txt = String(def.values[val]) } catch (eT) { txt = '' }
+      var cw = Math.max(36, strW(font, txt) + 14)
+      var cx = rowX + rowW - 8 - cw
+      if (!txNine(g, 'frame', hov ? 'wellHot' : 'well', cx, ty - 3, cw, 15)) {
+        roundRect(g, cx, ty - 3, cw, 15, 3, hov ? C.paperHi : C.paper, C.line)
+      }
+      drawCenterStr(g, font, txt, cx + cw / 2, ty, C.sageDeep, false)
+    }
+    if (idx < MC.SETTINGS.length - 1) dashedLine(g, rowX + 8, ry + ROW_H - 4, rowW - 16, (0x556E6654 | 0))
+    pushClick(rowX, ry, rowW, rowH, 'set:' + def.id)
+  }
+
+  function drawSettingsPanel(g, font, mx, my, pushClick) {
+    if (!txNine(g, 'frame', 'card', PANEL_X, PANEL_Y, PANEL_W, PANEL_H)) {
+      roundRect(g, PANEL_X, PANEL_Y, PANEL_W, PANEL_H, 5, C.card, C.line)
+    }
+    // 머리 — 작은 올리브 표식 + '켜고 끄기'
+    fillRect(g, PANEL_X + 10, PANEL_Y + 12, 3, 9, C.sage)
+    fillRect(g, PANEL_X + 11, PANEL_Y + 13, 1, 7, C.sageHi)
+    drawStr(g, font, '켜고 끄기', PANEL_X + 18, PANEL_Y + 12, C.ink, false)
+    fillRect(g, PANEL_X + 10, PANEL_Y + 26, PANEL_W - 20, 1, C.lineSoft)
+    for (var i = 0; i < MC.SETTINGS.length; i++) {
+      drawSettingRow(g, font, MC.SETTINGS[i], i, mx, my, pushClick)
+    }
+    drawCenterStr(g, font, '누르면 바로 적용 · 이 PC에 저장', PANEL_X + PANEL_W / 2, PANEL_Y + PANEL_H - 14, C.inkFaint, false)
+  }
+
+  function drawMenuBody(g, font, mx, my, pushClick) {
+    var cats = MC.CATEGORIES
+    var c = 0
+    var i = 0
+    var hoverCard = null
+    for (c = 0; c < cats.length; c++) {
+      var titleY = CAT_TITLE_Y[c] !== undefined ? CAT_TITLE_Y[c] : (42 + c * 82)
+      var top = CARD_TOP_Y[c] !== undefined ? CARD_TOP_Y[c] : (54 + c * 82)
+      drawSectionTitle(g, font, GRID_X, titleY, cats[c].label, GRID_W)
+      var items = cats[c].items
+      for (i = 0; i < items.length; i++) {
+        var x = GRID_X + i * (CARD_W + CARD_GAP)
+        if (hit(mx, my, x, top, CARD_W, CARD_H)) { hoverCard = { item: items[i], x: x, y: top }; continue }
+        drawCard(g, font, x, top, items[i], false)
+      }
+    }
+    if (hoverCard) drawCard(g, font, hoverCard.x, hoverCard.y, hoverCard.item, true)
+
+    for (c = 0; c < cats.length; c++) {
+      var top2 = CARD_TOP_Y[c] !== undefined ? CARD_TOP_Y[c] : (54 + c * 82)
+      var items2 = cats[c].items
+      for (i = 0; i < items2.length; i++) {
+        var x2 = GRID_X + i * (CARD_W + CARD_GAP)
+        pushClick(x2, top2, CARD_W, CARD_H, 'card:' + items2[i].id)
+      }
+    }
+
+    drawCenterStr(g, font, '카드를 누르면 해당 화면이 열립니다', GRID_X + GRID_W / 2, 292, C.inkFaint, false)
+    drawSettingsPanel(g, font, mx, my, pushClick)
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  // 9. 능력치 화면 — 기본 플레이어 스탯 요약
+  // ══════════════════════════════════════════════════════════════
+  var McAttributes = null
+  try { McAttributes = Java.loadClass('net.minecraft.world.entity.ai.attributes.Attributes') } catch (eA0) { McAttributes = null }
+
+  function playerName() {
+    try { if (mc && mc.player && typeof mc.player.getName === 'function') return String(mc.player.getName().getString()) } catch (e0) {}
+    try { if (mc && mc.player && mc.player.name) return String(mc.player.name) } catch (e1) {}
+    return '플레이어'
+  }
+
+  function attrNum(attrName) {
+    if (!mc || !mc.player) return NaN
+    var h = null
+    try { if (McAttributes) h = McAttributes[attrName] } catch (e0) { h = null }
+    if (h === undefined || h === null) return NaN
+    try {
+      if (typeof mc.player.getAttributeValue === 'function') {
+        var v = mc.player.getAttributeValue(h)
+        if (v !== undefined && v !== null) return Number(v)
+      }
+    } catch (e1) {}
+    try {
+      if (typeof mc.player.getAttributeTotalValue === 'function') {
+        var v2 = mc.player.getAttributeTotalValue(h)
+        if (v2 !== undefined && v2 !== null) return Number(v2)
+      }
+    } catch (e2) {}
+    return NaN
+  }
+
+  function fmtAttr(v, digits) {
+    if (isNaN(v)) return '—'
+    var n = Number(v)
+    if (!isFinite(n)) return '—'
+    return n.toFixed(digits)
+  }
+
+  var STAT_ROWS = [
+    { label: '최대 체력', key: 'MAX_HEALTH', digits: 1, icon: 'crest' },
+    { label: '방어력', key: 'ARMOR', digits: 1, icon: 'shield' },
+    { label: '공격력', key: 'ATTACK_DAMAGE', digits: 1, icon: 'knight' },
+    { label: '이동 속도', key: 'MOVEMENT_SPEED', digits: 2, icon: 'feet' },
+    { label: '공격 속도', key: 'ATTACK_SPEED', digits: 1, icon: 'hands' },
+    { label: '행운', key: 'LUCK', digits: 1, icon: 'trinket' }
+  ]
+
+  function drawStatsBody(g, font, mx, my) {
+    var LX = 60, LY = 46, LW = 350, LH = 246
+    var RX = 420, RY = 46, RW = 174, RH = 246
+    if (!txNine(g, 'frame', 'card', LX, LY, LW, LH)) roundRect(g, LX, LY, LW, LH, 6, C.card, C.line)
+    if (!txNine(g, 'frame', 'card', RX, RY, RW, RH)) roundRect(g, RX, RY, RW, RH, 6, C.card, C.line)
+
+    // 왼쪽 — 이름 + 6행 스탯
+    if (!txIcon(g, 'knight', LX + 12, LY + 10, 16)) fillRect(g, LX + 16, LY + 14, 8, 8, C.sage)
+    drawStr(g, font, playerName(), LX + 34, LY + 12, C.ink, false)
+    var chipTxt = '기본 능력치'
+    var chipW = Math.max(44, strW(font, chipTxt) + 14)
+    var chipX = LX + LW - 12 - chipW
+    if (!txNine(g, 'frame', 'well', chipX, LY + 10, chipW, 15)) roundRect(g, chipX, LY + 10, chipW, 15, 3, C.paper, C.line)
+    drawCenterStr(g, font, chipTxt, chipX + chipW / 2, LY + 14, C.sageDeep, false)
+    fillRect(g, LX + 12, LY + 30, LW - 24, 1, C.lineSoft)
+
+    var rows = STAT_ROWS
+    for (var i = 0; i < rows.length; i++) {
+      var ry = LY + 40 + i * 32
+      var row = rows[i]
+      if (i % 2 === 0) fillRect(g, LX + 10, ry - 2, LW - 20, 27, (0x0E506B3E | 0))
+      if (!txIcon(g, row.icon, LX + 16, ry + 4, 16)) fillRect(g, LX + 20, ry + 8, 8, 8, C.sage)
+      drawStr(g, font, row.label, LX + 40, ry + 8, C.ink, false)
+      drawRightStr(g, font, fmtAttr(attrNum(row.key), row.digits), LX + LW - 16, ry + 8, C.sageDeep, false)
+      if (i < rows.length - 1) dashedLine(g, LX + 40, ry + 28, LW - 60, (0x446E6654 | 0))
+    }
+
+    // 오른쪽 — 안내 (줄바꿈은 카드 폭에 맞춰 미리 나눠 둔 문단)
+    if (!txIcon(g, 'book', RX + 12, RY + 10, 16)) fillRect(g, RX + 16, RY + 14, 8, 8, C.sage)
+    drawStr(g, font, '안내', RX + 34, RY + 12, C.ink, false)
+    fillRect(g, RX + 12, RY + 30, RW - 24, 1, C.lineSoft)
+    var guide = [
+      ['지금 값은 착용한 장비와', '버프를 포함한 실제 수치입니다.'],
+      ['세부 능력치(치명타 ·', '생활 보너스 등)는 다음', '업데이트에서 더 자세히', '보여 드릴게요.']
+    ]
+    var y = RY + 40
+    for (var q = 0; q < guide.length; q++) {
+      var ls = guide[q]
+      for (var l = 0; l < ls.length; l++) {
+        if (l === 0) fillRect(g, RX + 14, y + 3, 3, 3, C.sage)
+        drawStr(g, font, ls[l], RX + 22, y, C.inkSoft, false)
+        y += 13
+      }
+      y += 8
+    }
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  // 10. 도감 화면 — 준비 중 안내
+  // ══════════════════════════════════════════════════════════════
+  function drawCodexBody(g, font, mx, my) {
+    var BX = 60, BY = 46, BW = 534, BH = 246
+    if (!txNine(g, 'frame', 'card', BX, BY, BW, BH)) roundRect(g, BX, BY, BW, BH, 6, C.card, C.line)
+    var cx = WX + WW / 2
+    if (!txIcon(g, 'book', cx - 32, BY + 34, 64)) roundRect(g, cx - 24, BY + 42, 48, 48, 5, C.sage, C.sageDk)
+    drawCenterScaled(g, font, '도감은 준비 중입니다', cx, BY + 116, 1.5, C.ink, false)
+    drawCenterStr(g, font, '몬스터 · 장비 · 재료 도감을 차례로 준비하고 있어요.', cx, BY + 146, C.inkSoft, false)
+    drawCenterStr(g, font, '다음 업데이트에서 만나요!', cx, BY + 162, C.inkFaint, false)
+    // 어떤 도감이 들어올지 미리 보여 주는 표식 (누를 수 없는 안내 칩)
+    var chips = ['몬스터', '장비', '재료']
+    var cw = 62
+    var gap = 8
+    var total = chips.length * cw + (chips.length - 1) * gap
+    var sx = Math.round(cx - total / 2)
+    for (var i = 0; i < chips.length; i++) {
+      var x = sx + i * (cw + gap)
+      if (!txNine(g, 'frame', 'chip', x, BY + 186, cw, 18)) roundRect(g, x, BY + 186, cw, 18, 4, C.paper, C.line)
+      drawCenterStr(g, font, chips[i], x + cw / 2, BY + 191, C.inkSoft, false)
+    }
+    fillRect(g, cx - 60, BY + 178, 120, 1, (0x446E6654 | 0))
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  // 11. 안내 화면 — 서버 안내 · 조작 안내
+  // ══════════════════════════════════════════════════════════════
+  var RULES = [
+    { h: '바닥 청소', b: '15분마다 30초 이상 바닥에 있는 아이템만 정리합니다.\n귀중품 · 강화·각인 장비 · 인첸트 장비 · 이름 붙인 아이템 · Create 기계 위 아이템은 그대로 둡니다.' },
+    { h: '엔더맨', b: '엔더맨이 블록을 옮기거나 부수지 않습니다.' },
+    { h: '침대 부활', b: '침대에서 자면 그 자리가 부활 지점이 되고, 죽으면 그 침대 옆으로 돌아옵니다.' },
+    { h: '영토 보호', b: '메뉴 › 영토 보호 · T 키 · /청크. 점령 27청크, 청크로드 9개까지.' },
+    { h: '텔포비석', b: '이동에 경험치가 들지 않습니다.' },
+    { h: '지도', b: '메뉴 › 지도 · /대륙지도 · /지도 로 RRPG 대륙 지도를 엽니다.' }
+  ]
+  var KEYS = [
+    { k: '`', b: '그룹 보이스 UI 열기' },
+    { k: 'G', b: '그룹 보이스 입력 모드 토글' },
+    { k: 'P', b: '파티 보이스 입력 모드 토글' },
+    { k: 'T', b: '영토 보호 화면 열기' },
+    { k: 'N', b: '마이크 음소거 (Plasmo Voice)' },
+    { k: 'J / H', b: '제트팩 켜기·끄기 / 호버 모드' },
+    { k: 'ESC', b: '일시정지 · 빠른 메뉴' },
+    { k: '/메뉴', b: '메뉴 화면 열기' }
+  ]
+
+  function drawGuideBody(g, font, kind, mx, my) {
+    var BX = 60, BY = 46, BW = 534, BH = 246
+    if (!txNine(g, 'frame', 'card', BX, BY, BW, BH)) roundRect(g, BX, BY, BW, BH, 6, C.card, C.line)
+    var y = BY + 14
+    if (kind === 'rules') {
+      for (var i = 0; i < RULES.length; i++) {
+        var r = RULES[i]
+        fillRect(g, BX + 16, y + 3, 4, 4, C.sage)
+        drawStr(g, font, r.h, BX + 26, y, C.ink, false)
+        var ls = wrapText(font, r.b, BW - 60)
+        var by = y + 12
+        for (var l = 0; l < ls.length; l++) {
+          drawStr(g, font, ls[l], BX + 26, by, C.inkSoft, false)
+          by += 11
+        }
+        y = by + 5
+      }
+    } else {
+      for (var q = 0; q < KEYS.length; q++) {
+        var it = KEYS[q]
+        var kw = Math.max(26, strW(font, it.k) + 14)
+        if (!txNine(g, 'frame', 'well', BX + 16, y - 3, kw, 15)) roundRect(g, BX + 16, y - 3, kw, 15, 3, C.paper, C.line)
+        drawCenterStr(g, font, it.k, BX + 16 + kw / 2, y + 1, C.sageDeep, false)
+        drawStr(g, font, it.b, BX + 16 + kw + 12, y, C.inkSoft, false)
+        if (q < KEYS.length - 1) dashedLine(g, BX + 16, y + 17, BW - 32, (0x446E6654 | 0))
+        y += 23
+      }
+    }
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  // 12. 동작 — 카드 · 설정 · 탭 · 명령
+  // ══════════════════════════════════════════════════════════════
+  var currentScreen = null
+
+  function runCommand(cmd) {
+    var c = String(cmd === undefined || cmd === null ? '' : cmd)
+    if (c.charAt(0) === '/') c = c.substring(1)
+    try { mc.player.connection.sendCommand(c); return true } catch (e) {}
+    try { mc.player.connection.sendUnsignedCommand(c); return true } catch (e2) {}
+    return false
+  }
+
+  function closeScreenNow() {
+    try { mc.setScreen(null) } catch (e) {}
+    if (currentScreen) currentScreen = null
+  }
+
+  function openContinentMap() {
+    try {
+      var rw = global.RRPGWorld
+      if (rw && rw.cli && typeof rw.cli.open === 'function') {
+        if (rw.cli.open()) return true
+      }
+    } catch (e0) {}
+    closeScreenNow()
+    return runCommand('대륙지도')
+  }
+
+  function doCard(id) {
+    var t = String(id || '')
+    if (t === 'rules') { playSfxSet('tab'); return openScreen('rules') }
+    if (t === 'keys') { playSfxSet('tab'); return openScreen('keys') }
+    playSfxSet('click')
+    if (t === 'map') return openContinentMap()
+    if (t === 'voice') {
+      try {
+        var vg = global.VoiceGroupShared
+        if (vg && vg.cli && typeof vg.cli.requestOpen === 'function') {
+          closeScreenNow()
+          vg.cli.requestOpen()
+          return true
+        }
+      } catch (e0) {}
+      closeScreenNow()
+      return runCommand('그룹')
+    }
+    if (t === 'pause') {
+      closeScreenNow()
+      try {
+        var PS = Java.loadClass('net.minecraft.client.gui.screens.PauseScreen')
+        mc.setScreen(new PS(true))
+        return true
+      } catch (e1) {}
+      return false
+    }
+    closeScreenNow()
+    if (t === 'mail') return runCommand('우편함')
+    if (t === 'attendance') return runCommand('출석')
+    if (t === 'exchange') return runCommand('거래소')
+    if (t === 'ranking') return runCommand('랭킹')
+    if (t === 'chunk') return runCommand('청크')
+    if (t === 'rename') return runCommand('이름변경')
+    return false
+  }
+
+  // 다른 화면의 7탭 독 → 이 화면(또는 기존 화면)으로
+  function openTabById(id) {
+    var t = String(id || '')
+    if (t === 'menu') return openScreen('menu')
+    if (t === 'stats') return openScreen('stats')
+    if (t === 'codex') return openScreen('codex')
+    if (t === 'map') return openContinentMap()
+    if (t === 'character' || t === 'life' || t === 'shop' || t === 'party') {
+      try {
+        var core = global.MapCore
+        if (core && core.cli && typeof core.cli.tapTab === 'function') {
+          if (core.cli.tapTab(t)) return true
+        }
+      } catch (e0) {}
+      if (t === 'character') {
+        try {
+          var InvScr = Java.loadClass('net.minecraft.client.gui.screens.inventory.InventoryScreen')
+          mc.setScreen(new InvScr(mc.player))
+          return true
+        } catch (e1) {}
+        try { mc.setScreen(null) } catch (e2) {}
+        return true
+      }
+      if (t === 'shop') { closeScreenNow(); return runCommand('상점') }
+      if (t === 'life') {
+        try { mc.player.sendData('life:request_open', {}); return true } catch (e3) {}
+        closeScreenNow()
+        return runCommand('생활')
+      }
+      if (t === 'party') {
+        try {
+          var ps = global.PartyShared
+          var pc = ps ? ps.cli : null
+          if (pc && typeof pc.requestOpen === 'function' && pc.requestOpen()) return true
+        } catch (e4) {}
+        closeScreenNow()
+        return runCommand('파티')
+      }
+    }
+    return false
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  // 13. Screen
+  // ══════════════════════════════════════════════════════════════
+  function activeTabOf(kind) {
+    if (kind === 'stats') return 'stats'
+    if (kind === 'codex') return 'codex'
+    return MC.MENU_TAB
+  }
+
+  function openScreen(kind) {
+    var kd = String(kind || 'menu')
+    if (kd !== 'menu' && kd !== 'stats' && kd !== 'codex' && kd !== 'rules' && kd !== 'keys') kd = 'menu'
+    var scr = new JavaAdapter(McScreen, {
+      init() { this.super$init() },
+
+      renderBackground(g, mx, my, partialTick) {},
+
+      render(g, mx, my, partialTick) {
+        this.super$renderBackground(g, mx, my, partialTick)
+        var font = this.font
+        var k = this.__menuKind || 'menu'
+        var clicks = []
+        var pushClick = function (x, y, w, h, action) { clicks.push({ x: x, y: y, w: w, h: h, action: action }) }
+        var L = layout(this.width, this.height)
+        var sc = L.k
+        var vmx = (mx - L.ox) / sc
+        var vmy = (my - L.oy) / sc
+        try {
+          g.pose().pushPose()
+          g.pose().translate(L.ox, L.oy, 0)
+          if (sc !== 1) g.pose().scale(sc, sc, 1)
+        } catch (ePose) {}
+
+        try {
+          drawWindow(g)
+          drawDock(g, font, activeTabOf(k), vmx, vmy, pushClick)
+          drawHeader(g, font, k, vmx, vmy, pushClick)
+          if (k === 'menu') drawMenuBody(g, font, vmx, vmy, pushClick)
+          else if (k === 'stats') drawStatsBody(g, font, vmx, vmy)
+          else if (k === 'codex') drawCodexBody(g, font, vmx, vmy)
+          else if (k === 'rules' || k === 'keys') drawGuideBody(g, font, k, vmx, vmy)
+        } catch (eDraw) {
+          console.error(logTag + '그리기 오류(' + k + '): ' + eDraw)
+        }
+
+        try { g.pose().popPose() } catch (ePop) {}
+        this.__clicks = clicks
+      },
+
+      mouseClicked(mx, my, button) {
+        try { if (this.super$mouseClicked(mx, my, button)) return true } catch (eS) {}
+        if (button !== 0) return false
+        var L = layout(this.width, this.height)
+        var vx = (mx - L.ox) / L.k
+        var vy = (my - L.oy) / L.k
+        var cl = this.__clicks || []
+        for (var i = cl.length - 1; i >= 0; i--) {
+          var a = cl[i]
+          if (!a) continue
+          if (hit(vx, vy, a.x, a.y, a.w, a.h)) {
+            var act = String(a.action || '')
+            if (act === 'close') { playSfxSet('click'); closeScreenNow(); return true }
+            if (act === 'back') { playSfxSet('tab'); openScreen('menu'); return true }
+            if (act.indexOf('tab:') === 0) {
+              playSfxSet('tab')
+              openTabById(act.substring(4))
+              return true
+            }
+            if (act.indexOf('card:') === 0) { doCard(act.substring(5)); return true }
+            if (act.indexOf('set:') === 0) { toggleSetting(act.substring(4)); return true }
+            return true
+          }
+        }
+        return false
+      },
+
+      keyPressed(keyCode, scanCode, modifiers) {
+        if (keyCode === 256) { closeScreenNow(); return true }   // ESC
+        var kd = this.__menuKind || 'menu'
+        if ((kd === 'rules' || kd === 'keys') && keyCode === 259) { openScreen('menu'); return true } // Backspace → 메뉴로
+        try { return this.super$keyPressed(keyCode, scanCode, modifiers) } catch (e) { return false }
+      },
+
+      removed() {
+        if (currentScreen === this) currentScreen = null
+      },
+
+      isPauseScreen() { return false }
+    }, Text.of('메뉴'))
+
+    try { scr.__menuKind = kd } catch (eK) {}
+    currentScreen = scr
+    try {
+      mc.setScreen(scr)
+      playSfxSet('open')
+    } catch (eSet) {
+      console.error(logTag + '화면 전환 실패: ' + eSet)
+      currentScreen = null
+    }
+    return true
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  // 14. 다리 · 채널
+  // ══════════════════════════════════════════════════════════════
+  try {
+    MC.cli.openTab = function (id) { return openTabById(id) }
+    MC.cli.openMenu = function () { return openScreen('menu') }
+    MC.cli.openStats = function () { return openScreen('stats') }
+    MC.cli.openCodex = function () { return openScreen('codex') }
+    MC.cli.close = function () { closeScreenNow() }
+    MC.cli.kind = function () { return currentScreen ? String(currentScreen.__menuKind || '') : '' }
+    MC.cli.toggle = function (id) { return toggleSetting(id) }
+    MC.cli.doCard = function (id) { return doCard(id) }
+    MC.cli.reloadCfg = function () { return loadCfg() }
+    MC.cli.saveCfg = function () { return saveCfg() }
+    MC.cli.cfgPath = function () { return cfgPath() }
+    MC.cli.debug = {
+      open: function (kind) { return openScreen(kind) },
+      layout: function () { return LAY },
+      clicks: function () { return (currentScreen && currentScreen.__clicks) ? currentScreen.__clicks : [] },
+      settings: function () { return MC.SETTINGS },
+      categories: function () { return MC.CATEGORIES },
+      cfg: function () { return MC.cfg },
+      windowRect: function () { return { x: WX, y: 0, w: WW, h: WH } },
+      dockY: function () { return DOCK_Y },
+      dockRect: function (i) { return dockRect(i) }
+    }
+  } catch (eCl) {
+    console.error(logTag + '다리 연결 실패: ' + eCl)
+  }
+
+  // /메뉴 명령 (Menu_Server) → 메뉴 열기
+  NetworkEvents.dataReceived('menu:open', function (event) {
+    try { openScreen('menu') } catch (e) { console.error(logTag + '메뉴 열기 실패: ' + e) }
+  })
+
+  // 월드에 들어가면 서버가 확인하는 설정을 한 번 맞춰 둔다
+  try {
+    if (ClientEvents.loggedIn) {
+      ClientEvents.loggedIn(function (event) {
+        try { sendPref('cleanupSound', MC.cfgInt('cleanupSound')) } catch (e) {}
+      })
+    }
+  } catch (eL) {}
+
+  console.info(logTag + '클라 v1 준비 완료 (7탭 독 · 메뉴 · 능력치 · 도감 · 안내 · 설정 ' + MC.SETTINGS.length + '종)')
+})()

@@ -152,16 +152,16 @@
     head: [240, 48, 48, 48]
   }
   // 왼쪽 9탭 — Life_Client_v18 · Shop · Attendance · Ranking 과 같은 순서·아이콘
+  // 7탭 (2026-12-20 개편) — 캐릭터 · 능력치 · 생활 · 상점 · 파티 · 도감 · 메뉴
+  //   거래소는 메뉴 화면 안으로 옮겨져 왼쪽 독에서 '메뉴' 탭이 활성으로 보인다.
   var SIDE_TABS = [
     { id: 'character', label: '캐릭터', glyph: 'knight' },
-    { id: 'shop', label: '상점', glyph: 'coinbag' },
-    { id: 'trade', label: '거래소', glyph: 'scales' },
-    { id: 'mail', label: '우편함', glyph: 'mail' },
+    { id: 'stats', label: '능력치', glyph: 'crest' },
     { id: 'life', label: '생활', glyph: 'sprout' },
-    { id: 'map', label: '지도', glyph: 'map' },
+    { id: 'shop', label: '상점', glyph: 'coinbag' },
     { id: 'party', label: '파티', glyph: 'party' },
-    { id: 'attendance', label: '출석', glyph: 'calendar' },
-    { id: 'ranking', label: '랭킹', glyph: 'crown' }
+    { id: 'codex', label: '도감', glyph: 'book' },
+    { id: 'menu', label: '메뉴', glyph: 'gear' }
   ]
 
   var TX = { tried: false, map: {}, fail: 0 }
@@ -1023,7 +1023,7 @@
   var TAB_H = 28
   var TAB_GAP = 2
   var TAB_STEP = TAB_H + TAB_GAP
-  var TAB_STRIP_H = (SIDE_TABS.length - 1) * TAB_STEP + TAB_H   // 268
+  var TAB_STRIP_H = (SIDE_TABS.length - 1) * TAB_STEP + TAB_H   // 7탭 → 208 (세로 가운데)
   var DOCK_X = -TAB_W
   var DOCK_Y = Math.round((WIN_H - TAB_STRIP_H) / 2)            // 24
   var CARD_H = 28
@@ -1968,14 +1968,14 @@
     for (i = 0; i < SIDE_TABS.length; i++) {
       var r = { x: DOCK_X, y: DOCK_Y + i * TAB_STEP, w: TAB_W, h: TAB_H }
       rects.push(r)
-      var sel = (SIDE_TABS[i].id === 'trade')
+      var sel = (SIDE_TABS[i].id === 'menu')
       var hov = !sel && hit(mx, my, r.x, r.y, r.w, r.h)
       if (hov) { hovIdx = i; continue }
       drawSideTabOne(g, font, r.x, r.y, SIDE_TABS[i], sel, false)
     }
     if (hovIdx >= 0) drawSideTabOne(g, font, rects[hovIdx].x, rects[hovIdx].y, SIDE_TABS[hovIdx], false, true)
     for (i = 0; i < SIDE_TABS.length; i++) {
-      if (SIDE_TABS[i].id === 'trade') continue
+      if (SIDE_TABS[i].id === 'menu') continue
       var ar = rects[i]
       clicks.push({ x: ar.x, y: ar.y, w: ar.w, h: ar.h, action: 'dock:' + SIDE_TABS[i].id })
     }
@@ -1991,7 +1991,7 @@
   }
 
   function switchSideTab(id) {
-    if (!id || id === 'trade') return true
+    if (!id || id === 'menu') return true
     var cli = null
     try { var core = global.MapCore; cli = core ? core.cli : null } catch (e0) { cli = null }
     if (cli && typeof cli.tapTab === 'function') {
@@ -2016,9 +2016,21 @@
       try { mc.player.sendData('life:request_open', {}); return true } catch (e5) {}
       return runCommand('생활')
     }
-    if (id === 'map') {
-      try { if (cli && typeof cli.open === 'function' && cli.open()) return true } catch (e6) {}
+    if (id === 'stats' || id === 'codex' || id === 'menu') {
+      try {
+        var mc0 = global.MenuCore
+        if (mc0 && mc0.cli && typeof mc0.cli.openTab === 'function' && mc0.cli.openTab(id)) return true
+      } catch (eM) {}
+      if (id === 'menu') return runCommand('메뉴')
       return false
+    }
+    if (id === 'map') {
+      // 지도는 RRPG 대륙지도 하나로 통일 (2026-12-20)
+      try {
+        var rw = global.RRPGWorld
+        if (rw && rw.cli && typeof rw.cli.open === 'function' && rw.cli.open()) return true
+      } catch (e6) {}
+      return runCommand('대륙지도')
     }
     if (id === 'party') {
       try {

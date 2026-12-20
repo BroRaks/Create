@@ -1194,18 +1194,17 @@
   var TAB_H = 28
   var TAB_GAP = 2
   var TAB_STEP = TAB_H + TAB_GAP
-  var TAB_COUNT = 9
-  var TAB_STRIP_H = (TAB_COUNT - 1) * TAB_STEP + TAB_H   // 268
+  // 7탭 (2026-12-20 개편) — 캐릭터 · 능력치 · 생활 · 상점 · 파티 · 도감 · 메뉴
+  var TAB_COUNT = 7
+  var TAB_STRIP_H = (TAB_COUNT - 1) * TAB_STEP + TAB_H   // 208 — 창 높이 안에서 세로 가운데
   var TABS_DEF = [
     { id: 'character', label: '캐릭터', glyph: 'knight' },
-    { id: 'shop', label: '상점', glyph: 'coinbag' },
-    { id: 'trade', label: '거래소', glyph: 'scales' },
-    { id: 'mail', label: '우편함', glyph: 'mail' },
+    { id: 'stats', label: '능력치', glyph: 'crest' },
     { id: 'life', label: '생활', glyph: 'sprout' },
-    { id: 'map', label: '지도', glyph: 'map' },
+    { id: 'shop', label: '상점', glyph: 'coinbag' },
     { id: 'party', label: '파티', glyph: 'party' },
-    { id: 'attendance', label: '출석', glyph: 'calendar' },
-    { id: 'ranking', label: '랭킹', glyph: 'crown' }
+    { id: 'codex', label: '도감', glyph: 'book' },
+    { id: 'menu', label: '메뉴', glyph: 'gear' }
   ]
 
   // 왼쪽 카드
@@ -2040,11 +2039,21 @@
         try { mc.player.sendData('life:request_open', {}); return true } catch (e4) { }
         return runCmd('생활')
       }
-      if (id === 'map') {
+      if (id === 'stats' || id === 'codex' || id === 'menu') {
         try {
-          if (cli && typeof cli.open === 'function') { if (cli.open()) return true }
-        } catch (e5) { }
+          var mc0 = global.MenuCore
+          if (mc0 && mc0.cli && typeof mc0.cli.openTab === 'function') { if (mc0.cli.openTab(id)) return true }
+        } catch (eM) { }
+        if (id === 'menu') return runCmd('메뉴')
         return false
+      }
+      if (id === 'map') {
+        // 지도는 RRPG 대륙지도 하나로 통일 (2026-12-20)
+        try {
+          var rw = global.RRPGWorld
+          if (rw && rw.cli && typeof rw.cli.open === 'function') { if (rw.cli.open()) return true }
+        } catch (eR) { }
+        return runCmd('대륙지도')
       }
       if (id === 'party') {
         try {

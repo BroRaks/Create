@@ -1681,25 +1681,23 @@
   }
 
   // ══════════════════════════════════════════════════════════════
-  // 왼쪽 9탭 사이드바 — Life_Client_v18 · Map_Client_v1 과 똑같은 모양
-  //   캐릭터 · 상점 · 거래소 · 우편함 · 생활 · 지도 · 파티 · 출석 · 랭킹
+  // 왼쪽 7탭 사이드바 — Life_Client_v19 와 똑같은 모양 (2026-12-20 개편)
+  //   캐릭터 · 능력치 · 생활 · 상점 · 파티 · 도감 · 메뉴
   //   '상점' 탭이 활성(세이지 #506B3E) · 다른 탭을 누르면 그 화면으로 넘어간다
   // ══════════════════════════════════════════════════════════════
   var TAB_W = 48
   var TAB_H = 28
   var TAB_GAP = 2
   var TAB_STEP = TAB_H + TAB_GAP
-  var TAB_STRIP_H = 9 * (TAB_H + TAB_GAP) - TAB_GAP   // 8*30 + 28 = 268
+  var TAB_STRIP_H = 7 * (TAB_H + TAB_GAP) - TAB_GAP   // 7탭: 6*30 + 28 = 208 — 세로 가운데
   var TABS = [
     { id: 'character', label: '캐릭터', glyph: 'knight' },
-    { id: 'shop', label: '상점', glyph: 'coinbag' },
-    { id: 'trade', label: '거래소', glyph: 'scales' },
-    { id: 'mail', label: '우편함', glyph: 'mail' },
+    { id: 'stats', label: '능력치', glyph: 'crest' },
     { id: 'life', label: '생활', glyph: 'sprout' },
-    { id: 'map', label: '지도', glyph: 'map' },
+    { id: 'shop', label: '상점', glyph: 'coinbag' },
     { id: 'party', label: '파티', glyph: 'party' },
-    { id: 'attendance', label: '출석', glyph: 'calendar' },
-    { id: 'ranking', label: '랭킹', glyph: 'crown' }
+    { id: 'codex', label: '도감', glyph: 'book' },
+    { id: 'menu', label: '메뉴', glyph: 'gear' }
   ]
 
   function tabRectAt(dock, idx) {
@@ -1791,12 +1789,21 @@
       try { if (m && m.player) { m.player.sendData('life:request_open', {}); return true } } catch (e4) {}
       return runShopCommand('생활')
     }
-    if (id === 'map') {
+    if (id === 'stats' || id === 'codex' || id === 'menu') {
       try {
-        var mc2 = global.MapCore
-        if (mc2 && mc2.cli && typeof mc2.cli.open === 'function' && mc2.cli.open()) return true
-      } catch (e5) {}
+        var mc0 = global.MenuCore
+        if (mc0 && mc0.cli && typeof mc0.cli.openTab === 'function' && mc0.cli.openTab(id)) return true
+      } catch (eM) {}
+      if (id === 'menu') return runShopCommand('메뉴')
       return false
+    }
+    if (id === 'map') {
+      // 지도는 RRPG 대륙지도 하나로 통일 (2026-12-20)
+      try {
+        var rw = global.RRPGWorld
+        if (rw && rw.cli && typeof rw.cli.open === 'function' && rw.cli.open()) return true
+      } catch (e5) {}
+      return runShopCommand('대륙지도')
     }
     if (id === 'party') {
       try {

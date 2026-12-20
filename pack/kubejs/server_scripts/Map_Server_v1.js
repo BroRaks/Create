@@ -631,6 +631,13 @@
         var p = null
         try { p = ctx.source.player } catch (e0) { p = null }
         if (!p) return 0
+        // 지도는 이제 RRPG 대륙지도 하나로 통일 (2026-12-20 형락님 — "지도는 키면 대륙지도로 아예 바꿔버리고")
+        //   RRPG_Portal_Server_v1 이 놓은 W.srv.openMap(p) 이 있으면 그쪽으로 연다.
+        try {
+          var rw = (typeof global !== 'undefined' && global) ? global.RRPGWorld : null
+          var srv = rw ? rw.srv : null
+          if (srv && typeof srv.openMap === 'function' && srv.openMap(p)) return 1
+        } catch (eRW) {}
         try {
           sendState(p, { open: 1 })
         } catch (e1) {

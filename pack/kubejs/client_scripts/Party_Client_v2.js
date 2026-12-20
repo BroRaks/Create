@@ -83,14 +83,12 @@
   // 왼쪽 9탭 독 — Life_Client_v18 의 TABS 와 같은 순서·아이콘
   var SIDE_TABS = [
     { id: 'character', label: '캐릭터', glyph: 'knight' },
-    { id: 'shop', label: '상점', glyph: 'coinbag' },
-    { id: 'trade', label: '거래소', glyph: 'scales' },
-    { id: 'mail', label: '우편함', glyph: 'mail' },
+    { id: 'stats', label: '능력치', glyph: 'crest' },
     { id: 'life', label: '생활', glyph: 'sprout' },
-    { id: 'map', label: '지도', glyph: 'map' },
+    { id: 'shop', label: '상점', glyph: 'coinbag' },
     { id: 'party', label: '파티', glyph: 'party' },
-    { id: 'attendance', label: '출석', glyph: 'calendar' },
-    { id: 'ranking', label: '랭킹', glyph: 'crown' }
+    { id: 'codex', label: '도감', glyph: 'book' },
+    { id: 'menu', label: '메뉴', glyph: 'gear' }
   ]
   var TAB_W = 48
   var TAB_H = 28
@@ -104,7 +102,8 @@
   var LIC = {
     knight: [0, 192, 48, 48], sprout: [48, 0, 48, 48], coinbag: [96, 0, 48, 48],
     map: [144, 0, 48, 48], party: [192, 0, 48, 48], calendar: [240, 96, 48, 48],
-    crown: [288, 96, 48, 48], scales: [336, 96, 48, 48], mail: [0, 144, 48, 48]
+    crown: [288, 96, 48, 48], scales: [336, 96, 48, 48], mail: [0, 144, 48, 48],
+    crest: [240, 0, 48, 48], gear: [288, 0, 48, 48], book: [192, 96, 48, 48]
   }
   // Life 위젯 탭 판 (life_parchment/widgets.png 1:1) — Life_Client_v18 의 W 와 같은 값
   var LW = { tab_off: [0, 52, 6, 8], tab_on: [44, 52, 6, 8], tab_hover: [88, 52, 6, 8] }
@@ -755,40 +754,15 @@
     return false
   }
 
+  // 지도는 이제 RRPG 대륙지도 하나로 통일 (2026-12-20 형락님)
   function openMapTab() {
-    // 인벤토리형 전용 지도 창 (Map_Client_v1) — Life_Client_v18 의 openMapTab 과 같은 순서:
-    //   열 수 있으면 전용 지도 창을 먼저 열고, 없을 때만 예전 Xaero 전체화면으로 물러난다.
     try {
-      var mapCore = global.MapCore
-      if (mapCore && mapCore.cli && typeof mapCore.cli.open === 'function') {
-        if (mapCore.cli.open()) return true
+      var rw = global.RRPGWorld
+      if (rw && rw.cli && typeof rw.cli.open === 'function') {
+        if (rw.cli.open()) return true
       }
-    } catch (eMapCore) {
-      console.error(logTag + '전용 지도 창 열기 실패: ' + eMapCore)
-    }
-    try {
-      var GuiMap = Java.loadClass('xaero.map.gui.GuiMap')
-      var scr = null
-      try { scr = new GuiMap(null) } catch (e1) { scr = null }
-      if (!scr) { try { scr = new GuiMap(mc.screen) } catch (e2) { scr = null } }
-      if (!scr) { try { scr = new GuiMap() } catch (e3) { scr = null } }
-      if (scr) {
-        mc.setScreen(scr)
-        return true
-      }
-    } catch (e) {}
-    try {
-      var LMS = Java.loadClass('dev.ftb.mods.ftbchunks.client.gui.LargeMapScreen')
-      if (LMS.openMap()) return true
-    } catch (e2) {}
-    try { mc.setScreen(null) } catch (e3) {}
-    if (pressKeyByName(['xaero', 'map'])) return true
-    if (pressKeyByName(['xaeroworldmap'])) return true
-    if (pressKeyByName(['xaero', 'waypoint'])) return true
-    if (pressKeyByName(['xaero', 'enlarge'])) return true
-    if (pressKeyByName(['ftbchunks', 'map'])) return true
-    chat('[지도] 지도 화면을 열지 못했습니다. Xaero 지도/미니맵 모드의 단축키(M 등)를 확인해 주세요.')
-    return false
+    } catch (eRW) {}
+    return runCommand('대륙지도')
   }
 
   // 사이드 독의 다른 탭을 누르면 — 파티 창을 닫고 Life 와 같은 경로로 그 화면을 연다
@@ -799,6 +773,14 @@
     try { mc.setScreen(null) } catch (e1) {}
     currentScreen = null
     pendingOpen = false
+    if (id === 'stats' || id === 'codex' || id === 'menu') {
+      try {
+        var mc0 = global.MenuCore
+        if (mc0 && mc0.cli && typeof mc0.cli.openTab === 'function' && mc0.cli.openTab(id)) return true
+      } catch (eM) {}
+      if (id === 'menu') return runCommand('메뉴')
+      return false
+    }
     if (id === 'character') return openCharacterTab()
     if (id === 'life') return openLifeTab()
     if (id === 'shop') return openShopTab()

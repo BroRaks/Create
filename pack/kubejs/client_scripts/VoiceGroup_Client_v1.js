@@ -81,14 +81,12 @@
   // 왼쪽 9탭 독 — Life_Client_v18 · Party_Client_v2 와 같은 순서·아이콘
   var SIDE_TABS = [
     { id: 'character', label: '캐릭터', glyph: 'knight' },
-    { id: 'shop', label: '상점', glyph: 'coinbag' },
-    { id: 'trade', label: '거래소', glyph: 'scales' },
-    { id: 'mail', label: '우편함', glyph: 'mail' },
+    { id: 'stats', label: '능력치', glyph: 'crest' },
     { id: 'life', label: '생활', glyph: 'sprout' },
-    { id: 'map', label: '지도', glyph: 'map' },
+    { id: 'shop', label: '상점', glyph: 'coinbag' },
     { id: 'party', label: '파티', glyph: 'party' },
-    { id: 'attendance', label: '출석', glyph: 'calendar' },
-    { id: 'ranking', label: '랭킹', glyph: 'crown' }
+    { id: 'codex', label: '도감', glyph: 'book' },
+    { id: 'menu', label: '메뉴', glyph: 'gear' }
   ]
   var TAB_W = 48
   var TAB_H = 28
@@ -102,7 +100,8 @@
   var LIC = {
     knight: [0, 192, 48, 48], sprout: [48, 0, 48, 48], coinbag: [96, 0, 48, 48],
     map: [144, 0, 48, 48], party: [192, 0, 48, 48], calendar: [240, 96, 48, 48],
-    crown: [288, 96, 48, 48], scales: [336, 96, 48, 48], mail: [0, 144, 48, 48]
+    crown: [288, 96, 48, 48], scales: [336, 96, 48, 48], mail: [0, 144, 48, 48],
+    crest: [240, 0, 48, 48], gear: [288, 0, 48, 48], book: [192, 96, 48, 48]
   }
   // Life 위젯 탭 판 (life_parchment/widgets.png 1:1) — Life_Client_v18 의 W 와 같은 값
   var LW = { tab_off: [0, 52, 6, 8], tab_on: [44, 52, 6, 8], tab_hover: [88, 52, 6, 8] }
@@ -758,47 +757,32 @@
   }
 
   function openMapTab() {
+    // 지도는 이제 RRPG 대륙지도 하나로 통일 (2026-12-20 형락님)
     try {
-      var mapCore = global.MapCore
-      if (mapCore && mapCore.cli && typeof mapCore.cli.open === 'function') {
-        if (mapCore.cli.open()) return true
+      var rw = global.RRPGWorld
+      if (rw && rw.cli && typeof rw.cli.open === 'function') {
+        if (rw.cli.open()) return true
       }
-    } catch (eMapCore) {
-      console.error(logTag + '전용 지도 창 열기 실패: ' + eMapCore)
-    }
-    try {
-      var GuiMap = Java.loadClass('xaero.map.gui.GuiMap')
-      var scr = null
-      try { scr = new GuiMap(null) } catch (e1) { scr = null }
-      if (!scr) { try { scr = new GuiMap(mc.screen) } catch (e2) { scr = null } }
-      if (!scr) { try { scr = new GuiMap() } catch (e3) { scr = null } }
-      if (scr) {
-        mc.setScreen(scr)
-        return true
-      }
-    } catch (e) {}
-    try {
-      var LMS = Java.loadClass('dev.ftb.mods.ftbchunks.client.gui.LargeMapScreen')
-      if (LMS.openMap()) return true
-    } catch (e2) {}
-    try { mc.setScreen(null) } catch (e3) {}
-    if (pressKeyByName(['xaero', 'map'])) return true
-    if (pressKeyByName(['xaeroworldmap'])) return true
-    if (pressKeyByName(['xaero', 'waypoint'])) return true
-    if (pressKeyByName(['xaero', 'enlarge'])) return true
-    if (pressKeyByName(['ftbchunks', 'map'])) return true
-    chat('[지도] 지도 화면을 열지 못했습니다. Xaero 지도/미니맵 모드의 단축키(M 등)를 확인해 주세요.')
-    return false
+    } catch (eRW) {}
+    return runCommand('대륙지도')
   }
 
   // 사이드 독의 탭을 누르면 — 그룹 보이스 창을 닫고 Life 와 같은 경로로 그 화면을 연다
   function switchSideTab(id) {
-    if (!id) return false
+    if (!id || id === 'menu') return false
     sound('UI_BUTTON_CLICK', 1.1)
     try { sendAct({ act: ACT.CLOSE }) } catch (e0) {}
     try { mc.setScreen(null) } catch (e1) {}
     currentScreen = null
     pendingOpen = false
+    if (id === 'stats' || id === 'codex' || id === 'menu') {
+      try {
+        var mc0 = global.MenuCore
+        if (mc0 && mc0.cli && typeof mc0.cli.openTab === 'function' && mc0.cli.openTab(id)) return true
+      } catch (eM) {}
+      if (id === 'menu') return runCommand('메뉴')
+      return false
+    }
     if (id === 'character') return openCharacterTab()
     if (id === 'life') return openLifeTab()
     if (id === 'shop') return openShopTab()
@@ -1369,14 +1353,16 @@
     for (i = 0; i < SIDE_TABS.length; i++) {
       var r = sideTabRect(i)
       rects.push(r)
-      var hov = hit(mx, my, r.x, r.y, r.w, r.h)
+      var sel = (SIDE_TABS[i].id === 'menu')
+      var hov = !sel && hit(mx, my, r.x, r.y, r.w, r.h)
       if (hov) { hovIdx = i; continue }
-      drawSideTab(g, font, r.x, r.y, SIDE_TABS[i], false, false)
+      drawSideTab(g, font, r.x, r.y, SIDE_TABS[i], sel, false)
     }
     if (hovIdx >= 0) {
       drawSideTab(g, font, rects[hovIdx].x, rects[hovIdx].y, SIDE_TABS[hovIdx], false, true)
     }
     for (i = 0; i < SIDE_TABS.length; i++) {
+      if (SIDE_TABS[i].id === 'menu') continue
       var ar = rects[i]
       clicks.push({ x: ar.x, y: ar.y, w: ar.w, h: ar.h, kind: 'sideTab', id: SIDE_TABS[i].id })
     }

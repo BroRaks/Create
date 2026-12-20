@@ -129,6 +129,17 @@
   // 반환값: 이번 실행에서 할 일을 마쳤으면 true (기록 있음 · 적용 완료 · 이번 실행 포기)
   function applyOnce() {
     if (done) return true
+    // 메뉴 › '겹친 키 자동 정리' 설정 — Menu_Client 가 config 를 읽기 전에는 판단하지 않는다
+    var menuCore = null
+    try { menuCore = (typeof global !== 'undefined' && global) ? global.MenuCore : null } catch (eM0) { menuCore = null }
+    if (menuCore && menuCore.cli && !menuCore.cli.cfgLoaded) return false
+    try {
+      if (menuCore && typeof menuCore.cfgInt === 'function' && menuCore.cfgInt('hotkeyFix') === 0) {
+        done = true
+        log('겹친 키 자동 정리 꺼짐 (메뉴 설정) — 건너뜀')
+        return true
+      }
+    } catch (eM1) {}
     var opts = null
     try { opts = mc.options } catch (e0) { opts = null }
     if (!opts) return false

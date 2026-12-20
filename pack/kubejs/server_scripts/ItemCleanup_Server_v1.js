@@ -282,8 +282,16 @@
   }
 
   // 그 초(10 · 5 · 3 · 2 · 1)에만 그 플레이어에게 알림음을 보낸다.
+  //   단, 메뉴 화면에서 '청소 알림음'을 끈 플레이어('raks_menu_cleanupSound' = '0')에게는 보내지 않는다 (2026-12-20).
   function playCountdownSound(player, sec) {
     if (!player) return false
+    try {
+      var pd = player.persistentData
+      if (pd && typeof pd.getString === 'function') {
+        var pref = String(pd.getString('raks_menu_cleanupSound') || '')
+        if (pref === '0') return false
+      }
+    } catch (ePref) {}
     var pitch = soundPitchFor(sec)
     if (!(pitch > 0)) return false
     var ev = notePlingEvent()

@@ -98,6 +98,10 @@
         if (!mc || !mc.player) { hideUntilTick = 0; userToggled = false; columnsDone = false; return }
         if (hideUntilTick === 0) hideUntilTick = tickCount + 100 // 입장 후 5초
         if (!columnsDone) columnsDone = capColumns()
+        // 메뉴 › 'JEI 자동 숨김' 설정이 꺼져 있으면 자동으로 끄지 않는다 (열 수 상한은 그대로)
+        try {
+          if (typeof global !== 'undefined' && global && global.MenuCore && typeof global.MenuCore.cfgInt === 'function' && global.MenuCore.cfgInt('jeiAutoHide') === 0) return
+        } catch (eMenu) {}
         if (userToggled || tickCount > hideUntilTick) return
         s = state()
         if (s === null) return

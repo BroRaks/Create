@@ -55,8 +55,8 @@
   var TAB_H = 28
   var TAB_GAP = 2
   var TAB_STEP = TAB_H + TAB_GAP
-  var TAB_COUNT = 9
-  var TAB_STRIP_H = (TAB_COUNT - 1) * TAB_STEP + TAB_H   // 268
+  var TAB_COUNT = 7
+  var TAB_STRIP_H = (TAB_COUNT - 1) * TAB_STEP + TAB_H   // 7탭 → 208 (세로 가운데)
   var MAPX = 10
   var MAPY = 36
   var MAPW = 352
@@ -72,14 +72,12 @@
 
   var TABS = [
     { id: 'character', label: '캐릭터', glyph: 'knight' },
-    { id: 'shop', label: '상점', glyph: 'coinbag' },
-    { id: 'trade', label: '거래소', glyph: 'scales' },
-    { id: 'mail', label: '우편함', glyph: 'mail' },
+    { id: 'stats', label: '능력치', glyph: 'crest' },
     { id: 'life', label: '생활', glyph: 'sprout' },
-    { id: 'map', label: '지도', glyph: 'map' },
+    { id: 'shop', label: '상점', glyph: 'coinbag' },
     { id: 'party', label: '파티', glyph: 'party' },
-    { id: 'attendance', label: '출석', glyph: 'calendar' },
-    { id: 'ranking', label: '랭킹', glyph: 'crown' }
+    { id: 'codex', label: '도감', glyph: 'book' },
+    { id: 'menu', label: '메뉴', glyph: 'gear' }
   ]
 
   // 버튼 자리 (창 기준 좌표)
@@ -2450,7 +2448,7 @@
     for (i = 0; i < TABS.length; i++) {
       r = tabRectAt(dock, i)
       rects.push(r)
-      sel = (TABS[i].id === 'map')
+      sel = (TABS[i].id === 'menu')
       hov = !sel && hit(mx, my, r.x, r.y, r.w, r.h)
       if (hov) { hovIdx = i; continue }
       drawSideTab(g, font, r.x, r.y, TABS[i], sel, false, dock.tabH)
@@ -2460,7 +2458,7 @@
       drawSideTab(g, font, r.x, r.y, TABS[hovIdx], false, true, dock.tabH)
     }
     for (i = 0; i < TABS.length; i++) {
-      if (TABS[i].id === 'map') continue
+      if (TABS[i].id === 'menu') continue
       St.clickAreas.push({
         x: rects[i].x, y: rects[i].y, w: rects[i].w, h: rects[i].h,
         fn: makeTabSwitch(TABS[i].id)
@@ -2553,12 +2551,27 @@
     var cli = null
     var ps = null
     var pc = null
-    if (id === 'map') return true
+    if (id === 'menu') return true
     try { core = global.MapCore; cli = core ? core.cli : null } catch (e0) { cli = null }
     if (cli && typeof cli.tapTab === 'function') {
       try { if (cli.tapTab(id)) return true } catch (e1) { }
     }
-    // 폴백 — Life_Client_v18 이 없을 때도 탭이 동작하게
+    // 폴백 — Life_Client_v19 이 없을 때도 탭이 동작하게
+    if (id === 'stats' || id === 'codex' || id === 'menu') {
+      try {
+        var mc0 = global.MenuCore
+        if (mc0 && mc0.cli && typeof mc0.cli.openTab === 'function' && mc0.cli.openTab(id)) return true
+      } catch (eM) { }
+      if (id === 'menu') return runCommand('메뉴')
+      return false
+    }
+    if (id === 'map') {
+      try {
+        var rw = global.RRPGWorld
+        if (rw && rw.cli && typeof rw.cli.open === 'function' && rw.cli.open()) return true
+      } catch (eR) { }
+      return runCommand('대륙지도')
+    }
     if (id === 'character') {
       try { if (McInventoryScreen) { mc.setScreen(new McInventoryScreen(mc.player)); return true } } catch (e2) { }
       closeMap()

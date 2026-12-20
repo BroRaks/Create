@@ -718,6 +718,37 @@
     kindLog('탭 → ' + TAB_LABELS[i] + ' · 표시 ' + shown + '줄 / 보관 ' + arch.length + '줄')
   }
 
+  // 메뉴 화면(켜고 끄기 › 채팅 기본 탭)에서 부르는 탭 설정 — 탭 5종(전체0 · 일반1 · 파티2 · 귓속말3 · 시스템4)
+  //   메뉴의 전체/파티/시스템은 CHAT_TAB_IDS [0, 2, 4] 로 온다
+  function menuSetTab(i) {
+    var t = Math.floor(Number(i) || 0)
+    if (t !== TAB_ALL && t !== TAB_GENERAL && t !== TAB_PARTY && t !== TAB_WHISPER && t !== TAB_SYS) t = TAB_ALL
+    if (tab === t) return true
+    tab = t
+    try { closePop() } catch (e0) {}
+    try { rebuild() } catch (e1) {}
+    try { kindLog('메뉴 기본 탭 → ' + TAB_LABELS[t]) } catch (e2) {}
+    return true
+  }
+  var menuTabApplied = false
+  function applyMenuDefaultTab() {
+    if (menuTabApplied) return false
+    try {
+      var mc0 = global.MenuCore
+      // 메뉴 설정 파일을 아직 읽지 않았으면 다음 틱에 다시 (Menu_Client 가 cfgLoaded 를 세운다)
+      if (mc0 && mc0.cli && !mc0.cli.cfgLoaded) return false
+      menuTabApplied = true
+      if (mc0 && typeof mc0.cfgInt === 'function') {
+        var ids = mc0.CHAT_TAB_IDS || [0, 2, 4]
+        var want = mc0.cfgInt('chatTab')
+        var id = ids[want] === undefined ? 0 : ids[want]
+        menuSetTab(id)
+        return true
+      }
+    } catch (eM) {}
+    return false
+  }
+
   // 탭 줄 자리 — 화면 아래에서 탭 위까지 39px (탭 높이 12 → 탭은 height-39 ~ height-28)
   //
   //  왜 39 인가 (한글패치 KoreanPatch 1.9.6 Neoforge 의 [한글]/[ENG] 표시와 겹치지 않게)
@@ -2086,8 +2117,10 @@
 
   // 9) 안전망 — 채팅창을 벗어나거나 답이 너무 늦으면 쌓인 상태를 스스로 비운다
   //   틱에서는 표시(expired)만 세운다 — 자바 레이아웃 호출은 렌더 핸들러가 한다
+  //   + 메뉴 › '채팅 기본 탭' 설정을 월드에 들어온 뒤 한 번 맞춘다 (2026-12-20)
   try {
     ClientEvents.tick(event => safe('tick_net', () => {
+      if (!menuTabApplied && mc.player) applyMenuDefaultTab()
       if (!pop && !pending) return
       if (!isChat(mc.screen)) { closePop(); return }
       if (pending && Date.now() - Number(pending.at || 0) > WAIT_MS) whoFailed()
@@ -2096,5 +2129,14 @@
     logOnce('ClientEvents.tick 등록', eTick)
   }
 
-  console.info(TAG + '채팅 클라이언트 준비 완료 (탭 4종 · 이름 우클릭 메뉴)')
+  // 메뉴 화면 다리 — global.MenuCore.cli (startup Menu_Shared_v1 이 만든 그릇)
+  try {
+    var menuBridge = global.MenuCore
+    if (menuBridge && menuBridge.cli) {
+      menuBridge.cli.chatSetTab = function (i) { return menuSetTab(i) }
+      menuBridge.cli.chatGetTab = function () { return tab }
+    }
+  } catch (eBridge) {}
+
+  console.info(TAG + '채팅 클라이언트 준비 완료 (탭 5종 · 이름 우클릭 메뉴)')
 })()

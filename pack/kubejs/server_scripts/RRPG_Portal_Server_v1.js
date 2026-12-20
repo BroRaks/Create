@@ -451,6 +451,14 @@
     sendState(p, { open: 1 })
     return 1
   }
+  // 다른 서버 스크립트(/지도 — Map_Server_v1 · 메뉴)가 대륙지도를 열 수 있게 다리를 놓는다 (2026-12-20)
+  try {
+    SRV.openMap = function (p) {
+      if (!p) return false
+      sendState(p, { open: 1 })
+      return true
+    }
+  } catch (eOpenBridge) {}
   function portalCmd(ctx, sub, arg) {
     var p = null
     try { p = ctx.source.player } catch (e0) { p = null }

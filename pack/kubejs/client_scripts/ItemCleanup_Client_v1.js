@@ -412,6 +412,11 @@
   function onHud(event) {
     if (!banner) return
     if (!mc) return
+    // 메뉴 › '청소 배너' 설정이 꺼져 있으면 그리지 않는다 (Menu_Client 가 config 에서 채운 MenuCore.cfg)
+    try {
+      var menuCore = global.MenuCore
+      if (menuCore && typeof menuCore.cfgInt === 'function' && menuCore.cfgInt('cleanupBanner') === 0) return
+    } catch (eMenu) {}
     try { if (!mc.player) return } catch (eP) { return }
     try { if (mc.options && mc.options.hideGui) return } catch (eH) {}
     var g = evGui(event)

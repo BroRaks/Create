@@ -1524,21 +1524,20 @@
   }
 
   // ══════════════════════════════════════════════
-  // 사이드 독 (9탭 · 1열)
-  //   위에서 아래로 한 줄 — 캐릭터 · 상점 · 거래소 · 우편함 · 생활 · 지도 · 파티 · 출석 · 랭킹
-  //   탭 한 칸 48 x 28 (간격 2) · 독 전체 48 x 268 — 아이콘 위·글자 아래 큰 탭.
-  //   화면이 세로로 짧으면 간격·높이를 줄여(compact) 9탭이 화면 안에 들어오게 한다.
+  // 사이드 독 (7탭 · 1열 · 2026-12-20 개편)
+  //   위에서 아래로 한 줄 — 캐릭터 · 능력치 · 생활 · 상점 · 파티 · 도감 · 메뉴
+  //   출석 · 랭킹 · 거래소 · 우편함 · 지도 는 새 '메뉴' 화면 안으로 옮겼다.
+  //   탭 한 칸 48 x 28 (간격 2) · 독 전체 48 x 208 — 아이콘 위·글자 아래 큰 탭.
+  //   화면이 세로로 짧으면 간격·높이를 줄여(compact) 7탭이 화면 안에 들어오게 한다.
   // ══════════════════════════════════════════════
   var TABS = [
     { id: 'character', label: '캐릭터', glyph: 'knight' },
-    { id: 'shop', label: '상점', glyph: 'coinbag' },
-    { id: 'trade', label: '거래소', glyph: 'scales' },
-    { id: 'mail', label: '우편함', glyph: 'mail' },
+    { id: 'stats', label: '능력치', glyph: 'crest' },
     { id: 'life', label: '생활', glyph: 'sprout' },
-    { id: 'map', label: '지도', glyph: 'map' },
+    { id: 'shop', label: '상점', glyph: 'coinbag' },
     { id: 'party', label: '파티', glyph: 'party' },
-    { id: 'attendance', label: '출석', glyph: 'calendar' },
-    { id: 'ranking', label: '랭킹', glyph: 'crown' }
+    { id: 'codex', label: '도감', glyph: 'book' },
+    { id: 'menu', label: '메뉴', glyph: 'gear' }
   ]
   var TAB_W = 48
   var TAB_H = 28
@@ -1548,7 +1547,7 @@
   var TAB_ROWS = TABS.length
   // 독 전체 폭 = 탭 폭 (1열)
   var TAB_STRIP_W = TAB_W
-  // 독 전체 높이 — 8*30 + 28 = 268 (v17.7 프레임 268 과 정확히 같은 높이 — 튀어나오지 않는다)
+  // 독 전체 높이 — 7탭: 6*30 + 28 = 208 (창 높이 안에서 위아래 가운데에 놓는다)
   var TAB_STRIP_H = (TAB_ROWS - 1) * TAB_STEP + TAB_H
   // 아이콘 — 16 은 1:1 픽셀이라 선명하다. 탭이 아주 낮아지면 12 로 줄인다.
   var TAB_ICON = 16
@@ -1708,39 +1707,27 @@
     return false
   }
 
+  // 지도는 이제 RRPG 대륙지도 하나로 통일 (2026-12-20 형락님 — "지도는 키면 대륙지도로 아예 바꿔버리고")
+  //   RRPG_Map_Client_v1 이 채운 global.RRPGWorld.cli.open() 을 먼저 부르고, 없으면 /대륙지도 명령.
   function openMapTab() {
-    // 인벤토리형 전용 지도 창 (Map_Client_v1) — 왼쪽 9탭을 유지한 채 카드 안에서 지도가 열린다.
-    //   열 수 있으면 그 창이 뜨고, 없을 때만 예전 Xaero 전체화면으로 물러난다.
     try {
-      var mapCore = global.MapCore
-      if (mapCore && mapCore.cli && typeof mapCore.cli.open === 'function') {
-        if (mapCore.cli.open()) return true
+      var rw = global.RRPGWorld
+      if (rw && rw.cli && typeof rw.cli.open === 'function') {
+        if (rw.cli.open()) return true
       }
-    } catch (eMapCore) {
-      console.error(logTag + '전용 지도 창 열기 실패: ' + eMapCore)
-    }
+    } catch (eRW) {}
+    return runCommand('대륙지도')
+  }
+
+  // 새 화면(능력치 · 도감 · 메뉴) — Menu_Client_v1 이 채운 global.MenuCore.cli.openTab
+  function openMenuCoreTab(id) {
     try {
-      var GuiMap = Java.loadClass('xaero.map.gui.GuiMap')
-      var scr = null
-      try { scr = new GuiMap(null) } catch (e1) { scr = null }
-      if (!scr) { try { scr = new GuiMap(mc.screen) } catch (e2) { scr = null } }
-      if (!scr) { try { scr = new GuiMap() } catch (e3) { scr = null } }
-      if (scr) {
-        mc.setScreen(scr)
-        return true
+      var menuCore = global.MenuCore
+      if (menuCore && menuCore.cli && typeof menuCore.cli.openTab === 'function') {
+        if (menuCore.cli.openTab(id)) return true
       }
-    } catch (e) {}
-    try {
-      var LMS = Java.loadClass('dev.ftb.mods.ftbchunks.client.gui.LargeMapScreen')
-      if (LMS.openMap()) return true
-    } catch (e2) {}
-    try { mc.setScreen(null) } catch (e3) {}
-    if (pressKeyByName(['xaero', 'map'])) return true
-    if (pressKeyByName(['xaeroworldmap'])) return true
-    if (pressKeyByName(['xaero', 'waypoint'])) return true
-    if (pressKeyByName(['xaero', 'enlarge'])) return true
-    if (pressKeyByName(['ftbchunks', 'map'])) return true
-    chat('[지도] 지도 화면을 열지 못했습니다. Xaero 지도/미니맵 모드의 단축키(M 등)를 확인해 주세요.')
+    } catch (eMC) {}
+    if (id === 'menu') return runCommand('메뉴')
     return false
   }
 
@@ -1794,10 +1781,13 @@
 
   function tapTab(id) {
     if (id === 'character') { disarmReturnToChar(); return openCharacterTab() }
+    if (id === 'stats') { armReturnToChar(); return openMenuCoreTab('stats') }
     if (id === 'life') { armReturnToChar(); return openLifeTab() }
     if (id === 'shop') { armReturnToChar(); return openShopTab() }
-    if (id === 'map') { armReturnToChar(); return openMapTab() }
     if (id === 'party') { armReturnToChar(); return openPartyTab() }
+    if (id === 'codex') { armReturnToChar(); return openMenuCoreTab('codex') }
+    if (id === 'menu') { armReturnToChar(); return openMenuCoreTab('menu') }
+    if (id === 'map') { armReturnToChar(); return openMapTab() }
     if (id === 'attendance') { armReturnToChar(); return openAttendanceTab() }
     if (id === 'ranking') { armReturnToChar(); return openRankingTab() }
     if (id === 'trade') { armReturnToChar(); return openTradeTab() }

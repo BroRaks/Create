@@ -1,0 +1,164 @@
+// kubejs/startup_scripts/Menu_Shared_v1.js
+// 🧭 메뉴 · 7탭 공용 정의 (v1 · 2026-12-20)
+//
+//   · 왼쪽 7탭 사이드 독(캐릭터 · 능력치 · 생활 · 상점 · 파티 · 도감 · 메뉴)의 순서·라벨·아이콘
+//   · 메뉴 화면 왼쪽 아이콘 카드(분류별 4열)의 목록
+//   · 메뉴 화면 오른쪽 '켜고 끄기' 설정 정의 · 기본값 · 저장 파일 키
+//   · 클라 ↔ 서버 채널 : menu:pref(설정 동기화) · menu:open(/메뉴 명령)
+//   · client_scripts 가 채우는 다리 그릇 : global.MenuCore.cli · global.MenuCore.cfg
+//
+// 이 파일은 startup 스크립트라서, 넣은 뒤 게임을 한 번 "재시작"해야 적용됩니다.
+//   startup_scripts/Menu_Shared_v1.js    ← 이 파일 (탭 · 카드 · 설정 정의 · 채널)
+//   server_scripts/Menu_Server_v1.js     (/메뉴 명령 · 설정 동기화 · 청소 알림음 설정 저장)
+//   client_scripts/Menu_Client_v1.js     (메뉴 · 능력치 · 도감 · 안내 화면 · 설정 파일 저장)
+global.MenuCore = (function () {
+  var VERSION = 1
+
+  // ── 왼쪽 7탭 사이드 독 ─────────────────────────────────────
+  //   9탭(캐릭터·상점·거래소·우편함·생활·지도·파티·출석·랭킹)을 7탭으로 줄이고
+  //   출석·랭킹·거래소·우편함·지도는 새 '메뉴' 화면 안으로 옮겼다 (2026-12-20 형락님).
+  //   glyph 는 life_parchment/icons.png 48x48 셀의 이름.
+  var TABS = [
+    { id: 'character', label: '캐릭터', glyph: 'knight' },
+    { id: 'stats', label: '능력치', glyph: 'crest' },
+    { id: 'life', label: '생활', glyph: 'sprout' },
+    { id: 'shop', label: '상점', glyph: 'coinbag' },
+    { id: 'party', label: '파티', glyph: 'party' },
+    { id: 'codex', label: '도감', glyph: 'book' },
+    { id: 'menu', label: '메뉴', glyph: 'gear' }
+  ]
+  // 서브 화면(출석 · 랭킹 · 거래소 · 우편함 · 그룹 보이스 · 메뉴 메인)은 왼쪽 독에서
+  //   '메뉴' 탭이 활성으로 보인다.
+  var MENU_TAB = 'menu'
+
+  // ── 메뉴 왼쪽 아이콘 카드 ──────────────────────────────────
+  //   icon 은 life_parchment/icons.png 아이콘 이름, voiceIcons 쪽은 atlas:'voice'.
+  //   실제 서버에 있는 기능만 — 누르면 바로 그 화면이 열린다.
+  var CATEGORIES = [
+    {
+      label: '소통 · 경제',
+      items: [
+        { id: 'mail', label: '우편함', icon: 'mail' },
+        { id: 'attendance', label: '출석', icon: 'calendar' },
+        { id: 'exchange', label: '거래소', icon: 'scales' },
+        { id: 'ranking', label: '랭킹', icon: 'crown' }
+      ]
+    },
+    {
+      label: '이동 · 모험',
+      items: [
+        { id: 'map', label: '지도', icon: 'map' },
+        { id: 'chunk', label: '영토 보호', icon: 'shield' },
+        { id: 'voice', label: '그룹 보이스', icon: 'mic', atlas: 'voice' },
+        { id: 'rename', label: '이름변경', icon: 'sort_name' }
+      ]
+    },
+    {
+      label: '안내 · 기타',
+      items: [
+        { id: 'rules', label: '서버 안내', icon: 'book' },
+        { id: 'keys', label: '조작 안내', icon: 'check' },
+        { id: 'pause', label: 'ESC 메뉴', icon: 'gear' }
+      ]
+    }
+  ]
+
+  // ── 오른쪽 '켜고 끄기' 설정 ────────────────────────────────
+  //   실제로 동작하는 클라이언트 설정만 둔다 (더미 토글 금지).
+  //     cleanupSound  청소 알림음      — 서버 ItemCleanup_Server 가 player persistentData 로 확인
+  //     cleanupBanner 청소 배너        — ItemCleanup_Client 가 그리기 전에 확인
+  //     chatTab       채팅 기본 탭     — Chat_Client 탭 [전체·파티·귀속말·시스템] 중 기본
+  //     hotkeyFix     겹친 키 자동 정리 — HotkeyLayout_Client 가 접속 시 1회 정리할지
+  //     jeiAutoHide   JEI 자동 숨김     — JeiToggle_Client 가 월드 입장 시 JEI 를 끌지
+  var SETTINGS = [
+    { id: 'cleanupSound', label: '청소 알림음', kind: 'toggle', def: 1 },
+    { id: 'cleanupBanner', label: '청소 배너', kind: 'toggle', def: 1 },
+    { id: 'chatTab', label: '채팅 기본 탭', kind: 'cycle', values: ['전체', '파티', '시스템'], def: 0 },
+    { id: 'hotkeyFix', label: '겹친 키 자동 정리', kind: 'toggle', def: 1 },
+    { id: 'jeiAutoHide', label: 'JEI 자동 숨김', kind: 'toggle', def: 1 }
+  ]
+  // 채팅 기본 탭 순환값(0 전체 · 1 파티 · 2 시스템) → Chat_Client 탭 번호
+  //   Chat_Client 탭 5종: 전체0 · 일반1 · 파티2 · 귓속말3 · 시스템4 (2026-12-20 일반 탭 추가)
+  var CHAT_TAB_IDS = [0, 2, 4]
+
+  // ── 채널 (클라 ↔ 서버) ─────────────────────────────────────
+  var CH = {
+    PREF: 'menu:pref',   // 클라 → 서버 { key, value }  설정 동기화 (서버가 확인하는 설정)
+    OPEN: 'menu:open'    // 서버 → 클라 {}  /메뉴 명령으로 메뉴 열기
+  }
+
+  // ── 클라이언트 설정 파일 ───────────────────────────────────
+  //   게임 폴더/config/.raks-menu-v1.txt  (패처 보존 영역 config/** 안)
+  //   "key=value" 한 줄씩.
+  var CFG_DIR = 'config'
+  var CFG_FILE = '.raks-menu-v1.txt'
+
+  // 서버가 저장해 두고 읽는 설정 키 (Menu_Server → player.persistentData)
+  var PREF_KEYS = { cleanupSound: true }
+  function isPrefKey(key) { return !!PREF_KEYS[String(key || '')] }
+  function prefStoreKey(key) { return 'raks_menu_' + String(key || '') }
+
+  // 클라이언트 메모리 설정 — Menu_Client 가 파일에서 읽어 채운다 (기본값은 여기서)
+  var cfg = {}
+  function settingById(id) {
+    for (var i = 0; i < SETTINGS.length; i++) {
+      if (SETTINGS[i].id === id) return SETTINGS[i]
+    }
+    return null
+  }
+  function defaultCfg() {
+    var out = {}
+    for (var i = 0; i < SETTINGS.length; i++) out[SETTINGS[i].id] = SETTINGS[i].def
+    return out
+  }
+  cfg = defaultCfg()
+
+  // 설정 정수값 — 범위를 벗어나면 기본값 (실제 스크립트들이 그대로 불러 쓴다)
+  function cfgInt(id) {
+    var def = settingById(id)
+    var d = def ? def.def : 0
+    var v = 0
+    try { v = cfg[id] } catch (e) { v = d }
+    v = Number(v)
+    if (isNaN(v)) v = d
+    v = Math.floor(v)
+    if (def && def.kind === 'toggle') return v ? 1 : 0
+    if (def && def.kind === 'cycle') {
+      if (v < 0 || v >= def.values.length) v = d
+      return v
+    }
+    return v
+  }
+  function cfgReset() {
+    var d = defaultCfg()
+    for (var k in d) cfg[k] = d[k]
+    return cfg
+  }
+
+  // 다리 그릇 — client 스크립트가 채운다:
+  //   cli.openTab(id)     Menu_Client  (menu | stats | codex | character | life | shop | party)
+  //   cli.openMenu()      Menu_Client
+  //   cli.chatSetTab(i)   Chat_Client   (0 전체 · 1 파티 · 3 시스템)
+  //   cli.chatGetTab()    Chat_Client
+  var cli = {}
+
+  return {
+    VERSION: VERSION,
+    TABS: TABS,
+    MENU_TAB: MENU_TAB,
+    CATEGORIES: CATEGORIES,
+    SETTINGS: SETTINGS,
+    CHAT_TAB_IDS: CHAT_TAB_IDS,
+    CH: CH,
+    CFG_DIR: CFG_DIR,
+    CFG_FILE: CFG_FILE,
+    isPrefKey: isPrefKey,
+    prefStoreKey: prefStoreKey,
+    cfg: cfg,
+    cfgInt: cfgInt,
+    cfgReset: cfgReset,
+    defaultCfg: defaultCfg,
+    settingById: settingById,
+    cli: cli
+  }
+})()
