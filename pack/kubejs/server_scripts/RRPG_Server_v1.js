@@ -11,7 +11,7 @@
 //   · 건물형 장식(보초탑·유적 탑·제단)은 속을 채운 단단한 블록으로 지어 안에 들어갈 수 없다.
 //   · 모양·높이·구역·바이옴·도로·연못·강·협곡·POI 는 startup 의 RRPG_World_Shared_v1.js 가 단일 정의한다.
 //   · 블록 약 300만 개를 한 틱에 배치하면 서버 워치독이 죽이므로 ServerEvents.tick 에서
-//     매 틱 20ms/3,200블록 예산(기존 5ms/800의 4배속)으로 나눠 짓는 분할 생성기(rrpgBuildTick)로 만든다.
+//     매 틱 40ms/6,400블록 예산(기존 20ms/3,200의 2배속)으로 나눠 짓는 분할 생성기(rrpgBuildTick)로 만든다.
 //     진행률은 콘솔 로그 + RRPG 차원 플레이어 액션바로 안내하고, 완료 표식은 rrpg_built_v7.
 //   · 구버전(v6 · v5 반경 580 · v4 반경 300 · v3 반경 96) 섬이 있던 서버는 첫 부팅 때 옛 섬 영역을 비우고 새 섬을 지으며,
 //     완료 전까지 플레이어를 안전한 광장(또는 재생성 대기 발판)으로 옮긴다.
@@ -133,10 +133,12 @@ var RRPG_RESCUE_COUNT = 0
 var RRPG_JOB = null
 // 기존 섬 모래·자갈 지지층 1회 복구 작업 상태 (null 이면 복구 중 아님)
 var RRPG_REPAIR = null
-// 2026-12-20 지시 — 기존 5ms/800의 4배속(20ms/3,200블록). 1틱 50ms 이내라 워치독에 안전하고 생성 시간이 1/4로 줄어든다.
+// 2026-12-20 지시 — 기존 20ms/3,200블록의 2배속(40ms/6,400블록). 생성 시간이 절반으로 줄어든다.
+//   · 1틱 목표 50ms 중 40ms를 생성에 쓰므로 생성 중에는 TPS가 떨어질 수 있다(워치독 60초와는 무관).
 //   · fill 명령 1회 한도 32,768블록(rrpgFullClearCmds)·forceload 238청크(≤256) 한도는 그대로 지킨다.
-var RRPG_TICK_BUDGET_MS = 20
-var RRPG_MAX_OPS_PER_TICK = 3200
+//   · 모래·자갈 복구 스캔(rrpgRepairTick)도 같은 예산을 공유해 함께 2배속이 된다.
+var RRPG_TICK_BUDGET_MS = 40
+var RRPG_MAX_OPS_PER_TICK = 6400
 
 function rrpgWarnOnce(key, err) {
   if (RRPG_WARNED[key]) return
