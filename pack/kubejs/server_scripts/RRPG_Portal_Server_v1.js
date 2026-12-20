@@ -11,7 +11,9 @@
 //   3) 지도 동작 (클라 → 서버 rrpg:map_act):
 //        open / refresh / warp(해금된 마을로 워프 — 미생성 섬이면 자동 생성 후 안전 좌표로)
 //        / nav(목표 POI 길 안내 시작) / nav_stop
-//   4) 길 안내 : 목표까지 매 20틱 액션바 '🧭 [목표명] 북동쪽 145m' · 반경 6블록 도착 시 자동 완료.
+//   4) 길 안내 : 목표까지 반경 6블록 도착 판정(20틱마다) → 도착 시 완료 알림만 보낸다.
+//      · 방향·거리 표시는 2026-12-20 부터 클라 HUD 3D 위치 핑(RRPG_NavPing_Client_v1.js)이 담당.
+//      · 다른 차원으로 나가면 저장된 길 안내를 자동 해제하고 상태를 다시 보낸다.
 //   5) 명령어 : /대륙지도 · /RRPG지도 (+ /rrpg지도) — 지도 UI 열기
 //               /RRPG포탈 해금 <섬id|전체> · /RRPG포탈 초기화 (+ /rrpg포탈) — OP(권한 2) 전용
 //
@@ -34,7 +36,6 @@
   var WARNED = {}
   var NAV_TICK_FALLBACK = 0
   var PACKET_LOG = { titles: 0, sounds: 0 }
-  var DIRS = ['북쪽', '북동쪽', '동쪽', '남동쪽', '남쪽', '남서쪽', '서쪽', '북서쪽']
 
   function warnOnce(key, err) {
     if (WARNED[key]) return
@@ -309,17 +310,10 @@
   // ══════════════════════════════════════════════════════════════
   // 5) 길 안내
   // ══════════════════════════════════════════════════════════════
-  function compass8(dx, dz) {
-    // 북 = -Z, 동 = +X. 0°=북, 시계 방향
-    var deg = Math.atan2(dx, -dz) * 180 / Math.PI
-    if (deg < 0) deg += 360
-    var idx = Math.round(deg / 45) % 8
-    return DIRS[idx]
-  }
-  function navLine(nav, px, pz) {
+  // 수평 거리(m) — 방향·거리 문구는 클라 HUD 위치 핑이 그린다(서버는 도착 판정만 한다).
+  function navDistance(nav, px, pz) {
     var dx = nav.x - px, dz = nav.z - pz
-    var dist = Math.sqrt(dx * dx + dz * dz)
-    return { dist: dist, text: '🧭 [' + nav.name + '] ' + compass8(dx, dz) + ' ' + Math.round(dist) + 'm' }
+    return Math.sqrt(dx * dx + dz * dz)
   }
   function startNav(p, poiId) {
     var poi = W.poiById(poiId)
@@ -338,14 +332,7 @@
     }
     var nav = { poi: poi.id, x: poi.x, z: poi.z, name: poi.name }
     writeNav(p, nav)
-    var px = Number(p.x), pz = Number(p.z)
-    if (isFinite(px) && isFinite(pz)) {
-      var line = navLine(nav, px, pz)
-      actionBar(p, line.text)
-      sendState(p, { open: 0, msg: '🧭 [' + poi.name + '] 길 안내를 시작했어요. (' + compass8(nav.x - px, nav.z - pz) + ' ' + Math.round(line.dist) + 'm)', msgOk: true })
-    } else {
-      sendState(p, { open: 0, msg: '🧭 [' + poi.name + '] 길 안내를 시작했어요.', msgOk: true })
-    }
+    sendState(p, { open: 0, msg: '🧭 [' + poi.name + '] 길 안내를 시작했어요. 화면의 위치 핑을 따라가세요.', msgOk: true })
     return true
   }
   function stopNav(p, msg) {
@@ -369,13 +356,20 @@
     if (!p) { try { p = event.getEntity() } catch (e1) { p = null } }
     if (!p) return
     try { if (typeof p.isFake === 'function' && p.isFake()) return } catch (e2) {}
-    if (dimString(p) !== DIM) return
     var age = Number(p.age)
     if (!isFinite(age)) {
       NAV_TICK_FALLBACK = (NAV_TICK_FALLBACK + 1) % 10000
       age = NAV_TICK_FALLBACK
     }
     if (age % 20 !== 0) return
+    if (dimString(p) !== DIM) {
+      // 다른 차원으로 나갔으면 길 안내 해제 — 클라 HUD 핑·지도 표시를 깔끔히 지운다(메시지 없음)
+      if (readNav(p)) {
+        writeNav(p, null)
+        sendState(p, { open: 0 })
+      }
+      return
+    }
     var px = Number(p.x), pz = Number(p.z)
     if (!isFinite(px) || !isFinite(pz)) return
 
@@ -400,12 +394,10 @@
       }
     }
 
-    // 2) 길 안내 — 매 20틱 액션바 + 도착 판정
+    // 2) 길 안내 — 20틱마다 도착 판정만 (방향·거리 표시는 클라 HUD 3D 위치 핑이 실시간으로 그린다)
     var nav = readNav(p)
     if (nav) {
-      var line = navLine(nav, px, pz)
-      if (line.dist <= NAV_DONE_R) completeNav(p, nav)
-      else actionBar(p, line.text)
+      if (navDistance(nav, px, pz) <= NAV_DONE_R) completeNav(p, nav)
     }
   }
 

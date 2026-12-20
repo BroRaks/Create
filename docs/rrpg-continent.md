@@ -10,12 +10,13 @@ NeoForge 1.21.1 / KubeJS 2101.7.2 기준. 기존 `kubejs:rrpg` 공허 차원의 
 |---|---|
 | `kubejs/startup_scripts/RRPG_World_Shared_v1.js` | 채널(`rrpg:map_state`·`rrpg:map_act`) · 액션 · **4대륙 9섬 64 POI 데이터 표** · 맵 위 표시 좌표(`mx,my`) · 픽셀 실루엣 톤 · 지형 함수(`shapeRadius`/`terrainHeight`) · 해금 CSV 도우미 · `global.RRPGWorld`(서버/클라 다리 그릇 `srv`·`cli`) |
 | `kubejs/server_scripts/RRPG_Continent_Server_v1.js` | **온디맨드 테마 섬 생성기**(네이티브 `Level.setBlock` + `fillbiome`) · 마을/포탈 제단/보스 투기장/시련의 탑·정예 거처·사신 출몰지/사냥터 랜드마크/외곽 담장 · 보호 · 테마 섬 안전지대·몹 레벨·구역 안내 · 공허 구제 대상 계산 · `/RRPG대륙생성` |
-| `kubejs/server_scripts/RRPG_Portal_Server_v1.js` | 플레이어별 **포탈 해금** · 자동 해금(마을 중심·포탈 제단 반경 4) · 포탈 우클릭 이동 · **지도 워프** · **길 안내(네비게이션)** · `/대륙지도`·`/RRPG지도` · `/RRPG포탈 해금|초기화` |
-| `kubejs/client_scripts/RRPG_Map_Client_v1.js` | **대륙 지도 UI**(`/대륙지도`·`/RRPG지도` 명령어 전용) — 파스텔 블루 바다, 9섬 픽셀 실루엣, 마커 12종, 툴팁, 선택 패널, 길 안내 탭, 대륙 필터, 줌, 드래그 |
+| `kubejs/server_scripts/RRPG_Portal_Server_v1.js` | 플레이어별 **포탈 해금** · 자동 해금(마을 중심·포탈 제단 반경 4) · 포탈 우클릭 이동 · **지도 워프** · **길 안내(네비게이션 — 20틱마다 도착 판정만, 다른 차원 이탈 시 자동 해제)** · `/대륙지도`·`/RRPG지도` · `/RRPG포탈 해금|초기화` |
+| `kubejs/client_scripts/RRPG_Map_Client_v1.js` | **대륙 지도 UI**(`/대륙지도`·`/RRPG지도` 명령어 전용) — 파스텔 블루 바다, 9섬 픽셀 실루엣, 마커 12종, 툴팁, 선택 패널, 길 안내 탭, 대륙 필터, 줌, 드래그 · `rrpg:map_state` 수신(`st.nav`) |
+| `kubejs/client_scripts/RRPG_NavPing_Client_v1.js` | **길 안내 3D 위치 핑 HUD**(`RenderGuiEvent$Post`) — 시야 안 골드 핀+이름·실시간 거리 배지+펄스 링 / 시야 밖 가장자리 클램프+방향 화살표+배지 / 지도 화면·F1·다른 차원·중지/도착 시 숨김 |
 | `kubejs/server_scripts/RRPG_Server_v1.js` | 기존 시작 섬 스크립트 — **최소 연계만** 추가(아래 표) |
 
 > ※ startup 파일을 바꿨으므로 게임 **재시작**이 필요합니다. 접속하는 모든 클라이언트도
-> `RRPG_World_Shared_v1.js`·`RRPG_Map_Client_v1.js` 를 각자 받아야 지도 UI가 보입니다.
+> `RRPG_World_Shared_v1.js`·`RRPG_Map_Client_v1.js`·`RRPG_NavPing_Client_v1.js` 를 각자 받아야 지도 UI·3D 위치 핑이 보입니다.
 
 ### `RRPG_Server_v1.js` 연계(최소 수정)
 
@@ -127,8 +128,21 @@ NeoForge 1.21.1 / KubeJS 2101.7.2 기준. 기존 `kubejs:rrpg` 공허 차원의 
 - **워프**: 해금된 마을만 허용. 미생성 섬이면 `ensureIsland` 후 `execute in kubejs:rrpg run tp <name> <중심+0.5> 65 <중심+0.5> 0 0`.
   RRPG 밖에서 워프하면 기존 `/생활월드` 와 같은 `rrpg_return_pos` 에 복귀 좌표를 저장합니다.
 - **길 안내**: 목표는 해금된 섬의 POI. `player.persistentData.rrpg_nav_target` = `poiId|x|z|이름`.
-  20틱마다 액션바 `🧭 [벚꽃 숲] 남서쪽 37m` (8방향 + 거리 m), 반경 6블록 안이면 자동 완료(타이틀·사운드·상태).
-  워프·포탈 이동·해금 초기화 때 자동 해제됩니다.
+  - 시작: 상태 메시지 `🧭 [벚꽃 숲] 길 안내를 시작했어요. 화면의 위치 핑을 따라가세요.` + `rrpg:map_state`(`nav`, `navX`, `navZ`, `navName`).
+  - 서버는 20틱마다 **도착 판정만** 합니다 — 반경 6블록(`NAV_DONE_R`) 안이면 자동 완료(도착 액션바 `🧭 [벚꽃 숲] 도착!` · 채팅 · 사운드 · 상태).
+    (2026-12-20 형락님 요청 "지금처럼 서쪽 몇미터말고 핑찍히고 핑과 나의 거리 계산해서 몇미터" 로 **20틱 액션바 방향·거리 문구 제거** — 방향·거리는 클라 HUD 3D 위치 핑이 실시간으로 표시)
+  - 워프·포탈 이동·해금 초기화 때 자동 해제되며, **다른 차원으로 나가면**(20틱 tick 에서 감지) 저장된 길 안내를 해제하고 상태(`nav` 빈 값)를 다시 보냅니다.
+- **길 안내 3D 위치 핑 HUD** (`RRPG_NavPing_Client_v1.js` · `RenderGuiEvent$Post` · `mc.screen == null` 일 때만):
+  - 조건: `st.nav.on` · `state.dim` 과 클라 실제 차원이 모두 `kubejs:rrpg` · `hideGui` 아님 · 도착 반경 6블록 밖.
+  - 목적지 핑 좌표: `(navX, 68, navZ)` (지면 y=64·발 y=65 위 적정 높이 `PING_Y=68`).
+  - 카메라: `mc.gameRenderer.getMainCamera()` 의 `getPosition()`(Vec3 `x()/y()/z()`) · `getYRot()` · `getXRot()`(3인칭 포함), 실패 시 `player.getEyePosition()`·`getYRot()`·`getXRot()` 대체.
+    FOV 는 `mc.options.fov().get()`(OptionInstance<Integer> · 기본 70 · 20~130 밖이면 70).
+  - **3D→2D 투영**: yaw 0=+Z(남)·90=-X(서), pitch 양수=아래 인 마인크래프트 카메라 기저(`forward/right/up`)를 만들어
+    `ndcX = (right·d / forward·d) / (tan(fov/2)·aspect)`, `ndcY = (up·d / forward·d) / tan(fov/2)` → 화면 `(w/2 + ndcX·w/2, h/2 − ndcY·h/2)`.
+  - **시야 안**(투영점이 안전 여백 `[좌우 28px · 상하 36px]` 안): 골드 다이아몬드 핀(어두운 외곽 + 금색 몸통 + 에메랄드 코어) + 금색 펄스 링(1400ms 주기) + 핀 위쪽 **반투명 다크 배지**(올리브 테두리 · 목적지 이름 · 에메랄드색 실시간 거리 `37m`).
+  - **시야 밖**(화면 밖 또는 카메라 뒤): 중심→목표 방향(뒤쪽은 상대 방위 yaw 차이의 좌우 + 상대 고도)으로 가장자리 안전 여백에 **클램프**하고, 바깥을 향하는 **금색 화살표 포인터**(에메랄드 점) + 안쪽 배지(이름 · 실시간 거리).
+  - **거리**: 매 프레임 플레이어 `(px, pz)` 와 핑 `(tx, tz)` 의 수평 거리 `sqrt(dx²+dz²)` → `Math.round` + `m` (예 `142m`).
+  - **사라짐**: 길 안내 중지/도착 상태 수신(`nav` 빈 값) · 도착 반경 6블록 안(패킷 전에도 즉시 숨김) · 다른 차원 · 지도 등 Screen 열림 · F1(`hideGui`).
 
 ## 대륙 지도 UI (`RRPG_Map_Client_v1.js`)
 
@@ -154,6 +168,8 @@ NeoForge 1.21.1 / KubeJS 2101.7.2 기준. 기존 `kubejs:rrpg` 공허 차원의 
   | 내 위치 | 흰색 핀(`나`) |
   | 길 안내 목표 | 금색 깃발 + 점선 |
 
+- **인게임 HUD**(지도 화면 밖): 위의 `RRPG_NavPing_Client_v1.js` 3D 위치 핑이 지도 UI 의 길 안내와 같은 `st.nav` 상태를 공유해 표시됩니다.
+
 - **마커 조작**: 호버 → 툴팁(이름 · 종류 · 권장 레벨 · 해금 여부 · 설명 2줄) /
   클릭 → 선택 패널(이름 · 종류 · 레벨 + `[이동하기]`(마을 · 해금 시 활성) · `[길 안내]` · `[닫기]`) /
   **해금 마을 더블클릭(450ms 이내)** → 즉시 워프 후 화면 닫힘 / 잠긴 마을·지역은 버튼 비활성 + 토스트 안내.
@@ -166,16 +182,22 @@ NeoForge 1.21.1 / KubeJS 2101.7.2 기준. 기존 `kubejs:rrpg` 공허 차원의 
 
 - `python3 audit_qa/run_all.py` (KJ_PACK=work/Create_rrpg_continent/pack/kubejs) — **ALL PASS**
   (Rhino 파스 86파일 · 재선언 0 · 블록 스코프 0 · 규칙 린트 fatal 0 · 이벤트 0 unknown · 채널 0 불일치 · 로드 스모크 통과).
-- `python3 rrpg_continent_qa/run_qa.py` — 전용 QuickJS 하네스 **339항목 ALL PASS**:
+- `KJS_REPO=work/Create_navping/pack/kubejs python3 rrpg_continent_qa/run_qa.py` — 전용 QuickJS 하네스 **342항목 ALL PASS**:
   - 구문·재선언·스코프·린트 · 배치 블록 ID 레지스트리 대조
   - 공용 데이터(9섬·64 POI·마커 간격·실루엣 5톤·지형 함수·해금 CSV)
   - 부팅 시 시작 섬만 · 지도 워프 온디맨드 생성 · 8개 섬 전수 생성(지형/`fillbiome`/마을/포탈 제단/보스 투기장/시련 탑·정예 거처·사신 출몰지/사냥터 랜드마크/흙길/외곽 담장/공허 분리/재생성 결정성)
   - 보호(파괴·설치·폭발 · OP 허용) · 테마 섬 안전지대 · 몹 레벨 · 공허 구제(해금 섬 기준) · 구역 안내
   - 포탈 자동 해금(마을 중심·포탈 반경 4 · 6.5블록 밖 미해금) · 로드스톤/관문 우클릭 포탈 · OP 명령 · 지도 명령
-  - 길 안내 8방향·거리·도착·중지·거부
+  - 길 안내 시작 상태 메시지(위치 핑 안내) · 20틱 액션바 방향·거리 문구 없음 · 반경 6 도착 완료 · 다른 차원 이탈 자동 해제 · 중지 · 거부
   - 클라이언트: 렌더 · 탭 · 대륙 필터 6단계 · 줌 버튼/휠 · 드래그 · 호버 툴팁(해금/잠김) · 클릭 선택 · 더블클릭 워프 · 잠긴 마을 거부 · `[이동하기]` · `[길 안내]` · 길 안내 탭 목록/중지 · ESC/✕ 닫기 · 명령어 열기 · N 단축키 제거(핸들러 미등록·N 열기/닫기 불가) · heartbeat · 토스트 4초 만료
+- `python3 rrpg_navping_qa/run_qa.py` — 3D 위치 핑 전용 QuickJS 하네스 **78항목 ALL PASS**:
+  - 정적(esprima·재선언·블록 스코프·린트 fatal · 1.21.1 공식 API 이름 `javap` 검증 목록)
+  - 거리/각도/카메라 기저 · 3D→2D 투영(정면·좌우·위·pitch·FOV 70/110·뒤쪽·도착 반경 6·기본 높이 68)
+  - 가장자리 클램프(좌우 28 · 상하 36 · 대각·영벡터·작은 화면) · HUD 렌더(핀·펄스·배지·화살표·숨김 조건·3인칭·카메라 실패 대체) · 서버 연계
+  - 미리보기 ops → `rrpg_navping_qa/preview_ping.py`
 - `KJS_REPO=work/Create_rrpg_continent/pack/kubejs python3 rrpg_qa/run_qa.py` — 기존 RRPG 539항목 **ALL PASS** (연계 수정 후 회귀 없음).
 - **미리보기 PNG**(실제 `RRPG_Map_Client_v1.js` 를 quickjs 목에서 렌더한 `GuiGraphics.fill/drawString` 기록을 1280×720 으로 다시 칠함):
   - `downloads/RRPG_대륙지도_미리보기.png` — 기본 화면(전체 대륙 · 시작/벚꽃 숲/호박숲 해금 · 시작 광장→벚꽃 숲 길 안내)
   - `downloads/RRPG_대륙지도_미리보기_호버.png` · `…_선택.png` · `…_길안내.png` · `…_대륙필터.png`
   - 생성기: `rrpg_continent_qa/preview.py` (run_qa.py 가 `last_ops.json` 을 남기면 언제든 다시 렌더 가능)
+- **길 안내 3D 핑 미리보기**: `downloads/RRPG_길안내_핑_미리보기.png` — 실제 `RRPG_NavPing_Client_v1.js` 의 `RenderGuiEvent$Post` 렌더 기록을 인게임 스크린샷 스타일 장면 위에 합성(왼쪽: 시야 안 골드 핀·이름·`37m` 배지, 오른쪽: 시야 밖 가장자리 금색 화살표·배지). 생성기 `rrpg_navping_qa/preview_ping.py`.
