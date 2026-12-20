@@ -6,15 +6,15 @@
 //   30 · 20 · 10초 전에는 각 1회(약 2.5초 표시) 배너만 띄우고,
 //   5 · 4 · 3 · 2 · 1초 전에는 1초씩 이어서 카운트다운 배너를 띄운 뒤 정리하고,
 //   몇 개를 지웠는지 · 몇 개를 안전하게 남겼는지 완료 배너로 알린다(채팅 방송 없음).
-//   알림음(block.note_block.pling)은 30 · 3 · 2 · 1초에 울린다 — 30·3·2초는 피치 1.0,
-//   1초는 피치 1.5 로 올려 '땡!'. 20 · 10 · 5 · 4초는 무음(배너만).
+//   알림음(block.note_block.pling)은 30 · 5 · 4 · 3 · 2 · 1초에 울린다 — 30·5·4·3·2초는 피치 1.0,
+//   1초는 피치 1.5 로 올려 '땡!'. 20 · 10초는 무음(배너만).
 //   서버 렉의 큰 몫이 바닥 아이템이므로, 몹·기계·설치물은 손대지 않는다.
 //
 // ── 알림 (2026-12-20 변경 — 형락님 요청) ────────────────────────
 //   · 배너 : 접속자 전원에게 cleanup:banner 패킷 { kind, sec, title, sub, sound, holdMs }
 //            → client_scripts/ItemCleanup_Client_v1.js 가 RenderGuiEvent$Post 에서 그린다
-//   · 소리 : 30 · 3 · 2 · 1초에만 player.playNotifySound(NOTE_BLOCK_PLING, PLAYERS, 1.0, 피치)
-//            30·3·2초 = 1.0 · 1초 = 1.5 (20 · 10 · 5 · 4초는 무음)
+//   · 소리 : 30 · 5 · 4 · 3 · 2 · 1초에만 player.playNotifySound(NOTE_BLOCK_PLING, PLAYERS, 1.0, 피치)
+//            30·5·4·3·2초 = 1.0 · 1초 = 1.5 (20 · 10초는 무음)
 //   · 채팅 : 접속자 전원 공지 없음. OP 명령 응답(reply)과 콘솔 로그만 남긴다
 //   · 공용 상수(문구 · 색 · 배치 · 피치) : startup_scripts/ItemCleanup_Shared_v1.js
 //
@@ -184,7 +184,7 @@
   // ══════════════════════════════════════════════════════════════
   // 2. 알림 — 핫바 위 배너 패킷 + 알림음 (채팅 방송 없음)
   //    · 배너 : 접속자 전원에게 cleanup:banner 패킷 (클라이언트가 그림)
-  //    · 소리 : 30 · 3 · 2 · 1초에만 그 플레이어에게 playNotifySound (30·3·2초 1.0 · 1초 1.5)
+  //    · 소리 : 30 · 5 · 4 · 3 · 2 · 1초에만 그 플레이어에게 playNotifySound (30·5·4·3·2초 1.0 · 1초 1.5)
   // ══════════════════════════════════════════════════════════════
   function onlinePlayers(server) {
     var list = []
@@ -227,7 +227,7 @@
   }
   function soundPitchFor(sec) {
     if (SH && typeof SH.soundPitch === 'function') { try { return Number(SH.soundPitch(sec)) || 0 } catch (e1) {} }
-    if (sec === 30 || sec === 3 || sec === 2) return 1.0
+    if (sec === 30 || sec === 5 || sec === 4 || sec === 3 || sec === 2) return 1.0
     if (sec === 1) return 1.5
     return 0
   }
@@ -281,7 +281,7 @@
     } catch (e2) { return null }
   }
 
-  // 그 초(30 · 3 · 2 · 1)에만 그 플레이어에게 알림음을 보낸다 (30·3·2초 1.0 · 1초 1.5).
+  // 그 초(30 · 5 · 4 · 3 · 2 · 1)에만 그 플레이어에게 알림음을 보낸다 (30·5·4·3·2초 1.0 · 1초 1.5).
   //   단, 메뉴 화면에서 '청소 알림음'을 끈 플레이어('raks_menu_cleanupSound' = '0')에게는 보내지 않는다 (2026-12-20).
   function playCountdownSound(player, sec) {
     if (!player) return false
@@ -334,7 +334,7 @@
       sound: pitch > 0 ? pitch : 0,
       holdMs: hold
     })
-    if (!(pitch > 0)) return   // 20 · 10 · 5 · 4초 등에는 소리 없음 (화면 배너만)
+    if (!(pitch > 0)) return   // 20 · 10초 등에는 소리 없음 (화면 배너만)
     var players = onlinePlayers(server)
     for (var i = 0; i < players.length; i++) {
       try { playCountdownSound(players[i], sec) } catch (e1) {}
