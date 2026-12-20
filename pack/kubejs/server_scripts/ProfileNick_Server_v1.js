@@ -7,17 +7,23 @@
 //   사망 문구·발전과제 제목이 영어로 굳는다. 그래서 Component 트리(TranslatableContents 의 key·args,
 //   PlainTextContents 의 text, siblings)를 그대로 두고 이름 부분만 재귀 치환해서 보낸다.
 //   (Component.getString()/Text.gray 폴백은 컴포넌트 처리·전송이 실패했을 때만 쓴다.)
+//
+// 2026-12-20: 발전과제 줄에는 보이지 않는 분류 표식(Style.insertion)을 단다.
+//   기본(minecraft:) 발전과제 = 'chat:adv_basic' → 클라이언트 전체 탭에도 뜬다.
+//   그 밖(모드·커스텀) 발전과제 = 'chat:adv_mod' → 시스템 탭에만 뜨고 전체에는 안 뜬다.
 (function () {
   var McChatFormatting = null
   var McComponent = null
   var McMutableComponent = null
   var McTranslatableContents = null
   var McPlainTextContents = null
+  var McStyle = null
   try { McChatFormatting = Java.loadClass('net.minecraft.ChatFormatting') } catch (eCF) { McChatFormatting = null }
   try { McComponent = Java.loadClass('net.minecraft.network.chat.Component') } catch (eC) { McComponent = null }
   try { McMutableComponent = Java.loadClass('net.minecraft.network.chat.MutableComponent') } catch (eM) { McMutableComponent = null }
   try { McTranslatableContents = Java.loadClass('net.minecraft.network.chat.contents.TranslatableContents') } catch (eT) { McTranslatableContents = null }
   try { McPlainTextContents = Java.loadClass('net.minecraft.network.chat.contents.PlainTextContents') } catch (eP) { McPlainTextContents = null }
+  try { McStyle = Java.loadClass('net.minecraft.network.chat.Style') } catch (eSty) { McStyle = null }
 
   function nickOf(player) {
     try {
@@ -206,9 +212,20 @@
     } catch (e2) {}
     return comp
   }
-  function broadcastComp(server, comp) {
+  // 보이지 않는 분류 표식 — Style.insertion 은 화면에 그려지지 않는다 (Chat_Server_v1 과 같은 방식)
+  function withMark(comp, mark) {
+    if (!McStyle || !comp || !mark) return comp
+    try {
+      var st = null
+      try { st = comp.getStyle() } catch (e1) { st = null }
+      if (st && typeof st.withInsertion === 'function') return comp.withStyle(st.withInsertion(String(mark)))
+      return comp.withStyle(McStyle.EMPTY.withInsertion(String(mark)))
+    } catch (e) { return comp }
+  }
+  function broadcastComp(server, comp, mark) {
     if (!server || !comp) return false
     var out = grayOfComponent(comp)
+    if (mark) out = withMark(out, mark)
     try { server.tell(out); return true } catch (e0) {}
     var sent = false
     try {
@@ -312,12 +329,21 @@
     var server = null
     try { server = player.server } catch (eSrv) { server = null }
     if (!server) return
+    // 기본 발전과제만 전체 탭에도 — minecraft: 네임스페이스(또는 네임스페이스 없는 바닐라 경로)만 기본으로 본다
+    var advId = String(id || '').toLowerCase()
+    var isBasic = advId.indexOf('minecraft:') === 0 ||
+      (advId.indexOf(':') < 0 && /^(story|nether|end|adventure|husbandry)\//.test(advId))
+    var advMark = isBasic ? 'chat:adv_basic' : 'chat:adv_mod'
     try {
-      var out = literalOf(displayOf(player) + '님이 발전과제 [') // 제목 Component 를 그대로 끼워 클라이언트 언어로 번역
-      if (out) {
+      var head = literalOf(displayOf(player) + '님이 발전과제 [') // 제목 Component 를 그대로 끼워 클라이언트 언어로 번역
+      var out = literalOf('')
+      if (out && head) {
+        // 빈 루트 표식은 전송 중 떨어질 수 있어 첫 글자 조각에도 같은 표식을 단다
+        out = withMark(out, advMark)
+        appendComp(out, withMark(head, advMark))
         appendComp(out, titleComp)
         appendComp(out, literalOf(']을(를) 달성했습니다'))
-        if (broadcastComp(server, out)) return
+        if (broadcastComp(server, out, advMark)) return
       }
     } catch (eComp) {
       console.error('[ProfileNick] 발전과제 컴포넌트 처리 실패: ' + eComp)

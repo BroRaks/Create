@@ -1,5 +1,5 @@
 // kubejs/client_scripts/Chat_Client_v1.js
-// 채팅 확장 클라이언트 — ① 채팅 이름 우클릭 메뉴 ② 채팅 탭(전체 / 파티 / 귓속말 / 시스템)
+// 채팅 확장 클라이언트 — ① 채팅 이름 우클릭 메뉴 ② 채팅 탭(전체 / 일반 / 파티 / 귓속말 / 시스템)
 //
 // 필요 파일
 //   kubejs/server_scripts/Chat_Server_v1.js       (chat:who · chat:invite · chat:party_msg · chat:whisper_msg)
@@ -25,9 +25,11 @@
 //     텍스처가 없거나 blit 이 실패하면 그 조각만 fill 그리기로 폴백한다.
 //
 // 동작
-//   · 채팅창(ChatScreen) 왼쪽 아래, 입력줄 바로 위 빈 띠에 [전체][파티][귓속말][시스템] 탭을 그린다.
+//   · 채팅창(ChatScreen) 왼쪽 아래, 입력줄 바로 위 빈 띠에 [전체][일반][파티][귓속말][시스템] 탭을 그린다.
 //     한글패치 모드의 [한글]/[ENG] 표시 자리(height-27 ~ height-16)를 비켜 탭을 height-39 에 앉힌다 (아래 TAB_TOP).
-//     탭을 누르면 그 분류의 메시지만 보인다 (전체 = 모두, 파티 = 파티 채팅, 귓속말 = 귓속말, 시스템 = 입장·알림 등).
+//     탭을 누르면 그 분류의 메시지만 보인다 (전체 = 모드 발전과제만 빼고 모두, 일반 = 일반 채팅만,
+//     파티 = 파티 채팅, 귓속말 = 귓속말, 시스템 = 입장·알림·발전과제 전부).
+//     발전과제는 기본(minecraft:)만 전체에도 뜨고, 그 밖(모드·커스텀)은 시스템 탭에만 뜬다 (2026-12-20).
 //     '파티' 탭에서 글을 치면 /파티 를 치지 않아도 파티원에게만 간다 (ClientChatEvent → chat:party_msg).
 //     '귓속말' 탭에서 글을 치면 마지막 귓속말 상대에게 간다 (ClientChatEvent → chat:whisper_msg,
 //     상대는 서버가 기억하고 chat:whisper_peer 로 알려 준다. 상대가 없으면 서버가 안내를 띄운다).
@@ -52,7 +54,9 @@
 //     · 이 경로에서 예외가 두 번 나면 5초만 쉽다 (이번 판 내내 끄지 않는다 — 조용히 안 뜨는 상태 방지)
 //
 // 분류 표식 (Profile_Server_v18 · Chat_Server_v1 이 심는다)
-//   줄 맨 앞 Style.insertion = 'chat:player' | 'chat:party' | 'chat:whisper'  → 화면에는 안 보이고 분류에만 쓴다
+//   줄 맨 앞 Style.insertion = 'chat:player' | 'chat:party' | 'chat:whisper'
+//                              | 'chat:adv_basic'(기본 발전과제) | 'chat:adv_mod'(그 밖 발전과제, ProfileNick_Server_v1)
+//                              → 화면에는 안 보이고 분류에만 쓴다
 //   표식이 없는 바닐라 귓속말(/w 선택자 등 서버가 못 가로챈 것)은 번역 키·문구로 귓속말로 분류한다
 //   이름 부분 Style.insertion = 아이디                         → 우클릭 대상 식별
 //
@@ -523,8 +527,8 @@
   // ══════════════════════════════════════════════
   // 탭
   // ══════════════════════════════════════════════
-  var TAB_ALL = 0, TAB_PARTY = 1, TAB_WHISPER = 2, TAB_SYS = 3
-  var TAB_LABELS = ['전체', '파티', '귓속말', '시스템']
+  var TAB_ALL = 0, TAB_GENERAL = 1, TAB_PARTY = 2, TAB_WHISPER = 3, TAB_SYS = 4
+  var TAB_LABELS = ['전체', '일반', '파티', '귓속말', '시스템']
   var tab = TAB_ALL
   var lastWhisper = { name: '', nick: '' }   // 서버(chat:whisper_peer)가 알려 주는 마지막 귓속말 상대
 
@@ -567,6 +571,7 @@
     if (!comp || depth > 6) return ''
     var ins = compInsertion(comp)
     if (ins === 'chat:party' || ins === 'chat:whisper' || ins === 'chat:player') return ins
+    if (ins === 'chat:adv_basic' || ins === 'chat:adv_mod') return ins
     try {
       var sibs = comp.getSiblings()
       if (sibs) {
@@ -644,11 +649,14 @@
   }
 
   // 'chat' = 일반 플레이어 채팅 · 'party' = 파티 채팅 · 'whisper' = 귓속말 · 'system' = 그 밖(입장·알림)
+  // 'adv_basic' = 기본(minecraft:) 발전과제 · 'adv_mod' = 모드·커스텀 발전과제 (시스템 탭에만)
   function kindOf(comp, fromPlayer) {
     var ins = findMark(comp, 0)
     if (ins === 'chat:party') return 'party'
     if (ins === 'chat:whisper') return 'whisper'
     if (ins === 'chat:player') return 'chat'
+    if (ins === 'chat:adv_basic') return 'adv_basic'
+    if (ins === 'chat:adv_mod') return 'adv_mod'
     var t = plainOf(comp)
     // 표식이 떨어져도 분류하는 폴백 — 파티·귓속말은 접두사, 일반 채팅은 아래 규칙.
     // (파티 메시지가 '시스템'으로 분류돼 파티 탭에서 숨겨졌던 것과 같은 일이 일반 채팅에도 생긴다)
@@ -660,16 +668,24 @@
       if (gt > 0) return 'chat'                                            // 바닐라 플레이어 채팅 "<이름> 내용"
     }
     if (fromPlayer) return 'chat'
+    // 표식 없는 발전과제 줄(표식 유실·바닐라 방송) — 기본인지 알 수 없으니 전체에는 안 띄우고 시스템에만 둔다
+    if ((t.indexOf('발전과제 [') >= 0 && t.indexOf('달성') >= 0) ||
+        t.indexOf('has made the advancement [') >= 0 ||
+        t.indexOf('has completed the challenge [') >= 0 ||
+        t.indexOf('has reached the goal [') >= 0) return 'adv_mod'
     if (hasPlayerNameMark(comp, 0)) return 'chat'
     if (looksLikeProfileChat(t)) return 'chat'
     return 'system'
   }
 
   function allowed(kind) {
-    if (tab === TAB_ALL) return true
+    // 전체 = 모드·커스텀 발전과제만 빼고 모두 (기본 발전과제는 전체에도 뜬다)
+    if (tab === TAB_ALL) return kind !== 'adv_mod'
+    if (tab === TAB_GENERAL) return kind === 'chat'
     if (tab === TAB_PARTY) return kind === 'party'
     if (tab === TAB_WHISPER) return kind === 'whisper'
-    return kind === 'system'
+    // 시스템 = 입장·알림 + 발전과제 전부 (기본·모드 모두)
+    return kind === 'system' || kind === 'adv_basic' || kind === 'adv_mod'
   }
 
   // 탭을 바꾸면 지금 탭에 맞는 메시지만 남기고 다시 채운다 (바닐라 API 만 쓴다)
