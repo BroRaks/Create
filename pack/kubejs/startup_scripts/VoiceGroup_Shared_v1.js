@@ -1,6 +1,6 @@
 // kubejs/startup_scripts/VoiceGroup_Shared_v1.js
 // 그룹 보이스 UI — 서버(VoiceGroup_Server_v1)와 클라(VoiceGroup_Client_v1)가 함께 쓰는 정의.
-//   · G 키로 여는 그룹 보이스 설정·초대·그룹 목록 화면의 패킷 이름 · 탭 · 글자 정리 · 상태 문자열 형식
+//   · ` 키로 여는 그룹 보이스 설정·초대·그룹 목록 화면의 패킷 이름 · 탭 · 글자 정리 · 상태 문자열 형식
 //   · pv-addon-groups(2.0.0-beta.2) 의 실제 그룹(GroupsApi)과 KubeJS 사이의 약속
 //   · 초대(받은/보낸) · 가입 신청 · 그룹 목록 줄 형식
 // ※ startup 파일이라 이 파일을 바꾸면 게임을 "재시작"해야 적용된다.
@@ -50,7 +50,7 @@ global.VoiceGroupShared = (function () {
 
   // ───────────────────── Plasmo Voice 그룹 (pv-addon-groups) ─────────────────────
   // 애드온이 서버에 등록하는 활성화 이름 (GroupsAddon.ACTIVATION_NAME = "groups").
-  // 클라이언트는 이 활성화의 입력 모드(상속/음성 감지/눌러서 말하기)를 G 키 화면에서 바꾼다.
+  // 클라이언트는 이 활성화의 입력 모드(상속/음성 감지/눌러서 말하기)를 그룹 보이스 창(` 키)에서 바꾼다.
   var PV = {
     ACTIVATION: 'groups',
     LABEL: '그룹 보이스',

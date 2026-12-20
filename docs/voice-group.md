@@ -115,6 +115,10 @@ client/server 스크립트는 `global` 에 새 키를 만들지 않습니다(sta
 - **그룹장**은 바로 나갈 수 없습니다 — 다른 그룹원에게 위임하거나 해산. `추방`·`위임`·`해산`·`설정` 은 그룹장만.
 - 초대·가입 신청 알림은 온라인 그룹원에게만 가고, 화면은 연 사람에게만 1초마다 상태를 밀어 줍니다
   (알림 때문에 남의 화면이 갑자기 열리지 않음).
+- 창은 **사용자가 직접 열 때만** 열립니다 — `` ` `` 키 · 메뉴/파티 화면의 [그룹 보이스] · `/그룹` 명령.
+  접속 · 월드 입장 · 차원 이동 · 스크립트 리로드 뒤의 상태 동기화(`vg:state`)와 `act_init` 응답,
+  그리고 **G 키**(입력 모드 토글)로는 창이 열리지 않습니다. `vg:state` 는 `pendingOpen`(내 열기 요청)이나
+  `force=1`(서버의 열기 응답)일 때만 화면을 열고, 그 밖에는 상태 값만 갱신합니다.
 - 초대하기 탭의 `[초대]` 는 누르는 즉시 **「○○님에게 초대를 보내는 중…」** 토스트와 `초대 중…` 단추로 바뀌고,
   서버 응답이 오면 성공/거절 이유 토스트로 바뀝니다. 3초 넘게 응답이 없거나 패킷을 보내지 못하면
   멈춘 것처럼 보이지 않게 오류 토스트를 띄우고 다시 누를 수 있게 돌아옵니다. 이미 보낸 초대를 다시 눌러도
@@ -136,7 +140,7 @@ client/server 스크립트는 `global` 에 새 키를 만들지 않습니다(sta
 
 ## 단축키 · 겹침 정리
 
-- `` ` `` (GLFW 96 = GRAVE_ACCENT) = 창 열기 · `G` (GLFW 71) = 그룹 보이스 입력 모드 토글.
+- `` ` `` (GLFW 96 = GRAVE_ACCENT) = 창 열기 · `G` (GLFW 71) = 그룹 보이스 입력 모드 토글(창은 열지 않음).
   둘 다 `InputEvent$Key`(누름만) + `ClientEvents.tick` 의 `InputConstants.isKeyDown` 폴백으로 봅니다.
   화면(채팅·인벤토리 등)이 열려 있거나 `F3` 조합일 때는 무시합니다. (`Chunk_Client_v1` 의 T 키와 같은 방법)
 - **G 입력 모드 토글** — 누를 때마다 `상속(INHERIT) → 음성 감지(VOICE) → 눌러서 말하기(PUSH_TO_TALK) → 상속` 으로
@@ -153,7 +157,7 @@ client/server 스크립트는 `global` 에 새 키를 만들지 않습니다(sta
 ## QA
 
 ```bash
-python3 voicegroup_qa/run_qa.py              # 정적 · 텍스처 · 서버(148+25) · 클라(195+194) · audit_qa 9/9
+python3 voicegroup_qa/run_qa.py              # 정적 · 텍스처 · 서버(148+25) · 클라(202+201) · 자동 열림 방지 35 · 초대 회귀 22+16 · audit_qa 9/9
 python3 hotkey_qa/run_qa.py                  # options.txt · 단축키 소스 · HotkeyLayout 1회 정리 동작
 python3 voicegroup_qa/run_qa.py --previews   # downloads/VoiceGroup_v1_*.png 다시 그리기
 python3 voicegroup_qa/preview_voicegroup.py all
@@ -164,3 +168,5 @@ python3 voicegroup_art/build_tex.py          # voicegroup_parchment/icons.png �
 - `voicegroup_qa/test_server_noaddon.js` — 애드온/PV 클래스가 없어도 조용히 로드 + `애드온 없음` 상태 25개 검사
 - `voicegroup_qa/test_client.js` — `` ` `` 키 창 · G 입력 모드 토글 · 키매핑 정리 · 탭별 렌더 · 클릭 전송 · 확인 창 · PV 활성화/입력 모드 ·
   텍스처 있음/없음(폴백) 두 경우
+- `voicegroup_qa/test_autoopen_client.js` — 접속 첫 tick(`act_init` 응답) · 상태 푸시 · G 키 · 닫은 뒤 푸시 · 재접속 시 남은 열기 요청에서
+  창이 자동으로 열리지 않는지(35개 검사), 그리고 `` ` `` 키 · 메뉴/파티 버튼 · `/그룹` 명령으로만 열리는지

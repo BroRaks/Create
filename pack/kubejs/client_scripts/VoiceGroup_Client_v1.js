@@ -8,8 +8,10 @@
 //      (InputEvent$Key + tick 폴백). ` 와 G 를 쓰던 다른 키매핑은 비워 준다.
 //      ESC 또는 닫기 단추로 닫는다.
 //    · G 키(GLFW 71)는 그룹 보이스 입력 모드 토글 (상속 → 음성 감지 → 눌러서 말하기 → 상속).
-//      누르면 화면 없이 액션바로 [그룹 보이스] 입력 모드: ○○ 를 바로 보여 준다.
+//      누르면 화면 없이 액션바로 [그룹 보이스] 입력 모드: ○○ 를 바로 보여 준다. G 로 창은 열지 않는다.
 //      (2026-12-19 형락님 단축키 정리 — 그룹 입력모드 토글 G · 그룹 보이스 UI 는 ` · 파티 토글 P)
+//    · 창은 사용자가 직접 ` 키 · 메뉴/파티의 [그룹 보이스] · /그룹 명령으로 열 때만 열린다.
+//      접속 · 월드/차원 이동 · act_init 응답 · G 키 등 어떤 vg:state 에도 자동으로 열지 않는다.
 //    · 왼쪽 9탭 독은 Life_Client_v18 · Party_Client_v2 와 같은 life_parchment 판·아이콘을 그대로 쓴다.
 //      (그룹 보이스는 독 탭이 따로 없어 강조 탭이 없고, 누르면 그 화면으로 이동한다)
 //    · 바깥 틀 · 헤더 · 카드 · 단추 · 토글은 party_parchment 텍스처를 그대로 쓰고,
@@ -1092,7 +1094,7 @@
   function requestOpen() {
     pendingOpen = true
     pendingAt = Date.now()
-    sendAct({ act: ACT.OPEN })
+    return sendAct({ act: ACT.OPEN })
   }
 
   // 패킷 읽기 — event.data 는 CompoundTag 라 data.key 로는 Tag 가 나온다
@@ -2959,6 +2961,9 @@
   try {
     if (ClientEvents.loggedIn) {
       ClientEvents.loggedIn(event => {
+        // 접속할 때 이전 세션에서 남은 열기 요청이 있으면 버린다 — 접속만으로 창이 열리면 안 된다
+        pendingOpen = false
+        pendingAt = 0
         try { applyGKeyFix() } catch (eFixLogin) {}
       })
     }
@@ -2992,14 +2997,21 @@
   // ══════════════════════════════════════════════════════════════
   //  패킷 · 주기
   // ══════════════════════════════════════════════════════════════
+  // 화면은 사용자가 직접 열었을 때만 연다.
+  //   · pendingOpen = 이 클라이언트가 ` 키 · 메뉴/파티 UI 버튼 · /그룹 명령으로 연 요청이 진행 중
+  //   · force = 서버가 그 열기 요청(또는 /그룹 명령)에 대한 응답으로 보낸 상태
+  //   그 밖의 vg:state(접속 직후 act_init 응답 · 차원 이동 뒤 동기화 · 주기 푸시 · 스크립트 리로드 뒤 상태)는
+  //   상태 값만 조용히 갱신하고 mc.screen 이 null 이어도 화면을 열지 않는다.
   NetworkEvents.dataReceived(S.PACKET_STATE, event => {
     try {
       applyData(event.data)
       var same = currentScreen && mc.screen === currentScreen
       var force = dNum(event.data, 'force', 0) === 1
-      if (!same) {
-        if (force || pendingOpen || mc.screen === null) {
+      var keep = dNum(event.data, 'keepState', 0) === 1
+      if (!same && !keep) {
+        if (pendingOpen || force) {
           pendingOpen = false
+          pendingAt = 0
           openScreen()
         }
       }
@@ -3042,11 +3054,16 @@
       clearPendingInvite()
       showLocalToast('「' + stuckName + '」 님 초대 요청에 응답이 없습니다. 다시 시도해 주세요.', 'err')
     }
-    // 서버 응답이 없어도 3초 뒤에는 빈 화면으로라도 연다
+    // 서버 응답이 없어도 ` 키로 요청한 뒤 3초가 지나면 빈 화면으로라도 연다
+    //   (그 사이 월드에서 나갔거나 다른 화면을 열었으면 열지 않고 요청만 버린다)
     if (pendingOpen && (Date.now() - pendingAt) > 3000) {
+      var canOpenTimeout = !!(mc && mc.player && mc.screen === null)
       pendingOpen = false
-      openScreen()
-      return
+      pendingAt = 0
+      if (canOpenTimeout) {
+        openScreen()
+        return
+      }
     }
     if (!currentScreen || mc.screen !== currentScreen) return
     if (tickN % 20 !== 0) return

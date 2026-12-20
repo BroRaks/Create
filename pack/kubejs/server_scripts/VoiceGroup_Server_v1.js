@@ -1,7 +1,7 @@
 // kubejs/server_scripts/VoiceGroup_Server_v1.js
 // 필요: kubejs/startup_scripts/VoiceGroup_Shared_v1.js (없으면 조용히 아무것도 하지 않습니다)
 //
-// G 키 그룹 보이스 화면의 서버 쪽 — Plasmo Voice 의 pv-addon-groups(2.0.0-beta.2) 를 실제로 쓴다.
+// ` 키 그룹 보이스 화면의 서버 쪽 — Plasmo Voice 의 pv-addon-groups(2.0.0-beta.2) 를 실제로 쓴다.
 //   확인한 바이트코드 (javap — pv-addon-groups-2.0.0-beta.2+1.21.1-neoforge.jar)
 //     · su.plo.voice.groups.api.GroupsApiProvider.INSTANCE.getInstance() / require() → GroupsApi
 //     · GroupsApi.getGroups() · getGroup(UUID) · getPlayerGroup(UUID) · getPlayerInvites(UUID)
@@ -27,7 +27,7 @@
 // 이 스크립트가 더하는 것 (애드온에 없는 것)
 //   · 공개 / 비공개(가입 신청 후 수락) 구분 — 그룹별 metadata(vg_group_meta_v1)
 //   · 가입 신청 큐(vg_join_requests_v1) · 그룹원 수락/거절 · 채팅 [수락]/[거절] 단추
-//   · 한국어 초대 알림 · /그룹 명령어 · G 키 화면 상태(vg:state) 푸시
+//   · 한국어 초대 알림 · /그룹 명령어 · 그룹 보이스 화면 상태(vg:state) 푸시
 //
 // 화면 상태는 'vg:state' 한 채널로 보낸다. 화면을 연 사람에게만 1초마다 밀어 준다.
 (() => {
@@ -1012,7 +1012,7 @@
         return
       }
     } catch (e) { console.error(logTag + '초대 알림(컴포넌트) 실패: ' + e) }
-    tell(p, '[그룹] ' + who + '님이 「' + tname + '」 그룹 보이스에 초대했습니다. /그룹 수락 ' + short + ' 또는 G 키로 수락하세요.')
+    tell(p, '[그룹] ' + who + '님이 「' + tname + '」 그룹 보이스에 초대했습니다. /그룹 수락 ' + short + ' 또는 ` 키 그룹 보이스 창에서 수락하세요.')
   }
 
   // 가입 신청 알림 — 온라인 그룹원 전원에게, [수락] / [거절] 단추 포함
@@ -1039,7 +1039,7 @@
           continue
         }
       } catch (e2) { console.error(logTag + '가입 신청 알림: ' + e2) }
-      tell(op, '[그룹] ' + rname + '님이 「' + tname + '」 그룹에 가입을 신청했습니다. G 키 화면에서 수락하세요.')
+      tell(op, '[그룹] ' + rname + '님이 「' + tname + '」 그룹에 가입을 신청했습니다. ` 키 그룹 보이스 창에서 수락하세요.')
     }
   }
 
@@ -1246,7 +1246,7 @@
       clearReqsOfUser(p.server, me, '')
       var inv = findInviteOfGroup(api, me, gshort(group))
       try { if (inv && notified[me]) delete notified[me][inviteShort(inv)] } catch (e2) {}
-      return ok(p, '「' + groupName(group) + '」 그룹에 가입했습니다.' + (via === 'invite' ? '' : ' G 키로 그룹 보이스를 관리할 수 있습니다.'))
+      return ok(p, '「' + groupName(group) + '」 그룹에 가입했습니다.' + (via === 'invite' ? '' : ' ` 키 그룹 보이스 창에서 그룹 보이스를 관리할 수 있습니다.'))
     }
     if (k === 'AlreadyInGroup') return fail(p, '이미 그룹에 속해 있습니다.')
     if (k === 'Banned') return fail(p, '이 그룹에서 차단되어 가입할 수 없습니다.')
@@ -1538,7 +1538,7 @@
     else VG.off[me] = true
     saveVoiceOff(p.server)
     return pushState(p, next ? '그룹 보이스를 켰습니다 — 그룹원에게 거리·차원과 상관없이 들립니다.'
-      : '그룹 보이스를 껐습니다 — 그룹 소리는 계속 듣고 내 목소리만 보내지 않습니다.', 'ok', true)
+      : '그룹 보이스를 껐습니다 — 그룹 소리는 계속 듣고 내 목소리만 보내지 않습니다.', 'ok')
   }
 
   function doActInit(p) {
@@ -1734,7 +1734,7 @@
       var p = ctx.source.player
       if (!p) return 0
       var group = myGroup(p)
-      if (!group) { tell(p, '[그룹] 아직 그룹이 없습니다. G 키를 눌러 그룹을 만들 수 있습니다.'); return 1 }
+      if (!group) { tell(p, '[그룹] 아직 그룹이 없습니다. ` 키 그룹 보이스 창에서 그룹을 만들 수 있습니다.'); return 1 }
       var mem = []
       try { mem = listOf(group.getPlayers()) } catch (e) {}
       tell(p, '[그룹] 「' + groupName(group) + '」 ' + mem.length + '명 · 그룹장 ' + groupOwnerName(group) +
