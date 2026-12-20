@@ -1,13 +1,13 @@
 // kubejs/client_scripts/RRPG_Map_Client_v1.js
-// 🗺️ RRPG 시작의 섬 모험 지도 — 인벤토리 통합 UI(512×302 + 왼쪽 7탭 독) 안의 고퀄 지도 (v1 · 2026-12-20 v5 개편)
+// 🗺️ RRPG 시작의 섬 모험 지도 — 인벤토리 통합 UI(512×302 + 왼쪽 7탭 독) 안의 고퀄 지도 (v1 · 2026-12-20 v6 자연형 4구역 · 보스 없음)
 // 필요: kubejs/startup_scripts/RRPG_World_Shared_v1.js + 서버 RRPG_Portal_Server_v1.js · RRPG_Server_v1.js
 //
 // ── 무엇을 하나 ────────────────────────────────────────────────────
 //   · 전체 화면 지도를 없애고, 메뉴 · 생활 화면과 같은 다크 베이지 & 세이지 올리브 카드 프레임(창 512×302 +
 //     왼쪽 7탭 독 · '메뉴' 탭 활성 · MenuCore.dockTabRects) 안에서 지도가 열린다.
 //   · 지도 그림은 실제 시작 섬 지형을 1:1 로 구운 PNG 텍스처(starter_map.png · 1024×1024 · 월드 [-640,640])를
-//     g.blit 으로 표시한다 — 해안선·수심·모래·등고선 음영·구역 색·호박·길·연못·개울·다리·광장·관문·보스 투기장까지.
-//   · 마커(마을 · 사냥터 · 보스 · 포탈) + 이름 라벨 + KubejsRPG 스타일 클릭 팝업(취소 · 정보 · 길 안내 · 이동)
+//     g.blit 으로 표시한다 — 해안선·수심·모래·바이옴 색(벚꽃·가을 숲·이끼·호박 늪·고원)·길·연못·개울·다리·광장·관문·폐허까지.
+//   · 마커(마을 · 사냥터 · 포탈) + 이름 라벨 + KubejsRPG 스타일 클릭 팝업(취소 · 정보 · 길 안내 · 이동)
 //     미방문 사냥터는 "한 번 가 본 뒤부터 이동할 수 있습니다" 안내 + [이동] 잠금.
 //     마을(모험가 광장) · 모험가 포탈 · 한 번 방문한 장소는 바로 이동할 수 있다(서버 rrpg:map_act warp).
 //   · 휠 줌 · 드래그 이동 · 더블클릭 바로 이동 · ESC 닫기 · 3D 위치 핑(RRPG_NavPing_Client_v1)과 st.nav 공유.
@@ -61,7 +61,6 @@
     map: { id: 'kubejs:textures/gui/rrpg_map/starter_map.png', w: 1024, h: 1024 },
     mk_village: { id: 'kubejs:textures/gui/rrpg_map/marker_village.png', w: 16, h: 16 },
     mk_hunt: { id: 'kubejs:textures/gui/rrpg_map/marker_hunt.png', w: 16, h: 16 },
-    mk_boss: { id: 'kubejs:textures/gui/rrpg_map/marker_boss.png', w: 16, h: 16 },
     mk_portal: { id: 'kubejs:textures/gui/rrpg_map/marker_portal.png', w: 16, h: 16 },
     mk_player: { id: 'kubejs:textures/gui/rrpg_map/marker_player.png', w: 16, h: 16 },
     mk_flag: { id: 'kubejs:textures/gui/rrpg_map/marker_flag.png', w: 16, h: 16 }
@@ -556,7 +555,7 @@
     var title = '시작의 섬'
     drawTextScaled(g, font, title, WX + 36, 8, 1.8, C.ink, false)
     var tw = strW(font, title) * 1.8
-    drawStr(g, font, '모험 지도 · 5구역 · 11개 장소', Math.round(WX + 36 + tw + 8), 16, C.inkSoft, false)
+    drawStr(g, font, '모험 지도 · 4구역 · 10개 장소', Math.round(WX + 36 + tw + 8), 16, C.inkSoft, false)
     // 닫기 (오른쪽 위)
     var cx = WX + WW - 26
     var cy = 10
@@ -608,14 +607,12 @@
   }
   function markerKeyOf(poi) {
     if (poi.type === 'village') return 'mk_village'
-    if (poi.type === 'boss') return 'mk_boss'
     if (poi.type === 'portal') return 'mk_portal'
     return 'mk_hunt'
   }
   function fallbackMarker(g, poi, sx, sy) {
     var col = C.sageHi
-    if (poi.type === 'boss') col = C.redHi
-    else if (poi.type === 'portal') col = (0xFFB98BE0 | 0)
+    if (poi.type === 'portal') col = (0xFFB98BE0 | 0)
     else if (poi.type === 'village') col = C.gold
     fillRect(g, sx - 4, sy - 4, 8, 8, C.ink)
     fillRect(g, sx - 3, sy - 3, 6, 6, col)
@@ -629,8 +626,8 @@
       var isl = W.ISLANDS[i]
       for (j = 0; j < isl.pois.length; j++) order.push(isl.pois[j])
     }
-    // 그리기 순서: 사냥터·보스 → 포탈 → 마을(맨 위)
-    var rank = function (p) { return p.type === 'village' ? 3 : (p.type === 'portal' ? 2 : (p.type === 'boss' ? 2 : 1)) }
+    // 그리기 순서: 사냥터 → 포탈 → 마을(맨 위)
+    var rank = function (p) { return p.type === 'village' ? 3 : (p.type === 'portal' ? 2 : 1) }
     order.sort(function (a, b) { return rank(a) - rank(b) })
     for (i = 0; i < order.length; i++) {
       var poi = order[i]
@@ -645,7 +642,7 @@
         fillRect(g, sx - 10, sy - 10, 20, 20, (0x33FFE58A | 0))
         fillRect(g, sx - 8, sy - 8, 16, 16, (0x44FFE58A | 0))
       }
-      if (!txMarker(g, markerKeyOf(poi), sx, sy, poi.type === 'boss' ? 18 : 16)) fallbackMarker(g, poi, sx, sy)
+      if (!txMarker(g, markerKeyOf(poi), sx, sy, poi.type === 'village' ? 18 : 16)) fallbackMarker(g, poi, sx, sy)
       // 길 안내 깃발
       if (np && np.id === poi.id) {
         if (!txBlit(g, 'mk_flag', sx - 8, sy - 26, 14, 14, 0, 0, 16, 16)) fillRect(g, sx - 2, sy - 24, 4, 10, C.gold)
@@ -663,7 +660,7 @@
     }
   }
   function drawLabels(g, font) {
-    // 겹치지 않게 — 우선순위(마을 · 보스 · 선택 · 호버 → 나머지) 순서로 자리를 잡는다
+    // 겹치지 않게 — 우선순위(마을 · 선택 · 호버 · 포탈 → 나머지) 순서로 자리를 잡는다
     var np = navPoiObj()
     var cand = []
     var i, j
@@ -673,7 +670,6 @@
       if (m.poi.type === 'village') pr = 100
       else if (m.poi.id === st.selPoi) pr = 90
       else if (m.poi.id === st.hoverPoi) pr = 80
-      else if (m.poi.type === 'boss') pr = 70
       else if (m.poi.type === 'portal') pr = 60
       else pr = 40 - (m.poi.zone || 0)
       if (np && np.id === m.poi.id) pr += 30
@@ -690,12 +686,20 @@
       // 선택 팝업이 열려 있으면 선택된 마커 라벨은 팝업이 대신한다
       if (st.selPoi && poi.id === st.selPoi) continue
       // 가까이 확대하지 않았으면 모든 사냥터 라벨을 줄이고 주요 장소만 (겹침 방지)
-      if (st.zoomIdx === 0 && poi.type !== 'village' && poi.type !== 'boss' && poi.type !== 'portal' && poi.id !== st.hoverPoi) continue
+      if (st.zoomIdx === 0 && poi.type !== 'village' && poi.type !== 'portal' && poi.id !== st.hoverPoi) continue
       var tries = [
         { x: mm.x - tw / 2, y: mm.y + 12 },
         { x: mm.x - tw / 2, y: mm.y - 21 },
         { x: mm.x + 12, y: mm.y - 4 },
-        { x: mm.x - tw - 12, y: mm.y - 4 }
+        { x: mm.x - tw - 12, y: mm.y - 4 },
+        { x: mm.x - tw / 2, y: mm.y + 22 },
+        { x: mm.x - tw / 2, y: mm.y - 31 },
+        { x: mm.x + 15, y: mm.y + 9 },
+        { x: mm.x - tw - 15, y: mm.y + 9 },
+        { x: mm.x + 15, y: mm.y - 14 },
+        { x: mm.x - tw - 15, y: mm.y - 14 },
+        { x: mm.x - tw / 2, y: mm.y + 32 },
+        { x: mm.x - tw / 2, y: mm.y - 41 }
       ]
       var put = null
       for (j = 0; j < tries.length; j++) {
@@ -713,7 +717,7 @@
         for (var k = 0; k < markers.length; k++) {
           var o2 = markers[k]
           if (o2 === mm) continue
-          if (rx < o2.x + 8 && rx + tw > o2.x - 8 && ry < o2.y + 8 && ry + th2 > o2.y - 8) { over = true; break }
+          if (rx < o2.x + 5 && rx + tw > o2.x - 5 && ry < o2.y + 5 && ry + th2 > o2.y - 5) { over = true; break }
         }
         if (over) continue
         put = { x: rx, y: ry }
@@ -722,8 +726,7 @@
       if (!put) continue
       placed.push({ x: put.x, y: put.y, w: tw, h: th2 })
       var col = C.label
-      if (poi.type === 'boss') col = (0xFFFFB8A8 | 0)
-      else if (poi.type === 'village') col = (0xFFFFE58A | 0)
+      if (poi.type === 'village') col = (0xFFFFE58A | 0)
       else if (poi.type === 'portal') col = (0xFFE2C8FF | 0)
       drawLabelOutlined(g, font, text, put.x, put.y, col)
     }
@@ -780,7 +783,7 @@
     var zc = W.ZONES[curZone] || W.ZONES[1]
     var line2 = inR
       ? (zc.shell + ' · ' + zc.name + '  (권장 ' + zc.lvText + ')')
-      : 'RRPG 차원에서 현재 구역이 표시됩니다 · 5구역 (Lv.1~4 / 5~9 / 10~14 / 15~20 / Lv.20 보스)'
+      : 'RRPG 차원에서 현재 구역이 표시됩니다 · 4구역 (Lv.1~4 / 5~9 / 10~14 / 15~20)'
     drawStr(g, font, fit(font, line2, ZW - 14), ZX + 7, ZY + 15, inR ? C.goldHi : (0xFFD8D2C4 | 0), false)
   }
   function drawLegend(g, font) {
@@ -791,7 +794,6 @@
     var items = [
       { key: 'mk_village', label: '마을', col: C.gold },
       { key: 'mk_hunt', label: '사냥터', col: C.sageHi },
-      { key: 'mk_boss', label: '보스', col: C.redHi },
       { key: 'mk_portal', label: '포탈', col: (0xFFB98BE0 | 0) },
       { key: 'mk_player', label: '내 위치', col: (0xFF7FD0FF | 0) },
       { key: 'mk_flag', label: '길 안내', col: C.goldHi }
@@ -828,7 +830,7 @@
     drawCenter(g, font, label, x + w / 2, y + Math.round((h - 7) / 2), fg, false)
   }
   function lvTitleOf(poi) {
-    if (poi.type === 'hunt' || poi.type === 'boss') {
+    if (poi.type === 'hunt') {
       if (poi.lvMin === poi.lvMax) return '적정 레벨 Lv.' + poi.lvMin
       return '적정 레벨 Lv.' + poi.lvMin + '~' + poi.lvMax
     }

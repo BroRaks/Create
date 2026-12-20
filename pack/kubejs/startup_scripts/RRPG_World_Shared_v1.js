@@ -1,8 +1,12 @@
 // kubejs/startup_scripts/RRPG_World_Shared_v1.js
-// 🗺️ RRPG 시작 섬 단일 세계 — 서버/클라 공용 정의 (v1 · 2026-12-20 v5 개편)
+// 🗺️ RRPG 시작 섬 단일 세계 — 서버/클라 공용 정의 (v1 · 2026-12-20 v6 자연형 재설계)
 //
-//   · 2026-12-20 v5: 시작 섬 1개만 남기고(다른 대륙 섬 8곳·부속 섬 8곳 전부 제거) 반경 300 → 580(지름 약 1,110~1,200블록)으로 2배 확장.
-//     안전지대(모험가 광장) 반경 14 → 30. 구간은 1~4 + 보스 구역(반경 26 투기장) 5단계.
+//   · 2026-12-20 v6(자연형): 동심원 거리 컷(zone1R~5R)과 보스 구역을 없앴다.
+//     구역은 다중 시드 가중 보로노이(Voronoi) + fBm 도메인 워핑으로 들쭉날쭉하게 맞물리고,
+//     해안선은 깊은 만·뾰족한 반도·협곡·내륙 호수·강줄기가 있는 역동적인 단일 섬(반경 ~580)이다.
+//     손그림 구도: 남서 돌출 반도 1구역(Lv.1~4 · 모험가 광장) → 중앙·남쪽 2구역(Lv.5~9)
+//                 → 북서 덩어리 3구역(Lv.10~14) → 동쪽 전체 4구역(Lv.15~20).
+//     보스 투기장·보스 POI·보스 구역은 제거(4개 구역만). 부속 섬/암초 섬 없음(단일 섬 1개).
 //   · 채널  : 'rrpg:map_state' (서버 → 클라 지도 상태) · 'rrpg:map_act' (클라 → 서버 동작 요청)
 //   · 지도  : 1024x1024 PNG 텍스처(assets/kubejs/textures/gui/rrpg_map/starter_map.png) 가 월드 x,z ∈ [-640, 640] 을 1:1 로 덮는다.
 //             POI 의 mx,my 는 그 텍스처 픽셀 좌표(실제 월드 좌표를 그대로 투영 — 마커 보정 없음).
@@ -16,7 +20,7 @@
 // ※ 접속하는 모든 클라이언트의 kubejs/startup_scripts 에도 같은 파일이 있어야 합니다.
 // ※ Rhino 규칙: var 만 사용 · 8자리 색은 |0 · 화살표 함수/템플릿/전개 연산자 금지.
 global.RRPGWorld = (function () {
-  var VERSION = 5
+  var VERSION = 6
 
   // ── 채널 · 동작 ──────────────────────────────────────────────
   var CH = {
@@ -33,7 +37,7 @@ global.RRPGWorld = (function () {
 
   var DIM = 'kubejs:rrpg'
   var TOP_Y = 64              // 섬 지표 기준 높이 (마을·광장은 y=64 평지, 발 y=65)
-  var SAFE_R = 30             // 모험가 광장 안전지대 반경 (적대 몹 스폰/침입 차단 · PvP 차단 · v5: 14 → 30)
+  var SAFE_R = 30             // 모험가 광장 안전지대 반경 (적대 몹 스폰/침입 차단 · PvP 차단)
   var PORTAL_R = 4.5          // 포탈 제단 자동 판정 반경(4블록)
   var NAV_DONE_R = 6          // 길 안내 도착 판정 반경
   var STARTER_ID = 'starter'
@@ -41,51 +45,90 @@ global.RRPGWorld = (function () {
   var VISITED_KEY = 'rrpg_visited_pois'
   var NAV_KEY = 'rrpg_nav_target'
   var BUILT_KEY_PREFIX = 'rrpg_island_built_'
-  // 시작 섬 생성 완료 표식 — 2026-12-20 v5(반경 580 단일 섬 · 5구역). v4(반경 300)·v3(반경 96) 는 구버전 판별에만 쓴다.
-  var STARTER_BUILT_KEY = 'rrpg_built_v5'
-  var STARTER_LEGACY_BUILT_KEY = 'rrpg_built_v4'
-  var STARTER_LEGACY_BUILT_KEYS = ['rrpg_built_v4', 'rrpg_built_v3']
+  // 시작 섬 생성 완료 표식 — 2026-12-20 v6(자연형 4구역 · 보스 없음). v5(반경 580 동심원)·v4·v3 는 구버전 판별에만 쓴다.
+  var STARTER_BUILT_KEY = 'rrpg_built_v6'
+  var STARTER_LEGACY_BUILT_KEY = 'rrpg_built_v5'
+  var STARTER_LEGACY_BUILT_KEYS = ['rrpg_built_v5', 'rrpg_built_v4', 'rrpg_built_v3']
 
-  // ── 시작 섬(v5 · 반경 580 단일 섬) 설정 ──────────────────────
-  //   · 중심 (0,0) · 기본 반경 580블록(기존 300 의 약 2배, 면적 약 3.7배 ≈ 100만 칸) · 불규칙한 해안선(만·곶·반도)
-  //   · 남서쪽 해안(-350,290)의 「모험가 광장」(안전지대 반경 30)에서 동북쪽 최심부 보스 투기장(377,-319)으로 갈수록 어려워진다.
-  //     1구역 d≤300 (Lv.1~4) → 2구역 d≤520 (Lv.5~9) → 3구역 d≤760 (Lv.10~14) → 4구역 d≤900 (Lv.15~20) → 보스 구역 d>900 (Lv.20 보스)
-  //     (d = 광장 중심에서의 거리)
-  //   · 부속 섬 없음 · 연못 4곳 · 남쪽으로 흐르는 개울(강) 1줄기 · 도로 5줄기 · 구간 경계 관문 4곳
+  // ── 시작 섬(v6 · 자연형 4구역 단일 섬) 설정 ──────────────────
+  //   · 중심 (0,0) · 기본 반경 580 · 깊은 만과 반도가 있는 구불구불한 해안선(단일 섬, 부속 섬 없음)
+  //   · 남서 돌출 반도(-350,290)의 「모험가 광장」(안전지대 반경 30) = 1구역 안.
+  //   · 구역은 거리 원호가 아니라 시드 보로노이 + 도메인 워핑으로 정해진다(zoneSeeds).
+  //       손그림 구도 — 1구역(Lv.1~4): 남서 돌출 반도 · 2구역(Lv.5~9): 중앙~남쪽
+  //                    3구역(Lv.10~14): 북서 덩어리 · 4구역(Lv.15~20): 동쪽 전체
   var STARTER = {
     radius: 580,
-    village: { x: -350, z: 290 },
-    camp: { x0: -373, x1: -362, z0: 298, z1: 309 },
-    zone1R: 30, zone2R: 300, zone3R: 520, zone4R: 760, zone5R: 900,
-    bossArenaR: 26,
+    village: { x: -382, z: 330 },
+    camp: { x0: -405, x1: -394, z0: 338, z1: 349 },
     islets: [],
-    ponds: [
-      { x: -217, z: 203, rx: 16.5, rz: 10.6 },
-      { x: -126, z: 87, rx: 18.4, rz: 13.5 },
-      { x: 48, z: -145, rx: 15.5, rz: 11.6 },
-      { x: 184, z: -300, rx: 16.4, rz: 12.6 }
+    // 가중 보로노이 시드: [x, z, zone, weight] — weight 가 작을수록 그 시드의 구역이 넓어진다.
+    zoneSeeds: [
+      // 1구역 — 남서 돌출 반도
+      [-380, 300, 1, 1.00], [-322, 252, 1, 1.00], [-335, 352, 1, 1.00], [-432, 278, 1, 0.94], [-296, 315, 1, 1.05],
+      // 2구역 — 중앙 ~ 남쪽 본섬
+      [-190, 260, 2, 0.86], [-95, 215, 2, 0.86], [18, 320, 2, 0.86], [-190, 395, 2, 0.88], [22, 168, 2, 0.88],
+      [-104, 400, 2, 0.88], [58, 250, 2, 0.90], [-238, 350, 2, 0.92], [-40, 100, 2, 0.90], [70, 410, 2, 0.92],
+      [-120, 100, 2, 0.92],
+      // 3구역 — 북서 덩어리
+      [-310, -110, 3, 1.06], [-180, -230, 3, 1.04], [-75, -345, 3, 1.02], [-388, -165, 3, 1.04],
+      [-225, -140, 3, 1.08], [-10, -240, 3, 1.14], [-424, -55, 3, 1.05], [-258, -318, 3, 1.04],
+      // 4구역 — 동쪽 전체
+      [292, -270, 4, 1.02], [304, -95, 4, 1.04], [342, 60, 4, 1.02], [390, -150, 4, 1.00],
+      [430, 60, 4, 1.00], [495, -42, 4, 0.98], [286, 188, 4, 1.06], [318, 300, 4, 1.02], [350, -286, 4, 1.02],
+      [210, 312, 4, 1.10], [480, 180, 4, 1.05]
     ],
-    stream: [[-126, 87], [-93, 108], [-66, 151], [-54, 209], [-44, 286], [-39, 367], [-35, 460], [-34, 530]],
-    streamHalf: 2.5,
-    streamShore: 4.8,
-    streamBlend: 7.7,
+    ponds: [
+      { x: -217, z: 203, rx: 17.0, rz: 11.2, rot: 0.10 },   // 연못1 — 나무 다리가 가로지르는 연못
+      { x: -126, z: 87, rx: 30.0, rz: 20.5, rot: 0.35 },    // 거울호수 — 내륙 큰 호수(강줄기 발원)
+      { x: -46, z: -298, rx: 15.5, rz: 11.0, rot: -0.20 },  // 이끼 연못 — 3구역 호박 늪지대
+      { x: 236, z: -112, rx: 16.5, rz: 11.5, rot: 0.15 }    // 고원 호수 — 4구역 잿빛 고원
+    ],
+    // 강줄기 조절점 — 거울호수(-126,87)에서 남쪽 바다로 구불구불 흐르고, 개울 다리 구간(z 120~150 · x -95~-56)을 지난다.
+    streamCtrl: [
+      [-126, 87], [-110, 99], [-93, 112], [-83, 127], [-75, 141], [-66, 160], [-50, 183],
+      [-26, 210], [2, 241], [24, 275], [30, 316], [36, 356], [46, 400], [53, 452], [62, 512], [72, 582]
+    ],
+    streamHalf: 3.0,
+    streamShore: 5.4,
+    streamBlend: 8.6,
+    // 협곡/고개 — 3구역과 4구역 사이 능선을 가로지르는 좁은 협곡(메인 도로가 이 고개를 넘는다)
+    gorgeCtrl: [[124, -352], [110, -282], [98, -232], [86, -176], [72, -118], [56, -62]],
+    gorgeHalf: 5.0,
+    gorgeBlend: 19.0,
+    gorgeDepth: 8.5,
+    // 도로 조절점(카트멀-롬 스플라인으로 이어 구불구불한 길을 만든다)
     roads: {
       main: {
-        width: 1.65,
-        pts: [[-350, 290], [-320, 290], [-300, 236], [-251, 155], [-193, 143], [-135, 162], [-77, 155], [-70, 100], [-58, 50], [-48, -10], [35, -35], [106, -68], [104, -164], [87, -271], [178, -255], [280, -193], [333, -261], [364, -300]]
+        width: 2.15,
+        ctrl: [
+          [-382, 330], [-352, 330], [-338, 323], [-324, 311], [-308, 296], [-292, 281], [-274, 263], [-258, 246],
+          [-248, 230], [-240, 214], [-238, 203], [-217, 203], [-196, 203], [-186, 196], [-170, 186], [-140, 172],
+          [-112, 168], [-90, 150], [-77, 136], [-58, 128],
+          [-40, 116], [-22, 96], [-8, 72], [-28, 30], [-70, -30], [-120, -90], [-170, -150], [-205, -190],
+          [-190, -250], [-144, -298], [-104, -312], [-82, -308], [-82, -326], [-58, -334], [-30, -322], [-6, -296],
+          [16, -262], [40, -232], [72, -210], [110, -196], [150, -186], [190, -176], [240, -164], [292, -168],
+          [325, -120], [348, -60], [350, 0],
+          [338, 55], [322, 108]
+        ]
       },
-      hunt2: { width: 1.4, pts: [[-350, 290], [-350, 317], [-317, 360], [-253, 387], [-193, 396]] },
-      north: { width: 1.3, pts: [[-350, 290], [-350, 263], [-323, 240], [-300, 236]] },
-      west: { width: 1.1, pts: [[-350, 290], [-377, 290], [-412, 282], [-443, 248]] },
-      pond1: { width: 1.1, pts: [[-251, 155], [-246, 178], [-242, 203], [-234, 203]] }
+      hunt1: { width: 1.85, ctrl: [[-308, 296], [-313, 282], [-316, 270]] },
+      hunt2: { width: 1.85, ctrl: [[-352, 330], [-348, 318], [-344, 304]] },
+      hunt4: { width: 1.9, ctrl: [[-112, 168], [-84, 178], [-60, 208], [-40, 250], [-22, 282], [-8, 300]] },
+      pond3: { width: 1.5, ctrl: [[-82, -308], [-84, -294], [-76, -282], [-62, -277], [-48, -280]] },
+      pond4: { width: 1.5, ctrl: [[262, -142], [256, -130], [250, -120]] }
     },
-    // 구간 경계 관문(메인 도로 위) — 좌표 · 진행축 · 표지 문구
+    // 구간 경계 관문(메인 도로 위) — 좌표 · 진행축 · 표지 문구 (3곳: 2·3·4구역 입구)
     gates: [
-      { x: -82, z: 156, alongZ: false, title: '2구역 · 자작·참나무 숲', sub: '권장 Lv.5~9' },
-      { x: 50, z: -42, alongZ: false, title: '3구역 · 어두운 이끼 숲·호박 늪', sub: '권장 Lv.10~14' },
-      { x: 181, z: -253, alongZ: false, title: '4구역 · 잿빛 바위 고원·고대 폐허', sub: '권장 Lv.15~20' },
-      { x: 347, z: -279, alongZ: false, title: '보스 구역 · 유적의 수호자', sub: '권장 Lv.20 보스' }
-    ]
+      { x: -253, z: 240, alongZ: false, title: '2구역 · 자작·참나무 숲', sub: '권장 Lv.5~9' },
+      { x: -99, z: -65, alongZ: false, title: '3구역 · 어두운 이끼 숲·호박 늪', sub: '권장 Lv.10~14' },
+      { x: 157, z: -184, alongZ: false, title: '4구역 · 잿빛 바위 고원·고대 폐허', sub: '권장 Lv.15~20' }
+    ],
+    // 랜드마크 좌표(서버 생성기와 지도 텍스처가 같은 값을 쓴다)
+    landmarks: {
+      watchtower: { x: 280, z: -180 },
+      ruins: [{ x: 306, z: 116 }, { x: 314, z: 86 }],
+      jackLanterns: [[-98, -300], [-72, -292], [-92, -322], [-66, -316]]
+    }
   }
 
   // ── 지도 텍스처 좌표 (1024 x 1024 PNG · 월드 [-640, 640]) ─────
@@ -109,14 +152,13 @@ global.RRPGWorld = (function () {
     }
   }
 
-  // ── 구역 (안전지대 0 · 1~4구역 · 보스 구역 5) ─────────────────
+  // ── 구역 (안전지대 0 · 1~4구역 · 보스 구역 없음) ───────────────
   var ZONES = [
     { id: 0, key: 'safe', shell: '안전지대', name: '모험가 광장', short: '안전지대', lvMin: 1, lvMax: 20, lvText: '안전지대', color: (0xFFE8D9A8 | 0) },
-    { id: 1, key: 'zone1', shell: '1구역', name: '해안 초원·벚꽃 숲길', short: '1구역', lvMin: 1, lvMax: 4, lvText: 'Lv.1~4', color: (0xFF7FC46A | 0) },
-    { id: 2, key: 'zone2', shell: '2구역', name: '자작·참나무 숲·개울', short: '2구역', lvMin: 5, lvMax: 9, lvText: 'Lv.5~9', color: (0xFF4F9A5B | 0) },
-    { id: 3, key: 'zone3', shell: '3구역', name: '어두운 이끼 숲·호박 늪', short: '3구역', lvMin: 10, lvMax: 14, lvText: 'Lv.10~14', color: (0xFF3B6B4A | 0) },
-    { id: 4, key: 'zone4', shell: '4구역', name: '잿빛 바위 고원·고대 폐허', short: '4구역', lvMin: 15, lvMax: 20, lvText: 'Lv.15~20', color: (0xFF8A8377 | 0) },
-    { id: 5, key: 'boss', shell: '보스 구역', name: '최심부 보스 투기장', short: '보스 구역', lvMin: 20, lvMax: 20, lvText: 'Lv.20 보스', color: (0xFF8A5BC2 | 0) }
+    { id: 1, key: 'zone1', shell: '1구역', name: '해안 초원·벚꽃 숲길', short: '1구역', lvMin: 1, lvMax: 4, lvText: 'Lv.1~4', color: (0xFF8FD06E | 0) },
+    { id: 2, key: 'zone2', shell: '2구역', name: '자작·참나무 숲·개울', short: '2구역', lvMin: 5, lvMax: 9, lvText: 'Lv.5~9', color: (0xFF3E8E52 | 0) },
+    { id: 3, key: 'zone3', shell: '3구역', name: '어두운 이끼 숲·호박 늪', short: '3구역', lvMin: 10, lvMax: 14, lvText: 'Lv.10~14', color: (0xFF2F6E66 | 0) },
+    { id: 4, key: 'zone4', shell: '4구역', name: '잿빛 바위 고원·고대 폐허', short: '4구역', lvMin: 15, lvMax: 20, lvText: 'Lv.15~20', color: (0xFF8E8A82 | 0) }
   ]
   function zoneById(id) {
     var n = Number(id)
@@ -124,21 +166,19 @@ global.RRPGWorld = (function () {
     return ZONES[Math.floor(n)]
   }
 
-  // ── POI 종류 ─────────────────────────────────────────────────
+  // ── POI 종류 (보스 없음) ──────────────────────────────────────
   var POI_TYPES = {
     village: { id: 'village', label: '마을' },
     hunt: { id: 'hunt', label: '사냥터' },
-    boss: { id: 'boss', label: '보스' },
     portal: { id: 'portal', label: '포탈' }
   }
   var LEGEND = [
     { id: 'village', label: '마을' },
     { id: 'hunt', label: '사냥터' },
-    { id: 'boss', label: '보스' },
     { id: 'portal', label: '포탈' }
   ]
 
-  // ── 수학 도우미 ──────────────────────────────────────────────
+  // ── 수학 · 노이즈 도우미 ─────────────────────────────────────
   function clamp(v, lo, hi) {
     if (v < lo) return lo
     if (v > hi) return hi
@@ -158,8 +198,34 @@ global.RRPGWorld = (function () {
     n = Math.imul(n, 1103515245) | 0
     return ((n ^ (n >>> 16)) >>> 0) / 4294967296
   }
+  function hash2s(x, z, seed) {
+    var n = Math.imul(x | 0, 374761393) + Math.imul(z | 0, 668265263) + Math.imul(seed | 0, 1442695041)
+    n = (n ^ (n >>> 13)) | 0
+    n = Math.imul(n, 1274126177) | 0
+    return ((n ^ (n >>> 16)) >>> 0) / 4294967296
+  }
+  // 값 노이즈(0..1) — 연속 좌표
+  function vnoise2(x, z, seed) {
+    var xi = Math.floor(x), zi = Math.floor(z)
+    var xf = x - xi, zf = z - zi
+    var u = xf * xf * (3 - 2 * xf), v = zf * zf * (3 - 2 * zf)
+    var a = hash2s(xi, zi, seed), b = hash2s(xi + 1, zi, seed)
+    var c = hash2s(xi, zi + 1, seed), d = hash2s(xi + 1, zi + 1, seed)
+    return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v
+  }
+  function fbm01(x, z, seed, oct) {
+    var sum = 0, amp = 0.5, norm = 0
+    var fx = x, fz = z, n = oct || 2
+    for (var i = 0; i < n; i++) {
+      sum += amp * vnoise2(fx, fz, seed + i * 131)
+      norm += amp
+      var nfx = fx * 2.03 + 17.1, nfz = fz * 2.03 - 9.4
+      fx = nfx; fz = nfz; amp *= 0.5
+    }
+    return sum / norm
+  }
 
-  // ── 대륙 목록 (v5: 시작 섬 1개 단일 세계) ─────────────────────
+  // ── 대륙 목록 (단일 시작 섬) ──────────────────────────────────
   var CONTINENTS = [
     { id: 'all', name: '시작의 섬', short: '시작 섬', color: (0xFF8CCB6B | 0), islands: [] },
     { id: 'starter', name: '시작의 섬', short: '시작 섬', color: (0xFF8CCB6B | 0), islands: ['starter'] }
@@ -170,7 +236,7 @@ global.RRPGWorld = (function () {
   })()
 
   // ── 단일 섬 원본 표 ──────────────────────────────────────────
-  //   poi 줄: [type, tag, name, dx, dz, lvMin, lvMax, 설명] — dx,dz 는 월드 절대 좌표(섬 중심 0,0 기준).
+  //   poi 줄: [type, tag, name, x, z, lvMin, lvMax, 설명] — x,z 는 월드 절대 좌표(섬 중심 0,0 기준).
   var RAW = [
     {
       id: 'starter', idx: 0, continent: 'starter',
@@ -178,20 +244,19 @@ global.RRPGWorld = (function () {
       biome: 'minecraft:plains', cx: 0, cz: 0, radius: 580, minLv: 1, maxLv: 20,
       seed: 1.0, style: 'starter', builtBy: 'legacy',
       villageName: '모험가 광장', portalName: '모험가 포탈', portalNext: '',
-      blurb: '남서 해안 모험가 광장 → 동북 최심부 보스 투기장 (Lv.1~20 · 5구역)',
+      blurb: '남서 돌출 반도 광장 → 동쪽 잿빛 고원 (Lv.1~20 · 자연형 4구역)',
       palette: { base: (0xFF83C163 | 0), dark: (0xFF5A9A4E | 0), hi: (0xFFA6D97C | 0), shore: (0xFFE3D89B | 0), halo: (0xFF9AD9F2 | 0) },
       pois: [
-        ['village', 'village', '모험가 광장', -350, 290, 1, 20, '남서쪽 해안가 안전지대 · 분수 워프 제단, 모험가 캠프와 상점 터'],
-        ['portal', 'portal', '모험가 포탈', -320, 290, 1, 20, '광장 동쪽 출구의 귀환 포탈 — 우클릭하면 광장 중앙으로 돌아와요'],
-        ['hunt', 'hunt1', '해안 초원', -251, 155, 1, 4, '1구역 · 꽃밭과 나무 다리 연못이 있는 해안 초원'],
-        ['hunt', 'hunt2', '벚꽃 해안', -193, 396, 1, 4, '1구역 · 벚꽃나무가 흐드러진 남쪽 모래 해안'],
-        ['hunt', 'hunt3', '자작나무 숲길', -77, 155, 5, 9, '2구역 · 하얀 자작나무가 길게 이어지는 숲길'],
-        ['hunt', 'hunt4', '참나무 숲과 바위 지대', -48, -10, 5, 9, '2구역 · 굵은 참나무와 이끼 바위 · 무너진 석조 아치 유적'],
-        ['hunt', 'hunt5', '어두운 이끼 숲', 106, -68, 10, 14, '3구역 · 짙은 이끼와 가문비나무가 우거진 어두운 숲'],
-        ['hunt', 'hunt6', '호박 늪지대', 87, -271, 10, 14, '3구역 · 호박등과 거대 버섯이 번지는 으스스한 늪지대'],
-        ['hunt', 'hunt7', '잿빛 바위 고원', 280, -193, 15, 20, '4구역 · 바위 절벽과 보초탑이 이어지는 잿빛 고원'],
-        ['hunt', 'hunt8', '고대 폐허', 230, -220, 15, 20, '4구역 · 심층암 제단과 부러진 석주가 남은 고대 폐허'],
-        ['boss', 'boss', '유적의 수호자', 377, -319, 20, 20, '보스 구역 · 반경 26 최심부 원형 투기장에 출몰하는 시작 섬의 보스']
+        ['village', 'village', '모험가 광장', -382, 330, 1, 20, '남서 끝 벚꽃 해안 스타트 광장(안전지대) · 분수 워프 제단, 모험가 캠프와 상점 터'],
+        ['portal', 'portal', '모험가 포탈', -352, 330, 1, 20, '광장 동쪽 출구의 귀환 포탈 — 우클릭하면 광장 중앙으로 돌아와요'],
+        ['hunt', 'hunt1', '해안 초원', -316, 270, 1, 4, '1구역 · 광장에서 앞으로 나가면 만나는 꽃밭과 벚꽃나무 초원'],
+        ['hunt', 'hunt2', '벚꽃 해안', -344, 304, 1, 4, '1구역 · 스타트 광장 너머 벚꽃나무가 흐드러진 해안 초입'],
+        ['hunt', 'hunt3', '자작나무 숲길', -112, 168, 5, 9, '2구역 · 하얀 자작나무가 길게 이어지는 숲길과 개울 다리'],
+        ['hunt', 'hunt4', '참나무 숲과 바위 지대', -8, 300, 5, 9, '2구역 · 굵은 참나무와 이끼 바위 · 무너진 석조 아치 유적'],
+        ['hunt', 'hunt5', '어두운 이끼 숲', -205, -190, 10, 14, '3구역 · 짙은 이끼와 가문비나무가 우거진 어두운 숲'],
+        ['hunt', 'hunt6', '호박 늪지대', -82, -308, 10, 14, '3구역 · 호박등과 거대 버섯이 번지는 으스스한 늪지대'],
+        ['hunt', 'hunt7', '잿빛 바위 고원', 292, -168, 15, 20, '4구역 · 바위 절벽과 보초탑이 이어지는 잿빛 고원'],
+        ['hunt', 'hunt8', '고대 폐허', 322, 108, 15, 20, '4구역 · 심층암 제단과 부러진 석주가 남은 고대 폐허']
       ]
     }
   ]
@@ -275,34 +340,58 @@ global.RRPGWorld = (function () {
     }
   }
 
-  // ── 시작 섬 모양 · 지형 (반경 580 · 불규칙 해안선 + 만·곶·반도 + 연못·개울) ─────
+  // ══════════════════════════════════════════════════════════════
+  // 자연형 섬 모양 · 구역(Voronoi + 워핑) · 지형 높이
+  // ══════════════════════════════════════════════════════════════
+  var DEG = Math.PI / 180
   function gaussAngle(a, a0, sig) {
     var d = (a - a0 + Math.PI) % (2 * Math.PI) - Math.PI
     if (d < -Math.PI) d += 2 * Math.PI
     return Math.exp(-(d * d) / (2 * sig * sig))
   }
+
+  // 손그림 해안 구도: 남서 돌출 반도 + 북서 덩어리 + 동쪽 덩어리, 깊은 만으로 파인 구불구불한 단일 섬.
+  //   단위원 방향의 fBm 워블 + 위치 기반 미세 노이즈로 해안을 들쭉날쭉하게 깎는다.
   function starterShapeRadius(dx, dz) {
     var a = Math.atan2(dz, dx)
-    var f = 0.955
-      + 0.105 * Math.sin(2 * a + 0.55)
-      + 0.070 * Math.sin(3 * a - 1.75)
-      + 0.048 * Math.sin(5 * a + 2.40)
-      + 0.025 * Math.sin(8 * a + 0.35)
-      + 0.015 * Math.sin(13 * a - 1.10)
-    var nx = Math.cos(a), nz = Math.sin(a)
-    f += 0.030 * Math.sin(nx * 7.3 + nz * 4.1 + 1.2) * Math.cos(nz * 6.7 - nx * 3.9 + 0.4)
-    f += 0.018 * Math.sin(nx * 15.1 - nz * 12.7 + 2.3)
-    f += 0.100 * gaussAngle(a, 140 * Math.PI / 180, 30 * Math.PI / 180)   // 남서 해안 로브(마을)
-    f += 0.075 * gaussAngle(a, -37 * Math.PI / 180, 26 * Math.PI / 180)  // 북동 곶(보스 투기장)
-    f += 0.055 * gaussAngle(a, 8 * Math.PI / 180, 14 * Math.PI / 180)    // 동쪽 곶
-    f += 0.050 * gaussAngle(a, 187 * Math.PI / 180, 16 * Math.PI / 180)  // 서쪽 곶
-    f -= 0.130 * gaussAngle(a, 77 * Math.PI / 180, 16 * Math.PI / 180)   // 남동 만
-    f -= 0.100 * gaussAngle(a, -118 * Math.PI / 180, 14 * Math.PI / 180) // 북북서 협만
-    if (f < 0.72) f = 0.72
-    if (f > 1.07) f = 1.07
-    return STARTER.radius * f
+    var f = 0.815
+    // 큰 덩어리(반도·곶) — 손그림 구도: 북서 덩어리 + 남서 돌출 반도 + 동쪽 덩어리
+    f += 0.275 * gaussAngle(a, 139 * DEG, 17 * DEG)    // 남서 돌출 반도 (1구역)
+    f += 0.205 * gaussAngle(a, -134 * DEG, 28 * DEG)   // 북서 덩어리 (3구역)
+    f += 0.170 * gaussAngle(a, 14 * DEG, 34 * DEG)     // 동쪽 덩어리 (4구역)
+    f += 0.075 * gaussAngle(a, -64 * DEG, 16 * DEG)    // 북동 어깨
+    f += 0.075 * gaussAngle(a, 68 * DEG, 15 * DEG)     // 남동 어깨
+    // 깊게 들어간 만 · 좁은 협만
+    f -= 0.330 * gaussAngle(a, 105 * DEG, 15 * DEG)    // 남쪽 만 (반도 동쪽 목을 조인다)
+    f -= 0.260 * gaussAngle(a, 165 * DEG, 11 * DEG)    // 서쪽 만 (반도 위쪽 목)
+    f -= 0.200 * gaussAngle(a, -92 * DEG, 12 * DEG)    // 북쪽 만 (북서·동쪽 사이)
+    f -= 0.140 * gaussAngle(a, 42 * DEG, 8 * DEG)      // 남동 작은 협만
+    f -= 0.150 * gaussAngle(a, -170 * DEG, 9 * DEG)    // 서북쪽 작은 만
+    f -= 0.085 * gaussAngle(a, -56 * DEG, 6 * DEG)     // 북동 작은 협만
+    f -= 0.090 * gaussAngle(a, 74 * DEG, 5 * DEG)      // 남동 해안 작은 만
+    f -= 0.080 * gaussAngle(a, -115 * DEG, 5 * DEG)    // 북서 해안 작은 만
+    // 뾰족한 곶
+    f += 0.080 * gaussAngle(a, 133 * DEG, 7 * DEG)     // 남서 반도 끝 곶
+    f += 0.055 * gaussAngle(a, -8 * DEG, 6 * DEG)      // 동쪽 곶
+    f += 0.070 * gaussAngle(a, -150 * DEG, 7 * DEG)    // 북서 곶
+    // 단위원 위의 매끄러운 방향 워블
+    var cx = Math.cos(a), sz = Math.sin(a)
+    var wob = fbm01(cx * 2.1 + 11.3, sz * 2.1 - 4.7, 5, 3) - 0.5
+    f += wob * 0.28
+    var wob2 = fbm01(cx * 5.3 - 7.9, sz * 5.3 + 3.4, 7, 2) - 0.5
+    f += wob2 * 0.14
+    // 위치 기반 큰 굴곡 + 해안 요철(구불구불한 암벽·모래톱) — 원형에서 완전히 벗어난다
+    var large = fbm01(dx * 0.0042 + 21.7, dz * 0.0042 - 15.2, 13, 3) - 0.5
+    f += large * 0.34
+    var jag = fbm01(dx * 0.011 + 3.1, dz * 0.011 - 7.3, 9, 3) - 0.5
+    f += jag * 0.21
+    var cren = fbm01(dx * 0.019 + 41.7, dz * 0.019 + 12.3, 11, 2) - 0.5
+    f += cren * 0.060
+    if (f < 0.50) f = 0.50
+    if (f > 1.10) f = 1.10
+    return STARTER.radius * f * 0.955
   }
-  // v5: 부속 섬 없음 — 호환용으로 항상 null
+  // 부속 섬 없음 — 호환용으로 항상 null
   function starterIsletAt(dx, dz) { return null }
   function starterInsideWithMargin(dx, dz, margin) {
     var m = Number(margin) || 0
@@ -314,67 +403,331 @@ global.RRPGWorld = (function () {
     if (!isFinite(ex) || !isFinite(ez)) return false
     return starterInsideWithMargin(ex, ez, margin)
   }
+
+  // 해안 절벽 성향(0..1.2) — 방향 로브 + fBm 패치로 자연스럽게 나타난다
   function starterCliffAt(x, z) {
     var a = Math.atan2(z, x)
-    return 0.9 * gaussAngle(a, -37 * Math.PI / 180, 20 * Math.PI / 180)
-      + 0.9 * gaussAngle(a, 187 * Math.PI / 180, 16 * Math.PI / 180)
-      + 0.7 * gaussAngle(a, 8 * Math.PI / 180, 12 * Math.PI / 180)
+    var base = 0.95 * gaussAngle(a, 183 * DEG, 24 * DEG)    // 서쪽 곶
+      + 0.90 * gaussAngle(a, -130 * DEG, 20 * DEG)          // 북서 곶
+      + 0.72 * gaussAngle(a, -32 * DEG, 18 * DEG)           // 북동 곶
+      + 0.40 * gaussAngle(a, 48 * DEG, 12 * DEG)
+    var n = fbm01(x * 0.0095 + 7.7, z * 0.0095 - 3.3, 601, 2)
+    var c = base + (n - 0.48) * 1.25
+    if (c < 0) c = 0
+    if (c > 1.2) c = 1.2
+    return c
   }
-  // 0 = 안전지대(반경 30) · 1~4 = 구간 · 5 = 보스 구역(d > 900)
-  function starterZoneOf(x, z) {
-    var dx = x - STARTER.village.x, dz = z - STARTER.village.z
-    var d2 = dx * dx + dz * dz
-    if (d2 <= STARTER.zone1R * STARTER.zone1R) return 0
-    if (d2 <= STARTER.zone2R * STARTER.zone2R) return 1
-    if (d2 <= STARTER.zone3R * STARTER.zone3R) return 2
-    if (d2 <= STARTER.zone4R * STARTER.zone4R) return 3
-    if (d2 <= STARTER.zone5R * STARTER.zone5R) return 4
-    return 5
-  }
-  function starterHeightAt(x, z) {
+
+  // ── 구역 시드 보로노이 + 도메인 워핑 ─────────────────────────
+  var ZONE_ELEV = [64, 64.6, 67.6, 71.2, 75.4]
+  var SEEDS = STARTER.zoneSeeds
+  var _zf = { x: NaN, z: NaN, zone: 1, elev: 67, biome: 0 }
+
+  function starterZoneField(x, z) {
+    var ex = Number(x), ez = Number(z)
+    if (ex === _zf.x && ez === _zf.z) return _zf
+    // 안전지대(광장 반경 30 · 캠프)
     var vx = STARTER.village.x, vz = STARTER.village.z
-    var dxv = x - vx, dzv = z - vz
-    var dV = Math.sqrt(dxv * dxv + dzv * dzv)
-    if (dV <= SAFE_R) return TOP_Y
-    if (x >= STARTER.camp.x0 && x <= STARTER.camp.x1 && z >= STARTER.camp.z0 && z <= STARTER.camp.z1) return TOP_Y
-    // v5: 보스 투기장(반지름 26) 은 평탄한 전투 바닥 — 발자국 최고 높이로 고르게 한 뒤(서버가 기초를 채움) 여기서는 바닥 아래 높이를 돌려준다
-    var bx = STARTER.boss.x, bz = STARTER.boss.z
-    var bdx = x - bx, bdz = z - bz
-    var bd2 = bdx * bdx + bdz * bdz
-    if (bd2 <= STARTER.bossArenaR * STARTER.bossArenaR) return starterBossArenaFloorY() - 1
+    var dvx = ex - vx, dvz = ez - vz
+    if (dvx * dvx + dvz * dvz <= SAFE_R * SAFE_R) {
+      _zf.x = ex; _zf.z = ez; _zf.zone = 0; _zf.elev = 64; _zf.biome = 0
+      return _zf
+    }
+    if (ex >= STARTER.camp.x0 && ex <= STARTER.camp.x1 && ez >= STARTER.camp.z0 && ez <= STARTER.camp.z1) {
+      _zf.x = ex; _zf.z = ez; _zf.zone = 0; _zf.elev = 64; _zf.biome = 0
+      return _zf
+    }
+    // 도메인 워핑 — 큰 물결(±70) + 잔물결(±16)
+    var wx = ex + (fbm01(ex * 0.0062 + 17.3, ez * 0.0062 - 9.1, 71, 2) - 0.5) * 150
+      + (fbm01(ex * 0.021 + 3.7, ez * 0.021 + 8.4, 73, 2) - 0.5) * 34
+    var wz = ez + (fbm01(ex * 0.0062 - 24.6, ez * 0.0062 + 5.2, 72, 2) - 0.5) * 150
+      + (fbm01(ex * 0.021 - 11.2, ez * 0.021 + 31.5, 74, 2) - 0.5) * 34
+    var best = 1e30, bz = 1
+    var wsum = 0, esum = 0
+    for (var i = 0; i < SEEDS.length; i++) {
+      var sd = SEEDS[i]
+      var ddx = wx - sd[0], ddz = wz - sd[1]
+      var d2 = ddx * ddx + ddz * ddz
+      var sc = d2 * sd[3]
+      if (sc < best) { best = sc; bz = sd[2] }
+      var w = 1 / (1 + d2 * 0.000065)
+      wsum += w
+      esum += w * ZONE_ELEV[sd[2]]
+    }
+    var elev = wsum > 0 ? esum / wsum : 67
+    _zf.x = ex; _zf.z = ez; _zf.zone = bz; _zf.elev = elev
+    return _zf
+  }
+
+  // 0 = 안전지대(반경 30) · 1~4 = 구간(Voronoi + 워핑)
+  function starterZoneOf(x, z) {
+    return starterZoneField(x, z).zone
+  }
+
+  // 세부 바이옴(구역 안 로컬 코드 0..3) — fBm 패치로 나뉘어 구역 색이 들쭉날쭉해진다
+  //   1구역: 0 해안 초원 · 1 벚꽃 숲 · 2 꽃밭
+  //   2구역: 0 참나무 숲 · 1 자작나무 숲 · 2 가을 숲 · 3 숲 사이 빈터
+  //   3구역: 0 어두운 이끼 숲 · 1 호박 늪지 · 2 버섯 골짜기
+  //   4구역: 0 잿빛 바위 고원 · 1 보랏빛 너럭바위 · 2 고대 폐허 터
+  // 구역별 대표 바이옴 하나로 통일 — 코드는 '작은 포인트 장식'(벚꽃·자작나무·호박 늪·잿빛 포인트)의 밀도만 바꾼다.
+  //   바닥 팔레트와 월드 지표 블록은 starterZoneOf 결과만으로 정해진다(같은 구역 = 같은 바닥색).
+  function starterBiomeAt(x, z) {
+    var zf = starterZoneField(x, z)
+    var zn = zf.zone
+    if (zn <= 0) return 0
+    var qx, qz
+    if (zn === 1) {
+      // 1구역 — 연두 초원. 벚꽃 포인트: 스타트 광장·남서 끝「벚꽃 해안」일대(작게)
+      qx = x + 385; qz = z - 338
+      if (qx * qx + qz * qz < 70 * 70) return 1
+      return 0
+    }
+    if (zn === 2) {
+      // 2구역 — 선명한 숲 초록. 자작나무 숲길(hunt3) 주변만 밝은 초록 포인트
+      qx = x + 112; qz = z - 168
+      if (qx * qx + qz * qz < 52 * 52) return 1
+      return 0
+    }
+    if (zn === 3) {
+      // 3구역 — 짙은 이끼 청록. 호박 늪지(hunt6) 주변만 호박 포인트
+      qx = x + 82; qz = z + 308
+      if (qx * qx + qz * qz < 62 * 62) return 1
+      return 0
+    }
+    // 4구역 — 잿빛 바위 고원. 고대 폐허(hunt8) 주변 폐허 포인트만
+    qx = x - 322; qz = z - 108
+    if (qx * qx + qz * qz < 58 * 58) return 2
+    return 0
+  }
+
+  // ── 연못 회전 캐시 · 도로/강줄기/협곡 스플라인 표본 + 격자 거리 ──
+  var PONDS = []
+  var ROAD_SEGS = [], ROAD_GRID = null
+  var STREAM_SEGS = [], STREAM_GRID = null
+  var GORGE_SEGS = [], GORGE_GRID = null
+
+  function sampleSpline(ctrl, step) {
+    var pts = []
+    var n = ctrl.length
+    var i, s
+    for (i = 0; i < n - 1; i++) {
+      var p0 = ctrl[Math.max(0, i - 1)]
+      var p1 = ctrl[i]
+      var p2 = ctrl[i + 1]
+      var p3 = ctrl[Math.min(n - 1, i + 2)]
+      var dxs = p2[0] - p1[0], dzs = p2[1] - p1[1]
+      var segLen = Math.sqrt(dxs * dxs + dzs * dzs)
+      var steps = Math.max(1, Math.round(segLen / step))
+      for (s = 0; s < steps; s++) {
+        var t = s / steps
+        var t2 = t * t, t3 = t2 * t
+        var x = 0.5 * ((2 * p1[0]) + (-p0[0] + p2[0]) * t + (2 * p0[0] - 5 * p1[0] + 4 * p2[0] - p3[0]) * t2 + (-p0[0] + 3 * p1[0] - 3 * p2[0] + p3[0]) * t3)
+        var z = 0.5 * ((2 * p1[1]) + (-p0[1] + p2[1]) * t + (2 * p0[1] - 5 * p1[1] + 4 * p2[1] - p3[1]) * t2 + (-p0[1] + 3 * p1[1] - 3 * p2[1] + p3[1]) * t3)
+        pts.push([x, z])
+      }
+    }
+    pts.push([ctrl[n - 1][0], ctrl[n - 1][1]])
+    return pts
+  }
+
+  function buildSegGrid(segs, cell) {
+    var buckets = {}
+    var i, gx, gz
+    for (i = 0; i < segs.length; i++) {
+      var s = segs[i]
+      var minx = Math.min(s.ax, s.bx), maxx = Math.max(s.ax, s.bx)
+      var minz = Math.min(s.az, s.bz), maxz = Math.max(s.az, s.bz)
+      var gx0 = Math.floor(minx / cell), gx1 = Math.floor(maxx / cell)
+      var gz0 = Math.floor(minz / cell), gz1 = Math.floor(maxz / cell)
+      for (gx = gx0; gx <= gx1; gx++) {
+        for (gz = gz0; gz <= gz1; gz++) {
+          var key = gx + ',' + gz
+          if (!buckets[key]) buckets[key] = []
+          buckets[key].push(i)
+        }
+      }
+    }
+    return { cell: cell, buckets: buckets }
+  }
+
+  function segDistPoint(px, pz, s) {
+    var vx = s.bx - s.ax, vz = s.bz - s.az
+    var wx = px - s.ax, wz = pz - s.az
+    var len2 = vx * vx + vz * vz
+    var t = len2 > 0 ? (wx * vx + wz * vz) / len2 : 0
+    if (t < 0) t = 0
+    if (t > 1) t = 1
+    var dx = px - (s.ax + vx * t), dz = pz - (s.az + vz * t)
+    return Math.sqrt(dx * dx + dz * dz)
+  }
+
+  function rebuildPonds() {
+    PONDS = []
+    var i
+    for (i = 0; i < STARTER.ponds.length; i++) {
+      var p = STARTER.ponds[i]
+      p.ca = Math.cos(p.rot)
+      p.sa = Math.sin(p.rot)
+      PONDS.push(p)
+    }
+  }
+
+  function rebuildPaths() {
+    var name, i
+    ROAD_SEGS = []
+    for (name in STARTER.roads) {
+      var rd = STARTER.roads[name]
+      if (!rd || !rd.ctrl) continue
+      var pts = sampleSpline(rd.ctrl, 6)
+      rd.pts = pts
+      for (i = 0; i < pts.length - 1; i++) {
+        ROAD_SEGS.push({ ax: pts[i][0], az: pts[i][1], bx: pts[i + 1][0], bz: pts[i + 1][1], width: rd.width, name: name })
+      }
+    }
+    ROAD_GRID = buildSegGrid(ROAD_SEGS, 32)
+    STARTER.stream = sampleSpline(STARTER.streamCtrl, 5)
+    STREAM_SEGS = []
+    for (i = 0; i < STARTER.stream.length - 1; i++) {
+      STREAM_SEGS.push({ ax: STARTER.stream[i][0], az: STARTER.stream[i][1], bx: STARTER.stream[i + 1][0], bz: STARTER.stream[i + 1][1] })
+    }
+    STREAM_GRID = buildSegGrid(STREAM_SEGS, 32)
+    STARTER.gorge = sampleSpline(STARTER.gorgeCtrl, 6)
+    GORGE_SEGS = []
+    for (i = 0; i < STARTER.gorge.length - 1; i++) {
+      GORGE_SEGS.push({ ax: STARTER.gorge[i][0], az: STARTER.gorge[i][1], bx: STARTER.gorge[i + 1][0], bz: STARTER.gorge[i + 1][1] })
+    }
+    GORGE_GRID = buildSegGrid(GORGE_SEGS, 32)
+  }
+
+  function rawSegDistance(px, pz, segs, grid) {
+    if (!grid) return 1e9
+    var cell = grid.cell
+    var gx = Math.floor(px / cell), gz = Math.floor(pz / cell)
+    var best = 1e9
+    var dx, dz, k
+    for (dx = -1; dx <= 1; dx++) {
+      for (dz = -1; dz <= 1; dz++) {
+        var arr = grid.buckets[(gx + dx) + ',' + (gz + dz)]
+        if (!arr) continue
+        for (k = 0; k < arr.length; k++) {
+          var d = segDistPoint(px, pz, segs[arr[k]])
+          if (d < best) best = d
+        }
+      }
+    }
+    return best
+  }
+
+  // 도로 경계까지의 부호 거리 — 도로 폭 안이면 0 이하, 멀면 큰 양수
+  function starterRoadDistance(x, z) {
+    if (!ROAD_GRID) return 1e9
+    var cell = ROAD_GRID.cell
+    var gx = Math.floor(x / cell), gz = Math.floor(z / cell)
+    var best = 1e9
+    var dx, dz, k
+    for (dx = -1; dx <= 1; dx++) {
+      for (dz = -1; dz <= 1; dz++) {
+        var arr = ROAD_GRID.buckets[(gx + dx) + ',' + (gz + dz)]
+        if (!arr) continue
+        for (k = 0; k < arr.length; k++) {
+          var s = ROAD_SEGS[arr[k]]
+          var d = segDistPoint(x, z, s) - s.width
+          if (d < best) best = d
+        }
+      }
+    }
+    return best
+  }
+
+  function starterRoadNameAt(x, z) {
+    if (!ROAD_GRID) return ''
+    var cell = ROAD_GRID.cell
+    var gx = Math.floor(x / cell), gz = Math.floor(z / cell)
+    var best = 1e9, name = ''
+    var dx, dz, k
+    for (dx = -1; dx <= 1; dx++) {
+      for (dz = -1; dz <= 1; dz++) {
+        var arr = ROAD_GRID.buckets[(gx + dx) + ',' + (gz + dz)]
+        if (!arr) continue
+        for (k = 0; k < arr.length; k++) {
+          var s = ROAD_SEGS[arr[k]]
+          var d = segDistPoint(x, z, s) - s.width
+          if (d < best) { best = d; name = s.name }
+        }
+      }
+    }
+    return best <= 0.4 ? name : ''
+  }
+
+  function starterStreamDistance(x, z) {
+    return rawSegDistance(x, z, STREAM_SEGS, STREAM_GRID)
+  }
+
+  function starterGorgeDistance(x, z) {
+    return rawSegDistance(x, z, GORGE_SEGS, GORGE_GRID)
+  }
+
+  rebuildPonds()
+  rebuildPaths()
+
+  function starterPondE(x, z) {
+    var best = 1e9
+    for (var i = 0; i < PONDS.length; i++) {
+      var p = PONDS[i]
+      var dx = x - p.x, dz = z - p.z
+      var ex = (dx * p.ca + dz * p.sa) / p.rx
+      var ez = (-dx * p.sa + dz * p.ca) / p.rz
+      var e = Math.sqrt(ex * ex + ez * ez)
+      if (e < 1.8) {
+        var n = fbm01(x * 0.045 + i * 7.3, z * 0.045 - i * 3.1, 501 + i, 2) - 0.5
+        e *= (1 + n * 0.30)
+      }
+      if (e < best) best = e
+    }
+    return best
+  }
+
+  // ── 지형 높이 (순수 함수) ─────────────────────────────────────
+  //   바다(섬 밖)는 TOP_Y, 연못·강 바닥 62(물 63), 호안 63, 육지 64~92.
+  function starterTerrainFloat(x, z) {
     var r = Math.sqrt(x * x + z * z)
     var sr = starterShapeRadius(x, z)
     if (r > sr + 1) return TOP_Y
-    var h = 64.9
-      + 1.15 * Math.sin(x * 0.016 + 0.4) * Math.cos(z * 0.014 - 0.8)
-      + 0.85 * Math.sin((x + z) * 0.011 + 1.1)
-      + 0.45 * Math.cos(x * 0.037 - z * 0.029)
-    // 구간별 단계적 상승: 1구역 64~67 → 2구역 ~68 → 3구역 ~71 → 4구역 ~75 → 보스 구역 ~79
-    h += 2.6 * smooth(clamp((dV - 185) / 300, 0, 1))
-    h += 4.8 * smooth(clamp((dV - 430) / 260, 0, 1))
-    h += 5.6 * smooth(clamp((dV - 690) / 220, 0, 1))
-    h += 3.4 * smooth(clamp((dV - 876) / 110, 0, 1))
-    h += smooth(clamp((dV - 360) / 220, 0, 1)) * 1.5 * Math.sin(x * 0.024 - z * 0.020 + 1.0) * Math.cos(z * 0.022 + x * 0.010 - 0.4)
-    h += smooth(clamp((dV - 676) / 190, 0, 1)) * 1.9 * Math.sin(x * 0.043 + z * 0.031 + 2.0) * Math.sin(z * 0.040 - x * 0.026 + 0.6)
-    h += 0.35 * Math.sin(x * 0.098 + z * 0.067) * Math.sin(z * 0.088 - x * 0.057 + 0.7)
-    var cliff = starterCliffAt(x, z)
     var edge = sr - r
-    if (edge < 44) {
-      var et = smooth(clamp(edge / 44, 0, 1))
+    var zf = starterZoneField(x, z)
+    var ze = zf.elev
+    var coastT = smooth(clamp(edge / 74, 0, 1))
+    var h = 64.4 + (ze - 64.4) * (0.22 + 0.78 * coastT)
+    h += (fbm01(x * 0.0082 + 4.1, z * 0.0082 - 2.7, 201, 3) - 0.5) * 5.2 * (0.35 + 0.65 * coastT)
+    h += (fbm01(x * 0.0215 - 8.4, z * 0.0215 + 6.1, 202, 2) - 0.5) * 1.8 * coastT
+    // 높은 구역의 능선 (Voronoi 구역을 따라 자연스럽게 솟는다)
+    var ridgeN = 1 - Math.abs(2 * fbm01(x * 0.0068 + 14.2, z * 0.0068 + 3.9, 203, 3) - 1)
+    var ridgeW = smooth(clamp((ze - 67.2) / 7.2, 0, 1))
+    h += ridgeN * ridgeN * 4.8 * ridgeW * coastT
+    // 협곡/고개 — 능선을 가로로 깎아 좁은 통로를 만든다
+    var gd = starterGorgeDistance(x, z)
+    if (gd < STARTER.gorgeBlend) {
+      var gt = 1 - smooth(clamp((gd - STARTER.gorgeHalf) / (STARTER.gorgeBlend - STARTER.gorgeHalf), 0, 1))
+      h -= STARTER.gorgeDepth * gt
+      if (h < 66.2) h = 66.2
+    }
+    // 해안 절벽
+    var cliff = starterCliffAt(x, z)
+    if (edge < 46) {
+      var et = smooth(clamp(edge / 46, 0, 1))
       if (cliff > 0.35) {
-        var bedge = 64 + 4.5 * cliff + 1.2 * Math.sin(x * 0.077 + z * 0.057)
+        var bedge = 64.2 + 5.4 * cliff + 0.8 * Math.sin(x * 0.06 + z * 0.05)
         h = bedge + (h - bedge) * et
       } else {
-        h = 64 + (h - 64) * et
+        h = 64.2 + (h - 64.2) * et
       }
     }
-    var tv = smooth(clamp((dV - SAFE_R) / 20, 0, 1))
-    h = 64 + (h - 64) * tv
+    // 연못 · 강줄기
     var e = starterPondE(x, z)
-    if (e < 0.55) return 62
+    if (e < 0.58) return 62
     if (e < 1.0) return 63
-    if (e < 1.6) {
-      var w = smooth(clamp((e - 1.0) / 0.6, 0, 1))
+    if (e < 1.65) {
+      var w = smooth(clamp((e - 1.0) / 0.65, 0, 1))
       h = 64 + (h - 64) * w
     }
     var sd = starterStreamDistance(x, z)
@@ -384,121 +737,30 @@ global.RRPGWorld = (function () {
       var ws = smooth(clamp((sd - STARTER.streamShore) / (STARTER.streamBlend - STARTER.streamShore), 0, 1))
       h = 64 + (h - 64) * ws
     }
+    return h
+  }
+  function clampTerrainInt(h) {
     var out = Math.floor(h + 0.5)
     if (out < 64) out = 64
     if (out > 92) out = 92
     return out
   }
-  // 보스 투기장 바닥 높이(밟는 블록 y) — 발자국 주변(반지름 26 + 여유 3)의 가장 높은 지형 + 1 (결정적 상수 캐시)
-  //   주의: 이 함수는 starterHeightAt 안에서 불리므로 반경 밖 지형 함수를 직접 계산해야 한다(순환 호출 방지).
-  //   보스 투기장은 zone5(깊은 고원) 한가운데라 구간 상승 공식만으로 기준을 잡는다.
-  var BOSS_ARENA_FLOOR = 0
-  function starterBossArenaFloorY() {
-    if (BOSS_ARENA_FLOOR > 0) return BOSS_ARENA_FLOOR
-    var bx = STARTER.boss.x, bz = STARTER.boss.z, R = Math.ceil(STARTER.bossArenaR) + 3
-    var best = 64
+  function starterHeightAt(x, z) {
     var vx = STARTER.village.x, vz = STARTER.village.z
-    for (var dx = -R; dx <= R; dx += 2) {
-      for (var dz = -R; dz <= R; dz += 2) {
-        var x = bx + dx, z = bz + dz
-        var dV = Math.sqrt((x - vx) * (x - vx) + (z - vz) * (z - vz))
-        var h = 64.9 + 2.6 * smooth(clamp((dV - 185) / 300, 0, 1)) + 5.6 * smooth(clamp((dV - 690) / 220, 0, 1)) + 3.4 * smooth(clamp((dV - 876) / 110, 0, 1))
-        h += 4.8 * smooth(clamp((dV - 430) / 260, 0, 1))
-        h += 1.5 * Math.sin(x * 0.024 - z * 0.020 + 1.0) * Math.cos(z * 0.022 + x * 0.010 - 0.4)
-        h += 1.9 * Math.sin(x * 0.043 + z * 0.031 + 2.0) * Math.sin(z * 0.040 - x * 0.026 + 0.6)
-        h += 1.15 * Math.sin(x * 0.016 + 0.4) * Math.cos(z * 0.014 - 0.8)
-        h += 0.85 * Math.sin((x + z) * 0.011 + 1.1)
-        h += 0.45 * Math.cos(x * 0.037 - z * 0.029)
-        h += 0.35 * Math.sin(x * 0.098 + z * 0.067) * Math.sin(z * 0.088 - x * 0.057 + 0.7)
-        var hi = Math.floor(h + 0.5)
-        if (hi > best) best = hi
-      }
+    var dxv = x - vx, dzv = z - vz
+    var dV = Math.sqrt(dxv * dxv + dzv * dzv)
+    if (dV <= SAFE_R) return TOP_Y
+    if (x >= STARTER.camp.x0 && x <= STARTER.camp.x1 && z >= STARTER.camp.z0 && z <= STARTER.camp.z1) return TOP_Y
+    var hf = starterTerrainFloat(x, z)
+    if (hf < 63.5) return Math.floor(hf)
+    if (dV < SAFE_R + 22) {
+      var tv = smooth(clamp((dV - SAFE_R) / 22, 0, 1))
+      return clampTerrainInt(64 + (hf - 64) * tv)
     }
-    BOSS_ARENA_FLOOR = best + 1
-    if (BOSS_ARENA_FLOOR < 80) BOSS_ARENA_FLOOR = 80
-    if (BOSS_ARENA_FLOOR > 92) BOSS_ARENA_FLOOR = 92
-    return BOSS_ARENA_FLOOR
-  }
-  function segDist(px, pz, ax, az, bx, bz) {
-    var vx = bx - ax, vz = bz - az
-    var l2 = vx * vx + vz * vz
-    if (l2 <= 0.0001) return Math.sqrt((px - ax) * (px - ax) + (pz - az) * (pz - az))
-    var t = ((px - ax) * vx + (pz - az) * vz) / l2
-    if (t < 0) t = 0
-    if (t > 1) t = 1
-    var qx = ax + vx * t, qz = az + vz * t
-    return Math.sqrt((px - qx) * (px - qx) + (pz - qz) * (pz - qz))
-  }
-  var STARTER_ROAD_SEGS = []
-  ;(function () {
-    for (var k in STARTER.roads) {
-      var rd = STARTER.roads[k]
-      for (var i = 0; i < rd.pts.length - 1; i++) {
-        var ax = rd.pts[i][0], az = rd.pts[i][1], bx = rd.pts[i + 1][0], bz = rd.pts[i + 1][1]
-        STARTER_ROAD_SEGS.push({
-          ax: ax, az: az, bx: bx, bz: bz, w: rd.width, name: k,
-          x0: Math.min(ax, bx), x1: Math.max(ax, bx), z0: Math.min(az, bz), z1: Math.max(az, bz)
-        })
-      }
-    }
-  })()
-  var STARTER_STREAM_SEGS = []
-  ;(function () {
-    var st = STARTER.stream
-    for (var i = 0; i < st.length - 1; i++) {
-      var ax = st[i][0], az = st[i][1], bx = st[i + 1][0], bz = st[i + 1][1]
-      STARTER_STREAM_SEGS.push({
-        ax: ax, az: az, bx: bx, bz: bz,
-        x0: Math.min(ax, bx), x1: Math.max(ax, bx), z0: Math.min(az, bz), z1: Math.max(az, bz)
-      })
-    }
-  })()
-  var STARTER_ROAD_PAD = 9
-  function starterRoadDistance(x, z) {
-    var best = 1e9
-    for (var i = 0; i < STARTER_ROAD_SEGS.length; i++) {
-      var s = STARTER_ROAD_SEGS[i]
-      var pad = s.w + STARTER_ROAD_PAD
-      if (x < s.x0 - pad || x > s.x1 + pad || z < s.z0 - pad || z > s.z1 + pad) continue
-      var d = segDist(x, z, s.ax, s.az, s.bx, s.bz) - s.w
-      if (d < best) best = d
-    }
-    return best
-  }
-  function starterRoadNameAt(x, z) {
-    var best = 1e9, name = ''
-    for (var i = 0; i < STARTER_ROAD_SEGS.length; i++) {
-      var s = STARTER_ROAD_SEGS[i]
-      var pad = s.w + STARTER_ROAD_PAD
-      if (x < s.x0 - pad || x > s.x1 + pad || z < s.z0 - pad || z > s.z1 + pad) continue
-      var d = segDist(x, z, s.ax, s.az, s.bx, s.bz) - s.w
-      if (d < best) { best = d; name = s.name }
-    }
-    return name
-  }
-  function starterStreamDistance(x, z) {
-    var best = 1e9
-    for (var i = 0; i < STARTER_STREAM_SEGS.length; i++) {
-      var s = STARTER_STREAM_SEGS[i]
-      if (x < s.x0 - STARTER_ROAD_PAD || x > s.x1 + STARTER_ROAD_PAD || z < s.z0 - STARTER_ROAD_PAD || z > s.z1 + STARTER_ROAD_PAD) continue
-      var d = segDist(x, z, s.ax, s.az, s.bx, s.bz)
-      if (d < best) best = d
-    }
-    return best
-  }
-  function starterPondE(x, z) {
-    var best = 1e9
-    var ps = STARTER.ponds
-    for (var i = 0; i < ps.length; i++) {
-      var p = ps[i]
-      var ex = (x - p.x) / p.rx, ez = (z - p.z) / p.rz
-      var e = Math.sqrt(ex * ex + ez * ez)
-      if (e < best) best = e
-    }
-    return best
+    return clampTerrainInt(hf)
   }
 
-  // ── 섬 모양 · 지형 높이 (순수 함수 — 서버 생성기와 QA·지도 렌더가 같이 쓴다) ──
+  // ── 섬 모양 · 지형 높이 (공용 진입점) ────────────────────────
   function shapeRadius(isl, dx, dz) {
     if (isl && isl.id === STARTER_ID) return starterShapeRadius(dx, dz)
     return STARTER.radius * 0.95
@@ -547,7 +809,6 @@ global.RRPGWorld = (function () {
     var c = STARTER.village
     var dx = ex - c.x, dz = ez - c.z
     if (dx * dx + dz * dz <= (SAFE_R + 0.5) * (SAFE_R + 0.5)) return true
-    // 캠프 칸도 안전지대 안
     if (ex >= STARTER.camp.x0 && ex <= STARTER.camp.x1 + 1 && ez >= STARTER.camp.z0 && ez <= STARTER.camp.z1 + 1) return true
     return false
   }
@@ -601,17 +862,6 @@ global.RRPGWorld = (function () {
   }
   function builtFlagKey(id) { return BUILT_KEY_PREFIX + String(id) }
 
-  // 보스 좌표를 STARTER 에 채운다 (보스 투기장 높이 계산·지도가 바로 쓰도록)
-  ;(function () {
-    for (var i = 0; i < RAW.length; i++) {
-      for (var j = 0; j < RAW[i].pois.length; j++) {
-        if (RAW[i].pois[j][0] === 'boss') {
-          STARTER.boss = { x: RAW[i].cx + RAW[i].pois[j][3], z: RAW[i].cz + RAW[i].pois[j][4] }
-        }
-      }
-    }
-    if (!STARTER.boss) STARTER.boss = { x: 377, z: -319 }
-  })()
   expand()
 
   // ── 서버 · 클라 다리 그릇 ───────────────────────────────────
@@ -632,13 +882,15 @@ global.RRPGWorld = (function () {
     ISLANDS: ISLANDS, ISLAND_BY_ID: ISLAND_BY_ID,
     POIS: POIS, POI_BY_ID: POI_BY_ID,
     clamp: clamp, smooth: smooth, round2: round2, hash2: hash2, hash3: hash3,
+    vnoise2: vnoise2, fbm01: fbm01,
     shapeRadius: shapeRadius, insideIsland: insideIsland, terrainHeight: terrainHeight,
     starterShapeRadius: starterShapeRadius, starterIsletAt: starterIsletAt,
     starterInsideWithMargin: starterInsideWithMargin, insideStarter: insideStarter,
     starterHeightAt: starterHeightAt, starterZoneOf: starterZoneOf, starterCliffAt: starterCliffAt,
-    starterBossArenaFloorY: starterBossArenaFloorY,
+    starterZoneField: starterZoneField, starterBiomeAt: starterBiomeAt,
     starterRoadDistance: starterRoadDistance, starterRoadNameAt: starterRoadNameAt,
     starterStreamDistance: starterStreamDistance, starterPondE: starterPondE,
+    starterGorgeDistance: starterGorgeDistance,
     islandById: islandById, poiById: poiById, continentById: continentById,
     islandAt: islandAt, nearestIsland: nearestIsland, nextIsland: nextIsland,
     portalPoiOf: portalPoiOf, villagePoiOf: villagePoiOf,
