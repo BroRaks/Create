@@ -56,6 +56,8 @@
   var MK_ZONE = 'raks_rpg_mob_zone'
   var MK_KIND = 'raks_rpg_mob_kind'
   var MK_NAME = 'raks_rpg_mob_name'
+  var MK_BASEHP = 'raks_rpg_mob_basehp'
+  var MK_FLOOR = 'raks_rpg_mob_floor'
 
   var WARNED = {}
   function warnOnce(key, err) {
@@ -286,7 +288,8 @@
       var jobId = String(p.persistentData.getString('raks_job') || '')
       if (JJ && JJ.jobById(jobId)) {
         st.job = jobId
-        if (JJ.usesMana(jobId)) {
+        if (JJ.usesMana(jobId) && st.inRrpg) {
+          // 마나는 RRPG 차원 안에서만 표시·회복된다 (생활 월드에서는 0/0 으로 동기화)
           st.manaMax = JJ.manaMax(level)
           st.mana = Math.max(0, Math.floor(Number(p.persistentData.getDouble('raks_job_mana')) || 0))
           if (st.mana > st.manaMax + 20) st.mana = st.manaMax + 20
@@ -489,11 +492,17 @@
     removeModifier(ent, 'MAX_HEALTH', 'raks:rpg_mob_hp')
     removeModifier(ent, 'ATTACK_DAMAGE', 'raks:rpg_mob_atk')
     removeModifier(ent, 'ARMOR', 'raks:rpg_mob_armor')
+    try {
+      ent.persistentData.putDouble(MK_BASEHP, 0)
+      ent.persistentData.putDouble(MK_FLOOR, 0)
+    } catch (e0b) {}
     stripLvName(ent)
   }
+  // 몹 레벨 보정 — 2026-12-21 2단계: KubejsRPG gear_curve(정규화) + mob_hp_floor 이식
+  //   · 저장된 기본 체력(MK_BASEHP)에 대해 체력 배수 = 바닥 배수 × 레벨 곡선 배수
+  //   · 공격 배수 = 1 + 0.5×(√정규화−1) · 방어 +0.05/레벨
   function applyMobScaling(ent, level, zone) {
-    var range = R.zoneRange(zone)
-    var step = range ? Math.max(0, level - range.min) : 0
+    var scale = R.mobScale(level)
     var hpRatio = -1
     try {
       var maxHp = Number(ent.getMaxHealth())
@@ -501,9 +510,20 @@
       if (maxHp > 0 && hp >= maxHp) hpRatio = 1
       else if (maxHp > 0 && hp > 0 && hp < maxHp) hpRatio = hp / maxHp
     } catch (e0) {}
-    setModifier(ent, 'MAX_HEALTH', 'raks:rpg_mob_hp', step * 0.08, OP_MULT_BASE)
-    setModifier(ent, 'ATTACK_DAMAGE', 'raks:rpg_mob_atk', step * 0.05, OP_MULT_BASE)
-    setModifier(ent, 'ARMOR', 'raks:rpg_mob_armor', step * 0.15, OP_ADD)
+    var baseHp = 0
+    try { baseHp = Number(ent.persistentData.getDouble(MK_BASEHP)) } catch (eBase) { baseHp = 0 }
+    if (!(baseHp > 0)) {
+      try {
+        baseHp = Number(ent.getMaxHealth())
+        ent.persistentData.putDouble(MK_BASEHP, baseHp)
+      } catch (eBase2) { baseHp = 0 }
+    }
+    var floorMul = R.mobHpFloorMul(entityIdOf(ent), baseHp)
+    var totalHpMul = floorMul * scale.hpMul
+    try { ent.persistentData.putDouble(MK_FLOOR, floorMul) } catch (eFl) {}
+    setModifier(ent, 'MAX_HEALTH', 'raks:rpg_mob_hp', totalHpMul - 1, OP_MULT_BASE)
+    setModifier(ent, 'ATTACK_DAMAGE', 'raks:rpg_mob_atk', scale.atkMul - 1, OP_MULT_BASE)
+    setModifier(ent, 'ARMOR', 'raks:rpg_mob_armor', scale.armorAdd, OP_ADD)
     try {
       var newMax = Number(ent.getMaxHealth())
       if (newMax > 0) {

@@ -350,7 +350,8 @@
     if (inRrpg && job) {
       if (jobId === 'warrior') hpBonus += 4 + (charmOk ? 2 : 0)
       if (jobId === 'rogue') rollBonus = 0.2
-      if (weaponOk && jobId !== 'archer') atkBonus = job.weaponBonus
+      // 무기 레벨 보정 — KubejsRPG gear_curve weapon(40+6L)을 정규화해 직업 무기 보너스에 더한다
+      if (weaponOk && jobId !== 'archer') atkBonus = job.weaponBonus + R.weaponCurveBonus(levelOf(p), job.weaponBonus)
     }
 
     var sig = (inRrpg ? 'rrpg' : 'life') + '|' + jobId + '|' + hpBonus + '|' + atkBonus +
@@ -632,7 +633,7 @@
       var dz = Number(target.z) - Number(attacker.z)
       var dist = Math.sqrt(dx * dx + dy * dy + dz * dz)
       var mult = 1 + Math.min(0.30, dist * 0.01) + (charmOk ? 0.05 : 0)
-      var bonus = isArcherBow(eq.weapon) ? J.jobById('archer').weaponBonus : 0
+      var bonus = isArcherBow(eq.weapon) ? (J.jobById('archer').weaponBonus + R.weaponCurveBonus(levelOf(attacker), J.jobById('archer').weaponBonus)) : 0
       setDamage(event, dmg * mult + bonus)
     }
   }

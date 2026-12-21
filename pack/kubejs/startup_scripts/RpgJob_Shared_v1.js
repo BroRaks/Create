@@ -58,7 +58,7 @@ global.RpgJob = (function () {
     {
       id: 'mage', label: '법사', role: '원거리 · 광역', color: 0x6C3483,
       mainStats: '행운 · 민첩',
-      passive: '마나 최대치·회복 보정 (스킬은 2단계)',
+      passive: '마나 최대치·회복 보정 · 스킬은 마나 소모',
       weapon: 'kubejs:mage_staff', weaponName: '법사 지팡이', weaponBonus: 4,
       armor: [1, 1, 1, 1],
       gear: ['kubejs:mage_staff', 'kubejs:mage_helmet', 'kubejs:mage_chestplate',

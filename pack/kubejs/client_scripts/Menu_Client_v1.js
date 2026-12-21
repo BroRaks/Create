@@ -694,7 +694,7 @@
   var HEAD_TITLE = { menu: '메뉴', stats: '능력치', codex: '도감', rules: '서버 안내', keys: '조작 안내' }
   var HEAD_SUB = {
     menu: '· 서버 메뉴와 설정',
-    stats: '· RPG 레벨 · 스탯 분배 (RRPG 차원 전용)',
+    stats: '· RPG 레벨 · 스탯 · 직업 스킬 (RRPG 전용)',
     codex: '· 수집 도감',
     rules: '· 이 서버의 규칙',
     keys: '· 단축키와 명령어'
@@ -1057,26 +1057,53 @@
       if (jobOn && pushClick) pushClick(jx, jobBtnY, jobBtnW, jobBtnH, 'rpg:job:' + jd.id)
     }
 
-    // ── 오른쪽 — 실제 능력치 (장비 + 스탯 합산) ──
+    // ── 오른쪽 — 실제 능력치(2열 3행) + 직업 스킬 안내 (2단계) ──
     if (!txIcon(g, 'book', RX + 12, RY + 10, 16)) fillRect(g, RX + 16, RY + 14, 8, 8, C.sage)
     drawStr(g, font, '실제 능력치', RX + 34, RY + 12, C.ink, false)
     fillRect(g, RX + 12, RY + 30, RW - 24, 1, C.lineSoft)
     var rows = STAT_ROWS
     for (var j = 0; j < rows.length; j++) {
-      var ry2 = RY + 38 + j * 26
+      var col = j % 2
+      var rowIdx = Math.floor(j / 2)
+      var cx2 = RX + 12 + col * 82
+      var ry2 = RY + 36 + rowIdx * 14
       var row2 = rows[j]
-      if (j % 2 === 0) fillRect(g, RX + 8, ry2 - 2, RW - 16, 25, (0x0E506B3E | 0))
-      if (!txIcon(g, row2.icon, RX + 14, ry2 + 3, 16)) fillRect(g, RX + 18, ry2 + 7, 8, 8, C.sage)
-      drawStr(g, font, row2.label, RX + 36, ry2 + 7, C.ink, false)
-      drawRightStr(g, font, fmtAttr(attrNum(row2.key), row2.digits), RX + RW - 14, ry2 + 7, C.sageDeep, false)
+      drawStr(g, font, row2.label, cx2, ry2, C.inkSoft, false)
+      drawRightStr(g, font, fmtAttr(attrNum(row2.key), row2.digits), cx2 + 76, ry2, C.sageDeep, false)
     }
-    var guide = st && st.inRrpg
-      ? ['지금 RRPG 차원이라', '스탯·직업 효과가 적용 중입니다.']
-      : ['지금은 생활 월드라', '스탯·직업 효과가 빠져 있습니다.', 'RRPG에 들어가면 붙습니다.']
-    var gy = RY + 38 + rows.length * 26 + 4
-    for (var q = 0; q < guide.length; q++) {
-      drawStr(g, font, guide[q], RX + 14, gy, C.inkSoft, false)
-      gy += 13
+    var rpgOn = !!(st && st.inRrpg)
+    var guideTxt = rpgOn ? 'RRPG 차원 적용 중' : '생활 월드 · 효과 없음'
+    drawStr(g, font, guideTxt, RX + 12, RY + 81, rpgOn ? C.sageDeep : C.inkFaint, false)
+    fillRect(g, RX + 12, RY + 93, RW - 24, 1, C.lineSoft)
+
+    // 직업 스킬 — RpgSkill_Shared_v1.js 의 스킬 정의를 그대로 읽는다
+    drawStr(g, font, curJob ? (curJob.label + ' 스킬') : '직업 스킬', RX + 12, RY + 99, C.ink, false)
+    if (curJob && st && st.manaMax > 0) {
+      drawRightStr(g, font, '마나 ' + Math.floor(st.mana) + '/' + st.manaMax, RX + RW - 12, RY + 99, C.sageDeep, false)
+    }
+    var skList = []
+    if (curJob) {
+      try {
+        if (typeof global !== 'undefined' && global.RpgSkill && typeof global.RpgSkill.forJob === 'function') skList = global.RpgSkill.forJob(curJob.id)
+      } catch (eSk) { skList = [] }
+    }
+    if (!curJob || skList.length === 0) {
+      drawStr(g, font, '직업을 고르면 스킬 2종이 열려요', RX + 12, RY + 116, C.inkSoft, false)
+      drawStr(g, font, 'Lv.1 · Lv.5에 차례로 해금', RX + 12, RY + 128, C.inkFaint, false)
+      drawStr(g, font, '새 단축키 없이 기존 동작으로 발동', RX + 12, RY + 140, C.inkFaint, false)
+    } else {
+      for (var si = 0; si < skList.length; si++) {
+        var sk = skList[si]
+        var sy = RY + 114 + si * 64
+        var unlocked = !!st && level >= sk.unlock
+        if (si > 0) dashedLine(g, RX + 12, sy - 7, RW - 24, (0x5569654 | 0))
+        drawStr(g, font, sk.name, RX + 12, sy, unlocked ? C.ink : C.inkFaint, false)
+        drawRightStr(g, font, 'Lv.' + sk.unlock, RX + RW - 12, sy, unlocked ? C.sageDeep : C.red, false)
+        drawStr(g, font, '발동 ' + sk.triggerShort, RX + 12, sy + 12, C.inkSoft, false)
+        var manaTxt = sk.manaCost > 0 ? ('마나 ' + sk.manaCost) : '마나 없음'
+        drawStr(g, font, '쿨 ' + sk.cooldownSec + '초 · ' + manaTxt, RX + 12, sy + 23, C.inkSoft, false)
+        drawStr(g, font, sk.effectShort, RX + 12, sy + 34, unlocked ? C.sageDeep : C.inkFaint, false)
+      }
     }
   }
 

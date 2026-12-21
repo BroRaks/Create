@@ -118,6 +118,95 @@ global.RpgLevel = (function () {
     return Math.max(0, (Math.floor(Number(level) || 1) - 1) * POINTS_PER_LEVEL)
   }
 
+  // ── KubejsRPG 성장 곡선 이식 (config/gear_curve.json · mob_attrs.generated.json · mob_hp_floor.json) ──
+  //   KubejsRPG 는 Lv.200 · 수백 단위 수치라 그대로 쓰면 우리 초원 몹(체력 24 안팎 · 공격 2~3)과
+  //   맞지 않는다. 그래서 곡선 모양만 Lv.1 기준으로 정규화해 우리 스케일에 옮겼다.
+  //   · mobCurve(L)  = KubejsRPG 잡몹 실효 체력 곡선 → 체력 배수 = 1 + 0.35 × (정규화 − 1)
+  //                    Lv.1 1.00 · Lv.4 1.03 · Lv.10 1.30 · Lv.15 1.73 · Lv.20 2.33
+  //   · mobAttack(L) = KubejsRPG 잡몹 공격 곡선 → 공격 배수 = 1 + 0.5 × (√정규화 − 1)
+  //                    Lv.1 1.00 · Lv.4 1.10 · Lv.10 1.75 · Lv.15 2.36 · Lv.20 3.00
+  //   · armorTotal(L)= 20 + 0.5L (KubejsRPG 방어구 세트 합) → 레벨당 방어 +0.05 (Lv.20 +0.95)
+  //   · weapon(L)    = 40 + 6L (KubejsRPG weapon linear) → 직업 무기 보너스 × 0.4 × (정규화 − 1) 만큼 레벨 보정
+  //                    Lv.5 +0.6 · Lv.10 +1.4 · Lv.20 +3.0 (전사 검 +3 기준)
+  //   · mob_hp_floor.json — 기본 체력이 좀비(20)보다 낮은 잡몹은 좀비와 같은 체력으로 올린다(비율 1.0).
+  var KJS_CURVE = {
+    mobCurve: {
+      base: 25.00010279766135, perLevel: 0,
+      tail: [
+        { from: 0, to: 5, mul: 1.030416 }, { from: 5, to: 10, mul: 1.105633 },
+        { from: 10, to: 15, mul: 1.106398 }, { from: 15, to: 20, mul: 1.092388 },
+        { from: 20, to: 25, mul: 1.078505 }
+      ]
+    },
+    mobAttack: {
+      base: 5.6, perLevel: 0,
+      tail: [
+        { from: 0, to: 1, mul: 1.037673 }, { from: 1, to: 2, mul: 1.037673 }, { from: 2, to: 3, mul: 1.037673 },
+        { from: 3, to: 4, mul: 1.34603809 }, { from: 4, to: 5, mul: 1.30079078 }, { from: 5, to: 6, mul: 1.344672532 },
+        { from: 6, to: 7, mul: 1.300549439 }, { from: 7, to: 8, mul: 1.264574987 }, { from: 8, to: 9, mul: 1.235947152 },
+        { from: 9, to: 10, mul: 1.21333895 }, { from: 10, to: 11, mul: 1.196045332 }, { from: 11, to: 12, mul: 1.18188254 },
+        { from: 12, to: 13, mul: 1.17058864 }, { from: 13, to: 14, mul: 1.161521439 }, { from: 14, to: 15, mul: 1.154189492 },
+        { from: 15, to: 16, mul: 1.13344191 }, { from: 16, to: 17, mul: 1.128605272 }, { from: 17, to: 18, mul: 1.124609205 },
+        { from: 18, to: 19, mul: 1.121285188 }, { from: 19, to: 20, mul: 1.118502197 }, { from: 20, to: 21, mul: 1.101756807 },
+        { from: 21, to: 22, mul: 1.099795686 }, { from: 22, to: 23, mul: 1.09812449 }, { from: 23, to: 24, mul: 1.096692789 },
+        { from: 24, to: 25, mul: 1.095460082 }
+      ]
+    }
+  }
+  // mob_hp_floor.json — 비율 1.0(좀비와 같은 체력 20)으로 올리는 잡몹 목록
+  var MOB_HP_FLOOR = {
+    'minecraft:ghast': 1.0, 'minecraft:spider': 1.0, 'minecraft:cave_spider': 1.0, 'minecraft:piglin': 1.0, 'minecraft:bogged': 1.0,
+    'born_in_chaos_v1:baby_skeleton': 1.0, 'born_in_chaos_v1:baby_spider': 1.0, 'born_in_chaos_v1:corpse_fly': 1.0,
+    'born_in_chaos_v1:mr_pumpkin': 1.0, 'born_in_chaos_v1:decrepit_skeleton': 1.0, 'born_in_chaos_v1:dread_hound': 1.0,
+    'born_in_chaos_v1:dread_hound_not_despawn': 1.0, 'born_in_chaos_v1:firelight': 1.0, 'born_in_chaos_v1:firelight_not_despawn': 1.0,
+    'born_in_chaos_v1:siamese_skeletonsleft': 1.0, 'born_in_chaos_v1:siamese_skeletonsright': 1.0,
+    'born_in_chaos_v1:spirit_guide_assistant': 1.0, 'born_in_chaos_v1:spiritof_chaos': 1.0,
+    'deeperdarker:sculk_snapper': 1.0, 'deeperdarker:sludge': 1.0, 'cataclysm:lionfish': 1.0, 'cataclysm:urchinkin': 1.0,
+    'cataclysm:endermaptera': 1.0, 'cataclysm:symbiocto': 1.0, 'mowziesmobs:foliaath': 1.0, 'mowziesmobs:umvuthana': 1.0,
+    'mowziesmobs:umvuthana_raptor': 1.0, 'mowziesmobs:umvuthana_crane': 1.0, 'block_factorys_bosses:crossbow_pirate': 1.0, 'cnb:sporeling': 1.0
+  }
+  function curveEval(c, level) {
+    var L = Math.max(1, Math.floor(Number(level) || 1))
+    var v = c.base + c.perLevel * L
+    for (var i = 0; i < c.tail.length; i++) {
+      var s = c.tail[i]
+      if (L <= s.from) break
+      v *= Math.pow(s.mul, Math.min(L, s.to) - s.from)
+    }
+    return v
+  }
+  function kjsNormHp(level) {
+    return curveEval(KJS_CURVE.mobCurve, level) / curveEval(KJS_CURVE.mobCurve, 1)
+  }
+  function kjsNormAtk(level) {
+    return curveEval(KJS_CURVE.mobAttack, level) / curveEval(KJS_CURVE.mobAttack, 1)
+  }
+  // 몹 레벨 보정 — 우리 스케일로 정규화한 KubejsRPG 곡선
+  function mobScale(level) {
+    var L = Math.max(1, Math.floor(Number(level) || 1))
+    var hpMul = 1 + 0.35 * (kjsNormHp(L) - 1)
+    var atkMul = 1 + 0.5 * (Math.sqrt(kjsNormAtk(L)) - 1)
+    var armorAdd = Math.round((L - 1) * 0.05 * 100) / 100
+    return { hpMul: Math.round(hpMul * 1000) / 1000, atkMul: Math.round(atkMul * 1000) / 1000, armorAdd: armorAdd }
+  }
+  // 기본 체력이 좀비(20)보다 낮은 잡몹의 체력 바닥 배수 (KubejsRPG mob_hp_floor.json)
+  function mobHpFloorMul(typeId, baseMaxHp) {
+    var r = MOB_HP_FLOOR[String(typeId || '')]
+    if (!r) return 1
+    var base = Number(baseMaxHp) || 0
+    if (base <= 0) return 1
+    var target = 20 * r
+    if (base >= target) return 1
+    return target / base
+  }
+  // 무기 레벨 보정 — KubejsRPG weapon 곡선(40 + 6L)을 직업 무기 보너스에 옮긴 값
+  function weaponCurveBonus(level, weaponBonus) {
+    var L = Math.max(1, Math.min(200, Math.floor(Number(level) || 1)))
+    var norm = (40 + 6 * L) / 46
+    var extra = Math.max(0, norm - 1)
+    return Math.round((Number(weaponBonus) || 0) * 0.4 * extra * 10) / 10
+  }
+
   // 클라 쪽 다리 그릇 — RpgLevel_Client_v1.js 가 채운다:
   //   cli.state()              마지막으로 받은 플레이어 상태 (없으면 null)
   //   cli.request(act, stat)   서버에 요청 보내기 (sync/alloc/reset)
@@ -141,6 +230,13 @@ global.RpgLevel = (function () {
     statById: statById,
     statCap: statCap,
     totalPoints: totalPoints,
+    KJS_CURVE: KJS_CURVE,
+    MOB_HP_FLOOR: MOB_HP_FLOOR,
+    kjsNormHp: kjsNormHp,
+    kjsNormAtk: kjsNormAtk,
+    mobScale: mobScale,
+    mobHpFloorMul: mobHpFloorMul,
+    weaponCurveBonus: weaponCurveBonus,
     cli: cli
   }
 })()

@@ -1,0 +1,1170 @@
+// kubejs/server_scripts/RpgSkill_Server_v1.js
+// ⚔️ RRPG 직업 2단계 — 액티브 스킬 10종 서버 (v1 · 2026-12-21)
+//   필요: startup_scripts/RpgJob_Shared_v1.js · RpgLevel_Shared_v1.js · RpgSkill_Shared_v1.js
+//         server_scripts/RpgJob_Server_v1.js · RpgLevel_Server_v1.js
+//
+// ── 무엇을 하나 ──────────────────────────────────────────────────
+//   직업 5종 × 스킬 2개(Lv.1 · Lv.5 해금). 새 단축키 없이 기존 조작으로만 발동한다.
+//     전사  방패 돌진  = 방패로 막은 뒤 2.5초 안에 공격      (LivingShieldBlockEvent → AttackEntityEvent)
+//           회전 베기  = 웅크리고 공격                         (AttackEntityEvent + isCrouching)
+//     도적  뒤치기    = 적의 등 뒤에서 공격                  (AttackEntityEvent + 대상 시야각 판정)
+//           그림자 이동 = 구르기(Combat Roll) 직후 우클릭      (클라 rpg:skill 신호 → 우클릭)
+//     궁수  관통 사격 = 웅크리고 활 우클릭                    (RightClickItem/Block + isCrouching)
+//           다중 사격  = 공중에서 활 우클릭                    (RightClick + !onGround)
+//     법사  화염구    = 지팡이 우클릭(허공)                   (RightClickItem) · 마나 25
+//           번개      = 공중에서 공격                          (AttackEntityEvent + !onGround) · 마나 35
+//     도사  회복진    = 웅크리고 우클릭                       (RightClick + isCrouching) · 마나 30
+//           결계      = 공중에서 우클릭                        (RightClick + !onGround) · 마나 40
+//
+// ── 수치 (KubejsRPG skill_res_coef.json 이식) ────────────────────
+//   피해/회복 = (공격력 × p/70 + 스탯 보정) × 스킬 계수 + 소모 마나 × 마나 몫
+//   p: 전사 72 · 도적 76 · 궁수 60 · 법사 63 · 도사 70 (KubejsRPG 그대로)
+//   스탯 보정·계수·쿨타임·사거리는 config/class_std_spec.json 과 rpg_skill_desc.js 의
+//   저레벨 비율을 참고해 우리 초원 몹(체력 24 안팎 · 공격 2~3)에 맞춰 정했다.
+//
+// ── 규칙 ─────────────────────────────────────────────────────────
+//   · RRPG 차원(kubejs:rrpg) 안에서만 발동한다. 생활 월드에서는 아무 일도 없다.
+//   · 전사·도적·궁수는 마나 없이 쿨타임만. 법사·도사는 RpgJob_Server 의 마나 키
+//     (raks_job_mana)를 함께 쓰고, 부족하면 발동하지 않고 필요/현재 마나를 보여 준다.
+//   · 쿨타임은 플레이어 persistentData(raks_skill_cd_<id>, long ms)에 남는다.
+//   · 저장 키·채널·기존 RpgJob/RpgLevel 동작은 바꾸지 않는다.
+//   Rhino 규칙: var 만 · 화살표 함수/템플릿 금지 · 블록 안 function 선언 금지.
+(() => {
+  var J = (typeof global !== 'undefined' && global) ? global.RpgJob : null
+  var R = (typeof global !== 'undefined' && global) ? global.RpgLevel : null
+  var S = (typeof global !== 'undefined' && global) ? global.RpgSkill : null
+  if (!J || !R || !S) {
+    console.error('[RPG스킬] RpgJob_Shared_v1.js / RpgLevel_Shared_v1.js / RpgSkill_Shared_v1.js 가 없습니다. 게임을 "재시작"하세요.')
+    return
+  }
+  var TAG = '[RPG스킬]'
+  var DIM = S.DIM
+  var K_JOB = 'raks_job'
+  var K_MANA = 'raks_job_mana'
+  var K_LEVEL = 'raks_rpg_level'
+  var K_CD_PREFIX = 'raks_skill_cd_'
+  var STAT_KEYS = ['raks_rpg_str', 'raks_rpg_vit', 'raks_rpg_agi', 'raks_rpg_luk']
+
+  var WARNED = {}
+  function warnOnce(key, err) {
+    if (WARNED[key]) return
+    WARNED[key] = true
+    try { console.error(TAG + ' ' + key + ' 오류: ' + err) } catch (e) {}
+  }
+  function safe(label, fn) {
+    try { return fn() } catch (e) { warnOnce(label, e); return null }
+  }
+  function loadClass(name) {
+    try { return Java.loadClass(name) } catch (e) { return null }
+  }
+  var AttributesCls = loadClass('net.minecraft.world.entity.ai.attributes.Attributes')
+  var BlockPosCls = loadClass('net.minecraft.core.BlockPos')
+  var ParticleTypes = loadClass('net.minecraft.core.particles.ParticleTypes')
+  var SoundEvents = loadClass('net.minecraft.sounds.SoundEvents')
+  var SoundSource = loadClass('net.minecraft.sounds.SoundSource')
+  var FTBTeamsAPI = loadClass('dev.ftb.mods.ftbteams.api.FTBTeamsAPI')
+  var McTeamRank = loadClass('dev.ftb.mods.ftbteams.api.TeamRank')
+  var InteractionResultCls = loadClass('net.minecraft.world.InteractionResult')
+
+  // ── 공통 도우미 (기존 스크립트와 같은 방식) ─────────────────────────
+  function levelDimId(level) {
+    if (!level) return ''
+    try {
+      var d = level.dimension
+      if (d) return String(typeof d === 'function' ? d().location() : d)
+    } catch (e1) {}
+    try { return String(level.dimension().location()) } catch (e2) {}
+    return ''
+  }
+  function entityDimId(ent) {
+    if (!ent) return ''
+    var d = ''
+    try { d = levelDimId(ent.level) } catch (e1) {}
+    if (d) return d
+    try { d = levelDimId(ent.getLevel()) } catch (e2) {}
+    return d
+  }
+  function isPlayerLike(x) {
+    if (!x || typeof x === 'boolean') return false
+    try { if (x.player === true) return true } catch (e) {}
+    try { if (x.inventory) return true } catch (e2) {}
+    return false
+  }
+  function collectInto(src, out) {
+    if (!src) return
+    try {
+      if (typeof src.size === 'function' && typeof src.get === 'function') {
+        var n = Number(src.size())
+        for (var i = 0; i < n; i++) out.push(src.get(i))
+        return
+      }
+    } catch (e1) {}
+    try {
+      var it = src.iterator()
+      while (it.hasNext()) out.push(it.next())
+      return
+    } catch (e2) {}
+    try {
+      if (src.length !== undefined) {
+        for (var j = 0; j < src.length; j++) out.push(src[j])
+      }
+    } catch (e3) {}
+  }
+  function playersOf(server) {
+    var out = []
+    if (!server) return out
+    try { collectInto(server.players, out) } catch (e1) {}
+    if (out.length === 0) { try { collectInto(server.getPlayers(), out) } catch (e2) {} }
+    if (out.length === 0) { try { collectInto(server.getPlayerList().getPlayers(), out) } catch (e3) {} }
+    return out
+  }
+  function uuidStr(p) {
+    if (!p) return ''
+    var u = null
+    try { u = p.getUUID() } catch (e1) { u = null }
+    if (!u) { try { u = p.uuid } catch (e2) { u = null } }
+    if (!u) return ''
+    try {
+      var t = String(u)
+      return (t && t !== '[object Object]') ? t : ''
+    } catch (e3) { return '' }
+  }
+  function playerName(p) {
+    try { if (p && typeof p.getName === 'function') return String(p.getName().getString()) } catch (e0) {}
+    try { if (p && p.name) return String(p.name) } catch (e1) {}
+    try { if (p && p.scoreboardName) return String(p.scoreboardName) } catch (e2) {}
+    return ''
+  }
+  function nbtStr(data, key) {
+    if (!data) return ''
+    try { if (typeof data.getString === 'function') return String(data.getString(key) || '') } catch (e) {}
+    var s = ''
+    try { var v = data[key]; if (v !== undefined && v !== null) s = String(v) } catch (e2) { s = '' }
+    if (s.length >= 2 && s.charAt(0) === '"' && s.charAt(s.length - 1) === '"') s = s.substring(1, s.length - 1)
+    return s
+  }
+  function actionBar(p, text) {
+    try { p.displayClientMessage(Text.of(String(text)), true) } catch (e) {}
+  }
+  function tell(p, text) {
+    try { p.tell(String(text)) } catch (e) {}
+  }
+  function inRrpg(p) {
+    return !!p && entityDimId(p) === DIM
+  }
+  // 같은 차원 RRPG 인지 — 적 판정에도 사용
+  function isRrpgEntity(e) {
+    return !!e && entityDimId(e) === DIM
+  }
+
+  // ── 플레이어 상태 ────────────────────────────────────────────────
+  function jobIdOf(p) {
+    var s = ''
+    try { s = String(p.persistentData.getString(K_JOB) || '') } catch (e) {}
+    return J.jobById(s) ? s : ''
+  }
+  function levelOf(p) {
+    var lv = 1
+    try { lv = Math.floor(Number(p.persistentData.getInt(K_LEVEL))) } catch (e) {}
+    if (!(lv >= 1)) lv = 1
+    if (lv > R.MAX_LEVEL) lv = R.MAX_LEVEL
+    return lv
+  }
+  function statOf(p, idx) {
+    var v = 0
+    try { v = Number(p.persistentData.getInt(STAT_KEYS[idx])) } catch (e) {}
+    return isFinite(v) && v > 0 ? v : 0
+  }
+  function manaOf(p) {
+    var v = 0
+    try { v = Number(p.persistentData.getDouble(K_MANA)) } catch (e) {}
+    return isFinite(v) && v > 0 ? v : 0
+  }
+  function setMana(p, v) {
+    try { p.persistentData.putDouble(K_MANA, Math.max(0, Number(v) || 0)) } catch (e) {}
+  }
+  function cooldownLeft(p, skill) {
+    var end = 0
+    try { end = Number(p.persistentData.getLong(K_CD_PREFIX + skill.id)) } catch (e1) {
+      try { end = Number(p.persistentData.getDouble(K_CD_PREFIX + skill.id)) } catch (e2) {}
+    }
+    if (!isFinite(end)) return 0
+    var left = end - Date.now()
+    return left > 0 ? left : 0
+  }
+  function setCooldown(p, skill) {
+    try { p.persistentData.putLong(K_CD_PREFIX + skill.id, Date.now() + skill.cooldownMs) } catch (e) {}
+  }
+
+  // ── 메시지 (스팸 방지) ────────────────────────────────────────────
+  var MSG_AT = {}
+  function sayThrottle(p, key, text, ms) {
+    var uid = uuidStr(p) || playerName(p)
+    var k = uid + '|' + key
+    var now = Date.now()
+    if (MSG_AT[k] && now - MSG_AT[k] < ms) return
+    MSG_AT[k] = now
+    actionBar(p, text)
+  }
+  var TELL_AT = {}
+  function tellThrottle(p, key, text, ms) {
+    var uid = uuidStr(p) || playerName(p)
+    var k = uid + '|' + key
+    var now = Date.now()
+    if (TELL_AT[k] && now - TELL_AT[k] < ms) return
+    TELL_AT[k] = now
+    tell(p, text)
+  }
+
+  // ── 입력 상태 판정 ────────────────────────────────────────────────
+  function isCrouch(p) {
+    try { if (typeof p.isCrouching === 'function') return !!p.isCrouching() } catch (e1) {}
+    try { if (p.shiftKeyDown !== undefined) return !!p.shiftKeyDown } catch (e2) {}
+    try { if (typeof p.isShiftKeyDown === 'function') return !!p.isShiftKeyDown() } catch (e3) {}
+    return false
+  }
+  function isAirborne(p) {
+    try { if (typeof p.onGround === 'function') return !p.onGround() } catch (e1) {}
+    try { if (typeof p.isOnGround === 'function') return !p.isOnGround() } catch (e2) {}
+    return false
+  }
+  function yawOf(e) {
+    try { if (typeof e.getYRot === 'function') { var v = Number(e.getYRot()); if (isFinite(v)) return v } } catch (e0) {}
+    try { var v2 = Number(e.yRot); if (isFinite(v2)) return v2 } catch (e1) {}
+    return 0
+  }
+  function pitchOf(e) {
+    try { if (typeof e.getXRot === 'function') { var v = Number(e.getXRot()); if (isFinite(v)) return v } } catch (e0) {}
+    try { var v2 = Number(e.xRot); if (isFinite(v2)) return v2 } catch (e1) {}
+    return 0
+  }
+  function lookVec(e) {
+    var yaw = yawOf(e) * Math.PI / 180
+    var pitch = pitchOf(e) * Math.PI / 180
+    var cp = Math.cos(pitch)
+    return { x: -Math.sin(yaw) * cp, y: -Math.sin(pitch), z: Math.cos(yaw) * cp }
+  }
+  function hLookVec(e) {
+    var yaw = yawOf(e) * Math.PI / 180
+    return { x: -Math.sin(yaw), z: Math.cos(yaw) }
+  }
+  function posOf(e) {
+    var x = NaN, y = NaN, z = NaN
+    try { x = Number(e.x); y = Number(e.y); z = Number(e.z) } catch (e0) {}
+    if (!isFinite(x)) { try { x = Number(e.getX()); y = Number(e.getY()); z = Number(e.getZ()) } catch (e1) {} }
+    if (!isFinite(x) || !isFinite(y) || !isFinite(z)) return null
+    return { x: x, y: y, z: z }
+  }
+  function eyePos(e) {
+    var p = posOf(e)
+    if (!p) return null
+    var ey = p.y + 1.5
+    try { if (typeof e.getEyeY === 'function') { var v = Number(e.getEyeY()); if (isFinite(v)) ey = v } } catch (e0) {}
+    return { x: p.x, y: ey, z: p.z }
+  }
+  function bodyCenter(e) {
+    var p = posOf(e)
+    if (!p) return null
+    var h = 1.8
+    try { if (typeof e.getBbHeight === 'function') { var v = Number(e.getBbHeight()); if (isFinite(v) && v > 0) h = v } } catch (e0) {}
+    return { x: p.x, y: p.y + h * 0.5, z: p.z }
+  }
+
+  // ── 전투 수치 ────────────────────────────────────────────────────
+  function attackOf(p) {
+    try {
+      if (AttributesCls && AttributesCls.ATTACK_DAMAGE) {
+        if (typeof p.getAttributeValue === 'function') {
+          var v = Number(p.getAttributeValue(AttributesCls.ATTACK_DAMAGE))
+          if (isFinite(v) && v > 0) return v
+        }
+        if (typeof p.getAttributeTotalValue === 'function') {
+          var v2 = Number(p.getAttributeTotalValue(AttributesCls.ATTACK_DAMAGE))
+          if (isFinite(v2) && v2 > 0) return v2
+        }
+      }
+    } catch (e1) {}
+    return 1 + statOf(p, 0) * 0.4
+  }
+  function statBonusOf(p, jobId) {
+    return S.statBonus(jobId, statOf(p, 0), statOf(p, 1), statOf(p, 2), statOf(p, 3))
+  }
+  // 스킬 위력 — KubejsRPG 공식(공격력×p/70 + 스탯 보정)×계수 + 마나 몫
+  function powerOf(p, jobId, skill) {
+    var atk = attackOf(p) + S.weaponFixOf(jobId)
+    var bonus = statBonusOf(p, jobId)
+    var spent = skill.manaCost > 0 ? skill.manaCost : 0
+    return S.skillPower(jobId, atk, bonus, skill.coef, spent, skill.manaPower)
+  }
+
+  // ── 대상 찾기 ────────────────────────────────────────────────────
+  function isAttackableMob(p, e) {
+    if (!e || e === p) return false
+    if (isPlayerLike(e)) return false
+    try { if (typeof e.isPlayer === 'function' && e.isPlayer()) return false } catch (e0) {}
+    try { if (e.player === true) return false } catch (e1) {}
+    try { if (e.isSpectator && e.isSpectator()) return false } catch (e2) {}
+    try { if (typeof e.isAlive === 'function' && !e.isAlive()) return false } catch (e3) {}
+    try { if (typeof e.getHealth !== 'function') return false } catch (e4) {}
+    try { var hp = Number(e.getHealth()); if (!(hp > 0)) return false } catch (e5) {}
+    try { if (typeof e.isTame === 'function' && e.isTame()) return false } catch (e6) {}
+    try { if (typeof e.getOwner === 'function') { var ow = e.getOwner(); if (ow) return false } } catch (e7) {}
+    if (!isRrpgEntity(e)) return false
+    return true
+  }
+  function entitiesAround(p) {
+    var out = []
+    var lv = null
+    try { lv = p.level } catch (e0) {}
+    if (lv) {
+      try { collectInto(lv.getAllEntities(), out) } catch (e1) {}
+    }
+    if (out.length === 0) {
+      try {
+        var server = p.server
+        var sl = server ? server.getLevel(DIM) : null
+        if (sl) collectInto(sl.getAllEntities(), out)
+      } catch (e2) {}
+    }
+    return out
+  }
+  function entityIdNum(e) {
+    try { return Number(e.getId()) } catch (e0) {}
+    try { return Number(e.id) } catch (e1) {}
+    return -1
+  }
+  function hurtTarget(p, e, dmg, knock) {
+    var d = Number(dmg) || 0
+    if (!(d > 0)) return false
+    var hit = false
+    try { e.invulnerableTime = 0 } catch (e0) {}
+    try {
+      var src = p.damageSources().playerAttack(p)
+      if (e.hurt(src, d)) hit = true
+    } catch (e1) {}
+    if (!hit) { try { if (e.hurt(d)) hit = true } catch (e2) {} }
+    if (!hit) { try { e.attack(d); hit = true } catch (e3) {} }
+    if (hit && knock > 0) knockAway(p, e, knock)
+    return hit
+  }
+  function knockAway(from, e, strength) {
+    try {
+      var a = posOf(from), b = posOf(e)
+      if (!a || !b) return
+      var dx = b.x - a.x, dz = b.z - a.z
+      var len = Math.sqrt(dx * dx + dz * dz)
+      if (len < 0.01) { dx = hLookVec(from).x; dz = hLookVec(from).z; len = 1 }
+      e.knockback(strength, -dx / len, -dz / len)
+    } catch (e1) {}
+  }
+  function behindTarget(p, target) {
+    var a = posOf(p), t = posOf(target)
+    if (!a || !t) return false
+    var yaw = yawOf(target) * Math.PI / 180
+    var fx = -Math.sin(yaw), fz = Math.cos(yaw)
+    var dx = a.x - t.x, dz = a.z - t.z
+    var len = Math.sqrt(dx * dx + dz * dz)
+    if (len < 0.01) return false
+    var dot = (fx * dx + fz * dz) / len
+    return dot < -0.35   // 대상 정면 기준 110° 밖 = 등 뒤
+  }
+
+  // ── 연출 (파티클 · 소리) ─────────────────────────────────────────
+  function particleOf(name) {
+    if (!ParticleTypes) return null
+    try {
+      var pt = ParticleTypes[name]
+      if (pt === undefined || pt === null) return null
+      return pt
+    } catch (e) { return null }
+  }
+  function fxParticle(p, name, x, y, z, count, dx, dy, dz, speed) {
+    try {
+      var pt = particleOf(name)
+      var lv = p.level
+      if (!pt || !lv || typeof lv.sendParticles !== 'function') return
+      lv.sendParticles(pt, Number(x), Number(y), Number(z), Math.max(1, Math.floor(count)),
+        Number(dx) || 0, Number(dy) || 0, Number(dz) || 0, Number(speed) || 0)
+    } catch (e) {}
+  }
+  function soundOf(name) {
+    if (!SoundEvents) return null
+    try {
+      var ev = SoundEvents[name]
+      if (ev === undefined || ev === null) return null
+      try { if (typeof ev.value === 'function') ev = ev.value() } catch (e1) {}
+      return ev
+    } catch (e2) { return null }
+  }
+  function fxSound(p, name, volume, pitch) {
+    try {
+      var ev = soundOf(name)
+      if (!ev) return
+      var src = SoundSource ? SoundSource.PLAYERS : null
+      var lv = p.level
+      var pos = posOf(p)
+      if (lv && pos && typeof lv.playSound === 'function') {
+        lv.playSound(null, pos.x, pos.y + 1, pos.z, ev, src, Number(volume) || 1, Number(pitch) || 1)
+        return
+      }
+      if (typeof p.playNotifySound === 'function') p.playNotifySound(ev, src, Number(volume) || 1, Number(pitch) || 1)
+    } catch (e) {}
+  }
+  function fxAt(p, soundName, volume, pitch, x, y, z) {
+    try {
+      var ev = soundOf(soundName)
+      if (!ev) return
+      var src = SoundSource ? SoundSource.PLAYERS : null
+      var lv = p.level
+      if (lv && typeof lv.playSound === 'function') {
+        lv.playSound(null, Number(x), Number(y), Number(z), ev, src, Number(volume) || 1, Number(pitch) || 1)
+      }
+    } catch (e) {}
+  }
+
+  // ── 블록 통과 판정 (그림자 이동 · 화염구) ─────────────────────────
+  function isOpenCell(level, x, y, z) {
+    if (!level || !BlockPosCls) return true
+    try {
+      var bp = new BlockPosCls(Math.floor(x), Math.floor(y), Math.floor(z))
+      var st = level.getBlockState(bp)
+      if (!st) return false
+      try { if (st.isAir()) return true } catch (eAir) {}
+      var shape = st.getCollisionShape(level, bp)
+      if (shape && !shape.isEmpty()) return false
+      return true
+    } catch (e) { return true }
+  }
+
+  // ── 스킬 효과 ────────────────────────────────────────────────────
+  function castShieldRush(p, jobId, skill) {
+    var lv = p.level
+    var pos = posOf(p)
+    if (!pos) return false
+    var h = hLookVec(p)
+    var list = entitiesAround(p)
+    var dmg = powerOf(p, jobId, skill)
+    var hits = 0
+    var i
+    for (i = 0; i < list.length; i++) {
+      var e = list[i]
+      if (!isAttackableMob(p, e)) continue
+      var ep = posOf(e)
+      if (!ep) continue
+      var dx = ep.x - pos.x, dz = ep.z - pos.z
+      var along = dx * h.x + dz * h.z
+      if (along < -1.0 || along > 5.5) continue
+      var perp = Math.abs(dx * h.z - dz * h.x)
+      if (perp > 2.2) continue
+      if (Math.abs(ep.y - pos.y) > 2.5) continue
+      if (hurtTarget(p, e, dmg, skill.knockback)) hits++
+    }
+    // 전방 돌진 — 서버 속도로 밀어 충돌은 바닐라에 맡긴다
+    try {
+      if (typeof p.setDeltaMovement === 'function') {
+        p.setDeltaMovement(h.x * 1.35, 0.12, h.z * 1.35)
+        try { p.hasImpulse = true } catch (eImp) {}
+      }
+    } catch (eDash) { warnOnce('dash', eDash) }
+    fxParticle(p, 'SWEEP_ATTACK', pos.x + h.x * 1.5, pos.y + 1.0, pos.z + h.z * 1.5, 6, 0.6, 0.3, 0.6, 0.0)
+    fxParticle(p, 'CLOUD', pos.x + h.x * 1.0, pos.y + 0.3, pos.z + h.z * 1.0, 10, 0.5, 0.2, 0.5, 0.05)
+    fxParticle(p, 'CRIT', pos.x + h.x * 2.0, pos.y + 1.0, pos.z + h.z * 2.0, 8, 0.6, 0.4, 0.6, 0.2)
+    fxSound(p, 'ITEM_SHIELD_BLOCK', 1.0, 0.9)
+    fxSound(p, 'ENTITY_PLAYER_ATTACK_SWEEP', 1.3, 0.8)
+    return true
+  }
+  function castWhirlSlash(p, jobId, skill) {
+    var pos = posOf(p)
+    if (!pos) return false
+    var r = skill.radius
+    var list = entitiesAround(p)
+    var dmg = powerOf(p, jobId, skill)
+    var hits = 0
+    var i
+    for (i = 0; i < list.length; i++) {
+      var e = list[i]
+      if (!isAttackableMob(p, e)) continue
+      var ep = posOf(e)
+      if (!ep) continue
+      var dx = ep.x - pos.x, dz = ep.z - pos.z
+      if (dx * dx + dz * dz > r * r) continue
+      if (Math.abs(ep.y - pos.y) > 3.0) continue
+      if (hurtTarget(p, e, dmg, skill.knockback)) hits++
+    }
+    fxParticle(p, 'SWEEP_ATTACK', pos.x, pos.y + 1.0, pos.z, 12, 2.2, 0.2, 2.2, 0.05)
+    fxParticle(p, 'CRIT', pos.x, pos.y + 0.9, pos.z, 14, 2.0, 0.4, 2.0, 0.15)
+    fxSound(p, 'ENTITY_PLAYER_ATTACK_SWEEP', 1.4, 0.7)
+    fxSound(p, 'ENTITY_PLAYER_ATTACK_STRONG', 0.8, 1.1)
+    return true
+  }
+  function castShadowStep(p, jobId, skill) {
+    var level = null
+    try { level = p.level } catch (e0) {}
+    var pos = posOf(p)
+    if (!pos || !level) return false
+    var d = lookVec(p)
+    var maxR = skill.range
+    var safeX = pos.x, safeY = pos.y, safeZ = pos.z
+    var moved = 0
+    var step = 0.5
+    for (var t = step; t <= maxR + 0.001; t += step) {
+      var nx = pos.x + d.x * t
+      var ny = pos.y + d.y * t
+      var nz = pos.z + d.z * t
+      if (!isOpenCell(level, nx, ny, nz) || !isOpenCell(level, nx, ny + 1.0, nz)) break
+      safeX = nx; safeY = ny; safeZ = nz
+      moved = t
+    }
+    if (moved < 1.0) {
+      sayThrottle(p, 'step_blocked', '§c[스킬] 그림자 이동 — 갈 공간이 없어요.', 600)
+      return false
+    }
+    var before = pos
+    // tp 명령은 RRPG_Portal_Server 에서 검증한 방식 (차원 고정 · yaw/pitch 유지)
+    var name = playerName(p)
+    if (!name) return false
+    var yaw = yawOf(p), pitch = pitchOf(p)
+    var ok = false
+    try {
+      var server = p.server
+      if (server && typeof server.runCommandSilent === 'function') {
+        server.runCommandSilent('execute in ' + DIM + ' run tp ' + name + ' ' +
+          (Math.round(safeX * 100) / 100) + ' ' + (Math.round(safeY * 1000) / 1000) + ' ' +
+          (Math.round(safeZ * 100) / 100) + ' ' + (Math.round(yaw * 10) / 10) + ' ' + (Math.round(pitch * 10) / 10))
+        ok = true
+      }
+    } catch (eTp) { warnOnce('shadow_tp', eTp) }
+    if (!ok) {
+      try {
+        if (typeof p.teleportTo === 'function') { p.teleportTo(safeX, safeY, safeZ); ok = true }
+      } catch (eTp2) { warnOnce('shadow_tp2', eTp2) }
+    }
+    if (!ok) return false
+    fxParticle(p, 'SMOKE', before.x, before.y + 1.0, before.z, 16, 0.4, 0.6, 0.4, 0.02)
+    fxParticle(p, 'LARGE_SMOKE', safeX, safeY + 1.0, safeZ, 12, 0.4, 0.6, 0.4, 0.02)
+    fxParticle(p, 'PORTAL', safeX, safeY + 1.0, safeZ, 18, 0.5, 0.5, 0.5, 0.3)
+    fxSound(p, 'ENTITY_ENDERMAN_TELEPORT', 1.0, 1.2)
+    return true
+  }
+  function rayLineHit(p, dir, range, radius, list) {
+    var hits = []
+    var eye = eyePos(p)
+    if (!eye) return hits
+    var i
+    for (i = 0; i < list.length; i++) {
+      var e = list[i]
+      if (!isAttackableMob(p, e)) continue
+      var c = bodyCenter(e)
+      if (!c) continue
+      var dx = c.x - eye.x, dy = c.y - eye.y, dz = c.z - eye.z
+      var t = dx * dir.x + dy * dir.y + dz * dir.z
+      if (t < 0.5 || t > range) continue
+      var px = dx - dir.x * t, py = dy - dir.y * t, pz = dz - dir.z * t
+      var perp = Math.sqrt(px * px + py * py + pz * pz)
+      if (perp > radius + 0.35) continue
+      hits.push({ ent: e, t: t })
+    }
+    hits.sort(function (a, b) { return a.t - b.t })
+    return hits
+  }
+  function castPierceShot(p, jobId, skill) {
+    var d = lookVec(p)
+    var eye = eyePos(p)
+    if (!eye) return false
+    var list = entitiesAround(p)
+    var hits = rayLineHit(p, d, skill.range, skill.radius, list)
+    var dmg = powerOf(p, jobId, skill)
+    var i
+    for (i = 0; i < hits.length; i++) hurtTarget(p, hits[i].ent, dmg, 0)
+    var steps = 12
+    for (i = 1; i <= steps; i++) {
+      var t = skill.range * i / steps
+      fxParticle(p, 'END_ROD', eye.x + d.x * t, eye.y + d.y * t, eye.z + d.z * t, 1, 0, 0, 0, 0)
+      fxParticle(p, 'CRIT', eye.x + d.x * t, eye.y + d.y * t, eye.z + d.z * t, 1, 0.05, 0.05, 0.05, 0)
+    }
+    fxSound(p, 'ENTITY_ARROW_SHOOT', 1.4, 1.25)
+    fxSound(p, 'ITEM_TRIDENT_THROW', 0.7, 1.3)
+    try { if (typeof p.swing === 'function') p.swing() } catch (eSw) {}
+    return true
+  }
+  function castMultiShot(p, jobId, skill) {
+    var eye = eyePos(p)
+    if (!eye) return false
+    var yaw0 = yawOf(p) * Math.PI / 180
+    var pitch = pitchOf(p) * Math.PI / 180
+    var cp = Math.cos(pitch)
+    var list = entitiesAround(p)
+    var dmg = powerOf(p, jobId, skill)
+    var rays = skill.rays || 3
+    var spread = skill.spreadDeg || 14
+    var hitIds = {}
+    var dirs = []
+    var r
+    for (r = 0; r < rays; r++) {
+      var off = (r - (rays - 1) / 2) * spread * Math.PI / 180
+      var yaw = yaw0 + off
+      var dir = { x: -Math.sin(yaw) * cp, y: -Math.sin(pitch), z: Math.cos(yaw) * cp }
+      dirs.push(dir)
+      var hits = rayLineHit(p, dir, skill.range, skill.radius, list)
+      for (var h = 0; h < hits.length; h++) {
+        var e = hits[h].ent
+        var id = entityIdNum(e)
+        if (hitIds[String(id)]) continue
+        hitIds[String(id)] = true
+        hurtTarget(p, e, dmg, 0)
+      }
+    }
+    var steps = 7
+    var s, t
+    for (r = 0; r < dirs.length; r++) {
+      for (s = 1; s <= steps; s++) {
+        t = skill.range * s / steps
+        fxParticle(p, 'CRIT', eye.x + dirs[r].x * t, eye.y + dirs[r].y * t, eye.z + dirs[r].z * t, 1, 0, 0, 0, 0)
+      }
+    }
+    fxSound(p, 'ENTITY_ARROW_SHOOT', 1.2, 1.0)
+    fxSound(p, 'ENTITY_ARROW_SHOOT', 1.0, 1.2)
+    try { if (typeof p.swing === 'function') p.swing() } catch (eSw2) {}
+    return true
+  }
+  function castFireball(p, jobId, skill) {
+    var level = null
+    try { level = p.level } catch (e0) {}
+    var eye = eyePos(p)
+    if (!eye || !level) return false
+    var d = lookVec(p)
+    var range = skill.range
+    var list = entitiesAround(p)
+    var hitCenter = null
+    // 1) 직선 위 가장 가까운 적을 먼저 찾는다
+    var hits = rayLineHit(p, d, range, 1.2, list)
+    if (hits.length > 0) {
+      var c0 = bodyCenter(hits[0].ent)
+      if (c0) hitCenter = c0
+    }
+    // 2) 적이 없으면 벽/사거리 끝까지 날아가 터진다
+    if (!hitCenter) {
+      var fx = eye.x + d.x * range, fy = eye.y + d.y * range, fz = eye.z + d.z * range
+      for (var t = 0.5; t <= range + 0.001; t += 0.5) {
+        var nx = eye.x + d.x * t, ny = eye.y + d.y * t, nz = eye.z + d.z * t
+        if (!isOpenCell(level, nx, ny, nz)) break
+        fx = nx; fy = ny; fz = nz
+      }
+      hitCenter = { x: fx, y: fy, z: fz }
+    }
+    // 궤적 파티클
+    var dx0 = hitCenter.x - eye.x, dy0 = hitCenter.y - eye.y, dz0 = hitCenter.z - eye.z
+    var dist = Math.sqrt(dx0 * dx0 + dy0 * dy0 + dz0 * dz0)
+    var seg = Math.max(2, Math.floor(dist / 1.2))
+    var k
+    for (k = 1; k < seg; k++) {
+      var f = k / seg
+      fxParticle(p, 'FLAME', eye.x + dx0 * f, eye.y + dy0 * f, eye.z + dz0 * f, 1, 0.05, 0.05, 0.05, 0.01)
+      fxParticle(p, 'SMOKE', eye.x + dx0 * f, eye.y + dy0 * f, eye.z + dz0 * f, 1, 0.05, 0.05, 0.05, 0.01)
+    }
+    var r = skill.radius
+    var dmg = powerOf(p, jobId, skill)
+    var count = 0
+    var i
+    for (i = 0; i < list.length; i++) {
+      var e = list[i]
+      if (!isAttackableMob(p, e)) continue
+      var c = bodyCenter(e)
+      if (!c) continue
+      var ddx = c.x - hitCenter.x, ddy = c.y - hitCenter.y, ddz = c.z - hitCenter.z
+      if (ddx * ddx + ddy * ddy + ddz * ddz > (r + 0.5) * (r + 0.5)) continue
+      if (hurtTarget(p, e, dmg, skill.knockback)) count++
+    }
+    fxParticle(p, 'EXPLOSION', hitCenter.x, hitCenter.y, hitCenter.z, 1, 0, 0, 0, 0)
+    fxParticle(p, 'FLAME', hitCenter.x, hitCenter.y, hitCenter.z, 24, r * 0.4, r * 0.4, r * 0.4, 0.05)
+    fxParticle(p, 'LARGE_SMOKE', hitCenter.x, hitCenter.y, hitCenter.z, 10, r * 0.35, r * 0.35, r * 0.35, 0.02)
+    fxAt(p, 'ENTITY_GENERIC_EXPLODE', 1.5, 1.1, hitCenter.x, hitCenter.y, hitCenter.z)
+    fxSound(p, 'ENTITY_BLAZE_SHOOT', 1.0, 1.0)
+    try { if (typeof p.swing === 'function') p.swing() } catch (eSw3) {}
+    return true
+  }
+  function castLightning(p, jobId, skill, ctx) {
+    var target = null
+    try { target = ctx ? ctx.target : null } catch (e0) {}
+    if (!target || !isAttackableMob(p, target)) return false
+    var pp = posOf(p), tp = posOf(target)
+    if (pp && tp) {
+      var dx = tp.x - pp.x, dy = tp.y - pp.y, dz = tp.z - pp.z
+      if (dx * dx + dy * dy + dz * dz > 9 * 9) return false
+    }
+    var dmg = powerOf(p, jobId, skill)
+    var hit = hurtTarget(p, target, dmg, 0)
+    var c = bodyCenter(target)
+    if (c) {
+      fxParticle(p, 'ELECTRIC_SPARK', c.x, c.y, c.z, 36, 0.5, 1.2, 0.5, 0.25)
+      fxParticle(p, 'END_ROD', c.x, c.y, c.z, 12, 0.25, 1.5, 0.25, 0.05)
+      fxParticle(p, 'LIGHT', c.x, c.y + 1.0, c.z, 1, 0, 0, 0, 0)
+      fxAt(p, 'ENTITY_LIGHTNING_BOLT_THUNDER', 1.6, 1.2, c.x, c.y, c.z)
+      fxAt(p, 'ENTITY_LIGHTNING_BOLT_IMPACT', 1.2, 1.2, c.x, c.y, c.z)
+    }
+    try { if (typeof p.swing === 'function') p.swing() } catch (eSw4) {}
+    return true
+  }
+
+  // ── 지속 효과 저장소 ────────────────────────────────────────────
+  var SHIELD_READY = {}    // uuid → until ms (방패로 막은 직후)
+  var ROLL_READY = {}      // uuid → until ms (구르기 직후)
+  var BACKSTAB = {}        // uuid → { until, targetId, bonus }
+  var BARRIER = {}         // uuid → until ms (결계 받는 피해 감소)
+  var HEAL_ZONES = []      // { owner, x,y,z, radius, until, nextTick, perTick, reduce }
+  var LAST_RC = {}         // uuid → ms (RightClickItem/Block 중복 방지)
+  var LAST_BLOCK_RC = {}   // uuid → ms (블록 우클릭 직후 RightClickItem 스킬 차단)
+
+  function partyMemberUuids(p) {
+    var out = []
+    if (!FTBTeamsAPI) return out
+    try {
+      var api = FTBTeamsAPI.api()
+      if (!api || !api.isManagerLoaded()) return out
+      var mgr = api.getManager()
+      if (!mgr) return out
+      var opt = mgr.getTeamForPlayer(p)
+      if (!opt || !opt.isPresent()) return out
+      var team = opt.get()
+      if (!team || !team.isPartyTeam()) return out
+      if (McTeamRank) {
+        var ranks = [McTeamRank.OWNER, McTeamRank.OFFICER, McTeamRank.MEMBER]
+        for (var i = 0; i < ranks.length; i++) {
+          var map = team.getPlayersByRank(ranks[i])
+          if (!map) continue
+          var it = map.keySet().iterator()
+          while (it.hasNext()) {
+            var u = String(it.next())
+            if (out.indexOf(u) < 0) out.push(u)
+          }
+        }
+      }
+      if (out.length === 0) {
+        var set = team.getMembers()
+        var it2 = set.iterator()
+        while (it2.hasNext()) out.push(String(it2.next()))
+      }
+    } catch (e) { warnOnce('party', e) }
+    return out
+  }
+
+  function castHealField(p, jobId, skill) {
+    var pos = posOf(p)
+    if (!pos) return false
+    var ticks = Math.max(1, Math.floor(skill.durationTicks / skill.healIntervalTicks))
+    var total = powerOf(p, jobId, skill)
+    var perTick = total / ticks
+    var uid = uuidStr(p)
+    var i
+    for (i = HEAL_ZONES.length - 1; i >= 0; i--) {
+      if (HEAL_ZONES[i].owner === uid) HEAL_ZONES.splice(i, 1)
+    }
+    HEAL_ZONES.push({
+      owner: uid, x: pos.x, y: pos.y, z: pos.z, radius: skill.radius,
+      until: Date.now() + skill.durationTicks * 50, nextTick: Date.now(),
+      perTick: perTick, ownerName: playerName(p)
+    })
+    fxParticle(p, 'HEART', pos.x, pos.y + 1.2, pos.z, 14, 2.2, 0.5, 2.2, 0.02)
+    fxParticle(p, 'VILLAGER_HAPPY', pos.x, pos.y + 0.6, pos.z, 20, 2.5, 0.3, 2.5, 0.02)
+    fxSound(p, 'BLOCK_BREWING_STAND_BREW', 1.2, 1.1)
+    return true
+  }
+  function castBarrier(p, jobId, skill) {
+    var pos = posOf(p)
+    if (!pos) return false
+    var now = Date.now()
+    var until = now + skill.durationTicks * 50
+    var uid = uuidStr(p)
+    var affect = []
+    var all = entitiesAround(p)
+    var i
+    for (i = 0; i < all.length; i++) {
+      var q = all[i]
+      if (!q || !isPlayerLike(q)) continue
+      if (!inRrpg(q)) continue
+      var dx = Number(q.x) - pos.x, dy = Number(q.y) - pos.y, dz = Number(q.z) - pos.z
+      if (dx * dx + dy * dy + dz * dz > skill.radius * skill.radius) continue
+      var qu = uuidStr(q)
+      if (!qu) continue
+      if (qu === uid) { affect.push(q); continue }
+      var members = partyMemberUuids(p)
+      if (members.indexOf(qu) >= 0) affect.push(q)
+    }
+    if (affect.indexOf(p) < 0) affect.push(p)
+    for (i = 0; i < affect.length; i++) {
+      var t = affect[i]
+      var tu = uuidStr(t)
+      if (!tu) continue
+      BARRIER[tu] = until
+      try { t.displayClientMessage(Text.of('§b[스킬] 결계 — 8초 동안 받는 피해 25% 감소'), true) } catch (eMsg) {}
+      var tp = posOf(t)
+      if (tp) fxParticle(p, 'ENCHANT', tp.x, tp.y + 1.0, tp.z, 24, 0.6, 1.0, 0.6, 0.3)
+    }
+    fxSound(p, 'BLOCK_BEACON_ACTIVATE', 1.3, 1.4)
+    fxSound(p, 'BLOCK_ENCHANTMENT_TABLE_USE', 1.0, 1.1)
+    return true
+  }
+
+  function executeSkill(p, jobId, skill, ctx, now) {
+    switch (skill.id) {
+      case 'shield_rush':
+        delete SHIELD_READY[uuidStr(p)]
+        return castShieldRush(p, jobId, skill)
+      case 'whirl_slash':
+        return castWhirlSlash(p, jobId, skill)
+      case 'backstab':
+        return castBackstabMark(p, jobId, skill, ctx, now)
+      case 'shadow_step':
+        delete ROLL_READY[uuidStr(p)]
+        return castShadowStep(p, jobId, skill)
+      case 'pierce_shot':
+        return castPierceShot(p, jobId, skill)
+      case 'multi_shot':
+        return castMultiShot(p, jobId, skill)
+      case 'fireball':
+        return castFireball(p, jobId, skill)
+      case 'lightning':
+        return castLightning(p, jobId, skill, ctx)
+      case 'heal_field':
+        return castHealField(p, jobId, skill)
+      case 'barrier':
+        return castBarrier(p, jobId, skill)
+    }
+    return false
+  }
+  // 뒤치기 — 발동 순간 예약해 두고, 같은 공격의 beforeHurt 에서 추가 피해를 얹는다
+  function castBackstabMark(p, jobId, skill, ctx, now) {
+    var target = null
+    try { target = ctx ? ctx.target : null } catch (e0) {}
+    if (!target) return false
+    var bonus = powerOf(p, jobId, skill)
+    BACKSTAB[uuidStr(p)] = {
+      until: now + S.BACKSTAB_WINDOW_MS,
+      targetId: entityIdNum(target),
+      bonus: bonus
+    }
+    return true
+  }
+
+  // ── 발동 공통 처리: 해금 → 쿨타임 → 마나 → 효과 ──────────────────
+  function tryCast(p, skill, ctx, source) {
+    if (!p || !skill) return 'notrigger'
+    var jobId = jobIdOf(p)
+    if (jobId !== skill.job) return 'notrigger'
+    if (!inRrpg(p)) return 'notrigger'
+    var lv = levelOf(p)
+    if (lv < skill.unlock) {
+      sayThrottle(p, 'lock_' + skill.id, '§7[스킬] ' + skill.name + ' — Lv.' + skill.unlock + '에 해금됩니다.', 1500)
+      return 'locked'
+    }
+    var rem = cooldownLeft(p, skill)
+    if (rem > 0) {
+      var sec = Math.ceil(rem / 100) / 10
+      sayThrottle(p, 'cd_' + skill.id, '§e[스킬] ' + skill.name + ' — 쿨타임 ' + sec.toFixed(1) + '초 남았어요.', 450)
+      return 'fail'
+    }
+    var cost = skill.manaCost || 0
+    if (cost > 0) {
+      var cur = manaOf(p)
+      if (cur < cost) {
+        var need = cost, have = Math.floor(cur)
+        sayThrottle(p, 'mana_' + skill.id, '§c[스킬] 마나가 부족해요 — 필요 마나 ' + need + ' / 현재 마나 ' + have, 700)
+        tellThrottle(p, 'mana_' + skill.id, '§c[스킬] ' + skill.name + ' — 마나가 부족합니다. (필요 마나 ' + need + ' / 현재 마나 ' + have + ')', 1200)
+        return 'fail'
+      }
+    }
+    var ok = false
+    var now = Date.now()
+    try {
+      ok = executeSkill(p, jobId, skill, ctx || {}, now)
+    } catch (eCast) {
+      warnOnce('cast_' + skill.id, eCast)
+      ok = false
+    }
+    if (!ok) return 'fail'
+    setCooldown(p, skill)
+    if (cost > 0) setMana(p, Math.max(0, manaOf(p) - cost))
+    var suffix = cost > 0 ? (' · 마나 -' + cost) : ''
+    actionBar(p, '§6[스킬] ' + skill.name + '! §7(쿨 ' + skill.cooldownSec + '초' + suffix + ')')
+    return 'ok'
+  }
+  function skillForTrigger(jobId, trigger) {
+    var list = S.forJob(jobId)
+    for (var i = 0; i < list.length; i++) {
+      if (list[i].trigger === trigger) return list[i]
+    }
+    return null
+  }
+
+  // ── 이벤트: 공격 (AttackEntityEvent) ─────────────────────────────
+  function onAttackEntity(event) {
+    var p = null
+    try { p = event.entity } catch (e0) {}
+    if (!p || !isPlayerLike(p)) { try { p = event.getEntity() } catch (e1) {} }
+    if (!p || !isPlayerLike(p)) return
+    if (!inRrpg(p)) return
+    var jobId = jobIdOf(p)
+    if (!jobId) return
+    var target = null
+    try { target = event.getTarget() } catch (e2) {}
+    var now = Date.now()
+    var uid = uuidStr(p)
+    var trig = ''
+    if (jobId === 'warrior') {
+      if (SHIELD_READY[uid] && SHIELD_READY[uid] > now) trig = 'shield_attack'
+      else if (isCrouch(p)) trig = 'crouch_attack'
+    } else if (jobId === 'rogue') {
+      if (target && isAttackableMob(p, target) && behindTarget(p, target)) trig = 'behind_attack'
+    } else if (jobId === 'mage') {
+      if (isAirborne(p)) trig = 'air_attack'
+    }
+    if (!trig) return
+    var skill = skillForTrigger(jobId, trig)
+    if (!skill) return
+    tryCast(p, skill, { target: target }, 'attack')
+  }
+
+  // ── 이벤트: 우클릭 (RightClickItem / RightClickBlock) ────────────
+  function cancelUse(event, isBlock) {
+    try { if (typeof event.setCanceled === 'function') event.setCanceled(true) } catch (e0) {}
+    try { if (isBlock && InteractionResultCls && typeof event.setCancellationResult === 'function') event.setCancellationResult(InteractionResultCls.SUCCESS) } catch (e1) {}
+  }
+  function onRightClick(event, isBlock) {
+    var p = null
+    try { p = event.getEntity() } catch (e0) {}
+    if (!p || !isPlayerLike(p)) { try { p = event.entity } catch (e1) {} }
+    if (!p || !isPlayerLike(p)) return
+    if (!inRrpg(p)) return
+    var jobId = jobIdOf(p)
+    if (!jobId) return
+    var now = Date.now()
+    var uid = uuidStr(p)
+    if (isBlock) {
+      LAST_BLOCK_RC[uid] = now
+    } else if (jobId === 'mage' && now - (LAST_BLOCK_RC[uid] || 0) < 180) {
+      // 블록 상호작용(상자·문 등) 직후 따라오는 RightClickItem — 마법사 우클릭 스킬은 허공에서만
+      return
+    }
+    if (now - (LAST_RC[uid] || 0) < 120) return
+    LAST_RC[uid] = now
+    var trig = ''
+    if (jobId === 'rogue') {
+      if (ROLL_READY[uid] && ROLL_READY[uid] > now) trig = 'roll_right'
+    } else if (jobId === 'archer') {
+      if (isCrouch(p)) trig = 'crouch_right'
+      else if (isAirborne(p)) trig = 'air_right'
+    } else if (jobId === 'mage') {
+      if (!isBlock) trig = 'right'
+    } else if (jobId === 'shaman') {
+      if (isCrouch(p)) trig = 'crouch_right'
+      else if (isAirborne(p)) trig = 'air_right'
+    }
+    if (!trig) return
+    var skill = skillForTrigger(jobId, trig)
+    if (!skill) return
+    var res = tryCast(p, skill, {}, 'right')
+    if (res === 'ok' || res === 'fail') cancelUse(event, isBlock)
+  }
+
+  // ── 이벤트: 방패 막기 ────────────────────────────────────────────
+  function onShieldBlock(event) {
+    var ent = null
+    try { ent = event.entity } catch (e0) {}
+    if (!ent || !isPlayerLike(ent)) { try { ent = event.getEntity() } catch (e1) {} }
+    if (!ent || !isPlayerLike(ent)) return
+    if (!inRrpg(ent)) return
+    if (jobIdOf(ent) !== 'warrior') return
+    var blocked = true
+    try { if (typeof event.getBlocked === 'function') blocked = !!event.getBlocked() } catch (e2) {}
+    if (!blocked) return
+    SHIELD_READY[uuidStr(ent)] = Date.now() + S.SHIELD_WINDOW_MS
+  }
+
+  // ── 이벤트: 받는 피해 (뒤치기 추가 피해 · 결계 감소) ──────────────
+  function damageOf(event) {
+    var v = NaN
+    try { v = Number(event.getDamage()) } catch (e) { v = NaN }
+    if (isNaN(v)) { try { v = Number(event.damage) } catch (e2) { v = NaN } }
+    return isNaN(v) ? 0 : v
+  }
+  function setDamage(event, value) {
+    try { if (typeof event.setDamage === 'function') { event.setDamage(Number(value)); return true } } catch (e) {}
+    try { event.damage = Number(value); return true } catch (e2) {}
+    return false
+  }
+  function onBeforeHurt(event) {
+    var target = null
+    try { target = event.entity } catch (e0) {}
+    if (!target) { try { target = event.getEntity() } catch (e1) {} }
+    if (!target) return
+    if (!isRrpgEntity(target)) return
+    var dmg = damageOf(event)
+    if (!(dmg > 0)) return
+    var now = Date.now()
+    var i
+    // 결계 — 결계에 든 플레이어가 받는 피해 감소
+    if (isPlayerLike(target)) {
+      var tu = uuidStr(target)
+      var until = BARRIER[tu] || 0
+      if (until > now) {
+        setDamage(event, dmg * (1 - 0.25))
+        dmg = damageOf(event)
+      } else if (until > 0) {
+        delete BARRIER[tu]
+      }
+    }
+    // 뒤치기 — 같은 공격에서 예약된 추가 피해를 더한다
+    var source = null
+    try { source = event.source } catch (e2) {}
+    if (!source) { try { source = event.getSource() } catch (e3) {} }
+    if (!source) return
+    var attacker = null
+    try { attacker = source.getEntity() } catch (e4) {}
+    if (!attacker) { try { attacker = source.player } catch (e5) {} }
+    if (!attacker || !isPlayerLike(attacker) || attacker === target) return
+    if (!inRrpg(attacker)) return
+    var au = uuidStr(attacker)
+    var mark = BACKSTAB[au]
+    if (!mark) return
+    if (mark.until < now) { delete BACKSTAB[au]; return }
+    var tid = entityIdNum(target)
+    if (mark.targetId >= 0 && tid >= 0 && mark.targetId !== tid) return
+    delete BACKSTAB[au]
+    setDamage(event, dmg + mark.bonus)
+    try { attacker.displayClientMessage(Text.of('§e[스킬] 뒤치기! 추가 피해 +' + (Math.round(mark.bonus * 10) / 10)), true) } catch (eMsg) {}
+    var tc = bodyCenter(target)
+    if (tc) {
+      fxParticle(attacker, 'CRIT', tc.x, tc.y, tc.z, 14, 0.4, 0.5, 0.4, 0.25)
+      fxParticle(attacker, 'DAMAGE_INDICATOR', tc.x, tc.y, tc.z, 4, 0.3, 0.4, 0.3, 0.1)
+    }
+    fxAt(attacker, 'ENTITY_PLAYER_ATTACK_CRIT', 1.1, 0.9, Number(target.x), Number(target.y) + 1, Number(target.z))
+  }
+
+  // ── 이벤트: 구르기 신호 (클라 rpg:skill act=rolled) ──────────────
+  function markRolled(p) {
+    if (!p || !isPlayerLike(p)) return
+    if (!inRrpg(p)) return
+    if (jobIdOf(p) !== 'rogue') return
+    ROLL_READY[uuidStr(p)] = Date.now() + S.ROLL_WINDOW_MS
+  }
+
+  // ── 1초 틱: 회복진 장판 · 만료 정리 ──────────────────────────────
+  var tickCount = 0
+  function healZonesTick(server) {
+    var now = Date.now()
+    var players = playersOf(server)
+    var z
+    for (z = HEAL_ZONES.length - 1; z >= 0; z--) {
+      var zone = HEAL_ZONES[z]
+      if (zone.until < now) { HEAL_ZONES.splice(z, 1); continue }
+      if (zone.nextTick > now) continue
+      zone.nextTick = now + 1000
+      var members = []
+      var owner = null
+      for (var a = 0; a < players.length; a++) {
+        var po = players[a]
+        if (!po || !isPlayerLike(po)) continue
+        if (uuidStr(po) === zone.owner) { owner = po; break }
+      }
+      if (owner) members = partyMemberUuids(owner)
+      var healed = 0
+      var q
+      for (q = 0; q < players.length; q++) {
+        var pl = players[q]
+        if (!pl || !isPlayerLike(pl)) continue
+        if (!inRrpg(pl)) continue
+        var pu = uuidStr(pl)
+        if (pu !== zone.owner && members.indexOf(pu) < 0) continue
+        var dx = Number(pl.x) - zone.x, dy = Number(pl.y) - zone.y, dz = Number(pl.z) - zone.z
+        if (dx * dx + dy * dy + dz * dz > zone.radius * zone.radius) continue
+        try {
+          var hp = Number(pl.getHealth())
+          var maxHp = Number(pl.getMaxHealth())
+          if (hp > 0 && hp < maxHp) {
+            pl.setHealth(Math.min(maxHp, hp + zone.perTick))
+            healed++
+            fxParticle(pl, 'HEART', Number(pl.x), Number(pl.y) + 1.2, Number(pl.z), 2, 0.2, 0.2, 0.2, 0.01)
+          }
+        } catch (eHeal) {}
+      }
+      if (healed > 0 && owner) fxSound(owner, 'BLOCK_BREWING_STAND_BREW', 0.35, 1.5)
+    }
+  }
+  function cleanupExpired() {
+    var now = Date.now()
+    var k
+    for (k in SHIELD_READY) { if (SHIELD_READY[k] <= now) delete SHIELD_READY[k] }
+    for (k in ROLL_READY) { if (ROLL_READY[k] <= now) delete ROLL_READY[k] }
+    for (k in BACKSTAB) { if (BACKSTAB[k].until <= now) delete BACKSTAB[k] }
+    for (k in BARRIER) { if (BARRIER[k] <= now) delete BARRIER[k] }
+    for (k in LAST_RC) { if (now - LAST_RC[k] > 10000) delete LAST_RC[k] }
+    for (k in LAST_BLOCK_RC) { if (now - LAST_BLOCK_RC[k] > 10000) delete LAST_BLOCK_RC[k] }
+  }
+
+  // ── 이벤트 등록 ──────────────────────────────────────────────────
+  try {
+    NativeEvents.onEvent('net.neoforged.neoforge.event.entity.player.AttackEntityEvent', function (event) {
+      safe('attack', function () { onAttackEntity(event) })
+    })
+  } catch (eReg1) { console.error(TAG + ' AttackEntityEvent 등록 실패: ' + eReg1) }
+
+  try {
+    NativeEvents.onEvent('net.neoforged.neoforge.event.entity.player.PlayerInteractEvent$RightClickItem', function (event) {
+      safe('rc_item', function () { onRightClick(event, false) })
+    })
+  } catch (eReg2) { console.error(TAG + ' RightClickItem 등록 실패: ' + eReg2) }
+
+  try {
+    NativeEvents.onEvent('net.neoforged.neoforge.event.entity.player.PlayerInteractEvent$RightClickBlock', function (event) {
+      safe('rc_block', function () { onRightClick(event, true) })
+    })
+  } catch (eReg3) { console.error(TAG + ' RightClickBlock 등록 실패: ' + eReg3) }
+
+  try {
+    NativeEvents.onEvent('net.neoforged.neoforge.event.entity.living.LivingShieldBlockEvent', function (event) {
+      safe('shield', function () { onShieldBlock(event) })
+    })
+  } catch (eReg4) { console.error(TAG + ' LivingShieldBlockEvent 등록 실패: ' + eReg4) }
+
+  try {
+    EntityEvents.beforeHurt(function (event) {
+      safe('hurt', function () { onBeforeHurt(event) })
+    })
+  } catch (eReg5) { console.error(TAG + ' EntityEvents.beforeHurt 등록 실패: ' + eReg5) }
+
+  try {
+    NetworkEvents.dataReceived(S.CH_REQ, function (event) {
+      safe('roll_sig', function () {
+        var p = null
+        try { p = event.player } catch (e0) {}
+        if (!p || !isPlayerLike(p)) return
+        var data = null
+        try { data = event.data } catch (e1) { return }
+        if (nbtStr(data, 'act') === 'rolled') markRolled(p)
+      })
+    })
+  } catch (eReg6) { console.error(TAG + ' rpg:skill 등록 실패: ' + eReg6) }
+
+  // Combat Roll 서버 API 가 있으면 직접 듣기도 시도한다 (클라 신호가 없어도 되게)
+  try {
+    var SSRE = loadClass('net.combat_roll.api.event.ServerSideRollEvents')
+    if (SSRE && SSRE.PLAYER_START_ROLLING && typeof SSRE.PLAYER_START_ROLLING.register === 'function') {
+      SSRE.PLAYER_START_ROLLING.register(function (player, dir) { markRolled(player) })
+    }
+  } catch (eReg7) { /* Rhino 가 자바 함수형 인터페이스를 못 만들면 클라 신호(rpg:skill)만 쓴다 */ }
+
+  try {
+    ServerEvents.tick(function (event) {
+      tickCount++
+      if (tickCount % 20 !== 0) return
+      safe('tick', function () {
+        cleanupExpired()
+        var server = null
+        try { server = event.server } catch (e0) {}
+        if (server) healZonesTick(server)
+      })
+    })
+  } catch (eReg8) { console.error(TAG + ' ServerEvents.tick 등록 실패: ' + eReg8) }
+
+  console.info(TAG + ' 로드 완료 — 직업 5종 액티브 스킬 10종 (Lv.1·Lv.5 해금 · RRPG 전용 · 법사·도사 마나 · 새 단축키 없음)')
+})()
