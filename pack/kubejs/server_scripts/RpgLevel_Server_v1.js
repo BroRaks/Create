@@ -791,28 +791,42 @@
     var mx = Number(ent.x), mz = Number(ent.z)
 
     // 처치자 본인 100% + 파티원(48블록 안 · RRPG) 50%
-    var recipients = [{ p: killer, share: 1.0 }]
-    var memberUuids = partyMemberUuids(killer)
-    if (memberUuids.length > 1 && server) {
-      var killerUuid = uuidStr(killer)
-      var players = playersOf(server)
-      for (var i = 0; i < players.length; i++) {
-        var q = players[i]
-        if (!q || q === killer) continue
-        var qu = uuidStr(q)
-        if (!qu || qu === killerUuid) continue
-        if (memberUuids.indexOf(qu) < 0) continue
-        if (entityDimId(q) !== DIM) continue
-        var dx = Number(q.x) - mx, dz = Number(q.z) - mz
-        if (dx * dx + dz * dz > 48 * 48) continue
-        recipients.push({ p: q, share: 0.5 })
+    //   RpgPartyExp_Server_v1.js 가 있으면 그 파일의 recipientsFor 로 대상을 계산한다.
+    //   (없는 예전 프로브 환경에서는 아래 같은 규칙의 폴백을 그대로 쓴다)
+    var recipients = null
+    var PE = (R && R.partyExp && typeof R.partyExp.recipientsFor === 'function') ? R.partyExp : null
+    if (PE) {
+      try {
+        var pr = PE.recipientsFor(killer, mx, mz, server)
+        if (pr && pr.length) recipients = pr
+      } catch (ePE) { warnOnce('party_exp', ePE) }
+    }
+    if (!recipients) {
+      recipients = [{ p: killer, share: 1.0 }]
+      var memberUuids = partyMemberUuids(killer)
+      if (memberUuids.length > 1 && server) {
+        var killerUuid = uuidStr(killer)
+        var players = playersOf(server)
+        for (var i = 0; i < players.length; i++) {
+          var q = players[i]
+          if (!q || q === killer) continue
+          var qu = uuidStr(q)
+          if (!qu || qu === killerUuid) continue
+          if (memberUuids.indexOf(qu) < 0) continue
+          if (entityDimId(q) !== DIM) continue
+          var dx = Number(q.x) - mx, dz = Number(q.z) - mz
+          if (dx * dx + dz * dz > 48 * 48) continue
+          recipients.push({ p: q, share: 0.5 })
+        }
       }
     }
 
     for (var r = 0; r < recipients.length; r++) {
       var rp = recipients[r].p
       var st = stateOf(rp)
-      var gain = Math.max(1, Math.round(R.mobExp(st.level, mobLevel, kind) * recipients[r].share))
+      var share = Number(recipients[r].share)
+      if (!(share > 0)) share = 1
+      var gain = Math.max(1, Math.round(R.mobExp(st.level, mobLevel, kind) * share))
       var res = grantExp(rp, gain)
       if (res.gained > 0 && res.leveled === 0) {
         actionBar(rp, '§a[RPG] +' + res.gained + ' EXP §7(Lv.' + res.level + ')')

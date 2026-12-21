@@ -425,6 +425,17 @@
       }
     } catch (e) {}
   }
+  // 보강 연출(RpgSkillFx_Server_v1.js) 호출 지점 — 파일이 없으면 조용히 건너뛴다
+  function fxEmit(p, skillId, phase, info) {
+    try {
+      var F = (S && S.fxSrv) ? S.fxSrv : null
+      if (F && typeof F.emit === 'function') {
+        F.emit(p, skillId, phase, info || {})
+        return true
+      }
+    } catch (eFx) { warnOnce('fx_' + skillId, eFx) }
+    return false
+  }
 
   // ── 블록 통과 판정 (그림자 이동 · 화염구) ─────────────────────────
   function isOpenCell(level, x, y, z) {
@@ -438,6 +449,101 @@
       if (shape && !shape.isEmpty()) return false
       return true
     } catch (e) { return true }
+  }
+
+  // ── 블록 통과 판정 — 단단한 벽/블록에만 막힌다 ────────────────────
+  //   풀·꽃·작은 잔디·수련잎·나뭇잎 일부·충돌 상자가 없는 식물은 투과한다.
+  //   (관통 사격 · 다중 사격 · 화염구 ray 판정에 사용)
+  var PASS_THROUGH_IDS = {
+    'minecraft:lily_pad': 1, 'minecraft:short_grass': 1, 'minecraft:tall_grass': 1,
+    'minecraft:fern': 1, 'minecraft:large_fern': 1, 'minecraft:dead_bush': 1,
+    'minecraft:vine': 1, 'minecraft:glow_lichen': 1, 'minecraft:hanging_roots': 1,
+    'minecraft:moss_carpet': 1, 'minecraft:pink_petals': 1, 'minecraft:wildflowers': 1,
+    'minecraft:leaf_litter': 1, 'minecraft:bush': 1, 'minecraft:firefly_bush': 1,
+    'minecraft:seagrass': 1, 'minecraft:tall_seagrass': 1, 'minecraft:kelp': 1,
+    'minecraft:sugar_cane': 1, 'minecraft:wheat': 1, 'minecraft:carrots': 1,
+    'minecraft:potatoes': 1, 'minecraft:beetroots': 1, 'minecraft:torchflower': 1,
+    'minecraft:pitcher_plant': 1, 'minecraft:nether_wart': 1, 'minecraft:sweet_berry_bush': 1,
+    'minecraft:brown_mushroom': 1, 'minecraft:red_mushroom': 1, 'minecraft:crimson_fungus': 1,
+    'minecraft:warped_fungus': 1, 'minecraft:crimson_roots': 1, 'minecraft:warped_roots': 1,
+    'minecraft:spore_blossom': 1, 'minecraft:big_dripleaf_stem': 1, 'minecraft:cocoa': 1
+  }
+  var PASS_THROUGH_PARTS = ['_leaves', '_sapling', '_flower', '_tulip', '_petals', '_crop',
+    '_roots', '_vines', '_plants', '_grass', '_fern', '_mushroom', '_bud', '_blossom']
+
+  function stateBlockId(st) {
+    if (!st) return ''
+    var id = ''
+    try { id = String(st.id || '') } catch (e0) { id = '' }
+    if (id && id !== 'undefined' && id.indexOf(':') > 0) return id.toLowerCase()
+    try {
+      var b = st.getBlock()
+      if (b) {
+        try { var sk = String(b.kjs$getKey().location()); if (sk && sk.indexOf(':') > 0) return sk.toLowerCase() } catch (eKey) {}
+        try { var sd = String(b.kjs$getId()); if (sd && sd.indexOf(':') > 0) return sd.toLowerCase() } catch (eId) {}
+        try { var sb = String(b.id || ''); if (sb && sb.indexOf(':') > 0) return sb.toLowerCase() } catch (eBid) {}
+        var s = ''
+        try { s = String(b) } catch (e1) { s = '' }
+        var m = /[a-z0-9_.-]+:[a-z0-9_.\/-]+/.exec(s)
+        if (m) return m[0].toLowerCase()
+      }
+    } catch (e2) {}
+    try {
+      var b2 = st.block
+      if (b2) {
+        var s2 = String(b2.id || b2)
+        var m2 = /[a-z0-9_.-]+:[a-z0-9_.\/-]+/.exec(s2)
+        if (m2) return m2[0].toLowerCase()
+      }
+    } catch (e3) {}
+    return ''
+  }
+  function isPassThroughId(id) {
+    if (!id) return false
+    if (PASS_THROUGH_IDS[id]) return true
+    for (var i = 0; i < PASS_THROUGH_PARTS.length; i++) {
+      if (id.indexOf(PASS_THROUGH_PARTS[i]) >= 0) return true
+    }
+    return false
+  }
+  // 단단한 벽/블록인가 — 공기 · 투과 식물 · 충돌 상자 없는 블록은 false
+  function isSolidBlock(level, x, y, z) {
+    if (!level || !BlockPosCls) return false
+    try {
+      var bp = new BlockPosCls(Math.floor(x), Math.floor(y), Math.floor(z))
+      var st = level.getBlockState(bp)
+      if (!st) return false
+      try { if (st.isAir()) return false } catch (eAir) {}
+      if (isPassThroughId(stateBlockId(st))) return false
+      try {
+        var shape = st.getCollisionShape(level, bp)
+        if (shape && shape.isEmpty()) return false
+      } catch (eShape) {
+        return false
+      }
+      return true
+    } catch (e) { return false }
+  }
+  // 시선(eye)에서 dir 방향으로 range 까지 진행해 처음 만나는 단단한 벽까지의 거리 (없으면 range)
+  function rayBlockDistance(level, eye, dir, range) {
+    var maxR = Number(range) || 0
+    if (!level || !eye || !dir || !(maxR > 0)) return maxR
+    var step = 0.25
+    var t = 0.3
+    while (t <= maxR + 0.001) {
+      if (isSolidBlock(level, eye.x + dir.x * t, eye.y + dir.y * t, eye.z + dir.z * t)) {
+        var hit = t - step
+        return hit > 0 ? hit : 0
+      }
+      t += step
+    }
+    return maxR
+  }
+  function viewLevel(p) {
+    var lv = null
+    try { lv = p.level } catch (e0) { lv = null }
+    if (!lv) { try { lv = p.getLevel() } catch (e1) { lv = null } }
+    return lv
   }
 
   // ── 스킬 효과 ────────────────────────────────────────────────────
@@ -475,6 +581,7 @@
     fxParticle(p, 'CRIT', pos.x + h.x * 2.0, pos.y + 1.0, pos.z + h.z * 2.0, 8, 0.6, 0.4, 0.6, 0.2)
     fxSound(p, 'ITEM_SHIELD_BLOCK', 1.0, 0.9)
     fxSound(p, 'ENTITY_PLAYER_ATTACK_SWEEP', 1.3, 0.8)
+    fxEmit(p, 'shield_rush', hits > 0 ? 'hit' : 'cast', { hits: hits, dir: h })
     return true
   }
   function castWhirlSlash(p, jobId, skill) {
@@ -499,6 +606,7 @@
     fxParticle(p, 'CRIT', pos.x, pos.y + 0.9, pos.z, 14, 2.0, 0.4, 2.0, 0.15)
     fxSound(p, 'ENTITY_PLAYER_ATTACK_SWEEP', 1.4, 0.7)
     fxSound(p, 'ENTITY_PLAYER_ATTACK_STRONG', 0.8, 1.1)
+    fxEmit(p, 'whirl_slash', hits > 0 ? 'hit' : 'cast', { hits: hits, radius: r })
     return true
   }
   function castShadowStep(p, jobId, skill) {
@@ -548,6 +656,7 @@
     fxParticle(p, 'LARGE_SMOKE', safeX, safeY + 1.0, safeZ, 12, 0.4, 0.6, 0.4, 0.02)
     fxParticle(p, 'PORTAL', safeX, safeY + 1.0, safeZ, 18, 0.5, 0.5, 0.5, 0.3)
     fxSound(p, 'ENTITY_ENDERMAN_TELEPORT', 1.0, 1.2)
+    fxEmit(p, 'shadow_step', 'cast', { from: before, to: { x: safeX, y: safeY, z: safeZ }, moved: moved })
     return true
   }
   function rayLineHit(p, dir, range, radius, list) {
@@ -575,17 +684,27 @@
     var d = lookVec(p)
     var eye = eyePos(p)
     if (!eye) return false
+    // 단단한 벽까지만 관통한다 — 풀·꽃·수련잎·나뭇잎은 그대로 투과
+    var wallT = rayBlockDistance(viewLevel(p), eye, d, skill.range)
     var list = entitiesAround(p)
-    var hits = rayLineHit(p, d, skill.range, skill.radius, list)
+    var allHits = rayLineHit(p, d, skill.range, skill.radius, list)
+    var hits = []
+    var hi
+    for (hi = 0; hi < allHits.length; hi++) {
+      if (allHits[hi].t <= wallT) hits.push(allHits[hi])
+    }
     var dmg = powerOf(p, jobId, skill)
     var i
     for (i = 0; i < hits.length; i++) hurtTarget(p, hits[i].ent, dmg, 0)
     var steps = 12
+    var trailLen = wallT < skill.range ? wallT : skill.range
     for (i = 1; i <= steps; i++) {
-      var t = skill.range * i / steps
+      var t = trailLen * i / steps
       fxParticle(p, 'END_ROD', eye.x + d.x * t, eye.y + d.y * t, eye.z + d.z * t, 1, 0, 0, 0, 0)
       fxParticle(p, 'CRIT', eye.x + d.x * t, eye.y + d.y * t, eye.z + d.z * t, 1, 0.05, 0.05, 0.05, 0)
     }
+    if (hits.length > 0) fxEmit(p, 'pierce_shot', 'hit', { hits: hits.length, wallT: wallT, x: eye.x + d.x * trailLen, y: eye.y + d.y * trailLen, z: eye.z + d.z * trailLen })
+    else fxEmit(p, 'pierce_shot', 'cast', { hits: 0, wallT: wallT })
     fxSound(p, 'ENTITY_ARROW_SHOOT', 1.4, 1.25)
     fxSound(p, 'ITEM_TRIDENT_THROW', 0.7, 1.3)
     try { if (typeof p.swing === 'function') p.swing() } catch (eSw) {}
@@ -598,34 +717,44 @@
     var pitch = pitchOf(p) * Math.PI / 180
     var cp = Math.cos(pitch)
     var list = entitiesAround(p)
+    var level = viewLevel(p)
     var dmg = powerOf(p, jobId, skill)
     var rays = skill.rays || 3
     var spread = skill.spreadDeg || 14
     var hitIds = {}
     var dirs = []
+    var rayT = []
+    var totalHits = 0
     var r
     for (r = 0; r < rays; r++) {
       var off = (r - (rays - 1) / 2) * spread * Math.PI / 180
       var yaw = yaw0 + off
       var dir = { x: -Math.sin(yaw) * cp, y: -Math.sin(pitch), z: Math.cos(yaw) * cp }
       dirs.push(dir)
+      // 갈래마다 단단한 벽까지만 날아간다 — 풀·꽃·나뭇잎은 투과
+      var wallT = rayBlockDistance(level, eye, dir, skill.range)
+      rayT.push(wallT)
       var hits = rayLineHit(p, dir, skill.range, skill.radius, list)
       for (var h = 0; h < hits.length; h++) {
+        if (hits[h].t > wallT) continue
         var e = hits[h].ent
         var id = entityIdNum(e)
         if (hitIds[String(id)]) continue
         hitIds[String(id)] = true
+        totalHits++
         hurtTarget(p, e, dmg, 0)
       }
     }
     var steps = 7
     var s, t
     for (r = 0; r < dirs.length; r++) {
+      var len = rayT[r] < skill.range ? rayT[r] : skill.range
       for (s = 1; s <= steps; s++) {
-        t = skill.range * s / steps
+        t = len * s / steps
         fxParticle(p, 'CRIT', eye.x + dirs[r].x * t, eye.y + dirs[r].y * t, eye.z + dirs[r].z * t, 1, 0, 0, 0, 0)
       }
     }
+    fxEmit(p, 'multi_shot', totalHits > 0 ? 'hit' : 'cast', { hits: totalHits, rays: rays })
     fxSound(p, 'ENTITY_ARROW_SHOOT', 1.2, 1.0)
     fxSound(p, 'ENTITY_ARROW_SHOOT', 1.0, 1.2)
     try { if (typeof p.swing === 'function') p.swing() } catch (eSw2) {}
@@ -649,9 +778,10 @@
     // 2) 적이 없으면 벽/사거리 끝까지 날아가 터진다
     if (!hitCenter) {
       var fx = eye.x + d.x * range, fy = eye.y + d.y * range, fz = eye.z + d.z * range
-      for (var t = 0.5; t <= range + 0.001; t += 0.5) {
+      for (var t = 0.5; t <= range + 0.001; t += 0.25) {
         var nx = eye.x + d.x * t, ny = eye.y + d.y * t, nz = eye.z + d.z * t
-        if (!isOpenCell(level, nx, ny, nz)) break
+        // 단단한 벽/블록에만 막힌다 — 풀·꽃·작은 잔디·수련잎·나뭇잎은 그대로 투과
+        if (isSolidBlock(level, nx, ny, nz)) break
         fx = nx; fy = ny; fz = nz
       }
       hitCenter = { x: fx, y: fy, z: fz }
@@ -684,6 +814,7 @@
     fxParticle(p, 'LARGE_SMOKE', hitCenter.x, hitCenter.y, hitCenter.z, 10, r * 0.35, r * 0.35, r * 0.35, 0.02)
     fxAt(p, 'ENTITY_GENERIC_EXPLODE', 1.5, 1.1, hitCenter.x, hitCenter.y, hitCenter.z)
     fxSound(p, 'ENTITY_BLAZE_SHOOT', 1.0, 1.0)
+    fxEmit(p, 'fireball', count > 0 ? 'hit' : 'cast', { hits: count, x: hitCenter.x, y: hitCenter.y, z: hitCenter.z, radius: r })
     try { if (typeof p.swing === 'function') p.swing() } catch (eSw3) {}
     return true
   }
@@ -706,6 +837,7 @@
       fxAt(p, 'ENTITY_LIGHTNING_BOLT_THUNDER', 1.6, 1.2, c.x, c.y, c.z)
       fxAt(p, 'ENTITY_LIGHTNING_BOLT_IMPACT', 1.2, 1.2, c.x, c.y, c.z)
     }
+    fxEmit(p, 'lightning', 'hit', { target: target, x: c ? c.x : tp ? tp.x : 0, y: c ? c.y : tp ? tp.y : 64, z: c ? c.z : tp ? tp.z : 0 })
     try { if (typeof p.swing === 'function') p.swing() } catch (eSw4) {}
     return true
   }
@@ -771,6 +903,7 @@
     fxParticle(p, 'HEART', pos.x, pos.y + 1.2, pos.z, 14, 2.2, 0.5, 2.2, 0.02)
     fxParticle(p, 'VILLAGER_HAPPY', pos.x, pos.y + 0.6, pos.z, 20, 2.5, 0.3, 2.5, 0.02)
     fxSound(p, 'BLOCK_BREWING_STAND_BREW', 1.2, 1.1)
+    fxEmit(p, 'heal_field', 'cast', { radius: skill.radius, x: pos.x, y: pos.y, z: pos.z })
     return true
   }
   function castBarrier(p, jobId, skill) {
@@ -806,6 +939,7 @@
     }
     fxSound(p, 'BLOCK_BEACON_ACTIVATE', 1.3, 1.4)
     fxSound(p, 'BLOCK_ENCHANTMENT_TABLE_USE', 1.0, 1.1)
+    fxEmit(p, 'barrier', 'cast', { radius: skill.radius, affected: affect.length, x: pos.x, y: pos.y, z: pos.z })
     return true
   }
 
@@ -1114,6 +1248,7 @@
       fxParticle(attacker, 'DAMAGE_INDICATOR', tc.x, tc.y, tc.z, 4, 0.3, 0.4, 0.3, 0.1)
     }
     fxAt(attacker, 'ENTITY_PLAYER_ATTACK_CRIT', 1.1, 0.9, Number(target.x), Number(target.y) + 1, Number(target.z))
+    fxEmit(attacker, 'backstab', 'hit', { target: target, bonus: mark.bonus, x: Number(target.x), y: Number(target.y) + 1, z: Number(target.z) })
   }
 
   // ── 이벤트: 구르기 신호 (클라 rpg:skill act=rolled) ──────────────

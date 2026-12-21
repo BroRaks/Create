@@ -1,0 +1,517 @@
+// kubejs/server_scripts/RRPG_MobSpawner_Server_v1.js
+// 🧟 RRPG 구역별 플레이어 중심 몹 스폰 + 과밀·렉 자동 정리 (v1 · 2026-12-22)
+//
+// ── 배경 ────────────────────────────────────────────────────────
+//   RRPG 차원(kubejs:rrpg)은 자연 스폰이 전부 차단되어 있다(RpgModSpawnBlock · InControl).
+//   지금까지는 초원(1구역)만 RRPG_MeadowMushroomSpawn_Server_v1.js 가 포자쟁이를
+//   플레이어 주변 26~44칸 링에 띄엄띄엄 소환했다(그 파일은 그대로 유지 — 초원 담당).
+//   이 파일은 숲(2구역) · 어두운 숲(3구역) · 늪지(4구역)의 전용 몹을 플레이어 중심으로
+//   소환하고, 모든 구역(초원 포함)의 방치·과밀 스폰 몹을 주기적으로 정리한다.
+//
+// ── 플레이어 중심 스폰 ──────────────────────────────────────────
+//   · 각 구역에 플레이어가 있을 때만, 그 플레이어 주변 20~42블록 링에서 자리를 골라
+//     그 구역 레벨/테마에 맞는 몹 1마리를 소환한다(2초에 1마리 시도).
+//   · 구역별 테마 · 바닥 · 몹
+//       2구역 숲(Lv.5~9)        — moss_block   · 숲 테마 좀비/해골/거미/포자
+//       3구역 어두운 숲(Lv.10~14) — podzol       · 심층 숲 해골/사냥개/기사
+//       4구역 늪지(Lv.15~20)     — mycelium     · 늪지 좀비/해골/뼈 추적자
+//     몹 레벨·이름표·체력/공격 스케일·경험치는 자체 RPG 레벨 시스템(RpgLevel_Server_v1.js)이
+//     spawned 이벤트에서 구역 기준으로 붙인다. 이 스크립트는 소환만 한다.
+//   · 밀도 상한
+//       구역 전체 상한 — 숲 30 · 어두운 숲 30 · 늪지 32 (우리 태그 rrpg_zone_spawn 기준)
+//       플레이어 주변 48블록 안 상한 — 구역마다 12마리
+//       스폰 간격 — 같은 구역 몹끼리 12블록 이상 (띄엄띄엄)
+//   · 안전지대(모험가 광장 반경 30 + 캠프) 안에서는 절대 소환하지 않는다.
+//     광장 중심에서 48블록 미만인 자리도 제외한다(안전 반경 30 + 여유 18).
+//     안전지대에 들어온 우리 태그 몹은 주기 정리에서 즉시 제거한다.
+//   · 도로 위(starterRoadDistance <= 2.5) · 연못/개울/협곡 바닥(y<64) · 잔디/꽃 위가 아닌
+//     자리에는 소환하지 않는다. 머리 위 2칸이 비어 있어야 한다.
+//   · 시작 섬 생성이 끝나기 전(rrpg_built_v7 없음 / 생성 진행 중)에는 소환하지 않는다.
+//
+// ── 과밀 · 렉 자동 정리 (5초마다) ────────────────────────────────
+//   · 플레이어가 멀어진 방치된 스폰 몹 — RRPG 차원의 어떤 플레이어에게서든 80블록보다
+//     멀어진 우리 태그 몹 + 기존 초원 포자쟁이 태그(rrpg_meadow_*)를 제거한다.
+//     (길들인 펫은 건드리지 않는다)
+//   · 구역 상한을 넘긴 몹 — 구역별 상한을 넘으면 가장 멀리 있는 몹부터 제거한다.
+//   · 안전지대에 들어온 우리 태그 몹 — 즉시 제거.
+//   · RRPG 차원에 플레이어가 아무도 없으면 방치된 태그 몹을 모두 정리한다.
+//
+//   Rhino 규칙: var 만 · 화살표 함수/템플릿 금지 · 새 단축키 없음.
+(function () {
+  'use strict'
+
+  var TAG = '[RRPG몹스포너]'
+  var DIM = 'kubejs:rrpg'
+  var BUILT_KEY = 'rrpg_built_v7'
+  var TAG_SPAWN = 'rrpg_zone_spawn'
+  var TAG_PREFIX = 'rrpg_zone_'
+  var MEADOW_TAGS = { 'rrpg_meadow_mushroom': 1, 'rrpg_meadow_red_sporeling': 1 }
+
+  // 안전지대(모험가 광장) — RRPG_World_Shared_v1.js STARTER.village / SAFE_R 와 같은 값
+  var SAFE_X = -382
+  var SAFE_Z = 330
+  var SAFE_R = 30
+  var SPAWN_MIN_SAFE_DIST = 48
+  var SPAWN_MIN_SAFE_DIST2 = SPAWN_MIN_SAFE_DIST * SPAWN_MIN_SAFE_DIST
+
+  // 주기 · 정리
+  var SPAWN_INTERVAL_TICKS = 40      // 2초마다 1마리 소환 시도
+  var SWEEP_INTERVAL_TICKS = 100     // 5초마다 과밀·방치 정리
+  var DESPAWN_DIST = 80              // 플레이어와 이 거리보다 멀어진 스폰 몹은 정리
+  var DESPAWN_DIST2 = DESPAWN_DIST * DESPAWN_DIST
+  var TRIES_PER_ATTEMPT = 32
+
+  // 구역별 설정 — 초원(1구역)은 기존 RRPG_MeadowMushroomSpawn_Server_v1.js 가 담당한다
+  var ZONES = {
+    2: {
+      zone: 2, name: '숲', ground: 'minecraft:moss_block',
+      cap: 30, nearCap: 12, nearR: 48, ringMin: 20, ringMax: 42, separation: 12,
+      mobs: [
+        'luminous_monsters:dark_oak_skeleton',
+        'luminous_monsters:dark_oak_zombie',
+        'luminous_monsters:cherry_skeleton',
+        'luminous_monsters:cherry_zombie',
+        'born_in_chaos_v1:decaying_zombie',
+        'born_in_chaos_v1:decrepit_skeleton',
+        'born_in_chaos_v1:baby_spider'
+      ]
+    },
+    3: {
+      zone: 3, name: '어두운 숲', ground: 'minecraft:podzol',
+      cap: 30, nearCap: 12, nearR: 48, ringMin: 20, ringMax: 42, separation: 12,
+      mobs: [
+        'luminous_monsters:dark_oak_skeleton',
+        'luminous_monsters:dark_oak_zombie',
+        'luminous_monsters:hollow_skeleton',
+        'born_in_chaos_v1:dread_hound',
+        'born_in_chaos_v1:fallen_chaos_knight',
+        'born_in_chaos_v1:decrepit_skeleton',
+        'born_in_chaos_v1:baby_spider'
+      ]
+    },
+    4: {
+      zone: 4, name: '늪지', ground: 'minecraft:mycelium',
+      cap: 32, nearCap: 12, nearR: 48, ringMin: 20, ringMax: 42, separation: 12,
+      mobs: [
+        'luminous_monsters:swamp_zombie',
+        'luminous_monsters:swamp_skeleton',
+        'luminous_monsters:sunken_skeleton',
+        'luminous_monsters:hollow_skeleton',
+        'born_in_chaos_v1:dread_hound',
+        'born_in_chaos_v1:decaying_zombie',
+        'luminous_beasts:bogged_bone_stalker'
+      ]
+    }
+  }
+
+  var tickCount = 0
+  var WARNED = {}
+  var STATS = { spawned: 0, removedFar: 0, removedCap: 0, removedSafe: 0, lastZone: 0, lastMob: '' }
+
+  function warnOnce(key, err) {
+    if (WARNED[key]) return
+    WARNED[key] = true
+    try { console.error(TAG + ' ' + key + ' 오류: ' + err) } catch (e) {}
+  }
+
+  function world() {
+    try {
+      if (typeof global !== 'undefined' && global && global.RRPGWorld) return global.RRPGWorld
+    } catch (e) {}
+    return null
+  }
+
+  // ── 공통 도우미 (RRPG_MeadowMushroomSpawn_Server_v1.js 와 같은 방식) ──
+  function levelDimId(level) {
+    if (!level) return ''
+    try {
+      var d = level.dimension
+      if (d) return String(typeof d === 'function' ? d().location() : d)
+    } catch (e1) {}
+    try { return String(level.dimension().location()) } catch (e2) {}
+    return ''
+  }
+  function entityDimId(ent) {
+    if (!ent) return ''
+    var d = ''
+    try { d = levelDimId(ent.level) } catch (e1) {}
+    if (d) return d
+    try { d = levelDimId(ent.getLevel()) } catch (e2) {}
+    return d
+  }
+  function collectInto(src, out) {
+    if (!src) return
+    try {
+      if (typeof src.size === 'function' && typeof src.get === 'function') {
+        var n = Number(src.size())
+        for (var i = 0; i < n; i++) out.push(src.get(i))
+        return
+      }
+    } catch (e1) {}
+    try {
+      var it = src.iterator()
+      while (it.hasNext()) out.push(it.next())
+      return
+    } catch (e2) {}
+    try {
+      if (src.length !== undefined) {
+        for (var j = 0; j < src.length; j++) out.push(src[j])
+      }
+    } catch (e3) {}
+  }
+  function playersOf(server) {
+    var out = []
+    if (!server) return out
+    try { collectInto(server.players, out) } catch (e1) {}
+    if (out.length === 0) { try { collectInto(server.getPlayers(), out) } catch (e2) {} }
+    if (out.length === 0) { try { collectInto(server.getPlayerList().getPlayers(), out) } catch (e3) {} }
+    return out
+  }
+  function hasTag(ent, tag) {
+    try {
+      var tags = ent.getTags()
+      if (!tags) return false
+      var it = tags.iterator()
+      var n = 0
+      while (it.hasNext() && n < 64) {
+        n++
+        if (String(it.next()) === tag) return true
+      }
+    } catch (e) {}
+    return false
+  }
+  function removeTag(ent, tag) {
+    try { if (typeof ent.removeTag === 'function') ent.removeTag(tag) } catch (e) {}
+  }
+  function isAlive(ent) {
+    if (!ent) return false
+    try { if (typeof ent.isAlive === 'function' && !ent.isAlive()) return false } catch (e1) {}
+    try { if (typeof ent.isRemoved === 'function' && ent.isRemoved()) return false } catch (e2) {}
+    return true
+  }
+  function isTamed(ent) {
+    try { return typeof ent.isTame === 'function' && !!ent.isTame() } catch (e) {}
+    return false
+  }
+  function discardEnt(ent) {
+    if (!ent) return false
+    try { if (typeof ent.discard === 'function') { ent.discard(); return true } } catch (e0) {}
+    try { if (typeof ent.kill === 'function') { ent.kill(); return true } } catch (e1) {}
+    return false
+  }
+  function dist2(ax, az, bx, bz) {
+    var dx = ax - bx, dz = az - bz
+    return dx * dx + dz * dz
+  }
+
+  function inSafeZone(x, z) {
+    var W = world()
+    if (W && typeof W.inSafeZone === 'function') {
+      try { return !!W.inSafeZone(x, z) } catch (e) {}
+    }
+    return dist2(x, z, SAFE_X, SAFE_Z) <= (SAFE_R + 0.5) * (SAFE_R + 0.5)
+  }
+  function zoneOf(x, z) {
+    var W = world()
+    if (W && typeof W.starterZoneOf === 'function') {
+      try { return Number(W.starterZoneOf(x, z)) } catch (e) {}
+    }
+    return -1
+  }
+  function blockIdAt(level, x, y, z) {
+    try {
+      var b = level.getBlock(x, y, z)
+      if (b) {
+        var id = String(b.id)
+        var cut = id.indexOf('[')
+        if (cut > 0) id = id.substring(0, cut)
+        if (cut === 0) id = ''
+        if (id && id.indexOf(':') > 0) return id
+      }
+    } catch (e) {}
+    return ''
+  }
+  function isPassable(id) {
+    if (!id) return false
+    if (id === 'minecraft:air' || id === 'minecraft:cave_air' || id === 'minecraft:void_air') return true
+    return id === 'minecraft:short_grass' || id === 'minecraft:tall_grass' ||
+      id === 'minecraft:fern' || id === 'minecraft:large_fern' ||
+      id === 'minecraft:moss_carpet' || id === 'minecraft:vine' || id === 'minecraft:glow_lichen' ||
+      id === 'minecraft:pink_petals' || id === 'minecraft:wildflowers' || id === 'minecraft:leaf_litter' ||
+      id === 'minecraft:dandelion' || id === 'minecraft:poppy' || id === 'minecraft:azure_bluet' ||
+      id === 'minecraft:oxeye_daisy' || id === 'minecraft:cornflower' || id === 'minecraft:allium' ||
+      id === 'minecraft:blue_orchid' || id === 'minecraft:lily_of_the_valley' ||
+      id === 'minecraft:red_tulip' || id === 'minecraft:orange_tulip' ||
+      id === 'minecraft:white_tulip' || id === 'minecraft:pink_tulip' ||
+      id === 'minecraft:brown_mushroom' || id === 'minecraft:red_mushroom' ||
+      id === 'minecraft:crimson_fungus' || id === 'minecraft:warped_fungus' ||
+      id === 'minecraft:crimson_roots' || id === 'minecraft:warped_roots' ||
+      id === 'minecraft:dead_bush' || id === 'minecraft:snow' || id.indexOf('_flower') > 0
+  }
+
+  function islandReady(server) {
+    try {
+      if (String(server.persistentData.getString(BUILT_KEY) || '') !== '1') return false
+    } catch (e) { return false }
+    var W = world()
+    if (W && W.srv && typeof W.srv.starterProgress === 'function') {
+      try {
+        var pct = Number(W.srv.starterProgress())
+        if (isFinite(pct) && pct > 0 && pct < 100) return false
+      } catch (e2) {}
+    }
+    return true
+  }
+
+  // ── 엔티티 수집 ──────────────────────────────────────────────────
+  //   우리 태그(rrpg_zone_spawn) / 기존 초원 포자쟁이 태그를 모두 모은다.
+  //   반환 항목: { ent, x, z, zone, kind: 'spawn' | 'meadow', tamed }
+  function collectTagged(level) {
+    var out = []
+    var all = []
+    try { collectInto(level.getAllEntities(), all) } catch (e) { warnOnce('entities', e) }
+    for (var i = 0; i < all.length; i++) {
+      var ent = all[i]
+      if (!ent || !isAlive(ent)) continue
+      var kind = ''
+      var zone = 0
+      if (hasTag(ent, TAG_SPAWN)) {
+        kind = 'spawn'
+        for (var z = 2; z <= 4; z++) {
+          if (hasTag(ent, TAG_PREFIX + z)) { zone = z; break }
+        }
+        if (!zone) {
+          var ex0 = Number(ent.x), ez0 = Number(ent.z)
+          if (isFinite(ex0) && isFinite(ez0)) zone = zoneOf(ex0, ez0)
+        }
+      } else {
+        for (var mk in MEADOW_TAGS) {
+          if (MEADOW_TAGS.hasOwnProperty(mk) && hasTag(ent, mk)) { kind = 'meadow'; zone = 1; break }
+        }
+      }
+      if (!kind) continue
+      var ex = Number(ent.x), ez = Number(ent.z)
+      if (!isFinite(ex) || !isFinite(ez)) continue
+      out.push({ ent: ent, x: ex, z: ez, zone: zone, kind: kind, tamed: isTamed(ent) })
+    }
+    return out
+  }
+
+  function rrpgPlayers(server) {
+    var out = []
+    var players = playersOf(server)
+    for (var i = 0; i < players.length; i++) {
+      var p = players[i]
+      if (!p) continue
+      try { if (typeof p.isFake === 'function' && p.isFake()) continue } catch (e1) {}
+      try { if (typeof p.isSpectator === 'function' && p.isSpectator()) continue } catch (e2) {}
+      if (entityDimId(p) !== DIM) continue
+      var px = Number(p.x), pz = Number(p.z)
+      if (!isFinite(px) || !isFinite(pz)) continue
+      out.push({ ent: p, x: px, z: pz })
+    }
+    return out
+  }
+
+  function nearestDist2(mob, players) {
+    if (!players || players.length === 0) return Infinity
+    var best = Infinity
+    for (var i = 0; i < players.length; i++) {
+      var d = dist2(mob.x, mob.z, players[i].x, players[i].z)
+      if (d < best) best = d
+    }
+    return best
+  }
+
+  // ── 정리 (5초마다) ───────────────────────────────────────────────
+  function sweep(server) {
+    var level = null
+    try { level = server.getLevel(DIM) } catch (e0) { level = null }
+    if (!level) return
+    var players = rrpgPlayers(server)
+    var mobs = collectTagged(level)
+    var i, m
+    // 1) 길들인 개체에 붙은 우리 태그는 떼어 상한·정리에서 뺀다 (펫 보호)
+    for (i = mobs.length - 1; i >= 0; i--) {
+      m = mobs[i]
+      if (!m.tamed) continue
+      if (m.kind === 'spawn') removeTag(m.ent, TAG_SPAWN)
+      mobs.splice(i, 1)
+    }
+    // 2) 안전지대 침입 · 80블록 밖 방치 정리
+    for (i = mobs.length - 1; i >= 0; i--) {
+      m = mobs[i]
+      if (inSafeZone(m.x, m.z)) {
+        discardEnt(m.ent)
+        STATS.removedSafe++
+        mobs.splice(i, 1)
+        continue
+      }
+      var nd = nearestDist2(m, players)
+      if (nd > DESPAWN_DIST2) {
+        discardEnt(m.ent)
+        STATS.removedFar++
+        mobs.splice(i, 1)
+      }
+    }
+    // 3) 구역 상한 초과분 — 가장 멀리 있는 몹부터 제거
+    for (var z = 2; z <= 4; z++) {
+      var cfg = ZONES[z]
+      if (!cfg) continue
+      var list = []
+      for (i = 0; i < mobs.length; i++) {
+        if (mobs[i].kind === 'spawn' && mobs[i].zone === z) {
+          list.push({ idx: i, mob: mobs[i], d: nearestDist2(mobs[i], players) })
+        }
+      }
+      if (list.length <= cfg.cap) continue
+      list.sort(function (a, b) { return b.d - a.d })
+      var drop = list.length - cfg.cap
+      // 원래 mobs 배열에서 제거할 인덱스 표시
+      var dropIdx = {}
+      for (i = 0; i < drop; i++) dropIdx[list[i].idx] = true
+      var next = []
+      for (i = 0; i < mobs.length; i++) {
+        if (dropIdx[i]) {
+          discardEnt(mobs[i].ent)
+          STATS.removedCap++
+        } else {
+          next.push(mobs[i])
+        }
+      }
+      mobs = next
+    }
+  }
+
+  // ── 플레이어 중심 소환 ───────────────────────────────────────────
+  function spotOk(level, cfg, x, z, mobs) {
+    if (zoneOf(x, z) !== cfg.zone) return -1
+    if (inSafeZone(x, z)) return -1
+    if (dist2(x, z, SAFE_X, SAFE_Z) < SPAWN_MIN_SAFE_DIST2) return -1
+    var W = world()
+    if (!W || typeof W.starterHeightAt !== 'function') return -1
+    if (typeof W.starterRoadDistance === 'function') {
+      try { if (Number(W.starterRoadDistance(x, z)) <= 2.5) return -1 } catch (e) {}
+    }
+    var y = Number(W.starterHeightAt(x, z))
+    if (!isFinite(y) || y < 64) return -1
+    // 구역 테마 바닥(이끼/회백토/균사체) 위인지 확인
+    if (blockIdAt(level, x, y, z) !== cfg.ground) return -1
+    if (!isPassable(blockIdAt(level, x, y + 1, z))) return -1
+    if (!isPassable(blockIdAt(level, x, y + 2, z))) return -1
+    var sep = cfg.separation || 12
+    for (var i = 0; i < mobs.length; i++) {
+      if (dist2(x, z, mobs[i].x, mobs[i].z) < sep * sep) return -1
+    }
+    return y
+  }
+
+  function summonMob(server, mobId, zone, x, y, z) {
+    var tagZone = TAG_PREFIX + zone
+    try {
+      server.runCommandSilent('execute in ' + DIM + ' run summon ' + mobId + ' ' +
+        (x + 0.5) + ' ' + (y + 1) + ' ' + (z + 0.5) +
+        ' {Tags:["' + TAG_SPAWN + '","' + tagZone + '"]}')
+      return true
+    } catch (e) {
+      warnOnce('summon', e)
+      return false
+    }
+  }
+
+  function trySpawn(server) {
+    if (!islandReady(server)) return
+    var level = null
+    try { level = server.getLevel(DIM) } catch (e0) { level = null }
+    if (!level) return
+    var players = rrpgPlayers(server)
+    if (players.length === 0) return
+
+    var mobs = collectTagged(level)
+    // 길들인 개체는 제외
+    var active = []
+    var i, z
+    for (i = 0; i < mobs.length; i++) if (!mobs[i].tamed) active.push(mobs[i])
+
+    // 구역별 전체 수
+    var zoneCount = { 2: 0, 3: 0, 4: 0 }
+    for (i = 0; i < active.length; i++) {
+      if (active[i].kind === 'spawn' && zoneCount[active[i].zone] !== undefined) zoneCount[active[i].zone]++
+    }
+
+    // 소환 기준이 될 플레이어 후보 — 해당 구역(2~4)에 있고 안전지대 밖
+    var anchors = []
+    for (i = 0; i < players.length; i++) {
+      var p = players[i]
+      var pz = zoneOf(p.x, p.z)
+      var cfg = ZONES[pz]
+      if (!cfg) continue
+      if (inSafeZone(p.x, p.z)) continue
+      if (zoneCount[pz] >= cfg.cap) continue
+      var near = 0
+      for (z = 0; z < active.length; z++) {
+        if (active[z].kind !== 'spawn' || active[z].zone !== pz) continue
+        if (dist2(p.x, p.z, active[z].x, active[z].z) <= cfg.nearR * cfg.nearR) near++
+      }
+      if (near >= cfg.nearCap) continue
+      anchors.push(p)
+    }
+    if (anchors.length === 0) return
+
+    var anchor = anchors[Math.floor(Math.random() * anchors.length)]
+    var az = zoneOf(anchor.x, anchor.z)
+    var acfg = ZONES[az]
+    if (!acfg || !acfg.mobs || acfg.mobs.length === 0) return
+    var tries = TRIES_PER_ATTEMPT
+    for (var t = 0; t < tries; t++) {
+      var ang = Math.random() * Math.PI * 2
+      var r = acfg.ringMin + Math.random() * (acfg.ringMax - acfg.ringMin)
+      var x = Math.floor(anchor.x + Math.cos(ang) * r)
+      var zc = Math.floor(anchor.z + Math.sin(ang) * r)
+      var y = spotOk(level, acfg, x, zc, active)
+      if (y < 0) continue
+      var mobId = acfg.mobs[Math.floor(Math.random() * acfg.mobs.length)]
+      if (!summonMob(server, mobId, az, x, y, zc)) return
+      STATS.spawned++
+      STATS.lastZone = az
+      STATS.lastMob = mobId
+      return // 한 번에 1마리만
+    }
+  }
+
+  // ── 틱 ─────────────────────────────────────────────────────────
+  try {
+    ServerEvents.tick(function (event) {
+      tickCount++
+      var server = null
+      try { server = event.server } catch (e0) { server = null }
+      if (!server) return
+      if (tickCount % SWEEP_INTERVAL_TICKS === 0) {
+        try { sweep(server) } catch (eS) { warnOnce('sweep', eS) }
+      }
+      if (tickCount % SPAWN_INTERVAL_TICKS === 0) {
+        try { trySpawn(server) } catch (eSp) { warnOnce('spawn', eSp) }
+      }
+    })
+  } catch (eReg) {
+    console.error(TAG + ' ServerEvents.tick 등록 실패: ' + eReg)
+  }
+
+  // QA·다른 스크립트가 읽을 수 있는 참조 (기존 global 객체의 속성만 채운다)
+  try {
+    if (typeof global !== 'undefined' && global && global.RRPGWorld && global.RRPGWorld.srv) {
+      global.RRPGWorld.srv.mobSpawner = {
+        ZONES: ZONES,
+        TAGS: { spawn: TAG_SPAWN, prefix: TAG_PREFIX, meadow: MEADOW_TAGS },
+        LIMITS: { despawnDist: DESPAWN_DIST, spawnEveryTicks: SPAWN_INTERVAL_TICKS, sweepEveryTicks: SWEEP_INTERVAL_TICKS },
+        STATS: STATS,
+        collectTagged: collectTagged,
+        sweep: sweep,
+        trySpawn: trySpawn,
+        spotOk: spotOk
+      }
+    }
+  } catch (eBridge) {}
+
+  console.info(TAG + ' 로드 완료 — 숲(2)·어두운 숲(3)·늪지(4) 플레이어 중심 몹 스폰 (2초에 1마리 · 구역 상한 30/30/32) + 80블록 방치·과밀·안전지대 정리 (5초)')
+})()

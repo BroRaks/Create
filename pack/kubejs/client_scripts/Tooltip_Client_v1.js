@@ -569,10 +569,61 @@
     return out
   }
 
+  // ── 무기 규격 — RpgWeapon_Shared_v1.js · RpgSkill_Shared_v1.js 에서 읽는다 ──
+  //   카드 안에 전용 직업 · 필요 레벨 · 스킬 연동을 전용 줄로 정돈해 보여 주고,
+  //   RpgWeapon_Client_v1.js 가 바닐라 툴팁에 붙인 [직업 제한]/[필요 레벨]/[공용 무기] 줄은
+  //   카드의 '그 밖의 정보'에서 걸러 중복을 없앤다.
+  function weaponInfoOf(info) {
+    if (info._weapon !== undefined) return info._weapon
+    info._weapon = null
+    var W = (typeof global !== 'undefined' && global) ? global.RpgWeapon : null
+    if (!W || !info || !info.id) return null
+    var job = ''
+    var shared = false
+    try { job = String(W.jobOfItem(info.id) || '') } catch (e0) { job = '' }
+    if (!job) {
+      try { shared = !!W.isSharedSword(info.id) } catch (e1) { shared = false }
+    }
+    if (!job && !shared) return null
+    var wi = { kind: job ? 'job' : 'shared', job: job, jobLabel: '', reqLevel: 1, skills: [] }
+    if (job) {
+      try { wi.jobLabel = String(W.labelOf(job) || '') } catch (e2) { wi.jobLabel = '' }
+      if (!wi.jobLabel) wi.jobLabel = job
+      try {
+        var req = Math.floor(Number(W.reqLevelOf(info.id)))
+        if (isFinite(req) && req >= 1) wi.reqLevel = req
+      } catch (e3) { wi.reqLevel = 1 }
+      try {
+        var SK = (typeof global !== 'undefined' && global) ? global.RpgSkill : null
+        if (SK && typeof SK.forJob === 'function') {
+          var list = SK.forJob(job)
+          for (var i = 0; i < list.length; i++) {
+            if (list[i] && list[i].name) wi.skills.push(String(list[i].name))
+          }
+        }
+      } catch (e4) { wi.skills = [] }
+    }
+    info._weapon = wi
+    return wi
+  }
+
   function rowsOf(info) {
     if (info._rows) return info._rows
     var rows = []
     var b = { atk: 0, armor: 0, minePct: 0 }
+    var wi = weaponInfoOf(info)
+    if (wi) {
+      if (wi.kind === 'shared') {
+        rows.push({ label: '전용 직업', value: '공용 (누구나)', color: COL.ok })
+        rows.push({ label: '필요 레벨', value: '없음 (Lv.1+)', color: COL.dim })
+        rows.push({ label: '스킬 연동', value: '없음', color: COL.dim })
+      } else {
+        rows.push({ label: '전용 직업', value: wi.jobLabel + ' 전용', color: COL.warn })
+        rows.push({ label: '필요 레벨', value: wi.reqLevel > 1 ? ('Lv.' + wi.reqLevel + ' 이상') : '없음 (Lv.1+)', color: wi.reqLevel > 1 ? COL.warn : COL.ok })
+        var ski = wi.skills.length ? wi.skills.join(' · ') : (wi.jobLabel + ' 스킬')
+        rows.push({ label: '스킬 연동', value: ski, color: COL.ench })
+      }
+    }
     // 아이템 단위 보너스 — 도끼(채굴+공격력)·방패(방어력)·활(공격력) 예외까지 실제 적용과 같은 기준
     if (info.enh > 0) {
       b = (typeof S.bonusOfItem === 'function')
@@ -632,8 +683,15 @@
 
   function subtitleOf(info) {
     if (info.grade === 'unidentified') return '숫돌에서 감정 — 등급과 각인 칸이 정해집니다'
-    var s = '각인 ' + info.used + ' / ' + info.total + '칸'
-    if (info.total > 0) s += ' · 최대 Lv.' + S.gradeMaxLv(info.grade)
+    var s
+    var wi = weaponInfoOf(info)
+    if (wi) {
+      // 무기 카드는 아래 줄에 강화 · 등급 · 각인 수치가 이미 있으므로 요약 줄은 최대 각인 등급만
+      s = info.total > 0 ? ('각인 최대 Lv.' + S.gradeMaxLv(info.grade)) : '각인 불가 등급'
+    } else {
+      s = '각인 ' + info.used + ' / ' + info.total + '칸'
+      if (info.total > 0) s += ' · 최대 Lv.' + S.gradeMaxLv(info.grade)
+    }
     if (info.lock) s += ' · 잠김'
     return s
   }
@@ -652,6 +710,12 @@
     if (t.indexOf('강화') >= 0 && t.charAt(0) === '+') return true
     if (t.indexOf('잠김') >= 0) return true
     if (t.indexOf('각인 ') === 0) return true
+    // RpgWeapon_Client_v1.js 가 붙인 무기 규격 줄 — 카드의 전용 직업 · 필요 레벨 · 스킬 연동 줄로 옮겼다
+    if (t.indexOf('[직업 제한]') >= 0) return true
+    if (t.indexOf('[필요 레벨]') >= 0) return true
+    if (t.indexOf('[공용 무기]') >= 0) return true
+    // 커스텀 RPG 무기 설명 첫 줄 '도적 전용 · ★★★★★ · 바람' — 전용 직업 줄과 중복이라 뺀다
+    if (t.indexOf('전용 · ★') >= 0) return true
     badges = badgeList(info)
     for (i = 0; i < badges.length; i++) {
       if (t === badges[i].name) return true
@@ -1071,6 +1135,21 @@
   } catch (eRT) {
     console.error('[Tooltip] RenderTooltipEvent$Pre 등록 실패: ' + eRT)
   }
+
+  // QA·다른 스크립트가 읽을 수 있는 참조 (기존 global.ForgeShared 객체의 속성만 채운다 — 새 global 키 아님)
+  try {
+    if (typeof global !== 'undefined' && global && global.ForgeShared) {
+      global.ForgeShared.tooltipDebug = {
+        weaponInfoOf: weaponInfoOf,
+        rowsOf: rowsOf,
+        subtitleOf: subtitleOf,
+        shouldDropLine: shouldDropLine,
+        extrasOf: extrasOf,
+        infoOf: infoOf,
+        gradeIds: GRADE_IDS
+      }
+    }
+  } catch (eBridge) {}
 
   console.info('[Tooltip] 등급별 RPG 툴팁 카드 v1 준비 완료 — 등급 ' + GRADE_IDS.length + '종 · ' +
     '텍스처는 처음 그릴 때 확인합니다 (없으면 테두리 없이 그립니다)')
