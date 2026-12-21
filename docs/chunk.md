@@ -6,7 +6,8 @@
 
 - **`T` 키 → FTB Chunks 기본 청크 점유 화면(`ChunkScreen`)** 을 바로 연다 (2026-12-20 전환 — 형락님 확정).
   `ChunkScreen` 은 private 생성자 + FTB Library `Panel` 구조라 우리 창 안에 임베드할 수 없어, T 는 FTB 기본 화면을 그대로 띄운다.
-- **`/청크` → 이 커스텀 영토 보호 화면** (보조 수단). FTB Chunks 지도 `LargeMapScreen` 과 미니맵은 그대로 둔다.
+- **`/청크` → 이 커스텀 영토 보호 화면** (보조 수단). FTB Chunks 지도 `LargeMapScreen` 은 그대로 둔다
+  (FTB 미니맵은 2026-12-22 Xaero's Minimap 제거에 맞춰 `config/ftbchunks-client.snbt` 에서 끔).
 
 ## 파일
 
@@ -118,5 +119,5 @@ KJ_PACK=work/Create_chunk_parchment/pack/kubejs python3 audit_qa/run_all.py   # 
 
 1. 게임 **재시작** (startup 파일은 그대로 — 클라이언트/서버 스크립트만 바뀜)
 2. `T` → FTB Chunks 기본 청크 점유 화면(가운데 팝업 창)이 뜨는지 · `점유됨 / 강제 로딩됨 27 / 9` 로 나오는지
-3. `/청크` → 우리 커스텀 영토 보호 화면이 뜨고 청크를 클릭해 점령되는지, `M`(지도)·미니맵은 그대로인지
+3. `/청크` → 우리 커스텀 영토 보호 화면이 뜨고 청크를 클릭해 점령되는지, `M`(지도)은 그대로인지
 4. 권한 체크박스 → FTB 기본 화면(팀 설정)에서도 같은 값인지, 접속 중인 파티원 화면에 바로 반영되는지

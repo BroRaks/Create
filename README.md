@@ -11,7 +11,7 @@
 Release:  pack.zip  +  manifest.json  +  PackPatcher.exe
    │
    ▼  친구 PC 에서 PackPatcher.exe 실행 → [게임 시작]
-게임 파일 설치(첫 1회, 약 1GB) → 패치 → 게임 실행 (세이브·설정·미니맵은 그대로)
+게임 파일 설치(첫 1회, 약 1GB) → 패치 → 게임 실행 (세이브·설정은 그대로)
 ```
 
 게임은 `%APPDATA%\RaksCreate\minecraft` 에 설치되고, 바뀌기 전 파일은 `_patcher_backup` 폴더에 자동 백업됩니다(최근 2개 버전).

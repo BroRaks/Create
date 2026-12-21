@@ -5,16 +5,9 @@
   "plugin": "raks.xaerohide.mixin.RaksXaeroHideMixinPlugin",
   "compatibilityLevel": "JAVA_21",
   "mixins": [
-    "minimap.MinimapServerTrackerMixin",
     "worldmap.WorldMapServerTrackerMixin"
   ],
   "client": [
-    "minimap.MinimapOwnArrowMixin",
-    "minimap.MinimapMainEntityDotMixin",
-    "minimap.MinimapPlayerTrackerReaderMixin",
-    "minimap.MinimapPlayerTrackerWorldMixin",
-    "minimap.MinimapRadarReaderMixin",
-    "minimap.MinimapClientTrackedManagerMixin",
     "worldmap.WorldMapOwnArrowMixin",
     "worldmap.WorldMapPlayerTrackerReaderMixin",
     "worldmap.WorldMapClientTrackedManagerMixin"

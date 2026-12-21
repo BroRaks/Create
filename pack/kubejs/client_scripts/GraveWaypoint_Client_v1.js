@@ -2,6 +2,11 @@
 // 서버가 무덤 파괴를 알려주면 Xaero Minimap 사망 웨이포인트 중
 // 그 무덤에 해당하는 것만 지운다. 본인 클라이언트에서만 실행된다.
 //
+// 2026-12-22 Xaero's Minimap 모드 제거: 미니맵 API(xaero.hud.minimap …)가 없는 게 기본이다.
+//   · hasMinimap() 이 한 번만 확인해 없으면 Xaero 처리·죽은 설정 보정을 건너뛴다.
+//   · 지울 Xaero 사망 아이콘이 없으므로 무덤 파괴 알림은 '처리 완료(ACK)'로 응답해
+//     서버 persistentData 대기열이 영원히 남거나 30초마다 재전송되지 않게 한다.
+//
 // 사망 아이콘은 Xaero deathpoint가 담당한다 (월드에서 아이콘만 보이고
 // 빛기둥이 없다). FTB Chunks 사망 웨이포인트는 config에서 꺼져 있다.
 // 기존에 쌓인 FTB 사망 아이콘도 같은 좌표면 같이 지운다.
@@ -64,9 +69,28 @@
     return near.length === 1 ? near[0] : null
   }
 
+  // Xaero's Minimap 이 설치돼 있을 때만 미니맵 전용 API(xaero.hud.minimap …)를 쓴다.
+  // (모드 목록은 게임 실행 중 바뀌지 않으므로 결과를 한 번만 확인해 기억한다.)
+  var minimapChecked = false
+  var minimapPresent = false
+  function hasMinimap() {
+    if (minimapChecked) return minimapPresent
+    minimapChecked = true
+    minimapPresent = false
+    try {
+      Java.loadClass('xaero.hud.minimap.BuiltInHudModules')
+      minimapPresent = true
+    } catch (e0) {
+      minimapPresent = false
+    }
+    return minimapPresent
+  }
+
   // 반환: true = 처리 완료(지웠거나 그 차원에 아이콘 없음 → ACK 가능)
   //       false = 아직 못 지움(차원 다름·세션 없음 → ACK 안 함, 서버가 다시 보낸다)
   function removeXaeroDeathpoint(data) {
+    // 미니맵 모드가 없으면 지울 Xaero 사망 아이콘도 없다 → 처리 완료로 본다(ACK 전송).
+    if (!hasMinimap()) return true
     var BuiltInHudModules = Java.loadClass('xaero.hud.minimap.BuiltInHudModules')
     var session = BuiltInHudModules.MINIMAP.getCurrentSession()
     if (!session) return false
@@ -173,6 +197,7 @@
     tickCount++
     if (tickCount % 100 !== 0) return
     try {
+      if (!hasMinimap()) return
       var HudMod = Java.loadClass('xaero.common.HudMod')
       var Options = Java.loadClass(
         'xaero.hud.minimap.common.config.option.MinimapProfiledConfigOptions')

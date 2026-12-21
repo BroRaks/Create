@@ -7,8 +7,8 @@ import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.world.entity.player.Player;
 
 /**
- * raks_xaero_hide — 관전(isSpectator) · 투명(isInvisible) 상태의 플레이어를 Xaero 미니맵/월드맵/
- * 인게임 3D 화면에서 숨길 때 쓰는 공용 판정 유틸.
+ * raks_xaero_hide — 관전(isSpectator) · 투명(isInvisible) 상태의 플레이어를 Xaero 월드맵에서
+ * 숨길 때 쓰는 공용 판정 유틸. (v1.1.0: 미니맵 제거로 월드맵 믹신만 사용)
  *
  * <p>NeoForge 1.21.1 은 Mojang official 이름으로 동작하므로 호출 대상도 모두 official 이름이다.
  * (Player#isSpectator(), Entity#isInvisible(), ClientLevel#getPlayerByUUID(UUID))

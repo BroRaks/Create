@@ -2547,7 +2547,7 @@
     if (pressKeyByName(['xaero', 'waypoint'])) return true
     if (pressKeyByName(['xaero', 'enlarge'])) return true
     if (pressKeyByName(['ftbchunks', 'map'])) return true
-    chat('[지도] 전체 지도를 열지 못했습니다. Xaero 지도/미니맵 모드의 단축키(M 등)를 확인해 주세요.')
+    chat('[지도] 전체 지도를 열지 못했습니다. Xaero 월드맵 단축키(M 등)를 확인해 주세요.')
     return false
   }
 

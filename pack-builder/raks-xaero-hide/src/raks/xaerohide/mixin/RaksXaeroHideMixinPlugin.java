@@ -7,19 +7,17 @@ import org.spongepowered.asm.mixin.extensibility.IMixinConfigPlugin;
 import org.spongepowered.asm.mixin.extensibility.IMixinInfo;
 
 /**
- * Xaero's Minimap / Xaero's World Map 이 실제로 존재할 때만 해당 믹신을 적용한다.
+ * Xaero's World Map 이 실제로 존재할 때만 해당 믹신을 적용한다.
  *
- * <p>두 모드 모두 모드 의존성이 optional 이라, 한쪽(또는 둘 다) 없는 서버/클라이언트에서도
- * 이 모드는 안전하게 로드되어야 한다. 믹신 대상(Xaero 클래스)이 없으면 그 믹신만 건너뛴다.
+ * <p>월드맵 모드 의존성은 optional 이라, 없는 서버/클라이언트에서도 이 모드는 안전하게 로드되어야 한다.
+ * 믹신 대상(Xaero 클래스)이 없으면 그 믹신만 건너뛴다.
  * 판별은 jar 리소스 존재 여부(클래스 로딩 없음)를 먼저 보고, 안 되면 대표 클래스 Class.forName 으로 보완한다.
+ *
+ * <p>v1.1.0: Xaero's Minimap 이 모드팩에서 빠지면서 미니맵 믹신·분기(있음)를 제거했다.
  */
 public final class RaksXaeroHideMixinPlugin implements IMixinConfigPlugin {
 
-    private static final String MINIMAP_PACKAGE = "raks.xaerohide.mixin.minimap.";
     private static final String WORLDMAP_PACKAGE = "raks.xaerohide.mixin.worldmap.";
-
-    private static final String MINIMAP_RESOURCE = "xaero/common/HudMod.class";
-    private static final String MINIMAP_CLASS = "xaero.common.HudMod";
     private static final String WORLDMAP_RESOURCE = "xaero/map/WorldMap.class";
     private static final String WORLDMAP_CLASS = "xaero.map.WorldMap";
 
@@ -36,9 +34,6 @@ public final class RaksXaeroHideMixinPlugin implements IMixinConfigPlugin {
     public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
         if (mixinClassName == null) {
             return false;
-        }
-        if (mixinClassName.startsWith(MINIMAP_PACKAGE)) {
-            return present(MINIMAP_RESOURCE, MINIMAP_CLASS);
         }
         if (mixinClassName.startsWith(WORLDMAP_PACKAGE)) {
             return present(WORLDMAP_RESOURCE, WORLDMAP_CLASS);
