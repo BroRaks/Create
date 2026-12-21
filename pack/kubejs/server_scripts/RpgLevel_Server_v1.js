@@ -29,8 +29,10 @@
 //     효과는 RRPG 차원에서만 적용된다 (생활 월드로 나가면 모디파이어 제거).
 //   · 저장은 플레이어 persistentData (raks_rpg_level/exp/str/vit/agi/luk).
 //     남은 포인트는 (레벨-1)×3 - 쓴 포인트 로 계산한다 (따로 저장하지 않음).
-//   · 스탯 초기화는 무료 — 단 RRPG 차원 안에서는 안전지대에서만 (전투 중 재배분 방지).
-//     생활 월드에서는 언제든 가능하다.
+//   · 스탯 초기화는 스탯 초기화권(kubejs:stat_reset_ticket) 우클릭으로만 — 투자한 스탯이 있으면
+//     1개를 소모하고 4종을 0으로 되돌려 포인트를 돌려준다. 투자한 스탯이 없으면 소모하지 않는다.
+//     무료 초기화(act:'reset') 요청은 거부한다.
+//   · 스탯당 상한은 없다 — 남은 포인트가 있으면 한 스탯에 전부 투자할 수 있다.
 //
 // ── 명령어 (OP) ─────────────────────────────────────────────────
 //   /RPG레벨 <플레이어> <레벨>  — 레벨 강제 설정 (경험치 0 으로, 포인트는 레벨 기준 재계산)
@@ -51,6 +53,8 @@
   var K_LEVEL = 'raks_rpg_level'
   var K_EXP = 'raks_rpg_exp'
   var K_STAT = { str: 'raks_rpg_str', vit: 'raks_rpg_vit', agi: 'raks_rpg_agi', luk: 'raks_rpg_luk' }
+  // 스탯 초기화권 — 우클릭으로 투자한 스탯을 모두 초기화하는 소모품
+  var STAT_RESET_ITEM = String(R.STAT_RESET_ITEM || 'kubejs:stat_reset_ticket')
   // 몹 persistentData 키
   var MK_LEVEL = 'raks_rpg_mob_level'
   var MK_ZONE = 'raks_rpg_mob_zone'
@@ -271,9 +275,6 @@
       agi: Math.max(0, pdInt(p, K_STAT.agi, 0)),
       luk: Math.max(0, pdInt(p, K_STAT.luk, 0))
     }
-    var cap = R.statCap(level)
-    st.str = Math.min(st.str, cap); st.vit = Math.min(st.vit, cap)
-    st.agi = Math.min(st.agi, cap); st.luk = Math.min(st.luk, cap)
     st.need = R.expNeed(level)
     if (level >= R.MAX_LEVEL) st.exp = 0   // Lv.100 만렙 — 남은 경험치 없음
     st.spent = st.str + st.vit + st.agi + st.luk
@@ -302,6 +303,123 @@
       }
     } catch (eJob) {}
     return st
+  }
+  // ── 스탯 초기화권(kubejs:stat_reset_ticket) — 우클릭으로 투자한 스탯을 모두 초기화 ──
+  function stackIdOf(st) {
+    if (!st) return ''
+    try { if (typeof st.isEmpty === 'function' && st.isEmpty()) return '' } catch (e0) {}
+    var id = ''
+    try { id = String(st.id) } catch (e1) {}
+    if (!id || id === 'air' || id === 'minecraft:air' || id === '[object Object]') return ''
+    return id
+  }
+  function invOfPlayer(p) {
+    if (!p) return null
+    try { var inv = p.inventory; if (inv) return inv } catch (e0) {}
+    try { var inv2 = p.getInventory(); if (inv2) return inv2 } catch (e1) {}
+    return null
+  }
+  function stackCountOf(st) {
+    if (!st) return 0
+    var n = NaN
+    try { n = Number(st.count) } catch (e0) {}
+    if (!isFinite(n)) { try { n = Number(st.getCount()) } catch (e1) { n = NaN } }
+    if (!isFinite(n)) return 0
+    return Math.max(0, Math.floor(n))
+  }
+  function countItemIn(p, itemId) {
+    var inv = invOfPlayer(p)
+    if (!inv) return 0
+    var n = 0
+    for (var i = 0; i <= 40; i++) {
+      var st = null
+      try { st = inv.getItem(i) } catch (e0) { break }
+      if (!st) continue
+      if (stackIdOf(st) !== itemId) continue
+      n += stackCountOf(st)
+    }
+    return n
+  }
+  function syncInv(p) {
+    if (!p) return
+    try { if (p.inventory && typeof p.inventory.setChanged === 'function') p.inventory.setChanged() } catch (e0) {}
+    try { if (p.containerMenu && typeof p.containerMenu.broadcastChanges === 'function') p.containerMenu.broadcastChanges() } catch (e1) {}
+    try { if (p.inventoryMenu && typeof p.inventoryMenu.broadcastChanges === 'function') p.inventoryMenu.broadcastChanges() } catch (e2) {}
+  }
+  // 초기화권 1개 차감 — 차감 전후 개수를 다시 세어 확인한다 (RpgJob_Server 초기화권과 같은 방식)
+  function takeOneTicket(p, itemId) {
+    var inv = invOfPlayer(p)
+    if (!inv) return false
+    var before = countItemIn(p, itemId)
+    if (before < 1) return false
+    var order = []
+    var sel = -1
+    try { sel = Math.floor(Number(p.inventory.selected)) } catch (eSel) { sel = -1 }
+    if (sel >= 0 && sel <= 35) order.push(sel)
+    for (var i = 0; i <= 40; i++) {
+      if (i !== sel) order.push(i)
+    }
+    for (var k = 0; k < order.length; k++) {
+      var idx = order[k]
+      var st = null
+      try { st = inv.getItem(idx) } catch (e0) { continue }
+      if (!st) continue
+      if (stackIdOf(st) !== itemId) continue
+      var have = stackCountOf(st)
+      if (have <= 0) continue
+      try {
+        if (have <= 1) {
+          try { st.setCount(0) } catch (eC0) {}
+          var air = null
+          try { air = Item.of('minecraft:air') } catch (eC1) { air = null }
+          if (air) { try { inv.setItem(idx, air) } catch (eC2) {} }
+        } else {
+          try { st.setCount(have - 1) } catch (eC3) {}
+          try { inv.setItem(idx, st) } catch (eC4) {}
+        }
+      } catch (eTake) { continue }
+      syncInv(p)
+      if (countItemIn(p, itemId) === before - 1) return true
+      // 차감 검증 실패 — 조심스럽게 되돌린다
+      try {
+        if (have <= 1) { st.setCount(1); inv.setItem(idx, st) }
+        else { st.setCount(have); inv.setItem(idx, st) }
+      } catch (eBack) {}
+      syncInv(p)
+      return false
+    }
+    return false
+  }
+  function onStatTicketRightClick(event) {
+    var p = null
+    try { p = event.player } catch (e0) {}
+    if (!p || !isPlayerLike(p)) { try { p = event.entity } catch (e1) {} }
+    if (!p || !isPlayerLike(p)) return
+    var hand = ''
+    try { hand = String(event.hand) } catch (e2) { hand = '' }
+    if (hand.indexOf('OFF') >= 0) return
+    var st = null
+    try { st = event.item } catch (e3) { st = null }
+    if (!st) { try { st = p.mainHandItem } catch (e4) { st = null } }
+    if (stackIdOf(st) !== STAT_RESET_ITEM) return
+    var cur = stateOf(p)
+    if (cur.spent < 1) {
+      tell(p, '§e[RPG] 초기화할 스탯이 없어요. (스탯 초기화권은 소모되지 않았어요)')
+      return
+    }
+    if (!takeOneTicket(p, STAT_RESET_ITEM)) {
+      tell(p, '§c[RPG] 스탯 초기화권을 소모하지 못했어요. 인벤토리를 확인하세요.')
+      return
+    }
+    cur.str = 0; cur.vit = 0; cur.agi = 0; cur.luk = 0
+    saveState(p, cur)
+    applyStats(p, true)
+    syncState(p)
+    try {
+      var SE = loadClass('net.minecraft.sounds.SoundEvents')
+      if (SE && SE.ENCHANTMENT_TABLE_USE) p.playNotifySound(SE.ENCHANTMENT_TABLE_USE, 1.0, 1.1)
+    } catch (eSnd) {}
+    tell(p, '§a[RPG] 스탯 초기화권을 사용해 투자한 스탯을 모두 초기화했어요. 포인트 ' + stateOf(p).points + '점을 다시 분배할 수 있어요. (남은 스탯 초기화권 ' + countItemIn(p, STAT_RESET_ITEM) + '개)')
   }
   function saveState(p, st) {
     try {
@@ -734,11 +852,7 @@
         syncState(p)
         return
       }
-      if (st[stat] >= R.statCap(st.level)) {
-        tell(p, '§c[RPG] ' + R.statById(stat).label + '은(는) 지금 레벨에서 최대 ' + R.statCap(st.level) + '까지만 찍을 수 있어요.')
-        syncState(p)
-        return
-      }
+      // 스탯당 상한 없음 — 남은 포인트만 있으면 한 스탯에 전부 투자할 수 있다
       st[stat]++
       saveState(p, st)
       applyStats(p, true)
@@ -746,24 +860,9 @@
       return
     }
     if (act === 'reset') {
-      var st2 = stateOf(p)
-      if (st2.spent < 1) { syncState(p); return }
-      if (entityDimId(p) === DIM) {
-        // RRPG 안에서는 안전지대에서만 초기화 (섬 밖도 구역 0이라 zoneAt 만으로는 우회됨)
-        var W = world()
-        var inSafe = false
-        try { inSafe = !!(W && typeof W.inSafeZone === 'function' && W.inSafeZone(Number(p.x), Number(p.z))) } catch (e2) {}
-        if (!inSafe) {
-          tell(p, '§c[RPG] 스탯 초기화는 안전지대(모험가 광장)에서만 할 수 있어요.')
-          syncState(p)
-          return
-        }
-      }
-      st2.str = 0; st2.vit = 0; st2.agi = 0; st2.luk = 0
-      saveState(p, st2)
-      applyStats(p, true)
+      // 무료 스탯 초기화 제거 — 초기화는 스탯 초기화권 우클릭으로만
+      tell(p, '§c[RPG] 스탯 초기화권을 사용해야 초기화할 수 있어요. (인벤토리에서 스탯 초기화권 우클릭)')
       syncState(p)
-      tell(p, '§a[RPG] 스탯을 초기화했어요. 포인트 ' + stateOf(p).points + '점을 다시 분배할 수 있어요.')
       return
     }
   }
@@ -859,6 +958,13 @@
       safe('request', function () { onRequest(event) })
     })
   } catch (eReg3) { console.error(TAG + ' NetworkEvents.dataReceived 등록 실패: ' + eReg3) }
+
+  // 스탯 초기화권 우클릭 — 투자한 스탯이 있으면 1개 소모 후 초기화, 없으면 안내만(미소모)
+  try {
+    ItemEvents.rightClicked(function (event) {
+      safe('stat_ticket_click', function () { onStatTicketRightClick(event) })
+    })
+  } catch (eReg3b) { console.error(TAG + ' ItemEvents.rightClicked 등록 실패: ' + eReg3b) }
 
   try {
     PlayerEvents.loggedIn(function (event) {

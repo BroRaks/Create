@@ -18,6 +18,8 @@ global.RpgLevel = (function () {
   var DIM = 'kubejs:rrpg'
   var MAX_LEVEL = 100
   var POINTS_PER_LEVEL = 3
+  // 스탯 초기화권 — 우클릭으로 투자한 스탯 4종을 모두 0으로 되돌리고 포인트를 돌려준다.
+  var STAT_RESET_ITEM = 'kubejs:stat_reset_ticket'
   // KubejsRPG gear_curve.json 의 tail 데이터는 Lv.25 까지다 — 그 위는 Lv.25 값으로 평탄하게 둔다(폭주 방지).
   var CURVE_MAX_LEVEL = 25
 
@@ -111,10 +113,7 @@ global.RpgLevel = (function () {
     }
     return null
   }
-  // 한 스탯 몰빵 방지 상한: 10 + 레벨
-  function statCap(level) {
-    return 10 + Math.max(1, Math.floor(Number(level) || 1))
-  }
+  // 스탯당 상한은 없다 — 남은 포인트가 있으면 한 스탯에 전부(올힘·올민첩 등) 투자할 수 있다.
   // 레벨에서 얻은 총 포인트 (쓴 포인트를 빼면 남은 포인트)
   function totalPoints(level) {
     return Math.max(0, (Math.floor(Number(level) || 1) - 1) * POINTS_PER_LEVEL)
@@ -235,7 +234,7 @@ global.RpgLevel = (function () {
     mobExp: mobExp,
     STATS: STATS,
     statById: statById,
-    statCap: statCap,
+    STAT_RESET_ITEM: STAT_RESET_ITEM,
     totalPoints: totalPoints,
     KJS_CURVE: KJS_CURVE,
     MOB_HP_FLOOR: MOB_HP_FLOOR,
@@ -245,5 +244,35 @@ global.RpgLevel = (function () {
     mobHpFloorMul: mobHpFloorMul,
     weaponCurveBonus: weaponCurveBonus,
     cli: cli
+  }
+})()
+
+// ── 스탯 초기화권 아이템 등록 (kubejs:stat_reset_ticket) ────────────
+//   우클릭하면 투자한 스탯 4종을 모두 0으로 되돌리고 포인트를 돌려준다.
+//   투자한 스탯이 없으면 안내만 하고 소모하지 않는다 (RpgLevel_Server_v1.js).
+;(function () {
+  var R = (typeof global !== 'undefined' && global) ? global.RpgLevel : null
+  if (!R) return
+  try {
+    StartupEvents.registry('item', function (event) {
+      try {
+        var ticket = event.create('stat_reset_ticket')
+        try { ticket.displayName(Text.of('스탯 초기화권')) } catch (eTn1) {
+          try { ticket.displayName('스탯 초기화권') } catch (eTn2) {}
+        }
+        try { ticket.maxStackSize(16) } catch (eTs) {}
+        try { ticket.rarity('rare') } catch (eTr) {}
+        var ticketTip = '우클릭으로 투자한 스탯을 모두 초기화하고\n' +
+          '스탯 포인트를 돌려받습니다.\n' +
+          '투자한 스탯이 없으면 소모되지 않습니다.'
+        try { ticket.tooltip(Text.of(ticketTip)) } catch (eTt1) {
+          try { ticket.tooltip(ticketTip) } catch (eTt2) {}
+        }
+      } catch (eTicket) {
+        console.error('[RPG레벨] 스탯 초기화권 아이템 등록 실패: ' + eTicket)
+      }
+    })
+  } catch (eReg) {
+    console.error('[RPG레벨] 스탯 초기화권 아이템 등록 실패: ' + eReg)
   }
 })()

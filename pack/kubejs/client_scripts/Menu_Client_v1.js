@@ -923,7 +923,6 @@
 
   // RPG 상태 — RpgLevel_Client_v1.js 가 서버(rpg:state)에서 받아 global.RpgLevel.cli 에 둔다
   var rpgLastSyncReq = 0
-  var rpgResetConfirmAt = 0
   function rpgState() {
     try {
       var R = global.RpgLevel
@@ -981,15 +980,10 @@
     var exp = st ? st.exp : 0
     var need = st ? st.need : 0
     var points = st ? st.points : 0
-    var spent = st ? (st.str + st.vit + st.agi + st.luk) : 0
-    var cap = 10 + level
     var rpgMaxLevel = 100
     try {
       var RCap = global.RpgLevel
-      if (RCap) {
-        if (typeof RCap.statCap === 'function') cap = Number(RCap.statCap(level)) || cap
-        if (RCap.MAX_LEVEL) rpgMaxLevel = Number(RCap.MAX_LEVEL) || 100
-      }
+      if (RCap && RCap.MAX_LEVEL) rpgMaxLevel = Number(RCap.MAX_LEVEL) || 100
     } catch (eCap0) {}
     var isMaxLevel = level >= rpgMaxLevel
 
@@ -1022,21 +1016,13 @@
       drawCenterStr(g, font, 'MAX', barX + barW / 2, barY + 1, C.cream, true)
     }
 
-    // 남은 포인트 + 초기화 버튼
+    // 남은 포인트 + 초기화 안내 (무료 초기화 없음 — 스탯 초기화권 우클릭)
     drawStr(g, font, '남은 스탯 포인트', LX + 14, LY + 70, C.ink, false)
     var ptTxt = String(points)
     drawStr(g, font, ptTxt, LX + 14 + strW(font, '남은 스탯 포인트') + 8, LY + 70, points > 0 ? C.inkGold : C.inkFaint, false)
-    var resetTxt = (nowMs() - rpgResetConfirmAt < 3000) ? '정말 초기화?' : '스탯 초기화'
-    var resetW = strW(font, resetTxt) + 18
-    var resetX = LX + LW - 12 - resetW
-    var resetY = LY + 66
-    var resetOn = !!st && spent > 0
-    var resetHover = resetOn && hit(mx, my, resetX, resetY, resetW, 17)
-    roundRect(g, resetX, resetY, resetW, 17, 3, resetHover ? C.cardHi : C.paper, resetOn ? C.line : C.lineSoft)
-    drawCenterStr(g, font, resetTxt, resetX + resetW / 2, resetY + 4, resetOn ? C.ink : C.inkFaint, false)
-    if (resetOn && pushClick) pushClick(resetX, resetY, resetW, 17, 'rpg:reset')
+    drawRightStr(g, font, '초기화: 스탯 초기화권 우클릭', LX + LW - 14, LY + 70, C.inkFaint, false)
 
-    // 스탯 4행 + [+] 버튼
+    // 스탯 4행 + [+] 버튼 — 스탯당 상한은 없다 (남은 포인트가 있으면 한 스탯에 전부 투자 가능)
     for (var i = 0; i < RPG_STAT_ROWS.length; i++) {
       var row = RPG_STAT_ROWS[i]
       var ry = LY + 88 + i * 27
@@ -1045,9 +1031,9 @@
       drawStr(g, font, row.label, LX + 40, ry + 1, C.ink, false)
       drawStr(g, font, row.desc, LX + 40, ry + 13, C.inkFaint, false)
       var val = st ? Number(st[row.id] || 0) : 0
-      drawRightStr(g, font, String(val) + ' / ' + cap, LX + LW - 48, ry + 5, C.sageDeep, false)
+      drawRightStr(g, font, String(val), LX + LW - 48, ry + 5, C.sageDeep, false)
       var btnX = LX + LW - 38, btnY = ry, btnS = 20
-      var btnOn = !!st && points > 0 && val < cap
+      var btnOn = !!st && points > 0
       var btnHover = btnOn && hit(mx, my, btnX, btnY, btnS, btnS)
       roundRect(g, btnX, btnY, btnS, btnS, 3, btnHover ? C.sageHi : (btnOn ? C.sage : C.paperDk), btnOn ? C.sageDk : C.lineSoft)
       drawCenterStr(g, font, '+', btnX + btnS / 2, btnY + 5, btnOn ? C.cream : C.inkFaint, false)
@@ -1064,26 +1050,29 @@
     } else if (!curJob && st) {
       drawRightStr(g, font, '처음 한 번만 선택', LX + LW - 14, LY + 201, C.inkFaint, false)
     }
-    var passiveTxt = curJob ? ('직업 변경은 직업 초기화권 필요 · 패시브: ' + curJob.passive) : '안전지대에서 직업을 고르면 Lv.1 장비 세트를 받아요'
-    drawStr(g, font, fit(font, passiveTxt, LW - 28), LX + 14, LY + 213, C.inkFaint, false)
-    var jobBtnW = 58, jobBtnH = 18, jobGap = 5
-    var jobBtnY = LY + LH - 24
-    for (var ji = 0; ji < jobDefs.length; ji++) {
-      var jd = jobDefs[ji]
-      var jx = LX + 12 + ji * (jobBtnW + jobGap)
-      var selected = !!(curJob && curJob.id === jd.id)
-      var confirming = !curJob && rpgJobConfirmId === jd.id && (nowMs() - rpgJobConfirmAt < 3000)
-      var jobOn = !!st && !curJob   // 미선택일 때만 고를 수 있다 — 직업이 있으면 잠금(초기화권 전용)
-      var jobHover = jobOn && hit(mx, my, jx, jobBtnY, jobBtnW, jobBtnH)
-      roundRect(g, jx, jobBtnY, jobBtnW, jobBtnH, 3,
-        selected ? C.sage : (confirming ? C.inkGold : (jobHover ? C.cardHi : (curJob ? C.paperDk : C.paper))),
-        selected ? C.sageDk : (curJob ? C.lineSoft : C.line))
-      drawCenterStr(g, font, confirming ? '선택?' : jd.label, jx + jobBtnW / 2, jobBtnY + 4,
-        selected ? C.cream : (confirming ? C.cream : (curJob ? C.inkFaint : C.ink)), false)
-      if (jobOn && pushClick) pushClick(jx, jobBtnY, jobBtnW, jobBtnH, 'rpg:job:' + jd.id)
-    }
     if (curJob) {
-      if (!txIcon(g, 'lock', LX + LW - 27, jobBtnY + 2, 14)) fillRect(g, LX + LW - 24, jobBtnY + 5, 8, 8, C.inkFaint)
+      // 직업이 이미 정해졌으면 5개 직업 버튼 줄은 그리지 않는다 — 요약과 초기화권 안내만 남긴다
+      drawStr(g, font, fit(font, '패시브: ' + curJob.passive, LW - 28), LX + 14, LY + 215, C.inkSoft, false)
+      if (!txIcon(g, 'lock', LX + 14, LY + 229, 12)) fillRect(g, LX + 16, LY + 232, 6, 6, C.inkFaint)
+      drawStr(g, font, '직업 변경은 직업 초기화권 필요', LX + 30, LY + 230, C.inkFaint, false)
+      drawRightStr(g, font, '직업 초기화권 우클릭', LX + LW - 14, LY + 230, C.inkFaint, false)
+    } else {
+      drawStr(g, font, fit(font, '안전지대에서 직업을 고르면 Lv.1 장비 세트를 받아요', LW - 28), LX + 14, LY + 213, C.inkFaint, false)
+      var jobBtnW = 58, jobBtnH = 18, jobGap = 5
+      var jobBtnY = LY + LH - 24
+      for (var ji = 0; ji < jobDefs.length; ji++) {
+        var jd = jobDefs[ji]
+        var jx = LX + 12 + ji * (jobBtnW + jobGap)
+        var confirming = rpgJobConfirmId === jd.id && (nowMs() - rpgJobConfirmAt < 3000)
+        var jobOn = !!st   // 이 줄은 직업이 없을 때만 그린다 (직업이 생기면 초기화권으로만 변경)
+        var jobHover = jobOn && hit(mx, my, jx, jobBtnY, jobBtnW, jobBtnH)
+        roundRect(g, jx, jobBtnY, jobBtnW, jobBtnH, 3,
+          confirming ? C.inkGold : (jobHover ? C.cardHi : C.paper),
+          confirming ? C.inkGold : C.line)
+        drawCenterStr(g, font, confirming ? '선택?' : jd.label, jx + jobBtnW / 2, jobBtnY + 4,
+          confirming ? C.cream : C.ink, false)
+        if (jobOn && pushClick) pushClick(jx, jobBtnY, jobBtnW, jobBtnH, 'rpg:job:' + jd.id)
+      }
     }
 
     // ── 오른쪽 — 실제 능력치(2열 3행) + 직업 스킬 안내 (2단계) ──
@@ -1549,7 +1538,6 @@
             if (act.indexOf('card:') === 0) { doCard(act.substring(5)); return true }
             if (act.indexOf('set:') === 0) { toggleSetting(act.substring(4)); return true }
             if (act.indexOf('rpg:alloc:') === 0) { playSfxSet('click'); rpgRequest('alloc', act.substring(10)); return true }
-            if (act === 'rpg:reset') { playSfxSet('click'); if (nowMs() - rpgResetConfirmAt < 3000) { rpgResetConfirmAt = 0; rpgRequest('reset', '') } else { rpgResetConfirmAt = nowMs() } return true }
             if (act.indexOf('rpg:job:') === 0) {
               playSfxSet('click')
               var jobId = act.substring(8)

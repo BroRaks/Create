@@ -587,9 +587,9 @@ jar 바이트코드(`LevelsConfig`·`Threat`·`MobLeveler`·`Stats`·`RanksConfi
 - **최초 1회 선택** — `RpgJob_Server_v1.js` 가 `act:'job'` 요청을 받을 때 `raks_job` 이 이미 있으면 거부한다
   ("이미 ○○이에요. 직업 변경은 직업 초기화권을 우클릭해 열리는 창에서만 할 수 있어요."). 최초 선택은 기존처럼
   RRPG 안전지대(모험가 광장)에서 능력치 탭의 5개 직업 버튼을 두 번 눌러(선택? 확인) 확정한다.
-- **능력치 탭(`Menu_Client_v1.js`)** — 직업이 없으면 5개 버튼이 활성(두 번째 클릭 시 `선택?`)이고,
-  직업이 있으면 버튼을 전부 잠근다(현재 직업만 초록 · 나머지는 흐린 잠금, 자물쇠 아이콘 · 클릭 영역 없음).
-  안내줄은 `직업 변경은 직업 초기화권 필요 · 패시브: …` 로 바꾸고 옛 '변경 쿨타임 N분' 표시는 없앴다.
+- **능력치 탭(`Menu_Client_v1.js`)** — 직업이 없으면 5개 버튼이 활성(두 번째 클릭 시 `선택?`)이다.
+  직업이 있으면 5개 직업 버튼 줄을 **아예 그리지 않는다** — 현재 직업명·역할·패시브(`패시브: …`)와
+  `직업 변경은 직업 초기화권 필요` · `직업 초기화권 우클릭` 안내만 깔끔하게 남긴다. 옛 '변경 쿨타임 N분' 표시는 없다.
 - **직업 초기화권 아이템 `kubejs:job_reset_ticket`** (`RpgJob_Shared_v1.js` startup 등록)
   - 표시 이름 `직업 초기화권` · 최대 스택 16 · 등급 epic · 16×16 아이콘(`assets/kubejs/textures/item/job_reset_ticket.png`,
     `models/item/job_reset_ticket.json`, `lang/ko_kr.json`·`en_us.json`).
@@ -621,9 +621,10 @@ jar 바이트코드(`LevelsConfig`·`Threat`·`MobLeveler`·`Stats`·`RanksConfi
 
 - `RpgLevel_Shared_v1.js` — `MAX_LEVEL = 100` 유지·확인. `expNeed(99)=41,436`, `expNeed(100)=0`(만렙). `grantExp` 루프는 Lv.100 에서 멈추고
   남은 경험치를 0 으로 둔다. `stateOf` 도 만렙이면 exp=0·레벨 100 clamp.
-- **스탯** — `totalPoints(100)=297`(99×3) · `statCap(100)=110`. 4스탯 상한 합 440 ≥ 297 이라 Lv.100 까지 막힘 없이 분배 가능.
-  `Menu_Client_v1.js` 의 스탯 상한 표시는 `RpgLevel.statCap(level)` 을 읽고, `Lv.100 MAX` 칩 · 경험치 바 `MAX` ·
-  `최대 레벨 (Lv.100)` 를 표시한다.
+- **스탯** — `totalPoints(100)=297`(99×3). **스탯당 상한은 없다(statCap 제거, 2026-12-21)** —
+  남은 포인트가 있으면 한 스탯에 전부(올힘·올민첩 등) 투자할 수 있다. `Menu_Client_v1.js` 스탯 줄은 상한 분모 없이
+  투자 수치만 표시하고 `+` 버튼은 남은 포인트가 있을 때만 활성이다. `Lv.100 MAX` 칩 · 경험치 바 `MAX` ·
+  `최대 레벨 (Lv.100)` 는 그대로 표시한다.
 - **마나** — `100 + 레벨×2` → Lv.100 법사·도사 300(지팡이 +20 → 320 상한). 기존 `state mana > manaMax+20` clamp 유지.
 - **무기 레벨 곡선** — `weaponCurveBonus` 클램프를 200 → `MAX_LEVEL(100)` 으로 맞춤. Lv.100: 전사 검(+3) +15.5 · 법사 지팡이(+4) +20.7 ·
   궁수 활(+2) +10.3 (선형 40+6L 정규화, 공격 속성 23.5 — 폭주 없음).
@@ -641,3 +642,42 @@ jar 바이트코드(`LevelsConfig`·`Threat`·`MobLeveler`·`Stats`·`RanksConfi
 - 미리보기(PNG, `/workspace/downloads/`): `직업_초기화권_선택창_미리보기.png` · `직업_초기화권_선택창_초기_미리보기.png` ·
   `직업_1회선택_능력치탭_미선택_미리보기.png` · `직업_1회선택_능력치탭_잠금_미리보기.png` · `직업_Lv100_만렙_능력치탭_미리보기.png` · `직업_초기화권_아이콘_미리보기.png`
 - 새 단축키 없음 · 새 모드 없음 · `PATCH_NOTES.txt`·`pack/options.txt`·`pack/mods`·런처 `AppVersion(1.5.5)` 미변경 · 릴리즈/태그 없음.
+
+## 14. 직업 버튼 정리 · 스탯 상한 제거 · 스탯 초기화권 (2026-12-21, main만 · 미릴리즈)
+
+### 사용자 지시
+
+- "능력치에 이제 아래쪽에 직업 종류적힌거 빼도되지않아?" → 직업이 이미 선택된 능력치 탭에서 5개 직업 버튼 줄 제거(미선택 상태에서는 유지).
+- "스탯은 올힘 찍는사람도 있을수있고 올민첩찍는사람이있을수도있는건데 상한걸면안되는거지" → 스탯당 상한(`statCap`) 제거.
+- "스탯 초기화권도 따로 아이템으로 만들어보자" → `kubejs:stat_reset_ticket` 추가 · 무료 스탯 초기화 제거.
+
+### 변경 내용
+
+- **능력치 탭 직업 영역(`Menu_Client_v1.js`)** — `curJob` 이 있으면 5개 버튼을 그리지 않고
+  `직업 · 이름 (역할)` · `패시브: …` · 자물쇠 + `직업 변경은 직업 초기화권 필요` · `직업 초기화권 우클릭` 만 남긴다.
+  직업이 없을 때는 기존 5개 버튼(두 번 클릭 `선택?`) 그대로.
+- **스탯 상한 제거(`RpgLevel_Shared_v1.js` · `RpgLevel_Server_v1.js` · `Menu_Client_v1.js`)** —
+  `statCap(level)` 삭제 · `stateOf` 의 상한 clamp 삭제 · `alloc` 요청은 `남은 포인트 ≥ 1` 만 확인한다.
+  능력치 탭 스탯 줄은 `4 / 15` 같은 분모 없이 투자 수치만 표시하고 `+` 버튼은 남은 포인트 기준으로만 켜진다.
+- **스탯 초기화권 `kubejs:stat_reset_ticket`** (`RpgLevel_Shared_v1.js` startup 등록)
+  - 표시 이름 `스탯 초기화권` · 최대 스택 16 · 등급 rare · 16×16 아이콘(`assets/kubejs/textures/item/stat_reset_ticket.png` —
+    직업 초기화권과 같은 티켓 모양에 파랑/청록 봉인·리본) · `models/item/stat_reset_ticket.json` · `lang/ko_kr.json`·`en_us.json`.
+  - 툴팁: 우클릭으로 투자한 스탯을 모두 초기화하고 스탯 포인트를 돌려받음 · 투자한 스탯이 없으면 소모되지 않음.
+  - 상점(`Shop_Server_v12.js` 카탈로그 v23) 기타 탭 50,000원(판매 전용 아님, 직업 초기화권 120,000원보다 낮음) · `/give @s kubejs:stat_reset_ticket` 지급 가능.
+- **우클릭 초기화(`RpgLevel_Server_v1.js` `ItemEvents.rightClicked`, 주손만)** —
+  투자한 스탯 합(`str+vit+agi+luk`)이 0이면 `초기화할 스탯이 없어요` 안내만 하고 소모하지 않는다.
+  `> 0`이면 스탯 초기화권 1개 차감(차감 전후 개수 재확인) → 스탯 4종 0 → `applyStats(force)` 재적용 → `rpg:state` 즉시 동기화 →
+  효과음(`ENCHANTMENT_TABLE_USE`) · 채팅 안내(남은 초기화권 개수). 차원 제한 없음.
+- **무료 초기화 차단** — `act:'reset'` 요청은 `스탯 초기화권을 사용해야 초기화할 수 있어요` 안내만 하고 거부한다.
+  능력치 탭의 `[스탯 초기화]` 버튼은 제거하고 `초기화: 스탯 초기화권 우클릭` 안내로 바꿨다.
+- **스킬 가드(`RpgSkill_Server_v1.js`)** — 주손이 `kubejs:stat_reset_ticket` 이면 법사·도사 우클릭 스킬이 끼어들지 않는다(직업 초기화권과 같은 가드).
+
+### 검증 (2026-12-21, 이번 수정 반영분)
+
+- `audit_qa/run_all.py` — ALL PASS 9/9 (RhinoParse · 재선언 · 블록스코프 · 린트 · 이벤트 · 아이디 · 채널 · 로드 스모크)
+- `rpgskill_qa/run_qa.py` — 310검사 ALL PASS (스탯 상한 제거 · Lv.100 올힘/올민첩 · Lv.100 곡선)
+- `rpgjob_qa/run_qa.py` — 186검사 ALL PASS (스탯 초기화권 등록 · 우클릭 초기화/스탯 0 미소모 · 왼손 무시 · 무료 초기화 거부 · 마법사 스킬 가드 · 스탯 상한 없음/올인 alloc · Lv.100)
+- `rpgjob_qa/run_client_qa.py` — 120검사 ALL PASS (미선택 5버튼 유지 · 선택 후 버튼 줄 제거 · 상한 분모 없음 · 스탯 초기화 버튼 제거 · Lv.100 올힘)
+- 미리보기(PNG, `/workspace/downloads/`): `능력치탭_직업버튼제거_미리보기.png` · `능력치탭_만렙_올힘_미리보기.png` ·
+  `스탯_초기화권_아이콘_미리보기.png` · `초기화권_2종_아이콘_미리보기.png` (기존 능력치 탭·초기화권 미리보기도 새 코드로 다시 생성)
+- `PATCH_NOTES.txt`·`pack/options.txt`·`pack/mods`·런처 `AppVersion(1.5.5)` 미변경 · 릴리즈/태그 없음.
