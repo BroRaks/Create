@@ -113,7 +113,20 @@ global.RpgLevel = (function () {
     }
     return null
   }
-  // 스탯당 상한은 없다 — 남은 포인트가 있으면 한 스탯에 전부(올힘·올민첩 등) 투자할 수 있다.
+  // 소프트캡 — 투자는 자유(올인 가능)하되 실효값만 줄어든다.
+  //   C = 10 + 레벨. 원본 0~C 는 100%, C~2C 는 50%, 2C 초과는 25%.
+  //   예) Lv.20(C=30) 원본 57 → 실효 43.5 · Lv.100(C=110) 원본 297 → 실효 184.25.
+  function softCap(level) {
+    return 10 + Math.max(1, Math.min(MAX_LEVEL, Math.floor(Number(level) || 1)))
+  }
+  function effectiveStat(raw, level) {
+    var v = Math.max(0, Number(raw) || 0)
+    var c = softCap(level)
+    var eff = Math.min(v, c)
+    if (v > c) eff += Math.min(v - c, c) * 0.5
+    if (v > c * 2) eff += (v - c * 2) * 0.25
+    return Math.round(eff * 100) / 100
+  }
   // 레벨에서 얻은 총 포인트 (쓴 포인트를 빼면 남은 포인트)
   function totalPoints(level) {
     return Math.max(0, (Math.floor(Number(level) || 1) - 1) * POINTS_PER_LEVEL)
@@ -236,6 +249,8 @@ global.RpgLevel = (function () {
     statById: statById,
     STAT_RESET_ITEM: STAT_RESET_ITEM,
     totalPoints: totalPoints,
+    softCap: softCap,
+    effectiveStat: effectiveStat,
     KJS_CURVE: KJS_CURVE,
     MOB_HP_FLOOR: MOB_HP_FLOOR,
     kjsNormHp: kjsNormHp,

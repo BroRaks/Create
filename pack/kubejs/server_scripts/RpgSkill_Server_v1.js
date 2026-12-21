@@ -288,15 +288,15 @@
         }
       }
     } catch (e1) {}
-    return 1 + statOf(p, 0) * 0.4
+    var effStr = statOf(p, 0)
+    try { if (R && typeof R.effectiveStat === 'function') effStr = R.effectiveStat(effStr, levelOf(p)) } catch (eEff) {}
+    return 1 + effStr * 0.4
   }
-  function statBonusOf(p, jobId) {
-    return S.statBonus(jobId, statOf(p, 0), statOf(p, 1), statOf(p, 2), statOf(p, 3))
-  }
-  // 스킬 위력 — KubejsRPG 공식(공격력×p/70 + 스탯 보정)×계수 + 마나 몫
+  // 스킬 위력 — (최종 공격력×p/70)×계수 + 마나 몫.
+  // 이중 반영 제거: 스탯은 속성 효과로만 들어가고, 여기서 원본 스탯을 또 더하지 않는다.
   function powerOf(p, jobId, skill) {
     var atk = attackOf(p) + S.weaponFixOf(jobId)
-    var bonus = statBonusOf(p, jobId)
+    var bonus = 0
     var spent = skill.manaCost > 0 ? skill.manaCost : 0
     return S.skillPower(jobId, atk, bonus, skill.coef, spent, skill.manaPower)
   }
@@ -999,8 +999,19 @@
     // 플레이어 RPG 레벨이 무기의 reqLevel 미만이면 스킬도 발동하지 않는다(쿨타임·마나·효과 없음)
     // (안내·차단은 RpgWeapon_Server_v1.js 가 같은 공격/우클릭 이벤트에서 맡는다)
     var W = (typeof global !== 'undefined' && global) ? global.RpgWeapon : null
-    if (W && typeof W.restrictionOfPlayer === 'function') {
-      if (W.restrictionOfPlayer(p)) return 'blocked'
+    if (!W || typeof W.jobOfItem !== 'function' || typeof W.stackId !== 'function') return 'blocked'
+    var mainId = ''
+    try { mainId = W.stackId(p.mainHandItem) } catch (eMain) {}
+    if (W.jobOfItem(mainId) !== jobId) {
+      sayThrottle(p, 'need_weapon_' + skill.id, '§c[스킬] 자기 직업 무기를 주손에 들어야 해요.', 1000)
+      return 'blocked'
+    }
+    if (typeof W.restrictionOfHand === 'function') {
+      var wr = W.restrictionOfHand(p, 'main')
+      if (wr) {
+        sayThrottle(p, 'weapon_block_' + skill.id, '§c' + String(wr.message || '이 무기로는 스킬을 쓸 수 없어요.'), 1000)
+        return 'blocked'
+      }
     }
     var lv = levelOf(p)
     if (lv < skill.unlock) {
@@ -1131,6 +1142,38 @@
   }
 
   // ── 이벤트: 우클릭 (RightClickItem / RightClickBlock) ────────────
+  var PASS_BLOCK_PARTS = [
+    'chest', 'barrel', 'shulker_box', 'door', 'trapdoor', 'fence_gate', 'gate', 'button', 'lever',
+    'crafting_table', 'table', 'furnace', 'smelter', 'anvil', 'grindstone', 'smithing', 'enchant',
+    'stonecutter', 'loom', 'cartography', 'lectern', 'sign', 'bed', 'campfire', 'bell', 'jukebox',
+    'note_block', 'cake', 'candle', 'composter', 'beehive', 'bee_nest', 'cauldron', 'respawn_anchor',
+    'chiseled_stone_bricks', 'portal'
+  ]
+  function isPassBlockId(blockId) {
+    var id = String(blockId || '').toLowerCase()
+    if (!id) return false
+    var path = id.indexOf(':') >= 0 ? id.substring(id.indexOf(':') + 1) : id
+    for (var i = 0; i < PASS_BLOCK_PARTS.length; i++) {
+      if (path.indexOf(PASS_BLOCK_PARTS[i]) >= 0) return true
+    }
+    return false
+  }
+  function blockIdAt(event) {
+    try {
+      var lv = event.getLevel()
+      var lb = lv.kjs$getBlock(event.getPos())
+      if (lb) {
+        var a = String(typeof lb.kjs$getId === 'function' ? lb.kjs$getId() : lb.id)
+        if (a && a.indexOf(':') > 0) return a
+      }
+    } catch (e0) {}
+    try {
+      var st = event.getLevel().getBlockState(event.getPos())
+      var k = String(st.getBlock().kjs$getKey().location())
+      if (k && k.indexOf(':') > 0) return k
+    } catch (e1) {}
+    return ''
+  }
   function cancelUse(event, isBlock) {
     try { if (typeof event.setCanceled === 'function') event.setCanceled(true) } catch (e0) {}
     try { if (isBlock && InteractionResultCls && typeof event.setCancellationResult === 'function') event.setCancellationResult(InteractionResultCls.SUCCESS) } catch (e1) {}
@@ -1156,6 +1199,11 @@
       return
     }
     if (now - (LAST_RC[uid] || 0) < 120) return
+    // 상호작용 블록(상자·문 등)을 보고 우클릭하면 바닐라 우선 — 웅크리면 바닐라가 건너뛰므로 스킬 허용.
+    if (isBlock && !isCrouch(p) && isPassBlockId(blockIdAt(event))) {
+      LAST_BLOCK_RC[uid] = now
+      return
+    }
     LAST_RC[uid] = now
     var trig = ''
     if (jobId === 'rogue') {
@@ -1173,7 +1221,7 @@
     var skill = skillForTrigger(jobId, trig)
     if (!skill) return
     var res = tryCast(p, skill, {}, 'right')
-    if (res === 'ok' || res === 'fail') cancelUse(event, isBlock)
+    if (res === 'ok') cancelUse(event, isBlock)
   }
 
   // ── 이벤트: 방패 막기 ────────────────────────────────────────────

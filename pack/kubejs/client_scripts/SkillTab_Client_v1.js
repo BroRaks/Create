@@ -734,7 +734,14 @@
       } catch (e0) {}
     }
     var st = rpgState()
-    if (st) return 1 + (Number(st.str) || 0) * 0.4
+    if (st) {
+      var effStr = Number(st.str) || 0
+      try {
+        var RL = gObj('RpgLevel')
+        if (RL && typeof RL.effectiveStat === 'function') effStr = RL.effectiveStat(effStr, st.level || 1)
+      } catch (eEff) {}
+      return 1 + effStr * 0.4
+    }
     return NaN
   }
   function estimateOf(skill, st) {
@@ -745,12 +752,7 @@
     if (!isFinite(atk)) return NaN
     var fix = 0
     try { fix = Number(S.weaponFixOf(skill.job)) || 0 } catch (e1) {}
-    var bonus = 0
-    try {
-      bonus = Number(S.statBonus(skill.job,
-        st ? Number(st.str) || 0 : 0, st ? Number(st.vit) || 0 : 0,
-        st ? Number(st.agi) || 0 : 0, st ? Number(st.luk) || 0 : 0)) || 0
-    } catch (e2) {}
+    var bonus = 0 // 이중 반영 제거 — 스탯은 최종 공격력에만 반영된다
     var spent = skill.manaCost > 0 ? skill.manaCost : 0
     var v = NaN
     try { v = Number(S.skillPower(skill.job, atk + fix, bonus, skill.coef, spent, skill.manaPower)) } catch (e3) {}

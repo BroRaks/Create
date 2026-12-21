@@ -159,12 +159,10 @@ global.RpgSkill = (function () {
     var v = WEAPON_ATK_FIX[String(jobId || '')]
     return v === undefined ? 0 : v
   }
-  // 스탯 보정 합 — 스탯값(str/vit/agi/luk)은 서버가 읽어 넘긴다
+  // 스탯 보정 합 — 이중 반영 제거(2026-12-22): 스탯은 속성 효과로만 들어가고
+  // 스킬 공식은 최종 공격력을 읽는다. 호환용으로 함수만 남기고 항상 0.
   function statBonus(jobId, str, vit, agi, luk) {
-    var c = coefOf(jobId)
-    if (!c) return 0
-    return (Number(str) || 0) * c.str + (Number(vit) || 0) * c.vit +
-      (Number(agi) || 0) * c.agi + (Number(luk) || 0) * c.luk
+    return 0
   }
   // 공격력(속성값)에서 스킬 기본 피해를 만든다 — coef 와 manaPower 반영
   function skillPower(jobId, attack, statBonusValue, coef, manaSpent, manaPower) {

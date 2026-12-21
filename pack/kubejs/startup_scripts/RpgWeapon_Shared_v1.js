@@ -387,6 +387,29 @@ global.RpgWeapon = (function () {
   // 플레이어가 손에 든 무기 중 막아야 하는 것 — 주손 먼저, 없으면 왼손. 없으면 null.
   // (차원 판정은 하지 않는다 — 호출하는 서버 스크립트가 kubejs:rrpg 일 때만 부른다)
   // 직업 불일치(nojob/wrongjob) → 레벨 부족(lowlevel) 순서로 막는다.
+  // 손 단위 판정 — 실제로 쓴 손만 검사한다(왼손 제한 무기가 주손 공격·음식을 막지 않게).
+  function restrictionOfStack(p, st, hand) {
+    if (!p) return null
+    var id = stackId(st)
+    if (!id) return null
+    var r = check(jobOfPlayer(p), id, levelOfPlayer(p))
+    if (r) r.hand = hand || 'main'
+    return r
+  }
+  function restrictionOfHand(p, hand) {
+    if (!p) return null
+    var st = null
+    try { st = hand === 'off' ? p.offHandItem : p.mainHandItem } catch (e0) {}
+    return restrictionOfStack(p, st, hand === 'off' ? 'off' : 'main')
+  }
+  // 일반 도구(직업 무기 표에 없는 곡괭이·도끼·삽·괭이) — RRPG 전투 피해 제한용.
+  function isToolId(itemId) {
+    var id = normId(itemId).toLowerCase()
+    if (!id || jobOfItem(id)) return false
+    var path = id.indexOf(':') >= 0 ? id.substring(id.indexOf(':') + 1) : id
+    return path.indexOf('pickaxe') >= 0 || path.indexOf('shovel') >= 0 ||
+      path.indexOf('hoe') >= 0 || path === 'axe' || path.substring(path.length - 4) === '_axe'
+  }
   function restrictionOfPlayer(p) {
     if (!p) return null
     var job = jobOfPlayer(p)
@@ -444,6 +467,9 @@ global.RpgWeapon = (function () {
     stackId: stackId,
     jobOfPlayer: jobOfPlayer,
     restrictionOfPlayer: restrictionOfPlayer,
+    restrictionOfStack: restrictionOfStack,
+    restrictionOfHand: restrictionOfHand,
+    isToolId: isToolId,
     counts: counts,
     allJobWeaponIds: allJobWeaponIds
   }

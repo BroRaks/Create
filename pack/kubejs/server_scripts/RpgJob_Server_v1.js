@@ -846,8 +846,21 @@
     var eq = equippedStacks(attacker)
     var isProjectile = !!direct && direct !== attacker
 
-    // 궁수 활 제한 — 궁수가 아닌 사람이 쓰면 투사체 피해를 1로 제한
-    if (isProjectile && isArcherBow(eq.weapon) && jobId !== 'archer') {
+    // 궁수 활 제한 — 발사 시점 꼬리표(RpgWeapon_Server) 기준. 꼬리표 없으면 기존 주손 판정 폴백.
+    var stampItem = ''
+    var stampJob = ''
+    if (isProjectile) {
+      try {
+        var spd = direct.persistentData
+        if (spd && spd.getInt('raks_weapon_stamp') === 1) {
+          stampItem = String(spd.getString('raks_weapon_item') || '')
+          stampJob = String(spd.getString('raks_weapon_job') || '')
+        }
+      } catch (eStamp) {}
+    }
+    var firedArcherBow = stampItem ? (stampItem === 'minecraft:bow') : isArcherBow(eq.weapon)
+    var firedJob = stampItem ? stampJob : jobId
+    if (isProjectile && firedArcherBow && firedJob !== 'archer') {
       setDamage(event, Math.min(dmg, 1))
       return
     }
@@ -867,7 +880,7 @@
       var dz = Number(target.z) - Number(attacker.z)
       var dist = Math.sqrt(dx * dx + dy * dy + dz * dz)
       var mult = 1 + Math.min(0.30, dist * 0.01) + (charmOk ? 0.05 : 0)
-      var bonus = isArcherBow(eq.weapon) ? (J.jobById('archer').weaponBonus + R.weaponCurveBonus(levelOf(attacker), J.jobById('archer').weaponBonus)) : 0
+      var bonus = firedArcherBow ? (J.jobById('archer').weaponBonus + R.weaponCurveBonus(levelOf(attacker), J.jobById('archer').weaponBonus)) : 0
       setDamage(event, dmg * mult + bonus)
     }
   }

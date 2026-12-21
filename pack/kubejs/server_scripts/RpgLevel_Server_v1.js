@@ -451,7 +451,7 @@
     if (!p || !isPlayerLike(p)) return
     var st = stateOf(p)
     var inRrpg = st.inRrpg
-    var sig = (inRrpg ? 'rrpg' : 'life') + '|' + st.str + '|' + st.vit + '|' + st.agi + '|' + st.luk
+    var sig = (inRrpg ? 'rrpg' : 'life') + '|' + st.level + '|' + st.str + '|' + st.vit + '|' + st.agi + '|' + st.luk
     var key = uuidStr(p)
     if (!force && key && APPLIED[key] === sig) return
 
@@ -463,12 +463,17 @@
     } catch (e0) {}
 
     if (inRrpg) {
-      setModifier(p, 'ATTACK_DAMAGE', 'raks:rpg_str', st.str * 0.4, OP_ADD)
-      setModifier(p, 'MAX_HEALTH', 'raks:rpg_vit', st.vit * 2, OP_ADD)
+      // 소프트캡 실효값으로 적용 — 저장된 원본 포인트는 그대로 둔다.
+      var eStr = R.effectiveStat(st.str, st.level)
+      var eVit = R.effectiveStat(st.vit, st.level)
+      var eAgi = R.effectiveStat(st.agi, st.level)
+      var eLuk = R.effectiveStat(st.luk, st.level)
+      setModifier(p, 'ATTACK_DAMAGE', 'raks:rpg_str', eStr * 0.4, OP_ADD)
+      setModifier(p, 'MAX_HEALTH', 'raks:rpg_vit', eVit * 2, OP_ADD)
       // 민첩은 공격 속도만 — 옛 이동 속도 모디파이어가 남아 있으면 떼어낸다
       removeModifier(p, 'MOVEMENT_SPEED', 'raks:rpg_agi_move')
-      setModifier(p, 'ATTACK_SPEED', 'raks:rpg_agi_atk', st.agi * 0.008, OP_MULT_BASE)
-      setModifier(p, 'LUCK', 'raks:rpg_luk', st.luk * 1, OP_ADD)
+      setModifier(p, 'ATTACK_SPEED', 'raks:rpg_agi_atk', eAgi * 0.008, OP_MULT_BASE)
+      setModifier(p, 'LUCK', 'raks:rpg_luk', eLuk * 1, OP_ADD)
     } else {
       removeModifier(p, 'ATTACK_DAMAGE', 'raks:rpg_str')
       removeModifier(p, 'MAX_HEALTH', 'raks:rpg_vit')
@@ -1018,7 +1023,7 @@
           var p = players[i]
           if (!p || !isPlayerLike(p)) continue
           var st = stateOf(p)
-          var sig = (st.inRrpg ? 'rrpg' : 'life') + '|' + st.str + '|' + st.vit + '|' + st.agi + '|' + st.luk
+          var sig = (st.inRrpg ? 'rrpg' : 'life') + '|' + st.level + '|' + st.str + '|' + st.vit + '|' + st.agi + '|' + st.luk
           var syncSig = sig + '|' + (st.job || '') + '|' + (st.mana || 0) + '|' + (st.jobCooldownMin || 0)
           if (APPLIED[uuidStr(p)] !== sig || APPLIED[uuidStr(p) + ':sync'] !== syncSig) {
             APPLIED[uuidStr(p) + ':sync'] = syncSig

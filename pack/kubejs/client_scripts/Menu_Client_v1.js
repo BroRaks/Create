@@ -1023,16 +1023,23 @@
     var ptTxt = String(points)
     drawStr(g, font, ptTxt, LX + 14 + strW(font, '남은 스탯 포인트') + 8, LY + 70, points > 0 ? C.inkGold : C.inkFaint, false)
 
-    // 스탯 4행 + [+] 버튼 — 스탯당 상한은 없다 (남은 포인트가 있으면 한 스탯에 전부 투자 가능)
+    // 스탯 4행 + [+] 버튼 — 투자는 자유, 실효값은 소프트캡(10+레벨까지 100%, 이후 50%/25%)
     for (var i = 0; i < RPG_STAT_ROWS.length; i++) {
       var row = RPG_STAT_ROWS[i]
       var ry = LY + 88 + i * 27
       if (i % 2 === 0) fillRect(g, LX + 10, ry - 2, LW - 20, 25, (0x0E506B3E | 0))
       if (!txIcon(g, row.icon, LX + 16, ry + 2, 16)) fillRect(g, LX + 20, ry + 6, 8, 8, C.sage)
       drawStr(g, font, row.label, LX + 40, ry + 1, C.ink, false)
-      drawStr(g, font, row.desc, LX + 40, ry + 13, C.inkFaint, false)
+      var capC = 10 + level
+      drawStr(g, font, row.desc + ' · ' + capC + ' 초과 50% · ' + (capC * 2) + ' 초과 25%', LX + 40, ry + 13, C.inkFaint, false)
       var val = st ? Number(st[row.id] || 0) : 0
-      drawRightStr(g, font, String(val), LX + LW - 48, ry + 5, C.sageDeep, false)
+      var eff = val
+      try {
+        var RL = global.RpgLevel
+        if (RL && typeof RL.effectiveStat === 'function') eff = RL.effectiveStat(val, level)
+      } catch (eEff) {}
+      var valTxt = eff === val ? String(val) : (val + ' (실효 ' + eff + ')')
+      drawRightStr(g, font, valTxt, LX + LW - 48, ry + 5, C.sageDeep, false)
       var btnX = LX + LW - 38, btnY = ry, btnS = 20
       var btnOn = !!st && points > 0
       var btnHover = btnOn && hit(mx, my, btnX, btnY, btnS, btnS)

@@ -93,10 +93,75 @@
   }
 
   // ── RRPG 차원 + 막아야 하는 무기일 때만 결과를 돌려준다 ────────────
-  function restrictionInRrpg(p) {
+  // 손 단위 판정: 실제로 쓴 손만 본다(왼손 오탐 제거). hand 생략 시 주손.
+  function restrictionInRrpg(p, hand) {
     if (!p || !isPlayerLike(p)) return null
     if (entityDimId(p) !== DIM) return null
-    try { return W.restrictionOfPlayer(p) } catch (e) { warnOnce('check', e); return null }
+    try {
+      if (typeof W.restrictionOfHand === 'function') return W.restrictionOfHand(p, hand === 'off' ? 'off' : 'main')
+      return W.restrictionOfPlayer(p)
+    } catch (e) { warnOnce('check', e); return null }
+  }
+  function eventHand(event) {
+    var h = ''
+    try { h = String(event.getHand()) } catch (e0) {}
+    if (!h) { try { h = String(event.hand) } catch (e1) {} }
+    return h.toUpperCase().indexOf('OFF') >= 0 ? 'off' : 'main'
+  }
+  // ── 발사·소환 시점 꼬리표 ────────────────────────────────────────
+  // 투사체/소환수/장판 엔티티가 스폰될 때 주인·무기·차단 여부를 persistentData에 박는다.
+  // 피해 판정은 이 꼬리표로만 하고, 착탄 시점 손 무기는 보지 않는다(교체 우회·오취소 방지).
+  var K_STAMP = 'raks_weapon_stamp'
+  var K_BLOCKED = 'raks_weapon_blocked'
+  var K_ITEM = 'raks_weapon_item'
+  var K_JOB = 'raks_weapon_job'
+  var K_REQ = 'raks_weapon_req'
+  var K_OWNER = 'raks_weapon_owner'
+  var K_MSG = 'raks_weapon_msg'
+  function ownerOf(ent) {
+    if (!ent) return null
+    var o = null
+    try { o = ent.getOwner() } catch (e0) {}
+    if (o && isPlayerLike(o)) return o
+    try { o = ent.owner } catch (e1) {}
+    if (o && isPlayerLike(o)) return o
+    return null
+  }
+  function stampEntity(ent) {
+    if (!ent || isPlayerLike(ent)) return
+    if (entityDimId(ent) !== DIM) return
+    var pd = null
+    try { pd = ent.persistentData } catch (e0) {}
+    if (!pd) return
+    try { if (pd.getInt(K_STAMP) === 1) return } catch (e1) {}
+    var owner = ownerOf(ent)
+    if (!owner) return
+    // 발사 무기는 보통 주손. 주손이 비무기/공용이면 왼손도 확인(왼손 활 등).
+    var r = restrictionInRrpg(owner, 'main') || restrictionInRrpg(owner, 'off')
+    var mainId = ''
+    try { mainId = W.stackId(owner.mainHandItem) } catch (e2) {}
+    try {
+      pd.putInt(K_STAMP, 1)
+      pd.putInt(K_BLOCKED, r ? 1 : 0)
+      pd.putString(K_ITEM, r ? String(r.itemId || '') : mainId)
+      pd.putString(K_JOB, String(W.jobOfPlayer(owner) || ''))
+      pd.putInt(K_REQ, W.reqLevelOf(r ? r.itemId : mainId))
+      pd.putString(K_OWNER, uuidStr(owner))
+      pd.putString(K_MSG, r ? String(r.message || '') : '')
+    } catch (e3) { warnOnce('stamp', e3) }
+  }
+  function stampOf(ent) {
+    if (!ent) return null
+    try {
+      var pd = ent.persistentData
+      if (!pd || pd.getInt(K_STAMP) !== 1) return null
+      return {
+        blocked: pd.getInt(K_BLOCKED) === 1,
+        itemId: String(pd.getString(K_ITEM) || ''),
+        message: String(pd.getString(K_MSG) || ''),
+        owner: String(pd.getString(K_OWNER) || '')
+      }
+    } catch (e) { return null }
   }
 
   // 액션바 안내 (같은 사람·같은 무기·같은 사유끼리 ms 안에 한 번만)
@@ -165,14 +230,14 @@
   // ── 이벤트 2: 우클릭 (RightClickItem / RightClickBlock) ──────────
   function onUseItem(event) {
     var p = playerOf(event)
-    var r = restrictionInRrpg(p)
+    var r = restrictionInRrpg(p, eventHand(event))
     if (!r) return { cancel: false, r: null, p: p }
     announce(p, r, 'use', 1200)
     return { cancel: true, r: r, p: p }
   }
   function onUseBlock(event) {
     var p = playerOf(event)
-    var r = restrictionInRrpg(p)
+    var r = restrictionInRrpg(p, eventHand(event))
     if (!r) return { cancel: false, r: null, p: p }
     if (isPassBlock(blockIdAt(event))) return { cancel: false, r: r, p: p }
     announce(p, r, 'useblock', 1200)
@@ -189,13 +254,62 @@
     try { src = event.getSource() } catch (e1) {}
     if (!src) return false
     var attacker = null
+    var direct = null
     try { attacker = src.getEntity() } catch (e2) {}
-    if (!attacker) { try { attacker = src.getDirectEntity() } catch (e3) {} }
-    if (!attacker || attacker === victim) return false
-    var r = restrictionInRrpg(attacker)
+    try { direct = src.getDirectEntity() } catch (e3) {}
+    if (!attacker && !direct) return false
+    if (attacker === victim) return false
+    // 간접 피해(투사체·소환수·장판): 꼬리표가 있으면 꼬리표로만 판정한다.
+    if (direct && direct !== attacker) {
+      var st = stampOf(direct)
+      if (st) {
+        if (!st.blocked) return false
+        var who = isPlayerLike(attacker) ? attacker : ownerOf(direct)
+        if (who) announce(who, { message: st.message, itemId: st.itemId, reason: 'stamp' }, 'hurt', 1200)
+        return true
+      }
+      // 꼬리표 없는 기존 엔티티: 주인이 플레이어면 기존 방식(주손)으로 폴백, 아니면 통과.
+      var ow = isPlayerLike(attacker) ? attacker : ownerOf(direct)
+      if (!ow) return false
+      var rf = restrictionInRrpg(ow, 'main')
+      if (!rf) return false
+      announce(ow, rf, 'hurt', 1200)
+      return true
+    }
+    // 근접·직접 피해: 주손만 검사(왼손 방패·제한 무기 오탐 제거).
+    if (!isPlayerLike(attacker)) return false
+    var r = restrictionInRrpg(attacker, 'main')
     if (!r) return false
     announce(attacker, r, 'hurt', 1200)
     return true
+  }
+
+  // 일반 도구 전투 피해 제한 — RRPG에서 도구(직업 무기 표 밖 곡괭이·도끼·삽·괭이)로
+  // 때리면 피해 1로 캡. 생활 월드는 자유. 블록 채굴은 건드리지 않는다.
+  function onBeforeHurtTool(event) {
+    var target = null
+    try { target = event.entity } catch (e0) {}
+    if (!target) { try { target = event.getEntity() } catch (e1) {} }
+    if (!target || entityDimId(target) !== DIM) return
+    var src = null
+    try { src = event.source } catch (e2) {}
+    if (!src) { try { src = event.getSource() } catch (e3) {} }
+    if (!src) return
+    var attacker = null
+    var direct = null
+    try { attacker = src.getEntity() } catch (e4) {}
+    try { direct = src.getDirectEntity() } catch (e5) {}
+    if (!attacker || !isPlayerLike(attacker) || attacker === target) return
+    if (direct && direct !== attacker) return
+    var id = ''
+    try { id = W.stackId(attacker.mainHandItem) } catch (e6) {}
+    if (!id || typeof W.isToolId !== 'function' || !W.isToolId(id)) return
+    var dmg = NaN
+    try { dmg = Number(event.getDamage()) } catch (e7) {}
+    if (isNaN(dmg)) { try { dmg = Number(event.damage) } catch (e8) {} }
+    if (!(dmg > 1)) return
+    try { if (typeof event.setDamage === 'function') { event.setDamage(1); return } } catch (e9) {}
+    try { event.damage = 1 } catch (e10) {}
   }
 
   // ── 이벤트 4: 손에 든 상태 안내 (10틱마다 확인, 처음 들었을 때 1회) ──
@@ -259,6 +373,23 @@
       safe('tick', function () { onPlayerTick(event) })
     })
   } catch (eReg5) { console.error(TAG + ' PlayerEvents.tick 등록 실패: ' + eReg5) }
+
+  try {
+    EntityEvents.spawned(function (event) {
+      safe('spawned', function () {
+        var ent = null
+        try { ent = event.getEntity() } catch (e0) {}
+        if (!ent) { try { ent = event.entity } catch (e1) {} }
+        if (ent) stampEntity(ent)
+      })
+    })
+  } catch (eReg6) { console.error(TAG + ' EntityEvents.spawned 등록 실패: ' + eReg6) }
+
+  try {
+    EntityEvents.beforeHurt(function (event) {
+      safe('tool_hurt', function () { onBeforeHurtTool(event) })
+    })
+  } catch (eReg7) { console.error(TAG + ' EntityEvents.beforeHurt 등록 실패: ' + eReg7) }
 
   console.info(TAG + ' 로드 완료 — RRPG 차원 직업별·레벨별 무기 제한 (공용 기본 검 6종 · 생활 월드 무제한 · 공격/우클릭/피해/스킬 차단)')
 })()
