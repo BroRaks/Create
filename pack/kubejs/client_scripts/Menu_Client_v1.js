@@ -1463,6 +1463,16 @@
 
   function openScreen(kind) {
     var kd = String(kind || 'menu')
+    // 도감 탭 — 도감 전용 화면(Codex_Client_v1.js · startup Codex_Shared_v1.js)이 있으면 그 화면에 넘긴다.
+    // 없으면 아래의 '준비 중' 안내 화면으로 그대로 동작한다.
+    if (kd === 'codex') {
+      try {
+        var codexCore = (typeof global !== 'undefined' && global) ? global.CodexCore : null
+        if (codexCore && codexCore.cli && typeof codexCore.cli.open === 'function') {
+          if (codexCore.cli.open()) return true
+        }
+      } catch (eCodex) { console.error(logTag + '도감 화면 열기 실패: ' + eCodex) }
+    }
     if (kd === 'stats' || kd === 'jobreset') { try { rpgRequest('sync', '') } catch (eSync) {} }
     if (kd !== 'menu' && kd !== 'stats' && kd !== 'codex' && kd !== 'rules' && kd !== 'keys' && kd !== 'jobreset') kd = 'menu'
     var scr = new JavaAdapter(McScreen, {
