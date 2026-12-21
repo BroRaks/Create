@@ -1,0 +1,9 @@
+{
+  "replace": false,
+  "values": [
+    "kubejs:emblem_coast_guard",
+    "kubejs:emblem_flame",
+    "kubejs:emblem_storm",
+    "kubejs:emblem_celestial"
+  ]
+}

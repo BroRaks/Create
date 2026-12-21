@@ -1,0 +1,9 @@
+{
+  "replace": false,
+  "values": [
+    "kubejs:ring_coast_copper",
+    "kubejs:ring_ember_band",
+    "kubejs:ring_storm_band",
+    "kubejs:ring_star_oath"
+  ]
+}

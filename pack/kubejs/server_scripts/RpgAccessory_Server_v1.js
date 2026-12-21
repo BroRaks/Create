@@ -1,0 +1,538 @@
+// kubejs/server_scripts/RpgAccessory_Server_v1.js
+// 💍 RRPG 장신구 서버 — Curios 장착 스탯을 RRPG 차원에서 실제로 적용 (추가 6 · 2026-12-22)
+//   필요: startup_scripts/RpgAccessory_Shared_v1.js (장신구 표 · 합산 · 상한)
+//         startup_scripts/RpgJob_Shared_v1.js · RpgLevel_Shared_v1.js · RpgSkill_Shared_v1.js (선택)
+//
+// ── 무엇을 하나 ──────────────────────────────────────────────────
+//   1) Curios 칸(handler.getEquippedCurios)에 든 우리 장신구 12종을 세어 합산한다.
+//   2) RRPG 차원(kubejs:rrpg) 안에서만 플레이어 속성에 붙인다 (생활 월드에서는 떼어 낸다):
+//        공격력        ATTACK_DAMAGE  +atk          (ADD_VALUE)  — 근접·스킬 공격력(attackOf)에 함께 반영
+//        최대 체력     MAX_HEALTH     +hp           (ADD_VALUE)  — 비율 유지
+//        이동 속도     MOVEMENT_SPEED +speed        (ADD_MULTIPLIED_BASE)
+//   3) 치명타 확률 — 공격·스킬로 적에게 피해를 줄 때 확률 굴림 → 1.5배 (LivingDamageEvent$Pre LOW)
+//   4) 마나 재생/초 — 법사·도사가 RRPG 안에서 1초마다 총합만큼 마나를 더 회복한다
+//   5) 스킬 쿨타임 감소 — RpgSkill_Server 가 적은 쿨타임 종료 시각(persistentData
+//      raks_skill_cd_<id>)을 알아채고 남은 시간을 (1 - cdr) 로 줄여 다시 적는다.
+//      (RpgSkill_Server_v1.js 를 고치지 않고 그대로 둔 채 관찰·보정만 한다)
+//   6) 명령어 /장신구 — 장착 목록·합계 스탯, /장신구 목록 — 전체 12종 도감을 채팅으로 보여 준다.
+//
+//   저장: 플레이어 persistentData 의 기존 키만 읽고 쓰며(raks_skill_cd_* · raks_job_mana),
+//         새 저장 키는 만들지 않는다. 속성 모디파이어 id: raks:acc_atk · raks:acc_hp · raks:acc_speed.
+//   ※ startup 파일을 바꾸면 게임을 "재시작"해야 적용됩니다.
+//   Rhino 규칙: var 만 · 화살표 함수/템플릿 금지.
+(function () {
+  var A = (typeof global !== 'undefined' && global) ? global.RpgAccessory : null
+  if (!A) {
+    console.error('[RPG장신구] startup_scripts/RpgAccessory_Shared_v1.js 가 없습니다. 파일을 넣고 게임을 "재시작"하세요.')
+    return
+  }
+  var R = (typeof global !== 'undefined' && global) ? global.RpgLevel : null
+  var J = (typeof global !== 'undefined' && global) ? global.RpgJob : null
+  var S = (typeof global !== 'undefined' && global) ? global.RpgSkill : null
+  var TAG = '[RPG장신구]'
+  var DIM = A.DIM
+  var CRIT_MULT = 1.5
+  var K_JOB = 'raks_job'
+  var K_LEVEL = 'raks_rpg_level'
+  var K_MANA = 'raks_job_mana'
+  var K_CD_PREFIX = 'raks_skill_cd_'
+
+  var WARNED = {}
+  function warnOnce(key, err) {
+    if (WARNED[key]) return
+    WARNED[key] = true
+    try { console.error(TAG + ' ' + key + ' 오류: ' + err) } catch (e) {}
+  }
+  function safe(label, fn) {
+    try { return fn() } catch (e) { warnOnce(label, e); return null }
+  }
+  function loadClass(name) {
+    try { return Java.loadClass(name) } catch (e) { return null }
+  }
+  var AttributesCls = loadClass('net.minecraft.world.entity.ai.attributes.Attributes')
+  var OperationCls = loadClass('net.minecraft.world.entity.ai.attributes.AttributeModifier$Operation')
+  var ResourceLocationCls = loadClass('net.minecraft.resources.ResourceLocation')
+  var BuiltInRegistriesCls = loadClass('net.minecraft.core.registries.BuiltInRegistries')
+  var CuriosApiCls = loadClass('top.theillusivec4.curios.api.CuriosApi')
+  var OP_ADD = OperationCls ? OperationCls.ADD_VALUE : null
+  var OP_MULT_BASE = OperationCls ? OperationCls.ADD_MULTIPLIED_BASE : null
+
+  function rl(path) {
+    if (!ResourceLocationCls) return null
+    try { return ResourceLocationCls.parse(path) } catch (e) {}
+    try {
+      var cut = path.indexOf(':')
+      return ResourceLocationCls.fromNamespaceAndPath(path.substring(0, cut), path.substring(cut + 1))
+    } catch (e2) {}
+    return null
+  }
+
+  // ── 공통 도우미 (기존 Rpg* 서버 스크립트와 같은 방식) ─────────────
+  function levelDimId(level) {
+    if (!level) return ''
+    try {
+      var d = level.dimension
+      if (d) return String(typeof d === 'function' ? d().location() : d)
+    } catch (e1) {}
+    try { return String(level.dimension().location()) } catch (e2) {}
+    return ''
+  }
+  function entityDimId(ent) {
+    if (!ent) return ''
+    var d = ''
+    try { d = levelDimId(ent.level) } catch (e1) {}
+    if (d) return d
+    try { d = levelDimId(ent.getLevel()) } catch (e2) {}
+    return d
+  }
+  function isPlayerLike(x) {
+    if (!x || typeof x === 'boolean') return false
+    try { if (x.player === true) return true } catch (e) {}
+    try { if (x.inventory) return true } catch (e2) {}
+    return false
+  }
+  function collectInto(src, out) {
+    if (!src) return
+    try {
+      if (typeof src.size === 'function' && typeof src.get === 'function') {
+        var n = Number(src.size())
+        var a
+        for (a = 0; a < n; a++) out.push(src.get(a))
+        return
+      }
+    } catch (e1) {}
+    try {
+      var it = src.iterator()
+      while (it.hasNext()) out.push(it.next())
+      return
+    } catch (e2) {}
+    try {
+      if (src.length !== undefined) {
+        var b
+        for (b = 0; b < src.length; b++) out.push(src[b])
+      }
+    } catch (e3) {}
+  }
+  function playersOf(server) {
+    var out = []
+    if (!server) return out
+    try { collectInto(server.players, out) } catch (e1) {}
+    if (out.length === 0) { try { collectInto(server.getPlayers(), out) } catch (e2) {} }
+    if (out.length === 0) { try { collectInto(server.getPlayerList().getPlayers(), out) } catch (e3) {} }
+    return out
+  }
+  function uuidStr(p) {
+    if (!p) return ''
+    var u = null
+    try { u = p.getUUID() } catch (e1) { u = null }
+    if (!u) { try { u = p.uuid } catch (e2) { u = null } }
+    if (!u) return ''
+    try {
+      var t = String(u)
+      return (t && t !== '[object Object]') ? t : ''
+    } catch (e3) { return '' }
+  }
+  function playerName(p) {
+    try { if (p && typeof p.getName === 'function') return String(p.getName().getString()) } catch (e0) {}
+    try { if (p && p.name) return String(p.name) } catch (e1) {}
+    try { if (p && p.scoreboardName) return String(p.scoreboardName) } catch (e2) {}
+    return '플레이어'
+  }
+  function tell(p, text) { try { p.tell(String(text)) } catch (e) {} }
+  function actionBar(p, text) { try { p.displayClientMessage(Text.of(String(text)), true) } catch (e) {} }
+  function stackId(st) {
+    if (!st) return ''
+    try { if (typeof st.isEmpty === 'function' && st.isEmpty()) return '' } catch (e0) {}
+    try { return String(st.id) } catch (e1) {}
+    try { return String(st.getId()) } catch (e2) {}
+    return ''
+  }
+  function pdStr(p, key) {
+    try { return String(p.persistentData.getString(key) || '') } catch (e0) { return '' }
+  }
+  function pdInt(p, key, defVal) {
+    try {
+      var v = Number(p.persistentData.getInt(key))
+      if (isFinite(v)) return Math.floor(v)
+    } catch (e) {}
+    return defVal
+  }
+  function pdDouble(p, key, defVal) {
+    try {
+      var v = Number(p.persistentData.getDouble(key))
+      if (isFinite(v)) return v
+    } catch (e) {}
+    return defVal
+  }
+  function pdLong(p, key) {
+    try { return Number(p.persistentData.getLong(key)) || 0 } catch (e1) {
+      try { return Number(p.persistentData.getDouble(key)) || 0 } catch (e2) {}
+    }
+    return 0
+  }
+  function levelOf(p) {
+    var lv = pdInt(p, K_LEVEL, 1)
+    if (!(lv >= 1)) lv = 1
+    if (R && lv > R.MAX_LEVEL) lv = R.MAX_LEVEL
+    return lv
+  }
+
+  // ── 속성 모디파이어 ──────────────────────────────────────────────
+  function attrHolder(attrName) {
+    if (!AttributesCls) return null
+    try { return AttributesCls[attrName] || null } catch (e) { return null }
+  }
+  function setModifier(ent, attrName, idPath, amount, op) {
+    var holder = attrHolder(attrName)
+    var id = rl(idPath)
+    if (!holder || !id || !op) return false
+    try { ent.removeAttribute(holder, id) } catch (e0) {
+      try {
+        var inst0 = ent.getAttribute(holder)
+        if (inst0) inst0.removeModifier(id)
+      } catch (e0b) {}
+    }
+    if (!amount) return true
+    try {
+      ent.modifyAttribute(holder, id, Number(amount), op)
+      return true
+    } catch (e1) {}
+    try {
+      var AM = loadClass('net.minecraft.world.entity.ai.attributes.AttributeModifier')
+      var inst = ent.getAttribute(holder)
+      if (AM && inst) {
+        inst.addTransientModifier(new AM(id, Number(amount), op))
+        return true
+      }
+    } catch (e2) { warnOnce('modifier_' + idPath, e2) }
+    return false
+  }
+  function removeModifier(ent, attrName, idPath) {
+    return setModifier(ent, attrName, idPath, 0, OP_ADD)
+  }
+
+  // ── 장착 장신구 읽기 ────────────────────────────────────────────
+  function equippedIdsOf(p) {
+    var out = []
+    if (!p || !CuriosApiCls) return out
+    try {
+      var opt = CuriosApiCls.getCuriosInventory(p)
+      var handler = null
+      if (opt && typeof opt.isPresent === 'function' && opt.isPresent()) handler = opt.get()
+      else if (opt && typeof opt.orElse === 'function') handler = opt.orElse(null)
+      if (!handler) return out
+      var equipped = null
+      if (typeof handler.getEquippedCurios === 'function') equipped = handler.getEquippedCurios()
+      if (!equipped) return out
+      var slots = Math.floor(Number(equipped.getSlots()))
+      var i
+      for (i = 0; i < slots; i++) {
+        var st = equipped.getStackInSlot(i)
+        var id = stackId(st)
+        if (id && A.itemOf(id)) out.push(id)
+      }
+    } catch (e) { warnOnce('curios_read', e) }
+    return out
+  }
+  function totalsOf(p) {
+    return A.totalsFrom(equippedIdsOf(p))
+  }
+
+  // ── 적용 상태 ────────────────────────────────────────────────────
+  var STATE = {}     // uuid → { ids, totals, inRrpg, sig }
+  var APPLIED = {}   // uuid → 마지막으로 붙인 서명
+
+  function applyModifiers(p, totals, inRrpg) {
+    var hpRatio = -1
+    try {
+      var maxHp = Number(p.getMaxHealth())
+      var hp = Number(p.getHealth())
+      if (maxHp > 0 && hp > 0) hpRatio = hp / maxHp
+    } catch (e0) {}
+    if (inRrpg) {
+      setModifier(p, 'ATTACK_DAMAGE', 'raks:acc_atk', totals.atk, OP_ADD)
+      setModifier(p, 'MAX_HEALTH', 'raks:acc_hp', totals.hp, OP_ADD)
+      // 이동 속도는 비율(0.04 = +4%) — ADD_MULTIPLIED_BASE
+      if (OP_MULT_BASE) setModifier(p, 'MOVEMENT_SPEED', 'raks:acc_speed', totals.speed, OP_MULT_BASE)
+    } else {
+      removeModifier(p, 'ATTACK_DAMAGE', 'raks:acc_atk')
+      removeModifier(p, 'MAX_HEALTH', 'raks:acc_hp')
+      removeModifier(p, 'MOVEMENT_SPEED', 'raks:acc_speed')
+    }
+    if (hpRatio > 0) {
+      try {
+        var newMax = Number(p.getMaxHealth())
+        if (newMax > 0) {
+          var target = Math.max(1, Math.min(newMax, newMax * hpRatio))
+          if (Math.abs(Number(p.getHealth()) - target) > 0.01) p.setHealth(target)
+        }
+      } catch (e1) {}
+    }
+  }
+
+  // 장착 상태를 다시 읽어 합산·적용한다. 반환: STATE 항목
+  function refresh(p, force) {
+    if (!p || !isPlayerLike(p)) return null
+    var uid = uuidStr(p)
+    var ids = equippedIdsOf(p)
+    var totals = A.totalsFrom(ids)
+    var inRrpg = entityDimId(p) === DIM
+    var sig = (inRrpg ? 'rrpg' : 'life') + '|' + totals.atk + '|' + totals.hp + '|' +
+      totals.manaRegen + '|' + totals.cdr + '|' + totals.crit + '|' + totals.speed + '|' + ids.join(',')
+    if (force || !uid || APPLIED[uid] !== sig) {
+      applyModifiers(p, totals, inRrpg)
+      if (uid) APPLIED[uid] = sig
+    }
+    var st = { ids: ids, totals: totals, inRrpg: inRrpg, sig: sig }
+    if (uid) STATE[uid] = st
+    return st
+  }
+
+  // ── 치명타 (공격·스킬 공통 — final damage 직전, LOW 우선순위) ──────
+  function sourceAttacker(source) {
+    if (!source) return null
+    var a = null
+    try { a = source.getEntity() } catch (e0) {}
+    if (a && isPlayerLike(a)) return a
+    try { a = source.getDirectEntity() } catch (e1) {}
+    if (a && isPlayerLike(a)) return a
+    try { a = source.player } catch (e2) {}
+    if (a && isPlayerLike(a)) return a
+    return null
+  }
+  function damageOfPre(event) {
+    var v = NaN
+    try { v = Number(event.getNewDamage()) } catch (e0) { v = NaN }
+    if (isNaN(v)) { try { v = Number(event.getDamage()) } catch (e1) { v = NaN } }
+    return isNaN(v) ? 0 : v
+  }
+  function setDamagePre(event, value) {
+    try { if (typeof event.setNewDamage === 'function') { event.setNewDamage(Number(value)); return true } } catch (e0) {}
+    try { if (typeof event.setDamage === 'function') { event.setDamage(Number(value)); return true } } catch (e1) {}
+    try { event.damage = Number(value); return true } catch (e2) {}
+    return false
+  }
+  function onDamagePre(event) {
+    var target = null
+    try { target = event.getEntity() } catch (e0) {}
+    if (!target) return
+    if (entityDimId(target) !== DIM) return
+    var dmg = damageOfPre(event)
+    if (!(dmg > 0)) return
+    var source = null
+    try { source = event.getSource() } catch (e1) {}
+    var attacker = sourceAttacker(source)
+    if (!attacker || attacker === target) return
+    if (entityDimId(attacker) !== DIM) return
+    var uid = uuidStr(attacker)
+    var st = uid ? STATE[uid] : null
+    if (!st || !st.inRrpg) st = refresh(attacker, false)
+    if (!st) return
+    var crit = Number(st.totals.crit) || 0
+    if (!(crit > 0)) return
+    if (Math.random() < crit) {
+      setDamagePre(event, dmg * CRIT_MULT)
+      actionBar(attacker, '§e[장신구] 치명타! §7피해 ×' + CRIT_MULT)
+    }
+  }
+
+  // ── 스킬 쿨타임 감소 — RpgSkill_Server 가 적은 종료 시각을 줄여 다시 적는다 ──
+  var CD_SEEN = {}
+  function adjustCooldowns(p, st) {
+    if (!S || !S.SKILLS || !st || !st.inRrpg) return
+    var cdr = Number(st.totals.cdr) || 0
+    if (!(cdr > 0)) return
+    if (cdr > 0.5) cdr = 0.5
+    var uid = uuidStr(p) || 'p'
+    var now = Date.now()
+    var i
+    for (i = 0; i < S.SKILLS.length; i++) {
+      var skill = S.SKILLS[i]
+      var key = uid + '|' + skill.id
+      var pkey = K_CD_PREFIX + skill.id
+      var end = pdLong(p, pkey)
+      var seen = CD_SEEN[key]
+      if (end > now) {
+        if (seen !== end) {
+          var rem = end - now
+          var newEnd = now + Math.max(1, Math.round(rem * (1 - cdr)))
+          if (newEnd < end) {
+            try { p.persistentData.putLong(pkey, newEnd) } catch (ePut) { warnOnce('cd_put', ePut) }
+            end = pdLong(p, pkey)
+          }
+          CD_SEEN[key] = end
+        }
+      } else if (seen !== end) {
+        CD_SEEN[key] = end
+      }
+    }
+  }
+
+  // ── 마나 재생/초 (법사·도사 · RRPG) ───────────────────────────────
+  function isManaWeapon(p, jobId) {
+    var id = stackId(p.mainHandItem)
+    if (!id) return false
+    if (J && typeof J.gearOf === 'function') {
+      try {
+        var info = J.gearOf(id)
+        if (info && info.slot === 0 && info.job && info.job.id === jobId) return true
+      } catch (e0) {}
+    }
+    var C = (typeof global !== 'undefined' && global) ? global.RpgCustomWeapons : null
+    if (C && typeof C.weaponOf === 'function') {
+      try {
+        var w = C.weaponOf(id)
+        if (w && w.job === jobId) return true
+      } catch (e1) {}
+    }
+    return false
+  }
+  function manaRegenTick(p, st) {
+    if (!st || !st.inRrpg) return
+    var gain = Number(st.totals.manaRegen) || 0
+    if (!(gain > 0) || !J) return
+    var jobId = pdStr(p, K_JOB)
+    if (!J.jobById(jobId) || !J.usesMana(jobId)) return
+    var maxMana = J.manaMax(levelOf(p)) + (jobId === 'mage' && isManaWeapon(p, 'mage') ? 20 : 0)
+    var cur = pdDouble(p, K_MANA, 0)
+    if (cur < maxMana) {
+      var next = Math.min(maxMana, cur + gain)
+      try { p.persistentData.putDouble(K_MANA, next) } catch (e0) {}
+    } else if (cur > maxMana) {
+      try { p.persistentData.putDouble(K_MANA, maxMana) } catch (e1) {}
+    }
+  }
+
+  // ── 주기 점검 ────────────────────────────────────────────────────
+  var tickCount = 0
+  function refreshAll(players) {
+    var i
+    for (i = 0; i < players.length; i++) {
+      var p = players[i]
+      if (!p || !isPlayerLike(p)) continue
+      refresh(p, false)
+    }
+  }
+  function onTick(server) {
+    var players = playersOf(server)
+    var i
+    if (tickCount % 20 === 0) {
+      refreshAll(players)
+      for (i = 0; i < players.length; i++) {
+        var r = players[i]
+        if (!r || !isPlayerLike(r)) continue
+        var ru = uuidStr(r)
+        var rst = ru ? STATE[ru] : null
+        if (rst && rst.inRrpg && rst.totals.manaRegen > 0) manaRegenTick(r, rst)
+      }
+      return
+    }
+    if (tickCount % 10 === 0) {
+      refreshAll(players)
+      return
+    }
+    if (tickCount % 2 === 0) {
+      for (i = 0; i < players.length; i++) {
+        var q = players[i]
+        if (!q || !isPlayerLike(q)) continue
+        var uid = uuidStr(q)
+        var st = uid ? STATE[uid] : null
+        if (st && st.inRrpg && st.totals.cdr > 0) adjustCooldowns(q, st)
+      }
+    }
+  }
+
+  // ── 명령어 /장신구 ───────────────────────────────────────────────
+  function sendSummary(p) {
+    var ids = equippedIdsOf(p)
+    var totals = A.totalsFrom(ids)
+    var inRrpg = entityDimId(p) === DIM
+    tell(p, '§6§l[장신구] §r§f장착 ' + totals.count + '개' + (inRrpg ? ' §a(RRPG 적용 중)' : ' §8(RRPG 차원에서만 적용)'))
+    var i
+    if (!ids.length) {
+      tell(p, '§7장착한 장신구가 없어요. 인벤토리 오른쪽 장신구 패널에서 반지·목걸이·휘장을 끼워 보세요.')
+      return
+    }
+    for (i = 0; i < totals.items.length; i++) {
+      var it = totals.items[i]
+      tell(p, '§7- ' + A.tierColor(it.tier) + it.name + ' §8[' + A.slotLabel(it.slot) + ' · ' + A.tierLabel(it.tier) + '] §f' + A.statsLine(it))
+    }
+    var lines = A.totalsLines(totals)
+    if (lines.length) tell(p, '§e합계: §f' + lines.join(' §8· §f'))
+  }
+  function sendList(p) {
+    tell(p, '§6§l[장신구 목록] §r§7총 ' + A.ITEMS.length + '종 · 인벤토리 오른쪽 장신구 패널에서 장착')
+    var i
+    for (i = 0; i < A.ITEMS.length; i++) {
+      var it = A.ITEMS[i]
+      tell(p, A.tierColor(it.tier) + it.name + ' §8[' + A.slotLabel(it.slot) + ' · ' + A.tierLabel(it.tier) + '] §f' + A.statsLine(it))
+    }
+  }
+
+  // ── 이벤트 등록 ──────────────────────────────────────────────────
+  try {
+    if (typeof NativeEvents !== 'undefined' && NativeEvents && typeof NativeEvents.onEvent === 'function') {
+      NativeEvents.onEvent('LOW', 'net.neoforged.neoforge.event.entity.living.LivingDamageEvent$Pre', function (event) {
+        safe('crit', function () { onDamagePre(event) })
+      })
+    }
+  } catch (eReg1) { console.error(TAG + ' LivingDamageEvent$Pre 등록 실패: ' + eReg1) }
+
+  try {
+    PlayerEvents.loggedIn(function (event) {
+      safe('login', function () { if (event && event.player) refresh(event.player, true) })
+    })
+  } catch (eReg2) { console.error(TAG + ' PlayerEvents.loggedIn 등록 실패: ' + eReg2) }
+
+  try {
+    PlayerEvents.respawned(function (event) {
+      safe('respawn', function () { if (event && event.player) refresh(event.player, true) })
+    })
+  } catch (eReg3) { console.error(TAG + ' PlayerEvents.respawned 등록 실패: ' + eReg3) }
+
+  try {
+    ServerEvents.tick(function (event) {
+      tickCount++
+      if (tickCount % 2 !== 0) return
+      safe('tick', function () {
+        var server = null
+        try { server = event.server } catch (e0) {}
+        if (server) onTick(server)
+      })
+    })
+  } catch (eReg4) { console.error(TAG + ' ServerEvents.tick 등록 실패: ' + eReg4) }
+
+  try {
+    ServerEvents.commandRegistry(function (event) {
+      var C = event.commands
+      if (!C) return
+      var root = C.literal('장신구')
+      root.executes(function (ctx) {
+        try {
+          var p = ctx.source.player
+          if (p) sendSummary(p)
+        } catch (e0) {}
+        return 1
+      })
+      root.then(C.literal('목록').executes(function (ctx) {
+        try {
+          var p = ctx.source.player
+          if (p) sendList(p)
+        } catch (e0) {}
+        return 1
+      }))
+      event.register(root)
+    })
+  } catch (eReg5) { console.error(TAG + ' 명령어 등록 실패: ' + eReg5) }
+
+  // 다른 서버 스크립트(향후 HUD 등)가 읽을 다리 — startup 객체의 속성만 채운다(새 global 키 아님)
+  try {
+    A.srv = {
+      equippedIdsOf: equippedIdsOf,
+      totalsOf: totalsOf,
+      refresh: refresh
+    }
+  } catch (eSrv) {}
+
+  console.info(TAG + ' 로드 완료 — 장신구 ' + A.ITEMS.length + '종 · Curios 장착 스탯(RRPG 전용) · 치명타 · 마나 재생 · 쿨타임 감소 · /장신구')
+})()
