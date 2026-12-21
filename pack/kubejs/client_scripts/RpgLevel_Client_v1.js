@@ -59,11 +59,12 @@
     var n = Number(data[key])
     return isNaN(n) ? defVal : n
   }
-  function request(act, stat) {
+  function request(act, stat, extra) {
     try {
       var pl = mc.player
       if (pl && typeof pl.sendData === 'function') {
-        pl.sendData(R.CH.REQUEST, { act: String(act || 'sync'), stat: String(stat || '') })
+        var payload = { act: String(act || 'sync'), stat: String(stat || ''), token: String(extra || '') }
+        pl.sendData(R.CH.REQUEST, payload)
         return true
       }
     } catch (e) { logOnce('request', e) }
@@ -74,7 +75,7 @@
       try {
         var d = event.data
         myState = {
-          level: Math.max(1, Math.floor(nbtNum(d, 'level', 1))),
+          level: Math.min(R.MAX_LEVEL, Math.max(1, Math.floor(nbtNum(d, 'level', 1)))),
           exp: Math.max(0, Math.floor(nbtNum(d, 'exp', 0))),
           need: Math.max(0, Math.floor(nbtNum(d, 'need', 0))),
           points: Math.max(0, Math.floor(nbtNum(d, 'points', 0))),
@@ -119,7 +120,7 @@
 
   try {
     R.cli.state = function () { return myState }
-    R.cli.request = function (act, stat) { return request(act, stat) }
+    R.cli.request = function (act, stat, extra) { return request(act, stat, extra) }
     R.cli.sync = function () { return request('sync', '') }
   } catch (eCli) {}
 

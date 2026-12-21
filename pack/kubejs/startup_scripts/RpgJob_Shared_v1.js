@@ -1,12 +1,15 @@
 // kubejs/startup_scripts/RpgJob_Shared_v1.js
-// ⚔️ RRPG 직업 5종 — 공용 정의 + Lv.1 전용 장비 아이템 등록 (1단계 · 2026-12-21)
+// ⚔️ RRPG 직업 5종 — 공용 정의 + Lv.1 전용 장비·직업 초기화권 아이템 등록 (1단계 · 2026-12-21)
 //
 //   · 전사 · 도적 · 궁수 · 법사 · 도사. KubejsRPG 의 직업 구성을 참고만 했고
 //     파일·수치는 복사하지 않았다 (그쪽 서버 스크립트는 배포본에 없음).
 //   · 직업 효과·패시브·전용 장비 보정은 RRPG 차원(kubejs:rrpg)에서만 적용된다.
 //     생활 월드에서는 직업 보정이 빠지고 장비는 일반 장비 수준으로만 작동한다.
-//   · 전직은 RRPG 안전지대(모험가 광장)에서 능력치 탭으로 한다. Lv.1부터 가능.
-//     직업 변경 시 스탯 포인트는 무료 초기화되고, 재변경은 1시간 뒤부터 가능하다.
+//   · 직업은 처음 한 번만 고를 수 있다 — RRPG 안전지대(모험가 광장)에서 능력치 탭의
+//     직업 버튼으로 선택한다. Lv.1부터 가능.
+//   · 이미 직업이 있으면 능력치 탭에서 바꿀 수 없고, 직업 초기화권(kubejs:job_reset_ticket)을
+//     우클릭해 열리는 직업 선택 창에서만 바꿀 수 있다 (확정 시 초기화권 1개 소모).
+//     직업 변경 시 스탯 포인트는 무료 초기화된다.
 //     Lv.1 장비 세트는 직업마다 처음 전직할 때 한 번만 지급한다 (파밍 방지).
 //   · 액티브 스킬·마나 소모 스킬은 2단계. 1단계는 직업 선택·패시브·Lv.1 장비·착용 제한.
 //     법사 마나는 1단계에서 풀·회복·표시까지만 준비한다.
@@ -20,6 +23,9 @@ global.RpgJob = (function () {
   var VERSION = 1
   var DIM = 'kubejs:rrpg'
   var CHANGE_COOLDOWN_MS = 60 * 60 * 1000
+  // 직업 초기화권 — 우클릭으로 직업 재선택 창을 열고, 확정할 때만 1개 소모한다.
+  var RESET_ITEM = 'kubejs:job_reset_ticket'
+  var RESET_CH = 'rpg:jobreset'          // 서버 → 클라 { act:'open'|'result', token, ok, msg, job }
 
   // 장비 부위 순서: 무기 · 투구 · 갑옷 · 바지 · 신발 · 장신구(charm)
   // armor: RRPG + 해당 직업 + 요구 레벨일 때 서버가 붙이는 방어력 (부위별)
@@ -107,6 +113,8 @@ global.RpgJob = (function () {
     VERSION: VERSION,
     DIM: DIM,
     CHANGE_COOLDOWN_MS: CHANGE_COOLDOWN_MS,
+    RESET_ITEM: RESET_ITEM,
+    RESET_CH: RESET_CH,
     JOBS: JOBS,
     jobById: jobById,
     gearOf: gearOf,
@@ -161,6 +169,24 @@ global.RpgJob = (function () {
           try { b.rarity('uncommon') } catch (e3) {}
           try { b.tooltip(lore) } catch (e4) {}
         }
+      }
+      // ── 직업 초기화권 — 우클릭으로 직업 재선택 창을 여는 소모품 ──
+      //   창을 닫거나 취소하면 소모되지 않고, 새 직업을 확정할 때만 서버가 1개 차감한다.
+      try {
+        var ticket = event.create('job_reset_ticket')
+        try { ticket.displayName(Text.of('직업 초기화권')) } catch (eTn1) {
+          try { ticket.displayName('직업 초기화권') } catch (eTn2) {}
+        }
+        try { ticket.maxStackSize(16) } catch (eTs) {}
+        try { ticket.rarity('epic') } catch (eTr) {}
+        var ticketTip = '우클릭으로 직업 선택 창을 엽니다.\n' +
+          '새 직업을 확정하면 직업 초기화권 1개가 소모됩니다.\n' +
+          '창을 닫거나 취소하면 소모되지 않습니다.'
+        try { ticket.tooltip(Text.of(ticketTip)) } catch (eTt1) {
+          try { ticket.tooltip(ticketTip) } catch (eTt2) {}
+        }
+      } catch (eTicket) {
+        console.error('[RPG직업] 직업 초기화권 아이템 등록 실패: ' + eTicket)
       }
     })
   } catch (eReg) {

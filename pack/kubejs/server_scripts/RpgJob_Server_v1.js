@@ -11,10 +11,13 @@
 //   · 액티브 스킬은 2단계. 법사·도사 마나는 풀·회복·표시까지만 준비한다.
 //   · 직업 효과·패시브·장비 보정은 RRPG 차원에서만 적용된다. 생활 월드에서는
 //     모디파이어를 전부 떼고, 장비는 일반 장비 수준(가죽 방어구·낮은 무기 피해)으로만 쓴다.
-//   · 전직은 RRPG 안전지대에서만, Lv.1부터 가능. 변경 시 스탯 무료 초기화,
-//     재변경 쿨타임 1시간. Lv.1 세트는 직업마다 처음 전직할 때 한 번만 지급한다.
-//   · 다른 직업 장비를 착용하면 RRPG 안에서 보정이 없고, 방어구는 기본 방어력까지
-//     상쇄해 외형만 남는다. 궁수 활은 바닐라 활에 custom_data 표식을 붙여 구분한다.
+//   · 직업은 처음 한 번만 고른다 — RRPG 안전지대에서 능력치 탭의 직업 선택(act:'job').
+//     이미 직업이 있으면 일반 선택 요청은 거부한다.
+//   · 직업 초기화권(kubejs:job_reset_ticket)을 우클릭하면 직업 선택 창을 열고(rpg:jobreset open),
+//     창에서 새 직업을 확정(act:'job_reset', token)했을 때만 보유를 재확인해 1개 차감한 뒤 바꾼다.
+//     창을 닫거나 취소하면 소모되지 않는다. 같은 직업은 소모하지 않고 막는다.
+//     초기화권 변경은 안전지대·1시간 쿨타임 제한 없이 어디서든 할 수 있다(티켓이 비용).
+//   · 변경 시 스탯 무료 초기화, 스킬 쿨타임 초기화, Lv.1 세트는 직업마다 처음 전직할 때 한 번만 지급.
 //
 // ── 패시브 (RRPG에서만) ──────────────────────────────────────────
 //   전사: 최대 체력 +4 · 방패(메인/오프핸드) 착용 시 받는 피해 -15%
@@ -44,7 +47,13 @@
   var K_CHANGE_AT = 'raks_job_change_at'
   var K_MANA = 'raks_job_mana'
   var K_LEVEL = 'raks_rpg_level'
+  var K_SKILL_CD_PREFIX = 'raks_skill_cd_'
   var STAT_KEYS = ['raks_rpg_str', 'raks_rpg_vit', 'raks_rpg_agi', 'raks_rpg_luk']
+  var RESET_ITEM = J.RESET_ITEM || 'kubejs:job_reset_ticket'
+  var RESET_CH = 'rpg:jobreset'
+  var RESET_TTL_MS = 5 * 60 * 1000
+  var RESET_SESSIONS = {}   // uuid → { token, job, at }
+  var RESET_SEQ = 0
   // 가죽 방어구 기본 방어력 (투구·갑옷·바지·신발) — RRPG 안에서 목표값으로 보정한다
   var LEATHER_BASE = [1, 3, 2, 1]
 
@@ -415,6 +424,99 @@
     } catch (e) {}
     return n
   }
+
+  // ── 직업 초기화권 보유/차감 ─────────────────────────────────────
+  //   인벤토리 0~35 + 왼손(40) = 41칸 (1.21.1 슬롯: 36 발·37 다리·38 가슴·39 머리·40 왼손)
+  function invOfPlayer(p) {
+    if (!p) return null
+    try { var inv = p.inventory; if (inv) return inv } catch (e0) {}
+    try { var inv2 = p.getInventory(); if (inv2) return inv2 } catch (e1) {}
+    return null
+  }
+  function stackCountOf(st) {
+    if (!st) return 0
+    var n = NaN
+    try { n = Number(st.count) } catch (e0) {}
+    if (!isFinite(n)) { try { n = Number(st.getCount()) } catch (e1) { n = NaN } }
+    if (!isFinite(n)) return 0
+    return Math.max(0, Math.floor(n))
+  }
+  function countTicketIn(p) {
+    var inv = invOfPlayer(p)
+    if (!inv) return 0
+    var n = 0
+    for (var i = 0; i <= 40; i++) {
+      var st = null
+      try { st = inv.getItem(i) } catch (e0) { break }
+      if (!st) continue
+      if (stackId(st) !== RESET_ITEM) continue
+      n += stackCountOf(st)
+    }
+    return n
+  }
+  function syncInv(p) {
+    if (!p) return
+    try { if (p.inventory && typeof p.inventory.setChanged === 'function') p.inventory.setChanged() } catch (e0) {}
+    try { if (p.containerMenu && typeof p.containerMenu.broadcastChanges === 'function') p.containerMenu.broadcastChanges() } catch (e1) {}
+    try { if (p.inventoryMenu && typeof p.inventoryMenu.broadcastChanges === 'function') p.inventoryMenu.broadcastChanges() } catch (e2) {}
+  }
+  // 초기화권 1개 차감. 성공해야만 true (차감 전후 개수를 다시 세어 확인한다)
+  function takeOneTicket(p) {
+    var inv = invOfPlayer(p)
+    if (!inv) return false
+    var before = countTicketIn(p)
+    if (before < 1) return false
+    var order = []
+    var sel = -1
+    try { sel = Math.floor(Number(p.inventory.selected)) } catch (eSel) { sel = -1 }
+    if (sel >= 0 && sel <= 35) order.push(sel)
+    for (var i = 0; i <= 40; i++) {
+      if (i !== sel) order.push(i)
+    }
+    for (var k = 0; k < order.length; k++) {
+      var idx = order[k]
+      var st = null
+      try { st = inv.getItem(idx) } catch (e0) { continue }
+      if (!st) continue
+      if (stackId(st) !== RESET_ITEM) continue
+      var have = stackCountOf(st)
+      if (have <= 0) continue
+      try {
+        if (have <= 1) {
+          try { st.setCount(0) } catch (eC0) {}
+          var air = null
+          try { air = Item.of('minecraft:air') } catch (eC1) { air = null }
+          if (air) { try { inv.setItem(idx, air) } catch (eC2) {} }
+        } else {
+          try { st.setCount(have - 1) } catch (eC3) {}
+          try { inv.setItem(idx, st) } catch (eC4) {}
+        }
+      } catch (eTake) { continue }
+      syncInv(p)
+      if (countTicketIn(p) === before - 1) return true
+      // 차감 검증 실패 — 조심스럽게 되돌린다
+      try {
+        if (have <= 1) { st.setCount(1); inv.setItem(idx, st) }
+        else { st.setCount(have); inv.setItem(idx, st) }
+      } catch (eBack) {}
+      syncInv(p)
+      return false
+    }
+    return false
+  }
+  function refundTicket(p) {
+    var inv = invOfPlayer(p)
+    if (!inv) return false
+    try {
+      var back = Item.of(RESET_ITEM)
+      if (!back) return false
+      try { inv.add(back) } catch (eAdd) {
+        try { p.drop(back, false) } catch (eDrop) { return false }
+      }
+      syncInv(p)
+      return countTicketIn(p) >= 1
+    } catch (e) { return false }
+  }
   function grantGearSet(p, job) {
     var given = 0
     for (var slot = 0; slot < job.gear.length; slot++) {
@@ -434,9 +536,27 @@
   }
 
   // ── 전직 ─────────────────────────────────────────────────────────
+  //   opts.force    : OP 강제 설정 (안전지대·쿨타임·티켓 무시, 장비 미지급 옵은 noGrant)
+  //   opts.ticket   : 직업 초기화권 확정 변경 — 안전지대·1시간 쿨타임 없이 변경, 티켓 차감은 호출자가 먼저 한다
+  function clearSkillCooldowns(p) {
+    var S = (typeof global !== 'undefined' && global) ? global.RpgSkill : null
+    if (!S || !S.SKILLS) return
+    for (var i = 0; i < S.SKILLS.length; i++) {
+      try { p.persistentData.putLong(K_SKILL_CD_PREFIX + S.SKILLS[i].id, 0) } catch (eCd) {}
+    }
+  }
+  function resyncLevelState(p) {
+    // RpgLevel_Server 가 제공하는 다리 — 스탯 초기화·직업 변경을 즉시 모디파이어와 rpg:state 에 반영
+    var RL = (typeof global !== 'undefined' && global) ? global.RpgLevel : null
+    if (RL && RL.srv && typeof RL.srv.reapply === 'function') {
+      try { RL.srv.reapply(p); return true } catch (eRe) { warnOnce('resync', eRe) }
+    }
+    return false
+  }
   function setJob(p, jobId, opts) {
     var job = J.jobById(jobId)
     var force = !!(opts && opts.force)
+    var ticket = !!(opts && opts.ticket)
     var grant = !(opts && opts.noGrant)
     if (!job && jobId !== '') return false
     var cur = jobIdOf(p)
@@ -444,7 +564,7 @@
       tell(p, '§e[RPG직업] 이미 ' + (job ? job.label : '무직') + '이에요.')
       return false
     }
-    if (!force) {
+    if (!force && !ticket) {
       if (!inSafeZone(p)) {
         tell(p, '§c[RPG직업] 전직은 RRPG 안전지대(모험가 광장)에서만 할 수 있어요.')
         return false
@@ -461,11 +581,12 @@
       p.persistentData.putString(K_JOB, jobId)
       p.persistentData.putLong(K_CHANGE_AT, Date.now())
     } catch (e1) { warnOnce('save_job', e1) }
-    // 직업 변경 시 스탯 무료 초기화 (RpgLevel 이 다음 점검에서 다시 동기화한다)
+    // 직업 변경 시 스탯 무료 초기화 + 스킬 쿨타임 초기화 (RpgLevel 이 즉시 다시 동기화한다)
     if (cur && jobId) {
       for (var i = 0; i < STAT_KEYS.length; i++) {
         try { p.persistentData.putInt(STAT_KEYS[i], 0) } catch (e2) {}
       }
+      clearSkillCooldowns(p)
     }
     if (job && J.usesMana(jobId)) setMana(p, J.manaMax(levelOf(p)))
     applyJob(p, true)
@@ -481,11 +602,99 @@
           tell(p, '§a[RPG직업] Lv.1 ' + job.label + ' 장비 세트 ' + given + '개를 지급했어요. (직업마다 처음 한 번만)')
         }
       }
+      resyncLevelState(p)
     } else {
       clearJobModifiers(p)
+      resyncLevelState(p)
       tell(p, '§e[RPG직업] 직업을 해제했어요.')
     }
     return true
+  }
+
+  // ── 직업 초기화권 — 세션·결과 패킷 ───────────────────────────────
+  function openResetSession(p, curJob) {
+    RESET_SEQ++
+    var token = 'jr' + Date.now() + '_' + RESET_SEQ
+    RESET_SESSIONS[uuidStr(p) || 'unknown'] = { token: token, job: curJob, at: Date.now() }
+    return token
+  }
+  function sendResetResult(p, ok, msg, jobId) {
+    try {
+      p.sendData(RESET_CH, {
+        act: 'result', ok: ok ? 1 : 0, msg: String(msg || ''), job: String(jobId || '')
+      })
+    } catch (e) { warnOnce('reset_result', e) }
+  }
+  function handleResetConfirm(p, jobId, token) {
+    var uid = uuidStr(p) || 'unknown'
+    var sess = RESET_SESSIONS[uid]
+    var now = Date.now()
+    if (!sess || String(sess.token) !== String(token || '') || now - Number(sess.at || 0) > RESET_TTL_MS) {
+      tell(p, '§c[RPG직업] 직업 선택 창이 만료됐어요. 직업 초기화권을 다시 사용하세요.')
+      sendResetResult(p, false, '선택 시간이 만료됐어요. 직업 초기화권을 다시 사용하세요.', '')
+      return false
+    }
+    var job = J.jobById(jobId)
+    if (!job) {
+      tell(p, '§c[RPG직업] 변경할 직업을 선택하세요.')
+      sendResetResult(p, false, '변경할 직업을 선택하세요.', '')
+      return false
+    }
+    var cur = jobIdOf(p)
+    if (!cur) {
+      tell(p, '§e[RPG직업] 아직 직업이 없어요. 능력치 탭에서 바로 선택할 수 있어요.')
+      sendResetResult(p, false, '아직 직업이 없어요. 능력치 탭에서 바로 선택할 수 있어요.', '')
+      return false
+    }
+    if (cur === jobId) {
+      tell(p, '§e[RPG직업] 이미 ' + job.label + '이에요. 다른 직업을 선택하세요.')
+      sendResetResult(p, false, '이미 같은 직업이에요. 다른 직업을 선택하세요.', cur)
+      return false
+    }
+    if (countTicketIn(p) < 1) {
+      tell(p, '§c[RPG직업] 직업 초기화권이 없어요.')
+      sendResetResult(p, false, '직업 초기화권이 없어요.', cur)
+      return false
+    }
+    if (!takeOneTicket(p)) {
+      tell(p, '§c[RPG직업] 직업 초기화권을 소모하지 못했어요. 인벤토리를 확인하세요.')
+      sendResetResult(p, false, '직업 초기화권을 소모하지 못했어요.', cur)
+      return false
+    }
+    var changed = false
+    try { changed = setJob(p, jobId, { ticket: true }) } catch (eSet) { warnOnce('reset_set', eSet); changed = false }
+    if (!changed) {
+      // 직업 변경이 실패하면 차감한 초기화권을 돌려준다
+      refundTicket(p)
+      tell(p, '§c[RPG직업] 직업을 바꾸지 못해 직업 초기화권을 돌려드렸어요.')
+      sendResetResult(p, false, '직업을 바꾸지 못해 초기화권을 돌려드렸어요.', cur)
+      return false
+    }
+    delete RESET_SESSIONS[uid]
+    tell(p, '§a[RPG직업] 직업 초기화권을 사용해 ' + job.label + '(으)로 변경했어요. (남은 초기화권 ' + countTicketIn(p) + '개)')
+    sendResetResult(p, true, job.label + '(으)로 변경됐어요.', jobId)
+    return true
+  }
+  function onTicketRightClick(event) {
+    var p = null
+    try { p = event.player } catch (e0) {}
+    if (!p || !isPlayerLike(p)) return
+    var hand = ''
+    try { hand = String(event.hand) } catch (e1) { hand = '' }
+    if (hand.indexOf('OFF') >= 0) return
+    var st = null
+    try { st = event.item } catch (e2) { st = null }
+    if (!st) { try { st = p.mainHandItem } catch (e3) { st = null } }
+    if (stackId(st) !== RESET_ITEM) return
+    var cur = jobIdOf(p)
+    if (!cur) {
+      tell(p, '§e[RPG직업] 아직 직업이 없어요. 능력치 탭에서 바로 직업을 선택할 수 있어요. (초기화권은 소모되지 않았어요)')
+      return
+    }
+    var token = openResetSession(p, cur)
+    try {
+      p.sendData(RESET_CH, { act: 'open', token: token })
+    } catch (e4) { warnOnce('reset_open', e4) }
   }
 
   // ── 파티원 목록 (도사 오라용 — RpgLevel_Server 와 같은 방식) ──────
@@ -647,11 +856,32 @@
         if (!p || !isPlayerLike(p)) return
         var data = null
         try { data = event.data } catch (e1) { return }
-        if (nbtStr(data, 'act') !== 'job') return
-        setJob(p, nbtStr(data, 'stat'), null)
+        var act = nbtStr(data, 'act')
+        if (act === 'job') {
+          // 직업은 처음 한 번만 — 이미 직업이 있으면 일반 선택 요청을 거부한다
+          var cur = jobIdOf(p)
+          if (cur) {
+            var curJob = J.jobById(cur)
+            tell(p, '§c[RPG직업] 이미 ' + (curJob ? curJob.label : cur) + '이에요. 직업 변경은 직업 초기화권을 우클릭해 열리는 창에서만 할 수 있어요.')
+            return
+          }
+          setJob(p, nbtStr(data, 'stat'), null)
+          return
+        }
+        if (act === 'job_reset') {
+          handleResetConfirm(p, nbtStr(data, 'stat'), nbtStr(data, 'token'))
+          return
+        }
       })
     })
   } catch (eReg1) { console.error(TAG + ' NetworkEvents.dataReceived 등록 실패: ' + eReg1) }
+
+  // 직업 초기화권 우클릭 — 직업이 있으면 재선택 창을 열고, 없으면 안내만 한다(초기화권 미소모)
+  try {
+    ItemEvents.rightClicked(function (event) {
+      safe('ticket_click', function () { onTicketRightClick(event) })
+    })
+  } catch (eReg1b) { console.error(TAG + ' ItemEvents.rightClicked 등록 실패: ' + eReg1b) }
 
   try {
     EntityEvents.beforeHurt(function (event) {

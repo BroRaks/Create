@@ -18,6 +18,8 @@ global.RpgLevel = (function () {
   var DIM = 'kubejs:rrpg'
   var MAX_LEVEL = 100
   var POINTS_PER_LEVEL = 3
+  // KubejsRPG gear_curve.json 의 tail 데이터는 Lv.25 까지다 — 그 위는 Lv.25 값으로 평탄하게 둔다(폭주 방지).
+  var CURVE_MAX_LEVEL = 25
 
   var CH = {
     STATE: 'rpg:state',     // 서버 → 클라 { level, exp, need, points, str, vit, agi, luk, inRrpg }
@@ -127,7 +129,10 @@ global.RpgLevel = (function () {
   //                    Lv.1 1.00 · Lv.4 1.10 · Lv.10 1.75 · Lv.15 2.36 · Lv.20 3.00
   //   · armorTotal(L)= 20 + 0.5L (KubejsRPG 방어구 세트 합) → 레벨당 방어 +0.05 (Lv.20 +0.95)
   //   · weapon(L)    = 40 + 6L (KubejsRPG weapon linear) → 직업 무기 보너스 × 0.4 × (정규화 − 1) 만큼 레벨 보정
-  //                    Lv.5 +0.6 · Lv.10 +1.4 · Lv.20 +3.0 (전사 검 +3 기준)
+  //                    Lv.5 +0.6 · Lv.10 +1.4 · Lv.20 +3.0 · Lv.100 +15.5 (전사 검 +3 기준)
+  //                    Lv.100 이 최대 레벨이므로 clamp 도 MAX_LEVEL(100) 로 맞춘다.
+  //   · 곡선 tail 이 Lv.25 에서 끝나므로 kjsNormHp/kjsNormAtk 는 Lv.25 이상 평탄하다
+  //     (실제 구역 몹은 최고 Lv.20(늪지) — Lv.100 에서도 NaN·폭주 없이 Lv.25 값 안에 머문다).
   //   · mob_hp_floor.json — 기본 체력이 좀비(20)보다 낮은 잡몹은 좀비와 같은 체력으로 올린다(비율 1.0).
   var KJS_CURVE = {
     mobCurve: {
@@ -167,6 +172,7 @@ global.RpgLevel = (function () {
   }
   function curveEval(c, level) {
     var L = Math.max(1, Math.floor(Number(level) || 1))
+    if (L > CURVE_MAX_LEVEL) L = CURVE_MAX_LEVEL
     var v = c.base + c.perLevel * L
     for (var i = 0; i < c.tail.length; i++) {
       var s = c.tail[i]
@@ -183,7 +189,7 @@ global.RpgLevel = (function () {
   }
   // 몹 레벨 보정 — 우리 스케일로 정규화한 KubejsRPG 곡선
   function mobScale(level) {
-    var L = Math.max(1, Math.floor(Number(level) || 1))
+    var L = Math.max(1, Math.min(MAX_LEVEL, Math.floor(Number(level) || 1)))
     var hpMul = 1 + 0.35 * (kjsNormHp(L) - 1)
     var atkMul = 1 + 0.5 * (Math.sqrt(kjsNormAtk(L)) - 1)
     var armorAdd = Math.round((L - 1) * 0.05 * 100) / 100
@@ -201,7 +207,7 @@ global.RpgLevel = (function () {
   }
   // 무기 레벨 보정 — KubejsRPG weapon 곡선(40 + 6L)을 직업 무기 보너스에 옮긴 값
   function weaponCurveBonus(level, weaponBonus) {
-    var L = Math.max(1, Math.min(200, Math.floor(Number(level) || 1)))
+    var L = Math.max(1, Math.min(MAX_LEVEL, Math.floor(Number(level) || 1)))
     var norm = (40 + 6 * L) / 46
     var extra = Math.max(0, norm - 1)
     return Math.round((Number(weaponBonus) || 0) * 0.4 * extra * 10) / 10
@@ -216,6 +222,7 @@ global.RpgLevel = (function () {
     VERSION: VERSION,
     DIM: DIM,
     MAX_LEVEL: MAX_LEVEL,
+    CURVE_MAX_LEVEL: CURVE_MAX_LEVEL,
     POINTS_PER_LEVEL: POINTS_PER_LEVEL,
     CH: CH,
     ZONE_LEVELS: ZONE_LEVELS,

@@ -275,6 +275,7 @@
     st.str = Math.min(st.str, cap); st.vit = Math.min(st.vit, cap)
     st.agi = Math.min(st.agi, cap); st.luk = Math.min(st.luk, cap)
     st.need = R.expNeed(level)
+    if (level >= R.MAX_LEVEL) st.exp = 0   // Lv.100 만렙 — 남은 경험치 없음
     st.spent = st.str + st.vit + st.agi + st.luk
     st.points = Math.max(0, R.totalPoints(level) - st.spent)
     st.inRrpg = entityDimId(p) === DIM
@@ -370,6 +371,16 @@
     if (key) APPLIED[key] = sig
   }
   var APPLIED = {}   // uuid -> 마지막으로 붙인 스탯 서명
+
+  // 다른 서버 스크립트(RpgJob_Server)가 직업 변경 뒤 스탯·상태를 즉시 다시 맞출 때 쓰는 다리.
+  //   R.srv.state(p) · R.srv.sync(p) · R.srv.reapply(p) · R.srv.grantExp(p, amount)
+  var SRV_BRIDGE = {
+    state: stateOf,
+    sync: syncState,
+    reapply: function (p) { applyStats(p, true); syncState(p) },
+    grantExp: grantExp
+  }
+  try { R.srv = SRV_BRIDGE } catch (eSrv) {}
 
   // RPG 경험치 지급 (레벨업 처리 포함). 반환: { level, gained, leveled }
   function grantExp(p, amount) {
@@ -954,5 +965,5 @@
     })
   } catch (eReg7) { console.error(TAG + ' 명령어 등록 실패: ' + eReg7) }
 
-  console.info(TAG + ' 로드 완료 — 구역 레벨(초원1~4·숲5~9·어두운숲10~14·늪지15~20) · 별도 경험치(RRPG만) · 스탯 분배(능력치 탭 · RRPG에서만 적용)')
+  console.info(TAG + ' 로드 완료 — 구역 레벨(초원1~4·숲5~9·어두운숲10~14·늪지15~20) · 플레이어 Lv.1~' + R.MAX_LEVEL + ' · 별도 경험치(RRPG만) · 스탯 분배(능력치 탭 · RRPG에서만 적용)')
 })()

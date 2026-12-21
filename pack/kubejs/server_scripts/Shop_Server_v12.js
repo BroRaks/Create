@@ -407,8 +407,10 @@
   //     · farmersdelight · createfood · create_confectionery · create_winery · ratatouille ·
   //       ratatouille_fried_delights · delightful_creators 의 'food' 품목 217종 (바닐라 음식은 그대로)
   //     · 농사 시작용 씨앗 2종(양배추·토마토)은 밀 씨앗처럼 구매 가능하게 남긴다
+  //   22 (2026-12-21) — 직업 초기화권(kubejs:job_reset_ticket) 판매 추가 (기타 탭 · 120,000원 · 판매 전용 아님).
+  //     · 직업 1회 선택 제한과 함께 생기는 유일한 직업 변경 수단 — 기존 상점 이관 때 없는 품목만 추가된다.
   // ══════════════════════════════════════════════════════════════
-  var CATALOG_VERSION = 21
+  var CATALOG_VERSION = 22
   var CATALOG_KEY = 'shop_catalog_ver'
 
   // v16 — 상점에서 빼는 날고기·날생선 (사서 구워 되팔면 이득이 났다)
@@ -841,6 +843,8 @@
     ['kubejs:luck_gem', 1, 0, 50000, 'enhance', 'rare'],
     ['kubejs:down_protect', 1, 0, 80000, 'enhance', 'rare'],
     ['kubejs:protect_stone', 1, 0, 150000, 'enhance', 'epic'],
+    // ── 직업 초기화권 (v22) — 우클릭으로 직업 재선택 창을 여는 소모품 ──
+    ['kubejs:job_reset_ticket', 1, 0, 120000, 'etc', 'epic'],
     // ══════════════════════════════════════════════════════════════
     // v17 — 모드 아이템: 요리·식품 가공식품 217종('food') + 연결 유리 119종('block')
     //   · 원재료(농작물·포도·반죽·부산물)와 반제품은 sellPrice 만 있고 buyPrice 0 = 판매 전용

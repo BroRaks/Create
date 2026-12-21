@@ -934,6 +934,10 @@
     try { p = event.getEntity() } catch (e0) {}
     if (!p || !isPlayerLike(p)) { try { p = event.entity } catch (e1) {} }
     if (!p || !isPlayerLike(p)) return
+    // 직업 초기화권은 우클릭으로 직업 재선택 창을 여는 아이템 — 마법사·도사 우클릭 스킬이 끼어들지 않게 한다
+    var heldId = ''
+    try { if (p.mainHandItem) heldId = String(p.mainHandItem.id) } catch (eHeld) {}
+    if (heldId === 'kubejs:job_reset_ticket') return
     if (!inRrpg(p)) return
     var jobId = jobIdOf(p)
     if (!jobId) return
