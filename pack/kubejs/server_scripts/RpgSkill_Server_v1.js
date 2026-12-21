@@ -852,6 +852,12 @@
     var jobId = jobIdOf(p)
     if (jobId !== skill.job) return 'notrigger'
     if (!inRrpg(p)) return 'notrigger'
+    // 직업별 무기 제한 — 다른 직업 전용 무기(또는 직업 미선택 시 직업 무기)를 들었으면 스킬도 발동하지 않는다
+    // (안내·차단은 RpgWeapon_Server_v1.js 가 같은 공격/우클릭 이벤트에서 맡는다)
+    var W = (typeof global !== 'undefined' && global) ? global.RpgWeapon : null
+    if (W && typeof W.restrictionOfPlayer === 'function') {
+      if (W.restrictionOfPlayer(p)) return 'blocked'
+    }
     var lv = levelOf(p)
     if (lv < skill.unlock) {
       sayThrottle(p, 'lock_' + skill.id, '§7[스킬] ' + skill.name + ' — Lv.' + skill.unlock + '에 해금됩니다.', 1500)
