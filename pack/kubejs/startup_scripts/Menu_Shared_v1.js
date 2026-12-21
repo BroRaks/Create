@@ -1,7 +1,8 @@
 // kubejs/startup_scripts/Menu_Shared_v1.js
-// 🧭 메뉴 · 7탭 공용 정의 (v1 · 2026-12-20)
+// 🧭 메뉴 · 8탭 공용 정의 (v1.1 · 2026-12-22)
 //
-//   · 왼쪽 7탭 사이드 독(캐릭터 · 능력치 · 생활 · 상점 · 파티 · 도감 · 메뉴)의 순서·라벨·아이콘
+//   · 왼쪽 8탭 사이드 독(캐릭터 · 능력치 · 스킬 · 생활 · 상점 · 파티 · 도감 · 메뉴)의 순서·라벨·아이콘
+//     (2026-12-22 형락님: "인벤토리 사이드에 능력치 아래에 스킬탭 만들자" → 능력치 아래 '스킬' 추가)
 //   · 메뉴 화면 왼쪽 아이콘 카드(분류별 4열)의 목록
 //   · 메뉴 화면 오른쪽 '켜고 끄기' 설정 정의 · 기본값 · 저장 파일 키
 //   · 클라 ↔ 서버 채널 : menu:pref(설정 동기화) · menu:open(/메뉴 명령)
@@ -14,13 +15,16 @@
 global.MenuCore = (function () {
   var VERSION = 1
 
-  // ── 왼쪽 7탭 사이드 독 ─────────────────────────────────────
+  // ── 왼쪽 8탭 사이드 독 ─────────────────────────────────────
   //   9탭(캐릭터·상점·거래소·우편함·생활·지도·파티·출석·랭킹)을 7탭으로 줄이고
   //   출석·랭킹·거래소·우편함·지도는 새 '메뉴' 화면 안으로 옮겼다 (2026-12-20 형락님).
+  //   2026-12-22 — '능력치' 아래에 전용 '스킬' 탭(SkillTab_Client_v1.js)을 더해 8탭.
   //   glyph 는 life_parchment/icons.png 48x48 셀의 이름.
+  //   'skill' 글리프 = 아틀라스 빈 칸(288,192)에 새로 그린 금테 두른 남보라 마력 별 문장.
   var TABS = [
     { id: 'character', label: '캐릭터', glyph: 'knight' },
     { id: 'stats', label: '능력치', glyph: 'crest' },
+    { id: 'skill', label: '스킬', glyph: 'skill' },
     { id: 'life', label: '생활', glyph: 'sprout' },
     { id: 'shop', label: '상점', glyph: 'coinbag' },
     { id: 'party', label: '파티', glyph: 'party' },
@@ -173,8 +177,24 @@ global.MenuCore = (function () {
     return cfg
   }
 
+  // ── 탭 전환 표시 (개선 7 · 사이드 탭 깜빡임/중복 소리 줄이기) ─────────
+  //   탭을 누를 때 각 화면이 MenuCore.markTabSwitch() 를 불러 두면,
+  //   이어서 열리는 화면(Menu_Client · SkillTab_Client)이 '열림' 소리를 건너뛰고
+  //   같은 종류의 화면은 새로 만들지 않고 그 자리에서 종류만 바꾼다.
+  //   (Codex_Client 는 자기 열림 소리를 그대로 내지만, 탭 클릭 소리와 겹치지 않게
+  //    450ms 안의 전환으로 표시해 둔다)
+  var tabSwitchAt = 0
+  function nowMs() {
+    try { var n = Date.now(); if (n) return Number(n) } catch (e) {}
+    return 0
+  }
+  function markTabSwitch() { tabSwitchAt = nowMs(); return tabSwitchAt }
+  function isTabSwitch() { var n = nowMs(); return n > 0 && tabSwitchAt > 0 && (n - tabSwitchAt) >= 0 && (n - tabSwitchAt) < 450 }
+  function takeTabSwitch() { var on = isTabSwitch(); tabSwitchAt = 0; return on }
+  function clearTabSwitch() { tabSwitchAt = 0 }
+
   // 다리 그릇 — client 스크립트가 채운다:
-  //   cli.openTab(id)     Menu_Client  (menu | stats | codex | character | life | shop | party)
+  //   cli.openTab(id)     Menu_Client  (menu | stats | skill | codex | character | life | shop | party)
   //   cli.openMenu()      Menu_Client
   //   cli.chatSetTab(i)   Chat_Client   (0 전체 · 1 파티 · 3 시스템)
   //   cli.chatGetTab()    Chat_Client
@@ -192,6 +212,10 @@ global.MenuCore = (function () {
     DOCK_STEP: DOCK_STEP,
     dockTabY: dockTabY,
     dockTabRects: dockTabRects,
+    markTabSwitch: markTabSwitch,
+    isTabSwitch: isTabSwitch,
+    takeTabSwitch: takeTabSwitch,
+    clearTabSwitch: clearTabSwitch,
     CATEGORIES: CATEGORIES,
     SETTINGS: SETTINGS,
     CHAT_TAB_IDS: CHAT_TAB_IDS,

@@ -1,0 +1,230 @@
+// kubejs/startup_scripts/SkillTab_Shared_v1.js
+// 🎯 인벤토리 스킬 탭 — 공용 정의 (v1 · 2026-12-22)
+//
+//   필요: kubejs/startup_scripts/Menu_Shared_v1.js (8탭 독 · MenuCore 다리)
+//         kubejs/startup_scripts/RpgSkill_Shared_v1.js (스킬 10종 정의)
+//         kubejs/startup_scripts/RpgJob_Shared_v1.js · RpgLevel_Shared_v1.js
+//   쓰는 곳: server_scripts/SkillTab_Server_v1.js (지정 단축키 → 스킬 즉시 발동 채널)
+//            client_scripts/SkillTab_Client_v1.js (스킬 탭 화면 · 슬롯/단축키 · 로컬 저장)
+//            (다른 화면 — HUD 스킬 쿨타임 슬롯 등 — 은 아래 조회 함수로 현재 슬롯/키 라벨을 읽는다)
+//
+// ── 무엇을 하나 ──────────────────────────────────────────────────
+//   · 스킬 슬롯 2칸(슬롯 1 · 슬롯 2)의 기본값은 "빈 상태 / 없음" 이다.
+//     새 단축키를 options.txt · KeyMapping 에 기본 등록하지 않는다.
+//   · 단축키는 유저가 스킬 탭의 [키 지정] 으로 직접 정해 클라이언트 로컬 파일
+//       게임 폴더/kubejs/config/raks_skill_keys.json
+//     에 저장한다 (키보드 GLFW 키 코드 또는 마우스 버튼).
+//   · 클라 → 서버 채널 skilltab:cast { skill: '<스킬 id>', slot: 1|2 }
+//     → 서버 SkillTab_Server_v1.js 가 RpgSkill 규칙(차원 · 직업 · 해금 · 쿨타임 · 마나 · 무기 제한)을
+//       그대로 적용해 즉시 발동한다. 기존 조건 발동(방패 막기 후 공격 · 웅크리기 등)은 그대로 남는다.
+//
+// ── 조회 함수 (HUD 등에서 사용) ───────────────────────────────────
+//   SkillTabCore.getSlots()            → [{ slot, skill, keyType, keyCode, keyLabel }, ...]
+//   SkillTabCore.getSlot(n)            → 슬롯 하나
+//   SkillTabCore.keyLabelOfSlot(n)     → 'R' · '마우스 4' · '' (없음)
+//   SkillTabCore.skillOfSlot(n)        → 장착된 스킬 id ('' 이면 빈 슬롯)
+//   SkillTabCore.slotOfSkill('fireball') → 장착된 슬롯 번호 (0 이면 미장착)
+//   SkillTabCore.bindingOfSkill(id)    → { slot, skill, keyType, keyCode, keyLabel } | null
+//   SkillTabCore.cli.*                 → SkillTab_Client_v1.js 가 채운다 (open · close · debug)
+//
+//   ※ startup 파일이라 바꾸면 게임을 "재시작"해야 적용됩니다.
+//   Rhino 규칙: var 만 · 화살표 함수/템플릿/구조분해 금지 · 8자리 색은 |0.
+global.SkillTabCore = (function () {
+  var VERSION = 1
+
+  // 클라 → 서버 : 지정 단축키로 스킬 즉시 발동 요청
+  var CH = {
+    CAST: 'skilltab:cast'    // { skill: '<스킬 id>', slot: 1|2, key: '<라벨>' }
+  }
+
+  // 클라이언트 로컬 설정 파일 — 게임 폴더 기준 kubejs/config/raks_skill_keys.json
+  //   (KubeJS 가 스크립트에 허용하는 config 저장 폴더 · 패처가 건드리지 않는 사용자 영역)
+  var CFG_DIR = 'kubejs/config'
+  var CFG_FILE = 'raks_skill_keys.json'
+  var CFG_VERSION = 1
+
+  // 스킬 슬롯 2칸
+  var SLOT_COUNT = 2
+  var SLOTS = [
+    { slot: 1, label: '슬롯 1' },
+    { slot: 2, label: '슬롯 2' }
+  ]
+
+  // 키보드 GLFW 키 코드 → 표시 이름 (키 지정 때 이 이름으로 저장한다)
+  var KEYBOARD_NAMES = {
+    32: '스페이스', 39: "'", 44: ',', 45: '-', 46: '.', 47: '/',
+    48: '0', 49: '1', 50: '2', 51: '3', 52: '4', 53: '5', 54: '6', 55: '7', 56: '8', 57: '9',
+    59: ';', 61: '=',
+    65: 'A', 66: 'B', 67: 'C', 68: 'D', 69: 'E', 70: 'F', 71: 'G', 72: 'H', 73: 'I', 74: 'J',
+    75: 'K', 76: 'L', 77: 'M', 78: 'N', 79: 'O', 80: 'P', 81: 'Q', 82: 'R', 83: 'S', 84: 'T',
+    85: 'U', 86: 'V', 87: 'W', 88: 'X', 89: 'Y', 90: 'Z',
+    91: '[', 92: '\\', 93: ']', 96: '`',
+    256: 'ESC', 257: 'Enter', 258: 'Tab', 259: 'Backspace', 260: 'Insert', 261: 'Delete',
+    262: '→', 263: '←', 264: '↓', 265: '↑', 266: 'PageUp', 267: 'PageDown',
+    268: 'Home', 269: 'End', 280: 'CapsLock',
+    290: 'F1', 291: 'F2', 292: 'F3', 293: 'F4', 294: 'F5', 295: 'F6',
+    296: 'F7', 297: 'F8', 298: 'F9', 299: 'F10', 300: 'F11', 301: 'F12',
+    320: 'Num0', 321: 'Num1', 322: 'Num2', 323: 'Num3', 324: 'Num4',
+    325: 'Num5', 326: 'Num6', 327: 'Num7', 328: 'Num8', 329: 'Num9',
+    334: 'Num+', 340: 'L-Shift', 341: 'L-Ctrl', 342: 'L-Alt', 343: 'L-Super',
+    344: 'R-Shift', 345: 'R-Ctrl', 346: 'R-Alt', 347: 'R-Super'
+  }
+  // 마우스 버튼(GLFW) → 표시 이름
+  var MOUSE_NAMES = {
+    0: '마우스 왼쪽', 1: '마우스 오른쪽', 2: '마우스 가운데', 3: '마우스 4', 4: '마우스 5'
+  }
+
+  function nowMs() {
+    try { var n = Date.now(); if (n) return Number(n) } catch (e) {}
+    return 0
+  }
+
+  // 키 표시 이름 — 저장된 라벨이 없거나 새 키를 처음 저장할 때 쓴다
+  function keyLabel(keyType, keyCode, fallback) {
+    var kt = String(keyType || '')
+    var code = Math.floor(Number(keyCode) || 0)
+    if (kt === 'mouse') {
+      if (MOUSE_NAMES[code]) return MOUSE_NAMES[code]
+      return '마우스 ' + (code + 1)
+    }
+    if (kt === 'keyboard') {
+      if (KEYBOARD_NAMES[code]) return KEYBOARD_NAMES[code]
+      var fb = String(fallback === undefined || fallback === null ? '' : fallback)
+      if (fb) return fb
+      return '키 ' + code
+    }
+    return ''
+  }
+
+  function emptySlot(n) {
+    return { slot: Number(n) || 1, skill: '', keyType: '', keyCode: 0, keyLabel: '' }
+  }
+  function defaultSlots() {
+    var out = []
+    for (var i = 0; i < SLOTS.length; i++) out.push(emptySlot(SLOTS[i].slot))
+    return out
+  }
+  function cloneSlot(s) {
+    if (!s) return emptySlot(1)
+    return {
+      slot: Number(s.slot) || 1,
+      skill: String(s.skill === undefined || s.skill === null ? '' : s.skill),
+      keyType: String(s.keyType === undefined || s.keyType === null ? '' : s.keyType),
+      keyCode: Math.floor(Number(s.keyCode) || 0),
+      keyLabel: String(s.keyLabel === undefined || s.keyLabel === null ? '' : s.keyLabel)
+    }
+  }
+  // 저장 파일에서 읽은 값 하나를 안전한 슬롯 모양으로 맞춘다
+  function normalizeSlot(n, raw) {
+    var out = emptySlot(n)
+    if (!raw) return out
+    try { out.skill = String(raw.skill === undefined || raw.skill === null ? '' : raw.skill).trim() } catch (eS) { out.skill = '' }
+    var kt = ''
+    try { kt = String(raw.keyType === undefined || raw.keyType === null ? '' : raw.keyType).trim() } catch (eK) { kt = '' }
+    if (kt !== 'keyboard' && kt !== 'mouse') kt = ''
+    var code = 0
+    try { code = Math.floor(Number(raw.keyCode) || 0) } catch (eC) { code = 0 }
+    if (kt === 'keyboard' && code <= 0) { kt = ''; code = 0 }
+    if (kt === 'mouse' && code < 0) { kt = ''; code = 0 }
+    out.keyType = kt
+    out.keyCode = kt ? code : 0
+    var fb = ''
+    try { fb = String(raw.keyLabel === undefined || raw.keyLabel === null ? '' : raw.keyLabel) } catch (eL) { fb = '' }
+    out.keyLabel = kt ? keyLabel(kt, code, fb) : ''
+    return out
+  }
+
+  // ── 클라이언트 다리 그릇 (SkillTab_Client_v1.js 가 채운다) ─────────
+  //   cli.open()  스킬 탭 열기 · cli.close() · cli.slotsSnapshot() · cli.debug.*
+  var cli = {}
+
+  // ── 조회 함수 — HUD 등 다른 화면도 이걸로 현재 슬롯/키를 읽는다 ────
+  function getSlots() {
+    try {
+      if (cli && typeof cli.slotsSnapshot === 'function') {
+        var s = cli.slotsSnapshot()
+        if (s && s.length) {
+          var out = []
+          for (var i = 0; i < s.length; i++) out.push(cloneSlot(s[i]))
+          return out
+        }
+      }
+    } catch (e0) {}
+    return defaultSlots()
+  }
+  function getSlot(n) {
+    var list = getSlots()
+    var want = Math.floor(Number(n) || 0)
+    for (var i = 0; i < list.length; i++) {
+      if (Number(list[i].slot) === want) return list[i]
+    }
+    return emptySlot(want || 1)
+  }
+  function keyLabelOfSlot(n) {
+    var s = getSlot(n)
+    return s ? String(s.keyLabel || '') : ''
+  }
+  function skillOfSlot(n) {
+    var s = getSlot(n)
+    return s ? String(s.skill || '') : ''
+  }
+  function slotOfSkill(skillId) {
+    var id = String(skillId === undefined || skillId === null ? '' : skillId)
+    if (!id) return 0
+    var list = getSlots()
+    for (var i = 0; i < list.length; i++) {
+      if (list[i].skill === id) return Number(list[i].slot) || 0
+    }
+    return 0
+  }
+  function bindingOfSkill(skillId) {
+    var n = slotOfSkill(skillId)
+    if (!n) return null
+    var s = getSlot(n)
+    if (!s || !s.skill) return null
+    return { slot: n, skill: s.skill, keyType: s.keyType, keyCode: s.keyCode, keyLabel: s.keyLabel }
+  }
+  // 스킬 id → 한국어 이름 (RpgSkill 이 없으면 id 그대로)
+  function skillNameOf(skillId) {
+    var id = String(skillId === undefined || skillId === null ? '' : skillId)
+    if (!id) return ''
+    try {
+      var S = (typeof global !== 'undefined' && global) ? global.RpgSkill : null
+      if (S && typeof S.byId === 'function') {
+        var sk = S.byId(id)
+        if (sk && sk.name) return String(sk.name)
+      }
+    } catch (e0) {}
+    return id
+  }
+
+  // 서버 다리 그릇 — RpgSkill_Server_v1.js 가 castByKey 를 채우고 SkillTab_Server 가 부른다
+  var srv = {}
+
+  return {
+    VERSION: VERSION,
+    CH: CH,
+    CFG_DIR: CFG_DIR,
+    CFG_FILE: CFG_FILE,
+    CFG_VERSION: CFG_VERSION,
+    SLOT_COUNT: SLOT_COUNT,
+    SLOTS: SLOTS,
+    KEYBOARD_NAMES: KEYBOARD_NAMES,
+    MOUSE_NAMES: MOUSE_NAMES,
+    nowMs: nowMs,
+    keyLabel: keyLabel,
+    emptySlot: emptySlot,
+    defaultSlots: defaultSlots,
+    cloneSlot: cloneSlot,
+    normalizeSlot: normalizeSlot,
+    getSlots: getSlots,
+    getSlot: getSlot,
+    keyLabelOfSlot: keyLabelOfSlot,
+    skillOfSlot: skillOfSlot,
+    slotOfSkill: slotOfSkill,
+    bindingOfSkill: bindingOfSkill,
+    skillNameOf: skillNameOf,
+    cli: cli,
+    srv: srv
+  }
+})()

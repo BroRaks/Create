@@ -130,7 +130,8 @@
     knight: [0, 192, 48, 48],
     armor_helmet: [48, 192, 48, 48], armor_chest: [96, 192, 48, 48],
     armor_leggings: [144, 192, 48, 48], armor_boots: [192, 192, 48, 48],
-    armor_shield: [240, 192, 48, 48]
+    armor_shield: [240, 192, 48, 48],
+    skill: [288, 192, 48, 48]
   }
   // voicegroup_parchment/icons.png — 48x48 · 8열 x 3행 (3행: mic …)
   var VOICE_IC = {
@@ -699,11 +700,12 @@
     }
   }
 
-  var HEAD_ICON = { menu: 'gear', stats: 'crest', codex: 'book', rules: 'book', keys: 'check', jobreset: 'crest' }
-  var HEAD_TITLE = { menu: '메뉴', stats: '능력치', codex: '도감', rules: '서버 안내', keys: '조작 안내', jobreset: '직업 선택' }
+  var HEAD_ICON = { menu: 'gear', stats: 'crest', skill: 'skill', codex: 'book', rules: 'book', keys: 'check', jobreset: 'crest' }
+  var HEAD_TITLE = { menu: '메뉴', stats: '능력치', skill: '스킬', codex: '도감', rules: '서버 안내', keys: '조작 안내', jobreset: '직업 선택' }
   var HEAD_SUB = {
     menu: '· 서버 메뉴와 설정',
     stats: '· RPG 레벨 · 스탯 · 직업 스킬 (RRPG 전용)',
+    skill: '· 직업 스킬 · 슬롯 · 단축키',
     codex: '· 수집 도감',
     rules: '· 이 서버의 규칙',
     keys: '· 단축키와 명령어',
@@ -1381,8 +1383,11 @@
   // 다른 화면의 7탭 독 → 이 화면(또는 기존 화면)으로
   function openTabById(id) {
     var t = String(id || '')
+    // 탭 클릭으로 화면이 바뀔 때는 '열림' 소리를 줄이고(탭 소리는 이미 났다) 같은 화면은 재사용한다
+    try { if (MC && typeof MC.markTabSwitch === 'function') MC.markTabSwitch() } catch (eMk) {}
     if (t === 'menu') return openScreen('menu')
     if (t === 'stats') return openScreen('stats')
+    if (t === 'skill') return openScreen('skill')
     if (t === 'codex') return openScreen('codex')
     if (t === 'map') return openContinentMap()
     if (t === 'character' || t === 'life' || t === 'shop' || t === 'party') {
@@ -1457,8 +1462,31 @@
   // ══════════════════════════════════════════════════════════════
   function activeTabOf(kind) {
     if (kind === 'stats' || kind === 'jobreset') return 'stats'
+    if (kind === 'skill') return 'skill'
     if (kind === 'codex') return 'codex'
     return MC.MENU_TAB
+  }
+
+  // 같은 메뉴 화면 객체를 그 자리에서 종류만 바꿔 쓴다 (탭 전환 시 닫혔다 다시 열리며 깜빡임 방지 · 개선 7)
+  function reuseScreenFor(kd) {
+    if (!currentScreen) return false
+    var curK = ''
+    try { curK = String(currentScreen.__menuKind || '') } catch (e0) { curK = '' }
+    if (!curK) return false
+    try { if (mc.screen !== currentScreen) return false } catch (e1) { return false }
+    try { currentScreen.__menuKind = kd } catch (e2) { return false }
+    try { currentScreen.__clicks = [] } catch (e3) {}
+    return true
+  }
+
+  // SkillTab_Client_v1.js 가 없을 때만 보여 주는 대체 안내 (정상 설치에선 도달하지 않는다)
+  function drawSkillFallbackBody(g, font) {
+    var BXf = 60, BYf = 46, BWf = 534, BHf = 246
+    if (!txNine(g, 'frame', 'card', BXf, BYf, BWf, BHf)) roundRect(g, BXf, BYf, BWf, BHf, 6, C.card, C.line)
+    var cx = WX + WW / 2
+    if (!txIcon(g, 'skill', cx - 32, BYf + 34, 64)) roundRect(g, cx - 24, BYf + 42, 48, 48, 5, C.sage, C.sageDk)
+    drawCenterScaled(g, font, '스킬 화면을 불러오지 못했어요', cx, BYf + 116, 1.5, C.ink, false)
+    drawCenterStr(g, font, 'SkillTab_Client_v1.js / SkillTab_Shared_v1.js 를 확인하고 게임을 재시작하세요.', cx, BYf + 146, C.inkSoft, false)
   }
 
   function openScreen(kind) {
@@ -1469,12 +1497,31 @@
       try {
         var codexCore = (typeof global !== 'undefined' && global) ? global.CodexCore : null
         if (codexCore && codexCore.cli && typeof codexCore.cli.open === 'function') {
-          if (codexCore.cli.open()) return true
+          if (codexCore.cli.open()) {
+            try { if (MC && typeof MC.takeTabSwitch === 'function') MC.takeTabSwitch() } catch (eCxT) {}
+            return true
+          }
         }
       } catch (eCodex) { console.error(logTag + '도감 화면 열기 실패: ' + eCodex) }
     }
+    // 스킬 탭 — 스킬 전용 화면(SkillTab_Client_v1.js · startup SkillTab_Shared_v1.js)에 넘긴다.
+    if (kd === 'skill') {
+      try {
+        var skillCore = (typeof global !== 'undefined' && global) ? global.SkillTabCore : null
+        if (skillCore && skillCore.cli && typeof skillCore.cli.open === 'function') {
+          if (skillCore.cli.open()) return true
+        }
+      } catch (eSkill) { console.error(logTag + '스킬 화면 열기 실패: ' + eSkill) }
+    }
     if (kd === 'stats' || kd === 'jobreset') { try { rpgRequest('sync', '') } catch (eSync) {} }
-    if (kd !== 'menu' && kd !== 'stats' && kd !== 'codex' && kd !== 'rules' && kd !== 'keys' && kd !== 'jobreset') kd = 'menu'
+    if (kd !== 'menu' && kd !== 'stats' && kd !== 'skill' && kd !== 'codex' && kd !== 'rules' && kd !== 'keys' && kd !== 'jobreset') kd = 'menu'
+    // 같은 메뉴 화면이 이미 열려 있으면 새로 만들지 않고 종류만 바꾼다 (탭 전환 깜빡임 방지)
+    if (kd !== 'jobreset' && reuseScreenFor(kd)) {
+      try { if (MC && typeof MC.clearTabSwitch === 'function') MC.clearTabSwitch() } catch (eTs0) {}
+      return true
+    }
+    var fromTab = false
+    try { if (MC && typeof MC.takeTabSwitch === 'function') fromTab = MC.takeTabSwitch() } catch (eTs) {}
     var scr = new JavaAdapter(McScreen, {
       init() { this.super$init() },
 
@@ -1506,6 +1553,7 @@
             drawHeader(g, font, k, vmx, vmy, pushClick)
             if (k === 'menu') drawMenuBody(g, font, vmx, vmy, pushClick)
             else if (k === 'stats') drawStatsBody(g, font, vmx, vmy, pushClick)
+            else if (k === 'skill') drawSkillFallbackBody(g, font)
             else if (k === 'codex') drawCodexBody(g, font, vmx, vmy)
             else if (k === 'rules' || k === 'keys') drawGuideBody(g, font, k, vmx, vmy)
           }
@@ -1538,6 +1586,7 @@
             if (act === 'back') { playSfxSet('tab'); openScreen('menu'); return true }
             if (act.indexOf('tab:') === 0) {
               playSfxSet('tab')
+              try { if (MC && typeof MC.markTabSwitch === 'function') MC.markTabSwitch() } catch (eTm) {}
               openTabById(act.substring(4))
               return true
             }
@@ -1592,7 +1641,7 @@
     currentScreen = scr
     try {
       mc.setScreen(scr)
-      playSfxSet('open')
+      if (!fromTab) playSfxSet('open')
     } catch (eSet) {
       console.error(logTag + '화면 전환 실패: ' + eSet)
       currentScreen = null

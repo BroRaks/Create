@@ -182,7 +182,7 @@
     knight: [0, 192, 48, 48], sprout: [48, 0, 48, 48], coinbag: [96, 0, 48, 48],
     map: [144, 0, 48, 48], party: [192, 0, 48, 48], calendar: [240, 96, 48, 48],
     crown: [288, 96, 48, 48], scales: [336, 96, 48, 48], mail: [0, 144, 48, 48],
-    crest: [240, 0, 48, 48], gear: [288, 0, 48, 48], book: [192, 96, 48, 48]
+    crest: [240, 0, 48, 48], gear: [288, 0, 48, 48], book: [192, 96, 48, 48], skill: [288, 192, 48, 48]
   }
   var TX = { tried: false, map: {}, n: 0, fail: 0 }
 
@@ -543,6 +543,7 @@
   var SIDE_TABS = [
     { id: 'character', label: '캐릭터', glyph: 'knight' },
     { id: 'stats', label: '능력치', glyph: 'crest' },
+    { id: 'skill', label: '스킬', glyph: 'skill' },
     { id: 'life', label: '생활', glyph: 'sprout' },
     { id: 'shop', label: '상점', glyph: 'coinbag' },
     { id: 'party', label: '파티', glyph: 'party' },
@@ -1459,7 +1460,7 @@
     playSfx('UI_BUTTON_CLICK', 1.1, 0.3)
     try { mc.setScreen(null) } catch (e0) {}
     activeAtt = null
-    if (id === 'stats' || id === 'codex' || id === 'menu') {
+    if (id === 'stats' || id === 'skill' || id === 'codex' || id === 'menu') {
       try {
         var mc0 = global.MenuCore
         if (mc0 && mc0.cli && typeof mc0.cli.openTab === 'function' && mc0.cli.openTab(id)) return true

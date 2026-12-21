@@ -403,7 +403,7 @@
     charm: [144, 48, 48, 48], back: [192, 48, 48, 48], head: [240, 48, 48, 48],
     hands: [288, 48, 48, 48], feet: [336, 48, 48, 48],
     trinket: [0, 96, 48, 48], arrow: [48, 96, 48, 48], lock: [96, 96, 48, 48],
-    check: [144, 96, 48, 48], book: [192, 96, 48, 48], calendar: [240, 96, 48, 48],
+    check: [144, 96, 48, 48], book: [192, 96, 48, 48], skill: [288, 192, 48, 48], calendar: [240, 96, 48, 48],
     crown: [288, 96, 48, 48], scales: [336, 96, 48, 48],
     mail: [0, 144, 48, 48], leggings: [48, 144, 48, 48], shield: [96, 144, 48, 48],
     sort_name: [144, 144, 48, 48], sort_count: [192, 144, 48, 48],
@@ -1533,6 +1533,7 @@
   var TABS = [
     { id: 'character', label: '캐릭터', glyph: 'knight' },
     { id: 'stats', label: '능력치', glyph: 'crest' },
+    { id: 'skill', label: '스킬', glyph: 'skill' },
     { id: 'life', label: '생활', glyph: 'sprout' },
     { id: 'shop', label: '상점', glyph: 'coinbag' },
     { id: 'party', label: '파티', glyph: 'party' },
@@ -1789,6 +1790,7 @@
   function tapTab(id) {
     if (id === 'character') { disarmReturnToChar(); return openCharacterTab() }
     if (id === 'stats') { armReturnToChar(); return openMenuCoreTab('stats') }
+    if (id === 'skill') { armReturnToChar(); return openMenuCoreTab('skill') }
     if (id === 'life') { armReturnToChar(); return openLifeTab() }
     if (id === 'shop') { armReturnToChar(); return openShopTab() }
     if (id === 'party') { armReturnToChar(); return openPartyTab() }

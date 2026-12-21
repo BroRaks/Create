@@ -1,0 +1,100 @@
+# 🎯 스킬 탭 · 슬롯 · 단축키 지정 (SkillTab v1 · 2026-12-22)
+
+인벤토리 사이드바 `능력치` 아래에 전용 **`스킬` 탭**을 추가하고, 거기서 스킬 2종을
+슬롯 2칸에 끼우고 원하는 단축키를 직접 지정해 저장할 수 있게 했다.
+지정한 키는 **RRPG 차원(`kubejs:rrpg`)** 에서만 스킬을 즉시 발동한다.
+새 단축키를 `options.txt` · `KeyMapping` 에 기본 등록하지 않는다(기본값 빈 슬롯/없음).
+
+## 1. 파일 (기능별 분리)
+
+| 파일 | 역할 |
+|---|---|
+| `kubejs/startup_scripts/SkillTab_Shared_v1.js` | **신규 · 게임 재시작 필요** — `global.SkillTabCore`: 채널 `skilltab:cast` · 저장 경로 `kubejs/config/raks_skill_keys.json` · 슬롯 2칸 기본값 · GLFW 키/마우스 버튼 라벨 표 · 조회 함수(`getSlots`·`getSlot`·`keyLabelOfSlot`·`skillOfSlot`·`slotOfSkill`·`bindingOfSkill`) · `cli`/`srv` 다리 |
+| `kubejs/client_scripts/SkillTab_Client_v1.js` | **신규** — 스킬 탭 화면(608×316 · 밝은 베이지 `#A99B84` / 잉크 `#453D33` / 올리브 `#506B3E`) · 직업 요약 · 스킬 카드 2장 · 슬롯 2칸 · 키 지정/해제/취소 · 로컬 JSON 저장/불러오기 · 지정 키 감지(`InputEvent$Key` · `InputEvent$MouseButton` · tick 폴링) → `skilltab:cast` |
+| `kubejs/server_scripts/SkillTab_Server_v1.js` | **신규** — `skilltab:cast` 수신 → `global.RpgSkill.srv.castByKey` 호출 · 무기 제한 안내 |
+| `kubejs/startup_scripts/RpgSkill_Shared_v1.js` | `srv: {}` 다리 그릇 추가 |
+| `kubejs/server_scripts/RpgSkill_Server_v1.js` | `castByKey(p, skillId, keyLabel)` · `keyCastTarget(p, skill)` 추가 + `S.srv` 노출. 기존 조건 발동 10종·`tryCast` 규칙은 그대로 |
+| `kubejs/startup_scripts/Menu_Shared_v1.js` | `TABS` 8탭(능력치 아래 `skill`) · `markTabSwitch/isTabSwitch/takeTabSwitch/clearTabSwitch` 탭 전환 표시 |
+| `kubejs/client_scripts/Menu_Client_v1.js` | `openScreen('skill')` → `SkillTabCore.cli.open()` 훅 1곳 · `openTabById('skill')` · 대체 안내 화면 · `reuseScreenFor` 같은 화면 재사용 · 탭 전환 시 열림 소리 생략 · `IC.skill = [288,192,48,48]` |
+| 12개 화면 스크립트 (`Life_Client_v19`·`Profile_Client_v31`·`Shop_Client_v21`·`Exchange_Client_v1`·`Mail_Client_v1`·`Party_Client_v2`·`Attendance_Client_v1`·`Ranking_Client_v1`·`VoiceGroup_Client_v1`·`Map_Client_v1`·`RRPG_Map_Client_v1`·`Codex_Client_v1`) + `Map_Shared_v1.js` | 탭 배열에 `{ id: 'skill', label: '스킬', glyph: 'skill' }` 추가 · 아이콘 표에 `skill: [288,192,48,48]` 추가 (`Life_Client_v19.tapTab` 에 `skill` 분기) |
+| `kubejs/assets/kubejs/textures/gui/life_parchment/icons.png` | 빈 칸 `(288,192)` 48×48 에 새 `skill` 글리프(금테 두른 남보라 마력 별 문장) 추가 — 다른 셀 픽셀 무변경 |
+
+## 2. 화면 구성 (`SkillTab_Client_v1.js`)
+
+* **왼쪽** — 현재 직업 · Lv · 마나 · 패시브 요약 + 내 직업의 액티브 스킬 2종(Lv.1 / Lv.5) 상세 카드
+  * 발동 조건 · 쿨타임 · 마나 · 계수 · 범위/반경/넉백/지속 · 해금 여부(`Lv.N 해금` / `Lv.N 잠김`)
+  * 현재 내 스탯 기준 **예상 피해/회복량** — `RpgSkill.skillPower(공격력 속성 + 직업 무기 보정, 스탯 보정, 계수, 소모 마나, 마나 몫)` 로 계산(회복진은 예상 회복, 결계는 `받는 피해 -25% · 8초`, 그림자 이동은 `이동 거리 7칸`)
+  * 각 카드의 `[슬롯 1]` / `[슬롯 2]` 버튼으로 장착(같은 슬롯을 다시 누르면 해제 · 다른 슬롯에 같은 스킬이 있으면 옮김). 잠긴 스킬은 버튼 비활성
+* **오른쪽** — 스킬 슬롯 2칸(슬롯 1 · 슬롯 2)
+  * 장착 스킬 이름 · 요약 · `[비우기]` · 키 칸(`없음` / `R` / `마우스 4` …) · `[키 지정]` · `[해제]`
+  * `[키 지정]` → `원하는 키를 누르세요 (ESC 취소 · 우클릭 해제)` 안내가 뜨고, 키보드 키(또는 마우스 버튼)를 누르면 그 키가 저장된다.
+    ESC = 캡처 취소(화면 유지) · 우클릭 = 지정 키 해제 · 다른 마우스 버튼 = 그 버튼을 단축키로 저장
+  * 같은 키를 다른 슬롯에 지정하면 이전 슬롯의 키는 해제된다(한 키가 두 슬롯에 겹치지 않게)
+* ESC = 화면 닫기(캡처 중엔 캡처 취소). 다른 독 탭으로 이동 가능.
+* 작은 화면에서는 608×316 창을 통째로 축소(`layout`).
+
+## 3. 저장 — `kubejs/config/raks_skill_keys.json`
+
+게임 폴더 기준 `kubejs/config/raks_skill_keys.json` (KubeJS 가 스크립트에 허용하는 config 저장 폴더 · 사용자 PC 로컬).
+`java.nio.file.Files` 로 읽고 쓴다(없으면 `console.info` 후 메모리에서만 동작). 바꾸는 즉시 저장하고, 월드 입장 때 다시 읽는다.
+
+```json
+{
+  "version": 1,
+  "slots": [
+    { "slot": 1, "skill": "shield_rush", "keyType": "keyboard", "keyCode": 82, "keyLabel": "R" },
+    { "slot": 2, "skill": "whirl_slash", "keyType": "mouse", "keyCode": 3, "keyLabel": "마우스 4" }
+  ]
+}
+```
+
+* `keyType` = `keyboard`(GLFW 키 코드) 또는 `mouse`(GLFW 마우스 버튼: 0 왼쪽 · 1 오른쪽 · 2 가운데 · 3 마우스 4 · 4 마우스 5)
+* 기본값은 빈 슬롯(`skill: ""`, `keyType: ""`, `keyCode: 0`, `keyLabel: ""`) — 파일이 없어도 새 단축키를 기본 등록하지 않는다.
+* 깨진 파일 · 없는 슬롯은 안전하게 무시하고 기본 빈 상태로 시작한다.
+
+## 4. 지정 키 즉시 발동
+
+1. **클라 (`SkillTab_Client_v1.js`)** — `InputEvent$Key` · `InputEvent$MouseButton` (누름 action=1) + `ClientEvents.tick` 폴링(`InputConstants.isKeyDown` · `GLFW.glfwGetMouseButton`)으로 키를 감시한다.
+   * `mc.screen != null`(GUI·채팅창 열림) 이면 보내지 않는다.
+   * 차원이 `kubejs:rrpg` 가 아니면(생활 월드 등) 보내지 않는다.
+   * 슬롯에 스킬과 키가 둘 다 있고, 같은 슬롯 150ms 디바운스 안이 아니면 `skilltab:cast { skill, slot, key }` 를 보낸다.
+2. **서버 (`SkillTab_Server_v1.js`)** — `skilltab:cast` 를 받아 `global.RpgSkill.srv.castByKey(p, skillId, keyLabel)` 호출.
+   * `castByKey` → `tryCast(p, skill, ctx, 'key')` : RRPG 차원 · 직업 일치 · Lv.1/Lv.5 해금 · 쿨타임 · 마나 · 직업/레벨 무기 제한(`RpgWeapon.restrictionOfPlayer`)을 기존 `RpgSkill` 규칙 그대로 검사한다.
+   * 대상이 필요한 스킬(뒤치기 · 번개)은 사거리 안(뒤치기 4칸 · 번개 6칸) 바라보는 쪽 가장 가까운 적을 `ctx.target` 으로 고른다. 없으면 `대상이 없어요` 안내 후 미발동(쿨타임 미소모).
+   * 무기 제한으로 막히면 `지금 든 무기로는 이 스킬을 쓸 수 없어요.` 안내(1.5초 스팸 방지).
+3. **기존 조건 발동 공존** — 방패 막기 뒤 공격 · 웅크리기 공격/우클릭 · 공중 우클릭 · 구르기 뒤 우클릭 · 적 뒤에서 공격은 `RpgSkill_Server_v1.js` 에 그대로 남아 있다.
+
+## 5. 다른 화면(HUD 등)에서 읽는 함수 — `global.SkillTabCore`
+
+```js
+SkillTabCore.getSlots()             // [{ slot, skill, keyType, keyCode, keyLabel }, ...] (복사본)
+SkillTabCore.getSlot(1)             // 슬롯 하나 (복사본)
+SkillTabCore.keyLabelOfSlot(1)      // 'R' · '마우스 4' · '' (없음)
+SkillTabCore.skillOfSlot(1)         // 'shield_rush' · '' (빈 슬롯)
+SkillTabCore.slotOfSkill('fireball')// 장착된 슬롯 번호 (0 = 미장착)
+SkillTabCore.bindingOfSkill('fireball') // { slot, skill, keyType, keyCode, keyLabel } | null
+SkillTabCore.keyLabel('keyboard', 82)   // 'R'
+SkillTabCore.skillNameOf('fireball')    // '화염구'
+SkillTabCore.cli.getSlot / keyLabelOfSlot / skillOfSlot / slotOfSkill / bindingOfSkill
+```
+
+HUD 스킬 쿨타임 슬롯은 `SkillTabCore.cli.bindingOfSkill(스킬id)` 또는 `SkillTabCore.keyLabelOfSlot(slot)` 로 지정 키 라벨을 읽어 표시하면 된다.
+조회 결과는 복사본이라 수정해도 내부 상태가 바뀌지 않는다.
+
+## 6. 개선 7 — 사이드 탭 반응 · 아이콘 통일
+
+* **깜빡임 줄이기** — `Menu_Client` 는 자기 화면(메뉴 · 능력치 · 서버 안내 · 조작 안내)을 새로 만들지 않고 `reuseScreenFor(kind)` 로 같은 Screen 객체의 종류만 바꾼다. `SkillTab_Client` 는 Screen 객체를 한 번 만들어 캐시해 다시 쓴다.
+* **소리 겹침 줄이기** — 탭 클릭 경로가 `MenuCore.markTabSwitch()` 로 표시하면, 이어서 열리는 `Menu_Client` · `SkillTab_Client` 는 '열림' 소리를 건너뛴다(탭 클릭 소리만).
+* **아이콘 통일** — 새 `skill` 글리프를 기존 `life_parchment/icons.png` 의 빈 48×48 셀에 같은 화풍으로 그려 넣어, 독(16×16) · 머리띠(18×18) · 카드(20~24px) 어디서나 기존 탭과 같은 화질로 보인다. 13개 화면 스크립트의 아이콘 표에 같은 좌표를 넣어 모든 화면에서 일관된다.
+
+## 7. QA
+
+```
+KJ_PACK=work/Create_skilltab/pack/kubejs python3 skilltab_qa/run_qa.py    # 정적 + 클라 + 서버 + 통합
+KJ_PACK=work/Create_skilltab/pack/kubejs python3 skilltab_qa/preview.py all
+KJ_PACK=work/Create_skilltab/pack/kubejs python3 audit_qa/run_all.py
+```
+
+* `skilltab_qa` — 8탭 TABS/배치 · 스킬 탭 열기 · 직업 5종 카드 · 예상 피해/회복 · 슬롯 장착/해제/이동/비우기 · 키 지정/ESC 취소/우클릭 해제/마우스 버튼 · JSON 저장/불러오기/깨진 파일 · 탭 전환 시 Screen 재사용·열림 소리 생략 · 지정 키 RRPG 발동 요청 · GUI/채팅/생활 월드 미발동 · InputEvent/tick 폴링 · `SkillTabCore` 조회 함수 · 서버 10종 즉시 발동 + 규칙 검사 + 통합(클라 페이로드 → 서버 발동).
+* 미리보기(코드 재현 이미지, 인게임 스크린샷 아님): `downloads/스킬탭_단축키_미리보기.png`, `downloads/스킬탭_단축키지정_안내_미리보기.png`, `downloads/스킬탭_법사_미리보기.png`.
+* `menu7_qa` 는 7탭 기준으로 쓰였으므로 8탭 전환 뒤에는 탭 개수 단언이 맞지 않는다(참고용).

@@ -4,7 +4,11 @@
 //         server_scripts/RpgJob_Server_v1.js · RpgLevel_Server_v1.js
 //
 // ── 무엇을 하나 ──────────────────────────────────────────────────
-//   직업 5종 × 스킬 2개(Lv.1 · Lv.5 해금). 새 단축키 없이 기존 조작으로만 발동한다.
+//   직업 5종 × 스킬 2개(Lv.1 · Lv.5 해금).
+//   2026-12-22 — 스킬 탭(SkillTab_Server · SkillTab_Client)에서 유저가 직접 지정한 슬롯 단축키로도
+//   castByKey → tryCast 경로로 즉시 발동한다(같은 규칙 · 같은 이벤트 발동은 그대로).
+//   기본 등록 단축키는 없다(options.txt · KeyMapping 무관).
+//   기존 조작 발동:
 //     전사  방패 돌진  = 방패로 막은 뒤 2.5초 안에 공격      (LivingShieldBlockEvent → AttackEntityEvent)
 //           회전 베기  = 웅크리고 공격                         (AttackEntityEvent + isCrouching)
 //     도적  뒤치기    = 적의 등 뒤에서 공격                  (AttackEntityEvent + 대상 시야각 판정)
@@ -908,6 +912,62 @@
     return null
   }
 
+  // ── 지정 단축키 즉시 발동 (스킬 탭 슬롯 · SkillTab_Client → SkillTab_Server → 여기) ──
+  //   기존 조건 발동(방패 막기 뒤 공격 · 웅크리기 · 우클릭 등)은 그대로 두고, 유저가 스킬 탭에서
+  //   슬롯에 끼우고 키를 지정해 둔 스킬만 발동 조건 없이 바로 시도한다.
+  //   직업 · RRPG 차원 · 해금 레벨 · 쿨타임 · 마나 · 직업/레벨 무기 제한은 tryCast 가 그대로 검사한다.
+  //   대상이 필요한 스킬(뒤치기 · 번개)은 사거리 안에서 바라보는 쪽의 가장 가까운 적을 고른다.
+  function keyCastTarget(p, skill) {
+    var list = entitiesAround(p)
+    var pos = posOf(p)
+    if (!pos) return null
+    var h = hLookVec(p)
+    var maxD = (skill.id === 'lightning') ? 6 : (skill.id === 'backstab' ? skill.range : (skill.range || 4))
+    if (!(maxD > 0)) maxD = 4
+    var best = null
+    var bestScore = 1e9
+    for (var i = 0; i < list.length; i++) {
+      var e = list[i]
+      if (!isAttackableMob(p, e)) continue
+      var ep = posOf(e)
+      if (!ep) continue
+      var dx = ep.x - pos.x, dy = ep.y - pos.y, dz = ep.z - pos.z
+      if (Math.abs(dy) > 3.0) continue
+      var d2 = dx * dx + dz * dz
+      if (d2 > maxD * maxD) continue
+      var d = Math.sqrt(d2)
+      var facing = d > 0.001 ? (dx * h.x + dz * h.z) / d : 1
+      if (facing < -0.25) continue   // 등 뒤의 적은 고르지 않는다
+      var score = d - facing * 1.5
+      if (score < bestScore) { bestScore = score; best = e }
+    }
+    return best
+  }
+  function castByKey(p, skillId, keyLabel) {
+    if (!p || !isPlayerLike(p)) return 'no_player'
+    if (!inRrpg(p)) return 'notrigger'
+    var skill = S.byId(String(skillId === undefined || skillId === null ? '' : skillId))
+    if (!skill) return 'no_skill'
+    var ctx = {}
+    if (skill.id === 'backstab' || skill.id === 'lightning') {
+      var target = keyCastTarget(p, skill)
+      if (!target) {
+        sayThrottle(p, 'need_target_' + skill.id, '§7[스킬] ' + skill.name + ' — 사거리 안에 대상이 없어요.', 900)
+        return 'no_target'
+      }
+      ctx.target = target
+    }
+    return tryCast(p, skill, ctx, 'key')
+  }
+  // SkillTab_Server_v1.js 가 부를 수 있게 공유 객체(S.srv)에 다리를 채운다
+  try {
+    if (S.srv) {
+      S.srv.castByKey = castByKey
+      S.srv.keyTargetOf = keyCastTarget
+      S.srv.tryCast = tryCast
+    }
+  } catch (eSrv) { warnOnce('srv', eSrv) }
+
   // ── 이벤트: 공격 (AttackEntityEvent) ─────────────────────────────
   function onAttackEntity(event) {
     var p = null
@@ -1182,5 +1242,5 @@
     })
   } catch (eReg8) { console.error(TAG + ' ServerEvents.tick 등록 실패: ' + eReg8) }
 
-  console.info(TAG + ' 로드 완료 — 직업 5종 액티브 스킬 10종 (Lv.1·Lv.5 해금 · RRPG 전용 · 법사·도사 마나 · 새 단축키 없음)')
+  console.info(TAG + ' 로드 완료 — 직업 5종 액티브 스킬 10종 (Lv.1·Lv.5 해금 · RRPG 전용 · 법사·도사 마나 · 조건 발동 + 스킬 탭 지정 키)')
 })()

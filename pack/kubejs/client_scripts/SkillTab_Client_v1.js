@@ -1,0 +1,1381 @@
+// kubejs/client_scripts/SkillTab_Client_v1.js
+// 🎯 인벤토리 스킬 탭 (v1 · 2026-12-22) — 밝은 베이지/회색(#A99B84 · #453D33) + 세이지 올리브(#506B3E)
+//
+// 필요: kubejs/startup_scripts/SkillTab_Shared_v1.js (global.SkillTabCore — 슬롯 · 키 이름 · 채널 · 조회 함수)
+//       kubejs/startup_scripts/Menu_Shared_v1.js (8탭 독 · MenuCore 다리)
+//       kubejs/startup_scripts/RpgSkill_Shared_v1.js · RpgJob_Shared_v1.js · RpgLevel_Shared_v1.js
+//       kubejs/server_scripts/SkillTab_Server_v1.js · RpgSkill_Server_v1.js (지정 키 즉시 발동)
+//
+// ── 무엇을 하나 ────────────────────────────────────────────────────
+//   왼쪽 8탭 사이드 독의 '스킬' 탭(능력치 아래)을 누르면(또는 MenuCore.cli.openTab('skill')) 이 화면이 열린다.
+//   · 왼쪽 — 현재 직업 · Lv · 마나 · 패시브 요약 + 내 직업의 액티브 스킬 2종(Lv.1 / Lv.5) 상세 카드
+//       발동 조건 · 쿨타임 · 마나 · 계수 · 범위 · 해금 여부 · 현재 내 스탯 기준 예상 피해/회복량
+//       각 카드의 [슬롯 1] / [슬롯 2] 버튼으로 스킬을 끼우거나 뺀다(같은 슬롯을 다시 누르면 해제).
+//   · 오른쪽 — 스킬 슬롯 2칸(슬롯 1 · 슬롯 2)
+//       [키 지정] → "원하는 키를 누르세요 (ESC 취소 · 우클릭 해제)" 안내가 뜨고,
+//       유저가 키보드 키(또는 마우스 버튼)를 누르면 그 키가 그 슬롯에 저장된다.
+//       ESC = 취소 · 우클릭 = 지정 키 해제. [해제] 버튼 · [비우기] 버튼도 있다.
+//       기본값은 빈 상태/없음 — 새 단축키를 options.txt · KeyMapping 에 등록하지 않는다.
+//   · 저장 — 게임 폴더 kubejs/config/raks_skill_keys.json (클라이언트 로컬 JSON, 바꾸는 즉시 저장).
+//   · 발동 — RRPG 차원(kubejs:rrpg)에서 지정 키를 누르면 skilltab:cast 로 서버에 요청해 스킬이 즉시 발동한다.
+//       채팅·GUI(어떤 Screen)가 열려 있거나 생활 월드에서는 요청하지 않는다. 서버도 RRPG 차원이 아니면 무시하고,
+//       직업 · Lv.1/Lv.5 해금 · 쿨타임 · 마나 · 직업/레벨 무기 제한은 RpgSkill 규칙을 그대로 적용한다.
+//       기존 조건 발동(방패 막기 뒤 공격 · 웅크리기 공격/우클릭 · 공중 우클릭 · 구르기 뒤 우클릭 · 적 뒤 공격)은 그대로.
+//   · 탭 전환(개선 7) — MenuCore.markTabSwitch() 로 탭 클릭임을 표시하면 '열림' 소리를 건너뛰고,
+//       같은 화면 객체를 다시 쓰므로(캐시) 닫혔다 다시 열리며 깜빡이지 않는다.
+//
+// ── 그리기 규칙 (다른 화면과 같다) ────────────────────────────────
+//   · 창 틀·8탭 독·크기(608×316)는 Menu_Client_v1.js 와 같은 텍스처(life_parchment frame·widgets·icons)를 쓴다.
+//   · g.fill 은 끝점 좌표 → fillRect 헬퍼만. 8자리 색은 |0. drawString 은 시그니처를 명시한다.
+//   · Rhino: var 만 · 화살표 함수/템플릿/구조분해 금지 · 블록 안 function 선언 금지.
+(() => {
+  'use strict'
+
+  var ST = (typeof global !== 'undefined' && global) ? global.SkillTabCore : null
+  if (!ST) {
+    console.error('[스킬탭] kubejs/startup_scripts/SkillTab_Shared_v1.js 가 없습니다. 파일을 넣고 게임을 "재시작"하세요.')
+    return
+  }
+  var MC = (typeof global !== 'undefined' && global) ? global.MenuCore : null
+  var logTag = '[스킬탭] '
+  var DIM = 'kubejs:rrpg'
+
+  var McMinecraft = Java.loadClass('net.minecraft.client.Minecraft')
+  var mc = McMinecraft.getInstance()
+  var McScreen = null
+  try { McScreen = Java.loadClass('net.minecraft.client.gui.screens.Screen') } catch (e0) { McScreen = null }
+  if (!McScreen) { console.error(logTag + 'Screen 클래스를 읽지 못했습니다.'); return }
+
+  var McSoundEvents = null
+  try { McSoundEvents = Java.loadClass('net.minecraft.sounds.SoundEvents') } catch (eS0) { McSoundEvents = null }
+  var McSimpleSound = null
+  try { McSimpleSound = Java.loadClass('net.minecraft.client.resources.sounds.SimpleSoundInstance') } catch (eS1) { McSimpleSound = null }
+  var SysClass = null
+  try { SysClass = Java.loadClass('java.lang.System') } catch (eS2) { SysClass = null }
+  var McInputConstants = null
+  try { McInputConstants = Java.loadClass('com.mojang.blaze3d.platform.InputConstants') } catch (eS3) { McInputConstants = null }
+  var GlfwCls = null
+  try { GlfwCls = Java.loadClass('org.lwjgl.glfw.GLFW') } catch (eS4) { GlfwCls = null }
+  var McAttributes = null
+  try { McAttributes = Java.loadClass('net.minecraft.world.entity.ai.attributes.Attributes') } catch (eS5) { McAttributes = null }
+
+  var errOnce = {}
+  function logOnce(key, err) {
+    if (errOnce[key]) return
+    errOnce[key] = true
+    try { console.error(logTag + key + ' 오류: ' + err) } catch (e) {}
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  // 1. 색 — 창 틀/독(C · Menu_Client 와 같은 값) + 스킬 본문(JC: 밝은 베이지/회색 + 올리브)
+  // ══════════════════════════════════════════════════════════════
+  var C = {
+    ink: (0xFF2E2A22 | 0), inkSoft: (0xFF57503F | 0), inkFaint: (0xFF7A7260 | 0),
+    paper: (0xFFC5B9A1 | 0), paperHi: (0xFFD6CCB7 | 0), paperDk: (0xFFB6AA92 | 0),
+    card: (0xFFD0C5AF | 0), cardHi: (0xFFD9CFBB | 0),
+    line: (0xFF6E6654 | 0), lineSoft: (0x886E6654 | 0), edgeDark: (0xFF4A4232 | 0),
+    sage: (0xFF506B3E | 0), sageHi: (0xFF92B27A | 0), sageDk: (0xFF33462A | 0),
+    sageDeep: (0xFF3D562F | 0), offwhite: (0xFFF4F1EA | 0), cream: (0xFFFFF9EC | 0),
+    red: (0xFFA1453C | 0), white: (0xFFFFFFFF | 0)
+  }
+  var JC = {
+    bg: (0xFFA99B84 | 0), bgHi: (0xFFB6AA94 | 0), card: (0xFFB3A690 | 0), cardHi: (0xFFC4B8A3 | 0),
+    cell: (0xFFCBC0AA | 0), sel: (0xFFDCD2BE | 0), paper: (0xFFD3C8B4 | 0),
+    ink: (0xFF453D33 | 0), inkSoft: (0xFF5C5245 | 0), inkFaint: (0xFF776C5C | 0),
+    line: (0xFF6A6151 | 0), lineSoft: (0x886A6151 | 0), edge: (0xFF3A332A | 0),
+    sage: (0xFF506B3E | 0), sageHi: (0xFF92B27A | 0), sageDeep: (0xFF3D562F | 0), sageDk: (0xFF33462A | 0),
+    sageWash: (0x22506B3E | 0), sageWashHi: (0x33506B3E | 0),
+    cream: (0xFFFFF9EC | 0), red: (0xFFA1453C | 0), gold: (0xFF8A6A22 | 0), white: (0xFFF4F1EA | 0),
+    hiLine: (0x66FFF7E8 | 0), shadow: (0x55000000 | 0)
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  // 2. 텍스처 (Menu_Client_v1.js 와 같은 파일·같은 좌표)
+  // ══════════════════════════════════════════════════════════════
+  var TEX = {
+    icons: 'kubejs:textures/gui/life_parchment/icons.png',
+    widgets: 'kubejs:textures/gui/life_parchment/widgets.png',
+    frame: 'kubejs:textures/gui/life_parchment/frame.png'
+  }
+  var TEX_SIZE = { icons: [384, 240], widgets: [256, 128], frame: [256, 256] }
+  var N9 = {
+    win: [0, 0, 12, 16],
+    card: [44, 0, 8, 8],
+    cardHi: [72, 0, 8, 8],
+    well: [100, 0, 4, 6],
+    chip: [136, 0, 5, 6],
+    shadow: [156, 0, 14, 8]
+  }
+  var WG = {
+    tab_off: [0, 52, 6, 8], tab_on: [44, 52, 6, 8], tab_hover: [88, 52, 6, 8],
+    close0: [60, 80, 14, 14], close1: [76, 80, 14, 14]
+  }
+  // life_parchment/icons.png — 48x48 셀 · 8열 x 5행
+  //   skill = (288,192) 빈 칸에 새로 그린 금테 남보라 마력 별 문장 (2026-12-22)
+  var IC = {
+    helmet: [0, 0, 48, 48], sprout: [48, 0, 48, 48], coinbag: [96, 0, 48, 48],
+    map: [144, 0, 48, 48], party: [192, 0, 48, 48], crest: [240, 0, 48, 48],
+    gear: [288, 0, 48, 48], coin: [336, 0, 48, 48],
+    necklace: [0, 48, 48, 48], ring: [48, 48, 48, 48], belt: [96, 48, 48, 48],
+    charm: [144, 48, 48, 48], back: [192, 48, 48, 48], head: [240, 48, 48, 48],
+    hands: [288, 48, 48, 48], feet: [336, 48, 48, 48],
+    trinket: [0, 96, 48, 48], arrow: [48, 96, 48, 48], lock: [96, 96, 48, 48],
+    check: [144, 96, 48, 48], book: [192, 96, 48, 48], calendar: [240, 96, 48, 48],
+    crown: [288, 96, 48, 48], scales: [336, 96, 48, 48],
+    mail: [0, 144, 48, 48], leggings: [48, 144, 48, 48], shield: [96, 144, 48, 48],
+    sort_name: [144, 144, 48, 48], sort_count: [192, 144, 48, 48],
+    sort_type: [240, 144, 48, 48], sort_merge: [288, 144, 48, 48], craft_arrow: [336, 144, 48, 48],
+    knight: [0, 192, 48, 48],
+    armor_helmet: [48, 192, 48, 48], armor_chest: [96, 192, 48, 48],
+    armor_leggings: [144, 192, 48, 48], armor_boots: [192, 192, 48, 48],
+    armor_shield: [240, 192, 48, 48],
+    skill: [288, 192, 48, 48]
+  }
+  var ICON_CELL = 48
+
+  var TX = { tried: false, map: {}, n: 0, fail: 0 }
+  function txRl(path) {
+    try {
+      var RL = Java.loadClass('net.minecraft.resources.ResourceLocation')
+      try { if (typeof RL.fromNamespaceAndPath === 'function') return RL.fromNamespaceAndPath('kubejs', path) } catch (e0) {}
+      try { return RL.parse('kubejs:' + path) } catch (e1) {}
+      return null
+    } catch (e2) { return null }
+  }
+  function txInit() {
+    if (TX.tried) return
+    TX.tried = true
+    try {
+      var rm = null
+      try { rm = mc.getResourceManager() } catch (eRm) { rm = null }
+      if (!rm) { TX.tried = false; return }
+      for (var k in TEX) {
+        try {
+          var p = String(TEX[k])
+          if (p.indexOf('kubejs:') === 0) p = p.substring(7)
+          var rl = txRl(p)
+          if (!rl) continue
+          var res = rm.getResource(rl)
+          var ok = false
+          try { ok = !!(res && res.isPresent()) } catch (eP) { ok = false }
+          if (ok) TX.map[k] = rl
+        } catch (eOne) {}
+      }
+    } catch (eAll) { TX.tried = false }
+  }
+  function txBlit(g, key, dx, dy, dw, dh, u, v, sw, sh) {
+    if (!TX.tried) txInit()
+    var rl = TX.map[key]
+    var sz = TEX_SIZE[key]
+    if (!rl || !sz) return false
+    dx = Math.round(dx); dy = Math.round(dy)
+    dw = Math.round(dw); dh = Math.round(dh)
+    if (dw <= 0 || dh <= 0 || sw <= 0 || sh <= 0) return true
+    try {
+      g.blit(rl, dx, dy, dw, dh, u, v, sw, sh, sz[0], sz[1])
+      TX.n++
+      return true
+    } catch (e) {
+      TX.fail++
+      delete TX.map[key]
+      console.error(logTag + '텍스처 blit 실패(' + key + ') → 기본 그리기로 전환: ' + e)
+      return false
+    }
+  }
+  function txNineReg(g, key, reg, x, y, w, h) {
+    if (!reg) return false
+    var sx = reg[0], sy = reg[1], c = reg[2], e = reg[3]
+    x = Math.round(x); y = Math.round(y); w = Math.round(w); h = Math.round(h)
+    if (w <= 0 || h <= 0) return true
+    var full = 2 * c + e
+    if (w < 2 * c + 2 || h < 2 * c + 2) return txBlit(g, key, x, y, w, h, sx, sy, full, full)
+    var mw = w - 2 * c
+    var mh = h - 2 * c
+    if (!txBlit(g, key, x, y, c, c, sx, sy, c, c)) return false
+    if (!txBlit(g, key, x + w - c, y, c, c, sx + c + e, sy, c, c)) return false
+    if (!txBlit(g, key, x, y + h - c, c, c, sx, sy + c + e, c, c)) return false
+    if (!txBlit(g, key, x + w - c, y + h - c, c, c, sx + c + e, sy + c + e, c, c)) return false
+    if (!txBlit(g, key, x + c, y, mw, c, sx + c, sy, e, c)) return false
+    if (!txBlit(g, key, x + c, y + h - c, mw, c, sx + c, sy + c + e, e, c)) return false
+    if (!txBlit(g, key, x, y + c, c, mh, sx, sy + c, c, e)) return false
+    if (!txBlit(g, key, x + w - c, y + c, c, mh, sx + c + e, sy + c, c, e)) return false
+    if (!txBlit(g, key, x + c, y + c, mw, mh, sx + c, sy + c, e, e)) return false
+    return true
+  }
+  function txNine(g, key, name, x, y, w, h) { return txNineReg(g, key, N9[name], x, y, w, h) }
+  function txWidgetSprite(g, reg, x, y) {
+    if (!reg) return false
+    return txBlit(g, 'widgets', x, y, reg[2], reg[3], reg[0], reg[1], reg[2], reg[3])
+  }
+  function txIcon(g, name, x, y, size) {
+    var reg = IC[name]
+    if (!reg) return false
+    var s = size || 16
+    return txBlit(g, 'icons', x, y, s, s, reg[0], reg[1], ICON_CELL, ICON_CELL)
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  // 3. 그리기 기본
+  // ══════════════════════════════════════════════════════════════
+  function fillRect(g, x, y, w, h, col) {
+    if (w <= 0 || h <= 0) return
+    try { g.fill(Math.round(x), Math.round(y), Math.round(x + w), Math.round(y + h), (col | 0)) } catch (e) {}
+  }
+  function boxBorder(g, x, y, w, h, col) {
+    if (w <= 0 || h <= 0) return
+    fillRect(g, x, y, w, 1, col)
+    fillRect(g, x, y + h - 1, w, 1, col)
+    fillRect(g, x, y, 1, h, col)
+    fillRect(g, x + w - 1, y, 1, h, col)
+  }
+  function roundRect(g, x, y, w, h, r, body, edge) {
+    if (w <= 0 || h <= 0) return
+    fillRect(g, x + r, y, w - r * 2, h, body)
+    fillRect(g, x, y + r, r, h - r * 2, body)
+    fillRect(g, x + w - r, y + r, r, h - r * 2, body)
+    if (edge === undefined || edge === null) return
+    fillRect(g, x + r, y, w - r * 2, 1, edge)
+    fillRect(g, x + r, y + h - 1, w - r * 2, 1, edge)
+    fillRect(g, x, y + r, 1, h - r * 2, edge)
+    fillRect(g, x + w - 1, y + r, 1, h - r * 2, edge)
+  }
+  var GRAD_OK = true
+  function vgrad(g, x, y, w, h, top, bot) {
+    if (w <= 0 || h <= 0) return
+    if (GRAD_OK) {
+      try {
+        g.fillGradient(Math.round(x), Math.round(y), Math.round(x + w), Math.round(y + h), top | 0, bot | 0)
+        return
+      } catch (e) { GRAD_OK = false }
+    }
+    fillRect(g, x, y, w, h, top)
+  }
+  function dashedLine(g, x, y, w, col) {
+    for (var i = 0; i < w; i += 4) fillRect(g, x + i, y, Math.min(2, w - i), 1, col)
+  }
+  function hit(mx, my, x, y, w, h) {
+    return mx >= x && mx < x + w && my >= y && my < y + h
+  }
+  function nowMs() {
+    try { var n = Date.now(); if (n) return Number(n) } catch (e) {}
+    try { if (SysClass) return Number(SysClass.currentTimeMillis()) } catch (e2) {}
+    return 0
+  }
+
+  var DRAW_STR_SIG = 'drawString(net.minecraft.client.gui.Font,java.lang.String,int,int,int,boolean)'
+  function drawStr(g, font, text, x, y, color, shadow) {
+    var s = String(text === undefined || text === null ? '' : text)
+    if (!s) return
+    var x0 = Math.round(x)
+    var y0 = Math.round(y)
+    var sh = !!shadow
+    var col = color | 0
+    try {
+      if (typeof g[DRAW_STR_SIG] === 'function') { g[DRAW_STR_SIG](font, s, x0, y0, col, sh); return }
+    } catch (e0) {}
+    try { g.drawString(font, s, x0, y0, col, sh); return } catch (e1) {}
+    try { g.drawString(font, s, x0, y0, col) } catch (e2) {}
+  }
+  var widthCache = {}
+  var widthFont = null
+  function strW(font, text) {
+    var s = String(text === undefined || text === null ? '' : text)
+    if (!s) return 0
+    if (widthFont !== font) { widthCache = {}; widthFont = font }
+    var w = widthCache[s]
+    if (w === undefined) {
+      try { w = Number(font.width(s)) || 0 } catch (e) { w = s.length * 6 }
+      widthCache[s] = w
+    }
+    return w
+  }
+  function drawTextScaled(g, font, text, x, y, scale, color, shadow) {
+    var s = String(text === undefined || text === null ? '' : text)
+    if (!s) return
+    var sc = Number(scale) || 1
+    if (sc <= 0.01) return
+    if (Math.abs(sc - 1) < 0.01) { drawStr(g, font, s, x, y, color, shadow); return }
+    try {
+      g.pose().pushPose()
+      g.pose().translate(x, y, 0)
+      g.pose().scale(sc, sc, 1)
+      drawStr(g, font, s, 0, 0, color, shadow)
+      try { g.pose().popPose() } catch (eP) {}
+      return
+    } catch (e) {}
+    drawStr(g, font, s, x, y, color, shadow)
+  }
+  function drawCenterScaled(g, font, text, cx, y, scale, color, shadow) {
+    var s = String(text === undefined || text === null ? '' : text)
+    if (!s) return
+    var w = strW(font, s) * (Number(scale) || 1)
+    drawTextScaled(g, font, s, cx - w / 2, y, scale, color, shadow)
+  }
+  function drawCenterStr(g, font, text, cx, y, color, shadow) {
+    drawCenterScaled(g, font, text, cx, y, 1, color, shadow)
+  }
+  function drawRightStr(g, font, text, right, y, color, shadow) {
+    var s = String(text === undefined || text === null ? '' : text)
+    if (!s) return
+    drawStr(g, font, s, right - strW(font, s), y, color, shadow)
+  }
+  function fit(font, text, maxW) {
+    var s = String(text === undefined || text === null ? '' : text)
+    if (maxW <= 0) return ''
+    if (strW(font, s) <= maxW) return s
+    var out = s
+    while (out.length > 1 && strW(font, out + '…') > maxW) out = out.substring(0, out.length - 1)
+    return out + '…'
+  }
+  // 한 줄에 넘치면 글자 크기를 살짝 줄여 끝까지 보여 준다(최소 배율 아래면 말줄임)
+  function drawFitLine(g, font, text, x, y, maxW, color, minScale) {
+    var s = String(text === undefined || text === null ? '' : text)
+    if (!s) return
+    var w = strW(font, s)
+    if (w <= maxW) { drawStr(g, font, s, x, y, color, false); return }
+    var sc = maxW / w
+    var lo = Number(minScale) || 0.8
+    if (sc < lo) { drawStr(g, font, fit(font, s, maxW), x, y, color, false); return }
+    drawTextScaled(g, font, s, x, y, sc, color, false)
+  }
+  function wrapText(font, text, maxW) {
+    var s = String(text === undefined || text === null ? '' : text)
+    var out = []
+    var lines = s.split('\n')
+    for (var i = 0; i < lines.length; i++) {
+      var cur = ''
+      var ln = lines[i]
+      for (var j = 0; j < ln.length; j++) {
+        var ch = ln.charAt(j)
+        if (strW(font, cur + ch) > maxW && cur.length > 0) { out.push(cur); cur = ch } else cur += ch
+      }
+      out.push(cur)
+    }
+    return out
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  // 4. 효과음
+  // ══════════════════════════════════════════════════════════════
+  function soundField(name) {
+    if (!McSoundEvents) return null
+    try {
+      var v = McSoundEvents[name]
+      if (v === undefined || v === null) return null
+      try { if (typeof v.value === 'function') return v.value() } catch (e1) {}
+      try { var inner = v.value; if (inner !== undefined && inner !== null) return inner } catch (e2) {}
+      return v
+    } catch (e3) { return null }
+  }
+  function playSfx(name, pitch, volume) {
+    try {
+      var ev = soundField(name)
+      if (!ev) return false
+      var p = Number(pitch)
+      if (!p || p <= 0 || isNaN(p)) p = 1
+      var vol = Number(volume)
+      if (!vol || vol <= 0 || isNaN(vol)) vol = 1
+      var played = false
+      try {
+        if (McSimpleSound && mc && typeof mc.getSoundManager === 'function') {
+          var mgr = mc.getSoundManager()
+          if (mgr) {
+            var inst = null
+            try { inst = McSimpleSound.forUI(ev, p) } catch (e4) { inst = McSimpleSound.forUI(ev, p, vol) }
+            if (inst) { mgr.play(inst); played = true }
+          }
+        }
+      } catch (e5) { played = false }
+      if (!played) {
+        try {
+          var pl = mc ? mc.player : null
+          if (pl && typeof pl.playSound === 'function') { pl.playSound(ev, vol, p); played = true }
+        } catch (e6) { played = false }
+      }
+      return played
+    } catch (eAll) { return false }
+  }
+  var SFX = {
+    click: [['UI_BUTTON_CLICK', 1.0, 0.33]],
+    tab: [['UI_BUTTON_CLICK', 1.24, 0.28]],
+    toggleOn: [['UI_BUTTON_CLICK', 1.1, 0.3], ['NOTE_BLOCK_PLING', 1.6, 0.12]],
+    toggleOff: [['UI_BUTTON_CLICK', 0.9, 0.28]],
+    open: [['UI_TOAST_IN', 1.02, 0.3]]
+  }
+  function playSfxSet(key) {
+    var set = SFX[key]
+    if (!set) return
+    for (var i = 0; i < set.length; i++) playSfx(set[i][0], set[i][1], set[i][2])
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  // 5. 로컬 설정 파일 — 게임 폴더 kubejs/config/raks_skill_keys.json
+  // ══════════════════════════════════════════════════════════════
+  var FileCls = null
+  try { FileCls = Java.loadClass('java.io.File') } catch (eF0) { FileCls = null }
+  var FilesCls = null
+  try { FilesCls = Java.loadClass('java.nio.file.Files') } catch (eF1) { FilesCls = null }
+  var PathsCls = null
+  try { PathsCls = Java.loadClass('java.nio.file.Paths') } catch (eF2) { PathsCls = null }
+  var CharsetsCls = null
+  try { CharsetsCls = Java.loadClass('java.nio.charset.StandardCharsets') } catch (eF3) { CharsetsCls = null }
+
+  var slots = ST.defaultSlots()
+  var captureSlot = 0
+  var cfgLoaded = false
+  var cfgWarned = false
+
+  function slotIndex(slot) {
+    var n = Math.floor(Number(slot) || 0)
+    for (var i = 0; i < slots.length; i++) {
+      if (Number(slots[i].slot) === n) return i
+    }
+    return -1
+  }
+  function slotSkill(slot) {
+    var i = slotIndex(slot)
+    return i >= 0 ? String(slots[i].skill || '') : ''
+  }
+  function slotKeyLabel(slot) {
+    var i = slotIndex(slot)
+    return i >= 0 ? String(slots[i].keyLabel || '') : ''
+  }
+  function slotKeyType(slot) {
+    var i = slotIndex(slot)
+    return i >= 0 ? String(slots[i].keyType || '') : ''
+  }
+  function slotKeyCode(slot) {
+    var i = slotIndex(slot)
+    return i >= 0 ? (Number(slots[i].keyCode) || 0) : 0
+  }
+
+  function cfgPath() {
+    if (!FileCls) return ''
+    var base = null
+    try { base = mc.gameDirectory } catch (e0) { base = null }
+    if (!base) return ''
+    try {
+      var d1 = new FileCls(base, 'kubejs')
+      var d2 = new FileCls(d1, 'config')
+      var f = new FileCls(d2, ST.CFG_FILE)
+      return String(f.getPath())
+    } catch (e1) {}
+    return ''
+  }
+  function ensureCfgDir() {
+    if (!FileCls) return
+    try {
+      var base = mc.gameDirectory
+      if (!base) return
+      var d = new FileCls(new FileCls(base, 'kubejs'), 'config')
+      if (d && typeof d.mkdirs === 'function' && typeof d.exists === 'function' && !d.exists()) d.mkdirs()
+    } catch (e) {}
+  }
+  function escJson(s) {
+    var t = String(s === undefined || s === null ? '' : s)
+    var out = ''
+    for (var i = 0; i < t.length; i++) {
+      var c = t.charAt(i)
+      if (c === '\\') out += '\\\\'
+      else if (c === '"') out += '\\"'
+      else if (c === '\n') out += '\\n'
+      else if (c === '\r') out += '\\r'
+      else if (c === '\t') out += '\\t'
+      else out += c
+    }
+    return out
+  }
+  function serializeCfg() {
+    var lines = ['{', '  "version": ' + ST.CFG_VERSION + ',', '  "slots": [']
+    for (var i = 0; i < slots.length; i++) {
+      var s = slots[i]
+      var row = '    { "slot": ' + (Number(s.slot) || (i + 1)) +
+        ', "skill": "' + escJson(s.skill) +
+        '", "keyType": "' + escJson(s.keyType) +
+        '", "keyCode": ' + (Math.floor(Number(s.keyCode)) || 0) +
+        ', "keyLabel": "' + escJson(s.keyLabel) + '" }'
+      if (i < slots.length - 1) row += ','
+      lines.push(row)
+    }
+    lines.push('  ]', '}', '')
+    return lines.join('\n')
+  }
+  function applyCfgText(text) {
+    var data = null
+    try { data = JSON.parse(String(text)) } catch (e0) { data = null }
+    if (!data) return false
+    var arr = null
+    try { arr = data.slots } catch (e1) { arr = null }
+    if (!arr || !arr.length) return false
+    var next = ST.defaultSlots()
+    var i, j
+    for (i = 0; i < arr.length; i++) {
+      var raw = arr[i]
+      if (!raw) continue
+      var n = Math.floor(Number(raw.slot) || 0)
+      if (n < 1 || n > ST.SLOT_COUNT) continue
+      for (j = 0; j < next.length; j++) {
+        if (next[j].slot === n) next[j] = ST.normalizeSlot(n, raw)
+      }
+    }
+    slots = next
+    return true
+  }
+  function loadCfg() {
+    slots = ST.defaultSlots()
+    if (!FilesCls || !PathsCls) return false
+    var path = cfgPath()
+    if (!path) return false
+    try {
+      var p = PathsCls.get(path)
+      if (!FilesCls.exists(p)) return false
+      var text = ''
+      try { text = String(FilesCls.readString(p)) } catch (e1) { text = '' }
+      if (!text) return false
+      return applyCfgText(text)
+    } catch (e2) {}
+    return false
+  }
+  function saveCfg() {
+    if (!FilesCls || !PathsCls) {
+      if (!cfgWarned) { cfgWarned = true; console.info(logTag + '파일 API 를 쓸 수 없어 단축키를 이번 실행에만 기억합니다.') }
+      return false
+    }
+    var path = cfgPath()
+    if (!path) return false
+    ensureCfgDir()
+    var text = serializeCfg()
+    try {
+      var p = PathsCls.get(path)
+      try { FilesCls.writeString(p, text); return true } catch (e1) {}
+      try { if (CharsetsCls) { FilesCls.writeString(p, text, CharsetsCls.UTF_8); return true } } catch (e2) {}
+    } catch (e3) {}
+    return false
+  }
+  function initCfg() {
+    var p = cfgPath()
+    if (!FilesCls || !PathsCls || !p) return false
+    loadCfg()
+    cfgLoaded = true
+    return true
+  }
+  initCfg()
+
+  // ── 슬롯 조작 ──────────────────────────────────────────────────
+  function equipSkill(slot, skillId) {
+    var i = slotIndex(slot)
+    if (i < 0) return false
+    var id = String(skillId === undefined || skillId === null ? '' : skillId)
+    if (!id) return false
+    if (slots[i].skill === id) {
+      // 같은 스킬을 같은 슬롯에서 다시 누르면 해제
+      slots[i].skill = ''
+      saveCfg()
+      return true
+    }
+    // 같은 스킬이 다른 슬롯에 있으면 그 슬롯을 비운다 (한 스킬이 두 슬롯에 겹치지 않게)
+    for (var k = 0; k < slots.length; k++) {
+      if (k !== i && slots[k].skill === id) slots[k].skill = ''
+    }
+    slots[i].skill = id
+    saveCfg()
+    return true
+  }
+  function unequipSlot(slot) {
+    var i = slotIndex(slot)
+    if (i < 0) return false
+    slots[i].skill = ''
+    saveCfg()
+    return true
+  }
+  function clearKey(slot) {
+    var i = slotIndex(slot)
+    if (i < 0) return false
+    slots[i].keyType = ''
+    slots[i].keyCode = 0
+    slots[i].keyLabel = ''
+    saveCfg()
+    return true
+  }
+  function bindKey(slot, keyType, keyCode) {
+    var i = slotIndex(slot)
+    if (i < 0) return false
+    var kt = String(keyType || '')
+    var code = Math.floor(Number(keyCode) || 0)
+    if (kt !== 'keyboard' && kt !== 'mouse') return false
+    if (kt === 'keyboard' && code <= 0) return false
+    if (kt === 'mouse' && code < 0) return false
+    // 같은 키가 다른 슬롯에 있으면 그 슬롯의 키를 비운다 (한 키가 두 슬롯에 겹치지 않게)
+    for (var k = 0; k < slots.length; k++) {
+      if (k !== i && slots[k].keyType === kt && slots[k].keyCode === code) {
+        slots[k].keyType = ''
+        slots[k].keyCode = 0
+        slots[k].keyLabel = ''
+      }
+    }
+    slots[i].keyType = kt
+    slots[i].keyCode = code
+    slots[i].keyLabel = ST.keyLabel(kt, code, '')
+    saveCfg()
+    return true
+  }
+  function startCapture(slot) {
+    if (slotIndex(slot) < 0) return false
+    captureSlot = Math.floor(Number(slot) || 0)
+    return true
+  }
+  function cancelCapture() {
+    captureSlot = 0
+  }
+  function slotsSnapshot() {
+    var out = []
+    for (var i = 0; i < slots.length; i++) out.push(ST.cloneSlot(slots[i]))
+    return out
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  // 6. 화면 배치 — 설계 좌표 608×316 (Menu_Client 와 같은 창 틀·8탭 독)
+  // ══════════════════════════════════════════════════════════════
+  var W = 608
+  var HT = 316
+  var WX = 48
+  var WW = 560
+  var WH = 316
+  var TAB_W = 48
+  var TAB_H = 28
+  var TAB_STEP = 30
+  var TABS = (MC && MC.TABS) ? MC.TABS : [
+    { id: 'character', label: '캐릭터', glyph: 'knight' },
+    { id: 'stats', label: '능력치', glyph: 'crest' },
+    { id: 'skill', label: '스킬', glyph: 'skill' },
+    { id: 'life', label: '생활', glyph: 'sprout' },
+    { id: 'shop', label: '상점', glyph: 'coinbag' },
+    { id: 'party', label: '파티', glyph: 'party' },
+    { id: 'codex', label: '도감', glyph: 'book' },
+    { id: 'menu', label: '메뉴', glyph: 'gear' }
+  ]
+  var DOCK_Y = 14
+  var DOCK_MENU_Y = HT - 14 - TAB_H
+  var LAY = { k: 1, ox: 0, oy: 0 }
+
+  function layout(sw, sh) {
+    var k = 1
+    var availW = sw - 12
+    var availH = sh - 8
+    if (W > availW || HT > availH) {
+      k = Math.min(availW / W, availH / HT)
+      if (k < 0.45) k = 0.45
+    }
+    LAY.k = k
+    LAY.ox = Math.round((sw - W * k) / 2)
+    LAY.oy = Math.round((sh - HT * k) / 2)
+    return LAY
+  }
+  function dockRectY(i) {
+    if (i === TABS.length - 1) return DOCK_MENU_Y
+    return DOCK_Y + i * TAB_STEP
+  }
+  function dockRect(i) { return { x: 0, y: dockRectY(i), w: TAB_W, h: TAB_H } }
+
+  // 본문 좌표
+  var BX = 60, BY = 46, BW = 534, BH = 246
+  var LX = 68, LW = 284
+  var RX = 360, RW = 226
+  var CARD1_Y = 92, CARD2_Y = 192, CARD_H = 96
+  var JOB_Y = 50, JOB_H = 38
+  var SLOT1_Y = 68, SLOT2_Y = 160, SLOT_H = 86
+
+  // ══════════════════════════════════════════════════════════════
+  // 7. 데이터 — 런타임에 실제 스크립트 표를 새로 읽는다
+  // ══════════════════════════════════════════════════════════════
+  function gObj(name) {
+    try { if (typeof global !== 'undefined' && global && global[name]) return global[name] } catch (e) {}
+    return null
+  }
+  function rpgState() {
+    try {
+      var R = gObj('RpgLevel')
+      if (R && R.cli && typeof R.cli.state === 'function') return R.cli.state()
+    } catch (e) {}
+    return null
+  }
+  var lastSyncAt = 0
+  function rpgRequestSync() {
+    var now = nowMs()
+    if (now - lastSyncAt < 2000) return
+    lastSyncAt = now
+    try {
+      var R = gObj('RpgLevel')
+      if (R && R.cli && typeof R.cli.request === 'function') R.cli.request('sync', '', '')
+    } catch (e) {}
+  }
+  function rpgJob(id) {
+    try {
+      var J = gObj('RpgJob')
+      if (J && typeof J.jobById === 'function') return J.jobById(id)
+    } catch (e) {}
+    return null
+  }
+  function skillsOfJob(jobId) {
+    var S = gObj('RpgSkill')
+    if (!S || typeof S.forJob !== 'function') return []
+    try { var l = S.forJob(jobId); return l || [] } catch (e) { return [] }
+  }
+  function skillById(id) {
+    var S = gObj('RpgSkill')
+    if (!S || typeof S.byId !== 'function') return null
+    try { return S.byId(String(id || '')) } catch (e) { return null }
+  }
+  function playerAttack() {
+    if (mc && mc.player && McAttributes && McAttributes.ATTACK_DAMAGE) {
+      try {
+        var v = Number(mc.player.getAttributeValue(McAttributes.ATTACK_DAMAGE))
+        if (isFinite(v) && v > 0) return v
+      } catch (e0) {}
+    }
+    var st = rpgState()
+    if (st) return 1 + (Number(st.str) || 0) * 0.4
+    return NaN
+  }
+  function estimateOf(skill, st) {
+    if (!skill) return NaN
+    var S = gObj('RpgSkill')
+    if (!S || typeof S.skillPower !== 'function') return NaN
+    var atk = playerAttack()
+    if (!isFinite(atk)) return NaN
+    var fix = 0
+    try { fix = Number(S.weaponFixOf(skill.job)) || 0 } catch (e1) {}
+    var bonus = 0
+    try {
+      bonus = Number(S.statBonus(skill.job,
+        st ? Number(st.str) || 0 : 0, st ? Number(st.vit) || 0 : 0,
+        st ? Number(st.agi) || 0 : 0, st ? Number(st.luk) || 0 : 0)) || 0
+    } catch (e2) {}
+    var spent = skill.manaCost > 0 ? skill.manaCost : 0
+    var v = NaN
+    try { v = Number(S.skillPower(skill.job, atk + fix, bonus, skill.coef, spent, skill.manaPower)) } catch (e3) {}
+    return v
+  }
+  function estText(skill, st) {
+    if (!skill) return ''
+    if (skill.id === 'barrier') {
+      return '받는 피해 -' + Math.round((Number(skill.reduce) || 0) * 100) + '% · ' + Math.round((Number(skill.durationTicks) || 0) / 20) + '초'
+    }
+    if (skill.id === 'shadow_step') return '이동 거리 ' + skill.range + '칸'
+    var v = estimateOf(skill, st)
+    if (!isFinite(v) || !(v > 0)) return ''
+    if (skill.id === 'heal_field') return '예상 회복 ' + v.toFixed(1)
+    return '예상 피해 ' + v.toFixed(1)
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  // 8. 공용 그리기 — 창 · 8탭 독 · 머리띠 (Menu_Client 와 같은 모양)
+  // ══════════════════════════════════════════════════════════════
+  function drawWindow(g) {
+    try { txNine(g, 'frame', 'shadow', WX - 6, -5, WW + 12, WH + 14) } catch (e0) {}
+    if (!txNine(g, 'frame', 'win', WX, 0, WW, WH)) {
+      vgrad(g, WX, 0, WW, WH, C.paperHi, C.paperDk)
+      boxBorder(g, WX, 0, WW, WH, C.edgeDark)
+      boxBorder(g, WX + 4, 4, WW - 8, WH - 8, C.line)
+    }
+    fillRect(g, WX + 12, 3, WW - 24, 1, (0x33FFF7E8 | 0))
+  }
+  function drawSideTab(g, font, x, y, tab, sel, hov) {
+    var ox = sel ? -4 : 0
+    var ow = sel ? TAB_W + 4 : TAB_W
+    var bx = x + ox
+    var reg = sel ? WG.tab_on : (hov ? WG.tab_hover : WG.tab_off)
+    if (!txNineReg(g, 'widgets', reg, bx, y, ow, TAB_H)) {
+      roundRect(g, bx, y, ow, TAB_H, 4, sel ? C.sage : (hov ? C.paperHi : C.paper), sel ? C.sageDk : C.line)
+    }
+    var isz = 16
+    var iconX = bx + Math.round((ow - isz) / 2)
+    if (!txIcon(g, tab.glyph, iconX, y + 1, isz)) fillRect(g, iconX + 3, y + 4, 10, 10, sel ? C.sageHi : C.sageDeep)
+    var label = fit(font, tab.label, ow - 4)
+    drawCenterScaled(g, font, label, bx + Math.round(ow / 2), y + TAB_H - 10, 1,
+      sel ? C.offwhite : (hov ? C.ink : C.inkSoft), false)
+  }
+  function drawDock(g, font, activeId, mx, my, pushClick) {
+    var i
+    var hovIdx = -1
+    var rects = []
+    for (i = 0; i < TABS.length; i++) {
+      var r = dockRect(i)
+      rects.push(r)
+      var sel = (TABS[i].id === activeId)
+      var hov = !sel && hit(mx, my, r.x, r.y, r.w, r.h)
+      if (hov) { hovIdx = i; continue }
+      drawSideTab(g, font, r.x, r.y, TABS[i], sel, false)
+    }
+    if (hovIdx >= 0) drawSideTab(g, font, rects[hovIdx].x, rects[hovIdx].y, TABS[hovIdx], false, true)
+    for (i = 0; i < TABS.length; i++) {
+      if (TABS[i].id === activeId) continue
+      var ar = rects[i]
+      pushClick(ar.x, ar.y, ar.w, ar.h, 'tab:' + TABS[i].id)
+    }
+  }
+  function drawHeader(g, font, mx, my, pushClick) {
+    if (!txIcon(g, 'skill', WX + 12, 10, 18)) fillRect(g, WX + 15, 13, 12, 12, C.sage)
+    drawTextScaled(g, font, '스킬', WX + 36, 8, 1.8, C.ink, false)
+    var tw = strW(font, '스킬') * 1.8
+    drawStr(g, font, '· 직업 스킬 · 슬롯 · 단축키', Math.round(WX + 36 + tw + 8), 16, C.inkSoft, false)
+    var cx = WX + WW - 26
+    var cy = 10
+    var cs = 14
+    var chov = hit(mx, my, cx, cy, cs, cs)
+    if (!txWidgetSprite(g, chov ? WG.close1 : WG.close0, cx, cy)) {
+      roundRect(g, cx, cy, cs, cs, 3, chov ? C.red : C.paperDk, C.line)
+      drawCenterStr(g, font, '✕', cx + cs / 2, cy + 3, chov ? C.offwhite : C.ink, false)
+    }
+    pushClick(cx, cy, cs, cs, 'close')
+    fillRect(g, WX + 12, 36, WW - 24, 1, (0xAA6E6654 | 0))
+    fillRect(g, WX + 12, 37, WW - 24, 1, (0x33FFF7E8 | 0))
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  // 9. 본문 — 직업 요약 · 스킬 카드 2장 · 슬롯 2칸
+  // ══════════════════════════════════════════════════════════════
+  function drawBodyBg(g) {
+    roundRect(g, BX, BY, BW, BH, 6, JC.bg, JC.edge)
+    fillRect(g, BX + 5, BY + 2, BW - 10, 1, JC.hiLine)
+    fillRect(g, BX + 3, BY + 3, 2, BH - 6, (0x22FFF7E8 | 0))
+  }
+
+  function drawJobStrip(g, font, st) {
+    var x = LX, y = JOB_Y, w = LW, h = JOB_H
+    roundRect(g, x, y, w, h, 5, JC.cardHi, JC.line)
+    fillRect(g, x + 5, y + 1, w - 10, 1, JC.hiLine)
+    if (!txIcon(g, 'skill', x + 8, y + 9, 20)) fillRect(g, x + 12, y + 13, 12, 12, JC.sage)
+    var job = (st && st.job) ? rpgJob(st.job) : null
+    var level = st ? (Number(st.level) || 1) : 1
+    var title = job ? job.label : '직업 없음'
+    drawTextScaled(g, font, title, x + 34, y + 5, 1.25, JC.ink, false)
+    var tw = strW(font, title) * 1.25
+    drawStr(g, font, 'Lv.' + level, Math.round(x + 34 + tw + 8), y + 9, JC.sageDeep, false)
+    var right = ''
+    if (job) right = job.role
+    if (st && st.manaMax > 0) {
+      var manaTxt = '마나 ' + Math.floor(Number(st.mana) || 0) + ' / ' + Math.floor(Number(st.manaMax) || 0)
+      right = (job && strW(font, manaTxt + ' · ' + job.role) <= 146) ? (manaTxt + ' · ' + job.role) : manaTxt
+    }
+    if (right) drawRightStr(g, font, fit(font, right, 146), x + w - 8, y + 9, JC.inkSoft, false)
+    var sub = job ? ('패시브: ' + job.passive) : '능력치 탭에서 직업을 선택하면 스킬 2종이 열려요'
+    if (job) drawFitLine(g, font, sub, x + 34, y + 23, w - 42, JC.inkSoft, 0.82)
+    else drawStr(g, font, fit(font, sub, w - 42), x + 34, y + 23, JC.inkFaint, false)
+  }
+
+  function drawSkillCard(g, font, mx, my, pushClick, st, idx, topY) {
+    var x = LX, y = topY, w = LW, h = CARD_H
+    var job = (st && st.job) ? rpgJob(st.job) : null
+    var list = job ? skillsOfJob(job.id) : []
+    var sk = list.length > idx ? list[idx] : null
+    roundRect(g, x, y, w, h, 5, JC.card, JC.line)
+    fillRect(g, x + 5, y + 1, w - 10, 1, JC.hiLine)
+    if (!sk) {
+      var msg = job ? (job.label + '의 ' + (idx === 0 ? 'Lv.1' : 'Lv.5') + ' 스킬 정보를 찾지 못했어요')
+        : '직업을 선택하면 이 직업의 스킬 2종이 여기에 표시돼요'
+      drawStr(g, font, fit(font, msg, w - 24), x + 12, y + 42, JC.inkFaint, false)
+      return
+    }
+    var level = st ? (Number(st.level) || 1) : 1
+    var unlocked = level >= sk.unlock
+    roundRect(g, x + 8, y + 8, 30, 30, 4, unlocked ? JC.paper : JC.cardHi, JC.line)
+    if (!txIcon(g, 'skill', x + 12, y + 12, 22)) fillRect(g, x + 16, y + 16, 10, 10, JC.sage)
+    drawTextScaled(g, font, sk.name, x + 46, y + 6, 1.25, unlocked ? JC.ink : JC.inkFaint, false)
+    drawRightStr(g, font, unlocked ? ('Lv.' + sk.unlock + ' 해금') : ('Lv.' + sk.unlock + ' 잠김'), x + w - 10, y + 10,
+      unlocked ? JC.sageDeep : JC.red, false)
+
+    var lx = x + 46
+    var infoW = w - 56
+    var tc = unlocked ? JC.inkSoft : JC.inkFaint
+    drawFitLine(g, font, '발동: ' + sk.triggerShort, lx, y + 25, infoW, tc, 0.82)
+    var lineB = '쿨타임 ' + sk.cooldownSec + '초 · ' + (sk.manaCost > 0 ? ('마나 ' + sk.manaCost) : '마나 없음') +
+      ' · 계수 ' + (sk.coef > 0 ? (Math.round(sk.coef * 100) + '%') : '—')
+    drawFitLine(g, font, lineB, lx, y + 37, infoW, tc, 0.82)
+    var lineC = '범위 ' + sk.range + '칸'
+    if (sk.radius > 0) lineC += ' · 반경 ' + sk.radius + '칸'
+    if (sk.rays) lineC += ' · ' + sk.rays + '발'
+    if (sk.knockback > 0) lineC += ' · 넉백 ' + sk.knockback
+    if (sk.reduce > 0) lineC += ' · 피해 -' + Math.round(sk.reduce * 100) + '%'
+    if (sk.durationTicks) lineC += ' · 지속 ' + (sk.durationTicks / 20) + '초'
+    drawFitLine(g, font, lineC, lx, y + 49, infoW, tc, 0.82)
+
+    // 예상 피해/회복 (현재 스탯 기준)
+    var est = unlocked ? estText(sk, st) : ('Lv.' + sk.unlock + ' 해금 후 사용 가능')
+    if (est) drawStr(g, font, fit(font, est, 148), x + 10, y + 66, unlocked ? JC.sageDeep : JC.inkFaint, false)
+
+    // 슬롯 장착 버튼 2개
+    var s
+    for (s = 1; s <= ST.SLOT_COUNT; s++) {
+      var bw = 54, bh = 18
+      var bx = (s === ST.SLOT_COUNT) ? (x + w - 8 - bw) : (x + w - 8 - bw - 4 - bw)
+      var by = y + 70
+      var equipped = slotSkill(s) === sk.id
+      var hov = unlocked && hit(mx, my, bx, by, bw, bh)
+      roundRect(g, bx, by, bw, bh, 3,
+        equipped ? (hov ? JC.sageHi : JC.sage) : (unlocked ? (hov ? JC.paper : JC.cardHi) : JC.cardHi),
+        equipped ? JC.sageDk : (unlocked ? JC.line : JC.lineSoft))
+      drawCenterStr(g, font, equipped ? ('✓ 슬롯 ' + s) : ('슬롯 ' + s), bx + bw / 2, by + 5,
+        equipped ? JC.cream : (unlocked ? JC.ink : JC.inkFaint), false)
+      if (unlocked && pushClick) pushClick(bx, by, bw, bh, 'sk:equip:' + s + ':' + sk.id)
+    }
+  }
+
+  function drawSlotCard(g, font, mx, my, pushClick, st, slot, topY) {
+    var x = RX, y = topY, w = RW, h = SLOT_H
+    var cap = (captureSlot === slot)
+    roundRect(g, x, y, w, h, 5, cap ? JC.sageWashHi : JC.card, cap ? JC.sage : JC.line)
+    fillRect(g, x + 5, y + 1, w - 10, 1, JC.hiLine)
+    roundRect(g, x + 8, y + 6, 44, 15, 3, JC.sageDeep, JC.sageDk)
+    drawCenterStr(g, font, '슬롯 ' + slot, x + 8 + 22, y + 10, JC.cream, false)
+    var skId = slotSkill(slot)
+    var sk = skId ? skillById(skId) : null
+    var nameTxt = sk ? sk.name : (skId ? skId : '비어 있음')
+    drawStr(g, font, fit(font, nameTxt, 92), x + 58, y + 10, sk ? JC.ink : JC.inkFaint, false)
+    if (skId) {
+      var ubx = x + w - 8 - 38, uby = y + 6, ubw = 38, ubh = 15
+      var uhov = hit(mx, my, ubx, uby, ubw, ubh)
+      roundRect(g, ubx, uby, ubw, ubh, 3, uhov ? JC.cardHi : JC.paper, JC.line)
+      drawCenterStr(g, font, '비우기', ubx + ubw / 2, uby + 4, uhov ? JC.ink : JC.inkSoft, false)
+      if (pushClick) pushClick(ubx, uby, ubw, ubh, 'sk:unequip:' + slot)
+      var q = sk ? ('발동: ' + sk.triggerShort + ' · 쿨 ' + sk.cooldownSec + '초') : '알 수 없는 스킬'
+      drawFitLine(g, font, q, x + 10, y + 25, w - 20, sk ? JC.inkSoft : JC.inkFaint, 0.85)
+    } else {
+      drawStr(g, font, fit(font, '왼쪽 스킬 카드의 [슬롯 ' + slot + '] 를 누르세요', w - 20), x + 10, y + 25, JC.inkFaint, false)
+    }
+
+    if (cap) {
+      roundRect(g, x + 6, y + 46, w - 12, 26, 3, JC.cream, JC.sage)
+      var prompt = '원하는 키를 누르세요 (ESC 취소 · 우클릭 해제)'
+      var pw = strW(font, prompt)
+      var psc = 1
+      if (pw > w - 20) psc = (w - 20) / pw
+      if (psc < 0.72) psc = 0.72
+      if (Math.abs(psc - 1) < 0.01) drawCenterStr(g, font, prompt, x + w / 2, y + 55, JC.sageDeep, false)
+      else drawCenterScaled(g, font, prompt, x + w / 2, y + 55, psc, JC.sageDeep, false)
+      return
+    }
+    var hasKey = !!slotKeyLabel(slot)
+    roundRect(g, x + 8, y + 46, 92, 24, 3, hasKey ? JC.cream : JC.cardHi, hasKey ? JC.line : JC.lineSoft)
+    drawCenterStr(g, font, hasKey ? slotKeyLabel(slot) : '없음', x + 8 + 46, y + 54, hasKey ? JC.ink : JC.inkFaint, false)
+    // [키 지정]
+    var kx = x + 106, ky = y + 46, kw = 62, kh = 24
+    var khov = hit(mx, my, kx, ky, kw, kh)
+    roundRect(g, kx, ky, kw, kh, 3, khov ? JC.sageHi : JC.sage, JC.sageDk)
+    drawCenterStr(g, font, '키 지정', kx + kw / 2, ky + 8, JC.cream, false)
+    if (pushClick) pushClick(kx, ky, kw, kh, 'sk:key:' + slot)
+    // [해제]
+    var cx2 = x + 172, cw = 46
+    var chov = hasKey && hit(mx, my, cx2, ky, cw, kh)
+    roundRect(g, cx2, ky, cw, kh, 3, hasKey ? (chov ? JC.cardHi : JC.paper) : JC.cardHi, hasKey ? JC.line : JC.lineSoft)
+    drawCenterStr(g, font, '해제', cx2 + cw / 2, ky + 8, hasKey ? JC.ink : JC.inkFaint, false)
+    if (hasKey && pushClick) pushClick(cx2, ky, cw, kh, 'sk:keyclear:' + slot)
+  }
+
+  function drawBody(g, font, mx, my, pushClick) {
+    var st = rpgState()
+    if (!st) rpgRequestSync()
+    drawBodyBg(g)
+    drawJobStrip(g, font, st)
+    drawSkillCard(g, font, mx, my, pushClick, st, 0, CARD1_Y)
+    drawSkillCard(g, font, mx, my, pushClick, st, 1, CARD2_Y)
+
+    // 오른쪽 — 스킬 슬롯 · 단축키
+    fillRect(g, RX, 53, 3, 8, JC.sage)
+    fillRect(g, RX + 1, 54, 1, 6, JC.sageHi)
+    drawStr(g, font, '스킬 슬롯 · 단축키', RX + 9, 52, JC.sageDeep, false)
+    var lx2 = RX + 9 + strW(font, '스킬 슬롯 · 단축키') + 8
+    if (lx2 < RX + RW) fillRect(g, lx2, 56, RX + RW - lx2, 1, (0x556A6151 | 0))
+    drawSlotCard(g, font, mx, my, pushClick, st, 1, SLOT1_Y)
+    drawSlotCard(g, font, mx, my, pushClick, st, 2, SLOT2_Y)
+
+    drawStr(g, font, '· RRPG 차원에서만 발동 (생활 월드 무시)', RX, 252, JC.inkSoft, false)
+    drawStr(g, font, '· 채팅·GUI 열림 중에는 발동하지 않아요', RX, 263, JC.inkSoft, false)
+    var saveLine = '· 저장 kubejs/config/raks_skill_keys.json'
+    var saveW = strW(font, saveLine)
+    if (saveW > RW) drawTextScaled(g, font, saveLine, RX, 274, RW / saveW, JC.inkFaint, false)
+    else drawStr(g, font, saveLine, RX, 274, JC.inkFaint, false)
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  // 10. 화면 열기 · 닫기 · 입력
+  // ══════════════════════════════════════════════════════════════
+  var currentScreen = null
+  var cachedScreen = null
+
+  function closeScreenNow() {
+    try { mc.setScreen(null) } catch (e) {}
+    if (currentScreen) currentScreen = null
+    captureSlot = 0
+  }
+  function openOtherTab(id) {
+    var t = String(id || '')
+    if (!t || t === 'skill') return true
+    playSfxSet('tab')
+    try {
+      if (MC && MC.cli && typeof MC.cli.openTab === 'function') {
+        if (MC.cli.openTab(t)) return true
+      }
+    } catch (e1) {}
+    return false
+  }
+
+  function onSlotClick(action) {
+    // sk:equip:<slot>:<skillId> | sk:unequip:<slot> | sk:key:<slot> | sk:keyclear:<slot>
+    var act = String(action || '')
+    if (act.indexOf('sk:equip:') === 0) {
+      var rest = act.substring(9)
+      var c = rest.indexOf(':')
+      if (c <= 0) return false
+      var sl = Math.floor(Number(rest.substring(0, c)) || 0)
+      var skId = rest.substring(c + 1)
+      cancelCapture()
+      equipSkill(sl, skId)
+      playSfxSet('click')
+      return true
+    }
+    if (act.indexOf('sk:unequip:') === 0) {
+      cancelCapture()
+      unequipSlot(act.substring(11))
+      playSfxSet('click')
+      return true
+    }
+    if (act.indexOf('sk:keyclear:') === 0) {
+      cancelCapture()
+      clearKey(act.substring(12))
+      playSfxSet('tab')
+      return true
+    }
+    if (act.indexOf('sk:key:') === 0) {
+      startCapture(Math.floor(Number(act.substring(7)) || 0))
+      playSfxSet('click')
+      return true
+    }
+    return false
+  }
+
+  function makeScreen() {
+    return new JavaAdapter(McScreen, {
+      init() { this.super$init() },
+
+      renderBackground(g, mx, my, partialTick) {},
+
+      render(g, mx, my, partialTick) {
+        this.super$renderBackground(g, mx, my, partialTick)
+        var font = this.font
+        var clicks = []
+        var pushClick = function (x, y, w, h, action) { clicks.push({ x: x, y: y, w: w, h: h, action: action }) }
+        var L = layout(this.width, this.height)
+        var sc = L.k
+        var vmx = (mx - L.ox) / sc
+        var vmy = (my - L.oy) / sc
+        try {
+          g.pose().pushPose()
+          g.pose().translate(L.ox, L.oy, 0)
+          if (sc !== 1) g.pose().scale(sc, sc, 1)
+        } catch (ePose) {}
+
+        try {
+          drawWindow(g)
+          drawDock(g, font, 'skill', vmx, vmy, pushClick)
+          drawHeader(g, font, vmx, vmy, pushClick)
+          drawBody(g, font, vmx, vmy, pushClick)
+        } catch (eDraw) {
+          console.error(logTag + '그리기 오류: ' + eDraw)
+        }
+
+        try { g.pose().popPose() } catch (ePop) {}
+        this.clicks = clicks
+      },
+
+      mouseClicked(mx, my, button) {
+        // 키 지정 중 — 우클릭=해제, 그 밖의 마우스 버튼=그 버튼을 단축키로 저장
+        if (captureSlot > 0) {
+          var cs = captureSlot
+          captureSlot = 0
+          if (button === 1) {
+            clearKey(cs)
+            playSfxSet('tab')
+            return true
+          }
+          if (bindKey(cs, 'mouse', button)) playSfxSet('click')
+          return true
+        }
+        try { if (this.super$mouseClicked(mx, my, button)) return true } catch (eS) {}
+        if (button !== 0) return false
+        var L = layout(this.width, this.height)
+        var vx = (mx - L.ox) / L.k
+        var vy = (my - L.oy) / L.k
+        var cl = this.clicks || []
+        for (var i = cl.length - 1; i >= 0; i--) {
+          var a = cl[i]
+          if (!a) continue
+          if (!hit(vx, vy, a.x, a.y, a.w, a.h)) continue
+          var act = String(a.action || '')
+          if (act === 'close') { playSfxSet('click'); closeScreenNow(); return true }
+          if (act.indexOf('tab:') === 0) {
+            var tid = act.substring(4)
+            if (tid !== 'skill') {
+              if (MC && typeof MC.markTabSwitch === 'function') { try { MC.markTabSwitch() } catch (eM) {} }
+              openOtherTab(tid)
+            }
+            return true
+          }
+          if (act.indexOf('sk:') === 0) { onSlotClick(act); return true }
+          return true
+        }
+        return false
+      },
+
+      keyPressed(keyCode, scanCode, modifiers) {
+        // 키 지정 중 — ESC=취소, 그 밖의 키=그 키를 단축키로 저장
+        if (captureSlot > 0) {
+          var cs = captureSlot
+          if (keyCode === 256) {
+            captureSlot = 0
+            playSfxSet('tab')
+            return true
+          }
+          captureSlot = 0
+          if (bindKey(cs, 'keyboard', keyCode)) playSfxSet('click')
+          return true
+        }
+        if (keyCode === 256) {
+          playSfxSet('click')
+          closeScreenNow()
+          return true
+        }
+        try { return this.super$keyPressed(keyCode, scanCode, modifiers) } catch (eK) { return false }
+      },
+
+      removed() {
+        if (currentScreen === this) currentScreen = null
+        captureSlot = 0
+      },
+
+      isPauseScreen() { return false }
+    }, Text.of('스킬'))
+  }
+
+  function openScreen() {
+    if (currentScreen && mc && mc.screen === currentScreen) return true
+    var fromTab = false
+    try { if (MC && typeof MC.takeTabSwitch === 'function') fromTab = MC.takeTabSwitch() } catch (eTS) {}
+    captureSlot = 0
+    if (!cachedScreen) cachedScreen = makeScreen()
+    var scr = cachedScreen
+    currentScreen = scr
+    try {
+      mc.setScreen(scr)
+      if (!fromTab) playSfxSet('open')
+    } catch (eSet) {
+      console.error(logTag + '화면 전환 실패: ' + eSet)
+      currentScreen = null
+    }
+    return true
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  // 11. 지정 단축키로 스킬 즉시 발동 (게임 중 · 화면 없을 때만)
+  // ══════════════════════════════════════════════════════════════
+  var keyDebounce = {}
+  var pollPrev = {}
+  var lastCast = { slot: 0, skill: '', key: '', at: 0 }
+  var pollWarned = false
+
+  function clientDimId() {
+    var out = ''
+    try {
+      var lv = mc ? mc.level : null
+      if (lv) {
+        try { out = String(lv.dimension().location()) } catch (e0) { out = '' }
+        if (!out || out === 'undefined') {
+          try { var d0 = lv.dimension; if (d0 !== undefined && d0 !== null) out = String(d0) } catch (e1) {}
+        }
+      }
+    } catch (e2) {}
+    if (out === 'undefined' || out === 'null') out = ''
+    return out
+  }
+  function findSlotByKey(kind, code) {
+    var kt = String(kind || '')
+    var cd = Math.floor(Number(code) || 0)
+    if (!kt) return null
+    for (var i = 0; i < slots.length; i++) {
+      var s = slots[i]
+      if (!s.skill) continue
+      if (String(s.keyType || '') !== kt) continue
+      if ((Number(s.keyCode) || 0) !== cd) continue
+      return s
+    }
+    return null
+  }
+  function canCastByKeyNow() {
+    if (!mc || !mc.player) return false
+    var scr = null
+    try { scr = mc.screen } catch (e0) { scr = null }
+    if (scr !== null && scr !== undefined) return false   // GUI · 채팅창 열림 → 발동 안 함
+    var dim = clientDimId()
+    if (!dim || dim.indexOf(DIM) < 0) return false        // RRPG 차원에서만
+    return true
+  }
+  function tryCastFromKey(kind, code) {
+    try {
+      if (!canCastByKeyNow()) return false
+      var s = findSlotByKey(kind, code)
+      if (!s) return false
+      var now = nowMs()
+      var db = keyDebounce[s.slot] || 0
+      if (now - db < 150) return false
+      keyDebounce[s.slot] = now
+      lastCast = { slot: Number(s.slot), skill: String(s.skill), key: String(s.keyLabel || ''), at: now }
+      try { mc.player.sendData(ST.CH.CAST, { skill: String(s.skill), slot: Number(s.slot), key: String(s.keyLabel || '') }) } catch (eSend) { logOnce('send', eSend); return false }
+      return true
+    } catch (e) { logOnce('cast', e); return false }
+  }
+
+  function glfwKeyDown(code) {
+    if (!McInputConstants) return false
+    try {
+      var win = null
+      try { win = mc.getWindow().getWindow() } catch (eW) { win = null }
+      if (!win) return false
+      return !!McInputConstants.isKeyDown(win, Math.floor(Number(code) || 0))
+    } catch (e) { return false }
+  }
+  function glfwMouseDown(code) {
+    if (!GlfwCls) return false
+    try {
+      var win = null
+      try { win = mc.getWindow().getWindow() } catch (eW) { win = null }
+      if (!win) return false
+      if (typeof GlfwCls.glfwGetMouseButton !== 'function') return false
+      return Number(GlfwCls.glfwGetMouseButton(win, Math.floor(Number(code) || 0))) === 1
+    } catch (e) { return false }
+  }
+  function pollTick() {
+    if (!mc || !mc.player) return
+    for (var i = 0; i < slots.length; i++) {
+      var s = slots[i]
+      if (!s.skill || !s.keyType) { pollPrev[s.slot] = false; continue }
+      var down = false
+      if (s.keyType === 'keyboard') down = glfwKeyDown(s.keyCode)
+      else if (s.keyType === 'mouse') down = glfwMouseDown(s.keyCode)
+      var prev = !!pollPrev[s.slot]
+      if (down && !prev) tryCastFromKey(s.keyType, s.keyCode)
+      pollPrev[s.slot] = down
+    }
+  }
+
+  try {
+    NativeEvents.onEvent('net.neoforged.neoforge.client.event.InputEvent$Key', function (event) {
+      try {
+        var key = 0, action = 0
+        try { key = Number(event.getKey()) } catch (e1) { key = Number(event.key) || 0 }
+        try { action = Number(event.getAction()) } catch (e2) { action = Number(event.action) || 0 }
+        if (action !== 1) return   // GLFW_PRESS 만
+        tryCastFromKey('keyboard', key)
+      } catch (e) { logOnce('key_event', e) }
+    })
+  } catch (eReg1) { console.error(logTag + ' InputEvent$Key 등록 실패: ' + eReg1) }
+
+  try {
+    NativeEvents.onEvent('net.neoforged.neoforge.client.event.InputEvent$MouseButton', function (event) {
+      try {
+        var btn = 0, act2 = 0
+        try { btn = Number(event.getButton()) } catch (e1) { btn = Number(event.button) || 0 }
+        try { act2 = Number(event.getAction()) } catch (e2) { act2 = Number(event.action) || 0 }
+        if (act2 !== 1) return   // GLFW_PRESS 만
+        tryCastFromKey('mouse', btn)
+      } catch (e) { logOnce('mouse_event', e) }
+    })
+  } catch (eReg2) { console.error(logTag + ' InputEvent$MouseButton 등록 실패: ' + eReg2) }
+
+  try {
+    if (ClientEvents.tick) {
+      ClientEvents.tick(function (event) {
+        try {
+          if (!cfgLoaded) initCfg()
+          pollTick()
+        } catch (e) { logOnce('tick', e) }
+      })
+    }
+  } catch (eReg3) { console.error(logTag + ' ClientEvents.tick 등록 실패: ' + eReg3) }
+
+  try {
+    if (ClientEvents.loggedIn) {
+      ClientEvents.loggedIn(function (event) {
+        keyDebounce = {}
+        pollPrev = {}
+        try { initCfg() } catch (e1) {}
+      })
+    }
+  } catch (eReg4) {}
+
+  // ══════════════════════════════════════════════════════════════
+  // 12. 다리 (MenuCore.cli.openTab('skill') → 이 화면 · HUD 조회 함수)
+  // ══════════════════════════════════════════════════════════════
+  try {
+    ST.cli.open = function () { return openScreen() }
+    ST.cli.close = function () { closeScreenNow() }
+    ST.cli.isOpen = function () { return !!currentScreen }
+    ST.cli.kind = function () { return currentScreen ? 'skill' : '' }
+    ST.cli.slotsSnapshot = function () { return slotsSnapshot() }
+    ST.cli.getSlots = function () { return slotsSnapshot() }
+    ST.cli.getSlot = function (n) {
+      var i = slotIndex(n)
+      return i >= 0 ? ST.cloneSlot(slots[i]) : ST.emptySlot(n)
+    }
+    ST.cli.keyLabelOfSlot = function (n) { return slotKeyLabel(n) }
+    ST.cli.skillOfSlot = function (n) { return slotSkill(n) }
+    ST.cli.slotOfSkill = function (id) {
+      var s = String(id === undefined || id === null ? '' : id)
+      if (!s) return 0
+      for (var i = 0; i < slots.length; i++) if (slots[i].skill === s) return Number(slots[i].slot) || 0
+      return 0
+    }
+    ST.cli.bindingOfSkill = function (id) {
+      var n = ST.cli.slotOfSkill(id)
+      if (!n) return null
+      return ST.bindingOfSkill(id)
+    }
+    ST.cli.debug = {
+      open: function () { return openScreen() },
+      close: function () { closeScreenNow() },
+      layout: function () { return LAY },
+      clicks: function () { return (currentScreen && currentScreen.clicks) ? currentScreen.clicks : [] },
+      screen: function () { return currentScreen },
+      capture: function () { return captureSlot },
+      slots: function () { return slotsSnapshot() },
+      equip: equipSkill,
+      unequip: unequipSlot,
+      bindKey: bindKey,
+      clearKey: clearKey,
+      startCapture: startCapture,
+      cancelCapture: cancelCapture,
+      save: saveCfg,
+      load: loadCfg,
+      cfgPath: function () { return cfgPath() },
+      serialize: function () { return serializeCfg() },
+      applyText: function (text) { return applyCfgText(text) },
+      keyLabel: function (kt, code) { return ST.keyLabel(kt, code, '') },
+      pressKey: function (kind, code) { return tryCastFromKey(kind, code) },
+      canCast: function () { return canCastByKeyNow() },
+      lastCast: function () { return lastCast },
+      setDim: function () {},
+      estimate: function (id) { return estimateOf(skillById(id), rpgState()) },
+      estText: function (id) { return estText(skillById(id), rpgState()) },
+      reset: function () {
+        slots = ST.defaultSlots()
+        captureSlot = 0
+        keyDebounce = {}
+        pollPrev = {}
+        lastCast = { slot: 0, skill: '', key: '', at: 0 }
+      }
+    }
+  } catch (eCl) {
+    console.error(logTag + '다리 연결 실패: ' + eCl)
+  }
+
+  console.info(logTag + '클라 v1 준비 완료 (스킬 탭 — 슬롯 2칸 · 단축키 지정 · RRPG 즉시 발동 · 8탭 독)')
+})()

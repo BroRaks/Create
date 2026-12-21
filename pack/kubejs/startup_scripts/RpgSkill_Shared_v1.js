@@ -25,7 +25,8 @@
 //   궁수  관통 사격(Lv.1 · 웅크리고 활 우클릭)      · 다중 사격(Lv.5 · 공중에서 활 우클릭)
 //   법사  화염구(Lv.1 · 지팡이 우클릭, 마나 25)     · 번개(Lv.5 · 공중에서 공격, 마나 35)
 //   도사  회복진(Lv.1 · 웅크리고 우클릭, 마나 30)   · 결계(Lv.5 · 공중에서 우클릭, 마나 40)
-//   · 새 단축키는 없다. 전부 기존 공격·우클릭·구르기·방패 막기 상태로만 발동한다.
+//   · 새 단축키는 기본으로 등록하지 않는다(2026-12-22: 스킬 탭에서 유저가 직접 지정한 키만 SkillTab 이 발동).
+//     전부 기존 공격·우클릭·구르기·방패 막기 상태로만 발동한다.
 //   · 전사·도적·궁수는 마나 없이 쿨타임만, 법사·도사는 마나를 쓴다.
 //   · 모든 스킬은 RRPG 차원(kubejs:rrpg) 안에서만 발동한다.
 //
@@ -192,6 +193,8 @@ global.RpgSkill = (function () {
     coefOf: coefOf,
     weaponFixOf: weaponFixOf,
     statBonus: statBonus,
-    skillPower: skillPower
+    skillPower: skillPower,
+    // 서버 다리 그릇 — RpgSkill_Server_v1.js 가 castByKey 를 채운다 (SkillTab_Server 가 지정 단축키로 부름)
+    srv: {}
   }
 })()

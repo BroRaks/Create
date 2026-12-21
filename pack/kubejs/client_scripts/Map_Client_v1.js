@@ -77,6 +77,7 @@
   var TABS = [
     { id: 'character', label: '캐릭터', glyph: 'knight' },
     { id: 'stats', label: '능력치', glyph: 'crest' },
+    { id: 'skill', label: '스킬', glyph: 'skill' },
     { id: 'life', label: '생활', glyph: 'sprout' },
     { id: 'shop', label: '상점', glyph: 'coinbag' },
     { id: 'party', label: '파티', glyph: 'party' },
@@ -2563,7 +2564,7 @@
       try { if (cli.tapTab(id)) return true } catch (e1) { }
     }
     // 폴백 — Life_Client_v19 이 없을 때도 탭이 동작하게
-    if (id === 'stats' || id === 'codex' || id === 'menu') {
+    if (id === 'stats' || id === 'skill' || id === 'codex' || id === 'menu') {
       try {
         var mc0 = global.MenuCore
         if (mc0 && mc0.cli && typeof mc0.cli.openTab === 'function' && mc0.cli.openTab(id)) return true
