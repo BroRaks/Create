@@ -7,7 +7,7 @@ NeoForge 1.21.1 / KubeJS 2101.7.2. 인벤토리 7탭 사이드 독(`도감` 탭)
 
 | 파일 | 역할 |
 |---|---|
-| `kubejs/startup_scripts/Codex_Shared_v1.js` | **신규 (게임 재시작 필요)** — `global.CodexCore`: 분류 3종 · 직업 필터 7종 · 등급 4단계 · 공용 검 이름 폴백 · 직업 이름 폴백 · `NO_CRAFT`(제작 차단 무기 71종) · 구역별 몬스터 표(`ZONE_MONSTERS`) · 구역 안내 문구 · `cli` 다리 그릇 |
+| `kubejs/startup_scripts/Codex_Shared_v1.js` | **신규 (게임 재시작 필요)** — `global.CodexCore`: 분류 3종 · 직업 필터 7종 · 등급 4단계(일반·고급·희귀·전설) · 공용 검 이름 폴백 · 직업 이름 폴백 · `NO_CRAFT`(제작 차단 무기 71종) · 구역별 몬스터 표(`ZONE_MONSTERS`) · 구역 안내 문구 · `cli` 다리 그릇 |
 | `kubejs/client_scripts/Codex_Client_v1.js` | **신규** — 도감 화면 (608×316 · 창 틀·7탭 독·머리띠는 `Menu_Client_v1.js` 와 같은 텍스처·좌표) |
 | `kubejs/client_scripts/Menu_Client_v1.js` | **최소 연결 1곳** — `openScreen('codex')` 맨 앞에서 `CodexCore.cli.open()` 이 있으면 넘긴다. 없으면 기존 `도감은 준비 중입니다` 화면 그대로 |
 | `docs/codex.md` | 이 문서 |
@@ -53,7 +53,10 @@ NeoForge 1.21.1 / KubeJS 2101.7.2. 인벤토리 7탭 사이드 독(`도감` 탭)
     모드 무기 = `NO_CRAFT` 면 `제작 차단 · 드롭·보상 획득`, 아니면 `모드 획득 (드롭·전리품·제작)`.
     둘째 줄에 사용 범위(`전 차원 · 전 직업 공용` 또는 `RRPG에서 {직업} 전용 · 생활 월드는 자유`).
 * **등급** — 커스텀 정의 `grade`/`rarity` → 없으면 `ItemStack.getRarity()`(common/uncommon/rare/epic)를
-  노말 · 고급 · 레어 · 에픽으로 표시(색은 `Forge_Shared_v5.js` 등급 색 계열의 밝은 종이용 글자색).
+  **일반 · 고급 · 희귀 · 전설** 로 표시한다 (`RpgCustomWeapons.RARITY_LABEL` 과 같은 라벨 · 색은 `Forge_Shared_v5.js` 등급 색 계열의 밝은 종이용 글자색).
+* **확장 무기 반영**: `32a8b57` 의 커스텀 RPG 무기 49종(도적·궁수·법사·도사 각 20종 — `RpgCustomWeapons_Shared_v1.js`)은
+  `RpgWeapon.JOB_WEAPONS` 에도 들어 있어 도감에 자동으로 172종(공용 6 · 전사 86 · 도적 20 · 궁수 20 · 법사 20 · 도사 20)이 뜨고,
+  이름·등급·공격력/공속(`atk`/`spd`)은 `RpgCustomWeapons.WEAPONS` 정의에서 읽는다.
 
 ### ② 직업 · 스킬 도감
 
@@ -92,8 +95,8 @@ NeoForge 1.21.1 / KubeJS 2101.7.2. 인벤토리 7탭 사이드 독(`도감` 탭)
 ## QA
 
 ```
-KJ_PACK=work/Create_codex/pack/kubejs python3 codex_qa/run_qa.py     # 398/398 PASS
-KJ_PACK=work/Create_codex/pack/kubejs python3 audit_qa/run_all.py    # 9/9 PASS (Rhino 파스 67파일 0오류 · 로드 스모크 client 67 PASS)
+KJ_PACK=work/Create_codex/pack/kubejs python3 codex_qa/run_qa.py     # 415/415 PASS
+KJ_PACK=work/Create_codex/pack/kubejs python3 audit_qa/run_all.py    # 9/9 PASS (Rhino 파스 110파일 0오류 · 로드 스모크 client 69 PASS)
 KJ_PACK=work/Create_codex/pack/kubejs python3 codex_qa/preview.py    # 미리보기 (downloads/도감탭_*.png)
 ```
 
@@ -101,13 +104,14 @@ KJ_PACK=work/Create_codex/pack/kubejs python3 codex_qa/preview.py    # 미리보
   데이터(`NO_CRAFT` ↔ `NoGearCraft` ∩ 무기 · 몬스터 수치 ↔ 스폰 스크립트 상수·소환 NBT · `ZONE_LEVELS`) ·
   무기 탭(필터 7종 전환·검색 영문/한글/없음/지우기·페이지 버튼/휠/끝·셀 선택·상세) ·
   동적 로딩(`RpgWeapon.JOB_WEAPONS` 나중 추가 · `RpgCustomWeapons` 배열/맵 · 중복 0 · 제거 시 복귀) ·
+  확장 커스텀 무기 상세(`kubejs:kagura_dagger` = 제사의 춤검 · 전설 · 9.4/2.8 · 직업별 20종 이상) ·
   직업 탭 5직업 전부(글자 잘림 없음) · 구역 탭(안전지대·4구역·POI 동적·포자쟁이 2종·몬스터 없는 구역) ·
   화면 동작(검색칸 좌표·포커스·타이핑·백스페이스·ESC 두 번·독 탭 이동·닫기·480×270 축소·클릭 영역 캔버스 안·Menu_Client 폴백).
-* `codex_qa/preview.py` — `menu7_qa/preview.py` 렌더 엔진 + 모드 jar 아이콘(`/workspace/tmp/weaponlock/mods_all`).
-  코드 재현 이미지(인게임 스크린샷 아님). 미리보기 목의 등급·툴팁 수치는 `codex_qa/names.js` (실제 게임은 `getRarity()`/`getTooltipLines()`).
-  * `downloads/도감탭_무기_미리보기.png` (전사 필터 · 전사 검)
+* `codex_qa/preview.py` — `menu7_qa/preview.py` 렌더 엔진 + 모드/커스텀 아이콘(`pack/kubejs/assets` · `/workspace/tmp/weaponlock/mods_all`).
+  코드 재현 이미지(인게임 스크린샷 아님). 미리보기 목의 등급·툴팁 수치는 `codex_qa/names.js` (실제 게임은 `getRarity()`/`getTooltipLines()` + `RpgCustomWeapons` 정의).
+  * `downloads/도감탭_무기_미리보기.png` (도적 필터 · 확장 커스텀 무기 「제사의 춤검」 선택)
   * `downloads/도감탭_직업스킬_미리보기.png` (전사)
   * `downloads/도감탭_구역몬스터_미리보기.png` (1구역 초원)
-  * `downloads/도감탭_무기_전체_미리보기.png` · `downloads/도감탭_무기_검색_미리보기.png` (보너스)
+  * `downloads/도감탭_무기_전사_미리보기.png` · `downloads/도감탭_무기_전체_미리보기.png` · `downloads/도감탭_무기_검색_미리보기.png` (보너스)
 * 미검증: 실제 NeoForge 클라이언트에서의 인게임 확인(EditBox 한글 입력·툴팁 읽기·아이콘 렌더). `menu7_qa/run_qa.py` 의
   5건 실패(`Menu_Client 8자리 색 |0` · 카드 12개 · 능력치 글자 3건)는 이 작업 전 `main` 기준선부터 있던 것으로, 도감 훅과 무관하다.

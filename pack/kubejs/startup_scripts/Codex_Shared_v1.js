@@ -34,12 +34,13 @@ global.CodexCore = (function () {
   var JOB_IDS = ['warrior', 'rogue', 'archer', 'mage', 'shaman']
 
   // ── 아이템 등급(희귀도) — 바닐라 ItemStack.getRarity() 4단계 ──────
+  //   라벨은 RpgCustomWeapons_Shared_v1.js 의 RARITY_LABEL 과 같은 값(일반 · 고급 · 희귀 · 전설).
   //   color = 밝은 종이 위에 쓰는 글자색 · dot = 작은 표식 · hi = 강조
   var RARITY = {
-    common: { id: 'common', label: '노말', color: (0xFF5E5A52 | 0), dot: (0xFF9A9488 | 0), hi: (0xFFD8DEE9 | 0) },
+    common: { id: 'common', label: '일반', color: (0xFF5E5A52 | 0), dot: (0xFF9A9488 | 0), hi: (0xFFD8DEE9 | 0) },
     uncommon: { id: 'uncommon', label: '고급', color: (0xFF2C7A52 | 0), dot: (0xFF49A874 | 0), hi: (0xFFB6F0CE | 0) },
-    rare: { id: 'rare', label: '레어', color: (0xFF2A5FA8 | 0), dot: (0xFF4A8FDB | 0), hi: (0xFFC3E2FF | 0) },
-    epic: { id: 'epic', label: '에픽', color: (0xFF6E3AA6 | 0), dot: (0xFF9A54D6 | 0), hi: (0xFFEBD2FF | 0) }
+    rare: { id: 'rare', label: '희귀', color: (0xFF2A5FA8 | 0), dot: (0xFF4A8FDB | 0), hi: (0xFFC3E2FF | 0) },
+    epic: { id: 'epic', label: '전설', color: (0xFF9A4A14 | 0), dot: (0xFFE0702A | 0), hi: (0xFFFFD3AE | 0) }
   }
 
   // ── 공용 기본 검 6종의 한국어 이름 (이름을 못 읽을 때의 폴백) ────
