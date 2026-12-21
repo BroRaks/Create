@@ -987,7 +987,7 @@
       }
     }
     if (!ok) {
-      st.msg = '음성 설정은 C 키로 열 수 있습니다.'
+      st.msg = '음성 설정은 메뉴 › 마이크 설정에서 열 수 있습니다.'
       st.msgKind = ''
       st.msgAt = Date.now()
     }
@@ -3083,6 +3083,7 @@
     return true
   }
   CLI.isOpen = function () { return !!(currentScreen && mc.screen === currentScreen) }
+  CLI.openVoiceSettings = function () { return openVoiceSettings() }
   CLI.state = st
   // QA·미리보기용 — 화면의 입력칸 · 클릭 영역 · 레이아웃
   CLI.debug = {

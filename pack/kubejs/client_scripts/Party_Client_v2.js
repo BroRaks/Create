@@ -1045,7 +1045,7 @@
       }
     }
     if (!ok) {
-      st.msg = '음성 설정은 C 키로 열 수 있습니다.'
+      st.msg = '음성 설정은 메뉴 › 마이크 설정에서 열 수 있습니다.'
       st.msgKind = ''
       st.msgAt = Date.now()
     }
@@ -1640,7 +1640,7 @@
     }
 
     // 아래 — 음성 설정 바로가기 (오른쪽)
-    var vsLabel = '음성 설정 C'
+    var vsLabel = '음성 설정'
     var vsW = Math.round(textW(font, vsLabel))
     var vsX = right - vsW
     var vsY = p.y + p.h - 17

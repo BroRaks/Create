@@ -69,6 +69,7 @@ global.MenuCore = (function () {
 
   // ── 메뉴 왼쪽 아이콘 카드 ──────────────────────────────────
   //   icon 은 life_parchment/icons.png 아이콘 이름, voiceIcons 쪽은 atlas:'voice'.
+  //   mic(마이크 설정) = Plasmo Voice 음성 설정 화면(예전 C 단축키) — 2026-12-21 형락님
   //   실제 서버에 있는 기능만 — 누르면 바로 그 화면이 열린다.
   var CATEGORIES = [
     {
@@ -94,7 +95,8 @@ global.MenuCore = (function () {
       items: [
         { id: 'rules', label: '서버 안내', icon: 'book' },
         { id: 'keys', label: '조작 안내', icon: 'check' },
-        { id: 'pause', label: 'ESC 메뉴', icon: 'gear' }
+        { id: 'pause', label: 'ESC 메뉴', icon: 'gear' },
+        { id: 'mic', label: '마이크 설정', icon: 'wave', atlas: 'voice' }
       ]
     }
   ]

@@ -60,6 +60,7 @@
 | 안내 · 기타 | 서버 안내 | 같은 창에서 서버 규칙 안내 화면 (뒤로가기 `← 메뉴로`) |
 | | 조작 안내 | 같은 창에서 단축키 · 명령어 안내 화면 |
 | | ESC 메뉴 | 일시정지 메뉴 (`PauseScreen` → `Pause_Client_v1` 이 가로챔) |
+| | 마이크 설정 | Plasmo Voice 음성 설정 화면 (`VoiceGroupShared.cli.openVoiceSettings()` → `VoiceSettingsScreen`) — 예전 `C` 단축키에서 옮김 |
 
 ### 오른쪽 `켜고 끄기` — 실제로 동작하는 설정 5종
 
@@ -101,7 +102,8 @@
 |---|---|
 | `kubejs/startup_scripts/Menu_Shared_v1.js` | **신규 (게임 재시작 필요)** — 7탭 · 카드 · 설정 정의 · 채널(`menu:pref`/`menu:open`) · `global.MenuCore` 그릇 |
 | `kubejs/server_scripts/Menu_Server_v1.js` | **신규** — `/메뉴` 명령 · `menu:pref` 설정 저장 |
-| `kubejs/client_scripts/Menu_Client_v1.js` | **신규** — 메뉴 · 능력치 · 도감 · 서버 안내 · 조작 안내 화면 · 설정 파일 · 다리 |
+| `kubejs/client_scripts/Menu_Client_v1.js` | **신규** — 메뉴 · 능력치 · 도감 · 서버 안내 · 조작 안내 화면 · 설정 파일 · 다리 (2026-12-21 `마이크 설정` 카드 추가) |
+| `kubejs/client_scripts/VoiceSettingsKey_Client_v1.js` | **신규 (2026-12-21)** — Plasmo Voice `key.plasmovoice.settings` 마인크래프트 키매핑이 `C` 면 실행 중 한 번 `unknown` 으로 풀고 `options.txt` 를 저장 (C 단축키 제거) |
 | `client_scripts/{Chat,ItemCleanup,HotkeyLayout,JeiToggle}_Client_*.js` | 설정 연동 (채팅 기본 탭 · 청소 배너 · 겹친 키 · JEI) |
 | `server_scripts/ItemCleanup_Server_v1.js` | 청소 알림음 끔(`raks_menu_cleanupSound=0`)이면 소리 건너뜀 |
 | `client_scripts/{Life,Profile,Shop,Exchange,Mail,Party,Attendance,Ranking,VoiceGroup,Map}_Client_*.js` | 7탭 배열 · 활성 탭 · 새 화면 이동 |

@@ -10,7 +10,7 @@
 //   · 참고 사진의 2분할 구조 — 왼쪽: 분류별 4열 아이콘 카드 그리드 / 오른쪽: '켜고 끄기' 스위치 목록
 //     ① 소통 · 경제 : 우편함(/우편함) · 출석(/출석) · 거래소(/거래소) · 랭킹(/랭킹)
 //     ② 이동 · 모험 : 지도(/대륙지도 — RRPG 대륙지도) · 영토 보호(/청크) · 그룹 보이스(그룹 보이스 UI) · 이름변경(/이름변경)
-//     ③ 안내 · 기타 : 서버 안내 · 조작 안내 · ESC 메뉴(일시정지 메뉴)
+//     ③ 안내 · 기타 : 서버 안내 · 조작 안내 · ESC 메뉴(일시정지 메뉴) · 마이크 설정(Plasmo Voice 음성 설정)
 //   · 오른쪽 '켜고 끄기' — 실제로 동작하는 설정만 (startup Menu_Shared.SETTINGS):
 //       청소 알림음   : 서버 ItemCleanup 이 카운트다운 소리를 낼지 (menu:pref 로 서버에 전달)
 //       청소 배너     : ItemCleanup_Client 가 화면 아래 배너를 그릴지 (MenuCore.cfg)
@@ -1362,6 +1362,25 @@
         mc.setScreen(new PS(true))
         return true
       } catch (e1) {}
+      return false
+    }
+    if (t === 'mic') {
+      // 예전 C 단축키(key.plasmovoice.settings)를 빼고 메뉴 › 마이크 설정으로 옮겼다
+      try {
+        var vgMic = global.VoiceGroupShared
+        if (vgMic && vgMic.cli && typeof vgMic.cli.openVoiceSettings === 'function') {
+          if (vgMic.cli.openVoiceSettings()) return true
+        }
+      } catch (eMic0) {}
+      try {
+        var pvInst = Java.loadClass('su.plo.voice.client.ModVoiceClient').INSTANCE
+        var pvScr = Java.loadClass('su.plo.voice.client.gui.settings.VoiceSettingsScreen')
+        if (pvInst && pvScr) {
+          closeScreenNow()
+          mc.setScreen(new pvScr(pvInst))
+          return true
+        }
+      } catch (eMic1) {}
       return false
     }
     closeScreenNow()

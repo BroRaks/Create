@@ -68,7 +68,8 @@ GLFW 키 직접 판정이라 키매핑 화면에서 바꿔도 그대로 동작�
 |---|---|
 | `kubejs/startup_scripts/VoiceGroup_Shared_v1.js` | 채널(`vg:state`·`vg:act`) · 동작 이름(`ACT`) · 탭 · 입력 모드 3종 · `PV.ACTIVATION='groups'` · 글자 정리(`esc`/`cleanText`) · 상태 줄 인코딩/디코딩 · `global.VoiceGroupShared` |
 | `kubejs/server_scripts/VoiceGroup_Server_v1.js` | pv-addon-groups `GroupsApi` 연동 · 그룹 생성/초대/수락/거절/가입/신청/추방/위임/나가기/해산/설정 · 채팅 클릭 단추 알림 · 스윕(초대 알림·이름 캐시·신청 정리) · `/그룹` 명령 · 열린 화면에 1초마다 상태 푸시 |
-| `kubejs/client_scripts/VoiceGroup_Client_v1.js` | `` ` `` 키 창(9탭 독 · 헤더 · 그룹원 카드 · 4탭/2탭 · 확인 창 · 입력칸 · 토스트) · G 키 그룹 보이스 입력 모드 토글 · Plasmo Voice `groups` 활성화 입력 모드/켜고 끄기 · 음성 설정 화면 열기 · G·`` ` `` 겹침 키매핑 정리 |
+| `kubejs/client_scripts/VoiceGroup_Client_v1.js` | `` ` `` 키 창(9탭 독 · 헤더 · 그룹원 카드 · 4탭/2탭 · 확인 창 · 입력칸 · 토스트) · G 키 그룹 보이스 입력 모드 토글 · Plasmo Voice `groups` 활성화 입력 모드/켜고 끄기 · 음성 설정 화면 열기(`cli.openVoiceSettings`) · G·`` ` `` 겹침 키매핑 정리 |
+| `kubejs/client_scripts/VoiceSettingsKey_Client_v1.js` | **신규 (2026-12-21)** — 음성 설정에 묶여 있던 `C` 키매핑(`key.plasmovoice.settings`)을 실행 중 한 번 `unknown` 으로 풀어 `options.txt` 에 저장 |
 | `kubejs/client_scripts/HotkeyLayout_Client_v1.js` | 기존 유저 1회 단축키 정리 — G·P·J·H·`` ` `` 에 묶인 키매핑 해제 · 제트팩 엔진 J · 호버 H · `config/.raks-hotkeys-v1.txt` 기록으로 1회만 |
 | `kubejs/assets/kubejs/textures/gui/voicegroup_parchment/icons.png` | 384×144 (48×48 셀 8열×3행) — 행 0~1 = `party_parchment/icons.png` 14종 그대로, 행 2 = 새 보이스 아이콘 8종(`mic` `micOff` `speaker` `speakerOff` `globe` `gear` `wave` `inbox`) |
 | `party_parchment/*` · `life_parchment/*` | 틀·단추·토글·닫기·얼굴틀 / 사이드 9탭 판·아이콘을 그대로 참조 (새로 만들지 않음) |
@@ -152,6 +153,7 @@ client/server 스크립트는 `global` 에 새 키를 만들지 않습니다(sta
   제트팩 두 키를 `J` · `H` 로 맞춘 뒤 `KeyMapping.resetMapping()` · `options.save()` 하고 `config/.raks-hotkeys-v1.txt` 를 남깁니다
   (그 뒤 유저가 게임 설정에서 바꾼 키는 다시 덮지 않음). `VoiceGroup_Client_v1` 의 `applyGKeyFix` 도 `G · `` ` `` 겹침을 한 번 더 정리합니다.
   Plasmo Voice 기본 단축키(M·C·마우스)에는 `G` · `` ` `` 가 없습니다.
+  (2026-12-21 형락님 — 음성 설정을 열던 `C` 키(`key.plasmovoice.settings`)는 빼고, 음성 설정 화면은 **메뉴 › 마이크 설정** 카드가 엽니다. `VoiceSettingsKey_Client_v1.js` 가 그 키매핑을 `unknown` 으로 풀고, `Menu_Client_v1.js` 가 `VoiceGroupShared.cli.openVoiceSettings()` 로 엽니다.)
 - 서버 응답이 없어도 `` ` `` 를 누른 뒤 3초가 지나면 빈 화면으로라도 열립니다.
 
 ## QA
