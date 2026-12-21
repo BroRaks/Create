@@ -1,0 +1,256 @@
+// kubejs/server_scripts/RpgCombatHud_Server_v1.js
+// ⚔️ RRPG 전투 HUD — 스킬 2종 쿨타임 · 직업/레벨/마나 서버 동기화 (v1 · 2026-12-22)
+//   필요: startup_scripts/RpgJob_Shared_v1.js · RpgLevel_Shared_v1.js · RpgSkill_Shared_v1.js
+//   받는 곳: client_scripts/RpgHud_Client_v1.js (NetworkEvents.dataReceived 'rpg:hud_cd')
+//
+// ── 무엇을 하나 ──────────────────────────────────────────────────
+//   · RpgSkill_Server_v1.js 가 플레이어 persistentData 에 남기는 스킬 쿨타임 키
+//       raks_skill_cd_<스킬id> = 끝나는 시각(ms, long)
+//     를 그대로 읽어(수정하지 않음), 현재 직업의 스킬 2종(Lv.1 슬롯 · Lv.5 슬롯)의
+//     남은 쿨타임 · 총 쿨타임 · 직업 · 레벨 · 마나를 rpg:hud_cd 패킷으로 보낸다.
+//   · 접속 · 부활 · 차원 이동 · 직업 변경 · 쿨타임 시작 때 값이 바뀌므로 매 틱 서명을
+//     비교해 바뀐 플레이어에게만 보낸다. 쿨타임 남은 시간은 클라이언트가 받은 시각 기준으로
+//     스스로 줄여 그린다(서버가 매 틱 보내지 않는다).
+//   · RpgSkill_Server_v1.js · RpgLevel_Server_v1.js 는 건드리지 않는다.
+//   · 새 단축키 · 새 아이템 없음.
+//
+//   Rhino 규칙: var 만 · 화살표 함수/템플릿 금지 · 블록 안 function 선언 금지 · global 새 키 대입 금지.
+(function () {
+  var R = (typeof global !== 'undefined' && global) ? global.RpgLevel : null
+  var J = (typeof global !== 'undefined' && global) ? global.RpgJob : null
+  var S = (typeof global !== 'undefined' && global) ? global.RpgSkill : null
+  if (!R || !J || !S) {
+    console.error('[RPG전투HUD] RpgJob_Shared_v1.js / RpgLevel_Shared_v1.js / RpgSkill_Shared_v1.js 가 없습니다. 게임을 "재시작"하세요.')
+    return
+  }
+  var TAG = '[RPG전투HUD] '
+  var DIM = S.DIM || 'kubejs:rrpg'
+  var CH_CD = 'rpg:hud_cd'
+  var K_JOB = 'raks_job'
+  var K_MANA = 'raks_job_mana'
+  var K_LEVEL = 'raks_rpg_level'
+  var K_CD_PREFIX = 'raks_skill_cd_'
+  var MAX_LEVEL = Number(R.MAX_LEVEL) || 100
+
+  var LAST_SIG = {}   // uuid → 마지막으로 보낸 상태 서명
+  var WARNED = {}
+  function warnOnce(key, err) {
+    if (WARNED[key]) return
+    WARNED[key] = true
+    try { console.error(TAG + key + ' 오류: ' + err) } catch (e) {}
+  }
+  function safe(label, fn) {
+    try { return fn() } catch (e) { warnOnce(label, e); return null }
+  }
+
+  // ── 공통 도우미 (기존 RRPG 서버 스크립트와 같은 방식) ───────────────
+  function levelDimId(level) {
+    if (!level) return ''
+    try {
+      var d = level.dimension
+      if (d) return String(typeof d === 'function' ? d().location() : d)
+    } catch (e1) {}
+    try { return String(level.dimension().location()) } catch (e2) {}
+    return ''
+  }
+  function entityDimId(ent) {
+    if (!ent) return ''
+    var d = ''
+    try { d = levelDimId(ent.level) } catch (e1) {}
+    if (d) return d
+    try { d = levelDimId(ent.getLevel()) } catch (e2) {}
+    return d
+  }
+  function isPlayerLike(x) {
+    if (!x || typeof x === 'boolean') return false
+    try { if (x.player === true) return true } catch (e) {}
+    try { if (x.inventory) return true } catch (e2) {}
+    return false
+  }
+  function collectInto(src, out) {
+    if (!src) return
+    try {
+      if (typeof src.size === 'function' && typeof src.get === 'function') {
+        var n = Number(src.size())
+        for (var i = 0; i < n; i++) out.push(src.get(i))
+        return
+      }
+    } catch (e1) {}
+    try {
+      var it = src.iterator()
+      while (it.hasNext()) out.push(it.next())
+      return
+    } catch (e2) {}
+    try {
+      if (src.length !== undefined) {
+        for (var j = 0; j < src.length; j++) out.push(src[j])
+      }
+    } catch (e3) {}
+  }
+  function playersOf(server) {
+    var out = []
+    if (!server) return out
+    try { collectInto(server.players, out) } catch (e1) {}
+    if (out.length === 0) { try { collectInto(server.getPlayers(), out) } catch (e2) {} }
+    if (out.length === 0) { try { collectInto(server.getPlayerList().getPlayers(), out) } catch (e3) {} }
+    return out
+  }
+  function uuidStr(p) {
+    if (!p) return ''
+    var u = null
+    try { u = p.getUUID() } catch (e1) { u = null }
+    if (!u) { try { u = p.uuid } catch (e2) { u = null } }
+    if (!u) return ''
+    try {
+      var t = String(u)
+      return (t && t !== '[object Object]') ? t : ''
+    } catch (e3) { return '' }
+  }
+
+  // ── 플레이어 상태 읽기 ───────────────────────────────────────────
+  function jobIdOf(p) {
+    var s = ''
+    try { s = String(p.persistentData.getString(K_JOB) || '') } catch (e) {}
+    return J.jobById(s) ? s : ''
+  }
+  function levelOf(p) {
+    var lv = 1
+    try { lv = Math.floor(Number(p.persistentData.getInt(K_LEVEL))) } catch (e) {}
+    if (!(lv >= 1)) lv = 1
+    if (lv > MAX_LEVEL) lv = MAX_LEVEL
+    return lv
+  }
+  function manaOf(p) {
+    var v = 0
+    try { v = Number(p.persistentData.getDouble(K_MANA)) } catch (e) {}
+    return isFinite(v) && v > 0 ? v : 0
+  }
+  function cooldownEndOf(p, skill) {
+    var end = 0
+    try { end = Number(p.persistentData.getLong(K_CD_PREFIX + skill.id)) } catch (e1) {
+      try { end = Number(p.persistentData.getDouble(K_CD_PREFIX + skill.id)) } catch (e2) {}
+    }
+    return isFinite(end) && end > 0 ? end : 0
+  }
+  function inRrpg(p) {
+    return !!p && entityDimId(p) === DIM
+  }
+
+  // ── 패킷 만들기 / 보내기 ─────────────────────────────────────────
+  function packetOf(p, now) {
+    var jobId = jobIdOf(p)
+    var lv = levelOf(p)
+    var inR = inRrpg(p)
+    var mana = 0
+    var manaMax = 0
+    if (inR && jobId && J.usesMana(jobId)) {
+      manaMax = Math.floor(J.manaMax(lv))
+      mana = Math.floor(manaOf(p))
+      if (mana > manaMax + 20) mana = manaMax + 20
+      if (mana < 0) mana = 0
+    }
+    var list = jobId ? S.forJob(jobId) : []
+    var out = {
+      job: jobId,
+      level: lv,
+      mana: mana,
+      manaMax: manaMax,
+      inRrpg: inR ? 1 : 0,
+      s0: '', s0rem: 0, s0cd: 0,
+      s1: '', s1rem: 0, s1cd: 0
+    }
+    var i, sk, end, rem, total, slot
+    for (i = 0; i < list.length && i < 2; i++) {
+      sk = list[i]
+      end = cooldownEndOf(p, sk)
+      rem = (inR && end > now) ? (end - now) : 0
+      total = Math.max(1, Number(sk.cooldownMs) || (Number(sk.cooldownSec) || 1) * 1000)
+      slot = i === 0 ? 's0' : 's1'
+      out[slot] = String(sk.id)
+      out[slot + 'rem'] = Math.round(rem)
+      out[slot + 'cd'] = Math.round(total)
+    }
+    return out
+  }
+  function sigOf(p, pkt) {
+    // 서명에는 "변할 때만 바뀌는 값"만 넣는다 — 쿨타임 끝 시각(원본 long) · 직업 · 레벨 · 차원.
+    // 남은 ms(rem) 를 넣으면 매 틱 달라져서 패킷을 매 틱 보내게 된다.
+    var jobId = pkt.job
+    var e0 = 0, e1 = 0
+    if (jobId) {
+      var list = S.forJob(jobId)
+      if (list.length > 0) e0 = cooldownEndOf(p, list[0])
+      if (list.length > 1) e1 = cooldownEndOf(p, list[1])
+    }
+    return (pkt.inRrpg ? 'R' : 'L') + '|' + jobId + '|' + pkt.level + '|' + pkt.manaMax + '|' + e0 + '|' + e1
+  }
+  function pushPlayer(p, force) {
+    if (!p || !isPlayerLike(p)) return
+    var uid = uuidStr(p)
+    if (!uid) return
+    var now = Date.now()
+    var pkt = packetOf(p, now)
+    var sig = sigOf(p, pkt)
+    if (!force && LAST_SIG[uid] === sig) return
+    try {
+      p.sendData(CH_CD, pkt)
+      LAST_SIG[uid] = sig
+    } catch (e) { warnOnce('send', e) }
+  }
+  function invalidate(p) {
+    var uid = uuidStr(p)
+    if (uid) delete LAST_SIG[uid]
+  }
+
+  // ── 이벤트 ──────────────────────────────────────────────────────
+  try {
+    ServerEvents.tick(function (event) {
+      safe('tick', function () {
+        var server = null
+        try { server = event.server } catch (e0) {}
+        var players = playersOf(server)
+        for (var i = 0; i < players.length; i++) pushPlayer(players[i], false)
+      })
+    })
+  } catch (eReg1) { console.error(TAG + ' ServerEvents.tick 등록 실패: ' + eReg1) }
+
+  try {
+    PlayerEvents.loggedIn(function (event) {
+      safe('login', function () {
+        var p = event.player
+        invalidate(p)
+        pushPlayer(p, true)
+      })
+    })
+  } catch (eReg2) { console.error(TAG + ' PlayerEvents.loggedIn 등록 실패: ' + eReg2) }
+
+  try {
+    PlayerEvents.respawned(function (event) {
+      safe('respawn', function () {
+        var p = event.player || event.entity
+        invalidate(p)
+        pushPlayer(p, true)
+      })
+    })
+  } catch (eReg3) { console.error(TAG + ' PlayerEvents.respawned 등록 실패: ' + eReg3) }
+
+  try {
+    PlayerEvents.loggedOut(function (event) {
+      safe('logout', function () { invalidate(event.player) })
+    })
+  } catch (eReg4) {}
+
+  try {
+    NativeEvents.onEvent('net.neoforged.neoforge.event.entity.player.PlayerEvent$PlayerChangedDimensionEvent', function (event) {
+      safe('dim', function () {
+        var ent = null
+        try { ent = event.getEntity() } catch (e0) {}
+        if (!ent) { try { ent = event.entity } catch (e1) {} }
+        invalidate(ent)
+        pushPlayer(ent, true)
+      })
+    })
+  } catch (eReg5) {}
+
+  console.info(TAG + '서버 v1 준비 완료 (스킬 2종 쿨타임 · 직업·레벨·마나 → rpg:hud_cd · 변경 시에만 전송)')
+})()

@@ -514,7 +514,7 @@ jar 바이트코드(`LevelsConfig`·`Threat`·`MobLeveler`·`Stats`·`RanksConfi
 
 - 새 파일: `startup_scripts/RpgSkill_Shared_v1.js`(스킬 정의·계수) ·
   `server_scripts/RpgSkill_Server_v1.js`(발동·쿨타임·마나·효과) ·
-  `client_scripts/RpgSkill_Client_v1.js`(마나 HUD·구르기 신호).
+  `client_scripts/RpgSkill_Client_v1.js`(구르기 신호). ※ 마나 HUD 는 2026-12-22 `RpgHud_Client_v1.js` 의 RRPG 통합 HUD 로 이동.
   수정: `RpgLevel_Shared_v1.js`(KubejsRPG 곡선) · `RpgLevel_Server_v1.js`(몹 스케일·마나 RRPG 한정) ·
   `RpgJob_Server_v1.js`(무기 레벨 곡선) · `Menu_Client_v1.js`(능력치 탭 오른쪽 = 실제 능력치 2열 3행 + 직업 스킬 2종) ·
   `RpgJob_Shared_v1.js`(법사 패시브 문구).
@@ -559,7 +559,7 @@ jar 바이트코드(`LevelsConfig`·`Threat`·`MobLeveler`·`Stats`·`RanksConfi
 | `config/mob_attrs.generated.json` | 좀비 HP 20·공격 3, 스켈레톤 20·2, `cnb:sporeling` 16·3 등 | 초원 몹 20~24 · 공격 2~3 기준 확인 |
 | `config/mob_hp_floor.json` | 좀비(20)보다 약한 잡몹 30종 비율 1.0 | `cnb:sporeling` 등 기본 16 체력을 20(=좀비)으로 올림 |
 | `config/class_std_spec.json` | Lv.1~5 직업별 공격·체력·마나 비율 | 저레벨 성장 비율 참고(마나 최대치는 기존 100+레벨×2 유지) |
-| `client_scripts/rpg_core.js` | 좌측 아래 120×10 마나 게이지 · 가운데 `현재 / 최대` · 위광 톤 | `RpgSkill_Client_v1.js` 마나 HUD (RRPG·법사·도사만) |
+| `client_scripts/rpg_core.js` | 좌측 아래 120×10 마나 게이지 · 가운데 `현재 / 최대` · 위광 톤 | `RpgHud_Client_v1.js` 마나바 (RRPG·법사·도사만 · 2026-12-22 통합) |
 
 ### 우리가 새로 만든 서버 로직 (KubejsRPG 배포본에 server_scripts 없음)
 

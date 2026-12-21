@@ -15,6 +15,10 @@ NeoForge 1.21.1 / KubeJS 2101.7.2 기준. 공허 차원 `kubejs:rrpg` 에 자동
 | `kubejs/server_scripts/RRPG_Portal_Server_v1.js` | 지도 상태(`rrpg:map_state`) · 방문 기록 · 워프 · 길 안내 · 모험가 포탈 귀환 · `/대륙지도` · `/RRPG포탈 초기화` |
 | `kubejs/client_scripts/RRPG_Map_Client_v1.js` | 인벤 통합 512×302 + 왼쪽 7탭 독 안의 고퀄 지도 UI(마커·팝업·줌·드래그) |
 | `kubejs/client_scripts/RRPG_NavPing_Client_v1.js` | 길 안내 3D 위치 핑 HUD (`W.cli.state().nav` 사용) |
+| `kubejs/client_scripts/RpgHud_Client_v1.js` | **RRPG 전용 RPG HUD** — 바닐라 레이어 5종 숨김(`RenderGuiLayerEvent$Pre`) · 체력(흡수·피격) · 마나(법사·도사) · 방어·허기/포만감 · RPG 경험치 바(Lv·EXP·MAX) · 스킬 2종 슬롯(잠김/준비/쿨타임/마나 부족). 생활 월드에서는 취소 0건 = 기본 마크 UI |
+| `kubejs/server_scripts/RpgCombatHud_Server_v1.js` | 스킬 2종 쿨타임(`raks_skill_cd_*`) · 직업·레벨·마나를 `rpg:hud_cd` 로 동기화 (변경 시에만 · RpgSkill_Server 미수정) |
+| `kubejs/server_scripts/RpgDamagePop_Server_v1.js` | 적 타격 최종 피해(`EntityEvents.afterHurt`) 를 일반/치명타/스킬로 분류해 `rpg:dmg_pop` 전송 (공격자 + 32블록 RRPG 플레이어) |
+| `kubejs/client_scripts/RpgDamagePop_Client_v1.js` | 데미지 숫자 팝업 — 3D→2D 투영 · 0.85~0.9초 상승·페이드 · 일반(아이보리)/치명타(금)/스킬(하늘) · 다중 타격 겹침 오프셋 |
 | `kubejs/assets/kubejs/textures/gui/rrpg_map/` | `starter_map.png` (1024×1024 · 실제 섬 1:1 · `.mcmeta` blur) · `marker_{village,hunt,portal,player,flag}.png` (16×16, 보스 마커 없음) |
 | `kubejs/data/kubejs/dimension/rrpg.json` | `kubejs:rrpg` 차원 — 빈 평원 flat(공허), 바이옴 `minecraft:plains` |
 | `kubejs/data/kubejs/dimension_type/rrpg.json` | 차원 타입 — 하늘빛 있음 · 몬스터 스폰 광도 `0..15`(낮에도 일부 스폰) · 블록 광원 한도 `0`(랜턴 밑은 스폰 차단) |
@@ -139,10 +143,27 @@ NeoForge 1.21.1 / KubeJS 2101.7.2 기준. 공허 차원 `kubejs:rrpg` 에 자동
 
 - 차원 이동 훅: `PlayerEvent$PlayerChangedDimensionEvent` → 구역 캐시 초기화, `persistentData.rrpg_last_dim`(`rrpg`/`life`) · `rrpg_in_dimension` 기록, 향후 RPG 스탯 연동 지점 `rrpgOnRpgDimensionState(player, inRrpg)` 호출.
 
+## 🎮 RRPG 전용 RPG HUD · 전투 HUD (2026-12-22)
+
+RRPG 차원(`kubejs:rrpg`)에 들어가면 바닐라 하트 · 방어구 · 허기 · 경험치 바가 **RPG HUD** 로 바뀌고, 생활 월드로 나가면 **100% 기본 마인크래프트 UI** 로 돌아갑니다.
+
+| 파일 | 역할 |
+|---|---|
+| `client_scripts/RpgHud_Client_v1.js` | `RenderGuiLayerEvent$Pre`(취소 가능 · LOWEST)에서 RRPG 차원일 때만 `minecraft:player_health` · `armor_level` · `food_level` · `experience_bar` · `experience_level` 5종을 취소. 핫바 · 크로스헤어 · 채팅 · 보스바 · 액션바 · 공기 · 탈것 체력은 유지. `RenderGuiEvent$Post`(LOW)에 RPG HUD 를 그린다 |
+| `server_scripts/RpgCombatHud_Server_v1.js` | 매 틱 플레이어의 `raks_job` · `raks_rpg_level` · `raks_job_mana` · `raks_skill_cd_<id>` 를 읽어 서명이 바뀐 플레이어에게만 `rpg:hud_cd` 전송 (`job · level · mana · manaMax · inRrpg · s0/s0rem/s0cd · s1/s1rem/s1cd`). 로그인 · 부활 · 로그아웃 · `PlayerChangedDimensionEvent` 에서 서명을 비워 즉시 재전송. `RpgSkill_Server_v1.js` 는 건드리지 않음 |
+| `server_scripts/RpgDamagePop_Server_v1.js` | `EntityEvents.afterHurt`(=`LivingDamageEvent$Post` · 최종 피해)로 피해를 모아 다음 틱에 분류·전송. 스킬은 같은 틱에 새로 시작된 쿨타임으로 판별, 치명타는 ① 바닐라 낙하 치명타 조건 ② 도적 패시브 ×1.5(`LivingDamageEvent$Pre` HIGHEST↔LOWEST 전후 비율). `rpg:dmg_pop` (`x · y · z · d · k · s · e`) 를 공격자와 32블록 안 RRPG 플레이어에게만 |
+| `client_scripts/RpgDamagePop_Client_v1.js` | `RRPG_NavPing_Client_v1.js` 와 같은 카메라 기저·FOV 로 3D→2D 투영. 일반 = 아이보리 `-12`, 치명타 = 금/주황 `치명 -48`(1.12배), 스킬 = 하늘 `-31`. 0.85초(치명타 0.9초) 위로 34px 상승, 끝 40% 구간 페이드. 같은 대상 0.42초 내 다중 타격은 좌우/위 오프셋 순환, 동시 최대 48개, 가짜 bold 없음(글자 한 번) |
+
+- **HUD 구성**: 좌측 아래 — RPG 체력바(`HP 현재 / 최대` · 흡수 금색 분량 + `+N` · 피격 시 흰 섬광·테두리·1px 흔들림 · 30% 이하 붉은 맥박), 마나바(법사·도사 `manaMax > 0` 일 때만 · 사용 직후 파란 번쩍임 · 20% 이하 보라), 방어력·허기/포만감 소형 칩(허기 칩 아래 금색 선 = 포만감/20). 핫바 바로 위 — RPG 경험치 바(182px · `Lv.X` · `EXP 현재 / 필요` · 만렙 `MAX` · 25% 눈금 3개). 우측 아래 — 현재 직업 스킬 2종 슬롯(준비 = 밝은 테두리 + 에메랄드 점 / 쿨타임 = 어두운 덮개 + `3.2` 카운트다운 + 하단 게이지 / 잠김 = `Lv.5` / 마나 부족 = 파란 `마나 부족` / 발동 직후 금빛 테두리 번쩍임 · 키캡에는 스킬 탭(SkillTabCore.bindingOfSkill)에서 유저가 지정한 단축키 라벨 `R`·`M4` 등을 짧게 표시, 미지정이면 빈 키캡 프레임).
+- **마나 HUD 통합**: 기존 `RpgSkill_Client_v1.js` 의 좌측 아래 마나 바(120×10)는 `RpgHud_Client_v1.js` 로 합쳤다. `RpgSkill_Client_v1.js` 는 구르기 신호만 남긴다(중복 표시 없음).
+- **표시 규칙**: `Screen` 열림 · F1(`hideGui`) · RRPG 밖에서는 HUD·팝업을 그리지 않는다. 스킬 슬롯은 직업이 있을 때만. 체력·방어·허기는 클라 플레이어에서 바로, 레벨·경험치·직업·마나는 `rpg:state`, 쿨타임은 `rpg:hud_cd` 에서 읽는다.
+- **새 단축키 없음**. `RpgSkill_Server_v1.js` · `RpgLevel_Server_v1.js` · `Menu_Client_v1.js` · `RpgWeapon_*` 무수정.
+
 ## 생성 확인 (QA)
 
 - `rrpg_qa/run_qa.py` — RRPG_Server_v1.js QuickJS 테스트 629개: 등록·지형·구역·도로망·표면 통일 · 실제 분할 생성 3,412틱/2,721,099블록 전수 대조 · 건물/랜드마크/다리/관문/표지판 · 업그레이드/재생성 · 명령어/복귀 좌표 · 몹 레벨링 제거 · 구역 안내 · 보호.
 - `rrpg_continent_qa/run_qa.py` — 지도 데이터·포탈·방문 기록·워프·길 안내·인벤 지도 UI 171개 (+ 미리보기 PNG 렌더).
 - `rrpg_navping_qa/run_qa.py` — 3D 위치 핑 HUD 78개.
+- `rpghud_qa/run_qa.py` — RPG HUD · 경험치바 · 스킬 쿨타임 · 데미지 숫자 176개 (클라 121 · 서버 55): 바닐라 레이어 5종 취소/생활 월드 미취소 · 체력·마나·경험치·칩·스킬 슬롯 상태 계산/표시 · 스킬 탭 단축키 키캡 라벨(SkillTabCore 연동) · 3D 투영/상승/페이드/겹침 오프셋 · `rpg:hud_cd` 변경 시에만 전송 · `rpg:dmg_pop` 분류/수신자. 미리보기: `downloads/RRPG_전투HUD_및_경험치바_미리보기.png` · `downloads/생활월드_기본마크_HUD_참고.png`.
 - `menu7_qa/run_qa.py` — 7탭 독·메뉴 통합 503개.
 - `audit_qa/run_all.py` — 레지스트리·린트·채널·로드 스모크 9/9.
