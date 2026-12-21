@@ -11,6 +11,11 @@
 //     "직업을 먼저 선택해 주세요" 를 액션바로 보여 준다(차단은 RpgWeapon_Server_v1.js).
 //   · 무기가 아닌 것(곡괭이·도끼·삽·괭이·음식·포션·방패·활용 도구 등)과 목록에 없는
 //     아이템은 막지 않는다(공용). 아이템을 강제로 버리게 하지 않는다.
+//   · 고티어 무기는 RRPG 안에서 최소 RPG 레벨(reqLevel)이 있어야 쓸 수 있다.
+//     직업이 맞아도 플레이어 레벨(raks_rpg_level)이 reqLevel 미만이면 막고 액션바로
+//     "이 무기는 Lv.XX 이상 사용 가능해요 (현재 Lv.YY)" 를 보여 준다.
+//     공용 기본 검 6종 · 기본 RPG 무기(Lv.1) · 비무기는 레벨 제한이 없다.
+//     생활 월드와 RRPG 밖 차원에서는 레벨 제한도 적용하지 않는다.
 //
 // ── 직업 전용 무기 (RRPG 전용 제한) ──────────────────────────────
 //   전사  검·대검·전투 도끼·창·둔기·건틀릿 같은 근접 전투 무기 (+ kubejs:warrior_sword)
@@ -22,11 +27,16 @@
 //   ※ startup 파일이라 바꾸면 게임을 "재시작"해야 적용됩니다.
 //   Rhino 규칙: var 만 · 화살표 함수/템플릿 금지.
 global.RpgWeapon = (function () {
-  var VERSION = 2
+  var VERSION = 3
   var DIM = 'kubejs:rrpg'
   var MSG_NO_JOB = '§e직업을 먼저 선택해 주세요'
   var MSG_WRONG_PREFIX = '§c이 무기는 '
   var MSG_WRONG_SUFFIX = ' 전용입니다'
+  var MSG_LEVEL_PREFIX = '§c이 무기는 Lv.'
+  var MSG_LEVEL_MID = ' 이상 사용 가능해요 (현재 Lv.'
+  var MSG_LEVEL_SUFFIX = ')'
+  var MAX_RPG_LEVEL = 100
+  var K_LEVEL = 'raks_rpg_level'
 
   // ── 공용 무기 — 기본 바닐라 검 6종 (전 차원·전 직업 공용) ──────────
   var SHARED_SWORDS = [
@@ -159,6 +169,110 @@ global.RpgWeapon = (function () {
 
   var JOB_LABEL = { warrior: '전사', rogue: '도적', archer: '궁수', mage: '법사', shaman: '도사' }
 
+  // ── RPG 레벨 제한 (고티어 무기) — 최소 사용 레벨 reqLevel (2026-12-21) ──
+  //   · RRPG 차원(kubejs:rrpg) 안에서만 적용된다. 생활 월드에서는 레벨과 무관하게 자유.
+  //   · 이 표에 없는 무기(공용 기본 검 6종 · 기본 RPG 무기 Lv.1 · 비무기)는 제한 없음(Lv.1+).
+  //   · 성장 동선: 초원 Lv.1~4 → 숲 Lv.5~9 → 어두운 숲 Lv.10~14 → 늪지 Lv.15~20.
+  //   · 커스텀 RPG 무기 49종은 등급별: 일반(common) Lv.1 · 고급(uncommon) Lv.5 ·
+  //     희귀(rare) Lv.10 · 전설(epic) Lv.15  (RpgCustomWeapons_Shared_v1.js 의 rarity).
+  //   · 모드 무기는 강함·보스 비중별: 잡급 Lv.5 · 중급 Lv.10 · 상급 Lv.15 ·
+  //     보스 Lv.20 · 최상위 보스 Lv.25~30.
+  var RARITY_LEVEL = { common: 1, uncommon: 5, rare: 10, epic: 15 }
+  var MOD_REQ_LEVEL = {
+    // ── 바닐라 (공용 기본 검 6종 제외) ──
+    'minecraft:mace': 10, 'minecraft:trident': 10,
+    // ── Aquamirae ──
+    'aquamirae:dagger_of_greed': 10, 'aquamirae:remnant_saber': 10,
+    'aquamirae:shatterblade': 15, 'aquamirae:terrible_blade': 15, 'aquamirae:terrible_cleaver': 15,
+    'aquamirae:terrible_chakram': 15, 'aquamirae:terrible_fang': 15,
+    'aquamirae:tempest_trident': 20,
+    // ── Bosses'Rise (block_factorys_bosses) ──
+    'block_factorys_bosses:dagger': 10, 'block_factorys_bosses:knight_sword': 10,
+    'block_factorys_bosses:large_sword': 10, 'block_factorys_bosses:pirate_saber': 10,
+    'block_factorys_bosses:warrior_sword': 10,
+    'block_factorys_bosses:anchor': 15, 'block_factorys_bosses:kraken_trident': 15,
+    'block_factorys_bosses:kraken_cannon_item': 15,
+    // ── Born in Chaos — 잡급 Lv.5 ──
+    'born_in_chaos_v1:carrot_sword': 5, 'born_in_chaos_v1:intoxicating_dagger': 5,
+    'born_in_chaos_v1:nut_hammer': 5, 'born_in_chaos_v1:pumpkinstaffa': 5,
+    'born_in_chaos_v1:shell_mace': 5, 'born_in_chaos_v1:spider_bite_sword': 5,
+    'born_in_chaos_v1:sweet_axe': 5, 'born_in_chaos_v1:sweet_sword': 5,
+    'born_in_chaos_v1:trident_hayfork': 5, 'born_in_chaos_v1:wood_splitter_axe': 5,
+    // ── Born in Chaos — 중급 Lv.10 ──
+    'born_in_chaos_v1:bonescaller_staff': 10, 'born_in_chaos_v1:dark_ritual_dagger': 10,
+    'born_in_chaos_v1:frostbitten_blade': 10, 'born_in_chaos_v1:pumpkinhandgun': 10,
+    'born_in_chaos_v1:sharpened_dark_metal_sword': 10,
+    'born_in_chaos_v1:staff_of_magic_arrows': 10, 'born_in_chaos_v1:staffof_blindness': 10,
+    'born_in_chaos_v1:stop_hammer': 10,
+    // ── Born in Chaos — 상급 Lv.15 ──
+    'born_in_chaos_v1:darkwarblade': 15, 'born_in_chaos_v1:great_reaper_axe': 15,
+    'born_in_chaos_v1:nightmare_scythe': 15, 'born_in_chaos_v1:skullbreaker_hammer': 15,
+    'born_in_chaos_v1:soul_cutlass': 15, 'born_in_chaos_v1:spiritual_sword': 15,
+    // ── Bosses of Mass Destruction ──
+    'bosses_of_mass_destruction:earthdive_spear': 25,
+    // ── L'Ender's Cataclysm ──
+    'cataclysm:khopesh': 5,
+    'cataclysm:black_steel_axe': 10, 'cataclysm:black_steel_sword': 10,
+    'cataclysm:coral_bardiche': 10, 'cataclysm:coral_spear': 10, 'cataclysm:meat_shredder': 10,
+    'cataclysm:ancient_spear': 15, 'cataclysm:athame': 15, 'cataclysm:cursed_bow': 15,
+    'cataclysm:gauntlet_of_guard': 15, 'cataclysm:tidal_claws': 15,
+    'cataclysm:gauntlet_of_bulwark': 20, 'cataclysm:soul_render': 20,
+    'cataclysm:the_annihilator': 20, 'cataclysm:the_immolator': 20, 'cataclysm:the_incinerator': 20,
+    'cataclysm:wrath_of_the_desert': 20, 'cataclysm:zweiender': 20,
+    'cataclysm:brontes': 25, 'cataclysm:ceraunus': 25, 'cataclysm:gauntlet_of_maelstrom': 25,
+    'cataclysm:laser_gatling': 25,
+    'cataclysm:astrape': 30, 'cataclysm:final_fractal': 30,
+    'cataclysm:void_assault_shoulder_weapon': 30, 'cataclysm:wither_assault_shoulder_weapon': 30,
+    // ── Creatures and Beasts: Continued ──
+    'cnb:cactem_spear': 10, 'cnb:cinder_sword': 10,
+    // ── Deeper and Darker ──
+    'deeperdarker:resonarium_axe': 15, 'deeperdarker:resonarium_sword': 15,
+    'deeperdarker:sonorous_staff': 15,
+    'deeperdarker:warden_axe': 20, 'deeperdarker:warden_sword': 20,
+    // ── Legendary Monsters — 상급 Lv.15 ──
+    'legendary_monsters:bronzite_axe': 15, 'legendary_monsters:bronzite_sword': 15,
+    'legendary_monsters:dinosaur_bone_club': 15, 'legendary_monsters:golden_halbert': 15,
+    'legendary_monsters:knights_sword': 15, 'legendary_monsters:mossy_hammer': 15,
+    'legendary_monsters:sand_cannon': 15, 'legendary_monsters:sharp_battle_axe': 15,
+    'legendary_monsters:spiky_spear': 15,
+    // ── Legendary Monsters — 보스 Lv.20 ──
+    'legendary_monsters:chorus_blade': 20, 'legendary_monsters:chorus_cannon': 20,
+    'legendary_monsters:enderitium_axe': 20, 'legendary_monsters:enderitium_sword': 20,
+    'legendary_monsters:monstrous_anchor': 20, 'legendary_monsters:wand_of_clouds': 20,
+    // ── Legendary Monsters — 최상위 Lv.25~30 ──
+    'legendary_monsters:axe_of_lightning': 25, 'legendary_monsters:ender_hammer': 25,
+    'legendary_monsters:reinforced_monstrous_anchor': 25, 'legendary_monsters:shattered_greatsword': 25,
+    'legendary_monsters:somber_key_blade': 25, 'legendary_monsters:soul_great_sword': 25,
+    'legendary_monsters:void_sword': 25,
+    'legendary_monsters:withered_scythe': 30,
+    // ── Luminous: Halloween ──
+    'luminous_halloween:pumpkin_sword': 5,
+    // ── Mowzie's Mobs ──
+    'mowziesmobs:blowgun': 10, 'mowziesmobs:naga_fang_dagger': 10, 'mowziesmobs:sculptor_staff': 10,
+    'mowziesmobs:spear': 15, 'mowziesmobs:sunblock_staff': 15, 'mowziesmobs:wrought_axe': 15,
+    // ── Cult of Azazel (netherman) ──
+    'netherman:azazel_spear': 20, 'netherman:azazel_scythe': 25,
+    // ── Royal Variations ──
+    'royalvariations:royal_bow': 10, 'royalvariations:royal_staff': 10,
+    'royalvariations:spectral_gauntlet': 10
+  }
+  // 아이템ID → 필요 레벨 (모드 무기 표 + 커스텀 RPG 무기 등급표)
+  var REQ_LEVEL = {}
+  var rqKey
+  for (rqKey in MOD_REQ_LEVEL) {
+    if (MOD_REQ_LEVEL.hasOwnProperty(rqKey)) REQ_LEVEL[rqKey] = MOD_REQ_LEVEL[rqKey]
+  }
+  var rqCW = (typeof global !== 'undefined' && global) ? global.RpgCustomWeapons : null
+  if (rqCW && rqCW.WEAPONS) {
+    for (var rqCi = 0; rqCi < rqCW.WEAPONS.length; rqCi++) {
+      var rqW = rqCW.WEAPONS[rqCi]
+      if (!rqW || !rqW.id) continue
+      if (REQ_LEVEL[rqW.id] !== undefined) continue
+      var rqRarLv = RARITY_LEVEL[rqW.rarity]
+      REQ_LEVEL[rqW.id] = (rqRarLv === undefined) ? 1 : rqRarLv
+    }
+  }
+
   // 아이템ID → 직업ID 색인 (공용 기본 검은 여기 넣지 않는다)
   var INDEX = {}
   var JOB_IDS = ['warrior', 'rogue', 'archer', 'mage', 'shaman']
@@ -199,8 +313,33 @@ global.RpgWeapon = (function () {
     if (!needJobId) return MSG_NO_JOB
     return MSG_WRONG_PREFIX + labelOf(needJobId) + MSG_WRONG_SUFFIX
   }
-  // 직업 + 아이템 → 허용이면 null, 막아야 하면 { allowed:false, reason, itemId, need, needLabel, message }
-  function check(jobId, itemId) {
+  function levelMessage(reqLevel, level) {
+    return MSG_LEVEL_PREFIX + String(reqLevel) + MSG_LEVEL_MID + String(level) + MSG_LEVEL_SUFFIX
+  }
+  function normLevel(lv) {
+    var n = Number(lv)
+    if (!isFinite(n) || n < 1) n = 1
+    if (n > MAX_RPG_LEVEL) n = MAX_RPG_LEVEL
+    return Math.floor(n)
+  }
+  // 플레이어 RPG 레벨 (raks_rpg_level · 없거나 0이면 Lv.1) — RpgLevel_Server_v1.js 와 같은 키
+  function levelOfPlayer(p) {
+    if (!p) return 1
+    var lv = 1
+    try { lv = Number(p.persistentData.getInt(K_LEVEL)) } catch (e0) { lv = 1 }
+    return normLevel(lv)
+  }
+  // 무기 필요 레벨 — 표에 없으면 1(제한 없음). 공용 기본 검 · 비무기도 1.
+  function reqLevelOf(itemId) {
+    var id = normId(itemId)
+    if (!id) return 1
+    var n = REQ_LEVEL[id]
+    if (n === undefined) return 1
+    return normLevel(n)
+  }
+  // 직업 + 아이템 + 레벨 → 허용이면 null, 막아야 하면 { allowed:false, reason, itemId, need, needLabel, message }
+  //   level 을 주지 않으면 Lv.1 로 본다(가장 엄격). 서버는 플레이어 레벨을 넘긴다.
+  function check(jobId, itemId, level) {
     var id = normId(itemId)
     var need = jobOfItem(id)
     if (!need) return null                      // 공용 기본 검 · 비무기 · 분류 밖 아이템
@@ -210,6 +349,16 @@ global.RpgWeapon = (function () {
     }
     if (j !== need) {
       return { allowed: false, reason: 'wrongjob', itemId: id, need: need, needLabel: labelOf(need), message: messageFor(need) }
+    }
+    var req = reqLevelOf(id)
+    if (req > 1) {
+      var lv = normLevel(level)
+      if (lv < req) {
+        return {
+          allowed: false, reason: 'lowlevel', itemId: id, need: need, needLabel: labelOf(need),
+          reqLevel: req, level: lv, message: levelMessage(req, lv)
+        }
+      }
     }
     return null
   }
@@ -237,16 +386,18 @@ global.RpgWeapon = (function () {
   }
   // 플레이어가 손에 든 무기 중 막아야 하는 것 — 주손 먼저, 없으면 왼손. 없으면 null.
   // (차원 판정은 하지 않는다 — 호출하는 서버 스크립트가 kubejs:rrpg 일 때만 부른다)
+  // 직업 불일치(nojob/wrongjob) → 레벨 부족(lowlevel) 순서로 막는다.
   function restrictionOfPlayer(p) {
     if (!p) return null
     var job = jobOfPlayer(p)
+    var lv = levelOfPlayer(p)
     var hands = []
     try { hands.push(p.mainHandItem) } catch (e0) {}
     try { hands.push(p.offHandItem) } catch (e1) {}
     for (var i = 0; i < hands.length; i++) {
       var id = stackId(hands[i])
       if (!id) continue
-      var r = check(job, id)
+      var r = check(job, id, lv)
       if (r) {
         r.hand = i === 0 ? 'main' : 'off'
         return r
@@ -278,11 +429,17 @@ global.RpgWeapon = (function () {
     JOB_IDS: JOB_IDS,
     JOB_WEAPONS: JOB_WEAPONS,
     JOB_LABEL: JOB_LABEL,
+    RARITY_LEVEL: RARITY_LEVEL,
+    REQ_LEVEL: REQ_LEVEL,
+    MAX_RPG_LEVEL: MAX_RPG_LEVEL,
     jobOfItem: jobOfItem,
     isSharedSword: isSharedSword,
     isJobWeapon: isJobWeapon,
     labelOf: labelOf,
     messageFor: messageFor,
+    levelMessage: levelMessage,
+    reqLevelOf: reqLevelOf,
+    levelOfPlayer: levelOfPlayer,
     check: check,
     stackId: stackId,
     jobOfPlayer: jobOfPlayer,

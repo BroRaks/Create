@@ -14,7 +14,10 @@
 //     먼저 막는다 — 쿨타임·마나·효과가 나가지 않는다.
 //   · 손에 든 채로 있는 것만으로는 막지 않는다(아이템을 버리게 하지 않는다). 대신 처음 들었을 때
 //     같은 안내를 액션바로 1회 띄운다.
-//   · 생활 월드(overworld)와 RRPG 밖 차원에서는 아무것도 막지 않는다.
+//   · 고티어 무기는 직업이 맞아도 플레이어 RPG 레벨(raks_rpg_level)이 그 무기의 reqLevel 미만이면
+//     같은 이벤트들에서 막고 액션바: "이 무기는 Lv.XX 이상 사용 가능해요 (현재 Lv.YY)"
+//     (판정은 RpgWeapon.restrictionOfPlayer — 직업 불일치 → 레벨 부족 순서).
+//   · 생활 월드(overworld)와 RRPG 밖 차원에서는 아무것도 막지 않는다(레벨 제한도 없음).
 //   · 기본 바닐라 검 6종(나무·돌·철·금·다이아·네더라이트)은 RRPG 안에서도 공용이라 막지 않는다.
 //   · 도구(곡괭이·도끼·삽·괭이)·음식·포션·방패는 분류표에 없으므로 막지 않는다.
 //   Rhino 규칙: var 만 · 화살표 함수/템플릿 금지 · cancel 은 try/catch 밖에서.
@@ -101,7 +104,8 @@
   function announce(p, r, key, ms) {
     if (!r || !r.message) return
     var uid = uuidStr(p) || playerName(p)
-    var k = uid + '|' + String(key || 'use') + '|' + String(r.itemId || '') + '|' + String(r.reason || '')
+    var k = uid + '|' + String(key || 'use') + '|' + String(r.itemId || '') + '|' + String(r.reason || '') +
+      (r.reason === 'lowlevel' ? ('|' + String(r.reqLevel || '') + '|' + String(r.level || '')) : '')
     var now = Date.now()
     if (MSG_AT[k] && now - MSG_AT[k] < ms) return
     MSG_AT[k] = now
@@ -207,7 +211,8 @@
     if (!uid) return
     var r = restrictionInRrpg(p)
     if (!r) { delete HOLD_STATE[uid]; return }
-    var sig = String(r.itemId || '') + '|' + String(r.reason || '') + '|' + String(r.need || '')
+    var sig = String(r.itemId || '') + '|' + String(r.reason || '') + '|' + String(r.need || '') +
+      '|' + String(r.reqLevel || '') + '|' + String(r.level || '')
     if (HOLD_STATE[uid] === sig) return
     HOLD_STATE[uid] = sig
     try { p.displayClientMessage(Text.of(String(r.message)), true) } catch (eMsg) {}
@@ -255,5 +260,5 @@
     })
   } catch (eReg5) { console.error(TAG + ' PlayerEvents.tick 등록 실패: ' + eReg5) }
 
-  console.info(TAG + ' 로드 완료 — RRPG 차원 직업별 무기 제한 (공용 기본 검 6종 · 생활 월드 무제한 · 공격/우클릭/피해/스킬 차단)')
+  console.info(TAG + ' 로드 완료 — RRPG 차원 직업별·레벨별 무기 제한 (공용 기본 검 6종 · 생활 월드 무제한 · 공격/우클릭/피해/스킬 차단)')
 })()
