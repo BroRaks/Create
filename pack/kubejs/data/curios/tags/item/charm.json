@@ -1,0 +1,10 @@
+{
+  "replace": false,
+  "values": [
+    "kubejs:warrior_charm",
+    "kubejs:rogue_charm",
+    "kubejs:archer_charm",
+    "kubejs:mage_charm",
+    "kubejs:shaman_charm"
+  ]
+}

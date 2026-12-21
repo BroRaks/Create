@@ -928,6 +928,22 @@
     } catch (e) {}
     return false
   }
+  var rpgJobConfirmId = ''
+  var rpgJobConfirmAt = 0
+  function rpgJobDefs() {
+    try {
+      var J = global.RpgJob
+      if (J && J.JOBS) return J.JOBS
+    } catch (e) {}
+    return []
+  }
+  function rpgJobById(id) {
+    var defs = rpgJobDefs()
+    for (var i = 0; i < defs.length; i++) {
+      if (defs[i].id === String(id || '')) return defs[i]
+    }
+    return null
+  }
   var RPG_STAT_ROWS = [
     { id: 'str', label: '힘', desc: '공격력 +0.4', icon: 'knight' },
     { id: 'vit', label: '체력', desc: '최대 체력 +2', icon: 'crest' },
@@ -956,7 +972,8 @@
     // ── 왼쪽 — RPG 레벨 · 경험치 · 스탯 분배 ──
     if (!txIcon(g, 'crest', LX + 12, LY + 10, 16)) fillRect(g, LX + 16, LY + 14, 8, 8, C.sage)
     drawStr(g, font, playerName(), LX + 34, LY + 12, C.ink, false)
-    var chipTxt = st ? ('Lv.' + level) : '불러오는 중'
+    var curJob = st ? rpgJobById(st.job) : null
+    var chipTxt = st ? ('Lv.' + level + (curJob ? ' · ' + curJob.label : ' · 무직')) : '불러오는 중'
     var chipW = Math.max(48, strW(font, chipTxt) + 16)
     var chipX = LX + LW - 12 - chipW
     if (!txNine(g, 'frame', 'well', chipX, LY + 10, chipW, 15)) roundRect(g, chipX, LY + 10, chipW, 15, 3, C.paper, C.line)
@@ -996,22 +1013,49 @@
     // 스탯 4행 + [+] 버튼
     for (var i = 0; i < RPG_STAT_ROWS.length; i++) {
       var row = RPG_STAT_ROWS[i]
-      var ry = LY + 92 + i * 33
-      if (i % 2 === 0) fillRect(g, LX + 10, ry - 3, LW - 20, 30, (0x0E506B3E | 0))
-      if (!txIcon(g, row.icon, LX + 16, ry + 3, 16)) fillRect(g, LX + 20, ry + 7, 8, 8, C.sage)
-      drawStr(g, font, row.label, LX + 40, ry + 2, C.ink, false)
-      drawStr(g, font, row.desc, LX + 40, ry + 15, C.inkFaint, false)
+      var ry = LY + 88 + i * 27
+      if (i % 2 === 0) fillRect(g, LX + 10, ry - 2, LW - 20, 25, (0x0E506B3E | 0))
+      if (!txIcon(g, row.icon, LX + 16, ry + 2, 16)) fillRect(g, LX + 20, ry + 6, 8, 8, C.sage)
+      drawStr(g, font, row.label, LX + 40, ry + 1, C.ink, false)
+      drawStr(g, font, row.desc, LX + 40, ry + 13, C.inkFaint, false)
       var val = st ? Number(st[row.id] || 0) : 0
-      drawRightStr(g, font, String(val) + ' / ' + cap, LX + LW - 48, ry + 7, C.sageDeep, false)
-      var btnX = LX + LW - 38, btnY = ry + 1, btnS = 22
+      drawRightStr(g, font, String(val) + ' / ' + cap, LX + LW - 48, ry + 5, C.sageDeep, false)
+      var btnX = LX + LW - 38, btnY = ry, btnS = 20
       var btnOn = !!st && points > 0 && val < cap
       var btnHover = btnOn && hit(mx, my, btnX, btnY, btnS, btnS)
       roundRect(g, btnX, btnY, btnS, btnS, 3, btnHover ? C.sageHi : (btnOn ? C.sage : C.paperDk), btnOn ? C.sageDk : C.lineSoft)
-      drawCenterStr(g, font, '+', btnX + btnS / 2, btnY + 6, btnOn ? C.cream : C.inkFaint, false)
+      drawCenterStr(g, font, '+', btnX + btnS / 2, btnY + 5, btnOn ? C.cream : C.inkFaint, false)
       if (btnOn && pushClick) pushClick(btnX, btnY, btnS, btnS, 'rpg:alloc:' + row.id)
     }
 
-    drawCenterStr(g, font, '경험치는 RRPG 차원 사냥으로만 · 스탯 효과도 RRPG에서만 적용', LX + LW / 2, LY + LH - 16, C.inkFaint, false)
+    // ── 직업 선택 (전직은 RRPG 안전지대에서만 · 변경 시 스탯 초기화 · 쿨타임 1시간) ──
+    fillRect(g, LX + 12, LY + 196, LW - 24, 1, C.lineSoft)
+    var jobDefs = rpgJobDefs()
+    var jobTitle = '직업' + (curJob ? ' · ' + curJob.label + ' (' + curJob.role + ')' : ' · 아직 없음')
+    drawStr(g, font, jobTitle, LX + 14, LY + 201, C.ink, false)
+    if (st && curJob && st.manaMax > 0) {
+      drawRightStr(g, font, '마나 ' + st.mana + ' / ' + st.manaMax, LX + LW - 14, LY + 201, C.sageDeep, false)
+    } else if (st && curJob && st.jobCooldownMin > 0) {
+      drawRightStr(g, font, '변경 쿨타임 ' + st.jobCooldownMin + '분', LX + LW - 14, LY + 201, C.inkFaint, false)
+    }
+    var passiveTxt = curJob ? curJob.passive : '안전지대에서 직업을 고르면 Lv.1 장비 세트를 받아요'
+    drawStr(g, font, passiveTxt, LX + 14, LY + 213, C.inkFaint, false)
+    var jobBtnW = 61, jobBtnH = 18, jobGap = 6
+    var jobBtnY = LY + LH - 24
+    for (var ji = 0; ji < jobDefs.length; ji++) {
+      var jd = jobDefs[ji]
+      var jx = LX + 12 + ji * (jobBtnW + jobGap)
+      var selected = !!(curJob && curJob.id === jd.id)
+      var confirming = rpgJobConfirmId === jd.id && (nowMs() - rpgJobConfirmAt < 3000)
+      var jobOn = !!st && !selected
+      var jobHover = jobOn && hit(mx, my, jx, jobBtnY, jobBtnW, jobBtnH)
+      roundRect(g, jx, jobBtnY, jobBtnW, jobBtnH, 3,
+        selected ? C.sage : (confirming ? C.inkGold : (jobHover ? C.cardHi : C.paper)),
+        selected ? C.sageDk : C.line)
+      drawCenterStr(g, font, confirming ? '전직?' : jd.label, jx + jobBtnW / 2, jobBtnY + 4,
+        selected ? C.cream : (confirming ? C.cream : C.ink), false)
+      if (jobOn && pushClick) pushClick(jx, jobBtnY, jobBtnW, jobBtnH, 'rpg:job:' + jd.id)
+    }
 
     // ── 오른쪽 — 실제 능력치 (장비 + 스탯 합산) ──
     if (!txIcon(g, 'book', RX + 12, RY + 10, 16)) fillRect(g, RX + 16, RY + 14, 8, 8, C.sage)
@@ -1027,8 +1071,8 @@
       drawRightStr(g, font, fmtAttr(attrNum(row2.key), row2.digits), RX + RW - 14, ry2 + 7, C.sageDeep, false)
     }
     var guide = st && st.inRrpg
-      ? ['지금 RRPG 차원이라', '스탯 효과가 적용 중입니다.']
-      : ['지금은 생활 월드라', '스탯 효과가 빠져 있습니다.', 'RRPG에 들어가면 붙습니다.']
+      ? ['지금 RRPG 차원이라', '스탯·직업 효과가 적용 중입니다.']
+      : ['지금은 생활 월드라', '스탯·직업 효과가 빠져 있습니다.', 'RRPG에 들어가면 붙습니다.']
     var gy = RY + 38 + rows.length * 26 + 4
     for (var q = 0; q < guide.length; q++) {
       drawStr(g, font, guide[q], RX + 14, gy, C.inkSoft, false)
@@ -1294,6 +1338,18 @@
             if (act.indexOf('set:') === 0) { toggleSetting(act.substring(4)); return true }
             if (act.indexOf('rpg:alloc:') === 0) { playSfxSet('click'); rpgRequest('alloc', act.substring(10)); return true }
             if (act === 'rpg:reset') { playSfxSet('click'); if (nowMs() - rpgResetConfirmAt < 3000) { rpgResetConfirmAt = 0; rpgRequest('reset', '') } else { rpgResetConfirmAt = nowMs() } return true }
+            if (act.indexOf('rpg:job:') === 0) {
+              playSfxSet('click')
+              var jobId = act.substring(8)
+              if (rpgJobConfirmId === jobId && nowMs() - rpgJobConfirmAt < 3000) {
+                rpgJobConfirmId = ''
+                rpgRequest('job', jobId)
+              } else {
+                rpgJobConfirmId = jobId
+                rpgJobConfirmAt = nowMs()
+              }
+              return true
+            }
             return true
           }
         }

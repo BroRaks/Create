@@ -489,3 +489,23 @@ jar 바이트코드(`LevelsConfig`·`Threat`·`MobLeveler`·`Stats`·`RanksConfi
 - `levels.json` 의 `kubejs:rrpg` 밴드는 0/0, `level_locks` 는 비웠다.
   §9의 Plate 패치 jar 는 그대로 두지만 Remnants 이름표는 더 이상 뜨지 않는다
   (잔여 데이터는 RemnantCleanup 이 RRPG 차원까지 지운다).
+
+## 11. 직업 5종 1단계 (2026-12-21, main만 · 미릴리즈)
+
+- KubejsRPG 직업·장비·경험치 시스템은 서버 스크립트가 배포본에 없어 그대로
+  가져올 수 없었다(클라이언트 GUI·장비 등록·수치표만 존재). 구성만 참고해
+  우리 수치로 새로 만들었다. 파일 복사 없음, 새 모드 추가 없음
+  (KubeJS + Better Combat + Curios + Combat Roll만 사용, Iron's Spells 재추가 안 함).
+- `RpgJob_Shared_v1.js`(startup: 직업 정의 + Lv.1 장비 29종 아이템 등록) ·
+  `RpgJob_Server_v1.js`(전직·패시브·장비 보정·착용 제한) ·
+  능력치 탭(Menu_Client)에 직업 선택 버튼 5개(두 번 눌러 전직 확인).
+- 전사·도적·궁수·법사·도사. 전직은 RRPG 안전지대에서만, Lv.1부터 가능.
+  변경 시 스탯 무료 초기화 + 재변경 쿨타임 1시간. Lv.1 장비 세트
+  (무기·투구·갑옷·바지·신발·장신구)는 직업마다 처음 전직할 때 한 번만 지급.
+  궁수 활은 바닐라 활 + custom_data 표식(`raks_job=archer`).
+- 직업 효과·패시브·장비 보정은 RRPG 차원에서만 적용. 다른 직업 방어구는
+  RRPG 안에서 기본 방어력까지 상쇄해 외형만 남는다.
+- 패시브: 전사 체력 +4·방패 피해 -15% / 도적 치명타 10%·구르기 재충전 +20% /
+  궁수 거리 비례 투사체 피해(최대 +30%) / 법사 마나 풀·회복 /
+  도사 파티 회복 오라. 액티브 스킬·마나 소모는 2단계.
+- 전용 장비도 강화·각인 대상이다(Forge_Shared에 staff·wand·talisman·charm 분류 추가).

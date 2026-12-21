@@ -82,7 +82,14 @@
           vit: Math.max(0, Math.floor(nbtNum(d, 'vit', 0))),
           agi: Math.max(0, Math.floor(nbtNum(d, 'agi', 0))),
           luk: Math.max(0, Math.floor(nbtNum(d, 'luk', 0))),
-          inRrpg: nbtNum(d, 'inRrpg', 0) !== 0
+          inRrpg: nbtNum(d, 'inRrpg', 0) !== 0,
+          job: '',
+          mana: Math.max(0, Math.floor(nbtNum(d, 'mana', 0))),
+          manaMax: Math.max(0, Math.floor(nbtNum(d, 'manaMax', 0))),
+          jobCooldownMin: Math.max(0, Math.floor(nbtNum(d, 'jobCooldownMin', 0)))
+        }
+        try { myState.job = String(d.getString('job') || '') } catch (eJob) {
+          try { myState.job = String(d.job || '') } catch (eJob2) {}
         }
       } catch (e) { logOnce('state', e) }
     })

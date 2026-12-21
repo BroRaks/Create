@@ -276,6 +276,27 @@
     st.spent = st.str + st.vit + st.agi + st.luk
     st.points = Math.max(0, R.totalPoints(level) - st.spent)
     st.inRrpg = entityDimId(p) === DIM
+    // 직업 상태 (RpgJob_Server_v1.js 가 관리하는 키를 읽어 함께 동기화한다)
+    st.job = ''
+    st.mana = 0
+    st.manaMax = 0
+    st.jobCooldownMin = 0
+    try {
+      var JJ = (typeof global !== 'undefined' && global) ? global.RpgJob : null
+      var jobId = String(p.persistentData.getString('raks_job') || '')
+      if (JJ && JJ.jobById(jobId)) {
+        st.job = jobId
+        if (JJ.usesMana(jobId)) {
+          st.manaMax = JJ.manaMax(level)
+          st.mana = Math.max(0, Math.floor(Number(p.persistentData.getDouble('raks_job_mana')) || 0))
+          if (st.mana > st.manaMax + 20) st.mana = st.manaMax + 20
+        }
+        var changeAt = 0
+        try { changeAt = Number(p.persistentData.getLong('raks_job_change_at')) } catch (eCA) {}
+        var leftMs = changeAt + JJ.CHANGE_COOLDOWN_MS - Date.now()
+        if (leftMs > 0) st.jobCooldownMin = Math.ceil(leftMs / 60000)
+      }
+    } catch (eJob) {}
     return st
   }
   function saveState(p, st) {
@@ -295,7 +316,9 @@
       p.sendData(R.CH.STATE, {
         level: st.level, exp: st.exp, need: st.need, points: st.points,
         str: st.str, vit: st.vit, agi: st.agi, luk: st.luk,
-        inRrpg: st.inRrpg ? 1 : 0
+        inRrpg: st.inRrpg ? 1 : 0,
+        job: st.job || '', mana: st.mana || 0, manaMax: st.manaMax || 0,
+        jobCooldownMin: st.jobCooldownMin || 0
       })
     } catch (e) { warnOnce('sync', e) }
     return st
@@ -845,7 +868,9 @@
           if (!p || !isPlayerLike(p)) continue
           var st = stateOf(p)
           var sig = (st.inRrpg ? 'rrpg' : 'life') + '|' + st.str + '|' + st.vit + '|' + st.agi + '|' + st.luk
-          if (APPLIED[uuidStr(p)] !== sig) {
+          var syncSig = sig + '|' + (st.job || '') + '|' + (st.mana || 0) + '|' + (st.jobCooldownMin || 0)
+          if (APPLIED[uuidStr(p)] !== sig || APPLIED[uuidStr(p) + ':sync'] !== syncSig) {
+            APPLIED[uuidStr(p) + ':sync'] = syncSig
             applyStats(p, false)
             syncState(p)
           }

@@ -652,7 +652,8 @@
   var MELEE_WEAPON_TOKENS = {
     dagger: 1, spear: 1, katana: 1, tachi: 1, glaive: 1, halberd: 1, scythe: 1,
     cutlass: 1, claymore: 1, chakram: 1, twinblade: 1, warglaive: 1, rapier: 1,
-    sai: 1, bokken: 1, longsword: 1, greatsword: 1, shortsword: 1
+    sai: 1, bokken: 1, longsword: 1, greatsword: 1, shortsword: 1,
+    staff: 1, wand: 1, talisman: 1
   }
 
   function isMeleeWeaponTokens(t) {
@@ -683,7 +684,7 @@
         hasToken(t, 'leggings') || tokenEnds(t, 'leggings') ||
         hasToken(t, 'boots') || tokenEnds(t, 'boots') ||
         hasToken(t, 'elytra') || hasToken(t, 'shield') || tokenEnds(t, 'shield') ||
-        hasToken(t, 'tunic') || hasToken(t, 'pants') || hasToken(t, 'robe') ||
+        hasToken(t, 'tunic') || hasToken(t, 'pants') || hasToken(t, 'robe') || hasToken(t, 'charm') ||
         hasToken(t, 'hat') ||
         hasToken(t, 'cap') || hasToken(t, 'skullcap') || hasToken(t, 'cape')) return 'armor'
     // 도구 — 도끼 포함 (도끼는 채굴+공격력 이중 보너스, bonusOfItem 참조)
