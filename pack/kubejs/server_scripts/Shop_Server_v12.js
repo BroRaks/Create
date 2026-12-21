@@ -411,9 +411,18 @@
   //     · 직업 1회 선택 제한과 함께 생기는 유일한 직업 변경 수단 — 기존 상점 이관 때 없는 품목만 추가된다.
   //   23 (2026-12-21) — 스탯 초기화권(kubejs:stat_reset_ticket) 판매 추가 (기타 탭 · 50,000원 · 판매 전용 아님).
   //     · 무료 스탯 초기화 제거 뒤 스탯 재분배 수단 — 직업 초기화권(120,000원)보다 낮은 가격.
+  //   24 (2026-12-21) — 초기화권 2종을 상점 판매 목록에서 뺀다 (형락님 "초기화권 지금은 아직 상점에 팔지말고").
+  //     · v22/v23 으로 카탈로그·기존 월드 상점에 들어간 직업/스탯 초기화권을 지운다.
+  //     · 아이템 자체·우클릭 기능·/give 는 그대로 — 판매만 멈춘다. 뺀 id 번호는 다시 쓰지 않는다.
   // ══════════════════════════════════════════════════════════════
-  var CATALOG_VERSION = 23
+  var CATALOG_VERSION = 24
   var CATALOG_KEY = 'shop_catalog_ver'
+
+  // v24 — 상점 판매 목록에서 빼는 초기화권 2종
+  var REMOVED_RESET_TICKETS = {
+    'kubejs:job_reset_ticket': '직업 초기화권',
+    'kubejs:stat_reset_ticket': '스탯 초기화권'
+  }
 
   // v16 — 상점에서 빼는 날고기·날생선 (사서 구워 되팔면 이득이 났다)
   var REMOVED_RAW_MEAT = {
@@ -845,10 +854,7 @@
     ['kubejs:luck_gem', 1, 0, 50000, 'enhance', 'rare'],
     ['kubejs:down_protect', 1, 0, 80000, 'enhance', 'rare'],
     ['kubejs:protect_stone', 1, 0, 150000, 'enhance', 'epic'],
-    // ── 직업 초기화권 (v22) — 우클릭으로 직업 재선택 창을 여는 소모품 ──
-    ['kubejs:job_reset_ticket', 1, 0, 120000, 'etc', 'epic'],
-    // ── 스탯 초기화권 (v23) — 우클릭으로 투자한 스탯을 초기화하는 소모품 ──
-    ['kubejs:stat_reset_ticket', 1, 0, 50000, 'etc', 'rare'],
+    // (v22/v23 초기화권 2종은 v24 에서 상점 판매 목록에서 빠졌다 — 아이템·우클릭 기능·/give 는 그대로)
     // ══════════════════════════════════════════════════════════════
     // v17 — 모드 아이템: 요리·식품 가공식품 217종('food') + 연결 유리 119종('block')
     //   · 원재료(농작물·포도·반죽·부산물)와 반제품은 sellPrice 만 있고 buyPrice 0 = 판매 전용
@@ -1673,6 +1679,32 @@
       }
     }
 
+    // ══════════════════════════════════════════════════════════════
+    // v24 — 초기화권 2종 상점 판매 제외
+    //   (v24 이전 월드에서 한 번만. 카탈로그 표에서도 빠졌으므로 새 월드에는 처음부터 들어오지 않는다)
+    // ══════════════════════════════════════════════════════════════
+    var removedResetTickets = []
+    if (ver < 24) {
+      var keptRows24 = []
+      var removedMaxId24 = 0
+      for (var r24 = 0; r24 < shop.length; r24++) {
+        var rtId = String(shop[r24].itemId)
+        if (!REMOVED_RESET_TICKETS[rtId]) {
+          keptRows24.push(shop[r24])
+          continue
+        }
+        var rtNum = idNum(String(shop[r24].id))
+        if (rtNum > removedMaxId24) removedMaxId24 = rtNum
+        removedResetTickets.push(rtId.replace('kubejs:', ''))
+      }
+      if (removedResetTickets.length > 0) shop = keptRows24
+      // 뺀 상품의 id 번호는 다시 쓰지 않는다 (장바구니·즐겨찾기가 다른 상품을 가리키는 일 방지)
+      if (removedMaxId24 > 0) {
+        var nextNow24 = root.contains('shop_next_id') ? Number(root.getInt('shop_next_id')) : 0
+        if (!(nextNow24 >= removedMaxId24)) root.putInt('shop_next_id', removedMaxId24)
+      }
+    }
+
     saveShop(server, shop)
     root.putInt(CATALOG_KEY, CATALOG_VERSION)
     console.info('[Shop] 카탈로그 v' + CATALOG_VERSION + ' 이관 완료 — 상품 ' + shop.length + '종 / 개당 전환 ' +
@@ -1683,7 +1715,7 @@
       '종 / Create 품목 제외 ' + removedCreate.length + '종 / 식재료 판매 전용 ' + madeSellOnly.length +
       '종 / 판매 전용 매입가 보정 ' + fixedSellOnly.length + '종 / 빵 매입가 복구 ' + breadRestored.length + '종 / ' +
       '원목 구매가 상향 ' + logUp.length + '종 / 엔더 진주 판매 전용 ' + pearlSellOnly.length + '종 / ' +
-      '모드 음식 판매 전용 ' + modFoodSellOnly.length + '종' +
+      '모드 음식 판매 전용 ' + modFoodSellOnly.length + '종 / 초기화권 제외 ' + removedResetTickets.length + '종' +
       (missing.length > 0 ? (' / 이 팩에 없어 건너뜀: ' + missing.join(', ')) : ''))
     if (unitFixed.length > 0) console.info('[Shop] 개당 전환 → ' + unitFixed.join(' | '))
     if (refreshed.length > 0) console.info('[Shop] 기본 가격 갱신 → ' + refreshed.join(' | '))
@@ -1710,6 +1742,7 @@
       console.info('[Shop] v21 모드 음식 판매 전용(구매 불가) ' + modFoodSellOnly.length + '종 → ' + mfHead + mfTail)
     }
     if (fixedModFood.length > 0) console.info('[Shop] v21 모드 음식 매입가 보정 → ' + fixedModFood.join(' | '))
+    if (removedResetTickets.length > 0) console.info('[Shop] v24 초기화권 상점 제외 → ' + removedResetTickets.join(' | '))
     // 이관이 끝난 뒤 가격 위생(사서 되팔기·같은 품목 두 줄) 검사 결과를 로그로 남긴다
     var audit = auditShopPrices(shop)
     if (audit.length > 0) console.warn('[Shop] 가격 점검에서 확인이 필요한 품목: ' + audit.join(' | '))

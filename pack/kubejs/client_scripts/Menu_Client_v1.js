@@ -1016,11 +1016,10 @@
       drawCenterStr(g, font, 'MAX', barX + barW / 2, barY + 1, C.cream, true)
     }
 
-    // 남은 포인트 + 초기화 안내 (무료 초기화 없음 — 스탯 초기화권 우클릭)
+    // 남은 스탯 포인트
     drawStr(g, font, '남은 스탯 포인트', LX + 14, LY + 70, C.ink, false)
     var ptTxt = String(points)
     drawStr(g, font, ptTxt, LX + 14 + strW(font, '남은 스탯 포인트') + 8, LY + 70, points > 0 ? C.inkGold : C.inkFaint, false)
-    drawRightStr(g, font, '초기화: 스탯 초기화권 우클릭', LX + LW - 14, LY + 70, C.inkFaint, false)
 
     // 스탯 4행 + [+] 버튼 — 스탯당 상한은 없다 (남은 포인트가 있으면 한 스탯에 전부 투자 가능)
     for (var i = 0; i < RPG_STAT_ROWS.length; i++) {
@@ -1040,7 +1039,7 @@
       if (btnOn && pushClick) pushClick(btnX, btnY, btnS, btnS, 'rpg:alloc:' + row.id)
     }
 
-    // ── 직업 (처음 한 번만 선택 · 변경은 직업 초기화권으로만) ──
+    // ── 직업 (처음 한 번만 선택 — 이미 정해졌으면 현재 직업 요약만) ──
     fillRect(g, LX + 12, LY + 196, LW - 24, 1, C.lineSoft)
     var jobDefs = rpgJobDefs()
     var jobTitle = '직업' + (curJob ? ' · ' + curJob.label + ' (' + curJob.role + ')' : ' · 아직 없음')
@@ -1051,11 +1050,8 @@
       drawRightStr(g, font, '처음 한 번만 선택', LX + LW - 14, LY + 201, C.inkFaint, false)
     }
     if (curJob) {
-      // 직업이 이미 정해졌으면 5개 직업 버튼 줄은 그리지 않는다 — 요약과 초기화권 안내만 남긴다
+      // 직업이 이미 정해졌으면 5개 직업 버튼 줄은 그리지 않는다 — 현재 직업 요약만 남긴다
       drawStr(g, font, fit(font, '패시브: ' + curJob.passive, LW - 28), LX + 14, LY + 215, C.inkSoft, false)
-      if (!txIcon(g, 'lock', LX + 14, LY + 229, 12)) fillRect(g, LX + 16, LY + 232, 6, 6, C.inkFaint)
-      drawStr(g, font, '직업 변경은 직업 초기화권 필요', LX + 30, LY + 230, C.inkFaint, false)
-      drawRightStr(g, font, '직업 초기화권 우클릭', LX + LW - 14, LY + 230, C.inkFaint, false)
     } else {
       drawStr(g, font, fit(font, '안전지대에서 직업을 고르면 Lv.1 장비 세트를 받아요', LW - 28), LX + 14, LY + 213, C.inkFaint, false)
       var jobBtnW = 58, jobBtnH = 18, jobGap = 5
