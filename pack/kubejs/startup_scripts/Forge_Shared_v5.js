@@ -12,6 +12,17 @@
 //   kubejs/server_scripts/NoMending_v1.js          (수선 차단 — 이미 붙은 수선 정리)
 //   kubejs/assets/kubejs/...                      ← 재료 아이템 · GUI(forge_v15/engrave_v1/appraise_v1)
 //
+// ── v18 (2026-12-21) — RPG 직업 무기(신규 커스텀·모드 무기) 강화·감정·각인 연동 ──
+//   형락님: "강화·마력 각인 연동 점검 — 새로 추가된 커스텀·모드 무기에도 빠짐없이"
+//   · 전에는 아이템 이름의 '_' 토큰(sword · dagger · bow · staff …)으로만 장비 종류를
+//     판별했다. 그래서 이름 토큰이 없는 모드 무기(대검·창·건틀릿·총/포/취관·사브르 등
+//     60여 종)와 새 커스텀 무기(부채·이름이 다른 지팡이 등)는 강화·감정·각인 창에
+//     아예 등록되지 않았다.
+//   · global.RpgWeapon(직업별 무기 분류표)을 읽기 전용으로 참조해(rpgJobOf),
+//     직업 무기면 토큰으로 못 잡아도 'weapon' 으로 분류한다. 종류(itemKindOf)는
+//     궁수 무기 → 'bow'(원거리 투사체 보너스·활 각인), 나머지 → 'sword'(근접 각인).
+//   · RpgWeapon 이 없는 환경(QA 목 등)에서는 기존 토큰 분류만으로 동작한다.
+//
 // ── v17 (2026-12-18) — 수리비 등급 배율 소폭 인하
 //   형락님: "수리비 등급당 오르는금액은 조금줄여줘"
 //   유니크 4.2→3.7 · 레전드리 5.6→4.9 · 신화 7.7→6.8 (약 12% 인하).
@@ -671,6 +682,48 @@
     return hasToken(t, 'axe') || tokenEnds(t, 'axe')
   }
 
+  // ── RPG 직업 무기 연동 (v18 · 2026-12-21) ───────────────────────
+  //   global.RpgWeapon (startup/RpgWeapon_Shared_v1.js) 은 직업별 무기 ID 를 모두 갖고 있다.
+  //   Forge_Shared 가 먼저 로드될 수 있으므로 로드 때가 아니라 '부를 때' 읽는다.
+  //   읽기 전용 — RpgWeapon 파일은 건드리지 않는다.
+  function rpgJobOf(itemId) {
+    var id = String(itemId === undefined || itemId === null ? '' : itemId).trim()
+    if (!id) return ''
+    var W = null
+    try { W = (typeof global !== 'undefined' && global) ? global.RpgWeapon : null } catch (e0) { W = null }
+    if (!W) return ''
+    var job = ''
+    try { if (typeof W.jobOfItem === 'function') job = String(W.jobOfItem(id) || '') } catch (e1) { job = '' }
+    if (job) return job
+    // jobOfItem 이 없는 옛/다른 모양의 RpgWeapon 도 목록(JOB_WEAPONS)으로 직접 찾는다
+    try {
+      if (typeof W.isJobWeapon === 'function' && W.isJobWeapon(id)) {
+        var lists = W.JOB_WEAPONS || {}
+        var ids = W.JOB_IDS || []
+        for (var j = 0; j < ids.length; j++) {
+          var arr = lists[ids[j]] || []
+          for (var k = 0; k < arr.length; k++) {
+            if (String(arr[k]).trim() === id) { job = String(ids[j]); break }
+          }
+          if (job) break
+        }
+      }
+    } catch (e2) { job = '' }
+    return job
+  }
+
+  function isRpgJobWeapon(itemId) {
+    return rpgJobOf(itemId) !== ''
+  }
+
+  // 직업 무기의 각인/보너스 종류 — 궁수 무기는 원거리('bow'), 나머지는 근접 검 계열('sword')
+  function rpgJobKindOf(itemId) {
+    var job = rpgJobOf(itemId)
+    if (!job) return ''
+    if (job === 'archer') return 'bow'
+    return 'sword'
+  }
+
   function categoryOf(itemId) {
     var p = itemPath(itemId)
     if (!p || p.indexOf('_spawn_egg') >= 0 || p === 'spawn_egg') return ''
@@ -693,6 +746,8 @@
         hasToken(t, 'shears') || hasToken(t, 'brush') ||
         (hasToken(t, 'fishing') && hasToken(t, 'rod')) ||
         p === 'flint_and_steel') return 'tool'
+    // 이름 토큰으로 못 잡은 RPG 직업 무기 — 신규 커스텀 무기·모드 무기(대검·창·건틀릿·총/포/취관 등)
+    if (isRpgJobWeapon(itemId)) return 'weapon'
     return ''
   }
 
@@ -721,7 +776,13 @@
     if (hasToken(t, 'boots') || tokenEnds(t, 'boots')) return 'boots'
     if (hasToken(t, 'shears')) return 'shears'
     if (hasToken(t, 'fishing') && hasToken(t, 'rod')) return 'fishing_rod'
-    return categoryOf(itemId) ? 'other' : ''
+    if (categoryOf(itemId)) {
+      // 토큰으로 종류를 못 정한 직업 무기 — 직업에 맞는 종류를 돌려준다
+      var jk = rpgJobKindOf(itemId)
+      if (jk) return jk
+      return 'other'
+    }
+    return ''
   }
 
   function tierOf(itemId) {

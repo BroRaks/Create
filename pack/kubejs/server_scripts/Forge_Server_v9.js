@@ -14,6 +14,13 @@
 //     Appraise_Server_v1.js · Engrave_Server_v1.js
 //     (같이 있으면 이벤트가 두 번 걸리고, 구버전의 영구 무료 토글이 되살아납니다)
 //
+// ── v9-h (2026-12-21) — 직업 무기(신규 커스텀·모드 무기) 전투 반영 보완 ──
+//  1) 분류는 Forge_Shared v18 이 global.RpgWeapon 을 읽어 처리한다 — 강화·감정·각인 대상에
+//     새 커스텀 무기(도적·궁수·법사·도사)와 모드 무기(대검·창·건틀릿·총/포/취관 등)가 모두 들어온다.
+//  2) 궁수 스킬(관통 사격·다중 사격)처럼 활·발사 무기를 들고 직접 피해를 주는 공격에도
+//     강화된 활의 화살 피해 보너스(rangedAtk)를 더한다 — 모드 직사 무기 포함.
+//     (삼지창은 b.atk 속성 경로라 제외 — 이중 적용 방지)
+//
 // ── v9-g (2026-12-17) — 주변 월드 연출 · 명령어 OP 전용 고정 ────────
 //  형락님: "8번 추가하고 /강화 /각인 /감정 일반유저들 명령어로 할수없고
 //          따로 모루랑 마법부여대 등 그런걸로만 할수있게해야해"
@@ -3805,9 +3812,15 @@
       if (!isEmptyStack(mhStack)) mhKind = S.itemKindOf(itemIdOf(mhStack))
     } catch (eKind) {}
     var rangedKind = mhKind === 'bow' || mhKind === 'crossbow' || mhKind === 'trident'
+    var shootKind = mhKind === 'bow' || mhKind === 'crossbow'
     var projBonus = b.rangedAtk > 0 ? b.rangedAtk : (mhKind === 'trident' ? b.atk : 0)
     if (isProjectile && rangedKind && projBonus > 0) {
       if (!setDamage(event, dmg + projBonus)) warnOnce('dmg_set', '피해량 조절 실패')
+    } else if (!isProjectile && shootKind && b.rangedAtk > 0) {
+      // 2026-12-21 — 궁수 스킬(관통 사격·다중 사격)처럼 활·발사 무기를 들고 직접 피해를 주는
+      // 경우(모드 직사 무기 포함)에도 강화된 활의 화살 피해 보너스를 더한다.
+      // (삼지창은 위 b.atk 속성 경로라 여기서 더하지 않는다 — 이중 적용 방지)
+      if (!setDamage(event, dmg + b.rangedAtk)) warnOnce('dmg_set', '피해량 조절 실패')
     } else if (!isProjectile && b.atk > 0 && attrOkOf(attacker).attack === false) {
       if (!setDamage(event, dmg + b.atk)) warnOnce('dmg_set', '피해량 조절 실패')
     }
