@@ -14,15 +14,15 @@
 //
 // ── 직업 전용 무기 (RRPG 전용 제한) ──────────────────────────────
 //   전사  검·대검·전투 도끼·창·둔기·건틀릿 같은 근접 전투 무기 (+ kubejs:warrior_sword)
-//   도적  단검류 (+ kubejs:rogue_dagger)
-//   궁수  활·석궁·발사류 (+ 바닐라 활·석궁, 궁수 표식 활 포함)
-//   법사  지팡이·완드류 (+ kubejs:mage_staff)
-//   도사  부적류 (+ kubejs:shaman_talisman)
+//   도적  단검류 (+ kubejs:rogue_dagger · 커스텀 RPG 단검 12종 = 도적 무기 20종)
+//   궁수  활·석궁·발사류 (+ 바닐라 활·석궁·궁수 표식 활 · 커스텀 RPG 활 8종 = 궁수 무기 20종)
+//   법사  지팡이·완드류 (+ kubejs:mage_staff · 커스텀 RPG 지팡이·마도서 10종 = 법사 무기 20종)
+//   도사  부적류 (+ kubejs:shaman_talisman · 커스텀 RPG 부적검·주술봉·부채 19종 = 도사 무기 20종)
 //
 //   ※ startup 파일이라 바꾸면 게임을 "재시작"해야 적용됩니다.
 //   Rhino 규칙: var 만 · 화살표 함수/템플릿 금지.
 global.RpgWeapon = (function () {
-  var VERSION = 1
+  var VERSION = 2
   var DIM = 'kubejs:rrpg'
   var MSG_NO_JOB = '§e직업을 먼저 선택해 주세요'
   var MSG_WRONG_PREFIX = '§c이 무기는 '
@@ -93,6 +93,11 @@ global.RpgWeapon = (function () {
     ],
     rogue: [
       'kubejs:rogue_dagger',
+      // 커스텀 RPG 무기 — RpgCustomWeapons_Shared_v1.js (도적 신규 12종)
+      'kubejs:breeze_dagger', 'kubejs:dawn_dagger', 'kubejs:frost_dagger',
+      'kubejs:gale_twin_dagger', 'kubejs:ember_dagger', 'kubejs:tide_dagger',
+      'kubejs:bloom_dagger', 'kubejs:thunder_dagger', 'kubejs:moonlit_dagger',
+      'kubejs:abyss_dagger', 'kubejs:kagura_dagger', 'kubejs:celestial_dagger',
       'aquamirae:dagger_of_greed', 'aquamirae:terrible_fang',
       'block_factorys_bosses:dagger',
       'born_in_chaos_v1:dark_ritual_dagger', 'born_in_chaos_v1:intoxicating_dagger',
@@ -108,7 +113,11 @@ global.RpgWeapon = (function () {
       'mowziesmobs:blowgun',
       'legendary_monsters:chorus_cannon', 'legendary_monsters:sand_cannon',
       'block_factorys_bosses:kraken_cannon_item',
-      'born_in_chaos_v1:pumpkinhandgun'
+      'born_in_chaos_v1:pumpkinhandgun',
+      // 커스텀 RPG 무기 — RpgCustomWeapons_Shared_v1.js (궁수 신규 8종)
+      'kubejs:breeze_bow', 'kubejs:forest_bow', 'kubejs:tide_bow',
+      'kubejs:ember_bow', 'kubejs:thunder_bow', 'kubejs:frost_bow',
+      'kubejs:windcaller_bow', 'kubejs:amos_bow'
     ],
     mage: [
       'kubejs:mage_staff',
@@ -117,11 +126,35 @@ global.RpgWeapon = (function () {
       'deeperdarker:sonorous_staff',
       'legendary_monsters:wand_of_clouds',
       'mowziesmobs:sculptor_staff', 'mowziesmobs:sunblock_staff',
-      'royalvariations:royal_staff'
+      'royalvariations:royal_staff',
+      // 커스텀 RPG 무기 — RpgCustomWeapons_Shared_v1.js (법사 신규 10종)
+      'kubejs:breeze_staff', 'kubejs:ember_staff', 'kubejs:frost_staff',
+      'kubejs:tide_staff', 'kubejs:bloom_staff', 'kubejs:thunder_staff',
+      'kubejs:geo_staff', 'kubejs:abyss_staff', 'kubejs:skyward_atlas',
+      'kubejs:kagura_staff'
     ],
     shaman: [
-      'kubejs:shaman_talisman'
+      'kubejs:shaman_talisman',
+      // 커스텀 RPG 무기 — RpgCustomWeapons_Shared_v1.js (도사 신규 19종)
+      'kubejs:cheongpung_talisman', 'kubejs:jinyeon_talisman', 'kubejs:moon_bell',
+      'kubejs:reed_fan', 'kubejs:eumyang_talisman', 'kubejs:hwayeom_talisman',
+      'kubejs:pungnyeong_fan', 'kubejs:suho_beads', 'kubejs:cheongryong_rod',
+      'kubejs:baekho_talisman', 'kubejs:juhak_rod', 'kubejs:hyeonmu_talisman',
+      'kubejs:taegeuk_sword', 'kubejs:byeokryeok_fan', 'kubejs:cheonji_talisman',
+      'kubejs:cheonpung_gohei', 'kubejs:yeouiju_staff', 'kubejs:banya_beads',
+      'kubejs:seonnyeo_fan'
     ]
+  }
+
+  // RpgCustomWeapons_Shared_v1.js 가 정의한 커스텀 RPG 무기 전부를 각 직업 목록에 반영한다
+  // (목록과 표가 어긋나도 startup 로드 순서상 이 파일이 나중이라 여기서 빠짐없이 채워진다)
+  var CW = (typeof global !== 'undefined' && global) ? global.RpgCustomWeapons : null
+  if (CW && CW.WEAPONS) {
+    for (var cwi = 0; cwi < CW.WEAPONS.length; cwi++) {
+      var cww = CW.WEAPONS[cwi]
+      var cwl = JOB_WEAPONS[cww.job]
+      if (cwl && cwl.indexOf(cww.id) < 0) cwl.push(cww.id)
+    }
   }
 
   var JOB_LABEL = { warrior: '전사', rogue: '도적', archer: '궁수', mage: '법사', shaman: '도사' }

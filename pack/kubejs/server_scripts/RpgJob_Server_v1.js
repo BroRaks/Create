@@ -28,6 +28,8 @@
 //
 // ── 저장 (플레이어 persistentData) ───────────────────────────────
 //   raks_job / raks_job_change_at(ms, long) / raks_job_mana / raks_job_gear_<직업>
+//   · 2026-12-21: 커스텀 RPG 무기 49종(RpgCustomWeapons)도 직업 무기(gearInfoOf)로 판정 —
+//     법사 지팡이 마나 +20, 직업 무기 공격력 보정, 궁수 커스텀 활 투사체 보정이 똑같이 적용된다.
 //   레벨·스탯은 RpgLevel_Server_v1.js 가 관리하는 키를 읽고, 직업 변경 때만
 //   스탯 키(raks_rpg_str/vit/agi/luk)를 0으로 되돌린다.
 //
@@ -274,18 +276,41 @@
     } catch (e) {}
     return null
   }
-  // 궁수 활 표식 (바닐라 활 + custom_data raks_job=archer)
+  // 커스텀 RPG 무기 표 (RpgCustomWeapons_Shared_v1.js) — 신규 49종 + 기존 Lv.1 무기 4종
+  function customWeaponInfoOf(st) {
+    var C = (typeof global !== 'undefined' && global) ? global.RpgCustomWeapons : null
+    if (!C || typeof C.weaponOf !== 'function') return null
+    var id = stackId(st)
+    if (!id) return null
+    try {
+      var w = C.weaponOf(id)
+      if (!w || !w.job) return null
+      var cj = J.jobById(w.job)
+      if (!cj) return null
+      return { job: cj, slot: 0 }
+    } catch (eC) { return null }
+  }
+  // 궁수 활 표식 (바닐라 활 + custom_data raks_job=archer) + 커스텀 RPG 활 8종
   function isArcherBow(st) {
-    if (stackId(st) !== 'minecraft:bow') return false
-    var tag = customTagOf(st)
-    if (!tag) return false
-    try { return String(tag.getString('raks_job') || '') === 'archer' } catch (e) {}
+    var id = stackId(st)
+    if (id === 'minecraft:bow') {
+      var tag = customTagOf(st)
+      if (!tag) return false
+      try { return String(tag.getString('raks_job') || '') === 'archer' } catch (e) {}
+      return false
+    }
+    var C = (typeof global !== 'undefined' && global) ? global.RpgCustomWeapons : null
+    if (C && typeof C.isBow === 'function') {
+      try { if (C.isBow(id)) return true } catch (eC) {}
+    }
     return false
   }
-  // 스택 → { job, slot } 또는 null. 궁수 활 포함.
+  // 스택 → { job, slot } 또는 null. 궁수 활 · 커스텀 RPG 무기 포함.
   function gearInfoOf(st) {
     if (isArcherBow(st)) return { job: J.jobById('archer'), slot: 0 }
-    return J.gearOf(stackId(st))
+    var info = J.gearOf(stackId(st))
+    if (info) return info
+    return customWeaponInfoOf(st)
   }
   function equippedStacks(p) {
     var out = { weapon: null, armor: [null, null, null, null], charm: null, offhand: null }

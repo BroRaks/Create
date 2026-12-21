@@ -1,0 +1,7 @@
+{
+  "parent": "minecraft:item/bow",
+  "textures": {
+    "layer0": "kubejs:item/frost_bow_pulling_2",
+    "particle": "kubejs:item/frost_bow_pulling_2"
+  }
+}

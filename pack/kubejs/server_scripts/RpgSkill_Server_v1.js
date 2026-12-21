@@ -846,6 +846,10 @@
     return true
   }
 
+  // 직업별 스킬과 무기 — 도적 단검 · 궁수 활/석궁 · 법사 지팡이 · 도사 부적류(신규 커스텀 49종 포함)는
+  //   RpgWeapon_Shared_v1.js 의 직업 무기 분류표가 판별한다. RpgWeapon.restrictionOfPlayer 가
+  //   타 직업 전용 무기(신규 무기 포함)를 막고, 자기 직업 무기·공용 검 6종은 통과시킨다.
+  //   (기존 동작 유지: 자기 직업이면 공용 기본 검을 들어도 스킬이 나간다 — rpgjobweapon_qa 가드)
   // ── 발동 공통 처리: 해금 → 쿨타임 → 마나 → 효과 ──────────────────
   function tryCast(p, skill, ctx, source) {
     if (!p || !skill) return 'notrigger'
