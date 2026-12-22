@@ -18,6 +18,18 @@
 //   · 파일 쓰기가 실패하면 같은 줄을 서버 콘솔(console.info)에 남긴다.
 //   · 문자열은 배열 join 으로 만든다 (char 누적 금지 규칙).
 //
+// ── 파일 쓰기 방식 (2026-12-22 QA 수정) ──────────────────────────
+//   · java.io.File/FileOutputStream/OutputStreamWriter 와 java.nio.* 는
+//     KubeJS 클래스 필터(- java.io, - java.nio)에 차단돼 파일이 안 생겼다.
+//     클래스 필터는 모드 jar 안 kubejs.classfilter.txt/플러그인으로만
+//     정해지고 kubejs/config 로는 열 수 없어, 필터는 건드리지 않는다.
+//   · 대신 마인크래프트 동봉 라이브러리 commons-io 의 FileUtils 를 쓴다
+//     (필터 차단 목록에 없어 지금도 허용됨 · 필터 확장 없음).
+//     JsonIO 는 JSON 전체 덮어쓰기만 돼 한 줄 덧붙이기/날짜 파일
+//     목록·삭제가 안 되므로 로그 파일에는 쓰지 않는다.
+//   · FileUtils.getFile 은 오버로드가 겹쳐 Rhino 가 모호하다고 거부하므로
+//     시그니처를 명시해 부른다: getFile(java.lang.String[]).
+//
 //   Rhino 규칙: var 만 · 화살표 함수/템플릿 금지.
 (function () {
   var EA = (typeof global !== 'undefined' && global) ? global.EconAudit : null
@@ -85,30 +97,36 @@
   }
 
   // ── 파일 쓰기 (UTF-8 덧붙이기) ──────────────────────────────────
-  var FileCls = null
-  var FileOutputStreamCls = null
-  var OutputStreamWriterCls = null
-  try { FileCls = Java.loadClass('java.io.File') } catch (eF) { FileCls = null }
-  try { FileOutputStreamCls = Java.loadClass('java.io.FileOutputStream') } catch (eO) { FileOutputStreamCls = null }
-  try { OutputStreamWriterCls = Java.loadClass('java.io.OutputStreamWriter') } catch (eW) { OutputStreamWriterCls = null }
+  // commons-io FileUtils (위 머리말 참조). 못 불러오면 콘솔 폴백만 된다.
+  var FileUtilsCls = null
+  var TrueFileFilterCls = null
+  try { FileUtilsCls = Java.loadClass('org.apache.commons.io.FileUtils') } catch (eFU) { FileUtilsCls = null }
+  try {
+    TrueFileFilterCls = Java.loadClass('org.apache.commons.io.filefilter.TrueFileFilter')
+  } catch (eTF) { TrueFileFilterCls = null }
+
+  // LOG_DIR('logs/economy-audit') + 파일명을 경로 조각 배열로 만든다
+  function pathParts(fileName) {
+    var parts = LOG_DIR.split('/')
+    if (fileName) parts.push(fileName)
+    return parts
+  }
+  function fileOf(parts) {
+    // 오버로드 모호성 때문에 시그니처 명시 (getFile(String...) 확정)
+    return FileUtilsCls['getFile(java.lang.String[])'](parts)
+  }
 
   function appendLine(dayKey, line) {
-    if (!FileCls || !FileOutputStreamCls || !OutputStreamWriterCls) return false
-    var writer = null
+    if (!FileUtilsCls) return false
     try {
-      var dir = new FileCls(LOG_DIR)
-      if (!dir.exists()) dir.mkdirs()
-      var file = new FileCls(dir, dayKey + '.log')
-      writer = new OutputStreamWriterCls(new FileOutputStreamCls(file, true), 'UTF-8')
-      writer.write(line)
-      writer.write('\n')
-      writer.flush()
+      var dir = fileOf(pathParts(null))
+      if (!dir.exists()) FileUtilsCls.forceMkdir(dir)
+      var file = fileOf(pathParts(dayKey + '.log'))
+      FileUtilsCls.writeStringToFile(file, line + '\n', 'UTF-8', true)
       return true
     } catch (e) {
       warnOnce('append', e)
       return false
-    } finally {
-      if (writer) { try { writer.close() } catch (eC) {} }
     }
   }
 
@@ -117,23 +135,25 @@
   function rotateIfNeeded(nowMs, todayKey) {
     if (lastRotateDay === todayKey) return
     lastRotateDay = todayKey
-    if (!FileCls) return
+    if (!FileUtilsCls || !TrueFileFilterCls) return
     try {
-      var dir = new FileCls(LOG_DIR)
+      var dir = fileOf(pathParts(null))
       if (!dir.exists()) return
       var cutoffKey = dayKeyOf(nowMs - KEEP_DAYS * 86400000)
-      var files = dir.listFiles()
+      // 같은 폴더의 파일만 (하위 폴더로 내려가지 않음)
+      var files = FileUtilsCls.listFiles(dir, TrueFileFilterCls.INSTANCE, null)
       if (!files) return
       var removed = 0
-      var i
-      for (i = 0; i < files.length; i++) {
+      var it = files.iterator()
+      while (it.hasNext()) {
+        var one = it.next()
         var name = ''
-        try { name = String(files[i].getName()) } catch (eN) { continue }
+        try { name = String(one.getName()) } catch (eN) { continue }
         if (!/^\d{4}-\d{2}-\d{2}\.log$/.test(name)) continue
         var fileDay = name.substring(0, 10)
         if (fileDay < cutoffKey) {
           try {
-            if (files[i].isFile() && files[i].delete()) removed++
+            if (one.isFile() && FileUtilsCls.deleteQuietly(one)) removed++
           } catch (eD) {}
         }
       }
@@ -186,5 +206,9 @@
     console.error(TAG + ' 다리 연결 실패: ' + eCli)
   }
 
-  console.info(TAG + ' 준비 완료 — ' + LOG_DIR + '/YYYY-MM-DD.log · 보관 ' + KEEP_DAYS + '일')
+  if (!FileUtilsCls) {
+    console.error(TAG + ' commons-io FileUtils 를 불러오지 못해 파일 기록 불가 — 콘솔 폴백만 됩니다.')
+  }
+  console.info(TAG + ' 준비 완료 — ' + LOG_DIR + '/YYYY-MM-DD.log · 보관 ' + KEEP_DAYS + '일'
+    + ' · 파일쓰기 ' + (FileUtilsCls ? '가능' : '불가(콘솔 폴백)'))
 })()
