@@ -252,8 +252,9 @@
   var mc = McMinecraft.getInstance()
   var logTag = '[Life] '
 
+  var __safeLogged = {}
   function safe(label, fn) {
-    try { return fn() } catch (e) { console.error(logTag + label + ': ' + e) }
+    try { return fn() } catch (e) { if (!__safeLogged[label]) { __safeLogged[label] = true; console.error(logTag + label + ': ' + e) } }
     return undefined
   }
 

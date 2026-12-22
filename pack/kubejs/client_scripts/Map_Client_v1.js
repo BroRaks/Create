@@ -128,9 +128,10 @@
   var DT_CLS = null
   var TX = { tried: false, map: {}, n: 0, fail: 0 }
 
+  var __safeLogged = {}
   function safe(label, fn) {
     try { return fn() } catch (e) {
-      console.error(logTag + label + ': ' + e)
+      if (!__safeLogged[label]) { __safeLogged[label] = true; console.error(logTag + label + ': ' + e) }
       return undefined
     }
   }
