@@ -108,3 +108,21 @@ Better Combat 2.4.0 `PlayerAttackHelper` 바이트코드 확인 결과:
 - `tier_qa/run_qa.py` **ALL PASS** (상위 15종 `fx_signatures` — 균열선/돔 높이/지면 검기/3방향 사선/낮은 연무/심연 균열+암전/수직 빗줄기/상승 나선/별빛 코어+나선 꼬리/결정 창 단면/사선 메테오+크레이터/다중 낙뢰+육각진/부적 카드 3장/등불 기둥/3층 육각 천궁 + 25종 사운드 세트)
 - `weapon_fx_qa/run_qa.py` **ALL PASS** (무기 JSON 53개·근접 시퀀스 41종 중복 0·도적 12종 쌍수 주기 시뮬레이션(우/좌 베기·찌르기·cross/uncross 포함, main/off 길이 일치) + 도적 쌍수 4단 FX 12종 전수 + 단일 3단 회귀)
 - 미리보기: `downloads/RRPG_전투_모션이펙트_차별화_비교.png` (2400×1600, 5직업×5스킬 다크 보드 · 코드 기반 개념 시각화 명시)
+
+## 5) 2026-12-23 평타 스윙 이펙트 감지 수정 (Better Combat 공격에서 0% 발동 버그)
+
+### 근본 원인
+- `RpgWeaponFx_Server_v1.js` 의 스윙(초승달 참격 아크·콤보 1→2→3→4·스윙음)은 서버 틱에서 `ServerPlayer.swinging` / `swingTime` 변화를 보고 발동했다.
+- Better Combat 2.4.0 `MinecraftClientInject.pre_doAttack` 은 바닐라 `startAttack` 을 HEAD 에서 취소하고 자체 `startUpswing` 만 호출한다(바이트코드 확인). 이 경로는 바닐라 `player.swing()`(= `ServerboundSwingPacket`)을 **보내지 않고** `bettercombat:attack_animation` 패킷만 보내며, 서버 `ServerNetwork.handleAttackAnimation` 도 `swinging`/`swingTime` 을 세팅하지 않는다.
+- → 커스텀 무기 49종(및 기존 4종)의 속성이 Better Combat 에 붙어 있는 정상 상태에서는 **평타 스윙 이펙트가 한 번도 발동하지 않았다**. 적중 링(`AttackEntityEvent`)만 발동. (Better Combat 모션 자체는 정상 작동 — 형락님 인게임 확인.)
+
+### 수정
+| 파일 | 내용 |
+|---|---|
+| `pack/kubejs/client_scripts/RpgWeaponFx_Client_v1.js` (신규) | RRPG 차원에서 클라 틱마다 Better Combat 믹스인 API `MinecraftClient_BetterCombat.getCurrentAttackHand()` 를 읽어 새 공격(왼손 여부·combo current/total·animation 변화 또는 직전 틱 null→활성)을 감지 → `rpg:weapon_fx` `{ act:'swing' }` 전송. 90ms 클라 디바운스, RRPG 차원 한정, BC API 없음/예외 시 조용히 스킵(바닐라 폴백 유지). |
+| `pack/kubejs/server_scripts/RpgWeaponFx_Server_v1.js` | 스윙 1회 로직을 `fireSwing(p, st, itemId, now)` 로 분리하고 ① `NetworkEvents.dataReceived('rpg:weapon_fx')` → `onSwingPacket` ② 기존 `tickPlayer` 바닐라 `swinging` 폴백 둘 다 같은 `fireSwing` 을 타게 했다. 두 경로 모두 기존 180ms 쿨타임(SWING_CD_MS)으로 중복 발동을 막는다. `API.CH_PACKET`·`API.swingFromPacket` 추가. |
+
+### 검증
+- `weapon_fx_qa/run_qa.py` **ALL PASS** — static + server(fx) 497 + fallback 11 + strict24 10 + **packet 53** (swinging=false 로 패킷만으로 발동·콤보 3단/쌍수 4단·쿨타임·패킷+바닐라 폴백 중복 방지·콤보 리셋·생활 월드/활/빈손/비플레이어 가드·적중 링 연동) + **client 28** (감지·키 변화 재전송·디바운스·차원 이탈/복귀·sendData 예외·BC API 없음·loggedIn 리셋)
+- `audit_qa/run_all.py` **9/9 PASS** (Rhino 파스·채널 `rpg:weapon_fx` client→server 일치 0 불일치·로드 스모크)
+- 인게임 미검증: 실제 Better Combat `getCurrentAttackHand()` 호출 결과 수신·참격/콤보 육안 확인은 서버·클라 재시작 후 필요. `client_scripts` 신규 파일이라 클라 KubeJS 리로드(재접속 또는 `/reload`)·서버 `server_scripts` 변경은 서버 재시작(또는 `/reload`)으로 적용.

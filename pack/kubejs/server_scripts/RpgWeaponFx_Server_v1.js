@@ -6,6 +6,13 @@
 //   원신풍 DustParticleOptions 그라데이션 + 바닐라 ParticleTypes 로 무기·직업·원소별
 //   평타 스윙/적중 이펙트를 띄운다. 생활 월드(minecraft:overworld)에서는 아무것도 띄우지 않는다.
 //
+//   ※ 2026-12-23 스윙 감지 수정 — Better Combat 2.4.0 은 바닐라 startAttack(swing 패킷)을
+//     가로채 자체 upswing 만 돌리므로 서버 Player.swinging/swingTime 이 true 가 되지 않는다.
+//     그래서 이 파일의 스윙 이펙트는 두 경로로 감지한다:
+//       ① (주) 클라 RpgWeaponFx_Client_v1.js → rpg:weapon_fx { act:'swing' } → onSwingPacket → fireSwing
+//       ② (폴백) 서버 틱에서 Player.swinging/swingTime 변화 → tickPlayer → fireSwing
+//     둘 다 같은 fireSwing() 을 타고 180ms 쿨타임(SWING_CD_MS)으로 중복 발동을 막는다.
+//
 //   · 스윙(1→2→3타 콤보): 전방 호형 초승달 참격 + 백색 코어 + 짧은 바람/별빛 잔상 + 경쾌한 스윙음
 //       1타 = 왼쪽 위→오른쪽 아래 사선 / 2타 = 오른쪽 위→왼쪽 아래 역사선
 //       3타 피니시 = 회전 참격(2π) 또는 X자 교차 참격 (직업·무기 형태에 따라)
@@ -1048,6 +1055,17 @@
     trackBowUse(p, st, itemId, now)
 
     if (!fresh || !itemId) return
+    fireSwing(p, st, itemId, now)
+  }
+
+  // ── 스윙 1회 발동(콤보 단계 계산 + emitSwing) ─────────────────────
+  //   두 경로가 같이 쓴다: ① 바닐라 swing 패킷(swinging/swingTime 변화 — 폴백)
+  //                        ② Better Combat 공격 시작 신호(클라 rpg:weapon_fx 패킷 — 주 경로)
+  //   Better Combat 2.4.0 은 바닐라 startAttack 을 취소하고 자체 upswing 만 돌려
+  //   ServerboundSwingPacket 을 보내지 않으므로(서버 Player.swinging 이 절대 true 가 되지 않는다)
+  //   커스텀 무기의 평타 참격은 ②로만 감지된다. 180ms 쿨타임(SWING_CD_MS)이 중복 발동을 막는다.
+  function fireSwing(p, st, itemId, now) {
+    if (!itemId) return
     if (isBowId(itemId)) return
     if (st.lastSwingAt && now - st.lastSwingAt < SWING_CD_MS) return
     var theme0 = themeOf(p, itemId, '')
@@ -1063,6 +1081,21 @@
     st.lastStage = stage
     st.lastDual = !!dual
     try { emitSwing(p, itemId, stage, now, dual) } catch (eS) { warnOnce('swing', eS) }
+  }
+
+  // ── Better Combat 공격 시작 패킷 (client_scripts/RpgWeaponFx_Client_v1.js → rpg:weapon_fx) ──
+  function onSwingPacket(event) {
+    var p = null
+    try { p = event.player } catch (e0) {}
+    if (!p || !isPlayerLike(p)) return
+    if (entityDimId(p) !== DIM) return
+    var uid = uuidStr(p)
+    if (!uid) return
+    var now = Date.now()
+    var st = stateOf(uid)
+    var itemId = heldId(p)
+    if (!itemId) return
+    fireSwing(p, st, itemId, now)
   }
 
   function onServerTick(event) {
@@ -1146,6 +1179,20 @@
     }
   } catch (eRegAtk) { warnOnce('attackReg', eRegAtk) }
 
+  // Better Combat 공격 시작 신호 (클라 RpgWeaponFx_Client_v1.js → rpg:weapon_fx { act:'swing' }).
+  // Better Combat 은 바닐라 swing 패킷을 보내지 않으므로 이 패킷이 평타 스윙 이펙트의 주 경로다.
+  try {
+    if (typeof NetworkEvents !== 'undefined' && NetworkEvents && typeof NetworkEvents.dataReceived === 'function') {
+      NetworkEvents.dataReceived('rpg:weapon_fx', function (event) {
+        try {
+          var act = ''
+          try { act = String(event.data.getString('act')) } catch (eD0) { act = '' }
+          if (act === 'swing' || act === '') onSwingPacket(event)
+        } catch (ePkt) { warnOnce('swingPkt', ePkt) }
+      })
+    }
+  } catch (eRegPkt) { warnOnce('swingPktReg', eRegPkt) }
+
   var API = {
     VERSION: VERSION,
     MAX_PARTICLES_PER_SWING: MAX_PARTICLES_PER_SWING,
@@ -1158,6 +1205,8 @@
     HIT_CD_MS: HIT_CD_MS,
     COMBO_RESET_MS: COMBO_RESET_MS,
     VFX_RADIUS: VFX_RADIUS,
+    CH_PACKET: 'rpg:weapon_fx',
+    swingFromPacket: function (p) { return onSwingPacket({ player: p }) },
     dustAvailable: function () { return DUST_OK },
     themeOf: function (p, itemId, jobHint) { return themeOf(p, itemId || '', jobHint || '') },
     lastSwingMeta: function (p) { return LAST_SWING_META[uuidStr(p)] || null },
