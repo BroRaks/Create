@@ -1342,14 +1342,12 @@
       for (var p = 0; p < pLines.length; p++) { drawStr(g, font, pLines[p], x0 + 12, sy, JC.inkSoft, false); sy += 10 }
       sy += 3
       var sl = skillsOfJob(jd.id)
-      for (var s = 0; s < sl.length && s < 2; s++) {
+      for (var s = 0; s < sl.length && s < 5; s++) {
         var sk = sl[s]
         drawStr(g, font, 'Lv.' + sk.unlock + ' ' + sk.name, x0 + 12, sy, JC.ink, false)
         var cdTxt = '쿨 ' + sk.cooldownSec + '초' + (sk.manaCost > 0 ? (' · 마나 ' + sk.manaCost) : '')
         drawRightStr(g, font, cdTxt, x0 + w - 10, sy, JC.sageDeep, false)
-        sy += 10
-        drawStr(g, font, fit(font, String(sk.effectShort || ''), w - 24), x0 + 12, sy, JC.inkFaint, false)
-        sy += 12
+        sy += 11
       }
       if (sl.length === 0) drawStr(g, font, '등록된 스킬 없음', x0 + 12, sy, JC.inkFaint, false)
     }
@@ -1420,24 +1418,15 @@
   function drawSkillCard(g, font, sk, x, y, w, h) {
     roundRect(g, x, y, w, h, 4, JC.cardHi, JC.line)
     fillRect(g, x + 3, y + 2, w - 6, 2, JC.sage)
-    drawStr(g, font, fit(font, sk.name, w - 52), x + 8, y + 8, JC.ink, false)
+    drawStr(g, font, fit(font, sk.name, w - 46), x + 7, y + 6, JC.ink, false)
     var lvTxt = 'Lv.' + sk.unlock
-    var lvW = Math.max(26, strW(font, lvTxt) + 12)
-    roundRect(g, x + w - 6 - lvW, y + 6, lvW, 13, 3, JC.sage, JC.sageDk)
-    drawCenterStr(g, font, lvTxt, x + w - 6 - lvW / 2, y + 8, JC.cream, false)
-    drawStr(g, font, fit(font, sk.triggerShort, w - 16), x + 8, y + 21, JC.sageDeep, false)
-    var eLines = wrapText(font, String(sk.effectLong || sk.effectShort || ''), w - 16)
-    var maxL = 3
-    // 세 줄을 넘으면 짧은 요약(effectShort)으로 바꿔 잘림 없이 보여 준다
-    if (eLines.length > maxL) eLines = wrapText(font, String(sk.effectShort || sk.effectLong || ''), w - 16)
-    for (var i = 0; i < eLines.length && i < maxL; i++) {
-      var ln = eLines[i]
-      if (i === maxL - 1 && eLines.length > maxL) ln = fit(font, ln + '…', w - 16)
-      drawStr(g, font, ln, x + 8, y + 32 + i * 10, JC.inkSoft, false)
-    }
-    var cdTxt = '쿨타임 ' + sk.cooldownSec + '초 · ' + (sk.manaCost > 0 ? ('마나 ' + sk.manaCost) : '마나 없음')
-    drawStr(g, font, cdTxt, x + 8, y + 65, JC.ink, false)
-    drawStr(g, font, fitParts(font, skillDetailParts(sk), w - 16), x + 8, y + 76, JC.inkFaint, false)
+    var lvW = Math.max(26, strW(font, lvTxt) + 10)
+    roundRect(g, x + w - 5 - lvW, y + 4, lvW, 12, 3, sk.ult ? JC.gold : JC.sage, sk.ult ? (0xFF6A4E14 | 0) : JC.sageDk)
+    drawCenterStr(g, font, lvTxt, x + w - 5 - lvW / 2, y + 6, sk.ult ? JC.cream : JC.cream, false)
+    drawStr(g, font, fit(font, String(sk.effectShort || sk.effectLong || ''), w - 14), x + 7, y + 19, JC.sageDeep, false)
+    var cdTxt = '쿨 ' + sk.cooldownSec + '초 · ' + (sk.manaCost > 0 ? ('마나 ' + sk.manaCost) : '마나 없음')
+    drawStr(g, font, fit(font, cdTxt, w - 14), x + 7, y + 29, JC.ink, false)
+    drawStr(g, font, fit(font, fitParts(font, skillDetailParts(sk), w - 14), w - 14), x + 7, y + 38, JC.inkFaint, false)
   }
   function drawJobDetail(g, font) {
     var x0 = JD_X, y0 = CY, w = JD_W, h = CH
@@ -1496,21 +1485,27 @@
 
     fillRect(g, x0 + 12, y0 + 90, w - 24, 1, JC.lineSoft)
 
-    // 액티브 스킬
-    sectionLabel(g, font, x0 + 12, y0 + 93, '액티브 스킬', JC.sageDeep)
-    drawRightStr(g, font, 'RRPG 전용 · 새 단축키 없음 · 기존 동작으로 발동', x0 + w - 12, y0 + 94, JC.inkFaint, false)
+    // 액티브 스킬 5종(Lv.1·5·10·20·30) — 컴팩트 목록 5줄 (이름+발동 조건 / 효과+상세)
+    sectionLabel(g, font, x0 + 12, y0 + 93, '액티브 스킬 5종', JC.sageDeep)
+    drawRightStr(g, font, 'RRPG 전용 · 스킬 탭에서 단축키 지정', x0 + w - 12, y0 + 94, JC.inkFaint, false)
     var sl = skillsOfJob(jd.id)
-    var cardW = Math.floor((w - 24 - 6) / 2)
-    var cardH = 87
-    var cardY = y0 + 102
     if (sl.length === 0) {
-      drawCenterStr(g, font, '등록된 스킬 없음', x0 + w / 2, cardY + 30, JC.inkSoft, false)
+      drawCenterStr(g, font, '등록된 스킬 없음', x0 + w / 2, y0 + 130, JC.inkSoft, false)
     } else {
-      for (var s = 0; s < sl.length && s < 2; s++) {
-        drawSkillCard(g, font, sl[s], x0 + 12 + s * (cardW + 6), cardY, cardW, cardH)
+      for (var s = 0; s < sl.length && s < 5; s++) {
+        var sk = sl[s]
+        var ry = y0 + 101 + s * 19
+        drawStr(g, font, 'Lv.' + sk.unlock + ' ' + sk.name + ' · ' + String(sk.triggerShort || ''), x0 + 14, ry, JC.ink, false)
+        var cdTxt = '쿨타임 ' + sk.cooldownSec + '초 · ' + (sk.manaCost > 0 ? ('마나 ' + sk.manaCost) : '마나 없음')
+        drawRightStr(g, font, cdTxt, x0 + w - 12, ry, sk.ult ? JC.gold : JC.sageDeep, false)
+        var eTxt = String(sk.effectShort || '')
+        var pTxt = fitParts(font, skillDetailParts(sk), w - 24)
+        var both = pTxt ? (eTxt + ' · ' + pTxt) : eTxt
+        if (strW(font, both) > w - 24) both = eTxt
+        drawStr(g, font, both, x0 + 14, ry + 9, JC.inkFaint, false)
       }
     }
-    drawStr(g, font, fit(font, '모든 스킬은 RRPG 전용 · 직업 변경 시 스탯 포인트 무료 초기화', w - 28), x0 + 14, y0 + 193, JC.inkFaint, false)
+    drawStr(g, font, fit(font, '모든 스킬은 RRPG 전용 · 직업 변경 시 스탯 포인트 무료 초기화', w - 28), x0 + 14, y0 + 197, JC.inkFaint, false)
   }
 
   // ══════════════════════════════════════════════════════════════

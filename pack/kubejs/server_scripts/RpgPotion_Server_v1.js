@@ -309,43 +309,33 @@
   function setCooldown(p, potion) {
     var key = P.cooldownKey(potion)
     try { p.persistentData.putLong(key, Date.now() + potion.cooldownMs) } catch (e0) {}
+    // HUD 진행 바가 쓴 "방금 사용한 물약의 총 쿨타임" — 같은 종류 쿨타임 키를 공유하므로 따로 기억한다
+    try { p.persistentData.putLong(key + '_ms', potion.cooldownMs) } catch (e1) {}
   }
   function secText(ms) {
     var s = Math.ceil((Number(ms) || 0) / 100) / 10
     return s.toFixed(1)
   }
 
-  // ── 우클릭 처리 ──────────────────────────────────────────────────
-  function onRightClick(event) {
-    var p = null
-    try { p = event.player } catch (e0) {}
-    if (!p || !isPlayerLike(p)) return
-    var hand = ''
-    try { hand = String(event.hand) } catch (e1) { hand = '' }
-    if (hand.indexOf('OFF') >= 0) return
-    var st = null
-    try { st = event.item } catch (e2) { st = null }
-    if (!st) { try { st = p.mainHandItem } catch (e3) { st = null } }
-    var potion = P.itemOf(stackId(st))
-    if (!potion) return
-    if (entityDimId(p) !== DIM) {
-      actionBar(p, '§c[물약] RRPG 차원에서만 사용할 수 있어요.')
-      return
-    }
+  // ── 물약 하나 사용 공통 처리 (우클릭 · RRPG 퀵슬롯 1/2 공유) ─────────
+  //   쿨타임 → 효과(회복/비약) → 소비(consumeFn) → 쿨타임 시작.
+  //   반환: 'ok' | 'cooldown' | 'full' | 'nojob' | 'noeffect'
+  function applyPotion(p, potion, consumeFn) {
+    if (!potion) return 'noeffect'
     var now = Date.now()
     var cdEnd = pdLong(p, P.cooldownKey(potion))
     if (cdEnd > now) {
       actionBar(p, '§e[물약] ' + P.catLabel(potion.cat) + ' 쿨타임 ' + secText(cdEnd - now) + '초 남았어요.')
-      return
+      return 'cooldown'
     }
     var ok = false
     if (potion.effect === 'hp') {
       var maxHp = Number(p.getMaxHealth())
       var hp = Number(p.getHealth())
-      if (!(maxHp > 0)) return
+      if (!(maxHp > 0)) return 'noeffect'
       if (hp >= maxHp - 0.01) {
         actionBar(p, '§e[물약] 이미 체력이 가득 차 있어요.')
-        return
+        return 'full'
       }
       var nextHp = Math.min(maxHp, hp + potion.value)
       p.setHealth(nextHp)
@@ -355,18 +345,18 @@
       fxParticle(p, 'HEART', 6, 0.45)
       actionBar(p, '§a[물약] ' + potion.name + ' — 체력 +' + healed + ' §7(' + Math.round(nextHp) + ' / ' + Math.round(maxHp) + ')')
     } else if (potion.effect === 'mp') {
-      if (!J) return
+      if (!J) return 'noeffect'
       var jobId = pdStr(p, K_JOB)
       if (!J.jobById(jobId) || !J.usesMana(jobId)) {
         actionBar(p, '§c[물약] 직업을 선택한 뒤에 마나 물약을 사용할 수 있어요.')
-        return
+        return 'nojob'
       }
       var maxMana = manaMaxOf(p, jobId)
       var cur = pdDouble(p, K_MANA, 0)
-      if (maxMana <= 0) return
+      if (maxMana <= 0) return 'noeffect'
       if (cur >= maxMana - 0.01) {
         actionBar(p, '§e[물약] 이미 마나가 가득 차 있어요.')
-        return
+        return 'full'
       }
       var next = Math.min(maxMana, cur + potion.value)
       try { p.persistentData.putDouble(K_MANA, next) } catch (e0) {}
@@ -392,13 +382,157 @@
       fxParticle(p, 'ENCHANT', 16, 0.6)
       actionBar(p, '§b[물약] ' + potion.name + ' — 60초간 방어력 +' + potion.value)
     }
-    if (!ok) return
-    if (!consumeOne(p, st)) {
-      // 소모하지 못했으면 효과를 되돌리지 않는다 — 대신 재고 확인 안내만 (정상 흐름에서는 일어나지 않음)
-      warnOnce('consume', '물약 소모 확인 실패: ' + potion.id)
+    if (!ok) return 'noeffect'
+    if (consumeFn) {
+      if (!consumeFn()) {
+        // 소모하지 못했으면 효과를 되돌리지 않는다 — 대신 재고 확인 안내만 (정상 흐름에서는 일어나지 않음)
+        warnOnce('consume', '물약 소모 확인 실패: ' + potion.id)
+      }
     }
     setCooldown(p, potion)
+    return 'ok'
   }
+
+  // ── 우클릭 처리 ──────────────────────────────────────────────────
+  function onRightClick(event) {
+    var p = null
+    try { p = event.player } catch (e0) {}
+    if (!p || !isPlayerLike(p)) return
+    var hand = ''
+    try { hand = String(event.hand) } catch (e1) { hand = '' }
+    if (hand.indexOf('OFF') >= 0) return
+    var st = null
+    try { st = event.item } catch (e2) { st = null }
+    if (!st) { try { st = p.mainHandItem } catch (e3) { st = null } }
+    var potion = P.itemOf(stackId(st))
+    if (!potion) return
+    if (entityDimId(p) !== DIM) {
+      actionBar(p, '§c[물약] RRPG 차원에서만 사용할 수 있어요.')
+      return
+    }
+    applyPotion(p, potion, function () { return consumeOne(p, st) })
+  }
+
+  // ── RRPG 전용 퀵슬롯 (키 1 = HP 포션 · 키 2 = MP 포션) ─────────────
+  //   RpgPotionQuick_Server_v1.js 가 P.srv.quickUse(p, 'heal'|'mana') 로 부른다.
+  //   인벤토리(핫바 0~8 포함 0..N-1)에서 같은 종류 물약을 찾아 낮은 등급부터 1개 소모.
+  function inventoryOf(p) {
+    var inv = null
+    try { inv = p.inventory } catch (e0) { inv = null }
+    if (!inv) { try { if (typeof p.getInventory === 'function') inv = p.getInventory() } catch (e1) { inv = null } }
+    return inv
+  }
+  function invSize(inv) {
+    if (!inv) return 0
+    var n = NaN
+    try { if (typeof inv.getContainerSize === 'function') n = Number(inv.getContainerSize()) } catch (e0) {}
+    if (!isFinite(n)) { try { if (typeof inv.getSlots === 'function') n = Number(inv.getSlots()) } catch (e1) {} }
+    if (!isFinite(n)) { try { n = Number(inv.size) } catch (e2) {} }
+    if (!isFinite(n)) { try { if (inv.items && inv.items.length !== undefined) n = Number(inv.items.length) } catch (e3) {} }
+    if (!isFinite(n) || n < 0) return 0
+    return Math.floor(n)
+  }
+  function invItem(inv, i) {
+    if (!inv) return null
+    try { if (typeof inv.getItem === 'function') return inv.getItem(i) } catch (e0) {}
+    try { if (inv.items) return inv.items[i] } catch (e1) {}
+    try { return inv[i] } catch (e2) {}
+    return null
+  }
+  function findPotionInInventory(p, cat) {
+    var inv = inventoryOf(p)
+    if (!inv) return null
+    var ids = P.idsOfCat(cat)   // 하급 → 중급 → 상급
+    var n = invSize(inv)
+    var k, i, st, sid, cnt
+    for (k = 0; k < ids.length; k++) {
+      for (i = 0; i < n; i++) {
+        st = invItem(inv, i)
+        if (!st) continue
+        sid = stackId(st)
+        if (sid !== ids[k]) continue
+        cnt = stackCount(st)
+        if (cnt > 0) return { slot: i, stack: st, id: sid, count: cnt }
+      }
+    }
+    return null
+  }
+  function consumeInventoryOne(p, found) {
+    if (!found || !found.stack) return false
+    var st = found.stack
+    var before = stackCount(st)
+    if (before < 1) return false
+    try { if (typeof st.shrink === 'function') st.shrink(1) } catch (e0) {}
+    if (stackCount(st) >= before) {
+      try { if (typeof st.setCount === 'function') st.setCount(Math.max(0, before - 1)) } catch (e1) {}
+    }
+    if (stackCount(st) >= before) {
+      // 교체형 인벤토리 — 1개 줄인 사본으로 슬롯을 덮어쓴다
+      try {
+        var inv = inventoryOf(p)
+        if (inv && typeof inv.setItem === 'function' && typeof st.copy === 'function') {
+          var copy = st.copy()
+          if (typeof copy.shrink === 'function') copy.shrink(1)
+          else if (typeof copy.setCount === 'function') copy.setCount(Math.max(0, before - 1))
+          inv.setItem(found.slot, copy)
+        }
+      } catch (e2) {}
+    }
+    try { if (p.inventory && typeof p.inventory.setChanged === 'function') p.inventory.setChanged() } catch (e3) {}
+    try { if (p.containerMenu && typeof p.containerMenu.broadcastChanges === 'function') p.containerMenu.broadcastChanges() } catch (e4) {}
+    try { if (p.inventoryMenu && typeof p.inventoryMenu.broadcastChanges === 'function') p.inventoryMenu.broadcastChanges() } catch (e5) {}
+    return true
+  }
+  function quickUse(p, cat) {
+    if (!p || !isPlayerLike(p)) return 'no_player'
+    if (entityDimId(p) !== DIM) {
+      actionBar(p, '§c[물약] RRPG 차원에서만 사용할 수 있어요.')
+      return 'notrigger'
+    }
+    var catName = String(cat || '')
+    if (catName !== 'heal' && catName !== 'mana') return 'no_cat'
+    var found = findPotionInInventory(p, catName)
+    if (!found) {
+      actionBar(p, '§c[물약] ' + (catName === 'heal' ? '체력' : '마나') + ' 물약이 없어요.')
+      return 'empty'
+    }
+    var potion = P.itemOf(found.id)
+    if (!potion) return 'no_item'
+    return applyPotion(p, potion, function () { return consumeInventoryOne(p, found) })
+  }
+  // ── 퀵슬롯 HUD 동기화용 쿨타임 읽기 (RpgPotionQuick_Server_v1.js 가 쓴다) ──
+  function cooldownState(p, now) {
+    var out = { healRem: 0, healCd: 0, healEnd: 0, manaRem: 0, manaCd: 0, manaEnd: 0 }
+    var i, pot, key, end, rem, cd, seenHeal, seenMana
+    for (i = 0; i < P.POTIONS.length; i++) {
+      pot = P.POTIONS[i]
+      if (pot.cat !== 'heal' && pot.cat !== 'mana') continue
+      if (pot.cat === 'heal' && seenHeal) continue
+      if (pot.cat === 'mana' && seenMana) continue
+      if (pot.cat === 'heal') seenHeal = true; else seenMana = true
+      key = P.cooldownKey(pot)
+      end = pdLong(p, key)
+      rem = end > now ? end - now : 0
+      cd = pdLong(p, key + '_ms')
+      if (!(cd > 0)) cd = pot.cooldownMs
+      if (pot.cat === 'heal') {
+        out.healCd = cd
+        if (rem > 0) { out.healRem = rem; out.healEnd = end }
+      } else {
+        out.manaCd = cd
+        if (rem > 0) { out.manaRem = rem; out.manaEnd = end }
+      }
+    }
+    return out
+  }
+  try {
+    if (P.srv) {
+      P.srv.quickUse = quickUse
+      P.srv.findPotionInInventory = findPotionInInventory
+      P.srv.cooldownState = cooldownState
+      P.srv.applyPotion = applyPotion
+    }
+  } catch (eSrv) { warnOnce('srv', eSrv) }
 
   // ── 비약 종료 점검 (1초마다) ──────────────────────────────────────
   function sweepTonic(p, now, inRrpg) {

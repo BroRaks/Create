@@ -52,3 +52,14 @@ RRPG 전투 중 **우클릭으로 즉시 회복**하는 짧은 쿨타임 물약 
 
 - `RpgPotion_Shared_v1.js` 는 **startup 스크립트** — 고친 뒤 게임을 **재시작**해야 반영된다.
 - 아이콘 미리보기: `/workspace/downloads/장신구_물약_아이콘_미리보기.png`.
+
+## RRPG 전용 물약 퀵슬롯 — 키 `1` HP · 키 `2` MP (2026-12-22)
+
+* **파일**: `startup_scripts/RpgPotion_Shared_v1.js` (`CH_QUICK='rpg:potion_quick'` · `CH_HUD='rpg:potion_hud'` · `QUICK_SLOTS` · `quickSlotOfKey`), `server_scripts/RpgPotionQuick_Server_v1.js`, `client_scripts/RpgPotionQuick_Client_v1.js`, `RpgPotion_Server_v1.js` (`applyPotion` 공통화 · `quickUse` · `findPotionInInventory` · `cooldownState`).
+* **RRPG 차원 전용**: RRPG + 화면 닫힘에서만 키 1/2 를 가로채 `rpg:potion_quick { slot }` 를 보낸다. 생활 월드에서는 핫바 1·2 슬롯 전환이 그대로 동작한다(미전송 · 미가로채기). `options.txt`·`KeyMapping` 무변경.
+* **우클릭과 동일 수치**: `applyPotion(쿨타임 → 효과 → 소비 → 쿨타임 시작)` 을 공유 — 하급/중급/상급 체력 +8/+16/+28 (12/15/20초), 마나 +25/+45/+80 (12/15/20초 · 전 직업). 같은 종류 쿨타임 키(`raks_potion_cd_heal` / `_mana`)를 공유하므로 우클릭으로 쓴 직후 퀵슬롯도 쿨타임 중이다.
+* **자동 선택**: 인벤토리(핫바 우선 · 슬롯 0..N-1)에서 해당 종류 물약을 하급 → 중급 → 상급 순으로 찾아 1개 소모. 없으면 `체력/마나 물약이 없어요.` · 가득 차면 `이미 가득` 안내 후 미소모 · 쿨타임 중이면 남은 초 안내.
+* **서버 검증**: 클라 가드와 별개로 서버가 RRPG 차원 · 슬롯 1/2 · 같은 플레이어 같은 슬롯 250ms 중복 패킷을 차단한다.
+* **HUD**: `RpgHud_Client_v1.js` 가 스킬 슬롯 위 오른쪽에 `[1] HP ×N` / `[2] MP ×N` 칩을 그린다. 개수는 인벤토리 실시간 합산, 쿨타임은 `rpg:potion_hud` 의 남은 ms 를 클라 시계로 줄여 표시(덮개 + 남은 초 + 진행 바). 서버는 쿨타임 종료 시각/차원이 바뀔 때만 패킷을 보내고, 생활 월드에서는 쿨타임 0 · `inRrpg 0` 으로 보낸다.
+* **전투 비약 2종**은 퀵슬롯 대상이 아니다(기존 우클릭 그대로).
+* **QA**: `tier_qa/run_qa.py` — 우클릭·퀵슬롯 회복량/쿨타임 동일 비교 · 하급 우선 소모 · 쿨타임 공유 · 250ms 중복 차단 · 생활 월드 무동작 · 화면 열림 무동작 · 슬롯 3 무시 · HUD 패킷(변화 시에만) 검사.

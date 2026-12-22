@@ -43,12 +43,22 @@ global.SkillTabCore = (function () {
   var CFG_FILE = 'raks_skill_keys.json'
   var CFG_VERSION = 1
 
-  // 스킬 슬롯 2칸
-  var SLOT_COUNT = 2
+  // 스킬 슬롯 5칸 — 직업 스킬 5종(Lv.1·5·10·20·30)을 모두 끼울 수 있다 (2026-12-22 상위 스킬 15종 추가)
+  var SLOT_COUNT = 5
   var SLOTS = [
     { slot: 1, label: '슬롯 1' },
-    { slot: 2, label: '슬롯 2' }
+    { slot: 2, label: '슬롯 2' },
+    { slot: 3, label: '슬롯 3' },
+    { slot: 4, label: '슬롯 4' },
+    { slot: 5, label: '슬롯 5' }
   ]
+  // RRPG 전용 물약 퀵슬롯과 겹치는 키 — 키보드 1·2(GLFW 49·50)는 스킬 단축키로 지정할 수 없다
+  var RESERVED_KEY_CODES = { 49: '1', 50: '2' }
+  function isReservedKey(keyType, keyCode) {
+    if (String(keyType || '') !== 'keyboard') return false
+    var code = Math.floor(Number(keyCode) || 0)
+    return !!RESERVED_KEY_CODES[code]
+  }
 
   // 키보드 GLFW 키 코드 → 표시 이름 (키 지정 때 이 이름으로 저장한다)
   var KEYBOARD_NAMES = {
@@ -209,6 +219,8 @@ global.SkillTabCore = (function () {
     CFG_VERSION: CFG_VERSION,
     SLOT_COUNT: SLOT_COUNT,
     SLOTS: SLOTS,
+    RESERVED_KEY_CODES: RESERVED_KEY_CODES,
+    isReservedKey: isReservedKey,
     KEYBOARD_NAMES: KEYBOARD_NAMES,
     MOUSE_NAMES: MOUSE_NAMES,
     nowMs: nowMs,

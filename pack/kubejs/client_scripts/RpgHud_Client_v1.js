@@ -148,7 +148,8 @@
       var skills = []
       var nextUntil = {}
       var i, id, rem, cdms, until, old
-      for (i = 0; i < 2; i++) {
+      // 스킬 슬롯 5칸 (s0..s4) — 없는 칸은 "" 라 자연스럽게 건너뜁다
+      for (i = 0; i < 5; i++) {
         id = dataStr(d, 's' + i)
         rem = dataNum(d, 's' + i + 'rem', 0)
         cdms = Math.max(1, dataNum(d, 's' + i + 'cd', 0))
@@ -427,6 +428,127 @@
         'obaaaccaaaao', 'obaaacacaaao', 'obaaaaaaaaao', '.obaaaaaabo.',
         '.odaaaaaado.', '..odaaaado..', '...oddddo...', '....oooo....'
       ]
+    },
+    // ── 상위 스킬 15종 아이콘 (2026-12-22) ──
+    earth_shatter: {
+      pal: { o: (0xFF14110E | 0), a: (0xFFD98A3A | 0), b: (0xFFF7C873 | 0), c: (0xFFFFF2B0 | 0) },
+      rows: [
+        '.....o......', '....obo.....', '....obo.....', '.oo.obo.oo..',
+        'obboabaobbo.', '.obbbbbbbo..', '..oobbboo...', '...oaaao....',
+        '..ooccccoo..', '.occaaaccco.', '..ooaaaooo..', '...oaaao....'
+      ]
+    },
+    iron_roar: {
+      pal: { o: (0xFF14110E | 0), a: (0xFFF2C94C | 0), b: (0xFFFFF2B0 | 0), c: (0xFFF7C873 | 0) },
+      rows: [
+        '....oooo....', '..ooaaaaoo..', '.oaaooooaao.', '.oaobbbboao.',
+        'oaoboccoboao', 'oaobcoocboao', 'oaobcoocboao', 'oaoboccoboao',
+        '.oaobbbboao.', '.oaaooooaao.', '..ooaaaaoo..', '....oooo....'
+      ]
+    },
+    lava_cleave: {
+      pal: { o: (0xFF14110E | 0), a: (0xFFE2542E | 0), b: (0xFFFFF2B0 | 0), c: (0xFFE5484D | 0) },
+      rows: [
+        '.........oao', '........oaba', '.......oabao', '......oabaoc',
+        '.....oabaoco', '....oabaoco.', '...oabaoco..', '..oabaoco...',
+        '.oabaoco....', 'oabaoco.....', 'abaoco......', 'oaoco.......'
+      ]
+    },
+    venom_flurry: {
+      pal: { o: (0xFF14110E | 0), a: (0xFFE5484D | 0), b: (0xFFB44CE0 | 0), c: (0xFF8CF0B4 | 0) },
+      rows: [
+        '......o.....', '.....oco....', '....o.oco...', '...obo.oco..',
+        '.o..obo.oco.', 'oao..obo.oco', '.oao..obo.oc', '..oao..obo.o',
+        '...oao..obo.', '....oao..o..', '.....oao....', '......o.....'
+      ]
+    },
+    smoke_veil: {
+      pal: { o: (0xFF14110E | 0), a: (0xFF6C55B8 | 0), b: (0xFFB8A0F0 | 0), c: (0xFFF04CC8 | 0), d: (0xFF3A3350 | 0) },
+      rows: [
+        '............', '............', '......ooo...', '....ooaaao..',
+        '...odbaaaao.', '..odbbbaaao.', '.odddbdcaao.', '..odddddbo..',
+        '...oadddo...', '....oooo....', '............', '............'
+      ]
+    },
+    abyss_exec: {
+      pal: { o: (0xFF14110E | 0), a: (0xFFE5484D | 0), b: (0xFFB44CE0 | 0), c: (0xFFF4F1EA | 0) },
+      rows: [
+        '..o......o..', '.oao....obo.', 'oaaao..obbbo', '.oacaoobcbo.',
+        '..oacabcbo..', '...oaccbo...', '...obccao...', '..obcbacao..',
+        '.obcbooacao.', 'obbbo..oaaao', '.obo....oao.', '..o......o..'
+      ]
+    },
+    gale_rain: {
+      pal: { o: (0xFF14110E | 0), a: (0xFF2FB8C4 | 0), b: (0xFFA6F0E0 | 0), c: (0xFFF2C94C | 0) },
+      rows: [
+        '..o...o..o..', '.oao.obooco.', 'obao.obcocbo', '.oao.obooco.',
+        '.oao.obooco.', '.oao.obooco.', '.oao.obooco.', '.oao.obooco.',
+        '.obo.oaoobo.', '..o...o..o..', '............', '............'
+      ]
+    },
+    vine_snare: {
+      pal: { o: (0xFF14110E | 0), a: (0xFF4EBA6A | 0), b: (0xFFA6E0A8 | 0), c: (0xFFF2C94C | 0) },
+      rows: [
+        '.....oo.....', '...oocaoo...', '..oaaooaao..', '.oaoobbooao.',
+        '.oaobooboao.', 'oaobo..oboco', 'ocobo..oboao', '.oaobooboao.',
+        '.oaoobbooao.', '..oaaooaao..', '...ooacoo...', '.....oo.....'
+      ]
+    },
+    star_meteor: {
+      pal: { o: (0xFF14110E | 0), a: (0xFF2FB8C4 | 0), b: (0xFFF2C94C | 0), c: (0xFFA6F0E0 | 0) },
+      rows: [
+        '........o...', '.......obo..', '......obobo.', '.....obacobo',
+        '.....oababo.', '....oaaabo..', '...oaaaco...', '..oaacco....',
+        '.oaacco.....', 'oaacoo......', 'aaco........', 'oao.........'
+      ]
+    },
+    frost_lance: {
+      pal: { o: (0xFF14110E | 0), a: (0xFF4E9AE0 | 0), b: (0xFFBFEAFF | 0), c: (0xFF7FE0F0 | 0) },
+      rows: [
+        '........oo..', '.......ocbo.', '.......oabbo', '......oabaco',
+        '.....oabaoo.', '....oabao...', '...oabao....', '.ooabao.....',
+        'ocabao......', 'oacao.......', 'abao........', 'oao.........'
+      ]
+    },
+    meteor_fall: {
+      pal: { o: (0xFF14110E | 0), a: (0xFFE2542E | 0), b: (0xFFFFF2B0 | 0), c: (0xFFF2C94C | 0) },
+      rows: [
+        '.......ocoo.', '......ocooco', '.....ocoocoo', '....ocoocooa',
+        '.....oocooao', '...ooooooao.', '..oaaaaoao..', '..oacbaoo...',
+        '..oabbao....', '..oaaaao....', '...oooo.....', '............'
+      ]
+    },
+    thunder_storm: {
+      pal: { o: (0xFF14110E | 0), a: (0xFF8C70F0 | 0), b: (0xFF7FE0F0 | 0), c: (0xFFF4F1EA | 0) },
+      rows: [
+        '...o...o....', '..oao.oao.o.', '..oao.oaoobo', '.oao.oao.obo',
+        '.oaaooaaobo.', '..oabooacbo.', '..obbooccbo.', '..obo.ocoobo',
+        '.obbo.ocoobo', '.obo.occo.o.', '..o..oco....', '......o.....'
+      ]
+    },
+    pure_talisman: {
+      pal: { o: (0xFF14110E | 0), a: (0xFF40C09A | 0), b: (0xFFFFF2B0 | 0), c: (0xFFF2C94C | 0) },
+      rows: [
+        '............', '...ooooo....', '..oaaaaao...', '..oaaaaao...',
+        '..oabcbao...', '..oacccao...', '..oabcbao...', '..oabbbao...',
+        '..oaaaaao...', '..oaaaaao...', '...ooooo....', '............'
+      ]
+    },
+    spirit_totem: {
+      pal: { o: (0xFF14110E | 0), a: (0xFF40C09A | 0), b: (0xFFFFF2B0 | 0), c: (0xFF7FE0F0 | 0) },
+      rows: [
+        '.....o......', '....oco.....', '...oocoo....', '..oaaaaao...',
+        '..oaoboao...', '..oaoboao...', '..oabcbao...', '..oaoboao...',
+        '..oaoboao...', '..oaaaaao...', '...ooooo....', '............'
+      ]
+    },
+    immortal_palace: {
+      pal: { o: (0xFF14110E | 0), a: (0xFF40C09A | 0), b: (0xFFF2C94C | 0), c: (0xFFFFF2B0 | 0) },
+      rows: [
+        '....obbo....', '...oaaaao...', '..oaooooao..', '.oaooccooao.',
+        'oaooccccooao', 'baoccccccoab', 'baoccccccoab', 'oaooccccooao',
+        '.oaooccooao.', '..oaooooao..', '...oaaaao...', '....obbo....'
+      ]
     }
   }
   function drawSkillIcon(g, id, x, y) {
@@ -678,24 +800,49 @@
     return compactKeyLabel(b.keyLabel)
   }
 
-  // 우측 아래 스킬 2종 슬롯
-  var SLOT_SZ = 26
-  var SLOT_GAP = 16
+  // 우측 아래 스킬 5종 슬롯 (Lv.1·5·10·20·30) — 24px 아이콘 · 4px 차 = 136px
+  var SLOT_SZ = 24
+  var SLOT_GAP = 4
+  var SLOT_PITCH = SLOT_SZ + SLOT_GAP
+  function drawCenteredFit(g, font, text, cx, y, maxW, color, shadow) {
+    var s = String(text === undefined || text === null ? '' : text)
+    if (!s) return
+    var w = strWidth(font, s)
+    if (w <= maxW || w <= 0) { drawCentered(g, font, s, cx, y, color, shadow); return }
+    var sc = maxW / w
+    if (sc < 0.6) {
+      var cut = s
+      while (cut.length > 1 && strWidth(font, cut + '…') * 0.6 > maxW) cut = cut.substring(0, cut.length - 1)
+      s = cut + '…'
+      w = strWidth(font, s)
+      sc = w > 0 && (w * 0.6) > maxW ? maxW / w : 0.6
+    }
+    try {
+      g.pose().pushPose()
+      g.pose().translate(cx - w * sc / 2, y, 0)
+      g.pose().scale(sc, sc, 1)
+      drawStr(g, font, s, 0, 0, color, shadow)
+      try { g.pose().popPose() } catch (eP) {}
+    } catch (e) {
+      drawCentered(g, font, s, cx, y, color, shadow)
+    }
+  }
   function drawSkillSlot(g, font, x, y, sk, rem, total, locked, noMana, ready, now) {
     var flashA = (flashUntil[sk.id] || 0) > now ? ((flashUntil[sk.id] - now) / 350) : 0
     if (flashA < 0) flashA = 0
+    var ico = Math.round((SLOT_SZ - 12) / 2)
     // 바깥 잉크 테두리 + 바탕
     fillRect(g, x - 1, y - 1, SLOT_SZ + 2, SLOT_SZ + 2, C.ink)
     fillRect(g, x, y, SLOT_SZ, SLOT_SZ, ready ? C.panel : (0xE6181612 | 0))
     // 위쪽 은은한 광택
     fillRect(g, x + 1, y + 1, SLOT_SZ - 2, 1, (0x2EFFFFFF | 0))
     // 아이콘 (12×12 · 가운데)
-    drawSkillIcon(g, sk.id, x + 7, y + 7)
-    // 상태 덧입힘
+    drawSkillIcon(g, sk.id, x + ico, y + ico)
+    // 상태 덮입힘
     var frac, sec, txt, veilH, progW
     if (locked) {
       fillRect(g, x + 1, y + 1, SLOT_SZ - 2, SLOT_SZ - 2, (0xCC0E0D0B | 0))
-      drawCentered(g, font, 'Lv.' + (sk.unlock || 1), x + SLOT_SZ / 2, y + 9, C.grey, true)
+      drawCenteredFit(g, font, 'Lv.' + (sk.unlock || 1), x + SLOT_SZ / 2, y + 8, SLOT_SZ - 2, C.grey, true)
     } else if (rem > 0) {
       frac = rem / total
       if (frac < 0) frac = 0
@@ -708,11 +855,11 @@
       if (progW > 0) fillRect(g, x + 1, y + SLOT_SZ - 3, progW, 2, C.gold)
       sec = Math.ceil(rem / 100) / 10
       txt = sec.toFixed(1)
-      drawCentered(g, font, txt, x + SLOT_SZ / 2, y + 9, C.goldHi, true)
+      drawCenteredFit(g, font, txt, x + SLOT_SZ / 2, y + 8, SLOT_SZ - 2, C.goldHi, true)
     } else if (noMana) {
       fillRect(g, x + 1, y + 1, SLOT_SZ - 2, SLOT_SZ - 2, (0x99101A24 | 0))
-      drawCentered(g, font, '마나', x + SLOT_SZ / 2, y + 5, C.skyBlue, true)
-      drawCentered(g, font, '부족', x + SLOT_SZ / 2, y + 14, C.skyBlue, true)
+      drawCenteredFit(g, font, '마나', x + SLOT_SZ / 2, y + 4, SLOT_SZ - 2, C.skyBlue, true)
+      drawCenteredFit(g, font, '부족', x + SLOT_SZ / 2, y + 13, SLOT_SZ - 2, C.skyBlue, true)
     }
     // 테두리
     var bc = locked ? C.greyDk : (rem > 0 ? (0xFF6B6648 | 0) : (noMana ? (0xFF6E8FB8 | 0) : C.border))
@@ -738,8 +885,7 @@
       fillRect(g, x + 2, y + 11, kw, 1, C.borderDk)
       fillRect(g, x + 2, y + 2, 1, 10, locked ? C.greyDk : C.border)
       fillRect(g, x + 2 + kw - 1, y + 2, 1, 10, C.borderDk)
-      drawStr(g, font, keyLabel, x + 2 + Math.round((kw - strWidth(font, keyLabel)) / 2), y + 3,
-        locked ? C.grey : C.cream, true)
+      drawCenteredFit(g, font, keyLabel, x + 2 + kw / 2, y + 3, kw - 2, locked ? C.grey : C.cream, true)
     } else {
       fillRect(g, x + 2, y + 2, 9, 9, (0xE614120F | 0))
       fillRect(g, x + 2, y + 2, 9, 1, C.borderDk)
@@ -763,15 +909,15 @@
     try { list = S.forJob(st.job) } catch (eL) { list = null }
     if (!list || list.length === 0) return
     var count = list.length
-    if (count > 2) count = 2
+    if (count > 5) count = 5
     var totalW = SLOT_SZ * count + SLOT_GAP * (count - 1)
     var x0 = w - PADX - totalW
     var labelY = h - BOTTOM - 8
     var slotY = labelY - 3 - SLOT_SZ
-    var i, sk, sx, rem, total, locked, cost, noMana, ready, nmW, lcol
+    var i, sk, sx, rem, total, locked, cost, noMana, ready, lcol
     for (i = 0; i < count; i++) {
       sk = list[i]
-      sx = x0 + i * (SLOT_SZ + SLOT_GAP)
+      sx = x0 + i * SLOT_PITCH
       rem = (cdUntil[sk.id] || 0) - now
       if (rem < 0) rem = 0
       total = Number(sk.cooldownMs)
@@ -781,11 +927,73 @@
       noMana = !locked && rem <= 0 && cost > 0 && st.mana < cost
       ready = !locked && rem <= 0 && !noMana
       drawSkillSlot(g, font, sx, slotY, sk, rem, total, locked, noMana, ready, now)
-      // 슬롯 아래 스킬 이름
-      nmW = strWidth(font, sk.name)
+      // 슬롯 아래 스킬 이름 — 5칸이라 좁은 폭에 맞춰 축소(최소 0.6배, 넘치면 …)
       lcol = locked ? C.greyDk : (noMana ? C.skyBlue : (rem > 0 ? C.creamDim : C.cream))
-      drawStr(g, font, sk.name, sx + Math.round((SLOT_SZ - nmW) / 2), labelY, lcol, true)
+      drawCenteredFit(g, font, sk.name, sx + Math.round(SLOT_SZ / 2), labelY, SLOT_PITCH - 2, lcol, true)
     }
+  }
+
+  // ── RRPG 전용 물약 퀵슬롯 — [1] HP ×N · [2] MP ×N + 쿨타임 (스킬 슬롯 위) ──
+  function potionCli() {
+    var P = (typeof global !== 'undefined' && global) ? global.RpgPotion : null
+    if (!P || !P.cli) return null
+    return P.cli
+  }
+  function drawPotionChip(g, font, x, y, cw, ch, keyTxt, title, count, rem, cd, accent, now) {
+    fillRect(g, x - 1, y - 1, cw + 2, ch + 2, C.ink)
+    fillRect(g, x, y, cw, ch, C.panel)
+    fillRect(g, x, y, cw, 1, accent)
+    fillRect(g, x, y + ch - 1, cw, 1, C.borderDk)
+    fillRect(g, x, y, 1, ch, accent)
+    fillRect(g, x + cw - 1, y, 1, ch, C.borderDk)
+    var label = '[' + keyTxt + '] ' + title + ' ×' + Math.max(0, Math.floor(count))
+    var tw = strWidth(font, label)
+    var sc = 1
+    if (tw > cw - 6 && tw > 0) sc = (cw - 6) / tw
+    if (sc < 0.55) sc = 0.55
+    var dim = count <= 0
+    var col = dim ? C.greyDk : C.cream
+    try {
+      g.pose().pushPose()
+      g.pose().translate(x + 3, y + 3, 0)
+      g.pose().scale(sc, sc, 1)
+      drawStr(g, font, label, 0, 0, col, true)
+      try { g.pose().popPose() } catch (eP) {}
+    } catch (e) { drawStr(g, font, label, x + 3, y + 3, col, true) }
+    // 쿨타임 — 어두운 덮개 + 남은 초 + 하단 진행 바
+    if (rem > 0) {
+      fillRect(g, x + 1, y + 1, cw - 2, ch - 2, (0xAA0B0A09 | 0))
+      var frac = cd > 0 ? rem / cd : 0
+      if (frac < 0) frac = 0
+      if (frac > 1) frac = 1
+      var secTxt = (Math.ceil(rem / 100) / 10).toFixed(1)
+      drawCenteredFit(g, font, secTxt, x + cw / 2, y + 5, cw - 8, C.goldHi, true)
+      fillRect(g, x + 1, y + ch - 4, cw - 2, 2, (0xE60E0D0B | 0))
+      var pw = Math.round((cw - 2) * (1 - frac))
+      if (pw > 0) fillRect(g, x + 1, y + ch - 4, pw, 2, C.gold)
+    }
+  }
+  function drawPotionQuick(g, font, w, h, now, st) {
+    var cli = potionCli()
+    if (!cli || typeof cli.potionState !== 'function') return
+    var ps = null
+    try { ps = cli.potionState() } catch (e0) { ps = null }
+    if (!ps) return
+    var cnt = { hp: 0, mp: 0 }
+    try { if (typeof cli.counts === 'function') cnt = cli.counts() || cnt } catch (e1) {}
+    var totalW = 136
+    var x0 = w - PADX - totalW
+    var labelY = h - BOTTOM - 8
+    var slotY = labelY - 3 - SLOT_SZ
+    var chipW = 65, chipH = 19, gap = 6
+    var y = slotY - 4 - chipH
+    if (y < 4) y = 4
+    drawPotionChip(g, font, x0, y, chipW, chipH, '1', 'HP', numSafe(cnt.hp, 0), ps.healRem, ps.healCd, C.hpHi, now)
+    drawPotionChip(g, font, x0 + chipW + gap, y, chipW, chipH, '2', 'MP', numSafe(cnt.mp, 0), ps.manaRem, ps.manaCd, C.skyBlue, now)
+  }
+  function numSafe(v, defVal) {
+    var n = Number(v)
+    return isFinite(n) ? n : defVal
   }
 
   // ── HUD 전체 배치 ──────────────────────────────────────────────
@@ -814,7 +1022,8 @@
     }
     // 핫바 바로 위 — RPG 경험치 바
     drawXpBar(g, font, hotLeft, h - 29, 182, 5, st, now)
-    // 우측 아래 — 스킬 슬롯
+    // 우측 아래 — 물약 퀵슬롯 + 스킬 5슬롯
+    drawPotionQuick(g, font, w, h, now, st)
     drawSkillSlots(g, font, w, h, now, st)
   }
 
@@ -883,5 +1092,5 @@
   }
   registerHud()
 
-  console.info(TAG + '클라 v1 준비 완료 (RRPG 전용 바닐라 HUD 5종 숨김 · 체력·마나·경험치·방어·허기·스킬 2슬롯 · 생활 월드 기본 UI 복귀)')
+  console.info(TAG + '클라 v1 준비 완료 (RRPG 전용 바닐라 HUD 5종 숨김 · 체력·마나·경험치·방어·허기·스킬 5슬롯 · [1] HP/[2] MP 물약 퀵슬롯 · 생활 월드 기본 UI 복귀)')
 })()

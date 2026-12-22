@@ -422,6 +422,8 @@
 
   var slots = ST.defaultSlots()
   var captureSlot = 0
+  var captureWarnSlot = 0
+  var captureWarnUntil = 0
   var cfgLoaded = false
   var cfgWarned = false
 
@@ -605,6 +607,8 @@
     if (kt !== 'keyboard' && kt !== 'mouse') return false
     if (kt === 'keyboard' && code <= 0) return false
     if (kt === 'mouse' && code < 0) return false
+    // RRPG 전용 물약 키 1·2(GLFW 49·50)는 스킬 단축키로 지정할 수 없다
+    try { if (ST.isReservedKey && ST.isReservedKey(kt, code)) return false } catch (eR) {}
     // 같은 키가 다른 슬롯에 있으면 그 슬롯의 키를 비운다 (한 키가 두 슬롯에 겹치지 않게)
     for (var k = 0; k < slots.length; k++) {
       if (k !== i && slots[k].keyType === kt && slots[k].keyCode === code) {
@@ -622,10 +626,14 @@
   function startCapture(slot) {
     if (slotIndex(slot) < 0) return false
     captureSlot = Math.floor(Number(slot) || 0)
+    captureWarnSlot = 0
+    captureWarnUntil = 0
     return true
   }
   function cancelCapture() {
     captureSlot = 0
+    captureWarnSlot = 0
+    captureWarnUntil = 0
   }
   function slotsSnapshot() {
     var out = []
@@ -677,13 +685,13 @@
   }
   function dockRect(i) { return { x: 0, y: dockRectY(i), w: TAB_W, h: TAB_H } }
 
-  // 본문 좌표
+  // 본문 좌표 — 직업 스킬 5종(Lv.1·5·10·20·30) 카드 5장 + 슬롯 5칸 (2026-12-22 상위 스킬 15종)
   var BX = 60, BY = 46, BW = 534, BH = 246
   var LX = 68, LW = 284
   var RX = 360, RW = 226
-  var CARD1_Y = 92, CARD2_Y = 192, CARD_H = 96
+  var CARD_Y0 = 92, CARD_H = 36, CARD_GAP = 3
   var JOB_Y = 50, JOB_H = 38
-  var SLOT1_Y = 68, SLOT2_Y = 160, SLOT_H = 86
+  var SLOT_Y0 = 66, SLOT_H = 38, SLOT_GAP = 2
 
   // ══════════════════════════════════════════════════════════════
   // 7. 데이터 — 런타임에 실제 스크립트 표를 새로 읽는다
@@ -763,10 +771,14 @@
     if (skill.id === 'barrier') {
       return '받는 피해 -' + Math.round((Number(skill.reduce) || 0) * 100) + '% · ' + Math.round((Number(skill.durationTicks) || 0) / 20) + '초'
     }
+    if (skill.id === 'iron_roar') return '피해 -' + Math.round((Number(skill.reduce) || 0) * 100) + '% · ' + Math.round((Number(skill.durationTicks) || 0) / 20) + '초'
+    if (skill.id === 'smoke_veil') return '이속 II · 공격 I · ' + Math.round((Number(skill.durationTicks) || 0) / 20) + '초'
     if (skill.id === 'shadow_step') return '이동 거리 ' + skill.range + '칸'
     var v = estimateOf(skill, st)
     if (!isFinite(v) || !(v > 0)) return ''
     if (skill.id === 'heal_field') return '예상 회복 ' + v.toFixed(1)
+    if (skill.id === 'immortal_palace') return '예상 회복 ' + v.toFixed(1)
+    if (skill.id === 'spirit_totem') return '초당 피해 ' + (v / Math.max(1, Math.floor((Number(skill.durationTicks) || 160) / Math.max(10, Number(skill.tickIntervalTicks) || 20)))).toFixed(1)
     return '예상 피해 ' + v.toFixed(1)
   }
 
@@ -820,7 +832,7 @@
     if (!txIcon(g, 'skill', WX + 12, 10, 18)) fillRect(g, WX + 15, 13, 12, 12, C.sage)
     drawTextScaled(g, font, '스킬', WX + 36, 8, 1.8, C.ink, false)
     var tw = strW(font, '스킬') * 1.8
-    drawStr(g, font, '· 직업 스킬 · 슬롯 · 단축키', Math.round(WX + 36 + tw + 8), 16, C.inkSoft, false)
+    drawStr(g, font, '· 직업 스킬 5종 · 슬롯 · RRPG 전용 단축키', Math.round(WX + 36 + tw + 8), 16, C.inkSoft, false)
     var cx = WX + WW - 26
     var cy = 10
     var cs = 14
@@ -861,117 +873,122 @@
       right = (job && strW(font, manaTxt + ' · ' + job.role) <= 146) ? (manaTxt + ' · ' + job.role) : manaTxt
     }
     if (right) drawRightStr(g, font, fit(font, right, 146), x + w - 8, y + 9, JC.inkSoft, false)
-    var sub = job ? ('패시브: ' + job.passive) : '능력치 탭에서 직업을 선택하면 스킬 2종이 열려요'
+    var sub = job ? ('패시브: ' + job.passive) : '능력치 탭에서 직업을 선택하면 스킬 5종이 열려요'
     if (job) drawFitLine(g, font, sub, x + 34, y + 23, w - 42, JC.inkSoft, 0.82)
     else drawStr(g, font, fit(font, sub, w - 42), x + 34, y + 23, JC.inkFaint, false)
   }
 
+  var TIER_SLOT_LV = [1, 5, 10, 20, 30]
   function drawSkillCard(g, font, mx, my, pushClick, st, idx, topY) {
     var x = LX, y = topY, w = LW, h = CARD_H
     var job = (st && st.job) ? rpgJob(st.job) : null
     var list = job ? skillsOfJob(job.id) : []
     var sk = list.length > idx ? list[idx] : null
-    roundRect(g, x, y, w, h, 5, JC.card, JC.line)
+    roundRect(g, x, y, w, h, 4, JC.card, JC.line)
     fillRect(g, x + 5, y + 1, w - 10, 1, JC.hiLine)
     if (!sk) {
-      var msg = job ? (job.label + '의 ' + (idx === 0 ? 'Lv.1' : 'Lv.5') + ' 스킬 정보를 찾지 못했어요')
-        : '직업을 선택하면 이 직업의 스킬 2종이 여기에 표시돼요'
-      drawStr(g, font, fit(font, msg, w - 24), x + 12, y + 42, JC.inkFaint, false)
+      var lvTag = TIER_SLOT_LV[idx] || 1
+      var msg = job ? (job.label + '의 Lv.' + lvTag + ' 스킬 정보를 찾지 못했어요')
+        : '직업을 선택하면 이 직업의 스킬 5종이 여기에 표시돼요'
+      drawStr(g, font, fit(font, msg, w - 24), x + 12, y + 13, JC.inkFaint, false)
       return
     }
     var level = st ? (Number(st.level) || 1) : 1
     var unlocked = level >= sk.unlock
-    roundRect(g, x + 8, y + 8, 30, 30, 4, unlocked ? JC.paper : JC.cardHi, JC.line)
-    if (!txIcon(g, 'skill', x + 12, y + 12, 22)) fillRect(g, x + 16, y + 16, 10, 10, JC.sage)
-    drawTextScaled(g, font, sk.name, x + 46, y + 6, 1.25, unlocked ? JC.ink : JC.inkFaint, false)
-    drawRightStr(g, font, unlocked ? ('Lv.' + sk.unlock + ' 해금') : ('Lv.' + sk.unlock + ' 잠김'), x + w - 10, y + 10,
-      unlocked ? JC.sageDeep : JC.red, false)
-
-    var lx = x + 46
-    var infoW = w - 56
-    var tc = unlocked ? JC.inkSoft : JC.inkFaint
-    drawFitLine(g, font, '발동: ' + sk.triggerShort, lx, y + 25, infoW, tc, 0.82)
-    var lineB = '쿨타임 ' + sk.cooldownSec + '초 · ' + (sk.manaCost > 0 ? ('마나 ' + sk.manaCost) : '마나 없음') +
-      ' · 계수 ' + (sk.coef > 0 ? (Math.round(sk.coef * 100) + '%') : '—')
-    drawFitLine(g, font, lineB, lx, y + 37, infoW, tc, 0.82)
-    var lineC = '범위 ' + sk.range + '칸'
-    if (sk.radius > 0) lineC += ' · 반경 ' + sk.radius + '칸'
-    if (sk.rays) lineC += ' · ' + sk.rays + '발'
-    if (sk.knockback > 0) lineC += ' · 넉백 ' + sk.knockback
-    if (sk.reduce > 0) lineC += ' · 피해 -' + Math.round(sk.reduce * 100) + '%'
-    if (sk.durationTicks) lineC += ' · 지속 ' + (sk.durationTicks / 20) + '초'
-    drawFitLine(g, font, lineC, lx, y + 49, infoW, tc, 0.82)
-
-    // 예상 피해/회복 (현재 스탯 기준)
-    var est = unlocked ? estText(sk, st) : ('Lv.' + sk.unlock + ' 해금 후 사용 가능')
-    if (est) drawStr(g, font, fit(font, est, 148), x + 10, y + 66, unlocked ? JC.sageDeep : JC.inkFaint, false)
-
-    // 슬롯 장착 버튼 2개
+    // 왼쪽 작은 아이콘 상자
+    roundRect(g, x + 6, y + 8, 20, 20, 3, unlocked ? JC.paper : JC.cardHi, JC.line)
+    if (!txIcon(g, 'skill', x + 9, y + 11, 14)) fillRect(g, x + 12, y + 14, 8, 8, JC.sage)
+    // 이름 + 해금 배지
+    drawTextScaled(g, font, sk.name, x + 30, y + 3, 1.15, unlocked ? JC.ink : JC.inkFaint, false)
+    drawRightStr(g, font, unlocked ? ('Lv.' + sk.unlock + ' 해금') : ('Lv.' + sk.unlock + ' 잠김'),
+      x + w - 8, y + 5, unlocked ? JC.sageDeep : JC.red, false)
+    // 정보 줄 — 발동 방식 · 쿨타임 · 마나 · 계수 · 범위
+    var info = String(sk.triggerShort || '') + ' · 쿨 ' + sk.cooldownSec + '초 · ' + (sk.manaCost > 0 ? ('마나 ' + sk.manaCost) : '마나 없음') +
+      ' · ' + (sk.coef > 0 ? ('계수 ' + Math.round(sk.coef * 100) + '%') : '계수 —')
+    if (sk.radius > 0) info += ' · 반경 ' + sk.radius
+    else if (sk.range > 0) info += ' · 사거리 ' + sk.range
+    if (sk.ult) info += ' · 궁극기'
+    drawFitLine(g, font, info, x + 30, y + 16, w - 38, unlocked ? JC.inkSoft : JC.inkFaint, 0.7)
+    // 슬롯 버튼 5개 — 작은 번호 버튼 (장착된 슬롯은 ✓ + 올리브)
+    var capW = strW(font, '슬롯')
+    drawStr(g, font, '슬롯', x + 30, y + 26, JC.inkFaint, false)
+    var bw = 22, bh = 11, gap = 2, bx0 = x + 30 + capW + 4
     var s
     for (s = 1; s <= ST.SLOT_COUNT; s++) {
-      var bw = 54, bh = 18
-      var bx = (s === ST.SLOT_COUNT) ? (x + w - 8 - bw) : (x + w - 8 - bw - 4 - bw)
-      var by = y + 70
+      var bx = bx0 + (s - 1) * (bw + gap)
+      var by = y + 24
       var equipped = slotSkill(s) === sk.id
       var hov = unlocked && hit(mx, my, bx, by, bw, bh)
-      roundRect(g, bx, by, bw, bh, 3,
+      roundRect(g, bx, by, bw, bh, 2,
         equipped ? (hov ? JC.sageHi : JC.sage) : (unlocked ? (hov ? JC.paper : JC.cardHi) : JC.cardHi),
         equipped ? JC.sageDk : (unlocked ? JC.line : JC.lineSoft))
-      drawCenterStr(g, font, equipped ? ('✓ 슬롯 ' + s) : ('슬롯 ' + s), bx + bw / 2, by + 5,
+      drawCenterStr(g, font, equipped ? ('✓' + s) : String(s), bx + bw / 2, by + 2,
         equipped ? JC.cream : (unlocked ? JC.ink : JC.inkFaint), false)
       if (unlocked && pushClick) pushClick(bx, by, bw, bh, 'sk:equip:' + s + ':' + sk.id)
     }
+    // 예상 피해/회복 — 버튼 오른쪽 남은 자리
+    var est = unlocked ? estText(sk, st) : ('Lv.' + sk.unlock + ' 해금 후 사용 가능')
+    var estX = bx0 + ST.SLOT_COUNT * (bw + gap) + 3
+    var estW = x + w - 6 - estX
+    if (est && estW > 24) drawFitLine(g, font, est, estX, y + 26, estW, unlocked ? JC.sageDeep : JC.inkFaint, 0.62)
   }
 
   function drawSlotCard(g, font, mx, my, pushClick, st, slot, topY) {
     var x = RX, y = topY, w = RW, h = SLOT_H
     var cap = (captureSlot === slot)
-    roundRect(g, x, y, w, h, 5, cap ? JC.sageWashHi : JC.card, cap ? JC.sage : JC.line)
+    roundRect(g, x, y, w, h, 4, cap ? JC.sageWashHi : JC.card, cap ? JC.sage : JC.line)
     fillRect(g, x + 5, y + 1, w - 10, 1, JC.hiLine)
-    roundRect(g, x + 8, y + 6, 44, 15, 3, JC.sageDeep, JC.sageDk)
-    drawCenterStr(g, font, '슬롯 ' + slot, x + 8 + 22, y + 10, JC.cream, false)
+    roundRect(g, x + 5, y + 4, 34, 12, 2, JC.sageDeep, JC.sageDk)
+    drawCenterStr(g, font, '슬롯 ' + slot, x + 5 + 17, y + 6, JC.cream, false)
     var skId = slotSkill(slot)
     var sk = skId ? skillById(skId) : null
     var nameTxt = sk ? sk.name : (skId ? skId : '비어 있음')
-    drawStr(g, font, fit(font, nameTxt, 92), x + 58, y + 10, sk ? JC.ink : JC.inkFaint, false)
+    drawFitLine(g, font, nameTxt, x + 44, y + 6, 132, sk ? JC.ink : JC.inkFaint, 0.8)
     if (skId) {
-      var ubx = x + w - 8 - 38, uby = y + 6, ubw = 38, ubh = 15
+      var ubx = x + w - 5 - 32, uby = y + 4, ubw = 32, ubh = 12
       var uhov = hit(mx, my, ubx, uby, ubw, ubh)
-      roundRect(g, ubx, uby, ubw, ubh, 3, uhov ? JC.cardHi : JC.paper, JC.line)
-      drawCenterStr(g, font, '비우기', ubx + ubw / 2, uby + 4, uhov ? JC.ink : JC.inkSoft, false)
+      roundRect(g, ubx, uby, ubw, ubh, 2, uhov ? JC.cardHi : JC.paper, JC.line)
+      drawCenterStr(g, font, '비우기', ubx + ubw / 2, uby + 2, uhov ? JC.ink : JC.inkSoft, false)
       if (pushClick) pushClick(ubx, uby, ubw, ubh, 'sk:unequip:' + slot)
-      var q = sk ? ('발동: ' + sk.triggerShort + ' · 쿨 ' + sk.cooldownSec + '초') : '알 수 없는 스킬'
-      drawFitLine(g, font, q, x + 10, y + 25, w - 20, sk ? JC.inkSoft : JC.inkFaint, 0.85)
-    } else {
-      drawStr(g, font, fit(font, '왼쪽 스킬 카드의 [슬롯 ' + slot + '] 를 누르세요', w - 20), x + 10, y + 25, JC.inkFaint, false)
     }
 
     if (cap) {
-      roundRect(g, x + 6, y + 46, w - 12, 26, 3, JC.cream, JC.sage)
-      var prompt = '원하는 키를 누르세요 (ESC 취소 · 우클릭 해제)'
+      roundRect(g, x + 5, y + 19, w - 10, 15, 3, JC.cream, JC.sage)
+      var warn = (captureWarnSlot === slot && captureWarnUntil > nowMs())
+      var prompt = warn ? '1·2 는 포션 전용 키라 지정할 수 없어요' : '원하는 키를 누르세요 (ESC 취소 · 우클릭 해제)'
       var pw = strW(font, prompt)
       var psc = 1
-      if (pw > w - 20) psc = (w - 20) / pw
-      if (psc < 0.72) psc = 0.72
-      if (Math.abs(psc - 1) < 0.01) drawCenterStr(g, font, prompt, x + w / 2, y + 55, JC.sageDeep, false)
-      else drawCenterScaled(g, font, prompt, x + w / 2, y + 55, psc, JC.sageDeep, false)
+      if (pw > w - 16) psc = (w - 16) / pw
+      if (psc < 0.6) psc = 0.6
+      if (Math.abs(psc - 1) < 0.01) drawCenterStr(g, font, prompt, x + w / 2, y + 22, warn ? JC.red : JC.sageDeep, false)
+      else drawCenterScaled(g, font, prompt, x + w / 2, y + 22, psc, warn ? JC.red : JC.sageDeep, false)
       return
     }
     var hasKey = !!slotKeyLabel(slot)
-    roundRect(g, x + 8, y + 46, 92, 24, 3, hasKey ? JC.cream : JC.cardHi, hasKey ? JC.line : JC.lineSoft)
-    drawCenterStr(g, font, hasKey ? slotKeyLabel(slot) : '없음', x + 8 + 46, y + 54, hasKey ? JC.ink : JC.inkFaint, false)
+    // 키 칸
+    roundRect(g, x + 5, y + 19, 56, 15, 3, hasKey ? JC.cream : JC.cardHi, hasKey ? JC.line : JC.lineSoft)
+    if (hasKey) {
+      var kl = slotKeyLabel(slot)
+      var klw = strW(font, kl)
+      if (klw <= 50) drawCenterStr(g, font, kl, x + 5 + 28, y + 23, JC.ink, false)
+      else drawCenterScaled(g, font, kl, x + 5 + 28, y + 23, 50 / klw, JC.ink, false)
+    } else {
+      drawCenterStr(g, font, '없음', x + 5 + 28, y + 23, JC.inkFaint, false)
+    }
     // [키 지정]
-    var kx = x + 106, ky = y + 46, kw = 62, kh = 24
+    var kx = x + 65, ky = y + 19, kw = 48, kh = 15
     var khov = hit(mx, my, kx, ky, kw, kh)
     roundRect(g, kx, ky, kw, kh, 3, khov ? JC.sageHi : JC.sage, JC.sageDk)
-    drawCenterStr(g, font, '키 지정', kx + kw / 2, ky + 8, JC.cream, false)
+    drawCenterStr(g, font, '키 지정', kx + kw / 2, ky + 4, JC.cream, false)
     if (pushClick) pushClick(kx, ky, kw, kh, 'sk:key:' + slot)
     // [해제]
-    var cx2 = x + 172, cw = 46
+    var cx2 = x + 117, cw = 32
     var chov = hasKey && hit(mx, my, cx2, ky, cw, kh)
     roundRect(g, cx2, ky, cw, kh, 3, hasKey ? (chov ? JC.cardHi : JC.paper) : JC.cardHi, hasKey ? JC.line : JC.lineSoft)
-    drawCenterStr(g, font, '해제', cx2 + cw / 2, ky + 8, hasKey ? JC.ink : JC.inkFaint, false)
+    drawCenterStr(g, font, '해제', cx2 + cw / 2, ky + 4, hasKey ? JC.ink : JC.inkFaint, false)
     if (hasKey && pushClick) pushClick(cx2, ky, cw, kh, 'sk:keyclear:' + slot)
+    // 쿨타임 짧게
+    if (sk) drawRightStr(g, font, '쿨 ' + sk.cooldownSec + '초', x + w - 5, y + 22, JC.inkSoft, false)
   }
 
   function drawBody(g, font, mx, my, pushClick) {
@@ -979,24 +996,28 @@
     if (!st) rpgRequestSync()
     drawBodyBg(g)
     drawJobStrip(g, font, st)
-    drawSkillCard(g, font, mx, my, pushClick, st, 0, CARD1_Y)
-    drawSkillCard(g, font, mx, my, pushClick, st, 1, CARD2_Y)
+    var i
+    for (i = 0; i < 5; i++) {
+      drawSkillCard(g, font, mx, my, pushClick, st, i, CARD_Y0 + i * (CARD_H + CARD_GAP))
+    }
 
-    // 오른쪽 — 스킬 슬롯 · 단축키
+    // 오른쪽 — 스킬 슬롯 5칸 · RRPG 전용 단축키 배지
     fillRect(g, RX, 53, 3, 8, JC.sage)
     fillRect(g, RX + 1, 54, 1, 6, JC.sageHi)
     drawStr(g, font, '스킬 슬롯 · 단축키', RX + 9, 52, JC.sageDeep, false)
-    var lx2 = RX + 9 + strW(font, '스킬 슬롯 · 단축키') + 8
-    if (lx2 < RX + RW) fillRect(g, lx2, 56, RX + RW - lx2, 1, (0x556A6151 | 0))
-    drawSlotCard(g, font, mx, my, pushClick, st, 1, SLOT1_Y)
-    drawSlotCard(g, font, mx, my, pushClick, st, 2, SLOT2_Y)
+    // RRPG 전용 단축키 배지 (오른쪽 위)
+    var badge = 'RRPG 전용 단축키'
+    var bw2 = strW(font, badge) + 10
+    var badgeX = RX + RW - bw2
+    roundRect(g, badgeX, 49, bw2, 14, 3, JC.sageDeep, JC.sageDk)
+    drawCenterStr(g, font, badge, badgeX + bw2 / 2, 52, JC.cream, false)
+    for (i = 0; i < ST.SLOT_COUNT; i++) {
+      drawSlotCard(g, font, mx, my, pushClick, st, i + 1, SLOT_Y0 + i * (SLOT_H + SLOT_GAP))
+    }
 
-    drawStr(g, font, '· RRPG 차원에서만 발동 (생활 월드 무시)', RX, 252, JC.inkSoft, false)
-    drawStr(g, font, '· 채팅·GUI 열림 중에는 발동하지 않아요', RX, 263, JC.inkSoft, false)
-    var saveLine = '· 저장 kubejs/config/raks_skill_keys.json'
-    var saveW = strW(font, saveLine)
-    if (saveW > RW) drawTextScaled(g, font, saveLine, RX, 274, RW / saveW, JC.inkFaint, false)
-    else drawStr(g, font, saveLine, RX, 274, JC.inkFaint, false)
+    // 아래 안내 — RRPG 전용 · 포션 키 표기
+    drawFitLine(g, font, '· RRPG 전용 — 생활 월드·화면 열림 시 무동작', RX, 271, RW, JC.inkSoft, 0.78)
+    drawFitLine(g, font, '· 1 HP포션 / 2 MP포션 (RRPG 전용 키)', RX, 281, RW, JC.inkSoft, 0.78)
   }
 
   // ══════════════════════════════════════════════════════════════
@@ -1130,15 +1151,23 @@
       },
 
       keyPressed(keyCode, scanCode, modifiers) {
-        // 키 지정 중 — ESC=취소, 그 밖의 키=그 키를 단축키로 저장
+        // 키 지정 중 — ESC=취소, 그 밖의 키=그 키를 단축키로 저장 (1·2 는 포션 전용이라 거절)
         if (captureSlot > 0) {
           var cs = captureSlot
           if (keyCode === 256) {
             captureSlot = 0
+            captureWarnSlot = 0
             playSfxSet('tab')
             return true
           }
+          if (ST.isReservedKey && ST.isReservedKey('keyboard', keyCode)) {
+            captureWarnSlot = cs
+            captureWarnUntil = nowMs() + 1600
+            playSfxSet('toggleOff')
+            return true
+          }
           captureSlot = 0
+          captureWarnSlot = 0
           if (bindKey(cs, 'keyboard', keyCode)) playSfxSet('click')
           return true
         }
@@ -1153,6 +1182,7 @@
       removed() {
         if (currentScreen === this) currentScreen = null
         captureSlot = 0
+        captureWarnSlot = 0
       },
 
       isPauseScreen() { return false }
@@ -1164,6 +1194,7 @@
     var fromTab = false
     try { if (MC && typeof MC.takeTabSwitch === 'function') fromTab = MC.takeTabSwitch() } catch (eTS) {}
     captureSlot = 0
+    captureWarnSlot = 0
     if (!cachedScreen) cachedScreen = makeScreen()
     var scr = cachedScreen
     currentScreen = scr
@@ -1223,6 +1254,8 @@
   }
   function tryCastFromKey(kind, code) {
     try {
+      // 키보드 1·2 는 RRPG 전용 포션 퀵슬롯 키 — 스킬 단축키로 발동하지 않는다
+      if (String(kind) === 'keyboard' && (Math.floor(Number(code) || 0) === 49 || Math.floor(Number(code) || 0) === 50)) return false
       if (!canCastByKeyNow()) return false
       var s = findSlotByKey(kind, code)
       if (!s) return false
@@ -1257,6 +1290,13 @@
   }
   function pollTick() {
     if (!mc || !mc.player) return
+    var rrpg = false
+    try {
+      var d = clientDimId()
+      rrpg = !!d && d.indexOf(DIM) >= 0
+    } catch (eDim) { rrpg = false }
+    var blocked = false
+    try { blocked = mc.screen !== null && mc.screen !== undefined } catch (eScr) { blocked = true }
     for (var i = 0; i < slots.length; i++) {
       var s = slots[i]
       if (!s.skill || !s.keyType) { pollPrev[s.slot] = false; continue }
@@ -1264,11 +1304,16 @@
       if (s.keyType === 'keyboard') down = glfwKeyDown(s.keyCode)
       else if (s.keyType === 'mouse') down = glfwMouseDown(s.keyCode)
       var prev = !!pollPrev[s.slot]
-      if (down && !prev) tryCastFromKey(s.keyType, s.keyCode)
+      // RRPG 차원 + 화면 닫힘일 때만 발동 — 생활 월드에서는 상태만 갱신하고 전송하지 않는다
+      if (down && !prev && rrpg && !blocked) tryCastFromKey(s.keyType, s.keyCode)
       pollPrev[s.slot] = down
     }
   }
 
+  function cancelInputEvent(event) {
+    try { if (event && typeof event.setCanceled === 'function') { event.setCanceled(true); return true } } catch (e0) {}
+    return false
+  }
   try {
     NativeEvents.onEvent('net.neoforged.neoforge.client.event.InputEvent$Key', function (event) {
       try {
@@ -1276,7 +1321,10 @@
         try { key = Number(event.getKey()) } catch (e1) { key = Number(event.key) || 0 }
         try { action = Number(event.getAction()) } catch (e2) { action = Number(event.action) || 0 }
         if (action !== 1) return   // GLFW_PRESS 만
-        tryCastFromKey('keyboard', key)
+        // RRPG 차원 + 화면 닫힘에서 지정 스킬 키를 누르면 스킬 패킷을 보내고 입력을 가로챈다.
+        // 생활 월드(!isRrpg)·화면 열림에서는 아무것도 하지 않는다(취소 안 함 → 바닐라 키 그대로).
+        var fired = tryCastFromKey('keyboard', key)
+        if (fired) cancelInputEvent(event)
       } catch (e) { logOnce('key_event', e) }
     })
   } catch (eReg1) { console.error(logTag + ' InputEvent$Key 등록 실패: ' + eReg1) }
@@ -1288,7 +1336,8 @@
         try { btn = Number(event.getButton()) } catch (e1) { btn = Number(event.button) || 0 }
         try { act2 = Number(event.getAction()) } catch (e2) { act2 = Number(event.action) || 0 }
         if (act2 !== 1) return   // GLFW_PRESS 만
-        tryCastFromKey('mouse', btn)
+        var firedM = tryCastFromKey('mouse', btn)
+        if (firedM) cancelInputEvent(event)
       } catch (e) { logOnce('mouse_event', e) }
     })
   } catch (eReg2) { console.error(logTag + ' InputEvent$MouseButton 등록 실패: ' + eReg2) }
@@ -1379,5 +1428,5 @@
     console.error(logTag + '다리 연결 실패: ' + eCl)
   }
 
-  console.info(logTag + '클라 v1 준비 완료 (스킬 탭 — 슬롯 2칸 · 단축키 지정 · RRPG 즉시 발동 · 8탭 독)')
+  console.info(logTag + '클라 v1 준비 완료 (스킬 탭 — 스킬 5종·슬롯 5칸 · RRPG 전용 단축키 가로채기 · 키 1/2 포션 전용 · 8탭 독)')
 })()

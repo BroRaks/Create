@@ -155,20 +155,25 @@
       level: lv,
       mana: mana,
       manaMax: manaMax,
-      inRrpg: inR ? 1 : 0,
-      s0: '', s0rem: 0, s0cd: 0,
-      s1: '', s1rem: 0, s1cd: 0
+      inRrpg: inR ? 1 : 0
     }
-    var i, sk, end, rem, total, slot
-    for (i = 0; i < list.length && i < 2; i++) {
+    // 스킬 슬롯 5칸 (Lv.1·5·10·20·30) — s0..s4 · sNrem(남은 ms) · sNcd(총 쿨타임 ms)
+    var slotsN = 5
+    var i, sk, end, rem, total, maxI
+    for (i = 0; i < slotsN; i++) {
+      out['s' + i] = ''
+      out['s' + i + 'rem'] = 0
+      out['s' + i + 'cd'] = 0
+    }
+    maxI = list.length < slotsN ? list.length : slotsN
+    for (i = 0; i < maxI; i++) {
       sk = list[i]
       end = cooldownEndOf(p, sk)
       rem = (inR && end > now) ? (end - now) : 0
       total = Math.max(1, Number(sk.cooldownMs) || (Number(sk.cooldownSec) || 1) * 1000)
-      slot = i === 0 ? 's0' : 's1'
-      out[slot] = String(sk.id)
-      out[slot + 'rem'] = Math.round(rem)
-      out[slot + 'cd'] = Math.round(total)
+      out['s' + i] = String(sk.id)
+      out['s' + i + 'rem'] = Math.round(rem)
+      out['s' + i + 'cd'] = Math.round(total)
     }
     return out
   }
@@ -176,13 +181,13 @@
     // 서명에는 "변할 때만 바뀌는 값"만 넣는다 — 쿨타임 끝 시각(원본 long) · 직업 · 레벨 · 차원.
     // 남은 ms(rem) 를 넣으면 매 틱 달라져서 패킷을 매 틱 보내게 된다.
     var jobId = pkt.job
-    var e0 = 0, e1 = 0
+    var sig = (pkt.inRrpg ? 'R' : 'L') + '|' + jobId + '|' + pkt.level + '|' + pkt.manaMax
     if (jobId) {
       var list = S.forJob(jobId)
-      if (list.length > 0) e0 = cooldownEndOf(p, list[0])
-      if (list.length > 1) e1 = cooldownEndOf(p, list[1])
+      var i, n = list.length < 5 ? list.length : 5
+      for (i = 0; i < n; i++) sig += '|' + cooldownEndOf(p, list[i])
     }
-    return (pkt.inRrpg ? 'R' : 'L') + '|' + jobId + '|' + pkt.level + '|' + pkt.manaMax + '|' + e0 + '|' + e1
+    return sig
   }
   function pushPlayer(p, force) {
     if (!p || !isPlayerLike(p)) return

@@ -126,6 +126,117 @@ global.RpgSkill = (function () {
       cooldownMs: 18000, cooldownSec: 18, manaCost: 40,
       coef: 0, manaPower: 0, range: 8, radius: 8, durationTicks: 160, reduce: 0.25,
       effectShort: '파티 8칸 · 8초 받는 피해 -25%', effectLong: '나와 8칸 안 파티원에게 8초 결계 — 받는 피해 25% 감소'
+    },
+
+    // ── 상위 스킬 15종 (Lv.10 · Lv.20 · Lv.30 · 2026-12-22) ───────────
+    //   trigger: 'key_only' — 스킬 탭에서 유저가 지정한 단축키로만 발동한다(조건 발동 없음).
+    //   실행: server_scripts/RpgSkillTier_Server_v1.js · 연출: RpgSkillTierFx_Server_v1.js
+    //   물리 직업(전사·도적·궁수)은 마나를 쓰지만 마나 비례 추가 피해(manaPower)는 0 이다.
+    //   ult: true = Lv.30 궁극기 (비네트 플래시·FOV 줌 킥·묵직한 사운드).
+    {
+      id: 'earth_shatter', job: 'warrior', slot: 2, unlock: 10, name: '대지 분쇄', tier: 10,
+      trigger: 'key_only', triggerShort: '지정 키 · 전방 지진', triggerLong: '스킬 탭에서 지정한 키 — 바라보는 앞쪽에 원형 지진 충격파, 짧은 에어본',
+      cooldownMs: 10000, cooldownSec: 10, manaCost: 20,
+      coef: 2.0, manaPower: 0, range: 5.5, radius: 3.5, knockback: 0.3, airLift: 0.55,
+      effectShort: '전방 지진 · 반경 3.5칸 · 200% · 에어본', effectLong: '바라보는 방향 5.5칸 지점에 반경 3.5칸 지진 충격파 — 공격력 200% 피해와 짧은 에어본(띄우기)'
+    },
+    {
+      id: 'iron_roar', job: 'warrior', slot: 3, unlock: 20, name: '철벽 포효', tier: 20,
+      trigger: 'key_only', triggerShort: '지정 키 · 황금 파동', triggerLong: '스킬 탭에서 지정한 키 — 주변 황금 파동과 함께 나와 파티원에게 방어 상승(Resistance) 버프',
+      cooldownMs: 16000, cooldownSec: 16, manaCost: 25,
+      coef: 0, manaPower: 0, range: 7, radius: 7, durationTicks: 200, reduce: 0.2, resistAmp: 0,
+      effectShort: '주변 7칸 · 10초 방어 상승(저항 I · 피해 -20%)', effectLong: '주변 7칸 황금 파동 — 나와 파티원에게 10초 방어 상승(Resistance I, 받는 피해 -20%)'
+    },
+    {
+      id: 'lava_cleave', job: 'warrior', slot: 4, unlock: 30, name: '용암 일섬', tier: 30, ult: true,
+      trigger: 'key_only', triggerShort: '지정 키 · 궁극기', triggerLong: '스킬 탭에서 지정한 키 — 전방 14칸 직선으로 거대한 화염-황금 참격파 (궁극기)',
+      cooldownMs: 22000, cooldownSec: 22, manaCost: 35,
+      coef: 3.4, manaPower: 0, range: 14, radius: 2.4, knockback: 0.6,
+      effectShort: '전방 14칸 화염 참격파 · 340% (궁극기)', effectLong: '바라보는 방향 14칸 직선 위 모든 적에게 공격력 340% 피해와 넉백 — 거대한 화염-황금 참격파(지형 파괴 없음)'
+    },
+    {
+      id: 'venom_flurry', job: 'rogue', slot: 2, unlock: 10, name: '독날 난무', tier: 10,
+      trigger: 'key_only', triggerShort: '지정 키 · 전방 3연타', triggerLong: '스킬 탭에서 지정한 키 — 전방 부채꼴에 3연속 고속 베기와 짧은 중독',
+      cooldownMs: 8000, cooldownSec: 8, manaCost: 18,
+      coef: 0.75, manaPower: 0, range: 4.5, radius: 2.8, hits: 3, coneDot: 0.35, poisonTicks: 60, poisonAmp: 0,
+      effectShort: '전방 3연속 베기 · 각 75% · 중독 3초', effectLong: '전방 4.5칸 부채꼴 안 적에게 3연속 고속 베기(타격당 75% 피해) — 3초 중독 부여'
+    },
+    {
+      id: 'smoke_veil', job: 'rogue', slot: 3, unlock: 20, name: '연막 은신', tier: 20,
+      trigger: 'key_only', triggerShort: '지정 키 · 흑연 연막', triggerLong: '스킬 탭에서 지정한 키 — 흑연 연막 폭발과 함께 잠시 이동속도·공격력 상승',
+      cooldownMs: 15000, cooldownSec: 15, manaCost: 22,
+      coef: 0, manaPower: 0, range: 6, radius: 4, durationTicks: 120, speedAmp: 1, strengthAmp: 0,
+      effectShort: '연막 폭발 · 6초 이동속도 II · 공격력 I', effectLong: '흑연 연막을 폭발시키고 6초간 이동속도 II(+40%)와 공격력 상승 I(+3)를 얻는다'
+    },
+    {
+      id: 'abyss_exec', job: 'rogue', slot: 4, unlock: 30, name: '심연의 처형', tier: 30, ult: true,
+      trigger: 'key_only', triggerShort: '지정 키 · 궁극기', triggerLong: '스킬 탭에서 지정한 키 — 대상 앞으로 순간이동해 거대한 진홍-보라 X자 처형 참격 (궁극기)',
+      cooldownMs: 22000, cooldownSec: 22, manaCost: 30,
+      coef: 3.6, manaPower: 0, range: 12, radius: 2.3, knockback: 0.5,
+      effectShort: '대상 앞 순간이동 · X자 처형 참격 360% (궁극기)', effectLong: '사거리 12칸 안 대상을 바라보고 발동 — 대상 앞으로 순간이동해 대상과 반경 2.3칸 적에게 공격력 360% X자 처형 참격'
+    },
+    {
+      id: 'gale_rain', job: 'archer', slot: 2, unlock: 10, name: '질풍 화살비', tier: 10,
+      trigger: 'key_only', triggerShort: '지정 키 · 화살비', triggerLong: '스킬 탭에서 지정한 키 — 목표 지점에 원형 화살비와 청록 바람 소용돌이',
+      cooldownMs: 11000, cooldownSec: 11, manaCost: 20,
+      coef: 2.0, manaPower: 0, range: 14, radius: 4.0,
+      effectShort: '목표 지점 반경 4칸 화살비 · 200%', effectLong: '바라보는 지점에 반경 4칸 화살비가 쏟아진다 — 공격력 200% 피해와 청록 바람 소용돌이'
+    },
+    {
+      id: 'vine_snare', job: 'archer', slot: 3, unlock: 20, name: '속박 덩굴', tier: 20,
+      trigger: 'key_only', triggerShort: '지정 키 · 덩굴 폭발', triggerLong: '스킬 탭에서 지정한 키 — 목표 지점에 에메랄드 덩굴 폭발과 둔화',
+      cooldownMs: 14000, cooldownSec: 14, manaCost: 22,
+      coef: 1.4, manaPower: 0, range: 6, radius: 4.5, durationTicks: 80, slowAmp: 1,
+      effectShort: '반경 4.5칸 덩굴 폭발 · 140% · 둔화 4초', effectLong: '목표 지점 반경 4.5칸 에메랄드 덩굴 폭발 — 공격력 140% 피해와 4초 둔화(Slowness II)'
+    },
+    {
+      id: 'star_meteor', job: 'archer', slot: 4, unlock: 30, name: '성운 유성시', tier: 30, ult: true,
+      trigger: 'key_only', triggerShort: '지정 키 · 궁극기', triggerLong: '스킬 탭에서 지정한 키 — 거대 별빛-청록 관통 에너지파와 확산 충격파 (궁극기)',
+      cooldownMs: 24000, cooldownSec: 24, manaCost: 35,
+      coef: 3.4, manaPower: 0, range: 22, radius: 1.8, splashRadius: 3.5, splashCoef: 1.2, knockback: 0.4,
+      effectShort: '관통 별빛 에너지파 340% + 확산 충격파 (궁극기)', effectLong: '바라보는 방향 22칸 직선을 꿰뚫는 별빛-청록 에너지파(340%) — 끝점 반경 3.5칸 확산 충격파(120%)'
+    },
+    {
+      id: 'frost_lance', job: 'mage', slot: 2, unlock: 10, name: '빙결 창', tier: 10,
+      trigger: 'key_only', triggerShort: '지정 키 · 냉기 창', triggerLong: '스킬 탭에서 지정한 키 — 전방 18칸 냉기 창 관통과 둔화·빙결',
+      cooldownMs: 9000, cooldownSec: 9, manaCost: 40,
+      coef: 2.3, manaPower: 0.25, range: 18, radius: 1.0, durationTicks: 60, slowAmp: 1, freezeTicks: 100,
+      effectShort: '18칸 냉기 창 관통 · 230% · 둔화/빙결', effectLong: '바라보는 방향 18칸 직선 위 모든 적을 꿰뚫는 냉기 창 — 공격력 230% + 마나 보정, 3초 둔화와 빙결'
+    },
+    {
+      id: 'meteor_fall', job: 'mage', slot: 3, unlock: 20, name: '유성 낙하', tier: 20,
+      trigger: 'key_only', triggerShort: '지정 키 · 화염 메테오', triggerLong: '스킬 탭에서 지정한 키 — 하늘에서 화염 메테오가 떨어져 대폭발(지형 파괴 없음)',
+      cooldownMs: 16000, cooldownSec: 16, manaCost: 55,
+      coef: 3.1, manaPower: 0.25, range: 16, radius: 4.5,
+      effectShort: '화염 메테오 낙하 · 반경 4.5칸 310% 대폭발', effectLong: '목표 지점 하늘에서 화염 메테오가 낙하해 반경 4.5칸 대폭발 — 공격력 310% + 마나 보정(피해·파티클·사운드만, 지형 파괴 없음)'
+    },
+    {
+      id: 'thunder_storm', job: 'mage', slot: 4, unlock: 30, name: '천벌의 뇌우', tier: 30, ult: true,
+      trigger: 'key_only', triggerShort: '지정 키 · 궁극기', triggerLong: '스킬 탭에서 지정한 키 — 범위 안 다중 연속 낙뢰 폭격과 거대 전격 원소 문양 (궁극기)',
+      cooldownMs: 25000, cooldownSec: 25, manaCost: 75,
+      coef: 1.0, manaPower: 0.25, range: 14, radius: 7.0, strikes: 5, strikeRadius: 2.2,
+      effectShort: '범위 7칸 다중 낙뢰 5연타 · 각 100% (궁극기)', effectLong: '목표 지점 반경 7칸에 5갈래 낙뢰가 연속 폭격(타격당 100% + 마나 보정) — 거대 전격 원소 문양(지형 파괴 없음)'
+    },
+    {
+      id: 'pure_talisman', job: 'shaman', slot: 2, unlock: 10, name: '정화의 부적', tier: 10,
+      trigger: 'key_only', triggerShort: '지정 키 · 부적 3연사', triggerLong: '스킬 탭에서 지정한 키 — 전방 비취 부적 3연사 피해와 아군 디버프 해제',
+      cooldownMs: 10000, cooldownSec: 10, manaCost: 35,
+      coef: 0.9, manaPower: 0.15, range: 14, radius: 0.7, rays: 3, spreadDeg: 16,
+      effectShort: '비취 부적 3연사 · 각 90% · 아군 디버프 해제', effectLong: '전방 부채꼴로 비취 부적 3연사(타격당 90% + 마나 보정) — 나와 8칸 안 파티원의 디버프를 해제'
+    },
+    {
+      id: 'spirit_totem', job: 'shaman', slot: 3, unlock: 20, name: '신수 등불', tier: 20,
+      trigger: 'key_only', triggerShort: '지정 키 · 영혼 등불 장판', triggerLong: '스킬 탭에서 지정한 키 — 8초간 옥색 영혼 등불 장판(적 지속 피해 + 아군 회복)',
+      cooldownMs: 18000, cooldownSec: 18, manaCost: 50,
+      coef: 2.4, manaPower: 0.15, range: 9, radius: 4.5, durationTicks: 160, tickIntervalTicks: 20, healPerTick: 1.5,
+      effectShort: '8초 신수 등불 장판 · 적 지속 피해 · 아군 회복', effectLong: '내 자리에 8초 옥색 영혼 등불 장판 — 반경 4.5칸 적에게 1초마다 240% + 마나 보정 피해(총량 분배), 나와 파티원은 1초마다 +1.5 회복'
+    },
+    {
+      id: 'immortal_palace', job: 'shaman', slot: 4, unlock: 30, name: '선인의 천궁', tier: 30, ult: true,
+      trigger: 'key_only', triggerShort: '지정 키 · 궁극기', triggerLong: '스킬 탭에서 지정한 키 — 거대 금-비취 6각 천궁 마법진과 대량 회복·보호막·힘 버프 (궁극기)',
+      cooldownMs: 26000, cooldownSec: 26, manaCost: 70,
+      coef: 5.0, manaPower: 0.15, range: 9, radius: 9, durationTicks: 200, shieldAmp: 2, strengthAmp: 1,
+      effectShort: '9칸 대량 회복 + 보호막 12 + 힘 II 10초 (궁극기)', effectLong: '거대 금-비취 6각 천궁 마법진 — 나와 9칸 안 파티원을 500% + 마나 보정만큼 회복, 10초 보호막(흡수 12)과 힘 II(+6) 부여'
     }
   ]
 

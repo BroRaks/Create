@@ -21,6 +21,17 @@ global.RpgPotion = (function () {
   var TIER_LABEL = { common: '일반', uncommon: '고급', rare: '희귀', epic: '전설' }
   var TIER_COLOR = { common: '§7', uncommon: '§a', rare: '§b', epic: '§6' }
 
+  // ── RRPG 전용 퀵슬롯 (키 1 = HP 포션 · 키 2 = MP 포션 · 2026-12-22) ──
+  //   · 생활 월드에서는 키 1·2 는 핫바 슬롯 전환 그대로 — RRPG 차원(kubejs:rrpg)에서만 동작.
+  //   · 클라 → 서버 'rpg:potion_quick' { slot: 1|2 } · 서버 → 클라 'rpg:potion_hud' (쿨타임 동기화)
+  //   · 새 단축키를 options.txt · KeyMapping 에 등록하지 않는다(GLFW 키 코드를 직접 감사).
+  var CH_QUICK = 'rpg:potion_quick'
+  var CH_HUD = 'rpg:potion_hud'
+  var QUICK_SLOTS = [
+    { slot: 1, cat: 'heal', keyCode: 49, keyLabel: '1', title: 'HP 포션' },
+    { slot: 2, cat: 'mana', keyCode: 50, keyLabel: '2', title: 'MP 포션' }
+  ]
+
   // id · base · cat · effect · value · cooldownMs · tier · 이름
   //   effect: hp(체력 회복) · mp(마나 회복) · atk(공격력 +) · armor(방어력 +)
   var POTIONS = [
@@ -71,6 +82,30 @@ global.RpgPotion = (function () {
     for (k = 0; k < POTIONS.length; k++) out.push(POTIONS[k].id)
     return out
   }
+  // 종류별 물약 id — 낮은 등급부터 (하급 → 중급 → 상급). 퀵슬롯 자동 탐색 순서.
+  function idsOfCat(cat) {
+    var out = []
+    var k
+    var want = String(cat || '')
+    for (k = 0; k < POTIONS.length; k++) {
+      if (POTIONS[k].cat === want) out.push(POTIONS[k].id)
+    }
+    return out
+  }
+  function quickSlotOfKey(keyCode) {
+    var code = Math.floor(Number(keyCode) || 0)
+    for (var i = 0; i < QUICK_SLOTS.length; i++) {
+      if (QUICK_SLOTS[i].keyCode === code) return QUICK_SLOTS[i]
+    }
+    return null
+  }
+  function quickSlot(slot) {
+    var n = Math.floor(Number(slot) || 0)
+    for (var i = 0; i < QUICK_SLOTS.length; i++) {
+      if (QUICK_SLOTS[i].slot === n) return QUICK_SLOTS[i]
+    }
+    return null
+  }
   function catLabel(c) { return CAT_LABEL[String(c || '')] || '' }
   function tierLabel(t) { return TIER_LABEL[String(t || '')] || '' }
   function tierColor(t) { return TIER_COLOR[String(t || '')] || '§f' }
@@ -106,19 +141,28 @@ global.RpgPotion = (function () {
     TONIC_TICKS: TONIC_TICKS,
     CAT_LABEL: CAT_LABEL,
     TIER_LABEL: TIER_LABEL,
+    CH_QUICK: CH_QUICK,
+    CH_HUD: CH_HUD,
+    QUICK_SLOTS: QUICK_SLOTS,
     POTIONS: POTIONS,
     BY_ID: BY_ID,
     BY_BASE: BY_BASE,
     itemOf: itemOf,
     isPotion: isPotion,
     allIds: allIds,
+    idsOfCat: idsOfCat,
+    quickSlotOfKey: quickSlotOfKey,
+    quickSlot: quickSlot,
     catLabel: catLabel,
     tierLabel: tierLabel,
     tierColor: tierColor,
     cooldownKey: cooldownKey,
     effectText: effectText,
     tooltipLines: tooltipLines,
-    tooltipText: tooltipText
+    tooltipText: tooltipText,
+    // 서버(RpgPotion_Server_v1.js)가 quickUse 를, 클라(RpgPotionQuick_Client_v1.js)가 state/counts 를 채운다
+    srv: {},
+    cli: {}
   }
 })()
 

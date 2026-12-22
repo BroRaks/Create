@@ -1122,21 +1122,20 @@
       } catch (eSk) { skList = [] }
     }
     if (!curJob || skList.length === 0) {
-      drawStr(g, font, '직업을 고르면 스킬 2종이 열려요', RX + 12, RY + 116, C.inkSoft, false)
-      drawStr(g, font, 'Lv.1 · Lv.5에 차례로 해금', RX + 12, RY + 128, C.inkFaint, false)
-      drawStr(g, font, '새 단축키 없이 기존 동작으로 발동', RX + 12, RY + 140, C.inkFaint, false)
+      drawStr(g, font, '직업을 고르면 스킬 5종이 열려요', RX + 12, RY + 116, C.inkSoft, false)
+      drawStr(g, font, 'Lv.1 · 5 · 10 · 20 · 30에 차례로 해금', RX + 12, RY + 128, C.inkFaint, false)
+      drawStr(g, font, '스킬 탭에서 단축키 지정 (RRPG 전용)', RX + 12, RY + 140, C.inkFaint, false)
     } else {
-      for (var si = 0; si < skList.length; si++) {
+      for (var si = 0; si < skList.length && si < 5; si++) {
         var sk = skList[si]
-        var sy = RY + 114 + si * 64
+        var sy = RY + 112 + si * 28
         var unlocked = !!st && level >= sk.unlock
-        if (si > 0) dashedLine(g, RX + 12, sy - 7, RW - 24, (0x5569654 | 0))
+        if (si > 0) dashedLine(g, RX + 12, sy - 5, RW - 24, (0x5569654 | 0))
         drawStr(g, font, sk.name, RX + 12, sy, unlocked ? C.ink : C.inkFaint, false)
         drawRightStr(g, font, 'Lv.' + sk.unlock, RX + RW - 12, sy, unlocked ? C.sageDeep : C.red, false)
-        drawStr(g, font, '발동 ' + sk.triggerShort, RX + 12, sy + 12, C.inkSoft, false)
         var manaTxt = sk.manaCost > 0 ? ('마나 ' + sk.manaCost) : '마나 없음'
-        drawStr(g, font, '쿨 ' + sk.cooldownSec + '초 · ' + manaTxt, RX + 12, sy + 23, C.inkSoft, false)
-        drawStr(g, font, sk.effectShort, RX + 12, sy + 34, unlocked ? C.sageDeep : C.inkFaint, false)
+        var subLine = '쿨 ' + sk.cooldownSec + '초 · ' + manaTxt + ' · ' + String(sk.effectShort || sk.triggerShort || '')
+        drawStr(g, font, fit(font, subLine, RW - 24), RX + 12, sy + 11, unlocked ? C.sageDeep : C.inkFaint, false)
       }
     }
   }

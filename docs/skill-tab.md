@@ -98,3 +98,39 @@ KJ_PACK=work/Create_skilltab/pack/kubejs python3 audit_qa/run_all.py
 * `skilltab_qa` — 8탭 TABS/배치 · 스킬 탭 열기 · 직업 5종 카드 · 예상 피해/회복 · 슬롯 장착/해제/이동/비우기 · 키 지정/ESC 취소/우클릭 해제/마우스 버튼 · JSON 저장/불러오기/깨진 파일 · 탭 전환 시 Screen 재사용·열림 소리 생략 · 지정 키 RRPG 발동 요청 · GUI/채팅/생활 월드 미발동 · InputEvent/tick 폴링 · `SkillTabCore` 조회 함수 · 서버 10종 즉시 발동 + 규칙 검사 + 통합(클라 페이로드 → 서버 발동).
 * 미리보기(코드 재현 이미지, 인게임 스크린샷 아님): `downloads/스킬탭_단축키_미리보기.png`, `downloads/스킬탭_단축키지정_안내_미리보기.png`, `downloads/스킬탭_법사_미리보기.png`.
 * `menu7_qa` 는 7탭 기준으로 쓰였으므로 8탭 전환 뒤에는 탭 개수 단언이 맞지 않는다(참고용).
+
+## 8. 2026-12-22 개편 — 상위 스킬 15종 · 슬롯 5칸 · RRPG 전용 단축키 분리 · 물약 퀵슬롯
+
+### 슬롯 5칸 (Lv.1 · 5 · 10 · 20 · 30)
+* `SkillTabShared.SLOT_COUNT = 5` — 직업마다 스킬 5종을 **슬롯 1~5** 에 각각 끼울 수 있다. 저장 JSON(`raks_skill_keys.json`)도 `slots` 5칸.
+* 스킬 카드 5장(컴팩트 36px) — 이름 · `Lv.N 해금/잠김` · `발동 방식 · 쿨 · 마나 · 계수 · 반경/사거리(· 궁극기)` · `[1]~[5]` 장착 버튼(✓N) · 예상 피해/회복(`Lv.N 해금 후 사용 가능`).
+* 슬롯 칸 5개(컴팩트 38px) — 슬롯칩 · 스킬 이름 · `[비우기]` · 키 칸 · `[키 지정]` · `[해제]` · `쿨 N초`.
+* 우측 상단 **`RRPG 전용 단축키`** 배지 · 하단 안내 두 줄: `· RRPG 전용 — 생활 월드·화면 열림 시 무동작` / `· 1 HP포션 / 2 MP포션 (RRPG 전용 키)`.
+* 추천 키 배치(안내용 · 자동 등록 없음): `Q / E / R / V / G` — 슬롯 1부터 차례로. `1`·`2` 는 물약 전용이라 지정 불가.
+
+### RRPG 차원(`kubejs:rrpg`) 전용 단축키
+* 클라(`SkillTab_Client_v1.js`) `InputEvent$Key` / `InputEvent$MouseButton` 는 **RRPG 차원 + 화면 닫힘**일 때만 동작한다.
+  * 스킬 키를 누르면 `skilltab:cast` 를 보내고 **그 입력을 가로챈다(`event.setCanceled(true)`)** — 같은 키의 바닐라/모드 동작이 함께 실행되지 않는다.
+  * 생활 월드 · 다른 차원 · 화면 열림 · 채팅창에서는 패킷 0회, 입력 취소 0회(바닐라 키 그대로), tick 폴링 폴백도 상태만 갱신하고 전송하지 않는다.
+* `options.txt` · `KeyMapping` · `Keys.*` 에 아무것도 등록하지 않는다(지정 키는 기존 키 코드를 그대로 감시).
+* 키 지정 캡처 중 **키보드 1(GLFW 49) · 2(GLFW 50)** 를 누르면 지정되지 않고 경고 `1·2 는 포션 전용 키라 지정할 수 없어요` 를 1.6초 표시하며 캡처가 유지된다. `SkillTabCore.isReservedKey('keyboard', 49|50)` 로도 막는다.
+
+### RRPG 전용 물약 퀵슬롯 — `1` = HP 포션 · `2` = MP 포션
+* 클라 `RpgPotionQuick_Client_v1.js` — RRPG + 화면 닫힘에서 키 1/2 누름(action=1)만 `rpg:potion_quick { slot: 1|2 }` 를 보내고 입력을 가로챈다. 생활 월드에서는 핫바 1·2 전환이 그대로 동작한다(미전송 · 미가로채기).
+* 서버 `RpgPotionQuick_Server_v1.js` — 차원 · 슬롯 · 같은 플레이어 250ms 중복 패킷을 다시 검증하고 `RpgPotion.srv.quickUse(p, 'heal'|'mana')` 를 부른다. 우클릭과 **같은 `applyPotion`** 을 공유해 회복량 · 쿨타임(12/15/20초 · 같은 종류 공유) · 사운드 · 파티클 · 안내 문구가 완전히 같다. 인벤토리에서 하급 → 중급 → 상급 순으로 찾아 1개 소모, 없으면 미소모 안내.
+* HUD(`RpgHud_Client_v1.js`) — 스킬 슬롯 위 오른쪽에 `[1] HP ×N` / `[2] MP ×N` 칩(개수 · 쿨타임 덮개 + 남은 초 + 진행 바). `rpg:potion_hud { hRem, hCd, mRem, mCd, inRrpg }` 는 쿨타임 종료 시각/차원이 바뀔 때만 전송된다. 생활 월드에서는 HUD 자체가 그려지지 않는다.
+
+### HUD · 도감 · 메뉴 연동
+* `RpgCombatHud_Server_v1.js` — 쿨타임 패킷 `s0..s4`(+`sNrem`·`sNcd`) 5칸으로 확장. 서명에는 쿨타임 종료 시각만 넣는다.
+* `RpgHud_Client_v1.js` — 스킬 슬롯 5칸(24px · 4px 차 = 136px · x0=336, XP 바 끝 331과 겹침 없음). 상위 15종 12×12 픽셀 아이콘 추가. 잠긴 칸 `Lv.N`, 쿨타임 남은 초 + 줄어드는 게이지, 마나 부족 표시, 이름은 칸 폭에 맞춰 자동 축소.
+* `Codex_Client_v1.js` — 직업 상세에 액티브 스킬 5종(이름·발동 조건 / 쿨타임·마나 / 효과·상세), 잘림(…) 없음. 무기 상세의 스킬 연동은 5종 한 줄씩.
+* `Menu_Client_v1.js` — 능력치 탭 직업 스킬 목록 5종 컴팩트 행(마나 포함 · 잘림 방지).
+
+### QA
+```
+KJ_PACK=work/Create_tier15/pack/kubejs python3 skilltab_qa/run_qa.py
+KJ_PACK=work/Create_tier15/pack/kubejs python3 tier_qa/run_qa.py
+KJS_REPO=work/Create_tier15 python3 rpghud_qa/run_qa.py
+KJ_PACK=work/Create_tier15/pack/kubejs python3 codex_qa/run_qa.py
+KJ_PACK=work/Create_tier15/pack/kubejs python3 audit_qa/run_all.py
+```

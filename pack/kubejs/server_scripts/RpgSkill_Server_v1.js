@@ -968,6 +968,11 @@
       case 'barrier':
         return castBarrier(p, jobId, skill)
     }
+    // 상위 스킬 15종(Lv.10·20·30) — RpgSkillTier_Server_v1.js 로 위임 (없으면 조용히 false)
+    var T = (S.srv && S.srv.tier) ? S.srv.tier : null
+    if (T && typeof T.cast === 'function') {
+      try { return !!T.cast(p, jobId, skill, ctx || {}, now) } catch (eTier) { warnOnce('tier_' + skill.id, eTier); return false }
+    }
     return false
   }
   // 뒤치기 — 발동 순간 예약해 두고, 같은 공격의 beforeHurt 에서 추가 피해를 얹는다
@@ -1094,7 +1099,7 @@
     var skill = S.byId(String(skillId === undefined || skillId === null ? '' : skillId))
     if (!skill) return 'no_skill'
     var ctx = {}
-    if (skill.id === 'backstab' || skill.id === 'lightning') {
+    if (skill.id === 'backstab' || skill.id === 'lightning' || skill.id === 'abyss_exec') {
       var target = keyCastTarget(p, skill)
       if (!target) {
         sayThrottle(p, 'need_target_' + skill.id, '§7[스킬] ' + skill.name + ' — 사거리 안에 대상이 없어요.', 900)
@@ -1110,6 +1115,22 @@
       S.srv.castByKey = castByKey
       S.srv.keyTargetOf = keyCastTarget
       S.srv.tryCast = tryCast
+      // RpgSkillTier_Server_v1.js(상위 스킬 15종)가 같은 규칙·수치를 그대로 쓰도록 도우미를 연다
+      S.srv.util = {
+        powerOf: powerOf, hurtTarget: hurtTarget, knockAway: knockAway,
+        isAttackableMob: isAttackableMob, entitiesAround: entitiesAround, entityIdNum: entityIdNum,
+        posOf: posOf, bodyCenter: bodyCenter, eyePos: eyePos, lookVec: lookVec, hLookVec: hLookVec,
+        yawOf: yawOf, pitchOf: pitchOf, levelOf: levelOf, jobIdOf: jobIdOf,
+        manaOf: manaOf, setMana: setMana,
+        actionBar: actionBar, sayThrottle: sayThrottle, tellThrottle: tellThrottle,
+        fxParticle: fxParticle, fxSound: fxSound, fxAt: fxAt, fxEmit: fxEmit,
+        partyMemberUuids: partyMemberUuids,
+        rayLineHit: rayLineHit, rayBlockDistance: rayBlockDistance,
+        isSolidBlock: isSolidBlock, isOpenCell: isOpenCell, viewLevel: viewLevel,
+        inRrpg: inRrpg, isRrpgEntity: isRrpgEntity, entityDimId: entityDimId,
+        uuidStr: uuidStr, playerName: playerName, isPlayerLike: isPlayerLike,
+        collectInto: collectInto, playersOf: playersOf
+      }
     }
   } catch (eSrv) { warnOnce('srv', eSrv) }
 
@@ -1425,5 +1446,5 @@
     })
   } catch (eReg8) { console.error(TAG + ' ServerEvents.tick 등록 실패: ' + eReg8) }
 
-  console.info(TAG + ' 로드 완료 — 직업 5종 액티브 스킬 10종 (Lv.1·Lv.5 해금 · RRPG 전용 · 법사·도사 마나 · 조건 발동 + 스킬 탭 지정 키)')
+  console.info(TAG + ' 로드 완료 — 직업 5종 액티브 스킬 25종 (기본 10종 Lv.1·5 + 상위 15종 Lv.10·20·30 · RRPG 전용 · 조건 발동 + RRPG 전용 스킬 탭 지정 키)')
 })()
