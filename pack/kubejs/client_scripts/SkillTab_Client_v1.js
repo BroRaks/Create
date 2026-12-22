@@ -2158,7 +2158,7 @@
   } catch (eReg1) { console.error(logTag + ' InputEvent$Key 등록 실패: ' + eReg1) }
 
   try {
-    NativeEvents.onEvent('net.neoforged.neoforge.client.event.InputEvent$MouseButton', function (event) {
+    NativeEvents.onEvent('net.neoforged.neoforge.client.event.InputEvent$MouseButton$Pre', function (event) {
       try {
         var btn = 0, act2 = 0
         try { btn = Number(event.getButton()) } catch (e1) { btn = Number(event.button) || 0 }
@@ -2168,7 +2168,7 @@
         if (firedM) cancelInputEvent(event)
       } catch (e) { logOnce('mouse_event', e) }
     })
-  } catch (eReg2) { console.error(logTag + ' InputEvent$MouseButton 등록 실패: ' + eReg2) }
+  } catch (eReg2) { console.error(logTag + ' InputEvent$MouseButton$Pre 등록 실패: ' + eReg2) }
 
   try {
     if (ClientEvents.tick) {

@@ -297,7 +297,7 @@
   } catch (eIn1) { logOnce('input_use_reg', eIn1) }
 
   try {
-    NativeEvents.onEvent('net.neoforged.neoforge.client.event.InputEvent$MouseButton', function (event) {
+    NativeEvents.onEvent('net.neoforged.neoforge.client.event.InputEvent$MouseButton$Pre', function (event) {
       safe('input_mouse', function () {
         if (!mg || !mg.roundActive) return
         if (screenOpen()) return
