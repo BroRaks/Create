@@ -346,8 +346,9 @@
     var uid = uuidStr(p) || 'p'
     var now = Date.now()
     var i
-    for (i = 0; i < S.SKILLS.length; i++) {
-      var skill = S.SKILLS[i]
+    var allSk = (typeof S.allSkills === 'function') ? S.allSkills() : S.SKILLS
+    for (i = 0; i < allSk.length; i++) {
+      var skill = allSk[i]
       var key = uid + '|' + skill.id
       var pkey = K_CD_PREFIX + skill.id
       var end = pdLong(p, pkey)

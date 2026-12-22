@@ -311,6 +311,30 @@
     }
     return dmg
   }
+  // 같은 공식으로 다른 계수(예: 그림자 잠행 암습 보너스)만 계산한다 — 법사 지팡이 합산 없음.
+  function powerCoefOf(p, jobId, skill, coef) {
+    var atk = attackOf(p) + S.weaponFixOf(jobId)
+    return S.skillPower(jobId, atk, 0, Number(coef) || 0, 0, 0)
+  }
+  // 도적 무기 자세(단도/쌍도) — RpgRogueStyle_Shared_v1.js 단일 출처
+  function rogueStyleOf(p) {
+    var RS = (typeof global !== 'undefined' && global) ? global.RpgRogueStyle : null
+    if (RS && typeof RS.styleOfPlayer === 'function') {
+      try { return RS.styleOfPlayer(p) } catch (eR0) {}
+    }
+    return 'single'
+  }
+  function resolveRogueSkill(p, skillOrId) {
+    var RS = (typeof global !== 'undefined' && global) ? global.RpgRogueStyle : null
+    if (RS && typeof RS.resolveSkillForPlayer === 'function') {
+      try {
+        var r = RS.resolveSkillForPlayer(p, skillOrId)
+        if (r) return r
+      } catch (eR1) {}
+    }
+    if (typeof skillOrId === 'string') return S.byId(skillOrId)
+    return skillOrId || null
+  }
 
   // ── 대상 찾기 ────────────────────────────────────────────────────
   function isAttackableMob(p, e) {
@@ -639,7 +663,7 @@
       moved = t
     }
     if (moved < 1.0) {
-      sayThrottle(p, 'step_blocked', '§c[스킬] 그림자 이동 — 갈 공간이 없어요.', 600)
+      sayThrottle(p, 'step_blocked', '§c[스킬] ' + String(skill.name || '그림자 잠행') + ' — 갈 공간이 없어요.', 600)
       return false
     }
     var before = pos
@@ -663,11 +687,91 @@
       } catch (eTp2) { warnOnce('shadow_tp2', eTp2) }
     }
     if (!ok) return false
+    // 그림자 잠행 — 이동 직후 짧은 다음 일격 강화(암습 버프)
+    var ambCoef = (skill.ambushCoef !== undefined) ? Number(skill.ambushCoef) : 0.9
+    if (ambCoef > 0) {
+      var ambBonus = powerCoefOf(p, 'rogue', skill, ambCoef)
+      AMBUSH[uuidStr(p)] = {
+        until: Date.now() + ((Number(skill.ambushWindowMs) || 5000)),
+        bonus: ambBonus, name: String(skill.name || '그림자 잠행')
+      }
+    }
     fxParticle(p, 'SMOKE', before.x, before.y + 1.0, before.z, 16, 0.4, 0.6, 0.4, 0.02)
     fxParticle(p, 'LARGE_SMOKE', safeX, safeY + 1.0, safeZ, 12, 0.4, 0.6, 0.4, 0.02)
     fxParticle(p, 'PORTAL', safeX, safeY + 1.0, safeZ, 18, 0.5, 0.5, 0.5, 0.3)
     fxSound(p, 'ENTITY_ENDERMAN_TELEPORT', 1.0, 1.2)
-    fxEmit(p, 'shadow_step', 'cast', { from: before, to: { x: safeX, y: safeY, z: safeZ }, moved: moved })
+    fxEmit(p, 'shadow_step', 'cast', {
+      from: before, to: { x: safeX, y: safeY, z: safeZ }, moved: moved, style: 'single', ambush: ambCoef > 0 ? 1 : 0
+    })
+    return true
+  }
+  // 그림자 선풍(쌍도) — 짧고 경쾌한 전방 대시 + 경로 1회 스치는 베기 + 나선 보라 잔상
+  function castShadowDash(p, jobId, skill) {
+    var level = null
+    try { level = p.level } catch (e0) {}
+    var pos = posOf(p)
+    if (!pos || !level) return false
+    var h = hLookVec(p)
+    var maxR = Number(skill.range) || 4.5
+    var safeX = pos.x, safeY = pos.y, safeZ = pos.z
+    var moved = 0
+    var step = 0.5
+    for (var t = step; t <= maxR + 0.001; t += step) {
+      var nx = pos.x + h.x * t
+      var ny = pos.y
+      var nz = pos.z + h.z * t
+      if (!isOpenCell(level, nx, ny, nz) || !isOpenCell(level, nx, ny + 1.0, nz)) break
+      safeX = nx; safeY = ny; safeZ = nz
+      moved = t
+    }
+    if (moved < 0.5) {
+      sayThrottle(p, 'dash_blocked', '§c[스킬] ' + String(skill.name || '그림자 선풍') + ' — 대시할 공간이 없어요.', 600)
+      return false
+    }
+    var before = pos
+    // 경로 위 적 1회 베기 — 시작점→끝점 선분까지의 수직 거리로 판정
+    var width = Number(skill.dashWidth || skill.radius) || 1.8
+    var list = entitiesAround(p)
+    var dmg = powerOf(p, jobId, skill)
+    var hits = 0
+    var i
+    for (i = 0; i < list.length; i++) {
+      var e = list[i]
+      if (!isAttackableMob(p, e)) continue
+      var ep = posOf(e)
+      if (!ep) continue
+      if (Math.abs(ep.y - pos.y) > 2.5) continue
+      var ex = ep.x - pos.x, ez = ep.z - pos.z
+      var along = ex * h.x + ez * h.z
+      if (along < -0.6 || along > moved + 1.0) continue
+      var perp = Math.abs(ex * h.z - ez * h.x)
+      if (perp > width + 0.35) continue
+      if (hurtTarget(p, e, dmg, Number(skill.knockback) || 0)) hits++
+    }
+    var name = playerName(p)
+    if (!name) return false
+    var yaw = yawOf(p), pitch = pitchOf(p)
+    var ok = false
+    try {
+      var server = p.server
+      if (server && typeof server.runCommandSilent === 'function') {
+        server.runCommandSilent('execute in ' + DIM + ' run tp ' + name + ' ' +
+          (Math.round(safeX * 100) / 100) + ' ' + (Math.round(safeY * 1000) / 1000) + ' ' +
+          (Math.round(safeZ * 100) / 100) + ' ' + (Math.round(yaw * 10) / 10) + ' ' + (Math.round(pitch * 10) / 10))
+        ok = true
+      }
+    } catch (eTp) { warnOnce('shadow_dash_tp', eTp) }
+    if (!ok) {
+      try { if (typeof p.teleportTo === 'function') { p.teleportTo(safeX, safeY, safeZ); ok = true } } catch (eTp2) { warnOnce('shadow_dash_tp2', eTp2) }
+    }
+    if (!ok) return false
+    fxParticle(p, 'SWEEP_ATTACK', safeX, safeY + 1.0, safeZ, 4, 0.5, 0.2, 0.5, 0.02)
+    fxSound(p, 'ENTITY_PLAYER_ATTACK_SWEEP', 1.2, 1.35)
+    fxSound(p, 'ENTITY_ENDERMAN_TELEPORT', 0.85, 1.35)
+    fxEmit(p, 'shadow_step', hits > 0 ? 'hit' : 'cast', {
+      from: before, to: { x: safeX, y: safeY, z: safeZ }, moved: moved, style: 'dual', hits: hits, radius: width, dir: h
+    })
+    try { if (typeof p.swing === 'function') p.swing() } catch (eSw) {}
     return true
   }
   function rayLineHit(p, dir, range, radius, list) {
@@ -856,7 +960,8 @@
   // ── 지속 효과 저장소 ────────────────────────────────────────────
   var SHIELD_READY = {}    // uuid → until ms (방패로 막은 직후)
   var ROLL_READY = {}      // uuid → until ms (구르기 직후)
-  var BACKSTAB = {}        // uuid → { until, targetId, bonus }
+  var BACKSTAB = {}        // uuid → { until, targetId, bonus, name }
+  var AMBUSH = {}          // uuid → { until, bonus, name } — 그림자 잠행 다음 일격 암습 강화
   var BARRIER = {}         // uuid → until ms (결계 받는 피해 감소)
   var HEAL_ZONES = []      // { owner, x,y,z, radius, until, nextTick, perTick, reduce }
   var LAST_RC = {}         // uuid → ms (RightClickItem/Block 중복 방지)
@@ -955,16 +1060,20 @@
   }
 
   function executeSkill(p, jobId, skill, ctx, now) {
-    switch (skill.id) {
+    var base = String(skill.baseId || skill.id || '')
+    var style = String(skill.style || '')
+    switch (base) {
       case 'shield_rush':
         delete SHIELD_READY[uuidStr(p)]
         return castShieldRush(p, jobId, skill)
       case 'whirl_slash':
         return castWhirlSlash(p, jobId, skill)
       case 'backstab':
+        if (style === 'dual') return castCrossSlash(p, jobId, skill, ctx, now)
         return castBackstabMark(p, jobId, skill, ctx, now)
       case 'shadow_step':
         delete ROLL_READY[uuidStr(p)]
+        if (style === 'dual') return castShadowDash(p, jobId, skill)
         return castShadowStep(p, jobId, skill)
       case 'pierce_shot':
         return castPierceShot(p, jobId, skill)
@@ -979,14 +1088,14 @@
       case 'barrier':
         return castBarrier(p, jobId, skill)
     }
-    // 상위 스킬 15종(Lv.10·20·30) — RpgSkillTier_Server_v1.js 로 위임 (없으면 조용히 false)
+    // 상위 스킬 15종(Lv.10·20·30) + 도적 쌍도 상위 3종 — RpgSkillTier_Server_v1.js 로 위임 (없으면 조용히 false)
     var T = (S.srv && S.srv.tier) ? S.srv.tier : null
     if (T && typeof T.cast === 'function') {
       try { return !!T.cast(p, jobId, skill, ctx || {}, now) } catch (eTier) { warnOnce('tier_' + skill.id, eTier); return false }
     }
     return false
   }
-  // 뒤치기 — 발동 순간 예약해 두고, 같은 공격의 beforeHurt 에서 추가 피해를 얹는다
+  // 단도 · 암살 일격 — 발동 순간 예약해 두고, 같은 공격의 beforeHurt 에서 추가 피해를 얹는다
   function castBackstabMark(p, jobId, skill, ctx, now) {
     var target = null
     try { target = ctx ? ctx.target : null } catch (e0) {}
@@ -995,8 +1104,36 @@
     BACKSTAB[uuidStr(p)] = {
       until: now + S.BACKSTAB_WINDOW_MS,
       targetId: entityIdNum(target),
-      bonus: bonus
+      bonus: bonus,
+      name: String(skill.name || '암살 일격')
     }
+    return true
+  }
+  // 쌍도 · 쌍인 교차 — 전방 대상에게 좌/우 2연속 교차 베기 (정면에서도 안정적 연타)
+  function castCrossSlash(p, jobId, skill, ctx, now) {
+    var target = null
+    try { target = ctx ? ctx.target : null } catch (e0) {}
+    if (!target || !isAttackableMob(p, target)) {
+      try { if (S.srv && typeof S.srv.keyTargetOf === 'function') target = S.srv.keyTargetOf(p, skill) } catch (e1) {}
+    }
+    if (!target || !isAttackableMob(p, target)) {
+      sayThrottle(p, 'need_target_' + skill.id, '§7[스킬] ' + String(skill.name || '쌍인 교차') + ' — 사거리 안에 대상이 없어요.', 900)
+      return false
+    }
+    var dmg = powerOf(p, jobId, skill)
+    var times = Math.max(1, Math.floor(Number(skill.hits) || 2))
+    var hits = 0
+    var i
+    for (i = 0; i < times; i++) {
+      if (hurtTarget(p, target, dmg, 0)) hits++
+    }
+    var tc = bodyCenter(target)
+    if (tc) {
+      fxEmit(p, 'backstab', 'hit', {
+        style: 'dual', target: target, hits: hits, x: tc.x, y: tc.y, z: tc.z, dir: hLookVec(p)
+      })
+    }
+    try { if (typeof p.swing === 'function') p.swing() } catch (eSw) {}
     return true
   }
 
@@ -1065,8 +1202,9 @@
     actionBar(p, '§6[스킬] ' + skill.name + '! §7(쿨 ' + skill.cooldownSec + '초' + suffix + ')')
     return 'ok'
   }
-  function skillForTrigger(jobId, trigger) {
-    var list = S.forJob(jobId)
+  function skillForTrigger(jobId, trigger, p) {
+    var style = (String(jobId) === 'rogue') ? rogueStyleOf(p) : ''
+    var list = S.forJob(jobId, style)
     for (var i = 0; i < list.length; i++) {
       if (list[i].trigger === trigger) return list[i]
     }
@@ -1083,7 +1221,8 @@
     var pos = posOf(p)
     if (!pos) return null
     var h = hLookVec(p)
-    var maxD = (skill.id === 'lightning') ? 6 : (skill.id === 'backstab' ? skill.range : (skill.range || 4))
+    var maxD = (skill.id === 'lightning') ? 6 : (skill.range || 4)
+    if (String(skill.baseId || '') === 'backstab') maxD = skill.range || 4
     if (!(maxD > 0)) maxD = 4
     var best = null
     var bestScore = 1e9
@@ -1179,8 +1318,15 @@
     if (!inRrpg(p)) return 'notrigger'
     var skill = S.byId(String(skillId === undefined || skillId === null ? '' : skillId))
     if (!skill) return 'no_skill'
+    // 도적 스킬은 예전 id(접미사 없음)·반대 자세 id 로 들어와도 현재 무기 자세의 변형으로 자동 해석한다.
+    if (String(skill.job || '') === 'rogue') {
+      var rs = resolveRogueSkill(p, skill)
+      if (rs) skill = rs
+    }
     var ctx = {}
-    if (skill.id === 'backstab' || skill.id === 'lightning' || skill.id === 'abyss_exec') {
+    var base = String(skill.baseId || skill.id || '')
+    var needTarget = (base === 'backstab') || (skill.id === 'lightning') || (base === 'abyss_exec') || (skill.id === 'venom_flurry')
+    if (needTarget) {
       var target = keyCastTarget(p, skill)
       if (!target) {
         sayThrottle(p, 'need_target_' + skill.id, '§7[스킬] ' + skill.name + ' — 사거리 안에 대상이 없어요.', 900)
@@ -1201,7 +1347,7 @@
       S.srv.tryCast = tryCast
       // RpgSkillTier_Server_v1.js(상위 스킬 15종)가 같은 규칙·수치를 그대로 쓰도록 도우미를 연다
       S.srv.util = {
-        powerOf: powerOf, hurtTarget: hurtTarget, knockAway: knockAway,
+        powerOf: powerOf, powerCoefOf: powerCoefOf, hurtTarget: hurtTarget, knockAway: knockAway,
         isAttackableMob: isAttackableMob, entitiesAround: entitiesAround, entityIdNum: entityIdNum,
         posOf: posOf, bodyCenter: bodyCenter, eyePos: eyePos, lookVec: lookVec, hLookVec: hLookVec,
         yawOf: yawOf, pitchOf: pitchOf, levelOf: levelOf, jobIdOf: jobIdOf,
@@ -1236,12 +1382,15 @@
       if (SHIELD_READY[uid] && SHIELD_READY[uid] > now) trig = 'shield_attack'
       else if (isCrouch(p)) trig = 'crouch_attack'
     } else if (jobId === 'rogue') {
-      if (target && isAttackableMob(p, target) && behindTarget(p, target)) trig = 'behind_attack'
+      if (target && isAttackableMob(p, target)) {
+        if (rogueStyleOf(p) === 'dual') trig = 'attack'
+        else if (behindTarget(p, target)) trig = 'behind_attack'
+      }
     }
     // 2026-12-22: 법사(mage)는 공중 공격(번개) 자동 발동을 쓰지 않는다 — 스킬 선택 → 우클릭 캐스팅(RpgMageCast)으로 통일.
     //   (·법사 근접 공격 자체도 RpgMageCast 가 LOWEST 에서 막는다)
     if (!trig) return
-    var skill = skillForTrigger(jobId, trig)
+    var skill = skillForTrigger(jobId, trig, p)
     if (!skill) return
     tryCast(p, skill, { target: target }, 'attack')
   }
@@ -1323,7 +1472,7 @@
       else if (isAirborne(p)) trig = 'air_right'
     }
     if (!trig) return
-    var skill = skillForTrigger(jobId, trig)
+    var skill = skillForTrigger(jobId, trig, p)
     if (!skill) return
     var res = tryCast(p, skill, {}, 'right')
     if (res === 'ok') cancelUse(event, isBlock)
@@ -1387,6 +1536,26 @@
     if (!attacker || !isPlayerLike(attacker) || attacker === target) return
     if (!inRrpg(attacker)) return
     var au = uuidStr(attacker)
+    // 그림자 잠행 — 다음 일격 1회에 암습 추가 피해를 얹는다
+    var amb = AMBUSH[au]
+    if (amb) {
+      if (amb.until < now) {
+        delete AMBUSH[au]
+      } else {
+        delete AMBUSH[au]
+        setDamage(event, dmg + amb.bonus)
+        dmg = damageOf(event)
+        try {
+          attacker.displayClientMessage(Text.of('§e[스킬] ' + String(amb.name || '그림자 잠행') + ' — 암습 강화 +' + (Math.round(amb.bonus * 10) / 10)), true)
+        } catch (eAmbMsg) {}
+        var ac = bodyCenter(target)
+        if (ac) fxParticle(attacker, 'CRIT', ac.x, ac.y, ac.z, 12, 0.35, 0.45, 0.35, 0.22)
+        fxEmit(attacker, 'shadow_step', 'ambush', {
+          style: 'single', target: target, bonus: amb.bonus,
+          x: ac ? ac.x : Number(target.x), y: ac ? ac.y : Number(target.y) + 1, z: ac ? ac.z : Number(target.z)
+        })
+      }
+    }
     var mark = BACKSTAB[au]
     if (!mark) return
     if (mark.until < now) { delete BACKSTAB[au]; return }
@@ -1394,14 +1563,16 @@
     if (mark.targetId >= 0 && tid >= 0 && mark.targetId !== tid) return
     delete BACKSTAB[au]
     setDamage(event, dmg + mark.bonus)
-    try { attacker.displayClientMessage(Text.of('§e[스킬] 뒤치기! 추가 피해 +' + (Math.round(mark.bonus * 10) / 10)), true) } catch (eMsg) {}
+    try { attacker.displayClientMessage(Text.of('§e[스킬] ' + String(mark.name || '암살 일격') + '! 추가 피해 +' + (Math.round(mark.bonus * 10) / 10)), true) } catch (eMsg) {}
     var tc = bodyCenter(target)
     if (tc) {
       fxParticle(attacker, 'CRIT', tc.x, tc.y, tc.z, 14, 0.4, 0.5, 0.4, 0.25)
       fxParticle(attacker, 'DAMAGE_INDICATOR', tc.x, tc.y, tc.z, 4, 0.3, 0.4, 0.3, 0.1)
     }
     fxAt(attacker, 'ENTITY_PLAYER_ATTACK_CRIT', 1.1, 0.9, Number(target.x), Number(target.y) + 1, Number(target.z))
-    fxEmit(attacker, 'backstab', 'hit', { target: target, bonus: mark.bonus, x: Number(target.x), y: Number(target.y) + 1, z: Number(target.z) })
+    fxEmit(attacker, 'backstab', 'hit', {
+      style: 'single', target: target, bonus: mark.bonus, x: Number(target.x), y: Number(target.y) + 1, z: Number(target.z)
+    })
   }
 
   // ── 이벤트: 구르기 신호 (클라 rpg:skill act=rolled) ──────────────
@@ -1460,6 +1631,7 @@
     for (k in SHIELD_READY) { if (SHIELD_READY[k] <= now) delete SHIELD_READY[k] }
     for (k in ROLL_READY) { if (ROLL_READY[k] <= now) delete ROLL_READY[k] }
     for (k in BACKSTAB) { if (BACKSTAB[k].until <= now) delete BACKSTAB[k] }
+    for (k in AMBUSH) { if (AMBUSH[k].until <= now) delete AMBUSH[k] }
     for (k in BARRIER) { if (BARRIER[k] <= now) delete BARRIER[k] }
     for (k in LAST_RC) { if (now - LAST_RC[k] > 10000) delete LAST_RC[k] }
     for (k in LAST_BLOCK_RC) { if (now - LAST_BLOCK_RC[k] > 10000) delete LAST_BLOCK_RC[k] }
@@ -1530,5 +1702,5 @@
     })
   } catch (eReg8) { console.error(TAG + ' ServerEvents.tick 등록 실패: ' + eReg8) }
 
-  console.info(TAG + ' 로드 완료 — 직업 5종 액티브 스킬 25종 (기본 10종 Lv.1·5 + 상위 15종 Lv.10·20·30 · RRPG 전용 · 조건 발동 + RRPG 전용 스킬 탭 지정 키)')
+  console.info(TAG + ' 로드 완료 — 직업 5종 기본 25종 + 도적 단도/쌍도 분리 10종(총 30종 · 단도 5 + 쌍도 5 · RRPG 전용 · 스킬 탭 트리별 키)' )
 })()

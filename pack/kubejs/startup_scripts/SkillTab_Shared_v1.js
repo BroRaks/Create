@@ -43,6 +43,14 @@ global.SkillTabCore = (function () {
   var CFG_FILE = 'raks_skill_keys.json'
   var CFG_VERSION = 1
 
+  // 저장 트리 구분 — 비도적은 default, 도적은 단도/쌍도 트리를 따로 저장한다.
+  //   (raks_skill_keys.json 의 기존 "slots" 배열은 default 로 그대로 호환)
+  var TREE_DEFAULT = 'default'
+  var TREE_SINGLE = 'rogue_single'
+  var TREE_DUAL = 'rogue_dual'
+  var TREE_IDS = [TREE_DEFAULT, TREE_SINGLE, TREE_DUAL]
+  var TREE_LABELS = { 'default': '기본', rogue_single: '단도 트리', rogue_dual: '쌍도 트리' }
+
   // 스킬 슬롯 5칸 — 직업 스킬 5종(Lv.1·5·10·20·30)을 모두 끼울 수 있다 (2026-12-22 상위 스킬 15종 추가)
   var SLOT_COUNT = 5
   var SLOTS = [
@@ -148,11 +156,39 @@ global.SkillTabCore = (function () {
   //   cli.open()  스킬 탭 열기 · cli.close() · cli.slotsSnapshot() · cli.debug.*
   var cli = {}
 
+  // ── 트리 조회 도우미 (도적 단도/쌍도 분리) ────────────────────────
+  function treeIdOfStyle(style) {
+    return (String(style || '') === 'dual') ? TREE_DUAL : TREE_SINGLE
+  }
+  function styleOfTreeId(treeId) {
+    return (String(treeId === undefined || treeId === null ? '' : treeId) === TREE_DUAL) ? 'dual' : 'single'
+  }
+  function treeIdOfJob(jobId, style) {
+    return (String(jobId === undefined || jobId === null ? '' : jobId) === 'rogue') ? treeIdOfStyle(style) : TREE_DEFAULT
+  }
+  function isTreeId(treeId) {
+    var t = String(treeId === undefined || treeId === null ? '' : treeId)
+    return t === TREE_DEFAULT || t === TREE_SINGLE || t === TREE_DUAL
+  }
+  // 스킬 id 가 저장된 트리 — 보통은 id 접미사로 결정되고, 없으면 세 트리를 차례로 찾는다.
+  function preferredTreeOfSkill(skillId) {
+    var id = String(skillId === undefined || skillId === null ? '' : skillId)
+    if (!id) return TREE_DEFAULT
+    var RS = (typeof global !== 'undefined' && global) ? global.RpgRogueStyle : null
+    if (RS && typeof RS.isRogueSkillId === 'function') {
+      try {
+        if (RS.isRogueSkillId(id)) return (RS.styleOfId(id) === 'dual') ? TREE_DUAL : TREE_SINGLE
+      } catch (e0) {}
+    }
+    return TREE_DEFAULT
+  }
+
   // ── 조회 함수 — HUD 등 다른 화면도 이걸로 현재 슬롯/키를 읽는다 ────
-  function getSlots() {
+  //   treeId 를 주면 그 트리(기본·단도·쌍도)를, 생략하면 현재 화면/자세의 슬롯을 읽는다.
+  function getSlots(treeId) {
     try {
       if (cli && typeof cli.slotsSnapshot === 'function') {
-        var s = cli.slotsSnapshot()
+        var s = treeId ? cli.slotsSnapshot(String(treeId)) : cli.slotsSnapshot()
         if (s && s.length) {
           var out = []
           for (var i = 0; i < s.length; i++) out.push(cloneSlot(s[i]))
@@ -162,37 +198,59 @@ global.SkillTabCore = (function () {
     } catch (e0) {}
     return defaultSlots()
   }
-  function getSlot(n) {
-    var list = getSlots()
+  function getSlot(n, treeId) {
+    var list = getSlots(treeId)
     var want = Math.floor(Number(n) || 0)
     for (var i = 0; i < list.length; i++) {
       if (Number(list[i].slot) === want) return list[i]
     }
     return emptySlot(want || 1)
   }
-  function keyLabelOfSlot(n) {
-    var s = getSlot(n)
+  function keyLabelOfSlot(n, treeId) {
+    var s = getSlot(n, treeId)
     return s ? String(s.keyLabel || '') : ''
   }
-  function skillOfSlot(n) {
-    var s = getSlot(n)
+  function skillOfSlot(n, treeId) {
+    var s = getSlot(n, treeId)
     return s ? String(s.skill || '') : ''
   }
-  function slotOfSkill(skillId) {
+  // 스킬이 어느 트리의 몇 번 슬롯에 있는지 찾는다
+  function slotAndTreeOfSkill(skillId) {
     var id = String(skillId === undefined || skillId === null ? '' : skillId)
-    if (!id) return 0
-    var list = getSlots()
-    for (var i = 0; i < list.length; i++) {
-      if (list[i].skill === id) return Number(list[i].slot) || 0
+    if (!id) return { slot: 0, treeId: '' }
+    var first = preferredTreeOfSkill(id)
+    var order = [first]
+    if (first !== TREE_DEFAULT) order.push(TREE_DEFAULT)
+    if (first !== TREE_SINGLE) order.push(TREE_SINGLE)
+    if (first !== TREE_DUAL) order.push(TREE_DUAL)
+    var t, list, i
+    for (t = 0; t < order.length; t++) {
+      list = getSlots(order[t])
+      for (i = 0; i < list.length; i++) {
+        if (list[i].skill === id) return { slot: Number(list[i].slot) || 0, treeId: order[t] }
+      }
     }
-    return 0
+    return { slot: 0, treeId: '' }
   }
-  function bindingOfSkill(skillId) {
-    var n = slotOfSkill(skillId)
-    if (!n) return null
-    var s = getSlot(n)
+  function slotOfSkill(skillId, treeId) {
+    if (treeId) {
+      var list0 = getSlots(String(treeId))
+      var id0 = String(skillId === undefined || skillId === null ? '' : skillId)
+      for (var j = 0; j < list0.length; j++) {
+        if (list0[j].skill === id0) return Number(list0[j].slot) || 0
+      }
+      return 0
+    }
+    return slotAndTreeOfSkill(skillId).slot
+  }
+  function bindingOfSkill(skillId, treeId) {
+    var id = String(skillId === undefined || skillId === null ? '' : skillId)
+    if (!id) return null
+    var found = treeId ? { slot: slotOfSkill(id, treeId), treeId: String(treeId) } : slotAndTreeOfSkill(id)
+    if (!found || !found.slot) return null
+    var s = getSlot(found.slot, found.treeId)
     if (!s || !s.skill) return null
-    return { slot: n, skill: s.skill, keyType: s.keyType, keyCode: s.keyCode, keyLabel: s.keyLabel }
+    return { slot: found.slot, treeId: found.treeId, skill: s.skill, keyType: s.keyType, keyCode: s.keyCode, keyLabel: s.keyLabel }
   }
   // 스킬 id → 한국어 이름 (RpgSkill 이 없으면 id 그대로)
   function skillNameOf(skillId) {
@@ -217,6 +275,17 @@ global.SkillTabCore = (function () {
     CFG_DIR: CFG_DIR,
     CFG_FILE: CFG_FILE,
     CFG_VERSION: CFG_VERSION,
+    TREE_DEFAULT: TREE_DEFAULT,
+    TREE_SINGLE: TREE_SINGLE,
+    TREE_DUAL: TREE_DUAL,
+    TREE_IDS: TREE_IDS,
+    TREE_LABELS: TREE_LABELS,
+    treeIdOfStyle: treeIdOfStyle,
+    styleOfTreeId: styleOfTreeId,
+    treeIdOfJob: treeIdOfJob,
+    isTreeId: isTreeId,
+    preferredTreeOfSkill: preferredTreeOfSkill,
+    slotAndTreeOfSkill: slotAndTreeOfSkill,
     SLOT_COUNT: SLOT_COUNT,
     SLOTS: SLOTS,
     RESERVED_KEY_CODES: RESERVED_KEY_CODES,

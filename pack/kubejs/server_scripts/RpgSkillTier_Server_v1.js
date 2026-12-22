@@ -49,6 +49,11 @@
   var MobEffectInstance = loadClass('net.minecraft.world.effect.MobEffectInstance')
   var MobEffectCategory = loadClass('net.minecraft.world.effect.MobEffectCategory')
   var EffectOk = !!(MobEffects && MobEffectInstance)
+  var AttributesCls = loadClass('net.minecraft.world.entity.ai.attributes.Attributes')
+  var AttributeModifierCls = loadClass('net.minecraft.world.entity.ai.attributes.AttributeModifier')
+  var AttrOpCls = loadClass('net.minecraft.world.entity.ai.attributes.AttributeModifier$Operation')
+  var ResourceLocationCls = loadClass('net.minecraft.resources.ResourceLocation')
+  var FRENZY = {}   // uuid → { until, amount, op } — 질풍 광기 공격속도 버프 만료용
 
   // RpgSkill_Server_v1.js 가 연 공용 도우미 (런타임에 읽는다 — 로드 순서 무관)
   function U() {
@@ -62,6 +67,7 @@
   var TIER_IDS = {
     earth_shatter: 1, iron_roar: 1, lava_cleave: 1,
     venom_flurry: 1, smoke_veil: 1, abyss_exec: 1,
+    venom_flurry_dual: 1, smoke_veil_dual: 1, abyss_exec_dual: 1,
     gale_rain: 1, vine_snare: 1, star_meteor: 1,
     frost_lance: 1, meteor_fall: 1, thunder_storm: 1,
     pure_talisman: 1, spirit_totem: 1, immortal_palace: 1
@@ -162,6 +168,91 @@
       try { e.hurtMarked = true } catch (eH) {}
     } catch (e1) {
       try { e.setDeltaMovement(0, v, 0) } catch (e2) {}
+    }
+  }
+
+  // ── 속성 모디파이어(질풍 광기 공격속도) ─────────────────────────
+  function attrHolderOf(name) {
+    if (!AttributesCls) return null
+    try { return AttributesCls[name] || null } catch (e0) { return null }
+  }
+  function rlOf(path) {
+    if (!ResourceLocationCls) return path
+    try {
+      if (typeof ResourceLocationCls.parse === 'function') return ResourceLocationCls.parse(String(path))
+      if (typeof ResourceLocationCls.fromNamespaceAndPath === 'function') {
+        var s = String(path)
+        var c = s.indexOf(':')
+        if (c > 0) return ResourceLocationCls.fromNamespaceAndPath(s.substring(0, c), s.substring(c + 1))
+      }
+    } catch (e0) {}
+    return path
+  }
+  function setAttrModifier(p, attrName, idPath, amount, op) {
+    var holder = attrHolderOf(attrName)
+    var id = rlOf(idPath)
+    if (!p || !holder || !op) return false
+    try {
+      if (typeof p.removeAttribute === 'function') p.removeAttribute(holder, id)
+    } catch (e0) {
+      try {
+        var inst0 = (typeof p.getAttribute === 'function') ? p.getAttribute(holder) : null
+        if (inst0 && typeof inst0.removeModifier === 'function') inst0.removeModifier(id)
+      } catch (e0b) {}
+    }
+    if (!amount) return true
+    try {
+      if (typeof p.modifyAttribute === 'function') {
+        p.modifyAttribute(holder, id, Number(amount), op)
+        return true
+      }
+    } catch (e1) {}
+    try {
+      var inst = (typeof p.getAttribute === 'function') ? p.getAttribute(holder) : null
+      if (AttributeModifierCls && inst) {
+        var mod = null
+        try { mod = new AttributeModifierCls(id, Number(amount), op) } catch (e2) { mod = null }
+        if (mod) {
+          if (typeof inst.addTransientModifier === 'function') inst.addTransientModifier(mod)
+          else if (typeof inst.addModifier === 'function') inst.addModifier(mod)
+          return true
+        }
+      }
+    } catch (e3) { warnOnce('attr_mod', e3) }
+    return false
+  }
+  function applyFrenzy(p, ticks, addAmount) {
+    var amount = num(addAmount, 0.6)
+    if (!(amount > 0)) return false
+    var op = AttrOpCls ? (AttrOpCls.ADD_VALUE || 'add') : 'add'
+    var ok = setAttrModifier(p, 'ATTACK_SPEED', 'raks:skill_frenzy', amount, op)
+    var u = U()
+    var uid = (u && typeof u.uuidStr === 'function') ? u.uuidStr(p) : ''
+    if (uid) {
+      FRENZY[uid] = {
+        until: Date.now() + Math.max(1, Math.floor(num(ticks, 120))) * 50,
+        amount: amount, op: op
+      }
+    }
+    return ok
+  }
+  function frenzyTick(server) {
+    var now = Date.now()
+    var u = U()
+    var list = (u && typeof u.playersOf === 'function') ? u.playersOf(server) : []
+    var i, p, uid, fk
+    for (i = 0; i < list.length; i++) {
+      p = list[i]
+      if (!p) continue
+      uid = (u && typeof u.uuidStr === 'function') ? u.uuidStr(p) : ''
+      if (!uid || !FRENZY[uid]) continue
+      if (FRENZY[uid].until <= now) {
+        setAttrModifier(p, 'ATTACK_SPEED', 'raks:skill_frenzy', 0, FRENZY[uid].op)
+        delete FRENZY[uid]
+      }
+    }
+    for (fk in FRENZY) {
+      if (FRENZY.hasOwnProperty(fk) && FRENZY[fk].until < now - 60000) delete FRENZY[fk]
     }
   }
 
@@ -413,14 +504,43 @@
   // ══════════════════════════════════════════════════════════════
   // 도적 (번개/심연 · 마젠타-자주-진홍)
   // ══════════════════════════════════════════════════════════════
-  // Lv.10 독날 난무 — 전방 3연속 고속 베기 + 짧은 중독
-  function castVenomFlurry(p, jobId, skill) {
+  // Lv.10 단도 · 맹독 찌르기 — 단일 깊은 찌르기 + 강한 중독(독 II 5초) + 녹보라 송곳 이펙트
+  function castVenomStrike(p, jobId, skill, ctx) {
+    var u = U()
+    var pos = playerPosOf(p)
+    if (!u || !pos) return false
+    var target = null
+    try { target = ctx ? ctx.target : null } catch (e0) {}
+    if (!target || !u.isAttackableMob(p, target)) {
+      try { if (S.srv && typeof S.srv.keyTargetOf === 'function') target = S.srv.keyTargetOf(p, skill) } catch (e1) {}
+    }
+    if (!target || !u.isAttackableMob(p, target)) {
+      u.sayThrottle(p, 'need_target_' + skill.id, '§7[스킬] ' + String(skill.name || '맹독 찌르기') + ' — 사거리 안에 대상이 없어요.', 900)
+      return false
+    }
+    var tp = u.posOf(target)
+    if (!tp) return false
+    var dmg = u.powerOf(p, jobId, skill)
+    var hits = 0
+    if (u.hurtTarget(p, target, dmg, num(skill.knockback, 0))) hits++
+    addEffect(target, ['POISON'], num(skill.poisonTicks, 100), num(skill.poisonAmp, 1))
+    u.fxEmit(p, 'venom_flurry', hits > 0 ? 'hit' : 'cast', {
+      style: 'single', x: tp.x, y: tp.y + 1.05, z: tp.z,
+      range: num(skill.range, 4.5), radius: 0.8, hits: hits, target: target, dir: u.hLookVec(p),
+      fromX: pos.x, fromY: pos.y + 1.05, fromZ: pos.z
+    })
+    try { if (typeof p.swing === 'function') p.swing() } catch (eSw) {}
+    return true
+  }
+  // Lv.10 쌍도 · 독날 난무 — 전방 4연속 좌/우 교대 난무 + 중독 + 4갈래 사선 이펙트
+  function castVenomFlurry(p, jobId, skill, ctx) {
+    if (String(skill.style || 'single') !== 'dual') return castVenomStrike(p, jobId, skill, ctx)
     var u = U()
     var pos = playerPosOf(p)
     if (!u || !pos) return false
     var targets = faceMobsInCone(p, num(skill.range, 4.5), num(skill.coneDot, 0.35))
     var dmg = u.powerOf(p, jobId, skill)
-    var times = Math.max(1, Math.floor(num(skill.hits, 3)))
+    var times = Math.max(1, Math.floor(num(skill.hits, 4)))
     var hits = 0
     var i, e, k
     for (i = 0; i < targets.length; i++) {
@@ -431,28 +551,41 @@
       addEffect(e, ['POISON'], num(skill.poisonTicks, 60), num(skill.poisonAmp, 0))
     }
     u.fxEmit(p, 'venom_flurry', hits > 0 ? 'hit' : 'cast', {
-      x: pos.x, y: pos.y, z: pos.z, range: num(skill.range, 4.5), radius: num(skill.radius, 2.8),
+      style: 'dual', x: pos.x, y: pos.y, z: pos.z, range: num(skill.range, 4.5), radius: num(skill.radius, 2.8),
       hits: hits, dir: u.hLookVec(p)
     })
     try { if (typeof p.swing === 'function') p.swing() } catch (eSw) {}
     return true
   }
 
-  // Lv.20 연막 은신 — 흑연 연막 폭발 + 잠시 이동속도·강공격 버프
+  // Lv.20 단도 · 암막 은신 — 짙은 연막 + 이동속도 II · 저항 I (생존/이동 집중)
+  //       쌍도 · 질풍 광기 — 얇은 자주빛 연무 + 이동속도 I · 공격속도 +0.6 (연타 집중)
   function castSmokeVeil(p, jobId, skill) {
     var u = U()
     var pos = playerPosOf(p)
     if (!u || !pos) return false
     var ticks = num(skill.durationTicks, 120)
+    if (String(skill.style || 'single') === 'dual') {
+      var spedD = addEffect(p, ['MOVEMENT_SPEED', 'SPEED'], ticks, num(skill.speedAmp, 0))
+      var addVal = num(skill.attackSpeedAdd, 0.6)
+      var asOk = applyFrenzy(p, ticks, addVal)
+      u.fxEmit(p, 'smoke_veil', 'cast', {
+        style: 'dual', x: pos.x, y: pos.y, z: pos.z, radius: num(skill.radius, 4),
+        sped: spedD ? 1 : 0, attackSpeed: asOk ? 1 : 0, add: addVal
+      })
+      return true
+    }
     var sped = addEffect(p, ['MOVEMENT_SPEED', 'SPEED'], ticks, num(skill.speedAmp, 1))
-    var strong = addEffect(p, ['DAMAGE_BOOST', 'STRENGTH'], ticks, num(skill.strengthAmp, 0))
+    var resist = addEffect(p, ['DAMAGE_RESISTANCE', 'RESISTANCE'], ticks, num(skill.resistAmp, 0))
     u.fxEmit(p, 'smoke_veil', 'cast', {
-      x: pos.x, y: pos.y, z: pos.z, radius: num(skill.radius, 4), sped: sped ? 1 : 0, strong: strong ? 1 : 0
+      style: 'single', x: pos.x, y: pos.y, z: pos.z, radius: num(skill.radius, 4),
+      sped: sped ? 1 : 0, resist: resist ? 1 : 0
     })
     return true
   }
 
-  // Lv.30 심연의 처형 (궁극기) — 대상 앞 순간이동 + 거대 진홍-보라 X자 처형 참격
+  // Lv.30 단도 · 심연의 단죄 (궁극기) — 대상 등 뒤 순간이동 → 단일 초고배율 거대 일격 (1000%)
+  //       쌍도 · 심연의 쌍처형 (궁극기) — 대상 앞 순간이동 → 범위 3연속 쌍수 X자 회전 처형 (300%×3)
   function castAbyssExec(p, jobId, skill, ctx) {
     var u = U()
     var pos = playerPosOf(p)
@@ -463,45 +596,89 @@
       try { if (typeof S.srv.keyTargetOf === 'function') target = S.srv.keyTargetOf(p, skill) } catch (eT) {}
     }
     if (!target || !u.isAttackableMob(p, target)) {
-      u.sayThrottle(p, 'need_target_' + skill.id, '§7[스킬] ' + skill.name + ' — 사거리 안에 대상이 없어요.', 900)
+      u.sayThrottle(p, 'need_target_' + skill.id, '§7[스킬] ' + String(skill.name || '심연의 단죄') + ' — 사거리 안에 대상이 없어요.', 900)
       return false
     }
     var tp = u.posOf(target)
     if (!tp) return false
     var lv = u.viewLevel(p)
-    // 대상 앞(플레이어 쪽) 1.6칸 자리 중 빈 곳을 찾아 순간이동
-    var dx = pos.x - tp.x, dz = pos.z - tp.z
-    var len = Math.sqrt(dx * dx + dz * dz)
-    var ux = len > 0.01 ? dx / len : u.hLookVec(p).x
-    var uz = len > 0.01 ? dz / len : u.hLookVec(p).z
     var moved = false
-    var fracs = [1.6, 1.2, 2.0, 0.9]
-    var k, cx, cz, cy
+    var k, cx, cz, cy, yawTo, fracs
+    var hits = 0
+    var i
+    var dmg = u.powerOf(p, jobId, skill)
+    if (String(skill.style || 'single') === 'dual') {
+      // 쌍도 — 대상 앞(플레이어 쪽) 1.6칸 자리 중 빈 곳으로 순간이동
+      var dx = pos.x - tp.x, dz = pos.z - tp.z
+      var len = Math.sqrt(dx * dx + dz * dz)
+      var ux = len > 0.01 ? dx / len : u.hLookVec(p).x
+      var uz = len > 0.01 ? dz / len : u.hLookVec(p).z
+      fracs = [1.6, 1.2, 2.0, 0.9]
+      for (k = 0; k < fracs.length; k++) {
+        cx = tp.x + ux * fracs[k]
+        cz = tp.z + uz * fracs[k]
+        cy = tp.y
+        if (!u.isSolidBlock(lv, cx, cy, cz) && !u.isSolidBlock(lv, cx, cy + 1.0, cz)) {
+          yawTo = Math.atan2(-(tp.x - cx), (tp.z - cz)) * 180 / Math.PI
+          moved = tpPlayer(p, cx, cy, cz, yawTo, 0)
+          if (moved) break
+        }
+      }
+      // 범위 3연속 쌍수 X자 회전 처형
+      var times = Math.max(1, Math.floor(num(skill.hits, 3)))
+      var targets = mobsInRadius(p, tp.x, tp.y, tp.z, num(skill.radius, 2.3), 3.5)
+      if (targets.indexOf(target) < 0) targets.push(target)
+      for (i = 0; i < targets.length; i++) {
+        for (k = 0; k < times; k++) {
+          if (u.hurtTarget(p, targets[i], dmg, num(skill.knockback, 0.5))) hits++
+        }
+      }
+      u.fxEmit(p, 'abyss_exec', 'hit', {
+        style: 'dual', x: tp.x, y: tp.y, z: tp.z, radius: num(skill.radius, 2.3),
+        hits: hits, moved: moved ? 1 : 0, ult: 1,
+        fromX: pos.x, fromY: pos.y, fromZ: pos.z, dir: u.hLookVec(p)
+      })
+      try { if (typeof p.swing === 'function') p.swing() } catch (eSw) {}
+      return true
+    }
+    // 단도 — 대상의 등 뒤(대상이 바라보는 반대쪽) 1.6칸 자리로 순간이동
+    var yawT = u.yawOf(target) * Math.PI / 180
+    var bx = Math.sin(yawT), bz = -Math.cos(yawT)   // 대상 정면의 반대 = 등 뒤
+    fracs = [1.6, 1.2, 2.0, 0.9, 2.4]
     for (k = 0; k < fracs.length; k++) {
-      cx = tp.x + ux * fracs[k]
-      cz = tp.z + uz * fracs[k]
+      cx = tp.x + bx * fracs[k]
+      cz = tp.z + bz * fracs[k]
       cy = tp.y
       if (!u.isSolidBlock(lv, cx, cy, cz) && !u.isSolidBlock(lv, cx, cy + 1.0, cz)) {
-        var yawTo = Math.atan2(-(tp.x - cx), (tp.z - cz)) * 180 / Math.PI
+        yawTo = Math.atan2(-(tp.x - cx), (tp.z - cz)) * 180 / Math.PI
         moved = tpPlayer(p, cx, cy, cz, yawTo, 0)
         if (moved) break
       }
     }
-    // 처형 참격 — 대상과 주변 반경 2.3칸
-    var dmg = u.powerOf(p, jobId, skill)
-    var targets = mobsInRadius(p, tp.x, tp.y, tp.z, num(skill.radius, 2.3), 3.5)
-    var hits = 0
-    var i
-    for (i = 0; i < targets.length; i++) {
-      if (u.hurtTarget(p, targets[i], dmg, num(skill.knockback, 0.5))) hits++
+    if (!moved) {
+      // 등 뒤가 막혀 있으면 플레이어 쪽 빈 자리로 폴백
+      var fdx = pos.x - tp.x, fdz = pos.z - tp.z
+      var fl = Math.sqrt(fdx * fdx + fdz * fdz)
+      var fux = fl > 0.01 ? fdx / fl : u.hLookVec(p).x
+      var fuz = fl > 0.01 ? fdz / fl : u.hLookVec(p).z
+      var fb = [1.2, 1.6, 2.0, 0.9]
+      for (k = 0; k < fb.length; k++) {
+        cx = tp.x + fux * fb[k]
+        cz = tp.z + fuz * fb[k]
+        cy = tp.y
+        if (!u.isSolidBlock(lv, cx, cy, cz) && !u.isSolidBlock(lv, cx, cy + 1.0, cz)) {
+          yawTo = Math.atan2(-(tp.x - cx), (tp.z - cz)) * 180 / Math.PI
+          moved = tpPlayer(p, cx, cy, cz, yawTo, 0)
+          if (moved) break
+        }
+      }
     }
-    if (targets.indexOf(target) < 0) {
-      if (u.hurtTarget(p, target, dmg, num(skill.knockback, 0.5))) hits++
-    }
+    // 단일 초고배율 거대 일격 — 대상 1명만
+    if (u.hurtTarget(p, target, dmg, num(skill.knockback, 0.5))) hits++
     u.fxEmit(p, 'abyss_exec', 'hit', {
-      x: tp.x, y: tp.y, z: tp.z, radius: num(skill.radius, 2.3),
+      style: 'single', x: tp.x, y: tp.y, z: tp.z, radius: 0,
       hits: hits, moved: moved ? 1 : 0, ult: 1,
-      fromX: pos.x, fromY: pos.y, fromZ: pos.z
+      fromX: pos.x, fromY: pos.y, fromZ: pos.z, dir: u.hLookVec(p)
     })
     try { if (typeof p.swing === 'function') p.swing() } catch (eSw) {}
     return true
@@ -858,9 +1035,12 @@
       case 'earth_shatter': return castEarthShatter(p, jobId, skill)
       case 'iron_roar': return castIronRoar(p, jobId, skill)
       case 'lava_cleave': return castLavaCleave(p, jobId, skill)
-      case 'venom_flurry': return castVenomFlurry(p, jobId, skill)
+      case 'venom_flurry': return castVenomFlurry(p, jobId, skill, ctx)
       case 'smoke_veil': return castSmokeVeil(p, jobId, skill)
       case 'abyss_exec': return castAbyssExec(p, jobId, skill, ctx)
+      case 'venom_flurry_dual': return castVenomFlurry(p, jobId, skill, ctx)
+      case 'smoke_veil_dual': return castSmokeVeil(p, jobId, skill)
+      case 'abyss_exec_dual': return castAbyssExec(p, jobId, skill, ctx)
       case 'gale_rain': return castGaleRain(p, jobId, skill)
       case 'vine_snare': return castVineSnare(p, jobId, skill)
       case 'star_meteor': return castStarMeteor(p, jobId, skill)
@@ -884,7 +1064,7 @@
         try {
           var server = null
           try { server = event.server } catch (e0) { server = null }
-          if (server) totemTick(server)
+          if (server) { totemTick(server); frenzyTick(server) }
           if (tickN % 600 === 0) {
             var now2 = Date.now()
             for (var z = ZONES.length - 1; z >= 0; z--) {
@@ -905,6 +1085,8 @@
         isTierSkill: isTierSkill,
         TIER_IDS: TIER_IDS,
         totemTick: totemTick,
+        frenzyTick: frenzyTick,
+        FRENZY: FRENZY,
         addEffect: addEffect,
         cleanseHarmful: cleanseHarmful,
         effectOk: function () { return EffectOk }

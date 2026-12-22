@@ -297,7 +297,7 @@
       uid = uuidStr(p)
       if (!uid) continue
       job = jobIdOf(p)
-      list = job ? S.forJob(job) : []
+      list = job ? ((typeof S.allForJob === 'function') ? S.allForJob(job) : S.forJob(job)) : []
       for (j = 0; j < list.length; j++) {
         sk = list[j]
         key = uid + '|' + sk.id

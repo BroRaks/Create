@@ -136,6 +136,20 @@
     return !!p && entityDimId(p) === DIM
   }
 
+  // 도적 자세(단도/쌍도) — RpgRogueStyle_Shared_v1.js 단일 출처
+  function rogueStyleOf(p) {
+    var RS = (typeof global !== 'undefined' && global) ? global.RpgRogueStyle : null
+    if (RS && typeof RS.styleOfPlayer === 'function') {
+      try { return RS.styleOfPlayer(p) } catch (e0) {}
+    }
+    return 'single'
+  }
+  function skillListOf(p, jobId) {
+    if (!jobId) return []
+    if (jobId === 'rogue') return S.forJob('rogue', rogueStyleOf(p))
+    return S.forJob(jobId)
+  }
+
   // ── 패킷 만들기 / 보내기 ─────────────────────────────────────────
   function packetOf(p, now) {
     var jobId = jobIdOf(p)
@@ -149,13 +163,14 @@
       if (mana > manaMax + 20) mana = manaMax + 20
       if (mana < 0) mana = 0
     }
-    var list = jobId ? S.forJob(jobId) : []
+    var list = skillListOf(p, jobId)
     var out = {
       job: jobId,
       level: lv,
       mana: mana,
       manaMax: manaMax,
-      inRrpg: inR ? 1 : 0
+      inRrpg: inR ? 1 : 0,
+      rogueStyle: (jobId === 'rogue') ? rogueStyleOf(p) : ''
     }
     // 스킬 슬롯 5칸 (Lv.1·5·10·20·30) — s0..s4 · sNrem(남은 ms) · sNcd(총 쿨타임 ms)
     var slotsN = 5
@@ -183,7 +198,9 @@
     var jobId = pkt.job
     var sig = (pkt.inRrpg ? 'R' : 'L') + '|' + jobId + '|' + pkt.level + '|' + pkt.manaMax
     if (jobId) {
-      var list = S.forJob(jobId)
+      var rstyle = (jobId === 'rogue') ? rogueStyleOf(p) : ''
+      var list = skillListOf(p, jobId)
+      sig += '|' + rstyle
       var i, n = list.length < 5 ? list.length : 5
       for (i = 0; i < n; i++) sig += '|' + cooldownEndOf(p, list[i])
     }

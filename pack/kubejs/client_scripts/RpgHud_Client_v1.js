@@ -809,22 +809,33 @@
     return v || null
   }
 
+  // 도적 현재 자세(단도/쌍도) — RpgRogueStyle_Shared_v1.js 단일 출처
+  function rogueStyleNow() {
+    var RS = (typeof global !== 'undefined' && global) ? global.RpgRogueStyle : null
+    if (RS && typeof RS.styleOfPlayer === 'function') {
+      try { return String(RS.styleOfPlayer(mc ? mc.player : null) || 'single') } catch (e0) {}
+    }
+    return 'single'
+  }
+
   // 우측 아래 스킬 5종 슬롯 (Lv.1·5·10·20·30) — 24px 아이콘 · 4px 차 = 136px
   var SLOT_SZ = 24
   var SLOT_GAP = 4
   var SLOT_PITCH = SLOT_SZ + SLOT_GAP
-  function drawCenteredFit(g, font, text, cx, y, maxW, color, shadow) {
+  function drawCenteredFit(g, font, text, cx, y, maxW, color, shadow, minScale) {
     var s = String(text === undefined || text === null ? '' : text)
     if (!s) return
+    var ms = (minScale === undefined || minScale === null) ? 0.6 : Number(minScale)
+    if (!(ms > 0.3)) ms = 0.6
     var w = strWidth(font, s)
     if (w <= maxW || w <= 0) { drawCentered(g, font, s, cx, y, color, shadow); return }
     var sc = maxW / w
-    if (sc < 0.6) {
+    if (sc < ms) {
       var cut = s
-      while (cut.length > 1 && strWidth(font, cut + '…') * 0.6 > maxW) cut = cut.substring(0, cut.length - 1)
+      while (cut.length > 1 && strWidth(font, cut + '…') * ms > maxW) cut = cut.substring(0, cut.length - 1)
       s = cut + '…'
       w = strWidth(font, s)
-      sc = w > 0 && (w * 0.6) > maxW ? maxW / w : 0.6
+      sc = w > 0 && (w * ms) > maxW ? maxW / w : ms
     }
     try {
       g.pose().pushPose()
@@ -855,7 +866,7 @@
       drawCentered(g, font, s, cx, y, color, true)
     }
   }
-  function drawSkillSlot(g, font, x, y, sk, rem, total, locked, noMana, ready, now, primed) {
+  function drawSkillSlot(g, font, x, y, sk, rem, total, locked, noMana, ready, now, primed, accent) {
     var flashA = (flashUntil[sk.id] || 0) > now ? ((flashUntil[sk.id] - now) / 350) : 0
     if (flashA < 0) flashA = 0
     var ico = Math.round((SLOT_SZ - 12) / 2)
@@ -890,7 +901,7 @@
       drawCenteredFit(g, font, '부족', x + SLOT_SZ / 2, y + 13, SLOT_SZ - 2, C.skyBlue, true)
     }
     // 테두리
-    var bc = locked ? C.greyDk : (rem > 0 ? (0xFF6B6648 | 0) : (noMana ? (0xFF6E8FB8 | 0) : C.border))
+    var bc = locked ? C.greyDk : (rem > 0 ? (0xFF6B6648 | 0) : (noMana ? (0xFF6E8FB8 | 0) : (accent || C.border)))
     if (flashA > 0) bc = C.goldHi
     fillRect(g, x, y, SLOT_SZ, 1, bc)
     fillRect(g, x, y + SLOT_SZ - 1, SLOT_SZ, 1, bc)
@@ -958,8 +969,9 @@
   }
   function drawSkillSlots(g, font, w, h, now, st) {
     if (!S || !st.job) return
+    var rStyle = (String(st.job) === 'rogue') ? rogueStyleNow() : ''
     var list = null
-    try { list = S.forJob(st.job) } catch (eL) { list = null }
+    try { list = S.forJob(st.job, rStyle) } catch (eL) { list = null }
     if (!list || list.length === 0) return
     var count = list.length
     if (count > 5) count = 5
@@ -967,6 +979,22 @@
     var x0 = w - PADX - totalW
     var labelY = h - BOTTOM - 8
     var slotY = labelY - 3 - SLOT_SZ
+    // 도적 자세 색 — 단도=진홍 · 쌍도=자주 (무기 교체 시 5스킬·테두리·이름 색이 함께 바뀐다)
+    var accent = ''
+    if (String(st.job) === 'rogue') accent = (rStyle === 'dual') ? (0xFFE58AFF | 0) : (0xFFE5484D | 0)
+    // 도적 스킬 5슬롯 위 작은 자세 표시칩 — 단도 / 쌍도
+    if (String(st.job) === 'rogue') {
+      var tag = (rStyle === 'dual') ? '쌍도' : '단도'
+      var tagW = 28, tagH = 9
+      var tagX = x0 + totalW - tagW
+      var tagY = slotY - 33
+      if (tagY >= 2) {
+        fillRect(g, tagX - 1, tagY - 1, tagW + 2, tagH + 2, C.ink)
+        fillRect(g, tagX, tagY, tagW, tagH, (0xE6181612 | 0))
+        fillRect(g, tagX, tagY, tagW, 1, accent)
+        drawTinyCentered(g, font, tag, Math.round(tagX + tagW / 2), tagY + 1, tagW - 2, C.cream)
+      }
+    }
     var ps = primedSkillOf()
     var primedId = (ps && ps.skill) ? String(ps.skill) : ''
     var i, sk, sx, rem, total, locked, cost, noMana, ready, lcol
@@ -982,11 +1010,13 @@
       noMana = !locked && rem <= 0 && cost > 0 && st.mana < cost
       ready = !locked && rem <= 0 && !noMana
       var isPrimed = !!(primedId && String(sk.id) === primedId && !locked && rem <= 0)
-      drawSkillSlot(g, font, sx, slotY, sk, rem, total, locked, noMana, ready, now, isPrimed ? ps : null)
+      drawSkillSlot(g, font, sx, slotY, sk, rem, total, locked, noMana, ready, now, isPrimed ? ps : null, accent)
       // 슬롯 아래 스킬 이름 — 5칸이라 좁은 폭에 맞춰 축소(최소 0.6배, 넘치면 …)
       if (isPrimed) lcol = C.goldHi
-      else lcol = locked ? C.greyDk : (noMana ? C.skyBlue : (rem > 0 ? C.creamDim : C.cream))
-      drawCenteredFit(g, font, sk.name, sx + Math.round(SLOT_SZ / 2), labelY, SLOT_PITCH - 2, lcol, true)
+      else lcol = locked ? C.greyDk : (noMana ? C.skyBlue : (rem > 0 ? C.creamDim : (accent || C.cream)))
+      // 도적은 긴 이름(그림자 잠행·심연의 쌍처형 등)이 잘리지 않게 최소 배율을 더 낮춘다
+      drawCenteredFit(g, font, sk.name, sx + Math.round(SLOT_SZ / 2), labelY, SLOT_PITCH - 2, lcol, true,
+        (String(st.job) === 'rogue') ? 0.42 : 0.6)
     }
   }
 

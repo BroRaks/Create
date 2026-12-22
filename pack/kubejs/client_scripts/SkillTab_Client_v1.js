@@ -420,7 +420,22 @@
   var CharsetsCls = null
   try { CharsetsCls = Java.loadClass('java.nio.charset.StandardCharsets') } catch (eF3) { CharsetsCls = null }
 
-  var slots = ST.defaultSlots()
+  // 저장 트리 3종 — default(비도적·기존 슬롯) · rogue_single(단도) · rogue_dual(쌍도)
+  //   현재 UI 가 편집 중인 트리만 `slots` 가 가리킨다(전환 시 slots = trees[treeKey]).
+  function freshTrees() {
+    return {
+      'default': ST.defaultSlots(),
+      rogue_single: ST.defaultSlots(),
+      rogue_dual: ST.defaultSlots()
+    }
+  }
+  var TREE_DEFAULT = ST.TREE_DEFAULT || 'default'
+  var TREE_SINGLE = ST.TREE_SINGLE || 'rogue_single'
+  var TREE_DUAL = ST.TREE_DUAL || 'rogue_dual'
+  var trees = freshTrees()
+  var activeTreeKey = TREE_DEFAULT
+  var rogueViewStyle = ''          // '' = 현재 자세 자동 · 'single'/'dual' = 유저가 탭으로 고른 견본
+  var slots = trees[TREE_DEFAULT]
   var captureSlot = 0
   var captureWarnSlot = 0
   var captureWarnUntil = 0
@@ -487,29 +502,44 @@
     }
     return out
   }
-  function serializeCfg() {
-    var lines = ['{', '  "version": ' + ST.CFG_VERSION + ',', '  "slots": [']
-    for (var i = 0; i < slots.length; i++) {
-      var s = slots[i]
-      var row = '    { "slot": ' + (Number(s.slot) || (i + 1)) +
+  function serializeSlotRows(arr, pad) {
+    var rows = []
+    var i
+    for (i = 0; i < arr.length; i++) {
+      var s = arr[i]
+      var row = pad + '{ "slot": ' + (Number(s.slot) || (i + 1)) +
         ', "skill": "' + escJson(s.skill) +
         '", "keyType": "' + escJson(s.keyType) +
         '", "keyCode": ' + (Math.floor(Number(s.keyCode)) || 0) +
         ', "keyLabel": "' + escJson(s.keyLabel) + '" }'
-      if (i < slots.length - 1) row += ','
-      lines.push(row)
+      if (i < arr.length - 1) row += ','
+      rows.push(row)
     }
-    lines.push('  ]', '}', '')
-    return lines.join('\n')
+    return rows
   }
-  function applyCfgText(text) {
-    var data = null
-    try { data = JSON.parse(String(text)) } catch (e0) { data = null }
-    if (!data) return false
-    var arr = null
-    try { arr = data.slots } catch (e1) { arr = null }
-    if (!arr || !arr.length) return false
+  function serializeCfg() {
+    var out = ['{', '  "version": ' + ST.CFG_VERSION + ',']
+    var i, rows
+    out.push('  "slots": [')
+    rows = serializeSlotRows(trees[TREE_DEFAULT], '    ')
+    for (i = 0; i < rows.length; i++) out.push(rows[i])
+    out.push('  ],')
+    out.push('  "trees": {')
+    out.push('    "rogue_single": [')
+    rows = serializeSlotRows(trees[TREE_SINGLE], '      ')
+    for (i = 0; i < rows.length; i++) out.push(rows[i])
+    out.push('    ],')
+    out.push('    "rogue_dual": [')
+    rows = serializeSlotRows(trees[TREE_DUAL], '      ')
+    for (i = 0; i < rows.length; i++) out.push(rows[i])
+    out.push('    ]')
+    out.push('  }')
+    out.push('}', '')
+    return out.join('\n')
+  }
+  function parseSlotArray(arr) {
     var next = ST.defaultSlots()
+    if (!arr || !arr.length) return next
     var i, j
     for (i = 0; i < arr.length; i++) {
       var raw = arr[i]
@@ -520,11 +550,62 @@
         if (next[j].slot === n) next[j] = ST.normalizeSlot(n, raw)
       }
     }
-    slots = next
+    return next
+  }
+  // 예전 저장 파일(슬롯 하나뿐)에서 도적 단도/쌍도 트리를 만들어 준다 — 같은 키 세팅을 두 트리에 복사
+  //   (스킬 id 는 각 트리에 맞는 id 로 바꿈: backstab → 단도 backstab / 쌍도 backstab_dual)
+  function mapRogueTreeFrom(sourceSlots, style) {
+    var out = ST.defaultSlots()
+    var RS = (typeof global !== 'undefined' && global) ? global.RpgRogueStyle : null
+    var i, src, dst, id, mapped
+    for (i = 0; i < out.length && i < sourceSlots.length; i++) {
+      src = sourceSlots[i]
+      dst = out[i]
+      if (!src || !src.skill) continue
+      id = String(src.skill)
+      mapped = ''
+      if (RS && typeof RS.isRogueSkillId === 'function' && RS.isRogueSkillId(id)) {
+        mapped = RS.idFor(RS.baseIdOf(id), style)
+      }
+      if (!mapped) continue
+      dst.skill = mapped
+      dst.keyType = src.keyType
+      dst.keyCode = src.keyCode
+      dst.keyLabel = src.keyLabel
+    }
+    return out
+  }
+  function applyCfgText(text) {
+    var data = null
+    try { data = JSON.parse(String(text)) } catch (e0) { data = null }
+    if (!data) return false
+    var arr = null
+    try { arr = data.slots } catch (e1) { arr = null }
+    var tr = null
+    try { tr = data.trees } catch (e2) { tr = null }
+    if ((!arr || !arr.length) && !tr) return false
+    var nextDefault = parseSlotArray(arr)
+    var nextSingle = null
+    var nextDual = null
+    if (tr) {
+      if (tr.rogue_single && tr.rogue_single.length) nextSingle = parseSlotArray(tr.rogue_single)
+      if (tr.rogue_dual && tr.rogue_dual.length) nextDual = parseSlotArray(tr.rogue_dual)
+    }
+    if (!nextSingle) nextSingle = mapRogueTreeFrom(nextDefault, 'single')
+    if (!nextDual) nextDual = mapRogueTreeFrom(nextDefault, 'dual')
+    var nt = {}
+    nt[TREE_DEFAULT] = nextDefault
+    nt[TREE_SINGLE] = nextSingle
+    nt[TREE_DUAL] = nextDual
+    trees = nt
+    if (!trees[activeTreeKey]) activeTreeKey = TREE_DEFAULT
+    slots = trees[activeTreeKey]
     return true
   }
   function loadCfg() {
-    slots = ST.defaultSlots()
+    trees = freshTrees()
+    if (!trees[activeTreeKey]) activeTreeKey = TREE_DEFAULT
+    slots = trees[activeTreeKey]
     if (!FilesCls || !PathsCls) return false
     var path = cfgPath()
     if (!path) return false
@@ -635,9 +716,14 @@
     captureWarnSlot = 0
     captureWarnUntil = 0
   }
-  function slotsSnapshot() {
+  function slotsSnapshot(treeId) {
+    var arr = slots
+    if (treeId) {
+      var tk = String(treeId)
+      if (trees[tk]) arr = trees[tk]
+    }
     var out = []
-    for (var i = 0; i < slots.length; i++) out.push(ST.cloneSlot(slots[i]))
+    for (var i = 0; i < arr.length; i++) out.push(ST.cloneSlot(arr[i]))
     return out
   }
 
@@ -692,6 +778,10 @@
   var CARD_Y0 = 92, CARD_H = 36, CARD_GAP = 3
   var JOB_Y = 50, JOB_H = 38
   var SLOT_Y0 = 66, SLOT_H = 38, SLOT_GAP = 2
+  // 도적 단도/쌍도 스킬트리 배치 — 직업 띠를 28px 로 줄이고 탭·5노드 트리 카드를 넣는다
+  var ROGUE_JOB_Y = 50, ROGUE_JOB_H = 28
+  var ROGUE_TAB_Y = 80, ROGUE_TAB_H = 14, ROGUE_TAB_W = 96, ROGUE_TAB_GAP = 4
+  var ROGUE_CARD_Y0 = 96, ROGUE_CARD_H = 36, ROGUE_CARD_GAP = 3
 
   // ══════════════════════════════════════════════════════════════
   // 7. 데이터 — 런타임에 실제 스크립트 표를 새로 읽는다
@@ -724,10 +814,18 @@
     } catch (e) {}
     return null
   }
-  function skillsOfJob(jobId) {
+  function skillsOfJob(jobId, style) {
     var S = gObj('RpgSkill')
     if (!S || typeof S.forJob !== 'function') return []
-    try { var l = S.forJob(jobId); return l || [] } catch (e) { return [] }
+    try { var l = S.forJob(jobId, style); return l || [] } catch (e) { return [] }
+  }
+  // 도적 현재 무기 자세 — RpgRogueStyle_Shared_v1.js 단일 출처(읽기 전용)
+  function rogueStanceNow() {
+    var RS = gObj('RpgRogueStyle')
+    if (RS && typeof RS.styleOfPlayer === 'function') {
+      try { return String(RS.styleOfPlayer(mc ? mc.player : null) || 'single') } catch (e0) {}
+    }
+    return 'single'
   }
   function skillById(id) {
     var S = gObj('RpgSkill')
@@ -772,13 +870,22 @@
       return '받는 피해 -' + Math.round((Number(skill.reduce) || 0) * 100) + '% · ' + Math.round((Number(skill.durationTicks) || 0) / 20) + '초'
     }
     if (skill.id === 'iron_roar') return '피해 -' + Math.round((Number(skill.reduce) || 0) * 100) + '% · ' + Math.round((Number(skill.durationTicks) || 0) / 20) + '초'
-    if (skill.id === 'smoke_veil') return '이속 II · 공격 I · ' + Math.round((Number(skill.durationTicks) || 0) / 20) + '초'
-    if (skill.id === 'shadow_step') return '이동 거리 ' + skill.range + '칸'
+    // 도적 단도 / 쌍도 — 서로 다른 버프·타수 안내
+    if (skill.id === 'smoke_veil') return '이속 II · 저항 I · ' + Math.round((Number(skill.durationTicks) || 120) / 20) + '초'
+    if (skill.id === 'smoke_veil_dual') return '공속 +' + (Number(skill.attackSpeedAdd) || 0.6) + ' · 이속 I · ' + Math.round((Number(skill.durationTicks) || 120) / 20) + '초'
+    if (skill.id === 'shadow_step') return '이동 ' + skill.range + '칸 · 다음 일격 +' + Math.round((Number(skill.ambushCoef) || 0.9) * 100) + '%'
+    if (skill.id === 'shadow_step_dual') return '대시 ' + skill.range + '칸 · 경로 베기 ' + Math.round((Number(skill.coef) || 0) * 100) + '%'
     var v = estimateOf(skill, st)
     if (!isFinite(v) || !(v > 0)) return ''
     if (skill.id === 'heal_field') return '예상 회복 ' + v.toFixed(1)
     if (skill.id === 'immortal_palace') return '예상 회복 ' + v.toFixed(1)
     if (skill.id === 'spirit_totem') return '초당 피해 ' + (v / Math.max(1, Math.floor((Number(skill.durationTicks) || 160) / Math.max(10, Number(skill.tickIntervalTicks) || 20)))).toFixed(1)
+    if (skill.id === 'backstab') return '배후 추가 피해 ' + v.toFixed(1)
+    if (skill.id === 'backstab_dual') return '2타 합 ' + (v * 2).toFixed(1)
+    if (skill.id === 'venom_flurry') return '맹독 5초 · 예상 ' + v.toFixed(1)
+    if (skill.id === 'venom_flurry_dual') return '4타 합 ' + (v * 4).toFixed(1)
+    if (skill.id === 'abyss_exec') return '단일 예상 ' + v.toFixed(1)
+    if (skill.id === 'abyss_exec_dual') return '3타 합 ' + (v * 3).toFixed(1)
     return '예상 피해 ' + v.toFixed(1)
   }
 
@@ -832,10 +939,13 @@
     if (!txIcon(g, 'skill', WX + 12, 10, 18)) fillRect(g, WX + 15, 13, 12, 12, C.sage)
     drawTextScaled(g, font, '스킬', WX + 36, 8, 1.8, C.ink, false)
     var tw = strW(font, '스킬') * 1.8
-    drawStr(g, font, '· 직업 스킬 5종 · 슬롯 · RRPG 전용 단축키', Math.round(WX + 36 + tw + 8), 16, C.inkSoft, false)
-    // 2026-12-22 법사 전용 안내 — 스킬 키로 선택(프라이밍) → 우클릭 캐스팅 발동
     var stHead = null
     try { stHead = rpgState() } catch (eHead) { stHead = null }
+    var headSub = (stHead && stHead.job === 'rogue')
+      ? '· 도적 스킬트리 [단도/쌍도] · 슬롯 5칸 · RRPG 전용 단축키'
+      : '· 직업 스킬 5종 · 슬롯 · RRPG 전용 단축키'
+    drawStr(g, font, headSub, Math.round(WX + 36 + tw + 8), 16, C.inkSoft, false)
+    // 2026-12-22 법사 전용 안내 — 스킬 키로 선택(프라이밍) → 우클릭 캐스팅 발동
     if (stHead && stHead.job === 'mage') {
       var mhint = '법사: 스킬 키로 선택 → 우클릭 캐스팅 발동'
       var mhw = strW(font, mhint)
@@ -942,6 +1052,120 @@
     if (est && estW > 24) drawFitLine(g, font, est, estX, y + 26, estW, unlocked ? JC.sageDeep : JC.inkFaint, 0.62)
   }
 
+  // ── 도적 전용 — 현재 자세 띠 · [단도 트리]/[쌍도 트리] 탭 · 5노드 연결 트리 ──
+  function drawJobStripRogue(g, font, st, stance) {
+    var x = LX, y = ROGUE_JOB_Y, w = LW, h = ROGUE_JOB_H
+    roundRect(g, x, y, w, h, 5, JC.cardHi, JC.line)
+    fillRect(g, x + 5, y + 1, w - 10, 1, JC.hiLine)
+    if (!txIcon(g, 'skill', x + 7, y + 6, 16)) fillRect(g, x + 10, y + 9, 10, 10, JC.sage)
+    var job = (st && st.job) ? rpgJob(st.job) : null
+    var level = st ? (Number(st.level) || 1) : 1
+    var title = job ? job.label : '도적'
+    drawTextScaled(g, font, title, x + 27, y + 4, 1.15, JC.ink, false)
+    var tw = strW(font, title) * 1.15
+    drawStr(g, font, 'Lv.' + level, Math.round(x + 27 + tw + 6), y + 8, JC.sageDeep, false)
+    // 현재 자세 배지 — 무기를 바꾸면 즉시 바뀐다
+    var slabel = '현재 자세: ' + ((stance === 'dual') ? '쌍도' : '단도')
+    var sbw = strW(font, slabel) + 12
+    var sbx = x + w - sbw - 5
+    var sbg = (stance === 'dual') ? JC.sageDeep : (0xFF7A2433 | 0)
+    var sbe = (stance === 'dual') ? JC.sageDk : (0xFF4A1520 | 0)
+    roundRect(g, sbx, y + 5, sbw, 14, 3, sbg, sbe)
+    drawCenterStr(g, font, slabel, sbx + sbw / 2, y + 8, JC.cream, false)
+    // 아래줄 — 패시브 + 마나
+    var sub = job ? ('패시브: ' + job.passive) : '도적 스킬트리'
+    var manaTxt = ''
+    if (st && st.manaMax > 0) manaTxt = '마나 ' + Math.floor(Number(st.mana) || 0) + ' / ' + Math.floor(Number(st.manaMax) || 0)
+    var mw = manaTxt ? strW(font, manaTxt) : 0
+    if (manaTxt) drawRightStr(g, font, manaTxt, x + w - 8, y + 16, JC.inkSoft, false)
+    var subW = w - 35 - (mw > 0 ? (mw + 8) : 0)
+    if (subW > 30) drawFitLine(g, font, sub, x + 27, y + 16, subW, JC.inkSoft, 0.7)
+  }
+  function drawRogueTreeTabs(g, font, mx, my, pushClick, viewStyle) {
+    var defs = [
+      { style: 'single', label: '단도 트리' },
+      { style: 'dual', label: '쌍도 트리' }
+    ]
+    var i, tx, ty, sel, hov
+    for (i = 0; i < defs.length; i++) {
+      tx = LX + i * (ROGUE_TAB_W + ROGUE_TAB_GAP)
+      ty = ROGUE_TAB_Y
+      sel = (String(viewStyle) === defs[i].style)
+      hov = !sel && hit(mx, my, tx, ty, ROGUE_TAB_W, ROGUE_TAB_H)
+      roundRect(g, tx, ty, ROGUE_TAB_W, ROGUE_TAB_H, 3, sel ? JC.sage : (hov ? JC.paper : JC.cardHi), sel ? JC.sageDk : JC.line)
+      if (sel) fillRect(g, tx + 4, ty + 1, ROGUE_TAB_W - 8, 1, (0x44FFF9EC | 0))
+      drawCenterStr(g, font, defs[i].label, tx + ROGUE_TAB_W / 2, ty + 3, sel ? JC.cream : (hov ? JC.ink : JC.inkSoft), false)
+      if (!sel && pushClick) pushClick(tx, ty, ROGUE_TAB_W, ROGUE_TAB_H, 'tree:' + defs[i].style)
+    }
+    var hint = (String(viewStyle) === 'dual') ? '쌍도 스킬 5노드' : '단도 스킬 5노드'
+    drawRightStr(g, font, hint, LX + LW, ROGUE_TAB_Y + 3, JC.inkFaint, false)
+  }
+  function drawSkillTreeCard(g, font, mx, my, pushClick, st, sk, idx, topY) {
+    var x = LX, y = topY, w = LW, h = ROGUE_CARD_H
+    var level = st ? (Number(st.level) || 1) : 1
+    roundRect(g, x, y, w, h, 4, JC.card, JC.line)
+    fillRect(g, x + 5, y + 1, w - 10, 1, JC.hiLine)
+    var lvTag = TIER_SLOT_LV[idx] || 1
+    if (!sk) {
+      drawStr(g, font, fit(font, '도적 Lv.' + lvTag + ' 스킬 정보를 찾지 못했어요', w - 24), x + 12, y + 13, JC.inkFaint, false)
+      return
+    }
+    var unlocked = level >= sk.unlock
+    // 노드 아이콘 상자
+    roundRect(g, x + 6, y + 8, 20, 20, 3, unlocked ? JC.paper : JC.cardHi, unlocked ? JC.sage : JC.lineSoft)
+    if (!txIcon(g, 'skill', x + 9, y + 11, 14)) fillRect(g, x + 12, y + 14, 8, 8, JC.sage)
+    // 이름 + 해금 배지
+    drawTextScaled(g, font, String(sk.name || ''), x + 30, y + 3, 1.15, unlocked ? JC.ink : JC.inkFaint, false)
+    drawRightStr(g, font, unlocked ? ('Lv.' + sk.unlock + ' 해금') : ('Lv.' + sk.unlock + ' 잠김'),
+      x + w - 8, y + 5, unlocked ? JC.sageDeep : JC.red, false)
+    // 설명 줄 — 효과 요약 + 쿨타임 · 마나
+    var desc = String(sk.effectShort || sk.triggerShort || '') + ' · 쿨 ' + sk.cooldownSec + '초 · ' +
+      (sk.manaCost > 0 ? ('마나 ' + sk.manaCost) : '마나 없음')
+    drawFitLine(g, font, desc, x + 30, y + 15, w - 38, unlocked ? JC.inkSoft : JC.inkFaint, 0.72)
+    // 슬롯 버튼 5개 — 장착된 슬롯은 ✓ + 올리브
+    var capW = strW(font, '슬롯')
+    drawStr(g, font, '슬롯', x + 30, y + 26, JC.inkFaint, false)
+    var bw = 22, bh = 11, gap = 2, bx0 = x + 30 + capW + 4
+    var s
+    for (s = 1; s <= ST.SLOT_COUNT; s++) {
+      var bx = bx0 + (s - 1) * (bw + gap)
+      var by = y + 24
+      var equipped = slotSkill(s) === sk.id
+      var hov = unlocked && hit(mx, my, bx, by, bw, bh)
+      roundRect(g, bx, by, bw, bh, 2,
+        equipped ? (hov ? JC.sageHi : JC.sage) : (unlocked ? (hov ? JC.paper : JC.cardHi) : JC.cardHi),
+        equipped ? JC.sageDk : (unlocked ? JC.line : JC.lineSoft))
+      drawCenterStr(g, font, equipped ? ('✓' + s) : String(s), bx + bw / 2, by + 2,
+        equipped ? JC.cream : (unlocked ? JC.ink : JC.inkFaint), false)
+      if (unlocked && pushClick) pushClick(bx, by, bw, bh, 'sk:equip:' + s + ':' + sk.id)
+    }
+    var est = unlocked ? estText(sk, st) : ('Lv.' + sk.unlock + ' 해금 후 사용 가능')
+    var estX = bx0 + ST.SLOT_COUNT * (bw + gap) + 3
+    var estW = x + w - 6 - estX
+    if (est && estW > 24) drawFitLine(g, font, est, estX, y + 26, estW, unlocked ? JC.sageDeep : JC.inkFaint, 0.62)
+  }
+  function drawRogueTreeSpine(g, list, st) {
+    var level = st ? (Number(st.level) || 1) : 1
+    var xSpine = BX + 4
+    var i, cy, sk, nextSk, unlocked, col, segCol, y0, y1
+    for (i = 0; i < 5; i++) {
+      cy = ROGUE_CARD_Y0 + i * (ROGUE_CARD_H + ROGUE_CARD_GAP) + ROGUE_CARD_H / 2
+      sk = list.length > i ? list[i] : null
+      unlocked = !!(sk && level >= (sk.unlock || 1))
+      col = unlocked ? JC.sageDeep : JC.lineSoft
+      if (i < 4) {
+        nextSk = list.length > i + 1 ? list[i + 1] : null
+        segCol = (nextSk && level >= (nextSk.unlock || 1)) ? JC.sageDeep : JC.lineSoft
+        y0 = cy + 4
+        y1 = ROGUE_CARD_Y0 + (i + 1) * (ROGUE_CARD_H + ROGUE_CARD_GAP) + ROGUE_CARD_H / 2 - 4
+        fillRect(g, xSpine, y0, 2, Math.max(1, y1 - y0), segCol)
+      }
+      // 카드 왼쪽 가장자리로 이어지는 짧은 가지 + 노드
+      fillRect(g, xSpine + 2, cy - 1, Math.max(1, LX - (xSpine + 2)), 2, col)
+      roundRect(g, xSpine - 3, cy - 4, 8, 8, 4, unlocked ? JC.sage : JC.cardHi, unlocked ? JC.sageDk : JC.line)
+    }
+  }
+
   function drawSlotCard(g, font, mx, my, pushClick, st, slot, topY) {
     var x = RX, y = topY, w = RW, h = SLOT_H
     var cap = (captureSlot === slot)
@@ -1004,10 +1228,35 @@
     var st = rpgState()
     if (!st) rpgRequestSync()
     drawBodyBg(g)
-    drawJobStrip(g, font, st)
-    var i
-    for (i = 0; i < 5; i++) {
-      drawSkillCard(g, font, mx, my, pushClick, st, i, CARD_Y0 + i * (CARD_H + CARD_GAP))
+    var isRogue = !!(st && st.job === 'rogue')
+    var i, list
+    if (isRogue) {
+      var stance = rogueStanceNow()
+      var viewStyle = rogueViewStyle ? rogueViewStyle : stance
+      if (viewStyle !== 'dual') viewStyle = 'single'
+      var wantTree = ST.treeIdOfStyle(viewStyle)
+      if (activeTreeKey !== wantTree) {
+        slots = trees[wantTree] || trees[TREE_DEFAULT]
+        activeTreeKey = wantTree
+        cancelCapture()
+      }
+      drawJobStripRogue(g, font, st, stance)
+      drawRogueTreeTabs(g, font, mx, my, pushClick, viewStyle)
+      list = skillsOfJob('rogue', viewStyle)
+      for (i = 0; i < 5; i++) {
+        drawSkillTreeCard(g, font, mx, my, pushClick, st, list.length > i ? list[i] : null, i, ROGUE_CARD_Y0 + i * (ROGUE_CARD_H + ROGUE_CARD_GAP))
+      }
+      drawRogueTreeSpine(g, list, st)
+    } else {
+      if (activeTreeKey !== TREE_DEFAULT) {
+        slots = trees[TREE_DEFAULT]
+        activeTreeKey = TREE_DEFAULT
+        cancelCapture()
+      }
+      drawJobStrip(g, font, st)
+      for (i = 0; i < 5; i++) {
+        drawSkillCard(g, font, mx, my, pushClick, st, i, CARD_Y0 + i * (CARD_H + CARD_GAP))
+      }
     }
 
     // 오른쪽 — 스킬 슬롯 5칸 · RRPG 전용 단축키 배지
@@ -1153,6 +1402,15 @@
             }
             return true
           }
+          if (act.indexOf('tree:') === 0) {
+            var ts = act.substring(5)
+            if (ts === 'single' || ts === 'dual') {
+              rogueViewStyle = ts
+              cancelCapture()
+              playSfxSet('tab')
+            }
+            return true
+          }
           if (act.indexOf('sk:') === 0) { onSlotClick(act); return true }
           return true
         }
@@ -1204,6 +1462,7 @@
     try { if (MC && typeof MC.takeTabSwitch === 'function') fromTab = MC.takeTabSwitch() } catch (eTS) {}
     captureSlot = 0
     captureWarnSlot = 0
+    rogueViewStyle = ''   // 열 때는 항상 현재 무기 자세의 트리부터
     if (!cachedScreen) cachedScreen = makeScreen()
     var scr = cachedScreen
     currentScreen = scr
@@ -1239,12 +1498,24 @@
     if (out === 'undefined' || out === 'null') out = ''
     return out
   }
-  function findSlotByKey(kind, code) {
+  // 게임 중 단축키 판정은 화면에서 고른 견본(rogueViewStyle)이 아니라 지금 든 무기 자세의 트리를 쓴다.
+  function gameplayTreeKey() {
+    var st = null
+    try { st = rpgState() } catch (e0) { st = null }
+    if (st && String(st.job || '') === 'rogue') return ST.treeIdOfStyle(rogueStanceNow())
+    return TREE_DEFAULT
+  }
+  function gameplaySlots() {
+    var tk = gameplayTreeKey()
+    return trees[tk] || trees[TREE_DEFAULT]
+  }
+  function findSlotByKey(kind, code, list) {
     var kt = String(kind || '')
     var cd = Math.floor(Number(code) || 0)
     if (!kt) return null
-    for (var i = 0; i < slots.length; i++) {
-      var s = slots[i]
+    var arr = list || gameplaySlots()
+    for (var i = 0; i < arr.length; i++) {
+      var s = arr[i]
       if (!s.skill) continue
       if (String(s.keyType || '') !== kt) continue
       if ((Number(s.keyCode) || 0) !== cd) continue
@@ -1266,13 +1537,16 @@
       // 키보드 1·2 는 RRPG 전용 포션 퀵슬롯 키 — 스킬 단축키로 발동하지 않는다
       if (String(kind) === 'keyboard' && (Math.floor(Number(code) || 0) === 49 || Math.floor(Number(code) || 0) === 50)) return false
       if (!canCastByKeyNow()) return false
-      var s = findSlotByKey(kind, code)
+      var list = gameplaySlots()
+      var tk = gameplayTreeKey()
+      var s = findSlotByKey(kind, code, list)
       if (!s) return false
       var now = nowMs()
-      var db = keyDebounce[s.slot] || 0
+      var dkey = tk + ':' + Number(s.slot)
+      var db = keyDebounce[dkey] || 0
       if (now - db < 150) return false
-      keyDebounce[s.slot] = now
-      lastCast = { slot: Number(s.slot), skill: String(s.skill), key: String(s.keyLabel || ''), at: now }
+      keyDebounce[dkey] = now
+      lastCast = { slot: Number(s.slot), skill: String(s.skill), key: String(s.keyLabel || ''), tree: tk, at: now }
       try { mc.player.sendData(ST.CH.CAST, { skill: String(s.skill), slot: Number(s.slot), key: String(s.keyLabel || '') }) } catch (eSend) { logOnce('send', eSend); return false }
       return true
     } catch (e) { logOnce('cast', e); return false }
@@ -1306,16 +1580,19 @@
     } catch (eDim) { rrpg = false }
     var blocked = false
     try { blocked = mc.screen !== null && mc.screen !== undefined } catch (eScr) { blocked = true }
-    for (var i = 0; i < slots.length; i++) {
-      var s = slots[i]
-      if (!s.skill || !s.keyType) { pollPrev[s.slot] = false; continue }
+    var tk = gameplayTreeKey()
+    var list = gameplaySlots()
+    for (var i = 0; i < list.length; i++) {
+      var s = list[i]
+      var pkey = tk + ':' + s.slot
+      if (!s.skill || !s.keyType) { pollPrev[pkey] = false; continue }
       var down = false
       if (s.keyType === 'keyboard') down = glfwKeyDown(s.keyCode)
       else if (s.keyType === 'mouse') down = glfwMouseDown(s.keyCode)
-      var prev = !!pollPrev[s.slot]
+      var prev = !!pollPrev[pkey]
       // RRPG 차원 + 화면 닫힘일 때만 발동 — 생활 월드에서는 상태만 갱신하고 전송하지 않는다
       if (down && !prev && rrpg && !blocked) tryCastFromKey(s.keyType, s.keyCode)
-      pollPrev[s.slot] = down
+      pollPrev[pkey] = down
     }
   }
 
@@ -1380,24 +1657,72 @@
     ST.cli.close = function () { closeScreenNow() }
     ST.cli.isOpen = function () { return !!currentScreen }
     ST.cli.kind = function () { return currentScreen ? 'skill' : '' }
-    ST.cli.slotsSnapshot = function () { return slotsSnapshot() }
-    ST.cli.getSlots = function () { return slotsSnapshot() }
-    ST.cli.getSlot = function (n) {
+    ST.cli.slotsSnapshot = function (treeId) { return slotsSnapshot(treeId) }
+    ST.cli.slotsOf = function (treeId) { return slotsSnapshot(treeId) }
+    ST.cli.getSlots = function (treeId) { return slotsSnapshot(treeId) }
+    ST.cli.getSlot = function (n, treeId) {
+      if (treeId && trees[String(treeId)]) {
+        var arr = trees[String(treeId)]
+        var want = Math.floor(Number(n) || 0)
+        for (var k = 0; k < arr.length; k++) if (Number(arr[k].slot) === want) return ST.cloneSlot(arr[k])
+        return ST.emptySlot(want || 1)
+      }
       var i = slotIndex(n)
       return i >= 0 ? ST.cloneSlot(slots[i]) : ST.emptySlot(n)
     }
-    ST.cli.keyLabelOfSlot = function (n) { return slotKeyLabel(n) }
-    ST.cli.skillOfSlot = function (n) { return slotSkill(n) }
-    ST.cli.slotOfSkill = function (id) {
+    ST.cli.keyLabelOfSlot = function (n, treeId) {
+      if (treeId && trees[String(treeId)]) {
+        var arr = trees[String(treeId)]
+        var want = Math.floor(Number(n) || 0)
+        for (var k = 0; k < arr.length; k++) if (Number(arr[k].slot) === want) return String(arr[k].keyLabel || '')
+        return ''
+      }
+      return slotKeyLabel(n)
+    }
+    ST.cli.skillOfSlot = function (n, treeId) {
+      if (treeId && trees[String(treeId)]) {
+        var arr = trees[String(treeId)]
+        var want = Math.floor(Number(n) || 0)
+        for (var k = 0; k < arr.length; k++) if (Number(arr[k].slot) === want) return String(arr[k].skill || '')
+        return ''
+      }
+      return slotSkill(n)
+    }
+    ST.cli.slotOfSkill = function (id, treeId) {
       var s = String(id === undefined || id === null ? '' : id)
       if (!s) return 0
-      for (var i = 0; i < slots.length; i++) if (slots[i].skill === s) return Number(slots[i].slot) || 0
+      if (treeId && trees[String(treeId)]) {
+        var arr = trees[String(treeId)]
+        for (var k = 0; k < arr.length; k++) if (arr[k].skill === s) return Number(arr[k].slot) || 0
+        return 0
+      }
+      var pref = ST.preferredTreeOfSkill ? ST.preferredTreeOfSkill(s) : TREE_DEFAULT
+      var order = [pref, TREE_DEFAULT, TREE_SINGLE, TREE_DUAL]
+      var seen = {}
+      var t, j, tk, list
+      for (t = 0; t < order.length; t++) {
+        tk = order[t]
+        if (seen[tk]) continue
+        seen[tk] = true
+        list = trees[tk]
+        if (!list) continue
+        for (j = 0; j < list.length; j++) if (list[j].skill === s) return Number(list[j].slot) || 0
+      }
       return 0
     }
-    ST.cli.bindingOfSkill = function (id) {
-      var n = ST.cli.slotOfSkill(id)
-      if (!n) return null
-      return ST.bindingOfSkill(id)
+    ST.cli.bindingOfSkill = function (id) { return ST.bindingOfSkill ? ST.bindingOfSkill(id) : null }
+    ST.cli.activeTree = function () { return activeTreeKey }
+    ST.cli.treeOfSkill = function (id) {
+      var s = String(id === undefined || id === null ? '' : id)
+      if (!s) return ''
+      var order = [TREE_SINGLE, TREE_DUAL, TREE_DEFAULT]
+      var t, j, list
+      for (t = 0; t < order.length; t++) {
+        list = trees[order[t]]
+        if (!list) continue
+        for (j = 0; j < list.length; j++) if (list[j].skill === s) return order[t]
+      }
+      return ''
     }
     ST.cli.debug = {
       open: function () { return openScreen() },
@@ -1407,10 +1732,60 @@
       screen: function () { return currentScreen },
       capture: function () { return captureSlot },
       slots: function () { return slotsSnapshot() },
+      tree: function () { return activeTreeKey },
+      viewStyle: function () { return rogueViewStyle || rogueStanceNow() },
+      setView: function (style) {
+        rogueViewStyle = (style === 'dual') ? 'dual' : ((style === 'single') ? 'single' : '')
+        return rogueViewStyle
+      },
+      trees: function () {
+        var o = {}
+        o[TREE_DEFAULT] = slotsSnapshot(TREE_DEFAULT)
+        o[TREE_SINGLE] = slotsSnapshot(TREE_SINGLE)
+        o[TREE_DUAL] = slotsSnapshot(TREE_DUAL)
+        return o
+      },
+      slotsOf: function (treeId) { return slotsSnapshot(treeId) },
       equip: equipSkill,
+      equipOn: function (treeId, slot, skillId) {
+        var tk = String(treeId)
+        if (!trees[tk]) return false
+        var prev = slots
+        slots = trees[tk]
+        var r = equipSkill(slot, skillId)
+        slots = prev
+        return r
+      },
       unequip: unequipSlot,
+      unequipOn: function (treeId, slot) {
+        var tk = String(treeId)
+        if (!trees[tk]) return false
+        var prev = slots
+        slots = trees[tk]
+        var r = unequipSlot(slot)
+        slots = prev
+        return r
+      },
       bindKey: bindKey,
+      bindKeyOn: function (treeId, slot, kt, kc) {
+        var tk = String(treeId)
+        if (!trees[tk]) return false
+        var prev = slots
+        slots = trees[tk]
+        var r = bindKey(slot, kt, kc)
+        slots = prev
+        return r
+      },
       clearKey: clearKey,
+      clearKeyOn: function (treeId, slot) {
+        var tk = String(treeId)
+        if (!trees[tk]) return false
+        var prev = slots
+        slots = trees[tk]
+        var r = clearKey(slot)
+        slots = prev
+        return r
+      },
       startCapture: startCapture,
       cancelCapture: cancelCapture,
       save: saveCfg,
@@ -1426,11 +1801,15 @@
       estimate: function (id) { return estimateOf(skillById(id), rpgState()) },
       estText: function (id) { return estText(skillById(id), rpgState()) },
       reset: function () {
-        slots = ST.defaultSlots()
+        trees = freshTrees()
+        activeTreeKey = TREE_DEFAULT
+        slots = trees[TREE_DEFAULT]
+        rogueViewStyle = ''
         captureSlot = 0
+        captureWarnSlot = 0
         keyDebounce = {}
         pollPrev = {}
-        lastCast = { slot: 0, skill: '', key: '', at: 0 }
+        lastCast = { slot: 0, skill: '', key: '', tree: '', at: 0 }
       }
     }
   } catch (eCl) {

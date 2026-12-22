@@ -74,19 +74,24 @@ global.RpgSkill = (function () {
       coef: 1.1, manaPower: 0, range: 4.5, radius: 4.5, knockback: 0.35,
       effectShort: '반경 4.5칸 · 110% 피해', effectLong: '내 둘레 4.5칸 안 모든 적에게 공격력 110% 피해'
     },
+    // ── 도적 단도(한손 암살) 트리 — 2026-12-22 단도/쌍도 분리 ──────────
+    //   · 기존 id(backstab·shadow_step·venom_flurry·smoke_veil·abyss_exec)는 단도 트리 id 로 유지하고,
+    //     쌍도 트리는 DUAL_SKILLS 배열에 '_dual' 접미사 id 로 정의한다(RpgRogueStyle_Shared_v1.js 단일 출처).
+    //   · 두 트리의 합계 피해량·마나는 기존 밸런스와 비슷하게 맞췄다.
     {
-      id: 'backstab', job: 'rogue', slot: 0, name: '뒤치기', unlock: 1,
-      trigger: 'behind_attack', triggerShort: '적 뒤에서 공격', triggerLong: '적의 등 뒤(시야 110° 밖)에서 공격',
+      id: 'backstab', baseId: 'backstab', style: 'single', job: 'rogue', slot: 0, name: '암살 일격', unlock: 1,
+      trigger: 'behind_attack', triggerShort: '적 뒤에서 공격', triggerLong: '적의 등 뒤(시야 110° 밖)에서 공격 — 암살 일격',
       cooldownMs: 4000, cooldownSec: 4, manaCost: 8,
-      coef: 1.5, manaPower: 0, range: 4, radius: 0, knockback: 0,
-      effectShort: '추가 피해 150%', effectLong: '적의 뒤에서 공격하면 일반 공격에 공격력 150% 추가 피해'
+      coef: 1.8, manaPower: 0, range: 4, radius: 0, knockback: 0, hits: 1, fxStyle: 'single',
+      effectShort: '배후 추가 피해 180% · 진홍 관통 섬광', effectLong: '적의 뒤에서 공격하면 일반 공격에 공격력 180% 추가 피해 — 굵은 단일 진홍 관통 섬광'
     },
     {
-      id: 'shadow_step', job: 'rogue', slot: 1, name: '그림자 이동', unlock: 5,
-      trigger: 'roll_right', triggerShort: '구르기 뒤 우클릭', triggerLong: '구르기(Combat Roll) 직후 2.5초 안에 우클릭',
+      id: 'shadow_step', baseId: 'shadow_step', style: 'single', job: 'rogue', slot: 1, name: '그림자 잠행', unlock: 5,
+      trigger: 'roll_right', triggerShort: '구르기 뒤 우클릭', triggerLong: '구르기(Combat Roll) 직후 2.5초 안에 우클릭 — 그림자 잠행',
       cooldownMs: 5000, cooldownSec: 5, manaCost: 12,
-      coef: 0, manaPower: 0, range: 7, radius: 0, knockback: 0,
-      effectShort: '시선 방향 7칸 순간이동', effectLong: '바라보는 방향으로 최대 7칸 순간이동(벽 앞에서 멈춤)'
+      coef: 0, manaPower: 0, range: 7, radius: 0, knockback: 0, hits: 0,
+      ambushCoef: 0.9, ambushWindowMs: 5000, fxStyle: 'single',
+      effectShort: '7칸 순간이동 · 다음 일격 +90% 암습', effectLong: '바라보는 방향으로 최대 7칸 순간이동(벽 앞에서 멈춤) — 5초 안 다음 일격에 공격력 90% 암습 추가 피해'
     },
     {
       id: 'pierce_shot', job: 'archer', slot: 0, name: '관통 사격', unlock: 1,
@@ -158,25 +163,25 @@ global.RpgSkill = (function () {
       effectShort: '전방 14칸 화염 참격파 · 650% (궁극기)', effectLong: '바라보는 방향 14칸 직선 위 모든 적에게 공격력 650% 피해와 넉백 — 거대한 화염-황금 참격파(지형 파괴 없음)'
     },
     {
-      id: 'venom_flurry', job: 'rogue', slot: 2, unlock: 10, name: '독날 난무', tier: 10,
-      trigger: 'key_only', triggerShort: '지정 키 · 전방 3연타', triggerLong: '스킬 탭에서 지정한 키 — 전방 부채꼴에 3연속 고속 베기와 짧은 중독',
+      id: 'venom_flurry', baseId: 'venom_flurry', style: 'single', job: 'rogue', slot: 2, unlock: 10, name: '맹독 찌르기', tier: 10,
+      trigger: 'key_only', triggerShort: '지정 키 · 단일 맹독 찌르기', triggerLong: '스킬 탭에서 지정한 키 — 전방 대상 1명에게 맹독 찌르기와 강한 중독',
       cooldownMs: 8000, cooldownSec: 8, manaCost: 18,
-      coef: 0.7, manaPower: 0, range: 4.5, radius: 2.8, hits: 3, coneDot: 0.35, poisonTicks: 60, poisonAmp: 0,
-      effectShort: '전방 3연속 베기 · 각 70% · 중독 3초', effectLong: '전방 4.5칸 부채꼴 안 적에게 3연속 고속 베기(타격당 70% 피해) — 3초 중독 부여'
+      coef: 2.2, manaPower: 0, range: 4.5, radius: 0, hits: 1, poisonTicks: 100, poisonAmp: 1, fxStyle: 'single',
+      effectShort: '단일 찌르기 220% · 맹독 5초(독 II)', effectLong: '전방 4.5칸 안 대상 1명을 깊게 찔러 공격력 220% 피해 — 5초간 맹독(독 II) 부여'
     },
     {
-      id: 'smoke_veil', job: 'rogue', slot: 3, unlock: 20, name: '연막 은신', tier: 20,
-      trigger: 'key_only', triggerShort: '지정 키 · 흑연 연막', triggerLong: '스킬 탭에서 지정한 키 — 흑연 연막 폭발과 함께 잠시 이동속도·공격력 상승',
+      id: 'smoke_veil', baseId: 'smoke_veil', style: 'single', job: 'rogue', slot: 3, unlock: 20, name: '암막 은신', tier: 20,
+      trigger: 'key_only', triggerShort: '지정 키 · 암막 연막', triggerLong: '스킬 탭에서 지정한 키 — 짙은 암막 연막과 함께 이동속도·저항 상승',
       cooldownMs: 15000, cooldownSec: 15, manaCost: 22,
-      coef: 0, manaPower: 0, range: 6, radius: 4, durationTicks: 120, speedAmp: 1, strengthAmp: 0,
-      effectShort: '연막 폭발 · 6초 이동속도 II · 공격력 I', effectLong: '흑연 연막을 폭발시키고 6초간 이동속도 II(+40%)와 공격력 상승 I(+3)를 얻는다'
+      coef: 0, manaPower: 0, range: 6, radius: 4, durationTicks: 120, speedAmp: 1, resistAmp: 0, hits: 0, fxStyle: 'single',
+      effectShort: '짙은 연막 · 6초 이동속도 II · 저항 I', effectLong: '짙은 암막 연막을 폭발시키고 6초간 이동속도 II(+40%)와 저항 I(받는 피해 -20%) 획득'
     },
     {
-      id: 'abyss_exec', job: 'rogue', slot: 4, unlock: 30, name: '심연의 처형', tier: 30, ult: true,
-      trigger: 'key_only', triggerShort: '지정 키 · 궁극기', triggerLong: '스킬 탭에서 지정한 키 — 대상 앞으로 순간이동해 거대한 진홍-보라 X자 처형 참격 (궁극기)',
+      id: 'abyss_exec', baseId: 'abyss_exec', style: 'single', job: 'rogue', slot: 4, unlock: 30, name: '심연의 단죄', tier: 30, ult: true,
+      trigger: 'key_only', triggerShort: '지정 키 · 궁극기', triggerLong: '스킬 탭에서 지정한 키 — 대상 등 뒤로 순간이동해 단일 초고배율 처형 (궁극기)',
       cooldownMs: 22000, cooldownSec: 22, manaCost: 30,
-      coef: 9.0, manaPower: 0, range: 12, radius: 2.3, knockback: 0.5,
-      effectShort: '대상 앞 순간이동 · X자 처형 참격 900% (궁극기)', effectLong: '사거리 12칸 안 대상을 바라보고 발동 — 대상 앞으로 순간이동해 대상과 반경 2.3칸 적에게 공격력 900% X자 처형 참격'
+      coef: 10.0, manaPower: 0, range: 12, radius: 0, knockback: 0.5, hits: 1, fxStyle: 'single',
+      effectShort: '등 뒤 순간이동 · 단일 단죄 참격 1000% (궁극기)', effectLong: '사거리 12칸 안 대상의 등 뒤로 순간이동해 대상 1명에게 공격력 1000% 단일 처형 — 세로 균열·역삼각 섬광'
     },
     {
       id: 'gale_rain', job: 'archer', slot: 2, unlock: 10, name: '질풍 화살비', tier: 10,
@@ -243,24 +248,93 @@ global.RpgSkill = (function () {
     }
   ]
 
-  function forJob(jobId) {
+  // ── 도적 쌍도(양손 단검) 트리 5종 — 단도 트리와 같은 5슬롯(Lv.1·5·10·20·30)을 쌍도 전용으로 채운다 ──
+  //   id = 단도 id + '_dual' · baseId = 단도 id · style = 'dual'
+  //   실행: RpgSkill_Server_v1.js(1·5슬롯) · RpgSkillTier_Server_v1.js(10·20·30슬롯) · 연출: RpgSkill*Fx_Server_v1.js
+  var DUAL_SKILLS = [
+    {
+      id: 'backstab_dual', baseId: 'backstab', style: 'dual', job: 'rogue', slot: 0, name: '쌍인 교차', unlock: 1,
+      trigger: 'attack', triggerShort: '공격 적중 시 교차', triggerLong: '대상을 공격하면 전방에서 좌/우 2연속 교차 베기 — 정면에서도 안정적 연타',
+      cooldownMs: 4000, cooldownSec: 4, manaCost: 8,
+      coef: 0.75, manaPower: 0, range: 4, radius: 0, knockback: 0, hits: 2, fxStyle: 'dual',
+      effectShort: '전방 2연속 교차 베기 · 각 75% · X자 번개', effectLong: '대상을 향해 좌/우 2연속 교차 베기 — 타격당 75% 피해(정면에서도 안정적 연타), 쌍수 X자 번개 섬광'
+    },
+    {
+      id: 'shadow_step_dual', baseId: 'shadow_step', style: 'dual', job: 'rogue', slot: 1, name: '그림자 선풍', unlock: 5,
+      trigger: 'roll_right', triggerShort: '구르기 뒤 우클릭', triggerLong: '구르기(Combat Roll) 직후 2.5초 안에 우클릭 — 짧은 전방 대시 베기',
+      cooldownMs: 5000, cooldownSec: 5, manaCost: 12,
+      coef: 0.9, manaPower: 0, range: 4.5, radius: 1.8, knockback: 0, hits: 1, dashWidth: 1.8, fxStyle: 'dual',
+      effectShort: '전방 4.5칸 대시 · 경로 베기 90%', effectLong: '바라보는 방향으로 최대 4.5칸 대시하며 경로 위 적을 1회 베기(90%) — 나선 보라 잔상'
+    },
+    {
+      id: 'venom_flurry_dual', baseId: 'venom_flurry', style: 'dual', job: 'rogue', slot: 2, unlock: 10, name: '독날 난무', tier: 10,
+      trigger: 'key_only', triggerShort: '지정 키 · 전방 4연타', triggerLong: '스킬 탭에서 지정한 키 — 전방 부채꼴 4연속 좌/우 교대 난무와 중독',
+      cooldownMs: 8000, cooldownSec: 8, manaCost: 18,
+      coef: 0.55, manaPower: 0, range: 4.5, radius: 2.8, hits: 4, coneDot: 0.35, poisonTicks: 60, poisonAmp: 0, fxStyle: 'dual',
+      effectShort: '전방 4연속 난무 · 각 55% · 중독 3초', effectLong: '전방 4.5칸 부채꼴 안 적에게 4연속 고속 좌/우 교대 난무(타격당 55% 피해) — 3초 중독 부여'
+    },
+    {
+      id: 'smoke_veil_dual', baseId: 'smoke_veil', style: 'dual', job: 'rogue', slot: 3, unlock: 20, name: '질풍 광기', tier: 20,
+      trigger: 'key_only', triggerShort: '지정 키 · 자주빛 연무', triggerLong: '스킬 탭에서 지정한 키 — 얇은 자주빛 연무와 공격속도·연타 집중 버프',
+      cooldownMs: 15000, cooldownSec: 15, manaCost: 22,
+      coef: 0, manaPower: 0, range: 6, radius: 4, durationTicks: 120, speedAmp: 0, attackSpeedAdd: 0.6, hits: 0, fxStyle: 'dual',
+      effectShort: '자주빛 연무 · 6초 공격속도 +0.6 · 이동속도 I', effectLong: '얇은 자주빛 연무를 일으키고 6초간 공격속도 +0.6(초당 공격 +약 20%)와 이동속도 I(+20%) 획득'
+    },
+    {
+      id: 'abyss_exec_dual', baseId: 'abyss_exec', style: 'dual', job: 'rogue', slot: 4, unlock: 30, name: '심연의 쌍처형', tier: 30, ult: true,
+      trigger: 'key_only', triggerShort: '지정 키 · 궁극기', triggerLong: '스킬 탭에서 지정한 키 — 대상 앞으로 순간이동해 범위 3연속 쌍수 X자 회전 처형 (궁극기)',
+      cooldownMs: 22000, cooldownSec: 22, manaCost: 30,
+      coef: 3.0, manaPower: 0, range: 12, radius: 2.3, knockback: 0.5, hits: 3, fxStyle: 'dual',
+      effectShort: '대상 앞 순간이동 · 3연속 쌍수 X자 처형 300%×3 (궁극기)', effectLong: '사거리 12칸 안 대상 앞으로 순간이동해 반경 2.3칸 적에게 3연속 쌍수 X자 회전 처형(타격당 300%, 총 900%)'
+    }
+  ]
+
+  // forJob(jobId, style) — style 은 도적에만 의미가 있다('single' 기본 · 'dual' 이면 쌍도 트리 5종).
+  //   다른 직업은 style 을 무시하고 항상 기존 5종을 돌려준다.
+  function forJob(jobId, style) {
     var out = []
     var s = String(jobId || '')
-    for (var i = 0; i < SKILLS.length; i++) {
-      if (SKILLS[i].job === s) out.push(SKILLS[i])
+    var wantDual = (s === 'rogue' && String(style || '') === 'dual')
+    var src = wantDual ? DUAL_SKILLS : SKILLS
+    for (var i = 0; i < src.length; i++) {
+      if (src[i].job === s) out.push(src[i])
     }
     out.sort(function (a, b) { return a.slot - b.slot })
     return out
   }
+  function forJobStyle(jobId, style) {
+    var j = String(jobId || '')
+    return forJob(j, (j === 'rogue') ? String(style || 'single') : '')
+  }
+  function allForJob(jobId) {
+    var j = String(jobId || '')
+    var out = forJob(j, 'single')
+    if (j === 'rogue') {
+      var d = forJob('rogue', 'dual')
+      for (var i = 0; i < d.length; i++) out.push(d[i])
+    }
+    return out
+  }
+  function allSkills() {
+    var out = []
+    var i
+    for (i = 0; i < SKILLS.length; i++) out.push(SKILLS[i])
+    for (i = 0; i < DUAL_SKILLS.length; i++) out.push(DUAL_SKILLS[i])
+    return out
+  }
   function byId(id) {
     var s = String(id || '')
-    for (var i = 0; i < SKILLS.length; i++) {
+    var i
+    for (i = 0; i < SKILLS.length; i++) {
       if (SKILLS[i].id === s) return SKILLS[i]
+    }
+    for (i = 0; i < DUAL_SKILLS.length; i++) {
+      if (DUAL_SKILLS[i].id === s) return DUAL_SKILLS[i]
     }
     return null
   }
-  function bySlot(jobId, slot) {
-    var list = forJob(jobId)
+  function bySlot(jobId, slot, style) {
+    var list = forJob(jobId, style)
     for (var i = 0; i < list.length; i++) {
       if (list[i].slot === slot) return list[i]
     }
@@ -290,7 +364,7 @@ global.RpgSkill = (function () {
   }
 
   return {
-    VERSION: VERSION,
+    VERSION: 1,
     DIM: DIM,
     CH_REQ: CH_REQ,
     BASE_P: BASE_P,
@@ -300,7 +374,11 @@ global.RpgSkill = (function () {
     JOB_COEF: JOB_COEF,
     WEAPON_ATK_FIX: WEAPON_ATK_FIX,
     SKILLS: SKILLS,
+    DUAL_SKILLS: DUAL_SKILLS,
     forJob: forJob,
+    forJobStyle: forJobStyle,
+    allForJob: allForJob,
+    allSkills: allSkills,
     byId: byId,
     bySlot: bySlot,
     coefOf: coefOf,

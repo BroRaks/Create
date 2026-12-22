@@ -580,8 +580,9 @@
   function clearSkillCooldowns(p) {
     var S = (typeof global !== 'undefined' && global) ? global.RpgSkill : null
     if (!S || !S.SKILLS) return
-    for (var i = 0; i < S.SKILLS.length; i++) {
-      try { p.persistentData.putLong(K_SKILL_CD_PREFIX + S.SKILLS[i].id, 0) } catch (eCd) {}
+    var allSk = (typeof S.allSkills === 'function') ? S.allSkills() : S.SKILLS
+    for (var i = 0; i < allSk.length; i++) {
+      try { p.persistentData.putLong(K_SKILL_CD_PREFIX + allSk[i].id, 0) } catch (eCd) {}
     }
   }
   function resyncLevelState(p) {

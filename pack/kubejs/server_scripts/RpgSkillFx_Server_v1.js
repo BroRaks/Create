@@ -892,6 +892,56 @@
       var dl = sqrtSafe(dx * dx + dz * dz)
       if (dl > 0.01) { h = { x: dx / dl, z: dz / dl } }
     }
+    var bStyle = (info && info.style) ? String(info.style) : ''
+    if (bStyle === 'single') {
+      // 단도 · 암살 일격 — 굵은 단일 진홍 관통 섬광 (X자·4방향 스파이크 없음)
+      var bDirX = num(h.x, 0), bDirZ = num(h.z, 1)
+      var bLen = 1.85
+      var bX0 = x - bDirX * bLen, bZ0 = z - bDirZ * bLen
+      var bX1 = x + bDirX * bLen, bZ1 = z + bDirZ * bLen
+      castEmblem(p, x, y - 0.95, z, 1.0, PAL.crimson, PAL.violetDeep, 'diamond')
+      lineDust(p, bX0, y + 0.05, bZ0, bX1, y + 0.05, bZ1, 18, PAL.crimson, 3.4, 'CRIT')
+      lineDust(p, bX0 + bDirX * 0.3, y + 0.05, bZ0 + bDirZ * 0.3, bX1 - bDirX * 0.3, y + 0.05, bZ1 - bDirZ * 0.3, 14, PAL.whiteHot, 1.5, 'END_ROD')
+      lineDust(p, x - bDirX * 0.95, y + 0.24, z - bDirZ * 0.95, x + bDirX * 0.95, y + 0.24, z + bDirZ * 0.95, 8, PAL.violet, 1.5, 'CRIT')
+      ringDust(p, x, y, z, 0.42, 8, PAL.crimson, 1.3, 'CRIT', 0.02, 0.3)
+      burstDust(p, x, y + 0.05, z, 14, 0.06, 0.55, PAL.crimson, PAL.whiteHot, 2.0, 1.0, 'CRIT')
+      fxParticle(p, 'CRIT', x, y + 0.05, z, 18, 0.28, 0.35, 0.28, 0.2)
+      fxParticle(p, 'ENCHANTED_HIT', x, y, z, 8, 0.2, 0.25, 0.2, 0.12)
+      fxParticle(p, 'PORTAL', x, y, z, 6, 0.25, 0.3, 0.25, 0.1)
+      fxParticle(p, 'DAMAGE_INDICATOR', x, y + 0.3, z, 5, 0.25, 0.3, 0.25, 0.1)
+      fxSoundAt(p, 'ENTITY_PLAYER_ATTACK_CRIT', 1.45, 0.82, x, y, z)
+      fxSoundAt(p, 'ITEM_TRIDENT_RIPTIDE_2', 0.85, 1.35, x, y, z)
+      fxSoundAt(p, 'BLOCK_AMETHYST_BLOCK_CHIME', 1.0, 1.35, x, y, z)
+      fxFlash(p, { x: x, y: y - 1.0, z: z }, PAL.crimson, PAL.violetDeep, 0.10, 170, 1.5, 'ult', VFX_RADIUS)
+      shakeNear(p, 0.65, 200, 0)
+      return
+    }
+    if (bStyle === 'dual') {
+      // 쌍도 · 쌍인 교차 — 전방 좌/우 2연속 교차 베기 + 쌍수 X자 번개 섬광
+      var bPx = pp ? pp.x : x
+      var bPz = pp ? pp.z : z
+      var bCy = y - 0.05
+      frontArc(p, bPx, bCy + 0.12, bPz, h, 1.35, 1.25, 11, PAL.crimson, 2.4, 'CRIT', 0.22)
+      frontArc(p, bPx, bCy + 0.22, bPz, h, 1.75, 1.15, 12, PAL.magenta, 2.2, 'CRIT', -0.18)
+      var bXr = 0.95, bXz = 0.68
+      lineDust(p, x - bXr, y - 0.75, z - bXz, x + bXr, y + 0.75, z + bXz, 12, PAL.electroWhite, 1.6, 'ELECTRIC_SPARK')
+      lineDust(p, x - bXr, y + 0.75, z - bXz, x + bXr, y - 0.75, z + bXz, 12, PAL.electroViolet, 1.6, 'ELECTRIC_SPARK')
+      lineDust(p, x - bXr * 0.8, y - 0.6, z - bXz * 0.8, x + bXr * 0.8, y + 0.6, z + bXz * 0.8, 9, PAL.whiteHot, 1.0, 'END_ROD')
+      lineDust(p, x - bXr * 0.8, y + 0.6, z - bXz * 0.8, x + bXr * 0.8, y - 0.6, z + bXz * 0.8, 9, PAL.electroWhite, 1.0, 'END_ROD')
+      burstDust(p, x, y, z, 12, 0.08, 0.75, PAL.magenta, PAL.magenta, 2.0, 1.0, 'ELECTRIC_SPARK')
+      ringDust(p, x, y, z, 0.7, 10, PAL.crimson, 1.5, 'CRIT', 0.03, 0.4)
+      fxParticle(p, 'CRIT', x, y, z, 9, 0.4, 0.45, 0.4, 0.22)
+      fxParticle(p, 'ENCHANTED_HIT', x, y, z, 5, 0.3, 0.35, 0.3, 0.12)
+      fxParticle(p, 'DAMAGE_INDICATOR', x, y + 0.25, z, 4, 0.3, 0.32, 0.3, 0.1)
+      fxSoundAt(p, 'ENTITY_PLAYER_ATTACK_SWEEP', 1.35, 1.15, x, y, z)
+      fxSoundAt(p, 'ENTITY_PLAYER_ATTACK_SWEEP', 1.1, 1.35, x, y, z)
+      fxSoundAt(p, 'ENTITY_PLAYER_ATTACK_CRIT', 1.15, 1.05, x, y, z)
+      fxSoundAt(p, 'ITEM_TRIDENT_RIPTIDE_3', 0.75, 1.2, x, y, z)
+      fxSoundAt(p, 'BLOCK_NOTE_BLOCK_CHIME', 0.8, 1.9, x, y, z)
+      fxFlash(p, { x: x, y: y - 1.0, z: z }, PAL.magenta, PAL.electroViolet, 0.09, 150, 1.2, 'hit', VFX_RADIUS)
+      shakeNear(p, 0.5, 170, 0)
+      return
+    }
     var rx = -num(h.z, 0), rz = num(h.x, 0)
     var len = 1.22
     castEmblem(p, x, y - 0.95, z, 1.35, PAL.magenta, PAL.violet, 'diamond')
@@ -944,9 +994,85 @@
   }
   // 도적 · 그림자 이동 — 출발/도착 수직 나선 워프 기둥 + 자수정 번개 잔광
   function fxShadowStep(p, phase, info) {
+    var sStyle = (info && info.style) ? String(info.style) : ''
+    if (phase === 'ambush') {
+      // 그림자 잠행 — 다음 일격 암습 강화 순간의 진홍-보라 집중 섬광
+      var aX = info ? num(info.x, 0) : 0
+      var aY = info ? num(info.y, 65) : 65
+      var aZ = info ? num(info.z, 0) : 0
+      lineDust(p, aX - 0.65, aY, aZ, aX + 0.65, aY, aZ, 8, PAL.crimson, 2.0, 'CRIT')
+      lineDust(p, aX, aY - 0.65, aZ, aX, aY + 0.65, aZ, 8, PAL.violetDeep, 1.8, 'PORTAL')
+      burstDust(p, aX, aY, aZ, 10, 0.06, 0.55, PAL.crimson, PAL.violet, 1.7, 0.9, 'CRIT')
+      fxParticle(p, 'CRIT', aX, aY, aZ, 8, 0.3, 0.35, 0.3, 0.2)
+      fxSoundAt(p, 'ENTITY_PLAYER_ATTACK_CRIT', 1.2, 1.05, aX, aY, aZ)
+      fxSoundAt(p, 'BLOCK_AMETHYST_BLOCK_CHIME', 0.7, 1.45, aX, aY, aZ)
+      return
+    }
     var from = (info && info.from) ? info.from : null
     var to = (info && info.to) ? info.to : posOf(p)
     if (!from || !to) return
+    if (sStyle === 'single') {
+      // 단도 · 그림자 잠행 — 어두운 잔상 (출발·도착 흑연 연기 + 경로 실루엣)
+      var sFx = num(from.x, 0), sFy = num(from.y, 64), sFz = num(from.z, 0)
+      var sTx = num(to.x, 0), sTy = num(to.y, 64), sTz = num(to.z, 0)
+      var sDx = sTx - sFx, sDy = sTy - sFy, sDz = sTz - sFz
+      lineDust(p, sFx, sFy + 0.2, sFz, sFx, sFy + 2.0, sFz, 7, PAL.graphite, 2.3, 'SMOKE')
+      lineDust(p, sTx, sTy + 0.2, sTz, sTx, sTy + 2.0, sTz, 7, PAL.graphite, 2.3, 'SMOKE')
+      ringDust(p, sFx, sFy + 0.08, sFz, 0.7, 9, PAL.violetDeep, 1.5, 'PORTAL', 0.02, 0)
+      ringDust(p, sTx, sTy + 0.08, sTz, 0.8, 10, PAL.violetDeep, 1.6, 'PORTAL', 0.02, 0.4)
+      var sI, sF, sPx, sPy, sPz
+      for (sI = 1; sI <= 4; sI++) {
+        sF = sI / 5
+        sPx = sFx + sDx * sF; sPy = sFy + sDy * sF + 1.0; sPz = sFz + sDz * sF
+        lineDust(p, sPx, sPy - 0.55, sPz, sPx, sPy + 0.55, sPz, 4, PAL.graphite, 1.9, 'SMOKE')
+        if (sI % 2 === 0) dPoint(p, PAL.violetDeep, sPx, sPy + 0.2, sPz, 1.4, 'PORTAL')
+      }
+      fxParticle(p, 'LARGE_SMOKE', sFx, sFy + 0.9, sFz, 6, 0.3, 0.4, 0.3, 0.02)
+      fxParticle(p, 'SMOKE', sFx, sFy + 0.7, sFz, 8, 0.35, 0.4, 0.35, 0.02)
+      fxParticle(p, 'LARGE_SMOKE', sTx, sTy + 0.9, sTz, 6, 0.3, 0.4, 0.3, 0.02)
+      fxParticle(p, 'SMOKE', sTx, sTy + 0.7, sTz, 8, 0.35, 0.4, 0.35, 0.02)
+      fxParticle(p, 'PORTAL', sTx, sTy + 1.0, sTz, 6, 0.3, 0.4, 0.3, 0.15)
+      fxFlash(p, { x: sTx, y: sTy, z: sTz }, PAL.violetDeep, PAL.graphite, 0.05, 140, 0.8, 'soft', VFX_RADIUS)
+      fxSound(p, 'ENTITY_ENDERMAN_TELEPORT', 1.05, 1.1)
+      fxSound(p, 'ENTITY_ILLUSIONER_MIRROR_MOVE', 0.8, 0.9)
+      fxSound(p, 'BLOCK_AMETHYST_BLOCK_CHIME', 0.6, 1.15)
+      shakeNear(p, 0.3, 140, 0)
+      return
+    }
+    if (sStyle === 'dual') {
+      // 쌍도 · 그림자 선풍 — 경로를 감는 나선 보라 잔상 + 바람 가르기
+      var dFx = num(from.x, 0), dFy = num(from.y, 64), dFz = num(from.z, 0)
+      var dTx = num(to.x, 0), dTy = num(to.y, 64), dTz = num(to.z, 0)
+      var dDx = dTx - dFx, dDy = dTy - dFy, dDz = dTz - dFz
+      var dLen = sqrtSafe(dDx * dDx + dDz * dDz)
+      var dUx = dLen > 0.001 ? dDx / dLen : 0, dUz = dLen > 0.001 ? dDz / dLen : 1
+      var dPx = -dUz, dPz = dUx
+      var dN = 18
+      var dI, dF, dAng, dR, dY
+      for (dI = 0; dI < dN; dI++) {
+        dF = dI / (dN - 1)
+        dAng = dF * Math.PI * 2 * 2.4
+        dR = 0.62 * (0.35 + 0.65 * sinSafe(dF * Math.PI))
+        dY = dFy + dDy * dF + 0.95 + 0.42 * sinSafe(dAng + Math.PI * 0.5)
+        dPoint(p, (dI % 2 === 0) ? PAL.magenta : PAL.violet,
+          dFx + dDx * dF + dPx * cosSafe(dAng) * dR, dY,
+          dFz + dDz * dF + dPz * cosSafe(dAng) * dR,
+          1.7, (dI % 3 === 0) ? 'REVERSE_PORTAL' : 'PORTAL')
+      }
+      lineDust(p, dFx, dFy + 1.0, dFz, dTx, dTy + 1.0, dTz, 10, PAL.violetDeep, 2.2, 'CRIT')
+      lineDust(p, dFx, dFy + 1.12, dFz, dTx, dTy + 1.12, dTz, 8, PAL.electroWhite, 1.0, 'END_ROD')
+      ringDust(p, dTx, dTy + 0.55, dTz, 0.72, 10, PAL.magenta, 1.6, 'SWEEP_ATTACK', 0.04, 0.3)
+      ringDust(p, dFx, dFy + 0.12, dFz, 0.62, 8, PAL.violetDeep, 1.5, 'PORTAL', 0.02, 0)
+      burstDust(p, dTx, dTy + 0.95, dTz, 10, 0.08, 0.6, PAL.magenta, PAL.violet, 1.8, 1.0, 'CRIT')
+      fxParticle(p, 'SWEEP_ATTACK', dTx, dTy + 1.0, dTz, 3, 0.25, 0.1, 0.25, 0.02)
+      fxParticle(p, 'END_ROD', dTx, dTy + 1.1, dTz, 4, 0.2, 0.3, 0.2, 0.02)
+      fxFlash(p, { x: dTx, y: dTy, z: dTz }, PAL.violet, PAL.magenta, 0.06, 150, 0.9, 'soft', VFX_RADIUS)
+      fxSound(p, 'ENTITY_PLAYER_ATTACK_SWEEP', 1.15, 1.3)
+      fxSound(p, 'ITEM_TRIDENT_RIPTIDE_1', 0.75, 1.3)
+      fxSound(p, 'BLOCK_AMETHYST_BLOCK_CHIME', 0.7, 1.45)
+      shakeNear(p, 0.35, 150, 0)
+      return
+    }
     shadowPillar(p, num(from.x, 0), num(from.y, 64), num(from.z, 0), 1.0)
     shadowPillar(p, num(to.x, 0), num(to.y, 64), num(to.z, 0), 1.15)
     var dx = num(to.x, 0) - num(from.x, 0)

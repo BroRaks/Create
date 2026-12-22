@@ -307,6 +307,16 @@
     var s = String(text === undefined || text === null ? '' : text)
     drawStr(g, font, s, Math.round(right - strW(font, s)), y, color, shadow)
   }
+  function drawScaledFit(g, font, text, x, y, maxW, color, shadow) {
+    var s = String(text === undefined || text === null ? '' : text)
+    if (!s) return
+    var w = strW(font, s)
+    if (!(w > 0)) return
+    var sc = (w > maxW) ? (maxW / w) : 1
+    if (sc < 0.55) sc = 0.55
+    if (sc < 0.999) drawTextScaled(g, font, s, x, y, sc, color, shadow)
+    else drawStr(g, font, s, x, y, color, shadow)
+  }
   function fit(font, text, maxW) {
     var s = String(text === undefined || text === null ? '' : text)
     if (maxW <= 0) return ''
@@ -575,14 +585,16 @@
     }
     return out
   }
-  function skillsOfJob(jobId) {
+  function skillsOfJob(jobId, style) {
     var S = rpgSkill()
     if (S && typeof S.forJob === 'function') {
-      try { return S.forJob(jobId) || [] } catch (e) { return [] }
+      try { return S.forJob(jobId, style) || [] } catch (e) { return [] }
     }
     if (S && S.SKILLS) {
       var out = []
-      for (var i = 0; i < S.SKILLS.length; i++) if (S.SKILLS[i].job === jobId) out.push(S.SKILLS[i])
+      for (var i = 0; i < S.SKILLS.length; i++) {
+        if (S.SKILLS[i].job === jobId && (!style || String(S.SKILLS[i].style || 'single') === String(style))) out.push(S.SKILLS[i])
+      }
       return out
     }
     return []
@@ -1331,7 +1343,8 @@
     fillRect(g, x0 + 10, y0 + 94, w - 20, 1, JC.lineSoft)
 
     // ── 스킬 연동 ──
-    sectionLabel(g, font, x0 + 10, y0 + 97, '스킬 연동', JC.sageDeep)
+    var isRogueWeapon = !!(jd && jd.id === 'rogue')
+    sectionLabel(g, font, x0 + 10, y0 + 97, isRogueWeapon ? '스킬 연동 (단도 / 쌍도)' : '스킬 연동', JC.sageDeep)
     var sy = y0 + 110
     if (!jd) {
       drawStr(g, font, '공용 무기 — 직업 스킬 연동 없음', x0 + 12, sy, JC.inkSoft, false)
@@ -1342,12 +1355,26 @@
       for (var p = 0; p < pLines.length; p++) { drawStr(g, font, pLines[p], x0 + 12, sy, JC.inkSoft, false); sy += 10 }
       sy += 3
       var sl = skillsOfJob(jd.id)
-      for (var s = 0; s < sl.length && s < 5; s++) {
-        var sk = sl[s]
-        drawStr(g, font, 'Lv.' + sk.unlock + ' ' + sk.name, x0 + 12, sy, JC.ink, false)
-        var cdTxt = '쿨 ' + sk.cooldownSec + '초' + (sk.manaCost > 0 ? (' · 마나 ' + sk.manaCost) : '')
-        drawRightStr(g, font, cdTxt, x0 + w - 10, sy, JC.sageDeep, false)
-        sy += 11
+      if (isRogueWeapon) {
+        // 도적 무기 — 5노드를 단도 / 쌍도 이름 병기로 보여 준다
+        var slD = skillsOfJob('rogue', 'dual')
+        for (var sr = 0; sr < sl.length && sr < 5; sr++) {
+          var skR = sl[sr]
+          var skD = slD.length > sr ? slD[sr] : null
+          var rName = 'Lv.' + skR.unlock + ' ' + skR.name + (skD ? (' / ' + skD.name) : '')
+          drawScaledFit(g, font, rName, x0 + 12, sy, w - 24 - 84, JC.ink, false)
+          var cdTxtR = '쿨 ' + skR.cooldownSec + '초' + (skR.manaCost > 0 ? (' · 마나 ' + skR.manaCost) : '')
+          drawRightStr(g, font, cdTxtR, x0 + w - 10, sy, JC.sageDeep, false)
+          sy += 11
+        }
+      } else {
+        for (var s = 0; s < sl.length && s < 5; s++) {
+          var sk = sl[s]
+          drawStr(g, font, 'Lv.' + sk.unlock + ' ' + sk.name, x0 + 12, sy, JC.ink, false)
+          var cdTxt = '쿨 ' + sk.cooldownSec + '초' + (sk.manaCost > 0 ? (' · 마나 ' + sk.manaCost) : '')
+          drawRightStr(g, font, cdTxt, x0 + w - 10, sy, JC.sageDeep, false)
+          sy += 11
+        }
       }
       if (sl.length === 0) drawStr(g, font, '등록된 스킬 없음', x0 + 12, sy, JC.inkFaint, false)
     }
@@ -1485,12 +1512,38 @@
 
     fillRect(g, x0 + 12, y0 + 90, w - 24, 1, JC.lineSoft)
 
-    // 액티브 스킬 5종(Lv.1·5·10·20·30) — 컴팩트 목록 5줄 (이름+발동 조건 / 효과+상세)
-    sectionLabel(g, font, x0 + 12, y0 + 93, '액티브 스킬 5종', JC.sageDeep)
-    drawRightStr(g, font, 'RRPG 전용 · 스킬 탭에서 단축키 지정', x0 + w - 12, y0 + 94, JC.inkFaint, false)
+    // 액티브 스킬 5종(Lv.1·5·10·20·30) — 도적은 단도 / 쌍도 두 트리를 나란히 보여 준다
     var sl = skillsOfJob(jd.id)
+    var isRogueJob = (jd.id === 'rogue')
+    if (isRogueJob) {
+      sectionLabel(g, font, x0 + 12, y0 + 93, '액티브 스킬 5종 (단도 / 쌍도)', JC.sageDeep)
+      drawRightStr(g, font, '무기 자세에 따라 자동 전환', x0 + w - 12, y0 + 94, JC.inkFaint, false)
+    } else {
+      sectionLabel(g, font, x0 + 12, y0 + 93, '액티브 스킬 5종', JC.sageDeep)
+      drawRightStr(g, font, 'RRPG 전용 · 스킬 탭에서 단축키 지정', x0 + w - 12, y0 + 94, JC.inkFaint, false)
+    }
     if (sl.length === 0) {
       drawCenterStr(g, font, '등록된 스킬 없음', x0 + w / 2, y0 + 130, JC.inkSoft, false)
+    } else if (isRogueJob) {
+      var slDual = skillsOfJob('rogue', 'dual')
+      var colW = Math.floor((w - 36) / 2)
+      var colR = x0 + 14 + colW + 8
+      drawStr(g, font, '단도 — 단일·암살', x0 + 14, y0 + 103, (0xFFB6444C | 0), false)
+      drawStr(g, font, '쌍도 — 연타·교차', colR, y0 + 103, JC.sageDeep, false)
+      fillRect(g, x0 + 14 + colW + 3, y0 + 102, 1, 84, JC.lineSoft)
+      for (var sr = 0; sr < 5; sr++) {
+        var skS = sl.length > sr ? sl[sr] : null
+        var skD2 = slDual.length > sr ? slDual[sr] : null
+        var ry2 = y0 + 113 + sr * 17
+        if (skS) {
+          drawScaledFit(g, font, 'Lv.' + skS.unlock + ' ' + skS.name, x0 + 14, ry2, colW - 2, JC.ink, false)
+          drawScaledFit(g, font, String(skS.effectShort || ''), x0 + 14, ry2 + 8, colW - 2, JC.inkFaint, false)
+        }
+        if (skD2) {
+          drawScaledFit(g, font, 'Lv.' + skD2.unlock + ' ' + skD2.name, colR, ry2, colW - 2, JC.ink, false)
+          drawScaledFit(g, font, String(skD2.effectShort || ''), colR, ry2 + 8, colW - 2, JC.inkFaint, false)
+        }
+      }
     } else {
       for (var s = 0; s < sl.length && s < 5; s++) {
         var sk = sl[s]

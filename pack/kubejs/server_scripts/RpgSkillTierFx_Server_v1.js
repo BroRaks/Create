@@ -832,6 +832,100 @@
   // ══════════════════════════════════════════════════════════════
   // Lv.10 독날 난무 — 3개 각도가 다른 연타 사선(\) (/) (—) + 독빛 비산
   function fxVenomFlurry(p, phase, info) {
+    var vStyle = (info && info.style) ? String(info.style) : ''
+    if (vStyle === 'single') {
+      // 단도 · 맹독 찌르기 — 대상까지 좁혀지는 녹보라 송곳 나선 + 독침 버스트
+      var vPp = posOf(p)
+      if (!vPp) return
+      var vTx = info ? num(info.x, vPp.x) : vPp.x
+      var vTy = info ? num(info.y, vPp.y + 1.05) : vPp.y + 1.05
+      var vTz = info ? num(info.z, vPp.z) : vPp.z
+      var vSx = vPp.x, vSy = vPp.y + 1.15, vSz = vPp.z
+      var vAx = vTx - vSx, vAy = vTy - vSy, vAz = vTz - vSz
+      var vDist = sqrtSafe(vAx * vAx + vAy * vAy + vAz * vAz)
+      if (vDist < 0.001) { vAx = 0; vAy = 0; vAz = 1; vDist = 1 }
+      var vUx = vAx / vDist, vUy = vAy / vDist, vUz = vAz / vDist
+      var vHx = -vUz, vHz = vUx
+      var vHl = sqrtSafe(vHx * vHx + vHz * vHz)
+      if (vHl < 0.001) { vHx = 1; vHz = 0; vHl = 1 }
+      vHx = vHx / vHl; vHz = vHz / vHl
+      var vVx = vUy * vHz, vVy = vUz * vHx - vUx * vHz, vVz = -vUy * vHx
+      castEmblem(p, vPp.x, vPp.y + 0.05, vPp.z, 1.25, PAL.venom, PAL.violet, 'tri')
+      lineDust(p, vSx, vSy, vSz, vTx, vTy, vTz, 12, PAL.venom, 2.2, 'SPORE_BLOSSOM_AIR')
+      lineDust(p, vSx, vSy, vSz, vTx, vTy, vTz, 10, PAL.violet, 1.6, 'CRIT')
+      var vI, vF, vR, vAng, vCx, vCy, vCz, vOffH, vOffV
+      for (vI = 0; vI < 18; vI++) {
+        vF = vI / 17
+        vAng = vF * Math.PI * 2 * 2.6
+        vR = 0.72 * (1 - vF) + 0.04
+        vCx = vSx + vUx * vDist * vF
+        vCy = vSy + vUy * vDist * vF
+        vCz = vSz + vUz * vDist * vF
+        vOffH = cosSafe(vAng) * vR
+        vOffV = sinSafe(vAng) * vR
+        dPoint(p, (vI % 2 === 0) ? PAL.venom : PAL.violet,
+          vCx + vHx * vOffH + vVx * vOffV, vCy + vVy * vOffV, vCz + vHz * vOffH + vVz * vOffV,
+          2.0, (vI % 2 === 0) ? 'SPORE_BLOSSOM_AIR' : 'CRIT')
+      }
+      ringDust(p, vTx, vTy, vTz, 0.24, 7, PAL.venom, 1.4, 'SPORE_BLOSSOM_AIR', 0.02, 0.3)
+      burstDust(p, vTx, vTy, vTz, 12, 0.05, 0.55, PAL.venom, PAL.violet, 1.9, 1.0, 'SPORE_BLOSSOM_AIR')
+      fxParticle(p, 'SPORE_BLOSSOM_AIR', vTx, vTy, vTz, 8, 0.35, 0.35, 0.35, 0.02)
+      fxParticle(p, 'CRIT', vTx, vTy, vTz, 8, 0.28, 0.3, 0.28, 0.16)
+      fxParticle(p, 'PORTAL', vTx, vTy, vTz, 4, 0.25, 0.25, 0.25, 0.08)
+      if (info && num(info.hits, 0) > 0) fxParticle(p, 'DAMAGE_INDICATOR', vTx, vTy + 0.1, vTz, 4, 0.25, 0.25, 0.25, 0.08)
+      fxSound(p, 'ITEM_TRIDENT_RIPTIDE_2', 0.95, 1.25)
+      fxSound(p, 'ENTITY_PLAYER_ATTACK_CRIT', 1.1, 1.05)
+      fxSound(p, 'BLOCK_BREWING_STAND_BREW', 0.9, 1.45)
+      fxFlash(p, vPp, PAL.venom, PAL.violet, 0.06, 140, 0.8, 'hit', VFX_RADIUS)
+      shakeNear(p, 0.4, 150, 0)
+      return
+    }
+    if (vStyle === 'dual') {
+      // 쌍도 · 독날 난무 — 4갈래 사선 난무 + 독빛 비산
+      var dPp = posOf(p)
+      if (!dPp) return
+      var dDir = (info && info.dir) ? info.dir : hLook(p)
+      var dFx = num(dDir.x, 0), dFz = num(dDir.z, 1)
+      var dFl = sqrtSafe(dFx * dFx + dFz * dFz)
+      if (dFl < 0.001) { dFx = 0; dFz = 1; dFl = 1 }
+      dFx = dFx / dFl; dFz = dFz / dFl
+      var dRx = -dFz, dRz = dFx
+      var dRange = info ? num(info.range, 4.5) : 4.5
+      if (!(dRange > 1)) dRange = 4.5
+      var dCy = dPp.y + 1.05
+      var dCx = dPp.x + dFx * dRange * 0.62
+      var dCz = dPp.z + dFz * dRange * 0.62
+      castEmblem(p, dPp.x, dPp.y + 0.05, dPp.z, 1.6, PAL.crimson, PAL.magenta, 'diamond')
+      var dI, dF, dSgn, dCol, dCore, dLy, dStep, dOffX, dOffZ
+      for (dI = 0; dI < 4; dI++) {
+        dSgn = (dI % 2 === 0) ? 1 : -1
+        dCol = (dI === 0) ? PAL.crimson : (dI === 1 ? PAL.magenta : (dI === 2 ? PAL.violet : PAL.venom))
+        dCore = (dI === 1 || dI === 3) ? PAL.electroWhite : PAL.whiteHot
+        for (dStep = 0; dStep <= 10; dStep++) {
+          dF = dStep / 10
+          dLy = dCy + (0.62 - 1.32 * dF) * dSgn * 0.62 + (dI - 1.5) * 0.10
+          dOffX = dRx * (1.55 - 3.0 * dF) * dSgn * 0.72 + dFx * (dF - 0.5) * 0.8
+          dOffZ = dRz * (1.55 - 3.0 * dF) * dSgn * 0.72 + dFz * (dF - 0.5) * 0.8
+          dPoint(p, dCol, dCx + dOffX, dLy, dCz + dOffZ, 2.0, 'CRIT')
+          if (dStep === 2 || dStep === 6) dPoint(p, dCore, dCx + dOffX, dLy, dCz + dOffZ, 1.0, 'END_ROD')
+        }
+        dLy = dCy + dSgn * 0.28 * (dI - 1.5)
+        dPoint(p, dCol, dPp.x + dFx * 0.7 + dRx * dSgn * 0.55, dLy, dPp.z + dFz * 0.7 + dRz * dSgn * 0.55, 1.6, 'CRIT')
+        dPoint(p, dCol, dPp.x + dFx * (dRange * 0.92) + dRx * dSgn * 0.95, dLy, dPp.z + dFz * (dRange * 0.92) + dRz * dSgn * 0.95, 1.5, 'CRIT')
+      }
+      burstDust(p, dCx, dCy, dCz, 12, 0.15, 1.35, PAL.magenta, PAL.venom, 2.0, 1.3, 'CRIT')
+      spiralDust(p, dCx, dPp.y + 0.2, dCz, 1.1, 0.25, 1.0, 10, 1.5, PAL.venom, 1.4, 'SPORE_BLOSSOM_AIR', 0)
+      fxParticle(p, 'SPORE_BLOSSOM_AIR', dCx, dCy, dCz, 8, 0.9, 0.5, 0.9, 0.02)
+      fxParticle(p, 'CRIT', dCx, dCy, dCz, 6, 0.7, 0.4, 0.7, 0.16)
+      if (info && num(info.hits, 0) > 0) fxParticle(p, 'DAMAGE_INDICATOR', dCx, dCy + 0.2, dCz, 4, 0.4, 0.4, 0.4, 0.1)
+      fxSound(p, 'ENTITY_PLAYER_ATTACK_SWEEP', 1.5, 1.0)
+      fxSound(p, 'ENTITY_PLAYER_ATTACK_SWEEP', 1.25, 1.25)
+      fxSound(p, 'ITEM_TRIDENT_RIPTIDE_3', 0.85, 1.1)
+      fxSound(p, 'BLOCK_BREWING_STAND_BREW', 0.9, 1.3)
+      fxFlash(p, dPp, PAL.magenta, PAL.venom, 0.06, 140, 0.9, 'hit', VFX_RADIUS)
+      shakeNear(p, 0.45, 150, 0)
+      return
+    }
     var pp = posOf(p)
     if (!pp) return
     var dir = (info && info.dir) ? info.dir : hLook(p)
@@ -893,6 +987,53 @@
 
   // Lv.20 연막 은신 — 낮게 깔리는 구름 팽창 3단 + 자주빛 잔상 3개
   function fxSmokeVeil(p, phase, info) {
+    var smStyle = (info && info.style) ? String(info.style) : ''
+    if (smStyle === 'single') {
+      // 단도 · 암막 은신 — 짙은 흑연/심연 연기 팽창 (생존·이동 집중)
+      var smPp = posOf(p)
+      if (!smPp) return
+      var smR = info ? num(info.radius, 4) : 4
+      if (!(smR > 1)) smR = 4
+      castEmblem(p, smPp.x, smPp.y + 0.05, smPp.z, 1.5, PAL.graphite, PAL.abyss, 'diamond')
+      ringDust(p, smPp.x, smPp.y + 0.30, smPp.z, smR * 0.35, 12, PAL.graphite, 2.6, 'LARGE_SMOKE', 0.03, 0)
+      ringDust(p, smPp.x, smPp.y + 0.65, smPp.z, smR * 0.62, 14, PAL.abyss, 2.4, 'SMOKE', 0.05, 0.3)
+      ringDust(p, smPp.x, smPp.y + 1.00, smPp.z, smR * 0.88, 16, PAL.violetDeep, 2.1, 'LARGE_SMOKE', 0.06, 0.6)
+      ringDust(p, smPp.x, smPp.y + 0.12, smPp.z, smR * 0.50, 10, PAL.violetDeep, 1.6, 'PORTAL', 0.02, 0.2)
+      spiralDust(p, smPp.x, smPp.y + 0.15, smPp.z, smR * 0.55, smR * 0.15, 1.2, 12, 1.2, PAL.graphite, 2.5, 'SMOKE', 0)
+      fxParticle(p, 'LARGE_SMOKE', smPp.x, smPp.y + 0.7, smPp.z, 14, smR * 0.45, 0.35, smR * 0.45, 0.04)
+      fxParticle(p, 'SMOKE', smPp.x, smPp.y + 0.35, smPp.z, 16, smR * 0.5, 0.18, smR * 0.5, 0.05)
+      fxParticle(p, 'PORTAL', smPp.x, smPp.y + 0.9, smPp.z, 5, 0.45, 0.3, 0.45, 0.12)
+      fxSound(p, 'BLOCK_FIRE_EXTINGUISH', 1.25, 0.65)
+      fxSound(p, 'ENTITY_ILLUSIONER_MIRROR_MOVE', 0.95, 0.8)
+      fxSound(p, 'ENTITY_ENDERMAN_TELEPORT', 0.6, 1.0)
+      fxFlash(p, smPp, PAL.abyss, PAL.violetDeep, 0.07, 170, 1.0, 'soft', VFX_RADIUS)
+      shakeNear(p, 0.45, 160, 0)
+      return
+    }
+    if (smStyle === 'dual') {
+      // 쌍도 · 질풍 광기 — 얇은 자주빛 연무 + 쌍날 스파크 오라 (공속·연타 집중)
+      var dSmPp = posOf(p)
+      if (!dSmPp) return
+      var dSmR = info ? num(info.radius, 4) : 4
+      if (!(dSmR > 1)) dSmR = 4
+      var dSmCy = dSmPp.y + 1.0
+      castEmblem(p, dSmPp.x, dSmPp.y + 0.05, dSmPp.z, 1.35, PAL.magenta, PAL.electroViolet, 'hex')
+      ringDust(p, dSmPp.x, dSmPp.y + 0.35, dSmPp.z, dSmR * 0.55, 14, PAL.magenta, 1.8, 'PORTAL', 0.02, 0)
+      ringDust(p, dSmPp.x, dSmPp.y + 0.75, dSmPp.z, dSmR * 0.78, 16, PAL.violet, 1.6, 'CLOUD', 0.03, 0.4)
+      arcDust(p, dSmPp.x, dSmCy, dSmPp.z, 1.25, -0.9, 0.9, 12, PAL.electroViolet, 2.0, 'ELECTRIC_SPARK', 0.18, 0)
+      arcDust(p, dSmPp.x, dSmCy, dSmPp.z, 1.25, Math.PI - 0.9, Math.PI + 0.9, 12, PAL.magenta, 2.0, 'ELECTRIC_SPARK', -0.18, 0)
+      arcDust(p, dSmPp.x, dSmCy + 0.25, dSmPp.z, 0.95, 0.4, 2.2, 8, PAL.electroWhite, 1.2, 'END_ROD', 0.1, 0)
+      arcDust(p, dSmPp.x, dSmCy - 0.25, dSmPp.z, 0.95, Math.PI + 0.4, Math.PI + 2.2, 8, PAL.electroWhite, 1.2, 'END_ROD', -0.1, 0)
+      burstDust(p, dSmPp.x, dSmCy, dSmPp.z, 10, 0.08, 0.65, PAL.magenta, PAL.electroWhite, 1.7, 0.9, 'ELECTRIC_SPARK')
+      fxParticle(p, 'ELECTRIC_SPARK', dSmPp.x, dSmCy, dSmPp.z, 12, 0.6, 0.5, 0.6, 0.12)
+      fxParticle(p, 'SWEEP_ATTACK', dSmPp.x, dSmCy, dSmPp.z, 2, 0.7, 0.15, 0.7, 0.02)
+      fxSound(p, 'ENTITY_PLAYER_ATTACK_SWEEP', 1.25, 1.35)
+      fxSound(p, 'ITEM_TRIDENT_RIPTIDE_2', 0.75, 1.35)
+      fxSound(p, 'BLOCK_AMETHYST_BLOCK_CHIME', 0.8, 1.5)
+      fxFlash(p, dSmPp, PAL.magenta, PAL.electroViolet, 0.06, 160, 0.9, 'soft', VFX_RADIUS)
+      shakeNear(p, 0.4, 150, 0)
+      return
+    }
     var pp = posOf(p)
     if (!pp) return
     var r = info ? num(info.radius, 4) : 4
@@ -935,6 +1076,102 @@
 
   // Lv.30 심연의 처형 (궁극기) — 거대 역X자 + 바닥 심연 균열 6갈래 + 짧은 암전 비네트
   function fxAbyssExec(p, phase, info) {
+    var abStyle = (info && info.style) ? String(info.style) : ''
+    if (abStyle === 'single' || abStyle === 'dual') {
+      var abPp = posOf(p)
+      if (!abPp) return
+      var abX = info ? num(info.x, abPp.x) : abPp.x
+      var abY = info ? num(info.y, abPp.y) : abPp.y
+      var abZ = info ? num(info.z, abPp.z) : abPp.z
+      var abCy = abY + 1.05
+      var abHits = info ? num(info.hits, 0) : 0
+      var abMoved = info ? num(info.moved, 0) : 0
+      var abI, abK, abAng, abLen, abOx, abOz
+      if (abStyle === 'single') {
+        // 단도 · 심연의 단죄 — 세로 균열 + 역삼각 섬광 (단일 처형)
+        castEmblem(p, abX, abY + 0.05, abZ, 1.05, PAL.crimson, PAL.violet, 'tri')
+        // 세로 균열 — 심연 외곽 + 진홍/백열 코어 + 지그재그 잔금
+        lineDust(p, abX, abY - 0.45, abZ, abX, abY + 3.55, abZ, 20, PAL.abyss, 2.9, 'PORTAL')
+        lineDust(p, abX, abY + 0.05, abZ, abX, abY + 3.15, abZ, 16, PAL.crimson, 2.3, 'CRIT')
+        lineDust(p, abX, abY + 0.55, abZ, abX, abY + 2.65, abZ, 12, PAL.whiteHot, 1.2, 'END_ROD')
+        for (abI = 0; abI < 6; abI++) {
+          abOx = (abI % 2 === 0) ? 0.18 : -0.14
+          abOz = (abI % 3 === 0) ? 0.12 : -0.10
+          dPoint(p, PAL.violet, abX + abOx, abY + 0.35 + abI * 0.52, abZ + abOz, 2.0, 'PORTAL')
+        }
+        // 역삼각 섬광 — 위쪽 수평선 + 아래 꼭짓점
+        lineDust(p, abX - 1.15, abCy + 0.88, abZ, abX + 1.15, abCy + 0.88, abZ, 12, PAL.crimson, 2.4, 'CRIT')
+        lineDust(p, abX - 1.15, abCy + 0.88, abZ, abX, abCy - 1.15, abZ, 11, PAL.violet, 2.2, 'CRIT')
+        lineDust(p, abX + 1.15, abCy + 0.88, abZ, abX, abCy - 1.15, abZ, 11, PAL.magenta, 2.2, 'CRIT')
+        lineDust(p, abX - 0.78, abCy + 0.64, abZ, abX + 0.78, abCy + 0.64, abZ, 8, PAL.electroWhite, 1.1, 'END_ROD')
+        lineDust(p, abX - 0.78, abCy + 0.64, abZ, abX, abCy - 0.72, abZ, 8, PAL.whiteHot, 1.15, 'END_ROD')
+        lineDust(p, abX + 0.78, abCy + 0.64, abZ, abX, abCy - 0.72, abZ, 8, PAL.electroWhite, 1.15, 'END_ROD')
+        ringDust(p, abX, abCy, abZ, 0.62, 10, PAL.crimson, 1.7, 'CRIT', 0.03, 0.2)
+        ringDust(p, abX, abY + 0.10, abZ, 1.15, 12, PAL.abyss, 1.9, 'PORTAL', 0.04, 0.6)
+        if (abMoved) {
+          var abFx0 = info ? num(info.fromX, abX) : abX
+          var abFz0 = info ? num(info.fromZ, abZ) : abZ
+          lineDust(p, abFx0, abCy, abFz0, abX, abCy, abZ, 8, PAL.violetDeep, 2.0, 'PORTAL')
+        }
+        burstDust(p, abX, abCy, abZ, 12, 0.08, 0.72, PAL.crimson, PAL.whiteHot, 2.2, 1.1, 'CRIT')
+        fxParticle(p, 'CRIT', abX, abCy, abZ, 9, 0.35, 0.8, 0.35, 0.2)
+        fxParticle(p, 'ENCHANTED_HIT', abX, abCy, abZ, 5, 0.28, 0.5, 0.28, 0.14)
+        fxParticle(p, 'PORTAL', abX, abCy, abZ, 6, 0.35, 0.6, 0.35, 0.12)
+        fxParticle(p, 'REVERSE_PORTAL', abX, abCy, abZ, 4, 0.3, 0.45, 0.3, 0.05)
+        fxParticle(p, 'FLASH', abX, abCy + 0.4, abZ, 1, 0, 0, 0, 0)
+        fxSoundAt(p, 'ENTITY_PLAYER_ATTACK_STRONG', 1.35, 0.82, abX, abCy, abZ)
+        fxSoundAt(p, 'ENTITY_PLAYER_ATTACK_CRIT', 1.45, 0.82, abX, abCy, abZ)
+        fxSoundAt(p, 'BLOCK_ANVIL_LAND', 0.65, 1.05, abX, abCy, abZ)
+        fxSoundAt(p, 'ENTITY_ILLUSIONER_MIRROR_MOVE', 0.95, 1.05, abX, abCy, abZ)
+        fxSoundAt(p, 'ENTITY_ENDERMAN_TELEPORT', 0.75, 1.2, abX, abCy, abZ)
+        fxFlash(p, { x: abX, y: abCy - 1, z: abZ }, PAL.abyss, PAL.crimson, 0.16, 260, 2.5, 'ult', VFX_RADIUS)
+        shakeNear(p, 1.25, 300, 24)
+        if (abHits > 0) fxParticle(p, 'DAMAGE_INDICATOR', abX, abCy + 0.35, abZ, 4, 0.3, 0.4, 0.3, 0.1)
+        return
+      }
+      // 쌍도 · 심연의 쌍처형 — 3중 거대 X자 교차 폭격 + 비네트
+      var abR = info ? num(info.radius, 2.3) : 2.3
+      if (!(abR > 0.5)) abR = 2.3
+      castEmblem(p, abX, abY + 0.05, abZ, abR * 0.95, PAL.magenta, PAL.violet, 'diamond')
+      for (abK = 0; abK < 3; abK++) {
+        abAng = 0.68 + (abK - 1) * 0.22
+        abLen = 2.15 + abK * 0.32
+        var abDx = cosSafe(abAng), abDz = sinSafe(abAng)
+        var abLayY = abCy + (abK - 1) * 0.34
+        lineDust(p, abX - abDx * abLen, abLayY - abDz * abLen * 0.72, abZ - abDz * abLen, abX + abDx * abLen, abLayY + abDz * abLen * 0.72, abZ + abDz * abLen, 13, (abK === 0) ? PAL.crimson : (abK === 1 ? PAL.magenta : PAL.violet), 2.6, 'CRIT')
+        lineDust(p, abX - abDx * abLen, abLayY + abDz * abLen * 0.72, abZ - abDz * abLen, abX + abDx * abLen, abLayY - abDz * abLen * 0.72, abZ + abDz * abLen, 13, (abK === 0) ? PAL.magenta : (abK === 1 ? PAL.violet : PAL.crimson), 2.5, 'CRIT')
+        lineDust(p, abX - abDx * abLen * 0.86, abLayY - abDz * abLen * 0.62, abZ - abDz * abLen * 0.86, abX + abDx * abLen * 0.86, abLayY + abDz * abLen * 0.62, abZ + abDz * abLen * 0.86, 9, (abK === 1) ? PAL.electroWhite : PAL.whiteHot, 1.15, 'END_ROD')
+        lineDust(p, abX - abDx * abLen * 0.86, abLayY + abDz * abLen * 0.62, abZ - abDz * abLen * 0.86, abX + abDx * abLen * 0.86, abLayY - abDz * abLen * 0.62, abZ + abDz * abLen * 0.86, 9, (abK === 1) ? PAL.electroWhite : PAL.whiteHot, 1.15, 'END_ROD')
+      }
+      // 바닥 X자 폭격선 + 3겹 충격 링
+      lineDust(p, abX - abR * 1.35, abY + 0.10, abZ - abR * 1.35, abX + abR * 1.35, abY + 0.10, abZ + abR * 1.35, 12, PAL.crimson, 2.2, 'CRIT')
+      lineDust(p, abX - abR * 1.35, abY + 0.10, abZ + abR * 1.35, abX + abR * 1.35, abY + 0.10, abZ - abR * 1.35, 12, PAL.violet, 2.2, 'CRIT')
+      ringDust(p, abX, abCy, abZ, abR * 0.60, 10, PAL.magenta, 1.9, 'PORTAL', 0.04, 0.2)
+      ringDust(p, abX, abCy, abZ, abR * 0.95, 14, PAL.crimson, 2.1, 'CRIT', 0.05, 0.5)
+      ringDust(p, abX, abY + 0.10, abZ, abR * 1.20, 16, PAL.violet, 1.8, 'REVERSE_PORTAL', 0.04, 0.8)
+      if (abMoved) {
+        var abFx1 = info ? num(info.fromX, abX) : abX
+        var abFz1 = info ? num(info.fromZ, abZ) : abZ
+        lineDust(p, abFx1, abCy, abFz1, abX, abCy, abZ, 8, PAL.violetDeep, 2.0, 'PORTAL')
+      }
+      burstDust(p, abX, abCy, abZ, 16, 0.12, abR * 0.85, PAL.magenta, PAL.electroWhite, 2.3, 1.2, 'CRIT')
+      rayBurst(p, abX, abCy, abZ, 8, abR * 0.3, abR * 1.15, PAL.violet, 1.8, 'CRIT', 0.39)
+      fxParticle(p, 'CRIT', abX, abCy, abZ, 10, 0.65, 0.65, 0.65, 0.2)
+      fxParticle(p, 'ENCHANTED_HIT', abX, abCy, abZ, 6, 0.5, 0.55, 0.5, 0.14)
+      fxParticle(p, 'PORTAL', abX, abCy, abZ, 7, 0.5, 0.6, 0.5, 0.14)
+      fxParticle(p, 'REVERSE_PORTAL', abX, abCy, abZ, 4, 0.45, 0.5, 0.45, 0.05)
+      fxParticle(p, 'FLASH', abX, abCy + 0.4, abZ, 1, 0, 0, 0, 0)
+      fxSoundAt(p, 'ENTITY_PLAYER_ATTACK_STRONG', 1.35, 0.9, abX, abCy, abZ)
+      fxSoundAt(p, 'ENTITY_PLAYER_ATTACK_CRIT', 1.4, 0.85, abX, abCy, abZ)
+      fxSoundAt(p, 'ENTITY_PLAYER_ATTACK_CRIT', 1.15, 1.15, abX, abCy, abZ)
+      fxSoundAt(p, 'ENTITY_GENERIC_EXPLODE', 1.15, 0.8, abX, abCy, abZ)
+      fxSoundAt(p, 'ENTITY_ILLUSIONER_CAST_SPELL', 0.9, 0.95, abX, abCy, abZ)
+      fxSoundAt(p, 'ENTITY_ENDERMAN_TELEPORT', 0.75, 1.25, abX, abCy, abZ)
+      fxFlash(p, { x: abX, y: abCy - 1, z: abZ }, PAL.magenta, PAL.crimson, 0.16, 260, 2.5, 'ult', VFX_RADIUS)
+      shakeNear(p, 1.3, 320, 24)
+      if (abHits > 0) fxParticle(p, 'SWEEP_ATTACK', abX, abCy, abZ, 2, 1.2, 0.3, 1.2, 0.02)
+      return
+    }
     var pp = posOf(p)
     if (!pp) return
     var x = info ? num(info.x, pp.x) : pp.x
@@ -1510,12 +1747,13 @@
   var TIER_IDS = {
     earth_shatter: 1, iron_roar: 1, lava_cleave: 1,
     venom_flurry: 1, smoke_veil: 1, abyss_exec: 1,
+    venom_flurry_dual: 1, smoke_veil_dual: 1, abyss_exec_dual: 1,
     gale_rain: 1, vine_snare: 1, star_meteor: 1,
     frost_lance: 1, meteor_fall: 1, thunder_storm: 1,
     pure_talisman: 1, spirit_totem: 1, immortal_palace: 1
   }
   var ULT_IDS = {
-    lava_cleave: 1, abyss_exec: 1, star_meteor: 1, thunder_storm: 1, immortal_palace: 1
+    lava_cleave: 1, abyss_exec: 1, abyss_exec_dual: 1, star_meteor: 1, thunder_storm: 1, immortal_palace: 1
   }
   function hasTier(id) { return !!TIER_IDS[String(id || '')] }
 
@@ -1526,9 +1764,14 @@
     var id = String(skillId || '')
     if (!hasTier(id)) return
     var args = info || {}
+    // 쌍도 id(_dual) 로 직접 들어와도 같은 fx 함수에 style:'dual' 로 연결한다
+    if (id.length > 5 && id.substring(id.length - 5) === '_dual') {
+      id = id.substring(0, id.length - 5)
+      if (!args.style) args.style = 'dual'
+    }
     SEED = nextSeed()
     RNG = SEED
-    beginFx(!!ULT_IDS[id])
+    beginFx(!!ULT_IDS[id] || (args.style === 'dual' && id === 'abyss_exec'))
     if (id === 'earth_shatter') { fxEarthShatter(p, phase, args); return }
     if (id === 'iron_roar') { fxIronRoar(p, phase, args); return }
     if (id === 'lava_cleave') { fxLavaCleave(p, phase, args); return }
