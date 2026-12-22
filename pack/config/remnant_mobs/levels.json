@@ -114,7 +114,7 @@
     "boss_stats": false
   },
   "hunters_moon": {
-    "enabled": true,
+    "enabled": false,
     "chance": 0.35,
     "level_bonus": 5,
     "rank_chance_multiplier": 2.0,
