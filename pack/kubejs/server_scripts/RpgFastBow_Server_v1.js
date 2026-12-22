@@ -10,7 +10,8 @@
 //       풀차지 크리티컬 표시(setCritArrow true) · 사운드 SoundEvents.ARROW_SHOOT (바닐라 풀차지 음높이).
 //   · 우클릭을 꾹 누르고 있으면(client 가 rrpg:fastbow_hold 를 보내는 동안) 활별 공격속도 간격마다 계속 발사한다.
 //   · 발사 간격 = 활별 기본 간격(RpgBowSpeed.BOWS) ÷ 플레이어 공격속도 비율
-//       비율 = (ATTACK_SPEED 속성 − 손에 든 활 고유 공격속도 몫) ÷ 4.0 → 0.6 ~ 1.8 클램프
+//       비율 = ATTACK_SPEED 속성 총합 ÷ (4.0 + 손에 든 활 고유 공격속도 몫) → 0.6 ~ 1.8 클램프
+//         (바닐라 활 ÷ 4.0 · 커스텀 활 ÷ spd — RpgBowSpeed.ratioFromAttackSpeed)
 //       간격은 260 ~ 750ms 로 클램프(최소 하한 · 최대 상한).
 //       같은 플레이어 UUID 의 마지막 발사 시각(Date.now ms) 기준이라 활을 바꿔도 공속이 겹쳐 빨라지지 않는다.
 //   · 화살은 바닐라와 같은 규칙을 지킨다(화살 없이 쏘기 없음):
