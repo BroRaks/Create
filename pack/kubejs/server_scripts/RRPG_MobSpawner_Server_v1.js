@@ -141,6 +141,13 @@
   }
   function collectInto(src, out) {
     if (!src) return
+    // iterator 우선: getAllEntities 등 Iterable 래퍼는 get(i)가 Guava Iterables.get 라
+    // 인덱스 루프가 O(n^2) 가 된다 (spark: Iterators.get/advance 54%).
+    try {
+      var it = src.iterator()
+      while (it.hasNext()) out.push(it.next())
+      return
+    } catch (e2) {}
     try {
       if (typeof src.size === 'function' && typeof src.get === 'function') {
         var n = Number(src.size())
@@ -148,11 +155,6 @@
         return
       }
     } catch (e1) {}
-    try {
-      var it = src.iterator()
-      while (it.hasNext()) out.push(it.next())
-      return
-    } catch (e2) {}
     try {
       if (src.length !== undefined) {
         for (var j = 0; j < src.length; j++) out.push(src[j])
