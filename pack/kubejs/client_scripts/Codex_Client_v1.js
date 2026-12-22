@@ -1344,7 +1344,8 @@
 
     // ── 스킬 연동 ──
     var isRogueWeapon = !!(jd && jd.id === 'rogue')
-    sectionLabel(g, font, x0 + 10, y0 + 97, isRogueWeapon ? '스킬 연동 (단도 / 쌍도)' : '스킬 연동', JC.sageDeep)
+    var isWarriorWeapon = !!(jd && jd.id === 'warrior')
+    sectionLabel(g, font, x0 + 10, y0 + 97, isRogueWeapon ? '스킬 연동 (단도 / 쌍도)' : (isWarriorWeapon ? '스킬 연동 (검방 / 대검)' : '스킬 연동'), JC.sageDeep)
     var sy = y0 + 110
     if (!jd) {
       drawStr(g, font, '공용 무기 — 직업 스킬 연동 없음', x0 + 12, sy, JC.inkSoft, false)
@@ -1365,6 +1366,18 @@
           drawScaledFit(g, font, rName, x0 + 12, sy, w - 24 - 84, JC.ink, false)
           var cdTxtR = '쿨 ' + skR.cooldownSec + '초' + (skR.manaCost > 0 ? (' · 마나 ' + skR.manaCost) : '')
           drawRightStr(g, font, cdTxtR, x0 + w - 10, sy, JC.sageDeep, false)
+          sy += 11
+        }
+      } else if (isWarriorWeapon) {
+        // 전사 무기 — 5노드를 검방 / 대검 이름 병기로 보여 준다
+        var slW = skillsOfJob('warrior', 'greatsword')
+        for (var sw = 0; sw < sl.length && sw < 5; sw++) {
+          var skW = sl[sw]
+          var skG = slW.length > sw ? slW[sw] : null
+          var wName = 'Lv.' + skW.unlock + ' ' + skW.name + (skG ? (' / ' + skG.name) : '')
+          drawScaledFit(g, font, wName, x0 + 12, sy, w - 24 - 84, JC.ink, false)
+          var cdTxtW = '쿨 ' + skW.cooldownSec + '초' + (skW.manaCost > 0 ? (' · 마나 ' + skW.manaCost) : '')
+          drawRightStr(g, font, cdTxtW, x0 + w - 10, sy, JC.sageDeep, false)
           sy += 11
         }
       } else {
@@ -1512,11 +1525,15 @@
 
     fillRect(g, x0 + 12, y0 + 90, w - 24, 1, JC.lineSoft)
 
-    // 액티브 스킬 5종(Lv.1·5·10·20·30) — 도적은 단도 / 쌍도 두 트리를 나란히 보여 준다
+    // 액티브 스킬 5종(Lv.1·5·10·20·30) — 도적은 단도 / 쌍도, 전사는 검방 / 대검 두 트리를 나란히 보여 준다
     var sl = skillsOfJob(jd.id)
     var isRogueJob = (jd.id === 'rogue')
+    var isWarriorJob = (jd.id === 'warrior')
     if (isRogueJob) {
       sectionLabel(g, font, x0 + 12, y0 + 93, '액티브 스킬 5종 (단도 / 쌍도)', JC.sageDeep)
+      drawRightStr(g, font, '무기 자세에 따라 자동 전환', x0 + w - 12, y0 + 94, JC.inkFaint, false)
+    } else if (isWarriorJob) {
+      sectionLabel(g, font, x0 + 12, y0 + 93, '액티브 스킬 5종 (검방 / 대검)', JC.sageDeep)
       drawRightStr(g, font, '무기 자세에 따라 자동 전환', x0 + w - 12, y0 + 94, JC.inkFaint, false)
     } else {
       sectionLabel(g, font, x0 + 12, y0 + 93, '액티브 스킬 5종', JC.sageDeep)
@@ -1542,6 +1559,26 @@
         if (skD2) {
           drawScaledFit(g, font, 'Lv.' + skD2.unlock + ' ' + skD2.name, colR, ry2, colW - 2, JC.ink, false)
           drawScaledFit(g, font, String(skD2.effectShort || ''), colR, ry2 + 8, colW - 2, JC.inkFaint, false)
+        }
+      }
+    } else if (isWarriorJob) {
+      var slGreat = skillsOfJob('warrior', 'greatsword')
+      var wColW = Math.floor((w - 36) / 2)
+      var wColR = x0 + 14 + wColW + 8
+      drawStr(g, font, '검방 — 탱킹·보호', x0 + 14, y0 + 103, (0xFF9A7428 | 0), false)
+      drawStr(g, font, '대검 — 파쇄·광전사', wColR, y0 + 103, (0xFFB4552A | 0), false)
+      fillRect(g, x0 + 14 + wColW + 3, y0 + 102, 1, 84, JC.lineSoft)
+      for (var wr = 0; wr < 5; wr++) {
+        var skWS = sl.length > wr ? sl[wr] : null
+        var skWG = slGreat.length > wr ? slGreat[wr] : null
+        var ryW = y0 + 113 + wr * 17
+        if (skWS) {
+          drawScaledFit(g, font, 'Lv.' + skWS.unlock + ' ' + skWS.name, x0 + 14, ryW, wColW - 2, JC.ink, false)
+          drawScaledFit(g, font, String(skWS.effectShort || ''), x0 + 14, ryW + 8, wColW - 2, JC.inkFaint, false)
+        }
+        if (skWG) {
+          drawScaledFit(g, font, 'Lv.' + skWG.unlock + ' ' + skWG.name, wColR, ryW, wColW - 2, JC.ink, false)
+          drawScaledFit(g, font, String(skWG.effectShort || ''), wColR, ryW + 8, wColW - 2, JC.inkFaint, false)
         }
       }
     } else {

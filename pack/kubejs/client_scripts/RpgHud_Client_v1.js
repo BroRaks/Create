@@ -817,6 +817,14 @@
     }
     return 'single'
   }
+  // 전사 현재 자세(검방/대검) — RpgWarriorStyle_Shared_v1.js 단일 출처
+  function warriorStyleNow() {
+    var WS = (typeof global !== 'undefined' && global) ? global.RpgWarriorStyle : null
+    if (WS && typeof WS.styleOfPlayer === 'function') {
+      try { return String(WS.styleOfPlayer(mc ? mc.player : null) || 'shield') } catch (eW0) {}
+    }
+    return 'shield'
+  }
 
   // 우측 아래 스킬 5종 슬롯 (Lv.1·5·10·20·30) — 24px 아이콘 · 4px 차 = 136px
   var SLOT_SZ = 24
@@ -969,9 +977,12 @@
   }
   function drawSkillSlots(g, font, w, h, now, st) {
     if (!S || !st.job) return
-    var rStyle = (String(st.job) === 'rogue') ? rogueStyleNow() : ''
+    var jobNow = String(st.job)
+    var rStyle = (jobNow === 'rogue') ? rogueStyleNow() : ''
+    var wStyle = (jobNow === 'warrior') ? warriorStyleNow() : ''
+    var listStyle = (jobNow === 'rogue') ? rStyle : ((jobNow === 'warrior') ? wStyle : '')
     var list = null
-    try { list = S.forJob(st.job, rStyle) } catch (eL) { list = null }
+    try { list = S.forJob(st.job, listStyle) } catch (eL) { list = null }
     if (!list || list.length === 0) return
     var count = list.length
     if (count > 5) count = 5
@@ -979,12 +990,13 @@
     var x0 = w - PADX - totalW
     var labelY = h - BOTTOM - 8
     var slotY = labelY - 3 - SLOT_SZ
-    // 도적 자세 색 — 단도=진홍 · 쌍도=자주 (무기 교체 시 5스킬·테두리·이름 색이 함께 바뀐다)
+    // 자세 색 — 도적: 단도=진홍 · 쌍도=자주 / 전사: 검방=황금 · 대검=호박-화염 (무기 교체 시 5스킬·테두리·이름 색이 함께 바뀐다)
     var accent = ''
-    if (String(st.job) === 'rogue') accent = (rStyle === 'dual') ? (0xFFE58AFF | 0) : (0xFFE5484D | 0)
-    // 도적 스킬 5슬롯 위 작은 자세 표시칩 — 단도 / 쌍도
-    if (String(st.job) === 'rogue') {
-      var tag = (rStyle === 'dual') ? '쌍도' : '단도'
+    if (jobNow === 'rogue') accent = (rStyle === 'dual') ? (0xFFE58AFF | 0) : (0xFFE5484D | 0)
+    else if (jobNow === 'warrior') accent = (wStyle === 'greatsword') ? (0xFFFF8C42 | 0) : (0xFFE7C96B | 0)
+    // 자세 표시칩 — 도적 5슬롯 위 단도/쌍도 · 전사 5슬롯 위 검방/대검
+    if (jobNow === 'rogue' || jobNow === 'warrior') {
+      var tag = (jobNow === 'rogue') ? ((rStyle === 'dual') ? '쌍도' : '단도') : ((wStyle === 'greatsword') ? '대검' : '검방')
       var tagW = 28, tagH = 9
       var tagX = x0 + totalW - tagW
       var tagY = slotY - 33
@@ -1014,9 +1026,9 @@
       // 슬롯 아래 스킬 이름 — 5칸이라 좁은 폭에 맞춰 축소(최소 0.6배, 넘치면 …)
       if (isPrimed) lcol = C.goldHi
       else lcol = locked ? C.greyDk : (noMana ? C.skyBlue : (rem > 0 ? C.creamDim : (accent || C.cream)))
-      // 도적은 긴 이름(그림자 잠행·심연의 쌍처형 등)이 잘리지 않게 최소 배율을 더 낮춘다
+      // 도적·전사는 긴 이름(그림자 잠행·심연의 쌍처형·수호 회전베기 등)이 잘리지 않게 최소 배율을 더 낮춘다
       drawCenteredFit(g, font, sk.name, sx + Math.round(SLOT_SZ / 2), labelY, SLOT_PITCH - 2, lcol, true,
-        (String(st.job) === 'rogue') ? 0.42 : 0.6)
+        (jobNow === 'rogue' || jobNow === 'warrior') ? 0.42 : 0.6)
     }
   }
 

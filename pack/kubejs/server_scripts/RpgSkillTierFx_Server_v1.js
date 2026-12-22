@@ -673,9 +673,172 @@
 
   // ══════════════════════════════════════════════════════════════
   // 전사
+  //   검방(shield) — 방패 강타 · 철벽 포효 · 불굴의 성벽
+  //   대검(greatsword) — 대지 분쇄 · 광전사의 포효 · 용암 일섬
   // ══════════════════════════════════════════════════════════════
-  // Lv.10 대지 분쇄 — 바닥 방사형 지그재그 균열선 9갈래 + 솟아오르는 흙·금빛 기둥 5개
+  // Lv.10 검방 · 방패 강타 — 전방으로 퍼지는 황금 원뿔 충격파 4겹 + 날개 레일 + 방패 문장
+  function fxShieldBash(p, phase, info) {
+    var pp = posOf(p)
+    if (!pp) return
+    var dir = (info && info.dir) ? info.dir : hLook(p)
+    var dx = num(dir.x, 0), dz = num(dir.z, 1)
+    var dl = sqrtSafe(dx * dx + dz * dz)
+    if (dl < 0.001) { dx = 0; dz = 1; dl = 1 }
+    dx = dx / dl; dz = dz / dl
+    var rx = -dz, rz = dx
+    var range = info ? num(info.range, 5.0) : 5.0
+    if (!(range > 1.5)) range = 5.0
+    var hits = info ? num(info.hits, 0) : 0
+    var ang = Math.atan2(dz, dx)
+    var cy = pp.y + 1.0
+    var i, f, d, side, span, qx, qz, t, dist, w
+    castEmblem(p, pp.x, pp.y + 0.05, pp.z, 1.8, PAL.gold, PAL.platinum, 'diamond')
+    // 전방 원뿔 충격파 4겹 — 발밑에서 멀어질수록 넓어지는 황금 호
+    for (i = 0; i < 4; i++) {
+      d = range * (0.22 + i * 0.24)
+      span = 0.42 + i * 0.30
+      arcDust(p, pp.x, cy - 0.35 + i * 0.06, pp.z, d, ang - span, ang + span, 9 + i * 2, (i % 2 === 0) ? PAL.gold : PAL.amber, 2.0, 'CRIT', 0.05, 0)
+    }
+    // 원뿔 날개 레일 — 좌우 가장자리 선 + 백열 심
+    for (i = 0; i < 2; i++) {
+      side = (i === 0) ? 1 : -1
+      for (f = 1; f <= 4; f++) {
+        t = f / 4
+        dist = range * t
+        w = 0.5 + 1.9 * t
+        qx = pp.x + dx * dist + rx * w * side
+        qz = pp.z + dz * dist + rz * w * side
+        dPoint(p, PAL.paleGold, qx, cy - 0.15, qz, 1.8, 'END_ROD')
+        dPoint(p, PAL.gold, pp.x + dx * dist + rx * w * 0.5 * side, cy - 0.1, pp.z + dz * dist + rz * w * 0.5 * side, 1.4, 'CRIT')
+      }
+    }
+    // 전방 방패 문장 + 충격 코어
+    shieldCrestDust(p, pp.x, pp.y + 0.65, pp.z, { x: dx, z: dz }, range * 0.45, 1.2, PAL.gold, PAL.platinum, 1.9, 1.2, 'CRIT')
+    ringDust(p, pp.x, pp.y + 0.1, pp.z, 1.3, 10, PAL.amber, 1.8, 'CRIT', 0.03, 0)
+    burstDust(p, pp.x + dx * range * 0.55, cy - 0.25, pp.z + dz * range * 0.55, 12, 0.15, 1.3, PAL.gold, PAL.whiteHot, 2.0, 1.1, 'CRIT')
+    fxParticle(p, 'CRIT', pp.x + dx * 2.0, cy, pp.z + dz * 2.0, 8, 0.8, 0.35, 0.8, 0.12)
+    fxParticle(p, 'ENCHANT', pp.x + dx * 1.6, cy, pp.z + dz * 1.6, 5, 0.6, 0.4, 0.6, 0.1)
+    fxParticle(p, 'CLOUD', pp.x + dx * 2.2, pp.y + 0.25, pp.z + dz * 2.2, 5, 0.9, 0.12, 0.9, 0.03)
+    if (hits > 0) fxParticle(p, 'DAMAGE_INDICATOR', pp.x + dx * 2.4, cy + 0.2, pp.z + dz * 2.4, 4, 0.5, 0.35, 0.5, 0.15)
+    fxSound(p, 'ITEM_SHIELD_BLOCK', 1.25, 0.8)
+    fxSound(p, 'BLOCK_ANVIL_LAND', 0.95, 0.7)
+    fxSound(p, 'ENTITY_PLAYER_ATTACK_KNOCKBACK', 0.95, 0.9)
+    fxSound(p, 'BLOCK_AMETHYST_BLOCK_CHIME', 0.8, 0.9)
+    fxSound(p, 'ENTITY_PLAYER_ATTACK_SWEEP', 1.1, 0.8)
+    fxFlash(p, pp, PAL.gold, PAL.paleGold, 0.09, 170, 1.3, 'hit', VFX_RADIUS)
+    shakeNear(p, hits > 0 ? 0.9 : 0.6, 210, 0)
+  }
+
+  // Lv.20 대검 · 광전사의 포효 — 붉은-호박 화염 폭발 링 3겹 + 불기둥 8개 + 불티 소용돌이
+  function fxBerserkerRoar(p, phase, info) {
+    var pp = posOf(p)
+    if (!pp) return
+    var r = info ? num(info.radius, 5) : 5
+    if (!(r > 1.5)) r = 5
+    var hits = info ? num(info.hits, 0) : 0
+    var i, a, rad, px, pz, hh
+    castEmblem(p, pp.x, pp.y + 0.05, pp.z, 2.0, PAL.pyroOrange, PAL.pyroRed, 'tri')
+    // 붉은-호박 화염 폭발 링 3겹 (발밑 → 바깥으로 퍼짐)
+    ringDust(p, pp.x, pp.y + 0.22, pp.z, r * 0.38, 14, PAL.pyroRed, 2.1, 'FLAME', 0.08, 0)
+    ringDust(p, pp.x, pp.y + 0.5, pp.z, r * 0.68, 18, PAL.pyroOrange, 2.2, 'FLAME', 0.12, 0.35)
+    ringDust(p, pp.x, pp.y + 0.8, pp.z, r * 0.96, 22, PAL.amber, 2.0, 'FLAME', 0.16, 0.7)
+    ringDust(p, pp.x, pp.y + 0.12, pp.z, r * 0.5, 10, PAL.pyroGold, 1.4, 'CRIT', 0.04, 0.2)
+    // 주변 불기둥 8개 — 삼각 화염 기둥
+    for (i = 0; i < 8; i++) {
+      a = i * Math.PI * 2 / 8 + 0.25
+      rad = r * 0.82
+      px = pp.x + cosSafe(a) * rad
+      pz = pp.z + sinSafe(a) * rad
+      for (hh = 0; hh < 3; hh++) {
+        dPoint(p, (hh === 0) ? PAL.pyroRed : ((hh === 1) ? PAL.pyroOrange : PAL.pyroGold), px + (rnd() * 2 - 1) * 0.1, pp.y + 0.35 + hh * 0.6, pz + (rnd() * 2 - 1) * 0.1, 1.9 - hh * 0.2, 'FLAME')
+      }
+      dPoint(p, PAL.whiteHot, px, pp.y + 2.15, pz, 1.2, 'END_ROD')
+      fxParticle(p, 'FLAME', px, pp.y + 0.5, pz, 2, 0.18, 0.35, 0.18, 0.05)
+    }
+    // 시전자 불꽃 오라 소용돌이 + 불티
+    spiralDust(p, pp.x, pp.y + 0.3, pp.z, 1.7, 0.45, 1.6, 14, 2.4, PAL.pyroOrange, 1.8, 'FLAME', 0)
+    spiralDust(p, pp.x, pp.y + 0.3, pp.z, 1.3, 0.35, 1.4, 10, 2.2, PAL.pyroGold, 1.4, 'CRIT', Math.PI)
+    burstDust(p, pp.x, pp.y + 1.0, pp.z, 14, 0.15, 1.4, PAL.pyroOrange, PAL.whiteHot, 2.0, 1.1, 'FLAME')
+    lineDust(p, pp.x, pp.y + 0.4, pp.z, pp.x, pp.y + 2.6, pp.z, 8, PAL.pyroGold, 2.0, 'FLAME')
+    fxParticle(p, 'FLAME', pp.x, pp.y + 1.2, pp.z, 10, 0.9, 0.7, 0.9, 0.08)
+    fxParticle(p, 'LAVA', pp.x, pp.y + 0.4, pp.z, 4, r * 0.4, 0.1, r * 0.4, 0.01)
+    fxParticle(p, 'SMOKE', pp.x, pp.y + 1.6, pp.z, 5, 0.7, 0.5, 0.7, 0.03)
+    fxParticle(p, 'CRIT', pp.x, pp.y + 1.2, pp.z, 6, r * 0.4, 0.4, r * 0.4, 0.12)
+    if (hits > 0) fxParticle(p, 'DAMAGE_INDICATOR', pp.x, pp.y + 1.5, pp.z, 4, 0.6, 0.4, 0.6, 0.15)
+    fxSound(p, 'ENTITY_BLAZE_SHOOT', 1.25, 0.75)
+    fxSound(p, 'ITEM_FIRECHARGE_USE', 1.1, 0.8)
+    fxSound(p, 'ENTITY_GENERIC_EXPLODE', 0.9, 0.7)
+    fxSound(p, 'ITEM_TRIDENT_RIPTIDE_2', 0.85, 0.7)
+    fxSound(p, 'ENTITY_PLAYER_ATTACK_STRONG', 0.95, 0.75)
+    fxFlash(p, pp, PAL.pyroOrange, PAL.pyroRed, 0.11, 200, 1.8, 'hit', VFX_RADIUS)
+    shakeNear(p, 0.85, 220, 0)
+  }
+
+  // Lv.30 검방 · 불굴의 성벽 (궁극기) — 주변 8칸 거대 황금 육각 성벽 돔 + 성채 기둥 + 충격파
+  function fxUnbreakableWall(p, phase, info) {
+    var pp = posOf(p)
+    if (!pp) return
+    var r = info ? num(info.radius, 8) : 8
+    if (!(r > 2.5)) r = 8
+    var hits = info ? num(info.hits, 0) : 0
+    var affected = info ? num(info.affected, 1) : 1
+    var k, i, f, a0, a1, x0, z0, x1, z1, px, py, pz, h, sgn
+    castEmblem(p, pp.x, pp.y + 0.05, pp.z, 2.4, PAL.gold, PAL.platinum, 'hex')
+    // 발밑 육각 결계진 2겹
+    hexDust(p, pp.x, pp.y + 0.08, pp.z, r * 0.96, PAL.amber, 2.0, 'CRIT', 0)
+    hexDust(p, pp.x, pp.y + 0.12, pp.z, r * 0.62, PAL.gold, 1.6, 'CRIT', 0.3)
+    // 거대 황금 육각 성벽 — 6개 면마다 성채 기둥 4개 (외곽 호박 · 안쪽 황금 · 꼭대기 백금)
+    var wallH = 2.6
+    for (k = 0; k < 6; k++) {
+      a0 = k * Math.PI / 3
+      a1 = (k + 1) * Math.PI / 3
+      x0 = pp.x + cosSafe(a0) * r * 0.92; z0 = pp.z + sinSafe(a0) * r * 0.92
+      x1 = pp.x + cosSafe(a1) * r * 0.92; z1 = pp.z + sinSafe(a1) * r * 0.92
+      // 성벽 면 위 기둥 4개
+      for (i = 0; i < 4; i++) {
+        f = (i + 0.5) / 4
+        px = x0 + (x1 - x0) * f; pz = z0 + (z1 - z0) * f
+        for (h = 0; h < 4; h++) {
+          py = pp.y + 0.2 + wallH * (h / 3)
+          dPoint(p, (h < 2) ? PAL.amber : PAL.gold, px, py, pz, 2.1, 'CRIT')
+          if (h === 3) dPoint(p, PAL.platinum, px, py + 0.15, pz, 1.4, 'END_ROD')
+        }
+      }
+      // 성벽 상단 횡목 (면을 잇는 선)
+      for (i = 0; i < 4; i++) {
+        f = i / 3
+        dPoint(p, PAL.paleGold, x0 + (x1 - x0) * f, pp.y + 0.2 + wallH, z0 + (z1 - z0) * f, 1.8, 'END_ROD')
+      }
+      // 모서리 성채 망루 — 양옆으로 기둥
+      for (sgn = -1; sgn <= 1; sgn += 2) {
+        dPoint(p, PAL.whiteHot, x0 + sgn * 0.12, pp.y + wallH + 0.35, z0, 1.5, 'END_ROD')
+      }
+    }
+    // 성벽 안쪽 등 돔 껍질
+    domeDust(p, pp.x, pp.y + 0.25, pp.z, r * 0.86, 6, 2, PAL.gold, PAL.amber, 1.6, 1.2, 'CRIT', 0.3)
+    // 중앙 승천 황금 기둥 + 방패 문장
+    lineDust(p, pp.x, pp.y + 0.3, pp.z, pp.x, pp.y + 3.2, pp.z, 9, PAL.gold, 2.2, 'END_ROD')
+    shieldCrestDust(p, pp.x, pp.y + 1.0, pp.z, hLook(p), 1.8, 1.6, PAL.gold, PAL.paleGold, 2.2, 1.4, 'CRIT')
+    burstDust(p, pp.x, pp.y + 1.3, pp.z, 14, 0.2, 2.0, PAL.gold, PAL.whiteHot, 2.1, 1.2, 'CRIT')
+    fxParticle(p, 'TOTEM_OF_UNDYING', pp.x, pp.y + 1.4, pp.z, 5, 0.6, 0.7, 0.6, 0.05)
+    fxParticle(p, 'ENCHANT', pp.x, pp.y + 1.2, pp.z, 8, 2.2, 1.0, 2.2, 0.25)
+    fxParticle(p, 'END_ROD', pp.x, pp.y + 0.6, pp.z, 6, r * 0.5, 0.1, r * 0.5, 0.02)
+    fxParticle(p, 'CRIT', pp.x, pp.y + 1.2, pp.z, 6, r * 0.4, 0.5, r * 0.4, 0.12)
+    if (affected > 1) fxParticle(p, 'HEART', pp.x, pp.y + 1.8, pp.z, 2, 0.4, 0.3, 0.4, 0.02)
+    if (hits > 0) fxParticle(p, 'DAMAGE_INDICATOR', pp.x, pp.y + 1.6, pp.z, 4, 1.2, 0.4, 1.2, 0.15)
+    fxSound(p, 'BLOCK_BEACON_ACTIVATE', 1.35, 0.8)
+    fxSound(p, 'ITEM_SHIELD_BLOCK', 1.3, 0.65)
+    fxSound(p, 'BLOCK_ANVIL_LAND', 1.0, 0.6)
+    fxSound(p, 'ITEM_TRIDENT_RIPTIDE_3', 0.9, 0.65)
+    fxSound(p, 'BLOCK_AMETHYST_BLOCK_CHIME', 1.1, 1.0)
+    fxSound(p, 'ENTITY_GENERIC_EXPLODE', 0.95, 0.7)
+    fxFlash(p, pp, PAL.gold, PAL.paleGold, 0.15, 260, 2.5, 'ult', VFX_RADIUS)
+    shakeNear(p, 1.1, 320, 24)
+  }
+
+  // Lv.10 대검 · 대지 분쇄 — 바닥 방사형 지그재그 균열선 9갈래 + 솟아오르는 흙·금빛 기둥 5개
   function fxEarthShatter(p, phase, info) {
+    if (info && String(info.style || '') === 'shield') { fxShieldBash(p, phase, info); return }
     var pp = posOf(p)
     if (!pp) return
     var x = info ? num(info.x, pp.x + 3) : pp.x + 3
@@ -726,8 +889,9 @@
     shakeNear(p, hits > 0 ? 1.0 : 0.85, 230, 0)
   }
 
-  // Lv.20 철벽 포효 — 방패 위 황금 방패 문양 + 두 겹 돔 껍질 확장 (경선·위도 고리)
+  // Lv.20 검방 · 철벽 포효 — 방패 위 황금 방패 문양 + 두 겹 돔 껍질 확장 (경선·위도 고리) + 흡수 보호막
   function fxIronRoar(p, phase, info) {
+    if (info && String(info.style || '') === 'greatsword') { fxBerserkerRoar(p, phase, info); return }
     var pp = posOf(p)
     if (!pp) return
     var r = info ? num(info.radius, 7) : 7
@@ -758,8 +922,9 @@
     shakeNear(p, 0.7, 200, 0)
   }
 
-  // Lv.30 용암 일섬 (궁극기) — 전방 14칸 지면을 가르는 두꺼운 직선 화염 검기 (지면 화염 균열 + 불기둥 벽)
+  // Lv.30 대검 · 용암 일섬 (궁극기) — 전방 14칸 지면을 가르는 두꺼운 직선 화염 검기 (지면 화염 균열 + 불기둥 벽)
   function fxLavaCleave(p, phase, info) {
+    if (info && String(info.style || '') === 'shield') { fxUnbreakableWall(p, phase, info); return }
     var pp = posOf(p)
     if (!pp) return
     var eyeY = eyeYOf(p, pp)
@@ -1746,6 +1911,7 @@
   // ── 상위 스킬 라우팅 ─────────────────────────────────────────────
   var TIER_IDS = {
     earth_shatter: 1, iron_roar: 1, lava_cleave: 1,
+    earth_shatter_greatsword: 1, iron_roar_greatsword: 1, lava_cleave_greatsword: 1,
     venom_flurry: 1, smoke_veil: 1, abyss_exec: 1,
     venom_flurry_dual: 1, smoke_veil_dual: 1, abyss_exec_dual: 1,
     gale_rain: 1, vine_snare: 1, star_meteor: 1,
@@ -1753,7 +1919,8 @@
     pure_talisman: 1, spirit_totem: 1, immortal_palace: 1
   }
   var ULT_IDS = {
-    lava_cleave: 1, abyss_exec: 1, abyss_exec_dual: 1, star_meteor: 1, thunder_storm: 1, immortal_palace: 1
+    lava_cleave: 1, lava_cleave_greatsword: 1, abyss_exec: 1, abyss_exec_dual: 1,
+    star_meteor: 1, thunder_storm: 1, immortal_palace: 1
   }
   function hasTier(id) { return !!TIER_IDS[String(id || '')] }
 
@@ -1769,9 +1936,14 @@
       id = id.substring(0, id.length - 5)
       if (!args.style) args.style = 'dual'
     }
+    // 대검 id(_greatsword) 로 직접 들어와도 같은 fx 함수에 style:'greatsword' 로 연결한다
+    if (id.length > 11 && id.substring(id.length - 11) === '_greatsword') {
+      id = id.substring(0, id.length - 11)
+      if (!args.style) args.style = 'greatsword'
+    }
     SEED = nextSeed()
     RNG = SEED
-    beginFx(!!ULT_IDS[id] || (args.style === 'dual' && id === 'abyss_exec'))
+    beginFx(!!ULT_IDS[id] || (args.style === 'dual' && id === 'abyss_exec') || (args.style === 'greatsword' && id === 'lava_cleave'))
     if (id === 'earth_shatter') { fxEarthShatter(p, phase, args); return }
     if (id === 'iron_roar') { fxIronRoar(p, phase, args); return }
     if (id === 'lava_cleave') { fxLavaCleave(p, phase, args); return }

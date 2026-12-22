@@ -60,19 +60,25 @@ global.RpgSkill = (function () {
   // coef: 피해/회복 계수 · manaPower: 소모 마나 1당 더해지는 피해(회복량) — 법사·도사만 0 초과, 물리 직업은 0
   // range/radius: 블록 단위 · effectShort: 능력치 탭 한 줄 요약
   var SKILLS = [
+    // ── 전사 검방(한손 검+방패 탱킹·보호) 트리 — 2026-12-22 검방/대검 분리 ─────────
+    //   · 기존 id(shield_rush·whirl_slash·earth_shatter·iron_roar·lava_cleave)는 검방 트리 id 로 유지하고,
+    //     대검 트리는 GREATSWORD_SKILLS 배열에 '_greatsword' 접미사 id 로 정의한다(RpgWarriorStyle_Shared_v1.js 단일 출처).
+    //   · 검방은 방패 돌진·회전베기·강타·철벽 포효·불굴의 성벽 — 피해 + 넉백 + 둔화 + 파티 저항·흡수.
+    //   · 두 트리의 합계 피해량·마나는 기존 밸런스와 비슷하게 맞췄다.
     {
-      id: 'shield_rush', job: 'warrior', slot: 0, name: '방패 돌진', unlock: 1,
-      trigger: 'shield_attack', triggerShort: '방패로 막은 뒤 공격', triggerLong: '방패로 공격을 막은 뒤 2.5초 안에 공격',
+      id: 'shield_rush', baseId: 'shield_rush', style: 'shield', job: 'warrior', slot: 0, name: '방패 돌진', unlock: 1,
+      trigger: 'shield_attack', triggerShort: '방패로 막은 뒤 공격', triggerLong: '방패로 공격을 막은 뒤 2.5초 안에 공격 — 방패벽 돌진',
       cooldownMs: 7000, cooldownSec: 7, manaCost: 10,
       coef: 2.8, manaPower: 0, range: 5, radius: 2.2, knockback: 1.15,
-      effectShort: '5칸 돌진 · 280% 피해 · 넉백', effectLong: '바라보는 방향으로 5칸 돌진하며 지나가는 적에게 공격력 280% 피해와 넉백'
+      resistTicks: 60, resistAmp: 0, fxStyle: 'shield',
+      effectShort: '5칸 방패벽 돌진 · 280% · 넉백 · 3초 저항', effectLong: '바라보는 방향으로 5칸 방패벽 돌진 — 지나가는 적에게 공격력 280% 피해와 넉백, 3초간 저항(받는 피해 -20%)'
     },
     {
-      id: 'whirl_slash', job: 'warrior', slot: 1, name: '회전 베기', unlock: 5,
-      trigger: 'crouch_attack', triggerShort: '웅크리고 공격', triggerLong: '웅크린 채(Shift) 공격',
+      id: 'whirl_slash', baseId: 'whirl_slash', style: 'shield', job: 'warrior', slot: 1, name: '수호 회전베기', unlock: 5,
+      trigger: 'crouch_attack', triggerShort: '웅크리고 공격', triggerLong: '웅크린 채(Shift) 공격 — 360° 수호 회전베기',
       cooldownMs: 6000, cooldownSec: 6, manaCost: 15,
-      coef: 1.1, manaPower: 0, range: 4.5, radius: 4.5, knockback: 0.35,
-      effectShort: '반경 4.5칸 · 110% 피해', effectLong: '내 둘레 4.5칸 안 모든 적에게 공격력 110% 피해'
+      coef: 1.1, manaPower: 0, range: 4.0, radius: 4.0, knockback: 0.85, fxStyle: 'shield',
+      effectShort: '360° 반경 4칸 · 110% · 주변 넉백', effectLong: '내 둘레 4칸 안 모든 적에게 공격력 110% 피해와 강한 넉백 — 백금-황금 링'
     },
     // ── 도적 단도(한손 암살) 트리 — 2026-12-22 단도/쌍도 분리 ──────────
     //   · 기존 id(backstab·shadow_step·venom_flurry·smoke_veil·abyss_exec)는 단도 트리 id 로 유지하고,
@@ -142,25 +148,26 @@ global.RpgSkill = (function () {
     //   물리 직업(전사·도적·궁수)은 마나를 쓰지만 마나 비례 추가 피해(manaPower)는 0 이다.
     //   ult: true = Lv.30 궁극기 (비네트 플래시·FOV 줌 킥·묵직한 사운드).
     {
-      id: 'earth_shatter', job: 'warrior', slot: 2, unlock: 10, name: '대지 분쇄', tier: 10,
-      trigger: 'key_only', triggerShort: '지정 키 · 전방 지진', triggerLong: '스킬 탭에서 지정한 키 — 바라보는 앞쪽에 원형 지진 충격파, 짧은 에어본',
+      id: 'earth_shatter', baseId: 'earth_shatter', style: 'shield', job: 'warrior', slot: 2, unlock: 10, name: '방패 강타', tier: 10,
+      trigger: 'key_only', triggerShort: '지정 키 · 황금 원뿔 충격', triggerLong: '스킬 탭에서 지정한 키 — 전방 황금 원뿔 충격파, 짧은 둔화와 방패 방어 상승',
       cooldownMs: 10000, cooldownSec: 10, manaCost: 20,
-      coef: 3.6, manaPower: 0, range: 5.5, radius: 3.5, knockback: 0.3, airLift: 0.55,
-      effectShort: '전방 지진 · 반경 3.5칸 · 360% · 에어본', effectLong: '바라보는 방향 5.5칸 지점에 반경 3.5칸 지진 충격파 — 공격력 360% 피해와 짧은 에어본(띄우기)'
+      coef: 2.4, manaPower: 0, range: 5.0, radius: 3.2, knockback: 0.4,
+      slowTicks: 60, slowAmp: 1, resistTicks: 80, resistAmp: 0, fxStyle: 'shield',
+      effectShort: '원뿔 강타 · 240% · 둔화 II 3초 · 저항 4초', effectLong: '바라보는 방향 5칸 지점 원뿔 범위에 공격력 240% 피해와 3초 둔화(Slowness II) — 나에게 4초 저항(받는 피해 -20%)'
     },
     {
-      id: 'iron_roar', job: 'warrior', slot: 3, unlock: 20, name: '철벽 포효', tier: 20,
-      trigger: 'key_only', triggerShort: '지정 키 · 황금 파동', triggerLong: '스킬 탭에서 지정한 키 — 주변 황금 파동과 함께 나와 파티원에게 방어 상승(Resistance) 버프',
+      id: 'iron_roar', baseId: 'iron_roar', style: 'shield', job: 'warrior', slot: 3, unlock: 20, name: '철벽 포효', tier: 20,
+      trigger: 'key_only', triggerShort: '지정 키 · 황금 방패 돔', triggerLong: '스킬 탭에서 지정한 키 — 거대 황금 방패 돔과 함께 나와 파티원에게 저항·흡수 버프',
       cooldownMs: 16000, cooldownSec: 16, manaCost: 25,
-      coef: 0, manaPower: 0, range: 7, radius: 7, durationTicks: 200, reduce: 0.2, resistAmp: 0,
-      effectShort: '주변 7칸 · 10초 방어 상승(저항 I · 피해 -20%)', effectLong: '주변 7칸 황금 파동 — 나와 파티원에게 10초 방어 상승(Resistance I, 받는 피해 -20%)'
+      coef: 0, manaPower: 0, range: 7, radius: 7, durationTicks: 200, reduce: 0.2, resistAmp: 0, absorbAmp: 1, fxStyle: 'shield',
+      effectShort: '주변 7칸 · 10초 저항 I · 흡수 I(+4)', effectLong: '주변 7칸 거대 황금 방패 돔 — 나와 파티원에게 10초 저항 I(받는 피해 -20%)와 흡수 I(보호막 +4)'
     },
     {
-      id: 'lava_cleave', job: 'warrior', slot: 4, unlock: 30, name: '용암 일섬', tier: 30, ult: true,
-      trigger: 'key_only', triggerShort: '지정 키 · 궁극기', triggerLong: '스킬 탭에서 지정한 키 — 전방 14칸 직선으로 거대한 화염-황금 참격파 (궁극기)',
+      id: 'lava_cleave', baseId: 'lava_cleave', style: 'shield', job: 'warrior', slot: 4, unlock: 30, name: '불굴의 성벽', tier: 30, ult: true,
+      trigger: 'key_only', triggerShort: '지정 키 · 궁극기', triggerLong: '스킬 탭에서 지정한 키 — 주변 거대 황금 성벽 결계 전개, 적 피해·넉백과 파티 강한 저항·흡수 (궁극기)',
       cooldownMs: 22000, cooldownSec: 22, manaCost: 35,
-      coef: 6.5, manaPower: 0, range: 14, radius: 2.4, knockback: 0.6,
-      effectShort: '전방 14칸 화염 참격파 · 650% (궁극기)', effectLong: '바라보는 방향 14칸 직선 위 모든 적에게 공격력 650% 피해와 넉백 — 거대한 화염-황금 참격파(지형 파괴 없음)'
+      coef: 3.6, manaPower: 0, range: 8, radius: 8, knockback: 1.2, durationTicks: 160, resistAmp: 1, absorbAmp: 1, fxStyle: 'shield',
+      effectShort: '반경 8칸 성벽 · 360% · 저항 II·흡수 II (궁극기)', effectLong: '주변 8칸에 거대 황금 육각 성벽 결계를 펼쳐 적에게 공격력 360% 피해와 강한 넉백 — 나와 파티원에게 8초 저항 II(받는 피해 -40%)와 흡수 II(보호막 +8)'
     },
     {
       id: 'venom_flurry', baseId: 'venom_flurry', style: 'single', job: 'rogue', slot: 2, unlock: 10, name: '맹독 찌르기', tier: 10,
@@ -289,13 +296,56 @@ global.RpgSkill = (function () {
     }
   ]
 
-  // forJob(jobId, style) — style 은 도적에만 의미가 있다('single' 기본 · 'dual' 이면 쌍도 트리 5종).
+  // ── 전사 대검(양손 대검 파쇄·광전사) 트리 5종 — 검방 트리와 같은 5슬롯(Lv.1·5·10·20·30)을 대검 전용으로 채운다 ──
+  //   id = 검방 id + '_greatsword' · baseId = 검방 id · style = 'greatsword'
+  //   실행: RpgSkill_Server_v1.js(1·5슬롯) · RpgSkillTier_Server_v1.js(10·20·30슬롯) · 연출: RpgSkill*Fx_Server_v1.js
+  var GREATSWORD_SKILLS = [
+    {
+      id: 'shield_rush_greatsword', baseId: 'shield_rush', style: 'greatsword', job: 'warrior', slot: 0, name: '파쇄 도약', unlock: 1,
+      trigger: 'attack', triggerShort: '공격 적중 시 도약 강타', triggerLong: '대상을 공격하면 전방으로 짧게 도약해 내려찍는 충격파 — 바닥 균열과 호박 스파크',
+      cooldownMs: 7000, cooldownSec: 7, manaCost: 10,
+      coef: 3.1, manaPower: 0, range: 4.5, radius: 3.0, knockback: 0.5, airLift: 0.22, hits: 1, fxStyle: 'greatsword',
+      effectShort: '전방 4.5칸 도약 강타 · 반경 3칸 310% · 넉백', effectLong: '바라보는 방향 4.5칸까지 짧게 도약해 내려찍기 — 착지점 반경 3칸 적에게 공격력 310% 피해와 넉백(바닥 균열 + 호박 스파크)'
+    },
+    {
+      id: 'whirl_slash_greatsword', baseId: 'whirl_slash', style: 'greatsword', job: 'warrior', slot: 1, name: '거인 횡베기', unlock: 5,
+      trigger: 'crouch_attack', triggerShort: '웅크리고 공격', triggerLong: '웅크린 채(Shift) 공격 — 전방 넓은 부채꼴 초거대 1타 강타',
+      cooldownMs: 6000, cooldownSec: 6, manaCost: 15,
+      coef: 1.9, manaPower: 0, range: 5.5, radius: 5.5, coneDeg: 150, coneDot: 0.2588, knockback: 0.6, fxStyle: 'greatsword',
+      effectShort: '전방 150° 부채꼴 · 5.5칸 · 190% 강타', effectLong: '바라보는 방향 150° 넓은 부채꼴 5.5칸 안 모든 적에게 공격력 190% 피해와 넉백 — 두꺼운 화염-호박 초승달'
+    },
+    {
+      id: 'earth_shatter_greatsword', baseId: 'earth_shatter', style: 'greatsword', job: 'warrior', slot: 2, unlock: 10, name: '대지 분쇄', tier: 10,
+      trigger: 'key_only', triggerShort: '지정 키 · 방사형 균열', triggerLong: '스킬 탭에서 지정한 키 — 바닥 방사형 균열선과 강한 에어본(띄우기) 고배율 한방',
+      cooldownMs: 10000, cooldownSec: 10, manaCost: 20,
+      coef: 4.2, manaPower: 0, range: 5.5, radius: 3.5, knockback: 0.3, airLift: 0.85, fxStyle: 'greatsword',
+      effectShort: '대지 분쇄 · 반경 3.5칸 · 420% · 강한 에어본', effectLong: '바라보는 방향 5.5칸 지점에 반경 3.5칸 방사형 균열 충격파 — 공격력 420% 피해와 강한 에어본(띄우기)'
+    },
+    {
+      id: 'iron_roar_greatsword', baseId: 'iron_roar', style: 'greatsword', job: 'warrior', slot: 3, unlock: 20, name: '광전사의 포효', tier: 20,
+      trigger: 'key_only', triggerShort: '지정 키 · 화염 폭발 링', triggerLong: '스킬 탭에서 지정한 키 — 붉은-호박 화염 폭발 링과 함께 공격력(힘)·화염 오라 집중',
+      cooldownMs: 16000, cooldownSec: 16, manaCost: 25,
+      coef: 1.0, manaPower: 0, range: 5, radius: 5, durationTicks: 200, strengthAmp: 0, fxStyle: 'greatsword',
+      effectShort: '화염 폭발 100% · 10초 힘 I(+3) · 오라', effectLong: '붉은-호박 화염 폭발 링으로 주변 5칸 적에게 공격력 100% 피해 — 10초간 힘 I(공격력 +3)와 화염 오라 획득'
+    },
+    {
+      id: 'lava_cleave_greatsword', baseId: 'lava_cleave', style: 'greatsword', job: 'warrior', slot: 4, unlock: 30, name: '용암 일섬', tier: 30, ult: true,
+      trigger: 'key_only', triggerShort: '지정 키 · 궁극기', triggerLong: '스킬 탭에서 지정한 키 — 전방 14칸 지면을 가르는 초거대 화염-황금 검기 (궁극기)',
+      cooldownMs: 22000, cooldownSec: 22, manaCost: 35,
+      coef: 6.5, manaPower: 0, range: 14, radius: 2.4, knockback: 0.6, fxStyle: 'greatsword',
+      effectShort: '전방 14칸 참격 · 650% · 넉백 (궁극기)', effectLong: '바라보는 방향 14칸 지면을 가르는 초거대 화염-황금 검기 — 직선 위 모든 적에게 공격력 650% 피해와 넉백(지형 파괴 없음)'
+    }
+  ]
+
+  // forJob(jobId, style) — style 은 도적('single'/'dual') · 전사('shield'/'greatsword')에 의미가 있다.
   //   다른 직업은 style 을 무시하고 항상 기존 5종을 돌려준다.
   function forJob(jobId, style) {
     var out = []
     var s = String(jobId || '')
-    var wantDual = (s === 'rogue' && String(style || '') === 'dual')
-    var src = wantDual ? DUAL_SKILLS : SKILLS
+    var st = String(style || '')
+    var src = SKILLS
+    if (s === 'rogue' && st === 'dual') src = DUAL_SKILLS
+    else if (s === 'warrior' && st === 'greatsword') src = GREATSWORD_SKILLS
     for (var i = 0; i < src.length; i++) {
       if (src[i].job === s) out.push(src[i])
     }
@@ -304,7 +354,9 @@ global.RpgSkill = (function () {
   }
   function forJobStyle(jobId, style) {
     var j = String(jobId || '')
-    return forJob(j, (j === 'rogue') ? String(style || 'single') : '')
+    if (j === 'rogue') return forJob(j, String(style || 'single'))
+    if (j === 'warrior') return forJob(j, String(style || 'shield'))
+    return forJob(j, '')
   }
   function allForJob(jobId) {
     var j = String(jobId || '')
@@ -312,6 +364,9 @@ global.RpgSkill = (function () {
     if (j === 'rogue') {
       var d = forJob('rogue', 'dual')
       for (var i = 0; i < d.length; i++) out.push(d[i])
+    } else if (j === 'warrior') {
+      var g = forJob('warrior', 'greatsword')
+      for (var k = 0; k < g.length; k++) out.push(g[k])
     }
     return out
   }
@@ -320,6 +375,7 @@ global.RpgSkill = (function () {
     var i
     for (i = 0; i < SKILLS.length; i++) out.push(SKILLS[i])
     for (i = 0; i < DUAL_SKILLS.length; i++) out.push(DUAL_SKILLS[i])
+    for (i = 0; i < GREATSWORD_SKILLS.length; i++) out.push(GREATSWORD_SKILLS[i])
     return out
   }
   function byId(id) {
@@ -330,6 +386,9 @@ global.RpgSkill = (function () {
     }
     for (i = 0; i < DUAL_SKILLS.length; i++) {
       if (DUAL_SKILLS[i].id === s) return DUAL_SKILLS[i]
+    }
+    for (i = 0; i < GREATSWORD_SKILLS.length; i++) {
+      if (GREATSWORD_SKILLS[i].id === s) return GREATSWORD_SKILLS[i]
     }
     return null
   }
@@ -375,6 +434,7 @@ global.RpgSkill = (function () {
     WEAPON_ATK_FIX: WEAPON_ATK_FIX,
     SKILLS: SKILLS,
     DUAL_SKILLS: DUAL_SKILLS,
+    GREATSWORD_SKILLS: GREATSWORD_SKILLS,
     forJob: forJob,
     forJobStyle: forJobStyle,
     allForJob: allForJob,

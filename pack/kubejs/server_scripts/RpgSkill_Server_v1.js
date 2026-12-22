@@ -59,6 +59,10 @@
   function safe(label, fn) {
     try { return fn() } catch (e) { warnOnce(label, e); return null }
   }
+  function num0(v, defVal) {
+    var n = Number(v)
+    return isFinite(n) ? n : defVal
+  }
   function loadClass(name) {
     try { return Java.loadClass(name) } catch (e) { return null }
   }
@@ -335,6 +339,34 @@
     if (typeof skillOrId === 'string') return S.byId(skillOrId)
     return skillOrId || null
   }
+  // 전사 무기 자세(검방/대검) — RpgWarriorStyle_Shared_v1.js 단일 출처
+  function warriorStyleOf(p) {
+    var WS = (typeof global !== 'undefined' && global) ? global.RpgWarriorStyle : null
+    if (WS && typeof WS.styleOfPlayer === 'function') {
+      try { return WS.styleOfPlayer(p) } catch (eW0) {}
+    }
+    return 'shield'
+  }
+  function resolveWarriorSkill(p, skillOrId) {
+    var WS = (typeof global !== 'undefined' && global) ? global.RpgWarriorStyle : null
+    if (WS && typeof WS.resolveSkillForPlayer === 'function') {
+      try {
+        var r = WS.resolveSkillForPlayer(p, skillOrId)
+        if (r) return r
+      } catch (eW1) {}
+    }
+    if (typeof skillOrId === 'string') return S.byId(skillOrId)
+    return skillOrId || null
+  }
+  // 바닐라 상태이상 — 상위 스킬 서버(RpgSkillTier_Server_v1.js)의 addEffect 를 빌린다(없으면 조용히 false).
+  function addEffectFor(target, names, ticks, amp) {
+    if (!target) return false
+    var T = (S.srv && S.srv.tier) ? S.srv.tier : null
+    if (T && typeof T.addEffect === 'function') {
+      try { return !!T.addEffect(target, names, ticks, amp) } catch (eEf) {}
+    }
+    return false
+  }
 
   // ── 대상 찾기 ────────────────────────────────────────────────────
   function isAttackableMob(p, e) {
@@ -582,8 +614,8 @@
   }
 
   // ── 스킬 효과 ────────────────────────────────────────────────────
+  // 전사 · 검방 Lv.1 방패 돌진 — 방패벽 돌진 + 넉백 + 짧은 본인 저항
   function castShieldRush(p, jobId, skill) {
-    var lv = p.level
     var pos = posOf(p)
     if (!pos) return false
     var h = hLookVec(p)
@@ -611,18 +643,71 @@
         try { p.hasImpulse = true } catch (eImp) {}
       }
     } catch (eDash) { warnOnce('dash', eDash) }
+    // 짧은 본인 저항 보너스 — 방패로 받치는 3초
+    var rTicks = num0(skill.resistTicks, 60)
+    if (rTicks > 0) addEffectFor(p, ['DAMAGE_RESISTANCE', 'RESISTANCE'], rTicks, num0(skill.resistAmp, 0))
     fxParticle(p, 'SWEEP_ATTACK', pos.x + h.x * 1.5, pos.y + 1.0, pos.z + h.z * 1.5, 6, 0.6, 0.3, 0.6, 0.0)
     fxParticle(p, 'CLOUD', pos.x + h.x * 1.0, pos.y + 0.3, pos.z + h.z * 1.0, 10, 0.5, 0.2, 0.5, 0.05)
     fxParticle(p, 'CRIT', pos.x + h.x * 2.0, pos.y + 1.0, pos.z + h.z * 2.0, 8, 0.6, 0.4, 0.6, 0.2)
     fxSound(p, 'ITEM_SHIELD_BLOCK', 1.0, 0.9)
     fxSound(p, 'ENTITY_PLAYER_ATTACK_SWEEP', 1.3, 0.8)
-    fxEmit(p, 'shield_rush', hits > 0 ? 'hit' : 'cast', { hits: hits, dir: h })
+    fxEmit(p, 'shield_rush', hits > 0 ? 'hit' : 'cast', { style: 'shield', hits: hits, dir: h })
     return true
   }
+  // 전사 · 대검 Lv.1 파쇄 도약 — 전방 짧은 도약 후 내려찍기 충격파 (바닥 균열 + 호박 스파크)
+  function castGreatswordLeap(p, jobId, skill) {
+    var pos = posOf(p)
+    if (!pos) return false
+    var h = hLookVec(p)
+    var reach = num0(skill.range, 4.5)
+    if (!(reach > 1.5)) reach = 4.5
+    var cx = pos.x + h.x * reach
+    var cz = pos.z + h.z * reach
+    var r = num0(skill.radius, 3.0)
+    if (!(r > 1.0)) r = 3.0
+    var list = entitiesAround(p)
+    var dmg = powerOf(p, jobId, skill)
+    var hits = 0
+    var i
+    for (i = 0; i < list.length; i++) {
+      var e = list[i]
+      if (!isAttackableMob(p, e)) continue
+      var ep = posOf(e)
+      if (!ep) continue
+      var dx = ep.x - cx, dz = ep.z - cz
+      if (dx * dx + dz * dz > r * r) continue
+      if (Math.abs(ep.y - pos.y) > 3.5) continue
+      if (hurtTarget(p, e, dmg, num0(skill.knockback, 0.5))) {
+        hits++
+        var lift = num0(skill.airLift, 0.22)
+        if (lift > 0) {
+          try { e.setDeltaMovement(dx * 0.12, lift, dz * 0.12); try { e.hasImpulse = true } catch (eI) {} } catch (eMv) {}
+        }
+      }
+    }
+    // 전방 짧은 도약 — 앞으로 살짝 띄워 보낸다
+    try {
+      if (typeof p.setDeltaMovement === 'function') {
+        p.setDeltaMovement(h.x * 1.15, 0.42, h.z * 1.15)
+        try { p.hasImpulse = true } catch (eImp2) {}
+      }
+    } catch (eLeap) { warnOnce('leap', eLeap) }
+    fxParticle(p, 'EXPLOSION', cx, pos.y + 0.2, cz, 1, 0, 0, 0, 0)
+    fxParticle(p, 'CLOUD', cx, pos.y + 0.3, cz, 10, r * 0.5, 0.15, r * 0.5, 0.05)
+    fxParticle(p, 'CRIT', cx, pos.y + 0.6, cz, 10, r * 0.45, 0.3, r * 0.45, 0.18)
+    fxSound(p, 'BLOCK_ANVIL_LAND', 1.05, 0.65)
+    fxSound(p, 'ENTITY_GENERIC_EXPLODE', 0.75, 0.65)
+    fxEmit(p, 'shield_rush', hits > 0 ? 'hit' : 'cast', {
+      style: 'greatsword', hits: hits, dir: h, x: cx, y: pos.y, z: cz, radius: r, reach: reach
+    })
+    try { if (typeof p.swing === 'function') p.swing() } catch (eSw) {}
+    return true
+  }
+  // 전사 · 검방 Lv.5 수호 회전베기 — 360° 컴팩트 회전 베기 + 주변 적 넉백
   function castWhirlSlash(p, jobId, skill) {
     var pos = posOf(p)
     if (!pos) return false
-    var r = skill.radius
+    var r = num0(skill.radius, 4.0)
     var list = entitiesAround(p)
     var dmg = powerOf(p, jobId, skill)
     var hits = 0
@@ -635,13 +720,50 @@
       var dx = ep.x - pos.x, dz = ep.z - pos.z
       if (dx * dx + dz * dz > r * r) continue
       if (Math.abs(ep.y - pos.y) > 3.0) continue
-      if (hurtTarget(p, e, dmg, skill.knockback)) hits++
+      if (hurtTarget(p, e, dmg, num0(skill.knockback, 0.85))) hits++
     }
     fxParticle(p, 'SWEEP_ATTACK', pos.x, pos.y + 1.0, pos.z, 12, 2.2, 0.2, 2.2, 0.05)
-    fxParticle(p, 'CRIT', pos.x, pos.y + 0.9, pos.z, 14, 2.0, 0.4, 2.0, 0.15)
+    fxParticle(p, 'CRIT', pos.x, pos.y + 0.9, pos.z, 12, 1.8, 0.4, 1.8, 0.15)
     fxSound(p, 'ENTITY_PLAYER_ATTACK_SWEEP', 1.4, 0.7)
-    fxSound(p, 'ENTITY_PLAYER_ATTACK_STRONG', 0.8, 1.1)
-    fxEmit(p, 'whirl_slash', hits > 0 ? 'hit' : 'cast', { hits: hits, radius: r })
+    fxSound(p, 'ITEM_SHIELD_BLOCK', 0.8, 0.95)
+    fxEmit(p, 'whirl_slash', hits > 0 ? 'hit' : 'cast', { style: 'shield', hits: hits, radius: r })
+    return true
+  }
+  // 전사 · 대검 Lv.5 거인 횡베기 — 전방 넓은 부채꼴(150°) 초거대 1타 강타
+  function castGreatswordSweep(p, jobId, skill) {
+    var pos = posOf(p)
+    if (!pos) return false
+    var h = hLookVec(p)
+    var range = num0(skill.range, 5.5)
+    if (!(range > 1.0)) range = 5.5
+    var coneDot = num0(skill.coneDot, 0.2588)
+    var list = entitiesAround(p)
+    var dmg = powerOf(p, jobId, skill)
+    var hits = 0
+    var i
+    for (i = 0; i < list.length; i++) {
+      var e = list[i]
+      if (!isAttackableMob(p, e)) continue
+      var ep = posOf(e)
+      if (!ep) continue
+      var dx = ep.x - pos.x, dz = ep.z - pos.z
+      if (Math.abs(ep.y - pos.y) > 3.0) continue
+      var d = Math.sqrt(dx * dx + dz * dz)
+      if (d > range) continue
+      var dot = d > 0.001 ? (dx * h.x + dz * h.z) / d : 1
+      if (dot < coneDot) continue
+      if (hurtTarget(p, e, dmg, num0(skill.knockback, 0.6))) hits++
+    }
+    fxParticle(p, 'SWEEP_ATTACK', pos.x + h.x * 2.2, pos.y + 1.1, pos.z + h.z * 2.2, 10, 1.0, 0.2, 1.0, 0.05)
+    fxParticle(p, 'CRIT', pos.x + h.x * 2.0, pos.y + 1.0, pos.z + h.z * 2.0, 12, 0.9, 0.4, 0.9, 0.16)
+    fxParticle(p, 'FLAME', pos.x + h.x * 2.0, pos.y + 0.7, pos.z + h.z * 2.0, 10, 0.9, 0.3, 0.9, 0.05)
+    fxSound(p, 'ENTITY_PLAYER_ATTACK_SWEEP', 1.5, 0.55)
+    fxSound(p, 'ENTITY_PLAYER_ATTACK_STRONG', 1.0, 0.85)
+    fxSound(p, 'ITEM_TRIDENT_RIPTIDE_2', 0.85, 0.7)
+    fxEmit(p, 'whirl_slash', hits > 0 ? 'hit' : 'cast', {
+      style: 'greatsword', hits: hits, radius: range, range: range, coneDeg: num0(skill.coneDeg, 150), dir: h
+    })
+    try { if (typeof p.swing === 'function') p.swing() } catch (eSw) {}
     return true
   }
   function castShadowStep(p, jobId, skill) {
@@ -1065,8 +1187,10 @@
     switch (base) {
       case 'shield_rush':
         delete SHIELD_READY[uuidStr(p)]
+        if (style === 'greatsword') return castGreatswordLeap(p, jobId, skill)
         return castShieldRush(p, jobId, skill)
       case 'whirl_slash':
+        if (style === 'greatsword') return castGreatswordSweep(p, jobId, skill)
         return castWhirlSlash(p, jobId, skill)
       case 'backstab':
         if (style === 'dual') return castCrossSlash(p, jobId, skill, ctx, now)
@@ -1203,7 +1327,8 @@
     return 'ok'
   }
   function skillForTrigger(jobId, trigger, p) {
-    var style = (String(jobId) === 'rogue') ? rogueStyleOf(p) : ''
+    var jid = String(jobId)
+    var style = (jid === 'rogue') ? rogueStyleOf(p) : ((jid === 'warrior') ? warriorStyleOf(p) : '')
     var list = S.forJob(jobId, style)
     for (var i = 0; i < list.length; i++) {
       if (list[i].trigger === trigger) return list[i]
@@ -1323,6 +1448,11 @@
       var rs = resolveRogueSkill(p, skill)
       if (rs) skill = rs
     }
+    // 전사 스킬도 같은 규칙 — 검방 id(접미사 없음)·대검 id 로 들어와도 현재 무기 자세의 변형으로 해석한다.
+    if (String(skill.job || '') === 'warrior') {
+      var ws = resolveWarriorSkill(p, skill)
+      if (ws) skill = ws
+    }
     var ctx = {}
     var base = String(skill.baseId || skill.id || '')
     var needTarget = (base === 'backstab') || (skill.id === 'lightning') || (base === 'abyss_exec') || (skill.id === 'venom_flurry')
@@ -1379,7 +1509,9 @@
     var uid = uuidStr(p)
     var trig = ''
     if (jobId === 'warrior') {
-      if (SHIELD_READY[uid] && SHIELD_READY[uid] > now) trig = 'shield_attack'
+      if (warriorStyleOf(p) === 'greatsword') {
+        if (target && isAttackableMob(p, target)) trig = isCrouch(p) ? 'crouch_attack' : 'attack'
+      } else if (SHIELD_READY[uid] && SHIELD_READY[uid] > now) trig = 'shield_attack'
       else if (isCrouch(p)) trig = 'crouch_attack'
     } else if (jobId === 'rogue') {
       if (target && isAttackableMob(p, target)) {
@@ -1702,5 +1834,5 @@
     })
   } catch (eReg8) { console.error(TAG + ' ServerEvents.tick 등록 실패: ' + eReg8) }
 
-  console.info(TAG + ' 로드 완료 — 직업 5종 기본 25종 + 도적 단도/쌍도 분리 10종(총 30종 · 단도 5 + 쌍도 5 · RRPG 전용 · 스킬 탭 트리별 키)' )
+  console.info(TAG + ' 로드 완료 — 직업 5종 기본 25종 + 도적 단도/쌍도 10종 + 전사 검방/대검 10종(총 35종 · 검방 5 + 대검 5 · RRPG 전용 · 스킬 탭 트리별 키)' )
 })()

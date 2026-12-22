@@ -789,8 +789,110 @@
   }
 
   // ── 스킬별 연출 ──────────────────────────────────────────────────
-  // 전사 · 방패 돌진 — 수직 방패벽 파동: 전방으로 밀려가는 3장의 세로 방패벽(황금 틀 · 백금 문장) + 좌우 궤도 레일
+  // 전사 · 대검 Lv.1 파쇄 도약 — 전방 짧은 도약 궤적 + 착지 방사형 바닥 균열 + 호박 스파크 (검방 방패벽과 완전 구분)
+  function fxGreatswordLeap(p, phase, info) {
+    var pp = posOf(p)
+    if (!pp) return
+    var h = (info && info.dir) ? info.dir : hLook(p)
+    if (!h || !isFinite(h.x) || !isFinite(h.z) || (h.x === 0 && h.z === 0)) h = hLook(p)
+    var hl = sqrtSafe(h.x * h.x + h.z * h.z)
+    if (hl < 0.001) { h = { x: 0, z: 1 }; hl = 1 }
+    var hx = h.x / hl, hz = h.z / hl
+    var r = info ? num(info.radius, 3.0) : 3.0
+    if (!(r > 1)) r = 3.0
+    var hits = info ? num(info.hits, 0) : 0
+    var cx = (info && info.x !== undefined) ? num(info.x, pp.x + hx * 4.5) : pp.x + hx * 4.5
+    var cz = (info && info.z !== undefined) ? num(info.z, pp.z + hz * 4.5) : pp.z + hz * 4.5
+    var cy = pp.y
+    var i, f, t, ang, a2, rad, qx, qy, qz
+    // 도약 궤적 — 발밑 → 착지점 포물선 잔상
+    for (i = 1; i <= 7; i++) {
+      t = i / 8
+      qx = pp.x + (cx - pp.x) * t
+      qz = pp.z + (cz - pp.z) * t
+      qy = cy + 0.35 + sinSafe(t * Math.PI) * 1.5
+      dPoint(p, PAL.amber, qx, qy, qz, 1.6, 'CRIT')
+      dPoint(p, PAL.gold, qx, qy - 0.12, qz, 1.1, 'END_ROD')
+    }
+    // 착지 충격 — 방사형 바닥 균열 8갈래 (호박 외곽 + 백열 코어)
+    rayBurst(p, cx, cy + 0.08, cz, 8, r * 0.15, r * 1.05, PAL.amber, 2.0, 'CRIT', 0.2)
+    rayBurst(p, cx, cy + 0.12, cz, 6, r * 0.1, r * 0.65, PAL.pyroGold, 1.3, 'END_ROD', 0.55)
+    // 꺾인 균열 가지 6갈래
+    for (i = 0; i < 6; i++) {
+      ang = i * Math.PI / 3 + 0.3
+      a2 = ang + 0.38
+      lineDust(p, cx + cosSafe(ang) * r * 0.35, cy + 0.1, cz + sinSafe(ang) * r * 0.35,
+        cx + cosSafe(a2) * r * 0.85, cy + 0.1, cz + sinSafe(a2) * r * 0.85, 3, PAL.ember, 1.7, 'CRIT')
+    }
+    // 착지 먼지 고리 + 호박 스파크 승천
+    ringDust(p, cx, cy + 0.16, cz, r * 0.92, 14, PAL.amber, 1.9, 'CRIT', 0.05, 0)
+    ringDust(p, cx, cy + 0.22, cz, r * 0.55, 10, PAL.whiteHot, 1.2, 'END_ROD', 0.03, 0.4)
+    for (i = 0; i < 6; i++) {
+      f = rnd() * Math.PI * 2
+      rad = r * 0.5 * rnd()
+      dPoint(p, PAL.pyroOrange, cx + cosSafe(f) * rad, cy + 0.5 + rnd() * 0.9, cz + sinSafe(f) * rad, 1.7, 'FLAME')
+      dPoint(p, PAL.amber, cx + cosSafe(f + 1.7) * rad, cy + 0.25, cz + sinSafe(f + 1.7) * rad, 1.5, 'CRIT')
+    }
+    burstDust(p, cx, cy + 0.4, cz, 12, 0.12, r * 0.75, PAL.gold, PAL.whiteHot, 2.0, 1.2, 'CRIT')
+    fxParticle(p, 'CLOUD', cx, cy + 0.25, cz, 8, r * 0.45, 0.16, r * 0.45, 0.05)
+    fxParticle(p, 'FLAME', cx, cy + 0.5, cz, 6, r * 0.35, 0.25, r * 0.35, 0.03)
+    fxParticle(p, 'CRIT', cx, cy + 0.7, cz, 8, r * 0.4, 0.25, r * 0.4, 0.16)
+    if (hits > 0) fxParticle(p, 'DAMAGE_INDICATOR', cx, cy + 1.1, cz, 4, 0.4, 0.35, 0.4, 0.15)
+    fxSoundAt(p, 'BLOCK_ANVIL_LAND', 1.15, 0.62, cx, cy, cz)
+    fxSoundAt(p, 'ENTITY_GENERIC_EXPLODE', 0.8, 0.65, cx, cy, cz)
+    fxSoundAt(p, 'BLOCK_STONE_BREAK', 1.2, 0.85, cx, cy, cz)
+    fxSound(p, 'ENTITY_PLAYER_ATTACK_STRONG', 1.05, 0.85)
+    fxSound(p, 'ITEM_TRIDENT_RIPTIDE_2', 0.8, 0.7)
+    fxFlash(p, { x: cx, y: cy, z: cz }, PAL.amber, PAL.pyroGold, 0.08, 160, 1.2, hits > 0 ? 'hit' : 'cast', VFX_RADIUS)
+    shakeNear(p, hits > 0 ? 1.0 : 0.8, 230, 0)
+  }
+
+  // 전사 · 대검 Lv.5 거인 횡베기 — 전방 150° 넓은 부채꼴을 가르는 두꺼운 화염-호박 초승달 1타
+  function fxGiantCleave(p, phase, info) {
+    var pos = posOf(p)
+    if (!pos) return
+    var h = (info && info.dir) ? info.dir : hLook(p)
+    if (!h || !isFinite(h.x) || !isFinite(h.z) || (h.x === 0 && h.z === 0)) h = hLook(p)
+    var range = info ? num(info.range, info.radius || 5.5) : 5.5
+    if (!(range > 1.5)) range = 5.5
+    if (range > 8) range = 8
+    var coneDeg = info ? num(info.coneDeg, 150) : 150
+    var span = coneDeg * Math.PI / 180
+    if (!(span > 0.5)) span = Math.PI * 150 / 180
+    var hits = info ? num(info.hits, 0) : 0
+    var cy = pos.y + 1.05
+    // 부채꼴 3겹 초승달 — 외곽 진홍 · 중간 화염주황 · 안쪽 호박 · 코어 백열
+    frontArc(p, pos.x, cy + 0.18, pos.z, h, range * 0.97, span, 22, PAL.crimson, 2.3, 'SOUL_FIRE_FLAME', 0.16)
+    frontArc(p, pos.x, cy + 0.12, pos.z, h, range * 0.90, span * 0.98, 20, PAL.pyroOrange, 2.4, 'FLAME', 0.12)
+    frontArc(p, pos.x, cy + 0.04, pos.z, h, range * 0.82, span * 0.94, 20, PAL.amber, 2.1, 'FLAME', 0.10)
+    frontArc(p, pos.x, cy + 0.18, pos.z, h, range * 0.93, span * 0.92, 16, PAL.whiteHot, 1.4, 'END_ROD', 0.08)
+    // 위쪽 불꽃 띠 + 지면 스코치 호
+    frontArc(p, pos.x, cy + 0.62, pos.z, h, range * 0.95, span * 0.88, 13, PAL.pyroGold, 1.8, 'FLAME', 0.18)
+    frontArc(p, pos.x, pos.y + 0.1, pos.z, h, range * 0.78, span * 0.9, 14, PAL.ember, 1.8, 'FLAME', 0.05)
+    // 시전 시원부 — 발밑에서 뻗는 짧은 휘둘림 호
+    frontArc(p, pos.x, cy - 0.1, pos.z, h, 1.9, span * 0.7, 9, PAL.pyroOrange, 2.0, 'FLAME', 0.1)
+    burstDust(p, pos.x + num(h.x, 0) * range * 0.6, cy, pos.z + num(h.z, 0) * range * 0.6, 12, 0.2, range * 0.45, PAL.amber, PAL.whiteHot, 2.0, 1.2, 'FLAME')
+    fxParticle(p, 'SWEEP_ATTACK', pos.x + num(h.x, 0) * 2.2, cy + 0.1, pos.z + num(h.z, 0) * 2.2, 6, 1.0, 0.2, 1.0, 0.05)
+    fxParticle(p, 'FLAME', pos.x + num(h.x, 0) * 2.4, cy, pos.z + num(h.z, 0) * 2.4, 10, 1.1, 0.3, 1.1, 0.04)
+    fxParticle(p, 'CRIT', pos.x + num(h.x, 0) * 2.4, cy + 0.1, pos.z + num(h.z, 0) * 2.4, 8, 1.1, 0.35, 1.1, 0.15)
+    fxParticle(p, 'ENCHANTED_HIT', pos.x + num(h.x, 0) * 2.0, cy + 0.2, pos.z + num(h.z, 0) * 2.0, 5, 0.9, 0.3, 0.9, 0.1)
+    fxParticle(p, 'LAVA', pos.x + num(h.x, 0) * 3.0, pos.y + 0.3, pos.z + num(h.z, 0) * 3.0, 4, 0.9, 0.1, 0.9, 0.02)
+    fxSound(p, 'ENTITY_PLAYER_ATTACK_SWEEP', 1.65, 0.55)
+    fxSound(p, 'ENTITY_PLAYER_ATTACK_STRONG', 1.05, 0.8)
+    fxSound(p, 'ENTITY_BLAZE_SHOOT', 0.9, 0.7)
+    fxSound(p, 'ITEM_TRIDENT_RIPTIDE_3', 0.85, 0.65)
+    fxSound(p, 'BLOCK_ANVIL_LAND', 0.5, 0.9)
+    if (hits > 0) {
+      fxParticle(p, 'DAMAGE_INDICATOR', pos.x + num(h.x, 0) * 2.6, cy + 0.3, pos.z + num(h.z, 0) * 2.6, 4, 0.7, 0.35, 0.7, 0.15)
+      fxSound(p, 'ENTITY_PLAYER_ATTACK_CRIT', 0.95, 0.85)
+    }
+    fxFlash(p, pos, PAL.pyroOrange, PAL.amber, 0.10, 180, 1.8, 'hit', VFX_RADIUS)
+    shakeNear(p, hits > 0 ? 1.0 : 0.55, 230, 0)
+  }
+
+  // 전사 · 검방 Lv.1 방패 돌진 — 수직 방패벽 파동: 전방으로 밀려가는 3장의 세로 방패벽(황금 틀 · 백금 문장) + 좌우 궤도 레일
   function fxShieldRush(p, phase, info) {
+    if (info && String(info.style || '') === 'greatsword') { fxGreatswordLeap(p, phase, info); return }
     var pos = posOf(p)
     if (!pos) return
     var h = (info && info.dir) ? info.dir : hLook(p)
@@ -840,8 +942,9 @@
     shakeNear(p, hits > 0 ? 1.0 : 0.8, 240, 0)
   }
 
-  // 전사 · 회전 베기 — 이중 360° 수평 초승달(완전 원 둘레 두 겹) + 화염 불티 링
+  // 전사 · 검방 Lv.5 수호 회전베기 — 360° 컴팩트 이중 수평 초승달 + 백금-황금 링 + 주변 적 넉백
   function fxWhirlSlash(p, phase, info) {
+    if (info && String(info.style || '') === 'greatsword') { fxGiantCleave(p, phase, info); return }
     var pos = posOf(p)
     if (!pos) return
     var r = info ? num(info.radius, 4.5) : 4.5

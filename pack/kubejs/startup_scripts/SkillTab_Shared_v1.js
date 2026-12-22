@@ -43,13 +43,18 @@ global.SkillTabCore = (function () {
   var CFG_FILE = 'raks_skill_keys.json'
   var CFG_VERSION = 1
 
-  // 저장 트리 구분 — 비도적은 default, 도적은 단도/쌍도 트리를 따로 저장한다.
+  // 저장 트리 구분 — 비도적·비전사는 default, 도적은 단도/쌍도, 전사는 검방/대검 트리를 따로 저장한다.
   //   (raks_skill_keys.json 의 기존 "slots" 배열은 default 로 그대로 호환)
   var TREE_DEFAULT = 'default'
   var TREE_SINGLE = 'rogue_single'
   var TREE_DUAL = 'rogue_dual'
-  var TREE_IDS = [TREE_DEFAULT, TREE_SINGLE, TREE_DUAL]
-  var TREE_LABELS = { 'default': '기본', rogue_single: '단도 트리', rogue_dual: '쌍도 트리' }
+  var TREE_SHIELD = 'warrior_shield'
+  var TREE_GREATSWORD = 'warrior_greatsword'
+  var TREE_IDS = [TREE_DEFAULT, TREE_SINGLE, TREE_DUAL, TREE_SHIELD, TREE_GREATSWORD]
+  var TREE_LABELS = {
+    'default': '기본', rogue_single: '단도 트리', rogue_dual: '쌍도 트리',
+    warrior_shield: '검방 트리', warrior_greatsword: '대검 트리'
+  }
 
   // 스킬 슬롯 5칸 — 직업 스킬 5종(Lv.1·5·10·20·30)을 모두 끼울 수 있다 (2026-12-22 상위 스킬 15종 추가)
   var SLOT_COUNT = 5
@@ -156,21 +161,33 @@ global.SkillTabCore = (function () {
   //   cli.open()  스킬 탭 열기 · cli.close() · cli.slotsSnapshot() · cli.debug.*
   var cli = {}
 
-  // ── 트리 조회 도우미 (도적 단도/쌍도 분리) ────────────────────────
-  function treeIdOfStyle(style) {
-    return (String(style || '') === 'dual') ? TREE_DUAL : TREE_SINGLE
+  // ── 트리 조회 도우미 (도적 단도/쌍도 · 전사 검방/대검 분리) ──────────
+  function treeIdOfStyle(style, jobId) {
+    var j = String(jobId === undefined || jobId === null ? '' : jobId)
+    var st = String(style || '')
+    if (j === 'warrior' || st === 'shield' || st === 'greatsword') {
+      return (st === 'greatsword') ? TREE_GREATSWORD : TREE_SHIELD
+    }
+    return (st === 'dual') ? TREE_DUAL : TREE_SINGLE
   }
   function styleOfTreeId(treeId) {
-    return (String(treeId === undefined || treeId === null ? '' : treeId) === TREE_DUAL) ? 'dual' : 'single'
+    var t = String(treeId === undefined || treeId === null ? '' : treeId)
+    if (t === TREE_DUAL) return 'dual'
+    if (t === TREE_GREATSWORD) return 'greatsword'
+    if (t === TREE_SHIELD) return 'shield'
+    return 'single'
   }
   function treeIdOfJob(jobId, style) {
-    return (String(jobId === undefined || jobId === null ? '' : jobId) === 'rogue') ? treeIdOfStyle(style) : TREE_DEFAULT
+    var j = String(jobId === undefined || jobId === null ? '' : jobId)
+    if (j === 'rogue') return (String(style || '') === 'dual') ? TREE_DUAL : TREE_SINGLE
+    if (j === 'warrior') return (String(style || '') === 'greatsword') ? TREE_GREATSWORD : TREE_SHIELD
+    return TREE_DEFAULT
   }
   function isTreeId(treeId) {
     var t = String(treeId === undefined || treeId === null ? '' : treeId)
-    return t === TREE_DEFAULT || t === TREE_SINGLE || t === TREE_DUAL
+    return t === TREE_DEFAULT || t === TREE_SINGLE || t === TREE_DUAL || t === TREE_SHIELD || t === TREE_GREATSWORD
   }
-  // 스킬 id 가 저장된 트리 — 보통은 id 접미사로 결정되고, 없으면 세 트리를 차례로 찾는다.
+  // 스킬 id 가 저장된 트리 — 보통은 id 접미사로 결정되고, 없으면 모든 트리를 차례로 찾는다.
   function preferredTreeOfSkill(skillId) {
     var id = String(skillId === undefined || skillId === null ? '' : skillId)
     if (!id) return TREE_DEFAULT
@@ -179,6 +196,12 @@ global.SkillTabCore = (function () {
       try {
         if (RS.isRogueSkillId(id)) return (RS.styleOfId(id) === 'dual') ? TREE_DUAL : TREE_SINGLE
       } catch (e0) {}
+    }
+    var WS = (typeof global !== 'undefined' && global) ? global.RpgWarriorStyle : null
+    if (WS && typeof WS.isWarriorSkillId === 'function') {
+      try {
+        if (WS.isWarriorSkillId(id)) return (WS.styleOfId(id) === 'greatsword') ? TREE_GREATSWORD : TREE_SHIELD
+      } catch (e1) {}
     }
     return TREE_DEFAULT
   }
@@ -223,6 +246,8 @@ global.SkillTabCore = (function () {
     if (first !== TREE_DEFAULT) order.push(TREE_DEFAULT)
     if (first !== TREE_SINGLE) order.push(TREE_SINGLE)
     if (first !== TREE_DUAL) order.push(TREE_DUAL)
+    if (first !== TREE_SHIELD) order.push(TREE_SHIELD)
+    if (first !== TREE_GREATSWORD) order.push(TREE_GREATSWORD)
     var t, list, i
     for (t = 0; t < order.length; t++) {
       list = getSlots(order[t])
@@ -278,6 +303,8 @@ global.SkillTabCore = (function () {
     TREE_DEFAULT: TREE_DEFAULT,
     TREE_SINGLE: TREE_SINGLE,
     TREE_DUAL: TREE_DUAL,
+    TREE_SHIELD: TREE_SHIELD,
+    TREE_GREATSWORD: TREE_GREATSWORD,
     TREE_IDS: TREE_IDS,
     TREE_LABELS: TREE_LABELS,
     treeIdOfStyle: treeIdOfStyle,

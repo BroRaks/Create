@@ -66,6 +66,7 @@
   // ── 상위 스킬 id 목록 ────────────────────────────────────────────
   var TIER_IDS = {
     earth_shatter: 1, iron_roar: 1, lava_cleave: 1,
+    earth_shatter_greatsword: 1, iron_roar_greatsword: 1, lava_cleave_greatsword: 1,
     venom_flurry: 1, smoke_veil: 1, abyss_exec: 1,
     venom_flurry_dual: 1, smoke_veil_dual: 1, abyss_exec_dual: 1,
     gale_rain: 1, vine_snare: 1, star_meteor: 1,
@@ -415,9 +416,37 @@
 
   // ══════════════════════════════════════════════════════════════
   // 전사 (바위/화염 · 황금-호박-백금)
+  //   검방(shield) — 방패 강타 · 철벽 포효 · 불굴의 성벽 (탱킹·보호)
+  //   대검(greatsword) — 대지 분쇄 · 광전사의 포효 · 용암 일섬 (파쇄·광전사)
   // ══════════════════════════════════════════════════════════════
-  // Lv.10 대지 분쇄 — 전방 원형 지진 충격파 + 짧은 에어본
+  // Lv.10 검방 · 방패 강타 — 전방 원뿔 충격파 + 둔화(Slowness) CC + 본인 방패 방어 상승(저항)
+  function castShieldBash(p, jobId, skill) {
+    var u = U()
+    var pos = playerPosOf(p)
+    if (!u || !pos) return false
+    var h = u.hLookVec(p)
+    var range = num(skill.range, 5.0)
+    var targets = faceMobsInCone(p, range, 0.5)
+    var dmg = u.powerOf(p, jobId, skill)
+    var hits = 0
+    var i, e
+    for (i = 0; i < targets.length; i++) {
+      e = targets[i]
+      if (u.hurtTarget(p, e, dmg, num(skill.knockback, 0.4))) hits++
+      addEffect(e, ['MOVEMENT_SLOWDOWN', 'SLOWNESS'], num(skill.slowTicks, 60), num(skill.slowAmp, 1))
+    }
+    var rTicks = num(skill.resistTicks, 80)
+    if (rTicks > 0) addEffect(p, ['DAMAGE_RESISTANCE', 'RESISTANCE'], rTicks, num(skill.resistAmp, 0))
+    u.fxEmit(p, 'earth_shatter', hits > 0 ? 'hit' : 'cast', {
+      style: 'shield', x: pos.x, y: pos.y, z: pos.z, range: range, radius: num(skill.radius, 3.2),
+      hits: hits, dir: { x: h.x, z: h.z }
+    })
+    try { if (typeof p.swing === 'function') p.swing() } catch (eSw) {}
+    return true
+  }
+  // Lv.10 대검 · 대지 분쇄 — 전방 원형 지진 충격파(방사형 균열) + 강한 에어본
   function castEarthShatter(p, jobId, skill) {
+    if (String(skill.style || 'shield') === 'shield') return castShieldBash(p, jobId, skill)
     var u = U()
     var pos = playerPosOf(p)
     if (!u || !pos) return false
@@ -441,46 +470,120 @@
           len = Math.sqrt(dx * dx + dz * dz)
           if (len > 0.01) {
             try {
-              e.setDeltaMovement(dx / len * 0.18, num(skill.airLift, 0.55), dz / len * 0.18)
+              e.setDeltaMovement(dx / len * 0.18, num(skill.airLift, 0.85), dz / len * 0.18)
               try { e.hasImpulse = true } catch (eI) {}
-            } catch (eMv) { liftTarget(e, num(skill.airLift, 0.55)) }
+            } catch (eMv) { liftTarget(e, num(skill.airLift, 0.85)) }
           } else {
-            liftTarget(e, num(skill.airLift, 0.55))
+            liftTarget(e, num(skill.airLift, 0.85))
           }
         }
       }
     }
     u.fxEmit(p, 'earth_shatter', hits > 0 ? 'hit' : 'cast', {
-      x: cx, y: cyl, z: cz, radius: num(skill.radius, 3.5), hits: hits,
+      style: 'greatsword', x: cx, y: cyl, z: cz, radius: num(skill.radius, 3.5), hits: hits,
       dir: { x: h.x, z: h.z }
     })
     return true
   }
 
-  // Lv.20 철벽 포효 — 주변 황금 파동 + 방어 상승(Resistance) 버프
+  // Lv.20 대검 · 광전사의 포효 — 화염 폭발 링 피해 + 본인 힘 버프 + 화염 오라
+  function castBerserkerRoar(p, jobId, skill) {
+    var u = U()
+    var pos = playerPosOf(p)
+    if (!u || !pos) return false
+    var r = num(skill.radius, 5)
+    var ticks = num(skill.durationTicks, 200)
+    var dmg = u.powerOf(p, jobId, skill)
+    var targets = mobsInRadius(p, pos.x, pos.y, pos.z, r, 4.0)
+    var hits = 0
+    var i, e
+    for (i = 0; i < targets.length; i++) {
+      e = targets[i]
+      if (u.hurtTarget(p, e, dmg, 0.25)) hits++
+    }
+    var strong = addEffect(p, ['DAMAGE_BOOST', 'STRENGTH'], ticks, num(skill.strengthAmp, 0))
+    u.fxEmit(p, 'iron_roar', 'cast', {
+      style: 'greatsword', x: pos.x, y: pos.y, z: pos.z, radius: r,
+      hits: hits, affected: 1, buffed: strong ? 1 : 0, dir: u.hLookVec(p)
+    })
+    try { p.displayClientMessage(Text.of('§6[스킬] 광전사의 포효 — 10초간 힘 I (+3) · 화염 오라'), true) } catch (eMsg) {}
+    return true
+  }
+  // Lv.20 검방 · 철벽 포효 — 주변 황금 방패 돔 + 파티 저항(Resistance) + 흡수(Absorption)
   function castIronRoar(p, jobId, skill) {
+    if (String(skill.style || 'shield') === 'greatsword') return castBerserkerRoar(p, jobId, skill)
     var u = U()
     var pos = playerPosOf(p)
     if (!u || !pos) return false
     var r = num(skill.radius, 7)
     var ticks = num(skill.durationTicks, 200)
     var amp = num(skill.resistAmp, 0)
+    var aAmp = num(skill.absorbAmp, 1)
     var affected = partyAffected(p, r)
     var buffed = 0
+    var absorbed = 0
     var i, q
     for (i = 0; i < affected.length; i++) {
       q = affected[i]
       if (addEffect(q, ['DAMAGE_RESISTANCE', 'RESISTANCE'], ticks, amp)) buffed++
-      try { q.displayClientMessage(Text.of('§6[스킬] 철벽 포효 — 10초간 방어 상승 (받는 피해 -20%)'), true) } catch (eMsg) {}
+      if (addEffect(q, ['ABSORPTION'], ticks, aAmp)) absorbed++
+      try { q.displayClientMessage(Text.of('§6[스킬] 철벽 포효 — 10초간 저항 I(받는 피해 -20%) · 흡수 I'), true) } catch (eMsg) {}
     }
     u.fxEmit(p, 'iron_roar', 'cast', {
-      x: pos.x, y: pos.y, z: pos.z, radius: r, affected: affected.length, buffed: buffed, dir: u.hLookVec(p)
+      style: 'shield', x: pos.x, y: pos.y, z: pos.z, radius: r, affected: affected.length,
+      buffed: buffed, absorbed: absorbed, dir: u.hLookVec(p)
     })
     return true
   }
 
-  // Lv.30 용암 일섬 (궁극기) — 전방 직선 거대 화염-황금 참격파
+  // Lv.30 검방 · 불굴의 성벽 (궁극기) — 주변 거대 황금 성벽 결계 + 적 넉백·피해 + 파티 강한 저항·흡수
+  function castUnbreakableWall(p, jobId, skill) {
+    var u = U()
+    var pos = playerPosOf(p)
+    if (!u || !pos) return false
+    var r = num(skill.radius, 8)
+    var ticks = num(skill.durationTicks, 160)
+    var dmg = u.powerOf(p, jobId, skill)
+    var targets = mobsInRadius(p, pos.x, pos.y, pos.z, r, 4.5)
+    var hits = 0
+    var i, e, ep, dx, dz, len
+    for (i = 0; i < targets.length; i++) {
+      e = targets[i]
+      if (u.hurtTarget(p, e, dmg, num(skill.knockback, 1.2))) {
+        hits++
+        ep = u.posOf(e)
+        if (ep) {
+          dx = ep.x - pos.x; dz = ep.z - pos.z
+          len = Math.sqrt(dx * dx + dz * dz)
+          if (len > 0.01) {
+            try {
+              e.setDeltaMovement(dx / len * 0.7, 0.28, dz / len * 0.7)
+              try { e.hasImpulse = true } catch (eI2) {}
+            } catch (eMv2) {}
+          }
+        }
+      }
+    }
+    var party = partyAffected(p, r)
+    var buffed = 0
+    var shielded = 0
+    var q
+    for (i = 0; i < party.length; i++) {
+      q = party[i]
+      if (addEffect(q, ['DAMAGE_RESISTANCE', 'RESISTANCE'], ticks, num(skill.resistAmp, 1))) buffed++
+      if (addEffect(q, ['ABSORPTION'], ticks, num(skill.absorbAmp, 1))) shielded++
+      try { q.displayClientMessage(Text.of('§6[스킬] 불굴의 성벽 — 8초 저항 II(받는 피해 -40%) · 흡수 II'), true) } catch (eMsg2) {}
+    }
+    u.fxEmit(p, 'lava_cleave', hits > 0 ? 'hit' : 'cast', {
+      style: 'shield', x: pos.x, y: pos.y, z: pos.z, radius: r, hits: hits,
+      affected: party.length, buffed: buffed, shielded: shielded, ult: 1, dir: u.hLookVec(p)
+    })
+    try { if (typeof p.swing === 'function') p.swing() } catch (eSw) {}
+    return true
+  }
+  // Lv.30 대검 · 용암 일섬 (궁극기) — 전방 직선 거대 화염-황금 참격파
   function castLavaCleave(p, jobId, skill) {
+    if (String(skill.style || 'shield') === 'shield') return castUnbreakableWall(p, jobId, skill)
     var u = U()
     var pos = playerPosOf(p)
     if (!u || !pos) return false
@@ -493,7 +596,7 @@
     }
     var d = info.dir
     u.fxEmit(p, 'lava_cleave', hits > 0 ? 'hit' : 'cast', {
-      x: pos.x, y: pos.y, z: pos.z, len: info.len, wallT: info.wallT,
+      style: 'greatsword', x: pos.x, y: pos.y, z: pos.z, len: info.len, wallT: info.wallT,
       dx: d ? d.x : 0, dy: d ? d.y : 0, dz: d ? d.z : 0,
       radius: num(skill.radius, 2.4), hits: hits, ult: 1
     })
@@ -1035,6 +1138,9 @@
       case 'earth_shatter': return castEarthShatter(p, jobId, skill)
       case 'iron_roar': return castIronRoar(p, jobId, skill)
       case 'lava_cleave': return castLavaCleave(p, jobId, skill)
+      case 'earth_shatter_greatsword': return castEarthShatter(p, jobId, skill)
+      case 'iron_roar_greatsword': return castIronRoar(p, jobId, skill)
+      case 'lava_cleave_greatsword': return castLavaCleave(p, jobId, skill)
       case 'venom_flurry': return castVenomFlurry(p, jobId, skill, ctx)
       case 'smoke_veil': return castSmokeVeil(p, jobId, skill)
       case 'abyss_exec': return castAbyssExec(p, jobId, skill, ctx)

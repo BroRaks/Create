@@ -144,9 +144,18 @@
     }
     return 'single'
   }
+  // 전사 자세(검방/대검) — RpgWarriorStyle_Shared_v1.js 단일 출처
+  function warriorStyleOf(p) {
+    var WS = (typeof global !== 'undefined' && global) ? global.RpgWarriorStyle : null
+    if (WS && typeof WS.styleOfPlayer === 'function') {
+      try { return WS.styleOfPlayer(p) } catch (eW0) {}
+    }
+    return 'shield'
+  }
   function skillListOf(p, jobId) {
     if (!jobId) return []
     if (jobId === 'rogue') return S.forJob('rogue', rogueStyleOf(p))
+    if (jobId === 'warrior') return S.forJob('warrior', warriorStyleOf(p))
     return S.forJob(jobId)
   }
 
@@ -170,7 +179,8 @@
       mana: mana,
       manaMax: manaMax,
       inRrpg: inR ? 1 : 0,
-      rogueStyle: (jobId === 'rogue') ? rogueStyleOf(p) : ''
+      rogueStyle: (jobId === 'rogue') ? rogueStyleOf(p) : '',
+      warriorStyle: (jobId === 'warrior') ? warriorStyleOf(p) : ''
     }
     // 스킬 슬롯 5칸 (Lv.1·5·10·20·30) — s0..s4 · sNrem(남은 ms) · sNcd(총 쿨타임 ms)
     var slotsN = 5
@@ -199,8 +209,9 @@
     var sig = (pkt.inRrpg ? 'R' : 'L') + '|' + jobId + '|' + pkt.level + '|' + pkt.manaMax
     if (jobId) {
       var rstyle = (jobId === 'rogue') ? rogueStyleOf(p) : ''
+      var wstyle = (jobId === 'warrior') ? warriorStyleOf(p) : ''
       var list = skillListOf(p, jobId)
-      sig += '|' + rstyle
+      sig += '|' + rstyle + '|' + wstyle
       var i, n = list.length < 5 ? list.length : 5
       for (i = 0; i < n; i++) sig += '|' + cooldownEndOf(p, list[i])
     }
