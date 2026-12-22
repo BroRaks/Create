@@ -16,19 +16,23 @@
 //
 // ── 캐스팅 규칙 ──────────────────────────────────────────────────
 //   · 우클릭 시작 → CAST_MS(650ms = 13틱) 캐스팅 → 완료 시 자동 발사(22블록 라인트레이스 마법탄).
-//     무기 등급(common 0 · uncommon -25 · rare -50 · epic -75ms)과 민첩(1당 2ms, 최대 -120ms)으로
+//     무기 등급(common 0 · uncommon -25 · rare -70 · epic -100ms)과 민첩(1당 3ms, 최대 -120ms)으로
 //     살짝 빨라진다 — 항상 CAST_MS_MIN(450) ~ CAST_MS_MAX(800) 안.
-//   · 마나 소모 8. 시작 시 부족하면 시작 거부 + 액션바 안내 + 쿨타임 FAIL_CD_MS(350ms).
+//   · 마나 소모 2 (2026-12-22 밸런스: 8 → 2). 시작 시 부족하면 시작 거부 + 액션바 안내 + 쿨타임 FAIL_CD_MS(350ms).
 //     캐스팅이 취소되면 마나는 소모하지 않는다(완료 시점에만 차감).
 //   · 우클릭을 완료 전에 떼거나(GUI 열림·무기 교체·사망·차원 이동·거리 급변) 캐스팅이 깨지면 안전 취소.
 //
 // ── 피해 공식 ────────────────────────────────────────────────────
 //   지팡이 공격력(staffAttackOf) = 지팡이 무기 공격력(커스텀 지팡이 atk / 기본 mage_staff 1.0)
 //                                 + 법사 직업 지팡이 보정(4) + 레벨 곡선(RpgLevel.weaponCurveBonus)
-//   캐스팅 마법탄 = (CAST_BASE_COEF 1.2 + 지팡이 공격력 × 1.15) × (법사 직업 계수 63/70)
-//                   × (1 + (실효 민첩 × 0.15 + 실효 행운 × 0.35) / 100)
-//     ※ 이 서버엔 지능 스탯이 없다 — KubejsRPG 의 법사 스탯 계수(agi 0.15 · luk 0.35)를
-//       RpgSkill.JOB_COEF.mage 에서 그대로 읽어 "지능/스탯 보정" 몫으로 쓴다(스탯 0이면 ×1.0).
+//   캐스팅 마법탄 = (CAST_BASE_COEF 0.6 + 지팡이 공격력 × 1.5) × (법사 직업 계수 63/70)
+//                   × (1 + (실효 민첩 × 0.3 + 실효 행운 × 0.6) / 100)
+//     ※ 이 서버엔 지능 스탯이 없다 — RpgSkill.JOB_COEF.mage 의 스탯 계수(agi 0.3 · luk 0.6)를
+//       읽어 "지능/스탯 보정" 몫으로 쓴다(스탯 0이면 ×1.0).
+//     ※ 2026-12-22 밸런스 조정: MANA_COST 8→2 · CAST_BASE_COEF 1.2→0.6 · CAST_STAFF_MULT 1.15→1.5 ·
+//       AGI_MS_PER_POINT 2→3 · 희귀/전설 등급 캐스팅 단축 50/75→70/100ms · 법사 스탯 계수 0.15/0.35→0.3/0.6.
+//       조정 전에는 마나 소모 8(650ms마다 12.3/초)로 회복 2/초 대비 지속 마나가 크게 부족해 60초 지속 DPS 가 20% 수준이었다.
+//       자세한 전후 수치는 docs/rpg-balance.md.
 //   법사 스킬 5종    = 기존 RpgSkill.skillPower(...) + 지팡이 공격력 ÷ 연타 수(strikes)
 //                      → fireball · lightning · frost_lance · meteor_fall · thunder_storm 모두 지팡이 공격력이 확실히 붙는다.
 //
@@ -52,7 +56,7 @@ global.RpgMageCast = (function () {
   var CAST_TICKS = 13
   var CAST_MS_MIN = 450
   var CAST_MS_MAX = 800
-  var MANA_COST = 8
+  var MANA_COST = 2
   var FAIL_CD_MS = 350
   var MSG_NO_MELEE = '§b법사는 평타 대신 마법을 시전해요.'
   var MELEE_MSG_MS = 1500
@@ -61,19 +65,19 @@ global.RpgMageCast = (function () {
   var MAX_CAST_MOVE = 6.0
   var MAX_TICK_MOVE = 1.5
   var VFX_RADIUS = 24
-  var RARITY_CAST_REDUCTION = { common: 0, uncommon: 25, rare: 50, epic: 75 }
-  var AGI_MS_PER_POINT = 2
+  var RARITY_CAST_REDUCTION = { common: 0, uncommon: 25, rare: 70, epic: 100 }
+  var AGI_MS_PER_POINT = 3
   var AGI_MS_MAX = 120
 
   // ── 피해 계수 ────────────────────────────────────────────────────
-  var CAST_BASE_COEF = 1.2
-  var CAST_STAFF_MULT = 1.15
+  var CAST_BASE_COEF = 0.6
+  var CAST_STAFF_MULT = 1.5
   var SKILL_STAFF_MULT = 1.0
   var BASE_P = 70
   var MAGE_P_FALLBACK = 63
   var MAGE_WEAPON_BONUS_FALLBACK = 4
   var STAFF_ATK_FALLBACK = 1.0
-  var STAT_COEF_FALLBACK = { agi: 0.15, luk: 0.35 }
+  var STAT_COEF_FALLBACK = { agi: 0.3, luk: 0.6 }
 
   // ── 원소 11종 — rgb(0~1) 은 DustParticleOptions 색, hex 는 클라 캐스팅 바 색(0xRRGGBB) ──
   //   fallback: Dust 로딩 실패 시 쓰는 바닐라 ParticleTypes 이름 / hitSound: 발사 착탄음

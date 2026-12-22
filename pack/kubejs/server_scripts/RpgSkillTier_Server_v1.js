@@ -12,6 +12,7 @@
 //   궁수  Lv.10 질풍 화살비(gale_rain) · Lv.20 속박 덩굴(vine_snare) · Lv.30 성운 유성시(star_meteor)
 //   법사  Lv.10 빙결 창(frost_lance) · Lv.20 유성 낙하(meteor_fall) · Lv.30 천벌의 뇌우(thunder_storm)
 //   도사  Lv.10 정화의 부적(pure_talisman) · Lv.20 신수 등불(spirit_totem) · Lv.30 선인의 천궁(immortal_palace)
+//         · 2026-12-22 밸런스: 정화의 부적 적중 둔화(Slowness I 2초) · 신수 등불 장판 틱 둔화(Slowness I 2초) 추가
 //
 // ── 규칙 ─────────────────────────────────────────────────────────
 //   · tryCast 가 먼저 검사하는 직업 · RRPG 차원 · 해금 레벨 · 쿨타임 · 마나 · 직업/레벨 무기 제한을
@@ -703,6 +704,8 @@
         if (hitSet.indexOf(e) >= 0) continue
         hitSet.push(e)
         if (u.hurtTarget(p, e, dmg, 0)) hits++
+        // 2026-12-22 밸런스: 정화의 부적 — 맞은 적을 약하게 둔화(Slowness I · 2초)해 서포터 CC 를 보탠다
+        addEffect(e, ['MOVEMENT_SLOWDOWN', 'SLOWNESS'], num(skill.slowTicks, 40), num(skill.slowAmp, 0))
       }
     }
     // 아군 디버프 해제 — 나와 8칸 안 파티원
@@ -746,6 +749,7 @@
       x: pos.x, y: pos.y, z: pos.z, radius: num(skill.radius, 4.5),
       until: Date.now() + durTicks * 50, nextTick: Date.now() + interval * 50,
       dmgPerTick: perTick, healPerTick: num(skill.healPerTick, 1.5),
+      slowTicks: num(skill.slowTicks, 40), slowAmp: num(skill.slowAmp, 0),
       ownerJob: jobId
     })
     u.fxEmit(p, 'spirit_totem', 'cast', {
@@ -777,6 +781,8 @@
       for (i = 0; i < targets.length; i++) {
         e = targets[i]
         if (u.hurtTarget(owner, e, zone.dmgPerTick, 0)) hurt++
+        // 2026-12-22 밸런스: 신수 등불 장판 — 범위 안 적을 1초마다 둔화(Slowness I · 2초)로 붙잡는다
+        addEffect(e, ['MOVEMENT_SLOWDOWN', 'SLOWNESS'], num(zone.slowTicks, 40), num(zone.slowAmp, 0))
       }
       // 아군 회복 — 나 + 파티원
       healed = 0

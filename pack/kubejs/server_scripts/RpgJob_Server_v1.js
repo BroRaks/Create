@@ -388,15 +388,20 @@
     var hpBonus = 0
     var atkBonus = 0
     var rollBonus = 0
+    var spdBonus = 0
     if (inRrpg && job) {
       if (jobId === 'warrior') hpBonus += 4 + (charmOk ? 2 : 0)
       if (jobId === 'rogue') rollBonus = 0.2
       // 무기 레벨 보정 — KubejsRPG gear_curve weapon(40+6L)을 정규화해 직업 무기 보너스에 더한다
       if (weaponOk && jobId !== 'archer') atkBonus = job.weaponBonus + R.weaponCurveBonus(levelOf(p), job.weaponBonus)
+      // 2026-12-22 밸런스: 도사 기본 부적검(shaman_talisman)은 일반 아이템이라 공격속도 모디파이어가 없어
+      //   맨손과 같은 4.0(초당 4회)로 계산됐다 → Lv.1 평타 DPS 가 다른 직업을 앞질렀다.
+      //   RRPG 에서 도사가 이 부적검을 들었을 때만 공격속도를 2.0(기준 4.0 − 2.0)으로 맞춘다.
+      if (weaponOk && jobId === 'shaman' && stackId(eq.weapon) === 'kubejs:shaman_talisman') spdBonus = -2.0
     }
 
     var sig = (inRrpg ? 'rrpg' : 'life') + '|' + jobId + '|' + hpBonus + '|' + atkBonus +
-      '|' + armorBonus + '|' + rollBonus + '|' + (charmOk ? 1 : 0)
+      '|' + armorBonus + '|' + rollBonus + '|' + (charmOk ? 1 : 0) + '|' + spdBonus
     var key = uuidStr(p)
     if (!force && key && APPLIED[key] === sig) return
 
@@ -411,6 +416,7 @@
     setModifier(p, 'ATTACK_DAMAGE', 'raks:job_weapon', atkBonus, OP_ADD)
     setModifier(p, 'ARMOR', 'raks:job_armor', armorBonus, OP_ADD)
     setModifier(p, 'combat_roll:recharge', 'raks:job_roll', rollBonus, OP_MULT_BASE)
+    setModifier(p, 'ATTACK_SPEED', 'raks:job_spd', spdBonus, OP_ADD)
 
     if (hpRatio > 0) {
       try {
@@ -428,6 +434,7 @@
     removeModifier(p, 'ATTACK_DAMAGE', 'raks:job_weapon')
     removeModifier(p, 'ARMOR', 'raks:job_armor')
     removeModifier(p, 'combat_roll:recharge', 'raks:job_roll')
+    removeModifier(p, 'ATTACK_SPEED', 'raks:job_spd')
   }
 
   // ── 장비 세트 지급 ───────────────────────────────────────────────

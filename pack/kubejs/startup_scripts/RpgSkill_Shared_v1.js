@@ -22,8 +22,8 @@
 // ── 스킬 10종 ────────────────────────────────────────────────────
 //   전사  방패 돌진(Lv.1 · 방패로 막은 직후 공격, 마나 10) · 회전 베기(Lv.5 · 웅크리고 공격, 마나 15)
 //   도적  뒤치기(Lv.1 · 적 뒤에서 공격, 마나 8)            · 그림자 이동(Lv.5 · 구르기 직후 우클릭, 마나 12)
-//   궁수  관통 사격(Lv.1 · 웅크리고 활 우클릭, 마나 12)    · 다중 사격(Lv.5 · 공중에서 활 우클릭, 마나 15)
-//   법사  화염구(Lv.1 · 지팡이 우클릭, 마나 25)            · 번개(Lv.5 · 공중에서 공격, 마나 35)
+//   궁수  관통 사격(Lv.1 · 웅크리고 활 우클릭, 마나 8)     · 다중 사격(Lv.5 · 공중에서 활 우클릭, 마나 10)
+//   법사  화염구(Lv.1 · 지팡이 우클릭, 마나 8)             · 번개(Lv.5 · 공중에서 공격, 마나 10)
 //   도사  회복진(Lv.1 · 웅크리고 우클릭, 마나 30)          · 결계(Lv.5 · 공중에서 우클릭, 마나 40)
 //   · 새 단축키는 기본으로 등록하지 않는다(2026-12-22: 스킬 탭에서 유저가 직접 지정한 키만 SkillTab 이 발동).
 //     전부 기존 공격·우클릭·구르기·방패 막기 상태로만 발동한다.
@@ -31,6 +31,9 @@
 //     부족하면 발동하지 않고 필요/현재 마나를 안내한다. 마나 비례 추가 피해(manaPower)는 법사·도사만 받는다(물리 직업 0).
 //   · 모든 스킬은 RRPG 차원(kubejs:rrpg) 안에서만 발동한다.
 //
+//   2026-12-22 전 직업 밸런스 조정: 전사는 묵직한 한방(계수↑ · 회전 베기↓) · 도적은 단일 폭딜(심연의 처치↑) ·
+//     궁수는 마나 부담↓ · 법사는 광역/누킹(계수↑ · 마나 소모↓) · 도사는 서포터(회복진 유지 · 정화의 부적/신수 등불에 둔화 추가).
+//     자세한 전후 수치는 docs/rpg-balance.md.
 //   ※ startup 파일이라 바꾸면 게임을 "재시작"해야 적용됩니다.
 //   Rhino 규칙: var 만 · 화살표 함수/템플릿 금지.
 global.RpgSkill = (function () {
@@ -47,7 +50,7 @@ global.RpgSkill = (function () {
     warrior: { p: 72, str: 0.5, vit: 0.15, agi: 0, luk: 0 },
     rogue: { p: 76, str: 0, vit: 0, agi: 0.3, luk: 0.15 },
     archer: { p: 60, str: 0.15, vit: 0, agi: 0.45, luk: 0 },
-    mage: { p: 63, str: 0, vit: 0, agi: 0.15, luk: 0.35 },
+    mage: { p: 63, str: 0, vit: 0, agi: 0.3, luk: 0.6 },   // 2026-12-22 밸런스: 법사 스탯 보정(캐스팅 피해) 상향 — 0.15/0.35 → 0.3/0.6
     shaman: { p: 70, str: 0, vit: 0.35, agi: 0, luk: 0.2 }
   }
   // 무기별 스킬 기본 위력 — 활(완충)·지팡이(마력)·부적(기운)은 속성 공격력이 낮아 보정한다.
@@ -61,22 +64,22 @@ global.RpgSkill = (function () {
       id: 'shield_rush', job: 'warrior', slot: 0, name: '방패 돌진', unlock: 1,
       trigger: 'shield_attack', triggerShort: '방패로 막은 뒤 공격', triggerLong: '방패로 공격을 막은 뒤 2.5초 안에 공격',
       cooldownMs: 7000, cooldownSec: 7, manaCost: 10,
-      coef: 1.8, manaPower: 0, range: 5, radius: 2.2, knockback: 1.15,
-      effectShort: '5칸 돌진 · 180% 피해 · 넉백', effectLong: '바라보는 방향으로 5칸 돌진하며 지나가는 적에게 공격력 180% 피해와 넉백'
+      coef: 2.8, manaPower: 0, range: 5, radius: 2.2, knockback: 1.15,
+      effectShort: '5칸 돌진 · 280% 피해 · 넉백', effectLong: '바라보는 방향으로 5칸 돌진하며 지나가는 적에게 공격력 280% 피해와 넉백'
     },
     {
       id: 'whirl_slash', job: 'warrior', slot: 1, name: '회전 베기', unlock: 5,
       trigger: 'crouch_attack', triggerShort: '웅크리고 공격', triggerLong: '웅크린 채(Shift) 공격',
       cooldownMs: 6000, cooldownSec: 6, manaCost: 15,
-      coef: 1.5, manaPower: 0, range: 4.5, radius: 4.5, knockback: 0.35,
-      effectShort: '반경 4.5칸 · 150% 피해', effectLong: '내 둘레 4.5칸 안 모든 적에게 공격력 150% 피해'
+      coef: 1.1, manaPower: 0, range: 4.5, radius: 4.5, knockback: 0.35,
+      effectShort: '반경 4.5칸 · 110% 피해', effectLong: '내 둘레 4.5칸 안 모든 적에게 공격력 110% 피해'
     },
     {
       id: 'backstab', job: 'rogue', slot: 0, name: '뒤치기', unlock: 1,
       trigger: 'behind_attack', triggerShort: '적 뒤에서 공격', triggerLong: '적의 등 뒤(시야 110° 밖)에서 공격',
       cooldownMs: 4000, cooldownSec: 4, manaCost: 8,
-      coef: 1.7, manaPower: 0, range: 4, radius: 0, knockback: 0,
-      effectShort: '추가 피해 170%', effectLong: '적의 뒤에서 공격하면 일반 공격에 공격력 170% 추가 피해'
+      coef: 1.5, manaPower: 0, range: 4, radius: 0, knockback: 0,
+      effectShort: '추가 피해 150%', effectLong: '적의 뒤에서 공격하면 일반 공격에 공격력 150% 추가 피해'
     },
     {
       id: 'shadow_step', job: 'rogue', slot: 1, name: '그림자 이동', unlock: 5,
@@ -88,30 +91,30 @@ global.RpgSkill = (function () {
     {
       id: 'pierce_shot', job: 'archer', slot: 0, name: '관통 사격', unlock: 1,
       trigger: 'crouch_right', triggerShort: '웅크리고 활 우클릭', triggerLong: '웅크린 채(Shift) 궁수 활로 우클릭',
-      cooldownMs: 5000, cooldownSec: 5, manaCost: 12,
+      cooldownMs: 5000, cooldownSec: 5, manaCost: 8,
       coef: 2.0, manaPower: 0, range: 24, radius: 1.0, knockback: 0,
       effectShort: '24칸 직선 관통 · 200%', effectLong: '바라보는 방향 24칸 직선 위 모든 적에게 공격력 200% 피해'
     },
     {
       id: 'multi_shot', job: 'archer', slot: 1, name: '다중 사격', unlock: 5,
       trigger: 'air_right', triggerShort: '공중에서 활 우클릭', triggerLong: '점프해 떠 있는 동안 궁수 활로 우클릭',
-      cooldownMs: 7000, cooldownSec: 7, manaCost: 15,
-      coef: 1.15, manaPower: 0, range: 14, radius: 0.5, knockback: 0, rays: 3, spreadDeg: 14,
-      effectShort: '부채꼴 3발 · 각 115%', effectLong: '좌우 14°로 퍼지는 3갈래 사격 — 각 갈래 14칸 · 115% 피해(한 적은 한 갈래만)'
+      cooldownMs: 7000, cooldownSec: 7, manaCost: 10,
+      coef: 1.1, manaPower: 0, range: 14, radius: 0.5, knockback: 0, rays: 3, spreadDeg: 14,
+      effectShort: '부채꼴 3발 · 각 110%', effectLong: '좌우 14°로 퍼지는 3갈래 사격 — 각 갈래 14칸 · 110% 피해(한 적은 한 갈래만)'
     },
     {
       id: 'fireball', job: 'mage', slot: 0, name: '화염구', unlock: 1,
       trigger: 'right', triggerShort: '지팡이 우클릭', triggerLong: '법사 지팡이를 들고 우클릭',
-      cooldownMs: 5000, cooldownSec: 5, manaCost: 25,
-      coef: 2.0, manaPower: 0.25, range: 16, radius: 3.2, knockback: 0.3,
-      effectShort: '화염구 폭발 · 반경 3.2칸 200%', effectLong: '바라보는 쪽 16칸까지 날아가 터지는 화염구 — 터진 자리 3.2칸 안 모든 적에게 공격력 200% + 마나 보정 피해'
+      cooldownMs: 5000, cooldownSec: 5, manaCost: 8,
+      coef: 3.2, manaPower: 0.25, range: 16, radius: 3.2, knockback: 0.3,
+      effectShort: '화염구 폭발 · 반경 3.2칸 320%', effectLong: '바라보는 쪽 16칸까지 날아가 터지는 화염구 — 터진 자리 3.2칸 안 모든 적에게 공격력 320% + 마나 보정 피해'
     },
     {
       id: 'lightning', job: 'mage', slot: 1, name: '번개', unlock: 5,
       trigger: 'air_attack', triggerShort: '공중에서 공격', triggerLong: '점프해 떠 있는 동안 공격',
-      cooldownMs: 8000, cooldownSec: 8, manaCost: 35,
-      coef: 2.3, manaPower: 0.25, range: 6, radius: 0, knockback: 0,
-      effectShort: '단일 낙뢰 · 230% 피해', effectLong: '공중에서 공격한 대상에게 낙뢰 — 공격력 230% + 마나 보정 고피해'
+      cooldownMs: 8000, cooldownSec: 8, manaCost: 10,
+      coef: 3.5, manaPower: 0.25, range: 6, radius: 0, knockback: 0,
+      effectShort: '단일 낙뢰 · 350% 피해', effectLong: '공중에서 공격한 대상에게 낙뢰 — 공격력 350% + 마나 보정 고피해'
     },
     {
       id: 'heal_field', job: 'shaman', slot: 0, name: '회복진', unlock: 1,
@@ -137,8 +140,8 @@ global.RpgSkill = (function () {
       id: 'earth_shatter', job: 'warrior', slot: 2, unlock: 10, name: '대지 분쇄', tier: 10,
       trigger: 'key_only', triggerShort: '지정 키 · 전방 지진', triggerLong: '스킬 탭에서 지정한 키 — 바라보는 앞쪽에 원형 지진 충격파, 짧은 에어본',
       cooldownMs: 10000, cooldownSec: 10, manaCost: 20,
-      coef: 2.0, manaPower: 0, range: 5.5, radius: 3.5, knockback: 0.3, airLift: 0.55,
-      effectShort: '전방 지진 · 반경 3.5칸 · 200% · 에어본', effectLong: '바라보는 방향 5.5칸 지점에 반경 3.5칸 지진 충격파 — 공격력 200% 피해와 짧은 에어본(띄우기)'
+      coef: 3.6, manaPower: 0, range: 5.5, radius: 3.5, knockback: 0.3, airLift: 0.55,
+      effectShort: '전방 지진 · 반경 3.5칸 · 360% · 에어본', effectLong: '바라보는 방향 5.5칸 지점에 반경 3.5칸 지진 충격파 — 공격력 360% 피해와 짧은 에어본(띄우기)'
     },
     {
       id: 'iron_roar', job: 'warrior', slot: 3, unlock: 20, name: '철벽 포효', tier: 20,
@@ -151,15 +154,15 @@ global.RpgSkill = (function () {
       id: 'lava_cleave', job: 'warrior', slot: 4, unlock: 30, name: '용암 일섬', tier: 30, ult: true,
       trigger: 'key_only', triggerShort: '지정 키 · 궁극기', triggerLong: '스킬 탭에서 지정한 키 — 전방 14칸 직선으로 거대한 화염-황금 참격파 (궁극기)',
       cooldownMs: 22000, cooldownSec: 22, manaCost: 35,
-      coef: 3.4, manaPower: 0, range: 14, radius: 2.4, knockback: 0.6,
-      effectShort: '전방 14칸 화염 참격파 · 340% (궁극기)', effectLong: '바라보는 방향 14칸 직선 위 모든 적에게 공격력 340% 피해와 넉백 — 거대한 화염-황금 참격파(지형 파괴 없음)'
+      coef: 6.5, manaPower: 0, range: 14, radius: 2.4, knockback: 0.6,
+      effectShort: '전방 14칸 화염 참격파 · 650% (궁극기)', effectLong: '바라보는 방향 14칸 직선 위 모든 적에게 공격력 650% 피해와 넉백 — 거대한 화염-황금 참격파(지형 파괴 없음)'
     },
     {
       id: 'venom_flurry', job: 'rogue', slot: 2, unlock: 10, name: '독날 난무', tier: 10,
       trigger: 'key_only', triggerShort: '지정 키 · 전방 3연타', triggerLong: '스킬 탭에서 지정한 키 — 전방 부채꼴에 3연속 고속 베기와 짧은 중독',
       cooldownMs: 8000, cooldownSec: 8, manaCost: 18,
-      coef: 0.75, manaPower: 0, range: 4.5, radius: 2.8, hits: 3, coneDot: 0.35, poisonTicks: 60, poisonAmp: 0,
-      effectShort: '전방 3연속 베기 · 각 75% · 중독 3초', effectLong: '전방 4.5칸 부채꼴 안 적에게 3연속 고속 베기(타격당 75% 피해) — 3초 중독 부여'
+      coef: 0.7, manaPower: 0, range: 4.5, radius: 2.8, hits: 3, coneDot: 0.35, poisonTicks: 60, poisonAmp: 0,
+      effectShort: '전방 3연속 베기 · 각 70% · 중독 3초', effectLong: '전방 4.5칸 부채꼴 안 적에게 3연속 고속 베기(타격당 70% 피해) — 3초 중독 부여'
     },
     {
       id: 'smoke_veil', job: 'rogue', slot: 3, unlock: 20, name: '연막 은신', tier: 20,
@@ -172,64 +175,64 @@ global.RpgSkill = (function () {
       id: 'abyss_exec', job: 'rogue', slot: 4, unlock: 30, name: '심연의 처형', tier: 30, ult: true,
       trigger: 'key_only', triggerShort: '지정 키 · 궁극기', triggerLong: '스킬 탭에서 지정한 키 — 대상 앞으로 순간이동해 거대한 진홍-보라 X자 처형 참격 (궁극기)',
       cooldownMs: 22000, cooldownSec: 22, manaCost: 30,
-      coef: 3.6, manaPower: 0, range: 12, radius: 2.3, knockback: 0.5,
-      effectShort: '대상 앞 순간이동 · X자 처형 참격 360% (궁극기)', effectLong: '사거리 12칸 안 대상을 바라보고 발동 — 대상 앞으로 순간이동해 대상과 반경 2.3칸 적에게 공격력 360% X자 처형 참격'
+      coef: 9.0, manaPower: 0, range: 12, radius: 2.3, knockback: 0.5,
+      effectShort: '대상 앞 순간이동 · X자 처형 참격 900% (궁극기)', effectLong: '사거리 12칸 안 대상을 바라보고 발동 — 대상 앞으로 순간이동해 대상과 반경 2.3칸 적에게 공격력 900% X자 처형 참격'
     },
     {
       id: 'gale_rain', job: 'archer', slot: 2, unlock: 10, name: '질풍 화살비', tier: 10,
       trigger: 'key_only', triggerShort: '지정 키 · 화살비', triggerLong: '스킬 탭에서 지정한 키 — 목표 지점에 원형 화살비와 청록 바람 소용돌이',
-      cooldownMs: 11000, cooldownSec: 11, manaCost: 20,
-      coef: 2.0, manaPower: 0, range: 14, radius: 4.0,
-      effectShort: '목표 지점 반경 4칸 화살비 · 200%', effectLong: '바라보는 지점에 반경 4칸 화살비가 쏟아진다 — 공격력 200% 피해와 청록 바람 소용돌이'
+      cooldownMs: 11000, cooldownSec: 11, manaCost: 14,
+      coef: 1.2, manaPower: 0, range: 14, radius: 4.0,
+      effectShort: '목표 지점 반경 4칸 화살비 · 120%', effectLong: '바라보는 지점에 반경 4칸 화살비가 쏟아진다 — 공격력 120% 피해와 청록 바람 소용돌이'
     },
     {
       id: 'vine_snare', job: 'archer', slot: 3, unlock: 20, name: '속박 덩굴', tier: 20,
       trigger: 'key_only', triggerShort: '지정 키 · 덩굴 폭발', triggerLong: '스킬 탭에서 지정한 키 — 목표 지점에 에메랄드 덩굴 폭발과 둔화',
-      cooldownMs: 14000, cooldownSec: 14, manaCost: 22,
-      coef: 1.4, manaPower: 0, range: 6, radius: 4.5, durationTicks: 80, slowAmp: 1,
-      effectShort: '반경 4.5칸 덩굴 폭발 · 140% · 둔화 4초', effectLong: '목표 지점 반경 4.5칸 에메랄드 덩굴 폭발 — 공격력 140% 피해와 4초 둔화(Slowness II)'
+      cooldownMs: 14000, cooldownSec: 14, manaCost: 14,
+      coef: 0.9, manaPower: 0, range: 6, radius: 4.5, durationTicks: 80, slowAmp: 1,
+      effectShort: '반경 4.5칸 덩굴 폭발 · 90% · 둔화 4초', effectLong: '목표 지점 반경 4.5칸 에메랄드 덩굴 폭발 — 공격력 90% 피해와 4초 둔화(Slowness II)'
     },
     {
       id: 'star_meteor', job: 'archer', slot: 4, unlock: 30, name: '성운 유성시', tier: 30, ult: true,
       trigger: 'key_only', triggerShort: '지정 키 · 궁극기', triggerLong: '스킬 탭에서 지정한 키 — 거대 별빛-청록 관통 에너지파와 확산 충격파 (궁극기)',
-      cooldownMs: 24000, cooldownSec: 24, manaCost: 35,
-      coef: 3.4, manaPower: 0, range: 22, radius: 1.8, splashRadius: 3.5, splashCoef: 1.2, knockback: 0.4,
-      effectShort: '관통 별빛 에너지파 340% + 확산 충격파 (궁극기)', effectLong: '바라보는 방향 22칸 직선을 꿰뚫는 별빛-청록 에너지파(340%) — 끝점 반경 3.5칸 확산 충격파(120%)'
+      cooldownMs: 24000, cooldownSec: 24, manaCost: 22,
+      coef: 2.0, manaPower: 0, range: 22, radius: 1.8, splashRadius: 3.5, splashCoef: 1.2, knockback: 0.4,
+      effectShort: '관통 별빛 에너지파 200% + 확산 충격파 (궁극기)', effectLong: '바라보는 방향 22칸 직선을 꿰뚫는 별빛-청록 에너지파(200%) — 끝점 반경 3.5칸 확산 충격파(120%)'
     },
     {
       id: 'frost_lance', job: 'mage', slot: 2, unlock: 10, name: '빙결 창', tier: 10,
       trigger: 'key_only', triggerShort: '지정 키 · 냉기 창', triggerLong: '스킬 탭에서 지정한 키 — 전방 18칸 냉기 창 관통과 둔화·빙결',
-      cooldownMs: 9000, cooldownSec: 9, manaCost: 40,
-      coef: 2.3, manaPower: 0.25, range: 18, radius: 1.0, durationTicks: 60, slowAmp: 1, freezeTicks: 100,
-      effectShort: '18칸 냉기 창 관통 · 230% · 둔화/빙결', effectLong: '바라보는 방향 18칸 직선 위 모든 적을 꿰뚫는 냉기 창 — 공격력 230% + 마나 보정, 3초 둔화와 빙결'
+      cooldownMs: 8000, cooldownSec: 8, manaCost: 12,
+      coef: 6.0, manaPower: 0.25, range: 18, radius: 1.0, durationTicks: 60, slowAmp: 1, freezeTicks: 100,
+      effectShort: '18칸 냉기 창 관통 · 600% · 둔화/빙결', effectLong: '바라보는 방향 18칸 직선 위 모든 적을 꿰뚫는 냉기 창 — 공격력 600% + 마나 보정, 3초 둔화와 빙결'
     },
     {
       id: 'meteor_fall', job: 'mage', slot: 3, unlock: 20, name: '유성 낙하', tier: 20,
       trigger: 'key_only', triggerShort: '지정 키 · 화염 메테오', triggerLong: '스킬 탭에서 지정한 키 — 하늘에서 화염 메테오가 떨어져 대폭발(지형 파괴 없음)',
-      cooldownMs: 16000, cooldownSec: 16, manaCost: 55,
-      coef: 3.1, manaPower: 0.25, range: 16, radius: 4.5,
-      effectShort: '화염 메테오 낙하 · 반경 4.5칸 310% 대폭발', effectLong: '목표 지점 하늘에서 화염 메테오가 낙하해 반경 4.5칸 대폭발 — 공격력 310% + 마나 보정(피해·파티클·사운드만, 지형 파괴 없음)'
+      cooldownMs: 14000, cooldownSec: 14, manaCost: 20,
+      coef: 16.0, manaPower: 0.25, range: 16, radius: 4.5,
+      effectShort: '화염 메테오 낙하 · 반경 4.5칸 1600% 대폭발', effectLong: '목표 지점 하늘에서 화염 메테오가 낙하해 반경 4.5칸 대폭발 — 공격력 1600% + 마나 보정(피해·파티클·사운드만, 지형 파괴 없음)'
     },
     {
       id: 'thunder_storm', job: 'mage', slot: 4, unlock: 30, name: '천벌의 뇌우', tier: 30, ult: true,
       trigger: 'key_only', triggerShort: '지정 키 · 궁극기', triggerLong: '스킬 탭에서 지정한 키 — 범위 안 다중 연속 낙뢰 폭격과 거대 전격 원소 문양 (궁극기)',
-      cooldownMs: 25000, cooldownSec: 25, manaCost: 75,
-      coef: 1.0, manaPower: 0.25, range: 14, radius: 7.0, strikes: 5, strikeRadius: 2.2,
-      effectShort: '범위 7칸 다중 낙뢰 5연타 · 각 100% (궁극기)', effectLong: '목표 지점 반경 7칸에 5갈래 낙뢰가 연속 폭격(타격당 100% + 마나 보정) — 거대 전격 원소 문양(지형 파괴 없음)'
+      cooldownMs: 20000, cooldownSec: 20, manaCost: 28,
+      coef: 18.0, manaPower: 0.25, range: 14, radius: 7.0, strikes: 5, strikeRadius: 2.2,
+      effectShort: '범위 7칸 다중 낙뢰 5연타 · 각 1800% (궁극기)', effectLong: '목표 지점 반경 7칸에 5갈래 낙뢰가 연속 폭격(타격당 1800% + 마나 보정) — 거대 전격 원소 문양(지형 파괴 없음)'
     },
     {
       id: 'pure_talisman', job: 'shaman', slot: 2, unlock: 10, name: '정화의 부적', tier: 10,
       trigger: 'key_only', triggerShort: '지정 키 · 부적 3연사', triggerLong: '스킬 탭에서 지정한 키 — 전방 비취 부적 3연사 피해와 아군 디버프 해제',
-      cooldownMs: 10000, cooldownSec: 10, manaCost: 35,
-      coef: 0.9, manaPower: 0.15, range: 14, radius: 0.7, rays: 3, spreadDeg: 16,
-      effectShort: '비취 부적 3연사 · 각 90% · 아군 디버프 해제', effectLong: '전방 부채꼴로 비취 부적 3연사(타격당 90% + 마나 보정) — 나와 8칸 안 파티원의 디버프를 해제'
+      cooldownMs: 10000, cooldownSec: 10, manaCost: 25,
+      coef: 2.2, manaPower: 0.15, range: 14, radius: 0.7, rays: 3, spreadDeg: 16, slowTicks: 40, slowAmp: 0,
+      effectShort: '비취 부적 3연사 · 각 220% · 둔화 · 아군 디버프 해제', effectLong: '전방 부채꼴로 비취 부적 3연사(타격당 220% + 마나 보정) — 맞은 적을 2초 둔화(Slowness I)하고, 나와 8칸 안 파티원의 디버프를 해제'
     },
     {
       id: 'spirit_totem', job: 'shaman', slot: 3, unlock: 20, name: '신수 등불', tier: 20,
       trigger: 'key_only', triggerShort: '지정 키 · 영혼 등불 장판', triggerLong: '스킬 탭에서 지정한 키 — 8초간 옥색 영혼 등불 장판(적 지속 피해 + 아군 회복)',
-      cooldownMs: 18000, cooldownSec: 18, manaCost: 50,
-      coef: 2.4, manaPower: 0.15, range: 9, radius: 4.5, durationTicks: 160, tickIntervalTicks: 20, healPerTick: 1.5,
-      effectShort: '8초 신수 등불 장판 · 적 지속 피해 · 아군 회복', effectLong: '내 자리에 8초 옥색 영혼 등불 장판 — 반경 4.5칸 적에게 1초마다 240% + 마나 보정 피해(총량 분배), 나와 파티원은 1초마다 +1.5 회복'
+      cooldownMs: 18000, cooldownSec: 18, manaCost: 40,
+      coef: 4.2, manaPower: 0.15, range: 9, radius: 4.5, durationTicks: 160, tickIntervalTicks: 20, healPerTick: 1.5, slowTicks: 40, slowAmp: 0,
+      effectShort: '8초 신수 등불 장판 · 적 지속 피해·둔화 · 아군 회복', effectLong: '내 자리에 8초 옥색 영혼 등불 장판 — 반경 4.5칸 적에게 1초마다 420% + 마나 보정 피해(총량 분배)와 둔화(Slowness I 2초), 나와 파티원은 1초마다 +1.5 회복'
     },
     {
       id: 'immortal_palace', job: 'shaman', slot: 4, unlock: 30, name: '선인의 천궁', tier: 30, ult: true,

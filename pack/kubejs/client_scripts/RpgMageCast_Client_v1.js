@@ -98,7 +98,7 @@
 
   function failTextOf(reason, ms) {
     var r = String(reason || '')
-    if (r === 'mana') return '마나 부족 — 필요 8'
+    if (r === 'mana') return '마나 부족 — 필요 ' + ((MC && MC.MANA_COST) ? MC.MANA_COST : 2)
     if (r === 'cooldown') {
       var sec = Math.max(0.1, Math.ceil(Number(ms) / 100) / 10)
       return '쿨타임 ' + sec.toFixed(1) + '초'

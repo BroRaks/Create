@@ -30,12 +30,13 @@ global.RpgJob = (function () {
   // 장비 부위 순서: 무기 · 투구 · 갑옷 · 바지 · 신발 · 장신구(charm)
   // armor: RRPG + 해당 직업 + 요구 레벨일 때 서버가 붙이는 방어력 (부위별)
   // weaponBonus: 같은 조건에서 서버가 더하는 공격력 (궁수는 투사체 피해에 더한다)
+  //   2026-12-22 밸런스: 전사 3→2.4 · 도적 2.5→1.8 · 도사 3→4 (궁수 2 · 법사 4 유지) — docs/rpg-balance.md
   var JOBS = [
     {
       id: 'warrior', label: '전사', role: '근접 · 탱커', color: 0xB03A2E,
       mainStats: '힘 · 체력',
       passive: '최대 체력 +4 · 방패 착용 시 받는 피해 -15%',
-      weapon: 'kubejs:warrior_sword', weaponName: '전사 검', weaponBonus: 3,
+      weapon: 'kubejs:warrior_sword', weaponName: '전사 검', weaponBonus: 2.4,
       armor: [2, 3, 2, 1],
       gear: ['kubejs:warrior_sword', 'kubejs:warrior_helmet', 'kubejs:warrior_chestplate',
         'kubejs:warrior_leggings', 'kubejs:warrior_boots', 'kubejs:warrior_charm'],
@@ -45,7 +46,7 @@ global.RpgJob = (function () {
       id: 'rogue', label: '도적', role: '근접 · 폭딜', color: 0x5D6D7E,
       mainStats: '민첩 · 행운',
       passive: '치명타 10% (피해 +50%) · 구르기 재충전 +20%',
-      weapon: 'kubejs:rogue_dagger', weaponName: '도적 단검', weaponBonus: 2.5,
+      weapon: 'kubejs:rogue_dagger', weaponName: '도적 단검', weaponBonus: 1.8,
       armor: [1, 2, 1, 1],
       gear: ['kubejs:rogue_dagger', 'kubejs:rogue_helmet', 'kubejs:rogue_chestplate',
         'kubejs:rogue_leggings', 'kubejs:rogue_boots', 'kubejs:rogue_charm'],
@@ -75,7 +76,7 @@ global.RpgJob = (function () {
       id: 'shaman', label: '도사', role: '지원 · 회복', color: 0xB7950B,
       mainStats: '체력 · 행운',
       passive: '파티원 근처 회복 오라',
-      weapon: 'kubejs:shaman_talisman', weaponName: '도사 부적검', weaponBonus: 3,
+      weapon: 'kubejs:shaman_talisman', weaponName: '도사 부적검', weaponBonus: 4,
       armor: [1, 2, 1, 1],
       gear: ['kubejs:shaman_talisman', 'kubejs:shaman_helmet', 'kubejs:shaman_chestplate',
         'kubejs:shaman_leggings', 'kubejs:shaman_boots', 'kubejs:shaman_charm'],
