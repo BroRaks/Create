@@ -13,8 +13,12 @@
 //       최근 5초 DPS: 45.6      (최근 5,000ms 안에 들어온 피해 합 ÷ 5)
 //       총 누적 피해: 1,234.5
 //     그리고 때린 플레이어 액션바에도 한 줄 요약.
-//   · 자동 유지: 1초마다(RRPG 차원이 준비돼 있으면) 허수아비·라벨이 없으면 다시 세우고,
-//     체력·최대 체력 보정을 확인한다. 섬 재생성 등으로 사라져도 알아서 돌아온다.
+//   · 자동 유지: 0.5초마다, 단 플레이어가 광장 96블록 안에 있을 때만 허수아비·라벨이
+//     없으면 다시 세우고 체력·최대 체력 보정을 확인한다.
+//     (2026-12-22 워치독 크래시 수정: 플레이어가 없을 때 청크가 언로드되면
+//      getAllEntities 에 기존 개체가 안 보여 1초마다 새로 소환해 언로드 청크에
+//      armor_stand 1,393 + text_display 5,580개가 쌓였다. 근접 게이트 + 중복
+//      개체 배치 정리(0.5초당 최대 2,000개) + 재소환 쿨타임 10초로 막는다.)
 //   · OP 명령 /RRPG허수아비 — 즉시 (재)설치 · /RRPG허수아비 초기화 — 누적 피해·기록 초기화.
 //   · 저장 없음(메모리) · 새 단축키 없음.
 //
@@ -37,6 +41,11 @@
   var LINE_DY = [2.85, 2.50, 2.18, 1.86]
   var LINE_COLORS = ['gold', 'yellow', 'aqua', 'white']
   var DUMMY_HP_BONUS = 999980
+  var NEAR_R = 96               // 자동 유지·소환은 플레이어가 이 거리 안에 있을 때만
+  var RESUMMON_COOLDOWN_MS = 10000
+  var DEDUPE_BUDGET = 2000      // 중복 정리 1회(0.5초)당 최대 제거 수
+  var lastSummonAt = 0
+  var lastLabelScanAt = 0
 
   var WARNED = {}
   function warnOnce(key, err) {
@@ -225,6 +234,55 @@
     }
     return null
   }
+  // 플레이어가 광장 근처(RRPG)에 있을 때만 소환·유지한다.
+  // 청크가 언로드된 동안에는 기존 개체가 조회되지 않아 무한 소환이 되기 때문.
+  function playerNearPlaza(srv) {
+    var players = []
+    try { collectInto(srv.players, players) } catch (e0) {}
+    if (players.length === 0) { try { collectInto(srv.getPlayers(), players) } catch (e1) {} }
+    var i
+    for (i = 0; i < players.length; i++) {
+      var p = players[i]
+      if (!p || entityDimId(p) !== DIM) continue
+      var px = 0, py = 0, pz = 0
+      try { px = Number(p.x); py = Number(p.y); pz = Number(p.z) } catch (e2) {}
+      if (!px && !pz) {
+        try { px = Number(p.getX()); py = Number(p.getY()); pz = Number(p.getZ()) } catch (e3) {}
+      }
+      var dx = px - DX, dy = py - DY, dz = pz - DZ
+      if (dx * dx + dy * dy + dz * dz <= NEAR_R * NEAR_R) return true
+    }
+    return false
+  }
+  // 허수아비·라벨을 한 번의 스캔으로 모은다
+  function scanDummyEntities(level) {
+    var out = { dummies: [], labels: [[], [], [], []] }
+    var all = []
+    try { collectInto(level.getAllEntities(), all) } catch (e0) { all = [] }
+    var a, b
+    for (a = 0; a < all.length; a++) {
+      var ent = all[a]
+      if (!ent || !hasTag(ent, DUMMY_TAG)) continue
+      var isLabel = false
+      for (b = 0; b < 4; b++) {
+        if (hasTag(ent, LABEL_TAGS[b])) { out.labels[b].push(ent); isLabel = true }
+      }
+      if (!isLabel) out.dummies.push(ent)
+    }
+    return out
+  }
+  // 목록의 첫 개체만 남기고 나머지를 budget 만큼 제거. 제거한 수 반환
+  function dedupeExtras(list, budget) {
+    var removed = 0
+    var i
+    for (i = 1; i < list.length && removed < budget; i++) {
+      var ent = list[i]
+      try { ent.discard(); removed++ } catch (e0) {
+        try { ent.kill(); removed++ } catch (e1) {}
+      }
+    }
+    return removed
+  }
 
   // ── 허수아비 최대 체력 보정 ────────────────────────────────────────
   function attrHolder(attrName) {
@@ -299,18 +357,15 @@
     ]
   }
   // 라벨 4줄을 맞춘다 (없으면 소환, 문구가 바뀌면 data merge) — 엔티티 목록은 한 번만 훑는다
-  function ensureLabels(srv, level, now) {
+  function ensureLabels(srv, level, now, preLabels) {
     var bodies = labelBodies(now)
     var found = [null, null, null, null]
-    var all = []
-    try { collectInto(level.getAllEntities(), all) } catch (e0) { all = [] }
-    var a, b
-    for (a = 0; a < all.length; a++) {
-      var ent = all[a]
-      if (!ent) continue
-      for (b = 0; b < 4; b++) {
-        if (hasTag(ent, LABEL_TAGS[b])) found[b] = ent
-      }
+    var b
+    if (preLabels) {
+      for (b = 0; b < 4; b++) found[b] = preLabels[b].length > 0 ? preLabels[b][0] : null
+    } else {
+      var scanned = scanDummyEntities(level)
+      for (b = 0; b < 4; b++) found[b] = scanned.labels[b].length > 0 ? scanned.labels[b][0] : null
     }
     var i
     for (i = 0; i < 4; i++) {
@@ -338,18 +393,29 @@
     ensureLabels(srv, level, Date.now())
   }
 
-  // ── 자동 유지 (1초마다) ────────────────────────────────────────────
+  // ── 자동 유지 (0.5초마다, 플레이어 근접 시에만) ─────────────────────
   function maintain(srv) {
     var level = rrpgLevelOf(srv)
     if (!level) return
+    if (!playerNearPlaza(srv)) return
     if (!isPlazaReady(srv, level)) return
-    var dummy = findDummy(level)
+    var now = Date.now()
+    var scanned = scanDummyEntities(level)
+    // 중복 개체 정리 (과거 누적분 포함) — 한 번에 다 지우면 틱이 튀므로 배치로
+    var budget = DEDUPE_BUDGET
+    budget -= dedupeExtras(scanned.dummies, budget)
+    var i
+    for (i = 0; i < 4 && budget > 0; i++) budget -= dedupeExtras(scanned.labels[i], budget)
+    var dummy = scanned.dummies.length > 0 ? scanned.dummies[0] : null
     if (!dummy) {
-      summonDummy(srv)
+      if (now - lastSummonAt >= RESUMMON_COOLDOWN_MS) {
+        lastSummonAt = now
+        summonDummy(srv)
+      }
     } else {
       buffDummy(dummy)
     }
-    ensureLabels(srv, level, Date.now())
+    ensureLabels(srv, level, now, scanned.labels)
   }
 
   // ── 타격 기록 ────────────────────────────────────────────────────
@@ -384,7 +450,10 @@
     try { srv = attacker.server } catch (e6) {}
     if (!srv) { try { srv = target.level.server } catch (e7) {} }
     var level = rrpgLevelOf(srv)
-    if (level) ensureLabels(srv, level, now)
+    if (level && now - lastLabelScanAt >= 500) {
+      lastLabelScanAt = now
+      ensureLabels(srv, level, now)
+    }
   }
 
   // ── 이벤트 ───────────────────────────────────────────────────────
@@ -414,10 +483,8 @@
         var srv = null
         try { srv = event.server } catch (e0) {}
         if (!srv) return
-        if (tickCount % 20 === 0) maintain(srv)
-        // 5초 창이 지나며 DPS 가 줄어드는 것을 반영 (값이 바뀔 때만 명령 전송)
-        var level = rrpgLevelOf(srv)
-        if (level && findDummy(level)) ensureLabels(srv, level, Date.now())
+        // 0.5초마다 유지+라벨 갱신 (근접 게이트·중복 정리는 maintain 안에서)
+        maintain(srv)
       })
     })
   } catch (eReg3) { console.error(TAG + ' ServerEvents.tick 등록 실패: ' + eReg3) }
