@@ -74,8 +74,13 @@ global.RpgMageCast = (function () {
   var SKILL_CAST_MS_MIN = 400
   var SKILL_CAST_MS_MAX = 1400
   var MAGE_SKILL_IDS = ['fireball', 'lightning', 'frost_lance', 'meteor_fall', 'thunder_storm']
+  // 마도서 트리 id 접미사 — RpgMageStyle_Shared_v1.js 와 같은 값(fireball_tome · … · thunder_storm_tome)
+  var TOME_SUFFIX = '_tome'
   // 선택한 스킬이 캐스팅할 때 빚나는 원소 — 스킬 고유 원소(없으면 지팡이 원소를 그대로 쓴다)
-  var SKILL_ELEMENT = { fireball: 'fire', lightning: 'thunder', frost_lance: 'ice', meteor_fall: 'fire', thunder_storm: 'thunder' }
+  var SKILL_ELEMENT = {
+    fireball: 'fire', lightning: 'thunder', frost_lance: 'ice', meteor_fall: 'fire', thunder_storm: 'thunder',
+    fireball_tome: 'fire', lightning_tome: 'thunder', frost_lance_tome: 'ice', meteor_fall_tome: 'arcane', thunder_storm_tome: 'arcane'
+  }
   // 큰 캐스팅(유성 낙하 · 천벌의 뇌우) — 발밑 마법진이 진행률에 따라 커지고 빨라진다
   var BIG_CAST_IDS = { meteor_fall: 1, thunder_storm: 1 }
   var BIG_CAST_IDS_LIST = ['meteor_fall', 'thunder_storm']
@@ -278,13 +283,33 @@ global.RpgMageCast = (function () {
 
   // ── 스킬별 캐스팅 시간 (ms) — 기본값 + 등급·민첩 단축 · 항상 400~1400ms ──
   //   skillId 가 없거나 법사 스킬이 아니면 기본 마법탄(CAST_MS 650) 기준으로 계산한다.
-  function skillCastBaseMs(skillId) {
-    var ms = SKILL_CAST_MS[String(skillId || '')]
+  //   2026-12-22 지팡이/마도서 분리: RpgMageStyle_Shared_v1.js 가 있으면 그 표(지팡이 750~1250ms · 마도서 450~750ms)를
+  //   먼저 읽고, 없으면(옛 QA 컨텍스트) 기존 SKILL_CAST_MS 기본값을 그대로 쓴다.
+  function baseSkillIdOf(skillId) {
+    var s = String(skillId || '')
+    if (s.length > TOME_SUFFIX.length && s.substring(s.length - TOME_SUFFIX.length) === TOME_SUFFIX) {
+      return s.substring(0, s.length - TOME_SUFFIX.length)
+    }
+    return s
+  }
+  function skillCastBaseMs(skillId, itemId) {
+    var sid = String(skillId || '')
+    if (sid) {
+      try {
+        var G = globalOf()
+        var MS = G ? G.RpgMageStyle : null
+        if (MS && typeof MS.castBaseMsOf === 'function') {
+          var v = Number(MS.castBaseMsOf(sid, itemId))
+          if (isFinite(v) && v > 0) return v
+        }
+      } catch (eMS) {}
+    }
+    var ms = SKILL_CAST_MS[baseSkillIdOf(sid)]
     if (ms === undefined) ms = CAST_MS
     return ms
   }
   function skillCastMsFor(skillId, itemId, level, agiRaw) {
-    var base = skillCastBaseMs(skillId)
+    var base = skillCastBaseMs(skillId, itemId)
     var rarity = rarityOf(itemId)
     var red = RARITY_CAST_REDUCTION[rarity]
     if (red === undefined) red = 0
@@ -305,14 +330,16 @@ global.RpgMageCast = (function () {
   }
   function isMageSkillId(skillId) {
     var id = String(skillId || '')
+    var b = baseSkillIdOf(id)
     for (var i = 0; i < MAGE_SKILL_IDS.length; i++) {
-      if (MAGE_SKILL_IDS[i] === id) return true
+      if (MAGE_SKILL_IDS[i] === b && (b === id || id.substring(id.length - TOME_SUFFIX.length) === TOME_SUFFIX)) return true
     }
     return false
   }
   function skillElementIdOf(skillId) {
     var id = SKILL_ELEMENT[String(skillId || '')]
-    return id ? String(id) : ''
+    if (id) return String(id)
+    return ''
   }
   //   선택한 스킬의 캐스팅 원소 — 스킬 고유 원소, 없으면 지팡이 원소(또는 기본 원소)
   function skillElementOf(skillId, staffItemId) {

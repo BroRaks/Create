@@ -165,7 +165,16 @@
     if (jobId === 'rogue') return S.forJob('rogue', rogueStyleOf(p))
     if (jobId === 'warrior') return S.forJob('warrior', warriorStyleOf(p))
     if (jobId === 'archer') return S.forJob('archer', archerStyleOf(p))
+    if (jobId === 'mage') return S.forJob('mage', mageStyleOf(p))
     return S.forJob(jobId)
+  }
+  // 법사 자세(지팡이/마도서) — RpgMageStyle_Shared_v1.js 단일 출처
+  function mageStyleOf(p) {
+    var MS = (typeof global !== 'undefined' && global) ? global.RpgMageStyle : null
+    if (MS && typeof MS.styleOfPlayer === 'function') {
+      try { return MS.styleOfPlayer(p) } catch (eM0) {}
+    }
+    return 'staff'
   }
 
   // ── 패킷 만들기 / 보내기 ─────────────────────────────────────────
@@ -190,7 +199,8 @@
       inRrpg: inR ? 1 : 0,
       rogueStyle: (jobId === 'rogue') ? rogueStyleOf(p) : '',
       warriorStyle: (jobId === 'warrior') ? warriorStyleOf(p) : '',
-      archerStyle: (jobId === 'archer') ? archerStyleOf(p) : ''
+      archerStyle: (jobId === 'archer') ? archerStyleOf(p) : '',
+      mageStyle: (jobId === 'mage') ? mageStyleOf(p) : ''
     }
     // 스킬 슬롯 5칸 (Lv.1·5·10·20·30) — s0..s4 · sNrem(남은 ms) · sNcd(총 쿨타임 ms)
     var slotsN = 5
@@ -221,8 +231,9 @@
       var rstyle = (jobId === 'rogue') ? rogueStyleOf(p) : ''
       var wstyle = (jobId === 'warrior') ? warriorStyleOf(p) : ''
       var astyle = (jobId === 'archer') ? archerStyleOf(p) : ''
+      var mstyle = (jobId === 'mage') ? mageStyleOf(p) : ''
       var list = skillListOf(p, jobId)
-      sig += '|' + rstyle + '|' + wstyle + '|' + astyle
+      sig += '|' + rstyle + '|' + wstyle + '|' + astyle + '|' + mstyle
       var i, n = list.length < 5 ? list.length : 5
       for (i = 0; i < n; i++) sig += '|' + cooldownEndOf(p, list[i])
     }

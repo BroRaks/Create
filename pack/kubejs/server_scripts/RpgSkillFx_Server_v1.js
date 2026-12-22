@@ -1438,9 +1438,52 @@
   }
 
   // 법사 · 화염구 — 3단 동심원 폭발: 백열 → 화염 → 잔불 3겹 고리 + 방사 불꽃 + 상승 불티 소용돌이
+  //   2026-12-22 지팡이/마도서 분리 — 지팡이 · 대화염구(넓은 폭발+불장판) / 마도서 · 화염 탄환(빠른 단일 직선 화염탄)
   function fxFireball(p, phase, info) {
     var hits = info ? num(info.hits, 0) : 0
     var pp = posOf(p)
+    var fStyle = (info && info.style) ? String(info.style) : ''
+    if (fStyle === 'tome') {
+      // 마도서 · 화염 탄환 — 좁고 빠른 단일 화염탄: 직선 궤적(방향 dir) + 작은 응축 착탄
+      if (phase === 'hit') {
+        var tx = info ? num(info.x, pp ? pp.x : 0) : (pp ? pp.x : 0)
+        var ty = info ? num(info.y, pp ? pp.y + 1 : 65) : (pp ? pp.y + 1 : 65)
+        var tz = info ? num(info.z, pp ? pp.z : 0) : (pp ? pp.z : 0)
+        var td = (info && info.dir) ? info.dir : null
+        var tdx = td ? num(td.x, 0) : 0, tdy = td ? num(td.y, 0) : 0, tdz = td ? num(td.z, 1) : 1
+        var tdl = sqrtSafe(tdx * tdx + tdy * tdy + tdz * tdz)
+        if (tdl < 0.01) { tdx = 0; tdy = 0; tdz = 1; tdl = 1 }
+        tdx = tdx / tdl; tdy = tdy / tdl; tdz = tdz / tdl
+        var tI, tF, tpx, tpy, tpz
+        for (tI = 1; tI <= 6; tI++) {
+          tF = tI / 6
+          tpx = tx - tdx * tF * 2.4; tpy = ty - tdy * tF * 2.4; tpz = tz - tdz * tF * 2.4
+          dPoint(p, (tI % 2 === 0) ? PAL.pyroOrange : PAL.whiteHot, tpx, tpy, tpz, 1.6 - tF * 0.6, 'FLAME')
+          if (tI % 3 === 0) dPoint(p, PAL.ember, tpx, tpy, tpz, 1.4, 'SMOKE')
+        }
+        ringDust(p, tx, ty, tz, 0.62, 10, PAL.pyroOrange, 1.6, 'FLAME', 0.08, 0.2)
+        ringDust(p, tx, ty, tz, 0.34, 8, PAL.whiteHot, 1.3, 'FLAME', 0.05, 0.5)
+        burstDust(p, tx, ty, tz, 10, 0.05, 0.6, PAL.pyroOrange, PAL.whiteHot, 1.8, 1.0, 'FLAME')
+        fxParticle(p, 'FLAME', tx, ty, tz, 8, 0.24, 0.24, 0.24, 0.05)
+        fxParticle(p, 'SOUL_FIRE_FLAME', tx, ty, tz, 4, 0.18, 0.18, 0.18, 0.03)
+        fxParticle(p, 'CRIT', tx, ty, tz, 5, 0.22, 0.22, 0.22, 0.12)
+        fxParticle(p, 'FLASH', tx, ty, tz, 1, 0, 0, 0, 0)
+        fxSoundAt(p, 'ENTITY_BLAZE_SHOOT', 1.25, 1.35, tx, ty, tz)
+        fxSoundAt(p, 'ITEM_FIRECHARGE_USE', 0.85, 1.35, tx, ty, tz)
+        fxSoundAt(p, 'ENTITY_PLAYER_ATTACK_CRIT', 0.8, 1.25, tx, ty, tz)
+        fxFlash(p, { x: tx, y: ty, z: tz }, PAL.pyroOrange, PAL.pyroGold, 0.05, 130, 0.9, 'cast', VFX_RADIUS)
+        shakeNear(p, 0.35, 140, 0)
+        return
+      }
+      if (!pp) return
+      var fdd = lookVec(p)
+      burstDust(p, pp.x + fdd.x * 0.9, pp.y + 1.35, pp.z + fdd.z * 0.9, 8, 0.04, 0.35, PAL.pyroOrange, PAL.whiteHot, 1.4, 0.9, 'FLAME')
+      fxParticle(p, 'FLAME', pp.x + fdd.x * 0.9, pp.y + 1.35, pp.z + fdd.z * 0.9, 4, 0.08, 0.08, 0.08, 0.03)
+      fxSound(p, 'ENTITY_BLAZE_SHOOT', 0.95, 1.3)
+      fxFlash(p, pp, PAL.pyroOrange, PAL.pyroGold, 0.035, 110, 0.5, 'cast', VFX_RADIUS)
+      shakeNear(p, 0.25, 120, 0)
+      return
+    }
     if (phase === 'hit') {
       var x = info ? num(info.x, pp ? pp.x : 0) : (pp ? pp.x : 0)
       var y = info ? num(info.y, pp ? pp.y + 1 : 65) : (pp ? pp.y + 1 : 65)
@@ -1455,6 +1498,9 @@
       ringDust(p, x, y + 0.02, z, r * 0.68, 15, PAL.pyroOrange, 2.2, 'FLAME', 0.18, 0.3)
       ringDust(p, x, y + 0.04, z, r * 0.98, 18, PAL.pyroRed, 2.4, 'SOUL_FIRE_FLAME', 0.22, 0.6)
       ringDust(p, x, gy + 0.08, z, r * 0.9, 14, PAL.ember, 1.8, 'SMOKE', 0.05, 0.1)
+      // 불장판 감성 — 지면을 감싸는 잔불 고리 (지팡이 · 대화염구)
+      ringDust(p, x, gy + 0.14, z, r * 0.74, 16, PAL.pyroGold, 1.5, 'FLAME', 0.09, 0.4)
+      ringDust(p, x, gy + 0.18, z, r * 0.46, 12, PAL.pyroOrange, 1.7, 'SOUL_FIRE_FLAME', 0.12, 0.8)
       // 폭발 방사형 불꽃 광선
       rayBurst(p, x, y, z, 8, r * 0.25, r * 0.95, PAL.pyroOrange, 2.0, 'FLAME', 0.1)
       rayBurst(p, x, y, z, 6, r * 0.15, r * 0.65, PAL.whiteHot, 1.3, 'FLAME', 0.55)
@@ -1495,10 +1541,69 @@
   }
 
   // 법사 · 번개 — 지그재그 단일 낙뢰: 본줄기 하나 + 짧은 곁가지 하나 + 지면 전격 별
+  //   2026-12-22 지팡이/마도서 분리 — 지팡이 · 낙뢰 폭풍(범위 다중 낙뢰) / 마도서 · 연쇄 섬전(단일 집중 초고압 일격)
   function fxLightning(p, phase, info) {
     var x = info ? num(info.x, p ? num(p.x, 0) : 0) : 0
     var y = info ? num(info.y, 65) : 65
     var z = info ? num(info.z, p ? num(p.z, 0) : 0) : 0
+    var lStyle = (info && info.style) ? String(info.style) : ''
+    if (lStyle === 'staff') {
+      // 지팡이 · 낙뢰 폭풍 — 넓은 지면 전격 파동 + 대상마다 내리꽂히는 다중 낙뢰
+      var lR = info ? num(info.radius, 4.0) : 4.0
+      if (!(lR > 1)) lR = 4.0
+      var lT = (info && info.targets && info.targets.length) ? info.targets : []
+      var lGy = y + 0.08
+      castEmblem(p, x, lGy, z, lR * 0.76, PAL.electroViolet, PAL.electroCyan, 'hex')
+      ringDust(p, x, lGy + 0.04, z, lR * 0.95, 18, PAL.electroCyan, 2.0, 'ELECTRIC_SPARK', 0.05, 0)
+      ringDust(p, x, lGy + 0.08, z, lR * 0.58, 13, PAL.electroViolet, 1.8, 'END_ROD', 0.04, 0.35)
+      rayBurst(p, x, lGy + 0.18, z, 10, 0.3, lR * 0.9, PAL.electroViolet, 1.8, 'ELECTRIC_SPARK', 0.2)
+      var li, lt, ltx, lty, ltz, lh
+      for (li = 0; li < lT.length && li < 8; li++) {
+        lt = lT[li]
+        ltx = num(lt.x, x); lty = num(lt.y, y + 0.5); ltz = num(lt.z, z)
+        lh = 8.6 - li * 0.35
+        boltDust(p, ltx, ltz, lty, lh, 0.72, 7, PAL.electroViolet, PAL.electroWhite, 2.0, 1.0, 'ELECTRIC_SPARK')
+        ringDust(p, ltx, lty, ltz, 1.15, 8, PAL.electroCyan, 1.7, 'ELECTRIC_SPARK', 0.04, li * 0.35)
+        dPoint(p, PAL.electroWhite, ltx, lty + 0.2, ltz, 2.3, 'END_ROD')
+      }
+      boltDust(p, x, z, lGy, 9.0, 0.95, 10, PAL.electroViolet, PAL.electroWhite, 2.2, 1.1, 'ELECTRIC_SPARK')
+      burstDust(p, x, y + 0.6, z, 14, 0.15, lR * 0.55, PAL.electroViolet, PAL.electroWhite, 2.1, 1.1, 'ELECTRIC_SPARK')
+      fxParticle(p, 'FLASH', x, y + 1.0, z, 1, 0, 0, 0, 0)
+      fxParticle(p, 'END_ROD', x, y + 0.8, z, 8, lR * 0.3, 1.6, lR * 0.3, 0.06)
+      fxParticle(p, 'ELECTRIC_SPARK', x, y + 0.8, z, 20, lR * 0.4, 1.1, lR * 0.4, 0.25)
+      fxParticle(p, 'CRIT', x, y + 0.5, z, 8, lR * 0.35, 0.8, lR * 0.35, 0.25)
+      fxParticle(p, 'CLOUD', x, y + 0.2, z, 8, lR * 0.5, 0.12, lR * 0.5, 0.04)
+      fxSoundAt(p, 'ENTITY_LIGHTNING_BOLT_THUNDER', 2.0, 1.0, x, y + 1, z)
+      fxSoundAt(p, 'ENTITY_LIGHTNING_BOLT_IMPACT', 1.5, 1.1, x, y, z)
+      fxSoundAt(p, 'ENTITY_LIGHTNING_BOLT_IMPACT', 0.95, 0.8, x, y, z)
+      fxSoundAt(p, 'BLOCK_AMETHYST_BLOCK_CHIME', 0.85, 1.5, x, y, z)
+      fxFlash(p, { x: x, y: y, z: z }, PAL.electroCyan, PAL.electroViolet, 0.13, 180, 2.2, 'ult', VFX_RADIUS)
+      shakeNear(p, 1.15, 300, 24)
+      return
+    }
+    if (lStyle === 'tome') {
+      // 마도서 · 연쇄 섬전 — 단일 집중 초고압 번개 일격: 굵고 촘촘한 3겹 낙뢰 + 응축 전격 코어
+      var tGy = y - 1.0
+      castEmblem(p, x, tGy + 0.05, z, 1.25, PAL.electroCyan, PAL.electroWhite, 'hex')
+      ringDust(p, x, tGy + 0.08, z, 1.35, 12, PAL.electroCyan, 2.0, 'ELECTRIC_SPARK', 0.05, 0)
+      ringDust(p, x, tGy + 0.12, z, 0.85, 10, PAL.electroWhite, 1.8, 'END_ROD', 0.04, 0.4)
+      boltDust(p, x, z, tGy, 12.5, 0.48, 16, PAL.electroViolet, PAL.electroWhite, 2.7, 1.4, 'ELECTRIC_SPARK')
+      boltDust(p, x, z, tGy, 9.6, 0.34, 12, PAL.electroCyan, PAL.electroWhite, 1.9, 1.2, 'END_ROD')
+      boltDust(p, x + 0.9, z - 0.5, tGy, 4.4, 0.6, 5, PAL.electroCyan, PAL.electroWhite, 1.6, 1.0, 'ELECTRIC_SPARK')
+      burstDust(p, x, y, z, 18, 0.12, 1.1, PAL.electroCyan, PAL.electroWhite, 2.3, 1.2, 'ELECTRIC_SPARK')
+      fxParticle(p, 'FLASH', x, y + 1.0, z, 1, 0, 0, 0, 0)
+      fxParticle(p, 'LIGHT', x, y + 1.0, z, 1, 0, 0, 0, 0)
+      fxParticle(p, 'END_ROD', x, y + 0.8, z, 8, 0.25, 2.0, 0.25, 0.06)
+      fxParticle(p, 'ELECTRIC_SPARK', x, y, z, 16, 0.35, 1.3, 0.35, 0.3)
+      fxParticle(p, 'CRIT', x, y + 0.4, z, 7, 0.4, 0.9, 0.4, 0.25)
+      fxSoundAt(p, 'ENTITY_LIGHTNING_BOLT_THUNDER', 2.0, 1.35, x, y, z)
+      fxSoundAt(p, 'ENTITY_LIGHTNING_BOLT_IMPACT', 1.7, 1.4, x, y, z)
+      fxSoundAt(p, 'BLOCK_AMETHYST_BLOCK_CHIME', 0.9, 1.8, x, y, z)
+      fxSoundAt(p, 'BLOCK_NOTE_BLOCK_CHIME', 0.7, 1.9, x, y, z)
+      fxFlash(p, { x: x, y: tGy, z: z }, PAL.electroCyan, PAL.electroWhite, 0.11, 160, 1.9, 'ult', VFX_RADIUS)
+      shakeNear(p, 1.0, 280, 24)
+      return
+    }
     var gy = y - 1.0
     castEmblem(p, x, gy + 0.05, z, 1.7, PAL.electroViolet, PAL.electroCyan, 'hex')
     // 지면 전격 고리 + 4방향 바늘

@@ -117,19 +117,24 @@ global.RpgSkill = (function () {
       coef: 0.72, manaPower: 0, range: 12, radius: 0.45, knockback: 0, rays: 5, spreadDeg: 20, hits: 1, fxStyle: 'shortbow',
       effectShort: '부채꼴 5갈래 근·중거리 난사 · 각 72%', effectLong: '좌우 20°씩 넓게 퍼지는 5갈래 연사 — 각 갈래 12칸 · 72% 피해(한 적은 한 갈래만, 총 최대 360%)'
     },
+    // ── 법사 지팡이(광역·대폭발) 트리 — 2026-12-22 지팡이/마도서 분리 ──────
+    //   · 기존 id(fireball·lightning·frost_lance·meteor_fall·thunder_storm)는 지팡이 트리 id 로 유지하고,
+    //     마도서 트리는 TOME_SKILLS 배열에 '_tome' 접미사 id 로 정의한다(RpgMageStyle_Shared_v1.js 단일 출처).
+    //   · 법사 스킬은 스킬 키로 선택(프라이밍) → 우클릭 캐스팅 발동(RpgMageCast_Server_v1.js).
+    //   · 지팡이 트리 = 묵직한 캐스팅 · 넓은 범위 · 대폭발 / 마도서 트리 = 짧은 캐스팅 · 단일 폭딜.
     {
-      id: 'fireball', job: 'mage', slot: 0, name: '화염구', unlock: 1,
-      trigger: 'right', triggerShort: '지팡이 우클릭', triggerLong: '법사 지팡이를 들고 우클릭',
+      id: 'fireball', baseId: 'fireball', style: 'staff', job: 'mage', slot: 0, name: '대화염구', shortName: '대화염구', unlock: 1,
+      trigger: 'key_only', triggerShort: '스킬 키 → 우클릭 · 대화염구', triggerLong: '스킬 키로 선택 후 우클릭 캐스팅(0.75초) — 넓은 범위 화염 폭발과 불장판',
       cooldownMs: 5000, cooldownSec: 5, manaCost: 8,
-      coef: 3.2, manaPower: 0.25, range: 16, radius: 3.2, knockback: 0.3,
-      effectShort: '화염구 폭발 · 반경 3.2칸 320%', effectLong: '바라보는 쪽 16칸까지 날아가 터지는 화염구 — 터진 자리 3.2칸 안 모든 적에게 공격력 320% + 마나 보정 피해'
+      coef: 3.3, manaPower: 0.25, range: 16, radius: 4.0, knockback: 0.35, burnTicks: 60, castMs: 750, fxStyle: 'staff',
+      effectShort: '대화염구 · 반경 4.0칸 330% · 불장판', effectLong: '바라보는 쪽 16칸까지 날아가 터지는 대화염구 — 반경 4.0칸 모든 적에게 공격력 330% + 마나 보정 피해, 3초 불장판(화상)'
     },
     {
-      id: 'lightning', job: 'mage', slot: 1, name: '번개', unlock: 5,
-      trigger: 'air_attack', triggerShort: '공중에서 공격', triggerLong: '점프해 떠 있는 동안 공격',
+      id: 'lightning', baseId: 'lightning', style: 'staff', job: 'mage', slot: 1, name: '낙뢰 폭풍', shortName: '낙뢰폭풍', unlock: 5,
+      trigger: 'key_only', triggerShort: '스킬 키 → 우클릭 · 낙뢰 폭풍', triggerLong: '스킬 키로 선택 후 우클릭 캐스팅(0.8초) — 범위 안 다중 주변 적 전격 파동',
       cooldownMs: 8000, cooldownSec: 8, manaCost: 10,
-      coef: 3.5, manaPower: 0.25, range: 6, radius: 0, knockback: 0,
-      effectShort: '단일 낙뢰 · 350% 피해', effectLong: '공중에서 공격한 대상에게 낙뢰 — 공격력 350% + 마나 보정 고피해'
+      coef: 3.6, manaPower: 0.25, range: 9, radius: 4.0, maxTargets: 6, castMs: 800, fxStyle: 'staff',
+      effectShort: '낙뢰 폭풍 · 반경 4.0칸 다중 낙뢰 · 360%', effectLong: '목표 지점 반경 4.0칸에 전격 파동이 몰아친다 — 범위 안 최대 6명의 적에게 공격력 360% + 마나 보정 번개 피해'
     },
     {
       id: 'heal_field', job: 'shaman', slot: 0, name: '회복진', unlock: 1,
@@ -216,25 +221,25 @@ global.RpgSkill = (function () {
       effectShort: '주변 5.5칸 360° 화살 폭풍 · 각 105%×2 (궁극기)', effectLong: '내 둘레 5.5칸 360° 모든 방향으로 고속 에메랄드 화살 폭풍 — 반경 안 모든 적에게 2연속 105% 피해(총 210%) (궁극기)'
     },
     {
-      id: 'frost_lance', job: 'mage', slot: 2, unlock: 10, name: '빙결 창', tier: 10,
-      trigger: 'key_only', triggerShort: '지정 키 · 냉기 창', triggerLong: '스킬 탭에서 지정한 키 — 전방 18칸 냉기 창 관통과 둔화·빙결',
+      id: 'frost_lance', baseId: 'frost_lance', style: 'staff', job: 'mage', slot: 2, unlock: 10, name: '빙하 파열', shortName: '빙하파열', tier: 10,
+      trigger: 'key_only', triggerShort: '지정 키 · 전방 빙하 파열', triggerLong: '스킬 키로 선택 후 우클릭 캐스팅(0.85초) — 전방 넓은 얼음 가시 파동과 둔화',
       cooldownMs: 8000, cooldownSec: 8, manaCost: 12,
-      coef: 6.0, manaPower: 0.25, range: 18, radius: 1.0, durationTicks: 60, slowAmp: 1, freezeTicks: 100,
-      effectShort: '18칸 냉기 창 관통 · 600% · 둔화/빙결', effectLong: '바라보는 방향 18칸 직선 위 모든 적을 꿰뚫는 냉기 창 — 공격력 600% + 마나 보정, 3초 둔화와 빙결'
+      coef: 5.5, manaPower: 0.25, range: 10, radius: 4.5, coneDeg: 85, durationTicks: 60, slowAmp: 1, freezeTicks: 40, castMs: 850, fxStyle: 'staff',
+      effectShort: '빙하 파열 · 전방 넓은 얼음 가시 · 550% · 둔화', effectLong: '바라보는 방향 10칸 부채꼴(폭 4.5칸)로 얼음 가시가 솟구친다 — 공격력 550% + 마나 보정, 3초 둔화와 짧은 빙결'
     },
     {
-      id: 'meteor_fall', job: 'mage', slot: 3, unlock: 20, name: '유성 낙하', tier: 20,
-      trigger: 'key_only', triggerShort: '지정 키 · 화염 메테오', triggerLong: '스킬 탭에서 지정한 키 — 하늘에서 화염 메테오가 떨어져 대폭발(지형 파괴 없음)',
-      cooldownMs: 14000, cooldownSec: 14, manaCost: 20,
-      coef: 16.0, manaPower: 0.25, range: 16, radius: 4.5,
-      effectShort: '화염 메테오 낙하 · 반경 4.5칸 1600% 대폭발', effectLong: '목표 지점 하늘에서 화염 메테오가 낙하해 반경 4.5칸 대폭발 — 공격력 1600% + 마나 보정(피해·파티클·사운드만, 지형 파괴 없음)'
+      id: 'meteor_fall', baseId: 'meteor_fall', style: 'staff', job: 'mage', slot: 3, unlock: 20, name: '거대 유성 낙하', shortName: '거대유성', tier: 20,
+      trigger: 'key_only', triggerShort: '지정 키 · 거대 화염 메테오', triggerLong: '스킬 키로 선택 후 우클릭 캐스팅(1.1초) — 하늘에서 거대 화염 메테오가 떨어져 초광역 대폭발(지형 파괴 없음)',
+      cooldownMs: 15000, cooldownSec: 15, manaCost: 22,
+      coef: 17.0, manaPower: 0.25, range: 16, radius: 5.5, knockback: 0.5, castMs: 1100, fxStyle: 'staff',
+      effectShort: '거대 유성 낙하 · 반경 5.5칸 1700% 대폭발', effectLong: '목표 지점 하늘에서 거대한 화염 메테오가 낙하해 반경 5.5칸 초광역 대폭발 — 공격력 1700% + 마나 보정(피해·파티클·사운드만, 지형 파괴 없음)'
     },
     {
-      id: 'thunder_storm', job: 'mage', slot: 4, unlock: 30, name: '천벌의 뇌우', tier: 30, ult: true,
-      trigger: 'key_only', triggerShort: '지정 키 · 궁극기', triggerLong: '스킬 탭에서 지정한 키 — 범위 안 다중 연속 낙뢰 폭격과 거대 전격 원소 문양 (궁극기)',
+      id: 'thunder_storm', baseId: 'thunder_storm', style: 'staff', job: 'mage', slot: 4, unlock: 30, name: '천벌의 뇌우', shortName: '천벌뇌우', tier: 30, ult: true,
+      trigger: 'key_only', triggerShort: '지정 키 · 궁극기', triggerLong: '스킬 키로 선택 후 우클릭 캐스팅(1.25초) — 넓은 범위 5갈래 다중 낙뢰 폭격과 거대 전격 육각진 (궁극기)',
       cooldownMs: 20000, cooldownSec: 20, manaCost: 28,
-      coef: 18.0, manaPower: 0.25, range: 14, radius: 7.0, strikes: 5, strikeRadius: 2.2,
-      effectShort: '범위 7칸 다중 낙뢰 5연타 · 각 1800% (궁극기)', effectLong: '목표 지점 반경 7칸에 5갈래 낙뢰가 연속 폭격(타격당 1800% + 마나 보정) — 거대 전격 원소 문양(지형 파괴 없음)'
+      coef: 18.0, manaPower: 0.25, range: 14, radius: 7.0, strikes: 5, strikeRadius: 2.2, castMs: 1250, fxStyle: 'staff',
+      effectShort: '범위 7칸 다중 낙뢰 5연타 · 각 1800% (궁극기)', effectLong: '목표 지점 반경 7칸에 5갈래 낙뢰가 연속 폭격(타격당 1800% + 마나 보정) — 거대 전격 육각진(지형 파괴 없음)'
     },
     {
       id: 'pure_talisman', job: 'shaman', slot: 2, unlock: 10, name: '정화의 부적', tier: 10,
@@ -382,7 +387,48 @@ global.RpgSkill = (function () {
     }
   ]
 
-  // forJob(jobId, style) — style 은 도적('single'/'dual') · 전사('shield'/'greatsword') · 궁수('shortbow'/'longbow')에 의미가 있다.
+  // ── 법사 마도서(짧은 캐스팅·단일 폭딜) 트리 5종 — 지팡이 트리와 같은 5슬롯을 마도서 전용으로 채운다 ──
+  //   id = 지팡이 id + '_tome' · baseId = 지팡이 id · style = 'tome'
+  //   실행: RpgSkill_Server_v1.js(1·5슬롯) · RpgSkillTier_Server_v1.js(10·20·30슬롯) · 연출: RpgSkill*Fx_Server_v1.js
+  var TOME_SKILLS = [
+    {
+      id: 'fireball_tome', baseId: 'fireball', style: 'tome', job: 'mage', slot: 0, name: '화염 탄환', shortName: '화염탄환', unlock: 1,
+      trigger: 'key_only', triggerShort: '스킬 키 → 우클릭 · 화염 탄환', triggerLong: '스킬 키로 선택 후 우클릭 캐스팅(0.45초) — 빠른 단일 고화력 직선 화염탄',
+      cooldownMs: 4500, cooldownSec: 4.5, manaCost: 8,
+      coef: 4.6, manaPower: 0.25, range: 22, radius: 0.9, knockback: 0.2, castMs: 450, fxStyle: 'tome',
+      effectShort: '화염 탄환 · 단일 460% · 22칸 직선', effectLong: '바라보는 방향 22칸 직선 위 첫 적 1명에게 꽂히는 고화력 화염탄 — 공격력 460% + 마나 보정 피해'
+    },
+    {
+      id: 'lightning_tome', baseId: 'lightning', style: 'tome', job: 'mage', slot: 1, unlock: 5, name: '연쇄 섬전', shortName: '연쇄섬전',
+      trigger: 'key_only', triggerShort: '스킬 키 → 우클릭 · 연쇄 섬전', triggerLong: '스킬 키로 선택 후 우클릭 캐스팅(0.5초) — 단일 집중 초고압 번개 일격',
+      cooldownMs: 7000, cooldownSec: 7, manaCost: 10,
+      coef: 5.4, manaPower: 0.25, range: 10, radius: 0, castMs: 500, fxStyle: 'tome',
+      effectShort: '연쇄 섬전 · 단일 집중 540% · 10칸', effectLong: '사거리 10칸 안 대상 1명에게 초고압 번개가 집중된다 — 공격력 540% + 마나 보정 피해'
+    },
+    {
+      id: 'frost_lance_tome', baseId: 'frost_lance', style: 'tome', job: 'mage', slot: 2, unlock: 10, name: '절대영도 창', shortName: '절대영도', tier: 10,
+      trigger: 'key_only', triggerShort: '지정 키 · 절대영도 창', triggerLong: '스킬 키로 선택 후 우클릭 캐스팅(0.5초) — 초장거리 관통 빙결 창과 강한 둔화/빙결',
+      cooldownMs: 8000, cooldownSec: 8, manaCost: 12,
+      coef: 6.6, manaPower: 0.25, range: 24, radius: 1.0, durationTicks: 60, slowAmp: 2, freezeTicks: 140, castMs: 500, fxStyle: 'tome',
+      effectShort: '절대영도 창 · 24칸 관통 660% · 강한 빙결', effectLong: '바라보는 방향 24칸 직선 위 모든 적을 꿰뚫는 절대영도 창 — 공격력 660% + 마나 보정, 3초 강한 둔화(Slowness III)와 7초 빙결'
+    },
+    {
+      id: 'meteor_fall_tome', baseId: 'meteor_fall', style: 'tome', job: 'mage', slot: 3, unlock: 20, name: '아르카나 집중포', shortName: '아르카나포', tier: 20,
+      trigger: 'key_only', triggerShort: '지정 키 · 아르카나 집중포', triggerLong: '스킬 키로 선택 후 우클릭 캐스팅(0.75초) — 대상 단일 극폭딜 마력 붕괴',
+      cooldownMs: 13000, cooldownSec: 13, manaCost: 20,
+      coef: 18.0, manaPower: 0.25, range: 18, radius: 0, castMs: 750, fxStyle: 'tome',
+      effectShort: '아르카나 집중포 · 단일 1800% 마력 붕괴', effectLong: '사거리 18칸 안 대상 1명에게 마력을 응축해 터뜨린다 — 공격력 1800% + 마나 보정 극폭딜(지형 파괴 없음)'
+    },
+    {
+      id: 'thunder_storm_tome', baseId: 'thunder_storm', style: 'tome', job: 'mage', slot: 4, unlock: 30, name: '종말의 마도서', shortName: '종말마도서', tier: 30, ult: true,
+      trigger: 'key_only', triggerShort: '지정 키 · 궁극기', triggerLong: '스킬 키로 선택 후 우클릭 캐스팅(0.65초) — 단일/소수 대상 초고속 3연속 비전 집중 빔과 별빛 대폭발 (궁극기)',
+      cooldownMs: 20000, cooldownSec: 20, manaCost: 26,
+      coef: 6.6, manaPower: 0.25, range: 18, radius: 1.5, hits: 3, strikes: 3, castMs: 650, fxStyle: 'tome',
+      effectShort: '종말의 마도서 · 3연속 비전 집중 빔 각 660% (궁극기)', effectLong: '사거리 18칸 안 대상에게 초고속 3연속 비전 집중 빔(타격당 660% + 마나 보정) — 별빛 대폭발 비네트(지형 파괴 없음)'
+    }
+  ]
+
+  // forJob(jobId, style) — style 은 도적('single'/'dual') · 전사('shield'/'greatsword') · 궁수('shortbow'/'longbow') · 법사('staff'/'tome')에 의미가 있다.
   //   다른 직업은 style 을 무시하고 항상 기존 5종을 돌려준다.
   function forJob(jobId, style) {
     var out = []
@@ -392,6 +438,7 @@ global.RpgSkill = (function () {
     if (s === 'rogue' && st === 'dual') src = DUAL_SKILLS
     else if (s === 'warrior' && st === 'greatsword') src = GREATSWORD_SKILLS
     else if (s === 'archer' && st === 'longbow') src = LONG_SKILLS
+    else if (s === 'mage' && st === 'tome') src = TOME_SKILLS
     for (var i = 0; i < src.length; i++) {
       if (src[i].job === s) out.push(src[i])
     }
@@ -403,6 +450,7 @@ global.RpgSkill = (function () {
     if (j === 'rogue') return forJob(j, String(style || 'single'))
     if (j === 'warrior') return forJob(j, String(style || 'shield'))
     if (j === 'archer') return forJob(j, String(style || 'shortbow'))
+    if (j === 'mage') return forJob(j, String(style || 'staff'))
     return forJob(j, '')
   }
   function allForJob(jobId) {
@@ -418,6 +466,10 @@ global.RpgSkill = (function () {
       var l = forJob('archer', 'longbow')
       for (var m = 0; m < l.length; m++) out.push(l[m])
     }
+    if (j === 'mage') {
+      var t = forJob('mage', 'tome')
+      for (var k = 0; k < t.length; k++) out.push(t[k])
+    }
     return out
   }
   function allSkills() {
@@ -427,6 +479,7 @@ global.RpgSkill = (function () {
     for (i = 0; i < DUAL_SKILLS.length; i++) out.push(DUAL_SKILLS[i])
     for (i = 0; i < GREATSWORD_SKILLS.length; i++) out.push(GREATSWORD_SKILLS[i])
     for (i = 0; i < LONG_SKILLS.length; i++) out.push(LONG_SKILLS[i])
+    for (i = 0; i < TOME_SKILLS.length; i++) out.push(TOME_SKILLS[i])
     return out
   }
   function byId(id) {
@@ -443,6 +496,9 @@ global.RpgSkill = (function () {
     }
     for (i = 0; i < LONG_SKILLS.length; i++) {
       if (LONG_SKILLS[i].id === s) return LONG_SKILLS[i]
+    }
+    for (i = 0; i < TOME_SKILLS.length; i++) {
+      if (TOME_SKILLS[i].id === s) return TOME_SKILLS[i]
     }
     return null
   }
@@ -490,6 +546,7 @@ global.RpgSkill = (function () {
     DUAL_SKILLS: DUAL_SKILLS,
     GREATSWORD_SKILLS: GREATSWORD_SKILLS,
     LONG_SKILLS: LONG_SKILLS,
+    TOME_SKILLS: TOME_SKILLS,
     forJob: forJob,
     forJobStyle: forJobStyle,
     allForJob: allForJob,

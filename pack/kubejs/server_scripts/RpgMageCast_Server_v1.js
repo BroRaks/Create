@@ -830,6 +830,25 @@
     } catch (e0) {}
     return null
   }
+  // 2026-12-22 법사 지팡이/마도서 분리 — RpgMageStyle_Shared_v1.js 단일 출처로 현재 무기 자세의 스킬 변형을 고른다
+  function mageStyleApi() {
+    try {
+      var G = (typeof global !== 'undefined' && global) ? global : null
+      return G ? G.RpgMageStyle : null
+    } catch (e0) {}
+    return null
+  }
+  function resolveMageSkill(p, skill) {
+    if (!skill) return null
+    var MS = mageStyleApi()
+    if (MS && typeof MS.resolveSkillForPlayer === 'function') {
+      try {
+        var r = MS.resolveSkillForPlayer(p, skill)
+        if (r) return r
+      } catch (e0) {}
+    }
+    return skill
+  }
   function checkSkillOf(p, skillId) {
     var api = skillsApi()
     if (!api || typeof api.checkSkill !== 'function') return 'blocked'
@@ -893,6 +912,7 @@
     if (jobIdOf(p) !== 'mage') return 'notrigger'
     var skill = skillDefOf(skillId)
     if (!skill || skill.job !== 'mage' || !MC.isMageSkillId(skill.id)) return 'no_skill'
+    skill = resolveMageSkill(p, skill) || skill
     var uid = playerKey(p)
     if (!uid) return 'no_player'
     if (CASTS[uid]) {
@@ -941,6 +961,10 @@
     var sid = String(skillId || '')
     var skill = sid ? skillDefOf(sid) : null
     if (sid && (!skill || skill.job !== 'mage' || !MC.isMageSkillId(skill.id))) { sid = ''; skill = null }
+    if (skill) {
+      skill = resolveMageSkill(p, skill) || skill
+      sid = skill.id
+    }
     var cdUntil = Number(COOLDOWN[uid]) || 0
     if (cdUntil > now) {
       var leftSec = Math.ceil((cdUntil - now) / 100) / 10
@@ -1041,6 +1065,7 @@
   function completeSkillCast(p, sess, now) {
     var uid = sess.uid
     var skill = skillDefOf(sess.skillId)
+    skill = resolveMageSkill(p, skill) || skill
     var api = skillsApi()
     var chk = checkSkillOf(p, sess.skillId)
     if (chk !== 'ok') {
@@ -1169,10 +1194,12 @@
     if (!uid) return
     // 선택 상태 검증(캐스팅 중이 아니어도 매 틱)
     if (PRIMED[uid]) {
+      var MSg = mageStyleApi()
       if (entityDimId(p) !== DIM) clearPrime(p, 'dim')
       else if (!isAlivePlayer(p)) clearPrime(p, 'dead')
       else if (jobIdOf(p) !== 'mage') clearPrime(p, 'job')
       else if (!MC.isMageStaff(mainHandId(p)) || restrictionOfHand(p, 'main')) clearPrime(p, 'weapon')
+      else if (MSg && typeof MSg.styleOfId === 'function' && MSg.styleOfId(PRIMED[uid].skillId) !== MSg.styleOfPlayer(p)) clearPrime(p, 'weapon')
     }
     var sess = CASTS[uid]
     if (!sess) return

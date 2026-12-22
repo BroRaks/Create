@@ -1346,14 +1346,20 @@
     var isRogueWeapon = !!(jd && jd.id === 'rogue')
     var isWarriorWeapon = !!(jd && jd.id === 'warrior')
     var isArcherWeapon = !!(jd && jd.id === 'archer')
-    sectionLabel(g, font, x0 + 10, y0 + 97, isRogueWeapon ? '스킬 연동 (단도 / 쌍도)' : (isWarriorWeapon ? '스킬 연동 (검방 / 대검)' : (isArcherWeapon ? '스킬 연동 (단궁 / 장궁)' : '스킬 연동')), JC.sageDeep)
+    var isMageWeaponJob = !!(jd && jd.id === 'mage')
+    var skillLinkLabel = isRogueWeapon ? '스킬 연동 (단도 / 쌍도)'
+      : (isWarriorWeapon ? '스킬 연동 (검방 / 대검)'
+        : (isArcherWeapon ? '스킬 연동 (단궁 / 장궁)'
+          : (isMageWeaponJob ? '스킬 연동 (지팡이 / 마도서)' : '스킬 연동')))
+    sectionLabel(g, font, x0 + 10, y0 + 97, skillLinkLabel, JC.sageDeep)
     var sy = y0 + 110
     if (!jd) {
       drawStr(g, font, '공용 무기 — 직업 스킬 연동 없음', x0 + 12, sy, JC.inkSoft, false)
       drawStr(g, font, '어떤 직업이든 일반 공격으로 사용', x0 + 12, sy + 11, JC.inkFaint, false)
     } else {
       var pLines = wrapText(font, '패시브 · ' + jd.passive, w - 26)
-      if (pLines.length > 2) { pLines[1] = fit(font, pLines[1] + '…', w - 26); pLines.length = 2 }
+      if (isMageWeaponJob && pLines.length > 1) { pLines.length = 1; pLines[0] = fit(font, pLines[0], w - 26) }
+      else if (pLines.length > 2) { pLines[1] = fit(font, pLines[1] + '…', w - 26); pLines.length = 2 }
       for (var p = 0; p < pLines.length; p++) { drawStr(g, font, pLines[p], x0 + 12, sy, JC.inkSoft, false); sy += 10 }
       sy += 3
       var sl = skillsOfJob(jd.id)
@@ -1392,6 +1398,23 @@
           var cdTxtA = '쿨 ' + skA.cooldownSec + '초' + (skA.manaCost > 0 ? (' · 마나 ' + skA.manaCost) : '')
           drawRightStr(g, font, cdTxtA, x0 + w - 10, sy, JC.sageDeep, false)
           sy += 11
+        }
+      } else if (isMageWeaponJob) {
+        // 법사 무기 — 지팡이 / 마도서 두 트리 이름을 나란히 보여 주고, 이 무기가 어느 트리인지 알려 준다
+        var slT = skillsOfJob('mage', 'tome')
+        var isTomeW = false
+        try {
+          var MSx = (typeof global !== 'undefined' && global) ? global.RpgMageStyle : null
+          if (MSx && typeof MSx.isTome === 'function') isTomeW = !!MSx.isTome(id)
+        } catch (eMT) {}
+        drawScaledFit(g, font, '이 무기 트리: ' + (isTomeW ? '마도서 — 속사·단일 폭딜' : '지팡이 — 광역·대폭발'), x0 + 12, sy, w - 24, JC.sageDeep, false)
+        sy += 10
+        for (var sm = 0; sm < sl.length && sm < 5; sm++) {
+          var skM = sl[sm]
+          var skT = slT.length > sm ? slT[sm] : null
+          var mName = 'Lv.' + skM.unlock + ' ' + skM.name + (skT ? (' / ' + skT.name) : '')
+          drawScaledFit(g, font, mName, x0 + 12, sy, w - 24, JC.ink, false)
+          sy += 8
         }
       } else {
         for (var s = 0; s < sl.length && s < 5; s++) {
@@ -1538,11 +1561,12 @@
 
     fillRect(g, x0 + 12, y0 + 90, w - 24, 1, JC.lineSoft)
 
-    // 액티브 스킬 5종(Lv.1·5·10·20·30) — 도적은 단도 / 쌍도, 전사는 검방 / 대검, 궁수는 단궁 / 장궁 두 트리를 나란히 보여 준다
+    // 액티브 스킬 5종(Lv.1·5·10·20·30) — 도적 단도/쌍도 · 전사 검방/대검 · 궁수 단궁/장궁 · 법사 지팡이/마도서 두 트리를 나란히 보여 준다
     var sl = skillsOfJob(jd.id)
     var isRogueJob = (jd.id === 'rogue')
     var isWarriorJob = (jd.id === 'warrior')
     var isArcherJob = (jd.id === 'archer')
+    var isMageJob = (jd.id === 'mage')
     if (isRogueJob) {
       sectionLabel(g, font, x0 + 12, y0 + 93, '액티브 스킬 5종 (단도 / 쌍도)', JC.sageDeep)
       drawRightStr(g, font, '무기 자세에 따라 자동 전환', x0 + w - 12, y0 + 94, JC.inkFaint, false)
@@ -1552,22 +1576,25 @@
     } else if (isArcherJob) {
       sectionLabel(g, font, x0 + 12, y0 + 93, '액티브 스킬 5종 (단궁 / 장궁)', JC.sageDeep)
       drawRightStr(g, font, '활 자세에 따라 자동 전환', x0 + w - 12, y0 + 94, JC.inkFaint, false)
+    } else if (isMageJob) {
+      sectionLabel(g, font, x0 + 12, y0 + 93, '액티브 스킬 5종 (지팡이 / 마도서)', JC.sageDeep)
+      drawRightStr(g, font, '무기 자세에 따라 자동 전환', x0 + w - 12, y0 + 94, JC.inkFaint, false)
     } else {
       sectionLabel(g, font, x0 + 12, y0 + 93, '액티브 스킬 5종', JC.sageDeep)
       drawRightStr(g, font, 'RRPG 전용 · 스킬 탭에서 단축키 지정', x0 + w - 12, y0 + 94, JC.inkFaint, false)
     }
     if (sl.length === 0) {
       drawCenterStr(g, font, '등록된 스킬 없음', x0 + w / 2, y0 + 130, JC.inkSoft, false)
-    } else if (isRogueJob) {
-      var slDual = skillsOfJob('rogue', 'dual')
+    } else if (isRogueJob || isMageJob) {
+      var slAlt = skillsOfJob(jd.id, isMageJob ? 'tome' : 'dual')
       var colW = Math.floor((w - 36) / 2)
       var colR = x0 + 14 + colW + 8
-      drawStr(g, font, '단도 — 단일·암살', x0 + 14, y0 + 103, (0xFFB6444C | 0), false)
-      drawStr(g, font, '쌍도 — 연타·교차', colR, y0 + 103, JC.sageDeep, false)
+      drawStr(g, font, isMageJob ? '지팡이 — 광역·대폭발' : '단도 — 단일·암살', x0 + 14, y0 + 103, isMageJob ? (0xFFB8862E | 0) : (0xFFB6444C | 0), false)
+      drawStr(g, font, isMageJob ? '마도서 — 속사·단일 폭딜' : '쌍도 — 연타·교차', colR, y0 + 103, JC.sageDeep, false)
       fillRect(g, x0 + 14 + colW + 3, y0 + 102, 1, 84, JC.lineSoft)
       for (var sr = 0; sr < 5; sr++) {
         var skS = sl.length > sr ? sl[sr] : null
-        var skD2 = slDual.length > sr ? slDual[sr] : null
+        var skD2 = slAlt.length > sr ? slAlt[sr] : null
         var ry2 = y0 + 113 + sr * 17
         if (skS) {
           drawScaledFit(g, font, 'Lv.' + skS.unlock + ' ' + skS.name, x0 + 14, ry2, colW - 2, JC.ink, false)

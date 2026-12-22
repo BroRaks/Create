@@ -1731,6 +1731,8 @@
   // 법사
   // ══════════════════════════════════════════════════════════════
   // Lv.10 빙결 창 — 날카로운 직선 얼음 결정 창(마름모 단면 3개 + 쐐기 창끝) + 육각 서리 파편
+  //   2026-12-22 지팡이/마도서 분리 — 지팡이 · 빙하 파열(전방 넓은 얼음 가시 파동 + 둔화) /
+  //                              마도서 · 절대영도 창(초장거리 관통 빙결 창 + 강한 둔화/빙결)
   function fxFrostLance(p, phase, info) {
     var pp = posOf(p)
     if (!pp) return
@@ -1745,8 +1747,89 @@
     dx = dx / dl; dy = dy / dl; dz = dz / dl
     var len = info ? num(info.len, 18) : 18
     if (!(len > 1)) len = 18
-    if (len > 22) len = 22
+    if (len > 26) len = 26
     var hits = info ? num(info.hits, 0) : 0
+    var frStyle = (info && info.style) ? String(info.style) : ''
+    var ux0 = -dz, uz0 = dx
+    var ul0 = sqrtSafe(ux0 * ux0 + uz0 * uz0)
+    if (ul0 < 0.001) { ux0 = 1; uz0 = 0; ul0 = 1 }
+    ux0 = ux0 / ul0; uz0 = uz0 / ul0
+    if (frStyle === 'staff') {
+      // 지팡이 · 빙하 파열 — 전방 부채꼴로 솟구치는 넓은 얼음 가시 파동 (5갈래 창기둥 + 지면 서리 충격파)
+      var gx = sx, gz = sz, gy = sy - 1.1
+      if (!(gy > pp.y - 2.5) && !(gy < pp.y + 2.5)) gy = pp.y
+      var frH = info ? num(info.radius, 4.5) : 4.5
+      if (!(frH > 1)) frH = 4.5
+      var fI, fK, fA, fR, fFx, fFz, fHt, fBase
+      castEmblem(p, gx, pp.y + 0.05, gz, 1.7, PAL.iceDeep, PAL.ice, 'diamond')
+      // 지면 서리 파동 — 부채꼴 3겹 호
+      arcDust(p, gx, pp.y + 0.08, gz, len * 0.95, 0, 0, 1, PAL.ice, 2.0, 'SNOWFLAKE', 0, 0)
+      // 5갈래 얼음 가시 창기둥 — 중앙이 가장 길고 양쪽으로 갈수록 짧아진다
+      for (fK = -2; fK <= 2; fK++) {
+        fA = Math.atan2(dz, dx) + fK * 0.32
+        fFx = cosSafe(fA); fFz = sinSafe(fA)
+        for (fI = 0; fI < 4; fI++) {
+          fR = len * (0.28 + fI * 0.23) * (1.0 - Math.abs(fK) * 0.08)
+          fHt = (1.25 - Math.abs(fK) * 0.22) * (0.7 + fI * 0.18)
+          var txp = gx + fFx * fR, tzp = gz + fFz * fR
+          fBase = pp.y + 0.05
+          lineDust(p, txp, fBase, tzp, txp, fBase + fHt, tzp, 5, (fI % 2 === 0) ? PAL.ice : PAL.iceDeep, 1.7, 'SNOWFLAKE')
+          lineDust(p, txp, fBase + fHt * 0.35, tzp, txp, fBase + fHt, tzp, 3, PAL.white, 1.1, 'END_ROD')
+          dPoint(p, PAL.white, txp, fBase + fHt, tzp, 1.4, 'SNOWFLAKE')
+        }
+      }
+      lineDust(p, gx, pp.y + 0.2, gz, gx + dx * len * 0.9, pp.y + 0.2, gz + dz * len * 0.9, 12, PAL.cyan, 2.2, 'SNOWFLAKE')
+      burstDust(p, gx + dx * len * 0.6, pp.y + 0.7, gz + dz * len * 0.6, 14, 0.15, frH * 0.55, PAL.iceDeep, PAL.white, 2.0, 1.1, 'SNOWFLAKE')
+      polyDust(p, gx + dx * len * 0.66, pp.y + 0.2, gz + dz * len * 0.66, frH * 0.8, 6, PAL.ice, 1.7, 'SNOWFLAKE', 0.2)
+      fxParticle(p, 'SNOWFLAKE', gx + dx * len * 0.7, pp.y + 0.6, gz + dz * len * 0.7, 14, frH * 0.35, 0.4, frH * 0.35, 0.08)
+      fxParticle(p, 'END_ROD', gx + dx * len * 0.6, pp.y + 0.8, gz + dz * len * 0.6, 6, frH * 0.25, 0.5, frH * 0.25, 0.03)
+      fxParticle(p, 'CRIT', gx + dx * len * 0.7, pp.y + 0.5, gz + dz * len * 0.7, 5, frH * 0.3, 0.3, frH * 0.3, 0.1)
+      if (hits > 0) fxParticle(p, 'DAMAGE_INDICATOR', gx + dx * len * 0.7, pp.y + 1.0, gz + dz * len * 0.7, 4, frH * 0.25, 0.3, frH * 0.25, 0.1)
+      fxSound(p, 'BLOCK_GLASS_BREAK', 1.15, 0.85)
+      fxSound(p, 'BLOCK_SNOW_BREAK', 1.3, 0.9)
+      fxSound(p, 'ITEM_TRIDENT_RIPTIDE_1', 0.9, 0.9)
+      fxSoundAt(p, 'BLOCK_AMETHYST_BLOCK_CHIME', 0.95, 1.25, gx + dx * len * 0.6, pp.y + 1, gz + dz * len * 0.6)
+      fxFlash(p, { x: gx + dx * len * 0.6, y: pp.y, z: gz + dz * len * 0.6 }, PAL.ice, PAL.iceDeep, 0.07, 150, 1.0, 'hit', VFX_RADIUS)
+      shakeNear(p, 0.5, 170, 0)
+      return
+    }
+    if (frStyle === 'tome') {
+      // 마도서 · 절대영도 창 — 24칸을 꿰뚫는 가늘고 긴 절대영도 결정 창 + 강한 빙결
+      var zI, zF, zT, zPx, zPy, zPz, zUx, zUz, zVx, zVy, zVz
+      castEmblem(p, pp.x, pp.y + 0.05, pp.z, 1.8, PAL.iceDeep, PAL.white, 'diamond')
+      var ex0 = sx + dx * len, ey0 = sy + dy * len, ez0 = sz + dz * len
+      lineDust(p, sx, sy, sz, ex0, ey0, ez0, 28, PAL.white, 1.6, 'SNOWFLAKE')
+      lineDust(p, sx, sy, sz, ex0, ey0, ez0, 22, PAL.ice, 2.6, 'END_ROD')
+      lineDust(p, sx, sy, sz, ex0, ey0, ez0, 18, PAL.iceDeep, 3.2, 'SNOWFLAKE')
+      for (zI = 0; zI <= 12; zI++) {
+        zF = zI / 12
+        zT = len * zF
+        zPx = sx + dx * zT; zPy = sy + dy * zT; zPz = sz + dz * zT
+        zUx = ux0 * 0.42; zUz = uz0 * 0.42
+        if (zI % 3 === 0) {
+          diamondDust(p, zPx, zPy, zPz, zUx, 0, zUz, 0, 1, 0, 0.46, 1.25, PAL.cyan, 1.6, 'SNOWFLAKE')
+        } else if (zI % 2 === 0) {
+          dPoint(p, PAL.white, zPx, zPy, zPz, 1.5, 'END_ROD')
+        }
+      }
+      ringDust(p, ex0, ey0, ez0, 1.4, 14, PAL.ice, 1.9, 'SNOWFLAKE', 0.15, 0.2)
+      ringDust(p, ex0, ey0, ez0, 0.85, 10, PAL.white, 1.5, 'END_ROD', 0.1, 0.5)
+      hexDust(p, ex0, ey0, ez0, 1.15, PAL.cyan, 1.7, 'SNOWFLAKE', 0.2)
+      starDust(p, ex0, ey0, ez0, 0.7, 6, PAL.white, 1.3, 'END_ROD', 0.3)
+      burstDust(p, ex0, ey0, ez0, 14, 0.1, 1.05, PAL.iceDeep, PAL.white, 2.1, 1.2, 'SNOWFLAKE')
+      fxParticle(p, 'SNOWFLAKE', ex0, ey0, ez0, 16, 0.7, 0.7, 0.7, 0.1)
+      fxParticle(p, 'END_ROD', ex0, ey0, ez0, 8, 0.45, 0.45, 0.45, 0.05)
+      fxParticle(p, 'CRIT', ex0, ey0, ez0, 6, 0.45, 0.45, 0.45, 0.15)
+      fxParticle(p, 'SNOWFLAKE', sx + dx * 2, sy + dy * 2, sz + dz * 2, 6, 0.3, 0.3, 0.3, 0.03)
+      if (hits > 0) fxParticle(p, 'DAMAGE_INDICATOR', ex0, ey0, ez0, 4, 0.4, 0.4, 0.4, 0.12)
+      fxSound(p, 'BLOCK_GLASS_BREAK', 1.25, 1.7)
+      fxSound(p, 'BLOCK_SNOW_BREAK', 1.25, 1.45)
+      fxSoundAt(p, 'BLOCK_AMETHYST_BLOCK_CHIME', 1.05, 1.95, ex0, ey0, ez0)
+      fxSound(p, 'ITEM_TRIDENT_RIPTIDE_2', 0.85, 1.7)
+      fxFlash(p, { x: ex0, y: ey0 - 1, z: ez0 }, PAL.ice, PAL.white, 0.08, 160, 1.1, 'hit', VFX_RADIUS)
+      shakeNear(p, 0.45, 170, 0)
+      return
+    }
     var ex = sx + dx * len, ey = sy + dy * len, ez = sz + dz * len
     var ux = -dz, uz = dx
     var ul = sqrtSafe(ux * ux + uz * uz)
@@ -1797,6 +1880,7 @@
   }
 
   // Lv.20 유성 낙하 — 사선으로 떨어지는 거대 화염 메테오 궤적 + 충돌 크레이터 파동 (갈라진 크레이터 테두리 + 분출 스트리크)
+  //   2026-12-22 지팡이/마도서 분리 — 지팡이 · 거대 유성 낙하(초광역 화염 폭발) / 마도서 · 아르카나 집중포(단일 극폭딜 마력 붕괴)
   function fxMeteorFall(p, phase, info) {
     var pp = posOf(p)
     if (!pp) return
@@ -1806,6 +1890,44 @@
     var r = info ? num(info.radius, 4.5) : 4.5
     if (!(r > 1)) r = 4.5
     var hits = info ? num(info.hits, 0) : 0
+    var mtStyle = (info && info.style) ? String(info.style) : ''
+    if (mtStyle === 'tome') {
+      // 마도서 · 아르카나 집중포 — 대상 1명에게 수렴하는 자줏빛 마력 고리 + 별빛 붕괴 폭발
+      var aI, aAng, aR, aY, aPx, aPy, aPz
+      castEmblem(p, x, pp.y + 0.05, z, 1.5, PAL.violet, PAL.magenta, 'hex')
+      // 수렴하는 3겹 아르카나 고리 (바깥 → 안으로 압축)
+      ringDust(p, x, y, z, r * 2.3, 16, PAL.violetDeep, 1.9, 'ENCHANT', 0.06, 0.1)
+      ringDust(p, x, y, z, r * 1.65, 14, PAL.violet, 2.1, 'PORTAL', 0.05, 0.4)
+      ringDust(p, x, y, z, r * 1.05, 12, PAL.magenta, 2.3, 'END_ROD', 0.04, 0.7)
+      // 십자 회전 아르카나 균열 — 4방향 마력 에너지 줄기
+      for (aI = 0; aI < 4; aI++) {
+        aAng = aI * Math.PI / 2 + 0.4
+        aR = r * 2.0
+        lineDust(p, x + cosSafe(aAng) * aR, y + 0.2, z + sinSafe(aAng) * aR, x, y, z, 8, (aI % 2 === 0) ? PAL.magenta : PAL.violet, 1.9, 'PORTAL')
+        lineDust(p, x + cosSafe(aAng + 0.6) * aR * 0.7, y, z + sinSafe(aAng + 0.6) * aR * 0.7, x, y, z, 6, PAL.white, 1.1, 'END_ROD')
+      }
+      // 상승하는 별가루 소용돌이 + 붕괴 코어
+      spiralDust(p, x, y, z, r * 0.9, r * 0.12, 1.7, 20, 2.6, PAL.violet, 1.9, 'ENCHANT', 0)
+      spiralDust(p, x, y, z, r * 0.55, r * 0.06, 1.3, 14, 2.2, PAL.white, 1.4, 'END_ROD', Math.PI)
+      starDust(p, x, y, z, r * 1.1, 8, PAL.white, 1.7, 'END_ROD', 0.3)
+      burstDust(p, x, y, z, 18, 0.08, r * 1.05, PAL.violet, PAL.white, 2.4, 1.3, 'ENCHANT')
+      lineDust(p, x, y, z, x, y + 3.2, z, 10, PAL.magenta, 2.0, 'END_ROD')
+      fxParticle(p, 'FLASH', x, y, z, 1, 0, 0, 0, 0)
+      fxParticle(p, 'ENCHANT', x, y, z, 14, r * 0.6, r * 0.6, r * 0.6, 0.12)
+      fxParticle(p, 'END_ROD', x, y, z, 8, r * 0.4, 0.9, r * 0.4, 0.06)
+      fxParticle(p, 'PORTAL', x, y, z, 8, r * 0.4, 0.6, r * 0.4, 0.15)
+      fxParticle(p, 'FIREWORK', x, y + 0.4, z, 6, r * 0.5, 0.6, r * 0.5, 0.08)
+      fxParticle(p, 'CRIT', x, y, z, 6, r * 0.35, 0.4, r * 0.35, 0.15)
+      if (hits > 0) fxParticle(p, 'DAMAGE_INDICATOR', x, y + 0.8, z, 4, 0.4, 0.4, 0.4, 0.12)
+      fxSoundAt(p, 'BLOCK_BEACON_POWER_SELECT', 1.05, 1.5, x, y, z)
+      fxSoundAt(p, 'ENTITY_ILLUSIONER_CAST_SPELL', 1.15, 1.25, x, y, z)
+      fxSoundAt(p, 'BLOCK_AMETHYST_BLOCK_CHIME', 1.25, 1.45, x, y, z)
+      fxSoundAt(p, 'ENTITY_GENERIC_EXPLODE', 1.15, 1.35, x, y, z)
+      fxSoundAt(p, 'FIREWORK_ROCKET_TWINKLE', 0.85, 1.3, x, y, z)
+      fxFlash(p, { x: x, y: y, z: z }, PAL.violet, PAL.magenta, 0.09, 190, 1.8, 'hit', VFX_RADIUS)
+      shakeNear(p, 0.9, 240, 24)
+      return
+    }
     var topX = x + 4.4, topY = y + 11.0, topZ = z - 4.4
     var i, k, f, a, x0, z0, x1, z1, ang, px, py, pz
     castEmblem(p, x, y + 0.06, z, r * 0.8, PAL.pyroGold, PAL.pyroOrange, 'tri')
@@ -1862,6 +1984,8 @@
   }
 
   // Lv.30 천벌의 뇌우 (궁극기) — 범위 안 5지점 시차 다중 낙뢰 + 지면 전격 육각진(이중 육각+별)
+  //   2026-12-22 지팡이/마도서 분리 — 지팡이 · 천벌의 뇌우(5갈래 다중 낙뢰) /
+  //                              마도서 · 종말의 마도서(3연속 비전 집중 빔 + 별빛 대폭발 비네트)
   function fxThunderStorm(p, phase, info) {
     var pp = posOf(p)
     if (!pp) return
@@ -1872,6 +1996,60 @@
     if (!(R > 1)) R = 7
     var strikes = (info && info.strikes && info.strikes.length) ? info.strikes : []
     var hits = info ? num(info.hits, 0) : 0
+    var tsStyle = (info && info.style) ? String(info.style) : ''
+    if (tsStyle === 'tome') {
+      // 마도서 · 종말의 마도서 — 시전자 → 대상 3연속 비전 집중 빔 + 별빛 대폭발 (궁극기)
+      var tb, tF, tS, tSx, tSy, tSz, tPx, tPy, tPz, tOff, tUx, tUz
+      var eyeY = pp.y + 1.45
+      var sdx = x - pp.x, sdy = y - eyeY, sdz = z - pp.z
+      var sdl = sqrtSafe(sdx * sdx + sdy * sdy + sdz * sdz)
+      if (sdl < 0.01) { sdx = 0; sdy = 0; sdz = 1; sdl = 1 }
+      tUx = -sdz / sdl; tUz = sdx / sdl
+      var tUl = sqrtSafe(tUx * tUx + tUz * tUz)
+      if (tUl < 0.001) { tUx = 1; tUz = 0; tUl = 1 }
+      tUx = tUx / tUl; tUz = tUz / tUl
+      var beams = info ? Math.max(1, Math.min(5, Math.floor(num(info.beams, 3)))) : 3
+      castEmblem(p, pp.x, pp.y + 0.05, pp.z, 2.0, PAL.violetDeep, PAL.magenta, 'hex')
+      castEmblem(p, x, y - 0.9, z, Math.max(1.4, R * 1.5), PAL.violet, PAL.white, 'hex')
+      for (tb = 0; tb < beams; tb++) {
+        tOff = (tb - (beams - 1) / 2) * 0.55
+        tSx = pp.x + tUx * tOff; tSy = eyeY + 0.1 * tb; tSz = pp.z + tUz * tOff
+        for (tS = 0; tS <= 10; tS++) {
+          tF = tS / 10
+          tPx = tSx + (x + tUx * tOff * 0.3 - tSx) * tF
+          tPy = tSy + (y - tSy) * tF
+          tPz = tSz + (z + tUz * tOff * 0.3 - tSz) * tF
+          dPoint(p, (tS % 2 === 0) ? PAL.magenta : PAL.violet, tPx, tPy, tPz, 2.3 - tb * 0.15, 'ENCHANT')
+          dPoint(p, PAL.white, tPx, tPy, tPz, 1.2, 'END_ROD')
+        }
+      }
+      // 별빛 대폭발 — 대상 주위 이중 고리 + 8각 별 + 상승 별가루
+      ringDust(p, x, y, z, R * 1.75, 20, PAL.violet, 2.2, 'ENCHANT', 0.12, 0)
+      ringDust(p, x, y, z, R * 1.15, 16, PAL.magenta, 2.3, 'PORTAL', 0.1, 0.4)
+      ringDust(p, x, y, z, R * 0.55, 12, PAL.white, 1.8, 'END_ROD', 0.08, 0.8)
+      starDust(p, x, y, z, R * 1.25, 8, PAL.white, 1.9, 'END_ROD', 0.3)
+      polyDust(p, x, y - 0.5, z, R * 1.5, 6, PAL.magenta, 1.8, 'PORTAL', 0.2)
+      spiralDust(p, x, y - 0.5, z, R * 1.3, R * 0.15, 2.0, 22, 4.2, PAL.violet, 2.0, 'ENCHANT', 0)
+      spiralDust(p, x, y - 0.3, z, R * 0.8, R * 0.08, 1.5, 14, 3.4, PAL.white, 1.5, 'END_ROD', Math.PI)
+      burstDust(p, x, y, z, 24, 0.1, R * 1.45, PAL.magenta, PAL.white, 2.6, 1.4, 'ENCHANT')
+      lineDust(p, x, y, z, x, y + 5.0, z, 12, PAL.white, 2.2, 'END_ROD')
+      fxParticle(p, 'FLASH', x, y, z, 1, 0, 0, 0, 0)
+      fxParticle(p, 'LIGHT', x, y, z, 1, 0, 0, 0, 0)
+      fxParticle(p, 'ENCHANT', x, y, z, 18, R * 0.7, R * 0.7, R * 0.7, 0.16)
+      fxParticle(p, 'END_ROD', x, y + 0.4, z, 10, R * 0.45, 1.4, R * 0.45, 0.08)
+      fxParticle(p, 'FIREWORK', x, y + 0.6, z, 10, R * 0.6, 0.8, R * 0.6, 0.1)
+      fxParticle(p, 'PORTAL', x, y, z, 8, R * 0.45, 0.8, R * 0.45, 0.2)
+      fxParticle(p, 'CRIT', x, y, z, 8, R * 0.4, 0.5, R * 0.4, 0.18)
+      if (hits > 0) fxParticle(p, 'DAMAGE_INDICATOR', x, y + 1.0, z, 4, R * 0.35, 0.5, R * 0.35, 0.15)
+      fxSoundAt(p, 'ENTITY_ILLUSIONER_CAST_SPELL', 1.35, 1.35, x, y + 1, z)
+      fxSoundAt(p, 'BLOCK_BEACON_ACTIVATE', 1.2, 1.55, x, y, z)
+      fxSoundAt(p, 'BLOCK_AMETHYST_BLOCK_CHIME', 1.25, 1.6, x, y, z)
+      fxSoundAt(p, 'ENTITY_GENERIC_EXPLODE', 1.5, 1.25, x, y, z)
+      fxSoundAt(p, 'FIREWORK_ROCKET_LARGE_BLAST', 0.9, 1.35, x, y, z)
+      fxFlash(p, { x: x, y: y, z: z }, PAL.magenta, PAL.violet, 0.16, 260, 2.5, 'ult', VFX_RADIUS)
+      shakeNear(p, 1.3, 340, 24)
+      return
+    }
     var k, i, sx, sz, a, rr
     // 지면 전격 육각진 — 바깥 고리 + 바깥 육각 + 안쪽 육각 + 6각 별
     ringDust(p, x, y + 0.08, z, R * 0.92, 20, PAL.electroCyan, 2.2, 'ELECTRIC_SPARK', 0.05, 0)
@@ -2088,11 +2266,12 @@
     gale_rain: 1, vine_snare: 1, star_meteor: 1,
     gale_rain_longbow: 1, vine_snare_longbow: 1, star_meteor_longbow: 1,
     frost_lance: 1, meteor_fall: 1, thunder_storm: 1,
+    frost_lance_tome: 1, meteor_fall_tome: 1, thunder_storm_tome: 1,
     pure_talisman: 1, spirit_totem: 1, immortal_palace: 1
   }
   var ULT_IDS = {
     lava_cleave: 1, lava_cleave_greatsword: 1, abyss_exec: 1, abyss_exec_dual: 1,
-    star_meteor: 1, thunder_storm: 1, immortal_palace: 1
+    star_meteor: 1, thunder_storm: 1, thunder_storm_tome: 1, immortal_palace: 1
   }
   function hasTier(id) { return !!TIER_IDS[String(id || '')] }
 
@@ -2131,8 +2310,11 @@
     if (id === 'vine_snare') { fxVineSnare(p, phase, args); return }
     if (id === 'star_meteor') { fxStarMeteor(p, phase, args); return }
     if (id === 'frost_lance') { fxFrostLance(p, phase, args); return }
+    if (id === 'frost_lance_tome') { fxFrostLance(p, phase, args); return }
     if (id === 'meteor_fall') { fxMeteorFall(p, phase, args); return }
+    if (id === 'meteor_fall_tome') { fxMeteorFall(p, phase, args); return }
     if (id === 'thunder_storm') { fxThunderStorm(p, phase, args); return }
+    if (id === 'thunder_storm_tome') { fxThunderStorm(p, phase, args); return }
     if (id === 'pure_talisman') { fxPureTalisman(p, phase, args); return }
     if (id === 'spirit_totem') { fxSpiritTotem(p, phase, args); return }
     if (id === 'immortal_palace') { fxImmortalPalace(p, phase, args); return }

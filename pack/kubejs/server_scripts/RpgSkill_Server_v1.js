@@ -358,6 +358,25 @@
     if (typeof skillOrId === 'string') return S.byId(skillOrId)
     return skillOrId || null
   }
+  // 법사 무기 자세(지팡이/마도서) — RpgMageStyle_Shared_v1.js 단일 출처
+  function mageStyleOf(p) {
+    var MS = (typeof global !== 'undefined' && global) ? global.RpgMageStyle : null
+    if (MS && typeof MS.styleOfPlayer === 'function') {
+      try { return MS.styleOfPlayer(p) } catch (eM0) {}
+    }
+    return 'staff'
+  }
+  function resolveMageSkill(p, skillOrId) {
+    var MS = (typeof global !== 'undefined' && global) ? global.RpgMageStyle : null
+    if (MS && typeof MS.resolveSkillForPlayer === 'function') {
+      try {
+        var r = MS.resolveSkillForPlayer(p, skillOrId)
+        if (r) return r
+      } catch (eM1) {}
+    }
+    if (typeof skillOrId === 'string') return S.byId(skillOrId)
+    return skillOrId || null
+  }
   // 궁수 활 자세(단궁/장궁) — RpgArcherStyle_Shared_v1.js 단일 출처
   function archerStyleOf(p) {
     var AS = (typeof global !== 'undefined' && global) ? global.RpgArcherStyle : null
@@ -385,6 +404,29 @@
       try { return !!T.addEffect(target, names, ticks, amp) } catch (eEf) {}
     }
     return false
+  }
+  // 바라보는 방향의 지면 지점 — 지팡이 범위 스킬(낙뢰 폭풍)의 목표 지점
+  function mageGroundAim(p, maxRange) {
+    var eye = eyePos(p)
+    if (!eye) return null
+    var d = lookVec(p)
+    var lv = viewLevel(p)
+    var range = Math.max(1, Number(maxRange) || 9)
+    var last = { x: eye.x + d.x * range, y: eye.y + d.y * range, z: eye.z + d.z * range }
+    var t, nx, ny, nz
+    for (t = 0.5; t <= range + 0.001; t += 0.5) {
+      nx = eye.x + d.x * t; ny = eye.y + d.y * t; nz = eye.z + d.z * t
+      if (isSolidBlock(lv, nx, ny, nz)) break
+      last = { x: nx, y: ny, z: nz }
+    }
+    var gx = last.x, gy = last.y, gz = last.z
+    var k, found = false
+    for (k = 0; k < 80; k++) {
+      if (isSolidBlock(lv, gx, gy - 0.25, gz)) { found = true; break }
+      gy -= 0.25
+    }
+    if (!found) gy = last.y
+    return { x: gx, y: gy, z: gz }
   }
 
   // ── 대상 찾기 ────────────────────────────────────────────────────
@@ -1066,6 +1108,45 @@
     var d = lookVec(p)
     var range = skill.range
     var list = entitiesAround(p)
+    // ── 마도서 · 화염 탄환 — 직선 위 첫 적 1명에게 꽂히는 빠른 단일 고화력 화염탄 ──
+    if (String(skill.style || '') === 'tome') {
+      var tWall = rayBlockDistance(level, eye, d, range)
+      var tLimit = tWall < range ? tWall : range
+      var tHits = rayLineHit(p, d, tLimit, Number(skill.radius) || 0.9, list)
+      var tImpact = { x: eye.x + d.x * tLimit, y: eye.y + d.y * tLimit, z: eye.z + d.z * tLimit }
+      var tEnt = null
+      if (tHits.length > 0) {
+        tEnt = tHits[0].ent
+        var tc0 = bodyCenter(tEnt)
+        if (tc0) tImpact = tc0
+      }
+      var tDmg = powerOf(p, jobId, skill)
+      var tDealt = false
+      if (tEnt) tDealt = hurtTarget(p, tEnt, tDmg, Number(skill.knockback) || 0)
+      var tdx = tImpact.x - eye.x, tdy = tImpact.y - eye.y, tdz = tImpact.z - eye.z
+      var tDist = Math.sqrt(tdx * tdx + tdy * tdy + tdz * tdz)
+      var tSeg = Math.max(2, Math.floor(tDist / 0.9))
+      var tk
+      for (tk = 1; tk < tSeg; tk++) {
+        var tf = tk / tSeg
+        var tpx = eye.x + tdx * tf, tpy = eye.y + tdy * tf, tpz = eye.z + tdz * tf
+        fxParticle(p, 'FLAME', tpx, tpy, tpz, 1, 0.03, 0.03, 0.03, 0.01)
+        fxParticle(p, 'SOUL_FIRE_FLAME', tpx, tpy, tpz, 1, 0.03, 0.03, 0.03, 0.01)
+        fxParticle(p, 'SMOKE', tpx, tpy, tpz, 1, 0.03, 0.03, 0.03, 0.01)
+      }
+      fxParticle(p, 'FLASH', tImpact.x, tImpact.y, tImpact.z, 1, 0, 0, 0, 0)
+      fxParticle(p, 'FLAME', tImpact.x, tImpact.y, tImpact.z, 6, 0.28, 0.28, 0.28, 0.05)
+      fxParticle(p, 'SOUL_FIRE_FLAME', tImpact.x, tImpact.y, tImpact.z, 4, 0.22, 0.22, 0.22, 0.03)
+      fxAt(p, 'ENTITY_BLAZE_SHOOT', 1.2, 1.25, tImpact.x, tImpact.y, tImpact.z)
+      fxAt(p, 'ENTITY_GENERIC_EXPLODE', 0.65, 1.55, tImpact.x, tImpact.y, tImpact.z)
+      fxSound(p, 'ITEM_FIRECHARGE_USE', 0.7, 1.45)
+      fxEmit(p, 'fireball', tDealt ? 'hit' : 'cast', {
+        style: 'tome', hits: tDealt ? 1 : 0, x: tImpact.x, y: tImpact.y, z: tImpact.z,
+        radius: 1.1, dir: { x: d.x, y: d.y, z: d.z }, len: tLimit
+      })
+      try { if (typeof p.swing === 'function') p.swing() } catch (eSw3T) {}
+      return true
+    }
     var hitCenter = null
     // 1) 직선 위 가장 가까운 적을 먼저 찾는다
     var hits = rayLineHit(p, d, range, 1.2, list)
@@ -1106,36 +1187,87 @@
       var ddx = c.x - hitCenter.x, ddy = c.y - hitCenter.y, ddz = c.z - hitCenter.z
       if (ddx * ddx + ddy * ddy + ddz * ddz > (r + 0.5) * (r + 0.5)) continue
       if (hurtTarget(p, e, dmg, skill.knockback)) count++
+      // 불장판 감성 — 맞은 적을 3초 불태운다(바닐라 ignite API 가 있으면)
+      try { if (typeof e.setSecondsOnFire === 'function') e.setSecondsOnFire(3) } catch (eBurn0) {}
+      try { if (typeof e.igniteForSeconds === 'function') e.igniteForSeconds(3) } catch (eBurn1) {}
     }
     fxParticle(p, 'EXPLOSION', hitCenter.x, hitCenter.y, hitCenter.z, 1, 0, 0, 0, 0)
-    fxParticle(p, 'FLAME', hitCenter.x, hitCenter.y, hitCenter.z, 24, r * 0.4, r * 0.4, r * 0.4, 0.05)
-    fxParticle(p, 'LARGE_SMOKE', hitCenter.x, hitCenter.y, hitCenter.z, 10, r * 0.35, r * 0.35, r * 0.35, 0.02)
     fxAt(p, 'ENTITY_GENERIC_EXPLODE', 1.5, 1.1, hitCenter.x, hitCenter.y, hitCenter.z)
     fxSound(p, 'ENTITY_BLAZE_SHOOT', 1.0, 1.0)
-    fxEmit(p, 'fireball', count > 0 ? 'hit' : 'cast', { hits: count, x: hitCenter.x, y: hitCenter.y, z: hitCenter.z, radius: r })
+    fxEmit(p, 'fireball', count > 0 ? 'hit' : 'cast', { style: 'staff', hits: count, x: hitCenter.x, y: hitCenter.y, z: hitCenter.z, radius: r })
     try { if (typeof p.swing === 'function') p.swing() } catch (eSw3) {}
     return true
   }
   function castLightning(p, jobId, skill, ctx) {
+    // ── 지팡이 · 낙뢰 폭풍 — 범위 안 다중 주변 적 전격 파동 (대상 필요 없음) ──
+    if (String(skill.style || '') !== 'tome') {
+      var aim = mageGroundAim(p, Number(skill.range) || 9)
+      if (!aim) return false
+      var lr = Number(skill.radius) || 4.0
+      var lmax = Math.max(1, Math.floor(Number(skill.maxTargets) || 6))
+      var llist = entitiesAround(p)
+      var lv = viewLevel(p)
+      var cands = []
+      var li, le, lep, ldx, ldz
+      for (li = 0; li < llist.length; li++) {
+        le = llist[li]
+        if (!isAttackableMob(p, le)) continue
+        lep = posOf(le)
+        if (!lep) continue
+        ldx = lep.x - aim.x; ldz = lep.z - aim.z
+        var ld2 = ldx * ldx + ldz * ldz
+        if (ld2 > (lr + 0.4) * (lr + 0.4)) continue
+        if (Math.abs(lep.y - aim.y) > 4.5) continue
+        cands.push({ ent: le, d2: ld2 })
+      }
+      cands.sort(function (a, b) { return a.d2 - b.d2 })
+      var ldmg = powerOf(p, jobId, skill)
+      var lhits = 0
+      var ltargets = []
+      for (li = 0; li < cands.length && li < lmax; li++) {
+        le = cands[li].ent
+        if (hurtTarget(p, le, ldmg, 0)) lhits++
+        var lc = bodyCenter(le)
+        if (lc) {
+          ltargets.push({ x: lc.x, y: lc.y, z: lc.z })
+          fxParticle(p, 'ELECTRIC_SPARK', lc.x, lc.y, lc.z, 8, 0.35, 0.9, 0.35, 0.2)
+          fxParticle(p, 'END_ROD', lc.x, lc.y, lc.z, 3, 0.2, 1.0, 0.2, 0.04)
+        }
+      }
+      if (lv) {
+        fxAt(p, 'ENTITY_LIGHTNING_BOLT_THUNDER', 1.5, 1.05, aim.x, aim.y + 1, aim.z)
+        fxAt(p, 'ENTITY_LIGHTNING_BOLT_IMPACT', 1.1, 1.2, aim.x, aim.y + 0.5, aim.z)
+      }
+      fxParticle(p, 'LIGHT', aim.x, aim.y + 1.0, aim.z, 1, 0, 0, 0, 0)
+      fxEmit(p, 'lightning', lhits > 0 ? 'hit' : 'cast', {
+        style: 'staff', x: aim.x, y: aim.y, z: aim.z, radius: lr, targets: ltargets, hits: lhits
+      })
+      try { if (typeof p.swing === 'function') p.swing() } catch (eSw4S) {}
+      return true
+    }
+    // ── 마도서 · 연쇄 섬전 — 단일 집중 초고압 번개 일격 ──
     var target = null
     try { target = ctx ? ctx.target : null } catch (e0) {}
     if (!target || !isAttackableMob(p, target)) return false
     var pp = posOf(p), tp = posOf(target)
     if (pp && tp) {
       var dx = tp.x - pp.x, dy = tp.y - pp.y, dz = tp.z - pp.z
-      if (dx * dx + dy * dy + dz * dz > 9 * 9) return false
+      var maxR = Number(skill.range) || 10
+      if (dx * dx + dy * dy + dz * dz > maxR * maxR) return false
     }
     var dmg = powerOf(p, jobId, skill)
     var hit = hurtTarget(p, target, dmg, 0)
     var c = bodyCenter(target)
     if (c) {
-      fxParticle(p, 'ELECTRIC_SPARK', c.x, c.y, c.z, 36, 0.5, 1.2, 0.5, 0.25)
-      fxParticle(p, 'END_ROD', c.x, c.y, c.z, 12, 0.25, 1.5, 0.25, 0.05)
+      fxParticle(p, 'FLASH', c.x, c.y + 0.6, c.z, 1, 0, 0, 0, 0)
       fxParticle(p, 'LIGHT', c.x, c.y + 1.0, c.z, 1, 0, 0, 0, 0)
-      fxAt(p, 'ENTITY_LIGHTNING_BOLT_THUNDER', 1.6, 1.2, c.x, c.y, c.z)
-      fxAt(p, 'ENTITY_LIGHTNING_BOLT_IMPACT', 1.2, 1.2, c.x, c.y, c.z)
+      fxAt(p, 'ENTITY_LIGHTNING_BOLT_THUNDER', 1.7, 1.3, c.x, c.y, c.z)
+      fxAt(p, 'ENTITY_LIGHTNING_BOLT_IMPACT', 1.35, 1.3, c.x, c.y, c.z)
     }
-    fxEmit(p, 'lightning', 'hit', { target: target, x: c ? c.x : tp ? tp.x : 0, y: c ? c.y : tp ? tp.y : 64, z: c ? c.z : tp ? tp.z : 0 })
+    fxEmit(p, 'lightning', hit ? 'hit' : 'cast', {
+      style: 'tome', target: target, hits: hit ? 1 : 0,
+      x: c ? c.x : tp ? tp.x : 0, y: c ? c.y : tp ? tp.y : 64, z: c ? c.z : tp ? tp.z : 0
+    })
     try { if (typeof p.swing === 'function') p.swing() } catch (eSw4) {}
     return true
   }
@@ -1334,6 +1466,16 @@
     var jobId = jobIdOf(p)
     if (jobId !== skill.job) return 'notrigger'
     if (!inRrpg(p)) return 'notrigger'
+    // 법사 스킬은 현재 무기 자세(지팡이/마도서)의 변형으로 자동 해석한다
+    if (jobId === 'mage' && skill.job === 'mage') {
+      var mgs = resolveMageSkill(p, skill)
+      if (mgs) skill = mgs
+    }
+    // 도적 스킬은 현재 무기 자세(단도/쌍도)의 변형으로 자동 해석한다
+    if (jobId === 'rogue' && skill.job === 'rogue') {
+      var rgs = resolveRogueSkill(p, skill)
+      if (rgs) skill = rgs
+    }
     // 직업별·레벨별 무기 제한 — 다른 직업 전용 무기(또는 직업 미선택 시 직업 무기), 또는
     // 플레이어 RPG 레벨이 무기의 reqLevel 미만이면 스킬도 발동하지 않는다(쿨타임·마나·효과 없음)
     // (안내·차단은 RpgWeapon_Server_v1.js 가 같은 공격/우클릭 이벤트에서 맡는다)
@@ -1408,7 +1550,8 @@
     var pos = posOf(p)
     if (!pos) return null
     var h = hLookVec(p)
-    var maxD = (skill.id === 'lightning') ? 6 : (skill.range || 4)
+    var maxD = (skill.range || 4)
+    if (skill.id === 'lightning') maxD = 6
     if (String(skill.baseId || '') === 'backstab') maxD = skill.range || 4
     if (!(maxD > 0)) maxD = 4
     var best = null
@@ -1443,6 +1586,14 @@
     }
     var jobId = jobIdOf(p)
     if (jobId !== skill.job) return 'notrigger'
+    if (jobId === 'mage' && skill.job === 'mage') {
+      var mgc = resolveMageSkill(p, skill)
+      if (mgc) skill = mgc
+    }
+    if (jobId === 'rogue' && skill.job === 'rogue') {
+      var rgc = resolveRogueSkill(p, skill)
+      if (rgc) skill = rgc
+    }
     if (!inRrpg(p)) return 'notrigger'
     var W = (typeof global !== 'undefined' && global) ? global.RpgWeapon : null
     if (!W || typeof W.jobOfItem !== 'function' || typeof W.stackId !== 'function') return 'blocked'
@@ -1498,8 +1649,13 @@
     var skill = S.byId(String(skillId === undefined || skillId === null ? '' : skillId))
     if (!skill) return 'no_skill'
     var M = (typeof global !== 'undefined' && global) ? global.RpgMageCast : null
-    if (skill.job === 'mage' && jobIdOf(p) === 'mage' && M && M.srv && typeof M.srv.prime === 'function') {
-      return M.srv.prime(p, skill.id, keyLabel)
+    if (skill.job === 'mage' && jobIdOf(p) === 'mage') {
+      var mks = resolveMageSkill(p, skill)
+      if (mks) skill = mks
+      if (M && M.srv && typeof M.srv.prime === 'function') {
+        return M.srv.prime(p, skill.id, keyLabel)
+      }
+      return castDirect(p, skill.id, keyLabel)
     }
     return castDirect(p, skillId, keyLabel)
   }
@@ -1524,9 +1680,16 @@
       var ask = resolveArcherSkill(p, skill)
       if (ask) skill = ask
     }
+    // 법사 스킬은 지팡이/마도서 무기 자세에 맞는 변형으로 자동 해석한다.
+    if (String(skill.job || '') === 'mage') {
+      var rmg = resolveMageSkill(p, skill)
+      if (rmg) skill = rmg
+    }
     var ctx = {}
     var base = String(skill.baseId || skill.id || '')
-    var needTarget = (base === 'backstab') || (skill.id === 'lightning') || (base === 'abyss_exec') || (skill.id === 'venom_flurry')
+    var needTarget = (base === 'backstab') || (base === 'abyss_exec') || (skill.id === 'venom_flurry')
+    // 법사 — 마도서 단일 스킬(연쇄 섬전 · 아르카나 집중포 · 종말의 마도서)은 대상이 있어야 발동한다
+    if (skill.id === 'lightning_tome' || skill.id === 'meteor_fall_tome' || skill.id === 'thunder_storm_tome') needTarget = true
     if (needTarget) {
       var target = keyCastTarget(p, skill)
       if (!target) {

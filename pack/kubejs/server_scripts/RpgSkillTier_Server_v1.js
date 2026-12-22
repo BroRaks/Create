@@ -72,6 +72,7 @@
     gale_rain: 1, vine_snare: 1, star_meteor: 1,
     gale_rain_longbow: 1, vine_snare_longbow: 1, star_meteor_longbow: 1,
     frost_lance: 1, meteor_fall: 1, thunder_storm: 1,
+    frost_lance_tome: 1, meteor_fall_tome: 1, thunder_storm_tome: 1,
     pure_talisman: 1, spirit_totem: 1, immortal_palace: 1
   }
   function isTierSkill(id) {
@@ -943,13 +944,40 @@
   }
 
   // ══════════════════════════════════════════════════════════════
-  // 법사 (불/번개/빙결 · 파이로/일렉트로/빙결)
+  // 법사 (불/번개/빙결/비전 · 지팡이 = 광역·대폭발 / 마도서 = 단일 폭딜)
   // ══════════════════════════════════════════════════════════════
-  // Lv.10 빙결 창 — 전방 냉기 창 관통 + 둔화/빙결
+  // Lv.10 지팡이 · 빙하 파열 — 전방 넓은 얼음 가시 파동(부채꼴) + 둔화
+  function castGlacialBurst(p, jobId, skill) {
+    var u = U()
+    var pos = u ? u.posOf(p) : null
+    if (!u || !pos) return false
+    var range = num(skill.range, 10)
+    var half = num(skill.coneDeg, 85) * Math.PI / 360
+    var minDot = cosSafe(half)
+    if (!(minDot > -0.9)) minDot = 0.7
+    var targets = faceMobsInCone(p, range, minDot)
+    var dmg = u.powerOf(p, jobId, skill)
+    var hits = 0
+    var i, e
+    for (i = 0; i < targets.length; i++) {
+      e = targets[i]
+      if (u.hurtTarget(p, e, dmg, 0.15)) hits++
+      addEffect(e, ['MOVEMENT_SLOWDOWN', 'SLOWNESS'], num(skill.durationTicks, 60), num(skill.slowAmp, 1))
+      try { if (typeof e.setTicksFrozen === 'function') e.setTicksFrozen(Math.max(0, Math.floor(num(skill.freezeTicks, 40)))) } catch (eF0) {}
+    }
+    var h = u.hLookVec(p)
+    u.fxEmit(p, 'frost_lance', hits > 0 ? 'hit' : 'cast', {
+      style: 'staff', x: pos.x, y: pos.y + 1.1, z: pos.z,
+      dx: h.x, dy: 0, dz: h.z, len: range, radius: num(skill.radius, 4.5), hits: hits
+    })
+    try { if (typeof p.swing === 'function') p.swing() } catch (eSwG) {}
+    return true
+  }
+  // Lv.10 마도서 · 절대영도 창 — 초장거리 관통 빙결 창 + 강한 둔화/빙결
   function castFrostLance(p, jobId, skill) {
     var u = U()
     if (!u) return false
-    var info = lineHits(p, num(skill.range, 18), num(skill.radius, 1.0))
+    var info = lineHits(p, num(skill.range, 24), num(skill.radius, 1.0))
     var dmg = u.powerOf(p, jobId, skill)
     var seen = []
     var hits = 0
@@ -964,32 +992,51 @@
     }
     var d = info.dir
     u.fxEmit(p, 'frost_lance', hits > 0 ? 'hit' : 'cast', {
+      style: 'tome',
       x: info.eye.x, y: info.eye.y, z: info.eye.z,
       dx: d ? d.x : 0, dy: d ? d.y : 0, dz: d ? d.z : 0,
-      len: info.len, hits: hits
+      len: info.len, hits: hits, radius: num(skill.radius, 1.0)
     })
     try { if (typeof p.swing === 'function') p.swing() } catch (eSw) {}
     return true
   }
 
-  // Lv.20 유성 낙하 — 하늘에서 화염 메테오 낙하 + 대폭발 (지형 파괴 없음)
+  // Lv.20 지팡이 · 거대 유성 낙하 — 하늘에서 거대 화염 메테오 낙하 + 초광역 대폭발 (지형 파괴 없음)
   function castMeteorFall(p, jobId, skill) {
     var u = U()
     if (!u) return false
     var aim = groundAim(p, num(skill.range, 16))
     if (!aim) return false
     var dmg = u.powerOf(p, jobId, skill)
-    var r = num(skill.radius, 4.5)
+    var r = num(skill.radius, 5.5)
     var targets = mobsInRadius(p, aim.x, aim.y, aim.z, r, 5.0)
-    var hits = hitTargets(p, targets, dmg, 0.5)
+    var hits = hitTargets(p, targets, dmg, num(skill.knockback, 0.5))
     u.fxEmit(p, 'meteor_fall', 'hit', {
-      x: aim.x, y: aim.y, z: aim.z, radius: r, hits: hits
+      style: 'staff', x: aim.x, y: aim.y, z: aim.z, radius: r, hits: hits
     })
     try { if (typeof p.swing === 'function') p.swing() } catch (eSw) {}
     return true
   }
+  // Lv.20 마도서 · 아르카나 집중포 — 대상 1명에게 마력 붕괴 극폭딜
+  function castMeteorFallTome(p, jobId, skill, ctx) {
+    var u = U()
+    if (!u) return false
+    var target = null
+    try { target = ctx ? ctx.target : null } catch (e0) {}
+    if (!target || !u.isAttackableMob(p, target)) return false
+    var tp = u.posOf(target)
+    if (!tp) return false
+    var dmg = u.powerOf(p, jobId, skill)
+    var hit = u.hurtTarget(p, target, dmg, num(skill.knockback, 0.4))
+    var tc = u.bodyCenter(target) || { x: tp.x, y: tp.y + 0.9, z: tp.z }
+    u.fxEmit(p, 'meteor_fall', hit ? 'hit' : 'cast', {
+      style: 'tome', x: tc.x, y: tc.y, z: tc.z, radius: num(skill.radius, 1.6), hits: hit ? 1 : 0
+    })
+    try { if (typeof p.swing === 'function') p.swing() } catch (eSwT) {}
+    return true
+  }
 
-  // Lv.30 천벌의 뇌우 (궁극기) — 범위 안 다중 연속 낙뢰 폭격 + 거대 전격 원소 문양
+  // Lv.30 지팡이 · 천벌의 뇌우 (궁극기) — 범위 안 다중 연속 낙뢰 폭격 + 거대 전격 육각진
   function castThunderStorm(p, jobId, skill) {
     var u = U()
     if (!u) return false
@@ -1020,10 +1067,45 @@
       }
     }
     u.fxEmit(p, 'thunder_storm', totalHits > 0 ? 'hit' : 'cast', {
-      x: aim.x, y: aim.y, z: aim.z, radius: R, strikeRadius: sr,
+      style: 'staff', x: aim.x, y: aim.y, z: aim.z, radius: R, strikeRadius: sr,
       strikes: strikes, hits: totalHits, ult: 1
     })
     try { if (typeof p.swing === 'function') p.swing() } catch (eSw) {}
+    return true
+  }
+  // Lv.30 마도서 · 종말의 마도서 (궁극기) — 단일/소수 대상 3연속 비전 집중 빔 + 별빛 대폭발
+  function castThunderStormTome(p, jobId, skill, ctx) {
+    var u = U()
+    if (!u) return false
+    var target = null
+    try { target = ctx ? ctx.target : null } catch (e0) {}
+    if (!target || !u.isAttackableMob(p, target)) return false
+    var tp = u.posOf(target)
+    if (!tp) return false
+    var tc = u.bodyCenter(target) || { x: tp.x, y: tp.y + 0.9, z: tp.z }
+    var dmg = u.powerOf(p, jobId, skill)
+    var beams = Math.max(1, Math.min(5, Math.floor(num(skill.hits, 3))))
+    var sr = num(skill.radius, 1.6)
+    var targets = mobsInRadius(p, tc.x, tc.y, tc.z, sr, 3.0)
+    var hitCount = {}
+    var totalHits = 0
+    var b, k, e, key, id
+    if (targets.indexOf(target) < 0) targets.push(target)
+    for (b = 0; b < beams; b++) {
+      for (k = 0; k < targets.length; k++) {
+        e = targets[k]
+        id = u.entityIdNum(e)
+        key = String(id)
+        hitCount[key] = (hitCount[key] || 0) + 1
+        if (hitCount[key] > beams) continue
+        if (u.hurtTarget(p, e, dmg, 0.15)) { totalHits++ }
+      }
+    }
+    u.fxEmit(p, 'thunder_storm', totalHits > 0 ? 'hit' : 'cast', {
+      style: 'tome', x: tc.x, y: tc.y, z: tc.z, radius: sr, target: target,
+      beams: beams, hits: totalHits, ult: 1
+    })
+    try { if (typeof p.swing === 'function') p.swing() } catch (eSwTT) {}
     return true
   }
 
@@ -1229,9 +1311,12 @@
       case 'gale_rain_longbow': return castGaleRain(p, jobId, skill)
       case 'vine_snare_longbow': return castVineSnare(p, jobId, skill)
       case 'star_meteor_longbow': return castStarMeteor(p, jobId, skill)
-      case 'frost_lance': return castFrostLance(p, jobId, skill)
+      case 'frost_lance': return castGlacialBurst(p, jobId, skill)
+      case 'frost_lance_tome': return castFrostLance(p, jobId, skill)
       case 'meteor_fall': return castMeteorFall(p, jobId, skill)
+      case 'meteor_fall_tome': return castMeteorFallTome(p, jobId, skill, ctx)
       case 'thunder_storm': return castThunderStorm(p, jobId, skill)
+      case 'thunder_storm_tome': return castThunderStormTome(p, jobId, skill, ctx)
       case 'pure_talisman': return castPureTalisman(p, jobId, skill)
       case 'spirit_totem': return castSpiritTotem(p, jobId, skill)
       case 'immortal_palace': return castImmortalPalace(p, jobId, skill)
