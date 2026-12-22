@@ -15,7 +15,18 @@
 //     순수 가산 항으로 한 번 더 합산된다(MC.srv.staffSkillBonus → RpgSkill_Server.powerOf).
 //
 // ── 캐스팅 규칙 ──────────────────────────────────────────────────
-//   · 우클릭 시작 → CAST_MS(650ms = 13틱) 캐스팅 → 완료 시 자동 발사(22블록 라인트레이스 마법탄).
+//   · 2026-12-22 (v2) 법사 스킬 "미리 선택 → 우클릭 캐스팅 발동" — 로스트아크 소서리스식 캐스팅:
+//       스킬 탭 단축키로 스킬을 고르면(PRIMED) 바로 발동하지 않고 "선택됨" 상태가 된다.
+//       그 뒤 우클릭을 유지하면 선택한 스킬이 SKILL_CAST_MS 시간만큼 캐스팅되고, 완료 시 발동한다.
+//       선택이 없으면 기존처럼 기본 원소 마법탄(CAST_MS 650ms · 마나 MANA_COST 2)을 캐스팅한다.
+//       법사는 RpgSkill_Server 의 자동 우클릭(화염구)·공중 공격(번개) 선발동을 쓰지 않는다 — 우클릭은 항상 캐스팅.
+//   · 스킬별 캐스팅 시간(기본값): 화염구 600 · 번개 700 · 빙결 창 750 · 유성 낙하 1000 · 천벌의 뇌우 1200ms.
+//     무기 등급(common 0 · uncommon -25 · rare -70 · epic -100ms)과 민첩(1당 3ms, 최대 -120ms)으로 단축하며
+//     항상 SKILL_CAST_MS_MIN(400) ~ SKILL_CAST_MS_MAX(1400) 안. (기본 마법탄은 CAST_MS_MIN 450 ~ CAST_MS_MAX 800)
+//   · 캐스팅 중에는 선택한 스킬의 원소색으로 발밑 마법진·응축 파티클·차징 사운드가 빛난다(큰 캐스팅은 마법진이 커지고 빨라짐).
+//   · 마나: 기본 마법탄 MANA_COST(2), 스킬은 각 스킬의 manaCost. 완료 시에만 차감되며 취소 시 미소모.
+//   · 선택 해제: 같은 스킬 키 다시 · 무기 교체 · GUI 열림 · 차원 이동 · 사망 · 발동 완료.
+//   · 이전 규칙: 우클릭 시작 → CAST_MS(650ms = 13틱) 캐스팅 → 완료 시 자동 발사(22블록 라인트레이스 마법탄).
 //     무기 등급(common 0 · uncommon -25 · rare -70 · epic -100ms)과 민첩(1당 3ms, 최대 -120ms)으로
 //     살짝 빨라진다 — 항상 CAST_MS_MIN(450) ~ CAST_MS_MAX(800) 안.
 //   · 마나 소모 2 (2026-12-22 밸런스: 8 → 2). 시작 시 부족하면 시작 거부 + 액션바 안내 + 쿨타임 FAIL_CD_MS(350ms).
@@ -38,11 +49,13 @@
 //
 // ── 채널 (양방향) ────────────────────────────────────────────────
 //   'rrpg:magecast'
-//     서버 → 클라  { act:'start', ms, total, el, elEn, c1, c2, item }
-//                  { act:'end', result:'fire'|'cancel', reason, hit, dmg }
-//                  { act:'fail', reason:'mana'|'cooldown', ms }
+//     서버 → 클라  { act:'start', ms, total, el, elEn, c1, c2, item, skill, skillName, isSkill, mana }
+//                  { act:'end', result:'fire'|'cancel', reason, hit, dmg, skill }
+//                  { act:'fail', reason:'mana'|'cooldown'|'locked'|'blocked'|'target'|'busy', ms, skill, name, text }
+//                  { act:'prime', skill, name, el, elEn, c1, c2, ms }   스킬이 선택됨(프라이밍)
+//                  { act:'unprime', reason }                             선택 해제(같은 키·무기·사망·차원·GUI·발동)
 //     클라 → 서버  { act:'release' }  우클릭을 뗐다(캐스팅 중이면 취소)
-//                  { act:'gui' }      GUI/화면이 열렸다(캐스팅 중이면 취소)
+//                  { act:'gui' }      GUI/화면이 열렸다(캐스팅 중이면 취소 · 선택 상태도 해제)
 //
 //   ※ startup 파일이라 바꾸면 게임을 "재시작"해야 적용됩니다.
 //   Rhino 규칙: var 만 · 화살표 함수/템플릿 금지 · 블록 안 var 금지.
@@ -56,6 +69,16 @@ global.RpgMageCast = (function () {
   var CAST_TICKS = 13
   var CAST_MS_MIN = 450
   var CAST_MS_MAX = 800
+  // ── 스킬별 캐스팅 시간 (ms, 기본값) — 2026-12-22 스킬 선택 → 우클릭 캐스팅 ──
+  var SKILL_CAST_MS = { fireball: 600, lightning: 700, frost_lance: 750, meteor_fall: 1000, thunder_storm: 1200 }
+  var SKILL_CAST_MS_MIN = 400
+  var SKILL_CAST_MS_MAX = 1400
+  var MAGE_SKILL_IDS = ['fireball', 'lightning', 'frost_lance', 'meteor_fall', 'thunder_storm']
+  // 선택한 스킬이 캐스팅할 때 빚나는 원소 — 스킬 고유 원소(없으면 지팡이 원소를 그대로 쓴다)
+  var SKILL_ELEMENT = { fireball: 'fire', lightning: 'thunder', frost_lance: 'ice', meteor_fall: 'fire', thunder_storm: 'thunder' }
+  // 큰 캐스팅(유성 낙하 · 천벌의 뇌우) — 발밑 마법진이 진행률에 따라 커지고 빨라진다
+  var BIG_CAST_IDS = { meteor_fall: 1, thunder_storm: 1 }
+  var BIG_CAST_IDS_LIST = ['meteor_fall', 'thunder_storm']
   var MANA_COST = 2
   var FAIL_CD_MS = 350
   var MSG_NO_MELEE = '§b법사는 평타 대신 마법을 시전해요.'
@@ -253,6 +276,54 @@ global.RpgMageCast = (function () {
     return t
   }
 
+  // ── 스킬별 캐스팅 시간 (ms) — 기본값 + 등급·민첩 단축 · 항상 400~1400ms ──
+  //   skillId 가 없거나 법사 스킬이 아니면 기본 마법탄(CAST_MS 650) 기준으로 계산한다.
+  function skillCastBaseMs(skillId) {
+    var ms = SKILL_CAST_MS[String(skillId || '')]
+    if (ms === undefined) ms = CAST_MS
+    return ms
+  }
+  function skillCastMsFor(skillId, itemId, level, agiRaw) {
+    var base = skillCastBaseMs(skillId)
+    var rarity = rarityOf(itemId)
+    var red = RARITY_CAST_REDUCTION[rarity]
+    if (red === undefined) red = 0
+    var agi = Number(agiRaw) || 0
+    try {
+      var G = globalOf()
+      var R = G ? G.RpgLevel : null
+      if (R && typeof R.effectiveStat === 'function') {
+        var e = Number(R.effectiveStat(agi, level))
+        if (isFinite(e)) agi = e
+      }
+    } catch (e0) {}
+    var agiRed = Math.min(AGI_MS_MAX, Math.max(0, agi * AGI_MS_PER_POINT))
+    var ms = base - red - agiRed
+    if (ms < SKILL_CAST_MS_MIN) ms = SKILL_CAST_MS_MIN
+    if (ms > SKILL_CAST_MS_MAX) ms = SKILL_CAST_MS_MAX
+    return Math.round(ms)
+  }
+  function isMageSkillId(skillId) {
+    var id = String(skillId || '')
+    for (var i = 0; i < MAGE_SKILL_IDS.length; i++) {
+      if (MAGE_SKILL_IDS[i] === id) return true
+    }
+    return false
+  }
+  function skillElementIdOf(skillId) {
+    var id = SKILL_ELEMENT[String(skillId || '')]
+    return id ? String(id) : ''
+  }
+  //   선택한 스킬의 캐스팅 원소 — 스킬 고유 원소, 없으면 지팡이 원소(또는 기본 원소)
+  function skillElementOf(skillId, staffItemId) {
+    var id = skillElementIdOf(skillId)
+    if (id && ELEMENTS[id]) return ELEMENTS[id]
+    var st = staffOf(staffItemId)
+    if (st && st.element) return st.element
+    return ELEMENTS[DEFAULT_ELEMENT]
+  }
+  function isBigCast(skillId) { return !!BIG_CAST_IDS[String(skillId || '')] }
+
   // ── 스탯 보정 ────────────────────────────────────────────────────
   //   법사 직업 계수 p/70 (RpgSkill.JOB_COEF.mage.p = 63 → 0.9)
   function mageP() {
@@ -340,6 +411,13 @@ global.RpgMageCast = (function () {
     CAST_TICKS: CAST_TICKS,
     CAST_MS_MIN: CAST_MS_MIN,
     CAST_MS_MAX: CAST_MS_MAX,
+    SKILL_CAST_MS: SKILL_CAST_MS,
+    SKILL_CAST_MS_MIN: SKILL_CAST_MS_MIN,
+    SKILL_CAST_MS_MAX: SKILL_CAST_MS_MAX,
+    MAGE_SKILL_IDS: MAGE_SKILL_IDS,
+    SKILL_ELEMENT: SKILL_ELEMENT,
+    BIG_CAST_IDS: BIG_CAST_IDS,
+    BIG_CAST_IDS_LIST: BIG_CAST_IDS_LIST,
     MANA_COST: MANA_COST,
     FAIL_CD_MS: FAIL_CD_MS,
     MSG_NO_MELEE: MSG_NO_MELEE,
@@ -371,6 +449,12 @@ global.RpgMageCast = (function () {
     staffAttackOf: staffAttackOf,
     castMsFor: castMsFor,
     castTicksFor: castTicksFor,
+    skillCastBaseMs: skillCastBaseMs,
+    skillCastMsFor: skillCastMsFor,
+    isMageSkillId: isMageSkillId,
+    skillElementIdOf: skillElementIdOf,
+    skillElementOf: skillElementOf,
+    isBigCast: isBigCast,
     mageP: mageP,
     mageBaseP: mageBaseP,
     mageStatMult: mageStatMult,

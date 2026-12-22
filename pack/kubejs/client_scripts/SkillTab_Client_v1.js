@@ -833,6 +833,15 @@
     drawTextScaled(g, font, '스킬', WX + 36, 8, 1.8, C.ink, false)
     var tw = strW(font, '스킬') * 1.8
     drawStr(g, font, '· 직업 스킬 5종 · 슬롯 · RRPG 전용 단축키', Math.round(WX + 36 + tw + 8), 16, C.inkSoft, false)
+    // 2026-12-22 법사 전용 안내 — 스킬 키로 선택(프라이밍) → 우클릭 캐스팅 발동
+    var stHead = null
+    try { stHead = rpgState() } catch (eHead) { stHead = null }
+    if (stHead && stHead.job === 'mage') {
+      var mhint = '법사: 스킬 키로 선택 → 우클릭 캐스팅 발동'
+      var mhw = strW(font, mhint)
+      if (mhw > WW - 190) mhw = WW - 190
+      drawStr(g, font, mhint, Math.round(WX + WW - 34 - strW(font, mhint)), 16, JC.sageDeep, false)
+    }
     var cx = WX + WW - 26
     var cy = 10
     var cs = 14

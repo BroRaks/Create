@@ -799,6 +799,15 @@
     if (!b) return ''
     return compactKeyLabel(b.keyLabel)
   }
+  // 2026-12-22 법사 스킬 선택(프라이밍) 상태 — RpgMageCast_Client 가 채우는 MC.cli.primedSkillOf() 를 읽는다.
+  //   RpgMageCast 가 없는 QA 컨텍스트에서도 안전하게 null 을 돌려준다.
+  function primedSkillOf() {
+    var M = (typeof global !== 'undefined' && global) ? global.RpgMageCast : null
+    if (!M || !M.cli || typeof M.cli.primedSkillOf !== 'function') return null
+    var v = null
+    try { v = M.cli.primedSkillOf() } catch (e0) { v = null }
+    return v || null
+  }
 
   // 우측 아래 스킬 5종 슬롯 (Lv.1·5·10·20·30) — 24px 아이콘 · 4px 차 = 136px
   var SLOT_SZ = 24
@@ -827,7 +836,26 @@
       drawCentered(g, font, s, cx, y, color, shadow)
     }
   }
-  function drawSkillSlot(g, font, x, y, sk, rem, total, locked, noMana, ready, now) {
+  // 아주 작은 문구를 폭에 깎아 맞춰 가운데 그리기 (최소 배율 제한 없이 — 슬롯 미니 태그용)
+  function drawTinyCentered(g, font, text, cx, y, maxW, color) {
+    var s = String(text === undefined || text === null ? '' : text)
+    if (!s) return
+    var w = strWidth(font, s)
+    if (!(w > 0)) return
+    var sc = maxW / w
+    if (sc > 1) sc = 1
+    if (sc < 0.35) sc = 0.35
+    try {
+      g.pose().pushPose()
+      g.pose().translate(cx - w * sc / 2, y, 0)
+      g.pose().scale(sc, sc, 1)
+      drawStr(g, font, s, 0, 0, color, true)
+      try { g.pose().popPose() } catch (eP) {}
+    } catch (e) {
+      drawCentered(g, font, s, cx, y, color, true)
+    }
+  }
+  function drawSkillSlot(g, font, x, y, sk, rem, total, locked, noMana, ready, now, primed) {
     var flashA = (flashUntil[sk.id] || 0) > now ? ((flashUntil[sk.id] - now) / 350) : 0
     if (flashA < 0) flashA = 0
     var ico = Math.round((SLOT_SZ - 12) / 2)
@@ -902,6 +930,31 @@
       fillRect(g, x - 2, y - 1, 1, SLOT_SZ + 2, gcol)
       fillRect(g, x + SLOT_SZ + 1, y - 1, 1, SLOT_SZ + 2, gcol)
     }
+    // 2026-12-22 로아 스킬 대기 감성 — 선택(프라이밍)된 슬롯: 황금/원소 이중 발광 테두리 + ▶ 우클릭 표시
+    if (primed) {
+      var pc1 = Math.floor(Number(primed.c1) || 0) & 0xFFFFFF
+      var pulse = 0.72 + 0.28 * Math.sin(now / 170)
+      var glowA = Math.round(210 * pulse)
+      // 바깥 황금 이중 발광 테두리
+      fillRect(g, x - 2, y - 2, SLOT_SZ + 4, 1, withAlpha(0xFFFFD96A, glowA))
+      fillRect(g, x - 2, y + SLOT_SZ + 1, SLOT_SZ + 4, 1, withAlpha(0xFFFFD96A, glowA))
+      fillRect(g, x - 2, y - 2, 1, SLOT_SZ + 4, withAlpha(0xFFFFD96A, glowA))
+      fillRect(g, x + SLOT_SZ + 1, y - 2, 1, SLOT_SZ + 4, withAlpha(0xFFFFD96A, glowA))
+      fillRect(g, x - 3, y - 3, SLOT_SZ + 6, 1, withAlpha(0xFFFFF0B0, Math.round(glowA * 0.45)))
+      fillRect(g, x - 3, y + SLOT_SZ + 2, SLOT_SZ + 6, 1, withAlpha(0xFFFFF0B0, Math.round(glowA * 0.45)))
+      // 안쪽 원소색 이중 링
+      fillRect(g, x + 1, y + 1, SLOT_SZ - 2, 1, withAlpha(0xFF000000 | pc1, 235))
+      fillRect(g, x + 1, y + SLOT_SZ - 2, SLOT_SZ - 2, 1, withAlpha(0xFF000000 | pc1, 235))
+      fillRect(g, x + 1, y + 1, 1, SLOT_SZ - 2, withAlpha(0xFF000000 | pc1, 235))
+      fillRect(g, x + SLOT_SZ - 2, y + 1, 1, SLOT_SZ - 2, withAlpha(0xFF000000 | pc1, 235))
+      // ▶ 마커 (오른쪽 위)
+      fillRect(g, x + SLOT_SZ - 8, y + 4, 5, 1, withAlpha(0xFFFFE58A, 255))
+      fillRect(g, x + SLOT_SZ - 7, y + 5, 3, 1, withAlpha(0xFFFFE58A, 255))
+      fillRect(g, x + SLOT_SZ - 8, y + 6, 5, 1, withAlpha(0xFFFFE58A, 255))
+      // 하단 미니 태그 — ▶ 우클릭
+      fillRect(g, x + 1, y + SLOT_SZ - 9, SLOT_SZ - 2, 8, (0xD9100E0A | 0))
+      drawTinyCentered(g, font, '▶우클릭', x + SLOT_SZ / 2, y + SLOT_SZ - 8, SLOT_SZ - 3, withAlpha(0xFFFFE58A, 255))
+    }
   }
   function drawSkillSlots(g, font, w, h, now, st) {
     if (!S || !st.job) return
@@ -914,6 +967,8 @@
     var x0 = w - PADX - totalW
     var labelY = h - BOTTOM - 8
     var slotY = labelY - 3 - SLOT_SZ
+    var ps = primedSkillOf()
+    var primedId = (ps && ps.skill) ? String(ps.skill) : ''
     var i, sk, sx, rem, total, locked, cost, noMana, ready, lcol
     for (i = 0; i < count; i++) {
       sk = list[i]
@@ -926,9 +981,11 @@
       cost = Math.max(0, Number(sk.manaCost) || 0)
       noMana = !locked && rem <= 0 && cost > 0 && st.mana < cost
       ready = !locked && rem <= 0 && !noMana
-      drawSkillSlot(g, font, sx, slotY, sk, rem, total, locked, noMana, ready, now)
+      var isPrimed = !!(primedId && String(sk.id) === primedId && !locked && rem <= 0)
+      drawSkillSlot(g, font, sx, slotY, sk, rem, total, locked, noMana, ready, now, isPrimed ? ps : null)
       // 슬롯 아래 스킬 이름 — 5칸이라 좁은 폭에 맞춰 축소(최소 0.6배, 넘치면 …)
-      lcol = locked ? C.greyDk : (noMana ? C.skyBlue : (rem > 0 ? C.creamDim : C.cream))
+      if (isPrimed) lcol = C.goldHi
+      else lcol = locked ? C.greyDk : (noMana ? C.skyBlue : (rem > 0 ? C.creamDim : C.cream))
       drawCenteredFit(g, font, sk.name, sx + Math.round(SLOT_SZ / 2), labelY, SLOT_PITCH - 2, lcol, true)
     }
   }

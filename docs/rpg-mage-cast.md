@@ -1,23 +1,31 @@
 # 🔮 RRPG 법사 원소 캐스팅 · 평타 차단 · 지팡이 딜 합산 (2026-12-22)
 
 > **2026-12-22 전 직업 밸런스 조정 반영** — 마나 8→2 · `CAST_BASE_COEF` 1.2→0.6 · `CAST_STAFF_MULT` 1.15→1.5 · 등급 캐스팅 단축 50/75→70/100ms · 민첩 2→3ms · 법사 스탯 계수 0.15/0.35→0.3/0.6. 아래 표는 조정 후 값이며 전후 비교는 `docs/rpg-balance.md` 참고.
+>
+> **2026-12-22 v2 — “스킬 키로 선택 → 우클릭 캐스팅 발동” (로스트아크 소서리스 감성)** — 사용자 요청 원문: *“스킬을 미리 선택하고 (스킬사용할키를 누른다음 선택된상태) 에서 우클눌러 캐스팅하여 발동”*, *“맞아 로아느낌으로 만들고싶어”*.
+>   · 법사 스킬 키(SkillTab 단축키)는 **즉시 발동하지 않고 선택(프라이밍)만** → 우클릭으로 카스팅 → 완료 시 선택 스킬 발동.
+>   · 선택이 없으면 우클릭은 기존 기본 원소 마법탄. 법사의 자동 우클릭(화염구)·공중 공격(번개) 선발동은 제거(우클릭 100% 캐스팅).
+>   · 스킬별 캐스팅 시간: 화염구 600 · 번개 700 · 빙결 창 750 · 유성 낙하 1000 · 천벌의 뇌우 1200ms (+ 등급/민첩 단축 400~1400ms).
+>   · 로아풍 금속 캐스팅 바(금빛 테두리·원소 그라데이션·선두 커서·스킬명/남은 초 · 0.18초 완료 플래시) · HUD 선택 슬롯 발광 + ▶우클릭 · 큰 캐스팅 마법진 성장/가속.
 
 **"법사는 평타 못하게하고 캐스팅 하는형식으로해서 캐스팅하고 스킬로 적때리고 데미지는 스킬뎀이랑 지팡이 뎀 해서 딜넣게"**
 
-RRPG 차원(`kubejs:rrpg`)에서 **법사(mage)** 가 근접 평타를 못 하고, 우클릭으로 **원소 캐스팅(650ms)** 후 **원소 마법탄**을
-자동 발사한다. 캐스팅 마법탄과 **법사 스킬 5종** 피해에는 **지팡이 공격력(무기 atk + 직업 지팡이 보정 + 레벨 곡선)** 이 확실히 합산된다.
+RRPG 차원(`kubejs:rrpg`)에서 **법사(mage)** 가 근접 평타를 못 하고, 우클릭으로 **원소 캐스팅** 후 **원소 마법탄** 또는 **미리 선택한 스킬**을
+발동한다. 캐스팅 마법탄과 **법사 스킬 5종** 피해에는 **지팡이 공격력(무기 atk + 직업 지팡이 보정 + 레벨 곡선)** 이 확실히 합산된다.
 생활 월드·다른 직업은 일절 영향을 받지 않는다.
 
 ## 파일
 
 | 파일 | 역할 |
 |---|---|
-| `startup_scripts/RpgMageCast_Shared_v1.js` | **신규** — 단일 출처: 법사 지팡이 11종(`kubejs:mage_staff` + 커스텀 10종 + RpgWeapon 법사 무기 폴백) · 원소 11종(색 rgb/rgb2·hex·폴백 파티클·착탄음) · 캐스팅 시간(`castMsFor`, 450~800ms) · 마나 2 · 실패 쿨 350ms · 사거리 22 · `staffAttackOf` · `boltDamageOf` · `skillStaffBonusOf` |
-| `server_scripts/RpgMageCast_Server_v1.js` | **신규** — 평타 차단(AttackEntityEvent LOWEST) · 우클릭 캐스팅 시작(RightClickItem LOWEST) · 진행 틱/안전 취소(`PlayerEvents.tick`) · 완료 시 22블록 라인트레이스 마법탄·피해·원신풍 다층 폭발 · 24블록 RRPG 플레이어 한정 파티클 · Dust 폴백 · `rrpg:magecast` 양방향 패킷 · `MC.srv` 브리지 |
-| `client_scripts/RpgMageCast_Client_v1.js` | **신규** — 화면 하단 중앙 컴팩트 원신풍 **캐스팅 바**(원소색 테두리/게이지·진행%·원소명·무기명) · 발사 섬광(240ms) · 실패 표시(마나 부족/쿨타임, 900ms) · 우클릭 해제(`release`)·GUI 열림(`gui`) 동기화 |
-| `server_scripts/RpgSkill_Server_v1.js` | **최소 수정(+13줄)** — `powerOf`에서 법사 스킬(`job === 'mage'`)에만 `global.RpgMageCast.srv.staffSkillBonus(p, skill)` 을 더한다. RpgMageCast 이 없으면 기존 식 그대로 |
+| `startup_scripts/RpgMageCast_Shared_v1.js` | **신규** — 단일 출처: 법사 지팡이 11종(`kubejs:mage_staff` + 커스텀 10종 + RpgWeapon 법사 무기 폴백) · 원소 11종(색 rgb/rgb2·hex·폴백 파티클·착탄음) · 캐스팅 시간(`castMsFor` 450~800ms · `skillCastMsFor` 400~1400ms) · 스킬별 시간 `SKILL_CAST_MS`(600/700/750/1000/1200) · 스킬 원소 `SKILL_ELEMENT` · 큰 캐스팅 `BIG_CAST_IDS` · 마나 2 · 실패 쿨 350ms · 사거리 22 · `staffAttackOf` · `boltDamageOf` · `skillStaffBonusOf` |
+| `server_scripts/RpgMageCast_Server_v1.js` | **신규** — 평타 차단(AttackEntityEvent LOWEST) · 우클릭 캐스팅 시작(RightClickItem LOWEST) · **스킬 선택(프라이밍)·선택 검증·해제** · 진행 틱/안전 취소(`PlayerEvents.tick`) · 완료 시 선택 스킬 발동(`RpgSkill_Server.castDirect`) 또는 22블록 라인트레이스 마법탄 · 큰 캐스팅 마법진 성장/가속 · 24블록 RRPG 플레이어 한정 파티클 · Dust 폴백 · `rrpg:magecast` 양방향 패킷 · `MC.srv` 브리지 |
+| `client_scripts/RpgMageCast_Client_v1.js` | **신규** — 화면 하단 중앙 **로아풍 금속 캐스팅 바**(금빛 외곽 테두리 · 원소색 그라데이션 게이지 · 선두 하이라이트 커서 · 스킬명/남은 초·% · 0.18초 금빛-원소 완료 플래시) · 실패 표시 900ms · 스킬 선택(`prime`/`unprime`) 상태 저장·HUD 노출 · 우클릭 해제(`release`)·GUI 열림(`gui`) 동기화 |
+| `client_scripts/RpgHud_Client_v1.js` | **수정** — 법사 5슬롯 중 선택된 슬롯에 황금+원소 이중 발광 테두리 · ▶ 마커 · 하단 `▶우클릭` 미니 태그 (기존 레이아웃 무파괴) |
+| `client_scripts/SkillTab_Client_v1.js` | **수정** — 상단 헤더에 법사일 때 `법사: 스킬 키로 선택 → 우클릭 캐스팅 발동` 안내 한 줄 |
+| `server_scripts/RpgSkill_Server_v1.js` | **수정** — `powerOf` 법사 스킬 지팡이 합산(+`staffSkillBonus`) · `checkSkill`(실행 없이 가능 여부만) · `castDirect`(즉시 발동) · `castByKey` 가 법사 스킬이면 `RpgMageCast.srv.prime` 으로 위임 · 법사 우클릭(`fireball`)·공중 공격(`lightning`) 자동 트리거 제거(타 직업 유지) |
 | `docs/rpg-mage-cast.md` | 이 문서 |
-| `downloads/RRPG_법사_캐스팅_미리보기.png` | 개념 시각화(실제 인게임 스크린샷 아님) |
+| `downloads/RRPG_법사_스킬선택캐스팅_미리보기.png` | v2 개념 시각화(실제 인게임 스크린샷 아님). v1 미리보기는 `downloads/RRPG_법사_캐스팅_미리보기.png` |
 
 ## 1. 근접 평타 차단
 
@@ -26,11 +34,10 @@ RRPG 차원(`kubejs:rrpg`)에서 **법사(mage)** 가 근접 평타를 못 하�
   - 액션바: `§b법사는 평타 대신 마법을 시전해요.` — 1.5초 스로틀.
 - **간접 피해는 막지 않는다**: 스킬·마법탄은 `hurtTarget → damageSources().playerAttack(p) → e.hurt(...)` 경로라 `AttackEntityEvent` 를 거치지 않는다.
 
-## 2. 우클릭 원소 캐스팅 → 마법탄
+## 2. 우클릭 캐스팅 — 선택 스킬 또는 기본 마법탄
 
 - 법사가 주손에 지팡이/법구(11종 + RpgWeapon 상 법사 무기)를 들고 RRPG에서 우클릭(`RightClickItem · LOWEST`) → 캐스팅 시작.
-  - RpgSkill_Server 의 **화염구(지팡이 우클릭 스킬, NORMAL)** 가 먼저 발동하면 취소된 이벤트를 그대로 둔다(기존 트리거 보존).
-    화염구가 쿨타임·마나 부족 등으로 발동하지 않으면 그 우클릭이 캐스팅이 된다.
+  - **우클릭 = 100% 캐스팅** — 선택된 스킬이 있으면 그 스킬, 없으면 기본 원소 마법탄. RpgSkill_Server 의 법사 자동 우클릭(화염구)·공중 공격(번개) 선발동은 제거했다(2026-12-22 v2).
   - 타 직업 / 생활 월드 / 비지팡이 / 직업·레벨 제한(RpgWeapon_Server 가 취소) / 상호작용 블록(상자·문) 직후 → 무간섭.
 - **캐스팅 시간**: 기본 `650ms`(13틱) · 무기 등급 common 0 / uncommon −25 / rare −70 / epic −100ms · 민첩 1당 −3ms(최대 −120) → 항상 **450~800ms** 클램프.
 - **마나 2** (2026-12-22 밸런스 8→2): 시작 시 부족하면 시작 거부 + 액션바 `마나가 부족해요 — 필요 마나 2 / 현재 마나 N` + **쿨타임 0.35초**. 마나는 **완료 시점에만** 차감(취소 시 미소모). 발사 후에도 0.35초 쿨타임.
@@ -40,6 +47,45 @@ RRPG 차원(`kubejs:rrpg`)에서 **법사(mage)** 가 근접 평타를 못 하�
   - 대상 규칙은 기존 RRPG 스킬과 동일 — 플레이어(PVP)·길들인/주인 있는 몹·무적·죽은 몹·다른 차원 제외.
   - **지형 파괴 0%** — 폭발 엔티티·블록 변경 없음(파티클·사운드·피해뿐).
   - 모든 파티클은 반경 **24블록 안 RRPG 플레이어**에게만 전송. `DustParticleOptions`/`Vector3f` 로딩 실패 시 원소별 바닐라 파티클로 폴백.
+
+## 2-1. 스킬 미리 선택 → 우클릭 캐스팅 발동 (2026-12-22 v2 · 로아 소서리스 감성)
+
+### 흐름
+1. **스킬 키로 선택(프라이밍)** — 법사가 RRPG에서 스킬 탭 단축키(SkillTab → SkillTab_Server → `RpgSkill.srv.castByKey`)를 누르면 즉시 발동하지 않고 `PRIMED[uid]`에 선택만 된다.
+   - 클라 `prime` 패킷: `{ act:'prime', skill, name, el, elEn, c1, c2, ms }` → HUD 선택 슬롯 발광 + ▶ 표시.
+   - 같은 스킬 키 다시 → `unprimed`(해제, `unprime` reason `toggle`) · 다른 스킬 키 → 즉시 교체.
+   - 미해금 / 쿨타임 / 마나 부족 / 비지팡이 / 캐스팅 중 → 짧은 안내만 띄우고 선택 거부(`fail` 패킷 · `locked`/`cooldown`/`mana`/`blocked`/`busy`).
+   - 해제 조건: 같은 키 다시 · 무기 교체(지팡이 아님) · GUI 열림 · 차원 이동 · 사망 · 직업 변경 · 로그아웃 · **발동 완료**.
+2. **우클릭 캐스팅** — 선택된 스킬을 해당 스킬의 원소색으로 캐스팅(기본 마법탄은 지팡이 원소).
+   - 시작 시·완료 시 서버가 쿨타임·마나·해금·무기를 다시 검증한다. 시작 시 부족하면 시작 거부.
+   - 캐스팅 바: 스킬명 + 남은 초(`0.4s`) + `%`. 발밑 마법진·지팡이 끝 응축·차징 사운드가 선택 스킬의 원소색으로 빛난다.
+3. **발동** — 완료 시 `RpgSkill_Server.castDirect(p, skillId, '우클릭')` → 기존 `tryCast` → `executeSkill` / `RpgSkillTier_Server.cast`
+   → 지팡이 공격력 합산·원신풍 이펙트·궁극기 비네트을 **그대로** 재사용한다. 쿨타임·마나는 `tryCast` 가 처리, 발동 후 선택 자동 해제 + 원소 방출 연출 + 완료 플래시.
+4. **취소** — 우클릭 뗌(클라 `{act:'release'}`) · 거리 급변은 **마나·쿨타임 미소모 + 선택 유지**(다음 우클릭으로 바로 재시도).
+   GUI 열림 · 무기 교체 · 사망 · 차원 이동은 캐스팅 취소 + **선택도 해제**(마나·쿨 미소모).
+
+### 스킬별 캐스팅 시간 (기본값 · 등급/민첩 단축 400~1400ms)
+
+| 선택 | 캐스팅 | 원소 | 마나 | 사거리/특징 |
+|---|---|---|---|---|
+| 선택 없음 — 기본 원소 마법탄 | **650ms** | 지팡이 원소 | 2 | 22블록 라인트레이스 |
+| `fireball` 화염구 | **600ms** | 불 | 스킬 마나 | 반경 3.2칸 폭발 |
+| `lightning` 번개 | **700ms** | 번개 | 스킬 마나 | 시선 앞 가장 가까운 대상(사거리 6) |
+| `frost_lance` 빙결 창 | **750ms** | 얼음 | 스킬 마나 | 18칸 관통 · 둔화/빙결 |
+| `meteor_fall` 유성 낙하 | **1000ms** | 불 (큰 캐스팅) | 스킬 마나 | 반경 4.5칸 대폭발 |
+| `thunder_storm` 천벌의 뇌우 (궁극기) | **1200ms** | 번개 (큰 캐스팅) | 스킬 마나 | 반경 7칸 5연타 |
+
+* 단축: 무기 등급 common 0 / uncommon −25 / rare −70 / epic −100ms + 민첩 1당 −3ms(최대 −120) → 항상 **400~1400ms** (`skillCastMsFor`).
+  예: 카구라의 진의(전설) 유성 낙하 900ms · 민첩 20이면 840ms.
+* 기본 마법탄만 기존 `castMsFor`(650ms 기준 450~800ms) 를 그대로 쓴다.
+* 스킬 마나·쿨타임·계수는 `RpgSkill_Shared_v1.js` 의 각 스킬 정의를 그대로 읽는다(밸런스 조정 시 자동 추종).
+
+### 로아 감성 시각 피드백
+* **캐스팅 바**(`RpgMageCast_Client_v1.js` · 176×32 · 하단 중앙): 각진 어두운 금속 몸통 + 씹은 금빛 외곽 테두리·모서리 장식 + 씹은 원소색 그라데이션 게이지(위 밝음 → 아래 진함) + 오른쪽 끝 금빛/흰빛 **선두 하이라이트 커서**(불꼼지) + 상단 중앙 **스킬명** + 오른쪽 **`0.4s 62%`** + 완료 순간 **금빛-원소 플래시 180ms**.
+* **HUD 선택 슬롯**(`RpgHud_Client_v1.js`): 황금 2겹 발광 테두리 + 안쪽 원소색 이중 링 + ▶ 마커 + 하단 `▶우클릭` 미니 태그 · 슬롯 이름 금빛.
+* **발밑 마법진**: 진행률에 따라 반경이 커지고(일반 1.15→1.50 · 큰 캐스팅 1.35→2.20) 회전이 빨라진다(큰 캐스팅 2.6배). 큰 캐스팅은 중간 링(반대 회전 8점)·피어오르는 원소 불꼼기둥·`BLOCK_BEACON_POWER_SELECT` 마무리음을 더한다.
+* **스킬 탭 상단**(`SkillTab_Client_v1.js`): 법사일 때 `법사: 스킬 키로 선택 → 우클릭 캐스팅 발동` 한 줄.
+* 참고: 법사 공중 공격은 이제 자동 번개 없이 `법사는 평타 대신 마법을 시전해요.` 안내만 띄운다(번개는 선택→우클릭으로만).
 
 ## 3. 피해 공식 (지팡이 딜 합산)
 
@@ -86,29 +132,36 @@ RRPG 차원(`kubejs:rrpg`)에서 **법사(mage)** 가 근접 평타를 못 하�
   "후"는 법사 스킬 한정으로 지팡이 공격력을 순수 가산 항으로 한 번 더 합산한 실제 값 — 다연타(`thunder_storm`)는 연타 수 5로 나눠
   타격당 +1.58~2.48 씩(총 +지팡이 공격력 1회분) 붙는다. 스킬 기본 계수·쿨타임·마나·트리거는 그대로다.
 
-## 4. 클라이언트 캐스팅 바
+## 4. 클라이언트 캐스팅 바 (로아풍 · v2)
 
-- `RenderGuiEvent$Post · LOW` — RRPG 차원 + 캐스팅 중에만, 화면 하단 중앙(480×270 기준 x 156 · y 174, 168×26 컴팩트).
-- 어두운 패널 + 원소색 1px 테두리·상단 라인·모서리 틱 · **원소명("불 원소")** · **무기 원소명("· 불씨의 완드")** · **진행 %** · 원소색 게이지(상단 하이라이트 + 흰빛 선두 팁).
-- 완료 순간 240ms 원소색 섬광 · 마나 부족/쿨타임은 붉은 패널(`마나 부족 — 필요 8` / `쿨타임 0.4초`) 900ms · GUI 열림·F1(숨김)·생활 월드에서는 그리지 않는다.
-- 클라 → 서버 `rrpg:magecast`: 캐스팅 중 우클릭(`keyUse`)을 떼면 `{act:'release'}`, 화면이 열리면 `{act:'gui'}` 1회 전송 → 서버가 안전 취소.
+- `RenderGuiEvent$Post · LOW` — RRPG 차원 + 캐스팅 중에만, 화면 하단 중앙(480×270 기준 x 152 · y 174, **176×32**).
+- 어두운 금속 몸통 + 금빛 외곽 테두리(2px) + 모서리 금빛 장식 + 상단 중앙 원소색 라인 · 원소색 그라데이션 게이지(160×7) · 선두 커서(금빛 3px + 흰빛 코어 1px + 불꼼지) · 중앙 스킬명(`유성 낙하` / 기본 `불 원소 마법탄`) · 오른쪽 `0.4s 62%`(남은 초 · %).
+- 완료 순간 **180ms** 금빛-원소 완료 플래시 · 실패(마나 부족/쿨타임/해금/무기 제한)는 붉은 프레임 패널로 서버 문구 그대로 900ms · GUI 열림·F1(숨김)·생활 월드에서는 그리지 않는다.
+- `prime`/`unprime` 패킷으로 스킬 선택 상태를 들고 `MC.cli.primedSkillOf()` 로 HUD 에 넘긴다.
+- 클라 → 서버 `rrpg:magecast`: 캐스팅 중 우클릭(`keyUse`)을 떼면 `{act:'release'}` · 화면이 열리면(캐스팅 중이거나 스킬이 선택된 상태) `{act:'gui'}` 1회 전송 → 서버가 안전 취소·선택 해제.
 
 ## QA
 
 ```
 KJ_PACK=work/Create_magecast/pack/kubejs python3 audit_qa/run_all.py     # 9/9 PASS
-KJS_REPO=work/Create_magecast python3 mage_cast_qa/run_qa.py             # static + server + radius24 + dustFallback + client
-KJS_REPO=work/Create_magecast python3 rpgskill_qa/run_qa.py              # 기존 스킬 회귀(법사 화염구·번개 포함)
-KJS_REPO=work/Create_magecast python3 fast_bow_qa/run_qa.py              # 우클릭 LOWEST 공존 회귀
+KJS_REPO=work/Create_magecast python3 mage_cast_qa/run_qa.py             # static + server + radius24 + dustFallback + client + hudPrimed
+KJS_REPO=work/Create_magecast python3 tier_qa/run_qa.py                   # ALL PASS
+KJS_REPO=work/Create_magecast python3 fast_bow_qa/run_qa.py              # ALL PASS
+KJS_REPO=work/Create_magecast python3 rpgskill_qa/run_qa.py              # 법사 예외 2건만 실패 (기존 Lv.100 항목)
 ```
 
-* `mage_cast_qa` 검사 516개 — 평타 차단(1.5초 스로틀·타 직업/생활 월드/이미 취소된 이벤트 무간섭) · 캐스팅 시작 가드(타 직업·생활 월드·비지팡이·저레벨·화염구 선발동·왼손·상자) · 시작/진행/완료(피해·마나 2·0.35초 쿨·이펙트·사운드) · 취소 7종(무기 교체·우클릭 해제·GUI·사망·차원 이동·거리 급변 2종·직업 변경) + 로그아웃(마나 미소모) · 마나 부족/완료 시점 부족 · 벽·22블록·PVP/길들인/주인/무적/죽은/타 차원 제외 · 지팡이 11종 캐스팅 딜 단조 증가 · 법사 스킬 5종 × 지팡이 3종 합산(+훅 없는 회귀) · 24블록 파티클 한정 · Dust 폴백 3종 · 클라 캐스팅 바/섬광/실패/동기화/가드.
-* 미리보기: `downloads/RRPG_법사_캐스팅_미리보기.png` (코드 기반 개념 시각화 · 실제 스크린샷 아님).
+* `mage_cast_qa` — 정적 + server 660검사 + radius24 15 + dustFallback 13 + client 88 + hudPrimed 17.
+  - 신규 시뮬레이터: `skillCastTime`(스킬별 시간표 · 단축 · 400~1400 클램프 · 스킬 원소 · 큰 캐스팅 플래그) · `primeSelect`(선택 · 교체 · 같은 키 해제 · 미해금/쿨/마나/캐스팅 중/비지팡이 거부) · `primeCastFlow`(선택→우클릭→완료 발동 · 마나·쿨 · 선택 자동 해제 → 다음 우클릭은 기본 마법탄) · `primeCastCancel`(우클릭 뗌=선택 유지 · GUI/무기 교체/사망/차원 이동=선택 해제 · 마나·쿨 미소모 · 큰 캐스팅 마법진 성장 1.4→1.7+) · `primeAllSkills`(법사 스킬 5종 각각 캐스팅 시간·원소·마나·쿨·발동 안내 · 대상 없음 시 `target` 실패+선택 유지) · `noAutoTriggerMage`(법사 우클릭에 화염구 자동 선발동 없음·공중 공격 번개 없음 · 궁수/전사 기존 동작 유지).
+  - `client`: 로아풍 금속 프레임/원소 그라데이션/선두 커서/스킬명·남은 초·%/0.18초 플래시 · `prime`/`unprime` 동기화 · GUI 열림 시 선택 해제 요청 · 가드.
+  - `hudPrimed`: HUD 선택 슬롯 황금·원소 이중 발광 + ▶ 마커 + `▶우클릭` 태그 위치/이동/해제 · RpgMageCast 없는 표준 HUD QA 컨텍스트 무간섭.
+* `rpgskill_qa` 동기화: 법사 화염구·번개 테스트를 자동 트리거 → `SK.srv.castDirect` 로 바꾸고 “법사 우클릭/공중 공격 자동 발동 없음” 확인을 추가했다. 남은 2건은 기저 커밋(`bca2d41`)부터의 기존 Lv.100 실패.
+* 미리보기: `downloads/RRPG_법사_스킬선택캐스팅_미리보기.png` (2026-12-22 v2 · 코드 기반 개념 시각화 · 실제 스크린샷 아님).
 
 ## 인게임 미검증 항목
 
-- 실제 서버·클라이언트에서의 NeoForge 이벤트 우선순위 동작(화염구 스킬 선발동 시 캐스팅 미시작, LOWEST 에서 취소 이벤트 수신).
+- 실제 서버·클라이언트에서의 NeoForge 이벤트 우선순위 동작(LOWEST 에서 취소 이벤트 수신).
 - `ServerLevel.sendParticles(ServerPlayer, ...)` 개별 파티클 24블록 전파의 실제 화면 확인.
-- `DustParticleOptions` 색·크기의 실제 시인성(원소별 색감·마법진 회전 속도).
-- 캐스팅 바의 실제 GUI 스케일(자동 HUD 크기·픽셀 폰트) 및 핫바·RRPG 경험치 바와의 겹침 여부.
-- 키보드 `keyUse` 누름/뗌 감지의 체감(짧은 클릭 취소·GUI 열림 취소).
+- `DustParticleOptions` 색·크기의 실제 시인성(큰 캐스팅 마법진 성장폭·회전 속도).
+- 캐스팅 바의 실제 GUI 스케일(자동 HUD 크기·픽셀 폰트) 및 핫바·RRPG 경험치 바와의 겹침 여부 · 176×32 로 커진 바와 스킬명 폭.
+- HUD 슬롯의 `▶우클릭` 미니 태그(24px 슬롯 안 부면 21px) 실제 가독성.
+- 키보드 `keyUse` 누름/뗌 감지의 체감(짧은 클릭 취소·GUI 열림 취소) · SkillTab 단축키 → prime 지연.

@@ -1,17 +1,21 @@
 // kubejs/client_scripts/RpgMageCast_Client_v1.js
-// 🔮 RRPG 법사 원소 캐스팅 — 클라이언트 (v1 · 2026-12-22)
-//   필요: startup_scripts/RpgMageCast_Shared_v1.js (채널 · 원소 · 캐스팅 시간 · global.RpgMageCast)
+// 🔮 RRPG 법사 원소 캐스팅 — 클라이언트 (v2 · 2026-12-22)
+//   필요: startup_scripts/RpgMageCast_Shared_v1.js (채널 · 원소 · 스킬별 캐스팅 시간 · global.RpgMageCast)
 //
-// ── 무엇을 하나 ──────────────────────────────────────────────────
-//   1) 화면 하단 중앙 컴팩트 "원신풍 캐스팅 바" (RenderGuiEvent$Post · LOW · RRPG 차원 + 캐스팅 중에만)
-//        · 어두운 반투명 패널 + 원소색 테두리/상단 라인 + 원소 명(예: "불 원소") · 무기 원소명(예: "불씨의 완드")
-//        · 진행 게이지: 원소색 본체 · 밝은 상단 하이라이트 · 흰빛 선두 팁 · 오른쪽 진행 %(0~100%)
-//        · 완료 순간 짧은 원소색 섬광(240ms) · 실패(마나 부족/쿨타임)는 붉은 패널로 900ms 표시
+// ── 무엇을 하나 (v2 — 로스트아크 소서리스 감성) ───────────────────
+//   1) 화면 하단 중앙 "로아풍 캐스팅 바" (RenderGuiEvent$Post · LOW · RRPG 차원 + 캐스팅 중에만)
+//        · 각진 어두운 금속 프레임 + 씹은 금빛 외곽 테두리 + 안쪽 원소색 그라데이션 게이지
+//        · 오른쪽 끝 빛나는 선두 하이라이트 커서 (금빛/흰빛)
+//        · 상단 중앙 스킬명(선택 스킬 이름, 기본 마법탄은 "불 원소 마법탄") · 오른쪽 남은 초(0.4s)
+//        · 완료 순간 짧은 금빛-원소 완료 플래시(180ms)
+//        · 실패(마나·쿨타임·해금·무기 제한)는 붉은 패널 + 사유 900ms
 //        · 생활 월드(및 RRPG 밖 차원) · GUI 열림 · F1(숨김) 에서는 그리지 않는다.
-//   2) 우클릭 시작/해제 동기화 (rrpg:magecast · 양방향)
-//        · 서버 'start' → 바 시작 / 'end' → 바 해제(발사면 섬광) / 'fail' → 실패 표시
+//   2) 스킬 선택 상태(프라이밍) 동기화 — 서버 'prime' / 'unprime' 패킷을 저장해 HUD(RpgHud_Client) 가 읽는다.
+//        · primedSkillOf() → { skill, name, el, c1, c2, ms } | null
+//   3) 우클릭 시작/해제 동기화 (rrpg:magecast · 양방향)
+//        · 서버 'start' → 바 시작 / 'end' → 바 해제(발사면 플래시) / 'fail' → 실패 표시
 //        · 캐스팅 중 우클릭(keyUse)을 떼면 { act:'release' } · 화면(GUI)이 열리면 { act:'gui' } 를 서버로 보내
-//          서버가 안전 취소한다(마나 미소모). 서버가 매 틱 차원·생존·무기·거리를 다시 확인한다.
+//          서버가 안전 취소한다(마나 미소모). 스킬이 선택된 채 GUI가 열리면 선택도 해제한다.
 //
 //   Rhino 규칙: var 만 · 화살표 함수/템플릿 금지 · 8자리 색은 |0 · drawString 시그니처 명시.
 (function () {
@@ -25,12 +29,21 @@
   var CH = MC.CH
   var POST_EVENT = 'net.neoforged.neoforge.client.event.RenderGuiEvent$Post'
 
-  // 캐스팅 바 배치 — 화면 하단 중앙, 핫바·RRPG 경험치 바 위 (컴팩트)
-  var BAR_W = 168
-  var BAR_H = 26
+  // 캐스팅 바 배치 — 화면 하단 중앙, 핫바·RRPG 경험치 바 위
+  var BAR_W = 176
+  var BAR_H = 32
   var BAR_BOTTOM = 96
-  var FLASH_MS = 240
+  var FLASH_MS = 180       // 로아풍 금빛-원소 완료 플래시 (0.18초)
   var FAIL_SHOW_MS = 900
+
+  // 로아 감성 팔레트 — 어두운 금속 + 금빛 테두리
+  var COL_METAL = 0x0E0D14
+  var COL_METAL_HI = 0x4A4558
+  var COL_METAL_LO = 0x050409
+  var COL_GOLD = 0xD8B858
+  var COL_GOLD_HI = 0xFFF0B0
+  var COL_GOLD_DK = 0x7C6024
+  var COL_CREAM = 0xF6F2E8
 
   var mc = null
   try { mc = Java.loadClass('net.minecraft.client.Minecraft').getInstance() } catch (e0) { mc = null }
@@ -86,14 +99,18 @@
   }
 
   // ── 상태 ─────────────────────────────────────────────────────────
-  var cast = null     // { start, total, el, elEn, c1, c2, item, sentRelease, sentGui }
+  var cast = null     // { start, total, el, elEn, c1, c2, item, skill, skillName, isSkill, sentRelease, sentGui }
   var flash = null    // { until, c1, c2, fire }
   var fail = null     // { until, text, reason }
+  var primed = null   // { skill, name, el, elEn, c1, c2, ms, at } — 스킬 선택 상태(HUD 가 읽는다)
+  var guiSentForPrime = false
 
   function resetAll() {
     cast = null
     flash = null
     fail = null
+    primed = null
+    guiSentForPrime = false
   }
 
   function failTextOf(reason, ms) {
@@ -121,6 +138,8 @@
         c1: Math.floor(dataNum(d, 'c1', 0x9E6BFF)) & 0xFFFFFF,
         c2: Math.floor(dataNum(d, 'c2', 0xE3CCFF)) & 0xFFFFFF,
         item: dataStr(d, 'item'),
+        skill: dataStr(d, 'skill'), skillName: dataStr(d, 'skillName'),
+        isSkill: dataNum(d, 'isSkill', 0) !== 0,
         sentRelease: false, sentGui: false
       }
       flash = null
@@ -137,9 +156,22 @@
     } else if (act === 'fail') {
       var reason = dataStr(d, 'reason')
       var fms = dataNum(d, 'ms', MC.FAIL_CD_MS)
-      fail = { until: now + Math.max(FAIL_SHOW_MS, fms), text: failTextOf(reason, fms), reason: reason }
+      var txt = dataStr(d, 'text')
+      if (!txt) txt = failTextOf(reason, fms)
+      fail = { until: now + Math.max(FAIL_SHOW_MS, fms), text: txt, reason: reason }
       cast = null
       flash = null
+    } else if (act === 'prime') {
+      primed = {
+        skill: dataStr(d, 'skill'), name: dataStr(d, 'name'),
+        el: dataStr(d, 'el') || '', elEn: dataStr(d, 'elEn') || '',
+        c1: Math.floor(dataNum(d, 'c1', 0x9E6BFF)) & 0xFFFFFF,
+        c2: Math.floor(dataNum(d, 'c2', 0xE3CCFF)) & 0xFFFFFF,
+        ms: dataNum(d, 'ms', MC.CAST_MS), at: now
+      }
+      fail = null
+    } else if (act === 'unprime') {
+      primed = null
     }
   }
 
@@ -169,16 +201,23 @@
   }
   function onClientTick() {
     if (!mc || !mc.player) return
-    if (!cast) return
-    if (!isRrpgClient()) { cast = null; return }
-    // GUI(인벤토리·ESC 등)가 열리면 서버에 안전 취소 요청
+    if (!isRrpgClient()) { cast = null; primed = null; return }
+    // GUI(인벤토리·ESC 등)가 열리면 서버에 안전 취소 요청 — 캐스팅 취소 + 스킬 선택 해제
     if (screenOpen()) {
-      if (!cast.sentGui) {
-        cast.sentGui = true
+      if (cast) {
+        if (!cast.sentGui) {
+          cast.sentGui = true
+          sendAct({ act: 'gui' })
+        }
+      } else if (primed && !guiSentForPrime) {
+        guiSentForPrime = true
+        primed = null
         sendAct({ act: 'gui' })
       }
       return
     }
+    guiSentForPrime = false
+    if (!cast) return
     // 우클릭을 떼면(캐스팅 완료 전) 서버에 취소 요청 — 짧게 클릭한 경우에도 해제가 반영된다
     if (!keyUseDown() && !cast.sentRelease) {
       cast.sentRelease = true
@@ -242,71 +281,147 @@
     var w = strWidth(font, text)
     drawStr(g, font, text, Math.round(cx - w / 2), y, color, shadow)
   }
+  function drawRight(g, font, text, right, y, color, shadow) {
+    var w = strWidth(font, text)
+    drawStr(g, font, text, Math.round(right - w), y, color, shadow)
+  }
   function argb(a, hex) {
     var aa = Math.round(Number(a) || 0)
     if (aa < 0) aa = 0
     if (aa > 255) aa = 255
     return ((aa << 24) | (Math.floor(Number(hex) || 0) & 0xFFFFFF)) | 0
   }
+  // 두 색 혼합 (t=0 → a, t=1 → b)
+  function mixHex(a, b, t) {
+    var k = Number(t)
+    if (!(k >= 0)) k = 0
+    if (k > 1) k = 1
+    var ar = (a >> 16) & 0xFF, ag = (a >> 8) & 0xFF, ab = a & 0xFF
+    var br = (b >> 16) & 0xFF, bg = (b >> 8) & 0xFF, bb = b & 0xFF
+    var r = Math.round(ar + (br - ar) * k)
+    var g2 = Math.round(ag + (bg - ag) * k)
+    var bl = Math.round(ab + (bb - ab) * k)
+    return ((r << 16) | (g2 << 8) | bl) & 0xFFFFFF
+  }
+
+  // ── 로아풍 금속 프레임 ─────────────────────────────────────────────
+  function drawMetalFrame(g, px, py, accent, bright) {
+    // 바깥 금빛 테두리 (2px) — 모서리는 밝은 금빛
+    fillRect(g, px - 2, py - 2, BAR_W + 4, BAR_H + 4, argb(235, COL_GOLD_DK))
+    fillRect(g, px - 2, py - 2, BAR_W + 4, 1, argb(255, COL_GOLD))
+    fillRect(g, px - 2, py + BAR_H + 1, BAR_W + 4, 1, argb(255, COL_GOLD))
+    fillRect(g, px - 2, py - 2, 1, BAR_H + 4, argb(255, COL_GOLD))
+    fillRect(g, px + BAR_W + 1, py - 2, 1, BAR_H + 4, argb(255, COL_GOLD))
+    // 모서리 금빛 장식
+    fillRect(g, px - 2, py - 2, 4, 2, argb(255, COL_GOLD_HI))
+    fillRect(g, px + BAR_W - 2, py - 2, 4, 2, argb(255, COL_GOLD_HI))
+    fillRect(g, px - 2, py + BAR_H, 4, 2, argb(255, COL_GOLD_HI))
+    fillRect(g, px + BAR_W - 2, py + BAR_H, 4, 2, argb(255, COL_GOLD_HI))
+    // 각진 어두운 금속 몸통 + 위/아래 베벨
+    fillRect(g, px, py, BAR_W, BAR_H, argb(242, COL_METAL))
+    fillRect(g, px, py + 1, BAR_W, 1, argb(150, COL_METAL_HI))
+    fillRect(g, px, py + BAR_H - 2, BAR_W, 1, argb(210, COL_METAL_LO))
+    fillRect(g, px, py + 1, 1, BAR_H - 2, argb(110, COL_METAL_HI))
+    fillRect(g, px + BAR_W - 1, py + 1, 1, BAR_H - 2, argb(160, COL_METAL_LO))
+    // 상단 중앙 원소색 가는 라인 (장식)
+    if (accent !== undefined) {
+      fillRect(g, px + BAR_W / 2 - 24, py, 48, 1, argb(220, accent))
+      if (bright !== undefined) fillRect(g, px + BAR_W / 2 - 10, py, 20, 1, argb(255, bright))
+    }
+  }
 
   // ── 캐스팅 바 ────────────────────────────────────────────────────
+  //   게이지 본체 — 원소색 세로 그라데이션 (위 밝음 → 아래 진함)
+  function drawGaugeBody(g, bx, by, bw, bh, c1, c2) {
+    var rows = bh
+    if (rows < 1) rows = 1
+    var r
+    for (r = 0; r < rows; r++) {
+      var t = (rows <= 1) ? 0 : (r / (rows - 1))
+      var col
+      if (t < 0.3) col = mixHex(c2, c1, t / 0.3)
+      else col = mixHex(c1, 0x000000, ((t - 0.3) / 0.7) * 0.42)
+      fillRect(g, bx, by + r, bw, 1, argb(255, col))
+    }
+  }
   function drawActive(g, font, px, py, now) {
     var c1 = cast.c1 & 0xFFFFFF
     var c2 = cast.c2 & 0xFFFFFF
     var progress = (now - cast.start) / cast.total
     if (!(progress >= 0)) progress = 0
     if (progress > 1) progress = 1
-    // 패널 — 원소색 1px 테두리 + 어두운 반투명 몸통 + 상단 밝은 라인
-    fillRect(g, px - 1, py - 1, BAR_W + 2, BAR_H + 2, argb(190, c1))
-    fillRect(g, px, py, BAR_W, BAR_H, argb(228, 0x0C0B15))
-    fillRect(g, px, py, BAR_W, 1, argb(235, c2))
-    fillRect(g, px, py, 3, BAR_H, argb(210, c1))
-    // 모서리 원소색 틱 — 원신풍 장식
-    fillRect(g, px - 1, py - 1, 4, 2, argb(255, c2))
-    fillRect(g, px + BAR_W - 3, py - 1, 4, 2, argb(255, c2))
-    fillRect(g, px - 1, py + BAR_H - 1, 4, 2, argb(255, c2))
-    fillRect(g, px + BAR_W - 3, py + BAR_H - 1, 4, 2, argb(255, c2))
-    // 1줄 — 원소명(원소색) · 무기 원소명(크림) ... 진행 %
-    var elText = cast.el + ' 원소'
-    drawStr(g, font, elText, px + 9, py + 5, argb(255, c2), true)
-    if (cast.item) {
-      var iw = strWidth(font, elText) + 5
-      drawStr(g, font, '· ' + cast.item, px + 9 + iw, py + 5, argb(235, 0xC9C2B2), true)
-    }
-    var pctText = Math.round(progress * 100) + '%'
-    var pw = strWidth(font, pctText)
-    drawStr(g, font, pctText, px + BAR_W - 8 - pw, py + 5, argb(255, 0xF4F1EA), true)
-    // 2줄 — 진행 게이지
-    var bx = px + 8, by = py + 17, bw = BAR_W - 16, bh = 5
-    fillRect(g, bx - 1, by - 1, bw + 2, bh + 2, argb(230, 0x16141F))
-    fillRect(g, bx, by, bw, bh, argb(255, 0x1D1A2B))
+    drawMetalFrame(g, px, py, c1, c2)
+    // 상단 — 스킬명 (중앙) · 남은 초 (오른쪽)
+    var title = cast.skillName ? cast.skillName : (cast.el + ' 원소 마법탄')
+    var remMs = cast.total - (now - cast.start)
+    if (remMs < 0) remMs = 0
+    var secTxt = (Math.round(remMs / 100) / 10).toFixed(1) + 's'
+    var pctTxt = Math.round(progress * 100) + '%'
+    var rightTxt = secTxt + ' ' + pctTxt
+    var tw = strWidth(font, title)
+    var rightW = strWidth(font, rightTxt)
+    // 스킬명 — 오른쪽 남은 초·% 와 겹치지 않으면 정중앙, 아니면 왼쪽 정렬
+    if (tw + rightW + 18 <= BAR_W) drawCentered(g, font, title, px + BAR_W / 2, py + 5, argb(255, COL_CREAM), true)
+    else drawStr(g, font, title, px + 8, py + 5, argb(255, COL_CREAM), true)
+    drawRight(g, font, rightTxt, px + BAR_W - 8, py + 5, argb(255, COL_GOLD_HI), true)
+    // 게이지 — 트랙 + 원소색 그라데이션 + 선두 하이라이트 커서
+    var bx = px + 8, by = py + 20, bw = BAR_W - 16, bh = 7
+    fillRect(g, bx - 1, by - 1, bw + 2, bh + 2, argb(235, COL_GOLD_DK))
+    fillRect(g, bx, by, bw, bh, argb(255, 0x191522))
+    fillRect(g, bx, by, bw, 1, argb(120, 0x000000))
     var fillW = Math.round(bw * progress)
     if (fillW > 0) {
-      fillRect(g, bx, by, fillW, bh, argb(255, c1))
-      fillRect(g, bx, by, fillW, 2, argb(160, c2))
-      // 선두 빛 팁
-      var tipW = fillW >= 6 ? 3 : fillW
-      fillRect(g, bx + fillW - tipW, by - 1, tipW, bh + 2, argb(240, 0xFFFFFF))
-      fillRect(g, bx + fillW - tipW - 1, by + 1, 1, bh - 2, argb(220, c2))
+      drawGaugeBody(g, bx, by, fillW, bh, c1, c2)
+      // 게이지 위 잔잔한 하이라이트 라인
+      fillRect(g, bx, by, fillW, 1, argb(130, 0xFFFFFF))
+      // 선두 하이라이트 커서 — 금빛 테두리 + 흰빛 코어 + 위로 솟은 불꼭지
+      var cx = bx + fillW
+      fillRect(g, cx - 3, by - 1, 3, bh + 2, argb(105, c2))
+      fillRect(g, cx - 1, by - 2, 3, bh + 4, argb(245, COL_GOLD_HI))
+      fillRect(g, cx, by - 2, 1, bh + 4, argb(255, 0xFFFFFF))
+      fillRect(g, cx - 1, by - 4, 3, 2, argb(255, 0xFFFFFF))
+      fillRect(g, cx - 1, by - 5, 1, 1, argb(220, COL_GOLD_HI))
     }
   }
+  // 완료 플래시 — 금빛-원소가 한 번 번쩍 (0.18초)
   function drawFlash(g, px, py, now) {
     if (!flash || !(flash.until > now) || !flash.fire) return
     var k = (flash.until - now) / FLASH_MS
     if (k < 0) k = 0
     if (k > 1) k = 1
-    var a = Math.round(120 + 135 * k)
-    var bx = px + 8, by = py + 17, bw = BAR_W - 16
-    fillRect(g, bx, by, bw, 5, argb(a, flash.c1))
-    fillRect(g, bx, by, bw, 2, argb(Math.round(160 + 95 * k), flash.c2))
-    fillRect(g, bx, by + 1, bw, 1, argb(Math.round(200 * k), 0xFFFFFF))
+    var c1 = flash.c1 & 0xFFFFFF
+    var c2 = flash.c2 & 0xFFFFFF
+    // 금빛 프레임 밝아짐
+    fillRect(g, px - 2, py - 2, BAR_W + 4, 1, argb(Math.round(200 + 55 * k), COL_GOLD_HI))
+    fillRect(g, px - 2, py + BAR_H + 1, BAR_W + 4, 1, argb(Math.round(200 + 55 * k), COL_GOLD_HI))
+    // 몸통 — 금빛 → 원소색으로 번지는 짧은 섬광
+    fillRect(g, px, py, BAR_W, BAR_H, argb(Math.round(90 + 130 * k), mixHex(COL_GOLD_HI, c1, 1 - k)))
+    // 게이지 전체 원소색 플래시 + 흰빛 선두
+    var bx = px + 8, by = py + 20, bw = BAR_W - 16, bh = 7
+    drawGaugeBody(g, bx, by, bw, bh, c1, c2)
+    fillRect(g, bx, by, bw, bh, argb(Math.round(140 * k), COL_GOLD_HI))
+    fillRect(g, bx, by, bw, 2, argb(Math.round(220 * k), 0xFFFFFF))
   }
   function drawFail(g, font, px, py) {
-    fillRect(g, px - 1, py - 1, BAR_W + 2, BAR_H + 2, argb(220, 0xC9363B))
-    fillRect(g, px, py, BAR_W, BAR_H, argb(232, 0x140C10))
-    fillRect(g, px, py, BAR_W, 1, argb(220, 0xFF8A80))
+    drawMetalFrame(g, px, py, 0xC9363B, 0xFF8A80)
+    fillRect(g, px, py, BAR_W, BAR_H, argb(215, 0x1A0D10))
+    fillRect(g, px - 2, py - 2, BAR_W + 4, 1, argb(255, 0xFF8A80))
     var text = fail.text
-    drawCentered(g, font, text, px + BAR_W / 2, py + 9, argb(255, 0xFFB3AC), true)
+    var tw = strWidth(font, text)
+    var sc = 1
+    if (tw > BAR_W - 16 && tw > 0) sc = (BAR_W - 16) / tw
+    if (sc < 0.62) sc = 0.62
+    if (sc < 1) {
+      try {
+        g.pose().pushPose()
+        g.pose().translate(px + BAR_W / 2 - tw * sc / 2, py + 12, 0)
+        g.pose().scale(sc, sc, 1)
+        drawStr(g, font, text, 0, 0, argb(255, 0xFFB3AC), true)
+        try { g.pose().popPose() } catch (eP) {}
+      } catch (e0) { drawCentered(g, font, text, px + BAR_W / 2, py + 12, argb(255, 0xFFB3AC), true) }
+    } else {
+      drawCentered(g, font, text, px + BAR_W / 2, py + 12, argb(255, 0xFFB3AC), true)
+    }
   }
   function onRender(event) {
     var g = evGui(event)
@@ -382,22 +497,25 @@
       BAR_W: BAR_W,
       BAR_H: BAR_H,
       BAR_BOTTOM: BAR_BOTTOM,
+      FLASH_MS: FLASH_MS,
       onCastPacket: onCastPacket,
       onClientTick: onClientTick,
       onRender: onRender,
       isRrpgClient: isRrpgClient,
       failTextOf: failTextOf,
+      primedSkillOf: function () { return primed },
       stateOf: function () {
         return {
           casting: !!cast,
           cast: cast,
           flash: flash,
-          fail: fail
+          fail: fail,
+          primed: primed
         }
       },
       resetAll: resetAll
     }
   } catch (eCli) {}
 
-  console.info(TAG + ' 클라 준비 완료 — 원신풍 캐스팅 바(하단 중앙 · 원소색 진행 게이지 · % · 무기 원소명) · 우클릭 해제/GUI 취소 동기화(' + CH + ')')
+  console.info(TAG + ' 클라 준비 완료 — 로아풍 금속 캐스팅 바(금빛 테두리 · 원소색 그라데이션 · 선두 커서 · 스킬명/남은 초 · 0.18초 완료 플래시) · 스킬 선택 동기화 · 우클릭 해제/GUI 취소(' + CH + ')')
 })()

@@ -15,8 +15,9 @@
 //           그림자 이동 = 구르기(Combat Roll) 직후 우클릭      (클라 rpg:skill 신호 → 우클릭)
 //     궁수  관통 사격 = 웅크리고 활 우클릭                    (RightClickItem/Block + isCrouching)
 //           다중 사격  = 공중에서 활 우클릭                    (RightClick + !onGround)
-//     법사  화염구    = 지팡이 우클릭(허공)                   (RightClickItem) · 마나 25
-//           번개      = 공중에서 공격                          (AttackEntityEvent + !onGround) · 마나 35
+//     법사  (2026-12-22 v2: 선택 → 우클릭 캐스팅) 화염구·번개 포함 스킬 5종은 스킬 키로 "선택(프라이밍)"만 하고
+//           우클릭 캐스팅 완료(RpgMageCast_Server)가 castDirect → tryCast 로 발동한다.
+//           RpgSkill_Server 의 법사 자동 우클릭(화염구)·공중 공격(번개) 선발동은 제거했다.
 //     도사  회복진    = 웅크리고 우클릭                       (RightClick + isCrouching) · 마나 30
 //           결계      = 공중에서 우클릭                        (RightClick + !onGround) · 마나 40
 //
@@ -1103,7 +1104,77 @@
     }
     return best
   }
+  // ── 발동 가능 여부만 검사 (2026-12-22 법사 스킬 선택→우클릭 캐스팅) ─────
+  //   tryCast 와 같은 규칙(직업·RRPG·무기 제한·해금·쿨타임·마나)을 실행 없이 확인한다.
+  //   실패 사유는 tryCast 와 같은 문구로 짧게 안내한다 — 'ok' | 'notrigger' | 'blocked' | 'locked' | 'cooldown' | 'mana' | 'no_skill'
+  function checkSkill(p, skillId) {
+    if (!p || !isPlayerLike(p)) return 'notrigger'
+    var skill = S.byId(String(skillId === undefined || skillId === null ? '' : skillId))
+    if (!skill) return 'no_skill'
+    var jobId = jobIdOf(p)
+    if (jobId !== skill.job) return 'notrigger'
+    if (!inRrpg(p)) return 'notrigger'
+    var W = (typeof global !== 'undefined' && global) ? global.RpgWeapon : null
+    if (!W || typeof W.jobOfItem !== 'function' || typeof W.stackId !== 'function') return 'blocked'
+    var mainId = ''
+    try { mainId = W.stackId(p.mainHandItem) } catch (eMain) {}
+    if (W.jobOfItem(mainId) !== jobId) {
+      sayThrottle(p, 'need_weapon_' + skill.id, '§c[스킬] 자기 직업 무기를 주손에 들어야 해요.', 1000)
+      return 'blocked'
+    }
+    if (typeof W.restrictionOfHand === 'function') {
+      var wr = W.restrictionOfHand(p, 'main')
+      if (wr) {
+        sayThrottle(p, 'weapon_block_' + skill.id, '§c' + String(wr.message || '이 무기로는 스킬을 쓸 수 없어요.'), 1000)
+        return 'blocked'
+      }
+    }
+    var lv = levelOf(p)
+    if (lv < skill.unlock) {
+      sayThrottle(p, 'lock_' + skill.id, '§7[스킬] ' + skill.name + ' — Lv.' + skill.unlock + '에 해금됩니다.', 1500)
+      return 'locked'
+    }
+    var rem = cooldownLeft(p, skill)
+    if (rem > 0) {
+      var sec = Math.ceil(rem / 100) / 10
+      sayThrottle(p, 'cd_' + skill.id, '§e[스킬] ' + skill.name + ' — 쿨타임 ' + sec.toFixed(1) + '초 남았어요.', 450)
+      return 'cooldown'
+    }
+    var cost = skill.manaCost || 0
+    if (cost > 0) {
+      var cur = manaOf(p)
+      if (cur < cost) {
+        var need = cost, have = Math.floor(cur)
+        sayThrottle(p, 'mana_' + skill.id, '§c[스킬] 마나가 부족해요 — 필요 마나 ' + need + ' / 현재 마나 ' + have, 700)
+        tellThrottle(p, 'mana_' + skill.id, '§c[스킬] ' + skill.name + ' — 마나가 부족합니다. (필요 마나 ' + need + ' / 현재 마나 ' + have + ')', 1200)
+        return 'mana'
+      }
+    }
+    return 'ok'
+  }
+  function skillCooldownLeft(p, skillId) {
+    var skill = S.byId(String(skillId || ''))
+    if (!skill) return 0
+    var rem = Number(cooldownLeft(p, skill))
+    return rem > 0 ? rem : 0
+  }
+  // ── 지정 단축키 발동 (2026-12-22: 법사 스킬은 키를 누르면 "선택"만) ──────
+  //   법사(mage) 스킬은 즉시 발동하지 않고 RpgMageCast.srv.prime 으로 선택(프라이밍)만 한다.
+  //   그 뒤 우클릭 캐스팅이 끝나면 RpgMageCast 가 S.srv.castDirect 로 실제 발동한다.
+  //   타 직업(및 RpgMageCast 가 없는 QA 환경)은 예전처럼 castDirect 로 바로 발동한다.
   function castByKey(p, skillId, keyLabel) {
+    if (!p || !isPlayerLike(p)) return 'no_player'
+    if (!inRrpg(p)) return 'notrigger'
+    var skill = S.byId(String(skillId === undefined || skillId === null ? '' : skillId))
+    if (!skill) return 'no_skill'
+    var M = (typeof global !== 'undefined' && global) ? global.RpgMageCast : null
+    if (skill.job === 'mage' && jobIdOf(p) === 'mage' && M && M.srv && typeof M.srv.prime === 'function') {
+      return M.srv.prime(p, skill.id, keyLabel)
+    }
+    return castDirect(p, skillId, keyLabel)
+  }
+  // 실제로 바로 발동 — 우클릭 캐스팅 완료·타 직업 단축키가 쓴다.
+  function castDirect(p, skillId, keyLabel) {
     if (!p || !isPlayerLike(p)) return 'no_player'
     if (!inRrpg(p)) return 'notrigger'
     var skill = S.byId(String(skillId === undefined || skillId === null ? '' : skillId))
@@ -1123,6 +1194,9 @@
   try {
     if (S.srv) {
       S.srv.castByKey = castByKey
+      S.srv.castDirect = castDirect
+      S.srv.checkSkill = checkSkill
+      S.srv.cooldownLeftOf = skillCooldownLeft
       S.srv.keyTargetOf = keyCastTarget
       S.srv.tryCast = tryCast
       // RpgSkillTier_Server_v1.js(상위 스킬 15종)가 같은 규칙·수치를 그대로 쓰도록 도우미를 연다
@@ -1163,9 +1237,9 @@
       else if (isCrouch(p)) trig = 'crouch_attack'
     } else if (jobId === 'rogue') {
       if (target && isAttackableMob(p, target) && behindTarget(p, target)) trig = 'behind_attack'
-    } else if (jobId === 'mage') {
-      if (isAirborne(p)) trig = 'air_attack'
     }
+    // 2026-12-22: 법사(mage)는 공중 공격(번개) 자동 발동을 쓰지 않는다 — 스킬 선택 → 우클릭 캐스팅(RpgMageCast)으로 통일.
+    //   (·법사 근접 공격 자체도 RpgMageCast 가 LOWEST 에서 막는다)
     if (!trig) return
     var skill = skillForTrigger(jobId, trig)
     if (!skill) return
@@ -1242,9 +1316,9 @@
     } else if (jobId === 'archer') {
       if (isCrouch(p)) trig = 'crouch_right'
       else if (isAirborne(p)) trig = 'air_right'
-    } else if (jobId === 'mage') {
-      if (!isBlock) trig = 'right'
     } else if (jobId === 'shaman') {
+      // 2026-12-22: 법사(mage)의 우클릭 자동 화염구 발동은 뺐다 — 우클릭은 항상 RpgMageCast 캐스팅
+      //   (선택된 스킬 또는 기본 원소 마법탄)이다. 타 직업 우클릭 스킬은 그대로다.
       if (isCrouch(p)) trig = 'crouch_right'
       else if (isAirborne(p)) trig = 'air_right'
     }

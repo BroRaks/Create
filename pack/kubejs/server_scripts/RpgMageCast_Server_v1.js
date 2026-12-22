@@ -1,37 +1,48 @@
 // kubejs/server_scripts/RpgMageCast_Server_v1.js
-// 🔮 RRPG 법사 원소 캐스팅 마법탄 — 서버 (v1 · 2026-12-22)
-//   필요: startup_scripts/RpgMageCast_Shared_v1.js (지팡이 11종 · 원소 · 캐스팅 시간 · 피해식 · global.RpgMageCast)
+// 🔮 RRPG 법사 원소 캐스팅 마법탄 — 서버 (v2 · 2026-12-22)
+//   필요: startup_scripts/RpgMageCast_Shared_v1.js (지팡이 11종 · 원소 · 스킬별 캐스팅 시간 · 피해식 · global.RpgMageCast)
 //         startup_scripts/RpgJob_Shared_v1.js · RpgLevel_Shared_v1.js · RpgWeapon_Shared_v1.js
-//         startup_scripts/RpgCustomWeapons_Shared_v1.js (지팡이 atk 표) · RpgSkill_Shared_v1.js (법사 스탯 계수)
+//         startup_scripts/RpgCustomWeapons_Shared_v1.js (지팡이 atk 표) · RpgSkill_Shared_v1.js (법사 스탯 계수 · 스킬 정의)
+//         server_scripts/RpgSkill_Server_v1.js (S.srv.checkSkill · S.srv.castDirect)
 //
 // ── 무엇을 하나 (RRPG 차원 kubejs:rrpg 안에서만 · 법사 mage 전용) ──────────
 //   1) 근접 평타 차단 — RRPG에서 법사가 엔티티를 직접 때리면(AttackEntityEvent · LOWEST)
 //      취소하고 액션바 "법사는 평타 대신 마법을 시전해요."(1.5초 스로틀).
-//      · RpgSkill_Server(공중 공격 → 번개 스킬)와 RpgWeapon_Server(무기 제한)가 먼저 처리한다.
+//      · RpgWeapon_Server(무기 제한)가 먼저 처리한다.
 //      · 스킬·마법탄 피해(hurtTarget → LivingEntity.hurt)는 AttackEntityEvent 를 거치지 않으므로 절대 막히지 않는다.
-//   2) 우클릭 캐스팅 — 법사가 지팡이/법구(kubejs:mage_staff + 커스텀 법사 무기 10종 + RpgWeapon 상 법사 무기)를
+//   2) 스킬 미리 선택(프라이밍) — 2026-12-22 v2 "스킬 키로 선택 → 우클릭 캐스팅 발동":
+//      · 법사 스킬 키(SkillTab → RpgSkill.srv.castByKey)가 오면 즉시 발동하지 않고 PRIMED[uid] 에 선택만 저장한다
+//        (prime 패킷 · 같은 스킬 키 다시 → 해제(toggle) · 다른 키 → 교체).
+//      · 미해금·쿨타임·마나 부족·비지팡이·캐스팅 중 → 짧은 안내만 띄우고 선택 거부(fail 패킷 · locked/cooldown/mana/blocked/busy).
+//      · 해제: 같은 키 · 무기 교체 · GUI 열림(gui 패킷) · 차원 이동 · 사망 · 직업 변경 · 로그아웃 · 발동 완료.
+//   3) 우클릭 캐스팅 — 법사가 지팡이/법구(kubejs:mage_staff + 커스텀 법사 무기 10종 + RpgWeapon 상 법사 무기)를
 //      주손에 들고 우클릭(RightClickItem · LOWEST)하면 캐스팅을 시작한다.
-//      · RpgSkill_Server 의 화염구(우클릭 스킬)가 먼저 발동해 이벤트를 취소했으면 그대로 둔다(기존 트리거 보존).
+//      · 선택된 스킬(PRIMED)이 있으면 그 스킬(스킬별 캐스팅 시간 600~1200ms · 스킬 원소색 · 스킬 마나),
+//        없으면 기본 원소 마법탄(650ms · 지팡이 원소 · 마나 2).
+//      · RpgSkill_Server 의 법사 자동 우클릭(화염구) 시작은 제거했다 — 우클릭은 100% 캐스팅.
 //      · 타 직업 / 생활 월드 / RRPG 밖 차원 / 무기 제한 위반(RpgWeapon_Server 가 취소)은 아무 일도 하지 않는다.
-//      · 마나 8 소모(완료 시 차감) · 시작 시 부족하면 거부 + 액션바 안내 + 쿨타임 0.35초.
-//      · 캐스팅 시간 650ms(13틱) — 등급·민첩으로 450~800ms 범위에서 약간 단축(MC.castMsFor).
-//      · 캐스팅 중 발밑 회전 원소 마법진 + 지팡이 끝 응축 파티클 + 잔잔한 차징 사운드(100ms 간격).
-//      · 취소: 우클릭 해제(클라 rrpg:magecast 'release') · GUI 열림('gui') · 무기 교체 · 사망 · 차원 이동 ·
-//              거리 급변(틱 이동 > 1.5칸 또는 시작점에서 6칸 초과) · 직업 변경 · 접속 종료. 취소 시 마나 미소모.
-//   3) 완료 시 자동 발사 — 플레이어 시선 방향 22블록 라인트레이스(마법탄). 단단한 벽에서 멈춘다.
-//      · 적중/최대 사거리 지점에서 무기 원소색 원신풍 다층 폭발 이펙트(궤적 + 코어 + 3겹 링 + 상승 잔불 + 원소 파티클).
-//      · 피해 = MC.boltDamageOf(지팡이, 레벨, 민첩, 행운) = (1.2 + 지팡이 공격력 × 1.15) × (63/70) × 스탯 보정.
-//      · 지형 파괴 0% — 폭발 엔티티·블록 변경 없음(파티클·사운드·피해뿐).
-//      · 대상 규칙은 기존 RRPG 스킬과 같다 — 플레이어(PVP)·길들인/주인 있는 몹·죽은 몹·관전 제외, RRPG 몹만.
-//   4) 24블록 제한 — 모든 파티클은 반경 24블록 안 RRPG 플레이어에게만 보낸다(ServerLevel.players() 있으면 그 방식,
+//      · 마나: 완료 시에만 차감(취소 시 미소모) · 시작 시 부족하면 거부 + 액션바 안내 + 쿨타임 0.35초.
+//      · 캐스팅 중 발밑 회전 원소 마법진 + 지팡이 끝 응축 + 차징 사운드. 큰 캐스팅(유성 낙하·천벌의 뇌우)은
+//        진행률에 따라 마법진이 커지고(1.35→2.2) 회전이 빨라진다(2.6배 · 중간 링 · 불꽃기둥).
+//      · 취소: 우클릭 해제(클라 'release' · 선택 유지) · GUI 열림('gui' · 선택도 해제) · 무기 교체 · 사망 · 차원 이동 ·
+//              거리 급변(틱 이동 > 1.5칸 또는 시작점에서 6칸 초과) · 직업 변경 · 접속 종료. 취소 시 마나·쿨 미소모.
+//   4) 완료:
+//      · 선택 스킬 — S.srv.checkSkill 로 쿨타임·마나·해금·무기 재검증 → S.srv.castDirect(스킬 실행: RpgSkill_Server/
+//        RpgSkillTier_Server 재사용 — 지팡이 합산·원신풍 이펙트·궁극기 비네트 그대로) → 선택 자동 해제 + 원소 방출.
+//      · 기본 마법탄 — 22블록 라인트레이스(벽에서 멈춤) · MC.boltDamageOf 피해(지팡이 합산) · 원신풍 다층 폭발.
+//        지형 파괴 0% — 폭발 엔티티·블록 변경 없음(파티클·사운드·피해뿐).
+//        대상 규칙은 기존 RRPG 스킬과 같다 — 플레이어(PVP)·길들인/주인 있는 몹·죽은 몹·관전 제외, RRPG 몹만.
+//   5) 24블록 제한 — 모든 파티클은 반경 24블록 안 RRPG 플레이어에게만 보낸다(ServerLevel.players() 있으면 그 방식,
 //      없으면 기존 level.sendParticles 로 폴백). Dust 로딩 실패 시 원소별 바닐라 파티클로 폴백.
-//   5) 법사 스킬 5종 지팡이 합산 — MC.srv.staffSkillBonus(p, skill) 를 RpgSkill_Server.powerOf 가 호출해
-//      법사 스킬에 지팡이 공격력(지팡이 공격력 ÷ 연타 수)을 더한다. (RpgSkill_Server 쪽 5줄 최소 수정)
+//   6) 법사 스킬 5종 지팡이 합산 — MC.srv.staffSkillBonus(p, skill) 를 RpgSkill_Server.powerOf 가 호출해
+//      법사 스킬에 지팡이 공격력(지팡이 공격력 ÷ 연타 수)을 더한다.
 //
 // ── 채널 (양방향) 'rrpg:magecast' ────────────────────────────────
-//   서버 → 클라 { act:'start', ms, total, el, elEn, c1, c2, item }
-//                { act:'end', result:'fire'|'cancel', reason, hit, dmg }
-//                { act:'fail', reason:'mana'|'cooldown', ms }
+//   서버 → 클라 { act:'start', ms, total, el, elEn, c1, c2, item, skill, skillName, isSkill, mana }
+//                { act:'end', result:'fire'|'cancel', reason, hit, dmg, skill }
+//                { act:'fail', reason:'mana'|'cooldown'|'locked'|'blocked'|'target'|'busy'|'fail', ms, skill, name, text }
+//                { act:'prime', skill, name, el, elEn, c1, c2, ms }
+//                { act:'unprime', reason }
 //   클라 → 서버 { act:'release' } · { act:'gui' }
 //
 //   Rhino 규칙: var 만 · 화살표 함수/템플릿 금지 · 블록 안 function 선언 금지 · cancel 은 try/catch 밖에서.
@@ -448,43 +459,70 @@
     if (!pos) return
     var el = elementOfSess(sess)
     var i, ang, cx, cz
-    // 발밑 마법진 첫 펄스 — 바깥 링 12점 + 안쪽 링 6점
-    for (i = 0; i < 12; i++) {
-      ang = (i / 12) * Math.PI * 2
-      cx = pos.x + Math.cos(ang) * 1.15
-      cz = pos.z + Math.sin(ang) * 1.15
-      fxDust(p, sess, (i % 2 === 0) ? el.rgb : el.rgb2, cx, pos.y + 0.08, cz, 1, 0, 0, 0, 0, 0.85, el.fallback)
+    // 발밑 마법진 첫 펄스 — 바깥 링 + 안쪽 링 (큰 캐스팅은 처음부터 넓고 촘촘하게)
+    var big = !!sess.big
+    var outerR = big ? 1.4 : 1.15
+    var outerN = big ? 16 : 12
+    for (i = 0; i < outerN; i++) {
+      ang = (i / outerN) * Math.PI * 2
+      cx = pos.x + Math.cos(ang) * outerR
+      cz = pos.z + Math.sin(ang) * outerR
+      fxDust(p, sess, (i % 2 === 0) ? el.rgb : el.rgb2, cx, pos.y + 0.08, cz, 1, 0, 0, 0, 0, big ? 1.0 : 0.85, el.fallback)
     }
-    for (i = 0; i < 6; i++) {
-      ang = (i / 6) * Math.PI * 2 + Math.PI / 6
-      cx = pos.x + Math.cos(ang) * 0.62
-      cz = pos.z + Math.sin(ang) * 0.62
-      fxDust(p, sess, el.rgb2, cx, pos.y + 0.05, cz, 1, 0, 0, 0, 0, 0.7, el.fallback)
+    var innerR = big ? 0.78 : 0.62
+    var innerN = big ? 8 : 6
+    for (i = 0; i < innerN; i++) {
+      ang = (i / innerN) * Math.PI * 2 + Math.PI / 6
+      cx = pos.x + Math.cos(ang) * innerR
+      cz = pos.z + Math.sin(ang) * innerR
+      fxDust(p, sess, el.rgb2, cx, pos.y + 0.05, cz, 1, 0, 0, 0, 0, big ? 0.85 : 0.7, el.fallback)
     }
     var tip = staffTip(p)
     if (tip) fxDust(p, sess, el.rgb2, tip.x, tip.y, tip.z, 2, 0.04, 0.04, 0.04, 0.01, 1.0, el.fallback)
-    fxParticle(p, sess, 'ENCHANT', pos.x, pos.y + 0.5, pos.z, 6, 0.8, 0.4, 0.8, 0.02)
-    fxSound(p, 'BLOCK_AMETHYST_BLOCK_CHIME', 0.55, 0.85)
-    fxSound(p, 'BLOCK_ENCHANTMENT_TABLE_USE', 0.35, 1.4)
+    fxParticle(p, sess, 'ENCHANT', pos.x, pos.y + 0.5, pos.z, big ? 10 : 6, 0.8, 0.4, 0.8, 0.02)
+    fxSound(p, 'BLOCK_AMETHYST_BLOCK_CHIME', 0.55, big ? 0.7 : 0.85)
+    fxSound(p, 'BLOCK_ENCHANTMENT_TABLE_USE', 0.35, big ? 1.15 : 1.4)
   }
   function fxCastTick(p, sess, progress) {
     var pos = posOf(p)
     if (!pos) return
     var el = elementOfSess(sess)
     var i, ang, cx, cz
-    // 1) 발밑 회전 원소 마법진 — 진행률에 따라 도는 두 겹 링
-    var spin = progress * Math.PI * 2
-    for (i = 0; i < 10; i++) {
-      ang = spin + (i / 10) * Math.PI * 2
-      cx = pos.x + Math.cos(ang) * 1.15
-      cz = pos.z + Math.sin(ang) * 1.15
-      fxDust(p, sess, (i % 2 === 0) ? el.rgb : el.rgb2, cx, pos.y + 0.08, cz, 1, 0, 0, 0, 0, 0.8 + progress * 0.35, el.fallback)
+    // 1) 발밑 회전 원소 마법진 — 진행률에 따라 도는 두 겹 링.
+    //    로아 소서리스 감성(2026-12-22): 캐스팅이 차오를수록 마법진이 커지고·촘촘해지고·빨라진다.
+    //    유성 낙하·천벌의 뇌우 같은 큰 캐스팅은 성장폭과 회전 속도를 확실히 키워 "차오르는" 느낌을 준다.
+    var big = !!sess.big
+    var spin = progress * Math.PI * 2 * (big ? 2.6 : 1)
+    var outerR = (big ? 1.35 : 1.15) + progress * (big ? 0.85 : 0.35)
+    var outerN = big ? 14 : 10
+    var sc = (big ? 0.9 : 0.8) + progress * (big ? 0.85 : 0.35)
+    for (i = 0; i < outerN; i++) {
+      ang = spin + (i / outerN) * Math.PI * 2
+      cx = pos.x + Math.cos(ang) * outerR
+      cz = pos.z + Math.sin(ang) * outerR
+      fxDust(p, sess, (i % 2 === 0) ? el.rgb : el.rgb2, cx, pos.y + 0.08, cz, 1, 0, 0, 0, 0, sc, el.fallback)
     }
-    for (i = 0; i < 4; i++) {
-      ang = -spin * 1.6 + (i / 4) * Math.PI * 2
+    var innerN = big ? 6 : 4
+    for (i = 0; i < innerN; i++) {
+      ang = -spin * 1.6 + (i / innerN) * Math.PI * 2
       cx = pos.x + Math.cos(ang) * 0.6
       cz = pos.z + Math.sin(ang) * 0.6
-      fxDust(p, sess, el.rgb2, cx, pos.y + 0.06, cz, 1, 0, 0, 0, 0, 0.65, el.fallback)
+      fxDust(p, sess, el.rgb2, cx, pos.y + 0.06, cz, 1, 0, 0, 0, 0, 0.65 + progress * 0.25, el.fallback)
+    }
+    if (big) {
+      // 큰 캐스팅 — 중간 링(반대 회전) + 발밑에서 피어오르는 원소 불꽃기둥
+      var midR = outerR * 0.72
+      for (i = 0; i < 8; i++) {
+        ang = -spin * 1.25 + (i / 8) * Math.PI * 2 + 0.3
+        fxDust(p, sess, el.rgb, pos.x + Math.cos(ang) * midR, pos.y + 0.1, pos.z + Math.sin(ang) * midR, 1, 0, 0, 0, 0, sc * 0.9, el.fallback)
+      }
+      for (i = 0; i < 4; i++) {
+        ang = spin * 0.8 + (i / 4) * Math.PI * 2 + progress * 3.1
+        cx = pos.x + Math.cos(ang) * (outerR * 0.4)
+        cz = pos.z + Math.sin(ang) * (outerR * 0.4)
+        fxParticle(p, sess, i % 2 === 0 ? 'END_ROD' : el.fallback, cx, pos.y + 0.15 + progress * 1.4, cz, 1, 0.02, 0.08, 0.02, 0.01)
+      }
+      fxParticle(p, sess, 'ENCHANT', pos.x, pos.y + 0.35 + progress * 0.5, pos.z, 4, outerR * 0.5, 0.2, outerR * 0.5, 0.02)
     }
     // 2) 지팡이 끝 응축 — 진행률에 따라 수축하는 링 + 밝아지는 코어
     var tip = staffTip(p)
@@ -493,16 +531,33 @@
       for (i = 0; i < 5; i++) {
         ang = spin * 3 + (i / 5) * Math.PI * 2
         fxDust(p, sess, el.rgb, tip.x + Math.cos(ang) * r2, tip.y + Math.sin(ang) * r2 * 0.8,
-          tip.z + Math.sin(ang) * r2 * 0.5, 1, 0, 0, 0, 0, 0.7, el.fallback)
+          tip.z + Math.sin(ang) * r2 * 0.5, 1, 0, 0, 0, 0, 0.7 + progress * 0.3, el.fallback)
       }
       fxDust(p, sess, el.rgb2, tip.x, tip.y, tip.z, 1 + Math.floor(progress * 2), 0.02, 0.02, 0.02, 0.005,
-        1.0 + progress * 0.5, el.fallback)
+        (big ? 1.1 : 1.0) + progress * 0.5, el.fallback)
       fxParticle(p, sess, 'END_ROD', tip.x, tip.y, tip.z, 1, 0.02, 0.02, 0.02, 0)
     }
-    // 3) 잔잔한 차징 사운드 — 100ms 간격 호출에서 높아지는 두 음 교대
+    // 3) 잔잔한 차징 사운드 — 100ms 간격 호출에서 높아지는 두 음 교대 (큰 캐스팅은 더 빠르게 올라간다)
     var tickIdx = Math.floor((progress * sess.ms) / 100)
-    if (tickIdx % 2 === 0) fxSound(p, 'BLOCK_AMETHYST_BLOCK_CHIME', 0.3, 0.9 + progress * 0.55)
-    else fxSound(p, 'BLOCK_NOTE_BLOCK_CHIME', 0.16, 1.0 + progress * 0.7)
+    var pitchUp = progress * (big ? 0.95 : 0.55)
+    if (tickIdx % 2 === 0) fxSound(p, 'BLOCK_AMETHYST_BLOCK_CHIME', big ? 0.36 : 0.3, 0.9 + pitchUp)
+    else fxSound(p, 'BLOCK_NOTE_BLOCK_CHIME', big ? 0.22 : 0.16, 1.0 + pitchUp * 1.2)
+    if (big && progress >= 0.75) fxSound(p, 'BLOCK_BEACON_POWER_SELECT', 0.25, 0.9 + progress * 0.6)
+  }
+  // 발사/발동 직전 — 손끝 원소 방출 링 (선택 스킬 캐스팅 완료 순간)
+  function fxCastRelease(p, sess) {
+    var el = elementOfSess(sess)
+    var tip = staffTip(p) || eyePos(p)
+    if (!tip) return
+    var i, ang
+    for (i = 0; i < 14; i++) {
+      ang = (i / 14) * Math.PI * 2
+      fxDust(p, sess, (i % 2 === 0) ? el.rgb : el.rgb2, tip.x + Math.cos(ang) * 0.45, tip.y + Math.sin(ang) * 0.3,
+        tip.z + Math.sin(ang) * 0.45, 1, 0, 0, 0, 0, 1.1, el.fallback)
+    }
+    fxParticle(p, sess, 'FLASH', tip.x, tip.y, tip.z, 1, 0, 0, 0, 0)
+    fxParticle(p, sess, el.fallback, tip.x, tip.y, tip.z, 8, 0.3, 0.3, 0.3, 0.03)
+    fxSoundAt(p, 'BLOCK_AMETHYST_BLOCK_CHIME', 0.7, 1.5, tip.x, tip.y, tip.z)
   }
   function fxCastCancel(p, sess) {
     var pos = posOf(p)
@@ -730,17 +785,75 @@
   function pushStart(p, sess) {
     sendCast(p, {
       act: 'start', ms: sess.ms, total: sess.ticks, el: sess.elName, elEn: sess.elEn,
-      c1: sess.c1, c2: sess.c2, item: sess.itemName
+      c1: sess.c1, c2: sess.c2, item: sess.itemName,
+      skill: sess.skillId || '', skillName: sess.skillName || '', isSkill: sess.isSkill ? 1 : 0, mana: sess.manaCost
     })
   }
-  function pushEnd(p, result, reason) {
-    sendCast(p, { act: 'end', result: result, reason: String(reason || ''), hit: 0, dmg: 0 })
+  function pushEnd(p, result, reason, skill) {
+    sendCast(p, { act: 'end', result: result, reason: String(reason || ''), hit: 0, dmg: 0, skill: String(skill || '') })
   }
-  function pushEndHit(p, hit, dmg) {
-    sendCast(p, { act: 'end', result: 'fire', reason: hit ? 'hit' : 'miss', hit: hit ? 1 : 0, dmg: Number(dmg) || 0 })
+  function pushEndHit(p, hit, dmg, skill) {
+    sendCast(p, { act: 'end', result: 'fire', reason: hit ? 'hit' : 'miss', hit: hit ? 1 : 0, dmg: Number(dmg) || 0, skill: String(skill || '') })
   }
-  function pushFail(p, reason, ms) {
-    sendCast(p, { act: 'fail', reason: reason, ms: Math.max(1, Math.round(Number(ms) || MC.FAIL_CD_MS)) })
+  function pushFail(p, reason, ms, skill, name, text) {
+    sendCast(p, {
+      act: 'fail', reason: String(reason || ''), ms: Math.max(1, Math.round(Number(ms) || MC.FAIL_CD_MS)),
+      skill: String(skill || ''), name: String(name || ''), text: String(text || '')
+    })
+  }
+  // 스킬 선택(프라이밍) 패킷 — 클라 HUD 슬롯 발광·상단 안내가 읽는다
+  function pushPrime(p, pr) {
+    var el = MC.skillElementOf(pr.skillId, mainHandId(p))
+    var ms = MC.skillCastMsFor(pr.skillId, mainHandId(p), levelOf(p), statOf(p, STAT_AGI))
+    sendCast(p, {
+      act: 'prime', skill: pr.skillId, name: pr.name, el: el.name, elEn: el.en, c1: el.hex, c2: el.hex2, ms: ms
+    })
+  }
+  function pushUnprime(p, reason) {
+    sendCast(p, { act: 'unprime', reason: String(reason || '') })
+  }
+
+  // ── RpgSkill_Server 다리 (직업·해금·쿨타임·마나·무기 검사와 실제 발동) ───
+  function skillsApi() {
+    try {
+      var G = (typeof global !== 'undefined' && global) ? global : null
+      var S = G ? G.RpgSkill : null
+      return (S && S.srv) ? S.srv : null
+    } catch (e0) {}
+    return null
+  }
+  function skillDefOf(skillId) {
+    try {
+      var G = (typeof global !== 'undefined' && global) ? global : null
+      var S = G ? G.RpgSkill : null
+      if (S && typeof S.byId === 'function') return S.byId(String(skillId || ''))
+    } catch (e0) {}
+    return null
+  }
+  function checkSkillOf(p, skillId) {
+    var api = skillsApi()
+    if (!api || typeof api.checkSkill !== 'function') return 'blocked'
+    try { return String(api.checkSkill(p, skillId) || 'blocked') } catch (e1) { return 'blocked' }
+  }
+  // 캐스팅 바·안내용 짧은 실패 문구
+  function failTextFor(skill, reason, p) {
+    var name = skill ? skill.name : '스킬'
+    var r = String(reason || '')
+    if (r === 'locked') return name + ' — Lv.' + (skill ? skill.unlock : 1) + ' 해금'
+    if (r === 'cooldown') {
+      var rem = 0
+      try {
+        var api = skillsApi()
+        if (api && skill && typeof api.cooldownLeftOf === 'function') rem = Number(api.cooldownLeftOf(p, skill.id)) || 0
+      } catch (e0) {}
+      var sec = Math.max(0.1, Math.ceil(rem / 100) / 10)
+      return name + ' — 쿨타임 ' + sec.toFixed(1) + '초'
+    }
+    if (r === 'mana') return name + ' — 마나 부족 (' + ((skill && skill.manaCost) || 0) + ')'
+    if (r === 'target') return name + ' — 사거리에 대상 없음'
+    if (r === 'blocked') return name + ' — 무기 제한'
+    if (r === 'busy') return name + ' — 캐스팅 중'
+    return name + ' — 시전 불가'
   }
 
   // ── 메시지 (스팸 방지) ────────────────────────────────────────────
@@ -759,8 +872,62 @@
   var CASTS = {}         // uid → session
   var COOLDOWN = {}      // uid → until ms (시작 거부·발사 후 0.35초 쿨타임)
   var LAST_PASS_BLOCK = {}  // uid → ms (상호작용 블록 우클릭 직후 따라오는 RightClickItem 차단)
+  var PRIMED = {}        // uid → { skillId, name, at, key } — 미리 선택된 스킬(프라이밍)
 
-  function startCast(p, now) {
+  // ── 스킬 미리 선택 (스킬 키) ────────────────────────────────────
+  //   2026-12-22: 법사 스킬 단축키(SkillTab → castByKey)는 즉시 발동하지 않는다.
+  //   · 같은 스킬 키를 다시 누르면 선택 해제, 다른 스킬 키는 즉시 교체된다.
+  //   · 해금·쿨타임·마나·무기 검사에서 실패하면 짧은 안내만 띄우고 선택 거부.
+  //   · 캐스팅 중에는 바꿀 수 없다. 우클릭으로 캐스팅 발동하면 자동 해제된다.
+  function clearPrime(p, reason) {
+    if (!p || !isPlayerLike(p)) return false
+    var uid = playerKey(p)
+    if (!uid || !PRIMED[uid]) return false
+    delete PRIMED[uid]
+    pushUnprime(p, reason)
+    return true
+  }
+  function prime(p, skillId, keyLabel) {
+    if (!p || !isPlayerLike(p)) return 'no_player'
+    if (entityDimId(p) !== DIM) return 'notrigger'
+    if (jobIdOf(p) !== 'mage') return 'notrigger'
+    var skill = skillDefOf(skillId)
+    if (!skill || skill.job !== 'mage' || !MC.isMageSkillId(skill.id)) return 'no_skill'
+    var uid = playerKey(p)
+    if (!uid) return 'no_player'
+    if (CASTS[uid]) {
+      sayThrottle(p, 'prime_busy', '§e[스킬] 캐스팅 중에는 스킬을 바꿀 수 없어요.', 500)
+      pushFail(p, 'busy', MC.FAIL_CD_MS, skill.id, skill.name, failTextFor(skill, 'busy', p))
+      return 'busy'
+    }
+    var itemId = mainHandId(p)
+    if (!MC.isMageStaff(itemId)) {
+      sayThrottle(p, 'prime_staff', '§c[스킬] 지팡이를 주손에 들어야 스킬을 고를 수 있어요.', 800)
+      pushFail(p, 'blocked', MC.FAIL_CD_MS, skill.id, skill.name, failTextFor(skill, 'blocked', p))
+      return 'blocked'
+    }
+    if (restrictionOfHand(p, 'main')) return 'blocked'
+    // 같은 스킬 키를 다시 누르면 선택 해제
+    if (PRIMED[uid] && PRIMED[uid].skillId === skill.id) {
+      delete PRIMED[uid]
+      actionBar(p, '§7[스킬] ' + skill.name + ' 선택 해제')
+      pushUnprime(p, 'toggle')
+      return 'unprimed'
+    }
+    // 해금 · 쿨타임 · 마나 — 실패하면 짧은 안내만 띄우고 선택 거부
+    var chk = checkSkillOf(p, skill.id)
+    if (chk !== 'ok') {
+      var reason = (chk === 'locked' || chk === 'cooldown' || chk === 'mana' || chk === 'blocked') ? chk : 'blocked'
+      pushFail(p, reason, MC.FAIL_CD_MS, skill.id, skill.name, failTextFor(skill, reason, p))
+      return reason
+    }
+    PRIMED[uid] = { skillId: skill.id, name: skill.name, at: Date.now(), key: String(keyLabel || '') }
+    actionBar(p, '§b[스킬] ' + skill.name + ' 선택됨 §7— 우클릭으로 캐스팅 발동')
+    pushPrime(p, PRIMED[uid])
+    return 'primed'
+  }
+
+  function startCast(p, now, skillId) {
     if (!p || !isPlayerLike(p)) return 'none'
     if (entityDimId(p) !== DIM) return 'none'
     if (jobIdOf(p) !== 'mage') return 'none'
@@ -771,30 +938,48 @@
     var uid = playerKey(p)
     if (!uid) return 'none'
     if (CASTS[uid]) return 'busy'
+    var sid = String(skillId || '')
+    var skill = sid ? skillDefOf(sid) : null
+    if (sid && (!skill || skill.job !== 'mage' || !MC.isMageSkillId(skill.id))) { sid = ''; skill = null }
     var cdUntil = Number(COOLDOWN[uid]) || 0
     if (cdUntil > now) {
       var leftSec = Math.ceil((cdUntil - now) / 100) / 10
-      sayThrottle(p, 'cd', '§e[마법탄] 쿨타임 ' + leftSec.toFixed(1) + '초 남았어요.', 400)
-      pushFail(p, 'cooldown', cdUntil - now)
+      sayThrottle(p, 'cd', '§e[마법] 쿨타임 ' + leftSec.toFixed(1) + '초 남았어요.', 400)
+      pushFail(p, 'cooldown', cdUntil - now, sid, skill ? skill.name : '', skill ? failTextFor(skill, 'cooldown', p) : '')
       return 'cooldown'
     }
-    var cur = manaOf(p)
-    if (cur < MC.MANA_COST) {
-      sayThrottle(p, 'mana', '§c[마법탄] 마나가 부족해요 — 필요 마나 ' + MC.MANA_COST + ' / 현재 마나 ' + Math.floor(cur), 600)
-      COOLDOWN[uid] = now + MC.FAIL_CD_MS
-      pushFail(p, 'mana', MC.FAIL_CD_MS)
-      return 'mana'
+    var cost = MC.MANA_COST
+    if (skill) {
+      // 선택한 스킬 — 해금·쿨타임·마나·무기 재검증 (실패 시 시작 거부 · 마나/쿨 미소모)
+      var chk = checkSkillOf(p, skill.id)
+      if (chk !== 'ok') {
+        var reason = (chk === 'locked' || chk === 'cooldown' || chk === 'mana' || chk === 'blocked') ? chk : 'blocked'
+        pushFail(p, reason, MC.FAIL_CD_MS, skill.id, skill.name, failTextFor(skill, reason, p))
+        if (reason === 'locked' || reason === 'blocked') clearPrime(p, reason)
+        return reason
+      }
+      cost = Math.max(0, Number(skill.manaCost) || 0)
+    } else {
+      var cur = manaOf(p)
+      if (cur < MC.MANA_COST) {
+        sayThrottle(p, 'mana', '§c[마법탄] 마나가 부족해요 — 필요 마나 ' + MC.MANA_COST + ' / 현재 마나 ' + Math.floor(cur), 600)
+        COOLDOWN[uid] = now + MC.FAIL_CD_MS
+        pushFail(p, 'mana', MC.FAIL_CD_MS)
+        return 'mana'
+      }
     }
     var lv = levelOf(p)
     var agi = statOf(p, STAT_AGI)
     var luk = statOf(p, STAT_LUK)
-    var ms = MC.castMsFor(itemId, lv, agi)
+    var ms = skill ? MC.skillCastMsFor(skill.id, itemId, lv, agi) : MC.castMsFor(itemId, lv, agi)
     var pos = posOf(p) || { x: 0, y: 64, z: 0 }
-    var el = staff.element || MC.ELEMENTS[MC.DEFAULT_ELEMENT]
+    var el = skill ? MC.skillElementOf(skill.id, itemId) : (staff.element || MC.ELEMENTS[MC.DEFAULT_ELEMENT])
     var sess = {
       uid: uid, name: playerName(p), startedAt: now, endAt: now + ms, ms: ms, ticks: MC.castTicksFor(ms),
       itemId: itemId, itemName: staff.name, level: lv, agi: agi, luk: luk,
       elId: el.id, elName: el.name, elEn: el.en, c1: el.hex, c2: el.hex2,
+      skillId: skill ? skill.id : '', skillName: skill ? skill.name : '', isSkill: !!skill,
+      manaCost: cost, big: !!(skill && MC.isBigCast(skill.id)),
       startX: pos.x, startY: pos.y, startZ: pos.z, lastX: pos.x, lastY: pos.y, lastZ: pos.z,
       lastFxAt: now - 100, released: false, gui: false, fxLeft: 260
     }
@@ -807,18 +992,19 @@
     if (sess && sess.uid) delete CASTS[sess.uid]
     if (!p) return
     try { fxCastCancel(p, sess) } catch (e) {}
-    pushEnd(p, 'cancel', reason || 'cancel')
+    pushEnd(p, 'cancel', reason || 'cancel', sess ? sess.skillId : '')
   }
-  // 완료 — 마나 차감 · 라인트레이스 · 피해 · 원신풍 착탄 연출
+  // 완료 — 선택 스킬이면 completeSkillCast 로 위임, 아니면 기본 원소 마법탄
   function completeCast(p, sess, now) {
     var uid = sess.uid
     delete CASTS[uid]
     if (entityDimId(p) !== DIM || !isAlivePlayer(p) || jobIdOf(p) !== 'mage' ||
         mainHandId(p) !== sess.itemId || restrictionOfHand(p, 'main')) {
       try { fxCastCancel(p, sess) } catch (e0) {}
-      pushEnd(p, 'cancel', 'invalid')
+      pushEnd(p, 'cancel', 'invalid', sess.skillId)
       return 'cancel'
     }
+    if (sess.isSkill) return completeSkillCast(p, sess, now)
     var cur = manaOf(p)
     if (cur < MC.MANA_COST) {
       sayThrottle(p, 'mana', '§c[마법탄] 마나가 부족해요 — 필요 마나 ' + MC.MANA_COST + ' / 현재 마나 ' + Math.floor(cur), 600)
@@ -847,8 +1033,45 @@
     var dealt = false
     if (hitEnt) dealt = hurtTarget(p, hitEnt, dmg, 0.25)
     fxBolt(p, sess, eye, dir, impactT, impact, dealt)
-    pushEndHit(p, dealt, dmg)
+    pushEndHit(p, dealt, dmg, '')
     return hitEnt ? 'hit' : 'miss'
+  }
+  // 선택한 스킬 캐스팅 완료 — 서버가 쿨타임·마나·해금·무기를 다시 검증한 뒤 RpgSkill_Server.castDirect 로 실행.
+  //   지팡이 공격력 합산·원신풍 이펙트·궁극기 비네트은 모두 기존 RpgSkill_Server / RpgSkillTier_Server 를 그대로 재사용한다.
+  function completeSkillCast(p, sess, now) {
+    var uid = sess.uid
+    var skill = skillDefOf(sess.skillId)
+    var api = skillsApi()
+    var chk = checkSkillOf(p, sess.skillId)
+    if (chk !== 'ok') {
+      COOLDOWN[uid] = now + MC.FAIL_CD_MS
+      try { fxCastCancel(p, sess) } catch (e1) {}
+      var reason0 = (chk === 'locked' || chk === 'cooldown' || chk === 'mana' || chk === 'blocked') ? chk : 'blocked'
+      if (reason0 === 'locked' || reason0 === 'blocked') clearPrime(p, reason0)
+      pushFail(p, reason0, MC.FAIL_CD_MS, sess.skillId, sess.skillName, failTextFor(skill, reason0, p))
+      return reason0
+    }
+    if (!api || typeof api.castDirect !== 'function') {
+      try { fxCastCancel(p, sess) } catch (e2) {}
+      pushFail(p, 'blocked', MC.FAIL_CD_MS, sess.skillId, sess.skillName, failTextFor(skill, 'blocked', p))
+      return 'blocked'
+    }
+    var res = ''
+    try { res = String(api.castDirect(p, sess.skillId, '우클릭') || '') } catch (e3) { warnOnce('cast_direct', e3); res = 'fail' }
+    if (res !== 'ok') {
+      COOLDOWN[uid] = now + MC.FAIL_CD_MS
+      try { fxCastCancel(p, sess) } catch (e4) {}
+      var reason1 = (res === 'no_target') ? 'target' : ((res === 'locked') ? 'locked' : ((res === 'blocked') ? 'blocked' : (res === 'cooldown' ? 'cooldown' : (res === 'mana' ? 'mana' : 'fail'))))
+      if (reason1 === 'locked' || reason1 === 'blocked') clearPrime(p, reason1)
+      pushFail(p, reason1, MC.FAIL_CD_MS, sess.skillId, sess.skillName, failTextFor(skill, reason1, p))
+      return reason1
+    }
+    // 발동 성공 — tryCast 가 스킬 쿨타임·마나를 처리했다. 완료 플래시 + 원소 방출 연출, 선택 상태 자동 해제
+    COOLDOWN[uid] = now + MC.FAIL_CD_MS
+    try { fxCastRelease(p, sess) } catch (e5) {}
+    pushEndHit(p, 0, 0, sess.skillId)
+    clearPrime(p, 'cast')
+    return 'skill'
   }
 
   // ── 1) 근접 평타 차단 (AttackEntityEvent · LOWEST) ──────────────────
@@ -883,7 +1106,9 @@
     // 타 직업·저레벨 지팡이는 RpgWeapon_Server 가 먼저 막는다(액션바 안내 포함)
     if (restrictionOfHand(p, 'main')) return { cancel: false, result: 'restricted' }
     if (uid && CASTS[uid]) return { cancel: true, result: 'busy' }
-    var res = startCast(p, now)
+    // 2026-12-22: 우클릭 = 선택된 스킬 캐스팅(선택 없으면 기본 원소 마법탄)
+    var pr = uid ? PRIMED[uid] : null
+    var res = startCast(p, now, pr ? pr.skillId : '')
     if (res === 'none') return { cancel: false, result: 'none' }
     if (res === 'blocked') return { cancel: false, result: 'restricted' }
     return { cancel: true, result: res }
@@ -935,12 +1160,20 @@
   }
 
   // ── 3) 캐스팅 진행 (PlayerEvents.tick) ─────────────────────────────
+  //   같은 틱에서 선택(PRIMED) 상태도 검증한다 — 무기 교체·사망·차원 이동·직업 변경이면 선택 해제.
   function onPlayerTick(event) {
     var p = null
     try { p = event.player } catch (e0) {}
     if (!p || !isPlayerLike(p)) return
     var uid = playerKey(p)
     if (!uid) return
+    // 선택 상태 검증(캐스팅 중이 아니어도 매 틱)
+    if (PRIMED[uid]) {
+      if (entityDimId(p) !== DIM) clearPrime(p, 'dim')
+      else if (!isAlivePlayer(p)) clearPrime(p, 'dead')
+      else if (jobIdOf(p) !== 'mage') clearPrime(p, 'job')
+      else if (!MC.isMageStaff(mainHandId(p)) || restrictionOfHand(p, 'main')) clearPrime(p, 'weapon')
+    }
     var sess = CASTS[uid]
     if (!sess) return
     var now = Date.now()
@@ -978,13 +1211,19 @@
     if (!p || !isPlayerLike(p)) return
     var uid = playerKey(p)
     if (!uid) return
-    var sess = CASTS[uid]
-    if (!sess) return
     var data = null
     try { data = event.data } catch (e1) { return }
     var act = nbtStr(data, 'act')
-    if (act === 'release') sess.released = true
-    else if (act === 'gui') sess.gui = true
+    var sess = CASTS[uid]
+    if (act === 'release') {
+      if (sess) sess.released = true   // 우클릭 뗌 — 캐스팅만 취소, 스킬 선택은 유지
+      return
+    }
+    if (act === 'gui') {
+      if (sess) sess.gui = true
+      if (PRIMED[uid]) { delete PRIMED[uid]; pushUnprime(p, 'gui') }   // GUI 열림 — 캐스팅·선택 모두 해제
+      return
+    }
   }
 
   // ── 법사 스킬 5종 지팡이 공격력 합산 (RpgSkill_Server.powerOf 가 호출) ──
@@ -1069,6 +1308,7 @@
         delete CASTS[uid]
         delete COOLDOWN[uid]
         delete LAST_PASS_BLOCK[uid]
+        delete PRIMED[uid]
       })
     })
   } catch (eReg6) { console.error(TAG + ' PlayerEvents.loggedOut 등록 실패: ' + eReg6) }
@@ -1087,12 +1327,16 @@
       onCastPacket: onCastPacket,
       staffAttackOf: staffAttackOfPlayer,
       staffSkillBonus: staffSkillBonusOfPlayer,
+      prime: prime,
+      clearPrime: clearPrime,
+      PRIMED: PRIMED,
       boltDamageOf: function (p) {
         if (!p || !isPlayerLike(p)) return 0
         return MC.boltDamageOf(mainHandId(p), levelOf(p), statOf(p, STAT_AGI), statOf(p, STAT_LUK))
       },
       fxCastStart: fxCastStart,
       fxCastTick: fxCastTick,
+      fxCastRelease: fxCastRelease,
       fxBolt: fxBolt,
       fxCastCancel: fxCastCancel,
       rayBlockDistance: rayBlockDistance,
@@ -1103,6 +1347,6 @@
     }
   } catch (eSrv) {}
 
-  console.info(TAG + ' 로드 완료 — RRPG 법사 평타 차단 · 우클릭 원소 캐스팅(' + MC.CAST_MS + 'ms · 마나 ' +
-    MC.MANA_COST + ' · ' + MC.RANGE + '블록 마법탄) · 지팡이 ' + MC.STAFF_IDS.length + '종 원소 · 지팡이 스킬 딜 합산')
+  console.info(TAG + ' 로드 완료 — RRPG 법사 평타 차단 · 스킬 선택→우클릭 캐스팅(스킬 5종 600~1200ms · 기본 마법탄 ' +
+    MC.CAST_MS + 'ms) · 마나 ' + MC.MANA_COST + ' · ' + MC.RANGE + '블록 마법탄 · 지팡이 ' + MC.STAFF_IDS.length + '종 원소 · 지팡이 스킬 딜 합산')
 })()
