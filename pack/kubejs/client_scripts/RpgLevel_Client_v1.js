@@ -235,6 +235,9 @@
     return out
   }
   function clientDimId() {
+    var __now = Date.now()
+    var __c = (typeof global !== 'undefined' && global) ? global.__rrpgDimCache : null
+    if (__c && (__now - __c.at) < 250) return __c.id
     var out = ''
     try {
       var lv = mc.level
@@ -246,6 +249,7 @@
       }
     } catch (e2) {}
     if (out === 'undefined' || out === 'null') out = ''
+    try { if (typeof global !== 'undefined' && global) global.__rrpgDimCache = { id: out, at: __now } } catch (eC) {}
     return out
   }
   function screenSize(g) {
@@ -349,6 +353,7 @@
     }
   }
 
+  var occCache = {}
   function onHud(event) {
     var g = null
     try { g = event.getGuiGraphics() } catch (e0) {}
@@ -413,7 +418,14 @@
       if (ndcX < -1.1 || ndcX > 1.1 || ndcY < -1.1 || ndcY > 1.1) continue
       var sx = size.w / 2 + ndcX * (size.w / 2)
       var sy = size.h / 2 - ndcY * (size.h / 2)
-      if (occluded(cam, ex, ey + eh * 0.6, ez)) continue
+      var __occKey = String(Math.floor(entId))
+      var __occ = occCache[__occKey]
+      var __occNow = Date.now()
+      if (!__occ || (__occNow - __occ.at) > 150) {
+        __occ = { at: __occNow, v: occluded(cam, ex, ey + eh * 0.6, ez) }
+        occCache[__occKey] = __occ
+      }
+      if (__occ.v) continue
       var scale = 9 / dist
       if (scale > 1.1) scale = 1.1
       if (scale < 0.55) scale = 0.55

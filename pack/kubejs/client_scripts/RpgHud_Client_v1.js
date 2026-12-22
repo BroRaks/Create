@@ -222,6 +222,9 @@
   // 2) 차원 · 화면 좌표 · 그리기 도우미
   // ══════════════════════════════════════════════════════════════
   function clientDimId() {
+    var __now = Date.now()
+    var __c = (typeof global !== 'undefined' && global) ? global.__rrpgDimCache : null
+    if (__c && (__now - __c.at) < 250) return __c.id
     var out = ''
     try {
       var lv = mc.level
@@ -233,6 +236,7 @@
       }
     } catch (e2) {}
     if (out === 'undefined' || out === 'null') out = ''
+    try { if (typeof global !== 'undefined' && global) global.__rrpgDimCache = { id: out, at: __now } } catch (eC) {}
     return out
   }
   function isRrpgClient() {
@@ -575,9 +579,9 @@
   }
   function onLayerPre(event) {
     try {
-      if (!isRrpgClient()) return
       var id = layerIdOf(event.getName ? event.getName() : (event.name !== undefined ? event.name : null))
       if (!HIDE_LAYERS[id]) return
+      if (!isRrpgClient()) return
       try { if (typeof event.setCanceled === 'function') event.setCanceled(true) } catch (eC) {}
     } catch (e) { logOnce('layer', e) }
   }

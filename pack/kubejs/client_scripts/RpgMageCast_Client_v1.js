@@ -80,6 +80,9 @@
 
   // ── 현재 차원 (RpgHud_Client 와 같은 판정) ──────────────────────────
   function clientDimId() {
+    var __now = Date.now()
+    var __c = (typeof global !== 'undefined' && global) ? global.__rrpgDimCache : null
+    if (__c && (__now - __c.at) < 250) return __c.id
     var out = ''
     try {
       var lv = mc ? mc.level : null
@@ -91,6 +94,7 @@
       }
     } catch (e2) {}
     if (out === 'undefined' || out === 'null') out = ''
+    try { if (typeof global !== 'undefined' && global) global.__rrpgDimCache = { id: out, at: __now } } catch (eC) {}
     return out
   }
   function isRrpgClient() {

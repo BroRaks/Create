@@ -237,6 +237,9 @@
 
   // ── 화면 크기 · RRPG 판정 · 그리기 ───────────────────────────────
   function clientDimId() {
+    var __now = Date.now()
+    var __c = (typeof global !== 'undefined' && global) ? global.__rrpgDimCache : null
+    if (__c && (__now - __c.at) < 250) return __c.id
     if (!mc) return ''
     var lv = null
     try { lv = mc.level } catch (e0) { lv = null }
