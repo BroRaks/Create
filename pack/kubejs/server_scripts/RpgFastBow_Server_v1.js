@@ -23,6 +23,8 @@
 //   · 직업·레벨 제한(RpgWeapon.restrictionOfHand)이 걸린 활은 발사하지 않는다.
 //     (차단과 액션바 안내는 기존 RpgWeapon_Server_v1.js 가 그대로 맡는다 — 여기서는 아무것도 하지 않는다)
 //   · 바닐라 활 사용(차징)은 시작하지 않는다 — RightClickItem 을 취소해 이중 발사를 막는다.
+//   · RightClickItem 은 'LOWEST' 우선순위 — 궁수 웅크림 관통 사격·공중 다중 사격(RpgSkill_Server)이 먼저 처리해
+//     스킬이 발동되면(이벤트 취소) 이 스크립트는 화살을 따로 쏘지 않는다. 스킬이 못 나가면 평소처럼 즉시 발사.
 //   · 생활 월드(및 RRPG 밖 차원)에서는 아무것도 하지 않는다 — 바닐라 차징 활 그대로.
 //
 // ── 화살 피해 흐름 ───────────────────────────────────────────────
@@ -415,7 +417,20 @@
 
   // ── 우클릭 (PlayerInteractEvent$RightClickItem) ──────────────────
   //   RRPG 차원의 활이면 여기서 즉시 발사하고 바닐라 활 사용(차징)을 취소한다.
+  //   'LOWEST' 우선순위로 등록해 같은 이벤트의 다른 시스템이 먼저 처리한다:
+  //     · RpgWeapon_Server : 직업/레벨 제한 활 차단·안내
+  //     · RpgSkill_Server  : 궁수 웅크림 관통 사격 · 공중 다중 사격 (스킬 발동 시 event 취소)
+  //     · RpgGearStats     : 바닐라 장비 레벨 제한 차단
+  //   앞선 시스템이 이벤트를 취소했으면(스킬 발동·차단) 여기서는 아무것도 하지 않는다.
+  //   스킬이 쿨타임·마나 등으로 발동하지 못해 취소되지 않았으면 평소처럼 즉시 발사한다.
+  function isEventCanceled(event) {
+    if (!event) return false
+    try { if (typeof event.isCanceled === 'function' && event.isCanceled()) return true } catch (e1) {}
+    try { if (event.canceled === true) return true } catch (e2) {}
+    return false
+  }
   function onRightClickItem(event) {
+    if (isEventCanceled(event)) return { cancel: false, result: 'canceled' }
     var p = playerOf(event)
     if (!p || !isPlayerLike(p)) return { cancel: false, result: 'none' }
     if (entityDimId(p) !== DIM) return { cancel: false, result: 'none' }
@@ -469,13 +484,19 @@
   }
 
   // ── 이벤트 등록 ──────────────────────────────────────────────────
+  var EVENT_RC_ITEM = 'net.neoforged.neoforge.event.entity.player.PlayerInteractEvent$RightClickItem'
+  var rcHandler = function (event) {
+    var res = null
+    safe('rc_item', function () { res = onRightClickItem(event) })
+    if (res && res.cancel) event.setCanceled(true)
+  }
   try {
-    NativeEvents.onEvent('net.neoforged.neoforge.event.entity.player.PlayerInteractEvent$RightClickItem', function (event) {
-      var res = null
-      safe('rc_item', function () { res = onRightClickItem(event) })
-      if (res && res.cancel) event.setCanceled(true)
-    })
-  } catch (eReg1) { console.error(TAG + ' RightClickItem 등록 실패: ' + eReg1) }
+    NativeEvents.onEvent('LOWEST', EVENT_RC_ITEM, rcHandler)
+  } catch (eReg1a) {
+    try {
+      NativeEvents.onEvent(EVENT_RC_ITEM, rcHandler)
+    } catch (eReg1) { console.error(TAG + ' RightClickItem 등록 실패: ' + eReg1) }
+  }
 
   try {
     NetworkEvents.dataReceived(CH_HOLD, function (event) {

@@ -18,6 +18,10 @@ RRPG 차원(`kubejs:rrpg`)에서 **모든 활(BowItem 전체 — 바닐라 활 �
   - `infinity` 도 화살이 0발이면 발사하지 않는다(바닐라와 같음 — 화살 1발은 있어야 무한이 성립).
 - **직업·레벨 제한 유지** — `RpgWeapon_Shared_v1.js` 의 `restrictionOfHand` 가 걸린 활은 발사하지 않는다.
   차단과 액션바 안내는 기존 `RpgWeapon_Server_v1.js` 가 그대로 맡는다(이 스크립트는 손대지 않는다).
+- **다른 우클릭 시스템과의 순서** — `PlayerInteractEvent$RightClickItem` 을 **LOWEST 우선순위**로 듣는다.
+  궁수 웅크림 '관통 사격'·공중 '다중 사격'(`RpgSkill_Server_v1.js`)이 먼저 처리해 스킬이 발동되면(이벤트 취소)
+  이 스크립트는 화살을 따로 쏘지 않는다. 스킬이 쿨타임·마나 등으로 못 나가 취소되지 않으면 평소처럼 즉시 발사한다.
+  직업·레벨 제한(`RpgWeapon_Server`)과 바닐라 장비 레벨 제한(`RpgGearStats`)도 같은 방식으로 먼저 처리된다.
 - **바닐라 차징과의 관계** — `PlayerInteractEvent$RightClickItem` 를 취소해 바닐라 활 사용(차징)이 시작되지 않는다 → 이중 발사 없음.
   화살 생성은 바닐라 `BowItem.shoot` 과 같은 순서(`Arrow(level, player, 화살1발, 활)` → `shootFromRotation` → `addFreshEntity`)라
   `power`·`punch`·`flame` 등 바닐라 활 인챈트와 `RpgWeapon_Server` 꼬리표(`raks_weapon_stamp`), `RpgGearStats` 원거리 피해 재계산이
@@ -82,11 +86,14 @@ RRPG 차원(`kubejs:rrpg`)에서 **모든 활(BowItem 전체 — 바닐라 활 �
 
 ## QA
 
-- `fast_bow_qa/run_qa.py` — QuickJS 목으로 5개 스크립트를 실제 로드해 330개 검사 · 16개 시나리오:
+- `fast_bow_qa/run_qa.py` — QuickJS 목으로 5개 스크립트를 실제 로드해 340개 검사 · 17개 시나리오:
   `shared_table | server_instant_shot | server_per_bow_interval | server_agility_scaling | server_interval_guards |
   server_no_arrow | server_creative_and_infinity | server_life_world_untouched | server_restriction |
   server_ammo_fallback_scan | server_hold_repeat | server_hold_guards | client_tooltip | client_hold_signal |
-  e2e_hold_flow | no_console_errors`
+  e2e_hold_flow | no_console_errors` (17개 시나리오)
 - `audit_qa/run_all.py` (`KJ_PACK=work/Create_fastbow/pack/kubejs`) — 9/9 PASS.
 - 인게임 미검증(목으로만 확인): 실서버에서 Arrow 생성·`pickup` 필드 대입·`hurtAndBreak` 슬롯·클라 `keyUse` 입력,
   꾹 누르기 패킷 왕복의 체감, 바닐라 활 사용이 취소될 때 클라 예측 애니메이션.
+- 알려진 연동: `RpgWeaponFx_Server_v1.js` 의 활 발사 섬광(`emitBowShot`)은 바닐라 `isUsingItem` 전환(False→True→False)을
+  감지하는 방식이라, 차징을 없앤 뒤에는 자동으로 뜨지 않는다(화살 궤적 `tickArrows` 는 이 화살에도 그대로 적용 — 화살 타입·주인·차원 조건 동일).
+  발사 섬광이 필요하면 RpgWeaponFx 쪽에 훅을 하나 열어 RpgFastBow 가 호출하는 후속 작업이 필요하다.
