@@ -70,6 +70,7 @@
     venom_flurry: 1, smoke_veil: 1, abyss_exec: 1,
     venom_flurry_dual: 1, smoke_veil_dual: 1, abyss_exec_dual: 1,
     gale_rain: 1, vine_snare: 1, star_meteor: 1,
+    gale_rain_longbow: 1, vine_snare_longbow: 1, star_meteor_longbow: 1,
     frost_lance: 1, meteor_fall: 1, thunder_storm: 1,
     pure_talisman: 1, spirit_totem: 1, immortal_palace: 1
   }
@@ -790,73 +791,148 @@
   // ══════════════════════════════════════════════════════════════
   // 궁수 (바람/풀 · 에메랄드-청록-민트-금)
   // ══════════════════════════════════════════════════════════════
-  // Lv.10 질풍 화살비 — 목표 지점 원형 화살비 낙하 + 청록 바람 소용돌이
+  // Lv.10 단궁 · 돌풍 화살비 — 빠른 3파도 다중 화살 낙하 (넓은 범위)
+  //      장궁 · 유성 강하 — 단일 지점 묵직한 수직 관통 포격
   function castGaleRain(p, jobId, skill) {
     var u = U()
     if (!u) return false
+    var style = String(skill.style || 'shortbow')
     var aim = groundAim(p, num(skill.range, 14))
     if (!aim) return false
     var dmg = u.powerOf(p, jobId, skill)
     var r = num(skill.radius, 4.0)
     var targets = mobsInRadius(p, aim.x, aim.y, aim.z, r, 4.5)
-    var hits = hitTargets(p, targets, dmg, 0)
+    var times = (style === 'longbow') ? 1 : Math.max(1, Math.floor(num(skill.hits, 3)))
+    var hits = 0
+    var i, k
+    for (k = 0; k < times; k++) {
+      for (i = 0; i < targets.length; i++) {
+        if (u.hurtTarget(p, targets[i], dmg, 0)) hits++
+      }
+    }
     u.fxEmit(p, 'gale_rain', hits > 0 ? 'hit' : 'cast', {
-      x: aim.x, y: aim.y, z: aim.z, radius: r, hits: hits
+      style: style, x: aim.x, y: aim.y, z: aim.z, radius: r, hits: hits, waves: times
     })
     try { if (typeof p.swing === 'function') p.swing() } catch (eSw) {}
     return true
   }
 
-  // Lv.20 속박 덩굴 — 범위 에메랄드 덩굴 폭발 + 둔화(Slowness)
+  // Lv.20 단궁 · 회피 덤블링 — 뒤로 도약 + 짧은 이속 증가 + 출발 자리 둔화 덫
+  //      장궁 · 속박 덩굴 — 원거리 지정 범위 강한 둔화 속박
   function castVineSnare(p, jobId, skill) {
     var u = U()
     if (!u) return false
-    var aim = groundAim(p, num(skill.range, 6))
-    if (!aim) return false
-    var dmg = u.powerOf(p, jobId, skill)
-    var r = num(skill.radius, 4.5)
-    var targets = mobsInRadius(p, aim.x, aim.y, aim.z, r, 4.5)
-    var hits = hitTargets(p, targets, dmg, 0)
-    var i
-    for (i = 0; i < targets.length; i++) {
-      addEffect(targets[i], ['MOVEMENT_SLOWDOWN', 'SLOWNESS'], num(skill.durationTicks, 80), num(skill.slowAmp, 1))
+    var style = String(skill.style || 'shortbow')
+    var pos = playerPosOf(p)
+    if (!pos) return false
+    if (style === 'shortbow') {
+      var lv = u.viewLevel(p)
+      var h = u.hLookVec(p)
+      var maxR = num(skill.dodgeBack, 4.5)
+      var safeX = pos.x, safeY = pos.y, safeZ = pos.z
+      var moved = 0
+      var step = 0.5
+      for (var t = step; t <= maxR + 0.001; t += step) {
+        var nx = pos.x - h.x * t
+        var ny = pos.y
+        var nz = pos.z - h.z * t
+        if (!u.isOpenCell(lv, nx, ny, nz) || !u.isOpenCell(lv, nx, ny + 1.0, nz)) break
+        safeX = nx; safeY = ny; safeZ = nz
+        moved = t
+      }
+      var ticks = num(skill.durationTicks, 60)
+      var sped = addEffect(p, ['MOVEMENT_SPEED', 'SPEED'], ticks, num(skill.speedAmp, 1))
+      // 출발 자리 둔화 덫 — 반경 3칸 적 피해 + 둔화 II
+      var r = num(skill.radius, 3.0)
+      var targets = mobsInRadius(p, pos.x, pos.y, pos.z, r, 3.0)
+      var dmg = u.powerOf(p, jobId, skill)
+      var hits = hitTargets(p, targets, dmg, 0)
+      var i
+      for (i = 0; i < targets.length; i++) {
+        addEffect(targets[i], ['MOVEMENT_SLOWDOWN', 'SLOWNESS'], ticks, num(skill.slowAmp, 1))
+      }
+      var movedOk = false
+      if (moved >= 1.0) {
+        movedOk = tpPlayer(p, safeX, safeY, safeZ, u.yawOf(p), u.pitchOf(p))
+      }
+      u.fxEmit(p, 'vine_snare', hits > 0 ? 'hit' : 'cast', {
+        style: 'shortbow', x: pos.x, y: pos.y, z: pos.z, radius: r, hits: hits,
+        toX: movedOk ? safeX : pos.x, toY: movedOk ? safeY : pos.y, toZ: movedOk ? safeZ : pos.z,
+        moved: movedOk ? 1 : 0, sped: sped ? 1 : 0, dir: h
+      })
+      try { if (typeof p.swing === 'function') p.swing() } catch (eSwS) {}
+      return true
     }
-    u.fxEmit(p, 'vine_snare', hits > 0 ? 'hit' : 'cast', {
-      x: aim.x, y: aim.y, z: aim.z, radius: r, hits: hits
+    var aim = groundAim(p, num(skill.range, 12))
+    if (!aim) return false
+    var dmg2 = u.powerOf(p, jobId, skill)
+    var r2 = num(skill.radius, 4.2)
+    var targets2 = mobsInRadius(p, aim.x, aim.y, aim.z, r2, 4.5)
+    var hits2 = hitTargets(p, targets2, dmg2, 0)
+    var j
+    for (j = 0; j < targets2.length; j++) {
+      addEffect(targets2[j], ['MOVEMENT_SLOWDOWN', 'SLOWNESS'], num(skill.durationTicks, 80), num(skill.slowAmp, 2))
+    }
+    u.fxEmit(p, 'vine_snare', hits2 > 0 ? 'hit' : 'cast', {
+      style: 'longbow', x: aim.x, y: aim.y, z: aim.z, radius: r2, hits: hits2
     })
     return true
   }
 
-  // Lv.30 성운 유성시 (궁극기) — 거대 별빛-청록 관통 에너지파 + 확산 충격파
+  // Lv.30 단궁 · 바람의 환무 (궁극기) — 주변 360° 고속 에메랄드 화살 폭풍
+  //      장궁 · 성운 천공시 (궁극기) — 초장거리 별빛 거대 관통포 + 끝점 확산 대폭발
   function castStarMeteor(p, jobId, skill) {
     var u = U()
     if (!u) return false
-    var info = lineHits(p, num(skill.range, 22), num(skill.radius, 1.8))
+    var style = String(skill.style || 'shortbow')
+    if (style === 'shortbow') {
+      var pos = playerPosOf(p)
+      if (!pos) return false
+      var dmgS = u.powerOf(p, jobId, skill)
+      var rS = num(skill.radius, 5.5)
+      var targetsS = mobsInRadius(p, pos.x, pos.y, pos.z, rS, 4.5)
+      var times = Math.max(1, Math.floor(num(skill.hits, 2)))
+      var hitsS = 0
+      var i, k
+      for (k = 0; k < times; k++) {
+        for (i = 0; i < targetsS.length; i++) {
+          if (u.hurtTarget(p, targetsS[i], dmgS, num(skill.knockback, 0))) hitsS++
+        }
+      }
+      u.fxEmit(p, 'star_meteor', hitsS > 0 ? 'hit' : 'cast', {
+        style: 'shortbow', x: pos.x, y: pos.y + 1.0, z: pos.z, radius: rS,
+        hits: hitsS, waves: times, ult: 1
+      })
+      try { if (typeof p.swing === 'function') p.swing() } catch (eSwS2) {}
+      return true
+    }
+    var info = lineHits(p, num(skill.range, 28), num(skill.radius, 1.9))
     var dmg = u.powerOf(p, jobId, skill)
     var hitSet = []
     var hits = 0
-    var i, e
-    for (i = 0; i < info.hits.length; i++) {
-      e = info.hits[i].ent
+    var i2, e
+    for (i2 = 0; i2 < info.hits.length; i2++) {
+      e = info.hits[i2].ent
       if (hitSet.indexOf(e) >= 0) continue
       hitSet.push(e)
       if (u.hurtTarget(p, e, dmg, num(skill.knockback, 0.4))) hits++
     }
-    // 확산 충격파 — 관통선 끝점 반경 3.5칸 (이미 관통한 적은 제외)
+    // 확산 대폭발 — 관통선 끝점 반경 4칸 (이미 관통한 적은 제외)
     var dir = info.dir
     var ex = info.eye.x + dir.x * info.len
     var ey = info.eye.y + dir.y * info.len
     var ez = info.eye.z + dir.z * info.len
-    var splashR = num(skill.splashRadius, 3.5)
-    var splashDmg = dmg * (num(skill.splashCoef, 1.2) / Math.max(0.01, num(skill.coef, 3.4)))
+    var splashR = num(skill.splashRadius, 4.0)
+    var splashDmg = dmg * (num(skill.splashCoef, 1.3) / Math.max(0.01, num(skill.coef, 2.1)))
     var area = mobsInRadius(p, ex, ey, ez, splashR, 4.5)
     var splashHits = 0
-    for (i = 0; i < area.length; i++) {
-      e = area[i]
+    for (i2 = 0; i2 < area.length; i2++) {
+      e = area[i2]
       if (hitSet.indexOf(e) >= 0) continue
       if (u.hurtTarget(p, e, splashDmg, num(skill.knockback, 0.4))) { hits++; splashHits++ }
     }
     u.fxEmit(p, 'star_meteor', hits > 0 ? 'hit' : 'cast', {
+      style: 'longbow',
       sx: info.eye.x, sy: info.eye.y, sz: info.eye.z,
       ex: ex, ey: ey, ez: ez, len: info.len, wallT: info.wallT,
       dx: dir.x, dy: dir.y, dz: dir.z, splashRadius: splashR,
@@ -1150,6 +1226,9 @@
       case 'gale_rain': return castGaleRain(p, jobId, skill)
       case 'vine_snare': return castVineSnare(p, jobId, skill)
       case 'star_meteor': return castStarMeteor(p, jobId, skill)
+      case 'gale_rain_longbow': return castGaleRain(p, jobId, skill)
+      case 'vine_snare_longbow': return castVineSnare(p, jobId, skill)
+      case 'star_meteor_longbow': return castStarMeteor(p, jobId, skill)
       case 'frost_lance': return castFrostLance(p, jobId, skill)
       case 'meteor_fall': return castMeteorFall(p, jobId, skill)
       case 'thunder_storm': return castThunderStorm(p, jobId, skill)

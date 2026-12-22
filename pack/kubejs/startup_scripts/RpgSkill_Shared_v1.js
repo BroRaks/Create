@@ -99,19 +99,23 @@ global.RpgSkill = (function () {
       ambushCoef: 0.9, ambushWindowMs: 5000, fxStyle: 'single',
       effectShort: '7칸 순간이동 · 다음 일격 +90% 암습', effectLong: '바라보는 방향으로 최대 7칸 순간이동(벽 앞에서 멈춤) — 5초 안 다음 일격에 공격력 90% 암습 추가 피해'
     },
+    // ── 궁수 단궁(속사·기동·연타) 트리 — 2026-12-22 단궁/장궁 분리 ──────
+    //   · 기존 id(pierce_shot·multi_shot·gale_rain·vine_snare·star_meteor)는 단궁 트리 id 로 유지하고,
+    //     장궁 트리는 LONG_SKILLS 배열에 '_longbow' 접미사 id 로 정의한다(RpgArcherStyle_Shared_v1.js 단일 출처).
+    //   · 두 트리의 합계 피해량·마나·쿨타임은 기존 밸런스와 비슷하게 맞췄다.
     {
-      id: 'pierce_shot', job: 'archer', slot: 0, name: '관통 사격', unlock: 1,
-      trigger: 'crouch_right', triggerShort: '웅크리고 활 우클릭', triggerLong: '웅크린 채(Shift) 궁수 활로 우클릭',
+      id: 'pierce_shot', baseId: 'pierce_shot', style: 'shortbow', job: 'archer', slot: 0, name: '속사 연발', unlock: 1,
+      trigger: 'crouch_right', triggerShort: '웅크리고 활 우클릭', triggerLong: '웅크린 채(Shift) 단궁으로 우클릭 — 빠른 2연속 화살',
       cooldownMs: 5000, cooldownSec: 5, manaCost: 8,
-      coef: 2.0, manaPower: 0, range: 24, radius: 1.0, knockback: 0,
-      effectShort: '24칸 직선 관통 · 200%', effectLong: '바라보는 방향 24칸 직선 위 모든 적에게 공격력 200% 피해'
+      coef: 1.0, manaPower: 0, range: 20, radius: 0.9, knockback: 0, hits: 2, fxStyle: 'shortbow',
+      effectShort: '2연속 화살 · 각 100% · 민트 바람 스파크', effectLong: '바라보는 방향으로 빠른 2연속 화살을 연달아 쏴 20칸 직선 위 모든 적에게 각 100% 피해(총 200%) — 경쾌한 민트 바람 스파크'
     },
     {
-      id: 'multi_shot', job: 'archer', slot: 1, name: '다중 사격', unlock: 5,
-      trigger: 'air_right', triggerShort: '공중에서 활 우클릭', triggerLong: '점프해 떠 있는 동안 궁수 활로 우클릭',
+      id: 'multi_shot', baseId: 'multi_shot', style: 'shortbow', job: 'archer', slot: 1, name: '부채꼴 난사', unlock: 5,
+      trigger: 'air_right', triggerShort: '공중에서 활 우클릭', triggerLong: '점프해 떠 있는 동안 단궁으로 우클릭 — 넓게 퍼지는 5갈래 연사',
       cooldownMs: 7000, cooldownSec: 7, manaCost: 10,
-      coef: 1.1, manaPower: 0, range: 14, radius: 0.5, knockback: 0, rays: 3, spreadDeg: 14,
-      effectShort: '부채꼴 3발 · 각 110%', effectLong: '좌우 14°로 퍼지는 3갈래 사격 — 각 갈래 14칸 · 110% 피해(한 적은 한 갈래만)'
+      coef: 0.72, manaPower: 0, range: 12, radius: 0.45, knockback: 0, rays: 5, spreadDeg: 20, hits: 1, fxStyle: 'shortbow',
+      effectShort: '부채꼴 5갈래 근·중거리 난사 · 각 72%', effectLong: '좌우 20°씩 넓게 퍼지는 5갈래 연사 — 각 갈래 12칸 · 72% 피해(한 적은 한 갈래만, 총 최대 360%)'
     },
     {
       id: 'fireball', job: 'mage', slot: 0, name: '화염구', unlock: 1,
@@ -191,25 +195,25 @@ global.RpgSkill = (function () {
       effectShort: '등 뒤 순간이동 · 단일 단죄 참격 1000% (궁극기)', effectLong: '사거리 12칸 안 대상의 등 뒤로 순간이동해 대상 1명에게 공격력 1000% 단일 처형 — 세로 균열·역삼각 섬광'
     },
     {
-      id: 'gale_rain', job: 'archer', slot: 2, unlock: 10, name: '질풍 화살비', tier: 10,
-      trigger: 'key_only', triggerShort: '지정 키 · 화살비', triggerLong: '스킬 탭에서 지정한 키 — 목표 지점에 원형 화살비와 청록 바람 소용돌이',
+      id: 'gale_rain', baseId: 'gale_rain', style: 'shortbow', job: 'archer', slot: 2, unlock: 10, name: '돌풍 화살비', tier: 10,
+      trigger: 'key_only', triggerShort: '지정 키 · 돌풍 화살비', triggerLong: '스킬 탭에서 지정한 키 — 목표 지점에 빠른 3파도 다중 화살 낙하',
       cooldownMs: 11000, cooldownSec: 11, manaCost: 14,
-      coef: 1.2, manaPower: 0, range: 14, radius: 4.0,
-      effectShort: '목표 지점 반경 4칸 화살비 · 120%', effectLong: '바라보는 지점에 반경 4칸 화살비가 쏟아진다 — 공격력 120% 피해와 청록 바람 소용돌이'
+      coef: 0.42, manaPower: 0, range: 14, radius: 5.0, hits: 3, fxStyle: 'shortbow',
+      effectShort: '목표 지점 반경 5칸 3파도 화살비 · 파도마다 42%', effectLong: '바라보는 지점에 반경 5칸 돌풍 화살비가 3파도로 쏟아진다 — 파도마다 42% 피해(총 126%)와 민트 바람 소용돌이'
     },
     {
-      id: 'vine_snare', job: 'archer', slot: 3, unlock: 20, name: '속박 덩굴', tier: 20,
-      trigger: 'key_only', triggerShort: '지정 키 · 덩굴 폭발', triggerLong: '스킬 탭에서 지정한 키 — 목표 지점에 에메랄드 덩굴 폭발과 둔화',
+      id: 'vine_snare', baseId: 'vine_snare', style: 'shortbow', job: 'archer', slot: 3, unlock: 20, name: '회피 덤블링', tier: 20,
+      trigger: 'key_only', triggerShort: '지정 키 · 뒤로 도약', triggerLong: '스킬 탭에서 지정한 키 — 뒤로 도약하며 이동속도 상승 + 출발 자리 둔화 덫',
       cooldownMs: 14000, cooldownSec: 14, manaCost: 14,
-      coef: 0.9, manaPower: 0, range: 6, radius: 4.5, durationTicks: 80, slowAmp: 1,
-      effectShort: '반경 4.5칸 덩굴 폭발 · 90% · 둔화 4초', effectLong: '목표 지점 반경 4.5칸 에메랄드 덩굴 폭발 — 공격력 90% 피해와 4초 둔화(Slowness II)'
+      coef: 0.6, manaPower: 0, range: 4.5, radius: 3.0, durationTicks: 60, slowAmp: 1, dodgeBack: 4.5, speedAmp: 1, hits: 1, fxStyle: 'shortbow',
+      effectShort: '뒤로 4.5칸 도약 · 이속 II 3초 · 발밑 둔화 덫 60%', effectLong: '바라보는 반대쪽으로 4.5칸 도약하며 3초간 이동속도 II(+40%) — 출발 자리 발밑 반경 3칸에 둔화 덫(60% 피해 · 둔화 II 3초)'
     },
     {
-      id: 'star_meteor', job: 'archer', slot: 4, unlock: 30, name: '성운 유성시', tier: 30, ult: true,
-      trigger: 'key_only', triggerShort: '지정 키 · 궁극기', triggerLong: '스킬 탭에서 지정한 키 — 거대 별빛-청록 관통 에너지파와 확산 충격파 (궁극기)',
+      id: 'star_meteor', baseId: 'star_meteor', style: 'shortbow', job: 'archer', slot: 4, unlock: 30, name: '바람의 환무', tier: 30, ult: true,
+      trigger: 'key_only', triggerShort: '지정 키 · 궁극기', triggerLong: '스킬 탭에서 지정한 키 — 주변 360° 고속 에메랄드 화살 폭풍 (궁극기)',
       cooldownMs: 24000, cooldownSec: 24, manaCost: 22,
-      coef: 2.0, manaPower: 0, range: 22, radius: 1.8, splashRadius: 3.5, splashCoef: 1.2, knockback: 0.4,
-      effectShort: '관통 별빛 에너지파 200% + 확산 충격파 (궁극기)', effectLong: '바라보는 방향 22칸 직선을 꿰뚫는 별빛-청록 에너지파(200%) — 끝점 반경 3.5칸 확산 충격파(120%)'
+      coef: 1.05, manaPower: 0, range: 5.5, radius: 5.5, hits: 2, knockback: 0, fxStyle: 'shortbow',
+      effectShort: '주변 5.5칸 360° 화살 폭풍 · 각 105%×2 (궁극기)', effectLong: '내 둘레 5.5칸 360° 모든 방향으로 고속 에메랄드 화살 폭풍 — 반경 안 모든 적에게 2연속 105% 피해(총 210%) (궁극기)'
     },
     {
       id: 'frost_lance', job: 'mage', slot: 2, unlock: 10, name: '빙결 창', tier: 10,
@@ -337,7 +341,48 @@ global.RpgSkill = (function () {
     }
   ]
 
-  // forJob(jobId, style) — style 은 도적('single'/'dual') · 전사('shield'/'greatsword')에 의미가 있다.
+  // ── 궁수 장궁(저격·관통·포격) 트리 5종 — 단궁 트리와 같은 5슬롯(Lv.1·5·10·20·30)을 장궁 전용으로 채운다 ──
+  //   id = 단궁 id + '_longbow' · baseId = 단궁 id · style = 'longbow'
+  //   실행: RpgSkill_Server_v1.js(1·5슬롯) · RpgSkillTier_Server_v1.js(10·20·30슬롯) · 연출: RpgSkill*Fx_Server_v1.js
+  var LONG_SKILLS = [
+    {
+      id: 'pierce_shot_longbow', baseId: 'pierce_shot', style: 'longbow', job: 'archer', slot: 0, name: '관통 저격', unlock: 1,
+      trigger: 'crouch_right', triggerShort: '웅크리고 활 우클릭', triggerLong: '웅크린 채(Shift) 장궁으로 우클릭 — 초고속 장거리 관통 바람 빔',
+      cooldownMs: 5000, cooldownSec: 5, manaCost: 8,
+      coef: 2.1, manaPower: 0, range: 28, radius: 1.1, knockback: 0, hits: 1, fxStyle: 'longbow',
+      effectShort: '28칸 관통 바람 빔 · 210% 강한 1타', effectLong: '바라보는 방향 28칸 직선 위 모든 적을 꿰뚫는 초고속 장거리 바람 빔 — 공격력 210% 강한 1타'
+    },
+    {
+      id: 'multi_shot_longbow', baseId: 'multi_shot', style: 'longbow', job: 'archer', slot: 1, name: '폭풍 쌍시', unlock: 5,
+      trigger: 'air_right', triggerShort: '공중에서 활 우클릭', triggerLong: '점프해 떠 있는 동안 장궁으로 우클릭 — 좁은 각도 고배율 2발 집중 저격',
+      cooldownMs: 7000, cooldownSec: 7, manaCost: 10,
+      coef: 1.45, manaPower: 0, range: 20, radius: 0.5, knockback: 0, rays: 2, spreadDeg: 4, hits: 1, fxStyle: 'longbow',
+      effectShort: '좁은 각도 2발 집중 저격 · 각 145%', effectLong: '좌우 4°로 좁게 벌어진 고배율 2발 집중 저격 — 각 갈래 20칸 · 145% 피해(한 적은 한 갈래만)'
+    },
+    {
+      id: 'gale_rain_longbow', baseId: 'gale_rain', style: 'longbow', job: 'archer', slot: 2, unlock: 10, name: '유성 강하', tier: 10,
+      trigger: 'key_only', triggerShort: '지정 키 · 수직 관통 포격', triggerLong: '스킬 탭에서 지정한 키 — 목표 지점에 하늘에서 떨어지는 묵직한 수직 관통 포격',
+      cooldownMs: 11000, cooldownSec: 11, manaCost: 14,
+      coef: 2.2, manaPower: 0, range: 16, radius: 2.2, hits: 1, fxStyle: 'longbow',
+      effectShort: '단일 지점 수직 관통 포격 · 반경 2.2칸 · 220%', effectLong: '바라보는 지점 하늘에서 유성처럼 별빛 화살이 수직 강하 — 반경 2.2칸 모든 적에게 공격력 220% 묵직한 관통 포격'
+    },
+    {
+      id: 'vine_snare_longbow', baseId: 'vine_snare', style: 'longbow', job: 'archer', slot: 3, unlock: 20, name: '속박 덩굴', tier: 20,
+      trigger: 'key_only', triggerShort: '지정 키 · 원거리 덩굴 폭발', triggerLong: '스킬 탭에서 지정한 키 — 원거리 지정 범위에 강한 에메랄드 속박 덩굴',
+      cooldownMs: 14000, cooldownSec: 14, manaCost: 14,
+      coef: 1.0, manaPower: 0, range: 12, radius: 4.2, durationTicks: 80, slowAmp: 2, hits: 1, fxStyle: 'longbow',
+      effectShort: '원거리 12칸 덩굴 속박 · 반경 4.2칸 · 100% · 둔화 III 4초', effectLong: '목표 지점 반경 4.2칸에 에메랄드 속박 덩굴 폭발 — 공격력 100% 피해와 4초간 강한 둔화(Slowness III)'
+    },
+    {
+      id: 'star_meteor_longbow', baseId: 'star_meteor', style: 'longbow', job: 'archer', slot: 4, unlock: 30, name: '성운 천공시', tier: 30, ult: true,
+      trigger: 'key_only', triggerShort: '지정 키 · 궁극기', triggerLong: '스킬 탭에서 지정한 키 — 초장거리 28칸 별빛 거대 관통포 + 끝점 확산 대폭발 (궁극기)',
+      cooldownMs: 24000, cooldownSec: 24, manaCost: 22,
+      coef: 2.1, manaPower: 0, range: 28, radius: 1.9, splashRadius: 4.0, splashCoef: 1.3, knockback: 0.4, hits: 1, fxStyle: 'longbow',
+      effectShort: '28칸 별빛 관통포 210% + 확산 대폭발 130% (궁극기)', effectLong: '바라보는 방향 28칸 직선을 꿰뚫는 별빛 거대 관통포(210%) — 끝점 반경 4칸 확산 대폭발(130%) (궁극기)'
+    }
+  ]
+
+  // forJob(jobId, style) — style 은 도적('single'/'dual') · 전사('shield'/'greatsword') · 궁수('shortbow'/'longbow')에 의미가 있다.
   //   다른 직업은 style 을 무시하고 항상 기존 5종을 돌려준다.
   function forJob(jobId, style) {
     var out = []
@@ -346,6 +391,7 @@ global.RpgSkill = (function () {
     var src = SKILLS
     if (s === 'rogue' && st === 'dual') src = DUAL_SKILLS
     else if (s === 'warrior' && st === 'greatsword') src = GREATSWORD_SKILLS
+    else if (s === 'archer' && st === 'longbow') src = LONG_SKILLS
     for (var i = 0; i < src.length; i++) {
       if (src[i].job === s) out.push(src[i])
     }
@@ -356,6 +402,7 @@ global.RpgSkill = (function () {
     var j = String(jobId || '')
     if (j === 'rogue') return forJob(j, String(style || 'single'))
     if (j === 'warrior') return forJob(j, String(style || 'shield'))
+    if (j === 'archer') return forJob(j, String(style || 'shortbow'))
     return forJob(j, '')
   }
   function allForJob(jobId) {
@@ -367,6 +414,9 @@ global.RpgSkill = (function () {
     } else if (j === 'warrior') {
       var g = forJob('warrior', 'greatsword')
       for (var k = 0; k < g.length; k++) out.push(g[k])
+    } else if (j === 'archer') {
+      var l = forJob('archer', 'longbow')
+      for (var m = 0; m < l.length; m++) out.push(l[m])
     }
     return out
   }
@@ -376,6 +426,7 @@ global.RpgSkill = (function () {
     for (i = 0; i < SKILLS.length; i++) out.push(SKILLS[i])
     for (i = 0; i < DUAL_SKILLS.length; i++) out.push(DUAL_SKILLS[i])
     for (i = 0; i < GREATSWORD_SKILLS.length; i++) out.push(GREATSWORD_SKILLS[i])
+    for (i = 0; i < LONG_SKILLS.length; i++) out.push(LONG_SKILLS[i])
     return out
   }
   function byId(id) {
@@ -389,6 +440,9 @@ global.RpgSkill = (function () {
     }
     for (i = 0; i < GREATSWORD_SKILLS.length; i++) {
       if (GREATSWORD_SKILLS[i].id === s) return GREATSWORD_SKILLS[i]
+    }
+    for (i = 0; i < LONG_SKILLS.length; i++) {
+      if (LONG_SKILLS[i].id === s) return LONG_SKILLS[i]
     }
     return null
   }
@@ -435,6 +489,7 @@ global.RpgSkill = (function () {
     SKILLS: SKILLS,
     DUAL_SKILLS: DUAL_SKILLS,
     GREATSWORD_SKILLS: GREATSWORD_SKILLS,
+    LONG_SKILLS: LONG_SKILLS,
     forJob: forJob,
     forJobStyle: forJobStyle,
     allForJob: allForJob,

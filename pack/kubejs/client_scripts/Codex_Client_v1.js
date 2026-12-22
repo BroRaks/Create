@@ -1345,7 +1345,8 @@
     // ── 스킬 연동 ──
     var isRogueWeapon = !!(jd && jd.id === 'rogue')
     var isWarriorWeapon = !!(jd && jd.id === 'warrior')
-    sectionLabel(g, font, x0 + 10, y0 + 97, isRogueWeapon ? '스킬 연동 (단도 / 쌍도)' : (isWarriorWeapon ? '스킬 연동 (검방 / 대검)' : '스킬 연동'), JC.sageDeep)
+    var isArcherWeapon = !!(jd && jd.id === 'archer')
+    sectionLabel(g, font, x0 + 10, y0 + 97, isRogueWeapon ? '스킬 연동 (단도 / 쌍도)' : (isWarriorWeapon ? '스킬 연동 (검방 / 대검)' : (isArcherWeapon ? '스킬 연동 (단궁 / 장궁)' : '스킬 연동')), JC.sageDeep)
     var sy = y0 + 110
     if (!jd) {
       drawStr(g, font, '공용 무기 — 직업 스킬 연동 없음', x0 + 12, sy, JC.inkSoft, false)
@@ -1378,6 +1379,18 @@
           drawScaledFit(g, font, wName, x0 + 12, sy, w - 24 - 84, JC.ink, false)
           var cdTxtW = '쿨 ' + skW.cooldownSec + '초' + (skW.manaCost > 0 ? (' · 마나 ' + skW.manaCost) : '')
           drawRightStr(g, font, cdTxtW, x0 + w - 10, sy, JC.sageDeep, false)
+          sy += 11
+        }
+      } else if (isArcherWeapon) {
+        // 궁수 무기 — 5노드를 단궁 / 장궁 이름 병기로 보여 준다
+        var slL = skillsOfJob('archer', 'longbow')
+        for (var sa = 0; sa < sl.length && sa < 5; sa++) {
+          var skA = sl[sa]
+          var skL = slL.length > sa ? slL[sa] : null
+          var aName = 'Lv.' + skA.unlock + ' ' + skA.name + (skL ? (' / ' + skL.name) : '')
+          drawScaledFit(g, font, aName, x0 + 12, sy, w - 24 - 84, JC.ink, false)
+          var cdTxtA = '쿨 ' + skA.cooldownSec + '초' + (skA.manaCost > 0 ? (' · 마나 ' + skA.manaCost) : '')
+          drawRightStr(g, font, cdTxtA, x0 + w - 10, sy, JC.sageDeep, false)
           sy += 11
         }
       } else {
@@ -1525,16 +1538,20 @@
 
     fillRect(g, x0 + 12, y0 + 90, w - 24, 1, JC.lineSoft)
 
-    // 액티브 스킬 5종(Lv.1·5·10·20·30) — 도적은 단도 / 쌍도, 전사는 검방 / 대검 두 트리를 나란히 보여 준다
+    // 액티브 스킬 5종(Lv.1·5·10·20·30) — 도적은 단도 / 쌍도, 전사는 검방 / 대검, 궁수는 단궁 / 장궁 두 트리를 나란히 보여 준다
     var sl = skillsOfJob(jd.id)
     var isRogueJob = (jd.id === 'rogue')
     var isWarriorJob = (jd.id === 'warrior')
+    var isArcherJob = (jd.id === 'archer')
     if (isRogueJob) {
       sectionLabel(g, font, x0 + 12, y0 + 93, '액티브 스킬 5종 (단도 / 쌍도)', JC.sageDeep)
       drawRightStr(g, font, '무기 자세에 따라 자동 전환', x0 + w - 12, y0 + 94, JC.inkFaint, false)
     } else if (isWarriorJob) {
       sectionLabel(g, font, x0 + 12, y0 + 93, '액티브 스킬 5종 (검방 / 대검)', JC.sageDeep)
       drawRightStr(g, font, '무기 자세에 따라 자동 전환', x0 + w - 12, y0 + 94, JC.inkFaint, false)
+    } else if (isArcherJob) {
+      sectionLabel(g, font, x0 + 12, y0 + 93, '액티브 스킬 5종 (단궁 / 장궁)', JC.sageDeep)
+      drawRightStr(g, font, '활 자세에 따라 자동 전환', x0 + w - 12, y0 + 94, JC.inkFaint, false)
     } else {
       sectionLabel(g, font, x0 + 12, y0 + 93, '액티브 스킬 5종', JC.sageDeep)
       drawRightStr(g, font, 'RRPG 전용 · 스킬 탭에서 단축키 지정', x0 + w - 12, y0 + 94, JC.inkFaint, false)
@@ -1579,6 +1596,26 @@
         if (skWG) {
           drawScaledFit(g, font, 'Lv.' + skWG.unlock + ' ' + skWG.name, wColR, ryW, wColW - 2, JC.ink, false)
           drawScaledFit(g, font, String(skWG.effectShort || ''), wColR, ryW + 8, wColW - 2, JC.inkFaint, false)
+        }
+      }
+    } else if (isArcherJob) {
+      var slLong = skillsOfJob('archer', 'longbow')
+      var aColW = Math.floor((w - 36) / 2)
+      var aColR = x0 + 14 + aColW + 8
+      drawStr(g, font, '단궁 — 속사·기동·연타', x0 + 14, y0 + 103, (0xFF1E8A66 | 0), false)
+      drawStr(g, font, '장궁 — 저격·관통·포격', aColR, y0 + 103, (0xFF14606E | 0), false)
+      fillRect(g, x0 + 14 + aColW + 3, y0 + 102, 1, 84, JC.lineSoft)
+      for (var ar = 0; ar < 5; ar++) {
+        var skAS = sl.length > ar ? sl[ar] : null
+        var skAL = slLong.length > ar ? slLong[ar] : null
+        var ryA = y0 + 113 + ar * 17
+        if (skAS) {
+          drawScaledFit(g, font, 'Lv.' + skAS.unlock + ' ' + skAS.name, x0 + 14, ryA, aColW - 2, JC.ink, false)
+          drawScaledFit(g, font, String(skAS.effectShort || ''), x0 + 14, ryA + 8, aColW - 2, JC.inkFaint, false)
+        }
+        if (skAL) {
+          drawScaledFit(g, font, 'Lv.' + skAL.unlock + ' ' + skAL.name, aColR, ryA, aColW - 2, JC.ink, false)
+          drawScaledFit(g, font, String(skAL.effectShort || ''), aColR, ryA + 8, aColW - 2, JC.inkFaint, false)
         }
       }
     } else {

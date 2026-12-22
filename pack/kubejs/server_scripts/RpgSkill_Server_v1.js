@@ -358,6 +358,25 @@
     if (typeof skillOrId === 'string') return S.byId(skillOrId)
     return skillOrId || null
   }
+  // 궁수 활 자세(단궁/장궁) — RpgArcherStyle_Shared_v1.js 단일 출처
+  function archerStyleOf(p) {
+    var AS = (typeof global !== 'undefined' && global) ? global.RpgArcherStyle : null
+    if (AS && typeof AS.styleOfPlayer === 'function') {
+      try { return AS.styleOfPlayer(p) } catch (eA0) {}
+    }
+    return 'longbow'
+  }
+  function resolveArcherSkill(p, skillOrId) {
+    var AS = (typeof global !== 'undefined' && global) ? global.RpgArcherStyle : null
+    if (AS && typeof AS.resolveSkillForPlayer === 'function') {
+      try {
+        var r = AS.resolveSkillForPlayer(p, skillOrId)
+        if (r) return r
+      } catch (eA1) {}
+    }
+    if (typeof skillOrId === 'string') return S.byId(skillOrId)
+    return skillOrId || null
+  }
   // 바닐라 상태이상 — 상위 스킬 서버(RpgSkillTier_Server_v1.js)의 addEffect 를 빌린다(없으면 조용히 false).
   function addEffectFor(target, names, ticks, amp) {
     if (!target) return false
@@ -940,11 +959,50 @@
       fxParticle(p, 'END_ROD', eye.x + d.x * t, eye.y + d.y * t, eye.z + d.z * t, 1, 0, 0, 0, 0)
       fxParticle(p, 'CRIT', eye.x + d.x * t, eye.y + d.y * t, eye.z + d.z * t, 1, 0.05, 0.05, 0.05, 0)
     }
-    if (hits.length > 0) fxEmit(p, 'pierce_shot', 'hit', { hits: hits.length, wallT: wallT, x: eye.x + d.x * trailLen, y: eye.y + d.y * trailLen, z: eye.z + d.z * trailLen })
-    else fxEmit(p, 'pierce_shot', 'cast', { hits: 0, wallT: wallT })
+    if (hits.length > 0) fxEmit(p, 'pierce_shot', 'hit', { hits: hits.length, wallT: wallT, style: 'longbow', x: eye.x + d.x * trailLen, y: eye.y + d.y * trailLen, z: eye.z + d.z * trailLen })
+    else fxEmit(p, 'pierce_shot', 'cast', { hits: 0, wallT: wallT, style: 'longbow' })
     fxSound(p, 'ENTITY_ARROW_SHOOT', 1.4, 1.25)
     fxSound(p, 'ITEM_TRIDENT_THROW', 0.7, 1.3)
     try { if (typeof p.swing === 'function') p.swing() } catch (eSw) {}
+    return true
+  }
+  // 궁수 · 단궁 속사 연발 — 빠른 2연속 화살 사격 + 경쾌한 민트 바람 스파크
+  function castRapidVolley(p, jobId, skill) {
+    var d = lookVec(p)
+    var eye = eyePos(p)
+    if (!eye) return false
+    // 단단한 벽까지만 관통 — 풀·꽃·잎은 투과
+    var wallT = rayBlockDistance(viewLevel(p), eye, d, skill.range)
+    var list = entitiesAround(p)
+    var allHits = rayLineHit(p, d, skill.range, skill.radius, list)
+    var hits = []
+    var hi
+    for (hi = 0; hi < allHits.length; hi++) {
+      if (allHits[hi].t <= wallT) hits.push(allHits[hi])
+    }
+    var dmg = powerOf(p, jobId, skill)
+    var times = Math.max(1, Math.floor(Number(skill.hits) || 2))
+    var totalHits = 0
+    var i, k
+    for (k = 0; k < times; k++) {
+      for (i = 0; i < hits.length; i++) {
+        if (hurtTarget(p, hits[i].ent, dmg, 0)) totalHits++
+      }
+    }
+    var trailLen = wallT < skill.range ? wallT : skill.range
+    // 2줄의 가는 민트 화살 궤적 — 위·아래 평행
+    for (i = 1; i <= 12; i++) {
+      var t = trailLen * i / 12
+      fxParticle(p, 'END_ROD', eye.x + d.x * t, eye.y + d.y * t + 0.08, eye.z + d.z * t, 1, 0, 0, 0, 0)
+      fxParticle(p, 'CRIT', eye.x + d.x * t, eye.y + d.y * t - 0.08, eye.z + d.z * t, 1, 0.04, 0.04, 0.04, 0)
+    }
+    fxEmit(p, 'pierce_shot', totalHits > 0 ? 'hit' : 'cast', {
+      hits: totalHits, targetHits: hits.length, shots: times, style: 'shortbow', wallT: wallT,
+      x: eye.x + d.x * trailLen, y: eye.y + d.y * trailLen, z: eye.z + d.z * trailLen
+    })
+    fxSound(p, 'ENTITY_ARROW_SHOOT', 1.35, 1.55)
+    fxSound(p, 'ENTITY_ARROW_SHOOT', 1.25, 1.3)
+    try { if (typeof p.swing === 'function') p.swing() } catch (eSwR) {}
     return true
   }
   function castMultiShot(p, jobId, skill) {
@@ -991,7 +1049,10 @@
         fxParticle(p, 'CRIT', eye.x + dirs[r].x * t, eye.y + dirs[r].y * t, eye.z + dirs[r].z * t, 1, 0, 0, 0, 0)
       }
     }
-    fxEmit(p, 'multi_shot', totalHits > 0 ? 'hit' : 'cast', { hits: totalHits, rays: rays })
+    fxEmit(p, 'multi_shot', totalHits > 0 ? 'hit' : 'cast', {
+      hits: totalHits, rays: rays, spreadDeg: spread, range: skill.range || 12,
+      style: String(skill.style || 'shortbow')
+    })
     fxSound(p, 'ENTITY_ARROW_SHOOT', 1.2, 1.0)
     fxSound(p, 'ENTITY_ARROW_SHOOT', 1.0, 1.2)
     try { if (typeof p.swing === 'function') p.swing() } catch (eSw2) {}
@@ -1200,6 +1261,7 @@
         if (style === 'dual') return castShadowDash(p, jobId, skill)
         return castShadowStep(p, jobId, skill)
       case 'pierce_shot':
+        if (style === 'shortbow') return castRapidVolley(p, jobId, skill)
         return castPierceShot(p, jobId, skill)
       case 'multi_shot':
         return castMultiShot(p, jobId, skill)
@@ -1328,7 +1390,7 @@
   }
   function skillForTrigger(jobId, trigger, p) {
     var jid = String(jobId)
-    var style = (jid === 'rogue') ? rogueStyleOf(p) : ((jid === 'warrior') ? warriorStyleOf(p) : '')
+    var style = (jid === 'rogue') ? rogueStyleOf(p) : ((jid === 'warrior') ? warriorStyleOf(p) : ((jid === 'archer') ? archerStyleOf(p) : ''))
     var list = S.forJob(jobId, style)
     for (var i = 0; i < list.length; i++) {
       if (list[i].trigger === trigger) return list[i]
@@ -1375,6 +1437,10 @@
     if (!p || !isPlayerLike(p)) return 'notrigger'
     var skill = S.byId(String(skillId === undefined || skillId === null ? '' : skillId))
     if (!skill) return 'no_skill'
+    if (String(skill.job || '') === 'archer') {
+      var ask = resolveArcherSkill(p, skill)
+      if (ask) skill = ask
+    }
     var jobId = jobIdOf(p)
     if (jobId !== skill.job) return 'notrigger'
     if (!inRrpg(p)) return 'notrigger'
@@ -1452,6 +1518,11 @@
     if (String(skill.job || '') === 'warrior') {
       var ws = resolveWarriorSkill(p, skill)
       if (ws) skill = ws
+    }
+    // 궁수 스킬도 같은 규칙 — 단궁 id(접미사 없음)·장궁 id 로 들어와도 현재 활 자세의 변형으로 해석한다.
+    if (String(skill.job || '') === 'archer') {
+      var ask = resolveArcherSkill(p, skill)
+      if (ask) skill = ask
     }
     var ctx = {}
     var base = String(skill.baseId || skill.id || '')

@@ -1403,7 +1403,10 @@
   // ══════════════════════════════════════════════════════════════
   // 궁수
   // ══════════════════════════════════════════════════════════════
-  // Lv.10 질풍 화살비 — 하늘에서 수직으로 쏟아지는 빗줄기 선 14줄 + 지면 파문 4겹
+  // Lv.10 단궁 · 돌풍 화살비 / 장궁 · 유성 강하
+  //   · 단궁(shortbow): 넓은 범위에 3파도로 쏟아지는 민트 화살 줄기 + 바람 소용돌이
+  //   · 장궁(longbow): 단일 지점에 수직으로 내리꽂히는 별빛 관통 포격
+  //   · style 없음(예전 호출): 기존 질풍 화살비 그대로
   function fxGaleRain(p, phase, info) {
     var pp = posOf(p)
     if (!pp) return
@@ -1413,7 +1416,76 @@
     var r = info ? num(info.radius, 4) : 4
     if (!(r > 1)) r = 4
     var hits = info ? num(info.hits, 0) : 0
+    var grStyle = (info && info.style) ? String(info.style) : ''
     var i, k, a, rad, ax, az, hh, col
+    if (grStyle === 'shortbow') {
+      castEmblem(p, x, y + 0.05, z, r * 0.8, PAL.mint, PAL.emerald, 'diamond')
+      var gw = Math.max(2, Math.floor(info ? num(info.waves, 3) : 3))
+      var wi, wk, wj, wa, wrad, wax, waz, wh, wcol
+      for (wi = 0; wi < gw; wi++) {
+        for (wk = 0; wk < 9; wk++) {
+          wa = wk * 2.399 + wi * 0.7 + 0.3
+          wrad = r * 0.82 * sqrtSafe((wk + 0.5 + wi * 0.4) / 10)
+          wax = x + cosSafe(wa) * wrad
+          waz = z + sinSafe(wa) * wrad
+          for (wj = 0; wj < 3; wj++) {
+            wh = 7.0 - wi * 1.4 - wj * 1.6
+            wcol = (wj === 0) ? PAL.mint : ((wj === 1) ? PAL.emerald : PAL.teal)
+            dPoint(p, wcol, wax, y + wh, waz, (wj === 2 ? 1.7 : 1.4), (wj === 2 ? 'CRIT' : 'END_ROD'))
+          }
+          if (wk % 3 === 0) dPoint(p, PAL.gold, wax, y + 0.35, waz, 1.5, 'FIREWORK')
+        }
+      }
+      spiralDust(p, x, y + 0.15, z, r * 0.95, r * 0.18, 1.6, 20, 3.0, PAL.mint, 2.0, 'CLOUD', 0)
+      spiralDust(p, x, y + 0.2, z, r * 0.7, r * 0.12, 1.2, 14, 2.4, PAL.teal, 1.6, 'END_ROD', 1.6)
+      ringDust(p, x, y + 0.08, z, r * 0.35, 8, PAL.mint, 1.7, 'CLOUD', 0.02, 0)
+      ringDust(p, x, y + 0.10, z, r * 0.68, 12, PAL.emerald, 1.9, 'CRIT', 0.03, 0.3)
+      ringDust(p, x, y + 0.12, z, r * 0.98, 16, PAL.mint, 2.0, 'END_ROD', 0.04, 0.6)
+      burstDust(p, x, y + 0.5, z, 10, 0.15, r * 0.6, PAL.emerald, PAL.mint, 1.9, 1.1, 'CRIT')
+      fxParticle(p, 'CLOUD', x, y + 0.35, z, 6, r * 0.5, 0.1, r * 0.5, 0.04)
+      fxParticle(p, 'CRIT', x, y + 1.0, z, 6, r * 0.4, 0.5, r * 0.4, 0.12)
+      if (hits > 0) fxParticle(p, 'SWEEP_ATTACK', x, y + 0.9, z, 2, r * 0.35, 0.2, r * 0.35, 0.02)
+      fxSoundAt(p, 'ENTITY_ARROW_SHOOT', 1.35, 1.4, x, y + 1, z)
+      fxSoundAt(p, 'ENTITY_ARROW_SHOOT', 1.15, 1.6, x, y + 1, z)
+      fxSoundAt(p, 'ENTITY_ARROW_SHOOT', 0.95, 1.2, x, y + 1, z)
+      fxSoundAt(p, 'ITEM_TRIDENT_RIPTIDE_1', 0.75, 1.3, x, y + 1, z)
+      fxSoundAt(p, 'BLOCK_AMETHYST_BLOCK_CHIME', 0.65, 1.6, x, y + 1, z)
+      fxSoundAt(p, 'FIREWORK_ROCKET_TWINKLE', 0.6, 1.35, x, y + 1, z)
+      fxFlash(p, { x: x, y: y, z: z }, PAL.mint, PAL.emerald, 0.06, 150, 1.0, 'hit', VFX_RADIUS)
+      shakeNear(p, 0.5, 170, 0)
+      return
+    }
+    if (grStyle === 'longbow') {
+      castEmblem(p, x, y + 0.05, z, r * 0.8, PAL.gold, PAL.teal, 'diamond')
+      var gi, gj, gf, gy, ga, grad
+      for (gi = 0; gi < 14; gi++) {
+        gf = gi / 13
+        gy = y + 12.0 - gf * 12.0
+        dPoint(p, (gi % 3 === 0 ? PAL.white : (gi % 3 === 1 ? PAL.gold : PAL.teal)), x, gy, z, (gi > 9 ? 2.3 : 1.6), 'END_ROD')
+      }
+      for (gj = 0; gj < 6; gj++) {
+        ga = gj * Math.PI * 2 / 6 + 0.2
+        grad = 0.35 + (gj % 2) * 0.25
+        dPoint(p, PAL.mint, x + cosSafe(ga) * grad, y + 2.6 + gj * 1.4, z + sinSafe(ga) * grad, 1.3, 'END_ROD')
+      }
+      starDust(p, x, y + 0.15, z, r * 0.72, 6, PAL.gold, 1.7, 'FIREWORK', 0.2)
+      starDust(p, x, y + 0.2, z, r * 0.42, 4, PAL.white, 1.3, 'END_ROD', 0.05)
+      ringDust(p, x, y + 0.10, z, r * 0.4, 10, PAL.white, 1.6, 'END_ROD', 0.02, 0)
+      ringDust(p, x, y + 0.12, z, r * 0.75, 12, PAL.gold, 2.0, 'CRIT', 0.04, 0.3)
+      ringDust(p, x, y + 0.15, z, r * 1.0, 14, PAL.teal, 2.0, 'CRIT', 0.05, 0.6)
+      burstDust(p, x, y + 0.4, z, 12, 0.1, r * 0.75, PAL.teal, PAL.whiteHot, 2.2, 1.2, 'CRIT')
+      fxParticle(p, 'END_ROD', x, y + 1.0, z, 8, 0.35, 0.5, 0.35, 0.04)
+      fxParticle(p, 'FIREWORK', x, y + 0.8, z, 7, 0.4, 0.4, 0.4, 0.05)
+      fxParticle(p, 'CRIT', x, y + 0.8, z, 6, 0.35, 0.35, 0.35, 0.12)
+      if (hits > 0) fxParticle(p, 'SWEEP_ATTACK', x, y + 0.5, z, 2, r * 0.35, 0.15, r * 0.35, 0.02)
+      fxSoundAt(p, 'ITEM_TRIDENT_RIPTIDE_2', 0.95, 1.15, x, y + 1, z)
+      fxSoundAt(p, 'ENTITY_GENERIC_EXPLODE', 0.95, 1.35, x, y, z)
+      fxSoundAt(p, 'BLOCK_ANVIL_LAND', 0.7, 1.3, x, y, z)
+      fxSoundAt(p, 'BLOCK_AMETHYST_BLOCK_CHIME', 0.6, 1.25, x, y, z)
+      fxFlash(p, { x: x, y: y, z: z }, PAL.gold, PAL.teal, 0.06, 150, 1.0, 'hit', VFX_RADIUS)
+      shakeNear(p, 0.7, 200, 0)
+      return
+    }
     castEmblem(p, x, y + 0.05, z, r * 0.78, PAL.teal, PAL.mint, 'diamond')
     // 하늘 → 지면 수직 빗줄기 14줄 (위 청록 → 아래 금빛 촉)
     for (i = 0; i < 14; i++) {
@@ -1446,7 +1518,9 @@
     shakeNear(p, 0.5, 170, 0)
   }
 
-  // Lv.20 속박 덩굴 — 바닥에서 위로 감겨 올라오는 에메랄드 덩굴 나선 5줄 (잎 끝 포함)
+  // Lv.20 단궁 · 회피 덤블링 / 장궁 · 속박 덩굴
+  //   · 단궁(shortbow): 출발 자리 금빛 둔화 덫 + 뒤로 빠지는 민트 도약 궤적
+  //   · 장궁(longbow)/style 없음: 기존 에메랄드 덩굴 나선 5줄
   function fxVineSnare(p, phase, info) {
     var pp = posOf(p)
     if (!pp) return
@@ -1456,7 +1530,56 @@
     var r = info ? num(info.radius, 4.5) : 4.5
     if (!(r > 1)) r = 4.5
     var hits = info ? num(info.hits, 0) : 0
+    var vnStyle = (info && info.style) ? String(info.style) : ''
     var k, a, tx, tz
+    if (vnStyle === 'shortbow') {
+      var vtX = info ? num(info.toX, x) : x
+      var vtY = info ? num(info.toY, y) : y
+      var vtZ = info ? num(info.toZ, z) : z
+      var vdx = vtX - x, vdz = vtZ - z
+      var vlen = sqrtSafe(vdx * vdx + vdz * vdz)
+      var vux = vlen > 0.001 ? vdx / vlen : 0
+      var vuz = vlen > 0.001 ? vdz / vlen : -1
+      var vpx = -vuz, vpz = vux
+      // 출발 자리 둔화 덫 — 금빛 속박 원 + 민트 가시 고리
+      castEmblem(p, x, y + 0.05, z, r * 0.85, PAL.gold, PAL.mint, 'hex')
+      ringDust(p, x, y + 0.10, z, r * 0.95, 16, PAL.gold, 2.0, 'CRIT', 0.04, 0.15)
+      ringDust(p, x, y + 0.14, z, r * 0.55, 10, PAL.mint, 1.5, 'END_ROD', 0.03, 0.45)
+      var vi, vf, va, vf2, chx, chz
+      for (vi = 0; vi < 6; vi++) {
+        va = vi * Math.PI * 2 / 6 + 0.3
+        dPoint(p, PAL.emerald, x + cosSafe(va) * r * 0.72, y + 0.3, z + sinSafe(va) * r * 0.72, 1.5, 'CRIT')
+      }
+      if (info && num(info.moved, 0) > 0) {
+        // 도약 궤적 — 뒤로 빼는 민트 잔상 + 속도 화살표
+        for (vi = 1; vi <= 10; vi++) {
+          vf = vi / 10
+          dPoint(p, (vi % 2 === 0 ? PAL.mint : PAL.emerald), x + vdx * vf, y + 0.95 + sinSafe(vf * Math.PI) * 0.35, z + vdz * vf, 1.6, 'END_ROD')
+        }
+        lineDust(p, x, y + 0.95, z, vtX, vtY + 0.95, vtZ, 8, PAL.white, 1.0, 'CRIT')
+        for (vi = 0; vi < 3; vi++) {
+          vf2 = 0.25 + vi * 0.22
+          chx = x + vdx * vf2
+          chz = z + vdz * vf2
+          lineDust(p, chx - vpx * 0.28, y + 1.1, chz - vpz * 0.28, chx + vux * 0.32, y + 1.1, chz + vuz * 0.32, 2, PAL.mint, 1.3, 'END_ROD')
+          lineDust(p, chx + vpx * 0.28, y + 1.1, chz + vpz * 0.28, chx + vux * 0.32, y + 1.1, chz + vuz * 0.32, 2, PAL.mint, 1.3, 'END_ROD')
+        }
+        ringDust(p, vtX, vtY + 0.12, vtZ, 0.62, 10, PAL.mint, 1.5, 'CLOUD', 0.02, 0)
+        burstDust(p, vtX, vtY + 0.4, vtZ, 8, 0.05, 0.45, PAL.emerald, PAL.mint, 1.6, 0.9, 'CLOUD')
+        fxParticle(p, 'CLOUD', vtX, vtY + 0.3, vtZ, 5, 0.3, 0.12, 0.3, 0.03)
+        fxSoundAt(p, 'ITEM_TRIDENT_RIPTIDE_1', 0.9, 1.45, vtX, vtY, vtZ)
+      }
+      burstDust(p, x, y + 0.35, z, 10, 0.1, r * 0.55, PAL.gold, PAL.mint, 1.9, 1.1, 'CRIT')
+      fxParticle(p, 'CRIT', x, y + 0.7, z, 6, r * 0.3, 0.3, r * 0.3, 0.1)
+      fxParticle(p, 'END_ROD', x, y + 0.5, z, 5, r * 0.3, 0.2, r * 0.3, 0.02)
+      fxSoundAt(p, 'ENTITY_PLAYER_ATTACK_SWEEP', 1.0, 1.35, x, y, z)
+      fxSoundAt(p, 'BLOCK_SNOW_BREAK', 0.9, 1.2, x, y, z)
+      fxSoundAt(p, 'BLOCK_NOTE_BLOCK_CHIME', 0.65, 1.5, x, y, z)
+      fxSoundAt(p, 'ENTITY_EXPERIENCE_ORB_PICKUP', 0.55, 1.6, x, y, z)
+      fxFlash(p, { x: x, y: y, z: z }, PAL.gold, PAL.mint, 0.06, 140, 0.8, 'hit', VFX_RADIUS)
+      shakeNear(p, 0.35, 140, 0)
+      return
+    }
     castEmblem(p, x, y + 0.05, z, r * 0.72, PAL.emerald, PAL.jade, 'hex')
     // 위로 감겨 올라오는 덩굴 나선 5줄 — 바닥 바깥 반지름에서 위로 좁혀지며 1.35바퀴
     for (k = 0; k < 5; k++) {
@@ -1488,10 +1611,56 @@
     shakeNear(p, 0.45, 160, 0)
   }
 
-  // Lv.30 성운 유성시 (궁극기) — 거대 별빛 코어(별 2겹+방사) + 궤적 나선 꼬리 + 확산 링 3겹
+  // Lv.30 단궁 · 바람의 환무 (궁극기) / 장궁 · 성운 천공시 (궁극기)
+  //   · 단궁(shortbow): 주변 360° 12방향 고속 민트 화살 폭풍 + 바람 회오리 이중 나선
+  //   · 장궁(longbow)/style 없음: 거대 별빛 코어 + 궤적 나선 꼬리 + 확산 링 3겹
   function fxStarMeteor(p, phase, info) {
     var pp = posOf(p)
     if (!pp) return
+    var smStyle = (info && info.style) ? String(info.style) : ''
+    if (smStyle === 'shortbow') {
+      var pcx = info ? num(info.x, pp.x) : pp.x
+      var pcy = info ? num(info.y, pp.y + 1.0) : pp.y + 1.0
+      var pcz = info ? num(info.z, pp.z) : pp.z
+      var pr = info ? num(info.radius, 5.5) : 5.5
+      var pgy = pcy - 1.0
+      var phits = info ? num(info.hits, 0) : 0
+      castEmblem(p, pcx, pgy + 0.05, pcz, 1.8, PAL.mint, PAL.emerald, 'diamond')
+      var qi, qk, qa, qf, qx0, qz0, qx1, qz1
+      for (qi = 0; qi < 12; qi++) {
+        qa = qi * Math.PI * 2 / 12 + 0.13
+        qx0 = pcx + cosSafe(qa) * 1.15
+        qz0 = pcz + sinSafe(qa) * 1.15
+        qx1 = pcx + cosSafe(qa) * (pr * 0.92)
+        qz1 = pcz + sinSafe(qa) * (pr * 0.92)
+        for (qk = 0; qk < 3; qk++) {
+          qf = (qk + 1) / 3
+          dPoint(p, (qi % 3 === 0 ? PAL.mint : (qi % 3 === 1 ? PAL.emerald : PAL.teal)), qx0 + (qx1 - qx0) * qf, pcy + 0.25 - qf * 0.25, qz0 + (qz1 - qz0) * qf, (qk === 2 ? 2.0 : 1.5), (qk === 2 ? 'END_ROD' : 'CRIT'))
+        }
+      }
+      spiralDust(p, pcx, pgy + 0.12, pcz, pr * 0.95, pr * 0.2, 1.35, 18, 2.6, PAL.mint, 1.9, 'CLOUD', 0)
+      spiralDust(p, pcx, pgy + 0.18, pcz, pr * 0.7, pr * 0.15, 1.1, 12, 2.2, PAL.teal, 1.5, 'END_ROD', Math.PI)
+      ringDust(p, pcx, pgy + 0.10, pcz, pr * 0.32, 8, PAL.mint, 1.7, 'END_ROD', 0.03, 0)
+      ringDust(p, pcx, pgy + 0.12, pcz, pr * 0.64, 12, PAL.emerald, 2.1, 'CRIT', 0.05, 0.3)
+      ringDust(p, pcx, pgy + 0.15, pcz, pr * 0.98, 18, PAL.mint, 2.0, 'CRIT', 0.06, 0.6)
+      starDust(p, pcx, pcy, pcz, 0.9, 6, PAL.gold, 1.6, 'FIREWORK', 0.2)
+      starDust(p, pcx, pcy, pcz, 0.55, 4, PAL.white, 1.3, 'END_ROD', 0.05)
+      burstDust(p, pcx, pcy, pcz, 14, 0.12, 1.1, PAL.emerald, PAL.whiteHot, 2.2, 1.2, 'CRIT')
+      fxParticle(p, 'CLOUD', pcx, pgy + 0.35, pcz, 6, pr * 0.5, 0.12, pr * 0.5, 0.04)
+      fxParticle(p, 'CRIT', pcx, pcy, pcz, 7, pr * 0.35, 0.5, pr * 0.35, 0.14)
+      fxParticle(p, 'END_ROD', pcx, pcy, pcz, 6, pr * 0.3, 0.4, pr * 0.3, 0.03)
+      fxParticle(p, 'FIREWORK', pcx, pcy, pcz, 5, 0.5, 0.4, 0.5, 0.06)
+      fxParticle(p, 'FLASH', pcx, pcy, pcz, 1, 0, 0, 0, 0)
+      if (phits > 0) fxParticle(p, 'SWEEP_ATTACK', pcx, pgy + 0.5, pcz, 2, pr * 0.3, 0.15, pr * 0.3, 0.02)
+      fxSound(p, 'ENTITY_ARROW_SHOOT', 1.45, 1.5)
+      fxSound(p, 'ENTITY_ARROW_SHOOT', 1.35, 1.75)
+      fxSound(p, 'FIREWORK_ROCKET_TWINKLE', 0.75, 1.7)
+      fxSound(p, 'BLOCK_AMETHYST_BLOCK_CHIME', 0.85, 1.75)
+      fxSound(p, 'BLOCK_BEACON_ACTIVATE', 0.5, 1.6)
+      fxFlash(p, { x: pcx, y: pgy, z: pcz }, PAL.mint, PAL.emerald, 0.15, 260, 2.2, 'ult', VFX_RADIUS)
+      shakeNear(p, 0.55, 260, 26)
+      return
+    }
     var sx = info ? num(info.sx, pp.x) : pp.x
     var sy = info ? num(info.sy, pp.y + 1.5) : pp.y + 1.5
     var sz = info ? num(info.sz, pp.z) : pp.z
@@ -1553,6 +1722,8 @@
     fxSoundAt(p, 'BLOCK_AMETHYST_BLOCK_CHIME', 1.1, 1.5, ex, ey, ez)
     fxSound(p, 'BLOCK_BEACON_ACTIVATE', 0.8, 1.5)
     fxFlash(p, { x: ex, y: ey - 1, z: ez }, PAL.teal, PAL.emerald, 0.15, 240, 2.3, 'ult', VFX_RADIUS)
+    // 28칸 사거리 끝점이 시전자로부터 24칸 밖이면 끝점 플래시가 닿지 않는다 — 시전자 중심으로도 한 번 보낸다(궁극기 비네트 보장)
+    fxFlash(p, { x: pp.x, y: pp.y, z: pp.z }, PAL.teal, PAL.emerald, 0.15, 240, 2.3, 'ult', VFX_RADIUS)
     shakeNear(p, 1.1, 280, 24)
   }
 
@@ -1915,6 +2086,7 @@
     venom_flurry: 1, smoke_veil: 1, abyss_exec: 1,
     venom_flurry_dual: 1, smoke_veil_dual: 1, abyss_exec_dual: 1,
     gale_rain: 1, vine_snare: 1, star_meteor: 1,
+    gale_rain_longbow: 1, vine_snare_longbow: 1, star_meteor_longbow: 1,
     frost_lance: 1, meteor_fall: 1, thunder_storm: 1,
     pure_talisman: 1, spirit_totem: 1, immortal_palace: 1
   }
@@ -1940,6 +2112,11 @@
     if (id.length > 11 && id.substring(id.length - 11) === '_greatsword') {
       id = id.substring(0, id.length - 11)
       if (!args.style) args.style = 'greatsword'
+    }
+    // 장궁 id(_longbow) 로 직접 들어와도 같은 fx 함수에 style:'longbow' 로 연결한다
+    if (id.length > 8 && id.substring(id.length - 8) === '_longbow') {
+      id = id.substring(0, id.length - 8)
+      if (!args.style) args.style = 'longbow'
     }
     SEED = nextSeed()
     RNG = SEED

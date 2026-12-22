@@ -1207,6 +1207,53 @@
     var len = info ? num(info.wallT, 24) : 24
     if (!(len > 0.5)) len = 24
     if (len > 28) len = 28
+    var pStyle = (info && info.style) ? String(info.style) : ''
+    if (pStyle === 'shortbow') {
+      // 단궁 · 속사 연발 — 빠른 2연속 화살: 위·아래 두 줄의 가는 민트 화살 궤적 + 경쾌한 바람 스파크
+      var sPos = pos
+      var sEye = eyeY
+      var sDx = d.x, sDy = d.y, sDz = d.z
+      var sLen = len
+      if (sLen > 20) sLen = 20
+      var sAng = Math.atan2(sDz, sDx)
+      castEmblem(p, sPos.x, sPos.y + 0.05, sPos.z, 1.3, PAL.mint, PAL.emerald, 'diamond')
+      var ssK, ssI, offY, tt, arrowCol
+      for (ssK = 0; ssK < 2; ssK++) {
+        offY = (ssK === 0) ? 0.10 : -0.10
+        arrowCol = (ssK === 0) ? PAL.mint : PAL.emerald
+        for (ssI = 1; ssI <= 11; ssI++) {
+          tt = sLen * ssI / 11
+          dPoint(p, arrowCol, sPos.x + sDx * tt, sEye + sDy * tt + offY, sPos.z + sDz * tt, 1.25, 'END_ROD')
+          if (ssI % 2 === 0) dPoint(p, PAL.white, sPos.x + sDx * tt, sEye + sDy * tt + offY, sPos.z + sDz * tt, 0.9, 'CRIT')
+        }
+        dPoint(p, PAL.gold, sPos.x + sDx * sLen, sEye + sDy * sLen + offY, sPos.z + sDz * sLen, 1.5, 'FIREWORK')
+      }
+      arcDust(p, sPos.x, sEye, sPos.z, 0.72, sAng - 0.55, sAng + 0.55, 8, PAL.mint, 1.5, 'END_ROD', 0.05, 0)
+      for (ssI = 1; ssI <= 5; ssI++) {
+        tt = sLen * ssI / 5
+        dPoint(p, PAL.teal, sPos.x + sDx * tt + 0.16, sEye + sDy * tt + 0.26, sPos.z + sDz * tt, 1.1, 'END_ROD')
+        dPoint(p, PAL.mint, sPos.x + sDx * tt - 0.16, sEye + sDy * tt - 0.24, sPos.z + sDz * tt, 1.1, 'END_ROD')
+      }
+      burstDust(p, sPos.x + sDx * 0.8, sEye + sDy * 0.8, sPos.z + sDz * 0.8, 8, 0.05, 0.35, PAL.emerald, PAL.mint, 1.5, 0.9, 'CRIT')
+      fxParticle(p, 'SWEEP_ATTACK', sPos.x + sDx * 0.7, sEye, sPos.z + sDz * 0.7, 2, 0.08, 0.04, 0.08, 0.0)
+      fxParticle(p, 'CRIT', sPos.x + sDx * 0.8, sEye, sPos.z + sDz * 0.8, 3, 0.08, 0.08, 0.08, 0.02)
+      fxSound(p, 'ENTITY_ARROW_SHOOT', 1.3, 1.6)
+      fxSound(p, 'ENTITY_ARROW_SHOOT', 1.2, 1.35)
+      fxSound(p, 'BLOCK_NOTE_BLOCK_CHIME', 0.45, 1.9)
+      if (info && num(info.hits, 0) > 0) {
+        var shx = num(info.x, sPos.x + sDx * sLen)
+        var shy = num(info.y, sEye + sDy * sLen)
+        var shz = num(info.z, sPos.z + sDz * sLen)
+        ringDust(p, shx, shy, shz, 0.55, 8, PAL.mint, 1.4, 'END_ROD', 0.03, 0)
+        ringDust(p, shx, shy, shz, 0.95, 10, PAL.emerald, 1.5, 'CRIT', 0.05, 0.4)
+        burstDust(p, shx, shy, shz, 8, 0.05, 0.5, PAL.emerald, PAL.mint, 1.5, 0.9, 'CRIT')
+        fxParticle(p, 'ENCHANTED_HIT', shx, shy, shz, 4, 0.25, 0.3, 0.25, 0.16)
+        fxSoundAt(p, 'ENTITY_ARROW_HIT', 1.05, 1.35, shx, shy, shz)
+        fxFlash(p, { x: shx, y: shy - 1.0, z: shz }, PAL.mint, PAL.emerald, 0.05, 120, 0.7, 'hit', VFX_RADIUS)
+      }
+      shakeNear(p, 0.28, 120, 0)
+      return
+    }
     var k, t, f, ang, rad, ox, oz
     var ux, uy, uz, ul, vx, vy, vz
     castEmblem(p, pos.x, pos.y + 0.05, pos.z, 1.6, PAL.teal, PAL.mint, 'diamond')
@@ -1281,7 +1328,7 @@
     try { if (typeof p.getXRot === 'function') pitch = Number(p.getXRot()) || 0 } catch (e2) {}
     var rays = info ? Math.max(1, Math.floor(num(info.rays, 3))) : 3
     if (rays > 5) rays = 5
-    var spread = 14
+    var spread = info ? num(info.spreadDeg, 14) : 14
     var cp = cosSafe(pitch * Math.PI / 180)
     var sp = sinSafe(pitch * Math.PI / 180)
     var r, k, s, off, yaw, dx, dy, dz, bx, by, bz, tipx, tipz
@@ -1290,6 +1337,68 @@
     var baseAng = Math.atan2(dz0, dx0)
     if (!isFinite(baseAng)) baseAng = Math.PI / 2
     var fanSpan = (spread * rays + 12) * Math.PI / 180
+    var mStyle = (info && info.style) ? String(info.style) : ''
+    if (mStyle === 'shortbow') {
+      // 단궁 · 부채꼴 난사 — 넓은 5갈래 부채꼴 연사: 갈래마다 짧은 민트 화살 + 큰 부채꼴 섬광
+      castEmblem(p, pos.x, pos.y + 0.05, pos.z, 1.5, PAL.mint, PAL.emerald, 'diamond')
+      var fR, fK, fS, fOff, fYaw, fdx, fdy, fdz
+      for (fR = 0; fR < rays; fR++) {
+        fOff = (fR - (rays - 1) / 2) * spread * Math.PI / 180
+        fYaw = yaw0 * Math.PI / 180 + fOff
+        fdx = -sinSafe(fYaw) * cp; fdy = -sp; fdz = cosSafe(fYaw) * cp
+        for (fK = 1; fK <= 9; fK++) {
+          fS = 11.0 * fK / 9
+          dPoint(p, (fK % 2 === 0) ? PAL.mint : PAL.emerald, pos.x + fdx * fS, eyeY + fdy * fS, pos.z + fdz * fS, 1.5, 'CRIT')
+        }
+        dPoint(p, PAL.gold, pos.x + fdx * 11.6, eyeY + fdy * 11.6, pos.z + fdz * 11.6, 1.5, 'FIREWORK')
+        dPoint(p, PAL.mint, pos.x + fdx * 1.2 + 0.07, eyeY + fdy * 1.2 + 0.15, pos.z + fdz * 1.2, 1.1, 'END_ROD')
+        dPoint(p, PAL.emerald, pos.x + fdx * 1.2 - 0.07, eyeY + fdy * 1.2 - 0.1, pos.z + fdz * 1.2, 1.1, 'END_ROD')
+      }
+      arcDust(p, pos.x, eyeY - 0.15, pos.z, 1.0, baseAng - fanSpan / 2, baseAng + fanSpan / 2, 14, PAL.mint, 1.9, 'CRIT')
+      arcDust(p, pos.x, eyeY - 0.15, pos.z, 0.62, baseAng - fanSpan / 2, baseAng + fanSpan / 2, 10, PAL.gold, 1.3, 'END_ROD')
+      fxParticle(p, 'SWEEP_ATTACK', pos.x, eyeY - 0.2, pos.z, 3, 0.3, 0.1, 0.3, 0.0)
+      fxParticle(p, 'CLOUD', pos.x, eyeY - 0.4, pos.z, 4, 0.25, 0.1, 0.25, 0.02)
+      fxSound(p, 'ENTITY_ARROW_SHOOT', 1.3, 1.2)
+      fxSound(p, 'ENTITY_ARROW_SHOOT', 1.15, 1.45)
+      fxSound(p, 'FIREWORK_ROCKET_TWINKLE', 0.5, 1.7)
+      if (info && num(info.hits, 0) > 0) {
+        fxSound(p, 'ENTITY_ARROW_HIT', 0.9, 1.25)
+        fxFlash(p, pos, PAL.mint, PAL.emerald, 0.05, 120, 0.55, 'hit', VFX_RADIUS)
+      }
+      shakeNear(p, 0.32, 140, 0)
+      return
+    }
+    if (mStyle === 'longbow') {
+      // 장궁 · 폭풍 쌍시 — 좁은 각도 2발 집중 저격: 굵은 청록 쌍시선 + 별 고리
+      castEmblem(p, pos.x, pos.y + 0.05, pos.z, 1.4, PAL.teal, PAL.white, 'diamond')
+      var lR, lK, lS, lOff, lYaw, ldx, ldy, ldz, loffY
+      for (lR = 0; lR < rays; lR++) {
+        lOff = (lR - (rays - 1) / 2) * spread * Math.PI / 180
+        lYaw = yaw0 * Math.PI / 180 + lOff
+        ldx = -sinSafe(lYaw) * cp; ldy = -sp; ldz = cosSafe(lYaw) * cp
+        for (lK = 1; lK <= 13; lK++) {
+          lS = 18.0 * lK / 13
+          loffY = (lR === 0) ? 0.08 : -0.08
+          dPoint(p, (lK % 2 === 0) ? PAL.teal : PAL.white, pos.x + ldx * lS, eyeY + ldy * lS + loffY, pos.z + ldz * lS, 1.8, 'END_ROD')
+          if (lK % 3 === 0) dPoint(p, PAL.mint, pos.x + ldx * lS + 0.1, eyeY + ldy * lS - loffY, pos.z + ldz * lS - 0.1, 1.2, 'CRIT')
+        }
+        dPoint(p, PAL.gold, pos.x + ldx * 19.0, eyeY + ldy * 19.0, pos.z + ldz * 19.0, 1.8, 'FIREWORK')
+      }
+      ringDust(p, pos.x + dx0 * 2.0, eyeY, pos.z + dz0 * 2.0, 0.55, 10, PAL.teal, 1.5, 'END_ROD', 0.02, 0)
+      starDust(p, pos.x + dx0 * 2.2, eyeY, pos.z + dz0 * 2.2, 0.35, 4, PAL.white, 1.2, 'END_ROD', 0.3)
+      burstDust(p, pos.x + dx0 * 0.6, eyeY, pos.z + dz0 * 0.6, 10, 0.05, 0.4, PAL.teal, PAL.white, 1.6, 0.9, 'CRIT')
+      fxParticle(p, 'SWEEP_ATTACK', pos.x, eyeY - 0.2, pos.z, 2, 0.18, 0.08, 0.18, 0.0)
+      fxParticle(p, 'ENCHANTED_HIT', pos.x, eyeY, pos.z, 4, 0.2, 0.15, 0.2, 0.05)
+      fxSound(p, 'ENTITY_ARROW_SHOOT', 1.45, 0.95)
+      fxSound(p, 'ITEM_TRIDENT_THROW', 0.75, 1.25)
+      fxSound(p, 'FIREWORK_ROCKET_TWINKLE', 0.55, 1.35)
+      if (info && num(info.hits, 0) > 0) {
+        fxSound(p, 'ENTITY_ARROW_HIT', 1.0, 0.95)
+        fxFlash(p, pos, PAL.teal, PAL.white, 0.05, 130, 0.65, 'hit', VFX_RADIUS)
+      }
+      shakeNear(p, 0.45, 170, 0)
+      return
+    }
     castEmblem(p, pos.x, pos.y + 0.05, pos.z, 1.55, PAL.emerald, PAL.gold, 'diamond')
     for (r = 0; r < rays; r++) {
       off = (r - (rays - 1) / 2) * spread * Math.PI / 180

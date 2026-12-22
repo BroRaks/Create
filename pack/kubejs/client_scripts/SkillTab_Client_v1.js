@@ -429,7 +429,9 @@
       rogue_single: ST.defaultSlots(),
       rogue_dual: ST.defaultSlots(),
       warrior_shield: ST.defaultSlots(),
-      warrior_greatsword: ST.defaultSlots()
+      warrior_greatsword: ST.defaultSlots(),
+      archer_shortbow: ST.defaultSlots(),
+      archer_longbow: ST.defaultSlots()
     }
   }
   var TREE_DEFAULT = ST.TREE_DEFAULT || 'default'
@@ -437,11 +439,14 @@
   var TREE_DUAL = ST.TREE_DUAL || 'rogue_dual'
   var TREE_SHIELD = ST.TREE_SHIELD || 'warrior_shield'
   var TREE_GREATSWORD = ST.TREE_GREATSWORD || 'warrior_greatsword'
-  var EXTRA_TREE_KEYS = [TREE_SINGLE, TREE_DUAL, TREE_SHIELD, TREE_GREATSWORD]
+  var TREE_ARCHER_SHORT = ST.TREE_ARCHER_SHORT || 'archer_shortbow'
+  var TREE_ARCHER_LONG = ST.TREE_ARCHER_LONG || 'archer_longbow'
+  var EXTRA_TREE_KEYS = [TREE_SINGLE, TREE_DUAL, TREE_SHIELD, TREE_GREATSWORD, TREE_ARCHER_SHORT, TREE_ARCHER_LONG]
   var trees = freshTrees()
   var activeTreeKey = TREE_DEFAULT
   var rogueViewStyle = ''          // '' = 현재 자세 자동 · 'single'/'dual' = 유저가 탭으로 고른 견본
   var warriorViewStyle = ''        // '' = 현재 자세 자동 · 'shield'/'greatsword' = 유저가 탭으로 고른 견본
+  var archerViewStyle = ''         // '' = 현재 자세 자동 · 'shortbow'/'longbow' = 유저가 탭으로 고른 견본
   var slots = trees[TREE_DEFAULT]
   var captureSlot = 0
   var captureWarnSlot = 0
@@ -604,6 +609,29 @@
     }
     return out
   }
+  // 예전 저장 파일(슬롯 하나뿐)에서 궁수 단궁/장궁 트리를 만들어 준다 — 같은 키 세팅을 두 트리에 복사
+  //   (스킬 id 는 각 트리에 맞는 id 로 바꿈: pierce_shot → 단궁 pierce_shot / 장궁 pierce_shot_longbow)
+  function mapArcherTreeFrom(sourceSlots, style) {
+    var out = ST.defaultSlots()
+    var AS = (typeof global !== 'undefined' && global) ? global.RpgArcherStyle : null
+    var i, src, dst, id, mapped
+    for (i = 0; i < out.length && i < sourceSlots.length; i++) {
+      src = sourceSlots[i]
+      dst = out[i]
+      if (!src || !src.skill) continue
+      id = String(src.skill)
+      mapped = ''
+      if (AS && typeof AS.isArcherSkillId === 'function' && AS.isArcherSkillId(id)) {
+        mapped = AS.idFor(AS.baseIdOf(id), style)
+      }
+      if (!mapped) continue
+      dst.skill = mapped
+      dst.keyType = src.keyType
+      dst.keyCode = src.keyCode
+      dst.keyLabel = src.keyLabel
+    }
+    return out
+  }
   function applyCfgText(text) {
     var data = null
     try { data = JSON.parse(String(text)) } catch (e0) { data = null }
@@ -618,22 +646,30 @@
     var nextDual = null
     var nextShield = null
     var nextGsword = null
+    var nextAShort = null
+    var nextALong = null
     if (tr) {
       if (tr.rogue_single && tr.rogue_single.length) nextSingle = parseSlotArray(tr.rogue_single)
       if (tr.rogue_dual && tr.rogue_dual.length) nextDual = parseSlotArray(tr.rogue_dual)
       if (tr.warrior_shield && tr.warrior_shield.length) nextShield = parseSlotArray(tr.warrior_shield)
       if (tr.warrior_greatsword && tr.warrior_greatsword.length) nextGsword = parseSlotArray(tr.warrior_greatsword)
+      if (tr.archer_shortbow && tr.archer_shortbow.length) nextAShort = parseSlotArray(tr.archer_shortbow)
+      if (tr.archer_longbow && tr.archer_longbow.length) nextALong = parseSlotArray(tr.archer_longbow)
     }
     if (!nextSingle) nextSingle = mapRogueTreeFrom(nextDefault, 'single')
     if (!nextDual) nextDual = mapRogueTreeFrom(nextDefault, 'dual')
     if (!nextShield) nextShield = mapWarriorTreeFrom(nextDefault, 'shield')
     if (!nextGsword) nextGsword = mapWarriorTreeFrom(nextDefault, 'greatsword')
+    if (!nextAShort) nextAShort = mapArcherTreeFrom(nextDefault, 'shortbow')
+    if (!nextALong) nextALong = mapArcherTreeFrom(nextDefault, 'longbow')
     var nt = {}
     nt[TREE_DEFAULT] = nextDefault
     nt[TREE_SINGLE] = nextSingle
     nt[TREE_DUAL] = nextDual
     nt[TREE_SHIELD] = nextShield
     nt[TREE_GREATSWORD] = nextGsword
+    nt[TREE_ARCHER_SHORT] = nextAShort
+    nt[TREE_ARCHER_LONG] = nextALong
     trees = nt
     if (!trees[activeTreeKey]) activeTreeKey = TREE_DEFAULT
     slots = trees[activeTreeKey]
@@ -872,6 +908,14 @@
     }
     return 'shield'
   }
+  // 궁수 현재 활 자세 — RpgArcherStyle_Shared_v1.js 단일 출처(읽기 전용)
+  function archerStanceNow() {
+    var AS = gObj('RpgArcherStyle')
+    if (AS && typeof AS.styleOfPlayer === 'function') {
+      try { return String(AS.styleOfPlayer(mc ? mc.player : null) || 'longbow') } catch (eA0) {}
+    }
+    return 'longbow'
+  }
   function skillById(id) {
     var S = gObj('RpgSkill')
     if (!S || typeof S.byId !== 'function') return null
@@ -934,6 +978,17 @@
     if (skill.id === 'venom_flurry_dual') return '4타 합 ' + (v * 4).toFixed(1)
     if (skill.id === 'abyss_exec') return '단일 예상 ' + v.toFixed(1)
     if (skill.id === 'abyss_exec_dual') return '3타 합 ' + (v * 3).toFixed(1)
+    // 궁수 단궁 / 장궁 — 서로 다른 타수·기동·포격 안내
+    if (skill.id === 'pierce_shot') return '2타 합 ' + (v * 2).toFixed(1)
+    if (skill.id === 'pierce_shot_longbow') return '관통 1타 ' + v.toFixed(1)
+    if (skill.id === 'multi_shot') return '5갈래 최대 ' + (v * 5).toFixed(1)
+    if (skill.id === 'multi_shot_longbow') return '2발 합 ' + (v * 2).toFixed(1)
+    if (skill.id === 'gale_rain') return '3파도 합 ' + (v * 3).toFixed(1)
+    if (skill.id === 'gale_rain_longbow') return '포격 ' + v.toFixed(1)
+    if (skill.id === 'vine_snare') return '덫 ' + v.toFixed(1) + ' · 이속 II 3초'
+    if (skill.id === 'vine_snare_longbow') return '속박 ' + v.toFixed(1) + ' · 둔화 III 4초'
+    if (skill.id === 'star_meteor') return '2연속 합 ' + (v * 2).toFixed(1)
+    if (skill.id === 'star_meteor_longbow') return '관통 ' + v.toFixed(1) + ' + 확산 ' + (v * 1.3 / 2.1).toFixed(1)
     return '예상 피해 ' + v.toFixed(1)
   }
 
@@ -993,7 +1048,9 @@
       ? '· 도적 스킬트리 [단도/쌍도] · 슬롯 5칸 · RRPG 전용 단축키'
       : ((stHead && stHead.job === 'warrior')
         ? '· 전사 스킬트리 [검방/대검] · 슬롯 5칸 · RRPG 전용 단축키'
-        : '· 직업 스킬 5종 · 슬롯 · RRPG 전용 단축키')
+        : ((stHead && stHead.job === 'archer')
+          ? '· 궁수 스킬트리 [단궁/장궁] · 슬롯 5칸 · RRPG 전용 단축키'
+          : '· 직업 스킬 5종 · 슬롯 · RRPG 전용 단축키'))
     drawStr(g, font, headSub, Math.round(WX + 36 + tw + 8), 16, C.inkSoft, false)
     // 2026-12-22 법사 전용 안내 — 스킬 키로 선택(프라이밍) → 우클릭 캐스팅 발동
     if (stHead && stHead.job === 'mage') {
@@ -1266,6 +1323,54 @@
     var hint = (String(viewStyle) === 'greatsword') ? '대검 스킬 5노드' : '검방 스킬 5노드'
     drawRightStr(g, font, hint, LX + LW, ROGUE_TAB_Y + 3, JC.inkFaint, false)
   }
+  // ── 궁수 전용 — 현재 자세 띠 · [단궁 트리]/[장궁 트리] 탭 · 5노드 연결 트리 ──
+  function drawJobStripArcher(g, font, st, stance) {
+    var x = LX, y = ROGUE_JOB_Y, w = LW, h = ROGUE_JOB_H
+    roundRect(g, x, y, w, h, 5, JC.cardHi, JC.line)
+    fillRect(g, x + 5, y + 1, w - 10, 1, JC.hiLine)
+    if (!txIcon(g, 'skill', x + 7, y + 6, 16)) fillRect(g, x + 10, y + 9, 10, 10, JC.sage)
+    var job = (st && st.job) ? rpgJob(st.job) : null
+    var level = st ? (Number(st.level) || 1) : 1
+    var title = job ? job.label : '궁수'
+    drawTextScaled(g, font, title, x + 27, y + 4, 1.15, JC.ink, false)
+    var tw = strW(font, title) * 1.15
+    drawStr(g, font, 'Lv.' + level, Math.round(x + 27 + tw + 6), y + 8, JC.sageDeep, false)
+    // 현재 자세 배지 — 활을 바꾸면 즉시 바뀐다 (단궁=민트 / 장궁=청록)
+    var slabel = '현재 자세: ' + ((stance === 'shortbow') ? '단궁' : '장궁')
+    var sbw = strW(font, slabel) + 12
+    var sbx = x + w - sbw - 5
+    var sbg = (stance === 'shortbow') ? (0xFF1E8A66 | 0) : (0xFF14606E | 0)
+    var sbe = (stance === 'shortbow') ? (0xFF145C44 | 0) : (0xFF0E3E48 | 0)
+    roundRect(g, sbx, y + 5, sbw, 14, 3, sbg, sbe)
+    drawCenterStr(g, font, slabel, sbx + sbw / 2, y + 8, JC.cream, false)
+    // 아래줄 — 패시브 + 마나
+    var sub = job ? ('패시브: ' + job.passive) : '궁수 스킬트리'
+    var manaTxt = ''
+    if (st && st.manaMax > 0) manaTxt = '마나 ' + Math.floor(Number(st.mana) || 0) + ' / ' + Math.floor(Number(st.manaMax) || 0)
+    var mw = manaTxt ? strW(font, manaTxt) : 0
+    if (manaTxt) drawRightStr(g, font, manaTxt, x + w - 8, y + 16, JC.inkSoft, false)
+    var subW = w - 35 - (mw > 0 ? (mw + 8) : 0)
+    if (subW > 30) drawFitLine(g, font, sub, x + 27, y + 16, subW, JC.inkSoft, 0.7)
+  }
+  function drawArcherTreeTabs(g, font, mx, my, pushClick, viewStyle) {
+    var defs = [
+      { style: 'shortbow', label: '단궁 트리' },
+      { style: 'longbow', label: '장궁 트리' }
+    ]
+    var i, tx, ty, sel, hov
+    for (i = 0; i < defs.length; i++) {
+      tx = LX + i * (ROGUE_TAB_W + ROGUE_TAB_GAP)
+      ty = ROGUE_TAB_Y
+      sel = (String(viewStyle) === defs[i].style)
+      hov = !sel && hit(mx, my, tx, ty, ROGUE_TAB_W, ROGUE_TAB_H)
+      roundRect(g, tx, ty, ROGUE_TAB_W, ROGUE_TAB_H, 3, sel ? JC.sage : (hov ? JC.paper : JC.cardHi), sel ? JC.sageDk : JC.line)
+      if (sel) fillRect(g, tx + 4, ty + 1, ROGUE_TAB_W - 8, 1, (0x44FFF9EC | 0))
+      drawCenterStr(g, font, defs[i].label, tx + ROGUE_TAB_W / 2, ty + 3, sel ? JC.cream : (hov ? JC.ink : JC.inkSoft), false)
+      if (!sel && pushClick) pushClick(tx, ty, ROGUE_TAB_W, ROGUE_TAB_H, 'tree:' + defs[i].style)
+    }
+    var hint = (String(viewStyle) === 'longbow') ? '장궁 스킬 5노드' : '단궁 스킬 5노드'
+    drawRightStr(g, font, hint, LX + LW, ROGUE_TAB_Y + 3, JC.inkFaint, false)
+  }
 
   function drawSlotCard(g, font, mx, my, pushClick, st, slot, topY) {
     var x = RX, y = topY, w = RW, h = SLOT_H
@@ -1331,6 +1436,7 @@
     drawBodyBg(g)
     var isRogue = !!(st && st.job === 'rogue')
     var isWarrior = !!(st && st.job === 'warrior')
+    var isArcher = !!(st && st.job === 'archer')
     var i, list
     if (isRogue) {
       var stance = rogueStanceNow()
@@ -1364,6 +1470,23 @@
       list = skillsOfJob('warrior', wView)
       for (i = 0; i < 5; i++) {
         drawSkillTreeCard(g, font, mx, my, pushClick, st, list.length > i ? list[i] : null, i, ROGUE_CARD_Y0 + i * (ROGUE_CARD_H + ROGUE_CARD_GAP), '전사')
+      }
+      drawRogueTreeSpine(g, list, st)
+    } else if (isArcher) {
+      var astance = archerStanceNow()
+      var aView = archerViewStyle ? archerViewStyle : astance
+      if (aView !== 'longbow') aView = 'shortbow'
+      var aTree = ST.treeIdOfStyle(aView, 'archer')
+      if (activeTreeKey !== aTree) {
+        slots = trees[aTree] || trees[TREE_DEFAULT]
+        activeTreeKey = aTree
+        cancelCapture()
+      }
+      drawJobStripArcher(g, font, st, astance)
+      drawArcherTreeTabs(g, font, mx, my, pushClick, aView)
+      list = skillsOfJob('archer', aView)
+      for (i = 0; i < 5; i++) {
+        drawSkillTreeCard(g, font, mx, my, pushClick, st, list.length > i ? list[i] : null, i, ROGUE_CARD_Y0 + i * (ROGUE_CARD_H + ROGUE_CARD_GAP), '궁수')
       }
       drawRogueTreeSpine(g, list, st)
     } else {
@@ -1531,6 +1654,10 @@
               warriorViewStyle = ts
               cancelCapture()
               playSfxSet('tab')
+            } else if (ts === 'shortbow' || ts === 'longbow') {
+              archerViewStyle = ts
+              cancelCapture()
+              playSfxSet('tab')
             }
             return true
           }
@@ -1587,6 +1714,7 @@
     captureWarnSlot = 0
     rogueViewStyle = ''   // 열 때는 항상 현재 무기 자세의 트리부터
     warriorViewStyle = ''
+    archerViewStyle = ''
     if (!cachedScreen) cachedScreen = makeScreen()
     var scr = cachedScreen
     currentScreen = scr
@@ -1628,6 +1756,7 @@
     try { st = rpgState() } catch (e0) { st = null }
     if (st && String(st.job || '') === 'rogue') return ST.treeIdOfStyle(rogueStanceNow())
     if (st && String(st.job || '') === 'warrior') return ST.treeIdOfStyle(warriorStanceNow(), 'warrior')
+    if (st && String(st.job || '') === 'archer') return ST.treeIdOfStyle(archerStanceNow(), 'archer')
     return TREE_DEFAULT
   }
   function gameplaySlots() {
@@ -1822,7 +1951,7 @@
         return 0
       }
       var pref = ST.preferredTreeOfSkill ? ST.preferredTreeOfSkill(s) : TREE_DEFAULT
-      var order = [pref, TREE_DEFAULT, TREE_SINGLE, TREE_DUAL, TREE_SHIELD, TREE_GREATSWORD]
+      var order = [pref, TREE_DEFAULT, TREE_SINGLE, TREE_DUAL, TREE_SHIELD, TREE_GREATSWORD, TREE_ARCHER_SHORT, TREE_ARCHER_LONG]
       var seen = {}
       var t, j, tk, list
       for (t = 0; t < order.length; t++) {
@@ -1840,7 +1969,7 @@
     ST.cli.treeOfSkill = function (id) {
       var s = String(id === undefined || id === null ? '' : id)
       if (!s) return ''
-      var order = [TREE_SINGLE, TREE_DUAL, TREE_SHIELD, TREE_GREATSWORD, TREE_DEFAULT]
+      var order = [TREE_SINGLE, TREE_DUAL, TREE_SHIELD, TREE_GREATSWORD, TREE_ARCHER_SHORT, TREE_ARCHER_LONG, TREE_DEFAULT]
       var t, j, list
       for (t = 0; t < order.length; t++) {
         list = trees[order[t]]
@@ -1861,17 +1990,24 @@
       viewStyle: function () {
         var st0 = rpgState()
         if (st0 && String(st0.job || '') === 'warrior') return warriorViewStyle || warriorStanceNow()
+        if (st0 && String(st0.job || '') === 'archer') return archerViewStyle || archerStanceNow()
         return rogueViewStyle || rogueStanceNow()
       },
       warriorViewStyle: function () { return warriorViewStyle || warriorStanceNow() },
+      archerViewStyle: function () { return archerViewStyle || archerStanceNow() },
       setView: function (style) {
         if (style === 'shield' || style === 'greatsword') { warriorViewStyle = style; return warriorViewStyle }
+        if (style === 'shortbow' || style === 'longbow') { archerViewStyle = style; return archerViewStyle }
         rogueViewStyle = (style === 'dual') ? 'dual' : ((style === 'single') ? 'single' : '')
         return rogueViewStyle
       },
       setWarriorView: function (style) {
         warriorViewStyle = (style === 'greatsword') ? 'greatsword' : ((style === 'shield') ? 'shield' : '')
         return warriorViewStyle
+      },
+      setArcherView: function (style) {
+        archerViewStyle = (style === 'longbow') ? 'longbow' : ((style === 'shortbow') ? 'shortbow' : '')
+        return archerViewStyle
       },
       trees: function () {
         var o = {}
@@ -1880,6 +2016,8 @@
         o[TREE_DUAL] = slotsSnapshot(TREE_DUAL)
         o[TREE_SHIELD] = slotsSnapshot(TREE_SHIELD)
         o[TREE_GREATSWORD] = slotsSnapshot(TREE_GREATSWORD)
+        o[TREE_ARCHER_SHORT] = slotsSnapshot(TREE_ARCHER_SHORT)
+        o[TREE_ARCHER_LONG] = slotsSnapshot(TREE_ARCHER_LONG)
         return o
       },
       slotsOf: function (treeId) { return slotsSnapshot(treeId) },
@@ -1943,6 +2081,7 @@
         slots = trees[TREE_DEFAULT]
         rogueViewStyle = ''
         warriorViewStyle = ''
+        archerViewStyle = ''
         captureSlot = 0
         captureWarnSlot = 0
         keyDebounce = {}
