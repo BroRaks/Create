@@ -314,15 +314,19 @@
     }
   }
   function drawPix(g, rows, pal, x, y) {
-    var r, c, ch, col
+    var r, c, ch, col, runCh, runStart
     for (r = 0; r < rows.length; r++) {
       var row = rows[r]
-      for (c = 0; c < row.length; c++) {
-        ch = row.charAt(c)
-        if (ch === '.') continue
-        col = pal[ch]
-        if (col === undefined) continue
-        fillRect(g, x + c, y + r, 1, 1, col)
+      runCh = null; runStart = 0
+      for (c = 0; c <= row.length; c++) {
+        ch = (c < row.length) ? row.charAt(c) : '.'
+        if (ch !== runCh) {
+          if (runCh !== null && runCh !== '.') {
+            col = pal[runCh]
+            if (col !== undefined) fillRect(g, x + runStart, y + r, c - runStart, 1, col)
+          }
+          runCh = ch; runStart = c
+        }
       }
     }
   }

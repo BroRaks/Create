@@ -189,8 +189,12 @@
     }
     return total
   }
+  var countsCache = { at: 0, hp: 0, mp: 0 }
   function countsNow() {
-    return { hp: countCat('heal'), mp: countCat('mana') }
+    var now = Date.now()
+    if ((now - countsCache.at) < 250) return { hp: countsCache.hp, mp: countsCache.mp }
+    countsCache = { at: now, hp: countCat('heal'), mp: countCat('mana') }
+    return { hp: countsCache.hp, mp: countsCache.mp }
   }
   function potionState() {
     var now = nowMs()
