@@ -1,6 +1,23 @@
 // kubejs/server_scripts/Shop_Server_v12.js
 // 이전 Shop_Server_v11.js 는 지우고 넣어 주세요. (Shop_Shared_v2.js / Shop_Client_v21.js 와 함께 사용)
 //
+// ── v25 (2026-12-22) — 상점 매입가 전반 5배 상향 (카탈로그 v24 → v25) ─────────
+//   형락님: "상점 경제 강화비용생각해서 수정해보자" · "사람들 돈이 벌려야 강화다던하니까"
+//   1) 매입가(sellPrice) > 0 품목 전부 ×5 · 구매가(buyPrice) > 0 품목도 같은 비율 ×5.
+//      강화 재료 5종(구매가 5,000/15,000/50,000/80,000/150,000 · 매입 0)과 유리판류(매입 0 · 구매가 그대로),
+//      판매 전용(구매 0)은 그대로다. 출석 보상·강화/수리 비용은 이번 작업에서 건드리지 않았다.
+//   2) 장비 34종 구매가는 이미 새 매입가의 2배 이상이라 유지(겉날개만 800,000 → 1,500,000).
+//   3) 팩의 바닐라·모드 jar 174종 + KubeJS 데이터 조합법 21,800여 개를 전수 검사
+//      (제작대·용광로·석재 절단기·Create 기계톱/분쇄/혼합/압착/사출/연성/양조·Farmer's Delight·Ratatouille 등,
+//       생활 숙련 판매 보너스 최대 150% 반영)에서 나온 가공 차익 구멍을 원료 구매가 상향으로 모두 막았다.
+//      · 가죽 120 · 거북 껍질 800 · 블레이즈 막대 1,200 · 마그마 블록 800 · 연결 틴티드 유리 120
+//      · 조약돌·돌·깊은슬레이트·응회암·자갈 35 · 모래·붉은 모래·사암류·화강암 40
+//      · 원목(참나무류·정글·아카시아) 100 · 원목(검은참나무·벚나무·맹그로브) 150
+//   4) 촉매(입력 그대로 반환) 무한 루프 2종 차단 — 부싯돌(자갈 절단) · 소금(끓는돌)은 매입 0 = 구매 전용.
+//   5) 기존 월드 자동 이관: shop_catalog_ver < 25 이고 저장값이 V24_PRICE_SNAPSHOT 과 똑같은
+//      (관리자가 손대지 않은) 품목만 새 가격으로 바꾼다. 이미 25 이상이면 다시 돌지 않는다.
+//   6) 가격 감사의 숙련 보너스 상한을 실제 값(150%, LIFE_PCT_MAX)에 맞췄다(예전 1.05).
+//
 // ── 감사 수정 (2026-12-16) ─────────────────────────────────────────
 //   1) 돈: deduct(int, ReasonHolder.IGNORED) 단일 서명만 1회 호출하고 전후 잔액
 //      델타로 검증한다(다른 서명 재시도 금지). 입금도 deposit(int) 단일 서명 +
@@ -358,17 +375,34 @@
   //   '손대지 않은 v11 씨앗' 판정(isUntouchedSeed)도 이 개당 값과 비교한다
   //   v17: 구운 고기(s2 cooked_beef)는 상점에서 빠졌다 — 기본 11종
   var DEFAULT_SHOP = [
-    { id: 's1', itemId: 'minecraft:bread', count: 1, buyPrice: 2, sellPrice: 0, category: 'food', rarity: 'common', stock: -1, dynamic: 0, priceRate: 100, badge: '' },
-    { id: 's3', itemId: 'minecraft:golden_apple', count: 1, buyPrice: 128, sellPrice: 32, category: 'food', rarity: 'rare', stock: -1, dynamic: 0, priceRate: 100, badge: '' },
-    { id: 's4', itemId: 'minecraft:torch', count: 1, buyPrice: 1, sellPrice: 0, category: 'block', rarity: 'common', stock: -1, dynamic: 0, priceRate: 100, badge: '' },
-    { id: 's5', itemId: 'minecraft:oak_log', count: 1, buyPrice: 1, sellPrice: 0, category: 'block', rarity: 'common', stock: -1, dynamic: 0, priceRate: 100, badge: '' },
-    { id: 's6', itemId: 'minecraft:cobblestone', count: 1, buyPrice: 1, sellPrice: 0, category: 'block', rarity: 'common', stock: -1, dynamic: 0, priceRate: 100, badge: '' },
-    { id: 's7', itemId: 'minecraft:iron_ingot', count: 1, buyPrice: 8, sellPrice: 3, category: 'mineral', rarity: 'uncommon', stock: -1, dynamic: 0, priceRate: 100, badge: '' },
-    { id: 's8', itemId: 'minecraft:gold_ingot', count: 1, buyPrice: 12, sellPrice: 4, category: 'mineral', rarity: 'uncommon', stock: -1, dynamic: 0, priceRate: 100, badge: '' },
-    { id: 's9', itemId: 'minecraft:diamond', count: 1, buyPrice: 256, sellPrice: 96, category: 'mineral', rarity: 'rare', stock: -1, dynamic: 0, priceRate: 100, badge: '' },
-    { id: 's10', itemId: 'minecraft:ender_pearl', count: 1, buyPrice: 24, sellPrice: 6, category: 'etc', rarity: 'uncommon', stock: -1, dynamic: 0, priceRate: 100, badge: '' },
-    { id: 's11', itemId: 'minecraft:iron_pickaxe', count: 1, buyPrice: 64, sellPrice: 16, category: 'tool', rarity: 'common', stock: -1, dynamic: 0, priceRate: 100, badge: '' },
-    { id: 's12', itemId: 'minecraft:iron_sword', count: 1, buyPrice: 64, sellPrice: 16, category: 'weapon', rarity: 'common', stock: -1, dynamic: 0, priceRate: 100, badge: '' }
+    { id: 's1', itemId: 'minecraft:bread', count: 1, buyPrice: 10, sellPrice: 0, category: 'food', rarity: 'common', stock: -1, dynamic: 0, priceRate: 100, badge: '' },
+    { id: 's3', itemId: 'minecraft:golden_apple', count: 1, buyPrice: 640, sellPrice: 160, category: 'food', rarity: 'rare', stock: -1, dynamic: 0, priceRate: 100, badge: '' },
+    { id: 's4', itemId: 'minecraft:torch', count: 1, buyPrice: 5, sellPrice: 0, category: 'block', rarity: 'common', stock: -1, dynamic: 0, priceRate: 100, badge: '' },
+    { id: 's5', itemId: 'minecraft:oak_log', count: 1, buyPrice: 5, sellPrice: 0, category: 'block', rarity: 'common', stock: -1, dynamic: 0, priceRate: 100, badge: '' },
+    { id: 's6', itemId: 'minecraft:cobblestone', count: 1, buyPrice: 5, sellPrice: 0, category: 'block', rarity: 'common', stock: -1, dynamic: 0, priceRate: 100, badge: '' },
+    { id: 's7', itemId: 'minecraft:iron_ingot', count: 1, buyPrice: 40, sellPrice: 15, category: 'mineral', rarity: 'uncommon', stock: -1, dynamic: 0, priceRate: 100, badge: '' },
+    { id: 's8', itemId: 'minecraft:gold_ingot', count: 1, buyPrice: 60, sellPrice: 20, category: 'mineral', rarity: 'uncommon', stock: -1, dynamic: 0, priceRate: 100, badge: '' },
+    { id: 's9', itemId: 'minecraft:diamond', count: 1, buyPrice: 1280, sellPrice: 480, category: 'mineral', rarity: 'rare', stock: -1, dynamic: 0, priceRate: 100, badge: '' },
+    { id: 's10', itemId: 'minecraft:ender_pearl', count: 1, buyPrice: 120, sellPrice: 30, category: 'etc', rarity: 'uncommon', stock: -1, dynamic: 0, priceRate: 100, badge: '' },
+    { id: 's11', itemId: 'minecraft:iron_pickaxe', count: 1, buyPrice: 320, sellPrice: 80, category: 'tool', rarity: 'common', stock: -1, dynamic: 0, priceRate: 100, badge: '' },
+    { id: 's12', itemId: 'minecraft:iron_sword', count: 1, buyPrice: 320, sellPrice: 80, category: 'weapon', rarity: 'common', stock: -1, dynamic: 0, priceRate: 100, badge: '' }
+  ]
+
+  // v25 — v11 시드 시절 DEFAULT_SHOP 값 [개당 환산 후 매입가, 구매가] (레거시 월드의 '손대지 않은 시드' 판별용)
+  //   DEFAULT_SHOP 은 v25 값으로 맞췄고, 아주 오래된 월드(v11 시절 상점이 손대지 않은 시드)도
+  //   아래 값과 똑같다면 isUntouchedSeed 가 '손대지 않은 기본값'으로 보고 새 카탈로그 값으로 갱신한다.
+  var LEGACY_SEED_SHOP = [
+    { itemId: 'minecraft:bread', buyPrice: 2, sellPrice: 0, category: 'food', rarity: 'common' },
+    { itemId: 'minecraft:golden_apple', buyPrice: 128, sellPrice: 32, category: 'food', rarity: 'rare' },
+    { itemId: 'minecraft:torch', buyPrice: 1, sellPrice: 0, category: 'block', rarity: 'common' },
+    { itemId: 'minecraft:oak_log', buyPrice: 1, sellPrice: 0, category: 'block', rarity: 'common' },
+    { itemId: 'minecraft:cobblestone', buyPrice: 1, sellPrice: 0, category: 'block', rarity: 'common' },
+    { itemId: 'minecraft:iron_ingot', buyPrice: 8, sellPrice: 3, category: 'mineral', rarity: 'uncommon' },
+    { itemId: 'minecraft:gold_ingot', buyPrice: 12, sellPrice: 4, category: 'mineral', rarity: 'uncommon' },
+    { itemId: 'minecraft:diamond', buyPrice: 256, sellPrice: 96, category: 'mineral', rarity: 'rare' },
+    { itemId: 'minecraft:ender_pearl', buyPrice: 24, sellPrice: 6, category: 'etc', rarity: 'uncommon' },
+    { itemId: 'minecraft:iron_pickaxe', buyPrice: 64, sellPrice: 16, category: 'tool', rarity: 'common' },
+    { itemId: 'minecraft:iron_sword', buyPrice: 64, sellPrice: 16, category: 'weapon', rarity: 'common' }
   ]
 
   // ══════════════════════════════════════════════════════════════
@@ -411,11 +445,14 @@
   //     · 직업 1회 선택 제한과 함께 생기는 유일한 직업 변경 수단 — 기존 상점 이관 때 없는 품목만 추가된다.
   //   23 (2026-12-21) — 스탯 초기화권(kubejs:stat_reset_ticket) 판매 추가 (기타 탭 · 50,000원 · 판매 전용 아님).
   //     · 무료 스탯 초기화 제거 뒤 스탯 재분배 수단 — 직업 초기화권(120,000원)보다 낮은 가격.
+  //   25 (2026-12-22) — 매입가 전반 5배 상향 + 구매가 같은 비율 상향, 150% 숙련 기준 가공 차익 전수 차단.
+  //     · 장비 구매가·강화 재료 구매가·유리판 판매 불가·판매 전용 구매 불가는 그대로.
+  //     · V24_PRICE_SNAPSHOT 으로 v24 에서 손대지 않은 품목만 이관하고 관리자 수정본은 보존한다.
   //   24 (2026-12-21) — 초기화권 2종을 상점 판매 목록에서 뺀다 (형락님 "초기화권 지금은 아직 상점에 팔지말고").
   //     · v22/v23 으로 카탈로그·기존 월드 상점에 들어간 직업/스탯 초기화권을 지운다.
   //     · 아이템 자체·우클릭 기능·/give 는 그대로 — 판매만 멈춘다. 뺀 id 번호는 다시 쓰지 않는다.
   // ══════════════════════════════════════════════════════════════
-  var CATALOG_VERSION = 24
+  var CATALOG_VERSION = 25
   var CATALOG_KEY = 'shop_catalog_ver'
 
   // v24 — 상점 판매 목록에서 빼는 초기화권 2종
@@ -546,6 +583,17 @@
     'minecraft:ender_pearl': true
   }
 
+  // v25 — 촉매(입력 그대로 반환) 무한 루프 차단으로 '구매 전용'(sell 0 · buy > 0)으로 바꾼 품목.
+  //   · minecraft:flint — Farmer's Delight 자갈 절단: 자갈 1개를 그대로 돌려받으면서 10% 확률로 부싯돌이 나온다
+  //     → 자갈 한 개만 있으면 소모가 없어 부싯돌을 무한히 얻을 수 있었다 (부싯돌 매입가 0 으로 차단)
+  //   · ratatouille:salt — 끓는돌 + 물 → 소금 + 끓는돌 (끓는돌 반환) → 소금을 무한히 얻을 수 있었다 (매입가 0)
+  //   구매는 가능(상점 구매가 유지)하고 판매만 막는다 — 유리판류와 같은 '구매 전용' 상태.
+  var PURCHASE_ONLY_IDS = {
+    'minecraft:flint': true,
+    'ratatouille:salt': true
+  }
+  function isPurchaseOnlyItem(itemId) { return !!PURCHASE_ONLY_IDS[String(itemId)] }
+
   // v21 — 상점에 추가한 모드 음식·요리·와인 판매 전용(구매 불가).
   //   형락님 "추가된 음식들 구매는 막고 판매만 가능하게해줘" (2026-12-16)
   //   · 판매는 그대로 — 매입가(sellPrice)·재고·시세는 건드리지 않고 구매가(buyPrice)만 0 으로 내린다
@@ -570,6 +618,7 @@
   // 이 품목이 '추가한 모드 음식(판매 전용)'인가 — 모드 네임스페이스 + 상점 분류 'food'
   function isSellOnlyModFood(itemId, category) {
     var id = String(itemId)
+    if (isPurchaseOnlyItem(id)) return false  // v25: 소금(ratatouille:salt)은 구매 전용
     var cut = id.indexOf(':')
     if (cut <= 0) return false
     if (!MOD_FOOD_NAMESPACES[id.substring(0, cut)]) return false
@@ -595,213 +644,213 @@
     //   v16: 날고기·날생선(beef·porkchop·chicken·mutton·rabbit·cod·salmon)은 상점에서 뺐습니다.
     //   v17: 작물·달걀·우유·꿀·버섯 등 식재료 21종은 buyPrice 0 = 판매 전용(직접 농사·채집해서 파는 구조).
     //        밀 씨앗만 농사 시작용으로 구매 가능(1/2).
-    ['minecraft:wheat', 1, 2, 0, 'food', 'common'],
-    ['minecraft:wheat_seeds', 1, 1, 2, 'food', 'common'],
-    ['minecraft:potato', 1, 2, 0, 'food', 'common'],
-    ['minecraft:carrot', 1, 2, 0, 'food', 'common'],
-    ['minecraft:beetroot', 1, 2, 0, 'food', 'common'],
-    ['minecraft:sugar_cane', 1, 2, 0, 'food', 'common'],
-    ['minecraft:pumpkin', 1, 8, 0, 'food', 'common'],
-    ['minecraft:melon_slice', 1, 2, 0, 'food', 'common'],
-    ['minecraft:apple', 1, 5, 0, 'food', 'common'],
-    ['minecraft:sweet_berries', 1, 2, 0, 'food', 'common'],
-    ['minecraft:cocoa_beans', 1, 4, 0, 'food', 'common'],
-    ['minecraft:egg', 1, 3, 0, 'food', 'common'],
-    ['minecraft:milk_bucket', 1, 10, 0, 'food', 'common'],
-    ['minecraft:honey_bottle', 1, 8, 0, 'food', 'common'],
-    ['minecraft:kelp', 1, 1, 0, 'food', 'common'],
-    ['minecraft:dried_kelp', 1, 3, 0, 'food', 'common'],
-    ['minecraft:brown_mushroom', 1, 4, 0, 'food', 'common'],
-    ['minecraft:red_mushroom', 1, 4, 0, 'food', 'common'],
-    ['minecraft:glow_berries', 1, 6, 0, 'food', 'common'],
-    ['minecraft:nether_wart', 1, 6, 0, 'food', 'common'],
-    ['minecraft:tropical_fish', 1, 8, 0, 'food', 'common'],
-    ['minecraft:pufferfish', 1, 10, 0, 'food', 'common'],
-    ['minecraft:leather', 1, 8, 20, 'etc', 'common'],
-    ['minecraft:rabbit_hide', 1, 6, 15, 'etc', 'common'],
-    ['minecraft:string', 1, 3, 10, 'etc', 'common'],
-    ['minecraft:feather', 1, 2, 6, 'etc', 'common'],
-    ['minecraft:white_wool', 1, 6, 15, 'block', 'common'],
-    ['minecraft:ink_sac', 1, 4, 10, 'etc', 'common'],
-    ['minecraft:bone', 1, 4, 10, 'etc', 'common'],
-    ['minecraft:gunpowder', 1, 8, 20, 'etc', 'common'],
-    ['minecraft:slime_ball', 1, 8, 20, 'etc', 'common'],
-    ['minecraft:blaze_rod', 1, 40, 100, 'etc', 'uncommon'],
+    ['minecraft:wheat', 1, 10, 0, 'food', 'common'],
+    ['minecraft:wheat_seeds', 1, 5, 10, 'food', 'common'],
+    ['minecraft:potato', 1, 10, 0, 'food', 'common'],
+    ['minecraft:carrot', 1, 10, 0, 'food', 'common'],
+    ['minecraft:beetroot', 1, 10, 0, 'food', 'common'],
+    ['minecraft:sugar_cane', 1, 10, 0, 'food', 'common'],
+    ['minecraft:pumpkin', 1, 40, 0, 'food', 'common'],
+    ['minecraft:melon_slice', 1, 10, 0, 'food', 'common'],
+    ['minecraft:apple', 1, 25, 0, 'food', 'common'],
+    ['minecraft:sweet_berries', 1, 10, 0, 'food', 'common'],
+    ['minecraft:cocoa_beans', 1, 20, 0, 'food', 'common'],
+    ['minecraft:egg', 1, 15, 0, 'food', 'common'],
+    ['minecraft:milk_bucket', 1, 50, 0, 'food', 'common'],
+    ['minecraft:honey_bottle', 1, 40, 0, 'food', 'common'],
+    ['minecraft:kelp', 1, 5, 0, 'food', 'common'],
+    ['minecraft:dried_kelp', 1, 15, 0, 'food', 'common'],
+    ['minecraft:brown_mushroom', 1, 20, 0, 'food', 'common'],
+    ['minecraft:red_mushroom', 1, 20, 0, 'food', 'common'],
+    ['minecraft:glow_berries', 1, 30, 0, 'food', 'common'],
+    ['minecraft:nether_wart', 1, 30, 0, 'food', 'common'],
+    ['minecraft:tropical_fish', 1, 40, 0, 'food', 'common'],
+    ['minecraft:pufferfish', 1, 50, 0, 'food', 'common'],
+    ['minecraft:leather', 1, 40, 120, 'etc', 'common'],
+    ['minecraft:rabbit_hide', 1, 30, 75, 'etc', 'common'],
+    ['minecraft:string', 1, 15, 50, 'etc', 'common'],
+    ['minecraft:feather', 1, 10, 30, 'etc', 'common'],
+    ['minecraft:white_wool', 1, 30, 75, 'block', 'common'],
+    ['minecraft:ink_sac', 1, 20, 50, 'etc', 'common'],
+    ['minecraft:bone', 1, 20, 50, 'etc', 'common'],
+    ['minecraft:gunpowder', 1, 40, 100, 'etc', 'common'],
+    ['minecraft:slime_ball', 1, 40, 100, 'etc', 'common'],
+    ['minecraft:blaze_rod', 1, 200, 1200, 'etc', 'uncommon'],
     //   v20: 엔더 진주는 구매 불가(판매 전용) — 매입 40 그대로, 구매 0
-    ['minecraft:ender_pearl', 1, 40, 0, 'etc', 'uncommon'],
-    ['minecraft:magma_cream', 1, 60, 150, 'etc', 'uncommon'],
-    ['minecraft:ghast_tear', 1, 120, 300, 'etc', 'rare'],
-    ['minecraft:prismarine_shard', 1, 12, 30, 'etc', 'common'],
-    ['minecraft:prismarine_crystals', 1, 14, 35, 'etc', 'common'],
-    ['minecraft:nautilus_shell', 1, 60, 150, 'etc', 'uncommon'],
-    ['minecraft:turtle_scute', 1, 40, 100, 'etc', 'uncommon'],
-    ['minecraft:phantom_membrane', 1, 50, 120, 'etc', 'uncommon'],
-    ['minecraft:coal', 1, 8, 0, 'mineral', 'common'],
-    ['minecraft:charcoal', 1, 6, 0, 'mineral', 'common'],
-    ['minecraft:raw_iron', 1, 12, 0, 'mineral', 'common'],
-    ['minecraft:raw_gold', 1, 15, 0, 'mineral', 'common'],
-    ['minecraft:raw_copper', 1, 8, 0, 'mineral', 'common'],
-    ['minecraft:lapis_lazuli', 1, 8, 0, 'mineral', 'common'],
-    ['minecraft:redstone', 1, 5, 0, 'mineral', 'common'],
-    ['minecraft:quartz', 1, 8, 0, 'mineral', 'common'],
-    ['minecraft:amethyst_shard', 1, 12, 0, 'mineral', 'common'],
-    ['minecraft:flint', 1, 4, 0, 'mineral', 'common'],
-    ['minecraft:clay_ball', 1, 3, 0, 'mineral', 'common'],
-    ['minecraft:emerald', 1, 200, 0, 'mineral', 'rare'],
-    ['minecraft:diamond', 1, 120, 0, 'mineral', 'rare'],
-    ['minecraft:iron_ingot', 1, 20, 0, 'mineral', 'uncommon'],
-    ['minecraft:gold_ingot', 1, 25, 0, 'mineral', 'uncommon'],
-    ['minecraft:copper_ingot', 1, 10, 0, 'mineral', 'common'],
-    ['minecraft:gold_nugget', 1, 3, 0, 'mineral', 'common'],
-    ['minecraft:netherite_scrap', 1, 200, 0, 'mineral', 'rare'],
-    ['minecraft:netherite_ingot', 1, 800, 0, 'mineral', 'epic'],
-    ['minecraft:oak_log', 1, 3, 13, 'block', 'common'],  // v19: 기계톱 판자 6개 차익 차단,
-    ['minecraft:spruce_log', 1, 3, 13, 'block', 'common'],  // v19: 기계톱 판자 6개 차익 차단,
-    ['minecraft:birch_log', 1, 3, 13, 'block', 'common'],  // v19: 기계톱 판자 6개 차익 차단,
-    ['minecraft:jungle_log', 1, 4, 13, 'block', 'common'],  // v19: 기계톱 판자 6개 차익 차단,
-    ['minecraft:acacia_log', 1, 4, 13, 'block', 'common'],  // v19: 기계톱 판자 6개 차익 차단,
-    ['minecraft:dark_oak_log', 1, 5, 19, 'block', 'common'],  // v19: 기계톱 판자 6개 차익 차단,
-    ['minecraft:cherry_log', 1, 5, 19, 'block', 'common'],  // v19: 기계톱 판자 6개 차익 차단,
-    ['minecraft:mangrove_log', 1, 5, 19, 'block', 'common'],  // v19: 기계톱 판자 6개 차익 차단,
+    ['minecraft:ender_pearl', 1, 200, 0, 'etc', 'uncommon'],
+    ['minecraft:magma_cream', 1, 300, 750, 'etc', 'uncommon'],
+    ['minecraft:ghast_tear', 1, 600, 1500, 'etc', 'rare'],
+    ['minecraft:prismarine_shard', 1, 60, 150, 'etc', 'common'],
+    ['minecraft:prismarine_crystals', 1, 70, 175, 'etc', 'common'],
+    ['minecraft:nautilus_shell', 1, 300, 750, 'etc', 'uncommon'],
+    ['minecraft:turtle_scute', 1, 200, 800, 'etc', 'uncommon'],
+    ['minecraft:phantom_membrane', 1, 250, 600, 'etc', 'uncommon'],
+    ['minecraft:coal', 1, 40, 0, 'mineral', 'common'],
+    ['minecraft:charcoal', 1, 30, 0, 'mineral', 'common'],
+    ['minecraft:raw_iron', 1, 60, 0, 'mineral', 'common'],
+    ['minecraft:raw_gold', 1, 75, 0, 'mineral', 'common'],
+    ['minecraft:raw_copper', 1, 40, 0, 'mineral', 'common'],
+    ['minecraft:lapis_lazuli', 1, 40, 0, 'mineral', 'common'],
+    ['minecraft:redstone', 1, 25, 0, 'mineral', 'common'],
+    ['minecraft:quartz', 1, 40, 0, 'mineral', 'common'],
+    ['minecraft:amethyst_shard', 1, 60, 0, 'mineral', 'common'],
+    ['minecraft:flint', 1, 0, 20, 'mineral', 'common'],
+    ['minecraft:clay_ball', 1, 15, 0, 'mineral', 'common'],
+    ['minecraft:emerald', 1, 1000, 0, 'mineral', 'rare'],
+    ['minecraft:diamond', 1, 600, 0, 'mineral', 'rare'],
+    ['minecraft:iron_ingot', 1, 100, 0, 'mineral', 'uncommon'],
+    ['minecraft:gold_ingot', 1, 125, 0, 'mineral', 'uncommon'],
+    ['minecraft:copper_ingot', 1, 50, 0, 'mineral', 'common'],
+    ['minecraft:gold_nugget', 1, 15, 0, 'mineral', 'common'],
+    ['minecraft:netherite_scrap', 1, 1000, 0, 'mineral', 'rare'],
+    ['minecraft:netherite_ingot', 1, 4000, 0, 'mineral', 'epic'],
+    ['minecraft:oak_log', 1, 15, 100, 'block', 'common'],  // v19: 기계톱 판자 6개 차익 차단,
+    ['minecraft:spruce_log', 1, 15, 100, 'block', 'common'],  // v19: 기계톱 판자 6개 차익 차단,
+    ['minecraft:birch_log', 1, 15, 100, 'block', 'common'],  // v19: 기계톱 판자 6개 차익 차단,
+    ['minecraft:jungle_log', 1, 20, 100, 'block', 'common'],  // v19: 기계톱 판자 6개 차익 차단,
+    ['minecraft:acacia_log', 1, 20, 100, 'block', 'common'],  // v19: 기계톱 판자 6개 차익 차단,
+    ['minecraft:dark_oak_log', 1, 25, 150, 'block', 'common'],  // v19: 기계톱 판자 6개 차익 차단,
+    ['minecraft:cherry_log', 1, 25, 150, 'block', 'common'],  // v19: 기계톱 판자 6개 차익 차단,
+    ['minecraft:mangrove_log', 1, 25, 150, 'block', 'common'],  // v19: 기계톱 판자 6개 차익 차단,
     // ── 가공품 · 요리 (12종) ──
     //   v16: 빵 매입가 30 → 16 이었으나, v17 에서 밀이 판매 전용이 되어 가공이득이 사라져 30 으로 복구(구매가 60 그대로).
     //   v17: 구운 고기·생선 7종(cooked_*)은 상점에서 완전히 뺐습니다.
-    ['minecraft:bread', 1, 30, 60, 'food', 'common'],
-    ['minecraft:cookie', 1, 8, 20, 'food', 'common'],
-    ['minecraft:pumpkin_pie', 1, 100, 220, 'food', 'uncommon'],
-    ['minecraft:cake', 1, 260, 600, 'food', 'uncommon'],
-    ['minecraft:mushroom_stew', 1, 70, 160, 'food', 'uncommon'],
-    ['minecraft:beetroot_soup', 1, 100, 220, 'food', 'uncommon'],
-    ['minecraft:rabbit_stew', 1, 140, 300, 'food', 'uncommon'],
-    ['minecraft:baked_potato', 1, 15, 35, 'food', 'common'],
-    ['minecraft:golden_apple', 1, 1200, 2800, 'food', 'rare'],
-    ['minecraft:golden_carrot', 1, 90, 200, 'food', 'uncommon'],
-    ['minecraft:honey_block', 1, 200, 450, 'block', 'uncommon'],
-    ['minecraft:dried_kelp_block', 1, 100, 220, 'block', 'common'],
+    ['minecraft:bread', 1, 150, 300, 'food', 'common'],
+    ['minecraft:cookie', 1, 40, 100, 'food', 'common'],
+    ['minecraft:pumpkin_pie', 1, 500, 1100, 'food', 'uncommon'],
+    ['minecraft:cake', 1, 1300, 3000, 'food', 'uncommon'],
+    ['minecraft:mushroom_stew', 1, 350, 800, 'food', 'uncommon'],
+    ['minecraft:beetroot_soup', 1, 500, 1100, 'food', 'uncommon'],
+    ['minecraft:rabbit_stew', 1, 700, 1500, 'food', 'uncommon'],
+    ['minecraft:baked_potato', 1, 75, 175, 'food', 'common'],
+    ['minecraft:golden_apple', 1, 6000, 14000, 'food', 'rare'],
+    ['minecraft:golden_carrot', 1, 450, 1000, 'food', 'uncommon'],
+    ['minecraft:honey_block', 1, 1000, 2250, 'block', 'uncommon'],
+    ['minecraft:dried_kelp_block', 1, 500, 1100, 'block', 'common'],
     // ── 건축 블록 (123종) ──
-    ['minecraft:oak_planks', 1, 2, 5, 'block', 'common'],
-    ['minecraft:spruce_planks', 1, 2, 5, 'block', 'common'],
-    ['minecraft:birch_planks', 1, 2, 5, 'block', 'common'],
-    ['minecraft:jungle_planks', 1, 2, 5, 'block', 'common'],
-    ['minecraft:acacia_planks', 1, 2, 5, 'block', 'common'],
-    ['minecraft:dark_oak_planks', 1, 3, 7, 'block', 'common'],
-    ['minecraft:cherry_planks', 1, 3, 7, 'block', 'common'],
-    ['minecraft:mangrove_planks', 1, 3, 7, 'block', 'common'],
-    ['minecraft:cobblestone', 1, 1, 3, 'block', 'common'],
-    ['minecraft:stone', 1, 2, 5, 'block', 'common'],
-    ['minecraft:smooth_stone', 1, 2, 5, 'block', 'common'],
-    ['minecraft:stone_bricks', 1, 3, 7, 'block', 'common'],
-    ['minecraft:mossy_stone_bricks', 1, 4, 10, 'block', 'common'],
-    ['minecraft:cracked_stone_bricks', 1, 4, 10, 'block', 'common'],
-    ['minecraft:chiseled_stone_bricks', 1, 4, 10, 'block', 'common'],
-    ['minecraft:andesite', 1, 2, 6, 'block', 'common'],
-    ['minecraft:diorite', 1, 2, 6, 'block', 'common'],
-    ['minecraft:granite', 1, 2, 6, 'block', 'common'],
-    ['minecraft:polished_andesite', 1, 3, 7, 'block', 'common'],
-    ['minecraft:polished_diorite', 1, 3, 7, 'block', 'common'],
-    ['minecraft:polished_granite', 1, 3, 7, 'block', 'common'],
-    ['minecraft:tuff', 1, 2, 5, 'block', 'common'],
-    ['minecraft:polished_tuff', 1, 3, 7, 'block', 'common'],
-    ['minecraft:tuff_bricks', 1, 4, 10, 'block', 'common'],
-    ['minecraft:chiseled_tuff', 1, 4, 10, 'block', 'common'],
-    ['minecraft:calcite', 1, 3, 8, 'block', 'common'],
-    ['minecraft:dripstone_block', 1, 4, 10, 'block', 'common'],
-    ['minecraft:deepslate', 1, 2, 6, 'block', 'common'],
-    ['minecraft:cobbled_deepslate', 1, 2, 5, 'block', 'common'],
-    ['minecraft:polished_deepslate', 1, 3, 7, 'block', 'common'],
-    ['minecraft:deepslate_bricks', 1, 4, 10, 'block', 'common'],
-    ['minecraft:deepslate_tiles', 1, 4, 10, 'block', 'common'],
-    ['minecraft:blackstone', 1, 3, 8, 'block', 'common'],
-    ['minecraft:polished_blackstone', 1, 4, 9, 'block', 'common'],
-    ['minecraft:polished_blackstone_bricks', 1, 4, 10, 'block', 'common'],
-    ['minecraft:chiseled_polished_blackstone', 1, 4, 10, 'block', 'common'],
-    ['minecraft:basalt', 1, 3, 8, 'block', 'common'],
-    ['minecraft:sandstone', 1, 2, 5, 'block', 'common'],
-    ['minecraft:cut_sandstone', 1, 3, 7, 'block', 'common'],
-    ['minecraft:smooth_sandstone', 1, 3, 7, 'block', 'common'],
-    ['minecraft:red_sandstone', 1, 2, 6, 'block', 'common'],
-    ['minecraft:sand', 1, 2, 5, 'block', 'common'],
-    ['minecraft:red_sand', 1, 2, 5, 'block', 'common'],
-    ['minecraft:gravel', 1, 2, 5, 'block', 'common'],
-    ['minecraft:dirt', 1, 1, 3, 'block', 'common'],
-    ['minecraft:obsidian', 1, 25, 60, 'block', 'uncommon'],
-    ['minecraft:crying_obsidian', 1, 40, 100, 'block', 'uncommon'],
-    ['minecraft:netherrack', 1, 1, 3, 'block', 'common'],
-    ['minecraft:nether_bricks', 1, 6, 15, 'block', 'common'],
-    ['minecraft:end_stone', 1, 3, 8, 'block', 'common'],
-    ['minecraft:purpur_block', 1, 12, 30, 'block', 'uncommon'],
-    ['minecraft:magma_block', 1, 15, 35, 'block', 'uncommon'],
-    ['minecraft:soul_sand', 1, 5, 12, 'block', 'common'],
-    ['minecraft:bricks', 1, 5, 12, 'block', 'common'],
-    ['minecraft:glass', 1, 3, 8, 'block', 'common'],
+    ['minecraft:oak_planks', 1, 10, 25, 'block', 'common'],
+    ['minecraft:spruce_planks', 1, 10, 25, 'block', 'common'],
+    ['minecraft:birch_planks', 1, 10, 25, 'block', 'common'],
+    ['minecraft:jungle_planks', 1, 10, 25, 'block', 'common'],
+    ['minecraft:acacia_planks', 1, 10, 25, 'block', 'common'],
+    ['minecraft:dark_oak_planks', 1, 15, 35, 'block', 'common'],
+    ['minecraft:cherry_planks', 1, 15, 35, 'block', 'common'],
+    ['minecraft:mangrove_planks', 1, 15, 35, 'block', 'common'],
+    ['minecraft:cobblestone', 1, 5, 35, 'block', 'common'],
+    ['minecraft:stone', 1, 10, 35, 'block', 'common'],
+    ['minecraft:smooth_stone', 1, 10, 25, 'block', 'common'],
+    ['minecraft:stone_bricks', 1, 15, 35, 'block', 'common'],
+    ['minecraft:mossy_stone_bricks', 1, 20, 50, 'block', 'common'],
+    ['minecraft:cracked_stone_bricks', 1, 20, 50, 'block', 'common'],
+    ['minecraft:chiseled_stone_bricks', 1, 20, 50, 'block', 'common'],
+    ['minecraft:andesite', 1, 10, 30, 'block', 'common'],
+    ['minecraft:diorite', 1, 10, 30, 'block', 'common'],
+    ['minecraft:granite', 1, 10, 40, 'block', 'common'],
+    ['minecraft:polished_andesite', 1, 15, 35, 'block', 'common'],
+    ['minecraft:polished_diorite', 1, 15, 35, 'block', 'common'],
+    ['minecraft:polished_granite', 1, 15, 35, 'block', 'common'],
+    ['minecraft:tuff', 1, 10, 35, 'block', 'common'],
+    ['minecraft:polished_tuff', 1, 15, 35, 'block', 'common'],
+    ['minecraft:tuff_bricks', 1, 20, 50, 'block', 'common'],
+    ['minecraft:chiseled_tuff', 1, 20, 50, 'block', 'common'],
+    ['minecraft:calcite', 1, 15, 40, 'block', 'common'],
+    ['minecraft:dripstone_block', 1, 20, 50, 'block', 'common'],
+    ['minecraft:deepslate', 1, 10, 30, 'block', 'common'],
+    ['minecraft:cobbled_deepslate', 1, 10, 35, 'block', 'common'],
+    ['minecraft:polished_deepslate', 1, 15, 35, 'block', 'common'],
+    ['minecraft:deepslate_bricks', 1, 20, 50, 'block', 'common'],
+    ['minecraft:deepslate_tiles', 1, 20, 50, 'block', 'common'],
+    ['minecraft:blackstone', 1, 15, 40, 'block', 'common'],
+    ['minecraft:polished_blackstone', 1, 20, 45, 'block', 'common'],
+    ['minecraft:polished_blackstone_bricks', 1, 20, 50, 'block', 'common'],
+    ['minecraft:chiseled_polished_blackstone', 1, 20, 50, 'block', 'common'],
+    ['minecraft:basalt', 1, 15, 40, 'block', 'common'],
+    ['minecraft:sandstone', 1, 10, 40, 'block', 'common'],
+    ['minecraft:cut_sandstone', 1, 15, 40, 'block', 'common'],
+    ['minecraft:smooth_sandstone', 1, 15, 40, 'block', 'common'],
+    ['minecraft:red_sandstone', 1, 10, 40, 'block', 'common'],
+    ['minecraft:sand', 1, 10, 40, 'block', 'common'],
+    ['minecraft:red_sand', 1, 10, 40, 'block', 'common'],
+    ['minecraft:gravel', 1, 10, 35, 'block', 'common'],
+    ['minecraft:dirt', 1, 5, 15, 'block', 'common'],
+    ['minecraft:obsidian', 1, 125, 300, 'block', 'uncommon'],
+    ['minecraft:crying_obsidian', 1, 200, 500, 'block', 'uncommon'],
+    ['minecraft:netherrack', 1, 5, 15, 'block', 'common'],
+    ['minecraft:nether_bricks', 1, 30, 75, 'block', 'common'],
+    ['minecraft:end_stone', 1, 15, 40, 'block', 'common'],
+    ['minecraft:purpur_block', 1, 60, 150, 'block', 'uncommon'],
+    ['minecraft:magma_block', 1, 75, 800, 'block', 'uncommon'],
+    ['minecraft:soul_sand', 1, 25, 60, 'block', 'common'],
+    ['minecraft:bricks', 1, 25, 60, 'block', 'common'],
+    ['minecraft:glass', 1, 15, 40, 'block', 'common'],
     ['minecraft:glass_pane', 1, 0, 5, 'block', 'common'],
-    ['minecraft:tinted_glass', 1, 12, 30, 'block', 'uncommon'],
-    ['minecraft:white_stained_glass', 1, 4, 10, 'block', 'common'],
-    ['minecraft:black_stained_glass', 1, 4, 10, 'block', 'common'],
-    ['minecraft:gray_stained_glass', 1, 4, 10, 'block', 'common'],
-    ['minecraft:red_stained_glass', 1, 4, 10, 'block', 'common'],
-    ['minecraft:blue_stained_glass', 1, 4, 10, 'block', 'common'],
-    ['minecraft:lime_stained_glass', 1, 4, 10, 'block', 'common'],
-    ['minecraft:cyan_stained_glass', 1, 4, 10, 'block', 'common'],
-    ['minecraft:yellow_stained_glass', 1, 4, 10, 'block', 'common'],
-    ['minecraft:purple_stained_glass', 1, 4, 10, 'block', 'common'],
-    ['minecraft:terracotta', 1, 3, 8, 'block', 'common'],
-    ['minecraft:white_terracotta', 1, 4, 10, 'block', 'common'],
-    ['minecraft:black_terracotta', 1, 4, 10, 'block', 'common'],
-    ['minecraft:gray_terracotta', 1, 4, 10, 'block', 'common'],
-    ['minecraft:red_terracotta', 1, 4, 10, 'block', 'common'],
-    ['minecraft:blue_terracotta', 1, 4, 10, 'block', 'common'],
-    ['minecraft:white_concrete_powder', 1, 4, 10, 'block', 'common'],
-    ['minecraft:black_concrete_powder', 1, 4, 10, 'block', 'common'],
-    ['minecraft:gray_concrete_powder', 1, 4, 10, 'block', 'common'],
-    ['minecraft:red_concrete_powder', 1, 4, 10, 'block', 'common'],
-    ['minecraft:blue_concrete_powder', 1, 4, 10, 'block', 'common'],
-    ['minecraft:lime_concrete_powder', 1, 4, 10, 'block', 'common'],
-    ['minecraft:cyan_concrete_powder', 1, 4, 10, 'block', 'common'],
-    ['minecraft:white_concrete', 1, 5, 12, 'block', 'common'],
-    ['minecraft:black_concrete', 1, 5, 12, 'block', 'common'],
-    ['minecraft:gray_concrete', 1, 5, 12, 'block', 'common'],
-    ['minecraft:red_concrete', 1, 5, 12, 'block', 'common'],
-    ['minecraft:blue_concrete', 1, 5, 12, 'block', 'common'],
-    ['minecraft:lime_concrete', 1, 5, 12, 'block', 'common'],
-    ['minecraft:cyan_concrete', 1, 5, 12, 'block', 'common'],
-    ['minecraft:quartz_block', 1, 40, 100, 'block', 'uncommon'],
-    ['minecraft:smooth_quartz', 1, 45, 110, 'block', 'uncommon'],
-    ['minecraft:chiseled_quartz_block', 1, 45, 110, 'block', 'uncommon'],
-    ['minecraft:prismarine', 1, 15, 35, 'block', 'uncommon'],
-    ['minecraft:prismarine_bricks', 1, 20, 45, 'block', 'uncommon'],
-    ['minecraft:dark_prismarine', 1, 20, 45, 'block', 'uncommon'],
-    ['minecraft:sea_lantern', 1, 35, 80, 'block', 'uncommon'],
-    ['minecraft:torch', 1, 2, 5, 'block', 'common'],
-    ['minecraft:soul_torch', 1, 3, 7, 'block', 'common'],
-    ['minecraft:lantern', 1, 12, 30, 'block', 'common'],
-    ['minecraft:soul_lantern', 1, 16, 38, 'block', 'common'],
-    ['minecraft:campfire', 1, 15, 35, 'block', 'common'],
-    ['minecraft:soul_campfire', 1, 20, 45, 'block', 'common'],
-    ['minecraft:jack_o_lantern', 1, 12, 30, 'block', 'common'],
-    ['minecraft:redstone_lamp', 1, 40, 90, 'block', 'uncommon'],
-    ['minecraft:sea_pickle', 1, 8, 20, 'block', 'common'],
-    ['minecraft:end_rod', 1, 30, 70, 'block', 'uncommon'],
-    ['minecraft:glowstone', 1, 20, 50, 'block', 'uncommon'],
-    ['minecraft:shroomlight', 1, 20, 50, 'block', 'uncommon'],
-    ['minecraft:ochre_froglight', 1, 45, 110, 'block', 'uncommon'],
-    ['minecraft:verdant_froglight', 1, 45, 110, 'block', 'uncommon'],
-    ['minecraft:pearlescent_froglight', 1, 45, 110, 'block', 'uncommon'],
-    ['minecraft:iron_bars', 1, 6, 15, 'block', 'common'],
-    ['minecraft:chain', 1, 6, 15, 'block', 'common'],
-    ['minecraft:iron_block', 1, 180, 0, 'mineral', 'uncommon'],
-    ['minecraft:gold_block', 1, 225, 0, 'mineral', 'uncommon'],
-    ['minecraft:copper_block', 1, 90, 0, 'mineral', 'common'],
-    ['minecraft:lapis_block', 1, 72, 0, 'mineral', 'uncommon'],
-    ['minecraft:coal_block', 1, 80, 0, 'mineral', 'common'],
-    ['minecraft:redstone_block', 1, 45, 0, 'mineral', 'common'],
-    ['minecraft:emerald_block', 1, 1800, 0, 'mineral', 'rare'],
-    ['minecraft:diamond_block', 1, 1080, 0, 'mineral', 'rare'],
-    ['minecraft:netherite_block', 1, 7200, 0, 'mineral', 'epic'],
-    ['minecraft:cut_copper', 1, 12, 30, 'block', 'common'],
-    ['minecraft:exposed_cut_copper', 1, 15, 38, 'block', 'common'],
-    ['minecraft:weathered_cut_copper', 1, 18, 45, 'block', 'common'],
-    ['minecraft:oxidized_cut_copper', 1, 22, 55, 'block', 'common'],
+    ['minecraft:tinted_glass', 1, 60, 150, 'block', 'uncommon'],
+    ['minecraft:white_stained_glass', 1, 20, 50, 'block', 'common'],
+    ['minecraft:black_stained_glass', 1, 20, 50, 'block', 'common'],
+    ['minecraft:gray_stained_glass', 1, 20, 50, 'block', 'common'],
+    ['minecraft:red_stained_glass', 1, 20, 50, 'block', 'common'],
+    ['minecraft:blue_stained_glass', 1, 20, 50, 'block', 'common'],
+    ['minecraft:lime_stained_glass', 1, 20, 50, 'block', 'common'],
+    ['minecraft:cyan_stained_glass', 1, 20, 50, 'block', 'common'],
+    ['minecraft:yellow_stained_glass', 1, 20, 50, 'block', 'common'],
+    ['minecraft:purple_stained_glass', 1, 20, 50, 'block', 'common'],
+    ['minecraft:terracotta', 1, 15, 40, 'block', 'common'],
+    ['minecraft:white_terracotta', 1, 20, 50, 'block', 'common'],
+    ['minecraft:black_terracotta', 1, 20, 50, 'block', 'common'],
+    ['minecraft:gray_terracotta', 1, 20, 50, 'block', 'common'],
+    ['minecraft:red_terracotta', 1, 20, 50, 'block', 'common'],
+    ['minecraft:blue_terracotta', 1, 20, 50, 'block', 'common'],
+    ['minecraft:white_concrete_powder', 1, 20, 50, 'block', 'common'],
+    ['minecraft:black_concrete_powder', 1, 20, 50, 'block', 'common'],
+    ['minecraft:gray_concrete_powder', 1, 20, 50, 'block', 'common'],
+    ['minecraft:red_concrete_powder', 1, 20, 50, 'block', 'common'],
+    ['minecraft:blue_concrete_powder', 1, 20, 50, 'block', 'common'],
+    ['minecraft:lime_concrete_powder', 1, 20, 50, 'block', 'common'],
+    ['minecraft:cyan_concrete_powder', 1, 20, 50, 'block', 'common'],
+    ['minecraft:white_concrete', 1, 25, 60, 'block', 'common'],
+    ['minecraft:black_concrete', 1, 25, 60, 'block', 'common'],
+    ['minecraft:gray_concrete', 1, 25, 60, 'block', 'common'],
+    ['minecraft:red_concrete', 1, 25, 60, 'block', 'common'],
+    ['minecraft:blue_concrete', 1, 25, 60, 'block', 'common'],
+    ['minecraft:lime_concrete', 1, 25, 60, 'block', 'common'],
+    ['minecraft:cyan_concrete', 1, 25, 60, 'block', 'common'],
+    ['minecraft:quartz_block', 1, 200, 500, 'block', 'uncommon'],
+    ['minecraft:smooth_quartz', 1, 225, 550, 'block', 'uncommon'],
+    ['minecraft:chiseled_quartz_block', 1, 225, 550, 'block', 'uncommon'],
+    ['minecraft:prismarine', 1, 75, 175, 'block', 'uncommon'],
+    ['minecraft:prismarine_bricks', 1, 100, 225, 'block', 'uncommon'],
+    ['minecraft:dark_prismarine', 1, 100, 225, 'block', 'uncommon'],
+    ['minecraft:sea_lantern', 1, 175, 400, 'block', 'uncommon'],
+    ['minecraft:torch', 1, 10, 25, 'block', 'common'],
+    ['minecraft:soul_torch', 1, 15, 35, 'block', 'common'],
+    ['minecraft:lantern', 1, 60, 150, 'block', 'common'],
+    ['minecraft:soul_lantern', 1, 80, 190, 'block', 'common'],
+    ['minecraft:campfire', 1, 75, 175, 'block', 'common'],
+    ['minecraft:soul_campfire', 1, 100, 225, 'block', 'common'],
+    ['minecraft:jack_o_lantern', 1, 60, 150, 'block', 'common'],
+    ['minecraft:redstone_lamp', 1, 200, 450, 'block', 'uncommon'],
+    ['minecraft:sea_pickle', 1, 40, 100, 'block', 'common'],
+    ['minecraft:end_rod', 1, 150, 350, 'block', 'uncommon'],
+    ['minecraft:glowstone', 1, 100, 250, 'block', 'uncommon'],
+    ['minecraft:shroomlight', 1, 100, 250, 'block', 'uncommon'],
+    ['minecraft:ochre_froglight', 1, 225, 550, 'block', 'uncommon'],
+    ['minecraft:verdant_froglight', 1, 225, 550, 'block', 'uncommon'],
+    ['minecraft:pearlescent_froglight', 1, 225, 550, 'block', 'uncommon'],
+    ['minecraft:iron_bars', 1, 30, 75, 'block', 'common'],
+    ['minecraft:chain', 1, 30, 75, 'block', 'common'],
+    ['minecraft:iron_block', 1, 900, 0, 'mineral', 'uncommon'],
+    ['minecraft:gold_block', 1, 1125, 0, 'mineral', 'uncommon'],
+    ['minecraft:copper_block', 1, 450, 0, 'mineral', 'common'],
+    ['minecraft:lapis_block', 1, 360, 0, 'mineral', 'uncommon'],
+    ['minecraft:coal_block', 1, 400, 0, 'mineral', 'common'],
+    ['minecraft:redstone_block', 1, 225, 0, 'mineral', 'common'],
+    ['minecraft:emerald_block', 1, 9000, 0, 'mineral', 'rare'],
+    ['minecraft:diamond_block', 1, 5400, 0, 'mineral', 'rare'],
+    ['minecraft:netherite_block', 1, 36000, 0, 'mineral', 'epic'],
+    ['minecraft:cut_copper', 1, 60, 150, 'block', 'common'],
+    ['minecraft:exposed_cut_copper', 1, 75, 190, 'block', 'common'],
+    ['minecraft:weathered_cut_copper', 1, 90, 225, 'block', 'common'],
+    ['minecraft:oxidized_cut_copper', 1, 110, 275, 'block', 'common'],
     // ── Create 가공품 · 기계 — v17: 35종 전부 상점에서 뺐습니다 (형락님 "Create 는 다빼자").
     //    요리 모드(create_winery · createfood · create_confectionery · create_ratatouille)는 아래 v17 구역에 그대로 있습니다.
     // ── 장비 (갑옷 · 도구) (34종) ──
@@ -814,40 +863,40 @@
     //       - 네더라이트(갑옷 100,000) 250,000~450,000 — 기존 값이 이미 기준 이상이라 깎지 않고 유지
     //       - 방패(수리 1,500) 3,800 · 거북 등딱지(5,000) 12,500 · 겉날개(180,000) 800,000 유지
     //     · 매입가(sell)는 손대지 않았습니다 — 재료로 만들어 되파는 이득이 새로 생기지 않게.
-    ['minecraft:leather_helmet', 1, 70, 7500, 'armor', 'common'],
-    ['minecraft:leather_chestplate', 1, 110, 12000, 'armor', 'common'],
-    ['minecraft:leather_leggings', 1, 95, 10000, 'armor', 'common'],
-    ['minecraft:leather_boots', 1, 55, 7500, 'armor', 'common'],
-    ['minecraft:chainmail_helmet', 1, 180, 9000, 'armor', 'uncommon'],
-    ['minecraft:chainmail_chestplate', 1, 380, 15000, 'armor', 'uncommon'],
-    ['minecraft:chainmail_leggings', 1, 340, 12500, 'armor', 'uncommon'],
-    ['minecraft:chainmail_boots', 1, 190, 9000, 'armor', 'uncommon'],
-    ['minecraft:iron_helmet', 1, 230, 12000, 'armor', 'uncommon'],
-    ['minecraft:iron_chestplate', 1, 380, 22000, 'armor', 'uncommon'],
-    ['minecraft:iron_leggings', 1, 340, 18000, 'armor', 'uncommon'],
-    ['minecraft:iron_boots', 1, 190, 12000, 'armor', 'uncommon'],
-    ['minecraft:golden_helmet', 1, 110, 13000, 'armor', 'uncommon'],
-    ['minecraft:golden_chestplate', 1, 180, 24000, 'armor', 'uncommon'],
-    ['minecraft:golden_leggings', 1, 160, 20000, 'armor', 'uncommon'],
-    ['minecraft:golden_boots', 1, 110, 13000, 'armor', 'uncommon'],
-    ['minecraft:diamond_helmet', 1, 700, 45000, 'armor', 'rare'],
-    ['minecraft:diamond_chestplate', 1, 1100, 72000, 'armor', 'rare'],
-    ['minecraft:diamond_leggings', 1, 1000, 62000, 'armor', 'rare'],
-    ['minecraft:diamond_boots', 1, 600, 45000, 'armor', 'rare'],
-    ['minecraft:netherite_helmet', 1, 3500, 250000, 'armor', 'epic'],
-    ['minecraft:netherite_chestplate', 1, 5500, 450000, 'armor', 'epic'],
-    ['minecraft:netherite_leggings', 1, 5000, 400000, 'armor', 'epic'],
-    ['minecraft:netherite_boots', 1, 3000, 320000, 'armor', 'epic'],
-    ['minecraft:shield', 1, 70, 3800, 'armor', 'common'],
-    ['minecraft:turtle_helmet', 1, 400, 12500, 'armor', 'uncommon'],
-    ['minecraft:elytra', 1, 150000, 800000, 'armor', 'epic'],
-    ['minecraft:iron_pickaxe', 1, 120, 7500, 'tool', 'common'],
-    ['minecraft:iron_axe', 1, 120, 7500, 'tool', 'common'],
-    ['minecraft:iron_shovel', 1, 45, 7500, 'tool', 'common'],
-    ['minecraft:iron_hoe', 1, 90, 7500, 'tool', 'common'],
-    ['minecraft:iron_sword', 1, 90, 8000, 'weapon', 'common'],
-    ['minecraft:diamond_pickaxe', 1, 700, 12500, 'tool', 'rare'],
-    ['minecraft:diamond_sword', 1, 500, 12500, 'weapon', 'rare'],
+    ['minecraft:leather_helmet', 1, 350, 7500, 'armor', 'common'],
+    ['minecraft:leather_chestplate', 1, 550, 12000, 'armor', 'common'],
+    ['minecraft:leather_leggings', 1, 475, 10000, 'armor', 'common'],
+    ['minecraft:leather_boots', 1, 275, 7500, 'armor', 'common'],
+    ['minecraft:chainmail_helmet', 1, 900, 9000, 'armor', 'uncommon'],
+    ['minecraft:chainmail_chestplate', 1, 1900, 15000, 'armor', 'uncommon'],
+    ['minecraft:chainmail_leggings', 1, 1700, 12500, 'armor', 'uncommon'],
+    ['minecraft:chainmail_boots', 1, 950, 9000, 'armor', 'uncommon'],
+    ['minecraft:iron_helmet', 1, 1150, 12000, 'armor', 'uncommon'],
+    ['minecraft:iron_chestplate', 1, 1900, 22000, 'armor', 'uncommon'],
+    ['minecraft:iron_leggings', 1, 1700, 18000, 'armor', 'uncommon'],
+    ['minecraft:iron_boots', 1, 950, 12000, 'armor', 'uncommon'],
+    ['minecraft:golden_helmet', 1, 550, 13000, 'armor', 'uncommon'],
+    ['minecraft:golden_chestplate', 1, 900, 24000, 'armor', 'uncommon'],
+    ['minecraft:golden_leggings', 1, 800, 20000, 'armor', 'uncommon'],
+    ['minecraft:golden_boots', 1, 550, 13000, 'armor', 'uncommon'],
+    ['minecraft:diamond_helmet', 1, 3500, 45000, 'armor', 'rare'],
+    ['minecraft:diamond_chestplate', 1, 5500, 72000, 'armor', 'rare'],
+    ['minecraft:diamond_leggings', 1, 5000, 62000, 'armor', 'rare'],
+    ['minecraft:diamond_boots', 1, 3000, 45000, 'armor', 'rare'],
+    ['minecraft:netherite_helmet', 1, 17500, 250000, 'armor', 'epic'],
+    ['minecraft:netherite_chestplate', 1, 27500, 450000, 'armor', 'epic'],
+    ['minecraft:netherite_leggings', 1, 25000, 400000, 'armor', 'epic'],
+    ['minecraft:netherite_boots', 1, 15000, 320000, 'armor', 'epic'],
+    ['minecraft:shield', 1, 350, 3800, 'armor', 'common'],
+    ['minecraft:turtle_helmet', 1, 2000, 12500, 'armor', 'uncommon'],
+    ['minecraft:elytra', 1, 750000, 1500000, 'armor', 'epic'],
+    ['minecraft:iron_pickaxe', 1, 600, 7500, 'tool', 'common'],
+    ['minecraft:iron_axe', 1, 600, 7500, 'tool', 'common'],
+    ['minecraft:iron_shovel', 1, 225, 7500, 'tool', 'common'],
+    ['minecraft:iron_hoe', 1, 450, 7500, 'tool', 'common'],
+    ['minecraft:iron_sword', 1, 450, 8000, 'weapon', 'common'],
+    ['minecraft:diamond_pickaxe', 1, 3500, 12500, 'tool', 'rare'],
+    ['minecraft:diamond_sword', 1, 2500, 12500, 'weapon', 'rare'],
     // ── 강화 재료 (5종) — v16: 카테고리 'enhance'(강화) 로 이동 ──
     ['kubejs:enhance_stone', 1, 0, 5000, 'enhance', 'uncommon'],
     ['kubejs:magic_crystal', 1, 0, 15000, 'enhance', 'rare'],
@@ -867,298 +916,298 @@
     //   · 씨앗 2종만 구매 가능(농사 시작용, 밀 씨앗과 같은 1/2)
     // ══════════════════════════════════════════════════════════════
     // ── Create: Confectionery (초콜릿·과자) ──
-    ['create_confectionery:bar_of_ruby_chocolate', 1, 75, 0, 'food', 'uncommon'], // Bar of Ruby Chocolate
-    ['create_confectionery:bar_of_white_chocolate', 1, 65, 0, 'food', 'uncommon'], // Bar of White Chocolate
-    ['create_confectionery:bar_of_black_chocolate', 1, 55, 0, 'food', 'common'], // Bar of Dark Chocolate
-    ['create_confectionery:soothing_hot_chocolate', 1, 55, 0, 'food', 'common'], // Soothing Hot Chocolate
-    ['create_confectionery:bar_of_caramel', 1, 50, 0, 'food', 'common'], // Bar of Caramel
-    ['create_confectionery:gingerbread', 1, 45, 0, 'food', 'common'], // Gingerbread
-    ['create_confectionery:chocolate_glazed_marshmallow', 1, 42, 0, 'food', 'common'], // Chocolate Glazed Marshmallow
-    ['create_confectionery:hot_chocolate_bottle', 1, 40, 0, 'food', 'common'], // Hot Chocolate
-    ['create_confectionery:ruby_chocolate_candy', 1, 38, 0, 'food', 'common'], // Ruby Chocolate Candy
-    ['create_confectionery:white_chocolate_candy', 1, 34, 0, 'food', 'common'], // White Chocolate Candy
-    ['create_confectionery:chocolate_candy', 1, 32, 0, 'food', 'common'], // Chocolate Candy
-    ['create_confectionery:caramelized_marshmellow_on_a_stick', 1, 30, 0, 'food', 'common'], // Caramelized Marshmallow on a Stick
-    ['create_confectionery:dark_chocolate_candy', 1, 30, 0, 'food', 'common'], // Dark Chocolate Candy
-    ['create_confectionery:honey_candy', 1, 30, 0, 'food', 'common'], // Honey Candy
-    ['create_confectionery:caramel_glazed_berries', 1, 25, 0, 'food', 'common'], // Caramel Glazed Berries
-    ['create_confectionery:gingerdough', 1, 24, 0, 'food', 'common'], // Gingerdough
-    ['create_confectionery:marshmallow', 1, 22, 0, 'food', 'common'], // Marshmallow
-    ['create_confectionery:cocoa_butter', 1, 12, 0, 'food', 'common'], // Cocoa Butter
-    ['create_confectionery:cocoa_powder', 1, 10, 0, 'food', 'common'], // Cocoa Powder
-    ['create_confectionery:crushed_cocoa', 1, 6, 0, 'food', 'common'], // Crushed Cocoa
+    ['create_confectionery:bar_of_ruby_chocolate', 1, 375, 0, 'food', 'uncommon'], // Bar of Ruby Chocolate
+    ['create_confectionery:bar_of_white_chocolate', 1, 325, 0, 'food', 'uncommon'], // Bar of White Chocolate
+    ['create_confectionery:bar_of_black_chocolate', 1, 275, 0, 'food', 'common'], // Bar of Dark Chocolate
+    ['create_confectionery:soothing_hot_chocolate', 1, 275, 0, 'food', 'common'], // Soothing Hot Chocolate
+    ['create_confectionery:bar_of_caramel', 1, 250, 0, 'food', 'common'], // Bar of Caramel
+    ['create_confectionery:gingerbread', 1, 225, 0, 'food', 'common'], // Gingerbread
+    ['create_confectionery:chocolate_glazed_marshmallow', 1, 210, 0, 'food', 'common'], // Chocolate Glazed Marshmallow
+    ['create_confectionery:hot_chocolate_bottle', 1, 200, 0, 'food', 'common'], // Hot Chocolate
+    ['create_confectionery:ruby_chocolate_candy', 1, 190, 0, 'food', 'common'], // Ruby Chocolate Candy
+    ['create_confectionery:white_chocolate_candy', 1, 170, 0, 'food', 'common'], // White Chocolate Candy
+    ['create_confectionery:chocolate_candy', 1, 160, 0, 'food', 'common'], // Chocolate Candy
+    ['create_confectionery:caramelized_marshmellow_on_a_stick', 1, 150, 0, 'food', 'common'], // Caramelized Marshmallow on a Stick
+    ['create_confectionery:dark_chocolate_candy', 1, 150, 0, 'food', 'common'], // Dark Chocolate Candy
+    ['create_confectionery:honey_candy', 1, 150, 0, 'food', 'common'], // Honey Candy
+    ['create_confectionery:caramel_glazed_berries', 1, 125, 0, 'food', 'common'], // Caramel Glazed Berries
+    ['create_confectionery:gingerdough', 1, 120, 0, 'food', 'common'], // Gingerdough
+    ['create_confectionery:marshmallow', 1, 110, 0, 'food', 'common'], // Marshmallow
+    ['create_confectionery:cocoa_butter', 1, 60, 0, 'food', 'common'], // Cocoa Butter
+    ['create_confectionery:cocoa_powder', 1, 50, 0, 'food', 'common'], // Cocoa Powder
+    ['create_confectionery:crushed_cocoa', 1, 30, 0, 'food', 'common'], // Crushed Cocoa
     // ── Create: Winery (와인) ──
-    ['create_winery:champaign', 1, 160, 0, 'food', 'rare'], // Champaign
-    ['create_winery:bordeaux', 1, 130, 0, 'food', 'rare'], // Bordeaux
-    ['create_winery:zinfandel', 1, 110, 0, 'food', 'uncommon'], // Zinfandel
-    ['create_winery:cabernet_sauvignon', 1, 105, 0, 'food', 'uncommon'], // Cabernet Sauvignon
-    ['create_winery:merlot', 1, 100, 0, 'food', 'uncommon'], // Merlot
-    ['create_winery:pinot_noir', 1, 95, 0, 'food', 'uncommon'], // Pinot Noir
-    ['create_winery:rose', 1, 95, 0, 'food', 'uncommon'], // Rosé
-    ['create_winery:chardonnay', 1, 90, 0, 'food', 'uncommon'], // Chardonnay
-    ['create_winery:riesling', 1, 85, 0, 'food', 'uncommon'], // Riesling
-    ['create_winery:cider', 1, 50, 0, 'food', 'common'], // Cider
-    ['create_winery:grape_juice', 1, 20, 0, 'food', 'common'], // Grape Juice
-    ['create_winery:apple_must', 1, 16, 0, 'food', 'common'], // Apple Must
-    ['create_winery:apple_juice', 1, 14, 0, 'food', 'common'], // Apple Juice
-    ['create_winery:red_grapes', 1, 8, 0, 'food', 'common'], // Red Grapes
-    ['create_winery:white_grapes', 1, 8, 0, 'food', 'common'], // White Grapes
-    ['create_winery:red_grape_pomace', 1, 3, 0, 'food', 'common'], // Red Grape Pomace
-    ['create_winery:white_grape_pomace', 1, 3, 0, 'food', 'common'], // White Grape Pomace
+    ['create_winery:champaign', 1, 800, 0, 'food', 'rare'], // Champaign
+    ['create_winery:bordeaux', 1, 650, 0, 'food', 'rare'], // Bordeaux
+    ['create_winery:zinfandel', 1, 550, 0, 'food', 'uncommon'], // Zinfandel
+    ['create_winery:cabernet_sauvignon', 1, 525, 0, 'food', 'uncommon'], // Cabernet Sauvignon
+    ['create_winery:merlot', 1, 500, 0, 'food', 'uncommon'], // Merlot
+    ['create_winery:pinot_noir', 1, 475, 0, 'food', 'uncommon'], // Pinot Noir
+    ['create_winery:rose', 1, 475, 0, 'food', 'uncommon'], // Rosé
+    ['create_winery:chardonnay', 1, 450, 0, 'food', 'uncommon'], // Chardonnay
+    ['create_winery:riesling', 1, 425, 0, 'food', 'uncommon'], // Riesling
+    ['create_winery:cider', 1, 250, 0, 'food', 'common'], // Cider
+    ['create_winery:grape_juice', 1, 100, 0, 'food', 'common'], // Grape Juice
+    ['create_winery:apple_must', 1, 80, 0, 'food', 'common'], // Apple Must
+    ['create_winery:apple_juice', 1, 70, 0, 'food', 'common'], // Apple Juice
+    ['create_winery:red_grapes', 1, 40, 0, 'food', 'common'], // Red Grapes
+    ['create_winery:white_grapes', 1, 40, 0, 'food', 'common'], // White Grapes
+    ['create_winery:red_grape_pomace', 1, 15, 0, 'food', 'common'], // Red Grape Pomace
+    ['create_winery:white_grape_pomace', 1, 15, 0, 'food', 'common'], // White Grape Pomace
     // ── Create: Food ──
-    ['createfood:cheesecake', 1, 120, 0, 'food', 'rare'], // Cheesecake
-    ['createfood:meat_pie', 1, 110, 0, 'food', 'uncommon'], // Meat Pie
-    ['createfood:berry_pie', 1, 100, 0, 'food', 'uncommon'], // Sweet Berry Pie
-    ['createfood:smores_pie', 1, 100, 0, 'food', 'uncommon'], // S'mores Pie
-    ['createfood:cheeseburger', 1, 90, 0, 'food', 'uncommon'], // Cheeseburger
-    ['createfood:chicken_burger', 1, 85, 0, 'food', 'uncommon'], // Chicken Burger
-    ['createfood:hamburger', 1, 85, 0, 'food', 'uncommon'], // Hamburger
-    ['createfood:mutton_stew_bowl', 1, 70, 0, 'food', 'uncommon'], // Mutton Stew
-    ['createfood:pork_stew_bowl', 1, 70, 0, 'food', 'uncommon'], // Pork Stew
-    ['createfood:shakshuka_bowl', 1, 70, 0, 'food', 'uncommon'], // Shakshuka
-    ['createfood:vegetable_burger', 1, 70, 0, 'food', 'uncommon'], // Vegetable Burger
-    ['createfood:fish_chowder_bowl', 1, 65, 0, 'food', 'uncommon'], // Fish Chowder
-    ['createfood:hot_dog', 1, 65, 0, 'food', 'uncommon'], // Hot Dog
-    ['createfood:macaroni_bowl', 1, 60, 0, 'food', 'uncommon'], // Macaroni
-    ['createfood:panna_cotta_bowl', 1, 60, 0, 'food', 'uncommon'], // Panna Cotta
-    ['createfood:pasta_plate', 1, 60, 0, 'food', 'uncommon'], // Pasta
-    ['createfood:scotch_egg', 1, 60, 0, 'food', 'uncommon'], // Scotch Egg
-    ['createfood:kelp_soup_bowl', 1, 55, 0, 'food', 'common'], // Kelp Soup
-    ['createfood:nacho_bowl', 1, 55, 0, 'food', 'common'], // Nachos
-    ['createfood:rice_pudding_bowl', 1, 55, 0, 'food', 'common'], // Rice Pudding
-    ['createfood:sausages', 1, 55, 0, 'food', 'common'], // Sausages
-    ['createfood:pemmican', 1, 50, 0, 'food', 'common'], // Pemmican
-    ['createfood:cannoli', 1, 45, 0, 'food', 'common'], // Cannoli
-    ['createfood:cream_cheese', 1, 45, 0, 'food', 'common'], // Cream Cheese
-    ['createfood:fishcake', 1, 45, 0, 'food', 'common'], // Fishcake
-    ['createfood:milkshake_bottle', 1, 45, 0, 'food', 'common'], // Milkshake
-    ['createfood:mozzarella_sticks', 1, 45, 0, 'food', 'common'], // Mozzarella Sticks
-    ['createfood:protein_bar', 1, 45, 0, 'food', 'common'], // Protein Bar
-    ['createfood:sausage_patty', 1, 45, 0, 'food', 'common'], // Sausage Patty
-    ['createfood:breakfast_bar', 1, 40, 0, 'food', 'common'], // Breakfast Bar
-    ['createfood:cooked_beef_cuts', 1, 40, 0, 'food', 'common'], // Cooked Beef Cuts
-    ['createfood:fish_sticks', 1, 40, 0, 'food', 'common'], // Fish Sticks
-    ['createfood:rabbit_jerky', 1, 40, 0, 'food', 'common'], // Rabbit Jerky
-    ['createfood:yogurt_bowl', 1, 40, 0, 'food', 'common'], // Yogurt
-    ['createfood:beef_meatball', 1, 35, 0, 'food', 'common'], // Beef Meatball
-    ['createfood:custard_bottle', 1, 35, 0, 'food', 'common'], // Custard
-    ['createfood:donut_sugar', 1, 35, 0, 'food', 'common'], // Donut
-    ['createfood:ricotta', 1, 35, 0, 'food', 'common'], // Ricotta
-    ['createfood:tortilla_chip_bowl', 1, 35, 0, 'food', 'common'], // Tortilla Chips
-    ['createfood:trail_mix', 1, 35, 0, 'food', 'common'], // Trail Mix
-    ['createfood:hash_browns', 1, 32, 0, 'food', 'common'], // Hash Browns
-    ['createfood:butterscotch', 1, 30, 0, 'food', 'common'], // Butterscotch
-    ['createfood:caramel', 1, 30, 0, 'food', 'common'], // Caramel
-    ['createfood:cheese_pizza_slice', 1, 30, 0, 'food', 'common'], // Slice of Pizza
-    ['createfood:fruit_leather', 1, 30, 0, 'food', 'common'], // Fruit Leather
-    ['createfood:gravy_bottle', 1, 30, 0, 'food', 'common'], // Gravy
-    ['createfood:scone', 1, 30, 0, 'food', 'common'], // Scone
-    ['createfood:sour_cream_bottle', 1, 30, 0, 'food', 'common'], // Sour Cream
-    ['createfood:tater_tots', 1, 30, 0, 'food', 'common'], // Tater Tots
-    ['createfood:toffee', 1, 30, 0, 'food', 'common'], // Toffee
-    ['createfood:yogurt_bottle', 1, 30, 0, 'food', 'common'], // Yogurt
-    ['createfood:cheesecake_slice', 1, 28, 0, 'food', 'common'], // Slice of Cheesecake
-    ['createfood:potato_chips', 1, 28, 0, 'food', 'common'], // Potato Chips
-    ['createfood:meat_pie_slice', 1, 26, 0, 'food', 'common'], // Slice of Meat Pie
-    ['createfood:french_toast_slice', 1, 25, 0, 'food', 'common'], // French Toast
-    ['createfood:fried_egg_plate', 1, 25, 0, 'food', 'common'], // Fried Egg
-    ['createfood:pretzel_stick', 1, 25, 0, 'food', 'common'], // Pretzel Stick
-    ['createfood:taco_sauce_bottle', 1, 25, 0, 'food', 'common'], // Taco Sauce
-    ['createfood:berry_pie_slice', 1, 24, 0, 'food', 'common'], // Slice of Sweet Berry Pie
-    ['createfood:heavy_cream_bottle', 1, 24, 0, 'food', 'common'], // Heavy Cream
-    ['createfood:smores_pie_slice', 1, 24, 0, 'food', 'common'], // Slice of S'mores Pie
-    ['createfood:biscuit', 1, 22, 0, 'food', 'common'], // Biscuit
-    ['createfood:butter', 1, 22, 0, 'food', 'common'], // Butter
-    ['createfood:macaroni', 1, 22, 0, 'food', 'common'], // Macaroni
-    ['createfood:marshmallow', 1, 22, 0, 'food', 'common'], // Marshmallow
-    ['createfood:pasta', 1, 22, 0, 'food', 'common'], // Pasta
-    ['createfood:pita_chips', 1, 22, 0, 'food', 'common'], // Pita Chips
-    ['createfood:pumpernickel_bread', 1, 22, 0, 'food', 'common'], // Pumpernickel Bread
-    ['createfood:apple_juice_bottle', 1, 20, 0, 'food', 'common'], // Apple Juice
-    ['createfood:boiled_egg', 1, 18, 0, 'food', 'common'], // Boiled Egg
-    ['createfood:pita_bread', 1, 18, 0, 'food', 'common'], // Pita Bread
-    ['createfood:shortbread_cookie', 1, 18, 0, 'food', 'common'], // Shortbread
-    ['createfood:graham_cracker', 1, 14, 0, 'food', 'common'], // Graham Cracker
-    ['createfood:bun', 1, 12, 0, 'food', 'common'], // Bun
-    ['createfood:cheese_slice', 1, 12, 0, 'food', 'common'], // Slice of Cheese
-    ['createfood:toast_slice', 1, 12, 0, 'food', 'common'], // Toast Slice
-    ['createfood:bread_slice', 1, 8, 0, 'food', 'common'], // Bread Slice
+    ['createfood:cheesecake', 1, 600, 0, 'food', 'rare'], // Cheesecake
+    ['createfood:meat_pie', 1, 550, 0, 'food', 'uncommon'], // Meat Pie
+    ['createfood:berry_pie', 1, 500, 0, 'food', 'uncommon'], // Sweet Berry Pie
+    ['createfood:smores_pie', 1, 500, 0, 'food', 'uncommon'], // S'mores Pie
+    ['createfood:cheeseburger', 1, 450, 0, 'food', 'uncommon'], // Cheeseburger
+    ['createfood:chicken_burger', 1, 425, 0, 'food', 'uncommon'], // Chicken Burger
+    ['createfood:hamburger', 1, 425, 0, 'food', 'uncommon'], // Hamburger
+    ['createfood:mutton_stew_bowl', 1, 350, 0, 'food', 'uncommon'], // Mutton Stew
+    ['createfood:pork_stew_bowl', 1, 350, 0, 'food', 'uncommon'], // Pork Stew
+    ['createfood:shakshuka_bowl', 1, 350, 0, 'food', 'uncommon'], // Shakshuka
+    ['createfood:vegetable_burger', 1, 350, 0, 'food', 'uncommon'], // Vegetable Burger
+    ['createfood:fish_chowder_bowl', 1, 325, 0, 'food', 'uncommon'], // Fish Chowder
+    ['createfood:hot_dog', 1, 325, 0, 'food', 'uncommon'], // Hot Dog
+    ['createfood:macaroni_bowl', 1, 300, 0, 'food', 'uncommon'], // Macaroni
+    ['createfood:panna_cotta_bowl', 1, 300, 0, 'food', 'uncommon'], // Panna Cotta
+    ['createfood:pasta_plate', 1, 300, 0, 'food', 'uncommon'], // Pasta
+    ['createfood:scotch_egg', 1, 300, 0, 'food', 'uncommon'], // Scotch Egg
+    ['createfood:kelp_soup_bowl', 1, 275, 0, 'food', 'common'], // Kelp Soup
+    ['createfood:nacho_bowl', 1, 275, 0, 'food', 'common'], // Nachos
+    ['createfood:rice_pudding_bowl', 1, 275, 0, 'food', 'common'], // Rice Pudding
+    ['createfood:sausages', 1, 275, 0, 'food', 'common'], // Sausages
+    ['createfood:pemmican', 1, 250, 0, 'food', 'common'], // Pemmican
+    ['createfood:cannoli', 1, 225, 0, 'food', 'common'], // Cannoli
+    ['createfood:cream_cheese', 1, 225, 0, 'food', 'common'], // Cream Cheese
+    ['createfood:fishcake', 1, 225, 0, 'food', 'common'], // Fishcake
+    ['createfood:milkshake_bottle', 1, 225, 0, 'food', 'common'], // Milkshake
+    ['createfood:mozzarella_sticks', 1, 225, 0, 'food', 'common'], // Mozzarella Sticks
+    ['createfood:protein_bar', 1, 225, 0, 'food', 'common'], // Protein Bar
+    ['createfood:sausage_patty', 1, 225, 0, 'food', 'common'], // Sausage Patty
+    ['createfood:breakfast_bar', 1, 200, 0, 'food', 'common'], // Breakfast Bar
+    ['createfood:cooked_beef_cuts', 1, 200, 0, 'food', 'common'], // Cooked Beef Cuts
+    ['createfood:fish_sticks', 1, 200, 0, 'food', 'common'], // Fish Sticks
+    ['createfood:rabbit_jerky', 1, 200, 0, 'food', 'common'], // Rabbit Jerky
+    ['createfood:yogurt_bowl', 1, 200, 0, 'food', 'common'], // Yogurt
+    ['createfood:beef_meatball', 1, 175, 0, 'food', 'common'], // Beef Meatball
+    ['createfood:custard_bottle', 1, 175, 0, 'food', 'common'], // Custard
+    ['createfood:donut_sugar', 1, 175, 0, 'food', 'common'], // Donut
+    ['createfood:ricotta', 1, 175, 0, 'food', 'common'], // Ricotta
+    ['createfood:tortilla_chip_bowl', 1, 175, 0, 'food', 'common'], // Tortilla Chips
+    ['createfood:trail_mix', 1, 175, 0, 'food', 'common'], // Trail Mix
+    ['createfood:hash_browns', 1, 160, 0, 'food', 'common'], // Hash Browns
+    ['createfood:butterscotch', 1, 150, 0, 'food', 'common'], // Butterscotch
+    ['createfood:caramel', 1, 150, 0, 'food', 'common'], // Caramel
+    ['createfood:cheese_pizza_slice', 1, 150, 0, 'food', 'common'], // Slice of Pizza
+    ['createfood:fruit_leather', 1, 150, 0, 'food', 'common'], // Fruit Leather
+    ['createfood:gravy_bottle', 1, 150, 0, 'food', 'common'], // Gravy
+    ['createfood:scone', 1, 150, 0, 'food', 'common'], // Scone
+    ['createfood:sour_cream_bottle', 1, 150, 0, 'food', 'common'], // Sour Cream
+    ['createfood:tater_tots', 1, 150, 0, 'food', 'common'], // Tater Tots
+    ['createfood:toffee', 1, 150, 0, 'food', 'common'], // Toffee
+    ['createfood:yogurt_bottle', 1, 150, 0, 'food', 'common'], // Yogurt
+    ['createfood:cheesecake_slice', 1, 140, 0, 'food', 'common'], // Slice of Cheesecake
+    ['createfood:potato_chips', 1, 140, 0, 'food', 'common'], // Potato Chips
+    ['createfood:meat_pie_slice', 1, 130, 0, 'food', 'common'], // Slice of Meat Pie
+    ['createfood:french_toast_slice', 1, 125, 0, 'food', 'common'], // French Toast
+    ['createfood:fried_egg_plate', 1, 125, 0, 'food', 'common'], // Fried Egg
+    ['createfood:pretzel_stick', 1, 125, 0, 'food', 'common'], // Pretzel Stick
+    ['createfood:taco_sauce_bottle', 1, 125, 0, 'food', 'common'], // Taco Sauce
+    ['createfood:berry_pie_slice', 1, 120, 0, 'food', 'common'], // Slice of Sweet Berry Pie
+    ['createfood:heavy_cream_bottle', 1, 120, 0, 'food', 'common'], // Heavy Cream
+    ['createfood:smores_pie_slice', 1, 120, 0, 'food', 'common'], // Slice of S'mores Pie
+    ['createfood:biscuit', 1, 110, 0, 'food', 'common'], // Biscuit
+    ['createfood:butter', 1, 110, 0, 'food', 'common'], // Butter
+    ['createfood:macaroni', 1, 110, 0, 'food', 'common'], // Macaroni
+    ['createfood:marshmallow', 1, 110, 0, 'food', 'common'], // Marshmallow
+    ['createfood:pasta', 1, 110, 0, 'food', 'common'], // Pasta
+    ['createfood:pita_chips', 1, 110, 0, 'food', 'common'], // Pita Chips
+    ['createfood:pumpernickel_bread', 1, 110, 0, 'food', 'common'], // Pumpernickel Bread
+    ['createfood:apple_juice_bottle', 1, 100, 0, 'food', 'common'], // Apple Juice
+    ['createfood:boiled_egg', 1, 90, 0, 'food', 'common'], // Boiled Egg
+    ['createfood:pita_bread', 1, 90, 0, 'food', 'common'], // Pita Bread
+    ['createfood:shortbread_cookie', 1, 90, 0, 'food', 'common'], // Shortbread
+    ['createfood:graham_cracker', 1, 70, 0, 'food', 'common'], // Graham Cracker
+    ['createfood:bun', 1, 60, 0, 'food', 'common'], // Bun
+    ['createfood:cheese_slice', 1, 60, 0, 'food', 'common'], // Slice of Cheese
+    ['createfood:toast_slice', 1, 60, 0, 'food', 'common'], // Toast Slice
+    ['createfood:bread_slice', 1, 40, 0, 'food', 'common'], // Bread Slice
     // ── Farmer's Delight ──
-    ['farmersdelight:honey_glazed_ham', 1, 170, 0, 'food', 'rare'], // Plate of Honey Glazed Ham
-    ['farmersdelight:smoked_ham', 1, 150, 0, 'food', 'rare'], // Smoked Ham
-    ['farmersdelight:roast_chicken', 1, 140, 0, 'food', 'rare'], // Plate of Roast Chicken
-    ['farmersdelight:shepherds_pie', 1, 140, 0, 'food', 'rare'], // Plate of Shepherd's Pie
-    ['farmersdelight:sweet_berry_cheesecake', 1, 115, 0, 'food', 'uncommon'], // Sweet Berry Cheesecake
-    ['farmersdelight:ham', 1, 110, 0, 'food', 'uncommon'], // Ham
-    ['farmersdelight:apple_pie', 1, 100, 0, 'food', 'uncommon'], // Apple Pie
-    ['farmersdelight:chocolate_pie', 1, 100, 0, 'food', 'uncommon'], // Chocolate Pie
-    ['farmersdelight:steak_and_potatoes', 1, 90, 0, 'food', 'uncommon'], // Steak and Potatoes
-    ['farmersdelight:stuffed_pumpkin', 1, 90, 0, 'food', 'uncommon'], // Bowl of Stuffed Pumpkin
-    ['farmersdelight:pasta_with_meatballs', 1, 85, 0, 'food', 'uncommon'], // Pasta with Meatballs
-    ['farmersdelight:pasta_with_mutton_chop', 1, 85, 0, 'food', 'uncommon'], // Pasta with Mutton Chop
-    ['farmersdelight:ratatouille', 1, 80, 0, 'food', 'uncommon'], // Ratatouille
-    ['farmersdelight:beef_stew', 1, 75, 0, 'food', 'uncommon'], // Beef Stew
-    ['farmersdelight:dumplings', 1, 75, 0, 'food', 'uncommon'], // Dumplings
-    ['farmersdelight:squid_ink_pasta', 1, 75, 0, 'food', 'uncommon'], // Squid Ink Pasta
-    ['farmersdelight:cabbage_rolls', 1, 70, 0, 'food', 'uncommon'], // Cabbage Rolls
-    ['farmersdelight:fried_rice', 1, 70, 0, 'food', 'uncommon'], // Fried Rice
-    ['farmersdelight:hamburger', 1, 70, 0, 'food', 'uncommon'], // Hamburger
-    ['farmersdelight:vegetable_noodles', 1, 70, 0, 'food', 'uncommon'], // Vegetable Noodles
-    ['farmersdelight:baked_cod_stew', 1, 65, 0, 'food', 'uncommon'], // Baked Cod Stew
-    ['farmersdelight:fish_stew', 1, 65, 0, 'food', 'uncommon'], // Fish Stew
-    ['farmersdelight:noodle_soup', 1, 65, 0, 'food', 'uncommon'], // Noodle Soup
-    ['farmersdelight:chicken_soup', 1, 60, 0, 'food', 'uncommon'], // Chicken Soup
-    ['farmersdelight:gleaming_salad', 1, 60, 0, 'food', 'uncommon'], // Bowl of Gleaming Salad
-    ['farmersdelight:stuffed_potato', 1, 60, 0, 'food', 'uncommon'], // Stuffed Potato
-    ['farmersdelight:fruit_salad', 1, 55, 0, 'food', 'common'], // Fruit Salad
-    ['farmersdelight:mushroom_rice', 1, 55, 0, 'food', 'common'], // Mushroom Rice
-    ['farmersdelight:mutton_wrap', 1, 55, 0, 'food', 'common'], // Mutton Wrap
-    ['farmersdelight:pumpkin_soup', 1, 55, 0, 'food', 'common'], // Pumpkin Soup
-    ['farmersdelight:vegetable_soup', 1, 55, 0, 'food', 'common'], // Vegetable Soup
-    ['farmersdelight:bacon_and_eggs', 1, 50, 0, 'food', 'common'], // Bacon and Eggs
-    ['farmersdelight:barbecue_stick', 1, 50, 0, 'food', 'common'], // Barbecue on a Stick
-    ['farmersdelight:glow_berry_custard', 1, 50, 0, 'food', 'common'], // Glow Berry Custard
-    ['farmersdelight:nether_salad', 1, 50, 0, 'food', 'common'], // Nether Salad
-    ['farmersdelight:onion_soup', 1, 50, 0, 'food', 'common'], // Onion Soup
-    ['farmersdelight:bone_broth', 1, 45, 0, 'food', 'common'], // Bone Broth
-    ['farmersdelight:cod_roll', 1, 45, 0, 'food', 'common'], // Cod Roll
-    ['farmersdelight:salmon_roll', 1, 45, 0, 'food', 'common'], // Salmon Roll
-    ['farmersdelight:chicken_sandwich', 1, 44, 0, 'food', 'common'], // Chicken Sandwich
-    ['farmersdelight:kelp_roll', 1, 42, 0, 'food', 'common'], // Kelp Roll
-    ['farmersdelight:bacon_sandwich', 1, 40, 0, 'food', 'common'], // Bacon Sandwich
-    ['farmersdelight:mixed_salad', 1, 40, 0, 'food', 'common'], // Mixed Salad
-    ['farmersdelight:roasted_mutton_chops', 1, 40, 0, 'food', 'common'], // Roasted Mutton Chops
-    ['farmersdelight:egg_sandwich', 1, 34, 0, 'food', 'common'], // Egg Sandwich
-    ['farmersdelight:apple_cider', 1, 30, 0, 'food', 'common'], // Apple Cider
-    ['farmersdelight:sweet_berry_cheesecake_slice', 1, 28, 0, 'food', 'common'], // Slice of Sweet Berry Cheesecake
-    ['farmersdelight:hot_cocoa', 1, 26, 0, 'food', 'common'], // Hot Cocoa
-    ['farmersdelight:apple_pie_slice', 1, 24, 0, 'food', 'common'], // Slice of Apple Pie
-    ['farmersdelight:chocolate_pie_slice', 1, 24, 0, 'food', 'common'], // Slice of Chocolate Pie
-    ['farmersdelight:pumpkin_pie_slice', 1, 24, 0, 'food', 'common'], // Slice of Pumpkin Pie
-    ['farmersdelight:cake_slice', 1, 22, 0, 'food', 'common'], // Slice of Cake
-    ['farmersdelight:melon_juice', 1, 18, 0, 'food', 'common'], // Melon Juice
-    ['farmersdelight:tomato_sauce', 1, 18, 0, 'food', 'common'], // Tomato Sauce
-    ['farmersdelight:beef_patty', 1, 16, 0, 'food', 'common'], // Beef Patty
-    ['farmersdelight:cooked_bacon', 1, 16, 0, 'food', 'common'], // Cooked Bacon
-    ['farmersdelight:cooked_mutton_chops', 1, 16, 0, 'food', 'common'], // Cooked Mutton Chops
-    ['farmersdelight:cooked_salmon_slice', 1, 16, 0, 'food', 'common'], // Cooked Salmon Slice
-    ['farmersdelight:cooked_chicken_cuts', 1, 14, 0, 'food', 'common'], // Cooked Chicken Cuts
-    ['farmersdelight:cooked_cod_slice', 1, 14, 0, 'food', 'common'], // Cooked Cod Slice
-    ['farmersdelight:honey_cookie', 1, 14, 0, 'food', 'common'], // Honey Cookie
-    ['farmersdelight:melon_popsicle', 1, 14, 0, 'food', 'common'], // Melon Popsicle
-    ['farmersdelight:raw_pasta', 1, 14, 0, 'food', 'common'], // Raw Pasta
-    ['farmersdelight:sweet_berry_cookie', 1, 14, 0, 'food', 'common'], // Sweet Berry Cookie
-    ['farmersdelight:milk_bottle', 1, 12, 0, 'food', 'common'], // Milk Bottle
-    ['farmersdelight:cooked_rice', 1, 10, 0, 'food', 'common'], // Cooked Rice
-    ['farmersdelight:fried_egg', 1, 10, 0, 'food', 'common'], // Fried Egg
-    ['farmersdelight:kelp_roll_slice', 1, 10, 0, 'food', 'common'], // Kelp Roll Slice
-    ['farmersdelight:pie_crust', 1, 8, 0, 'food', 'common'], // Pie Crust
-    ['farmersdelight:wheat_dough', 1, 6, 0, 'food', 'common'], // Wheat Dough
-    ['farmersdelight:cabbage', 1, 5, 0, 'food', 'common'], // Cabbage
-    ['farmersdelight:tomato', 1, 5, 0, 'food', 'common'], // Tomato
-    ['farmersdelight:onion', 1, 4, 0, 'food', 'common'], // Onion
-    ['farmersdelight:rice', 1, 4, 0, 'food', 'common'], // Rice
-    ['farmersdelight:cabbage_leaf', 1, 2, 0, 'food', 'common'], // Cabbage Leaf
-    ['farmersdelight:pumpkin_slice', 1, 2, 0, 'food', 'common'], // Pumpkin Slice
-    ['farmersdelight:cabbage_seeds', 1, 1, 2, 'food', 'common'], // Cabbage Seeds
-    ['farmersdelight:tomato_seeds', 1, 1, 2, 'food', 'common'], // Tomato Seeds
+    ['farmersdelight:honey_glazed_ham', 1, 850, 0, 'food', 'rare'], // Plate of Honey Glazed Ham
+    ['farmersdelight:smoked_ham', 1, 750, 0, 'food', 'rare'], // Smoked Ham
+    ['farmersdelight:roast_chicken', 1, 700, 0, 'food', 'rare'], // Plate of Roast Chicken
+    ['farmersdelight:shepherds_pie', 1, 700, 0, 'food', 'rare'], // Plate of Shepherd's Pie
+    ['farmersdelight:sweet_berry_cheesecake', 1, 575, 0, 'food', 'uncommon'], // Sweet Berry Cheesecake
+    ['farmersdelight:ham', 1, 550, 0, 'food', 'uncommon'], // Ham
+    ['farmersdelight:apple_pie', 1, 500, 0, 'food', 'uncommon'], // Apple Pie
+    ['farmersdelight:chocolate_pie', 1, 500, 0, 'food', 'uncommon'], // Chocolate Pie
+    ['farmersdelight:steak_and_potatoes', 1, 450, 0, 'food', 'uncommon'], // Steak and Potatoes
+    ['farmersdelight:stuffed_pumpkin', 1, 450, 0, 'food', 'uncommon'], // Bowl of Stuffed Pumpkin
+    ['farmersdelight:pasta_with_meatballs', 1, 425, 0, 'food', 'uncommon'], // Pasta with Meatballs
+    ['farmersdelight:pasta_with_mutton_chop', 1, 425, 0, 'food', 'uncommon'], // Pasta with Mutton Chop
+    ['farmersdelight:ratatouille', 1, 400, 0, 'food', 'uncommon'], // Ratatouille
+    ['farmersdelight:beef_stew', 1, 375, 0, 'food', 'uncommon'], // Beef Stew
+    ['farmersdelight:dumplings', 1, 375, 0, 'food', 'uncommon'], // Dumplings
+    ['farmersdelight:squid_ink_pasta', 1, 375, 0, 'food', 'uncommon'], // Squid Ink Pasta
+    ['farmersdelight:cabbage_rolls', 1, 350, 0, 'food', 'uncommon'], // Cabbage Rolls
+    ['farmersdelight:fried_rice', 1, 350, 0, 'food', 'uncommon'], // Fried Rice
+    ['farmersdelight:hamburger', 1, 350, 0, 'food', 'uncommon'], // Hamburger
+    ['farmersdelight:vegetable_noodles', 1, 350, 0, 'food', 'uncommon'], // Vegetable Noodles
+    ['farmersdelight:baked_cod_stew', 1, 325, 0, 'food', 'uncommon'], // Baked Cod Stew
+    ['farmersdelight:fish_stew', 1, 325, 0, 'food', 'uncommon'], // Fish Stew
+    ['farmersdelight:noodle_soup', 1, 325, 0, 'food', 'uncommon'], // Noodle Soup
+    ['farmersdelight:chicken_soup', 1, 300, 0, 'food', 'uncommon'], // Chicken Soup
+    ['farmersdelight:gleaming_salad', 1, 300, 0, 'food', 'uncommon'], // Bowl of Gleaming Salad
+    ['farmersdelight:stuffed_potato', 1, 300, 0, 'food', 'uncommon'], // Stuffed Potato
+    ['farmersdelight:fruit_salad', 1, 275, 0, 'food', 'common'], // Fruit Salad
+    ['farmersdelight:mushroom_rice', 1, 275, 0, 'food', 'common'], // Mushroom Rice
+    ['farmersdelight:mutton_wrap', 1, 275, 0, 'food', 'common'], // Mutton Wrap
+    ['farmersdelight:pumpkin_soup', 1, 275, 0, 'food', 'common'], // Pumpkin Soup
+    ['farmersdelight:vegetable_soup', 1, 275, 0, 'food', 'common'], // Vegetable Soup
+    ['farmersdelight:bacon_and_eggs', 1, 250, 0, 'food', 'common'], // Bacon and Eggs
+    ['farmersdelight:barbecue_stick', 1, 250, 0, 'food', 'common'], // Barbecue on a Stick
+    ['farmersdelight:glow_berry_custard', 1, 250, 0, 'food', 'common'], // Glow Berry Custard
+    ['farmersdelight:nether_salad', 1, 250, 0, 'food', 'common'], // Nether Salad
+    ['farmersdelight:onion_soup', 1, 250, 0, 'food', 'common'], // Onion Soup
+    ['farmersdelight:bone_broth', 1, 225, 0, 'food', 'common'], // Bone Broth
+    ['farmersdelight:cod_roll', 1, 225, 0, 'food', 'common'], // Cod Roll
+    ['farmersdelight:salmon_roll', 1, 225, 0, 'food', 'common'], // Salmon Roll
+    ['farmersdelight:chicken_sandwich', 1, 220, 0, 'food', 'common'], // Chicken Sandwich
+    ['farmersdelight:kelp_roll', 1, 210, 0, 'food', 'common'], // Kelp Roll
+    ['farmersdelight:bacon_sandwich', 1, 200, 0, 'food', 'common'], // Bacon Sandwich
+    ['farmersdelight:mixed_salad', 1, 200, 0, 'food', 'common'], // Mixed Salad
+    ['farmersdelight:roasted_mutton_chops', 1, 200, 0, 'food', 'common'], // Roasted Mutton Chops
+    ['farmersdelight:egg_sandwich', 1, 170, 0, 'food', 'common'], // Egg Sandwich
+    ['farmersdelight:apple_cider', 1, 150, 0, 'food', 'common'], // Apple Cider
+    ['farmersdelight:sweet_berry_cheesecake_slice', 1, 140, 0, 'food', 'common'], // Slice of Sweet Berry Cheesecake
+    ['farmersdelight:hot_cocoa', 1, 130, 0, 'food', 'common'], // Hot Cocoa
+    ['farmersdelight:apple_pie_slice', 1, 120, 0, 'food', 'common'], // Slice of Apple Pie
+    ['farmersdelight:chocolate_pie_slice', 1, 120, 0, 'food', 'common'], // Slice of Chocolate Pie
+    ['farmersdelight:pumpkin_pie_slice', 1, 120, 0, 'food', 'common'], // Slice of Pumpkin Pie
+    ['farmersdelight:cake_slice', 1, 110, 0, 'food', 'common'], // Slice of Cake
+    ['farmersdelight:melon_juice', 1, 90, 0, 'food', 'common'], // Melon Juice
+    ['farmersdelight:tomato_sauce', 1, 90, 0, 'food', 'common'], // Tomato Sauce
+    ['farmersdelight:beef_patty', 1, 80, 0, 'food', 'common'], // Beef Patty
+    ['farmersdelight:cooked_bacon', 1, 80, 0, 'food', 'common'], // Cooked Bacon
+    ['farmersdelight:cooked_mutton_chops', 1, 80, 0, 'food', 'common'], // Cooked Mutton Chops
+    ['farmersdelight:cooked_salmon_slice', 1, 80, 0, 'food', 'common'], // Cooked Salmon Slice
+    ['farmersdelight:cooked_chicken_cuts', 1, 70, 0, 'food', 'common'], // Cooked Chicken Cuts
+    ['farmersdelight:cooked_cod_slice', 1, 70, 0, 'food', 'common'], // Cooked Cod Slice
+    ['farmersdelight:honey_cookie', 1, 70, 0, 'food', 'common'], // Honey Cookie
+    ['farmersdelight:melon_popsicle', 1, 70, 0, 'food', 'common'], // Melon Popsicle
+    ['farmersdelight:raw_pasta', 1, 70, 0, 'food', 'common'], // Raw Pasta
+    ['farmersdelight:sweet_berry_cookie', 1, 70, 0, 'food', 'common'], // Sweet Berry Cookie
+    ['farmersdelight:milk_bottle', 1, 60, 0, 'food', 'common'], // Milk Bottle
+    ['farmersdelight:cooked_rice', 1, 50, 0, 'food', 'common'], // Cooked Rice
+    ['farmersdelight:fried_egg', 1, 50, 0, 'food', 'common'], // Fried Egg
+    ['farmersdelight:kelp_roll_slice', 1, 50, 0, 'food', 'common'], // Kelp Roll Slice
+    ['farmersdelight:pie_crust', 1, 40, 0, 'food', 'common'], // Pie Crust
+    ['farmersdelight:wheat_dough', 1, 30, 0, 'food', 'common'], // Wheat Dough
+    ['farmersdelight:cabbage', 1, 25, 0, 'food', 'common'], // Cabbage
+    ['farmersdelight:tomato', 1, 25, 0, 'food', 'common'], // Tomato
+    ['farmersdelight:onion', 1, 20, 0, 'food', 'common'], // Onion
+    ['farmersdelight:rice', 1, 20, 0, 'food', 'common'], // Rice
+    ['farmersdelight:cabbage_leaf', 1, 10, 0, 'food', 'common'], // Cabbage Leaf
+    ['farmersdelight:pumpkin_slice', 1, 10, 0, 'food', 'common'], // Pumpkin Slice
+    ['farmersdelight:cabbage_seeds', 1, 5, 10, 'food', 'common'], // Cabbage Seeds
+    ['farmersdelight:tomato_seeds', 1, 5, 10, 'food', 'common'], // Tomato Seeds
     // ── Create: Ratatouille ──
-    ['ratatouille:sausage', 1, 65, 0, 'food', 'uncommon'], // Sausage
-    ['ratatouille:raw_sausage', 1, 45, 0, 'food', 'common'], // Raw Sausage
-    ['ratatouille:cocoa_butter', 1, 12, 0, 'food', 'common'], // Cocoa Butter
-    ['ratatouille:cocoa_powder', 1, 10, 0, 'food', 'common'], // Cocoa Powder
-    ['ratatouille:salt', 1, 8, 0, 'food', 'common'], // Salt
-    ['ratatouille:wheat_kernels', 1, 3, 0, 'food', 'common'], // Wheat Kernels
+    ['ratatouille:sausage', 1, 325, 0, 'food', 'uncommon'], // Sausage
+    ['ratatouille:raw_sausage', 1, 225, 0, 'food', 'common'], // Raw Sausage
+    ['ratatouille:cocoa_butter', 1, 60, 0, 'food', 'common'], // Cocoa Butter
+    ['ratatouille:cocoa_powder', 1, 50, 0, 'food', 'common'], // Cocoa Powder
+    ['ratatouille:salt', 1, 0, 40, 'food', 'common'], // Salt
+    ['ratatouille:wheat_kernels', 1, 15, 0, 'food', 'common'], // Wheat Kernels
     // ── Ratatouille: Fried Delights (튀김·패스트푸드) ──
-    ['ratatouille_fried_delights:burger', 1, 95, 0, 'food', 'uncommon'], // Burger
-    ['ratatouille_fried_delights:chocolate_sundae', 1, 70, 0, 'food', 'uncommon'], // Chocolate Sundae
-    ['ratatouille_fried_delights:hot_dog', 1, 65, 0, 'food', 'uncommon'], // Hot Dog
-    ['ratatouille_fried_delights:boba_cup', 1, 60, 0, 'food', 'uncommon'], // Boba Cup
-    ['ratatouille_fried_delights:ice_cream', 1, 60, 0, 'food', 'uncommon'], // Ice Cream
-    ['ratatouille_fried_delights:chocolate_donut', 1, 55, 0, 'food', 'common'], // Chocolate Donut
-    ['ratatouille_fried_delights:creamy_donut', 1, 55, 0, 'food', 'common'], // Creamy Donut
-    ['ratatouille_fried_delights:fried_apple_pie', 1, 55, 0, 'food', 'common'], // Fried Apple Pie
-    ['ratatouille_fried_delights:vanilla_cone', 1, 55, 0, 'food', 'common'], // Vanilla Cone
-    ['ratatouille_fried_delights:fried_donut', 1, 50, 0, 'food', 'common'], // Fried Donut
-    ['ratatouille_fried_delights:cheese', 1, 45, 0, 'food', 'common'], // Cheese
-    ['ratatouille_fried_delights:cola', 1, 45, 0, 'food', 'common'], // Cola
-    ['ratatouille_fried_delights:pancake', 1, 45, 0, 'food', 'common'], // Pancake
-    ['ratatouille_fried_delights:chicken_nuggets', 1, 42, 0, 'food', 'common'], // Chicken Nuggets
-    ['ratatouille_fried_delights:onion_rings', 1, 36, 0, 'food', 'common'], // Onion Rings
-    ['ratatouille_fried_delights:french_fries', 1, 35, 0, 'food', 'common'], // French Fries
-    ['ratatouille_fried_delights:butter', 1, 22, 0, 'food', 'common'], // Butter
-    ['ratatouille_fried_delights:cheese_slice', 1, 12, 0, 'food', 'common'], // Cheese Slice
-    ['ratatouille_fried_delights:breadcrumb', 1, 6, 0, 'food', 'common'], // Breadcrumb
+    ['ratatouille_fried_delights:burger', 1, 475, 0, 'food', 'uncommon'], // Burger
+    ['ratatouille_fried_delights:chocolate_sundae', 1, 350, 0, 'food', 'uncommon'], // Chocolate Sundae
+    ['ratatouille_fried_delights:hot_dog', 1, 325, 0, 'food', 'uncommon'], // Hot Dog
+    ['ratatouille_fried_delights:boba_cup', 1, 300, 0, 'food', 'uncommon'], // Boba Cup
+    ['ratatouille_fried_delights:ice_cream', 1, 300, 0, 'food', 'uncommon'], // Ice Cream
+    ['ratatouille_fried_delights:chocolate_donut', 1, 275, 0, 'food', 'common'], // Chocolate Donut
+    ['ratatouille_fried_delights:creamy_donut', 1, 275, 0, 'food', 'common'], // Creamy Donut
+    ['ratatouille_fried_delights:fried_apple_pie', 1, 275, 0, 'food', 'common'], // Fried Apple Pie
+    ['ratatouille_fried_delights:vanilla_cone', 1, 275, 0, 'food', 'common'], // Vanilla Cone
+    ['ratatouille_fried_delights:fried_donut', 1, 250, 0, 'food', 'common'], // Fried Donut
+    ['ratatouille_fried_delights:cheese', 1, 225, 0, 'food', 'common'], // Cheese
+    ['ratatouille_fried_delights:cola', 1, 225, 0, 'food', 'common'], // Cola
+    ['ratatouille_fried_delights:pancake', 1, 225, 0, 'food', 'common'], // Pancake
+    ['ratatouille_fried_delights:chicken_nuggets', 1, 210, 0, 'food', 'common'], // Chicken Nuggets
+    ['ratatouille_fried_delights:onion_rings', 1, 180, 0, 'food', 'common'], // Onion Rings
+    ['ratatouille_fried_delights:french_fries', 1, 175, 0, 'food', 'common'], // French Fries
+    ['ratatouille_fried_delights:butter', 1, 110, 0, 'food', 'common'], // Butter
+    ['ratatouille_fried_delights:cheese_slice', 1, 60, 0, 'food', 'common'], // Cheese Slice
+    ['ratatouille_fried_delights:breadcrumb', 1, 30, 0, 'food', 'common'], // Breadcrumb
     // ── Connected Glass (연결 유리·유리판) — 블록은 바닐라 유리 수준,
     //    유리판은 sell 0(상점이 사지 않음) = 유리 1 → 유리판 16 차익 차단 ──
-    ['connectedglass:borderless_glass', 1, 4, 10, 'block', 'common'], // Connecting Glass
-    ['connectedglass:borderless_glass_black', 1, 4, 10, 'block', 'common'], // Connecting Black Stained Glass
-    ['connectedglass:borderless_glass_blue', 1, 4, 10, 'block', 'common'], // Connecting Blue Stained Glass
-    ['connectedglass:borderless_glass_brown', 1, 4, 10, 'block', 'common'], // Connecting Brown Stained Glass
-    ['connectedglass:borderless_glass_cyan', 1, 4, 10, 'block', 'common'], // Connecting Cyan Stained Glass
-    ['connectedglass:borderless_glass_gray', 1, 4, 10, 'block', 'common'], // Connecting Gray Stained Glass
-    ['connectedglass:borderless_glass_green', 1, 4, 10, 'block', 'common'], // Connecting Green Stained Glass
-    ['connectedglass:borderless_glass_light_blue', 1, 4, 10, 'block', 'common'], // Connecting Light Blue Stained Glass
-    ['connectedglass:borderless_glass_light_gray', 1, 4, 10, 'block', 'common'], // Connecting Light Gray Stained Glass
-    ['connectedglass:borderless_glass_lime', 1, 4, 10, 'block', 'common'], // Connecting Lime Stained Glass
-    ['connectedglass:borderless_glass_magenta', 1, 4, 10, 'block', 'common'], // Connecting Magenta Stained Glass
-    ['connectedglass:borderless_glass_orange', 1, 4, 10, 'block', 'common'], // Connecting Orange Stained Glass
-    ['connectedglass:borderless_glass_pink', 1, 4, 10, 'block', 'common'], // Connecting Pink Stained Glass
-    ['connectedglass:borderless_glass_purple', 1, 4, 10, 'block', 'common'], // Connecting Purple Stained Glass
-    ['connectedglass:borderless_glass_red', 1, 4, 10, 'block', 'common'], // Connecting Red Stained Glass
-    ['connectedglass:borderless_glass_white', 1, 4, 10, 'block', 'common'], // Connecting White Stained Glass
-    ['connectedglass:borderless_glass_yellow', 1, 4, 10, 'block', 'common'], // Connecting Yellow Stained Glass
-    ['connectedglass:clear_glass', 1, 4, 10, 'block', 'common'], // Clear Glass
-    ['connectedglass:clear_glass_black', 1, 4, 10, 'block', 'common'], // Clear Black Stained Glass
-    ['connectedglass:clear_glass_blue', 1, 4, 10, 'block', 'common'], // Clear Blue Stained Glass
-    ['connectedglass:clear_glass_brown', 1, 4, 10, 'block', 'common'], // Clear Brown Stained Glass
-    ['connectedglass:clear_glass_cyan', 1, 4, 10, 'block', 'common'], // Clear Cyan Stained Glass
-    ['connectedglass:clear_glass_gray', 1, 4, 10, 'block', 'common'], // Clear Gray Stained Glass
-    ['connectedglass:clear_glass_green', 1, 4, 10, 'block', 'common'], // Clear Green Stained Glass
-    ['connectedglass:clear_glass_light_blue', 1, 4, 10, 'block', 'common'], // Clear Light Blue Stained Glass
-    ['connectedglass:clear_glass_light_gray', 1, 4, 10, 'block', 'common'], // Clear Light Gray Stained Glass
-    ['connectedglass:clear_glass_lime', 1, 4, 10, 'block', 'common'], // Clear Lime Stained Glass
-    ['connectedglass:clear_glass_magenta', 1, 4, 10, 'block', 'common'], // Clear Magenta Stained Glass
-    ['connectedglass:clear_glass_orange', 1, 4, 10, 'block', 'common'], // Clear Orange Stained Glass
-    ['connectedglass:clear_glass_pink', 1, 4, 10, 'block', 'common'], // Clear Pink Stained Glass
-    ['connectedglass:clear_glass_purple', 1, 4, 10, 'block', 'common'], // Clear Purple Stained Glass
-    ['connectedglass:clear_glass_red', 1, 4, 10, 'block', 'common'], // Clear Red Stained Glass
-    ['connectedglass:clear_glass_white', 1, 4, 10, 'block', 'common'], // Clear White Stained Glass
-    ['connectedglass:clear_glass_yellow', 1, 4, 10, 'block', 'common'], // Clear Yellow Stained Glass
-    ['connectedglass:scratched_glass', 1, 4, 10, 'block', 'common'], // Scratched Glass
-    ['connectedglass:scratched_glass_black', 1, 4, 10, 'block', 'common'], // Scratched Black Stained Glass
-    ['connectedglass:scratched_glass_blue', 1, 4, 10, 'block', 'common'], // Scratched Blue Stained Glass
-    ['connectedglass:scratched_glass_brown', 1, 4, 10, 'block', 'common'], // Scratched Brown Stained Glass
-    ['connectedglass:scratched_glass_cyan', 1, 4, 10, 'block', 'common'], // Scratched Cyan Stained Glass
-    ['connectedglass:scratched_glass_gray', 1, 4, 10, 'block', 'common'], // Scratched Gray Stained Glass
-    ['connectedglass:scratched_glass_green', 1, 4, 10, 'block', 'common'], // Scratched Green Stained Glass
-    ['connectedglass:scratched_glass_light_blue', 1, 4, 10, 'block', 'common'], // Scratched Light Blue Stained Glass
-    ['connectedglass:scratched_glass_light_gray', 1, 4, 10, 'block', 'common'], // Scratched Light Gray Stained Glass
-    ['connectedglass:scratched_glass_lime', 1, 4, 10, 'block', 'common'], // Scratched Lime Stained Glass
-    ['connectedglass:scratched_glass_magenta', 1, 4, 10, 'block', 'common'], // Scratched Magenta Stained Glass
-    ['connectedglass:scratched_glass_orange', 1, 4, 10, 'block', 'common'], // Scratched Orange Stained Glass
-    ['connectedglass:scratched_glass_pink', 1, 4, 10, 'block', 'common'], // Scratched Pink Stained Glass
-    ['connectedglass:scratched_glass_purple', 1, 4, 10, 'block', 'common'], // Scratched Purple Stained Glass
-    ['connectedglass:scratched_glass_red', 1, 4, 10, 'block', 'common'], // Scratched Red Stained Glass
-    ['connectedglass:scratched_glass_white', 1, 4, 10, 'block', 'common'], // Scratched White Stained Glass
-    ['connectedglass:scratched_glass_yellow', 1, 4, 10, 'block', 'common'], // Scratched Yellow Stained Glass
-    ['connectedglass:tinted_borderless_glass', 1, 5, 12, 'block', 'uncommon'], // Connecting Tinted Glass
-    ['connectedglass:tinted_borderless_glass_black', 1, 5, 12, 'block', 'uncommon'], // Connecting Tinted Black Stained Glass
-    ['connectedglass:tinted_borderless_glass_blue', 1, 5, 12, 'block', 'uncommon'], // Connecting Tinted Blue Stained Glass
-    ['connectedglass:tinted_borderless_glass_brown', 1, 5, 12, 'block', 'uncommon'], // Connecting Tinted Brown Stained Glass
-    ['connectedglass:tinted_borderless_glass_cyan', 1, 5, 12, 'block', 'uncommon'], // Connecting Tinted Cyan Stained Glass
-    ['connectedglass:tinted_borderless_glass_gray', 1, 5, 12, 'block', 'uncommon'], // Connecting Tinted Gray Stained Glass
-    ['connectedglass:tinted_borderless_glass_green', 1, 5, 12, 'block', 'uncommon'], // Connecting Tinted Green Stained Glass
-    ['connectedglass:tinted_borderless_glass_light_blue', 1, 5, 12, 'block', 'uncommon'], // Connecting Tinted Light Blue Stained Glass
-    ['connectedglass:tinted_borderless_glass_light_gray', 1, 5, 12, 'block', 'uncommon'], // Connecting Tinted Light Gray Stained Glass
-    ['connectedglass:tinted_borderless_glass_lime', 1, 5, 12, 'block', 'uncommon'], // Connecting Tinted Lime Stained Glass
-    ['connectedglass:tinted_borderless_glass_magenta', 1, 5, 12, 'block', 'uncommon'], // Connecting Tinted Magenta Stained Glass
-    ['connectedglass:tinted_borderless_glass_orange', 1, 5, 12, 'block', 'uncommon'], // Connecting Tinted Orange Stained Glass
-    ['connectedglass:tinted_borderless_glass_pink', 1, 5, 12, 'block', 'uncommon'], // Connecting Tinted Pink Stained Glass
-    ['connectedglass:tinted_borderless_glass_purple', 1, 5, 12, 'block', 'uncommon'], // Connecting Tinted Purple Stained Glass
-    ['connectedglass:tinted_borderless_glass_red', 1, 5, 12, 'block', 'uncommon'], // Connecting Tinted Red Stained Glass
-    ['connectedglass:tinted_borderless_glass_white', 1, 5, 12, 'block', 'uncommon'], // Connecting Tinted White Stained Glass
-    ['connectedglass:tinted_borderless_glass_yellow', 1, 5, 12, 'block', 'uncommon'], // Connecting Tinted Yellow Stained Glass
+    ['connectedglass:borderless_glass', 1, 20, 50, 'block', 'common'], // Connecting Glass
+    ['connectedglass:borderless_glass_black', 1, 20, 50, 'block', 'common'], // Connecting Black Stained Glass
+    ['connectedglass:borderless_glass_blue', 1, 20, 50, 'block', 'common'], // Connecting Blue Stained Glass
+    ['connectedglass:borderless_glass_brown', 1, 20, 50, 'block', 'common'], // Connecting Brown Stained Glass
+    ['connectedglass:borderless_glass_cyan', 1, 20, 50, 'block', 'common'], // Connecting Cyan Stained Glass
+    ['connectedglass:borderless_glass_gray', 1, 20, 50, 'block', 'common'], // Connecting Gray Stained Glass
+    ['connectedglass:borderless_glass_green', 1, 20, 50, 'block', 'common'], // Connecting Green Stained Glass
+    ['connectedglass:borderless_glass_light_blue', 1, 20, 50, 'block', 'common'], // Connecting Light Blue Stained Glass
+    ['connectedglass:borderless_glass_light_gray', 1, 20, 50, 'block', 'common'], // Connecting Light Gray Stained Glass
+    ['connectedglass:borderless_glass_lime', 1, 20, 50, 'block', 'common'], // Connecting Lime Stained Glass
+    ['connectedglass:borderless_glass_magenta', 1, 20, 50, 'block', 'common'], // Connecting Magenta Stained Glass
+    ['connectedglass:borderless_glass_orange', 1, 20, 50, 'block', 'common'], // Connecting Orange Stained Glass
+    ['connectedglass:borderless_glass_pink', 1, 20, 50, 'block', 'common'], // Connecting Pink Stained Glass
+    ['connectedglass:borderless_glass_purple', 1, 20, 50, 'block', 'common'], // Connecting Purple Stained Glass
+    ['connectedglass:borderless_glass_red', 1, 20, 50, 'block', 'common'], // Connecting Red Stained Glass
+    ['connectedglass:borderless_glass_white', 1, 20, 50, 'block', 'common'], // Connecting White Stained Glass
+    ['connectedglass:borderless_glass_yellow', 1, 20, 50, 'block', 'common'], // Connecting Yellow Stained Glass
+    ['connectedglass:clear_glass', 1, 20, 50, 'block', 'common'], // Clear Glass
+    ['connectedglass:clear_glass_black', 1, 20, 50, 'block', 'common'], // Clear Black Stained Glass
+    ['connectedglass:clear_glass_blue', 1, 20, 50, 'block', 'common'], // Clear Blue Stained Glass
+    ['connectedglass:clear_glass_brown', 1, 20, 50, 'block', 'common'], // Clear Brown Stained Glass
+    ['connectedglass:clear_glass_cyan', 1, 20, 50, 'block', 'common'], // Clear Cyan Stained Glass
+    ['connectedglass:clear_glass_gray', 1, 20, 50, 'block', 'common'], // Clear Gray Stained Glass
+    ['connectedglass:clear_glass_green', 1, 20, 50, 'block', 'common'], // Clear Green Stained Glass
+    ['connectedglass:clear_glass_light_blue', 1, 20, 50, 'block', 'common'], // Clear Light Blue Stained Glass
+    ['connectedglass:clear_glass_light_gray', 1, 20, 50, 'block', 'common'], // Clear Light Gray Stained Glass
+    ['connectedglass:clear_glass_lime', 1, 20, 50, 'block', 'common'], // Clear Lime Stained Glass
+    ['connectedglass:clear_glass_magenta', 1, 20, 50, 'block', 'common'], // Clear Magenta Stained Glass
+    ['connectedglass:clear_glass_orange', 1, 20, 50, 'block', 'common'], // Clear Orange Stained Glass
+    ['connectedglass:clear_glass_pink', 1, 20, 50, 'block', 'common'], // Clear Pink Stained Glass
+    ['connectedglass:clear_glass_purple', 1, 20, 50, 'block', 'common'], // Clear Purple Stained Glass
+    ['connectedglass:clear_glass_red', 1, 20, 50, 'block', 'common'], // Clear Red Stained Glass
+    ['connectedglass:clear_glass_white', 1, 20, 50, 'block', 'common'], // Clear White Stained Glass
+    ['connectedglass:clear_glass_yellow', 1, 20, 50, 'block', 'common'], // Clear Yellow Stained Glass
+    ['connectedglass:scratched_glass', 1, 20, 50, 'block', 'common'], // Scratched Glass
+    ['connectedglass:scratched_glass_black', 1, 20, 50, 'block', 'common'], // Scratched Black Stained Glass
+    ['connectedglass:scratched_glass_blue', 1, 20, 50, 'block', 'common'], // Scratched Blue Stained Glass
+    ['connectedglass:scratched_glass_brown', 1, 20, 50, 'block', 'common'], // Scratched Brown Stained Glass
+    ['connectedglass:scratched_glass_cyan', 1, 20, 50, 'block', 'common'], // Scratched Cyan Stained Glass
+    ['connectedglass:scratched_glass_gray', 1, 20, 50, 'block', 'common'], // Scratched Gray Stained Glass
+    ['connectedglass:scratched_glass_green', 1, 20, 50, 'block', 'common'], // Scratched Green Stained Glass
+    ['connectedglass:scratched_glass_light_blue', 1, 20, 50, 'block', 'common'], // Scratched Light Blue Stained Glass
+    ['connectedglass:scratched_glass_light_gray', 1, 20, 50, 'block', 'common'], // Scratched Light Gray Stained Glass
+    ['connectedglass:scratched_glass_lime', 1, 20, 50, 'block', 'common'], // Scratched Lime Stained Glass
+    ['connectedglass:scratched_glass_magenta', 1, 20, 50, 'block', 'common'], // Scratched Magenta Stained Glass
+    ['connectedglass:scratched_glass_orange', 1, 20, 50, 'block', 'common'], // Scratched Orange Stained Glass
+    ['connectedglass:scratched_glass_pink', 1, 20, 50, 'block', 'common'], // Scratched Pink Stained Glass
+    ['connectedglass:scratched_glass_purple', 1, 20, 50, 'block', 'common'], // Scratched Purple Stained Glass
+    ['connectedglass:scratched_glass_red', 1, 20, 50, 'block', 'common'], // Scratched Red Stained Glass
+    ['connectedglass:scratched_glass_white', 1, 20, 50, 'block', 'common'], // Scratched White Stained Glass
+    ['connectedglass:scratched_glass_yellow', 1, 20, 50, 'block', 'common'], // Scratched Yellow Stained Glass
+    ['connectedglass:tinted_borderless_glass', 1, 25, 120, 'block', 'uncommon'], // Connecting Tinted Glass
+    ['connectedglass:tinted_borderless_glass_black', 1, 25, 60, 'block', 'uncommon'], // Connecting Tinted Black Stained Glass
+    ['connectedglass:tinted_borderless_glass_blue', 1, 25, 60, 'block', 'uncommon'], // Connecting Tinted Blue Stained Glass
+    ['connectedglass:tinted_borderless_glass_brown', 1, 25, 60, 'block', 'uncommon'], // Connecting Tinted Brown Stained Glass
+    ['connectedglass:tinted_borderless_glass_cyan', 1, 25, 60, 'block', 'uncommon'], // Connecting Tinted Cyan Stained Glass
+    ['connectedglass:tinted_borderless_glass_gray', 1, 25, 60, 'block', 'uncommon'], // Connecting Tinted Gray Stained Glass
+    ['connectedglass:tinted_borderless_glass_green', 1, 25, 60, 'block', 'uncommon'], // Connecting Tinted Green Stained Glass
+    ['connectedglass:tinted_borderless_glass_light_blue', 1, 25, 60, 'block', 'uncommon'], // Connecting Tinted Light Blue Stained Glass
+    ['connectedglass:tinted_borderless_glass_light_gray', 1, 25, 60, 'block', 'uncommon'], // Connecting Tinted Light Gray Stained Glass
+    ['connectedglass:tinted_borderless_glass_lime', 1, 25, 60, 'block', 'uncommon'], // Connecting Tinted Lime Stained Glass
+    ['connectedglass:tinted_borderless_glass_magenta', 1, 25, 60, 'block', 'uncommon'], // Connecting Tinted Magenta Stained Glass
+    ['connectedglass:tinted_borderless_glass_orange', 1, 25, 60, 'block', 'uncommon'], // Connecting Tinted Orange Stained Glass
+    ['connectedglass:tinted_borderless_glass_pink', 1, 25, 60, 'block', 'uncommon'], // Connecting Tinted Pink Stained Glass
+    ['connectedglass:tinted_borderless_glass_purple', 1, 25, 60, 'block', 'uncommon'], // Connecting Tinted Purple Stained Glass
+    ['connectedglass:tinted_borderless_glass_red', 1, 25, 60, 'block', 'uncommon'], // Connecting Tinted Red Stained Glass
+    ['connectedglass:tinted_borderless_glass_white', 1, 25, 60, 'block', 'uncommon'], // Connecting Tinted White Stained Glass
+    ['connectedglass:tinted_borderless_glass_yellow', 1, 25, 60, 'block', 'uncommon'], // Connecting Tinted Yellow Stained Glass
     ['connectedglass:borderless_glass_black_pane', 1, 0, 3, 'block', 'common'], // Connecting Black Stained Glass Pane
     ['connectedglass:borderless_glass_blue_pane', 1, 0, 3, 'block', 'common'], // Connecting Blue Stained Glass Pane
     ['connectedglass:borderless_glass_brown_pane', 1, 0, 3, 'block', 'common'], // Connecting Brown Stained Glass Pane
@@ -1211,6 +1260,158 @@
     ['connectedglass:scratched_glass_white_pane', 1, 0, 3, 'block', 'common'], // Scratched White Stained Glass Pane
     ['connectedglass:scratched_glass_yellow_pane', 1, 0, 3, 'block', 'common'], // Scratched Yellow Stained Glass Pane
   ]
+
+
+  // v25 — v24 카탈로그 기본값 스냅샷 [매입가(sell), 구매가(buy)] (577종 전부)
+  //   v25 이관에서 '저장된 값이 이 스냅샷 그대로 = 관리자가 손대지 않은 품목'일 때만 새 v25 가격으로 올린다.
+  //   관리자가 상점 화면에서 직접 고친 가격은 이 스냅샷과 다르므로 그대로 보존된다.
+  var V24_PRICE_SNAPSHOT = {
+    'minecraft:wheat': [2, 0], 'minecraft:wheat_seeds': [1, 2], 'minecraft:potato': [2, 0], 'minecraft:carrot': [2, 0],
+    'minecraft:beetroot': [2, 0], 'minecraft:sugar_cane': [2, 0], 'minecraft:pumpkin': [8, 0], 'minecraft:melon_slice': [2, 0],
+    'minecraft:apple': [5, 0], 'minecraft:sweet_berries': [2, 0], 'minecraft:cocoa_beans': [4, 0], 'minecraft:egg': [3, 0],
+    'minecraft:milk_bucket': [10, 0], 'minecraft:honey_bottle': [8, 0], 'minecraft:kelp': [1, 0], 'minecraft:dried_kelp': [3, 0],
+    'minecraft:brown_mushroom': [4, 0], 'minecraft:red_mushroom': [4, 0], 'minecraft:glow_berries': [6, 0], 'minecraft:nether_wart': [6, 0],
+    'minecraft:tropical_fish': [8, 0], 'minecraft:pufferfish': [10, 0], 'minecraft:leather': [8, 20], 'minecraft:rabbit_hide': [6, 15],
+    'minecraft:string': [3, 10], 'minecraft:feather': [2, 6], 'minecraft:white_wool': [6, 15], 'minecraft:ink_sac': [4, 10],
+    'minecraft:bone': [4, 10], 'minecraft:gunpowder': [8, 20], 'minecraft:slime_ball': [8, 20], 'minecraft:blaze_rod': [40, 100],
+    'minecraft:ender_pearl': [40, 0], 'minecraft:magma_cream': [60, 150], 'minecraft:ghast_tear': [120, 300], 'minecraft:prismarine_shard': [12, 30],
+    'minecraft:prismarine_crystals': [14, 35], 'minecraft:nautilus_shell': [60, 150], 'minecraft:turtle_scute': [40, 100], 'minecraft:phantom_membrane': [50, 120],
+    'minecraft:coal': [8, 0], 'minecraft:charcoal': [6, 0], 'minecraft:raw_iron': [12, 0], 'minecraft:raw_gold': [15, 0],
+    'minecraft:raw_copper': [8, 0], 'minecraft:lapis_lazuli': [8, 0], 'minecraft:redstone': [5, 0], 'minecraft:quartz': [8, 0],
+    'minecraft:amethyst_shard': [12, 0], 'minecraft:flint': [4, 0], 'minecraft:clay_ball': [3, 0], 'minecraft:emerald': [200, 0],
+    'minecraft:diamond': [120, 0], 'minecraft:iron_ingot': [20, 0], 'minecraft:gold_ingot': [25, 0], 'minecraft:copper_ingot': [10, 0],
+    'minecraft:gold_nugget': [3, 0], 'minecraft:netherite_scrap': [200, 0], 'minecraft:netherite_ingot': [800, 0], 'minecraft:oak_log': [3, 13],
+    'minecraft:spruce_log': [3, 13], 'minecraft:birch_log': [3, 13], 'minecraft:jungle_log': [4, 13], 'minecraft:acacia_log': [4, 13],
+    'minecraft:dark_oak_log': [5, 19], 'minecraft:cherry_log': [5, 19], 'minecraft:mangrove_log': [5, 19], 'minecraft:bread': [30, 60],
+    'minecraft:cookie': [8, 20], 'minecraft:pumpkin_pie': [100, 220], 'minecraft:cake': [260, 600], 'minecraft:mushroom_stew': [70, 160],
+    'minecraft:beetroot_soup': [100, 220], 'minecraft:rabbit_stew': [140, 300], 'minecraft:baked_potato': [15, 35], 'minecraft:golden_apple': [1200, 2800],
+    'minecraft:golden_carrot': [90, 200], 'minecraft:honey_block': [200, 450], 'minecraft:dried_kelp_block': [100, 220], 'minecraft:oak_planks': [2, 5],
+    'minecraft:spruce_planks': [2, 5], 'minecraft:birch_planks': [2, 5], 'minecraft:jungle_planks': [2, 5], 'minecraft:acacia_planks': [2, 5],
+    'minecraft:dark_oak_planks': [3, 7], 'minecraft:cherry_planks': [3, 7], 'minecraft:mangrove_planks': [3, 7], 'minecraft:cobblestone': [1, 3],
+    'minecraft:stone': [2, 5], 'minecraft:smooth_stone': [2, 5], 'minecraft:stone_bricks': [3, 7], 'minecraft:mossy_stone_bricks': [4, 10],
+    'minecraft:cracked_stone_bricks': [4, 10], 'minecraft:chiseled_stone_bricks': [4, 10], 'minecraft:andesite': [2, 6], 'minecraft:diorite': [2, 6],
+    'minecraft:granite': [2, 6], 'minecraft:polished_andesite': [3, 7], 'minecraft:polished_diorite': [3, 7], 'minecraft:polished_granite': [3, 7],
+    'minecraft:tuff': [2, 5], 'minecraft:polished_tuff': [3, 7], 'minecraft:tuff_bricks': [4, 10], 'minecraft:chiseled_tuff': [4, 10],
+    'minecraft:calcite': [3, 8], 'minecraft:dripstone_block': [4, 10], 'minecraft:deepslate': [2, 6], 'minecraft:cobbled_deepslate': [2, 5],
+    'minecraft:polished_deepslate': [3, 7], 'minecraft:deepslate_bricks': [4, 10], 'minecraft:deepslate_tiles': [4, 10], 'minecraft:blackstone': [3, 8],
+    'minecraft:polished_blackstone': [4, 9], 'minecraft:polished_blackstone_bricks': [4, 10], 'minecraft:chiseled_polished_blackstone': [4, 10], 'minecraft:basalt': [3, 8],
+    'minecraft:sandstone': [2, 5], 'minecraft:cut_sandstone': [3, 7], 'minecraft:smooth_sandstone': [3, 7], 'minecraft:red_sandstone': [2, 6],
+    'minecraft:sand': [2, 5], 'minecraft:red_sand': [2, 5], 'minecraft:gravel': [2, 5], 'minecraft:dirt': [1, 3],
+    'minecraft:obsidian': [25, 60], 'minecraft:crying_obsidian': [40, 100], 'minecraft:netherrack': [1, 3], 'minecraft:nether_bricks': [6, 15],
+    'minecraft:end_stone': [3, 8], 'minecraft:purpur_block': [12, 30], 'minecraft:magma_block': [15, 35], 'minecraft:soul_sand': [5, 12],
+    'minecraft:bricks': [5, 12], 'minecraft:glass': [3, 8], 'minecraft:glass_pane': [0, 5], 'minecraft:tinted_glass': [12, 30],
+    'minecraft:white_stained_glass': [4, 10], 'minecraft:black_stained_glass': [4, 10], 'minecraft:gray_stained_glass': [4, 10], 'minecraft:red_stained_glass': [4, 10],
+    'minecraft:blue_stained_glass': [4, 10], 'minecraft:lime_stained_glass': [4, 10], 'minecraft:cyan_stained_glass': [4, 10], 'minecraft:yellow_stained_glass': [4, 10],
+    'minecraft:purple_stained_glass': [4, 10], 'minecraft:terracotta': [3, 8], 'minecraft:white_terracotta': [4, 10], 'minecraft:black_terracotta': [4, 10],
+    'minecraft:gray_terracotta': [4, 10], 'minecraft:red_terracotta': [4, 10], 'minecraft:blue_terracotta': [4, 10], 'minecraft:white_concrete_powder': [4, 10],
+    'minecraft:black_concrete_powder': [4, 10], 'minecraft:gray_concrete_powder': [4, 10], 'minecraft:red_concrete_powder': [4, 10], 'minecraft:blue_concrete_powder': [4, 10],
+    'minecraft:lime_concrete_powder': [4, 10], 'minecraft:cyan_concrete_powder': [4, 10], 'minecraft:white_concrete': [5, 12], 'minecraft:black_concrete': [5, 12],
+    'minecraft:gray_concrete': [5, 12], 'minecraft:red_concrete': [5, 12], 'minecraft:blue_concrete': [5, 12], 'minecraft:lime_concrete': [5, 12],
+    'minecraft:cyan_concrete': [5, 12], 'minecraft:quartz_block': [40, 100], 'minecraft:smooth_quartz': [45, 110], 'minecraft:chiseled_quartz_block': [45, 110],
+    'minecraft:prismarine': [15, 35], 'minecraft:prismarine_bricks': [20, 45], 'minecraft:dark_prismarine': [20, 45], 'minecraft:sea_lantern': [35, 80],
+    'minecraft:torch': [2, 5], 'minecraft:soul_torch': [3, 7], 'minecraft:lantern': [12, 30], 'minecraft:soul_lantern': [16, 38],
+    'minecraft:campfire': [15, 35], 'minecraft:soul_campfire': [20, 45], 'minecraft:jack_o_lantern': [12, 30], 'minecraft:redstone_lamp': [40, 90],
+    'minecraft:sea_pickle': [8, 20], 'minecraft:end_rod': [30, 70], 'minecraft:glowstone': [20, 50], 'minecraft:shroomlight': [20, 50],
+    'minecraft:ochre_froglight': [45, 110], 'minecraft:verdant_froglight': [45, 110], 'minecraft:pearlescent_froglight': [45, 110], 'minecraft:iron_bars': [6, 15],
+    'minecraft:chain': [6, 15], 'minecraft:iron_block': [180, 0], 'minecraft:gold_block': [225, 0], 'minecraft:copper_block': [90, 0],
+    'minecraft:lapis_block': [72, 0], 'minecraft:coal_block': [80, 0], 'minecraft:redstone_block': [45, 0], 'minecraft:emerald_block': [1800, 0],
+    'minecraft:diamond_block': [1080, 0], 'minecraft:netherite_block': [7200, 0], 'minecraft:cut_copper': [12, 30], 'minecraft:exposed_cut_copper': [15, 38],
+    'minecraft:weathered_cut_copper': [18, 45], 'minecraft:oxidized_cut_copper': [22, 55], 'minecraft:leather_helmet': [70, 7500], 'minecraft:leather_chestplate': [110, 12000],
+    'minecraft:leather_leggings': [95, 10000], 'minecraft:leather_boots': [55, 7500], 'minecraft:chainmail_helmet': [180, 9000], 'minecraft:chainmail_chestplate': [380, 15000],
+    'minecraft:chainmail_leggings': [340, 12500], 'minecraft:chainmail_boots': [190, 9000], 'minecraft:iron_helmet': [230, 12000], 'minecraft:iron_chestplate': [380, 22000],
+    'minecraft:iron_leggings': [340, 18000], 'minecraft:iron_boots': [190, 12000], 'minecraft:golden_helmet': [110, 13000], 'minecraft:golden_chestplate': [180, 24000],
+    'minecraft:golden_leggings': [160, 20000], 'minecraft:golden_boots': [110, 13000], 'minecraft:diamond_helmet': [700, 45000], 'minecraft:diamond_chestplate': [1100, 72000],
+    'minecraft:diamond_leggings': [1000, 62000], 'minecraft:diamond_boots': [600, 45000], 'minecraft:netherite_helmet': [3500, 250000], 'minecraft:netherite_chestplate': [5500, 450000],
+    'minecraft:netherite_leggings': [5000, 400000], 'minecraft:netherite_boots': [3000, 320000], 'minecraft:shield': [70, 3800], 'minecraft:turtle_helmet': [400, 12500],
+    'minecraft:elytra': [150000, 800000], 'minecraft:iron_pickaxe': [120, 7500], 'minecraft:iron_axe': [120, 7500], 'minecraft:iron_shovel': [45, 7500],
+    'minecraft:iron_hoe': [90, 7500], 'minecraft:iron_sword': [90, 8000], 'minecraft:diamond_pickaxe': [700, 12500], 'minecraft:diamond_sword': [500, 12500],
+    'kubejs:enhance_stone': [0, 5000], 'kubejs:magic_crystal': [0, 15000], 'kubejs:luck_gem': [0, 50000], 'kubejs:down_protect': [0, 80000],
+    'kubejs:protect_stone': [0, 150000], 'create_confectionery:bar_of_ruby_chocolate': [75, 0], 'create_confectionery:bar_of_white_chocolate': [65, 0], 'create_confectionery:bar_of_black_chocolate': [55, 0],
+    'create_confectionery:soothing_hot_chocolate': [55, 0], 'create_confectionery:bar_of_caramel': [50, 0], 'create_confectionery:gingerbread': [45, 0], 'create_confectionery:chocolate_glazed_marshmallow': [42, 0],
+    'create_confectionery:hot_chocolate_bottle': [40, 0], 'create_confectionery:ruby_chocolate_candy': [38, 0], 'create_confectionery:white_chocolate_candy': [34, 0], 'create_confectionery:chocolate_candy': [32, 0],
+    'create_confectionery:caramelized_marshmellow_on_a_stick': [30, 0], 'create_confectionery:dark_chocolate_candy': [30, 0], 'create_confectionery:honey_candy': [30, 0], 'create_confectionery:caramel_glazed_berries': [25, 0],
+    'create_confectionery:gingerdough': [24, 0], 'create_confectionery:marshmallow': [22, 0], 'create_confectionery:cocoa_butter': [12, 0], 'create_confectionery:cocoa_powder': [10, 0],
+    'create_confectionery:crushed_cocoa': [6, 0], 'create_winery:champaign': [160, 0], 'create_winery:bordeaux': [130, 0], 'create_winery:zinfandel': [110, 0],
+    'create_winery:cabernet_sauvignon': [105, 0], 'create_winery:merlot': [100, 0], 'create_winery:pinot_noir': [95, 0], 'create_winery:rose': [95, 0],
+    'create_winery:chardonnay': [90, 0], 'create_winery:riesling': [85, 0], 'create_winery:cider': [50, 0], 'create_winery:grape_juice': [20, 0],
+    'create_winery:apple_must': [16, 0], 'create_winery:apple_juice': [14, 0], 'create_winery:red_grapes': [8, 0], 'create_winery:white_grapes': [8, 0],
+    'create_winery:red_grape_pomace': [3, 0], 'create_winery:white_grape_pomace': [3, 0], 'createfood:cheesecake': [120, 0], 'createfood:meat_pie': [110, 0],
+    'createfood:berry_pie': [100, 0], 'createfood:smores_pie': [100, 0], 'createfood:cheeseburger': [90, 0], 'createfood:chicken_burger': [85, 0],
+    'createfood:hamburger': [85, 0], 'createfood:mutton_stew_bowl': [70, 0], 'createfood:pork_stew_bowl': [70, 0], 'createfood:shakshuka_bowl': [70, 0],
+    'createfood:vegetable_burger': [70, 0], 'createfood:fish_chowder_bowl': [65, 0], 'createfood:hot_dog': [65, 0], 'createfood:macaroni_bowl': [60, 0],
+    'createfood:panna_cotta_bowl': [60, 0], 'createfood:pasta_plate': [60, 0], 'createfood:scotch_egg': [60, 0], 'createfood:kelp_soup_bowl': [55, 0],
+    'createfood:nacho_bowl': [55, 0], 'createfood:rice_pudding_bowl': [55, 0], 'createfood:sausages': [55, 0], 'createfood:pemmican': [50, 0],
+    'createfood:cannoli': [45, 0], 'createfood:cream_cheese': [45, 0], 'createfood:fishcake': [45, 0], 'createfood:milkshake_bottle': [45, 0],
+    'createfood:mozzarella_sticks': [45, 0], 'createfood:protein_bar': [45, 0], 'createfood:sausage_patty': [45, 0], 'createfood:breakfast_bar': [40, 0],
+    'createfood:cooked_beef_cuts': [40, 0], 'createfood:fish_sticks': [40, 0], 'createfood:rabbit_jerky': [40, 0], 'createfood:yogurt_bowl': [40, 0],
+    'createfood:beef_meatball': [35, 0], 'createfood:custard_bottle': [35, 0], 'createfood:donut_sugar': [35, 0], 'createfood:ricotta': [35, 0],
+    'createfood:tortilla_chip_bowl': [35, 0], 'createfood:trail_mix': [35, 0], 'createfood:hash_browns': [32, 0], 'createfood:butterscotch': [30, 0],
+    'createfood:caramel': [30, 0], 'createfood:cheese_pizza_slice': [30, 0], 'createfood:fruit_leather': [30, 0], 'createfood:gravy_bottle': [30, 0],
+    'createfood:scone': [30, 0], 'createfood:sour_cream_bottle': [30, 0], 'createfood:tater_tots': [30, 0], 'createfood:toffee': [30, 0],
+    'createfood:yogurt_bottle': [30, 0], 'createfood:cheesecake_slice': [28, 0], 'createfood:potato_chips': [28, 0], 'createfood:meat_pie_slice': [26, 0],
+    'createfood:french_toast_slice': [25, 0], 'createfood:fried_egg_plate': [25, 0], 'createfood:pretzel_stick': [25, 0], 'createfood:taco_sauce_bottle': [25, 0],
+    'createfood:berry_pie_slice': [24, 0], 'createfood:heavy_cream_bottle': [24, 0], 'createfood:smores_pie_slice': [24, 0], 'createfood:biscuit': [22, 0],
+    'createfood:butter': [22, 0], 'createfood:macaroni': [22, 0], 'createfood:marshmallow': [22, 0], 'createfood:pasta': [22, 0],
+    'createfood:pita_chips': [22, 0], 'createfood:pumpernickel_bread': [22, 0], 'createfood:apple_juice_bottle': [20, 0], 'createfood:boiled_egg': [18, 0],
+    'createfood:pita_bread': [18, 0], 'createfood:shortbread_cookie': [18, 0], 'createfood:graham_cracker': [14, 0], 'createfood:bun': [12, 0],
+    'createfood:cheese_slice': [12, 0], 'createfood:toast_slice': [12, 0], 'createfood:bread_slice': [8, 0], 'farmersdelight:honey_glazed_ham': [170, 0],
+    'farmersdelight:smoked_ham': [150, 0], 'farmersdelight:roast_chicken': [140, 0], 'farmersdelight:shepherds_pie': [140, 0], 'farmersdelight:sweet_berry_cheesecake': [115, 0],
+    'farmersdelight:ham': [110, 0], 'farmersdelight:apple_pie': [100, 0], 'farmersdelight:chocolate_pie': [100, 0], 'farmersdelight:steak_and_potatoes': [90, 0],
+    'farmersdelight:stuffed_pumpkin': [90, 0], 'farmersdelight:pasta_with_meatballs': [85, 0], 'farmersdelight:pasta_with_mutton_chop': [85, 0], 'farmersdelight:ratatouille': [80, 0],
+    'farmersdelight:beef_stew': [75, 0], 'farmersdelight:dumplings': [75, 0], 'farmersdelight:squid_ink_pasta': [75, 0], 'farmersdelight:cabbage_rolls': [70, 0],
+    'farmersdelight:fried_rice': [70, 0], 'farmersdelight:hamburger': [70, 0], 'farmersdelight:vegetable_noodles': [70, 0], 'farmersdelight:baked_cod_stew': [65, 0],
+    'farmersdelight:fish_stew': [65, 0], 'farmersdelight:noodle_soup': [65, 0], 'farmersdelight:chicken_soup': [60, 0], 'farmersdelight:gleaming_salad': [60, 0],
+    'farmersdelight:stuffed_potato': [60, 0], 'farmersdelight:fruit_salad': [55, 0], 'farmersdelight:mushroom_rice': [55, 0], 'farmersdelight:mutton_wrap': [55, 0],
+    'farmersdelight:pumpkin_soup': [55, 0], 'farmersdelight:vegetable_soup': [55, 0], 'farmersdelight:bacon_and_eggs': [50, 0], 'farmersdelight:barbecue_stick': [50, 0],
+    'farmersdelight:glow_berry_custard': [50, 0], 'farmersdelight:nether_salad': [50, 0], 'farmersdelight:onion_soup': [50, 0], 'farmersdelight:bone_broth': [45, 0],
+    'farmersdelight:cod_roll': [45, 0], 'farmersdelight:salmon_roll': [45, 0], 'farmersdelight:chicken_sandwich': [44, 0], 'farmersdelight:kelp_roll': [42, 0],
+    'farmersdelight:bacon_sandwich': [40, 0], 'farmersdelight:mixed_salad': [40, 0], 'farmersdelight:roasted_mutton_chops': [40, 0], 'farmersdelight:egg_sandwich': [34, 0],
+    'farmersdelight:apple_cider': [30, 0], 'farmersdelight:sweet_berry_cheesecake_slice': [28, 0], 'farmersdelight:hot_cocoa': [26, 0], 'farmersdelight:apple_pie_slice': [24, 0],
+    'farmersdelight:chocolate_pie_slice': [24, 0], 'farmersdelight:pumpkin_pie_slice': [24, 0], 'farmersdelight:cake_slice': [22, 0], 'farmersdelight:melon_juice': [18, 0],
+    'farmersdelight:tomato_sauce': [18, 0], 'farmersdelight:beef_patty': [16, 0], 'farmersdelight:cooked_bacon': [16, 0], 'farmersdelight:cooked_mutton_chops': [16, 0],
+    'farmersdelight:cooked_salmon_slice': [16, 0], 'farmersdelight:cooked_chicken_cuts': [14, 0], 'farmersdelight:cooked_cod_slice': [14, 0], 'farmersdelight:honey_cookie': [14, 0],
+    'farmersdelight:melon_popsicle': [14, 0], 'farmersdelight:raw_pasta': [14, 0], 'farmersdelight:sweet_berry_cookie': [14, 0], 'farmersdelight:milk_bottle': [12, 0],
+    'farmersdelight:cooked_rice': [10, 0], 'farmersdelight:fried_egg': [10, 0], 'farmersdelight:kelp_roll_slice': [10, 0], 'farmersdelight:pie_crust': [8, 0],
+    'farmersdelight:wheat_dough': [6, 0], 'farmersdelight:cabbage': [5, 0], 'farmersdelight:tomato': [5, 0], 'farmersdelight:onion': [4, 0],
+    'farmersdelight:rice': [4, 0], 'farmersdelight:cabbage_leaf': [2, 0], 'farmersdelight:pumpkin_slice': [2, 0], 'farmersdelight:cabbage_seeds': [1, 2],
+    'farmersdelight:tomato_seeds': [1, 2], 'ratatouille:sausage': [65, 0], 'ratatouille:raw_sausage': [45, 0], 'ratatouille:cocoa_butter': [12, 0],
+    'ratatouille:cocoa_powder': [10, 0], 'ratatouille:salt': [8, 0], 'ratatouille:wheat_kernels': [3, 0], 'ratatouille_fried_delights:burger': [95, 0],
+    'ratatouille_fried_delights:chocolate_sundae': [70, 0], 'ratatouille_fried_delights:hot_dog': [65, 0], 'ratatouille_fried_delights:boba_cup': [60, 0], 'ratatouille_fried_delights:ice_cream': [60, 0],
+    'ratatouille_fried_delights:chocolate_donut': [55, 0], 'ratatouille_fried_delights:creamy_donut': [55, 0], 'ratatouille_fried_delights:fried_apple_pie': [55, 0], 'ratatouille_fried_delights:vanilla_cone': [55, 0],
+    'ratatouille_fried_delights:fried_donut': [50, 0], 'ratatouille_fried_delights:cheese': [45, 0], 'ratatouille_fried_delights:cola': [45, 0], 'ratatouille_fried_delights:pancake': [45, 0],
+    'ratatouille_fried_delights:chicken_nuggets': [42, 0], 'ratatouille_fried_delights:onion_rings': [36, 0], 'ratatouille_fried_delights:french_fries': [35, 0], 'ratatouille_fried_delights:butter': [22, 0],
+    'ratatouille_fried_delights:cheese_slice': [12, 0], 'ratatouille_fried_delights:breadcrumb': [6, 0], 'connectedglass:borderless_glass': [4, 10], 'connectedglass:borderless_glass_black': [4, 10],
+    'connectedglass:borderless_glass_blue': [4, 10], 'connectedglass:borderless_glass_brown': [4, 10], 'connectedglass:borderless_glass_cyan': [4, 10], 'connectedglass:borderless_glass_gray': [4, 10],
+    'connectedglass:borderless_glass_green': [4, 10], 'connectedglass:borderless_glass_light_blue': [4, 10], 'connectedglass:borderless_glass_light_gray': [4, 10], 'connectedglass:borderless_glass_lime': [4, 10],
+    'connectedglass:borderless_glass_magenta': [4, 10], 'connectedglass:borderless_glass_orange': [4, 10], 'connectedglass:borderless_glass_pink': [4, 10], 'connectedglass:borderless_glass_purple': [4, 10],
+    'connectedglass:borderless_glass_red': [4, 10], 'connectedglass:borderless_glass_white': [4, 10], 'connectedglass:borderless_glass_yellow': [4, 10], 'connectedglass:clear_glass': [4, 10],
+    'connectedglass:clear_glass_black': [4, 10], 'connectedglass:clear_glass_blue': [4, 10], 'connectedglass:clear_glass_brown': [4, 10], 'connectedglass:clear_glass_cyan': [4, 10],
+    'connectedglass:clear_glass_gray': [4, 10], 'connectedglass:clear_glass_green': [4, 10], 'connectedglass:clear_glass_light_blue': [4, 10], 'connectedglass:clear_glass_light_gray': [4, 10],
+    'connectedglass:clear_glass_lime': [4, 10], 'connectedglass:clear_glass_magenta': [4, 10], 'connectedglass:clear_glass_orange': [4, 10], 'connectedglass:clear_glass_pink': [4, 10],
+    'connectedglass:clear_glass_purple': [4, 10], 'connectedglass:clear_glass_red': [4, 10], 'connectedglass:clear_glass_white': [4, 10], 'connectedglass:clear_glass_yellow': [4, 10],
+    'connectedglass:scratched_glass': [4, 10], 'connectedglass:scratched_glass_black': [4, 10], 'connectedglass:scratched_glass_blue': [4, 10], 'connectedglass:scratched_glass_brown': [4, 10],
+    'connectedglass:scratched_glass_cyan': [4, 10], 'connectedglass:scratched_glass_gray': [4, 10], 'connectedglass:scratched_glass_green': [4, 10], 'connectedglass:scratched_glass_light_blue': [4, 10],
+    'connectedglass:scratched_glass_light_gray': [4, 10], 'connectedglass:scratched_glass_lime': [4, 10], 'connectedglass:scratched_glass_magenta': [4, 10], 'connectedglass:scratched_glass_orange': [4, 10],
+    'connectedglass:scratched_glass_pink': [4, 10], 'connectedglass:scratched_glass_purple': [4, 10], 'connectedglass:scratched_glass_red': [4, 10], 'connectedglass:scratched_glass_white': [4, 10],
+    'connectedglass:scratched_glass_yellow': [4, 10], 'connectedglass:tinted_borderless_glass': [5, 12], 'connectedglass:tinted_borderless_glass_black': [5, 12], 'connectedglass:tinted_borderless_glass_blue': [5, 12],
+    'connectedglass:tinted_borderless_glass_brown': [5, 12], 'connectedglass:tinted_borderless_glass_cyan': [5, 12], 'connectedglass:tinted_borderless_glass_gray': [5, 12], 'connectedglass:tinted_borderless_glass_green': [5, 12],
+    'connectedglass:tinted_borderless_glass_light_blue': [5, 12], 'connectedglass:tinted_borderless_glass_light_gray': [5, 12], 'connectedglass:tinted_borderless_glass_lime': [5, 12], 'connectedglass:tinted_borderless_glass_magenta': [5, 12],
+    'connectedglass:tinted_borderless_glass_orange': [5, 12], 'connectedglass:tinted_borderless_glass_pink': [5, 12], 'connectedglass:tinted_borderless_glass_purple': [5, 12], 'connectedglass:tinted_borderless_glass_red': [5, 12],
+    'connectedglass:tinted_borderless_glass_white': [5, 12], 'connectedglass:tinted_borderless_glass_yellow': [5, 12], 'connectedglass:borderless_glass_black_pane': [0, 3], 'connectedglass:borderless_glass_blue_pane': [0, 3],
+    'connectedglass:borderless_glass_brown_pane': [0, 3], 'connectedglass:borderless_glass_cyan_pane': [0, 3], 'connectedglass:borderless_glass_gray_pane': [0, 3], 'connectedglass:borderless_glass_green_pane': [0, 3],
+    'connectedglass:borderless_glass_light_blue_pane': [0, 3], 'connectedglass:borderless_glass_light_gray_pane': [0, 3], 'connectedglass:borderless_glass_lime_pane': [0, 3], 'connectedglass:borderless_glass_magenta_pane': [0, 3],
+    'connectedglass:borderless_glass_orange_pane': [0, 3], 'connectedglass:borderless_glass_pane': [0, 3], 'connectedglass:borderless_glass_pink_pane': [0, 3], 'connectedglass:borderless_glass_purple_pane': [0, 3],
+    'connectedglass:borderless_glass_red_pane': [0, 3], 'connectedglass:borderless_glass_white_pane': [0, 3], 'connectedglass:borderless_glass_yellow_pane': [0, 3], 'connectedglass:clear_glass_black_pane': [0, 3],
+    'connectedglass:clear_glass_blue_pane': [0, 3], 'connectedglass:clear_glass_brown_pane': [0, 3], 'connectedglass:clear_glass_cyan_pane': [0, 3], 'connectedglass:clear_glass_gray_pane': [0, 3],
+    'connectedglass:clear_glass_green_pane': [0, 3], 'connectedglass:clear_glass_light_blue_pane': [0, 3], 'connectedglass:clear_glass_light_gray_pane': [0, 3], 'connectedglass:clear_glass_lime_pane': [0, 3],
+    'connectedglass:clear_glass_magenta_pane': [0, 3], 'connectedglass:clear_glass_orange_pane': [0, 3], 'connectedglass:clear_glass_pane': [0, 3], 'connectedglass:clear_glass_pink_pane': [0, 3],
+    'connectedglass:clear_glass_purple_pane': [0, 3], 'connectedglass:clear_glass_red_pane': [0, 3], 'connectedglass:clear_glass_white_pane': [0, 3], 'connectedglass:clear_glass_yellow_pane': [0, 3],
+    'connectedglass:scratched_glass_black_pane': [0, 3], 'connectedglass:scratched_glass_blue_pane': [0, 3], 'connectedglass:scratched_glass_brown_pane': [0, 3], 'connectedglass:scratched_glass_cyan_pane': [0, 3],
+    'connectedglass:scratched_glass_gray_pane': [0, 3], 'connectedglass:scratched_glass_green_pane': [0, 3], 'connectedglass:scratched_glass_light_blue_pane': [0, 3], 'connectedglass:scratched_glass_light_gray_pane': [0, 3],
+    'connectedglass:scratched_glass_lime_pane': [0, 3], 'connectedglass:scratched_glass_magenta_pane': [0, 3], 'connectedglass:scratched_glass_orange_pane': [0, 3], 'connectedglass:scratched_glass_pane': [0, 3],
+    'connectedglass:scratched_glass_pink_pane': [0, 3], 'connectedglass:scratched_glass_purple_pane': [0, 3], 'connectedglass:scratched_glass_red_pane': [0, 3], 'connectedglass:scratched_glass_white_pane': [0, 3],
+    'connectedglass:scratched_glass_yellow_pane': [0, 3],
+  }
 
   // 표 한 줄 → 상품 객체 (v14: 전 품목 개당 — count 는 항상 1, 가격도 개당 그대로)
   var UNIT_COUNT = 1
@@ -1286,21 +1487,24 @@
 
   // v11 기본 12종이 '손대지 않은 그대로'인지 (관리자가 고친 값은 건드리지 않기 위한 검사)
   function isUntouchedSeed(entry) {
-    for (var i = 0; i < DEFAULT_SHOP.length; i++) {
-      var d = DEFAULT_SHOP[i]
-      if (String(d.itemId) !== String(entry.itemId)) continue
-      if (Math.floor(Number(entry.count)) !== Math.floor(Number(d.count))) continue
-      if (Number(entry.buyPrice) !== Number(d.buyPrice)) continue
-      if (Number(entry.sellPrice) !== Number(d.sellPrice)) continue
-      if (String(entry.category) !== String(d.category)) continue
-      if (String(entry.rarity) !== String(d.rarity)) continue
-      if (Number(entry.stock) !== -1) continue
-      if (Number(entry.dynamic) !== 0) continue
-      if (Number(entry.priceRate) !== 100) continue
-      if (entry.componentsStr) continue
-      if (entry.badge) continue
-      if (Number(entry.periodBuy) !== 0 || Number(entry.periodSell) !== 0) continue
-      return true
+    for (var pass = 0; pass < 2; pass++) {
+      var list = pass === 0 ? DEFAULT_SHOP : LEGACY_SEED_SHOP
+      for (var i = 0; i < list.length; i++) {
+        var d = list[i]
+        if (String(d.itemId) !== String(entry.itemId)) continue
+        if (Math.floor(Number(entry.count)) !== UNIT_COUNT) continue
+        if (Number(entry.buyPrice) !== Number(d.buyPrice)) continue
+        if (Number(entry.sellPrice) !== Number(d.sellPrice)) continue
+        if (String(entry.category) !== String(d.category)) continue
+        if (String(entry.rarity) !== String(d.rarity)) continue
+        if (Number(entry.stock) !== -1) continue
+        if (Number(entry.dynamic) !== 0) continue
+        if (Number(entry.priceRate) !== 100) continue
+        if (entry.componentsStr) continue
+        if (entry.badge) continue
+        if (Number(entry.periodBuy) !== 0 || Number(entry.periodSell) !== 0) continue
+        return true
+      }
     }
     return false
   }
@@ -1416,6 +1620,8 @@
       var erow = catalogRowOf(eq.itemId)
       if (!erow) continue
       var ebuy = Math.max(0, Math.floor(Number(erow[3]) || 0))
+      // v25: 겉날개 카탈로그 구매가는 v25 에서 1,500,000 으로 올랐으므로 v14 이관에서는 옛 상한(800,000)을 쓴다
+      if (String(eq.itemId) === 'minecraft:elytra') ebuy = prev[1]
       if (ebuy <= Math.floor(Number(eq.buyPrice) || 0)) continue
       equipUp.push(String(eq.itemId) + ' ' + eq.buyPrice + ' → ' + ebuy)
       eq.buyPrice = ebuy
@@ -1481,9 +1687,7 @@
         if (String(br.itemId) !== 'minecraft:bread') continue
         var brSell = Math.floor(Number(br.sellPrice) || 0)
         var brBuy = Math.floor(Number(br.buyPrice) || 0)
-        var brow16 = catalogRowOf('minecraft:bread')
-        if (!brow16) break
-        var newBrSell = Math.max(0, Math.floor(Number(brow16[2]) || 0))
+        var newBrSell = 16  // v16 시점의 빵 매입가 (지금 카탈로그 값이 아니라 그 시대 값으로 내려야 뒤 이관이 맞물린다)
         if (brSell === newBrSell) continue
         if (brSell !== BREAD_REPRICE_PREV[0] || brBuy !== BREAD_REPRICE_PREV[1]) {
           // 관리자가 상점 화면에서 직접 고른 빵 가격은 그대로 둔다 (올리지도 내리지도 않음)
@@ -1585,9 +1789,7 @@
         if (String(br17.itemId) !== 'minecraft:bread') continue
         var br17Sell = Math.floor(Number(br17.sellPrice) || 0)
         var br17Buy = Math.floor(Number(br17.buyPrice) || 0)
-        var brow17 = catalogRowOf('minecraft:bread')
-        if (!brow17) break
-        var wantBr17 = Math.max(0, Math.floor(Number(brow17[2]) || 0))
+        var wantBr17 = 30  // v17 시점의 빵 매입가 (v25 5배 상향은 아래 v25 블록이 따로 한다)
         if (br17Sell === wantBr17) continue
         var isV16 = (br17Sell === BREAD_RAISE_PREV[0] && br17Buy === BREAD_RAISE_PREV[1])
         var isV15 = (br17Sell === BREAD_REPRICE_PREV[0] && br17Buy === BREAD_REPRICE_PREV[1])
@@ -1613,9 +1815,10 @@
         if (!lgPrev) continue
         var lgSell = Math.floor(Number(lg.sellPrice) || 0)
         var lgBuy = Math.floor(Number(lg.buyPrice) || 0)
-        var lgRow = catalogRowOf(lg.itemId)
-        if (!lgRow) continue
-        var lgWant = Math.max(0, Math.floor(Number(lgRow[3]) || 0))
+        // v19 시점의 원목 구매가 (v25 의 100/150 이 아니라 그 시대 값 13/19 로 올려야 v25 스냅샷과 맞물린다)
+        var lgWant = 13
+        if (String(lg.itemId) === 'minecraft:dark_oak_log' || String(lg.itemId) === 'minecraft:cherry_log' ||
+            String(lg.itemId) === 'minecraft:mangrove_log') lgWant = 19
         if (lgBuy >= lgWant) continue
         if (lgSell !== lgPrev[0] || lgBuy !== lgPrev[1]) {
           // 관리자가 직접 고친 가격은 그대로 둔다 (아래 가격 감사가 차익이면 로그로 알린다)
@@ -1705,6 +1908,56 @@
       }
     }
 
+    // ══════════════════════════════════════════════════════════════
+    // v25 (2026-12-22) — 상점 매입가 전반 5배 상향 (카탈로그 v25 · 강화 비용 그대로)
+    //   형락님: "상점 경제 강화비용생각해서 수정해보자" · "사람들 돈이 벌려야 강화다던하니까"
+    //   · sellPrice(상점 매입가) > 0 인 품목 전부 ×5, buyPrice(상점 판매가) > 0 인 품목도 같은 비율 ×5
+    //     → 매입가/구매가 비율과 기존 차익 여유를 그대로 유지한다.
+    //   · 예외: 강화 재료 5종(구매가 그대로 · 매입 0) · 유리판류(매입 0 · 구매가 그대로) ·
+    //     판매 전용(구매 0 그대로) · 장비 34종(구매가가 이미 새 매입가의 2배 이상이라 유지, 겉날개만 1,500,000 상향)
+    //   · 전수 레시피 검사(팩 21,800여 레시피 · 생활 숙련 최대 150%)에서 나온 가공 차익 구멍은
+    //     원료 구매가를 더 올려 차단했다(원목·석재·모래·가죽·거북 껍질·블레이즈 막대·마그마 블록 등).
+    //   · 촉매 반환 무한 루프 2종(부싯돌·소금)은 매입가 0 = 구매 전용으로 전환(PURCHASE_ONLY_IDS).
+    //   · 저장값이 v24 카탈로그 값 그대로(V24_PRICE_SNAPSHOT)일 때만 새 가격으로 바꾼다 —
+    //     관리자가 상점 화면에서 직접 고친 가격은 그대로 보존한다.
+    //   · shop_catalog_ver 가 이미 25 이상이면 이 블록은 다시 돌지 않는다(중복 상향 없음 · 멱등).
+    // ══════════════════════════════════════════════════════════════
+    var raise25 = []
+    var kept25 = []
+    var po25 = []
+    if (ver < 25) {
+      for (var p25 = 0; p25 < shop.length; p25++) {
+        var e25 = shop[p25]
+        var id25 = String(e25.itemId)
+        var prev25 = V24_PRICE_SNAPSHOT[id25]
+        if (!prev25) continue
+        var row25 = catalogRowOf(id25)
+        if (!row25) continue
+        var sell25 = Math.floor(Number(e25.sellPrice) || 0)
+        var buy25 = Math.floor(Number(e25.buyPrice) || 0)
+        var wantSell25 = Math.max(0, Math.floor(Number(row25[2]) || 0))
+        var wantBuy25 = Math.max(0, Math.floor(Number(row25[3]) || 0))
+        if (PURCHASE_ONLY_IDS[id25]) {
+          // 부싯돌·소금: 저장값과 무관하게 매입가 0(구매 전용). 구매가는 비어 있으면 카탈로그 값으로.
+          if (sell25 !== 0 || buy25 !== wantBuy25) {
+            if (buy25 <= 0 || buy25 === prev25[1]) e25.buyPrice = wantBuy25
+            e25.sellPrice = 0
+            po25.push(id25 + ' ' + buy25 + '/' + sell25 + ' → ' + e25.buyPrice + '/0')
+          }
+          continue
+        }
+        if (sell25 === wantSell25 && buy25 === wantBuy25) continue
+        if (sell25 !== prev25[0] || buy25 !== prev25[1]) {
+          // 관리자가 직접 고친 가격 — 건드리지 않는다
+          kept25.push(id25 + ' ' + buy25 + '/' + sell25)
+          continue
+        }
+        raise25.push(id25.replace('minecraft:', '') + ' ' + buy25 + '/' + sell25 + ' → ' + wantBuy25 + '/' + wantSell25)
+        e25.sellPrice = wantSell25
+        e25.buyPrice = wantBuy25
+      }
+    }
+
     saveShop(server, shop)
     root.putInt(CATALOG_KEY, CATALOG_VERSION)
     console.info('[Shop] 카탈로그 v' + CATALOG_VERSION + ' 이관 완료 — 상품 ' + shop.length + '종 / 개당 전환 ' +
@@ -1715,7 +1968,8 @@
       '종 / Create 품목 제외 ' + removedCreate.length + '종 / 식재료 판매 전용 ' + madeSellOnly.length +
       '종 / 판매 전용 매입가 보정 ' + fixedSellOnly.length + '종 / 빵 매입가 복구 ' + breadRestored.length + '종 / ' +
       '원목 구매가 상향 ' + logUp.length + '종 / 엔더 진주 판매 전용 ' + pearlSellOnly.length + '종 / ' +
-      '모드 음식 판매 전용 ' + modFoodSellOnly.length + '종 / 초기화권 제외 ' + removedResetTickets.length + '종' +
+      '모드 음식 판매 전용 ' + modFoodSellOnly.length + '종 / 초기화권 제외 ' + removedResetTickets.length + '종 / ' +
+      'v25 매입가·구매가 5배 상향 ' + raise25.length + '종 / v25 구매 전용 전환 ' + po25.length + '종' +
       (missing.length > 0 ? (' / 이 팩에 없어 건너뜀: ' + missing.join(', ')) : ''))
     if (unitFixed.length > 0) console.info('[Shop] 개당 전환 → ' + unitFixed.join(' | '))
     if (refreshed.length > 0) console.info('[Shop] 기본 가격 갱신 → ' + refreshed.join(' | '))
@@ -1743,6 +1997,17 @@
     }
     if (fixedModFood.length > 0) console.info('[Shop] v21 모드 음식 매입가 보정 → ' + fixedModFood.join(' | '))
     if (removedResetTickets.length > 0) console.info('[Shop] v24 초기화권 상점 제외 → ' + removedResetTickets.join(' | '))
+    if (raise25.length > 0) {
+      var r25Head = raise25.slice(0, 12).join(' | ')
+      var r25Tail = raise25.length > 12 ? (' … 외 ' + (raise25.length - 12) + '종') : ''
+      console.info('[Shop] v25 매입가·구매가 5배 상향 ' + raise25.length + '종 → ' + r25Head + r25Tail)
+    }
+    if (kept25.length > 0) {
+      var k25Head = kept25.slice(0, 12).join(' | ')
+      var k25Tail = kept25.length > 12 ? (' … 외 ' + (kept25.length - 12) + '종') : ''
+      console.info('[Shop] v25 가격은 관리자 수정본이라 그대로 둠 ' + kept25.length + '종 → ' + k25Head + k25Tail)
+    }
+    if (po25.length > 0) console.info('[Shop] v25 촉매 차익 차단 → 구매 전용 전환 → ' + po25.join(' | '))
     // 이관이 끝난 뒤 가격 위생(사서 되팔기·같은 품목 두 줄) 검사 결과를 로그로 남긴다
     var audit = auditShopPrices(shop)
     if (audit.length > 0) console.warn('[Shop] 가격 점검에서 확인이 필요한 품목: ' + audit.join(' | '))
@@ -1751,7 +2016,7 @@
 
   // ══════════════════════════════════════════════════════════════
   // v15 — 가격 위생 점검(복사성 무한 돈 벌기 방지)
-  //   1) 같은 품목: 최고 시세(200%)·숙련 보너스 105% 로 팔아도 최저 시세(50%) 구매가보다 싸야 한다
+  //   1) 같은 품목: 최고 시세(200%)·숙련 보너스 최대 150%(v25) 로 팔아도 최저 시세(50%) 구매가보다 싸야 한다
   //      → 한 상품을 사서 되팔거나, 같은 itemId 가 두 줄로 등록될 때 생기는 차익 차단
   //   2) 1:N 조합 차익 (블록 → 주괴 9, 양털 → 실 4, 유리 → 유리판 16 등)
   //      → 한 개를 사서 N개로 불려 팔 때 이득이 없어야 한다
@@ -1767,8 +2032,22 @@
     ['minecraft:dark_oak_log', 'minecraft:dark_oak_planks', 6],
     ['minecraft:cherry_log', 'minecraft:cherry_planks', 6],
     ['minecraft:mangrove_log', 'minecraft:mangrove_planks', 6],
-    ['minecraft:white_wool', 'minecraft:string', 4],
+    // v25: Create 양털 분쇄 = 실 2개 확정 + 1개 50% (최대 3개). 예전 4개 기준은 실제 산출보다 많았다
+    ['minecraft:white_wool', 'minecraft:string', 3],
     ['minecraft:glass', 'minecraft:glass_pane', 16],
+    // v25: 전수 레시피 검사(생활 숙련 150%)에서 차익이 나던 1:1 변환들 — 원료 구매가를 올려 차단
+    ['minecraft:sand', 'minecraft:soul_sand', 1],
+    ['minecraft:red_sand', 'minecraft:soul_sand', 1],
+    ['minecraft:cobblestone', 'minecraft:stone', 1],
+    ['minecraft:cobblestone', 'minecraft:end_stone', 1],
+    ['minecraft:stone', 'minecraft:stone_bricks', 1],
+    ['minecraft:stone', 'minecraft:chiseled_stone_bricks', 1],
+    ['minecraft:cobbled_deepslate', 'minecraft:deepslate_bricks', 1],
+    ['minecraft:cobbled_deepslate', 'minecraft:deepslate_tiles', 1],
+    ['minecraft:deepslate_bricks', 'minecraft:deepslate_tiles', 1],
+    ['minecraft:tuff', 'minecraft:tuff_bricks', 1],
+    ['minecraft:tuff', 'minecraft:chiseled_tuff', 1],
+    ['minecraft:magma_block', 'minecraft:obsidian', 1],
     ['minecraft:iron_block', 'minecraft:iron_ingot', 9],
     ['minecraft:gold_block', 'minecraft:gold_ingot', 9],
     ['minecraft:copper_block', 'minecraft:copper_ingot', 9],
@@ -1784,8 +2063,10 @@
     ['minecraft:honey_block', 'minecraft:honey_bottle', 4]
   ]
 
-  // 숙련 보너스 최대치(105%) — 실제 입금은 floor(개당매입가 x 105 / 100)
-  var SELL_BONUS_MAX = 1.05
+  // v25 — 생활 숙련 판매 보너스 최대치(150%). Life_Shared sellBonusPct 최대 +50%(총합 500),
+  //   Shop_Server LIFE_PCT_MAX = 150 이 실제 상한이다(예전 상수 1.05 는 옛 상한 기준이라 실제보다 낮았다).
+  //   실제 입금은 floor(개당매입가 x lifePct / 100) 이므로 최대 배율 1.5 로 가격 감사를 맞춘다.
+  var SELL_BONUS_MAX = 1.5
 
   // v16 — 가공(제작) 차익 점검표: [결과물, [[재료, 개수], ...]] → 결과물 1개
   //   재료를 상점에서 사서 만들어 되팔 때 이득이 남으면 안 된다.
@@ -1793,7 +2074,13 @@
   //   (재료를 살 수 없으면 가공 차익이 생기지 않는다) — 표는 남겨 두고 경고만 뜨지 않게 한다.
   var CRAFT_RECIPES = [
     // 빵 = 밀 3 (v17: 밀 구매가 0 = 살 수 없음 → 이득 없음. 빵 매입가는 30 으로 복구)
-    ['minecraft:bread', [['minecraft:wheat', 3]]]
+    ['minecraft:bread', [['minecraft:wheat', 3]]],
+    // v25: 150% 숙련에서 차익이 나던 장비 제작 5종 — 원료 구매가를 올려 차단
+    ['minecraft:leather_helmet', [['minecraft:leather', 5]]],
+    ['minecraft:leather_chestplate', [['minecraft:leather', 8]]],
+    ['minecraft:leather_leggings', [['minecraft:leather', 7]]],
+    ['minecraft:leather_boots', [['minecraft:leather', 4]]],
+    ['minecraft:turtle_helmet', [['minecraft:turtle_scute', 5]]]
   ]
 
   function auditShopPrices(list) {
@@ -2321,19 +2608,19 @@
   }
 
   // ── 감사 수정: 가격 역전 금지 + 판매전용 판정 ─────────────────────
-  // 숙련 보너스 최대 105% 로 팔아도 구매가보다 싸야 한다: 매입 x 1.05 < 구매.
-  // (구매 100 / 매입 99 는 99 x 1.05 = 103.95 라 사서 되파는 무한 루프였다)
+  // v25: 숙련 보너스 최대 150% 로 팔아도 구매가보다 싸야 한다: 매입 x 1.50 < 구매.
+  // (구매 100 / 매입 67 은 67 x 1.5 = 100.5 라 사서 되파는 무한 루프였다)
   function maxSellPriceFor(buyPrice) {
     var buy = Math.floor(Number(buyPrice) || 0)
     if (!(buy > 0)) return 0
-    return Math.max(0, Math.floor((buy * 100 - 1) / 105))
+    return Math.max(0, Math.floor((buy * 100 - 1) / 150))
   }
 
   function pricePairOk(buyPrice, sellPrice) {
     var buy = Math.floor(Number(buyPrice) || 0)
     var sell = Math.floor(Number(sellPrice) || 0)
     if (buy <= 0 || sell <= 0) return true
-    return sell * 105 < buy * 100
+    return sell * 150 < buy * 100
   }
 
   function clampPrice(raw) {
@@ -2347,6 +2634,7 @@
   // 식재료 21종 · 광물 28종 · 엔더 진주 · 모드 음식(씨앗 2종 제외).
   function isSellOnlyItem(itemId, category) {
     var id = String(itemId)
+    if (isPurchaseOnlyItem(id)) return false  // v25: 부싯돌·소금은 판매 전용이 아니라 구매 전용
     if (SELL_ONLY_PREV[id]) return true
     if (SELL_ONLY_MINERAL[id]) return true
     if (SELL_ONLY_PEARL[id]) return true
@@ -4542,13 +4830,12 @@
     if (ENHANCE_ITEM_IDS[itemId]) one.category = ENHANCE_CATEGORY
     // v16: 빵이 v15 값(30/60) 그대로인 백업이면 새 매입가(16)로 — 관리자 수정본은 그대로
     if (itemId === 'minecraft:bread') {
-      var brow16 = catalogRowOf('minecraft:bread')
-      var bWant = brow16 ? Math.max(0, Math.floor(Number(brow16[2]) || 0)) : 0
+      // v17 시점 값(30)으로 복원한다 — v25 5배 상향은 새 백업의 값 그대로 쓰는 복원 경로에서는 강제하지 않는다
+      var bWant = 30
       var bSell = Math.floor(Number(one.sellPrice) || 0)
       var bBuy = Math.floor(Number(one.buyPrice) || 0)
-      // v17: 16/60(v16) 또는 30/60(v15 이전) 그대로인 빵은 지금 카탈로그 값(30)으로 — 관리자 수정본은 그대로
-      if (bWant > 0 && (bSell === BREAD_RAISE_PREV[0] || bSell === BREAD_REPRICE_PREV[0]) && bBuy === BREAD_REPRICE_PREV[1]) {
-        one.sellPrice = bWant
+      if (bSell === BREAD_RAISE_PREV[0] || bSell === BREAD_REPRICE_PREV[0]) {
+        if (bBuy === BREAD_REPRICE_PREV[1]) one.sellPrice = bWant
       }
     }
     // v17: 광물 28종은 백업에서도 '구매 불가'로 복원한다 (매입가·재고 등은 백업 값 그대로)
@@ -4584,6 +4871,13 @@
       var soWantC = soRowC ? Math.max(0, Math.floor(Number(soRowC[2]) || 0)) : Math.floor(Number(one.sellPrice) || 0)
       one.buyPrice = 0
       if (Math.floor(Number(one.sellPrice) || 0) === 0 && soWantC > 0) one.sellPrice = soWantC
+    }
+    // v25: 구매 전용(부싯돌·소금)은 백업에서도 매입가 0 · 구매가가 비면 카탈로그 구매가로 복원한다
+    if (isPurchaseOnlyItem(itemId)) {
+      var poRowB = catalogRowOf(itemId)
+      var poBuyB = poRowB ? Math.max(0, Math.floor(Number(poRowB[3]) || 0)) : Math.floor(Number(one.buyPrice) || 0)
+      one.sellPrice = 0
+      if (!(Math.floor(Number(one.buyPrice) || 0) > 0)) one.buyPrice = poBuyB
     }
     return one
   }
