@@ -432,7 +432,9 @@
       archer_shortbow: ST.defaultSlots(),
       archer_longbow: ST.defaultSlots(),
       mage_staff: ST.defaultSlots(),
-      mage_tome: ST.defaultSlots()
+      mage_tome: ST.defaultSlots(),
+      shaman_talisman: ST.defaultSlots(),
+      shaman_fan: ST.defaultSlots()
     }
   }
   var TREE_DEFAULT = ST.TREE_DEFAULT || 'default'
@@ -444,14 +446,17 @@
   var TREE_ARCHER_LONG = ST.TREE_ARCHER_LONG || 'archer_longbow'
   var TREE_MAGE_STAFF = ST.TREE_MAGE_STAFF || 'mage_staff'
   var TREE_MAGE_TOME = ST.TREE_MAGE_TOME || 'mage_tome'
+  var TREE_SHAMAN_TALISMAN = ST.TREE_SHAMAN_TALISMAN || 'shaman_talisman'
+  var TREE_SHAMAN_FAN = ST.TREE_SHAMAN_FAN || 'shaman_fan'
   var EXTRA_TREE_KEYS = [TREE_SINGLE, TREE_DUAL, TREE_SHIELD, TREE_GREATSWORD, TREE_ARCHER_SHORT, TREE_ARCHER_LONG,
-    TREE_MAGE_STAFF, TREE_MAGE_TOME]
+    TREE_MAGE_STAFF, TREE_MAGE_TOME, TREE_SHAMAN_TALISMAN, TREE_SHAMAN_FAN]
   var trees = freshTrees()
   var activeTreeKey = TREE_DEFAULT
   var rogueViewStyle = ''          // '' = 현재 자세 자동 · 'single'/'dual' = 유저가 탭으로 고른 견본
   var warriorViewStyle = ''        // '' = 현재 자세 자동 · 'shield'/'greatsword' = 유저가 탭으로 고른 견본
   var archerViewStyle = ''         // '' = 현재 자세 자동 · 'shortbow'/'longbow' = 유저가 탭으로 고른 견본
   var mageViewStyle = ''           // '' = 현재 자세 자동 · 'staff'/'tome' = 유저가 탭으로 고른 견본
+  var shamanViewStyle = ''         // '' = 현재 자세 자동 · 'talisman'/'fan' = 유저가 탭으로 고른 견본
   var slots = trees[TREE_DEFAULT]
   var captureSlot = 0
   var captureWarnSlot = 0
@@ -660,6 +665,29 @@
     }
     return out
   }
+  // 예전 저장 파일(슬롯 하나뿐)에서 도사 부적/부채 트리를 만들어 준다 — 같은 키 세팅을 두 트리에 복사
+  //   (스킬 id 는 각 트리에 맞는 id 로 바꿈: heal_field → 부적 heal_field / 부채 heal_field_fan)
+  function mapShamanTreeFrom(sourceSlots, style) {
+    var out = ST.defaultSlots()
+    var SS = (typeof global !== 'undefined' && global) ? global.RpgShamanStyle : null
+    var i, src, dst, id, mapped
+    for (i = 0; i < out.length && i < sourceSlots.length; i++) {
+      src = sourceSlots[i]
+      dst = out[i]
+      if (!src || !src.skill) continue
+      id = String(src.skill)
+      mapped = ''
+      if (SS && typeof SS.isShamanSkillId === 'function' && SS.isShamanSkillId(id)) {
+        mapped = SS.idFor(SS.baseIdOf(id), style)
+      }
+      if (!mapped) continue
+      dst.skill = mapped
+      dst.keyType = src.keyType
+      dst.keyCode = src.keyCode
+      dst.keyLabel = src.keyLabel
+    }
+    return out
+  }
   function applyCfgText(text) {
     var data = null
     try { data = JSON.parse(String(text)) } catch (e0) { data = null }
@@ -678,6 +706,8 @@
     var nextALong = null
     var nextStaff = null
     var nextTome = null
+    var nextTalisman = null
+    var nextFan = null
     if (tr) {
       if (tr.rogue_single && tr.rogue_single.length) nextSingle = parseSlotArray(tr.rogue_single)
       if (tr.rogue_dual && tr.rogue_dual.length) nextDual = parseSlotArray(tr.rogue_dual)
@@ -687,6 +717,8 @@
       if (tr.archer_longbow && tr.archer_longbow.length) nextALong = parseSlotArray(tr.archer_longbow)
       if (tr.mage_staff && tr.mage_staff.length) nextStaff = parseSlotArray(tr.mage_staff)
       if (tr.mage_tome && tr.mage_tome.length) nextTome = parseSlotArray(tr.mage_tome)
+      if (tr.shaman_talisman && tr.shaman_talisman.length) nextTalisman = parseSlotArray(tr.shaman_talisman)
+      if (tr.shaman_fan && tr.shaman_fan.length) nextFan = parseSlotArray(tr.shaman_fan)
     }
     if (!nextSingle) nextSingle = mapRogueTreeFrom(nextDefault, 'single')
     if (!nextDual) nextDual = mapRogueTreeFrom(nextDefault, 'dual')
@@ -696,6 +728,8 @@
     if (!nextALong) nextALong = mapArcherTreeFrom(nextDefault, 'longbow')
     if (!nextStaff) nextStaff = mapMageTreeFrom(nextDefault, 'staff')
     if (!nextTome) nextTome = mapMageTreeFrom(nextDefault, 'tome')
+    if (!nextTalisman) nextTalisman = mapShamanTreeFrom(nextDefault, 'talisman')
+    if (!nextFan) nextFan = mapShamanTreeFrom(nextDefault, 'fan')
     var nt = {}
     nt[TREE_DEFAULT] = nextDefault
     nt[TREE_SINGLE] = nextSingle
@@ -706,6 +740,8 @@
     nt[TREE_ARCHER_LONG] = nextALong
     nt[TREE_MAGE_STAFF] = nextStaff
     nt[TREE_MAGE_TOME] = nextTome
+    nt[TREE_SHAMAN_TALISMAN] = nextTalisman
+    nt[TREE_SHAMAN_FAN] = nextFan
     trees = nt
     if (!trees[activeTreeKey]) activeTreeKey = TREE_DEFAULT
     slots = trees[activeTreeKey]
@@ -895,6 +931,10 @@
   var MAGE_JOB_Y = 50, MAGE_JOB_H = 28
   var MAGE_TAB_Y = 80, MAGE_TAB_H = 14, MAGE_TAB_W = 96, MAGE_TAB_GAP = 4
   var MAGE_CARD_Y0 = 96, MAGE_CARD_H = 36, MAGE_CARD_GAP = 3
+  // 도사 부적/부채 스킬트리 배치 — 같은 5노드 트리 틀에 [부적 트리] [부채 트리] 탭
+  var SHAMAN_JOB_Y = 50, SHAMAN_JOB_H = 28
+  var SHAMAN_TAB_Y = 80, SHAMAN_TAB_H = 14, SHAMAN_TAB_W = 96, SHAMAN_TAB_GAP = 4
+  var SHAMAN_CARD_Y0 = 96, SHAMAN_CARD_H = 36, SHAMAN_CARD_GAP = 3
 
   // ══════════════════════════════════════════════════════════════
   // 7. 데이터 — 런타임에 실제 스크립트 표를 새로 읽는다
@@ -964,6 +1004,14 @@
     }
     return 'staff'
   }
+  // 도사 현재 무기 자세 — RpgShamanStyle_Shared_v1.js 단일 출처(읽기 전용)
+  function shamanStanceNow() {
+    var SS = gObj('RpgShamanStyle')
+    if (SS && typeof SS.styleOfPlayer === 'function') {
+      try { return String(SS.styleOfPlayer(mc ? mc.player : null) || 'talisman') } catch (eS0) {}
+    }
+    return 'talisman'
+  }
   function skillById(id) {
     var S = gObj('RpgSkill')
     if (!S || typeof S.byId !== 'function') return null
@@ -1015,6 +1063,12 @@
     if (skill.id === 'smoke_veil_dual') return '공속 +' + (Number(skill.attackSpeedAdd) || 0.6) + ' · 이속 I · ' + Math.round((Number(skill.durationTicks) || 120) / 20) + '초'
     if (skill.id === 'shadow_step') return '이동 ' + skill.range + '칸 · 다음 일격 +' + Math.round((Number(skill.ambushCoef) || 0.9) * 100) + '%'
     if (skill.id === 'shadow_step_dual') return '대시 ' + skill.range + '칸 · 경로 베기 ' + Math.round((Number(skill.coef) || 0) * 100) + '%'
+    // 도사 부적 / 부채 — 서로 다른 버프·타수 안내
+    if (skill.id === 'heal_field_fan') return '돌풍 ' + estimateOf(skill, st).toFixed(1) + ' · 넉백'
+    if (skill.id === 'barrier_fan') return '둔화 II 3초 · 이속 II ' + Math.round((Number(skill.durationTicks) || 160) / 20) + '초'
+    if (skill.id === 'pure_talisman_fan') return '에어본 1타 ' + estimateOf(skill, st).toFixed(1)
+    if (skill.id === 'spirit_totem_fan') return '초당 피해 ' + (estimateOf(skill, st) / Math.max(1, Math.floor((Number(skill.durationTicks) || 160) / Math.max(10, Number(skill.tickIntervalTicks) || 20)))).toFixed(1) + ' · 끌기'
+    if (skill.id === 'immortal_palace_fan') return '4타 합 ' + (estimateOf(skill, st) * 4).toFixed(1)
     // 법사 지팡이 / 마도서 — 단일폭딜·다연타 안내
     if (skill.id === 'thunder_storm_tome') return '3연속 합 ' + (estimateOf(skill, st) * 3).toFixed(1)
     if (skill.id === 'meteor_fall_tome') return '단일 폭딜 ' + estimateOf(skill, st).toFixed(1)
@@ -1104,7 +1158,9 @@
           ? '· 궁수 스킬트리 [단궁/장궁] · 슬롯 5칸 · RRPG 전용 단축키'
           : ((stHead && stHead.job === 'mage')
             ? '· 법사 스킬트리 [지팡이/마도서] · 슬롯 5칸 · RRPG 전용 단축키'
-            : '· 직업 스킬 5종 · 슬롯 · RRPG 전용 단축키')))
+            : ((stHead && stHead.job === 'shaman')
+              ? '· 도사 스킬트리 [부적/부채] · 슬롯 5칸 · RRPG 전용 단축키'
+              : '· 직업 스킬 5종 · 슬롯 · RRPG 전용 단축키'))))
     drawStr(g, font, headSub, Math.round(WX + 36 + tw + 8), 16, C.inkSoft, false)
     // 2026-12-22 법사 전용 안내 — 스킬 키로 선택(프라이밍) → 우클릭 캐스팅 발동
     if (stHead && stHead.job === 'mage') {
@@ -1504,6 +1560,58 @@
     }
   }
 
+  // ── 도사 전용 — 현재 자세 띠 · [부적 트리]/[부채 트리] 탭 · 5노드 연결 트리 ──
+  function drawJobStripShaman(g, font, st, stance) {
+    var x = LX, y = SHAMAN_JOB_Y, w = LW, h = SHAMAN_JOB_H
+    roundRect(g, x, y, w, h, 5, JC.cardHi, JC.line)
+    fillRect(g, x + 5, y + 1, w - 10, 1, JC.hiLine)
+    if (!txIcon(g, 'skill', x + 7, y + 6, 16)) fillRect(g, x + 10, y + 9, 10, 10, JC.sage)
+    var job = (st && st.job) ? rpgJob(st.job) : null
+    var level = st ? (Number(st.level) || 1) : 1
+    var title = job ? job.label : '도사'
+    drawTextScaled(g, font, title, x + 27, y + 4, 1.15, JC.ink, false)
+    var tw = strW(font, title) * 1.15
+    drawStr(g, font, 'Lv.' + level, Math.round(x + 27 + tw + 6), y + 8, JC.sageDeep, false)
+    // 현재 자세 배지 — 무기를 바꾸면 즉시 바뀈다 (부적=옥색 / 부채=에메랄드)
+    var slabel = '현재 자세: ' + ((stance === 'fan') ? '부채' : '부적')
+    var sbw = strW(font, slabel) + 12
+    var sbx = x + w - sbw - 5
+    var sbg = (stance === 'fan') ? (0xFF1E6A4A | 0) : (0xFF2E6A62 | 0)
+    var sbe = (stance === 'fan') ? (0xFF103A28 | 0) : (0xFF18423C | 0)
+    roundRect(g, sbx, y + 5, sbw, 14, 3, sbg, sbe)
+    drawCenterStr(g, font, slabel, sbx + sbw / 2, y + 8, JC.cream, false)
+    // 아래줄 — 패시브 + 마나
+    var sub = job ? ('패시브: ' + job.passive) : '도사 스킬트리'
+    var manaTxt = ''
+    if (st && st.manaMax > 0) manaTxt = '마나 ' + Math.floor(Number(st.mana) || 0) + ' / ' + Math.floor(Number(st.manaMax) || 0)
+    var mw = manaTxt ? strW(font, manaTxt) : 0
+    if (manaTxt) drawRightStr(g, font, manaTxt, x + w - 8, y + 16, JC.inkSoft, false)
+    var subW = w - 35 - (mw > 0 ? (mw + 8) : 0)
+    if (subW > 30) drawFitLine(g, font, sub, x + 27, y + 16, subW, JC.inkSoft, 0.7)
+  }
+  function drawShamanTreeTabs(g, font, mx, my, pushClick, viewStyle) {
+    var defs = [
+      { style: 'talisman', label: '부적 트리' },
+      { style: 'fan', label: '부채 트리' }
+    ]
+    var i, tx, ty, sel, hov
+    for (i = 0; i < defs.length; i++) {
+      tx = LX + i * (SHAMAN_TAB_W + SHAMAN_TAB_GAP)
+      ty = SHAMAN_TAB_Y
+      sel = (String(viewStyle) === defs[i].style)
+      hov = !sel && hit(mx, my, tx, ty, SHAMAN_TAB_W, SHAMAN_TAB_H)
+      roundRect(g, tx, ty, SHAMAN_TAB_W, SHAMAN_TAB_H, 3, sel ? JC.sage : (hov ? JC.paper : JC.cardHi), sel ? JC.sageDk : JC.line)
+      if (sel) fillRect(g, tx + 4, ty + 1, SHAMAN_TAB_W - 8, 1, (0x44FFF9EC | 0))
+      drawCenterStr(g, font, defs[i].label, tx + SHAMAN_TAB_W / 2, ty + 3, sel ? JC.cream : (hov ? JC.ink : JC.inkSoft), false)
+      if (!sel && pushClick) pushClick(tx, ty, SHAMAN_TAB_W, SHAMAN_TAB_H, 'tree:' + defs[i].style)
+    }
+    var hint = (String(viewStyle) === 'fan') ? '부채 — 바람 딜·CC·밀어내기 5노드' : '부적 — 힐·결계·정화 5노드'
+    drawRightStr(g, font, hint, LX + LW, SHAMAN_TAB_Y + 3, JC.inkFaint, false)
+  }
+  function drawShamanTreeSpine(g, list, st) {
+    drawTreeSpine(g, list, st, SHAMAN_CARD_Y0, SHAMAN_CARD_H, SHAMAN_CARD_GAP)
+  }
+
   function drawSlotCard(g, font, mx, my, pushClick, st, slot, topY) {
     var x = RX, y = topY, w = RW, h = SLOT_H
     var cap = (captureSlot === slot)
@@ -1570,6 +1678,7 @@
     var isWarrior = !!(st && st.job === 'warrior')
     var isArcher = !!(st && st.job === 'archer')
     var isMage = !!(st && st.job === 'mage')
+    var isShaman = !!(st && st.job === 'shaman')
     var i, list
     if (isRogue) {
       var stance = rogueStanceNow()
@@ -1639,6 +1748,23 @@
         drawSkillTreeCard(g, font, mx, my, pushClick, st, list.length > i ? list[i] : null, i, MAGE_CARD_Y0 + i * (MAGE_CARD_H + MAGE_CARD_GAP), '법사')
       }
       drawMageTreeSpine(g, list, st)
+    } else if (isShaman) {
+      var sStance = shamanStanceNow()
+      var sView = shamanViewStyle ? shamanViewStyle : sStance
+      if (sView !== 'fan') sView = 'talisman'
+      var sWantTree = (sView === 'fan') ? TREE_SHAMAN_FAN : TREE_SHAMAN_TALISMAN
+      if (activeTreeKey !== sWantTree) {
+        slots = trees[sWantTree] || trees[TREE_DEFAULT]
+        activeTreeKey = sWantTree
+        cancelCapture()
+      }
+      drawJobStripShaman(g, font, st, sStance)
+      drawShamanTreeTabs(g, font, mx, my, pushClick, sView)
+      list = skillsOfJob('shaman', sView)
+      for (i = 0; i < 5; i++) {
+        drawSkillTreeCard(g, font, mx, my, pushClick, st, list.length > i ? list[i] : null, i, SHAMAN_CARD_Y0 + i * (SHAMAN_CARD_H + SHAMAN_CARD_GAP), '도사')
+      }
+      drawShamanTreeSpine(g, list, st)
     } else {
       if (activeTreeKey !== TREE_DEFAULT) {
         slots = trees[TREE_DEFAULT]
@@ -1812,6 +1938,10 @@
               mageViewStyle = ts
               cancelCapture()
               playSfxSet('tab')
+            } else if (ts === 'talisman' || ts === 'fan') {
+              shamanViewStyle = ts
+              cancelCapture()
+              playSfxSet('tab')
             }
             return true
           }
@@ -1870,6 +2000,7 @@
     warriorViewStyle = ''
     archerViewStyle = ''
     mageViewStyle = ''
+    shamanViewStyle = ''
     if (!cachedScreen) cachedScreen = makeScreen()
     var scr = cachedScreen
     currentScreen = scr
@@ -1913,6 +2044,7 @@
     if (st && String(st.job || '') === 'warrior') return ST.treeIdOfStyle(warriorStanceNow(), 'warrior')
     if (st && String(st.job || '') === 'archer') return ST.treeIdOfStyle(archerStanceNow(), 'archer')
     if (st && String(st.job || '') === 'mage') return (mageStanceNow() === 'tome') ? TREE_MAGE_TOME : TREE_MAGE_STAFF
+    if (st && String(st.job || '') === 'shaman') return (shamanStanceNow() === 'fan') ? TREE_SHAMAN_FAN : TREE_SHAMAN_TALISMAN
     return TREE_DEFAULT
   }
   function gameplaySlots() {
@@ -2108,7 +2240,7 @@
       }
       var pref = ST.preferredTreeOfSkill ? ST.preferredTreeOfSkill(s) : TREE_DEFAULT
       var order = [pref, TREE_DEFAULT, TREE_SINGLE, TREE_DUAL, TREE_SHIELD, TREE_GREATSWORD, TREE_ARCHER_SHORT, TREE_ARCHER_LONG,
-        TREE_MAGE_STAFF, TREE_MAGE_TOME]
+        TREE_MAGE_STAFF, TREE_MAGE_TOME, TREE_SHAMAN_TALISMAN, TREE_SHAMAN_FAN]
       var seen = {}
       var t, j, tk, list
       for (t = 0; t < order.length; t++) {
@@ -2127,7 +2259,7 @@
       var s = String(id === undefined || id === null ? '' : id)
       if (!s) return ''
       var order = [TREE_SINGLE, TREE_DUAL, TREE_SHIELD, TREE_GREATSWORD, TREE_ARCHER_SHORT, TREE_ARCHER_LONG,
-        TREE_MAGE_STAFF, TREE_MAGE_TOME, TREE_DEFAULT]
+        TREE_MAGE_STAFF, TREE_MAGE_TOME, TREE_SHAMAN_TALISMAN, TREE_SHAMAN_FAN, TREE_DEFAULT]
       var t, j, list
       for (t = 0; t < order.length; t++) {
         list = trees[order[t]]
@@ -2150,15 +2282,18 @@
         if (st0 && String(st0.job || '') === 'warrior') return warriorViewStyle || warriorStanceNow()
         if (st0 && String(st0.job || '') === 'archer') return archerViewStyle || archerStanceNow()
         if (st0 && String(st0.job || '') === 'mage') return mageViewStyle || mageStanceNow()
+        if (st0 && String(st0.job || '') === 'shaman') return shamanViewStyle || shamanStanceNow()
         return rogueViewStyle || rogueStanceNow()
       },
       warriorViewStyle: function () { return warriorViewStyle || warriorStanceNow() },
       archerViewStyle: function () { return archerViewStyle || archerStanceNow() },
       mageViewStyle: function () { return mageViewStyle || mageStanceNow() },
+      shamanViewStyle: function () { return shamanViewStyle || shamanStanceNow() },
       setView: function (style) {
         if (style === 'shield' || style === 'greatsword') { warriorViewStyle = style; return warriorViewStyle }
         if (style === 'shortbow' || style === 'longbow') { archerViewStyle = style; return archerViewStyle }
         if (style === 'staff' || style === 'tome') { mageViewStyle = style; return mageViewStyle }
+        if (style === 'talisman' || style === 'fan') { shamanViewStyle = style; return shamanViewStyle }
         rogueViewStyle = (style === 'dual') ? 'dual' : ((style === 'single') ? 'single' : '')
         return rogueViewStyle
       },
@@ -2175,6 +2310,11 @@
         mageViewStyle = (style === 'tome') ? 'tome' : ((style === 'staff') ? 'staff' : '')
         return mageViewStyle
       },
+      shamanView: function () { return shamanViewStyle || shamanStanceNow() },
+      setShamanView: function (style) {
+        shamanViewStyle = (style === 'fan') ? 'fan' : ((style === 'talisman') ? 'talisman' : '')
+        return shamanViewStyle
+      },
       trees: function () {
         var o = {}
         o[TREE_DEFAULT] = slotsSnapshot(TREE_DEFAULT)
@@ -2186,6 +2326,8 @@
         o[TREE_ARCHER_LONG] = slotsSnapshot(TREE_ARCHER_LONG)
         o[TREE_MAGE_STAFF] = slotsSnapshot(TREE_MAGE_STAFF)
         o[TREE_MAGE_TOME] = slotsSnapshot(TREE_MAGE_TOME)
+        o[TREE_SHAMAN_TALISMAN] = slotsSnapshot(TREE_SHAMAN_TALISMAN)
+        o[TREE_SHAMAN_FAN] = slotsSnapshot(TREE_SHAMAN_FAN)
         return o
       },
       slotsOf: function (treeId) { return slotsSnapshot(treeId) },
@@ -2251,6 +2393,7 @@
         warriorViewStyle = ''
         archerViewStyle = ''
         mageViewStyle = ''
+        shamanViewStyle = ''
         captureSlot = 0
         captureWarnSlot = 0
         keyDebounce = {}

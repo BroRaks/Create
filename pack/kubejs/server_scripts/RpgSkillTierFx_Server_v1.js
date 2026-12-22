@@ -457,6 +457,13 @@
       dPoint(p, rgb, cx + cosSafe(a) * r, y, cz + sinSafe(a) * r, scale, fallback)
     }
   }
+  // 시선 방향(dir)을 중심으로 한 전방 부채꼴 호 — 부채 바람 참격 연출용
+  function frontArc(p, cx, cy, cz, dir, radius, spanRad, count, rgb, scale, fallback, yWave) {
+    if (!dir) return
+    var base = Math.atan2(num(dir.z, 0), num(dir.x, 0))
+    if (!isFinite(base)) return
+    arcDust(p, cx, cy, cz, radius, base - spanRad / 2, base + spanRad / 2, count, rgb, scale, fallback, yWave)
+  }
   function lineDust(p, x0, y0, z0, x1, y1, z1, count, rgb, scale, fallback) {
     var n = Math.max(2, Math.floor(num(count, 8)))
     var i, f
@@ -2090,7 +2097,165 @@
   // 도사
   // ══════════════════════════════════════════════════════════════
   // Lv.10 정화의 부적 — 부유하며 회전 비행하는 직사각 부적 3장 궤적 (카드 외곽+금빛 글리프) + 금빛 정화 파동
+  // ══════════════════════════════════════════════════════════════
+  // 도사 부채 트리 (바람 · 비취-에메랄드-금)
+  // ══════════════════════════════════════════════════════════════
+  // Lv.10 태풍 깃부채(부채) — 부채 깃처럼 펼쳐지는 4겹 넓은 바람 참격 호 + 에어본 상승 기류
+  function fxPureTalismanFan(p, phase, info) {
+    var pp = posOf(p)
+    if (!pp) return
+    var h = info && info.dir ? info.dir : hLook(p)
+    var range = info ? num(info.range, 8) : 8
+    if (!(range > 1)) range = 8
+    var coneDeg = info ? num(info.coneDeg, 110) : 110
+    var half = coneDeg * Math.PI / 360
+    var hits = info ? num(info.hits, 0) : 0
+    var cx = pp.x, cy = pp.y, cz = pp.z
+    var i, r, span, a, bx, bz
+    castEmblem(p, cx, cy + 0.05, cz, 1.7, PAL.jade, PAL.paleGold, 'diamond')
+    // 부채 깃처럼 펼쳐지는 4겹 넓은 바람 참격 호 — 비취 ↔ 에메랄드 + 백열 호
+    for (i = 0; i < 4; i++) {
+      r = range * (0.32 + i * 0.21)
+      span = half * (0.72 + i * 0.09)
+      frontArc(p, cx, cy + 0.86 + i * 0.15, cz, h, r, span, 13 + i * 2, (i % 2 === 0) ? PAL.emerald : PAL.jade, 2.2, 'SWEEP_ATTACK', 0.08)
+      frontArc(p, cx, cy + 1.06 + i * 0.12, cz, h, r * 0.95, span * 0.84, 7, PAL.whiteHot, 1.1, 'END_ROD', 0.04)
+    }
+    // 깃춤 결 — 바깥 호에서 부채살처럼 뻗는 5줄기
+    for (i = -2; i <= 2; i++) {
+      a = Math.atan2(h.z, h.x) + i * half * 0.42
+      lineDust(p, cx + cosSafe(a) * 0.8, cy + 0.95, cz + sinSafe(a) * 0.8,
+        cx + cosSafe(a) * range * 0.95, cy + 1.05, cz + sinSafe(a) * range * 0.95,
+        7, (i === 0) ? PAL.whiteHot : PAL.mint, 1.4, 'END_ROD')
+    }
+    // 에어본 상승 기류 — 바닥에서 위로 쓸어 올리는 나선 3줄기
+    for (i = 0; i < 3; i++) {
+      a = Math.atan2(h.z, h.x) + (i - 1) * 0.5
+      bx = cx + cosSafe(a) * range * 0.45; bz = cz + sinSafe(a) * range * 0.45
+      spiralDust(p, bx, cy + 0.25, bz, 0.7, 0.2, 1.1, 8, 2.6, (i === 1) ? PAL.emerald : PAL.jade, 1.6, 'SPORE_BLOSSOM_AIR', i * 1.5)
+    }
+    burstDust(p, cx + h.x * 2.2, cy + 1.2, cz + h.z * 2.2, 10, 0.15, 1.2, PAL.emerald, PAL.jade, 2.0, 1.1, 'SWEEP_ATTACK')
+    fxParticle(p, 'SWEEP_ATTACK', cx + h.x * 2.4, cy + 1.1, cz + h.z * 2.4, 7, 1.2, 0.35, 1.2, 0.03)
+    fxParticle(p, 'CLOUD', cx + h.x * 2.0, cy + 0.5, cz + h.z * 2.0, 8, 1.2, 0.25, 1.2, 0.05)
+    fxParticle(p, 'CHERRY_LEAVES', cx + h.x * 1.4, cy + 1.2, cz + h.z * 1.4, 5, 1.0, 0.4, 1.0, 0.02)
+    if (hits > 0) fxParticle(p, 'CRIT', cx + h.x * 2.2, cy + 1.2, cz + h.z * 2.2, 5, 0.6, 0.5, 0.6, 0.15)
+    fxSound(p, 'ENTITY_PLAYER_ATTACK_SWEEP', 1.4, 0.95)
+    fxSound(p, 'ITEM_TRIDENT_RIPTIDE_2', 1.0, 1.2)
+    fxSound(p, 'BLOCK_AMETHYST_BLOCK_CHIME', 0.85, 1.35)
+    fxSound(p, 'ENTITY_PLAYER_ATTACK_STRONG', 0.8, 1.15)
+    fxFlash(p, pp, PAL.emerald, PAL.jade, 0.06, 150, 0.9, 'hit', VFX_RADIUS)
+    shakeNear(p, 0.4, 160, 0)
+  }
+
+  // Lv.20 돌풍 소용돌이(부채) — 솟아오르는 회오리 기둥 + 1초 틱마다 안쪽으로 빨려 드는 나선 링
+  function fxSpiritTotemFan(p, phase, info) {
+    var pp = posOf(p)
+    if (!pp) return
+    var x = info ? num(info.x, pp.x) : pp.x
+    var y = info ? num(info.y, pp.y) : pp.y
+    var z = info ? num(info.z, pp.z) : pp.z
+    var r = info ? num(info.radius, 4.5) : 4.5
+    if (!(r > 1)) r = 4.5
+    var k
+    if (phase === 'tick') {
+      // 1초마다 — 안쪽으로 빨려 드는 나선 2겹 + 확산 충격 고리(끌기·둔화 CC)
+      ringDust(p, x, y + 0.10, z, r * 0.88, 10, PAL.emerald, 1.6, 'SWEEP_ATTACK', 0.03, 0.2)
+      ringDust(p, x, y + 0.14, z, r * 0.5, 7, PAL.jade, 1.3, 'END_ROD', 0.02, 0.5)
+      for (k = 0; k < 2; k++) {
+        spiralDust(p, x, y + 0.25, z, r * 0.78, r * 0.14, 1.1, 9, 2.4, (k === 0) ? PAL.emerald : PAL.mint, 1.5, 'SWEEP_ATTACK', k * 3.14)
+      }
+      burstDust(p, x, y + 1.2, z, 4, 0.05, 0.5, PAL.emerald, PAL.jade, 1.5, 1.0, 'CLOUD')
+      fxParticle(p, 'CLOUD', x, y + 0.8, z, 3, r * 0.4, 0.3, r * 0.4, 0.02)
+      fxParticle(p, 'SPORE_BLOSSOM_AIR', x, y + 1.2, z, 3, 0.3, 0.4, 0.3, 0.02)
+      fxSoundAt(p, 'BLOCK_AMETHYST_BLOCK_CHIME', 0.4, 1.5, x, y + 1, z)
+      return
+    }
+    castEmblem(p, x, y + 0.05, z, r * 0.72, PAL.jade, PAL.paleGold, 'hex')
+    // 거대 회오리 기둥 — 바닥 반경에서 꼭대기로 좁아지며 도는 나선 4겹
+    for (k = 0; k < 4; k++) {
+      spiralDust(p, x, y + 0.15, z, r * (0.95 - k * 0.06), r * 0.12, 1.6, 15, 3.2 + k * 0.3, (k % 2 === 0) ? PAL.emerald : PAL.jade, 1.9, 'SWEEP_ATTACK', k * 1.57)
+      spiralDust(p, x, y + 0.2, z, r * (0.6 - k * 0.04), 0.1, 1.3, 8, 2.8 + k * 0.25, PAL.mint, 1.3, 'END_ROD', k * 1.57 + 0.8)
+    }
+    // 바닥 소용돌이 고리 3겹 + 안쪽 끌림 결
+    ringDust(p, x, y + 0.1, z, r * 0.95, 16, PAL.emerald, 1.9, 'SWEEP_ATTACK', 0.04, 0)
+    ringDust(p, x, y + 0.14, z, r * 0.66, 12, PAL.jade, 1.7, 'SWEEP_ATTACK', 0.03, 0.4)
+    ringDust(p, x, y + 0.18, z, r * 0.34, 8, PAL.paleGold, 1.4, 'END_ROD', 0.02, 0.8)
+    // 중앙 눈 — 솟아오르는 회오리 코어
+    lineDust(p, x, y + 0.3, z, x, y + 3.6, z, 9, PAL.emerald, 2.0, 'CLOUD')
+    dPoint(p, PAL.whiteHot, x, y + 3.3, z, 2.2, 'END_ROD')
+    burstDust(p, x, y + 1.4, z, 10, 0.1, 0.9, PAL.emerald, PAL.mint, 2.0, 1.1, 'CLOUD')
+    fxParticle(p, 'CLOUD', x, y + 1.4, z, 8, r * 0.35, 0.6, r * 0.35, 0.03)
+    fxParticle(p, 'SWEEP_ATTACK', x, y + 1.0, z, 5, r * 0.4, 0.3, r * 0.4, 0.03)
+    fxParticle(p, 'SPORE_BLOSSOM_AIR', x, y + 1.4, z, 5, r * 0.3, 0.5, r * 0.3, 0.02)
+    fxParticle(p, 'END_ROD', x, y + 0.3, z, 4, r * 0.3, 0.05, r * 0.3, 0.0)
+    fxSound(p, 'BLOCK_BEACON_ACTIVATE', 1.1, 1.3)
+    fxSound(p, 'BLOCK_BREWING_STAND_BREW', 1.0, 1.25)
+    fxSound(p, 'ITEM_TRIDENT_RIPTIDE_1', 0.8, 1.1)
+    fxFlash(p, { x: x, y: y, z: z }, PAL.emerald, PAL.jade, 0.07, 170, 1.0, 'soft', VFX_RADIUS)
+  }
+
+  // Lv.30 천풍 대선풍(부채 · 궁극기) — 거대 비취-황금 회오리 폭풍 기둥 + 여섯 방향 바람 칼날 + 비네트
+  function fxImmortalPalaceFan(p, phase, info) {
+    var pp = posOf(p)
+    if (!pp) return
+    var x = info ? num(info.x, pp.x) : pp.x
+    var y = info ? num(info.y, pp.y) : pp.y
+    var z = info ? num(info.z, pp.z) : pp.z
+    var R = info ? num(info.radius, 8) : 8
+    if (!(R > 1.5)) R = 8
+    var hits = info ? num(info.hits, 0) : 0
+    var k, hh, a, px, pz, sc
+    castEmblem(p, x, y + 0.05, z, R * 0.22, PAL.jade, PAL.paleGold, 'hex')
+    // 바닥 거대 비취-황금 회오리 문양 3층 — 바깥 비취 · 중간 에메랄드 · 안쪽 금
+    ringDust(p, x, y + 0.1, z, R * 0.96, 18, PAL.jade, 2.2, 'SWEEP_ATTACK', 0.05, 0)
+    ringDust(p, x, y + 0.14, z, R * 0.7, 14, PAL.emerald, 2.0, 'SWEEP_ATTACK', 0.04, 0.35)
+    ringDust(p, x, y + 0.18, z, R * 0.42, 10, PAL.paleGold, 1.8, 'END_ROD', 0.03, 0.7)
+    hexDust(p, x, y + 0.22, z, R * 0.55, PAL.gold, 1.5, 'END_ROD', 0.2)
+    // 거대 회오리 폭풍 기둥 — 5겹 나선이 하늘로 치솟는다 (비취-에메랄드-금-백열)
+    for (k = 0; k < 5; k++) {
+      sc = 1 - k * 0.11
+      spiralDust(p, x, y + 0.2, z, R * 0.9 * sc, R * 0.1, 1.8, 13, 4.4 + k * 0.45, (k % 2 === 0) ? PAL.emerald : PAL.jade, 2.1, 'SWEEP_ATTACK', k * 1.26)
+      if (k < 3) spiralDust(p, x, y + 0.24, z, R * 0.62 * sc, R * 0.06, 1.4, 8, 4.0 + k * 0.4, (k % 2 === 0) ? PAL.paleGold : PAL.whiteHot, 1.4, 'END_ROD', k * 1.26 + 0.8)
+    }
+    // 위로 치솟는 폭풍 눈 — 중앙 백열 기둥 + 정수리 별빛
+    lineDust(p, x, y + 0.3, z, x, y + 6.2, z, 11, PAL.jade, 2.1, 'END_ROD')
+    lineDust(p, x, y + 0.6, z, x, y + 5.4, z, 7, PAL.paleGold, 1.5, 'GLOW')
+    dPoint(p, PAL.whiteHot, x, y + 6.4, z, 2.6, 'END_ROD')
+    starDust(p, x, y + 6.35, z, 1.1, 6, PAL.paleGold, 1.6, 'GLOW', 0.25)
+    // 여섯 방향 폭풍 깃터 참격 — 회오리에서 사방으로 뻗는 비취-금 바람 칼날
+    for (k = 0; k < 6; k++) {
+      a = k * Math.PI / 3 + 0.26
+      px = x + cosSafe(a) * R * 0.92
+      pz = z + sinSafe(a) * R * 0.92
+      lineDust(p, x + cosSafe(a) * 0.8, y + 1.3, z + sinSafe(a) * 0.8, px, y + 1.6, pz, 7, (k % 2 === 0) ? PAL.mint : PAL.emerald, 1.8, 'SWEEP_ATTACK')
+      for (hh = 0; hh < 2; hh++) dPoint(p, PAL.jade, px, y + 0.7 + hh * 1.3, pz, 1.9, 'GLOW')
+      dPoint(p, PAL.paleGold, px, y + 3.6, pz, 1.7, 'END_ROD')
+    }
+    // 승천하는 회오리 잔상 3겹 — 위로 말려 올라가는 바람 잔상·꽃잎
+    spiralDust(p, x, y + 0.3, z, R * 0.7, R * 0.1, 1.3, 10, 4.8, PAL.mint, 1.7, 'CLOUD', 0)
+    spiralDust(p, x, y + 0.35, z, R * 0.5, R * 0.06, 1.2, 8, 5.0, PAL.leaf, 1.5, 'SPORE_BLOSSOM_AIR', 2.1)
+    spiralDust(p, x, y + 0.4, z, R * 0.36, 0.05, 1.1, 7, 5.2, PAL.petal, 1.4, 'CHERRY_LEAVES', 4.2)
+    burstDust(p, x, y + 1.6, z, 12, 0.2, 1.6, PAL.emerald, PAL.whiteHot, 2.3, 1.3, 'SWEEP_ATTACK')
+    // 바람 소용돌이 파티클
+    fxParticle(p, 'SWEEP_ATTACK', x, y + 1.2, z, 8, R * 0.55, 0.5, R * 0.55, 0.04)
+    fxParticle(p, 'CLOUD', x, y + 1.4, z, 8, R * 0.45, 0.8, R * 0.45, 0.04)
+    fxParticle(p, 'SPORE_BLOSSOM_AIR', x, y + 1.8, z, 6, R * 0.4, 0.7, R * 0.4, 0.02)
+    fxParticle(p, 'CHERRY_LEAVES', x, y + 2.4, z, 5, R * 0.35, 0.6, R * 0.35, 0.02)
+    fxParticle(p, 'ENCHANT', x, y + 1.6, z, 5, 0.8, 1.0, 0.8, 0.15)
+    fxParticle(p, 'END_ROD', x, y + 0.4, z, 5, R * 0.35, 0.1, R * 0.35, 0.0)
+    fxParticle(p, 'GLOW', x, y + 1.4, z, 5, R * 0.3, 0.7, R * 0.3, 0.0)
+    if (hits > 0) fxParticle(p, 'CRIT', x, y + 1.4, z, 4, R * 0.3, 0.6, R * 0.3, 0.12)
+    fxSound(p, 'BLOCK_BEACON_ACTIVATE', 1.5, 1.15)
+    fxSound(p, 'BLOCK_BEACON_POWER_SELECT', 1.1, 1.4)
+    fxSound(p, 'ENTITY_PLAYER_ATTACK_SWEEP', 1.3, 0.85)
+    fxSound(p, 'BLOCK_AMETHYST_BLOCK_CHIME', 1.2, 1.25)
+    fxSound(p, 'ITEM_TRIDENT_RIPTIDE_3', 1.0, 1.0)
+    fxSound(p, 'BLOCK_NOTE_BLOCK_CHIME', 0.95, 1.4)
+    fxFlash(p, { x: x, y: y, z: z }, PAL.emerald, PAL.paleGold, 0.15, 250, 2.2, 'ult', VFX_RADIUS)
+    shakeNear(p, 0.7, 260, 24)
+  }
+
   function fxPureTalisman(p, phase, info) {
+    if (info && String(info.style) === 'fan') { fxPureTalismanFan(p, phase, info); return }
     var pp = posOf(p)
     if (!pp) return
     var eyeY = eyeYOf(p, pp)
@@ -2155,6 +2320,7 @@
 
   // Lv.20 신수 등불 — 중앙에 떠오르는 등불 코어 기둥 + 주기적 확산 파동 링 (발동 + 1초 틱)
   function fxSpiritTotem(p, phase, info) {
+    if (info && String(info.style) === 'fan') { fxSpiritTotemFan(p, phase, info); return }
     var pp = posOf(p)
     if (!pp) return
     var x = info ? num(info.x, pp.x) : pp.x
@@ -2206,6 +2372,7 @@
 
   // Lv.30 선인의 천궁 (궁극기) — 하늘로 열리는 3층 동심 육각 천궁 문양 + 상승 빛기둥 + 승천 꽃잎
   function fxImmortalPalace(p, phase, info) {
+    if (info && String(info.style) === 'fan') { fxImmortalPalaceFan(p, phase, info); return }
     var pp = posOf(p)
     if (!pp) return
     var x = info ? num(info.x, pp.x) : pp.x
@@ -2267,11 +2434,13 @@
     gale_rain_longbow: 1, vine_snare_longbow: 1, star_meteor_longbow: 1,
     frost_lance: 1, meteor_fall: 1, thunder_storm: 1,
     frost_lance_tome: 1, meteor_fall_tome: 1, thunder_storm_tome: 1,
-    pure_talisman: 1, spirit_totem: 1, immortal_palace: 1
+    pure_talisman: 1, spirit_totem: 1, immortal_palace: 1,
+    pure_talisman_fan: 1, spirit_totem_fan: 1, immortal_palace_fan: 1
   }
   var ULT_IDS = {
     lava_cleave: 1, lava_cleave_greatsword: 1, abyss_exec: 1, abyss_exec_dual: 1,
-    star_meteor: 1, thunder_storm: 1, thunder_storm_tome: 1, immortal_palace: 1
+    star_meteor: 1, thunder_storm: 1, thunder_storm_tome: 1, immortal_palace: 1,
+    immortal_palace_fan: 1
   }
   function hasTier(id) { return !!TIER_IDS[String(id || '')] }
 
@@ -2297,9 +2466,14 @@
       id = id.substring(0, id.length - 8)
       if (!args.style) args.style = 'longbow'
     }
+    // 부채 id(_fan) 로 직접 들어와도 같은 fx 함수에 style:'fan' 으로 연결한다
+    if (id.length > 4 && id.substring(id.length - 4) === '_fan') {
+      id = id.substring(0, id.length - 4)
+      if (!args.style) args.style = 'fan'
+    }
     SEED = nextSeed()
     RNG = SEED
-    beginFx(!!ULT_IDS[id] || (args.style === 'dual' && id === 'abyss_exec') || (args.style === 'greatsword' && id === 'lava_cleave'))
+    beginFx(!!ULT_IDS[id] || (args.style === 'dual' && id === 'abyss_exec') || (args.style === 'greatsword' && id === 'lava_cleave') || (args.style === 'fan' && id === 'immortal_palace'))
     if (id === 'earth_shatter') { fxEarthShatter(p, phase, args); return }
     if (id === 'iron_roar') { fxIronRoar(p, phase, args); return }
     if (id === 'lava_cleave') { fxLavaCleave(p, phase, args); return }

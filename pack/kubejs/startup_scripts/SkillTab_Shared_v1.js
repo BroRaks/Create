@@ -54,13 +54,16 @@ global.SkillTabCore = (function () {
   var TREE_ARCHER_LONG = 'archer_longbow'
   var TREE_MAGE_STAFF = 'mage_staff'
   var TREE_MAGE_TOME = 'mage_tome'
+  var TREE_SHAMAN_TALISMAN = 'shaman_talisman'
+  var TREE_SHAMAN_FAN = 'shaman_fan'
   var TREE_IDS = [TREE_DEFAULT, TREE_SINGLE, TREE_DUAL, TREE_SHIELD, TREE_GREATSWORD, TREE_ARCHER_SHORT, TREE_ARCHER_LONG,
-    TREE_MAGE_STAFF, TREE_MAGE_TOME]
+    TREE_MAGE_STAFF, TREE_MAGE_TOME, TREE_SHAMAN_TALISMAN, TREE_SHAMAN_FAN]
   var TREE_LABELS = {
     'default': '기본', rogue_single: '단도 트리', rogue_dual: '쌍도 트리',
     warrior_shield: '검방 트리', warrior_greatsword: '대검 트리',
     archer_shortbow: '단궁 트리', archer_longbow: '장궁 트리',
-    mage_staff: '지팡이 트리', mage_tome: '마도서 트리'
+    mage_staff: '지팡이 트리', mage_tome: '마도서 트리',
+    shaman_talisman: '부적 트리', shaman_fan: '부채 트리'
   }
 
   // 스킬 슬롯 5칸 — 직업 스킬 5종(Lv.1·5·10·20·30)을 모두 끼울 수 있다 (2026-12-22 상위 스킬 15종 추가)
@@ -168,7 +171,7 @@ global.SkillTabCore = (function () {
   //   cli.open()  스킬 탭 열기 · cli.close() · cli.slotsSnapshot() · cli.debug.*
   var cli = {}
 
-  // ── 트리 조회 도우미 (도적 단도/쌍도 · 전사 검방/대검 · 궁수 단궁/장궁 · 법사 지팡이/마도서 분리) ──
+  // ── 트리 조회 도우미 (도적 단도/쌍도 · 전사 검방/대검 · 궁수 단궁/장궁 · 법사 지팡이/마도서 · 도사 부적/부채 분리) ──
   function treeIdOfStyle(style, jobId) {
     var j = String(jobId === undefined || jobId === null ? '' : jobId)
     var st = String(style || '')
@@ -181,6 +184,9 @@ global.SkillTabCore = (function () {
     if (j === 'mage' || st === 'staff' || st === 'tome') {
       return (st === 'tome') ? TREE_MAGE_TOME : TREE_MAGE_STAFF
     }
+    if (j === 'shaman' || st === 'talisman' || st === 'fan') {
+      return (st === 'fan') ? TREE_SHAMAN_FAN : TREE_SHAMAN_TALISMAN
+    }
     return (st === 'dual') ? TREE_DUAL : TREE_SINGLE
   }
   function styleOfTreeId(treeId) {
@@ -192,6 +198,8 @@ global.SkillTabCore = (function () {
     if (t === TREE_ARCHER_SHORT) return 'shortbow'
     if (t === TREE_MAGE_TOME) return 'tome'
     if (t === TREE_MAGE_STAFF) return 'staff'
+    if (t === TREE_SHAMAN_FAN) return 'fan'
+    if (t === TREE_SHAMAN_TALISMAN) return 'talisman'
     return 'single'
   }
   function treeIdOfJobStyle(jobId, style) {
@@ -201,6 +209,7 @@ global.SkillTabCore = (function () {
     if (j === 'warrior') return (st === 'greatsword') ? TREE_GREATSWORD : TREE_SHIELD
     if (j === 'archer') return (st === 'longbow') ? TREE_ARCHER_LONG : TREE_ARCHER_SHORT
     if (j === 'mage') return (st === 'tome') ? TREE_MAGE_TOME : TREE_MAGE_STAFF
+    if (j === 'shaman') return (st === 'fan') ? TREE_SHAMAN_FAN : TREE_SHAMAN_TALISMAN
     return TREE_DEFAULT
   }
   function treeIdOfJob(jobId, style) {
@@ -209,7 +218,8 @@ global.SkillTabCore = (function () {
   function isTreeId(treeId) {
     var t = String(treeId === undefined || treeId === null ? '' : treeId)
     return t === TREE_DEFAULT || t === TREE_SINGLE || t === TREE_DUAL || t === TREE_SHIELD || t === TREE_GREATSWORD ||
-      t === TREE_ARCHER_SHORT || t === TREE_ARCHER_LONG || t === TREE_MAGE_STAFF || t === TREE_MAGE_TOME
+      t === TREE_ARCHER_SHORT || t === TREE_ARCHER_LONG || t === TREE_MAGE_STAFF || t === TREE_MAGE_TOME ||
+      t === TREE_SHAMAN_TALISMAN || t === TREE_SHAMAN_FAN
   }
   // 스킬 id 가 저장된 트리 — 보통은 id 접미사로 결정되고, 없으면 모든 트리를 차례로 찾는다.
   function preferredTreeOfSkill(skillId) {
@@ -238,6 +248,12 @@ global.SkillTabCore = (function () {
       try {
         if (MS.isMageStyleSkillId(id)) return (MS.styleOfId(id) === 'tome') ? TREE_MAGE_TOME : TREE_MAGE_STAFF
       } catch (e3) {}
+    }
+    var SS = (typeof global !== 'undefined' && global) ? global.RpgShamanStyle : null
+    if (SS && typeof SS.isShamanSkillId === 'function') {
+      try {
+        if (SS.isShamanSkillId(id)) return (SS.styleOfId(id) === 'fan') ? TREE_SHAMAN_FAN : TREE_SHAMAN_TALISMAN
+      } catch (e4) {}
     }
     return TREE_DEFAULT
   }
@@ -288,6 +304,8 @@ global.SkillTabCore = (function () {
     if (first !== TREE_ARCHER_LONG) order.push(TREE_ARCHER_LONG)
     if (first !== TREE_MAGE_STAFF) order.push(TREE_MAGE_STAFF)
     if (first !== TREE_MAGE_TOME) order.push(TREE_MAGE_TOME)
+    if (first !== TREE_SHAMAN_TALISMAN) order.push(TREE_SHAMAN_TALISMAN)
+    if (first !== TREE_SHAMAN_FAN) order.push(TREE_SHAMAN_FAN)
     var t, list, i
     for (t = 0; t < order.length; t++) {
       list = getSlots(order[t])
@@ -349,6 +367,8 @@ global.SkillTabCore = (function () {
     TREE_ARCHER_LONG: TREE_ARCHER_LONG,
     TREE_MAGE_STAFF: TREE_MAGE_STAFF,
     TREE_MAGE_TOME: TREE_MAGE_TOME,
+    TREE_SHAMAN_TALISMAN: TREE_SHAMAN_TALISMAN,
+    TREE_SHAMAN_FAN: TREE_SHAMAN_FAN,
     TREE_IDS: TREE_IDS,
     TREE_LABELS: TREE_LABELS,
     treeIdOfStyle: treeIdOfStyle,

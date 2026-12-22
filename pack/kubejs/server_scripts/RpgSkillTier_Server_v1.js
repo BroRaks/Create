@@ -73,7 +73,8 @@
     gale_rain_longbow: 1, vine_snare_longbow: 1, star_meteor_longbow: 1,
     frost_lance: 1, meteor_fall: 1, thunder_storm: 1,
     frost_lance_tome: 1, meteor_fall_tome: 1, thunder_storm_tome: 1,
-    pure_talisman: 1, spirit_totem: 1, immortal_palace: 1
+    pure_talisman: 1, spirit_totem: 1, immortal_palace: 1,
+    pure_talisman_fan: 1, spirit_totem_fan: 1, immortal_palace_fan: 1
   }
   function isTierSkill(id) {
     return !!TIER_IDS[String(id || '')]
@@ -1213,6 +1214,21 @@
       if (!owner || !u.inRrpg(owner)) { ZONES.splice(z, 1); continue }
       members = []
       try { members = u.partyMemberUuids(owner) } catch (eP) { members = [] }
+      if (zone.kind === 'fan') {
+        // 부채 · 돌풍 소용돌이 — 적 지속 피해 + 중앙 끌기 + 둔화 CC (아군 회복 없음)
+        hurt = 0
+        targets = mobsInRadius(owner, zone.x, zone.y, zone.z, zone.radius, 3.5)
+        for (i = 0; i < targets.length; i++) {
+          e = targets[i]
+          if (u.hurtTarget(owner, e, zone.dmgPerTick, 0)) hurt++
+          addEffect(e, ['MOVEMENT_SLOWDOWN', 'SLOWNESS'], num(zone.slowTicks, 40), num(zone.slowAmp, 0))
+          pullToward(zone.x, zone.z, e, num(zone.pull, 0.35))
+        }
+        u.fxEmit(owner, 'spirit_totem', 'tick', {
+          style: 'fan', x: zone.x, y: zone.y, z: zone.z, radius: zone.radius, hurt: hurt, healed: 0
+        })
+        continue
+      }
       // 적 지속 피해
       hurt = 0
       targets = mobsInRadius(owner, zone.x, zone.y, zone.z, zone.radius, 3.5)
@@ -1286,6 +1302,113 @@
     return true
   }
 
+  // ── 도사 부채 트리 상위 3종 (2026-12-22) — 바람 딜 · CC · 밀어내기 ──
+  // 적을 (cx, cz) 쪽으로 끌어당긴다 — knockback 의 x/z 비율은 진행 반대 방향이라 (적-중심) 을 준다
+  function pullToward(cx, cz, e, strength) {
+    if (!e) return
+    var u = U()
+    if (!u) return
+    var ep = u.posOf(e)
+    if (!ep) return
+    var dx = ep.x - cx, dz = ep.z - cz
+    var len = Math.sqrt(dx * dx + dz * dz)
+    if (len < 0.35) return
+    try {
+      e.knockback(num(strength, 0.3), dx / len, dz / len)
+      try { e.hurtMarked = true } catch (eH) {}
+    } catch (eK) { warnOnce('pull', eK) }
+  }
+  // Lv.10 태풍 깃부채 — 넓은 전방 강한 바람 참격 + 적 에어본
+  function castPureTalismanFan(p, jobId, skill) {
+    var u = U()
+    if (!u) return false
+    var pos = playerPosOf(p)
+    if (!pos) return false
+    var h = u.hLookVec(p)
+    var range = num(skill.range, 8)
+    var coneDeg = num(skill.coneDeg, 110)
+    var minDot = cosSafe(coneDeg * Math.PI / 360)
+    var targets = faceMobsInCone(p, range, minDot)
+    var dmg = u.powerOf(p, jobId, skill)
+    var lift = num(skill.airLift, 0.85)
+    var hits = 0
+    var i, e, ep, dx, dz, len
+    for (i = 0; i < targets.length; i++) {
+      e = targets[i]
+      if (u.hurtTarget(p, e, dmg, num(skill.knockback, 0.2))) hits++
+      ep = u.posOf(e)
+      if (ep) {
+        dx = ep.x - pos.x; dz = ep.z - pos.z
+        len = Math.sqrt(dx * dx + dz * dz)
+        if (len > 0.01) {
+          try {
+            e.setDeltaMovement(dx / len * 0.15, lift, dz / len * 0.15)
+            try { e.hasImpulse = true } catch (eI) {}
+            try { e.hurtMarked = true } catch (eH) {}
+          } catch (eMv) { liftTarget(e, lift) }
+        } else liftTarget(e, lift)
+      }
+    }
+    u.fxEmit(p, 'pure_talisman', hits > 0 ? 'hit' : 'cast', {
+      style: 'fan', x: pos.x, y: pos.y, z: pos.z, dir: h, range: range, coneDeg: coneDeg, hits: hits
+    })
+    try { if (typeof p.swing === 'function') p.swing() } catch (eSw) {}
+    return true
+  }
+  // Lv.20 돌풍 소용돌이 — 회전 회오리 장판(적 지속 피해 + 중앙 끌기 + 둔화 CC)
+  function castSpiritTotemFan(p, jobId, skill) {
+    var u = U()
+    var pos = playerPosOf(p)
+    if (!u || !pos) return false
+    var uid = u.uuidStr(p)
+    var i
+    for (i = ZONES.length - 1; i >= 0; i--) {
+      if (ZONES[i].owner === uid) ZONES.splice(i, 1)
+    }
+    var durTicks = Math.max(20, Math.floor(num(skill.durationTicks, 160)))
+    var interval = Math.max(10, Math.floor(num(skill.tickIntervalTicks, 20)))
+    var ticks = Math.max(1, Math.floor(durTicks / interval))
+    var total = u.powerOf(p, jobId, skill)
+    var perTick = total / ticks
+    ZONES.push({
+      kind: 'fan', owner: uid, ownerName: u.playerName(p),
+      x: pos.x, y: pos.y, z: pos.z, radius: num(skill.radius, 4.5),
+      until: Date.now() + durTicks * 50, nextTick: Date.now() + interval * 50,
+      dmgPerTick: perTick, healPerTick: 0,
+      slowTicks: num(skill.slowTicks, 40), slowAmp: num(skill.slowAmp, 0),
+      pull: num(skill.pull, 0.35), ownerJob: jobId
+    })
+    u.fxEmit(p, 'spirit_totem', 'cast', {
+      style: 'fan', x: pos.x, y: pos.y, z: pos.z, radius: num(skill.radius, 4.5), durationTicks: durTicks
+    })
+    return true
+  }
+  // Lv.30 천풍 대선풍 (궁극기) — 거대 비취-황금 회오리 폭풍 다단 피해 + 강한 넉백/둔화
+  function castImmortalPalaceFan(p, jobId, skill) {
+    var u = U()
+    var pos = playerPosOf(p)
+    if (!u || !pos) return false
+    var r = num(skill.radius, 8)
+    var dmg = u.powerOf(p, jobId, skill)
+    var times = Math.max(1, Math.min(6, Math.floor(num(skill.hits, 4))))
+    var targets = mobsInRadius(p, pos.x, pos.y, pos.z, r, 4.5)
+    var hits = 0
+    var i, k, e
+    for (i = 0; i < targets.length; i++) {
+      e = targets[i]
+      for (k = 0; k < times; k++) {
+        if (u.hurtTarget(p, e, dmg, 0)) hits++
+      }
+      u.knockAway(p, e, num(skill.knockback, 1.3))
+      addEffect(e, ['MOVEMENT_SLOWDOWN', 'SLOWNESS'], num(skill.slowTicks, 80), num(skill.slowAmp, 1))
+    }
+    u.fxEmit(p, 'immortal_palace', hits > 0 ? 'hit' : 'cast', {
+      style: 'fan', x: pos.x, y: pos.y, z: pos.z, radius: r, hits: hits, targets: targets.length, ult: 1
+    })
+    try { if (typeof p.swing === 'function') p.swing() } catch (eSw) {}
+    return true
+  }
+
   // ── 진입점: tryCast → executeSkill 기본 분기에서 불린다 ──────────
   function cast(p, jobId, skill, ctx, now) {
     if (!p || !skill) return false
@@ -1320,6 +1443,9 @@
       case 'pure_talisman': return castPureTalisman(p, jobId, skill)
       case 'spirit_totem': return castSpiritTotem(p, jobId, skill)
       case 'immortal_palace': return castImmortalPalace(p, jobId, skill)
+      case 'pure_talisman_fan': return castPureTalismanFan(p, jobId, skill)
+      case 'spirit_totem_fan': return castSpiritTotemFan(p, jobId, skill)
+      case 'immortal_palace_fan': return castImmortalPalaceFan(p, jobId, skill)
     }
     return false
   }

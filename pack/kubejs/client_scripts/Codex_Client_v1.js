@@ -1347,10 +1347,12 @@
     var isWarriorWeapon = !!(jd && jd.id === 'warrior')
     var isArcherWeapon = !!(jd && jd.id === 'archer')
     var isMageWeaponJob = !!(jd && jd.id === 'mage')
+    var isShamanWeaponJob = !!(jd && jd.id === 'shaman')
     var skillLinkLabel = isRogueWeapon ? '스킬 연동 (단도 / 쌍도)'
       : (isWarriorWeapon ? '스킬 연동 (검방 / 대검)'
         : (isArcherWeapon ? '스킬 연동 (단궁 / 장궁)'
-          : (isMageWeaponJob ? '스킬 연동 (지팡이 / 마도서)' : '스킬 연동')))
+          : (isMageWeaponJob ? '스킬 연동 (지팡이 / 마도서)'
+            : (isShamanWeaponJob ? '스킬 연동 (부적 / 부채)' : '스킬 연동'))))
     sectionLabel(g, font, x0 + 10, y0 + 97, skillLinkLabel, JC.sageDeep)
     var sy = y0 + 110
     if (!jd) {
@@ -1358,7 +1360,7 @@
       drawStr(g, font, '어떤 직업이든 일반 공격으로 사용', x0 + 12, sy + 11, JC.inkFaint, false)
     } else {
       var pLines = wrapText(font, '패시브 · ' + jd.passive, w - 26)
-      if (isMageWeaponJob && pLines.length > 1) { pLines.length = 1; pLines[0] = fit(font, pLines[0], w - 26) }
+      if ((isMageWeaponJob || isShamanWeaponJob) && pLines.length > 1) { pLines.length = 1; pLines[0] = fit(font, pLines[0], w - 26) }
       else if (pLines.length > 2) { pLines[1] = fit(font, pLines[1] + '…', w - 26); pLines.length = 2 }
       for (var p = 0; p < pLines.length; p++) { drawStr(g, font, pLines[p], x0 + 12, sy, JC.inkSoft, false); sy += 10 }
       sy += 3
@@ -1414,6 +1416,23 @@
           var skT = slT.length > sm ? slT[sm] : null
           var mName = 'Lv.' + skM.unlock + ' ' + skM.name + (skT ? (' / ' + skT.name) : '')
           drawScaledFit(g, font, mName, x0 + 12, sy, w - 24, JC.ink, false)
+          sy += 8
+        }
+      } else if (isShamanWeaponJob) {
+        // 도사 무기 — 부적 / 부채 두 트리 이름을 나란히 보여 주고, 이 무기가 어느 트리인지 알려 준다
+        var slFan = skillsOfJob('shaman', 'fan')
+        var isFanW = false
+        try {
+          var SSx = (typeof global !== 'undefined' && global) ? global.RpgShamanStyle : null
+          if (SSx && typeof SSx.isFanId === 'function') isFanW = !!SSx.isFanId(id)
+        } catch (eSH) {}
+        drawScaledFit(g, font, '이 무기 트리: ' + (isFanW ? '부채 — 바람 딜·CC·밀어내기' : '부적 — 힐·결계·정화'), x0 + 12, sy, w - 24, JC.sageDeep, false)
+        sy += 10
+        for (var sf = 0; sf < sl.length && sf < 5; sf++) {
+          var skSh = sl[sf]
+          var skFan = slFan.length > sf ? slFan[sf] : null
+          var shName = 'Lv.' + skSh.unlock + ' ' + skSh.name + (skFan ? (' / ' + skFan.name) : '')
+          drawScaledFit(g, font, shName, x0 + 12, sy, w - 24, JC.ink, false)
           sy += 8
         }
       } else {
@@ -1567,6 +1586,7 @@
     var isWarriorJob = (jd.id === 'warrior')
     var isArcherJob = (jd.id === 'archer')
     var isMageJob = (jd.id === 'mage')
+    var isShamanJob = (jd.id === 'shaman')
     if (isRogueJob) {
       sectionLabel(g, font, x0 + 12, y0 + 93, '액티브 스킬 5종 (단도 / 쌍도)', JC.sageDeep)
       drawRightStr(g, font, '무기 자세에 따라 자동 전환', x0 + w - 12, y0 + 94, JC.inkFaint, false)
@@ -1578,6 +1598,9 @@
       drawRightStr(g, font, '활 자세에 따라 자동 전환', x0 + w - 12, y0 + 94, JC.inkFaint, false)
     } else if (isMageJob) {
       sectionLabel(g, font, x0 + 12, y0 + 93, '액티브 스킬 5종 (지팡이 / 마도서)', JC.sageDeep)
+      drawRightStr(g, font, '무기 자세에 따라 자동 전환', x0 + w - 12, y0 + 94, JC.inkFaint, false)
+    } else if (isShamanJob) {
+      sectionLabel(g, font, x0 + 12, y0 + 93, '액티브 스킬 5종 (부적 / 부채)', JC.sageDeep)
       drawRightStr(g, font, '무기 자세에 따라 자동 전환', x0 + w - 12, y0 + 94, JC.inkFaint, false)
     } else {
       sectionLabel(g, font, x0 + 12, y0 + 93, '액티브 스킬 5종', JC.sageDeep)
@@ -1643,6 +1666,26 @@
         if (skAL) {
           drawScaledFit(g, font, 'Lv.' + skAL.unlock + ' ' + skAL.name, aColR, ryA, aColW - 2, JC.ink, false)
           drawScaledFit(g, font, String(skAL.effectShort || ''), aColR, ryA + 8, aColW - 2, JC.inkFaint, false)
+        }
+      }
+    } else if (isShamanJob) {
+      var slFanJ = skillsOfJob('shaman', 'fan')
+      var sColW = Math.floor((w - 36) / 2)
+      var sColR = x0 + 14 + sColW + 8
+      drawStr(g, font, '부적 — 힐·결계·정화', x0 + 14, y0 + 103, (0xFF1E8A7A | 0), false)
+      drawStr(g, font, '부채 — 바람 딜·CC·밀어내기', sColR, y0 + 103, (0xFF1B6E4E | 0), false)
+      fillRect(g, x0 + 14 + sColW + 3, y0 + 102, 1, 84, JC.lineSoft)
+      for (var shr = 0; shr < 5; shr++) {
+        var skShS = sl.length > shr ? sl[shr] : null
+        var skShF = slFanJ.length > shr ? slFanJ[shr] : null
+        var ryS = y0 + 113 + shr * 17
+        if (skShS) {
+          drawScaledFit(g, font, 'Lv.' + skShS.unlock + ' ' + skShS.name, x0 + 14, ryS, sColW - 2, JC.ink, false)
+          drawScaledFit(g, font, String(skShS.effectShort || ''), x0 + 14, ryS + 8, sColW - 2, JC.inkFaint, false)
+        }
+        if (skShF) {
+          drawScaledFit(g, font, 'Lv.' + skShF.unlock + ' ' + skShF.name, sColR, ryS, sColW - 2, JC.ink, false)
+          drawScaledFit(g, font, String(skShF.effectShort || ''), sColR, ryS + 8, sColW - 2, JC.inkFaint, false)
         }
       }
     } else {

@@ -1629,8 +1629,83 @@
     shakeNear(p, 1.25, 320, 24)
   }
 
+  // 도사 부채 · 선풍진 — 전방 에메랄드 돌풍 부채꼴 (3겹 바람 호 + 가장자리 잔상 + 회오리 나선)
+  function fxGaleStrike(p, phase, info) {
+    var pp = posOf(p)
+    if (!pp) return
+    var h = hLook(p)
+    var range = info ? num(info.range, 6) : 6
+    if (!(range > 1)) range = 6
+    var coneDeg = info ? num(info.coneDeg, 80) : 80
+    var half = coneDeg * Math.PI / 360
+    var hits = info ? num(info.hits, 0) : 0
+    var cx = pp.x, cy = pp.y, cz = pp.z
+    var i, r, span, a, px, pz
+    castEmblem(p, cx, cy + 0.05, cz, 1.4, PAL.emerald, PAL.paleGold, 'tri')
+    // 3겹 부채꼴 돌풍 호 — 안쪽(에메랄드) → 중간(민트) → 바깥(에메랄드) + 백열 코어 호
+    for (i = 0; i < 3; i++) {
+      r = range * (0.34 + i * 0.26)
+      span = half * (0.7 + i * 0.16)
+      frontArc(p, cx, cy + 0.75 + i * 0.18, cz, h, r, span, 11 + i * 3, (i === 1) ? PAL.mint : PAL.emerald, 2.0, 'SWEEP_ATTACK', 0.05)
+      frontArc(p, cx, cy + 0.95 + i * 0.16, cz, h, r * 0.94, span * 0.8, 7, PAL.whiteHot, 1.0, 'END_ROD', 0.02)
+    }
+    // 바람 잔상 — 부채꼴 가장자리를 따라 뻗는 2줄기
+    for (i = -1; i <= 1; i += 2) {
+      a = Math.atan2(h.z, h.x) + i * half * 0.86
+      px = cx + cosSafe(a) * range * 0.9; pz = cz + sinSafe(a) * range * 0.9
+      lineDust(p, cx + cosSafe(a) * 0.6, cy + 0.7, cz + sinSafe(a) * 0.6, px, cy + 0.9, pz, 7, PAL.mint, 1.3, 'CLOUD')
+    }
+    // 회오리 나선 2겹 — 바닥에서 돌며 퍼지는 돌풍
+    spiralDust(p, cx, cy + 0.2, cz, range * 0.5, range * 0.18, 1.2, 14, 2.0, PAL.leaf, 1.6, 'CLOUD', 0)
+    spiralDust(p, cx, cy + 0.3, cz, range * 0.36, 0.2, 1.0, 10, 2.2, PAL.emerald, 1.4, 'SWEEP_ATTACK', 2.2)
+    burstDust(p, cx + h.x * 1.4, cy + 1.0, cz + h.z * 1.4, 8, 0.1, 0.8, PAL.emerald, PAL.mint, 1.7, 1.0, 'SWEEP_ATTACK')
+    fxParticle(p, 'SWEEP_ATTACK', cx + h.x * 2.0, cy + 1.0, cz + h.z * 2.0, 6, 0.8, 0.3, 0.8, 0.02)
+    fxParticle(p, 'CLOUD', cx + h.x * 1.6, cy + 0.4, cz + h.z * 1.6, 10, 1.0, 0.2, 1.0, 0.05)
+    fxParticle(p, 'SPORE_BLOSSOM_AIR', cx + h.x * 1.2, cy + 0.8, cz + h.z * 1.2, 6, 0.8, 0.4, 0.8, 0.02)
+    if (hits > 0) fxParticle(p, 'CRIT', cx + h.x * 1.8, cy + 1.1, cz + h.z * 1.8, 4, 0.5, 0.4, 0.5, 0.12)
+    fxSound(p, 'ENTITY_PLAYER_ATTACK_SWEEP', 1.35, 1.15)
+    fxSound(p, 'ITEM_TRIDENT_RIPTIDE_1', 0.95, 1.35)
+    fxSound(p, 'BLOCK_AMETHYST_BLOCK_CHIME', 0.7, 1.5)
+    fxFlash(p, pp, PAL.emerald, PAL.mint, 0.05, 130, 0.8, 'soft', VFX_RADIUS)
+    shakeNear(p, 0.35, 140, 0)
+  }
+
+  // 도사 부채 · 바람 장막 — 주변으로 퍼지는 3겹 바람 고리 + 상승 기류 나선 + 밀려나는 잔상
+  function fxWindVeil(p, phase, info) {
+    var pp = posOf(p)
+    if (!pp) return
+    var r = info ? num(info.radius, 6.5) : 6.5
+    if (!(r > 1)) r = 6.5
+    var affected = info ? num(info.affected, 0) : 0
+    var cx = pp.x, cy = pp.y, cz = pp.z
+    // 바닥에서 확산되는 3겹 바람 고리 (에메랄드 → 민트 → 금빛)
+    ringDust(p, cx, cy + 0.08, cz, r * 0.4, 12, PAL.emerald, 1.8, 'SWEEP_ATTACK', 0.04, 0)
+    ringDust(p, cx, cy + 0.12, cz, r * 0.72, 16, PAL.mint, 1.9, 'SWEEP_ATTACK', 0.06, 0.3)
+    ringDust(p, cx, cy + 0.16, cz, r * 0.97, 20, PAL.paleGold, 1.9, 'END_ROD', 0.08, 0.6)
+    // 본인 주위를 감는 상승 바람 나선 2겹 (이속 상승)
+    spiralDust(p, cx, cy + 0.15, cz, 1.2, 0.4, 1.4, 14, 2.2, PAL.mint, 1.7, 'SWEEP_ATTACK', 0)
+    spiralDust(p, cx, cy + 0.2, cz, 0.9, 0.3, 1.3, 12, 2.4, PAL.emerald, 1.5, 'CLOUD', 2.4)
+    // 가벼운 기류 기둥 — 위로 솟는 바람
+    lineDust(p, cx, cy + 0.3, cz, cx, cy + 2.4, cz, 8, PAL.emerald, 1.5, 'CLOUD')
+    lineDust(p, cx + 0.55, cy + 0.4, cz + 0.2, cx + 0.55, cy + 2.0, cz + 0.2, 5, PAL.mint, 1.2, 'END_ROD')
+    lineDust(p, cx - 0.55, cy + 0.4, cz - 0.2, cx - 0.55, cy + 2.0, cz - 0.2, 5, PAL.mint, 1.2, 'END_ROD')
+    burstDust(p, cx, cy + 1.1, cz, 10, 0.15, 1.0, PAL.emerald, PAL.mint, 1.9, 1.1, 'SWEEP_ATTACK')
+    fxParticle(p, 'CLOUD', cx, cy + 0.5, cz, 12, r * 0.55, 0.2, r * 0.55, 0.05)
+    fxParticle(p, 'SWEEP_ATTACK', cx, cy + 1.0, cz, 8, r * 0.6, 0.25, r * 0.6, 0.04)
+    fxParticle(p, 'SPORE_BLOSSOM_AIR', cx, cy + 0.9, cz, 8, r * 0.45, 0.4, r * 0.45, 0.02)
+    fxParticle(p, 'END_ROD', cx, cy + 0.3, cz, 5, r * 0.4, 0.05, r * 0.4, 0.0)
+    if (affected > 0) fxParticle(p, 'CRIT', cx, cy + 1.0, cz, 4, r * 0.5, 0.3, r * 0.5, 0.1)
+    fxSound(p, 'ENTITY_PLAYER_ATTACK_SWEEP', 1.2, 1.05)
+    fxSound(p, 'BLOCK_BREWING_STAND_BREW', 0.95, 1.35)
+    fxSound(p, 'BLOCK_AMETHYST_BLOCK_CHIME', 0.9, 1.3)
+    fxSound(p, 'ITEM_TRIDENT_RIPTIDE_2', 0.6, 1.4)
+    fxFlash(p, pp, PAL.emerald, PAL.mint, 0.06, 160, 1.0, 'soft', VFX_RADIUS)
+    shakeNear(p, 0.3, 140, 0)
+  }
+
   // 도사 · 회복진 — 회전 이중 마법진(육각 별 + 원) + 떠오르는 꽃잎·빛 알갱이 + 치유 펄스
   function fxHealField(p, phase, info) {
+    if (info && String(info.style) === 'fan') { fxGaleStrike(p, phase, info); return }
     var pos = posOf(p)
     if (!pos) return
     var r = info ? num(info.radius, 5) : 5
@@ -1665,6 +1740,7 @@
 
   // 도사 · 결계 — 옥색 육각 실드 구체: 4단 수평 고리 + 6개 세로 능선(육각 입체) + 공명 파동 링
   function fxBarrier(p, phase, info) {
+    if (info && String(info.style) === 'fan') { fxWindVeil(p, phase, info); return }
     var pos = posOf(p)
     if (!pos) return
     var r = info ? num(info.radius, 8) : 8
@@ -1841,6 +1917,11 @@
     if (entityDimId(p) !== DIM) return
     var id = String(skillId || '')
     var args = info || {}
+    // 도사 부채 id(_fan) 로 직접 들어와도 같은 fx 함수에 style:'fan' 으로 연결한다
+    if (id.length > 4 && id.substring(id.length - 4) === '_fan') {
+      id = id.substring(0, id.length - 4)
+      if (!args.style) args.style = 'fan'
+    }
     SEED = nextSeed()
     RNG = SEED
     LAST_SKILL[uuidStr(p)] = Date.now()

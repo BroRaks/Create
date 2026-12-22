@@ -136,18 +136,22 @@ global.RpgSkill = (function () {
       coef: 3.6, manaPower: 0.25, range: 9, radius: 4.0, maxTargets: 6, castMs: 800, fxStyle: 'staff',
       effectShort: '낙뢰 폭풍 · 반경 4.0칸 다중 낙뢰 · 360%', effectLong: '목표 지점 반경 4.0칸에 전격 파동이 몰아친다 — 범위 안 최대 6명의 적에게 공격력 360% + 마나 보정 번개 피해'
     },
+    // ── 도사 부적(힐·결계·정화) 트리 — 2026-12-22 부적/부채 분리 ──────
+    //   · 기존 id(heal_field·barrier·pure_talisman·spirit_totem·immortal_palace)는 부적 트리 id 로 유지하고,
+    //     부채 트리는 FAN_SKILLS 배열에 '_fan' 접미사 id 로 정의한다(RpgShamanStyle_Shared_v1.js 단일 출처).
+    //   · 부채 트리(바람·선술 딜 · CC · 밀어내기)도 같은 5슬롯·쿨타임·마나대를 쓴다.
     {
-      id: 'heal_field', job: 'shaman', slot: 0, name: '회복진', unlock: 1,
-      trigger: 'crouch_right', triggerShort: '웅크리고 우클릭', triggerLong: '웅크린 채(Shift) 도사 부적검으로 우클릭',
+      id: 'heal_field', baseId: 'heal_field', style: 'talisman', job: 'shaman', slot: 0, name: '회복진', unlock: 1,
+      trigger: 'crouch_right', triggerShort: '웅크리고 우클릭', triggerLong: '웅크린 채(Shift) 도사 부적으로 우클릭',
       cooldownMs: 12000, cooldownSec: 12, manaCost: 30,
-      coef: 2.6, manaPower: 0.15, range: 5, radius: 5, durationTicks: 160, healIntervalTicks: 20,
+      coef: 2.6, manaPower: 0.15, range: 5, radius: 5, durationTicks: 160, healIntervalTicks: 20, fxStyle: 'talisman',
       effectShort: '반경 5칸 · 8초 회복 장판', effectLong: '내 둘레 5칸에 8초 회복진 — 나와 파티원을 1초마다 회복(회복량 = 계수 260% + 마나 보정)'
     },
     {
-      id: 'barrier', job: 'shaman', slot: 1, name: '결계', unlock: 5,
-      trigger: 'air_right', triggerShort: '공중에서 우클릭', triggerLong: '점프해 떠 있는 동안 도사 부적검으로 우클릭',
+      id: 'barrier', baseId: 'barrier', style: 'talisman', job: 'shaman', slot: 1, name: '결계', unlock: 5,
+      trigger: 'air_right', triggerShort: '공중에서 우클릭', triggerLong: '점프해 떠 있는 동안 도사 부적으로 우클릭',
       cooldownMs: 18000, cooldownSec: 18, manaCost: 40,
-      coef: 0, manaPower: 0, range: 8, radius: 8, durationTicks: 160, reduce: 0.25,
+      coef: 0, manaPower: 0, range: 8, radius: 8, durationTicks: 160, reduce: 0.25, fxStyle: 'talisman',
       effectShort: '파티 8칸 · 8초 받는 피해 -25%', effectLong: '나와 8칸 안 파티원에게 8초 결계 — 받는 피해 25% 감소'
     },
 
@@ -242,21 +246,21 @@ global.RpgSkill = (function () {
       effectShort: '범위 7칸 다중 낙뢰 5연타 · 각 1800% (궁극기)', effectLong: '목표 지점 반경 7칸에 5갈래 낙뢰가 연속 폭격(타격당 1800% + 마나 보정) — 거대 전격 육각진(지형 파괴 없음)'
     },
     {
-      id: 'pure_talisman', job: 'shaman', slot: 2, unlock: 10, name: '정화의 부적', tier: 10,
+      id: 'pure_talisman', baseId: 'pure_talisman', style: 'talisman', job: 'shaman', slot: 2, unlock: 10, name: '정화의 부적', tier: 10, fxStyle: 'talisman',
       trigger: 'key_only', triggerShort: '지정 키 · 부적 3연사', triggerLong: '스킬 탭에서 지정한 키 — 전방 비취 부적 3연사 피해와 아군 디버프 해제',
       cooldownMs: 10000, cooldownSec: 10, manaCost: 25,
       coef: 2.2, manaPower: 0.15, range: 14, radius: 0.7, rays: 3, spreadDeg: 16, slowTicks: 40, slowAmp: 0,
       effectShort: '비취 부적 3연사 · 각 220% · 둔화 · 아군 디버프 해제', effectLong: '전방 부채꼴로 비취 부적 3연사(타격당 220% + 마나 보정) — 맞은 적을 2초 둔화(Slowness I)하고, 나와 8칸 안 파티원의 디버프를 해제'
     },
     {
-      id: 'spirit_totem', job: 'shaman', slot: 3, unlock: 20, name: '신수 등불', tier: 20,
+      id: 'spirit_totem', baseId: 'spirit_totem', style: 'talisman', job: 'shaman', slot: 3, unlock: 20, name: '신수 등불', tier: 20, fxStyle: 'talisman',
       trigger: 'key_only', triggerShort: '지정 키 · 영혼 등불 장판', triggerLong: '스킬 탭에서 지정한 키 — 8초간 옥색 영혼 등불 장판(적 지속 피해 + 아군 회복)',
       cooldownMs: 18000, cooldownSec: 18, manaCost: 40,
       coef: 4.2, manaPower: 0.15, range: 9, radius: 4.5, durationTicks: 160, tickIntervalTicks: 20, healPerTick: 1.5, slowTicks: 40, slowAmp: 0,
       effectShort: '8초 신수 등불 장판 · 적 지속 피해·둔화 · 아군 회복', effectLong: '내 자리에 8초 옥색 영혼 등불 장판 — 반경 4.5칸 적에게 1초마다 420% + 마나 보정 피해(총량 분배)와 둔화(Slowness I 2초), 나와 파티원은 1초마다 +1.5 회복'
     },
     {
-      id: 'immortal_palace', job: 'shaman', slot: 4, unlock: 30, name: '선인의 천궁', tier: 30, ult: true,
+      id: 'immortal_palace', baseId: 'immortal_palace', style: 'talisman', job: 'shaman', slot: 4, unlock: 30, name: '선인의 천궁', tier: 30, ult: true, fxStyle: 'talisman',
       trigger: 'key_only', triggerShort: '지정 키 · 궁극기', triggerLong: '스킬 탭에서 지정한 키 — 거대 금-비취 6각 천궁 마법진과 대량 회복·보호막·힘 버프 (궁극기)',
       cooldownMs: 26000, cooldownSec: 26, manaCost: 70,
       coef: 5.0, manaPower: 0.15, range: 9, radius: 9, durationTicks: 200, shieldAmp: 2, strengthAmp: 1,
@@ -428,8 +432,50 @@ global.RpgSkill = (function () {
     }
   ]
 
-  // forJob(jobId, style) — style 은 도적('single'/'dual') · 전사('shield'/'greatsword') · 궁수('shortbow'/'longbow') · 법사('staff'/'tome')에 의미가 있다.
-  //   다른 직업은 style 을 무시하고 항상 기존 5종을 돌려준다.
+  // ── 도사 부채(바람·선술 딜 · CC · 밀어내기) 트리 5종 — 부적 트리와 같은 5슬롯을 부채 전용으로 채운다 ──
+  //   id = 부적 id + '_fan' · baseId = 부적 id · style = 'fan'
+  //   실행: RpgSkill_Server_v1.js(1·5슬롯) · RpgSkillTier_Server_v1.js(10·20·30슬롯) · 연출: RpgSkill*Fx_Server_v1.js
+  //   · 힐은 부적 트리 전용 — 부채 트리는 피해 · CC(둔화·끌기·에어본) · 밀어내기로 채운다.
+  var FAN_SKILLS = [
+    {
+      id: 'heal_field_fan', baseId: 'heal_field', style: 'fan', job: 'shaman', slot: 0, name: '선풍진', unlock: 1,
+      trigger: 'crouch_right', triggerShort: '웅크리고 우클릭', triggerLong: '웅크린 채(Shift) 도사 부채로 우클릭 — 전방 돌풍 부채꼴',
+      cooldownMs: 12000, cooldownSec: 12, manaCost: 30,
+      coef: 2.6, manaPower: 0.15, range: 6, radius: 6, coneDeg: 80, knockback: 0.9, hits: 1, fxStyle: 'fan',
+      effectShort: '전방 부채꼴 돌풍 · 260% · 넉백', effectLong: '바라보는 방향 부채꼴 6칸에 에메랄드 돌풍 — 공격력 260% + 마나 보정 피해와 넉백'
+    },
+    {
+      id: 'barrier_fan', baseId: 'barrier', style: 'fan', job: 'shaman', slot: 1, name: '바람 장막', unlock: 5,
+      trigger: 'air_right', triggerShort: '공중에서 우클릭', triggerLong: '점프해 떠 있는 동안 도사 부채로 우클릭 — 주변 바람 장막',
+      cooldownMs: 18000, cooldownSec: 18, manaCost: 40,
+      coef: 0.8, manaPower: 0.15, range: 6.5, radius: 6.5, durationTicks: 160, slowTicks: 60, slowAmp: 1, speedAmp: 1, knockback: 1.1, hits: 1, fxStyle: 'fan',
+      effectShort: '주변 6.5칸 둔화 II·밀어내기 · 본인 이속 II 8초', effectLong: '내 둘레 6.5칸 적을 밀어내고 3초 둔화(Slowness II) — 나는 8초 이동속도 II(+40%)'
+    },
+    {
+      id: 'pure_talisman_fan', baseId: 'pure_talisman', style: 'fan', job: 'shaman', slot: 2, unlock: 10, name: '태풍 깃부채', tier: 10,
+      trigger: 'key_only', triggerShort: '지정 키 · 넓은 바람 참격', triggerLong: '스킬 탭에서 지정한 키 — 전방 넓은 부채꼴의 강한 바람 참격과 에어본',
+      cooldownMs: 10000, cooldownSec: 10, manaCost: 25,
+      coef: 3.4, manaPower: 0.15, range: 8, radius: 8, coneDeg: 110, airLift: 0.85, knockback: 0.2, hits: 1, fxStyle: 'fan',
+      effectShort: '전방 넓은 바람 참격 · 340% · 에어본', effectLong: '전방 8칸 넓은 부채꼴에 강한 바람 참격 — 공격력 340% + 마나 보정 피해와 에어본(띄우기)'
+    },
+    {
+      id: 'spirit_totem_fan', baseId: 'spirit_totem', style: 'fan', job: 'shaman', slot: 3, unlock: 20, name: '돌풍 소용돌이', tier: 20,
+      trigger: 'key_only', triggerShort: '지정 키 · 회오리 장판', triggerLong: '스킬 탭에서 지정한 키 — 8초 회전 회오리 장판(적 지속 피해 + 중앙 끌기 + 둔화)',
+      cooldownMs: 18000, cooldownSec: 18, manaCost: 40,
+      coef: 4.2, manaPower: 0.15, range: 9, radius: 4.5, durationTicks: 160, tickIntervalTicks: 20, slowTicks: 40, slowAmp: 0, pull: 0.35, fxStyle: 'fan',
+      effectShort: '8초 회오리 장판 · 적 지속 피해·끌기·둔화', effectLong: '내 자리에 8초 회전 회오리 장판 — 반경 4.5칸 적에게 1초마다 420% + 마나 보정 피해(총량 분배), 중앙으로 끌어당기며 둔화(Slowness I 2초)'
+    },
+    {
+      id: 'immortal_palace_fan', baseId: 'immortal_palace', style: 'fan', job: 'shaman', slot: 4, unlock: 30, name: '천풍 대선풍', tier: 30, ult: true,
+      trigger: 'key_only', triggerShort: '지정 키 · 궁극기', triggerLong: '스킬 탭에서 지정한 키 — 거대 비취-황금 회오리 폭풍 4연타와 강한 넉백·둔화 (궁극기)',
+      cooldownMs: 26000, cooldownSec: 26, manaCost: 70,
+      coef: 1.7, hits: 4, manaPower: 0.15, range: 9, radius: 8, knockback: 1.3, slowTicks: 80, slowAmp: 1, fxStyle: 'fan',
+      effectShort: '8칸 회오리 폭풍 4연타 · 170%×4 · 넉백/둔화 (궁극기)', effectLong: '거대 비취-황금 회오리 폭풍 — 반경 8칸 적에게 4연타(타격당 170% + 마나 보정, 총 680%), 강한 넉백과 둔화(Slowness II 4초)'
+    }
+  ]
+
+  // forJob(jobId, style) — style 은 도적('single'/'dual') · 전사('shield'/'greatsword') · 궁수('shortbow'/'longbow') ·
+  //   법사('staff'/'tome') · 도사('talisman'/'fan')에 의미가 있다. 다른 직업은 style 을 무시하고 항상 기존 5종을 돌려준다.
   function forJob(jobId, style) {
     var out = []
     var s = String(jobId || '')
@@ -439,6 +485,7 @@ global.RpgSkill = (function () {
     else if (s === 'warrior' && st === 'greatsword') src = GREATSWORD_SKILLS
     else if (s === 'archer' && st === 'longbow') src = LONG_SKILLS
     else if (s === 'mage' && st === 'tome') src = TOME_SKILLS
+    else if (s === 'shaman' && st === 'fan') src = FAN_SKILLS
     for (var i = 0; i < src.length; i++) {
       if (src[i].job === s) out.push(src[i])
     }
@@ -451,6 +498,7 @@ global.RpgSkill = (function () {
     if (j === 'warrior') return forJob(j, String(style || 'shield'))
     if (j === 'archer') return forJob(j, String(style || 'shortbow'))
     if (j === 'mage') return forJob(j, String(style || 'staff'))
+    if (j === 'shaman') return forJob(j, String(style || 'talisman'))
     return forJob(j, '')
   }
   function allForJob(jobId) {
@@ -468,7 +516,11 @@ global.RpgSkill = (function () {
     }
     if (j === 'mage') {
       var t = forJob('mage', 'tome')
-      for (var k = 0; k < t.length; k++) out.push(t[k])
+      for (var k2 = 0; k2 < t.length; k2++) out.push(t[k2])
+    }
+    if (j === 'shaman') {
+      var f = forJob('shaman', 'fan')
+      for (var k3 = 0; k3 < f.length; k3++) out.push(f[k3])
     }
     return out
   }
@@ -480,6 +532,7 @@ global.RpgSkill = (function () {
     for (i = 0; i < GREATSWORD_SKILLS.length; i++) out.push(GREATSWORD_SKILLS[i])
     for (i = 0; i < LONG_SKILLS.length; i++) out.push(LONG_SKILLS[i])
     for (i = 0; i < TOME_SKILLS.length; i++) out.push(TOME_SKILLS[i])
+    for (i = 0; i < FAN_SKILLS.length; i++) out.push(FAN_SKILLS[i])
     return out
   }
   function byId(id) {
@@ -499,6 +552,9 @@ global.RpgSkill = (function () {
     }
     for (i = 0; i < TOME_SKILLS.length; i++) {
       if (TOME_SKILLS[i].id === s) return TOME_SKILLS[i]
+    }
+    for (i = 0; i < FAN_SKILLS.length; i++) {
+      if (FAN_SKILLS[i].id === s) return FAN_SKILLS[i]
     }
     return null
   }
@@ -547,6 +603,7 @@ global.RpgSkill = (function () {
     GREATSWORD_SKILLS: GREATSWORD_SKILLS,
     LONG_SKILLS: LONG_SKILLS,
     TOME_SKILLS: TOME_SKILLS,
+    FAN_SKILLS: FAN_SKILLS,
     forJob: forJob,
     forJobStyle: forJobStyle,
     allForJob: allForJob,

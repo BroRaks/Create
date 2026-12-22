@@ -405,6 +405,25 @@
     }
     return false
   }
+  // 도사 무기 자세(부적/부채) — RpgShamanStyle_Shared_v1.js 단일 출처
+  function shamanStyleOf(p) {
+    var SS = (typeof global !== 'undefined' && global) ? global.RpgShamanStyle : null
+    if (SS && typeof SS.styleOfPlayer === 'function') {
+      try { return SS.styleOfPlayer(p) } catch (eS0) {}
+    }
+    return 'talisman'
+  }
+  function resolveShamanSkill(p, skillOrId) {
+    var SS = (typeof global !== 'undefined' && global) ? global.RpgShamanStyle : null
+    if (SS && typeof SS.resolveSkillForPlayer === 'function') {
+      try {
+        var r = SS.resolveSkillForPlayer(p, skillOrId)
+        if (r) return r
+      } catch (eS1) {}
+    }
+    if (typeof skillOrId === 'string') return S.byId(skillOrId)
+    return skillOrId || null
+  }
   // 바라보는 방향의 지면 지점 — 지팡이 범위 스킬(낙뢰 폭풍)의 목표 지점
   function mageGroundAim(p, maxRange) {
     var eye = eyePos(p)
@@ -1374,6 +1393,89 @@
     return true
   }
 
+  // ── 도사 부채 트리 (2026-12-22) — 부적 트리와 같은 1·5슬롯을 바람 딜·CC·밀어내기로 채운다 ──
+  // Lv.1 선풍진 — 전방 에메랄드 돌풍 부채꼴 피해 + 넉백 + 바람 잔상
+  function castGaleStrike(p, jobId, skill) {
+    var pos = posOf(p)
+    if (!pos) return false
+    var h = hLookVec(p)
+    var range = Number(skill.range) || 6
+    var coneDeg = Number(skill.coneDeg) || 80
+    var halfCos = Math.cos(coneDeg * Math.PI / 360)
+    var list = entitiesAround(p)
+    var dmg = powerOf(p, jobId, skill)
+    var knock = Number(skill.knockback) || 0.9
+    var hits = 0
+    var i
+    for (i = 0; i < list.length; i++) {
+      var e = list[i]
+      if (!isAttackableMob(p, e)) continue
+      var ep = posOf(e)
+      if (!ep) continue
+      if (Math.abs(ep.y - pos.y) > 3.0) continue
+      var dx = ep.x - pos.x, dz = ep.z - pos.z
+      var d = Math.sqrt(dx * dx + dz * dz)
+      if (d > range) continue
+      var dot = d > 0.001 ? (dx * h.x + dz * h.z) / d : 1
+      if (dot < halfCos) continue
+      if (hurtTarget(p, e, dmg, knock)) hits++
+    }
+    // 바람 잔상 — 전방 부채꼴을 쓸어 나가는 기본 파티클 (상세 연출은 RpgSkillFx_Server)
+    for (i = 1; i <= 6; i++) {
+      var t = range * i / 6
+      fxParticle(p, 'SWEEP_ATTACK', pos.x + h.x * t, pos.y + 0.9, pos.z + h.z * t, 2, 0.55, 0.3, 0.55, 0.02)
+    }
+    fxParticle(p, 'CLOUD', pos.x + h.x * 1.4, pos.y + 0.4, pos.z + h.z * 1.4, 8, 0.5, 0.2, 0.5, 0.05)
+    fxSound(p, 'ENTITY_PLAYER_ATTACK_SWEEP', 1.3, 1.2)
+    fxSound(p, 'ITEM_TRIDENT_RIPTIDE_1', 0.9, 1.35)
+    fxEmit(p, 'heal_field', hits > 0 ? 'hit' : 'cast', {
+      style: 'fan', x: pos.x, y: pos.y, z: pos.z, radius: range, coneDeg: coneDeg, hits: hits, dir: h
+    })
+    try { if (typeof p.swing === 'function') p.swing() } catch (eSw) {}
+    return true
+  }
+
+  // Lv.5 바람 장막 — 주변 적 둔화 + 밀어내기 + 본인 이동속도 상승
+  function castWindVeil(p, jobId, skill) {
+    var pos = posOf(p)
+    if (!pos) return false
+    var r = Number(skill.radius) || 6.5
+    var dmg = powerOf(p, jobId, skill)
+    var knock = Number(skill.knockback) || 1.1
+    var slowTicks = Number(skill.slowTicks) || 60
+    var slowAmp = (skill.slowAmp !== undefined) ? Number(skill.slowAmp) : 1
+    var list = entitiesAround(p)
+    var pushed = 0
+    var i
+    for (i = 0; i < list.length; i++) {
+      var e = list[i]
+      if (!isAttackableMob(p, e)) continue
+      var ep = posOf(e)
+      if (!ep) continue
+      var dx = ep.x - pos.x, dz = ep.z - pos.z
+      if (dx * dx + dz * dz > r * r) continue
+      if (Math.abs(ep.y - pos.y) > 3.0) continue
+      if (dmg > 0) hurtTarget(p, e, dmg, knock)
+      else knockAway(p, e, knock)
+      addEffectFor(e, ['MOVEMENT_SLOWDOWN', 'SLOWNESS'], slowTicks, slowAmp)
+      pushed++
+    }
+    // 본인 이동속도 상승 — 8초 이동속도 II(+40%)
+    var durTicks = Number(skill.durationTicks) || 160
+    var sped = addEffectFor(p, ['MOVEMENT_SPEED', 'SPEED'], durTicks, Number(skill.speedAmp) || 1)
+    if (sped) {
+      try { p.displayClientMessage(Text.of('§b[스킬] 바람 장막 — ' + Math.round(durTicks / 20) + '초 이동속도 II(+40%)'), true) } catch (eMsg) {}
+    }
+    fxParticle(p, 'SWEEP_ATTACK', pos.x, pos.y + 1.0, pos.z, 16, 2.4, 0.3, 2.4, 0.05)
+    fxParticle(p, 'CLOUD', pos.x, pos.y + 0.5, pos.z, 14, 2.2, 0.25, 2.2, 0.04)
+    fxSound(p, 'ENTITY_PLAYER_ATTACK_SWEEP', 1.2, 1.05)
+    fxSound(p, 'BLOCK_BREWING_STAND_BREW', 0.9, 1.35)
+    fxEmit(p, 'barrier', 'cast', {
+      style: 'fan', x: pos.x, y: pos.y, z: pos.z, radius: r, affected: pushed, sped: sped ? 1 : 0
+    })
+    return true
+  }
+
   function executeSkill(p, jobId, skill, ctx, now) {
     var base = String(skill.baseId || skill.id || '')
     var style = String(skill.style || '')
@@ -1402,8 +1504,10 @@
       case 'lightning':
         return castLightning(p, jobId, skill, ctx)
       case 'heal_field':
+        if (style === 'fan') return castGaleStrike(p, jobId, skill)
         return castHealField(p, jobId, skill)
       case 'barrier':
+        if (style === 'fan') return castWindVeil(p, jobId, skill)
         return castBarrier(p, jobId, skill)
     }
     // 상위 스킬 15종(Lv.10·20·30) + 도적 쌍도 상위 3종 — RpgSkillTier_Server_v1.js 로 위임 (없으면 조용히 false)
@@ -1532,7 +1636,7 @@
   }
   function skillForTrigger(jobId, trigger, p) {
     var jid = String(jobId)
-    var style = (jid === 'rogue') ? rogueStyleOf(p) : ((jid === 'warrior') ? warriorStyleOf(p) : ((jid === 'archer') ? archerStyleOf(p) : ''))
+    var style = (jid === 'rogue') ? rogueStyleOf(p) : ((jid === 'warrior') ? warriorStyleOf(p) : ((jid === 'archer') ? archerStyleOf(p) : ((jid === 'shaman') ? shamanStyleOf(p) : '')))
     var list = S.forJob(jobId, style)
     for (var i = 0; i < list.length; i++) {
       if (list[i].trigger === trigger) return list[i]
@@ -1684,6 +1788,11 @@
     if (String(skill.job || '') === 'mage') {
       var rmg = resolveMageSkill(p, skill)
       if (rmg) skill = rmg
+    }
+    // 도사 스킬은 부적/부채 무기 자세에 맞는 변형으로 자동 해석한다.
+    if (String(skill.job || '') === 'shaman') {
+      var rsh = resolveShamanSkill(p, skill)
+      if (rsh) skill = rsh
     }
     var ctx = {}
     var base = String(skill.baseId || skill.id || '')
@@ -2068,5 +2177,5 @@
     })
   } catch (eReg8) { console.error(TAG + ' ServerEvents.tick 등록 실패: ' + eReg8) }
 
-  console.info(TAG + ' 로드 완료 — 직업 5종 기본 25종 + 도적 단도/쌍도 10종 + 전사 검방/대검 10종(총 35종 · 검방 5 + 대검 5 · RRPG 전용 · 스킬 탭 트리별 키)' )
+  console.info(TAG + ' 로드 완료 — 직업 5종 기본 25종 + 자세 트리 25종(도적 단도/쌍도 · 전사 검방/대검 · 궁수 단궁/장궁 · 법사 지팡이/마도서 · 도사 부적/부채 · 총 50종 · RRPG 전용 · 스킬 탭 트리별 키)' )
 })()

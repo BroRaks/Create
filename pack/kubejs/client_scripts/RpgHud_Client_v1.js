@@ -841,6 +841,14 @@
     }
     return 'staff'
   }
+  // 도사 현재 무기 자세(부적/부채) — RpgShamanStyle_Shared_v1.js 단일 출처
+  function shamanStyleNow() {
+    var SS = (typeof global !== 'undefined' && global) ? global.RpgShamanStyle : null
+    if (SS && typeof SS.styleOfPlayer === 'function') {
+      try { return String(SS.styleOfPlayer(mc ? mc.player : null) || 'talisman') } catch (eS0) {}
+    }
+    return 'talisman'
+  }
 
   // 우측 아래 스킬 5종 슬롯 (Lv.1·5·10·20·30) — 24px 아이콘 · 4px 차 = 136px
   var SLOT_SZ = 24
@@ -998,7 +1006,8 @@
     var wStyle = (jobNow === 'warrior') ? warriorStyleNow() : ''
     var aStyle = (jobNow === 'archer') ? archerStyleNow() : ''
     var mStyle = (jobNow === 'mage') ? mageStyleNow() : ''
-    var listStyle = (jobNow === 'rogue') ? rStyle : ((jobNow === 'warrior') ? wStyle : ((jobNow === 'archer') ? aStyle : mStyle))
+    var sStyle = (jobNow === 'shaman') ? shamanStyleNow() : ''
+    var listStyle = (jobNow === 'rogue') ? rStyle : ((jobNow === 'warrior') ? wStyle : ((jobNow === 'archer') ? aStyle : ((jobNow === 'mage') ? mStyle : sStyle)))
     var list = null
     try { list = S.forJob(st.job, listStyle) } catch (eL) { list = null }
     if (!list || list.length === 0) return
@@ -1015,12 +1024,15 @@
     else if (jobNow === 'archer') accent = (aStyle === 'shortbow') ? (0xFF78F5C4 | 0) : (0xFF24BAD0 | 0)
     // 법사 자세 색 — 지팡이=금빛·불꽃 · 마도서=비전 보라 (무기 교체 시 5스킬·테두리·이름 색이 함께 바뀐다)
     else if (jobNow === 'mage') accent = (mStyle === 'tome') ? (0xFFC29BFF | 0) : (0xFFFFB454 | 0)
-    // 자세 표시칩 — 도적 단도/쌍도 · 전사 검방/대검 · 궁수 단궁/장궁 · 법사 지팡이/마도서
-    if (jobNow === 'rogue' || jobNow === 'warrior' || jobNow === 'archer' || jobNow === 'mage') {
+    // 도사 자세 색 — 부적=옥빛 · 부채=에메랄드 (무기 교체 시 5스킬·테두리·이름 색이 함께 바뀐다)
+    else if (jobNow === 'shaman') accent = (sStyle === 'fan') ? (0xFF2EE6A8 | 0) : (0xFF66E6C7 | 0)
+    // 자세 표시칩 — 도적 단도/쌍도 · 전사 검방/대검 · 궁수 단궁/장궁 · 법사 지팡이/마도서 · 도사 부적/부채
+    if (jobNow === 'rogue' || jobNow === 'warrior' || jobNow === 'archer' || jobNow === 'mage' || jobNow === 'shaman') {
       var tag = (jobNow === 'rogue') ? ((rStyle === 'dual') ? '쌍도' : '단도')
         : ((jobNow === 'warrior') ? ((wStyle === 'greatsword') ? '대검' : '검방')
           : ((jobNow === 'archer') ? ((aStyle === 'shortbow') ? '단궁' : '장궁')
-            : ((mStyle === 'tome') ? '마도서' : '지팡이')))
+            : ((jobNow === 'mage') ? ((mStyle === 'tome') ? '마도서' : '지팡이')
+              : ((sStyle === 'fan') ? '부채' : '부적'))))
       var tagW = (jobNow === 'mage') ? 32 : 28, tagH = 9
       var tagX = x0 + totalW - tagW
       var tagY = slotY - 33
@@ -1050,10 +1062,10 @@
       // 슬롯 아래 스킬 이름 — 5칸이라 좁은 폭에 맞춰 축소(최소 0.6배, 넘치면 …)
       if (isPrimed) lcol = C.goldHi
       else lcol = locked ? C.greyDk : (noMana ? C.skyBlue : (rem > 0 ? C.creamDim : (accent || C.cream)))
-      // 도적·전사·궁수·법사는 긴 이름이 잘리지 않게 최소 배율을 더 낮춘다
+      // 도적·전사·궁수·법사·도사는 긴 이름이 잘리지 않게 최소 배율을 더 낮춘다
       // 슬롯 폭이 24px 로 좁아 긴 이름은 shortName(HUD 전용 짧은 이름)이 있으면 그것으로 표시한다
       drawCenteredFit(g, font, sk.shortName || sk.name, sx + Math.round(SLOT_SZ / 2), labelY, SLOT_PITCH - 2, lcol, true,
-        (jobNow === 'rogue' || jobNow === 'warrior' || jobNow === 'archer' || jobNow === 'mage') ? 0.42 : 0.6)
+        (jobNow === 'rogue' || jobNow === 'warrior' || jobNow === 'archer' || jobNow === 'mage' || jobNow === 'shaman') ? 0.42 : 0.6)
     }
   }
 
