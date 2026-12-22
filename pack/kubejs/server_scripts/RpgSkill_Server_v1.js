@@ -298,7 +298,17 @@
     var atk = attackOf(p) + S.weaponFixOf(jobId)
     var bonus = 0
     var spent = skill.manaCost > 0 ? skill.manaCost : 0
-    return S.skillPower(jobId, atk, bonus, skill.coef, spent, skill.manaPower)
+    var dmg = S.skillPower(jobId, atk, bonus, skill.coef, spent, skill.manaPower)
+    // 2026-12-22 법사 스킬 5종 — 지팡이 공격력(무기 atk + 직업 지팡이 보정 + 레벨 곡선)을 한 번 더 명시 합산.
+    //   RpgMageCast_Server_v1.js 가 로드돼 있을 때만(RRPG 법사 원소 캐스팅과 같은 단일 출처) 붙는다.
+    //   파일이 없으면(예: 기존 스킬 단독 QA) 기존 식 그대로다.
+    if (jobId === 'mage' && skill && skill.job === 'mage') {
+      var MCast = (typeof global !== 'undefined' && global) ? global.RpgMageCast : null
+      if (MCast && MCast.srv && typeof MCast.srv.staffSkillBonus === 'function') {
+        try { dmg += Number(MCast.srv.staffSkillBonus(p, skill)) || 0 } catch (eStaff) { warnOnce('staff_bonus', eStaff) }
+      }
+    }
+    return dmg
   }
 
   // ── 대상 찾기 ────────────────────────────────────────────────────
