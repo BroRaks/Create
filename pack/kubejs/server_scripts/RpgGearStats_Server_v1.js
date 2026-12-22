@@ -1,5 +1,5 @@
 // kubejs/server_scripts/RpgGearStats_Server_v1.js
-// ⚔️ RRPG 장비 공격력·방어력 분리 계산 — 서버 (v1 · 2026-12-22)
+// ⚔️ RRPG 장비 공격력·방어력 분리 계산 — 서버 (v2 · 2026-12-22)
 //   필요: kubejs/startup_scripts/RpgGearStats_Shared_v1.js (공식 · global.RpgGearStats)
 //         kubejs/startup_scripts/RpgJob_Shared_v1.js · RpgLevel_Shared_v1.js
 //         kubejs/startup_scripts/RpgWeapon_Shared_v1.js · RpgCustomWeapons_Shared_v1.js
@@ -15,9 +15,17 @@
 //      받는 피해는 LivingDamageEvent$Pre(LOWEST)에서 RRPG 방어력 경감식을 적용한다.
 //   3) 원거리: RRPG에서 플레이어가 쏜 투사체(활·석궁·삼지창·궁수 무기) 피해를
 //      RRPG 원거리 기본치 + 비무기 보정으로 다시 계산한다 (beforeHurt — RpgJob 궁수 패시브보다 먼저).
-//   4) 생활 월드(및 RRPG 밖 차원): 우리 모디파이어를 전부 제거하고, 피해·투사체에도
-//      손대지 않는다 → 바닐라 공격력·방어력·방어강도·넉백 저항 그대로.
-//   5) 차원 이동·접속·리스폰·틱(변경 감지) 때 다시 맞추고, 수치가 바뀌면 클라에 rpg:gear 로 보낸다.
+//   4) 바닐라 장비 레벨 제한(2026-12-22 추가 — RRPG 차원에서만):
+//      · 바닐라 무기(RpgGearStats_Shared.VANILLA_WEAPON_REQ_LEVEL): 레벨 미달이면
+//        AttackEntityEvent · RightClickItem/Block · LivingIncomingDamageEvent 에서 차단하고
+//        액션바로 "이 무기는 Lv.N 이상 사용 가능해요 (현재 Lv.X)" 를 띄운다.
+//        단, 직업 전용 바닐라 무기(활·석궁·삼지창·철퇴)는 RpgWeapon_Server 가 같은 표 값으로 막는다.
+//      · 바닐라 방어구(RpgGearStats_Shared.VANILLA_ARMOR_REQ_LEVEL): 레벨 미달 부위는
+//        방어력·방어강도 기여를 0으로 빼고 계산한다(방어 0·넉백 저항 0). 아이템은 삭제·강제 드랍하지 않는다.
+//        레벨이 모자란 채 입고 있으면 액션바로 한 번 안내한다(10틱마다 확인, 문구 바뀔 때만).
+//   5) 생활 월드(및 RRPG 밖 차원): 우리 모디파이어를 전부 제거하고, 피해·투사체·레벨 제한에도
+//      손대지 않는다 → 바닐라 공격력·방어력·방어강도·넉백 저항 그대로, 레벨 제한 없음.
+//   6) 차원 이동·접속·리스폰·틱(변경 감지) 때 다시 맞추고, 수치가 바뀌면 클라에 rpg:gear 로 보낸다.
 //
 //   Rhino 규칙: var 만 · 화살표 함수/템플릿 금지 · cancel 은 try/catch 밖에서.
 (function () {
@@ -32,6 +40,9 @@
   var ID_ARMOR = 'raks:gear_armor'
   var ID_TOUGH = 'raks:gear_tough'
   var ID_KB = 'raks:gear_kb'
+  var K_LEVEL = 'raks_rpg_level'
+  var MAX_RPG_LEVEL = 100
+  var InteractionResultCls = loadClass('net.minecraft.world.InteractionResult')
 
   var WARNED = {}
   function warnOnce(key, err) {
@@ -268,6 +279,116 @@
     return { id: id, vanillaTotal: vanillaTotal, measured: measuredTotal !== null, atk: atk, ranged: ranged }
   }
 
+  // ── 바닐라 장비 RRPG 레벨 제한 ─────────────────────────────────
+  //   플레이어 RPG 레벨 (raks_rpg_level · 없거나 0이면 Lv.1) — RpgWeapon_Shared.levelOfPlayer 와 같은 키
+  function playerLevelOf(p) {
+    if (!p) return 1
+    var lv = 1
+    try { lv = Number(p.persistentData.getInt(K_LEVEL)) } catch (e0) { lv = 1 }
+    if (!isFinite(lv) || lv < 1) lv = 1
+    if (lv > MAX_RPG_LEVEL) lv = MAX_RPG_LEVEL
+    return Math.floor(lv)
+  }
+  // 직업 전용 바닐라 무기(활·석궁·삼지창·철퇴)는 RpgWeapon_Server 가 같은 값으로 막는다
+  // → 여기서 또 막으면 안내 문구가 두 번 뜨므로 넘긴다.
+  function weaponCoveredByRpgWeapon(id) {
+    var W = (typeof global !== 'undefined' && global) ? global.RpgWeapon : null
+    if (!W || typeof W.isJobWeapon !== 'function' || typeof W.reqLevelOf !== 'function') return false
+    var req = GS.vanillaWeaponReqLevelOf(id)
+    if (!(req > 0)) return false
+    try { return !!W.isJobWeapon(id) && Number(W.reqLevelOf(id)) >= req } catch (e) { return false }
+  }
+  function vanillaWeaponRestrictionById(p, id) {
+    if (!p || !isPlayerLike(p) || !id) return null
+    if (entityDimId(p) !== DIM) return null
+    var req = GS.vanillaWeaponReqLevelOf(id)
+    if (!(req > 1)) return null
+    if (weaponCoveredByRpgWeapon(id)) return null
+    var lv = playerLevelOf(p)
+    if (lv >= req) return null
+    return {
+      allowed: false, reason: 'lowlevel', itemId: id, reqLevel: req, level: lv,
+      message: GS.weaponLevelMessage(req, lv)
+    }
+  }
+  function handStackOf(p, hand) {
+    var st = null
+    try { st = hand === 'off' ? p.offHandItem : p.mainHandItem } catch (e0) { st = null }
+    return st
+  }
+  function vanillaWeaponRestriction(p, hand) {
+    var h = hand === 'off' ? 'off' : 'main'
+    var r = vanillaWeaponRestrictionById(p, stackId(handStackOf(p, h)))
+    if (r) r.hand = h
+    return r
+  }
+  function eventHand(event) {
+    var h = ''
+    try { h = String(event.getHand()) } catch (e0) {}
+    if (!h) { try { h = String(event.hand) } catch (e1) {} }
+    return h.toUpperCase().indexOf('OFF') >= 0 ? 'off' : 'main'
+  }
+  function eventPlayer(event) {
+    var p = null
+    try { p = event.getEntity() } catch (e0) {}
+    if (!p) { try { p = event.entity } catch (e1) {} }
+    if (!p) { try { p = event.player } catch (e2) {} }
+    return p || null
+  }
+  var MSG_AT = {}
+  function announce(p, r, key, ms) {
+    if (!r || !r.message) return
+    var uid = uuidStr(p) || playerName(p)
+    var k = uid + '|' + String(key || 'use') + '|' + String(r.itemId || '') + '|' + String(r.reason || '') +
+      '|' + String(r.reqLevel || '') + '|' + String(r.level || '')
+    var now = Date.now()
+    if (MSG_AT[k] && now - MSG_AT[k] < ms) return
+    MSG_AT[k] = now
+    try { p.displayClientMessage(Text.of(String(r.message)), true) } catch (e) {}
+  }
+
+  // ── 바닐라 방어구 레벨 미달 부위 — 기여 0으로 계산 ────────────────
+  var ARMOR_PROP = ['', 'headArmorItem', 'chestArmorItem', 'legsArmorItem', 'feetArmorItem']
+  var ARMOR_SLOT_NAMES = ['', 'HEAD', 'CHEST', 'LEGS', 'FEET']
+  function wornArmorStack(p, slot) {
+    if (!p) return null
+    var key = ARMOR_PROP[slot]
+    try {
+      var st = p[key]
+      if (st) return st
+    } catch (e0) {}
+    try {
+      var inv = p.inventory
+      if (inv && typeof inv.getItem === 'function') return inv.getItem(40 - slot)   // 머리 39 · 가슴 38 · 다리 37 · 발 36
+    } catch (e1) {}
+    return null
+  }
+  // { armor, tough, list:[{id, slot, req}] } — 아이템은 건드리지 않고 계산에서만 뺀다.
+  function blockedArmorOf(p, level) {
+    var out = { armor: 0, tough: 0, list: [] }
+    var lv = Number(level)
+    if (!isFinite(lv) || lv < 1) lv = 1
+    var s
+    for (s = 1; s <= 4; s++) {
+      var st = wornArmorStack(p, s)
+      var id = stackId(st)
+      if (!id) continue
+      var req = GS.vanillaArmorReqLevelOf(id)
+      if (!(req > 1) || lv >= req) continue
+      var a = sumStackAttr(st, ARMOR_SLOT_NAMES[s], 'ARMOR')
+      var t = sumStackAttr(st, ARMOR_SLOT_NAMES[s], 'ARMOR_TOUGHNESS')
+      var va = GS.vanillaArmorOf(id)
+      if (a === null) a = va.a
+      if (t === null) t = va.t
+      out.armor += Number(a) || 0
+      out.tough += Number(t) || 0
+      out.list.push({ id: id, slot: s, req: req })
+    }
+    out.armor = GS.round2(out.armor)
+    out.tough = GS.round2(out.tough)
+    return out
+  }
+
   // ── 플레이어 상태 ───────────────────────────────────────────────
   // uuid → { inRrpg, sig, snap:{...}, mods:{atk,armor,tough,kb} }
   var STATE = {}
@@ -336,16 +457,25 @@
     var armorTotal = getAttrValue(p, 'ARMOR')
     var toughTotal = getAttrValue(p, 'ARMOR_TOUGHNESS')
     var kbTotal = getAttrValue(p, 'KNOCKBACK_RESISTANCE')
-    var baseArmor = GS.round2(armorTotal - curArmorMod)
-    var baseTough = GS.round2(toughTotal - curToughMod)
+    var lv = playerLevelOf(p)
+    var blocked = blockedArmorOf(p, lv)
+    // 바닐라 ARMOR/방어강도 속성은 레벨 미달 부위까지 포함해 전부 0으로 막는다(바닐라 경감 차단).
+    // RRPG 방어력 계산에서만 레벨 미달 부위의 기여를 뺀다.
+    var rawArmor = GS.round2(armorTotal - curArmorMod)
+    var rawTough = GS.round2(toughTotal - curToughMod)
     var baseKb = GS.round2(kbTotal - curKbMod)
-    if (baseArmor < 0) baseArmor = 0
+    if (rawArmor < 0) rawArmor = 0
+    if (rawTough < 0) rawTough = 0
     if (baseKb < 0) baseKb = 0
-    var def = GS.round2(baseArmor * GS.ARMOR_TO_DEF + Math.max(0, baseTough) * GS.TOUGHNESS_TO_DEF)
+    var baseArmor = GS.round2(rawArmor - blocked.armor)
+    var baseTough = GS.round2(rawTough - blocked.tough)
+    if (baseArmor < 0) baseArmor = 0
+    if (baseTough < 0) baseTough = 0
+    var def = GS.round2(baseArmor * GS.ARMOR_TO_DEF + baseTough * GS.TOUGHNESS_TO_DEF)
     if (!(def > 0)) def = 0
     var kb = GS.knockbackOf(def)
-    var armorMod = GS.round2(-baseArmor)
-    var toughMod = GS.round2(-baseTough)
+    var armorMod = GS.round2(-rawArmor)
+    var toughMod = GS.round2(-rawTough)
     var kbMod = GS.round2(kb - baseKb)
 
     applyIfChanged(p, 'ARMOR', ID_ARMOR, armorMod, curArmorMod, force)
@@ -356,10 +486,12 @@
     var totalAtk = GS.round2(getAttrValue(p, 'ATTACK_DAMAGE'))
     var snap = {
       inRrpg: 1, atk: totalAtk, weaponAtk: GS.round1(wi.atk), vanillaAtk: GS.round1(wi.vanillaTotal),
-      ranged: wi.ranged > 0 ? GS.round1(wi.ranged) : 0, def: def, dr: dr, kb: kb, item: wi.id
+      ranged: wi.ranged > 0 ? GS.round1(wi.ranged) : 0, def: def, dr: dr, kb: kb, item: wi.id,
+      level: lv, blocked: blocked.list.length
     }
     var sig = 'rrpg|' + wi.id + '|' + wi.vanillaTotal + '|' + wi.atk + '|' + atkDelta + '|' +
-      baseArmor + '|' + baseTough + '|' + def + '|' + kb + '|' + totalAtk + '|' + wi.ranged
+      baseArmor + '|' + baseTough + '|' + def + '|' + kb + '|' + totalAtk + '|' + wi.ranged + '|' +
+      lv + '|' + blocked.armor + '|' + blocked.tough
     var changed = force || APPLIED[uid] !== sig || !prev || prev.inRrpg !== true
     STATE[uid] = {
       inRrpg: true, sig: sig, snap: snap,
@@ -447,6 +579,129 @@
     var dmg = totalAtk - wi.atk + rangedBase
     if (!(dmg > 0)) dmg = rangedBase
     setDamageHurt(event, GS.round2(dmg))
+  }
+
+  // ── 레벨 미달 바닐라 무기 — 차단 이벤트 ────────────────────────
+  // 블록 우클릭에서 막지 않을 '블록 상호작용' (RpgWeapon_Server 와 같은 기준)
+  var PASS_BLOCK_PARTS = [
+    'chest', 'barrel', 'shulker_box', 'door', 'trapdoor', 'fence_gate', 'gate', 'button', 'lever',
+    'crafting_table', 'table', 'furnace', 'smelter', 'anvil', 'grindstone', 'smithing', 'enchant',
+    'stonecutter', 'loom', 'cartography', 'lectern', 'sign', 'bed', 'campfire', 'bell', 'jukebox',
+    'note_block', 'cake', 'candle', 'composter', 'beehive', 'bee_nest', 'cauldron', 'respawn_anchor',
+    'chiseled_stone_bricks', 'portal'
+  ]
+  function isPassBlock(blockId) {
+    var id = String(blockId || '').toLowerCase()
+    if (!id) return false
+    var path = id.indexOf(':') >= 0 ? id.substring(id.indexOf(':') + 1) : id
+    for (var i = 0; i < PASS_BLOCK_PARTS.length; i++) {
+      if (path.indexOf(PASS_BLOCK_PARTS[i]) >= 0) return true
+    }
+    return false
+  }
+  function blockIdAt(event) {
+    try {
+      var lv = event.getLevel()
+      var pos = event.getPos()
+      var lb = lv.kjs$getBlock(pos)
+      if (lb) {
+        var a = ''
+        try { a = String(typeof lb.kjs$getId === 'function' ? lb.kjs$getId() : lb.id) } catch (eA) { a = '' }
+        if (a && a.indexOf(':') > 0) return a
+        var b = String(lb.id || '')
+        if (b && b.indexOf(':') > 0) return b
+      }
+    } catch (e0) {}
+    try {
+      var lv2 = event.getLevel()
+      var st = lv2.getBlockState(event.getPos())
+      var bl = st.getBlock()
+      var k = String(bl.kjs$getKey().location())
+      if (k && k.indexOf(':') > 0) return k
+    } catch (e1) {}
+    return ''
+  }
+  function stampItemOf(direct) {
+    if (!direct) return ''
+    try {
+      var pd = direct.persistentData
+      if (!pd || pd.getInt('raks_weapon_stamp') !== 1) return ''
+      return String(pd.getString('raks_weapon_item') || '')
+    } catch (e) { return '' }
+  }
+  function onLevelIncoming(event) {
+    var victim = null
+    try { victim = event.getEntity() } catch (e0) {}
+    if (!victim) return false
+    var src = null
+    try { src = event.getSource() } catch (e1) {}
+    if (!src) return false
+    var attacker = null
+    var direct = null
+    try { attacker = src.getEntity() } catch (e2) {}
+    try { direct = src.getDirectEntity() } catch (e3) {}
+    if (!attacker && !direct) return false
+    if (attacker === victim) return false
+    if (direct && direct !== attacker) {
+      // 투사체 — 꼬리표(발사 시점 무기) 우선, 없으면 주인 주손
+      var owner = isPlayerLike(attacker) ? attacker : null
+      if (!owner) { try { var o = direct.getOwner(); if (o && isPlayerLike(o)) owner = o } catch (e4) {} }
+      if (!owner) return false
+      if (entityDimId(owner) !== DIM) return false
+      var wid = stampItemOf(direct)
+      if (!wid) wid = stackId(handStackOf(owner, 'main'))
+      var rp = vanillaWeaponRestrictionById(owner, wid)
+      if (!rp) return false
+      announce(owner, rp, 'hurt', 1200)
+      return true
+    }
+    if (!isPlayerLike(attacker)) return false
+    if (entityDimId(attacker) !== DIM) return false
+    var r = vanillaWeaponRestriction(attacker, 'main')
+    if (!r) return false
+    announce(attacker, r, 'hurt', 1200)
+    return true
+  }
+  // 10틱마다 확인 — 처음 상태가 됐을 때 1회만 안내 (스팸 방지)
+  var HOLD_STATE = {}
+  var ARMOR_HOLD = {}
+  function checkLevelNotices(p) {
+    if (!p || !isPlayerLike(p)) return
+    var uid = uuidStr(p) || playerName(p)
+    if (!uid) return
+    if (entityDimId(p) !== DIM) {
+      delete HOLD_STATE[uid]
+      delete ARMOR_HOLD[uid]
+      return
+    }
+    var lv = playerLevelOf(p)
+    var r = vanillaWeaponRestriction(p, 'main') || vanillaWeaponRestriction(p, 'off')
+    if (r) {
+      var wsig = String(r.itemId || '') + '|' + String(r.reqLevel || '') + '|' + String(r.level || '')
+      if (HOLD_STATE[uid] !== wsig) {
+        HOLD_STATE[uid] = wsig
+        try { p.displayClientMessage(Text.of(String(r.message)), true) } catch (e0) {}
+      }
+    } else {
+      delete HOLD_STATE[uid]
+    }
+    var blocked = blockedArmorOf(p, lv)
+    if (blocked.list.length) {
+      var maxReq = 0
+      var ids = ''
+      var i
+      for (i = 0; i < blocked.list.length; i++) {
+        if (blocked.list[i].req > maxReq) maxReq = blocked.list[i].req
+        ids += (i ? ',' : '') + blocked.list[i].id
+      }
+      var asig = 'armor|' + lv + '|' + maxReq + '|' + ids
+      if (ARMOR_HOLD[uid] !== asig) {
+        ARMOR_HOLD[uid] = asig
+        try { p.displayClientMessage(Text.of(GS.armorLevelMessage(maxReq, lv)), true) } catch (e1) {}
+      }
+    } else {
+      delete ARMOR_HOLD[uid]
+    }
   }
 
   // ── 받는 피해 RRPG 방어력 경감 (LivingDamageEvent$Pre LOWEST) ────
@@ -548,10 +803,62 @@
       safe('tick', function () {
         var p = null
         try { p = event.player } catch (e0) {}
-        if (p && isPlayerLike(p)) refreshPlayer(p, false)
+        if (!p || !isPlayerLike(p)) return
+        refreshPlayer(p, false)
+        if (tickCount % 10 === 0) checkLevelNotices(p)
       })
     })
   } catch (eReg5) { console.error(TAG + ' PlayerEvents.tick 등록 실패: ' + eReg5) }
+
+  try {
+    NativeEvents.onEvent('net.neoforged.neoforge.event.entity.player.AttackEntityEvent', function (event) {
+      var cancel = false
+      safe('lvl_attack', function () {
+        var p = eventPlayer(event)
+        var r = vanillaWeaponRestriction(p, 'main')
+        if (r) { announce(p, r, 'attack', 1200); cancel = true }
+      })
+      if (cancel) event.setCanceled(true)
+    })
+  } catch (eReg8) { console.error(TAG + ' AttackEntityEvent 등록 실패: ' + eReg8) }
+
+  try {
+    NativeEvents.onEvent('net.neoforged.neoforge.event.entity.player.PlayerInteractEvent$RightClickItem', function (event) {
+      var cancel = false
+      safe('lvl_use', function () {
+        var p = eventPlayer(event)
+        var r = vanillaWeaponRestriction(p, eventHand(event))
+        if (r) { announce(p, r, 'use', 1200); cancel = true }
+      })
+      if (cancel) event.setCanceled(true)
+    })
+  } catch (eReg9) { console.error(TAG + ' RightClickItem 등록 실패: ' + eReg9) }
+
+  try {
+    NativeEvents.onEvent('net.neoforged.neoforge.event.entity.player.PlayerInteractEvent$RightClickBlock', function (event) {
+      var cancel = false
+      safe('lvl_useblock', function () {
+        var p = eventPlayer(event)
+        var r = vanillaWeaponRestriction(p, eventHand(event))
+        if (!r) return
+        if (isPassBlock(blockIdAt(event))) return
+        announce(p, r, 'useblock', 1200)
+        cancel = true
+      })
+      if (cancel) {
+        try { if (InteractionResultCls && typeof event.setCancellationResult === 'function') event.setCancellationResult(InteractionResultCls.SUCCESS) } catch (eRes) {}
+        event.setCanceled(true)
+      }
+    })
+  } catch (eReg10) { console.error(TAG + ' RightClickBlock 등록 실패: ' + eReg10) }
+
+  try {
+    NativeEvents.onEvent('net.neoforged.neoforge.event.entity.living.LivingIncomingDamageEvent', function (event) {
+      var cancel = false
+      safe('lvl_incoming', function () { cancel = onLevelIncoming(event) })
+      if (cancel) event.setCanceled(true)
+    })
+  } catch (eReg11) { console.error(TAG + ' LivingIncomingDamageEvent 등록 실패: ' + eReg11) }
 
   try {
     EntityEvents.beforeHurt(function (event) {
@@ -579,6 +886,9 @@
     return s ? Number(s.def) || 0 : 0
   }
   GS.srv.weaponInfo = weaponInfoOf
+  GS.srv.levelOf = playerLevelOf
+  GS.srv.blockedArmorOf = blockedArmorOf
+  GS.srv.vanillaWeaponRestriction = vanillaWeaponRestriction
 
-  console.info(TAG + ' 로드 완료 — RRPG 차원에서만 장비 공격력(바닐라×' + GS.ATK_SCALE + ' 환산·커스텀 표 유지) · 방어력(방어+강도×' + GS.TOUGHNESS_TO_DEF + ' → def/(def+' + GS.DR_K + ') 최대 ' + Math.round(GS.DR_MAX * 100) + '%) 별도 계산 · 생활 월드는 바닐라 유지')
+  console.info(TAG + ' 로드 완료 — RRPG 차원에서만 장비 공격력(바닐라 검·삼지창 고정 하향·커스텀 표 유지) · 방어력(방어+강도×' + GS.TOUGHNESS_TO_DEF + ' → def/(def+' + GS.DR_K + ') 최대 ' + Math.round(GS.DR_MAX * 100) + '%) · 바닐라 장비 레벨 제한 별도 계산 · 생활 월드는 바닐라 유지')
 })()

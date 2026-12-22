@@ -14,8 +14,15 @@
 //   · 고티어 무기는 RRPG 안에서 최소 RPG 레벨(reqLevel)이 있어야 쓸 수 있다.
 //     직업이 맞아도 플레이어 레벨(raks_rpg_level)이 reqLevel 미만이면 막고 액션바로
 //     "이 무기는 Lv.XX 이상 사용 가능해요 (현재 Lv.YY)" 를 보여 준다.
-//     공용 기본 검 6종 · 기본 RPG 무기(Lv.1) · 비무기는 레벨 제한이 없다.
+//     기본 RPG 무기(Lv.1) · 비무기는 레벨 제한이 없다.
 //     생활 월드와 RRPG 밖 차원에서는 레벨 제한도 적용하지 않는다.
+//   · 바닐라 장비 레벨 제한(2026-12-22 추가): 기본 바닐라 검 6종·활·석궁·삼지창·철퇴·바닐라 방어구는
+//     RpgGearStats_Shared_v1.js 의 VANILLA_WEAPON_REQ_LEVEL / VANILLA_ARMOR_REQ_LEVEL 이 단일 표다.
+//     이 파일의 reqLevelOf 도 그 표(RpgGearStats.vanillaWeaponReqLevelOf)를 먼저 읽는다.
+//     공용 기본 검(직업 무기가 아님)은 RpgGearStats_Server 가 막고, 직업 전용 바닐라 무기
+//     (활·석궁·삼지창·철퇴)는 이 파일의 check 가 같은 표 값으로 막는다.
+//     아래 MOD_REQ_LEVEL 의 바닐라 항목은 그 표와 같은 값(활 1·석궁 5·삼지창 12·철퇴 10)을
+//     RpgGearStats 없이 도는 단위 검사용으로 맞춰 둔 것이다.
 //
 // ── 직업 전용 무기 (RRPG 전용 제한) ──────────────────────────────
 //   전사  검·대검·전투 도끼·창·둔기·건틀릿 같은 근접 전투 무기 (+ kubejs:warrior_sword)
@@ -171,7 +178,9 @@ global.RpgWeapon = (function () {
 
   // ── RPG 레벨 제한 (고티어 무기) — 최소 사용 레벨 reqLevel (2026-12-21) ──
   //   · RRPG 차원(kubejs:rrpg) 안에서만 적용된다. 생활 월드에서는 레벨과 무관하게 자유.
-  //   · 이 표에 없는 무기(공용 기본 검 6종 · 기본 RPG 무기 Lv.1 · 비무기)는 제한 없음(Lv.1+).
+  //   · 이 표에 없는 무기(기본 RPG 무기 Lv.1 · 비무기)는 제한 없음(Lv.1+).
+  //     공용 기본 검 6종은 직업 판정이 없어 check() 가 통과시키고, 레벨 제한은
+  //     RpgGearStats_Server_v1.js 가 같은 값을 보고 막는다.
   //   · 성장 동선: 초원 Lv.1~4 → 숲 Lv.5~9 → 어두운 숲 Lv.10~14 → 늪지 Lv.15~20.
   //   · 커스텀 RPG 무기 49종은 등급별: 일반(common) Lv.1 · 고급(uncommon) Lv.5 ·
   //     희귀(rare) Lv.10 · 전설(epic) Lv.15  (RpgCustomWeapons_Shared_v1.js 의 rarity).
@@ -179,8 +188,8 @@ global.RpgWeapon = (function () {
   //     보스 Lv.20 · 최상위 보스 Lv.25~30.
   var RARITY_LEVEL = { common: 1, uncommon: 5, rare: 10, epic: 15 }
   var MOD_REQ_LEVEL = {
-    // ── 바닐라 (공용 기본 검 6종 제외) ──
-    'minecraft:mace': 10, 'minecraft:trident': 10,
+    // ── 바닐라 (공용 기본 검 6종 제외) — RpgGearStats_Shared 의 VANILLA_WEAPON_REQ_LEVEL 과 같은 값 ──
+    'minecraft:mace': 10, 'minecraft:trident': 12, 'minecraft:crossbow': 5,
     // ── Aquamirae ──
     'aquamirae:dagger_of_greed': 10, 'aquamirae:remnant_saber': 10,
     'aquamirae:shatterblade': 15, 'aquamirae:terrible_blade': 15, 'aquamirae:terrible_cleaver': 15,
@@ -329,10 +338,18 @@ global.RpgWeapon = (function () {
     try { lv = Number(p.persistentData.getInt(K_LEVEL)) } catch (e0) { lv = 1 }
     return normLevel(lv)
   }
-  // 무기 필요 레벨 — 표에 없으면 1(제한 없음). 공용 기본 검 · 비무기도 1.
+  // 무기 필요 레벨 — 바닐라 장비는 RpgGearStats 공용 표를 먼저 읽는다(단일 표).
+  // 표에 없으면 1(제한 없음). 공용 기본 검 6종도 이 파일 범위(직업 전용 무기)에서는 1.
   function reqLevelOf(itemId) {
     var id = normId(itemId)
     if (!id) return 1
+    try {
+      var G = (typeof global !== 'undefined' && global) ? global.RpgGearStats : null
+      if (G && typeof G.vanillaWeaponReqLevelOf === 'function') {
+        var gv = Number(G.vanillaWeaponReqLevelOf(id))
+        if (gv > 0) return normLevel(gv)
+      }
+    } catch (eG) {}
     var n = REQ_LEVEL[id]
     if (n === undefined) return 1
     return normLevel(n)

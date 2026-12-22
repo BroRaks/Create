@@ -38,6 +38,16 @@
     return str
   }
 
+  // 바닐라 장비 레벨 제한 표(RpgGearStats_Shared) — 있으면 [필요 레벨 Lv.N] 줄은
+  // RpgGearStats_Client 가 현재 레벨 색상과 함께 맡는다(중복 줄 방지).
+  function gsVanillaReqOf(id) {
+    try {
+      var G = (typeof global !== 'undefined' && global) ? global.RpgGearStats : null
+      if (G && typeof G.vanillaWeaponReqLevelOf === 'function') return Number(G.vanillaWeaponReqLevelOf(id)) || 0
+    } catch (eG) {}
+    return 0
+  }
+
   // 아이템 ID → 툴팁에 붙일 줄 목록 (없으면 빈 배열)
   function tooltipLines(itemId) {
     var id = String(itemId === undefined || itemId === null ? '' : itemId)
@@ -64,14 +74,25 @@
         }
       } catch (eSkill) { skillText = '' }
       out.push('§c§l[직업 제한] §r§f' + label + ' 전용 §8· §7스킬 연동' + (skillText ? ('§f' + skillText) : ''))
-      if (req > 1) out.push('§e§l[필요 레벨] §r§fLv.' + String(Math.floor(req)) + ' 이상 §8(RRPG 차원)')
-      else out.push('§a§l[필요 레벨] §r§f제한 없음 (Lv.1+) §8(RRPG 차원)')
+      var gsReq = gsVanillaReqOf(id)
+      if (gsReq > 0) {
+        // 바닐라 활·석궁·삼지창·철퇴 — [필요 레벨 Lv.N] 줄은 RpgGearStats_Client 가 표시
+      } else if (req > 1) {
+        out.push('§e§l[필요 레벨] §r§fLv.' + String(Math.floor(req)) + ' 이상 §8(RRPG 차원)')
+      } else {
+        out.push('§a§l[필요 레벨] §r§f제한 없음 (Lv.1+) §8(RRPG 차원)')
+      }
       return out
     }
     var shared = false
     try { shared = !!W.isSharedSword(id) } catch (e3) { shared = false }
     if (shared) {
-      out.push('§a§l[공용 무기] §r§7아무 직업이나 사용 가능 · 레벨 제한 없음 §8· 스킬 연동 없음 §8(RRPG 차원)')
+      if (gsVanillaReqOf(id) > 1) {
+        // 바닐라 검 레벨 제한(RRPG 차원)은 RpgGearStats_Client 의 [필요 레벨 Lv.N] 줄이 보여 준다
+        out.push('§a§l[공용 무기] §r§7아무 직업이나 사용 가능 · 스킬 연동 없음 §8· RRPG 레벨 제한 있음 §8(RRPG 차원)')
+      } else {
+        out.push('§a§l[공용 무기] §r§7아무 직업이나 사용 가능 · 레벨 제한 없음 §8· 스킬 연동 없음 §8(RRPG 차원)')
+      }
     }
     return out
   }

@@ -1,31 +1,49 @@
 // kubejs/startup_scripts/RpgGearStats_Shared_v1.js
-// ⚔️ RRPG 장비 공격력·방어력 분리 계산 — 공용 정의 (v1 · 2026-12-22)
+// ⚔️ RRPG 장비 공격력·방어력 분리 계산 — 공용 정의 (v2 · 2026-12-22)
 //
 //   사용자 요청: "생활에서 바닐라 무기 방어구 공격력 방어력은 그냥두고
 //                RRPG에서는 따로 계산하게 만들어줘"
+//                "바닐라 무기 검은 만들기쉬우니까 RRPG에서는 약해야해"
+//                "그리고 rrpg에서는 렙제도 달아"
 //
 // ── 규칙 ─────────────────────────────────────────────────────────
 //   · 생활 월드(및 RRPG 밖 모든 차원)는 아무것도 바꾸지 않는다.
 //     바닐라 무기·방어구의 공격력·방어력·방어강도·넉백 저항은 바닐라 그대로다.
+//     RRPG 레벨 제한도 RRPG 차원에서만 적용한다.
 //   · RRPG 차원(kubejs:rrpg)에서는 장비의 바닐라 기본 공격력·방어력을 그대로 쓰지 않고
 //     아래 RRPG 전용 공식으로 다시 계산한 값만 전투에 반영한다.
 //
 // ── RRPG 공격력 (무기) ───────────────────────────────────────────
-//   · 일반 무기(바닐라·모드):  RRPG 공격력 = 1 + (바닐라 총 공격력 − 1) × 0.8
-//       나무검 4 → 3.4 · 돌검 5 → 4.2 · 철/금검 6 → 5.0 · 다이아검 7 → 5.8 · 네더라이트검 8 → 6.6
+//   · 바닐라 검 6종(제작이 쉬운 기본 무기): 아래 VANILLA_RRPG_ATK 고정 표를 쓴다
+//       나무검 1.5 · 돌검 2.0 · 금검 2.0 · 철검 2.5 · 다이아검 3.0 · 네더라이트검 3.5
+//     → 커스텀/드랍 RPG 무기(atk 표 값)보다 항상 약해서 바닐라 검 < RPG 무기 서열이 된다
+//   · 바닐라 삼지창: 근접·원거리 모두 3.5 (원거리 기본치와 같은 값)
+//   · 바닐라 철퇴(mace): 시련의 방에서만 얻는 비제작 무기(Lv.10 전사 전용)라
+//     하향하지 않고 기존 공식(총 공격력 6 → 5.0)을 유지한다 — 제작이 쉬운 검·활과 다르다
+//   · 그 밖의 일반 무기(모드 무기):  RRPG 공격력 = 1 + (바닐라 총 공격력 − 1) × 0.8
 //     (플레이어 기본 1은 남기고, 무기가 더하던 몫만 0.8배로 환산한다)
 //   · 커스텀 RPG 무기(RpgCustomWeapons):  표에 적은 atk 값을 그대로 RRPG 공격력으로 쓴다
-//       예) 제사의 춤검 9.4 · 아모스의 황혼궁 8.0
+//       예) 서풍의 단검 4.5 · 제사의 춤검 9.4 · 아모스의 황혼궁 8.0
 //   · 도구(곡괭이·도끼·삽·괭이):  RRPG 공격력 1.0 (RRPG 도구 전투 피해 1 제한과 같음)
 //   · 그 밖의 아이템·빈손:  1.0
 //   · 기존 RRPG 보정(힘 스탯 ×0.4 · 직업 무기 보너스 + 레벨 곡선 · 장신구 · 물약 · 강화)은
 //     지금처럼 그 위에 더해진다. 바뀌는 것은 '무기가 바닐라로 더하던 몫'뿐이다.
 //
 // ── RRPG 원거리 공격력 (활·석궁·삼지창·궁수 무기) ──────────────────
-//   · 활(바닐라) 4.0 · 석궁 4.5 · 삼지창 5.5 · 커스텀 활은 표의 atk 그대로
+//   · 활(바닐라) 2.0 · 석궁 2.5 · 삼지창 3.5 · 커스텀 활은 표의 atk 그대로
 //   · 모드 원거리 무기는 바닐라 공격력이 있으면 1 + (바닐라 − 1)×0.8, 없으면 4.0
 //   · RRPG 투사체 피해 = (현재 RRPG 공격력 − 무기 몫) + RRPG 원거리 기본치
 //     → 힘·직업·장신구·물약·강화 보정은 그대로 얹히고, 무기 몫만 원거리 기본치로 바뀐다.
+//
+// ── RRPG 레벨 제한 (바닐라 장비) ─────────────────────────────────
+//   · RRPG 차원에서만 적용. 생활 월드·다른 차원에서는 제한 없음(바닐라 그대로).
+//   · 바닐라 검:   나무 1 · 돌 2 · 금 3 · 철 5 · 다이아 10 · 네더라이트 15
+//     바닐라 원거리: 활 1 · 석궁 5 · 삼지창 12 · 철퇴 10 (초원 Lv.1~4 성장 동선)
+//   · 바닐라 방어구(세트): 가죽 1 · 사슬/금 3 · 철/거북 등딱지 5 · 다이아 10 · 네더라이트 15
+//   · 커스텀/모드 무기 166종의 기존 제한(RpgWeapon.REQ_LEVEL)은 그대로 둔다.
+//     RpgWeapon.reqLevelOf 는 이 표(VANILLA_WEAPON_REQ_LEVEL)를 먼저 읽어 같은 값을 쓴다.
+//   · 레벨이 부족하면: 바닐라 무기는 공격·원거리 발사·피해 차단 + 안내, 바닐라 방어구는
+//     그 부위의 방어력·방어강도(→ 넉백 저항)를 0으로 계산 + 안내. 아이템은 그대로 둔다.
 //
 // ── RRPG 방어력 (방어구) ─────────────────────────────────────────
 //   · 바닐라 방어구:  RRPG 방어력 = 방어력 + 방어강도 × 0.5
@@ -45,11 +63,11 @@
 //   ※ startup 파일이라 바꾸면 게임을 "재시작"해야 적용됩니다.
 //   Rhino 규칙: var 만 · 화살표 함수/템플릿 금지 · 8자리 색은 |0.
 global.RpgGearStats = (function () {
-  var VERSION = 1
+  var VERSION = 2
   var DIM = 'kubejs:rrpg'
   var CH_SYNC = 'rpg:gear'
 
-  var ATK_SCALE = 0.8          // 일반 무기 바닐라 공격력을 RRPG로 옮기는 배율
+  var ATK_SCALE = 0.8          // 모드 일반 무기 바닐라 공격력을 RRPG로 옮기는 배율
   var ARMOR_TO_DEF = 1.0       // 바닐라 방어력 → RRPG 방어력
   var TOUGHNESS_TO_DEF = 0.5   // 바닐라 방어강도 → RRPG 방어력
   var DR_K = 25                // RRPG 피해 감소 곡선: def / (def + 25)
@@ -104,11 +122,57 @@ global.RpgGearStats = (function () {
     'minecraft:elytra': { a: 0, t: 0, k: 0, s: 2 }
   }
 
-  // 원거리 무기 RRPG 기본치(플레이어 기본 1 포함) — 바닐라 3종
+  // 바닐라 무기 RRPG 전용 고정 공격력 (2026-12-22 하향)
+  //   "바닐라 무기 검은 만들기쉬우니까 RRPG에서는 약해야해"
+  //   · 검 6종은 제작이 쉬운 입문 무기라 커스텀/드랍 RPG 무기(atk 4.5~)보다 항상 약하게 둔다.
+  //   · 삼지창은 근접·원거리 모두 3.5 (아래 RANGED_BASE 와 같은 값).
+  //   · 철퇴(mace)는 시련의 방 전리품(브리즈 막대 + 무거운 핵)이라 제외 — 기존 공식 5.0 유지.
+  var VANILLA_RRPG_ATK = {
+    'minecraft:wooden_sword': 1.5,
+    'minecraft:stone_sword': 2.0,
+    'minecraft:golden_sword': 2.0,
+    'minecraft:iron_sword': 2.5,
+    'minecraft:diamond_sword': 3.0,
+    'minecraft:netherite_sword': 3.5,
+    'minecraft:trident': 3.5
+  }
+
+  // 원거리 무기 RRPG 기본치(플레이어 기본 1 포함) — 바닐라 3종 (2026-12-22 하향)
   var RANGED_BASE = {
-    'minecraft:bow': 4.0,
-    'minecraft:crossbow': 4.5,
-    'minecraft:trident': 5.5
+    'minecraft:bow': 2.0,
+    'minecraft:crossbow': 2.5,
+    'minecraft:trident': 3.5
+  }
+
+  // ── 바닐라 장비 RRPG 레벨 제한 (RRPG 차원 전용) ─────────────────
+  //   값이 있는 아이템만 제한 대상. 없는 아이템(도구·커스텀/모드 장비·기타)은 제한 없음.
+  //   Lv.1 은 사실상 제한 없음(시작부터 사용 가능)이지만 툴팁에 [필요 레벨 Lv.1] 로 보여 준다.
+  var VANILLA_WEAPON_REQ_LEVEL = {
+    'minecraft:wooden_sword': 1,
+    'minecraft:stone_sword': 2,
+    'minecraft:golden_sword': 3,
+    'minecraft:iron_sword': 5,
+    'minecraft:diamond_sword': 10,
+    'minecraft:netherite_sword': 15,
+    'minecraft:bow': 1,
+    'minecraft:crossbow': 5,
+    'minecraft:trident': 12,
+    'minecraft:mace': 10
+  }
+  var VANILLA_ARMOR_REQ_LEVEL = {
+    'minecraft:leather_helmet': 1, 'minecraft:leather_chestplate': 1,
+    'minecraft:leather_leggings': 1, 'minecraft:leather_boots': 1,
+    'minecraft:chainmail_helmet': 3, 'minecraft:chainmail_chestplate': 3,
+    'minecraft:chainmail_leggings': 3, 'minecraft:chainmail_boots': 3,
+    'minecraft:golden_helmet': 3, 'minecraft:golden_chestplate': 3,
+    'minecraft:golden_leggings': 3, 'minecraft:golden_boots': 3,
+    'minecraft:iron_helmet': 5, 'minecraft:iron_chestplate': 5,
+    'minecraft:iron_leggings': 5, 'minecraft:iron_boots': 5,
+    'minecraft:turtle_helmet': 5,
+    'minecraft:diamond_helmet': 10, 'minecraft:diamond_chestplate': 10,
+    'minecraft:diamond_leggings': 10, 'minecraft:diamond_boots': 10,
+    'minecraft:netherite_helmet': 15, 'minecraft:netherite_chestplate': 15,
+    'minecraft:netherite_leggings': 15, 'minecraft:netherite_boots': 15
   }
   var RANGED_PARTS = ['bow', 'crossbow', 'trident', 'gun', 'cannon', 'gatling', 'launcher', 'blowgun', 'sling']
 
@@ -173,10 +237,50 @@ global.RpgGearStats = (function () {
       return (isFinite(ca) && ca > 1) ? round1(ca) : 1
     }
     if (isToolId(id)) return 1
+    // 바닐라 검·삼지창 고정 하향 표 (측정값과 무관하게 이 값)
+    var fixedAtk = VANILLA_RRPG_ATK[id]
+    if (fixedAtk !== undefined) return round1(fixedAtk)
     var base = Number(measuredTotal)
     if (!isFinite(base) || base < 1) base = vanillaWeaponTotalOf(id)
     if (!(base > 1)) return 1
     return round1(1 + (base - 1) * ATK_SCALE)
+  }
+
+  // 바닐라 레벨 제한 표 조회 — 표에 없으면 0 (제한 대상 아님)
+  function vanillaWeaponReqLevelOf(itemId) {
+    var id = normId(itemId)
+    if (!id) return 0
+    var n = VANILLA_WEAPON_REQ_LEVEL[id]
+    if (n === undefined) return 0
+    return normReqLevel(n)
+  }
+  function vanillaArmorReqLevelOf(itemId) {
+    var id = normId(itemId)
+    if (!id) return 0
+    var n = VANILLA_ARMOR_REQ_LEVEL[id]
+    if (n === undefined) return 0
+    return normReqLevel(n)
+  }
+  // 바닐라 무기·방어구 어느 쪽이든 필요 레벨(없으면 1)
+  function vanillaReqLevelOf(itemId) {
+    var w = vanillaWeaponReqLevelOf(itemId)
+    if (w > 0) return w
+    var a = vanillaArmorReqLevelOf(itemId)
+    if (a > 0) return a
+    return 1
+  }
+  function normReqLevel(v) {
+    var n = Number(v)
+    if (!isFinite(n) || n < 1) n = 1
+    if (n > 100) n = 100
+    return Math.floor(n)
+  }
+  // RpgWeapon.levelMessage 와 같은 문구 형식
+  function weaponLevelMessage(reqLevel, level) {
+    return '§c이 무기는 Lv.' + String(reqLevel) + ' 이상 사용 가능해요 (현재 Lv.' + String(level) + ')'
+  }
+  function armorLevelMessage(reqLevel, level) {
+    return '§c이 방어구는 Lv.' + String(reqLevel) + ' 이상 착용 가능해요 (현재 Lv.' + String(level) + ') · RRPG에선 그 부위 방어 효과가 없어요'
   }
 
   // 원거리 무기인가 — 커스텀 활 · 바닐라 활/석궁/삼지창 · 모드 발사 무기
@@ -314,7 +418,15 @@ global.RpgGearStats = (function () {
     LEATHER_BASE: LEATHER_BASE,
     VANILLA_WEAPON_TOTAL: VANILLA_WEAPON_TOTAL,
     VANILLA_ARMOR: VANILLA_ARMOR,
+    VANILLA_RRPG_ATK: VANILLA_RRPG_ATK,
     RANGED_BASE: RANGED_BASE,
+    VANILLA_WEAPON_REQ_LEVEL: VANILLA_WEAPON_REQ_LEVEL,
+    VANILLA_ARMOR_REQ_LEVEL: VANILLA_ARMOR_REQ_LEVEL,
+    vanillaWeaponReqLevelOf: vanillaWeaponReqLevelOf,
+    vanillaArmorReqLevelOf: vanillaArmorReqLevelOf,
+    vanillaReqLevelOf: vanillaReqLevelOf,
+    weaponLevelMessage: weaponLevelMessage,
+    armorLevelMessage: armorLevelMessage,
     round1: round1,
     round2: round2,
     vanillaWeaponTotalOf: vanillaWeaponTotalOf,

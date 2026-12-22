@@ -1,7 +1,7 @@
 // kubejs/client_scripts/RpgGearStats_Client_v1.js
-// ⚔️ RRPG 장비 공격력·방어력 분리 계산 — 클라이언트 (v1 · 2026-12-22)
+// ⚔️ RRPG 장비 공격력·방어력 분리 계산 — 클라이언트 (v2 · 2026-12-22)
 //   필요: kubejs/startup_scripts/RpgGearStats_Shared_v1.js (공식 · global.RpgGearStats)
-//         kubejs/client_scripts/RpgLevel_Client_v1.js (RpgLevel.cli.state — 현재 직업·차원)
+//         kubejs/client_scripts/RpgLevel_Client_v1.js (RpgLevel.cli.state — 현재 직업·차원·레벨)
 //
 // ── 무엇을 하나 ──────────────────────────────────────────────────
 //   · 서버가 rpg:gear 로 보낸 RRPG 장비 수치(공격력·방어력·감소율·넉바 저항)를 받아
@@ -12,6 +12,9 @@
 //         · 무기: RRPG 공격력(무기 몫) / 원거리 무기는 원거리·근접 값
 //         · 도구: RRPG 공격력 1.0 (도구 전투 피해 1 제한)
 //         · 방어구: 부위 RRPG 방어력 + 장착 합계·피해 감소율(서버 동기화 값)
+//         · 바닐라 검·활·석궁·삼지창·철퇴·방어구: [필요 레벨 Lv.N] 줄을 함께 붙이고
+//           현재 RRPG 레벨(RpgLevel.cli.state().level)과 비교해 충족(초록)/부족(빨강)을 색으로 구분한다.
+//           (직업 전용 무기의 [직업 제한] 줄은 RpgWeapon_Client, 레벨 줄은 이 파일이 맡는다)
 //     Tooltip_Client_v1.js 등급 카드보다 먼저(high) 붙여, 카드 아이템은 카드 안 '그 밖의 정보'로,
 //     그 밖의 아이템은 바닐라 툴팁 아래에 보인다. [직업 제한] 등 RpgWeapon_Client 줄과 라벨이 달라 겹치지 않는다.
 //
@@ -127,6 +130,37 @@
       }
     } catch (e) {}
     return ''
+  }
+  function currentLevel() {
+    var lv = 1
+    try {
+      var R = (typeof global !== 'undefined' && global) ? global.RpgLevel : null
+      if (R && R.cli && typeof R.cli.state === 'function') {
+        var st = R.cli.state()
+        if (st && st.level !== undefined && st.level !== null) {
+          var n = Number(st.level)
+          if (isFinite(n) && n >= 1) lv = Math.floor(n)
+        }
+      }
+    } catch (e) {}
+    return lv
+  }
+
+  // 바닐라 장비 RRPG 레벨 제한 줄 — [필요 레벨 Lv.N] (레벨 충족 초록 / 부족 빨강)
+  function levelLineFor(id) {
+    var wReq = 0
+    var aReq = 0
+    try { wReq = Number(GS.vanillaWeaponReqLevelOf(id)) || 0 } catch (e0) { wReq = 0 }
+    try { aReq = Number(GS.vanillaArmorReqLevelOf(id)) || 0 } catch (e1) { aReq = 0 }
+    if (!(wReq > 0) && !(aReq > 0)) return ''
+    var isArmor = !(wReq > 0)
+    var req = isArmor ? aReq : wReq
+    var lv = currentLevel()
+    if (lv >= req) {
+      return '§a§l[필요 레벨 Lv.' + String(req) + '] §r§a' + (isArmor ? '착용 가능' : '사용 가능') + ' §8(RRPG 차원)'
+    }
+    return '§c§l[필요 레벨 Lv.' + String(req) + '] §r§c레벨 부족 (현재 Lv.' + String(lv) + ')' +
+      (isArmor ? ' §8· RRPG에선 그 부위 방어 효과 없음' : ' §8· RRPG에서 사용 불가')
   }
 
   // ── 아이템 속성 읽기 (서버와 같은 방식) ─────────────────────────
@@ -283,6 +317,8 @@
     if (!st) return out
     var id = stackId(st)
     if (!id) return out
+    var lvl = levelLineFor(id)
+    if (lvl) out.push(lvl)
     var armor = armorLines(st, id)
     var i
     for (i = 0; i < armor.length; i++) out.push(armor[i])
