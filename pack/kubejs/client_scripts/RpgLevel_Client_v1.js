@@ -234,9 +234,10 @@
     } catch (e2) {}
     return out
   }
+  var __dimCache = null // 파일별 차원 캐시 (global 대입은 클라 스크립트에서 크래시)
   function clientDimId() {
     var __now = Date.now()
-    var __c = (typeof global !== 'undefined' && global) ? global.__rrpgDimCache : null
+    var __c = __dimCache
     if (__c && (__now - __c.at) < 250) return __c.id
     var out = ''
     try {
@@ -249,7 +250,7 @@
       }
     } catch (e2) {}
     if (out === 'undefined' || out === 'null') out = ''
-    try { if (typeof global !== 'undefined' && global) global.__rrpgDimCache = { id: out, at: __now } } catch (eC) {}
+    __dimCache = { id: out, at: __now }
     return out
   }
   function screenSize(g) {
