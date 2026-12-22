@@ -149,6 +149,10 @@
 //   (applyEnchantComponent — 칸 목록을 그대로 다시 쓰고, 우리가 관리하지 않는
 //    기존 인첸트는 지우지 않고 남깁니다).
 (() => {
+  // 경제 감사 로그 (2026-12-22) — 기록만, 실패해도 거래에 영향 없음
+  function auditLog(entry) {
+    try { if (global.EconAudit) global.EconAudit.log(entry) } catch (eEA) {}
+  }
   var S = global.ForgeShared
   if (!S) {
     console.error('[Forge] kubejs/startup_scripts/Forge_Shared_v5.js 가 없습니다. 파일을 넣고 게임을 "재시작"하세요.')
@@ -2122,6 +2126,7 @@
     var adminFree = v.adminFree
     var lv = state.enh
     var cost = S.costOf(lv)
+    var auditBalBefore = bankBalance(player)
     // 보너스 = 서버가 센 hit 수 (클라 bonus 필드는 읽지 않는다).
     // 너무 빨리 끝난 세션은 hit 를 인정하지 않는다.
     var bonus = 0
@@ -2237,6 +2242,11 @@
         msg = '강화 실패...  +' + lv + ' 유지' + tail
       }
       if (adminFree) msg += '  [관리자 무료]'
+      auditLog({ kind: 'forge_enhance', player: pkey(player), uuid: uid(player), counterparty: '강화',
+        item: state.itemId, count: 1, amount: adminFree ? 0 : -cost.gold,
+        balanceBefore: auditBalBefore, balanceAfter: bankBalance(player), ref: '',
+        note: '+' + lv + ' → +' + res.level + ' · ' + res.outcome + ' · 강화석 ' + (adminFree ? 0 : cost.stones) + '개' +
+          (adminFree ? ' · 관리자 무료' : '') + (extras.length ? ' · ' + extras.join(',') : '') })
       sendForge(player, msg, { outcome: res.outcome, from: lv, to: res.level })
       if (res.outcome === 'destroy') {
         safe('announce_destroy', function () { announceDestroy(player, lv, state.itemId, state.grade) })
@@ -2767,6 +2777,7 @@
 
     var adminFree = freeOf(player, win)
     var goldPlan = null
+    var auditBalBefore = bankBalance(player)
     if (!adminFree) {
       var gi = goldInfo(player)
       goldPlan = planGold(player, quote.gold)
@@ -2777,7 +2788,7 @@
       if (!payGold(player, goldPlan)) { sendForge(player, '금액을 차감하지 못했습니다. (은행/금 주괴 확인)'); return }
     }
     try {
-      runRepairPaid(player, key, stack, state, quote, maxDmg, adminFree, goldPlan)
+      runRepairPaid(player, key, stack, state, quote, maxDmg, adminFree, goldPlan, auditBalBefore)
     } catch (e) {
       console.error('[Forge] repair 예외 — 환불: ' + e)
       if (!adminFree && goldPlan) refundGold(player, goldPlan)
@@ -2785,7 +2796,7 @@
     }
   }
 
-  function runRepairPaid(player, key, stack, state, quote, maxDmg, adminFree, goldPlan) {
+  function runRepairPaid(player, key, stack, state, quote, maxDmg, adminFree, goldPlan, auditBalBefore) {
 
     var okRepair = repairStackToFull(stack)
     if (okRepair) {
@@ -2823,6 +2834,10 @@
     if (!adminFree && Number(quote.discountPct) > 0) costTxt += ' (대장장이 -' + quote.discountPct + '%)'
     var msg = '수리 완료!  ' + itemNameOf(state.itemId) + '  ' + maxDmg + ' / ' + maxDmg + ' (100%)  ·  ' + costTxt
     if (adminFree) msg += '  [관리자 무료]'
+    auditLog({ kind: 'forge_repair', player: pkey(player), uuid: uid(player), counterparty: '강화',
+      item: state.itemId, count: 1, amount: adminFree ? 0 : -quote.gold,
+      balanceBefore: auditBalBefore, balanceAfter: bankBalance(player), ref: '',
+      note: '수리 · 내구도 ' + maxDmg + '/' + maxDmg + (adminFree ? ' · 관리자 무료' : '') })
     sendForge(player, msg, { outcome: 'repair', from: -1, to: -1 })
   }
 

@@ -40,6 +40,10 @@
 //        Create: Numismatics (화폐 `원`)
 // ══════════════════════════════════════════════════════════════════════
 (function () {
+  // 경제 감사 로그 (2026-12-22) — 기록만, 실패해도 거래에 영향 없음
+  function auditLog(entry) {
+    try { if (global.EconAudit) global.EconAudit.log(entry) } catch (eEA) {}
+  }
   var Mail = global.Mail
   if (!Mail) {
     console.error('[우편함] startup_scripts/Mail_Shared_v1.js 가 없습니다. 파일을 넣고 게임을 "재시작"하세요.')
@@ -2720,6 +2724,12 @@
     if (idemKey) idemPut(server, idemKey, 'done', sendHash, [Mail.packRec(['R', mailId])], nowMs())
     else recentSendByUuid[uuidOf(p)] = { fp: Mail.hashStr(uuidOf(p) + '|' + rc.uuid + '|' + t + '|' + b + '|' + amt + '|' + String(slots)), at: nowMs() }
     notifyNewMail(server, rc.uuid, playerName(p), playerName(p) + ' 님에게서 편지가 도착했습니다.')
+    var auditItems = []
+    for (var ai = 0; ai < taken.length; ai++) auditItems.push(taken[ai].id + 'x' + taken[ai].count)
+    auditLog({ kind: 'mail_send', player: playerName(p), uuid: uuidOf(p), counterparty: rc.name,
+      item: auditItems.join(','), count: taken.length, amount: -totalCost,
+      balanceBefore: bal, balanceAfter: balanceOf(p), ref: mailId,
+      note: '송금 ' + amt + '원 · 우편비 ' + postageFee + '원 · 송금수수료 ' + transferFee + '원 · 제목 ' + t })
     console.info('[우편함] 발송 ' + playerName(p) + ' → ' + rc.name + ' (' + mailId + ', ' + taken.length + '칸, ' +
       Mail.fmtMoney(amt) + '원 · 우편비 ' + postageFee + '원' +
       (transferFee > 0 ? ' · 송금 수수료 ' + transferFee + '원' : '') + ' · 총 차감 ' + Mail.fmtMoney(totalCost) + '원)')
@@ -2839,6 +2849,12 @@
     }
     if (idemKey) idemPut(server, idemKey, 'done', payloadHash, [Mail.packRec(['P', mailId, toUuid])], nowMs())
     notifyNewMail(server, toUuid, label, '새 우편이 도착했습니다.')
+    var auditSysItems = []
+    for (var asi = 0; asi < recs.length; asi++) auditSysItems.push(recs[asi].id + 'x' + recs[asi].count)
+    auditLog({ kind: 'mail_send_system', player: String(o.toName || ''), uuid: toUuid, counterparty: label,
+      item: auditSysItems.join(','), count: recs.length, amount: amt,
+      balanceBefore: -1, balanceAfter: -1, ref: mailId,
+      note: '시스템 발송 · 동봉금은 수령 시 입금 · 제목 ' + String(o.title || '') })
     return { ok: true, id: mailId, items: recs.length, money: amt, truncated: truncated }
   }
 
@@ -3064,6 +3080,10 @@
     var ids = []
     for (i = 0; i < plan.length; i++) ids.push(plan[i].mailId)
     notifyNewMail(server, toUuid, label, '새 우편이 도착했습니다.')
+    auditLog({ kind: 'mail_send_system', player: String(o.toName || ''), uuid: toUuid, counterparty: label,
+      item: slots.length + '칸', count: slots.length, amount: amt,
+      balanceBefore: -1, balanceAfter: -1, ref: ids.join(','),
+      note: '시스템 발송(분할 ' + plan.length + '통) · 동봉금은 수령 시 입금 · 제목 ' + String(o.title || '') })
     return { ok: true, ids: ids, mails: plan.length, sent: newCount, items: slots.length, money: amt, duplicate: false }
   }
 
@@ -3356,6 +3376,12 @@
     for (i = 0; i < sentList.length; i++) {
       notifyNewMail(server, sentList[i].uuid, label, label + ' 선물 우편이 도착했습니다.')
     }
+    var auditAdminItems = []
+    for (var aai = 0; aai < recs.length; aai++) auditAdminItems.push(recs[aai].id + 'x' + recs[aai].count)
+    auditLog({ kind: 'mail_send_admin', player: playerName(p), uuid: uuidOf(p), counterparty: sentList.length + '명',
+      item: auditAdminItems.join(','), count: recs.length, amount: amt * sentList.length,
+      balanceBefore: -1, balanceAfter: -1, ref: '',
+      note: '관리자 발송 · 1인당 동봉 ' + amt + '원 · 제목 ' + t })
     var why = (pick.all ? '전체 발송 완료' : '선택 발송 완료') + ' — ' + sentList.length + '명에게 보냈습니다.'
     if (plannedSkipped > 0) why = why + ' (우편함 가득 ' + plannedSkipped + '명 건너뜀)'
     console.info('[우편함] 관리 ' + (pick.all ? '전체' : '선택') + '발송 "' + t + '" → ' + sentList.length + '명 (' + label + ', ' +
@@ -3390,6 +3416,7 @@
     if (m.claimed) return { ok: false, why: '이미 수령한 우편입니다.' }
     var money = Math.max(0, Math.floor(Mail.numOf(m.money, 0)))
     var items = m.items.slice()
+    var auditBalBefore = balanceOf(p)
     if (items.length === 0 && money === 0) {
       m.claimed = true
       m.read = true
@@ -3425,6 +3452,12 @@
     saveBox(server, box)
     // ④ 실제 지급 (안 들어가면 발밑에 떨어뜨리지 않고 보류)
     var res = deliverOutbox(server, p)
+    var auditClaimItems = []
+    for (var aci = 0; aci < items.length; aci++) auditClaimItems.push(items[aci].id + 'x' + items[aci].count)
+    auditLog({ kind: 'mail_claim', player: playerName(p), uuid: u, counterparty: String(m.fromName || ''),
+      item: auditClaimItems.join(','), count: items.length, amount: res.money,
+      balanceBefore: auditBalBefore, balanceAfter: balanceOf(p), ref: m.id,
+      note: '수령 · 지급 ' + res.given + '칸 · 보류/실패 ' + res.failed + '건 · 제목 ' + String(m.title || '') })
     var summary = describeAttach(items, money)
     var why = '첨부를 받았습니다 — ' + summary
     if (res.failed > 0) why = '일부를 받지 못해 보류했습니다 — ' + summary + ' (가방을 비우고 우편함을 다시 열어 주세요)'

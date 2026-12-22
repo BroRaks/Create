@@ -40,6 +40,10 @@
 //        Mail_Server_v1.js (global.Mail.srv.sendSystemMail / open) · Create: Numismatics (화폐 `원`)
 // ══════════════════════════════════════════════════════════════════════
 (function () {
+  // 경제 감사 로그 (2026-12-22) — 기록만, 실패해도 거래에 영향 없음
+  function auditLog(entry) {
+    try { if (global.EconAudit) global.EconAudit.log(entry) } catch (eEA) {}
+  }
   var TA = global.TradeAuction
   if (!TA) {
     console.error('[거래소] startup_scripts/TradeAuction_Shared_v1.js 가 없습니다. 파일을 넣고 게임을 "재시작"하세요.')
@@ -1262,6 +1266,13 @@
     var total = price * qty
     addHistory(server, hid + '-b', buyerUuid, sellerName, '구매', item.id, qty, -total, item.name)
     addHistory(server, hid + '-s', sellerUuid, buyerName, '판매', item.id, qty, TA.netOf(total), item.name)
+    // 체결 시점에는 정산이 우편으로 가므로 잔액 전후는 -1(미확인), 금액/수수료만 기록
+    auditLog({ kind: 'exchange_fill_buy', player: buyerName, uuid: buyerUuid, counterparty: sellerName,
+      item: item.id, count: qty, amount: -total, balanceBefore: -1, balanceAfter: -1,
+      ref: hid, note: '개당 ' + price + '원 · 아이템 우편 정산' })
+    auditLog({ kind: 'exchange_fill_sell', player: sellerName, uuid: sellerUuid, counterparty: buyerName,
+      item: item.id, count: qty, amount: TA.netOf(total), balanceBefore: -1, balanceAfter: -1,
+      ref: hid, note: '개당 ' + price + '원 · 수수료 ' + TA.feeOf(total) + '원 · 돈 우편 정산' })
   }
 
   function countMine(uuid) {
@@ -1588,6 +1599,10 @@
       saveOrder(server, o)
       addHistory(server, prefix + o.id, o.ownerUuid, '', o.reason === 'expire' ? '만료' : '취소',
         o.itemId, o.count, o.side === 'buy' ? o.price * o.count : 0, o.name)
+      auditLog({ kind: o.reason === 'expire' ? 'exchange_expire' : (o.reason === 'admin' ? 'exchange_admin_cancel' : 'exchange_cancel'),
+        player: o.ownerName, uuid: o.ownerUuid, counterparty: '거래소', item: o.itemId, count: o.count,
+        amount: o.side === 'buy' ? o.price * o.count : 0, balanceBefore: -1, balanceAfter: -1,
+        ref: o.id, note: (o.side === 'buy' ? '구매' : '판매') + ' 주문 · 개당 ' + o.price + '원 · 에스크로 우편 반환' })
       newsTo(server, o.ownerUuid, o.name + ' 주문이 ' +
         (o.reason === 'expire' ? '만료' : '취소') + '돼 에스크로가 우편으로 반환됩니다.', o.reason === 'expire' ? 'expired' : 'cancel')
     }
@@ -1842,6 +1857,13 @@
     if (plan.matched > 0) msg += ' · ' + plan.matched + '개 즉시 체결(우편 발송)'
     if (plan.residual > 0) msg += ' · ' + plan.residual + '개 주문 등록'
     if (!done) msg += ' · 마무리를 재시도 중입니다'
+    auditLog({ kind: side === 'buy' ? 'exchange_place_buy' : 'exchange_place_sell', player: me, uuid: meUuid,
+      counterparty: '거래소', item: peek.id, count: qty,
+      amount: side === 'buy' ? -escrowAmt : 0,
+      balanceBefore: balanceBefore, balanceAfter: balanceOf(p),
+      ref: payload.residualOrderId || J.jid,
+      note: '개당 ' + price + '원 · 즉시체결 ' + plan.matched + '개 · 잔량등록 ' + plan.residual + '개' +
+        (side === 'sell' ? ' · 아이템 에스크로' : ' · 돈 에스크로') })
     sendState(server, p, msg)
     tell(p, '[거래소] ' + msg)
     if (side === 'sell' && plan.residual > 0) {

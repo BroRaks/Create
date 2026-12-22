@@ -253,9 +253,12 @@
     } catch (eG) {}
     var isJobArmor = !!(jobGear && jobGear.slot >= 1 && jobGear.slot <= 4)
     var piece = GS.pieceDefense(id, rawA, rawT, jobId)
-    if (!isJobArmor && !(piece > 0)) return out
     var text = ''
-    if (piece <= 0 && isJobArmor) {
+    if (!isJobArmor) {
+      // 일반·모드 방어구 — RRPG에서는 외형만 (다이아/네더라이트 포함)
+      if (!(rawA > 0) && !(rawT > 0)) return out
+      text = '§b§l[RRPG 방어력] §r§f0.0 §8· 직업 갑옷이 아님 (RRPG에선 외형만) §8· 생활은 바닐라 수치'
+    } else if (piece <= 0) {
       text = '§b§l[RRPG 방어력] §r§f0.0 §8· 지금 직업 전용이 아님 (RRPG에선 외형만)'
     } else {
       text = '§b§l[RRPG 방어력] §r§f' + fmt1(piece) + ' §8· RRPG 전용'

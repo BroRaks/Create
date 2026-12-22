@@ -247,10 +247,7 @@ public sealed class SettingsForm : Form
 
         y += 108;
 
-        // ── 로그 공유 / 저장 / 닫기
-        var btnShareLog = MakeButton("로그 공유", 24, y, 104, 34);
-        btnShareLog.Click += async (_, _) => await ShareLogToDiscordAsync(btnShareLog);
-
+        // ── 저장 / 닫기
         var btnSave = MakeButton("저장", 348, y, 92, 34, accent: true);
         btnSave.Click += (_, _) =>
         {
@@ -270,7 +267,7 @@ public sealed class SettingsForm : Form
         {
             myLabel, latestLabel, folderLabel,
             _ram, _ramValue, pcRamInfo, _autoConnect, _serverAddress, colon, _serverPort, _hideWhilePlaying,
-            javaHint, _javaPath, btnJava, btnJavaAuto, _log, btnShareLog, btnSave, btnCancel
+            javaHint, _javaPath, btnJava, btnJavaAuto, _log, btnSave, btnCancel
         });
 
         AcceptButton = btnSave;
@@ -393,131 +390,6 @@ public sealed class SettingsForm : Form
     {
         var mb = _ram.Value * 512;
         _ramValue.Text = $"{mb / 1024.0:0.0} GB ({mb:N0} MB)";
-    }
-
-    private async Task ShareLogToDiscordAsync(Button btn)
-    {
-        btn.Enabled = false;
-        var prevText = btn.Text;
-        btn.Text = "전송 중...";
-        try
-        {
-            var totalMb = TotalSystemRamMb();
-            var allocMb = _ram.Value * 512;
-            var summary =
-                $"📋 **Raks Create Server 로그 공유** (`{Environment.MachineName}`)\n" +
-                $"- **런처 버전**: `{_myVersion}` (최신 `{_latestVersion}`)\n" +
-                $"- **PC 메모리**: {totalMb / 1024.0:0.#} GB / **할당**: {allocMb / 1024.0:0.0} GB ({allocMb:N0} MB)\n" +
-                $"- **서버**: `{_serverAddress.Text.Trim()}:{_serverPort.Text.Trim()}`";
-
-            var sb = new System.Text.StringBuilder();
-            sb.AppendLine(summary.Replace("**", "").Replace("`", ""));
-            sb.AppendLine();
-
-            if (!string.IsNullOrWhiteSpace(_log.Text))
-            {
-                sb.AppendLine("=== 런처 로그 ===");
-                sb.AppendLine(_log.Text.Trim());
-                sb.AppendLine();
-            }
-
-            var mcLatest = Path.Combine(GameFiles.GameDir, "logs", "latest.log");
-            if (File.Exists(mcLatest))
-            {
-                var tail = ReadTailLines(mcLatest, 300);
-                if (!string.IsNullOrWhiteSpace(tail))
-                {
-                    sb.AppendLine("=== 마인크래프트 latest.log (최근 300줄) ===");
-                    sb.AppendLine(tail);
-                    sb.AppendLine();
-                }
-            }
-
-            var kubeClient = Path.Combine(GameFiles.GameDir, "logs", "kubejs", "client.log");
-            if (File.Exists(kubeClient))
-            {
-                var tail = ReadTailLines(kubeClient, 150);
-                if (!string.IsNullOrWhiteSpace(tail))
-                {
-                    sb.AppendLine("=== KubeJS client.log (최근 150줄) ===");
-                    sb.AppendLine(tail);
-                    sb.AppendLine();
-                }
-            }
-
-            var crashDir = Path.Combine(GameFiles.GameDir, "crash-reports");
-            if (Directory.Exists(crashDir))
-            {
-                var latestCrash = Directory.GetFiles(crashDir, "*.txt")
-                    .OrderByDescending(File.GetLastWriteTimeUtc)
-                    .FirstOrDefault();
-                if (latestCrash != null)
-                {
-                    sb.AppendLine($"=== 최신 크래시 리포트 ({Path.GetFileName(latestCrash)}) ===");
-                    sb.AppendLine(ReadTailLines(latestCrash, 150));
-                }
-            }
-
-            var fullText = sb.ToString();
-            var logDir = Path.Combine(AppPaths.LocalFolder, "logs");
-            Directory.CreateDirectory(logDir);
-            var fileName = $"raks-log-{DateTime.Now:yyyyMMdd-HHmmss}.txt";
-            var savedFile = Path.Combine(logDir, fileName);
-            await File.WriteAllTextAsync(savedFile, fullText);
-
-            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
-            using var form = new MultipartFormDataContent();
-            var payload = System.Text.Json.JsonSerializer.Serialize(new { content = summary });
-            form.Add(new StringContent(payload, System.Text.Encoding.UTF8, "application/json"), "payload_json");
-
-            var bytes = System.Text.Encoding.UTF8.GetBytes(fullText);
-            var fileContent = new ByteArrayContent(bytes);
-            fileContent.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("text/plain");
-            form.Add(fileContent, "files[0]", fileName);
-
-            using var res = await http.PostAsync(PatcherConfig.DiscordLogWebhookUrl, form);
-            if (!res.IsSuccessStatusCode)
-            {
-                var body = await res.Content.ReadAsStringAsync();
-                throw new InvalidOperationException($"Discord 응답 {(int)res.StatusCode}: {body}");
-            }
-
-            MessageBox.Show(this,
-                "디스코드 채널로 로그 파일을 보냈습니다!",
-                "로그 공유",
-                MessageBoxButtons.OK,
-                MessageBoxIcon.Information);
-        }
-        catch (Exception ex)
-        {
-            MessageBox.Show(this, "디스코드로 로그를 보내지 못했습니다.\n" + ex.Message, "로그 공유",
-                MessageBoxButtons.OK, MessageBoxIcon.Error);
-        }
-        finally
-        {
-            btn.Text = prevText;
-            btn.Enabled = true;
-        }
-    }
-
-    private static string ReadTailLines(string path, int maxLines)
-    {
-        try
-        {
-            using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-            using var sr = new StreamReader(fs);
-            var lines = new Queue<string>(maxLines + 1);
-            while (sr.ReadLine() is { } line)
-            {
-                if (lines.Count >= maxLines) lines.Dequeue();
-                lines.Enqueue(line);
-            }
-            return string.Join("\n", lines);
-        }
-        catch
-        {
-            return "";
-        }
     }
 
     private static long TotalSystemRamMb()

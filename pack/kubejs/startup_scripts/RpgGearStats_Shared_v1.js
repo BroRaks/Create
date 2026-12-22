@@ -46,13 +46,17 @@
 //     그 부위의 방어력·방어강도(→ 넉백 저항)를 0으로 계산 + 안내. 아이템은 그대로 둔다.
 //
 // ── RRPG 방어력 (방어구) ─────────────────────────────────────────
-//   · 바닐라 방어구:  RRPG 방어력 = 방어력 + 방어강도 × 0.5
-//       가죽 세트 7 → 7.0 · 사슬 12 → 12.0 · 철 15 → 15.0 · 금 11 → 11.0
-//       다이아 세트 20 + 강도 8×0.5 → 24.0 · 네더라이트 20 + 강도 12×0.5 → 26.0
-//   · 직업 전용 방어구(RpgJob):  해당 직업이 RRPG에서 입을 때만 직업별 목표 방어력
+//   · 직업 전용 방어구(RpgJob)만 RRPG 방어력을 준다 (2026-12-22 확정):
+//       해당 직업이 RRPG에서 입을 때만 직업별 목표 방어력
 //       전사 [2,3,2,1]=8 · 도적 [1,2,1,1]=5 · 궁수 [1,3,1,1]=6 · 법사 [1,1,1,1]=4 · 도사 [1,2,1,1]=5
 //       다른 직업·무직이 입으면 0 (기존 규칙과 같음).
-//   · 물약 방어력(+4)·강화 방어력 등 ARMOR 속성에 붙는 RRPG 보너스도 합산된다.
+//   · 일반·모드 방어구(다이아/네더라이트 포함)는 RRPG에서 외형만 — 방어력 0.
+//       예전에는 다이아 세트 20 + 강도 8×0.5 = 24.0(피해 감소 49%)라
+//       전사 직업 갑옷 8(24%)보다 훨씬 단단했다. 이제 다이아/네더라이트/
+//       철/가죽/모드 갑옷 전부 RRPG 방어력 0, 넉백 저항도 0이다.
+//       그 갑옷에 붙은 강화 방어력도 함께 0으로 계산한다 (직업 갑옷 강화만 유효).
+//       생활 월드에서는 바닐라 방어력 그대로다.
+//   · 물약 방어력(+4)·장신구 등 갑옷이 아닌 출처의 ARMOR 보너스는 합산된다.
 //   · 피해 감소 = RRPG 방어력 / (RRPG 방어력 + 25), 최대 75% (고방어력 클램프)
 //       0 → 0% · 7 → 22% · 15 → 38% · 24 → 49% · 26 → 51% · 100 → 80%→상한 75%
 //     RRPG 방어력이 0이면 감소 없음, 음수는 0으로 본다. 피해는 최소 0.1 밑으로 내려가지 않는다.
@@ -342,7 +346,13 @@ global.RpgGearStats = (function () {
     return { a: 0, t: 0, k: 0, s: armorSlotOf(id) }
   }
 
-  // 방어구 한 벌의 RRPG 방어력(부위별)
+  // 직업 전용 방어구인가 (부위 1~4). 일반·모드 방어구는 false.
+  function isJobArmorPiece(itemId) {
+    var gi = jobGearOf(normId(itemId))
+    return !!(gi && gi.slot >= 1 && gi.slot <= 4)
+  }
+  // 방어구 한 벌의 RRPG 방어력(부위별) — 직업 갑옷만 값을 주고,
+  // 일반·모드 방어구는 외형만이라 0이다 (rawArmor/rawToughness 는 이제 안 쓴다).
   function pieceDefense(itemId, rawArmor, rawToughness, jobId) {
     var id = normId(itemId)
     if (!id) return 0
@@ -354,17 +364,7 @@ global.RpgGearStats = (function () {
       }
       return 0
     }
-    var a = Number(rawArmor)
-    if (!isFinite(a) || a < 0) {
-      var va = vanillaArmorOf(id)
-      a = va.a
-    }
-    var t = Number(rawToughness)
-    if (!isFinite(t) || t < 0) {
-      var va2 = vanillaArmorOf(id)
-      t = va2.t
-    }
-    return round2(a * ARMOR_TO_DEF + t * TOUGHNESS_TO_DEF)
+    return 0
   }
 
   // RRPG 방어력 → 피해 감소율 (0 ~ 0.75)
@@ -437,6 +437,7 @@ global.RpgGearStats = (function () {
     armorSlotOf: armorSlotOf,
     vanillaArmorOf: vanillaArmorOf,
     pieceDefense: pieceDefense,
+    isJobArmorPiece: isJobArmorPiece,
     damageReduction: damageReduction,
     defensePct: defensePct,
     applyDefense: applyDefense,

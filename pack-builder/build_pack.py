@@ -1,10 +1,19 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-build_pack.py — 모드팩 인스턴스 폴더를 GitHub Releases 에 올릴 두 파일로 만듭니다.
+build_pack.py — 모드팩 인스턴스 폴더를 GitHub Releases 에 올릴 파일들로 만듭니다.
 
-    dist/pack.zip       실제 모드팩 파일들 (정렬·고정 타임스탬프 → 같은 내용이면 같은 zip)
-    dist/manifest.json  버전, 게임·로더 정보, 파일별 sha256/크기, 보존(preserve) 패턴, 삭제 루트
+    dist/pack.zip            클라이언트 모드팩 파일들 (정렬·고정 타임스탬프 → 같은 내용이면 같은 zip)
+    dist/manifest.json       버전, 게임·로더 정보, 파일별 sha256/크기, 보존(preserve) 패턴, 삭제 루트
+    dist/server-pack.zip     서버 전용 파일(kubejs/server_scripts)만 — 런처는 받지 않는다
+    dist/server-manifest.json  서버 전용 파일 목록/해시 (Create-Server 동기화 확인용)
+
+서버 전용 분리 (2026-12-22 사용자 지시 "kubejs 서버용 폴더는 서버말고
+런처는 다운안받게해줘"): kubejs/server_scripts/** 는 pack.zip/manifest 에서
+빼고 server-pack.zip 에만 넣는다. startup_scripts/client_scripts 는
+클라이언트·서버 양쪽에서 쓰므로 클라이언트 팩에 그대로 둔다.
+기존 플레이어 폴더에 남은 server_scripts 는 런처가 manifest 삭제
+루트(kubejs) 규칙으로 정리한다 (이전 manifest 에 있던 파일이라 삭제 대상).
 
 게임·로더 정보는 ① CLI 인자(--minecraft/--loader/--loader-version) ② 원본 폴더의
 minecraftinstance.json(CurseForge 인스턴스) 순서로 정해집니다. 둘 다 없으면 오류로 알립니다.
@@ -41,6 +50,10 @@ for _stream in (sys.stdout, sys.stderr):
 BUILDER_VERSION = "1.1.0"
 ZIP_NAME = "pack.zip"
 MANIFEST_NAME = "manifest.json"
+SERVER_ZIP_NAME = "server-pack.zip"
+SERVER_MANIFEST_NAME = "server-manifest.json"
+# 서버 전용 경로 접두사 — 클라이언트 pack.zip/manifest 에서 제외한다
+SERVER_ONLY_PREFIX = "kubejs/server_scripts/"
 
 # 런처 자가 업데이트용: 런처 소스의 AppVersion 을 manifest.json 의 launcherVersion 에 그대로 적는다.
 # (release.yml 은 태그마다 PackPatcher.exe 도 다시 빌드하지만, 모드팩만 새로 올린 경우에는
@@ -603,6 +616,12 @@ def main(argv: list[str]) -> int:
         files.extend(virtual.keys())
         files.sort()
         print("· 조각 jar 에서 합쳐 넣을 파일: " + ", ".join(sorted(virtual)))
+    # 서버 전용 파일 분리 — 클라이언트 팩에는 넣지 않는다
+    server_files = [rel for rel in files if rel.startswith(SERVER_ONLY_PREFIX)]
+    files = [rel for rel in files if not rel.startswith(SERVER_ONLY_PREFIX)]
+    if server_files:
+        print(f"· 서버 전용 분리: {SERVER_ONLY_PREFIX} {len(server_files)}개 → {SERVER_ZIP_NAME} (런처 다운로드 제외)")
+
     if not files:
         if args.allow_empty:
             print("· 경고: 넣을 파일이 없어 빈 배포물을 만듭니다 (--allow-empty).", file=sys.stderr)
@@ -635,6 +654,10 @@ def main(argv: list[str]) -> int:
             total += size
             print(f"   {rel}  ({human_size(size)})")
         print(f"\n   총 {len(files)}개 · {human_size(total)}")
+        if server_files:
+            print(f"\n[미리보기] 서버 전용 ({SERVER_ZIP_NAME}): {len(server_files)}개")
+            for rel in server_files:
+                print(f"   {rel}")
         print("\n(dry-run 이라 zip/manifest 를 만들지 않았습니다.)")
         return 0
 
@@ -698,6 +721,37 @@ def main(argv: list[str]) -> int:
     manifest_text = json.dumps(manifest, ensure_ascii=False, indent=2, sort_keys=False)
     manifest_path.write_text(manifest_text + "\n", encoding="utf-8")
 
+    # ── 서버 전용 팩 (server-pack.zip + server-manifest.json) ──────
+    server_entries: list[dict] = []
+    server_expected: dict[str, tuple[str, int]] = {}
+    for rel in server_files:
+        path = source / rel
+        size = path.stat().st_size
+        digest = sha256_file(path)
+        server_entries.append({"path": rel, "sha256": digest, "size": size})
+        server_expected[rel] = (digest, size)
+    server_zip_path = out_dir / SERVER_ZIP_NAME
+    write_reproducible_zip(source, server_files, server_zip_path)
+    server_zip_size = server_zip_path.stat().st_size
+    server_zip_hash = sha256_file(server_zip_path)
+    if not args.no_verify:
+        problems = verify_zip(server_zip_path, server_expected)
+        if problems:
+            print("[오류] 만든 server-pack.zip 이 server-manifest 와 맞지 않습니다:", file=sys.stderr)
+            for problem in problems[:20]:
+                print("   - " + problem, file=sys.stderr)
+            return 4
+        print("· server-pack.zip 검증 통과 (파일별 sha256/크기 일치)")
+    server_manifest = {
+        "version": version,
+        "generatedAt": manifest["generatedAt"],
+        "archive": {"name": SERVER_ZIP_NAME, "size": server_zip_size, "sha256": server_zip_hash},
+        "files": server_entries,
+    }
+    (out_dir / SERVER_MANIFEST_NAME).write_text(
+        json.dumps(server_manifest, ensure_ascii=False, indent=2, sort_keys=False) + "\n",
+        encoding="utf-8")
+
     # ── 결과 요약 ──────────────────────────────────────────────────
     total_size = sum(e["size"] for e in entries)
     print("")
@@ -709,6 +763,7 @@ def main(argv: list[str]) -> int:
     print(f"  file        : {len(entries)}개 · 원본 {human_size(total_size)}")
     print(f"  pack.zip    : {human_size(zip_size)}  ({zip_path})")
     print(f"  manifest    : {manifest_path}")
+    print(f"  server-pack : {len(server_entries)}개 · {human_size(server_zip_size)}  ({server_zip_path})")
     print(f"  zip sha256  : {zip_hash}")
     print(f"  preserve    : {len(preserve)}개 패턴")
     print(f"  deleteRoots : {', '.join(delete_roots)}")

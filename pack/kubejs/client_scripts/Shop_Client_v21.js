@@ -1763,6 +1763,7 @@
     var m = shopMc()
     var c = String(cmd === undefined || cmd === null ? '' : cmd)
     if (c.charAt(0) === '/') c = c.substring(1)
+    try { if (global.UiLoading) global.UiLoading.beforeCommand(c) } catch (eUL) {}
     if (m && m.player && m.player.connection) {
       try { m.player.connection.sendCommand(c); return true } catch (e) {}
       try { m.player.connection.sendUnsignedCommand(c); return true } catch (e2) {}
@@ -1792,7 +1793,7 @@
       return true
     }
     if (id === 'life') {
-      try { if (m && m.player) { m.player.sendData('life:request_open', {}); return true } } catch (e4) {}
+      try { if (m && m.player) { try { if (global.UiLoading) global.UiLoading.beforeChannel('life:request_open') } catch (eUL) {}; m.player.sendData('life:request_open', {}); return true } } catch (e4) {}
       return runShopCommand('생활')
     }
     if (id === 'stats' || id === 'skill' || id === 'codex' || id === 'menu') {

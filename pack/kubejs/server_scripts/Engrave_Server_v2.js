@@ -29,6 +29,22 @@
 // 비용/규칙은 그대로: 각인 = 마력 결정 1(자수정 조각 4) + 경험치 3레벨,
 // 칸 비우기 10,000원, 무료는 /각인 관리 세션에서만, 점검 중 비OP 차단.
 (() => {
+  // 경제 감사 로그 (2026-12-22) — 기록만, 실패해도 거래에 영향 없음
+  function auditLog(entry) {
+    try { if (global.EconAudit) global.EconAudit.log(entry) } catch (eEA) {}
+  }
+  function auditName(player) {
+    var name = ''
+    try { name = String(player.getName().getString()) } catch (eN) {}
+    if (!name) { try { name = String(player.username || '') } catch (eN2) {} }
+    return name
+  }
+  function auditBalance(player) {
+    try {
+      var b = balanceOf(player)
+      return b && b.ok ? b.balance : -1
+    } catch (eB) { return -1 }
+  }
   var S = global.ForgeShared
   if (!S) {
     console.error('[Engrave] kubejs/startup_scripts/Forge_Shared_v5.js 가 없습니다. 파일을 넣고 게임을 "재시작"하세요.')
@@ -1310,6 +1326,7 @@
   // ── 랜덤 각인 ──
   function runRoll(player, session, key, slot, expectId) {
     var c = core()
+    var auditBalBefore = auditBalance(player)
     var ledger = newLedger()
     var committed = false
     try {
@@ -1429,6 +1446,11 @@
       try { c.syncInv(player) } catch (eSync2) {}
       // 생활 '대장장이' — 각인을 마치면 숙련 +3 (Forge_Server_v9 의 lifeXp 경로)
       try { if (typeof c.lifeXp === 'function') c.lifeXp(player, 'blacksmith', 3) } catch (eLifeXp) {}
+      auditLog({ kind: 'engrave_roll', player: auditName(player), uuid: uuidOf(player), counterparty: '각인',
+        item: state.itemId, count: 1, amount: 0,
+        balanceBefore: auditBalBefore, balanceAfter: auditBalance(player), ref: '',
+        note: pick.id + ' Lv.' + pick.lv + ' · 마력결정 ' + ledger.crystal + '개 · 자수정조각 ' + ledger.crystalSub +
+          '개 · 경험치 ' + ledger.xp + '레벨' + (adminFree ? ' · 관리자 무료' : '') })
       sendEngrave(player, session, '◆ 각인 완료 — ' + pick.name + ' ' + S.roman(pick.lv) + ' (Lv.' + pick.lv + ')' +
         (adminFree ? '  [관리자 무료]' : ''), {
         outcome: 'rolled', grade: grade, slot: target.slot,
@@ -1444,6 +1466,7 @@
   // ── 칸 비우기 (10,000원) ──
   function runClear(player, session, key, slot, expectId) {
     var c = core()
+    var auditBalBefore = auditBalance(player)
     var ledger = newLedger()
     var committed = false
     var changeBank = 0
@@ -1540,6 +1563,11 @@
       }
       try { c.refreshPlayer(player) } catch (eRef) {}
       try { c.syncInv(player) } catch (eSync2) {}
+      auditLog({ kind: 'engrave_clear', player: auditName(player), uuid: uuidOf(player), counterparty: '각인',
+        item: state.itemId, count: 1, amount: adminFree ? 0 : -CLEAR_GOLD,
+        balanceBefore: auditBalBefore, balanceAfter: auditBalance(player), ref: '',
+        note: had.id + ' Lv.' + had.lv + ' 칸 비우기 · 은행 ' + ledger.bank + '원 · 금주괴 ' + ledger.ingots + '개' +
+          (adminFree ? ' · 관리자 무료' : '') })
       sendEngrave(player, session, '칸을 비웠습니다 — ' + S.enchName(had.id) + ' ' + S.roman(had.lv) +
         (adminFree ? '  [관리자 무료]' : ('  [-' + S.goldText(CLEAR_GOLD) + '원]')), {
         outcome: 'cleared', grade: state.grade, slot: target.slot,

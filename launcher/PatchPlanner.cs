@@ -102,6 +102,36 @@ public static class PatchPlanner
             if (userModified) plan.UserModified.Add(rel);
         }
 
+        // 서버 전용 스크립트 정리 (2026-12-22): kubejs/server_scripts 는
+        // server-pack.zip 으로 분리돼 클라이언트 manifest 에 더 이상 없다.
+        // .packmeta.json 기록이 없어도(직접 설치) 폴더에 남은 파일을 지운다.
+        // (기록이 있는 설치는 아래 삭제 루트 규칙으로도 지워지지만, 여기서
+        //  먼저 계획에 넣고 중복은 plannedDeletes 로 막는다)
+        var plannedDeletes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var serverScriptsDir = Path.Combine(instanceDir, "kubejs", "server_scripts");
+        if (Directory.Exists(serverScriptsDir))
+        {
+            foreach (var full in Directory.EnumerateFiles(serverScriptsDir, "*", SearchOption.AllDirectories))
+            {
+                ct.ThrowIfCancellationRequested();
+                var rel = Path.GetRelativePath(instanceDir, full).Replace('\\', '/');
+                var path = PathUtil.NormalizeRelative(rel);
+                if (path.Length == 0 || newMap.ContainsKey(path)) continue;
+                if (PathUtil.IsReserved(path)) continue;
+                if (GlobMatcher.MatchesAny(preserve, path)) continue;
+                if (!plannedDeletes.Add(path)) continue;
+                long size = 0;
+                try { size = new FileInfo(full).Length; } catch (Exception) { /* 무시 */ }
+                plan.Items.Add(new PatchItem
+                {
+                    Path = path,
+                    Action = PlanAction.Delete,
+                    Size = size,
+                    Reason = "서버 전용 스크립트 (클라이언트에서 제거)"
+                });
+            }
+        }
+
         // 이전 버전에서 사라진 파일 정리 (.packmeta.json 이 있을 때만)
         if (state != null)
         {
@@ -127,6 +157,7 @@ public static class PatchPlanner
                 }
 
                 if (!File.Exists(target)) continue;
+                if (!plannedDeletes.Add(path)) continue;
 
                 long size = 0;
                 try { size = new FileInfo(target).Length; } catch (Exception) { /* 무시 */ }

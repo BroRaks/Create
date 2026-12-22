@@ -1990,6 +1990,7 @@
   function runCommand(cmd) {
     var c = String(cmd === undefined || cmd === null ? '' : cmd)
     if (c.charAt(0) === '/') c = c.substring(1)
+    try { if (global.UiLoading) global.UiLoading.beforeCommand(c) } catch (eUL) {}
     try { mc.player.connection.sendCommand(c); return true } catch (e) {}
     try { mc.player.connection.sendUnsignedCommand(c); return true } catch (e2) {}
     return false
@@ -2013,12 +2014,12 @@
       return true
     }
     if (id === 'shop') {
-      try { mc.player.sendData('shop:refresh', {}); return true } catch (e4) {}
+      try { try { if (global.UiLoading) global.UiLoading.beforeChannel('shop:refresh') } catch (eUL) {}; mc.player.sendData('shop:refresh', {}); return true } catch (e4) {}
       return runCommand('상점')
     }
     if (id === 'mail') return runCommand('우편함')
     if (id === 'life') {
-      try { mc.player.sendData('life:request_open', {}); return true } catch (e5) {}
+      try { try { if (global.UiLoading) global.UiLoading.beforeChannel('life:request_open') } catch (eUL) {}; mc.player.sendData('life:request_open', {}); return true } catch (e5) {}
       return runCommand('생활')
     }
     if (id === 'stats' || id === 'skill' || id === 'codex' || id === 'menu') {

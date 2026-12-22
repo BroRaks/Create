@@ -1635,6 +1635,7 @@
   function runCommand(cmd) {
     var c = String(cmd === undefined || cmd === null ? '' : cmd)
     if (c.charAt(0) === '/') c = c.substring(1)
+    try { if (global.UiLoading) global.UiLoading.beforeCommand(c) } catch (eUL) {}
     try { mc.player.connection.sendCommand(c); return true } catch (e) {}
     try { mc.player.connection.sendUnsignedCommand(c); return true } catch (e2) {}
     chat('[안내] /' + c + ' 명령을 실행하지 못했습니다.')
@@ -1654,7 +1655,7 @@
 
   function openLifeTab() {
     try {
-      mc.player.sendData('life:request_open', {})
+      try { if (global.UiLoading) global.UiLoading.beforeChannel('life:request_open') } catch (eUL) {}; mc.player.sendData('life:request_open', {})
       return true
     } catch (e) {}
     chat('[생활] 생활 화면을 열지 못했습니다. /생활 을 입력해 보세요.')
@@ -1663,7 +1664,7 @@
 
   function openShopTab() {
     try {
-      mc.player.sendData('shop:refresh', {})
+      try { if (global.UiLoading) global.UiLoading.beforeChannel('shop:refresh') } catch (eUL) {}; mc.player.sendData('shop:refresh', {})
       return true
     } catch (e) {}
     return runCommand('상점')

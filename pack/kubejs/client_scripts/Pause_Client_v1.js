@@ -342,6 +342,7 @@
     var txt = String(cmd)
     if (!txt) return false
     closeToGame()
+    try { if (global.UiLoading) global.UiLoading.beforeCommand(txt) } catch (eUL) {}
     try {
       var pl = mc.player
       if (!pl) return false

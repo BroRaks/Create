@@ -715,7 +715,7 @@
 
   function openLifeTab() {
     try {
-      mc.player.sendData('life:request_open', {})
+      try { if (global.UiLoading) global.UiLoading.beforeChannel('life:request_open') } catch (eUL) {}; mc.player.sendData('life:request_open', {})
       return true
     } catch (e) {}
     return runCommand('생활')
@@ -1099,6 +1099,7 @@
   function requestOpen() {
     pendingOpen = true
     pendingAt = Date.now()
+    try { if (global.UiLoading) global.UiLoading.show('그룹 보이스') } catch (eUL) {}
     return sendAct({ act: ACT.OPEN })
   }
 

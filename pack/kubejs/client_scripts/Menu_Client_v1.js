@@ -1334,6 +1334,7 @@
   function runCommand(cmd) {
     var c = String(cmd === undefined || cmd === null ? '' : cmd)
     if (c.charAt(0) === '/') c = c.substring(1)
+    try { if (global.UiLoading) global.UiLoading.beforeCommand(c) } catch (eUL) {}
     try { mc.player.connection.sendCommand(c); return true } catch (e) {}
     try { mc.player.connection.sendUnsignedCommand(c); return true } catch (e2) {}
     return false
@@ -1451,7 +1452,7 @@
       }
       if (t === 'shop') { closeScreenNow(); return runCommand('상점') }
       if (t === 'life') {
-        try { mc.player.sendData('life:request_open', {}); return true } catch (e3) {}
+        try { try { if (global.UiLoading) global.UiLoading.beforeChannel('life:request_open') } catch (eUL) {}; mc.player.sendData('life:request_open', {}); return true } catch (e3) {}
         closeScreenNow()
         return runCommand('생활')
       }

@@ -214,6 +214,10 @@
 //   9번) 노출 순서 이동(shop:admin_move) + 배지(badge: ''/hot/pick)
 //  12번) 상품 목록 JSON 백업/복원 (config/kubejs_shop_backup.json)
 (() => {
+  // 경제 감사 로그 (2026-12-22) — 기록만, 실패해도 거래에 영향 없음
+  function auditLog(entry) {
+    try { if (global.EconAudit) global.EconAudit.log(entry) } catch (eEA) {}
+  }
   // startup_scripts/Shop_Shared_v2.js 가 없을 때만 쓰는 내장 사본 (v12.1)
   function shopFallbackShared() {
     var CATEGORIES = [
@@ -5331,6 +5335,9 @@
     if (changed) saveShop(server, shop)
 
     pushLog(server, p, '구매', entry.itemId, logLabelOf(entry, probe), totalItems, totalPrice)
+    auditLog({ kind: 'shop_buy', player: playerName(p), uuid: String(p.uuid || ''), counterparty: '상점',
+      item: entry.itemId, count: totalItems, amount: -totalPrice,
+      balanceBefore: bal, balanceAfter: getBalance(p), ref: txId, note: logLabelOf(entry, probe) })
 
     var rateNote = ''
     if (entry.dynamic === 1) {
@@ -5426,6 +5433,7 @@
     var income = Math.floor(weighted * lifePct / 100)
     if (income < 1 && unitPrice > 0) income = 1
 
+    var auditBalBefore = getBalance(p)
     var txId = journalAdd(server, p, 'sell', income, entry.itemId + ' x' + totalItems)
     if (!takeSellPlan(plan)) {
       journalRemove(server, txId)
@@ -5439,6 +5447,9 @@
         // 되므로 돌려주지 않고, 모자란 금액을 저널에 남긴다.
         pushLog(server, p, action || '판매', entry.itemId,
           logLabelOf(entry, makeStack(entry.itemId, 1, entry.componentsStr)), totalItems, dep.delta)
+        auditLog({ kind: 'shop_sell_partial', player: playerName(p), uuid: String(p.uuid || ''), counterparty: '상점',
+          item: entry.itemId, count: totalItems, amount: dep.delta,
+          balanceBefore: auditBalBefore, balanceAfter: getBalance(p), ref: txId, note: '입금 일부만 처리' })
         sendShopState(server, p, '입금이 일부만 처리됐습니다. (' + SHARED.formatMoney(dep.delta) +
           '원 입금, 나머지는 기록 ' + txId + ' 로 남겼으니 관리자에게 알려 주세요)')
         return
@@ -5460,6 +5471,10 @@
       saveShop(server, shop)
     }
     pushLog(server, p, action || '판매', entry.itemId, logLabelOf(entry, makeStack(entry.itemId, 1, entry.componentsStr)), totalItems, income)
+    auditLog({ kind: action === '전부판매' ? 'shop_sell_all' : 'shop_sell', player: playerName(p), uuid: String(p.uuid || ''),
+      counterparty: '상점', item: entry.itemId, count: totalItems, amount: income,
+      balanceBefore: auditBalBefore, balanceAfter: getBalance(p), ref: txId,
+      note: logLabelOf(entry, makeStack(entry.itemId, 1, entry.componentsStr)) })
     var rateNote = ''
     if (entry.dynamic === 1) {
       var d = entry.priceRate - rateBefore
@@ -5707,6 +5722,11 @@
     for (var lg = 0; lg < plan.length; lg++) {
       pushLog(server, p, '구매', plan[lg].entry.itemId, plan[lg].name, plan[lg].items, plan[lg].cost)
     }
+    var auditCartItems = []
+    for (var ag = 0; ag < plan.length; ag++) auditCartItems.push(plan[ag].entry.itemId + 'x' + plan[ag].items)
+    auditLog({ kind: 'shop_buy_cart', player: playerName(p), uuid: String(p.uuid || ''), counterparty: '상점',
+      item: auditCartItems.join(','), count: totalItemsAll, amount: -total,
+      balanceBefore: bal, balanceAfter: getBalance(p), ref: txId, note: plan.length + '종 장바구니 결제' })
 
     // v11: 결제가 끝났으니 서버에 저장된 장바구니도 비운다 (클라이언트는 clearCart 로 비운다)
     saveCartText(p, '')
