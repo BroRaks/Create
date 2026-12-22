@@ -4,7 +4,11 @@
 //
 // ── 무엇을 하나 ──────────────────────────────────────────────────
 //   · RRPG 시작 섬 모험가 광장(안전지대) 남동쪽 구석 — 광장 중심(-382,330)에서 (+15, -17) —
-//     좌표 (-367.5, 65, 313.5) 에 훈련용 허수아비(마인크래프트 armor_stand · 호박 머리)를 둔다.
+//     좌표 (-367.5, 65, 313.5) 에 훈련용 허수아비(투명 좀비 NoAI · 호박 머리·가죽 갑옷)를 둔다.
+//     (2026-12-22: armor_stand 는 바닐라 규칙상 플레이어 타격으로 부서져 드롭되고
+//      체력 피해가 들어가지 않아 DPS 집계도 안 됐다. 중복 누적분 다중 타격으로
+//      무기 내구도가 한 방에 닳는 문제도 있어, 피해를 정상으로 받는 좀비로 교체.
+//      기존 armor_stand 허수아비는 유지 루프가 전부 제거하고 새로 세운다.)
 //   · 타격해도 죽지 않는다: 최대 체력 +999,980(총 1,000,000) · 매 타격 직후 체력 전량 회복 ·
 //     무적 시간(invulnerableTime) 초기화로 연타도 그대로 집계.
 //   · 머리 위 텍스트 디스플레이 4줄(실시간):
@@ -46,6 +50,7 @@
   var DEDUPE_BUDGET = 2000      // 중복 정리 1회(0.5초)당 최대 제거 수
   var lastSummonAt = 0
   var lastLabelScanAt = 0
+  var pendingDurability = []   // 타격 후 무기 내구도 복원 대기 {player, itemId, dmg, at}
 
   var WARNED = {}
   function warnOnce(key, err) {
@@ -323,12 +328,14 @@
     try { srv.runCommandSilent(cmd) } catch (e0) { warnOnce('cmd', e0) }
   }
   function summonDummy(srv) {
-    run(srv, 'execute in ' + DIM + ' run summon minecraft:armor_stand ' + DX + ' ' + DY + ' ' + DZ +
+    // 투명 좀비 + 호박 머리·가죽 갑옷 = 허수아비 외형. NoAI·무음·영속·루트 없음.
+    // 장비 드롭 확률 0 — 어떤 공격으로도 부서져 나오지 않는다.
+    run(srv, 'execute in ' + DIM + ' run summon minecraft:zombie ' + DX + ' ' + DY + ' ' + DZ +
       ' {Tags:["' + DUMMY_TAG + '"],CustomName:\'"훈련 허수아비"\',CustomNameVisible:0b,NoGravity:1b,' +
-      'ShowArms:1b,Small:0b,Marker:0b,DisabledSlots:0,Invulnerable:0b,Rotation:[180f,0f]}')
-    // 호박 머리 + 가죽 갑옷으로 허수아비 느낌
-    run(srv, 'execute in ' + DIM + ' run item replace entity @e[tag=' + DUMMY_TAG + ',limit=1] armor.head with minecraft:carved_pumpkin')
-    run(srv, 'execute in ' + DIM + ' run item replace entity @e[tag=' + DUMMY_TAG + ',limit=1] armor.chest with minecraft:leather_chestplate')
+      'NoAI:1b,Silent:1b,PersistenceRequired:1b,CanPickUpLoot:0b,IsBaby:0b,Invulnerable:0b,' +
+      'active_effects:[{id:"minecraft:invisibility",amplifier:0,duration:-1,show_particles:0b}],' +
+      'ArmorItems:[{},{},{id:"minecraft:leather_chestplate",count:1},{id:"minecraft:carved_pumpkin",count:1}],' +
+      'ArmorDropChances:[0.0f,0.0f,0.0f,0.0f],HandDropChances:[0.0f,0.0f],Rotation:[180f,0f]}')
   }
   function lineJson(idx, body) {
     var bold = idx === 0 ? ',"bold":true' : ''
@@ -383,6 +390,7 @@
     run(srv, 'execute in ' + DIM + ' run kill @e[tag=' + LABEL_TAGS[1] + ']')
     run(srv, 'execute in ' + DIM + ' run kill @e[tag=' + LABEL_TAGS[2] + ']')
     run(srv, 'execute in ' + DIM + ' run kill @e[tag=' + LABEL_TAGS[3] + ']')
+    run(srv, 'execute in ' + DIM + ' run kill @e[tag=' + DUMMY_TAG + ',type=minecraft:zombie]')
     run(srv, 'execute in ' + DIM + ' run kill @e[tag=' + DUMMY_TAG + ',type=minecraft:armor_stand]')
     var i
     for (i = 0; i < 4; i++) { LABEL_SENT[i] = ''; labelExists[i] = false }
@@ -403,6 +411,24 @@
     var scanned = scanDummyEntities(level)
     // 중복 개체 정리 (과거 누적분 포함) — 한 번에 다 지우면 틱이 튀므로 배치로
     var budget = DEDUPE_BUDGET
+    // 구 armor_stand 허수아비는 전부 제거(부서짐·드롭·다중 타격 내구도 문제)하고 좀비로 교체
+    var kept = []
+    var di
+    for (di = 0; di < scanned.dummies.length; di++) {
+      var de = scanned.dummies[di]
+      var dtype = ''
+      try { dtype = String(de.type) } catch (eT) {}
+      if (dtype.indexOf('armor_stand') >= 0) {
+        if (budget > 0) {
+          try { de.discard(); budget-- } catch (eD) {
+            try { de.kill(); budget-- } catch (eD2) {}
+          }
+        }
+      } else {
+        kept.push(de)
+      }
+    }
+    scanned.dummies = kept
     budget -= dedupeExtras(scanned.dummies, budget)
     var i
     for (i = 0; i < 4 && budget > 0; i++) budget -= dedupeExtras(scanned.labels[i], budget)
@@ -456,6 +482,72 @@
     }
   }
 
+  // ── 무기 내구도 보호 ─────────────────────────────────────────────
+  // 허수아비 타격으로는 무기 내구도가 닳지 않게 한다.
+  // beforeHurt 에서 손상도를 1 미리 낮춰 두면 바닐라 타격 소모(+1) 후 원래 값으로
+  // 돌아온다(내구도 1 남은 무기여도 부서지지 않음). 내구 인챈트로 소모가 없었던
+  // 경우는 다음 틱에 원래 값으로 되돌린다.
+  function stackItemId(stack) {
+    try { return String(stack.id) } catch (e0) {}
+    try { return String(stack.getItem()) } catch (e1) {}
+    return ''
+  }
+  function protectDurability(attacker) {
+    if (!attacker) return
+    var stack = null
+    try { stack = attacker.mainHandItem } catch (e0) {}
+    if (!stack) return
+    var dmg = NaN, maxDmg = NaN
+    try { dmg = Number(stack.getDamageValue()) } catch (e1) {}
+    try { maxDmg = Number(stack.getMaxDamage()) } catch (e2) {}
+    if (!isFinite(dmg) || !isFinite(maxDmg) || maxDmg <= 0 || dmg <= 0) {
+      // 새 무기(dmg 0)는 미리 낮출 수 없으니 타격 후 복원만 예약
+      if (isFinite(dmg) && isFinite(maxDmg) && maxDmg > 0) {
+        pendingDurability.push({ player: attacker, itemId: stackItemId(stack), dmg: dmg, at: Date.now() })
+      }
+      return
+    }
+    try { stack.setDamageValue(dmg - 1) } catch (e3) { return }
+    pendingDurability.push({ player: attacker, itemId: stackItemId(stack), dmg: dmg, at: Date.now() })
+  }
+  function restoreDurability() {
+    if (pendingDurability.length === 0) return
+    var now = Date.now()
+    var keep = []
+    var i
+    for (i = 0; i < pendingDurability.length; i++) {
+      var pd = pendingDurability[i]
+      if (now - pd.at < 30) { keep.push(pd); continue }
+      var stack = null
+      try { stack = pd.player.mainHandItem } catch (e0) {}
+      if (stack && stackItemId(stack) === pd.itemId) {
+        var cur = NaN
+        try { cur = Number(stack.getDamageValue()) } catch (e1) {}
+        // 미리 낮춘 만큼만 되돌린다(다른 원인으로 닳은 내구도는 건드리지 않음)
+        if (isFinite(cur) && cur !== pd.dmg && Math.abs(cur - pd.dmg) <= 1) {
+          try { stack.setDamageValue(pd.dmg) } catch (e2) {}
+        }
+      }
+    }
+    pendingDurability = keep
+  }
+  function onBeforeHurt(event) {
+    var target = null
+    try { target = event.getEntity() } catch (e0) {}
+    if (!target) return
+    if (!hasTag(target, DUMMY_TAG) || hasTag(target, 'rrpg_dummy_label')) return
+    if (entityDimId(target) !== DIM) return
+    // 한 방에 죽지 않게 피해 상한 (체력 1,000,000 · 타격 후 전량 회복)
+    var dmg = 0
+    try { dmg = Number(event.getDamage()) } catch (e1) {}
+    if (dmg > 900000) {
+      try { event.setDamage(900000) } catch (e2) {}
+    }
+    var source = null
+    try { source = event.getSource() } catch (e3) {}
+    protectDurability(sourceAttacker(source))
+  }
+
   // ── 이벤트 ───────────────────────────────────────────────────────
   try {
     EntityEvents.spawned(function (event) {
@@ -474,9 +566,16 @@
     })
   } catch (eReg2) { console.error(TAG + ' EntityEvents.afterHurt 등록 실패: ' + eReg2) }
 
+  try {
+    EntityEvents.beforeHurt(function (event) {
+      safe('beforeHurt', function () { onBeforeHurt(event) })
+    })
+  } catch (eReg5) { console.error(TAG + ' EntityEvents.beforeHurt 등록 실패: ' + eReg5) }
+
   var tickCount = 0
   try {
     ServerEvents.tick(function (event) {
+      safe('durability', function () { restoreDurability() })
       tickCount++
       if (tickCount % 10 !== 0) return
       safe('tick', function () {
