@@ -23,7 +23,17 @@
 //      getAllEntities 에 기존 개체가 안 보여 1초마다 새로 소환해 언로드 청크에
 //      armor_stand 1,393 + text_display 5,580개가 쌓였다. 근접 게이트 + 중복
 //      개체 배치 정리(0.5초당 최대 2,000개) + 재소환 쿨타임 10초로 막는다.)
-//   · OP 명령 /RRPG허수아비 — 즉시 (재)설치 · /RRPG허수아비 초기화 — 누적 피해·기록 초기화.
+//   · OP 명령 /RRPG허수아비 — 즉시 (재)설치 · /RRPG허수아비 초기화 — 누적 피해·기록 초기화 ·
+//     /RRPG허수아비 정리 — 잔여·중복 개체를 한 번에 정리하고 1세트(본체 1 + 라벨 4)만 유지.
+//   · 2026-12-23 깜빡임(생겼다 사라짐) 수정:
+//     ① RRPG_Server_v1.js rrpgSweepPlaza 가 광장 반경 30 안의 적대 몹을 1초마다 지워
+//        좀비 허수아비(광장 중심에서 22.6블록)가 매번 죽어 10초 재소환 루프에 빠졌다
+//        → rrpgIsDummyTagged 로 rrpg_dummy 개체를 적대 몹 정리에서 제외.
+//     ② 중복 정리에서 매 스캔 같은 개체(가장 오래된 id)를 남기고, 유지 개체가 바뀌면
+//        라벨 문구를 UUID 로 다시 병합한다(옛 문구·중복 문구가 남지 않음).
+//     ③ 태그 없는 잔여물 폴백은 허수아비 좌표 바로 위/아래 좁은 상자(±0.75, DY-1~DY+5)의
+//        armor_stand·text_display 만 지운다 — 장식·NPC·몬스터·플레이어는 건드리지 않는다.
+//     ④ 라벨 재소환에 1초 간격을 둬 실패 시 무한 누적을 막는다.
 //   · 저장 없음(메모리) · 새 단축키 없음.
 //
 //   Rhino 규칙: var 만 · 화살표 함수/템플릿 금지.
@@ -48,6 +58,11 @@
   var NEAR_R = 96               // 자동 유지·소환은 플레이어가 이 거리 안에 있을 때만
   var RESUMMON_COOLDOWN_MS = 10000
   var DEDUPE_BUDGET = 2000      // 중복 정리 1회(0.5초)당 최대 제거 수
+  var CLEANUP_ALL_BUDGET = 20000 // /RRPG허수아비 정리 — 한 번에 정리하는 상한
+  var STRAY_RX = 0.75           // 태그 없는 잔여물 폴백 — 허수아비 좌표 기준 가로 반경
+  var STRAY_Y_MIN = -1.0        // DY 기준 아래 범위
+  var STRAY_Y_MAX = 5.0         // DY 기준 위 범위 (라벨 최고 줄 DY+2.85)
+  var LABEL_SUMMON_GAP_MS = 1000 // 라벨 재소환 최소 간격 (연속 실패 시 무한 누적 방지)
   var lastSummonAt = 0
   var lastLabelScanAt = 0
   var pendingDurability = []   // 타격 후 무기 내구도 복원 대기 {player, itemId, dmg, at}
@@ -181,6 +196,9 @@
   }
   var LABEL_SENT = ['', '', '', '']
   var labelExists = [false, false, false, false]
+  // 마지막으로 문구를 맞춘 라벨 엔티티 id. -1 = 미확인, -2 = 방금 소환(다음 스캔에서 처음 확인)
+  var LABEL_ENT_ID = [-1, -1, -1, -1]
+  var labelSummonAt = [0, 0, 0, 0]
   var lastMaintainLog = 0
 
   function pruneHits(now) {
@@ -273,10 +291,71 @@
     } catch (e) {}
     return set
   }
+  // 엔티티 id — 중복 정리에서 '남길 1개'를 매 스캔 같은 개체로 고르기 위한 안정 키
+  function entityId(ent) {
+    var id = NaN
+    try { id = Number(ent.getId()) } catch (e0) {}
+    if (!isFinite(id)) { try { id = Number(ent.id) } catch (e1) {} }
+    return isFinite(id) ? Math.floor(id) : 0
+  }
+  // 엔티티 UUID — 라벨 문구를 정확히 그 개체에만 병합하기 위한 명령 대상
+  function entityUuid(ent) {
+    try { var u = ent.getUUID(); if (u) return String(u) } catch (e0) {}
+    try { if (ent.uuid) return String(ent.uuid) } catch (e1) {}
+    return ''
+  }
+  // 엔티티 종류 id ('minecraft:zombie' 등) — 'EntityType[minecraft:zombie]' 같은 표기도 잘라 낸다
+  function entityTypeId(ent) {
+    var raw = ''
+    try { raw = String(ent.type) } catch (e0) {}
+    if (!raw) { try { raw = String(ent.getType()) } catch (e1) {} }
+    var s = raw.toLowerCase()
+    if (s.indexOf('entity.minecraft.') === 0) return 'minecraft:' + s.substring(17)
+    if (s.indexOf('block.minecraft.') === 0) return 'minecraft:' + s.substring(16)
+    var colon = s.indexOf(':')
+    if (colon >= 0) {
+      var start = colon
+      while (start > 0) {
+        var ch = s.charAt(start - 1)
+        if ((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch === '_' || ch === '.' || ch === '-') start--
+        else break
+      }
+      var end = colon + 1
+      while (end < s.length) {
+        var c2 = s.charAt(end)
+        if ((c2 >= 'a' && c2 <= 'z') || (c2 >= '0' && c2 <= '9') || c2 === '_' || c2 === '.' || c2 === '-' || c2 === '/') end++
+        else break
+      }
+      return s.substring(start, end)
+    }
+    if (s.indexOf('text_display') >= 0) return 'minecraft:text_display'
+    if (s.indexOf('armor_stand') >= 0) return 'minecraft:armor_stand'
+    if (s.indexOf('zombie') >= 0) return 'minecraft:zombie'
+    return s
+  }
+  // 목록에서 id 가 가장 작은(제일 먼저 생긴) 개체를 [0] 으로 — 매 스캔 같은 개체를 남긴다
+  function pickKeep(list) {
+    if (!list || list.length <= 1) return list
+    var best = 0
+    var bestId = entityId(list[0])
+    var i
+    for (i = 1; i < list.length; i++) {
+      var id = entityId(list[i])
+      if (id < bestId) { bestId = id; best = i }
+    }
+    if (best !== 0) {
+      var tmp = list[0]
+      list[0] = list[best]
+      list[best] = tmp
+    }
+    return list
+  }
   // 허수아비·라벨을 한 번의 스캔으로 모은다
   // 주의: 라벨 태그는 rrpg_dummy_label + rrpg_dummy_l0..3 이고 rrpg_dummy 가 없다.
   // 예전 스캔은 rrpg_dummy 를 먼저 요구해서 라벨을 못 찾았고, ensureLabels 가
   // 0.5초마다 라벨 4개를 새로 소환해 text_display 가 무한 누적됐다 (2026-12-23).
+  // 태그 없는 잔여물 폴백은 허수아비 바로 위/아래 좁은 상자 안의 armor_stand·text_display 만
+  // 집는다 — 근처 장식·NPC·몬스터·플레이어는 건드리지 않는다.
   function scanDummyEntities(level) {
     var out = { dummies: [], labels: [[], [], [], []], strays: [] }
     var all = []
@@ -288,19 +367,27 @@
       var set = tagSet(ent)
       var isLabel = false
       for (b = 0; b < 4; b++) {
-        if (set[LABEL_TAGS[b]]) { out.labels[b].push(ent); isLabel = true }
+        if (set[LABEL_TAGS[b]]) { out.labels[b].push(ent); isLabel = true; break }
       }
       if (isLabel) continue
       if (set[DUMMY_TAG]) { out.dummies.push(ent); continue }
-      // 태그 없는 잔여물 폴백: 허수아비 자리(반경 2)의 armor_stand/text_display
-      var type = ''
-      try { type = String(ent.type) } catch (eT) {}
-      if (type.indexOf('armor_stand') >= 0 || type.indexOf('text_display') >= 0) {
-        var ex = 0, ez = 0
-        try { ex = Number(ent.x); ez = Number(ent.z) } catch (eP) {}
-        if (Math.abs(ex - DX) <= 2 && Math.abs(ez - DZ) <= 2) out.strays.push(ent)
+      // 태그 없는 잔여물 폴백: 다른 플러그인·용도로 태그가 붙은 개체는 건드리지 않는다
+      var taggedOther = false
+      var tk
+      for (tk in set) { if (set[tk]) { taggedOther = true; break } }
+      if (taggedOther) continue
+      // 허수아비 자리(±0.75, Y DY-1~DY+5)의 armor_stand / text_display 만
+      var type = entityTypeId(ent)
+      if (type !== 'minecraft:armor_stand' && type !== 'minecraft:text_display') continue
+      var ex = 0, ey = 0, ez = 0
+      try { ex = Number(ent.x); ey = Number(ent.y); ez = Number(ent.z) } catch (eP) {}
+      if (!isFinite(ex) || !isFinite(ey) || !isFinite(ez)) continue
+      if (Math.abs(ex - DX) <= STRAY_RX && Math.abs(ez - DZ) <= STRAY_RX && ey >= DY + STRAY_Y_MIN && ey <= DY + STRAY_Y_MAX) {
+        out.strays.push(ent)
       }
     }
+    pickKeep(out.dummies)
+    for (b = 0; b < 4; b++) pickKeep(out.labels[b])
     return out
   }
   // 목록의 첫 개체만 남기고 나머지를 budget 만큼 제거. 제거한 수 반환
@@ -312,6 +399,40 @@
       try { ent.discard(); removed++ } catch (e0) {
         try { ent.kill(); removed++ } catch (e1) {}
       }
+    }
+    return removed
+  }
+  // 구 armor_stand 허수아비 제거 · 좀비 1마리 유지 · 라벨 태그별 1개 유지 · 잔여물 제거
+  // scanned 를 제자리에서 고친다(남긴 개체만 남김). 정리한 수를 반환.
+  function purgeScanned(scanned, budget) {
+    var removed = 0
+    var kept = []
+    var di
+    for (di = 0; di < scanned.dummies.length; di++) {
+      var de = scanned.dummies[di]
+      // 구 armor_stand 허수아비는 전부 제거(부서짐·드롭·다중 타격 내구도 문제)하고 좀비만 남긴다
+      if (entityTypeId(de) === 'minecraft:armor_stand') {
+        if (removed < budget) {
+          try { de.discard(); removed++ } catch (eD) {
+            try { de.kill(); removed++ } catch (eD2) {}
+          }
+        }
+      } else {
+        kept.push(de)
+      }
+    }
+    pickKeep(kept)
+    scanned.dummies = kept
+    removed += dedupeExtras(scanned.dummies, budget - removed)
+    var i
+    for (i = 0; i < 4 && removed < budget; i++) removed += dedupeExtras(scanned.labels[i], budget - removed)
+    if (scanned.strays && scanned.strays.length > 0) {
+      for (i = 0; i < scanned.strays.length && removed < budget; i++) {
+        try { scanned.strays[i].discard(); removed++ } catch (eS) {
+          try { scanned.strays[i].kill(); removed++ } catch (eS2) {}
+        }
+      }
+      scanned.strays = []
     }
     return removed
   }
@@ -368,18 +489,23 @@
     var bold = idx === 0 ? ',"bold":true' : ''
     return '{"text":"' + String(body) + '","color":"' + LINE_COLORS[idx] + '"' + bold + '}'
   }
-  function summonLine(srv, idx, body) {
+  function summonLine(srv, idx, body, now) {
     var y = DY + LINE_DY[idx]
     run(srv, 'execute in ' + DIM + ' run summon minecraft:text_display ' + DX + ' ' + y + ' ' + DZ +
       ' {Tags:["' + DUMMY_TAG + '_label","' + LABEL_TAGS[idx] + '"],billboard:"center",alignment:"center",' +
       'line_width:240,background:1073741824,shadow:1b,text:\'' + lineJson(idx, body) + '\'}')
     LABEL_SENT[idx] = body
     labelExists[idx] = true
+    LABEL_ENT_ID[idx] = -2
+    labelSummonAt[idx] = now || Date.now()
   }
-  function mergeLine(srv, idx, body) {
+  // 라벨 한 줄 문구를 그 엔티티에만 병합한다(UUID 우선 — 중복이 남아 있는 동안에도 정확히 그 개체에)
+  function mergeLine(srv, idx, body, ent) {
     if (LABEL_SENT[idx] === body) return
-    run(srv, 'execute in ' + DIM + ' run data merge entity @e[tag=' + LABEL_TAGS[idx] + ',limit=1] ' +
-      '{text:\'' + lineJson(idx, body) + '\'}')
+    var uuid = ent ? entityUuid(ent) : ''
+    var target = uuid ? ('entity ' + uuid) : ('entity @e[tag=' + LABEL_TAGS[idx] + ',limit=1]')
+    run(srv, 'execute in ' + DIM + ' run data merge ' + target +
+      ' {text:\'' + lineJson(idx, body) + '\'}')
     LABEL_SENT[idx] = body
   }
   function labelBodies(now) {
@@ -391,6 +517,7 @@
     ]
   }
   // 라벨 4줄을 맞춘다 (없으면 소환, 문구가 바뀌면 data merge) — 엔티티 목록은 한 번만 훑는다
+  // 유지 개체(id 최소)가 바뀌면 문구 캐시를 버리고 다시 병합해 옛 문구가 남지 않게 한다.
   function ensureLabels(srv, level, now, preLabels) {
     var bodies = labelBodies(now)
     var found = [null, null, null, null]
@@ -403,12 +530,26 @@
     }
     var i
     for (i = 0; i < 4; i++) {
-      if (found[i]) {
+      var ent = found[i]
+      if (ent) {
         labelExists[i] = true
-        mergeLine(srv, i, bodies[i])
+        var id = entityId(ent)
+        if (LABEL_ENT_ID[i] === -2) {
+          // 방금 소환한 라벨을 처음 확인 — 소환 때 같은 문구를 넣었으니 다시 병합하지 않는다
+          LABEL_ENT_ID[i] = id
+        } else if (LABEL_ENT_ID[i] !== id) {
+          LABEL_ENT_ID[i] = id
+          LABEL_SENT[i] = ''
+        }
+        mergeLine(srv, i, bodies[i], ent)
       } else {
         labelExists[i] = false
-        summonLine(srv, i, bodies[i])
+        if (LABEL_ENT_ID[i] !== -2) {
+          LABEL_ENT_ID[i] = -1
+          LABEL_SENT[i] = ''
+        }
+        // 소환한 라벨이 다음 스캔에도 안 보이면 간격을 두고 다시 시도 (0.5초 무한 소환 방지)
+        if (now - labelSummonAt[i] >= LABEL_SUMMON_GAP_MS) summonLine(srv, i, bodies[i], now)
       }
     }
   }
@@ -420,12 +561,31 @@
     run(srv, 'execute in ' + DIM + ' run kill @e[tag=' + DUMMY_TAG + ',type=minecraft:zombie]')
     run(srv, 'execute in ' + DIM + ' run kill @e[tag=' + DUMMY_TAG + ',type=minecraft:armor_stand]')
     var i
-    for (i = 0; i < 4; i++) { LABEL_SENT[i] = ''; labelExists[i] = false }
+    for (i = 0; i < 4; i++) { LABEL_SENT[i] = ''; labelExists[i] = false; LABEL_ENT_ID[i] = -1; labelSummonAt[i] = 0 }
   }
   function install(srv, level) {
     clearDummy(srv)
+    // 태그 없는 잔여물까지 한 번에 정리하고 본체 1 + 라벨 4줄만 새로 세운다
+    var before = scanDummyEntities(level)
+    purgeScanned(before, CLEANUP_ALL_BUDGET)
     summonDummy(srv)
+    lastSummonAt = Date.now()
     ensureLabels(srv, level, Date.now())
+  }
+  // 잔여·중복 개체를 한 번에 정리하고 1세트(본체 1 + 라벨 4)를 유지한다 — /RRPG허수아비 정리
+  function cleanupAll(srv, level) {
+    var now = Date.now()
+    var scanned = scanDummyEntities(level)
+    var removed = purgeScanned(scanned, CLEANUP_ALL_BUDGET)
+    var dummy = scanned.dummies.length > 0 ? scanned.dummies[0] : null
+    if (!dummy) {
+      lastSummonAt = now
+      summonDummy(srv)
+    } else {
+      buffDummy(dummy)
+    }
+    ensureLabels(srv, level, now, scanned.labels)
+    return removed
   }
 
   // ── 자동 유지 (0.5초마다, 플레이어 근접 시에만) ─────────────────────
@@ -437,38 +597,14 @@
     var now = Date.now()
     var scanned = scanDummyEntities(level)
     // 중복 개체 정리 (과거 누적분 포함) — 한 번에 다 지우면 틱이 튀므로 배치로
-    var budget = DEDUPE_BUDGET
-    // 구 armor_stand 허수아비는 전부 제거(부서짐·드롭·다중 타격 내구도 문제)하고 좀비로 교체
-    var kept = []
-    var di
-    for (di = 0; di < scanned.dummies.length; di++) {
-      var de = scanned.dummies[di]
-      var dtype = ''
-      try { dtype = String(de.type) } catch (eT) {}
-      if (dtype.indexOf('armor_stand') >= 0) {
-        if (budget > 0) {
-          try { de.discard(); budget-- } catch (eD) {
-            try { de.kill(); budget-- } catch (eD2) {}
-          }
-        }
-      } else {
-        kept.push(de)
-      }
-    }
-    scanned.dummies = kept
-    budget -= dedupeExtras(scanned.dummies, budget)
-    var i
-    for (i = 0; i < 4 && budget > 0; i++) budget -= dedupeExtras(scanned.labels[i], budget)
-    // 태그 없는 잔여 armor_stand/text_display 전부 제거
-    if (scanned.strays && budget > 0) {
-      var si
-      for (si = 0; si < scanned.strays.length && budget > 0; si++) {
-        try { scanned.strays[si].discard(); budget-- } catch (eS) {}
-      }
-    }
-    var removedNow = DEDUPE_BUDGET - budget
+    var removedNow = purgeScanned(scanned, DEDUPE_BUDGET)
     if (removedNow > 0) {
-      try { console.info(TAG + ' 중복 개체 ' + removedNow + '개 정리 (허수아비 ' + scanned.dummies.length + ' · 라벨 ' + (scanned.labels[0].length + scanned.labels[1].length + scanned.labels[2].length + scanned.labels[3].length) + ')') } catch (eL) {}
+      var keptLabels = 0
+      if (scanned.labels[0].length > 0) keptLabels++
+      if (scanned.labels[1].length > 0) keptLabels++
+      if (scanned.labels[2].length > 0) keptLabels++
+      if (scanned.labels[3].length > 0) keptLabels++
+      try { console.info(TAG + ' 잔여·중복 개체 ' + removedNow + '개 정리 (남긴 허수아비 ' + scanned.dummies.length + ' · 라벨 ' + keptLabels + '줄)') } catch (eL) {}
     }
     var dummy = scanned.dummies.length > 0 ? scanned.dummies[0] : null
     if (!dummy) {
@@ -576,10 +712,16 @@
     if (!hasTag(target, DUMMY_TAG) || hasTag(target, 'rrpg_dummy_label')) return
     if (entityDimId(target) !== DIM) return
     // 한 방에 죽지 않게 피해 상한 (체력 1,000,000 · 타격 후 전량 회복)
+    // 최대 체력 보정이 아직 안 붙었어도(최대 20) 한 방에 죽지 않도록 최대 체력의 90% 로 제한
     var dmg = 0
     try { dmg = Number(event.getDamage()) } catch (e1) {}
-    if (dmg > 900000) {
-      try { event.setDamage(900000) } catch (e2) {}
+    var cap = 900000
+    try {
+      var mh = Number(target.getMaxHealth())
+      if (isFinite(mh) && mh > 0 && mh * 0.9 < cap) cap = mh * 0.9
+    } catch (eM) {}
+    if (dmg > cap) {
+      try { event.setDamage(cap) } catch (e2) {}
     }
     var source = null
     try { source = event.getSource() } catch (e3) {}
@@ -663,6 +805,21 @@
         var level = rrpgLevelOf(srv)
         if (srv && level) ensureLabels(srv, level, Date.now())
         if (p) tell(p, '§a[RRPG허수아비] 누적 피해와 DPS 기록을 초기화했어요.')
+        return 1
+      }))
+      root.then(C.literal('정리').executes(function (ctx) {
+        var p = null
+        try { p = ctx.source.player } catch (e0) {}
+        var srv = null
+        try { srv = ctx.source.server } catch (e1) {}
+        if (!srv && p) { try { srv = p.server } catch (e2) {} }
+        var level = rrpgLevelOf(srv)
+        if (!srv || !level) {
+          if (p) tell(p, '§c[RRPG허수아비] RRPG 차원을 찾지 못했어요.')
+          return 0
+        }
+        var removed = cleanupAll(srv, level)
+        if (p) tell(p, '§a[RRPG허수아비] 잔여·중복 개체 ' + removed + '개를 정리했어요. 허수아비 1 · 라벨 4줄만 유지해요.')
         return 1
       }))
       event.register(root)

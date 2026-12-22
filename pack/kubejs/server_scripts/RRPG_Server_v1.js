@@ -3307,6 +3307,24 @@ function rrpgCollectEntities(level) {
   return out
 }
 
+// 훈련 허수아비(RRPG_Dummy_Server_v1.js)가 붙이는 태그 — 적대 몹 정리·스폰 차단에서 뺀다
+// (허수아비 본체는 좀비라 Monster 로 판정되지만 광장 안에 세워 두는 표적이다)
+function rrpgIsDummyTagged(ent) {
+  if (!ent) return false
+  try {
+    var tags = ent.getTags()
+    if (!tags) return false
+    var it = tags.iterator()
+    var n = 0
+    while (it.hasNext() && n < 64) {
+      n++
+      var t = String(it.next())
+      if (t === 'rrpg_dummy' || t === 'rrpg_dummy_label') return true
+    }
+  } catch (e0) {}
+  return false
+}
+
 function rrpgSweepPlaza(server) {
   var level = null
   try { level = server.getLevel(RRPG_DIM) } catch (e0) { level = null }
@@ -3320,6 +3338,7 @@ function rrpgSweepPlaza(server) {
     if (rrpgIsPlayerEntity(ent)) continue
     var id = rrpgEntityId(ent)
     if (!rrpgIsHostile(ent, id)) continue
+    if (rrpgIsDummyTagged(ent)) continue
     var ex = Number(ent.x), ez = Number(ent.z)
     if (!isFinite(ex) || !isFinite(ez)) continue
     var dx = ex - RRPG_VILLAGE_X, dz = ez - RRPG_VILLAGE_Z
