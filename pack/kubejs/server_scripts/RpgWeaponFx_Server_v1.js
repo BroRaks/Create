@@ -1,0 +1,1096 @@
+// kubejs/server_scripts/RpgWeaponFx_Server_v1.js
+// ⚔️ RRPG 무기 평타 이펙트 — 서버 (v1 · 2026-12-22)
+//
+// ── 무엇을 하나 ──────────────────────────────────────────────────
+//   RRPG 차원(kubejs:rrpg)에서 플레이어가 무기를 휘두를 때(좌클릭 스윙)와 활을 쏠 때,
+//   원신풍 DustParticleOptions 그라데이션 + 바닐라 ParticleTypes 로 무기·직업·원소별
+//   평타 스윙/적중 이펙트를 띄운다. 생활 월드(minecraft:overworld)에서는 아무것도 띄우지 않는다.
+//
+//   · 스윙(1→2→3타 콤보): 전방 호형 초승달 참격 + 백색 코어 + 짧은 바람/별빛 잔상 + 경쾌한 스윙음
+//       1타 = 왼쪽 위→오른쪽 아래 사선 / 2타 = 오른쪽 위→왼쪽 아래 역사선
+//       3타 피니시 = 회전 참격(2π) 또는 X자 교차 참격 (직업·무기 형태에 따라)
+//     - 도적  : 마젠타-진홍-보라 빠른 사선/X자 참격 (3타 X자)
+//     - 법사  : 무기 원소(불/얼음/번개/물/풀/바람/바위/심연/벚꽃/천공) 색 원소 구체 파동 + 별빛 스윙
+//     - 도사  : 비취-옥색-금빛 부채꼴/꽃잎·부적 잔상 (부적검은 X자, 부채·주술봉·신장대는 회전)
+//     - 전사  : 황금-호박 묵직한 넓은 호형 참격 (기존 kubejs:warrior_sword 포함)
+//     - 궁수  : 활은 근접 스윙 없음 — 발사 순간 에메랄드-청록 발사구 섬광 + 비행 화살 깃털/바람 궤적
+//   · 적중 순간(AttackEntityEvent): 대상 위치에 직업/원소 시그니처 스파크 링(확산 링 + 백색 코어
+//     + 4방향 스파크). RpgSkillFx_Server_v1.js 의 일반 타격 참격 스파크(피해 확정 시 110ms 쿨타임)와
+//     역할을 나눠 — 이 파일은 "직접 공격 순간"에만 220ms 쿨타임으로 가볍게 링만 얹는다(중복 폭주 방지).
+//
+// ── 안전 · 성능 가드 ─────────────────────────────────────────────
+//   · RRPG 차원(kubejs:rrpg)에서만 동작 — 생활 월드에서는 파티클·소리 없음.
+//   · 1회 스윙당 파티클 상한 MAX_PARTICLES_PER_SWING(36) · 적중 링 24 · 활 발사 28 · 화살 궤적은
+//     틱당 36 / 화살당 4 / 추적 최대 32자루 — spend() 예산으로 강제한다.
+//   · 스윙 쿨타임 180ms · 콤보 유지 1100ms(초과 시 1타부터).
+//   · DustParticleOptions / org.joml.Vector3f 로딩 실패 시 try/catch 로 바닐라 파티클 폴백.
+//   · 반경 24블록 안 RRPG 플레이어에게만 파티클 전송(ServerLevel.players() 가 없으면 기존 sendParticles 폴백).
+//   · sin/cos 안전 가드(sinSafe/cosSafe)로 NaN 좌표 차단.
+//   · Rhino 규칙: var 만 · 화살표 함수/템플릿 금지 · 블록 안 var 금지 · global 새 키 대입 없음 ·
+//     event.cancel() 없음.
+(function () {
+  'use strict'
+
+  var TAG = '[RPG무기FX]'
+  var VERSION = 1
+  var DIM = 'kubejs:rrpg'
+
+  // ── 성능 가드 상수 ───────────────────────────────────────────────
+  var MAX_PARTICLES_PER_SWING = 36
+  var MAX_PARTICLES_PER_HIT = 24
+  var MAX_PARTICLES_PER_SHOT = 28
+  var MAX_ARROW_TICK_PARTICLES = 36
+  var MAX_ARROW_PER_TICK = 4
+  var MAX_ARROWS_TRACKED = 32
+  var SWING_CD_MS = 180
+  var HIT_CD_MS = 220
+  var COMBO_RESET_MS = 1100
+  var VFX_RADIUS = 24
+  var ARROW_TRAIL_EVERY = 2
+  var ARROW_MAX_AGE_TICKS = 100
+  var SWEEP_TICKS = 600
+
+  var PARTICLE_CAP = MAX_PARTICLES_PER_SWING
+  var PARTICLE_USED = 0
+  var SEED = 4242
+  var RNG = 987654321
+  var WARNED = {}
+
+  function warnOnce(key, err) {
+    if (WARNED[key]) return
+    WARNED[key] = true
+    try { console.error(TAG + ' ' + key + ' 오류: ' + err) } catch (e) {}
+  }
+  function loadClass(name) {
+    try { return Java.loadClass(name) } catch (e) { return null }
+  }
+  var ParticleTypes = loadClass('net.minecraft.core.particles.ParticleTypes')
+  var SoundEvents = loadClass('net.minecraft.sounds.SoundEvents')
+  var SoundSource = loadClass('net.minecraft.sounds.SoundSource')
+  var DustCls = loadClass('net.minecraft.core.particles.DustParticleOptions')
+  var Vec3fCls = loadClass('org.joml.Vector3f')
+  var DUST_OK = !!(DustCls && Vec3fCls)
+  var DUST_CACHE = {}
+  var PER_PLAYER_PARTICLE_OK = true
+
+  // ── 색 팔레트 (0~1 RGB · RpgSkillFx_Server_v1.js 와 같은 원신풍 톤) ──
+  var PAL = {
+    white: [0.98, 1.0, 1.0],
+    whiteHot: [1.0, 0.97, 0.83],
+    gold: [1.0, 0.78, 0.30],
+    amber: [1.0, 0.55, 0.15],
+    paleGold: [1.0, 0.93, 0.69],
+    starGold: [1.0, 0.90, 0.55],
+    crimson: [0.91, 0.13, 0.24],
+    magenta: [1.0, 0.24, 0.78],
+    violet: [0.64, 0.38, 1.0],
+    violetDeep: [0.43, 0.24, 0.80],
+    abyss: [0.42, 0.10, 0.62],
+    shadow: [0.30, 0.22, 0.50],
+    emerald: [0.18, 0.90, 0.66],
+    teal: [0.10, 0.78, 0.82],
+    mint: [0.72, 1.0, 0.88],
+    jade: [0.40, 0.90, 0.78],
+    cyan: [0.50, 0.94, 1.0],
+    leaf: [0.49, 1.0, 0.42],
+    petal: [1.0, 0.76, 0.84],
+    sakura: [1.0, 0.62, 0.78],
+    pyroRed: [1.0, 0.21, 0.10],
+    pyroOrange: [1.0, 0.54, 0.13],
+    pyroGold: [1.0, 0.84, 0.40],
+    electroCyan: [0.50, 0.91, 1.0],
+    electroViolet: [0.57, 0.43, 1.0],
+    electroWhite: [0.93, 0.98, 1.0],
+    frostBlue: [0.55, 0.85, 1.0],
+    iceWhite: [0.88, 0.97, 1.0],
+    azure: [0.22, 0.62, 1.0],
+    waterBlue: [0.15, 0.70, 0.95],
+    silver: [0.86, 0.90, 1.0],
+    moon: [0.80, 0.88, 1.0],
+    celestial: [0.72, 0.90, 1.0],
+    geo: [0.95, 0.72, 0.25],
+    stone: [0.72, 0.55, 0.32],
+    vermilion: [1.0, 0.30, 0.16],
+    azureDragon: [0.16, 0.62, 0.95],
+    whiteTiger: [0.95, 0.96, 1.0],
+    tortoise: [0.18, 0.45, 0.52]
+  }
+
+  var JOB_PAL = {
+    warrior: { main: PAL.gold, outer: PAL.amber, inner: PAL.whiteHot, accent: PAL.paleGold, fallback: 'CRIT' },
+    rogue: { main: PAL.magenta, outer: PAL.violetDeep, inner: PAL.electroWhite, accent: PAL.crimson, fallback: 'CRIT' },
+    archer: { main: PAL.emerald, outer: PAL.teal, inner: PAL.mint, accent: PAL.paleGold, fallback: 'ENCHANTED_HIT' },
+    mage: { main: PAL.pyroOrange, outer: PAL.pyroRed, inner: PAL.whiteHot, accent: PAL.cyan, fallback: 'ENCHANTED_HIT' },
+    shaman: { main: PAL.leaf, outer: PAL.jade, inner: PAL.paleGold, accent: PAL.petal, fallback: 'ENCHANTED_HIT' }
+  }
+
+  // 커스텀 무기 원소(RpgCustomWeapons_Shared_v1.js element)별 색
+  var ELEMENT_PAL = {
+    '바람': { main: PAL.mint, outer: PAL.teal, inner: PAL.white },
+    '불': { main: PAL.pyroOrange, outer: PAL.pyroRed, inner: PAL.pyroGold },
+    '얼음': { main: PAL.frostBlue, outer: PAL.cyan, inner: PAL.iceWhite },
+    '물': { main: PAL.waterBlue, outer: PAL.azure, inner: PAL.cyan },
+    '풀': { main: PAL.leaf, outer: PAL.emerald, inner: PAL.mint },
+    '번개': { main: PAL.electroViolet, outer: PAL.electroCyan, inner: PAL.electroWhite },
+    '달': { main: PAL.moon, outer: PAL.silver, inner: PAL.white },
+    '심연': { main: PAL.violetDeep, outer: PAL.abyss, inner: PAL.magenta },
+    '벚꽃': { main: PAL.sakura, outer: PAL.petal, inner: PAL.white },
+    '천공': { main: PAL.celestial, outer: PAL.starGold, inner: PAL.white },
+    '바위': { main: PAL.geo, outer: PAL.stone, inner: PAL.paleGold },
+    '진언': { main: PAL.vermilion, outer: PAL.crimson, inner: PAL.paleGold },
+    '음양': { main: PAL.white, outer: PAL.shadow, inner: PAL.paleGold },
+    '수호': { main: PAL.jade, outer: PAL.teal, inner: PAL.paleGold },
+    '청룡': { main: PAL.azureDragon, outer: PAL.teal, inner: PAL.cyan },
+    '백호': { main: PAL.whiteTiger, outer: PAL.silver, inner: PAL.paleGold },
+    '주작': { main: PAL.vermilion, outer: PAL.pyroOrange, inner: PAL.pyroGold },
+    '현무': { main: PAL.tortoise, outer: PAL.shadow, inner: PAL.jade },
+    '태극': { main: PAL.crimson, outer: PAL.azureDragon, inner: PAL.paleGold },
+    '천지': { main: PAL.starGold, outer: PAL.jade, inner: PAL.white },
+    '용': { main: PAL.starGold, outer: PAL.azureDragon, inner: PAL.cyan }
+  }
+
+  // 원소 정보를 못 읽었을 때 아이템 id 로 추정하는 키워드 표
+  var ELEMENT_KEYWORDS = [
+    ['breeze', '바람'], ['windcaller', '바람'], ['cheongpung', '바람'], ['pungnyeong', '바람'], ['reed_fan', '바람'],
+    ['dawn', '불'], ['ember', '불'], ['hwayeom', '불'], ['juhak', '불'],
+    ['frost', '얼음'], ['tide', '물'], ['bloom', '풀'], ['forest', '풀'],
+    ['thunder', '번개'], ['moonlit', '달'], ['moon_bell', '달'], ['abyss', '심연'], ['banya', '심연'],
+    ['kagura', '벚꽃'], ['celestial', '천공'], ['skyward', '천공'], ['amos', '천공'], ['cheonpung', '천공'], ['seonnyeo', '천공'],
+    ['geo', '바위'], ['byeokryeok', '바위'], ['jinyeon', '진언'], ['eumyang', '음양'], ['taegeuk', '태극'],
+    ['suho', '수호'], ['cheongryong', '청룡'], ['baekho', '백호'], ['hyeonmu', '현무'], ['cheonji', '천지'], ['yeouiju', '용']
+  ]
+
+  // ── 수학 · 안전 도우미 ───────────────────────────────────────────
+  function clampNum(v, lo, hi) {
+    var n = Number(v)
+    if (!isFinite(n)) return lo
+    if (n < lo) return lo
+    if (n > hi) return hi
+    return n
+  }
+  function clamp01(v) { return clampNum(v, 0, 1) }
+  function sinSafe(a) {
+    var x = Number(a)
+    if (!isFinite(x)) return 0
+    try {
+      var v = Math.sin(x)
+      return isFinite(v) ? v : 0
+    } catch (e) { return 0 }
+  }
+  function cosSafe(a) {
+    var x = Number(a)
+    if (!isFinite(x)) return 0
+    try {
+      var v = Math.cos(x)
+      return isFinite(v) ? v : 0
+    } catch (e) { return 0 }
+  }
+  function sqrtSafe(v) {
+    var x = Number(v)
+    if (!isFinite(x) || x <= 0) return 0
+    var r = Math.sqrt(x)
+    return isFinite(r) ? r : 0
+  }
+  function rnd() {
+    RNG = (RNG * 16807) % 2147483647
+    if (RNG <= 0) RNG = 12345
+    return RNG / 2147483647
+  }
+  function num(v, defVal) {
+    var n = Number(v)
+    return isFinite(n) ? n : defVal
+  }
+  function blendRgb(a, b, t) {
+    if (!a) return b
+    if (!b) return a
+    var f = clamp01(t)
+    return [
+      clamp01(a[0] + (b[0] - a[0]) * f),
+      clamp01(a[1] + (b[1] - a[1]) * f),
+      clamp01(a[2] + (b[2] - a[2]) * f)
+    ]
+  }
+
+  // ── 엔티티 · 좌표 도우미 ─────────────────────────────────────────
+  function levelOf(e) {
+    var lv = null
+    try { lv = e.level } catch (e0) { lv = null }
+    if (!lv) { try { lv = e.getLevel() } catch (e1) { lv = null } }
+    return lv
+  }
+  function levelDimId(level) {
+    if (!level) return ''
+    try {
+      var d = level.dimension
+      if (d) return String(typeof d === 'function' ? d().location() : d)
+    } catch (e1) {}
+    try { return String(level.dimension().location()) } catch (e2) {}
+    return ''
+  }
+  function entityDimId(ent) {
+    if (!ent) return ''
+    var d = ''
+    try { d = levelDimId(ent.level) } catch (e1) {}
+    if (d) return d
+    try { d = levelDimId(ent.getLevel()) } catch (e2) {}
+    return d
+  }
+  function isPlayerLike(x) {
+    if (!x || typeof x === 'boolean') return false
+    try { if (x.player === true) return true } catch (e0) {}
+    try { if (x.inventory) return true } catch (e1) {}
+    return false
+  }
+  function uuidStr(p) {
+    if (!p) return ''
+    var u = null
+    try { u = p.getUUID() } catch (e1) { u = null }
+    if (!u) { try { u = p.uuid } catch (e2) { u = null } }
+    if (!u) return ''
+    try {
+      var t = String(u)
+      return (t && t !== '[object Object]') ? t : ''
+    } catch (e3) { return '' }
+  }
+  function entityIdNum(e) {
+    try { return Number(e.getId()) } catch (e0) {}
+    try { return Number(e.id) } catch (e1) {}
+    return -1
+  }
+  function jobIdOf(p) {
+    var s = ''
+    try { s = String(p.persistentData.getString('raks_job') || '') } catch (e) {}
+    return (s === 'warrior' || s === 'rogue' || s === 'archer' || s === 'mage' || s === 'shaman') ? s : ''
+  }
+  function collectInto(src, out) {
+    if (!src) return
+    try {
+      if (typeof src.size === 'function' && typeof src.get === 'function') {
+        var n = Number(src.size())
+        for (var i = 0; i < n; i++) out.push(src.get(i))
+        return
+      }
+    } catch (e1) {}
+    try {
+      var it = src.iterator()
+      while (it.hasNext()) out.push(it.next())
+      return
+    } catch (e2) {}
+    try {
+      if (src.length !== undefined) {
+        for (var j = 0; j < src.length; j++) out.push(src[j])
+      }
+    } catch (e3) {}
+  }
+  function playersOf(server) {
+    var out = []
+    if (!server) return out
+    try { collectInto(server.players, out) } catch (e1) {}
+    if (out.length === 0) { try { collectInto(server.getPlayers(), out) } catch (e2) {} }
+    if (out.length === 0) { try { collectInto(server.getPlayerList().getPlayers(), out) } catch (e3) {} }
+    return out
+  }
+  function posOf(e) {
+    if (!e) return null
+    var x = NaN, y = NaN, z = NaN
+    try { x = Number(e.x); y = Number(e.y); z = Number(e.z) } catch (e0) {}
+    if (!isFinite(x) || !isFinite(y) || !isFinite(z)) {
+      try { x = Number(e.getX()); y = Number(e.getY()); z = Number(e.getZ()) } catch (e1) {}
+    }
+    if (!isFinite(x) || !isFinite(y) || !isFinite(z)) return null
+    return { x: x, y: y, z: z }
+  }
+  // 수평 시선 단위벡터: forward(fx,fz) = (-sin yaw, cos yaw) · right(rx,rz) = (-fz, fx)
+  function hLook(e) {
+    var yaw = 0
+    try { if (typeof e.getYRot === 'function') yaw = Number(e.getYRot()) || 0 } catch (e0) {}
+    var ry = yaw * Math.PI / 180
+    var fx = -sinSafe(ry)
+    var fz = cosSafe(ry)
+    var l = sqrtSafe(fx * fx + fz * fz)
+    if (l > 0.001) { fx = fx / l; fz = fz / l }
+    else { fx = 0; fz = 1 }
+    return { fx: fx, fz: fz, rx: -fz, rz: fx }
+  }
+  function eyeY(e, pos) {
+    var y = NaN
+    try { y = Number(e.getEyeY()) } catch (e0) { y = NaN }
+    if (!isFinite(y)) y = pos.y + 1.55
+    return y
+  }
+  function stackIdOf(st) {
+    if (!st) return ''
+    try { if (typeof st.isEmpty === 'function' && st.isEmpty()) return '' } catch (e0) {}
+    var id = ''
+    try { id = String(st.id === undefined || st.id === null ? '' : st.id) } catch (e1) { id = '' }
+    if (id === 'minecraft:air' || id === 'air') return ''
+    return id
+  }
+  function heldId(p) {
+    var id = ''
+    try { if (p.mainHandItem) id = stackIdOf(p.mainHandItem) } catch (e0) {}
+    if (!id) { try { id = stackIdOf(p.getMainHandItem()) } catch (e1) {} }
+    return id
+  }
+
+  // ── 무기 정보 · 테마 ─────────────────────────────────────────────
+  function customWeaponOf(itemId) {
+    try {
+      var C = (typeof global !== 'undefined' && global) ? global.RpgCustomWeapons : null
+      if (C && typeof C.weaponOf === 'function') return C.weaponOf(itemId)
+    } catch (e0) {}
+    return null
+  }
+  function jobOfItem(itemId) {
+    try {
+      var W = (typeof global !== 'undefined' && global) ? global.RpgWeapon : null
+      if (W && typeof W.jobOfItem === 'function') {
+        var j = String(W.jobOfItem(itemId) || '')
+        if (j) return j
+      }
+    } catch (e0) {}
+    return ''
+  }
+  function elementById(itemId) {
+    var id = String(itemId || '').toLowerCase()
+    if (!id) return ''
+    try {
+      var C = (typeof global !== 'undefined' && global) ? global.RpgCustomWeapons : null
+      if (C && typeof C.weaponOf === 'function') {
+        var w = C.weaponOf(itemId)
+        if (w && w.element) return String(w.element)
+      }
+    } catch (e0) {}
+    var i
+    for (i = 0; i < ELEMENT_KEYWORDS.length; i++) {
+      if (id.indexOf(ELEMENT_KEYWORDS[i][0]) >= 0) return ELEMENT_KEYWORDS[i][1]
+    }
+    return ''
+  }
+  function isBowId(itemId) {
+    var id = String(itemId || '').toLowerCase()
+    if (!id) return false
+    try {
+      var C = (typeof global !== 'undefined' && global) ? global.RpgCustomWeapons : null
+      if (C && typeof C.weaponOf === 'function') {
+        var w = C.weaponOf(itemId)
+        if (w && w.kind === 'bow') return true
+      }
+    } catch (e0) {}
+    if (id.indexOf('crossbow') >= 0) return true
+    var path = id.indexOf(':') >= 0 ? id.substring(id.indexOf(':') + 1) : id
+    return path.indexOf('bow') >= 0
+  }
+  function kindOf(itemId, cw) {
+    if (cw && cw.kind) return String(cw.kind)
+    var id = String(itemId || '').toLowerCase()
+    if (id.indexOf('staff') >= 0) return 'staff'
+    if (id.indexOf('rod') >= 0) return 'rod'
+    if (id.indexOf('fan') >= 0) return 'fan'
+    if (id.indexOf('talisman') >= 0) return 'talisman'
+    if (id.indexOf('dagger') >= 0) return 'dagger'
+    if (id.indexOf('beads') >= 0) return 'beads'
+    if (id.indexOf('bell') >= 0) return 'bell'
+    if (id.indexOf('gohei') >= 0) return 'gohei'
+    return ''
+  }
+  // stage 2 피니시 형태 — 도적·부적검은 X자 교차, 법사·전사·도사(부채/주술봉/신장대)는 회전
+  function finishStyle(job, kind) {
+    if (job === 'rogue') return 'cross'
+    if (job === 'shaman' && kind === 'talisman') return 'cross'
+    if (job === 'warrior') return 'spin'
+    if (job === 'mage') return 'spin'
+    if (job === 'shaman') return 'spin'
+    return 'spin'
+  }
+  function themeOf(p, itemId, jobHint) {
+    var id = String(itemId || '')
+    var cw = customWeaponOf(id)
+    var job = jobHint || (cw && cw.job ? String(cw.job) : '') || jobOfItem(id) || (p ? jobIdOf(p) : '') || 'warrior'
+    var element = cw && cw.element ? String(cw.element) : elementById(id)
+    var base = JOB_PAL[job] || JOB_PAL.warrior
+    var ep = element ? ELEMENT_PAL[element] : null
+    var main = base.main
+    var outer = base.outer
+    var inner = base.inner
+    var accent = base.accent
+    var mixT = 0.34
+    if (job === 'warrior') mixT = 0.22
+    else if (job === 'rogue') mixT = 0.34
+    else if (job === 'shaman') mixT = 0.36
+    else if (job === 'archer') mixT = 0.30
+    if (ep) {
+      if (job === 'mage') {
+        main = ep.main
+        outer = ep.outer
+        inner = ep.inner
+      } else {
+        main = blendRgb(base.main, ep.main, mixT)
+        outer = blendRgb(base.outer, ep.outer, mixT)
+        inner = blendRgb(base.inner, ep.inner, 0.25)
+      }
+      accent = ep.main
+    }
+    var kind = kindOf(id, cw)
+    return {
+      id: id,
+      job: job,
+      kind: kind,
+      element: element,
+      main: main,
+      outer: outer,
+      inner: inner,
+      accent: accent,
+      fallback: base.fallback || 'ENCHANTED_HIT',
+      finish: finishStyle(job, kind),
+      bow: isBowId(id)
+    }
+  }
+
+  // ── 파티클 예산 ──────────────────────────────────────────────────
+  function beginFx(cap) {
+    PARTICLE_CAP = (cap > 0) ? Math.floor(cap) : MAX_PARTICLES_PER_SWING
+    if (PARTICLE_CAP > MAX_PARTICLES_PER_SWING) PARTICLE_CAP = MAX_PARTICLES_PER_SWING
+    PARTICLE_USED = 0
+  }
+  function spend(count) {
+    var want = Math.floor(num(count, 1))
+    if (!(want > 0)) return 0
+    var left = PARTICLE_CAP - PARTICLE_USED
+    if (left <= 0) return 0
+    if (want > left) want = left
+    PARTICLE_USED += want
+    return want
+  }
+
+  // ── 파티클 · 사운드 (RpgSkillFx 와 같은 반경 24 RRPG 전파 패턴) ──
+  function particleOf(name) {
+    if (!ParticleTypes) return null
+    try {
+      var pt = ParticleTypes[name]
+      if (pt === undefined || pt === null) return null
+      return pt
+    } catch (e) { return null }
+  }
+  function levelPlayers(level) {
+    var out = []
+    if (!level) return out
+    try {
+      var src = level.players
+      if (typeof src === 'function') collectInto(src.call(level), out)
+      else if (src !== undefined && src !== null) collectInto(src, out)
+    } catch (e1) {}
+    return out
+  }
+  function rawParticle(p, pt, x, y, z, count, dx, dy, dz, speed) {
+    var lv, n, lx, ly, lz, ox, oy, oz, sp, list, r2, i, q, qp, ddx, ddy, ddz
+    try {
+      lv = levelOf(p)
+      if (!pt || !lv || typeof lv.sendParticles !== 'function') return
+      if (!isFinite(x) || !isFinite(y) || !isFinite(z)) return
+      n = Math.max(1, Math.floor(num(count, 1)))
+      lx = num(x, 0); ly = num(y, 64); lz = num(z, 0)
+      ox = num(dx, 0); oy = num(dy, 0); oz = num(dz, 0); sp = num(speed, 0)
+      if (PER_PLAYER_PARTICLE_OK) {
+        list = levelPlayers(lv)
+        if (list.length > 0) {
+          r2 = VFX_RADIUS * VFX_RADIUS
+          for (i = 0; i < list.length; i++) {
+            q = list[i]
+            if (!q) continue
+            if (entityDimId(q) !== DIM) continue
+            qp = posOf(q)
+            if (!qp) continue
+            ddx = qp.x - lx; ddy = qp.y - ly; ddz = qp.z - lz
+            if (ddx * ddx + ddy * ddy + ddz * ddz > r2) continue
+            try {
+              lv.sendParticles(q, pt, true, lx, ly, lz, n, ox, oy, oz, sp)
+            } catch (eOne) {
+              PER_PLAYER_PARTICLE_OK = false
+              break
+            }
+          }
+          if (PER_PLAYER_PARTICLE_OK) return
+        }
+      }
+      lv.sendParticles(pt, lx, ly, lz, n, ox, oy, oz, sp)
+    } catch (e) {}
+  }
+  function fxParticle(p, name, x, y, z, count, dx, dy, dz, speed) {
+    var n = spend(count)
+    if (n <= 0) return
+    var pt = particleOf(name)
+    if (!pt) return
+    rawParticle(p, pt, x, y, z, n, dx, dy, dz, speed)
+  }
+  function makeDust(rgb, scale) {
+    if (!DUST_OK) return null
+    if (!rgb || rgb.length < 3) return null
+    var r = clamp01(rgb[0]), g = clamp01(rgb[1]), b = clamp01(rgb[2])
+    var sc = clampNum(scale, 0.1, 4.0)
+    var key = Math.round(r * 50) + '_' + Math.round(g * 50) + '_' + Math.round(b * 50) + '_' + Math.round(sc * 10)
+    var cached = DUST_CACHE[key]
+    if (cached) return cached
+    try {
+      var v = new Vec3fCls(r, g, b)
+      var d = new DustCls(v, sc)
+      DUST_CACHE[key] = d
+      return d
+    } catch (e) {
+      DUST_OK = false
+      warnOnce('dust', e)
+      return null
+    }
+  }
+  function fxDust(p, rgb, x, y, z, count, dx, dy, dz, speed, scale, fallback) {
+    var n = spend(count)
+    if (n <= 0) return
+    if (!isFinite(x) || !isFinite(y) || !isFinite(z)) return
+    var d = makeDust(rgb, scale)
+    if (d) { rawParticle(p, d, x, y, z, n, dx, dy, dz, speed); return }
+    var pt = particleOf(fallback || 'ENCHANTED_HIT')
+    if (pt) rawParticle(p, pt, x, y, z, n, dx, dy, dz, speed)
+  }
+  function dPoint(p, rgb, x, y, z, scale, fallback) {
+    fxDust(p, rgb, x, y, z, 1, 0, 0, 0, 0, scale, fallback)
+  }
+  function soundOf(name) {
+    if (!SoundEvents) return null
+    try {
+      var ev = SoundEvents[name]
+      if (ev === undefined || ev === null) return null
+      try { if (typeof ev.value === 'function') ev = ev.value() } catch (e1) {}
+      return ev
+    } catch (e2) { return null }
+  }
+  function soundAt(p, name, vol, pitch, x, y, z) {
+    try {
+      var ev = soundOf(name)
+      if (!ev) return
+      var src = SoundSource ? SoundSource.PLAYERS : null
+      var lv = levelOf(p)
+      if (lv && typeof lv.playSound === 'function') {
+        lv.playSound(null, num(x, 0), num(y, 64), num(z, 0), ev, src, num(vol, 1), num(pitch, 1))
+        return
+      }
+      if (p && typeof p.playNotifySound === 'function') p.playNotifySound(ev, src, num(vol, 1), num(pitch, 1))
+    } catch (e) {}
+  }
+
+  // ── 기하학적 궤적 도우미 ─────────────────────────────────────────
+  // 전방 호: 각도 ang(0=정면, -왼쪽/+오른쪽) · t 0→1 로 y0→y1 사선 + 가운데가 살짝 휘는 초승달
+  function arcPoints(p, cx, cy, cz, fx, fz, rx, rz, radius, a0, a1, y0, y1, curve, count, rgb, scale, fallback) {
+    var n = Math.max(2, Math.floor(num(count, 8)))
+    var r = num(radius, 2)
+    if (!(r > 0)) return
+    var i, t, ang, fwd, side, yy, wx, wz
+    for (i = 0; i < n; i++) {
+      t = (n === 1) ? 0 : i / (n - 1)
+      ang = a0 + (a1 - a0) * t
+      fwd = cosSafe(ang) * r
+      side = sinSafe(ang) * r
+      yy = cy + y0 + (y1 - y0) * t + curve * sinSafe(Math.PI * t)
+      wx = cx + fx * fwd + rx * side
+      wz = cz + fz * fwd + rz * side
+      dPoint(p, rgb, wx, yy, wz, scale, fallback)
+    }
+  }
+  // 전방 회전 참격 고리 (2π 한 바퀴 · 살짝 물결)
+  function spinPoints(p, cx, cy, cz, radius, count, rgb, scale, fallback, phase, wave) {
+    var n = Math.max(4, Math.floor(num(count, 12)))
+    var r = num(radius, 2)
+    if (!(r > 0)) return
+    var ph = num(phase, 0)
+    var wv = num(wave, 0.12)
+    var i, ang, fwd, side, yy, wx, wz
+    for (i = 0; i < n; i++) {
+      ang = ph + i * Math.PI * 2 / n
+      fwd = cosSafe(ang) * r
+      side = sinSafe(ang) * r
+      yy = cy + sinSafe(ang * 2) * wv
+      wx = cx + fwd
+      wz = cz + side
+      dPoint(p, rgb, wx, yy, wz, scale, fallback)
+    }
+  }
+  // 수평 고리 (적중 지점 · 발사구 링)
+  function ringPoints(p, cx, cy, cz, radius, count, rgb, scale, fallback, phase) {
+    var n = Math.max(3, Math.floor(num(count, 8)))
+    var r = num(radius, 0.7)
+    if (!(r > 0)) return
+    var ph = num(phase, 0)
+    var i, ang, wx, wz
+    for (i = 0; i < n; i++) {
+      ang = ph + i * Math.PI * 2 / n
+      wx = cx + cosSafe(ang) * r
+      wz = cz + sinSafe(ang) * r
+      dPoint(p, rgb, wx, cy, wz, scale, fallback)
+    }
+  }
+  // 바깥/안쪽 2겹 짧은 확산 버스트
+  function burstPoints(p, cx, cy, cz, count, r0, r1, rgbOuter, rgbInner, scaleOuter, scaleInner, fallback) {
+    var n = Math.max(2, Math.floor(num(count, 6)))
+    var a = num(r0, 0.1), b = num(r1, 0.5)
+    var i, th, rr, rgb, sc, wy
+    for (i = 0; i < n; i++) {
+      th = rnd() * Math.PI * 2
+      rr = a + (b - a) * rnd()
+      if (i % 2 === 0) { rgb = rgbOuter; sc = scaleOuter } else { rgb = rgbInner; sc = scaleInner }
+      wy = cy + (rnd() * 2 - 1) * 0.25
+      dPoint(p, rgb, cx + cosSafe(th) * rr, wy, cz + sinSafe(th) * rr, sc, fallback)
+    }
+  }
+
+  // ── 무기별 스윙 연출 ─────────────────────────────────────────────
+  // 직업별 호 크기·두께·색 강조
+  var JOB_STYLE = {
+    warrior: { radius: 2.15, span: 1.90, yTilt: 0.52, curve: 0.28, sOut: 2.05, sIn: 1.15, nOut: 10, nIn: 5, baseY: 1.12 },
+    rogue: { radius: 1.85, span: 1.55, yTilt: 0.48, curve: 0.22, sOut: 1.45, sIn: 0.85, nOut: 9, nIn: 4, baseY: 1.10 },
+    mage: { radius: 2.35, span: 2.00, yTilt: 0.42, curve: 0.30, sOut: 1.60, sIn: 1.00, nOut: 10, nIn: 5, baseY: 1.18 },
+    shaman: { radius: 2.00, span: 1.90, yTilt: 0.46, curve: 0.26, sOut: 1.55, sIn: 0.95, nOut: 10, nIn: 5, baseY: 1.10 },
+    archer: { radius: 1.95, span: 1.65, yTilt: 0.45, curve: 0.24, sOut: 1.45, sIn: 0.90, nOut: 9, nIn: 4, baseY: 1.12 }
+  }
+
+  function emitSwing(p, itemId, stage, now) {
+    var pos = posOf(p)
+    if (!pos) return
+    var theme = themeOf(p, itemId, '')
+    var look = hLook(p)
+    var st = JOB_STYLE[theme.job] || JOB_STYLE.warrior
+    var stg = (stage === 1) ? 1 : (stage === 2 ? 2 : 0)
+    beginFx(MAX_PARTICLES_PER_SWING)
+    SEED = (SEED * 16807) % 2147483647
+    RNG = SEED + 17
+    var cx = pos.x
+    var cy = pos.y + st.baseY
+    var cz = pos.z
+    var radius = st.radius + (stg === 2 ? 0.22 : 0) + (stg === 1 ? 0.04 : 0)
+    var mainRgb = (stg === 1) ? theme.outer : theme.main
+    var innerRgb = (stg === 2) ? [1.0, 0.98, 0.92] : theme.inner
+    var outerRgb = (stg === 2) ? theme.main : theme.outer
+    var span = st.span
+    var nCross = 7
+
+    if (stg === 0) {
+      // 1타 — 왼쪽 위 → 오른쪽 아래 사선 초승달
+      arcPoints(p, cx, cy, cz, look.fx, look.fz, look.rx, look.rz, radius, -span / 2, span / 2, st.yTilt, -st.yTilt * 0.86, st.curve, st.nOut, theme.main, st.sOut, theme.fallback)
+      arcPoints(p, cx, cy + 0.02, cz, look.fx, look.fz, look.rx, look.rz, radius * 0.84, -span / 2 * 0.82, span / 2 * 0.82, st.yTilt * 0.7, -st.yTilt * 0.62, st.curve * 0.8, st.nIn, theme.inner, st.sIn, 'END_ROD')
+    } else if (stg === 1) {
+      // 2타 — 오른쪽 위 → 왼쪽 아래 역사선 (스윕 방향 반대 · 주 색 outer 강조)
+      arcPoints(p, cx, cy, cz, look.fx, look.fz, look.rx, look.rz, radius, span / 2, -span / 2, st.yTilt, -st.yTilt * 0.86, st.curve, st.nOut, mainRgb, st.sOut, theme.fallback)
+      arcPoints(p, cx, cy + 0.02, cz, look.fx, look.fz, look.rx, look.rz, radius * 0.84, span / 2 * 0.82, -span / 2 * 0.82, st.yTilt * 0.7, -st.yTilt * 0.62, st.curve * 0.8, st.nIn, innerRgb, st.sIn, 'END_ROD')
+    } else if (theme.finish === 'cross') {
+      // 3타 피니시(도적·부적검) — X자 교차 참격
+      arcPoints(p, cx, cy, cz, look.fx, look.fz, look.rx, look.rz, radius, -span / 2, span / 2, st.yTilt + 0.08, -(st.yTilt + 0.08), st.curve * 0.7, nCross, theme.main, st.sOut, theme.fallback)
+      arcPoints(p, cx, cy, cz, look.fx, look.fz, look.rx, look.rz, radius, -span / 2, span / 2, -(st.yTilt + 0.08), st.yTilt + 0.08, st.curve * 0.7, nCross, outerRgb, st.sOut, theme.fallback)
+      arcPoints(p, cx, cy + 0.02, cz, look.fx, look.fz, look.rx, look.rz, radius * 0.78, -span / 2 * 0.55, span / 2 * 0.55, st.yTilt * 0.5, -st.yTilt * 0.5, st.curve * 0.5, 4, innerRgb, st.sIn, 'END_ROD')
+    } else {
+      // 3타 피니시(회전) — 2π 회전 참격 + 안쪽 고리
+      spinPoints(p, cx, cy, cz, radius, 14, theme.main, st.sOut, theme.fallback, 0.35, 0.14)
+      ringPoints(p, cx, cy + 0.12, cz, radius * 0.72, 5, theme.inner, st.sIn, 'END_ROD', 0.15)
+    }
+
+    // 직업별 잔상·별가루 (바닐라 ParticleTypes — Dust 실패 시의 폴백 역할도 겸한다)
+    if (theme.job === 'rogue') {
+      fxParticle(p, 'ENCHANTED_HIT', cx + look.fx * 1.2, cy, cz + look.fz * 1.2, 2, 0.35, 0.30, 0.35, 0.04)
+      fxParticle(p, 'CRIT', cx + look.fx * 1.4, cy + 0.1, cz + look.fz * 1.4, (stg === 2 ? 2 : 1), 0.35, 0.30, 0.35, 0.05)
+      if (stg === 2) fxParticle(p, 'END_ROD', cx + look.fx * 1.5, cy + 0.15, cz + look.fz * 1.5, 2, 0.25, 0.25, 0.25, 0.02)
+    } else if (theme.job === 'mage') {
+      emitMageOrb(p, cx, cy, cz, look, theme, stg)
+      fxParticle(p, 'ENCHANTED_HIT', cx + look.fx * 1.5, cy, cz + look.fz * 1.5, 1, 0.35, 0.35, 0.35, 0.03)
+      fxParticle(p, 'END_ROD', cx + look.fx * 1.7, cy + 0.15, cz + look.fz * 1.7, 1, 0.30, 0.30, 0.30, 0.02)
+      if (stg === 2) fxParticle(p, 'FIREWORK', cx + look.fx * 1.4, cy + 0.1, cz + look.fz * 1.4, 1, 0.25, 0.25, 0.25, 0.04)
+    } else if (theme.job === 'shaman') {
+      emitShamanPetals(p, cx, cy, cz, look, theme, stg)
+      fxParticle(p, 'ENCHANTED_HIT', cx + look.fx * 1.3, cy, cz + look.fz * 1.3, 1, 0.35, 0.30, 0.35, 0.03)
+      if (stg === 2) fxParticle(p, 'END_ROD', cx + look.fx * 1.5, cy + 0.15, cz + look.fz * 1.5, 1, 0.25, 0.25, 0.25, 0.02)
+    } else if (theme.job === 'warrior') {
+      fxParticle(p, 'CRIT', cx + look.fx * 1.4, cy, cz + look.fz * 1.4, 2, 0.35, 0.30, 0.35, 0.05)
+      fxParticle(p, 'ENCHANTED_HIT', cx + look.fx * 1.2, cy - 0.1, cz + look.fz * 1.2, 1, 0.30, 0.25, 0.30, 0.03)
+    } else {
+      fxParticle(p, 'ENCHANTED_HIT', cx + look.fx * 1.3, cy, cz + look.fz * 1.3, 2, 0.30, 0.28, 0.30, 0.03)
+    }
+
+    // 경쾌한 스윙 사운드 — 직업·콤보 단계별 피치
+    var vol = 0.75, pitch = 1.0
+    if (theme.job === 'rogue') { vol = 0.72; pitch = (stg === 0 ? 1.34 : (stg === 1 ? 1.42 : 1.24)) }
+    else if (theme.job === 'mage') { vol = 0.62; pitch = (stg === 2 ? 1.08 : 1.16) }
+    else if (theme.job === 'shaman') { vol = 0.64; pitch = (stg === 2 ? 1.10 : 1.24) }
+    else if (theme.job === 'warrior') { vol = 0.82; pitch = (stg === 2 ? 0.82 : 0.90) }
+    else { vol = 0.68; pitch = 1.12 }
+    soundAt(p, 'ENTITY_PLAYER_ATTACK_SWEEP', vol, pitch, cx, cy, cz)
+    if (stg === 2) {
+      if (theme.job === 'warrior') soundAt(p, 'ENTITY_PLAYER_ATTACK_STRONG', 0.55, 0.88, cx, cy, cz)
+      else if (theme.job === 'rogue') soundAt(p, 'BLOCK_AMETHYST_BLOCK_CHIME', 0.30, 1.95, cx, cy, cz)
+      else soundAt(p, 'BLOCK_AMETHYST_BLOCK_CHIME', 0.34, 1.70, cx, cy, cz)
+    }
+    LAST_SWING_META[uuidStr(p)] = {
+      stage: stg, job: theme.job, element: theme.element, finish: theme.finish, id: itemId
+    }
+  }
+
+  // 법사 — 무기 끝 원소 구체(5점 작은 고리) 파동
+  function emitMageOrb(p, cx, cy, cz, look, theme, stg) {
+    var ox = cx + look.fx * 1.25
+    var oy = cy + 0.12
+    var oz = cz + look.fz * 1.25
+    var r = stg === 2 ? 0.42 : 0.32
+    var i, ang, wx, wz
+    for (i = 0; i < 5; i++) {
+      ang = i * Math.PI * 2 / 5 + (stg * 0.4)
+      wx = ox + cosSafe(ang) * r
+      wz = oz + sinSafe(ang) * r
+      dPoint(p, i === 0 ? theme.inner : theme.accent, wx, oy + sinSafe(ang * 2) * 0.08, wz, stg === 2 ? 1.25 : 1.0, 'END_ROD')
+    }
+  }
+  // 도사 — 부채꼴 꽃잎·부적 잔상 (CHERRY_LEAVES · SPORE_BLOSSOM_AIR · END_ROD)
+  function emitShamanPetals(p, cx, cy, cz, look, theme, stg) {
+    var fx = cx + look.fx * 1.5
+    var fz = cz + look.fz * 1.5
+    fxParticle(p, 'CHERRY_LEAVES', fx, cy + 0.25, fz, 1, 0.55, 0.25, 0.55, 0.02)
+    fxParticle(p, 'SPORE_BLOSSOM_AIR', cx + look.fx * 1.1, cy + 0.1, cz + look.fz * 1.1, 1, 0.40, 0.30, 0.40, 0.01)
+    if (stg === 2) fxParticle(p, 'CHERRY_LEAVES', cx + look.fx * 1.8, cy + 0.15, cz + look.fz * 1.8, 2, 0.70, 0.30, 0.70, 0.02)
+  }
+
+  // ── 궁수 — 활 발사 섬광 + 화살 궤적 ──────────────────────────────
+  function emitBowShot(p, itemId, now) {
+    var pos = posOf(p)
+    if (!pos) return
+    var theme = themeOf(p, itemId, 'archer')
+    var look = hLook(p)
+    var mx = pos.x + look.fx * 0.85
+    var my = eyeY(p, pos) - 0.12
+    var mz = pos.z + look.fz * 0.85
+    beginFx(MAX_PARTICLES_PER_SHOT)
+    RNG = (SEED * 16807 + 53) % 2147483647
+    if (RNG <= 0) RNG = 12345
+    // 발사구 초승달 링 (에메랄드-청록) + 백색 코어 + 전방 별빛 줄기
+    ringPoints(p, mx, my, mz, 0.36, 8, theme.main, 1.45, theme.fallback, 0)
+    ringPoints(p, mx + look.fx * 0.12, my, mz + look.fz * 0.12, 0.18, 4, theme.inner, 0.95, 'END_ROD', 0.4)
+    arcPoints(p, mx, my, mz, look.fx, look.fz, look.rx, look.rz, 0.55, -0.55, 0.55, 0.05, 0.05, 0.06, 4, theme.accent, 1.0, 'END_ROD')
+    fxParticle(p, 'END_ROD', mx + look.fx * 0.45, my, mz + look.fz * 0.45, 2, 0.10, 0.10, 0.10, 0.02)
+    fxParticle(p, 'FIREWORK', mx + look.fx * 0.25, my, mz + look.fz * 0.25, 1, 0.18, 0.18, 0.18, 0.03)
+    soundAt(p, 'BLOCK_AMETHYST_BLOCK_CHIME', 0.34, 1.72, mx, my, mz)
+    soundAt(p, 'FIREWORK_ROCKET_TWINKLE', 0.35, 1.45, mx, my, mz)
+  }
+
+  function isArrowEntity(e) {
+    if (!e) return false
+    var t = ''
+    try { if (e.type !== undefined && e.type !== null) t = String(e.type) } catch (e0) {}
+    if (!t) { try { t = String(e.getType()) } catch (e1) {} }
+    t = t.toLowerCase()
+    if (!t) return false
+    if (t.indexOf('arrow') >= 0) return true
+    return false
+  }
+  function arrowOwner(e) {
+    try { var o = e.owner; if (o) return o } catch (e0) {}
+    try { var o2 = e.getOwner(); if (o2) return o2 } catch (e1) {}
+    return null
+  }
+
+  // 화살 궤적 — 틱당 전역 36개 / 화살당 4개 상한 · 2틱마다 2점 · RRPG 레벨의 화살만
+  function tickArrows(server, now) {
+    var lv = null
+    try { lv = server.getLevel(DIM) } catch (e0) { lv = null }
+    if (!lv) return
+    var ents = []
+    try { collectInto(lv.getAllEntities(), ents) } catch (e1) { return }
+    var emitTick = (tickN % ARROW_TRAIL_EVERY === 0)
+    if (emitTick) beginFx(MAX_ARROW_TICK_PARTICLES)
+    var seen = {}
+    var i, e, id, k, st, ep, owner, uid, theme, arrowUsed, qx, qy, qz, f, n
+    for (i = 0; i < ents.length; i++) {
+      e = ents[i]
+      if (!isArrowEntity(e)) continue
+      id = entityIdNum(e)
+      if (id < 0) continue
+      owner = arrowOwner(e)
+      if (!owner || !isPlayerLike(owner)) continue
+      if (entityDimId(owner) !== DIM) continue
+      ep = posOf(e)
+      if (!ep) continue
+      k = 'a' + id
+      seen[k] = 1
+      st = ARROW_STATE[k]
+      if (!st) {
+        if (ARROW_COUNT >= MAX_ARROWS_TRACKED) continue
+        theme = themeOf(owner, heldId(owner), 'archer')
+        st = {
+          x: ep.x, y: ep.y, z: ep.z, age: 0,
+          main: theme.main, outer: theme.outer, inner: theme.inner, fallback: theme.fallback
+        }
+        ARROW_STATE[k] = st
+        ARROW_COUNT++
+      }
+      st.age++
+      if (!emitTick) continue
+      arrowUsed = 0
+      // 이전 틱 위치 → 현재 위치 사이 2점 (외곽 → 주 색)
+      n = 2
+      for (f = 0; f < n; f++) {
+        if (arrowUsed >= MAX_ARROW_PER_TICK) break
+        if (spend(1) <= 0) break
+        qx = st.x + (ep.x - st.x) * ((f + 1) / n)
+        qy = st.y + (ep.y - st.y) * ((f + 1) / n)
+        qz = st.z + (ep.z - st.z) * ((f + 1) / n)
+        emitTrailDust(owner, f === 0 ? st.outer : st.main, qx, qy, qz, f === 0 ? 1.15 : 0.95, st.fallback)
+        arrowUsed++
+      }
+      if (arrowUsed < MAX_ARROW_PER_TICK && (tickN % 6 === 0)) {
+        if (spend(1) > 0) {
+          emitRawTrail(owner, 'END_ROD', ep.x, ep.y, ep.z, 1, 0.04, 0.04, 0.04, 0.01)
+          arrowUsed++
+        }
+      }
+      st.x = ep.x; st.y = ep.y; st.z = ep.z
+    }
+    // 오래됐거나 사라진 화살 상태 정리
+    for (k in ARROW_STATE) {
+      if (!ARROW_STATE.hasOwnProperty(k)) continue
+      if (!seen[k] || ARROW_STATE[k].age > ARROW_MAX_AGE_TICKS) {
+        delete ARROW_STATE[k]
+        ARROW_COUNT--
+      }
+    }
+    if (ARROW_COUNT < 0) ARROW_COUNT = 0
+  }
+  // spend 로 이미 예산을 차감한 1점을 소모해 실제 파티클을 보낸다
+  function emitTrailDust(p, rgb, x, y, z, scale, fallback) {
+    var d = makeDust(rgb, scale)
+    if (d) { rawParticle(p, d, x, y, z, 1, 0, 0, 0, 0); return }
+    var pt = particleOf(fallback || 'ENCHANTED_HIT')
+    if (pt) rawParticle(p, pt, x, y, z, 1, 0, 0, 0, 0)
+  }
+  function emitRawTrail(p, name, x, y, z, count, dx, dy, dz, speed) {
+    var pt = particleOf(name)
+    if (pt) rawParticle(p, pt, x, y, z, count, dx, dy, dz, speed)
+  }
+
+  // ── 적중 순간 — 직업/원소 시그니처 스파크 링 ─────────────────────
+  function emitHitRing(p, theme, target, stageHint, now) {
+    var tp = posOf(target)
+    if (!tp) return
+    var h = 1.8
+    try { var bh = Number(target.getBbHeight()); if (isFinite(bh) && bh > 0) h = bh } catch (e0) {}
+    var hh = h * 0.55
+    if (hh > 1.15) hh = 1.15
+    var cx = tp.x
+    var cy = tp.y + hh
+    var cz = tp.z
+    beginFx(MAX_PARTICLES_PER_HIT)
+    RNG = (RNG * 16807 + 71) % 2147483647
+    if (RNG <= 0) RNG = 12345
+    var big = (stageHint === 2)
+    ringPoints(p, cx, cy, cz, big ? 0.72 : 0.62, big ? 9 : 8, theme.main, 1.55, theme.fallback, 0)
+    ringPoints(p, cx, cy + 0.02, cz, big ? 0.40 : 0.34, 4, theme.inner, 0.95, 'END_ROD', 0.45)
+    // 4방향 짧은 스파크
+    var i, ang, r0, r1
+    r0 = 0.22
+    r1 = big ? 0.95 : 0.82
+    for (i = 0; i < 4; i++) {
+      ang = i * Math.PI / 2 + 0.35
+      dPoint(p, theme.accent, cx + cosSafe(ang) * r0, cy, cz + sinSafe(ang) * r0, 1.0, 'CRIT')
+      dPoint(p, theme.accent, cx + cosSafe(ang) * r1, cy, cz + sinSafe(ang) * r1, 1.0, 'CRIT')
+    }
+    fxParticle(p, 'CRIT', cx, cy, cz, 1, 0.22, 0.22, 0.22, 0.08)
+    fxParticle(p, 'ENCHANTED_HIT', cx, cy, cz, 1, 0.18, 0.18, 0.18, 0.05)
+    if (big) soundAt(p, 'BLOCK_AMETHYST_BLOCK_CHIME', 0.32, 1.85, cx, cy, cz)
+  }
+
+  // ── 상태 · 이벤트 ────────────────────────────────────────────────
+  var P_STATE = {}
+  var ARROW_STATE = {}
+  var ARROW_COUNT = 0
+  var LAST_SWING_META = {}
+  var tickN = 0
+
+  function stateOf(uid) {
+    var s = P_STATE[uid]
+    if (!s) {
+      s = {
+        swinging: false, prevSwingTime: 0,
+        combo: 0, lastSwingAt: 0, lastWeaponId: '', lastStage: 0, lastHitAt: 0,
+        wasUsingBow: false, bowUseId: '', lastShotAt: 0
+      }
+      P_STATE[uid] = s
+    }
+    return s
+  }
+
+  function trackBowUse(p, st, itemId, now) {
+    var using = false
+    var useId = ''
+    try { using = !!p.isUsingItem() } catch (e0) { using = false }
+    if (using) {
+      try {
+        var u = p.getUseItem()
+        useId = stackIdOf(u)
+      } catch (e1) { useId = '' }
+      if (!useId) useId = itemId
+    }
+    if (using) {
+      st.wasUsingBow = !!(useId && isBowId(useId)) || !!(itemId && isBowId(itemId))
+      st.bowUseId = useId || itemId
+      return
+    }
+    if (st.wasUsingBow) {
+      var firedId = st.bowUseId || itemId
+      st.wasUsingBow = false
+      st.bowUseId = ''
+      if (firedId && isBowId(firedId) && now - (st.lastShotAt || 0) >= SWING_CD_MS) {
+        st.lastShotAt = now
+        try { emitBowShot(p, firedId, now) } catch (eB) { warnOnce('bowShot', eB) }
+      }
+    }
+  }
+
+  function tickPlayer(p, now) {
+    var uid = uuidStr(p)
+    if (!uid) return
+    if (entityDimId(p) !== DIM) {
+      var so = P_STATE[uid]
+      if (so) { so.swinging = false; so.prevSwingTime = 0; so.wasUsingBow = false; so.bowUseId = '' }
+      return
+    }
+    var st = stateOf(uid)
+    var sw = false
+    var stime = 0
+    try { sw = !!p.swinging } catch (e0) { sw = false }
+    try { stime = Number(p.swingTime) } catch (e1) { stime = 0 }
+    if (!isFinite(stime)) stime = 0
+    var fresh = false
+    if (sw) {
+      if (!st.swinging) fresh = true
+      else if (stime < st.prevSwingTime) fresh = true
+    }
+    st.swinging = sw
+    st.prevSwingTime = sw ? stime : 0
+
+    var itemId = heldId(p)
+    trackBowUse(p, st, itemId, now)
+
+    if (!fresh || !itemId) return
+    if (isBowId(itemId)) return
+    if (st.lastSwingAt && now - st.lastSwingAt < SWING_CD_MS) return
+    var stage = 0
+    if (st.lastSwingAt && now - st.lastSwingAt <= COMBO_RESET_MS && st.lastWeaponId === itemId) {
+      stage = (st.combo + 1) % 3
+    }
+    st.combo = stage
+    st.lastSwingAt = now
+    st.lastWeaponId = itemId
+    st.lastStage = stage
+    try { emitSwing(p, itemId, stage, now) } catch (eS) { warnOnce('swing', eS) }
+  }
+
+  function onServerTick(event) {
+    var server = null
+    try { server = event.server } catch (e0) {}
+    if (!server) return
+    var now = Date.now()
+    tickN++
+    var players = playersOf(server)
+    var i, p
+    for (i = 0; i < players.length; i++) {
+      p = players[i]
+      if (!p) continue
+      try { tickPlayer(p, now) } catch (eP) { warnOnce('tickP', eP) }
+    }
+    // 화살 궤적은 2틱마다 한 번만 레벨 엔티티를 훑는다 (틱 부하 절반 · 궤적은 직전 틱 위치→현재 위치 2점)
+    if (tickN % ARROW_TRAIL_EVERY === 0) {
+      try { tickArrows(server, now) } catch (eA) { warnOnce('arrows', eA) }
+    }
+    if (tickN % SWEEP_TICKS === 0) {
+      try { sweep(now) } catch (eSw) { warnOnce('sweep', eSw) }
+    }
+  }
+
+  function onAttackEvent(event) {
+    var p = null
+    try { p = event.entity } catch (e0) {}
+    if (!p || !isPlayerLike(p)) { try { p = event.getEntity() } catch (e1) {} }
+    if (!p || !isPlayerLike(p)) return
+    if (entityDimId(p) !== DIM) return
+    var target = null
+    try { target = event.getTarget() } catch (e2) {}
+    if (!target) return
+    var uid = uuidStr(p)
+    if (!uid) return
+    var now = Date.now()
+    var st = stateOf(uid)
+    if (st.lastHitAt && now - st.lastHitAt < HIT_CD_MS) return
+    st.lastHitAt = now
+    var itemId = heldId(p)
+    var theme = themeOf(p, itemId, '')
+    var stageHint = (st.lastSwingAt && now - st.lastSwingAt < 450) ? st.lastStage : 0
+    try { emitHitRing(p, theme, target, stageHint, now) } catch (eH) { warnOnce('hit', eH) }
+  }
+
+  function sweep(now) {
+    var k
+    for (k in P_STATE) {
+      if (!P_STATE.hasOwnProperty(k)) continue
+      if (now - (P_STATE[k].lastSwingAt || 0) > 60000 && now - (P_STATE[k].lastHitAt || 0) > 60000 && now - (P_STATE[k].lastShotAt || 0) > 60000) {
+        delete P_STATE[k]
+      }
+    }
+    for (k in ARROW_STATE) {
+      if (!ARROW_STATE.hasOwnProperty(k)) continue
+      if (ARROW_STATE[k].age > ARROW_MAX_AGE_TICKS) {
+        delete ARROW_STATE[k]
+        ARROW_COUNT--
+      }
+    }
+    if (ARROW_COUNT < 0) ARROW_COUNT = 0
+    for (k in LAST_SWING_META) {
+      if (!LAST_SWING_META.hasOwnProperty(k)) continue
+      if (!P_STATE[k]) delete LAST_SWING_META[k]
+    }
+  }
+
+  try {
+    if (typeof ServerEvents !== 'undefined' && ServerEvents && typeof ServerEvents.tick === 'function') {
+      ServerEvents.tick(function (event) {
+        try { onServerTick(event) } catch (eTick) { warnOnce('tick', eTick) }
+      })
+    }
+  } catch (eRegTick) { warnOnce('tickReg', eRegTick) }
+
+  try {
+    if (typeof NativeEvents !== 'undefined' && NativeEvents && typeof NativeEvents.onEvent === 'function') {
+      NativeEvents.onEvent('net.neoforged.neoforge.event.entity.player.AttackEntityEvent', function (event) {
+        try { onAttackEvent(event) } catch (eAtk) { warnOnce('attack', eAtk) }
+      })
+    }
+  } catch (eRegAtk) { warnOnce('attackReg', eRegAtk) }
+
+  var API = {
+    VERSION: VERSION,
+    MAX_PARTICLES_PER_SWING: MAX_PARTICLES_PER_SWING,
+    MAX_PARTICLES_PER_HIT: MAX_PARTICLES_PER_HIT,
+    MAX_PARTICLES_PER_SHOT: MAX_PARTICLES_PER_SHOT,
+    MAX_ARROW_TICK_PARTICLES: MAX_ARROW_TICK_PARTICLES,
+    MAX_ARROW_PER_TICK: MAX_ARROW_PER_TICK,
+    MAX_ARROWS_TRACKED: MAX_ARROWS_TRACKED,
+    SWING_CD_MS: SWING_CD_MS,
+    HIT_CD_MS: HIT_CD_MS,
+    COMBO_RESET_MS: COMBO_RESET_MS,
+    VFX_RADIUS: VFX_RADIUS,
+    dustAvailable: function () { return DUST_OK },
+    themeOf: function (p, itemId, jobHint) { return themeOf(p, itemId || '', jobHint || '') },
+    lastSwingMeta: function (p) { return LAST_SWING_META[uuidStr(p)] || null },
+    resetState: function () {
+      P_STATE = {}; ARROW_STATE = {}; ARROW_COUNT = 0; LAST_SWING_META = {}; tickN = 0
+    },
+    palette: PAL,
+    elementPalette: ELEMENT_PAL
+  }
+  try {
+    var SK = (typeof global !== 'undefined' && global) ? global.RpgSkill : null
+    if (SK) SK.weaponFx = API
+  } catch (eAttach) { warnOnce('attach', eAttach) }
+
+  console.info(TAG + ' 로드 완료 v1 — RRPG 무기 평타 스윙(3타 콤보)·적중 스파크 링·활 발사/화살 궤적 · Dust 폴백 · 스윙 36/적중 24/화살 틱 36 상한 · 180ms 쿨타임')
+})()

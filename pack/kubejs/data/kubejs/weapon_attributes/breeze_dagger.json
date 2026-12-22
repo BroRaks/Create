@@ -1,0 +1,57 @@
+{
+  "attributes": {
+    "range_bonus": -0.5,
+    "two_handed": false,
+    "category": "dagger",
+    "attacks": [
+      {
+        "hitbox": "HORIZONTAL_PLANE",
+        "damage_multiplier": 0.85,
+        "angle": 150,
+        "upswing": 0.5,
+        "animation": "bettercombat:one_handed_slash_horizontal_right",
+        "swing_sound": {
+          "id": "bettercombat:dagger_slash",
+          "pitch": 1.08
+        }
+      },
+      {
+        "hitbox": "HORIZONTAL_PLANE",
+        "damage_multiplier": 0.85,
+        "angle": 150,
+        "upswing": 0.5,
+        "animation": "bettercombat:one_handed_slash_horizontal_left",
+        "swing_sound": {
+          "id": "bettercombat:dagger_slash",
+          "pitch": 1.05
+        }
+      },
+      {
+        "hitbox": "HORIZONTAL_PLANE",
+        "damage_multiplier": 0.95,
+        "angle": 120,
+        "upswing": 0.5,
+        "animation": "bettercombat:one_handed_slash_switch_blade_right",
+        "swing_sound": {
+          "id": "bettercombat:dagger_slash",
+          "pitch": 1.12
+        }
+      },
+      {
+        "hitbox": "FORWARD_BOX",
+        "damage_multiplier": 1.35,
+        "angle": 150,
+        "upswing": 0.5,
+        "animation": "bettercombat:dual_handed_stab",
+        "swing_sound": {
+          "id": "bettercombat:dagger_slash",
+          "pitch": 1.1
+        },
+        "conditions": [
+          "DUAL_WIELDING_SAME_CATEGORY",
+          "MAIN_HAND_ONLY"
+        ]
+      }
+    ]
+  }
+}
