@@ -253,6 +253,65 @@
     return s.substring(0, lo) + '…'
   }
 
+  // 긴 글자를 카드 폭에 맞춰 여러 줄로 나눈다 — '…'로 잘려 내용이 사라지지 않게
+  function wrapText(font, text, maxW) {
+    var s = String(text === undefined || text === null ? '' : text)
+    var out = []
+    var rest = ''
+    var lo = 0
+    var hi = 0
+    var mid = 0
+    var line = ''
+    var sp = -1
+    var guard = 0
+    if (!s) return out
+    if (!(maxW > 0)) { out.push(s); return out }
+    rest = s
+    while (rest.length > 0 && guard < 200) {
+      guard++
+      if (strW(font, rest) <= maxW) { out.push(rest); break }
+      lo = 1
+      hi = rest.length
+      while (lo < hi) {
+        mid = Math.ceil((lo + hi) / 2)
+        if (strW(font, rest.substring(0, mid)) <= maxW) lo = mid
+        else hi = mid - 1
+      }
+      line = rest.substring(0, lo)
+      sp = line.lastIndexOf(' ')
+      if (sp >= 1 && sp < line.length - 1) line = line.substring(0, sp)
+      line = line.replace(/\s+$/, '')
+      if (!line) line = rest.substring(0, 1)
+      out.push(line)
+      rest = rest.substring(line.length).replace(/^\s+/, '')
+    }
+    return out
+  }
+
+  // 정보 한 줄 배치 — 값이 라벨과 겹치면 살짝 줄이고, 그래도 길면 여러 줄로 나눈다
+  function rowLayoutOf(font, row, maxW) {
+    var baseScale = 0.92
+    var label = String(row && row.label !== undefined && row.label !== null ? row.label : '')
+    var value = String(row && row.value !== undefined && row.value !== null ? row.value : '')
+    var labelW = strW(font, label) * baseScale
+    var gap = 6
+    var avail = maxW - labelW - gap
+    var vScale = baseScale
+    var lines = []
+    if (avail < 24) avail = Math.max(24, maxW - labelW - 2)
+    if (strW(font, value) * baseScale <= avail) {
+      lines.push(value)
+    } else if (strW(font, value) * 0.78 <= avail) {
+      vScale = 0.78
+      lines.push(value)
+    } else {
+      vScale = 0.82
+      lines = wrapText(font, value, avail / vScale)
+      if (!lines.length) lines.push(value)
+    }
+    return { label: label, valueLines: lines, labelScale: baseScale, valueScale: vScale }
+  }
+
   function drawTextScaled(g, font, text, x, y, scale, color, shadow) {
     var s = String(text === undefined || text === null ? '' : text)
     if (!s) return
@@ -466,7 +525,7 @@
     var v = {
       key: key, id: '', name: '', grade: 'unidentified', gradeName: '미확인', enh: 0, lock: false,
       slots: [], cat: '', kindName: '', dur: 0, durMax: 0, count: 1, ench: {}, card: true,
-      total: 0, used: 0
+      total: 0, used: 0, stack: st
     }
     try { v.id = String(st.id) } catch (e0) { v.id = '' }
     try { v.count = Number(st.count) } catch (e1) { v.count = 1 }
@@ -569,10 +628,11 @@
     return out
   }
 
-  // ── 무기 규격 — RpgWeapon_Shared_v1.js · RpgSkill_Shared_v1.js 에서 읽는다 ──
-  //   카드 안에 전용 직업 · 필요 레벨 · 스킬 연동을 전용 줄로 정돈해 보여 주고,
-  //   RpgWeapon_Client_v1.js 가 바닐라 툴팁에 붙인 [직업 제한]/[필요 레벨]/[공용 무기] 줄은
-  //   카드의 '그 밖의 정보'에서 걸러 중복을 없앤다.
+  // ── 무기 규격 — RpgWeapon_Shared_v1.js · RpgSkill_Shared_v1.js · RpgGearStats_Shared_v1.js ──
+  //   카드 안에 전용 직업 · 필요 레벨 · RRPG 공격력/방어력 · 스킬 연동을 전용 줄로 정돈해 보여 주고,
+  //   RpgWeapon_Client_v1.js · RpgGearStats_Client_v1.js 가 바닐라 툴팁에 붙인
+  //   [직업 제한]/[필요 레벨 ...]/[공용 무기]/[RRPG ...] 줄은 '그 밖의 정보'에서 걸러 중복을 없앤다.
+  //   필요 레벨은 RpgWeapon.reqLevelOf 가 RpgGearStats 의 바닐라 표(철검 Lv.5 등)를 먼저 읽는다.
   function weaponInfoOf(info) {
     if (info._weapon !== undefined) return info._weapon
     info._weapon = null
@@ -580,19 +640,20 @@
     if (!W || !info || !info.id) return null
     var job = ''
     var shared = false
+    var req = 1
     try { job = String(W.jobOfItem(info.id) || '') } catch (e0) { job = '' }
     if (!job) {
       try { shared = !!W.isSharedSword(info.id) } catch (e1) { shared = false }
     }
     if (!job && !shared) return null
     var wi = { kind: job ? 'job' : 'shared', job: job, jobLabel: '', reqLevel: 1, skills: [] }
+    try {
+      req = Math.floor(Number(W.reqLevelOf(info.id)))
+      if (isFinite(req) && req >= 1) wi.reqLevel = req
+    } catch (eReq) { wi.reqLevel = 1 }
     if (job) {
       try { wi.jobLabel = String(W.labelOf(job) || '') } catch (e2) { wi.jobLabel = '' }
       if (!wi.jobLabel) wi.jobLabel = job
-      try {
-        var req = Math.floor(Number(W.reqLevelOf(info.id)))
-        if (isFinite(req) && req >= 1) wi.reqLevel = req
-      } catch (e3) { wi.reqLevel = 1 }
       try {
         var SK = (typeof global !== 'undefined' && global) ? global.RpgSkill : null
         if (SK && typeof SK.forJob === 'function') {
@@ -607,21 +668,215 @@
     return wi
   }
 
+  // ── RRPG 장비 수치 — 현재 RRPG 레벨·직업 ────────────────────────────
+  //   RpgLevel_Client 가 동기화한 rpg:state 값. 아직 없으면 레벨 0(모름)으로 둔다.
+  function currentRpgLevel() {
+    var lv = 0
+    try {
+      var R = (typeof global !== 'undefined' && global) ? global.RpgLevel : null
+      if (R && R.cli && typeof R.cli.state === 'function') {
+        var st = R.cli.state()
+        if (st && st.level !== undefined && st.level !== null) {
+          var n = Number(st.level)
+          if (isFinite(n) && n >= 1) lv = Math.floor(n)
+        }
+      }
+    } catch (e) {}
+    return lv
+  }
+
+  function currentRpgJobId() {
+    try {
+      var R = (typeof global !== 'undefined' && global) ? global.RpgLevel : null
+      if (R && R.cli && typeof R.cli.state === 'function') {
+        var st = R.cli.state()
+        if (st && st.job) return String(st.job)
+      }
+    } catch (e) {}
+    return ''
+  }
+
+  function tagValueOf(ln) {
+    var c = ln.indexOf(']')
+    if (c < 0) return ''
+    return String(ln.substring(c + 1)).trim()
+  }
+
+  // 방어력 표시 — 정수로 떨어져도 한 자리 소수로 맞춘다 (3 → 3.0)
+  function oneDecimal(v) {
+    var n = Number(v)
+    if (!isFinite(n)) return String(v)
+    var r = Math.round(n * 10) / 10
+    if (Math.abs(r - Math.round(r)) < 0.0001) return String(Math.round(r)) + '.0'
+    return String(r)
+  }
+
+  // RpgGearStats_Client 가 바닐라 툴팁에 붙이던 [필요 레벨 Lv.N] · [RRPG 공격력] · [RRPG 방어력]
+  // 줄을 그대로 읽어 상단 표에 올린다 — 실제 전투 계산과 같은 값·같은 기준이 된다.
+  // (직업 전용 갑옷의 RRPG 방어력은 현재 직업에 따라 달라지므로 직업이 바뀌면 다시 읽는다)
+  function rrpgStatsOf(info) {
+    var curJob = currentRpgJobId()
+    if (info._rrpgStats !== undefined && info._rrpgStatsKey === curJob) return info._rrpgStats
+    info._rrpgStats = null
+    info._rrpgStatsKey = curJob
+    var GS = (typeof global !== 'undefined' && global) ? global.RpgGearStats : null
+    if (!GS || !info || !info.id) return null
+    var out = {
+      req: 0, reqKnown: false, reqArmor: false,
+      hasAttack: false, attack: '', attackRanged: false,
+      hasDefense: false, defense: '', defenseExterior: false
+    }
+    var lines = []
+    var i = 0
+    var ln = ''
+    var val = ''
+    var cut = 0
+    var req = 0
+    try {
+      if (info.stack && GS.cli && typeof GS.cli.tooltipLinesFor === 'function') {
+        lines = GS.cli.tooltipLinesFor(info.stack) || []
+      }
+    } catch (eL) { lines = [] }
+    for (i = 0; i < lines.length; i++) {
+      ln = stripColors(lines[i]).trim()
+      if (ln.indexOf('[필요 레벨 Lv.') === 0) {
+        cut = ln.indexOf(']')
+        req = parseInt(ln.substring(ln.indexOf('Lv.') + 3, cut), 10)
+        if (isFinite(req) && req >= 1) {
+          out.req = req
+          out.reqKnown = true
+          out.reqArmor = ln.indexOf('착용') >= 0
+        }
+      } else if (ln.indexOf('[RRPG 공격력]') === 0) {
+        val = tagValueOf(ln)
+        out.hasAttack = true
+        cut = val.indexOf(' · RRPG 전용')
+        if (cut >= 0) val = val.substring(0, cut).trim()
+        cut = val.indexOf(' · 도구(')
+        if (cut >= 0) {
+          out.attack = val.substring(0, cut).trim() + ' (도구)'
+        } else {
+          if (val.indexOf('원거리 ') === 0) out.attackRanged = true
+          out.attack = val
+        }
+      } else if (ln.indexOf('[RRPG 방어력]') === 0) {
+        val = tagValueOf(ln)
+        out.hasDefense = true
+        cut = val.indexOf(' · ')
+        out.defense = cut >= 0 ? val.substring(0, cut).trim() : val.trim()
+        if (isFinite(Number(out.defense)) && out.defense !== '') {
+          out.defense = oneDecimal(out.defense)
+        }
+        if (val.indexOf('외형만') >= 0 || val.indexOf('직업 갑옷이 아님') >= 0 || val.indexOf('전용이 아님') >= 0) {
+          out.defenseExterior = true
+        }
+      }
+    }
+    // 폴백 — tooltipLinesFor 가 없는 환경에서는 공용 표만 직접 읽는다
+    if (!out.reqKnown) {
+      var r1 = 0
+      var r2 = 0
+      try { r1 = Number(GS.vanillaWeaponReqLevelOf(info.id)) || 0 } catch (e1) { r1 = 0 }
+      try { r2 = Number(GS.vanillaArmorReqLevelOf(info.id)) || 0 } catch (e2) { r2 = 0 }
+      if (r1 > 0 || r2 > 0) {
+        out.req = r1 > 0 ? r1 : r2
+        out.reqKnown = true
+        out.reqArmor = !(r1 > 0)
+      }
+    }
+    info._rrpgStats = out
+    info._rrpgStatsKey = curJob
+    return out
+  }
+
+  // 스킬 연동 줄 — 여러 개면 앞의 둘만 보여 주고 나머지는 개수로 줄인다
+  function skillSummaryOf(skills, jobLabel) {
+    var n = skills ? skills.length : 0
+    if (!n) return String(jobLabel || '') + ' 스킬'
+    if (n <= 2) return skills.join(' · ')
+    return skills[0] + ' · ' + skills[1] + ' 외 ' + (n - 2) + '종'
+  }
+
+  // 방어구 규격 — 직업 전용 갑옷(RpgJob) · 바닐라/모드 방어구(RpgGearStats 부위 표)
+  function armorInfoOf(info) {
+    if (info._armorGear !== undefined) return info._armorGear
+    info._armorGear = null
+    var GS = (typeof global !== 'undefined' && global) ? global.RpgGearStats : null
+    if (!GS || !info || !info.id) return null
+    var slot = 0
+    try { slot = Number(GS.armorSlotOf(info.id)) || 0 } catch (e0) { slot = 0 }
+    if (!(slot >= 1 && slot <= 4)) return null
+    var jobId = ''
+    var jobLabel = ''
+    var gi = null
+    try {
+      var J = (typeof global !== 'undefined' && global) ? global.RpgJob : null
+      if (J && typeof J.gearOf === 'function') {
+        gi = J.gearOf(info.id)
+        if (gi && gi.slot >= 1 && gi.slot <= 4 && gi.job) {
+          jobId = String(gi.job.id || '')
+          jobLabel = String(gi.job.label || '')
+        }
+      }
+    } catch (e1) { jobId = ''; jobLabel = '' }
+    var rs = rrpgStatsOf(info)
+    if (!jobId && (!rs || (!rs.reqKnown && !rs.hasDefense))) return null
+    var ai = { slot: slot, kind: jobId ? 'job' : 'vanilla', job: jobId, jobLabel: jobLabel }
+    info._armorGear = ai
+    return ai
+  }
+
+  // 필요 레벨 줄 — 현재 RRPG 레벨을 알면 부족/충족을 색이 아닌 문구로도 보여 준다
+  function levelRowOf(req, curLv) {
+    var n = Math.floor(Number(req) || 0)
+    if (!(n > 1)) return { label: '필요 레벨', value: '없음 (Lv.1+)', color: COL.dim }
+    if (curLv >= 1 && curLv < n) {
+      return { label: '필요 레벨', value: 'Lv.' + n + ' (부족 · 현재 Lv.' + curLv + ')', color: COL.bad }
+    }
+    return { label: '필요 레벨', value: 'Lv.' + n + ' 이상', color: curLv >= 1 ? COL.ok : COL.warn }
+  }
+
   function rowsOf(info) {
-    if (info._rows) return info._rows
+    var curLv = currentRpgLevel()
+    var curJob = currentRpgJobId()
+    var rkey = String(curLv) + '|' + curJob
+    if (info._rows && info._rowsKey === rkey) return info._rows
     var rows = []
     var b = { atk: 0, armor: 0, minePct: 0 }
     var wi = weaponInfoOf(info)
+    var rs = rrpgStatsOf(info)
+    var ai = null
+    var ski = ''
+    var dv = ''
+    var parts = []
+    var extra = ''
     if (wi) {
       if (wi.kind === 'shared') {
         rows.push({ label: '전용 직업', value: '공용 (누구나)', color: COL.ok })
-        rows.push({ label: '필요 레벨', value: '없음 (Lv.1+)', color: COL.dim })
-        rows.push({ label: '스킬 연동', value: '없음', color: COL.dim })
+        rows.push(levelRowOf(wi.reqLevel, curLv))
+        if (rs && rs.hasAttack) rows.push({ label: 'RRPG 공격력', value: rs.attack, color: COL.value })
+        // 공용 무기에는 연동 스킬이 없다 — '스킬 연동: 없음' 줄을 띄우지 않는다
       } else {
         rows.push({ label: '전용 직업', value: wi.jobLabel + ' 전용', color: COL.warn })
-        rows.push({ label: '필요 레벨', value: wi.reqLevel > 1 ? ('Lv.' + wi.reqLevel + ' 이상') : '없음 (Lv.1+)', color: wi.reqLevel > 1 ? COL.warn : COL.ok })
-        var ski = wi.skills.length ? wi.skills.join(' · ') : (wi.jobLabel + ' 스킬')
+        rows.push(levelRowOf(wi.reqLevel, curLv))
+        if (rs && rs.hasAttack) rows.push({ label: 'RRPG 공격력', value: rs.attack, color: COL.value })
+        ski = skillSummaryOf(wi.skills, wi.jobLabel)
         rows.push({ label: '스킬 연동', value: ski, color: COL.ench })
+      }
+    } else {
+      ai = armorInfoOf(info)
+      if (ai) {
+        if (ai.kind === 'job') rows.push({ label: '전용 직업', value: ai.jobLabel + ' 전용', color: COL.warn })
+        else rows.push({ label: '전용 직업', value: '공용 (누구나)', color: COL.ok })
+        if (rs && rs.reqKnown) rows.push(levelRowOf(rs.req, curLv))
+        if (rs && rs.hasDefense) {
+          dv = rs.defense
+          if (rs.defenseExterior) dv += ' (외형만)'
+          rows.push({ label: 'RRPG 방어력', value: dv, color: rs.defenseExterior ? COL.dim : COL.value })
+        }
+      } else if (rs && rs.hasAttack) {
+        // 도구·기타 — RpgGearStats_Client 가 붙인 [RRPG 공격력] 줄을 상단 표로 흡수한다
+        rows.push({ label: 'RRPG 공격력', value: rs.attack, color: COL.value })
       }
     }
     // 아이템 단위 보너스 — 도끼(채굴+공격력)·방패(방어력)·활(공격력) 예외까지 실제 적용과 같은 기준
@@ -635,11 +890,11 @@
     }
     if (info.enh > 0) {
       // 공격력·방어력은 단계당 +0.5 고정값이다 (% 아님). 채굴 속도만 % 다.
-      var parts = []
+      parts = []
       if (b.atk > 0) parts.push('공격력 +' + pct2(b.atk))
       if (b.armor > 0) parts.push('방어력 +' + pct2(b.armor))
       if (b.minePct > 0) parts.push('채굴 +' + Math.round(b.minePct) + '%')
-      var extra = parts.join(' · ')
+      extra = parts.join(' · ')
       rows.push({ label: '강화', value: '+' + info.enh + (extra ? '  ' + extra : ''), color: S.enhColor(info.enh) })
     }
     rows.push({
@@ -654,6 +909,7 @@
     rows.push({ label: '개수', value: String(info.count) + ' / ' + String(maxStackOf(info)), color: COL.value })
     if (info.lock) rows.push({ label: '잠금', value: '잠김 (강화·각인 금지)', color: COL.warn })
     info._rows = rows
+    info._rowsKey = rkey
     return rows
   }
 
@@ -710,10 +966,12 @@
     if (t.indexOf('강화') >= 0 && t.charAt(0) === '+') return true
     if (t.indexOf('잠김') >= 0) return true
     if (t.indexOf('각인 ') === 0) return true
-    // RpgWeapon_Client_v1.js 가 붙인 무기 규격 줄 — 카드의 전용 직업 · 필요 레벨 · 스킬 연동 줄로 옮겼다
+    // RpgWeapon_Client_v1.js · RpgGearStats_Client_v1.js 가 붙인 장비 규격 줄 —
+    // 카드 상단 표(전용 직업 · 필요 레벨 · RRPG 공격력/방어력 · 스킬 연동)로 옮겼다
     if (t.indexOf('[직업 제한]') >= 0) return true
-    if (t.indexOf('[필요 레벨]') >= 0) return true
+    if (t.indexOf('[필요 레벨') >= 0) return true      // [필요 레벨] · [필요 레벨 Lv.5] 둘 다
     if (t.indexOf('[공용 무기]') >= 0) return true
+    if (t.indexOf('[RRPG ') >= 0) return true          // [RRPG 공격력] · [RRPG 방어력] · [RRPG ...]
     // 커스텀 RPG 무기 설명 첫 줄 '도적 전용 · ★★★★★ · 바람' — 전용 직업 줄과 중복이라 뺀다
     if (t.indexOf('전용 · ★') >= 0) return true
     badges = badgeList(info)
@@ -802,18 +1060,26 @@
 
   function drawBody(g, font, info, plan, x, y) {
     var rows = plan.rows
+    var layouts = plan.rowLayouts || []
     var badges = plan.badges
-    var extras = plan.extras
+    var extraLines = plan.extraLines || []
     var i = 0
+    var j = 0
     var left = x + PADX
     var right = x + CARD_W - PADX
     var cy = y + 8
+    var lay = null
+    var vw = 0
 
     for (i = 0; i < rows.length; i++) {
-      drawTextScaled(g, font, rows[i].label, left, cy, 0.92, COL.label, true)
-      var vw = strW(font, String(rows[i].value)) * 0.92
-      drawTextScaled(g, font, rows[i].value, right - vw, cy, 0.92, rows[i].color, true)
-      cy += ROW_H
+      lay = layouts[i]
+      if (!lay) lay = rowLayoutOf(font, rows[i], CARD_W - PADX * 2)
+      drawTextScaled(g, font, lay.label, left, cy, lay.labelScale, COL.label, true)
+      for (j = 0; j < lay.valueLines.length; j++) {
+        vw = strW(font, lay.valueLines[j]) * lay.valueScale
+        drawTextScaled(g, font, lay.valueLines[j], right - vw, cy + j * ROW_H, lay.valueScale, rows[i].color, true)
+      }
+      cy += ROW_H * lay.valueLines.length
     }
 
     if (badges.length) {
@@ -834,10 +1100,10 @@
       }
     }
 
-    if (extras.length) {
+    if (extraLines.length) {
       cy += 3
-      for (i = 0; i < extras.length; i++) {
-        drawTextScaled(g, font, fitText(font, extras[i], CARD_W - PADX * 2), left, cy, 0.82, COL.dim, false)
+      for (i = 0; i < extraLines.length; i++) {
+        drawTextScaled(g, font, extraLines[i], left, cy, 0.82, COL.dim, false)
         cy += EXTRA_H
       }
     }
@@ -855,8 +1121,14 @@
   // 내용 높이 (테두리 위 여백 + 줄 + 장식)
   function bodyHeightOf(plan) {
     var h = 8 + plan.rows.length * ROW_H
+    var layouts = plan.rowLayouts || []
+    var extraLines = plan.extraLines || []
+    var i = 0
+    for (i = 0; i < layouts.length; i++) {
+      if (layouts[i].valueLines.length > 1) h += (layouts[i].valueLines.length - 1) * ROW_H
+    }
     if (plan.badges.length) h += 3 + plan.badges.length * BADGE_H
-    if (plan.extras.length) h += 3 + plan.extras.length * EXTRA_H
+    if (extraLines.length) h += 3 + extraLines.length * EXTRA_H
     if (plan.hint) h += 14
     return h
   }
@@ -866,16 +1138,27 @@
   //  그래도 넘치면 카드 전체를 줄여 그린다(plan.scale).
   //  등급·강화·각인 배지는 정보의 핵심이라 가능한 한 그대로 남긴다.
   function buildPlan(info, font, maxH) {
-    var plan = { rows: rowsOf(info), badges: badgeList(info), extras: [], h: 0, bodyH: 0, hint: true, scale: 1 }
+    var plan = {
+      rows: rowsOf(info), rowLayouts: [], badges: badgeList(info), extras: [], extraLines: [],
+      h: 0, bodyH: 0, hint: true, scale: 1
+    }
     var list = LAST_EXTRA.key === info.key ? LAST_EXTRA.lines : []
+    var maxW = CARD_W - PADX * 2
     var i = 0
-    for (i = 0; i < list.length; i++) plan.extras.push(list[i])
+    var j = 0
+    var wrapped = []
+    for (i = 0; i < plan.rows.length; i++) plan.rowLayouts.push(rowLayoutOf(font, plan.rows[i], maxW))
+    for (i = 0; i < list.length; i++) {
+      plan.extras.push(list[i])
+      wrapped = wrapText(font, list[i], maxW / 0.82)
+      for (j = 0; j < wrapped.length; j++) plan.extraLines.push(wrapped[j])
+    }
     var guard = 0
     plan.bodyH = bodyHeightOf(plan)
     plan.h = BODY_Y + plan.bodyH + BOTTOM_PAD
-    while (plan.h > maxH && plan.extras.length && guard < 30) {
+    while (plan.h > maxH && plan.extraLines.length && guard < 80) {
       guard++
-      plan.extras.pop()
+      plan.extraLines.pop()
       plan.bodyH = bodyHeightOf(plan)
       plan.h = BODY_Y + plan.bodyH + BOTTOM_PAD
     }
@@ -1141,10 +1424,14 @@
     if (typeof global !== 'undefined' && global && global.ForgeShared) {
       global.ForgeShared.tooltipDebug = {
         weaponInfoOf: weaponInfoOf,
+        rrpgStatsOf: rrpgStatsOf,
+        armorInfoOf: armorInfoOf,
+        levelRowOf: levelRowOf,
         rowsOf: rowsOf,
         subtitleOf: subtitleOf,
         shouldDropLine: shouldDropLine,
         extrasOf: extrasOf,
+        wrapText: wrapText,
         infoOf: infoOf,
         gradeIds: GRADE_IDS
       }
