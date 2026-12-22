@@ -561,7 +561,28 @@
     }
   }
   function drawSkillIcon(g, id, x, y) {
-    var ic = ICONS[String(id || '')]
+    var key = String(id || '')
+    var ic = ICONS[key]
+    if (!ic) {
+      // 2026-12-23: 자세 트리 스킬(_greatsword·_longbow·_dual·_tome·_fan)은 아이콘 표에 없다 —
+      //   같은 계열 기본 스킬(baseId)의 아이콘을 그대로 쓴다(없으면 예전처럼 금색 다이아몬드).
+      var base = key
+      var sfx = ['_greatsword', '_longbow', '_dual', '_tome', '_fan']
+      for (var si = 0; si < sfx.length; si++) {
+        var sf = sfx[si]
+        if (base.length > sf.length && base.substring(base.length - sf.length) === sf) { base = base.substring(0, base.length - sf.length); break }
+      }
+      ic = ICONS[base]
+      if (!ic) {
+        try {
+          var SKd = (typeof global !== 'undefined' && global) ? global.RpgSkill : null
+          if (SKd && typeof SKd.byId === 'function') {
+            var sd = SKd.byId(key)
+            if (sd && sd.baseId) ic = ICONS[String(sd.baseId)]
+          }
+        } catch (eIcon) {}
+      }
+    }
     if (!ic) {
       // 아이콘 정의가 없는 스킬은 금색 다이아몬드로 대신한다
       drawDiamond(g, x + 6, y + 6, 4, C.gold)

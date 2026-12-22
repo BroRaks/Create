@@ -86,10 +86,10 @@ global.RpgSkill = (function () {
     //   · 두 트리의 합계 피해량·마나는 기존 밸런스와 비슷하게 맞췄다.
     {
       id: 'backstab', baseId: 'backstab', style: 'single', job: 'rogue', slot: 0, name: '암살 일격', unlock: 1,
-      trigger: 'behind_attack', triggerShort: '적 뒤에서 공격', triggerLong: '적의 등 뒤(시야 110° 밖)에서 공격 — 암살 일격',
+      trigger: 'behind_attack', triggerShort: '적 뒤에서 공격', triggerLong: '적의 등 뒤(시야 110° 밖)에서 공격 — 암살 일격 (지정 키로 쓰면 보는 중인 적 1명에게 즉시 암살 강타)',
       cooldownMs: 4000, cooldownSec: 4, manaCost: 8,
       coef: 1.8, manaPower: 0, range: 4, radius: 0, knockback: 0, hits: 1, fxStyle: 'single',
-      effectShort: '배후 추가 피해 180% · 진홍 관통 섬광', effectLong: '적의 뒤에서 공격하면 일반 공격에 공격력 180% 추가 피해 — 굵은 단일 진홍 관통 섬광'
+      effectShort: '배후 추가 피해 180% · 진홍 관통 섬광', effectLong: '적의 뒤에서 공격하면 일반 공격에 공격력 180% 추가 피해 — 굵은 단일 진홍 관통 섬광 (지정 키로 쓰면 바라보는 적 1명에게 즉시 같은 180% 암살 강타)'
     },
     {
       id: 'shadow_step', baseId: 'shadow_step', style: 'single', job: 'rogue', slot: 1, name: '그림자 잠행', unlock: 5,

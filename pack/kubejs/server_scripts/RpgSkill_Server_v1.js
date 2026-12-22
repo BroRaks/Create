@@ -1519,12 +1519,40 @@
     }
     return false
   }
-  // 단도 · 암살 일격 — 발동 순간 예약해 두고, 같은 공격의 beforeHurt 에서 추가 피해를 얹는다
+  // 단도 · 암살 일격 — 적 뒤 공격(공격 이벤트에서 함께 발동)이면 같은 공격의 beforeHurt 에서 추가 피해를 얹는다.
+  //   2026-12-23 수정: 지정 단축키(또는 즉시 발동)로 쓸 때는 예약만 걸고 끝내지 않고 고른 대상을 그 자리에서 때린다.
+  //   (예약만 걸면 쿨타임·마나만 차감되고 0.9초 안에 그 대상을 때리지 못하면 아무 일도 일어나지 않아
+  //    "스킬 써도 쿨만 돌고 안 써지는" 증상이 났다 — 키 발동은 즉시 암살 강타 180%)
+  function backstabStrikeFx(p, target, bonus) {
+    var tx = Number(target.x), ty = Number(target.y), tz = Number(target.z)
+    try { if (typeof p.swing === 'function') p.swing() } catch (eSw) {}
+    try {
+      var tc = bodyCenter(target)
+      if (tc) {
+        fxParticle(p, 'CRIT', tc.x, tc.y, tc.z, 14, 0.4, 0.5, 0.4, 0.25)
+        fxParticle(p, 'DAMAGE_INDICATOR', tc.x, tc.y, tc.z, 4, 0.3, 0.4, 0.3, 0.1)
+        tx = tc.x; ty = tc.y; tz = tc.z
+      }
+    } catch (eTc) {}
+    fxAt(p, 'ENTITY_PLAYER_ATTACK_CRIT', 1.1, 0.9, tx, ty, tz)
+    fxEmit(p, 'backstab', 'hit', { style: 'single', target: target, bonus: bonus, x: tx, y: ty, z: tz })
+  }
   function castBackstabMark(p, jobId, skill, ctx, now) {
     var target = null
     try { target = ctx ? ctx.target : null } catch (e0) {}
     if (!target) return false
     var bonus = powerOf(p, jobId, skill)
+    var src = ''
+    try { src = String(ctx && ctx.source ? ctx.source : '') } catch (eSrc) {}
+    if (src !== 'attack') {
+      // 지정 키 즉시 발동 — 고른 대상을 바로 베어 추가 피해를 지금 넣는다
+      if (!isAttackableMob(p, target)) return false
+      if (!(bonus > 0)) return false
+      if (!hurtTarget(p, target, bonus, 0)) return false
+      backstabStrikeFx(p, target, bonus)
+      try { p.displayClientMessage(Text.of('§e[스킬] ' + String(skill.name || '암살 일격') + ' — 추가 피해 +' + (Math.round(bonus * 10) / 10)), true) } catch (eMsg) {}
+      return true
+    }
     BACKSTAB[uuidStr(p)] = {
       until: now + S.BACKSTAB_WINDOW_MS,
       targetId: entityIdNum(target),
@@ -1629,7 +1657,12 @@
       warnOnce('cast_' + skill.id, eCast)
       ok = false
     }
-    if (!ok) return 'fail'
+    if (!ok) {
+      // 2026-12-23: 발동 실패(예외·대상 없음·효과 미발생)는 절대 무음으로 넘기지 않는다 — 쿨타임·마나는 그대로 유지
+      sayThrottle(p, 'castfail_' + skill.id, '§c[스킬] ' + String(skill.name || skill.id) + ' — 발동하지 못했어요.', 900)
+      return 'fail'
+    }
+    // 성공(ok === true)했을 때에만 쿨타임·마나를 차감한다
     setCooldown(p, skill)
     if (cost > 0) setMana(p, Math.max(0, manaOf(p) - cost))
     var suffix = cost > 0 ? (' · 마나 -' + cost) : ''
@@ -1796,7 +1829,7 @@
       var rsh = resolveShamanSkill(p, skill)
       if (rsh) skill = rsh
     }
-    var ctx = {}
+    var ctx = { source: 'key' }
     var base = String(skill.baseId || skill.id || '')
     var needTarget = (base === 'backstab') || (base === 'abyss_exec') || (skill.id === 'venom_flurry')
     // 법사 — 마도서 단일 스킬(연쇄 섬전 · 아르카나 집중포 · 종말의 마도서)은 대상이 있어야 발동한다
@@ -1869,7 +1902,7 @@
     if (!trig) return
     var skill = skillForTrigger(jobId, trig, p)
     if (!skill) return
-    tryCast(p, skill, { target: target }, 'attack')
+    tryCast(p, skill, { target: target, source: 'attack' }, 'attack')
   }
 
   // ── 이벤트: 우클릭 (RightClickItem / RightClickBlock) ────────────
@@ -1951,7 +1984,7 @@
     if (!trig) return
     var skill = skillForTrigger(jobId, trig, p)
     if (!skill) return
-    var res = tryCast(p, skill, {}, 'right')
+    var res = tryCast(p, skill, { source: 'right' }, 'right')
     if (res === 'ok') cancelUse(event, isBlock)
   }
 
