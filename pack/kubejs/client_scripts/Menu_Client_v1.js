@@ -761,20 +761,22 @@
     if (lx < x + w) fillRect(g, lx, y + 4, x + w - lx, 1, (0x556E6654 | 0))
   }
 
-  function drawCard(g, font, x, y, item, hov) {
-    if (hov) fillRect(g, x + 1, y + 3, CARD_W, CARD_H, C.shade)
-    if (!txNine(g, 'frame', hov ? 'cardHi' : 'card', x, y, CARD_W, CARD_H)) {
-      vgrad(g, x, y, CARD_W, CARD_H, hov ? C.paperHi : C.paper, C.paperDk)
-      boxBorder(g, x, y, CARD_W, CARD_H, C.line)
+  function drawCard(g, font, x, y, item, hov, cw) {
+    // cw: 한 줄에 카드가 5장 이상일 때만 줄인 카드 폭 (기본 CARD_W=78 · 기존 4장 줄은 그대로)
+    var cardW = (cw && cw > 0) ? cw : CARD_W
+    if (hov) fillRect(g, x + 1, y + 3, cardW, CARD_H, C.shade)
+    if (!txNine(g, 'frame', hov ? 'cardHi' : 'card', x, y, cardW, CARD_H)) {
+      vgrad(g, x, y, cardW, CARD_H, hov ? C.paperHi : C.paper, C.paperDk)
+      boxBorder(g, x, y, cardW, CARD_H, C.line)
     }
     if (hov) {
-      fillRect(g, x + 2, y + 2, CARD_W - 4, CARD_H - 4, C.wash)
-      boxBorder(g, x, y, CARD_W, CARD_H, C.sage)
-      boxBorder(g, x + 1, y + 1, CARD_W - 2, CARD_H - 2, C.sageHi)
-      fillRect(g, x + 6, y + 2, CARD_W - 12, 1, (0x88FFF7E8 | 0))
+      fillRect(g, x + 2, y + 2, cardW - 4, CARD_H - 4, C.wash)
+      boxBorder(g, x, y, cardW, CARD_H, C.sage)
+      boxBorder(g, x + 1, y + 1, cardW - 2, CARD_H - 2, C.sageHi)
+      fillRect(g, x + 6, y + 2, cardW - 12, 1, (0x88FFF7E8 | 0))
     }
     var isz = 32
-    var ix = x + Math.round((CARD_W - isz) / 2)
+    var ix = x + Math.round((cardW - isz) / 2)
     var iy = y + 7
     var ok = false
     if (item.atlas === 'voice') ok = txVoiceIcon(g, item.icon, ix, iy, isz)
@@ -782,8 +784,8 @@
     if (!ok) {
       roundRect(g, ix + 6, iy + 6, isz - 12, isz - 12, 3, C.sage, C.sageDk)
     }
-    var label = fit(font, item.label, CARD_W - 10)
-    drawCenterStr(g, font, label, x + Math.round(CARD_W / 2), y + CARD_H - 16,
+    var label = fit(font, item.label, cardW - 8)
+    drawCenterStr(g, font, label, x + Math.round(cardW / 2), y + CARD_H - 16,
       hov ? C.ink : C.inkSoft, false)
   }
 
@@ -844,6 +846,16 @@
     drawCenterStr(g, font, '누르면 바로 적용 · 이 PC에 저장', PANEL_X + PANEL_W / 2, PANEL_Y + PANEL_H - 14, C.inkFaint, false)
   }
 
+  // 한 줄 카드 폭/간격 — 카드가 4장 이하면 기존 그대로(78/6), 5장 이상이면 GRID_W 안에 들어가게 줄인다
+  //   (2026-12-22 '물고기 판매' 카드 추가로 '소통 · 경제'가 5장이 됐다 — 다른 줄은 모양 그대로)
+  function rowCardMetrics(count) {
+    if (!(count > 4)) return { w: CARD_W, gap: CARD_GAP }
+    var gap = 4
+    var w = Math.floor((GRID_W - gap * (count - 1)) / count)
+    if (w < 48) w = 48
+    return { w: w, gap: gap }
+  }
+
   function drawMenuBody(g, font, mx, my, pushClick) {
     var cats = MC.CATEGORIES
     var c = 0
@@ -854,20 +866,22 @@
       var top = CARD_TOP_Y[c] !== undefined ? CARD_TOP_Y[c] : (54 + c * 82)
       drawSectionTitle(g, font, GRID_X, titleY, cats[c].label, GRID_W)
       var items = cats[c].items
+      var met = rowCardMetrics(items.length)
       for (i = 0; i < items.length; i++) {
-        var x = GRID_X + i * (CARD_W + CARD_GAP)
-        if (hit(mx, my, x, top, CARD_W, CARD_H)) { hoverCard = { item: items[i], x: x, y: top }; continue }
-        drawCard(g, font, x, top, items[i], false)
+        var x = GRID_X + i * (met.w + met.gap)
+        if (hit(mx, my, x, top, met.w, CARD_H)) { hoverCard = { item: items[i], x: x, y: top, w: met.w }; continue }
+        drawCard(g, font, x, top, items[i], false, met.w)
       }
     }
-    if (hoverCard) drawCard(g, font, hoverCard.x, hoverCard.y, hoverCard.item, true)
+    if (hoverCard) drawCard(g, font, hoverCard.x, hoverCard.y, hoverCard.item, true, hoverCard.w)
 
     for (c = 0; c < cats.length; c++) {
       var top2 = CARD_TOP_Y[c] !== undefined ? CARD_TOP_Y[c] : (54 + c * 82)
       var items2 = cats[c].items
+      var met2 = rowCardMetrics(items2.length)
       for (i = 0; i < items2.length; i++) {
-        var x2 = GRID_X + i * (CARD_W + CARD_GAP)
-        pushClick(x2, top2, CARD_W, CARD_H, 'card:' + items2[i].id)
+        var x2 = GRID_X + i * (met2.w + met2.gap)
+        pushClick(x2, top2, met2.w, CARD_H, 'card:' + items2[i].id)
       }
     }
 
@@ -1345,6 +1359,18 @@
     var t = String(id || '')
     if (t === 'rules') { playSfxSet('tab'); return openScreen('rules') }
     if (t === 'keys') { playSfxSet('tab'); return openScreen('keys') }
+    if (t === 'fishsale') {
+      // 메뉴 › 물고기 판매 — Fishing_Client_v1.js 의 전용 판매 화면으로 넘긴다
+      playSfxSet('click')
+      try {
+        var fishCore = (typeof global !== 'undefined' && global) ? global.FishingCore : null
+        if (fishCore && fishCore.cli && typeof fishCore.cli.openSell === 'function') {
+          closeScreenNow()
+          if (fishCore.cli.openSell()) return true
+        }
+      } catch (eFishSale) { console.error(logTag + '물고기 판매 화면 열기 실패: ' + eFishSale) }
+      return false
+    }
     playSfxSet('click')
     if (t === 'map') return openContinentMap()
     if (t === 'voice') {

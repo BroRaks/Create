@@ -82,7 +82,8 @@ global.MenuCore = (function () {
         { id: 'mail', label: '우편함', icon: 'mail' },
         { id: 'attendance', label: '출석', icon: 'calendar' },
         { id: 'exchange', label: '거래소', icon: 'scales' },
-        { id: 'ranking', label: '랭킹', icon: 'crown' }
+        { id: 'ranking', label: '랭킹', icon: 'crown' },
+        { id: 'fishsale', label: '물고기 판매', icon: 'coin' }
       ]
     },
     {
