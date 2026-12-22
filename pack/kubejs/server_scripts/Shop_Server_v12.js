@@ -1,6 +1,17 @@
 // kubejs/server_scripts/Shop_Server_v12.js
 // 이전 Shop_Server_v11.js 는 지우고 넣어 주세요. (Shop_Shared_v2.js / Shop_Client_v21.js 와 함께 사용)
 //
+// ── v26 (2026-12-22) — 강화 재료 5종 구매가 인하 (카탈로그 v25 → v26) ─────────
+//   형락님: "지금도 강화하는데 너무 빡세네" ("농사로는 얼마나 걸려 강화하는데")
+//   1) 강화 재료 5종('enhance' 카테고리)의 구매가(buyPrice)만 인하 — 매입가(sellPrice) 0 은 그대로.
+//      강화석 5,000→2,500 · 마력 결정 15,000→7,500 · 성공률 보석 50,000→20,000 ·
+//      하락 방지권 80,000→30,000 · 파괴 방지석 150,000→50,000
+//   2) 다른 572종의 가격·매입가/구매가 비율·재고·시세 등은 v25 그대로다.
+//      (강화 골드 곡선 완만화는 startup Forge_Shared_v5.js v19 에서 함께 했다)
+//   3) 기존 월드 자동 이관: shop_catalog_ver < 26 이고 저장값이 V25_PRICE_SNAPSHOT([0, oldBuy]) 그대로인
+//      강화 재료만 새 가격으로 내린다. 관리자가 고친 가격은 보존하고, 이미 26 이상이면 다시 돌지 않는다(멱등).
+//   4) 강화 재료 5종은 모두 sellPrice 0 — 사서 되팔거나 제작해 파는 차익 0건(백업 복원 규칙도 그대로).
+//
 // ── v25 (2026-12-22) — 상점 매입가 전반 5배 상향 (카탈로그 v24 → v25) ─────────
 //   형락님: "상점 경제 강화비용생각해서 수정해보자" · "사람들 돈이 벌려야 강화다던하니까"
 //   1) 매입가(sellPrice) > 0 품목 전부 ×5 · 구매가(buyPrice) > 0 품목도 같은 비율 ×5.
@@ -445,6 +456,9 @@
   //     · 직업 1회 선택 제한과 함께 생기는 유일한 직업 변경 수단 — 기존 상점 이관 때 없는 품목만 추가된다.
   //   23 (2026-12-21) — 스탯 초기화권(kubejs:stat_reset_ticket) 판매 추가 (기타 탭 · 50,000원 · 판매 전용 아님).
   //     · 무료 스탯 초기화 제거 뒤 스탯 재분배 수단 — 직업 초기화권(120,000원)보다 낮은 가격.
+  //   26 (2026-12-22) — 강화 재료 5종 구매가 인하(강화 골드 1.35배 곡선과 함께).
+  //     · 강화석 2,500 · 마력 결정 7,500 · 성공률 보석 20,000 · 하락 방지권 30,000 · 파괴 방지석 50,000 (매입 0 그대로)
+  //     · V25_PRICE_SNAPSHOT([0, oldBuy]) 그대로인 강화 재료만 이관 — 관리자 수정본은 보존한다.
   //   25 (2026-12-22) — 매입가 전반 5배 상향 + 구매가 같은 비율 상향, 150% 숙련 기준 가공 차익 전수 차단.
   //     · 장비 구매가·강화 재료 구매가·유리판 판매 불가·판매 전용 구매 불가는 그대로.
   //     · V24_PRICE_SNAPSHOT 으로 v24 에서 손대지 않은 품목만 이관하고 관리자 수정본은 보존한다.
@@ -452,7 +466,7 @@
   //     · v22/v23 으로 카탈로그·기존 월드 상점에 들어간 직업/스탯 초기화권을 지운다.
   //     · 아이템 자체·우클릭 기능·/give 는 그대로 — 판매만 멈춘다. 뺀 id 번호는 다시 쓰지 않는다.
   // ══════════════════════════════════════════════════════════════
-  var CATALOG_VERSION = 25
+  var CATALOG_VERSION = 26
   var CATALOG_KEY = 'shop_catalog_ver'
 
   // v24 — 상점 판매 목록에서 빼는 초기화권 2종
@@ -897,12 +911,12 @@
     ['minecraft:iron_sword', 1, 450, 8000, 'weapon', 'common'],
     ['minecraft:diamond_pickaxe', 1, 3500, 12500, 'tool', 'rare'],
     ['minecraft:diamond_sword', 1, 2500, 12500, 'weapon', 'rare'],
-    // ── 강화 재료 (5종) — v16: 카테고리 'enhance'(강화) 로 이동 ──
-    ['kubejs:enhance_stone', 1, 0, 5000, 'enhance', 'uncommon'],
-    ['kubejs:magic_crystal', 1, 0, 15000, 'enhance', 'rare'],
-    ['kubejs:luck_gem', 1, 0, 50000, 'enhance', 'rare'],
-    ['kubejs:down_protect', 1, 0, 80000, 'enhance', 'rare'],
-    ['kubejs:protect_stone', 1, 0, 150000, 'enhance', 'epic'],
+    // ── 강화 재료 (5종) — v16: 카테고리 'enhance'(강화) 로 이동 · v26: 구매가 인하 ──
+    ['kubejs:enhance_stone', 1, 0, 2500, 'enhance', 'uncommon'],
+    ['kubejs:magic_crystal', 1, 0, 7500, 'enhance', 'rare'],
+    ['kubejs:luck_gem', 1, 0, 20000, 'enhance', 'rare'],
+    ['kubejs:down_protect', 1, 0, 30000, 'enhance', 'rare'],
+    ['kubejs:protect_stone', 1, 0, 50000, 'enhance', 'epic'],
     // (v22/v23 초기화권 2종은 v24 에서 상점 판매 목록에서 빠졌다 — 아이템·우클릭 기능·/give 는 그대로)
     // ══════════════════════════════════════════════════════════════
     // v17 — 모드 아이템: 요리·식품 가공식품 217종('food') + 연결 유리 119종('block')
@@ -1261,6 +1275,16 @@
     ['connectedglass:scratched_glass_yellow_pane', 1, 0, 3, 'block', 'common'], // Scratched Yellow Stained Glass Pane
   ]
 
+
+  // v26 — v25 강화 재료 5종 기본값 스냅샷 [매입가(sell), 구매가(buy)]
+  //   v26 이관에서 '저장된 값이 이 스냅샷 그대로 = 관리자가 손대지 않은 강화 재료'일 때만 새 구매가로 내린다.
+  var V25_PRICE_SNAPSHOT = {
+    'kubejs:enhance_stone': [0, 5000],
+    'kubejs:magic_crystal': [0, 15000],
+    'kubejs:luck_gem': [0, 50000],
+    'kubejs:down_protect': [0, 80000],
+    'kubejs:protect_stone': [0, 150000]
+  }
 
   // v25 — v24 카탈로그 기본값 스냅샷 [매입가(sell), 구매가(buy)] (577종 전부)
   //   v25 이관에서 '저장된 값이 이 스냅샷 그대로 = 관리자가 손대지 않은 품목'일 때만 새 v25 가격으로 올린다.
@@ -1929,6 +1953,9 @@
       for (var p25 = 0; p25 < shop.length; p25++) {
         var e25 = shop[p25]
         var id25 = String(e25.itemId)
+        // v26: 강화 재료 5종은 v25 5배 상향 대상이 아니라 아래 v26 인하 규칙에서 따로 처리한다
+        //   (v24 월드가 v26으로 바로 올라와도 '5배 상향' 로그에 섞이지 않게)
+        if (ENHANCE_ITEM_IDS[id25]) continue
         var prev25 = V24_PRICE_SNAPSHOT[id25]
         if (!prev25) continue
         var row25 = catalogRowOf(id25)
@@ -1958,6 +1985,42 @@
       }
     }
 
+    // ══════════════════════════════════════════════════════════════
+    // v26 (2026-12-22) — 강화 재료 5종 구매가 인하 (카탈로그 v26 · 강화 골드 1.35배 곡선)
+    //   형락님: "지금도 강화하는데 너무 빡세네" ("농사로는 얼마나 걸려 강화하는데")
+    //   · 강화 재료 5종('enhance')의 구매가만 인하한다 — 매입가(sellPrice) 0 은 그대로.
+    //     강화석 5,000→2,500 · 마력 결정 15,000→7,500 · 성공률 보석 50,000→20,000 ·
+    //     하락 방지권 80,000→30,000 · 파괴 방지석 150,000→50,000
+    //   · 저장값이 v25 스냅샷 [0, oldBuy] 그대로(관리자가 손대지 않음)일 때만 바꾼다.
+    //     관리자가 화면에서 직접 고친 가격은 그대로 보존한다.
+    //   · shop_catalog_ver 가 이미 26 이상이면 이 블록은 다시 돌지 않는다(중복 인하 없음 · 멱등).
+    // ══════════════════════════════════════════════════════════════
+    var cut26 = []
+    var kept26 = []
+    if (ver < 26) {
+      for (var p26 = 0; p26 < shop.length; p26++) {
+        var e26 = shop[p26]
+        var id26 = String(e26.itemId)
+        var prev26 = V25_PRICE_SNAPSHOT[id26]
+        if (!prev26) continue
+        var row26 = catalogRowOf(id26)
+        if (!row26) continue
+        var sell26 = Math.floor(Number(e26.sellPrice) || 0)
+        var buy26 = Math.floor(Number(e26.buyPrice) || 0)
+        var wantSell26 = Math.max(0, Math.floor(Number(row26[2]) || 0))
+        var wantBuy26 = Math.max(0, Math.floor(Number(row26[3]) || 0))
+        if (sell26 === wantSell26 && buy26 === wantBuy26) continue
+        if (sell26 !== prev26[0] || buy26 !== prev26[1]) {
+          // 관리자가 직접 고친 가격 — 건드리지 않는다
+          kept26.push(id26.replace('kubejs:', '') + ' ' + buy26 + '/' + sell26)
+          continue
+        }
+        cut26.push(id26.replace('kubejs:', '') + ' ' + buy26 + ' → ' + wantBuy26)
+        e26.sellPrice = wantSell26
+        e26.buyPrice = wantBuy26
+      }
+    }
+
     saveShop(server, shop)
     root.putInt(CATALOG_KEY, CATALOG_VERSION)
     console.info('[Shop] 카탈로그 v' + CATALOG_VERSION + ' 이관 완료 — 상품 ' + shop.length + '종 / 개당 전환 ' +
@@ -1969,7 +2032,8 @@
       '종 / 판매 전용 매입가 보정 ' + fixedSellOnly.length + '종 / 빵 매입가 복구 ' + breadRestored.length + '종 / ' +
       '원목 구매가 상향 ' + logUp.length + '종 / 엔더 진주 판매 전용 ' + pearlSellOnly.length + '종 / ' +
       '모드 음식 판매 전용 ' + modFoodSellOnly.length + '종 / 초기화권 제외 ' + removedResetTickets.length + '종 / ' +
-      'v25 매입가·구매가 5배 상향 ' + raise25.length + '종 / v25 구매 전용 전환 ' + po25.length + '종' +
+      'v25 매입가·구매가 5배 상향 ' + raise25.length + '종 / v25 구매 전용 전환 ' + po25.length + '종 / ' +
+      'v26 강화 재료 구매가 인하 ' + cut26.length + '종' +
       (missing.length > 0 ? (' / 이 팩에 없어 건너뜀: ' + missing.join(', ')) : ''))
     if (unitFixed.length > 0) console.info('[Shop] 개당 전환 → ' + unitFixed.join(' | '))
     if (refreshed.length > 0) console.info('[Shop] 기본 가격 갱신 → ' + refreshed.join(' | '))
@@ -2008,6 +2072,8 @@
       console.info('[Shop] v25 가격은 관리자 수정본이라 그대로 둠 ' + kept25.length + '종 → ' + k25Head + k25Tail)
     }
     if (po25.length > 0) console.info('[Shop] v25 촉매 차익 차단 → 구매 전용 전환 → ' + po25.join(' | '))
+    if (cut26.length > 0) console.info('[Shop] v26 강화 재료 구매가 인하 → ' + cut26.join(' | '))
+    if (kept26.length > 0) console.info('[Shop] v26 강화 재료 가격은 관리자 수정본이라 그대로 둠 → ' + kept26.join(' | '))
     // 이관이 끝난 뒤 가격 위생(사서 되팔기·같은 품목 두 줄) 검사 결과를 로그로 남긴다
     var audit = auditShopPrices(shop)
     if (audit.length > 0) console.warn('[Shop] 가격 점검에서 확인이 필요한 품목: ' + audit.join(' | '))
