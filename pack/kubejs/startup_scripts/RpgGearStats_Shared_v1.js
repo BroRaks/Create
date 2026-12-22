@@ -1,0 +1,335 @@
+// kubejs/startup_scripts/RpgGearStats_Shared_v1.js
+// ⚔️ RRPG 장비 공격력·방어력 분리 계산 — 공용 정의 (v1 · 2026-12-22)
+//
+//   사용자 요청: "생활에서 바닐라 무기 방어구 공격력 방어력은 그냥두고
+//                RRPG에서는 따로 계산하게 만들어줘"
+//
+// ── 규칙 ─────────────────────────────────────────────────────────
+//   · 생활 월드(및 RRPG 밖 모든 차원)는 아무것도 바꾸지 않는다.
+//     바닐라 무기·방어구의 공격력·방어력·방어강도·넉백 저항은 바닐라 그대로다.
+//   · RRPG 차원(kubejs:rrpg)에서는 장비의 바닐라 기본 공격력·방어력을 그대로 쓰지 않고
+//     아래 RRPG 전용 공식으로 다시 계산한 값만 전투에 반영한다.
+//
+// ── RRPG 공격력 (무기) ───────────────────────────────────────────
+//   · 일반 무기(바닐라·모드):  RRPG 공격력 = 1 + (바닐라 총 공격력 − 1) × 0.8
+//       나무검 4 → 3.4 · 돌검 5 → 4.2 · 철/금검 6 → 5.0 · 다이아검 7 → 5.8 · 네더라이트검 8 → 6.6
+//     (플레이어 기본 1은 남기고, 무기가 더하던 몫만 0.8배로 환산한다)
+//   · 커스텀 RPG 무기(RpgCustomWeapons):  표에 적은 atk 값을 그대로 RRPG 공격력으로 쓴다
+//       예) 제사의 춤검 9.4 · 아모스의 황혼궁 8.0
+//   · 도구(곡괭이·도끼·삽·괭이):  RRPG 공격력 1.0 (RRPG 도구 전투 피해 1 제한과 같음)
+//   · 그 밖의 아이템·빈손:  1.0
+//   · 기존 RRPG 보정(힘 스탯 ×0.4 · 직업 무기 보너스 + 레벨 곡선 · 장신구 · 물약 · 강화)은
+//     지금처럼 그 위에 더해진다. 바뀌는 것은 '무기가 바닐라로 더하던 몫'뿐이다.
+//
+// ── RRPG 원거리 공격력 (활·석궁·삼지창·궁수 무기) ──────────────────
+//   · 활(바닐라) 4.0 · 석궁 4.5 · 삼지창 5.5 · 커스텀 활은 표의 atk 그대로
+//   · 모드 원거리 무기는 바닐라 공격력이 있으면 1 + (바닐라 − 1)×0.8, 없으면 4.0
+//   · RRPG 투사체 피해 = (현재 RRPG 공격력 − 무기 몫) + RRPG 원거리 기본치
+//     → 힘·직업·장신구·물약·강화 보정은 그대로 얹히고, 무기 몫만 원거리 기본치로 바뀐다.
+//
+// ── RRPG 방어력 (방어구) ─────────────────────────────────────────
+//   · 바닐라 방어구:  RRPG 방어력 = 방어력 + 방어강도 × 0.5
+//       가죽 세트 7 → 7.0 · 사슬 12 → 12.0 · 철 15 → 15.0 · 금 11 → 11.0
+//       다이아 세트 20 + 강도 8×0.5 → 24.0 · 네더라이트 20 + 강도 12×0.5 → 26.0
+//   · 직업 전용 방어구(RpgJob):  해당 직업이 RRPG에서 입을 때만 직업별 목표 방어력
+//       전사 [2,3,2,1]=8 · 도적 [1,2,1,1]=5 · 궁수 [1,3,1,1]=6 · 법사 [1,1,1,1]=4 · 도사 [1,2,1,1]=5
+//       다른 직업·무직이 입으면 0 (기존 규칙과 같음).
+//   · 물약 방어력(+4)·강화 방어력 등 ARMOR 속성에 붙는 RRPG 보너스도 합산된다.
+//   · 피해 감소 = RRPG 방어력 / (RRPG 방어력 + 25), 최대 75% (고방어력 클램프)
+//       0 → 0% · 7 → 22% · 15 → 38% · 24 → 49% · 26 → 51% · 100 → 80%→상한 75%
+//     RRPG 방어력이 0이면 감소 없음, 음수는 0으로 본다. 피해는 최소 0.1 밑으로 내려가지 않는다.
+//   · 넉백 저항 = min(0.5, RRPG 방어력 × 0.01)  (방어구의 바닐라 넉백 저항은 대체)
+//   · 바닐라 방어력·방어강도 속성은 RRPG에서 0으로 막아 바닐라 경감 공식이 두 번 걸리지 않게 한다.
+//
+//   채널: rpg:gear (서버 → 클라 플레이어 RRPG 장비 수치)
+//   ※ startup 파일이라 바꾸면 게임을 "재시작"해야 적용됩니다.
+//   Rhino 규칙: var 만 · 화살표 함수/템플릿 금지 · 8자리 색은 |0.
+global.RpgGearStats = (function () {
+  var VERSION = 1
+  var DIM = 'kubejs:rrpg'
+  var CH_SYNC = 'rpg:gear'
+
+  var ATK_SCALE = 0.8          // 일반 무기 바닐라 공격력을 RRPG로 옮기는 배율
+  var ARMOR_TO_DEF = 1.0       // 바닐라 방어력 → RRPG 방어력
+  var TOUGHNESS_TO_DEF = 0.5   // 바닐라 방어강도 → RRPG 방어력
+  var DR_K = 25                // RRPG 피해 감소 곡선: def / (def + 25)
+  var DR_MAX = 0.75            // 최대 피해 감소 75%
+  var MIN_DAMAGE = 0.1         // 방어 경감 뒤 최소 피해
+  var KB_PER_DEF = 0.01        // RRPG 넉백 저항 = def × 0.01
+  var KB_MAX = 0.5
+  var LEATHER_BASE = [1, 3, 2, 1]
+
+  // 바닐라 무기 총 공격력(플레이어 기본 1 포함) — 아이템 속성을 못 읽을 때 쓰는 대체 표.
+  var VANILLA_WEAPON_TOTAL = {
+    'minecraft:wooden_sword': 4, 'minecraft:stone_sword': 5, 'minecraft:iron_sword': 6,
+    'minecraft:golden_sword': 6, 'minecraft:diamond_sword': 7, 'minecraft:netherite_sword': 8,
+    'minecraft:wooden_axe': 7, 'minecraft:stone_axe': 9, 'minecraft:iron_axe': 9,
+    'minecraft:golden_axe': 9, 'minecraft:diamond_axe': 9, 'minecraft:netherite_axe': 10,
+    'minecraft:wooden_pickaxe': 2, 'minecraft:stone_pickaxe': 3, 'minecraft:iron_pickaxe': 4,
+    'minecraft:golden_pickaxe': 4, 'minecraft:diamond_pickaxe': 5, 'minecraft:netherite_pickaxe': 6,
+    'minecraft:wooden_shovel': 2.5, 'minecraft:stone_shovel': 3.5, 'minecraft:iron_shovel': 4.5,
+    'minecraft:golden_shovel': 4.5, 'minecraft:diamond_shovel': 5.5, 'minecraft:netherite_shovel': 6.5,
+    'minecraft:wooden_hoe': 1, 'minecraft:stone_hoe': 1, 'minecraft:iron_hoe': 1,
+    'minecraft:golden_hoe': 1, 'minecraft:diamond_hoe': 1, 'minecraft:netherite_hoe': 1,
+    'minecraft:trident': 9, 'minecraft:mace': 6, 'minecraft:bow': 1, 'minecraft:crossbow': 1
+  }
+
+  // 바닐라 방어구 — 방어력(a) · 방어강도(t) · 넉백 저항(k) · 부위(s: 1 머리 2 가슴 3 다리 4 발)
+  var VANILLA_ARMOR = {
+    'minecraft:leather_helmet': { a: 1, t: 0, k: 0, s: 1 },
+    'minecraft:leather_chestplate': { a: 3, t: 0, k: 0, s: 2 },
+    'minecraft:leather_leggings': { a: 2, t: 0, k: 0, s: 3 },
+    'minecraft:leather_boots': { a: 1, t: 0, k: 0, s: 4 },
+    'minecraft:chainmail_helmet': { a: 2, t: 0, k: 0, s: 1 },
+    'minecraft:chainmail_chestplate': { a: 5, t: 0, k: 0, s: 2 },
+    'minecraft:chainmail_leggings': { a: 4, t: 0, k: 0, s: 3 },
+    'minecraft:chainmail_boots': { a: 1, t: 0, k: 0, s: 4 },
+    'minecraft:iron_helmet': { a: 2, t: 0, k: 0, s: 1 },
+    'minecraft:iron_chestplate': { a: 6, t: 0, k: 0, s: 2 },
+    'minecraft:iron_leggings': { a: 5, t: 0, k: 0, s: 3 },
+    'minecraft:iron_boots': { a: 2, t: 0, k: 0, s: 4 },
+    'minecraft:golden_helmet': { a: 2, t: 0, k: 0, s: 1 },
+    'minecraft:golden_chestplate': { a: 5, t: 0, k: 0, s: 2 },
+    'minecraft:golden_leggings': { a: 3, t: 0, k: 0, s: 3 },
+    'minecraft:golden_boots': { a: 1, t: 0, k: 0, s: 4 },
+    'minecraft:diamond_helmet': { a: 3, t: 2, k: 0, s: 1 },
+    'minecraft:diamond_chestplate': { a: 8, t: 2, k: 0, s: 2 },
+    'minecraft:diamond_leggings': { a: 6, t: 2, k: 0, s: 3 },
+    'minecraft:diamond_boots': { a: 3, t: 2, k: 0, s: 4 },
+    'minecraft:netherite_helmet': { a: 3, t: 3, k: 0.1, s: 1 },
+    'minecraft:netherite_chestplate': { a: 8, t: 3, k: 0.1, s: 2 },
+    'minecraft:netherite_leggings': { a: 6, t: 3, k: 0.1, s: 3 },
+    'minecraft:netherite_boots': { a: 3, t: 3, k: 0.1, s: 4 },
+    'minecraft:turtle_helmet': { a: 2, t: 0, k: 0, s: 1 },
+    'minecraft:elytra': { a: 0, t: 0, k: 0, s: 2 }
+  }
+
+  // 원거리 무기 RRPG 기본치(플레이어 기본 1 포함) — 바닐라 3종
+  var RANGED_BASE = {
+    'minecraft:bow': 4.0,
+    'minecraft:crossbow': 4.5,
+    'minecraft:trident': 5.5
+  }
+  var RANGED_PARTS = ['bow', 'crossbow', 'trident', 'gun', 'cannon', 'gatling', 'launcher', 'blowgun', 'sling']
+
+  function round1(v) { return Math.round(Number(v) * 10) / 10 }
+  function round2(v) { return Math.round(Number(v) * 100) / 100 }
+  function round3(v) { return Math.round(Number(v) * 1000) / 1000 }
+  function normId(itemId) {
+    if (itemId === undefined || itemId === null) return ''
+    return String(itemId).trim()
+  }
+  function customWeaponOf(id) {
+    try {
+      if (typeof global !== 'undefined' && global && global.RpgCustomWeapons && typeof global.RpgCustomWeapons.weaponOf === 'function') {
+        return global.RpgCustomWeapons.weaponOf(id)
+      }
+    } catch (e) {}
+    return null
+  }
+  function jobGearOf(id) {
+    try {
+      if (typeof global !== 'undefined' && global && global.RpgJob && typeof global.RpgJob.gearOf === 'function') {
+        return global.RpgJob.gearOf(id)
+      }
+    } catch (e) {}
+    return null
+  }
+  function isToolId(id) {
+    try {
+      if (typeof global !== 'undefined' && global && global.RpgWeapon && typeof global.RpgWeapon.isToolId === 'function') {
+        return !!global.RpgWeapon.isToolId(id)
+      }
+    } catch (e) {}
+    // RpgWeapon 이 아직 없을 때를 위한 최소 판정
+    var s = normId(id).toLowerCase()
+    if (!s) return false
+    var path = s.indexOf(':') >= 0 ? s.substring(s.indexOf(':') + 1) : s
+    return path.indexOf('pickaxe') >= 0 || path.indexOf('shovel') >= 0 || path.indexOf('hoe') >= 0 ||
+      path === 'axe' || path.substring(path.length - 4) === '_axe'
+  }
+
+  // 아이템 ID 만으로 아는 바닐라 총 공격력(플레이어 기본 1 포함). 모르면 1.
+  function vanillaWeaponTotalOf(itemId) {
+    var id = normId(itemId)
+    if (!id) return 1
+    var cw = customWeaponOf(id)
+    if (cw) {
+      var ca = Number(cw.atk)
+      return (isFinite(ca) && ca > 1) ? ca : 1
+    }
+    var v = VANILLA_WEAPON_TOTAL[id]
+    return v === undefined ? 1 : v
+  }
+
+  // 장비의 RRPG 공격력(무기 몫, 플레이어 기본 1 포함).
+  // measuredTotal: 서버·클라가 아이템 속성에서 읽은 바닐라 총 공격력(모르면 null).
+  function weaponAttack(itemId, measuredTotal) {
+    var id = normId(itemId)
+    if (!id) return 1
+    var cw = customWeaponOf(id)
+    if (cw) {
+      var ca = Number(cw.atk)
+      return (isFinite(ca) && ca > 1) ? round1(ca) : 1
+    }
+    if (isToolId(id)) return 1
+    var base = Number(measuredTotal)
+    if (!isFinite(base) || base < 1) base = vanillaWeaponTotalOf(id)
+    if (!(base > 1)) return 1
+    return round1(1 + (base - 1) * ATK_SCALE)
+  }
+
+  // 원거리 무기인가 — 커스텀 활 · 바닐라 활/석궁/삼지창 · 모드 발사 무기
+  function isRangedId(itemId) {
+    var id = normId(itemId)
+    if (!id) return false
+    var cw = customWeaponOf(id)
+    if (cw) return String(cw.kind || '') === 'bow'
+    if (RANGED_BASE[id] !== undefined) return true
+    var path = id.indexOf(':') >= 0 ? id.substring(id.indexOf(':') + 1).toLowerCase() : id.toLowerCase()
+    for (var i = 0; i < RANGED_PARTS.length; i++) {
+      if (path.indexOf(RANGED_PARTS[i]) >= 0) return true
+    }
+    return false
+  }
+  // 원거리 무기의 RRPG 기본 공격력(플레이어 기본 1 포함).
+  function rangedBaseOf(itemId, measuredTotal) {
+    var id = normId(itemId)
+    if (!id) return 4.0
+    var cw = customWeaponOf(id)
+    if (cw) {
+      var ca = Number(cw.atk)
+      return (isFinite(ca) && ca > 1) ? round1(ca) : 4.0
+    }
+    var fixed = RANGED_BASE[id]
+    if (fixed !== undefined) return fixed
+    var base = Number(measuredTotal)
+    if (!isFinite(base) || base < 1) base = vanillaWeaponTotalOf(id)
+    if (base > 1) return round1(1 + (base - 1) * ATK_SCALE)
+    return 4.0
+  }
+
+  // 방어구 부위(1 머리 2 가슴 3 다리 4 발) — 방어구가 아니면 0
+  function armorSlotOf(itemId) {
+    var id = normId(itemId)
+    if (!id) return 0
+    var gi = jobGearOf(id)
+    if (gi && gi.slot >= 1 && gi.slot <= 4) return gi.slot
+    var va = VANILLA_ARMOR[id]
+    if (va) return va.s
+    var path = id.indexOf(':') >= 0 ? id.substring(id.indexOf(':') + 1).toLowerCase() : id.toLowerCase()
+    if (path === 'turtle_helmet' || path.indexOf('helmet') >= 0 || path.indexOf('_hat') >= 0 || path.indexOf('_cap') >= 0 || path.indexOf('mask') >= 0) return 1
+    if (path.indexOf('chestplate') >= 0 || path.indexOf('elytra') >= 0 || path.indexOf('_robe') >= 0 || path.indexOf('_tunic') >= 0) return 2
+    if (path.indexOf('leggings') >= 0 || path.indexOf('_pants') >= 0) return 3
+    if (path.indexOf('boots') >= 0) return 4
+    return 0
+  }
+  // 바닐라 방어구의 원래 수치(아이템 속성을 못 읽을 때 대체). 모르는 모드 방어구는 0.
+  function vanillaArmorOf(itemId) {
+    var id = normId(itemId)
+    if (!id) return { a: 0, t: 0, k: 0, s: 0 }
+    var gi = jobGearOf(id)
+    if (gi && gi.slot >= 1 && gi.slot <= 4) {
+      // 직업 방어구는 가죽 재질([1,3,2,1])로 등록된다
+      return { a: LEATHER_BASE[gi.slot - 1] || 0, t: 0, k: 0, s: gi.slot }
+    }
+    var va = VANILLA_ARMOR[id]
+    if (va) return { a: va.a, t: va.t, k: va.k, s: va.s }
+    return { a: 0, t: 0, k: 0, s: armorSlotOf(id) }
+  }
+
+  // 방어구 한 벌의 RRPG 방어력(부위별)
+  function pieceDefense(itemId, rawArmor, rawToughness, jobId) {
+    var id = normId(itemId)
+    if (!id) return 0
+    var gi = jobGearOf(id)
+    if (gi && gi.slot >= 1 && gi.slot <= 4) {
+      if (jobId && gi.job && gi.job.id === String(jobId)) {
+        var ja = Number(gi.job.armor && gi.job.armor[gi.slot - 1])
+        return (isFinite(ja) && ja > 0) ? round2(ja) : 0
+      }
+      return 0
+    }
+    var a = Number(rawArmor)
+    if (!isFinite(a) || a < 0) {
+      var va = vanillaArmorOf(id)
+      a = va.a
+    }
+    var t = Number(rawToughness)
+    if (!isFinite(t) || t < 0) {
+      var va2 = vanillaArmorOf(id)
+      t = va2.t
+    }
+    return round2(a * ARMOR_TO_DEF + t * TOUGHNESS_TO_DEF)
+  }
+
+  // RRPG 방어력 → 피해 감소율 (0 ~ 0.75)
+  function damageReduction(defense) {
+    var d = Number(defense)
+    if (!isFinite(d) || d < 0) d = 0
+    if (d > 100000) d = 100000
+    var dr = d / (d + DR_K)
+    if (dr > DR_MAX) dr = DR_MAX
+    if (dr < 0) dr = 0
+    return dr
+  }
+  function defensePct(defense) {
+    return Math.round(damageReduction(defense) * 100)
+  }
+  // 피해에 RRPG 방어력 경감을 적용한 최종 피해
+  function applyDefense(damage, defense) {
+    var v = Number(damage)
+    if (!isFinite(v) || !(v > 0)) return 0
+    var dr = damageReduction(defense)
+    var out = v * (1 - dr)
+    if (out < MIN_DAMAGE) out = Math.min(v, MIN_DAMAGE)
+    return round3(out)
+  }
+  // RRPG 방어력 → 넉백 저항 속성값
+  function knockbackOf(defense) {
+    var d = Number(defense)
+    if (!isFinite(d) || d < 0) d = 0
+    var kb = d * KB_PER_DEF
+    if (kb > KB_MAX) kb = KB_MAX
+    return round2(kb)
+  }
+
+  // 클라 다리 그릇 — RpgGearStats_Client_v1.js 가 채운다 (state/attack/defense)
+  var cli = {}
+  // 서버 다리 그릇 — RpgGearStats_Server_v1.js 가 채운다 (refresh/snapshot/...)
+  var srv = {}
+
+  return {
+    VERSION: VERSION,
+    DIM: DIM,
+    CH_SYNC: CH_SYNC,
+    ATK_SCALE: ATK_SCALE,
+    ARMOR_TO_DEF: ARMOR_TO_DEF,
+    TOUGHNESS_TO_DEF: TOUGHNESS_TO_DEF,
+    DR_K: DR_K,
+    DR_MAX: DR_MAX,
+    MIN_DAMAGE: MIN_DAMAGE,
+    KB_PER_DEF: KB_PER_DEF,
+    KB_MAX: KB_MAX,
+    LEATHER_BASE: LEATHER_BASE,
+    VANILLA_WEAPON_TOTAL: VANILLA_WEAPON_TOTAL,
+    VANILLA_ARMOR: VANILLA_ARMOR,
+    RANGED_BASE: RANGED_BASE,
+    round1: round1,
+    round2: round2,
+    vanillaWeaponTotalOf: vanillaWeaponTotalOf,
+    isToolId: isToolId,
+    weaponAttack: weaponAttack,
+    isRangedId: isRangedId,
+    rangedBaseOf: rangedBaseOf,
+    armorSlotOf: armorSlotOf,
+    vanillaArmorOf: vanillaArmorOf,
+    pieceDefense: pieceDefense,
+    damageReduction: damageReduction,
+    defensePct: defensePct,
+    applyDefense: applyDefense,
+    knockbackOf: knockbackOf,
+    cli: cli,
+    srv: srv
+  }
+})()

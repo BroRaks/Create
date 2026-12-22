@@ -1092,7 +1092,18 @@
       var ry2 = RY + 36 + rowIdx * 14
       var row2 = rows[j]
       drawStr(g, font, row2.label, cx2, ry2, C.inkSoft, false)
-      drawRightStr(g, font, fmtAttr(attrNum(row2.key), row2.digits), cx2 + 76, ry2, C.sageDeep, false)
+      var statVal = attrNum(row2.key)
+      // RRPG 차원 방어력은 바닐라 ARMOR 속성을 0으로 막고 따로 계산하므로 동기화된 RRPG 방어력을 보여 준다
+      if (row2.key === 'ARMOR' && st && st.inRrpg) {
+        try {
+          var GSmenu = (typeof global !== 'undefined' && global) ? global.RpgGearStats : null
+          if (GSmenu && GSmenu.cli && typeof GSmenu.cli.defense === 'function') {
+            var gdMenu = GSmenu.cli.defense()
+            if (gdMenu !== null && isFinite(gdMenu)) statVal = Number(gdMenu)
+          }
+        } catch (eGsMenu) {}
+      }
+      drawRightStr(g, font, fmtAttr(statVal, row2.digits), cx2 + 76, ry2, C.sageDeep, false)
     }
     var rpgOn = !!(st && st.inRrpg)
     var guideTxt = rpgOn ? 'RRPG 차원 적용 중' : '생활 월드 · 효과 없음'

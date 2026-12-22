@@ -836,6 +836,14 @@
     try { maxHp = Number(mc.player.getMaxHealth()); if (!(maxHp > 0)) maxHp = 20 } catch (eMx) {}
     try { absorb = Number(mc.player.getAbsorptionAmount()); if (!isFinite(absorb)) absorb = 0 } catch (eAb) {}
     try { armor = Number(mc.player.getArmorValue()); if (!isFinite(armor)) armor = 0 } catch (eAr) {}
+    // RRPG 차원 방어 표시는 RpgGearStats 가 따로 계산한 RRPG 방어력(서버 동기화)을 쓴다
+    try {
+      var GSdef = (typeof global !== 'undefined' && global) ? global.RpgGearStats : null
+      if (GSdef && GSdef.cli && typeof GSdef.cli.defense === 'function') {
+        var gd = GSdef.cli.defense()
+        if (gd !== null && isFinite(gd)) armor = Math.max(0, Number(gd))
+      }
+    } catch (eGsDef) {}
     try {
       var fd = mc.player.getFoodData()
       if (fd) {
