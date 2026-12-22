@@ -20,7 +20,7 @@ public static class PatcherConfig
     /// <summary>런처 자체 버전 (팩 버전과 별개). 왼쪽 아래에 "팩 vX · 런처 vY"로 구분해 표시하고,
     /// manifest 의 launcherVersion 이 이 값보다 높을 때만 런처가 스스로를 갱신한다.
     /// 런처 코드를 고쳤으면 반드시 이 값을 올려야 기존 사용자에게 새 exe 가 내려간다.</summary>
-    public const string AppVersion = "1.5.5";
+    public const string AppVersion = "2.0.0";
 
 
     /// <summary>패치노트로 읽을 저장소 루트 파일 이름. GitHub 웹에서 이 파일만 고치면
