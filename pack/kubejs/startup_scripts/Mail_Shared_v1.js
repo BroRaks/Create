@@ -48,7 +48,10 @@
     ADMIN_COOLDOWN_MS: 10000,   // 관리 발송 쿨다운
     ADMIN_DAILY_MAX: 20,        // 관리 발송 일일 한도
     MAX_STACK_COUNT: 10000,     // 첨부 1칸 최대 수량 (복사·오버플로 방지)
-    FEE: 0,                     // 발송 수수료 (0원 — 무료)
+    // ── 우편 요금 (v25 물가 연동 · 유저→유저 일반 우편만 · 시스템/관리 발송은 면제) ──
+    POSTAGE_FEE: 500,           // 기본 우편 발송비 — 일반 우편 1건마다 (첨부·송금이 없어도)
+    TRANSFER_FEE_THRESHOLD: 10000, // 송금 수수료 면제 기준 — 이 금액까지는 0원
+    TRANSFER_FEE_RATE: 5,       // 송금 수수료율(%) — 기준 초과분에 5% · 원 단위 내림
     NAME_MAX: 16,               // 닉네임 최대 글자 (자바 한도)
     TICK_CHECK: 100,            // 5초마다 정리 점검
     CLEAN_MS: 600000,           // 정리 주기 10분
@@ -273,6 +276,39 @@
     var n = Number(out)
     if (!isFinite(n)) return -1
     return Math.floor(n)
+  }
+
+  // ── 우편 요금 계산 — 서버·클라·QA 가 이 함수 하나만 쓴다 (1원도 어긋나지 않게) ──
+  //   · 기본 발송비 POSTAGE_FEE : 모든 일반 우편 1건마다 (첨부·송금 없어도)
+  //   · 송금 수수료 transferFeeOf(amount) : TRANSFER_FEE_THRESHOLD 초과분의 TRANSFER_FEE_RATE % (원 단위 내림)
+  //       예) 10,000원 → 0원 / 50,000원 → 2,000원 / 100,000원 → 4,500원
+  //   · mailFeeOf(amount) = 기본 발송비 + 송금 수수료 (보내는 사람 총 차감 = 송금액 + mailFeeOf)
+  //   · 받는 사람은 송금액 그대로 받는다 (수수료는 보내는 사람 부담)
+  function postageFeeOf() {
+    var n = Math.floor(Number(CFG.POSTAGE_FEE))
+    if (!isFinite(n) || n < 0) n = 0
+    return n
+  }
+
+  function transferFeeOf(amount) {
+    var amt = Number(amount)
+    if (!isFinite(amt)) return 0
+    amt = Math.floor(amt)
+    var over = amt - CFG.TRANSFER_FEE_THRESHOLD
+    if (!(over > 0)) return 0
+    var fee = Math.floor(over * CFG.TRANSFER_FEE_RATE / 100)
+    if (!isFinite(fee) || fee < 0) fee = 0
+    return fee
+  }
+
+  function mailFeeOf(amount) {
+    return postageFeeOf() + transferFeeOf(amount)
+  }
+
+  function mailTotalCost(amount) {
+    var amt = Number(amount)
+    if (!isFinite(amt) || amt < 0) amt = 0
+    return Math.floor(amt) + mailFeeOf(amt)
   }
 
   function pad2(n) {
@@ -1271,6 +1307,10 @@
     fmtMoney: fmtMoney,
     fmtMoneyShort: fmtMoneyShort,
     parseMoney: parseMoney,
+    postageFeeOf: postageFeeOf,
+    transferFeeOf: transferFeeOf,
+    mailFeeOf: mailFeeOf,
+    mailTotalCost: mailTotalCost,
     pad2: pad2,
     fmtDate: fmtDate,
     fmtAgo: fmtAgo,

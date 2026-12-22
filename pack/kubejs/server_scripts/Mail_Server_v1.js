@@ -26,7 +26,11 @@
 //   3) 아이템은 id + data component(NBT) 를 문자열로 그대로 옮긴다 → 인챈트·이름·강화·각인 보존.
 //   4) 남의 편지는 수령·삭제할 수 없다(서버가 toUuid 를 확인한다). 클라이언트 값을 믿지 않는다.
 //   5) 돈은 계좌(Create: Numismatics)에서 발송 시 차감, 수령 시 입금. 저널을 남겨
-//      하나라도 실패하면 전액 되돌린다(수수료 0원).
+//      하나라도 실패하면 전액 되돌린다(기본 우편비·송금 수수료까지 전액 환불).
+//      v25 물가(2026-12-22): 유저→유저 일반 우편은 기본 발송비 POSTAGE_FEE(500원)와
+//      송금액 10,000원 초과분의 5% 송금 수수료(원 단위 내림)를 보내는 사람이 낸다.
+//      받는 사람은 송금액 그대로 받고, 시스템·관리자 발송은 수수료 면제.
+//      금액 계산은 Mail_Shared_v1.js 의 mailFeeOf(amount) 하나만 쓴다.
 //   8) 관리자 기록 원장(mail_log_<id>): 발송 순간 첨부를 스냅샷으로 남긴다.
 //      수령하면 편지 본체의 첨부는 비워지므로, 기록은 원장에서만 볼 수 있다.
 //      본문은 원장에 넣지 않는다(제목·첨부·수령 여부만). 90일 보관 후 정리.
@@ -2620,17 +2624,34 @@
       return { ok: false, why: '내용이나 첨부를 하나는 넣어 주세요.' }
     }
 
+    // ── 우편 요금: 기본 발송비 + 송금 수수료 (받는 사람 몫이 아닌 보내는 사람 부담) ──
+    //   받는 사람에게는 송금액 amt 그대로 들어간다. 저널(hold.money)에는 실제로 차감한
+    //   총액(totalCost)을 적어, 실패·끊김 복구 때 수수료까지 전액 돌려준다.
+    var postageFee = Mail.postageFeeOf()
+    var transferFee = Mail.transferFeeOf(amt)
+    var totalFee = Mail.mailFeeOf(amt)
+    var totalCost = amt + totalFee
+
     var bal = balanceOf(p)
-    if (amt > 0) {
-      if (bal < 0) return { ok: false, why: '계좌를 찾지 못해 송금할 수 없습니다.' }
-      if (bal < amt) return { ok: false, why: '잔액이 부족합니다. (보유 ' + Mail.fmtMoney(bal) + '원)' }
+    if (bal < 0) {
+      return { ok: false, why: '계좌를 찾지 못해 우편을 보낼 수 없습니다. (기본 우편비 ' + Mail.fmtMoney(postageFee) + '원)' }
+    }
+    if (bal < totalCost) {
+      var needTxt = Mail.fmtMoney(totalCost) + '원'
+      if (amt > 0) {
+        needTxt += ' = 송금 ' + Mail.fmtMoney(amt) + ' + 우편비 ' + Mail.fmtMoney(postageFee) +
+          (transferFee > 0 ? ' + 송금 수수료 ' + Mail.fmtMoney(transferFee) : '')
+      } else {
+        needTxt += ' (기본 우편비)'
+      }
+      return { ok: false, why: '잔액이 부족합니다. (필요 ' + needTxt + ' / 보유 ' + Mail.fmtMoney(bal) + '원)' }
     }
 
     // ── ① 저널을 먼저 기록한다 (여기서 꺼져도 확인된 만큼만 돌아온다) ──
     var mailId = allocateMailId(server, box)
     var hold = {
       hid: newHoldId(), uuid: uuidOf(p), name: playerName(p), stage: 'prepared',
-      taken: 0, money: amt, moneyTaken: false, mailId: mailId, created: nowMs(), items: recs
+      taken: 0, money: totalCost, moneyTaken: false, mailId: mailId, created: nowMs(), items: recs
     }
     if (!holdWrite(server, hold)) {
       return { ok: false, why: '우편함 기록에 실패했습니다. 아이템·금액은 그대로입니다.' }
@@ -2656,11 +2677,11 @@
     hold.stage = 'itemsTaken'
     holdUpdate(server, hold)
 
-    // ── ③ 돈 차감 (잔액 검증 포함) ─────────────────────────────
-    if (amt > 0) {
-      if (!deductMoney(p, amt)) {
+    // ── ③ 돈 차감 (잔액 검증 포함) — 송금액 + 기본 우편비 + 송금 수수료 ──
+    if (totalCost > 0) {
+      if (!deductMoney(p, totalCost)) {
         rollbackHold(server, p, hold, taken)
-        return { ok: false, why: '송금 처리에 실패했습니다. 아이템·금액은 그대로입니다.' }
+        return { ok: false, why: '우편비·송금 처리에 실패했습니다. 아이템·금액은 그대로입니다.' }
       }
       hold.moneyTaken = true
       hold.stage = 'moneyTaken'
@@ -2699,8 +2720,13 @@
     if (idemKey) idemPut(server, idemKey, 'done', sendHash, [Mail.packRec(['R', mailId])], nowMs())
     else recentSendByUuid[uuidOf(p)] = { fp: Mail.hashStr(uuidOf(p) + '|' + rc.uuid + '|' + t + '|' + b + '|' + amt + '|' + String(slots)), at: nowMs() }
     notifyNewMail(server, rc.uuid, playerName(p), playerName(p) + ' 님에게서 편지가 도착했습니다.')
-    console.info('[우편함] 발송 ' + playerName(p) + ' → ' + rc.name + ' (' + mailId + ', ' + taken.length + '칸, ' + Mail.fmtMoney(amt) + '원)')
-    return { ok: true, id: mailId, toName: rc.name, online: rc.online, items: taken.length, money: amt }
+    console.info('[우편함] 발송 ' + playerName(p) + ' → ' + rc.name + ' (' + mailId + ', ' + taken.length + '칸, ' +
+      Mail.fmtMoney(amt) + '원 · 우편비 ' + postageFee + '원' +
+      (transferFee > 0 ? ' · 송금 수수료 ' + transferFee + '원' : '') + ' · 총 차감 ' + Mail.fmtMoney(totalCost) + '원)')
+    return {
+      ok: true, id: mailId, toName: rc.name, online: rc.online, items: taken.length, money: amt,
+      postageFee: postageFee, transferFee: transferFee, fee: totalFee, totalCost: totalCost
+    }
   }
 
   // ══════════════════════════════════════════════════════════════
@@ -4082,7 +4108,14 @@
       var extra = { sentOk: !!(resSend && resSend.ok) }
       var msg = resSend && resSend.why ? resSend.why : ''
       if (resSend && resSend.ok && !resSend.duplicate) {
-        msg = resSend.toName + ' 님에게 우편을 보냈습니다. (수수료 ' + Mail.fmtMoney(CFG.FEE) + '원)'
+        var feeBits = []
+        if (resSend.money > 0) {
+          feeBits.push('송금 ' + Mail.fmtMoney(resSend.money) + '원')
+          if (resSend.transferFee > 0) feeBits.push('송금 수수료 ' + Mail.fmtMoney(resSend.transferFee) + '원')
+        }
+        feeBits.push('기본 우편비 ' + Mail.fmtMoney(resSend.postageFee) + '원')
+        msg = resSend.toName + ' 님에게 우편을 보냈습니다. (' + feeBits.join(' · ') +
+          ' · 총 차감 ' + Mail.fmtMoney(resSend.totalCost) + '원)'
       }
       sendStateTo(server, p, msg, extra)
       return

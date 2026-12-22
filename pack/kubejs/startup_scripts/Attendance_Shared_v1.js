@@ -78,40 +78,45 @@
   //    money : 원 (Create: Numismatics 계좌에 바로 입금)
   //    items : 위 ITEMS 의 키 → 개수
   //    mile  : 0 이면 일반, 7·14·21·28 이면 「완주 보상」
-  //    보상 절반 축소 (2026-12-16): 돈 정확히 1/2, 아이템 개수는 올림(최소 1). 하루 평균 ≈ 10,562원, 돈만 주는 날(4·9·13·17·22·26일) 원래 금액의 3배 (2026-12-18), 28일 총 295,750원 + 재료.
+  //    v25 물가 연동 (2026-12-22): 상점 매입가 전반 5배 상향에 맞춰 원 보상을 기존의 3배로 조정.
+  //     3배 후 500원 단위로 반올림(5,250→16,000 · 8,250→25,000 · 11,250→34,000 · 14,250→43,000).
+  //     28일 총 889,000원 (하루 평균 ≈ 31,750원) + 재료. 아이템 보상은 그대로.
+  //     이전: 2026-12-16 절반 축소(평균 ≈ 10,562원) → 12-18 돈만 주는 날 3배 → 28일 총 295,750원.
+  //     기준: 강화 골드 완만화(+9→+10 18,000원 · +19→+20 350,000원)와 재료 인하에 맞춰,
+  //           출석만으로 초중반 강화를 돕되 상점·생활 파밍을 대체하지 않는 수준.
   // ══════════════════════════════════════════════════════════════
   A.REWARDS = [
-    { day: 1, money: 1000, items: { stone: 1 }, mile: 0 },
-    { day: 2, money: 1250, items: { stone: 1 }, mile: 0 },
-    { day: 3, money: 1500, items: { stone: 1 }, mile: 0 },
-    { day: 4, money: 5250, items: {}, mile: 0 },
-    { day: 5, money: 2000, items: { crystal: 1 }, mile: 0 },
-    { day: 6, money: 2250, items: { stone: 1 }, mile: 0 },
-    { day: 7, money: 7500, items: { stone: 2, protect: 1 }, mile: 7 },
+    { day: 1, money: 3000, items: { stone: 1 }, mile: 0 },
+    { day: 2, money: 4000, items: { stone: 1 }, mile: 0 },
+    { day: 3, money: 4500, items: { stone: 1 }, mile: 0 },
+    { day: 4, money: 16000, items: {}, mile: 0 },
+    { day: 5, money: 6000, items: { crystal: 1 }, mile: 0 },
+    { day: 6, money: 7000, items: { stone: 1 }, mile: 0 },
+    { day: 7, money: 22500, items: { stone: 2, protect: 1 }, mile: 7 },
 
-    { day: 8, money: 2500, items: { stone: 1 }, mile: 0 },
-    { day: 9, money: 8250, items: {}, mile: 0 },
-    { day: 10, money: 3000, items: { stone: 2 }, mile: 0 },
-    { day: 11, money: 3250, items: { crystal: 1 }, mile: 0 },
-    { day: 12, money: 3500, items: { stone: 2 }, mile: 0 },
-    { day: 13, money: 11250, items: {}, mile: 0 },
-    { day: 14, money: 17500, items: { stone: 3, luck: 1, down: 1 }, mile: 14 },
+    { day: 8, money: 7500, items: { stone: 1 }, mile: 0 },
+    { day: 9, money: 25000, items: {}, mile: 0 },
+    { day: 10, money: 9000, items: { stone: 2 }, mile: 0 },
+    { day: 11, money: 10000, items: { crystal: 1 }, mile: 0 },
+    { day: 12, money: 10500, items: { stone: 2 }, mile: 0 },
+    { day: 13, money: 34000, items: {}, mile: 0 },
+    { day: 14, money: 52500, items: { stone: 3, luck: 1, down: 1 }, mile: 14 },
 
-    { day: 15, money: 4000, items: { stone: 2 }, mile: 0 },
-    { day: 16, money: 4500, items: { crystal: 1 }, mile: 0 },
-    { day: 17, money: 14250, items: {}, mile: 0 },
-    { day: 18, money: 5000, items: { stone: 2 }, mile: 0 },
-    { day: 19, money: 5500, items: { crystal: 1 }, mile: 0 },
-    { day: 20, money: 6000, items: { stone: 2 }, mile: 0 },
-    { day: 21, money: 35000, items: { stone: 5, protect: 1 }, mile: 21 },
+    { day: 15, money: 12000, items: { stone: 2 }, mile: 0 },
+    { day: 16, money: 13500, items: { crystal: 1 }, mile: 0 },
+    { day: 17, money: 43000, items: {}, mile: 0 },
+    { day: 18, money: 15000, items: { stone: 2 }, mile: 0 },
+    { day: 19, money: 16500, items: { crystal: 1 }, mile: 0 },
+    { day: 20, money: 18000, items: { stone: 2 }, mile: 0 },
+    { day: 21, money: 105000, items: { stone: 5, protect: 1 }, mile: 21 },
 
-    { day: 22, money: 19500, items: {}, mile: 0 },
-    { day: 23, money: 7000, items: { stone: 3 }, mile: 0 },
-    { day: 24, money: 7500, items: { crystal: 2 }, mile: 0 },
-    { day: 25, money: 8000, items: { stone: 3 }, mile: 0 },
-    { day: 26, money: 25500, items: {}, mile: 0 },
-    { day: 27, money: 9000, items: { stone: 3, down: 1 }, mile: 0 },
-    { day: 28, money: 75000, items: { stone: 8, protect: 1, luck: 1, crystal: 2 }, mile: 28 }
+    { day: 22, money: 58500, items: {}, mile: 0 },
+    { day: 23, money: 21000, items: { stone: 3 }, mile: 0 },
+    { day: 24, money: 22500, items: { crystal: 2 }, mile: 0 },
+    { day: 25, money: 24000, items: { stone: 3 }, mile: 0 },
+    { day: 26, money: 76500, items: {}, mile: 0 },
+    { day: 27, money: 27000, items: { stone: 3, down: 1 }, mile: 0 },
+    { day: 28, money: 225000, items: { stone: 8, protect: 1, luck: 1, crystal: 2 }, mile: 28 }
   ]
 
   // 완주(마일스톤) 지점 — 화면 위쪽 게이지의 4개 노드

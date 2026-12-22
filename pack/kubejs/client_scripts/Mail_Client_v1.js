@@ -1506,7 +1506,7 @@
       wPick: { x: cx + 6, y: pickY, w: colC - 12, h: 18 },
       wMoneyLabelY: 175,
       wMoneyBox: { x: cx + 6, y: mnyBoxY, w: colC - 12, h: 14 },
-      wFeeY: 205, wNoteY: 216,
+      wFeeY: 202, wFeeY2: 212, wTotalY: 223,
       wSend: { x: cx + 6, y: 240, w: colC - 12, h: 18 },
       // ── 관리 발송 (OP) ──
       aFromLabelY: 71,
@@ -1986,8 +1986,18 @@
         playSfxSet('error')
         return
       }
-      if (money > 0 && st2.balance >= 0 && st2.balance < money) {
-        st2.msg = '잔액이 부족합니다. (보유 ' + Mail.fmtMoney(st2.balance) + '원)'
+      if (st2.balance < 0) {
+        st2.msg = '계좌를 찾지 못해 우편을 보낼 수 없습니다. (기본 우편비 ' + Mail.fmtMoney(Mail.postageFeeOf()) + '원)'
+        st2.msgAt = nowMs()
+        st2.msgErr = true
+        playSfxSet('error')
+        return
+      }
+      var sendFee = Mail.mailFeeOf(money)
+      var sendTotal = money + sendFee
+      if (st2.balance < sendTotal) {
+        st2.msg = '잔액이 부족합니다. (필요 ' + Mail.fmtMoney(sendTotal) + '원 = 송금 ' + Mail.fmtMoney(money) +
+          ' + 우편비·수수료 ' + Mail.fmtMoney(sendFee) + ' / 보유 ' + Mail.fmtMoney(st2.balance) + '원)'
         st2.msgAt = nowMs()
         st2.msgErr = true
         playSfxSet('error')
@@ -2996,8 +3006,14 @@
       drawStr(g, font, fit(font, '가방 차감 없음(복제)', ap.w - 12), ap.x + 7, L.aNote1Y, C.inkFaint, false)
       drawStr(g, font, fit(font, '계좌 차감 없음(서버)', ap.w - 12), ap.x + 7, L.aNote2Y, C.inkFaint, false)
     } else {
-      drawStr(g, font, fit(font, '수수료 ' + Mail.fmtMoney(CFG.FEE) + '원', ap.w - 12), ap.x + 7, L.wFeeY, C.inkFaint, false)
-      drawStr(g, font, fit(font, noteLine, ap.w - 12), ap.x + 7, L.wNoteY, C.inkFaint, false)
+      var rawFeeMoney = String(st.boxMoney ? String(st.boxMoney.getValue() || '') : st.moneyText)
+      var curAmt = Mail.parseMoney(rawFeeMoney)
+      if (!(curAmt > 0)) curAmt = 0
+      var curTransferFee = Mail.transferFeeOf(curAmt)
+      var curTotalFee = Mail.mailFeeOf(curAmt)
+      drawStr(g, font, fit(font, '기본 우편비 ' + Mail.fmtMoney(Mail.postageFeeOf()) + '원', ap.w - 12), ap.x + 7, L.wFeeY, C.inkFaint, false)
+      drawStr(g, font, fit(font, '송금 수수료 ' + Mail.fmtMoney(curTransferFee) + '원', ap.w - 12), ap.x + 7, L.wFeeY2, C.inkFaint, false)
+      drawStr(g, font, fit(font, '총 차감액 ' + Mail.fmtMoney(curAmt + curTotalFee) + '원', ap.w - 12), ap.x + 7, L.wTotalY, C.inkSoft, false)
     }
   }
 
