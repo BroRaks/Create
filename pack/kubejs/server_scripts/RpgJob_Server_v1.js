@@ -8,7 +8,7 @@
 // ── 1단계 범위 ───────────────────────────────────────────────────
 //   · 전사·도적·궁수·법사·도사 선택/변경, 패시브 5종, Lv.1 전용 장비 세트
 //     (무기·투구·갑옷·바지·신발·장신구) 지급과 착용 제한.
-//   · 액티브 스킬은 2단계. 법사·도사 마나는 풀·회복·표시까지만 준비한다.
+//   · 액티브 스킬은 2단계. 마나는 5개 직업 모두가 쓰고, RRPG 안에서만 표시·회복한다.
 //   · 직업 효과·패시브·장비 보정은 RRPG 차원에서만 적용된다. 생활 월드에서는
 //     모디파이어를 전부 떼고, 장비는 일반 장비 수준(가죽 방어구·낮은 무기 피해)으로만 쓴다.
 //   · 직업은 처음 한 번만 고른다 — RRPG 안전지대에서 능력치 탭의 직업 선택(act:'job').
@@ -23,7 +23,8 @@
 //   전사: 최대 체력 +4 · 방패(메인/오프핸드) 착용 시 받는 피해 -15%
 //   도적: 치명타 10% 피해 +50% (부적 착용 시 +3%p) · 구르기 재충전 +20%
 //   궁수: 투사체 피해 거리 비례 +1%/블록 (최대 +30%) · 궁수 활 보너스 +2
-//   법사: 마나 100+레벨×2 (+지팡이 20 · 부적 회복 +50%) · 초당 2 회복
+//   마나(전 직업 공통): 최대 100+레벨×2 · RRPG에서만 표시·회복(초당 2 · 부적 +50%)
+//   법사: 지팡이 착용 시 최대 마나 +20
 //   도사: 회복 오라 — 12블록 안 파티원(본인 포함) 2초마다 1 회복 (부적 시 1.5)
 //
 // ── 저장 (플레이어 persistentData) ───────────────────────────────
@@ -256,6 +257,12 @@
   }
   function setMana(p, v) {
     try { p.persistentData.putDouble(K_MANA, Math.max(0, Number(v) || 0)) } catch (e) {}
+  }
+  function hasManaKey(p) {
+    try {
+      if (p && p.persistentData && typeof p.persistentData.contains === 'function') return !!p.persistentData.contains(K_MANA)
+    } catch (e0) {}
+    return true
   }
 
   // ── 장비 판정 ────────────────────────────────────────────────────
@@ -770,12 +777,14 @@
       var eq = equippedStacks(p)
       var cInfo = gearInfoOf(eq.charm)
       var charmOk = !!(cInfo && cInfo.slot === 5 && cInfo.job.id === jobId)
-      // 마나 회복 (법사·도사) — 지팡이 +20 최대치, 부적 회복 +50%
+      // 마나 회복 (전 직업) — 법사 지팡이 +20 최대치, 부적 회복 +50%
       if (J.usesMana(jobId)) {
         var wInfo = gearInfoOf(eq.weapon)
         var weaponOk = !!(wInfo && wInfo.slot === 0 && wInfo.job.id === jobId)
         var maxMana = J.manaMax(levelOf(p)) + (jobId === 'mage' && weaponOk ? 20 : 0)
         var regen = 2 * (charmOk ? 1.5 : 1)
+        // 2026-12-22 전 직업 마나 통일: 예전에 마나 키가 없던 물리 직업은 첫 점검 때 최대치로 채운다
+        if (!hasManaKey(p)) setMana(p, maxMana)
         var cur = manaOf(p)
         if (cur < maxMana) setMana(p, Math.min(maxMana, cur + regen))
         else if (cur > maxMana) setMana(p, maxMana)

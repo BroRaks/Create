@@ -12,7 +12,7 @@
 //     직업 변경 시 스탯 포인트는 무료 초기화된다.
 //     Lv.1 장비 세트는 직업마다 처음 전직할 때 한 번만 지급한다 (파밍 방지).
 //   · 액티브 스킬·마나 소모 스킬은 2단계. 1단계는 직업 선택·패시브·Lv.1 장비·착용 제한.
-//     법사 마나는 1단계에서 풀·회복·표시까지만 준비한다.
+//     마나 풀·회복·표시·소모는 5개 직업 모두가 쓴다(2026-12-22 전 직업 스킬 마나 소모 통일).
 //   · 새 모드는 추가하지 않는다. KubeJS + Better Combat(무기 모션) + Curios(장신구) +
 //     Combat Roll(도적 구르기 재충전 속성)만 쓴다. Iron's Spells 는 다시 넣지 않는다.
 //
@@ -64,7 +64,7 @@ global.RpgJob = (function () {
     {
       id: 'mage', label: '법사', role: '원거리 · 광역', color: 0x6C3483,
       mainStats: '행운 · 민첩',
-      passive: '마나 최대치·회복 보정 · 스킬은 마나 소모',
+      passive: '지팡이 착용 시 최대 마나 +20',
       weapon: 'kubejs:mage_staff', weaponName: '법사 지팡이', weaponBonus: 4,
       armor: [1, 1, 1, 1],
       gear: ['kubejs:mage_staff', 'kubejs:mage_helmet', 'kubejs:mage_chestplate',
@@ -101,12 +101,13 @@ global.RpgJob = (function () {
     }
     return null
   }
-  // 법사·도사 마나 최대치: 기본 100 + 레벨당 2 (+ 법사 지팡이/부적 보정은 서버가 더한다)
+  // 전 직업 공용 마나 최대치: 기본 100 + 레벨당 2 (+ 법사 지팡이 +20 · 부적 회복 +50% 보정은 서버가 더한다)
   function manaMax(level) {
     return 100 + Math.max(1, Math.floor(Number(level) || 1)) * 2
   }
+  // 2026-12-22: 전 직업(전사·도적·궁수·법사·도사)이 마나를 보유·회복·소모한다. 직업이 있어야 마나를 쓴다.
   function usesMana(jobId) {
-    return jobId === 'mage' || jobId === 'shaman'
+    return !!jobById(jobId)
   }
 
   return {

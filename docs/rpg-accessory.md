@@ -53,7 +53,7 @@ Curios API 가 팩에 이미 있어서(인벤토리 오른쪽 장신구 패널 `
 - **최대 체력** → `MAX_HEALTH` `ADD_VALUE` (id `raks:acc_hp`), 체력 비율 유지.
 - **이동 속도** → `MOVEMENT_SPEED` `ADD_MULTIPLIED_BASE` (id `raks:acc_speed`).
 - **치명타** → `LivingDamageEvent$Pre` LOW(최종 피해 직전)에서 `Math.random() < crit` 이면 피해 ×1.5 + 액션바 `§e[장신구] 치명타!`. 평타·화살·스킬 공통.
-- **마나 재생** → 1초마다 법사·도사에게 합산만큼 `raks_job_mana` 추가. 상한은 RpgJob 과 같은 계산식
+- **마나 재생** → 1초마다 전 직업에게 합산만큼 `raks_job_mana` 추가. 상한은 RpgJob 과 같은 계산식
   (`J.manaMax(level)` + 법사가 지팡이를 들었으면 +20).
 - **스킬 쿨타임 감소** → RpgSkill_Server 가 적는 `raks_skill_cd_<스킬>` 종료 시각(ms)이 새 값으로 바뀌면
   남은 시간을 `(1 - cdr)` 로 줄여 다시 적는다. (RpgSkill_Server 를 고치지 않고 2틱마다 관찰)

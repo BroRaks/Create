@@ -7,9 +7,9 @@
 //   · RRPG 차원(kubejs:rrpg) 안에서만 사용할 수 있다 (생활 월드에서는 안내만, 미소모).
 //   · 우클릭(주손) → 효과 적용 → 1개 소모 → 같은 종류의 쿨타임 시작.
 //       체력 물약: 체력 +8 / +16 / +28 즉시 회복 · 12 / 15 / 20초 (같은 체력 물약끼리 공유)
-//       마나 물약: 마나 +25 / +45 / +80 즉시 회복 · 12 / 15 / 20초 (법사·도사만, 최대치에서 멈춤)
+//       마나 물약: 마나 +25 / +45 / +80 즉시 회복 · 12 / 15 / 20초 (전 직업, 최대치에서 멈춤)
 //       전투 비약: 60초간 공격력 +3(전투의 비약) / 방어력 +4(수호의 비약) · 25초 공유
-//   · 이미 가득 찬 체력/마나, 마나를 쓰지 않는 직업의 마나 물약은 소모하지 않고 안내만 한다.
+//   · 이미 가득 찬 체력/마나, 직업이 없는 경우의 마나 물약은 소모하지 않고 안내만 한다.
 //   · 쿨타임은 persistentData long `raks_potion_cd_<heal|mana|tonic>`(종료 ms).
 //     비약 효과 종료 시각은 `raks_potion_atk_until` · `raks_potion_armor_until`.
 //     속성 모디파이어 id: raks:potion_atk(ATTACK_DAMAGE +3) · raks:potion_armor(ARMOR +4).
@@ -246,7 +246,7 @@
     return setModifier(ent, attrName, idPath, 0, OP_ADD)
   }
 
-  // ── 마나 (법사·도사) ─────────────────────────────────────────────
+  // ── 마나 (전 직업) ─────────────────────────────────────────────
   function isManaWeapon(p, jobId) {
     var id = stackId(p.mainHandItem)
     if (!id) return false
@@ -358,7 +358,7 @@
       if (!J) return
       var jobId = pdStr(p, K_JOB)
       if (!J.jobById(jobId) || !J.usesMana(jobId)) {
-        actionBar(p, '§c[물약] 마나 물약은 마나를 쓰는 직업(법사·도사)만 사용할 수 있어요.')
+        actionBar(p, '§c[물약] 직업을 선택한 뒤에 마나 물약을 사용할 수 있어요.')
         return
       }
       var maxMana = manaMaxOf(p, jobId)

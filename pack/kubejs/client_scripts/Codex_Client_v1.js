@@ -1469,7 +1469,7 @@
     drawStr(g, font, String(jd.mainStats || '—'), ix + 52, iy, JC.sageDeep, false)
     drawStr(g, font, '대표 무기', ix + 140, iy, JC.inkFaint, false)
     drawStr(g, font, String(jd.weaponName || '—'), ix + 192, iy, JC.sageDeep, false)
-    var manaTxt = (jd.id === 'mage' || jd.id === 'shaman') ? '마나 사용 (최대 100 + 레벨×2)' : '마나 없음'
+    var manaTxt = '마나 사용 (최대 100 + 레벨×2)'
     drawStr(g, font, '마나', ix + 286, iy, JC.inkFaint, false)
     drawStr(g, font, manaTxt, ix + 314, iy, JC.sageDeep, false)
 

@@ -20,14 +20,15 @@
 //     (우리 마나 최대치는 기존 RpgJob_Shared: 100 + 레벨×2 유지)
 //
 // ── 스킬 10종 ────────────────────────────────────────────────────
-//   전사  방패 돌진(Lv.1 · 방패로 막은 직후 공격) · 회전 베기(Lv.5 · 웅크리고 공격)
-//   도적  뒤치기(Lv.1 · 적 뒤에서 공격)             · 그림자 이동(Lv.5 · 구르기 직후 우클릭)
-//   궁수  관통 사격(Lv.1 · 웅크리고 활 우클릭)      · 다중 사격(Lv.5 · 공중에서 활 우클릭)
-//   법사  화염구(Lv.1 · 지팡이 우클릭, 마나 25)     · 번개(Lv.5 · 공중에서 공격, 마나 35)
-//   도사  회복진(Lv.1 · 웅크리고 우클릭, 마나 30)   · 결계(Lv.5 · 공중에서 우클릭, 마나 40)
+//   전사  방패 돌진(Lv.1 · 방패로 막은 직후 공격, 마나 10) · 회전 베기(Lv.5 · 웅크리고 공격, 마나 15)
+//   도적  뒤치기(Lv.1 · 적 뒤에서 공격, 마나 8)            · 그림자 이동(Lv.5 · 구르기 직후 우클릭, 마나 12)
+//   궁수  관통 사격(Lv.1 · 웅크리고 활 우클릭, 마나 12)    · 다중 사격(Lv.5 · 공중에서 활 우클릭, 마나 15)
+//   법사  화염구(Lv.1 · 지팡이 우클릭, 마나 25)            · 번개(Lv.5 · 공중에서 공격, 마나 35)
+//   도사  회복진(Lv.1 · 웅크리고 우클릭, 마나 30)          · 결계(Lv.5 · 공중에서 우클릭, 마나 40)
 //   · 새 단축키는 기본으로 등록하지 않는다(2026-12-22: 스킬 탭에서 유저가 직접 지정한 키만 SkillTab 이 발동).
 //     전부 기존 공격·우클릭·구르기·방패 막기 상태로만 발동한다.
-//   · 전사·도적·궁수는 마나 없이 쿨타임만, 법사·도사는 마나를 쓴다.
+//   · 전 직업(전사·도적·궁수·법사·도사)이 스킬 발동에 마나를 쓴다 — 2026-12-22 "모든직업이 마나는 조금이라도 써야지".
+//     부족하면 발동하지 않고 필요/현재 마나를 안내한다. 마나 비례 추가 피해(manaPower)는 법사·도사만 받는다(물리 직업 0).
 //   · 모든 스킬은 RRPG 차원(kubejs:rrpg) 안에서만 발동한다.
 //
 //   ※ startup 파일이라 바꾸면 게임을 "재시작"해야 적용됩니다.
@@ -53,48 +54,48 @@ global.RpgSkill = (function () {
   var WEAPON_ATK_FIX = { warrior: 0, rogue: 0, archer: 5, mage: 3, shaman: 2 }
 
   // trigger: 서버가 판정하는 발동 조건 키 (RpgSkill_Server_v1.js)
-  // coef: 피해/회복 계수 · manaPower: 소모 마나 1당 더해지는 피해(회복량)
+  // coef: 피해/회복 계수 · manaPower: 소모 마나 1당 더해지는 피해(회복량) — 법사·도사만 0 초과, 물리 직업은 0
   // range/radius: 블록 단위 · effectShort: 능력치 탭 한 줄 요약
   var SKILLS = [
     {
       id: 'shield_rush', job: 'warrior', slot: 0, name: '방패 돌진', unlock: 1,
       trigger: 'shield_attack', triggerShort: '방패로 막은 뒤 공격', triggerLong: '방패로 공격을 막은 뒤 2.5초 안에 공격',
-      cooldownMs: 7000, cooldownSec: 7, manaCost: 0,
+      cooldownMs: 7000, cooldownSec: 7, manaCost: 10,
       coef: 1.8, manaPower: 0, range: 5, radius: 2.2, knockback: 1.15,
       effectShort: '5칸 돌진 · 180% 피해 · 넉백', effectLong: '바라보는 방향으로 5칸 돌진하며 지나가는 적에게 공격력 180% 피해와 넉백'
     },
     {
       id: 'whirl_slash', job: 'warrior', slot: 1, name: '회전 베기', unlock: 5,
       trigger: 'crouch_attack', triggerShort: '웅크리고 공격', triggerLong: '웅크린 채(Shift) 공격',
-      cooldownMs: 6000, cooldownSec: 6, manaCost: 0,
+      cooldownMs: 6000, cooldownSec: 6, manaCost: 15,
       coef: 1.5, manaPower: 0, range: 4.5, radius: 4.5, knockback: 0.35,
       effectShort: '반경 4.5칸 · 150% 피해', effectLong: '내 둘레 4.5칸 안 모든 적에게 공격력 150% 피해'
     },
     {
       id: 'backstab', job: 'rogue', slot: 0, name: '뒤치기', unlock: 1,
       trigger: 'behind_attack', triggerShort: '적 뒤에서 공격', triggerLong: '적의 등 뒤(시야 110° 밖)에서 공격',
-      cooldownMs: 4000, cooldownSec: 4, manaCost: 0,
+      cooldownMs: 4000, cooldownSec: 4, manaCost: 8,
       coef: 1.7, manaPower: 0, range: 4, radius: 0, knockback: 0,
       effectShort: '추가 피해 170%', effectLong: '적의 뒤에서 공격하면 일반 공격에 공격력 170% 추가 피해'
     },
     {
       id: 'shadow_step', job: 'rogue', slot: 1, name: '그림자 이동', unlock: 5,
       trigger: 'roll_right', triggerShort: '구르기 뒤 우클릭', triggerLong: '구르기(Combat Roll) 직후 2.5초 안에 우클릭',
-      cooldownMs: 5000, cooldownSec: 5, manaCost: 0,
+      cooldownMs: 5000, cooldownSec: 5, manaCost: 12,
       coef: 0, manaPower: 0, range: 7, radius: 0, knockback: 0,
       effectShort: '시선 방향 7칸 순간이동', effectLong: '바라보는 방향으로 최대 7칸 순간이동(벽 앞에서 멈춤)'
     },
     {
       id: 'pierce_shot', job: 'archer', slot: 0, name: '관통 사격', unlock: 1,
       trigger: 'crouch_right', triggerShort: '웅크리고 활 우클릭', triggerLong: '웅크린 채(Shift) 궁수 활로 우클릭',
-      cooldownMs: 5000, cooldownSec: 5, manaCost: 0,
+      cooldownMs: 5000, cooldownSec: 5, manaCost: 12,
       coef: 2.0, manaPower: 0, range: 24, radius: 1.0, knockback: 0,
       effectShort: '24칸 직선 관통 · 200%', effectLong: '바라보는 방향 24칸 직선 위 모든 적에게 공격력 200% 피해'
     },
     {
       id: 'multi_shot', job: 'archer', slot: 1, name: '다중 사격', unlock: 5,
       trigger: 'air_right', triggerShort: '공중에서 활 우클릭', triggerLong: '점프해 떠 있는 동안 궁수 활로 우클릭',
-      cooldownMs: 7000, cooldownSec: 7, manaCost: 0,
+      cooldownMs: 7000, cooldownSec: 7, manaCost: 15,
       coef: 1.15, manaPower: 0, range: 14, radius: 0.5, knockback: 0, rays: 3, spreadDeg: 14,
       effectShort: '부채꼴 3발 · 각 115%', effectLong: '좌우 14°로 퍼지는 3갈래 사격 — 각 갈래 14칸 · 115% 피해(한 적은 한 갈래만)'
     },

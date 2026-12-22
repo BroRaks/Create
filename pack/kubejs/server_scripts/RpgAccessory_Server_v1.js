@@ -10,7 +10,7 @@
 //        최대 체력     MAX_HEALTH     +hp           (ADD_VALUE)  — 비율 유지
 //        이동 속도     MOVEMENT_SPEED +speed        (ADD_MULTIPLIED_BASE)
 //   3) 치명타 확률 — 공격·스킬로 적에게 피해를 줄 때 확률 굴림 → 1.5배 (LivingDamageEvent$Pre LOW)
-//   4) 마나 재생/초 — 법사·도사가 RRPG 안에서 1초마다 총합만큼 마나를 더 회복한다
+//   4) 마나 재생/초 — 전 직업이 RRPG 안에서 1초마다 총합만큼 마나를 더 회복한다
 //   5) 스킬 쿨타임 감소 — RpgSkill_Server 가 적은 쿨타임 종료 시각(persistentData
 //      raks_skill_cd_<id>)을 알아채고 남은 시간을 (1 - cdr) 로 줄여 다시 적는다.
 //      (RpgSkill_Server_v1.js 를 고치지 않고 그대로 둔 채 관찰·보정만 한다)
@@ -368,7 +368,7 @@
     }
   }
 
-  // ── 마나 재생/초 (법사·도사 · RRPG) ───────────────────────────────
+  // ── 마나 재생/초 (전 직업 · RRPG) ───────────────────────────────
   function isManaWeapon(p, jobId) {
     var id = stackId(p.mainHandItem)
     if (!id) return false
