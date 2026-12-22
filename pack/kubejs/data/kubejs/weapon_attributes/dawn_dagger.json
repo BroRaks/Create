@@ -12,33 +12,112 @@
         "animation": "bettercombat:one_handed_slash_horizontal_right",
         "swing_sound": {
           "id": "bettercombat:dagger_slash",
-          "pitch": 1.0
+          "pitch": 1.02
         }
       },
       {
         "hitbox": "VERTICAL_PLANE",
-        "damage_multiplier": 1.0,
-        "angle": 90,
-        "upswing": 0.5,
+        "damage_multiplier": 1.02,
+        "angle": 98,
+        "upswing": 0.64,
         "animation": "bettercombat:one_handed_uppercut_right",
         "swing_sound": {
           "id": "bettercombat:dagger_slash",
-          "pitch": 1.05
+          "pitch": 1.06
         }
       },
       {
         "hitbox": "FORWARD_BOX",
-        "damage_multiplier": 1.4,
+        "damage_multiplier": 1.04,
+        "angle": 8,
+        "upswing": 0.5,
+        "animation": "bettercombat:one_handed_stab",
+        "swing_sound": {
+          "id": "bettercombat:dagger_slash",
+          "pitch": 1.1
+        },
+        "range_multiplier": 1.12,
+        "conditions": [
+          "MAIN_HAND_ONLY"
+        ]
+      },
+      {
+        "hitbox": "HORIZONTAL_PLANE",
+        "damage_multiplier": 0.92,
         "angle": 150,
+        "upswing": 0.5,
+        "animation": "bettercombat:one_handed_slash_horizontal_left",
+        "swing_sound": {
+          "id": "bettercombat:dagger_slash",
+          "pitch": 1.0
+        },
+        "conditions": [
+          "DUAL_WIELDING_SAME_CATEGORY",
+          "OFF_HAND_ONLY"
+        ]
+      },
+      {
+        "hitbox": "FORWARD_BOX",
+        "damage_multiplier": 1.38,
+        "angle": 30,
         "upswing": 0.5,
         "animation": "bettercombat:dual_handed_stab",
         "swing_sound": {
           "id": "bettercombat:dagger_slash",
-          "pitch": 1.08
+          "pitch": 1.02
         },
+        "range_multiplier": 1.18,
         "conditions": [
           "DUAL_WIELDING_SAME_CATEGORY",
           "MAIN_HAND_ONLY"
+        ]
+      },
+      {
+        "hitbox": "FORWARD_BOX",
+        "damage_multiplier": 1.42,
+        "angle": 30,
+        "upswing": 0.5,
+        "animation": "bettercombat:dual_handed_stab",
+        "swing_sound": {
+          "id": "bettercombat:dagger_slash",
+          "pitch": 1.1
+        },
+        "range_multiplier": 1.18,
+        "conditions": [
+          "DUAL_WIELDING_SAME_CATEGORY",
+          "OFF_HAND_ONLY"
+        ]
+      },
+      {
+        "hitbox": "FORWARD_BOX",
+        "damage_multiplier": 1.26,
+        "angle": 105,
+        "upswing": 0.5,
+        "animation": "bettercombat:dual_handed_slash_cross",
+        "swing_sound": {
+          "id": "bettercombat:dagger_slash",
+          "pitch": 1.0
+        },
+        "range_multiplier": 1.12,
+        "conditions": [
+          "DUAL_WIELDING_SAME_CATEGORY",
+          "MAIN_HAND_ONLY"
+        ]
+      },
+      {
+        "hitbox": "FORWARD_BOX",
+        "damage_multiplier": 1.32,
+        "angle": 115,
+        "upswing": 0.5,
+        "animation": "bettercombat:dual_handed_slash_uncross",
+        "swing_sound": {
+          "id": "bettercombat:dagger_slash",
+          "pitch": 1.08
+        },
+        "range_multiplier": 1.12,
+        "conditions": [
+          "DUAL_WIELDING_SAME_CATEGORY",
+          "OFF_HAND_ONLY"
         ]
       }
     ]

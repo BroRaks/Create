@@ -7,7 +7,7 @@
       {
         "hitbox": "HORIZONTAL_PLANE",
         "damage_multiplier": 0.9,
-        "angle": 120,
+        "angle": 118,
         "upswing": 0.5,
         "animation": "bettercombat:one_handed_swipe_horizontal_right",
         "swing_sound": {
@@ -24,6 +24,18 @@
         "swing_sound": {
           "id": "bettercombat:wand_swing",
           "pitch": 0.8
+        },
+        "range_multiplier": 1.1
+      },
+      {
+        "hitbox": "VERTICAL_PLANE",
+        "damage_multiplier": 1.06,
+        "angle": 95,
+        "upswing": 0.5,
+        "animation": "bettercombat:one_handed_slam_instant",
+        "swing_sound": {
+          "id": "bettercombat:wand_swing",
+          "pitch": 0.84
         }
       }
     ]

@@ -35,7 +35,8 @@
         "swing_sound": {
           "id": "bettercombat:staff_spin",
           "pitch": 1.18
-        }
+        },
+        "range_multiplier": 1.08
       },
       {
         "hitbox": "FORWARD_BOX",
@@ -46,7 +47,8 @@
         "swing_sound": {
           "id": "bettercombat:staff_stab",
           "pitch": 1.15
-        }
+        },
+        "range_multiplier": 1.1
       }
     ]
   }

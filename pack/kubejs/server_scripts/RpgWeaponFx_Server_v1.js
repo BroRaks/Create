@@ -332,6 +332,24 @@
     if (!id) { try { id = stackIdOf(p.getMainHandItem()) } catch (e1) {} }
     return id
   }
+  function offHeldId(p) {
+    var id = ''
+    try { if (p.offHandItem) id = stackIdOf(p.offHandItem) } catch (e0) {}
+    if (!id) { try { id = stackIdOf(p.getOffhandItem()) } catch (e1) {} }
+    return id
+  }
+  function isDaggerId(itemId) {
+    if (!itemId) return false
+    return kindOf(itemId, customWeaponOf(itemId)) === 'dagger'
+  }
+  // 도적 쌍수(같은 dagger category 두 자루) — Better Combat DUAL_WIELDING_SAME_CATEGORY 와 같은 조건
+  function isRogueDualWield(p, itemId, theme) {
+    if (!theme) return false
+    if (theme.job !== 'rogue' || theme.kind !== 'dagger') return false
+    var offId = offHeldId(p)
+    if (!offId) return false
+    return isDaggerId(offId)
+  }
 
   // ── 무기 정보 · 테마 ─────────────────────────────────────────────
   function customWeaponOf(itemId) {
@@ -651,27 +669,75 @@
     archer: { radius: 1.95, span: 1.65, yTilt: 0.45, curve: 0.24, sOut: 1.45, sIn: 0.90, nOut: 9, nIn: 4, baseY: 1.12 }
   }
 
-  function emitSwing(p, itemId, stage, now) {
+  function emitSwing(p, itemId, stage, now, dualFlag) {
     var pos = posOf(p)
     if (!pos) return
     var theme = themeOf(p, itemId, '')
     var look = hLook(p)
     var st = JOB_STYLE[theme.job] || JOB_STYLE.warrior
-    var stg = (stage === 1) ? 1 : (stage === 2 ? 2 : 0)
+    var dual = !!dualFlag && theme.job === 'rogue' && theme.kind === 'dagger'
+    var stg = dual ? (stage === 1 ? 1 : (stage === 2 ? 2 : (stage === 3 ? 3 : 0))) : ((stage === 1) ? 1 : (stage === 2 ? 2 : 0))
+    var comboLen = dual ? 4 : 3
+    var handTag = 'both'
     beginFx(MAX_PARTICLES_PER_SWING)
     SEED = (SEED * 16807) % 2147483647
     RNG = SEED + 17
     var cx = pos.x
     var cy = pos.y + st.baseY
     var cz = pos.z
-    var radius = st.radius + (stg === 2 ? 0.22 : 0) + (stg === 1 ? 0.04 : 0)
+    var radius = st.radius + (stg === 2 && !dual ? 0.22 : 0) + (stg === 3 ? 0.30 : 0) + (stg === 1 ? 0.04 : 0)
     var mainRgb = (stg === 1) ? theme.outer : theme.main
-    var innerRgb = (stg === 2) ? [1.0, 0.98, 0.92] : theme.inner
-    var outerRgb = (stg === 2) ? theme.main : theme.outer
+    var innerRgb = (stg === 2 && !dual) || stg === 3 ? [1.0, 0.98, 0.92] : theme.inner
+    var outerRgb = (stg === 2 && !dual) || stg === 3 ? theme.main : theme.outer
     var span = st.span
     var nCross = 7
+    var handSide = 0
+    var hs, k, tt, bx0, bz0, tx0, tz0, tipx, tipz
 
-    if (stg === 0) {
+    if (dual && stg === 0) {
+      // 쌍수 1타 — 오른손 사선 베기 (오른쪽 위 → 왼쪽 아래) · 오른손 쪽으로 살짝 치우친 호
+      handTag = 'R'
+      handSide = 0.20
+      arcPoints(p, cx + look.rx * handSide, cy, cz + look.rz * handSide, look.fx, look.fz, look.rx, look.rz, radius, span / 2, -span / 2, st.yTilt, -st.yTilt * 0.86, st.curve, st.nOut, theme.main, st.sOut, theme.fallback)
+      arcPoints(p, cx + look.rx * handSide, cy + 0.02, cz + look.rz * handSide, look.fx, look.fz, look.rx, look.rz, radius * 0.84, span / 2 * 0.82, -span / 2 * 0.82, st.yTilt * 0.7, -st.yTilt * 0.62, st.curve * 0.8, st.nIn, theme.inner, st.sIn, 'END_ROD')
+    } else if (dual && stg === 1) {
+      // 쌍수 2타 — 왼손 사선 베기 (왼쪽 위 → 오른쪽 아래) · 왼손 쪽으로 치우친 호
+      handTag = 'L'
+      handSide = -0.20
+      arcPoints(p, cx + look.rx * handSide, cy, cz + look.rz * handSide, look.fx, look.fz, look.rx, look.rz, radius, -span / 2, span / 2, st.yTilt, -st.yTilt * 0.86, st.curve, st.nOut, theme.outer, st.sOut, theme.fallback)
+      arcPoints(p, cx + look.rx * handSide, cy + 0.02, cz + look.rz * handSide, look.fx, look.fz, look.rx, look.rz, radius * 0.84, -span / 2 * 0.82, span / 2 * 0.82, st.yTilt * 0.7, -st.yTilt * 0.62, st.curve * 0.8, st.nIn, theme.inner, st.sIn, 'END_ROD')
+    } else if (dual && stg === 2) {
+      // 쌍수 3타 — 양손 찌르기: 직선 돌진 스파크 + 촉끝 다이아 버스트 (찌르기 궤적)
+      handTag = 'stab'
+      bx0 = cx + look.fx * 0.45; bz0 = cz + look.fz * 0.45
+      tx0 = cx + look.fx * 2.05; tz0 = cz + look.fz * 2.05
+      for (k = 0; k < 8; k++) {
+        tt = k / 7
+        dPoint(p, theme.accent, bx0 + (tx0 - bx0) * tt, cy + 0.02, bz0 + (tz0 - bz0) * tt, 2.05, 'CRIT')
+      }
+      for (k = 0; k < 5; k++) {
+        tt = k / 4
+        dPoint(p, theme.inner, bx0 + (tx0 - bx0) * tt * 0.86, cy, bz0 + (tz0 - bz0) * tt * 0.86, 1.15, 'END_ROD')
+      }
+      // 좌우 평행 레일 — 두 자루 동시 찌르기 느낌
+      dPoint(p, theme.main, cx + look.fx * 1.15 + look.rx * 0.11, cy + 0.02, cz + look.fz * 1.15 + look.rz * 0.11, 1.3, 'CRIT')
+      dPoint(p, theme.main, cx + look.fx * 1.15 - look.rx * 0.11, cy + 0.02, cz + look.fz * 1.15 - look.rz * 0.11, 1.3, 'CRIT')
+      // 촉끝 
+      tipx = tx0; tipz = tz0
+      dPoint(p, theme.inner, tipx, cy + 0.16, tipz, 1.5, 'END_ROD')
+      dPoint(p, theme.inner, tipx, cy - 0.16, tipz, 1.5, 'END_ROD')
+      dPoint(p, theme.main, tipx + look.rx * 0.20, cy, tipz + look.rz * 0.20, 1.8, 'CRIT')
+      dPoint(p, theme.main, tipx - look.rx * 0.20, cy, tipz - look.rz * 0.20, 1.8, 'CRIT')
+      dPoint(p, theme.inner, tipx + look.fx * 0.22, cy, tipz + look.fz * 0.22, 1.3, 'END_ROD')
+      fxParticle(p, 'CRIT', tx0, cy, tz0, 2, 0.18, 0.18, 0.18, 0.08)
+    } else if (dual && stg === 3) {
+      // 쌍수 4타 피니시 — 양손 X자 교차 참격 (더 크고 두꺼운 X + 백색 코어)
+      handTag = 'cross'
+      arcPoints(p, cx, cy, cz, look.fx, look.fz, look.rx, look.rz, radius, -span / 2, span / 2, st.yTilt + 0.10, -(st.yTilt + 0.10), st.curve * 0.7, nCross + 1, theme.main, st.sOut + 0.15, theme.fallback)
+      arcPoints(p, cx, cy, cz, look.fx, look.fz, look.rx, look.rz, radius, -span / 2, span / 2, -(st.yTilt + 0.10), st.yTilt + 0.10, st.curve * 0.7, nCross + 1, outerRgb, st.sOut + 0.15, theme.fallback)
+      arcPoints(p, cx, cy + 0.02, cz, look.fx, look.fz, look.rx, look.rz, radius * 0.78, -span / 2 * 0.55, span / 2 * 0.55, st.yTilt * 0.5, -st.yTilt * 0.5, st.curve * 0.5, 4, innerRgb, st.sIn, 'END_ROD')
+      arcPoints(p, cx, cy + 0.02, cz, look.fx, look.fz, look.rx, look.rz, radius * 0.78, -span / 2 * 0.55, span / 2 * 0.55, -st.yTilt * 0.5, st.yTilt * 0.5, st.curve * 0.5, 4, theme.accent, st.sIn, 'CRIT')
+    } else if (stg === 0) {
       // 1타 — 왼쪽 위 → 오른쪽 아래 사선 초승달
       arcPoints(p, cx, cy, cz, look.fx, look.fz, look.rx, look.rz, radius, -span / 2, span / 2, st.yTilt, -st.yTilt * 0.86, st.curve, st.nOut, theme.main, st.sOut, theme.fallback)
       arcPoints(p, cx, cy + 0.02, cz, look.fx, look.fz, look.rx, look.rz, radius * 0.84, -span / 2 * 0.82, span / 2 * 0.82, st.yTilt * 0.7, -st.yTilt * 0.62, st.curve * 0.8, st.nIn, theme.inner, st.sIn, 'END_ROD')
@@ -693,8 +759,9 @@
     // 직업별 잔상·별가루 (바닐라 ParticleTypes — Dust 실패 시의 폴백 역할도 겸한다)
     if (theme.job === 'rogue') {
       fxParticle(p, 'ENCHANTED_HIT', cx + look.fx * 1.2, cy, cz + look.fz * 1.2, 2, 0.35, 0.30, 0.35, 0.04)
-      fxParticle(p, 'CRIT', cx + look.fx * 1.4, cy + 0.1, cz + look.fz * 1.4, (stg === 2 ? 2 : 1), 0.35, 0.30, 0.35, 0.05)
-      if (stg === 2) fxParticle(p, 'END_ROD', cx + look.fx * 1.5, cy + 0.15, cz + look.fz * 1.5, 2, 0.25, 0.25, 0.25, 0.02)
+      fxParticle(p, 'CRIT', cx + look.fx * 1.4, cy + 0.1, cz + look.fz * 1.4, ((stg === 2 && !dual) || stg === 3 ? 2 : 1), 0.35, 0.30, 0.35, 0.05)
+      if ((stg === 2 && !dual) || stg === 3) fxParticle(p, 'END_ROD', cx + look.fx * 1.5, cy + 0.15, cz + look.fz * 1.5, 2, 0.25, 0.25, 0.25, 0.02)
+      if (dual && stg === 1) fxParticle(p, 'END_ROD', cx + look.rx * -0.35 + look.fx * 1.1, cy, cz + look.rz * -0.35 + look.fz * 1.1, 1, 0.25, 0.22, 0.25, 0.02)
     } else if (theme.job === 'mage') {
       emitMageOrb(p, cx, cy, cz, look, theme, stg)
       fxParticle(p, 'ENCHANTED_HIT', cx + look.fx * 1.5, cy, cz + look.fz * 1.5, 1, 0.35, 0.35, 0.35, 0.03)
@@ -713,19 +780,26 @@
 
     // 경쾌한 스윙 사운드 — 직업·콤보 단계별 피치
     var vol = 0.75, pitch = 1.0
-    if (theme.job === 'rogue') { vol = 0.72; pitch = (stg === 0 ? 1.34 : (stg === 1 ? 1.42 : 1.24)) }
+    if (theme.job === 'rogue') {
+      vol = 0.72
+      if (dual) pitch = (stg === 0 ? 1.32 : (stg === 1 ? 1.44 : (stg === 2 ? 1.52 : 1.22)))
+      else pitch = (stg === 0 ? 1.34 : (stg === 1 ? 1.42 : 1.24))
+    }
     else if (theme.job === 'mage') { vol = 0.62; pitch = (stg === 2 ? 1.08 : 1.16) }
     else if (theme.job === 'shaman') { vol = 0.64; pitch = (stg === 2 ? 1.10 : 1.24) }
     else if (theme.job === 'warrior') { vol = 0.82; pitch = (stg === 2 ? 0.82 : 0.90) }
     else { vol = 0.68; pitch = 1.12 }
     soundAt(p, 'ENTITY_PLAYER_ATTACK_SWEEP', vol, pitch, cx, cy, cz)
-    if (stg === 2) {
+    if (dual && stg === 2) soundAt(p, 'ITEM_TRIDENT_RIPTIDE_1', 0.40, 1.55, cx, cy, cz)
+    if ((dual && stg === 3) || (!dual && stg === 2)) {
       if (theme.job === 'warrior') soundAt(p, 'ENTITY_PLAYER_ATTACK_STRONG', 0.55, 0.88, cx, cy, cz)
       else if (theme.job === 'rogue') soundAt(p, 'BLOCK_AMETHYST_BLOCK_CHIME', 0.30, 1.95, cx, cy, cz)
       else soundAt(p, 'BLOCK_AMETHYST_BLOCK_CHIME', 0.34, 1.70, cx, cy, cz)
     }
+    if (!dual) handTag = (theme.job === 'rogue') ? (stg === 0 ? 'R' : (stg === 1 ? 'L' : 'cross')) : 'both'
     LAST_SWING_META[uuidStr(p)] = {
-      stage: stg, job: theme.job, element: theme.element, finish: theme.finish, id: itemId
+      stage: stg, job: theme.job, element: theme.element, finish: dual ? 'cross' : theme.finish, id: itemId,
+      dual: dual, hand: handTag, comboLen: comboLen
     }
   }
 
@@ -882,7 +956,7 @@
     beginFx(MAX_PARTICLES_PER_HIT)
     RNG = (RNG * 16807 + 71) % 2147483647
     if (RNG <= 0) RNG = 12345
-    var big = (stageHint === 2)
+    var big = (stageHint === 2 || stageHint === 3)
     ringPoints(p, cx, cy, cz, big ? 0.72 : 0.62, big ? 9 : 8, theme.main, 1.55, theme.fallback, 0)
     ringPoints(p, cx, cy + 0.02, cz, big ? 0.40 : 0.34, 4, theme.inner, 0.95, 'END_ROD', 0.45)
     // 4방향 짧은 스파크
@@ -911,7 +985,7 @@
     if (!s) {
       s = {
         swinging: false, prevSwingTime: 0,
-        combo: 0, lastSwingAt: 0, lastWeaponId: '', lastStage: 0, lastHitAt: 0,
+        combo: 0, lastSwingAt: 0, lastWeaponId: '', lastStage: 0, lastHitAt: 0, lastDual: false,
         wasUsingBow: false, bowUseId: '', lastShotAt: 0
       }
       P_STATE[uid] = s
@@ -974,15 +1048,19 @@
     if (!fresh || !itemId) return
     if (isBowId(itemId)) return
     if (st.lastSwingAt && now - st.lastSwingAt < SWING_CD_MS) return
+    var theme0 = themeOf(p, itemId, '')
+    var dual = isRogueDualWield(p, itemId, theme0)
+    var comboLen = dual ? 4 : 3
     var stage = 0
-    if (st.lastSwingAt && now - st.lastSwingAt <= COMBO_RESET_MS && st.lastWeaponId === itemId) {
-      stage = (st.combo + 1) % 3
+    if (st.lastSwingAt && now - st.lastSwingAt <= COMBO_RESET_MS && st.lastWeaponId === itemId && !!st.lastDual === !!dual) {
+      stage = (st.combo + 1) % comboLen
     }
     st.combo = stage
     st.lastSwingAt = now
     st.lastWeaponId = itemId
     st.lastStage = stage
-    try { emitSwing(p, itemId, stage, now) } catch (eS) { warnOnce('swing', eS) }
+    st.lastDual = !!dual
+    try { emitSwing(p, itemId, stage, now, dual) } catch (eS) { warnOnce('swing', eS) }
   }
 
   function onServerTick(event) {

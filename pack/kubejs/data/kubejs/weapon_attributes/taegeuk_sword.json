@@ -33,8 +33,10 @@
         "upswing": 0.5,
         "animation": "bettercombat:one_handed_stab",
         "swing_sound": {
-          "id": "bettercombat:rapier_stab"
-        }
+          "id": "bettercombat:rapier_stab",
+          "pitch": 1.02
+        },
+        "range_multiplier": 1.1
       },
       {
         "hitbox": "VERTICAL_PLANE",
@@ -43,7 +45,8 @@
         "upswing": 0.5,
         "animation": "bettercombat:one_handed_uppercut_right",
         "swing_sound": {
-          "id": "bettercombat:sword_slash"
+          "id": "bettercombat:sword_slash",
+          "pitch": 1.0
         }
       }
     ]

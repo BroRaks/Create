@@ -13,7 +13,8 @@
         "swing_sound": {
           "id": "bettercombat:wand_swing",
           "pitch": 1.05
-        }
+        },
+        "range_multiplier": 1.08
       },
       {
         "hitbox": "HORIZONTAL_PLANE",
@@ -22,7 +23,8 @@
         "upswing": 0.5,
         "animation": "bettercombat:one_handed_swipe_horizontal_right",
         "swing_sound": {
-          "id": "bettercombat:wand_swing"
+          "id": "bettercombat:wand_swing",
+          "pitch": 1.0
         }
       }
     ]

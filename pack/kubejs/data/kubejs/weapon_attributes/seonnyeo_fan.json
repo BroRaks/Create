@@ -7,7 +7,7 @@
       {
         "hitbox": "HORIZONTAL_PLANE",
         "damage_multiplier": 0.85,
-        "angle": 120,
+        "angle": 122,
         "upswing": 0.5,
         "animation": "bettercombat:one_handed_swipe_horizontal_right",
         "swing_sound": {
@@ -18,7 +18,7 @@
       {
         "hitbox": "HORIZONTAL_PLANE",
         "damage_multiplier": 0.9,
-        "angle": 150,
+        "angle": 152,
         "upswing": 0.5,
         "animation": "bettercombat:one_handed_slash_horizontal_left",
         "swing_sound": {
@@ -46,7 +46,8 @@
         "swing_sound": {
           "id": "bettercombat:rapier_stab",
           "pitch": 1.2
-        }
+        },
+        "range_multiplier": 1.12
       }
     ]
   }

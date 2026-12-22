@@ -24,7 +24,8 @@
         "swing_sound": {
           "id": "bettercombat:staff_spin",
           "pitch": 0.9
-        }
+        },
+        "range_multiplier": 1.04
       },
       {
         "hitbox": "VERTICAL_PLANE",
@@ -46,7 +47,8 @@
         "swing_sound": {
           "id": "bettercombat:staff_stab",
           "pitch": 0.9
-        }
+        },
+        "range_multiplier": 1.08
       }
     ]
   }

@@ -644,53 +644,195 @@
     burstDust(p, cx, cy + 0.18, cz, 6, 0.05, 0.35, rgbMain, rgbAccent, 1.5, 0.9, 'ENCHANTED_HIT')
   }
 
+  // ── 2026-12-22 차별화 전용 기하 도우미 ─────────────────────────────
+  // 수직 방패벽 한 장 — 기울어진 dir 평면에 세운 창살(좌우 기둥 + 위/아래 횡목 + 중앙 문장)
+  function shieldWallDust(p, cx, cy, cz, dir, dist, halfW, height, rows, rgbFrame, rgbBoss, scaleFrame, scaleBoss, fallback, bulge) {
+    var dx = num(dir.x, 0), dz = num(dir.z, 1)
+    var dl = sqrtSafe(dx * dx + dz * dz)
+    if (dl < 0.001) { dx = 0; dz = 1; dl = 1 }
+    dx = dx / dl; dz = dz / dl
+    var rx = -dz, rz = dx
+    var bw = num(bulge, 0.30)
+    var i, h, px, py, pz, d, sgn
+    for (i = 0; i < rows; i++) {
+      h = (rows <= 1) ? 0 : height * i / (rows - 1)
+      for (sgn = -1; sgn <= 1; sgn += 2) {
+        d = dist + bw * 0.25
+        px = cx + dx * d + rx * halfW * sgn
+        pz = cz + dz * d + rz * halfW * sgn
+        dPoint(p, rgbFrame, px, cy + h, pz, scaleFrame, fallback)
+      }
+    }
+    // 위·아래 횡목 (가운데가 앞으로 볼록)
+    for (i = -1; i <= 1; i++) {
+      d = dist + bw * (1 - i * i)
+      px = cx + dx * d + rx * halfW * i
+      pz = cz + dz * d + rz * halfW * i
+      dPoint(p, rgbFrame, px, cy, pz, scaleFrame, fallback)
+      dPoint(p, rgbFrame, px, cy + height, pz, scaleFrame, fallback)
+    }
+    // 중앙 방패 문장 — 세로 중심선 + 마름모 보스
+    for (i = 0; i < 3; i++) {
+      d = dist + bw
+      dPoint(p, rgbBoss, cx + dx * d, cy + height * (0.15 + 0.35 * i), cz + dz * d, scaleBoss, fallback)
+    }
+    d = dist + bw + 0.06
+    dPoint(p, rgbBoss, cx + dx * d, cy + height * 0.58, cz + dz * d, scaleBoss, fallback)
+    dPoint(p, rgbBoss, cx + dx * d + rx * 0.26, cy + height * 0.5, cz + dz * d + rz * 0.26, scaleBoss, fallback)
+    dPoint(p, rgbBoss, cx + dx * d - rx * 0.26, cy + height * 0.5, cz + dz * d - rz * 0.26, scaleBoss, fallback)
+    dPoint(p, rgbBoss, cx + dx * d, cy + height * 0.42, cz + dz * d, scaleBoss, fallback)
+  }
+
+  // 부유하는 방패 문양 — 위 횡목 + 좌우 기둥 + 아래 뾰족한 꼬리 + 중앙 보스
+  function shieldCrestDust(p, cx, cy, cz, dir, dist, size, rgbMain, rgbAccent, scaleMain, scaleAccent, fallback) {
+    var dx = num(dir.x, 0), dz = num(dir.z, 1)
+    var dl = sqrtSafe(dx * dx + dz * dz)
+    if (dl < 0.001) { dx = 0; dz = 1; dl = 1 }
+    dx = dx / dl; dz = dz / dl
+    var rx = -dz, rz = dx
+    var fx = cx + dx * dist, fz = cz + dz * dist
+    var s = num(size, 1)
+    var i, t
+    for (i = -1; i <= 1; i++) dPoint(p, rgbMain, fx + rx * s * 0.8 * i, cy + s * 0.95, fz + rz * s * 0.8 * i, scaleMain, fallback)
+    for (i = 1; i <= 2; i++) {
+      t = i / 2
+      dPoint(p, rgbMain, fx + rx * s * 0.8, cy + s * (0.95 - 0.7 * t), fz + rz * s * 0.8, scaleMain, fallback)
+      dPoint(p, rgbMain, fx - rx * s * 0.8, cy + s * (0.95 - 0.7 * t), fz - rz * s * 0.8, scaleMain, fallback)
+    }
+    for (i = 1; i <= 2; i++) {
+      t = i / 2
+      dPoint(p, rgbMain, fx + rx * s * 0.8 * (1 - t), cy + s * (0.25 - 0.85 * t), fz + rz * s * 0.8 * (1 - t), scaleMain, fallback)
+      dPoint(p, rgbMain, fx - rx * s * 0.8 * (1 - t), cy + s * (0.25 - 0.85 * t), fz - rz * s * 0.8 * (1 - t), scaleMain, fallback)
+    }
+    // 중앙 십자 + 보스
+    for (i = -1; i <= 1; i++) dPoint(p, rgbAccent, fx, cy + s * 0.35 + s * 0.22 * i, fz, scaleAccent, fallback)
+    for (i = -1; i <= 1; i++) dPoint(p, rgbAccent, fx + rx * s * 0.34 * i, cy + s * 0.35, fz + rz * s * 0.34 * i, scaleAccent, fallback)
+  }
+
+  // 바닥을 가르는 지그재그 균열선 (각도 ang · r0→r1)
+  function crackLineDust(p, cx, cy, cz, ang, r0, r1, segs, jitter, rgb, scale, fallback) {
+    var n = Math.max(3, Math.floor(num(segs, 5)))
+    var ca = cosSafe(ang), sa = sinSafe(ang)
+    var px = -sa, pz = ca
+    var a0 = num(r0, 0.2), a1 = num(r1, 2.5), jt = num(jitter, 0.22)
+    var i, f, rr, w
+    for (i = 0; i <= n; i++) {
+      f = i / n
+      rr = a0 + (a1 - a0) * f
+      w = (i === 0 || i === n) ? 0 : (rnd() * 2 - 1) * jt
+      dPoint(p, rgb, cx + ca * rr + px * w, cy, cz + sa * rr + pz * w, scale, fallback)
+    }
+  }
+
+  // 반구 돔 껍질 — 경선(meridians) + 위도 고리(rings)로 황금 돔 확장 표현
+  function domeDust(p, cx, cy, cz, radius, meridians, rings, rgbOuter, rgbInner, scaleO, scaleI, fallback, phase) {
+    var m = Math.max(2, Math.floor(num(meridians, 6)))
+    var nr = Math.max(2, Math.floor(num(rings, 3)))
+    var rr0 = num(radius, 3)
+    var ph = num(phase, 0)
+    var k, j, az, el, hr, yy
+    for (k = 0; k < m; k++) {
+      az = ph + k * Math.PI * 2 / m
+      for (j = 1; j <= nr; j++) {
+        el = (j / (nr + 1)) * Math.PI * 0.5
+        hr = rr0 * cosSafe(el)
+        yy = rr0 * sinSafe(el)
+        dPoint(p, rgbInner, cx + cosSafe(az) * hr, cy + yy, cz + sinSafe(az) * hr, scaleI, fallback)
+      }
+    }
+    for (j = 1; j <= nr; j++) {
+      el = (j / nr) * Math.PI * 0.5
+      hr = rr0 * cosSafe(el)
+      yy = rr0 * sinSafe(el)
+      if (j === nr) { dPoint(p, rgbInner, cx, cy + rr0, cz, scaleI, fallback); break }
+      for (k = 0; k < m; k++) {
+        az = ph + k * Math.PI * 2 / m
+        dPoint(p, rgbOuter, cx + cosSafe(az) * hr, cy + yy, cz + sinSafe(az) * hr, scaleO, fallback)
+      }
+    }
+  }
+
+  // 직사각 부적 카드 외곽선 — 중심 c, 축 u(길이 halfA) · 축 v(너비 halfB)
+  function cardDust(p, cx, cy, cz, ux, uy, uz, vx, vy, vz, halfA, halfB, rgb, scale, fallback) {
+    dPoint(p, rgb, cx + ux * halfA + vx * halfB, cy + uy * halfA + vy * halfB, cz + uz * halfA + vz * halfB, scale, fallback)
+    dPoint(p, rgb, cx + ux * halfA - vx * halfB, cy + uy * halfA - vy * halfB, cz + uz * halfA - vz * halfB, scale, fallback)
+    dPoint(p, rgb, cx - ux * halfA + vx * halfB, cy - uy * halfA + vy * halfB, cz - uz * halfA + vz * halfB, scale, fallback)
+    dPoint(p, rgb, cx - ux * halfA - vx * halfB, cy - uy * halfA - vy * halfB, cz - uz * halfA - vz * halfB, scale, fallback)
+    dPoint(p, rgb, cx + ux * halfA, cy + uy * halfA, cz + uz * halfA, scale, fallback)
+    dPoint(p, rgb, cx - ux * halfA, cy - uy * halfA, cz - uz * halfA, scale, fallback)
+    dPoint(p, rgb, cx + vx * halfB, cy + vy * halfB, cz + vz * halfB, scale, fallback)
+    dPoint(p, rgb, cx - vx * halfB, cy - vy * halfB, cz - vz * halfB, scale, fallback)
+  }
+
+  // 두 축이 만드는 평면의 마름모(다이아몬드) 외곽 4점 + 중심
+  function diamondDust(p, cx, cy, cz, ax, ay, az, bx, by, bz, halfA, halfB, rgb, scale, fallback) {
+    dPoint(p, rgb, cx + ax * halfA, cy + ay * halfA, cz + az * halfA, scale, fallback)
+    dPoint(p, rgb, cx - ax * halfA, cy - ay * halfA, cz - az * halfA, scale, fallback)
+    dPoint(p, rgb, cx + bx * halfB, cy + by * halfB, cz + bz * halfB, scale, fallback)
+    dPoint(p, rgb, cx - bx * halfB, cy - by * halfB, cz - bz * halfB, scale, fallback)
+  }
+
+  // 육각형 외곽선 (변마다 2점 — 12점)
+  function hexDust(p, cx, cy, cz, radius, rgb, scale, fallback, phase) {
+    var r = num(radius, 1)
+    var ph = num(phase, 0)
+    var k, a0, a1, x0, z0, x1, z1, f
+    for (k = 0; k < 6; k++) {
+      a0 = ph + k * Math.PI / 3
+      a1 = ph + (k + 1) * Math.PI / 3
+      x0 = cx + cosSafe(a0) * r; z0 = cz + sinSafe(a0) * r
+      x1 = cx + cosSafe(a1) * r; z1 = cz + sinSafe(a1) * r
+      for (f = 0; f < 2; f++) {
+        dPoint(p, rgb, x0 + (x1 - x0) * (f * 0.5), cy, z0 + (z1 - z0) * (f * 0.5), scale, fallback)
+      }
+    }
+  }
+
   // ── 스킬별 연출 ──────────────────────────────────────────────────
-  // 전사 · 방패 돌진 — 황금-백금 결정화 충격파 반원 + 돌진 경로 잔상 + 적중 방사형 스파크
+  // 전사 · 방패 돌진 — 수직 방패벽 파동: 전방으로 밀려가는 3장의 세로 방패벽(황금 틀 · 백금 문장) + 좌우 궤도 레일
   function fxShieldRush(p, phase, info) {
     var pos = posOf(p)
     if (!pos) return
     var h = (info && info.dir) ? info.dir : hLook(p)
     if (!h || !isFinite(h.x) || !isFinite(h.z) || (h.x === 0 && h.z === 0)) h = hLook(p)
+    var hl = sqrtSafe(h.x * h.x + h.z * h.z)
+    if (hl < 0.001) { h = { x: 0, z: 1 }; hl = 1 }
+    var hx = h.x / hl, hz = h.z / hl
     var hits = info ? num(info.hits, 0) : 0
-    var i, d
+    var rx = -hz, rz = hx
+    var i, d, side
     castEmblem(p, pos.x, pos.y + 0.05, pos.z, 1.7, PAL.gold, PAL.platinum, 'diamond')
-    // 전방 반원 충격파 — 외곽 호박 / 내곽 백금
-    frontArc(p, pos.x, pos.y + 0.55, pos.z, h, 2.1, Math.PI * 0.95, 10, PAL.amber, 2.0, 'CRIT', 0.08)
-    frontArc(p, pos.x, pos.y + 0.75, pos.z, h, 2.1, Math.PI * 0.85, 8, PAL.platinum, 1.1, 'END_ROD', 0.05)
-    frontArc(p, pos.x, pos.y + 0.65, pos.z, h, 3.4, Math.PI * 0.9, 12, PAL.gold, 2.2, 'CRIT', 0.1)
-    frontArc(p, pos.x, pos.y + 0.9, pos.z, h, 3.4, Math.PI * 0.75, 8, PAL.platinum, 1.2, 'END_ROD', 0.05)
-    // 돌진 경로 먼지 · 금빛 잔상
+    // 세로 방패벽 3장 — 1.5 · 2.9 · 4.3칸 앞으로 차례로 솟는 수직 벽
+    shieldWallDust(p, pos.x, pos.y + 0.15, pos.z, { x: hx, z: hz }, 1.5, 1.25, 2.15, 4, PAL.gold, PAL.platinum, 2.0, 1.3, 'CRIT', 0.32)
+    shieldWallDust(p, pos.x, pos.y + 0.15, pos.z, { x: hx, z: hz }, 2.9, 1.45, 2.35, 4, PAL.amber, PAL.platinum, 1.9, 1.2, 'CRIT', 0.40)
+    shieldWallDust(p, pos.x, pos.y + 0.15, pos.z, { x: hx, z: hz }, 4.3, 1.65, 2.55, 4, PAL.gold, PAL.whiteHot, 2.1, 1.3, 'CRIT', 0.48)
+    // 돌진 궤도 레일 — 좌우 두 줄기 + 중앙 백열선
     for (i = 1; i <= 5; i++) {
-      d = i * 0.95
-      fxDust(p, PAL.gold, pos.x + h.x * d, pos.y + 0.55, pos.z + h.z * d, 2, 0.25, 0.15, 0.25, 0.01, 1.7, 'CRIT')
-      fxDust(p, PAL.platinum, pos.x + h.x * d, pos.y + 1.0, pos.z + h.z * d, 1, 0.15, 0.2, 0.15, 0.01, 1.0, 'END_ROD')
-      fxParticle(p, 'CLOUD', pos.x + h.x * d, pos.y + 0.25, pos.z + h.z * d, 2, 0.35, 0.1, 0.35, 0.02)
+      d = 0.55 + i * 0.95
+      side = 0.55 + i * 0.12
+      dPoint(p, PAL.amber, pos.x + hx * d + rx * side, pos.y + 0.28, pos.z + hz * d + rz * side, 1.7, 'CRIT')
+      dPoint(p, PAL.amber, pos.x + hx * d - rx * side, pos.y + 0.28, pos.z + hz * d - rz * side, 1.7, 'CRIT')
+      if (i % 2 === 1) dPoint(p, PAL.platinum, pos.x + hx * d, pos.y + 0.55, pos.z + hz * d, 1.2, 'END_ROD')
     }
-    // 발밑 대지 균열 링
-    ringDust(p, pos.x, pos.y + 0.08, pos.z, 1.35, 12, PAL.amber, 1.8, 'CRIT', 0.03, 0)
-    ringDust(p, pos.x, pos.y + 0.1, pos.z, 0.85, 8, PAL.platinum, 1.1, 'END_ROD', 0.02, 0)
-    fxParticle(p, 'CRIT', pos.x, pos.y + 1.0, pos.z, 4, 0.3, 0.25, 0.3, 0.08)
-    burstDust(p, pos.x + h.x * 0.6, pos.y + 1.1, pos.z + h.z * 0.6, 8, 0.1, 0.6, PAL.gold, PAL.platinum, 1.6, 1.0, 'CRIT')
-    // 사운드 — 묵직한 방패 + 저음/고음 레이어
+    fxParticle(p, 'CLOUD', pos.x + hx * 1.2, pos.y + 0.25, pos.z + hz * 1.2, 2, 0.30, 0.1, 0.30, 0.02)
+    fxParticle(p, 'CLOUD', pos.x + hx * 2.6, pos.y + 0.25, pos.z + hz * 2.6, 2, 0.30, 0.1, 0.30, 0.02)
+    fxParticle(p, 'CRIT', pos.x + hx * 0.9, pos.y + 1.2, pos.z + hz * 0.9, 3, 0.3, 0.4, 0.3, 0.08)
+    // 사운드 — 묵직한 방패 + 파동
     fxSound(p, 'ITEM_SHIELD_BLOCK', 1.25, 0.85)
     fxSound(p, 'ITEM_TRIDENT_RIPTIDE_2', 0.9, 0.75)
-    fxSound(p, 'ENTITY_PLAYER_ATTACK_SWEEP', 1.4, 0.7)
-    fxSound(p, 'ENTITY_PLAYER_ATTACK_KNOCKBACK', 0.8, 0.9)
-    fxSound(p, 'BLOCK_ANVIL_LAND', 0.35, 1.5)
+    fxSound(p, 'ENTITY_PLAYER_ATTACK_KNOCKBACK', 0.85, 0.9)
+    fxSound(p, 'BLOCK_ANVIL_USE', 0.55, 1.25)
     if (hits > 0) {
-      var fx0 = pos.x + h.x * 1.8
-      var fz0 = pos.z + h.z * 1.8
-      // 적중 — 방사형 스파크 + 결정화 충격파
-      burstDust(p, fx0, pos.y + 1.0, fz0, 14, 0.15, 1.1, PAL.gold, PAL.platinum, 2.0, 1.1, 'CRIT')
-      rayBurst(p, fx0, pos.y + 0.95, fz0, 7, 0.25, 1.35, PAL.amber, 1.6, 'CRIT', 0.2)
-      ringDust(p, fx0, pos.y + 0.1, fz0, 1.25, 14, PAL.gold, 1.8, 'CRIT', 0.05, 0)
-      ringDust(p, fx0, pos.y + 0.14, fz0, 0.7, 8, PAL.platinum, 1.1, 'END_ROD', 0.03, 0)
-      fxParticle(p, 'SMASH', fx0, pos.y + 1.0, fz0, 4, 0.4, 0.2, 0.4, 0.0)
-      fxParticle(p, 'DAMAGE_INDICATOR', fx0, pos.y + 1.2, fz0, 5, 0.4, 0.35, 0.4, 0.15)
-      fxParticle(p, 'ENCHANTED_HIT', fx0, pos.y + 1.1, fz0, 4, 0.35, 0.35, 0.35, 0.1)
-      fxParticle(p, 'CRIT', fx0, pos.y + 1.1, fz0, 5, 0.4, 0.4, 0.4, 0.15)
-      fxSound(p, 'ENTITY_PLAYER_ATTACK_STRONG', 1.1, 0.8)
-      fxSound(p, 'BLOCK_ANVIL_USE', 0.5, 1.25)
+      var fx0 = pos.x + hx * 2.2
+      var fz0 = pos.z + hz * 2.2
+      // 적중 — 방패벽이 부딪히는 수직 충격 + 방사 스파크
+      shieldCrestDust(p, fx0, pos.y + 0.65, fz0, { x: hx, z: hz }, 0.2, 0.55, PAL.gold, PAL.platinum, 1.7, 1.2, 'CRIT')
+      burstDust(p, fx0, pos.y + 1.0, fz0, 12, 0.15, 1.0, PAL.gold, PAL.platinum, 1.9, 1.1, 'CRIT')
+      rayBurst(p, fx0, pos.y + 0.95, fz0, 5, 0.25, 1.25, PAL.amber, 1.6, 'CRIT', 0.2)
+      fxParticle(p, 'SMASH', fx0, pos.y + 1.0, fz0, 3, 0.35, 0.2, 0.35, 0.0)
+      fxParticle(p, 'DAMAGE_INDICATOR', fx0, pos.y + 1.2, fz0, 4, 0.4, 0.35, 0.4, 0.15)
+      fxParticle(p, 'CRIT', fx0, pos.y + 1.1, fz0, 4, 0.4, 0.4, 0.4, 0.15)
+      fxSound(p, 'ENTITY_PLAYER_ATTACK_STRONG', 1.05, 0.8)
       fxFlash(p, { x: fx0, y: pos.y, z: fz0 }, PAL.gold, PAL.platinum, 0.07, 150, 1.0, 'hit', VFX_RADIUS)
     } else {
       fxFlash(p, pos, PAL.gold, PAL.platinum, 0.05, 140, 0.6, 'cast', VFX_RADIUS)
@@ -698,7 +840,7 @@
     shakeNear(p, hits > 0 ? 1.0 : 0.8, 240, 0)
   }
 
-  // 전사 · 회전 베기 — 이중 초승달 교차 360° 참격(외곽 호박-황금 / 내곽 백금) + 화염 불티 링
+  // 전사 · 회전 베기 — 이중 360° 수평 초승달(완전 원 둘레 두 겹) + 화염 불티 링
   function fxWhirlSlash(p, phase, info) {
     var pos = posOf(p)
     if (!pos) return
@@ -706,22 +848,23 @@
     if (!(r > 0.5)) r = 4.5
     var hits = info ? num(info.hits, 0) : 0
     var cy = pos.y + 1.05
+    var TAU = Math.PI * 2
     castEmblem(p, pos.x, pos.y + 0.05, pos.z, 1.9, PAL.gold, PAL.platinum, 'hex')
-    // 초승달 참격 A
-    arcDust(p, pos.x, cy + 0.15, pos.z, r * 0.98, Math.PI * 0.12, Math.PI * 1.58, 20, PAL.amber, 2.3, 'CRIT', 0.12)
-    arcDust(p, pos.x, cy + 0.15, pos.z, r * 0.88, Math.PI * 0.18, Math.PI * 1.52, 18, PAL.platinum, 1.25, 'END_ROD', 0.08)
-    // 초승달 참격 B (반대 방향 교차)
-    arcDust(p, pos.x, cy - 0.12, pos.z, r * 0.95, Math.PI * 1.14, Math.PI * 2.60, 20, PAL.gold, 2.1, 'CRIT', 0.1)
-    arcDust(p, pos.x, cy - 0.12, pos.z, r * 0.85, Math.PI * 1.20, Math.PI * 2.54, 18, PAL.whiteHot, 1.2, 'END_ROD', 0.07)
+    // 초승달 참격 A — 360° 한 바퀴(호박 외곽 + 백금 칼날)
+    arcDust(p, pos.x, cy + 0.16, pos.z, r * 0.99, 0, TAU, 26, PAL.amber, 2.3, 'CRIT', 0.12)
+    arcDust(p, pos.x, cy + 0.16, pos.z, r * 0.90, 0.12, TAU + 0.12, 22, PAL.platinum, 1.25, 'END_ROD', 0.08)
+    // 초승달 참격 B — 반대 높이·반대 위상의 두 번째 360°(황금 외곽 + 백열 칼날)
+    arcDust(p, pos.x, cy - 0.14, pos.z, r * 0.95, Math.PI * 0.5, Math.PI * 2.5, 26, PAL.gold, 2.1, 'CRIT', 0.10)
+    arcDust(p, pos.x, cy - 0.14, pos.z, r * 0.86, Math.PI * 0.62, Math.PI * 2.62, 22, PAL.whiteHot, 1.2, 'END_ROD', 0.07)
     // 화염 불티 링
     ringDust(p, pos.x, pos.y + 0.25, pos.z, r * 0.74, 16, PAL.ember, 1.8, 'FLAME', 0.06, 0)
     ringDust(p, pos.x, pos.y + 0.35, pos.z, r * 0.52, 10, PAL.pyroGold, 1.4, 'FLAME', 0.05, 0)
-    fxParticle(p, 'SWEEP_ATTACK', pos.x, cy, pos.z, 6, r * 0.55, 0.2, r * 0.55, 0.04)
-    fxParticle(p, 'FLAME', pos.x, pos.y + 0.7, pos.z, 10, r * 0.45, 0.3, r * 0.45, 0.04)
-    fxParticle(p, 'CRIT', pos.x, pos.y + 0.95, pos.z, 10, r * 0.5, 0.35, r * 0.5, 0.14)
-    fxParticle(p, 'ENCHANTED_HIT', pos.x, pos.y + 1.1, pos.z, 6, r * 0.45, 0.3, r * 0.45, 0.1)
-    fxParticle(p, 'CLOUD', pos.x, pos.y + 0.2, pos.z, 8, r * 0.42, 0.05, r * 0.42, 0.04)
-    burstDust(p, pos.x, cy, pos.z, 14, 0.2, r * 0.45, PAL.gold, PAL.platinum, 2.0, 1.1, 'CRIT')
+    fxParticle(p, 'SWEEP_ATTACK', pos.x, cy, pos.z, 5, r * 0.55, 0.2, r * 0.55, 0.04)
+    fxParticle(p, 'FLAME', pos.x, pos.y + 0.7, pos.z, 8, r * 0.45, 0.3, r * 0.45, 0.04)
+    fxParticle(p, 'CRIT', pos.x, pos.y + 0.95, pos.z, 8, r * 0.5, 0.35, r * 0.5, 0.14)
+    fxParticle(p, 'ENCHANTED_HIT', pos.x, pos.y + 1.1, pos.z, 5, r * 0.45, 0.3, r * 0.45, 0.1)
+    fxParticle(p, 'CLOUD', pos.x, pos.y + 0.2, pos.z, 6, r * 0.42, 0.05, r * 0.42, 0.04)
+    burstDust(p, pos.x, cy, pos.z, 12, 0.2, r * 0.45, PAL.gold, PAL.platinum, 2.0, 1.1, 'CRIT')
     fxSound(p, 'ENTITY_PLAYER_ATTACK_SWEEP', 1.65, 0.65)
     fxSound(p, 'ENTITY_PLAYER_ATTACK_SWEEP', 1.15, 0.95)
     fxSound(p, 'ENTITY_PLAYER_ATTACK_STRONG', 0.95, 1.0)
@@ -729,15 +872,15 @@
     fxSound(p, 'FIREWORK_ROCKET_TWINKLE', 0.6, 1.25)
     fxSound(p, 'ENTITY_BLAZE_SHOOT', 0.55, 1.35)
     if (hits > 0) {
-      ringDust(p, pos.x, cy, pos.z, r * 0.62, 14, PAL.pyroGold, 1.8, 'CRIT', 0.05, 0.2)
-      fxParticle(p, 'SWEEP_ATTACK', pos.x, cy, pos.z, 6, r * 0.65, 0.25, r * 0.65, 0.06)
+      ringDust(p, pos.x, cy, pos.z, r * 0.62, 12, PAL.pyroGold, 1.8, 'CRIT', 0.05, 0.2)
+      fxParticle(p, 'SWEEP_ATTACK', pos.x, cy, pos.z, 4, r * 0.65, 0.25, r * 0.65, 0.06)
       fxSound(p, 'ENTITY_PLAYER_ATTACK_CRIT', 0.9, 0.95)
     }
     fxFlash(p, pos, PAL.pyroGold, PAL.amber, 0.10, 180, 1.8, 'ult', VFX_RADIUS)
     shakeNear(p, hits > 0 ? 0.85 : 0.45, 220, 0)
   }
 
-  // 도적 · 뒤치기 — 진홍-자주 X자 교차 암습 참격 + 순간 링 + 등 뒤 보라 섬광
+  // 도적 · 뒤치기 — 예리한 X자 참격: 얇은 진홍/마젠타 X 두 도(刀) + 백열 칼날선 + 4방향 바늘 스파이크
   function fxBackstab(p, phase, info) {
     var pp = posOf(p)
     var x = info ? num(info.x, pp ? pp.x : 0) : (pp ? pp.x : 0)
@@ -750,28 +893,35 @@
       if (dl > 0.01) { h = { x: dx / dl, z: dz / dl } }
     }
     var rx = -num(h.z, 0), rz = num(h.x, 0)
-    var len = 1.15
+    var len = 1.22
     castEmblem(p, x, y - 0.95, z, 1.35, PAL.magenta, PAL.violet, 'diamond')
-    // X자 교차 참격 — 1도: 진홍 + 백열 코어
-    lineDust(p, x - rx * len, y - len * 0.8, z - rz * len, x + rx * len, y + len * 0.8, z + rz * len, 11, PAL.crimson, 2.3, 'CRIT')
-    lineDust(p, x - rx * len * 0.88, y - len * 0.66, z - rz * len * 0.88, x + rx * len * 0.88, y + len * 0.66, z + rz * len * 0.88, 9, PAL.whiteHot, 1.1, 'END_ROD')
-    // X자 교차 참격 — 2도: 자주 + 백자 코어
-    lineDust(p, x - rx * len, y + len * 0.8, z - rz * len, x + rx * len, y - len * 0.8, z + rz * len, 11, PAL.magenta, 2.1, 'CRIT')
-    lineDust(p, x - rx * len * 0.88, y + len * 0.66, z - rz * len * 0.88, x + rx * len * 0.88, y - len * 0.66, z + rz * len * 0.88, 9, PAL.electroWhite, 1.1, 'END_ROD')
-    // 순간 링 + 보라 섬광
-    ringDust(p, x, y, z, 0.95, 12, PAL.violet, 1.8, 'PORTAL', 0.05, 0.3)
-    ringDust(p, x, y, z, 0.55, 8, PAL.magenta, 1.3, 'REVERSE_PORTAL', 0.02, 0.8)
-    burstDust(p, x, y, z, 16, 0.1, 0.95, PAL.magenta, PAL.whiteHot, 2.0, 1.0, 'CRIT')
-    fxParticle(p, 'CRIT', x, y, z, 10, 0.45, 0.55, 0.45, 0.25)
-    fxParticle(p, 'ENCHANTED_HIT', x, y, z, 6, 0.35, 0.45, 0.35, 0.15)
-    fxParticle(p, 'PORTAL', x, y, z, 8, 0.35, 0.45, 0.35, 0.15)
-    fxParticle(p, 'REVERSE_PORTAL', x, y, z, 4, 0.25, 0.35, 0.25, 0.05)
-    fxParticle(p, 'DAMAGE_INDICATOR', x, y + 0.25, z, 4, 0.3, 0.35, 0.3, 0.1)
+    // X자 1도 — 진홍 외곽 + 백열 칼날
+    lineDust(p, x - rx * len, y - len * 0.82, z - rz * len, x + rx * len, y + len * 0.82, z + rz * len, 12, PAL.crimson, 2.2, 'CRIT')
+    lineDust(p, x - rx * len * 0.92, y - len * 0.74, z - rz * len * 0.92, x + rx * len * 0.92, y + len * 0.74, z + rz * len * 0.92, 9, PAL.whiteHot, 1.0, 'END_ROD')
+    // X자 2도 — 마젠타 외곽 + 전기 백색 칼날
+    lineDust(p, x - rx * len, y + len * 0.82, z - rz * len, x + rx * len, y - len * 0.82, z + rz * len, 12, PAL.magenta, 2.0, 'CRIT')
+    lineDust(p, x - rx * len * 0.92, y + len * 0.74, z - rz * len * 0.92, x + rx * len * 0.92, y - len * 0.74, z + rz * len * 0.92, 9, PAL.electroWhite, 1.0, 'END_ROD')
+    // 예리한 날끝 에코 — X 테두리 바깥 짧은 평행 칼날선 (4줄)
+    lineDust(p, x - rx * len * 0.55 - 0.07, y - len * 0.40, z - rz * len * 0.55 - 0.07, x + rx * len * 0.55 - 0.07, y + len * 0.40, z + rz * len * 0.55 - 0.07, 4, PAL.crimson, 1.2, 'CRIT')
+    lineDust(p, x - rx * len * 0.55 + 0.07, y + len * 0.40, z - rz * len * 0.55 + 0.07, x + rx * len * 0.55 + 0.07, y - len * 0.40, z + rz * len * 0.55 + 0.07, 4, PAL.magenta, 1.2, 'CRIT')
+    // 중심 교차점 — 4방향 바늘 스파이크
+    var k, a, r0 = 0.12, r1 = 0.95
+    for (k = 0; k < 4; k++) {
+      a = k * Math.PI * 0.5 + Math.PI * 0.25
+      dPoint(p, PAL.violet, x + cosSafe(a) * r0, y + sinSafe(a) * r0, z, 1.4, 'CRIT')
+      dPoint(p, PAL.whiteHot, x + cosSafe(a) * r1, y + sinSafe(a) * r1, z, 1.1, 'END_ROD')
+    }
+    burstDust(p, x, y, z, 12, 0.08, 0.72, PAL.magenta, PAL.whiteHot, 1.9, 1.0, 'CRIT')
+    fxParticle(p, 'CRIT', x, y, z, 8, 0.42, 0.5, 0.42, 0.24)
+    fxParticle(p, 'ENCHANTED_HIT', x, y, z, 5, 0.32, 0.42, 0.32, 0.14)
+    fxParticle(p, 'PORTAL', x, y, z, 5, 0.3, 0.4, 0.3, 0.12)
+    fxParticle(p, 'REVERSE_PORTAL', x, y, z, 3, 0.22, 0.3, 0.22, 0.04)
+    fxParticle(p, 'DAMAGE_INDICATOR', x, y + 0.22, z, 3, 0.28, 0.32, 0.28, 0.1)
     fxSoundAt(p, 'ENTITY_PLAYER_ATTACK_CRIT', 1.35, 0.9, x, y, z)
-    fxSoundAt(p, 'ENTITY_PLAYER_ATTACK_STRONG', 1.0, 1.15, x, y, z)
-    fxSoundAt(p, 'ENTITY_ILLUSIONER_MIRROR_MOVE', 0.7, 1.25, x, y, z)
-    fxSoundAt(p, 'BLOCK_AMETHYST_BLOCK_CHIME', 0.9, 1.55, x, y, z)
+    fxSoundAt(p, 'ENTITY_PLAYER_ATTACK_SWEEP', 1.1, 1.25, x, y, z)
     fxSoundAt(p, 'ITEM_TRIDENT_RIPTIDE_1', 0.65, 1.4, x, y, z)
+    fxSoundAt(p, 'BLOCK_NOTE_BLOCK_CHIME', 0.85, 1.75, x, y, z)
+    fxSoundAt(p, 'BLOCK_AMETHYST_BLOCK_CHIME', 0.75, 1.55, x, y, z)
     fxFlash(p, { x: x, y: y - 1.0, z: z }, PAL.magenta, PAL.violet, 0.11, 170, 1.6, 'ult', VFX_RADIUS)
     shakeNear(p, 0.7, 200, 0)
   }
@@ -781,7 +931,7 @@
     // 즉시 원형 마법 링
     ringDust(p, x, y + 0.08, z, 1.1, 12, PAL.violet, 1.8, 'PORTAL', 0.03, 0)
     ringDust(p, x, y + 0.12, z, 0.65, 8, PAL.magenta, 1.2, 'REVERSE_PORTAL', 0.02, 0.4)
-    // 자수정-흑연 이중 나선 워프 기둥
+    // 자수정-흑연 이중 나선 워프 기둥 — 수직으로 곧게 솟는 두 나선
     spiralDust(p, x, y + 0.15, z, 0.5 * pw, 0.28 * pw, 1.5, 14, 2.2, PAL.violetDeep, 2.0, 'PORTAL', 0)
     spiralDust(p, x, y + 0.15, z, 0.5 * pw, 0.28 * pw, 1.5, 12, 2.2, PAL.magenta, 1.7, 'REVERSE_PORTAL', Math.PI)
     lineDust(p, x, y + 0.2, z, x, y + 2.1, z, 8, PAL.graphite, 2.2, 'SMOKE')
@@ -792,7 +942,7 @@
     fxParticle(p, 'END_ROD', x, y + 1.2, z, 4, 0.2, 0.4, 0.2, 0.02)
     fxParticle(p, 'REVERSE_PORTAL', x, y + 1.0, z, 4, 0.25, 0.35, 0.25, 0.05)
   }
-  // 도적 · 그림자 이동 — 출발/도착 이중 나선 워프 기둥 + 순간 원형 마법 링 + 자수정 번개 잔광
+  // 도적 · 그림자 이동 — 출발/도착 수직 나선 워프 기둥 + 자수정 번개 잔광
   function fxShadowStep(p, phase, info) {
     var from = (info && info.from) ? info.from : null
     var to = (info && info.to) ? info.to : posOf(p)
@@ -818,7 +968,7 @@
     shakeNear(p, 0.35, 150, 0)
   }
 
-  // 궁수 · 관통 사격 — 청록-백색 고속 빔 코어 + 주변 나선 바람 고리 + 적중 관통 충격파 링
+  // 궁수 · 관통 사격 — 직선 고속 바람 빔: 백색-청록 코어 + 좌우 평행 돌풍 레일 + 나선 바람 리본 + 화살촉 쐐기
   function fxPierceShot(p, phase, info) {
     var pos = posOf(p)
     if (!pos) return
@@ -831,13 +981,10 @@
     var k, t, f, ang, rad, ox, oz
     var ux, uy, uz, ul, vx, vy, vz
     castEmblem(p, pos.x, pos.y + 0.05, pos.z, 1.6, PAL.teal, PAL.mint, 'diamond')
-    // 청록-백색 고속 빔 코어
-    for (k = 0; k <= 18; k++) {
-      t = len * k / 18
-      dPoint(p, PAL.white, pos.x + d.x * t, eyeY + d.y * t, pos.z + d.z * t, 1.0, 'END_ROD')
-      if (k % 2 === 0) dPoint(p, PAL.teal, pos.x + d.x * t, eyeY + d.y * t, pos.z + d.z * t, 1.9, 'ELECTRIC_SPARK')
-    }
-    // 빔 주변 나선형 바람 고리 — 빔에 수직인 두 축
+    // 바람 빔 코어 — 백색 심 + 청록 외곽 (직선 고속)
+    lineDust(p, pos.x + d.x * 0.4, eyeY + d.y * 0.4, pos.z + d.z * 0.4, pos.x + d.x * len, eyeY + d.y * len, pos.z + d.z * len, 18, PAL.white, 1.0, 'END_ROD')
+    lineDust(p, pos.x + d.x * 0.4, eyeY + d.y * 0.4, pos.z + d.z * 0.4, pos.x + d.x * len, eyeY + d.y * len, pos.z + d.z * len, 16, PAL.teal, 1.9, 'ELECTRIC_SPARK')
+    // 빔 수직 두 축
     ux = -d.z; uy = 0; uz = d.x
     ul = sqrtSafe(ux * ux + uz * uz)
     if (ul < 0.001) { ux = 1; uy = 0; uz = 0; ul = 1 }
@@ -845,8 +992,16 @@
     vx = d.y * uz - d.z * uy
     vy = d.z * ux - d.x * uz
     vz = d.x * uy - d.y * ux
-    for (k = 0; k < 24; k++) {
-      f = k / 23
+    // 좌우 평행 돌풍 레일 — 빔에 나란한 두 줄기
+    for (k = 0; k < 9; k++) {
+      f = 0.12 + 0.85 * k / 8
+      t = len * f
+      dPoint(p, PAL.mint, pos.x + d.x * t + ux * 0.30, eyeY + d.y * t + 0.04, pos.z + d.z * t + uz * 0.30, 1.3, 'END_ROD')
+      dPoint(p, PAL.emerald, pos.x + d.x * t - ux * 0.30, eyeY + d.y * t - 0.04, pos.z + d.z * t - uz * 0.30, 1.3, 'END_ROD')
+    }
+    // 나선 바람 리본 — 빔을 감는 가는 고리
+    for (k = 0; k < 20; k++) {
+      f = k / 19
       t = len * f
       ang = f * Math.PI * 2 * 2.2
       rad = 0.34
@@ -854,9 +1009,13 @@
       oz = (uz * cosSafe(ang) + vz * sinSafe(ang)) * rad
       dPoint(p, (k % 2 === 0) ? PAL.mint : PAL.emerald, pos.x + d.x * t + ox, eyeY + d.y * t + vy * sinSafe(ang) * rad, pos.z + d.z * t + oz, 1.4, 'END_ROD')
     }
-    // 시위 터지는 먼지 + 발사구 버스트
+    // 화살촉 쐐기 — 빔 끝의 바람 삼각형
+    dPoint(p, PAL.white, pos.x + d.x * len + ux * 0.42, eyeY + d.y * len, pos.z + d.z * len + uz * 0.42, 1.5, 'END_ROD')
+    dPoint(p, PAL.white, pos.x + d.x * len - ux * 0.42, eyeY + d.y * len, pos.z + d.z * len - uz * 0.42, 1.5, 'END_ROD')
+    dPoint(p, PAL.teal, pos.x + d.x * (len + 0.45), eyeY + d.y * (len + 0.45), pos.z + d.z * (len + 0.45), 1.9, 'ELECTRIC_SPARK')
+    // 시위 발사 버스트
     burstDust(p, pos.x + d.x * 0.9, eyeY - 0.1 + d.y * 0.9, pos.z + d.z * 0.9, 8, 0.05, 0.4, PAL.emerald, PAL.mint, 1.6, 1.0, 'CRIT')
-    fxParticle(p, 'CLOUD', pos.x + d.x * 0.6, eyeY - 0.2, pos.z + d.z * 0.6, 5, 0.12, 0.12, 0.12, 0.02)
+    fxParticle(p, 'CLOUD', pos.x + d.x * 0.6, eyeY - 0.2, pos.z + d.z * 0.6, 4, 0.12, 0.12, 0.12, 0.02)
     fxParticle(p, 'SWEEP_ATTACK', pos.x + d.x * 0.7, eyeY, pos.z + d.z * 0.7, 2, 0.08, 0.04, 0.08, 0.0)
     fxParticle(p, 'CRIT', pos.x + d.x * 0.8, eyeY, pos.z + d.z * 0.8, 3, 0.08, 0.08, 0.08, 0.02)
     fxSound(p, 'ENTITY_ARROW_SHOOT', 1.5, 1.3)
@@ -873,8 +1032,8 @@
       ringDust(p, hx, hy, hz, 1.7, 12, PAL.mint, 1.6, 'END_ROD', 0.08, 0.2)
       rayBurst(p, hx, hy, hz, 6, 0.2, 1.2, PAL.emerald, 1.5, 'CRIT', 0.3)
       burstDust(p, hx, hy, hz, 12, 0.08, 0.8, PAL.emerald, PAL.mint, 1.8, 1.0, 'CRIT')
-      fxParticle(p, 'ENCHANTED_HIT', hx, hy, hz, 6, 0.3, 0.35, 0.3, 0.18)
-      fxParticle(p, 'CRIT', hx, hy, hz, 6, 0.3, 0.35, 0.3, 0.18)
+      fxParticle(p, 'ENCHANTED_HIT', hx, hy, hz, 5, 0.3, 0.35, 0.3, 0.18)
+      fxParticle(p, 'CRIT', hx, hy, hz, 5, 0.3, 0.35, 0.3, 0.18)
       fxParticle(p, 'END_ROD', hx, hy, hz, 4, 0.15, 0.15, 0.15, 0.02)
       fxSoundAt(p, 'ENTITY_ARROW_HIT', 1.15, 1.15, hx, hy, hz)
       fxFlash(p, { x: hx, y: hy - 1.0, z: hz }, PAL.teal, PAL.mint, 0.06, 140, 0.8, 'hit', VFX_RADIUS)
@@ -882,7 +1041,7 @@
     shakeNear(p, 0.55, 170, 0)
   }
 
-  // 궁수 · 다중 사격 — 에메랄드-금빛 세 갈래 깃털·별빛 궤적 + 발사구 부채꼴 섬광
+  // 궁수 · 다중 사격 — 부채꼴 3갈래 화살: 갈래마다 화살대+촉 꺾쇠+깃털을 갖춘 부챗살
   function fxMultiShot(p, phase, info) {
     var pos = posOf(p)
     if (!pos) return
@@ -896,7 +1055,7 @@
     var spread = 14
     var cp = cosSafe(pitch * Math.PI / 180)
     var sp = sinSafe(pitch * Math.PI / 180)
-    var r, k, s, off, yaw, dx, dy, dz, bx, by, bz
+    var r, k, s, off, yaw, dx, dy, dz, bx, by, bz, tipx, tipz
     var dx0 = -sinSafe(yaw0 * Math.PI / 180) * cp
     var dz0 = cosSafe(yaw0 * Math.PI / 180) * cp
     var baseAng = Math.atan2(dz0, dx0)
@@ -907,28 +1066,32 @@
       off = (r - (rays - 1) / 2) * spread * Math.PI / 180
       yaw = yaw0 * Math.PI / 180 + off
       dx = -sinSafe(yaw) * cp; dy = -sp; dz = cosSafe(yaw) * cp
-      for (k = 1; k <= 12; k++) {
-        s = 14 * k / 12
+      // 화살대 — 11점(에메랄드) + 짝수 민트 + 3점마다 화살촉 금빛
+      for (k = 1; k <= 11; k++) {
+        s = 12.5 * k / 11
         dPoint(p, PAL.emerald, pos.x + dx * s, eyeY + dy * s, pos.z + dz * s, 1.7, 'CRIT')
         if (k % 2 === 0) dPoint(p, PAL.mint, pos.x + dx * s + 0.05, eyeY + dy * s + 0.05, pos.z + dz * s, 1.1, 'END_ROD')
-        if (k % 3 === 0) dPoint(p, PAL.gold, pos.x + dx * s - 0.04, eyeY + dy * s, pos.z + dz * s + 0.04, 1.4, 'FIREWORK')
       }
-      // 별빛 깃털 — 발사구 앞 짧은 깃털 두 갈래
+      // 화살촉 — 끝 세 갈래 쐐기
+      tipx = pos.x + dx * 13.5; tipz = pos.z + dz * 13.5
+      dPoint(p, PAL.gold, tipx, eyeY + dy * 13.5, tipz, 1.8, 'FIREWORK')
+      dPoint(p, PAL.gold, tipx - dz * 0.22, eyeY + dy * 12.9, tipz + dx * 0.22, 1.3, 'FIREWORK')
+      dPoint(p, PAL.gold, tipx + dz * 0.22, eyeY + dy * 12.9, tipz - dx * 0.22, 1.3, 'FIREWORK')
+      // 깃털 — 발사구 앞 짧은 깃 두 갈래
       bx = pos.x + dx * 1.2; by = eyeY + dy * 1.2; bz = pos.z + dz * 1.2
-      dPoint(p, PAL.gold, bx + 0.06, by + 0.16, bz - 0.05, 1.5, 'FIREWORK')
-      dPoint(p, PAL.mint, bx - 0.06, by - 0.1, bz + 0.05, 1.1, 'END_ROD')
+      dPoint(p, PAL.mint, bx + 0.06, by + 0.16, bz - 0.05, 1.3, 'END_ROD')
+      dPoint(p, PAL.emerald, bx - 0.06, by - 0.1, bz + 0.05, 1.1, 'END_ROD')
     }
-    // 발사구 부채꼴 섬광
+    // 발사구 부채꼴 섬광 (짧은 호 두 겹)
     arcDust(p, pos.x, eyeY - 0.15, pos.z, 0.95, baseAng - fanSpan / 2, baseAng + fanSpan / 2, 10, PAL.emerald, 1.8, 'CRIT')
     arcDust(p, pos.x, eyeY - 0.15, pos.z, 0.62, baseAng - fanSpan / 2, baseAng + fanSpan / 2, 8, PAL.gold, 1.3, 'FIREWORK')
-    burstDust(p, pos.x + dx0 * 0.7, eyeY - 0.1, pos.z + dz0 * 0.7, 10, 0.05, 0.45, PAL.emerald, PAL.mint, 1.7, 1.0, 'CRIT')
     fxParticle(p, 'SWEEP_ATTACK', pos.x, eyeY - 0.2, pos.z, 3, 0.28, 0.1, 0.28, 0.0)
-    fxParticle(p, 'CLOUD', pos.x, eyeY - 0.4, pos.z, 5, 0.25, 0.1, 0.25, 0.02)
-    fxParticle(p, 'ENCHANTED_HIT', pos.x, eyeY, pos.z, 4, 0.28, 0.2, 0.28, 0.05)
+    fxParticle(p, 'CLOUD', pos.x, eyeY - 0.4, pos.z, 4, 0.25, 0.1, 0.25, 0.02)
+    fxParticle(p, 'ENCHANTED_HIT', pos.x, eyeY, pos.z, 3, 0.28, 0.2, 0.28, 0.05)
     fxSound(p, 'ENTITY_ARROW_SHOOT', 1.35, 0.95)
     fxSound(p, 'ENTITY_ARROW_SHOOT', 1.15, 1.15)
     fxSound(p, 'ENTITY_ARROW_SHOOT', 1.0, 1.35)
-    fxSound(p, 'BLOCK_AMETHYST_BLOCK_CHIME', 0.55, 1.6)
+    fxSound(p, 'FIREWORK_ROCKET_TWINKLE', 0.55, 1.6)
     if (info && num(info.hits, 0) > 0) {
       fxSound(p, 'ENTITY_ARROW_HIT', 0.95, 1.1)
       fxFlash(p, pos, PAL.emerald, PAL.gold, 0.05, 130, 0.6, 'hit', VFX_RADIUS)
@@ -936,7 +1099,7 @@
     shakeNear(p, 0.4, 160, 0)
   }
 
-  // 법사 · 화염구 — 파이로 주홍→황금→백열 코어 3단 동심원 폭발 + 상승 불티
+  // 법사 · 화염구 — 3단 동심원 폭발: 백열 → 화염 → 잔불 3겹 고리 + 방사 불꽃 + 상승 불티 소용돌이
   function fxFireball(p, phase, info) {
     var hits = info ? num(info.hits, 0) : 0
     var pp = posOf(p)
@@ -961,21 +1124,20 @@
       spiralDust(p, x, y, z, r * 0.55, r * 0.18, 1.4, 16, r * 0.95, PAL.pyroGold, 1.8, 'FLAME', 0)
       spiralDust(p, x, y, z, r * 0.35, r * 0.08, 1.1, 10, r * 0.8, PAL.pyroOrange, 1.5, 'SOUL_FIRE_FLAME', Math.PI)
       // 핵심 백열 버스트
-      burstDust(p, x, y, z, 14, 0.1, r * 0.6, PAL.pyroOrange, PAL.whiteHot, 2.2, 1.2, 'FLAME')
+      burstDust(p, x, y, z, 12, 0.1, r * 0.6, PAL.pyroOrange, PAL.whiteHot, 2.2, 1.2, 'FLAME')
       fxParticle(p, 'EXPLOSION', x, y, z, 1, 0, 0, 0, 0)
       fxParticle(p, 'FLAME', x, y, z, 10, r * 0.4, r * 0.35, r * 0.4, 0.06)
       fxParticle(p, 'SOUL_FIRE_FLAME', x, y, z, 5, r * 0.3, r * 0.3, r * 0.3, 0.04)
-      fxParticle(p, 'LAVA', x, y, z, 5, r * 0.3, r * 0.25, r * 0.3, 0.0)
-      fxParticle(p, 'LARGE_SMOKE', x, y, z, 8, r * 0.35, r * 0.3, r * 0.35, 0.03)
-      fxParticle(p, 'SMOKE', x, y + 0.3, z, 8, r * 0.45, r * 0.3, r * 0.45, 0.04)
-      fxParticle(p, 'CRIT', x, y, z, 6, r * 0.35, r * 0.3, r * 0.35, 0.12)
-      fxParticle(p, 'FIREWORK', x, y + 0.4, z, 6, r * 0.4, r * 0.45, r * 0.4, 0.06)
+      fxParticle(p, 'LAVA', x, y, z, 4, r * 0.3, r * 0.25, r * 0.3, 0.0)
+      fxParticle(p, 'LARGE_SMOKE', x, y, z, 6, r * 0.35, r * 0.3, r * 0.35, 0.03)
+      fxParticle(p, 'SMOKE', x, y + 0.3, z, 5, r * 0.45, r * 0.3, r * 0.45, 0.04)
+      fxParticle(p, 'CRIT', x, y, z, 5, r * 0.35, r * 0.3, r * 0.35, 0.12)
+      fxParticle(p, 'FIREWORK', x, y + 0.4, z, 5, r * 0.4, r * 0.45, r * 0.4, 0.06)
       fxSoundAt(p, 'ENTITY_GENERIC_EXPLODE', 1.85, 1.05, x, y, z)
       fxSoundAt(p, 'ENTITY_GENERIC_EXPLODE', 0.95, 0.75, x, y, z)
       fxSoundAt(p, 'ENTITY_BLAZE_SHOOT', 1.15, 0.9, x, y, z)
       fxSoundAt(p, 'BLOCK_FIRE_EXTINGUISH', 1.0, 0.8, x, y, z)
       fxSoundAt(p, 'FIREWORK_ROCKET_TWINKLE', 0.7, 1.1, x, y, z)
-      fxSoundAt(p, 'BLOCK_ANVIL_LAND', 0.4, 1.3, x, y, z)
       fxFlash(p, { x: x, y: gy, z: z }, PAL.pyroOrange, PAL.pyroRed, 0.14, 220, 2.4, 'ult', VFX_RADIUS)
       shakeNear(p, 0.95, 260, 24)
       return
@@ -994,40 +1156,37 @@
     shakeNear(p, 0.45, 160, 0)
   }
 
-  // 법사 · 번개 — 하늘→지면 지그재그 다중 낙뢰 + 지면 방사형 전격 링 + 원소 문양
+  // 법사 · 번개 — 지그재그 단일 낙뢰: 본줄기 하나 + 짧은 곁가지 하나 + 지면 전격 별
   function fxLightning(p, phase, info) {
     var x = info ? num(info.x, p ? num(p.x, 0) : 0) : 0
     var y = info ? num(info.y, 65) : 65
     var z = info ? num(info.z, p ? num(p.z, 0) : 0) : 0
     var gy = y - 1.0
     castEmblem(p, x, gy + 0.05, z, 1.7, PAL.electroViolet, PAL.electroCyan, 'hex')
-    // 지면 방사형 전격 링
+    // 지면 전격 고리 + 4방향 바늘
     ringDust(p, x, gy + 0.08, z, 2.6, 16, PAL.electroCyan, 1.9, 'ELECTRIC_SPARK', 0.05, 0)
     ringDust(p, x, gy + 0.12, z, 1.85, 12, PAL.electroViolet, 1.7, 'END_ROD', 0.04, 0.3)
-    // 하늘 → 지면 다중 지그재그 낙뢰 줄기 (본줄기 + 보조 2줄기)
-    boltDust(p, x, z, gy, 9.5, 1.15, 10, PAL.electroViolet, PAL.electroWhite, 2.3, 1.1, 'ELECTRIC_SPARK')
-    boltDust(p, x + 1.1, z - 0.6, gy, 7.5, 0.85, 8, PAL.electroViolet, PAL.electroCyan, 2.0, 1.0, 'ELECTRIC_SPARK')
-    boltDust(p, x - 0.9, z + 0.8, gy, 6.0, 1.0, 8, PAL.electroCyan, PAL.electroWhite, 1.9, 1.0, 'END_ROD')
-    // 지면 충격 — 방사형 스파크
-    rayBurst(p, x, gy + 0.15, z, 8, 0.3, 1.9, PAL.electroViolet, 1.8, 'ELECTRIC_SPARK', 0.2)
-    rayBurst(p, x, gy + 0.2, z, 6, 0.15, 1.2, PAL.electroCyan, 1.3, 'END_ROD', 0.65)
+    rayBurst(p, x, gy + 0.18, z, 8, 0.3, 1.9, PAL.electroViolet, 1.8, 'ELECTRIC_SPARK', 0.2)
+    // 하늘 → 지면 지그재그 본줄기(외곽 보라 + 백열 코어) + 짧은 곁가지 하나
+    boltDust(p, x, z, gy, 9.5, 1.30, 12, PAL.electroViolet, PAL.electroWhite, 2.3, 1.1, 'ELECTRIC_SPARK')
+    boltDust(p, x + 1.5, z - 0.8, gy, 4.8, 0.85, 6, PAL.electroCyan, PAL.electroWhite, 1.8, 1.0, 'END_ROD')
     burstDust(p, x, y, z, 16, 0.15, 1.4, PAL.electroViolet, PAL.electroWhite, 2.0, 1.1, 'ELECTRIC_SPARK')
     fxParticle(p, 'FLASH', x, y + 1.0, z, 1, 0, 0, 0, 0)
-    fxParticle(p, 'END_ROD', x, y + 0.8, z, 8, 0.35, 1.6, 0.35, 0.06)
-    fxParticle(p, 'ELECTRIC_SPARK', x, y, z, 14, 0.55, 1.2, 0.55, 0.25)
-    fxParticle(p, 'CRIT', x, y + 0.4, z, 8, 0.5, 0.8, 0.5, 0.25)
-    fxParticle(p, 'CLOUD', x, gy + 0.2, z, 8, 0.6, 0.1, 0.6, 0.04)
-    fxParticle(p, 'SMOKE', x, y, z, 8, 0.4, 0.3, 0.4, 0.04)
+    fxParticle(p, 'END_ROD', x, y + 0.8, z, 6, 0.35, 1.6, 0.35, 0.06)
+    fxParticle(p, 'ELECTRIC_SPARK', x, y, z, 12, 0.55, 1.2, 0.55, 0.25)
+    fxParticle(p, 'CRIT', x, y + 0.4, z, 6, 0.5, 0.8, 0.5, 0.25)
+    fxParticle(p, 'CLOUD', x, gy + 0.2, z, 6, 0.6, 0.1, 0.6, 0.04)
+    fxParticle(p, 'SMOKE', x, y, z, 6, 0.4, 0.3, 0.4, 0.04)
     fxSoundAt(p, 'ENTITY_LIGHTNING_BOLT_THUNDER', 1.95, 1.1, x, y, z)
     fxSoundAt(p, 'ENTITY_LIGHTNING_BOLT_IMPACT', 1.55, 1.15, x, y, z)
     fxSoundAt(p, 'ENTITY_LIGHTNING_BOLT_IMPACT', 0.95, 0.8, x, y, z)
-    fxSoundAt(p, 'BLOCK_ANVIL_LAND', 0.4, 1.5, x, y, z)
     fxSoundAt(p, 'BLOCK_AMETHYST_BLOCK_CHIME', 0.85, 1.6, x, y, z)
+    fxSoundAt(p, 'FIREWORK_ROCKET_TWINKLE', 0.7, 1.5, x, y, z)
     fxFlash(p, { x: x, y: gy, z: z }, PAL.electroCyan, PAL.electroViolet, 0.13, 170, 2.2, 'ult', VFX_RADIUS)
     shakeNear(p, 1.25, 320, 24)
   }
 
-  // 도사 · 회복진 — 회전 이중 마법진(육각 별/원형) + 떠오르는 꽃잎·빛 알갱이 + 치유 펄스
+  // 도사 · 회복진 — 회전 이중 마법진(육각 별 + 원) + 떠오르는 꽃잎·빛 알갱이 + 치유 펄스
   function fxHealField(p, phase, info) {
     var pos = posOf(p)
     if (!pos) return
@@ -1057,10 +1216,11 @@
     fxSound(p, 'BLOCK_AMETHYST_BLOCK_CHIME', 1.15, 1.3)
     fxSound(p, 'BLOCK_AMETHYST_BLOCK_CHIME', 0.85, 1.6)
     fxSound(p, 'BLOCK_NOTE_BLOCK_CHIME', 0.75, 1.4)
+    fxSound(p, 'ENTITY_EXPERIENCE_ORB_PICKUP', 0.7, 1.3)
     // 회복진은 카메라를 흔들지 않는다 (기존 규칙 유지)
   }
 
-  // 도사 · 결계 — 옥색-금빛 이중 보호막 링/구체 파동 + 부유 수정 스파크 + 맑은 공명음
+  // 도사 · 결계 — 옥색 육각 실드 구체: 4단 수평 고리 + 6개 세로 능선(육각 입체) + 공명 파동 링
   function fxBarrier(p, phase, info) {
     var pos = posOf(p)
     if (!pos) return
@@ -1068,13 +1228,23 @@
     if (!(r > 1)) r = 8
     var heights = [0.35, 0.95, 1.55, 2.15]
     var radii = [1.25, 2.15, 2.15, 1.25]
-    var i
+    var i, k, a, px, pz, hh, rr
     // 반투명 옥색-금빛 회전 육각 실드 구체 (수평 4링)
     for (i = 0; i < 4; i++) {
       ringDust(p, pos.x, pos.y + heights[i], pos.z, radii[i], 12, (i % 2 === 0) ? PAL.jade : PAL.paleGold, 1.8, 'ENCHANT', 0.03, i * 0.26)
     }
     // 내곽 발광 구체 링
     ringDust(p, pos.x, pos.y + 1.15, pos.z, 1.55, 12, PAL.cyan, 1.3, 'END_ROD', 0.04, 0.5)
+    // 육각 실드 세로 능선 6개 — 구체를 감싸는 기둥선
+    for (k = 0; k < 6; k++) {
+      a = k * Math.PI / 3 + 0.26
+      px = pos.x + cosSafe(a) * 1.9
+      pz = pos.z + sinSafe(a) * 1.9
+      dPoint(p, PAL.jade, px, pos.y + 0.5, pz, 1.6, 'ENCHANT')
+      dPoint(p, PAL.cyan, px, pos.y + 1.05, pz, 1.5, 'END_ROD')
+      dPoint(p, PAL.jade, px, pos.y + 1.6, pz, 1.6, 'ENCHANT')
+      dPoint(p, PAL.paleGold, pos.x + cosSafe(a) * 1.3, pos.y + 2.22, pos.z + sinSafe(a) * 1.3, 1.2, 'END_ROD')
+    }
     // 지면 결계 문양 + 육각 별
     ringDust(p, pos.x, pos.y + 0.08, pos.z, 2.55, 16, PAL.jade, 1.9, 'ENCHANT', 0.03, 0)
     ringDust(p, pos.x, pos.y + 0.1, pos.z, 1.75, 8, PAL.paleGold, 1.4, 'END_ROD', 0.02, 0.4)
@@ -1083,17 +1253,16 @@
     ringDust(p, pos.x, pos.y + 0.4, pos.z, r * 0.82, 18, PAL.jade, 1.8, 'END_ROD', 0.1, 0)
     ringDust(p, pos.x, pos.y + 0.45, pos.z, r * 0.6, 12, PAL.paleGold, 1.3, 'ENCHANT', 0.06, 0.3)
     // 부유 수정 스파크
-    spiralDust(p, pos.x, pos.y + 0.5, pos.z, 1.9, 1.1, 1.4, 14, 2.2, PAL.cyan, 1.5, 'GLOW', 0)
-    spiralDust(p, pos.x, pos.y + 0.6, pos.z, 1.5, 0.9, 1.1, 10, 1.9, PAL.paleGold, 1.4, 'END_ROD', Math.PI)
+    spiralDust(p, pos.x, pos.y + 0.5, pos.z, 1.9, 1.1, 1.4, 12, 2.2, PAL.cyan, 1.5, 'GLOW', 0)
     burstDust(p, pos.x, pos.y + 1.2, pos.z, 10, 0.2, 1.1, PAL.jade, PAL.cyan, 1.8, 1.0, 'ENCHANT')
     fxParticle(p, 'ENCHANT', pos.x, pos.y + 1.2, pos.z, 8, 0.55, 1.0, 0.55, 0.3)
-    fxParticle(p, 'TOTEM_OF_UNDYING', pos.x, pos.y + 1.2, pos.z, 4, 0.3, 0.45, 0.3, 0.04)
+    fxParticle(p, 'TOTEM_OF_UNDYING', pos.x, pos.y + 1.2, pos.z, 3, 0.3, 0.45, 0.3, 0.04)
     fxParticle(p, 'END_ROD', pos.x, pos.y + 1.0, pos.z, 4, 0.4, 0.6, 0.4, 0.02)
-    fxParticle(p, 'GLOW', pos.x, pos.y + 1.3, pos.z, 4, 0.35, 0.5, 0.35, 0.0)
+    fxParticle(p, 'GLOW', pos.x, pos.y + 1.3, pos.z, 3, 0.35, 0.5, 0.35, 0.0)
     fxSound(p, 'BLOCK_BEACON_ACTIVATE', 1.4, 1.4)
     fxSound(p, 'BLOCK_ENCHANTMENT_TABLE_USE', 1.1, 1.15)
     fxSound(p, 'BLOCK_AMETHYST_BLOCK_CHIME', 1.0, 1.2)
-    fxSound(p, 'BLOCK_NOTE_BLOCK_CHIME', 0.8, 1.5)
+    fxSound(p, 'ITEM_TRIDENT_RIPTIDE_2', 0.65, 1.3)
     fxFlash(p, pos, PAL.jade, PAL.paleGold, 0.08, 200, 1.2, 'soft', VFX_RADIUS)
     // 결계는 카메라를 흔들지 않는다 (기존 규칙 유지)
   }

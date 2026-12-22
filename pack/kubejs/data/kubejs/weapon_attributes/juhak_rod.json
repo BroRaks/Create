@@ -5,25 +5,14 @@
     "category": "rod",
     "attacks": [
       {
-        "hitbox": "HORIZONTAL_PLANE",
-        "damage_multiplier": 0.85,
-        "angle": 160,
-        "upswing": 0.5,
-        "animation": "bettercombat:two_handed_slash_horizontal_right",
-        "swing_sound": {
-          "id": "bettercombat:staff_slash",
-          "pitch": 1.08
-        }
-      },
-      {
-        "hitbox": "HORIZONTAL_PLANE",
+        "hitbox": "VERTICAL_PLANE",
         "damage_multiplier": 0.9,
-        "angle": 160,
+        "angle": 125,
         "upswing": 0.5,
-        "animation": "bettercombat:two_handed_slash_horizontal_left",
+        "animation": "bettercombat:two_handed_slash_vertical_right",
         "swing_sound": {
           "id": "bettercombat:staff_slash",
-          "pitch": 1.08
+          "pitch": 1.06
         }
       },
       {
@@ -35,6 +24,17 @@
         "swing_sound": {
           "id": "bettercombat:staff_slam",
           "pitch": 1.05
+        }
+      },
+      {
+        "hitbox": "HORIZONTAL_PLANE",
+        "damage_multiplier": 0.95,
+        "angle": 160,
+        "upswing": 0.5,
+        "animation": "bettercombat:two_handed_slash_horizontal_right",
+        "swing_sound": {
+          "id": "bettercombat:staff_slash",
+          "pitch": 1.08
         }
       }
     ]

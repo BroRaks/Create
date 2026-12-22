@@ -46,7 +46,8 @@
         "swing_sound": {
           "id": "bettercombat:rapier_stab",
           "pitch": 1.1
-        }
+        },
+        "range_multiplier": 1.12
       }
     ]
   }

@@ -11,7 +11,8 @@
         "upswing": 0.5,
         "animation": "bettercombat:two_handed_slash_horizontal_right",
         "swing_sound": {
-          "id": "bettercombat:staff_slash"
+          "id": "bettercombat:staff_slash",
+          "pitch": 1.02
         }
       },
       {
@@ -21,7 +22,8 @@
         "upswing": 0.5,
         "animation": "bettercombat:two_handed_slash_horizontal_left",
         "swing_sound": {
-          "id": "bettercombat:staff_slash"
+          "id": "bettercombat:staff_slash",
+          "pitch": 1.02
         }
       },
       {
@@ -31,8 +33,10 @@
         "upswing": 0.5,
         "animation": "bettercombat:two_handed_spin",
         "swing_sound": {
-          "id": "bettercombat:staff_spin"
-        }
+          "id": "bettercombat:staff_spin",
+          "pitch": 1.04
+        },
+        "range_multiplier": 1.06
       },
       {
         "hitbox": "VERTICAL_PLANE",
@@ -41,7 +45,8 @@
         "upswing": 0.5,
         "animation": "bettercombat:two_handed_slam",
         "swing_sound": {
-          "id": "bettercombat:staff_slam"
+          "id": "bettercombat:staff_slam",
+          "pitch": 1.0
         }
       }
     ]

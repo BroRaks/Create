@@ -1,0 +1,110 @@
+# 🎬 RRPG 전투 모션·이펙트 25종 차별화 (2026-12-22)
+
+> 사용자 요청: **"이펙트들 하고 때리는 모션좀 다다르게 잘만들어봐"**
+> 5직업 무기 평타 모션(`weapon_attributes` 53개 + `RpgWeaponFx_Server_v1.js`)과 액티브 스킬 25종(기본 10 + 상위 15)의 이펙트를 전수 감사해 **겹치는 기하·사운드를 제거하고 스킬마다 고유 시그니처로 재설계**했다. `main` only · 태그/릴리즈 없음 · `PATCH_NOTES.txt`/`AppVersion`/`pack/options.txt` 무변경.
+
+## 파일
+
+| 파일 | 변경 |
+|---|---|
+| `pack/kubejs/data/kubejs/weapon_attributes/*.json` (49개) | 무기 컨셉별 모션 시퀀스·공격 범위(`range_multiplier` 포함)·휘두름 방향 차별화. 기존 4개(`warrior_sword`·`rogue_dagger`·`mage_staff`·`shaman_talisman`)는 손대지 않음 |
+| `server_scripts/RpgWeaponFx_Server_v1.js` | 도적 쌍수(같은 dagger category 두 자루) **4단 콤보** — 오른손 사선 → 왼손 사선 → 찌르기 → X자 교차 피니시. 단일 도적은 기존 3단 유지 |
+| `server_scripts/RpgSkillFx_Server_v1.js` | 기본 10종 고유 기하 재설계 + 신규 기하 헬퍼(`shieldWallDust`·`shieldCrestDust`·`crackLineDust`·`domeDust`·`cardDust`·`diamondDust`·`hexDust`) |
+| `server_scripts/RpgSkillTierFx_Server_v1.js` | 상위 15종 고유 기하 재설계 + 같은 헬퍼 세트 |
+| `downloads/RRPG_전투_모션이펙트_차별화_비교.png` | 5직업 × 5스킬 고유 기하 비교 보드(코드 기반 개념 시각화, 실제 스크린샷 아님) |
+
+## 1) 무기 모션(`weapon_attributes`) 전수 감사
+
+### 중복 제거 전 → 후
+- **감사 전**: 근접 41종 중 애니메이션 시퀀스 완전 중복 6쌍 (`abyss_staff`=`kagura_staff`=`yeouiju_staff` 3연·`breeze_dagger`=`thunder_dagger`·`breeze_staff`=`cheongryong_rod`·`ember_staff`=`hwayeom_talisman`·`reed_fan`=`suho_beads`·`banya_beads`=`pungnyeong_fan`), 서로 다른 시퀀스 34종.
+- **감사 후**: 근접 41종 **전부 고유 시퀀스(중복 0)** · 사용 Better Combat animation 21종 · category 12종.
+- 활 8종은 Better Combat 근접 모션이 없어(`attack_range: 0`, QA가 보장) jar 프리셋 `bow_two_handed_light`(4종)/`bow_two_handed_heavy`(4종)만 상속하고, 차이는 `RpgWeaponFx_Server_v1.js`의 원소별 발사 섬광·화살 궤적으로 낸다.
+
+### 직업·무기 컨셉별 설계
+| 직업 | 무기 수 | 모션 컨셉 |
+|---|---|---|
+| 도적 | 12 (전부 1H `dagger`) | 단일 2~4연타 + 쌍수 8~12타 주기. 무기마다 기본 베기 순서·쌍수 페어·각도·배율·리치가 다름 |
+| 법사 | 10 (양손 `staff` 7 · 양손 `battlestaff` 2 · 1H `wand` 1 · 1H `tome` 1) | 지팡이는 수평/수직/회전/강타/찌르기 조합이 각각 다름(`breeze` 3타→`frost` 4타 수직→`tide` 회전→`bloom` slam→`geo` 중량→`abyss` 5타→`kagura` 춤 5타→`thunder` 6타). 완드는 찌르기→즉발 slam→베기, 마도서는 쓸기→올려치기→좌베기 |
+| 도사 | 19 (부적검 5 · 부적 3 · 부채 4 · 방울 1 · 염주 2 · 주술봉 3 · 신장대 1) | 부적검=베기·찌르기 조합, 부적=한 손 부적 휘두름, 부채=넓은 쓸기·올려치기, 방울=찌르기, 염주=즉발 타격, 주술봉=양손 회전·slam, 신장대=양손 회전·찌르기 |
+
+### 🗡️ 도적 12종 쌍수(`DUAL_WIELDING_SAME_CATEGORY`) 연속 연타 — Better Combat 2.4.0 jar 검증
+Better Combat 2.4.0 `PlayerAttackHelper` 바이트코드 확인 결과:
+- 쌍수(양손 모두 `two_handed=false`)이면 타격 번호 `i`는 **짝수=오른손(main, 인덱스 i/2) / 홀수=왼손(off, 인덱스 (i-1)/2)** 로 자동 교대한다.
+- `selectAttack` 은 조건(`MAIN_HAND_ONLY`·`OFF_HAND_ONLY`·`DUAL_WIELDING_SAME_CATEGORY` …)을 통과한 공격 배열에서 `idx % len` 으로 고른다.
+- 그래서 쌍수 12종 전부를 **`MAIN_HAND_ONLY` ↔ `OFF_HAND_ONLY` 대칭 페어**로 짜서 양손 필터 목록 길이를 같게 맞췄다(주기 어긋남 0). 모든 애니메이션은 jar 실존 23종 안에서만 사용.
+
+주기(오른손 R / 왼손 L 교대 · `stab` = 양손 찌르기 · `cross`/`uncross` = X자 교차):
+
+| 무기 | 쌍수 주기 (R → L → …) | 타수 |
+|---|---|---|
+| `breeze_dagger` | R우베기 → L우베기 → R좌베기 → L좌베기 → R전환베기 → L전환베기 → R찌르기 → L찌르기 → R교차 → L역교차 | 10 |
+| `dawn_dagger` | R우베기×2 → R올려×2 → R찌르기 → L좌베기 → R찌르기 → L찌르기 → R교차 → L역교차 | 10 |
+| `frost_dagger` | R좌베기×2 → R찌르기×2 → R우베기×2 → R찌르기 → L찌르기 → R교차 → L역교차 | 10 |
+| **`gale_twin_dagger`** | **R전환베기(우)×2 → R전환베기(좌)×2 → R우베기 → L좌베기 → R찌르기 → L찌르기 → R교차 → L역교차** | **10** |
+| `ember_dagger` | R우베기×2 → R좌베기×2 → R올려×2 → R찌르기 → L찌르기 → R교차 → L역교차 | 10 |
+| `tide_dagger` | R쓸기×2 → R좌베기×2 → R찌르기 → L올려 → R찌르기 → L찌르기 → R교차 → L역교차 | 10 |
+| `bloom_dagger` | R우베기×2 → R좌베기×2 → R교차 → L역교차 → R찌르기 → L찌르기 | 8 |
+| `thunder_dagger` | R우베기×2 → R전환베기×2 → R좌베기×2 → R찌르기 → L찌르기 → R교차 → L역교차 | 10 |
+| `moonlit_dagger` | R우베기×2 → R찌르기×2 → R좌베기×2 → R올려×2 → R찌르기 → L찌르기 → R교차 → L역교차 | 12 |
+| `abyss_dagger` | R좌베기×2 → R우베기×2 → R올려×2 → R찌르기 → L찌르기 → R교차 → L역교차 | 10 |
+| `kagura_dagger` | R우베기×2 → R좌베기×2 → R전환베기×2 → **R올려 → L찌르기** → R찌르기 → L찌르기 → R교차 → L역교차 | 12 |
+| `celestial_dagger` | R쓸기×2 → R우베기×2 → R좌베기×2 → R교차 → L역교차 → R찌르기 → L찌르기 | 10 |
+
+- 쌍수 조건은 `MAIN_HAND_ONLY`/`OFF_HAND_ONLY` + `DUAL_WIELDING_SAME_CATEGORY` — 양손에 같은 category(`dagger`) 단검을 들었을 때만 쌍수 전용 모션(찌르기·교차)이 나오고, 단일 도적은 자기 무기의 기본 베기 2~4연타만 돈다(기존 12종 전부 유지).
+- 원래 있던 `dual_handed_stab` 1개만 MAIN 쪽에 붙어 왼손 주기와 어긋나던 구조를 12종 전부 좌/우 대칭으로 고쳤고, 찌르기·`cross`/`uncross`가 모두 쌍수 주기에 들어가게 했다.
+
+### `RpgWeaponFx_Server_v1.js` — 도적 쌍수 4단 콤보
+- **쌍수 감지**: `theme.job==='rogue' && kind==='dagger'` 이고 왼손 아이템도 `dagger` category(커스텀 무기면 `kind:'dagger'`, 아니면 id에 dagger)일 때.
+- **1→2→3→4타 흐름**: ① 오른손 사선 참격(오른쪽 치우침·마젠타) → ② 왼손 사선 참격(왼쪽 치우침·보라/진홍의 반대 대각) → ③ 양손 찌르기(직선 돌진 스파크 + 좌우 평행 레일 + 촉끝 마름모 버스트, `ITEM_TRIDENT_RIPTIDE_1` 사운드) → ④ 피니시 X자 교차(더 크고 두꺼운 두 대각 + 백색 코어 + 진홍 보조 대각) 후 1타로 순환.
+- 스윙당 파티클 ≤36 유지. 단일 도적(왼손 단검 없음)은 기존 3단(사선→역사선→X자 피니시) 그대로. `lastSwingMeta`에 `dual`·`hand`(`R`/`L`/`stab`/`cross`)·`comboLen`(3 또는 4) 추가.
+- 왼손 단검을 해제하면 3단으로 자동 복귀(콤보 리셋).
+
+## 2) 스킬 이펙트 25종 — 고유 기하 + 고유 사운드
+
+### 기본 10종 (`RpgSkillFx_Server_v1.js`)
+| 직업 | 스킬 | 고유 기하 | 사운드 시그니처 | 파티클 실측 |
+|---|---|---|---|---|
+| 전사 | `shield_rush` 방패 돌진 | **수직 방패벽 파동** 3장(높이 2.15~2.55, 세로 틀+가운데 방패 문장) + 좌우 궤도 레일 | SHIELD_BLOCK · RIPTIDE_2 · KNOCKBACK · ANVIL_USE · STRONG | 182 |
+| 전사 | `whirl_slash` 회전 베기 | **이중 360° 수평 초승달** (완전 원 2겹 · 위/아래 층) + 불티 링 | SWEEP×2 · STRONG · RIPTIDE_1 · FIREWORK_TW · BLAZE · CRIT | 222 |
+| 도적 | `backstab` 뒤치기 | **예리한 X자 참격** + 날끝 에코 + 4방향 바늘 스파이크 (원형 링 제거) | ATTACK_CRIT · SWEEP · RIPTIDE_1 · NOTE · CHIME | 138 |
+| 도적 | `shadow_step` 그림자 이동 | **수직 나선 워프 기둥** 출발·도착 2개(나선 2가닥 + 흑연 심) | ENDERMAN_TELEPORT · ENDERPEARL · CHIME | 190 |
+| 궁수 | `pierce_shot` 관통 사격 | **직선 고속 바람 빔** — 백색/청록 코어 + 좌우 평행 돌풍 레일 ±0.30 + 나선 리본 + 화살촉 쐐기 | ARROW_SHOOT×2 · TRIDENT_THROW · CHIME · ARROW_HIT | 214 |
+| 궁수 | `multi_shot` 다중 사격 | **부채꼴 3갈래 화살** — 갈래마다 화살대+촉 3갈래 쐐기+깃털 | ARROW_SHOOT×3 · FIREWORK_TW · ARROW_HIT | 135 |
+| 법사 | `fireball` 화염구 | **3단 동심원 폭발**(백열→화염→잔불) + 방사 불꽃 + 상승 불티 소용돌이 | EXPLODE×2 · BLAZE · EXTINGUISH · FIREWORK_TW · FIRE_CHARGE | 220 |
+| 법사 | `lightning` 번개 | **지그재그 단일 낙뢰** 본줄기 + 곁가지 1개 + 지면 전격 별 | THUNDER · IMPACT×2 · CHIME · FIREWORK_TW | 185 |
+| 도사 | `heal_field` 회복진 | 회전 이중 마법진 + 6각 별 + 떠오르는 꽃잎 | BREW · CHIME×2 · NOTE · XP | 171 |
+| 도사 | `barrier` 결계 | **옥색 육각 실드 구체** — 수평 4링 + 세로 능선 6개 + 공명 파동 링 | BEACON · ENCH · CHIME · RIPTIDE_2 | 190 |
+
+### 상위 15종 (`RpgSkillTierFx_Server_v1.js`)
+| 직업 | Lv | 스킬 | 고유 기하 | 사운드 시그니처 | 파티클 실측 |
+|---|---|---|---|---|---|
+| 전사 | 10 | `earth_shatter` 대지 분쇄 | **방사형 지그재그 균열선 9갈래 + 안쪽 균열 5갈래 + 솟아오르는 흙·금빛 기둥 5개** (3겹 동심원 제거) | STONE_BREAK×2 · ANVIL · EXPLODE · KNOCKBACK | 191 |
+| 전사 | 20 | `iron_roar` 철벽 포효 | **부유 방패 문양 + 두 겹 돔 껍질**(경선·위도 고리) | BEACON · SHIELD_BLOCK · ANVIL_USE · ENCH · NOTE · STRONG | 162 |
+| 전사 | 30 | `lava_cleave` 용암 일섬 (궁) | **지면을 가르는 두꺼운 직선 화염 검기**(지면 중심 백열+좌우 화염/진홍+불기둥 벽 8곳) + 시전 초승달 | EXPLODE×2 · BLAZE · RIP3 · ANVIL · SWEEP · FIRE_CHARGE | 232 |
+| 도적 | 10 | `venom_flurry` 독날 난무 | **3개 각도가 다른 연타 사선** (\, /, —) + 독빛 비산 + 독 연기 | SWEEP×3 · CRIT · BREW | 141 |
+| 도적 | 20 | `smoke_veil` 연막 은신 | **낮게 깔리는 구름 팽창 3단**(높이 0.25/0.50/0.75) + 잔상 3개 | MIRROR_MOVE · EXTINGUISH · SWEEP · CHIME · TELEPORT | 157 |
+| 도적 | 30 | `abyss_exec` 심연의 처형 (궁) | **거대 X + 역X자 + 바닥 심연 균열 6갈래 + 짧은 암전 비네트**(짙은 자색 alpha 0.16 · 260ms) | STRONG · CRIT · MIRROR_MOVE · ILLUSIONER_CAST · EXPLODE · ANVIL · TELEPORT | 250 |
+| 궁수 | 10 | `gale_rain` 질풍 화살비 | **하늘에서 수직으로 쏟아지는 빗줄기 14줄 + 지면 파문 4겹** | ARROW_SHOOT×2 · RIP1 · CHIME · FIREWORK_TW | 187 |
+| 궁수 | 20 | `vine_snare` 속박 덩굴 | **바닥에서 위로 감겨 올라오는 에메랄드 덩굴 나선 5줄**(1.35바퀴) + 잎 끝 | GRASS_BREAK×2 · SWEEP · NOTE · XP | 164 |
+| 궁수 | 30 | `star_meteor` 성운 유성시 (궁) | **거대 별빛 코어(6각+8각 별) + 궤적 나선 꼬리 + 확산 링 3겹** (직선 빔 제거) | ARROW_SHOOT · RIP3 · EXPLODE · FIREWORK_LB · CHIME · BEACON | 218 |
+| 법사 | 10 | `frost_lance` 빙결 창 | **직선 얼음 결정 창 + 마름모 단면 3개 + 쐐기 창끝 + 육각 서리 파편 2개** | GLASS_BREAK · SNOW_BREAK · CHIME · SWEEP · RIP1 | 199 |
+| 법사 | 20 | `meteor_fall` 유성 낙하 | **사선으로 떨어지는 화염 메테오 궤적 + 갈라진 크레이터 테두리 3조각 + 분출 스트리크** | EXPLODE×2 · BLAZE · ANVIL · FIREWORK_LB | 217 |
+| 법사 | 30 | `thunder_storm` 천벌의 뇌우 (궁) | **5지점 시차 다중 낙뢰 + 지면 전격 육각진**(바깥 고리+육각+내곽 육각+6각 별) | THUNDER · IMPACT×2 · ANVIL · BEACON | 271 |
+| 도사 | 10 | `pure_talisman` 정화의 부적 | **부유하며 회전 비행하는 직사각 부적 3장×3장**(8점 외곽+금빛 글리프) + 금빛 정화 파동 | ENCH · NOTE · CHIME · SWEEP | 198 |
+| 도사 | 20 | `spirit_totem` 신수 등불 | **중앙에 떠오르는 등불 코어 기둥(y+3.0) + 주기적 확산 파동 링 3겹**(틱마다 2겹 펄스) | BEACON · BREW · FIREWORK_TW · LEVELUP (틱 CHIME) | 187 |
+| 도사 | 30 | `immortal_palace` 선인의 천궁 (궁) | **하늘로 열리는 3층 동심 육각 천궁 문양**(위상 0/0.35/0.70) + 중앙·6기둥 상승 빛기둥 + 승천 꽃잎 | BEACON · POWER_SELECT · ENCH · CHIME · NOTE · XP | 244 |
+
+- **사운드 차별화**: 25종 전부 고유 사운드 세트(완전 동일 0쌍, 최대 Jaccard 0.50 — 같은 원소 계열의 핵심음 외 확장음이 겹치지 않음). 사용한 `SoundEvents` 이름은 전부 기존 팩에서 검증된 것만 사용(QA 화이트리스트).
+- **같은 원소 계열 분리 예**: `fireball`(3단 동심원 폭발) vs `meteor_fall`(사선 메테오+갈레진 크레이터) · `lightning`(단일 낙뢰) vs `thunder_storm`(5지점+육각진) · `backstab`(작은 예리한 X) vs `abyss_exec`(거대 X+역X+바닥 균열+암전) · `pierce_shot`(직선 빛+평행 레일) vs `star_meteor`(코어+나선 꼬리+확산 링) vs `frost_lance`(결정 창+마름모 단면+육각 파편).
+
+## 3) 성능 · 안전 가드 (기존 유지)
+- 파티클 예산: 기본 10종 ≤260 · 상위 일반 ≤260 / 궁극기 ≤320 · 평타 스윙 ≤36 / 적중 24 / 활 발사 28 / 화살 틱 36 유지. 실측 최대 271(천벌의 뇌우 ≤320), 일반 최대 232(용암 일섬 ≤320) / 222(회전 베기 ≤260) — 상한 이내, 레이어 잘림 없음.
+- RRPG 차원(`kubejs:rrpg`) 전용 · 파티클은 24블록 안 RRPG 플레이어에게만 · `DustParticleOptions`+`org.joml.Vector3f` 로딩 실패 시 `ParticleSystem` 폴백 · `sinSafe/cosSafe/sqrtSafe` NaN 가드 · 비네트 alpha ≤0.16 · FOV 줌 ≤2.5° · 지형 파괴 토큰 0(폭발 엔티티·블록 변경 없음).
+- Rhino 규칙: `var` 만 · 화살표 함수/템플릿 없음 · 블록 스코프 var 누수 0 · `global` 새 키 대입 없음.
+
+## 4) 검증 · 미리보기
+- `audit_qa/run_all.py` **9/9 PASS** (Rhino 파스 151파일 0 err · redecl 0 · block-scope 0 · lint fatal 0 · load smoke client/server 0 fail)
+- `vfx_qa/run_qa.py` **ALL PASS** (기본 10종 고유 기하 단언 — 수직 방패벽 3장, 360° 4사분면+2층, 뒤치기 4방향 스파이크·원형 링 미반복, 관통 레일/쐐기, 결계 육각 능선 + 사운드 세트 차별화 + 반경 24/폴백)
+- `tier_qa/run_qa.py` **ALL PASS** (상위 15종 `fx_signatures` — 균열선/돔 높이/지면 검기/3방향 사선/낮은 연무/심연 균열+암전/수직 빗줄기/상승 나선/별빛 코어+나선 꼬리/결정 창 단면/사선 메테오+크레이터/다중 낙뢰+육각진/부적 카드 3장/등불 기둥/3층 육각 천궁 + 25종 사운드 세트)
+- `weapon_fx_qa/run_qa.py` **ALL PASS** (무기 JSON 53개·근접 시퀀스 41종 중복 0·도적 12종 쌍수 주기 시뮬레이션(우/좌 베기·찌르기·cross/uncross 포함, main/off 길이 일치) + 도적 쌍수 4단 FX 12종 전수 + 단일 3단 회귀)
+- 미리보기: `downloads/RRPG_전투_모션이펙트_차별화_비교.png` (2400×1600, 5직업×5스킬 다크 보드 · 코드 기반 개념 시각화 명시)
