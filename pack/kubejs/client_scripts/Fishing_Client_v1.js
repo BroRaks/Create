@@ -398,7 +398,8 @@
     if (!s) return
     drawStr(g, font, s, Math.round(cx - tw(font, s) / 2), y, color, shadow)
   }
-  function drawScaledCentered(g, font, text, cx, y, col, scale, maxW) {
+  // shadow: 기본 true(어두운 배경 패널 위 HUD 용) · 밝은 양피지 판매 화면은 false 를 넘긴다.
+  function drawScaledCentered(g, font, text, cx, y, col, scale, maxW, shadow) {
     var str = String(text === undefined || text === null ? '' : text)
     if (!str) return
     var w = tw(font, str)
@@ -407,18 +408,25 @@
     if (!(sc > 0)) sc = 1
     if (maxW > 0 && w * sc > maxW) sc = maxW / w
     if (sc < 0.45) sc = 0.45
+    var sh = (shadow === undefined || shadow === null) ? true : !!shadow
+    var cxi = Math.round(cx)
+    var yi = Math.round(y)
+    if (Math.abs(sc - 1) < 0.01) {
+      drawStr(g, font, str, Math.round(cxi - w / 2), yi, col, sh)
+      return
+    }
     var pose = null
     var pushed = false
     try {
       pose = g.pose()
       pose.pushPose()
       pushed = true
-      pose.translate(cx, y, 0)
+      pose.translate(cxi, yi, 0)
       pose.scale(sc, sc, 1)
-      drawStr(g, font, str, -w / 2, 0, col, true)
+      drawStr(g, font, str, -Math.round(w / 2), 0, col, sh)
     } catch (e1) {
       if (pushed) { try { pose.popPose() } catch (e2) {}; pushed = false }
-      drawStr(g, font, str, Math.round(cx - (w * sc) / 2), y, col, true)
+      drawStr(g, font, str, Math.round(cxi - (w * sc) / 2), yi, col, sh)
     } finally {
       if (pushed) { try { pose.popPose() } catch (e3) {} }
     }
@@ -967,13 +975,13 @@
     fillRect(g, x, y, 1, h, col)
     fillRect(g, x + w - 1, y, 1, h, col)
   }
-  function drawChipP(g, font, x, y, text, bg, fg, scale) {
-    var sc = scale || 0.78
-    var w = Math.ceil(tw(font, text) * sc) + 7
-    var h = 11
+  // 칩 라벨 — 축소 스케일·그림자 없이 1.0 스케일로 선명하게 그린다.
+  function drawChipP(g, font, x, y, text, bg, fg) {
+    var w = Math.ceil(tw(font, text)) + 8
+    var h = 12
     fillRect(g, x, y, w, h, bg)
     boxBorderP(g, x, y, w, h, PC.edgeDark)
-    drawScaledCentered(g, font, text, x + w / 2, y + 2, fg, sc, w - 4)
+    drawCentered(g, font, text, x + w / 2, y + 1, fg, false)
     return w
   }
   function fitTextP(font, text, maxW) {
@@ -1017,7 +1025,7 @@
       // 머리띠
       drawFishIcon(g, 'kubejs:fish_crucian', 14, 8, 20)
       drawScaledLeft(g, font, '물고기 판매', 40, 8, 1.45, PC.ink, 108)
-      drawScaledLeft(g, font, '낚시로 잡은 물고기를 크기·무게에 맞는 가격으로 팝니다', 152, 14, 0.80, PC.inkFaint, 290)
+      drawScaledLeft(g, font, '낚시로 잡은 물고기를 크기·무게에 맞는 가격으로 팝니다', 152, 14, 1.0, PC.inkFaint, 290)
       // 닫기 X
       var closeHov = inRect(vx, vy, SELL_W - 28, 7, 20, 20)
       fillRect(g, SELL_W - 28, 7, 20, 20, closeHov ? PC.cardHi : PC.card)
@@ -1047,8 +1055,9 @@
         drawCentered(g, font, '불러오는 중...', SELL_W / 2, 146, PC.inkFaint, false)
       } else if (sell.rows.length < 1) {
         drawFishIcon(g, F.FISH.length > 1 ? F.FISH[1].id : 'kubejs:fish_crucian', SELL_W / 2 - 16, 104, 32)
-        drawScaledCentered(g, font, '판매할 커스텀 물고기가 없어요.', SELL_W / 2, 146, PC.inkSoft, 1.1, SELL_W - 60)
-        drawScaledCentered(g, font, '낚시로 물고기를 잡으면 여기에 표시됩니다.', SELL_W / 2, 166, PC.inkFaint, 0.82, SELL_W - 60)
+        // 밝은 양피지 위 안내 — 그림자 끄고 1.0 스케일 정수 좌표의 선명한 다크 톤
+        drawCentered(g, font, '판매할 커스텀 물고기가 없어요.', SELL_W / 2, 146, PC.ink, false)
+        drawCentered(g, font, '낚시로 물고기를 잡으면 여기에 표시됩니다.', SELL_W / 2, 166, PC.inkSoft, false)
       } else {
         var maxScroll = sellMaxScroll()
         var top = sell.scroll
@@ -1073,12 +1082,12 @@
           var gname = ''
           var gg = F.gradeOf(row.fish.grade)
           if (gg) gname = gg.name
-          cx += drawChipP(g, font, cx, ry + 4, gname, gcol.bg, gcol.fg, 0.75) + 3
-          if (row.tier === 'big') cx += drawChipP(g, font, cx, ry + 4, '대어', (0xFF507A44 | 0), PC.offwhite, 0.75) + 3
-          else if (row.tier === 'whale') cx += drawChipP(g, font, cx, ry + 4, '월척', (0xFF9A7220 | 0), (0xFFFFF2B0 | 0), 0.75) + 3
-          if (row.record) drawChipP(g, font, cx, ry + 4, '★기록', PC.gold, (0xFFFFF2B0 | 0), 0.7)
+          cx += drawChipP(g, font, cx, ry + 4, gname, gcol.bg, gcol.fg) + 3
+          if (row.tier === 'big') cx += drawChipP(g, font, cx, ry + 4, '대어', (0xFF507A44 | 0), PC.offwhite) + 3
+          else if (row.tier === 'whale') cx += drawChipP(g, font, cx, ry + 4, '월척', (0xFF9A7220 | 0), (0xFFFFF2B0 | 0)) + 3
+          if (row.record) drawChipP(g, font, cx, ry + 4, '★기록', PC.gold, (0xFFFFF2B0 | 0))
           var statStr = F.fmt1(row.sizeCm) + ' cm  ·  ' + F.fmt2(row.weightKg) + ' kg' + (row.perfect ? '  ·  완벽' : '')
-          drawScaledLeft(g, font, statStr, nx, ry + 17, 0.86, PC.inkSoft, rw - 34 - 58)
+          drawScaledLeft(g, font, statStr, nx, ry + 17, 1.0, PC.inkSoft, rw - 34 - 58)
           var priceStr = F.comma(row.price) + '원'
           drawStr(g, font, priceStr, rx + rw - 56 - tw(font, priceStr), ry + 11, PC.inkGold, false)
           var btx = rx + rw - 50
@@ -1109,7 +1118,7 @@
       // 메시지 줄
       if (sell.msg) {
         var mcol = sell.msgKind === 'err' ? PC.red : PC.sageDeep
-        drawScaledLeft(g, font, sell.msg, 18, 254, 0.90, mcol, SELL_W - 36)
+        drawScaledLeft(g, font, sell.msg, 18, 254, 1.0, mcol, SELL_W - 36)
       } else {
         drawStr(g, font, '물고기를 누르면 [판매] 버튼으로 한 마리씩, [전체 판매]로 한 번에 팔 수 있어요.', 18, 255, PC.inkFaint, false)
       }
@@ -1145,6 +1154,10 @@
     var sc = Number(scale) || 1
     if (maxW > 0 && w * sc > maxW) sc = maxW / w
     if (sc < 0.45) sc = 0.45
+    if (Math.abs(sc - 1) < 0.01) {
+      drawStr(g, font, str, Math.round(x), Math.round(y), col, false)
+      return
+    }
     var pose = null
     var pushed = false
     try {
