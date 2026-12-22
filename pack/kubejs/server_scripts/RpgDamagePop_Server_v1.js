@@ -18,6 +18,8 @@
 //   · 대상 머리 위 좌표(x, y + 높이 + 0.25, z)와 피해량·종류·스킬id·대상 엔티티id 를
 //     공격자와 32블록 안 RRPG 플레이어에게만 rpg:dmg_pop 으로 보낸다.
 //   · 생활 월드 · 다른 차원 · 플레이어 대상 피해는 보내지 않는다.
+//   · 일반/치명타(스킬 피해 제외)는 RpgSkillFx_Server_v1.js 의 global.RpgSkill.fxSrv.combat 으로
+//     넘겨 타격 스파크 · 치명타 십자 섬광 · 화면 가장자리 비네트를 띄운다 (없으면 조용히 건너뜀).
 //   · 새 단축키 · 새 아이템 없음. RpgSkill_Server_v1.js · RpgLevel_Server_v1.js 는 건드리지 않는다.
 //
 //   Rhino 규칙: var 만 · 화살표 함수/템플릿 금지 · 블록 안 var 금지 · global 새 키 대입 금지.
@@ -275,6 +277,8 @@
       y: tpos.y + h + 0.25,
       z: tpos.z,
       dmg: dmg,
+      melee: melee,
+      cy: tpos.y + h * 0.55,
       crit: (rogueCrit || vanillaCrit)
     })
     if (PENDING.length > 240) PENDING.shift()
@@ -327,6 +331,15 @@
       var isSkill = !!cast && (now - cast.at <= 160) && (e.at >= cast.at - 140)
       var kind = isSkill ? 's' : (e.crit ? 'c' : 'n')
       var skillId = isSkill ? cast.id : ''
+      // 일반 타격/치명타 이펙트 — RpgSkillFx_Server_v1.js 가 있을 때만 (없으면 조용히 건너뜀)
+      if (!isSkill && e.player && S.fxSrv && typeof S.fxSrv.combat === 'function') {
+        try {
+          S.fxSrv.combat(e.player, {
+            crit: !!e.crit, melee: !!e.melee,
+            x: e.x, y: e.cy, z: e.z
+          })
+        } catch (eFx) { warnOnce('fxCombat', eFx) }
+      }
       var d = Math.max(1, Math.round(Number(e.dmg) || 0))
       for (j = 0; j < players.length; j++) {
         q = players[j]

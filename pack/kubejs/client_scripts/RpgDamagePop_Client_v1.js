@@ -336,10 +336,16 @@
       col = withAlpha(rgb, Math.round(v.alpha * 255))
       // 등장 직후 90ms 동안 살짝 커지며 나타난다 (치명타는 처음부터 조금 크게)
       pop = 0.86 + 0.14 * Math.min(1, age / 90)
-      sc = (p.kind === 'c' ? 1.12 : 1.0) * pop
+      sc = (p.kind === 'c' ? 1.16 : 1.0) * pop
       w0 = strWidth(font, text)
       cx = Math.round(v.x - (w0 * sc) / 2)
       cy = Math.round(v.y)
+      // 치명타 — 글자를 복제하지 않고 위·아래 얇은 금빛 광택 라인만 더한다
+      if (p.kind === 'c') {
+        var glA = Math.round(v.alpha * 150)
+        fillRect(g, cx - 2, cy - 4, w0 * sc + 4, 1, withAlpha(0xFFFFD166, glA))
+        fillRect(g, cx - 2, cy + Math.round(9 * sc), w0 * sc + 4, 1, withAlpha(0xFFFFD166, glA))
+      }
       try {
         g.pose().pushPose()
         g.pose().translate(cx, cy, 0)
