@@ -1076,7 +1076,7 @@
       // 직업이 이미 정해졌으면 5개 직업 버튼 줄은 그리지 않는다 — 현재 직업 요약만 남긴다
       drawStr(g, font, fit(font, '패시브: ' + curJob.passive, LW - 28), LX + 14, LY + 215, C.inkSoft, false)
     } else {
-      drawStr(g, font, fit(font, '안전지대에서 직업을 고르면 Lv.1 장비 세트를 받아요', LW - 28), LX + 14, LY + 213, C.inkFaint, false)
+      drawStr(g, font, fit(font, '안전지대에서 직업을 고르면 Lv.1 기본 무기를 받아요', LW - 28), LX + 14, LY + 213, C.inkFaint, false)
       var jobBtnW = 58, jobBtnH = 18, jobGap = 5
       var jobBtnY = LY + LH - 24
       for (var ji = 0; ji < jobDefs.length; ji++) {

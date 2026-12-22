@@ -6,8 +6,9 @@
 //         kubejs/client_scripts/Menu_Client_v1.js (능력치 탭 직업 선택 UI)
 //
 // ── 1단계 범위 ───────────────────────────────────────────────────
-//   · 전사·도적·궁수·법사·도사 선택/변경, 패시브 5종, Lv.1 전용 장비 세트
-//     (무기·투구·갑옷·바지·신발·장신구) 지급과 착용 제한.
+//   · 전사·도적·궁수·법사·도사 선택/변경, 패시브 5종, Lv.1 전용 장비
+//     (무기만 지급 · 투구·갑옷·바지·신발·장신구는 미지급)와 착용 제한.
+//     2026-12-23 형락님: "직업선택하면 기본장비 무기만줘" — 기본 장비 중 무기 1종만 지급한다.
 //   · 액티브 스킬은 2단계. 마나는 5개 직업 모두가 쓰고, RRPG 안에서만 표시·회복한다.
 //   · 직업 효과·패시브·장비 보정은 RRPG 차원에서만 적용된다. 생활 월드에서는
 //     모디파이어를 전부 떼고, 장비는 일반 장비 수준(가죽 방어구·낮은 무기 피해)으로만 쓴다.
@@ -17,7 +18,7 @@
 //     창에서 새 직업을 확정(act:'job_reset', token)했을 때만 보유를 재확인해 1개 차감한 뒤 바꾼다.
 //     창을 닫거나 취소하면 소모되지 않는다. 같은 직업은 소모하지 않고 막는다.
 //     초기화권 변경은 안전지대·1시간 쿨타임 제한 없이 어디서든 할 수 있다(티켓이 비용).
-//   · 변경 시 스탯 무료 초기화, 스킬 쿨타임 초기화, Lv.1 세트는 직업마다 처음 전직할 때 한 번만 지급.
+//   · 변경 시 스탯 무료 초기화, 스킬 쿨타임 초기화, Lv.1 기본 무기는 직업마다 처음 전직할 때 한 번만 지급.
 //
 // ── 패시브 (RRPG에서만) ──────────────────────────────────────────
 //   전사: 최대 체력 +4 · 방패(메인/오프핸드) 착용 시 받는 피해 -15%
@@ -36,7 +37,7 @@
 //
 // ── 명령어 (OP) ──────────────────────────────────────────────────
 //   /RPG직업 <플레이어> <warrior|rogue|archer|mage|shaman|none>
-//     — 직업 강제 설정 (안전지대·쿨타임 무시, 장비 세트는 지급하지 않음)
+//     — 직업 강제 설정 (안전지대·쿨타임 무시, 기본 무기는 지급하지 않음)
 (() => {
   var J = (typeof global !== 'undefined' && global) ? global.RpgJob : null
   var R = (typeof global !== 'undefined' && global) ? global.RpgLevel : null
@@ -439,7 +440,7 @@
     removeModifier(p, 'ATTACK_SPEED', 'raks:job_spd')
   }
 
-  // ── 장비 세트 지급 ───────────────────────────────────────────────
+  // ── 장비 스택 생성 · 기본 무기 지급 ─────────────────────────────
   function makeGearStack(job, slot) {
     var id = job.gear[slot]
     if (id === 'minecraft:bow') {
@@ -558,22 +559,21 @@
       return countTicketIn(p) >= 1
     } catch (e) { return false }
   }
-  function grantGearSet(p, job) {
-    var given = 0
-    for (var slot = 0; slot < job.gear.length; slot++) {
-      var st = makeGearStack(job, slot)
-      if (!st) continue
-      var before = countInInv(p, job.gear[slot])
-      try { p.inventory.add(st) } catch (e1) {}
-      var added = countInInv(p, job.gear[slot]) > before
-      if (!added) {
-        // 가방이 가득 차면 발밑에 떨어뜨린다 (안전지대에서 전직하므로 분실 위험이 낮다)
-        var dropStack = makeGearStack(job, slot)
-        try { p.drop(dropStack, false); added = true } catch (e2) {}
-      }
-      if (added) given++
+  // 2026-12-23: 직업 선택 시 기본 장비 중 무기(gear[0]) 1종만 지급한다.
+  //   방어구(투구·갑옷·바지·신발)·장신구(charm)는 지급하지 않는다.
+  function grantStarterWeapon(p, job) {
+    var weapon = job.gear[0]
+    var st = makeGearStack(job, 0)
+    if (!st) return 0
+    var before = countInInv(p, weapon)
+    try { p.inventory.add(st) } catch (e1) {}
+    var added = countInInv(p, weapon) > before
+    if (!added) {
+      // 가방이 가득 차면 발밑에 떨어뜨린다 (안전지대에서 전직하므로 분실 위험이 낮다)
+      var dropStack = makeGearStack(job, 0)
+      try { p.drop(dropStack, false); added = true } catch (e2) {}
     }
-    return given
+    return added ? 1 : 0
   }
 
   // ── 전직 ─────────────────────────────────────────────────────────
@@ -639,9 +639,9 @@
         var already = 0
         try { already = Number(p.persistentData.getInt(flagKey)) } catch (e3) {}
         if (!(already > 0)) {
-          var given = grantGearSet(p, job)
+          var given = grantStarterWeapon(p, job)
           try { p.persistentData.putInt(flagKey, 1) } catch (e4) {}
-          tell(p, '§a[RPG직업] Lv.1 ' + job.label + ' 장비 세트 ' + given + '개를 지급했어요. (직업마다 처음 한 번만)')
+          tell(p, '§a[RPG직업] Lv.1 ' + job.label + ' 기본 무기 ' + job.gearNames[0] + ' ' + given + '개를 지급했어요. (직업마다 처음 한 번만 · 기본 장비 중 무기만)')
         }
       }
       resyncLevelState(p)
