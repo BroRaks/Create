@@ -261,20 +261,45 @@
     }
     return false
   }
+  // 엔티티 태그를 한 번만 읽어 맵으로 (hasTag 반복 호출 방지)
+  function tagSet(ent) {
+    var set = {}
+    try {
+      var tags = ent.getTags()
+      if (!tags) return set
+      var it = tags.iterator()
+      var n = 0
+      while (it.hasNext() && n < 64) { n++; set[String(it.next())] = true }
+    } catch (e) {}
+    return set
+  }
   // 허수아비·라벨을 한 번의 스캔으로 모은다
+  // 주의: 라벨 태그는 rrpg_dummy_label + rrpg_dummy_l0..3 이고 rrpg_dummy 가 없다.
+  // 예전 스캔은 rrpg_dummy 를 먼저 요구해서 라벨을 못 찾았고, ensureLabels 가
+  // 0.5초마다 라벨 4개를 새로 소환해 text_display 가 무한 누적됐다 (2026-12-23).
   function scanDummyEntities(level) {
-    var out = { dummies: [], labels: [[], [], [], []] }
+    var out = { dummies: [], labels: [[], [], [], []], strays: [] }
     var all = []
     try { collectInto(level.getAllEntities(), all) } catch (e0) { all = [] }
     var a, b
     for (a = 0; a < all.length; a++) {
       var ent = all[a]
-      if (!ent || !hasTag(ent, DUMMY_TAG)) continue
+      if (!ent) continue
+      var set = tagSet(ent)
       var isLabel = false
       for (b = 0; b < 4; b++) {
-        if (hasTag(ent, LABEL_TAGS[b])) { out.labels[b].push(ent); isLabel = true }
+        if (set[LABEL_TAGS[b]]) { out.labels[b].push(ent); isLabel = true }
       }
-      if (!isLabel) out.dummies.push(ent)
+      if (isLabel) continue
+      if (set[DUMMY_TAG]) { out.dummies.push(ent); continue }
+      // 태그 없는 잔여물 폴백: 허수아비 자리(반경 2)의 armor_stand/text_display
+      var type = ''
+      try { type = String(ent.type) } catch (eT) {}
+      if (type.indexOf('armor_stand') >= 0 || type.indexOf('text_display') >= 0) {
+        var ex = 0, ez = 0
+        try { ex = Number(ent.x); ez = Number(ent.z) } catch (eP) {}
+        if (Math.abs(ex - DX) <= 2 && Math.abs(ez - DZ) <= 2) out.strays.push(ent)
+      }
     }
     return out
   }
@@ -434,6 +459,17 @@
     budget -= dedupeExtras(scanned.dummies, budget)
     var i
     for (i = 0; i < 4 && budget > 0; i++) budget -= dedupeExtras(scanned.labels[i], budget)
+    // 태그 없는 잔여 armor_stand/text_display 전부 제거
+    if (scanned.strays && budget > 0) {
+      var si
+      for (si = 0; si < scanned.strays.length && budget > 0; si++) {
+        try { scanned.strays[si].discard(); budget-- } catch (eS) {}
+      }
+    }
+    var removedNow = DEDUPE_BUDGET - budget
+    if (removedNow > 0) {
+      try { console.info(TAG + ' 중복 개체 ' + removedNow + '개 정리 (허수아비 ' + scanned.dummies.length + ' · 라벨 ' + (scanned.labels[0].length + scanned.labels[1].length + scanned.labels[2].length + scanned.labels[3].length) + ')') } catch (eL) {}
+    }
     var dummy = scanned.dummies.length > 0 ? scanned.dummies[0] : null
     if (!dummy) {
       if (now - lastSummonAt >= RESUMMON_COOLDOWN_MS) {
