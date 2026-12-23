@@ -20,7 +20,7 @@
 //     너무 멀어 바로 디스폰되지도 않는다. 초원에 있는 플레이어가 없으면 젠하지 않는다.
 //   · 도로 위·연못/개울·절벽 아래에는 젠하지 않는다
 //     (starterRoadDistance > 2.5, 지표 높이 64 이상, 바닥이 잔디 블록, 머리 위 2칸 비어 있음).
-//   · 시작 섬 생성이 끝나기 전(rrpg_built_v7 표식 없음 / 생성 진행 중)에는 젠하지 않는다.
+//   · 시작 섬 생성이 끝나기 전(공용 STARTER_BUILT_KEY 없음 / 생성 진행 중)에는 젠하지 않는다.
 //
 // ── 어떤 몹인가 ─────────────────────────────────────────────────
 //   사진의 갈색 포자쟁이 그 자체다. Creatures and Beasts: Continued 1.7.20
@@ -72,7 +72,11 @@
   var ENTITY_ID = 'cnb:sporeling'
   var MOB_TAG = 'rrpg_meadow_mushroom'
   var RED_TAG = 'rrpg_meadow_red_sporeling'
-  var BUILT_KEY = 'rrpg_built_v7'
+  // 시작 섬 생성 완료 표식 — 공용 STARTER_BUILT_KEY(현재 rrpg_built_v10)를 우선 읽는다 (버전이 올라가도 자동 일치)
+  var BUILT_KEY = 'rrpg_built_v10'
+  try {
+    if (typeof global !== 'undefined' && global && global.RRPGWorld && global.RRPGWorld.STARTER_BUILT_KEY) BUILT_KEY = String(global.RRPGWorld.STARTER_BUILT_KEY)
+  } catch (eBk0) {}
 
   // 안전지대(안전구역 섬 모험가 마을) — RRPG_World_Shared_v1.js STARTER.village / SAFE_R 와 같은 값 (공용 값을 우선 읽는다)
   var SAFE_X = -1000

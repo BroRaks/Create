@@ -26,7 +26,7 @@
 //     안전지대에 들어온 우리 태그 몹은 주기 정리에서 즉시 제거한다.
 //   · 도로 위(starterRoadDistance <= 2.5) · 연못/개울/협곡 바닥(y<64) · 잔디/꽃 위가 아닌
 //     자리에는 소환하지 않는다. 머리 위 2칸이 비어 있어야 한다.
-//   · 시작 섬 생성이 끝나기 전(rrpg_built_v7 없음 / 생성 진행 중)에는 소환하지 않는다.
+//   · 시작 섬 생성이 끝나기 전(공용 STARTER_BUILT_KEY 없음 / 생성 진행 중)에는 소환하지 않는다.
 //
 // ── 과밀 · 렉 자동 정리 (5초마다) ────────────────────────────────
 //   · 플레이어가 멀어진 방치된 스폰 몹 — RRPG 차원의 어떤 플레이어에게서든 80블록보다
@@ -42,7 +42,11 @@
 
   var TAG = '[RRPG몹스포너]'
   var DIM = 'kubejs:rrpg'
-  var BUILT_KEY = 'rrpg_built_v7'
+  // 시작 섬 생성 완료 표식 — 공용 STARTER_BUILT_KEY(현재 rrpg_built_v10)를 우선 읽는다 (버전이 올라가도 자동 일치)
+  var BUILT_KEY = 'rrpg_built_v10'
+  try {
+    if (typeof global !== 'undefined' && global && global.RRPGWorld && global.RRPGWorld.STARTER_BUILT_KEY) BUILT_KEY = String(global.RRPGWorld.STARTER_BUILT_KEY)
+  } catch (eBk0) {}
   var TAG_SPAWN = 'rrpg_zone_spawn'
   var TAG_PREFIX = 'rrpg_zone_'
   var MEADOW_TAGS = { 'rrpg_meadow_mushroom': 1, 'rrpg_meadow_red_sporeling': 1 }

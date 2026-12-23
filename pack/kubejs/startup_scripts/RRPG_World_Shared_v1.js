@@ -9,6 +9,9 @@
 //     도로는 각 구역 곳곳을 누비는 갈래길·순환길·호숫가/해안길 + 늪지 보스 텔포진 길로 짜고,
 //     물을 건너는 모든 도로 구간은 서버가 나무 다리로 깐다.
 //     보스는 늪지(4구역) 동쪽 해안 쪽 보스 텔포진 1곳만 둔다(어두운 숲 보스 없음).
+//   · 2026-12-23 v10(초원 경계 확장): 형락님이 지도에 흰 선으로 그은 경계(STARTER.meadowEdge)의
+//       왼쪽(남서쪽) 전체가 1구역 초원이다. 보로노이는 2~4구역만 정하고, 1구역은 경계선이 정한다.
+//       경계선·지형·나무·장식·몹 스폰·구역 배너·지도 텍스처가 모두 starterZoneOf 를 쓰므로 자동 일치한다.
 //   · 구역은 다중 시드 가중 보로노이(Voronoi) + fBm 도메인 워핑으로 들쭉날쭉하게 맞물리고,
 //     해안선은 깊은 만·뾰족한 반도·협곡·내륙 호수·강줄기가 있는 역동적인 단일 섬(반경 ~580)이다.
 //   · 부속 섬/암초 섬 없음(단일 섬 1개).
@@ -25,7 +28,7 @@
 // ※ 접속하는 모든 클라이언트의 kubejs/startup_scripts 에도 같은 파일이 있어야 합니다.
 // ※ Rhino 규칙: var 만 사용 · 8자리 색은 |0 · 화살표 함수/템플릿/전개 연산자 금지.
 global.RRPGWorld = (function () {
-  var VERSION = 7
+  var VERSION = 8
 
   // ── 채널 · 동작 ──────────────────────────────────────────────
   var CH = {
@@ -50,12 +53,11 @@ global.RRPGWorld = (function () {
   var VISITED_KEY = 'rrpg_visited_pois'
   var NAV_KEY = 'rrpg_nav_target'
   var BUILT_KEY_PREFIX = 'rrpg_island_built_'
-  // 시작 섬 생성 완료 표식 — 2026-12-23 v9(안전구역 섬 「모험가 마을」 서남쪽 외해(-1000,540) 재배치 + 자연형 비대칭 섬 모양).
-  //   v8(근거리 별도 섬 -520,420)은 첫 부팅 때 안전구역 섬만 새 위치로 재생성하고,
-  //   v7(옛 남서 반도 광장) 이하는 첫 부팅 때 시작 섬 전체를 새로 만든다.
-  var STARTER_BUILT_KEY = 'rrpg_built_v9'
-  var STARTER_LEGACY_BUILT_KEY = 'rrpg_built_v8'
-  var STARTER_LEGACY_BUILT_KEYS = ['rrpg_built_v8', 'rrpg_built_v7', 'rrpg_built_v6', 'rrpg_built_v5', 'rrpg_built_v4', 'rrpg_built_v3']
+  // 시작 섬 생성 완료 표식 — 2026-12-23 v10(1구역 초원 ↔ 2구역 숲 경계를 손그림 흰 선(meadowEdge)으로 확장 · 혼합 방지).
+  //   v9 이하(이전 초원 경계) 서버는 첫 부팅 때 시작 섬 전체(본섬 + 외해 안전구역 섬)를 새로 만든다.
+  var STARTER_BUILT_KEY = 'rrpg_built_v10'
+  var STARTER_LEGACY_BUILT_KEY = 'rrpg_built_v9'
+  var STARTER_LEGACY_BUILT_KEYS = ['rrpg_built_v9', 'rrpg_built_v8', 'rrpg_built_v7', 'rrpg_built_v6', 'rrpg_built_v5', 'rrpg_built_v4', 'rrpg_built_v3']
 
   // ── 시작 섬(v8 · 별도 안전구역 섬 + 4구역 통합 단일 섬) 설정 ──
   //   · 중심 (0,0) · 기본 반경 580 · 깊은 만과 반도가 있는 구불구불한 해안선(단일 섬, 부속 섬 없음)
@@ -141,11 +143,27 @@ global.RRPGWorld = (function () {
       ]
     },
     islets: [],
+    // ── 1구역 초원 ↔ 2구역 숲 경계 (2026-12-23 형락님 손그림 흰 선) ──────────────
+    //   · 북서 해안 만 끝(-352,66)에서 시작해 초원 POI 오른쪽을 S자로 감아 남동 해안 바다(-173,413)까지 내려간다.
+    //   · 이 선의 왼쪽(남서쪽) 전체가 1구역 초원(grass_block) — 선 오른쪽(동쪽)은 2~4구역 보로노이.
+    //   · 지도 스크린샷(829² · 2배 확대)의 흰 선 중심선을 월드 좌표로 옮긴 점열(약 12블록 간격).
+    meadowEdge: [
+      [-351.8, 66.2], [-339.4, 65.1], [-327.5, 62.8], [-315.6, 59.0], [-303.7, 61.1],
+      [-295.4, 70.6], [-289.7, 81.2], [-287.1, 93.1], [-286.9, 105.6], [-287.6, 118.1],
+      [-291.2, 130.0], [-292.5, 142.5], [-292.5, 155.0], [-292.5, 167.5], [-290.1, 179.4],
+      [-284.0, 190.0], [-276.6, 200.0], [-268.7, 209.4], [-261.2, 219.4], [-257.1, 231.2],
+      [-256.9, 243.8], [-259.7, 255.6], [-263.8, 267.5], [-264.4, 280.0], [-255.6, 288.7],
+      [-244.4, 293.1], [-233.8, 300.1], [-225.0, 308.8], [-217.2, 318.8], [-211.7, 330.0],
+      [-207.1, 341.2], [-203.4, 353.1], [-199.3, 365.0], [-193.8, 376.2], [-188.2, 386.9],
+      [-182.3, 398.1], [-176.5, 408.7], [-173.5, 413.1]
+    ],
     // 가중 보로노이 시드: [x, z, zone, weight] — weight 가 작을수록 그 시드의 구역이 넓어진다.
+    //   1구역 초원은 보로노이 경쟁에서 빠진다 — meadowEdge 경계선이 1구역을 정한다 (v10).
+    //   1구역 시드 5개는 고도 블렌드(지형 높이)에만 그대로 참여한다 (v9 지형 높이 유지).
     zoneSeeds: [
-      // 1구역 — 남서 돌출 반도
+      // 1구역 — 남서 돌출 반도 (v10: 구역 경쟁 제외 · 고도 블렌드 전용)
       [-380, 300, 1, 1.00], [-322, 252, 1, 1.00], [-335, 352, 1, 1.00], [-432, 278, 1, 0.94], [-296, 315, 1, 1.05],
-      // 2구역 — 중앙 ~ 남쪽 본섬
+      // 2구역 — 중앙 ~ 남쪽 본섬 (서쪽 끝은 meadowEdge 경계선에 맞춰 1구역과 맞닿는다)
       [-190, 260, 2, 0.86], [-95, 215, 2, 0.86], [18, 320, 2, 0.86], [-190, 395, 2, 0.88], [22, 168, 2, 0.88],
       [-104, 400, 2, 0.88], [58, 250, 2, 0.90], [-238, 350, 2, 0.92], [-40, 100, 2, 0.90], [70, 410, 2, 0.92],
       [-120, 100, 2, 0.92],
@@ -780,6 +798,40 @@ global.RRPGWorld = (function () {
     return 'minecraft:grass_block'
   }
 
+  // ── 1구역 초원 경계(meadowEdge) — 손그림 선의 왼쪽(남서쪽) 판정 ───────────
+  //   meadowEdge 점열을 따라가다 선 끝(남동 바다)에서 남서 외해로 돌아 시작점과 닫는 다각형.
+  //   점-다각형(ray casting) 안이면 1구역 초원. 빠른 배제 — 본섬 남서쪽(x<-160 · 50<z<520)만 검사.
+  var MEADOW_POLY = null
+  function meadowPoly() {
+    if (MEADOW_POLY) return MEADOW_POLY
+    var pts = []
+    var e = STARTER.meadowEdge || []
+    for (var i = 0; i < e.length; i++) pts.push([e[i][0], e[i][1]])
+    // 닫힘 꼭짓점 — 선 끝에서 남서 외해를 거쳐 시작점 서쪽으로 돌아온다 (섬 서남쪽 전체가 안쪽)
+    pts.push([-300, 1000])
+    pts.push([-1000, 1000])
+    pts.push([-1000, (e.length ? e[0][1] : 66) - 4])
+    MEADOW_POLY = pts
+    return MEADOW_POLY
+  }
+  function starterMeadowSide(x, z) {
+    var ex = Number(x), ez = Number(z)
+    if (!isFinite(ex) || !isFinite(ez)) return false
+    // 빠른 배제 — 초원은 본섬 남서쪽뿐 (안전구역 섬 z=540 도 여기서 걸러진다)
+    if (ex > -160 || ez < 50 || ez > 520) return false
+    var poly = meadowPoly()
+    var inside = false
+    var n = poly.length
+    var j = n - 1
+    for (var i = 0; i < n; i++) {
+      var xi = poly[i][0], zi = poly[i][1]
+      var xj = poly[j][0], zj = poly[j][1]
+      if (((zi > ez) !== (zj > ez)) && (ex < (xj - xi) * (ez - zi) / (zj - zi) + xi)) inside = !inside
+      j = i
+    }
+    return inside
+  }
+
   // ── 구역 시드 보로노이 + 도메인 워핑 ─────────────────────────
   var ZONE_ELEV = [64, 64.6, 67.6, 71.2, 75.4]
   var SEEDS = STARTER.zoneSeeds
@@ -804,20 +856,38 @@ global.RRPGWorld = (function () {
       var sd = SEEDS[i]
       var ddx = wx - sd[0], ddz = wz - sd[1]
       var d2 = ddx * ddx + ddz * ddz
-      var sc = d2 * sd[3]
-      if (sc < best) { best = sc; bz = sd[2] }
+      // 1구역 시드는 보로노이 경쟁에서 뺀다 (1구역은 meadowEdge 경계선이 정한다) — 고도 블렌드에는 그대로 참여
+      if (sd[2] !== 1) {
+        var sc = d2 * sd[3]
+        if (sc < best) { best = sc; bz = sd[2] }
+      }
       var w = 1 / (1 + d2 * 0.000065)
       wsum += w
       esum += w * ZONE_ELEV[sd[2]]
     }
     var elev = wsum > 0 ? esum / wsum : 67
-    _zf.x = ex; _zf.z = ez; _zf.zone = bz; _zf.elev = elev
+    // 1구역 초원 — 손그림 경계선(meadowEdge) 왼쪽(남서쪽) 전체. 오른쪽은 2~4구역 보로노이 결과 그대로.
+    var zone = starterMeadowSide(ex, ez) ? 1 : bz
+    _zf.x = ex; _zf.z = ez; _zf.zone = zone; _zf.elev = elev
     return _zf
   }
 
-  // 0 = 안전지대(반경 30) · 1~4 = 구간(Voronoi + 워핑)
+  // 0 = 안전지대(안전구역 섬) · 1 = 초원(meadowEdge 왼쪽) · 2~4 = 구간(Voronoi + 워핑)
   function starterZoneOf(x, z) {
     return starterZoneField(x, z).zone
+  }
+
+  // 같은 구역 여백 판정 — 중심과 반경 margin 8방향이 모두 zone 이어야 true.
+  //   나무·꽃·장식이 경계를 넘어 다른 구역으로 섞이지 않게 배치 검증에 쓴다 (서버 산개 장식·식물).
+  function starterZoneMarginOk(x, z, zone, margin) {
+    if (starterZoneOf(x, z) !== zone) return false
+    var m = Number(margin) || 0
+    if (m <= 0) return true
+    for (var k = 0; k < 8; k++) {
+      var a = k * Math.PI / 4
+      if (starterZoneOf(x + Math.cos(a) * m, z + Math.sin(a) * m) !== zone) return false
+    }
+    return true
   }
 
   // 세부 포인트(구역 안 로컬 코드 0..2) — 바닥은 구역 대표 블록 한 가지로 통일하고,
@@ -1236,6 +1306,7 @@ global.RRPGWorld = (function () {
     starterShapeRadius: starterShapeRadius, starterIsletAt: starterIsletAt,
     starterInsideWithMargin: starterInsideWithMargin, insideStarter: insideStarter,
     starterHeightAt: starterHeightAt, starterZoneOf: starterZoneOf, starterCliffAt: starterCliffAt,
+    starterMeadowSide: starterMeadowSide, starterZoneMarginOk: starterZoneMarginOk,
     safeIslandRadiusAt: safeIslandRadiusAt, safeIslandShoreAt: safeIslandShoreAt, safeIslandShoreId: safeIslandShoreId,
     inSafeIsland: inSafeIsland, safeIslandDist: safeIslandDist,
     safeIslandRoadAt: safeIslandRoadAt, safeIslandSurfaceId: safeIslandSurfaceId,

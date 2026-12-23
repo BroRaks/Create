@@ -1,4 +1,13 @@
-// RRPG 차원 (kubejs:rrpg) — 공허 월드 + 시작 섬(v7 4구역 통합 · 초원/숲/어두운 숲/늪지) + 사냥터 보호/안내
+// RRPG 차원 (kubejs:rrpg) — 공허 월드 + 시작 섬(v10 4구역 통합 · 초원/숲/어두운 숲/늪지 · 초원 경계 확장) + 사냥터 보호/안내
+//
+// ── 2026-12-23 v10 시작 섬 — 1구역 초원 경계 확장 + 구역 혼합 방지 ────────────
+//   · 형락님이 지도에 흰 선으로 그은 경계(STARTER.meadowEdge)의 왼쪽(남서쪽) 전체가 1구역 초원이다.
+//     경계는 북서 해안 만 끝(-352,66)에서 초원 POI 오른쪽을 S자로 감아 남동 해안 바다(-173,413)까지 내려간다.
+//   · 구역 판정은 전부 공용 starterZoneOf(x,z) 하나 — 지형 바닥·나무·꽃·장식·몹 스폰·구역 배너·지도가 100% 같이 움직인다.
+//   · 혼합 방지: 산개 장식(나무)은 중심+반경 6블록 8방향이 모두 같은 구역일 때만, 풀·꽃은 반경 2블록이 같은 구역일 때만 심는다.
+//     → 초원에 숲의 이끼·침엽수·버섯이, 숲에 초원의 벚꽃·꽃밭이 경계를 넘어오지 않는다.
+//   · 표식 키 rrpg_built_v10. v9 이하 서버는 첫 부팅 때 시작 섬 전체(본섬 ±640 + 외해 안전구역 섬)를 자동으로 다시 만든다.
+//     (본섬 지형·나무 경계가 바뀌어 부분 재생성으로는 맞출 수 없다 — 안전구역 섬은 같은 모양으로 같이 지어진다.)
 //
 // ── 2026-12-20 시작 섬 v7(4구역 통합 · 바닥 4종 · 보스 텔포진 · 4배속 생성) 개편 ───
 //   · v6 세부 사냥터 8곳을 없애고 구역 대표 4곳만 둔다 — 1구역 초원 · 2구역 숲 · 3구역 어두운 숲 · 4구역 늪지.
@@ -12,7 +21,7 @@
 //   · 모양·높이·구역·바이옴·도로·연못·강·협곡·POI 는 startup 의 RRPG_World_Shared_v1.js 가 단일 정의한다.
 //   · 블록 약 300만 개를 한 틱에 배치하면 서버 워치독이 죽이므로 ServerEvents.tick 에서
 //     매 틱 40ms/6,400블록 예산(기존 20ms/3,200의 2배속)으로 나눠 짓는 분할 생성기(rrpgBuildTick)로 만든다.
-//     진행률은 콘솔 로그 + RRPG 차원 플레이어 액션바로 안내하고, 완료 표식은 rrpg_built_v7.
+//     진행률은 콘솔 로그 + RRPG 차원 플레이어 액션바로 안내하고, 완료 표식은 rrpg_built_v10 (아래 v10 블록 참고).
 //   · 구버전(v6 · v5 반경 580 · v4 반경 300 · v3 반경 96) 섬이 있던 서버는 첫 부팅 때 옛 섬 영역을 비우고 새 섬을 지으며,
 //     완료 전까지 플레이어를 안전한 광장(또는 재생성 대기 발판)으로 옮긴다.
 //
@@ -75,10 +84,11 @@ var RRPG_SAFE_ISLAND = {
 }
 // 안전구역 섬 생성 스캔 반경 (자연형 섬 최대 반경 60 + 물가 모래톱 2.5 + 여유)
 var RRPG_SAFE_SCAN = 66
-// 시작 섬 생성 완료 표식 — v9(외해 안전구역 섬 + 자연형 비대칭 섬 모양 + 본섬 4구역)
-var RRPG_BUILT_KEY = 'rrpg_built_v9'
-var RRPG_LEGACY_BUILT_KEY = 'rrpg_built_v8'       // v8(근거리 별도 섬 -520,420) → 안전구역 섬만 새 위치로 재생성
-var RRPG_LEGACY7_BUILT_KEY = 'rrpg_built_v7'     // v7 이하(옛 남서 반도 광장) → 시작 섬 전체 재생성
+// 시작 섬 생성 완료 표식 — v10(1구역 초원 ↔ 2구역 숲 경계를 손그림 흰 선(meadowEdge)으로 확장 · 구역 혼합 방지)
+var RRPG_BUILT_KEY = 'rrpg_built_v10'
+var RRPG_LEGACY_BUILT_KEY = 'rrpg_built_v9'       // v9(이전 초원 경계) → v10: 시작 섬 전체 재생성
+var RRPG_LEGACY8_BUILT_KEY = 'rrpg_built_v8'      // v8(근거리 별도 섬) 이하도 v10 전체 재생성
+var RRPG_LEGACY7_BUILT_KEY = 'rrpg_built_v7'
 var RRPG_LEGACY6_BUILT_KEY = 'rrpg_built_v6'
 var RRPG_LEGACY5_BUILT_KEY = 'rrpg_built_v5'
 var RRPG_LEGACY4_BUILT_KEY = 'rrpg_built_v4'
@@ -850,8 +860,10 @@ function rrpgBoulder(level, x, z, matA, matB, matC) {
   }
 }
 
-function rrpgFallenLog(level, x, z, axis, len, logId) {
+function rrpgFallenLog(level, x, z, axis, len, logId, topId) {
   var lid = logId || 'minecraft:oak_log'
+  // 이끼 토퍼(기본 moss_block)는 숲·어두운 숲용 — 초원(zone 1)은 '' 을 넘겨 이끼가 초원에 섞이지 않게 한다 (v10)
+  var tp = (topId === undefined) ? 'minecraft:moss_block' : topId
   for (var i = 0; i < len; i++) {
     var lx = axis === 'x' ? x + i : x
     var lz = axis === 'z' ? z + i : z
@@ -859,7 +871,7 @@ function rrpgFallenLog(level, x, z, axis, len, logId) {
     if (gh < 64) continue
     if (rrpgOnRoadCell(lx, lz) || rrpgInCampCell(lx, lz)) continue
     rrpgPlace(level, lx, gh + 1, lz, lid + '[axis=' + axis + ']')
-    if (i === 1 && rrpgHash2(lx + 9, lz) < 0.5) rrpgPlaceId(level, lx, gh + 2, lz, 'minecraft:moss_block')
+    if (tp && i === 1 && rrpgHash2(lx + 9, lz) < 0.5) rrpgPlaceId(level, lx, gh + 2, lz, tp)
   }
 }
 
@@ -1686,23 +1698,26 @@ function rrpgStartBuild(server, force) {
     console.error('[RRPG] 차원 레벨을 찾지 못했습니다: ' + RRPG_DIM)
     return false
   }
-  var cur = false, v8 = false, v7 = false, v6 = false, v5 = false, v4 = false, v3 = false
+  var cur = false, v9 = false, v8 = false, v7 = false, v6 = false, v5 = false, v4 = false, v3 = false
   try { cur = String(server.persistentData.getString(RRPG_BUILT_KEY) || '') === '1' } catch (e0) {}
-  try { v8 = String(server.persistentData.getString(RRPG_LEGACY_BUILT_KEY) || '') === '1' } catch (e1) {}
-  try { v7 = String(server.persistentData.getString(RRPG_LEGACY7_BUILT_KEY) || '') === '1' } catch (e1a) {}
-  try { v6 = String(server.persistentData.getString(RRPG_LEGACY6_BUILT_KEY) || '') === '1' } catch (e1b) {}
-  try { v5 = String(server.persistentData.getString(RRPG_LEGACY5_BUILT_KEY) || '') === '1' } catch (e1c) {}
-  try { v4 = String(server.persistentData.getString(RRPG_LEGACY4_BUILT_KEY) || '') === '1' } catch (e1d) {}
+  try { v9 = String(server.persistentData.getString(RRPG_LEGACY_BUILT_KEY) || '') === '1' } catch (e1) {}
+  try { v8 = String(server.persistentData.getString(RRPG_LEGACY8_BUILT_KEY) || '') === '1' } catch (e1a) {}
+  try { v7 = String(server.persistentData.getString(RRPG_LEGACY7_BUILT_KEY) || '') === '1' } catch (e1b) {}
+  try { v6 = String(server.persistentData.getString(RRPG_LEGACY6_BUILT_KEY) || '') === '1' } catch (e1c) {}
+  try { v5 = String(server.persistentData.getString(RRPG_LEGACY5_BUILT_KEY) || '') === '1' } catch (e1d) {}
+  try { v4 = String(server.persistentData.getString(RRPG_LEGACY4_BUILT_KEY) || '') === '1' } catch (e1e) {}
   try { v3 = String(server.persistentData.getString(RRPG_LEGACY3_BUILT_KEY) || '') === '1' } catch (e2) {}
-  // v8(근거리 별도 섬 -520,420) → v9: 안전구역 섬만 서남쪽 외해(-1000,540)로 옮겨 재생성 (본섬은 그대로)
-  // v7(옛 남서 반도 광장) · v6 이전 석 → v9: 시작 섬 전체 재생성
-  var legacy8 = v8 && !cur
-  var legacy7 = v7 && !cur && !v8
-  var legacy6 = v6 && !cur && !v8 && !v7
-  var legacy5 = v5 && !cur && !v8 && !v7 && !v6
-  var fullClear = (!!force && cur) || legacy7 || legacy6
-  var safeOnly = legacy8 && !fullClear
-  var earlyClear = fullClear || legacy5 || v4 || safeOnly
+  // 2026-12-23 v10 — 1구역 초원 경계가 손그림 흰 선(meadowEdge)으로 넓어졌다. 본섬 지형·바닥·나무가 바뀌므로
+  //   v9 이하 모든 구버전 섬은 첫 부팅 때 시작 섬 전체(본섬 ±640 + 외해 안전구역 섬)를 비우고 새로 만든다.
+  //   (안전구역 섬은 같은 모양으로 다시 지어지고, 외해 안전구역 섬만 따로 옮기던 v8→v9 safeOnly 경로는 더 이상 쓰지 않는다)
+  var legacy9 = v9 && !cur
+  var legacy8 = v8 && !cur && !v9
+  var legacy7 = v7 && !cur && !v9 && !v8
+  var legacy6 = v6 && !cur && !v9 && !v8 && !v7
+  var legacy5 = v5 && !cur && !v9 && !v8 && !v7 && !v6
+  var fullClear = (!!force && cur) || legacy9 || legacy8 || legacy7 || legacy6
+  var safeOnly = false
+  var earlyClear = fullClear || legacy5 || v4
   RRPG_BUILD_ERRORS = 0
   RRPG_PLACED_COUNT = 0
   RRPG_CMD_COUNT = 0
@@ -1712,7 +1727,7 @@ function rrpgStartBuild(server, force) {
   rrpgResetReserved()
   var job = {
     server: server, level: level, force: !!force, v9: cur, v8: v8, v7: v7, v6: v6, v5: v5, v4: v4, v3: v3,
-    legacy8: legacy8, legacy7: legacy7, legacy6: legacy6, legacy5: legacy5,
+    legacy9: legacy9, legacy8: legacy8, legacy7: legacy7, legacy6: legacy6, legacy5: legacy5,
     fullClear: fullClear, safeOnly: safeOnly, earlyClear: earlyClear, stage: 'init', startedAt: Date.now(),
     x: 0, z: 0, cmdIdx: 0, taskIdx: 0, tasks: [],
     villageReady: false, waiting: false, waitY: 120,
@@ -1723,7 +1738,7 @@ function rrpgStartBuild(server, force) {
     forceloadOn: false
   }
   RRPG_JOB = job
-  var how = safeOnly ? '구버전(v8 · 근거리 별도 섬) → v9(안전구역 섬을 서남쪽 외해 ' + RRPG_VILLAGE_X + ',' + RRPG_VILLAGE_Z + ' 로 재배치 · 본섬 유지)' : (legacy7 ? '구버전(v7 · 남서 반도 광장) 섬 → v9(외해 안전구역 섬 + 자연형 섬 + 4구역)' : (legacy6 ? '구버전(v6) 섬 → v9(외해 안전구역 섬 + 4구역)' : (fullClear ? '전체 재생성(v9 외해 안전구역 섬 + 자연형 섬 + 4구역)' : (legacy5 ? '구버전(v5) 섬 → v9' : (v4 ? '구버전(v4) 섬 → v9' : (v3 ? '구버전(v3) 섬 → v9' : '새 시작 섬 생성(v9 외해 안전구역 섬 + 자연형 섬 + 4구역 · 보스 텔포진 1곳)'))))))
+  var how = legacy9 ? '구버전(v9 · 이전 초원 경계) 섬 → v10(초원 경계 확장 — 시작 섬 전체 재생성)' : (legacy8 ? '구버전(v8) 섬 → v10(초원 경계 확장 — 시작 섬 전체 재생성)' : (legacy7 ? '구버전(v7) 섬 → v10(초원 경계 확장 — 시작 섬 전체 재생성)' : (legacy6 ? '구버전(v6) 섬 → v10(초원 경계 확장 — 시작 섬 전체 재생성)' : (fullClear ? '전체 재생성(v10 초원 경계 확장 + 외해 안전구역 섬 + 4구역)' : (legacy5 ? '구버전(v5) 섬 → v10' : (v4 ? '구버전(v4) 섬 → v10' : (v3 ? '구버전(v3) 섬 → v10' : '새 시작 섬 생성(v10 초원 경계 확장 + 외해 안전구역 섬 + 4구역 · 보스 텔포진 1곳)')))))))
   console.info('[RRPG] 시작 섬 생성 작업 시작 — ' + how + ' · 반경 ' + RRPG_RADIUS + ' · 안전구역 섬 ' + RRPG_VILLAGE_X + ',' + RRPG_VILLAGE_Z + ' · 틱당 예산 ' + RRPG_TICK_BUDGET_MS + 'ms/' + RRPG_MAX_OPS_PER_TICK + '블록')
   return true
 }
@@ -1863,7 +1878,7 @@ function rrpgBuildTick(server) {
 
 function rrpgJobInit(job) {
   if (job.safeOnly) {
-    // v8 → v9: 안전구역 섬만 재배치 — 옛 자리(-520,420)과 새 자리(외해)만 비운다. 본섬(±640)은 그대로
+    // (v8→v9 전용 경로 — v10 부터는 쓰지 않는다) 안전구역 섬만 재배치
     job.clearCmds = rrpgSafeIslandClearCmds()
   } else if (job.fullClear || job.legacy5) {
     job.clearCmds = rrpgFullClearCmds()
@@ -2406,12 +2421,14 @@ function rrpgPlaceBigTreeFixed(level, kind, x, z, trunkH) {
   return true
 }
 
-function rrpgFlowerCluster(level, cx, cz, rad, count, flowerIds) {
+function rrpgFlowerCluster(level, cx, cz, rad, count, flowerIds, zone) {
   for (var t = 0; t < count; t++) {
     var ox = Math.floor(rrpgRnd() * (rad * 2 + 1)) - rad
     var oz = Math.floor(rrpgRnd() * (rad * 2 + 1)) - rad
     var fx = cx + ox, fz = cz + oz
     if (!rrpgPlantableCell(fx, fz)) continue
+    // 구역 혼합 방지 — 꽃밭 반경이 구역 경계를 넘지 않게 (zone 을 넘긴 호출만 검사)
+    if (typeof zone === 'number' && RRPG_W && RRPG_W.starterZoneMarginOk && !RRPG_W.starterZoneMarginOk(fx, fz, zone, 1)) continue
     rrpgPlaceId(level, fx, rrpgHeightAt(fx, fz) + 1, fz, flowerIds[Math.floor(rrpgRnd() * flowerIds.length)])
   }
 }
@@ -2608,12 +2625,12 @@ function rrpgTaskZone(level, idx) {
     px = p1.x; pz = p1.z
     var flowers1 = ['minecraft:poppy', 'minecraft:dandelion', 'minecraft:azure_bluet', 'minecraft:oxeye_daisy', 'minecraft:cornflower', 'minecraft:allium', 'minecraft:lily_of_the_valley']
     var c1 = [[-8, -15], [14, 10], [-17, 4], [8, 17], [-4, 23], [23, 4], [-25, -12], [19, -15], [-2, -2], [10, -8], [-12, 20], [0, 12]]
-    for (i = 0; i < c1.length; i++) rrpgFlowerCluster(level, px + c1[i][0], pz + c1[i][1], 3, 12, flowers1)
+    for (i = 0; i < c1.length; i++) rrpgFlowerCluster(level, px + c1[i][0], pz + c1[i][1], 3, 12, flowers1, 1)
     var t1 = [['oak', -14, -10, 5], ['oak', 10, -13, 4], ['birch', 15, 6, 5], ['cherry', -16, 9, 4], ['oak', -6, 16, 4], ['birch', 20, -8, 4], ['cherry', -22, -6, 4], ['oak', 4, 24, 4]]
     for (i = 0; i < t1.length; i++) rrpgPlaceFixedTree(level, t1[i][0], px + t1[i][1], pz + t1[i][2], t1[i][3])
     // 야외 꽃밭 — 초원 곳곳에 꽃 군락 (도로·연못·광장은 rrpgPlantableCell 이 걸러낸다)
     var f1b = [[-350, 292], [-332, 280], [-325, 308], [-360, 262], [-305, 275], [-300, 308], [-385, 260], [-410, 285], [-418, 265], [-340, 315], [-370, 240], [-430, 300]]
-    for (i = 0; i < f1b.length; i++) rrpgFlowerCluster(level, f1b[i][0], f1b[i][1], 4, 18, flowers1)
+    for (i = 0; i < f1b.length; i++) rrpgFlowerCluster(level, f1b[i][0], f1b[i][1], 4, 18, flowers1, 1)
     // 들판 바위
     rrpgBoulder(level, px + 28, pz - 4, 'minecraft:mossy_cobblestone', 'minecraft:cobblestone', 'minecraft:stone')
     rrpgBoulder(level, px - 30, pz + 10, 'minecraft:mossy_cobblestone', 'minecraft:cobblestone', 'minecraft:mossy_cobblestone')
@@ -2768,6 +2785,10 @@ function rrpgTaskZone(level, idx) {
 // ── 산개 장식 (구역별 나무·바위·폐허) ─────────────────────────
 // 구역별 산개 최소 간격 — 숲·어두운 숲은 울창하게 좁히고, 초원은 탁 트이게 넓게 둔다
 var RRPG_SCATTER_SPACING = [0, 8, 5, 5.5, 6.5]
+// 구역 혼합 방지 여백 (블록) — 나무·바위 등 산개 장식은 중심+반경 6(2×2 거목 수관·늪지 버드나무까지 덮음),
+//   풀·꽃은 반경 2. 중심과 8방향이 모두 같은 구역이어야 심는다 (v10).
+var RRPG_SCATTER_ZONE_MARGIN = 6
+var RRPG_PLANT_ZONE_MARGIN = 2
 function rrpgScatterSpotFree(x, z, spots, zone) {
   var w = RRPG_W
   if (rrpgInCampCell(x, z)) return false
@@ -2782,6 +2803,8 @@ function rrpgScatterSpotFree(x, z, spots, zone) {
   var sr = w.starterShapeRadius(x, z)
   if (sr - r < 7) return false
   if (!rrpgReservedFree(x, z, 0.5)) return false
+  // 구역 경계 여백 — 수관·장식이 경계를 넘어 다른 구역으로 타지 않게 (초원·숲 혼합 방지)
+  if (w.starterZoneMarginOk && !w.starterZoneMarginOk(x, z, zone || 2, RRPG_SCATTER_ZONE_MARGIN)) return false
   var spacing = RRPG_SCATTER_SPACING[zone || 2] || 6.5
   for (var i = 0; i < spots.length; i++) {
     var dx = x - spots[i][0], dz = z - spots[i][1]
@@ -2827,9 +2850,9 @@ function rrpgPlaceScatterFeature(level, x, z, zone) {
     if (roll < 0.50) { rrpgTreeBirch(level, x, z, h, 4 + Math.floor(rrpgRnd() * 2)); return }
     if (roll < 0.62) { rrpgTreeCherry(level, x, z, h, 4 + Math.floor(rrpgRnd() * 2)); return }
     if (roll < 0.72) { rrpgHayStack(level, x, z); return }
-    if (roll < 0.86) { rrpgFlowerCluster(level, x, z, 3, 14, ['minecraft:poppy', 'minecraft:dandelion', 'minecraft:azure_bluet', 'minecraft:oxeye_daisy', 'minecraft:cornflower', 'minecraft:allium']); return }
+    if (roll < 0.86) { rrpgFlowerCluster(level, x, z, 3, 14, ['minecraft:poppy', 'minecraft:dandelion', 'minecraft:azure_bluet', 'minecraft:oxeye_daisy', 'minecraft:cornflower', 'minecraft:allium'], 1); return }
     if (roll < 0.93) { rrpgBoulder(level, x, z, 'minecraft:mossy_cobblestone', 'minecraft:cobblestone', 'minecraft:stone'); return }
-    if (roll < 0.97) { rrpgFallenLog(level, x, z, rrpgRnd() < 0.5 ? 'x' : 'z', 3); return }
+    if (roll < 0.97) { rrpgFallenLog(level, x, z, rrpgRnd() < 0.5 ? 'x' : 'z', 3, 'minecraft:oak_log', ''); return }
     rrpgTreeSmallOak(level, x, z, h, 3 + Math.floor(rrpgRnd() * 2)); return
   }
   if (zone === 2) {
@@ -2906,11 +2929,12 @@ function rrpgPlaceScatterFeature(level, x, z, zone) {
 }
 
 // 구역 대략 범위 안에서만 뽑는다 — 섬 전체(±640)에서 뽑으면 대부분 다른 구역이라 버려진다
+//   v10 초원 경계 확장 후 실제 구역 경계(2블록 격자)의 bbox 로 맞췄다 — 1구역은 meadowEdge 서쪽 전체
 var RRPG_ZONE_BOX = [null,
-  [-560, -180, 120, 560],   // 1 초원: 남서 반도
-  [-460, 240, -60, 580],    // 2 숲: 중앙~남쪽
-  [-580, 220, -560, 60],    // 3 어두운 숲: 북서
-  [40, 580, -560, 480]      // 4 늪지: 동쪽
+  [-560, -160, 50, 470],    // 1 초원: 남서 반도 + meadowEdge 서쪽 전체
+  [-320, 180, -80, 470],    // 2 숲: 중앙~남쪽 (서쪽은 meadowEdge 경계)
+  [-560, 170, -500, 70],    // 3 어두운 숲: 북서
+  [70, 620, -500, 430]      // 4 늪지: 동쪽
 ]
 function rrpgZoneSample(zone) {
   var b = RRPG_ZONE_BOX[zone] || [-640, 640, -640, 640]
@@ -3010,6 +3034,8 @@ function rrpgJobPlants(job, deadline, startPlaced) {
       if (!w.insideIsland(starter, x, z)) continue
       if (w.starterZoneOf(x, z) !== pl.zone) continue
       if (!rrpgPlantableCell(x, z)) continue
+      // 구역 경계 여백 — 꽃·풀·버섯이 경계를 넘어 다른 구역 바닥에 섞이지 않게 (v10)
+      if (w.starterZoneMarginOk && !w.starterZoneMarginOk(x, z, pl.zone, RRPG_PLANT_ZONE_MARGIN)) continue
       // 나무 캐노피·구조물이 지표를 덮은 칸은 건너뛴다 (잎 위에 꽃이 뜨는 것 방지)
       var ph = rrpgHeightAt(x, z)
       var pbase = rrpgBlockIdAt(job.level, x, ph, z)
@@ -3137,6 +3163,17 @@ function rrpgBuildChecks() {
   add(60, rrpgHeightAt(60, 180), 180, 'minecraft:moss_block')
   add(-30, rrpgHeightAt(-30, -180), -180, 'minecraft:podzol')
   add(180, rrpgHeightAt(180, -250), -250, 'minecraft:mycelium')
+  // v10 초원 경계 확장 — 손그림 흰 선(meadowEdge) 왼쪽(새 초원)은 잔디, 오른쪽(숲)은 이끼 블록
+  add(-305, rrpgHeightAt(-305, 120), 120, 'minecraft:grass_block')
+  add(-305, rrpgHeightAt(-305, 160), 160, 'minecraft:grass_block')
+  add(-300, rrpgHeightAt(-300, 220), 220, 'minecraft:grass_block')
+  add(-230, rrpgHeightAt(-230, 350), 350, 'minecraft:grass_block')
+  add(-250, rrpgHeightAt(-250, 390), 390, 'minecraft:grass_block')
+  add(-280, rrpgHeightAt(-280, 120), 120, 'minecraft:moss_block')
+  add(-270, rrpgHeightAt(-270, 160), 160, 'minecraft:moss_block')
+  add(-250, rrpgHeightAt(-250, 190), 190, 'minecraft:moss_block')
+  add(-230, rrpgHeightAt(-230, 260), 260, 'minecraft:moss_block')
+  add(-200, rrpgHeightAt(-200, 360), 360, 'minecraft:moss_block')
   // 도로 — 메인 길 (구간별 표본)
   add(-140, rrpgHeightAt(-140, 172), 172, 'minecraft:dirt_path')
   add(-170, rrpgHeightAt(-170, 186), 186, 'minecraft:dirt_path')
@@ -3269,7 +3306,7 @@ function rrpgJobFinish(job) {
       try { job.server.runCommandSilent('execute in ' + RRPG_DIM + ' run kill @e[tag=rrpg_dummy]') } catch (eK0) {}
       try { job.server.runCommandSilent('execute in ' + RRPG_DIM + ' run kill @e[tag=rrpg_dummy_label]') } catch (eK1) {}
     }
-    console.info('[RRPG] 시작 섬 생성 완료 — ' + ms + 'ms · 배치 ' + RRPG_PLACED_COUNT + ' · 명령 ' + RRPG_CMD_COUNT + ' · 배치 오류 ' + RRPG_BUILD_ERRORS + ' (v9 외해 안전구역 섬 모험가 마을 ' + RRPG_VILLAGE_X + ',' + RRPG_VILLAGE_Z + ' + 자연형 비대칭 섬 + 4구역 초원/숲/어두운 숲/늪지 · 반경 ' + RRPG_RADIUS + ')' + (job.safeOnly ? ' [v8→v9 안전구역 섬만 재배치]' : ''))
+    console.info('[RRPG] 시작 섬 생성 완료 — ' + ms + 'ms · 배치 ' + RRPG_PLACED_COUNT + ' · 명령 ' + RRPG_CMD_COUNT + ' · 배치 오류 ' + RRPG_BUILD_ERRORS + ' (v10 1구역 초원 경계 확장 + 외해 안전구역 섬 모험가 마을 ' + RRPG_VILLAGE_X + ',' + RRPG_VILLAGE_Z + ' + 자연형 비대칭 섬 + 4구역 초원/숲/어두운 숲/늪지 · 반경 ' + RRPG_RADIUS + ')')
   } else {
     console.error('[RRPG] 시작 섬 생성 확인 실패 — 검증=' + ok + ' · 배치 오류 ' + RRPG_BUILD_ERRORS + ' · 다음 요청 때 다시 시도')
   }
