@@ -149,7 +149,7 @@ FTB Chunks 는 **팀 기준**으로 땅을 보호합니다. 파티를 만들면 
 | `VoicePlayer.isMicrophoneMuted()` | 마이크 음소거 표시 |
 | `ModVoiceClient.INSTANCE.getActivationManager().getActivationByName(name)` | 클라 활성화 찾기 |
 | `ClientActivation.setDisabled/isDisabled` · `getConfig().getActivations().getOrCreateActivation(name)` | 켜기/끄기·상속 설정 |
-| `new VoiceSettingsScreen(BaseVoiceClient)` · `Minecraft.setScreen` | 음성 설정 열기 |
+| `VoiceScreens.INSTANCE.openSettings(BaseVoiceClient)` | 음성 설정 열기 — `VoiceSettingsScreen` 은 모드 자체 `GuiScreen` 이라 `Minecraft.setScreen(new VoiceSettingsScreen(inst))` 로는 열리지 않는다(모드 C 단축키와 같은 입구) |
 | `GroupsClient.getService().getState().getCurrent().getSummary()` | 그룹 참여 상태 |
 | `VoiceSettingsNavigation.openTab(int)` + `getActiveTab()` 클래스명 | 그룹 화면(Groups 탭) 열기 |
 

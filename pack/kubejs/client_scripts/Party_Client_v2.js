@@ -811,6 +811,10 @@
   try { McPVType = Java.loadClass('su.plo.voice.api.client.audio.capture.ClientActivation$Type') } catch (ePV1) { McPVType = null }
   var McPVScreen = null
   try { McPVScreen = Java.loadClass('su.plo.voice.client.gui.settings.VoiceSettingsScreen') } catch (ePV2) { McPVScreen = null }
+  // 2.x 의 VoiceSettingsScreen 은 바닐라 Screen 이 아니라 모드 자체 GuiScreen(ScreenWrapper 로 감싸 열림)이라
+  // mc.setScreen(new VoiceSettingsScreen(inst)) 로는 열리지 않는다 — 모드 C 단축키와 같은 입구가 VoiceScreens.openSettings
+  var McPVScreens = null
+  try { McPVScreens = Java.loadClass('su.plo.voice.client.gui.settings.VoiceScreens') } catch (ePV3) { McPVScreens = null }
 
   var pvState = { at: 0, inheritMarked: false, warned: false }
 
@@ -995,12 +999,17 @@
 
   function openGroupsScreen() {
     var inst = pvClient()
-    if (!inst || !McPVScreen) return false
+    var modEntry = !!(McPVScreens && McPVScreens.INSTANCE && typeof McPVScreens.INSTANCE.openSettings === 'function')
+    if (!inst || (!modEntry && !McPVScreen)) return false
     try {
-      mc.setScreen(new McPVScreen(inst))
+      if (modEntry) McPVScreens.INSTANCE.openSettings(inst)
+      else mc.setScreen(new McPVScreen(inst))
+      // 모드 입구(openSettings)는 화면을 ScreenWrapper 로 감싸 띄운다 — 안쪽 GuiScreen 에서 내비게이션을 꺼낸다
       var scr = mc.screen
+      var inner = scr
+      try { if (scr && typeof scr.getScreen === 'function') inner = scr.getScreen() } catch (eS1) { inner = scr }
       var nav = null
-      try { nav = scr.getNavigation() } catch (eN) { nav = null }
+      try { nav = inner.getNavigation() } catch (eN) { nav = null }
       if (!nav) return true // 설정 창이라도 열린다
       var found = -1
       for (var i = 0; i < 12; i++) {
@@ -1031,12 +1040,13 @@
     }
   }
 
+  // 마이크(음성) 설정 화면 — Plasmo Voice 모드 C 단축키(ModVoiceClient.onKeyPressed)와 같은 입구로 연다
   function openVoiceSettings() {
     var inst = pvClient()
     var ok = false
-    if (inst && McPVScreen) {
+    if (inst && McPVScreens && McPVScreens.INSTANCE && typeof McPVScreens.INSTANCE.openSettings === 'function') {
       try {
-        mc.setScreen(new McPVScreen(inst))
+        McPVScreens.INSTANCE.openSettings(inst)
         ok = true
       } catch (e) {
         if (!pvState.warned) {
@@ -1045,9 +1055,21 @@
         }
         ok = false
       }
+    } else if (inst && McPVScreen) {
+      // 구버전/목 환경 폴백 — 실제 2.1.17·2.2.1 에서는 위 VoiceScreens 입구를 쓴다
+      try {
+        mc.setScreen(new McPVScreen(inst))
+        ok = true
+      } catch (e2) {
+        if (!pvState.warned) {
+          pvState.warned = true
+          console.error('[Party] 음성 설정 화면을 열지 못했습니다: ' + e2)
+        }
+        ok = false
+      }
     }
     if (!ok) {
-      st.msg = '음성 설정은 메뉴 › 마이크 설정에서 열 수 있습니다.'
+      st.msg = '마이크 설정을 열 수 없어요 — Plasmo Voice 모드 설치를 확인해 주세요.'
       st.msgKind = ''
       st.msgAt = Date.now()
     }

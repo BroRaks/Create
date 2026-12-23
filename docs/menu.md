@@ -69,7 +69,7 @@
 | 안내 · 기타 | 서버 안내 | 같은 창에서 서버 규칙 안내 화면 (뒤로가기 `← 메뉴로`) |
 | | 조작 안내 | 같은 창에서 단축키 · 명령어 안내 화면 |
 | | ESC 메뉴 | 일시정지 메뉴 (`PauseScreen` → `Pause_Client_v1` 이 가로챔) |
-| | 마이크 설정 | Plasmo Voice 음성 설정 화면 (`VoiceGroupShared.cli.openVoiceSettings()` → `VoiceSettingsScreen`) — 예전 `C` 단축키에서 옮김 |
+| | 마이크 설정 | Plasmo Voice 음성 설정 화면 (`VoiceGroupShared.cli.openVoiceSettings()` → `VoiceScreens.INSTANCE.openSettings(inst)`) — 예전 `C` 단축키에서 옮김. 열지 못하면(모드 없음·예외) 메뉴 아래 줄에 붉은 안내를 4.5초 보여 준다 |
 
 ### 오른쪽 `켜고 끄기` — 실제로 동작하는 설정 5종
 

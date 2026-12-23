@@ -885,7 +885,11 @@
       }
     }
 
-    drawCenterStr(g, font, '카드를 누르면 해당 화면이 열립니다', GRID_X + GRID_W / 2, 292, C.inkFaint, false)
+    if (cardNotice && (nowMs() - cardNoticeAt) < CARD_NOTICE_MS) {
+      drawCenterStr(g, font, fit(font, cardNotice, GRID_W), GRID_X + GRID_W / 2, 292, C.red, false)
+    } else {
+      drawCenterStr(g, font, '카드를 누르면 해당 화면이 열립니다', GRID_X + GRID_W / 2, 292, C.inkFaint, false)
+    }
     drawSettingsPanel(g, font, mx, my, pushClick)
   }
 
@@ -1331,6 +1335,15 @@
   // ══════════════════════════════════════════════════════════════
   var currentScreen = null
 
+  // 카드가 화면을 열지 못했을 때 메뉴 아래 줄에 잠깐 보여 주는 안내 (무반응 금지)
+  var cardNotice = ''
+  var cardNoticeAt = 0
+  var CARD_NOTICE_MS = 4500
+  function setCardNotice(text) {
+    cardNotice = String(text === undefined || text === null ? '' : text)
+    cardNoticeAt = nowMs()
+  }
+
   function runCommand(cmd) {
     var c = String(cmd === undefined || cmd === null ? '' : cmd)
     if (c.charAt(0) === '/') c = c.substring(1)
@@ -1396,23 +1409,44 @@
       return false
     }
     if (t === 'mic') {
-      // 예전 C 단축키(key.plasmovoice.settings)를 빼고 메뉴 › 마이크 설정으로 옮겼다
+      // 예전 C 단축키(key.plasmovoice.settings)를 빼고 메뉴 › 마이크 설정으로 옮겼다.
+      // Plasmo Voice 2.x 의 VoiceSettingsScreen 은 바닐라 Screen 이 아니라 모드 자체 GuiScreen 이라서
+      // mc.setScreen(new VoiceSettingsScreen(inst)) 로는 열리지 않는다(인자 타입 불일치로 예외 → 삼켜져 무반응).
+      // 모드 C 단축키(ModVoiceClient.onKeyPressed)와 같은 입구 VoiceScreens.INSTANCE.openSettings(inst) 로 연다.
+      var micOpened = false
       try {
         var vgMic = global.VoiceGroupShared
         if (vgMic && vgMic.cli && typeof vgMic.cli.openVoiceSettings === 'function') {
-          if (vgMic.cli.openVoiceSettings()) return true
+          micOpened = !!vgMic.cli.openVoiceSettings()
         }
-      } catch (eMic0) {}
-      try {
-        var pvInst = Java.loadClass('su.plo.voice.client.ModVoiceClient').INSTANCE
-        var pvScr = Java.loadClass('su.plo.voice.client.gui.settings.VoiceSettingsScreen')
-        if (pvInst && pvScr) {
-          closeScreenNow()
-          mc.setScreen(new pvScr(pvInst))
-          return true
+      } catch (eMic0) {
+        console.error(logTag + '마이크 설정 열기 실패(VoiceGroup): ' + eMic0)
+        micOpened = false
+      }
+      if (!micOpened) {
+        var pvInst = null
+        var pvScreens = null
+        try {
+          pvInst = Java.loadClass('su.plo.voice.client.ModVoiceClient').INSTANCE
+          pvScreens = Java.loadClass('su.plo.voice.client.gui.settings.VoiceScreens')
+        } catch (eMicAbsent) {
+          pvInst = null
+          pvScreens = null
         }
-      } catch (eMic1) {}
-      return false
+        if (pvInst && pvScreens && pvScreens.INSTANCE) {
+          try {
+            pvScreens.INSTANCE.openSettings(pvInst)
+            micOpened = true
+          } catch (eMic1) {
+            console.error(logTag + '마이크 설정 화면 열기 실패: ' + eMic1)
+          }
+        }
+      }
+      if (!micOpened) {
+        setCardNotice('마이크 설정을 열 수 없어요 · Plasmo Voice 모드 설치 확인')
+        playSfxSet('tab')
+      }
+      return micOpened
     }
     closeScreenNow()
     if (t === 'mail') return runCommand('우편함')

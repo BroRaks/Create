@@ -102,7 +102,7 @@ client/server 스크립트는 `global` 에 새 키를 만들지 않습니다(sta
   `isDisabled()/setDisabled(boolean)` 로 **내 그룹 보이스만** 끄고 켜며(그룹 소리는 계속 들림),
   `getConfig().getActivations().getOrCreateActivation('groups')` → `ClientActivation$Type`
   `INHERIT`(상속) / `VOICE`(음성 감지) / `PUSH_TO_TALK`(눌러서 말하기) 를 `set(...)` + `config.save(false)`.
-  음성 설정 화면은 `VoiceSettingsScreen(inst)` · 애드온의 그룹 화면은 그 화면의 `GroupsTabWidget` 탭으로 엽니다.
+  음성 설정 화면은 `VoiceScreens.INSTANCE.openSettings(inst)` 로 엽니다 — 2.x 의 `VoiceSettingsScreen` 은 바닐라 `Screen` 이 아니라 모드 자체 `GuiScreen` 이라 `Minecraft.setScreen(new VoiceSettingsScreen(inst))` 로는 열리지 않고(인자 타입 불일치 예외), 모드는 `ScreenWrapper.openScreen(...)` 으로 감싸 띄웁니다. `openSettings` 는 음성 서버에 연결돼 있지 않으면 모드의 `VoiceNotAvailableScreen` 을 대신 띄웁니다. 애드온의 그룹 화면은 그 화면(`mc.screen.getScreen()`)의 `GroupsTabWidget` 탭으로 엽니다.
 - **처음 한 번** 유저가 아직 아무것도 안 골랐을 때(서버 `actInit=0`, 모드가 `PUSH_TO_TALK` 기본값)만
   `INHERIT`(평소 음성 설정을 따라 그룹으로도 말함)로 맞추고 `act_init` 을 보내 기록합니다.
   한 번 맞춘 뒤에는 유저가 고른 값을 덮어쓰지 않습니다.
@@ -153,7 +153,7 @@ client/server 스크립트는 `global` 에 새 키를 만들지 않습니다(sta
   제트팩 두 키를 `J` · `H` 로 맞춘 뒤 `KeyMapping.resetMapping()` · `options.save()` 하고 `config/.raks-hotkeys-v1.txt` 를 남깁니다
   (그 뒤 유저가 게임 설정에서 바꾼 키는 다시 덮지 않음). `VoiceGroup_Client_v1` 의 `applyGKeyFix` 도 `G · `` ` `` 겹침을 한 번 더 정리합니다.
   Plasmo Voice 기본 단축키(M·C·마우스)에는 `G` · `` ` `` 가 없습니다.
-  (2026-12-21 형락님 — 음성 설정을 열던 `C` 키(`key.plasmovoice.settings`)는 빼고, 음성 설정 화면은 **메뉴 › 마이크 설정** 카드가 엽니다. `VoiceSettingsKey_Client_v1.js` 가 그 키매핑을 `unknown` 으로 풀고, `Menu_Client_v1.js` 가 `VoiceGroupShared.cli.openVoiceSettings()` 로 엽니다.)
+  (2026-12-21 형락님 — 음성 설정을 열던 `C` 키(`key.plasmovoice.settings`)는 빼고, 음성 설정 화면은 **메뉴 › 마이크 설정** 카드가 엽니다. `VoiceSettingsKey_Client_v1.js` 가 그 키매핑을 `unknown` 으로 풀고, `Menu_Client_v1.js` 가 `VoiceGroupShared.cli.openVoiceSettings()` 로 엽니다. 2026-12-23 — 카드를 눌러도 아무 반응이 없던 것은 `mc.setScreen(new VoiceSettingsScreen(inst))` 가 타입 불일치로 예외를 내고 try/catch 에 삼켜졌기 때문입니다 → `VoiceScreens.INSTANCE.openSettings(inst)` 로 고치고, 모드 미설치·예외 때는 메뉴 화면 아래 줄에 안내 문구를 띄웁니다.)
 - 서버 응답이 없어도 `` ` `` 를 누른 뒤 3초가 지나면 빈 화면으로라도 열립니다.
 
 ## QA
