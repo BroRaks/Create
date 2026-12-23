@@ -1,26 +1,27 @@
 // kubejs/client_scripts/Codex_Client_v1.js
-// 📖 인벤토리 도감 탭 (v1 · 2026-12-21) — 밝은 베이지/회색(#A99B84 · #453D33) + 세이지 올리브(#506B3E)
+// 📖 인벤토리 도감 탭 — v2 (2026-12-24) · 베이지/올리브 3열 수집 도감 · 생활 도감 / RRPG 도감 차원 분리
 //
-// 필요: kubejs/startup_scripts/Codex_Shared_v1.js (global.CodexCore — 분류 · 필터 · 등급 · 몬스터 표)
-//       kubejs/startup_scripts/Menu_Shared_v1.js (7탭 독 · MenuCore 다리)
-//       kubejs/startup_scripts/RpgWeapon_Shared_v1.js · RpgJob_Shared_v1.js · RpgSkill_Shared_v1.js
-//       kubejs/startup_scripts/RRPG_World_Shared_v1.js (구역 · 장소 — 있으면 그대로 읽는다)
+// 필요: kubejs/startup_scripts/Codex_Shared_v1.js (global.CodexCore — 분류·품목·키)
+//       kubejs/server_scripts/Codex_Server_v1.js (수집 기록 동기화 'codex:sync' / 'codex:req')
+//       kubejs/startup_scripts/Menu_Shared_v1.js (8탭 독 · MenuCore 다리)
 //
 // ── 무엇을 하나 ────────────────────────────────────────────────────
-//   왼쪽 7탭 사이드 독의 '도감' 탭을 누르면(또는 MenuCore.cli.openTab('codex')) 이 화면이 열린다.
-//   본문 위쪽 분류 탭 3종:
-//     ① 무기 도감      — global.RpgWeapon(공용 기본 검 6종 + 직업별 전용 무기)과 global.RpgCustomWeapons 에서
-//                        매번 새로 읽어 만든다(다른 스크립트가 무기를 추가하면 자동 반영).
-//                        왼쪽 직업 필터 7종(전체·공용·전사·도적·궁수·법사·도사) + 검색칸 + 페이지 목록(2열 12칸)
-//                        + 오른쪽 상세(아이콘 · 이름 · 아이디 · 직업 · 등급 · 공격력/공속 · 직업 스킬 · 획득 안내).
-//     ② 직업 · 스킬 도감 — global.RpgJob.JOBS · global.RpgSkill 에서 5개 직업의 역할·주요 스탯·패시브·
-//                        Lv.1 장비 세트와 Lv.1/Lv.5 액티브 스킬(발동 조건·쿨타임·마나·계수·범위)을 보여 준다.
-//     ③ 구역 · 몬스터 도감 — global.RRPGWorld.ZONES/POIS 의 4구역(초원·숲·어두운 숲·늪지) + 안전지대와
-//                        실제 스폰 스크립트 값(Codex_Shared.ZONE_MONSTERS)의 몬스터 안내. 없는 몬스터·수치는 만들지 않는다.
-//   · 새 단축키는 없다 — 도감 탭 클릭으로만 연다.
+//   왼쪽 8탭 사이드 독의 '도감' 탭을 누르면(또는 MenuCore.cli.openTab('codex')) 이 화면이 열린다.
+//   지금 서 있는 차원에 따라 도감이 통째로 갈린다:
+//     · 생활 월드(오버월드 · 네더 · 엔더 등) → 생활 도감 8종 (광물·작물·축산·어물·요리·약초·음식·잡화)
+//     · RRPG 월드(kubejs:rrpg · kubejs:rrpg_boss) → RRPG 도감 6종 (장비·몬스터·몬스터 재료·던전·사냥터·보스)
+//   화면 구성(3열 · 형락님 참고 사진):
+//     · 좌열 : 분류 목록(링 아이콘 + 이름 + 달성률 %) · 아래 '내 도감'(다음 칭호 + 진행 바 + 보상 단계)
+//     · 중열 : 큰 미리보기(미수집은 어두운 실루엣 + ???) · 이름 · 분류·번호 · 매입가/획득처 · 처음 얻은 날
+//              · 아래 '최근 등록' 아이콘 줄(최근 획득 16개)
+//     · 우열 : '{분류} 도감 n/N' · 검색칸(EditBox) · '못 얻은 것만' 필터 · 슬롯 그리드(8×4 · 페이지)
+//              · 아래 '보상' 25% / 50% / 100% 단계 바
+//   수집 기록은 서버가 persistentData 'raks_codex_v1' 에 저장하고 'codex:sync' 로 내려 준다.
+//   (기존 낚시 기록 'fishing_records_v1' 은 서버가 읽기만 해서 어물 도감에 합친다.)
+//   · 새 단축키는 없다 — 도감 탭 클릭으로만 연다.  무기 스킬 연결 표시 없음.
 //
 // ── 그리기 규칙 (다른 화면과 같다) ────────────────────────────────
-//   · 창 틀·7탭 독·크기(608×316)은 Menu_Client_v1.js 와 같은 텍스처(life_parchment frame·widgets·icons)를 쓴다.
+//   · 창 틀·8탭 독·크기(608×316)은 Menu_Client_v1.js 와 같은 텍스처(life_parchment frame·widgets·icons)를 쓴다.
 //   · g.fill 은 끝점 좌표 → fillRect 헬퍼만. 8자리 색은 |0. drawString 은 시그니처를 명시한다.
 //   · Rhino: var 만 · 화살표 함수/템플릿/구조분해 금지.
 //   · 검색칸(EditBox)만 화면 좌표 — 화면이 작으면 창 전체를 k 배율로 줄인다 (Menu_Client 와 같은 layout).
@@ -449,9 +450,8 @@
     if (!set) return
     for (var i = 0; i < set.length; i++) playSfx(set[i][0], set[i][1], set[i][2])
   }
-
   // ══════════════════════════════════════════════════════════════
-  // 5. 화면 배치 — 설계 좌표 608×316 (Menu_Client 와 같은 창 틀·7탭 독)
+  // 5. 화면 배치 — 설계 좌표 608×316 (베이지&올리브 3열 수집 도감)
   // ══════════════════════════════════════════════════════════════
   var W = 608
   var HT = 316
@@ -494,132 +494,178 @@
   }
   function dockRect(i) { return { x: 0, y: dockRectY(i), w: TAB_W, h: TAB_H } }
 
-  // 본문 좌표
-  var BX = 60, BY = 46, BW = 534, BH = 246
-  var CAT_Y = 52, CAT_H = 20, CAT_W = 100, CAT_X0 = 70, CAT_GAP = 4
-  var CY = 78, CH = 206
-  // 무기 탭 3열
-  var WR_X = 70, WR_W = 82
-  var WL_X = 158, WL_W = 196
-  var WD_X = 360, WD_W = 226
-  var CELL_W = 92, CELL_H = 28, CELL_COLS = 2, CELL_ROWS = 6, CELL_PER = 12
-  var GRID_Y = 100
-  // 직업 탭
-  var JR_X = 70, JR_W = 112
-  var JD_X = 188, JD_W = 398
-  // 구역 탭
-  var ZR_X = 70, ZR_W = 118
-  var ZD_X = 194, ZD_W = 392
-  // 검색칸(설계 좌표) — EditBox 만 화면 좌표
-  var SB_X = 386, SB_Y = 54, SB_W = 130, SB_H = 16
+  // 본문 — 3열 (좌: 분류 + 내 도감 · 중: 미리보기 + 최근 등록 · 우: 검색 + 그리드 + 보상)
+  var BX = 60, BY = 44, BW = 534, BH = 260
+  var LX = 66, LW = 120
+  var CX = 192, CW = 160
+  var RX = 358, RW = 230
+  var CAT_LIST_Y = 50, CAT_ROW_H = 18, CAT_ROW_STEP = 19
+  var MY_Y = 218, MY_H = 80
+  var PV_Y = 50, PV_H = 98
+  var GRID_COLS = 8, GRID_ROWS = 4, CELL = 24, CELL_GAP = 3, PER_PAGE = 32
+  var GRID_X = RX + 8, GRID_Y = 104, GRID_PANEL_Y = 100, GRID_PANEL_H = 118
+  var RWD_Y = 222, RWD_H = 76
+  var SB_X = RX, SB_Y = 62, SB_W = RW, SB_H = 16
+  var ONLY_X = RX, ONLY_Y = 82, ONLY_H = 15
 
   // ══════════════════════════════════════════════════════════════
-  // 6. 데이터 — 런타임에 실제 스크립트 표를 새로 읽는다
+  // 6. 차원 · 상태 · 수집 기록
   // ══════════════════════════════════════════════════════════════
-  function gObj(name) {
-    try { if (typeof global !== 'undefined' && global && global[name]) return global[name] } catch (e) {}
-    return null
+  var REC = { map: {}, at: 0 }
+
+  function parseRec(text) {
+    var out = {}
+    var s = String(text || '')
+    if (!s) return out
+    try {
+      var d = JSON.parse(s)
+      if (d && typeof d === 'object' && !(d instanceof Array)) {
+        for (var k in d) if (d.hasOwnProperty(k)) out[String(k)] = Number(d[k])
+      }
+    } catch (e) {}
+    return out
   }
-  function rpgWeapon() { return gObj('RpgWeapon') }
-  function rpgJob() { return gObj('RpgJob') }
-  function rpgSkill() { return gObj('RpgSkill') }
-  function rrpgWorld() { return gObj('RRPGWorld') }
+  function applySyncJson(text) {
+    REC.map = parseRec(text)
+    REC.at = nowMs()
+  }
+  function isOwned(e) {
+    if (!e || !e.key) return false
+    var v = REC.map[e.key]
+    return v !== undefined && v !== null
+  }
+  function ownedAt(e) {
+    if (!e || !e.key) return 0
+    var v = REC.map[e.key]
+    return (v === undefined || v === null) ? 0 : Number(v)
+  }
+  function requestSync() {
+    try {
+      if (mc && mc.player && typeof mc.player.sendData === 'function') mc.player.sendData('codex:req', {})
+    } catch (e) {}
+  }
+  function onSyncPacket(event) {
+    try {
+      var data = null
+      try { data = event.data } catch (e0) { data = null }
+      var txt = ''
+      if (data) {
+        try { if (typeof data.getString === 'function') txt = String(data.getString('rec') || '') } catch (e1) {}
+        if (!txt) { try { txt = String(data.rec || '') } catch (e2) {} }
+      }
+      if (txt && txt.length >= 2 && txt.charAt(0) === '"' && txt.charAt(txt.length - 1) === '"') txt = txt.substring(1, txt.length - 1)
+      applySyncJson(txt)
+    } catch (eAll) { console.error(logTag + '수집 기록 처리 실패: ' + eAll) }
+  }
+  try {
+    NetworkEvents.dataReceived('codex:sync', function (event) { onSyncPacket(event) })
+  } catch (eNet) {
+    try { console.error(logTag + 'NetworkEvents 등록 실패: ' + eNet) } catch (eNet2) {}
+  }
+
+  // ── 지금 서 있는 차원 → 생활 도감 / RRPG 도감 ──────────────────
+  var FORCE_DIM = ''
+  function dimName() {
+    if (FORCE_DIM) return String(FORCE_DIM)
+    try {
+      var lv = null
+      try { lv = (mc && mc.level) ? mc.level : null } catch (eL0) { lv = null }
+      if (!lv) { try { lv = (mc && mc.player && mc.player.level) ? mc.player.level : null } catch (eL1) { lv = null } }
+      if (lv) {
+        var d = null
+        try { d = (typeof lv.dimension === 'function') ? lv.dimension() : lv.dimension } catch (eD0) { d = null }
+        if (d) {
+          var loc = (typeof d.location === 'function') ? d.location() : d
+          var s = String(loc || '')
+          if (s && s.indexOf(':') > 0) return s
+        }
+      }
+    } catch (e1) {}
+    try {
+      var st = rpgState()
+      if (st && st.inRrpg !== undefined) return st.inRrpg ? 'kubejs:rrpg' : 'minecraft:overworld'
+    } catch (e2) {}
+    return 'minecraft:overworld'
+  }
+  function sideOfDim(d) { return CC.dimSideOf(d) }
+
+  var ST = {
+    side: 'life',
+    cat: { life: 'mineral', rrpg: 'gear' },
+    search: { life: '', rrpg: '' },
+    only: { life: false, rrpg: false },
+    sel: { life: '', rrpg: '' },
+    page: { life: 0, rrpg: 0 }
+  }
+  var VIEW = { side: 'life', catId: 'mineral', catObj: null, all: [], filtered: [], pages: 1, selE: null }
+  var boxSide = ''
+  var currentScreen = null
+  var searchBox = null
+
   function rpgState() {
     try {
-      var R = gObj('RpgLevel')
+      var R = (typeof global !== 'undefined' && global) ? global.RpgLevel : null
       if (R && R.cli && typeof R.cli.state === 'function') return R.cli.state()
     } catch (e) {}
     return null
   }
-  function inList(arr, v) {
-    if (!arr) return false
-    for (var i = 0; i < arr.length; i++) if (arr[i] === v) return true
-    return false
+  function curCatId() {
+    var side = ST.side
+    var cats = CC.catsOf(side)
+    var want = ST.cat[side]
+    for (var i = 0; i < cats.length; i++) if (cats[i].id === want) return want
+    var first = cats.length > 0 ? cats[0].id : ''
+    ST.cat[side] = first
+    return first
   }
-  function jobList() {
-    var J = rpgJob()
-    if (J && J.JOBS && J.JOBS.length) return J.JOBS
-    var out = []
-    for (var i = 0; i < CC.JOB_IDS.length; i++) {
-      var id = CC.JOB_IDS[i]
-      var f = CC.JOB_FALLBACK[id] || { label: id, role: '', color: (0xFF777777 | 0), weaponName: '' }
-      out.push({ id: id, label: f.label, role: f.role, color: f.color, mainStats: '', passive: '', weapon: '', weaponBonus: 0, gear: [], gearNames: [], weaponName: f.weaponName })
+  function curCatObj() { return CC.catById(curCatId()) }
+
+  // ── 달성률 · 보상 단계 ─────────────────────────────────────────
+  function catStats(catId) {
+    var list = CC.entriesOf(catId)
+    var own = 0
+    for (var i = 0; i < list.length; i++) if (isOwned(list[i])) own++
+    var total = list.length
+    return { own: own, total: total, pct: total > 0 ? Math.floor(own * 100 / total) : 0 }
+  }
+  function sideStats(side) {
+    var cats = CC.catsOf(side)
+    var own = 0
+    var total = 0
+    for (var i = 0; i < cats.length; i++) {
+      var s = catStats(cats[i].id)
+      own += s.own
+      total += s.total
     }
-    return out
+    return { own: own, total: total, pct: total > 0 ? Math.floor(own * 100 / total) : 0 }
   }
-  function jobDef(id) {
-    var list = jobList()
-    for (var i = 0; i < list.length; i++) if (list[i].id === String(id || '')) return list[i]
-    return null
+  function msAchieved(own, total, pct) {
+    return total > 0 && own > 0 && own * 100 >= pct * total
   }
-  function jobColor(id) {
-    if (id === 'shared') return JC.shared
-    var jd = jobDef(id)
-    if (jd && jd.color) return (Number(jd.color) | 0)
-    return JC.shared
-  }
-  function zoneList() {
-    var rw = rrpgWorld()
-    if (rw && rw.ZONES && rw.ZONES.length) return rw.ZONES
-    return [
-      { id: 0, key: 'safe', shell: '안전지대', name: '모험가 마을', short: '안전지대', lvText: '안전지대', color: (0xFFE8D9A8 | 0) },
-      { id: 1, key: 'zone1', shell: '1구역', name: '초원', short: '초원', lvText: 'Lv.1~4', color: (0xFF9BD46A | 0) },
-      { id: 2, key: 'zone2', shell: '2구역', name: '숲', short: '숲', lvText: 'Lv.5~9', color: (0xFF3E8E52 | 0) },
-      { id: 3, key: 'zone3', shell: '3구역', name: '어두운 숲', short: '어두운 숲', lvText: 'Lv.10~14', color: (0xFF7A5F3C | 0) },
-      { id: 4, key: 'zone4', shell: '4구역', name: '늪지', short: '늪지', lvText: 'Lv.15~20', color: (0xFF8C7AA8 | 0) }
-    ]
-  }
-  function zoneById(id) {
-    var zs = zoneList()
-    for (var i = 0; i < zs.length; i++) if (Number(zs[i].id) === Number(id)) return zs[i]
-    return zs[0]
-  }
-  function poisOfZone(zid) {
-    var rw = rrpgWorld()
-    var out = []
-    if (!rw || !rw.POIS) return out
-    for (var i = 0; i < rw.POIS.length; i++) {
-      var p = rw.POIS[i]
-      if (!p) continue
-      if (Number(p.zone) === Number(zid)) out.push(p)
-    }
-    return out
-  }
-  function skillsOfJob(jobId, style) {
-    var S = rpgSkill()
-    if (S && typeof S.forJob === 'function') {
-      try { return S.forJob(jobId, style) || [] } catch (e) { return [] }
-    }
-    if (S && S.SKILLS) {
-      var out = []
-      for (var i = 0; i < S.SKILLS.length; i++) {
-        if (S.SKILLS[i].job === jobId && (!style || String(S.SKILLS[i].style || 'single') === String(style))) out.push(S.SKILLS[i])
-      }
-      return out
-    }
-    return []
+  function msCount(own, total, msList) {
+    var n = 0
+    if (!msList) return 0
+    for (var i = 0; i < msList.length; i++) if (msAchieved(own, total, msList[i][0])) n++
+    return n
   }
 
-  // ── 아이템 이름 · 스택 · 등급 · 툴팁 수치 ─────────────────────────
+  // ══════════════════════════════════════════════════════════════
+  // 7. 데이터 조회 헬퍼 — 이름 · 등급 · 날짜 · 숫자
+  // ══════════════════════════════════════════════════════════════
   var NAME_CACHE = {}
   var STACK_CACHE = {}
   var RARITY_CACHE = {}
-  var STAT_CACHE = {}
-  var TIP_BROKEN = false
-  var TIP_CTX_CLS = null
-  var TIP_FLAG_CLS = null
 
   function stackOf(id) {
     var sid = String(id || '')
     if (!sid) return null
     if (STACK_CACHE[sid] !== undefined) return STACK_CACHE[sid]
     var st = null
-    // 실제 게임에서는 TradeAuction.makeDisplayStack(없는 ID 면 null)을 먼저 쓴다
     try {
-      var TA = gObj('TradeAuction')
+      var TA = (typeof global !== 'undefined' && global) ? global.TradeAuction : null
       if (TA && typeof TA.makeDisplayStack === 'function') st = TA.makeDisplayStack(sid, 1, '', null)
     } catch (e0) { st = null }
-    if (!st) { try { st = Item.of(sid) } catch (e) { st = null } }
+    if (!st) { try { st = Item.of(sid) } catch (e1) { st = null } }
     if (st) { try { if (st.isEmpty()) st = null } catch (e2) {} }
     STACK_CACHE[sid] = st
     return st
@@ -630,21 +676,6 @@
     if (c >= 0) s = s.substring(c + 1)
     return s.split('_').join(' ')
   }
-  function fallbackName(id) {
-    var sid = String(id || '')
-    if (CC.SHARED_SWORD_NAMES && CC.SHARED_SWORD_NAMES[sid]) return CC.SHARED_SWORD_NAMES[sid]
-    var cdef = customDefOf(sid)
-    if (cdef) {
-      var cn = ''
-      try { cn = String(cdef.name || cdef.displayName || cdef.korean || cdef.label || '') } catch (e0) { cn = '' }
-      if (cn) return cn
-    }
-    var jobs = jobList()
-    for (var i = 0; i < jobs.length; i++) {
-      if (String(jobs[i].weapon || '') === sid && jobs[i].weaponName) return String(jobs[i].weaponName)
-    }
-    return prettifyId(sid)
-  }
   function itemName(id) {
     var sid = String(id || '')
     if (!sid) return ''
@@ -652,248 +683,88 @@
     var n = ''
     var st = stackOf(sid)
     if (st) { try { n = String(st.getHoverName().getString()) } catch (e0) { n = '' } }
-    if (!n || n === sid) n = fallbackName(sid)
-    if (!n) n = sid
+    if (!n || n === sid) n = prettifyId(sid)
     NAME_CACHE[sid] = n
     return n
   }
-
-  // ── 커스텀 무기 정의 (있으면 이름·등급·수치를 우선 사용) ──────────
-  var CUSTOM_AT = -1
-  var CUSTOM_MAP = {}
-  function collectCustom() {
-    var out = {}
-    function add(e, fid) {
-      if (e === undefined || e === null) return
-      if (typeof e === 'string') { var s = trimStr(e); if (s && !out[s]) out[s] = { id: s }; return }
-      if (typeof e !== 'object') return
-      var id = ''
-      try { id = String(e.id || e.item || e.itemId || e.weapon || '') } catch (e0) { id = '' }
-      id = trimStr(id)
-      if (!id) id = String(fid || '')
-      if (!id) return
-      if (!out[id]) out[id] = e
-    }
-    function scan(obj) {
-      if (!obj) return
-      var keys = ['WEAPONS', 'ITEMS', 'ALL', 'LIST', 'DEFS', 'WEAPON_LIST', 'CUSTOM_WEAPONS', 'CUSTOM']
-      for (var i = 0; i < keys.length; i++) {
-        var arr = null
-        try { arr = obj[keys[i]] } catch (eK) { arr = null }
-        if (!arr) continue
-        if (Object.prototype.toString.call(arr) === '[object Array]') {
-          for (var k = 0; k < arr.length; k++) add(arr[k], '')
-        } else if (typeof arr === 'object') {
-          for (var key in arr) {
-            if (!arr.hasOwnProperty(key)) continue
-            add(arr[key], key)
-          }
+  function nameOf(e) {
+    if (!e) return ''
+    if (e.name) return String(e.name)
+    if (e.kind === 'item') return itemName(e.id)
+    return String(e.id || '')
+  }
+  function rarityInfo(e) {
+    var rk = e && e.rarityKey ? String(e.rarityKey) : ''
+    if (!rk && e && e.kind === 'item' && !e.name) {
+      var st = stackOf(e.id)
+      if (st) {
+        var key = 'r:' + e.id
+        if (RARITY_CACHE[key] === undefined) {
+          var g = ''
+          try {
+            var r = st.getRarity()
+            if (r) g = (typeof r.name === 'function') ? String(r.name()) : String(r)
+          } catch (e1) { g = '' }
+          g = g.toLowerCase()
+          var out = 'common'
+          if (g.indexOf('epic') >= 0 || g.indexOf('legend') >= 0) out = 'epic'
+          else if (g.indexOf('rare') >= 0) out = 'rare'
+          else if (g.indexOf('uncommon') >= 0) out = 'uncommon'
+          RARITY_CACHE[key] = out
         }
-      }
-      // 아이디를 키로 바로 두는 맵 형태 { 'kubejs:무기': { job, ... } }
-      for (var own in obj) {
-        if (!obj.hasOwnProperty(own)) continue
-        if (String(own).indexOf(':') < 0) continue
-        add(obj[own], own)
+        rk = RARITY_CACHE[key]
       }
     }
-    scan(gObj('RpgCustomWeapons'))
-    scan(rpgWeapon())
-    return out
+    if (!rk) rk = 'common'
+    return CC.RARITY[rk] || CC.RARITY.common
   }
-  function customDefOf(id) {
-    var sid = String(id || '')
-    if (!sid) return null
-    if (CUSTOM_AT < 0) { CUSTOM_MAP = collectCustom(); CUSTOM_AT = nowMs() }
-    return CUSTOM_MAP[sid] || null
+  function pad2(n) { return n < 10 ? ('0' + n) : String(n) }
+  function fmtDate(ms) {
+    var t = Number(ms) || 0
+    if (t <= 0) return ''
+    try {
+      var d = new Date(t)
+      if (isNaN(d.getTime())) return ''
+      return String(d.getFullYear()) + '.' + pad2(d.getMonth() + 1) + '.' + pad2(d.getDate())
+    } catch (e) { return '' }
   }
-  function customNumber(id, keys) {
-    var def = customDefOf(id)
-    if (!def) return null
-    for (var i = 0; i < keys.length; i++) {
-      var v = null
-      try { v = def[keys[i]] } catch (e0) { v = null }
-      if (v !== undefined && v !== null && v !== '') {
-        var n = Number(v)
-        if (!isNaN(n)) return n
-      }
-    }
-    return null
+  function dateLine(e) {
+    if (!isOwned(e)) return '아직 없음'
+    var t = ownedAt(e)
+    if (t < 0) return '이전 기록'
+    var s = fmtDate(t)
+    return s || '아직 없음'
   }
-  function customString(id, keys) {
-    var def = customDefOf(id)
-    if (!def) return ''
-    for (var i = 0; i < keys.length; i++) {
-      var v = ''
-      try { v = def[keys[i]] } catch (e0) { v = '' }
-      if (v !== undefined && v !== null && String(v) !== '') return String(v)
-    }
-    return ''
-  }
-
-  // 등급 — 커스텀 정의 grade/rarity → 없으면 실제 ItemStack.getRarity()
-  function rarityOf(id, st) {
-    var sid = String(id || '')
-    var ck = sid + '|' + (st ? 'st' : 'no')
-    if (RARITY_CACHE[ck] !== undefined) return RARITY_CACHE[ck]
-    var g = customString(sid, ['grade', 'rarity', 'tierGrade'])
-    if (!g && st) {
-      try {
-        var r = st.getRarity()
-        if (r) g = (typeof r.name === 'function') ? String(r.name()) : String(r)
-      } catch (e1) { g = '' }
-    }
-    g = String(g || '').toLowerCase()
-    var out = CC.RARITY.common
-    if (g.indexOf('myth') >= 0 || g.indexOf('legend') >= 0 || g.indexOf('epic') >= 0 || g.indexOf('영웅') >= 0 || g.indexOf('전설') >= 0 || g.indexOf('에픽') >= 0) out = CC.RARITY.epic
-    else if (g.indexOf('rare') >= 0 || g.indexOf('레어') >= 0 || g.indexOf('희귀') >= 0) out = CC.RARITY.rare
-    else if (g.indexOf('uncommon') >= 0 || g.indexOf('고급') >= 0) out = CC.RARITY.uncommon
-    else if (g.indexOf('normal') >= 0 || g.indexOf('common') >= 0 || g.indexOf('노말') >= 0 || g.indexOf('일반') >= 0) out = CC.RARITY.common
-    else {
-      for (var k in CC.RARITY) {
-        if (CC.RARITY[k].label === g) { out = CC.RARITY[k]; break }
-      }
-    }
-    RARITY_CACHE[ck] = out
-    return out
-  }
-
-  function cleanLine(c) {
-    var s = ''
-    try { s = String(c.getString()) } catch (e) { s = String(c) }
+  function fmtNum(n) {
+    var v = Math.floor(Number(n) || 0)
+    var s = String(v)
     var out = ''
-    for (var i = 0; i < s.length; i++) {
-      if (s.charCodeAt(i) === 167) { i++; continue }
-      out += s.charAt(i)
+    var cnt = 0
+    for (var i = s.length - 1; i >= 0; i--) {
+      out = s.charAt(i) + out
+      cnt++
+      if (cnt % 3 === 0 && i > 0) out = ',' + out
     }
-    return out
-  }
-  function numIn(t) {
-    var m = String(t).match(/-?\d+(?:\.\d+)?/)
-    return m ? m[0] : ''
-  }
-  // 실제 아이템 툴팁에서 공격력·공격 속도를 읽는다 (없으면 빈 값 → 화면은 '—')
-  function statsOf(id, st) {
-    var sid = String(id || '')
-    if (STAT_CACHE[sid] !== undefined) return STAT_CACHE[sid]
-    var out = { atk: '', spd: '' }
-    // 커스텀 무기 정의에 수치가 있으면 그것을 먼저 쓴다
-    var ca = customNumber(sid, ['attackDamage', 'atk', 'damage', 'attack'])
-    var cs = customNumber(sid, ['attackSpeed', 'spd', 'speed'])
-    if (ca !== null) out.atk = String(ca)
-    if (cs !== null) out.spd = String(cs)
-    if ((out.atk === '' || out.spd === '') && !TIP_BROKEN && st && mc && mc.level) {
-      try {
-        if (!TIP_CTX_CLS) {
-          TIP_CTX_CLS = Java.loadClass('net.minecraft.world.item.Item$TooltipContext')
-          TIP_FLAG_CLS = Java.loadClass('net.minecraft.world.item.TooltipFlag$Default')
-        }
-        var list = st.getTooltipLines(TIP_CTX_CLS.of(mc.level), mc.player, TIP_FLAG_CLS.NORMAL)
-        if (list) {
-          for (var i = 0; i < list.size(); i++) {
-            var t = cleanLine(list.get(i))
-            if (!t) continue
-            var low = t.toLowerCase()
-            if (out.spd === '' && (t.indexOf('공격 속도') >= 0 || low.indexOf('attack speed') >= 0)) {
-              var ns = numIn(t)
-              if (ns !== '') { out.spd = ns; continue }
-            }
-            if (out.atk === '' && (t.indexOf('공격력') >= 0 || t.indexOf('공격 피해') >= 0 || low.indexOf('attack damage') >= 0)) {
-              var na = numIn(t)
-              if (na !== '') { out.atk = na; continue }
-            }
-          }
-        }
-      } catch (eTip) {
-        TIP_BROKEN = true
-      }
-    }
-    STAT_CACHE[sid] = out
     return out
   }
 
-  // ── 무기 목록 — global.RpgWeapon + global.RpgCustomWeapons 를 매번 새로 읽는다 ──
-  var WD = { list: [], counts: {}, at: -1, total: 0 }
-  function customJobOf(cid, def) {
-    var j = ''
-    try { j = String(def.job || def.cls || def.classId || '') } catch (e0) { j = '' }
-    if (!j) { try { j = String(def.jobId || '') } catch (e1) { j = '' } }
-    if (j && j !== 'shared' && !inList(CC.JOB_IDS, j)) j = ''
-    if (!j) {
-      var W = rpgWeapon()
-      if (W && typeof W.jobOfItem === 'function') {
-        try { j = String(W.jobOfItem(cid) || '') } catch (e2) { j = '' }
-      }
-    }
-    if (j !== 'shared' && !inList(CC.JOB_IDS, j)) j = 'shared'
-    return j
-  }
-  function buildWeapons() {
-    var list = []
-    var seen = {}
-    function push(id, job) {
-      var sid = trimStr(id)
-      if (!sid || seen[sid]) return
-      seen[sid] = 1
-      list.push({ id: sid, job: job })
-    }
-    var W = rpgWeapon()
-    var i, k
-    if (W) {
-      if (W.SHARED_SWORDS) {
-        for (i = 0; i < W.SHARED_SWORDS.length; i++) push(W.SHARED_SWORDS[i], 'shared')
-      }
-      if (W.JOB_WEAPONS) {
-        for (i = 0; i < CC.JOB_IDS.length; i++) {
-          var jid = CC.JOB_IDS[i]
-          var arr = null
-          try { arr = W.JOB_WEAPONS[jid] } catch (eA) { arr = null }
-          if (!arr) continue
-          for (k = 0; k < arr.length; k++) push(arr[k], jid)
-        }
-      }
-    }
-    var cmap = collectCustom()
-    CUSTOM_MAP = cmap
-    CUSTOM_AT = nowMs()
-    for (var cid in cmap) {
-      if (!cmap.hasOwnProperty(cid) || seen[cid]) continue
-      push(cid, customJobOf(cid, cmap[cid]))
-    }
-    var counts = { all: list.length, shared: 0 }
-    for (i = 0; i < CC.JOB_IDS.length; i++) counts[CC.JOB_IDS[i]] = 0
-    for (i = 0; i < list.length; i++) {
-      var jb = list[i].job
-      if (counts[jb] === undefined) counts[jb] = 0
-      counts[jb]++
-    }
-    WD.list = list
-    WD.counts = counts
-    WD.total = list.length
-    WD.at = nowMs()
-    return WD
-  }
-  function refreshWeapons(force) {
-    var now = nowMs()
-    if (force || WD.at < 0 || now - WD.at > 1000) buildWeapons()
-    return WD
-  }
-  function filterWeapons() {
-    refreshWeapons(false)
-    var list = WD.list
-    var f = ST.filter
-    var q = trimStr(ST.search).toLowerCase()
-    var tokens = q ? q.split(' ') : []
+  // ── 필터(못 얻은 것만 · 검색) · 페이지 · 선택 ───────────────────
+  function filteredOf(side, catId) {
+    var list = CC.entriesOf(catId)
+    var only = !!ST.only[side]
+    var q = trimStr(ST.search[side]).toLowerCase()
+    var toks = q ? q.split(' ') : []
+    var catObj = CC.catById(catId)
+    var catLabel = catObj ? catObj.label : ''
     var out = []
     for (var i = 0; i < list.length; i++) {
       var e = list[i]
-      if (f === 'shared') { if (e.job !== 'shared') continue }
-      else if (f !== 'all') { if (e.job !== f) continue }
-      if (tokens.length > 0) {
-        var hay = String(itemName(e.id) + ' ' + e.id).toLowerCase()
+      if (only && isOwned(e)) continue
+      if (toks.length > 0) {
+        var hay = (nameOf(e) + ' ' + e.id + ' ' + (e.src || '') + ' ' + (e.sub || '') + ' ' + catLabel).toLowerCase()
         var ok = true
-        for (var t = 0; t < tokens.length; t++) {
-          if (tokens[t] && hay.indexOf(tokens[t]) < 0) { ok = false; break }
+        for (var t = 0; t < toks.length; t++) {
+          if (toks[t] && hay.indexOf(toks[t]) < 0) { ok = false; break }
         }
         if (!ok) continue
       }
@@ -901,129 +772,62 @@
     }
     return out
   }
-  function weaponCount() { refreshWeapons(false); return WD.total }
-
-  function jobOfWeaponId(id) {
-    refreshWeapons(false)
-    for (var i = 0; i < WD.list.length; i++) if (WD.list[i].id === id) return WD.list[i].job
-    return 'shared'
-  }
-  function acquireLines(e) {
-    var id = String(e.id || '')
-    var job = e.job
-    var jd = job === 'shared' ? null : jobDef(job)
-    var l1 = ''
-    if (id.indexOf('minecraft:') === 0) {
-      if (id === 'minecraft:bow') l1 = '직업 선택 시 1회 지급 (궁수 활)'
-      else if (job === 'shared') l1 = '기본 제작 (바닐라 기본 검)'
-      else l1 = '바닐라 장비 — 제작 또는 드롭'
-    } else if (id.indexOf('kubejs:') === 0) {
-      if (jd && jd.weapon === id) l1 = '직업 선택 시 1회 지급 (Lv.1 장비)'
-      else l1 = '드롭·보상 전용 (제작 레시피 없음)'
-    } else {
-      if (CC.NO_CRAFT && CC.NO_CRAFT[id]) l1 = '제작 차단 · 드롭·보상 획득'
-      else l1 = '모드 획득 (드롭·전리품·제작)'
+  function pagesOf(list) { return Math.max(1, Math.ceil(list.length / PER_PAGE)) }
+  function ensureSel(side, fl) {
+    var sel = ST.sel[side]
+    var idx = -1
+    for (var i = 0; i < fl.length; i++) if (fl[i].key === sel) { idx = i; break }
+    if (idx < 0) {
+      ST.sel[side] = fl.length > 0 ? fl[0].key : ''
+      ST.page[side] = 0
     }
-    var l2 = ''
-    if (job === 'shared') l2 = '전 차원 · 전 직업 공용'
-    else if (jd) l2 = 'RRPG에서 ' + jd.label + ' 전용 · 생활 월드는 자유'
-    return [l1, l2]
+    return idx
   }
-
-  // ══════════════════════════════════════════════════════════════
-  // 7. 상태 · 동작
-  // ══════════════════════════════════════════════════════════════
-  var ST = { cat: 'weapon', filter: 'all', search: '', selW: '', selJobId: 'warrior', selZone: 1, page: 0 }
-  var currentScreen = null
-  var searchBox = null
-
-  function setCat(id) {
-    var cid = String(id || 'weapon')
-    var ok = false
-    for (var i = 0; i < CC.CATS.length; i++) if (CC.CATS[i].id === cid) ok = true
-    if (!ok) return false
-    if (ST.cat !== cid) { ST.cat = cid; playSfxSet('tab') }
-    syncSearchBox()
-    return true
-  }
-  function setFilter(id) {
-    var fid = String(id || 'all')
-    var ok = false
-    for (var i = 0; i < CC.FILTERS.length; i++) if (CC.FILTERS[i].id === fid) ok = true
-    if (!ok) return false
-    if (ST.filter !== fid) {
-      ST.filter = fid
-      ST.page = 0
-      ST.selW = ''
-      refreshWeapons(true)
-      playSfxSet('click')
+  function recentOf(side) {
+    var cats = CC.catsOf(side)
+    var arr = []
+    for (var i = 0; i < cats.length; i++) {
+      var list = CC.entriesOf(cats[i].id)
+      for (var k = 0; k < list.length; k++) {
+        var e = list[k]
+        if (!isOwned(e)) continue
+        var t = ownedAt(e)
+        arr.push({ e: e, t: t > 0 ? t : 0, o: arr.length })
+      }
     }
-    return true
-  }
-  function setSearch(text) {
-    var v = trimStr(text)
-    if (v === ST.search) return false
-    ST.search = v
-    ST.page = 0
-    ST.selW = ''
-    return true
-  }
-  function selectWeapon(id) {
-    ST.selW = String(id || '')
-    playSfxSet('click')
-    return true
-  }
-  function selectJob(id) {
-    var jd = jobDef(id)
-    if (!jd) return false
-    ST.selJobId = jd.id
-    playSfxSet('click')
-    return true
-  }
-  function selectZone(id) {
-    ST.selZone = Number(id) || 0
-    playSfxSet('click')
-    return true
-  }
-  function pageCount(listLen) { return Math.max(1, Math.ceil(listLen / CELL_PER)) }
-  function pageStep(dir) {
-    if (ST.cat !== 'weapon') return false
-    var fl = filterWeapons()
-    var pages = pageCount(fl.length)
-    var np = ST.page + (dir < 0 ? -1 : 1)
-    if (np < 0) np = 0
-    if (np > pages - 1) np = pages - 1
-    if (np !== ST.page) { ST.page = np; playSfxSet('page') }
-    return true
-  }
-  function ensureWeaponSel() {
-    var fl = filterWeapons()
-    var found = -1
-    for (var i = 0; i < fl.length; i++) if (fl[i].id === ST.selW) { found = i; break }
-    if (found < 0) { ST.selW = fl.length > 0 ? fl[0].id : ''; ST.page = 0 }
-    var pages = pageCount(fl.length)
-    if (ST.page > pages - 1) ST.page = pages - 1
-    if (ST.page < 0) ST.page = 0
-    return fl
+    arr.sort(function (a, b) {
+      if (b.t !== a.t) return b.t - a.t
+      return a.o - b.o
+    })
+    if (arr.length > 16) arr.length = 16
+    return arr
   }
 
-  function placeBoxIn(box, L, rx, ry, rw, rh) {
-    if (!box) return
-    var x = Math.round(L.ox + rx * L.k)
-    var y = Math.round(L.oy + ry * L.k)
-    var w = Math.max(8, Math.round(rw * L.k))
-    var h = Math.max(8, Math.round(rh * L.k))
-    try { box.setX(x) } catch (e1) { try { box.x = x } catch (e2) {} }
-    try { box.setY(y) } catch (e3) { try { box.y = y } catch (e4) {} }
-    try { box.setWidth(w) } catch (e5) { try { box.width = w } catch (e6) {} }
-    try { box.setHeight(h) } catch (e7) { try { box.height = h } catch (e8) {} }
+  function prepareView() {
+    var side = ST.side
+    var catId = curCatId()
+    var catObj = curCatObj()
+    var all = CC.entriesOf(catId)
+    var fl = filteredOf(side, catId)
+    ensureSel(side, fl)
+    var pages = pagesOf(fl)
+    if (!(ST.page[side] >= 0)) ST.page[side] = 0
+    if (ST.page[side] > pages - 1) ST.page[side] = pages - 1
+    var selKey = ST.sel[side]
+    var selE = null
+    for (var i = 0; i < fl.length; i++) if (fl[i].key === selKey) { selE = fl[i]; break }
+    VIEW = { side: side, catId: catId, catObj: catObj, all: all, filtered: fl, pages: pages, selE: selE }
   }
-  function syncSearchBox() {
-    if (!searchBox) return
-    var show = (ST.cat === 'weapon')
-    try { searchBox.setVisible(show) } catch (e1) {}
-    try { if (String(searchBox.getValue() || '') !== String(ST.search)) searchBox.setValue(String(ST.search)) } catch (e2) {}
-    try { if (!show) { searchBox.setFocused(false) } } catch (e3) {}
+
+  function syncSide() {
+    var d = dimName()
+    var s = sideOfDim(d)
+    if (s !== ST.side) {
+      ST.side = s
+      if (ST.page[s] === undefined) ST.page[s] = 0
+      boxSide = ''
+    }
+    return s
   }
 
   // ══════════════════════════════════════════════════════════════
@@ -1073,782 +877,419 @@
     }
   }
   function drawHeader(g, font, mx, my, pushClick) {
-    if (!txIcon(g, 'book', WX + 12, 10, 18)) fillRect(g, WX + 15, 13, 12, 12, C.sage)
+    if (!txIcon(g, 'book', WX + 12, 9, 18)) fillRect(g, WX + 15, 12, 12, 12, C.sage)
     drawTextScaled(g, font, '도감', WX + 36, 8, 1.8, C.ink, false)
     var tw = strW(font, '도감') * 1.8
-    drawStr(g, font, '· 무기 · 직업 · 구역', Math.round(WX + 36 + tw + 8), 16, C.inkSoft, false)
-    var cx = WX + WW - 26
-    var cy = 10
+    var side = VIEW.side
+    var S = CC.SIDES[side] || { label: '도감', tag: '' }
+    var pill = String(S.label)
+    var pw = Math.max(46, strW(font, pill) + 16)
+    var px = Math.round(WX + 36 + tw + 10)
+    var rr = (side === 'rrpg')
+    roundRect(g, px, 11, pw, 15, 4, rr ? (0xFF7A4A3C | 0) : JC.sage, rr ? (0xFF4E2C22 | 0) : JC.sageDk)
+    drawCenterStr(g, font, pill, px + pw / 2, 14, JC.cream, false)
+    drawStr(g, font, String(S.tag || ''), px + pw + 8, 14, JC.inkFaint, false)
+
+    var ss = sideStats(side)
+    var recTxt = '전체 ' + ss.pct + '% · ' + ss.own + '/' + ss.total
+    var closeX = WX + WW - 26
+    var closeY = 10
     var cs = 14
-    var chov = hit(mx, my, cx, cy, cs, cs)
-    if (!txWidgetSprite(g, chov ? WG.close1 : WG.close0, cx, cy)) {
-      roundRect(g, cx, cy, cs, cs, 3, chov ? C.red : C.paperDk, C.line)
-      drawCenterStr(g, font, '✕', cx + cs / 2, cy + 3, chov ? C.offwhite : C.ink, false)
+    drawRightStr(g, font, recTxt, closeX - 8, 14, JC.inkSoft, false)
+    var hov = hit(mx, my, closeX, closeY, cs, cs)
+    if (!txWidgetSprite(g, hov ? WG.close1 : WG.close0, closeX, closeY)) {
+      roundRect(g, closeX, closeY, cs, cs, 3, hov ? C.red : C.paperDk, C.line)
+      drawCenterStr(g, font, '✕', closeX + cs / 2, closeY + 3, hov ? C.offwhite : C.ink, false)
     }
-    pushClick(cx, cy, cs, cs, 'close')
+    pushClick(closeX, closeY, cs, cs, 'close')
     fillRect(g, WX + 12, 36, WW - 24, 1, (0xAA6E6654 | 0))
     fillRect(g, WX + 12, 37, WW - 24, 1, (0x33FFF7E8 | 0))
   }
-
-  // ══════════════════════════════════════════════════════════════
-  // 9. 본문 공통 — 바탕 · 분류 탭 · 검색칸 틀
-  // ══════════════════════════════════════════════════════════════
-  function drawBodyBg(g, font) {
+  function drawBodyBg(g) {
     roundRect(g, BX, BY, BW, BH, 6, JC.bg, JC.edge)
     fillRect(g, BX + 5, BY + 2, BW - 10, 1, JC.hiLine)
     fillRect(g, BX + 3, BY + 3, 2, BH - 6, (0x22FFF7E8 | 0))
   }
-  function drawCatTabs(g, font, mx, my, pushClick) {
-    for (var i = 0; i < CC.CATS.length; i++) {
-      var cat = CC.CATS[i]
-      var x = CAT_X0 + i * (CAT_W + CAT_GAP)
-      var y = CAT_Y
-      var sel = (ST.cat === cat.id)
-      var hov = !sel && hit(mx, my, x, y, CAT_W, CAT_H)
-      if (sel) {
-        roundRect(g, x, y, CAT_W, CAT_H, 4, JC.sage, JC.sageDk)
-        fillRect(g, x + 5, y + 2, CAT_W - 10, 1, (0x55FFF9EC | 0))
-        fillRect(g, x + 5, y + CAT_H - 3, CAT_W - 10, 1, JC.sageDeep)
-      } else {
-        roundRect(g, x, y, CAT_W, CAT_H, 4, hov ? JC.cardHi : JC.card, hov ? JC.sage : JC.line)
-      }
-      drawCenterStr(g, font, fit(font, cat.label, CAT_W - 10), x + CAT_W / 2, y + 5,
-        sel ? JC.cream : (hov ? JC.ink : JC.inkSoft), false)
-      pushClick(x, y, CAT_W, CAT_H, 'cx:cat:' + cat.id)
+
+  // ══════════════════════════════════════════════════════════════
+  // 9. 3열 본문 — 좌열 · 중열 · 우열
+  // ══════════════════════════════════════════════════════════════
+  var SIL_BIG = [
+    '....#####....',
+    '..#########..',
+    '.###########.',
+    '#############',
+    '#############',
+    '#############',
+    '.###########.',
+    '..#########..',
+    '...#######...',
+    '....#####....',
+    '...##...##...',
+    '..###...###..',
+    '..###...###..'
+  ]
+  var SIL_MINI = [
+    '..###..',
+    '.#####.',
+    '#######',
+    '#######',
+    '#######',
+    '.#####.',
+    '..###..'
+  ]
+  var SIL_COL = (0xFF17140F | 0)
+  var KIND_ICON = { monster: 'knight', boss: 'crown', dungeon: 'book', hunt: 'map', place: 'book' }
+
+  function drawCircle(g, cx, cy, r, col) {
+    var rr = Math.max(0, Math.round(r))
+    for (var dy = -rr; dy <= rr; dy++) {
+      var hw = Math.floor(Math.sqrt(rr * rr - dy * dy) + 0.5)
+      fillRect(g, cx - hw, cy + dy, hw * 2 + 1, 1, col)
     }
   }
-  function drawSearchWell(g, font, mx, my) {
+  function drawPixelShape(g, rows, cx, cy, scale, col) {
+    var h = rows.length
+    var wmax = 0
+    var r, c
+    for (r = 0; r < h; r++) if (rows[r].length > wmax) wmax = rows[r].length
+    var ox = Math.round(cx - wmax * scale / 2)
+    var oy = Math.round(cy - h * scale / 2)
+    for (r = 0; r < h; r++) {
+      var row = String(rows[r])
+      for (c = 0; c < row.length; c++) {
+        if (row.charAt(c) === '#') fillRect(g, ox + c * scale, oy + r * scale, scale, scale, col)
+      }
+    }
+  }
+  function drawSilhouette(g, cx, cy, scale) { drawPixelShape(g, SIL_BIG, cx, cy, scale, SIL_COL) }
+  function drawMiniSilhouette(g, cx, cy, scale) { drawPixelShape(g, SIL_MINI, cx, cy, scale, SIL_COL) }
+  function drawRing(g, cx, cy, col, sel) {
+    drawCircle(g, cx, cy, 5, sel ? JC.cream : col)
+    drawCircle(g, cx, cy, 3, sel ? JC.sage : JC.bg)
+  }
+  function drawEntryGlyph(g, e, cx, cy, size) {
+    var ic = KIND_ICON[e.kind] || 'book'
+    if (!txIcon(g, ic, Math.round(cx - size / 2), Math.round(cy - size / 2), size)) {
+      drawCircle(g, cx, cy, Math.round(size / 3), JC.sage)
+    }
+  }
+  function drawMiniEntry(g, e, cx, cy) {
+    if (!e) return false
+    if (e.kind === 'item') {
+      var st = stackOf(e.id)
+      if (st) return drawItem(g, st, cx, cy, 1)
+      return false
+    }
+    var ic = KIND_ICON[e.kind] || 'book'
+    return txIcon(g, ic, Math.round(cx - 8), Math.round(cy - 8), 16)
+  }
+
+  // ── 좌열 ① 분류 목록 (링 + 이름 + %) ────────────────────────────
+  function drawCatRail(g, font, mx, my, pushClick) {
+    var side = VIEW.side
+    var cats = CC.catsOf(side)
+    var cur = VIEW.catId
+    var y = CAT_LIST_Y
+    for (var i = 0; i < cats.length; i++) {
+      var cat = cats[i]
+      var cs = catStats(cat.id)
+      var sel = (cat.id === cur)
+      var hov = !sel && hit(mx, my, LX, y, LW, CAT_ROW_H)
+      if (sel) {
+        roundRect(g, LX, y, LW, CAT_ROW_H, 4, JC.sage, JC.sageDk)
+        fillRect(g, LX + 4, y + 1, LW - 8, 1, (0x55FFF9EC | 0))
+      } else if (hov) {
+        roundRect(g, LX, y, LW, CAT_ROW_H, 4, JC.cardHi, JC.sage)
+      }
+      drawRing(g, LX + 11, y + 9, cat.color || JC.sage, sel)
+      var pctTxt = String(cs.pct) + '%'
+      var pctW = strW(font, pctTxt)
+      drawStr(g, font, fit(font, cat.label, LW - 21 - pctW - 12), LX + 21, y + 5, sel ? JC.cream : (hov ? JC.ink : JC.inkSoft), false)
+      drawRightStr(g, font, pctTxt, LX + LW - 6, y + 5, sel ? JC.cream : JC.inkFaint, false)
+      pushClick(LX, y, LW, CAT_ROW_H, 'cx:cat:' + cat.id)
+      y += CAT_ROW_STEP
+    }
+    // 분류가 6개뿐인 RRPG 도감 — 남는 자리에 차원 안내 한 줄
+    if (side === 'rrpg' && y < MY_Y - 14) {
+      var noteY = y + 8
+      fillRect(g, LX + 2, noteY, LW - 4, 1, JC.lineSoft)
+      var nLines = wrapText(font, 'kubejs:rrpg · kubejs:rrpg_boss 차원에서만 보여요', LW - 6)
+      for (var n = 0; n < nLines.length && n < 3; n++) drawStr(g, font, nLines[n], LX + 3, noteY + 6 + n * 10, JC.inkFaint, false)
+    }
+  }
+
+  // ── 좌열 ② 내 도감 (다음 칭호 + 진행 바) ────────────────────────
+  function drawMyCodex(g, font) {
+    var side = VIEW.side
+    var x = LX, y = MY_Y, w = LW, h = MY_H
+    roundRect(g, x, y, w, h, 5, JC.card, JC.line)
+    fillRect(g, x + 4, y + 2, w - 8, 1, JC.hiLine)
+    drawStr(g, font, '내 도감', x + 8, y + 6, JC.sageDeep, false)
+    fillRect(g, x + 8, y + 17, w - 16, 1, JC.lineSoft)
+    var st = sideStats(side)
+    var S = CC.SIDES[side] || { ms: [] }
+    var nxt = null
+    for (var i = 0; i < S.ms.length; i++) {
+      if (!msAchieved(st.own, st.total, S.ms[i][0])) { nxt = S.ms[i]; break }
+    }
+    drawStr(g, font, '다음 칭호', x + 8, y + 21, JC.inkFaint, false)
+    if (nxt) {
+      drawScaledFit(g, font, String(nxt[1]), x + 8, y + 32, w - 50, JC.ink, false)
+      drawRightStr(g, font, st.own + '/' + st.total, x + w - 8, y + 32, JC.inkSoft, false)
+    } else {
+      drawScaledFit(g, font, '모든 칭호 달성', x + 8, y + 32, w - 16, JC.sageDeep, false)
+    }
+    var bx = x + 8, by = y + 46, bw = w - 16, bh = 6
+    roundRect(g, bx, by, bw, bh, 3, JC.paperDk, JC.line)
+    var fw = Math.round(bw * Math.max(0, Math.min(100, st.pct)) / 100)
+    if (fw > 0) roundRect(g, bx, by, Math.max(3, fw), bh, 3, JC.sage, JC.sageDk)
+    drawStr(g, font, '달성률 ' + st.pct + '%', x + 8, y + 56, JC.inkSoft, false)
+    var am = msCount(st.own, st.total, S.ms)
+    drawRightStr(g, font, '보상 ' + am + '/3', x + w - 8, y + 56, JC.inkFaint, false)
+    drawStr(g, font, fit(font, side === 'rrpg' ? 'RRPG 월드 전용 도감' : '생활 월드 전용 도감', w - 16), x + 8, y + 68, JC.inkFaint, false)
+  }
+
+  // ── 중열 ① 미리보기 + 상세 ────────────────────────────────────
+  function drawCenter(g, font) {
+    roundRect(g, CX, PV_Y, CW, PV_H, 4, JC.paper, JC.line)
+    fillRect(g, CX + 4, PV_Y + 2, CW - 8, 1, (0x66FFF7E8 | 0))
+    fillRect(g, CX + 4, PV_Y + PV_H - 4, CW - 8, 1, (0x336A6151 | 0))
+    var e = VIEW.selE
+    var catL = VIEW.catObj ? VIEW.catObj.label : ''
+    if (!e) {
+      drawSilhouette(g, CX + CW / 2, PV_Y + 48, 3)
+      drawCenterScaled(g, font, '???', CX + CW / 2, 153, 1.4, JC.ink, false)
+      drawCenterStr(g, font, catL + ' · 항목 없음', CX + CW / 2, 170, JC.inkFaint, false)
+      drawCenterStr(g, font, '아직 등록된 항목이 없어요', CX + CW / 2, 193, JC.inkSoft, false)
+      drawStr(g, font, '최근 등록', CX, 220, JC.sageDeep, false)
+      return
+    }
+    var owned = isOwned(e)
+    if (owned) {
+      if (e.kind === 'item') {
+        var st = stackOf(e.id)
+        if (!st || !drawItem(g, st, CX + CW / 2, PV_Y + 49, 3.2)) drawSilhouette(g, CX + CW / 2, PV_Y + 48, 3)
+      } else {
+        drawEntryGlyph(g, e, CX + CW / 2, PV_Y + 49, 44)
+      }
+    } else {
+      drawSilhouette(g, CX + CW / 2, PV_Y + 48, 3)
+    }
+    if (owned) drawCenterScaled(g, font, fit(font, nameOf(e), CW - 14), CX + CW / 2, 154, 1.15, JC.ink, false)
+    else drawCenterScaled(g, font, '???', CX + CW / 2, 153, 1.4, JC.ink, false)
+    drawCenterStr(g, font, catL + ' · ' + e.noText, CX + CW / 2, 170, JC.inkFaint, false)
+    var sub = owned ? String(e.sub || e.src || '') : (catL + ' 도감 · 아직 미수집')
+    drawCenterStr(g, font, fit(font, sub, CW - 10), CX + CW / 2, 181, owned ? JC.sageDeep : JC.inkFaint, false)
+    var priceTxt = e.price > 0 ? ('매입가 ' + fmtNum(e.price) + '원') : ('획득처 · ' + String(e.src || '—'))
+    drawCenterStr(g, font, fit(font, priceTxt, CW - 10), CX + CW / 2, 193, JC.inkSoft, false)
+    drawCenterStr(g, font, fit(font, '처음 얻은 날 · ' + dateLine(e), CW - 10), CX + CW / 2, 205, JC.inkSoft, false)
+    // 최근 등록 아이콘 줄
+    drawStr(g, font, '최근 등록', CX, 220, JC.sageDeep, false)
+    var rec = recentOf(VIEW.side)
+    if (rec.length === 0) {
+      drawStr(g, font, '아직 등록한 항목이 없어요', CX, 236, JC.inkFaint, false)
+      return
+    }
+    var x0 = CX + 9
+    var y0 = 232
+    for (var i = 0; i < rec.length && i < 16; i++) {
+      var col = i % 8
+      var row = Math.floor(i / 8)
+      var px = x0 + col * 18
+      var py = y0 + row * 19
+      roundRect(g, px, py, 16, 16, 3, JC.cell, JC.lineSoft)
+      if (!drawMiniEntry(g, rec[i].e, px + 8, py + 8)) drawMiniSilhouette(g, px + 8, py + 8, 2)
+    }
+  }
+
+  // ── 우열 — 분류 헤더 · 검색 · 못 얻은 것만 · 그리드 · 보상 ──────
+  function drawStepRewards(g, font, x, y0, w, ms, own, total) {
+    if (!ms || ms.length === 0) return
+    var xs = [x + 40, x + 115, x + 190]
+    var cy = y0 + 38
+    fillRect(g, xs[0], cy, xs[2] - xs[0] + 1, 1, JC.lineSoft)
+    for (var i = 0; i < ms.length && i < 3; i++) {
+      var pct = ms[i][0]
+      var nm = String(ms[i][1])
+      var got = msAchieved(own, total, pct)
+      drawCenterStr(g, font, String(pct) + '%', xs[i], y0 + 19, got ? JC.sageDeep : JC.inkSoft, false)
+      drawCircle(g, xs[i], cy, 8, got ? JC.sageDk : JC.line)
+      drawCircle(g, xs[i], cy, 7, got ? JC.sage : JC.cardHi)
+      if (got) drawCircle(g, xs[i], cy, 3, (0xFFC89B3C | 0))
+      else fillRect(g, xs[i] - 2, cy - 2, 5, 5, JC.inkFaint)
+      var lines = wrapText(font, nm, 68)
+      for (var L = 0; L < lines.length && L < 2; L++) {
+        var lineTxt = (L === 1 && lines.length > 2) ? fit(font, lines[L] + '…', 68) : lines[L]
+        drawCenterStr(g, font, lineTxt, xs[i], y0 + 51 + L * 9, got ? JC.sageDeep : JC.inkSoft, false)
+      }
+    }
+  }
+
+  function drawRight(g, font, mx, my, pushClick) {
+    var side = VIEW.side
+    var catObj = VIEW.catObj
+    var catL = catObj ? catObj.label : ''
+    var all = VIEW.all
+    var own = 0
+    for (var i = 0; i < all.length; i++) if (isOwned(all[i])) own++
+    var total = all.length
+    drawTextScaled(g, font, catL + ' 도감', RX + 2, 50, 1.15, JC.sageDeep, false)
+    drawRightStr(g, font, own + '/' + total, RX + RW - 2, 51, JC.inkSoft, false)
+
+    // 검색칸 틀 (EditBox 는 render 끝에 화면 좌표로 앉힌다)
     var hov = hit(mx, my, SB_X, SB_Y, SB_W, SB_H)
     roundRect(g, SB_X, SB_Y, SB_W, SB_H, 4, JC.paper, hov ? JC.sage : JC.line)
     fillRect(g, SB_X + 3, SB_Y + 2, SB_W - 6, 1, (0x33FFF7E8 | 0))
-    if (trimStr(ST.search) === '') {
-      drawStr(g, font, '무기 이름 검색', SB_X + 6, SB_Y + 4, JC.inkFaint, false)
-    }
-  }
-  function drawTopRightInfo(g, font) {
-    if (ST.cat === 'weapon') {
-      refreshWeapons(false)
-      drawRightStr(g, font, '전체 ' + String(WD.total) + '종', BX + BW - 8, SB_Y + 4, JC.inkSoft, false)
-    } else if (ST.cat === 'job') {
-      var jobs = jobList()
-      var totalSkills = 0
-      for (var i = 0; i < jobs.length; i++) totalSkills += skillsOfJob(jobs[i].id).length
-      drawRightStr(g, font, '직업 ' + jobs.length + '종 · 액티브 스킬 ' + totalSkills + '종', BX + BW - 8, SB_Y + 4, JC.inkSoft, false)
-    } else {
-      var zs = zoneList()
-      drawRightStr(g, font, '구역 ' + Math.max(0, zs.length - 1) + ' · 안전지대 1 · 몬스터 ' + totalMonsters(), BX + BW - 8, SB_Y + 4, JC.inkSoft, false)
-    }
-  }
-  function totalMonsters() {
-    var n = 0
-    for (var k in CC.ZONE_MONSTERS) {
-      if (!CC.ZONE_MONSTERS.hasOwnProperty(k)) continue
-      var a = CC.ZONE_MONSTERS[k]
-      if (a && a.length) n += a.length
-    }
-    return n
-  }
-  function sectionLabel(g, font, x, y, text, col) {
-    fillRect(g, x, y + 1, 3, 9, JC.sage)
-    fillRect(g, x + 1, y + 2, 1, 7, JC.sageHi)
-    drawStr(g, font, text, x + 8, y, col || JC.sageDeep, false)
-  }
+    if (trimStr(ST.search[side]) === '') drawStr(g, font, '이름 · 얻는 곳 검색', SB_X + 7, SB_Y + 4, JC.inkFaint, false)
 
-  // ══════════════════════════════════════════════════════════════
-  // 10. 무기 도감 탭
-  // ══════════════════════════════════════════════════════════════
-  function drawWeaponRail(g, font, mx, my, pushClick) {
-    roundRect(g, WR_X, CY, WR_W, CH, 5, JC.card, JC.line)
-    fillRect(g, WR_X + 4, CY + 3, WR_W - 8, 1, JC.hiLine)
-    sectionLabel(g, font, WR_X + 7, CY + 6, '분류', JC.ink)
-    refreshWeapons(false)
-    var counts = WD.counts
-    for (var i = 0; i < CC.FILTERS.length; i++) {
-      var f = CC.FILTERS[i]
-      var x = WR_X + 4
-      var y = CY + 20 + i * 25
-      var w = WR_W - 8
-      var h = 22
-      var sel = (ST.filter === f.id)
-      var hov = !sel && hit(mx, my, x, y, w, h)
-      if (sel) {
-        roundRect(g, x, y, w, h, 3, JC.sage, JC.sageDk)
-        fillRect(g, x + 3, y + 2, w - 6, 1, (0x44FFF9EC | 0))
-      } else if (hov) {
-        roundRect(g, x, y, w, h, 3, JC.cardHi, JC.sage)
-      }
-      var dot = (f.id === 'all') ? JC.sageHi : jobColor(f.id)
-      fillRect(g, x + 7, y + 8, 6, 6, sel ? JC.cream : dot)
-      if (!sel) fillRect(g, x + 7, y + 8, 6, 1, (0x55000000 | 0))
-      drawStr(g, font, f.label, x + 17, y + 7, sel ? JC.cream : (hov ? JC.ink : JC.inkSoft), false)
-      var cnt = counts[f.id] === undefined ? 0 : counts[f.id]
-      drawRightStr(g, font, String(cnt), x + w - 5, y + 7, sel ? JC.sageLight || JC.cream : JC.inkFaint, false)
-      pushClick(x, y, w, h, 'cx:filter:' + f.id)
-    }
-  }
-  function drawWeaponCell(g, font, x, y, e, sel, hov) {
-    var st = stackOf(e.id)
-    if (sel) {
-      roundRect(g, x, y, CELL_W, CELL_H, 3, JC.sel, JC.sage)
-      boxBorder(g, x + 1, y + 1, CELL_W - 2, CELL_H - 2, JC.sageHi)
-    } else if (hov) {
-      roundRect(g, x, y, CELL_W, CELL_H, 3, JC.cardHi, JC.sageHi)
-    } else {
-      roundRect(g, x, y, CELL_W, CELL_H, 3, JC.cell, JC.lineSoft)
-    }
-    // 왼쪽 직업 색 띠
-    fillRect(g, x + 2, y + 5, 2, CELL_H - 10, jobColor(e.job))
-    // 아이콘
-    if (st) drawItem(g, st, x + 14, y + CELL_H / 2, 1)
-    else fillRect(g, x + 10, y + 10, 8, 8, jobColor(e.job))
-    // 이름 · 등급
-    var nm = fit(font, itemName(e.id), CELL_W - 28)
-    drawStr(g, font, nm, x + 23, y + 4, JC.ink, false)
-    var rare = rarityOf(e.id, st)
-    fillRect(g, x + 24, y + 17, 4, 4, rare.dot)
-    drawStr(g, font, rare.label, x + 31, y + 14, rare.color, false)
-    var jd = e.job === 'shared' ? null : jobDef(e.job)
-    var jtxt = jd ? jd.label : '공용'
-    drawRightStr(g, font, jtxt, x + CELL_W - 4, y + 14, JC.inkFaint, false)
-  }
-  function drawWeaponList(g, font, mx, my, pushClick) {
-    roundRect(g, WL_X, CY, WL_W, CH, 5, JC.paper, JC.line)
-    fillRect(g, WL_X + 4, CY + 2, WL_W - 8, 1, (0x55FFF7E8 | 0))
-    var fl = ensureWeaponSel()
-    var pages = pageCount(fl.length)
-    drawStr(g, font, '무기 목록', WL_X + 8, CY + 5, JC.ink, false)
-    var cntTxt = fl.length + '종'
-    drawStr(g, font, '· ' + cntTxt, WL_X + 8 + strW(font, '무기 목록') + 5, CY + 5, JC.inkFaint, false)
-    // 페이지 표시 + ◀ ▶
-    var pgTxt = (ST.page + 1) + '/' + pages
+    // 못 얻은 것만 + 표시 개수 + 페이지
+    var only = !!ST.only[side]
+    var label = '못 얻은 것만'
+    var plainW = strW(font, label) + 16
+    var ohov = hit(mx, my, ONLY_X, ONLY_Y, plainW, ONLY_H)
+    if (only) roundRect(g, ONLY_X, ONLY_Y, plainW, ONLY_H, 3, JC.sage, JC.sageDk)
+    else roundRect(g, ONLY_X, ONLY_Y, plainW, ONLY_H, 3, ohov ? JC.cardHi : JC.card, ohov ? JC.sage : JC.line)
+    drawCenterStr(g, font, label, ONLY_X + plainW / 2, ONLY_Y + 4, only ? JC.cream : (ohov ? JC.ink : JC.inkSoft), false)
+    pushClick(ONLY_X, ONLY_Y, plainW, ONLY_H, 'cx:only')
+    drawStr(g, font, '표시 ' + VIEW.filtered.length + '종', ONLY_X + plainW + 7, ONLY_Y + 4, JC.inkFaint, false)
+    var pages = VIEW.pages
+    var pgTxt = (ST.page[side] + 1) + '/' + pages
+    var nextX = RX + RW - 14
     var pgW = strW(font, pgTxt)
-    var nextX = WL_X + WL_W - 16
     var pgX = nextX - 4 - pgW
     var prevX = pgX - 4 - 12
-    var arrowY = CY + 3
-    var canPrev = ST.page > 0
-    var canNext = ST.page < pages - 1
-    var prevHov = canPrev && hit(mx, my, prevX, arrowY, 12, 14)
-    var nextHov = canNext && hit(mx, my, nextX, arrowY, 12, 14)
+    var canPrev = ST.page[side] > 0
+    var canNext = ST.page[side] < pages - 1
+    var prevHov = canPrev && hit(mx, my, prevX, ONLY_Y, 12, ONLY_H)
+    var nextHov = canNext && hit(mx, my, nextX, ONLY_Y, 12, ONLY_H)
     if (canPrev) {
-      if (prevHov) fillRect(g, prevX, arrowY, 12, 14, JC.sageWash)
-      drawCenterStr(g, font, '◀', prevX + 6, arrowY + 3, prevHov ? JC.sageDeep : JC.inkSoft, false)
-      pushClick(prevX, arrowY, 12, 14, 'cx:page:-1')
-    } else drawCenterStr(g, font, '◀', prevX + 6, arrowY + 3, (0x55776C5C | 0), false)
-    drawStr(g, font, pgTxt, pgX, CY + 6, JC.inkSoft, false)
+      if (prevHov) fillRect(g, prevX, ONLY_Y, 12, ONLY_H, JC.sageWash)
+      drawCenterStr(g, font, '◀', prevX + 6, ONLY_Y + 4, prevHov ? JC.sageDeep : JC.inkSoft, false)
+      pushClick(prevX, ONLY_Y, 12, ONLY_H, 'cx:page:-1')
+    } else drawCenterStr(g, font, '◀', prevX + 6, ONLY_Y + 4, (0x55776C5C | 0), false)
+    drawStr(g, font, pgTxt, pgX, ONLY_Y + 4, JC.inkSoft, false)
     if (canNext) {
-      if (nextHov) fillRect(g, nextX, arrowY, 12, 14, JC.sageWash)
-      drawCenterStr(g, font, '▶', nextX + 6, arrowY + 3, nextHov ? JC.sageDeep : JC.inkSoft, false)
-      pushClick(nextX, arrowY, 12, 14, 'cx:page:1')
-    } else drawCenterStr(g, font, '▶', nextX + 6, arrowY + 3, (0x55776C5C | 0), false)
-    dashedLine(g, WL_X + 8, CY + 18, WL_W - 16, JC.lineSoft)
+      if (nextHov) fillRect(g, nextX, ONLY_Y, 12, ONLY_H, JC.sageWash)
+      drawCenterStr(g, font, '▶', nextX + 6, ONLY_Y + 4, nextHov ? JC.sageDeep : JC.inkSoft, false)
+      pushClick(nextX, ONLY_Y, 12, ONLY_H, 'cx:page:1')
+    } else drawCenterStr(g, font, '▶', nextX + 6, ONLY_Y + 4, (0x55776C5C | 0), false)
 
+    // 슬롯 그리드
+    roundRect(g, RX, GRID_PANEL_Y, RW, GRID_PANEL_H, 4, JC.card, JC.line)
+    fillRect(g, RX + 4, GRID_PANEL_Y + 2, RW - 8, 1, JC.hiLine)
+    var fl = VIEW.filtered
+    var start = ST.page[side] * PER_PAGE
     if (fl.length === 0) {
-      drawCenterStr(g, font, '검색 결과가 없어요', WL_X + WL_W / 2, CY + 98, JC.inkSoft, false)
-      drawCenterStr(g, font, '다른 이름이나 직업으로 찾아보세요', WL_X + WL_W / 2, CY + 112, JC.inkFaint, false)
-      return
-    }
-    var start = ST.page * CELL_PER
-    var hovCell = null
-    var i
-    for (i = 0; i < CELL_PER; i++) {
-      var idx = start + i
-      if (idx >= fl.length) break
-      var e = fl[idx]
-      var col = i % CELL_COLS
-      var row = Math.floor(i / CELL_COLS)
-      var x = WL_X + 4 + col * (CELL_W + 4)
-      var y = GRID_Y + row * (CELL_H + 2)
-      var sel = (e.id === ST.selW)
-      var hov = !sel && hit(mx, my, x, y, CELL_W, CELL_H)
-      if (hov) { hovCell = { x: x, y: y, e: e }; continue }
-      drawWeaponCell(g, font, x, y, e, sel, false)
-    }
-    if (hovCell) drawWeaponCell(g, font, hovCell.x, hovCell.y, hovCell.e, false, true)
-    for (i = 0; i < CELL_PER; i++) {
-      var idx2 = start + i
-      if (idx2 >= fl.length) break
-      var e2 = fl[idx2]
-      var col2 = i % CELL_COLS
-      var row2 = Math.floor(i / CELL_COLS)
-      var x2 = WL_X + 4 + col2 * (CELL_W + 4)
-      var y2 = GRID_Y + row2 * (CELL_H + 2)
-      pushClick(x2, y2, CELL_W, CELL_H, 'cx:wsel:' + e2.id)
-    }
-  }
-  function drawWeaponDetail(g, font, mx, my) {
-    var x0 = WD_X, y0 = CY, w = WD_W, h = CH
-    roundRect(g, x0, y0, w, h, 5, JC.paper, JC.line)
-    fillRect(g, x0 + 4, y0 + 2, w - 8, 1, (0x66FFF7E8 | 0))
-    var fl = ensureWeaponSel()
-    var selE = null
-    for (var i = 0; i < fl.length; i++) if (fl[i].id === ST.selW) { selE = fl[i]; break }
-    if (!selE) {
-      if (!txIcon(g, 'book', x0 + w / 2 - 16, y0 + 60, 32)) fillRect(g, x0 + w / 2 - 12, y0 + 64, 24, 24, JC.card)
-      drawCenterStr(g, font, '표시할 무기가 없어요', x0 + w / 2, y0 + 100, JC.inkSoft, false)
-      return
-    }
-    var id = selE.id
-    var st = stackOf(id)
-    var jd = selE.job === 'shared' ? null : jobDef(selE.job)
-    var rare = rarityOf(id, st)
-    var stats = statsOf(id, st)
-
-    // ── 머리 — 아이콘 · 이름 · 직업/등급 · 아이디 ──
-    var wellX = x0 + 10, wellY = y0 + 6, wellS = 42
-    roundRect(g, wellX, wellY, wellS, wellS, 4, JC.cardHi, JC.line)
-    fillRect(g, wellX + 2, wellY + 1, wellS - 4, 1, JC.hiLine)
-    if (st) drawItem(g, st, wellX + wellS / 2, wellY + wellS / 2, 2.25)
-    else fillRect(g, wellX + 16, wellY + 16, 10, 10, jobColor(selE.job))
-
-    var tx = x0 + 58
-    var tw = x0 + w - 8 - tx
-    var nmTxt = fit(font, itemName(id), Math.floor(tw / 1.2) - 2)
-    drawTextScaled(g, font, nmTxt, tx, y0 + 7, 1.2, JC.ink, false)
-
-    // 직업 칩 + 등급
-    var jlabel = jd ? (jd.label + ' 전용') : '공용'
-    var chipW = Math.max(40, strW(font, jlabel) + 18)
-    var chipY = y0 + 24
-    roundRect(g, tx, chipY, chipW, 14, 3, JC.cardHi, JC.line)
-    fillRect(g, tx + 5, chipY + 4, 6, 6, jobColor(selE.job))
-    drawStr(g, font, jlabel, tx + 14, chipY + 3, JC.ink, false)
-    fillRect(g, tx + chipW + 7, chipY + 5, 5, 5, rare.dot)
-    drawStr(g, font, rare.label, tx + chipW + 15, chipY + 3, rare.color, false)
-    // 아이디
-    drawStr(g, font, fit(font, id, tw), tx, y0 + 41, JC.inkFaint, false)
-
-    fillRect(g, x0 + 10, y0 + 52, w - 20, 1, JC.lineSoft)
-
-    // ── 기본 성능 (2×2) ──
-    var gx1 = x0 + 12, gx2 = x0 + 118, colW = 94
-    var rowA = y0 + 57, rowB = y0 + 69
-    drawStr(g, font, '공격력', gx1, rowA, JC.inkFaint, false)
-    drawRightStr(g, font, stats.atk !== '' ? stats.atk : '—', gx1 + colW, rowA, JC.sageDeep, false)
-    drawStr(g, font, '공격 속도', gx2 - 6, rowA, JC.inkFaint, false)
-    drawRightStr(g, font, stats.spd !== '' ? stats.spd : '—', gx2 + colW - 6, rowA, JC.sageDeep, false)
-    drawStr(g, font, '직업', gx1, rowB, JC.inkFaint, false)
-    drawRightStr(g, font, jd ? jd.label + ' 전용' : '공용', gx1 + colW, rowB, JC.sageDeep, false)
-    drawStr(g, font, '등급', gx2 - 6, rowB, JC.inkFaint, false)
-    drawRightStr(g, font, rare.label, gx2 + colW - 6, rowB, rare.color, false)
-
-    // 한 줄 안내 (직업 무기만 — 공용은 아래 획득 안내에 표시)
-    if (jd) {
-      var note = ''
-      if (jd.weapon === id && jd.weaponBonus > 0) note = 'RRPG 직업 보너스 +' + jd.weaponBonus + ' (레벨 보정 별도)'
-      else note = 'RRPG 차원에서 ' + jd.label + ' 전용'
-      drawStr(g, font, fit(font, note, w - 24), x0 + 12, y0 + 82, JC.gold, false)
-    }
-
-    fillRect(g, x0 + 10, y0 + 94, w - 20, 1, JC.lineSoft)
-
-    // ── 직업 스킬 (2026-12-24: '스킬 연동' 표기 제거 — 평타 자동 발동 없음, 스킬은 지정 단축키로만) ──
-    var isRogueWeapon = !!(jd && jd.id === 'rogue')
-    var isWarriorWeapon = !!(jd && jd.id === 'warrior')
-    var isArcherWeapon = !!(jd && jd.id === 'archer')
-    var isMageWeaponJob = !!(jd && jd.id === 'mage')
-    var isShamanWeaponJob = !!(jd && jd.id === 'shaman')
-    var skillLinkLabel = isRogueWeapon ? '직업 스킬 (단도 / 쌍도)'
-      : (isWarriorWeapon ? '직업 스킬 (검방 / 대검)'
-        : (isArcherWeapon ? '직업 스킬 (단궁 / 장궁)'
-          : (isMageWeaponJob ? '직업 스킬 (지팡이 / 마도서)'
-            : (isShamanWeaponJob ? '직업 스킬 (부적 / 부채)' : '직업 스킬'))))
-    sectionLabel(g, font, x0 + 10, y0 + 97, skillLinkLabel, JC.sageDeep)
-    var sy = y0 + 110
-    if (!jd) {
-      drawStr(g, font, '공용 무기 — 직업 전용 스킬 없음', x0 + 12, sy, JC.inkSoft, false)
-      drawStr(g, font, '어떤 직업이든 일반 공격으로 사용', x0 + 12, sy + 11, JC.inkFaint, false)
+      drawCenterStr(g, font, '조건에 맞는 항목이 없어요', RX + RW / 2, GRID_PANEL_Y + 48, JC.inkSoft, false)
+      drawCenterStr(g, font, side === 'life' ? '생활 월드 품목만 보여 줘요' : 'RRPG 항목만 보여 줘요', RX + RW / 2, GRID_PANEL_Y + 62, JC.inkFaint, false)
     } else {
-      var pLines = wrapText(font, '패시브 · ' + jd.passive, w - 26)
-      if ((isMageWeaponJob || isShamanWeaponJob) && pLines.length > 1) { pLines.length = 1; pLines[0] = fit(font, pLines[0], w - 26) }
-      else if (pLines.length > 2) { pLines[1] = fit(font, pLines[1] + '…', w - 26); pLines.length = 2 }
-      for (var p = 0; p < pLines.length; p++) { drawStr(g, font, pLines[p], x0 + 12, sy, JC.inkSoft, false); sy += 10 }
-      sy += 3
-      var sl = skillsOfJob(jd.id)
-      if (isRogueWeapon) {
-        // 도적 무기 — 5노드를 단도 / 쌍도 이름 병기로 보여 준다
-        var slD = skillsOfJob('rogue', 'dual')
-        for (var sr = 0; sr < sl.length && sr < 5; sr++) {
-          var skR = sl[sr]
-          var skD = slD.length > sr ? slD[sr] : null
-          var rName = 'Lv.' + skR.unlock + ' ' + skR.name + (skD ? (' / ' + skD.name) : '')
-          drawScaledFit(g, font, rName, x0 + 12, sy, w - 24 - 84, JC.ink, false)
-          var cdTxtR = '쿨 ' + skR.cooldownSec + '초' + (skR.manaCost > 0 ? (' · 마나 ' + skR.manaCost) : '')
-          drawRightStr(g, font, cdTxtR, x0 + w - 10, sy, JC.sageDeep, false)
-          sy += 11
+      var selKey = ST.sel[side]
+      for (var k = 0; k < PER_PAGE; k++) {
+        var idx = start + k
+        if (idx >= fl.length) break
+        var e = fl[idx]
+        var col = k % GRID_COLS
+        var row = Math.floor(k / GRID_COLS)
+        var cxp = GRID_X + col * (CELL + CELL_GAP)
+        var cyp = GRID_Y + row * (CELL + CELL_GAP)
+        var sel = (e.key === selKey)
+        var chov = !sel && hit(mx, my, cxp, cyp, CELL, CELL)
+        if (sel) {
+          roundRect(g, cxp, cyp, CELL, CELL, 3, JC.sel, JC.sage)
+          boxBorder(g, cxp + 1, cyp + 1, CELL - 2, CELL - 2, JC.sageHi)
+        } else if (chov) {
+          roundRect(g, cxp, cyp, CELL, CELL, 3, JC.cardHi, JC.sageHi)
+        } else {
+          roundRect(g, cxp, cyp, CELL, CELL, 3, JC.cell, JC.lineSoft)
         }
-      } else if (isWarriorWeapon) {
-        // 전사 무기 — 5노드를 검방 / 대검 이름 병기로 보여 준다
-        var slW = skillsOfJob('warrior', 'greatsword')
-        for (var sw = 0; sw < sl.length && sw < 5; sw++) {
-          var skW = sl[sw]
-          var skG = slW.length > sw ? slW[sw] : null
-          var wName = 'Lv.' + skW.unlock + ' ' + skW.name + (skG ? (' / ' + skG.name) : '')
-          drawScaledFit(g, font, wName, x0 + 12, sy, w - 24 - 84, JC.ink, false)
-          var cdTxtW = '쿨 ' + skW.cooldownSec + '초' + (skW.manaCost > 0 ? (' · 마나 ' + skW.manaCost) : '')
-          drawRightStr(g, font, cdTxtW, x0 + w - 10, sy, JC.sageDeep, false)
-          sy += 11
+        if (isOwned(e) && drawMiniEntry(g, e, cxp + CELL / 2, cyp + CELL / 2)) {
+          // 획득한 항목 — 실제 아이콘
+        } else {
+          drawMiniSilhouette(g, cxp + CELL / 2, cyp + CELL / 2, 2)
         }
-      } else if (isArcherWeapon) {
-        // 궁수 무기 — 5노드를 단궁 / 장궁 이름 병기로 보여 준다
-        var slL = skillsOfJob('archer', 'longbow')
-        for (var sa = 0; sa < sl.length && sa < 5; sa++) {
-          var skA = sl[sa]
-          var skL = slL.length > sa ? slL[sa] : null
-          var aName = 'Lv.' + skA.unlock + ' ' + skA.name + (skL ? (' / ' + skL.name) : '')
-          drawScaledFit(g, font, aName, x0 + 12, sy, w - 24 - 84, JC.ink, false)
-          var cdTxtA = '쿨 ' + skA.cooldownSec + '초' + (skA.manaCost > 0 ? (' · 마나 ' + skA.manaCost) : '')
-          drawRightStr(g, font, cdTxtA, x0 + w - 10, sy, JC.sageDeep, false)
-          sy += 11
-        }
-      } else if (isMageWeaponJob) {
-        // 법사 무기 — 지팡이 / 마도서 두 트리 이름을 나란히 보여 주고, 이 무기가 어느 트리인지 알려 준다
-        var slT = skillsOfJob('mage', 'tome')
-        var isTomeW = false
-        try {
-          var MSx = (typeof global !== 'undefined' && global) ? global.RpgMageStyle : null
-          if (MSx && typeof MSx.isTome === 'function') isTomeW = !!MSx.isTome(id)
-        } catch (eMT) {}
-        drawScaledFit(g, font, '이 무기 트리: ' + (isTomeW ? '마도서 — 속사·단일 폭딜' : '지팡이 — 광역·대폭발'), x0 + 12, sy, w - 24, JC.sageDeep, false)
-        sy += 10
-        for (var sm = 0; sm < sl.length && sm < 5; sm++) {
-          var skM = sl[sm]
-          var skT = slT.length > sm ? slT[sm] : null
-          var mName = 'Lv.' + skM.unlock + ' ' + skM.name + (skT ? (' / ' + skT.name) : '')
-          drawScaledFit(g, font, mName, x0 + 12, sy, w - 24, JC.ink, false)
-          sy += 8
-        }
-      } else if (isShamanWeaponJob) {
-        // 도사 무기 — 부적 / 부채 두 트리 이름을 나란히 보여 주고, 이 무기가 어느 트리인지 알려 준다
-        var slFan = skillsOfJob('shaman', 'fan')
-        var isFanW = false
-        try {
-          var SSx = (typeof global !== 'undefined' && global) ? global.RpgShamanStyle : null
-          if (SSx && typeof SSx.isFanId === 'function') isFanW = !!SSx.isFanId(id)
-        } catch (eSH) {}
-        drawScaledFit(g, font, '이 무기 트리: ' + (isFanW ? '부채 — 바람 딜·CC·밀어내기' : '부적 — 힐·결계·정화'), x0 + 12, sy, w - 24, JC.sageDeep, false)
-        sy += 10
-        for (var sf = 0; sf < sl.length && sf < 5; sf++) {
-          var skSh = sl[sf]
-          var skFan = slFan.length > sf ? slFan[sf] : null
-          var shName = 'Lv.' + skSh.unlock + ' ' + skSh.name + (skFan ? (' / ' + skFan.name) : '')
-          drawScaledFit(g, font, shName, x0 + 12, sy, w - 24, JC.ink, false)
-          sy += 8
-        }
-      } else {
-        for (var s = 0; s < sl.length && s < 5; s++) {
-          var sk = sl[s]
-          drawStr(g, font, 'Lv.' + sk.unlock + ' ' + sk.name, x0 + 12, sy, JC.ink, false)
-          var cdTxt = '쿨 ' + sk.cooldownSec + '초' + (sk.manaCost > 0 ? (' · 마나 ' + sk.manaCost) : '')
-          drawRightStr(g, font, cdTxt, x0 + w - 10, sy, JC.sageDeep, false)
-          sy += 11
-        }
+        pushClick(cxp, cyp, CELL, CELL, 'cx:cell:' + e.key)
       }
-      if (sl.length === 0) drawStr(g, font, '등록된 스킬 없음', x0 + 12, sy, JC.inkFaint, false)
     }
 
-    fillRect(g, x0 + 10, y0 + 174, w - 20, 1, JC.lineSoft)
-
-    // ── 획득 안내 ──
-    sectionLabel(g, font, x0 + 10, y0 + 176, '획득 안내', JC.sageDeep)
-    var acq = acquireLines(selE)
-    drawStr(g, font, fit(font, acq[0], w - 24), x0 + 12, y0 + 186, JC.ink, false)
-    drawStr(g, font, fit(font, acq[1], w - 24), x0 + 12, y0 + 195, JC.inkFaint, false)
+    // 보상 25% / 50% / 100%
+    roundRect(g, RX, RWD_Y, RW, RWD_H, 4, JC.card, JC.line)
+    fillRect(g, RX + 4, RWD_Y + 2, RW - 8, 1, JC.hiLine)
+    drawStr(g, font, '보상', RX + 8, RWD_Y + 6, JC.sageDeep, false)
+    var ms = catObj ? catObj.ms : []
+    var ach = msCount(own, total, ms)
+    drawRightStr(g, font, ach + '/' + ms.length, RX + RW - 8, RWD_Y + 6, JC.inkSoft, false)
+    drawStepRewards(g, font, RX, RWD_Y + 2, RW, ms, own, total)
   }
 
   // ══════════════════════════════════════════════════════════════
-  // 11. 직업 · 스킬 도감 탭
+  // 10. 조작 — 분류 · 선택 · 필터 · 검색 · 페이지
   // ══════════════════════════════════════════════════════════════
-  function drawJobRail(g, font, mx, my, pushClick) {
-    roundRect(g, JR_X, CY, JR_W, CH, 5, JC.card, JC.line)
-    fillRect(g, JR_X + 4, CY + 3, JR_W - 8, 1, JC.hiLine)
-    sectionLabel(g, font, JR_X + 7, CY + 6, '직업', JC.ink)
-    var jobs = jobList()
-    var st = rpgState()
-    var curId = st ? String(st.job || '') : ''
-    for (var i = 0; i < jobs.length; i++) {
-      var jd = jobs[i]
-      var x = JR_X + 5
-      var y = CY + 20 + i * 36
-      var w = JR_W - 10
-      var h = 34
-      var sel = (ST.selJobId === jd.id)
-      var hov = !sel && hit(mx, my, x, y, w, h)
-      if (sel) {
-        roundRect(g, x, y, w, h, 3, JC.sage, JC.sageDk)
-        fillRect(g, x + 3, y + 2, w - 6, 1, (0x44FFF9EC | 0))
-      } else if (hov) {
-        roundRect(g, x, y, w, h, 3, JC.cardHi, JC.sage)
-      }
-      var col = (Number(jd.color) | 0) || JC.shared
-      fillRect(g, x + 5, y + 5, 3, h - 10, sel ? JC.cream : col)
-      drawTextScaled(g, font, jd.label, x + 13, y + 6, 1.15, sel ? JC.cream : JC.ink, false)
-      if (curId === jd.id) drawRightStr(g, font, '현재', x + w - 5, y + 7, sel ? JC.cream : JC.sageDeep, false)
-      drawStr(g, font, fit(font, jd.role, w - 18), x + 13, y + 20, sel ? JC.cream : JC.inkSoft, false)
-      pushClick(x, y, w, h, 'cx:job:' + jd.id)
+  function setCategory(id) {
+    var side = ST.side
+    var cats = CC.catsOf(side)
+    var ok = false
+    for (var i = 0; i < cats.length; i++) if (cats[i].id === String(id || '')) ok = true
+    if (!ok) return false
+    if (ST.cat[side] !== String(id)) {
+      ST.cat[side] = String(id)
+      ST.page[side] = 0
+      ST.sel[side] = ''
+      playSfxSet('tab')
     }
+    return true
   }
-  function skillDetailParts(sk) {
-    var parts = []
-    if (sk.coef > 0) {
-      if (sk.rays > 0) parts.push(sk.rays + '발 · 계수 ' + Math.round(sk.coef * 100) + '%')
-      else parts.push('계수 ' + Math.round(sk.coef * 100) + '%')
-    } else if (sk.range > 0) parts.push('사거리 ' + sk.range + '칸')
-    if (sk.reduce > 0) parts.push('받는 피해 -' + Math.round(sk.reduce * 100) + '%')
-    if (sk.durationTicks > 0) parts.push(Math.round(sk.durationTicks / 20) + '초 지속')
-    if (sk.radius > 0) parts.push('반경 ' + sk.radius + '칸')
-    if (sk.knockback > 0) parts.push('넉백 ' + sk.knockback)
-    return parts
+  function selectEntry(key) {
+    ST.sel[ST.side] = String(key || '')
+    playSfxSet('click')
+    return true
   }
-  function fitParts(font, parts, maxW) {
-    var out = ''
-    for (var i = 0; i < parts.length; i++) {
-      var next = out === '' ? String(parts[i]) : (out + ' · ' + parts[i])
-      if (strW(font, next) > maxW) break
-      out = next
-    }
-    if (out === '' && parts.length > 0) out = fit(font, parts[0], maxW)
-    return out
+  function toggleOnly() {
+    ST.only[ST.side] = !ST.only[ST.side]
+    ST.page[ST.side] = 0
+    ST.sel[ST.side] = ''
+    playSfxSet('click')
+    return true
   }
-  function drawSkillCard(g, font, sk, x, y, w, h) {
-    roundRect(g, x, y, w, h, 4, JC.cardHi, JC.line)
-    fillRect(g, x + 3, y + 2, w - 6, 2, JC.sage)
-    drawStr(g, font, fit(font, sk.name, w - 46), x + 7, y + 6, JC.ink, false)
-    var lvTxt = 'Lv.' + sk.unlock
-    var lvW = Math.max(26, strW(font, lvTxt) + 10)
-    roundRect(g, x + w - 5 - lvW, y + 4, lvW, 12, 3, sk.ult ? JC.gold : JC.sage, sk.ult ? (0xFF6A4E14 | 0) : JC.sageDk)
-    drawCenterStr(g, font, lvTxt, x + w - 5 - lvW / 2, y + 6, sk.ult ? JC.cream : JC.cream, false)
-    drawStr(g, font, fit(font, String(sk.effectShort || sk.effectLong || ''), w - 14), x + 7, y + 19, JC.sageDeep, false)
-    var cdTxt = '쿨 ' + sk.cooldownSec + '초 · ' + (sk.manaCost > 0 ? ('마나 ' + sk.manaCost) : '마나 없음')
-    drawStr(g, font, fit(font, cdTxt, w - 14), x + 7, y + 29, JC.ink, false)
-    drawStr(g, font, fit(font, fitParts(font, skillDetailParts(sk), w - 14), w - 14), x + 7, y + 38, JC.inkFaint, false)
+  function setSearch(text) {
+    var v = trimStr(text)
+    if (v === ST.search[ST.side]) return false
+    ST.search[ST.side] = v
+    ST.page[ST.side] = 0
+    ST.sel[ST.side] = ''
+    return true
   }
-  function drawJobDetail(g, font) {
-    var x0 = JD_X, y0 = CY, w = JD_W, h = CH
-    roundRect(g, x0, y0, w, h, 5, JC.paper, JC.line)
-    fillRect(g, x0 + 4, y0 + 2, w - 8, 1, (0x66FFF7E8 | 0))
-    var jd = jobDef(ST.selJobId) || jobList()[0]
-    if (!jd) { drawCenterStr(g, font, '직업 정보가 없어요', x0 + w / 2, y0 + 96, JC.inkSoft, false); return }
-    var st = rpgState()
-    var isCur = !!(st && String(st.job || '') === jd.id)
-    var col = (Number(jd.color) | 0) || JC.sage
+  function pageStep(dir) {
+    var side = ST.side
+    var fl = filteredOf(side, curCatId())
+    var pages = pagesOf(fl)
+    var np = (ST.page[side] || 0) + (dir < 0 ? -1 : 1)
+    if (np < 0) np = 0
+    if (np > pages - 1) np = pages - 1
+    if (np !== ST.page[side]) { ST.page[side] = np; playSfxSet('page') }
+    return true
+  }
 
-    // 머리글
-    fillRect(g, x0 + 12, y0 + 9, 4, 14, col)
-    drawTextScaled(g, font, jd.label, x0 + 20, y0 + 7, 1.5, JC.ink, false)
-    var nw = strW(font, jd.label) * 1.5
-    drawStr(g, font, jd.role, Math.round(x0 + 20 + nw + 8), y0 + 12, JC.inkSoft, false)
-    if (isCur) {
-      var chip = '현재 직업'
-      var cw = strW(font, chip) + 16
-      roundRect(g, x0 + w - 12 - cw, y0 + 8, cw, 15, 3, JC.sage, JC.sageDk)
-      drawCenterStr(g, font, chip, x0 + w - 12 - cw / 2, y0 + 11, JC.cream, false)
-    } else {
-      drawRightStr(g, font, '직업 초기화권으로 변경', x0 + w - 12, y0 + 12, JC.inkFaint, false)
-    }
-
-    // 주요 스탯 · 무기 · 마나
-    var ix = x0 + 14, iy = y0 + 28
-    drawStr(g, font, '주요 스탯', ix, iy, JC.inkFaint, false)
-    drawStr(g, font, String(jd.mainStats || '—'), ix + 52, iy, JC.sageDeep, false)
-    drawStr(g, font, '대표 무기', ix + 140, iy, JC.inkFaint, false)
-    drawStr(g, font, String(jd.weaponName || '—'), ix + 192, iy, JC.sageDeep, false)
-    var manaTxt = '마나 사용 (최대 100 + 레벨×2)'
-    drawStr(g, font, '마나', ix + 286, iy, JC.inkFaint, false)
-    drawStr(g, font, manaTxt, ix + 314, iy, JC.sageDeep, false)
-
-    // 패시브 상자
-    var pboxY = y0 + 41
-    roundRect(g, x0 + 12, pboxY, w - 24, 24, 4, JC.card, JC.line)
-    fillRect(g, x0 + 15, pboxY + 2, w - 30, 1, JC.hiLine)
-    fillRect(g, x0 + 18, pboxY + 7, 3, 9, JC.sage)
-    drawStr(g, font, '패시브', x0 + 25, pboxY + 7, JC.sageDeep, false)
-    var passTxt = fit(font, String(jd.passive || '—'), w - 24 - 78)
-    drawStr(g, font, passTxt, x0 + 68, pboxY + 7, JC.ink, false)
-
-    // Lv.1 장비 세트 — 라벨 옆에서 조각 단위로 줄맞춤
-    var gLabel = 'Lv.1 장비'
-    drawStr(g, font, gLabel, x0 + 14, y0 + 69, JC.inkFaint, false)
-    var gx = x0 + 14 + strW(font, gLabel) + 10
-    var gParts = []
-    if (jd.gearNames && jd.gearNames.length) { for (var gi = 0; gi < jd.gearNames.length; gi++) gParts.push(jd.gearNames[gi]) }
-    else gParts.push('—')
-    var gLines = wrapParts(font, gParts, '·', x0 + w - 14 - gx)
-    for (var gl = 0; gl < gLines.length && gl < 2; gl++) {
-      drawStr(g, font, gl === 0 ? gLines[gl] : fit(font, gLines[gl], x0 + w - 14 - gx), gx, y0 + 69 + gl * 10, JC.inkSoft, false)
-    }
-
-    fillRect(g, x0 + 12, y0 + 90, w - 24, 1, JC.lineSoft)
-
-    // 액티브 스킬 5종(Lv.1·5·10·20·30) — 도적 단도/쌍도 · 전사 검방/대검 · 궁수 단궁/장궁 · 법사 지팡이/마도서 두 트리를 나란히 보여 준다
-    var sl = skillsOfJob(jd.id)
-    var isRogueJob = (jd.id === 'rogue')
-    var isWarriorJob = (jd.id === 'warrior')
-    var isArcherJob = (jd.id === 'archer')
-    var isMageJob = (jd.id === 'mage')
-    var isShamanJob = (jd.id === 'shaman')
-    if (isRogueJob) {
-      sectionLabel(g, font, x0 + 12, y0 + 93, '액티브 스킬 5종 (단도 / 쌍도)', JC.sageDeep)
-      drawRightStr(g, font, '무기 자세에 따라 자동 전환', x0 + w - 12, y0 + 94, JC.inkFaint, false)
-    } else if (isWarriorJob) {
-      sectionLabel(g, font, x0 + 12, y0 + 93, '액티브 스킬 5종 (검방 / 대검)', JC.sageDeep)
-      drawRightStr(g, font, '무기 자세에 따라 자동 전환', x0 + w - 12, y0 + 94, JC.inkFaint, false)
-    } else if (isArcherJob) {
-      sectionLabel(g, font, x0 + 12, y0 + 93, '액티브 스킬 5종 (단궁 / 장궁)', JC.sageDeep)
-      drawRightStr(g, font, '활 자세에 따라 자동 전환', x0 + w - 12, y0 + 94, JC.inkFaint, false)
-    } else if (isMageJob) {
-      sectionLabel(g, font, x0 + 12, y0 + 93, '액티브 스킬 5종 (지팡이 / 마도서)', JC.sageDeep)
-      drawRightStr(g, font, '무기 자세에 따라 자동 전환', x0 + w - 12, y0 + 94, JC.inkFaint, false)
-    } else if (isShamanJob) {
-      sectionLabel(g, font, x0 + 12, y0 + 93, '액티브 스킬 5종 (부적 / 부채)', JC.sageDeep)
-      drawRightStr(g, font, '무기 자세에 따라 자동 전환', x0 + w - 12, y0 + 94, JC.inkFaint, false)
-    } else {
-      sectionLabel(g, font, x0 + 12, y0 + 93, '액티브 스킬 5종', JC.sageDeep)
-      drawRightStr(g, font, 'RRPG 전용 · 스킬 탭에서 단축키 지정', x0 + w - 12, y0 + 94, JC.inkFaint, false)
-    }
-    if (sl.length === 0) {
-      drawCenterStr(g, font, '등록된 스킬 없음', x0 + w / 2, y0 + 130, JC.inkSoft, false)
-    } else if (isRogueJob || isMageJob) {
-      var slAlt = skillsOfJob(jd.id, isMageJob ? 'tome' : 'dual')
-      var colW = Math.floor((w - 36) / 2)
-      var colR = x0 + 14 + colW + 8
-      drawStr(g, font, isMageJob ? '지팡이 — 광역·대폭발' : '단도 — 단일·암살', x0 + 14, y0 + 103, isMageJob ? (0xFFB8862E | 0) : (0xFFB6444C | 0), false)
-      drawStr(g, font, isMageJob ? '마도서 — 속사·단일 폭딜' : '쌍도 — 연타·교차', colR, y0 + 103, JC.sageDeep, false)
-      fillRect(g, x0 + 14 + colW + 3, y0 + 102, 1, 84, JC.lineSoft)
-      for (var sr = 0; sr < 5; sr++) {
-        var skS = sl.length > sr ? sl[sr] : null
-        var skD2 = slAlt.length > sr ? slAlt[sr] : null
-        var ry2 = y0 + 113 + sr * 17
-        if (skS) {
-          drawScaledFit(g, font, 'Lv.' + skS.unlock + ' ' + skS.name, x0 + 14, ry2, colW - 2, JC.ink, false)
-          drawScaledFit(g, font, String(skS.effectShort || ''), x0 + 14, ry2 + 8, colW - 2, JC.inkFaint, false)
-        }
-        if (skD2) {
-          drawScaledFit(g, font, 'Lv.' + skD2.unlock + ' ' + skD2.name, colR, ry2, colW - 2, JC.ink, false)
-          drawScaledFit(g, font, String(skD2.effectShort || ''), colR, ry2 + 8, colW - 2, JC.inkFaint, false)
-        }
-      }
-    } else if (isWarriorJob) {
-      var slGreat = skillsOfJob('warrior', 'greatsword')
-      var wColW = Math.floor((w - 36) / 2)
-      var wColR = x0 + 14 + wColW + 8
-      drawStr(g, font, '검방 — 탱킹·보호', x0 + 14, y0 + 103, (0xFF9A7428 | 0), false)
-      drawStr(g, font, '대검 — 파쇄·광전사', wColR, y0 + 103, (0xFFB4552A | 0), false)
-      fillRect(g, x0 + 14 + wColW + 3, y0 + 102, 1, 84, JC.lineSoft)
-      for (var wr = 0; wr < 5; wr++) {
-        var skWS = sl.length > wr ? sl[wr] : null
-        var skWG = slGreat.length > wr ? slGreat[wr] : null
-        var ryW = y0 + 113 + wr * 17
-        if (skWS) {
-          drawScaledFit(g, font, 'Lv.' + skWS.unlock + ' ' + skWS.name, x0 + 14, ryW, wColW - 2, JC.ink, false)
-          drawScaledFit(g, font, String(skWS.effectShort || ''), x0 + 14, ryW + 8, wColW - 2, JC.inkFaint, false)
-        }
-        if (skWG) {
-          drawScaledFit(g, font, 'Lv.' + skWG.unlock + ' ' + skWG.name, wColR, ryW, wColW - 2, JC.ink, false)
-          drawScaledFit(g, font, String(skWG.effectShort || ''), wColR, ryW + 8, wColW - 2, JC.inkFaint, false)
-        }
-      }
-    } else if (isArcherJob) {
-      var slLong = skillsOfJob('archer', 'longbow')
-      var aColW = Math.floor((w - 36) / 2)
-      var aColR = x0 + 14 + aColW + 8
-      drawStr(g, font, '단궁 — 속사·기동·연타', x0 + 14, y0 + 103, (0xFF1E8A66 | 0), false)
-      drawStr(g, font, '장궁 — 저격·관통·포격', aColR, y0 + 103, (0xFF14606E | 0), false)
-      fillRect(g, x0 + 14 + aColW + 3, y0 + 102, 1, 84, JC.lineSoft)
-      for (var ar = 0; ar < 5; ar++) {
-        var skAS = sl.length > ar ? sl[ar] : null
-        var skAL = slLong.length > ar ? slLong[ar] : null
-        var ryA = y0 + 113 + ar * 17
-        if (skAS) {
-          drawScaledFit(g, font, 'Lv.' + skAS.unlock + ' ' + skAS.name, x0 + 14, ryA, aColW - 2, JC.ink, false)
-          drawScaledFit(g, font, String(skAS.effectShort || ''), x0 + 14, ryA + 8, aColW - 2, JC.inkFaint, false)
-        }
-        if (skAL) {
-          drawScaledFit(g, font, 'Lv.' + skAL.unlock + ' ' + skAL.name, aColR, ryA, aColW - 2, JC.ink, false)
-          drawScaledFit(g, font, String(skAL.effectShort || ''), aColR, ryA + 8, aColW - 2, JC.inkFaint, false)
-        }
-      }
-    } else if (isShamanJob) {
-      var slFanJ = skillsOfJob('shaman', 'fan')
-      var sColW = Math.floor((w - 36) / 2)
-      var sColR = x0 + 14 + sColW + 8
-      drawStr(g, font, '부적 — 힐·결계·정화', x0 + 14, y0 + 103, (0xFF1E8A7A | 0), false)
-      drawStr(g, font, '부채 — 바람 딜·CC·밀어내기', sColR, y0 + 103, (0xFF1B6E4E | 0), false)
-      fillRect(g, x0 + 14 + sColW + 3, y0 + 102, 1, 84, JC.lineSoft)
-      for (var shr = 0; shr < 5; shr++) {
-        var skShS = sl.length > shr ? sl[shr] : null
-        var skShF = slFanJ.length > shr ? slFanJ[shr] : null
-        var ryS = y0 + 113 + shr * 17
-        if (skShS) {
-          drawScaledFit(g, font, 'Lv.' + skShS.unlock + ' ' + skShS.name, x0 + 14, ryS, sColW - 2, JC.ink, false)
-          drawScaledFit(g, font, String(skShS.effectShort || ''), x0 + 14, ryS + 8, sColW - 2, JC.inkFaint, false)
-        }
-        if (skShF) {
-          drawScaledFit(g, font, 'Lv.' + skShF.unlock + ' ' + skShF.name, sColR, ryS, sColW - 2, JC.ink, false)
-          drawScaledFit(g, font, String(skShF.effectShort || ''), sColR, ryS + 8, sColW - 2, JC.inkFaint, false)
-        }
-      }
-    } else {
-      for (var s = 0; s < sl.length && s < 5; s++) {
-        var sk = sl[s]
-        var ry = y0 + 101 + s * 19
-        drawStr(g, font, 'Lv.' + sk.unlock + ' ' + sk.name + ' · ' + String(sk.triggerShort || ''), x0 + 14, ry, JC.ink, false)
-        var cdTxt = '쿨타임 ' + sk.cooldownSec + '초 · ' + (sk.manaCost > 0 ? ('마나 ' + sk.manaCost) : '마나 없음')
-        drawRightStr(g, font, cdTxt, x0 + w - 12, ry, sk.ult ? JC.gold : JC.sageDeep, false)
-        var eTxt = String(sk.effectShort || '')
-        var pTxt = fitParts(font, skillDetailParts(sk), w - 24)
-        var both = pTxt ? (eTxt + ' · ' + pTxt) : eTxt
-        if (strW(font, both) > w - 24) both = eTxt
-        drawStr(g, font, both, x0 + 14, ry + 9, JC.inkFaint, false)
-      }
-    }
-    drawStr(g, font, fit(font, '모든 스킬은 RRPG 전용 · 직업 변경 시 스탯 포인트 무료 초기화', w - 28), x0 + 14, y0 + 197, JC.inkFaint, false)
+  function placeBoxIn(box, L, rx, ry, rw, rh) {
+    if (!box) return
+    var x = Math.round(L.ox + rx * L.k)
+    var y = Math.round(L.oy + ry * L.k)
+    var w = Math.max(8, Math.round(rw * L.k))
+    var h = Math.max(8, Math.round(rh * L.k))
+    try { box.setX(x) } catch (e1) { try { box.x = x } catch (e2) {} }
+    try { box.setY(y) } catch (e3) { try { box.y = y } catch (e4) {} }
+    try { box.setWidth(w) } catch (e5) { try { box.width = w } catch (e6) {} }
+    try { box.setHeight(h) } catch (e7) { try { box.height = h } catch (e8) {} }
   }
 
   // ══════════════════════════════════════════════════════════════
-  // 12. 구역 · 몬스터 도감 탭
-  // ══════════════════════════════════════════════════════════════
-  function zoneLabelOf(z) {
-    if (!z) return ''
-    return Number(z.id) === 0 ? '안전지대' : String(z.name || z.short || '')
-  }
-  function drawZoneRail(g, font, mx, my, pushClick) {
-    roundRect(g, ZR_X, CY, ZR_W, CH, 5, JC.card, JC.line)
-    fillRect(g, ZR_X + 4, CY + 3, ZR_W - 8, 1, JC.hiLine)
-    sectionLabel(g, font, ZR_X + 7, CY + 6, '구역', JC.ink)
-    var zs = zoneList()
-    for (var i = 0; i < zs.length; i++) {
-      var z = zs[i]
-      var x = ZR_X + 5
-      var y = CY + 20 + i * 36
-      var w = ZR_W - 10
-      var h = 34
-      var sel = (Number(ST.selZone) === Number(z.id))
-      var hov = !sel && hit(mx, my, x, y, w, h)
-      if (sel) {
-        roundRect(g, x, y, w, h, 3, JC.sage, JC.sageDk)
-        fillRect(g, x + 3, y + 2, w - 6, 1, (0x44FFF9EC | 0))
-      } else if (hov) {
-        roundRect(g, x, y, w, h, 3, JC.cardHi, JC.sage)
-      }
-      var zc = (Number(z.color) | 0) || JC.sage
-      fillRect(g, x + 5, y + 5, 4, h - 10, sel ? JC.cream : zc)
-      drawTextScaled(g, font, zoneLabelOf(z), x + 14, y + 6, 1.15, sel ? JC.cream : JC.ink, false)
-      var sub = Number(z.id) === 0 ? String(z.name || '모험가 마을') : String(z.lvText || '')
-      drawStr(g, font, fit(font, sub, w - 20), x + 14, y + 20, sel ? JC.cream : JC.inkSoft, false)
-      pushClick(x, y, w, h, 'cx:zone:' + z.id)
-    }
-  }
-  function drawZoneDetail(g, font, mx, my) {
-    var x0 = ZD_X, y0 = CY, w = ZD_W, h = CH
-    roundRect(g, x0, y0, w, h, 5, JC.paper, JC.line)
-    fillRect(g, x0 + 4, y0 + 2, w - 8, 1, (0x66FFF7E8 | 0))
-    var z = zoneById(ST.selZone)
-    if (!z) { drawCenterStr(g, font, '구역 정보가 없어요', x0 + w / 2, y0 + 96, JC.inkSoft, false); return }
-    var zid = Number(z.id) || 0
-    var zc = (Number(z.color) | 0) || JC.sage
-
-    // 머리글
-    fillRect(g, x0 + 12, y0 + 8, 4, 14, zc)
-    var title = zid === 0 ? '안전지대 · 모험가 마을' : (String(z.shell || '') + ' · ' + String(z.name || ''))
-    drawTextScaled(g, font, title, x0 + 20, y0 + 7, 1.35, JC.ink, false)
-    var chip = zid === 0 ? '안전지대' : ('권장 ' + String(z.lvText || ''))
-    var cw = Math.max(44, strW(font, chip) + 16)
-    roundRect(g, x0 + w - 12 - cw, y0 + 7, cw, 15, 3, JC.cardHi, JC.line)
-    drawCenterStr(g, font, chip, x0 + w - 12 - cw / 2, y0 + 10, zid === 0 ? JC.gold : JC.sageDeep, false)
-    fillRect(g, x0 + 12, y0 + 26, w - 24, 1, JC.lineSoft)
-
-    var y = y0 + 31
-    var pois = poisOfZone(zid)
-    var mons = CC.ZONE_MONSTERS[zid] || []
-    var innerW = w - 28
-    var i
-
-    // 안전지대 — 규칙 안내 + 장소
-    if (zid === 0) {
-      for (i = 0; i < CC.SAFE_TIPS.length; i++) {
-        fillRect(g, x0 + 14, y + 3, 4, 4, JC.sage)
-        drawStr(g, font, fit(font, CC.SAFE_TIPS[i], innerW - 10), x0 + 22, y, JC.inkSoft, false)
-        y += 11
-      }
-      y += 4
-    }
-
-    // 장소 (RRPGWorld.POIS — 마을 · 포탈 · 사냥터 · 보스 입구)
-    if (pois.length > 0) {
-      sectionLabel(g, font, x0 + 12, y, zid === 0 ? '장소' : '사냥터 · 장소', JC.sageDeep)
-      y += 13
-      var maxDesc = mons.length > 0 ? 1 : 2
-      for (i = 0; i < pois.length && i < 3; i++) {
-        var p = pois[i]
-        var pc = (p.type === 'hunt') ? JC.sage : (p.type === 'boss' ? JC.red : (p.type === 'portal' ? JC.gold : JC.inkSoft))
-        fillRect(g, x0 + 14, y + 4, 4, 4, pc)
-        drawStr(g, font, String(p.name || p.tag || ''), x0 + 22, y, JC.ink, false)
-        var rightTxt = ''
-        if (p.lvText) rightTxt = String(p.lvText)
-        var rx = x0 + w - 12
-        if (p.x !== undefined && p.z !== undefined) {
-          var coords = '(' + Math.round(Number(p.x)) + ', ' + Math.round(Number(p.z)) + ')'
-          drawRightStr(g, font, coords, rx, y, JC.inkFaint, false)
-          rx -= strW(font, coords) + 8
-        }
-        if (rightTxt) drawRightStr(g, font, rightTxt, rx, y, pc, false)
-        y += 10
-        if (p.desc) {
-          var dLines = wrapText(font, String(p.desc), innerW - 6)
-          for (var dl = 0; dl < dLines.length && dl < maxDesc; dl++) {
-            var line = dLines[dl]
-            if (dl === maxDesc - 1 && dLines.length > maxDesc) line = fit(font, line + '…', innerW - 6)
-            drawStr(g, font, line, x0 + 22, y, JC.inkFaint, false)
-            y += 10
-          }
-        }
-        y += 2
-        if (y > y0 + 168) break
-      }
-    }
-
-    // 몬스터
-    sectionLabel(g, font, x0 + 12, y, '몬스터', JC.sageDeep)
-    if (mons.length === 0) {
-      drawRightStr(g, font, '전용 배치 몬스터 없음', x0 + w - 12, y, JC.inkFaint, false)
-      y += 14
-      var ruleLines = wrapText(font, CC.SPAWN_RULE, innerW - 4)
-      for (i = 0; i < ruleLines.length && i < 2; i++) { drawStr(g, font, ruleLines[i], x0 + 14, y, JC.inkSoft, false); y += 10 }
-    } else {
-      y += 13
-      for (i = 0; i < mons.length; i++) {
-        var m = mons[i]
-        var cardH = 54
-        if (y + cardH > y0 + h - 16) break
-        roundRect(g, x0 + 12, y, w - 24, cardH, 4, JC.cardHi, JC.line)
-        fillRect(g, x0 + 15, y + 1, w - 30, 1, JC.hiLine)
-        var mcol = (m.kind === 'hostile') ? JC.redMob : JC.brownMob
-        fillRect(g, x0 + 15, y + 5, 3, cardH - 10, mcol)
-        drawStr(g, font, m.name, x0 + 23, y + 2, JC.ink, false)
-        var kw = Math.max(22, strW(font, m.kindLabel) + 12)
-        roundRect(g, x0 + 23 + strW(font, m.name) + 6, y + 2, kw, 11, 3, m.kind === 'hostile' ? JC.red : JC.sage, JC.lineSoft)
-        drawCenterStr(g, font, m.kindLabel, x0 + 23 + strW(font, m.name) + 6 + kw / 2, y + 3, JC.cream, false)
-        drawRightStr(g, font, m.lvText, x0 + w - 18, y + 3, JC.sageDeep, false)
-        drawStr(g, font, '체력 ' + m.hp + ' · 공격 ' + m.atk + ' · 방어 ' + m.armor + ' · 추적 ' + m.follow + '칸', x0 + 23, y + 14, JC.inkSoft, false)
-        drawStr(g, font, fit(font, '스폰: ' + m.spawn, innerW - 14), x0 + 23, y + 24, JC.inkFaint, false)
-        drawStr(g, font, fit(font, '간격: ' + m.spacing, innerW - 14), x0 + 23, y + 34, JC.inkFaint, false)
-        drawStr(g, font, fit(font, m.note, innerW - 14), x0 + 23, y + 44, JC.inkFaint, false)
-        y += cardH + 3
-      }
-    }
-
-    // 바닥 안내
-    drawStr(g, font, fit(font, CC.LEVEL_NOTE, w - 24), x0 + 12, y0 + h - 12, JC.inkSoft, false)
-  }
-
-  // ══════════════════════════════════════════════════════════════
-  // 13. 화면 열기 · 닫기 · 입력
+  // 11. 화면 열기 · 닫기 · 입력
   // ══════════════════════════════════════════════════════════════
   function closeScreenNow() {
     try { mc.setScreen(null) } catch (e) {}
     if (currentScreen) currentScreen = null
     searchBox = null
+    boxSide = ''
   }
   function openOtherTab(id) {
     var t = String(id || '')
@@ -1871,22 +1312,24 @@
   }
 
   function openScreen() {
-    refreshWeapons(true)
+    try { CC.refresh() } catch (eR) {}
+    try { syncSide() } catch (eS) {}
+    boxSide = ''
+    requestSync()
     var scr = new JavaAdapter(McScreen, {
       init() {
         this.super$init()
         searchBox = null
+        boxSide = ST.side
         if (!McEditBox) return
         try {
-          var b = new McEditBox(this.font, 0, 0, 100, 12, Text.of('무기 이름 검색'))
+          var b = new McEditBox(this.font, 0, 0, 100, 12, Text.of('이름 · 얻는 곳 검색'))
           try { b.setMaxLength(24) } catch (e1) {}
           try { b.setBordered(false) } catch (e2) {}
           try { b.setTextColor(JC.ink) } catch (e3) {}
           try { b.setTextShadow(false) } catch (e4) {}
-          try { b.setValue(String(ST.search || '')) } catch (e5) {}
-          // responder 대신 render() 에서 b.getValue() 를 읽어 바뀐 검색어를 반영한다 (안정적)
+          try { b.setValue(String(ST.search[ST.side] || '')) } catch (e5) {}
           searchBox = b
-          syncSearchBox()
         } catch (eB) { searchBox = null }
       },
 
@@ -1894,11 +1337,14 @@
 
       render(g, mx, my, partialTick) {
         this.super$renderBackground(g, mx, my, partialTick)
-        // 검색칸에 타이핑된 값을 읽어 검색어를 갱신한다
         try {
-          if (ST.cat === 'weapon' && searchBox) {
+          var s0 = syncSide()
+          if (boxSide !== s0) {
+            boxSide = s0
+            if (searchBox) { try { searchBox.setValue(String(ST.search[s0] || '')) } catch (eSw) {} }
+          } else if (searchBox) {
             var typed = String(searchBox.getValue() || '')
-            if (typed !== ST.search) onSearchInput(typed)
+            if (trimStr(typed) !== ST.search[s0]) onSearchInput(typed)
           }
         } catch (eTyped) {}
         var font = this.font
@@ -1913,41 +1359,28 @@
           g.pose().translate(L.ox, L.oy, 0)
           if (sc !== 1) g.pose().scale(sc, sc, 1)
         } catch (ePose) {}
-
         try {
+          prepareView()
           drawWindow(g)
           drawDock(g, font, 'codex', vmx, vmy, pushClick)
           drawHeader(g, font, vmx, vmy, pushClick)
-          drawBodyBg(g, font)
-          drawCatTabs(g, font, vmx, vmy, pushClick)
-          if (ST.cat === 'weapon') drawSearchWell(g, font, vmx, vmy)
-          drawTopRightInfo(g, font)
-          if (ST.cat === 'weapon') {
-            drawWeaponRail(g, font, vmx, vmy, pushClick)
-            drawWeaponList(g, font, vmx, vmy, pushClick)
-            drawWeaponDetail(g, font, vmx, vmy)
-          } else if (ST.cat === 'job') {
-            drawJobRail(g, font, vmx, vmy, pushClick)
-            drawJobDetail(g, font)
-          } else {
-            drawZoneRail(g, font, vmx, vmy, pushClick)
-            drawZoneDetail(g, font, vmx, vmy)
-          }
+          drawBodyBg(g)
+          drawCatRail(g, font, vmx, vmy, pushClick)
+          drawMyCodex(g, font)
+          drawCenter(g, font)
+          drawRight(g, font, vmx, vmy, pushClick)
         } catch (eDraw) {
-          console.error(logTag + '그리기 오류(' + ST.cat + '): ' + eDraw)
+          console.error(logTag + '그리기 오류(' + ST.side + '): ' + eDraw)
         }
-
         try { g.pose().popPose() } catch (ePop) {}
         this.clicks = clicks
 
         // 검색칸(EditBox) — 화면 좌표에 따로 앉힌다 (Menu_Client·Mail 과 같은 방식)
         try {
-          if (ST.cat === 'weapon' && searchBox) {
-            placeBoxIn(searchBox, L, SB_X + 5, SB_Y + 3, SB_W - 10, 11)
+          if (searchBox) {
+            placeBoxIn(searchBox, L, SB_X + 6, SB_Y + 3, SB_W - 12, 11)
             try { searchBox.setVisible(true) } catch (eV) {}
             if (typeof searchBox.render === 'function') searchBox.render(g, mx, my, partialTick)
-          } else if (searchBox) {
-            try { if (searchBox.visible !== false) searchBox.setVisible(false) } catch (eV2) {}
           }
         } catch (eBox) {}
       },
@@ -1958,11 +1391,11 @@
         var L = layout(this.width, this.height)
         var vx = (mx - L.ox) / L.k
         var vy = (my - L.oy) / L.k
-        // 검색칸 클릭 → 포커스
         try {
-          if (ST.cat === 'weapon' && searchBox && searchBox.visible !== false) {
+          if (searchBox && searchBox.visible !== false) {
             if (typeof searchBox.isMouseOver === 'function' && searchBox.isMouseOver(mx, my)) {
               try { this.setFocused(searchBox) } catch (eF) {}
+              try { searchBox.setFocused(true) } catch (eF2) {}
               try { searchBox.mouseClicked(mx, my, button) } catch (eC) {}
               return true
             }
@@ -1976,23 +1409,20 @@
           var act = String(a.action || '')
           if (act === 'close') { playSfxSet('click'); closeScreenNow(); return true }
           if (act.indexOf('tab:') === 0) { openOtherTab(act.substring(4)); return true }
-          if (act.indexOf('cx:cat:') === 0) { setCat(act.substring(7)); return true }
-          if (act.indexOf('cx:filter:') === 0) { setFilter(act.substring(10)); return true }
-          if (act.indexOf('cx:wsel:') === 0) { selectWeapon(act.substring(8)); return true }
+          if (act.indexOf('cx:cat:') === 0) { setCategory(act.substring(7)); return true }
+          if (act.indexOf('cx:cell:') === 0) { selectEntry(act.substring(8)); return true }
+          if (act === 'cx:only') { toggleOnly(); return true }
           if (act.indexOf('cx:page:') === 0) { pageStep(act.substring(8) === '-1' ? -1 : 1); return true }
-          if (act.indexOf('cx:job:') === 0) { selectJob(act.substring(7)); return true }
-          if (act.indexOf('cx:zone:') === 0) { selectZone(act.substring(8)); return true }
           return true
         }
+        // 빈 곳 클릭 → 검색칸 포커스 해제
+        try { if (searchBox && searchBox.isFocused && searchBox.isFocused()) { searchBox.setFocused(false); this.setFocused(null) } } catch (eBlur) {}
         return false
       },
 
       mouseScrolled(mx, my, scrollX, scrollY) {
         try {
-          if (ST.cat === 'weapon' && scrollY) {
-            pageStep(scrollY < 0 ? 1 : -1)
-            return true
-          }
+          if (scrollY) { pageStep(scrollY < 0 ? 1 : -1); return true }
         } catch (eSc) {}
         try { return this.super$mouseScrolled ? this.super$mouseScrolled(mx, my, scrollX, scrollY) : false } catch (eS2) { return false }
       },
@@ -2001,7 +1431,7 @@
         if (keyCode === 256) {
           var bf = false
           try { bf = !!(searchBox && typeof searchBox.isFocused === 'function' && searchBox.isFocused()) } catch (e1) {}
-          if (bf && ST.cat === 'weapon') {
+          if (bf) {
             try { searchBox.setFocused(false) } catch (e2) {}
             try { this.setFocused(null) } catch (e3) {}
             return true
@@ -2020,6 +1450,7 @@
       removed() {
         if (currentScreen === this) currentScreen = null
         searchBox = null
+        boxSide = ''
       },
 
       isPauseScreen() { return false }
@@ -2037,7 +1468,7 @@
   }
 
   // ══════════════════════════════════════════════════════════════
-  // 14. 다리 (MenuCore.cli.openTab('codex') → 이 화면)
+  // 12. 다리 (MenuCore.cli.openTab('codex') → 이 화면) · QA 디버그
   // ══════════════════════════════════════════════════════════════
   try {
     CC.cli.open = function () { return openScreen() }
@@ -2045,35 +1476,85 @@
     CC.cli.isOpen = function () { return !!currentScreen }
     CC.cli.kind = function () { return currentScreen ? 'codex' : '' }
     CC.cli.state = function () {
-      return { cat: ST.cat, filter: ST.filter, search: ST.search, selW: ST.selW, selJobId: ST.selJobId, selZone: ST.selZone, page: ST.page }
+      return {
+        side: ST.side, cat: ST.cat[ST.side], search: ST.search[ST.side], only: !!ST.only[ST.side],
+        sel: ST.sel[ST.side], page: ST.page[ST.side], rec: REC.at
+      }
     }
     CC.cli.debug = {
       open: function () { return openScreen() },
       layout: function () { return LAY },
       clicks: function () { return (currentScreen && currentScreen.clicks) ? currentScreen.clicks : [] },
-      setCat: setCat,
-      setFilter: setFilter,
-      setSearch: setSearch,
-      selectWeapon: selectWeapon,
-      selectJob: selectJob,
-      selectZone: selectZone,
-      pageStep: pageStep,
-      refreshWeapons: function () { refreshWeapons(true); return WD.list.length },
-      weapons: function () { return filterWeapons() },
-      allWeapons: function () { refreshWeapons(true); return WD.list },
-      counts: function () { refreshWeapons(true); return WD.counts },
-      names: function () { return itemName },
-      statsOf: function (id) { return statsOf(id, stackOf(id)) },
-      rarityOf: function (id) { return rarityOf(id, stackOf(id)) },
-      acquire: function (id) { return acquireLines({ id: String(id || ''), job: jobOfWeaponId(String(id || '')) }) },
-      box: function () { return searchBox },
       screen: function () { return currentScreen },
-      zoneList: zoneList,
-      poisOfZone: poisOfZone
+      box: function () { return searchBox },
+      dim: function () { return dimName() },
+      setDim: function (d) {
+        FORCE_DIM = (d === null || d === undefined || d === '') ? '' : String(d)
+        syncSide()
+        return ST.side
+      },
+      side: function () { return ST.side },
+      cat: function () { return curCatId() },
+      setCat: setCategory,
+      setOnly: function (b) { ST.only[ST.side] = !!b; ST.page[ST.side] = 0; ST.sel[ST.side] = ''; return true },
+      toggleOnly: toggleOnly,
+      setSearch: setSearch,
+      select: selectEntry,
+      pageStep: pageStep,
+      refresh: function () { CC.refresh(); NAME_CACHE = {}; STACK_CACHE = {}; RARITY_CACHE = {}; return true },
+      entries: function (catId) {
+        var id = String(catId || curCatId())
+        var list = CC.entriesOf(id)
+        var out = []
+        for (var i = 0; i < list.length; i++) {
+          var e = list[i]
+          out.push({ key: e.key, no: e.no, noText: e.noText, kind: e.kind, id: e.id, name: nameOf(e), price: e.price, src: e.src, sub: e.sub || '', owned: isOwned(e), date: dateLine(e) })
+        }
+        return out
+      },
+      view: function () {
+        var fl = VIEW.filtered
+        return {
+          side: VIEW.side, catId: VIEW.catId, catLabel: VIEW.catObj ? VIEW.catObj.label : '',
+          total: VIEW.all.length, filtered: fl.length, pages: VIEW.pages, page: ST.page[VIEW.side],
+          selKey: ST.sel[VIEW.side], selName: VIEW.selE ? nameOf(VIEW.selE) : '', selOwned: VIEW.selE ? isOwned(VIEW.selE) : false
+        }
+      },
+      stats: function () { return { side: sideStats(ST.side), cat: catStats(curCatId()) } },
+      catStats: catStats,
+      sideStats: sideStats,
+      setRecords: function (obj) {
+        var next = {}
+        if (obj) { for (var k in obj) if (obj.hasOwnProperty(k)) next[String(k)] = Number(obj[k]) }
+        REC.map = next
+        REC.at = nowMs()
+        return true
+      },
+      record: function (key, ts) { REC.map[String(key)] = Number(ts); REC.at = nowMs(); return true },
+      clearRecords: function () { REC.map = {}; REC.at = nowMs(); return true },
+      records: function () { return REC.map },
+      recent: function (side) {
+        var arr = recentOf(side || ST.side)
+        var out = []
+        for (var i = 0; i < arr.length; i++) out.push({ key: arr[i].e.key, name: nameOf(arr[i].e), t: arr[i].t })
+        return out
+      },
+      rewards: function (catId) {
+        var id = String(catId || curCatId())
+        var cat = CC.catById(id)
+        var st = catStats(id)
+        var out = []
+        if (cat && cat.ms) {
+          for (var i = 0; i < cat.ms.length; i++) out.push({ pct: cat.ms[i][0], name: cat.ms[i][1], got: msAchieved(st.own, st.total, cat.ms[i][0]) })
+        }
+        return out
+      },
+      itemName: itemName,
+      stackOf: stackOf
     }
   } catch (eCl) {
     console.error(logTag + '다리 연결 실패: ' + eCl)
   }
 
-  console.info(logTag + '클라 v1 준비 완료 (도감 탭 — 무기 · 직업·스킬 · 구역·몬스터)')
+  console.info(logTag + '클라 v2 준비 완료 (도감 탭 — 생활 도감 8종 / RRPG 도감 6종 차원 분리 · 3열 수집 도감)')
 })()
