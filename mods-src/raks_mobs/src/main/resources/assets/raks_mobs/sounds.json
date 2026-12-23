@@ -1,0 +1,252 @@
+{
+  "brown_sporeling.ambient": {
+    "category": "hostile",
+    "sounds": [
+      {
+        "name": "raks_mobs:brown_sporeling_ambient",
+        "stream": false,
+        "attenuation_distance": 16
+      }
+    ]
+  },
+  "brown_sporeling.hurt": {
+    "category": "hostile",
+    "sounds": [
+      {
+        "name": "raks_mobs:brown_sporeling_hurt",
+        "stream": false,
+        "attenuation_distance": 16
+      }
+    ]
+  },
+  "brown_sporeling.death": {
+    "category": "hostile",
+    "sounds": [
+      {
+        "name": "raks_mobs:brown_sporeling_death",
+        "stream": false,
+        "attenuation_distance": 16
+      }
+    ]
+  },
+  "brown_sporeling.step": {
+    "category": "hostile",
+    "sounds": [
+      {
+        "name": "raks_mobs:brown_sporeling_step",
+        "stream": false,
+        "attenuation_distance": 16
+      }
+    ]
+  },
+  "brown_sporeling.attack": {
+    "category": "hostile",
+    "sounds": [
+      {
+        "name": "raks_mobs:brown_sporeling_attack",
+        "stream": false,
+        "attenuation_distance": 16
+      }
+    ]
+  },
+  "red_sporeling.ambient": {
+    "category": "hostile",
+    "sounds": [
+      {
+        "name": "raks_mobs:red_sporeling_ambient",
+        "stream": false,
+        "attenuation_distance": 16
+      }
+    ]
+  },
+  "red_sporeling.hurt": {
+    "category": "hostile",
+    "sounds": [
+      {
+        "name": "raks_mobs:red_sporeling_hurt",
+        "stream": false,
+        "attenuation_distance": 16
+      }
+    ]
+  },
+  "red_sporeling.death": {
+    "category": "hostile",
+    "sounds": [
+      {
+        "name": "raks_mobs:red_sporeling_death",
+        "stream": false,
+        "attenuation_distance": 16
+      }
+    ]
+  },
+  "red_sporeling.step": {
+    "category": "hostile",
+    "sounds": [
+      {
+        "name": "raks_mobs:red_sporeling_step",
+        "stream": false,
+        "attenuation_distance": 16
+      }
+    ]
+  },
+  "red_sporeling.attack": {
+    "category": "hostile",
+    "sounds": [
+      {
+        "name": "raks_mobs:red_sporeling_attack",
+        "stream": false,
+        "attenuation_distance": 16
+      }
+    ]
+  },
+  "forest_bear.ambient": {
+    "category": "hostile",
+    "sounds": [
+      {
+        "name": "raks_mobs:forest_bear_ambient",
+        "stream": false,
+        "attenuation_distance": 16
+      }
+    ]
+  },
+  "forest_bear.hurt": {
+    "category": "hostile",
+    "sounds": [
+      {
+        "name": "raks_mobs:forest_bear_hurt",
+        "stream": false,
+        "attenuation_distance": 16
+      }
+    ]
+  },
+  "forest_bear.death": {
+    "category": "hostile",
+    "sounds": [
+      {
+        "name": "raks_mobs:forest_bear_death",
+        "stream": false,
+        "attenuation_distance": 16
+      }
+    ]
+  },
+  "forest_bear.step": {
+    "category": "hostile",
+    "sounds": [
+      {
+        "name": "raks_mobs:forest_bear_step",
+        "stream": false,
+        "attenuation_distance": 16
+      }
+    ]
+  },
+  "forest_bear.attack": {
+    "category": "hostile",
+    "sounds": [
+      {
+        "name": "raks_mobs:forest_bear_attack",
+        "stream": false,
+        "attenuation_distance": 16
+      }
+    ]
+  },
+  "forest_boar.ambient": {
+    "category": "hostile",
+    "sounds": [
+      {
+        "name": "raks_mobs:forest_boar_ambient",
+        "stream": false,
+        "attenuation_distance": 16
+      }
+    ]
+  },
+  "forest_boar.hurt": {
+    "category": "hostile",
+    "sounds": [
+      {
+        "name": "raks_mobs:forest_boar_hurt",
+        "stream": false,
+        "attenuation_distance": 16
+      }
+    ]
+  },
+  "forest_boar.death": {
+    "category": "hostile",
+    "sounds": [
+      {
+        "name": "raks_mobs:forest_boar_death",
+        "stream": false,
+        "attenuation_distance": 16
+      }
+    ]
+  },
+  "forest_boar.step": {
+    "category": "hostile",
+    "sounds": [
+      {
+        "name": "raks_mobs:forest_boar_step",
+        "stream": false,
+        "attenuation_distance": 16
+      }
+    ]
+  },
+  "forest_boar.attack": {
+    "category": "hostile",
+    "sounds": [
+      {
+        "name": "raks_mobs:forest_boar_attack",
+        "stream": false,
+        "attenuation_distance": 16
+      }
+    ]
+  },
+  "spore_lord.ambient": {
+    "category": "hostile",
+    "sounds": [
+      {
+        "name": "raks_mobs:spore_lord_ambient",
+        "stream": false,
+        "attenuation_distance": 24
+      }
+    ]
+  },
+  "spore_lord.hurt": {
+    "category": "hostile",
+    "sounds": [
+      {
+        "name": "raks_mobs:spore_lord_hurt",
+        "stream": false,
+        "attenuation_distance": 24
+      }
+    ]
+  },
+  "spore_lord.death": {
+    "category": "hostile",
+    "sounds": [
+      {
+        "name": "raks_mobs:spore_lord_death",
+        "stream": false,
+        "attenuation_distance": 24
+      }
+    ]
+  },
+  "spore_lord.step": {
+    "category": "hostile",
+    "sounds": [
+      {
+        "name": "raks_mobs:spore_lord_step",
+        "stream": false,
+        "attenuation_distance": 24
+      }
+    ]
+  },
+  "spore_lord.attack": {
+    "category": "hostile",
+    "sounds": [
+      {
+        "name": "raks_mobs:spore_lord_attack",
+        "stream": false,
+        "attenuation_distance": 24
+      }
+    ]
+  }
+}

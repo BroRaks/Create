@@ -579,9 +579,11 @@
     } catch (e3) {}
     return false
   }
-  // 모드 포자쟁이 엔티티 제거(2026-12-23) 뒤 자체 몹은 바닐라 엔티티 + CustomName 한글 이름으로 구분한다.
-  //   갈색 포자쟁이 = minecraft:zombified_piglin + CustomName '갈색 포자쟁이'
-  //   붉은 포자쟁이 = minecraft:husk + CustomName '붉은 포자쟁이' (rrpg_meadow_red_sporeling 태그)
+  // raks_mobs 5종(전용 모드 몹 · GeckoLib) + 바닐라 베이스 몹 구분
+  //   갈색 포자쟁이 = raks_mobs:brown_sporeling (우호 · 경험치 ×0.6)
+  //   붉은 포자쟁이 = raks_mobs:red_sporeling (rrpg_meadow_red_sporeling 태그 · hostile)
+  //   숲 곰 = raks_mobs:forest_bear · 숲 멧돼지 = raks_mobs:forest_boar (rrpg_zone_spawn)
+  //   균사체 포자 군주 = raks_mobs:spore_lord (rrpg_boss · 스크립트 보스)
   function customNameOf(ent) {
     try {
       var cn = ent.getCustomName()
@@ -590,18 +592,20 @@
     return ''
   }
   function isBrownSporeling(ent) {
+    var id = entityIdOf(ent)
+    if (id === 'raks_mobs:brown_sporeling') return true
     return customNameOf(ent).indexOf('갈색 포자쟁이') >= 0
   }
   // 레벨 대상인가 — 적대 몹 전부 + 갈색 포자쟁이(우호적이지만 사냥 대상)
-  //   + 우리 구역 스포너가 띄운 몹(rrpg_zone_spawn) — 숲 곰(polar_bear)·숲 멧돼지(hoglin) 처럼
-  //     Enemy/Monster 가 아닌 중립 몹도 포함한다 (길들인 개체는 위 isOwned 에서 먼저 제외).
+  //   + 우리 구역 스포너가 띄운 몹(rrpg_zone_spawn) — 숲 곰(raks_mobs:forest_bear)·숲 멧돼지(raks_mobs:forest_boar)
+  //     같은 중립 몹이어도 포함한다 (길들인 개체는 위 isOwned 에서 먼저 제외).
   function isLevelTarget(ent) {
     if (!isMob(ent)) return false
     if (isPlayerLike(ent)) return false
     if (isOwned(ent)) return false
     if (isBrownSporeling(ent)) return true
     if (hasTag(ent, 'rrpg_zone_spawn')) return true
-    // 균사체 포자 군주 같은 스크립트 보스(rrpg_boss) — iron_golem 처럼 Enemy/Monster 가 아니어도 레벨 유지
+    // 균사체 포자 군주 같은 스크립트 보스(rrpg_boss) — raks_mobs:spore_lord · 레벨 유지
     if (hasTag(ent, 'rrpg_boss')) return true
     return isEnemy(ent)
   }
@@ -620,7 +624,8 @@
     return s
   }
   // RPG 이름표(RpgLevel_Client)가 따로 그리므로 바닐라 흰 이름표를 끈다.
-  //   CustomName 문자열 자체는 EMF 모델 이름 규칙(name.1=...)에 필요하므로 절대 지우지 않는다.
+  //   raks_mobs 5종은 CustomName 자체를 붙이지 않는다(언어 파일 이름 사용) — 바닐라 흰 이름표 100% 차단.
+  //   바닐라 베이스 몹(숲 좀비 등)의 한글 CustomName 은 RPG HUD 이름 표시용으로만 유지한다.
   function hideVanillaName(ent) {
     if (!ent) return
     try { if (typeof ent.setCustomNameVisible === 'function') ent.setCustomNameVisible(false) } catch (e) {}

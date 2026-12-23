@@ -1,0 +1,112 @@
+package com.raks.mobs;
+
+import com.raks.mobs.entity.BrownSporeling;
+import com.raks.mobs.entity.ForestBear;
+import com.raks.mobs.entity.ForestBoar;
+import com.raks.mobs.entity.RedSporeling;
+import com.raks.mobs.entity.SporeLord;
+import com.mojang.logging.LogUtils;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.MobCategory;
+import net.minecraft.world.entity.ai.attributes.Attribute;
+import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.ai.attributes.RangedAttribute;
+import net.neoforged.bus.api.IEventBus;
+import net.neoforged.fml.common.Mod;
+import net.neoforged.neoforge.event.entity.EntityAttributeCreationEvent;
+import net.neoforged.neoforge.registries.DeferredHolder;
+import net.neoforged.neoforge.registries.DeferredRegister;
+import org.slf4j.Logger;
+
+import java.lang.reflect.Field;
+
+/**
+ * raks_mobs — RRPG 전용 독자 몹 5종 (NeoForge 1.21.1 + GeckoLib 4.9.6).
+ *
+ *   raks_mobs:brown_sporeling  갈색 포자쟁이 (소형 · 선공)
+ *   raks_mobs:red_sporeling    붉은 포자쟁이 (중형 독버섯 · 선공)
+ *   raks_mobs:forest_bear      숲 곰 (대형 야수 · 중립/반격)
+ *   raks_mobs:forest_boar      숲 멧돼지 (돌진형 야수 · 선공)
+ *   raks_mobs:spore_lord       균사체 포자 군주 (거대 독버섯 보스 · Player 전용 타겟 · MAX_HEALTH 16000)
+ */
+@Mod(RaksMobs.MODID)
+public class RaksMobs {
+    public static final String MODID = "raks_mobs";
+    public static final Logger LOGGER = LogUtils.getLogger();
+
+    public static final DeferredRegister<EntityType<?>> ENTITY_TYPES =
+            DeferredRegister.create(Registries.ENTITY_TYPE, MODID);
+    public static final DeferredRegister<net.minecraft.sounds.SoundEvent> SOUNDS =
+            DeferredRegister.create(Registries.SOUND_EVENT, MODID);
+
+    public static final DeferredHolder<EntityType<?>, EntityType<BrownSporeling>> BROWN_SPORELING =
+            ENTITY_TYPES.register("brown_sporeling", () -> EntityType.Builder
+                    .of(BrownSporeling::new, MobCategory.MONSTER)
+                    .sized(0.65F, 0.95F)
+                    .clientTrackingRange(8)
+                    .build("raks_mobs:brown_sporeling"));
+
+    public static final DeferredHolder<EntityType<?>, EntityType<RedSporeling>> RED_SPORELING =
+            ENTITY_TYPES.register("red_sporeling", () -> EntityType.Builder
+                    .of(RedSporeling::new, MobCategory.MONSTER)
+                    .sized(0.9F, 1.45F)
+                    .clientTrackingRange(8)
+                    .build("raks_mobs:red_sporeling"));
+
+    public static final DeferredHolder<EntityType<?>, EntityType<ForestBear>> FOREST_BEAR =
+            ENTITY_TYPES.register("forest_bear", () -> EntityType.Builder
+                    .of(ForestBear::new, MobCategory.MONSTER)
+                    .sized(1.1F, 1.8F)
+                    .clientTrackingRange(10)
+                    .build("raks_mobs:forest_bear"));
+
+    public static final DeferredHolder<EntityType<?>, EntityType<ForestBoar>> FOREST_BOAR =
+            ENTITY_TYPES.register("forest_boar", () -> EntityType.Builder
+                    .of(ForestBoar::new, MobCategory.MONSTER)
+                    .sized(1.0F, 1.3F)
+                    .clientTrackingRange(10)
+                    .build("raks_mobs:forest_boar"));
+
+    public static final DeferredHolder<EntityType<?>, EntityType<SporeLord>> SPORE_LORD =
+            ENTITY_TYPES.register("spore_lord", () -> EntityType.Builder
+                    .of(SporeLord::new, MobCategory.MONSTER)
+                    .sized(3.0F, 4.5F)
+                    .clientTrackingRange(16)
+                    .build("raks_mobs:spore_lord"));
+
+    public RaksMobs(IEventBus modBus) {
+        widenMaxHealthCap();
+        ENTITY_TYPES.register(modBus);
+        SOUNDS.register(modBus);
+        ModSounds.register(SOUNDS);
+        modBus.addListener(RaksMobs::onAttributeCreation);
+    }
+
+    /**
+     * 바닐라 generic.max_health 의 RangedAttribute 상한(1024)을 올린다.
+     * 균사체 포자 군주는 MAX_HEALTH 16000.0 을 실제 속성으로 가진다.
+     * (KubeJS 보스 스크립트의 가상 HP 동기화는 그대로 동작한다 — 스크립트가 realHp 비율로 실제 체력을 맞춘다.)
+     */
+    private static void widenMaxHealthCap() {
+        try {
+            Attribute attr = Attributes.MAX_HEALTH.value();
+            if (attr instanceof RangedAttribute ranged) {
+                Field f = RangedAttribute.class.getDeclaredField("maxValue");
+                f.setAccessible(true);
+                f.setDouble(ranged, 1_000_000.0D);
+                LOGGER.info("[raks_mobs] MAX_HEALTH 상한 확장 → {}", ranged.getMaxValue());
+            }
+        } catch (Throwable t) {
+            LOGGER.error("[raks_mobs] MAX_HEALTH 상한 확장 실패 — 보스 체력이 1024로 잘릴 수 있음", t);
+        }
+    }
+
+    private static void onAttributeCreation(EntityAttributeCreationEvent event) {
+        event.put(BROWN_SPORELING.get(), BrownSporeling.createAttributes().build());
+        event.put(RED_SPORELING.get(), RedSporeling.createAttributes().build());
+        event.put(FOREST_BEAR.get(), ForestBear.createAttributes().build());
+        event.put(FOREST_BOAR.get(), ForestBoar.createAttributes().build());
+        event.put(SPORE_LORD.get(), SporeLord.createAttributes().build());
+    }
+}

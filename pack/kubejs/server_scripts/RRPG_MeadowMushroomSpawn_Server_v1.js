@@ -9,7 +9,7 @@
 //   · RRPG 차원(kubejs:rrpg) 시작 섬 1구역 초원(Lv.1~4)에서만 젠한다.
 //     구역 판정은 startup RRPG_World_Shared_v1.js 의 starterZoneOf(x,z) === 1.
 //     (0 = 안전지대 광장 반경 30 + 캠프, 2 = 숲, 3 = 어두운 숲, 4 = 늪지 — 전부 제외)
-//   · 안전지대 젠 금지: 광장 중심(-382,330)에서 48블록 미만인 자리는 후보에서 제외한다
+//   · 안전지대 젠 금지: 현재 외해 안전구역(모험가 마을 -1000,540) 주변만 제외한다 (본섬 옛 안전구역(-382,330)은 제외 안 함)
 //     (안전 반경 30 + 여유 18). 젠된 몹이 안전지대 안으로 들어오면 1초 간격 점검에서 제거한다.
 //   · 띄엄띄엄 조금씩: 5초(100틱)에 한 번만, 한 번에 1마리만 젠을 시도한다.
 //     초원 전체 상한 24마리, 플레이어 주변 48블록 안 상한 6마리,
@@ -22,18 +22,13 @@
 //     (starterRoadDistance > 2.5, 지표 높이 64 이상, 바닥이 잔디 블록, 머리 위 2칸 비어 있음).
 //   · 시작 섬 생성이 끝나기 전(공용 STARTER_BUILT_KEY 없음 / 생성 진행 중)에는 젠하지 않는다.
 //
-// ── 어떤 몹인가 (2026-12-23 자체 커스텀 버섯 몹 2종 — cnb 모드 제거로 교체) ──
-//   몬스터 모드(CNB)를 뺐기 때문에, 갈색/붉은 포자쟁이를 바닐라 엔티티 베이스 + EMF 커스텀 모델로
-//   직접 만든 자체 버섯 몹 2종으로 교체했다(보스 「균사체 포자 군주」와 같은 이름 규칙 방식).
-//   · 갈색 포자쟁이 = minecraft:zombified_piglin + CustomName '갈색 포자쟁이' (CustomNameVisible=false)
-//       → EMF cem/zombified_piglin.properties (name.1=갈색 포자쟁이 → zombified_piglin2.jem, sporeling_brown.png)
-//       먼저 공격하지 않는 중립 AI · 햇빛/불에 타지 않는다(예전 cnb 갈색의 우호적 성격 유지).
-//   · 붉은 포자쟁이 = minecraft:husk + CustomName '붉은 포자쟁이' (CustomNameVisible=false)
-//       → EMF cem/husk.properties (name.1=붉은 포자쟁이 → husk2.jem, sporeling_red.png)
-//       적대(선공) 근접 좀비 AI · 햇빛에 타지 않는다(일반 zombie 는 RRPG 하늘빛에서 낮에 불타 죽음).
-//   · EMF 3.3.16 은 CustomName 이 정확히 그 이름인 개체에만 모델 변형을 적용한다 →
-//     일반 좀비형/피글린은 바닐라 외형 그대로. CustomNameVisible=false 라 바닐라 이름표는 숨고,
-//     자체 RpgLevel 클라 이름표(Lv.N 갈색 포자쟁이 + 체력바)만 그려진다.
+// ── 어떤 몹인가 (2026-12-24 raks_mobs 전용 모드 몹 2종) ──────────────
+//   전용 모드 raks_mobs(GeckoLib 3D · 전용 사운드 · 전용 히트박스)로 직접 만든 자체 버섯 몹 2종.
+//   · 갈색 포자쟁이 = raks_mobs:brown_sporeling — 플레이어 선공 근접 몹 · 햇빛에 타지 않음 · 우호(경험치 ×0.6)
+//   · 붉은 포자쟁이 = raks_mobs:red_sporeling — 플레이어 선공 + 독 부여 · rrpg_meadow_red_sporeling 태그
+//   · CustomName 을 붙이지 않는다 — 언어 파일(ko_kr) 이름 "갈색 포자쟁이"/"붉은 포자쟁이" 를 그대로 쓰고
+//     바닐라 흰 이름표는 모드(RenderNameTagEvent DENY + shouldShowName false)에서 100% 차단.
+//     상단 RPG HUD 이름표(Lv.N 이름 + 얇은 체력바)만 그려진다.
 //   · 스탯은 초원 Lv.1~4에 맞게 소환 NBT 로 맞춘다: 갈색 체력 24 · 공격 3 · 방어 0 · 속도 0.2 · 추적 24,
 //     붉은 체력 18 · 공격 2 · 방어 0 · 속도 0.2 · 추적 32. (레벨·이름표·스케일은 RpgLevel_Server_v1.js)
 //   · 자연 스폰 차단은 그대로다 — 이 스크립트는 /summon(COMMAND 사유)으로만 소환한다.
@@ -43,8 +38,8 @@
 (() => {
   var TAG = '[RRPG버섯]'
   var DIM = 'kubejs:rrpg'
-  var BROWN_ID = 'minecraft:zombified_piglin'
-  var RED_ID = 'minecraft:husk'
+  var BROWN_ID = 'raks_mobs:brown_sporeling'
+  var RED_ID = 'raks_mobs:red_sporeling'
   var MOB_TAG = 'rrpg_meadow_mushroom'
   var RED_TAG = 'rrpg_meadow_red_sporeling'
   // 시작 섬 생성 완료 표식 — 공용 STARTER_BUILT_KEY(현재 rrpg_built_v10)를 우선 읽는다 (버전이 올라가도 자동 일치)
@@ -53,7 +48,8 @@
     if (typeof global !== 'undefined' && global && global.RRPGWorld && global.RRPGWorld.STARTER_BUILT_KEY) BUILT_KEY = String(global.RRPGWorld.STARTER_BUILT_KEY)
   } catch (eBk0) {}
 
-  // 안전지대(안전구역 섬 모험가 마을) — RRPG_World_Shared_v1.js STARTER.village / SAFE_R 와 같은 값 (공용 값을 우선 읽는다)
+  // 안전지대(외해 안전구역 섬 모험가 마을 -1000,540) — RRPG_World_Shared_v1.js STARTER.village / SAFE_R 와 같은 값 (공용 값을 우선 읽는다)
+  //   · 본섬 옛 안전구역(-382,330)·옛 캠프(-520,420)은 지금 초원이라 스폰 제외 대상이 아니다.
   var SAFE_X = -1000
   var SAFE_Z = 540
   var SAFE_R = 38
@@ -266,11 +262,22 @@
     return true
   }
 
-  // 초원(1구역) · 안전지대 밖 · 도로 밖 · 잔디 바닥인 자리인지
+  // 초원 스폰 바닥 — 잔디뿐 아니라 예전 안전구역 광장 잔여 석재·흙길 같은 단단한 지표도 허용.
+  // (물·잎·원목·통나무처럼 몹이 설 수 없는/나무 위 자리만 제외 — 본섬 초원 전 구역에서 정상 스폰)
+  function isMeadowGroundId(id) {
+    if (!id) return false
+    if (id === 'minecraft:water' || id === 'minecraft:lava' || id === 'minecraft:ice' || id === 'minecraft:packed_ice') return false
+    if (id.indexOf('_leaves') > 0 || id.indexOf('_log') > 0 || id.indexOf('_wood') > 0 || id === 'minecraft:mushroom_stem') return false
+    if (isPassable(id)) return false
+    return true
+  }
+
+  // 초원(1구역) · 현재 외해 안전구역(모험가 마을 -1000,540) 밖 · 도로 밖 · 설 수 있는 지표인 자리인지
+  //   ※ 본섬 옛 안전구역 자리(-382,330) · 옛 캠프(-520,420)는 지금은 평범한 초원이다 — 제외하지 않는다.
   function spotOk(level, x, z, mobs, minSeparation, redMode) {
-    if (zoneOf(x, z) !== 1) return -1            // 초원 구역에만 (안전지대 0 · 숲 2 · 어두운 숲 3 · 늪지 4 제외)
-    if (inSafeZone(x, z)) return -1              // 안전구역 젠 금지
-    if (dist2(x, z, SAFE_X, SAFE_Z) < SPAWN_MIN_SAFE_DIST * SPAWN_MIN_SAFE_DIST) return -1
+    if (zoneOf(x, z) !== 1) return -1            // 초원 구역에만 (안전구역 0 · 숲 2 · 어두운 숲 3 · 늪지 4 제외)
+    if (inSafeZone(x, z)) return -1              // 현재 안전구역(외해 모험가 마을) 젠 금지 — 이것만
+    if (dist2(x, z, SAFE_X, SAFE_Z) < SPAWN_MIN_SAFE_DIST * SPAWN_MIN_SAFE_DIST) return -1   // 모험가 마을 주변 여유 반경(본섬과 무관)
     var W = world()
     if (!W || typeof W.starterHeightAt !== 'function') return -1
     if (typeof W.starterRoadDistance === 'function') {
@@ -278,7 +285,7 @@
     }
     var y = Number(W.starterHeightAt(x, z))
     if (!isFinite(y) || y < 64) return -1        // 연못·개울·협곡 바닥 제외
-    if (blockIdAt(level, x, y, z) !== 'minecraft:grass_block') return -1
+    if (!isMeadowGroundId(blockIdAt(level, x, y, z))) return -1
     if (!isPassable(blockIdAt(level, x, y + 1, z))) return -1
     if (!isPassable(blockIdAt(level, x, y + 2, z))) return -1
     var sep = minSeparation || MIN_SEPARATION
@@ -290,10 +297,10 @@
   }
 
   function summonNbt(red) {
+    // raks_mobs 엔티티 — CustomName 을 붙이지 않는다(언어 파일 이름 · 바닐라 흰 이름표 원천 차단).
     if (red) {
       return '{Tags:["' + RED_TAG + '"],' +
-        'PersistenceRequired:0b,Health:18f,' +
-        'CustomName:\'{"text":"붉은 포자쟁이"}\',CustomNameVisible:0b,' +
+        'PersistenceRequired:0b,Health:18f,CustomNameVisible:0b,' +
         'attributes:[' +
         '{id:"minecraft:generic.max_health",base:18d},' +
         '{id:"minecraft:generic.attack_damage",base:2d},' +
@@ -303,8 +310,7 @@
         ']}'
     }
     return '{Tags:["' + MOB_TAG + '"],' +
-      'PersistenceRequired:0b,Health:24f,' +
-      'CustomName:\'{"text":"갈색 포자쟁이"}\',CustomNameVisible:0b,' +
+      'PersistenceRequired:0b,Health:24f,CustomNameVisible:0b,' +
       'attributes:[' +
       '{id:"minecraft:generic.max_health",base:24d},' +
       '{id:"minecraft:generic.attack_damage",base:3d},' +

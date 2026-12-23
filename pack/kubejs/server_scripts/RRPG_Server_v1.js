@@ -3770,7 +3770,7 @@ function rrpgNotifyProtected(p) {
   var now = Date.now()
   if (RRPG_PROTECT_MSG_AT[key] && now - RRPG_PROTECT_MSG_AT[key] < 2000) return
   RRPG_PROTECT_MSG_AT[key] = now
-  try { p.tell('§c[RRPG] 사냥터 섬은 보호되고 있어요. (OP/크리에이티브만 편집할 수 있어요)') } catch (e0) {}
+  try { p.tell('§c[RRPG] 모험 월드에서는 크리에이티브일 때만 블록을 설치·파괴할 수 있어요.') } catch (e0) {}
 }
 
 function rrpgShouldProtectBlockEvent(event, mode) {
@@ -3790,9 +3790,22 @@ function rrpgShouldProtectBlockEvent(event, mode) {
     } catch (e4) {}
   }
   if (!inRrpg) return false
-  if (p && rrpgIsPrivileged(p)) return false
-  rrpgNotifyProtected(p)
+  // kubejs:rrpg 모험 월드 — 블록 설치·파괴는 OP 여부와 무관하게 오직 크리에이티브일 때만 허용
+  // (포탈·버튼·문 등 우클릭 상호작용은 BlockEvents.placed/broken 대상이 아니라 그대로 유지된다)
+  if (p) {
+    var creative = false
+    try { if (typeof p.isCreative === 'function' && p.isCreative()) creative = true } catch (eCr) {}
+    if (!creative) { rrpgNotifyProtected(p); return true }
+    return false
+  }
   return true
+}
+
+function rrpgIsCreativePlayerEntity(e) {
+  if (!e) return false
+  if (!rrpgIsPlayerEntity(e)) return false
+  try { return typeof e.isCreative === 'function' && !!e.isCreative() } catch (e0) {}
+  return false
 }
 
 function rrpgIsPrivilegedPlayerEntity(e) {
@@ -3812,7 +3825,8 @@ function rrpgOnExplosionDetonate(event) {
     try { src1 = explosion.getDirectSourceEntity() } catch (e2) {}
     try { src2 = explosion.getIndirectSourceEntity() } catch (e3) {}
   }
-  if (rrpgIsPrivilegedPlayerEntity(src1) || rrpgIsPrivilegedPlayerEntity(src2)) return false
+  // 폭발도 크리에이티브 플레이어가 일으킨 것만 허용 (몹·화염·TNT 등 블록 훼손 차단)
+  if (rrpgIsCreativePlayerEntity(src1) || rrpgIsCreativePlayerEntity(src2)) return false
   var cleared = false
   try {
     var list = event.getAffectedBlocks()

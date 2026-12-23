@@ -320,42 +320,36 @@
     return C.cream
   }
 
+  // 몹 상단 이름표 — 검정+금색 박스 제거. 투명 배경 위에 그림자 글씨(Lv.N 이름) + 얇은 체력바 + 수치만.
   function drawPlate(g, font, sx, sy, scale, name, mobLevel, hp, maxHp) {
     var hpText = Math.ceil(Math.max(0, hp)) + '/' + Math.ceil(Math.max(1, maxHp))
     var nameW = strWidth(font, name)
     var hpW = strWidth(font, hpText)
-    var barW = Math.max(44, nameW)
-    var w = Math.max(nameW, barW + 4 + hpW) + 8
-    var h = 24
+    var barMinW = 34
+    var totalW = Math.max(nameW, barMinW + 4 + hpW)
+    var h = 20
     try {
       g.pose().pushPose()
       g.pose().translate(Math.round(sx), Math.round(sy), 0)
       g.pose().scale(scale, scale, 1)
-      var x0 = -Math.round(w / 2)
+      var x0 = -Math.round(totalW / 2)
       var y0 = -h
-      // 배경 + 테두리
-      fillRect(g, x0 + 1, y0, w - 2, h, C.bg)
-      fillRect(g, x0, y0 + 1, w, h - 2, C.bg)
-      fillRect(g, x0 + 1, y0, w - 2, 1, C.border)
-      fillRect(g, x0 + 1, y0 + h - 1, w - 2, 1, C.border)
-      fillRect(g, x0, y0 + 1, 1, h - 2, C.border)
-      fillRect(g, x0 + w - 1, y0 + 1, 1, h - 2, C.border)
-      // 이름 (Lv. 부분만 위험도 색)
+      // ① 이름 — 배경 박스 없이 그림자 텍스트만 (Lv. 부분은 위험도 색)
       var lvPart = 'Lv.' + mobLevel
       var rest = name.substring(lvPart.length)
-      var tx = x0 + Math.round((w - nameW) / 2)
-      drawStr(g, font, lvPart, tx, y0 + 3, levelColor(mobLevel), true)
-      drawStr(g, font, rest, tx + strWidth(font, lvPart), y0 + 3, C.cream, true)
-      // 체력바 + 숫자
-      var bx = x0 + 4
-      var by = y0 + 14
-      var bw = w - 8 - hpW - 4
-      if (bw < 24) bw = 24
-      fillRect(g, bx, by, bw, 5, C.hpBg)
+      var tx = -Math.round(nameW / 2)
+      drawStr(g, font, lvPart, tx, y0, levelColor(mobLevel), true)
+      drawStr(g, font, rest, tx + strWidth(font, lvPart), y0, C.cream, true)
+      // ② 얇은 체력바(3px · 반투명 어두운 바탕) + 수치(그림자 텍스트)
+      var barW = totalW - hpW - 4
+      if (barW < barMinW) barW = barMinW
+      var bx = x0
+      var by = y0 + 11
+      fillRect(g, bx, by, barW, 3, (0x88000000 | 0))
       var ratio = maxHp > 0 ? Math.max(0, Math.min(1, hp / maxHp)) : 0
-      var fillW = Math.round((bw - 2) * ratio)
-      if (fillW > 0) fillRect(g, bx + 1, by + 1, fillW, 3, ratio <= 0.3 ? C.hpLow : C.hp)
-      drawStr(g, font, hpText, bx + bw + 4, by - 2, C.hpText, true)
+      var fillW = Math.round(barW * ratio)
+      if (fillW > 0) fillRect(g, bx, by, fillW, 3, ratio <= 0.3 ? C.hpLow : C.hp)
+      drawStr(g, font, hpText, bx + barW + 4, by - 3, C.hpText, true)
       g.pose().popPose()
     } catch (e) {
       try { g.pose().popPose() } catch (e2) {}

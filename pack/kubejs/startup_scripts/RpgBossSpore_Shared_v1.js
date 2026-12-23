@@ -3,7 +3,7 @@
 //
 // ── 무엇 ────────────────────────────────────────────────────────
 //   · 늪지(4구역) 동쪽 해안 보스 텔포진 (500, 38) → 외해 「균사체 심장부」 아레나(원형 r24 · 벽/배리어)로 입장.
-//   · 보스: minecraft:iron_golem + CustomName '균사체 포자 군주' (EMF 이름 규칙으로 전용 3D 모델 iron_golem2.jem)
+//   · 보스: raks_mobs:spore_lord (전용 모드 몹 · GeckoLib 3D 「균사체 공포 기사왕」 · Player 전용 타겟 · MAX_HEALTH 16000)
 //       HP 16,000(가상 풀 · 실제 엔티티 1024) · 방어 4 · 넉백 저항 0.8 · 철 주괴 회복 차단 · 블록 파괴 0
 //       태그 rrpg_boss · rrpg_boss_spore · persistentData raks_rpg_mob_level=20 / zone=4 / kind='boss'
 //   · 1페이즈(100→50%): 포자 내려찍기 · 균사 뿌리 휩쓸기 · 독포자 탄막
@@ -25,7 +25,7 @@ global.RpgBossSpore = (function () {
 
   // ── 보스 스펙 ───────────────────────────────────────────────────
   var BOSS = {
-    id: 'minecraft:iron_golem',
+    id: 'raks_mobs:spore_lord',
     name: '균사체 포자 군주',
     tag: 'rrpg_boss',
     tagBoss: 'rrpg_boss_spore',
@@ -78,29 +78,30 @@ global.RpgBossSpore = (function () {
   }
 
   // ── 패턴 정의 ───────────────────────────────────────────────────
-  //   cd = 재사용 대기(틱) · telegraph = 예고(틱) · 대미지/반경은 설계 시트(RRPG_늪지보스_포자군주_패턴설계.png) 값.
+  //   cd = 재사용 대기(틱) · telegraph = 예고(틱) · 대미지/반경은 설계 시트 값.
+  //   2026-12-24 회피 타이밍: 모든 패턴 예고 30틱(1.5초) 이상 · 지진 파동 간격도 30틱(1.5초) — 즉발/0.5초 미만 없음.
   var PAT = {
     slam: {
-      id: 'slam', name: '포자 내려찍기', phase: 1, cdTicks: 140, telegraph: 24,
+      id: 'slam', name: '포자 내려찍기', phase: 1, cdTicks: 140, telegraph: 30,
       radius: 4.0, damage: 9, knockUp: 1.2
     },
     sweep: {
-      id: 'sweep', name: '균사 뿌리 휩쓸기', phase: 1, cdTicks: 180, telegraph: 20,
+      id: 'sweep', name: '균사 뿌리 휩쓸기', phase: 1, cdTicks: 180, telegraph: 30,
       range: 7.0, halfAngleDeg: 60, damage: 7, knock: 2.2, slowTicks: 40
     },
     barrage: {
-      id: 'barrage', name: '독포자 탄막', phase: 1, cdTicks: 220, telegraph: 16,
+      id: 'barrage', name: '독포자 탄막', phase: 1, cdTicks: 220, telegraph: 30,
       waves: 3, waveGap: 10, perWave: 12, spreadStepDeg: 15, waveRotDeg: 15,
       damage: 4, speedPerTick: 11 / 20, range: 11, hitR: 0.9, poisonTicks: 60
     },
     summon: {
       // 2026-12-23 밸런스: 소환 쿨 500 → 760틱(38초, 2페이즈 쿨감 예외) · 동시 유지 상한 4 → 3마리
-      id: 'summon', name: '포자 소환', phase: 2, cdTicks: 760, telegraph: 14,
+      id: 'summon', name: '포자 소환', phase: 2, cdTicks: 760, telegraph: 30,
       maxAdds: 3, redSporelings: 2, zombies: 1, addLevel: 18, addHp: 60, addAtk: 5
     },
     quake: {
       // 반경 24 아레나에 맞춰 비례 확장(×1.71): 2.0~3.8 → 3.4~6.4 · 5.2~7.0 → 8.8~11.8 · 8.4~10.2 → 14.2~17.2
-      id: 'quake', name: '균사 지진', phase: 2, cdTicks: 280, telegraph: 16, waveGap: 18,
+      id: 'quake', name: '균사 지진', phase: 2, cdTicks: 280, telegraph: 30, waveGap: 30,
       rings: [[3.4, 6.4], [8.8, 11.8], [14.2, 17.2]], thickness: 3.0,
       damage: 8, slowTicks: 40
     },
@@ -113,7 +114,7 @@ global.RpgBossSpore = (function () {
   // 동시 사용 우선순위 (설계 시트): 광역 폭발 > 지진 > 소환 > 내려찍기 > 휩쓸기 > 탄막
   var PRIORITY_P1 = ['slam', 'sweep', 'barrage']
   var PRIORITY_P2 = ['nova', 'quake', 'summon', 'slam', 'sweep', 'barrage']
-  var PHASE2_CD_MULT = 0.8           // 2페이즈 쿨 20% 단축
+  var PHASE2_CD_MULT = 0.9           // 2페이즈 쿨 10% 단축 (회피 리듬 유지 — 과도한 가속 금지)
 
   // ── 파티클 색 (RGB 0~1) ─────────────────────────────────────────
   var COLORS = {

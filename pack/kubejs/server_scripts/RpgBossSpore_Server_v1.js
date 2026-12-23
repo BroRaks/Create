@@ -9,13 +9,13 @@
 //      거대 버섯 6그루 · 남쪽 퇴장 포탈. 처음 입장할 때 자동 생성한다(forceload 포함).
 //   2) 늪지 보스 텔포진 (500, 38) — 반경 4.5 안에 0.5초 서 있거나 우클릭하면
 //      파티원(16블록 안 · RRPG)과 함께 아레나로 입장한다.
-//   3) 보스 소환 — minecraft:iron_golem + CustomName '균사체 포자 군주' + CustomNameVisible:0b + 태그 rrpg_boss·rrpg_boss_spore
+//   3) 보스 소환 — raks_mobs:spore_lord (GeckoLib 「균사체 공포 기사왕」) + CustomName 없음(언어 이름) + CustomNameVisible:0b + 태그 rrpg_boss·rrpg_boss_spore
 //      + persistentData raks_rpg_mob_level=20 · raks_rpg_mob_zone=4 · raks_rpg_mob_kind='boss'
 //      · 가상 HP 16,000(raks_boss_hp/raks_boss_max_hp) — 실제 엔티티 최대 체력 1024(바닐라 상한)에 비율로 동기화
-//      · 방어 4 · 넉백 저항 0.8 · 철 주괴 회복 차단 · 블록 파괴 0.
+//      · 방어 4 · 넉백 저항 0.8 · 철 주괴 회복 차단 · 블록 파괴 0 · 보스 타겟은 Player.class 하나뿐(소환수·다른 몹 절대 공격 안 함).
 //      → RpgLevel 이름표·처치 경험치(보스 ×20) · RpgBossMeter 딜 미터가 그대로 연동된다.
 //   4) 1페이즈(100→50%): 포자 내려찍기(원형 r4.0) · 균사 뿌리 휩쓸기(전방 120° r7.0)
-//      · 독포자 탄막(방사형 12발 × 3파).
+//      · 독포자 탄막(3파). 문구 없이 장판·이펙트·전용 사운드로만 표현.
 //      2페이즈(50%→): 2초 무적 포효 + 진홍/네온 마젠타 파티클 전환 → 포자 소환(최대 3마리 · 쿨 38초 · 첫 소환 10초 뒤)
 //      · 균사 지진(연속 도넛 3중) · 광역 포자 폭발(전장 예고 2.5초 · 청록 안전 구역 3곳 r2.4).
 //   5) 보상 — 확정(균사체 포자 코어 1~2 · 강화석 8~12) + 확률(마력 결정·성공률 보석·파괴 방지석
@@ -54,6 +54,8 @@
   var PENDING_SPAWN_AT = -1
   var PAD_DWELL = {}
   var RETURN_QUEUE = []
+  // 플레이어별 보스전 입장 순간 좌표 { uuid: { dim, x, y, z, yaw, pitch } } — 복귀는 항상 이 자리로
+  var ENTRY_POS = {}
   var LAST_COOLDOWN_MSG = {}
   var ARENA_STAT = { built: 0, blocks: 0 }
   var LAST_END = { reason: '', tick: 0, at: 0 }
@@ -71,6 +73,8 @@
     try { return Java.loadClass(name) } catch (e) { return null }
   }
   var AttributesCls = loadClass('net.minecraft.world.entity.ai.attributes.Attributes')
+  var MobClz = null
+  try { MobClz = loadClass('net.minecraft.world.entity.Mob') } catch (eMobCls) { MobClz = null }
   var OperationCls = loadClass('net.minecraft.world.entity.ai.attributes.AttributeModifier$Operation')
   var ResourceLocationCls = loadClass('net.minecraft.resources.ResourceLocation')
   var BlockPosCls = loadClass('net.minecraft.core.BlockPos')
@@ -213,6 +217,46 @@
   function entityIdOf(ent) {
     try { return String(ent.type) } catch (e) {}
     return ''
+  }
+  function isMobEntity(ent) {
+    if (!ent || !MobClz) return false
+    try { return ent instanceof MobClz } catch (e1) { return false }
+  }
+  // ── 아레나 잡몹 차단 ────────────────────────────────────────────
+  function isBossProtected(ent) {
+    if (!ent) return false
+    return hasTag(ent, B.tag) || hasTag(ent, B.tagBoss) || hasTag(ent, B.tagAdd) || hasTag(ent, 'rrpg_boss_minion')
+  }
+  function inArenaClear(x, z, pad) {
+    var dx = Number(x) - AX, dz = Number(z) - AZ
+    if (!isFinite(dx) || !isFinite(dz)) return false
+    var r = A.r + (pad || 6)
+    return (dx * dx + dz * dz) <= r * r
+  }
+  function inArenaClearY(y) {
+    var v = Number(y)
+    if (!isFinite(v)) return true
+    return v >= AY - 6 && v <= AY + 48
+  }
+  // 아레나 반경(+6) 안의 보스·소환수가 아닌 모든 Mob 자동 제거
+  function purgeArenaJunk(server) {
+    var lv = server ? server.getLevel(DIM) : null
+    if (!lv) return 0
+    var all = allEntitiesOf(lv)
+    var n = 0
+    for (var i = 0; i < all.length; i++) {
+      var e = all[i]
+      if (!e || !alive(e)) continue
+      if (isPlayerLike(e)) continue
+      if (!isMobEntity(e)) continue
+      if (isBossProtected(e)) continue
+      var ex = Number(e.x), ey = Number(e.y), ez = Number(e.z)
+      if (!inArenaClear(ex, ez, 6)) continue
+      if (!inArenaClearY(ey)) continue
+      try { e.discard(); n++ } catch (eD) {}
+    }
+    if (n > 0) safe('arena_purge', function () { console.info(TAG + ' 아레나 반경 ' + (A.r + 6) + ' 안 잡몹 ' + n + '마리 자동 제거') })
+    return n
   }
 
   // ── 파티 (FTB Teams) ───────────────────────────────────────────
@@ -816,7 +860,8 @@
     } catch (e0) {}
     try { ent.addTag(B.tag) } catch (e1) {}
     try { ent.addTag(B.tagBoss) } catch (e2) {}
-    try { if (typeof ent.setCustomName === 'function') ent.setCustomName(Text.of(B.name)) } catch (e3) {}
+    // raks_mobs 엔티티 — CustomName 을 붙이지 않는다 (RPG HUD 는 getName() = 언어 파일 이름 사용)
+    try { if (typeof ent.setCustomName === 'function') ent.setCustomName(null) } catch (e3) {}
     try { if (typeof ent.setCustomNameVisible === 'function') ent.setCustomNameVisible(false) } catch (e3b) {}
     try { if (typeof ent.setPersistenceRequired === 'function') ent.setPersistenceRequired() } catch (e3c) {}
     // 새 보스 가상 체력 풀 초기화 (이미 값이 있으면 유지)
@@ -931,7 +976,8 @@
     var sx = AX + A.spawn.dx + 0.5
     var sy = AY + 1
     var sz = AZ + A.spawn.dz + 0.5
-    var nbt = '{Tags:["' + B.tag + '","' + B.tagBoss + '"],CustomName:\'{"text":"' + B.name + '"}\',CustomNameVisible:0b,PersistenceRequired:1b}'
+    // CustomName 없음 — raks_mobs 언어 파일 이름(균사체 포자 군주) 사용, 바닐라 흰 이름표 0%
+    var nbt = '{Tags:["' + B.tag + '","' + B.tagBoss + '"],CustomNameVisible:0b,PersistenceRequired:1b}'
     cmd(server, 'execute in ' + DIM + ' run summon ' + B.id + ' ' + sx + ' ' + sy + ' ' + sz + ' ' + nbt)
     var ent = findTaggedNear(level, B.tagBoss, sx, sy, sz, 8)
     if (!ent) {
@@ -968,8 +1014,9 @@
     }
     bossbarStart(server, [])
     refreshParticipants(server)
+    purgeArenaJunk(server)
     fxArena(server, { act: 'phase', phase: 1, title: B.name, sub: '4구역 늪지 · Lv.20 보스', color: 0xB07CFF }, 4)
-    playSoundAt(server.getLevel(DIM), 'ENTITY_IRON_GOLEM_ATTACK', 1.0, 0.6, AX, AY + 1, AZ)
+    playCustomAt(server, 'raks_mobs:spore_lord.attack', 1.3, 0.55, AX, AY + 2, AZ)
     return true
   }
   function spawnAndStart(server) {
@@ -1067,8 +1114,6 @@
       maxR = A.r - 2.5
       if (dd > maxR && dd > 1e-6) { ddx = ddx / dd * maxR; ddz = ddz / dd * maxR; tx = AX + ddx; tz = AZ + ddz }
       cast.data.cx = tx; cast.data.cz = tz
-      fxArena(server, { act: 'warn', title: def.name, sub: '원형 4.0블록 장판 — 밖으로!', color: 0xB07CFF }, 4)
-      actionBarArena(server, '§d[균사체 포자 군주] §f포자 내려찍기! 원형 장판을 벗어나세요.')
     } else if (type === 'sweep') {
       // 보스 실시간 위치 + 보스가 바라보는 전방(타겟 플레이어 쪽으로 조준) 120° 부채꼴
       yaw = 0
@@ -1093,14 +1138,10 @@
       cast.data.dirx = -Math.sin(rad)
       cast.data.dirz = Math.cos(rad)
       cast.data.dirRad = Math.atan2(cast.data.dirz, cast.data.dirx)
-      fxArena(server, { act: 'warn', title: def.name, sub: '전방 120° 부채꼴 — 보스 뒤·옆으로!', color: 0xB07CFF }, 4)
-      actionBarArena(server, '§d[균사체 포자 군주] §f균사 뿌리 휩쓸기! 전방 부채꼴을 피하세요.')
     } else if (type === 'barrage') {
       cast.data.shots = []
       cast.data.originY = by + 1.8      // 가슴 높이 = 보스 실시간 y + 1.8
       cast.endTick = cast.resolveTick + def.waveGap * (def.waves - 1) + 14
-      fxArena(server, { act: 'warn', title: def.name, sub: '방사형 12발 × 3파 — 탄 사이 빈틈으로!', color: 0xB07CFF }, 4)
-      actionBarArena(server, '§d[균사체 포자 군주] §f독포자 탄막! 12발이 3파로 퍼집니다.')
     } else if (type === 'summon') {
       // 보스 실시간 위치 주변 ±3~4B · 아레나 안 클램프 — 예고와 소환이 같은 자리를 쓴다
       spots = []
@@ -1114,15 +1155,11 @@
         spots.push({ x: sp.x, z: sp.z })
       }
       cast.data.spots = spots
-      fxArena(server, { act: 'warn', title: def.name, sub: '붉은 포자쟁이 · 늪지 좀비 소환', color: 0xFF3D8E }, 4)
-      actionBarArena(server, '§c[균사체 포자 군주] §f포자 소환 — 소환수를 정리하세요!')
     } else if (type === 'quake') {
       // 보스 실시간 위치 중심 (장판 좌표만 아레나 r24 안으로 클램프)
       cast.data.cx = bx; cast.data.cz = bz
       var last = def.rings.length - 1
       cast.endTick = cast.resolveTick + def.waveGap * last + 2
-      fxArena(server, { act: 'warn', title: def.name, sub: '연속 도넛 장판 3중 — 틈으로!', color: 0xFF3D8E }, 4)
-      actionBarArena(server, '§c[균사체 포자 군주] §f균사 지진! 도넛 3중 장판이 밀려옵니다.')
     } else if (type === 'nova') {
       // 전장(반경 24) 전체 위험 · 청록 안전 구역 3곳은 아레나 안쪽 서로 충분히 떨어진 곳
       safe = []
@@ -1137,16 +1174,33 @@
       }
       cast.data.safe = safe
       cast.data.burstSeed = Math.floor(Math.random() * 1000)
-      fxArena(server, { act: 'warn', title: def.name, sub: '2.5초 안에 청록 안전 구역으로!', color: 0xFF3D8E }, 4)
-      actionBarArena(server, '§c[균사체 포자 군주] §f광역 포자 폭발! 청록 원 안으로 즉시 이동!')
     }
     FIGHT.cast = cast
-    playSoundAt(server.getLevel(DIM), 'ENTITY_IRON_GOLEM_HURT', 1.0, type === 'nova' ? 0.5 : 0.8, bx, AY + 1, bz)
+    // 패턴 예고 문구 없음 — 바닥 장판·이펙트·전용 사운드로만 표현
+    bossCastSound(server, type, bx, AY + 1.5, bz)
     return cast
   }
-  function actionBarArena(server, text) {
-    var list = arenaPlayers(server, 4)
-    for (var i = 0; i < list.length; i++) actionBar(list[i], text)
+  // 패턴별 전용 시작 사운드 (좀비·피글린·철골렘 소리 0%)
+  var CAST_SOUND = {
+    slam: ['raks_mobs:spore_lord.step', 0.7, 0.9],
+    sweep: ['raks_mobs:spore_lord.attack', 0.85, 1.15],
+    barrage: ['raks_mobs:red_sporeling.attack', 0.8, 0.8],
+    summon: ['raks_mobs:brown_sporeling.ambient', 0.9, 0.7],
+    quake: ['raks_mobs:spore_lord.step', 0.85, 0.62],
+    nova: ['raks_mobs:spore_lord.ambient', 1.0, 0.7]
+  }
+  function bossCastSound(server, type, x, y, z) {
+    var d = CAST_SOUND[type]
+    if (!d) return
+    playCustomAt(server, d[0], d[1], d[2], x, y, z)
+  }
+  function playCustomAt(server, soundId, volume, pitch, x, y, z) {
+    var srv = server
+    if (!srv && FIGHT) srv = FIGHT.server
+    if (!srv) return
+    var px = Math.round(Number(x)), py = Math.round(Number(y)), pz = Math.round(Number(z))
+    if (!isFinite(px) || !isFinite(py) || !isFinite(pz)) { px = AX; py = AY + 1; pz = AZ }
+    cmd(srv, 'execute in ' + DIM + ' run playsound ' + soundId + ' hostile @a[x=' + px + ',y=' + py + ',z=' + pz + ',distance=80] ' + px + ' ' + py + ' ' + pz + ' ' + volume + ' ' + pitch)
   }
 
   // ── 피해 · 상태이상 ────────────────────────────────────────────
@@ -1230,7 +1284,7 @@
         half = def.halfAngleDeg * DEG
         swx = cast.data.bx; swz = cast.data.bz     // 시전 시작 시점의 보스 실시간 위치
         if (elapsed % 2 === 0) {
-          // 전방 120° 부채꼴 — 보스 발치 기준 고대비 부채꼴 링 + 내부 + 외곽 기둥
+          // 부채꼴 장판 — 보스 발치 기준 고대비 부채꼴 링 + 내부 + 외곽 기둥
           teleFan(level, swx, swz, def.range, half, cast.data.dirRad, c1, 2.8, { flame: (cast.phase === 2 ? 'SOUL' : 'FLAME'), clamp: true })
         }
         if (now >= cast.resolveTick) {
@@ -1249,7 +1303,7 @@
           }
           teleFan(level, swx, swz, def.range * 0.97, half, cast.data.dirRad, c2, 3.0, { flame: 'CRIT', clamp: true })
           teleFan(level, swx, swz, def.range * 0.6, half, cast.data.dirRad, COL.p2b, 2.6, { flame: 'SOUL', clamp: true })
-          playSoundAt(level, 'ENTITY_IRON_GOLEM_ATTACK', 1.0, 0.7, swx, AY + 1, swz)
+          playCustomAt(server, 'raks_mobs:spore_lord.attack', 1.0, 1.25, swx, AY + 1, swz)
           cast.endTick = now
         }
       }
@@ -1369,7 +1423,7 @@
             dustPoint(level, sp.x, AY + 0.6, sp.z, COL.p2b, 2.4, 'SOUL_FIRE_FLAME')
             dustPoint(level, sp.x, AY + 1.2, sp.z, COL.p2a, 2.2, 'WITCH')
           }
-          playSoundAt(level, 'ENTITY_IRON_GOLEM_STEP', 1.2, 0.5, qcx, AY + 0.5, qcz)
+          playCustomAt(server, 'raks_mobs:spore_lord.step', 1.4, 0.6, qcx, AY + 0.5, qcz)
           fxArena(server, { act: 'shake', power: 0.8, ms: 260 }, 4)
         }
       }
@@ -1405,12 +1459,10 @@
               if (dist2(p.x, p.z, safe[sidx].x, safe[sidx].z) <= safe[sidx].r * safe[sidx].r) { isSafe = true; break }
             }
             if (isSafe) {
-              actionBar(p, '§b[안전 구역] §f포자 폭발을 버텨냈습니다!')
               dustBurst(level, p.x, AY + 0.7, p.z, 10, COL.safeEdge, 2.4, 0.5, 'GLOW')
             } else {
               damagePlayer(p, def.damage, FIGHT ? FIGHT.boss : null)
               poisonPlayer(server, p, def.poisonTicks, 1)
-              actionBar(p, '§c[균사체 포자 군주] §f광역 포자 폭발에 휩쓸렸습니다!')
             }
           }
           dustBurst(level, AX, AY + 0.8, AZ, 70, COL.p2b, 2.8, 11, 'WITCH')
@@ -1430,22 +1482,18 @@
     slowPlayer(server, p, def.slowTicks)
   }
 
-  // 포자 소환 — 붉은 포자쟁이(minecraft:husk) 2 + 늪지 좀비(minecraft:zombie) 1 (생존 최대 3마리)
-  //   2026-12-23: 삭제 예정 모드 엔티티 대신 바닐라 husk + CustomName '붉은 포자쟁이' + CustomNameVisible:0b
-  //   (새 EMF 붉은 포자쟁이 3D 모델이 CustomName 으로 자동 매칭된다)
+  // 포자 소환 — 붉은 포자쟁이(raks_mobs:red_sporeling) 2 + 늪지 좀비(minecraft:zombie) 1 (생존 최대 3마리)
+  //   소환수 태그: rrpg_boss_add · rrpg_boss_minion · rrpg_zone_spawn (전역 자연스폰 차단에서 허용)
   function doSummon(server, cast) {
     var def = PAT.summon
     var level = server.getLevel(DIM)
     if (!level) return 0
     var aliveNow = aliveAddCount(level)
     var room = def.maxAdds - aliveNow
-    if (room <= 0) {
-      actionBarArena(server, '§7[균사체 포자 군주] 소환수 상한(' + def.maxAdds + '마리) — 더 소환하지 않습니다.')
-      return 0
-    }
+    if (room <= 0) return 0
     var plan = []
     var i
-    for (i = 0; i < def.redSporelings && plan.length < room; i++) plan.push({ mob: 'minecraft:husk', name: '붉은 포자쟁이', red: true })
+    for (i = 0; i < def.redSporelings && plan.length < room; i++) plan.push({ mob: 'raks_mobs:red_sporeling', name: '', red: true })
     for (i = 0; i < def.zombies && plan.length < room; i++) plan.push({ mob: 'minecraft:zombie', name: '늪지 좀비', red: false })
     var spots = (cast && cast.data && cast.data.spots) ? cast.data.spots : []
     var bx = (cast && cast.data) ? Number(cast.data.bx) : AX
@@ -1466,12 +1514,13 @@
       cpt = clampArena(nx, nz, 2.0)
       nx = cpt.x; nz = cpt.z
       if (plan[i].red) {
-        nbt = '{Tags:["' + B.tagAdd + '","rrpg_zone_spawn"],' +
-          'CustomName:\'{"text":"' + plan[i].name + '"}\',CustomNameVisible:0b,PersistenceRequired:1b,' +
+        // raks_mobs:red_sporeling — CustomName 없음(언어 이름 '붉은 포자쟁이')
+        nbt = '{Tags:["' + B.tagAdd + '","rrpg_boss_minion","rrpg_zone_spawn"],' +
+          'CustomNameVisible:0b,PersistenceRequired:1b,' +
           'attributes:[{id:"minecraft:generic.max_health",base:' + def.addHp + 'd},{id:"minecraft:generic.attack_damage",base:' + def.addAtk + 'd},' +
           '{id:"minecraft:generic.movement_speed",base:0.28d}]}'
       } else {
-        nbt = '{Tags:["' + B.tagAdd + '","rrpg_zone_spawn"],' +
+        nbt = '{Tags:["' + B.tagAdd + '","rrpg_boss_minion","rrpg_zone_spawn"],' +
           'CustomName:\'{"text":"' + plan[i].name + '"}\',CustomNameVisible:0b,PersistenceRequired:1b,' +
           'attributes:[{id:"minecraft:generic.max_health",base:' + def.addHp + 'd},{id:"minecraft:generic.attack_damage",base:' + def.addAtk + 'd},' +
           '{id:"minecraft:generic.movement_speed",base:0.26d}]}'
@@ -1489,7 +1538,6 @@
       }
     }
     dustBurst(level, spots.length ? spots[0].x : bx, AY + 0.6, spots.length ? spots[0].z : bz, 30, COL.p2b, 2.4, 5, 'WITCH')
-    if (added > 0) actionBarArena(server, '§c[균사체 포자 군주] §f소환수 ' + added + '마리가 나타났습니다!')
     return added
   }
 
@@ -1542,7 +1590,7 @@
       if (!alive(p)) continue
       if (!S.inExit(p.x, p.z, 0)) continue
       tpToPad(server, p)
-      actionBar(p, '§b[퇴장 포탈] §f텔포진으로 복귀했습니다.')
+      actionBar(p, '§b[퇴장] §f입장했던 자리로 복귀했습니다.')
     }
   }
   function tickFight(server) {
@@ -1565,7 +1613,7 @@
       if (!FIGHT) return
       bossbarUpdate(server)
     }
-    if (TICK % 20 === 0) ensureBossStats(boss)
+    if (TICK % 20 === 0) { ensureBossStats(boss); purgeArenaJunk(server) }
     if (FIGHT.cast) {
       progressCast(server, FIGHT.cast)
       if (FIGHT.cast && TICK >= FIGHT.cast.endTick) {
@@ -1672,7 +1720,7 @@
       tell(p, '§d§l══════ 균사체 포자 군주 처치 ══════')
       if (isFirst) tell(p, '§6[첫 처치 확정 보상] §f' + txt)
       else tell(p, '§f보상: ' + txt)
-      actionBar(p, '§d[균사체 포자 군주] §f처치 완료! 잠시 후 텔포진으로 복귀합니다.')
+      actionBar(p, '§d[균사체 포자 군주] §f처치 완료! 잠시 후 입장했던 자리로 복귀합니다.')
       fxTo(p, { act: 'victory', title: '균사체 포자 군주 처치', sub: '4구역 늪지 보스 격파', color: 0xFFD36A })
     }
     if (isFirst && winners.length > 0) {
@@ -1710,10 +1758,10 @@
     var i, p
     for (i = 0; i < list.length; i++) names.push(nameOf(list[i]))
     if (reason === 'timeout') {
-      fxArenaRaw(list, { act: 'timeout', title: '제한 시간 초과', sub: '보스가 물러났습니다 — 텔포진으로 복귀', color: 0xFF6B6B })
+      fxArenaRaw(list, { act: 'timeout', title: '제한 시간 초과', sub: '보스가 물러났습니다 — 입장했던 자리로 복귀', color: 0xFF6B6B })
       for (i = 0; i < list.length; i++) {
         p = list[i]
-        tell(p, '§e[균사체 포자 군주] 제한 시간 8분을 넘겨 보스가 물러났습니다. 텔포진으로 복귀합니다.')
+        tell(p, '§e[균사체 포자 군주] 제한 시간 8분을 넘겨 보스가 물러났습니다. 입장했던 자리로 복귀합니다.')
       }
       if (names.length > 0) RETURN_QUEUE.push({ atTick: TICK + 10, names: names })
     } else if (reason === 'wipe') {
@@ -1734,6 +1782,7 @@
     COOLDOWN_UNTIL = 0
     RETURN_QUEUE = []
     PAD_DWELL = {}
+    ENTRY_POS = {}
     var level = server ? server.getLevel(DIM) : null
     var n = 0
     if (level) {
@@ -1752,11 +1801,97 @@
     var ez = AZ + A.entry.dz + 0.5
     return cmd(server, 'execute in ' + DIM + ' run tp ' + nameOf(p) + ' ' + ex + ' ' + ey + ' ' + ez + ' 180 0')
   }
+  // ── 복귀 좌표: 플레이어가 보스전에 입장한 순간의 정확한 위치(per-player) ──
+  function entryKeyOf(p) { return uuidStr(p) || nameOf(p) }
+  function captureEntryPos(p) {
+    if (!p) return false
+    var u = entryKeyOf(p)
+    if (!u) return false
+    var x = Number(p.x), y = Number(p.y), z = Number(p.z)
+    if (!isFinite(x) || !isFinite(y) || !isFinite(z)) return false
+    var yaw = 0, pitch = 0
+    try { yaw = Number(p.getYaw()) } catch (e0) { try { yaw = Number(p.getYRot()) } catch (e1) {} }
+    try { pitch = Number(p.getPitch()) } catch (e2) { try { pitch = Number(p.getXRot()) } catch (e3) {} }
+    if (!isFinite(yaw)) yaw = 0
+    if (!isFinite(pitch)) pitch = 0
+    ENTRY_POS[u] = { dim: entityDimId(p) || DIM, x: x, y: y, z: z, yaw: yaw, pitch: pitch }
+    return true
+  }
+  function clearEntryPos(p) {
+    try { delete ENTRY_POS[entryKeyOf(p)] } catch (e) {}
+  }
+  function bossBlockIdAt(level, x, y, z) {
+    try {
+      var b = level.getBlock(x, y, z)
+      if (b) {
+        var id = String(b.id)
+        var cut = id.indexOf('[')
+        if (cut > 0) id = id.substring(0, cut)
+        if (id && id.indexOf(':') > 0) return id
+      }
+    } catch (e) {}
+    return ''
+  }
+  function passableId(id) {
+    if (!id) return false
+    if (id === 'minecraft:air' || id === 'minecraft:cave_air' || id === 'minecraft:void_air') return true
+    return id === 'minecraft:short_grass' || id === 'minecraft:tall_grass' || id === 'minecraft:fern' || id === 'minecraft:large_fern' ||
+      id === 'minecraft:vine' || id === 'minecraft:glow_lichen' || id === 'minecraft:moss_carpet' || id === 'minecraft:snow' ||
+      id === 'minecraft:dandelion' || id === 'minecraft:poppy' || id === 'minecraft:blue_orchid' || id === 'minecraft:oxeye_daisy' ||
+      id === 'minecraft:cornflower' || id === 'minecraft:pink_petals' || id === 'minecraft:red_mushroom' || id === 'minecraft:brown_mushroom' ||
+      id === 'minecraft:dead_bush' || id.indexOf('_tulip') > 0 || id.indexOf('_flower') > 0
+  }
+  function spotFree(level, x, y, z) {
+    if (!level) return false
+    var bx = Math.floor(x), by = Math.floor(y), bz = Math.floor(z)
+    var a = bossBlockIdAt(level, bx, by, bz)
+    var b = bossBlockIdAt(level, bx, by + 1, bz)
+    if (a && !passableId(a)) return false
+    if (b && !passableId(b)) return false
+    return true
+  }
+  // 저장 좌표가 없거나 막혔을 때만 — 실제 지표면을 아래로 훑어 위 2칸이 빈 안전 Y 를 찾는다
+  function surfaceSafeY(level, x, z) {
+    if (!level) return -1
+    var bx = Math.floor(x), bz = Math.floor(z)
+    for (var y = 300; y >= -60; y--) {
+      var id = bossBlockIdAt(level, bx, y, bz)
+      if (!id) continue
+      if (id === 'minecraft:air' || id === 'minecraft:cave_air' || id === 'minecraft:void_air') continue
+      if (id === 'minecraft:water' || id === 'minecraft:lava' || id === 'minecraft:kelp' || id === 'minecraft:kelp_plant' || id === 'minecraft:seagrass' || id === 'minecraft:tall_seagrass') continue
+      if (passableId(id)) continue
+      if (passableId(bossBlockIdAt(level, bx, y + 1, bz)) && passableId(bossBlockIdAt(level, bx, y + 2, bz))) return y + 1
+    }
+    return -1
+  }
+  // 복귀: ① 입장 순간 저장 좌표(정확한 자리) → ② 저장값 없음/막힘일 때만 지표면 안전 Y 폴백
   function tpToPad(server, p) {
     if (!p) return false
+    var u = entryKeyOf(p)
+    var e = ENTRY_POS[u]
+    var mainLv = server ? server.getLevel(DIM) : null
+    if (!mainLv && FIGHT && FIGHT.server) mainLv = FIGHT.server.getLevel(DIM)
+    if (e && isFinite(e.x) && isFinite(e.y) && isFinite(e.z)) {
+      var tdim = e.dim || DIM
+      var lv2 = null
+      try { lv2 = server ? server.getLevel(tdim) : null } catch (eLv) { lv2 = null }
+      if (!lv2 && tdim === DIM) lv2 = mainLv
+      if (lv2 && spotFree(lv2, e.x, e.y, e.z)) {
+        var okTp = cmd(server, 'execute in ' + tdim + ' run tp ' + nameOf(p) + ' ' + e.x + ' ' + e.y + ' ' + e.z + ' ' + e.yaw + ' ' + e.pitch)
+        clearEntryPos(p)
+        return okTp
+      }
+    }
+    // 폴백 — 텔포진 자리의 실제 지표면
     var ps = S.padSpot()
-    var y = AY + 1
-    return cmd(server, 'execute in ' + DIM + ' run tp ' + nameOf(p) + ' ' + (ps.x + 0.5) + ' ' + y + ' ' + (Number(ps.z) + 0.5) + ' 0 0')
+    var px = Number(ps.x) + 0.5
+    var pz = Number(ps.z) + 0.5
+    var y = -1
+    if (mainLv) y = surfaceSafeY(mainLv, px, pz)
+    if (!(y > 0)) y = AY + 1
+    var r = cmd(server, 'execute in ' + DIM + ' run tp ' + nameOf(p) + ' ' + px + ' ' + y + ' ' + pz + ' 0 0')
+    clearEntryPos(p)
+    return r
   }
   function processReturns(server) {
     if (!RETURN_QUEUE.length) return
@@ -1790,6 +1925,7 @@
     var group = partyNear(server, p, 16)
     var i
     for (i = 0; i < group.length; i++) {
+      captureEntryPos(group[i])   // 입장 바로 그 순간의 dim·x·y·z·yaw·pitch 저장 → 복귀는 항상 이 자리로
       tpToArena(server, group[i])
       fxTo(group[i], { act: 'enter', title: '균사체 심장부', sub: '균사체 포자 군주', color: 0xB07CFF })
       tell(group[i], '§5[균사체 심장부] §f균사체 포자 군주가 깨어납니다…')
@@ -1798,6 +1934,7 @@
     return true
   }
   function tickIdle(server) {
+    if (TICK % 100 === 0) purgeArenaJunk(server)
     var players = playersOf(server)
     var ps = S.padSpot()
     var i, p, u, d
@@ -1827,7 +1964,7 @@
         PAD_DWELL[u] = 0
         if (S.inExit(p.x, p.z, 0)) {
           tpToPad(server, p)
-          actionBar(p, '§b[퇴장 포탈] §f텔포진으로 복귀했습니다.')
+          actionBar(p, '§b[퇴장] §f입장했던 자리로 복귀했습니다.')
         }
       }
     }
@@ -1937,6 +2074,7 @@
         COOLDOWN_UNTIL = 0
         PENDING_SPAWN_AT = -1
         RETURN_QUEUE = []
+        ENTRY_POS = {}
         // 재시작 시 구버전(r14) 아레나를 새 r24 + 벽/배리어 아레나로 자동 확장
         safe('loaded_arena', function () { ensureArena(server) })
       } catch (eL) { warnOnce('loaded', eL) }
@@ -1966,6 +2104,57 @@
       } catch (eT) { warnOnce('tick', eT) }
     })
   } catch (eRegTick) { console.error(TAG + ' ServerEvents.tick 등록 실패: ' + eRegTick) }
+
+  // ── 아레나 자연 스폰 차단 (보스 스크립트 자체 방어) ──────────────
+  //   아레나 반경 r+6 안에서는 보스(rrpg_boss)·소환수(rrpg_boss_add/rrpg_boss_minion)만 허용.
+  try {
+    EntityEvents.checkSpawn(function (event) {
+      var block = false
+      try {
+        if (!event) return
+        var ent = null
+        try { ent = event.entity } catch (e0) {}
+        if (ent == null) { try { ent = event.getEntity() } catch (e1) {} }
+        if (!ent) return
+        if (entityDimId(ent) !== DIM) return
+        if (isPlayerLike(ent)) return
+        if (!isMobEntity(ent)) return
+        if (isBossProtected(ent)) return
+        var ex = Number(ent.x), ey = Number(ent.y), ez = Number(ent.z)
+        if (!inArenaClear(ex, ez, 6)) return
+        if (!inArenaClearY(ey)) return
+        var st = ''
+        try { st = String(event.type || event.getType() || '').toUpperCase() } catch (eT) {}
+        if (st === 'COMMAND' || st === 'SPAWN_EGG') return
+        block = true
+      } catch (eG) { warnOnce('arena_checkSpawn', eG) }
+      if (block) event.cancel()
+    })
+  } catch (eRegArenaCS) { console.error(TAG + ' 아레나 checkSpawn 등록 실패: ' + eRegArenaCS) }
+
+  try {
+    EntityEvents.spawned(function (event) {
+      var block = false
+      try {
+        var ent = null
+        try { ent = event.entity } catch (e0) {}
+        if (ent == null) { try { ent = event.getEntity() } catch (e1) {} }
+        if (!ent) return
+        var lv = null
+        try { lv = event.level } catch (e2) {}
+        if (!lv) { try { lv = ent.level } catch (e3) {} }
+        if (levelDimId(lv) !== DIM) return
+        if (isPlayerLike(ent)) return
+        if (!isMobEntity(ent)) return
+        if (isBossProtected(ent)) return
+        var ex = Number(ent.x), ey = Number(ent.y), ez = Number(ent.z)
+        if (!inArenaClear(ex, ez, 6)) return
+        if (!inArenaClearY(ey)) return
+        block = true
+      } catch (eS) { warnOnce('arena_spawned', eS) }
+      if (block) event.cancel()
+    })
+  } catch (eRegArenaSp) { console.error(TAG + ' 아레나 spawned 등록 실패: ' + eRegArenaSp) }
 
   try {
     EntityEvents.death(function (event) {
@@ -2094,7 +2283,7 @@
           var srv2 = null
           try { srv2 = p.server } catch (e2) {}
           tpToPad(srv2, p)
-          actionBar(p, '§b[퇴장 포탈] §f텔포진으로 복귀했습니다.')
+          actionBar(p, '§b[퇴장] §f입장했던 자리로 복귀했습니다.')
         }
       } catch (eB) { warnOnce('rightclick', eB) }
     })
@@ -2144,9 +2333,21 @@
         try { ctx.source.sendSuccess(Text.of(t), false); return } catch (e0) {}
         try { ctx.source.sendSystemMessage(Text.of(t)); return } catch (e1) {}
       }
+      var opReq = function (source) { return op(source) }
       var root = C.literal('RRPG보스')
-      root.requires(function (source) { return op(source) })
-      root.then(C.literal('소환').executes(function (ctx) {
+      root.then(C.literal('나가기').executes(function (ctx) {
+        var server = cmdServer(ctx)
+        var p = cmdSource(ctx)
+        if (!server || !p) return 0
+        if (entityDimId(p) !== DIM || !S.inArena(p.x, p.z, 6)) {
+          reply(ctx, '§e[RRPG보스] 아레나 안에 있을 때만 나갈 수 있습니다.')
+          return 0
+        }
+        tpToPad(server, p)
+        tell(p, '§b[균사체 심장부] §f입장했던 자리로 돌아왔습니다.')
+        return 1
+      }))
+      root.then(C.literal('소환').requires(opReq).executes(function (ctx) {
         var server = cmdServer(ctx)
         if (!server) return 0
         if (FIGHT) { reply(ctx, '§e[RRPG보스] 이미 전투 중입니다.'); return 0 }
@@ -2158,7 +2359,7 @@
         reply(ctx, '§a[RRPG보스] 균사체 포자 군주를 소환했습니다. (' + AX + ',' + (AY + 1) + ',' + AZ + ')')
         return 1
       }))
-      root.then(C.literal('입장').executes(function (ctx) {
+      root.then(C.literal('입장').requires(opReq).executes(function (ctx) {
         var server = cmdServer(ctx)
         var p = cmdSource(ctx)
         if (!server || !p) return 0
@@ -2172,14 +2373,14 @@
         reply(ctx, '§a[RRPG보스] 「균사체 심장부」로 이동했습니다.')
         return 1
       }))
-      root.then(C.literal('정리').executes(function (ctx) {
+      root.then(C.literal('정리').requires(opReq).executes(function (ctx) {
         var server = cmdServer(ctx)
         if (!server) return 0
         var n = cleanupAll(server)
         reply(ctx, '§a[RRPG보스] 정리 완료 — 보스·소환수 ' + n + '개체 제거, 보스바 제거, 재사용 대기 초기화.')
         return 1
       }))
-      root.then(C.literal('상태').executes(function (ctx) {
+      root.then(C.literal('상태').requires(opReq).executes(function (ctx) {
         var server = cmdServer(ctx)
         var txt = statusText(server)
         reply(ctx, txt)
@@ -2209,6 +2410,10 @@
     enterArena: enterArena,
     tpToPad: tpToPad,
     tpToArena: tpToArena,
+    entryPos: function () { return ENTRY_POS },
+    captureEntryPos: captureEntryPos,
+    purgeArenaJunk: purgeArenaJunk,
+    surfaceSafeY: surfaceSafeY,
     choosePattern: choosePattern,
     startCast: startCast,
     progressCast: progressCast,
@@ -2234,5 +2439,5 @@
   }
   try { S.srv = API } catch (eApi) { warnOnce('api', eApi) }
 
-  console.info(TAG + ' 로드 완료 — 균사체 포자 군주(Lv.20 · 가상 HP 16,000 / 실제 HP 1024) · 텔포진(' + psText() + ') → 균사체 심장부(' + AX + ',' + AY + ',' + AZ + ' · r' + A.r + ' + 벽/배리어) · 패턴 6종 · /RRPG보스 소환·입장·정리·상태')
+  console.info(TAG + ' 로드 완료 — 균사체 포자 군주 raks_mobs:spore_lord(Lv.20 · 가상 HP 16,000 / 실제 HP 1024) · 텔포진(' + psText() + ') → 균사체 심장부(' + AX + ',' + AY + ',' + AZ + ' · r' + A.r + ' + 벽/배리어) · 패턴 6종(문구 없음) · 아레나 잡몹 차단 · 입장 좌표 복귀 · /RRPG보스 나가기·소환·입장·정리·상태')
 })()

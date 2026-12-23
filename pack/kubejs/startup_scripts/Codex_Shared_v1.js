@@ -71,7 +71,7 @@ global.CodexCore = (function () {
   // ── 구역별 몬스터 — 실제 팩 데이터 ───────────────────────────────
   //   출처: server_scripts/RRPG_MeadowMushroomSpawn_Server_v1.js (소환 수치·간격·상한)
   //         server_scripts/RpgLevel_Server_v1.js (구역 레벨 · 붉은 포자쟁이 Lv.2~4 보정)
-  //   2026-12-23 cnb 모드 제거 → 바닐라 베이스(zombified_piglin · husk) + EMF 이름 규칙 커스텀 버섯 몹
+  //   2026-12-24 raks_mobs 전용 모드 몹(GeckoLib) 전환 — 갈색/붉은 포자쟁이 = raks_mobs:brown_sporeling / red_sporeling
   //         startup_scripts/RRPG_World_Shared_v1.js (구역 1 초원만)
   //   ※ RRPG 차원은 자연 스폰이 차단되어 있고(InControl · RpgModSpawnBlock), 지금은
   //      초원 1구역의 포자쟁이 2종만 스크립트로 배치되어 있다. 없는 몬스터를 지어내지 않는다.
@@ -79,18 +79,18 @@ global.CodexCore = (function () {
   var ZONE_MONSTERS = {
     1: [
       {
-        id: 'minecraft:zombified_piglin', variant: 'brown', name: '갈색 포자쟁이', kind: 'friendly', kindLabel: '우호',
+        id: 'raks_mobs:brown_sporeling', variant: 'brown', name: '갈색 포자쟁이', kind: 'friendly', kindLabel: '우호',
         lvText: 'Lv.1~4', hp: 24, atk: 3, armor: 0, speed: 0.2, follow: 24,
         spawn: '5초마다 1마리 · 초원 전체 24마리 · 플레이어 주변 6마리',
         spacing: '서로 16칸 이상 · 플레이어 26~44칸 링',
-        note: '자체 커스텀 버섯 몹(EMF) · 먼저 공격하지 않아요 · 햇빛에 타지 않음'
+        note: '전용 모드 몹 raks_mobs(GeckoLib 3D · 전용 사운드) · 먼저 공격하지 않아요 · 햇빛에 타지 않음'
       },
       {
-        id: 'minecraft:husk', variant: 'red', name: '붉은 포자쟁이', kind: 'hostile', kindLabel: '선공',
+        id: 'raks_mobs:red_sporeling', variant: 'red', name: '붉은 포자쟁이', kind: 'hostile', kindLabel: '선공',
         lvText: 'Lv.2~4', hp: 18, atk: 2, armor: 0, speed: 0.2, follow: 32,
         spawn: '30초마다 1마리 · 초원 전체 3마리 · 플레이어 주변 1마리',
         spacing: '붉은끼리 32칸 · 갈색과 12칸 이상 · 플레이어 20~30칸 링',
-        note: '자체 커스텀 버섯 몹(EMF) · 먼저 공격하는 선공 · 햇빛에 타지 않음 · 안전지대에 들어오면 1초 점검에서 제거'
+        note: '전용 모드 몹 raks_mobs(GeckoLib 3D · 독 공격) · 먼저 공격하는 선공 · 안전지대에 들어오면 1초 점검에서 제거'
       }
     ]
   }

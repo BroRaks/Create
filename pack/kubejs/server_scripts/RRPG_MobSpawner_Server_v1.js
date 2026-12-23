@@ -12,13 +12,22 @@
 //   · 각 구역에 플레이어가 있을 때만, 그 플레이어 주변 20~42블록 링에서 자리를 골라
 //     그 구역 레벨/테마에 맞는 몹 1마리를 소환한다(2초에 1마리 시도).
 //   · 구역별 테마 · 바닥 · 몹 (2026-12-23 바닐라 베이스 자체 몹 전환 — 몬스터 모드 22종 제거)
-//       2구역 숲(Lv.5~9)          — moss_block   · 숲 좀비/숲 해골/숲 거미/숲 독거미 + 숲 늑대 · 숲 여우 · 숲 곰(EMF) · 숲 멧돼지(EMF)
+//       2구역 숲(Lv.5~9)          — moss_block   · 숲 좀비/숲 해골/숲 거미/숲 독거미 + 숲 늑대 · 숲 여우 · 숲 곰(raks_mobs) · 숲 멧돼지(raks_mobs)
 //       3구역 어두운 숲(Lv.10~14) — podzol       · 어둠 좀비/어둠 해골/어둠 거미/맹독 거미/어둠 마녀 + 이끼 해골(bogged)
 //       4구역 늪지(Lv.15~20)      — mycelium     · 늪지 좀비/늪지 해골(bogged)/늪지 익사자/늪지 마녀/늪지 슬라임/늪지 거미/늪지 독거미
-//     ※ 모든 몹은 바닐라 엔티티(/summon) + CustomName 한글 이름표(rrpg_zone_spawn 태그)다.
-//       숲 곰 = minecraft:polar_bear CustomName '숲 곰' (EMF polar_bear2.jem · forest_bear.png)
-//       숲 멧돼지 = minecraft:hoglin + IsImmuneToZombification:1b CustomName '숲 멧돼지' (EMF hoglin2.jem · forest_boar.png)
-//       두 종 모두 Enemy/Monster 가 아닌 Animal 계열(중립)이라도 rrpg_zone_spawn 태그로 RpgLevel 이 구역 레벨·이름표·스케일·경험치를 붙인다.
+//     ※ 모든 몹은 /summon + rrpg_zone_spawn 태그다. 바닐라 베이스 몹은 CustomName 한글 이름,
+//       raks_mobs 전용 모드 몹은 언어 파일 이름(엔티티 이름)을 그대로 쓴다 — 바닐라 흰 이름표 없음.
+//       숲 곰 = raks_mobs:forest_bear (전용 모드 몹 · GeckoLib 3D · 중립/반격)
+//       숲 멧돼지 = raks_mobs:forest_boar (전용 모드 몹 · GeckoLib 3D · 돌진형 선공)
+//       두 종 모두 rrpg_zone_spawn 태그로 RpgLevel 이 구역 레벨·이름표·스케일·경험치를 붙인다.
+//
+// ── RRPG 차원 자연 스폰 전역 차단 (2026-12-24 · 여기 한 곳에서) ──────────────
+//   · kubejs:rrpg 차원에서는 지정 태그(ALLOW_TAGS)가 붙은 개체·길들인 펫·플레이어만 존재할 수 있다.
+//   · ① EntityEvents.checkSpawn — 자연 스폰 사유(NATURAL·CHUNK_GENERATION·STRUCTURE·PATROL·REINFORCEMENT·
+//        MOB_SUMMONED·EVENT·BREEDING·CONVERSION·JOCKEY·TRIGGERED·SPAWNER·DISPENSER·TRIAL_SPAWNER)를 취소.
+//   · ② EntityEvents.spawned(EntityJoinLevelEvent) — 태그 없는 Mob 이 RRPG 차원에 들어오면 즉시 취소.
+//   · ③ sweep(5초마다) — 이미 들어와 있는 태그 없는 잡몹(슬라임·거미·좀비·바닐라 동물 등) 자동 제거.
+//     (기존 스포너·초원 포자쟁이·보스·소환수·허수아비는 태그로 허용된다.)
 //     몹 레벨·이름표·체력/공격 스케일·경험치는 자체 RPG 레벨 시스템(RpgLevel_Server_v1.js)이
 //     spawned 이벤트에서 구역 기준으로 붙인다. 이 스크립트는 소환만 한다.
 //   · 밀도 상한
@@ -54,6 +63,21 @@
   var TAG_SPAWN = 'rrpg_zone_spawn'
   var TAG_PREFIX = 'rrpg_zone_'
   var MEADOW_TAGS = { 'rrpg_meadow_mushroom': 1, 'rrpg_meadow_red_sporeling': 1 }
+  // RRPG 차원에 존재할 수 있는 개체 — 우리가 지정 소환한 태그만 허용
+  var ALLOW_TAGS = {
+    'rrpg_zone_spawn': 1, 'rrpg_zone_1': 1, 'rrpg_zone_2': 1, 'rrpg_zone_3': 1, 'rrpg_zone_4': 1,
+    'rrpg_meadow_mushroom': 1, 'rrpg_meadow_red_sporeling': 1,
+    'rrpg_boss': 1, 'rrpg_boss_spore': 1, 'rrpg_boss_add': 1, 'rrpg_boss_minion': 1,
+    'rrpg_dummy': 1, 'rrpg_dummy_label': 1, 'rrpg_dummy_l0': 1, 'rrpg_dummy_l1': 1, 'rrpg_dummy_l2': 1, 'rrpg_dummy_l3': 1
+  }
+  // 자연 스폰 사유 — RRPG 차원에서 전부 취소 (COMMAND · SPAWN_EGG 만 통과, 그 뒤 spawned 태그 검사로 한 번 더 거른다)
+  var NATURAL_SPAWN_TYPES = {
+    'NATURAL': 1, 'CHUNK_GENERATION': 1, 'STRUCTURE': 1, 'PATROL': 1, 'REINFORCEMENT': 1,
+    'MOB_SUMMONED': 1, 'EVENT': 1, 'BREEDING': 1, 'CONVERSION': 1, 'JOCKEY': 1, 'TRIGGERED': 1,
+    'SPAWNER': 1, 'DISPENSER': 1, 'TRIAL_SPAWNER': 1, 'UNKNOWN': 1
+  }
+  var MobCls = null
+  try { MobCls = Java.loadClass('net.minecraft.world.entity.Mob') } catch (eMobCls) { MobCls = null }
 
   // 안전지대(안전구역 섬 모험가 마을) — RRPG_World_Shared_v1.js STARTER.village / SAFE_R 와 같은 값 (공용 값을 우선 읽는다)
   var SAFE_X = -1000
@@ -66,6 +90,7 @@
     }
     if (typeof global !== 'undefined' && global && global.RRPGWorld && typeof global.RRPGWorld.SAFE_R === 'number') SAFE_R = Number(global.RRPGWorld.SAFE_R)
   } catch (eSafe0) {}
+  // 현재 외해 안전구역(모험가 마을 -1000,540) 주변 여유 반경만 제외 — 본섬 옛 안전구역(-382,330)/(-520,420)은 제외 안 함
   var SPAWN_MIN_SAFE_DIST = 48
   var SPAWN_MIN_SAFE_DIST2 = SPAWN_MIN_SAFE_DIST * SPAWN_MIN_SAFE_DIST
 
@@ -88,8 +113,8 @@
         { id: 'minecraft:cave_spider', name: '숲 독거미' },
         { id: 'minecraft:wolf', name: '숲 늑대' },
         { id: 'minecraft:fox', name: '숲 여우' },
-        { id: 'minecraft:polar_bear', name: '숲 곰' },
-        { id: 'minecraft:hoglin', name: '숲 멧돼지', nbt: 'IsImmuneToZombification:1b' }
+        { id: 'raks_mobs:forest_bear', name: '숲 곰' },
+        { id: 'raks_mobs:forest_boar', name: '숲 멧돼지' }
       ]
     },
     3: {
@@ -121,7 +146,7 @@
 
   var tickCount = 0
   var WARNED = {}
-  var STATS = { spawned: 0, removedFar: 0, removedCap: 0, removedSafe: 0, lastZone: 0, lastMob: '' }
+  var STATS = { spawned: 0, removedFar: 0, removedCap: 0, removedSafe: 0, blockedSpawn: 0, blockedJoin: 0, removedJunk: 0, weatherCleared: 0, lastZone: 0, lastMob: '' }
 
   function warnOnce(key, err) {
     if (WARNED[key]) return
@@ -199,6 +224,37 @@
   }
   function removeTag(ent, tag) {
     try { if (typeof ent.removeTag === 'function') ent.removeTag(tag) } catch (e) {}
+  }
+  function isPlayerLike(x) {
+    if (!x || typeof x === 'boolean') return false
+    try { if (x.player === true) return true } catch (e) {}
+    try { if (String(x.type) === 'minecraft:player') return true } catch (e2) {}
+    return false
+  }
+  function isMobClass(ent) {
+    if (!ent || !MobCls) return false
+    try { return ent instanceof MobCls } catch (e) { return false }
+  }
+  function hasAnyAllowTag(ent) {
+    for (var k in ALLOW_TAGS) {
+      if (ALLOW_TAGS.hasOwnProperty(k) && hasTag(ent, k)) return true
+    }
+    return false
+  }
+  // RRPG 차원에 있어도 되는 개체인가 (플레이어·비-Mob·길들인 펫·허용 태그)
+  function isAllowedRrpgEntity(ent) {
+    if (!ent) return true
+    if (isPlayerLike(ent)) return true
+    if (!isMobClass(ent)) return true
+    if (isTamed(ent)) return true
+    return hasAnyAllowTag(ent)
+  }
+  function spawnTypeOf(event) {
+    var t = null
+    try { t = event.type } catch (e1) {}
+    if (t == null) { try { t = event.getType() } catch (e2) {} }
+    if (t == null) return ''
+    return String(t).toUpperCase()
   }
   function isAlive(ent) {
     if (!ent) return false
@@ -340,12 +396,33 @@
     return best
   }
 
+  // 태그 없는 잡몹(자연 스폰 슬라임·거미·좀비·바닐라 동물 등) 자동 제거 — RRPG 차원 전체
+  function purgeUnauthorized(level) {
+    if (!level) return 0
+    var all = []
+    try { collectInto(level.getAllEntities(), all) } catch (e0) { return 0 }
+    var n = 0
+    for (var i = 0; i < all.length; i++) {
+      var ent = all[i]
+      if (!ent || !isAlive(ent)) continue
+      if (!isMobClass(ent)) continue
+      if (isAllowedRrpgEntity(ent)) continue
+      try {
+        if (typeof ent.discard === 'function') { ent.discard(); n++ }
+        else if (typeof ent.kill === 'function') { ent.kill(); n++ }
+      } catch (eD) {}
+    }
+    if (n > 0) STATS.removedJunk += n
+    return n
+  }
+
   // ── 정리 (5초마다) ───────────────────────────────────────────────
   function sweep(server) {
     var level = null
     try { level = server.getLevel(DIM) } catch (e0) { level = null }
     if (!level) return
     var players = rrpgPlayers(server)
+    try { purgeUnauthorized(level) } catch (eJunk) { warnOnce('purge', eJunk) }
     var mobs = collectTagged(level)
     var i, m
     // 1) 길들인 개체에 붙은 우리 태그는 떼어 상한·정리에서 뺀다 (펫 보호)
@@ -427,8 +504,9 @@
     var tagZone = TAG_PREFIX + zone
     var nbt = '{Tags:["' + TAG_SPAWN + '","' + tagZone + '"]'
     if (mob.nbt) nbt += ',' + mob.nbt
-    if (mob.name) nbt += ',CustomName:\'{"text":"' + mob.name + '"}\''
-    nbt += '}'
+    // raks_mobs 전용 모드 몹은 CustomName 을 붙이지 않는다(언어 파일 이름 · 바닐라 흰 이름표 0%)
+    if (mob.name && String(mob.id).indexOf('raks_mobs:') !== 0) nbt += ',CustomName:\'{"text":"' + mob.name + '"}\''
+    nbt += ',CustomNameVisible:0b}'
     try {
       server.runCommandSilent('execute in ' + DIM + ' run summon ' + mob.id + ' ' +
         (x + 0.5) + ' ' + (y + 1) + ' ' + (z + 0.5) + ' ' + nbt)
@@ -499,6 +577,73 @@
     }
   }
 
+  // ── RRPG 차원 자연 스폰 전역 차단 (① checkSpawn) ─────────────────
+  try {
+    EntityEvents.checkSpawn(function (event) {
+      var block = false
+      try {
+        if (!event) return
+        var ent = null
+        try { ent = event.entity } catch (e0) {}
+        if (ent == null) { try { ent = event.getEntity() } catch (e1) {} }
+        if (!ent) return
+        var dim = levelDimId(event.level)
+        if (dim !== DIM) return
+        if (isPlayerLike(ent)) return
+        if (!isMobClass(ent)) return
+        var st = spawnTypeOf(event)
+        // 커맨드(/summon)·스폰 알만 통과 — 그 뒤 spawned 이벤트가 태그를 확인한다
+        if (st === 'COMMAND' || st === 'SPAWN_EGG') return
+        if (isAllowedRrpgEntity(ent)) return
+        if (NATURAL_SPAWN_TYPES[st] === true || st === '') block = true
+        else block = true
+      } catch (eC) { warnOnce('checkSpawn', eC) }
+      if (block) { STATS.blockedSpawn++; event.cancel() }
+    })
+  } catch (eRegCS) { console.error(TAG + ' EntityEvents.checkSpawn 등록 실패: ' + eRegCS) }
+
+  // ── RRPG 차원 자연 스폰 전역 차단 (② EntityJoinLevelEvent) ────────
+  try {
+    EntityEvents.spawned(function (event) {
+      var block = false
+      try {
+        var ent = null
+        try { ent = event.entity } catch (e0) {}
+        if (ent == null) { try { ent = event.getEntity() } catch (e1) {} }
+        if (!ent) return
+        var lv = null
+        try { lv = event.level } catch (e2) {}
+        if (!lv) { try { lv = ent.level } catch (e3) {} }
+        if (levelDimId(lv) !== DIM) return
+        if (isPlayerLike(ent)) return
+        if (!isMobClass(ent)) return
+        if (isTamed(ent)) return
+        if (hasAnyAllowTag(ent)) return
+        block = true
+      } catch (eS) { warnOnce('spawned_guard', eS) }
+      if (block) { STATS.blockedJoin++; event.cancel() }
+    })
+  } catch (eRegSp) { console.error(TAG + ' EntityEvents.spawned 등록 실패: ' + eRegSp) }
+
+  // ── kubejs:rrpg 날씨 항상 맑음 고정 (생활 월드 오버월드는 건드리지 않음) ──
+  function keepRrpgWeatherClear(server) {
+    var lv = null
+    try { lv = server.getLevel(DIM) } catch (e0) { lv = null }
+    if (!lv) return 0
+    var bad = false
+    try { if (typeof lv.isRaining === 'function' && lv.isRaining()) bad = true } catch (e1) {}
+    try { if (typeof lv.isThundering === 'function' && lv.isThundering()) bad = true } catch (e2) {}
+    if (!bad) return 0
+    try {
+      if (typeof lv.setWeatherParameters === 'function') {
+        lv.setWeatherParameters(6000, 0, false, false)
+        STATS.weatherCleared++
+        return 1
+      }
+    } catch (e3) { warnOnce('weather', e3) }
+    return 0
+  }
+
   // ── 틱 ─────────────────────────────────────────────────────────
   try {
     ServerEvents.tick(function (event) {
@@ -506,6 +651,9 @@
       var server = null
       try { server = event.server } catch (e0) { server = null }
       if (!server) return
+      if (tickCount % 20 === 0) {
+        try { keepRrpgWeatherClear(server) } catch (eW) { warnOnce('weather', eW) }
+      }
       if (tickCount % SWEEP_INTERVAL_TICKS === 0) {
         try { sweep(server) } catch (eS) { warnOnce('sweep', eS) }
       }
@@ -528,10 +676,13 @@
         collectTagged: collectTagged,
         sweep: sweep,
         trySpawn: trySpawn,
-        spotOk: spotOk
+        spotOk: spotOk,
+        purgeUnauthorized: purgeUnauthorized,
+        isAllowedRrpgEntity: isAllowedRrpgEntity,
+        keepRrpgWeatherClear: keepRrpgWeatherClear
       }
     }
   } catch (eBridge) {}
 
-  console.info(TAG + ' 로드 완료 — 숲(2)·어두운 숲(3)·늪지(4) 플레이어 중심 몹 스폰 (2초에 1마리 · 구역 상한 30/30/32) + 80블록 방치·과밀·안전지대 정리 (5초)')
+  console.info(TAG + ' 로드 완료 — 숲(2)·어두운 숲(3)·늪지(4) 몹 스폰 + RRPG 차원 자연 스폰 전역 차단(checkSpawn·spawned·5초 정리) + 80블록 방치·과밀·안전지대 정리')
 })()
