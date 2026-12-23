@@ -18,7 +18,7 @@
 //       겹친 키 자동 정리 : HotkeyLayout_Client 가 접속 때 단축키를 정리할지
 //       JEI 자동 숨김 : JeiToggle_Client 가 월드 입장 때 JEI 를 끌지
 //     설정은 게임 폴더 config/.raks-menu-v1.txt 에 저장되고, 바꾸는 즉시 적용된다.
-//   · 같은 파일이 '능력치'(RPG 레벨·경험치·스탯 분배 + 실제 능력치) · '도감'(준비 중 안내) · '서버 안내' · '조작 안내' 화면도 그린다.
+//   · 같은 파일이 '능력치'(RPG 레벨·경험치·스탯 분배 + 전투력 + 능력치) · '도감'(준비 중 안내) · '서버 안내' · '조작 안내' 화면도 그린다.
 //     모두 같은 7탭 독을 쓰고, 능력치/도감은 그 탭이 활성으로 보인다.
 //
 // ── 그리기 규칙 (다른 화면과 같다) ────────────────────────────────
@@ -96,6 +96,19 @@
   var TEX_SCALE = {
     icons: 1, widgets: 1, frame: 1, voiceIcons: 1,
     toggleOn: 2, toggleOnHover: 2, toggleOff: 2, toggleOffHover: 2
+  }
+  // 능력치 탭 전용 미니 아이콘 (48x48 RGBA · stat_icons_art/build.py) — 다크 베이지 & 올리브 메달리온
+  //   2026-12-24 형락님: "능력치창 안에 아이콘들도 이쁘게 바꾸고" — 기존 48px 아틀라스 아이콘 대신 전용 세트
+  var STAT_ICON_TEX = [
+    ['str', 'str'], ['vit', 'vit'], ['agi', 'agi'], ['luk', 'luk'],
+    ['atk', 'atk'], ['aspd', 'aspd'], ['def', 'def'], ['hp', 'hp'],
+    ['move', 'move'], ['mana', 'mana'], ['ability', 'ability'], ['power', 'power']
+  ]
+  for (var _statIx = 0; _statIx < STAT_ICON_TEX.length; _statIx++) {
+    var _statKey = 'sc_' + STAT_ICON_TEX[_statIx][0]
+    TEX[_statKey] = 'kubejs:textures/gui/stat_icons/' + STAT_ICON_TEX[_statIx][1] + '.png'
+    TEX_SIZE[_statKey] = [48, 48]
+    TEX_SCALE[_statKey] = 1
   }
   // frame.png 9조각 — [x, y, 모서리 c, 변 e] (Life_Client 와 같은 값)
   var N9 = {
@@ -244,6 +257,17 @@
     if (!reg) return false
     var s = size || 16
     return txBlit(g, 'voiceIcons', x, y, s, s, reg[0], reg[1], 48, 48)
+  }
+
+  // 능력치 탭 전용 아이콘 (stat_icons/<name>.png · 48px 원본을 size 로 축소 blit)
+  //   텍스처가 없거나 blit 이 실패하면 그 자리에 작은 올리브 메달리온을 대신 그린다.
+  function txStatIcon(g, name, x, y, size) {
+    var s = size || 16
+    if (txBlit(g, 'sc_' + name, x, y, s, s, 0, 0, 48, 48)) return true
+    var r = Math.max(2, Math.round(s / 3))
+    roundRect(g, x, y, s, s, r, C.sage, C.sageDk)
+    fillRect(g, x + Math.round(s * 0.3), y + Math.round(s * 0.3), Math.max(2, Math.round(s * 0.4)), Math.max(2, Math.round(s * 0.4)), C.sageHi)
+    return false
   }
 
   // ══════════════════════════════════════════════════════════════
@@ -704,7 +728,7 @@
   var HEAD_TITLE = { menu: '메뉴', stats: '능력치', skill: '스킬', codex: '도감', rules: '서버 안내', keys: '조작 안내', jobreset: '직업 선택', advance: '전직' }
   var HEAD_SUB = {
     menu: '· 서버 메뉴와 설정',
-    stats: '· RPG 레벨 · 스탯 · 직업 스킬 (RRPG 전용)',
+    stats: '· RPG 레벨 · 스탯 · 전투력 (RRPG 전용)',
     skill: '· 직업 스킬 · 슬롯 · 단축키',
     codex: '· 수집 도감',
     rules: '· 이 서버의 규칙',
@@ -717,7 +741,12 @@
     var icon = HEAD_ICON[kind] || 'gear'
     var title = HEAD_TITLE[kind] || '메뉴'
     var sub = HEAD_SUB[kind] || ''
-    if (!txIcon(g, icon, WX + 12, 10, 18)) fillRect(g, WX + 15, 13, 12, 12, C.sage)
+    if (kind === 'stats') {
+      // 능력치 화면 머리 아이콘 — 새 stat_icons 세트의 '능력치' 메달리온
+      if (!txStatIcon(g, 'ability', WX + 10, 8, 20)) {
+        if (!txIcon(g, icon, WX + 12, 10, 18)) fillRect(g, WX + 15, 13, 12, 12, C.sage)
+      }
+    } else if (!txIcon(g, icon, WX + 12, 10, 18)) fillRect(g, WX + 15, 13, 12, 12, C.sage)
     drawTextScaled(g, font, title, WX + 36, 8, 1.8, C.ink, false)
     var tw = strW(font, title) * 1.8
     drawStr(g, font, sub, Math.round(WX + 36 + tw + 8), 16, C.inkSoft, false)
@@ -933,13 +962,14 @@
     return n.toFixed(digits)
   }
 
+  // 능력치 항목 — icon 은 stat_icons/<icon>.png (txStatIcon)
   var STAT_ROWS = [
-    { label: '최대 체력', key: 'MAX_HEALTH', digits: 1, icon: 'crest' },
-    { label: '방어력', key: 'ARMOR', digits: 1, icon: 'shield' },
-    { label: '공격력', key: 'ATTACK_DAMAGE', digits: 1, icon: 'knight' },
-    { label: '이동 속도', key: 'MOVEMENT_SPEED', digits: 2, icon: 'feet' },
-    { label: '공격 속도', key: 'ATTACK_SPEED', digits: 1, icon: 'hands' },
-    { label: '행운', key: 'LUCK', digits: 1, icon: 'trinket' }
+    { label: '최대 체력', key: 'MAX_HEALTH', digits: 1, icon: 'hp' },
+    { label: '공격력', key: 'ATTACK_DAMAGE', digits: 1, icon: 'atk' },
+    { label: '방어력', key: 'ARMOR', digits: 1, icon: 'def' },
+    { label: '공격 속도', key: 'ATTACK_SPEED', digits: 1, icon: 'aspd' },
+    { label: '이동 속도', key: 'MOVEMENT_SPEED', digits: 2, icon: 'move' },
+    { label: '행운', key: 'LUCK', digits: 1, icon: 'luk' }
   ]
 
   // RPG 상태 — RpgLevel_Client_v1.js 가 서버(rpg:state)에서 받아 global.RpgLevel.cli 에 둔다
@@ -1017,30 +1047,123 @@
     if (!a || a.job !== String(st.job)) return null
     return a
   }
-  // 지금 고른 전직(또는 전직 전 기본 자세)의 자세 키 — 능력치 탭 스킬 미리보기에 쓴다
-  function rpgAdvStyleOfState(st) {
-    var a = rpgAdvOfState(st)
-    if (a) return a.style
-    if (!st) return ''
-    var j = String(st.job || '')
-    if (j === 'warrior') return 'shield'
-    if (j === 'rogue') return 'single'
-    if (j === 'archer') return 'shortbow'
-    if (j === 'mage') return 'staff'
-    return ''
-  }
   var RPG_STAT_ROWS = [
-    { id: 'str', label: '힘', desc: '공격력 +0.4', icon: 'knight' },
-    { id: 'vit', label: '체력', desc: '최대 체력 +2', icon: 'crest' },
-    { id: 'agi', label: '민첩', desc: '공격 속도 +0.8%', icon: 'feet' },
-    { id: 'luk', label: '행운', desc: '행운 +1', icon: 'trinket' }
+    { id: 'str', label: '힘', desc: '공격력 +0.4', icon: 'str' },
+    { id: 'vit', label: '체력', desc: '최대 체력 +2', icon: 'vit' },
+    { id: 'agi', label: '민첩', desc: '공격 속도 +0.8%', icon: 'agi' },
+    { id: 'luk', label: '행운', desc: '행운 +1', icon: 'luk' }
   ]
 
+  // 숫자에 천 단위 쉼표 — 7,811
+  function fmtComma(n) {
+    var v = Math.round(Number(n) || 0)
+    var neg = v < 0
+    if (neg) v = -v
+    var s = String(v)
+    var out = ''
+    for (var i = 0; i < s.length; i++) {
+      if (i > 0 && (s.length - i) % 3 === 0) out += ','
+      out += s.charAt(i)
+    }
+    return (neg ? '-' : '') + out
+  }
+
+  // 소프트캡 실효 스탯 — RpgLevel.effectiveStat 과 같은 식(그 함수가 없으면 같은 값을 직접 계산)
+  function effectiveStatOf(val, level) {
+    var v = Number(val) || 0
+    if (v < 0) v = 0
+    try {
+      var RL0 = global.RpgLevel
+      if (RL0 && typeof RL0.effectiveStat === 'function') {
+        var e = Number(RL0.effectiveStat(v, level))
+        if (isFinite(e)) return Math.round(e * 100) / 100
+      }
+    } catch (e0) {}
+    var lv = Math.max(1, Math.min(100, Math.floor(Number(level) || 1)))
+    var c = 10 + lv
+    var eff = Math.min(v, c)
+    if (v > c) eff += Math.min(v - c, c) * 0.5
+    if (v > 2 * c) eff += (v - 2 * c) * 0.25
+    return Math.round(eff * 100) / 100
+  }
+
+  // 능력치 값 읽기 — RRPG 차원 방어력은 바닐라 ARMOR 속성을 0으로 막고 따로 계산하므로 동기화된 RRPG 방어력을 보여 준다
+  function statValOf(row, st) {
+    var v = attrNum(row.key)
+    if (row.key === 'ARMOR' && st && st.inRrpg) {
+      try {
+        var GSmenu = (typeof global !== 'undefined' && global) ? global.RpgGearStats : null
+        if (GSmenu && GSmenu.cli && typeof GSmenu.cli.defense === 'function') {
+          var gdMenu = GSmenu.cli.defense()
+          if (gdMenu !== null && gdMenu !== undefined && isFinite(gdMenu)) v = Number(gdMenu)
+        }
+      } catch (eGsMenu) {}
+    }
+    if (row.key === 'ATTACK_DAMAGE' && (isNaN(v) || !isFinite(v)) && st && st.inRrpg) {
+      try {
+        var GSa = (typeof global !== 'undefined' && global) ? global.RpgGearStats : null
+        if (GSa && GSa.cli && typeof GSa.cli.attack === 'function') {
+          var gaMenu = GSa.cli.attack()
+          if (gaMenu !== null && gaMenu !== undefined && isFinite(gaMenu)) v = Number(gaMenu)
+        }
+      } catch (eGsAtk) {}
+    }
+    return v
+  }
+
+  // 전투력 — 보스 던전 '내 전투력'(RpgBossSpore_Server myPowerOf)과 같은 함수·같은 숫자
+  //   전투력 = 공격력 × 280 + 방어력 × 90 + 레벨 × 60 + 스탯 보너스
+  //   · 공격력은 착용 장비(무기·방어구 강화·장신구)와 RRPG 힘 스탯(+0.4/점)이 이미 얹힌 실제 값
+  //   · 스탯 보너스 = 실효 민첩 × 10 + 실효 체력 × 10 + 실효 행운 × 5 — RpgBossSpore.statPower (힘은 공격력 쪽에 들어가 중복 가산 안 함)
+  //   · 몫 나누기: 스탯 = strPower(힘 몫) + statPower · 레벨 = 레벨 × 60 · 나머지 = 장비 몫
+  //     (세 몫의 합이 항상 총합과 같도록 장비 몫을 차액으로 맞춘다)
+  function powerMod() {
+    try { return (typeof global !== 'undefined' && global) ? global.RpgBossSpore : null } catch (e0) { return null }
+  }
+  function combatPowerOf(st) {
+    var lv = st ? Math.max(1, Math.floor(Number(st.level) || 1)) : 1
+    var atk = statValOf({ key: 'ATTACK_DAMAGE' }, st)
+    if (!isFinite(atk)) atk = 0
+    var def = statValOf({ key: 'ARMOR' }, st)
+    if (!isFinite(def)) def = 0
+    var mod = powerMod()
+    var inRpg = !!(st && st.inRrpg)
+    var statExtra = 0
+    var strPart = 0
+    var lvlPart = lv * 60
+    if (inRpg) {
+      if (mod && typeof mod.statPower === 'function') statExtra = Number(mod.statPower(st.vit, st.agi, st.luk, lv)) || 0
+      else statExtra = Math.round(effectiveStatOf(st.vit, lv) * 10 + effectiveStatOf(st.agi, lv) * 10 + effectiveStatOf(st.luk, lv) * 5)
+      if (statExtra < 0) statExtra = 0
+      if (mod && typeof mod.strPower === 'function') strPart = Number(mod.strPower(st.str, lv)) || 0
+      else strPart = Math.round(effectiveStatOf(st.str, lv) * 0.4 * 280)
+      var atkCap = Math.round(Math.max(0, atk) * 280)
+      if (strPart > atkCap) strPart = atkCap
+      if (strPart < 0) strPart = 0
+    }
+    var total = 0
+    if (mod && typeof mod.powerOf === 'function') total = Number(mod.powerOf(atk, def, lv, statExtra)) || 0
+    else total = Math.round(atk * 280 + def * 90 + lvlPart + statExtra)
+    if (!(total > 0)) total = 0
+    var statPart = strPart + statExtra
+    var gearPart = total - statPart - lvlPart
+    if (gearPart < 0) {
+      // 비정상 입력 방어 — 몫 합을 총합에 맞춘다
+      gearPart = 0
+      statPart = Math.max(0, Math.min(statPart, total - lvlPart))
+      if (statPart < 0) statPart = 0
+      if (statPart + lvlPart > total) lvlPart = Math.max(0, total - statPart)
+    }
+    return { total: total, gear: gearPart, stat: statPart, lvl: lvlPart }
+  }
+
   function drawStatsBody(g, font, mx, my, pushClick) {
-    var LX = 60, LY = 46, LW = 350, LH = 246
-    var RX = 420, RY = 46, RW = 174, RH = 246
+    var LX = 60, LY = 46, LW = 302, LH = 246
+    var RX = 370, RY = 46, RW = 224, RH = 92
+    var AY = 144, AH = 148
     if (!txNine(g, 'frame', 'card', LX, LY, LW, LH)) roundRect(g, LX, LY, LW, LH, 6, C.card, C.line)
-    if (!txNine(g, 'frame', 'card', RX, RY, RW, RH)) roundRect(g, RX, RY, RW, RH, 6, C.card, C.line)
+    if (!txNine(g, 'frame', 'cardHi', RX, RY, RW, RH)) roundRect(g, RX, RY, RW, RH, 6, C.cardHi, C.line)
+    if (!txNine(g, 'frame', 'card', RX, AY, RW, AH)) roundRect(g, RX, AY, RW, AH, 6, C.card, C.line)
 
     var st = rpgState()
     if (!st) {
@@ -1059,7 +1182,7 @@
     var isMaxLevel = level >= rpgMaxLevel
 
     // ── 왼쪽 — RPG 레벨 · 경험치 · 스탯 분배 ──
-    if (!txIcon(g, 'crest', LX + 12, LY + 10, 16)) fillRect(g, LX + 16, LY + 14, 8, 8, C.sage)
+    if (!txIcon(g, 'crest', LX + 12, LY + 9, 16)) fillRect(g, LX + 16, LY + 13, 8, 8, C.sage)
     drawStr(g, font, playerName(), LX + 34, LY + 12, C.ink, false)
     var curJob = st ? rpgJobById(st.job) : null
     var chipTxt = st ? ('Lv.' + level + (isMaxLevel ? ' MAX' : '') + (curJob ? ' · ' + curJob.label : ' · 무직')) : '불러오는 중'
@@ -1091,28 +1214,25 @@
     drawStr(g, font, '남은 스탯 포인트', LX + 14, LY + 70, C.ink, false)
     var ptTxt = String(points)
     drawStr(g, font, ptTxt, LX + 14 + strW(font, '남은 스탯 포인트') + 8, LY + 70, points > 0 ? C.inkGold : C.inkFaint, false)
+    if (points > 0) drawRightStr(g, font, '+ 버튼으로 분배', LX + LW - 14, LY + 70, C.inkFaint, false)
 
     // 스탯 4행 + [+] 버튼 — 투자는 자유, 실효값은 소프트캡(10+레벨까지 100%, 이후 50%/25%)
     for (var i = 0; i < RPG_STAT_ROWS.length; i++) {
       var row = RPG_STAT_ROWS[i]
       var ry = LY + 88 + i * 27
       if (i % 2 === 0) fillRect(g, LX + 10, ry - 2, LW - 20, 25, (0x0E506B3E | 0))
-      if (!txIcon(g, row.icon, LX + 16, ry + 2, 16)) fillRect(g, LX + 20, ry + 6, 8, 8, C.sage)
-      drawStr(g, font, row.label, LX + 40, ry + 1, C.ink, false)
+      if (!txStatIcon(g, row.icon, LX + 13, ry + 1, 20)) fillRect(g, LX + 17, ry + 5, 10, 10, C.sage)
+      drawStr(g, font, row.label, LX + 39, ry + 1, C.ink, false)
       var capC = 10 + level
       drawStr(g, font, row.desc + ' · ' + capC + ' 초과 50% · ' + (capC * 2) + ' 초과 25%', LX + 40, ry + 13, C.inkFaint, false)
       var val = st ? Number(st[row.id] || 0) : 0
-      var eff = val
-      try {
-        var RL = global.RpgLevel
-        if (RL && typeof RL.effectiveStat === 'function') eff = RL.effectiveStat(val, level)
-      } catch (eEff) {}
-      var valTxt = eff === val ? String(val) : (val + ' (실효 ' + eff + ')')
-      drawRightStr(g, font, valTxt, LX + LW - 48, ry + 5, C.sageDeep, false)
-      var btnX = LX + LW - 38, btnY = ry, btnS = 20
+      var eff = effectiveStatOf(val, level)
+      var valTxt = eff === val ? String(val) : (val + ' → ' + eff)
+      drawRightStr(g, font, valTxt, LX + LW - 44, ry + 4, C.sageDeep, false)
+      var btnX = LX + LW - 36, btnY = ry + 1, btnS = 20
       var btnOn = !!st && points > 0
       var btnHover = btnOn && hit(mx, my, btnX, btnY, btnS, btnS)
-      roundRect(g, btnX, btnY, btnS, btnS, 3, btnHover ? C.sageHi : (btnOn ? C.sage : C.paperDk), btnOn ? C.sageDk : C.lineSoft)
+      roundRect(g, btnX, btnY, btnS, btnS, 4, btnHover ? C.sageHi : (btnOn ? C.sage : C.paperDk), btnOn ? C.sageDk : C.lineSoft)
       drawCenterStr(g, font, '+', btnX + btnS / 2, btnY + 5, btnOn ? C.cream : C.inkFaint, false)
       if (btnOn && pushClick) pushClick(btnX, btnY, btnS, btnS, 'rpg:alloc:' + row.id)
     }
@@ -1122,11 +1242,7 @@
     var jobDefs = rpgJobDefs()
     var jobTitle = '직업' + (curJob ? ' · ' + curJob.label + ' (' + curJob.role + ')' : ' · 아직 없음')
     drawStr(g, font, jobTitle, LX + 14, LY + 201, C.ink, false)
-    if (st && curJob && st.manaMax > 0) {
-      drawRightStr(g, font, '마나 ' + st.mana + ' / ' + st.manaMax, LX + LW - 14, LY + 201, C.sageDeep, false)
-    } else if (!curJob && st) {
-      drawRightStr(g, font, '처음 한 번만 선택', LX + LW - 14, LY + 201, C.inkFaint, false)
-    }
+    if (!curJob && st) drawRightStr(g, font, '처음 한 번만 선택', LX + LW - 14, LY + 201, C.inkFaint, false)
     if (curJob) {
       // 직업이 이미 정해졌으면 직업 버튼 줄은 그리지 않는다 — 현재 직업 요약 + 전직 줄만 남긴다
       drawStr(g, font, fit(font, '패시브: ' + curJob.passive, LW - 28), LX + 14, LY + 215, C.inkSoft, false)
@@ -1170,69 +1286,55 @@
       }
     }
 
-    // ── 오른쪽 — 실제 능력치(2열 3행) + 직업 스킬 안내 (2단계) ──
-    if (!txIcon(g, 'book', RX + 12, RY + 10, 16)) fillRect(g, RX + 16, RY + 14, 8, 8, C.sage)
-    drawStr(g, font, '실제 능력치', RX + 34, RY + 12, C.ink, false)
-    fillRect(g, RX + 12, RY + 30, RW - 24, 1, C.lineSoft)
-    var rows = STAT_ROWS
-    for (var j = 0; j < rows.length; j++) {
-      var col = j % 2
-      var rowIdx = Math.floor(j / 2)
-      var cx2 = RX + 12 + col * 82
-      var ry2 = RY + 36 + rowIdx * 14
-      var row2 = rows[j]
-      drawStr(g, font, row2.label, cx2, ry2, C.inkSoft, false)
-      var statVal = attrNum(row2.key)
-      // RRPG 차원 방어력은 바닐라 ARMOR 속성을 0으로 막고 따로 계산하므로 동기화된 RRPG 방어력을 보여 준다
-      if (row2.key === 'ARMOR' && st && st.inRrpg) {
-        try {
-          var GSmenu = (typeof global !== 'undefined' && global) ? global.RpgGearStats : null
-          if (GSmenu && GSmenu.cli && typeof GSmenu.cli.defense === 'function') {
-            var gdMenu = GSmenu.cli.defense()
-            if (gdMenu !== null && isFinite(gdMenu)) statVal = Number(gdMenu)
-          }
-        } catch (eGsMenu) {}
-      }
-      drawRightStr(g, font, fmtAttr(statVal, row2.digits), cx2 + 76, ry2, C.sageDeep, false)
-    }
-    var rpgOn = !!(st && st.inRrpg)
-    var guideTxt = rpgOn ? 'RRPG 차원 적용 중' : '생활 월드 · 효과 없음'
-    drawStr(g, font, guideTxt, RX + 12, RY + 81, rpgOn ? C.sageDeep : C.inkFaint, false)
-    fillRect(g, RX + 12, RY + 93, RW - 24, 1, C.lineSoft)
+    // ── 오른쪽 위 — 전투력 엠블럼 카드 (장비 + 스탯 + 레벨) ──
+    //   공식·숫자는 보스 던전 '내 전투력'(RpgBossSpore_Shared powerOf)과 같다:
+    //     전투력 = 공격력 × 280 + 방어력 × 90 + 레벨 × 60
+    var cp = combatPowerOf(st)
+    if (!txStatIcon(g, 'power', RX + 13, RY + 11, 42)) roundRect(g, RX + 16, RY + 14, 36, 36, 10, C.sage, C.sageDk)
+    drawTextScaled(g, font, '전투력', RX + 62, RY + 12, 1.25, C.inkGold, false)
+    var cpTxt = fmtComma(cp.total)
+    var cpScale = 2.4
+    var cpW = strW(font, cpTxt) * cpScale
+    drawTextScaled(g, font, cpTxt, RX + RW - 14 - cpW, RY + 25, cpScale, C.ink, false)
 
-    // 직업 스킬 — 지금 전직(전직 전이면 기본 자세)의 스킬 5종을 RpgSkill_Shared_v1.js 에서 읽는다
-    var advCur = rpgAdvOfState(st)
-    var skillTitle = advCur ? (advCur.label + ' 스킬') : (curJob ? (curJob.label + ' 스킬') : '직업 스킬')
-    drawStr(g, font, skillTitle, RX + 12, RY + 99, C.ink, false)
-    if (curJob && st && st.manaMax > 0) {
-      drawRightStr(g, font, '마나 ' + Math.floor(st.mana) + '/' + st.manaMax, RX + RW - 12, RY + 99, C.sageDeep, false)
+    // 몫: 장비 · 스탯 · 레벨
+    var pbX = RX + 8, pbY = RY + 56, pbW = RW - 16, pbH = 30
+    fillRect(g, pbX, pbY, pbW, pbH, (0x1F506B3E | 0))
+    boxBorder(g, pbX, pbY, pbW, pbH, (0x556E6654 | 0))
+    var colW = 69
+    var parts = [
+      { label: '장비', value: cp.gear },
+      { label: '스탯', value: cp.stat },
+      { label: '레벨', value: cp.lvl }
+    ]
+    for (var pi = 0; pi < parts.length; pi++) {
+      var pcx = pbX + colW * pi + Math.floor(colW / 2)
+      if (pi > 0) fillRect(g, pbX + colW * pi, pbY + 5, 1, pbH - 10, (0x556E6654 | 0))
+      drawCenterStr(g, font, parts[pi].label, pcx, pbY + 4, C.inkSoft, false)
+      drawCenterStr(g, font, fmtComma(parts[pi].value), pcx, pbY + 15, C.sageDeep, false)
     }
-    var skList = []
-    if (curJob) {
-      try {
-        if (typeof global !== 'undefined' && global.RpgSkill) {
-          var vStyle = rpgAdvStyleOfState(st)
-          if (typeof global.RpgSkill.forJobStyle === 'function') skList = global.RpgSkill.forJobStyle(curJob.id, vStyle) || []
-          else if (typeof global.RpgSkill.forJob === 'function') skList = global.RpgSkill.forJob(curJob.id, vStyle) || []
-        }
-      } catch (eSk) { skList = [] }
-    }
-    if (!curJob || skList.length === 0) {
-      drawStr(g, font, '직업을 고르면 스킬 5종이 열려요', RX + 12, RY + 116, C.inkSoft, false)
-      drawStr(g, font, 'Lv.1 · 5 · 10 · 20 · 30에 차례로 해금', RX + 12, RY + 128, C.inkFaint, false)
-      drawStr(g, font, '스킬 탭에서 단축키 지정 (RRPG 전용)', RX + 12, RY + 140, C.inkFaint, false)
-    } else {
-      for (var si = 0; si < skList.length && si < 5; si++) {
-        var sk = skList[si]
-        var sy = RY + 112 + si * 28
-        var unlocked = !!st && level >= sk.unlock
-        if (si > 0) dashedLine(g, RX + 12, sy - 5, RW - 24, (0x5569654 | 0))
-        drawStr(g, font, sk.name, RX + 12, sy, unlocked ? C.ink : C.inkFaint, false)
-        drawRightStr(g, font, 'Lv.' + sk.unlock, RX + RW - 12, sy, unlocked ? C.sageDeep : C.red, false)
-        var manaTxt = sk.manaCost > 0 ? ('마나 ' + sk.manaCost) : '마나 없음'
-        var subLine = '쿨 ' + sk.cooldownSec + '초 · ' + manaTxt + ' · ' + String(sk.effectShort || sk.triggerShort || '')
-        drawStr(g, font, fit(font, subLine, RW - 24), RX + 12, sy + 11, unlocked ? C.sageDeep : C.inkFaint, false)
-      }
+
+    // ── 오른쪽 아래 — 능력치 (직업 스킬 설명은 없앴다 · 2026-12-24) ──
+    if (!txStatIcon(g, 'ability', RX + 12, AY + 8, 18)) fillRect(g, RX + 16, AY + 12, 8, 8, C.sage)
+    drawStr(g, font, '능력치', RX + 35, AY + 11, C.ink, false)
+    var rpgOn = !!(st && st.inRrpg)
+    drawRightStr(g, font, rpgOn ? 'RRPG 차원 적용 중' : '생활 월드 · 효과 없음', RX + RW - 12, AY + 11, rpgOn ? C.sageDeep : C.inkFaint, false)
+    fillRect(g, RX + 12, AY + 26, RW - 24, 1, C.lineSoft)
+
+    var abRows = []
+    for (var ai = 0; ai < STAT_ROWS.length; ai++) abRows.push(STAT_ROWS[ai])
+    if (st && st.manaMax > 0) abRows.push({ label: '마나', key: 'MANA', digits: 0, icon: 'mana' })
+    var abStep = abRows.length > 6 ? 16 : 18
+    for (var bi = 0; bi < abRows.length; bi++) {
+      var ab = abRows[bi]
+      var ay2 = AY + 31 + bi * abStep
+      if (bi % 2 === 0) fillRect(g, RX + 8, ay2 - 2, RW - 16, abStep - 1, (0x0E506B3E | 0))
+      if (!txStatIcon(g, ab.icon, RX + 12, ay2 - 2, 16)) fillRect(g, RX + 16, ay2 + 2, 8, 8, C.sage)
+      drawStr(g, font, ab.label, RX + 33, ay2 + 1, C.inkSoft, false)
+      var abTxt = ''
+      if (ab.key === 'MANA') abTxt = Math.floor(Number(st.mana) || 0) + ' / ' + st.manaMax
+      else abTxt = fmtAttr(statValOf(ab, st), ab.digits)
+      drawRightStr(g, font, abTxt, RX + RW - 12, ay2 + 1, C.sageDeep, false)
     }
   }
 

@@ -231,8 +231,11 @@ global.RpgBossSpore = (function () {
         ]
       }
     },
-    // 전투력 = 공격력 × 280 + 방어력 × 90 + 레벨 × 60 (반올림)
-    powerW: { atk: 280, def: 90, lvl: 60 }
+    // 전투력 = 공격력 × 280 + 방어력 × 90 + 레벨 × 60 (+ 스탯 보너스) (반올림)
+    powerW: { atk: 280, def: 90, lvl: 60 },
+    // 스탯 보너스 가중치 (2026-12-24 형락님) — 실효 스탯 1점당 전투력
+    //   힘은 공격력 +0.4/점(× 280 = 112)에 이미 얹혀 있어서 statPower 는 민첩·체력·행운 몫만 더한다.
+    statW: { str: 112, agi: 10, vit: 10, luk: 5 }
   }
 
   // ── 독자 3D 포탈/장판 (raks_mobs 모드 클라 렌더러) ───────────────
@@ -269,9 +272,41 @@ global.RpgBossSpore = (function () {
     var d = DUNGEON.diffs[String(id || '')]
     return d || DUNGEON.diffs.normal
   }
-  function powerOf(atk, def, level) {
+  // ── 전투력 (2026-12-24 확장 — 스탯 반영) ──────────────────────────
+  //   전투력 = 공격력 × 280 + 방어력 × 90 + 레벨 × 60 + 스탯 보너스
+  //   · 공격력에는 착용 장비(무기·강화·장신구)와 힘 스탯(+0.4/점)이 이미 얹혀 있다
+  //   · 스탯 보너스 = 실효 민첩 × 10 + 실효 체력 × 10 + 실효 행운 × 5 (힘은 공격력 쪽에 들어가 중복 가산하지 않는다)
+  //   · 보스 던전 '내 전투력'(서버 myPowerOf)과 능력치 창(Menu_Client combatPowerOf)이 같은 함수를 쓴다
+  function effStat(raw, level) {
+    try {
+      var R = (typeof global !== 'undefined' && global) ? global.RpgLevel : null
+      if (R && typeof R.effectiveStat === 'function') {
+        var e = Number(R.effectiveStat(raw, level))
+        if (isFinite(e)) return e
+      }
+    } catch (e0) {}
+    var v = Math.max(0, Number(raw) || 0)
+    var lv = Math.max(1, Math.min(100, Math.floor(Number(level) || 1)))
+    var c = 10 + lv
+    var out = Math.min(v, c)
+    if (v > c) out += Math.min(v - c, c) * 0.5
+    if (v > 2 * c) out += (v - 2 * c) * 0.25
+    return Math.round(out * 100) / 100
+  }
+  function statPower(vit, agi, luk, level) {
+    var sw = DUNGEON.statW
+    var v = effStat(vit, level) * sw.vit + effStat(agi, level) * sw.agi + effStat(luk, level) * sw.luk
+    if (!(v > 0)) return 0
+    return Math.round(v)
+  }
+  function strPower(str, level) {
+    var v = effStat(str, level) * DUNGEON.statW.str
+    if (!(v > 0)) return 0
+    return Math.round(v)
+  }
+  function powerOf(atk, def, level, statBonus) {
     var w = DUNGEON.powerW
-    var v = (Number(atk) || 0) * w.atk + (Number(def) || 0) * w.def + (Number(level) || 0) * w.lvl
+    var v = (Number(atk) || 0) * w.atk + (Number(def) || 0) * w.def + (Number(level) || 0) * w.lvl + (Number(statBonus) || 0)
     return Math.max(0, Math.round(v))
   }
   function fmtTime(sec) {
@@ -323,6 +358,8 @@ global.RpgBossSpore = (function () {
     FX: FX,
     diffOf: diffOf,
     powerOf: powerOf,
+    statPower: statPower,
+    strPower: strPower,
     fmtTime: fmtTime,
     PAT: PAT,
     PRIORITY_P1: PRIORITY_P1,

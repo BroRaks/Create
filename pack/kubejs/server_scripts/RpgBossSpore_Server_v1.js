@@ -2390,7 +2390,8 @@
     return map[u]
   }
 
-  // ── 내 전투력 (공격력 × 280 + 방어력 × 90 + 레벨 × 60) ─────────────
+  // ── 내 전투력 (공격력 × 280 + 방어력 × 90 + 레벨 × 60 + 스탯 보너스) ──
+  //   2026-12-24: 민첩·체력·행운 실효 스탯도 더한다 — 능력치 창(Menu_Client combatPowerOf)과 같은 함수(RpgBossSpore.statPower/powerOf)
   function myLevelOf(p) {
     var lv = 1
     try {
@@ -2403,7 +2404,7 @@
     return lv
   }
   function myPowerOf(p) {
-    var atk = 0, def = 0
+    var atk = 0, def = 0, lv = 1, extra = 0
     try {
       var GS = (typeof global !== 'undefined' && global) ? global.RpgGearStats : null
       if (GS && GS.srv && typeof GS.srv.snapshot === 'function') {
@@ -2411,7 +2412,18 @@
         if (s) { atk = Number(s.atk) || 0; def = Number(s.def) || 0 }
       }
     } catch (e1) {}
-    return S.powerOf(atk, def, myLevelOf(p))
+    try {
+      var RL = (typeof global !== 'undefined' && global) ? global.RpgLevel : null
+      if (RL && RL.srv && typeof RL.srv.state === 'function') {
+        var st = RL.srv.state(p)
+        if (st) {
+          if (isFinite(Number(st.level))) lv = Number(st.level)
+          // 스탯 효과는 RRPG 차원에서만 붙는다 (생활 월드는 0)
+          if (st.inRrpg && typeof S.statPower === 'function') extra = Number(S.statPower(st.vit, st.agi, st.luk, st.level)) || 0
+        }
+      }
+    } catch (e2) {}
+    return S.powerOf(atk, def, lv, extra)
   }
   function goldOf(server, p) {
     try {

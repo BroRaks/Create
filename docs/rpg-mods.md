@@ -520,7 +520,7 @@ jar 바이트코드(`LevelsConfig`·`Threat`·`MobLeveler`·`Stats`·`RanksConfi
   `server_scripts/RpgSkill_Server_v1.js`(발동·쿨타임·마나·효과) ·
   `client_scripts/RpgSkill_Client_v1.js`(구르기 신호). ※ 마나 HUD 는 2026-12-22 `RpgHud_Client_v1.js` 의 RRPG 통합 HUD 로 이동.
   수정: `RpgLevel_Shared_v1.js`(KubejsRPG 곡선) · `RpgLevel_Server_v1.js`(몹 스케일·마나 RRPG 한정) ·
-  `RpgJob_Server_v1.js`(무기 레벨 곡선) · `Menu_Client_v1.js`(능력치 탭 오른쪽 = 실제 능력치 2열 3행 + 직업 스킬 2종) ·
+  `RpgJob_Server_v1.js`(무기 레벨 곡선) · `Menu_Client_v1.js`(능력치 탭 오른쪽 = 능력치 2열 3행 + 직업 스킬 2종 — 2026-12-24 리뉴얼로 스킬 설명 제거 · 전투력 카드 · 아이콘 교체) ·
   `RpgJob_Shared_v1.js`(법사 패시브 문구).
 - 새 단축키 없음. 새 모드 없음. `PATCH_NOTES.txt`·런처 `AppVersion`·`pack/options.txt` 미변경. 릴리즈 태그 없음.
 
@@ -554,8 +554,9 @@ jar 바이트코드(`LevelsConfig`·`Threat`·`MobLeveler`·`Stats`·`RanksConfi
   **2026-12-24**: 공격·우클릭·방패 막기·구르기 자동 발동 이벤트를 전부 제거 — 남은 것은 `EntityEvents.beforeHurt`(그림자 잠행 암습·결계 감소)와 회복진 틱뿐이다.
   구르기 신호는 Combat Roll `RollManager.isRolling()` 의 상승 에지를 클라가 `rpg:skill {act:'rolled'}` 로 보낸다
   (서버에 `ServerSideRollEvents.PLAYER_START_ROLLING` 등록도 시도하지만 실패해도 클라 신호로 동작).
-- 능력치 탭 오른쪽 카드: 실제 능력치 6종을 2열 3행으로 압축하고 그 아래 현재 직업 스킬 2종
-  (이름 · Lv.1/Lv.5 · 발동 조건 · 쿨타임 · 마나 · 한 줄 효과)을 보여 준다. 잠긴 스킬은 흐리게, 해금 레벨은 붉게.
+- 능력치 탭 오른쪽 카드: (2026-12-21 당시) 능력치 6종을 2열 3행으로 압축하고 그 아래 현재 직업 스킬 2종
+  (이름 · Lv.1/Lv.5 · 발동 조건 · 쿨타임 · 마나 · 한 줄 효과)을 보여 줬다. 잠긴 스킬은 흐리게, 해금 레벨은 붉게.
+  **2026-12-24 리뉴얼**: 스킬 설명은 전부 제거하고 오른쪽을 전투력 엠블럼 카드 + 능력치 6종(마나 직업은 마나 행)으로 정리, 아이콘은 `stat_icons/*.png` 커스텀 세트. [menu.md](menu.md) 참고.
 
 ### KubejsRPG에서 가져온 데이터 · 요소
 
