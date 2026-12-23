@@ -13,6 +13,16 @@
 - 바닐라 흰 이름표 차단: `shouldShowName()=false` + 클라 `RenderNameTagEvent` DENY (`client/NameTagHider.java`).
 - 보스 `MAX_HEALTH 16000`: `RangedAttribute.maxValue` 상한(1024)을 모드 로드 시 확장. KubeJS 가상 HP(`raks_boss_hp`) 비율 동기화는 그대로 연동.
 
+## ⚔️ RRPG 독자 전투모션 · 납도 · 3D 참격 · 저스트 패링 (2026-12-24, `kubejs:rrpg` · `kubejs:rrpg_boss` 전용)
+- Better Combat / Combat Roll / Player Animation Lib 제거에 맞춰 `raks_mobs` 가 전투 모션 렌더러를 겸한다.
+- **3인칭 자세·모션** (`CombatRenderHelper` + 믹스인 3개): 스타일 14종(대검·쌍도·단검·방패·지팡이·마도서·부적·법구·부채·염주·종·활·도끼창) 별 파지·스윙. 양손 대검 ×1.50, 쌍도 교대, 도끼창 ×1.68.
+- **비전투 자동 납도**: 마지막 전투 6.5초 뒤 등에 매기(대검 −38° · 지팡이 +34° · 쌍도 X 교차 · 활); 공격·가드 순간 즉시 발도(`combat.unsheathe`).
+- **고해상도 3D 참격 이미지 5종** (`textures/fx/`, `RaksFx`): `slashArc` 휘어지는 참격 아크(1024×256) · `hitFlash` · `shockRing` · `critSpark` · `parryFlash` — 바닐라 파티클 대체.
+- **사운드 3종 추가**(총 28종): `combat.parry`(금속 클랭) · `combat.guard`(둔탁) · `combat.unsheathe`(발도).
+- **히트스톱** `CombatHitstop`(패링 시 로컬 80ms · 최대 150ms).
+- 생활 월드(오버월드·네더·엔더)에서는 모두 OFF — 바닐라 마크 그대로.
+- 검증: `combat_motion_qa/run_qa.py` 11/11 · `audit_qa/run_all.py` 9/9.
+
 ## 5종 모델 요약 (2026-12-24 하이디테일)
 
 | 몹 | 텍스처 | 큐브 / 본 | 모델 구성 | 발광(glowmask) 포인트 |

@@ -45,6 +45,11 @@ public final class ModSounds {
     public static final DeferredHolder<SoundEvent, SoundEvent> LORD_STEP = sound("spore_lord.step");
     public static final DeferredHolder<SoundEvent, SoundEvent> LORD_ATTACK = sound("spore_lord.attack");
 
+    // ── RRPG 독자 전투모션 — 우클릭 가드 · 저스트 패링 · 발도 (자체 합성 OGG) ──
+    public static final DeferredHolder<SoundEvent, SoundEvent> COMBAT_PARRY = sound("combat.parry");
+    public static final DeferredHolder<SoundEvent, SoundEvent> COMBAT_GUARD = sound("combat.guard");
+    public static final DeferredHolder<SoundEvent, SoundEvent> COMBAT_UNSHEATHE = sound("combat.unsheathe");
+
     private static DeferredHolder<SoundEvent, SoundEvent> sound(String path) {
         // registered lazily later; holder creation needs the DeferredRegister, which exists at class-init time
         DeferredHolder<SoundEvent, SoundEvent> holder = RaksMobs.SOUNDS.register(path,

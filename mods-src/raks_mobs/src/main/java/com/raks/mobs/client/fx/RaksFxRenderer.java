@@ -16,6 +16,8 @@ import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import org.joml.Matrix4f;
+import org.joml.Quaternionf;
+import org.joml.Vector3f;
 
 import java.util.Collection;
 import java.util.List;
@@ -39,6 +41,12 @@ public final class RaksFxRenderer {
     private static final ResourceLocation TEX_CONE = rl("telegraph_cone.png");
     private static final ResourceLocation TEX_LINE = rl("telegraph_line.png");
     private static final ResourceLocation TEX_SHOCK = rl("impact_shockwave.png");
+    // ── RRPG 독자 전투모션 3D 참격 이미지 (고해상도 알파 · tools/generate_combat_fx.py) ──
+    private static final ResourceLocation TEX_SLASH = rl("slash_arc.png");
+    private static final ResourceLocation TEX_FLASH = rl("hit_flash.png");
+    private static final ResourceLocation TEX_SHOCKRING = rl("shock_ring.png");
+    private static final ResourceLocation TEX_CRITSPARK = rl("crit_spark.png");
+    private static final ResourceLocation TEX_PARRY = rl("parry_ring.png");
 
     private static final Map<ResourceLocation, RenderType> RT = new ConcurrentHashMap<>();
     private static boolean errorLogged = false;
@@ -85,6 +93,10 @@ public final class RaksFxRenderer {
 
         Vec3 cam = event.getCamera().getPosition();
         float cx = (float) cam.x, cy = (float) cam.y, cz = (float) cam.z;
+        // 카메라 빌보드 기준(오른쪽 · 위) — 참격 플래시·충격파 링·패링 섬광이 카메라를 정면으로 본다
+        Quaternionf camQ = event.getCamera().rotation();
+        Vector3f camRight = new Vector3f(1.0F, 0.0F, 0.0F).rotate(camQ);
+        Vector3f camUp = new Vector3f(0.0F, 1.0F, 0.0F).rotate(camQ);
         PoseStack pose = event.getPoseStack();
         ByteBufferBuilder bb = new ByteBufferBuilder(1 << 15);
         MultiBufferSource.BufferSource bs = MultiBufferSource.immediate(bb);
@@ -110,10 +122,10 @@ public final class RaksFxRenderer {
                 billboardRot(vp, m, px, cyv, pz, rx, rz, r * 0.98F, h * 0.5F, (float) (tt * 0.9), 0xFFFFFF, (int) (225 * pulse));
                 billboardRot(vp, m, px, cyv, pz, rx, rz, r * 0.55F, h * 0.36F, (float) (-tt * 1.6), 0xFFFFFF, (int) (190 * pulse));
             }
-            // 2) 장판 · 충격파
+            // 2) 장판 · 충격파 · 전투모션 3D 참격
             for (RaksFx.Fx f : effects) {
                 if (dim == null || !dim.equals(f.dim) || !f.ready(now) || f.expired(now)) continue;
-                drawFx(bs, m, f, now, cx, cy, cz);
+                drawFx(bs, m, f, now, cx, cy, cz, camRight, camUp);
             }
         } finally {
             pose.popPose();
@@ -238,7 +250,7 @@ public final class RaksFxRenderer {
 
     // ── 장판 종류별 그리기 ─────────────────────────────────────────
     private static void drawFx(MultiBufferSource.BufferSource bs, Matrix4f m, RaksFx.Fx f, long now,
-                               float camX, float camY, float camZ) {
+                               float camX, float camY, float camZ, Vector3f cr, Vector3f cu) {
         float t = f.progress(now);
         float x = (float) (f.x - camX);
         float y = (float) (f.y - camY);
@@ -311,8 +323,144 @@ public final class RaksFxRenderer {
                 fan(vc, m, x, y + 0.07F, z, R, 0F, (float) f.dirRad, (float) f.halfRad, col, a);
                 break;
             }
+            case RaksFx.FX_SLASH: {
+                drawSlash(bs, m, f, t, x, y, z);
+                break;
+            }
+            case RaksFx.FX_HITFLASH: {
+                VertexConsumer vc = bs.getBuffer(type(TEX_FLASH));
+                float sz = (float) (f.r * (0.55F + 0.85F * (1F - (1F - t) * (1F - t))));
+                int a = (int) (Math.pow(1F - t, 1.5) * 0.95F * 255F);
+                camQuad(vc, m, x, y, z, cr, cu, sz, sz, 0.35F + t * 0.5F, col, a);
+                camQuad(vc, m, x, y, z, cr, cu, sz * 0.55F, sz * 0.55F, -0.6F - t * 0.7F, 0xFFFFFF, (int) (a * 0.8F));
+                break;
+            }
+            case RaksFx.FX_SHOCKRING: {
+                VertexConsumer vc = bs.getBuffer(type(TEX_SHOCKRING));
+                float sz = (float) (f.r * (0.35F + 0.95F * (1F - (1F - t) * (1F - t))));
+                int a = (int) (Math.pow(1F - t, 1.45) * 0.9F * 255F);
+                camQuad(vc, m, x, y, z, cr, cu, sz, sz, 0.0F, col, a);
+                break;
+            }
+            case RaksFx.FX_CRITSPARK: {
+                VertexConsumer vc = bs.getBuffer(type(TEX_CRITSPARK));
+                float sz = (float) (f.r * (1.0F - 0.25F * t));
+                int a = (int) (Math.pow(1F - t, 1.15) * 255F);
+                camQuad(vc, m, x, y, z, cr, cu, sz, sz, 0.5F + t * 1.1F, col, a);
+                camQuad(vc, m, x, y, z, cr, cu, sz * 0.6F, sz * 0.6F, -0.35F - t * 0.8F, 0xFFFFFF, (int) (a * 0.85F));
+                break;
+            }
+            case RaksFx.FX_PARRY: {
+                float eo = 1F - (1F - t) * (1F - t);
+                // 1) 금빛 이중 링
+                VertexConsumer ring = bs.getBuffer(type(TEX_PARRY));
+                float sz1 = (float) (f.r * (0.55F + 1.05F * eo));
+                int a1 = (int) (Math.pow(1F - t, 1.15) * 255F);
+                camQuad(ring, m, x, y, z, cr, cu, sz1, sz1, 0.25F * t, col, a1);
+                float sz2 = (float) (f.r * (0.25F + 0.78F * eo));
+                int a2 = (int) (Math.pow(1F - t, 1.7) * 0.85F * 255F);
+                camQuad(ring, m, x, y, z, cr, cu, sz2, sz2, -0.7F * t, 0xFFE9A0, a2);
+                // 2) 십자 광선 (두 대각 빔)
+                VertexConsumer beam = bs.getBuffer(type(TEX_FLASH));
+                float bw = (float) (f.r * (1.35F + 0.55F * eo));
+                float bh = (float) (f.r * 0.085F * (1F - 0.4F * t));
+                int ab = (int) (Math.pow(1F - t, 1.4) * 0.95F * 255F);
+                camQuad(beam, m, x, y, z, cr, cu, bw, bh, 0.62F, 0xFFE08A, ab);
+                camQuad(beam, m, x, y, z, cr, cu, bw, bh, -0.62F, 0xFFF1C0, ab);
+                // 3) 중심 화이트-골드 코어 플래시
+                VertexConsumer core = bs.getBuffer(type(TEX_FLASH));
+                float cs = (float) (f.r * (0.30F + 0.58F * t));
+                int ac = (int) (Math.pow(1F - t, 2.2) * 255F);
+                camQuad(core, m, x, y, z, cr, cu, cs, cs, 0.4F + t * 0.9F, 0xFFF6D0, ac);
+                break;
+            }
             default:
                 break;
+        }
+    }
+
+    // ── 전투모션 3D 참격 그리기 ──────────────────────────────────────
+
+    /** 카메라를 정면으로 보는 빌보드 쿼드 (rot = 화면 내 회전, 시계방향). */
+    private static void camQuad(VertexConsumer vc, Matrix4f m, float x, float y, float z,
+                                Vector3f cr, Vector3f cu, float halfW, float halfH, float rot,
+                                int color, int alpha) {
+        int a = Math.max(0, Math.min(255, alpha));
+        if (halfW <= 0.0005F || halfH <= 0.0005F || a <= 2) return;
+        float c = (float) Math.cos(rot), s = (float) Math.sin(rot);
+        float rx = cr.x * c + cu.x * s, ry = cr.y * c + cu.y * s, rz = cr.z * c + cu.z * s;
+        float ux = cu.x * c - cr.x * s, uy = cu.y * c - cr.y * s, uz = cu.z * c - cr.z * s;
+        float hw = halfW, hh = halfH;
+        v(vc, m, x - rx * hw - ux * hh, y - ry * hw - uy * hh, z - rz * hw - uz * hh, 0F, 1F, color, a);
+        v(vc, m, x + rx * hw - ux * hh, y + ry * hw - uy * hh, z + rz * hw - uz * hh, 1F, 1F, color, a);
+        v(vc, m, x + rx * hw + ux * hh, y + ry * hw + uy * hh, z + rz * hw + uz * hh, 1F, 0F, color, a);
+        v(vc, m, x - rx * hw + ux * hh, y - ry * hw + uy * hh, z - rz * hw + uz * hh, 0F, 0F, color, a);
+    }
+
+    /**
+     * 휘어지는 참격 아크 리본 — 플레이어 전방 원호를 사선으로 기울여 스윕한다.
+     *  · 슬래시 텍스처(slash_arc.png): 가로 U = 아크를 따라(0→1), 세로 V = 바깥 날(0) → 안쪽 꼬리(1).
+     *  · 스윕: 처음엔 시작 각도에서 조금씩 드러나고(이징), 끝까지 드러난 뒤 서서히 사라진다.
+     */
+    private static void drawSlash(MultiBufferSource.BufferSource bs, Matrix4f m, RaksFx.Fx f, float t,
+                                  float x, float y, float z) {
+        int alpha = (int) (Math.pow(Math.max(0.0, 1.0 - t), 1.15) * 255.0);
+        if (alpha <= 2) return;
+        VertexConsumer vc = bs.getBuffer(type(TEX_SLASH));
+        float yaw = (float) f.dirRad;
+        float pitch = (float) f.pitch;
+        float tilt = (float) f.tilt;
+        float R = (float) f.r;
+        float sweepHalf = (float) (f.sweep * 0.5);
+        float dir = f.dir >= 0 ? 1F : -1F;
+        float cp = (float) Math.cos(pitch), sp = (float) Math.sin(pitch);
+        float fwx = (float) -Math.sin(yaw);
+        float fwz = (float) Math.cos(yaw);
+        // 플레이어 오른쪽(수평): (-fwz, fwx)
+        float rx = -fwz, rz = fwx;
+        float tiltTan = (float) Math.tan(tilt) * 0.55F;
+        float prog = 1F - (1F - t) * (1F - t);           // easeOut
+        if (prog < 0.06F) prog = 0.06F;
+        float aStart = dir >= 0 ? -sweepHalf : sweepHalf;
+        float aEnd = dir >= 0 ? sweepHalf : -sweepHalf;
+        float aNow = aStart + (aEnd - aStart) * prog;
+        float kIn = (float) Math.max(0.05F, Math.min(0.95F, f.inner));
+        int n = 22;
+        int col = f.color;
+        float a0 = -sweepHalf, a1 = sweepHalf;
+        for (int i = 0; i < n; i++) {
+            float u0 = i / (float) n;
+            float u1 = (i + 1) / (float) n;
+            float th0 = aStart + (aEnd - aStart) * u0 * prog;
+            float th1 = aStart + (aEnd - aStart) * u1 * prog;
+            float s0 = th0 / sweepHalf, s1 = th1 / sweepHalf;
+            float c0 = (float) Math.cos(th0), n0 = (float) Math.sin(th0);
+            float c1 = (float) Math.cos(th1), n1 = (float) Math.sin(th1);
+            // 텍스처 U: 아크 전체(시작→끝) 기준. dir=-1 이면 반전 매핑(스윕 방향과 텍스처 방향 일치)
+            float tex0 = (th0 - a0) / (a1 - a0);
+            float tex1 = (th1 - a0) / (a1 - a0);
+            if (dir < 0) { tex0 = 1F - tex0; tex1 = 1F - tex1; }
+            tex0 = Math.max(0F, Math.min(1F, tex0));
+            tex1 = Math.max(0F, Math.min(1F, tex1));
+            // 바깥날 점(반지름 R) · 안쪽 점(반지름 R*kIn)
+            float ox0 = x + fwx * c0 * R + rx * n0 * R;
+            float oz0 = z + fwz * c0 * R + rz * n0 * R;
+            float oy0 = y - sp * c0 * R + tiltTan * s0 * R;
+            float ox1 = x + fwx * c1 * R + rx * n1 * R;
+            float oz1 = z + fwz * c1 * R + rz * n1 * R;
+            float oy1 = y - sp * c1 * R + tiltTan * s1 * R;
+            float ix0 = x + (fwx * c0 + rx * n0) * R * kIn;
+            float iz0 = z + (fwz * c0 + rz * n0) * R * kIn;
+            float iy0 = y - sp * c0 * R * kIn + tiltTan * s0 * R * kIn;
+            float ix1 = x + (fwx * c1 + rx * n1) * R * kIn;
+            float iz1 = z + (fwz * c1 + rz * n1) * R * kIn;
+            float iy1 = y - sp * c1 * R * kIn + tiltTan * s1 * R * kIn;
+            if (c0 < -0.35F && c1 < -0.35F) continue; // 등 뒤로 넘어가는 꼬리는 그리지 않음
+            // 안쪽→바깥 순서로 쿼드 (텍스처 위 = 바깥날)
+            v(vc, m, ix0, iy0, iz0, tex0, 0.97F, col, alpha);
+            v(vc, m, ix1, iy1, iz1, tex1, 0.97F, col, alpha);
+            v(vc, m, ox1, oy1, oz1, tex1, 0.03F, col, alpha);
+            v(vc, m, ox0, oy0, oz0, tex0, 0.03F, col, alpha);
         }
     }
 }

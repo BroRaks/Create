@@ -6,12 +6,15 @@
 //   원신풍 DustParticleOptions 그라데이션 + 바닐라 ParticleTypes 로 무기·직업·원소별
 //   평타 스윙/적중 이펙트를 띄운다. 생활 월드(minecraft:overworld)에서는 아무것도 띄우지 않는다.
 //
-//   ※ 2026-12-23 스윙 감지 수정 — Better Combat 2.4.0 은 바닐라 startAttack(swing 패킷)을
-//     가로채 자체 upswing 만 돌리므로 서버 Player.swinging/swingTime 이 true 가 되지 않는다.
-//     그래서 이 파일의 스윙 이펙트는 두 경로로 감지한다:
+//   ※ 2026-12-24 독자 전투 전환 — Better Combat / Combat Roll / Player Animation Lib 3종 제거.
+//     평타 스윙은 바닐라 좌클릭(ServerboundSwingPacket → Player.swinging)으로 감지한다:
 //       ① (주) 클라 RpgWeaponFx_Client_v1.js → rpg:weapon_fx { act:'swing' } → onSwingPacket → fireSwing
 //       ② (폴백) 서버 틱에서 Player.swinging/swingTime 변화 → tickPlayer → fireSwing
 //     둘 다 같은 fireSwing() 을 타고 180ms 쿨타임(SWING_CD_MS)으로 중복 발동을 막는다.
+//   ※ 2026-12-24 독자 3D 참격 전환 — 스윙·적중에 바닐라 Dust 파티클을 뿌리지 않고,
+//     rpg:combat_motion { act:'swing' | 'hit' } 패킷을 주변 48블록 플레이어에게 브로드캐스트한다.
+//     클라(RpgCombatMotion_Client_v1.js)는 RaksFx 고해상도 3D 참격 이미지(참격 아크·히트 플래시·충격파 링·
+//     크리티컬 스파크)와 raks_mobs 독자 무기 모션(CombatMotionClient)을 띄운다. (활 발사·화살 궤적은 기존 유지)
 //
 //   · 스윙(1→2→3타 콤보): 전방 호형 초승달 참격 + 백색 코어 + 짧은 바람/별빛 잔상 + 경쾌한 스윙음
 //       1타 = 왼쪽 위→오른쪽 아래 사선 / 2타 = 오른쪽 위→왼쪽 아래 역사선
@@ -711,120 +714,208 @@
     archer: { radius: 1.95, span: 1.65, yTilt: 0.45, curve: 0.24, sOut: 1.45, sIn: 0.90, nOut: 9, nIn: 4, baseY: 1.12 }
   }
 
+  // ── 독자 3D 참격 브로드캐스트 (2026-12-24 · Better Combat 제거 후) ──
+  function rgbInt(rgb) {
+    var r = Number((rgb && rgb[0]) || 1), g = Number((rgb && rgb[1]) || 1), b = Number((rgb && rgb[2]) || 1)
+    if (!isFinite(r)) r = 1
+    if (!isFinite(g)) g = 1
+    if (!isFinite(b)) b = 1
+    r = clampNum(r, 0, 1); g = clampNum(g, 0, 1); b = clampNum(b, 0, 1)
+    return (Math.floor(r * 255) << 16) | (Math.floor(g * 255) << 8) | Math.floor(b * 255)
+  }
+  // 클라 RpgCombatMotion_Client_v1.js 의 스타일 판정과 같은 표 (raks_mobs CombatStyle.java 와 동일)
+  var CM_CUSTOM_STYLE = {
+    'kubejs:breeze_dagger': 3, 'kubejs:dawn_dagger': 3, 'kubejs:frost_dagger': 3, 'kubejs:gale_twin_dagger': 3,
+    'kubejs:ember_dagger': 3, 'kubejs:tide_dagger': 3, 'kubejs:bloom_dagger': 3, 'kubejs:thunder_dagger': 3,
+    'kubejs:moonlit_dagger': 3, 'kubejs:abyss_dagger': 3, 'kubejs:kagura_dagger': 3, 'kubejs:celestial_dagger': 3,
+    'kubejs:breeze_bow': 12, 'kubejs:forest_bow': 12, 'kubejs:tide_bow': 12, 'kubejs:ember_bow': 12,
+    'kubejs:thunder_bow': 12, 'kubejs:frost_bow': 12, 'kubejs:windcaller_bow': 12, 'kubejs:amos_bow': 12,
+    'kubejs:breeze_staff': 5, 'kubejs:ember_staff': 5, 'kubejs:frost_staff': 5, 'kubejs:tide_staff': 5,
+    'kubejs:bloom_staff': 5, 'kubejs:thunder_staff': 5, 'kubejs:geo_staff': 5, 'kubejs:abyss_staff': 5,
+    'kubejs:kagura_staff': 5, 'kubejs:skyward_atlas': 6,
+    'kubejs:cheongpung_talisman': 7, 'kubejs:eumyang_talisman': 7, 'kubejs:baekho_talisman': 7,
+    'kubejs:taegeuk_sword': 7, 'kubejs:cheonji_talisman': 7,
+    'kubejs:jinyeon_talisman': 8, 'kubejs:hwayeom_talisman': 8, 'kubejs:hyeonmu_talisman': 8,
+    'kubejs:reed_fan': 9, 'kubejs:pungnyeong_fan': 9, 'kubejs:byeokryeok_fan': 9, 'kubejs:seonnyeo_fan': 9,
+    'kubejs:suho_beads': 10, 'kubejs:banya_beads': 10, 'kubejs:moon_bell': 11,
+    'kubejs:cheongryong_rod': 5, 'kubejs:juhak_rod': 5, 'kubejs:cheonpung_gohei': 5, 'kubejs:yeouiju_staff': 5,
+    'kubejs:warrior_sword': 1, 'kubejs:rogue_dagger': 3, 'kubejs:mage_staff': 5,
+    'kubejs:shaman_talisman': 7, 'kubejs:mycelia_halberd': 13,
+    'minecraft:wooden_sword': 1, 'minecraft:stone_sword': 1, 'minecraft:iron_sword': 1,
+    'minecraft:golden_sword': 1, 'minecraft:diamond_sword': 1, 'minecraft:netherite_sword': 1,
+    'minecraft:trident': 13, 'minecraft:mace': 13, 'minecraft:bow': 12, 'minecraft:crossbow': 12
+  }
+  function cmIsShield(id) {
+    var s = String(id || '').toLowerCase()
+    return s === 'minecraft:shield' || (s.length > 7 && s.substring(s.length - 7) === '_shield')
+  }
+  function cmBaseStyle(idRaw) {
+    var id = String(idRaw || '').trim().toLowerCase()
+    if (!id || id === 'minecraft:air' || id === 'air') return 0
+    if (cmIsShield(id)) return 4
+    if (CM_CUSTOM_STYLE[id] !== undefined) return CM_CUSTOM_STYLE[id]
+    return 0
+  }
+  function cmStyleOf(p) {
+    var mainId = heldId(p)
+    var offId = offHeldId(p)
+    var main = cmBaseStyle(mainId)
+    var shieldOff = cmIsShield(offId)
+    if (main === 4) return 4
+    if (shieldOff && (main === 1 || main === 13 || main === 3 || main === 7 || main === 5)) return 4
+    if (main === 3 && cmBaseStyle(offId) === 3) return 2
+    if (main === 0 && shieldOff) return 4
+    return main
+  }
+  function cmStyleOfTheme(theme) {
+    if (!theme) return 1
+    var k = String(theme.kind || '')
+    var job = String(theme.job || '')
+    if (k === 'dagger') return 3
+    if (k === 'staff' || k === 'rod' || k === 'gohei') return 5
+    if (k === 'tome') return 6
+    if (k === 'talisman') return 7
+    if (k === 'charm') return 8
+    if (k === 'fan') return 9
+    if (k === 'beads') return 10
+    if (k === 'bell') return 11
+    if (theme.bow) return 12
+    if (job === 'warrior') return 1
+    if (job === 'archer') return 12
+    if (job === 'mage') return 5
+    if (job === 'shaman') return 7
+    if (job === 'rogue') return 3
+    return 1
+  }
+  function cmStyleDur(style) {
+    if (style === 1) return 340
+    if (style === 13) return 380
+    if (style === 2) return 200
+    if (style === 3) return 190
+    if (style === 4) return 220
+    if (style === 5) return 360
+    if (style === 6) return 240
+    if (style === 7) return 200
+    if (style === 9) return 260
+    if (style === 12) return 220
+    return 210
+  }
+  // 스타일·콤보단계별 3D 참격 아크 파라미터 { radius, sweep, tilt, dir }
+  function cmSlashParams(style, stg, dual) {
+    var s3 = dual ? 3 : 2
+    var k = stg > s3 ? s3 : stg
+    if (style === 1) {
+      if (k === 0) return { radius: 2.25, sweep: 128, tilt: 24, dir: 1 }
+      if (k === 1) return { radius: 2.20, sweep: 112, tilt: -76, dir: 1 }
+      return { radius: 2.35, sweep: 116, tilt: 72, dir: -1 }
+    }
+    if (style === 13) {
+      if (k === 0) return { radius: 2.50, sweep: 140, tilt: 22, dir: 1 }
+      if (k === 1) return { radius: 2.45, sweep: 118, tilt: -78, dir: 1 }
+      return { radius: 2.55, sweep: 120, tilt: 74, dir: -1 }
+    }
+    if (style === 2) {
+      if (stg === 0) return { radius: 1.72, sweep: 112, tilt: 26, dir: 1 }
+      if (stg === 1) return { radius: 1.72, sweep: 112, tilt: 26, dir: -1 }
+      if (stg === 2) return { radius: 2.15, sweep: 26, tilt: 0, dir: 1 }
+      return { radius: 1.95, sweep: 172, tilt: 6, dir: 1 }
+    }
+    if (style === 4) {
+      if (k === 0) return { radius: 1.90, sweep: 100, tilt: 20, dir: 1 }
+      if (k === 1) return { radius: 1.90, sweep: 96, tilt: -22, dir: -1 }
+      return { radius: 2.05, sweep: 30, tilt: 0, dir: 1 }
+    }
+    if (style === 5) {
+      if (k === 0) return { radius: 2.45, sweep: 170, tilt: 12, dir: 1 }
+      if (k === 1) return { radius: 2.35, sweep: 112, tilt: -75, dir: 1 }
+      return { radius: 2.55, sweep: 34, tilt: 0, dir: 1 }
+    }
+    if (style === 6) {
+      if (k === 0) return { radius: 1.70, sweep: 84, tilt: 16, dir: 1 }
+      if (k === 1) return { radius: 1.70, sweep: 84, tilt: -16, dir: -1 }
+      return { radius: 1.95, sweep: 26, tilt: 0, dir: 1 }
+    }
+    if (style === 9) {
+      if (k === 0) return { radius: 2.15, sweep: 152, tilt: 16, dir: 1 }
+      if (k === 1) return { radius: 2.05, sweep: 120, tilt: -40, dir: -1 }
+      return { radius: 2.20, sweep: 30, tilt: 0, dir: 1 }
+    }
+    if (style === 7 || style === 12) {
+      if (k === 0) return { radius: 1.90, sweep: 100, tilt: 22, dir: 1 }
+      if (k === 1) return { radius: 1.90, sweep: 96, tilt: -22, dir: -1 }
+      return { radius: 2.05, sweep: 30, tilt: 0, dir: 1 }
+    }
+    if (style === 8 || style === 10 || style === 11) {
+      if (k === 0) return { radius: 1.65, sweep: 90, tilt: 20, dir: 1 }
+      if (k === 1) return { radius: 1.65, sweep: 90, tilt: -20, dir: -1 }
+      return { radius: 1.90, sweep: 28, tilt: 0, dir: 1 }
+    }
+    // 기본(단검 등)
+    if (k === 0) return { radius: 1.55, sweep: 96, tilt: 22, dir: 1 }
+    if (k === 1) return { radius: 1.55, sweep: 96, tilt: -24, dir: -1 }
+    return { radius: 1.95, sweep: 28, tilt: 0, dir: 1 }
+  }
+  function cmSendTo(q, payload) {
+    if (!q) return false
+    try { if (typeof q.sendData !== 'function') return false; q.sendData('rpg:combat_motion', payload); return true } catch (e) { return false }
+  }
+  function broadcastCombatMotion(source, payload) {
+    if (!source) return 0
+    var pos = posOf(source) || { x: 0, y: 0, z: 0 }
+    var dim = entityDimId(source)
+    var lv = levelOf(source)
+    var list = []
+    try { if (lv && typeof lv.players === 'function') collectInto(lv.players(), list) } catch (e0) {}
+    if (list.length === 0) { try { collectInto(playersOf(source.server), list) } catch (e1) {} }
+    var count = 0
+    var sentSelf = false
+    var i, q, qp, dx, dy, dz
+    for (i = 0; i < list.length; i++) {
+      q = list[i]
+      if (!q) continue
+      if (q === source) { if (cmSendTo(q, payload)) { count++; sentSelf = true } continue }
+      if (entityDimId(q) !== dim) continue
+      qp = posOf(q)
+      if (!qp) continue
+      dx = qp.x - pos.x; dy = qp.y - pos.y; dz = qp.z - pos.z
+      if (dx * dx + dy * dy + dz * dz <= 2304) { if (cmSendTo(q, payload)) count++ }
+    }
+    if (!sentSelf) { if (cmSendTo(source, payload)) count++ }
+    return count
+  }
+
+  // ── 평타 스윙 1회 연출 (2026-12-24 독자 3D 참격 이미지로 전환 — Dust 파티클 아크 제거) ──
   function emitSwing(p, itemId, stage, now, dualFlag) {
     var pos = posOf(p)
     if (!pos) return
     var theme = themeOf(p, itemId, '')
     var look = hLook(p)
-    CUR_VY = look.vy
-    CUR_FLOOR = pos.y + 0.06
     var st = JOB_STYLE[theme.job] || JOB_STYLE.warrior
     var dual = !!dualFlag && theme.job === 'rogue' && theme.kind === 'dagger'
     var stg = dual ? (stage === 1 ? 1 : (stage === 2 ? 2 : (stage === 3 ? 3 : 0))) : ((stage === 1) ? 1 : (stage === 2 ? 2 : 0))
     var comboLen = dual ? 4 : 3
     var handTag = 'both'
-    beginFx(MAX_PARTICLES_PER_SWING)
-    SEED = (SEED * 16807) % 2147483647
-    RNG = SEED + 17
+    var style = 0
+    try { style = cmStyleOf(p) } catch (eSt) { style = 0 }
+    if (style <= 0) style = cmStyleOfTheme(theme)
     var cx = pos.x
     var cy = pos.y + st.baseY
     var cz = pos.z
-    var radius = st.radius + (stg === 2 && !dual ? 0.22 : 0) + (stg === 3 ? 0.30 : 0) + (stg === 1 ? 0.04 : 0)
-    var mainRgb = (stg === 1) ? theme.outer : theme.main
-    var innerRgb = (stg === 2 && !dual) || stg === 3 ? [1.0, 0.98, 0.92] : theme.inner
-    var outerRgb = (stg === 2 && !dual) || stg === 3 ? theme.main : theme.outer
-    var span = st.span
-    var nCross = 7
-    var handSide = 0
-    var hs, k, tt, bx0, bz0, tx0, tz0, tipx, tipz
-
-    if (dual && stg === 0) {
-      // 쌍수 1타 — 오른손 사선 베기 (오른쪽 위 → 왼쪽 아래) · 오른손 쪽으로 살짝 치우친 호
-      handTag = 'R'
-      handSide = 0.20
-      arcPoints(p, cx + look.rx * handSide, cy, cz + look.rz * handSide, look.fx, look.fz, look.rx, look.rz, radius, span / 2, -span / 2, st.yTilt, -st.yTilt * 0.86, st.curve, st.nOut, theme.main, st.sOut, theme.fallback)
-      arcPoints(p, cx + look.rx * handSide, cy + 0.02, cz + look.rz * handSide, look.fx, look.fz, look.rx, look.rz, radius * 0.84, span / 2 * 0.82, -span / 2 * 0.82, st.yTilt * 0.7, -st.yTilt * 0.62, st.curve * 0.8, st.nIn, theme.inner, st.sIn, 'END_ROD')
-    } else if (dual && stg === 1) {
-      // 쌍수 2타 — 왼손 사선 베기 (왼쪽 위 → 오른쪽 아래) · 왼손 쪽으로 치우친 호
-      handTag = 'L'
-      handSide = -0.20
-      arcPoints(p, cx + look.rx * handSide, cy, cz + look.rz * handSide, look.fx, look.fz, look.rx, look.rz, radius, -span / 2, span / 2, st.yTilt, -st.yTilt * 0.86, st.curve, st.nOut, theme.outer, st.sOut, theme.fallback)
-      arcPoints(p, cx + look.rx * handSide, cy + 0.02, cz + look.rz * handSide, look.fx, look.fz, look.rx, look.rz, radius * 0.84, -span / 2 * 0.82, span / 2 * 0.82, st.yTilt * 0.7, -st.yTilt * 0.62, st.curve * 0.8, st.nIn, theme.inner, st.sIn, 'END_ROD')
-    } else if (dual && stg === 2) {
-      // 쌍수 3타 — 양손 찌르기: 직선 돌진 스파크 + 촉끝 다이아 버스트 (찌르기 궤적)
-      handTag = 'stab'
-      bx0 = cx + look.fx * 0.45; bz0 = cz + look.fz * 0.45
-      tx0 = cx + look.fx * 2.05; tz0 = cz + look.fz * 2.05
-      var stabY = aimY(cy + 0.02, look.vy, 2.05)
-      var stabCoreY = aimY(cy, look.vy, 2.05)
-      for (k = 0; k < 8; k++) {
-        tt = k / 7
-        dPoint(p, theme.accent, bx0 + (tx0 - bx0) * tt, aimY(cy + 0.02, look.vy, 0.45 + 1.60 * tt), bz0 + (tz0 - bz0) * tt, 2.05, 'CRIT')
-      }
-      for (k = 0; k < 5; k++) {
-        tt = k / 4
-        dPoint(p, theme.inner, bx0 + (tx0 - bx0) * tt * 0.86, aimY(cy, look.vy, 0.45 + 1.38 * tt), bz0 + (tz0 - bz0) * tt * 0.86, 1.15, 'END_ROD')
-      }
-      // 좌우 평행 레일 — 두 자루 동시 찌르기 느낌
-      dPoint(p, theme.main, cx + look.fx * 1.15 + look.rx * 0.11, aimY(cy + 0.02, look.vy, 1.15), cz + look.fz * 1.15 + look.rz * 0.11, 1.3, 'CRIT')
-      dPoint(p, theme.main, cx + look.fx * 1.15 - look.rx * 0.11, aimY(cy + 0.02, look.vy, 1.15), cz + look.fz * 1.15 - look.rz * 0.11, 1.3, 'CRIT')
-      // 촉끝 
-      tipx = tx0; tipz = tz0
-      dPoint(p, theme.inner, tipx, aimY(cy + 0.16, look.vy, 2.05), tipz, 1.5, 'END_ROD')
-      dPoint(p, theme.inner, tipx, aimY(cy - 0.16, look.vy, 2.05), tipz, 1.5, 'END_ROD')
-      dPoint(p, theme.main, tipx + look.rx * 0.20, stabCoreY, tipz + look.rz * 0.20, 1.8, 'CRIT')
-      dPoint(p, theme.main, tipx - look.rx * 0.20, stabCoreY, tipz - look.rz * 0.20, 1.8, 'CRIT')
-      dPoint(p, theme.inner, tipx + look.fx * 0.22, aimY(cy, look.vy, 2.27), tipz + look.fz * 0.22, 1.3, 'END_ROD')
-      fxParticle(p, 'CRIT', tx0, stabY, tz0, 2, 0.18, 0.18, 0.18, 0.08)
-    } else if (dual && stg === 3) {
-      // 쌍수 4타 피니시 — 양손 X자 교차 참격 (더 크고 두꺼운 X + 백색 코어)
-      handTag = 'cross'
-      arcPoints(p, cx, cy, cz, look.fx, look.fz, look.rx, look.rz, radius, -span / 2, span / 2, st.yTilt + 0.10, -(st.yTilt + 0.10), st.curve * 0.7, nCross + 1, theme.main, st.sOut + 0.15, theme.fallback)
-      arcPoints(p, cx, cy, cz, look.fx, look.fz, look.rx, look.rz, radius, -span / 2, span / 2, -(st.yTilt + 0.10), st.yTilt + 0.10, st.curve * 0.7, nCross + 1, outerRgb, st.sOut + 0.15, theme.fallback)
-      arcPoints(p, cx, cy + 0.02, cz, look.fx, look.fz, look.rx, look.rz, radius * 0.78, -span / 2 * 0.55, span / 2 * 0.55, st.yTilt * 0.5, -st.yTilt * 0.5, st.curve * 0.5, 4, innerRgb, st.sIn, 'END_ROD')
-      arcPoints(p, cx, cy + 0.02, cz, look.fx, look.fz, look.rx, look.rz, radius * 0.78, -span / 2 * 0.55, span / 2 * 0.55, -st.yTilt * 0.5, st.yTilt * 0.5, st.curve * 0.5, 4, theme.accent, st.sIn, 'CRIT')
-    } else if (stg === 0) {
-      // 1타 — 왼쪽 위 → 오른쪽 아래 사선 초승달
-      arcPoints(p, cx, cy, cz, look.fx, look.fz, look.rx, look.rz, radius, -span / 2, span / 2, st.yTilt, -st.yTilt * 0.86, st.curve, st.nOut, theme.main, st.sOut, theme.fallback)
-      arcPoints(p, cx, cy + 0.02, cz, look.fx, look.fz, look.rx, look.rz, radius * 0.84, -span / 2 * 0.82, span / 2 * 0.82, st.yTilt * 0.7, -st.yTilt * 0.62, st.curve * 0.8, st.nIn, theme.inner, st.sIn, 'END_ROD')
-    } else if (stg === 1) {
-      // 2타 — 오른쪽 위 → 왼쪽 아래 역사선 (스윕 방향 반대 · 주 색 outer 강조)
-      arcPoints(p, cx, cy, cz, look.fx, look.fz, look.rx, look.rz, radius, span / 2, -span / 2, st.yTilt, -st.yTilt * 0.86, st.curve, st.nOut, mainRgb, st.sOut, theme.fallback)
-      arcPoints(p, cx, cy + 0.02, cz, look.fx, look.fz, look.rx, look.rz, radius * 0.84, span / 2 * 0.82, -span / 2 * 0.82, st.yTilt * 0.7, -st.yTilt * 0.62, st.curve * 0.8, st.nIn, innerRgb, st.sIn, 'END_ROD')
-    } else if (theme.finish === 'cross') {
-      // 3타 피니시(도적·부적검) — X자 교차 참격
-      arcPoints(p, cx, cy, cz, look.fx, look.fz, look.rx, look.rz, radius, -span / 2, span / 2, st.yTilt + 0.08, -(st.yTilt + 0.08), st.curve * 0.7, nCross, theme.main, st.sOut, theme.fallback)
-      arcPoints(p, cx, cy, cz, look.fx, look.fz, look.rx, look.rz, radius, -span / 2, span / 2, -(st.yTilt + 0.08), st.yTilt + 0.08, st.curve * 0.7, nCross, outerRgb, st.sOut, theme.fallback)
-      arcPoints(p, cx, cy + 0.02, cz, look.fx, look.fz, look.rx, look.rz, radius * 0.78, -span / 2 * 0.55, span / 2 * 0.55, st.yTilt * 0.5, -st.yTilt * 0.5, st.curve * 0.5, 4, innerRgb, st.sIn, 'END_ROD')
-    } else {
-      // 3타 피니시(회전) — 2π 회전 참격 + 안쪽 고리
-      spinPoints(p, cx, cy, cz, radius, 14, theme.main, st.sOut, theme.fallback, 0.35, 0.14)
-      ringPoints(p, cx, cy + 0.12, cz, radius * 0.72, 5, theme.inner, st.sIn, 'END_ROD', 0.15)
+    var sp = cmSlashParams(style, stg, dual)
+    var hand = 0
+    if (dual) {
+      if (stg === 1) hand = 1
+      else if (stg === 2 || stg === 3) hand = 2
     }
+    try {
+      broadcastCombatMotion(p, {
+        act: 'swing', eid: entityIdNum(p), style: style, stage: stg, hand: hand, dual: dual ? 1 : 0,
+        dur: cmStyleDur(style), x: cx, y: cy, z: cz, yaw: look.yaw, pitch: look.pitch,
+        tilt: sp.tilt, radius: sp.radius, sweep: sp.sweep, dir: sp.dir, color: rgbInt(theme.main)
+      })
+    } catch (eBc) { warnOnce('motionSwing', eBc) }
 
-    // 직업별 잔상·별가루 (바닐라 ParticleTypes — Dust 실패 시의 폴백 역할도 겸한다)
-    if (theme.job === 'rogue') {
-      fxParticle(p, 'ENCHANTED_HIT', cx + look.fx * 1.2, aimY(cy, look.vy, 1.2), cz + look.fz * 1.2, 2, 0.35, 0.30, 0.35, 0.04)
-      fxParticle(p, 'CRIT', cx + look.fx * 1.4, aimY(cy + 0.1, look.vy, 1.4), cz + look.fz * 1.4, ((stg === 2 && !dual) || stg === 3 ? 2 : 1), 0.35, 0.30, 0.35, 0.05)
-      if ((stg === 2 && !dual) || stg === 3) fxParticle(p, 'END_ROD', cx + look.fx * 1.5, aimY(cy + 0.15, look.vy, 1.5), cz + look.fz * 1.5, 2, 0.25, 0.25, 0.25, 0.02)
-      if (dual && stg === 1) fxParticle(p, 'END_ROD', cx + look.rx * -0.35 + look.fx * 1.1, aimY(cy, look.vy, 1.1), cz + look.rz * -0.35 + look.fz * 1.1, 1, 0.25, 0.22, 0.25, 0.02)
-    } else if (theme.job === 'mage') {
-      emitMageOrb(p, cx, cy, cz, look, theme, stg)
-      fxParticle(p, 'ENCHANTED_HIT', cx + look.fx * 1.5, aimY(cy, look.vy, 1.5), cz + look.fz * 1.5, 1, 0.35, 0.35, 0.35, 0.03)
-      fxParticle(p, 'END_ROD', cx + look.fx * 1.7, aimY(cy + 0.15, look.vy, 1.7), cz + look.fz * 1.7, 1, 0.30, 0.30, 0.30, 0.02)
-      if (stg === 2) fxParticle(p, 'FIREWORK', cx + look.fx * 1.4, aimY(cy + 0.1, look.vy, 1.4), cz + look.fz * 1.4, 1, 0.25, 0.25, 0.25, 0.04)
-    } else if (theme.job === 'shaman') {
-      emitShamanPetals(p, cx, cy, cz, look, theme, stg)
-      fxParticle(p, 'ENCHANTED_HIT', cx + look.fx * 1.3, aimY(cy, look.vy, 1.3), cz + look.fz * 1.3, 1, 0.35, 0.30, 0.35, 0.03)
-      if (stg === 2) fxParticle(p, 'END_ROD', cx + look.fx * 1.5, aimY(cy + 0.15, look.vy, 1.5), cz + look.fz * 1.5, 1, 0.25, 0.25, 0.25, 0.02)
-    } else if (theme.job === 'warrior') {
-      fxParticle(p, 'CRIT', cx + look.fx * 1.4, aimY(cy, look.vy, 1.4), cz + look.fz * 1.4, 2, 0.35, 0.30, 0.35, 0.05)
-      fxParticle(p, 'ENCHANTED_HIT', cx + look.fx * 1.2, aimY(cy - 0.1, look.vy, 1.2), cz + look.fz * 1.2, 1, 0.30, 0.25, 0.30, 0.03)
-    } else {
-      fxParticle(p, 'ENCHANTED_HIT', cx + look.fx * 1.3, aimY(cy, look.vy, 1.3), cz + look.fz * 1.3, 2, 0.30, 0.28, 0.30, 0.03)
-    }
-
-    // 경쾌한 스윙 사운드 — 직업·콤보 단계별 피치
+    // 스윙 사운드 — 직업·콤보 단계별 피치 (기존 유지)
     var vol = 0.75, pitch = 1.0
     if (theme.job === 'rogue') {
       vol = 0.72
@@ -845,10 +936,8 @@
     if (!dual) handTag = (theme.job === 'rogue') ? (stg === 0 ? 'R' : (stg === 1 ? 'L' : 'cross')) : 'both'
     LAST_SWING_META[uuidStr(p)] = {
       stage: stg, job: theme.job, element: theme.element, finish: dual ? 'cross' : theme.finish, id: itemId,
-      dual: dual, hand: handTag, comboLen: comboLen
+      dual: dual, hand: handTag, comboLen: comboLen, style: style
     }
-    CUR_VY = 0
-    CUR_FLOOR = -64
   }
 
   // 법사 — 무기 끝 원소 구체(5점 작은 고리) 파동
@@ -1006,23 +1095,17 @@
     var cx = tp.x
     var cy = tp.y + hh
     var cz = tp.z
-    beginFx(MAX_PARTICLES_PER_HIT)
-    RNG = (RNG * 16807 + 71) % 2147483647
-    if (RNG <= 0) RNG = 12345
     var big = (stageHint === 2 || stageHint === 3)
-    ringPoints(p, cx, cy, cz, big ? 0.72 : 0.62, big ? 9 : 8, theme.main, 1.55, theme.fallback, 0)
-    ringPoints(p, cx, cy + 0.02, cz, big ? 0.40 : 0.34, 4, theme.inner, 0.95, 'END_ROD', 0.45)
-    // 4방향 짧은 스파크
-    var i, ang, r0, r1
-    r0 = 0.22
-    r1 = big ? 0.95 : 0.82
-    for (i = 0; i < 4; i++) {
-      ang = i * Math.PI / 2 + 0.35
-      dPoint(p, theme.accent, cx + cosSafe(ang) * r0, cy, cz + sinSafe(ang) * r0, 1.0, 'CRIT')
-      dPoint(p, theme.accent, cx + cosSafe(ang) * r1, cy, cz + sinSafe(ang) * r1, 1.0, 'CRIT')
-    }
-    fxParticle(p, 'CRIT', cx, cy, cz, 1, 0.22, 0.22, 0.22, 0.08)
-    fxParticle(p, 'ENCHANTED_HIT', cx, cy, cz, 1, 0.18, 0.18, 0.18, 0.05)
+    var style = 0
+    try { style = cmStyleOf(p) } catch (eSt) { style = 0 }
+    if (style <= 0) style = cmStyleOfTheme(theme)
+    // 2026-12-24: Dust 파티클 링 제거 → 클라 RaksFx 고해상도 3D 히트 플래시·충격파 링·크리티컬 스파크
+    try {
+      broadcastCombatMotion(p, {
+        act: 'hit', eid: entityIdNum(p), x: cx, y: cy, z: cz, style: style, stage: stageHint,
+        crit: big ? 1 : 0, size: big ? 1.35 : 1.0, color: rgbInt(theme.main), inner: rgbInt(theme.inner)
+      })
+    } catch (eHc) { warnOnce('motionHit', eHc) }
     if (big) soundAt(p, 'BLOCK_AMETHYST_BLOCK_CHIME', 0.32, 1.85, cx, cy, cz)
   }
 

@@ -1,0 +1,159 @@
+package com.raks.mobs.client.combat;
+
+import com.raks.mobs.combat.CombatStyle;
+import net.minecraft.client.Minecraft;
+
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+
+/**
+ * RRPG 독자 전투 모션 — 클라이언트 애니메이션 상태 (KubeJS 클라 스크립트가 직접 호출).
+ *
+ *  · KubeJS `client_scripts/RpgCombatMotion_Client_v1.js` 가 서버 패킷(`rpg:combat_motion`)을 받아
+ *    Java.loadClass('com.raks.mobs.client.combat.CombatMotionClient') 의 정적 메서드를 부른다.
+ *  · 인자는 전부 double (Rhino 숫자 변환 안전 — RaksFx 와 같은 규칙).
+ *  · 엔티티 ID 별로: 스타일 · 스윙 시작/단계/손 · 가드 시작/on · 패링 순간 · 마지막 전투 시각.
+ *  · 비전투 자동 납도는 시계로 계산한다: 마지막 전투(스윙·가드·피격·패링) 후 SHEATHE_DELAY_MS(6.5초) 경과 →
+ *    납도(등에 매기). 스윙/스킬/우클릭 가드가 들어오면 lastCombatNs 가 갱신돼 즉시 발도된다.
+ *  · 생활 월드에서는 호출 자체가 오지 않고(서버가 RRPG 차원에서만 브로드캐스트), 렌더러도 차원을 직접 검사한다.
+ */
+public final class CombatMotionClient {
+    private CombatMotionClient() {}
+
+    public static final long SHEATHE_DELAY_NS = CombatStyle.SHEATHE_DELAY_MS * 1_000_000L;
+
+    public static final class Anim {
+        public volatile int style;
+        public volatile boolean guard;
+        public volatile long guardStartNs;
+        public volatile long lastCombatNs;
+        public volatile long swingStartNs;
+        public volatile long swingDurNs;
+        public volatile int swingStage;
+        public volatile int swingHand;
+        public volatile long parryNs;
+        public volatile long guardHitNs;
+        public volatile boolean seen;
+    }
+
+    private static final Map<Integer, Anim> MAP = new ConcurrentHashMap<>();
+
+    public static Anim animOf(int entityId) {
+        return MAP.get(entityId);
+    }
+
+    public static Anim obtain(int entityId) {
+        return MAP.computeIfAbsent(entityId, k -> new Anim());
+    }
+
+    private static Anim animFor(double eid) {
+        int id = (int) Math.floor(eid);
+        if (id < 0) return null;
+        return obtain(id);
+    }
+
+    private static long msToNs(double ms) {
+        if (Double.isNaN(ms) || Double.isInfinite(ms)) return 0L;
+        double clamped = Math.max(0.0, Math.min(5000.0, ms));
+        return (long) (clamped * 1_000_000.0);
+    }
+
+    /** 서버 swing 패킷 → 스윙 애니메이션 시작 (stage 0..3 · hand 0=오른손/1=왼손/2=양손). */
+    public static void onSwing(double eid, double style, double stage, double hand, double durMs) {
+        try {
+            Anim a = animFor(eid);
+            if (a == null) return;
+            long now = System.nanoTime();
+            a.style = (int) Math.max(0, Math.min(15, style));
+            a.swingStage = (int) Math.max(0, Math.min(3, stage));
+            a.swingHand = (int) Math.max(0, Math.min(2, hand));
+            a.swingStartNs = now;
+            a.swingDurNs = Math.max(120_000_000L, msToNs(durMs)); // 최소 120ms
+            a.lastCombatNs = now;
+            a.seen = true;
+        } catch (Throwable ignored) {}
+    }
+
+    /** 서버 guard 패킷 → 가드 자세 on/off. on 일 때 처음 진입이면 가드 시작 시각 기록. */
+    public static void onGuard(double eid, double on, double style) {
+        try {
+            Anim a = animFor(eid);
+            if (a == null) return;
+            boolean wantOn = on > 0.5;
+            int st = (int) Math.max(0, Math.min(15, style));
+            if (wantOn) {
+                if (!a.guard) a.guardStartNs = System.nanoTime();
+                a.guard = true;
+                a.style = st;
+                a.lastCombatNs = System.nanoTime();
+            } else {
+                a.guard = false;
+            }
+            a.seen = true;
+        } catch (Throwable ignored) {}
+    }
+
+    /** 서버 parry 패킷 → 금빛 패링 섬광 자세 + (내 캐릭터면) 짧은 히트스톱. */
+    public static void onParry(double eid, double style) {
+        try {
+            Anim a = animFor(eid);
+            long now = System.nanoTime();
+            if (a != null) {
+                a.parryNs = now;
+                a.lastCombatNs = now;
+                if (style > 0.5) a.style = (int) Math.min(15, style);
+                a.seen = true;
+            }
+            Minecraft mc = Minecraft.getInstance();
+            if (mc != null && mc.player != null && mc.player.getId() == (int) Math.floor(eid)) {
+                CombatHitstop.trigger(CombatStyle.PARRY_HITSTOP_MS);
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    /** 일반 가드 성공(피해 경감) → 가드 자세 유지 + 짧은 반동. */
+    public static void onGuardHit(double eid, double style) {
+        try {
+            Anim a = animFor(eid);
+            if (a == null) return;
+            long now = System.nanoTime();
+            a.guardHitNs = now;
+            a.lastCombatNs = now;
+            if (style > 0.5) a.style = (int) Math.min(15, style);
+            a.seen = true;
+        } catch (Throwable ignored) {}
+    }
+
+    /** 납도(=비전투 수납) 여부. liveStyle 은 지금 손에 든 아이템으로 판정한 스타일(NONE=0). */
+    public static boolean isSheathed(int entityId, int liveStyle, long nowNs) {
+        if (liveStyle == CombatStyle.NONE) return false;
+        Anim a = MAP.get(entityId);
+        if (a == null) return true; // 처음 본 순간부터 비전투 납도 자세
+        if (a.guard) return false;
+        if (a.swingDurNs > 0L && nowNs - a.swingStartNs < a.swingDurNs + 90_000_000L) return false;
+        if (nowNs - a.parryNs < 420_000_000L) return false;
+        if (a.lastCombatNs > 0L && nowNs - a.lastCombatNs < SHEATHE_DELAY_NS) return false;
+        if (a.lastCombatNs == 0L) return true;
+        return true;
+    }
+
+    public static void clear() {
+        MAP.clear();
+        CombatHitstop.clear();
+    }
+
+    /** 디버그/QA 용 상태 스냅샷 (double[]). */
+    public static double[] snapshot(double eid) {
+        Anim a = MAP.get((int) Math.floor(eid));
+        if (a == null) return new double[] {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+        return new double[] {
+                a.style, a.guard ? 1 : 0, a.guardStartNs, a.lastCombatNs,
+                a.swingStage, a.swingHand, a.swingStartNs, a.swingDurNs,
+                a.parryNs, a.guardHitNs, a.seen ? 1 : 0
+        };
+    }
+
+    public static double count() {
+        return MAP.size();
+    }
+}

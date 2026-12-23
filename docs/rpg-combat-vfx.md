@@ -148,3 +148,40 @@ Better Combat 2.4.0 `PlayerAttackHelper` 바이트코드 확인 결과:
 - `weapon_fx_qa/run_qa.py` **ALL PASS** — static/json PASS(JSON 54개 · 근접 46종 중복 0 · animation 21종 · category 14종 · BC 로더 ID 매칭 · RpgWeapon_Shared kubejs 무기 누락 0) / server(fx) 497 / fallback 11 / strict24 10 / packet 53 / **direction 60**(8방향 + 16방향×4무기 = 64 · 활 5방향 · pitch −75~+75 상하 기울기·바닥 하한 · Mojang 이름/프로퍼티 폴백) / client 28 → 실패 0. 목 `MockPlayer` 는 실게임처럼 `getYaw()/getPitch()` 만 제공(`getYRot` 없음)하며, 수정 전 코드로 돌리면 yaw 90(서쪽) 에서도 아크가 `(0, +1.70)` 남쪽에 찍혀 실패를 재현했다.
 - `audit_qa/run_all.py` **9/9 PASS** · `vfx_qa/run_qa.py` ALL PASS(회귀).
 - 적용: `server_scripts` 7개 파일 + `data/kubejs/weapon_attributes` 5개 파일 변경 → 서버 재시작(또는 `/reload`) + 클라 모드팩 재동기화(접속 시 WeaponRegistry 재전송).
+
+## 7) 2026-12-24 combat 모드 3종 제거 → 독자 전투모션 · 납도 · 3D 참격 · 저스트 패링 전환
+
+형락님 확정: `"combat 관련 모드 다빼고"` · `"우리가 독자적인 모션으로 하자"` · `"대검이면 진짜 대검느낌해서 누가 옆에서 보면 양손으로 큰 대검 들고있게하던가"` · `"비전투 시간이길어지면 등에 매고있는 그런거도해주고"` · `"때릴때 다충 파티클나오게하지말고 고퀄이미지로 타격감있게하고"` · `"방패나 대검이나 우클릭으로 공격막는게 가능한 장비들 정확한 타이밍에 막으면 패링 사운드나면서 막고"` · `"쌍도같은거도 우클가드있고한거지"` · `"전투모션하고는 생활월드에서는 기본마크로 나오는거지?"`
+
+### ① 제거
+- `pack/mods/` 에서 정확히 3개 jar: `bettercombat-neoforge-2.4.0+1.21.1.jar`(1.0 MB) · `combat_roll-neoforge-2.0.6+1.21.1.jar`(192 KB) · `player-animation-lib-forge-2.0.4+1.21.1.jar`(200 KB) → **1.38 MB 절감**.
+- Better Combat 전용 데이터 `pack/kubejs/data/kubejs/weapon_attributes/` 54개 JSON 삭제.
+- `RpgSkill_Server_v1.js`(`net.combat_roll...` null-guard) · `RpgJob_Server_v1.js`(`combat_roll:recharge` null-guard) 는 클래스 없으면 조용히 스킵하도록 이미 방어돼 있어 수정 불필요.
+- `combat_motion_qa/audit_deps.py`: `pack/mods` 128 jar + `pack-builder/split-mods`(Cataclysm 분할 part) + JarJar 내장 jar 까지 modId/의존성 검사 → **신규 필수 누락 0건 · 제거 3종 의존 0건**(제거 전 main 에서는 bettercombat·combat_roll 이 playeranimator 를 요구하던 것이 제거 후 사라짐; `EasyShulkerBoxes → iteminteractions` 1건은 제거 전 main 에서도 동일한 기존 누락).
+
+### ② raks_mobs 모드 확장 (Java · `mods-src/raks_mobs/`)
+| 파일 | 내용 |
+|---|---|
+| `combat/CombatStyle.java` | 스타일 14종 ID(0 NONE · 1 GREATSWORD · 2 DUAL · 3 DAGGER · 4 SHIELD · 5 STAFF · 6 TOME · 7 TALISMAN · 8 CHARM · 9 FAN · 10 BEADS · 11 BELL · 12 BOW · 13 HALBERD), 커스텀 49 + 직업기본 5 + 바닐라 표, `styleOf(main,off)`(쌍수 단검=DUAL, 보조 방패=SHIELD), `isGuardCapable`=SHIELD·GREATSWORD·HALBERD·DUAL. 상수 PARRY_WINDOW_MS 220 · SHEATHE_DELAY_MS 6500 · GUARD_REDUCE 0.65 · PARRY_COOLDOWN_MS 900 · GUARD_REPRESS_MS 350 · PARRY_HITSTOP_MS 80. |
+| `combat/RaksCombatSfx.java` | `parry/guardBlock/unsheathe(level,x,y,z)` → 자체 합성 사운드 `raks_mobs:combat.parry/guard/unsheathe`, `stagger(attacker, awayX, awayZ, 0.9, 20틱)` → 넉백 + 둔화. |
+| `client/combat/CombatMotionClient.java` | 엔티티별 애니메이션 상태(스윙·가드·패링·가드히트·마지막 전투 시각), `onSwing/onGuard/onParry/onGuardHit/clear/snapshot/isSheathed`. 로컬 플레이어 패링 시 `CombatHitstop.trigger(80)`. |
+| `client/combat/CombatHitstop.java` | 로컬 틱 히트스톱(최대 150ms). |
+| `client/combat/CombatRenderHelper.java` | `applyPose(PlayerModel, LivingEntity)` — idle/guard/parry/attack(스타일·콤보단계별) 키프레임, 좌우 팔·`body.xRot/yRot`·`head` 보정, 활 당김 중 스킵. `overrideHeldItem(...)` — 손에 든 무기를 스타일별 크기(GREATSWORD 1.50× · HALBERD 1.68× · DUAL 1.08× · STAFF 1.22×)와 각도로 다시 렌더(양손 대검은 옆에서 봐도 큰 대검). `renderSheathed(RenderLivingEvent.Post)` — 비전투 6.5초 뒤 등에 비스듬히 매기(GREATSWORD -38° · STAFF +34° · DUAL X 교차 · BOW 등), 발도 순간 즉시 사라짐. 1인칭·생활 월드·활 당김은 스킵. |
+| `client/combat/CombatRenderEvents.java` | `RenderLivingEvent.Post` 구독. |
+| `mixin/PlayerModelMixin` · `ItemInHandLayerMixin` · `MinecraftMixin` + `raks_mobs.mixins.json` | `setupAnim(LivingEntity;FFFFF)V` TAIL 자세 덮어쓰기 · `renderArmWithItem(LivingEntity;ItemStack;ItemDisplayContext;HumanoidArm;PoseStack;MultiBufferSource;I)V` HEAD 취소(커스텀 무기 렌더) · `tick()V` HEAD 히트스톱 시 틱 정지. `neoforge.mods.toml` 에 `[[mixins]] config = "raks_mobs.mixins.json"`. |
+| `client/fx/RaksFx.java` · `RaksFxRenderer.java` | FX 5종 추가: `slashArc`(휘어지는 참격 아크 리본 · tilt/sweep/dir) · `hitFlash`(적중 스타 플래시) · `shockRing`(충격파 링) · `critSpark`(크리티컬 스파크) · `parryFlash`(금빛 패링 링). `event.getCamera().rotation()` 기준 카메라 빌보드. |
+| 텍스처 5종 `assets/raks_mobs/textures/fx/` | `slash_arc.png` 1024×256 · `hit_flash.png` 512² · `shock_ring.png` 512² · `crit_spark.png` 256² · `parry_ring.png` 512² — 흰색+알파, 버텍스 틴트. 생성기 `tools/generate_combat_fx.py`. |
+| 사운드 3종 `assets/raks_mobs/sounds/` + `sounds.json` + `ModSounds` | `combat_parry.ogg` 0.58s(비화성 금속 클랭) · `combat_guard.ogg` 0.24s(둔탁) · `combat_unsheathe.ogg` 0.30s(발도 스크레이프). 생성기 `tools/generate_combat_sounds.py`(기존 25종·`sounds.json` 유지). |
+
+### ③ KubeJS (`pack/kubejs/`)
+- `client_scripts/RpgWeaponFx_Client_v1.js` (v2): Better Combat `getCurrentAttackHand()` 제거 → **바닐라 `swinging`/`swingTime` 리셋 감지**로 `rpg:weapon_fx {act:'swing'}` 전송(90ms 디바운스 · rrpg/rrpg_boss 전용).
+- `server_scripts/RpgWeaponFx_Server_v1.js`: `emitSwing`/`emitHitRing` 에서 Dust 파티클 아크·링 완전 제거 → `rpg:combat_motion {act:'swing' | 'hit'}` 을 주변 48블록(+자신) 브로드캐스트. 스타일·콤보단계별 참격 파라미터(대검 3타 가로→내려→올려, 쌍수 4단 오른손→왼손→양손 찌르기→X자) · `LAST_SWING_META.style` 추가. 활 발사·화살 궤적은 기존 유지.
+- `server_scripts/RpgCombatMotion_Server_v1.js` (신규): `rpg:combat_input {act:'guard', on, style}` 수신 → RRPG 차원·가드 가능 장비(방패·대검·도끼창·쌍도)·재입력 350ms 검증 → `rpg:combat_motion {act:'guard'}` 브로드캐스트(최초 발도 시 `unsheathe`). `LivingIncomingDamageEvent`(NativeEvents)에서 **저스트 패링**: 가드 시작 220ms 이내 & 쿨타임(900ms) 경과 → `setCanceled(true)` 피해 0 · `act:'parry'` 섬광 · 패링음 · 공격자 `stagger` · 액션바 `✦ 저스트 패링!`. 그 외엔 **일반 가드**: `setAmount(원래×0.35)`(65% 경감 · 방패는 이어지는 바닐라 막기로 0) · 180ms 간격 `act:'guard_hit'` · 액션바 `가드 — 피해 65% 경감`. 공격자 엔티티 없는 피해(낙하·화염)·자기 피해는 무시. 서버 틱: 하트비트 1.2s 타임아웃 · 장비/차원 변경 시 가드 해제 · 상태 정리. 생활 월드 100% OFF.
+- `client_scripts/RpgCombatMotion_Client_v1.js` (신규): 매 틱 `RaksFx.setDim` · 우클릭(`keyUse.isDown`) 홀드 → `rpg:combat_input`(on/off, 500ms 하트비트, 로컬 예측 `CombatMotionClient.onGuard`) · GUI/사망/차원 이탈 시 해제 · `rpg:combat_motion` 수신 → `CombatMotionClient.onSwing/onGuard/onParry/onGuardHit` + `RaksFx.slashArc/hitFlash/shockRing/critSpark/parryFlash`(쌍수 3타 전방 히트 플래시, 4타 반대 대각 두 번째 아크). 생활 월드 OFF.
+
+### ④ 검증
+- `mods-src/raks_mobs/build.py` 실제 컴파일 성공(javac 21 · NeoForge 21.1.268) → `pack/mods/raks_mobs-1.0.0.jar` 교체(1.95 MB · class 27 · resource 65).
+- `combat_motion_qa/run_qa.py` **11/11 ALL PASS** — static 6(제거·스타일 4곳 일치·상수 Java↔JS·jar·믹스인·스크립트) + server 165/163 + client 103 + deps + preview.
+- `audit_qa/run_all.py` **9/9 ALL PASS**.
+- 미리보기: `/workspace/downloads/RRPG_독자전투모션_납도_패링_미리보기.png` (2400×1600 · 4컷: 양손 대검 · 비전투 등 납도 · 쌍도 X자 · 저스트 패링).
+- 적용: 서버 재시작(서버 스크립트·모드) + 클라 `raks_mobs-1.0.0.jar` 재동기화 + 모드팩에서 제거된 3개 jar 삭제. 인게임 육안 확인은 다음 접속 때 필요(코드·QA 기준).

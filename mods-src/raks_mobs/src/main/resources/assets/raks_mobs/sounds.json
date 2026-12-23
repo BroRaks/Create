@@ -248,5 +248,35 @@
         "attenuation_distance": 24
       }
     ]
+  },
+  "combat.parry": {
+    "category": "player",
+    "sounds": [
+      {
+        "name": "raks_mobs:combat_parry",
+        "stream": false,
+        "attenuation_distance": 32
+      }
+    ]
+  },
+  "combat.guard": {
+    "category": "player",
+    "sounds": [
+      {
+        "name": "raks_mobs:combat_guard",
+        "stream": false,
+        "attenuation_distance": 24
+      }
+    ]
+  },
+  "combat.unsheathe": {
+    "category": "player",
+    "sounds": [
+      {
+        "name": "raks_mobs:combat_unsheathe",
+        "stream": false,
+        "attenuation_distance": 16
+      }
+    ]
   }
 }
