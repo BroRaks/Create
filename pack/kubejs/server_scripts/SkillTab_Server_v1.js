@@ -3,7 +3,7 @@
 //
 //   필요: kubejs/startup_scripts/SkillTab_Shared_v1.js (global.SkillTabCore — 채널·조회 함수)
 //         kubejs/startup_scripts/RpgSkill_Shared_v1.js (global.RpgSkill)
-//         kubejs/server_scripts/RpgSkill_Server_v1.js (조건 발동 10종 + S.srv.castByKey 다리)
+//         kubejs/server_scripts/RpgSkill_Server_v1.js (스킬 발동 50종 + S.srv.castByKey 다리)
 //
 // ── 무엇을 하나 ──────────────────────────────────────────────────
 //   · 클라이언트(스킬 탭 · SkillTab_Client_v1.js)가 유저가 슬롯에 끼우고 키를 지정한 스킬을
@@ -11,8 +11,8 @@
 //   · 이 파일은 그 요청을 받아 RpgSkill_Server_v1.js 의 castByKey 로 넘긴다 —
 //     RRPG 차원(kubejs:rrpg) 전용 · 직업 일치 · Lv.1/Lv.5 해금 · 쿨타임 · 마나 ·
 //     직업/레벨 무기 제한을 기존 RpgSkill 규칙 그대로 검사하고, 통과하면 즉시 발동한다.
-//   · 기존 조건 발동(방패 막기 뒤 공격 · 웅크리기 공격/우클릭 · 공중 우클릭 · 구르기 뒤 우클릭 ·
-//     적 뒤에서 공격)은 RpgSkill_Server_v1.js 에 그대로 남아 있다.
+//   · 2026-12-24 — 스킬은 이 지정 단축키 경로로만 발동한다. 예전 조건 자동 발동(방패 막기 뒤 공격 · 웅크리기 ·
+//     공중 우클릭 · 구르기 뒤 우클릭 · 적 뒤에서 공격 · 공격 적중 시)은 RpgSkill_Server_v1.js 에서 제거됐다.
 //   · 클라이언트가 GUI·채팅창이 열려 있을 때나 생활 월드에서는 요청 자체를 보내지 않고,
 //     서버도 RRPG 차원이 아니면 아무 일도 하지 않는다(이중 가드).
 //   · 단축키 저장은 클라이언트 로컬(kubejs/config/raks_skill_keys.json)이라 서버는 키를 모른다 —

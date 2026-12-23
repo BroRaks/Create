@@ -5,21 +5,14 @@
 //
 // ── 무엇을 하나 ──────────────────────────────────────────────────
 //   직업 5종 × 스킬 2개(Lv.1 · Lv.5 해금).
-//   2026-12-22 — 스킬 탭(SkillTab_Server · SkillTab_Client)에서 유저가 직접 지정한 슬롯 단축키로도
-//   castByKey → tryCast 경로로 즉시 발동한다(같은 규칙 · 같은 이벤트 발동은 그대로).
+//   2026-12-24 — 스킬은 오직 플레이어가 스킬 탭(SkillTab_Server · SkillTab_Client)에서 지정한
+//   슬롯 단축키를 눌렀을 때만 발동한다 (castByKey → tryCast).
+//   평타(좌클릭)·우클릭·웅크리기·구르기·방패 막기·적 등 뒤 공격 같은 조건 자동 발동은 전부 제거했다.
+//   — 평타는 순수 평타(일반 타격 피해 + 일반 스윙 연출)만, 스킬 쿨타임·마나는 지정 키로 발동할 때만 쓴다.
+//   — AttackEntityEvent · RightClickItem/Block · LivingShieldBlockEvent · 구르기 신호(rpg:skill) 발동 경로 없음.
 //   기본 등록 단축키는 없다(options.txt · KeyMapping 무관).
-//   기존 조작 발동:
-//     전사  방패 돌진  = 방패로 막은 뒤 2.5초 안에 공격      (LivingShieldBlockEvent → AttackEntityEvent)
-//           회전 베기  = 웅크리고 공격                         (AttackEntityEvent + isCrouching)
-//     도적  뒤치기    = 적의 등 뒤에서 공격                  (AttackEntityEvent + 대상 시야각 판정)
-//           그림자 이동 = 구르기(Combat Roll) 직후 우클릭      (클라 rpg:skill 신호 → 우클릭)
-//     궁수  관통 사격 = 웅크리고 활 우클릭                    (RightClickItem/Block + isCrouching)
-//           다중 사격  = 공중에서 활 우클릭                    (RightClick + !onGround)
-//     법사  (2026-12-22 v2: 선택 → 우클릭 캐스팅) 화염구·번개 포함 스킬 5종은 스킬 키로 "선택(프라이밍)"만 하고
-//           우클릭 캐스팅 완료(RpgMageCast_Server)가 castDirect → tryCast 로 발동한다.
-//           RpgSkill_Server 의 법사 자동 우클릭(화염구)·공중 공격(번개) 선발동은 제거했다.
-//     도사  회복진    = 웅크리고 우클릭                       (RightClick + isCrouching) · 마나 30
-//           결계      = 공중에서 우클릭                        (RightClick + !onGround) · 마나 40
+//   법사(mage) 스킬 5종은 스킬 키로 "선택(프라이밍)"만 하고 우클릭 캐스팅 완료(RpgMageCast_Server)가
+//   castDirect → tryCast 로 발동한다(스킬 키로 시작하는 흐름 — 그대로 유지).
 //
 // ── 수치 (KubejsRPG skill_res_coef.json 이식) ────────────────────
 //   피해/회복 = (공격력 × p/70 + 스탯 보정) × 스킬 계수 + 소모 마나 × 마나 몫
@@ -73,7 +66,6 @@
   var SoundSource = loadClass('net.minecraft.sounds.SoundSource')
   var FTBTeamsAPI = loadClass('dev.ftb.mods.ftbteams.api.FTBTeamsAPI')
   var McTeamRank = loadClass('dev.ftb.mods.ftbteams.api.TeamRank')
-  var InteractionResultCls = loadClass('net.minecraft.world.InteractionResult')
 
   // ── 공통 도우미 (기존 스크립트와 같은 방식) ─────────────────────────
   function levelDimId(level) {
@@ -146,14 +138,6 @@
     try { if (p && p.name) return String(p.name) } catch (e1) {}
     try { if (p && p.scoreboardName) return String(p.scoreboardName) } catch (e2) {}
     return ''
-  }
-  function nbtStr(data, key) {
-    if (!data) return ''
-    try { if (typeof data.getString === 'function') return String(data.getString(key) || '') } catch (e) {}
-    var s = ''
-    try { var v = data[key]; if (v !== undefined && v !== null) s = String(v) } catch (e2) { s = '' }
-    if (s.length >= 2 && s.charAt(0) === '"' && s.charAt(s.length - 1) === '"') s = s.substring(1, s.length - 1)
-    return s
   }
   function actionBar(p, text) {
     try { p.displayClientMessage(Text.of(String(text)), true) } catch (e) {}
@@ -228,18 +212,6 @@
     tell(p, text)
   }
 
-  // ── 입력 상태 판정 ────────────────────────────────────────────────
-  function isCrouch(p) {
-    try { if (typeof p.isCrouching === 'function') return !!p.isCrouching() } catch (e1) {}
-    try { if (p.shiftKeyDown !== undefined) return !!p.shiftKeyDown } catch (e2) {}
-    try { if (typeof p.isShiftKeyDown === 'function') return !!p.isShiftKeyDown() } catch (e3) {}
-    return false
-  }
-  function isAirborne(p) {
-    try { if (typeof p.onGround === 'function') return !p.onGround() } catch (e1) {}
-    try { if (typeof p.isOnGround === 'function') return !p.isOnGround() } catch (e2) {}
-    return false
-  }
   // KubeJS 2101.7.2 는 Entity.getYRot()/getXRot() 를 @RemapForJS 로 getYaw()/getPitch() 로 노출한다.
   //   (kubejs jar EntityMixin) → Mojang 이름만 읽으면 yaw/pitch 가 0 으로 떨어져 이펙트가 남쪽 고정.
   function yawDegOf(e) {
@@ -523,18 +495,6 @@
       e.knockback(strength, -dx / len, -dz / len)
     } catch (e1) {}
   }
-  function behindTarget(p, target) {
-    var a = posOf(p), t = posOf(target)
-    if (!a || !t) return false
-    var yaw = yawOf(target) * Math.PI / 180
-    var fx = -Math.sin(yaw), fz = Math.cos(yaw)
-    var dx = a.x - t.x, dz = a.z - t.z
-    var len = Math.sqrt(dx * dx + dz * dz)
-    if (len < 0.01) return false
-    var dot = (fx * dx + fz * dz) / len
-    return dot < -0.35   // 대상 정면 기준 110° 밖 = 등 뒤
-  }
-
   // ── 연출 (파티클 · 소리) ─────────────────────────────────────────
   function particleOf(name) {
     if (!ParticleTypes) return null
@@ -1307,14 +1267,9 @@
   }
 
   // ── 지속 효과 저장소 ────────────────────────────────────────────
-  var SHIELD_READY = {}    // uuid → until ms (방패로 막은 직후)
-  var ROLL_READY = {}      // uuid → until ms (구르기 직후)
-  var BACKSTAB = {}        // uuid → { until, targetId, bonus, name }
   var AMBUSH = {}          // uuid → { until, bonus, name } — 그림자 잠행 다음 일격 암습 강화
   var BARRIER = {}         // uuid → until ms (결계 받는 피해 감소)
   var HEAL_ZONES = []      // { owner, x,y,z, radius, until, nextTick, perTick, reduce }
-  var LAST_RC = {}         // uuid → ms (RightClickItem/Block 중복 방지)
-  var LAST_BLOCK_RC = {}   // uuid → ms (블록 우클릭 직후 RightClickItem 스킬 차단)
 
   function partyMemberUuids(p) {
     var out = []
@@ -1496,7 +1451,6 @@
     var style = String(skill.style || '')
     switch (base) {
       case 'shield_rush':
-        delete SHIELD_READY[uuidStr(p)]
         if (style === 'greatsword') return castGreatswordLeap(p, jobId, skill)
         return castShieldRush(p, jobId, skill)
       case 'whirl_slash':
@@ -1506,7 +1460,6 @@
         if (style === 'dual') return castCrossSlash(p, jobId, skill, ctx, now)
         return castBackstabMark(p, jobId, skill, ctx, now)
       case 'shadow_step':
-        delete ROLL_READY[uuidStr(p)]
         if (style === 'dual') return castShadowDash(p, jobId, skill)
         return castShadowStep(p, jobId, skill)
       case 'pierce_shot':
@@ -1532,10 +1485,9 @@
     }
     return false
   }
-  // 단도 · 암살 일격 — 적 뒤 공격(공격 이벤트에서 함께 발동)이면 같은 공격의 beforeHurt 에서 추가 피해를 얹는다.
-  //   2026-12-23 수정: 지정 단축키(또는 즉시 발동)로 쓸 때는 예약만 걸고 끝내지 않고 고른 대상을 그 자리에서 때린다.
-  //   (예약만 걸면 쿨타임·마나만 차감되고 0.9초 안에 그 대상을 때리지 못하면 아무 일도 일어나지 않아
-  //    "스킬 써도 쿨만 돌고 안 써지는" 증상이 났다 — 키 발동은 즉시 암살 강타 180%)
+  // 단도 · 암살 일격 — 지정 단축키로 발동하면 고른 대상을 그 자리에서 바로 베어 180% 추가 피해를 넣는다.
+  //   2026-12-24: 적 뒤 공격 자동 발동(behind_attack)을 없앴으므로 예약(BACKSTAB) 경로를 지우고
+  //   항상 즉시 강타한다(2026-12-23 수정 동작 그대로).
   function backstabStrikeFx(p, target, bonus) {
     var tx = Number(target.x), ty = Number(target.y), tz = Number(target.z)
     try { if (typeof p.swing === 'function') p.swing() } catch (eSw) {}
@@ -1555,23 +1507,12 @@
     try { target = ctx ? ctx.target : null } catch (e0) {}
     if (!target) return false
     var bonus = powerOf(p, jobId, skill)
-    var src = ''
-    try { src = String(ctx && ctx.source ? ctx.source : '') } catch (eSrc) {}
-    if (src !== 'attack') {
-      // 지정 키 즉시 발동 — 고른 대상을 바로 베어 추가 피해를 지금 넣는다
-      if (!isAttackableMob(p, target)) return false
-      if (!(bonus > 0)) return false
-      if (!hurtTarget(p, target, bonus, 0)) return false
-      backstabStrikeFx(p, target, bonus)
-      try { p.displayClientMessage(Text.of('§e[스킬] ' + String(skill.name || '암살 일격') + ' — 추가 피해 +' + (Math.round(bonus * 10) / 10)), true) } catch (eMsg) {}
-      return true
-    }
-    BACKSTAB[uuidStr(p)] = {
-      until: now + S.BACKSTAB_WINDOW_MS,
-      targetId: entityIdNum(target),
-      bonus: bonus,
-      name: String(skill.name || '암살 일격')
-    }
+    // 지정 키 즉시 발동 — 고른 대상을 바로 베어 추가 피해를 지금 넣는다
+    if (!isAttackableMob(p, target)) return false
+    if (!(bonus > 0)) return false
+    if (!hurtTarget(p, target, bonus, 0)) return false
+    backstabStrikeFx(p, target, bonus)
+    try { p.displayClientMessage(Text.of('§e[스킬] ' + String(skill.name || '암살 일격') + ' — 추가 피해 +' + (Math.round(bonus * 10) / 10)), true) } catch (eMsg) {}
     return true
   }
   // 쌍도 · 쌍인 교차 — 전방 대상에게 좌/우 2연속 교차 베기 (정면에서도 안정적 연타)
@@ -1682,19 +1623,8 @@
     actionBar(p, '§6[스킬] ' + skill.name + '! §7(쿨 ' + skill.cooldownSec + '초' + suffix + ')')
     return 'ok'
   }
-  function skillForTrigger(jobId, trigger, p) {
-    var jid = String(jobId)
-    var style = (jid === 'rogue') ? rogueStyleOf(p) : ((jid === 'warrior') ? warriorStyleOf(p) : ((jid === 'archer') ? archerStyleOf(p) : ((jid === 'shaman') ? shamanStyleOf(p) : '')))
-    var list = S.forJob(jobId, style)
-    for (var i = 0; i < list.length; i++) {
-      if (list[i].trigger === trigger) return list[i]
-    }
-    return null
-  }
-
   // ── 지정 단축키 즉시 발동 (스킬 탭 슬롯 · SkillTab_Client → SkillTab_Server → 여기) ──
-  //   기존 조건 발동(방패 막기 뒤 공격 · 웅크리기 · 우클릭 등)은 그대로 두고, 유저가 스킬 탭에서
-  //   슬롯에 끼우고 키를 지정해 둔 스킬만 발동 조건 없이 바로 시도한다.
+  //   스킬은 이 경로(플레이어가 지정한 슬롯 단축키)로만 발동한다 — 조건 자동 발동 없음(2026-12-24).
   //   직업 · RRPG 차원 · 해금 레벨 · 쿨타임 · 마나 · 직업/레벨 무기 제한은 tryCast 가 그대로 검사한다.
   //   대상이 필요한 스킬(뒤치기 · 번개)은 사거리 안에서 바라보는 쪽의 가장 가까운 적을 고른다.
   function keyCastTarget(p, skill) {
@@ -1885,137 +1815,11 @@
     }
   } catch (eSrv) { warnOnce('srv', eSrv) }
 
-  // ── 이벤트: 공격 (AttackEntityEvent) ─────────────────────────────
-  function onAttackEntity(event) {
-    var p = null
-    try { p = event.entity } catch (e0) {}
-    if (!p || !isPlayerLike(p)) { try { p = event.getEntity() } catch (e1) {} }
-    if (!p || !isPlayerLike(p)) return
-    if (!inRrpg(p)) return
-    var jobId = jobIdOf(p)
-    if (!jobId) return
-    var target = null
-    try { target = event.getTarget() } catch (e2) {}
-    var now = Date.now()
-    var uid = uuidStr(p)
-    var trig = ''
-    if (jobId === 'warrior') {
-      if (warriorStyleOf(p) === 'greatsword') {
-        if (target && isAttackableMob(p, target)) trig = isCrouch(p) ? 'crouch_attack' : 'attack'
-      } else if (SHIELD_READY[uid] && SHIELD_READY[uid] > now) trig = 'shield_attack'
-      else if (isCrouch(p)) trig = 'crouch_attack'
-    } else if (jobId === 'rogue') {
-      if (target && isAttackableMob(p, target)) {
-        if (rogueStyleOf(p) === 'dual') trig = 'attack'
-        else if (behindTarget(p, target)) trig = 'behind_attack'
-      }
-    }
-    // 2026-12-22: 법사(mage)는 공중 공격(번개) 자동 발동을 쓰지 않는다 — 스킬 선택 → 우클릭 캐스팅(RpgMageCast)으로 통일.
-    //   (·법사 근접 공격 자체도 RpgMageCast 가 LOWEST 에서 막는다)
-    if (!trig) return
-    var skill = skillForTrigger(jobId, trig, p)
-    if (!skill) return
-    tryCast(p, skill, { target: target, source: 'attack' }, 'attack')
-  }
+  // (2026-12-24) 평타(AttackEntityEvent)·우클릭(RightClickItem/Block)·방패 막기(LivingShieldBlockEvent)
+  //   자동 스킬 발동을 제거했다 — 스킬은 스킬 탭에서 지정한 단축키(castByKey → tryCast)로만 발동한다.
+  //   평타는 순수 평타(일반 타격 피해 + 일반 스윙 연출)만 낸다.
 
-  // ── 이벤트: 우클릭 (RightClickItem / RightClickBlock) ────────────
-  var PASS_BLOCK_PARTS = [
-    'chest', 'barrel', 'shulker_box', 'door', 'trapdoor', 'fence_gate', 'gate', 'button', 'lever',
-    'crafting_table', 'table', 'furnace', 'smelter', 'anvil', 'grindstone', 'smithing', 'enchant',
-    'stonecutter', 'loom', 'cartography', 'lectern', 'sign', 'bed', 'campfire', 'bell', 'jukebox',
-    'note_block', 'cake', 'candle', 'composter', 'beehive', 'bee_nest', 'cauldron', 'respawn_anchor',
-    'chiseled_stone_bricks', 'portal'
-  ]
-  function isPassBlockId(blockId) {
-    var id = String(blockId || '').toLowerCase()
-    if (!id) return false
-    var path = id.indexOf(':') >= 0 ? id.substring(id.indexOf(':') + 1) : id
-    for (var i = 0; i < PASS_BLOCK_PARTS.length; i++) {
-      if (path.indexOf(PASS_BLOCK_PARTS[i]) >= 0) return true
-    }
-    return false
-  }
-  function blockIdAt(event) {
-    try {
-      var lv = event.getLevel()
-      var lb = lv.kjs$getBlock(event.getPos())
-      if (lb) {
-        var a = String(typeof lb.kjs$getId === 'function' ? lb.kjs$getId() : lb.id)
-        if (a && a.indexOf(':') > 0) return a
-      }
-    } catch (e0) {}
-    try {
-      var st = event.getLevel().getBlockState(event.getPos())
-      var k = String(st.getBlock().kjs$getKey().location())
-      if (k && k.indexOf(':') > 0) return k
-    } catch (e1) {}
-    return ''
-  }
-  function cancelUse(event, isBlock) {
-    try { if (typeof event.setCanceled === 'function') event.setCanceled(true) } catch (e0) {}
-    try { if (isBlock && InteractionResultCls && typeof event.setCancellationResult === 'function') event.setCancellationResult(InteractionResultCls.SUCCESS) } catch (e1) {}
-  }
-  function onRightClick(event, isBlock) {
-    var p = null
-    try { p = event.getEntity() } catch (e0) {}
-    if (!p || !isPlayerLike(p)) { try { p = event.entity } catch (e1) {} }
-    if (!p || !isPlayerLike(p)) return
-    // 직업 초기화권·스탯 초기화권은 우클릭으로 쓰는 아이템 — 마법사·도사 우클릭 스킬이 끼어들지 않게 한다
-    var heldId = ''
-    try { if (p.mainHandItem) heldId = String(p.mainHandItem.id) } catch (eHeld) {}
-    if (heldId === 'kubejs:job_reset_ticket' || heldId === 'kubejs:stat_reset_ticket') return
-    if (!inRrpg(p)) return
-    var jobId = jobIdOf(p)
-    if (!jobId) return
-    var now = Date.now()
-    var uid = uuidStr(p)
-    if (isBlock) {
-      LAST_BLOCK_RC[uid] = now
-    } else if (jobId === 'mage' && now - (LAST_BLOCK_RC[uid] || 0) < 180) {
-      // 블록 상호작용(상자·문 등) 직후 따라오는 RightClickItem — 마법사 우클릭 스킬은 허공에서만
-      return
-    }
-    if (now - (LAST_RC[uid] || 0) < 120) return
-    // 상호작용 블록(상자·문 등)을 보고 우클릭하면 바닐라 우선 — 웅크리면 바닐라가 건너뛰므로 스킬 허용.
-    if (isBlock && !isCrouch(p) && isPassBlockId(blockIdAt(event))) {
-      LAST_BLOCK_RC[uid] = now
-      return
-    }
-    LAST_RC[uid] = now
-    var trig = ''
-    if (jobId === 'rogue') {
-      if (ROLL_READY[uid] && ROLL_READY[uid] > now) trig = 'roll_right'
-    } else if (jobId === 'archer') {
-      if (isCrouch(p)) trig = 'crouch_right'
-      else if (isAirborne(p)) trig = 'air_right'
-    } else if (jobId === 'shaman') {
-      // 2026-12-22: 법사(mage)의 우클릭 자동 화염구 발동은 뺐다 — 우클릭은 항상 RpgMageCast 캐스팅
-      //   (선택된 스킬 또는 기본 원소 마법탄)이다. 타 직업 우클릭 스킬은 그대로다.
-      if (isCrouch(p)) trig = 'crouch_right'
-      else if (isAirborne(p)) trig = 'air_right'
-    }
-    if (!trig) return
-    var skill = skillForTrigger(jobId, trig, p)
-    if (!skill) return
-    var res = tryCast(p, skill, { source: 'right' }, 'right')
-    if (res === 'ok') cancelUse(event, isBlock)
-  }
-
-  // ── 이벤트: 방패 막기 ────────────────────────────────────────────
-  function onShieldBlock(event) {
-    var ent = null
-    try { ent = event.entity } catch (e0) {}
-    if (!ent || !isPlayerLike(ent)) { try { ent = event.getEntity() } catch (e1) {} }
-    if (!ent || !isPlayerLike(ent)) return
-    if (!inRrpg(ent)) return
-    if (jobIdOf(ent) !== 'warrior') return
-    var blocked = true
-    try { if (typeof event.getBlocked === 'function') blocked = !!event.getBlocked() } catch (e2) {}
-    if (!blocked) return
-    SHIELD_READY[uuidStr(ent)] = Date.now() + S.SHIELD_WINDOW_MS
-  }
-
-  // ── 이벤트: 받는 피해 (뒤치기 추가 피해 · 결계 감소) ──────────────
+  // ── 이벤트: 받는 피해 (그림자 잠행 암습 추가 피해 · 결계 감소) ──────────
   function damageOf(event) {
     var v = NaN
     try { v = Number(event.getDamage()) } catch (e) { v = NaN }
@@ -2048,7 +1852,7 @@
         delete BARRIER[tu]
       }
     }
-    // 뒤치기 — 같은 공격에서 예약된 추가 피해를 더한다
+    // 그림자 잠행 스킬(지정 키 발동)으로 받은 다음 일격 1회에만 암습 추가 피해를 더한다
     var source = null
     try { source = event.source } catch (e2) {}
     if (!source) { try { source = event.getSource() } catch (e3) {} }
@@ -2079,31 +1883,6 @@
         })
       }
     }
-    var mark = BACKSTAB[au]
-    if (!mark) return
-    if (mark.until < now) { delete BACKSTAB[au]; return }
-    var tid = entityIdNum(target)
-    if (mark.targetId >= 0 && tid >= 0 && mark.targetId !== tid) return
-    delete BACKSTAB[au]
-    setDamage(event, dmg + mark.bonus)
-    try { attacker.displayClientMessage(Text.of('§e[스킬] ' + String(mark.name || '암살 일격') + '! 추가 피해 +' + (Math.round(mark.bonus * 10) / 10)), true) } catch (eMsg) {}
-    var tc = bodyCenter(target)
-    if (tc) {
-      fxParticle(attacker, 'CRIT', tc.x, tc.y, tc.z, 14, 0.4, 0.5, 0.4, 0.25)
-      fxParticle(attacker, 'DAMAGE_INDICATOR', tc.x, tc.y, tc.z, 4, 0.3, 0.4, 0.3, 0.1)
-    }
-    fxAt(attacker, 'ENTITY_PLAYER_ATTACK_CRIT', 1.1, 0.9, Number(target.x), Number(target.y) + 1, Number(target.z))
-    fxEmit(attacker, 'backstab', 'hit', {
-      style: 'single', target: target, bonus: mark.bonus, x: Number(target.x), y: Number(target.y) + 1, z: Number(target.z)
-    })
-  }
-
-  // ── 이벤트: 구르기 신호 (클라 rpg:skill act=rolled) ──────────────
-  function markRolled(p) {
-    if (!p || !isPlayerLike(p)) return
-    if (!inRrpg(p)) return
-    if (jobIdOf(p) !== 'rogue') return
-    ROLL_READY[uuidStr(p)] = Date.now() + S.ROLL_WINDOW_MS
   }
 
   // ── 1초 틱: 회복진 장판 · 만료 정리 ──────────────────────────────
@@ -2151,66 +1930,22 @@
   function cleanupExpired() {
     var now = Date.now()
     var k
-    for (k in SHIELD_READY) { if (SHIELD_READY[k] <= now) delete SHIELD_READY[k] }
-    for (k in ROLL_READY) { if (ROLL_READY[k] <= now) delete ROLL_READY[k] }
-    for (k in BACKSTAB) { if (BACKSTAB[k].until <= now) delete BACKSTAB[k] }
     for (k in AMBUSH) { if (AMBUSH[k].until <= now) delete AMBUSH[k] }
     for (k in BARRIER) { if (BARRIER[k] <= now) delete BARRIER[k] }
-    for (k in LAST_RC) { if (now - LAST_RC[k] > 10000) delete LAST_RC[k] }
-    for (k in LAST_BLOCK_RC) { if (now - LAST_BLOCK_RC[k] > 10000) delete LAST_BLOCK_RC[k] }
   }
 
   // ── 이벤트 등록 ──────────────────────────────────────────────────
-  try {
-    NativeEvents.onEvent('net.neoforged.neoforge.event.entity.player.AttackEntityEvent', function (event) {
-      safe('attack', function () { onAttackEntity(event) })
-    })
-  } catch (eReg1) { console.error(TAG + ' AttackEntityEvent 등록 실패: ' + eReg1) }
-
-  try {
-    NativeEvents.onEvent('net.neoforged.neoforge.event.entity.player.PlayerInteractEvent$RightClickItem', function (event) {
-      safe('rc_item', function () { onRightClick(event, false) })
-    })
-  } catch (eReg2) { console.error(TAG + ' RightClickItem 등록 실패: ' + eReg2) }
-
-  try {
-    NativeEvents.onEvent('net.neoforged.neoforge.event.entity.player.PlayerInteractEvent$RightClickBlock', function (event) {
-      safe('rc_block', function () { onRightClick(event, true) })
-    })
-  } catch (eReg3) { console.error(TAG + ' RightClickBlock 등록 실패: ' + eReg3) }
-
-  try {
-    NativeEvents.onEvent('net.neoforged.neoforge.event.entity.living.LivingShieldBlockEvent', function (event) {
-      safe('shield', function () { onShieldBlock(event) })
-    })
-  } catch (eReg4) { console.error(TAG + ' LivingShieldBlockEvent 등록 실패: ' + eReg4) }
-
+  //   스킬 자동 발동을 위한 이벤트(AttackEntityEvent · RightClickItem/Block · LivingShieldBlockEvent · rpg:skill)는
+  //   등록하지 않는다(2026-12-24). 남은 것은 받는 피해 보정(beforeHurt)과 회복진 장판 틱뿐이다.
   try {
     EntityEvents.beforeHurt(function (event) {
       safe('hurt', function () { onBeforeHurt(event) })
     })
   } catch (eReg5) { console.error(TAG + ' EntityEvents.beforeHurt 등록 실패: ' + eReg5) }
 
-  try {
-    NetworkEvents.dataReceived(S.CH_REQ, function (event) {
-      safe('roll_sig', function () {
-        var p = null
-        try { p = event.player } catch (e0) {}
-        if (!p || !isPlayerLike(p)) return
-        var data = null
-        try { data = event.data } catch (e1) { return }
-        if (nbtStr(data, 'act') === 'rolled') markRolled(p)
-      })
-    })
-  } catch (eReg6) { console.error(TAG + ' rpg:skill 등록 실패: ' + eReg6) }
-
-  // Combat Roll 서버 API 가 있으면 직접 듣기도 시도한다 (클라 신호가 없어도 되게)
-  try {
-    var SSRE = loadClass('net.combat_roll.api.event.ServerSideRollEvents')
-    if (SSRE && SSRE.PLAYER_START_ROLLING && typeof SSRE.PLAYER_START_ROLLING.register === 'function') {
-      SSRE.PLAYER_START_ROLLING.register(function (player, dir) { markRolled(player) })
-    }
-  } catch (eReg7) { /* Rhino 가 자바 함수형 인터페이스를 못 만들면 클라 신호(rpg:skill)만 쓴다 */ }
+  //   이벤트 등록 마침 — 이 파일은 자동 스킬 발동 이벤트를 하나도 등록하지 않는다.
+  //   (구르기 신호 rpg:skill 수신기 · Combat Roll 서버 훅 · AttackEntityEvent · RightClickItem/Block ·
+  //    LivingShieldBlockEvent 제거 — 클라 RpgSkill_Client_v1.js 의 구르기 신호 송신도 함께 제거했다)
 
   try {
     ServerEvents.tick(function (event) {
@@ -2225,5 +1960,5 @@
     })
   } catch (eReg8) { console.error(TAG + ' ServerEvents.tick 등록 실패: ' + eReg8) }
 
-  console.info(TAG + ' 로드 완료 — 직업 5종 기본 25종 + 자세 트리 25종(도적 단도/쌍도 · 전사 검방/대검 · 궁수 단궁/장궁 · 법사 지팡이/마도서 · 도사 부적/부채 · 총 50종 · RRPG 전용 · 스킬 탭 트리별 키)' )
+  console.info(TAG + ' 로드 완료 — 직업 5종 기본 25종 + 자세 트리 25종(도적 단도/쌍도 · 전사 검방/대검 · 궁수 단궁/장궁 · 법사 지팡이/마도서 · 도사 부적/부채 · 총 50종 · RRPG 전용 · 스킬 탭 트리별 지정 키로만 발동 · 평타 자동 발동 없음)' )
 })()

@@ -4,7 +4,7 @@
 //   필요: kubejs/startup_scripts/RpgJob_Shared_v1.js (직업 5종 · 마나 최대치)
 //         kubejs/startup_scripts/RpgLevel_Shared_v1.js (RPG 레벨)
 //   쓰는 곳: server_scripts/RpgSkill_Server_v1.js (발동·쿨타임·마나·효과)
-//            client_scripts/RpgSkill_Client_v1.js (마나 HUD · 구르기 신호)
+//            client_scripts/SkillTab_Client_v1.js (스킬 탭 · 지정 단축키 발동)
 //            client_scripts/Menu_Client_v1.js (능력치 탭 스킬 안내)
 //
 // ── KubejsRPG에서 가져온 값 (2026-12-21 사용자 지시) ──────────────
@@ -20,13 +20,16 @@
 //     (우리 마나 최대치는 기존 RpgJob_Shared: 100 + 레벨×2 유지)
 //
 // ── 스킬 10종 ────────────────────────────────────────────────────
-//   전사  방패 돌진(Lv.1 · 방패로 막은 직후 공격, 마나 10) · 회전 베기(Lv.5 · 웅크리고 공격, 마나 15)
-//   도적  뒤치기(Lv.1 · 적 뒤에서 공격, 마나 8)            · 그림자 이동(Lv.5 · 구르기 직후 우클릭, 마나 12)
-//   궁수  관통 사격(Lv.1 · 웅크리고 활 우클릭, 마나 8)     · 다중 사격(Lv.5 · 공중에서 활 우클릭, 마나 10)
-//   법사  화염구(Lv.1 · 지팡이 우클릭, 마나 8)             · 번개(Lv.5 · 공중에서 공격, 마나 10)
-//   도사  회복진(Lv.1 · 웅크리고 우클릭, 마나 30)          · 결계(Lv.5 · 공중에서 우클릭, 마나 40)
-//   · 새 단축키는 기본으로 등록하지 않는다(2026-12-22: 스킬 탭에서 유저가 직접 지정한 키만 SkillTab 이 발동).
-//     전부 기존 공격·우클릭·구르기·방패 막기 상태로만 발동한다.
+//   전사  방패 돌진(Lv.1 · 지정 키, 마나 10) · 회전 베기(Lv.5 · 지정 키, 마나 15)
+//   도적  암살 일격(Lv.1 · 지정 키, 마나 8)  · 그림자 잠행(Lv.5 · 지정 키, 마나 12)
+//   궁수  속사 연발(Lv.1 · 지정 키, 마나 8)  · 부채꼴 난사(Lv.5 · 지정 키, 마나 10)
+//   법사  대화염구(Lv.1 · 키 선택 → 우클릭, 마나 8) · 낙뢰 폭풍(Lv.5 · 키 선택 → 우클릭, 마나 10)
+//   도사  회복진(Lv.1 · 지정 키, 마나 30)    · 결계(Lv.5 · 지정 키, 마나 40)
+//   · 2026-12-24 — 스킬은 오직 플레이어가 스킬 탭(SkillTab)에서 직접 지정한 슬롯 단축키를 눌렀을 때만 발동한다.
+//     평타(좌클릭)·우클릭·웅크리기·구르기·방패 막기·적 등 뒤 공격 같은 조건 자동 발동은 전부 제거했다.
+//     평타는 순수 평타(일반 타격 피해 + 일반 스윙 연출)만 낸다. trigger 는 모든 스킬이 'key_only'.
+//     법사(mage)만 예외 흐름: 스킬 키 = 선택(프라이밍), 우클릭 캐스팅 완료(RpgMageCast_Server)에서 실제 발동.
+//   · 새 단축키는 기본으로 등록하지 않는다(스킬 탭에서 유저가 직접 지정한 키만 SkillTab 이 발동).
 //   · 전 직업(전사·도적·궁수·법사·도사)이 스킬 발동에 마나를 쓴다 — 2026-12-22 "모든직업이 마나는 조금이라도 써야지".
 //     부족하면 발동하지 않고 필요/현재 마나를 안내한다. 마나 비례 추가 피해(manaPower)는 법사·도사만 받는다(물리 직업 0).
 //   · 모든 스킬은 RRPG 차원(kubejs:rrpg) 안에서만 발동한다.
@@ -39,11 +42,11 @@
 global.RpgSkill = (function () {
   var VERSION = 1
   var DIM = 'kubejs:rrpg'
-  var CH_REQ = 'rpg:skill'          // 클라이언트 → 서버 { act: 'rolled' }
+  var CH_REQ = 'rpg:skill'          // (2026-12-24 구르기 자동 발동 제거로 미사용 — 호환용 상수)
   var BASE_P = 70                   // KubejsRPG skill_res_coef.json base
-  var ROLL_WINDOW_MS = 2500         // 구르기 직후 스킬 허용 시간
-  var SHIELD_WINDOW_MS = 2500       // 방패로 막은 직후 스킬 허용 시간
-  var BACKSTAB_WINDOW_MS = 900      // 뒤치기 예약 피해 유지 시간
+  var ROLL_WINDOW_MS = 2500         // (미사용 — 조건 자동 발동 제거)
+  var SHIELD_WINDOW_MS = 2500       // (미사용 — 조건 자동 발동 제거)
+  var BACKSTAB_WINDOW_MS = 900      // (미사용 — 조건 자동 발동 제거)
 
   // 직업별 스킬 공격력 몫(p%) 과 스탯 보정 — KubejsRPG skill_res_coef.json 의 p 값을 그대로 쓴다.
   var JOB_COEF = {
@@ -67,7 +70,7 @@ global.RpgSkill = (function () {
     //   · 두 트리의 합계 피해량·마나는 기존 밸런스와 비슷하게 맞췄다.
     {
       id: 'shield_rush', baseId: 'shield_rush', style: 'shield', job: 'warrior', slot: 0, name: '방패 돌진', unlock: 1,
-      trigger: 'shield_attack', triggerShort: '방패로 막은 뒤 공격', triggerLong: '방패로 공격을 막은 뒤 2.5초 안에 공격 — 방패벽 돌진',
+      trigger: 'key_only', triggerShort: '지정 키 · 방패벽 돌진', triggerLong: '스킬 탭에서 지정한 키 — 바라보는 방향 5칸 방패벽 돌진',
       cooldownMs: 7000, cooldownSec: 7, manaCost: 10,
       coef: 2.8, manaPower: 0, range: 5, radius: 2.2, knockback: 1.15,
       resistTicks: 60, resistAmp: 0, fxStyle: 'shield',
@@ -75,7 +78,7 @@ global.RpgSkill = (function () {
     },
     {
       id: 'whirl_slash', baseId: 'whirl_slash', style: 'shield', job: 'warrior', slot: 1, name: '수호 회전베기', unlock: 5,
-      trigger: 'crouch_attack', triggerShort: '웅크리고 공격', triggerLong: '웅크린 채(Shift) 공격 — 360° 수호 회전베기',
+      trigger: 'key_only', triggerShort: '지정 키 · 수호 회전베기', triggerLong: '스킬 탭에서 지정한 키 — 내 둘레 360° 수호 회전베기',
       cooldownMs: 6000, cooldownSec: 6, manaCost: 15,
       coef: 1.1, manaPower: 0, range: 4.0, radius: 4.0, knockback: 0.85, fxStyle: 'shield',
       effectShort: '360° 반경 4칸 · 110% · 주변 넉백', effectLong: '내 둘레 4칸 안 모든 적에게 공격력 110% 피해와 강한 넉백 — 백금-황금 링'
@@ -86,14 +89,14 @@ global.RpgSkill = (function () {
     //   · 두 트리의 합계 피해량·마나는 기존 밸런스와 비슷하게 맞췄다.
     {
       id: 'backstab', baseId: 'backstab', style: 'single', job: 'rogue', slot: 0, name: '암살 일격', unlock: 1,
-      trigger: 'behind_attack', triggerShort: '적 뒤에서 공격', triggerLong: '적의 등 뒤(시야 110° 밖)에서 공격 — 암살 일격 (지정 키로 쓰면 보는 중인 적 1명에게 즉시 암살 강타)',
+      trigger: 'key_only', triggerShort: '지정 키 · 즉시 암살 강타', triggerLong: '스킬 탭에서 지정한 키 — 바라보는 적 1명에게 즉시 180% 암살 강타',
       cooldownMs: 4000, cooldownSec: 4, manaCost: 8,
       coef: 1.8, manaPower: 0, range: 4, radius: 0, knockback: 0, hits: 1, fxStyle: 'single',
-      effectShort: '배후 추가 피해 180% · 진홍 관통 섬광', effectLong: '적의 뒤에서 공격하면 일반 공격에 공격력 180% 추가 피해 — 굵은 단일 진홍 관통 섬광 (지정 키로 쓰면 바라보는 적 1명에게 즉시 같은 180% 암살 강타)'
+      effectShort: '단일 암살 강타 180% · 진홍 관통 섬광', effectLong: '지정 키로 바라보는 적 1명에게 공격력 180% 추가 피해를 즉시 넣는다 — 굵은 단일 진홍 관통 섬광'
     },
     {
       id: 'shadow_step', baseId: 'shadow_step', style: 'single', job: 'rogue', slot: 1, name: '그림자 잠행', unlock: 5,
-      trigger: 'roll_right', triggerShort: '구르기 뒤 우클릭', triggerLong: '구르기(Combat Roll) 직후 2.5초 안에 우클릭 — 그림자 잠행',
+      trigger: 'key_only', triggerShort: '지정 키 · 그림자 잠행', triggerLong: '스킬 탭에서 지정한 키 — 바라보는 방향으로 최대 7칸 순간이동, 5초 안 다음 일격 +90% 암습',
       cooldownMs: 5000, cooldownSec: 5, manaCost: 12,
       coef: 0, manaPower: 0, range: 7, radius: 0, knockback: 0, hits: 0,
       ambushCoef: 0.9, ambushWindowMs: 5000, fxStyle: 'single',
@@ -105,14 +108,14 @@ global.RpgSkill = (function () {
     //   · 두 트리의 합계 피해량·마나·쿨타임은 기존 밸런스와 비슷하게 맞췄다.
     {
       id: 'pierce_shot', baseId: 'pierce_shot', style: 'shortbow', job: 'archer', slot: 0, name: '속사 연발', unlock: 1,
-      trigger: 'crouch_right', triggerShort: '웅크리고 활 우클릭', triggerLong: '웅크린 채(Shift) 단궁으로 우클릭 — 빠른 2연속 화살',
+      trigger: 'key_only', triggerShort: '지정 키 · 2연속 속사', triggerLong: '스킬 탭에서 지정한 키 — 바라보는 방향으로 빠른 2연속 화살',
       cooldownMs: 5000, cooldownSec: 5, manaCost: 8,
       coef: 1.0, manaPower: 0, range: 20, radius: 0.9, knockback: 0, hits: 2, fxStyle: 'shortbow',
       effectShort: '2연속 화살 · 각 100% · 민트 바람 스파크', effectLong: '바라보는 방향으로 빠른 2연속 화살을 연달아 쏴 20칸 직선 위 모든 적에게 각 100% 피해(총 200%) — 경쾌한 민트 바람 스파크'
     },
     {
       id: 'multi_shot', baseId: 'multi_shot', style: 'shortbow', job: 'archer', slot: 1, name: '부채꼴 난사', unlock: 5,
-      trigger: 'air_right', triggerShort: '공중에서 활 우클릭', triggerLong: '점프해 떠 있는 동안 단궁으로 우클릭 — 넓게 퍼지는 5갈래 연사',
+      trigger: 'key_only', triggerShort: '지정 키 · 5갈래 난사', triggerLong: '스킬 탭에서 지정한 키 — 좌우 20°씩 넓게 퍼지는 5갈래 연사',
       cooldownMs: 7000, cooldownSec: 7, manaCost: 10,
       coef: 0.72, manaPower: 0, range: 12, radius: 0.45, knockback: 0, rays: 5, spreadDeg: 20, hits: 1, fxStyle: 'shortbow',
       effectShort: '부채꼴 5갈래 근·중거리 난사 · 각 72%', effectLong: '좌우 20°씩 넓게 퍼지는 5갈래 연사 — 각 갈래 12칸 · 72% 피해(한 적은 한 갈래만, 총 최대 360%)'
@@ -142,14 +145,14 @@ global.RpgSkill = (function () {
     //   · 부채 트리(바람·선술 딜 · CC · 밀어내기)도 같은 5슬롯·쿨타임·마나대를 쓴다.
     {
       id: 'heal_field', baseId: 'heal_field', style: 'talisman', job: 'shaman', slot: 0, name: '회복진', unlock: 1,
-      trigger: 'crouch_right', triggerShort: '웅크리고 우클릭', triggerLong: '웅크린 채(Shift) 도사 부적으로 우클릭',
+      trigger: 'key_only', triggerShort: '지정 키 · 회복진', triggerLong: '스킬 탭에서 지정한 키 — 내 둘레 5칸에 8초 회복진',
       cooldownMs: 12000, cooldownSec: 12, manaCost: 30,
       coef: 2.6, manaPower: 0.15, range: 5, radius: 5, durationTicks: 160, healIntervalTicks: 20, fxStyle: 'talisman',
       effectShort: '반경 5칸 · 8초 회복 장판', effectLong: '내 둘레 5칸에 8초 회복진 — 나와 파티원을 1초마다 회복(회복량 = 계수 260% + 마나 보정)'
     },
     {
       id: 'barrier', baseId: 'barrier', style: 'talisman', job: 'shaman', slot: 1, name: '결계', unlock: 5,
-      trigger: 'air_right', triggerShort: '공중에서 우클릭', triggerLong: '점프해 떠 있는 동안 도사 부적으로 우클릭',
+      trigger: 'key_only', triggerShort: '지정 키 · 결계', triggerLong: '스킬 탭에서 지정한 키 — 나와 8칸 안 파티원에게 8초 결계(받는 피해 -25%)',
       cooldownMs: 18000, cooldownSec: 18, manaCost: 40,
       coef: 0, manaPower: 0, range: 8, radius: 8, durationTicks: 160, reduce: 0.25, fxStyle: 'talisman',
       effectShort: '파티 8칸 · 8초 받는 피해 -25%', effectLong: '나와 8칸 안 파티원에게 8초 결계 — 받는 피해 25% 감소'
@@ -274,14 +277,14 @@ global.RpgSkill = (function () {
   var DUAL_SKILLS = [
     {
       id: 'backstab_dual', baseId: 'backstab', style: 'dual', job: 'rogue', slot: 0, name: '쌍인 교차', unlock: 1,
-      trigger: 'attack', triggerShort: '공격 적중 시 교차', triggerLong: '대상을 공격하면 전방에서 좌/우 2연속 교차 베기 — 정면에서도 안정적 연타',
+      trigger: 'key_only', triggerShort: '지정 키 · 좌우 2연속 교차', triggerLong: '스킬 탭에서 지정한 키 — 바라보는 대상에게 좌/우 2연속 교차 베기',
       cooldownMs: 4000, cooldownSec: 4, manaCost: 8,
       coef: 0.75, manaPower: 0, range: 4, radius: 0, knockback: 0, hits: 2, fxStyle: 'dual',
       effectShort: '전방 2연속 교차 베기 · 각 75% · X자 번개', effectLong: '대상을 향해 좌/우 2연속 교차 베기 — 타격당 75% 피해(정면에서도 안정적 연타), 쌍수 X자 번개 섬광'
     },
     {
       id: 'shadow_step_dual', baseId: 'shadow_step', style: 'dual', job: 'rogue', slot: 1, name: '그림자 선풍', unlock: 5,
-      trigger: 'roll_right', triggerShort: '구르기 뒤 우클릭', triggerLong: '구르기(Combat Roll) 직후 2.5초 안에 우클릭 — 짧은 전방 대시 베기',
+      trigger: 'key_only', triggerShort: '지정 키 · 전방 대시 베기', triggerLong: '스킬 탭에서 지정한 키 — 바라보는 방향으로 최대 4.5칸 대시 베기',
       cooldownMs: 5000, cooldownSec: 5, manaCost: 12,
       coef: 0.9, manaPower: 0, range: 4.5, radius: 1.8, knockback: 0, hits: 1, dashWidth: 1.8, fxStyle: 'dual',
       effectShort: '전방 4.5칸 대시 · 경로 베기 90%', effectLong: '바라보는 방향으로 최대 4.5칸 대시하며 경로 위 적을 1회 베기(90%) — 나선 보라 잔상'
@@ -315,14 +318,14 @@ global.RpgSkill = (function () {
   var GREATSWORD_SKILLS = [
     {
       id: 'shield_rush_greatsword', baseId: 'shield_rush', style: 'greatsword', job: 'warrior', slot: 0, name: '파쇄 도약', unlock: 1,
-      trigger: 'attack', triggerShort: '공격 적중 시 도약 강타', triggerLong: '대상을 공격하면 전방으로 짧게 도약해 내려찍는 충격파 — 바닥 균열과 호박 스파크',
+      trigger: 'key_only', triggerShort: '지정 키 · 도약 강타', triggerLong: '스킬 탭에서 지정한 키 — 바라보는 방향으로 짧게 도약해 내려찍는 충격파',
       cooldownMs: 7000, cooldownSec: 7, manaCost: 10,
       coef: 3.1, manaPower: 0, range: 4.5, radius: 3.0, knockback: 0.5, airLift: 0.22, hits: 1, fxStyle: 'greatsword',
       effectShort: '전방 4.5칸 도약 강타 · 반경 3칸 310% · 넉백', effectLong: '바라보는 방향 4.5칸까지 짧게 도약해 내려찍기 — 착지점 반경 3칸 적에게 공격력 310% 피해와 넉백(바닥 균열 + 호박 스파크)'
     },
     {
       id: 'whirl_slash_greatsword', baseId: 'whirl_slash', style: 'greatsword', job: 'warrior', slot: 1, name: '거인 횡베기', unlock: 5,
-      trigger: 'crouch_attack', triggerShort: '웅크리고 공격', triggerLong: '웅크린 채(Shift) 공격 — 전방 넓은 부채꼴 초거대 1타 강타',
+      trigger: 'key_only', triggerShort: '지정 키 · 거인 횡베기', triggerLong: '스킬 탭에서 지정한 키 — 전방 150° 부채꼴 초거대 1타 강타',
       cooldownMs: 6000, cooldownSec: 6, manaCost: 15,
       coef: 1.9, manaPower: 0, range: 5.5, radius: 5.5, coneDeg: 150, coneDot: 0.2588, knockback: 0.6, fxStyle: 'greatsword',
       effectShort: '전방 150° 부채꼴 · 5.5칸 · 190% 강타', effectLong: '바라보는 방향 150° 넓은 부채꼴 5.5칸 안 모든 적에게 공격력 190% 피해와 넉백 — 두꺼운 화염-호박 초승달'
@@ -356,14 +359,14 @@ global.RpgSkill = (function () {
   var LONG_SKILLS = [
     {
       id: 'pierce_shot_longbow', baseId: 'pierce_shot', style: 'longbow', job: 'archer', slot: 0, name: '관통 저격', unlock: 1,
-      trigger: 'crouch_right', triggerShort: '웅크리고 활 우클릭', triggerLong: '웅크린 채(Shift) 장궁으로 우클릭 — 초고속 장거리 관통 바람 빔',
+      trigger: 'key_only', triggerShort: '지정 키 · 관통 저격', triggerLong: '스킬 탭에서 지정한 키 — 28칸 관통 바람 빔',
       cooldownMs: 5000, cooldownSec: 5, manaCost: 8,
       coef: 2.1, manaPower: 0, range: 28, radius: 1.1, knockback: 0, hits: 1, fxStyle: 'longbow',
       effectShort: '28칸 관통 바람 빔 · 210% 강한 1타', effectLong: '바라보는 방향 28칸 직선 위 모든 적을 꿰뚫는 초고속 장거리 바람 빔 — 공격력 210% 강한 1타'
     },
     {
       id: 'multi_shot_longbow', baseId: 'multi_shot', style: 'longbow', job: 'archer', slot: 1, name: '폭풍 쌍시', unlock: 5,
-      trigger: 'air_right', triggerShort: '공중에서 활 우클릭', triggerLong: '점프해 떠 있는 동안 장궁으로 우클릭 — 좁은 각도 고배율 2발 집중 저격',
+      trigger: 'key_only', triggerShort: '지정 키 · 폭풍 쌍시', triggerLong: '스킬 탭에서 지정한 키 — 좁은 각도 고배율 2발 집중 저격',
       cooldownMs: 7000, cooldownSec: 7, manaCost: 10,
       coef: 1.45, manaPower: 0, range: 20, radius: 0.5, knockback: 0, rays: 2, spreadDeg: 4, hits: 1, fxStyle: 'longbow',
       effectShort: '좁은 각도 2발 집중 저격 · 각 145%', effectLong: '좌우 4°로 좁게 벌어진 고배율 2발 집중 저격 — 각 갈래 20칸 · 145% 피해(한 적은 한 갈래만)'
@@ -439,14 +442,14 @@ global.RpgSkill = (function () {
   var FAN_SKILLS = [
     {
       id: 'heal_field_fan', baseId: 'heal_field', style: 'fan', job: 'shaman', slot: 0, name: '선풍진', unlock: 1,
-      trigger: 'crouch_right', triggerShort: '웅크리고 우클릭', triggerLong: '웅크린 채(Shift) 도사 부채로 우클릭 — 전방 돌풍 부채꼴',
+      trigger: 'key_only', triggerShort: '지정 키 · 선풍진', triggerLong: '스킬 탭에서 지정한 키 — 전방 돌풍 부채꼴',
       cooldownMs: 12000, cooldownSec: 12, manaCost: 30,
       coef: 2.6, manaPower: 0.15, range: 6, radius: 6, coneDeg: 80, knockback: 0.9, hits: 1, fxStyle: 'fan',
       effectShort: '전방 부채꼴 돌풍 · 260% · 넉백', effectLong: '바라보는 방향 부채꼴 6칸에 에메랄드 돌풍 — 공격력 260% + 마나 보정 피해와 넉백'
     },
     {
       id: 'barrier_fan', baseId: 'barrier', style: 'fan', job: 'shaman', slot: 1, name: '바람 장막', unlock: 5,
-      trigger: 'air_right', triggerShort: '공중에서 우클릭', triggerLong: '점프해 떠 있는 동안 도사 부채로 우클릭 — 주변 바람 장막',
+      trigger: 'key_only', triggerShort: '지정 키 · 바람 장막', triggerLong: '스킬 탭에서 지정한 키 — 주변 바람 장막(밀어내기·둔화)',
       cooldownMs: 18000, cooldownSec: 18, manaCost: 40,
       coef: 0.8, manaPower: 0.15, range: 6.5, radius: 6.5, durationTicks: 160, slowTicks: 60, slowAmp: 1, speedAmp: 1, knockback: 1.1, hits: 1, fxStyle: 'fan',
       effectShort: '주변 6.5칸 둔화 II·밀어내기 · 본인 이속 II 8초', effectLong: '내 둘레 6.5칸 적을 밀어내고 3초 둔화(Slowness II) — 나는 8초 이동속도 II(+40%)'

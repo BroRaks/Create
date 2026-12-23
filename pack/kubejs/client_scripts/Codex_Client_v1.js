@@ -12,7 +12,7 @@
 //     ① 무기 도감      — global.RpgWeapon(공용 기본 검 6종 + 직업별 전용 무기)과 global.RpgCustomWeapons 에서
 //                        매번 새로 읽어 만든다(다른 스크립트가 무기를 추가하면 자동 반영).
 //                        왼쪽 직업 필터 7종(전체·공용·전사·도적·궁수·법사·도사) + 검색칸 + 페이지 목록(2열 12칸)
-//                        + 오른쪽 상세(아이콘 · 이름 · 아이디 · 직업 · 등급 · 공격력/공속 · 직업 스킬 연동 · 획득 안내).
+//                        + 오른쪽 상세(아이콘 · 이름 · 아이디 · 직업 · 등급 · 공격력/공속 · 직업 스킬 · 획득 안내).
 //     ② 직업 · 스킬 도감 — global.RpgJob.JOBS · global.RpgSkill 에서 5개 직업의 역할·주요 스탯·패시브·
 //                        Lv.1 장비 세트와 Lv.1/Lv.5 액티브 스킬(발동 조건·쿨타임·마나·계수·범위)을 보여 준다.
 //     ③ 구역 · 몬스터 도감 — global.RRPGWorld.ZONES/POIS 의 4구역(초원·숲·어두운 숲·늪지) + 안전지대와
@@ -1342,21 +1342,21 @@
 
     fillRect(g, x0 + 10, y0 + 94, w - 20, 1, JC.lineSoft)
 
-    // ── 스킬 연동 ──
+    // ── 직업 스킬 (2026-12-24: '스킬 연동' 표기 제거 — 평타 자동 발동 없음, 스킬은 지정 단축키로만) ──
     var isRogueWeapon = !!(jd && jd.id === 'rogue')
     var isWarriorWeapon = !!(jd && jd.id === 'warrior')
     var isArcherWeapon = !!(jd && jd.id === 'archer')
     var isMageWeaponJob = !!(jd && jd.id === 'mage')
     var isShamanWeaponJob = !!(jd && jd.id === 'shaman')
-    var skillLinkLabel = isRogueWeapon ? '스킬 연동 (단도 / 쌍도)'
-      : (isWarriorWeapon ? '스킬 연동 (검방 / 대검)'
-        : (isArcherWeapon ? '스킬 연동 (단궁 / 장궁)'
-          : (isMageWeaponJob ? '스킬 연동 (지팡이 / 마도서)'
-            : (isShamanWeaponJob ? '스킬 연동 (부적 / 부채)' : '스킬 연동'))))
+    var skillLinkLabel = isRogueWeapon ? '직업 스킬 (단도 / 쌍도)'
+      : (isWarriorWeapon ? '직업 스킬 (검방 / 대검)'
+        : (isArcherWeapon ? '직업 스킬 (단궁 / 장궁)'
+          : (isMageWeaponJob ? '직업 스킬 (지팡이 / 마도서)'
+            : (isShamanWeaponJob ? '직업 스킬 (부적 / 부채)' : '직업 스킬'))))
     sectionLabel(g, font, x0 + 10, y0 + 97, skillLinkLabel, JC.sageDeep)
     var sy = y0 + 110
     if (!jd) {
-      drawStr(g, font, '공용 무기 — 직업 스킬 연동 없음', x0 + 12, sy, JC.inkSoft, false)
+      drawStr(g, font, '공용 무기 — 직업 전용 스킬 없음', x0 + 12, sy, JC.inkSoft, false)
       drawStr(g, font, '어떤 직업이든 일반 공격으로 사용', x0 + 12, sy + 11, JC.inkFaint, false)
     } else {
       var pLines = wrapText(font, '패시브 · ' + jd.passive, w - 26)

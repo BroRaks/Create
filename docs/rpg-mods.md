@@ -525,7 +525,9 @@ jar 바이트코드(`LevelsConfig`·`Threat`·`MobLeveler`·`Stats`·`RanksConfi
 
 ### 스킬 10종 (RRPG 차원 전용 · Lv.1 첫 스킬 · Lv.5 둘째 스킬)
 
-| 직업 | 스킬 | 해금 | 발동 조건 | 피해/효과 | 쿨타임 | 마나 | 범위 |
+> ⚠️ **2026-12-24 변경** — 아래 표의 "발동 조건"(방패 막기 뒤 공격 · 웅크리기 · 적 등 뒤 공격 · 구르기 뒤 우클릭 · 공중 우클릭)은 모두 폐지됐다. 지금은 모든 스킬이 스킬 탭에서 지정한 슬롯 단축키(`skilltab:cast` → `castByKey`)로만 발동하며, 평타(좌클릭)·우클릭에서 스킬이 자동으로 나가지 않는다(법사만 스킬 키 선택 → 우클릭 캐스팅). 최신 트리·수치는 [skill-tab.md](skill-tab.md) · `RpgSkill_Shared_v1.js` 참고.
+
+| 직업 | 스킬 | 해금 | 발동 조건 (구 · 2026-12-24 폐지) | 피해/효과 | 쿨타임 | 마나 | 범위 |
 |---|---|---|---|---|---|---|---|
 | 전사 | 방패 돌진 | Lv.1 | 방패로 막은 뒤 2.5초 안에 공격 | 180% + 넉백 1.15 · 전방 돌진 | 7초 | 10 | 전방 5.5칸 · 좌우 2.2칸 |
 | 전사 | 회전 베기 | Lv.5 | 웅크리고 공격 | 150% (둘레 전부) | 6초 | 15 | 반경 4.5칸 |
@@ -546,8 +548,9 @@ jar 바이트코드(`LevelsConfig`·`Threat`·`MobLeveler`·`Stats`·`RanksConfi
   전 직업(전사·도적·궁수·법사·도사)이 소모한다(2026-12-22 "모든직업이 마나는 조금이라도 써야지" — 소모량은 위 표).
   마나 비례 추가 피해(마나 몫)는 법사·도사만 받고 물리 직업은 `manaPower 0`. 부족하면 발동하지 않고 액션바·채팅에 `필요 마나 N / 현재 마나 M` 을 보여 준다.
   마나 표시(`rpg:state` mana/manaMax)와 회복은 RRPG 차원 안에서만 — 생활 월드에서는 0/0 이고 회복도 없다.
-- 발동 이벤트: `AttackEntityEvent`, `PlayerInteractEvent$RightClickItem`/`RightClickBlock`,
+- 발동 이벤트 (2026-12-21 당시): `AttackEntityEvent`, `PlayerInteractEvent$RightClickItem`/`RightClickBlock`,
   `LivingShieldBlockEvent` (NativeEvents) + `EntityEvents.beforeHurt`(뒤치기 추가 피해·결계 감소).
+  **2026-12-24**: 공격·우클릭·방패 막기·구르기 자동 발동 이벤트를 전부 제거 — 남은 것은 `EntityEvents.beforeHurt`(그림자 잠행 암습·결계 감소)와 회복진 틱뿐이다.
   구르기 신호는 Combat Roll `RollManager.isRolling()` 의 상승 에지를 클라가 `rpg:skill {act:'rolled'}` 로 보낸다
   (서버에 `ServerSideRollEvents.PLAYER_START_ROLLING` 등록도 시도하지만 실패해도 클라 신호로 동작).
 - 능력치 탭 오른쪽 카드: 실제 능력치 6종을 2열 3행으로 압축하고 그 아래 현재 직업 스킬 2종
@@ -567,7 +570,7 @@ jar 바이트코드(`LevelsConfig`·`Threat`·`MobLeveler`·`Stats`·`RanksConfi
 
 ### 우리가 새로 만든 서버 로직 (KubejsRPG 배포본에 server_scripts 없음)
 
-- 발동 판정(공격·우클릭·방패 막기·등 뒤·구르기·공중·웅크리기), 쿨타임 저장·차단, 마나 차감·부족 안내,
+- 발동 판정(지정 키 즉시 발동 · 법사는 키 선택 → 우클릭 캐스팅), 쿨타임 저장·차단, 마나 차감·부족 안내,
   돌진 속도, 그림자 이동 tp·벽 판정, 관통·부채꼴 3갈래 ray 판정, 화염구 궤적·폭발 반경, 낙뢰 피해,
   회복진 8회 틱·파티 판정, 결계 25% 감소(8초), 상태 메시지 스팸 방지, 파티클·사운드.
 
