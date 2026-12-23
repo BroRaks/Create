@@ -1,33 +1,33 @@
 // kubejs/client_scripts/RpgHud_Client_v1.js
-// ⚔️ RRPG 전용 RPG HUD — 4번 · 클래식 다크 판타지 (철제 프레임 · 사선 게이지) (v1 · 2026-12-23)
+// ✨ RRPG 전용 RPG HUD — 5번 · 울트라 미니멀 클린 (FF14풍 · 노 프레임 · 하단 정중앙 납작 2단) (v1 · 2026-12-23)
 //   필요: startup_scripts/RpgJob_Shared_v1.js · RpgLevel_Shared_v1.js · RpgSkill_Shared_v1.js
 //         (선택) startup_scripts/SkillTab_Shared_v1.js — 단축키 라벨용 SkillTabCore.bindingOfSkill
 //         (선택) client_scripts/RpgPotionQuick_Client_v1.js — 물약 개수/쿨타임 (RpgPotion.cli)
 //         server_scripts/RpgCombatHud_Server_v1.js (rpg:hud_cd) · RpgLevel_Server_v1.js (rpg:state)
 //
 // ── 무엇을 하나 ──────────────────────────────────────────────────
-//   1) RRPG 차원(kubejs:rrpg)에서만 바닐라 HUD 레이어 5종을 숨긴다.
-//      RenderGuiLayerEvent$Pre(취소 가능) 에서
-//        minecraft:player_health · armor_level · food_level · experience_bar · experience_level
-//      만 취소한다. 핫바 · 크로스헤어 · 채팅 · 보스바 · 액션바 · 공기(물속)·탈것 체력은 유지.
-//      생활 월드(RRPG 밖)에서는 아무 레이어도 취소하지 않는다 → 100% 기본 마인크래프트 UI.
-//   2) 그 자리에 4번 시안(클래식 다크 판타지) 스타일 HUD 를 그린다 (RenderGuiEvent$Post · LOW).
-//      · 좌하단 단일 통합 클러스터 — 단조 철제 프레임(어두운 철판 + 청동/샴페인 금 테두리 + 모서리 리벳)
-//          · 크리스탈 Lv.N 엠블럼
-//          · 사선(기울어진) HP 게이지 (현재 / 최대 · 흡수 금색 · 피격 번쩍임 · 저체력 맥박)
-//          · 사선 MP 게이지 (현재 / 최대 · 전 직업 · 사용 번쩍임)
-//          · 세그먼트 EXP 바 (EXP 현재 / 필요 · % · 만렙 MAX)
-//          (2026-12-23: 체력바가 너무 크다는 피드백으로 클러스터 폭·높이·여백·폰트를 약 30% 축소)
-//      · 클러스터 바로 오른쪽 전용 포션 칸 2개 (세로형 철제 프레임 — [1] HP · [2] MP 아이콘·개수·쿨타임)
-//          RpgPotionQuick 연동 · 아래쪽 도킹 줄은 제거했다.
-//      · 하단 클러스터 바로 위 중앙 컴팩트 스킬 바 (2026-12-23 납작 슬림 개편 · 18px 슬롯 5칸 · 108×24 · 무기 트리 뱃지 탭 제거)
-//          + 철제 프레임 스킬 5슬롯(아이콘 · 단축키 키캡 · 쿨타임 덮개/초 · 잠김 Lv.N · 마나 부족 · 발동 번쩍임)
+//   1) RRPG 차원(kubejs:rrpg)에서만 바닐라 HUD 레이어 6종(player_health · armor_level · food_level ·
+//      experience_bar · experience_level · hotbar)을 취소한다. 크로스헤어 · 채팅 · 보스바 · 액션바 ·
+//      공기(물속)·탈것 체력은 유지. 생활 월드(RRPG 밖)에서는 아무 레이어도 취소하지 않는다 → 100% 기본 마크 UI.
+//   2) 그 자리에 5번 시안(울트라 미니멀 클린) HUD 를 그린다 (RenderGuiEvent$Post · LOW).
+//      설계 단위 560×132 · 하단 정중앙 · 위 줄 스킬 5칸 / 아래 줄 Lv · HP · MP · EXP · 포션 2칸
+//      · 두꺼운 외곽 테두리·판 배경 없이 「드롭 섀도우 + 얇고 선명한 직선 바」만 (노 프레임 · 최고 개방감)
+//      · 위 줄: 떠 있는 스킬 5칸 (스킬 아이콘 타일 + 드롭 섀도우 + 깔끔한 키캡 글자 R/M4/E/V/G · 무기 트리 뱃지 없음)
+//          쿨타임(덮개 + 남은 초 '3.2s' + 하단 진행 게이지) · 잠금(자물쇠 + Lv.N) · 마나 부족 · 발동 금빛 섬광 ·
+//          법사 프라이밍(황금 이중 발광 + 원소색 내부 링 + ▶ 마커) · 단축키는 SkillTabCore.bindingOfSkill
+//      · 아래 줄 왼쪽: 레벨 — 크리스탈/보석 아이콘 삭제. 'Lv.'(작게) + 숫자(크고 선명한 볼드)만 세로 정중앙
+//          (Lv.1 / 20 / 100 모두 열 폭 안에 자동 축소 · 잘림 0)
+//      · 아래 줄 가운데: 얇은 직선 바 3개 — HP(로즈/레드 · 흡수 금색 이어붙임 · 피격 섬광 · 저체력 맥박),
+//          MP(맑은 블루 · 저마나 보라 · 사용 번쩍임), EXP(얇은 골드/화이트 띠 · 'EXP 현재 / 필요' · % · 만렙 MAX)
+//          라벨·수치는 바 위쪽에 깔끔하게(라벨 왼쪽 · 수치 오른쪽 끝 정렬)
+//      · 아래 줄 오른쪽: 전용 포션 2칸 — [1] HP · [2] MP (프레임 선 없는 떠 있는 플라스크 · 개수 ×N · 쿨타임 덮개/초/게이지)
 //   ※ 기존 RpgSkill_Client_v1.js 의 마나 바는 이 파일로 통합했다(중복 표시 없음).
 //   ※ 새 단축키는 없다. 생활 월드에서는 HUD 자체를 그리지 않는다.
-//   ※ GUI 스케일(1080p GUI 2·3·4 · 창모드)에 따라 클러스터 크기를 비례 보정해
-//      하단 클러스터와 그 위 스킬 바가 화면 좌우·상단 안에 들어오게 맞춘다.
-//   ※ 텍스처 없이 코드(fill)만으로 그린다 — Rhino 규칙: var 만 · 화살표 함수/템플릿 금지 ·
-//      8자리 색은 |0 · drawString 시그니처 명시 · 블록 안 var 금지 · global 새 키 대입 금지.
+//   ※ GUI 스케일(1080p GUI 2·3·4 · 창모드)에 따라 HUD 크기를 비례 보정해
+//      화면 좌우·상단 안에 들어오게 맞춘다. 채팅·액션바·법사 캐스팅 바는 HUD 맨 윗줄 위로 올린다.
+//   ※ 정적 요소(스킬 타일 그림자 · 아래 줄 드롭 섀도우 · 플라스크)만 rrpg_hud/*.png 로 미리 굽고
+//      나머지는 fill 로 그린다 — Rhino 규칙: var 만 · 화살표 함수/템플릿 금지 · 8자리 색은 |0 ·
+//      drawString 시그니처 명시 · 블록 안 var 금지 · global 새 키 대입 금지.
 (function () {
   var R = (typeof global !== 'undefined' && global) ? global.RpgLevel : null
   var S = (typeof global !== 'undefined' && global) ? global.RpgSkill : null
@@ -431,16 +431,16 @@
   var McRL = null
   try { McRL = Java.loadClass('net.minecraft.resources.ResourceLocation') } catch (eRL) { McRL = null }
   var TEX_BASE = 'kubejs:textures/gui/rrpg_hud/'
+  //   2026-12-23 5번 울트라 미니멀 클린: 판/프레임/크리스탈/게이지 배경 텍스처 제거 →
+  //   떠 있는 스킬 타일(그림자 포함) · 아래 줄 드롭 섀도우 · 플라스크(그림자 포함)만 텍스처로 미리 굽는다.
   var TEX_FILE = {
-    frame: 'hud_frame.png', crystal: 'crystal.png', lvPlate: 'lv_plate.png',
-    hpBg: 'gauge_hp_bg.png', mpBg: 'gauge_mp_bg.png', expBg: 'exp_bg.png',
-    potionHp: 'potion_hp.png', potionMp: 'potion_mp.png', skillBar: 'skill_bar.png',
+    skillTile: 'v5_skill_tile.png', panelShadow: 'v5_shadow_panel.png',
+    potionHp: 'v5_potion_hp.png', potionMp: 'v5_potion_mp.png',
     icons: 'icons_skills.png', misc: 'icons_misc.png'
   }
   var TEX_PX = {
-    frame: [416, 136], crystal: [76, 144], lvPlate: [60, 64],
-    hpBg: [300, 36], mpBg: [304, 36], expBg: [304, 12],
-    potionHp: [80, 80], potionMp: [80, 80], skillBar: [432, 96],
+    skillTile: [232, 232], panelShadow: [1144, 132],
+    potionHp: [176, 176], potionMp: [176, 176],
     icons: [384, 192], misc: [128, 32]
   }
   var texRLs = {}
@@ -901,20 +901,8 @@
   }
   var LAYER_POST_EVENT = 'net.neoforged.neoforge.client.event.RenderGuiLayerEvent$Post'
   var layerShiftDepth = {}
-  // 2026-12-23: 뱃지 제거 · 전체 납작 개편(HUD_TOP_H 82 → 65) — 채팅·액션바를 새 HUD 높이에 맞춰 올린다.
-  //   drawHud 의 스킬 바 상단(ry)과 같은 반올림 식: 바닥 고정 PADB + round(lh) + round(gap) + round(sh)
-  function hudTopLift(sc) {
-    return PADB + Math.round(LEFT_H * sc) + Math.round(SKILL_GAP * sc) + Math.round(SKILL_H * sc)
-  }
-  // 바닐라 채팅 최하단(y = h - 40 + 8)이 스킬 바 상단과 0px 겹치지 않게 HUD 높이 + 여유(12)만큼 위로
-  function chatLiftFor(sc) {
-    return hudTopLift(sc) + Math.max(10, Math.round(12 * sc))
-  }
-  // 바닐라 액션바(overlay_message) 텍스트 하단은 h - 63 — 스킬 바 상단 + 6px 여유 위로 (스킬 알림이 스킬 바를 가리지 않게)
-  function actionBarLiftFor(sc) {
-    var need = hudTopLift(sc) + 6 - 63
-    return need > 0 ? need : 0
-  }
+  // 2026-12-23: 5번 울트라 미니멀 클린 — 채팅·액션바를 새 HUD 높이(설계 132×s)에 맞춰 올린다.
+  //   hudTopLift/chatLiftFor/actionBarLiftFor 는 아래 4) 절의 hudPadB·HUD_H_D 식과 동일하다.
   function liftForLayer(id, sc) {
     if (id === 'minecraft:chat') return chatLiftFor(sc)
     if (id === 'minecraft:overlay_message') return actionBarLiftFor(sc)
@@ -973,356 +961,100 @@
   registerLayerHide()
 
   // ══════════════════════════════════════════════════════════════
-  // 4) HUD 그리기 — 4번 클래식 다크 판타지
-  //    좌하단 통합 클러스터(크리스탈 Lv · 사선 HP/MP · 세그먼트 EXP · 포션 도킹)
-  //    하단 중앙 클러스터 + 그 위 중앙 컴팩트 스킬 바(철제 프레임 5슬롯 · 키캡 · 뱃지 없음)
+  // 4) HUD 그리기 — 5번 · 울트라 미니멀 클린 (FF14풍 · 노 프레임 · 최고 개방감)
+  //    하단 정중앙 납작 2단 (설계 단위 560×132)
+  //      위 줄  : 떠 있는 스킬 5칸(아이콘 타일 + 드롭 섀도우 + 키캡 글자 · 무기 트리 뱃지 없음)
+  //      아래 줄: Lv.(보석/크리스탈 아이콘 없음 — 텍스트만 세로 정중앙) + 얇은 직선 HP/MP/EXP 바
+  //               + [1] HP · [2] MP 전용 포션 2칸 (프레임 선 없이 떠 있는 플라스크)
   // ══════════════════════════════════════════════════════════════
-  var PADX = 4
-  var PADB = 4
-  var MAIN_W = 104         // 하단 중앙 본체 클러스터 기준 폭(설계 단위 · s=1)
-  var MAIN_H = 34          // 2026-12-23 납작한 슬림 개편 — 104×44 → 104×34 (가로 비율 강조)
-  var POT_W = 20           // 클러스터 바로 오른쪽 전용 포션 칸(납작한 철제 프레임) 2칸
-  var POT_H = 20
-  var POT_JOIN = 2         // 본체 클러스터 ↔ 첫 포션 칸 간격
-  var POT_GAP = 2          // 포션 칸 사이 간격
-  var LEFT_W = MAIN_W + POT_JOIN + POT_W * 2 + POT_GAP   // 148 — 하단 중앙 전체(본체 + 포션 칸) 폭
-  var LEFT_H = MAIN_H
-  // 2026-12-23: 무기 트리 뱃지 탭 제거 · 컴팩트 스킬 5칸 바만 하단 클러스터 바로 위 수평 정중앙에 납작하게(108×24)
-  var SLOT_SZ = 18
-  var SLOT_GAP = 3
-  var SLOT_PAD = 3
-  var SKILL_PAD_TOP = 2
-  var SKILL_W = SLOT_SZ * 5 + SLOT_GAP * 4 + SLOT_PAD * 2   // 108
-  var SKILL_H = 24
-  var SKILL_GAP = 3        // 하단 클러스터(본체 프레임) ↔ 스킬 바 바닥 간격 — 타이트 3px
-  var HUD_TOP_H = PADB + LEFT_H + SKILL_GAP + SKILL_H   // 65 — 화면 바닥부터 스킬 바 상단까지
+  // ── 설계 단위 상수 (모두 hud5.py 시안과 1:1) ─────────────────────
+  var PADX_D = 4
+  var PADB_D = 3
+  var HUD_W_D = 560
+  var HUD_H_D = 132
+  var SCALE_K = 0.44        // (w/480)×0.44 — 1080p GUI 2/3/4 모두 같은 물리 크기
+  var SLOT_D = 46           // 스킬 슬롯 한 칸(설계 단위)
+  var SLOT_GAP_D = 7
+  var SLOT_TOP_D = 6
+  var KEY_TEXT_DY_D = 51.3  // 키캡 글자 윗선 — 슬롯 바로 아래
+  var LEVEL_CX_D = 28
+  var LEVEL_CY_D = 104
+  var BAR_X_D = 64
+  var BAR_W_D = 362
+  var POT1_X_D = 448
+  var POT2_X_D = 508
+  var POT_W_D = 52
+  var POT_Y_D = 76
+  var SHADOW_X_D = -6
+  var SHADOW_Y_D = 68
+  var SHADOW_W_D = 572
+  var SHADOW_H_D = 66
+
+  // 바닥 여백(논리 px) — drawHud · RpgMageCast · 채팅/액션바 lift 가 같은 식을 쓴다
+  function hudPadB(s) { return Math.max(1, Math.round(PADB_D * s)) }
+  // 화면 바닥부터 HUD 맨 윗줄(스킬 타일 상단)까지의 높이
+  function hudTopLift(s) { return hudPadB(s) + Math.round(HUD_H_D * s) }
+  // 바닐라 채팅 최하단(y = h - 40 + 8)이 HUD 위에서 끝나도록 HUD 높이 + 여유(10~12)
+  function chatLiftFor(s) { return hudTopLift(s) + Math.max(10, Math.round(12 * s)) }
+  // 바닐라 액션바(overlay_message) 텍스트 하단(y = h - 63)이 HUD 상단 + 6px 위에서 끝나게
+  function actionBarLiftFor(s) { var need = hudTopLift(s) + 6 - 63; return need > 0 ? need : 0 }
 
   // GUI 폭에 따른 비례 배율 — 1080p GUI 2(960) · 3(640) · 4(480) 모두 같은 물리 크기.
-  //   하단 클러스터와 그 위 스킬 바가 화면 좌우·상단 안에 들어오게 상한을 건다.
+  //   HUD 가 화면 좌우·상단 안에 들어오게 상한을 건다.
   function hudScaleFor(w, h) {
-    var s = w / 480
-    var fitW = (w - PADX * 2) / LEFT_W
+    var s = (w / 480) * SCALE_K
+    var fitW = (w - 8) / HUD_W_D
     if (s > fitW) s = fitW
-    var fitH = (h * 0.56) / HUD_TOP_H
+    var fitH = (h * 0.56) / HUD_H_D
     if (s > fitH) s = fitH
-    if (s > 2.4) s = 2.4
-    if (s < 0.45) s = 0.45
+    if (s > 3.0) s = 3.0
+    if (s < 0.12) s = 0.12
     return s
   }
 
-  // 단조 철제 프레임 — 바깥 청동 테두리 · 어두운 홈 · 철판(윗면 반사) · 모서리 리벳
-  function drawIronFrame(g, x, y, w, h, s) {
-    if (blitFull(g, 'frame', x, y, w, h)) return
-    var ch = Math.max(2, Math.round(4 * s))
-    var o1 = Math.max(1, Math.round(s))
-    var o2 = Math.max(2, Math.round(2 * s))
-    var o3 = Math.max(3, Math.round(3 * s))
-    fillChamfer(g, x, y, w, h, ch, C.bronzeDk)
-    fillChamfer(g, x + o1, y + o1, w - 2 * o1, h - 2 * o1, Math.max(1, ch - 1), C.bronzeMid)
-    fillChamfer(g, x + o2, y + o2, w - 2 * o2, h - 2 * o2, Math.max(1, ch - 2), C.ink)
-    fillChamfer(g, x + o3, y + o3, w - 2 * o3, h - 2 * o3, Math.max(1, ch - 2), C.ironMid)
-    // 철판 윗면 반사 띠
-    var bandH = Math.max(1, Math.round((h - 2 * o3) * 0.34))
-    fillChamfer(g, x + o3, y + o3, w - 2 * o3, bandH, Math.max(1, ch - 2), C.iron)
-    // 청동 림 위쪽 밝은 선
-    fillRect(g, x + ch, y + o1, w - 2 * ch, Math.max(1, Math.round(s)), C.bronze)
-    // 모서리 리벳 4개
-    var rw = Math.max(1, Math.round(2 * s))
-    var rx1 = x + ch + o1, rx2 = x + w - ch - o1 - rw
-    var ry1 = y + o1, ry2 = y + h - o1 - Math.max(1, Math.round(s))
-    fillRect(g, rx1, ry1, rw, Math.max(1, Math.round(s)), C.bronzeHi)
-    fillRect(g, rx2, ry1, rw, Math.max(1, Math.round(s)), C.bronzeHi)
-    fillRect(g, rx1, ry2, rw, Math.max(1, Math.round(s)), C.bronzeHi)
-    fillRect(g, rx2, ry2, rw, Math.max(1, Math.round(s)), C.bronzeHi)
+  // ── 5번 울트라 미니멀 클린 팔레트 ────────────────────────────────
+  var V5 = {
+    white: (0xFFFFFFFF | 0),
+    lvLabel: (0xFFC4CEDC | 0),
+    hpLabel: (0xFFFFCEC8 | 0),
+    mpLabel: (0xFFB8DEFF | 0),
+    expText: (0xFFD4D6DE | 0),
+    pctText: (0xFFF4E6BE | 0),
+    hpHi: (0xFFEE625E | 0),
+    hpLo: (0xFFC83C42 | 0),
+    hpLowHi: (0xFFFFA46B | 0),
+    hpLowLo: (0xFFE2583C | 0),
+    mpHi: (0xFF569EEE | 0),
+    mpLo: (0xFF3A76CC | 0),
+    mpLowHi: (0xFFB49AE0 | 0),
+    mpLowLo: (0xFF7B5BA6 | 0),
+    xpHi: (0xFFF0DEA4 | 0),
+    xpLo: (0xFFCCB26C | 0),
+    track: (0x18FFFFFF | 0),
+    absorbHi: (0xFFFBE58A | 0),
+    absorbMain: (0xFFE8C34A | 0),
+    potKey: (0xFFE4E8F0 | 0),
+    potHp: (0xFFFFA0A0 | 0),
+    potMp: (0xFF96C8FF | 0),
+    count: (0xFFFFFFFF | 0),
+    countDim: (0xFF6E685E | 0),
+    keyHi: (0xFFF8F9FC | 0),
+    keyLocked: (0xFFAAB0BA | 0),
+    lockTxt: (0xFFE8ECF2 | 0),
+    cdTxt: (0xFFFFFFFF | 0),
+    gold: (0xFFF2C94C | 0),
+    goldHi: (0xFFFFE58A | 0),
+    manaTxt: (0xFF9CC8FF | 0),
+    tileFallback: (0xFF1A1E28 | 0)
   }
 
-  // ── 크리스탈 Lv.N 엠블럼 ────────────────────────────────────────
-  var CRYSTAL_ROWS = 36
-  function crystalHalfW(r) {
-    if (r < 0 || r >= CRYSTAL_ROWS) return -1
-    if (r <= 8) return Math.round(5 * r / 8)
-    if (r <= 24) return 5 + Math.round(2 * (r - 8) / 16)
-    return 7 - Math.round(7 * (r - 24) / 11)
-  }
-  // 19×36 기준 격자에 크리스탈을 그린다 (호출부에서 pose 스케일)
-  function drawCrystalRef(g) {
-    var r, hw, left, right, leftCol, rightCol, hw2, l2, r2
-    // 금테 실루엣
-    for (r = 0; r < CRYSTAL_ROWS; r++) {
-      hw = crystalHalfW(r)
-      hw2 = hw + 1
-      l2 = 8 - hw2 + 1
-      r2 = 9 + hw2 + 1
-      fillRect(g, l2, r, r2 - l2, 1, (r < 10) ? C.bronzeHi : C.bronze)
-    }
-    // 면(패싯) — 위쪽 밝은 분홍, 아래쪽 짙은 로즈
-    for (r = 0; r < CRYSTAL_ROWS; r++) {
-      hw = crystalHalfW(r)
-      if (hw < 0) continue
-      left = 9 - hw
-      right = 9 + hw + 1
-      if (r < 11) { leftCol = C.cryHi1; rightCol = C.cryHi2 }
-      else if (r < 24) { leftCol = C.cryMid1; rightCol = C.cryMid2 }
-      else { leftCol = C.cryMid2; rightCol = C.cryLo2 }
-      if (9 > left) fillRect(g, left, r, 9 - left, 1, leftCol)
-      if (right > 9) fillRect(g, 9, r, right - 9, 1, rightCol)
-    }
-    // 중앙 능선 하이라이트
-    fillRect(g, 9, 1, 1, 34, withAlpha(0xFFF2B8, 90))
-    fillRect(g, 9, 0, 1, 1, C.bronzeHi)
-  }
-  function drawCrystalEmblem(g, font, x, y, w, h, s, level, now) {
-    // 컴팩트 크기 — 주어진 기둥(w×h) 안에 들어가도록 폭·높이 양쪽에서 배율을 제한한다
-    var scW = (w - 2 * s) / 19
-    var scH = (h - 4 * s) / CRYSTAL_ROWS
-    var sc = scW < scH ? scW : scH
-    if (!(sc > 0.2)) sc = 0.2
-    var cw = 19 * sc
-    var chh = CRYSTAL_ROWS * sc
-    var cx0 = x + (w - cw) / 2
-    var pedH = Math.max(2, Math.round(2 * s))
-    var cy0 = y + Math.round((h - chh - pedH) / 2)
-    var midX = cx0 + cw / 2
-    var midY = cy0 + chh / 2
-    // 미리 구운 크리스탈 텍스처 1회 blit (실패 시에만 기존 fill 드로잉 폴백)
-    if (!blitFull(g, 'crystal', cx0, cy0, cw, chh)) {
-      drawDiamond(g, midX, midY, Math.round(7 * s), withAlpha(0xFFE85A7A, 26))
-      try {
-        g.pose().pushPose()
-        g.pose().translate(Math.round(cx0), Math.round(cy0), 0)
-        g.pose().scale(sc, sc, 1)
-        drawCrystalRef(g)
-        try { g.pose().popPose() } catch (eP4) {}
-      } catch (e0) { drawCrystalRef(g) }
-    }
-    // 받침대
-    var pw = Math.round(12 * s)
-    var px = Math.round(midX - pw / 2)
-    var py = Math.round(cy0 + chh + Math.round(s))
-    fillRect(g, px - Math.round(1 * s), py, pw + Math.round(2 * s), pedH, C.bronzeDk)
-    fillRect(g, px, py, pw, Math.max(1, pedH - Math.round(s)), C.bronze)
-    fillRect(g, px + Math.round(2 * s), py, pw - Math.round(4 * s), Math.max(1, Math.round(s)), C.bronzeHi)
-    // Lv 명판 (짙은 띠 + 금테) — 텍스처 blit, Lv. 와 숫자는 명판 정중앙에 세로 중앙 정렬
-    var bw = Math.round(15 * s), bh = Math.round(16 * s)
-    var bx = Math.round(midX - bw / 2), by = Math.round(midY - bh / 2)
-    if (!blitFull(g, 'lvPlate', bx, by, bw, bh)) {
-      drawPlate(g, bx, by, bw, bh, Math.max(1, Math.round(2 * s)), withAlpha(0xFFE8C27A, 225), (0xE01A0A12 | 0))
-    }
-    var maxTW = bw - Math.round(4 * s)
-    var lvTxt = 'Lv.'
-    var numTxt = String(level)
-    var kLv = 0.5 * s
-    var kNum = 0.8 * s
-    var lvW = strWidth(font, lvTxt) * kLv
-    if (lvW > maxTW && lvW > 0) kLv = kLv * (maxTW / lvW)
-    var numW = strWidth(font, numTxt) * kNum
-    if (numW > maxTW && numW > 0) kNum = kNum * (maxTW / numW)
-    var lhLv = 8 * kLv
-    var lhNum = 8 * kNum
-    var gapY = Math.max(1, Math.round(1 * s))
-    var blockH = lhLv + gapY + lhNum
-    var ty0 = Math.round(midY - blockH / 2)
-    drawScaledAt(g, font, lvTxt, midX, ty0, C.creamDim, true, kLv, 'c', maxTW)
-    drawScaledAt(g, font, numTxt, midX, ty0 + Math.round(lhLv + gapY), C.white, true, kNum, 'c', maxTW)
+  // 설계 단위 글자 크기(sizeD) → pose 배율(8px 폰트 기준). top = 글자 윗선(논리 px).
+  function v5Text(g, font, text, x, top, sizeD, s, color, shadow, align, maxW) {
+    var k = (sizeD / 8) * s
+    return drawScaledAt(g, font, text, x, top, color, shadow, k, align, maxW)
   }
 
-  // ── 사선 게이지 공통 (기울어진 평행사변형 철제 트랙 + 밝기 3단 채움) ──
-  //   bgName 텍스처가 있으면 테두리·트랙·눈금 배경은 blit 1회, 매 프레임 칠하는 건 채움(3단)뿐.
-  function drawSlantGauge(g, x, y, w, h, skew, th, ratio, cols, frameCol, bgName, lowTint) {
-    var r = clamp01(ratio)
-    var usedBg = bgName ? blitFull(g, bgName, x, y, w, h) : false
-    var iy0 = th, iy1 = h - th
-    if (iy1 <= iy0) iy1 = iy0 + 1
-    var iw = w - th * 2
-    if (iw < 2) return
-    if (!usedBg) {
-      // 바깥 철제 테두리 (텍스처 없을 때 폴백)
-      slantRowFill(g, x, y, h, skew, 0, h, 0, w, frameCol)
-      slantRowFill(g, x, y, h, skew, 0, Math.max(1, Math.round(th * 0.5)), 0, w, mixRgb(0xFFF0D590, frameCol, 0.3))
-      slantRowFill(g, x, y, h, skew, h - 1, h, 0, w, C.bronzeDk)
-      slantRowFill(g, x, y, h, skew, iy0, iy1, th, iw, cols.track)
-      slantRowFill(g, x, y, h, skew, iy0, Math.min(iy1, iy0 + 1), th, iw, withAlpha(0x000000, 120))
-    } else if (lowTint) {
-      // 저체력·마나 부족 맥박 — 게이지 위에 옅은 경고 기운
-      fillRect(g, x, y, w, h, lowTint)
-    }
-    // 채움
-    var fw = iw * r
-    if (fw > 0.01) {
-      var ih = iy1 - iy0
-      var b1 = iy0 + Math.round(ih * 0.36)
-      var b2 = iy0 + Math.round(ih * 0.74)
-      if (b1 <= iy0) b1 = iy0 + 1
-      if (b2 <= b1) b2 = b1
-      if (b2 >= iy1) b2 = iy1 - 1
-      slantRowFill(g, x, y, h, skew, iy0, b1, th, fw, cols.hi)
-      if (b1 < b2) slantRowFill(g, x, y, h, skew, b1, b2, th, fw, cols.mid)
-      if (b2 < iy1) slantRowFill(g, x, y, h, skew, b2, iy1, th, fw, cols.lo)
-      // 채움 끝 밝은 선
-      if (fw < iw - 0.5 && fw > 1.5) slantRowFill(g, x, y, h, skew, iy0, iy1, th + fw - 1, 1, cols.edge)
-    }
-    // 25% 눈금 3개 — 사선 행 분할 대신 1px 세로선 3개 (fill 3회)
-    if (h >= 8) {
-      var k, nx
-      for (k = 1; k <= 3; k++) {
-        nx = th + Math.round(iw * k / 4)
-        fillRect(g, x + nx, y + th, 1, h - th * 2, (0x4C000000 | 0))
-      }
-    }
-  }
-
-  // 하단 중앙 체력 게이지 — 흡수 금색 · 피격 번쩍임 · 저체력 맥박
-  var lastHp = -1
-  var hitFlashUntil = 0
-  function drawHpGauge(g, font, x, y, w, h, s, hp, maxHp, absorb, now) {
-    var ratio = maxHp > 0 ? hp / maxHp : 0
-    ratio = clamp01(ratio)
-    var low = ratio <= 0.3
-    var flashA = hitFlashUntil > now ? (hitFlashUntil - now) / 380 : 0
-    if (flashA < 0) flashA = 0
-    if (flashA > 1) flashA = 1
-    var skew = Math.round(4 * s)
-    var th = Math.max(1, Math.round(2 * s))
-    var shake = 0
-    if (flashA > 0) shake = Math.round(Math.sin(now / 16) * 1.3 * s * Math.min(1, flashA * 1.6))
-    var bx = x + shake
-    var cols = low
-      ? { hi: C.hpLowHi, mid: C.hpLowMain, lo: C.hpLowLo, track: C.hpTrack, edge: withAlpha(0xFFFFC9A8, 220) }
-      : { hi: C.hpHi, mid: C.hpMain, lo: C.hpLo, track: C.hpTrack, edge: withAlpha(0xFFFFD9C2, 200) }
-    var frame = C.bronze
-    var lowTint = 0
-    if (low) {
-      var pulse = 0.5 + 0.5 * Math.sin(now / 140)
-      frame = withAlpha(0xFFE2583C, Math.round(150 + 100 * pulse))
-      lowTint = withAlpha(0xFFE2583C, Math.round(50 + 55 * pulse))
-    }
-    drawSlantGauge(g, bx, y, w, h, skew, th, ratio, cols, frame, 'hpBg', lowTint)
-    // 흡수 — 체력 오른쪽에 이어 금색으로
-    if (absorb >= 0.5 && maxHp > 0) {
-      var iw = w - th * 2
-      var startF = ratio
-      if (startF > 1) startF = 1
-      var absF = absorb / maxHp
-      if (absF > 1 - startF) absF = 1 - startF
-      var ax = th + iw * startF
-      var aw = iw * absF
-      if (aw > 0.5) {
-        var ih = h - th * 2
-        var iy0 = th, iy1 = h - th
-        var b1 = iy0 + Math.round(ih * 0.4)
-        slantRowFill(g, bx, y, h, skew, iy0, b1, ax, aw, C.absorbHi)
-        slantRowFill(g, bx, y, h, skew, b1, iy1, ax, aw, C.absorbMain)
-      }
-    }
-    // 피격 강조 — 밝은 테두리 맥박 (게이지 배경은 텍스처)
-    if (flashA > 0) {
-      fillRect(g, bx + th, y + th, w - th * 2, h - th * 2, withAlpha(0xFFFFFF, Math.round(flashA * 120)))
-      var ec = withAlpha(0xFFFFD9C8, Math.round(flashA * 235))
-      fillRect(g, bx, y, w, 1, ec)
-      fillRect(g, bx, y + h - 1, w, 1, ec)
-    }
-    // 아이콘 · 라벨 · 수치 (컴팩트 — 아이콘 0.85 · 라벨 0.64 · 수치 0.72)
-    var icK = 0.85 * s
-    var midOff = Math.round(skew / 2)
-    var labelK = 0.64 * s
-    var cy = y + Math.round((h - 8 * labelK) / 2)
-    drawMiscIcon(g, 'heart', bx + midOff + Math.round(2 * s), y + Math.round((h - 6 * icK) / 2), icK)
-    drawScaled(g, font, 'HP', bx + midOff + Math.round(8 * s), cy, C.cream, true, labelK)
-    var valK = 0.72 * s
-    var valTxt = Math.max(0, Math.ceil(hp)) + ' / ' + Math.max(1, Math.ceil(maxHp))
-    var rightX = bx + w - Math.round(4 * s)
-    var vy = y + Math.round((h - 8 * valK) / 2)
-    var iconZone = Math.round(18 * s)   // 아이콘 + 'HP' 라벨이 차지하는 왼쪽 폭
-    var vw = drawScaledAt(g, font, valTxt, rightX, vy, C.cream, true, valK, 'r', Math.max(8, w - iconZone - Math.round(2 * s)))
-    if (absorb >= 0.5) {
-      var absK = 0.62 * s
-      var aRight = rightX - vw - Math.round(2 * s)
-      var aMax = aRight - (bx + iconZone) - Math.round(2 * s)
-      drawScaledAt(g, font, '+' + Math.ceil(absorb), aRight, y + Math.round((h - 8 * absK) / 2), C.goldHi, true, absK, 'r', aMax > 6 ? aMax : 6)
-    }
-  }
-
-  // 하단 중앙 마나 게이지 — 전 직업 · 사용 직후 파란 번쩍임
-  var lastMana = -1
-  var manaFlashUntil = 0
-  function drawMpGauge(g, font, x, y, w, h, s, mana, manaMax, now) {
-    var ratio = manaMax > 0 ? mana / manaMax : 0
-    ratio = clamp01(ratio)
-    var low = ratio <= 0.2
-    var skew = Math.round(3 * s)
-    var th = Math.max(1, Math.round(2 * s))
-    var cols = low
-      ? { hi: C.mpLowHi, mid: C.mpLowMain, lo: C.mpLowLo, track: C.mpTrack, edge: withAlpha(0xFFE0D0FF, 200) }
-      : { hi: C.mpHi, mid: C.mpMain, lo: C.mpLo, track: C.mpTrack, edge: withAlpha(0xFFCFE6FF, 200) }
-    var frameCol = low ? mixRgb(C.bronze, C.mpLowHi, 0.55) : C.bronze
-    var lowTint = low ? withAlpha(C.mpLowMain, 46) : 0
-    drawSlantGauge(g, x, y, w, h, skew, th, ratio, cols, frameCol, 'mpBg', lowTint)
-    var flashA = manaFlashUntil > now ? (manaFlashUntil - now) / 320 : 0
-    if (flashA > 0) {
-      if (flashA > 1) flashA = 1
-      fillRect(g, x, y, w, 1, withAlpha(0xFF9CD0FF, Math.round(flashA * 200)))
-      fillRect(g, x, y + h - 1, w, 1, withAlpha(0xFF9CD0FF, Math.round(flashA * 200)))
-    }
-    var icK = 0.85 * s
-    var midOff = Math.round(skew / 2)
-    var labelK = 0.64 * s
-    var cy = y + Math.round((h - 8 * labelK) / 2)
-    drawMiscIcon(g, 'drop', x + midOff + Math.round(2 * s), y + Math.round((h - 7 * icK) / 2), icK)
-    drawScaled(g, font, 'MP', x + midOff + Math.round(8 * s), cy, C.cream, true, labelK)
-    var valK = 0.72 * s
-    var valTxt = Math.floor(Math.max(0, mana)) + ' / ' + Math.max(0, Math.floor(manaMax))
-    var mpMaxW = w - Math.round(18 * s) - Math.round(2 * s)
-    drawScaledAt(g, font, valTxt, x + w - Math.round(4 * s), y + Math.round((h - 8 * valK) / 2), C.cream, true, valK, 'r', mpMaxW > 8 ? mpMaxW : 8)
-  }
-
-  // 하단 중앙 세그먼트 EXP 바 — EXP 현재 / 필요 · % (만렙 MAX) · 납작한 3px 하단 띠
-  function drawExpRow(g, font, x, txtY, segY, w, s, st) {
-    var ratio = 1
-    if (!st.maxed) ratio = st.need > 0 ? st.exp / st.need : 0
-    ratio = clamp01(ratio)
-    var kTxt = 0.6 * s
-    var kPct = 0.64 * s
-    var pctTxt = st.maxed ? 'MAX' : (Math.round(ratio * 100) + '%')
-    var coreTxt = st.maxed ? 'EXP MAX' : ('EXP ' + st.exp + ' / ' + st.need)
-    var pw = strWidth(font, pctTxt) * kPct
-    drawMiscIcon(g, 'star', x, txtY + Math.round(0.8 * s), 0.72 * s)
-    drawScaledAt(g, font, coreTxt, x + Math.round(6 * s), txtY, C.cream, true, kTxt, 'l', w - pw - Math.round(8 * s))
-    drawScaledAt(g, font, pctTxt, x + w - Math.round(4 * s), txtY, C.goldHi, true, kPct, 'r', 0)
-    // 세그먼트 바 (사선 12칸) — 슬림 높이 3 · 배경은 텍스처 1 blit
-    var segH = Math.max(3, Math.round(3 * s))
-    var segSkew = Math.max(1, Math.round(2 * s))
-    var segs = 12
-    var padX = Math.max(1, Math.round(s))
-    var gap = Math.max(1, Math.round(2 * s))
-    var innerW = w - padX * 2
-    var segW = (innerW - gap * (segs - 1)) / segs
-    if (segW < 1) return
-    var sInnerH = segH
-    var sy0 = segY
-    var half = Math.max(1, Math.round(sInnerH * 0.4))
-    var filled = ratio * segs
-    var i, fx, ww, part
-    var usedBg = blitFull(g, 'expBg', x, segY, w, segH)
-    if (!usedBg) slantRowFill(g, x, segY, segH, segSkew, 0, segH, 0, w, C.ink)
-    for (i = 0; i < segs; i++) {
-      fx = x + padX + i * (segW + gap)
-      if (!usedBg) slantRowFill(g, fx, sy0, sInnerH, Math.max(1, segSkew - 1), 0, sInnerH, 0, segW, C.xpTrack)
-      ww = 0
-      if (i < Math.floor(filled)) ww = segW
-      else if (i === Math.floor(filled)) {
-        part = filled - Math.floor(filled)
-        ww = segW * part
-      }
-      if (ww > 0.5) {
-        slantRowFill(g, fx, sy0, sInnerH, Math.max(1, segSkew - 1), 0, Math.min(half, sInnerH), 0, ww, C.xpHi)
-        if (half < sInnerH) slantRowFill(g, fx, sy0, sInnerH, Math.max(1, segSkew - 1), half, sInnerH, 0, ww, C.xpMain)
-      }
-    }
-    if (st.maxed) fillRect(g, x, segY + Math.round(0.5 * s), w, Math.max(1, Math.round(s)), withAlpha(0xFFFFF2B0, 220))
-  }
-
-  // ── 전용 포션 칸 2개 (체력/마나 바 바로 오른쪽 · 세로형 철제 프레임) ──
-  //    [1] HP(붉은 플라스크) · [2] MP(푸른 플라스크) — 아이콘 · 개수(×N) · 쿨타임 덮개/초/게이지
+  // ── 공용 연동 도우미 — 포션 개수/쿨타임(RpgPotion.cli) · 단축키 라벨(SkillTabCore) · 프라이밍 · 직업 자세 ──
   function numSafe(v, defVal) {
     var n = Number(v)
     return isFinite(n) ? n : defVal
@@ -1427,6 +1159,7 @@
   }
 
   // ── 스킬 단축키 라벨 — SkillTabCore(startup_scripts/SkillTab_Shared_v1.js) 조회 ──
+
   function compactKeyLabel(label) {
     var s = String(label || '')
     if (!s) return ''
@@ -1520,90 +1253,214 @@
   }
 
   // ── 우하단 스킬 슬롯 1칸 ────────────────────────────────────────
-  function drawSkillSlot(g, font, x, y, ss, s, sk, rem, total, locked, noMana, ready, now, primed, accent, framed) {
+
+
+  // ── 얇은 직선 바 (트랙 1 · 채움 2단 그라데이션 · 선두 밝은 선 1) ──────
+  function drawV5Bar(g, x, y, w, h, ratio, cTop, cBot, trackCol) {
+    var r = clamp01(ratio)
+    if (w < 2 || h < 1) return 0
+    fillRect(g, x, y, w, h, trackCol)
+    var fw = Math.round(w * r)
+    if (fw > 0) {
+      var hTop = Math.round(h * 0.45)
+      if (hTop < 1) hTop = 1
+      if (hTop > h) hTop = h
+      fillRect(g, x, y, fw, hTop, cTop)
+      if (h - hTop > 0) fillRect(g, x, y + hTop, fw, h - hTop, cBot)
+      fillRect(g, x + fw - 1, y, 1, h, withAlpha(0xFFFFFF, 190))
+    }
+    return fw
+  }
+
+  // 하단 줄 체력 게이지 — 산뜻한 로즈/레드 · 흡수 금색 이어붙임 · 피격 섬광 · 저체력 맥박
+  var lastHp = -1
+  var hitFlashUntil = 0
+  function drawV5Hp(g, font, x, yBar, w, h, s, y0, hp, maxHp, absorb, now) {
+    var ratio = clamp01(maxHp > 0 ? hp / maxHp : 0)
+    var low = ratio <= 0.3
+    var flashA = hitFlashUntil > now ? (hitFlashUntil - now) / 380 : 0
+    if (flashA < 0) flashA = 0
+    if (flashA > 1) flashA = 1
+    var cTop = low ? V5.hpLowHi : V5.hpHi
+    var cBot = low ? V5.hpLowLo : V5.hpLo
+    var trackCol = low ? withAlpha(0xFFE2583C, 30) : V5.track
+    var fw = drawV5Bar(g, x, yBar, w, h, ratio, cTop, cBot, trackCol)
+    // 흡수 — 체력 오른쪽에 금색으로 이어 붙인다
+    if (absorb >= 0.5 && maxHp > 0) {
+      var absF = absorb / maxHp
+      var room = 1 - ratio
+      if (absF > room) absF = room
+      if (absF > 0) {
+        var aw = Math.round(w * absF)
+        var ah = Math.round(h * 0.45)
+        if (ah < 1) ah = 1
+        if (ah > h) ah = h
+        if (aw > 0) {
+          fillRect(g, x + fw, yBar, aw, ah, V5.absorbHi)
+          if (h - ah > 0) fillRect(g, x + fw, yBar + ah, aw, h - ah, V5.absorbMain)
+        }
+      }
+    }
+    // 저체력 — 붉은 맥박 테두리
+    if (low) {
+      var pulse = 0.5 + 0.5 * Math.sin(now / 140)
+      var pcol = withAlpha(0xFFE2583C, Math.round(110 + 120 * pulse))
+      fillRect(g, x - 1, yBar - 1, w + 2, 1, pcol)
+      fillRect(g, x - 1, yBar + h, w + 2, 1, pcol)
+      fillRect(g, x - 1, yBar, 1, h, pcol)
+      fillRect(g, x + w, yBar, 1, h, pcol)
+    }
+    // 피격 — 흰 섬광 + 밝은 테두리
+    if (flashA > 0) {
+      fillRect(g, x, yBar, w, h, withAlpha(0xFFFFFF, Math.round(flashA * 120)))
+      var ec = withAlpha(0xFFFFD9C8, Math.round(flashA * 235))
+      fillRect(g, x, yBar, w, 1, ec)
+      fillRect(g, x, yBar + h - 1, w, 1, ec)
+    }
+    // 라벨 · 수치 (바 위쪽 — 라벨 왼쪽 · 수치 오른쪽 정렬)
+    var labTop = y0 + Math.round((81.5 - 3.8) * s)
+    var valTop = y0 + Math.round((81.5 - 4.3) * s)
+    var labW = v5Text(g, font, 'HP', x, labTop, 7.6, s, V5.hpLabel, true, 'l', 0)
+    var valTxt = Math.max(0, Math.ceil(hp)) + ' / ' + Math.max(1, Math.ceil(maxHp))
+    var maxV = w - labW - Math.round(6 * s)
+    if (maxV < 8) maxV = 8
+    var vw = v5Text(g, font, valTxt, x + w, valTop, 8.6, s, V5.white, true, 'r', maxV)
+    if (absorb >= 0.5) {
+      var absTxt = '+' + Math.ceil(absorb)
+      var maxA = w - labW - vw - Math.round(8 * s)
+      if (maxA > 6) v5Text(g, font, absTxt, x + w - vw - Math.round(3 * s), valTop, 8.6, s, V5.goldHi, true, 'r', maxA)
+    }
+  }
+
+  // 하단 줄 마나 게이지 — 맑은 블루 · 저마나 보라 · 사용 직후 파란 번쩍임
+  var lastMana = -1
+  var manaFlashUntil = 0
+  function drawV5Mp(g, font, x, yBar, w, h, s, y0, mana, manaMax, now) {
+    var ratio = clamp01(manaMax > 0 ? mana / manaMax : 0)
+    var low = manaMax > 0 && ratio <= 0.2
+    var cTop = low ? V5.mpLowHi : V5.mpHi
+    var cBot = low ? V5.mpLowLo : V5.mpLo
+    drawV5Bar(g, x, yBar, w, h, ratio, cTop, cBot, low ? withAlpha(0xFF7B5BA6, 34) : V5.track)
+    var flashA = manaFlashUntil > now ? (manaFlashUntil - now) / 320 : 0
+    if (flashA > 0) {
+      if (flashA > 1) flashA = 1
+      var fc = withAlpha(0xFF9CD0FF, Math.round(flashA * 200))
+      fillRect(g, x, yBar, w, 1, fc)
+      fillRect(g, x, yBar + h - 1, w, 1, fc)
+    }
+    var labTop = y0 + Math.round((99.6 - 3.1) * s)
+    var valTop = y0 + Math.round((99.6 - 4.3) * s)
+    var labW = v5Text(g, font, 'MP', x, labTop, 7.6, s, V5.mpLabel, true, 'l', 0)
+    var valTxt = Math.floor(Math.max(0, mana)) + ' / ' + Math.max(0, Math.floor(manaMax))
+    var maxV = w - labW - Math.round(6 * s)
+    if (maxV < 8) maxV = 8
+    v5Text(g, font, valTxt, x + w, valTop, 8.6, s, V5.white, true, 'r', maxV)
+  }
+
+  // 하단 줄 EXP — 얇은 골드/화이트 하단 띠 + 'EXP 현재 / 필요' · '%' (만렙 MAX)
+  function drawV5Exp(g, font, x, s, y0, w, st) {
+    var ratio = st.maxed ? 1 : clamp01(st.need > 0 ? st.exp / st.need : 0)
+    var txtTop = y0 + Math.round((117.6 - 3.55) * s)
+    var coreTxt = st.maxed ? 'EXP MAX' : ('EXP ' + st.exp + ' / ' + st.need)
+    var pctTxt = st.maxed ? 'MAX' : (Math.round(ratio * 100) + '%')
+    var pctK = (7.9 / 8) * s
+    var pctW = strWidth(font, pctTxt) * pctK
+    var maxCore = w - pctW - Math.round(8 * s)
+    if (maxCore < 10) maxCore = 10
+    v5Text(g, font, coreTxt, x, txtTop, 7.1, s, V5.expText, true, 'l', maxCore)
+    v5Text(g, font, pctTxt, x + w, txtTop, 7.9, s, V5.pctText, true, 'r', 0)
+    var barY = y0 + Math.round(123.6 * s)
+    var barH = Math.max(1, Math.round(3.5 * s))
+    drawV5Bar(g, x, barY, w, barH, ratio, V5.xpHi, V5.xpLo, withAlpha(0xFFFFFF, 22))
+    if (st.maxed) fillRect(g, x, barY, w, 1, withAlpha(0xFFFFF2B0, 220))
+  }
+
+  // 하단 줄 레벨 — 크리스탈/보석 아이콘 완전 삭제. Lv.(작게) + 숫자(크고 볼드) 텍스트만 세로 정중앙
+  //   1 / 20 / 100 모두 열 폭(44 설계 단위) 안에 자동 축소 · 잘림 0 · 가로/세로 중앙 정렬
+  function drawV5Level(g, font, x0, y0, s, level) {
+    var cx = x0 + Math.round(LEVEL_CX_D * s)
+    var cy = y0 + Math.round(LEVEL_CY_D * s)
+    var lvTxt = 'Lv.'
+    var numTxt = String(level)
+    var maxW = Math.max(6, Math.round(44 * s))
+    var kLv = (7.8 / 8) * s
+    var kNum = (20 / 8) * s
+    var wLv = strWidth(font, lvTxt) * kLv
+    if (wLv > maxW && wLv > 0) kLv = kLv * (maxW / wLv)
+    var wNum = strWidth(font, numTxt) * kNum
+    if (wNum > maxW && wNum > 0) kNum = kNum * (maxW / wNum)
+    var hLv = 8 * kLv
+    var hNum = 8 * kNum
+    var gapY = Math.max(1, Math.round(2 * s))
+    var blockH = hLv + gapY + hNum
+    var top = Math.round(cy - blockH / 2)
+    drawScaledAt(g, font, lvTxt, cx, top, V5.lvLabel, true, kLv, 'c', maxW)
+    drawScaledAt(g, font, numTxt, cx, Math.round(top + hLv + gapY), V5.white, true, kNum, 'c', maxW)
+  }
+
+  // ── 위 줄 스킬 슬롯 1칸 — 판/테두리 없이 떠 있는 아이콘 + 드롭 섀도우 ──────
+  //    상태: 준비(아이콘만) / 쿨타임(덮개+남은 초+하단 진행 게이지) / 잠금(자물쇠+Lv.N) /
+  //          마나 부족(푸른 덮개+'마나 부족') / 발동 직후 금빛 섬광 / 법사 프라이밍 황금 발광
+  function drawSkillSlot(g, font, x, y, ss, s, sk, rem, total, locked, noMana, ready, now, isPrimed, accent) {
+    // 1) 그림자 + 아이콘 타일 (텍스처 1 blit · 58×58 설계 단위 = 타일 44 + 여백 7)
+    var pad = Math.round(7 * s)
+    var blitSz = Math.round(58 * s)
+    if (!blitFull(g, 'skillTile', x - pad, y - pad, blitSz, blitSz)) {
+      fillRect(g, x + pad, y + Math.round(2 * s), ss, ss, withAlpha(0x000000, 80))
+      fillChamfer(g, x, y, ss, ss, Math.max(1, Math.round(9.5 * s)), V5.tileFallback)
+    }
+    // 2) 스킬 아이콘 — 타일 안쪽 34 설계 단위 (12×12 아틀라스 1 blit · 실패 시 픽셀 폴백)
+    var gsz = Math.round(34 * s)
+    if (gsz < 4) gsz = 4
+    var gx = x + Math.round((SLOT_D - 34) * 0.5 * s)
+    var gy = y + Math.round((SLOT_D - 34) * 0.5 * s)
+    drawSkillIconScaled(g, sk.id, gx, gy, gsz / 12)
+    // 3) 상태 표시
     var flashA = (flashUntil[sk.id] || 0) > now ? ((flashUntil[sk.id] - now) / 350) : 0
     if (flashA < 0) flashA = 0
     if (flashA > 1) flashA = 1
-    var ch = Math.max(1, Math.round(1.5 * s))
-    var rim = Math.max(1, Math.round(1 * s))
-    var rimCol = locked ? C.bronzeDk : (noMana ? (0xFF5E84B8 | 0) : (rem > 0 ? C.bronzeMid : (accent || C.bronze)))
-    if (flashA > 0) rimCol = mixRgb(rimCol, C.goldHi, 0.75)
-    var ix = x + rim, iy = y + rim, isz = ss - rim * 2
-    var bw, bh1, bx1, bx2, rt
-    if (!framed) {
-      // 폴백 — 바깥 청동 림 + 안쪽 철제 홈 + 모서리 볼트 4개
-      fillChamfer(g, x, y, ss, ss, ch, rimCol)
-      fillChamfer(g, ix, iy, isz, isz, Math.max(0, ch - 1), C.ironDeep)
-      bw = Math.max(1, Math.round(2 * s))
-      bh1 = Math.max(1, Math.round(s))
-      bx1 = x + ch
-      bx2 = x + ss - ch - bw
-      fillRect(g, bx1, y, bw, bh1, C.bronzeHi)
-      fillRect(g, bx2, y, bw, bh1, C.bronzeHi)
-      fillRect(g, bx1, y + ss - bh1, bw, bh1, C.bronzeHi)
-      fillRect(g, bx2, y + ss - bh1, bw, bh1, C.bronzeHi)
-    } else {
-      // 텍스처에 구운 슬롯 프레임 위에 상태 색 림만 얇게 덧칠 (4줄)
-      rt = Math.max(1, Math.round(s))
-      fillRect(g, x + ch, y, ss - ch * 2, rt, rimCol)
-      fillRect(g, x + ch, y + ss - rt, ss - ch * 2, rt, rimCol)
-      fillRect(g, x, y + ch, rt, ss - ch * 2, rimCol)
-      fillRect(g, x + ss - rt, y + ch, rt, ss - ch * 2, rimCol)
-    }
-    // 아이콘 (12×12 → 슬롯 안쪽 크기 · 아틀라스 텍스처 1 blit)
-    drawSkillIconScaled(g, sk.id, ix, iy, isz / 12)
-    // 상태 덮개
-    var frac, veilH, progW, txt, bh, barY, dx, dy, ds, kCd, kM, kLk, lkK, lkTxt, lkW
+    var kCd = (10.2 / 8) * s
+    var kLk = (7.8 / 8) * s
+    var kMk = (6.2 / 8) * s
+    var lkTxt, lkT, lkK, lkW, lkH, frac, veilH, bh, barY, progW, cdTxt
     if (locked) {
-      fillRect(g, ix, iy, isz, isz, (0xC2080810 | 0))
-      lkK = (isz * 0.36) / 8
-      drawMiscIcon(g, 'lock', ix + Math.round((isz - 7 * lkK) / 2), iy + Math.round(isz * 0.08), lkK)
-      // 18px 슬롯 — 'Lv.20' 한 줄을 내부 폭에 맞춰 그린다
-      kLk = 0.58 * s
+      fillRect(g, x, y, ss, ss, withAlpha(0x0A0C12, 140))
+      lkK = (13.5 / 8) * s
+      lkW = 7 * lkK
+      lkH = 8 * lkK
+      drawMiscIcon(g, 'lock', Math.round(x + ss / 2 - lkW / 2), Math.round(y + ss * (16.5 / 46) - lkH / 2), lkK)
       lkTxt = 'Lv.' + (sk.unlock || 1)
-      lkW = strWidth(font, lkTxt) * kLk
-      if (lkW > isz && lkW > 0) kLk = kLk * (isz / lkW)
-      drawScaledAt(g, font, lkTxt, ix + isz / 2, iy + isz - Math.round(8 * kLk) - Math.round(0.5 * s), C.goldHi, true, kLk, 'c', isz)
+      v5Text(g, font, lkTxt, x + ss / 2, Math.round(y + 33.5 * s - 4 * kLk), 7.8, s, V5.lockTxt, true, 'c', Math.max(4, ss - Math.round(2 * s)))
     } else if (rem > 0) {
       frac = total > 0 ? clamp01(rem / total) : 0
-      veilH = Math.max(1, Math.round(isz * frac))
-      fillRect(g, ix, iy, isz, veilH, (0xAA0B0A09 | 0))
-      // 바닥 쿨타임 진행 게이지
-      bh = Math.max(1, Math.round(2 * s))
-      barY = iy + isz - bh - Math.max(1, Math.round(s))
-      fillRect(g, ix, barY, isz, bh, (0xE60E0D0B | 0))
-      progW = Math.round(isz * (1 - frac))
-      if (progW > 0) fillRect(g, ix, barY, progW, bh, C.gold)
-      txt = (Math.ceil(rem / 100) / 10).toFixed(1)
-      kCd = 0.78 * s
-      drawScaledAt(g, font, txt, ix + isz / 2, iy + Math.round((isz - 8 * kCd) / 2), C.goldHi, true, kCd, 'c', isz)
+      fillRect(g, x, y, ss, ss, withAlpha(0x04060A, 130))
+      veilH = Math.round(ss * frac)
+      if (veilH > 0) fillRect(g, x, y, ss, veilH, withAlpha(0x000000, 70))
+      bh = Math.max(1, Math.round(1.6 * s))
+      barY = y + ss - bh
+      fillRect(g, x, barY, ss, bh, (0xE60E0D0B | 0))
+      progW = Math.round(ss * (1 - frac))
+      if (progW > 0) fillRect(g, x, barY, progW, bh, V5.gold)
+      cdTxt = (Math.ceil(rem / 100) / 10).toFixed(1) + 's'
+      v5Text(g, font, cdTxt, x + ss / 2, Math.round(y + ss / 2 - 4 * kCd), 10.2, s, V5.cdTxt, true, 'c', Math.max(4, ss - Math.round(1 * s)))
     } else if (noMana) {
-      fillRect(g, ix, iy, isz, isz, (0x9A101A24 | 0))
-      kM = 0.62 * s
-      drawScaledAt(g, font, '마나', ix + isz / 2, iy + Math.round(isz * 0.16), C.skyBlue, true, kM, 'c', isz - 2)
-      drawScaledAt(g, font, '부족', ix + isz / 2, iy + Math.round(isz * 0.56), C.skyBlue, true, kM, 'c', isz - 2)
-    } else if (ready) {
-      // 준비 완료 — 작은 에메랄드 점(오른쪽 위)
-      ds = Math.max(2, Math.round(3 * s))
-      dx = ix + isz - ds - Math.round(1 * s)
-      dy = iy + Math.round(1 * s)
-      fillRect(g, dx, dy, ds, ds, C.ink)
-      fillRect(g, dx, dy, ds - 1, ds - 1, C.ready)
-      fillRect(g, dx, dy, ds - 2, Math.max(1, ds - 2), C.readyHi)
+      fillRect(g, x, y, ss, ss, withAlpha(0x101A24, 155))
+      v5Text(g, font, '마나', x + ss / 2, Math.round(y + ss * 0.16), 6.2, s, V5.manaTxt, true, 'c', Math.max(4, ss - 2))
+      v5Text(g, font, '부족', x + ss / 2, Math.round(y + ss * 0.54), 6.2, s, V5.manaTxt, true, 'c', Math.max(4, ss - 2))
     }
-    // 방금 발동 — 금빛 테두리 번쩍임
+    // 4) 방금 발동 — 금빛 섬광 + 얇은 금빛 외곽 번쩍임
     if (flashA > 0) {
-      fillRect(g, ix, iy, isz, isz, withAlpha(0xFFFFF2B0, Math.round(flashA * 70)))
-      var gcol = withAlpha(0xFFFFE58A, Math.round(flashA * 220))
+      fillRect(g, x, y, ss, ss, withAlpha(0xFFFFF2B0, Math.round(flashA * 90)))
       var et = Math.max(1, Math.round(s))
+      var gcol = withAlpha(0xFFFFE58A, Math.round(flashA * 220))
       fillRect(g, x - et, y - et, ss + et * 2, et, gcol)
       fillRect(g, x - et, y + ss, ss + et * 2, et, gcol)
       fillRect(g, x - et, y - et, et, ss + et * 2, gcol)
       fillRect(g, x + ss, y - et, et, ss + et * 2, gcol)
     }
-    // 법사 스킬 선택(프라이밍) — 황금 이중 발광 + ▶ 마커
-    if (primed) {
-      var pc1 = Math.floor(Number(primed.c1) || 0) & 0xFFFFFF
+    // 5) 법사 스킬 선택(프라이밍) — 황금 이중 발광 + 원소색 내부 링 + ▶ 마커
+    if (isPrimed) {
+      var pc1 = Math.floor(Number(isPrimed.c1) || 0) & 0xFFFFFF
       var pulse = 0.72 + 0.28 * Math.sin(now / 170)
       var glowA = Math.round(210 * pulse)
       var e1 = Math.max(1, Math.round(s))
@@ -1611,12 +1468,13 @@
       fillRect(g, x - e1, y + ss, ss + 2 * e1, e1, withAlpha(0xFFFFD96A, glowA))
       fillRect(g, x - e1, y - e1, e1, ss + 2 * e1, withAlpha(0xFFFFD96A, glowA))
       fillRect(g, x + ss, y - e1, e1, ss + 2 * e1, withAlpha(0xFFFFD96A, glowA))
-      fillRect(g, ix, iy, isz, e1, withAlpha(0xFF000000 | pc1, 235))
-      fillRect(g, ix, iy + isz - e1, isz, e1, withAlpha(0xFF000000 | pc1, 235))
-      fillRect(g, ix, iy, e1, isz, withAlpha(0xFF000000 | pc1, 235))
-      fillRect(g, ix + isz - e1, iy, e1, isz, withAlpha(0xFF000000 | pc1, 235))
+      fillRect(g, x, y, ss, e1, withAlpha(0xFF000000 | pc1, 235))
+      fillRect(g, x, y + ss - e1, ss, e1, withAlpha(0xFF000000 | pc1, 235))
+      fillRect(g, x, y, e1, ss, withAlpha(0xFF000000 | pc1, 235))
+      fillRect(g, x + ss - e1, y, e1, ss, withAlpha(0xFF000000 | pc1, 235))
       var mkS = Math.max(3, Math.round(4 * s))
-      var mkX = x + ss - mkS - Math.round(1.5 * s), mkY = y + Math.round(2 * s)
+      var mkX = x + ss - mkS - Math.round(1 * s)
+      var mkY = y + Math.round(1 * s)
       var mkT = Math.max(1, Math.round(s))
       fillRect(g, mkX, mkY, mkS, mkT, C.goldHi)
       fillRect(g, mkX + mkT, mkY + mkT, mkS - mkT * 2, mkT, C.goldHi)
@@ -1624,29 +1482,26 @@
     }
   }
 
-  // ── 하단 중앙 컴팩트 스킬 바 (철제 프레임 5슬롯 + 키캡 · 108×24 납작) ──────
-  //   2026-12-23: 무기 트리 뱃지 탭 제거 · 하단 클러스터 바로 위 수평 정중앙 · 슬롯 18px · 높이 24 · 키캡 높이 6
-  //   view: refreshHudSnap 이 tick 마다 만들어 둔 { list, keyLabels, tree, accent, primed } — tree 는 accent 색으로만 쓴다
-  function drawSkillBar(g, font, rx, ry, rw, rh, s, now, view, st) {
-    if (!view || !st) return false
+  // ── 위 줄 스킬 5칸 바 — 판/테두리 없이 수평 정중앙 · 키캡 글자만 ─────────
+  function drawV5SkillBar(g, font, w, x0, y0, s, now, view, st) {
+    if (!view || !st) return null
     var list = view.list
     var count = list.length
-    if (!count) return false
+    if (!count) return null
+    if (count > 5) count = 5
+    var ss = Math.max(4, Math.round(SLOT_D * s))
+    var gap = Math.round(SLOT_GAP_D * s)
+    var startX = Math.round(w / 2 - (ss * 5 + gap * 4) / 2)
+    var sy = y0 + Math.round(SLOT_TOP_D * s)
     var accent = view.accent
-    var framed = blitFull(g, 'skillBar', rx, ry, rw, rh)
-    if (!framed) drawIronFrame(g, rx, ry, rw, rh, s)
-    var pad = Math.round(SLOT_PAD * s)
-    var padTop = Math.round(SKILL_PAD_TOP * s)
-    var ss = Math.round(SLOT_SZ * s)
-    var gap = Math.round(SLOT_GAP * s)
-    var slotY = ry + padTop
     var ps = view.primed
     var primedId = (ps && ps.skill) ? String(ps.skill) : ''
-    var i, sx, sk, rem, total, locked, cost, noMana, ready, isPrimed
-    var keyLabel, kk, kw, kw2, kh, kx, ky
+    var keyTop = sy + Math.round((KEY_TEXT_DY_D - SLOT_TOP_D) * s)
+    var keyMaxW = Math.max(4, ss + Math.round(6 * s))
+    var i, sx, sk, rem, total, locked, cost, noMana, ready, isPrimed, keyLabel
     for (i = 0; i < count; i++) {
       sk = list[i]
-      sx = rx + pad + i * (ss + gap)
+      sx = startX + i * (ss + gap)
       rem = (cdUntil[sk.id] || 0) - now
       if (rem < 0) rem = 0
       total = Number(sk.cooldownMs)
@@ -1655,51 +1510,96 @@
       cost = Math.max(0, Number(sk.manaCost) || 0)
       noMana = !locked && rem <= 0 && cost > 0 && st.mana < cost
       ready = !locked && rem <= 0 && !noMana
-      isPrimed = !!(primedId && String(sk.id) === primedId && !locked && rem <= 0)
-      drawSkillSlot(g, font, sx, slotY, ss, s, sk, rem, total, locked, noMana, ready, now, isPrimed ? ps : null, accent, framed)
-      // 키캡 명판 — 슬롯 아래 가장자리에 겹쳐 단 소형 명판 (18px 슬롯용 · 높이 6 · 글자 0.52)
+      isPrimed = (primedId && String(sk.id) === primedId && !locked && rem <= 0) ? ps : null
+      drawSkillSlot(g, font, sx, sy, ss, s, sk, rem, total, locked, noMana, ready, now, isPrimed, accent)
       keyLabel = view.keyLabels[i] || ''
-      kk = 0.52 * s
-      kw = Math.round(9 * s)
       if (keyLabel) {
-        kw2 = Math.round(strWidth(font, keyLabel) * kk) + Math.round(5 * s)
-        if (kw2 > kw) kw = kw2
-      }
-      kh = Math.round(6 * s)
-      kx = Math.round(sx + ss / 2 - kw / 2)
-      ky = slotY + ss - Math.round(2 * s)
-      fillRect(g, kx, ky, kw, kh, locked ? C.bronzeDk : C.bronze)
-      fillRect(g, kx + 1, ky + 1, kw - 2, kh - 2, (0xFF211810 | 0))
-      if (keyLabel) {
-        drawScaledAt(g, font, keyLabel, kx + kw / 2, ky + Math.round((kh - 8 * kk) / 2), locked ? C.grey : C.cream, true, kk, 'c', kw - 4)
+        v5Text(g, font, keyLabel, sx + ss / 2, keyTop, 9.4, s, locked ? V5.keyLocked : V5.keyHi, true, 'c', keyMaxW)
       }
     }
-    return true
+    return ss
   }
 
-  // ── HUD 전체 배치 — 하단 중앙 클러스터 + 오른쪽 포션 칸 2개 + 그 위 중앙 컴팩트 스킬 바(뱃지 없음) ──
+  // ── [1] HP · [2] MP 전용 포션 칸 — 프레임 선 없는 떠 있는 플라스크 ──────
+  //    텍스처(v5_potion_hp/mp.png = 그림자 + 플라스크) 1 blit · 키 라벨 · 종류 · 개수(×N) · 쿨타임 덮개/초/게이지
+  function drawV5Potion(g, font, x, s, y0, keyTxt, kind, count, rem, cd, now) {
+    var isHp = kind === 'hp'
+    var pw = Math.round(POT_W_D * s)
+    var fl = Math.round(44 * s)
+    var fx = x + Math.round((15.5 - 22) * s)
+    var fy = y0 + Math.round((POT_Y_D + 33 - 22) * s)
+    if (!blitFull(g, isHp ? 'potionHp' : 'potionMp', fx, fy, fl, fl)) {
+      fillRect(g, x + Math.round(3 * s), y0 + Math.round((POT_Y_D + 22) * s), Math.round(25 * s), Math.round(20 * s), withAlpha(0x000000, 110))
+      var fk = (27.5 / 8) * s
+      drawPixScaled(g, PIX_FLASK, isHp ? PAL_FLASK_HP : PAL_FLASK_MP, x + Math.round(9 * s), y0 + Math.round((POT_Y_D + 20) * s), fk)
+    }
+    var keyTop = y0 + Math.round((POT_Y_D + 12 - 3.8) * s)
+    var labTop = y0 + Math.round((POT_Y_D + 12 - 3.6) * s)
+    v5Text(g, font, '[' + keyTxt + ']', x + Math.round(3 * s), keyTop, 7.6, s, V5.potKey, true, 'l', 0)
+    v5Text(g, font, isHp ? 'HP' : 'MP', x + pw - Math.round(3 * s), labTop, 7.2, s, isHp ? V5.potHp : V5.potMp, true, 'r', 0)
+    // 쿨타임 덮개 · 남은 초 · 하단 진행 게이지 (플라스크 몸통 영역)
+    var boxX = x + Math.round(4 * s)
+    var boxW = Math.round(23 * s)
+    var boxY = y0 + Math.round((POT_Y_D + 17) * s)
+    var boxH = Math.round(32 * s)
+    var boxGap = Math.round(1 * s)
+    if (rem > 0 && boxW > 2 && boxH > 2) {
+      fillRect(g, boxX, boxY, boxW, boxH, (0xAA0B0A09 | 0))
+      var frac = cd > 0 ? clamp01(rem / cd) : 0
+      var secTxt = (Math.ceil(rem / 100) / 10).toFixed(1)
+      var kSec = (7.6 / 8) * s
+      v5Text(g, font, secTxt, boxX + boxW / 2, Math.round(boxY + boxH / 2 - 4 * kSec), 7.6, s, V5.goldHi, true, 'c', Math.max(4, boxW - boxGap))
+      var barH = Math.max(1, Math.round(2 * s))
+      var barY = boxY + boxH - barH
+      fillRect(g, boxX, barY, boxW, barH, (0xE60E0D0B | 0))
+      var pfill = Math.round(boxW * (1 - frac))
+      if (pfill > 0) fillRect(g, boxX, barY, pfill, barH, V5.gold)
+    }
+    // 개수 (×N) — 오른쪽 아래, 0이면 회색
+    var cntCol = count > 0 ? V5.count : V5.countDim
+    v5Text(g, font, '×' + Math.max(0, Math.floor(count)), x + pw - Math.round(3 * s), y0 + Math.round((POT_Y_D + 44.5 - 5.8) * s), 11.6, s, cntCol, true, 'r', Math.max(4, pw - Math.round(4 * s)))
+  }
+
+  // ── HUD 전체 배치 — 하단 정중앙 2단 (위: 스킬 5칸 / 아래: Lv · HP · MP · EXP · 포션 2칸) ──
   function drawHud(g, font, w, h, now, snap) {
     var s = hudScaleFor(w, h)
-    var lw = Math.round(MAIN_W * s), lh = Math.round(LEFT_H * s)
-    var pw = Math.round(POT_W * s), ph = Math.round(POT_H * s)
-    var join = Math.round(POT_JOIN * s)
-    var groupW = lw + join + pw * 2 + Math.round(POT_GAP * s)
-    var lx = Math.round((w - groupW) / 2)
-    if (lx < PADX) lx = PADX
-    var ly = h - PADB - lh
-    drawLeftCluster(g, font, lx, ly, lw, lh, s, now, snap.hp, snap.maxHp, snap.absorb, snap.st)
-    // 본체 클러스터 바로 오른쪽 — 전용 포션 칸 2개([1] HP · [2] MP) · 본체 높이에 맞춰 세로 중앙
-    var px = lx + lw + join
-    var py = ly + Math.max(2, Math.round((MAIN_H - POT_H) * 0.5 * s))
-    drawPotionCells(g, font, px, py, pw, ph, s, now)
-    if (snap.view) {
-      // 스킬 바 — 하단 클러스터 바로 위·수평 정중앙 (뱃지 없음 · 5칸 바만 108 폭 그대로 중앙)
-      var sw = Math.round(SKILL_W * s), sh = Math.round(SKILL_H * s)
-      var tx = Math.round((w - sw) / 2)
-      if (tx < PADX) tx = PADX
-      var gap = Math.round(SKILL_GAP * s)
-      var ry = ly - gap - sh
-      drawSkillBar(g, font, tx, ry, sw, sh, s, now, snap.view, snap.st)
+    var totalW = Math.round(HUD_W_D * s)
+    var totalH = Math.round(HUD_H_D * s)
+    var x0 = Math.round((w - totalW) / 2)
+    if (x0 < 1) x0 = 1
+    var y0 = h - hudPadB(s) - totalH
+    // 1) 아래 줄 드롭 섀도우 — 판/테두리 없이 부드러운 그림자만 (텍스처 1 blit)
+    var shX = x0 + Math.round(SHADOW_X_D * s)
+    var shY = y0 + Math.round(SHADOW_Y_D * s)
+    var shW = Math.round(SHADOW_W_D * s)
+    var shH = Math.round(SHADOW_H_D * s)
+    if (shY + shH > h) shH = h - shY
+    if (shY < 0) { shH = shH + shY; shY = 0 }
+    if (!(shW > 0 && shH > 0) || !blitFull(g, 'panelShadow', shX, shY, shW, shH)) {
+      fillRect(g, x0 + Math.round(30 * s), y0 + Math.round(112 * s), Math.round(500 * s), Math.round(14 * s), withAlpha(0x000000, 46))
+    }
+    // 2) 위 줄 — 떠 있는 스킬 5칸 (직업 없으면 생략)
+    if (snap.view) drawV5SkillBar(g, font, w, x0, y0, s, now, snap.view, snap.st)
+    // 3) 아래 줄 — 레벨(아이콘 없음)
+    drawV5Level(g, font, x0, y0, s, snap.st.level)
+    // 4) 아래 줄 — 얇은 HP · MP · EXP 바
+    var bx = x0 + Math.round(BAR_X_D * s)
+    var bw = Math.round(BAR_W_D * s)
+    var hpY = y0 + Math.round(86.5 * s)
+    var hpH = Math.max(1, Math.round(7.4 * s))
+    drawV5Hp(g, font, bx, hpY, bw, hpH, s, y0, snap.hp, snap.maxHp, snap.absorb, now)
+    var mpY = y0 + Math.round(104.6 * s)
+    var mpH = Math.max(1, Math.round(6.2 * s))
+    drawV5Mp(g, font, bx, mpY, bw, mpH, s, y0, snap.st.mana, snap.st.manaMax, now)
+    drawV5Exp(g, font, bx, s, y0, bw, snap.st)
+    // 5) 전용 포션 2칸 — [1] HP · [2] MP
+    var potX1 = x0 + Math.round(POT1_X_D * s)
+    var potX2 = x0 + Math.round(POT2_X_D * s)
+    var p = potionSnap
+    if (!p) { refreshPotionSnap(); p = potionSnap }
+    if (p) {
+      drawV5Potion(g, font, potX1, s, y0, '1', 'hp', p.hp, p.healRem, p.healCd, now)
+      drawV5Potion(g, font, potX2, s, y0, '2', 'mp', p.mp, p.manaRem, p.manaCd, now)
     }
   }
 
@@ -1788,6 +1688,7 @@
     }
   }
   registerHud()
+
 
   // ══════════════════════════════════════════════════════════════
   // 5) RRPG 핫바 잠금 — 바닐라 핫바 숨김 + 1번 칸(무기) 고정 + 키 3~9 무시 + 휠 차단
@@ -1913,5 +1814,5 @@
     }
   } catch (eRegTick) { console.error(TAG + ' ClientEvents.tick 등록 실패: ' + eRegTick) }
 
-  console.info(TAG + '클라 v1 준비 완료 (RRPG 전용 바닐라 HUD 6종 숨김[+핫바] · 4번 다크 판타지 HUD — 납작한 하단 중앙 클러스터[104×34 · 크리스탈 Lv · 사선 HP/MP · 세그먼트 EXP] + 오른쪽 전용 포션 칸[[1] HP · [2] MP · 20×20] + 바로 위 중앙 컴팩트 스킬 바[18px 5슬롯 · 108×24 · 뱃지 없음] · 핫바 1번칸 고정·키3~9 무시·휠 차단·채팅/액션바 HUD 위로 · 생활 월드 기본 UI 복귀)')
+  console.info(TAG + '클라 v1 준비 완료 (RRPG 전용 바닐라 HUD 6종 숨김[+핫바] · 5번 울트라 미니멀 클린 HUD — 하단 정중앙 납작 2단[설계 560×132 · 노 프레임 드롭 섀도우] · 위 줄 떠 있는 스킬 5칸[아이콘 타일·키캡 글자·쿨타임·잠금·프라이밍] · 아래 줄 Lv(아이콘 없음)·얇은 HP/MP/EXP 직선 바·[1] HP/[2] MP 떠 있는 포션 · 핫바 1번칸 고정·키3~9 무시·휠 차단·채팅/액션바 HUD 위로 · 생활 월드 기본 UI 복귀)')
 })()

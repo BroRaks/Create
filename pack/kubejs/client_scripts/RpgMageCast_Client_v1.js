@@ -30,18 +30,18 @@
   var CH = MC.CH
   var POST_EVENT = 'net.neoforged.neoforge.client.event.RenderGuiEvent$Post'
 
-  // 캐스팅 바 배치 — 화면 하단 중앙, RpgHud_Client 컴팩트 스킬 바(체력바 위 중앙) 바로 위
+  // 캐스팅 바 배치 — 화면 하단 중앙, RpgHud_Client 스킬 5칸(위 줄) 바로 위
   //   2026-12-23: 고정 BAR_BOTTOM(96) 대신 GUI 배율에 따라 스킬 바 상단 위 6px 로 올린다.
-  //   HUD 납작 슬림 개편(104×34 · 스킬 바 108×24 · 간격 3)에 맞춰 HUD_TOP_H = 65.
+  //   5번 울트라 미니멀 클린 개편(설계 560×132 · 하단 정중앙 2단 · 위 줄 스킬 5칸)에 맞춰
+  //   HUD_TOP_H = PADB_D + HUD_H_D = 3 + 132 = 135 (설계 단위) · SCALE_K 0.44.
   var BAR_W = 176
   var BAR_H = 32
   var BAR_BOTTOM = 96      // (구) 고정 하단 여백 — 이제 castBarY() 가 스킬 바 위로 계산한다
-  var HUD_PADB = 4         // RpgHud_Client PADB
-  var HUD_LEFT_H = 34      // RpgHud_Client LEFT_H (하단 본체 클러스터 · 납작 104×34)
-  var HUD_SKILL_GAP = 3    // RpgHud_Client SKILL_GAP
-  var HUD_SKILL_H = 24     // RpgHud_Client SKILL_H (108×24)
-  var HUD_TOP_W = 148      // RpgHud_Client LEFT_W (하단 본체+포션 합폭 · 트리 뱃지 제거)
-  var HUD_TOP_H = HUD_PADB + HUD_LEFT_H + HUD_SKILL_GAP + HUD_SKILL_H   // 65
+  var HUD_PADB_D = 3       // RpgHud_Client PADB_D (바닥 여백)
+  var HUD_H_D = 132        // RpgHud_Client HUD_H_D (위 줄 스킬 타일 상단 ~ 아래 줄 바닥)
+  var HUD_W_D = 560        // RpgHud_Client HUD_W_D (전체 폭)
+  var HUD_SCALE_K = 0.44   // RpgHud_Client SCALE_K
+  var HUD_TOP_H = HUD_PADB_D + HUD_H_D   // 135 (설계 단위)
   var CAST_GAP = 6         // 캐스팅 바 프레임(바디+2px) 바닥 ↔ 스킬 바 상단 여유
   var FLASH_MS = 180       // 로아풍 금빛-원소 완료 플래시 (0.18초)
   var FAIL_SHOW_MS = 900
@@ -246,23 +246,24 @@
     try { if (e && e.guiGraphics) return e.guiGraphics } catch (x2) {}
     return null
   }
-  // RpgHud_Client hudScaleFor 와 동일한 GUI 배율 (480×270 기준 w/480 · 상한 2.4 · 하한 0.45)
+  // RpgHud_Client hudScaleFor 와 동일한 GUI 배율 ((w/480)×0.44 · 상한 3.0 · 하한 0.12 · 화면 맞춤 상한)
   function hudScaleOf(w, h) {
-    var s = w / 480
-    var fitW = (w - 8) / HUD_TOP_W
+    var s = (w / 480) * HUD_SCALE_K
+    var fitW = (w - 8) / HUD_W_D
     if (s > fitW) s = fitW
-    var fitH = (h * 0.56) / HUD_TOP_H
+    var fitH = (h * 0.56) / HUD_H_D
     if (s > fitH) s = fitH
-    if (s > 2.4) s = 2.4
-    if (s < 0.45) s = 0.45
+    if (s > 3.0) s = 3.0
+    if (s < 0.12) s = 0.12
     return s
   }
-  // 캐스팅 바 Y — RpgHud_Client 스킬 바 상단(ry)과 같은 반올림 식으로 계산해
+  // 캐스팅 바 Y — RpgHud_Client 위 줄(스킬 타일) 상단(y0)과 같은 반올림 식으로 계산해
   //   캐스팅 바 프레임 바닥이 스킬 바 상단보다 정확히 CAST_GAP(6px) 위에 오게 한다.
-  //   480×270 → 165 · 640×360 → 235 · 960×540 → 374
+  //   480×270 → 171 · 640×360 → 241 · 960×540 → 381
   function castBarY(w, h) {
     var s = hudScaleOf(w, h)
-    var skillTop = h - HUD_PADB - Math.round(HUD_LEFT_H * s) - Math.round(HUD_SKILL_GAP * s) - Math.round(HUD_SKILL_H * s)
+    var padB = Math.max(1, Math.round(HUD_PADB_D * s))
+    var skillTop = h - padB - Math.round(HUD_H_D * s)
     var py = skillTop - BAR_H - (2 + CAST_GAP)
     if (py < 2) py = 2
     return py
