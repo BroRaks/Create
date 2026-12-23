@@ -567,11 +567,9 @@
   // v25 — 촉매(입력 그대로 반환) 무한 루프 차단으로 '구매 전용'(sell 0 · buy > 0)으로 바꾼 품목.
   //   · minecraft:flint — Farmer's Delight 자갈 절단: 자갈 1개를 그대로 돌려받으면서 10% 확률로 부싯돌이 나온다
   //     → 자갈 한 개만 있으면 소모가 없어 부싯돌을 무한히 얻을 수 있었다 (부싯돌 매입가 0 으로 차단)
-  //   · ratatouille:salt — 끓는돌 + 물 → 소금 + 끓는돌 (끓는돌 반환) → 소금을 무한히 얻을 수 있었다 (매입가 0)
   //   구매는 가능(상점 구매가 유지)하고 판매만 막는다 — 유리판류와 같은 '구매 전용' 상태.
   var PURCHASE_ONLY_IDS = {
-    'minecraft:flint': true,
-    'ratatouille:salt': true
+    'minecraft:flint': true
   }
   function isPurchaseOnlyItem(itemId) { return !!PURCHASE_ONLY_IDS[String(itemId)] }
 
@@ -583,11 +581,8 @@
   var MOD_FOOD_NAMESPACES = {
     'farmersdelight': true,
     'createfood': true,
-    'create_confectionery': true,
     'create_winery': true,
     'vinery': true,
-    'ratatouille': true,
-    'ratatouille_fried_delights': true,
     'delightful_creators': true
   }
   // 농사 시작용 씨앗 2종 — 밀 씨앗(1/2)처럼 구매 가능하게 남긴다(씨앗이 없으면 그 작물을 시작할 수 없다)
@@ -599,7 +594,7 @@
   // 이 품목이 '추가한 모드 음식(판매 전용)'인가 — 모드 네임스페이스 + 상점 분류 'food'
   function isSellOnlyModFood(itemId, category) {
     var id = String(itemId)
-    if (isPurchaseOnlyItem(id)) return false  // v25: 소금(ratatouille:salt)은 구매 전용
+    if (isPurchaseOnlyItem(id)) return false  // v25: 구매 전용 품목(부싯돌)은 판매 전용 계산에서 제외
     var cut = id.indexOf(':')
     if (cut <= 0) return false
     if (!MOD_FOOD_NAMESPACES[id.substring(0, cut)]) return false
@@ -833,7 +828,7 @@
     ['minecraft:weathered_cut_copper', 1, 90, 225, 'block', 'common'],
     ['minecraft:oxidized_cut_copper', 1, 110, 275, 'block', 'common'],
     // ── Create 가공품 · 기계 — v17: 35종 전부 상점에서 뺐습니다 (형락님 "Create 는 다빼자").
-    //    요리 모드(create_winery · createfood · create_confectionery · create_ratatouille)는 아래 v17 구역에 그대로 있습니다.
+    //    요리 모드(create_winery · createfood)는 아래 v17 구역에 그대로 있습니다.
     // ── 장비 (갑옷 · 도구) (34종) ──
     //   v13 (2026-12-15) — 형락님 "아니 상점가를 올리자"
     //     모루 수리비(Forge_Shared_v5 REPAIR.FULL — 내구도 0% 기준)가 새 장비 값보다 비싸져서
@@ -896,27 +891,6 @@
     //   · 아이템 ID 는 각 모드 jar 의 assets/<mod>/models/item 과 lang/en_us.json 으로 확인했다
     //   · 씨앗 2종만 구매 가능(농사 시작용, 밀 씨앗과 같은 1/2)
     // ══════════════════════════════════════════════════════════════
-    // ── Create: Confectionery (초콜릿·과자) ──
-    ['create_confectionery:bar_of_ruby_chocolate', 1, 375, 0, 'food', 'uncommon'], // Bar of Ruby Chocolate
-    ['create_confectionery:bar_of_white_chocolate', 1, 325, 0, 'food', 'uncommon'], // Bar of White Chocolate
-    ['create_confectionery:bar_of_black_chocolate', 1, 275, 0, 'food', 'common'], // Bar of Dark Chocolate
-    ['create_confectionery:soothing_hot_chocolate', 1, 275, 0, 'food', 'common'], // Soothing Hot Chocolate
-    ['create_confectionery:bar_of_caramel', 1, 250, 0, 'food', 'common'], // Bar of Caramel
-    ['create_confectionery:gingerbread', 1, 225, 0, 'food', 'common'], // Gingerbread
-    ['create_confectionery:chocolate_glazed_marshmallow', 1, 210, 0, 'food', 'common'], // Chocolate Glazed Marshmallow
-    ['create_confectionery:hot_chocolate_bottle', 1, 200, 0, 'food', 'common'], // Hot Chocolate
-    ['create_confectionery:ruby_chocolate_candy', 1, 190, 0, 'food', 'common'], // Ruby Chocolate Candy
-    ['create_confectionery:white_chocolate_candy', 1, 170, 0, 'food', 'common'], // White Chocolate Candy
-    ['create_confectionery:chocolate_candy', 1, 160, 0, 'food', 'common'], // Chocolate Candy
-    ['create_confectionery:caramelized_marshmellow_on_a_stick', 1, 150, 0, 'food', 'common'], // Caramelized Marshmallow on a Stick
-    ['create_confectionery:dark_chocolate_candy', 1, 150, 0, 'food', 'common'], // Dark Chocolate Candy
-    ['create_confectionery:honey_candy', 1, 150, 0, 'food', 'common'], // Honey Candy
-    ['create_confectionery:caramel_glazed_berries', 1, 125, 0, 'food', 'common'], // Caramel Glazed Berries
-    ['create_confectionery:gingerdough', 1, 120, 0, 'food', 'common'], // Gingerdough
-    ['create_confectionery:marshmallow', 1, 110, 0, 'food', 'common'], // Marshmallow
-    ['create_confectionery:cocoa_butter', 1, 60, 0, 'food', 'common'], // Cocoa Butter
-    ['create_confectionery:cocoa_powder', 1, 50, 0, 'food', 'common'], // Cocoa Powder
-    ['create_confectionery:crushed_cocoa', 1, 30, 0, 'food', 'common'], // Crushed Cocoa
     // ── Create: Winery (와인) ──
     ['create_winery:champaign', 1, 800, 0, 'food', 'rare'], // Champaign
     ['create_winery:bordeaux', 1, 650, 0, 'food', 'rare'], // Bordeaux
@@ -1092,33 +1066,6 @@
     ['farmersdelight:pumpkin_slice', 1, 10, 0, 'food', 'common'], // Pumpkin Slice
     ['farmersdelight:cabbage_seeds', 1, 5, 10, 'food', 'common'], // Cabbage Seeds
     ['farmersdelight:tomato_seeds', 1, 5, 10, 'food', 'common'], // Tomato Seeds
-    // ── Create: Ratatouille ──
-    ['ratatouille:sausage', 1, 325, 0, 'food', 'uncommon'], // Sausage
-    ['ratatouille:raw_sausage', 1, 225, 0, 'food', 'common'], // Raw Sausage
-    ['ratatouille:cocoa_butter', 1, 60, 0, 'food', 'common'], // Cocoa Butter
-    ['ratatouille:cocoa_powder', 1, 50, 0, 'food', 'common'], // Cocoa Powder
-    ['ratatouille:salt', 1, 0, 40, 'food', 'common'], // Salt
-    ['ratatouille:wheat_kernels', 1, 15, 0, 'food', 'common'], // Wheat Kernels
-    // ── Ratatouille: Fried Delights (튀김·패스트푸드) ──
-    ['ratatouille_fried_delights:burger', 1, 475, 0, 'food', 'uncommon'], // Burger
-    ['ratatouille_fried_delights:chocolate_sundae', 1, 350, 0, 'food', 'uncommon'], // Chocolate Sundae
-    ['ratatouille_fried_delights:hot_dog', 1, 325, 0, 'food', 'uncommon'], // Hot Dog
-    ['ratatouille_fried_delights:boba_cup', 1, 300, 0, 'food', 'uncommon'], // Boba Cup
-    ['ratatouille_fried_delights:ice_cream', 1, 300, 0, 'food', 'uncommon'], // Ice Cream
-    ['ratatouille_fried_delights:chocolate_donut', 1, 275, 0, 'food', 'common'], // Chocolate Donut
-    ['ratatouille_fried_delights:creamy_donut', 1, 275, 0, 'food', 'common'], // Creamy Donut
-    ['ratatouille_fried_delights:fried_apple_pie', 1, 275, 0, 'food', 'common'], // Fried Apple Pie
-    ['ratatouille_fried_delights:vanilla_cone', 1, 275, 0, 'food', 'common'], // Vanilla Cone
-    ['ratatouille_fried_delights:fried_donut', 1, 250, 0, 'food', 'common'], // Fried Donut
-    ['ratatouille_fried_delights:cheese', 1, 225, 0, 'food', 'common'], // Cheese
-    ['ratatouille_fried_delights:cola', 1, 225, 0, 'food', 'common'], // Cola
-    ['ratatouille_fried_delights:pancake', 1, 225, 0, 'food', 'common'], // Pancake
-    ['ratatouille_fried_delights:chicken_nuggets', 1, 210, 0, 'food', 'common'], // Chicken Nuggets
-    ['ratatouille_fried_delights:onion_rings', 1, 180, 0, 'food', 'common'], // Onion Rings
-    ['ratatouille_fried_delights:french_fries', 1, 175, 0, 'food', 'common'], // French Fries
-    ['ratatouille_fried_delights:butter', 1, 110, 0, 'food', 'common'], // Butter
-    ['ratatouille_fried_delights:cheese_slice', 1, 60, 0, 'food', 'common'], // Cheese Slice
-    ['ratatouille_fried_delights:breadcrumb', 1, 30, 0, 'food', 'common'], // Breadcrumb
     // ── Connected Glass (연결 유리·유리판) — 블록은 바닐라 유리 수준,
     //    유리판은 sell 0(상점이 사지 않음) = 유리 1 → 유리판 16 차익 차단 ──
     ['connectedglass:borderless_glass', 1, 20, 50, 'block', 'common'], // Connecting Glass
@@ -1317,12 +1264,7 @@
     'minecraft:elytra': [150000, 800000], 'minecraft:iron_pickaxe': [120, 7500], 'minecraft:iron_axe': [120, 7500], 'minecraft:iron_shovel': [45, 7500],
     'minecraft:iron_hoe': [90, 7500], 'minecraft:iron_sword': [90, 8000], 'minecraft:diamond_pickaxe': [700, 12500], 'minecraft:diamond_sword': [500, 12500],
     'kubejs:enhance_stone': [0, 5000], 'kubejs:magic_crystal': [0, 15000], 'kubejs:luck_gem': [0, 50000], 'kubejs:down_protect': [0, 80000],
-    'kubejs:protect_stone': [0, 150000], 'create_confectionery:bar_of_ruby_chocolate': [75, 0], 'create_confectionery:bar_of_white_chocolate': [65, 0], 'create_confectionery:bar_of_black_chocolate': [55, 0],
-    'create_confectionery:soothing_hot_chocolate': [55, 0], 'create_confectionery:bar_of_caramel': [50, 0], 'create_confectionery:gingerbread': [45, 0], 'create_confectionery:chocolate_glazed_marshmallow': [42, 0],
-    'create_confectionery:hot_chocolate_bottle': [40, 0], 'create_confectionery:ruby_chocolate_candy': [38, 0], 'create_confectionery:white_chocolate_candy': [34, 0], 'create_confectionery:chocolate_candy': [32, 0],
-    'create_confectionery:caramelized_marshmellow_on_a_stick': [30, 0], 'create_confectionery:dark_chocolate_candy': [30, 0], 'create_confectionery:honey_candy': [30, 0], 'create_confectionery:caramel_glazed_berries': [25, 0],
-    'create_confectionery:gingerdough': [24, 0], 'create_confectionery:marshmallow': [22, 0], 'create_confectionery:cocoa_butter': [12, 0], 'create_confectionery:cocoa_powder': [10, 0],
-    'create_confectionery:crushed_cocoa': [6, 0], 'create_winery:champaign': [160, 0], 'create_winery:bordeaux': [130, 0], 'create_winery:zinfandel': [110, 0],
+    'kubejs:protect_stone': [0, 150000], 'create_winery:champaign': [160, 0], 'create_winery:bordeaux': [130, 0], 'create_winery:zinfandel': [110, 0],
     'create_winery:cabernet_sauvignon': [105, 0], 'create_winery:merlot': [100, 0], 'create_winery:pinot_noir': [95, 0], 'create_winery:rose': [95, 0],
     'create_winery:chardonnay': [90, 0], 'create_winery:riesling': [85, 0], 'create_winery:cider': [50, 0], 'create_winery:grape_juice': [20, 0],
     'create_winery:apple_must': [16, 0], 'create_winery:apple_juice': [14, 0], 'create_winery:red_grapes': [8, 0], 'create_winery:white_grapes': [8, 0],
@@ -1365,13 +1307,7 @@
     'farmersdelight:cooked_rice': [10, 0], 'farmersdelight:fried_egg': [10, 0], 'farmersdelight:kelp_roll_slice': [10, 0], 'farmersdelight:pie_crust': [8, 0],
     'farmersdelight:wheat_dough': [6, 0], 'farmersdelight:cabbage': [5, 0], 'farmersdelight:tomato': [5, 0], 'farmersdelight:onion': [4, 0],
     'farmersdelight:rice': [4, 0], 'farmersdelight:cabbage_leaf': [2, 0], 'farmersdelight:pumpkin_slice': [2, 0], 'farmersdelight:cabbage_seeds': [1, 2],
-    'farmersdelight:tomato_seeds': [1, 2], 'ratatouille:sausage': [65, 0], 'ratatouille:raw_sausage': [45, 0], 'ratatouille:cocoa_butter': [12, 0],
-    'ratatouille:cocoa_powder': [10, 0], 'ratatouille:salt': [8, 0], 'ratatouille:wheat_kernels': [3, 0], 'ratatouille_fried_delights:burger': [95, 0],
-    'ratatouille_fried_delights:chocolate_sundae': [70, 0], 'ratatouille_fried_delights:hot_dog': [65, 0], 'ratatouille_fried_delights:boba_cup': [60, 0], 'ratatouille_fried_delights:ice_cream': [60, 0],
-    'ratatouille_fried_delights:chocolate_donut': [55, 0], 'ratatouille_fried_delights:creamy_donut': [55, 0], 'ratatouille_fried_delights:fried_apple_pie': [55, 0], 'ratatouille_fried_delights:vanilla_cone': [55, 0],
-    'ratatouille_fried_delights:fried_donut': [50, 0], 'ratatouille_fried_delights:cheese': [45, 0], 'ratatouille_fried_delights:cola': [45, 0], 'ratatouille_fried_delights:pancake': [45, 0],
-    'ratatouille_fried_delights:chicken_nuggets': [42, 0], 'ratatouille_fried_delights:onion_rings': [36, 0], 'ratatouille_fried_delights:french_fries': [35, 0], 'ratatouille_fried_delights:butter': [22, 0],
-    'ratatouille_fried_delights:cheese_slice': [12, 0], 'ratatouille_fried_delights:breadcrumb': [6, 0], 'connectedglass:borderless_glass': [4, 10], 'connectedglass:borderless_glass_black': [4, 10],
+    'farmersdelight:tomato_seeds': [1, 2], 'connectedglass:borderless_glass': [4, 10], 'connectedglass:borderless_glass_black': [4, 10],
     'connectedglass:borderless_glass_blue': [4, 10], 'connectedglass:borderless_glass_brown': [4, 10], 'connectedglass:borderless_glass_cyan': [4, 10], 'connectedglass:borderless_glass_gray': [4, 10],
     'connectedglass:borderless_glass_green': [4, 10], 'connectedglass:borderless_glass_light_blue': [4, 10], 'connectedglass:borderless_glass_light_gray': [4, 10], 'connectedglass:borderless_glass_lime': [4, 10],
     'connectedglass:borderless_glass_magenta': [4, 10], 'connectedglass:borderless_glass_orange': [4, 10], 'connectedglass:borderless_glass_pink': [4, 10], 'connectedglass:borderless_glass_purple': [4, 10],
