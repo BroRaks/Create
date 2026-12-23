@@ -255,22 +255,30 @@ global.RpgMageCast = (function () {
     return round2(w + bonus + curve)
   }
 
-  // ── 캐스팅 시간 (ms) — 등급·민첩으로 살짝 빨라짐 · 항상 450~800ms ──────
+  // 법사 민첩 캐스팅 속도 (2026-12-24 2차) — 실효 민첩 × 1.2% 만큼 캐스팅 시간 단축 (예: 민첩 20 → 24% ↓)
+  function castSpeedCutOf(level, agiRaw) {
+    try {
+      var G = globalOf()
+      var R = G ? G.RpgLevel : null
+      if (R && typeof R.statEffects === 'function') {
+        var ef = R.statEffects('mage', { agi: Number(agiRaw) || 0 }, level)
+        var c = Number(ef.cast) || 0
+        if (c < 0) c = 0
+        if (c > 0.45) c = 0.45
+        return c
+      }
+    } catch (e0) {}
+    return 0
+  }
+
+  // ── 캐스팅 시간 (ms) — 등급·민첩(직업별 스탯 캐스팅 속도)으로 빨라짐 · 항상 450~800ms ──────
   function castMsFor(itemId, level, agiRaw) {
     var rarity = rarityOf(itemId)
     var red = RARITY_CAST_REDUCTION[rarity]
     if (red === undefined) red = 0
-    var agi = Number(agiRaw) || 0
-    try {
-      var G = globalOf()
-      var R = G ? G.RpgLevel : null
-      if (R && typeof R.effectiveStat === 'function') {
-        var e = Number(R.effectiveStat(agi, level))
-        if (isFinite(e)) agi = e
-      }
-    } catch (e0) {}
-    var agiRed = Math.min(AGI_MS_MAX, Math.max(0, agi * AGI_MS_PER_POINT))
-    var ms = CAST_MS - red - agiRed
+    var ms = CAST_MS - red
+    var cut = castSpeedCutOf(level, agiRaw)
+    if (cut > 0) ms = ms * (1 - cut)
     if (ms < CAST_MS_MIN) ms = CAST_MS_MIN
     if (ms > CAST_MS_MAX) ms = CAST_MS_MAX
     return Math.round(ms)
@@ -313,17 +321,9 @@ global.RpgMageCast = (function () {
     var rarity = rarityOf(itemId)
     var red = RARITY_CAST_REDUCTION[rarity]
     if (red === undefined) red = 0
-    var agi = Number(agiRaw) || 0
-    try {
-      var G = globalOf()
-      var R = G ? G.RpgLevel : null
-      if (R && typeof R.effectiveStat === 'function') {
-        var e = Number(R.effectiveStat(agi, level))
-        if (isFinite(e)) agi = e
-      }
-    } catch (e0) {}
-    var agiRed = Math.min(AGI_MS_MAX, Math.max(0, agi * AGI_MS_PER_POINT))
-    var ms = base - red - agiRed
+    var ms = base - red
+    var cut = castSpeedCutOf(level, agiRaw)
+    if (cut > 0) ms = ms * (1 - cut)
     if (ms < SKILL_CAST_MS_MIN) ms = SKILL_CAST_MS_MIN
     if (ms > SKILL_CAST_MS_MAX) ms = SKILL_CAST_MS_MAX
     return Math.round(ms)
@@ -474,6 +474,7 @@ global.RpgMageCast = (function () {
     weaponAtkOf: weaponAtkOf,
     rarityOf: rarityOf,
     staffAttackOf: staffAttackOf,
+    castSpeedCutOf: castSpeedCutOf,
     castMsFor: castMsFor,
     castTicksFor: castTicksFor,
     skillCastBaseMs: skillCastBaseMs,

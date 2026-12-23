@@ -57,6 +57,7 @@
   var K_SKILL_CD_PREFIX = 'raks_skill_cd_'
   var STAT_KEYS = ['raks_rpg_str', 'raks_rpg_vit', 'raks_rpg_agi', 'raks_rpg_luk']
   var RESET_ITEM = J.RESET_ITEM || 'kubejs:job_reset_ticket'
+  var ADV_TICKET = J.ADV_CHANGE_ITEM || 'kubejs:adv_change_ticket'
   var RESET_CH = 'rpg:jobreset'
   var RESET_TTL_MS = 5 * 60 * 1000
   var RESET_SESSIONS = {}   // uuid → { token, job, at }
@@ -597,6 +598,83 @@
       return countTicketIn(p) >= 1
     } catch (e) { return false }
   }
+  // ── 전직 변경권 보유/차감 (2026-12-24) — 직업 초기화권과 같은 방식, 다른 아이템 ──
+  function countAdvTicketIn(p) {
+    var inv = invOfPlayer(p)
+    if (!inv) return 0
+    var n = 0
+    for (var i = 0; i <= 40; i++) {
+      var st = null
+      try { st = inv.getItem(i) } catch (e0) { break }
+      if (!st) continue
+      if (stackId(st) !== ADV_TICKET) continue
+      n += stackCountOf(st)
+    }
+    return n
+  }
+  function takeOneAdvTicket(p) {
+    var inv = invOfPlayer(p)
+    if (!inv) return false
+    var before = countAdvTicketIn(p)
+    if (before < 1) return false
+    var order = []
+    var sel = -1
+    try { sel = Math.floor(Number(p.inventory.selected)) } catch (eSel) { sel = -1 }
+    if (sel >= 0 && sel <= 35) order.push(sel)
+    for (var i = 0; i <= 40; i++) {
+      if (i !== sel) order.push(i)
+    }
+    for (var k = 0; k < order.length; k++) {
+      var idx = order[k]
+      var st = null
+      try { st = inv.getItem(idx) } catch (e0) { continue }
+      if (!st) continue
+      if (stackId(st) !== ADV_TICKET) continue
+      var have = stackCountOf(st)
+      if (have <= 0) continue
+      try {
+        if (have <= 1) {
+          try { st.setCount(0) } catch (eC0) {}
+          var air = null
+          try { air = Item.of('minecraft:air') } catch (eC1) { air = null }
+          if (air) { try { inv.setItem(idx, air) } catch (eC2) {} }
+        } else {
+          try { st.setCount(have - 1) } catch (eC3) {}
+          try { inv.setItem(idx, st) } catch (eC4) {}
+        }
+      } catch (eTake) { continue }
+      syncInv(p)
+      if (countAdvTicketIn(p) === before - 1) return true
+      try {
+        if (have <= 1) { st.setCount(1); inv.setItem(idx, st) }
+        else { st.setCount(have); inv.setItem(idx, st) }
+      } catch (eBack) {}
+      syncInv(p)
+      return false
+    }
+    return false
+  }
+  function refundAdvTicket(p) {
+    var inv = invOfPlayer(p)
+    if (!inv) return false
+    try {
+      var back = Item.of(ADV_TICKET)
+      if (!back) return false
+      try { inv.add(back) } catch (eAdd) {
+        try { p.drop(back, false) } catch (eDrop) { return false }
+      }
+      syncInv(p)
+      return countAdvTicketIn(p) >= 1
+    } catch (e) { return false }
+  }
+  // 직업별 스탯 효과(서버 공용 RpgLevel.statEffectsOfPlayer) — 마나 회복·최대 마나
+  function statEffectsOf(p) {
+    try {
+      if (R && typeof R.statEffectsOfPlayer === 'function') return R.statEffectsOfPlayer(p)
+    } catch (e0) {}
+    return null
+  }
+
   // 2026-12-23: 직업 선택 시 기본 장비 중 무기(gear[0]) 1종만 지급한다.
   //   방어구(투구·갑옷·바지·신발)·장신구(charm)는 지급하지 않는다.
   function grantStarterWeapon(p, job) {
@@ -673,7 +751,10 @@
       }
       clearSkillCooldowns(p)
     }
-    if (job && J.usesMana(jobId)) setMana(p, J.manaMax(levelOf(p)))
+    if (job && J.usesMana(jobId)) {
+      var effJob = statEffectsOf(p)
+      setMana(p, J.manaMax(levelOf(p)) + (effJob ? Math.round(Number(effJob.manaMax) || 0) : 0))
+    }
     applyJob(p, true)
     if (job) {
       tell(p, '§6[RPG직업] ' + job.label + '(으)로 전직했어요! §7' + job.passive)
@@ -809,6 +890,7 @@
     var jobId = jobIdOf(p)
     if (advId === 'none' || advId === '') {
       if (!jobId) return false
+      if (!force) { tell(p, '§c[RPG직업] 전직 해제는 관리자만 할 수 있어요.'); return false }
       try { p.persistentData.putString(K_ADV, '') } catch (e0) {}
       clearSkillCooldowns(p)
       applyJob(p, true)
@@ -832,11 +914,32 @@
       tell(p, '§e[RPG직업] 이미 ' + adv.label + ' 전직이에요.')
       return false
     }
-    try { p.persistentData.putString(K_ADV, adv.id) } catch (e1) { warnOnce('save_adv', e1); return false }
+    // 2026-12-24 형락님: 첫 전직은 무료 · 이미 전직한 뒤 다른 전직으로 변경할 때만 전직 변경권 1장 소모 (OP 강제 변경은 예외)
+    var changed = cur !== '' && cur !== adv.id
+    if (changed && !force) {
+      if (countAdvTicketIn(p) < 1) {
+        var curLabel = (J.advById(cur) ? J.advById(cur).label : cur)
+        tell(p, '§c[RPG직업] 전직 변경권이 필요합니다. (현재 ' + curLabel + ' 전직 — 다른 전직으로 바꾸려면 전직 변경권 1장이 필요해요)')
+        return false
+      }
+      if (!takeOneAdvTicket(p)) {
+        tell(p, '§c[RPG직업] 전직 변경권을 소모하지 못했어요. 인벤토리를 확인하세요.')
+        return false
+      }
+    }
+    try { p.persistentData.putString(K_ADV, adv.id) } catch (e1) {
+      warnOnce('save_adv', e1)
+      if (changed && !force) refundAdvTicket(p)
+      return false
+    }
     clearSkillCooldowns(p)
     applyJob(p, true)
     resyncLevelState(p)
-    tell(p, '§6[RPG직업] 전직 완료 — ' + adv.label + ' §7(' + adv.weapon + ' · ' + adv.role + ')')
+    if (changed && !force) {
+      tell(p, '§6[RPG직업] 전직 변경 완료 — ' + adv.label + ' §7(' + adv.weapon + ' · ' + adv.role + ') · 전직 변경권 1장 사용 (남은 ' + countAdvTicketIn(p) + '장)')
+    } else {
+      tell(p, '§6[RPG직업] 전직 완료 — ' + adv.label + ' §7(' + adv.weapon + ' · ' + adv.role + ') · 첫 전직 무료')
+    }
     tell(p, '§7' + adv.desc)
     return true
   }
@@ -857,6 +960,18 @@
       J.srv.isAdvUnlocked = function (p) { return J.isAdvUnlocked(p, levelOf(p)) }
       J.srv.advancementOf = chosenAdvIdOf
       J.srv.setAdvancement = setAdvancement
+      // 도적 기본 치명타 확률 — 10% + 직업 부적 3%. 치명타 판정은 RpgAccessory_Server(LivingDamageEvent$Pre LOW) 한 곳에서
+      // 스탯·장신구 치명타와 합산해 굴린다 (2026-12-24 2차)
+      J.srv.critBaseOf = function (p) {
+        if (!p || jobIdOf(p) !== 'rogue') return 0
+        var ok = false
+        try {
+          var eqC = equippedStacks(p)
+          var cInfo = gearInfoOf(eqC.charm)
+          ok = !!(cInfo && cInfo.slot === 5 && cInfo.job.id === 'rogue')
+        } catch (eCBC) {}
+        return 0.10 + (ok ? 0.03 : 0)
+      }
       J.srv.migrateJob = migrateJobIfNeeded
       J.srv.chosenStyleOf = function (p) {
         var a = J.advById(chosenAdvIdOf(p))
@@ -917,8 +1032,10 @@
       if (J.usesMana(jobId)) {
         var wInfo = gearInfoOf(eq.weapon)
         var weaponOk = !!(wInfo && wInfo.slot === 0 && wInfo.job.id === jobId)
-        var maxMana = J.manaMax(levelOf(p)) + (jobId === 'mage' && weaponOk ? 20 : 0)
-        var regen = 2 * (charmOk ? 1.5 : 1)
+        var effM = statEffectsOf(p)
+        var maxMana = J.manaMax(levelOf(p)) + (jobId === 'mage' && weaponOk ? 20 : 0) +
+          (effM ? Math.round(Number(effM.manaMax) || 0) : 0)
+        var regen = 2 * (charmOk ? 1.5 : 1) + (effM ? Number(effM.manaRegen) || 0 : 0)
         // 2026-12-22 전 직업 마나 통일: 예전에 마나 키가 없던 물리 직업은 첫 점검 때 최대치로 채운다
         if (!hasManaKey(p)) setMana(p, maxMana)
         var cur = manaOf(p)
@@ -991,12 +1108,8 @@
     var cInfo = gearInfoOf(eq.charm)
     var charmOk = !!(cInfo && cInfo.slot === 5 && cInfo.job.id === jobId)
 
-    if (jobId === 'rogue' && !isProjectile) {
-      var critChance = 0.10 + (charmOk ? 0.03 : 0)
-      if (Math.random() < critChance) {
-        setDamage(event, dmg * 1.5)
-        try { attacker.displayClientMessage(Text.of('§e[RPG직업] 치명타!'), true) } catch (eCrit) {}
-      }
+    if (jobId === 'rogue') {
+      // 치명타(도적 기본 10% + 부적 3% + 스탯·장신구)는 RpgAccessory_Server 의 LivingDamageEvent$Pre 한 곳에서 합산해 굴린다 (2026-12-24 2차)
     } else if (jobId === 'archer' && isProjectile) {
       var dx = Number(target.x) - Number(attacker.x)
       var dy = Number(target.y) - Number(attacker.y)

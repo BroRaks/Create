@@ -58,6 +58,8 @@
   var K_STAT = { str: 'raks_rpg_str', vit: 'raks_rpg_vit', agi: 'raks_rpg_agi', luk: 'raks_rpg_luk' }
   // 스탯 초기화권 — 우클릭으로 투자한 스탯을 모두 초기화하는 소모품
   var STAT_RESET_ITEM = String(R.STAT_RESET_ITEM || 'kubejs:stat_reset_ticket')
+  var ADV_TICKET_ID = 'kubejs:adv_change_ticket'
+  try { if (typeof global !== 'undefined' && global && global.RpgJob && global.RpgJob.ADV_CHANGE_ITEM) ADV_TICKET_ID = String(global.RpgJob.ADV_CHANGE_ITEM) } catch (eAdvId0) {}
   // 몹 persistentData 키
   var MK_LEVEL = 'raks_rpg_mob_level'
   var MK_ZONE = 'raks_rpg_mob_zone'
@@ -300,6 +302,12 @@
     st.adv = ''
     st.advUnlocked = false
     st.bossCleared = false
+    st.advTickets = 0
+    st.critChance = 0
+    st.critDmg = 1.5
+    st.cdr = 0
+    st.manaRegen = 0
+    try { st.advTickets = countItemIn(p, ADV_TICKET_ID) } catch (eAdvTk) {}
     try {
       var JJ = (typeof global !== 'undefined' && global) ? global.RpgJob : null
       var jobId = String(p.persistentData.getString('raks_job') || '')
@@ -308,7 +316,10 @@
         st.job = jobId
         if (JJ.usesMana(jobId) && st.inRrpg) {
           // 마나는 RRPG 차원 안에서만 표시·회복된다 (생활 월드에서는 0/0 으로 동기화)
-          st.manaMax = JJ.manaMax(level)
+          // 2026-12-24 2차: 법사 지능의 최대 마나 보너스(실효 지능 × 3.5)를 더한다
+          var effMana = 0
+          try { if (typeof R.statEffects === 'function') effMana = Math.round(Number(R.statEffects(jobId, st, level).manaMax) || 0) } catch (eEffMana) {}
+          st.manaMax = JJ.manaMax(level) + effMana
           st.mana = Math.max(0, Math.floor(Number(p.persistentData.getDouble('raks_job_mana')) || 0))
           if (st.mana > st.manaMax + 20) st.mana = st.manaMax + 20
         }
@@ -326,6 +337,32 @@
         } catch (eAdv) {}
       }
     } catch (eJob) {}
+    // 2026-12-24 2차: 치명타 확률·치명타 피해·쿨타임 감소 — 스탯 + 장신구 + 직업 기본을 한 식으로 합산해 동기화
+    //   (실제 전투 판정 RpgAccessory_Server 와 같은 R.combatStats / 직업 기본 critBaseOf 를 쓴다)
+    try {
+      if (st.inRrpg) {
+        var accCrit = 0, accCdr = 0, accMr = 0
+        var AA = (typeof global !== 'undefined' && global) ? global.RpgAccessory : null
+        if (AA && AA.srv && typeof AA.srv.totalsOf === 'function') {
+          var tt = AA.srv.totalsOf(p)
+          if (tt) {
+            accCrit = Number(tt.crit) || 0
+            accCdr = Number(tt.cdr) || 0
+            accMr = Number(tt.manaRegen) || 0
+          }
+        }
+        var baseC = 0
+        var JJc = (typeof global !== 'undefined' && global) ? global.RpgJob : null
+        if (st.job && JJc && JJc.srv && typeof JJc.srv.critBaseOf === 'function') {
+          try { baseC = Number(JJc.srv.critBaseOf(p)) || 0 } catch (eBC0) {}
+        }
+        var cs = R.combatStats(st.job, st, level, { crit: accCrit, cdr: accCdr, manaRegen: accMr, baseCrit: baseC })
+        st.critChance = cs.critChance
+        st.critDmg = cs.critDmg
+        st.cdr = cs.cdr
+        st.manaRegen = cs.manaRegen
+      }
+    } catch (eCs0) {}
     return st
   }
   // ── 스탯 초기화권(kubejs:stat_reset_ticket) — 우클릭으로 투자한 스탯을 모두 초기화 ──
@@ -465,7 +502,10 @@
         inRrpg: st.inRrpg ? 1 : 0,
         job: st.job || '', mana: st.mana || 0, manaMax: st.manaMax || 0,
         jobCooldownMin: st.jobCooldownMin || 0,
-        adv: st.adv || '', advUnlocked: st.advUnlocked ? 1 : 0, bossCleared: st.bossCleared ? 1 : 0
+        adv: st.adv || '', advUnlocked: st.advUnlocked ? 1 : 0, bossCleared: st.bossCleared ? 1 : 0,
+        advTickets: st.advTickets || 0,
+        critChance: st.critChance || 0, critDmg: st.critDmg || 1.5,
+        cdr: st.cdr || 0, manaRegen: st.manaRegen || 0
       })
     } catch (e) { warnOnce('sync', e) }
     return st
@@ -476,7 +516,7 @@
     if (!p || !isPlayerLike(p)) return
     var st = stateOf(p)
     var inRrpg = st.inRrpg
-    var sig = (inRrpg ? 'rrpg' : 'life') + '|' + st.level + '|' + st.str + '|' + st.vit + '|' + st.agi + '|' + st.luk
+    var sig = (inRrpg ? 'rrpg' : 'life') + '|' + (st.job || '') + '|' + st.level + '|' + st.str + '|' + st.vit + '|' + st.agi + '|' + st.luk
     var key = uuidStr(p)
     if (!force && key && APPLIED[key] === sig) return
 
@@ -488,17 +528,16 @@
     } catch (e0) {}
 
     if (inRrpg) {
-      // 소프트캡 실효값으로 적용 — 저장된 원본 포인트는 그대로 둔다.
-      var eStr = R.effectiveStat(st.str, st.level)
-      var eVit = R.effectiveStat(st.vit, st.level)
-      var eAgi = R.effectiveStat(st.agi, st.level)
-      var eLuk = R.effectiveStat(st.luk, st.level)
-      setModifier(p, 'ATTACK_DAMAGE', 'raks:rpg_str', eStr * 0.4, OP_ADD)
-      setModifier(p, 'MAX_HEALTH', 'raks:rpg_vit', eVit * 2, OP_ADD)
-      // 민첩은 공격 속도만 — 옛 이동 속도 모디파이어가 남아 있으면 떼어낸다
+      // 소프트캡 실효값으로 직업별 공식 적용 — 저장된 원본 포인트는 그대로 둔다 (2026-12-24 2차)
+      //   공격력·최대 체력·공격 속도 모디파이어. 방어력(전사 체력 등)은 RpgGearStats_Server 가 방어 경감에 합산하고,
+      //   치명·쿨감·마나 회복·최대 마나는 RpgAccessory_Server / RpgJob_Server 가 같은 R.statEffects 로 읽는다.
+      var ef = R.statEffects(st.job || '', st, st.level)
+      setModifier(p, 'ATTACK_DAMAGE', 'raks:rpg_str', ef.atk, OP_ADD)
+      setModifier(p, 'MAX_HEALTH', 'raks:rpg_vit', ef.hp, OP_ADD)
+      // 민첩은 공격 속도(비율) — 옛 이동 속도·행운 모디파이어가 남아 있으면 떼어낸다
       removeModifier(p, 'MOVEMENT_SPEED', 'raks:rpg_agi_move')
-      setModifier(p, 'ATTACK_SPEED', 'raks:rpg_agi_atk', eAgi * 0.008, OP_MULT_BASE)
-      setModifier(p, 'LUCK', 'raks:rpg_luk', eLuk * 1, OP_ADD)
+      setModifier(p, 'ATTACK_SPEED', 'raks:rpg_agi_atk', ef.aspd, OP_MULT_BASE)
+      removeModifier(p, 'LUCK', 'raks:rpg_luk')
     } else {
       removeModifier(p, 'ATTACK_DAMAGE', 'raks:rpg_str')
       removeModifier(p, 'MAX_HEALTH', 'raks:rpg_vit')
@@ -905,6 +944,25 @@
   // 4) 클라이언트 요청 (능력치 탭)
   // ══════════════════════════════════════════════════════════════
   var LAST_REQ = {}
+  // 일괄 적용 문자열 파싱 — 'str=2,vit=1,agi=0,luk=0' → { str, vit, agi, luk } (알 수 없는 키·숫자가 아니면 null)
+  function parseBatchAlloc(text) {
+    var out = { str: 0, vit: 0, agi: 0, luk: 0 }
+    var raw = String(text || '')
+    if (!raw) return null
+    var parts = raw.split(',')
+    var seen = 0
+    for (var i = 0; i < parts.length; i++) {
+      var kv = parts[i].split('=')
+      if (kv.length !== 2) return null
+      var k = String(kv[0])
+      if (out[k] === undefined) return null
+      var v = Number(kv[1])
+      if (!isFinite(v)) return null
+      out[k] = v
+      seen++
+    }
+    return seen > 0 ? out : null
+  }
   function onRequest(event) {
     var p = null
     try { p = event.player } catch (e0) {}
@@ -936,6 +994,36 @@
       // 스탯당 상한 없음 — 남은 포인트만 있으면 한 스탯에 전부 투자할 수 있다
       st[stat]++
       saveState(p, st)
+      applyStats(p, true)
+      syncState(p)
+      return
+    }
+    if (act === 'alloc_batch') {
+      // 2단계 적용 (2026-12-24) — 클라가 임시로 찍어 둔 변화량을 확인창 뒤 한 번에 보낸다
+      //   stat 문자열: 'str=2,vit=1,agi=0,luk=0'. 서버가 남은 포인트·최소 0·정수 여부를 다시 검증한다.
+      var deltas = parseBatchAlloc(stat)
+      if (!deltas) { tell(p, '§c[RPG] 적용 요청 형식이 올바르지 않아요.'); syncState(p); return }
+      var stB = stateOf(p)
+      var idsB = ['str', 'vit', 'agi', 'luk']
+      var sumB = 0
+      var okB = true
+      for (var bi = 0; bi < idsB.length; bi++) {
+        var dvb = Number(deltas[idsB[bi]] || 0)
+        if (!isFinite(dvb) || dvb < 0 || Math.floor(dvb) !== dvb) { okB = false; break }
+        sumB += dvb
+      }
+      if (!okB || sumB < 1) { syncState(p); return }
+      if (sumB > stB.points) {
+        tell(p, '§c[RPG] 남은 스탯 포인트가 부족해요. (남은 ' + stB.points + '점 · 요청 ' + sumB + '점)')
+        syncState(p)
+        return
+      }
+      for (var bj = 0; bj < idsB.length; bj++) {
+        var idb = idsB[bj]
+        var dv2 = Number(deltas[idb] || 0)
+        if (dv2 > 0) stB[idb] = Math.max(0, Number(stB[idb]) || 0) + dv2
+      }
+      saveState(p, stB)
       applyStats(p, true)
       syncState(p)
       return
@@ -1102,8 +1190,8 @@
           var p = players[i]
           if (!p || !isPlayerLike(p)) continue
           var st = stateOf(p)
-          var sig = (st.inRrpg ? 'rrpg' : 'life') + '|' + st.level + '|' + st.str + '|' + st.vit + '|' + st.agi + '|' + st.luk
-          var syncSig = sig + '|' + (st.job || '') + '|' + (st.mana || 0) + '|' + (st.jobCooldownMin || 0)
+          var sig = (st.inRrpg ? 'rrpg' : 'life') + '|' + (st.job || '') + '|' + st.level + '|' + st.str + '|' + st.vit + '|' + st.agi + '|' + st.luk
+          var syncSig = sig + '|' + (st.mana || 0) + '|' + (st.jobCooldownMin || 0) + '|' + (st.advTickets || 0) + '|' + (st.critChance || 0) + '|' + (st.critDmg || 0) + '|' + (st.cdr || 0)
           if (APPLIED[uuidStr(p)] !== sig || APPLIED[uuidStr(p) + ':sync'] !== syncSig) {
             APPLIED[uuidStr(p) + ':sync'] = syncSig
             applyStats(p, false)
@@ -1146,7 +1234,7 @@
         try {
           var JJ = (typeof global !== 'undefined' && global) ? global.RpgJob : null
           if (JJ && typeof JJ.jobById === 'function' && after && after.job) {
-            var maxMana = JJ.manaMax(after.level)
+            var maxMana = JJ.manaMax(after.level) + (after.manaMax && after.manaMax > JJ.manaMax(after.level) ? (after.manaMax - JJ.manaMax(after.level)) : 0)
             if (after.mana > maxMana) {
               try { p.persistentData.putDouble('raks_job_mana', maxMana) } catch (eM) {}
               after = syncState(p)

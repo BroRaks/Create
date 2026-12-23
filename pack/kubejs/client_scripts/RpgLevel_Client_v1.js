@@ -90,7 +90,12 @@
           jobCooldownMin: Math.max(0, Math.floor(nbtNum(d, 'jobCooldownMin', 0))),
           adv: '',
           advUnlocked: nbtNum(d, 'advUnlocked', 0) !== 0,
-          bossCleared: nbtNum(d, 'bossCleared', 0) !== 0
+          bossCleared: nbtNum(d, 'bossCleared', 0) !== 0,
+          advTickets: Math.max(0, Math.floor(nbtNum(d, 'advTickets', 0))),
+          critChance: nbtNum(d, 'critChance', 0),
+          critDmg: nbtNum(d, 'critDmg', 1.5),
+          cdr: nbtNum(d, 'cdr', 0),
+          manaRegen: nbtNum(d, 'manaRegen', 0)
         }
         try { myState.job = String(d.getString('job') || '') } catch (eJob) {
           try { myState.job = String(d.job || '') } catch (eJob2) {}

@@ -2418,8 +2418,10 @@
         var st = RL.srv.state(p)
         if (st) {
           if (isFinite(Number(st.level))) lv = Number(st.level)
-          // 스탯 효과는 RRPG 차원에서만 붙는다 (생활 월드는 0)
-          if (st.inRrpg && typeof S.statPower === 'function') extra = Number(S.statPower(st.vit, st.agi, st.luk, st.level)) || 0
+          // 스탯 효과는 RRPG 차원에서만 붙는다 (생활 월드는 0) — 2026-12-24 2차 직업별 스탯(능력치 창과 같은 함수)
+          if (st.inRrpg && typeof S.statPower === 'function') {
+            extra = Number(S.statPower(st.job || '', { str: st.str, vit: st.vit, agi: st.agi, luk: st.luk }, st.level)) || 0
+          }
         }
       }
     } catch (e2) {}

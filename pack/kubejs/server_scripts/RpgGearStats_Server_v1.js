@@ -499,7 +499,16 @@
     var baseTough = GS.round2(rawTough - blocked.tough)
     if (baseArmor < 0) baseArmor = 0
     if (baseTough < 0) baseTough = 0
-    var def = GS.round2(baseArmor * GS.ARMOR_TO_DEF + baseTough * GS.TOUGHNESS_TO_DEF + blocked.rrpgDef)
+    // 2026-12-24 2차: 직업별 스탯 방어력(예: 전사 체력 +0.12/점)을 RRPG 방어력에 합산 — 피해 경감·HUD·능력치 창·보스 전투력이 같은 값을 쓴다
+    var statDef = 0
+    try {
+      var RLdef = (typeof global !== 'undefined' && global) ? global.RpgLevel : null
+      if (RLdef && typeof RLdef.statEffectsOfPlayer === 'function') {
+        var efDef = RLdef.statEffectsOfPlayer(p)
+        if (efDef && isFinite(Number(efDef.def))) statDef = Number(efDef.def) || 0
+      }
+    } catch (eStatDef) {}
+    var def = GS.round2(baseArmor * GS.ARMOR_TO_DEF + baseTough * GS.TOUGHNESS_TO_DEF + blocked.rrpgDef + statDef)
     if (!(def > 0)) def = 0
     var kb = GS.knockbackOf(def)
     var armorMod = GS.round2(-rawArmor)

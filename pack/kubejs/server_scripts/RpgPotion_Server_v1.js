@@ -272,6 +272,11 @@
     if (!J) return 0
     var base = J.manaMax(levelOf(p))
     if (jobId === 'mage' && isManaWeapon(p, 'mage')) base += 20
+    // 2026-12-24 2차: 법사 지능의 최대 마나 보너스
+    try {
+      var RLm = (typeof global !== 'undefined' && global) ? global.RpgLevel : null
+      if (RLm && typeof RLm.statEffectsOfPlayer === 'function') base += Math.round(Number(RLm.statEffectsOfPlayer(p).manaMax) || 0)
+    } catch (eMax0) {}
     return base
   }
 

@@ -190,6 +190,10 @@
     var manaMax = 0
     if (inR && jobId && J.usesMana(jobId)) {
       manaMax = Math.floor(J.manaMax(lv))
+      try {
+        var RLh = (typeof global !== 'undefined' && global) ? global.RpgLevel : null
+        if (RLh && typeof RLh.statEffectsOfPlayer === 'function') manaMax += Math.round(Number(RLh.statEffectsOfPlayer(p).manaMax) || 0)
+      } catch (eMaxH) {}
       mana = Math.floor(manaOf(p))
       if (mana > manaMax + 20) mana = manaMax + 20
       if (mana < 0) mana = 0

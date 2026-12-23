@@ -240,6 +240,14 @@
   function totalsOf(p) {
     return A.totalsFrom(equippedIdsOf(p))
   }
+  // 2026-12-24 2차 — 직업별 스탯 효과(치명·치명 피해·쿨감·마나 회복·최대 마나). 장신구 스탯과 합산한다
+  function statEffectsOf(p) {
+    var RL = (typeof global !== 'undefined' && global) ? global.RpgLevel : null
+    if (RL && typeof RL.statEffectsOfPlayer === 'function') {
+      try { return RL.statEffectsOfPlayer(p) } catch (e0) {}
+    }
+    return null
+  }
 
   // ── 적용 상태 ────────────────────────────────────────────────────
   var STATE = {}     // uuid → { ids, totals, inRrpg, sig }
@@ -331,19 +339,28 @@
     var st = uid ? STATE[uid] : null
     if (!st || !st.inRrpg) st = refresh(attacker, false)
     if (!st) return
+    // 2026-12-24 2차 — 치명타 확률 = 직업 기본(도적 10% + 부적 3%) + 장신구 + 직업별 스탯 행운/민첩
     var crit = Number(st.totals.crit) || 0
-    if (!(crit > 0)) return
-    if (Math.random() < crit) {
-      setDamagePre(event, dmg * CRIT_MULT)
-      actionBar(attacker, '§e[장신구] 치명타! §7피해 ×' + CRIT_MULT)
+    var baseCrit = 0
+    try { if (J && J.srv && typeof J.srv.critBaseOf === 'function') baseCrit = Number(J.srv.critBaseOf(attacker)) || 0 } catch (eBC) {}
+    var eff = statEffectsOf(attacker)
+    var critChance = baseCrit + crit + (eff ? Number(eff.crit) || 0 : 0)
+    if (critChance > 0.75) critChance = 0.75
+    if (!(critChance > 0)) return
+    if (Math.random() < critChance) {
+      // 치명타 피해 = 기본 1.5배 + 스탯 치명타 피해(예: 도적 행운 +1.2%/점)
+      var mult = CRIT_MULT + (eff ? Number(eff.critDmg) || 0 : 0)
+      if (mult > 3.0) mult = 3.0
+      setDamagePre(event, dmg * mult)
+      actionBar(attacker, '§e치명타! §7피해 ×' + (Math.round(mult * 100) / 100))
     }
   }
 
   // ── 스킬 쿨타임 감소 — RpgSkill_Server 가 적은 종료 시각을 줄여 다시 적는다 ──
   var CD_SEEN = {}
-  function adjustCooldowns(p, st) {
+  function adjustCooldowns(p, st, extraCdr) {
     if (!S || !S.SKILLS || !st || !st.inRrpg) return
-    var cdr = Number(st.totals.cdr) || 0
+    var cdr = (Number(st.totals.cdr) || 0) + (Number(extraCdr) || 0)
     if (!(cdr > 0)) return
     if (cdr > 0.5) cdr = 0.5
     var uid = uuidStr(p) || 'p'
@@ -393,11 +410,14 @@
   }
   function manaRegenTick(p, st) {
     if (!st || !st.inRrpg) return
-    var gain = Number(st.totals.manaRegen) || 0
+    var eff = statEffectsOf(p)
+    var gain = (Number(st.totals.manaRegen) || 0) + (eff ? Number(eff.manaRegen) || 0 : 0)
     if (!(gain > 0) || !J) return
     var jobId = pdStr(p, K_JOB)
+    if (jobId === 'shaman') jobId = 'mage'
     if (!J.jobById(jobId) || !J.usesMana(jobId)) return
-    var maxMana = J.manaMax(levelOf(p)) + (jobId === 'mage' && isManaWeapon(p, 'mage') ? 20 : 0)
+    var maxMana = J.manaMax(levelOf(p)) + (jobId === 'mage' && isManaWeapon(p, 'mage') ? 20 : 0) +
+      (eff ? Math.round(Number(eff.manaMax) || 0) : 0)
     var cur = pdDouble(p, K_MANA, 0)
     if (cur < maxMana) {
       var next = Math.min(maxMana, cur + gain)
@@ -427,7 +447,8 @@
         if (!r || !isPlayerLike(r)) continue
         var ru = uuidStr(r)
         var rst = ru ? STATE[ru] : null
-        if (rst && rst.inRrpg && rst.totals.manaRegen > 0) manaRegenTick(r, rst)
+        var rstEff = (rst && rst.inRrpg) ? statEffectsOf(r) : null
+        if (rst && rst.inRrpg && (rst.totals.manaRegen > 0 || (rstEff && Number(rstEff.manaRegen) > 0))) manaRegenTick(r, rst)
       }
       return
     }
@@ -441,7 +462,11 @@
         if (!q || !isPlayerLike(q)) continue
         var uid = uuidStr(q)
         var st = uid ? STATE[uid] : null
-        if (st && st.inRrpg && st.totals.cdr > 0) adjustCooldowns(q, st)
+        if (st && st.inRrpg) {
+          var effQ = statEffectsOf(q)
+          var cdrQ = (Number(st.totals.cdr) || 0) + (effQ ? Number(effQ.cdr) || 0 : 0)
+          if (cdrQ > 0) adjustCooldowns(q, st, effQ ? Number(effQ.cdr) || 0 : 0)
+        }
       }
     }
   }

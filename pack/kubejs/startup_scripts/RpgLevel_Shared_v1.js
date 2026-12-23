@@ -24,8 +24,8 @@ global.RpgLevel = (function () {
   var CURVE_MAX_LEVEL = 25
 
   var CH = {
-    STATE: 'rpg:state',     // 서버 → 클라 { level, exp, need, points, str, vit, agi, luk, inRrpg }
-    REQUEST: 'rpg:request', // 클라 → 서버 { act: 'sync'|'alloc'|'reset', stat }
+    STATE: 'rpg:state',     // 서버 → 클라 { level, exp, need, points, str, vit, agi, luk, inRrpg, job, advTickets, critChance, critDmg, cdr, ... }
+    REQUEST: 'rpg:request', // 클라 → 서버 { act: 'sync'|'alloc'|'alloc_batch'|'reset', stat }
     MOBS: 'rpg:mobs'        // 서버 → 클라 { list: '엔티티ID:레벨,엔티티ID:레벨' } 이름표용
   }
 
@@ -100,18 +100,210 @@ global.RpgLevel = (function () {
   }
 
   // ── 스탯 정의 ───────────────────────────────────────────────────
-  // 힘: 공격력 +0.4/점 · 체력: 최대 체력 +2/점 · 민첩: 공격 속도 +0.8%/점 · 행운: 행운 +1/점
+  //   2026-12-24 2차 리뉴얼 — 직업별 상승량이 다르다. 저장 id 는 그대로 str/vit/agi/luk 이고
+  //   법사는 str 칸의 표시 이름만 '지능'이다.
+  //   스탯 행 아래 상시 설명은 없애고, 마우스 호버 툴팁에서만 상승 효과를 보여 준다.
   var STATS = [
-    { id: 'str', label: '힘', desc: '공격력 +0.4' },
-    { id: 'vit', label: '체력', desc: '최대 체력 +2' },
-    { id: 'agi', label: '민첩', desc: '공격 속도 +0.8%' },
-    { id: 'luk', label: '행운', desc: '행운 +1' }
+    { id: 'str', label: '힘' },
+    { id: 'vit', label: '체력' },
+    { id: 'agi', label: '민첩' },
+    { id: 'luk', label: '행운' }
   ]
   function statById(id) {
     for (var i = 0; i < STATS.length; i++) {
       if (STATS[i].id === String(id || '')) return STATS[i]
     }
     return null
+  }
+  function statLabel(jobId, id) {
+    var j = String(jobId || '')
+    var s = String(id || '')
+    if (s === 'str') return j === 'mage' ? '지능' : '힘'
+    if (s === 'vit') return '체력'
+    if (s === 'agi') return '민첩'
+    if (s === 'luk') return '행운'
+    return s
+  }
+
+  // ── 직업별 스탯 상승량 (실효 스탯 1포인트당) ────────────────────
+  //   atk 공격력 · hp 최대 체력 · def RRPG 방어력 · aspd 공격 속도(비율) · crit 치명타 확률(비율)
+  //   critDmg 치명타 피해(비율) · cdr 스킬 쿨타임 감소(비율) · cast 캐스팅 속도(비율)
+  //   manaMax 최대 마나 · manaRegen 초당 마나 회복
+  //   names: 툴팁에 표시할 이름 재정의 (예: 궁수 민첩 atk → '활 공격력')
+  var JOB_STAT = {
+    warrior: {
+      per: {
+        str: { atk: 0.68 },
+        vit: { hp: 1.2, def: 0.12 },
+        agi: { aspd: 0.010 },
+        luk: { crit: 0.004 }
+      }
+    },
+    rogue: {
+      per: {
+        str: { atk: 0.25 },
+        vit: { hp: 0.7 },
+        agi: { atk: 0.25, aspd: 0.013, crit: 0.0035 },
+        luk: { critDmg: 0.012 }
+      }
+    },
+    archer: {
+      per: {
+        str: { atk: 0.25 },
+        vit: { hp: 0.7 },
+        agi: { atk: 0.30, aspd: 0.011 },
+        luk: { crit: 0.008, critDmg: 0.010 }
+      },
+      names: { agi: { atk: '활 공격력' } }
+    },
+    mage: {
+      per: {
+        str: { atk: 0.66, manaMax: 3.5, cdr: 0.004 },
+        vit: { hp: 0.65 },
+        agi: { aspd: 0.012, cast: 0.012 },
+        luk: { crit: 0.005, manaRegen: 0.15 }
+      },
+      names: { str: { atk: '마법·스킬 공격력' } }
+    }
+  }
+  // 직업이 없을 때(무직)의 공통 상승량 — 예전 공통값을 그대로 둔다
+  var NOJOB_STAT = {
+    per: {
+      str: { atk: 0.4 },
+      vit: { hp: 2 },
+      agi: { aspd: 0.008 },
+      luk: { crit: 0.003 }
+    }
+  }
+  var EFFECT_ORDER = ['atk', 'hp', 'def', 'aspd', 'crit', 'critDmg', 'cdr', 'cast', 'manaMax', 'manaRegen']
+  var EFFECT_INFO = {
+    atk: { label: '공격력', pct: false, suffix: '' },
+    hp: { label: '최대 체력', pct: false, suffix: '' },
+    def: { label: '방어력', pct: false, suffix: '' },
+    aspd: { label: '공격 속도', pct: true, suffix: '' },
+    crit: { label: '치명타 확률', pct: true, suffix: '' },
+    critDmg: { label: '치명타 피해', pct: true, suffix: '' },
+    cdr: { label: '쿨타임 감소', pct: true, suffix: '' },
+    cast: { label: '캐스팅 속도', pct: true, suffix: '' },
+    manaMax: { label: '최대 마나', pct: false, suffix: '' },
+    manaRegen: { label: '마나 회복', pct: false, suffix: '/초' }
+  }
+  function jobStatOf(jobId) {
+    var j = String(jobId || '')
+    if (j === 'shaman') j = 'mage'
+    return JOB_STAT[j] || NOJOB_STAT
+  }
+  function r2(v) { return Math.round(Number(v) * 100) / 100 }
+  function r3(v) { return Math.round(Number(v) * 1000) / 1000 }
+  function r4(v) { return Math.round(Number(v) * 10000) / 10000 }
+  function fmtNum(v) {
+    var n = Math.round(Number(v) * 1000) / 1000
+    var s = String(n)
+    return s
+  }
+  // 스탯 1포인트당 상승 문구 목록 — 예) ['최대 체력 +1.2', '방어력 +0.12']
+  function statLines(jobId, statId) {
+    var out = []
+    var jd = jobStatOf(jobId)
+    var per = jd.per ? jd.per[String(statId || '')] : null
+    if (!per) return out
+    var nm = jd.names ? jd.names[String(statId || '')] : null
+    for (var i = 0; i < EFFECT_ORDER.length; i++) {
+      var k = EFFECT_ORDER[i]
+      var v = per[k]
+      if (!v) continue
+      var info = EFFECT_INFO[k]
+      var label = (nm && nm[k]) ? String(nm[k]) : info.label
+      var txt
+      if (info.pct) txt = label + ' +' + fmtNum(v * 100) + '%'
+      else txt = label + ' +' + fmtNum(v) + (info.suffix || '')
+      out.push(txt)
+    }
+    return out
+  }
+  // 소프트캡 안내 — 쉬운 말로 (예: '33까지 100% · 34~66은 50% · 67부터 25%')
+  function softCapHint(level) {
+    var lv = Math.max(1, Math.min(MAX_LEVEL, Math.floor(Number(level) || 1)))
+    var c = softCap(lv)
+    return [
+      '많이 찍을수록 효율이 조금씩 줄어요',
+      'Lv.' + lv + ' 기준 · ' + c + '까지 100%',
+      (c + 1) + '~' + (c * 2) + '은 50% · ' + (c * 2 + 1) + '부터 25%'
+    ]
+  }
+  // 실효 스탯 기준 스탯 상승 효과 합계
+  function statEffects(jobId, stats, level) {
+    var jd = jobStatOf(jobId)
+    var s = stats || {}
+    var out = { atk: 0, hp: 0, def: 0, aspd: 0, crit: 0, critDmg: 0, cdr: 0, cast: 0, manaMax: 0, manaRegen: 0, eff: {} }
+    var ids = ['str', 'vit', 'agi', 'luk']
+    for (var i = 0; i < ids.length; i++) {
+      var id = ids[i]
+      var eff = effectiveStat(s[id], level)
+      out.eff[id] = eff
+      var per = jd.per ? jd.per[id] : null
+      if (!per) continue
+      for (var k = 0; k < EFFECT_ORDER.length; k++) {
+        var key = EFFECT_ORDER[k]
+        if (per[key]) out[key] += eff * per[key]
+      }
+    }
+    out.atk = r3(out.atk)
+    out.hp = r3(out.hp)
+    out.def = r3(out.def)
+    out.manaMax = r3(out.manaMax)
+    out.aspd = r4(out.aspd)
+    out.crit = r4(out.crit)
+    out.critDmg = r4(out.critDmg)
+    out.cdr = r4(out.cdr)
+    out.cast = r4(out.cast)
+    out.manaRegen = r3(out.manaRegen)
+    return out
+  }
+  // 최종 전투 수치 — 스탯 + 장신구/직업 보너스(bonus) 합산
+  //   bonus: { crit, cdr, manaRegen, baseCrit, critDmgBonus }
+  function combatStats(jobId, stats, level, bonus) {
+    var e = statEffects(jobId, stats, level)
+    var b = bonus || {}
+    var critChance = (Number(b.baseCrit) || 0) + (Number(b.crit) || 0) + e.crit
+    if (!(critChance > 0)) critChance = 0
+    if (critChance > 0.75) critChance = 0.75
+    var critDmg = 1.5 + (Number(b.critDmgBonus) || 0) + e.critDmg
+    if (critDmg > 3.0) critDmg = 3.0
+    var cdr = (Number(b.cdr) || 0) + e.cdr
+    if (!(cdr > 0)) cdr = 0
+    if (cdr > 0.5) cdr = 0.5
+    var manaRegen = (Number(b.manaRegen) || 0) + e.manaRegen
+    if (!(manaRegen > 0)) manaRegen = 0
+    return { effects: e, critChance: r4(critChance), critDmg: r4(critDmg), cdr: r4(cdr), manaRegen: r3(manaRegen) }
+  }
+  function statManaMaxBonus(jobId, stats, level) {
+    return Math.round(Number(statEffects(jobId, stats, level).manaMax) || 0)
+  }
+  // 플레이어 persistentData 에서 직업·레벨·스탯을 읽어 효과를 계산한다 (서버 전용 도우미)
+  function pdIntOf(p, key, defVal) {
+    try {
+      var v = Number(p.persistentData.getInt(key))
+      if (isFinite(v)) return Math.floor(v)
+    } catch (e0) {}
+    return defVal
+  }
+  function pdStrOf(p, key) {
+    try { return String(p.persistentData.getString(key) || '') } catch (e0) { return '' }
+  }
+  function statsOfPlayer(p) {
+    return {
+      level: Math.max(1, Math.min(MAX_LEVEL, pdIntOf(p, 'raks_rpg_level', 1))),
+      job: pdStrOf(p, 'raks_job'),
+      str: Math.max(0, pdIntOf(p, 'raks_rpg_str', 0)),
+      vit: Math.max(0, pdIntOf(p, 'raks_rpg_vit', 0)),
+      agi: Math.max(0, pdIntOf(p, 'raks_rpg_agi', 0)),
+      luk: Math.max(0, pdIntOf(p, 'raks_rpg_luk', 0))
+    }
+  }
+  function statEffectsOfPlayer(p) {
+    var so = statsOfPlayer(p)
+    return statEffects(so.job, so, so.level)
   }
   // 소프트캡 — 투자는 자유(올인 가능)하되 실효값만 줄어든다.
   //   C = 10 + 레벨. 원본 0~C 는 100%, C~2C 는 50%, 2C 초과는 25%.
@@ -239,6 +431,19 @@ global.RpgLevel = (function () {
     mobExp: mobExp,
     STATS: STATS,
     statById: statById,
+    statLabel: statLabel,
+    JOB_STAT: JOB_STAT,
+    NOJOB_STAT: NOJOB_STAT,
+    EFFECT_ORDER: EFFECT_ORDER,
+    EFFECT_INFO: EFFECT_INFO,
+    jobStatOf: jobStatOf,
+    statLines: statLines,
+    softCapHint: softCapHint,
+    statEffects: statEffects,
+    combatStats: combatStats,
+    statManaMaxBonus: statManaMaxBonus,
+    statsOfPlayer: statsOfPlayer,
+    statEffectsOfPlayer: statEffectsOfPlayer,
     STAT_RESET_ITEM: STAT_RESET_ITEM,
     totalPoints: totalPoints,
     softCap: softCap,

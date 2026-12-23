@@ -102,13 +102,27 @@
   var STAT_ICON_TEX = [
     ['str', 'str'], ['vit', 'vit'], ['agi', 'agi'], ['luk', 'luk'],
     ['atk', 'atk'], ['aspd', 'aspd'], ['def', 'def'], ['hp', 'hp'],
-    ['move', 'move'], ['mana', 'mana'], ['ability', 'ability'], ['power', 'power']
+    ['move', 'move'], ['mana', 'mana'], ['ability', 'ability'], ['power', 'power'],
+    ['crit', 'crit'], ['critdmg', 'critdmg'], ['cdr', 'cdr']
   ]
   for (var _statIx = 0; _statIx < STAT_ICON_TEX.length; _statIx++) {
     var _statKey = 'sc_' + STAT_ICON_TEX[_statIx][0]
     TEX[_statKey] = 'kubejs:textures/gui/stat_icons/' + STAT_ICON_TEX[_statIx][1] + '.png'
     TEX_SIZE[_statKey] = [48, 48]
     TEX_SCALE[_statKey] = 1
+  }
+  // 능력치 창 고퀄 버튼 텍스처 (stat_icons_art/build_buttons.py) — +/- 정사각 버튼 · 되돌리기/적용 9조각 판
+  var STAT_BTN_TEX = [
+    ['sb_plus_n', 'plus_normal'], ['sb_plus_h', 'plus_hover'], ['sb_plus_d', 'plus_disabled'],
+    ['sb_minus_n', 'minus_normal'], ['sb_minus_h', 'minus_hover'], ['sb_minus_d', 'minus_disabled'],
+    ['sb_btn_n', 'btn_normal'], ['sb_btn_h', 'btn_hover'], ['sb_btn_p', 'btn_primary'],
+    ['sb_btn_ph', 'btn_primary_hover'], ['sb_btn_d', 'btn_disabled']
+  ]
+  for (var _btnIx = 0; _btnIx < STAT_BTN_TEX.length; _btnIx++) {
+    var _btnKey = STAT_BTN_TEX[_btnIx][0]
+    TEX[_btnKey] = 'kubejs:textures/gui/stat_buttons/' + STAT_BTN_TEX[_btnIx][1] + '.png'
+    TEX_SIZE[_btnKey] = [48, 48]
+    TEX_SCALE[_btnKey] = 1
   }
   // frame.png 9조각 — [x, y, 모서리 c, 변 e] (Life_Client 와 같은 값)
   var N9 = {
@@ -717,10 +731,12 @@
     if (hovIdx >= 0) {
       drawSideTab(g, font, rects[hovIdx].x, rects[hovIdx].y, TABS[hovIdx], false, true)
     }
-    for (i = 0; i < TABS.length; i++) {
-      if (TABS[i].id === activeId) continue
-      var ar = rects[i]
-      pushClick(ar.x, ar.y, ar.w, ar.h, 'tab:' + TABS[i].id)
+    if (pushClick) {
+      for (i = 0; i < TABS.length; i++) {
+        if (TABS[i].id === activeId) continue
+        var ar = rects[i]
+        pushClick(ar.x, ar.y, ar.w, ar.h, 'tab:' + TABS[i].id)
+      }
     }
   }
 
@@ -760,7 +776,7 @@
       roundRect(g, cx, cy, cs, cs, 3, chov ? C.red : C.paperDk, C.line)
       drawCenterStr(g, font, '✕', cx + cs / 2, cy + 3, chov ? C.offwhite : C.ink, false)
     }
-    pushClick(cx, cy, cs, cs, 'close')
+    if (pushClick) pushClick(cx, cy, cs, cs, 'close')
 
     // 안내 화면 — 메뉴로 돌아가기
     if (kind === 'rules' || kind === 'keys') {
@@ -773,7 +789,7 @@
         roundRect(g, bx, by, bw, bh, 3, bhov ? C.paperHi : C.card, C.line)
       }
       drawCenterStr(g, font, '← 메뉴로', bx + bw / 2, by + 3, bhov ? C.ink : C.inkSoft, false)
-      pushClick(bx, by, bw, bh, 'back')
+      if (pushClick) pushClick(bx, by, bw, bh, 'back')
     }
 
     fillRect(g, WX + 12, 36, WW - 24, 1, (0xAA6E6654 | 0))
@@ -963,13 +979,16 @@
   }
 
   // 능력치 항목 — icon 은 stat_icons/<icon>.png (txStatIcon)
+  //   2026-12-24 2차: 2열 그리드 — 왼쪽 열 기본 능력치 / 오른쪽 열 세부 전투 수치(치명타 확률·치명타 피해·쿨타임 감소·이동 속도)
   var STAT_ROWS = [
-    { label: '최대 체력', key: 'MAX_HEALTH', digits: 1, icon: 'hp' },
-    { label: '공격력', key: 'ATTACK_DAMAGE', digits: 1, icon: 'atk' },
-    { label: '방어력', key: 'ARMOR', digits: 1, icon: 'def' },
-    { label: '공격 속도', key: 'ATTACK_SPEED', digits: 1, icon: 'aspd' },
-    { label: '이동 속도', key: 'MOVEMENT_SPEED', digits: 2, icon: 'move' },
-    { label: '행운', key: 'LUCK', digits: 1, icon: 'luk' }
+    { label: '최대 체력', key: 'MAX_HEALTH', digits: 1, icon: 'hp', fmt: 'hp' },
+    { label: '공격력', key: 'ATTACK_DAMAGE', digits: 1, icon: 'atk', fmt: 'atk' },
+    { label: '방어력', key: 'ARMOR', digits: 1, icon: 'def', fmt: 'def' },
+    { label: '공격 속도', key: 'ATTACK_SPEED', digits: 2, icon: 'aspd', fmt: 'aspd' },
+    { label: '치명타 확률', key: 'CRIT_CHANCE', digits: 1, icon: 'crit', fmt: 'crit' },
+    { label: '치명타 피해', key: 'CRIT_DMG', digits: 1, icon: 'critdmg', fmt: 'critdmg' },
+    { label: '쿨타임 감소', key: 'CDR', digits: 1, icon: 'cdr', fmt: 'cdr' },
+    { label: '이동 속도', key: 'MOVEMENT_SPEED', digits: 2, icon: 'move', fmt: 'move' }
   ]
 
   // RPG 상태 — RpgLevel_Client_v1.js 가 서버(rpg:state)에서 받아 global.RpgLevel.cli 에 둔다
@@ -987,6 +1006,16 @@
       if (R && R.cli && typeof R.cli.request === 'function') return R.cli.request(act, stat, extra)
     } catch (e) {}
     return false
+  }
+  function rpgLevelDef() {
+    try { return (typeof global !== 'undefined' && global) ? global.RpgLevel : null } catch (e0) { return null }
+  }
+  function rlCall(name, a, b, c) {
+    var RL = rpgLevelDef()
+    if (RL && typeof RL[name] === 'function') {
+      try { return RL[name](a, b, c) } catch (e0) {}
+    }
+    return null
   }
   var rpgJobConfirmId = ''
   var rpgJobConfirmAt = 0
@@ -1047,12 +1076,79 @@
     if (!a || a.job !== String(st.job)) return null
     return a
   }
+  // 스탯 4행 — 라벨·설명은 직업별로 달라진다(법사 str = 지능). 상시 설명은 없앴고 호버 툴팁으로 보여 준다.
   var RPG_STAT_ROWS = [
-    { id: 'str', label: '힘', desc: '공격력 +0.4', icon: 'str' },
-    { id: 'vit', label: '체력', desc: '최대 체력 +2', icon: 'vit' },
-    { id: 'agi', label: '민첩', desc: '공격 속도 +0.8%', icon: 'agi' },
-    { id: 'luk', label: '행운', desc: '행운 +1', icon: 'luk' }
+    { id: 'str', icon: 'str' },
+    { id: 'vit', icon: 'vit' },
+    { id: 'agi', icon: 'agi' },
+    { id: 'luk', icon: 'luk' }
   ]
+  var RPG_STAT_IDS = ['str', 'vit', 'agi', 'luk']
+  function statLabelOf(job, id) {
+    var v = rlCall('statLabel', String(job || ''), String(id || ''))
+    if (v) return String(v)
+    if (id === 'str') return String(job || '') === 'mage' ? '지능' : '힘'
+    if (id === 'vit') return '체력'
+    if (id === 'agi') return '민첩'
+    if (id === 'luk') return '행운'
+    return String(id || '')
+  }
+  function statLinesOf(job, id) {
+    var v = rlCall('statLines', String(job || ''), String(id || ''))
+    return v && v.length ? v : []
+  }
+  function softCapHintLines(level) {
+    var v = rlCall('softCapHint', Math.floor(Number(level) || 1))
+    return v && v.length ? v : ['많이 찍을수록 효율이 조금씩 줄어요', 'Lv.' + (Math.floor(Number(level) || 1)) + ' 기준']
+  }
+
+  // ── 2단계 스탯 적용 (2026-12-24 2차) ────────────────────────────
+  //   + / - 는 클라 임시 대기(pending)만 바꾸고, [적용] → 확인 모달 → [확인] 때 서버로 alloc_batch 를 한 번에 보낸다.
+  var allocPending = { str: 0, vit: 0, agi: 0, luk: 0 }
+  var allocConfirmOpen = false
+  function pendingOf(id) { return Number(allocPending[id] || 0) || 0 }
+  function pendingTotal() { return pendingOf('str') + pendingOf('vit') + pendingOf('agi') + pendingOf('luk') }
+  function pendingClear() {
+    allocPending.str = 0; allocPending.vit = 0; allocPending.agi = 0; allocPending.luk = 0
+    allocConfirmOpen = false
+  }
+  function pendingAdd(id, st) {
+    if (!st) return
+    if (allocPending[id] === undefined) return
+    var pts = Math.max(0, Math.floor(Number(st.points) || 0))
+    if (pendingTotal() >= pts) return
+    allocPending[id] = pendingOf(id) + 1
+  }
+  function pendingSub(id) {
+    if (allocPending[id] === undefined) return
+    if (pendingOf(id) > 0) allocPending[id] = pendingOf(id) - 1
+  }
+  function pendingPayload() {
+    return 'str=' + pendingOf('str') + ',vit=' + pendingOf('vit') + ',agi=' + pendingOf('agi') + ',luk=' + pendingOf('luk')
+  }
+  function statsWithPending(st) {
+    return {
+      str: (Number(st && st.str) || 0) + pendingOf('str'),
+      vit: (Number(st && st.vit) || 0) + pendingOf('vit'),
+      agi: (Number(st && st.agi) || 0) + pendingOf('agi'),
+      luk: (Number(st && st.luk) || 0) + pendingOf('luk')
+    }
+  }
+  function statsPlain(st) {
+    return { str: Number(st && st.str) || 0, vit: Number(st && st.vit) || 0, agi: Number(st && st.agi) || 0, luk: Number(st && st.luk) || 0 }
+  }
+  function zeroEffects() {
+    return { atk: 0, hp: 0, def: 0, aspd: 0, crit: 0, critDmg: 0, cdr: 0, cast: 0, manaMax: 0, manaRegen: 0 }
+  }
+  function statEffectsFor(st, statsObj) {
+    var lv = st ? Math.max(1, Math.floor(Number(st.level) || 1)) : 1
+    var job = st ? String(st.job || '') : ''
+    var RL = rpgLevelDef()
+    if (RL && typeof RL.statEffects === 'function') {
+      try { return RL.statEffects(job, statsObj, lv) } catch (e0) {}
+    }
+    return zeroEffects()
+  }
 
   // 숫자에 천 단위 쉼표 — 7,811
   function fmtComma(n) {
@@ -1112,15 +1208,13 @@
   }
 
   // 전투력 — 보스 던전 '내 전투력'(RpgBossSpore_Server myPowerOf)과 같은 함수·같은 숫자
-  //   전투력 = 공격력 × 280 + 방어력 × 90 + 레벨 × 60 + 스탯 보너스
-  //   · 공격력은 착용 장비(무기·방어구 강화·장신구)와 RRPG 힘 스탯(+0.4/점)이 이미 얹힌 실제 값
-  //   · 스탯 보너스 = 실효 민첩 × 10 + 실효 체력 × 10 + 실효 행운 × 5 — RpgBossSpore.statPower (힘은 공격력 쪽에 들어가 중복 가산 안 함)
-  //   · 몫 나누기: 스탯 = strPower(힘 몫) + statPower · 레벨 = 레벨 × 60 · 나머지 = 장비 몫
-  //     (세 몫의 합이 항상 총합과 같도록 장비 몫을 차액으로 맞춘다)
+  //   전투력 = 공격력 × 280 + 방어력 × 90 + 레벨 × 60 + 스탯 보너스(체력·공속·치명·쿨감·캐스팅·마나)
+  //   · 공격력·방어력에는 장비와 직업별 스탯 공격/방어 몫이 이미 얹혀 있다 (스탯 방어력은 RpgGearStats 가 합산)
+  //   · 몫 나누기: 스탯 = 스탯 공격 몫×280 + 스탯 방어 몫×90 + 스탯 보너스 · 레벨 = 레벨×60 · 나머지 = 장비 몫
   function powerMod() {
     try { return (typeof global !== 'undefined' && global) ? global.RpgBossSpore : null } catch (e0) { return null }
   }
-  function combatPowerOf(st) {
+  function combatPowerOf(st, statsOverride) {
     var lv = st ? Math.max(1, Math.floor(Number(st.level) || 1)) : 1
     var atk = statValOf({ key: 'ATTACK_DAMAGE' }, st)
     if (!isFinite(atk)) atk = 0
@@ -1128,27 +1222,28 @@
     if (!isFinite(def)) def = 0
     var mod = powerMod()
     var inRpg = !!(st && st.inRrpg)
-    var statExtra = 0
-    var strPart = 0
-    var lvlPart = lv * 60
+    var job = st ? String(st.job || '') : ''
+    var statsObj = statsOverride || statsPlain(st)
+    var statBonus = 0
+    var atkStat = 0
+    var defStat = 0
     if (inRpg) {
-      if (mod && typeof mod.statPower === 'function') statExtra = Number(mod.statPower(st.vit, st.agi, st.luk, lv)) || 0
-      else statExtra = Math.round(effectiveStatOf(st.vit, lv) * 10 + effectiveStatOf(st.agi, lv) * 10 + effectiveStatOf(st.luk, lv) * 5)
-      if (statExtra < 0) statExtra = 0
-      if (mod && typeof mod.strPower === 'function') strPart = Number(mod.strPower(st.str, lv)) || 0
-      else strPart = Math.round(effectiveStatOf(st.str, lv) * 0.4 * 280)
-      var atkCap = Math.round(Math.max(0, atk) * 280)
-      if (strPart > atkCap) strPart = atkCap
-      if (strPart < 0) strPart = 0
+      if (mod && typeof mod.statPower === 'function') {
+        try { statBonus = Number(mod.statPower(job, statsObj, lv)) || 0 } catch (eSP0) {}
+        try { atkStat = Number(mod.atkStat(job, statsObj, lv)) || 0 } catch (eAS0) {}
+        try { defStat = Number(mod.defStat(job, statsObj, lv)) || 0 } catch (eDS0) {}
+      }
+      if (statBonus < 0) statBonus = 0
     }
+    var lvlPart = lv * 60
     var total = 0
-    if (mod && typeof mod.powerOf === 'function') total = Number(mod.powerOf(atk, def, lv, statExtra)) || 0
-    else total = Math.round(atk * 280 + def * 90 + lvlPart + statExtra)
+    if (mod && typeof mod.powerOf === 'function') total = Number(mod.powerOf(atk, def, lv, statBonus)) || 0
+    else total = Math.round(atk * 280 + def * 90 + lvlPart + statBonus)
     if (!(total > 0)) total = 0
-    var statPart = strPart + statExtra
+    var statPart = Math.round(atkStat * 280) + Math.round(defStat * 90) + statBonus
+    if (statPart < 0) statPart = 0
     var gearPart = total - statPart - lvlPart
     if (gearPart < 0) {
-      // 비정상 입력 방어 — 몫 합을 총합에 맞춘다
       gearPart = 0
       statPart = Math.max(0, Math.min(statPart, total - lvlPart))
       if (statPart < 0) statPart = 0
@@ -1156,11 +1251,218 @@
     }
     return { total: total, gear: gearPart, stat: statPart, lvl: lvlPart }
   }
+  // 적용 전 미리보기 전투력 — 임시 배분(+/-)이 반영된 공격력·방어력·스탯 보너스로 다시 계산
+  function combatPowerPreview(st) {
+    var base = combatPowerOf(st)
+    if (!st || !st.inRrpg || pendingTotal() <= 0) return { base: base, total: base.total, delta: 0 }
+    var lv = Math.max(1, Math.floor(Number(st.level) || 1))
+    var job = String(st.job || '')
+    var mod = powerMod()
+    var eNow = statEffectsFor(st, statsPlain(st))
+    var eNext = statEffectsFor(st, statsWithPending(st))
+    var atk = statValOf({ key: 'ATTACK_DAMAGE' }, st)
+    if (!isFinite(atk)) atk = 0
+    var def = statValOf({ key: 'ARMOR' }, st)
+    if (!isFinite(def)) def = 0
+    var atk2 = atk + (Number(eNext.atk) - Number(eNow.atk))
+    var def2 = def + (Number(eNext.def) - Number(eNow.def))
+    var statsNext = statsWithPending(st)
+    var spNext = 0
+    if (mod && typeof mod.statPower === 'function') {
+      try { spNext = Number(mod.statPower(job, statsNext, lv)) || 0 } catch (eSP1) {}
+    }
+    if (spNext < 0) spNext = 0
+    var total2 = 0
+    if (mod && typeof mod.powerOf === 'function') total2 = Number(mod.powerOf(atk2, def2, lv, spNext)) || 0
+    else total2 = Math.round(atk2 * 280 + def2 * 90 + lv * 60 + spNext)
+    if (!(total2 > 0)) total2 = 0
+    return { base: base, total: total2, delta: total2 - base.total }
+  }
 
-  function drawStatsBody(g, font, mx, my, pushClick) {
-    var LX = 60, LY = 46, LW = 302, LH = 246
-    var RX = 370, RY = 46, RW = 224, RH = 92
-    var AY = 144, AH = 148
+  // 부호 붙은 소수 — +0.12 / +1.2 / +1 / -0.3 (뒤쪽 0은 다듬는다)
+  function fmtSigned(v, digits) {
+    var n = Number(v) || 0
+    var d = digits === undefined ? 2 : digits
+    var r = Math.round(n * Math.pow(10, d)) / Math.pow(10, d)
+    if (Math.abs(r) < 0.00001) return ''
+    var s = r.toFixed(d)
+    if (d > 0) s = s.replace(/0+$/, '').replace(/\.$/, '')
+    return (r > 0 ? '+' : '') + s
+  }
+
+  // 능력치 셀 미리보기 — 현재 값 텍스트 / 임시 배분 반영 변화량(초록 +·빨강 -)
+  function abilityCellOf(ab, st, efNow, efNext, previewOn) {
+    var inRpg = !!(st && st.inRrpg)
+    var out = { txt: '—', delta: '' }
+    if (!st) return out
+    var dAtk = inRpg ? (Number(efNext.atk) - Number(efNow.atk)) : 0
+    var dHp = inRpg ? (Number(efNext.hp) - Number(efNow.hp)) : 0
+    var dDef = inRpg ? (Number(efNext.def) - Number(efNow.def)) : 0
+    var dAspd = inRpg ? (Number(efNext.aspd) - Number(efNow.aspd)) : 0
+    var dCrit = inRpg ? (Number(efNext.crit) - Number(efNow.crit)) : 0
+    var dCritDmg = inRpg ? (Number(efNext.critDmg) - Number(efNow.critDmg)) : 0
+    var dCdr = inRpg ? (Number(efNext.cdr) - Number(efNow.cdr)) : 0
+    var dManaMax = inRpg ? (Number(efNext.manaMax) - Number(efNow.manaMax)) : 0
+    if (ab.fmt === 'hp') {
+      out.txt = fmtAttr(statValOf(ab, st), 1)
+      if (previewOn) out.delta = fmtSigned(dHp, 2)
+    } else if (ab.fmt === 'atk') {
+      out.txt = fmtAttr(statValOf(ab, st), 1)
+      if (previewOn) out.delta = fmtSigned(dAtk, 2)
+    } else if (ab.fmt === 'def') {
+      out.txt = fmtAttr(statValOf(ab, st), 1)
+      if (previewOn) out.delta = fmtSigned(dDef, 2)
+    } else if (ab.fmt === 'aspd') {
+      var av = attrNum('ATTACK_SPEED')
+      out.txt = fmtAttr(av, 2)
+      if (previewOn && dAspd !== 0) out.delta = fmtSigned(dAspd * 100, 1) + '%'
+    } else if (ab.fmt === 'move') {
+      out.txt = fmtAttr(attrNum('MOVEMENT_SPEED'), 2)
+    } else if (ab.fmt === 'crit') {
+      var cc = Number(st.critChance) || 0
+      out.txt = (cc * 100).toFixed(1) + '%'
+      if (previewOn && dCrit !== 0) out.delta = fmtSigned(dCrit * 100, 1) + '%'
+    } else if (ab.fmt === 'critdmg') {
+      var cd = Number(st.critDmg) || 1.5
+      out.txt = (cd * 100).toFixed(1) + '%'
+      if (previewOn && dCritDmg !== 0) out.delta = fmtSigned(dCritDmg * 100, 1) + '%'
+    } else if (ab.fmt === 'cdr') {
+      var cr = Number(st.cdr) || 0
+      out.txt = (cr * 100).toFixed(1) + '%'
+      if (previewOn && dCdr !== 0) out.delta = fmtSigned(dCdr * 100, 1) + '%'
+    } else if (ab.fmt === 'mana') {
+      var mm = Math.floor(Number(st.manaMax) || 0)
+      out.txt = Math.floor(Number(st.mana) || 0) + ' / ' + Math.max(0, Math.round(mm + dManaMax))
+      if (previewOn && dManaMax !== 0) out.delta = fmtSigned(dManaMax, 0)
+    }
+    return out
+  }
+
+  // 고퀄 버튼 텍스처 9조각 — 48x48 판(모서리 16px)을 원하는 크기로
+  function txNineTex(g, key, x, y, w, h, c) {
+    x = Math.round(x); y = Math.round(y); w = Math.round(w); h = Math.round(h)
+    if (w <= 0 || h <= 0) return true
+    var cc = c || 8
+    if (w < cc * 2 + 2 || h < cc * 2 + 2) return txBlit(g, key, x, y, w, h, 0, 0, 48, 48)
+    var e = 48 - cc * 2
+    var mw = w - cc * 2
+    var mh = h - cc * 2
+    if (!txBlit(g, key, x, y, cc, cc, 0, 0, cc, cc)) return false
+    if (!txBlit(g, key, x + w - cc, y, cc, cc, 48 - cc, 0, cc, cc)) return false
+    if (!txBlit(g, key, x, y + h - cc, cc, cc, 0, 48 - cc, cc, cc)) return false
+    if (!txBlit(g, key, x + w - cc, y + h - cc, cc, cc, 48 - cc, 48 - cc, cc, cc)) return false
+    if (!txBlit(g, key, x + cc, y, mw, cc, cc, 0, e, cc)) return false
+    if (!txBlit(g, key, x + cc, y + h - cc, mw, cc, cc, 48 - cc, e, cc)) return false
+    if (!txBlit(g, key, x, y + cc, cc, mh, 0, cc, cc, e)) return false
+    if (!txBlit(g, key, x + w - cc, y + cc, cc, mh, 48 - cc, cc, cc, e)) return false
+    if (!txBlit(g, key, x + cc, y + cc, mw, mh, cc, cc, e, e)) return false
+    return true
+  }
+
+  // 스탯 줄 호버 툴팁 — 현재 직업 기준 1포인트당 상승 효과 + 쉬운 말 소프트캡 안내
+  function drawStatTooltip(g, font, row, st, level, anchorX, anchorTop, anchorBottom) {
+    var job = String(st.job || '')
+    var label = statLabelOf(job, row.id)
+    var lines = statLinesOf(job, row.id)
+    var hints = softCapHintLines(level)
+    var title = label + ' · 1포인트당'
+    var tw = strW(font, title)
+    var i, w
+    for (i = 0; i < lines.length; i++) {
+      w = strW(font, '· ' + lines[i]) + 14
+      if (w > tw) tw = w
+    }
+    for (i = 0; i < hints.length; i++) {
+      w = strW(font, hints[i])
+      if (w > tw) tw = w
+    }
+    var boxW = Math.min(250, tw + 22)
+    var boxH = 12 + 12 + lines.length * 11 + 8 + hints.length * 11 + 8
+    var bx = anchorX
+    if (bx + boxW > 596) bx = 596 - boxW
+    if (bx < 52) bx = 52
+    var by = anchorBottom + 2
+    if (by + boxH > 304) by = anchorTop - boxH - 2
+    if (by < 40) by = 40
+    roundRect(g, bx, by, boxW, boxH, 5, (0xF52B261E | 0), (0xFFC9A85A | 0))
+    boxBorder(g, bx + 1, by + 1, boxW - 2, boxH - 2, (0x55FFF1C8 | 0))
+    var ty = by + 8
+    drawStr(g, font, title, bx + 10, ty, (0xFFFFE9A8 | 0), false)
+    ty += 12
+    for (i = 0; i < lines.length; i++) {
+      drawStr(g, font, '· ' + lines[i], bx + 10, ty, (0xFFCDE6B6 | 0), false)
+      ty += 11
+    }
+    ty += 4
+    fillRect(g, bx + 8, ty, boxW - 16, 1, (0x55FFF1C8 | 0))
+    ty += 5
+    for (i = 0; i < hints.length; i++) {
+      drawStr(g, font, hints[i], bx + 10, ty, i === 0 ? (0xFFFFE9A8 | 0) : (0xFFE3D7BA | 0), false)
+      ty += 11
+    }
+  }
+
+  // 적용 확인 모달 — 임시 배분 요약 + 전투력 변화 + [취소] [확인]
+  function drawAllocModal(g, font, st, mx, my, pushClick) {
+    var lv = Math.max(1, Math.floor(Number(st.level) || 1))
+    var efNow = statEffectsFor(st, statsPlain(st))
+    var efNext = statEffectsFor(st, statsWithPending(st))
+    var cpPrev = combatPowerPreview(st)
+    var rows = []
+    for (var i = 0; i < RPG_STAT_IDS.length; i++) {
+      var id = RPG_STAT_IDS[i]
+      var p = pendingOf(id)
+      if (p <= 0) continue
+      var curRaw = Number(st[id]) || 0
+      var curEff = effectiveStatOf(curRaw, lv)
+      var nextRaw = curRaw + p
+      var nextEff = effectiveStatOf(nextRaw, lv)
+      var numTxt = String(nextRaw)
+      if (nextEff !== nextRaw) numTxt = nextRaw + ' (실효 ' + nextEff + ')'
+      rows.push({ id: id, add: p, txt: statLabelOf(st.job, id) + '  +' + p + '   ' + curRaw + ' → ' + numTxt })
+    }
+    var BHm = 82 + rows.length * 15 + 24
+    var BWm = 286
+    var BXm = Math.round((48 + 608) / 2 - BWm / 2)
+    var BYm = Math.round(46 + (258 - BHm) / 2)
+    fillRect(g, 48, 38, 560, 277, (0x99000000 | 0))
+    roundRect(g, BXm, BYm, BWm, BHm, 7, C.paperHi, C.edgeDark)
+    boxBorder(g, BXm + 2, BYm + 2, BWm - 4, BHm - 4, C.inkGold)
+    drawStr(g, font, '적용할까요?', BXm + 16, BYm + 11, C.ink, false)
+    drawRightStr(g, font, '확인을 눌러야 실제로 적용돼요', BXm + BWm - 14, BYm + 11, C.inkFaint, false)
+    fillRect(g, BXm + 12, BYm + 26, BWm - 24, 1, C.lineSoft)
+    var sy = BYm + 33
+    for (var ri = 0; ri < rows.length; ri++) {
+      var rr = rows[ri]
+      if (!txStatIcon(g, rr.id, BXm + 14, sy - 2, 14)) fillRect(g, BXm + 16, sy + 1, 8, 8, C.sage)
+      drawStr(g, font, rr.txt, BXm + 33, sy + 1, C.ink, false)
+      sy += 15
+    }
+    fillRect(g, BXm + 12, sy + 2, BWm - 24, 1, C.lineSoft)
+    sy += 8
+    drawStr(g, font, '전투력', BXm + 16, sy + 1, C.inkSoft, false)
+    var cpT = fmtComma(cpPrev.base.total) + ' → ' + fmtComma(cpPrev.total)
+    drawRightStr(g, font, cpT, BXm + BWm - 16, sy + 1, C.sageDeep, false)
+    if (cpPrev.delta > 0) drawRightStr(g, font, '+' + fmtComma(cpPrev.delta), BXm + BWm - 16 - strW(font, cpT) - 8, sy + 1, (0xFF2E7D32 | 0), false)
+    // 버튼 — 취소(베이지) · 확인(올리브 금테)
+    var btnW = 70, btnH = 20, btnY = BYm + BHm - 30
+    var cX = BXm + BWm - 16 - btnW * 2 - 8
+    var oX = BXm + BWm - 16 - btnW
+    var cHov = hit(mx, my, cX, btnY, btnW, btnH)
+    var oHov = hit(mx, my, oX, btnY, btnW, btnH)
+    if (!txNineTex(g, cHov ? 'sb_btn_h' : 'sb_btn_n', cX, btnY, btnW, btnH, 8)) roundRect(g, cX, btnY, btnW, btnH, 4, cHov ? C.cardHi : C.paper, C.line)
+    drawCenterStr(g, font, '취소', cX + btnW / 2, btnY + 5, C.ink, false)
+    if (!txNineTex(g, oHov ? 'sb_btn_ph' : 'sb_btn_p', oX, btnY, btnW, btnH, 8)) roundRect(g, oX, btnY, btnW, btnH, 4, oHov ? C.sageHi : C.sage, C.sageDk)
+    drawCenterStr(g, font, '확인', oX + btnW / 2, btnY + 5, C.cream, false)
+    if (pushClick) pushClick(cX, btnY, btnW, btnH, 'alloc:cancel')
+    if (pushClick) pushClick(oX, btnY, btnW, btnH, 'alloc:confirm')
+  }
+
+  function drawStatsBody(g, font, mx, my, realClick) {
+    var LX = 60, LY = 46, LW = 298, LH = 258
+    var RX = 364, RY = 46, RW = 230, RH = 88
+    var AY = 138, AH = 166
+    var pushClick = allocConfirmOpen ? null : realClick
     if (!txNine(g, 'frame', 'card', LX, LY, LW, LH)) roundRect(g, LX, LY, LW, LH, 6, C.card, C.line)
     if (!txNine(g, 'frame', 'cardHi', RX, RY, RW, RH)) roundRect(g, RX, RY, RW, RH, 6, C.cardHi, C.line)
     if (!txNine(g, 'frame', 'card', RX, AY, RW, AH)) roundRect(g, RX, AY, RW, AH, 6, C.card, C.line)
@@ -1180,23 +1482,26 @@
       if (RCap && RCap.MAX_LEVEL) rpgMaxLevel = Number(RCap.MAX_LEVEL) || 100
     } catch (eCap0) {}
     var isMaxLevel = level >= rpgMaxLevel
+    var jobId = st ? String(st.job || '') : ''
+    var curJob = st ? rpgJobById(jobId) : null
+    var pTotal = pendingTotal()
+    var previewOn = !!st && st.inRrpg && pTotal > 0
 
     // ── 왼쪽 — RPG 레벨 · 경험치 · 스탯 분배 ──
-    if (!txIcon(g, 'crest', LX + 12, LY + 9, 16)) fillRect(g, LX + 16, LY + 13, 8, 8, C.sage)
-    drawStr(g, font, playerName(), LX + 34, LY + 12, C.ink, false)
-    var curJob = st ? rpgJobById(st.job) : null
+    if (!txIcon(g, 'crest', LX + 10, LY + 7, 16)) fillRect(g, LX + 14, LY + 11, 8, 8, C.sage)
+    drawStr(g, font, playerName(), LX + 30, LY + 10, C.ink, false)
     var chipTxt = st ? ('Lv.' + level + (isMaxLevel ? ' MAX' : '') + (curJob ? ' · ' + curJob.label : ' · 무직')) : '불러오는 중'
     var chipW = Math.max(48, strW(font, chipTxt) + 16)
     var chipX = LX + LW - 12 - chipW
-    if (!txNine(g, 'frame', 'well', chipX, LY + 10, chipW, 15)) roundRect(g, chipX, LY + 10, chipW, 15, 3, C.paper, C.line)
-    drawCenterStr(g, font, chipTxt, chipX + chipW / 2, LY + 14, C.sageDeep, false)
-    fillRect(g, LX + 12, LY + 30, LW - 24, 1, C.lineSoft)
+    if (!txNine(g, 'frame', 'well', chipX, LY + 8, chipW, 15)) roundRect(g, chipX, LY + 8, chipW, 15, 3, C.paper, C.line)
+    drawCenterStr(g, font, chipTxt, chipX + chipW / 2, LY + 12, C.sageDeep, false)
+    fillRect(g, LX + 12, LY + 27, LW - 24, 1, C.lineSoft)
 
-    // 경험치 바 (마크 경험치와 분리된 RPG 경험치 · Lv.100 만렙은 최대 레벨 표시)
+    // 경험치 바
     var expTxt = !st ? '불러오는 중' : ((isMaxLevel || need <= 0) ? ('최대 레벨 (Lv.' + rpgMaxLevel + ')') : (exp + ' / ' + need + ' EXP'))
-    drawStr(g, font, 'RPG 경험치', LX + 14, LY + 38, C.inkSoft, false)
-    drawRightStr(g, font, expTxt, LX + LW - 14, LY + 38, C.sageDeep, false)
-    var barX = LX + 14, barY = LY + 52, barW = LW - 28, barH = 9
+    drawStr(g, font, 'RPG 경험치', LX + 12, LY + 31, C.inkSoft, false)
+    drawRightStr(g, font, expTxt, LX + LW - 12, LY + 31, C.sageDeep, false)
+    var barX = LX + 12, barY = LY + 43, barW = LW - 24, barH = 8
     roundRect(g, barX, barY, barW, barH, 3, C.paperDk, C.line)
     var ratio = (need > 0 && !isMaxLevel) ? Math.max(0, Math.min(1, exp / need)) : 1
     if (ratio > 0) {
@@ -1204,52 +1509,65 @@
       fillRect(g, barX + 1, barY + 1, fillW, barH - 2, C.sage)
       fillRect(g, barX + 1, barY + 1, fillW, 2, C.sageHi)
     }
-    if (need > 0 && !isMaxLevel) {
-      drawCenterStr(g, font, Math.floor(ratio * 100) + '%', barX + barW / 2, barY + 1, C.cream, true)
-    } else if (st && isMaxLevel) {
-      drawCenterStr(g, font, 'MAX', barX + barW / 2, barY + 1, C.cream, true)
-    }
+    if (need > 0 && !isMaxLevel) drawCenterStr(g, font, Math.floor(ratio * 100) + '%', barX + barW / 2, barY, C.cream, true)
+    else if (st && isMaxLevel) drawCenterStr(g, font, 'MAX', barX + barW / 2, barY, C.cream, true)
 
-    // 남은 스탯 포인트
-    drawStr(g, font, '남은 스탯 포인트', LX + 14, LY + 70, C.ink, false)
-    var ptTxt = String(points)
-    drawStr(g, font, ptTxt, LX + 14 + strW(font, '남은 스탯 포인트') + 8, LY + 70, points > 0 ? C.inkGold : C.inkFaint, false)
-    if (points > 0) drawRightStr(g, font, '+ 버튼으로 분배', LX + LW - 14, LY + 70, C.inkFaint, false)
+    // 남은 스탯 포인트 (임시 배분 반영)
+    var ptsLeft = Math.max(0, Math.floor(Number(points) || 0) - pTotal)
+    drawStr(g, font, '남은 스탯 포인트', LX + 12, LY + 56, C.ink, false)
+    drawStr(g, font, String(ptsLeft), LX + 12 + strW(font, '남은 스탯 포인트') + 8, LY + 56, ptsLeft > 0 ? C.inkGold : C.inkFaint, false)
+    if (pTotal > 0) drawRightStr(g, font, '임시 +' + pTotal + ' 적용 대기', LX + LW - 12, LY + 56, (0xFF2E7D32 | 0), false)
+    else if (points > 0) drawRightStr(g, font, '+ 버튼으로 분배', LX + LW - 12, LY + 56, C.inkFaint, false)
 
-    // 스탯 4행 + [+] 버튼 — 투자는 자유, 실효값은 소프트캡(10+레벨까지 100%, 이후 50%/25%)
+    // 스탯 4행 — 상시 설명 없음. 라벨 위에 마우스를 올리면 호버 툴팁(1포인트당 상승 효과)
+    var rowY0 = LY + 72
+    var rowH = 26
+    var hoverRow = -1
     for (var i = 0; i < RPG_STAT_ROWS.length; i++) {
       var row = RPG_STAT_ROWS[i]
-      var ry = LY + 88 + i * 27
-      if (i % 2 === 0) fillRect(g, LX + 10, ry - 2, LW - 20, 25, (0x0E506B3E | 0))
-      if (!txStatIcon(g, row.icon, LX + 13, ry + 1, 20)) fillRect(g, LX + 17, ry + 5, 10, 10, C.sage)
-      drawStr(g, font, row.label, LX + 39, ry + 1, C.ink, false)
-      var capC = 10 + level
-      drawStr(g, font, row.desc + ' · ' + capC + ' 초과 50% · ' + (capC * 2) + ' 초과 25%', LX + 40, ry + 13, C.inkFaint, false)
+      var ry = rowY0 + i * rowH
+      if (i % 2 === 0) fillRect(g, LX + 8, ry - 2, LW - 16, 24, (0x0E506B3E | 0))
+      if (!txStatIcon(g, row.icon, LX + 12, ry + 1, 20)) fillRect(g, LX + 16, ry + 5, 10, 10, C.sage)
+      var sLabel = statLabelOf(jobId, row.id)
+      drawStr(g, font, sLabel, LX + 36, ry + 4, C.ink, false)
+      var pv = pendingOf(row.id)
+      if (pv > 0) drawStr(g, font, '+' + pv, LX + 36 + strW(font, sLabel) + 6, ry + 4, (0xFF2E7D32 | 0), false)
       var val = st ? Number(st[row.id] || 0) : 0
       var eff = effectiveStatOf(val, level)
-      var valTxt = eff === val ? String(val) : (val + ' → ' + eff)
-      drawRightStr(g, font, valTxt, LX + LW - 44, ry + 4, C.sageDeep, false)
-      var btnX = LX + LW - 36, btnY = ry + 1, btnS = 20
-      var btnOn = !!st && points > 0
-      var btnHover = btnOn && hit(mx, my, btnX, btnY, btnS, btnS)
-      roundRect(g, btnX, btnY, btnS, btnS, 4, btnHover ? C.sageHi : (btnOn ? C.sage : C.paperDk), btnOn ? C.sageDk : C.lineSoft)
-      drawCenterStr(g, font, '+', btnX + btnS / 2, btnY + 5, btnOn ? C.cream : C.inkFaint, false)
-      if (btnOn && pushClick) pushClick(btnX, btnY, btnS, btnS, 'rpg:alloc:' + row.id)
+      var valTxt = st ? (eff === val ? String(val) : (val + ' → ' + eff)) : '-'
+      // [-][+] 버튼 자리 — value 는 버튼 왼쪽에 오른쪽 정렬
+      var minusX = LX + LW - 46, plusX = LX + LW - 24, btnY = ry + 2, btnS = 19
+      drawRightStr(g, font, valTxt, minusX - 5, ry + 4, C.sageDeep, false)
+      if (st) {
+        var minusOn = pv > 0
+        var minusHov = minusOn && hit(mx, my, minusX, btnY, btnS, btnS)
+        if (!txBlit(g, minusHov ? 'sb_minus_h' : (minusOn ? 'sb_minus_n' : 'sb_minus_d'), minusX, btnY, btnS, btnS, 0, 0, 48, 48)) {
+          roundRect(g, minusX, btnY, btnS, btnS, 4, minusOn ? C.paper : C.paperDk, C.lineSoft)
+          drawCenterStr(g, font, '−', minusX + btnS / 2, btnY + 4, minusOn ? C.ink : C.inkFaint, false)
+        }
+        if (minusOn && pushClick) pushClick(minusX, btnY, btnS, btnS, 'alloc:sub:' + row.id)
+        var plusOn = ptsLeft > 0
+        var plusHov = plusOn && hit(mx, my, plusX, btnY, btnS, btnS)
+        if (!txBlit(g, plusHov ? 'sb_plus_h' : (plusOn ? 'sb_plus_n' : 'sb_plus_d'), plusX, btnY, btnS, btnS, 0, 0, 48, 48)) {
+          roundRect(g, plusX, btnY, btnS, btnS, 4, plusHov ? C.sageHi : (plusOn ? C.sage : C.paperDk), plusOn ? C.sageDk : C.lineSoft)
+          drawCenterStr(g, font, '+', plusX + btnS / 2, btnY + 4, plusOn ? C.cream : C.inkFaint, false)
+        }
+        if (plusOn && pushClick) pushClick(plusX, btnY, btnS, btnS, 'alloc:add:' + row.id)
+      }
+      if (!allocConfirmOpen && st && hit(mx, my, LX + 8, ry - 2, LW - 58, 24)) hoverRow = i
     }
 
-    // ── 직업 (처음 한 번만 선택 — 이미 정해졌으면 현재 직업 요약만) ──
-    fillRect(g, LX + 12, LY + 196, LW - 24, 1, C.lineSoft)
+    // ── 직업 · 전직 · 적용 버튼 ──
+    fillRect(g, LX + 12, LY + 179, LW - 24, 1, C.lineSoft)
     var jobDefs = rpgJobDefs()
     var jobTitle = '직업' + (curJob ? ' · ' + curJob.label + ' (' + curJob.role + ')' : ' · 아직 없음')
-    drawStr(g, font, jobTitle, LX + 14, LY + 201, C.ink, false)
-    if (!curJob && st) drawRightStr(g, font, '처음 한 번만 선택', LX + LW - 14, LY + 201, C.inkFaint, false)
+    drawStr(g, font, jobTitle, LX + 12, LY + 183, C.ink, false)
+    if (!curJob && st) drawRightStr(g, font, '처음 한 번만 선택', LX + LW - 12, LY + 183, C.inkFaint, false)
     if (curJob) {
-      // 직업이 이미 정해졌으면 직업 버튼 줄은 그리지 않는다 — 현재 직업 요약 + 전직 줄만 남긴다
-      drawStr(g, font, fit(font, '패시브: ' + curJob.passive, LW - 28), LX + 14, LY + 215, C.inkSoft, false)
-      // ── 전직 줄 — 누르면 전직 8종 창(advance)이 열린다 ──
+      drawStr(g, font, fit(font, '패시브: ' + curJob.passive, LW - 28), LX + 12, LY + 197, C.inkSoft, false)
       var advNow = rpgAdvOfState(st)
       var advUnlocked = !!(st && st.advUnlocked)
-      var advBarX = LX + 12, advBarY = LY + 227, advBarW = LW - 24, advBarH = 17
+      var advBarX = LX + 12, advBarY = LY + 209, advBarW = LW - 24, advBarH = 17
       var advHov = st && hit(mx, my, advBarX, advBarY, advBarW, advBarH)
       var advLine = ''
       var advCol = C.inkSoft
@@ -1268,14 +1586,14 @@
       drawRightStr(g, font, advNow ? '변경 ›' : '보기 ›', advBarX + advBarW - 6, advBarY + 4, C.sageDeep, false)
       if (st && pushClick) pushClick(advBarX, advBarY, advBarW, advBarH, 'rpg:advopen')
     } else {
-      drawStr(g, font, fit(font, '안전지대에서 직업을 고르면 Lv.1 기본 무기를 받아요', LW - 28), LX + 14, LY + 213, C.inkFaint, false)
-      var jobBtnW = 58, jobBtnH = 18, jobGap = 5
-      var jobBtnY = LY + LH - 24
+      drawStr(g, font, fit(font, '안전지대에서 직업을 고르면 Lv.1 기본 무기를 받아요', LW - 28), LX + 12, LY + 197, C.inkFaint, false)
+      var jobBtnW = 62, jobBtnH = 18, jobGap = 5
+      var jobBtnY = LY + 211
       for (var ji = 0; ji < jobDefs.length; ji++) {
         var jd = jobDefs[ji]
         var jx = LX + 12 + ji * (jobBtnW + jobGap)
         var confirming = rpgJobConfirmId === jd.id && (nowMs() - rpgJobConfirmAt < 3000)
-        var jobOn = !!st   // 이 줄은 직업이 없을 때만 그린다 (직업이 생기면 초기화권으로만 변경)
+        var jobOn = !!st
         var jobHover = jobOn && hit(mx, my, jx, jobBtnY, jobBtnW, jobBtnH)
         roundRect(g, jx, jobBtnY, jobBtnW, jobBtnH, 3,
           confirming ? C.inkGold : (jobHover ? C.cardHi : C.paper),
@@ -1285,23 +1603,42 @@
         if (jobOn && pushClick) pushClick(jx, jobBtnY, jobBtnW, jobBtnH, 'rpg:job:' + jd.id)
       }
     }
+    // [되돌리기] [적용] — 고퀄 버튼 판(9조각 텍스처) · 적용은 확인 모달을 거친다
+    var actY = LY + 235, actH = 19, actW = 70
+    var revertX = LX + 12, applyX = LX + LW - 12 - actW
+    var revertOn = pTotal > 0
+    var applyOn = pTotal > 0 && !!st
+    var rvHov = revertOn && hit(mx, my, revertX, actY, actW, actH)
+    if (!txNineTex(g, rvHov ? 'sb_btn_h' : (revertOn ? 'sb_btn_n' : 'sb_btn_d'), revertX, actY, actW, actH, 8)) {
+      roundRect(g, revertX, actY, actW, actH, 4, rvHov ? C.cardHi : (revertOn ? C.paper : C.paperDk), revertOn ? C.line : C.lineSoft)
+    }
+    drawCenterStr(g, font, '되돌리기', revertX + actW / 2, actY + 5, revertOn ? C.ink : C.inkFaint, false)
+    if (revertOn && pushClick) pushClick(revertX, actY, actW, actH, 'alloc:reset')
+    var apHov = applyOn && hit(mx, my, applyX, actY, actW, actH)
+    if (!txNineTex(g, apHov ? 'sb_btn_ph' : (applyOn ? 'sb_btn_p' : 'sb_btn_d'), applyX, actY, actW, actH, 8)) {
+      roundRect(g, applyX, actY, actW, actH, 4, apHov ? C.sageHi : (applyOn ? C.sage : C.paperDk), applyOn ? C.sageDk : C.lineSoft)
+    }
+    drawCenterStr(g, font, '적용', applyX + actW / 2, actY + 5, applyOn ? C.cream : C.inkFaint, false)
+    if (applyOn && pushClick) pushClick(applyX, actY, actW, actH, 'alloc:open')
 
-    // ── 오른쪽 위 — 전투력 엠블럼 카드 (장비 + 스탯 + 레벨) ──
-    //   공식·숫자는 보스 던전 '내 전투력'(RpgBossSpore_Shared powerOf)과 같다:
-    //     전투력 = 공격력 × 280 + 방어력 × 90 + 레벨 × 60
-    var cp = combatPowerOf(st)
-    if (!txStatIcon(g, 'power', RX + 13, RY + 11, 42)) roundRect(g, RX + 16, RY + 14, 36, 36, 10, C.sage, C.sageDk)
-    drawTextScaled(g, font, '전투력', RX + 62, RY + 12, 1.25, C.inkGold, false)
+    // ── 오른쪽 위 — 전투력 엠블럼 카드 (장비 + 스탯 + 레벨 · 적용 전 변화량 미리보기) ──
+    var cpPrev = combatPowerPreview(st)
+    var cp = cpPrev.base
+    if (!txStatIcon(g, 'power', RX + 10, RY + 9, 40)) roundRect(g, RX + 13, RY + 12, 34, 34, 10, C.sage, C.sageDk)
+    drawTextScaled(g, font, '전투력', RX + 56, RY + 9, 1.2, C.inkGold, false)
     var cpTxt = fmtComma(cp.total)
-    var cpScale = 2.4
+    var cpScale = 2.25
     var cpW = strW(font, cpTxt) * cpScale
-    drawTextScaled(g, font, cpTxt, RX + RW - 14 - cpW, RY + 25, cpScale, C.ink, false)
-
+    drawTextScaled(g, font, cpTxt, RX + RW - 12 - cpW, RY + 20, cpScale, C.ink, false)
+    if (previewOn && cpPrev.delta > 0) {
+      drawRightStr(g, font, '+' + fmtComma(cpPrev.delta), RX + RW - 12, RY + 41, (0xFF2E7D32 | 0), false)
+      drawRightStr(g, font, '▲', RX + RW - 12 - strW(font, '+' + fmtComma(cpPrev.delta)) - 4, RY + 41, (0xFF2E7D32 | 0), false)
+    }
     // 몫: 장비 · 스탯 · 레벨
-    var pbX = RX + 8, pbY = RY + 56, pbW = RW - 16, pbH = 30
+    var pbX = RX + 8, pbY = RY + 55, pbW = RW - 16, pbH = 28
     fillRect(g, pbX, pbY, pbW, pbH, (0x1F506B3E | 0))
     boxBorder(g, pbX, pbY, pbW, pbH, (0x556E6654 | 0))
-    var colW = 69
+    var colW = Math.floor(pbW / 3)
     var parts = [
       { label: '장비', value: cp.gear },
       { label: '스탯', value: cp.stat },
@@ -1311,31 +1648,68 @@
       var pcx = pbX + colW * pi + Math.floor(colW / 2)
       if (pi > 0) fillRect(g, pbX + colW * pi, pbY + 5, 1, pbH - 10, (0x556E6654 | 0))
       drawCenterStr(g, font, parts[pi].label, pcx, pbY + 4, C.inkSoft, false)
-      drawCenterStr(g, font, fmtComma(parts[pi].value), pcx, pbY + 15, C.sageDeep, false)
+      drawCenterStr(g, font, fmtComma(parts[pi].value), pcx, pbY + 14, C.sageDeep, false)
     }
 
-    // ── 오른쪽 아래 — 능력치 (직업 스킬 설명은 없앴다 · 2026-12-24) ──
-    if (!txStatIcon(g, 'ability', RX + 12, AY + 8, 18)) fillRect(g, RX + 16, AY + 12, 8, 8, C.sage)
-    drawStr(g, font, '능력치', RX + 35, AY + 11, C.ink, false)
+    // ── 오른쪽 아래 — 능력치 2열 그리드 (기본 4 + 세부 전투 수치 4 + 마나) ──
+    if (!txStatIcon(g, 'ability', RX + 10, AY + 7, 18)) fillRect(g, RX + 14, AY + 11, 8, 8, C.sage)
+    drawStr(g, font, '능력치', RX + 32, AY + 10, C.ink, false)
     var rpgOn = !!(st && st.inRrpg)
-    drawRightStr(g, font, rpgOn ? 'RRPG 차원 적용 중' : '생활 월드 · 효과 없음', RX + RW - 12, AY + 11, rpgOn ? C.sageDeep : C.inkFaint, false)
-    fillRect(g, RX + 12, AY + 26, RW - 24, 1, C.lineSoft)
+    drawRightStr(g, font, rpgOn ? 'RRPG 차원 적용 중' : '생활 월드 · 효과 없음', RX + RW - 10, AY + 10, rpgOn ? C.sageDeep : C.inkFaint, false)
+    fillRect(g, RX + 10, AY + 26, RW - 20, 1, C.lineSoft)
 
-    var abRows = []
-    for (var ai = 0; ai < STAT_ROWS.length; ai++) abRows.push(STAT_ROWS[ai])
-    if (st && st.manaMax > 0) abRows.push({ label: '마나', key: 'MANA', digits: 0, icon: 'mana' })
-    var abStep = abRows.length > 6 ? 16 : 18
-    for (var bi = 0; bi < abRows.length; bi++) {
-      var ab = abRows[bi]
-      var ay2 = AY + 31 + bi * abStep
-      if (bi % 2 === 0) fillRect(g, RX + 8, ay2 - 2, RW - 16, abStep - 1, (0x0E506B3E | 0))
-      if (!txStatIcon(g, ab.icon, RX + 12, ay2 - 2, 16)) fillRect(g, RX + 16, ay2 + 2, 8, 8, C.sage)
-      drawStr(g, font, ab.label, RX + 33, ay2 + 1, C.inkSoft, false)
-      var abTxt = ''
-      if (ab.key === 'MANA') abTxt = Math.floor(Number(st.mana) || 0) + ' / ' + st.manaMax
-      else abTxt = fmtAttr(statValOf(ab, st), ab.digits)
-      drawRightStr(g, font, abTxt, RX + RW - 12, ay2 + 1, C.sageDeep, false)
+    var efNow = st ? statEffectsFor(st, statsPlain(st)) : zeroEffects()
+    var efNext = st ? statEffectsFor(st, statsWithPending(st)) : zeroEffects()
+    var cellX0 = RX + 8, cellW = Math.floor((RW - 16) / 2), cellH = 28, gridY = AY + 30
+    var gridRows = [
+      [STAT_ROWS[0], STAT_ROWS[4]],
+      [STAT_ROWS[1], STAT_ROWS[5]],
+      [STAT_ROWS[2], STAT_ROWS[6]],
+      [STAT_ROWS[3], STAT_ROWS[7]]
+    ]
+    for (var gr = 0; gr < gridRows.length; gr++) {
+      for (var gc = 0; gc < 2; gc++) {
+        var ab = gridRows[gr][gc]
+        var cx0 = cellX0 + gc * cellW
+        var gy = gridY + gr * cellH
+        if ((gr + gc) % 2 === 0) fillRect(g, cx0 + 1, gy - 1, cellW - 2, cellH - 2, (0x0E506B3E | 0))
+        if (!txStatIcon(g, ab.icon, cx0 + 3, gy + 4, 17)) fillRect(g, cx0 + 6, gy + 7, 10, 10, C.sage)
+        drawStr(g, font, ab.label, cx0 + 23, gy + 2, C.inkSoft, false)
+        var cell = abilityCellOf(ab, st, efNow, efNext, previewOn)
+        var dCol = cell.delta && cell.delta.charAt(0) === '-' ? C.red : (0xFF2E7D32 | 0)
+        if (previewOn && cell.delta) {
+          drawRightStr(g, font, cell.delta, cx0 + cellW - 4, gy + 13, dCol, false)
+          drawRightStr(g, font, cell.txt, cx0 + cellW - 4 - strW(font, cell.delta) - 4, gy + 13, C.sageDeep, false)
+        } else {
+          drawRightStr(g, font, cell.txt, cx0 + cellW - 4, gy + 13, C.sageDeep, false)
+        }
+      }
     }
+    // 마나 — 마나를 쓰는 직업만 한 줄 더 (2열 그리드 아래 전체 폭)
+    if (st && st.manaMax > 0) {
+      var manaAb = { label: '마나', fmt: 'mana', icon: 'mana' }
+      var my2 = gridY + 4 * cellH + 2
+      fillRect(g, RX + 8, my2 - 1, RW - 16, 20, (0x0E506B3E | 0))
+      if (!txStatIcon(g, 'mana', RX + 11, my2 + 1, 17)) fillRect(g, RX + 14, my2 + 4, 10, 10, C.sage)
+      drawStr(g, font, '마나', RX + 31, my2 + 4, C.inkSoft, false)
+      var mCell = abilityCellOf(manaAb, st, efNow, efNext, previewOn)
+      if (previewOn && mCell.delta) {
+        drawRightStr(g, font, mCell.delta, RX + RW - 12, my2 + 4, (0xFF2E7D32 | 0), false)
+        drawRightStr(g, font, mCell.txt, RX + RW - 12 - strW(font, mCell.delta) - 5, my2 + 4, C.sageDeep, false)
+      } else {
+        drawRightStr(g, font, mCell.txt, RX + RW - 12, my2 + 4, C.sageDeep, false)
+      }
+    }
+
+    // ── 호버 툴팁 (스탯 행 위에 마우스를 올리면 · 맨 위 레이어) ──
+    if (hoverRow >= 0 && st) {
+      var hRow = RPG_STAT_ROWS[hoverRow]
+      var hTop = rowY0 + hoverRow * rowH - 2
+      drawStatTooltip(g, font, hRow, st, level, LX + 150, hTop, hTop + 24)
+    }
+
+    // ── 적용 확인 모달 (맨 위 레이어) ──
+    if (allocConfirmOpen && st) drawAllocModal(g, font, st, mx, my, realClick)
   }
 
   // ══════════════════════════════════════════════════════════════
@@ -1459,11 +1833,17 @@
     drawCenterStr(g, font, curTxt, curX + curW / 2, BY + 11, JC.sageDeep, false)
     fillRect(g, BX + 12, BY + 26, BW - 24, 1, JC.lineSoft)
 
-    // 해금 안내 배너
+    // 해금 안내 배너 — 2026-12-24: 첫 전직은 무료 · 이미 전직한 뒤 바꿀 때는 전직 변경권 1장 필요
+    var tickets = Math.max(0, Math.floor(Number(st && st.advTickets) || 0))
     var banX = BX + 12, banY = BY + 30, banW = BW - 24, banH = 17
     if (unlocked) {
       roundRect(g, banX, banY, banW, banH, 3, (0x2E4E7A3A | 0), JC.sage)
-      drawStr(g, font, '전직 해금 완료 — 현재 직업(' + (curJob ? curJob.label : '-') + ')의 전직 2가지 중 하나를 고르세요', banX + 8, banY + 4, JC.sageDeep, false)
+      if (advNow) {
+        drawStr(g, font, '전직 변경 — 다른 전직으로 바꾸려면 전직 변경권 1장이 필요해요', banX + 8, banY + 4, JC.sageDeep, false)
+        drawRightStr(g, font, '전직 변경권 ' + tickets + '장 보유', banX + banW - 8, banY + 4, tickets > 0 ? JC.sageDeep : JC.red, false)
+      } else {
+        drawStr(g, font, '전직 해금 완료 — 첫 전직은 무료! 현재 직업(' + (curJob ? curJob.label : '-') + ')의 전직 2가지 중 하나를 고르세요', banX + 8, banY + 4, JC.sageDeep, false)
+      }
     } else {
       roundRect(g, banX, banY, banW, banH, 3, JC.card, JC.line)
       drawStr(g, font, rpgAdvUnlockHint(), banX + 8, banY + 4, JC.red, false)
@@ -1500,7 +1880,7 @@
         if (!isCurJob) accent = (0x66000000 | accent) | 0
         fillRect(g, x + 3, y + 3, cardW - 6, 2, accent)
         drawStr(g, font, adv.label, x + 7, y + 8, isCurJob ? JC.ink : JC.inkFaint, false)
-        var badge = isNow ? '현재' : (isCurJob ? (unlocked ? '가능' : '잠김') : '다른 직업')
+        var badge = isNow ? '현재' : (isCurJob ? (unlocked ? (advNow ? '변경' : '가능') : '잠김') : '다른 직업')
         drawRightStr(g, font, badge, x + cardW - 7, y + 9, isNow ? JC.sageDeep : (isCurJob && unlocked ? JC.sageDeep : JC.inkFaint), false)
         drawStr(g, font, fit(font, adv.weapon + ' · ' + adv.role, cardW - 14), x + 7, y + 20, isCurJob ? JC.inkSoft : JC.inkFaint, false)
         var dlines = wrapText(font, adv.desc, cardW - 14)
@@ -1519,9 +1899,12 @@
     else if (selDef) {
       if (selDef.id === (advNow ? advNow.id : '')) { notice = '이미 ' + selDef.label + ' 전직이에요.'; noticeCol = JC.red }
       else if (selDef.job !== curJobId) { notice = '지금 직업의 전직이 아니에요.'; noticeCol = JC.red }
-      else { notice = selDef.label + ' 전직으로 확정 — 한 번 더 누르세요 (자유롭게 변경 가능)'; noticeCol = JC.ink }
-    } else if (advNow) { notice = '현재 전직: ' + advNow.label + ' — 다른 전직 카드를 눌러 변경할 수 있어요'; noticeCol = JC.inkSoft }
-    else { notice = '같은 직업의 전직 카드를 고르세요'; noticeCol = JC.inkSoft }
+      else if (advNow) {
+        if (tickets < 1) { notice = '전직 변경권이 필요합니다. (보유 0장 — 전직 변경권 1장 필요)'; noticeCol = JC.red }
+        else { notice = selDef.label + ' 전직으로 변경 — 전직 변경권 1장을 사용합니다 (보유 ' + tickets + '장)'; noticeCol = JC.ink }
+      } else { notice = selDef.label + ' 전직으로 확정 — 한 번 더 누르세요 (첫 전직 무료)'; noticeCol = JC.ink }
+    } else if (advNow) { notice = '현재 전직: ' + advNow.label + ' — 다른 전직으로 변경하려면 전직 변경권 1장이 필요해요'; noticeCol = JC.inkSoft }
+    else { notice = '같은 직업의 전직 카드를 고르세요 (첫 전직은 무료)'; noticeCol = JC.inkSoft }
     drawStr(g, font, fit(font, notice, 420), BX + 14, BY + BH - 22, noticeCol, false)
     var btnW = 58, btnH = 18, btnX = BX + BW - 14 - btnW, btnY = BY + BH - 27
     var bh2 = hit(mx, my, btnX, btnY, btnW, btnH)
@@ -1633,6 +2016,7 @@
   function closeScreenNow() {
     try { mc.setScreen(null) } catch (e) {}
     if (currentScreen) currentScreen = null
+    pendingClear()   // 적용하지 않은 임시 배분은 화면을 닫으면 버린다
   }
 
   function openContinentMap() {
@@ -1868,6 +2252,9 @@
         }
       } catch (eSkill) { console.error(logTag + '스킬 화면 열기 실패: ' + eSkill) }
     }
+    if (kd !== 'stats') pendingClear()
+    if (kd === 'advance') rpgAdvConfirmId = ''
+    if (kd === 'stats' && reuseScreenFor(kd)) allocConfirmOpen = false
     if (kd === 'stats' || kd === 'jobreset' || kd === 'advance') { try { rpgRequest('sync', '') } catch (eSync) {} }
     if (kd !== 'menu' && kd !== 'stats' && kd !== 'skill' && kd !== 'codex' && kd !== 'rules' && kd !== 'keys' && kd !== 'jobreset' && kd !== 'advance') kd = 'menu'
     // 같은 메뉴 화면이 이미 열려 있으면 새로 만들지 않고 종류만 바꾼다 (탭 전환 깜빡임 방지)
@@ -1907,8 +2294,9 @@
             drawHeader(g, font, k, vmx, vmy, pushClick)
             drawAdvanceBody(g, font, vmx, vmy, pushClick)
           } else {
-            drawDock(g, font, activeTabOf(k), vmx, vmy, pushClick)
-            drawHeader(g, font, k, vmx, vmy, pushClick)
+            var chromeClick = (k === 'stats' && allocConfirmOpen) ? null : pushClick
+            drawDock(g, font, activeTabOf(k), vmx, vmy, chromeClick)
+            drawHeader(g, font, k, vmx, vmy, chromeClick)
             if (k === 'menu') drawMenuBody(g, font, vmx, vmy, pushClick)
             else if (k === 'stats') drawStatsBody(g, font, vmx, vmy, pushClick)
             else if (k === 'skill') drawSkillFallbackBody(g, font)
@@ -1950,7 +2338,22 @@
             }
             if (act.indexOf('card:') === 0) { doCard(act.substring(5)); return true }
             if (act.indexOf('set:') === 0) { toggleSetting(act.substring(4)); return true }
-            if (act.indexOf('rpg:alloc:') === 0) { playSfxSet('click'); rpgRequest('alloc', act.substring(10)); return true }
+            if (act.indexOf('alloc:add:') === 0) { playSfxSet('click'); pendingAdd(act.substring(10), rpgState()); return true }
+            if (act.indexOf('alloc:sub:') === 0) { playSfxSet('click'); pendingSub(act.substring(10)); return true }
+            if (act === 'alloc:reset') { playSfxSet('tab'); pendingClear(); return true }
+            if (act === 'alloc:open') {
+              if (pendingTotal() > 0) { playSfxSet('click'); allocConfirmOpen = true }
+              return true
+            }
+            if (act === 'alloc:cancel') { playSfxSet('tab'); allocConfirmOpen = false; return true }
+            if (act === 'alloc:confirm') {
+              playSfxSet('click')
+              if (pendingTotal() > 0) {
+                rpgRequest('alloc_batch', pendingPayload())
+              }
+              pendingClear()
+              return true
+            }
             if (act.indexOf('rpg:job:') === 0) {
               playSfxSet('click')
               var jobId = act.substring(8)
@@ -1993,6 +2396,7 @@
 
       keyPressed(keyCode, scanCode, modifiers) {
         if (keyCode === 256) {
+          if (allocConfirmOpen) { allocConfirmOpen = false; return true }   // ESC = 확인 모달 닫기
           if ((this.__menuKind || '') === 'jobreset') closeJobReset()   // ESC = 취소(초기화권 미소모)
           else closeScreenNow()
           return true
@@ -2050,7 +2454,9 @@
       windowRect: function () { return { x: WX, y: 0, w: WW, h: WH } },
       dockY: function () { return DOCK_Y },
       dockMenuY: function () { return DOCK_MENU_Y },
-      dockRect: function (i) { return dockRect(i) }
+      dockRect: function (i) { return dockRect(i) },
+      pending: function () { return { str: pendingOf('str'), vit: pendingOf('vit'), agi: pendingOf('agi'), luk: pendingOf('luk'), total: pendingTotal(), modal: allocConfirmOpen } },
+      clearPending: function () { pendingClear() }
     }
   } catch (eCl) {
     console.error(logTag + '다리 연결 실패: ' + eCl)
