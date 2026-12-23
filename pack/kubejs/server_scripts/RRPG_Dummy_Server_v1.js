@@ -41,8 +41,8 @@
   var W = (typeof global !== 'undefined' && global) ? global.RRPGWorld : null
   var TAG = '[RRPG허수아비]'
   var DIM = 'kubejs:rrpg'
-  var VILLAGE_X = (W && W.STARTER && W.STARTER.village) ? Number(W.STARTER.village.x) : -520
-  var VILLAGE_Z = (W && W.STARTER && W.STARTER.village) ? Number(W.STARTER.village.z) : 420
+  var VILLAGE_X = (W && W.STARTER && W.STARTER.village) ? Number(W.STARTER.village.x) : -1000
+  var VILLAGE_Z = (W && W.STARTER && W.STARTER.village) ? Number(W.STARTER.village.z) : 540
   var TOP_Y = (W && typeof W.TOP_Y === 'number') ? Number(W.TOP_Y) : 64
   // 훈련 허수아비 자리 — 안전구역 섬(모험가 마을) 북쪽 훈련장 (STARTER.safeIsland.dummy: 중심에서 0, -22)
   var DUMMY_DEF = (W && W.STARTER && W.STARTER.safeIsland && W.STARTER.safeIsland.dummy) ? W.STARTER.safeIsland.dummy : { dx: 0, dz: -22 }

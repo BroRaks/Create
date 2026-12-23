@@ -43,7 +43,7 @@
 //   모든 *_leaves 블록은 rrpgState() 가 자동으로 persistent=true 상태로 바꿔 배치한다 — 시간이 지나도 사라지지 않는다.
 //
 // ── 명령어 (대소문자 모두 등록) ───────────────────────────────
-//   /RRPG, /rrpg, /모험차원  -> RRPG 차원 안전구역 섬 「모험가 마을」 중앙 광장(-520,420)으로 이동 (떠나기 전 위치 기억)
+//   /RRPG, /rrpg, /모험차원  -> RRPG 차원 안전구역 섬 「모험가 마을」 중앙 광장(-1000,540)으로 이동 (떠나기 전 위치 기억)
 //   /생활월드                -> 떠나기 전 위치로 복귀 (기록이 없으면 오버월드 지표면)
 //   /RRPG재생성, /rrpg재생성 -> OP 전용. 시작 섬을 분할 생성으로 처음부터 다시 만든다
 //
@@ -59,20 +59,26 @@ var RRPG_TOP_Y = 64
 var RRPG_SAFE_RADIUS = 38
 var RRPG_RADIUS = 580
 var RRPG_SCAN_R = 640
-var RRPG_VILLAGE_X = -520
-var RRPG_VILLAGE_Z = 420
+// 안전구역 섬(모험가 마을) — 2026-12-23 v9 서남쪽 외해(-1000, 540). 본섬과는 최소 약 490블록 바다 간격
+var RRPG_VILLAGE_X = -1000
+var RRPG_VILLAGE_Z = 540
 // 별도 안전구역 섬(모험가 마을) — RRPG_World_Shared STARTER.safeIsland 로 덮어쓴다
 var RRPG_SAFE_ISLAND = {
-  x: -520, z: 420, r: 40, edgeWobble: 1.8, shore: 2.5, plazaR: 7,
+  x: -1000, z: 540, r: 44, minR: 36, maxR: 60, seed: 9173, edgeWobble: 1.8, shore: 2.5, scanR: 66, shelf: 2.5,
+  inset: { cx: 86, cy: 944, scale: 1.0, radius: 62 },
+  legacySpots: [{ x: -520, z: 420, r: 46 }],
+  plazaR: 7,
   portal: { dx: 28, dz: 0 }, homePortal: { dx: -28, dz: 0 }, gate: { x: -382, z: 330 },
   fountain: { dx: 0, dz: 25, basinR: 3.2, plazaR: 5.5 },
   dummy: { dx: 0, dz: -22, yard: { x0: -6, x1: 6, z0: -27, z1: -18 } },
-  roads: [], houses: [], lamps: [], benches: [], trees: [], flowers: [], signs: []
+  roads: [], houses: [], lamps: [], benches: [], trees: [], flowers: [], signs: [], rocks: []
 }
-// 안전구역 섬 생성 스캔 반경 (육지 40 + 가장자리 물결 + 여유)
-var RRPG_SAFE_SCAN = 44
-var RRPG_BUILT_KEY = 'rrpg_built_v8'
-var RRPG_LEGACY_BUILT_KEY = 'rrpg_built_v7'
+// 안전구역 섬 생성 스캔 반경 (자연형 섬 최대 반경 60 + 물가 모래톱 2.5 + 여유)
+var RRPG_SAFE_SCAN = 66
+// 시작 섬 생성 완료 표식 — v9(외해 안전구역 섬 + 자연형 비대칭 섬 모양 + 본섬 4구역)
+var RRPG_BUILT_KEY = 'rrpg_built_v9'
+var RRPG_LEGACY_BUILT_KEY = 'rrpg_built_v8'       // v8(근거리 별도 섬 -520,420) → 안전구역 섬만 새 위치로 재생성
+var RRPG_LEGACY7_BUILT_KEY = 'rrpg_built_v7'     // v7 이하(옛 남서 반도 광장) → 시작 섬 전체 재생성
 var RRPG_LEGACY6_BUILT_KEY = 'rrpg_built_v6'
 var RRPG_LEGACY5_BUILT_KEY = 'rrpg_built_v5'
 var RRPG_LEGACY4_BUILT_KEY = 'rrpg_built_v4'
@@ -96,6 +102,7 @@ if (RRPG_W && RRPG_W.STARTER) {
   RRPG_VILLAGE_Z = RRPG_W.STARTER.village.z
   if (RRPG_W.STARTER.safeIsland) RRPG_SAFE_ISLAND = RRPG_W.STARTER.safeIsland
   if (typeof RRPG_W.SAFE_R === 'number') RRPG_SAFE_RADIUS = RRPG_W.SAFE_R
+  if (typeof RRPG_SAFE_ISLAND.scanR === 'number') RRPG_SAFE_SCAN = RRPG_SAFE_ISLAND.scanR
   if (RRPG_W.STARTER_BUILT_KEY) RRPG_BUILT_KEY = RRPG_W.STARTER_BUILT_KEY
   if (RRPG_W.STARTER_LEGACY_BUILT_KEY) RRPG_LEGACY_BUILT_KEY = RRPG_W.STARTER_LEGACY_BUILT_KEY
 } else {
@@ -345,7 +352,7 @@ function rrpgOnSafeIslandLand(x, z, margin) {
     try { return !!RRPG_W.inSafeIsland(x, z, margin || 0) } catch (e0) {}
   }
   var dx = x - RRPG_VILLAGE_X, dz = z - RRPG_VILLAGE_Z
-  var r = (RRPG_SAFE_ISLAND.r || 40) + (margin || 0)
+  var r = (RRPG_SAFE_ISLAND.r || 44) + (margin || 0)
   return dx * dx + dz * dz <= r * r
 }
 
@@ -1290,6 +1297,38 @@ function rrpgFullClearCmds() {
       cmds.push('fill ' + xs[xi] + ' 38 ' + z + ' ' + xe[xi] + ' 100 ' + z1 + ' minecraft:air')
     }
   }
+  // 안전구역 섬은 본섬에서 멀리 떨어진 외해(-1000,540)에 따로 있다 — 가운데 빈 바다는 비우지 않고
+  // 본섬 영역 명령에 안전구역 섬 영역 명령만 이어 붙인다 (서버 부하·소요시간 폭증 방지)
+  var extra = rrpgSafeIslandClearCmds()
+  for (var k = 0; k < extra.length; k++) cmds.push(extra[k])
+  return cmds
+}
+
+// 안전구역 섬 영역 비우기 — fill 한도 32,768블록 이하로 쪼갠 원형 밴드
+function rrpgSafeCircleClearCmds(cx, cz, R) {
+  var cmds = []
+  for (var z = Math.floor(cz - R); z <= Math.ceil(cz + R); z += 3) {
+    var z1 = Math.min(Math.ceil(cz + R), z + 2)
+    var mz = Math.max(Math.abs(z - cz), Math.abs(z1 - cz))
+    if (mz >= R) continue
+    var half = Math.floor(Math.sqrt(R * R - mz * mz))
+    if (half <= 0) continue
+    cmds.push('fill ' + Math.floor(cx - half) + ' 38 ' + z + ' ' + Math.ceil(cx + half) + ' 100 ' + z1 + ' minecraft:air')
+  }
+  return cmds
+}
+// 안전구역 섬(모험가 마을) 영역 비우기 명령 — 새 자리(외해) + v8까지 쓰던 옛 자리(-520,420)
+//   · 옛 자리는 반경 46 원형으로 새 본섬 해안(최소 59블록 밖)을 건드리지 않는다
+function rrpgSafeIslandClearCmds() {
+  var cmds = []
+  var spots = []
+  spots.push({ x: RRPG_VILLAGE_X, z: RRPG_VILLAGE_Z, r: RRPG_SAFE_SCAN + 4 })
+  var old = RRPG_SAFE_ISLAND.legacySpots || []
+  for (var i = 0; i < old.length; i++) spots.push({ x: old[i].x, z: old[i].z, r: old[i].r || 46 })
+  for (var s = 0; s < spots.length; s++) {
+    var more = rrpgSafeCircleClearCmds(spots[s].x, spots[s].z, spots[s].r)
+    for (var k = 0; k < more.length; k++) cmds.push(more[k])
+  }
   return cmds
 }
 
@@ -1304,6 +1343,36 @@ function rrpgForceloadAll(server, add) {
       var z1 = z0 + 223
       rrpgCmd(server, 'forceload ' + tag + ' ' + x0 + ' ' + z0 + ' ' + x1 + ' ' + z1)
     }
+  }
+  // 본섬 밖 외해의 안전구역 섬 영역 — 따로 한 밴드 (110청크 ≤ 256)
+  rrpgForceloadBox(server, add, RRPG_VILLAGE_X - RRPG_SAFE_SCAN - 8, RRPG_VILLAGE_Z - RRPG_SAFE_SCAN - 8,
+    RRPG_VILLAGE_X + RRPG_SAFE_SCAN + 8, RRPG_VILLAGE_Z + RRPG_SAFE_SCAN + 8)
+}
+
+// 사각 블록 범위를 청크 경계로 맞춰 forceload (한 명령 256청크 한도 → 초과하면 나눠서)
+function rrpgForceloadBox(server, add, x0, z0, x1, z1) {
+  var tag = add ? 'add' : 'remove'
+  var cx0 = Math.floor(x0 / 16), cx1 = Math.floor(x1 / 16)
+  var cz0 = Math.floor(z0 / 16), cz1 = Math.floor(z1 / 16)
+  var maxSide = 15
+  for (var cx = cx0; cx <= cx1; cx += maxSide) {
+    var cxe = Math.min(cx1, cx + maxSide - 1)
+    for (var cz = cz0; cz <= cz1; cz += maxSide) {
+      var cze = Math.min(cz1, cz + maxSide - 1)
+      rrpgCmd(server, 'forceload ' + tag + ' ' + (cx * 16) + ' ' + (cz * 16) + ' ' + (cxe * 16 + 15) + ' ' + (cze * 16 + 15))
+    }
+  }
+}
+
+// v8 → v9 안전구역 섬 재배치용 forceload — 옛 자리(본섬 남서 바다) + 새 자리(외해)만 잠근다
+//   · 본섬 영역(±640 · 30밴드)은 건드리지 않는다 — v8 본섬 지형은 그대로 둔다
+function rrpgForceloadSafeOnly(server, add) {
+  rrpgForceloadBox(server, add, RRPG_VILLAGE_X - RRPG_SAFE_SCAN - 8, RRPG_VILLAGE_Z - RRPG_SAFE_SCAN - 8,
+    RRPG_VILLAGE_X + RRPG_SAFE_SCAN + 8, RRPG_VILLAGE_Z + RRPG_SAFE_SCAN + 8)
+  var old = RRPG_SAFE_ISLAND.legacySpots || []
+  for (var i = 0; i < old.length; i++) {
+    var r = (old[i].r || 46) + 2
+    rrpgForceloadBox(server, add, old[i].x - r, old[i].z - r, old[i].x + r, old[i].z + r)
   }
 }
 
@@ -1350,13 +1419,28 @@ function rrpgBuildColumn(level, starter, x, z) {
   if (x === RRPG_VILLAGE_X && z === RRPG_VILLAGE_Z) rrpgPlaceId(level, x, 53, z, 'minecraft:bedrock')
 }
 
-// ── 안전구역 섬(모험가 마을) 열 — 전부 y=64 평지, 아래 돌·심층암 지지층 ──
+// ── 안전구역 섬(모험가 마을) 열 — 육지는 y=64 평지, 물가 모래톱(r>육지 반경)은 한 칸 낮은 y=63 모래
+//    아래는 돌·심층암 지지층 ──
 function rrpgBuildSafeColumn(level, x, z) {
   var top = RRPG_TOP_Y
   var surf = rrpgSafeFloorId(x, z)
   var soil = 'minecraft:dirt'
   if (surf === 'minecraft:sand') soil = 'minecraft:sandstone'
+  else if (surf === 'minecraft:gravel') soil = 'minecraft:stone'
   else if (surf === 'minecraft:coarse_dirt') soil = 'minecraft:dirt'
+  // 물가 얕은 모래톱 — 육지 반경 밖(여유 0)인 열은 한 칸 낮은 y=63 모래로 깔아 완만한 물가층을 만든다
+  var onLand = rrpgOnSafeIslandLand(x, z, 0)
+  if (!onLand) {
+    rrpgPlaceId(level, x, top - 1, z, 'minecraft:sand')
+    rrpgPlaceId(level, x, top - 2, z, 'minecraft:sandstone')
+    var nS = rrpgHash3(x, 7, z)
+    for (var ys = top - 3; ys >= 48; ys--) {
+      var idS = 'minecraft:stone'
+      if (ys <= 53) idS = (nS < 0.5 ? 'minecraft:deepslate' : 'minecraft:stone')
+      rrpgPlaceId(level, x, ys, z, idS)
+    }
+    return
+  }
   rrpgPlaceId(level, x, top, z, surf)
   rrpgPlaceId(level, x, top - 1, z, soil)
   rrpgPlaceId(level, x, top - 2, z, soil)
@@ -1602,19 +1686,23 @@ function rrpgStartBuild(server, force) {
     console.error('[RRPG] 차원 레벨을 찾지 못했습니다: ' + RRPG_DIM)
     return false
   }
-  var v8 = false, v7 = false, v6 = false, v5 = false, v4 = false, v3 = false
-  try { v8 = String(server.persistentData.getString(RRPG_BUILT_KEY) || '') === '1' } catch (e0) {}
-  try { v7 = String(server.persistentData.getString(RRPG_LEGACY_BUILT_KEY) || '') === '1' } catch (e1) {}
-  try { v6 = String(server.persistentData.getString(RRPG_LEGACY6_BUILT_KEY) || '') === '1' } catch (e1a) {}
-  try { v5 = String(server.persistentData.getString(RRPG_LEGACY5_BUILT_KEY) || '') === '1' } catch (e1b) {}
-  try { v4 = String(server.persistentData.getString(RRPG_LEGACY4_BUILT_KEY) || '') === '1' } catch (e1c) {}
+  var cur = false, v8 = false, v7 = false, v6 = false, v5 = false, v4 = false, v3 = false
+  try { cur = String(server.persistentData.getString(RRPG_BUILT_KEY) || '') === '1' } catch (e0) {}
+  try { v8 = String(server.persistentData.getString(RRPG_LEGACY_BUILT_KEY) || '') === '1' } catch (e1) {}
+  try { v7 = String(server.persistentData.getString(RRPG_LEGACY7_BUILT_KEY) || '') === '1' } catch (e1a) {}
+  try { v6 = String(server.persistentData.getString(RRPG_LEGACY6_BUILT_KEY) || '') === '1' } catch (e1b) {}
+  try { v5 = String(server.persistentData.getString(RRPG_LEGACY5_BUILT_KEY) || '') === '1' } catch (e1c) {}
+  try { v4 = String(server.persistentData.getString(RRPG_LEGACY4_BUILT_KEY) || '') === '1' } catch (e1d) {}
   try { v3 = String(server.persistentData.getString(RRPG_LEGACY3_BUILT_KEY) || '') === '1' } catch (e2) {}
-  // v7(옛 남서 반도 광장) · v6 이전 섬은 새 v8(별도 안전구역 섬)으로 전체 재생성한다
-  var legacy7 = v7 && !v8
-  var legacy6 = v6 && !v8 && !v7
-  var legacy5 = v5 && !v8 && !v7 && !v6
-  var fullClear = (!!force && v8) || legacy7 || legacy6
-  var earlyClear = fullClear || legacy5 || v4
+  // v8(근거리 별도 섬 -520,420) → v9: 안전구역 섬만 서남쪽 외해(-1000,540)로 옮겨 재생성 (본섬은 그대로)
+  // v7(옛 남서 반도 광장) · v6 이전 석 → v9: 시작 섬 전체 재생성
+  var legacy8 = v8 && !cur
+  var legacy7 = v7 && !cur && !v8
+  var legacy6 = v6 && !cur && !v8 && !v7
+  var legacy5 = v5 && !cur && !v8 && !v7 && !v6
+  var fullClear = (!!force && cur) || legacy7 || legacy6
+  var safeOnly = legacy8 && !fullClear
+  var earlyClear = fullClear || legacy5 || v4 || safeOnly
   RRPG_BUILD_ERRORS = 0
   RRPG_PLACED_COUNT = 0
   RRPG_CMD_COUNT = 0
@@ -1623,8 +1711,9 @@ function rrpgStartBuild(server, force) {
   RRPG_RESERVED = []
   rrpgResetReserved()
   var job = {
-    server: server, level: level, force: !!force, v8: v8, v7: v7, v6: v6, v5: v5, legacy7: legacy7, legacy6: legacy6, legacy5: legacy5, v4: v4, v3: v3,
-    fullClear: fullClear, earlyClear: earlyClear, stage: 'init', startedAt: Date.now(),
+    server: server, level: level, force: !!force, v9: cur, v8: v8, v7: v7, v6: v6, v5: v5, v4: v4, v3: v3,
+    legacy8: legacy8, legacy7: legacy7, legacy6: legacy6, legacy5: legacy5,
+    fullClear: fullClear, safeOnly: safeOnly, earlyClear: earlyClear, stage: 'init', startedAt: Date.now(),
     x: 0, z: 0, cmdIdx: 0, taskIdx: 0, tasks: [],
     villageReady: false, waiting: false, waitY: 120,
     progress: 0, lastLogPct: -1, lastNotifyPct: -1,
@@ -1634,8 +1723,8 @@ function rrpgStartBuild(server, force) {
     forceloadOn: false
   }
   RRPG_JOB = job
-  var how = legacy7 ? '구버전(v7 · 남서 반도 광장) 섬 → v8(별도 안전구역 섬 + 4구역)' : (legacy6 ? '구버전(v6) 섬 → v8(별도 안전구역 섬 + 4구역)' : (fullClear ? '전체 재생성(v8 별도 안전구역 섬 + 4구역)' : (legacy5 ? '구버전(v5) 섬 → v8' : (v4 ? '구버전(v4) 섬 → v8' : (v3 ? '구버전(v3) 섬 → v8' : '새 시작 섬 생성(v8 별도 안전구역 섬 + 4구역 · 보스 텔포진 1곳)')))))
-  console.info('[RRPG] 시작 섬 생성 작업 시작 — ' + how + ' · 반경 ' + RRPG_RADIUS + ' · 틱당 예산 ' + RRPG_TICK_BUDGET_MS + 'ms/' + RRPG_MAX_OPS_PER_TICK + '블록')
+  var how = safeOnly ? '구버전(v8 · 근거리 별도 섬) → v9(안전구역 섬을 서남쪽 외해 ' + RRPG_VILLAGE_X + ',' + RRPG_VILLAGE_Z + ' 로 재배치 · 본섬 유지)' : (legacy7 ? '구버전(v7 · 남서 반도 광장) 섬 → v9(외해 안전구역 섬 + 자연형 섬 + 4구역)' : (legacy6 ? '구버전(v6) 섬 → v9(외해 안전구역 섬 + 4구역)' : (fullClear ? '전체 재생성(v9 외해 안전구역 섬 + 자연형 섬 + 4구역)' : (legacy5 ? '구버전(v5) 섬 → v9' : (v4 ? '구버전(v4) 섬 → v9' : (v3 ? '구버전(v3) 섬 → v9' : '새 시작 섬 생성(v9 외해 안전구역 섬 + 자연형 섬 + 4구역 · 보스 텔포진 1곳)'))))))
+  console.info('[RRPG] 시작 섬 생성 작업 시작 — ' + how + ' · 반경 ' + RRPG_RADIUS + ' · 안전구역 섬 ' + RRPG_VILLAGE_X + ',' + RRPG_VILLAGE_Z + ' · 틱당 예산 ' + RRPG_TICK_BUDGET_MS + 'ms/' + RRPG_MAX_OPS_PER_TICK + '블록')
   return true
 }
 
@@ -1773,7 +1862,10 @@ function rrpgBuildTick(server) {
 }
 
 function rrpgJobInit(job) {
-  if (job.fullClear || job.legacy5) {
+  if (job.safeOnly) {
+    // v8 → v9: 안전구역 섬만 재배치 — 옛 자리(-520,420)과 새 자리(외해)만 비운다. 본섬(±640)은 그대로
+    job.clearCmds = rrpgSafeIslandClearCmds()
+  } else if (job.fullClear || job.legacy5) {
     job.clearCmds = rrpgFullClearCmds()
   } else if (job.v4) {
     job.clearCmds = rrpgLegacyV4ClearCmds()
@@ -1783,17 +1875,21 @@ function rrpgJobInit(job) {
     job.clearCmds = []
   }
   if (job.earlyClear) {
-    // 전체 재생성 · v4 → v5 마이그레이션: 옛 섬 영역을 비우기 전에 플레이어를 대기 발판(y=120)으로 대피
-    rrpgBuildWaitingPlatform(job.level)
-    rrpgMoveRrpgPlayersToWait(job)
+    // 전체 재생성 · 마이그레이션: 옛 섬 영역을 비우기 전에 플레이어를 대기 발판(y=120)으로 대피
+    //  — 대기 발판은 새 안전구역 섬 자리(외해)에 세우므로 forceload 뒤 rrpgJobForceload 에서 만든다
     job.waiting = true
   }
   job.stage = 'forceload'
 }
 
 function rrpgJobForceload(job) {
-  rrpgForceloadAll(job.server, true)
+  if (job.safeOnly) rrpgForceloadSafeOnly(job.server, true)
+  else rrpgForceloadAll(job.server, true)
   job.forceloadOn = true
+  if (job.waiting) {
+    rrpgBuildWaitingPlatform(job.level)
+    rrpgMoveRrpgPlayersToWait(job)
+  }
   job.stage = job.clearCmds.length > 0 ? 'clear' : 'safeisland'
 }
 
@@ -1801,9 +1897,11 @@ function rrpgJobForceload(job) {
 function rrpgJobSafeIsland(job, deadline, startPlaced) {
   var level = job.level
   var R = RRPG_SAFE_SCAN
+  var shelfM = (typeof RRPG_SAFE_ISLAND.shelf === 'number') ? RRPG_SAFE_ISLAND.shelf : 2.5
   while (job.vfIx <= R) {
     var dx = job.vfIx, dz = job.vfIz
-    if (rrpgOnSafeIslandLand(RRPG_VILLAGE_X + dx, RRPG_VILLAGE_Z + dz, 1.5)) {
+    // 육지(반경 안) + 물가 얕은 모래톱(반경 밖 2.5블록, 한 칸 낮은 y=63)
+    if (rrpgOnSafeIslandLand(RRPG_VILLAGE_X + dx, RRPG_VILLAGE_Z + dz, shelfM)) {
       rrpgBuildSafeColumn(level, RRPG_VILLAGE_X + dx, RRPG_VILLAGE_Z + dz)
     }
     job.vfIz++
@@ -1815,7 +1913,8 @@ function rrpgJobSafeIsland(job, deadline, startPlaced) {
   }
   job.villageReady = true
   if (!job.waiting) rrpgMoveRrpgPlayersToVillage(job.server)
-  job.stage = 'terrain'
+  // v8 → v9 안전구역 섬만 재배치면 본섬 지형은 건너뛰고 마을 작업만 한다
+  job.stage = job.safeOnly ? 'tasks' : 'terrain'
   return true
 }
 
@@ -1858,6 +1957,7 @@ function rrpgJobTerrain(job, deadline, startPlaced) {
 }
 
 function rrpgBuildTaskList(job) {
+  // 안전구역 섬(모험가 마을) 작업 — 전체 생성과 v8→v9 마이그레이션(안전구역 섬만) 공용
   job.tasks = [
     { kind: 'village_lamps' },
     { kind: 'village_benches' },
@@ -1866,22 +1966,25 @@ function rrpgBuildTaskList(job) {
     { kind: 'village_portal', which: 'departure' },
     { kind: 'village_portal', which: 'home' },
     { kind: 'village_dummy_yard' },
+    { kind: 'village_rocks' },
     { kind: 'village_trees' },
     { kind: 'village_flowers' },
-    { kind: 'village_signs' },
-    { kind: 'adventure_gate' },
-    { kind: 'pond_decor' },
-    { kind: 'road_bridges' },
-    { kind: 'gate', idx: 0 },
-    { kind: 'gate', idx: 1 },
-    { kind: 'gate', idx: 2 },
-    { kind: 'road_lanterns' },
-    { kind: 'zone', idx: 1 },
-    { kind: 'zone', idx: 2 },
-    { kind: 'zone', idx: 3 },
-    { kind: 'zone', idx: 4 },
-    { kind: 'boss_pad' }
+    { kind: 'village_signs' }
   ]
+  if (job.safeOnly) return
+  // 본섬(모험 대륙) 작업
+  job.tasks.push({ kind: 'adventure_gate' })
+  job.tasks.push({ kind: 'pond_decor' })
+  job.tasks.push({ kind: 'road_bridges' })
+  job.tasks.push({ kind: 'gate', idx: 0 })
+  job.tasks.push({ kind: 'gate', idx: 1 })
+  job.tasks.push({ kind: 'gate', idx: 2 })
+  job.tasks.push({ kind: 'road_lanterns' })
+  job.tasks.push({ kind: 'zone', idx: 1 })
+  job.tasks.push({ kind: 'zone', idx: 2 })
+  job.tasks.push({ kind: 'zone', idx: 3 })
+  job.tasks.push({ kind: 'zone', idx: 4 })
+  job.tasks.push({ kind: 'boss_pad' })
 }
 
 function rrpgJobTasks(job, deadline, startPlaced) {
@@ -1892,7 +1995,7 @@ function rrpgJobTasks(job, deadline, startPlaced) {
     job.taskIdx++
     try { rrpgRunTask(job, task) } catch (eT) { console.error('[RRPG] 작업 오류 ' + task.kind + ': ' + eT) }
   }
-  job.stage = 'scatter'
+  job.stage = job.safeOnly ? 'finish' : 'scatter'
   return true
 }
 
@@ -1906,6 +2009,7 @@ function rrpgRunTask(job, task) {
   if (k === 'village_fountain') { rrpgTaskVillageFountain(level); return }
   if (k === 'village_portal') { rrpgTaskVillagePortal(level, server, task.which); return }
   if (k === 'village_dummy_yard') { rrpgTaskVillageDummyYard(level, server); return }
+  if (k === 'village_rocks') { rrpgTaskVillageRocks(level); return }
   if (k === 'village_trees') { rrpgTaskVillageTrees(level); return }
   if (k === 'village_flowers') { rrpgTaskVillageFlowers(level); return }
   if (k === 'village_signs') { rrpgTaskVillageSigns(level, server); return }
@@ -2108,6 +2212,23 @@ function rrpgTaskVillageFlowers(level) {
       if (ex * ex + ez * ez <= clearR * clearR) continue
       rrpgPlaceId(level, fx, top + 1, fz, ids[Math.floor(rrpgRnd() * ids.length)])
     }
+  }
+}
+
+// ── 작업: 해안 자갈·바위 곶 바위 더미 (자연스러운 바위 곶 디테일) ──
+//   · 좌표는 STARTER.safeIsland.rocks · 모두 해안에서 6블록 이상 안쪽, 시설과 겹치지 않는다
+function rrpgTaskVillageRocks(level) {
+  var top = RRPG_TOP_Y, vx = RRPG_VILLAGE_X, vz = RRPG_VILLAGE_Z
+  var list = RRPG_SAFE_ISLAND.rocks || []
+  var ids = ['minecraft:cobblestone', 'minecraft:stone', 'minecraft:mossy_cobblestone', 'minecraft:andesite']
+  for (var i = 0; i < list.length; i++) {
+    var rx = vx + list[i].dx, rz = vz + list[i].dz
+    rrpgPlaceId(level, rx, top + 1, rz, ids[i % ids.length])
+    rrpgPlaceId(level, rx + 1, top + 1, rz, ids[(i + 1) % ids.length])
+    rrpgPlaceId(level, rx, top + 2, rz, ids[(i + 2) % ids.length])
+    rrpgPlaceId(level, rx - 1, top + 1, rz + 1, ids[(i + 3) % ids.length])
+    rrpgPlaceId(level, rx, top + 1, rz - 1, ids[(i + 1) % ids.length])
+    if (list[i].kind === 'stone') rrpgPlaceId(level, rx + 1, top + 2, rz - 1, 'minecraft:stone')
   }
 }
 
@@ -2992,6 +3113,11 @@ function rrpgBuildChecks() {
   add(vx + 9, 65, vz + 9, 'minecraft:cherry_log')
   add(vx + 27, 65, vz + 11, 'minecraft:oak_log')
   add(vx + 13, 65, vz + 31, 'minecraft:cherry_log')
+  // 해안 자갈·바위 곶 바위 더미 + 물가 한 칸 낮은 얕은 모래톱 (자연형 섬 해안)
+  add(vx - 32, 65, vz + 35, 'minecraft:cobblestone')
+  add(vx - 32, 66, vz + 35, 'minecraft:mossy_cobblestone')
+  add(vx, 63, vz + 52, 'minecraft:sand')
+  add(vx, 64, vz + 52, 'minecraft:air')
   // 모험 대륙 도착 관문 (옛 광장 자리 -382,330)
   var ag = RRPG_SAFE_ISLAND.gate
   if (ag) {
@@ -3125,7 +3251,10 @@ function rrpgVerifyBuild(level) {
 function rrpgJobFinish(job) {
   var ok = false
   try { ok = rrpgVerifyBuild(job.level) } catch (eV) { ok = false }
-  if (job.forceloadOn) rrpgForceloadAll(job.server, false)
+  if (job.forceloadOn) {
+    if (job.safeOnly) rrpgForceloadSafeOnly(job.server, false)
+    else rrpgForceloadAll(job.server, false)
+  }
   job.forceloadOn = false
   var ms = Date.now() - job.startedAt
   var good = ok && RRPG_BUILD_ERRORS === 0
@@ -3135,7 +3264,12 @@ function rrpgJobFinish(job) {
     try { job.server.persistentData.putString(RRPG_GRAVITY_REPAIR_KEY, '1') } catch (eR) {}
     // 새로 지은 섬은 새 밀도·테마 장식으로 지어졌으므로 보강이 필요 없다.
     try { job.server.persistentData.putString(RRPG_DECOR_KEY, '1') } catch (eD) {}
-    console.info('[RRPG] 시작 섬 생성 완료 — ' + ms + 'ms · 배치 ' + RRPG_PLACED_COUNT + ' · 명령 ' + RRPG_CMD_COUNT + ' · 배치 오류 ' + RRPG_BUILD_ERRORS + ' (v8 별도 안전구역 섬 · 모험가 마을 + 4구역 초원/숲/어두운 숲/늪지 · 반경 ' + RRPG_RADIUS + ')')
+    if (job.safeOnly) {
+      // v8 → v9: 옛 자리(-520,420)에 남은 허수아비·라벨 엔티티를 정리한다 (공중에 뜬 잔여물 방지)
+      try { job.server.runCommandSilent('execute in ' + RRPG_DIM + ' run kill @e[tag=rrpg_dummy]') } catch (eK0) {}
+      try { job.server.runCommandSilent('execute in ' + RRPG_DIM + ' run kill @e[tag=rrpg_dummy_label]') } catch (eK1) {}
+    }
+    console.info('[RRPG] 시작 섬 생성 완료 — ' + ms + 'ms · 배치 ' + RRPG_PLACED_COUNT + ' · 명령 ' + RRPG_CMD_COUNT + ' · 배치 오류 ' + RRPG_BUILD_ERRORS + ' (v9 외해 안전구역 섬 모험가 마을 ' + RRPG_VILLAGE_X + ',' + RRPG_VILLAGE_Z + ' + 자연형 비대칭 섬 + 4구역 초원/숲/어두운 숲/늪지 · 반경 ' + RRPG_RADIUS + ')' + (job.safeOnly ? ' [v8→v9 안전구역 섬만 재배치]' : ''))
   } else {
     console.error('[RRPG] 시작 섬 생성 확인 실패 — 검증=' + ok + ' · 배치 오류 ' + RRPG_BUILD_ERRORS + ' · 다음 요청 때 다시 시도')
   }
@@ -3483,7 +3617,8 @@ function rrpgSweepPlaza(server) {
     var ex = Number(ent.x), ez = Number(ent.z)
     if (!isFinite(ex) || !isFinite(ez)) continue
     var dx = ex - RRPG_VILLAGE_X, dz = ez - RRPG_VILLAGE_Z
-    if (dx * dx + dz * dz <= limit) {
+    // 안전구역 섬 전체(자연형 비대칭 해안 포함) + 최소 보장 원
+    if (dx * dx + dz * dz <= limit || (typeof rrpgOnSafeIslandLand === 'function' && rrpgOnSafeIslandLand(ex, ez, 4))) {
       rrpgDiscard(ent)
       removed++
     }

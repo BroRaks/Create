@@ -75,8 +75,8 @@
   var BUILT_KEY = 'rrpg_built_v7'
 
   // 안전지대(안전구역 섬 모험가 마을) — RRPG_World_Shared_v1.js STARTER.village / SAFE_R 와 같은 값 (공용 값을 우선 읽는다)
-  var SAFE_X = -520
-  var SAFE_Z = 420
+  var SAFE_X = -1000
+  var SAFE_Z = 540
   var SAFE_R = 38
   try {
     if (typeof global !== 'undefined' && global && global.RRPGWorld && global.RRPGWorld.STARTER && global.RRPGWorld.STARTER.village) {

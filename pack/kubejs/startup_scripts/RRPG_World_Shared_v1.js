@@ -42,7 +42,7 @@ global.RRPGWorld = (function () {
 
   var DIM = 'kubejs:rrpg'
   var TOP_Y = 64              // 섬 지표 기준 높이 (안전구역 섬·마을은 y=64 평지, 발 y=65)
-  var SAFE_R = 38             // 안전지대 반경 (안전구역 섬 마을 — 적대 몹 스폰/침입 차단 · PvP 차단)
+  var SAFE_R = 38             // 안전지대 최소 보장 반경 (안전구역 섬 마을 — 실제 판정은 섬 모양 inSafeIsland 기준)
   var PORTAL_R = 4.5          // 포탈 제단 자동 판정 반경(4블록)
   var NAV_DONE_R = 6          // 길 안내 도착 판정 반경
   var STARTER_ID = 'starter'
@@ -50,15 +50,17 @@ global.RRPGWorld = (function () {
   var VISITED_KEY = 'rrpg_visited_pois'
   var NAV_KEY = 'rrpg_nav_target'
   var BUILT_KEY_PREFIX = 'rrpg_island_built_'
-  // 시작 섬 생성 완료 표식 — 2026-12-23 v8(별도 안전구역 섬 · 모험가 마을 + 시작의 섬 4구역).
-  //   v7(옛 남서 반도 광장) 이하는 구버전 판별에 쓴다 — 첫 부팅 때 새 v8 로 자동 재생성.
-  var STARTER_BUILT_KEY = 'rrpg_built_v8'
-  var STARTER_LEGACY_BUILT_KEY = 'rrpg_built_v7'
-  var STARTER_LEGACY_BUILT_KEYS = ['rrpg_built_v7', 'rrpg_built_v6', 'rrpg_built_v5', 'rrpg_built_v4', 'rrpg_built_v3']
+  // 시작 섬 생성 완료 표식 — 2026-12-23 v9(안전구역 섬 「모험가 마을」 서남쪽 외해(-1000,540) 재배치 + 자연형 비대칭 섬 모양).
+  //   v8(근거리 별도 섬 -520,420)은 첫 부팅 때 안전구역 섬만 새 위치로 재생성하고,
+  //   v7(옛 남서 반도 광장) 이하는 첫 부팅 때 시작 섬 전체를 새로 만든다.
+  var STARTER_BUILT_KEY = 'rrpg_built_v9'
+  var STARTER_LEGACY_BUILT_KEY = 'rrpg_built_v8'
+  var STARTER_LEGACY_BUILT_KEYS = ['rrpg_built_v8', 'rrpg_built_v7', 'rrpg_built_v6', 'rrpg_built_v5', 'rrpg_built_v4', 'rrpg_built_v3']
 
   // ── 시작 섬(v8 · 별도 안전구역 섬 + 4구역 통합 단일 섬) 설정 ──
   //   · 중심 (0,0) · 기본 반경 580 · 깊은 만과 반도가 있는 구불구불한 해안선(단일 섬, 부속 섬 없음)
-  //   · 안전구역(모험가 마을)은 남서쪽 바다 건너 **별도 섬**(-520,420 · 반경 40)으로 분리했다.
+  //   · 안전구역(모험가 마을)은 남서쪽 **외해 별도 섬**(-1000,540 · 자연형 비대칭 섬, 반경 37~58)으로 멀리 분리했다.
+  //     본섬 해안과 최소 약 490블록 바다 간격 — 24청크(384블록) 시야에서도 서로 보이지 않는다.
   //     스폰은 마을 중앙 광장(반경 7) — 분수·기둥 없이 탁 트인 평지.
   //   · 옛 광장 자리(-382,330)는 모험 대륙 도착 관문이자 시작의 섬 메인 도로 출발점이다.
   //   · 구역은 거리 원호가 아니라 시드 보로노이 + 도메인 워핑으로 정해진다(zoneSeeds).
@@ -66,11 +68,12 @@ global.RRPGWorld = (function () {
   //                    3구역 어두운 숲(Lv.10~14): 북서 덩어리 · 4구역 늪지(Lv.15~20): 동쪽 전체
   var STARTER = {
     radius: 580,
-    village: { x: -520, z: 420 },
+    village: { x: -1000, z: 540 },
     // 옛 남서 반도 모험가 캠프 자리 — 2026-12-23 안전구역 섬 분리로 폐지 (지도 생성기 호환용 빈 영역)
     camp: { x0: 1000000, x1: 1000000, z0: 0, z1: 0 },
     // ── 안전구역 섬(모험가 마을) ───────────────────────────────────────────
-    //   · 시작의 섬(모험 대륙)과 완전히 떨어진 별도 섬. 중심 (-520,420) · 육지 반경 40.
+    //   · 시작의 섬(모험 대륙)과 시야에 절대 보이지 않을 만큼 멀리 떨어진 외해 섬. 중심 (-1000,540) · 자연형 비대칭 섬(반경 37~58).
+    //   · 해안선: 남서·북북동 완만한 곶, 북서·남동 들어간 만(코브), 남남동·서쪽 작은 자갈/바위 곶, 만 안쪽 넓은 모래사장, 물가 얕은 모래톱(한 칸 낮은 shelf).
     //   · 중앙 광장(반경 7) = 스폰 지점 — 스폰 반경 5블록 안에는 바닥 돌 외에 아무것도 없다(분수·기둥 없음).
     //   · 동쪽 출구 = 모험 대륙 출발 포탈(+28,0) → 모험 대륙 관문(-382,330)으로 이동.
     //   · 서쪽 출구 = 생활 월드 귀환 포탈(-28,0) → 생활 월드로 복귀.
@@ -78,8 +81,14 @@ global.RRPGWorld = (function () {
     //   · 네 모서리 = 대장간·잡화 상점·여관·약초 상점(7×7 소형 집).
     //   · 좌표는 모두 섬 중심 기준 상대값(dx 동쪽+, dz 남쪽+).
     safeIsland: {
-      x: -520, z: 420,
-      r: 40, edgeWobble: 1.8, shore: 2.5,
+      x: -1000, z: 540,
+      r: 44, minR: 36, maxR: 60, seed: 9173, edgeWobble: 1.8, shore: 2.5,
+      scanR: 66, shelf: 2.5,
+      // 1024 지도 텍스처(starter_map.png) 안의 외해 미니 인셋 — 본섬 남서 바다 빈 곳에 따로 그린다.
+      //   cx, cy: 인셋 중심 픽셀 · scale: 픽셀/블록 · radius: 인셋이 담는 반경(블록) · gapText: 거리 안내
+      inset: { cx: 86, cy: 944, scale: 1.0, radius: 62, gapText: '서남쪽 외해 약 490블록' },
+      // v8까지 쓰던 옛 안전구역 섬 자리 — v8 → v9 마이그레이션 때 잔여물을 비운다
+      legacySpots: [ { x: -520, z: 420, r: 46 } ],
       plazaR: 7,
       portal: { dx: 28, dz: 0 },
       homePortal: { dx: -28, dz: 0 },
@@ -117,6 +126,11 @@ global.RRPGWorld = (function () {
       flowers: [
         [7, 4], [4, 7], [-7, 4], [-4, 7], [7, -4], [4, -7], [-7, -4], [-4, -7],
         [20, 8], [-20, 8], [20, -8], [-20, -8], [8, 20], [-8, 20], [8, -20], [-8, -20]
+      ],
+      rocks: [
+        { dx: -32, dz: 35, kind: 'gravel' }, { dx: 13, dz: 40, kind: 'gravel' }, { dx: -37, dz: -8, kind: 'stone' },
+        { dx: -4, dz: 42, kind: 'gravel' }, { dx: -15, dz: 42, kind: 'stone' }, { dx: 20, dz: -37, kind: 'stone' },
+        { dx: -26, dz: -15, kind: 'gravel' }
       ],
       signs: [
         { dx: -4, dz: 6, rot: 0, l1: '모험가 마을', l2: '동쪽: 모험 대륙 · 서쪽: 생활 월드' },
@@ -451,7 +465,7 @@ global.RRPGWorld = (function () {
       blurb: '안전구역 마을 섬 → 남서 초원 → 동쪽 늪지 (Lv.1~20 · 4구역: 초원·숲·어두운 숲·늪지)',
       palette: { base: (0xFF83C163 | 0), dark: (0xFF5A9A4E | 0), hi: (0xFFA6D97C | 0), shore: (0xFFE3D89B | 0), halo: (0xFF9AD9F2 | 0) },
       pois: [
-        ['village', 'village', '모험가 마을', -520, 420, 1, 20, '안전구역 섬의 아늑한 마을 — 중앙 광장 스폰, 대장간·상점·여관·약초 상점, 외곽 우물·분수대, 훈련 허수아비 구역'],
+        ['village', 'village', '모험가 마을', -1000, 540, 1, 20, '서남쪽 외해 안전구역 섬의 아늑한 마을 — 중앙 광장 스폰, 대장간·상점·여관·약초 상점, 외곽 우물·분수대, 훈련 허수아비 구역'],
         ['portal', 'portal', '모험 대륙 관문', -382, 330, 1, 20, '안전구역 마을에서 출발 포탈로 넘어오는 모험 대륙 입구 — 관문 우클릭으로 마을로 돌아와요'],
         ['hunt', 'meadow', '초원', -305, 292, 1, 4, '1구역 초원 · 잔디 언덕과 꽃밭, 벚꽃나무가 어우러진 남서 반도'],
         ['hunt', 'forest', '숲', -112, 168, 5, 9, '2구역 숲 · 이끼 블록 위 자작나무와 참나무가 우거진 숲과 거울호수·개울'],
@@ -520,6 +534,8 @@ global.RRPGWorld = (function () {
         var p = isl2.rawPois[j]
         var type = p[0], tag = p[1], pname = p[2], dx = p[3], dz = p[4], lvMin = p[5], lvMax = p[6], desc = p[7]
         var pj = projectWorld(isl2.center.x + dx, isl2.center.z + dz)
+        // 먼 외해의 안전구역 섬(마을)은 지도 텍스처의 미니 인셋 자리에 찍는다
+        if (type === 'village' && STARTER.safeIsland && STARTER.safeIsland.inset) pj = { x: STARTER.safeIsland.inset.cx, y: STARTER.safeIsland.inset.cy }
         var zid = starterZoneOf(isl2.center.x + dx, isl2.center.z + dz)
         var zone = zoneById(zid)
         var poi = {
@@ -623,16 +639,71 @@ global.RRPGWorld = (function () {
   }
 
   // ── 안전구역 섬(모험가 마을) 모양 · 바닥 ───────────────────────
+  //   2026-12-23 v9 — 원형(40±1.8)을 버리고 자연형 비대칭 섬 실루엣.
+  //     · 남서·북북동 = 완만하게 뻗은 큰 곶 (남서 곶은 자갈·바위 해안)
+  //     · 남남동·서쪽 = 작은 자갈/바위 곶
+  //     · 북서·남동 = 깊게 들어간 만(코브) — 만 안쪽은 모래사장이 넓다
+  //     · 방향 워블(fbm) + 위치 기반 노이즈로 해안을 들쭉날쭉하게 굴린다 (min 37.4 · max 57.6 · 비율 1.54)
+  //     · 모든 시설은 해안에서 최소 8블록 안쪽 평지 위에 있어 해안 절벽/바다로 떨어지지 않는다.
   var SI = STARTER.safeIsland
-  var SI_SEED = 4041
+  var SI_SEED = (typeof SI.seed === 'number') ? SI.seed : 9173
   function safeIslandRadiusAt(x, z) {
     var dx = Number(x) - SI.x, dz = Number(z) - SI.z
     var r = Math.sqrt(dx * dx + dz * dz)
     if (r < 0.001) return SI.r
     var a = Math.atan2(dz, dx)
-    var wob = (fbm01(Math.cos(a) * 2.1 + 31.3, Math.sin(a) * 2.1 - 12.7, SI_SEED, 2) - 0.5) * 2 * SI.edgeWobble
-    var wob2 = (fbm01(dx * 0.085 + 5.1, dz * 0.085 - 3.3, SI_SEED + 7, 2) - 0.5) * 1.4
-    return SI.r + wob + wob2
+    var f = 1.0
+    // 큰 곶 (남서 · 북북동) 과 작은 곶 (남남동 · 서쪽)
+    f += 0.30 * gaussAngle(a, 132 * DEG, 24 * DEG)     // 남서 완만한 곶 (1구역 쪽)
+    f += 0.21 * gaussAngle(a, -72 * DEG, 20 * DEG)     // 북북동 곶
+    f += 0.13 * gaussAngle(a, 72 * DEG, 13 * DEG)      // 남남동 작은 자갈 곶
+    f += 0.10 * gaussAngle(a, -168 * DEG, 12 * DEG)    // 서쪽 뾰족 곶
+    // 들어간 만(코브) — 북서 · 남동 · 북동(본섬 바다 쪽)
+    f -= 0.17 * gaussAngle(a, -138 * DEG, 20 * DEG)    // 북서 만
+    f -= 0.16 * gaussAngle(a, 40 * DEG, 17 * DEG)      // 남동 만
+    f -= 0.09 * gaussAngle(a, -28 * DEG, 14 * DEG)     // 북동 만
+    // 매끄러운 방향 워블 + 위치 기반 큰 굴곡 + 잔물결 (원형에서 완전히 벗어난다)
+    var cx = Math.cos(a), sz = Math.sin(a)
+    var wob = fbm01(cx * 2.3 + 31.3, sz * 2.3 - 12.7, SI_SEED, 3) - 0.5
+    f += wob * 0.12
+    var large = fbm01(dx * 0.045 + 5.1, dz * 0.045 - 3.3, SI_SEED + 7, 2) - 0.5
+    f += large * 0.10
+    var jag = fbm01(dx * 0.11 + 17.7, dz * 0.11 + 9.1, SI_SEED + 13, 2) - 0.5
+    f += jag * 0.05
+    var R = SI.r * f
+    var lo = (typeof SI.minR === 'number') ? SI.minR : 36
+    var hi = (typeof SI.maxR === 'number') ? SI.maxR : 60
+    if (R < lo) R = lo
+    if (R > hi) R = hi
+    return R
+  }
+  // 해안 모래사장 너비(블록) — 만 안쪽은 넓고(NW·SE·S), 곶 끝은 좁다(SW·SSE·W). 노이즈로도 변한다.
+  function safeIslandShoreAt(x, z) {
+    var dx = Number(x) - SI.x, dz = Number(z) - SI.z
+    var a = Math.atan2(dz, dx)
+    var w = SI.shore + 0.6
+    w += 1.9 * gaussAngle(a, -138 * DEG, 20 * DEG)     // 북서 만 — 넓은 모래사장
+    w += 1.6 * gaussAngle(a, 40 * DEG, 17 * DEG)       // 남동 만 — 넓은 모래사장
+    w += 1.1 * gaussAngle(a, 95 * DEG, 22 * DEG)       // 남쪽 해변
+    w -= 1.3 * gaussAngle(a, 132 * DEG, 24 * DEG)      // 남서 곶 — 좁은 자갈/바위 해안
+    w -= 1.1 * gaussAngle(a, -72 * DEG, 20 * DEG)      // 북북동 곶
+    w -= 1.0 * gaussAngle(a, 72 * DEG, 13 * DEG)       // 남남동 자갈 곶
+    var n = fbm01(dx * 0.07 + 2.3, dz * 0.07 + 6.1, SI_SEED + 29, 2) - 0.5
+    w += n * 1.8
+    if (w < 1.2) w = 1.2
+    if (w > 5.5) w = 5.5
+    return w
+  }
+  // 해안 모래/자갈 구분 — 자갈·바위 곶(남서·남남동·서쪽)은 자갈+바위, 나머지 해변은 모래
+  function safeIslandShoreId(x, z) {
+    var dx = Number(x) - SI.x, dz = Number(z) - SI.z
+    var a = Math.atan2(dz, dx)
+    var rocky = 1.00 * gaussAngle(a, 132 * DEG, 12 * DEG)
+      + 0.95 * gaussAngle(a, 72 * DEG, 8 * DEG)
+      + 0.95 * gaussAngle(a, -168 * DEG, 8 * DEG)
+    var n = fbm01(dx * 0.16 + 9.4, dz * 0.16 - 4.2, SI_SEED + 47, 2)
+    if (rocky + (n - 0.5) * 0.7 > 0.42) return (hash2(Math.floor(x), Math.floor(z)) < 0.22) ? 'minecraft:stone' : 'minecraft:gravel'
+    return 'minecraft:sand'
   }
   function safeIslandDist(x, z) {
     var dx = Number(x) - SI.x, dz = Number(z) - SI.z
@@ -702,8 +773,10 @@ global.RRPGWorld = (function () {
       if (hsh < 0.72) return 'minecraft:mossy_stone_bricks'
       return 'minecraft:andesite'
     }
-    // 7) 해안 모래띠 · 잔디
-    if (r > safeIslandRadiusAt(ex, ez) - SI.shore) return 'minecraft:sand'
+    // 7) 해안 — 물가 한 칸 낮은 얕은 모래톱(r ≥ 육지 반경) · 가변 폭 모래사장/자갈·바위 곶 · 잔디
+    var rad = safeIslandRadiusAt(ex, ez)
+    if (r >= rad) return 'minecraft:sand'
+    if (r > rad - safeIslandShoreAt(ex, ez)) return safeIslandShoreId(ex, ez)
     return 'minecraft:grass_block'
   }
 
@@ -1163,7 +1236,8 @@ global.RRPGWorld = (function () {
     starterShapeRadius: starterShapeRadius, starterIsletAt: starterIsletAt,
     starterInsideWithMargin: starterInsideWithMargin, insideStarter: insideStarter,
     starterHeightAt: starterHeightAt, starterZoneOf: starterZoneOf, starterCliffAt: starterCliffAt,
-    safeIslandRadiusAt: safeIslandRadiusAt, inSafeIsland: inSafeIsland, safeIslandDist: safeIslandDist,
+    safeIslandRadiusAt: safeIslandRadiusAt, safeIslandShoreAt: safeIslandShoreAt, safeIslandShoreId: safeIslandShoreId,
+    inSafeIsland: inSafeIsland, safeIslandDist: safeIslandDist,
     safeIslandRoadAt: safeIslandRoadAt, safeIslandSurfaceId: safeIslandSurfaceId,
     starterZoneField: starterZoneField, starterBiomeAt: starterBiomeAt,
     starterRoadDistance: starterRoadDistance, starterRoadNameAt: starterRoadNameAt,

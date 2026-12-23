@@ -397,8 +397,21 @@
     var s = viewScale()
     return { x: VX + VW / 2 + (tx - st.camX) * s, y: VY + VH / 2 + (ty - st.camY) * s }
   }
+  // 텍스처 좌표 — 먼 외해의 안전구역 섬(모험가 마을)은 지도 왼쪽 아래 미니 인셋 자리로 옮겨 그린다
+  function mapPoint(wx, wz) {
+    var SI = W.STARTER ? W.STARTER.safeIsland : null
+    if (SI && SI.inset) {
+      var dxi = Number(wx) - SI.x, dzi = Number(wz) - SI.z
+      var lim = (Number(SI.inset.radius) || 62) + 6
+      if (dxi * dxi + dzi * dzi <= lim * lim) {
+        var sc = Number(SI.inset.scale) || 1
+        return { x: SI.inset.cx + dxi * sc, y: SI.inset.cy + dzi * sc }
+      }
+    }
+    return W.worldToTex(wx, wz)
+  }
   function worldToScreen(wx, wz) {
-    var t = W.worldToTex(wx, wz)
+    var t = mapPoint(wx, wz)
     return texToScreen(t.x, t.y)
   }
   function screenToTex(vx, vy) {
@@ -1224,6 +1237,7 @@
     zoom: function () { return st.zoomIdx },
     viewScale: function () { return viewScale() },
     worldToScreen: function (wx, wz) { return worldToScreen(wx, wz) },
+    mapPoint: function (wx, wz) { return mapPoint(wx, wz) },
     texToScreen: function (tx, ty) { return texToScreen(tx, ty) },
     screenToTex: function (vx, vy) { return screenToTex(vx, vy) },
     setZoom: function (i) { setZoom(i) },
