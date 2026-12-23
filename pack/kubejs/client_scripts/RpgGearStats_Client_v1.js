@@ -19,6 +19,9 @@
 //           (직업 전용 무기의 [직업 제한] 줄은 RpgWeapon_Client, 레벨 줄은 이 파일이 맡는다)
 //     Tooltip_Client_v1.js 등급 카드보다 먼저(high) 붙여, 카드 아이템은 카드 안 '그 밖의 정보'로,
 //     그 밖의 아이템은 바닐라 툴팁 아래에 보인다. [직업 제한] 등 RpgWeapon_Client 줄과 라벨이 달라 겹치지 않는다.
+//     2026-12-24: 바닐라 장비(minecraft:) 카드는 '전용 직업 · 필요 레벨' 줄을 숨기고 바닐라 실제 수치만 보여 준다
+//     (Tooltip_Client). 여기서 붙이는 [공격력]·[방어력]·[필요 레벨] 줄은 카드가 흡수·필터하므로 게임 계산은 그대로다.
+//     2026-12-24: isRrpgClient 는 kubejs:rrpg_boss(보스 전용 차원)도 RRPG 차원으로 본다(indexOf(DIM) >= 0).
 //
 //   Rhino 규칙: var 만 · 화살표 함수/템플릿 금지.
 (function () {
@@ -114,7 +117,8 @@
   }
   function isRrpgClient() {
     var d = clientDimId()
-    if (d) return d === DIM
+    // kubejs:rrpg · 보스 전용 차원 kubejs:rrpg_boss 둘 다 RRPG 차원으로 본다 (2026-12-24)
+    if (d) return d.indexOf(DIM) >= 0
     try {
       var R = (typeof global !== 'undefined' && global) ? global.RpgLevel : null
       if (R && R.cli && typeof R.cli.state === 'function') {

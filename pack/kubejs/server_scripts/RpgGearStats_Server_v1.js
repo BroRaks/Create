@@ -4,7 +4,7 @@
 //         kubejs/startup_scripts/RpgJob_Shared_v1.js · RpgLevel_Shared_v1.js
 //         kubejs/startup_scripts/RpgWeapon_Shared_v1.js · RpgCustomWeapons_Shared_v1.js
 //
-// ── 무엇을 하나 (RRPG 차원 kubejs:rrpg 안에서만) ─────────────────
+// ── 무엇을 하나 (RRPG 차원 kubejs:rrpg 안에서만 · 2026-12-24 보스 전용 차원 kubejs:rrpg_boss 포함) ──
 //   1) 무기 공격력: 주손 아이템이 바닐라로 더하던 ATTACK_DAMAGE 몫을 취소하고
 //      RRPG 공식 값(RpgGearStats.weaponAttack)으로 바꾼다.
 //      모디파이어 id `raks:gear_atk` = RRPG 공격력 − 바닐라 총 공격력.
@@ -97,8 +97,9 @@
     if (!ent) return ''
     var d = ''
     try { d = levelDimId(ent.level) } catch (e1) {}
-    if (d) return d
-    try { d = levelDimId(ent.getLevel()) } catch (e2) {}
+    if (!d) { try { d = levelDimId(ent.getLevel()) } catch (e2) {} }
+    // 2026-12-24 보스 전용 차원(kubejs:rrpg_boss)도 RRPG 차원으로 취급 — 장비 스탯·전투력 반영
+    if (d === 'kubejs:rrpg_boss') d = DIM
     return d
   }
   function isPlayerLike(x) {

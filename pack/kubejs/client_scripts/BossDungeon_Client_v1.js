@@ -66,6 +66,7 @@
     red: (0xFFA1453C | 0), redLt: (0xFFFF6B6B | 0),
     dark: (0xB816120C | 0), darker: (0xE014100C | 0),
     white: (0xFFFFFFFF | 0), offwhite: (0xFFF4F1EA | 0),
+    inkStrong: (0xFF1A1610 | 0), redDeep: (0xFF8A2A22 | 0),
     shadow: (0x66000000 | 0), hiLine: (0x66FFF6E0 | 0)
   }
 
@@ -618,23 +619,23 @@
     drawStrScaled(g, font, txt, x + Math.round((w - textW(font, txt, sc)) / 2), y + Math.round((h - 8 * sc) / 2), sc, red ? 0xFFFFD9D9 | 0 : C.gold, false)
   }
   function drawBottom(g, font, mx, my, now) {
-    // 하단 바 배경
-    fillRect(g, 12, 196, W - 24, 44, 0x55CBBF9F | 0)
+    // 하단 바 배경 — 불투명한 따뜻한 베이지 띠 (미리보기·인게임 모두 같은 색) 위에 진한 먹색 글씨
+    fillRect(g, 12, 196, W - 24, 44, 0xFFE2D8C0 | 0)
     fillRect(g, 12, 196, W - 24, 1, C.edgeSoft)
     // 닫기 · 파티 찾기
     drawBtn(g, font, B_CLOSE.x, B_CLOSE.y, B_CLOSE.w, B_CLOSE.h, '닫기', hit(mx, my, B_CLOSE.x, B_CLOSE.y, B_CLOSE.w, B_CLOSE.h), false, false, 0.95)
     clickPool.push({ x: B_CLOSE.x, y: B_CLOSE.y, w: B_CLOSE.w, h: B_CLOSE.h, kind: 'close' })
     drawBtn(g, font, B_PARTY.x, B_PARTY.y, B_PARTY.w, B_PARTY.h, '파티 찾기', hit(mx, my, B_PARTY.x, B_PARTY.y, B_PARTY.w, B_PARTY.h), false, false, 0.9)
     clickPool.push({ x: B_PARTY.x, y: B_PARTY.y, w: B_PARTY.w, h: B_PARTY.h, kind: 'party' })
-    // 소지금 · 입장료
-    var feeCol = st.gold >= st.fee ? C.ink : C.red
+    // 소지금 · 입장료 — 베이지 띠 위에서 선명하게 읽히도록 더 진한 먹색(부족 시 진한 적색)
+    var feeCol = st.gold >= st.fee ? C.inkStrong : C.redDeep
     var midRight = B_ENTER.x - 8
     var feeTxt = '입장료 ' + wonFmt(st.fee) + '원'
     var goldTxt = '소지금 ' + wonFmt(st.gold) + '원'
     drawRight(g, font, feeTxt, midRight, 204, 0.9, feeCol, false)
     var feeW = textW(font, feeTxt, 0.9)
     fillRect(g, Math.round(midRight - feeW - 8), 203, 1, 10, C.edgeSoft)
-    drawRight(g, font, goldTxt, midRight - feeW - 14, 204, 0.9, C.ink, false)
+    drawRight(g, font, goldTxt, midRight - feeW - 14, 204, 0.9, C.inkStrong, false)
     // 입장 버튼
     var enabled = canPressEnter()
     drawBtn(g, font, B_ENTER.x, B_ENTER.y, B_ENTER.w, B_ENTER.h, enterLabel(), hit(mx, my, B_ENTER.x, B_ENTER.y, B_ENTER.w, B_ENTER.h), !enabled, true, 0.95)

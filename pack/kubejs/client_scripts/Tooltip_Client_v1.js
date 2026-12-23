@@ -693,6 +693,13 @@
     return String(ln.substring(c + 1)).trim()
   }
 
+  // 바닐라 장비 — minecraft: 네임스페이스의 장비(검·도끼·활·갑옷·방패·도구)
+  //   2026-12-24 인벤 분리 이후: 바닐라 장비 툴팁은 '전용 직업 · 필요 레벨' 줄을 숨기고
+  //   바닐라 실제 수치(공격력·공격 속도·방어력)만 보여 준다. 커스텀 RRPG 장비만 규격 줄을 유지한다.
+  function isVanillaGearId(id) {
+    return String(id === undefined || id === null ? '' : id).indexOf('minecraft:') === 0
+  }
+
   // 숫자 표시 — 불필요한 0 소수는 뗀다 (3.4 · 2 · 0.25)
   function numText(v, digits) {
     var n = Number(v)
@@ -745,8 +752,9 @@
   }
 
   // 장비 수치 — 카드 상단 표에 올린다.
-  //   RRPG 차원: RpgGearStats 공식 값([공격력] · [방어력] 줄) — 실제 적용 데미지·방어력과 같은 기준
-  //   생활 월드: 바닐라 속성 값 그대로 — 바닐라 장비의 생활 월드 수치는 바꾸지 않는다
+  //   바닐라 장비(minecraft:): 차원과 무관하게 바닐라 실제 수치만 — RRPG 공식값(검 1.5~3.5·
+  //     원거리 2.0/2.5·도구 1·부위당 방어력 1/2/3)은 표시하지 않는다
+  //   커스텀 RRPG 장비: RRPG 차원은 RpgGearStats 공식 값([공격력] · [방어력] 줄), 생활 월드는 바닐라 속성 값
   //   공격 속도는 공용 표(RpgGearStats.attackSpeedOf), 활은 초당 발수(RpgBowSpeed)
   function rrpgStatsOf(info) {
     var curJob = currentRpgJobId()
@@ -758,9 +766,10 @@
     info._rrpgStatsKey = cacheKey
     var GS = (typeof global !== 'undefined' && global) ? global.RpgGearStats : null
     if (!GS || !info || !info.id) return null
+    var vanillaGear = isVanillaGearId(info.id)
     var out = {
       req: 0, reqKnown: false, reqArmor: false,
-      inRrpg: inRrpg,
+      inRrpg: inRrpg, vanilla: vanillaGear,
       hasAttack: false, attack: '', attackRanged: false,
       hasDefense: false, defense: '', defenseExterior: false,
       speedText: ''
@@ -822,7 +831,23 @@
       var ranged = false
       try { ranged = GS.isRangedId(info.id) } catch (e5) { ranged = false }
       out.attackRanged = ranged
-      if (inRrpg) {
+      if (vanillaGear) {
+        // 바닐라 장비: RRPG 공식값(검 하향 표·원거리 기본치·도구 1)을 쓰지 않고 바닐라 실제 값만 보여 준다
+        var vAtk = Number(measured.attack)
+        if (measured.attack === null || measured.attack === undefined || !isFinite(vAtk) || vAtk < 1) {
+          try { vAtk = Number(GS.vanillaWeaponTotalOf(info.id)) || 1 } catch (eV) { vAtk = 1 }
+        }
+        if (vAtk > 1) {
+          out.attack = numText(vAtk, 2)
+          var spV = 0
+          try { spV = Number(GS.attackSpeedOf(info.id, measured.attackSpeed)) || 0 } catch (eV2) { spV = 0 }
+          if (spV > 0) out.speedText = numText(spV, 2)
+        } else {
+          // 활·석궁처럼 바닐라에 공격 수치가 없는 원거리 무기는 '공격력 1' 대신 줄 자체를 숨긴다
+          out.hasAttack = false
+          out.speedText = ''
+        }
+      } else if (inRrpg) {
         if (ranged) {
           out.speedText = bowSpeedText(info.id)
           if (!out.speedText) {
@@ -852,7 +877,7 @@
         }
       }
     }
-    if (out.hasDefense && !inRrpg) {
+    if (out.hasDefense && (vanillaGear || !inRrpg)) {
       var av = 0
       if (measured.armor !== null && measured.armor !== undefined) av = Number(measured.armor)
       if (!isFinite(av)) av = 0
@@ -920,16 +945,21 @@
     var dv = ''
     var parts = []
     var extra = ''
+    // 바닐라 장비(minecraft:)는 '전용 직업 · 필요 레벨' 줄을 숨긴다 — 인벤 분리 이후 바닐라 장비는
+    // 생활 월드 소속이라 RRPG 규격 줄을 적지 않는다. 커스텀 RRPG 장비(kubejs: 등)만 그대로 유지.
+    var vanillaGear = isVanillaGearId(info.id)
     // 1) 능력치 줄을 맨 위에 — 공격력 · 공격 속도 (방어구는 방어력)
     if (wi) {
       if (rs && rs.hasAttack) rows.push({ label: '공격력', value: rs.attack, color: COL.value })
       if (rs && rs.speedText) rows.push({ label: '공격 속도', value: rs.speedText, color: COL.value })
-      if (wi.kind === 'shared') {
-        rows.push({ label: '전용 직업', value: '공용 (누구나)', color: COL.ok })
-      } else {
-        rows.push({ label: '전용 직업', value: wi.jobLabel + ' 전용', color: COL.warn })
+      if (!vanillaGear) {
+        if (wi.kind === 'shared') {
+          rows.push({ label: '전용 직업', value: '공용 (누구나)', color: COL.ok })
+        } else {
+          rows.push({ label: '전용 직업', value: wi.jobLabel + ' 전용', color: COL.warn })
+        }
+        rows.push(levelRowOf(wi.reqLevel, curLv))
       }
-      rows.push(levelRowOf(wi.reqLevel, curLv))
     } else {
       ai = armorInfoOf(info)
       if (ai) {
@@ -938,12 +968,14 @@
           if (rs.defenseExterior) dv += ' (외형만)'
           rows.push({ label: '방어력', value: dv, color: rs.defenseExterior ? COL.dim : COL.value })
         }
-        if (ai.kind === 'job') {
-          rows.push({ label: '전용 직업', value: ai.jobLabel + ' 전용', color: COL.warn })
-        } else {
-          rows.push({ label: '전용 직업', value: '공용 (누구나)', color: COL.ok })
+        if (!vanillaGear) {
+          if (ai.kind === 'job') {
+            rows.push({ label: '전용 직업', value: ai.jobLabel + ' 전용', color: COL.warn })
+          } else {
+            rows.push({ label: '전용 직업', value: '공용 (누구나)', color: COL.ok })
+          }
+          if (rs && rs.reqKnown) rows.push(levelRowOf(rs.req, curLv))
         }
-        if (rs && rs.reqKnown) rows.push(levelRowOf(rs.req, curLv))
       } else if (rs && rs.hasAttack) {
         // 도구·기타 — 공격력 · 공격 속도를 상단 표로 흡수한다
         rows.push({ label: '공격력', value: rs.attack, color: COL.value })
