@@ -1,5 +1,5 @@
 > ⚠️ **2026-12-23 정리 (최신)** — 이 문서의 몬스터·NPC·탈것 모드 **22개 jar 와 안 쓰는 라이브러리 5개 jar 를 전부 제거**했다. 아래 목록은 2026-12-20 당시 기록이다. 제거 후 RRPG 구역 스폰·자체 버섯 몹 2종·숲 곰·숲 멧돼지는 [rrpg-custom-mobs.md](rrpg-custom-mobs.md) 참고.
-> 다만 **L'Ender's Cataclysm 3.33 은 `pack-builder/split-mods/cataclysm-3.33.jar.part1~3` 조각으로 남아 있어**(1.5.39 핫픽스로 `lionfishapi-3.1.jar` 복원) 2026-12-24 그 구조물·자연 스폰·조합법을 다시 막았다 — **§16**.
+> 2026-12-24 형락님 결정("아니야 다음에 저거만드는걸로하고 모드 빼버리자")으로 **L'Ender's Cataclysm 3.33(`split-mods` 조각) · `lionfishapi-3.1.jar` 를 완전히 제거**했고, §16 의 임시 차단(구조물 덮어쓰기·스폰 규칙·조합법 제거·`BLOCK_NS`)도 모두 걷어냈다 — **§17**. §16 은 그때의 기록으로 남긴다.
 
 # 📦 RPG 모드 21종 + 선행 5종 추가 · 자연 스폰·구조물 차단 (1차 19종 유지 + 2차 잔존 RpgMounts · Remnants: RPG Mobs)
 
@@ -801,3 +801,41 @@ jar 바이트코드(`LevelsConfig`·`Threat`·`MobLeveler`·`Stats`·`RanksConfi
     `event.remove` 두 필터가 try/catch 안에서 호출되는지
 - 미검증: 이 환경에서 실제 NeoForge 서버를 기동해 새 월드 구조물 미생성·조합법 제거를 눈으로 확인하지는 못했다.
 - `PATCH_NOTES.txt`·태그·`pack/mods`·`pack-builder/split-mods`(cataclysm 조각 포함) 무변경 · 릴리즈 없음.
+
+## 17. L'Ender's Cataclysm 3.33 · lionfishapi 완전 제거 (2026-12-24, main만 · 미릴리즈)
+
+형락님 결정: **"아니야 다음에 저거만드는걸로하고 모드 빼버리자"** — Cataclysm 은 나중에 자체 보스로 다시 만들고, 지금은 모드 자체를 뺀다.
+
+### 17-1. 제거한 것
+
+| 경로 | 크기 | 비고 |
+|---|---|---|
+| `pack-builder/split-mods/cataclysm-3.33.jar.part1~3` | 25,000,000 + 25,000,000 + 23,375,667 = **73,375,667 B (70.0 MiB)** | `mods/L_Ender's Cataclysm 1.21.1-3.33.jar` 조각. `split-mods` 폴더째 삭제 |
+| `pack/mods/lionfishapi-3.1.jar` | **91,596 B (89.4 KiB)** | cataclysm 의 선행 라이브러리 |
+| 합계 | **73,467,263 B (70.1 MiB / 73.5 MB)** | 팩 배포 jar 127 → **126개** |
+
+### 17-2. 삭제 전 의존성 전수 감사 (127 jar · 223 `mods.toml` · JarJar 중첩 147개)
+
+- `lionfishapi` 를 요구하는 다른 모드 **0건** — `lionfishapi` 문자열은 `lionfishapi-3.1.jar` 자신의 `neoforge.mods.toml` 에만 있었다.
+- 나머지 126 jar 전체 엔트리(클래스 바이트코드 포함)에서 `lionfish` / `lionfishapi` 문자열 **0건**.
+- `cataclysm` 을 modId·의존성으로 참조하는 jar **0건** (`cataclysm` 은 `pack/mods/` 가 아니라 split-mods 에 있어 애초에 jar 목록에 없었다).
+- 삭제 후 재검사: **126 jar · modId/provides 239개 · 필수 의존성 530건 · 선택 144건 → 필수 누락 0건**.
+
+### 17-3. `pack-builder/build_pack.py`
+
+- `SPLIT_MODS_DIR`·`SPLIT_MODS` 상수, `split_virtual_files()`, `sha256_chunks()`, `write_reproducible_zip()` 의 `virtual` 분기, `main()` 의 조각 병합 호출을 전부 제거했다. 이제 `pack/` 폴더의 실제 파일만으로 빌드한다(`split-mods` 디렉터리 없이 동작).
+- 드라이런: `python3 pack-builder/build_pack.py pack --version 1.5.40-qa --minecraft 1.21.1 --loader neoforge --loader-version 21.1.268 --dry-run` → 종료 0 · **1,158개 파일(324.2 MB) 중 mods 126개** · server_scripts 66개 · cataclysm/lionfish 0건.
+- 실제 빌드 시험(임시 `--out`, 검증 포함): `pack.zip` 280.3 MB(293,904,545 B) · manifest 1,158파일(mods 126) · `server-pack.zip` 66개 — zip·manifest·server-manifest 어디에도 cataclysm/lionfish 항목 0건.
+
+### 17-4. `ec0e9c6` 임시 차단 정리
+
+- `pack/kubejs/data/cataclysm/` **20파일 삭제** (structure_set 11 · has_structure 태그 8 · structure/amethyst_nest 1) — 폴더째 제거.
+- `pack/kubejs/server_scripts/CataclysmRecipeBlock_Server_v1.js` 삭제.
+- `pack/config/incontrol/spawn.json` — 기본 월드 cataclysm 규칙 2개 제거, `kubejs:rrpg` 전체 차단 규칙 2개(POSITION·finalize, spawntype 5종)만 유지(4 → 2규칙).
+- `pack/kubejs/server_scripts/RpgModSpawnBlock_Server_v1.js` — `BLOCK_NS = {}` 로 복귀(기본 월드 차단 네임스페이스 없음), RRPG 차원(`kubejs:rrpg`)·보스 차원(`kubejs:rrpg_boss`) 전체 차단만 유지. 상단·인라인 주석 정리.
+
+### 17-5. 검증
+
+- `KJ_PACK=work/Create_catremove/pack/kubejs python3 audit_qa/run_all.py` → **ALL PASS (9/9)** — rhino parse 166파일 0 err · redecl 0 · block-scope var 0 · lint fatal 0 · events 0 · item/block/tag ids 0 missing · channels 0 real · load smoke client 100·server 106 0 fail.
+- `PATCH_NOTES.txt`·태그·런처 `AppVersion` 무변경 · 릴리즈 없음.
+- 잔여: `docs/rpg-mods.md` 의 옛 §1~§16 본문에는 cataclysm 이 들어 있던 시절 표가 그대로 남아 있다(역사 기록). 게임 실기 확인은 다음 릴리즈 뒤.
