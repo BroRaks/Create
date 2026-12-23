@@ -219,13 +219,12 @@ global.CodexCore = (function () {
   ]
 
   // ── 직업별 Lv.1 장비 폴백 · 등급 ────────────────────────────────
-  var JOB_IDS = ['warrior', 'rogue', 'archer', 'mage', 'shaman']
+  var JOB_IDS = ['warrior', 'rogue', 'archer', 'mage']
   var JOB_FALLBACK = {
     warrior: { label: '전사', weaponName: '전사 검', color: (0xFFB03A2E | 0) },
     rogue: { label: '도적', weaponName: '도적 단검', color: (0xFF5D6D7E | 0) },
     archer: { label: '궁수', weaponName: '궁수 활', color: (0xFF4E7A3A | 0) },
-    mage: { label: '법사', weaponName: '법사 지팡이', color: (0xFF6C3483 | 0) },
-    shaman: { label: '도사', weaponName: '도사 부적검', color: (0xFFB7950B | 0) }
+    mage: { label: '법사', weaponName: '법사 지팡이', color: (0xFF6C3483 | 0) }
   }
   var RARITY = {
     common: { id: 'common', label: '일반', dot: (0xFF9A9488 | 0), color: (0xFF5E5A52 | 0) },
@@ -422,6 +421,21 @@ global.CodexCore = (function () {
             job: String(jb.id || ''), sub: String(jb.label || '') + ' 전용 · Lv.1 장비'
           }))
         }
+      }
+    }
+    // 옛 성직자 계열 Lv.1 장비 세트(관·예복·바지·신발·성물) — 4직업 개편에서 법사(mage) 전용 장비로 통합
+    //   부적검 무기는 법사 무기 목록에서 이미 들어와 seen 으로 걸러진다 → 장비 도감 103종 유지 · 키 누락 없음
+    var LS = (J2 && J2.LEGACY_SHAMAN) ? J2.LEGACY_SHAMAN : null
+    if (LS && LS.gear) {
+      var lj = String(LS.targetJob || 'mage')
+      var llabel = jobLabelOf(lj)
+      for (k = 0; k < LS.gear.length; k++) {
+        var lgid = String(LS.gear[k] || '')
+        if (!lgid || seen[lgid]) continue
+        seen[lgid] = 1
+        out.push(mkItem('gear', lgid, 0, '직업 선택 시 1회 지급 (Lv.1 장비 · 성직자 세트)', {
+          job: lj, sub: llabel + ' 전용 · Lv.1 장비'
+        }))
       }
     }
     return out

@@ -1829,6 +1829,29 @@
     return parts.join(' · ')
   }
 
+  // ── 보스 처치 → 전직 해금 (RpgJob 브리지) ─────────────────────────
+  //   1번째 보스 처치 기록은 RpgJob_Shared_v1.js hasBossCleared 가 p.persistentData(raks_boss_cleared_spore_lord) 를 읽는다.
+  //   RpgJob_Server_v1.js 의 global.RpgJob.srv.markBossCleared(p, key) 가 같은 저장소(p.persistentData)에 쓰므로
+  //   승리자마다 이 브리지를 먼저 호출하고, 브리지가 없거나 실패하면 같은 키를 직접 쓴다(저장소 불일치 없음).
+  var BOSS_CLEAR_KEY = 'raks_boss_cleared_spore_lord'
+  function markBossCleared(p) {
+    if (!p) return false
+    var JJ = (typeof global !== 'undefined' && global) ? global.RpgJob : null
+    var flag = (JJ && JJ.BOSS_FLAG_SPORE_LORD) ? String(JJ.BOSS_FLAG_SPORE_LORD) : BOSS_CLEAR_KEY
+    if (JJ && JJ.srv && typeof JJ.srv.markBossCleared === 'function') {
+      try {
+        if (JJ.srv.markBossCleared(p, 'spore_lord')) return true
+      } catch (e0) { warnOnce('mark_boss_cleared', e0) }
+    }
+    try {
+      if (p.persistentData && typeof p.persistentData.putBoolean === 'function') {
+        p.persistentData.putBoolean(flag, true)
+        return true
+      }
+    } catch (e1) { warnOnce('mark_boss_cleared_direct', e1) }
+    return false
+  }
+
   // ── 승리 · 종료 · 초기화 ───────────────────────────────────────
   function finishVictory(server) {
     if (!FIGHT) return
@@ -1855,6 +1878,7 @@
     var diffId = f.diff || 'normal'
     for (i = 0; i < winners.length; i++) {
       p = winners[i]
+      markBossCleared(p)   // Lv.20 + 1번째 보스 처치 → 전직 8종 해금 플래그 (승리자 전원)
       list = rollRewards(isFirst, diffId)
       var given = []
       for (var j = 0; j < list.length; j++) {
