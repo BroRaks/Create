@@ -579,14 +579,27 @@
     } catch (e3) {}
     return false
   }
+  // 모드 포자쟁이 엔티티 제거(2026-12-23) 뒤 자체 몹은 바닐라 엔티티 + CustomName 한글 이름으로 구분한다.
+  //   갈색 포자쟁이 = minecraft:zombified_piglin + CustomName '갈색 포자쟁이'
+  //   붉은 포자쟁이 = minecraft:husk + CustomName '붉은 포자쟁이' (rrpg_meadow_red_sporeling 태그)
+  function customNameOf(ent) {
+    try {
+      var cn = ent.getCustomName()
+      if (cn) return String(cn.getString())
+    } catch (e0) {}
+    return ''
+  }
+  function isBrownSporeling(ent) {
+    return customNameOf(ent).indexOf('갈색 포자쟁이') >= 0
+  }
   // 레벨 대상인가 — 적대 몹 전부 + 갈색 포자쟁이(우호적이지만 사냥 대상)
-  //   + 우리 구역 스포너가 띄운 몹(rrpg_zone_spawn) — naturalist:bear·boar 처럼
-  //     Enemy/Monster 가 아닌 Animal 계열(중립)도 포함한다 (길들인 개체는 위 isOwned 에서 먼저 제외).
+  //   + 우리 구역 스포너가 띄운 몹(rrpg_zone_spawn) — 숲 곰(polar_bear)·숲 멧돼지(hoglin) 처럼
+  //     Enemy/Monster 가 아닌 중립 몹도 포함한다 (길들인 개체는 위 isOwned 에서 먼저 제외).
   function isLevelTarget(ent) {
     if (!isMob(ent)) return false
     if (isPlayerLike(ent)) return false
     if (isOwned(ent)) return false
-    if (entityIdOf(ent) === 'cnb:sporeling') return true
+    if (isBrownSporeling(ent)) return true
     if (hasTag(ent, 'rrpg_zone_spawn')) return true
     // 균사체 포자 군주 같은 스크립트 보스(rrpg_boss) — iron_golem 처럼 Enemy/Monster 가 아니어도 레벨 유지
     if (hasTag(ent, 'rrpg_boss')) return true
@@ -596,7 +609,8 @@
     var maxHp = 0
     try { maxHp = Number(ent.getMaxHealth()) } catch (e) {}
     if (maxHp >= 250) return 'boss'
-    if (entityIdOf(ent) === 'cnb:sporeling' && !hasTag(ent, 'rrpg_meadow_red_sporeling')) return 'friendly'
+    // 갈색 포자쟁이는 우호 몹(경험치 ×0.6). 붉은 포자쟁이는 rrpg_meadow_red_sporeling 태그로 hostile 유지
+    if (isBrownSporeling(ent)) return 'friendly'
     return 'hostile'
   }
   function stripLvPrefix(name) {
@@ -604,6 +618,12 @@
     var m = s.match(/^Lv\.\d+\s+/)
     if (m) return s.substring(m[0].length)
     return s
+  }
+  // RPG 이름표(RpgLevel_Client)가 따로 그리므로 바닐라 흰 이름표를 끈다.
+  //   CustomName 문자열 자체는 EMF 모델 이름 규칙(name.1=...)에 필요하므로 절대 지우지 않는다.
+  function hideVanillaName(ent) {
+    if (!ent) return
+    try { if (typeof ent.setCustomNameVisible === 'function') ent.setCustomNameVisible(false) } catch (e) {}
   }
   function baseNameOf(ent) {
     var saved = ''
@@ -629,7 +649,7 @@
         try { base = String(ent.persistentData.getString(MK_NAME) || '') } catch (e1) {}
         if (!base) base = stripLvPrefix(cur)
         ent.setCustomName(base ? Text.of(base) : null)
-        ent.setCustomNameVisible(false)
+        hideVanillaName(ent)
       }
     } catch (e2) {}
   }
@@ -716,6 +736,7 @@
         try { ent.persistentData.putInt(MK_LEVEL, level); ent.persistentData.putInt(MK_ZONE, zone) } catch (e2b) {}
       }
       stripLvName(ent)
+      hideVanillaName(ent)
       applyMobScaling(ent, level, zone)
       return level
     }
@@ -729,6 +750,7 @@
       ent.persistentData.putString(MK_KIND, mobKind(ent))
     } catch (e3) { warnOnce('mob_save', e3) }
     stripLvName(ent)
+    hideVanillaName(ent)
     applyMobScaling(ent, level, zone)
     return level
   }
@@ -929,10 +951,20 @@
       try { lv = Number(ent.persistentData.getInt(MK_LEVEL)) } catch (e2) {}
       if (!(lv > 0)) continue
       if (isOwned(ent)) continue
+      hideVanillaName(ent)   // 바닐라 흰 이름표 중복 방지 (CustomName 은 EMF 용으로 유지)
       var id = NaN
       try { id = Number(ent.getId()) } catch (e3) {}
       if (!isFinite(id)) continue
-      mobs.push({ id: Math.floor(id), level: lv, x: Number(ent.x), z: Number(ent.z) })
+      // 보스처럼 가상 체력 풀(raks_boss_hp/raks_boss_max_hp)을 쓰는 개체는 이름표에 실제 HP 를 보내준다
+      var vMax = 0, vHp = 0
+      try { vMax = Number(ent.persistentData.getDouble('raks_boss_max_hp')) } catch (ev0) {}
+      if (!(vMax > 0)) { try { vMax = Number(ent.persistentData.getInt('raks_boss_max_hp')) } catch (ev1) {} }
+      if (vMax > 0) {
+        try { vHp = Number(ent.persistentData.getDouble('raks_boss_hp')) } catch (ev2) {}
+        if (!(vHp > 0)) { try { vHp = Number(ent.persistentData.getInt('raks_boss_hp')) } catch (ev3) {} }
+        if (!(vHp > 0)) vHp = 0
+      }
+      mobs.push({ id: Math.floor(id), level: lv, x: Number(ent.x), z: Number(ent.z), hp: vHp, max: vMax })
     }
     for (var t = 0; t < targets.length; t++) {
       var p = targets[t]
@@ -942,11 +974,15 @@
         var dx = mobs[m].x - px, dz = mobs[m].z - pz
         var d2 = dx * dx + dz * dz
         if (d2 > 48 * 48) continue
-        near.push({ id: mobs[m].id, level: mobs[m].level, d2: d2 })
+        near.push({ id: mobs[m].id, level: mobs[m].level, d2: d2, idx: m })
       }
       near.sort(function (a, b) { return a.d2 - b.d2 })
       var parts = []
-      for (var n = 0; n < near.length && n < 64; n++) parts.push(near[n].id + ':' + near[n].level)
+      for (var n = 0; n < near.length && n < 64; n++) {
+        var mm = mobs[near[n].idx]
+        if (mm && mm.max > 0) parts.push(near[n].id + ':' + near[n].level + ':' + Math.max(0, Math.round(mm.hp)) + ':' + Math.round(mm.max))
+        else parts.push(near[n].id + ':' + near[n].level)
+      }
       try { p.sendData(R.CH.MOBS, { list: parts.join(',') }) } catch (e4) { warnOnce('sync_mobs', e4) }
     }
   }
@@ -965,6 +1001,7 @@
       try { lv = Number(ent.persistentData.getInt(MK_LEVEL)) } catch (e2) {}
       if (!(lv > 0)) { assignMobLevel(ent); continue }
       if (isOwned(ent)) { clearMobLevel(ent); continue }
+      hideVanillaName(ent)
       try {
         var maxHp = Number(ent.getMaxHealth())
         var hp = Number(ent.getHealth())

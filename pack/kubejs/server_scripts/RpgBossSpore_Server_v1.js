@@ -5,17 +5,18 @@
 //         client_scripts/RpgBossSpore_Client_v1.js (배너·비네트 연출)
 //
 // ── 무엇을 하나 ──────────────────────────────────────────────────
-//   1) 아레나 「균사체 심장부」 — 외해 (1600, 40) · 균사체 바닥 반경 14 · 중앙 균사 심장 ·
+//   1) 아레나 「균사체 심장부」 — 외해 (1600, 40) · 균사체 바닥 반경 24(지름 49) · 낙사 방지 석재 테두리+배리어 · 중앙 균사 심장 ·
 //      거대 버섯 6그루 · 남쪽 퇴장 포탈. 처음 입장할 때 자동 생성한다(forceload 포함).
 //   2) 늪지 보스 텔포진 (500, 38) — 반경 4.5 안에 0.5초 서 있거나 우클릭하면
 //      파티원(16블록 안 · RRPG)과 함께 아레나로 입장한다.
-//   3) 보스 소환 — minecraft:iron_golem + CustomName '균사체 포자 군주' + 태그 rrpg_boss·rrpg_boss_spore
+//   3) 보스 소환 — minecraft:iron_golem + CustomName '균사체 포자 군주' + CustomNameVisible:0b + 태그 rrpg_boss·rrpg_boss_spore
 //      + persistentData raks_rpg_mob_level=20 · raks_rpg_mob_zone=4 · raks_rpg_mob_kind='boss'
-//      · HP 16,000 · 방어 4 · 넉백 저항 0.8 · 철 주괴 회복 차단 · 블록 파괴 0.
+//      · 가상 HP 16,000(raks_boss_hp/raks_boss_max_hp) — 실제 엔티티 최대 체력 1024(바닐라 상한)에 비율로 동기화
+//      · 방어 4 · 넉백 저항 0.8 · 철 주괴 회복 차단 · 블록 파괴 0.
 //      → RpgLevel 이름표·처치 경험치(보스 ×20) · RpgBossMeter 딜 미터가 그대로 연동된다.
 //   4) 1페이즈(100→50%): 포자 내려찍기(원형 r4.0) · 균사 뿌리 휩쓸기(전방 120° r7.0)
 //      · 독포자 탄막(방사형 12발 × 3파).
-//      2페이즈(50%→): 2초 무적 포효 + 진홍/네온 마젠타 파티클 전환 → 포자 소환(최대 4마리)
+//      2페이즈(50%→): 2초 무적 포효 + 진홍/네온 마젠타 파티클 전환 → 포자 소환(최대 3마리 · 쿨 38초 · 첫 소환 10초 뒤)
 //      · 균사 지진(연속 도넛 3중) · 광역 포자 폭발(전장 예고 2.5초 · 청록 안전 구역 3곳 r2.4).
 //   5) 보상 — 확정(균사체 포자 코어 1~2 · 강화석 8~12) + 확률(마력 결정·성공률 보석·파괴 방지석
 //      · 균사왕의 도끼창·포자군주의 인장·균사핵 목걸이) + 첫 처치 확정(도끼창 1 + 포자 코어 2).
@@ -57,6 +58,13 @@
   var ARENA_STAT = { built: 0, blocks: 0 }
   var LAST_END = { reason: '', tick: 0, at: 0 }
   var WARNED = {}
+  // 가상 체력 풀 — 바닐라 max_health 속성 상한 1024 때문에 실제 HP 는 1024 로 두고
+  // 진짜 체력(16,000)은 엔티티 persistentData 에 저장한다.
+  var BK_HP = 'raks_boss_hp'
+  var BK_MAX = 'raks_boss_max_hp'
+  var PENDING_FINISH = null      // bossHp <= 0 → 다음 틱에 확정 처치(보상+kill)
+  var FINISH_KILLING = false     // 확정 처치용 hurt 는 beforeHurt 가 막지 않는다
+  var OVERFLOW_RATIO = {}        // 실제 HP(1024) 초과 한 방 피해의 가상 피해 환산 비율
 
   // ── 자바 클래스 ────────────────────────────────────────────────
   function loadClass(name) {
@@ -340,6 +348,183 @@
     var pt = particleByName(fallback || 'WITCH')
     if (pt) sendP(level, pt, x, y, z, count, spread, spread, spread, 0.02)
   }
+  // ── 바닥 예고 장판 파티클 (고대비 · 고밀도 · 2026-12-23) ──────────
+  //   구버전: Dust size 1.2~1.7 을 y+0.15 에 띄워 바닥에 묻혀 사실상 안 보였다.
+  //   지금은 바닥 위 y+0.18~0.35 에 Dust(size 2.2~3.0) + flame/soul_fire_flame/
+  //   dragon_breath/crit 를 촘촘히, 외곽에 작은 수직 기둥, 안전 구역은
+  //   end_rod + glow + 밝은 청록 Dust 기둥/테두리로 멀리서도 구분되게 그린다.
+  var TEL_FLAME = particleByName('FLAME')
+  var TEL_SOUL = particleByName('SOUL_FIRE_FLAME')
+  var TEL_DRAGON = particleByName('DRAGON_BREATH')
+  var TEL_CRIT = particleByName('CRIT')
+  var TEL_ENDROD = particleByName('END_ROD')
+  var TEL_GLOW = particleByName('GLOW')
+
+  function clampArena(x, z, margin) {
+    var lim = A.r - (margin === undefined ? 0.35 : Number(margin))
+    var dx = Number(x) - AX, dz = Number(z) - AZ
+    var d = Math.sqrt(dx * dx + dz * dz)
+    if (d > lim && d > 1e-6) {
+      var f = lim / d
+      return { x: AX + dx * f, z: AZ + dz * f, clamped: true }
+    }
+    return { x: Number(x), z: Number(z), clamped: false }
+  }
+  function teleDustAt(level, x, y, z, rgb, sz, fb, count) {
+    var d = makeDust(rgb, sz)
+    if (d) { sendP(level, d, x, y, z, count || 2, 0.12, 0.03, 0.12, 0); return }
+    var pt = particleByName(fb || 'WITCH')
+    if (pt) sendP(level, pt, x, y, z, count || 2, 0.12, 0.03, 0.12, 0)
+  }
+  function teleParticle(level, name, x, yOff, z) {
+    var pt = null
+    if (name === 'SOUL') pt = TEL_SOUL
+    else if (name === 'DRAGON') pt = TEL_DRAGON
+    else if (name === 'CRIT') pt = TEL_CRIT
+    else if (name === 'END_ROD') pt = TEL_ENDROD
+    else if (name === 'GLOW') pt = TEL_GLOW
+    else if (name === 'NONE') pt = null
+    else pt = TEL_FLAME
+    if (pt) sendP(level, pt, x, AY + Number(yOff), z, 1, 0, 0, 0, 0)
+  }
+  function telePillar(level, x, z, rgb, kind, tall) {
+    var p = clampArena(x, z, 0.35)
+    teleDustAt(level, p.x, AY + 0.22, p.z, rgb, 2.4, 'FLAME', 2)
+    teleParticle(level, kind === 'END_ROD' ? 'END_ROD' : 'FLAME', p.x, 0.32, p.z)
+    teleParticle(level, kind === 'END_ROD' ? 'GLOW' : (kind === 'SOUL' ? 'SOUL' : 'FLAME'), p.x, 0.62, p.z)
+    if (tall) {
+      teleParticle(level, kind === 'END_ROD' ? 'END_ROD' : 'CRIT', p.x, 0.95, p.z)
+      teleParticle(level, kind === 'END_ROD' ? 'END_ROD' : 'SOUL', p.x, 1.30, p.z)
+    }
+  }
+  function teleRing(level, cx, cz, radius, rgb, size, opts) {
+    if (!(radius > 0)) return
+    var o = opts || {}
+    var pts = o.points || Math.ceil(radius * 4.5)
+    if (pts < 14) pts = 14
+    if (pts > 56) pts = 56
+    var y0 = (o.y === undefined) ? 0.22 : Number(o.y)
+    var flame = o.flame || 'FLAME'
+    var phase = Number(o.phase) || 0
+    var doClamp = !!o.clamp
+    var pillars = !!o.pillar
+    var pillarEvery = o.pillarEvery || 6
+    var tall = !!o.tall
+    var fb = o.fallback || 'WITCH'
+    var sz = size || 2.6
+    var i, ang, x, z, p, a
+    for (i = 0; i < pts; i++) {
+      ang = PI2 * i / pts + phase
+      x = cx + Math.cos(ang) * radius
+      z = cz + Math.sin(ang) * radius
+      p = doClamp ? clampArena(x, z, 0.3) : { x: x, z: z }
+      teleDustAt(level, p.x, AY + y0, p.z, rgb, sz, fb, 2)
+      if (i % 3 === 0) teleParticle(level, flame, p.x, y0 + 0.06, p.z)
+      if (pillars && i % pillarEvery === 0) telePillar(level, p.x, p.z, rgb, flame, tall)
+    }
+  }
+  function teleDisc(level, cx, cz, radius, rgb, size, spacing, opts) {
+    if (!(radius > 0)) return
+    var o = opts || {}
+    var sp = Number(spacing) || 1.8
+    var rings = Math.floor(radius / sp)
+    if (rings < 1) rings = 1
+    var doClamp = !!o.clamp
+    var fb = o.fallback || 'WITCH'
+    var sz = size || 2.4
+    var y0 = (o.y === undefined) ? 0.20 : Number(o.y)
+    var flame = o.flame || 'CRIT'
+    var i, j, r, pts, ang, x, z, p
+    for (i = 1; i <= rings; i++) {
+      r = radius * i / (rings + 1)
+      pts = Math.ceil(PI2 * r / sp)
+      if (pts < 6) pts = 6
+      if (pts > 40) pts = 40
+      for (j = 0; j < pts; j++) {
+        ang = PI2 * j / pts + (i % 2) * (PI2 / pts / 2)
+        x = cx + Math.cos(ang) * r
+        z = cz + Math.sin(ang) * r
+        p = doClamp ? clampArena(x, z, 0.3) : { x: x, z: z }
+        if ((i + j) % 3 === 0) teleParticle(level, flame, p.x, y0 + 0.08, p.z)
+        teleDustAt(level, p.x, AY + y0, p.z, rgb, sz, fb, 2)
+      }
+    }
+  }
+  function teleFan(level, cx, cz, radius, halfRad, dirRad, rgb, size, opts) {
+    var o = opts || {}
+    var sz = size || 2.6
+    var fb = o.fallback || 'WITCH'
+    var flame = o.flame || 'FLAME'
+    var doClamp = !!o.clamp
+    var y0 = (o.y === undefined) ? 0.22 : Number(o.y)
+    var i, t, ang, r, x, z, p
+    var arcPts = Math.ceil(radius * halfRad * 2 / 0.8)
+    if (arcPts < 20) arcPts = 20
+    if (arcPts > 48) arcPts = 48
+    for (i = 0; i < arcPts; i++) {
+      t = arcPts > 1 ? i / (arcPts - 1) : 0.5
+      ang = dirRad - halfRad + halfRad * 2 * t
+      x = cx + Math.cos(ang) * radius
+      z = cz + Math.sin(ang) * radius
+      p = doClamp ? clampArena(x, z, 0.3) : { x: x, z: z }
+      teleDustAt(level, p.x, AY + y0, p.z, rgb, sz, fb, 2)
+      if (i % 3 === 0) teleParticle(level, flame, p.x, y0 + 0.06, p.z)
+      if (i % 6 === 0 || i === arcPts - 1) telePillar(level, p.x, p.z, rgb, flame, false)
+    }
+    var fr = [0.55, 0.3], q, p2, n, spokes
+    for (q = 0; q < fr.length; q++) {
+      r = radius * fr[q]
+      n = Math.ceil(arcPts * fr[q])
+      if (n < 8) n = 8
+      for (i = 0; i < n; i++) {
+        t = n > 1 ? i / (n - 1) : 0.5
+        ang = dirRad - halfRad + halfRad * 2 * t
+        x = cx + Math.cos(ang) * r
+        z = cz + Math.sin(ang) * r
+        p2 = doClamp ? clampArena(x, z, 0.3) : { x: x, z: z }
+        teleDustAt(level, p2.x, AY + y0, p2.z, rgb, sz - 0.2, fb, 2)
+        if (i % 3 === 0) teleParticle(level, 'CRIT', p2.x, y0 + 0.05, p2.z)
+      }
+    }
+    spokes = [-halfRad, 0, halfRad]
+    for (q = 0; q < spokes.length; q++) {
+      ang = dirRad + spokes[q]
+      for (r = 1.6; r < radius; r += 1.1) {
+        x = cx + Math.cos(ang) * r
+        z = cz + Math.sin(ang) * r
+        p2 = doClamp ? clampArena(x, z, 0.3) : { x: x, z: z }
+        teleDustAt(level, p2.x, AY + y0, p2.z, rgb, sz - 0.2, fb, 2)
+        if (q !== 1 && Math.round(r * 10) % 22 < 11) teleParticle(level, flame, p2.x, y0 + 0.04, p2.z)
+      }
+    }
+  }
+  function teleSafeZone(level, x, z, radius, phase) {
+    var i, ang, px, pz, pts = 14, inner = 8
+    for (i = 0; i < pts; i++) {
+      ang = PI2 * i / pts + (Number(phase) || 0)
+      px = x + Math.cos(ang) * radius
+      pz = z + Math.sin(ang) * radius
+      teleDustAt(level, px, AY + 0.22, pz, COL.safe, 2.8, 'GLOW', 2)
+      teleParticle(level, (i % 2 === 0) ? 'END_ROD' : 'GLOW', px, 0.30, pz)
+      if (i % 3 === 0) {
+        teleParticle(level, 'END_ROD', px, 0.55, pz)
+        teleParticle(level, 'GLOW', px, 1.05, pz)
+        teleParticle(level, 'END_ROD', px, 1.55, pz)
+      }
+    }
+    for (i = 0; i < inner; i++) {
+      ang = PI2 * i / inner - (Number(phase) || 0)
+      px = x + Math.cos(ang) * (radius * 0.55)
+      pz = z + Math.sin(ang) * (radius * 0.55)
+      teleDustAt(level, px, AY + 0.22, pz, COL.safeEdge, 2.5, 'GLOW', 2)
+    }
+    teleDustAt(level, x, AY + 0.24, z, COL.safeEdge, 2.8, 'GLOW', 3)
+    teleParticle(level, 'GLOW', x, 0.32, z)
+    teleParticle(level, 'END_ROD', x, 0.85, z)
+    teleParticle(level, 'GLOW', x, 1.40, z)
+    teleParticle(level, 'END_ROD', x, 1.95, z)
+    teleParticle(level, 'END_ROD', x, 2.50, z)
+  }
   function soundOf(name) {
     if (!SoundEventsCls) return null
     try {
@@ -397,38 +582,48 @@
   }
   function isArenaBuilt(level) {
     if (!level) return false
-    return blockIdAt(level, AX, AY + 1, AZ) === 'minecraft:shroomlight' &&
-      blockIdAt(level, AX, AY, AZ) === 'minecraft:crimson_nylium' &&
-      blockIdAt(level, AX + 7, AY, AZ) === 'minecraft:mycelium'
+    if (blockIdAt(level, AX, AY + 1, AZ) !== 'minecraft:shroomlight') return false
+    if (blockIdAt(level, AX, AY, AZ) !== 'minecraft:crimson_nylium') return false
+    if (blockIdAt(level, AX + 20, AY, AZ) !== 'minecraft:mycelium') return false
+    // v2(반경 24) + 낙사 방지 벽/배리어 확인 — 구 v1(r14) 아레나는 false → ensureArena 가 재생성
+    var baseId = blockIdAt(level, AX + Math.round(A.r), AY + A.wallBaseY, AZ)
+    if (baseId !== 'minecraft:mud_bricks' && baseId !== 'minecraft:deepslate_tiles' &&
+        baseId !== 'minecraft:polished_blackstone_wall') return false
+    if (blockIdAt(level, AX + Math.round(A.r), AY + A.wallBarrierFrom, AZ) !== 'minecraft:barrier') return false
+    return true
+  }
+  function arenaMarked(server) {
+    try { return String(server.persistentData.getString(B.arenaKey) || '') === '1' } catch (e) { return false }
   }
 
-  // 아레나 「균사체 심장부」 자동 생성 (1회)
+  // 아레나 「균사체 심장부」 자동 생성 — 반경 24 확장 + 낙사 방지 벽/배리어
+  //   구버전(r14 · arenaKey v1) 아레나가 있으면 블록/버전 키가 맞지 않아 여기서 전체 재생성한다.
   function ensureArena(server) {
     if (!server) return false
     var level = server.getLevel(DIM)
     if (!level) return false
-    if (isArenaBuilt(level)) return true
-    cmd(server, 'execute in ' + DIM + ' run forceload add ' + (AX - 16) + ' ' + (AZ - 16) + ' ' + (AX + 16) + ' ' + (AZ + 16))
-    var dx, dz, r, x, z, y, id, i, ang, mx, mz, ox, oz, ddx, ddz, k, cap, px
-    // 바닥 (mycelium 반경 14 + 테두리) · 지지층 2겹
-    for (dx = -16; dx <= 16; dx++) {
-      for (dz = -16; dz <= 16; dz++) {
+    if (arenaMarked(server) && isArenaBuilt(level)) return true
+    var fl = Math.ceil(A.clearR)
+    cmd(server, 'execute in ' + DIM + ' run forceload add ' + (AX - fl) + ' ' + (AZ - fl) + ' ' + (AX + fl) + ' ' + (AZ + fl))
+    var dx, dz, r, x, z, y, id, i, ang, mx, mz, ox, oz, ddx, ddz, k, cap, px, lim, mr, wy, seg
+    var R = Math.ceil(A.outerR)
+    // 바닥 (mycelium 반경 24 + 테두리) · 지지층 2겹 · 위 공간 정리
+    for (dx = -R; dx <= R; dx++) {
+      for (dz = -R; dz <= R; dz++) {
         r = Math.sqrt(dx * dx + dz * dz)
         if (r > A.outerR) continue
         x = AX + dx; z = AZ + dz
         setBlock(level, x, AY - 2, z, 'minecraft:deepslate')
         setBlock(level, x, AY - 1, z, 'minecraft:deepslate')
-        if (r > A.r + 0.7) id = 'minecraft:deepslate_tiles'
+        if (r > A.r + 0.6) id = 'minecraft:deepslate_tiles'
         else if (r > A.r) id = 'minecraft:crying_obsidian'
-        else if (r >= 9.7 && r < 10.4) id = 'minecraft:deepslate_tiles'
-        else if (r >= 4.4 && r < 5.0) id = 'minecraft:crimson_nylium'
-        else if (r < 1.6) id = 'minecraft:crimson_nylium'
+        else if (r >= A.floorRingA && r < A.floorRingA + 0.7) id = 'minecraft:deepslate_tiles'
+        else if (r >= A.floorRingB && r < A.floorRingB + 0.7) id = 'minecraft:crimson_nylium'
+        else if (r < 2.0) id = 'minecraft:crimson_nylium'
         else id = 'minecraft:mycelium'
         setBlock(level, x, AY, z, id)
         ARENA_STAT.blocks++
-        if (r <= A.r + 0.7) {
-          for (y = AY + 1; y <= AY + 6; y++) setBlock(level, x, y, z, 'minecraft:air')
-        }
+        for (y = AY + 1; y <= AY + 8; y++) setBlock(level, x, y, z, 'minecraft:air')
       }
     }
     // 중앙 균사 심장 — 3×3 mycelium 둔덕 + shroomlight 심핵
@@ -438,11 +633,12 @@
       }
     }
     setBlock(level, AX, AY + 2, AZ, 'minecraft:crimson_hyphae')
-    // 가장자리 거대 버섯 6그루 (남쪽 입장·퇴장 길은 비워 둔다 — 각도 60° 간격, 90° 없음)
+    // 외곽 테두리 거대 버섯 8그루 (반경 19~22 — 중앙 동선 비움 · 남쪽 입퇴장 길 비움)
     for (i = 0; i < A.mushroomCount; i++) {
       ang = PI2 * i / A.mushroomCount + Math.PI / 3
-      mx = Math.round(AX + Math.cos(ang) * A.mushroomR)
-      mz = Math.round(AZ + Math.sin(ang) * A.mushroomR)
+      mr = A.mushroomRMin + ((i % 2) === 0 ? 0.4 : (A.mushroomRMax - A.mushroomRMin - 0.2))
+      mx = Math.round(AX + Math.cos(ang) * mr)
+      mz = Math.round(AZ + Math.sin(ang) * mr)
       cap = (i % 2 === 0) ? 'minecraft:red_mushroom_block' : 'minecraft:brown_mushroom_block'
       for (k = 0; k <= 2; k++) setBlock(level, mx, AY + 1 + k, mz, 'minecraft:mushroom_stem')
       for (ddx = -1; ddx <= 1; ddx++) {
@@ -470,9 +666,34 @@
     px = ox + 2
     setBlock(level, px, AY + 1, oz, 'minecraft:chiseled_deepslate')
     setBlock(level, px, AY + 2, oz, 'minecraft:soul_lantern')
+    // ── 낙사 방지 벽 — 원주 360° 빈틈 없이 ─────────────────────────
+    //   아랫단 AY+1: 석재/균사체 테두리 (mud_bricks · 6칸마다 deepslate_tiles)
+    //   윗단 AY+2~AY+6: 투명 배리어 (하늘·바다 시야는 살리고 밖으로 못 나가게)
+    for (dx = -R; dx <= R; dx++) {
+      for (dz = -R; dz <= R; dz++) {
+        r = Math.sqrt(dx * dx + dz * dz)
+        if (r < A.wallR - A.wallBand || r > A.wallR + A.wallBand) continue
+        x = AX + dx; z = AZ + dz
+        seg = Math.floor(((Math.atan2(dz, dx) + Math.PI) / PI2) * 48)
+        setBlock(level, x, AY + A.wallBaseY, z, (seg % 6 === 0) ? 'minecraft:deepslate_tiles' : 'minecraft:mud_bricks')
+        for (wy = A.wallBarrierFrom; wy <= A.wallBarrierTo; wy++) {
+          setBlock(level, x, AY + wy, z, 'minecraft:barrier')
+        }
+      }
+    }
+    // 바깥쪽 2칸 석재 커브 — r 24.8 ~ 25.8 (장식 + 경계 마감)
+    for (dx = -R; dx <= R; dx++) {
+      for (dz = -R; dz <= R; dz++) {
+        r = Math.sqrt(dx * dx + dz * dz)
+        if (r <= A.wallR + A.wallBand || r > A.wallR + A.wallBand + 1.0) continue
+        x = AX + dx; z = AZ + dz
+        setBlock(level, x, AY + 1, z, (Math.abs(dx + dz) % 4 === 0) ? 'minecraft:polished_blackstone_wall' : 'minecraft:deepslate_tiles')
+        setBlock(level, x, AY + 2, z, 'minecraft:deepslate_tiles')
+      }
+    }
     try { server.persistentData.putString(B.arenaKey, '1') } catch (ePk) {}
     ARENA_STAT.built++
-    safe('arena_save', function () { console.info(TAG + ' 아레나 「균사체 심장부」 생성 완료 — (' + AX + ',' + AY + ',' + AZ + ') 반경 ' + A.r + ' · 블록 ' + ARENA_STAT.blocks) })
+    safe('arena_save', function () { console.info(TAG + ' 아레나 「균사체 심장부」 v2 생성 완료 — (' + AX + ',' + AY + ',' + AZ + ') 반경 ' + A.r + ' + 낙사 방지 벽/배리어 · 블록 ' + ARENA_STAT.blocks) })
     return true
   }
 
@@ -506,18 +727,72 @@
   function removeModifier(ent, attrName, idPath) {
     return setModifier(ent, attrName, idPath, 0, OP_ADD)
   }
-  // 보스 스펙 재적용 — HP 16,000 · 방어 4 · 넉백 저항 0.8 (청크 재로드로 transient 모디파이어가 날아가도 복구)
+  // ── 가상 체력 풀 (bossHp / bossMaxHp) ──────────────────────────
+  //   바닐라 generic.max_health 속성 하드 상한 = 1024.0 → 16,000 을 속성으로 주면 1024 로 잘린다.
+  //   실제 엔티티 최대 체력은 1024(realHp)로 두고, 진짜 체력(16,000)은 persistentData 에
+  //   raks_boss_hp / raks_boss_max_hp 로 관리한다. 실제 HP 는 비율로만 동기화.
+  function getBossMaxHp(ent) {
+    if (!ent) return 0
+    var m = 0
+    try { m = Number(ent.persistentData.getDouble(BK_MAX)) } catch (e0) { m = 0 }
+    if (!(m > 0)) { try { m = Number(ent.persistentData.getInt(BK_MAX)) } catch (e1) { m = 0 } }
+    return m > 0 ? m : 0
+  }
+  function getBossHp(ent) {
+    if (!ent) return 0
+    var h = 0
+    try { h = Number(ent.persistentData.getDouble(BK_HP)) } catch (e0) { h = 0 }
+    if (!(h > 0)) { try { h = Number(ent.persistentData.getInt(BK_HP)) } catch (e1) { h = 0 } }
+    return h > 0 ? h : 0
+  }
+  function setBossHp(ent, hp) {
+    if (!ent) return
+    var v = Number(hp)
+    if (!(v > 0)) v = 0
+    try { ent.persistentData.putDouble(BK_HP, v) } catch (e0) {}
+  }
+  // 실제 HP 를 가상 체력 비율(bossHp/bossMaxHp × realMaxHp)로 동기화 — hp>0 이면 최소 1 유지
+  function syncBossRealHp(ent) {
+    if (!ent) return
+    var max = getBossMaxHp(ent)
+    var hp = getBossHp(ent)
+    var realMax = 0
+    try { realMax = Number(ent.getMaxHealth()) } catch (e0) { realMax = 0 }
+    if (!(realMax > 0)) return
+    var ratio = max > 0 ? hp / max : 0
+    if (ratio < 0) ratio = 0
+    if (ratio > 1) ratio = 1
+    var rv = ratio * realMax
+    if (hp > 0 && rv < 1) rv = 1
+    try { ent.setHealth(rv) } catch (e1) {}
+  }
+  function initBossVirtualHp(ent) {
+    if (!ent) return 0
+    var max = getBossMaxHp(ent)
+    if (!(max > 0)) {
+      max = B.hp
+      try { ent.persistentData.putDouble(BK_MAX, max) } catch (e0) {}
+      try { ent.persistentData.putDouble(BK_HP, max) } catch (e1) {}
+    } else if (!(getBossHp(ent) > 0)) {
+      setBossHp(ent, max)
+    }
+    syncBossRealHp(ent)
+    return getBossHp(ent)
+  }
+
+  // 보스 스펙 재적용 — 실제 최대 체력 1024(가상 16,000) · 방어 4 · 넉백 저항 0.8
+  //   청크 재로드로 transient 모디파이어가 날아가도 복구하되, 체력을 가득 채우지 않는다(가상 HP 비율 유지).
   function ensureBossStats(ent) {
     if (!ent) return false
     var cur = 0
     try { cur = Number(ent.getMaxHealth()) } catch (e0) { cur = 0 }
     if (!(cur > 0)) cur = 100
-    if (Math.abs(cur - B.hp) > 2) {
+    if (Math.abs(cur - B.realHp) > 2) {
       removeModifier(ent, 'MAX_HEALTH', 'raks:boss_spore_hp')
       var baseCur = 0
       try { baseCur = Number(ent.getMaxHealth()) } catch (e1) { baseCur = 0 }
       if (!(baseCur > 0)) baseCur = 100
-      setModifier(ent, 'MAX_HEALTH', 'raks:boss_spore_hp', (B.hp / baseCur) - 1, OP_MULT_BASE)
+      setModifier(ent, 'MAX_HEALTH', 'raks:boss_spore_hp', (B.realHp / baseCur) - 1, OP_MULT_BASE)
     }
     setModifier(ent, 'ARMOR', 'raks:boss_spore_armor', B.armor, OP_ADD)
     try {
@@ -526,10 +801,10 @@
     } catch (eKb) {
       setModifier(ent, 'KNOCKBACK_RESISTANCE', 'raks:boss_spore_kb', B.knockbackResist, OP_ADD)
     }
-    try {
-      var maxNow = Number(ent.getMaxHealth())
-      if (maxNow > 0 && Number(ent.getHealth()) < maxNow) ent.setHealth(maxNow)
-    } catch (e2) {}
+    if (!(getBossMaxHp(ent) > 0)) initBossVirtualHp(ent)
+    else syncBossRealHp(ent)
+    // 바닐라 흰 이름표 중복 방지 — RPG 이름표가 따로 그린다 (CustomName 문자열은 EMF 매칭용으로 유지)
+    try { if (typeof ent.setCustomNameVisible === 'function') ent.setCustomNameVisible(false) } catch (e3b) {}
     return true
   }
   function applyBossData(ent) {
@@ -544,6 +819,13 @@
     try { if (typeof ent.setCustomName === 'function') ent.setCustomName(Text.of(B.name)) } catch (e3) {}
     try { if (typeof ent.setCustomNameVisible === 'function') ent.setCustomNameVisible(false) } catch (e3b) {}
     try { if (typeof ent.setPersistenceRequired === 'function') ent.setPersistenceRequired() } catch (e3c) {}
+    // 새 보스 가상 체력 풀 초기화 (이미 값이 있으면 유지)
+    if (!(getBossMaxHp(ent) > 0)) {
+      try { ent.persistentData.putDouble(BK_MAX, B.hp) } catch (e4) {}
+      try { ent.persistentData.putDouble(BK_HP, B.hp) } catch (e5) {}
+    } else if (!(getBossHp(ent) > 0)) {
+      setBossHp(ent, getBossMaxHp(ent))
+    }
     ensureBossStats(ent)
   }
 
@@ -630,7 +912,9 @@
   function bossbarUpdate(server) {
     if (!FIGHT) return
     var hp = 0
-    try { hp = Math.max(0, Math.round(Number(FIGHT.boss.getHealth()))) } catch (e0) { hp = 0 }
+    var vmax = getBossMaxHp(FIGHT.boss)
+    if (vmax > 0) hp = Math.max(0, Math.round(getBossHp(FIGHT.boss)))
+    else { try { hp = Math.max(0, Math.round(Number(FIGHT.boss.getHealth()))) } catch (e0) { hp = 0 } }
     cmd(server, 'bossbar set ' + BOSSBAR_ID + ' value ' + hp)
   }
   function removeBossbar(server) {
@@ -647,7 +931,7 @@
     var sx = AX + A.spawn.dx + 0.5
     var sy = AY + 1
     var sz = AZ + A.spawn.dz + 0.5
-    var nbt = '{Tags:["' + B.tag + '","' + B.tagBoss + '"],CustomName:\'{"text":"' + B.name + '"}\',PersistenceRequired:1b}'
+    var nbt = '{Tags:["' + B.tag + '","' + B.tagBoss + '"],CustomName:\'{"text":"' + B.name + '"}\',CustomNameVisible:0b,PersistenceRequired:1b}'
     cmd(server, 'execute in ' + DIM + ' run summon ' + B.id + ' ' + sx + ' ' + sy + ' ' + sz + ' ' + nbt)
     var ent = findTaggedNear(level, B.tagBoss, sx, sy, sz, 8)
     if (!ent) {
@@ -756,7 +1040,8 @@
   function startCast(server, type) {
     var def = PAT[type]
     if (!def || !FIGHT) return null
-    var mult = FIGHT.phase === 2 ? S.PHASE2_CD_MULT : 1
+    // 2페이즈 쿨 20% 단축 — 단 포자 소환은 제외(38초 템포 유지, 2026-12-23 밸런스)
+    var mult = (FIGHT.phase === 2 && type !== 'summon') ? S.PHASE2_CD_MULT : 1
     FIGHT.cd[type] = TICK + Math.round(def.cdTicks * mult)
     var cast = {
       type: type, phase: FIGHT.phase, startTick: TICK,
@@ -764,23 +1049,47 @@
       done: false, waveDone: {}, data: {}
     }
     var boss = FIGHT.boss
-    var bx = Number(boss.x), bz = Number(boss.z)
+    var bx = Number(boss.x), bz = Number(boss.z), by = Number(boss.y)
+    if (!isFinite(bx)) bx = AX
+    if (!isFinite(bz)) bz = AZ
+    if (!isFinite(by)) by = AY + 1
+    // 모든 패턴의 기준점 = 보스의 실시간 위치 (아레나 중앙 AX/AZ 고정 금지)
+    cast.data.bx = bx; cast.data.bz = bz; cast.data.by = by
+    var i, ang, ang2, tx, tz, ddx, ddz, dd, maxR, tgt, sx, sz, sx2, sz2, rr, sp, sp2
+    var yaw, sdx, sdz, rad, spots, nSpots, safe, baseAng, jitter
     if (type === 'slam') {
-      var tgt = nearestArenaPlayer(server)
-      var tx = bx, tz = bz + 4
+      tgt = nearestArenaPlayer(server)
+      tx = bx; tz = bz
       if (tgt) { tx = Number(tgt.x); tz = Number(tgt.z) }
-      // 장판 중심을 아레나 안으로 클램프
-      var ddx = tx - AX, ddz = tz - AZ
-      var dd = Math.sqrt(ddx * ddx + ddz * ddz)
-      var maxR = A.r - 2.5
-      if (dd > maxR) { ddx = ddx / dd * maxR; ddz = ddz / dd * maxR; tx = AX + ddx; tz = AZ + ddz }
+      // 장판 중심 = 대상(없으면 보스) 현재 위치 · 아레나 안으로 클램프 (확장 r24)
+      ddx = tx - AX; ddz = tz - AZ
+      dd = Math.sqrt(ddx * ddx + ddz * ddz)
+      maxR = A.r - 2.5
+      if (dd > maxR && dd > 1e-6) { ddx = ddx / dd * maxR; ddz = ddz / dd * maxR; tx = AX + ddx; tz = AZ + ddz }
       cast.data.cx = tx; cast.data.cz = tz
       fxArena(server, { act: 'warn', title: def.name, sub: '원형 4.0블록 장판 — 밖으로!', color: 0xB07CFF }, 4)
       actionBarArena(server, '§d[균사체 포자 군주] §f포자 내려찍기! 원형 장판을 벗어나세요.')
     } else if (type === 'sweep') {
-      var yaw = 0
-      try { yaw = (typeof boss.getYaw === 'function') ? (Number(boss.getYaw()) || 0) : (Number(boss.getYRot()) || 0) } catch (eY) { yaw = 0 }
-      var rad = yaw * DEG
+      // 보스 실시간 위치 + 보스가 바라보는 전방(타겟 플레이어 쪽으로 조준) 120° 부채꼴
+      yaw = 0
+      try {
+        // KubeJS 2101 Rhino 는 Mojang 이름 getYRot 대신 getYaw 로 노출된다 (getYaw 우선 · getYRot 폴백)
+        if (typeof boss.getYaw === 'function') yaw = Number(boss.getYaw()) || 0
+        else yaw = Number(boss.getYRot()) || 0
+      } catch (eY) { yaw = 0 }
+      tgt = nearestArenaPlayer(server)
+      if (tgt) {
+        sdx = Number(tgt.x) - bx; sdz = Number(tgt.z) - bz
+        if (Math.abs(sdx) + Math.abs(sdz) > 1e-4) {
+          yaw = Math.atan2(-sdx, sdz) / DEG
+          try {
+            if (typeof boss.setYaw === 'function') boss.setYaw(yaw)
+            else if (typeof boss.setYRot === 'function') boss.setYRot(yaw)
+          } catch (eY2) {}
+        }
+      }
+      rad = yaw * DEG
+      cast.data.yaw = yaw
       cast.data.dirx = -Math.sin(rad)
       cast.data.dirz = Math.cos(rad)
       cast.data.dirRad = Math.atan2(cast.data.dirz, cast.data.dirx)
@@ -788,27 +1097,43 @@
       actionBarArena(server, '§d[균사체 포자 군주] §f균사 뿌리 휩쓸기! 전방 부채꼴을 피하세요.')
     } else if (type === 'barrage') {
       cast.data.shots = []
+      cast.data.originY = by + 1.8      // 가슴 높이 = 보스 실시간 y + 1.8
       cast.endTick = cast.resolveTick + def.waveGap * (def.waves - 1) + 14
       fxArena(server, { act: 'warn', title: def.name, sub: '방사형 12발 × 3파 — 탄 사이 빈틈으로!', color: 0xB07CFF }, 4)
       actionBarArena(server, '§d[균사체 포자 군주] §f독포자 탄막! 12발이 3파로 퍼집니다.')
     } else if (type === 'summon') {
+      // 보스 실시간 위치 주변 ±3~4B · 아레나 안 클램프 — 예고와 소환이 같은 자리를 쓴다
+      spots = []
+      nSpots = def.redSporelings + def.zombies
+      for (i = 0; i < nSpots; i++) {
+        ang = PI2 * i / Math.max(1, nSpots) + Math.random() * 0.5
+        rr = 3.2 + Math.random() * 0.8
+        sx = bx + Math.cos(ang) * rr
+        sz = bz + Math.sin(ang) * rr
+        sp = clampArena(sx, sz, 2.0)
+        spots.push({ x: sp.x, z: sp.z })
+      }
+      cast.data.spots = spots
       fxArena(server, { act: 'warn', title: def.name, sub: '붉은 포자쟁이 · 늪지 좀비 소환', color: 0xFF3D8E }, 4)
       actionBarArena(server, '§c[균사체 포자 군주] §f포자 소환 — 소환수를 정리하세요!')
     } else if (type === 'quake') {
+      // 보스 실시간 위치 중심 (장판 좌표만 아레나 r24 안으로 클램프)
+      cast.data.cx = bx; cast.data.cz = bz
       var last = def.rings.length - 1
       cast.endTick = cast.resolveTick + def.waveGap * last + 2
       fxArena(server, { act: 'warn', title: def.name, sub: '연속 도넛 장판 3중 — 틈으로!', color: 0xFF3D8E }, 4)
       actionBarArena(server, '§c[균사체 포자 군주] §f균사 지진! 도넛 3중 장판이 밀려옵니다.')
     } else if (type === 'nova') {
-      var safe = []
-      var baseAng = Math.random() * PI2
-      var i
+      // 전장(반경 24) 전체 위험 · 청록 안전 구역 3곳은 아레나 안쪽 서로 충분히 떨어진 곳
+      safe = []
+      baseAng = Math.random() * PI2
       for (i = 0; i < def.safeCount; i++) {
-        var jitter = (Math.random() - 0.5) * 0.5
-        var ang = baseAng + i * (PI2 / def.safeCount) + jitter
-        var sx = AX + Math.cos(ang) * def.safeRingR
-        var sz = AZ + Math.sin(ang) * def.safeRingR
-        safe.push({ x: sx, z: sz, r: def.safeR })
+        jitter = (Math.random() - 0.5) * 0.5
+        ang2 = baseAng + i * (PI2 / def.safeCount) + jitter
+        sx2 = AX + Math.cos(ang2) * def.safeRingR
+        sz2 = AZ + Math.sin(ang2) * def.safeRingR
+        sp2 = clampArena(sx2, sz2, def.safeR + 0.5)
+        safe.push({ x: sp2.x, z: sp2.z, r: def.safeR })
       }
       cast.data.safe = safe
       cast.data.burstSeed = Math.floor(Math.random() * 1000)
@@ -868,12 +1193,18 @@
     var c2 = castColorB(cast.phase)
     var def = PAT[type]
     var elapsed = now - cast.startTick
-    var i, list, p, ang, r, d, w, k, shots, waveTick, ring, mid
+    var i, j, list, p, ang, r, d, w, k, shots, waveTick, ring, mid, tel
+    var half, swx, swz, px, pz, pd, da
+    var bb, bbx, bby, bbz, bo, bx0, bz0, by0, off, a2, s
+    var spots, spot, qcx, qcz, qphase, qw, qinner, qouter
+    var safe, sidx, isSafe, ra, rr, sp, dsp
     if (type === 'slam') {
       if (!cast.done) {
         if (elapsed % 2 === 0) {
-          dustRing(level, cast.data.cx, AY + 0.15, cast.data.cz, def.radius, 22, c1, 1.7, 'WITCH', 0)
-          dustRing(level, cast.data.cx, AY + 0.15, cast.data.cz, def.radius * 0.55, 11, c2, 1.2, 'END_ROD', 0.5)
+          // 원형 위험 장판 — 바닥 y+0.18~0.35 고대비 링 + 내부 채움 + 외곽 수직 기둥
+          teleRing(level, cast.data.cx, cast.data.cz, def.radius, c1, 2.8, { points: 32, flame: (cast.phase === 2 ? 'SOUL' : 'FLAME'), pillar: true, pillarEvery: 5, tall: false, clamp: true })
+          teleDisc(level, cast.data.cx, cast.data.cz, def.radius * 0.82, c2, 2.4, 1.7, { flame: 'CRIT', clamp: true })
+          teleRing(level, cast.data.cx, cast.data.cz, def.radius * 0.5, c2, 2.2, { points: 16, flame: 'NONE', clamp: true })
         }
         if (now >= cast.resolveTick) {
           cast.done = true
@@ -885,8 +1216,8 @@
               knockFrom(p, cast.data.cx, cast.data.cz, 0.45, def.knockUp * 0.3)
             }
           }
-          dustBurst(level, cast.data.cx, AY + 0.4, cast.data.cz, 36, c2, 2.0, 3.6, 'WITCH')
-          dustRing(level, cast.data.cx, AY + 0.2, cast.data.cz, def.radius, 26, COL.p2b, 2.2, 'WITCH', 0)
+          dustBurst(level, cast.data.cx, AY + 0.4, cast.data.cz, 36, c2, 2.4, 3.6, 'WITCH')
+          teleRing(level, cast.data.cx, cast.data.cz, def.radius, COL.p2b, 2.8, { points: 28, flame: 'CRIT', clamp: true })
           playSoundAt(level, 'ENTITY_GENERIC_EXPLODE', 1.0, 1.2, cast.data.cx, AY + 0.5, cast.data.cz)
           fxArena(server, { act: 'shake', power: 0.7, ms: 240 }, 4)
           cast.endTick = now
@@ -896,33 +1227,29 @@
     }
     if (type === 'sweep') {
       if (!cast.done) {
-        var half = def.halfAngleDeg * DEG
+        half = def.halfAngleDeg * DEG
+        swx = cast.data.bx; swz = cast.data.bz     // 시전 시작 시점의 보스 실시간 위치
         if (elapsed % 2 === 0) {
-          dustArc(level, AX + A.spawn.dx, AY + 0.15, AZ + A.spawn.dz, def.range * 0.98, half, cast.data.dirRad, 26, c1, 1.7, 'WITCH')
-          dustArc(level, AX + A.spawn.dx, AY + 0.15, AZ + A.spawn.dz, def.range * 0.5, half, cast.data.dirRad, 14, c2, 1.2, 'END_ROD')
+          // 전방 120° 부채꼴 — 보스 발치 기준 고대비 부채꼴 링 + 내부 + 외곽 기둥
+          teleFan(level, swx, swz, def.range, half, cast.data.dirRad, c1, 2.8, { flame: (cast.phase === 2 ? 'SOUL' : 'FLAME'), clamp: true })
         }
         if (now >= cast.resolveTick) {
           cast.done = true
-          var boss = FIGHT ? FIGHT.boss : null
-          var ox = boss ? Number(boss.x) : AX
-          var oz = boss ? Number(boss.z) : AZ
           list = arenaPlayers(server, 2)
           for (i = 0; i < list.length; i++) {
             p = list[i]
-            var px = Number(p.x) - ox, pz = Number(p.z) - oz
-            var pd = Math.sqrt(px * px + pz * pz)
+            px = Number(p.x) - swx; pz = Number(p.z) - swz
+            pd = Math.sqrt(px * px + pz * pz)
             if (pd > def.range) continue
-            if (pd < 1.2) { hitSweep(server, p, ox, oz, def); continue }
-            var da = Math.atan2(pz, px) - cast.data.dirRad
+            if (pd < 1.2) { hitSweep(server, p, swx, swz, def); continue }
+            da = Math.atan2(pz, px) - cast.data.dirRad
             while (da > Math.PI) da -= PI2
             while (da < -Math.PI) da += PI2
-            if (Math.abs(da) <= half) hitSweep(server, p, ox, oz, def)
+            if (Math.abs(da) <= half) hitSweep(server, p, swx, swz, def)
           }
-          // 부채꼴 파도 파티클
-          for (i = 0; i < 3; i++) {
-            dustArc(level, ox, AY + 0.2, oz, def.range * (0.55 + i * 0.2), half, cast.data.dirRad, 22, i === 2 ? COL.p2b : c2, 2.0, 'WITCH')
-          }
-          playSoundAt(level, 'ENTITY_IRON_GOLEM_ATTACK', 1.0, 0.7, ox, AY + 1, oz)
+          teleFan(level, swx, swz, def.range * 0.97, half, cast.data.dirRad, c2, 3.0, { flame: 'CRIT', clamp: true })
+          teleFan(level, swx, swz, def.range * 0.6, half, cast.data.dirRad, COL.p2b, 2.6, { flame: 'SOUL', clamp: true })
+          playSoundAt(level, 'ENTITY_IRON_GOLEM_ATTACK', 1.0, 0.7, swx, AY + 1, swz)
           cast.endTick = now
         }
       }
@@ -931,25 +1258,29 @@
     if (type === 'barrage') {
       if (now < cast.resolveTick) {
         if (elapsed % 2 === 0) {
-          var bb = FIGHT ? FIGHT.boss : null
-          if (bb) dustRing(level, Number(bb.x), AY + 2.4, Number(bb.z), 1.1, 10, c2, 1.3, 'GLOW', 0)
+          bb = FIGHT ? FIGHT.boss : null
+          if (bb) {
+            bbx = Number(bb.x); bby = Number(bb.y); bbz = Number(bb.z)
+            teleRing(level, bbx, bbz, 1.6, c2, 2.6, { points: 20, flame: 'SOUL', pillar: true, pillarEvery: 5, tall: false, clamp: true })
+            dustRing(level, bbx, bby + 1.8, bbz, 1.15, 14, c2, 2.4, 'DRAGON_BREATH', 0)
+          }
         }
         return
       }
-      var tel = now - cast.resolveTick
+      tel = now - cast.resolveTick
       for (w = 0; w < def.waves; w++) {
         if (tel === w * def.waveGap) {
           if (!cast.waveDone['w' + w]) {
             cast.waveDone['w' + w] = true
-            var bo = FIGHT ? FIGHT.boss : null
-            var bx0 = bo ? Number(bo.x) : AX
-            var bz0 = bo ? Number(bo.z) : AZ
-            var by0 = bo ? Number(bo.y) + 1.2 : AY + 1.2
-            var off = w * def.waveRotDeg * DEG
+            bo = FIGHT ? FIGHT.boss : null
+            bx0 = bo ? Number(bo.x) : AX
+            bz0 = bo ? Number(bo.z) : AZ
+            by0 = bo ? Number(bo.y) + 1.8 : AY + 1.8   // 가슴 높이 boss.y + 1.8
+            off = w * def.waveRotDeg * DEG
             for (k = 0; k < def.perWave; k++) {
-              var a2 = off + PI2 * k / def.perWave
+              a2 = off + PI2 * k / def.perWave
               cast.data.shots.push({
-                x: bx0, z: bz0, y: by0,
+                x: bx0, z: bz0, y: by0, ox: bx0, oz: bz0, oy: by0,
                 dx: Math.cos(a2) * def.speedPerTick, dz: Math.sin(a2) * def.speedPerTick,
                 dist: 0, hit: false, wave: w
               })
@@ -961,19 +1292,20 @@
       shots = cast.data.shots
       list = arenaPlayers(server, 2)
       for (i = 0; i < shots.length; i++) {
-        var s = shots[i]
+        s = shots[i]
         if (s.hit) continue
         s.x += s.dx; s.z += s.dz; s.dist += def.speedPerTick
         if (s.dist > def.range) { s.hit = true; continue }
-        dustPoint(level, s.x, s.y, s.z, (i % 2 === 0) ? c2 : COL.p2b, 1.3, 'SPORE_BLOSSOM_AIR')
-        for (var j = 0; j < list.length; j++) {
+        dustPoint(level, s.x, s.y, s.z, (i % 2 === 0) ? c2 : COL.p2b, 2.2, 'SOUL_FIRE_FLAME')
+        if (i % 3 === 0) sendP(level, TEL_DRAGON, s.x, s.y, s.z, 1, 0, 0, 0, 0)
+        for (j = 0; j < list.length; j++) {
           p = list[j]
           if (!alive(p)) continue
           if (dist2(s.x, s.z, p.x, p.z) <= def.hitR * def.hitR) {
             s.hit = true
             damagePlayer(p, def.damage, FIGHT ? FIGHT.boss : null)
             poisonPlayer(server, p, def.poisonTicks, 0)
-            dustBurst(level, s.x, s.y, s.z, 6, COL.p2b, 1.6, 0.4, 'SPORE_BLOSSOM_AIR')
+            dustBurst(level, s.x, s.y, s.z, 6, COL.p2b, 2.2, 0.4, 'SOUL_FIRE_FLAME')
             break
           }
         }
@@ -982,10 +1314,19 @@
     }
     if (type === 'summon') {
       if (!cast.done) {
+        spots = cast.data.spots || []
         if (elapsed % 2 === 0) {
-          for (i = 0; i < 3; i++) {
-            ang = PI2 * i / 3 + elapsed * 0.08
-            dustRing(level, AX + Math.cos(ang) * 4.5, AY + 0.2, AZ + Math.sin(ang) * 4.5, 1.0, 8, c2, 1.4, 'WITCH', 0)
+          if (spots.length > 0) {
+            for (i = 0; i < spots.length; i++) {
+              spot = spots[i]
+              teleRing(level, spot.x, spot.z, 1.15, c2, 2.6, { points: 16, flame: 'SOUL', pillar: true, pillarEvery: 4, tall: false, clamp: true, phase: elapsed * 0.02 })
+              teleDisc(level, spot.x, spot.z, 0.8, c1, 2.2, 0.8, { flame: 'DRAGON', clamp: true })
+            }
+          } else {
+            for (i = 0; i < 3; i++) {
+              ang = PI2 * i / 3 + elapsed * 0.08
+              teleRing(level, cast.data.bx + Math.cos(ang) * 3.5, cast.data.bz + Math.sin(ang) * 3.5, 1.15, c2, 2.4, { points: 14, flame: 'SOUL', clamp: true })
+            }
           }
         }
         if (now >= cast.resolveTick) {
@@ -997,34 +1338,38 @@
       return
     }
     if (type === 'quake') {
-      var rings = def.rings
-      for (w = 0; w < rings.length; w++) {
+      qcx = cast.data.cx; qcz = cast.data.cz   // 보스 실시간 위치 중심 (r24 밖으로 넘치는 좌표만 클램프)
+      for (w = 0; w < def.rings.length; w++) {
         waveTick = cast.resolveTick + w * def.waveGap
-        ring = rings[w]
-        mid = (ring[0] + ring[1]) / 2
+        ring = def.rings[w]
+        qinner = ring[0]; qouter = ring[1]
+        mid = (qinner + qouter) / 2
+        qw = qouter - qinner
         if (now >= waveTick - def.telegraph && now < waveTick && elapsed % 2 === 0) {
-          dustRing(level, AX, AY + 0.15, AZ, ring[0], 20, c2, 1.5, 'WITCH', 0)
-          dustRing(level, AX, AY + 0.15, AZ, ring[1], 26, c1, 1.8, 'WITCH', 0)
-          dustRing(level, AX, AY + 0.15, AZ, mid, 22, c2, 1.2, 'END_ROD', 0.4)
+          qphase = (elapsed * 0.04) % PI2
+          teleRing(level, qcx, qcz, qouter, c1, 2.8, { points: Math.ceil(qouter * 2.4), flame: 'SOUL', pillar: true, pillarEvery: 8, tall: false, clamp: true, phase: qphase })
+          teleRing(level, qcx, qcz, qinner, c2, 2.6, { points: Math.ceil(qinner * 2.4), flame: 'FLAME', clamp: true, phase: qphase })
+          teleRing(level, qcx, qcz, mid, c2, 2.5, { points: Math.ceil(mid * 2.4), flame: 'CRIT', clamp: true, phase: 0.3 })
         }
         if (now >= waveTick && !cast.waveDone['q' + w]) {
           cast.waveDone['q' + w] = true
           list = arenaPlayers(server, 2)
           for (i = 0; i < list.length; i++) {
             p = list[i]
-            d = Math.sqrt(dist2(p.x, p.z, AX, AZ))
-            if (d >= ring[0] - 0.15 && d <= ring[1] + 0.15) {
+            d = Math.sqrt(dist2(p.x, p.z, qcx, qcz))
+            if (d >= qinner - 0.15 && d <= qouter + 0.15) {
               damagePlayer(p, def.damage, FIGHT ? FIGHT.boss : null)
               slowPlayer(server, p, def.slowTicks)
             }
           }
-          // 솟아오르는 균사 파동
-          for (k = 0; k < 30; k++) {
-            ang = PI2 * k / 30
-            dustPoint(level, AX + Math.cos(ang) * mid, AY + 0.6, AZ + Math.sin(ang) * mid, COL.p2b, 2.1, 'WITCH')
-            dustPoint(level, AX + Math.cos(ang) * mid, AY + 1.2, AZ + Math.sin(ang) * mid, COL.p2a, 1.6, 'WITCH')
+          // 솟아오르는 균사 파동 (아레나 밖 좌표는 클램프)
+          for (k = 0; k < 40; k++) {
+            ang = PI2 * k / 40
+            sp = clampArena(qcx + Math.cos(ang) * mid, qcz + Math.sin(ang) * mid, 0.3)
+            dustPoint(level, sp.x, AY + 0.6, sp.z, COL.p2b, 2.4, 'SOUL_FIRE_FLAME')
+            dustPoint(level, sp.x, AY + 1.2, sp.z, COL.p2a, 2.2, 'WITCH')
           }
-          playSoundAt(level, 'ENTITY_IRON_GOLEM_STEP', 1.2, 0.5, AX, AY + 0.5, AZ)
+          playSoundAt(level, 'ENTITY_IRON_GOLEM_STEP', 1.2, 0.5, qcx, AY + 0.5, qcz)
           fxArena(server, { act: 'shake', power: 0.8, ms: 260 }, 4)
         }
       }
@@ -1033,22 +1378,21 @@
     }
     if (type === 'nova') {
       if (!cast.done) {
-        var safe = cast.data.safe || []
-        if (elapsed % 2 === 0) {
-          // 전장 위험 — 진홍/마젠타가 아레나를 휩쓴다
-          dustRing(level, AX, AY + 0.15, AZ, A.r - 0.6, 40, c1, 1.8, 'WITCH', 0)
-          dustRing(level, AX, AY + 0.15, AZ, A.r * 0.55, 24, c2, 1.4, 'WITCH', 0.3)
-          dustRing(level, AX, AY + 0.15, AZ, A.r * 0.28, 14, c1, 1.3, 'WITCH', 0.6)
-          for (i = 0; i < 4; i++) {
-            var ra = Math.random() * PI2
-            var rr = Math.random() * (A.r - 1)
-            dustBurst(level, AX + Math.cos(ra) * rr, AY + 0.5, AZ + Math.sin(ra) * rr, 3, c2, 1.5, 0.8, 'WITCH')
+        safe = cast.data.safe || []
+        if (elapsed % 3 === 0) {
+          // 전장(반경 24) 전체 위험 — 진홍/마젠타 + flame/soul/dragon_breath 가 아레나를 휩쓴다
+          teleRing(level, AX, AZ, A.r - 1.2, c1, 2.8, { points: 48, flame: 'SOUL', pillar: true, pillarEvery: 10, tall: true, clamp: true })
+          teleRing(level, AX, AZ, A.r * 0.68, c2, 2.6, { points: 36, flame: 'FLAME', clamp: true, phase: 0.3 })
+          teleRing(level, AX, AZ, A.r * 0.4, c1, 2.4, { points: 24, flame: 'DRAGON', clamp: true, phase: 0.6 })
+          for (i = 0; i < 2; i++) {
+            ra = Math.random() * PI2
+            rr = Math.random() * (A.r - 4)
+            dsp = clampArena(AX + Math.cos(ra) * rr, AZ + Math.sin(ra) * rr, 2.5)
+            teleDisc(level, dsp.x, dsp.z, 1.9, c2, 2.2, 1.4, { flame: 'CRIT', clamp: true })
           }
-          // 청록 안전 구역 3곳
+          // 청록 안전 구역 3곳 — end_rod + glow + 밝은 청록 대형 기둥/테두리
           for (i = 0; i < safe.length; i++) {
-            dustRing(level, safe[i].x, AY + 0.2, safe[i].z, safe[i].r, 18, COL.safe, 2.0, 'GLOW', 0)
-            dustRing(level, safe[i].x, AY + 0.2, safe[i].z, safe[i].r * 0.6, 10, COL.safeEdge, 1.4, 'END_ROD', 0.5)
-            dustPoint(level, safe[i].x, AY + 1.6, safe[i].z, COL.safeEdge, 2.2, 'GLOW')
+            teleSafeZone(level, safe[i].x, safe[i].z, safe[i].r, (i % 2) * 0.2)
           }
         }
         if (now >= cast.resolveTick) {
@@ -1056,21 +1400,21 @@
           list = arenaPlayers(server, 2)
           for (i = 0; i < list.length; i++) {
             p = list[i]
-            var isSafe = false
-            for (var sidx = 0; sidx < safe.length; sidx++) {
+            isSafe = false
+            for (sidx = 0; sidx < safe.length; sidx++) {
               if (dist2(p.x, p.z, safe[sidx].x, safe[sidx].z) <= safe[sidx].r * safe[sidx].r) { isSafe = true; break }
             }
             if (isSafe) {
               actionBar(p, '§b[안전 구역] §f포자 폭발을 버텨냈습니다!')
-              dustBurst(level, p.x, AY + 0.7, p.z, 10, COL.safeEdge, 1.8, 0.5, 'GLOW')
+              dustBurst(level, p.x, AY + 0.7, p.z, 10, COL.safeEdge, 2.4, 0.5, 'GLOW')
             } else {
               damagePlayer(p, def.damage, FIGHT ? FIGHT.boss : null)
               poisonPlayer(server, p, def.poisonTicks, 1)
               actionBar(p, '§c[균사체 포자 군주] §f광역 포자 폭발에 휩쓸렸습니다!')
             }
           }
-          dustBurst(level, AX, AY + 0.8, AZ, 70, COL.p2b, 2.4, 11, 'WITCH')
-          dustBurst(level, AX, AY + 1.2, AZ, 40, COL.p2a, 2.0, 10, 'WITCH')
+          dustBurst(level, AX, AY + 0.8, AZ, 70, COL.p2b, 2.8, 11, 'WITCH')
+          dustBurst(level, AX, AY + 1.2, AZ, 40, COL.p2a, 2.4, 10, 'WITCH')
           playSoundAt(level, 'ENTITY_GENERIC_EXPLODE', 1.4, 0.7, AX, AY + 1, AZ)
           fxArena(server, { act: 'shake', power: 1.1, ms: 340 }, 4)
           fxArena(server, { act: 'burst', color: 0xFF3D8E }, 4)
@@ -1086,7 +1430,9 @@
     slowPlayer(server, p, def.slowTicks)
   }
 
-  // 포자 소환 — 붉은 포자쟁이 2 + 늪지 좀비 1 (생존 최대 4마리)
+  // 포자 소환 — 붉은 포자쟁이(minecraft:husk) 2 + 늪지 좀비(minecraft:zombie) 1 (생존 최대 3마리)
+  //   2026-12-23: 삭제 예정 모드 엔티티 대신 바닐라 husk + CustomName '붉은 포자쟁이' + CustomNameVisible:0b
+  //   (새 EMF 붉은 포자쟁이 3D 모델이 CustomName 으로 자동 매칭된다)
   function doSummon(server, cast) {
     var def = PAT.summon
     var level = server.getLevel(DIM)
@@ -1094,43 +1440,55 @@
     var aliveNow = aliveAddCount(level)
     var room = def.maxAdds - aliveNow
     if (room <= 0) {
-      actionBarArena(server, '§7[균사체 포자 군주] 소환수 상한(4마리) — 더 소환하지 않습니다.')
+      actionBarArena(server, '§7[균사체 포자 군주] 소환수 상한(' + def.maxAdds + '마리) — 더 소환하지 않습니다.')
       return 0
     }
     var plan = []
     var i
-    for (i = 0; i < def.redSporelings && plan.length < room; i++) plan.push({ mob: 'cnb:sporeling', name: '붉은 포자쟁이', red: true })
+    for (i = 0; i < def.redSporelings && plan.length < room; i++) plan.push({ mob: 'minecraft:husk', name: '붉은 포자쟁이', red: true })
     for (i = 0; i < def.zombies && plan.length < room; i++) plan.push({ mob: 'minecraft:zombie', name: '늪지 좀비', red: false })
+    var spots = (cast && cast.data && cast.data.spots) ? cast.data.spots : []
+    var bx = (cast && cast.data) ? Number(cast.data.bx) : AX
+    var bz = (cast && cast.data) ? Number(cast.data.bz) : AZ
     var added = 0
+    var ang, rr, cpt, nx, nz, nbt, e
     for (i = 0; i < plan.length; i++) {
-      var ang = PI2 * i / Math.max(1, plan.length) + Math.random() * 0.6
-      var rr = 4.0 + Math.random() * 2.0
-      var nx = AX + Math.cos(ang) * rr
-      var nz = AZ + Math.sin(ang) * rr
-      var nbt
+      if (spots[i]) { nx = Number(spots[i].x); nz = Number(spots[i].z) }
+      else {
+        ang = PI2 * i / Math.max(1, plan.length) + Math.random() * 0.5
+        rr = 3.2 + Math.random() * 0.8
+        cpt = clampArena(bx + Math.cos(ang) * rr, bz + Math.sin(ang) * rr, 2.0)
+        nx = cpt.x; nz = cpt.z
+      }
+      nx = Math.max(AX - A.r + 2, Math.min(AX + A.r - 2, Number(nx)))
+      nz = Math.max(AZ - A.r + 2, Math.min(AZ + A.r - 2, Number(nz)))
+      // 아레나 원 밖으로 벗어나지 않게 한 번 더 원형 클램프
+      cpt = clampArena(nx, nz, 2.0)
+      nx = cpt.x; nz = cpt.z
       if (plan[i].red) {
-        nbt = '{Tags:["' + B.tagAdd + '","rrpg_zone_spawn"],SporelingType:"cnb:red_nether",' +
-          'CustomName:\'{"text":"' + plan[i].name + '"}\',PersistenceRequired:1b,' +
+        nbt = '{Tags:["' + B.tagAdd + '","rrpg_zone_spawn"],' +
+          'CustomName:\'{"text":"' + plan[i].name + '"}\',CustomNameVisible:0b,PersistenceRequired:1b,' +
           'attributes:[{id:"minecraft:generic.max_health",base:' + def.addHp + 'd},{id:"minecraft:generic.attack_damage",base:' + def.addAtk + 'd},' +
           '{id:"minecraft:generic.movement_speed",base:0.28d}]}'
       } else {
         nbt = '{Tags:["' + B.tagAdd + '","rrpg_zone_spawn"],' +
-          'CustomName:\'{"text":"' + plan[i].name + '"}\',PersistenceRequired:1b,' +
+          'CustomName:\'{"text":"' + plan[i].name + '"}\',CustomNameVisible:0b,PersistenceRequired:1b,' +
           'attributes:[{id:"minecraft:generic.max_health",base:' + def.addHp + 'd},{id:"minecraft:generic.attack_damage",base:' + def.addAtk + 'd},' +
           '{id:"minecraft:generic.movement_speed",base:0.26d}]}'
       }
       cmd(server, 'execute in ' + DIM + ' run summon ' + plan[i].mob + ' ' + nx.toFixed(2) + ' ' + (AY + 1) + ' ' + nz.toFixed(2) + ' ' + nbt)
-      var e = findNewAddNear(level, nx, AY + 1, nz, 3.5)
+      e = findNewAddNear(level, nx, AY + 1, nz, 3.5)
       if (e) {
         try {
           e.persistentData.putInt('raks_rpg_mob_level', def.addLevel)
           e.persistentData.putInt('raks_rpg_mob_zone', 4)
           e.persistentData.putString('raks_rpg_mob_kind', 'hostile')
         } catch (ePd) {}
+        try { if (typeof e.setCustomNameVisible === 'function') e.setCustomNameVisible(false) } catch (eCnv) {}
         added++
       }
     }
-    dustBurst(level, AX, AY + 0.6, AZ, 30, COL.p2b, 1.8, 5, 'WITCH')
+    dustBurst(level, spots.length ? spots[0].x : bx, AY + 0.6, spots.length ? spots[0].z : bz, 30, COL.p2b, 2.4, 5, 'WITCH')
     if (added > 0) actionBarArena(server, '§c[균사체 포자 군주] §f소환수 ' + added + '마리가 나타났습니다!')
     return added
   }
@@ -1146,7 +1504,7 @@
     FIGHT.cd.slam = t + 20
     FIGHT.cd.sweep = t + 50
     FIGHT.cd.barrage = t + 80
-    FIGHT.cd.summon = t + 30
+    FIGHT.cd.summon = TICK + 200   // 광폭화 진입 직후 첫 소환은 10초 뒤 — 연출·도넛 장판 적응 시간
     FIGHT.cd.quake = t + 70
     FIGHT.cd.nova = t + 120
     var level = server.getLevel(DIM)
@@ -1168,7 +1526,9 @@
   function checkPhase2(server) {
     if (!FIGHT || FIGHT.phase !== 1) return
     var hp = 0
-    try { hp = Number(FIGHT.boss.getHealth()) } catch (e0) { hp = 0 }
+    if (getBossMaxHp(FIGHT.boss) > 0) hp = getBossHp(FIGHT.boss)
+    else { try { hp = Number(FIGHT.boss.getHealth()) } catch (e0) { hp = 0 } }
+    if (!(hp > 0)) return          // 가상 체력 0 = 이미 처치 대기 — 광폭화 진입 금지
     if (hp <= B.hp * B.phase2Ratio) enterPhase2(server)
   }
 
@@ -1189,9 +1549,13 @@
     if (!FIGHT) return
     var boss = FIGHT.boss
     var okBoss = false
-    try { okBoss = !!boss && !(typeof boss.isRemoved === 'function' && boss.isRemoved()) && Number(boss.getHealth()) > 0 } catch (e0) { okBoss = false }
+    try {
+      okBoss = !!boss && !(typeof boss.isRemoved === 'function' && boss.isRemoved()) &&
+        (Number(boss.getHealth()) > 0 || (getBossMaxHp(boss) > 0 && getBossHp(boss) > 0))
+    } catch (e0) { okBoss = false }
     if (!okBoss) { endFight(server, 'gone'); return }
     if (TICK - FIGHT.startTick >= B.timeLimitTicks) { endFight(server, 'timeout'); return }
+    syncBossIfDrifted(boss)
     if (TICK % 5 === 0) tickExitPortal(server)
     if (!FIGHT) return
     if (TICK % 10 === 0) {
@@ -1334,6 +1698,7 @@
     var f = FIGHT
     if (!f) return
     FIGHT = null
+    PENDING_FINISH = null
     var level = server ? server.getLevel(DIM) : null
     if (level) {
       discardTagged(level, B.tagBoss)
@@ -1364,6 +1729,7 @@
   }
   function cleanupAll(server) {
     FIGHT = null
+    PENDING_FINISH = null
     PENDING_SPAWN_AT = -1
     COOLDOWN_UNTIL = 0
     RETURN_QUEUE = []
@@ -1467,13 +1833,76 @@
     }
   }
 
+  // ── 가상 HP 확정 처치 · 실제 HP 드리프트 보정 ──────────────────
+  function serverOfEnt(ent) {
+    if (!ent) return null
+    try { var s = ent.server; if (s) return s } catch (e0) {}
+    try { var lv = ent.level; if (lv && lv.server) return lv.server } catch (e1) {}
+    try { if (FIGHT && FIGHT.server) return FIGHT.server } catch (e2) {}
+    return null
+  }
+  function syncBossIfDrifted(boss) {
+    if (!boss) return
+    if (!(getBossMaxHp(boss) > 0) || !(getBossHp(boss) > 0)) return
+    try {
+      var realMax = Number(boss.getMaxHealth())
+      if (!(realMax > 0)) return
+      var want = (getBossHp(boss) / getBossMaxHp(boss)) * realMax
+      if (want < 1) want = 1
+      if (Math.abs(Number(boss.getHealth()) - want) > 0.5) boss.setHealth(want)
+    } catch (e0) {}
+  }
+  // bossHp <= 0 이면 다음 틱에 여기서 확정 처치: 승리 보상 → 마지막 피해의 공격자 source 로 kill(처치 경험치·딜 미터 발동)
+  function resolvePendingFinish(server) {
+    if (!PENDING_FINISH) return
+    var pf = PENDING_FINISH
+    PENDING_FINISH = null
+    var boss = pf.boss
+    if (!server) server = serverOfEnt(boss)
+    if (FIGHT && boss && (boss === FIGHT.boss || entityKey(boss) === FIGHT.key)) {
+      setBossHp(boss, 0)
+      finishVictory(server)
+      if (!server) server = serverOfEnt(boss)
+    }
+    if (boss && server) {
+      var removed = false
+      try { removed = !!(typeof boss.isRemoved === 'function' && boss.isRemoved()) } catch (e0) {}
+      if (!removed) {
+        FINISH_KILLING = true
+        try {
+          var killed = false
+          // 마지막 한 방: 실제 HP 를 아주 작게(0.1) 만들고 공격자 source 로 1 피해 —
+          //   무적 시간을 지워 처치 경험치(공격자)·딜 미터·처치 연출이 정상 발동하게 한다.
+          try { boss.persistentData.putInt('raks_boss_finishing', 1) } catch (eF0) {}
+          try { boss.setHealth(0.1) } catch (eF1) {}
+          try { boss.invulnerableTime = 0 } catch (eF2) {}
+          try { boss.hurtTime = 0 } catch (eF3) {}
+          if (pf.source && typeof boss.hurt === 'function') {
+            try { killed = !!boss.hurt(pf.source, 1) } catch (eK1) { killed = false }
+          }
+          var stillAlive = false
+          try { stillAlive = Number(boss.getHealth()) > 0 && !(typeof boss.isRemoved === 'function' && boss.isRemoved()) } catch (eF4) { stillAlive = true }
+          if (!killed || stillAlive) {
+            try { if (typeof boss.kill === 'function') boss.kill() } catch (eK2) {}
+            try { if (Number(boss.getHealth()) > 0) boss.setHealth(0) } catch (eK3) {}
+          }
+        } finally {
+          try { if (boss && boss.persistentData) boss.persistentData.putInt('raks_boss_finishing', 0) } catch (eF5) {}
+          FINISH_KILLING = false
+        }
+      }
+    }
+    delete OVERFLOW_RATIO[pf.key]
+  }
+
   // ── 상태 요약 (OP /RRPG보스 상태) ───────────────────────────────
   function statusText(server) {
     var out = []
     out.push('§6[RRPG보스 상태]')
     if (FIGHT) {
       var hp = 0
-      try { hp = Math.round(Number(FIGHT.boss.getHealth())) } catch (e0) { hp = 0 }
+      if (getBossMaxHp(FIGHT.boss) > 0) hp = Math.round(getBossHp(FIGHT.boss))
+      else { try { hp = Math.round(Number(FIGHT.boss.getHealth())) } catch (e0) { hp = 0 } }
       var sec = Math.round((TICK - FIGHT.startTick) / 20)
       out.push('§f전투 중 §7— ' + B.name + ' · ' + (FIGHT.phase === 2 ? '§c2페이즈(광폭화)' : '§d1페이즈') + ' §fHP ' + hp + '/' + B.hp + ' §7· 경과 ' + sec + '초 / 480초')
       out.push('§7참가자 ' + (FIGHT.participantNames ? FIGHT.participantNames.length : 0) + '명' + (FIGHT.participantNames && FIGHT.participantNames.length ? ' (' + FIGHT.participantNames.join(', ') + ')' : '') + ' · 소환수 ' + aliveAddCount(server ? server.getLevel(DIM) : null))
@@ -1503,9 +1932,13 @@
           cleanupAdds(level)
         }
         FIGHT = null
+        PENDING_FINISH = null
+        OVERFLOW_RATIO = {}
         COOLDOWN_UNTIL = 0
         PENDING_SPAWN_AT = -1
         RETURN_QUEUE = []
+        // 재시작 시 구버전(r14) 아레나를 새 r24 + 벽/배리어 아레나로 자동 확장
+        safe('loaded_arena', function () { ensureArena(server) })
       } catch (eL) { warnOnce('loaded', eL) }
     })
   } catch (eRegLoaded) { console.error(TAG + ' ServerEvents.loaded 등록 실패: ' + eRegLoaded) }
@@ -1517,6 +1950,7 @@
       try { server = event.server } catch (e0) { server = null }
       if (!server) return
       try {
+        resolvePendingFinish(server)
         processReturns(server)
         if (COOLDOWN_UNTIL > 0 && TICK > COOLDOWN_UNTIL + B.cooldownTicks) COOLDOWN_UNTIL = 0
         if (PENDING_SPAWN_AT >= 0 && TICK >= PENDING_SPAWN_AT) {
@@ -1556,13 +1990,18 @@
         if (!hasTag(ent, B.tagBoss)) return
         if (!FIGHT) return
         if (entityKey(ent) === FIGHT.key || ent === FIGHT.boss) {
+          // 정상 흐름은 가상 HP 0 → 다음 틱 확정 처치지만, /kill 등 외부 사망도 승리로 마무리
+          setBossHp(ent, 0)
+          PENDING_FINISH = null
           finishVictory(FIGHT.server)
         }
       } catch (eD) { warnOnce('death', eD) }
     })
   } catch (eRegDeath) { console.error(TAG + ' EntityEvents.death 등록 실패: ' + eRegDeath) }
 
-  // 2페이즈 무적 포효 — 보스가 무적 시간에 받는 피해를 취소한다 (event.cancel 은 try 로 감싸지 않는다)
+  // ── 보스 피격 — 가상 체력 풀(bossHp/bossMaxHp) 처리 ─────────────
+  //   beforeHurt: 무적 포효 취소 · 실제 HP(1024)가 먼저 0 이 되지 않게 매 타격 전 최대치로 채움
+  //   afterHurt : 최종 피해량만큼 bossHp 차감 → 실제 HP 를 비율로 동기화 · 0 이하면 다음 틱 확정 처치
   try {
     EntityEvents.beforeHurt(function (event) {
       var target = null
@@ -1570,11 +2009,74 @@
       if (!target) { try { target = event.getEntity() } catch (e1) {} }
       if (!target || isPlayerLike(target)) return
       if (!hasTag(target, B.tagBoss)) return
-      if (FIGHT && TICK < FIGHT.invulnUntil) {
+      if (FINISH_KILLING) return
+      if (!FIGHT || !(target === FIGHT.boss || entityKey(target) === FIGHT.key)) return
+      if (TICK < FIGHT.invulnUntil) {
         event.cancel()
+        return
+      }
+      var vmax = getBossMaxHp(target)
+      if (!(vmax > 0)) { initBossVirtualHp(target); vmax = getBossMaxHp(target) }
+      var vhp = getBossHp(target)
+      if (vhp <= 0) {
+        // 이미 가상 체력 0 — 확정 처치 대기 중 다른 피해로 먼저 죽지 않게 막는다
+        event.cancel()
+        return
+      }
+      var realMax = 0
+      try { realMax = Number(target.getMaxHealth()) } catch (eM) { realMax = 0 }
+      if (realMax > 0) {
+        // 이번 타격 전에 실제 HP 를 최대(1024)로 채워 0 이하로 떨어지지 않게 한다
+        try { target.setHealth(realMax) } catch (eH) {}
+        var raw = 0
+        try { raw = Number(event.getDamage()) } catch (eD) { raw = 0 }
+        if (isFinite(raw) && raw >= realMax) {
+          // 한 방이 실제 HP 상한 이상이면 실제 피해는 상한-0.5 로 자르고, 초과분은 비율로 기억
+          var ok = entityKey(target)
+          OVERFLOW_RATIO[ok] = raw / (realMax - 0.5)
+          try { if (typeof event.setDamage === 'function') event.setDamage(realMax - 0.5) } catch (eS) {}
+        }
       }
     })
   } catch (eRegHurt) { console.error(TAG + ' EntityEvents.beforeHurt 등록 실패: ' + eRegHurt) }
+
+  try {
+    EntityEvents.afterHurt(function (event) {
+      try {
+        var target = null
+        try { target = event.entity } catch (e0) {}
+        if (!target) { try { target = event.getEntity() } catch (e1) {} }
+        if (!target || isPlayerLike(target)) return
+        if (!hasTag(target, B.tagBoss)) return
+        if (entityDimId(target) !== DIM) return
+        if (FINISH_KILLING) return
+        if (!FIGHT || !(target === FIGHT.boss || entityKey(target) === FIGHT.key)) return
+        var vmax = getBossMaxHp(target)
+        if (!(vmax > 0)) { initBossVirtualHp(target); vmax = getBossMaxHp(target) }
+        var vhp = getBossHp(target)
+        if (!(vhp > 0)) return
+        var dmg = 0
+        try { dmg = Number(event.getDamage()) } catch (e2) { dmg = 0 }
+        if (!isFinite(dmg) || !(dmg > 0)) { syncBossRealHp(target); return }
+        var key = entityKey(target)
+        var ov = OVERFLOW_RATIO[key]
+        if (ov && ov > 1) dmg = dmg * ov
+        delete OVERFLOW_RATIO[key]
+        var nextHp = Math.max(0, vhp - dmg)
+        setBossHp(target, nextHp)
+        var server = FIGHT.server || serverOfEnt(target)
+        if (nextHp <= 0) {
+          // 확정 처치 예약 — 다음 틱에 승리 보상 + 마지막 피해의 공격자 source 로 kill
+          PENDING_FINISH = { boss: target, source: null, key: key, at: TICK }
+          try { PENDING_FINISH.source = event.getSource() } catch (eSrc) {}
+          if (server) { try { bossbarUpdate(server) } catch (eBar) {} }
+        } else {
+          syncBossRealHp(target)
+          if (server) { try { bossbarUpdate(server) } catch (eBar2) {} }
+        }
+      } catch (eA) { warnOnce('afterHurt', eA) }
+    })
+  } catch (eRegAfter) { console.error(TAG + ' EntityEvents.afterHurt 등록 실패: ' + eRegAfter) }
 
   // 텔포진(반경 4.5) 우클릭 · 퇴장 포탈 우클릭
   try {
@@ -1723,9 +2225,14 @@
     refreshParticipants: refreshParticipants,
     statusText: statusText,
     bossbarUpdate: bossbarUpdate,
+    getBossHp: getBossHp,
+    getBossMaxHp: getBossMaxHp,
+    setBossHp: setBossHp,
+    syncBossRealHp: syncBossRealHp,
+    resolvePendingFinish: resolvePendingFinish,
     BOSSBAR_ID: BOSSBAR_ID
   }
   try { S.srv = API } catch (eApi) { warnOnce('api', eApi) }
 
-  console.info(TAG + ' 로드 완료 — 균사체 포자 군주(Lv.20 · HP 16,000) · 텔포진(' + psText() + ') → 균사체 심장부(' + AX + ',' + AY + ',' + AZ + ') · 패턴 6종 · /RRPG보스 소환·입장·정리·상태')
+  console.info(TAG + ' 로드 완료 — 균사체 포자 군주(Lv.20 · 가상 HP 16,000 / 실제 HP 1024) · 텔포진(' + psText() + ') → 균사체 심장부(' + AX + ',' + AY + ',' + AZ + ' · r' + A.r + ' + 벽/배리어) · 패턴 6종 · /RRPG보스 소환·입장·정리·상태')
 })()

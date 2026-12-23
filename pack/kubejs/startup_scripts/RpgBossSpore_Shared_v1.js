@@ -2,9 +2,9 @@
 // 🍄 RRPG 4구역 늪지 보스 「균사체 포자 군주」 — 서버/클라 공용 정의 + 보상 아이템 (1.5.36)
 //
 // ── 무엇 ────────────────────────────────────────────────────────
-//   · 늪지(4구역) 동쪽 해안 보스 텔포진 (500, 38) → 외해 「균사체 심장부」 아레나(원형 r14)로 입장.
+//   · 늪지(4구역) 동쪽 해안 보스 텔포진 (500, 38) → 외해 「균사체 심장부」 아레나(원형 r24 · 벽/배리어)로 입장.
 //   · 보스: minecraft:iron_golem + CustomName '균사체 포자 군주' (EMF 이름 규칙으로 전용 3D 모델 iron_golem2.jem)
-//       HP 16,000 · 방어 4 · 넉백 저항 0.8 · 철 주괴 회복 차단 · 블록 파괴 0
+//       HP 16,000(가상 풀 · 실제 엔티티 1024) · 방어 4 · 넉백 저항 0.8 · 철 주괴 회복 차단 · 블록 파괴 0
 //       태그 rrpg_boss · rrpg_boss_spore · persistentData raks_rpg_mob_level=20 / zone=4 / kind='boss'
 //   · 1페이즈(100→50%): 포자 내려찍기 · 균사 뿌리 휩쓸기 · 독포자 탄막
 //     광폭화(50%): 2초 무적 포효 + 진홍/네온 마젠타 파티클 전환 → 포자 소환 · 균사 지진 · 광역 포자 폭발
@@ -38,29 +38,43 @@ global.RpgBossSpore = (function () {
     knockbackResist: 0.8,
     blockBreak: 0,
     exp: 2640,
+    // 바닐라 generic.max_health 속성 상한은 1024 — 실제 엔티티는 1024 로 두고,
+    // 실제 체력 풀(bossHp/bossMaxHp = 16,000)은 persistentData(raks_boss_hp/raks_boss_max_hp)에
+    // 따로 관리한다. 피격마다 bossHp 를 깎고 실제 HP 는 비율(bossHp/bossMaxHp × realHp)로 동기화.
+    realHp: 1024,
     phase2Ratio: 0.5,
     timeLimitTicks: 8 * 60 * 20,     // 제한 시간 8분
     cooldownTicks: 60 * 20,          // 처치·전멸·시간 초과 뒤 60초 리셋
     invulnTicks: 2 * 20,             // 광폭화 포효 2초 무적
     firstKillKey: 'rrpg_boss_spore_first_kill',
-    arenaKey: 'rrpg_boss_spore_arena_v1'
+    arenaKey: 'rrpg_boss_spore_arena_v2'   // v2 = 반경 24 확장 + 낙사 방지 벽/배리어 (구 v1 아레나는 자동 재생성)
   }
 
   // ── 늪지 보스 텔포진 (RRPG_World_Shared STARTER.bossPad 와 같은 값) ──
   var PAD = { x: 500, z: 38, r: 4.5, enterTicks: 10 }   // 0.5초 서 있으면 입장
 
   // ── 아레나 「균사체 심장부」 — 본섬(반경 580) · 안전구역 섬(-1000,540)과 겹치지 않는 외해 ──
+  //   2026-12-23 확장: 반경 14 → 24 (지름 49 · 면적 약 2.9배) + 가장자리 낙사 방지 벽/배리어
   var ARENA = {
     x: 1600, z: 40, y: 64,          // 바닥 윗면 y=64 (발 y=65)
-    r: 14,                          // 균사체 바닥 반경 14
-    outerR: 15.5,                   // 테두리 포함 외곽 반경
-    clearR: 17,                     // forceload 범위
-    spawn: { dx: 0, dz: 5 },        // 보스 출현 위치 (중앙 균사 심장 북쪽 앞)
-    entry: { dx: 0, dz: 9 },        // 입장 지점 (남쪽 → 북쪽 중앙을 바라봄 · 퇴장 포탈과 4블록 거리)
-    exit: { dx: 0, dz: 13, r: 2.0 },// 퇴장 포탈 (밟거나 우클릭 → 텔포진 복귀)
+    r: 24,                          // 균사체 바닥 반경 24 (지름 49)
+    outerR: 25.8,                   // 테두리 포함 외곽 반경
+    clearR: 28,                     // forceload 범위
+    spawn: { dx: 0, dz: 6 },        // 보스 출현 위치 (중앙 균사 심장 남쪽 앞)
+    entry: { dx: 0, dz: 15 },       // 입장 지점 (남쪽 → 중앙을 바라봄)
+    exit: { dx: 0, dz: 20, r: 2.0 },// 퇴장 포탈 (밟거나 우클릭 → 텔포진 복귀 · 벽 안쪽)
     heartR: 1.5,                    // 중앙 균사 심장 반경
-    mushroomCount: 6,
-    mushroomR: 11.5
+    mushroomCount: 8,
+    mushroomRMin: 19.0,             // 외곽 테두리 거대 버섯 배치 반경 (중앙 동선 비움)
+    mushroomRMax: 22.0,
+    wallR: 24,                      // 낙사 방지 벽/배리어 링 반경
+    wallBand: 0.8,                  // 링 셀 판정 두께 (원주 360° 빈틈 없도록)
+    wallBaseY: 1,                   // 아랫단 석재 테두리: AY+1
+    wallBarrierFrom: 2,             // 윗단 배리어: AY+2 ~ AY+6
+    wallBarrierTo: 6,
+    curbR: 1.0,                     // 바깥쪽 2칸 석재 커브 (wallR+0.8 ~ wallR+1.8)
+    floorRingA: 16.5,               // 외곽 표식 deepslate_tiles 링 안쪽 반경
+    floorRingB: 7.5                 // 중앙 진홍 링 안쪽 반경
   }
 
   // ── 패턴 정의 ───────────────────────────────────────────────────
@@ -80,17 +94,20 @@ global.RpgBossSpore = (function () {
       damage: 4, speedPerTick: 11 / 20, range: 11, hitR: 0.9, poisonTicks: 60
     },
     summon: {
-      id: 'summon', name: '포자 소환', phase: 2, cdTicks: 500, telegraph: 14,
-      maxAdds: 4, redSporelings: 2, zombies: 1, addLevel: 18, addHp: 60, addAtk: 5
+      // 2026-12-23 밸런스: 소환 쿨 500 → 760틱(38초, 2페이즈 쿨감 예외) · 동시 유지 상한 4 → 3마리
+      id: 'summon', name: '포자 소환', phase: 2, cdTicks: 760, telegraph: 14,
+      maxAdds: 3, redSporelings: 2, zombies: 1, addLevel: 18, addHp: 60, addAtk: 5
     },
     quake: {
+      // 반경 24 아레나에 맞춰 비례 확장(×1.71): 2.0~3.8 → 3.4~6.4 · 5.2~7.0 → 8.8~11.8 · 8.4~10.2 → 14.2~17.2
       id: 'quake', name: '균사 지진', phase: 2, cdTicks: 280, telegraph: 16, waveGap: 18,
-      rings: [[2.0, 3.8], [5.2, 7.0], [8.4, 10.2]], thickness: 1.8,
+      rings: [[3.4, 6.4], [8.8, 11.8], [14.2, 17.2]], thickness: 3.0,
       damage: 8, slowTicks: 40
     },
     nova: {
+      // 전장(반경 24) 전체 위험 · 청록 안전 구역 3곳 r3.0 (링 반경 13.5 → 중심 간 23.4블록 · 안쪽 16.5 < 24)
       id: 'nova', name: '광역 포자 폭발', phase: 2, cdTicks: 600, telegraph: 50,
-      safeCount: 3, safeR: 2.4, safeRingR: 8.0, damage: 14, poisonTicks: 100
+      safeCount: 3, safeR: 3.0, safeRingR: 13.5, damage: 14, poisonTicks: 100
     }
   }
   // 동시 사용 우선순위 (설계 시트): 광역 폭발 > 지진 > 소환 > 내려찍기 > 휩쓸기 > 탄막

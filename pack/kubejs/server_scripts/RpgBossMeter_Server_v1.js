@@ -160,6 +160,17 @@
     try { return String(ent.getName().getString()) } catch (e1) {}
     return '보스'
   }
+  // 가상 체력 풀(보스) — 바닐라 max_health 상한 1024 때문에 실제 16,000 은 persistentData 에 있다.
+  //   raks_boss_max_hp / raks_boss_hp 가 있으면 그 값을 우선한다.
+  function virtualMaxHpOf(ent) {
+    if (!ent) return 0
+    var m = 0
+    try { m = Number(ent.persistentData.getDouble('raks_boss_max_hp')) } catch (e0) { m = 0 }
+    if (!(m > 0)) { try { m = Number(ent.persistentData.getInt('raks_boss_max_hp')) } catch (e1) { m = 0 } }
+    if (m > 0) return m
+    try { return Number(ent.getMaxHealth()) } catch (e2) {}
+    return 0
+  }
   function isBoss(ent) {
     if (!ent || isPlayerLike(ent)) return false
     if (hasTag(ent, 'rrpg_dummy')) return false
@@ -168,8 +179,7 @@
     var kind = ''
     try { kind = String(ent.persistentData.getString('raks_rpg_mob_kind') || '') } catch (e0) {}
     if (kind === 'boss') return true
-    var maxHp = 0
-    try { maxHp = Number(ent.getMaxHealth()) } catch (e1) {}
+    var maxHp = virtualMaxHpOf(ent)
     if (maxHp >= BOSS_HP_MIN) return true
     var nm = ''
     try {
@@ -221,6 +231,8 @@
     try { target = event.getEntity() } catch (e0) {}
     if (!target) return
     if (entityDimId(target) !== DIM) return
+    // 보스 확정 처치용 마지막 1피해(raks_boss_finishing=1)는 딜 집계에서 제외
+    try { if (Number(target.persistentData.getInt('raks_boss_finishing')) === 1) return } catch (eF) {}
     if (!isBoss(target)) return
     var dmg = 0
     try { dmg = Number(event.getDamage()) } catch (e1) { dmg = 0 }
@@ -241,7 +253,7 @@
       try { srvA = attacker.server } catch (e3a) {}
       if (!srvA) { try { srvA = attacker.getServer() } catch (e3b) {} }
       rec = { name: bossNameOf(target), maxHp: 0, total: 0, by: {}, startAt: now, lastAt: now, server: srvA }
-      try { rec.maxHp = Number(target.getMaxHealth()) } catch (e3) {}
+      rec.maxHp = virtualMaxHpOf(target)
       RECORDS[key] = rec
     }
     rec.lastAt = now

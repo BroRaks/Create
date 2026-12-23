@@ -97,6 +97,8 @@
   } catch (eReg) { console.error(TAG + 'rpg:state 등록 실패: ' + eReg) }
 
   var mobLevels = {}
+  // 가상 체력 풀(보스 등) — 서버가 id:level:hp:max 로 보내온 표시용 실제 HP
+  var mobVitals = {}
   var mobLevelsAt = 0
   try {
     NetworkEvents.dataReceived(R.CH.MOBS, function (event) {
@@ -105,14 +107,20 @@
         var list = ''
         try { list = String(d.getString('list') || '') } catch (e0) { list = String(d.list || '') }
         var next = {}
+        var nextVital = {}
         if (list) {
           var parts = list.split(',')
           for (var i = 0; i < parts.length; i++) {
             var kv = parts[i].split(':')
-            if (kv.length === 2) next[kv[0]] = Number(kv[1]) || 0
+            if (kv.length >= 2) next[kv[0]] = Number(kv[1]) || 0
+            if (kv.length >= 4) {
+              var vMax = Number(kv[3]) || 0
+              if (vMax > 0) nextVital[kv[0]] = { hp: Math.max(0, Number(kv[2]) || 0), max: vMax }
+            }
           }
         }
         mobLevels = next
+        mobVitals = nextVital
         mobLevelsAt = Date.now()
       } catch (e) { logOnce('mobs', e) }
     })
@@ -129,6 +137,7 @@
       ClientEvents.loggedIn(function (event) {
         myState = null
         mobLevels = {}
+        mobVitals = {}
         request('sync', '')
       })
     }
@@ -363,7 +372,7 @@
     try { if (mc.screen != null) return } catch (eS) {}
     try { if (mc.options && mc.options.hideGui) return } catch (eH) {}
     var dim = clientDimId()
-    if (!dim || dim.indexOf(DIM) < 0) { mobLevels = {}; return }
+    if (!dim || dim.indexOf(DIM) < 0) { mobLevels = {}; mobVitals = {}; return }
     if (Date.now() - mobLevelsAt > 3000) return
 
     var font = null
@@ -397,6 +406,9 @@
       var name = 'Lv.' + mobLevel + ' ' + baseName
       var hp = NaN, maxHp = NaN
       try { hp = Number(ent.getHealth()); maxHp = Number(ent.getMaxHealth()) } catch (eHp) { continue }
+      // 보스 등 가상 체력 풀 개체는 서버가 보낸 실제 HP(16,000/16,000) 로 표시
+      var vital = mobVitals[String(Math.floor(entId))]
+      if (vital && vital.max > 0) { hp = vital.hp; maxHp = vital.max }
       if (!isFinite(hp) || !isFinite(maxHp) || hp <= 0) continue
       try { if (typeof ent.isAlive === 'function' && !ent.isAlive()) continue } catch (eA) {}
       try { if (typeof ent.isInvisible === 'function' && ent.isInvisible()) continue } catch (eInv) {}
