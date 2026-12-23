@@ -3457,7 +3457,7 @@
       try { arg = event.arguments.createString(name) } catch (e2) { arg = null }
     }
     if (!arg) {
-      try { arg = Java.loadClass('net.minecraft.commands.arguments.StringArgumentType').string() } catch (e3) { arg = null }
+      try { arg = Java.loadClass('com.mojang.brigadier.arguments.StringArgumentType').string() } catch (e3) { arg = null }
     }
     return arg
   }
@@ -3470,7 +3470,7 @@
       }
     } catch (e1) { arg = null }
     if (!arg) {
-      try { arg = Java.loadClass('net.minecraft.commands.arguments.StringArgumentType').greedyString() } catch (e2) { arg = null }
+      try { arg = Java.loadClass('com.mojang.brigadier.arguments.StringArgumentType').greedyString() } catch (e2) { arg = null }
     }
     if (!arg) arg = strArg(event, '내용')
     return arg
@@ -3484,7 +3484,7 @@
       }
     } catch (e1) { arg = null }
     if (!arg) {
-      try { arg = Java.loadClass('net.minecraft.commands.arguments.IntegerArgumentType').integer(min) } catch (e2) { arg = null }
+      try { arg = Java.loadClass('com.mojang.brigadier.arguments.IntegerArgumentType').integer(min) } catch (e2) { arg = null }
     }
     return arg
   }

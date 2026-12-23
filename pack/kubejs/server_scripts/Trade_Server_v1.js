@@ -1348,7 +1348,7 @@
       try { nameArg = event.arguments.createString('닉네임') } catch (eA2) { nameArg = null }
     }
     if (!nameArg) {
-      try { nameArg = Java.loadClass('net.minecraft.commands.arguments.StringArgumentType').string() } catch (eA3) { nameArg = null }
+      try { nameArg = Java.loadClass('com.mojang.brigadier.arguments.StringArgumentType').string() } catch (eA3) { nameArg = null }
     }
     if (nameArg) {
       try {

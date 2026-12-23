@@ -2427,8 +2427,8 @@
       }
       if (!a) {
         try {
-          if (kind === 'INTEGER') a = Java.loadClass('net.minecraft.commands.arguments.IntegerArgumentType').integer()
-          else a = Java.loadClass('net.minecraft.commands.arguments.StringArgumentType').string()
+          if (kind === 'INTEGER') a = Java.loadClass('com.mojang.brigadier.arguments.IntegerArgumentType').integer()
+          else a = Java.loadClass('com.mojang.brigadier.arguments.StringArgumentType').string()
         } catch (e3) { a = null }
       }
       return a

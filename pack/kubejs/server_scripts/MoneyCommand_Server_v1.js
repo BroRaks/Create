@@ -215,9 +215,16 @@
     return false
   }
 
-  function argString(SAT, ctx, name) {
-    try { return String(SAT.getString(ctx, name) || '') } catch (e) {}
-    try { return String(ctx.getArgument(name, Java.loadClass('java.lang.String')) || '') } catch (e2) {}
+  function argString(ctx, name) {
+    // 인자 타입을 어떻게 만들었든(Arguments 래퍼 · Brigadier StringArgumentType) 결과 타입은 String 이다
+    try {
+      var v = ctx.getArgument(name, Java.loadClass('java.lang.String'))
+      if (v !== null && v !== undefined) return String(v)
+    } catch (e) {}
+    try {
+      var v2 = ctx.getArgument(name)
+      if (v2 !== null && v2 !== undefined) return String(v2)
+    } catch (e2) {}
     return ''
   }
 
@@ -233,11 +240,11 @@
     return 1
   }
 
-  function cmdCheckOther(ctx, SAT) {
+  function cmdCheckOther(ctx) {
     if (!sourceIsOp(ctx.source)) { reply(ctx, TAG + ' 관리자(OP) 전용입니다.'); return 0 }
     if (!walletReady()) { reply(ctx, TAG + ' 지갑을 사용할 수 없습니다.'); return 0 }
     var server = ctx.source.server
-    var want = argString(SAT, ctx, 'player')
+    var want = argString(ctx, 'player')
     var target = resolveTarget(server, want)
     if (!target) {
       reply(ctx, TAG + ' "' + want + '" 플레이어를 찾지 못했습니다.')
@@ -250,7 +257,7 @@
     return 1
   }
 
-  function cmdSend(ctx, SAT) {
+  function cmdSend(ctx) {
     var p = null
     try { p = ctx.source.player } catch (e) { p = null }
     if (!p) { reply(ctx, TAG + ' 송금은 게임에 접속한 플레이어만 할 수 있습니다.'); return 0 }
@@ -259,8 +266,8 @@
     var W = wallet()
     var fromUuid = playerUuid(p)
     var fromName = playerName(p)
-    var wantName = argString(SAT, ctx, 'player')
-    var amtRaw = argString(SAT, ctx, 'amount')
+    var wantName = argString(ctx, 'player')
+    var amtRaw = argString(ctx, 'amount')
 
     var target = resolveTarget(server, wantName)
     if (!target) {
@@ -311,13 +318,13 @@
   }
 
   // mode: 'set' | 'add' | 'sub'
-  function cmdAdmin(ctx, SAT, mode) {
+  function cmdAdmin(ctx, mode) {
     if (!sourceIsOp(ctx.source)) { reply(ctx, TAG + ' 관리자(OP) 전용입니다.'); return 0 }
     if (!walletReady()) { reply(ctx, TAG + ' 지갑을 사용할 수 없습니다. 서버 로그를 확인해 주세요.'); return 0 }
     var server = ctx.source.server
     var W = wallet()
-    var wantName = argString(SAT, ctx, 'player')
-    var amtRaw = argString(SAT, ctx, 'amount')
+    var wantName = argString(ctx, 'player')
+    var amtRaw = argString(ctx, 'amount')
     var target = resolveTarget(server, wantName)
     if (!target) {
       reply(ctx, TAG + ' "' + wantName + '" 플레이어를 찾지 못했습니다.')
@@ -366,12 +373,33 @@
   }
 
   // ── 명령 등록 ─────────────────────────────────────────────────
+  //  Brigadier 문자열 인자는 KubeJS 2101.7.2 가 보장하는 두 길로 만든다.
+  //   ① event.arguments.WORD / GREEDY_STRING (CommandRegistryKubeEvent 내장 ArgumentTypeWrappers)
+  //   ② com.mojang.brigadier.arguments.StringArgumentType (Brigadier 본체 클래스)
+  //  · net.minecraft.commands.arguments.StringArgumentType 은 존재하지 않는 클래스다
+  //    (1.5.39 '/돈' 등록 실패의 원인) — 다시 쓰지 말 것.
+  function makeStringArg(event, kind) {
+    try {
+      if (event.arguments) {
+        var w = null
+        if (kind === 'GREEDY_STRING') w = event.arguments.GREEDY_STRING
+        else if (kind === 'WORD') w = event.arguments.WORD
+        if (w) {
+          var t1 = w.create(event)
+          if (t1) return t1
+        }
+      }
+    } catch (e1) {}
+    try {
+      var C1 = Java.loadClass('com.mojang.brigadier.arguments.StringArgumentType')
+      if (C1) return kind === 'GREEDY_STRING' ? C1.greedyString() : C1.word()
+    } catch (e2) {}
+    return null
+  }
+
   ServerEvents.commandRegistry(function (event) {
     var C = event.commands
     if (!C) return
-    var SAT = null
-    try { SAT = Java.loadClass('net.minecraft.commands.arguments.StringArgumentType') } catch (eS) { SAT = null }
-    if (!SAT) { console.error(TAG + ' StringArgumentType 을 불러오지 못해 /돈 명령을 등록하지 못했습니다.'); return }
 
     function opOnly(source) {
       try { return !!source.hasPermission(OP_LEVEL) } catch (e) { return false }
@@ -384,9 +412,14 @@
     var check = C.literal('확인')
       .executes(function (ctx) { return cmdSelf(ctx) })
     try {
-      check = check.then(C.argument('player', SAT.greedyString())
-        .requires(function (source) { return opOnly(source) })
-        .executes(function (ctx) { return cmdCheckOther(ctx, SAT) }))
+      var argCheck = makeStringArg(event, 'GREEDY_STRING')
+      if (argCheck) {
+        check = check.then(C.argument('player', argCheck)
+          .requires(function (source) { return opOnly(source) })
+          .executes(function (ctx) { return cmdCheckOther(ctx) }))
+      } else {
+        console.error(TAG + ' /돈 확인 인자 타입을 만들지 못해 <플레이어> 조회를 붙이지 못했습니다.')
+      }
     } catch (eChk) {
       console.error(TAG + ' /돈 확인 인자 등록 실패: ' + eChk)
     }
@@ -394,10 +427,16 @@
 
     // /돈 보내기 <플레이어> <금액>
     try {
-      root = root.then(C.literal('보내기')
-        .then(C.argument('player', SAT.word())
-          .then(C.argument('amount', SAT.word())
-            .executes(function (ctx) { return cmdSend(ctx, SAT) }))))
+      var argSendPlayer = makeStringArg(event, 'WORD')
+      var argSendAmount = makeStringArg(event, 'WORD')
+      if (argSendPlayer && argSendAmount) {
+        root = root.then(C.literal('보내기')
+          .then(C.argument('player', argSendPlayer)
+            .then(C.argument('amount', argSendAmount)
+              .executes(function (ctx) { return cmdSend(ctx) }))))
+      } else {
+        console.error(TAG + ' /돈 보내기 인자 타입을 만들지 못했습니다.')
+      }
     } catch (eSend) {
       console.error(TAG + ' /돈 보내기 인자 등록 실패: ' + eSend)
     }
@@ -407,11 +446,17 @@
     for (var i = 0; i < modes.length; i++) {
       (function (label, mode) {
         try {
+          var argP = makeStringArg(event, 'WORD')
+          var argA = makeStringArg(event, 'WORD')
+          if (!argP || !argA) {
+            console.error(TAG + ' /돈 ' + label + ' 인자 타입을 만들지 못했습니다.')
+            return
+          }
           root = root.then(C.literal(label)
             .requires(function (source) { return opOnly(source) })
-            .then(C.argument('player', SAT.word())
-              .then(C.argument('amount', SAT.word())
-                .executes(function (ctx) { return cmdAdmin(ctx, SAT, mode) }))))
+            .then(C.argument('player', argP)
+              .then(C.argument('amount', argA)
+                .executes(function (ctx) { return cmdAdmin(ctx, mode) }))))
         } catch (eMode) {
           console.error(TAG + ' /돈 ' + label + ' 인자 등록 실패: ' + eMode)
         }

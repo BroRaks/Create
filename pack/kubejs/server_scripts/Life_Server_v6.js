@@ -3787,8 +3787,10 @@
     var node = C.literal('생활관리')
     var StringArgumentType = null
     var IntegerArgumentType = null
-    try { StringArgumentType = Java.loadClass('net.minecraft.commands.arguments.StringArgumentType') } catch (e1) {}
-    try { IntegerArgumentType = Java.loadClass('net.minecraft.commands.arguments.IntegerArgumentType') } catch (e2) {}
+    // Brigadier 인자 클래스는 com.mojang.brigadier.arguments 쪽에 있다
+    // (net.minecraft.commands.arguments.StringArgumentType·IntegerArgumentType 은 없는 클래스)
+    try { StringArgumentType = Java.loadClass('com.mojang.brigadier.arguments.StringArgumentType') } catch (e1) {}
+    try { IntegerArgumentType = Java.loadClass('com.mojang.brigadier.arguments.IntegerArgumentType') } catch (e2) {}
 
     node = node.executes(ctx => {
       var p = ctx.source.player
