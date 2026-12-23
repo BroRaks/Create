@@ -4,8 +4,8 @@
 
 ## 무엇을 하나
 
-RRPG 차원(`kubejs:rrpg`)에서 **모든 활(BowItem 전체 — 바닐라 활 · 커스텀 활 8종 · BowItem 을 상속한 모드 활)** 이
-차징 없이 즉시 발사되고, 활마다 고유한 공격속도(연사 간격)로 쏜다. 생활 월드는 바닐라 차징 활 그대로다.
+RRPG 차원(**`kubejs:rrpg` · 보스 전용 `kubejs:rrpg_boss`**)에서 **모든 활(BowItem 전체 — 바닐라 활 · 커스텀 활 8종 · BowItem 을 상속한 모드 활)** 이
+차징 없이 즉시 발사되고, 활마다 고유한 공격속도(연사 간격)로 쏜다. 생활 월드(오버월드·네더·엔더)는 바닐라 차징 활 그대로다.
 
 - **즉시 발사** — 우클릭하는 순간 풀차지 수준 화살이 나간다. 속력 `2.9`(바닐라 풀차지 3.0) · 부정확도 `0.8`(바닐라 1.0 보다 약간 정확) ·
   풀차지 크리티컬 표시 · 사운드 `SoundEvents.ARROW_SHOOT`(바닐라 풀차지 음높이) · 활 내구도 1(바닐라처럼 `hurtAndBreak`).
@@ -64,6 +64,31 @@ RRPG 차원(`kubejs:rrpg`)에서 **모든 활(BowItem 전체 — 바닐라 활 �
 - 마지막 발사 시각은 **플레이어 UUID 별로 하나**다 — 활을 바꿔도 공속이 겹쳐 빨라지지 않는다.
 - 발사하면 활 아이템에 바닐라 쿨타임(`player.cooldowns.addCooldown(item, ceil(간격/50)틱)`)이 붙어 핫바에 회색 쿨타임 표시가 뜬다.
 
+## 2026-12-24 수정 — 게임에서 바닐라 차징으로 보이던 원인
+
+**증상:** 인게임에서 활 우클릭이 바로 발사되지 않고 바닐라처럼 차징(활 당기기)으로 보였다.
+
+**근본 원인 (클라이언트 예측 차징):**
+- `server_scripts` 는 전용 서버에서만 돈다. 클라이언트는 우클릭 순간 자기 이벤트 버스에서
+  `PlayerInteractEvent$RightClickItem` 을 먼저 발사하고(NeoForge `MultiPlayerGameMode.useItem` 패치),
+  아무도 그 이벤트를 취소하지 않으면 바닐라 `BowItem.use → player.startUsingItem` 으로 **활 당기기를 로컬 예측으로 즉시 시작**한다.
+- 기존 `RpgFastBow_Client_v1.js` 는 툴팁과 `rrpg:fastbow_hold` 신호만 보냈고 **클라이언트 RightClickItem 을 취소하지 않았다**.
+  그래서 서버가 RightClickItem 을 취소하고 화살을 쏴도 클라이언트는 차징 상태가 됐다.
+- 클라이언트가 바닐라 '사용 중'이 되면 `Minecraft.handleKeybinds` 의 `!player.isUsingItem()` 가드 때문에
+  반복 `startUseItem`(ServerboundUseItemPacket)도 멈춘다. 서버가 다른 이유로 RightClickItem 을 취소하는 경우
+  (직업·레벨 제한 `RpgWeapon_Server` · 궁수 스킬 `RpgSkill_Server` · 화살 없음)엔 서버는 쏘지 않고 클라이언트만 차징 중인
+  상태가 그대로 남아 "차징만 하고 안 쏘는" 것처럼 보였다.
+- `LivingEntityUseItemEvent$Start`(NeoForge 1.21.1 `startUsingItem` 훅, 양쪽 다 발화·취소 가능) 차단이 없었다.
+
+**수정:**
+- `RpgFastBow_Client_v1.js`: RRPG 차원(`rrpg`·`rrpg_boss`)에서 로컬 플레이어가 활을 우클릭하면 **클라이언트 `RightClickItem` 을 취소**해
+  바닐라 활 사용(차징)을 시작하지 않는다. NeoForge 패치는 이벤트가 취소돼도 `ServerboundUseItemPacket` 을 그대로 보내므로
+  서버 `RpgFastBow_Server_v1.js` 가 같은 순간 화살을 즉시 쏜다(차징 0초). 보조로 `LivingEntityUseItemEvent$Start` 도 취소한다.
+- `RpgFastBow_Server_v1.js`: 보조로 `LivingEntityUseItemEvent$Start` 를 LOWEST 로 취소(다른 경로·모드로 차징이 시작되는 것 방지).
+- `RpgBowSpeed_Shared_v1.js`: RRPG 차원 판정을 `RRPG_DIMS = ['kubejs:rrpg', 'kubejs:rrpg_boss']` ·
+  `normalizeDim()` · `isRrpgDim()` 으로 통일해 서버·클라이언트가 같은 기준을 쓴다.
+- 생활 월드(오버월드·네더·엔더)에서는 클라이언트도 아무것도 취소하지 않는다 — 바닐라 차징 활 그대로.
+
 ## 클라이언트 표시
 
 - **툴팁**(`ItemTooltipEvent`, `high` 우선순위): RRPG 차원에서 활에 마우스를 올리면 한 줄
@@ -71,6 +96,8 @@ RRPG 차원(`kubejs:rrpg`)에서 **모든 활(BowItem 전체 — 바닐라 활 �
   `Tooltip_Client_v1.js` 등급 카드가 뜨는 활은 카드의 '그 밖의 정보' 줄로 들어간다(`RpgWeapon_Client`·`RpgGearStats_Client` 와 같은 방식).
 - **누름 유지 신호**: RRPG · GUI 없음 · 생존 · 주손 활 · 우클릭(`mc.options.keyUse.isDown()`) 일 때
   `rrpg:fastbow_hold` `{ on: 1 }`, 조건이 풀리면 `{ on: 0 }` 을 변화 시 1회만 보낸다.
+- **바닐라 차징 차단**(2026-12-24): RRPG 차원에서 로컬 플레이어가 활을 우클릭하면 클라이언트
+  `PlayerInteractEvent$RightClickItem` · `LivingEntityUseItemEvent$Start` 를 취소한다. 생활 월드에서는 취소하지 않는다.
 
 ## 파일
 
@@ -78,7 +105,7 @@ RRPG 차원(`kubejs:rrpg`)에서 **모든 활(BowItem 전체 — 바닐라 활 �
 |---|---|
 | `startup_scripts/RpgBowSpeed_Shared_v1.js` | 활별 공속 표(`BOWS`) · 간격식 · 툴팁 문구 (`global.RpgBowSpeed`) |
 | `server_scripts/RpgFastBow_Server_v1.js` | 즉시 발사 · 쿨타임 · 화살 소비/무한/크리에이티브 · 내구도 · 사운드 · `rrpg:fastbow_hold` 처리 |
-| `client_scripts/RpgFastBow_Client_v1.js` | RRPG 활 툴팁 한 줄 · 우클릭 누름 유지 신호 |
+| `client_scripts/RpgFastBow_Client_v1.js` | RRPG 활 툴팁 한 줄 · 우클릭 누름 유지 신호 · 클라이언트 바닐라 차징 차단(RightClickItem·UseItemStart) |
 | `docs/rpg-fast-bow.md` | 이 문서 |
 
 - 다른 시스템과 겹치지 않게 독립 파일 3개로 분리했다(`RpgWeapon_*` · `RpgGearStats_*` · `RpgSkill_*` · `Tooltip_Client` 무수정).
@@ -86,11 +113,18 @@ RRPG 차원(`kubejs:rrpg`)에서 **모든 활(BowItem 전체 — 바닐라 활 �
 
 ## QA
 
-- `fast_bow_qa/run_qa.py` — QuickJS 목으로 5개 스크립트를 실제 로드해 340개 검사 · 17개 시나리오:
+- `fast_bow_qa/run_qa.py` — QuickJS 목으로 5개 스크립트를 실제 로드해 416개 검사 · 22개 시나리오:
   `shared_table | server_instant_shot | server_per_bow_interval | server_agility_scaling | server_interval_guards |
   server_no_arrow | server_creative_and_infinity | server_life_world_untouched | server_restriction |
-  server_ammo_fallback_scan | server_hold_repeat | server_hold_guards | client_tooltip | client_hold_signal |
-  e2e_hold_flow | no_console_errors` (17개 시나리오)
+  server_ammo_fallback_scan | server_skill_priority | server_hold_repeat | server_hold_guards | client_tooltip |
+  client_hold_signal | e2e_hold_flow | shared_rrpg_dims | server_rrpg_boss_dimension | server_use_item_start_guard |
+  client_charge_block | e2e_zero_charge | no_console_errors` (22개 시나리오)
+  - 2026-12-24 추가: `shared_rrpg_dims`(rrpg·rrpg_boss·생활 월드 판정) · `server_rrpg_boss_dimension`(보스 차원 즉시 발사·연사·네더/엔더 무간섭) ·
+    `server_use_item_start_guard`(Start 보조 차단) · `client_charge_block`(클라 예측 차징 차단 — 활 9종·표 밖 활·왼손·rrpg_boss·생활 월드·로컬 아님·GUI·관전) ·
+    `e2e_zero_charge`(우클릭 순간 클라 차징 취소 + 서버 차징 0초 즉시 발사, 200ms 반복 사용 패킷에도 공속 간격 유지)
+- 실제 KubeJS Rhino 포크(`rhino-2101.2.7-build.85.jar`) + Java 목으로 서버·클라 스크립트를 실행한 워크스페이스 검증
+  (`/workspace/tmp/fb_rhinomock`, 저장소 미포함): 서버 `RightClickItem@LOWEST`·`LivingEntityUseItemEvent$Start@LOWEST` 등록,
+  RRPG 즉시 발사·쿨타임·꾹 누르기·생활 월드 무간섭·rrpg_boss, 클라 `RightClickItem@LOWEST`·`Start@LOWEST` 취소 확인.
 - `audit_qa/run_all.py` (`KJ_PACK=work/Create_fastbow/pack/kubejs`) — 9/9 PASS.
 - 인게임 미검증(목으로만 확인): 실서버에서 Arrow 생성·`pickup` 필드 대입·`hurtAndBreak` 슬롯·클라 `keyUse` 입력,
   꾹 누르기 패킷 왕복의 체감, 바닐라 활 사용이 취소될 때 클라 예측 애니메이션.

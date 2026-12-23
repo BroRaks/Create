@@ -1,13 +1,20 @@
 // kubejs/startup_scripts/RpgBowSpeed_Shared_v1.js
-// 🏹 RRPG 활 공격속도(즉시 연사 간격) 공용 표 — 서버(발사 쿨타임) · 클라(툴팁) 단일 기준 (2026-12-22)
+// 🏹 RRPG 활 공격속도(즉시 연사 간격) 공용 표 — 서버(발사 쿨타임) · 클라(툴팁·차징 차단) 단일 기준 (2026-12-22 · 2026-12-24 차원 2곳·차징 차단 보강)
 //
 // ── 무엇 ────────────────────────────────────────────────────────
-//   · RRPG 차원(kubejs:rrpg)에서 활은 차징 없이 바로 발사되고, 활마다 고유한 연사 간격(공격속도)을 가진다.
-//     이 파일이 그 "기본 간격" 표와 간격 계산식의 단일 출처다.
+//   · RRPG 차원(kubejs:rrpg · 보스 전용 kubejs:rrpg_boss)에서 활은 차징 없이 바로 발사되고,
+//     활마다 고유한 연사 간격(공격속도)을 가진다.
+//     이 파일이 그 "기본 간격" 표와 간격 계산식·RRPG 차원 판정의 단일 출처다.
 //       · startup_scripts 에 두면 서버 스크립트(RpgFastBow_Server_v1.js)와
-//         클라이언트 스크립트(RpgFastBow_Client_v1.js)가 같은 표를 읽는다(값이 어긋날 수 없다).
+//         클라이언트 스크립트(RpgFastBow_Client_v1.js)가 같은 표·차원 판정을 읽는다(값이 어긋날 수 없다).
 //       · startup 파일이라 바꾸면 게임을 "재시작"해야 적용됩니다.
-//   · 생활 월드에서는 이 표를 쓰지 않는다(바닐라 차징 활 그대로 · 툴팁 줄 없음).
+//   · 생활 월드(오버월드·네더·엔더)에서는 이 표를 쓰지 않는다(바닐라 차징 활 그대로 · 툴팁 줄 없음).
+//
+// ── RRPG 차원 판정 (2026-12-24) ──────────────────────────────────
+//   RRPG_DIMS = ['kubejs:rrpg', 'kubejs:rrpg_boss'] — 본 차원과 보스 전용 차원 둘 다 RRPG 로 본다.
+//   normalizeDim 은 'ResourceKey[minecraft:dimension / kubejs:rrpg]' 같은 문자열에서도 'namespace:path' 만 뽑는다.
+//   서버(entityDimId · onRightClickItem · onPlayerTick · LivingEntityUseItemEvent$Start)와
+//   클라이언트(툴팁 · 누름 신호 · RightClickItem/UseItemStart 차단)가 전부 이 두 함수로 판정한다.
 //
 // ── 활별 기본 간격 (플레이어 공격속도 보정 전) ────────────────────
 //   계열            초당 발수        기본 간격       활
@@ -26,8 +33,9 @@
 //
 //   Rhino 규칙: var 만 · 화살표 함수/템플릿 금지.
 global.RpgBowSpeed = (function () {
-  var VERSION = 1
+  var VERSION = 2
   var DIM = 'kubejs:rrpg'
+  var RRPG_DIMS = ['kubejs:rrpg', 'kubejs:rrpg_boss']
   var DEFAULT_BASE_MS = 500
   var MIN_INTERVAL_MS = 260
   var MAX_INTERVAL_MS = 750
@@ -67,6 +75,23 @@ global.RpgBowSpeed = (function () {
   for (i = 0; i < BOWS.length; i++) BY_ID[BOWS[i].id] = BOWS[i]
   for (i = 0; i < EXTRA_BOW_IDS.length; i++) EXTRA[EXTRA_BOW_IDS[i]] = 1
 
+  // 차원 ID 문자열에서 'namespace:path' 만 남긴다 — ResourceLocation.toString() · ResourceKey 표기 모두 처리.
+  function normalizeDim(raw) {
+    var s = String(raw === undefined || raw === null ? '' : raw)
+    if (!s) return ''
+    var m = s.match(/[a-z0-9_.-]+:[a-z0-9_\/.-]+/g)
+    if (!m || m.length === 0) return ''
+    return m[m.length - 1]
+  }
+  // RRPG 차원(본 차원 kubejs:rrpg + 보스 전용 차원 kubejs:rrpg_boss)인가 — 생활 월드(오버월드·네더·엔더)는 false.
+  function isRrpgDim(raw) {
+    var id = normalizeDim(raw)
+    if (!id) return false
+    for (var n = 0; n < RRPG_DIMS.length; n++) {
+      if (id === RRPG_DIMS[n]) return true
+    }
+    return false
+  }
   function normId(itemId) {
     if (itemId === undefined || itemId === null) return ''
     return String(itemId).trim()
@@ -185,6 +210,9 @@ global.RpgBowSpeed = (function () {
   return {
     VERSION: VERSION,
     DIM: DIM,
+    RRPG_DIMS: RRPG_DIMS,
+    normalizeDim: normalizeDim,
+    isRrpgDim: isRrpgDim,
     DEFAULT_BASE_MS: DEFAULT_BASE_MS,
     MIN_INTERVAL_MS: MIN_INTERVAL_MS,
     MAX_INTERVAL_MS: MAX_INTERVAL_MS,

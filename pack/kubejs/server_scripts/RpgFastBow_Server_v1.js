@@ -1,9 +1,9 @@
 // kubejs/server_scripts/RpgFastBow_Server_v1.js
-// 🏹 RRPG 활 차징 없는 즉시 연사 — 서버 (2026-12-22)
-//   필요: startup_scripts/RpgBowSpeed_Shared_v1.js (활별 공격속도 표 · 간격식 · global.RpgBowSpeed)
+// 🏹 RRPG 활 차징 없는 즉시 연사 — 서버 (2026-12-22 · 2026-12-24 보스 차원 포함·Start 보조 차단)
+//   필요: startup_scripts/RpgBowSpeed_Shared_v1.js (활별 공격속도 표 · 간격식 · RRPG 차원 판정 · global.RpgBowSpeed)
 //         startup_scripts/RpgWeapon_Shared_v1.js (직업·레벨 제한 · global.RpgWeapon)
 //
-// ── 무엇을 하나 (RRPG 차원 kubejs:rrpg 안에서만) ─────────────────
+// ── 무엇을 하나 (RRPG 차원 kubejs:rrpg · kubejs:rrpg_boss 안에서만) ──
 //   · 활(BowItem 전체 — 바닐라 활 · 커스텀 활 8종 · BowItem 을 상속한 모드 활)을 우클릭하면
 //     차징을 기다리지 않고 그 자리에서 화살을 즉시 발사한다.
 //       속력 2.9 (바닐라 풀차지 3.0 수준) · 부정확도 0.8 (바닐라 풀차지 1.0 보다 약간 정확) ·
@@ -23,9 +23,14 @@
 //   · 직업·레벨 제한(RpgWeapon.restrictionOfHand)이 걸린 활은 발사하지 않는다.
 //     (차단과 액션바 안내는 기존 RpgWeapon_Server_v1.js 가 그대로 맡는다 — 여기서는 아무것도 하지 않는다)
 //   · 바닐라 활 사용(차징)은 시작하지 않는다 — RightClickItem 을 취소해 이중 발사를 막는다.
+//   · 보조 차단: RRPG 차원 플레이어가 활로 바닐라 '사용'(차징)을 시작하려 하면 LivingEntityUseItemEvent$Start 도 취소한다
+//     (다른 경로·모드로 차징이 시작될 때도 이중 발사·차징이 없게).
 //   · RightClickItem 은 'LOWEST' 우선순위 — 궁수 웅크림 관통 사격·공중 다중 사격(RpgSkill_Server)이 먼저 처리해
 //     스킬이 발동되면(이벤트 취소) 이 스크립트는 화살을 따로 쏘지 않는다. 스킬이 못 나가면 평소처럼 즉시 발사.
-//   · 생활 월드(및 RRPG 밖 차원)에서는 아무것도 하지 않는다 — 바닐라 차징 활 그대로.
+//   · 생활 월드(오버월드·네더·엔더 등 RRPG 밖 차원)에서는 아무것도 하지 않는다 — 바닐라 차징 활 그대로.
+//   · 클라이언트(예측) 차징 차단은 client_scripts/RpgFastBow_Client_v1.js 가 RightClickItem·LivingEntityUseItemEvent$Start 를
+//     취소해 맡는다. 클라이언트 RightClickItem 취소 뒤에도 사용 패킷은 서버로 오므로(NeoForge MultiPlayerGameMode.useItem)
+//     서버의 이 핸들러가 그대로 즉시 발사한다.
 //
 // ── 화살 피해 흐름 ───────────────────────────────────────────────
 //   · 화살 생성 순서는 바닐라 BowItem.shoot 과 같다: Arrow(level, player, 화살1발, 활) →
@@ -47,7 +52,6 @@
     return
   }
   var TAG = '[RRPG빠른활]'
-  var DIM = BS.DIM
   var CH_HOLD = 'rrpg:fastbow_hold'
   var K_FAST = 'raks_fastbow'
   var ARROW_SPEED = 2.9
@@ -99,9 +103,12 @@
     var d = ''
     try { d = levelDimId(ent.level) } catch (e1) {}
     if (!d) { try { d = levelDimId(ent.getLevel()) } catch (e2) {} }
-    // 2026-12-24 보스 전용 차원(kubejs:rrpg_boss)도 RRPG 차원으로 취급한다
-    if (d === 'kubejs:rrpg_boss') d = 'kubejs:rrpg'
+    try { d = BS.normalizeDim(d) } catch (eN) {}
     return d
+  }
+  // RRPG 차원(kubejs:rrpg · 보스 전용 kubejs:rrpg_boss) 판정 — 기준은 startup 공용 표(BS.RRPG_DIMS)
+  function inRrpg(ent) {
+    return BS.isRrpgDim(entityDimId(ent))
   }
   function isPlayerLike(x) {
     if (!x || typeof x === 'boolean') return false
@@ -439,7 +446,7 @@
     if (isEventCanceled(event)) return { cancel: false, result: 'canceled' }
     var p = playerOf(event)
     if (!p || !isPlayerLike(p)) return { cancel: false, result: 'none' }
-    if (entityDimId(p) !== DIM) return { cancel: false, result: 'none' }
+    if (!inRrpg(p)) return { cancel: false, result: 'none' }
     var hand = eventHand(event)
     var st = handStack(p, hand)
     if (!isBowStack(st)) return { cancel: false, result: 'none' }
@@ -482,7 +489,7 @@
     var uid = playerKey(p)
     if (!uid || !HOLD[uid]) return
     if (!isAlivePlayer(p)) { delete HOLD[uid]; return }
-    if (entityDimId(p) !== DIM) return
+    if (!inRrpg(p)) return
     var st = handStack(p, 'main')
     if (!isBowStack(st)) return
     var now = nowMs()
@@ -503,6 +510,29 @@
       NativeEvents.onEvent(EVENT_RC_ITEM, rcHandler)
     } catch (eReg1) { console.error(TAG + ' RightClickItem 등록 실패: ' + eReg1) }
   }
+
+  // ── 보조 차단 — 바닐라 활 사용(차징) 시작 (LivingEntityUseItemEvent$Start) ──
+  //   RightClickItem 취소가 이미 서버 차징을 막지만, 다른 경로로 startUsingItem 이 불릴 때도
+  //   RRPG 차원 플레이어의 활만 '사용' 시작을 취소한다(생활 월드·몹·다른 아이템은 그대로).
+  function onUseItemStart(event) {
+    var ent = null
+    try { ent = event.getEntity() } catch (e0) {}
+    if (!ent || !isPlayerLike(ent)) return false
+    if (!inRrpg(ent)) return false
+    var st = null
+    try { st = event.getItem() } catch (e1) { st = null }
+    if (!st) { try { st = handStack(ent, eventHand(event)) } catch (e2) { st = null } }
+    if (!isBowStack(st)) return false
+    return true
+  }
+  try {
+    var EVENT_USE_START = 'net.neoforged.neoforge.event.entity.living.LivingEntityUseItemEvent$Start'
+    NativeEvents.onEvent('LOWEST', EVENT_USE_START, function (event) {
+      var cancel = false
+      safe('use_start', function () { cancel = onUseItemStart(event) })
+      if (cancel) event.setCanceled(true)
+    })
+  } catch (eReg5) { console.error(TAG + ' LivingEntityUseItemEvent$Start 등록 실패: ' + eReg5) }
 
   try {
     NetworkEvents.dataReceived(CH_HOLD, function (event) {
@@ -542,6 +572,9 @@
       onRightClickItem: onRightClickItem,
       onPlayerTick: onPlayerTick,
       onHoldPacket: onHoldPacket,
+      onUseItemStart: onUseItemStart,
+      inRrpg: inRrpg,
+      entityDimId: entityDimId,
       LAST_SHOT: LAST_SHOT,
       HOLD: HOLD
     }
