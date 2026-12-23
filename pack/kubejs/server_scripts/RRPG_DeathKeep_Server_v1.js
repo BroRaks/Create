@@ -19,9 +19,11 @@
 // ── 해결 (kubejs:rrpg 차원에서만 · keepInventory 게임룰이 꺼져 있을 때만) ──────────
 //   1) LivingDeathEvent(LOWEST) — 드롭 전에 인벤토리 전체(메인 36·갑옷 4·보조손)를
 //      Inventory.save(ListTag) 로, Curios 칸별 스택을 ItemStack.save 로 스냅샷해
-//      persistentData 의 'PlayerPersisted' 아래에 저장한다.
+//      NeoForge persistentData(getForgePersistentData) 의 'PlayerPersisted' 아래에 저장한다.
 //        · 'PlayerPersisted' 는 NeoForge 가 PlayerEvent.Clone 때 새 플레이어로 복사해 주는 자리다
-//          (ServerPlayer.restoreFrom 이 persistentData 의 PlayerPersisted 만 복사).
+//          (ServerPlayer.restoreFrom 이 Entity.getPersistentData() 의 PlayerPersisted 만 복사).
+//        · KubeJS `player.persistentData` 는 별도 태그('KubeJSPersistentData')라 복사되지 않는다
+//          → 구버전 저장소는 읽어서 forge 쪽으로 이관한다.
 //        · persistentData 는 플레이어 data 로 저장되므로 죽은 화면에서 로그아웃 → 재접속 → 부활도 그대로 남는다.
 //   2) LivingDropsEvent(HIGHEST) — 스냅샷이 있는 RRPG 사망이면 드롭 목록을 비우고 이벤트를 취소한다.
 //        · 취소된 이벤트는 receiveCanceled=false 인 뒤 리스너에게 전달되지 않으므로 gravestone(LOWEST) 은
@@ -143,25 +145,57 @@
     try { return Boolean(st.isEmpty()) } catch (e) { return true }
   }
 
+  // ── 저장소 (2026-12-24 수정) ──────────────────────────────────────
+  //  ★ KubeJS `player.persistentData` 는 엔티티 NBT 'KubeJSPersistentData' 에 저장되고
+  //    NeoForge ServerPlayer.restoreFrom 이 복사하지 않는다 → 사망·리스폰에서 사라진다.
+  //    NeoForge `Entity.getPersistentData()` (JS 이름 getForgePersistentData, NBT 'NeoForgeData') 의
+  //    'PlayerPersisted' 만 restoreFrom 이 새 플레이어로 복사한다.
+  //    → forge persistentData 의 'PlayerPersisted' 를 우선 사용하고, 구버전(KubeJS persistentData)은 이관·폴백.
+  function forgeStoreOf(p) {
+    try {
+      if (typeof p.getForgePersistentData === 'function') {
+        var t = p.getForgePersistentData()
+        if (t) return t
+      }
+    } catch (e0) {}
+    return null
+  }
   // persistentData 의 'PlayerPersisted' 복합태그 (없으면 만들어 붙인다)
   function persistedRoot(p, create) {
     if (!p) return null
-    var pd = null
-    try { pd = p.persistentData } catch (e0) { pd = null }
-    if (!pd) return null
+    var forge = forgeStoreOf(p)
+    var kjs = null
+    try { kjs = p.persistentData } catch (e0) { kjs = null }
     var root = null
-    try {
-      if (pd.contains(K_ROOT)) root = pd.getCompound(K_ROOT)
-    } catch (e1) { root = null }
+    if (forge) {
+      try { if (forge.contains(K_ROOT)) root = forge.getCompound(K_ROOT) } catch (e1) { root = null }
+    }
+    var legacy = null
+    if (!root && kjs) {
+      try { if (kjs.contains(K_ROOT)) legacy = kjs.getCompound(K_ROOT) } catch (e2) { legacy = null }
+      if (legacy) {
+        if (forge) {
+          try { forge.put(K_ROOT, legacy) } catch (eM) { warnOnce('migrate', eM) }
+        }
+        root = legacy
+      }
+    }
     if (root && typeof root.size === 'function') {
-      try { if (Number(root.size()) > 0) return root } catch (e2) {}
+      try { if (Number(root.size()) > 0) return root } catch (e3) {}
+    }
+    if (!root) {
+      if (!create) return null
+      var j = java()
+      if (!j.CompoundTag) return null
+      try { root = new j.CompoundTag() } catch (e4) { root = null }
+      if (!root) return null
     }
     if (!create) return root || null
-    var j = java()
-    if (!j.CompoundTag) return null
-    if (!root) { try { root = new j.CompoundTag() } catch (e3) { root = null } }
-    if (!root) return null
-    try { pd.put(K_ROOT, root) } catch (e4) { return null }
+    var store = forge || kjs
+    if (!store) return null
+    try {
+      if (!store.contains(K_ROOT)) store.put(K_ROOT, root)
+    } catch (e5) { return null }
     return root
   }
   function hasSnapshot(p) {

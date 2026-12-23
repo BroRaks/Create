@@ -1,17 +1,24 @@
 // kubejs/server_scripts/DimensionInvSplit_Server_v1.js
-// 🎒 생활 ↔ RRPG 인벤토리 완전 분리 — 서버 (v1 · 2026-12-23)
+// 🎒 생활 ↔ RRPG 인벤토리 완전 분리 — 서버 (v1 · 2026-12-24 · 저장 위치·틱 안전망 수정)
 //
 // ── 무엇을 하나 ──────────────────────────────────────────────────
 //   차원에 따라 플레이어 인벤토리를 두 개의 독립 프로파일로 나눈다.
-//     · life : kubejs:rrpg 를 제외한 모든 차원(오버월드 · 네더 · 엔더 등)
-//     · rrpg : kubejs:rrpg 차원 전용
+//     · life : RRPG 프로파일 차원(kubejs:rrpg · kubejs:rrpg_boss) 을 제외한 모든 차원(오버월드 · 네더 · 엔더 등)
+//     · rrpg : kubejs:rrpg · kubejs:rrpg_boss 차원 전용  (isRrpgProfileDim)
 //   분리 대상: 메인 36칸 + 갑옷 4칸 + 오프핸드 1칸(Inventory.save/load) + Curios 장신구 슬롯 전체.
 //   공유 유지: '원' 지갑(global.RaksWallet — server.persistentData 에 있어 건드리지 않는다) ·
 //             채팅/우편/직업/레벨/스킬/칭호 등 계정 정보 · 경험치(변경 없음).
 //
-// ── 저장 위치 ─────────────────────────────────────────────────────
-//   player.persistentData['PlayerPersisted'] (NeoForge ServerPlayer.restoreFrom 이
-//   PlayerEvent.Clone 때 새 플레이어로 복사해 주는 자리 → 사망·리스폰·차원 이동·로그아웃·재접속 모두 유지)
+// ── 저장 위치 (실제 KubeJS 2101.7.2 · NeoForge 21.1.268 바이트코드 기준) ──────
+//   ★ player.persistentData (KubeJS) 는 NeoForge persistentData 가 아니다!
+//       · KubeJS `player.persistentData` = EntityMixin.kjs$getPersistentData → 엔티티 NBT 의
+//         'KubeJSPersistentData' 에 저장(saveWithoutId/load). 로그아웃·재접속·차원 이동은 유지되지만
+//         NeoForge ServerPlayer.restoreFrom(새 플레이어로 복사) 은 이 태그를 복사하지 않는다 → 사망·리스폰에서 사라짐.
+//       · NeoForge `Entity.getPersistentData()` (KubeJS JS 이름: getForgePersistentData) 는
+//         엔티티 NBT 'NeoForgeData' 에 저장되고, ServerPlayer.restoreFrom 이 그 안의
+//         'PlayerPersisted' 복합태그를 새 플레이어에게 그대로 복사한다.
+//     → 그래서 프로파일 스냅샷은 `player.getForgePersistentData()['PlayerPersisted']` 아래에 둔다.
+//       (1.5.39 가 KubeJS persistentData 안에 넣어 둔 'PlayerPersisted' 가 있으면 처음 열 때 통째로 옮겨 온다)
 //     raks_inv_life    / raks_curios_life    — 생활 프로파일 스냅샷 (Inventory.save(ListTag) · Curios [{Identifier,Index,Stack}])
 //     raks_inv_rrpg    / raks_curios_rrpg    — RRPG 프로파일 스냅샷
 //     raks_active_profile                    — 'life' 또는 'rrpg' — 지금 실제로 들고 있는 인벤이 어느 프로파일인지
@@ -25,12 +32,13 @@
 //   4) 인벤·Curios 비움 → target 키에 스냅샷이 있으면 복원, 없으면 빈 인벤으로 시작.
 //   5) active = target · inventory.setChanged · inventoryMenu/containerMenu.broadcastChanges · 액션바 안내.
 //
-// ── 이벤트 ───────────────────────────────────────────────────────
-//   · PlayerChangedDimensionEvent — 차원 이동 시 switchProfile(player, isRrpg(to) ? 'rrpg' : 'life').
-//   · PlayerEvents.loggedIn — raks_active_profile 이 없으면(첫 접속·업데이트 직후) 현재 차원 프로파일로
-//       초기화만 하고 인벤은 그대로 보존. 차원과 어긋나 있으면(살아 있을 때만) 안전하게 전환.
-//       죽은 화면으로 돌아온 경우는 respawned 에서 처리한다.
-//   · PlayerEvents.respawned — 다른 프로파일 차원에서 부활한 경우 전환한다.
+// ── 이벤트 (이중 안전망) ──────────────────────────────────────────
+//   · PlayerChangedDimensionEvent (NativeEvents) — 차원 이동 즉시 switchProfile.
+//   · ServerEvents.tick 10틱(0.5초)마다 — 현재 차원의 프로파일 vs raks_active_profile 불일치 감지 → reconcile.
+//       /tp · /rrpg · /생활월드 · 포탈 · teleportTo · 리스폰 등 어떤 경로로 움직여도 전환을 절대 놓치지 않는다.
+//   · PlayerEvents.loggedIn — active 가 없으면(첫 접속·업데이트 직후) 현재 차원 프로파일로 초기화만 하고 인벤은 그대로 보존.
+//       차원과 어긋나 있으면(살아 있을 때만) 안전하게 전환. 죽은 화면 재접속은 respawned 에서 처리.
+//   · PlayerEvents.respawned — 다른 프로파일 차원에서 부활한 경우 전환.
 //       RRPG 사망 스냅샷(RRPG_DeathKeep_Server_v1.js 의 rrpg_keep_*)이 남아 있으면 먼저 복원(settle)한 뒤
 //       그 아이템을 RRPG 프로파일로 저장하고 생활 프로파일을 불러온다 → 섞임·복사·유실 0.
 //       같은 차원 부활(RRPG→RRPG, 생활→생활)은 NO-OP 이라 DeathKeep 복원·생활 무덤 동작을 건드리지 않는다.
@@ -52,6 +60,7 @@
 
   var TAG = '[인벤분리] '
   var DIM = 'kubejs:rrpg'
+  var DIM_BOSS = 'kubejs:rrpg_boss'
   var P_LIFE = 'life'
   var P_RRPG = 'rrpg'
   var K_ROOT = 'PlayerPersisted'
@@ -59,8 +68,11 @@
   var K_INV = 'raks_inv_'        // + profile → Inventory.save(ListTag)
   var K_CURIO = 'raks_curios_'   // + profile → [{Identifier, Index, Stack}] ListTag
   var K_CARRY = 'raks_carry_'    // + profile → CompoundTag (ItemStack.save)
+  var TICK_EVERY = 10            // 서버 틱 안전망 주기 (0.5초)
 
   var WARNED = {}
+  var TICK_N = 0
+  var LAST_FAIL = ''
 
   function warnOnce(key, err) {
     if (WARNED[key]) return
@@ -84,6 +96,10 @@
   }
 
   // ── 공통 도우미 ──────────────────────────────────────────────────
+  function isRrpgProfileDim(dimId) {
+    var d = String(dimId || '')
+    return d === DIM || d === DIM_BOSS
+  }
   function levelDimId(level) {
     if (!level) return ''
     try {
@@ -191,21 +207,52 @@
     return false
   }
 
-  // persistentData 의 'PlayerPersisted' 복합태그 (없으면 create 일 때 만들고 붙인다)
+  // ── 저장소 ───────────────────────────────────────────────────────
+  //  NeoForge persistentData (JS: getForgePersistentData) — 'NeoForgeData' 에 저장되고
+  //  ServerPlayer.restoreFrom 이 'PlayerPersisted' 를 새 플레이어로 복사한다 (사망·리스폰 유지).
+  function forgeStoreOf(p) {
+    try {
+      if (typeof p.getForgePersistentData === 'function') {
+        var t = p.getForgePersistentData()
+        if (t) return t
+      }
+    } catch (e0) {}
+    return null
+  }
+  //  KubeJS persistentData — 'KubeJSPersistentData' 에 저장(사망·리스폰에서 복사되지 않는다). 구버전 저장소·목 호환용.
+  function kjsStoreOf(p) {
+    try { var t = p.persistentData; if (t) return t } catch (e0) {}
+    return null
+  }
+  // 저장 루트(PlayerPersisted 복합태그). forge 우선 → 구버전 KubeJS 저장소는 forge 로 이관.
   function persistedRoot(p, create) {
     if (!p) return null
-    var pd = null
-    try { pd = p.persistentData } catch (e0) { pd = null }
-    if (!pd) return null
+    var forge = forgeStoreOf(p)
+    var kjs = kjsStoreOf(p)
     var root = null
-    try { if (pd.contains(K_ROOT)) root = pd.getCompound(K_ROOT) } catch (e1) { root = null }
-    if (root) return root
+    if (forge) {
+      try { if (forge.contains(K_ROOT)) root = forge.getCompound(K_ROOT) } catch (e0) { root = null }
+      if (root) return root
+    }
+    var legacy = null
+    if (kjs) {
+      try { if (kjs.contains(K_ROOT)) legacy = kjs.getCompound(K_ROOT) } catch (e1) { legacy = null }
+    }
+    if (legacy) {
+      if (forge) {
+        try { forge.put(K_ROOT, legacy) } catch (eM) { warnOnce('migrate', eM) }
+        info('KubeJS persistentData 의 PlayerPersisted 를 NeoForge persistentData 로 이관')
+      }
+      return legacy
+    }
     if (!create) return null
+    var store = forge || kjs
+    if (!store) return null
     var j = java()
     if (!j.CompoundTag) return null
-    try { root = new j.CompoundTag() } catch (e2) { root = null }
+    try { root = new j.CompoundTag() } catch (e3) { root = null }
     if (!root) return null
-    try { pd.put(K_ROOT, root) } catch (e3) { return null }
+    try { store.put(K_ROOT, root) } catch (e4) { return null }
     return root
   }
 
@@ -217,7 +264,7 @@
     return ''
   }
   function profileOfDim(dimId) {
-    return String(dimId || '') === DIM ? P_RRPG : P_LIFE
+    return isRrpgProfileDim(dimId) ? P_RRPG : P_LIFE
   }
   function targetProfileOf(p) {
     return profileOfDim(entityDimId(p))
@@ -283,20 +330,21 @@
   function buildInvTag(p) {
     var j = java()
     var inv = invOf(p)
-    if (!inv || !j.ListTag) return null
+    if (!inv) { LAST_FAIL = 'inv 없음'; return null }
+    if (!j.ListTag) { LAST_FAIL = 'ListTag 클래스 없음'; return null }
     var list = null
-    try { list = new j.ListTag() } catch (e0) { return null }
+    try { list = new j.ListTag() } catch (e0) { LAST_FAIL = 'new ListTag: ' + e0; return null }
     var out = null
-    try { out = inv.save(list) } catch (e1) { warnOnce('inv_save', e1); return null }
+    try { out = inv.save(list) } catch (e1) { LAST_FAIL = 'inv.save: ' + e1; warnOnce('inv_save', e1); return null }
     return out || list
   }
 
   // Curios 전체 타입·칸 — [{Identifier, Index, Stack}] ListTag. 하나라도 저장 실패하면 null.
   function buildCurioTag(p) {
     var j = java()
-    if (!j.ListTag || !j.CompoundTag) return null
+    if (!j.ListTag || !j.CompoundTag) { LAST_FAIL = 'ListTag/CompoundTag 클래스 없음'; return null }
     var list = null
-    try { list = new j.ListTag() } catch (e0) { return null }
+    try { list = new j.ListTag() } catch (e0) { LAST_FAIL = 'new ListTag(curio): ' + e0; return null }
     var handler = curioHandler(p)
     if (!handler) return list
     var ra = registryAccessOf(p)
@@ -316,17 +364,17 @@
         try { st = stacks.getStackInSlot(idx) } catch (e2) { st = null }
         if (isEmptyStack(st)) continue
         var tag = null
-        try { tag = st.save(ra) } catch (e3) { tag = null }
-        if (!tag) { warnOnce('curio_item_save', type + ':' + idx + ' 저장 실패'); return null }
+        try { tag = st.save(ra) } catch (e3) { LAST_FAIL = 'curio save(' + type + ':' + idx + '): ' + e3; warnOnce('curio_item_save', LAST_FAIL); return null }
+        if (!tag) { LAST_FAIL = 'curio save null(' + type + ':' + idx + ')'; warnOnce('curio_item_save', LAST_FAIL); return null }
         var entry = null
-        try { entry = new j.CompoundTag() } catch (e4) { entry = null }
+        try { entry = new j.CompoundTag() } catch (e4) { LAST_FAIL = 'new CompoundTag(curio): ' + e4; return null }
         if (!entry) return null
         try {
           entry.putString('Identifier', type)
           entry.putInt('Index', idx)
           entry.put('Stack', tag)
           list.add(entry)
-        } catch (e5) { warnOnce('curio_entry', e5); return null }
+        } catch (e5) { LAST_FAIL = 'curio entry: ' + e5; warnOnce('curio_entry', e5); return null }
       }
     }
     return list
@@ -338,6 +386,7 @@
     if (!prof) return false
     var root = persistedRoot(p, true)
     if (!root) { warnOnce('save_root', 'PlayerPersisted 없음'); return false }
+    LAST_FAIL = ''
     var invTag = buildInvTag(p)
     if (!invTag) return false
     var curioTag = buildCurioTag(p)
@@ -345,7 +394,7 @@
     try {
       root.put(K_INV + prof, invTag)
       root.put(K_CURIO + prof, curioTag)
-    } catch (e0) { warnOnce('save_put', e0); return false }
+    } catch (e0) { LAST_FAIL = 'root.put: ' + e0; warnOnce('save_put', e0); return false }
     return true
   }
 
@@ -627,7 +676,7 @@
 
     // 1) 현재 인벤·Curios 를 active 키에 저장 (실패하면 아무것도 비우지 않는다)
     if (!saveProfile(p, active)) {
-      warnOnce('save_abort', '스냅샷 저장 실패 — 전환을 중단했습니다')
+      warnOnce('save_abort', '스냅샷 저장 실패(' + active + ') — 전환 중단: ' + LAST_FAIL)
       return false
     }
 
@@ -645,6 +694,21 @@
     else actionBar(p, '§a생활 인벤토리§r로 전환됨')
     info((active === P_RRPG ? 'RRPG' : '생활') + ' → ' + (tgt === P_RRPG ? 'RRPG' : '생활') + ' 전환 (인벤 ' + r.inv + '칸 · 장신구 ' + r.curio + '칸)')
     return true
+  }
+
+  // 차원과 active 프로파일이 어긋나면 맞춘다 (틱 안전망·이벤트 공용)
+  function reconcile(p) {
+    if (!p || !isPlayerLike(p)) return false
+    if (isDeadPlayer(p)) return false
+    var target = targetProfileOf(p)
+    var active = getActive(p)
+    if (!active) {
+      setActive(p, target)
+      info('초기화 — 현재 인벤을 그대로 ' + (target === P_RRPG ? 'RRPG' : '생활') + ' 프로파일로 고정 (차원 ' + (entityDimId(p) || '?') + ')')
+      return false
+    }
+    if (active === target) return false
+    return switchProfile(p, target)
   }
 
   // ── 이벤트 ───────────────────────────────────────────────────────
@@ -689,7 +753,7 @@
     if (!active) {
       // 최초 접속(업데이트 직후 포함) — 지금 들고 있는 인벤을 그대로 보존하고 현재 차원 프로파일로 고정
       setActive(p, target)
-      info('최초 접속 초기화 — 현재 인벤을 그대로 ' + (target === P_RRPG ? 'RRPG' : '생활') + ' 프로파일로 고정')
+      info('최초 접속 초기화 — 현재 인벤을 그대로 ' + (target === P_RRPG ? 'RRPG' : '생활') + ' 프로파일로 고정 (차원 ' + (entityDimId(p) || '?') + ')')
       return
     }
     if (active === target) return
@@ -708,6 +772,49 @@
     if (hasPendingDeathKeep(p)) { settlePending(p); return }
     // 비정상 불일치 — 로그아웃 전에 상태를 맞춰 둔다
     switchProfile(p, target)
+  }
+
+  // ── 서버 틱 안전망 (10틱 = 0.5초마다) ───────────────────────────────
+  function collectInto(src, out) {
+    if (!src) return
+    try {
+      var it = src.iterator()
+      var guard = 0
+      while (it.hasNext() && guard < 512) { guard++; out.push(it.next()) }
+      return
+    } catch (e0) {}
+    try {
+      if (typeof src.size === 'function' && typeof src.get === 'function') {
+        var n = Number(src.size())
+        for (var i = 0; i < n; i++) out.push(src.get(i))
+        return
+      }
+    } catch (e1) {}
+    try {
+      if (src.length !== undefined) {
+        for (var j = 0; j < src.length; j++) out.push(src[j])
+      }
+    } catch (e2) {}
+  }
+  function playersOf(server) {
+    var out = []
+    if (!server) return out
+    try { collectInto(server.players, out) } catch (e1) {}
+    if (out.length === 0) { try { collectInto(server.getPlayers(), out) } catch (e2) {} }
+    if (out.length === 0) { try { collectInto(server.getPlayerList().getPlayers(), out) } catch (e3) {} }
+    return out
+  }
+  function onServerTick(event) {
+    TICK_N++
+    if (TICK_N % TICK_EVERY !== 0) return
+    var server = null
+    try { server = event.server } catch (e0) { server = null }
+    if (!server) { try { server = event.server } catch (e1) {} }
+    var players = playersOf(server)
+    var i
+    for (i = 0; i < players.length; i++) {
+      try { reconcile(players[i]) } catch (eP) { warnOnce('tick_player', eP) }
+    }
   }
 
   // ── 등록 ─────────────────────────────────────────────────────────
@@ -744,6 +851,15 @@
       })
     }
   } catch (eReg3) { warnOnce('reg_loggedOut', eReg3) }
+  try {
+    if (typeof ServerEvents !== 'undefined' && ServerEvents && typeof ServerEvents.tick === 'function') {
+      ServerEvents.tick(function (event) {
+        try { onServerTick(event) } catch (eTick) { warnOnce('tick', eTick) }
+      })
+    } else {
+      warnOnce('reg_tick_env', 'ServerEvents.tick 없음 — 틱 안전망 미등록')
+    }
+  } catch (eReg4) { warnOnce('reg_tick', eReg4) }
 
   // QA·다른 스크립트가 읽을 수 있는 참조 (기존 global 객체의 속성만 채운다)
   try {
@@ -755,14 +871,18 @@
         K_INV: K_INV,
         K_CURIO: K_CURIO,
         K_CARRY: K_CARRY,
+        isRrpgProfileDim: isRrpgProfileDim,
+        profileOfDim: profileOfDim,
         getActive: getActive,
         targetProfileOf: targetProfileOf,
         switchProfile: switchProfile,
+        reconcile: reconcile,
         saveProfile: saveProfile,
-        restoreProfile: restoreProfile
+        restoreProfile: restoreProfile,
+        onServerTick: onServerTick
       }
     }
   } catch (eBridge) {}
 
-  info('로드 완료 — 생활 ↔ RRPG 인벤토리 분리 (메인36·갑옷4·보조손·Curios · 원 지갑·경험치는 공유)')
+  info('로드 완료 — 생활 ↔ RRPG 인벤토리 분리 (메인36·갑옷4·보조손·Curios · 원 지갑·경험치는 공유 · NeoForge persistentData 저장 · 10틱 안전망)')
 })()

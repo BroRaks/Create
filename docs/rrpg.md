@@ -33,7 +33,7 @@ NeoForge 1.21.1 / KubeJS 2101.7.2 기준. 공허 차원 `kubejs:rrpg` 에 자동
 | `kubejs/server_scripts/RRPG_Server_v1.js` | **분할 생성기(`ServerEvents.tick`)** · 광장/캠프/관문 3곳/다리 2/랜드마크/구역별 산개 장식 · 명령어 · 구역 안내 · 보호 로직 (몹 레벨 코드 없음 — Remnants 담당) |
 | `kubejs/server_scripts/RRPG_DeathRespawn_Server_v1.js` | RRPG 차원 사망 시 침대·기본 월드 대신 안전구역 마을 중앙 광장 즉시 부활 (`LivingDeathEvent` · `PlayerRespawnPositionEvent` · `PlayerEvents.respawned` · `loggedIn`) |
 | `kubejs/server_scripts/RRPG_DeathKeep_Server_v1.js` | **RRPG 차원 사망 시 인벤토리(메인 36·갑옷 4·보조손·Curios) 보존 + 드롭 0·무덤(gravestone) 0** — `LivingDeathEvent`(LOWEST) 스냅샷 → `LivingDropsEvent`(HIGHEST) 취소 → `PlayerEvents.respawned` 복원. 생활 월드 무덤은 그대로 |
-| `kubejs/server_scripts/DimensionInvSplit_Server_v1.js` | **생활 ↔ RRPG 인벤토리 완전 분리** — 차원에 따라 두 독립 프로파일(`life` / `rrpg`)로 메인 36·갑옷 4·보조손·Curios 전체를 분리·보존. `'원' 지갑(global.RaksWallet)·경험치·계정 정보는 공유`. `PlayerPersisted` 스냅샷(`raks_inv_*`·`raks_curios_*`·`raks_active_profile`) · `PlayerChangedDimensionEvent` 전환 · `loggedIn` 초기화/불일치 보정 · `respawned` DeathKeep 연동 |
+| `kubejs/server_scripts/DimensionInvSplit_Server_v1.js` | **생활 ↔ RRPG 인벤토리 완전 분리** — 차원에 따라 두 독립 프로파일(`life` / `rrpg`)로 메인 36·갑옷 4·보조손·Curios 전체를 분리·보존. `'원' 지갑(global.RaksWallet)·경험치·계정 정보는 공유`. **`getForgePersistentData()['PlayerPersisted']` 스냅샷**(`raks_inv_*`·`raks_curios_*`·`raks_active_profile`) · `PlayerChangedDimensionEvent` + **10틱 서버 틱 안전망** 전환 · `loggedIn` 초기화/불일치 보정 · `respawned` DeathKeep 연동 · `kubejs:rrpg_boss` 도 `rrpg` 프로파일 |
 | `kubejs/server_scripts/RRPG_Continent_Server_v1.js` | 단일 섬 다리(`global.RRPGWorld.srv`) — `isIslandBuilt` · `ensureIsland` · `isInSafeZone` · `buildIsland` 등 |
 | `kubejs/server_scripts/RRPG_Portal_Server_v1.js` | 지도 상태(`rrpg:map_state`) · 방문 기록 · 워프 · 길 안내 · 모험가 포탈 귀환 · `/대륙지도` · `/RRPG포탈 초기화` |
 | `kubejs/client_scripts/RRPG_Map_Client_v1.js` | 인벤 통합 512×302 + 왼쪽 7탭 독 안의 고퀄 지도 UI(마커·팝업·줌·드래그) |
@@ -189,8 +189,9 @@ RRPG 차원(`kubejs:rrpg`)에 들어가면 바닐라 하트 · 방어구 · 허�
 
 - **원인(모드 바이트코드 확인)** — gravestone 1.0.40 은 `LivingDeathEvent`(LOWEST)에서 `Death.fromPlayer` 로 인벤 참조를 담고, `LivingDropsEvent`(LOWEST)에서 `Death.processDrops` 후 자체 `PlayerDeathEvent` 를 post → `events.DeathEvents`(LOWEST)가 `GameRules.RULE_KEEPINVENTORY` 가 true 면 return, false 면 무덤 블록 배치 + `removeDrops()`. keepInventory 게임룰은 차원 공통이라 RRPG 만 켤 수 없습니다.
 - **해결(`RRPG_DeathKeep_Server_v1.js`)**
-  1. `LivingDeathEvent`(LOWEST · 취소된 사망은 건너뜀) — 게임룰 keepInventory 가 꺼져 있을 때만, 드롭 전에 `Inventory.save(ListTag)` + Curios 칸별 `ItemStack.save` 를 `persistentData['PlayerPersisted']` 에 저장.
+  1. `LivingDeathEvent`(LOWEST · 취소된 사망은 건너뜀) — 게임룰 keepInventory 가 꺼져 있을 때만, 드롭 전에 `Inventory.save(ListTag)` + Curios 칸별 `ItemStack.save` 를 **`getForgePersistentData()['PlayerPersisted']`** 에 저장.
      - `PlayerPersisted` 는 NeoForge `ServerPlayer.restoreFrom` 이 `PlayerEvent.Clone` 때 새 플레이어로 복사해 주는 자리 — 같은 세션 부활·로그아웃 뒤 재접속 부활 모두 살아남습니다.
+     - ⚠ 2026-12-24 수정: KubeJS `player.persistentData` 는 `KubeJSPersistentData` 라는 다른 태그라 리스폰에서 복사되지 않는다(구버전 저장분은 읽어서 forge 쪽으로 이관).
   2. `LivingDropsEvent`(HIGHEST) — 스냅샷이 있는 RRPG 사망이면 드롭 목록을 비우고 취소 → 뒤 리스너(receiveCanceled=false)인 gravestone(LOWEST) 이 이벤트를 못 받아 무덤·기록·사망의서가 생기지 않고, 드롭도 0.
      - Curios(HIGHEST)는 같은 우선순위라 먼저 돌면 장신구 칸만 비우고 드롭은 취소로 버려짐 → 스냅샷으로 복원. 우리가 먼저 돌면 칸이 남아 Clone 으로 넘어오고 복원은 빈 칸만 채워 중복 0.
   3. `PlayerEvents.respawned` — 새 플레이어에서 **빈 칸에만** 복원(인벤: 비면 `Inventory.load`, 남으면 빈 칸만 `ItemStack.parse`; Curios: 타입·칸별 빈 칸만 `setStackInSlot`) → 스냅샷 키 제거 + `inventory.setChanged` · `inventoryMenu/containerMenu.broadcastChanges` 로 클라 동기화. Curios 수정치·장비 효과·클라 동기는 다음 틱 Curios tick 핸들러가 맞춥니다.
@@ -198,16 +199,17 @@ RRPG 차원(`kubejs:rrpg`)에 들어가면 바닐라 하트 · 방어구 · 허�
   5. 다른 차원 사망은 가로채지 않으며, RRPG 잔여 스냅샷이 있으면 그때 정리합니다. keepInventory 게임룰이 켜져 있으면 바닐라·gravestone·Curios 가 이미 인벤을 지키므로 손대지 않습니다.
 - 경험치 오브는 기존대로 사망 위치에 떨어집니다(인벤세이브 범위 밖).
 
-## 🎒 생활 ↔ RRPG 인벤토리 완전 분리 (2026-12-23)
+## 🎒 생활 ↔ RRPG 인벤토리 완전 분리 (2026-12-23 · 2026-12-24 수정)
 
-차원에 따라 플레이어 인벤토리를 **두 개의 독립 프로파일**로 완전히 나눕니다. `kubejs:rrpg` 에서는 RRPG 인벤만, 그 외 모든 차원(`minecraft:overworld`·`the_nether`·`the_end` 등)에서는 생활 인벤만 보입니다.
+차원에 따라 플레이어 인벤토리를 **두 개의 독립 프로파일**로 완전히 나눕니다. `kubejs:rrpg`·`kubejs:rrpg_boss` 에서는 RRPG 인벤만, 그 외 모든 차원(`minecraft:overworld`·`the_nether`·`the_end` 등)에서는 생활 인벤만 보입니다.
 
-- **프로파일**
-  - `life` — `kubejs:rrpg` 를 제외한 모든 차원
-  - `rrpg` — `kubejs:rrpg` 차원 전용
+- **프로파일** (`isRrpgProfileDim`)
+  - `life` — `kubejs:rrpg` · `kubejs:rrpg_boss` 를 제외한 모든 차원
+  - `rrpg` — `kubejs:rrpg` · `kubejs:rrpg_boss` 차원 전용
 - **분리 대상**: 메인 36칸 + 갑옷 4칸 + 오프핸드 1칸(`Inventory.save/load`) + **Curios 장신구 슬롯 전체**(모든 타입·칸 `ItemStack.save`). 배낭(아이템)은 각 인벤 안에 들어 있으므로 별도 로직 없음.
 - **공유 유지**: **`'원' 지갑(`global.RaksWallet` — `server.persistentData` 의 `raks_wallet`)** · 채팅/우편/직업/레벨/스킬/칭호 등 계정 정보 · **경험치(변경 없음)**.
-- **저장 위치**: `player.persistentData['PlayerPersisted']` (NeoForge `ServerPlayer.restoreFrom` 이 `PlayerEvent.Clone` 때 새 플레이어로 복사 → 사망·리스폰·차원 이동·로그아웃·재접속 모두 안전)
+- **저장 위치 (2026-12-24 수정)**: **`player.getForgePersistentData()['PlayerPersisted']`** — NeoForge `Entity.getPersistentData()`(NBT `NeoForgeData`) 이고 `ServerPlayer.restoreFrom` 이 이 안의 `PlayerPersisted` 복합태그만 새 플레이어로 복사한다 → 사망·리스폰·차원 이동·로그아웃·재접속 모두 안전.
+  - ⚠ KubeJS `player.persistentData` 는 별도 태그(`KubeJSPersistentData`, `EntityMixin.kjs$getPersistentData`)라 **리스폰에서 복사되지 않는다** → 1.5.39 가 그 안에 넣어 둔 `PlayerPersisted` 는 처음 열 때 통째로 forge 쪽으로 이관(이관 후에는 KubeJS 쪽에 쓰지 않음).
   - `raks_inv_life` / `raks_curios_life` · `raks_inv_rrpg` / `raks_curios_rrpg` — 프로파일별 스냅샷 (확보한 인벤: `Inventory.save(ListTag)` · Curios: `[{Identifier, Index, Stack}]`)
   - `raks_active_profile` — `'life'` 또는 `'rrpg'`, **지금 실제로 들고 있는 인벤이 어느 프로파일인지**
   - `raks_carry_<profile>` — 전환 순간 커서에 있어 인벤에 못 넣은 스택(`ItemStack.save`). 그 프로파일로 돌아올 때 인벤으로 돌려주고, 자리가 없으면 바닥에 떨어뜨림
@@ -217,8 +219,9 @@ RRPG 차원(`kubejs:rrpg`)에 들어가면 바닐라 하트 · 방어구 · 허�
   3. 현재 인벤 + Curios 를 active 키에 완전 직렬화 저장 — 인벤·Curios 중 하나라도 실패하면 비우지 않고 전환 중단(기존 스냅샷 유지).
   4. 인벤(`clearContent`)·Curios(전 타입·칸 `setStackInSlot(EMPTY)`) 비움 → target 스냅샷이 있으면 복원(`Inventory.load` · 빈 칸만 `setStackInSlot`), 없으면 **빈 인벤으로 시작**(첫 RRPG 진입 시 직업 선택 기본 무기 지급 흐름과 자연 호환).
   5. `raks_active_profile = target` · `inventory.setChanged()` · `inventoryMenu/containerMenu.broadcastChanges()` 로 클라 즉시 동기화 · 액션바 `생활 인벤토리` / `RRPG 인벤토리` 전환 안내.
-- **이벤트(`DimensionInvSplit_Server_v1.js`)**
-  - `PlayerChangedDimensionEvent` — `isRrpg(to)` 에 따라 `switchProfile(player, 'rrpg' / 'life')`.
+- **이벤트(`DimensionInvSplit_Server_v1.js`) — 이중 안전망**
+  - `PlayerChangedDimensionEvent` — `isRrpgProfileDim(to)` 에 따라 `switchProfile(player, 'rrpg' / 'life')`.
+  - **`ServerEvents.tick` 10틱(0.5초)마다 `reconcile`** — 현재 차원의 프로파일 vs `raks_active_profile` 불일치를 감지해 전환. `/tp`·`/rrpg`·`/생활월드`·포탈·`teleportTo`·리스폰 등 어떤 경로로 움직여 이벤트를 놓쳐도 0.5초 안에 맞춘다(죽은 플레이어는 건드리지 않음).
   - `PlayerEvents.loggedIn` — `raks_active_profile` 이 없으면(첫 접속·업데이트 직후) **현재 차원 프로파일로 초기화만 하고 인벤은 그대로 보존(100%)**. 차원과 어긋나 있으면(살아 있을 때만) 안전하게 전환, 죽은 화면 재접속은 `respawned` 로 넘김.
   - `PlayerEvents.respawned` — 다른 프로파일 차원에서 부활하면 전환(아래 DeathKeep 연동). 같은 프로파일 부활은 NO-OP 이라 DeathKeep 복원·생활 무덤과 겹치지 않음.
   - `PlayerEvents.loggedOut` — 정상 로그아웃에서는 아무것도 쓰지 않음(현재 인벤이 곧 최신, 중복 덮어쓰기 방지). 프로파일·차원이 어긋난 비정상 상태일 때만(살아 있고 DeathKeep 대기 스냅샷 없음) 그 자리에서 정합.
@@ -238,5 +241,5 @@ RRPG 차원(`kubejs:rrpg`)에 들어가면 바닐라 하트 · 방어구 · 허�
 - `safeisland_qa/run_qa.py` — RRPG 안전구역 섬(v9 조건 유지 · v10 생성 키) QuickJS 105검사: 자연형 비대칭 섬 모양·시설 여유 7.01블록·본섬 간격 490.1블록·모래톱·바위·v9→v10 전체 재생성 마이그레이션.
 - `rrpg_meadow_qa/run_qa.py` — v10 초원·숲 경계 · 혼합 방지 QuickJS 91검사: 흰 선 기준 점열과 `meadowEdge` 양방향 거리(최대 0.2 / 2.15블록) · 선 좌우 9블록 구역(55곳) · 면적 · POI·관문·랜드마크·도로 24개 일치 · 실제 생성 블록 전수 혼합 감사(초원 전용/숲 전용 블록 교차 0 · 지표 교차 0 · 잎 귀속 불일치 0) · 산개·식물 목표 정확 달성.
 - `deathkeep_qa/run_qa.py` — RRPG 사망 인벤세이브 QuickJS 통합 82검사 (default 74 · oursFirst 8): RRPG 사망 시 인벤(메인·갑옷·보조손)·Curios 보존, 드롭 0, 무덤 0·DeathManager 기록 0, 부활 복원(복사·유실 0), respawned 중복 실행 안전, 죽은 화면 로그아웃→재접속→부활, 살아 있는 재접속 loggedIn 복원, 사망 취소(부활기) 시 무덤·스냅샷 없음, 생활 월드 사망 무덤·기록·장신구 additionalItems 정상, keepInventory 게임룰 true 시 미개입, RRPG 몹 드롭 유지, Curios 우선순위 양방향 안전.
-- `invsplit_qa/run_qa.py` — 생활 ↔ RRPG 인벤토리 완전 분리 QuickJS 통합 448검사 (default 224 · reversed 224 — 스크립트 리스너 등록 순서 양방향): ① 기존 생활 유저 첫 로그인 100% 보존·`active='life'`(RRPG 첫 로그인 포함) ② `life→rrpg`(생활 스냅샷 저장, RRPG 빈 인벤 시작) ③ RRPG 무기·포션·갑옷·보조손·Curios 6종 착용 후 `rrpg→life` 정확 복원·섞임 0 · 네더 등 비-RRPG 차원 공용(NO-OP) ④ 재진입 시 RRPG 정확 복원 ⑤ 같은 프로파일 연속/중복 전환 이벤트 NO-OP(스냅샷·동기화·액션바 0) ⑥ 커서 스택(자리 있음·가득 참 stash→바닥 1회·RRPG 커서 격리, 복사·유실 0) ⑦ RRPG 사망→RRPG 리스폰·오버월드 리스폰·죽은 화면 재접속·차원 이벤트 선행·살아 있는 재접속 (DeathKeep 연동, 섞임·복사·유실 0) ⑧ 생활 월드 사망 무덤 100% 유지·무덤 복사 0 ⑨ `global.RaksWallet` '원' 지갑 차원 이동 후에도 그대로 공유 ⑩ `loggedIn`/`loggedOut` 불일치 안전 처리·키 위치(`PlayerPersisted` 하위).
+- `invsplit_qa/run_qa.py` — 생활 ↔ RRPG 인벤토리 완전 분리 QuickJS 통합 498검사 (default 249 · reversed 249 — 스크립트 리스너 등록 순서 양방향): ① 기존 생활 유저 첫 로그인 100% 보존·`active='life'`(RRPG 첫 로그인 포함) ② `life→rrpg`(생활 스냅샷 저장, RRPG 빈 인벤 시작) ③ RRPG 무기·포션·갑옷·보조손·Curios 6종 착용 후 `rrpg→life` 정확 복원·섞임 0 · 네더 등 비-RRPG 차원 공용(NO-OP) ④ 재진입 시 RRPG 정확 복원 ⑤ 같은 프로파일 연속/중복 전환 이벤트 NO-OP(스냅샷·동기화·액션바 0) ⑥ 커서 스택(자리 있음·가득 참 stash→바닥 1회·RRPG 커서 격리, 복사·유실 0) ⑦ RRPG 사망→RRPG 리스폰·오버월드 리스폰·죽은 화면 재접속·차원 이벤트 선행·살아 있는 재접속 (DeathKeep 연동, 섞임·복사·유실 0 — 목이 실제 `ServerPlayer.restoreFrom` 처럼 NeoForge persistentData 의 `PlayerPersisted` 만 복사하고 KubeJS persistentData 는 버림) ⑧ 생활 월드 사망 무덤 100% 유지·무덤 복사 0 ⑨ `global.RaksWallet` '원' 지갑 차원 이동 후에도 그대로 공유 ⑩ `loggedIn`/`loggedOut` 불일치 안전 처리·키 위치(`getForgePersistentData()['PlayerPersisted']` 하위) ⑪ `kubejs:rrpg_boss` 도 `rrpg` 프로파일(생활↔보스 왕복) ⑫ 틱 안전망(이벤트를 놓쳐도 10틱 안에 전환·죽은 플레이어 보류) ⑬ 1.5.39 KubeJS persistentData 저장분 → NeoForge persistentData 이관.
 - `audit_qa/run_all.py` — 레지스트리·린트·채널·로드 스모크 9/9.
