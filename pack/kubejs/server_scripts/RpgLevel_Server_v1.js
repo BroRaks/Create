@@ -297,9 +297,13 @@
     st.mana = 0
     st.manaMax = 0
     st.jobCooldownMin = 0
+    st.adv = ''
+    st.advUnlocked = false
+    st.bossCleared = false
     try {
       var JJ = (typeof global !== 'undefined' && global) ? global.RpgJob : null
       var jobId = String(p.persistentData.getString('raks_job') || '')
+      if (jobId === 'shaman') jobId = 'mage'   // 옛 도사 저장값 → 법사 (전직 8종 개편)
       if (JJ && JJ.jobById(jobId)) {
         st.job = jobId
         if (JJ.usesMana(jobId) && st.inRrpg) {
@@ -312,6 +316,14 @@
         try { changeAt = Number(p.persistentData.getLong('raks_job_change_at')) } catch (eCA) {}
         var leftMs = changeAt + JJ.CHANGE_COOLDOWN_MS - Date.now()
         if (leftMs > 0) st.jobCooldownMin = Math.ceil(leftMs / 60000)
+        // 전직(advancement) 상태 — 클라 능력치 탭 · 스킬 탭 · HUD 가 같이 읽는다
+        try {
+          st.bossCleared = (typeof JJ.hasBossCleared === 'function') ? !!JJ.hasBossCleared(p, 'spore_lord') : false
+          st.advUnlocked = (typeof JJ.isAdvUnlocked === 'function') ? !!JJ.isAdvUnlocked(p, level) : false
+          var advId = String(p.persistentData.getString(JJ.K_ADV || 'raks_advancement') || '')
+          var advDef = (typeof JJ.advById === 'function') ? JJ.advById(advId) : null
+          if (advDef && advDef.job === jobId) st.adv = advDef.id
+        } catch (eAdv) {}
       }
     } catch (eJob) {}
     return st
@@ -452,7 +464,8 @@
         str: st.str, vit: st.vit, agi: st.agi, luk: st.luk,
         inRrpg: st.inRrpg ? 1 : 0,
         job: st.job || '', mana: st.mana || 0, manaMax: st.manaMax || 0,
-        jobCooldownMin: st.jobCooldownMin || 0
+        jobCooldownMin: st.jobCooldownMin || 0,
+        adv: st.adv || '', advUnlocked: st.advUnlocked ? 1 : 0, bossCleared: st.bossCleared ? 1 : 0
       })
     } catch (e) { warnOnce('sync', e) }
     return st

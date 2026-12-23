@@ -1,9 +1,9 @@
 // kubejs/startup_scripts/RpgCustomWeapons_Shared_v1.js
-// 🗡️ RRPG 직업별 커스텀 RPG 무기 49종 — 도적 12 · 궁수 8 · 법사 10 · 도사 19 (2026-12-21)
+// 🗡️ RRPG 직업별 커스텀 RPG 무기 49종 — 도적 12 · 궁수 8 · 법사 29 (2026-12-21 · 2026-12-24 도사 19종 → 법사 통합: 16종 성직자 마도서/부적 계열 · 4종(부채) 원소술사 지팡이 계열)
 //
 // ── 무엇 ────────────────────────────────────────────────────────
-//   · 전사 외 4직업(도적·궁수·법사·도사)의 커스텀 무기를 각 직업 20종 이상으로 채운다.
-//     (기존 보유: 도적 8 · 궁수 12 · 법사 10 · 도사 1 → 신규 12·8·10·19종 추가)
+//   · 전사 외 직업(도적·궁수·법사)의 커스텀 무기를 각 직업 20종 이상으로 채운다. 도사 19종은 법사로 통합됐다.
+//     (기존 보유: 도적 8 · 궁수 12 · 법사 10 · 도사 1 → 신규 12·8·10·19종 추가 → 2026-12-24 도사 19종 법사 편입)
 //   · 원신 등 판타지 RPG 무기 감성(원소·별빛·심연·사방신·제례·천공)을 참고해 등급(common →
 //     uncommon → rare → epic)에 따라 3성/4성/5성 느낌의 색감·장식·실루엣을 차등했다.
 //   · 제작 레시피는 없다(드랍·보상·지급 전용). JEI 숨김은 client_scripts/RpgCustomWeapons_Client_v1.js.
@@ -19,7 +19,7 @@
 //   Rhino 규칙: var 만 · 화살표 함수/템플릿 금지.
 global.RpgCustomWeapons = (function () {
   var VERSION = 1
-  var JOB_LABEL = { rogue: "도적", archer: "궁수", mage: "법사", shaman: "도사" }
+  var JOB_LABEL = { rogue: "도적", archer: "궁수", mage: "법사" }
   var RARITY_LABEL = { common: "일반", uncommon: "고급", rare: "희귀", epic: "전설" }
   var RARITY_STARS = { common: "★★★", uncommon: "★★★★", rare: "★★★★★", epic: "★★★★★" }
   var KIND_LABEL = {
@@ -58,25 +58,25 @@ global.RpgCustomWeapons = (function () {
     { id: "kubejs:abyss_staff", base: "abyss_staff", job: "mage", kind: "staff", rarity: "rare", name: "심연의 지팡이", en: "Abyss Staff", element: "심연", atk: 4.6, spd: 1.4, dur: 950, tip: "법사 전용 · ★★★★★ · 심연\n심연의 눈이 깃든 검보랏빛 지팡이." },
     { id: "kubejs:skyward_atlas", base: "skyward_atlas", job: "mage", kind: "tome", rarity: "epic", name: "천공의 두루마리", en: "Skyward Atlas", element: "천공", atk: 5.2, spd: 1.5, dur: 1500, tip: "법사 전용 · ★★★★★ · 천공\n천공의 별자리를 펼쳐 보이는 황금 마도서." },
     { id: "kubejs:kagura_staff", base: "kagura_staff", job: "mage", kind: "staff", rarity: "epic", name: "카구라의 진의", en: "Kagura's Verity", element: "벚꽃", atk: 5.5, spd: 1.6, dur: 1600, tip: "법사 전용 · ★★★★★ · 벚꽃\n제사 방울이 벚꽃과 함께 울리는 전설의 지팡이." },
-    { id: "kubejs:cheongpung_talisman", base: "cheongpung_talisman", job: "shaman", kind: "talisman", rarity: "common", name: "청풍 부적검", en: "Cheongpung Talisman Blade", element: "바람", atk: 3.5, spd: 1.8, dur: 320, tip: "도사 전용 · ★★★ · 바람\n푸른 바람의 문양이 새겨진 부적검." },
-    { id: "kubejs:jinyeon_talisman", base: "jinyeon_talisman", job: "shaman", kind: "charm", rarity: "common", name: "진언의 부적", en: "Jinyeon Charm", element: "진언", atk: 3.2, spd: 1.9, dur: 300, tip: "도사 전용 · ★★★ · 진언\n주문을 외우면 붉은 인장이 빛나는 종이 부적." },
-    { id: "kubejs:moon_bell", base: "moon_bell", job: "shaman", kind: "bell", rarity: "common", name: "초승달 방울", en: "Crescent Bell", element: "달", atk: 3.4, spd: 1.9, dur: 320, tip: "도사 전용 · ★★★ · 달\n초승달 모양의 작은 방울이 맑은 소리를 낸다." },
-    { id: "kubejs:reed_fan", base: "reed_fan", job: "shaman", kind: "fan", rarity: "common", name: "억새바람 부채", en: "Reedwind Fan", element: "바람", atk: 3.6, spd: 1.8, dur: 340, tip: "도사 전용 · ★★★ · 바람\n억새가 흔들리는 들바람을 담은 부채." },
-    { id: "kubejs:eumyang_talisman", base: "eumyang_talisman", job: "shaman", kind: "talisman", rarity: "uncommon", name: "음양의 부적검", en: "Eumyang Blade", element: "음양", atk: 5.0, spd: 1.9, dur: 600, tip: "도사 전용 · ★★★★ · 음양\n흑과 백이 비틀린 음양의 기운이 흐르는 부적검." },
-    { id: "kubejs:hwayeom_talisman", base: "hwayeom_talisman", job: "shaman", kind: "charm", rarity: "uncommon", name: "화염의 부적", en: "Hwayeom Charm", element: "불", atk: 5.2, spd: 1.8, dur: 620, tip: "도사 전용 · ★★★★ · 불\n붉은 불꽃 인장이 타오르는 화염 부적." },
-    { id: "kubejs:pungnyeong_fan", base: "pungnyeong_fan", job: "shaman", kind: "fan", rarity: "uncommon", name: "풍령의 부채", en: "Wind Spirit Fan", element: "바람", atk: 5.0, spd: 2.0, dur: 640, tip: "도사 전용 · ★★★★ · 바람\n청록빛 바람의 정령이 깃든 부채." },
-    { id: "kubejs:suho_beads", base: "suho_beads", job: "shaman", kind: "beads", rarity: "uncommon", name: "수호의 염주", en: "Guardian Beads", element: "수호", atk: 4.8, spd: 1.8, dur: 600, tip: "도사 전용 · ★★★★ · 수호\n옥 구슬이 감싸 주는 수호의 염주." },
-    { id: "kubejs:cheongryong_rod", base: "cheongryong_rod", job: "shaman", kind: "rod", rarity: "uncommon", name: "청룡 주술봉", en: "Azure Dragon Rod", element: "청룡", atk: 5.4, spd: 1.7, dur: 650, tip: "도사 전용 · ★★★★ · 청룡\n푸른 용이 승천하는 모양의 주술봉." },
-    { id: "kubejs:baekho_talisman", base: "baekho_talisman", job: "shaman", kind: "talisman", rarity: "rare", name: "백호의 부적검", en: "White Tiger Blade", element: "백호", atk: 6.5, spd: 2.0, dur: 900, tip: "도사 전용 · ★★★★★ · 백호\n호랑이 송곳니를 닮은 날카로운 백금 부적검." },
-    { id: "kubejs:juhak_rod", base: "juhak_rod", job: "shaman", kind: "rod", rarity: "rare", name: "주작의 주술봉", en: "Vermilion Bird Rod", element: "주작", atk: 6.8, spd: 1.8, dur: 920, tip: "도사 전용 · ★★★★★ · 주작\n붉은 불꽃 깃털이 뻗은 주작의 주술봉." },
-    { id: "kubejs:hyeonmu_talisman", base: "hyeonmu_talisman", job: "shaman", kind: "charm", rarity: "rare", name: "현무의 결계부", en: "Black Tortoise Ward", element: "현무", atk: 6.4, spd: 1.7, dur: 950, tip: "도사 전용 · ★★★★★ · 현무\n현무의 등껍질 문양이 결계를 두른 부적." },
-    { id: "kubejs:taegeuk_sword", base: "taegeuk_sword", job: "shaman", kind: "talisman", rarity: "rare", name: "태극의 부적검", en: "Taegeuk Blade", element: "태극", atk: 6.8, spd: 2.0, dur: 940, tip: "도사 전용 · ★★★★★ · 태극\n붉은 기와 푸른 기가 소용돌이치는 태극 부적검." },
-    { id: "kubejs:byeokryeok_fan", base: "byeokryeok_fan", job: "shaman", kind: "fan", rarity: "rare", name: "벽락의 부채", en: "Jadefall Fan", element: "바위", atk: 6.6, spd: 2.0, dur: 900, tip: "도사 전용 · ★★★★★ · 바위\n옥빛 바위 결정이 부챗살에 박힌 부채." },
-    { id: "kubejs:cheonji_talisman", base: "cheonji_talisman", job: "shaman", kind: "talisman", rarity: "epic", name: "천지 부적검", en: "Cheonji Blade", element: "천지", atk: 7.6, spd: 2.1, dur: 1500, tip: "도사 전용 · ★★★★★ · 천지\n하늘과 땅의 기운이 한 자루에 담긴 전설의 부적검." },
-    { id: "kubejs:cheonpung_gohei", base: "cheonpung_gohei", job: "shaman", kind: "gohei", rarity: "epic", name: "천풍의 신장대", en: "Skywind Gohei", element: "천공", atk: 7.4, spd: 2.0, dur: 1500, tip: "도사 전용 · ★★★★★ · 천공\n하늘바람을 부르는 신성한 신장대. 흰 종이가 춤춘다." },
-    { id: "kubejs:yeouiju_staff", base: "yeouiju_staff", job: "shaman", kind: "rod", rarity: "epic", name: "여의주 주술봉", en: "Yeouiju Staff", element: "용", atk: 7.8, spd: 2.0, dur: 1550, tip: "도사 전용 · ★★★★★ · 용\n여의주를 품은 황금빛 용의 주술봉." },
-    { id: "kubejs:banya_beads", base: "banya_beads", job: "shaman", kind: "beads", rarity: "epic", name: "반야의 염주", en: "Banya Beads", element: "심연", atk: 7.5, spd: 2.1, dur: 1500, tip: "도사 전용 · ★★★★★ · 심연\n검보랏빛 염주에서 깊은 깨달음의 기운이 흐른다." },
-    { id: "kubejs:seonnyeo_fan", base: "seonnyeo_fan", job: "shaman", kind: "fan", rarity: "epic", name: "선녀의 깃부채", en: "Celestial Feather Fan", element: "천공", atk: 8.0, spd: 2.2, dur: 1700, tip: "도사 전용 · ★★★★★ · 천공\n선녀의 깃털로 엮은 부채가 별빛을 흩날린다." },
+    { id: "kubejs:cheongpung_talisman", base: "cheongpung_talisman", job: "mage", kind: "talisman", rarity: "common", name: "청풍 부적검", en: "Cheongpung Talisman Blade", element: "바람", atk: 3.5, spd: 1.8, dur: 320, tip: "법사 전용 · ★★★ · 바람\n푸른 바람의 문양이 새겨진 부적검." },
+    { id: "kubejs:jinyeon_talisman", base: "jinyeon_talisman", job: "mage", kind: "charm", rarity: "common", name: "진언의 부적", en: "Jinyeon Charm", element: "진언", atk: 3.2, spd: 1.9, dur: 300, tip: "법사 전용 · ★★★ · 진언\n주문을 외우면 붉은 인장이 빛나는 종이 부적." },
+    { id: "kubejs:moon_bell", base: "moon_bell", job: "mage", kind: "bell", rarity: "common", name: "초승달 방울", en: "Crescent Bell", element: "달", atk: 3.4, spd: 1.9, dur: 320, tip: "법사 전용 · ★★★ · 달\n초승달 모양의 작은 방울이 맑은 소리를 낸다." },
+    { id: "kubejs:reed_fan", base: "reed_fan", job: "mage", kind: "fan", rarity: "common", name: "억새바람 부채", en: "Reedwind Fan", element: "바람", atk: 3.6, spd: 1.8, dur: 340, tip: "법사 전용 · ★★★ · 바람\n억새가 흔들리는 들바람을 담은 부채." },
+    { id: "kubejs:eumyang_talisman", base: "eumyang_talisman", job: "mage", kind: "talisman", rarity: "uncommon", name: "음양의 부적검", en: "Eumyang Blade", element: "음양", atk: 5.0, spd: 1.9, dur: 600, tip: "법사 전용 · ★★★★ · 음양\n흑과 백이 비틀린 음양의 기운이 흐르는 부적검." },
+    { id: "kubejs:hwayeom_talisman", base: "hwayeom_talisman", job: "mage", kind: "charm", rarity: "uncommon", name: "화염의 부적", en: "Hwayeom Charm", element: "불", atk: 5.2, spd: 1.8, dur: 620, tip: "법사 전용 · ★★★★ · 불\n붉은 불꽃 인장이 타오르는 화염 부적." },
+    { id: "kubejs:pungnyeong_fan", base: "pungnyeong_fan", job: "mage", kind: "fan", rarity: "uncommon", name: "풍령의 부채", en: "Wind Spirit Fan", element: "바람", atk: 5.0, spd: 2.0, dur: 640, tip: "법사 전용 · ★★★★ · 바람\n청록빛 바람의 정령이 깃든 부채." },
+    { id: "kubejs:suho_beads", base: "suho_beads", job: "mage", kind: "beads", rarity: "uncommon", name: "수호의 염주", en: "Guardian Beads", element: "수호", atk: 4.8, spd: 1.8, dur: 600, tip: "법사 전용 · ★★★★ · 수호\n옥 구슬이 감싸 주는 수호의 염주." },
+    { id: "kubejs:cheongryong_rod", base: "cheongryong_rod", job: "mage", kind: "rod", rarity: "uncommon", name: "청룡 주술봉", en: "Azure Dragon Rod", element: "청룡", atk: 5.4, spd: 1.7, dur: 650, tip: "법사 전용 · ★★★★ · 청룡\n푸른 용이 승천하는 모양의 주술봉." },
+    { id: "kubejs:baekho_talisman", base: "baekho_talisman", job: "mage", kind: "talisman", rarity: "rare", name: "백호의 부적검", en: "White Tiger Blade", element: "백호", atk: 6.5, spd: 2.0, dur: 900, tip: "법사 전용 · ★★★★★ · 백호\n호랑이 송곳니를 닮은 날카로운 백금 부적검." },
+    { id: "kubejs:juhak_rod", base: "juhak_rod", job: "mage", kind: "rod", rarity: "rare", name: "주작의 주술봉", en: "Vermilion Bird Rod", element: "주작", atk: 6.8, spd: 1.8, dur: 920, tip: "법사 전용 · ★★★★★ · 주작\n붉은 불꽃 깃털이 뻗은 주작의 주술봉." },
+    { id: "kubejs:hyeonmu_talisman", base: "hyeonmu_talisman", job: "mage", kind: "charm", rarity: "rare", name: "현무의 결계부", en: "Black Tortoise Ward", element: "현무", atk: 6.4, spd: 1.7, dur: 950, tip: "법사 전용 · ★★★★★ · 현무\n현무의 등껍질 문양이 결계를 두른 부적." },
+    { id: "kubejs:taegeuk_sword", base: "taegeuk_sword", job: "mage", kind: "talisman", rarity: "rare", name: "태극의 부적검", en: "Taegeuk Blade", element: "태극", atk: 6.8, spd: 2.0, dur: 940, tip: "법사 전용 · ★★★★★ · 태극\n붉은 기와 푸른 기가 소용돌이치는 태극 부적검." },
+    { id: "kubejs:byeokryeok_fan", base: "byeokryeok_fan", job: "mage", kind: "fan", rarity: "rare", name: "벽락의 부채", en: "Jadefall Fan", element: "바위", atk: 6.6, spd: 2.0, dur: 900, tip: "법사 전용 · ★★★★★ · 바위\n옥빛 바위 결정이 부챗살에 박힌 부채." },
+    { id: "kubejs:cheonji_talisman", base: "cheonji_talisman", job: "mage", kind: "talisman", rarity: "epic", name: "천지 부적검", en: "Cheonji Blade", element: "천지", atk: 7.6, spd: 2.1, dur: 1500, tip: "법사 전용 · ★★★★★ · 천지\n하늘과 땅의 기운이 한 자루에 담긴 전설의 부적검." },
+    { id: "kubejs:cheonpung_gohei", base: "cheonpung_gohei", job: "mage", kind: "gohei", rarity: "epic", name: "천풍의 신장대", en: "Skywind Gohei", element: "천공", atk: 7.4, spd: 2.0, dur: 1500, tip: "법사 전용 · ★★★★★ · 천공\n하늘바람을 부르는 신성한 신장대. 흰 종이가 춤춘다." },
+    { id: "kubejs:yeouiju_staff", base: "yeouiju_staff", job: "mage", kind: "rod", rarity: "epic", name: "여의주 주술봉", en: "Yeouiju Staff", element: "용", atk: 7.8, spd: 2.0, dur: 1550, tip: "법사 전용 · ★★★★★ · 용\n여의주를 품은 황금빛 용의 주술봉." },
+    { id: "kubejs:banya_beads", base: "banya_beads", job: "mage", kind: "beads", rarity: "epic", name: "반야의 염주", en: "Banya Beads", element: "심연", atk: 7.5, spd: 2.1, dur: 1500, tip: "법사 전용 · ★★★★★ · 심연\n검보랏빛 염주에서 깊은 깨달음의 기운이 흐른다." },
+    { id: "kubejs:seonnyeo_fan", base: "seonnyeo_fan", job: "mage", kind: "fan", rarity: "epic", name: "선녀의 깃부채", en: "Celestial Feather Fan", element: "천공", atk: 8.0, spd: 2.2, dur: 1700, tip: "법사 전용 · ★★★★★ · 천공\n선녀의 깃털로 엮은 부채가 별빛을 흩날린다." },
   ]
   var BY_ID = {}
   var BY_BASE = {}

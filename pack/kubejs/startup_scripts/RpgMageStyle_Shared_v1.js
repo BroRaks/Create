@@ -1,5 +1,15 @@
 // kubejs/startup_scripts/RpgMageStyle_Shared_v1.js
-// 🔮 RRPG 법사 무기 자세(지팡이 / 마도서) 자동 판별 — 단일 출처 (v1 · 2026-12-22)
+// 🔮 RRPG 법사 전직 자세(원소술사 지팡이 / 성직자 마도서) 판별 — 단일 출처 (v2 · 2026-12-24)
+//
+//   2026-12-24 4직업·8전직 개편: 법사 전직 2종 = 원소술사(지팡이 · 광역/딜) / 성직자(마도서 · 힐/서포터).
+//   · 성직자(tome) 스킬 5종 = 옛 도사 부적 트리(회복진 heal_field · 결계 barrier · 정화의 부적 pure_talisman ·
+//     신수 등불 spirit_totem · 선인의 천궁 immortal_palace). id 는 FX 연동을 그대로 살려 접미사 없이 쓴다.
+//   · 원소술사(staff) 스킬 5종 = 대화염구 fireball · 낙뢰 폭풍 lightning · 빙하 파열 frost_lance ·
+//     거대 유성 낙하 meteor_fall · 천벌의 뇌우 thunder_storm.
+//   · 예전 마도서 단일 폭딜 스킬(fireball_tome 등)은 없어졌다.
+//   · 전직(raks_advancement)을 고르면 그 전직의 자세로 고정되고, 고르기 전에는 기본 원소술사(지팡이) 자세다.
+//   · 옛 도사 무기(부적검·주술봉·방울·염주·신장대 등)는 법사 전용으로 통합되어 성직자(마도서) 자세,
+//     부채 4종은 원소술사(지팡이) 자세로 판별된다.
 //
 //   필요(런타임 조회): startup_scripts/RpgSkill_Shared_v1.js (global.RpgSkill)
 //                      startup_scripts/RpgWeapon_Shared_v1.js (global.RpgWeapon)
@@ -45,28 +55,44 @@ global.RpgMageStyle = (function () {
   var STYLE_TOME = 'tome'
   var STYLES = [STYLE_STAFF, STYLE_TOME]
   var LABELS = { staff: '지팡이', tome: '마도서' }
-  var TREE_LABELS = { staff: '지팡이 트리', tome: '마도서 트리' }
+  var TREE_LABELS = { staff: '원소술사 트리', tome: '성직자 트리' }
+  // 전직 이름 — 원소술사(지팡이) / 성직자(마도서)
+  var ADV_LABELS = { staff: '원소술사', tome: '성직자' }
   var TREE_IDS = { staff: 'mage_staff', tome: 'mage_tome' }
   var BASE_IDS = ['fireball', 'lightning', 'frost_lance', 'meteor_fall', 'thunder_storm']
+  // 성직자(마도서) 스킬 id 5종 — 옛 도사 부적 트리 그대로 (접미사 없음)
+  var PRIEST_IDS = ['heal_field', 'barrier', 'pure_talisman', 'spirit_totem', 'immortal_palace']
+  var PRIEST_MAP = {}
+  for (var pi = 0; pi < PRIEST_IDS.length; pi++) PRIEST_MAP[PRIEST_IDS[pi]] = 1
   var TOME_SUFFIX = '_tome'
 
   // 폴백 마도서 목록 — RpgCustomWeapons 이 로드되기 전이거나 테스트 환경일 때만 쓴다.
   //   kubejs:skyward_atlas = 천공의 두루마리(RpgCustomWeapons kind: 'tome')
   //   kubejs:ember_staff   = 불씨의 완드(Ember Wand · 완드/wand 계열)
-  var TOME_WEAPONS = ['kubejs:skyward_atlas', 'kubejs:ember_staff']
+  var TOME_WEAPONS = ['kubejs:skyward_atlas', 'kubejs:ember_staff',
+    // 옛 도사 부적 계열 16종 → 법사 성직자(마도서) 자세
+    'kubejs:shaman_talisman', 'kubejs:cheongpung_talisman', 'kubejs:jinyeon_talisman', 'kubejs:moon_bell',
+    'kubejs:eumyang_talisman', 'kubejs:hwayeom_talisman', 'kubejs:suho_beads', 'kubejs:cheongryong_rod',
+    'kubejs:baekho_talisman', 'kubejs:juhak_rod', 'kubejs:hyeonmu_talisman', 'kubejs:taegeuk_sword',
+    'kubejs:cheonji_talisman', 'kubejs:cheonpung_gohei', 'kubejs:yeouiju_staff', 'kubejs:banya_beads']
   var TOME_MAP = {}
   for (var ti = 0; ti < TOME_WEAPONS.length; ti++) TOME_MAP[TOME_WEAPONS[ti]] = 1
   // 지팡이 폴백 — kubejs:mage_staff + 커스텀 지팡이 8종
   var STAFF_WEAPONS = [
     'kubejs:mage_staff',
     'kubejs:breeze_staff', 'kubejs:frost_staff', 'kubejs:tide_staff', 'kubejs:bloom_staff',
-    'kubejs:thunder_staff', 'kubejs:geo_staff', 'kubejs:abyss_staff', 'kubejs:kagura_staff'
+    'kubejs:thunder_staff', 'kubejs:geo_staff', 'kubejs:abyss_staff', 'kubejs:kagura_staff',
+    // 옛 도사 부채 4종 → 법사 원소술사(지팡이) 자세
+    'kubejs:reed_fan', 'kubejs:pungnyeong_fan', 'kubejs:byeokryeok_fan', 'kubejs:seonnyeo_fan'
   ]
   var STAFF_MAP = {}
   for (var si = 0; si < STAFF_WEAPONS.length; si++) STAFF_MAP[STAFF_WEAPONS[si]] = 1
 
   // 마도서/완드 계열 판별 키워드 — 아이템 id·base·영문/한글 이름에 들어 있으면 마도서 트리로 본다
-  var TOME_KEYWORDS = ['tome', 'book', 'scroll', 'atlas', 'wand', 'grimoire', '마도서', '두루마리', '완드', '마법서']
+  var TOME_KEYWORDS = ['tome', 'book', 'scroll', 'atlas', 'wand', 'grimoire', 'talisman', 'charm', 'bell', 'beads', 'gohei', 'rod',
+    '마도서', '두루마리', '완드', '마법서', '부적', '방울', '염주', '신장대', '주술봉']
+  // 옛 도사 무기 가운데 마도서(성직자) 계열 종류 — RpgCustomWeapons.kind
+  var TOME_KINDS = { tome: 1, talisman: 1, charm: 1, bell: 1, beads: 1, gohei: 1, rod: 1 }
 
   // 스킬별 기본 캐스팅 시간(ms) — 지팡이 트리(묵직·광역) vs 마도서 트리(짧고 빠름)
   var CAST_MS = {
@@ -137,7 +163,7 @@ global.RpgMageStyle = (function () {
     if (TOME_MAP[id]) return true
     var cw = customWeaponOf(id)
     if (cw) {
-      if (String(cw.kind || '') === 'tome') return true
+      if (TOME_KINDS[String(cw.kind || '')]) return true
     }
     var hay = (id + ' ' + (cw ? String(cw.base || '') + ' ' + String(cw.name || '') + ' ' + String(cw.en || '') : '')).toLowerCase()
     for (var i = 0; i < TOME_KEYWORDS.length; i++) {
@@ -179,11 +205,23 @@ global.RpgMageStyle = (function () {
     }
     return { main: main, off: off }
   }
-  // 플레이어의 현재 자세 — 주손 무기 기준 (법사 무기가 아니면 기본 staff)
+  // 고른 전직(원소술사 staff / 성직자 tome)이 있으면 그 전직의 자세를 쓴다 (전직 8종 · 2026-12-24)
+  function advStyleOf(p) {
+    var J = (typeof global !== 'undefined' && global) ? global.RpgJob : null
+    if (J && typeof J.chosenStyleOf === 'function') {
+      try {
+        var s = String(J.chosenStyleOf(p, 'mage') || '')
+        if (s === STYLE_STAFF || s === STYLE_TOME) return s
+      } catch (e0) {}
+    }
+    return ''
+  }
+  // 플레이어의 현재 자세 — 고른 전직이 있으면 그 전직, 없으면 기본 원소술사(지팡이)
+  //   (예전 마도서 단일 폭딜 트리는 없어졌고, 마도서(tree tome)는 성직자 전직 전용이다)
   function styleOfPlayer(p) {
-    var id = mainHandIdOfPlayer(p)
-    var s = styleOfItem(id)
-    return s || STYLE_STAFF
+    var adv = advStyleOf(p)
+    if (adv) return adv
+    return STYLE_STAFF
   }
   function isTomePlayer(p) { return styleOfPlayer(p) === STYLE_TOME }
 
@@ -195,12 +233,18 @@ global.RpgMageStyle = (function () {
     }
     return s
   }
+  function isPriestSkillId(id) {
+    var s = String(id === undefined || id === null ? '' : id)
+    return !!PRIEST_MAP[s]
+  }
   function styleOfId(id) {
     var s = String(id === undefined || id === null ? '' : id)
+    if (isPriestSkillId(s)) return STYLE_TOME
     if (s.length > TOME_SUFFIX.length && s.substring(s.length - TOME_SUFFIX.length) === TOME_SUFFIX) return STYLE_TOME
     return STYLE_STAFF
   }
   function isMageStyleSkillId(id) {
+    if (isPriestSkillId(id)) return true
     var b = baseIdOf(id)
     if (!b) return false
     for (var i = 0; i < BASE_IDS.length; i++) {
@@ -209,6 +253,7 @@ global.RpgMageStyle = (function () {
     return false
   }
   function idFor(baseId, style) {
+    if (isPriestSkillId(baseId)) return String(baseId)
     var b = baseIdOf(baseId)
     if (!b) return ''
     return (String(style || '') === STYLE_TOME) ? (b + TOME_SUFFIX) : b
@@ -259,12 +304,16 @@ global.RpgMageStyle = (function () {
     if (skillOrId && typeof skillOrId === 'object') skill = skillOrId
     else skill = S.byId(String(skillOrId === undefined || skillOrId === null ? '' : skillOrId))
     if (!skill) return null
-    if (String(skill.job || '') !== 'mage' || !isMageStyleSkillId(skill.id)) return skill
+    if (String(skill.job || '') !== 'mage') return skill
     var style = styleOfPlayer(p)
+    // 성직자 스킬 — 성직자(마도서) 자세일 때만 쓸 수 있다
+    if (isPriestSkillId(skill.id)) return (style === STYLE_TOME) ? skill : null
+    if (!isMageStyleSkillId(skill.id)) return skill
+    // 원소술사 스킬 — 원소술사(지팡이) 자세일 때만. (예전 _tome 변형은 없어졌다)
+    if (style === STYLE_TOME) return null
     var b = skill.baseId ? String(skill.baseId) : baseIdOf(skill.id)
-    var wantId = idFor(b, style)
-    var target = S.byId(wantId)
-    return target || skill
+    var target = S.byId(b)
+    return target || null
   }
   function resolveSkillIdForPlayer(p, skillId) {
     var sk = resolveSkillForPlayer(p, skillId)
@@ -282,7 +331,7 @@ global.RpgMageStyle = (function () {
     return []
   }
   function note() {
-    return '지팡이(광역·대폭발) / 마도서(짧은 캐스팅·단일 폭딜)'
+    return '원소술사(지팡이 · 광역/딜) / 성직자(마도서 · 힐/서포터)'
   }
 
   return {
@@ -298,6 +347,11 @@ global.RpgMageStyle = (function () {
     TOME_WEAPONS: TOME_WEAPONS,
     STAFF_WEAPONS: STAFF_WEAPONS,
     TOME_KEYWORDS: TOME_KEYWORDS,
+    PRIEST_IDS: PRIEST_IDS,
+    ADV_LABELS: ADV_LABELS,
+    isPriestSkillId: isPriestSkillId,
+    advStyleOf: advStyleOf,
+    advLabelOf: function (style) { var s = String(style || STYLE_STAFF); return ADV_LABELS[s] || ADV_LABELS[STYLE_STAFF] },
     CAST_MS: CAST_MS,
     normItemId: normItemId,
     stackIdOf: stackIdOf,

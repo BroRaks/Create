@@ -58,12 +58,13 @@ global.SkillTabCore = (function () {
   var TREE_SHAMAN_FAN = 'shaman_fan'
   var TREE_IDS = [TREE_DEFAULT, TREE_SINGLE, TREE_DUAL, TREE_SHIELD, TREE_GREATSWORD, TREE_ARCHER_SHORT, TREE_ARCHER_LONG,
     TREE_MAGE_STAFF, TREE_MAGE_TOME, TREE_SHAMAN_TALISMAN, TREE_SHAMAN_FAN]
+  // 전직 8종 이름 (2026-12-24) — 트리 이름도 전직 이름으로 통일
   var TREE_LABELS = {
-    'default': '기본', rogue_single: '단도 트리', rogue_dual: '쌍도 트리',
-    warrior_shield: '검방 트리', warrior_greatsword: '대검 트리',
-    archer_shortbow: '단궁 트리', archer_longbow: '장궁 트리',
-    mage_staff: '지팡이 트리', mage_tome: '마도서 트리',
-    shaman_talisman: '부적 트리', shaman_fan: '부채 트리'
+    'default': '기본', rogue_single: '암살자 트리', rogue_dual: '쌍검사 트리',
+    warrior_shield: '수호기사 트리', warrior_greatsword: '광전사 트리',
+    archer_shortbow: '레인저 트리', archer_longbow: '저격수 트리',
+    mage_staff: '원소술사 트리', mage_tome: '성직자 트리',
+    shaman_talisman: '성직자 트리(옛 부적)', shaman_fan: '옛 부채(폐지)'
   }
 
   // 스킬 슬롯 5칸 — 직업 스킬 5종(Lv.1·5·10·20·30)을 모두 끼울 수 있다 (2026-12-22 상위 스킬 15종 추가)
@@ -249,12 +250,8 @@ global.SkillTabCore = (function () {
         if (MS.isMageStyleSkillId(id)) return (MS.styleOfId(id) === 'tome') ? TREE_MAGE_TOME : TREE_MAGE_STAFF
       } catch (e3) {}
     }
-    var SS = (typeof global !== 'undefined' && global) ? global.RpgShamanStyle : null
-    if (SS && typeof SS.isShamanSkillId === 'function') {
-      try {
-        if (SS.isShamanSkillId(id)) return (SS.styleOfId(id) === 'fan') ? TREE_SHAMAN_FAN : TREE_SHAMAN_TALISMAN
-      } catch (e4) {}
-    }
+    // 옛 도사 부적 스킬 id 5종은 이제 법사 성직자(마도서) 트리다 — 위 mage 분기에서 이미 처리된다.
+    // 옛 도사 부채 스킬(_fan)은 폐지 — 옛 저장에서 해석되지 않으면 default.
     return TREE_DEFAULT
   }
 

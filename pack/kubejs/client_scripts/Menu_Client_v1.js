@@ -700,8 +700,8 @@
     }
   }
 
-  var HEAD_ICON = { menu: 'gear', stats: 'crest', skill: 'skill', codex: 'book', rules: 'book', keys: 'check', jobreset: 'crest' }
-  var HEAD_TITLE = { menu: '메뉴', stats: '능력치', skill: '스킬', codex: '도감', rules: '서버 안내', keys: '조작 안내', jobreset: '직업 선택' }
+  var HEAD_ICON = { menu: 'gear', stats: 'crest', skill: 'skill', codex: 'book', rules: 'book', keys: 'check', jobreset: 'crest', advance: 'crest' }
+  var HEAD_TITLE = { menu: '메뉴', stats: '능력치', skill: '스킬', codex: '도감', rules: '서버 안내', keys: '조작 안내', jobreset: '직업 선택', advance: '전직' }
   var HEAD_SUB = {
     menu: '· 서버 메뉴와 설정',
     stats: '· RPG 레벨 · 스탯 · 직업 스킬 (RRPG 전용)',
@@ -709,7 +709,8 @@
     codex: '· 수집 도감',
     rules: '· 이 서버의 규칙',
     keys: '· 단축키와 명령어',
-    jobreset: '· 직업 초기화권으로 다시 선택'
+    jobreset: '· 직업 초기화권으로 다시 선택',
+    advance: '· Lv.20 + 1번째 보스 처치 후 전직 8종 해금'
   }
 
   function drawHeader(g, font, kind, mx, my, pushClick) {
@@ -978,6 +979,56 @@
     }
     return null
   }
+  // ── 전직 8종 (2026-12-24) — 수호기사/광전사 · 암살자/쌍검사 · 레인저/저격수 · 원소술사/성직자 ──
+  var rpgAdvConfirmId = ''
+  var rpgAdvConfirmAt = 0
+  function rpgAdvById(id) {
+    try {
+      var J = (typeof global !== 'undefined' && global) ? global.RpgJob : null
+      if (J && typeof J.advById === 'function') return J.advById(String(id || ''))
+    } catch (e0) {}
+    return null
+  }
+  function rpgAdvDefsFor(jobId) {
+    try {
+      var J = (typeof global !== 'undefined' && global) ? global.RpgJob : null
+      if (J && typeof J.advancementsForJob === 'function') return J.advancementsForJob(String(jobId || '')) || []
+    } catch (e1) {}
+    return []
+  }
+  function rpgAdvAll() {
+    try {
+      var J = (typeof global !== 'undefined' && global) ? global.RpgJob : null
+      if (J && J.ADVANCEMENTS) return J.ADVANCEMENTS
+    } catch (e2) {}
+    return []
+  }
+  function rpgAdvUnlockHint() {
+    try {
+      var J = (typeof global !== 'undefined' && global) ? global.RpgJob : null
+      if (J && J.ADV_UNLOCK_HINT) return String(J.ADV_UNLOCK_HINT)
+    } catch (e3) {}
+    return 'Lv.20 달성 + 1번째 보스 처치 후 전직 해금'
+  }
+  // 현재 상태의 전직(직업이 맞는 것만) — 없으면 null
+  function rpgAdvOfState(st) {
+    if (!st || !st.adv || !st.job) return null
+    var a = rpgAdvById(st.adv)
+    if (!a || a.job !== String(st.job)) return null
+    return a
+  }
+  // 지금 고른 전직(또는 전직 전 기본 자세)의 자세 키 — 능력치 탭 스킬 미리보기에 쓴다
+  function rpgAdvStyleOfState(st) {
+    var a = rpgAdvOfState(st)
+    if (a) return a.style
+    if (!st) return ''
+    var j = String(st.job || '')
+    if (j === 'warrior') return 'shield'
+    if (j === 'rogue') return 'single'
+    if (j === 'archer') return 'shortbow'
+    if (j === 'mage') return 'staff'
+    return ''
+  }
   var RPG_STAT_ROWS = [
     { id: 'str', label: '힘', desc: '공격력 +0.4', icon: 'knight' },
     { id: 'vit', label: '체력', desc: '최대 체력 +2', icon: 'crest' },
@@ -1077,8 +1128,29 @@
       drawRightStr(g, font, '처음 한 번만 선택', LX + LW - 14, LY + 201, C.inkFaint, false)
     }
     if (curJob) {
-      // 직업이 이미 정해졌으면 5개 직업 버튼 줄은 그리지 않는다 — 현재 직업 요약만 남긴다
+      // 직업이 이미 정해졌으면 직업 버튼 줄은 그리지 않는다 — 현재 직업 요약 + 전직 줄만 남긴다
       drawStr(g, font, fit(font, '패시브: ' + curJob.passive, LW - 28), LX + 14, LY + 215, C.inkSoft, false)
+      // ── 전직 줄 — 누르면 전직 8종 창(advance)이 열린다 ──
+      var advNow = rpgAdvOfState(st)
+      var advUnlocked = !!(st && st.advUnlocked)
+      var advBarX = LX + 12, advBarY = LY + 227, advBarW = LW - 24, advBarH = 17
+      var advHov = st && hit(mx, my, advBarX, advBarY, advBarW, advBarH)
+      var advLine = ''
+      var advCol = C.inkSoft
+      if (advNow) {
+        advLine = '전직: ' + advNow.label + ' (' + advNow.weapon + ' · ' + advNow.role + ')'
+        advCol = C.sageDeep
+      } else if (advUnlocked) {
+        advLine = '전직 가능 — 직업별 2가지 전직 중 선택'
+        advCol = C.inkGold
+      } else {
+        advLine = '전직 잠김 — ' + rpgAdvUnlockHint()
+        advCol = C.inkFaint
+      }
+      roundRect(g, advBarX, advBarY, advBarW, advBarH, 3, advHov ? C.cardHi : C.paper, advNow ? C.sage : C.line)
+      drawStr(g, font, fit(font, advLine, advBarW - 44), advBarX + 6, advBarY + 4, advCol, false)
+      drawRightStr(g, font, advNow ? '변경 ›' : '보기 ›', advBarX + advBarW - 6, advBarY + 4, C.sageDeep, false)
+      if (st && pushClick) pushClick(advBarX, advBarY, advBarW, advBarH, 'rpg:advopen')
     } else {
       drawStr(g, font, fit(font, '안전지대에서 직업을 고르면 Lv.1 기본 무기를 받아요', LW - 28), LX + 14, LY + 213, C.inkFaint, false)
       var jobBtnW = 58, jobBtnH = 18, jobGap = 5
@@ -1128,15 +1200,21 @@
     drawStr(g, font, guideTxt, RX + 12, RY + 81, rpgOn ? C.sageDeep : C.inkFaint, false)
     fillRect(g, RX + 12, RY + 93, RW - 24, 1, C.lineSoft)
 
-    // 직업 스킬 — RpgSkill_Shared_v1.js 의 스킬 정의를 그대로 읽는다
-    drawStr(g, font, curJob ? (curJob.label + ' 스킬') : '직업 스킬', RX + 12, RY + 99, C.ink, false)
+    // 직업 스킬 — 지금 전직(전직 전이면 기본 자세)의 스킬 5종을 RpgSkill_Shared_v1.js 에서 읽는다
+    var advCur = rpgAdvOfState(st)
+    var skillTitle = advCur ? (advCur.label + ' 스킬') : (curJob ? (curJob.label + ' 스킬') : '직업 스킬')
+    drawStr(g, font, skillTitle, RX + 12, RY + 99, C.ink, false)
     if (curJob && st && st.manaMax > 0) {
       drawRightStr(g, font, '마나 ' + Math.floor(st.mana) + '/' + st.manaMax, RX + RW - 12, RY + 99, C.sageDeep, false)
     }
     var skList = []
     if (curJob) {
       try {
-        if (typeof global !== 'undefined' && global.RpgSkill && typeof global.RpgSkill.forJob === 'function') skList = global.RpgSkill.forJob(curJob.id)
+        if (typeof global !== 'undefined' && global.RpgSkill) {
+          var vStyle = rpgAdvStyleOfState(st)
+          if (typeof global.RpgSkill.forJobStyle === 'function') skList = global.RpgSkill.forJobStyle(curJob.id, vStyle) || []
+          else if (typeof global.RpgSkill.forJob === 'function') skList = global.RpgSkill.forJob(curJob.id, vStyle) || []
+        }
       } catch (eSk) { skList = [] }
     }
     if (!curJob || skList.length === 0) {
@@ -1176,7 +1254,7 @@
     fillRect(g, BX + 5, BY + 2, BW - 10, 1, (0x55FFF7E8 | 0))
 
     drawTextScaled(g, font, '직업 다시 선택', BX + 14, BY + 7, 1.35, JC.ink, false)
-    drawStr(g, font, '직업 초기화권 · 새 직업을 확정할 때만 1개 소모', BX + 128, BY + 11, JC.inkSoft, false)
+    drawStr(g, font, '직업 초기화권 · 새 직업을 확정할 때만 1개 소모 · 전사/도적/궁수/법사 4직업', BX + 128, BY + 11, JC.inkSoft, false)
     var curTxt = '현재: ' + (curJob ? curJob.label : '없음')
     var curW = Math.max(46, strW(font, curTxt) + 14)
     var curX = BX + BW - 14 - curW
@@ -1184,8 +1262,8 @@
     drawCenterStr(g, font, curTxt, curX + curW / 2, BY + 11, JC.sageDeep, false)
     fillRect(g, BX + 12, BY + 26, BW - 24, 1, JC.lineSoft)
 
-    // 5개 직업 카드 — 역할 · 주요 스탯 · 패시브 · Lv.1/Lv.5 스킬 · Lv.1 장비
-    var cardW = 98, gap = 4, cardX0 = BX + 14, cardY = BY + 31, cardH = 170
+    // 4개 직업 카드 — 역할 · 주요 스탯 · 패시브 · Lv.1/Lv.5 스킬 · Lv.1 장비 (2026-12-24 도사 제거 → 4직업)
+    var cardW = 122, gap = 6, cardX0 = BX + 14, cardY = BY + 31, cardH = 170
     for (i = 0; i < jobDefs.length; i++) {
       var job = jobDefs[i]
       var x = cardX0 + i * (cardW + gap)
@@ -1251,6 +1329,103 @@
     roundRect(g, confirmX, btnY, confirmW, btnH, 3, confirmOn ? (confirmHov ? JC.sageHi : JC.sage) : JC.card, confirmOn ? JC.sageDk : JC.lineSoft)
     drawCenterStr(g, font, '이 직업 확정', confirmX + confirmW / 2, btnY + 5, confirmOn ? JC.cream : JC.inkFaint, false)
     if (confirmOn && pushClick) pushClick(confirmX, btnY, confirmW, btnH, 'jreset:confirm')
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  // 9-3. 전직 8종 창 — Lv.20 달성 + 1번째 보스 처치 후 해금 (2026-12-24)
+  //   수호기사/광전사 · 암살자/쌍검사 · 레인저/저격수 · 원소술사/성직자
+  //   현재 직업의 카드만 누를 수 있다. 조건 미달이면 안내만 띄운다(서버도 같은 조건으로 막는다).
+  // ══════════════════════════════════════════════════════════════
+  function drawAdvanceBody(g, font, mx, my, pushClick) {
+    var BX = 60, BY = 46, BW = 534, BH = 246
+    var st = rpgState()
+    var curJob = st ? rpgJobById(st.job) : null
+    var curJobId = curJob ? curJob.id : ''
+    var advNow = rpgAdvOfState(st)
+    var unlocked = !!(st && st.advUnlocked)
+    var level = st ? (Number(st.level) || 1) : 1
+    var bossCleared = !!(st && st.bossCleared)
+    var i, k, adv, x, y, hov, isCurJob, isNow, isSel
+    roundRect(g, BX, BY, BW, BH, 6, JC.bg, JC.edge)
+    fillRect(g, BX + 5, BY + 2, BW - 10, 1, (0x55FFF7E8 | 0))
+    drawTextScaled(g, font, '전직 8종', BX + 14, BY + 7, 1.35, JC.ink, false)
+    drawStr(g, font, '기본 직업 4종 × 2전직 — 왕도 판타지', BX + 96, BY + 11, JC.inkSoft, false)
+    var curTxt = '현재: ' + (curJob ? (curJob.label + (advNow ? ' · ' + advNow.label : ' · 전직 전')) : '직업 없음')
+    var curW = Math.max(60, strW(font, curTxt) + 14)
+    var curX = BX + BW - 14 - curW
+    roundRect(g, curX, BY + 7, curW, 15, 3, JC.paper, JC.line)
+    drawCenterStr(g, font, curTxt, curX + curW / 2, BY + 11, JC.sageDeep, false)
+    fillRect(g, BX + 12, BY + 26, BW - 24, 1, JC.lineSoft)
+
+    // 해금 안내 배너
+    var banX = BX + 12, banY = BY + 30, banW = BW - 24, banH = 17
+    if (unlocked) {
+      roundRect(g, banX, banY, banW, banH, 3, (0x2E4E7A3A | 0), JC.sage)
+      drawStr(g, font, '전직 해금 완료 — 현재 직업(' + (curJob ? curJob.label : '-') + ')의 전직 2가지 중 하나를 고르세요', banX + 8, banY + 4, JC.sageDeep, false)
+    } else {
+      roundRect(g, banX, banY, banW, banH, 3, JC.card, JC.line)
+      drawStr(g, font, rpgAdvUnlockHint(), banX + 8, banY + 4, JC.red, false)
+      var det = 'Lv.' + level + ' / Lv.20 · 1번째 보스 ' + (bossCleared ? '처치 완료' : '미처치')
+      drawRightStr(g, font, det, banX + banW - 8, banY + 4, JC.inkSoft, false)
+    }
+
+    // 4직업 열 × 2전직 카드
+    var colW = 124, colGap = 4, colX0 = BX + 12, colY0 = BY + 51
+    var cardW = colW, cardH = 72, cardGap = 4
+    var jobOrder = ['warrior', 'rogue', 'archer', 'mage']
+    var notice = ''
+    var noticeCol = JC.inkSoft
+    var selDef = rpgAdvConfirmId ? rpgAdvById(rpgAdvConfirmId) : null
+    if (rpgAdvConfirmId && !(nowMs() - rpgAdvConfirmAt < 4000)) { rpgAdvConfirmId = ''; selDef = null }
+    for (k = 0; k < jobOrder.length; k++) {
+      var jid = jobOrder[k]
+      var jdef = rpgJobById(jid)
+      var cx = colX0 + k * (colW + colGap)
+      drawStr(g, font, (jdef ? jdef.label : jid) + (jid === curJobId ? ' · 현재 직업' : ''), cx + 4, colY0, jid === curJobId ? JC.sageDeep : JC.inkSoft, false)
+      var list = rpgAdvDefsFor(jid)
+      for (i = 0; i < list.length && i < 2; i++) {
+        adv = list[i]
+        x = cx
+        y = colY0 + 13 + i * (cardH + cardGap)
+        isCurJob = (jid === curJobId)
+        isNow = !!(advNow && advNow.id === adv.id)
+        isSel = !!(rpgAdvConfirmId && rpgAdvConfirmId === adv.id)
+        hov = hit(mx, my, x, y, cardW, cardH)
+        var cardBg = isNow ? JC.cardHi : (hov && isCurJob ? JC.cardHi : JC.card)
+        roundRect(g, x, y, cardW, cardH, 4, cardBg, isNow ? JC.sage : (isSel ? JC.sageHi : JC.line))
+        if (isSel) boxBorder(g, x + 1, y + 1, cardW - 2, cardH - 2, JC.sageHi)
+        var accent = (0xFF000000 | (Number(adv.color) || 0x777777)) | 0
+        if (!isCurJob) accent = (0x66000000 | accent) | 0
+        fillRect(g, x + 3, y + 3, cardW - 6, 2, accent)
+        drawStr(g, font, adv.label, x + 7, y + 8, isCurJob ? JC.ink : JC.inkFaint, false)
+        var badge = isNow ? '현재' : (isCurJob ? (unlocked ? '가능' : '잠김') : '다른 직업')
+        drawRightStr(g, font, badge, x + cardW - 7, y + 9, isNow ? JC.sageDeep : (isCurJob && unlocked ? JC.sageDeep : JC.inkFaint), false)
+        drawStr(g, font, fit(font, adv.weapon + ' · ' + adv.role, cardW - 14), x + 7, y + 20, isCurJob ? JC.inkSoft : JC.inkFaint, false)
+        var dlines = wrapText(font, adv.desc, cardW - 14)
+        for (var dl = 0; dl < dlines.length && dl < 3; dl++) {
+          var ltxt = dlines[dl]
+          if (dl === 2 && dlines.length > 3) ltxt = fit(font, ltxt + '…', cardW - 14)
+          drawStr(g, font, ltxt, x + 7, y + 32 + dl * 10, isCurJob ? JC.inkSoft : JC.inkFaint, false)
+        }
+        if (isCurJob && pushClick) pushClick(x, y, cardW, cardH, 'adv:pick:' + adv.id)
+      }
+    }
+
+    // 안내 + 닫기
+    if (!curJob) { notice = '직업을 먼저 선택하세요.'; noticeCol = JC.red }
+    else if (!unlocked) { notice = rpgAdvUnlockHint(); noticeCol = JC.red }
+    else if (selDef) {
+      if (selDef.id === (advNow ? advNow.id : '')) { notice = '이미 ' + selDef.label + ' 전직이에요.'; noticeCol = JC.red }
+      else if (selDef.job !== curJobId) { notice = '지금 직업의 전직이 아니에요.'; noticeCol = JC.red }
+      else { notice = selDef.label + ' 전직으로 확정 — 한 번 더 누르세요 (자유롭게 변경 가능)'; noticeCol = JC.ink }
+    } else if (advNow) { notice = '현재 전직: ' + advNow.label + ' — 다른 전직 카드를 눌러 변경할 수 있어요'; noticeCol = JC.inkSoft }
+    else { notice = '같은 직업의 전직 카드를 고르세요'; noticeCol = JC.inkSoft }
+    drawStr(g, font, fit(font, notice, 420), BX + 14, BY + BH - 22, noticeCol, false)
+    var btnW = 58, btnH = 18, btnX = BX + BW - 14 - btnW, btnY = BY + BH - 27
+    var bh2 = hit(mx, my, btnX, btnY, btnW, btnH)
+    roundRect(g, btnX, btnY, btnW, btnH, 3, bh2 ? JC.sageHi : JC.sage, JC.sageDk)
+    drawCenterStr(g, font, '닫기', btnX + btnW / 2, btnY + 4, JC.cream, false)
+    if (pushClick) pushClick(btnX, btnY, btnW, btnH, 'adv:close')
   }
 
   // ══════════════════════════════════════════════════════════════
@@ -1539,7 +1714,7 @@
   // 13. Screen
   // ══════════════════════════════════════════════════════════════
   function activeTabOf(kind) {
-    if (kind === 'stats' || kind === 'jobreset') return 'stats'
+    if (kind === 'stats' || kind === 'jobreset' || kind === 'advance') return 'stats'
     if (kind === 'skill') return 'skill'
     if (kind === 'codex') return 'codex'
     return MC.MENU_TAB
@@ -1591,10 +1766,10 @@
         }
       } catch (eSkill) { console.error(logTag + '스킬 화면 열기 실패: ' + eSkill) }
     }
-    if (kd === 'stats' || kd === 'jobreset') { try { rpgRequest('sync', '') } catch (eSync) {} }
-    if (kd !== 'menu' && kd !== 'stats' && kd !== 'skill' && kd !== 'codex' && kd !== 'rules' && kd !== 'keys' && kd !== 'jobreset') kd = 'menu'
+    if (kd === 'stats' || kd === 'jobreset' || kd === 'advance') { try { rpgRequest('sync', '') } catch (eSync) {} }
+    if (kd !== 'menu' && kd !== 'stats' && kd !== 'skill' && kd !== 'codex' && kd !== 'rules' && kd !== 'keys' && kd !== 'jobreset' && kd !== 'advance') kd = 'menu'
     // 같은 메뉴 화면이 이미 열려 있으면 새로 만들지 않고 종류만 바꾼다 (탭 전환 깜빡임 방지)
-    if (kd !== 'jobreset' && reuseScreenFor(kd)) {
+    if (kd !== 'jobreset' && kd !== 'advance' && reuseScreenFor(kd)) {
       try { if (MC && typeof MC.clearTabSwitch === 'function') MC.clearTabSwitch() } catch (eTs0) {}
       return true
     }
@@ -1626,6 +1801,9 @@
           if (k === 'jobreset') {
             drawHeader(g, font, k, vmx, vmy, pushClick)
             drawJobResetBody(g, font, vmx, vmy, pushClick)
+          } else if (k === 'advance') {
+            drawHeader(g, font, k, vmx, vmy, pushClick)
+            drawAdvanceBody(g, font, vmx, vmy, pushClick)
           } else {
             drawDock(g, font, activeTabOf(k), vmx, vmy, pushClick)
             drawHeader(g, font, k, vmx, vmy, pushClick)
@@ -1680,6 +1858,20 @@
               } else {
                 rpgJobConfirmId = jobId
                 rpgJobConfirmAt = nowMs()
+              }
+              return true
+            }
+            if (act === 'rpg:advopen') { playSfxSet('click'); openScreen('advance'); return true }
+            if (act === 'adv:close') { playSfxSet('click'); rpgAdvConfirmId = ''; closeScreenNow(); return true }
+            if (act.indexOf('adv:pick:') === 0) {
+              playSfxSet('click')
+              var advPick = act.substring(9)
+              if (rpgAdvConfirmId === advPick && nowMs() - rpgAdvConfirmAt < 4000) {
+                rpgAdvConfirmId = ''
+                rpgRequest('advance', advPick)
+              } else {
+                rpgAdvConfirmId = advPick
+                rpgAdvConfirmAt = nowMs()
               }
               return true
             }

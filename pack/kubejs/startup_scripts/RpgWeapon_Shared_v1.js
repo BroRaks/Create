@@ -28,8 +28,10 @@
 //   전사  검·대검·전투 도끼·창·둔기·건틀릿 같은 근접 전투 무기 (+ kubejs:warrior_sword)
 //   도적  단검류 (+ kubejs:rogue_dagger · 커스텀 RPG 단검 12종 = 도적 무기 20종)
 //   궁수  활·석궁·발사류 (+ 바닐라 활·석궁·궁수 표식 활 · 커스텀 RPG 활 8종 = 궁수 무기 20종)
-//   법사  지팡이·완드류 (+ kubejs:mage_staff · 커스텀 RPG 지팡이·마도서 10종 = 법사 무기 20종)
-//   도사  부적류 (+ kubejs:shaman_talisman · 커스텀 RPG 부적검·주술봉·부채 19종 = 도사 무기 20종)
+//   법사  지팡이·완드·마도서·부적류 (+ kubejs:mage_staff · kubejs:shaman_talisman ·
+//           커스텀 RPG 법사 10종 + 옛 도사 19종(부적검·주술봉·방울·염주·부채) = 법사 무기 40종)
+//   (2026-12-24: 도사 직업 제거 → 도사 무기 20종은 모두 법사 전용으로 통합. 부적류 16종은 성직자 마도서 계열,
+//    부채 4종은 원소술사 지팡이 계열 자세로 판별된다 — RpgMageStyle_Shared_v1.js)
 //
 //   ※ startup 파일이라 바꾸면 게임을 "재시작"해야 적용됩니다.
 //   Rhino 규칙: var 만 · 화살표 함수/템플릿 금지.
@@ -89,11 +91,9 @@ global.RpgWeapon = (function () {
       'kubejs:breeze_staff', 'kubejs:ember_staff', 'kubejs:frost_staff',
       'kubejs:tide_staff', 'kubejs:bloom_staff', 'kubejs:thunder_staff',
       'kubejs:geo_staff', 'kubejs:abyss_staff', 'kubejs:skyward_atlas',
-      'kubejs:kagura_staff'
-    ],
-    shaman: [
+      'kubejs:kagura_staff',
+      // 옛 도사 무기 20종 → 법사 전용 통합 (부적류 16종 = 성직자, 부채 4종 = 원소술사)
       'kubejs:shaman_talisman',
-      // 커스텀 RPG 무기 — RpgCustomWeapons_Shared_v1.js (도사 신규 19종)
       'kubejs:cheongpung_talisman', 'kubejs:jinyeon_talisman', 'kubejs:moon_bell',
       'kubejs:reed_fan', 'kubejs:eumyang_talisman', 'kubejs:hwayeom_talisman',
       'kubejs:pungnyeong_fan', 'kubejs:suho_beads', 'kubejs:cheongryong_rod',
@@ -115,7 +115,7 @@ global.RpgWeapon = (function () {
     }
   }
 
-  var JOB_LABEL = { warrior: '전사', rogue: '도적', archer: '궁수', mage: '법사', shaman: '도사' }
+  var JOB_LABEL = { warrior: '전사', rogue: '도적', archer: '궁수', mage: '법사' }
 
   // ── RPG 레벨 제한 (고티어 무기) — 최소 사용 레벨 reqLevel (2026-12-21) ──
   //   · RRPG 차원(kubejs:rrpg) 안에서만 적용된다. 생활 월드에서는 레벨과 무관하게 자유.
@@ -153,7 +153,7 @@ global.RpgWeapon = (function () {
 
   // 아이템ID → 직업ID 색인 (공용 기본 검은 여기 넣지 않는다)
   var INDEX = {}
-  var JOB_IDS = ['warrior', 'rogue', 'archer', 'mage', 'shaman']
+  var JOB_IDS = ['warrior', 'rogue', 'archer', 'mage']
   var ji, wi
   for (ji = 0; ji < JOB_IDS.length; ji++) {
     var jid = JOB_IDS[ji]
@@ -263,6 +263,7 @@ global.RpgWeapon = (function () {
     if (!p) return ''
     var s = ''
     try { s = String(p.persistentData.getString('raks_job') || '') } catch (e0) {}
+    if (s === 'shaman') s = 'mage'   // 옛 도사 저장값 → 법사
     if (!s) return ''
     var J = (typeof global !== 'undefined' && global) ? global.RpgJob : null
     if (J && typeof J.jobById === 'function') {

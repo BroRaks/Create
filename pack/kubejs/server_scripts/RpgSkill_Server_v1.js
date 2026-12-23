@@ -11,7 +11,7 @@
 //   — 평타는 순수 평타(일반 타격 피해 + 일반 스윙 연출)만, 스킬 쿨타임·마나는 지정 키로 발동할 때만 쓴다.
 //   — AttackEntityEvent · RightClickItem/Block · LivingShieldBlockEvent · 구르기 신호(rpg:skill) 발동 경로 없음.
 //   기본 등록 단축키는 없다(options.txt · KeyMapping 무관).
-//   법사(mage) 스킬 5종은 스킬 키로 "선택(프라이밍)"만 하고 우클릭 캐스팅 완료(RpgMageCast_Server)가
+//   법사(mage) 원소술사(지팡이) 스킬 5종은 스킬 키로 "선택(프라이밍)"만 하고 우클릭 캐스팅 완료(RpgMageCast_Server)가
 //   castDirect → tryCast 로 발동한다(스킬 키로 시작하는 흐름 — 그대로 유지).
 //
 // ── 수치 (KubejsRPG skill_res_coef.json 이식) ────────────────────
@@ -157,6 +157,7 @@
   function jobIdOf(p) {
     var s = ''
     try { s = String(p.persistentData.getString(K_JOB) || '') } catch (e) {}
+    if (s === 'shaman') s = 'mage'   // 옛 도사 저장값 → 법사 (RpgJob_Server 가 실제 저장도 마이그레이션)
     return J.jobById(s) ? s : ''
   }
   function levelOf(p) {
@@ -357,8 +358,8 @@
     var MS = (typeof global !== 'undefined' && global) ? global.RpgMageStyle : null
     if (MS && typeof MS.resolveSkillForPlayer === 'function') {
       try {
-        var r = MS.resolveSkillForPlayer(p, skillOrId)
-        if (r) return r
+        // null 은 "지금 전직(자세)에서는 쓸 수 없는 스킬" 이라는 뜻이다 — 폴백하지 않는다.
+        return MS.resolveSkillForPlayer(p, skillOrId)
       } catch (eM1) {}
     }
     if (typeof skillOrId === 'string') return S.byId(skillOrId)
@@ -391,25 +392,6 @@
       try { return !!T.addEffect(target, names, ticks, amp) } catch (eEf) {}
     }
     return false
-  }
-  // 도사 무기 자세(부적/부채) — RpgShamanStyle_Shared_v1.js 단일 출처
-  function shamanStyleOf(p) {
-    var SS = (typeof global !== 'undefined' && global) ? global.RpgShamanStyle : null
-    if (SS && typeof SS.styleOfPlayer === 'function') {
-      try { return SS.styleOfPlayer(p) } catch (eS0) {}
-    }
-    return 'talisman'
-  }
-  function resolveShamanSkill(p, skillOrId) {
-    var SS = (typeof global !== 'undefined' && global) ? global.RpgShamanStyle : null
-    if (SS && typeof SS.resolveSkillForPlayer === 'function') {
-      try {
-        var r = SS.resolveSkillForPlayer(p, skillOrId)
-        if (r) return r
-      } catch (eS1) {}
-    }
-    if (typeof skillOrId === 'string') return S.byId(skillOrId)
-    return skillOrId || null
   }
   // 바라보는 방향의 지면 지점 — 지팡이 범위 스킬(낙뢰 폭풍)의 목표 지점
   function mageGroundAim(p, maxRange) {
@@ -1557,7 +1539,8 @@
     // 법사 스킬은 현재 무기 자세(지팡이/마도서)의 변형으로 자동 해석한다
     if (jobId === 'mage' && skill.job === 'mage') {
       var mgs = resolveMageSkill(p, skill)
-      if (mgs) skill = mgs
+      if (!mgs) return 'blocked'
+      skill = mgs
     }
     // 도적 스킬은 현재 무기 자세(단도/쌍도)의 변형으로 자동 해석한다
     if (jobId === 'rogue' && skill.job === 'rogue') {
@@ -1670,7 +1653,8 @@
     if (jobId !== skill.job) return 'notrigger'
     if (jobId === 'mage' && skill.job === 'mage') {
       var mgc = resolveMageSkill(p, skill)
-      if (mgc) skill = mgc
+      if (!mgc) return 'blocked'
+      skill = mgc
     }
     if (jobId === 'rogue' && skill.job === 'rogue') {
       var rgc = resolveRogueSkill(p, skill)
@@ -1733,8 +1717,14 @@
     var M = (typeof global !== 'undefined' && global) ? global.RpgMageCast : null
     if (skill.job === 'mage' && jobIdOf(p) === 'mage') {
       var mks = resolveMageSkill(p, skill)
-      if (mks) skill = mks
-      if (M && M.srv && typeof M.srv.prime === 'function') {
+      if (!mks) {
+        // 성직자 전용 스킬을 원소술사 자세로 쓰려는 경우 등 — 조용히 실패하지 않고 안내한다
+        sayThrottle(p, 'mage_style_' + skill.id, '§c[스킬] 지금 전직(자세)에서는 쓸 수 없는 스킬이에요.', 1200)
+        return 'blocked'
+      }
+      skill = mks
+      // 성직자(마도서) 스킬은 캐스팅(프라이밍) 없이 지정 키로 바로 발동한다 (instant)
+      if (!skill.instant && M && M.srv && typeof M.srv.prime === 'function') {
         return M.srv.prime(p, skill.id, keyLabel)
       }
       return castDirect(p, skill.id, keyLabel)
@@ -1762,21 +1752,19 @@
       var ask = resolveArcherSkill(p, skill)
       if (ask) skill = ask
     }
-    // 법사 스킬은 지팡이/마도서 무기 자세에 맞는 변형으로 자동 해석한다.
+    // 법사 스킬은 고른 전직(원소술사 지팡이 / 성직자 마도서) 자세로 해석한다.
+    //   2026-12-24: 예전 마도서 단일 폭딜 스킬은 없어졌고, 성직자(힐·결계·정화) 스킬 5종만 성직자 자세에서 쓴다.
     if (String(skill.job || '') === 'mage') {
       var rmg = resolveMageSkill(p, skill)
-      if (rmg) skill = rmg
-    }
-    // 도사 스킬은 부적/부채 무기 자세에 맞는 변형으로 자동 해석한다.
-    if (String(skill.job || '') === 'shaman') {
-      var rsh = resolveShamanSkill(p, skill)
-      if (rsh) skill = rsh
+      if (!rmg) {
+        sayThrottle(p, 'mage_style_' + skill.id, '§c[스킬] 지금 전직(자세)에서는 쓸 수 없는 스킬이에요.', 1200)
+        return 'blocked'
+      }
+      skill = rmg
     }
     var ctx = { source: 'key' }
     var base = String(skill.baseId || skill.id || '')
     var needTarget = (base === 'backstab') || (base === 'abyss_exec') || (skill.id === 'venom_flurry')
-    // 법사 — 마도서 단일 스킬(연쇄 섬전 · 아르카나 집중포 · 종말의 마도서)은 대상이 있어야 발동한다
-    if (skill.id === 'lightning_tome' || skill.id === 'meteor_fall_tome' || skill.id === 'thunder_storm_tome') needTarget = true
     if (needTarget) {
       var target = keyCastTarget(p, skill)
       if (!target) {
@@ -1960,5 +1948,5 @@
     })
   } catch (eReg8) { console.error(TAG + ' ServerEvents.tick 등록 실패: ' + eReg8) }
 
-  console.info(TAG + ' 로드 완료 — 직업 5종 기본 25종 + 자세 트리 25종(도적 단도/쌍도 · 전사 검방/대검 · 궁수 단궁/장궁 · 법사 지팡이/마도서 · 도사 부적/부채 · 총 50종 · RRPG 전용 · 스킬 탭 트리별 지정 키로만 발동 · 평타 자동 발동 없음)' )
+  console.info(TAG + ' 로드 완료 — 직업 4종 × 전직 8종 = 8트리 40종(수호기사/광전사 · 암살자/쌍검사 · 레인저/저격수 · 원소술사/성직자 · 성직자 마도서 트리 = 옛 도사 부적 스킬 5종 통합) · RRPG 전용 · 스킬 탭 트리별 지정 키로만 발동 · 평타 자동 발동 없음')
 })()

@@ -1272,21 +1272,13 @@
     }
     return 'staff'
   }
-  // 도사 현재 무기 자세(부적/부채) — RpgShamanStyle_Shared_v1.js 단일 출처
-  function shamanStyleNow() {
-    var SS = (typeof global !== 'undefined' && global) ? global.RpgShamanStyle : null
-    if (SS && typeof SS.styleOfPlayer === 'function') {
-      try { return String(SS.styleOfPlayer(mc ? mc.player : null) || 'talisman') } catch (eS0) {}
-    }
-    return 'talisman'
-  }
   // 현재 무기 트리 강조색 — 스킬 슬롯 림 색에만 쓰고 트리 뱃지 탭은 2026-12-23 제거
-  function skillTreeOf(jobNow, rStyle, wStyle, aStyle, mStyle, sStyle) {
-    if (jobNow === 'rogue') return { tag: (rStyle === 'dual') ? '쌍도' : '단도', accent: (rStyle === 'dual') ? (0xFFE58AFF | 0) : (0xFFE5484D | 0) }
-    if (jobNow === 'warrior') return { tag: (wStyle === 'greatsword') ? '대검' : '검방', accent: (wStyle === 'greatsword') ? (0xFFFF8C42 | 0) : (0xFFE7C96B | 0) }
-    if (jobNow === 'archer') return { tag: (aStyle === 'shortbow') ? '단궁' : '장궁', accent: (aStyle === 'shortbow') ? (0xFF78F5C4 | 0) : (0xFF24BAD0 | 0) }
-    if (jobNow === 'mage') return { tag: (mStyle === 'tome') ? '마도서' : '지팡이', accent: (mStyle === 'tome') ? (0xFFC29BFF | 0) : (0xFFFFB454 | 0) }
-    if (jobNow === 'shaman') return { tag: (sStyle === 'fan') ? '부채' : '부적', accent: (sStyle === 'fan') ? (0xFF2EE6A8 | 0) : (0xFF66E6C7 | 0) }
+  // 전직 8종 이름 (2026-12-24) — 수호기사/광전사 · 암살자/쌍검사 · 레인저/저격수 · 원소술사/성직자
+  function skillTreeOf(jobNow, rStyle, wStyle, aStyle, mStyle) {
+    if (jobNow === 'rogue') return { tag: (rStyle === 'dual') ? '쌍검사' : '암살자', accent: (rStyle === 'dual') ? (0xFFE58AFF | 0) : (0xFFE5484D | 0) }
+    if (jobNow === 'warrior') return { tag: (wStyle === 'greatsword') ? '광전사' : '수호기사', accent: (wStyle === 'greatsword') ? (0xFFFF8C42 | 0) : (0xFFE7C96B | 0) }
+    if (jobNow === 'archer') return { tag: (aStyle === 'shortbow') ? '레인저' : '저격수', accent: (aStyle === 'shortbow') ? (0xFF78F5C4 | 0) : (0xFF24BAD0 | 0) }
+    if (jobNow === 'mage') return { tag: (mStyle === 'tome') ? '성직자' : '원소술사', accent: (mStyle === 'tome') ? (0xFFC29BFF | 0) : (0xFFFFB454 | 0) }
     return null
   }
 
@@ -1650,8 +1642,7 @@
     var wStyle = (jobNow === 'warrior') ? warriorStyleNow() : ''
     var aStyle = (jobNow === 'archer') ? archerStyleNow() : ''
     var mStyle = (jobNow === 'mage') ? mageStyleNow() : ''
-    var sStyle = (jobNow === 'shaman') ? shamanStyleNow() : ''
-    var listStyle = (jobNow === 'rogue') ? rStyle : ((jobNow === 'warrior') ? wStyle : ((jobNow === 'archer') ? aStyle : ((jobNow === 'mage') ? mStyle : sStyle)))
+    var listStyle = (jobNow === 'rogue') ? rStyle : ((jobNow === 'warrior') ? wStyle : ((jobNow === 'archer') ? aStyle : ((jobNow === 'mage') ? mStyle : '')))
     var list = null
     try { list = S.forJob(st.job, listStyle) } catch (eL) { list = null }
     if (!list || list.length === 0) return null
@@ -1665,7 +1656,7 @@
       arr.push(sk)
       keys.push(keycapLabelOf(sk.id))
     }
-    var tree = skillTreeOf(jobNow, rStyle, wStyle, aStyle, mStyle, sStyle)
+    var tree = skillTreeOf(jobNow, rStyle, wStyle, aStyle, mStyle)
     return { list: arr, keyLabels: keys, tree: tree, accent: tree ? tree.accent : C.bronze, primed: primedSkillOf() }
   }
   function refreshHudSnap() {

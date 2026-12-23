@@ -1,37 +1,58 @@
 // kubejs/startup_scripts/RpgJob_Shared_v1.js
-// ⚔️ RRPG 직업 5종 — 공용 정의 + Lv.1 전용 장비·직업 초기화권 아이템 등록 (1단계 · 2026-12-21)
+// ⚔️ RRPG 직업 4종 — 공용 정의 + 전직 8종 · Lv.1 전용 장비·직업 초기화권 아이템 등록 (v2 · 2026-12-24)
 //
-//   · 전사 · 도적 · 궁수 · 법사 · 도사. KubejsRPG 의 직업 구성을 참고만 했고
-//     파일·수치는 복사하지 않았다 (그쪽 서버 스크립트는 배포본에 없음).
+//   · 기본 직업 4종: 전사 · 도적 · 궁수 · 법사. (2026-12-24 형락님 확정 — 도사(shaman) 제거)
+//   · 전직 8종 (기본 직업 하나당 2가지 — 왕도 판타지):
+//       전사  수호기사(검방) / 광전사(대검)
+//       도적  암살자(단도)   / 쌍검사(쌍도)
+//       궁수  레인저(단궁)   / 저격수(장궁)
+//       법사  원소술사(지팡이) / 성직자(마도서 · 힐/서포터)
+//   · 전직 해금 조건 (형락님 확정 2026-12-24): "전직은 20렙에 1번째 보스 잡고나서 할수있게할꺼야"
+//       RPG 레벨 Lv.20 이상 AND 1번째 보스(균사체 공포 기사왕) 처치 기록(raks_boss_cleared_spore_lord)
+//       → 조건이 안 되면 전직 선택 불가. 안내 문구: 'Lv.20 달성 + 1번째 보스 처치 후 전직 해금'
+//       보스 처치 기록은 RpgJob_Server_v1.js 가 여는 다리(global.RpgJob.srv.markBossCleared(p))로 저장한다.
+//   · 기존 도사(shaman)를 선택해 둔 플레이어 데이터는 RpgJob_Server_v1.js 가 법사(mage)로 자동 마이그레이션한다.
+//     옛 도사 장비·무기(shaman_talisman 등 6종 세트 · 커스텀 무기 19종)는 아이템을 유지하되 법사 전용으로 통합했다.
+//       shaman_talisman·부적검·주술봉·방울·염주·신장대 → 법사 성직자(마도서) 계열 자세
+//       부채 4종 → 법사 원소술사(지팡이) 계열 자세
 //   · 직업 효과·패시브·전용 장비 보정은 RRPG 차원(kubejs:rrpg)에서만 적용된다.
 //     생활 월드에서는 직업 보정이 빠지고 장비는 일반 장비 수준으로만 작동한다.
-//   · 직업은 처음 한 번만 고를 수 있다 — RRPG 안전지대(모험가 광장)에서 능력치 탭의
-//     직업 버튼으로 선택한다. Lv.1부터 가능.
-//   · 이미 직업이 있으면 능력치 탭에서 바꿀 수 없고, 직업 초기화권(kubejs:job_reset_ticket)을
+//   · 직업은 처음 한 번만 고를 수 있다 — RRPG 안전지대(모험가 광장)에서 능력치 탭의 직업 버튼으로 선택한다. Lv.1부터 가능.
+//     이미 직업이 있으면 능력치 탭에서 바꿀 수 없고, 직업 초기화권(kubejs:job_reset_ticket)을
 //     우클릭해 열리는 직업 선택 창에서만 바꿀 수 있다 (확정 시 초기화권 1개 소모).
 //     직업 변경 시 스탯 포인트는 무료 초기화된다.
 //     Lv.1 기본 무기(gear[0])만 직업마다 처음 전직할 때 한 번만 지급한다 (2026-12-23 · 파밍 방지).
 //     투구·갑옷·바지·신발·장신구는 등록·착용 제한용이며 직업 선택으로 지급하지 않는다.
-//   · 액티브 스킬·마나 소모 스킬은 2단계. 1단계는 직업 선택·패시브·Lv.1 장비·착용 제한.
-//     마나 풀·회복·표시·소모는 5개 직업 모두가 쓴다(2026-12-22 전 직업 스킬 마나 소모 통일).
+//   · 전직(advancement) 선택은 Lv.20 + 1번째 보스 처치 뒤에 능력치 탭의 [전직] 창에서 한다.
+//     고른 전직은 persistentData.raks_advancement 에 저장되고, 그 전직의 무기 자세(스타일)로 스킬 트리가 고정된다.
+//     전직을 아직 고르지 않았으면 지금처럼 주손 무기 자세를 따른다(법사는 성직자 전까지 기본 원소술사).
 //   · 새 모드는 추가하지 않는다. KubeJS + Better Combat(무기 모션) + Curios(장신구) +
 //     Combat Roll(도적 구르기 재충전 속성)만 쓴다. Iron's Spells 는 다시 넣지 않는다.
 //
-//   채널은 기존 rpg:request / rpg:state 를 공유한다 (act:'job', stat:직업ID).
+//   채널은 기존 rpg:request / rpg:state 를 공유한다 (act:'job'|'job_reset'|'advance').
 //   ※ startup 파일이라 바꾸면 게임을 "재시작"해야 적용됩니다.
 //   Rhino 규칙: var 만 · 화살표 함수/템플릿 금지.
 global.RpgJob = (function () {
-  var VERSION = 1
+  var VERSION = 2
   var DIM = 'kubejs:rrpg'
   var CHANGE_COOLDOWN_MS = 60 * 60 * 1000
   // 직업 초기화권 — 우클릭으로 직업 재선택 창을 열고, 확정할 때만 1개 소모한다.
   var RESET_ITEM = 'kubejs:job_reset_ticket'
   var RESET_CH = 'rpg:jobreset'          // 서버 → 클라 { act:'open'|'result', token, ok, msg, job }
 
+  // ── 전직(advancement) 해금 조건 · 저장 키 ────────────────────────
+  var ADV_UNLOCK_LEVEL = 20
+  var K_ADV = 'raks_advancement'         // persistentData string — 고른 전직 id
+  var BOSS_FLAG_SPORE_LORD = 'raks_boss_cleared_spore_lord'   // 1번째 보스(균사체 공포 기사왕) 처치 기록
+  var BOSS_FLAGS = { spore_lord: BOSS_FLAG_SPORE_LORD }
+  var ADV_UNLOCK_HINT = 'Lv.20 달성 + 1번째 보스 처치 후 전직 해금'
+  var K_LEVEL = 'raks_rpg_level'
+
   // 장비 부위 순서: 무기 · 투구 · 갑옷 · 바지 · 신발 · 장신구(charm)
   // armor: RRPG + 해당 직업 + 요구 레벨일 때 서버가 붙이는 방어력 (부위별)
   // weaponBonus: 같은 조건에서 서버가 더하는 공격력 (궁수는 투사체 피해에 더한다)
   //   2026-12-22 밸런스: 전사 3→2.4 · 도적 2.5→1.8 · 도사 3→4 (궁수 2 · 법사 4 유지) — docs/rpg-balance.md
+  //   2026-12-24 도사 제거 → 4직업. 옛 도사 방어구는 법사 보정(armor [1,1,1,1])을 받는다.
   var JOBS = [
     {
       id: 'warrior', label: '전사', role: '근접 · 탱커', color: 0xB03A2E,
@@ -39,6 +60,7 @@ global.RpgJob = (function () {
       passive: '최대 체력 +4 · 방패 착용 시 받는 피해 -15%',
       weapon: 'kubejs:warrior_sword', weaponName: '전사 검', weaponBonus: 2.4,
       armor: [2, 3, 2, 1],
+      advancements: ['guardian', 'berserker'],
       gear: ['kubejs:warrior_sword', 'kubejs:warrior_helmet', 'kubejs:warrior_chestplate',
         'kubejs:warrior_leggings', 'kubejs:warrior_boots', 'kubejs:warrior_charm'],
       gearNames: ['전사 검', '전사 투구', '전사 갑옷', '전사 바지', '전사 신발', '전사 부적']
@@ -49,6 +71,7 @@ global.RpgJob = (function () {
       passive: '치명타 10% (피해 +50%) · 구르기 재충전 +20%',
       weapon: 'kubejs:rogue_dagger', weaponName: '도적 단검', weaponBonus: 1.8,
       armor: [1, 2, 1, 1],
+      advancements: ['assassin', 'dualist'],
       gear: ['kubejs:rogue_dagger', 'kubejs:rogue_helmet', 'kubejs:rogue_chestplate',
         'kubejs:rogue_leggings', 'kubejs:rogue_boots', 'kubejs:rogue_charm'],
       gearNames: ['도적 단검', '도적 두건', '도적 가죽갑옷', '도적 바지', '도적 신발', '도적 부적']
@@ -59,6 +82,7 @@ global.RpgJob = (function () {
       passive: '거리 비례 투사체 피해 증가 (최대 +30%)',
       weapon: 'minecraft:bow', weaponName: '궁수 활', weaponBonus: 2,
       armor: [1, 3, 1, 1],
+      advancements: ['ranger', 'sniper'],
       gear: ['minecraft:bow', 'kubejs:archer_helmet', 'kubejs:archer_chestplate',
         'kubejs:archer_leggings', 'kubejs:archer_boots', 'kubejs:archer_charm'],
       gearNames: ['궁수 활', '궁수 모자', '궁수 갑옷', '궁수 바지', '궁수 신발', '궁수 부적']
@@ -69,24 +93,72 @@ global.RpgJob = (function () {
       passive: '지팡이 착용 시 최대 마나 +20',
       weapon: 'kubejs:mage_staff', weaponName: '법사 지팡이', weaponBonus: 4,
       armor: [1, 1, 1, 1],
+      advancements: ['elementalist', 'priest'],
       gear: ['kubejs:mage_staff', 'kubejs:mage_helmet', 'kubejs:mage_chestplate',
         'kubejs:mage_leggings', 'kubejs:mage_boots', 'kubejs:mage_charm'],
       gearNames: ['법사 지팡이', '법사 모자', '법사 로브', '법사 바지', '법사 신발', '법사 부적']
-    },
-    {
-      id: 'shaman', label: '도사', role: '지원 · 회복', color: 0xB7950B,
-      mainStats: '체력 · 행운',
-      passive: '파티원 근처 회복 오라',
-      weapon: 'kubejs:shaman_talisman', weaponName: '도사 부적검', weaponBonus: 4,
-      armor: [1, 2, 1, 1],
-      gear: ['kubejs:shaman_talisman', 'kubejs:shaman_helmet', 'kubejs:shaman_chestplate',
-        'kubejs:shaman_leggings', 'kubejs:shaman_boots', 'kubejs:shaman_charm'],
-      gearNames: ['도사 부적검', '도사 갓', '도사 도포', '도사 바지', '도사 신발', '도사 부적']
     }
   ]
 
+  // ── 전직 8종 — 기본 직업 하나당 2가지 (왕도 판타지 · 형락님 1번 확정) ──────
+  //   style 은 각 직업의 무기 자세(Rpg*Style_Shared_v1.js)와 1:1 로 맞물린다.
+  //   id 는 persistentData.raks_advancement 에 저장되는 값이다.
+  var ADVANCEMENTS = [
+    {
+      id: 'guardian', job: 'warrior', style: 'shield', label: '수호기사',
+      weapon: '검방', weaponDesc: '한손 검 + 방패', role: '근접 · 탱커/보호', color: 0xE7C96B,
+      desc: '방패 돌진 · 수호 회전베기 · 철벽 포효 — 파티를 지키는 방패 전사'
+    },
+    {
+      id: 'berserker', job: 'warrior', style: 'greatsword', label: '광전사',
+      weapon: '대검', weaponDesc: '양손 대검', role: '근접 · 폭딜', color: 0xFF8C42,
+      desc: '파쇄 도약 · 거인 횡베기 · 용암 일섬 — 화염과 함께 베는 대검 전사'
+    },
+    {
+      id: 'assassin', job: 'rogue', style: 'single', label: '암살자',
+      weapon: '단도', weaponDesc: '한손 단검', role: '근접 · 단일 암살', color: 0xE5484D,
+      desc: '암살 일격 · 그림자 잠행 · 심연의 단죄 — 한 명을 노리는 단도 암살자'
+    },
+    {
+      id: 'dualist', job: 'rogue', style: 'dual', label: '쌍검사',
+      weapon: '쌍도', weaponDesc: '양손 단검', role: '근접 · 연타 폭딜', color: 0xE58AFF,
+      desc: '쌍인 교차 · 그림자 선풍 · 심연의 쌍처형 — 두 자루로 몰아치는 쌍검사'
+    },
+    {
+      id: 'ranger', job: 'archer', style: 'shortbow', label: '레인저',
+      weapon: '단궁', weaponDesc: '짧은 활', role: '원거리 · 속사/기동', color: 0x78F5C4,
+      desc: '속사 연발 · 부채꼴 난사 · 바람의 환무 — 빠른 연사와 기동의 궁수'
+    },
+    {
+      id: 'sniper', job: 'archer', style: 'longbow', label: '저격수',
+      weapon: '장궁', weaponDesc: '긴 활', role: '원거리 · 저격/관통', color: 0x24BAD0,
+      desc: '관통 저격 · 폭풍 쌍시 · 성운 천공시 — 멀리서 꿰뚫는 저격수'
+    },
+    {
+      id: 'elementalist', job: 'mage', style: 'staff', label: '원소술사',
+      weapon: '지팡이', weaponDesc: '지팡이 · 광역/딜', role: '원거리 · 광역/딜', color: 0xFFB454,
+      desc: '대화염구 · 낙뢰 폭풍 · 천벌의 뇌우 — 원소로 광역을 불태우는 마법사'
+    },
+    {
+      id: 'priest', job: 'mage', style: 'tome', label: '성직자',
+      weapon: '마도서', weaponDesc: '마도서 · 힐/서포터', role: '원거리 · 힐/서포터', color: 0xC29BFF,
+      desc: '회복진 · 결계 · 정화의 부적 · 신수 등불 · 선인의 천궁 — 치유와 보호의 성직자'
+    }
+  ]
+
+  // ── 옛 도사 장비 — 도사 직업은 사라졌지만 이미 가진 아이템이 사라지지 않도록 등록만 유지하고
+  //    법사(mage) 전용 장비로 취급한다 (gearOf 가 법사 장비로 돌려준다). ──────────────
+  var LEGACY_SHAMAN = {
+    targetJob: 'mage',
+    gear: ['kubejs:shaman_talisman', 'kubejs:shaman_helmet', 'kubejs:shaman_chestplate',
+      'kubejs:shaman_leggings', 'kubejs:shaman_boots', 'kubejs:shaman_charm'],
+    gearNames: ['성직자 부적검', '성직자 관', '성직자 예복', '성직자 바지', '성직자 신발', '성직자 성물']
+  }
+
   function jobById(id) {
     var s = String(id || '')
+    // 옛 도사 저장값은 법사로 취급 (실제 저장 마이그레이션은 RpgJob_Server_v1.js)
+    if (s === 'shaman') s = 'mage'
     for (var i = 0; i < JOBS.length; i++) {
       if (JOBS[i].id === s) return JOBS[i]
     }
@@ -101,16 +173,142 @@ global.RpgJob = (function () {
         if (JOBS[i].gear[j] === s && s !== 'minecraft:bow') return { job: JOBS[i], slot: j }
       }
     }
+    var mage = null
+    for (var m = 0; m < JOBS.length; m++) if (JOBS[m].id === LEGACY_SHAMAN.targetJob) mage = JOBS[m]
+    if (mage) {
+      for (var k = 0; k < LEGACY_SHAMAN.gear.length; k++) {
+        if (LEGACY_SHAMAN.gear[k] === s) return { job: mage, slot: k, legacyShaman: true }
+      }
+    }
     return null
   }
+
+  // ── 전직 조회 ────────────────────────────────────────────────────
+  function advById(id) {
+    var s = String(id || '')
+    if (!s) return null
+    for (var i = 0; i < ADVANCEMENTS.length; i++) {
+      if (ADVANCEMENTS[i].id === s) return ADVANCEMENTS[i]
+    }
+    return null
+  }
+  function advancementsForJob(jobId) {
+    var out = []
+    var j = String(jobId || '')
+    for (var i = 0; i < ADVANCEMENTS.length; i++) {
+      if (ADVANCEMENTS[i].job === j) out.push(ADVANCEMENTS[i])
+    }
+    return out
+  }
+  function advOfJobStyle(jobId, style) {
+    var j = String(jobId || '')
+    var st = String(style || '')
+    for (var i = 0; i < ADVANCEMENTS.length; i++) {
+      if (ADVANCEMENTS[i].job === j && ADVANCEMENTS[i].style === st) return ADVANCEMENTS[i]
+    }
+    return null
+  }
+  function styleOfAdv(id) {
+    var a = advById(id)
+    return a ? a.style : ''
+  }
+  function advLabelOf(jobId, style) {
+    var a = advOfJobStyle(jobId, style)
+    return a ? a.label : ''
+  }
+
+  // ── 보스 처치 기록 (PlayerPersisted 불리언) ────────────────────────
+  //   · 키: raks_boss_cleared_spore_lord (RpgBossSpore 가 나중에 세팅할 수 있는 공용 브리지)
+  //   · RpgBossSpore_Server_v1.js 쪽에서 승리 처리 때 각 승리자에게
+  //       global.RpgJob.srv.markBossCleared(winner)        // 기본 = spore_lord
+  //     를 부르면 된다. (또는 persistentData.putBoolean(global.RpgJob.BOSS_FLAG_SPORE_LORD, true))
+  function bossFlagKey(key) {
+    var k = String(key === undefined || key === null || key === '' ? 'spore_lord' : key)
+    if (BOSS_FLAGS[k]) return BOSS_FLAGS[k]
+    if (k.indexOf('raks_boss_cleared_') === 0) return k
+    return 'raks_boss_cleared_' + k
+  }
+  function readBool(data, key) {
+    if (!data || !key) return false
+    try { if (typeof data.getBoolean === 'function') return !!data.getBoolean(key) } catch (e0) {}
+    try { if (typeof data.getInt === 'function' && Number(data.getInt(key)) > 0) return true } catch (e1) {}
+    try { if (typeof data.getByte === 'function' && Number(data.getByte(key)) !== 0) return true } catch (e2) {}
+    try {
+      var s = ''
+      if (typeof data.getString === 'function') s = String(data.getString(key) || '')
+      if (s === '1' || s === 'true' || s === 'TRUE') return true
+    } catch (e3) {}
+    try { var v = data[key]; if (v === true || v === 1 || v === '1' || v === 'true') return true } catch (e4) {}
+    return false
+  }
+  function hasBossCleared(p, key) {
+    if (!p) return false
+    var flag = bossFlagKey(key)
+    try { if (p.persistentData && readBool(p.persistentData, flag)) return true } catch (e0) {}
+    return false
+  }
+  function isBossClearedSporeLord(p) {
+    return hasBossCleared(p, 'spore_lord')
+  }
+
+  // ── RPG 레벨 읽기 (서버 persistentData 우선 · 클라이언트는 rpg:state 값) ──
+  function levelOfPlayer(p) {
+    var lv = 0
+    try { if (p && p.persistentData) lv = Math.floor(Number(p.persistentData.getInt(K_LEVEL))) } catch (e0) {}
+    if (!(lv >= 1)) {
+      try {
+        var RL = (typeof global !== 'undefined' && global) ? global.RpgLevel : null
+        if (RL && RL.cli && typeof RL.cli.state === 'function') {
+          var st = RL.cli.state()
+          if (st && st.level) lv = Math.floor(Number(st.level))
+        }
+      } catch (e1) {}
+    }
+    if (!(lv >= 1)) lv = 1
+    return lv
+  }
+  function isAdvUnlocked(p, level) {
+    var lv = (level === undefined || level === null) ? levelOfPlayer(p) : Math.floor(Number(level) || 1)
+    if (lv < ADV_UNLOCK_LEVEL) return false
+    return isBossClearedSporeLord(p)
+  }
+
+  // ── 고른 전직 조회 — 서버(persistentData) · 클라(rpg:state.adv) 모두 지원 ──
+  function advancementOf(p) {
+    var id = ''
+    try {
+      var RL0 = (typeof global !== 'undefined' && global) ? global.RpgLevel : null
+      if (RL0 && RL0.cli && typeof RL0.cli.state === 'function') {
+        var st0 = RL0.cli.state()
+        if (st0 && st0.adv) id = String(st0.adv || '')
+      }
+    } catch (e0) {}
+    if (!id) {
+      try { if (p && p.persistentData) id = String(p.persistentData.getString(K_ADV) || '') } catch (e1) {}
+    }
+    var a = advById(id)
+    return a || null
+  }
+  // 플레이어가 고른 전직의 무기 자세. 그 직업의 전직이 아니거나 고른 적이 없으면 ''.
+  function chosenStyleOf(p, jobId) {
+    var a = advancementOf(p)
+    if (!a) return ''
+    var j = String(jobId || '')
+    if (j && a.job !== j) return ''
+    return a.style
+  }
+
   // 전 직업 공용 마나 최대치: 기본 100 + 레벨당 2 (+ 법사 지팡이 +20 · 부적 회복 +50% 보정은 서버가 더한다)
   function manaMax(level) {
     return 100 + Math.max(1, Math.floor(Number(level) || 1)) * 2
   }
-  // 2026-12-22: 전 직업(전사·도적·궁수·법사·도사)이 마나를 보유·회복·소모한다. 직업이 있어야 마나를 쓴다.
+  // 2026-12-22: 전 직업(전사·도적·궁수·법사)이 마나를 보유·회복·소모한다. 직업이 있어야 마나를 쓴다.
   function usesMana(jobId) {
     return !!jobById(jobId)
   }
+
+  // 서버 다리 그릇 — RpgJob_Server_v1.js 가 markBossCleared · setAdvancement 등을 채운다
+  var srv = {}
 
   return {
     VERSION: VERSION,
@@ -118,11 +316,31 @@ global.RpgJob = (function () {
     CHANGE_COOLDOWN_MS: CHANGE_COOLDOWN_MS,
     RESET_ITEM: RESET_ITEM,
     RESET_CH: RESET_CH,
+    ADV_UNLOCK_LEVEL: ADV_UNLOCK_LEVEL,
+    K_ADV: K_ADV,
+    BOSS_FLAG_SPORE_LORD: BOSS_FLAG_SPORE_LORD,
+    BOSS_FLAGS: BOSS_FLAGS,
+    ADV_UNLOCK_HINT: ADV_UNLOCK_HINT,
     JOBS: JOBS,
+    ADVANCEMENTS: ADVANCEMENTS,
+    LEGACY_SHAMAN: LEGACY_SHAMAN,
     jobById: jobById,
     gearOf: gearOf,
+    advById: advById,
+    advancementsForJob: advancementsForJob,
+    advOfJobStyle: advOfJobStyle,
+    styleOfAdv: styleOfAdv,
+    advLabelOf: advLabelOf,
+    bossFlagKey: bossFlagKey,
+    hasBossCleared: hasBossCleared,
+    isBossClearedSporeLord: isBossClearedSporeLord,
+    levelOfPlayer: levelOfPlayer,
+    isAdvUnlocked: isAdvUnlocked,
+    advancementOf: advancementOf,
+    chosenStyleOf: chosenStyleOf,
     manaMax: manaMax,
-    usesMana: usesMana
+    usesMana: usesMana,
+    srv: srv
   }
 })()
 
@@ -169,9 +387,36 @@ global.RpgJob = (function () {
           try { b.displayName(name) } catch (e1) {}
           try { b.maxStackSize(1) } catch (e2) {}
           try { b.rarity('uncommon') } catch (e3) {}
-          // 툴팁 하단의 '전용 직업 · Lv.1 · 보정은 RRPG 차원에서만' 로어는 없앴다 —
-          // 전용 직업·필요 레벨은 등급 카드 상단 표가 보여 준다.
         }
+      }
+      // ── 옛 도사 장비 6종 등록 유지 — 이미 가진 아이템이 사라지지 않게 (법사 전용으로 통합) ──
+      try {
+        var LS = J.LEGACY_SHAMAN
+        for (var ls = 0; ls < LS.gear.length; ls++) {
+          try {
+            var lfId = LS.gear[ls]
+            var lid = lfId.substring('kubejs:'.length)
+            var lb = null
+            if (ls >= 1 && ls <= 4) {
+              lb = event.create(lid, ARMOR_TYPES[ls - 1])
+              try {
+                var AM2 = Java.loadClass('net.minecraft.world.item.ArmorMaterials')
+                if (AM2 && AM2.LEATHER) lb.material(AM2.LEATHER)
+              } catch (eLMat) {}
+              try { lb.maxDamage(300) } catch (eLDur1) {}
+            } else {
+              lb = event.create(lid)
+              try { lb.maxDamage(300) } catch (eLDur2) {}
+            }
+            try { lb.displayName(LS.gearNames[ls]) } catch (eLN1) {}
+            try { lb.maxStackSize(1) } catch (eLN2) {}
+            try { lb.rarity('uncommon') } catch (eLN3) {}
+          } catch (eLItem) {
+            console.error('[RPG직업] 옛 도사 장비 등록 실패 ' + LS.gear[ls] + ': ' + eLItem)
+          }
+        }
+      } catch (eLegacy) {
+        console.error('[RPG직업] 옛 도사 장비 등록 실패: ' + eLegacy)
       }
       // ── 직업 초기화권 — 우클릭으로 직업 재선택 창을 여는 소모품 ──
       //   창을 닫거나 취소하면 소모되지 않고, 새 직업을 확정할 때만 서버가 1개 차감한다.
@@ -182,8 +427,8 @@ global.RpgJob = (function () {
         }
         try { ticket.maxStackSize(16) } catch (eTs) {}
         try { ticket.rarity('epic') } catch (eTr) {}
-        var ticketTip = '우클릭으로 직업 선택 창을 엽니다.\n' +
-          '새 직업을 확정하면 직업 초기화권 1개가 소모됩니다.\n' +
+        var ticketTip = '우클릭으로 직업 선택 창을 엽니다.\\n' +
+          '새 직업을 확정하면 직업 초기화권 1개가 소모됩니다.\\n' +
           '창을 닫거나 취소하면 소모되지 않습니다.'
         try { ticket.tooltip(Text.of(ticketTip)) } catch (eTt1) {
           try { ticket.tooltip(ticketTip) } catch (eTt2) {}

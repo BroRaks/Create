@@ -208,6 +208,7 @@
   function jobIdOf(p) {
     var s = ''
     try { s = String(p.persistentData.getString(K_JOB) || '') } catch (e) {}
+    if (s === 'shaman') s = 'mage'   // 옛 도사 저장값 → 법사 (전직 8종 개편)
     return s
   }
   function levelOf(p) {

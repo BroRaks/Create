@@ -1490,5 +1490,5 @@
     }
   } catch (eSrv) { warnOnce('srv', eSrv) }
 
-  if (typeof console !== 'undefined') console.info(TAG + ' 로드 완료 — 상위 스킬 15종(Lv.10·20·30 · 궁극기 5종) · 지형 파괴 없음 · MobEffect ' + (EffectOk ? 'OK' : '미로딩(폴백)'))
+  if (typeof console !== 'undefined') console.info(TAG + ' 로드 완료 — 상위 스킬(Lv.10·20·30 · 8전직 트리 · 트리별 궁극기) · 지형 파괴 없음 · MobEffect ' + (EffectOk ? 'OK' : '미로딩(폴백)'))
 })()

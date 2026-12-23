@@ -114,6 +114,7 @@
   function jobIdOf(p) {
     var s = ''
     try { s = String(p.persistentData.getString(K_JOB) || '') } catch (e) {}
+    if (s === 'shaman') s = 'mage'
     return J.jobById(s) ? s : ''
   }
   function levelOf(p) {
@@ -169,16 +170,7 @@
     if (jobId === 'warrior') return S.forJob('warrior', warriorStyleOf(p))
     if (jobId === 'archer') return S.forJob('archer', archerStyleOf(p))
     if (jobId === 'mage') return S.forJob('mage', mageStyleOf(p))
-    if (jobId === 'shaman') return S.forJob('shaman', shamanStyleOf(p))
     return S.forJob(jobId)
-  }
-  // 도사 자세(부적/부채) — RpgShamanStyle_Shared_v1.js 단일 출처
-  function shamanStyleOf(p) {
-    var SS = (typeof global !== 'undefined' && global) ? global.RpgShamanStyle : null
-    if (SS && typeof SS.styleOfPlayer === 'function') {
-      try { return SS.styleOfPlayer(p) } catch (eS0) {}
-    }
-    return 'talisman'
   }
   // 법사 자세(지팡이/마도서) — RpgMageStyle_Shared_v1.js 단일 출처
   function mageStyleOf(p) {
@@ -212,8 +204,7 @@
       rogueStyle: (jobId === 'rogue') ? rogueStyleOf(p) : '',
       warriorStyle: (jobId === 'warrior') ? warriorStyleOf(p) : '',
       archerStyle: (jobId === 'archer') ? archerStyleOf(p) : '',
-      mageStyle: (jobId === 'mage') ? mageStyleOf(p) : '',
-      shamanStyle: (jobId === 'shaman') ? shamanStyleOf(p) : ''
+      mageStyle: (jobId === 'mage') ? mageStyleOf(p) : ''
     }
     // 스킬 슬롯 5칸 (Lv.1·5·10·20·30) — s0..s4 · sNrem(남은 ms) · sNcd(총 쿨타임 ms)
     var slotsN = 5
@@ -245,9 +236,8 @@
       var wstyle = (jobId === 'warrior') ? warriorStyleOf(p) : ''
       var astyle = (jobId === 'archer') ? archerStyleOf(p) : ''
       var mstyle = (jobId === 'mage') ? mageStyleOf(p) : ''
-      var sstyle = (jobId === 'shaman') ? shamanStyleOf(p) : ''
       var list = skillListOf(p, jobId)
-      sig += '|' + rstyle + '|' + wstyle + '|' + astyle + '|' + mstyle + '|' + sstyle
+      sig += '|' + rstyle + '|' + wstyle + '|' + astyle + '|' + mstyle
       var i, n = list.length < 5 ? list.length : 5
       for (i = 0; i < n; i++) sig += '|' + cooldownEndOf(p, list[i])
     }

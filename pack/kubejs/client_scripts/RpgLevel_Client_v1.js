@@ -87,10 +87,18 @@
           job: '',
           mana: Math.max(0, Math.floor(nbtNum(d, 'mana', 0))),
           manaMax: Math.max(0, Math.floor(nbtNum(d, 'manaMax', 0))),
-          jobCooldownMin: Math.max(0, Math.floor(nbtNum(d, 'jobCooldownMin', 0)))
+          jobCooldownMin: Math.max(0, Math.floor(nbtNum(d, 'jobCooldownMin', 0))),
+          adv: '',
+          advUnlocked: nbtNum(d, 'advUnlocked', 0) !== 0,
+          bossCleared: nbtNum(d, 'bossCleared', 0) !== 0
         }
         try { myState.job = String(d.getString('job') || '') } catch (eJob) {
           try { myState.job = String(d.job || '') } catch (eJob2) {}
+        }
+        try {
+          myState.adv = String(d.getString('adv') || '')
+        } catch (eAdv) {
+          try { myState.adv = String(d.adv || '') } catch (eAdv2) {}
         }
       } catch (e) { logOnce('state', e) }
     })

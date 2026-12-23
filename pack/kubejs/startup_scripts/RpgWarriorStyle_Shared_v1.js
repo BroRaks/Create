@@ -34,6 +34,8 @@ global.RpgWarriorStyle = (function () {
   var STYLE_GREATSWORD = 'greatsword'
   var STYLES = [STYLE_SHIELD, STYLE_GREATSWORD]
   var LABELS = { shield: '검방', greatsword: '대검' }
+  // 전직 이름 — 수호기사(검방) / 광전사(대검)
+  var ADV_LABELS = { shield: '수호기사', greatsword: '광전사' }
   var TREE_IDS = { shield: 'warrior_shield', greatsword: 'warrior_greatsword' }
   var BASE_IDS = ['shield_rush', 'whirl_slash', 'earth_shatter', 'iron_roar', 'lava_cleave']
   var GREATSWORD_SUFFIX = '_greatsword'
@@ -135,7 +137,20 @@ global.RpgWarriorStyle = (function () {
     }
     return { main: main, off: off }
   }
+  // 고른 전직(수호기사 shield / 광전사 greatsword)이 있으면 무기와 무관하게 그 전직의 자세를 쓴다 (전직 8종 · 2026-12-24)
+  function advStyleOf(p) {
+    var J = (typeof global !== 'undefined' && global) ? global.RpgJob : null
+    if (J && typeof J.chosenStyleOf === 'function') {
+      try {
+        var s = String(J.chosenStyleOf(p, 'warrior') || '')
+        if (s === STYLE_SHIELD || s === STYLE_GREATSWORD) return s
+      } catch (e0) {}
+    }
+    return ''
+  }
   function styleOfPlayer(p) {
+    var adv = advStyleOf(p)
+    if (adv) return adv
     var ids = handIdsOfPlayer(p)
     return styleOfHands(ids.main, ids.off)
   }
@@ -232,6 +247,9 @@ global.RpgWarriorStyle = (function () {
     STYLE_GREATSWORD: STYLE_GREATSWORD,
     STYLES: STYLES,
     LABELS: LABELS,
+    ADV_LABELS: ADV_LABELS,
+    advStyleOf: advStyleOf,
+    advLabelOf: function (style) { var s = String(style || STYLE_SHIELD); return ADV_LABELS[s] || ADV_LABELS[STYLE_SHIELD] },
     TREE_IDS: TREE_IDS,
     BASE_IDS: BASE_IDS,
     GREATSWORD_SUFFIX: GREATSWORD_SUFFIX,

@@ -196,7 +196,8 @@
   function jobIdOf(p) {
     var s = ''
     try { s = String(p.persistentData.getString('raks_job') || '') } catch (e) {}
-    return s === 'warrior' || s === 'rogue' || s === 'archer' || s === 'mage' || s === 'shaman' ? s : ''
+    if (s === 'shaman') s = 'mage'
+    return s === 'warrior' || s === 'rogue' || s === 'archer' || s === 'mage' ? s : ''
   }
   function collectInto(src, out) {
     if (!src) return

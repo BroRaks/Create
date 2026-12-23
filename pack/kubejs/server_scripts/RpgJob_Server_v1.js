@@ -6,7 +6,7 @@
 //         kubejs/client_scripts/Menu_Client_v1.js (능력치 탭 직업 선택 UI)
 //
 // ── 1단계 범위 ───────────────────────────────────────────────────
-//   · 전사·도적·궁수·법사·도사 선택/변경, 패시브 5종, Lv.1 전용 장비
+//   · 전사·도적·궁수·법사 4직업 선택/변경 + 전직 8종(수호기사/광전사·암살자/쌍검사·레인저/저격수·원소술사/성직자), Lv.1 전용 장비
 //     (무기만 지급 · 투구·갑옷·바지·신발·장신구는 미지급)와 착용 제한.
 //     2026-12-23 형락님: "직업선택하면 기본장비 무기만줘" — 기본 장비 중 무기 1종만 지급한다.
 //   · 액티브 스킬은 2단계. 마나는 5개 직업 모두가 쓰고, RRPG 안에서만 표시·회복한다.
@@ -26,7 +26,7 @@
 //   궁수: 투사체 피해 거리 비례 +1%/블록 (최대 +30%) · 궁수 활 보너스 +2
 //   마나(전 직업 공통): 최대 100+레벨×2 · RRPG에서만 표시·회복(초당 2 · 부적 +50%)
 //   법사: 지팡이 착용 시 최대 마나 +20
-//   도사: 회복 오라 — 12블록 안 파티원(본인 포함) 2초마다 1 회복 (부적 시 1.5)
+//   (2026-12-24 도사 제거 — 회복은 법사 성직자 전직의 회복진 스킬로 통합)
 //
 // ── 저장 (플레이어 persistentData) ───────────────────────────────
 //   raks_job / raks_job_change_at(ms, long) / raks_job_mana / raks_job_gear_<직업>
@@ -51,6 +51,9 @@
   var K_CHANGE_AT = 'raks_job_change_at'
   var K_MANA = 'raks_job_mana'
   var K_LEVEL = 'raks_rpg_level'
+  var K_ADV = J.K_ADV || 'raks_advancement'
+  var ADV_UNLOCK_LEVEL = J.ADV_UNLOCK_LEVEL || 20
+  var ADV_UNLOCK_HINT = J.ADV_UNLOCK_HINT || 'Lv.20 달성 + 1번째 보스 처치 후 전직 해금'
   var K_SKILL_CD_PREFIX = 'raks_skill_cd_'
   var STAT_KEYS = ['raks_rpg_str', 'raks_rpg_vit', 'raks_rpg_agi', 'raks_rpg_luk']
   var RESET_ITEM = J.RESET_ITEM || 'kubejs:job_reset_ticket'
@@ -235,9 +238,47 @@
   }
 
   // ── 플레이어 직업 상태 ───────────────────────────────────────────
+  // 2026-12-24 도사(shaman) 제거 — 기존 도사를 골라 둔 플레이어 데이터는 법사(mage)로 자동 마이그레이션한다.
+  //   · raks_job 'shaman' → 'mage' (원래 값은 raks_job_migrated_from 에 남긴다)
+  //   · 스킬 쿨타임 초기화 · 법사 Lv.1 기본 무기 1회 지급(법사 장비 지급 기록이 없을 때만) · 고른 전직 초기화
+  function migrateJobIfNeeded(p) {
+    if (!p) return false
+    var raw = ''
+    try { raw = String(p.persistentData.getString(K_JOB) || '') } catch (e0) { return false }
+    if (raw !== 'shaman') return false
+    var migrated = false
+    try {
+      p.persistentData.putString(K_JOB, 'mage')
+      p.persistentData.putString('raks_job_migrated_from', 'shaman')
+      p.persistentData.putLong('raks_job_migrated_at', Date.now())
+      p.persistentData.putString(K_ADV, '')
+      migrated = true
+    } catch (e1) { warnOnce('migrate_shaman', e1) }
+    clearSkillCooldowns(p)
+    var mage = J.jobById('mage')
+    var gkey = 'raks_job_gear_mage'
+    var had = 0
+    try { had = Number(p.persistentData.getInt(gkey)) } catch (e2) {}
+    if (mage && !(had > 0)) {
+      try {
+        grantStarterWeapon(p, mage)
+        p.persistentData.putInt(gkey, 1)
+      } catch (e3) { warnOnce('migrate_grant', e3) }
+    }
+    try {
+      tell(p, '§e[RPG직업] 도사 직업이 법사로 통합되어 법사로 전환됐어요. (옛 도사 무기·장비는 법사 전용으로 계속 쓸 수 있어요 · 성직자 전직은 마도서 자세)')
+    } catch (e4) {}
+    applyJob(p, true)
+    resyncLevelState(p)
+    return migrated
+  }
   function jobIdOf(p) {
     var s = ''
     try { s = String(p.persistentData.getString(K_JOB) || '') } catch (e) {}
+    if (s === 'shaman') {
+      migrateJobIfNeeded(p)
+      return 'mage'
+    }
     return J.jobById(s) ? s : ''
   }
   function levelOf(p) {
@@ -360,6 +401,7 @@
   var APPLIED = {}
   function applyJob(p, force) {
     if (!p || !isPlayerLike(p)) return
+    migrateJobIfNeeded(p)
     var jobId = jobIdOf(p)
     var job = J.jobById(jobId)
     var inRrpg = entityDimId(p) === DIM
@@ -398,10 +440,6 @@
       if (jobId === 'rogue') rollBonus = 0.2
       // 무기 레벨 보정 — KubejsRPG gear_curve weapon(40+6L)을 정규화해 직업 무기 보너스에 더한다
       if (weaponOk && jobId !== 'archer') atkBonus = job.weaponBonus + R.weaponCurveBonus(levelOf(p), job.weaponBonus)
-      // 2026-12-22 밸런스: 도사 기본 부적검(shaman_talisman)은 일반 아이템이라 공격속도 모디파이어가 없어
-      //   맨손과 같은 4.0(초당 4회)로 계산됐다 → Lv.1 평타 DPS 가 다른 직업을 앞질렀다.
-      //   RRPG 에서 도사가 이 부적검을 들었을 때만 공격속도를 2.0(기준 4.0 − 2.0)으로 맞춘다.
-      if (weaponOk && jobId === 'shaman' && stackId(eq.weapon) === 'kubejs:shaman_talisman') spdBonus = -2.0
     }
 
     var sig = (inRrpg ? 'rrpg' : 'life') + '|' + jobId + '|' + hpBonus + '|' + atkBonus +
@@ -596,6 +634,10 @@
     return false
   }
   function setJob(p, jobId, opts) {
+    if (jobId === 'shaman') {
+      tell(p, '§c[RPG직업] 도사는 없어졌어요. 직업은 전사 · 도적 · 궁수 · 법사 4종이에요.')
+      return false
+    }
     var job = J.jobById(jobId)
     var force = !!(opts && opts.force)
     var ticket = !!(opts && opts.ticket)
@@ -622,6 +664,7 @@
     try {
       p.persistentData.putString(K_JOB, jobId)
       p.persistentData.putLong(K_CHANGE_AT, Date.now())
+      p.persistentData.putString(K_ADV, '')   // 직업이 바뀌면 전직도 초기화한다
     } catch (e1) { warnOnce('save_job', e1) }
     // 직업 변경 시 스탯 무료 초기화 + 스킬 쿨타임 초기화 (RpgLevel 이 즉시 다시 동기화한다)
     if (cur && jobId) {
@@ -739,7 +782,90 @@
     } catch (e4) { warnOnce('reset_open', e4) }
   }
 
-  // ── 파티원 목록 (도사 오라용 — RpgLevel_Server 와 같은 방식) ──────
+  // ── 전직 8종 (advancement) — 해금 조건: Lv.20 이상 AND 1번째 보스(균사체 공포 기사왕) 처치 기록 ────
+  //   · 저장: persistentData.raks_advancement (전직 id)
+  //   · 보스 처치 기록: persistentData.raks_boss_cleared_spore_lord (PlayerPersisted 불리언)
+  //     RpgBossSpore_Server_v1.js 가 승리 처리 때 global.RpgJob.srv.markBossCleared(winner) 를 부르면 된다.
+  function chosenAdvIdOf(p) {
+    var id = ''
+    try { id = String(p.persistentData.getString(K_ADV) || '') } catch (e0) {}
+    var a = J.advById(id)
+    if (!a) return ''
+    if (a.job !== jobIdOf(p)) return ''
+    return a.id
+  }
+  function advBlockReason(p, adv) {
+    var jobId = jobIdOf(p)
+    if (!jobId) return '직업을 먼저 선택해 주세요.'
+    if (!adv) return '그런 전직은 없어요.'
+    if (adv.job !== jobId) return '지금 직업(' + (J.jobById(jobId) ? J.jobById(jobId).label : jobId) + ')의 전직이 아니에요.'
+    var lv = levelOf(p)
+    if (lv < ADV_UNLOCK_LEVEL) return ADV_UNLOCK_HINT + ' (현재 Lv.' + lv + ' · Lv.' + ADV_UNLOCK_LEVEL + ' 필요)'
+    if (!J.hasBossCleared(p, 'spore_lord')) return ADV_UNLOCK_HINT + ' (1번째 보스 처치 기록 없음)'
+    return ''
+  }
+  function setAdvancement(p, advId, opts) {
+    var force = !!(opts && opts.force)
+    var jobId = jobIdOf(p)
+    if (advId === 'none' || advId === '') {
+      if (!jobId) return false
+      try { p.persistentData.putString(K_ADV, '') } catch (e0) {}
+      clearSkillCooldowns(p)
+      applyJob(p, true)
+      resyncLevelState(p)
+      tell(p, '§e[RPG직업] 전직을 해제했어요. 이제 주손 무기 자세를 따라요.')
+      return true
+    }
+    var adv = J.advById(advId)
+    if (!force) {
+      var why = advBlockReason(p, adv)
+      if (why) {
+        tell(p, '§c[RPG직업] ' + why)
+        return false
+      }
+    } else {
+      if (!adv) return false
+      if (adv.job !== jobId) { tell(p, '§c[RPG직업] 지금 직업의 전직이 아니에요.'); return false }
+    }
+    var cur = chosenAdvIdOf(p)
+    if (cur === adv.id) {
+      tell(p, '§e[RPG직업] 이미 ' + adv.label + ' 전직이에요.')
+      return false
+    }
+    try { p.persistentData.putString(K_ADV, adv.id) } catch (e1) { warnOnce('save_adv', e1); return false }
+    clearSkillCooldowns(p)
+    applyJob(p, true)
+    resyncLevelState(p)
+    tell(p, '§6[RPG직업] 전직 완료 — ' + adv.label + ' §7(' + adv.weapon + ' · ' + adv.role + ')')
+    tell(p, '§7' + adv.desc)
+    return true
+  }
+  // ── 공용 브리지 — RpgBossSpore 등 다른 서버 스크립트가 부른다 ──────────────
+  try {
+    if (J.srv) {
+      // RpgBossSpore_Server_v1.js 승리 처리에서 각 승리자에게 호출:
+      //   global.RpgJob.srv.markBossCleared(winner)                // 기본 = 1번째 보스(spore_lord)
+      //   global.RpgJob.srv.markBossCleared(winner, 'spore_lord')  // 키 명시
+      J.srv.markBossCleared = function (p, key) {
+        if (!p) return false
+        var flag = J.bossFlagKey(key)
+        try { p.persistentData.putBoolean(flag, true); return true } catch (e0) {}
+        return false
+      }
+      J.srv.setBossCleared = J.srv.markBossCleared
+      J.srv.hasBossCleared = function (p, key) { return J.hasBossCleared(p, key) }
+      J.srv.isAdvUnlocked = function (p) { return J.isAdvUnlocked(p, levelOf(p)) }
+      J.srv.advancementOf = chosenAdvIdOf
+      J.srv.setAdvancement = setAdvancement
+      J.srv.migrateJob = migrateJobIfNeeded
+      J.srv.chosenStyleOf = function (p) {
+        var a = J.advById(chosenAdvIdOf(p))
+        return a ? a.style : ''
+      }
+    }
+  } catch (eSrv) { console.error(TAG + ' srv 브리지 채우기 실패: ' + eSrv) }
+
+  // ── 파티원 목록 (RpgLevel_Server 와 같은 방식) ──────
   function partyMemberUuids(p) {
     var out = []
     if (!FTBTeamsAPI) return out
@@ -773,7 +899,7 @@
     return out
   }
 
-  // ── 1초 점검: 보정 재적용 · 마나 회복 · 도사 오라 ─────────────────
+  // ── 1초 점검: 보정 재적용 · 마나 회복 ─────────────────
   var tickCount = 0
   function onTick(server) {
     var players = playersOf(server)
@@ -798,28 +924,6 @@
         var cur = manaOf(p)
         if (cur < maxMana) setMana(p, Math.min(maxMana, cur + regen))
         else if (cur > maxMana) setMana(p, maxMana)
-      }
-      // 도사 회복 오라 — 2초마다, 12블록 안 파티원(본인 포함)
-      if (jobId === 'shaman' && tickCount % 40 === 0) {
-        var heal = charmOk ? 1.5 : 1.0
-        var members = partyMemberUuids(p)
-        var myUuid = uuidStr(p)
-        for (var j = 0; j < players.length; j++) {
-          var q = players[j]
-          if (!q || !isPlayerLike(q)) continue
-          if (entityDimId(q) !== DIM) continue
-          var qu = uuidStr(q)
-          if (qu !== myUuid && members.indexOf(qu) < 0) continue
-          var dx = Number(q.x) - Number(p.x)
-          var dy = Number(q.y) - Number(p.y)
-          var dz = Number(q.z) - Number(p.z)
-          if (dx * dx + dy * dy + dz * dz > 12 * 12) continue
-          try {
-            var hp = Number(q.getHealth())
-            var maxHp = Number(q.getMaxHealth())
-            if (hp > 0 && hp < maxHp) q.setHealth(Math.min(maxHp, hp + heal))
-          } catch (eHeal) {}
-        }
       }
     }
   }
@@ -929,6 +1033,10 @@
           handleResetConfirm(p, nbtStr(data, 'stat'), nbtStr(data, 'token'))
           return
         }
+        if (act === 'advance') {
+          setAdvancement(p, nbtStr(data, 'stat'), null)
+          return
+        }
       })
     })
   } catch (eReg1) { console.error(TAG + ' NetworkEvents.dataReceived 등록 실패: ' + eReg1) }
@@ -990,14 +1098,40 @@
             try { jobId = String(SArg.getString(ctx, 'job') || '') } catch (e2) {}
             if (jobId === 'none') jobId = ''
             if (jobId && !J.jobById(jobId)) {
-              tell(p, '§c[RPG직업] warrior · rogue · archer · mage · shaman · none 중 하나예요.')
+              tell(p, '§c[RPG직업] warrior · rogue · archer · mage · none 중 하나예요. (도사는 없어졌어요)')
               return 0
             }
             return setJob(p, jobId, { force: true, noGrant: true }) ? 1 : 0
           })))
       event.register(root)
+      // OP 전직 강제 — /RPG전직 <플레이어> <guardian|berserker|assassin|dualist|ranger|sniper|elementalist|priest|none>
+      //   시험용: 해금 조건(Lv.20 + 보스 처치)을 무시하고 지금 직업의 전직으로 설정한다.
+      var root2 = C.literal('RPG전직')
+      root2.requires(function (source) { return source.hasPermission(2) })
+      root2.then(C.argument('target', EA.player())
+        .then(C.argument('adv', SArg.word())
+          .executes(function (ctx2) {
+            var p2 = null
+            try { p2 = EA.getPlayer(ctx2, 'target') } catch (e3) {}
+            if (!p2) { try { p2 = ctx2.source.player } catch (e4) {} }
+            if (!p2) return 0
+            var advId = ''
+            try { advId = String(SArg.getString(ctx2, 'adv') || '') } catch (e5) {}
+            if (advId === 'none') return setAdvancement(p2, 'none', { force: true }) ? 1 : 0
+            var advDef = J.advById(advId)
+            if (!advDef) {
+              tell(p2, '§c[RPG직업] guardian · berserker · assassin · dualist · ranger · sniper · elementalist · priest · none 중 하나예요.')
+              return 0
+            }
+            if (advDef.job !== jobIdOf(p2)) {
+              tell(p2, '§c[RPG직업] ' + advDef.label + ' 은(는) ' + (J.jobById(advDef.job) ? J.jobById(advDef.job).label : advDef.job) + ' 전직이에요. 먼저 직업을 맞추세요.')
+              return 0
+            }
+            return setAdvancement(p2, advId, { force: true }) ? 1 : 0
+          })))
+      event.register(root2)
     })
   } catch (eReg6) { console.error(TAG + ' 명령어 등록 실패: ' + eReg6) }
 
-  console.info(TAG + ' 로드 완료 — 직업 5종(전사·도적·궁수·법사·도사) 1단계 · 패시브 · Lv.1 장비 · RRPG에서만 적용')
+  console.info(TAG + ' 로드 완료 — 직업 4종(전사·도적·궁수·법사) · 전직 8종(수호기사/광전사 · 암살자/쌍검사 · 레인저/저격수 · 원소술사/성직자) · Lv.20+1번째 보스 처치 후 해금')
 })()

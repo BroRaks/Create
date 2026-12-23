@@ -137,7 +137,8 @@
   function jobIdOf(p) {
     var s = ''
     try { s = String(p.persistentData.getString(K_JOB) || '') } catch (e) {}
-    return s === 'warrior' || s === 'rogue' || s === 'archer' || s === 'mage' || s === 'shaman' ? s : ''
+    if (s === 'shaman') s = 'mage'
+    return s === 'warrior' || s === 'rogue' || s === 'archer' || s === 'mage' ? s : ''
   }
   function cooldownEndOf(p, skillId) {
     var end = 0

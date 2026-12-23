@@ -30,6 +30,8 @@ global.RpgRogueStyle = (function () {
   var STYLE_DUAL = 'dual'
   var STYLES = [STYLE_SINGLE, STYLE_DUAL]
   var LABELS = { single: '단도', dual: '쌍도' }
+  // 전직 이름 — 암살자(단도) / 쌍검사(쌍도)
+  var ADV_LABELS = { single: '암살자', dual: '쌍검사' }
   var TREE_IDS = { single: 'rogue_single', dual: 'rogue_dual' }
   var BASE_IDS = ['backstab', 'shadow_step', 'venom_flurry', 'smoke_veil', 'abyss_exec']
   var DUAL_SUFFIX = '_dual'
@@ -106,7 +108,20 @@ global.RpgRogueStyle = (function () {
     }
     return { main: main, off: off }
   }
+  // 고른 전직(암살자 single / 쌍검사 dual)이 있으면 무기와 무관하게 그 전직의 자세를 쓴다 (전직 8종 · 2026-12-24)
+  function advStyleOf(p) {
+    var J = (typeof global !== 'undefined' && global) ? global.RpgJob : null
+    if (J && typeof J.chosenStyleOf === 'function') {
+      try {
+        var s = String(J.chosenStyleOf(p, 'rogue') || '')
+        if (s === STYLE_SINGLE || s === STYLE_DUAL) return s
+      } catch (e0) {}
+    }
+    return ''
+  }
   function styleOfPlayer(p) {
+    var adv = advStyleOf(p)
+    if (adv) return adv
     var ids = handIdsOfPlayer(p)
     return styleOfHands(ids.main, ids.off)
   }
@@ -199,6 +214,9 @@ global.RpgRogueStyle = (function () {
     STYLE_DUAL: STYLE_DUAL,
     STYLES: STYLES,
     LABELS: LABELS,
+    ADV_LABELS: ADV_LABELS,
+    advStyleOf: advStyleOf,
+    advLabelOf: function (style) { var s = String(style || STYLE_SINGLE); return ADV_LABELS[s] || ADV_LABELS[STYLE_SINGLE] },
     TREE_IDS: TREE_IDS,
     BASE_IDS: BASE_IDS,
     DUAL_SUFFIX: DUAL_SUFFIX,

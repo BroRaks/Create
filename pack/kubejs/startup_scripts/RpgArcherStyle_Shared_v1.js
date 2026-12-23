@@ -33,6 +33,8 @@ global.RpgArcherStyle = (function () {
   var STYLE_LONG = 'longbow'
   var STYLES = [STYLE_SHORT, STYLE_LONG]
   var LABELS = { shortbow: '단궁', longbow: '장궁' }
+  // 전직 이름 — 레인저(단궁) / 저격수(장궁)
+  var ADV_LABELS = { shortbow: '레인저', longbow: '저격수' }
   var TREE_IDS = { shortbow: 'archer_shortbow', longbow: 'archer_longbow' }
   var BASE_IDS = ['pierce_shot', 'multi_shot', 'gale_rain', 'vine_snare', 'star_meteor']
   var LONG_SUFFIX = '_longbow'
@@ -105,7 +107,20 @@ global.RpgArcherStyle = (function () {
     }
     return { main: main, off: off }
   }
+  // 고른 전직(레인저 shortbow / 저격수 longbow)이 있으면 활과 무관하게 그 전직의 자세를 쓴다 (전직 8종 · 2026-12-24)
+  function advStyleOf(p) {
+    var J = (typeof global !== 'undefined' && global) ? global.RpgJob : null
+    if (J && typeof J.chosenStyleOf === 'function') {
+      try {
+        var s = String(J.chosenStyleOf(p, 'archer') || '')
+        if (s === STYLE_SHORT || s === STYLE_LONG) return s
+      } catch (e0) {}
+    }
+    return ''
+  }
   function styleOfPlayer(p) {
+    var adv = advStyleOf(p)
+    if (adv) return adv
     var ids = handIdsOfPlayer(p)
     return styleOfItemId(ids.main)
   }
@@ -227,6 +242,9 @@ global.RpgArcherStyle = (function () {
     STYLE_LONG: STYLE_LONG,
     STYLES: STYLES,
     LABELS: LABELS,
+    ADV_LABELS: ADV_LABELS,
+    advStyleOf: advStyleOf,
+    advLabelOf: function (style) { var s = String(style || STYLE_SHORT); return ADV_LABELS[s] || ADV_LABELS[STYLE_SHORT] },
     TREE_IDS: TREE_IDS,
     BASE_IDS: BASE_IDS,
     LONG_SUFFIX: LONG_SUFFIX,
