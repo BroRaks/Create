@@ -46,16 +46,17 @@
 //     그 부위의 방어력·방어강도(→ 넉백 저항)를 0으로 계산 + 안내. 아이템은 그대로 둔다.
 //
 // ── RRPG 방어력 (방어구) ─────────────────────────────────────────
-//   · 직업 전용 방어구(RpgJob)만 RRPG 방어력을 준다 (2026-12-22 확정):
+//   · 직업 전용 방어구(RpgJob):
 //       해당 직업이 RRPG에서 입을 때만 직업별 목표 방어력
 //       전사 [2,3,2,1]=8 · 도적 [1,2,1,1]=5 · 궁수 [1,3,1,1]=6 · 법사 [1,1,1,1]=4 · 도사 [1,2,1,1]=5
 //       다른 직업·무직이 입으면 0 (기존 규칙과 같음).
-//   · 일반·모드 방어구(다이아/네더라이트 포함)는 RRPG에서 외형만 — 방어력 0.
-//       예전에는 다이아 세트 20 + 강도 8×0.5 = 24.0(피해 감소 49%)라
-//       전사 직업 갑옷 8(24%)보다 훨씬 단단했다. 이제 다이아/네더라이트/
-//       철/가죽/모드 갑옷 전부 RRPG 방어력 0, 넉백 저항도 0이다.
+//   · 바닐라 철·다이아·네더라이트 방어구 (2026-12-23 추가 — "철 1 / 다이아 2 / 네더 3 / 이렇게 방어구 부위당 방어력주자"):
+//       투구·갑옷·바지·신발 구분 없이 부위당 철 1 · 다이아 2 · 네더라이트 3
+//       4부위 풀세트 합계: 철 4 (14%) · 다이아 8 (24%) · 네더라이트 12 (32%)
+//       RRPG 차원에서만 적용하고, 레벨 미달(철 Lv.5 · 다이아 Lv.10 · 네더라이트 Lv.15)인
+//       부위는 기존처럼 0으로 계산한다. 생활 월드는 바닐라 방어력 그대로.
+//   · 그 외 바닐라·모드 방어구(가죽·사슬·금·거북 등딱지 등)는 RRPG에서 외형만 — 방어력 0.
 //       그 갑옷에 붙은 강화 방어력도 함께 0으로 계산한다 (직업 갑옷 강화만 유효).
-//       생활 월드에서는 바닐라 방어력 그대로다.
 //   · 물약 방어력(+4)·장신구 등 갑옷이 아닌 출처의 ARMOR 보너스는 합산된다.
 //   · 피해 감소 = RRPG 방어력 / (RRPG 방어력 + 25), 최대 75% (고방어력 클램프)
 //       0 → 0% · 7 → 22% · 15 → 38% · 24 → 49% · 26 → 51% · 100 → 80%→상한 75%
@@ -146,6 +147,19 @@ global.RpgGearStats = (function () {
     'minecraft:bow': 2.0,
     'minecraft:crossbow': 2.5,
     'minecraft:trident': 3.5
+  }
+
+  // 바닐라 철·다이아·네더라이트 방어구 — RRPG 부위당 방어력 (2026-12-23)
+  //   "철 1 / 다이아 2 / 네더 3 / 이렇게 방어구 부위당 방어력주자"
+  //   투구·갑옷·바지·신발 구분 없이 같은 값. 4부위 합계 철 4 · 다이아 8 · 네더라이트 12.
+  //   그 외 바닐라·모드 방어구는 표에 없으므로 0(외형만)이다.
+  var VANILLA_RRPG_ARMOR = {
+    'minecraft:iron_helmet': 1, 'minecraft:iron_chestplate': 1,
+    'minecraft:iron_leggings': 1, 'minecraft:iron_boots': 1,
+    'minecraft:diamond_helmet': 2, 'minecraft:diamond_chestplate': 2,
+    'minecraft:diamond_leggings': 2, 'minecraft:diamond_boots': 2,
+    'minecraft:netherite_helmet': 3, 'minecraft:netherite_chestplate': 3,
+    'minecraft:netherite_leggings': 3, 'minecraft:netherite_boots': 3
   }
 
   // ── 바닐라 장비 RRPG 레벨 제한 (RRPG 차원 전용) ─────────────────
@@ -351,9 +365,29 @@ global.RpgGearStats = (function () {
     var gi = jobGearOf(normId(itemId))
     return !!(gi && gi.slot >= 1 && gi.slot <= 4)
   }
-  // 방어구 한 벌의 RRPG 방어력(부위별) — 직업 갑옷만 값을 주고,
-  // 일반·모드 방어구는 외형만이라 0이다 (rawArmor/rawToughness 는 이제 안 쓴다).
-  function pieceDefense(itemId, rawArmor, rawToughness, jobId) {
+  // 바닐라 철·다이아·네더라이트 방어구인가 (RRPG 부위당 방어력 표 대상)
+  function hasVanillaRrpgArmor(itemId) {
+    var id = normId(itemId)
+    return !!id && VANILLA_RRPG_ARMOR[id] !== undefined
+  }
+  // 바닐라 철·다이아·네더라이트 방어구의 RRPG 부위 방어력 — 표에 없으면 0.
+  // level 을 넘기면 RRPG 레벨 제한(철 Lv.5 · 다이아 Lv.10 · 네더라이트 Lv.15) 미달 시 0.
+  function vanillaArmorDefenseOf(itemId, level) {
+    var id = normId(itemId)
+    if (!id) return 0
+    var d = VANILLA_RRPG_ARMOR[id]
+    if (d === undefined) return 0
+    if (level !== undefined && level !== null) {
+      var lv = Number(level)
+      if (!isFinite(lv) || lv < 1) lv = 1
+      if (lv < vanillaArmorReqLevelOf(id)) return 0
+    }
+    return d
+  }
+  // 방어구 한 부위의 RRPG 방어력 — 직업 갑옷은 직업 일치 시 목표값,
+  // 바닐라 철·다이아·네더라이트는 부위당 1/2/3(level 인자가 있으면 레벨 미달 시 0),
+  // 그 외 일반·모드 방어구는 0(외형만)이다. rawArmor/rawToughness 는 쓰지 않는다.
+  function pieceDefense(itemId, rawArmor, rawToughness, jobId, level) {
     var id = normId(itemId)
     if (!id) return 0
     var gi = jobGearOf(id)
@@ -364,7 +398,7 @@ global.RpgGearStats = (function () {
       }
       return 0
     }
-    return 0
+    return vanillaArmorDefenseOf(id, level)
   }
 
   // RRPG 방어력 → 피해 감소율 (0 ~ 0.75)
@@ -420,6 +454,7 @@ global.RpgGearStats = (function () {
     VANILLA_ARMOR: VANILLA_ARMOR,
     VANILLA_RRPG_ATK: VANILLA_RRPG_ATK,
     RANGED_BASE: RANGED_BASE,
+    VANILLA_RRPG_ARMOR: VANILLA_RRPG_ARMOR,
     VANILLA_WEAPON_REQ_LEVEL: VANILLA_WEAPON_REQ_LEVEL,
     VANILLA_ARMOR_REQ_LEVEL: VANILLA_ARMOR_REQ_LEVEL,
     vanillaWeaponReqLevelOf: vanillaWeaponReqLevelOf,
@@ -438,6 +473,8 @@ global.RpgGearStats = (function () {
     vanillaArmorOf: vanillaArmorOf,
     pieceDefense: pieceDefense,
     isJobArmorPiece: isJobArmorPiece,
+    hasVanillaRrpgArmor: hasVanillaRrpgArmor,
+    vanillaArmorDefenseOf: vanillaArmorDefenseOf,
     damageReduction: damageReduction,
     defensePct: defensePct,
     applyDefense: applyDefense,

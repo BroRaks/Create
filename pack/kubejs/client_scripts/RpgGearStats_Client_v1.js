@@ -12,6 +12,8 @@
 //         · 무기: RRPG 공격력(무기 몫) / 원거리 무기는 원거리·근접 값
 //         · 도구: RRPG 공격력 1.0 (도구 전투 피해 1 제한)
 //         · 방어구: 부위 RRPG 방어력 + 장착 합계·피해 감소율(서버 동기화 값)
+//           직업 갑옷은 직업 일치 시 목표값, 바닐라 철·다이아·네더라이트는 부위당 1/2/3,
+//           그 외 일반·모드 방어구는 0.0(외형만). 레벨 미달 바닐라 부위는 0.0으로 표시한다.
 //         · 바닐라 검·활·석궁·삼지창·철퇴·방어구: [필요 레벨 Lv.N] 줄을 함께 붙이고
 //           현재 RRPG 레벨(RpgLevel.cli.state().level)과 비교해 충족(초록)/부족(빨강)을 색으로 구분한다.
 //           (직업 전용 무기의 [직업 제한] 줄은 RpgWeapon_Client, 레벨 줄은 이 파일이 맡는다)
@@ -236,6 +238,15 @@
   }
 
   // ── 툴팁 줄 만들기 ──────────────────────────────────────────────
+  // 장착 합계 꼬리 — 서버가 rpg:gear 로 보낸 현재 RRPG 방어력이 있을 때만
+  function wornTotalSuffix() {
+    var totalDef = null
+    try {
+      if (GS.cli && typeof GS.cli.defense === 'function') totalDef = GS.cli.defense()
+    } catch (eT) { totalDef = null }
+    if (totalDef === null || !isFinite(totalDef)) return ''
+    return ' §8· 장착 합계 ' + fmt1(totalDef) + ' (피해 감소 ' + GS.defensePct(totalDef) + '%)'
+  }
   function armorLines(st, id) {
     var out = []
     var slotIdx = GS.armorSlotOf(id)
@@ -252,23 +263,32 @@
       if (J && typeof J.gearOf === 'function') jobGear = J.gearOf(id)
     } catch (eG) {}
     var isJobArmor = !!(jobGear && jobGear.slot >= 1 && jobGear.slot <= 4)
-    var piece = GS.pieceDefense(id, rawA, rawT, jobId)
+    var lv = currentLevel()
+    var piece = GS.pieceDefense(id, rawA, rawT, jobId, lv)
     var text = ''
     if (!isJobArmor) {
-      // 일반·모드 방어구 — RRPG에서는 외형만 (다이아/네더라이트 포함)
       if (!(rawA > 0) && !(rawT > 0)) return out
-      text = '§b§l[RRPG 방어력] §r§f0.0 §8· 직업 갑옷이 아님 (RRPG에선 외형만) §8· 생활은 바닐라 수치'
+      var listed = false
+      try { listed = GS.hasVanillaRrpgArmor(id) } catch (eL) { listed = false }
+      if (listed) {
+        // 바닐라 철·다이아·네더라이트 방어구 — 부위당 1/2/3 (레벨 미달 부위는 0)
+        if (piece > 0) {
+          text = '§b§l[RRPG 방어력] §r§f' + fmt1(piece) + ' §8· RRPG 전용 (철·다이아·네더라이트 방어구)'
+          text += wornTotalSuffix() + ' §8· 생활은 바닐라 수치'
+        } else {
+          var req = 0
+          try { req = Number(GS.vanillaArmorReqLevelOf(id)) || 0 } catch (eR) { req = 0 }
+          text = '§b§l[RRPG 방어력] §r§f0.0 §8· 레벨 부족 (필요 Lv.' + String(req) + ' · 현재 Lv.' + String(lv) + ') §8· 생활은 바닐라 수치'
+        }
+      } else {
+        // 그 외 일반·모드 방어구 — RRPG에서는 외형만 (가죽·사슬·금·거북 등딱지·모드)
+        text = '§b§l[RRPG 방어력] §r§f0.0 §8· 직업 갑옷이 아님 (RRPG에선 외형만) §8· 생활은 바닐라 수치'
+      }
     } else if (piece <= 0) {
       text = '§b§l[RRPG 방어력] §r§f0.0 §8· 지금 직업 전용이 아님 (RRPG에선 외형만)'
     } else {
       text = '§b§l[RRPG 방어력] §r§f' + fmt1(piece) + ' §8· RRPG 전용'
-      var totalDef = null
-      try {
-        if (GS.cli && typeof GS.cli.defense === 'function') totalDef = GS.cli.defense()
-      } catch (eT) { totalDef = null }
-      if (totalDef !== null && isFinite(totalDef)) {
-        text += ' §8· 장착 합계 ' + fmt1(totalDef) + ' (피해 감소 ' + GS.defensePct(totalDef) + '%)'
-      }
+      text += wornTotalSuffix()
       text += ' §8· 생활은 바닐라 수치'
     }
     out.push(text)

@@ -716,9 +716,11 @@
   // (직업 전용 갑옷의 RRPG 방어력은 현재 직업에 따라 달라지므로 직업이 바뀌면 다시 읽는다)
   function rrpgStatsOf(info) {
     var curJob = currentRpgJobId()
-    if (info._rrpgStats !== undefined && info._rrpgStatsKey === curJob) return info._rrpgStats
+    var curLv = currentRpgLevel()
+    var cacheKey = curJob + '|' + curLv
+    if (info._rrpgStats !== undefined && info._rrpgStatsKey === cacheKey) return info._rrpgStats
     info._rrpgStats = null
-    info._rrpgStatsKey = curJob
+    info._rrpgStatsKey = cacheKey
     var GS = (typeof global !== 'undefined' && global) ? global.RpgGearStats : null
     if (!GS || !info || !info.id) return null
     var out = {
@@ -785,7 +787,7 @@
       }
     }
     info._rrpgStats = out
-    info._rrpgStatsKey = curJob
+    info._rrpgStatsKey = cacheKey
     return out
   }
 

@@ -9,10 +9,13 @@
 //      RRPG 공식 값(RpgGearStats.weaponAttack)으로 바꾼다.
 //      모디파이어 id `raks:gear_atk` = RRPG 공격력 − 바닐라 총 공격력.
 //      힘·직업 무기 보너스·장신구·물약·강화 등 기존 RRPG 보정은 그대로 위에 더해진다.
-//   2) 방어력: 직업 갑옷만 RRPG 방어력을 준다 (2026-12-22).
-//      일반·모드 방어구(다이아/네더라이트 포함)는 입은 부위의 ARMOR·
-//      ARMOR_TOUGHNESS 기여를 전부 빼서 외형만으로 만든다 (강화분 포함).
-//      남은 ARMOR 합(직업 보정·물약·장신구) + ARMOR_TOUGHNESS × 0.5를
+//   2) 방어력: 직업 갑옷 + 바닐라 철·다이아·네더라이트 방어구가 RRPG 방어력을 준다 (2026-12-23).
+//      - 직업 갑옷(RpgJob): 해당 직업이 입을 때만 직업별 목표 방어력
+//      - 바닐라 철·다이아·네더라이트 방어구: 부위당 철 1 · 다이아 2 · 네더라이트 3
+//        (4부위 합계 4/8/12, 레벨 미달 부위는 기존처럼 0)
+//      - 그 외 일반·모드 방어구(가죽·사슬·금·거북 등딱지 등)는 입은 부위의 ARMOR·
+//        ARMOR_TOUGHNESS 기여를 전부 빼서 외형만으로 만든다 (강화분 포함).
+//      남은 ARMOR 합(직업 보정·물약·장신구) + ARMOR_TOUGHNESS × 0.5 + 바닐라 표 방어력 합을
 //      RRPG 방어력으로 읽고, ARMOR · ARMOR_TOUGHNESS 속성은 0으로 막는다
 //      (바닐라 경감 공식이 두 번 걸리지 않게). KNOCKBACK_RESISTANCE 는 RRPG 값으로 대체.
 //      받는 피해는 LivingDamageEvent$Pre(LOWEST)에서 RRPG 방어력 경감식을 적용한다.
@@ -350,7 +353,7 @@
     try { p.displayClientMessage(Text.of(String(r.message)), true) } catch (e) {}
   }
 
-  // ── 일반·모드 방어구 — RRPG에서는 외형만 (기여 0으로 계산) ────────
+  // ── 일반·모드 방어구 — RRPG에서는 외형만 (기여 0) + 철·다이아·네더라이트 부위당 1/2/3 ──
   var ARMOR_PROP = ['', 'headArmorItem', 'chestArmorItem', 'legsArmorItem', 'feetArmorItem']
   var ARMOR_SLOT_NAMES = ['', 'HEAD', 'CHEST', 'LEGS', 'FEET']
   function wornArmorStack(p, slot) {
@@ -373,13 +376,17 @@
     } catch (e) {}
     return null
   }
-  // { armor, tough, list:[{id, slot, req}] } — 아이템은 건드리지 않고 계산에서만 뺀다.
+  // { armor, tough, rrpgDef, list:[{id, slot, req, def}] } — 아이템은 건드리지 않고 계산에서만 뺀다.
   // 직업 전용 방어구는 빼지 않는다: RpgJob_Server 가 직업 일치 시 목표 방어력,
   // 타 직업·무직이면 기본 방어력 상쇄까지 이미 ARMOR 모디파이어로 맞춰 둔다.
   // (여기서 또 빼면 타 직업 갑옷이 음수가 된다)
   // 부위가 어긋나게 입은 직업 갑옷(예: 투구를 가슴 칸에)은 일반 갑옷으로 본다.
-  function nonJobArmorOf(p) {
-    var out = { armor: 0, tough: 0, list: [] }
+  // 바닐라 철·다이아·네더라이트 부위는 RRPG 방어력(부위당 1/2/3)을 rrpgDef 에 더한다.
+  // 레벨 미달 부위는 vanillaArmorDefenseOf 가 0을 돌려 그 부위만 0으로 계산된다.
+  function nonJobArmorOf(p, level) {
+    var out = { armor: 0, tough: 0, rrpgDef: 0, list: [] }
+    var lv = level
+    if (lv === undefined || lv === null) lv = playerLevelOf(p)
     var s
     for (s = 1; s <= 4; s++) {
       var st = wornArmorStack(p, s)
@@ -394,13 +401,17 @@
       if (t === null) t = va.t
       a = Number(a) || 0
       t = Number(t) || 0
-      if (!(a > 0) && !(t > 0)) continue
+      var req = GS.vanillaArmorReqLevelOf(id)
+      var pd = GS.vanillaArmorDefenseOf(id, lv)
+      if (!(a > 0) && !(t > 0) && !(pd > 0)) continue
       out.armor += a
       out.tough += t
-      out.list.push({ id: id, slot: s, req: GS.vanillaArmorReqLevelOf(id) })
+      out.rrpgDef += pd
+      out.list.push({ id: id, slot: s, req: req, def: pd })
     }
     out.armor = GS.round2(out.armor)
     out.tough = GS.round2(out.tough)
+    out.rrpgDef = GS.round2(out.rrpgDef)
     return out
   }
 
@@ -473,9 +484,10 @@
     var toughTotal = getAttrValue(p, 'ARMOR_TOUGHNESS')
     var kbTotal = getAttrValue(p, 'KNOCKBACK_RESISTANCE')
     var lv = playerLevelOf(p)
-    var blocked = nonJobArmorOf(p)
+    var blocked = nonJobArmorOf(p, lv)
     // 바닐라 ARMOR/방어강도 속성은 전부 0으로 막는다(바닐라 경감 차단).
-    // RRPG 방어력 계산에서는 일반·모드 방어구 기여를 빼고 직업 갑옷 몫만 남긴다.
+    // RRPG 방어력 계산에서는 일반·모드 방어구 기여를 빼고 직업 갑옷 몫만 남기며,
+    // 바닐라 철·다이아·네더라이트 방어구는 부위당 1/2/3(blocked.rrpgDef)을 더한다.
     var rawArmor = GS.round2(armorTotal - curArmorMod)
     var rawTough = GS.round2(toughTotal - curToughMod)
     var baseKb = GS.round2(kbTotal - curKbMod)
@@ -486,7 +498,7 @@
     var baseTough = GS.round2(rawTough - blocked.tough)
     if (baseArmor < 0) baseArmor = 0
     if (baseTough < 0) baseTough = 0
-    var def = GS.round2(baseArmor * GS.ARMOR_TO_DEF + baseTough * GS.TOUGHNESS_TO_DEF)
+    var def = GS.round2(baseArmor * GS.ARMOR_TO_DEF + baseTough * GS.TOUGHNESS_TO_DEF + blocked.rrpgDef)
     if (!(def > 0)) def = 0
     var kb = GS.knockbackOf(def)
     var armorMod = GS.round2(-rawArmor)
@@ -506,7 +518,7 @@
     }
     var sig = 'rrpg|' + wi.id + '|' + wi.vanillaTotal + '|' + wi.atk + '|' + atkDelta + '|' +
       baseArmor + '|' + baseTough + '|' + def + '|' + kb + '|' + totalAtk + '|' + wi.ranged + '|' +
-      lv + '|' + blocked.armor + '|' + blocked.tough
+      lv + '|' + blocked.armor + '|' + blocked.tough + '|' + blocked.rrpgDef
     var changed = force || APPLIED[uid] !== sig || !prev || prev.inRrpg !== true
     STATE[uid] = {
       inRrpg: true, sig: sig, snap: snap,
@@ -680,6 +692,7 @@
   // 10틱마다 확인 — 처음 상태가 됐을 때 1회만 안내 (스팸 방지)
   var HOLD_STATE = {}
   var ARMOR_HOLD = {}
+  var ARMOR_LV_HOLD = {}
   function checkLevelNotices(p) {
     if (!p || !isPlayerLike(p)) return
     var uid = uuidStr(p) || playerName(p)
@@ -687,6 +700,7 @@
     if (entityDimId(p) !== DIM) {
       delete HOLD_STATE[uid]
       delete ARMOR_HOLD[uid]
+      delete ARMOR_LV_HOLD[uid]
       return
     }
     var lv = playerLevelOf(p)
@@ -700,22 +714,38 @@
     } else {
       delete HOLD_STATE[uid]
     }
-    var blocked = nonJobArmorOf(p)
-    if (blocked.list.length) {
-      var ids = ''
-      var i
-      for (i = 0; i < blocked.list.length; i++) {
-        ids += (i ? ',' : '') + blocked.list[i].id
+    var blocked = nonJobArmorOf(p, lv)
+    // 외형만 남는 방어구(직업·철·다이아·네더라이트 외)만 안내한다
+    var extIds = ''
+    var lvMaxReq = 0
+    var i
+    for (i = 0; i < blocked.list.length; i++) {
+      var bi = blocked.list[i]
+      if (GS.hasVanillaRrpgArmor(bi.id)) {
+        if (bi.def <= 0 && bi.req > lv && bi.req > lvMaxReq) lvMaxReq = bi.req
+      } else {
+        extIds += (extIds ? ',' : '') + bi.id
       }
-      var asig = 'nonjobarmor|' + ids
+    }
+    if (extIds) {
+      var asig = 'nonjobarmor|' + extIds
       if (ARMOR_HOLD[uid] !== asig) {
         ARMOR_HOLD[uid] = asig
         try {
-          p.displayClientMessage(Text.of('§eRRPG에선 직업 갑옷만 방어력이 적용돼요 · 일반·모드 갑옷은 외형만이에요'), true)
+          p.displayClientMessage(Text.of('§eRRPG에선 직업 갑옷과 철·다이아·네더라이트 방어구만 방어력이 적용돼요 · 그 외 갑옷은 외형만이에요'), true)
         } catch (e1) {}
       }
     } else {
       delete ARMOR_HOLD[uid]
+    }
+    if (lvMaxReq > 0) {
+      var lsig = 'armorlv|' + lv + '|' + lvMaxReq
+      if (ARMOR_LV_HOLD[uid] !== lsig) {
+        ARMOR_LV_HOLD[uid] = lsig
+        try { p.displayClientMessage(Text.of(GS.armorLevelMessage(lvMaxReq, lv)), true) } catch (e2) {}
+      }
+    } else {
+      delete ARMOR_LV_HOLD[uid]
     }
   }
 
@@ -906,5 +936,5 @@
   GS.srv.blockedArmorOf = nonJobArmorOf // 구 이름 호환 (QA/다른 스크립트)
   GS.srv.vanillaWeaponRestriction = vanillaWeaponRestriction
 
-  console.info(TAG + ' 로드 완료 — RRPG 차원에서만 장비 공격력(바닐라 검·삼지창 고정 하향·커스텀 표 유지) · 방어력(방어+강도×' + GS.TOUGHNESS_TO_DEF + ' → def/(def+' + GS.DR_K + ') 최대 ' + Math.round(GS.DR_MAX * 100) + '%) · 바닐라 장비 레벨 제한 별도 계산 · 생활 월드는 바닐라 유지')
+  console.info(TAG + ' 로드 완료 — RRPG 차원에서만 장비 공격력(바닐라 검·삼지창 고정 하향·커스텀 표 유지) · 방어력(직업 갑옷 + 철·다이아·네더라이트 부위당 1/2/3, 방어+강도×' + GS.TOUGHNESS_TO_DEF + ' → def/(def+' + GS.DR_K + ') 최대 ' + Math.round(GS.DR_MAX * 100) + '%) · 바닐라 장비 레벨 제한 별도 계산 · 생활 월드는 바닐라 유지')
 })()
