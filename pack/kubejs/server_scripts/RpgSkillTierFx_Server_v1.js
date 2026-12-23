@@ -193,9 +193,28 @@
     try { if (typeof p.getEyeY === 'function') { var v = Number(p.getEyeY()); if (isFinite(v)) ey = v } } catch (e0) {}
     return ey
   }
+  // KubeJS 2101.7.2 는 Entity.getYRot()/getXRot() 를 @RemapForJS 로 getYaw()/getPitch() 로 노출한다.
+  //   (kubejs jar EntityMixin) → Mojang 이름만 읽으면 yaw/pitch 가 0 으로 떨어져 이펙트가 남쪽 고정.
+  function yawDegOf(e) {
+    var v = NaN
+    var pv = null
+    try { if (typeof e.getYaw === 'function') v = Number(e.getYaw()) } catch (e0) {}
+    if (!isFinite(v)) { try { pv = e.yaw; if (pv !== undefined && pv !== null && typeof pv !== 'function') v = Number(pv) } catch (e1) {} }
+    if (!isFinite(v)) { try { if (typeof e.getYRot === 'function') v = Number(e.getYRot()) } catch (e2) {} }
+    if (!isFinite(v)) { try { pv = e.yRot; if (pv !== undefined && pv !== null && typeof pv !== 'function') v = Number(pv) } catch (e3) {} }
+    return isFinite(v) ? v : 0
+  }
+  function pitchDegOf(e) {
+    var v = NaN
+    var pv = null
+    try { if (typeof e.getPitch === 'function') v = Number(e.getPitch()) } catch (e0) {}
+    if (!isFinite(v)) { try { pv = e.pitch; if (pv !== undefined && pv !== null && typeof pv !== 'function') v = Number(pv) } catch (e1) {} }
+    if (!isFinite(v)) { try { if (typeof e.getXRot === 'function') v = Number(e.getXRot()) } catch (e2) {} }
+    if (!isFinite(v)) { try { pv = e.xRot; if (pv !== undefined && pv !== null && typeof pv !== 'function') v = Number(pv) } catch (e3) {} }
+    return isFinite(v) ? v : 0
+  }
   function hLook(e) {
-    var yaw = 0
-    try { if (typeof e.getYRot === 'function') yaw = Number(e.getYRot()) || 0 } catch (e0) {}
+    var yaw = yawDegOf(e)
     var ry = yaw * Math.PI / 180
     return { x: -sinSafe(ry), z: cosSafe(ry) }
   }

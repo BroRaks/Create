@@ -241,17 +241,34 @@
     if (!isFinite(x) || !isFinite(y) || !isFinite(z)) return null
     return { x: x, y: y, z: z }
   }
+  // KubeJS 2101.7.2 는 Entity.getYRot()/getXRot() 를 @RemapForJS 로 getYaw()/getPitch() 로 노출한다.
+  //   (kubejs jar EntityMixin) → Mojang 이름만 읽으면 yaw/pitch 가 0 으로 떨어져 이펙트가 남쪽 고정.
+  function yawDegOf(e) {
+    var v = NaN
+    var pv = null
+    try { if (typeof e.getYaw === 'function') v = Number(e.getYaw()) } catch (e0) {}
+    if (!isFinite(v)) { try { pv = e.yaw; if (pv !== undefined && pv !== null && typeof pv !== 'function') v = Number(pv) } catch (e1) {} }
+    if (!isFinite(v)) { try { if (typeof e.getYRot === 'function') v = Number(e.getYRot()) } catch (e2) {} }
+    if (!isFinite(v)) { try { pv = e.yRot; if (pv !== undefined && pv !== null && typeof pv !== 'function') v = Number(pv) } catch (e3) {} }
+    return isFinite(v) ? v : 0
+  }
+  function pitchDegOf(e) {
+    var v = NaN
+    var pv = null
+    try { if (typeof e.getPitch === 'function') v = Number(e.getPitch()) } catch (e0) {}
+    if (!isFinite(v)) { try { pv = e.pitch; if (pv !== undefined && pv !== null && typeof pv !== 'function') v = Number(pv) } catch (e1) {} }
+    if (!isFinite(v)) { try { if (typeof e.getXRot === 'function') v = Number(e.getXRot()) } catch (e2) {} }
+    if (!isFinite(v)) { try { pv = e.xRot; if (pv !== undefined && pv !== null && typeof pv !== 'function') v = Number(pv) } catch (e3) {} }
+    return isFinite(v) ? v : 0
+  }
   function lookVec(e) {
-    var yaw = 0, pitch = 0
-    try { if (typeof e.getYRot === 'function') yaw = Number(e.getYRot()) || 0 } catch (e0) {}
-    try { if (typeof e.getXRot === 'function') pitch = Number(e.getXRot()) || 0 } catch (e1) {}
+    var yaw = yawDegOf(e), pitch = pitchDegOf(e)
     var ry = yaw * Math.PI / 180, rp = pitch * Math.PI / 180
     var cp = cosSafe(rp)
     return { x: -sinSafe(ry) * cp, y: -sinSafe(rp), z: cosSafe(ry) * cp }
   }
   function hLook(e) {
-    var yaw = 0
-    try { if (typeof e.getYRot === 'function') yaw = Number(e.getYRot()) || 0 } catch (e0) {}
+    var yaw = yawDegOf(e)
     var ry = yaw * Math.PI / 180
     return { x: -sinSafe(ry), z: cosSafe(ry) }
   }
@@ -1325,9 +1342,7 @@
     if (!pos) return
     var eyeY = pos.y + 1.5
     try { if (typeof p.getEyeY === 'function') eyeY = num(p.getEyeY(), pos.y + 1.5) } catch (e0) {}
-    var yaw0 = 0, pitch = 0
-    try { if (typeof p.getYRot === 'function') yaw0 = Number(p.getYRot()) || 0 } catch (e1) {}
-    try { if (typeof p.getXRot === 'function') pitch = Number(p.getXRot()) || 0 } catch (e2) {}
+    var yaw0 = yawDegOf(p), pitch = pitchDegOf(p)
     var rays = info ? Math.max(1, Math.floor(num(info.rays, 3))) : 3
     if (rays > 5) rays = 5
     var spread = info ? num(info.spreadDeg, 14) : 14

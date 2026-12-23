@@ -364,8 +364,13 @@
     try { arrow.persistentData.putInt(K_FAST, 1) } catch (ePD) {}
     // 바닐라 BowItem.shootProjectile 과 같은 방향(시선) · 속력 · 부정확도
     try {
-      var xr = Number(p.getXRot())
-      var yr = Number(p.getYRot())
+      var xr = NaN, yr = NaN
+      try { if (typeof p.getPitch === 'function') xr = Number(p.getPitch()) } catch (eXA) {}
+      if (!isFinite(xr)) { try { if (typeof p.getXRot === 'function') xr = Number(p.getXRot()) } catch (eXB) {} }
+      try { if (typeof p.getYaw === 'function') yr = Number(p.getYaw()) } catch (eYA) {}
+      if (!isFinite(yr)) { try { if (typeof p.getYRot === 'function') yr = Number(p.getYRot()) } catch (eYB) {} }
+      if (!isFinite(xr)) xr = 0
+      if (!isFinite(yr)) yr = 0
       arrow.shootFromRotation(p, xr, yr, 0.0, ARROW_SPEED, ARROW_INACCURACY)
     } catch (eS) { warnOnce('shoot', eS) }
     try { lv.addFreshEntity(arrow) } catch (eAdd) { warnOnce('add', eAdd); return 'fail' }

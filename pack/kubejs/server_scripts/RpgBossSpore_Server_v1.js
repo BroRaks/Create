@@ -779,7 +779,7 @@
       actionBarArena(server, '§d[균사체 포자 군주] §f포자 내려찍기! 원형 장판을 벗어나세요.')
     } else if (type === 'sweep') {
       var yaw = 0
-      try { yaw = Number(boss.getYRot()) } catch (eY) {}
+      try { yaw = (typeof boss.getYaw === 'function') ? (Number(boss.getYaw()) || 0) : (Number(boss.getYRot()) || 0) } catch (eY) { yaw = 0 }
       var rad = yaw * DEG
       cast.data.dirx = -Math.sin(rad)
       cast.data.dirz = Math.cos(rad)

@@ -126,3 +126,25 @@ Better Combat 2.4.0 `PlayerAttackHelper` 바이트코드 확인 결과:
 - `weapon_fx_qa/run_qa.py` **ALL PASS** — static + server(fx) 497 + fallback 11 + strict24 10 + **packet 53** (swinging=false 로 패킷만으로 발동·콤보 3단/쌍수 4단·쿨타임·패킷+바닐라 폴백 중복 방지·콤보 리셋·생활 월드/활/빈손/비플레이어 가드·적중 링 연동) + **client 28** (감지·키 변화 재전송·디바운스·차원 이탈/복귀·sendData 예외·BC API 없음·loggedIn 리셋)
 - `audit_qa/run_all.py` **9/9 PASS** (Rhino 파스·채널 `rpg:weapon_fx` client→server 일치 0 불일치·로드 스모크)
 - 인게임 미검증: 실제 Better Combat `getCurrentAttackHand()` 호출 결과 수신·참격/콤보 육안 확인은 서버·클라 재시작 후 필요. `client_scripts` 신규 파일이라 클라 KubeJS 리로드(재접속 또는 `/reload`)·서버 `server_scripts` 변경은 서버 재시작(또는 `/reload`)으로 적용.
+
+## 6) 2026-12-23 평타 이펙트 남쪽 고정 + 무기별 전투 모션 동일 버그 수정
+
+### ① 평타 이펙트가 항상 남쪽(+Z)으로만 나오던 원인 — KubeJS 2101 의 `getYRot` 이름 재매핑
+- `RpgWeaponFx_Server_v1.js` 의 `hLook(e)` 는 `typeof e.getYRot === 'function'` 일 때만 `e.getYRot()` 를 읽고 아니면 `yaw = 0` 으로 두었다. `yaw=0` 의 전방 벡터는 `(0, +1)` = **남쪽**이다.
+- KubeJS 2101.7.2 의 Rhino 포크는 `Entity.getYRot()` / `getXRot()` 에 `@RemapForJS("getYaw")` / `@RemapForJS("getPitch")` 를 붙여 노출한다(`kubejs-neoforge-2101.7.2-build.381.jar` → `dev.latvian.mods.kubejs.core.mixin.EntityMixin`, `CachedMemberInfo.getName()` 이 rename 을 원래 이름 대신 등록). 그래서 스크립트에서는 `getYaw()`(프로퍼티 `yaw`) / `getPitch()`(프로퍼티 `pitch`) 만 존재하고 `e.getYRot` 은 `undefined` 였다.
+- 결과: 실제 시선과 무관하게 `yaw = 0` → 모든 참격 아크·쌍수 찌르기·활 발사 섬광·마법 구체·꽃잎 잔상이 **남쪽 고정**으로 퍼졌다(수평 전용이던 `hLook` 은 pitch 도 쓰지 않아 위·아래 조준도 반영되지 않았다).
+- **수정**: `angleOf()` 로 KubeJS 이름(`getYaw`/`getYaw` 프로퍼티 `yaw`, `getPitch`/`pitch`)을 먼저, Mojang/예전 이름(`getYRot`/`yRot`, `getXRot`/`xRot`)은 폴백으로 읽는다. `hLook` 이 3D 시선 `(vx, vy, vz)` 를 돌려주고, `PITCH_TILT(0.85)` 로 전방 거리에 비례해 아크(`arcPoints`)·회전(`spinPoints`)·찌르기·원소 구체·꽃잎·활 발사구의 높이를 위·아래 시선에 맞춰 기울이며 바닥(`pos.y + 0.06`) 아래로는 내리지 않는다. `pitch 0` 에서는 기존 기하와 동일하다.
+- 같은 `getYRot`/`getXRot` 전용 읽기를 쓰던 스킬 이펙트 방향 보조 함수도 함께 고쳤다: `RpgSkillFx_Server_v1.js`(`lookVec`/`hLook`, `multi_shot`), `RpgSkillTierFx_Server_v1.js`(`hLook`), `RpgSkill_Server_v1.js`(`yawOf`/`pitchOf`), `RpgMageCast_Server_v1.js`(`yawOf`/`pitchOf`), `RpgFastBow_Server_v1.js`(화살 발사 각도), `RpgBossSpore_Server_v1.js`(전방 부채꼴 휩쓸기 방향).
+
+### ② 무기들 때리는 모션이 모두 Better Combat 기본 모션처럼 보이던 원인
+- Better Combat 2.4.0 `WeaponRegistry.loadAttributes(ResourceManager)` 는 `listResources("weapon_attributes", .json)` 로 `data/<ns>/weapon_attributes/<item>.json` 을 읽어 아이템 ID(`kubejs:<base>`)로 등록하고, 등록이 없을 때만 `WeaponAttributesFallback` 이 아이템 ID 정규식으로 jar 프리셋을 붙인다(바이트코드 확인).
+- `kubejs/data` 팩 로드·경로·ID·스키마는 정상이다(`KubeFileResourcePack.listResources` → `kubejs:weapon_attributes/<base>.json`, RRPG 차원이 같은 팩에서 도는 것으로 확인). 49종 커스텀 무기는 이미 무기별 고유 시퀀스를 가지고 있었다.
+- **그러나 플레이어가 실제로 드는 무기 쪽이 기본 모션이었다.**
+  - 직업 선택 때 지급되는 **직업 기본 무기 4종**(`warrior_sword`·`rogue_dagger`·`mage_staff`·`shaman_talisman`)의 `weapon_attributes` 가 `{"parent": "bettercombat:sword" / "dagger" / "staff" / "wand"}` 뿐 — jar 프리셋 그대로라 Better Combat 기본 모션.
+  - 1.5.36 보스 보상 **균사왕의 도끼창**(`kubejs:mycelia_halberd`)은 `weapon_attributes` 파일 자체가 없어 BC 폴백(`halberd` 정규식) → 기본 도끼창 프리셋.
+- **수정**: 4종에 무기별 고유 시퀀스를 부여(전사 검 4연타 올려베기→우베기→내려찍기→찌르기 · 도적 단검 4연타 찌르기→우베기→찌르기→좌베기 · 법사 지팡이 4연타 찌르기→좌사선→회전→강타 · 도사 부적검 4연타 긋기→베기→즉발타격→찌르기), `mycelia_halberd.json` 신규(양손 `halberd` · `pose_two_handed_polearm` 5연타: 찌르기→쓸기→내려베기→회전→강타). 근접 46종(커스텀 41 + 기본 4 + 도끼창 1) 시퀀스 중복 0. 생성기는 `weapon_fx_qa/gen_weapon_attributes.py`.
+
+### 검증
+- `weapon_fx_qa/run_qa.py` **ALL PASS** — static/json PASS(JSON 54개 · 근접 46종 중복 0 · animation 21종 · category 14종 · BC 로더 ID 매칭 · RpgWeapon_Shared kubejs 무기 누락 0) / server(fx) 497 / fallback 11 / strict24 10 / packet 53 / **direction 60**(8방향 + 16방향×4무기 = 64 · 활 5방향 · pitch −75~+75 상하 기울기·바닥 하한 · Mojang 이름/프로퍼티 폴백) / client 28 → 실패 0. 목 `MockPlayer` 는 실게임처럼 `getYaw()/getPitch()` 만 제공(`getYRot` 없음)하며, 수정 전 코드로 돌리면 yaw 90(서쪽) 에서도 아크가 `(0, +1.70)` 남쪽에 찍혀 실패를 재현했다.
+- `audit_qa/run_all.py` **9/9 PASS** · `vfx_qa/run_qa.py` ALL PASS(회귀).
+- 적용: `server_scripts` 7개 파일 + `data/kubejs/weapon_attributes` 5개 파일 변경 → 서버 재시작(또는 `/reload`) + 클라 모드팩 재동기화(접속 시 WeaponRegistry 재전송).

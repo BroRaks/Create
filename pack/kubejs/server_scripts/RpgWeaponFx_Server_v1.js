@@ -53,6 +53,10 @@
   var HIT_CD_MS = 220
   var COMBO_RESET_MS = 1100
   var VFX_RADIUS = 24
+  // 시선 상하각(pitch) 반영 — 전방 거리(fwd)에 비례해 아크/찌르기 높이를 기울이는 배율
+  var PITCH_TILT = 0.85
+  var CUR_VY = 0
+  var CUR_FLOOR = -64
   var ARROW_TRAIL_EVERY = 2
   var ARROW_MAX_AGE_TICKS = 100
   var SWEEP_TICKS = 600
@@ -309,17 +313,43 @@
     if (!isFinite(x) || !isFinite(y) || !isFinite(z)) return null
     return { x: x, y: y, z: z }
   }
+  // ── 시선(yaw/pitch) 읽기 ─────────────────────────────────────────
+  //   KubeJS 2101.7.2 Rhino 는 Entity 의 getYRot()/getXRot() 에 @RemapForJS 를 붙여
+  //   스크립트에는 getYaw()/getPitch() (프로퍼티 yaw/pitch) 로만 노출한다(kubejs jar EntityMixin).
+  //   → 예전처럼 e.getYRot() 만 읽으면 undefined 라 yaw=0 → 전방 (0,+1)=남쪽으로 고정됐다.
+  //   KubeJS 이름을 먼저 읽고, Mojang/예전 이름(yRot/xRot 필드 포함)은 폴백으로만 읽는다.
+  function angleOf(e, kjsName, kjsProp, mojName, mojProp, defVal) {
+    var v = NaN
+    var pv = null
+    try { if (typeof e[kjsName] === 'function') v = Number(e[kjsName]()) } catch (e0) {}
+    if (!isFinite(v)) { try { pv = e[kjsProp]; if (pv !== undefined && pv !== null && typeof pv !== 'function') v = Number(pv) } catch (e1) {} }
+    if (!isFinite(v)) { try { if (typeof e[mojName] === 'function') v = Number(e[mojName]()) } catch (e2) {} }
+    if (!isFinite(v)) { try { pv = e[mojProp]; if (pv !== undefined && pv !== null && typeof pv !== 'function') v = Number(pv) } catch (e3) {} }
+    return isFinite(v) ? v : defVal
+  }
+  function yawOf(e) { return angleOf(e, 'getYaw', 'yaw', 'getYRot', 'yRot', 0) }
+  function pitchOf(e) { return clampNum(angleOf(e, 'getPitch', 'pitch', 'getXRot', 'xRot', 0), -90, 90) }
   // 수평 시선 단위벡터: forward(fx,fz) = (-sin yaw, cos yaw) · right(rx,rz) = (-fz, fx)
+  // 3D 시선(vx,vy,vz): Minecraft pitch 는 + 가 아래쪽 → vy = -sin(pitch)
   function hLook(e) {
-    var yaw = 0
-    try { if (typeof e.getYRot === 'function') yaw = Number(e.getYRot()) || 0 } catch (e0) {}
+    var yaw = yawOf(e)
+    var pitch = pitchOf(e)
     var ry = yaw * Math.PI / 180
+    var rp = pitch * Math.PI / 180
     var fx = -sinSafe(ry)
     var fz = cosSafe(ry)
     var l = sqrtSafe(fx * fx + fz * fz)
     if (l > 0.001) { fx = fx / l; fz = fz / l }
     else { fx = 0; fz = 1 }
-    return { fx: fx, fz: fz, rx: -fz, rz: fx }
+    var cp = cosSafe(rp)
+    var vy = -sinSafe(rp)
+    return { fx: fx, fz: fz, rx: -fz, rz: fx, yaw: yaw, pitch: pitch, vx: fx * cp, vy: vy, vz: fz * cp }
+  }
+  // 시선 상하각만큼 전방 거리 dist 지점의 높이를 기울이고 바닥 아래로는 내리지 않는다
+  function aimY(cy, vy, dist) {
+    var y = cy + vy * dist * PITCH_TILT
+    if (y < CUR_FLOOR) y = CUR_FLOOR
+    return y
   }
   function eyeY(e, pos) {
     var y = NaN
@@ -616,7 +646,8 @@
       ang = a0 + (a1 - a0) * t
       fwd = cosSafe(ang) * r
       side = sinSafe(ang) * r
-      yy = cy + y0 + (y1 - y0) * t + curve * sinSafe(Math.PI * t)
+      yy = cy + y0 + (y1 - y0) * t + curve * sinSafe(Math.PI * t) + CUR_VY * fwd * PITCH_TILT
+      if (yy < CUR_FLOOR) yy = CUR_FLOOR
       wx = cx + fx * fwd + rx * side
       wz = cz + fz * fwd + rz * side
       dPoint(p, rgb, wx, yy, wz, scale, fallback)
@@ -634,7 +665,8 @@
       ang = ph + i * Math.PI * 2 / n
       fwd = cosSafe(ang) * r
       side = sinSafe(ang) * r
-      yy = cy + sinSafe(ang * 2) * wv
+      yy = cy + sinSafe(ang * 2) * wv + CUR_VY * fwd * PITCH_TILT
+      if (yy < CUR_FLOOR) yy = CUR_FLOOR
       wx = cx + fwd
       wz = cz + side
       dPoint(p, rgb, wx, yy, wz, scale, fallback)
@@ -683,6 +715,8 @@
     if (!pos) return
     var theme = themeOf(p, itemId, '')
     var look = hLook(p)
+    CUR_VY = look.vy
+    CUR_FLOOR = pos.y + 0.06
     var st = JOB_STYLE[theme.job] || JOB_STYLE.warrior
     var dual = !!dualFlag && theme.job === 'rogue' && theme.kind === 'dagger'
     var stg = dual ? (stage === 1 ? 1 : (stage === 2 ? 2 : (stage === 3 ? 3 : 0))) : ((stage === 1) ? 1 : (stage === 2 ? 2 : 0))
@@ -720,25 +754,27 @@
       handTag = 'stab'
       bx0 = cx + look.fx * 0.45; bz0 = cz + look.fz * 0.45
       tx0 = cx + look.fx * 2.05; tz0 = cz + look.fz * 2.05
+      var stabY = aimY(cy + 0.02, look.vy, 2.05)
+      var stabCoreY = aimY(cy, look.vy, 2.05)
       for (k = 0; k < 8; k++) {
         tt = k / 7
-        dPoint(p, theme.accent, bx0 + (tx0 - bx0) * tt, cy + 0.02, bz0 + (tz0 - bz0) * tt, 2.05, 'CRIT')
+        dPoint(p, theme.accent, bx0 + (tx0 - bx0) * tt, aimY(cy + 0.02, look.vy, 0.45 + 1.60 * tt), bz0 + (tz0 - bz0) * tt, 2.05, 'CRIT')
       }
       for (k = 0; k < 5; k++) {
         tt = k / 4
-        dPoint(p, theme.inner, bx0 + (tx0 - bx0) * tt * 0.86, cy, bz0 + (tz0 - bz0) * tt * 0.86, 1.15, 'END_ROD')
+        dPoint(p, theme.inner, bx0 + (tx0 - bx0) * tt * 0.86, aimY(cy, look.vy, 0.45 + 1.38 * tt), bz0 + (tz0 - bz0) * tt * 0.86, 1.15, 'END_ROD')
       }
       // 좌우 평행 레일 — 두 자루 동시 찌르기 느낌
-      dPoint(p, theme.main, cx + look.fx * 1.15 + look.rx * 0.11, cy + 0.02, cz + look.fz * 1.15 + look.rz * 0.11, 1.3, 'CRIT')
-      dPoint(p, theme.main, cx + look.fx * 1.15 - look.rx * 0.11, cy + 0.02, cz + look.fz * 1.15 - look.rz * 0.11, 1.3, 'CRIT')
+      dPoint(p, theme.main, cx + look.fx * 1.15 + look.rx * 0.11, aimY(cy + 0.02, look.vy, 1.15), cz + look.fz * 1.15 + look.rz * 0.11, 1.3, 'CRIT')
+      dPoint(p, theme.main, cx + look.fx * 1.15 - look.rx * 0.11, aimY(cy + 0.02, look.vy, 1.15), cz + look.fz * 1.15 - look.rz * 0.11, 1.3, 'CRIT')
       // 촉끝 
       tipx = tx0; tipz = tz0
-      dPoint(p, theme.inner, tipx, cy + 0.16, tipz, 1.5, 'END_ROD')
-      dPoint(p, theme.inner, tipx, cy - 0.16, tipz, 1.5, 'END_ROD')
-      dPoint(p, theme.main, tipx + look.rx * 0.20, cy, tipz + look.rz * 0.20, 1.8, 'CRIT')
-      dPoint(p, theme.main, tipx - look.rx * 0.20, cy, tipz - look.rz * 0.20, 1.8, 'CRIT')
-      dPoint(p, theme.inner, tipx + look.fx * 0.22, cy, tipz + look.fz * 0.22, 1.3, 'END_ROD')
-      fxParticle(p, 'CRIT', tx0, cy, tz0, 2, 0.18, 0.18, 0.18, 0.08)
+      dPoint(p, theme.inner, tipx, aimY(cy + 0.16, look.vy, 2.05), tipz, 1.5, 'END_ROD')
+      dPoint(p, theme.inner, tipx, aimY(cy - 0.16, look.vy, 2.05), tipz, 1.5, 'END_ROD')
+      dPoint(p, theme.main, tipx + look.rx * 0.20, stabCoreY, tipz + look.rz * 0.20, 1.8, 'CRIT')
+      dPoint(p, theme.main, tipx - look.rx * 0.20, stabCoreY, tipz - look.rz * 0.20, 1.8, 'CRIT')
+      dPoint(p, theme.inner, tipx + look.fx * 0.22, aimY(cy, look.vy, 2.27), tipz + look.fz * 0.22, 1.3, 'END_ROD')
+      fxParticle(p, 'CRIT', tx0, stabY, tz0, 2, 0.18, 0.18, 0.18, 0.08)
     } else if (dual && stg === 3) {
       // 쌍수 4타 피니시 — 양손 X자 교차 참격 (더 크고 두꺼운 X + 백색 코어)
       handTag = 'cross'
@@ -767,24 +803,24 @@
 
     // 직업별 잔상·별가루 (바닐라 ParticleTypes — Dust 실패 시의 폴백 역할도 겸한다)
     if (theme.job === 'rogue') {
-      fxParticle(p, 'ENCHANTED_HIT', cx + look.fx * 1.2, cy, cz + look.fz * 1.2, 2, 0.35, 0.30, 0.35, 0.04)
-      fxParticle(p, 'CRIT', cx + look.fx * 1.4, cy + 0.1, cz + look.fz * 1.4, ((stg === 2 && !dual) || stg === 3 ? 2 : 1), 0.35, 0.30, 0.35, 0.05)
-      if ((stg === 2 && !dual) || stg === 3) fxParticle(p, 'END_ROD', cx + look.fx * 1.5, cy + 0.15, cz + look.fz * 1.5, 2, 0.25, 0.25, 0.25, 0.02)
-      if (dual && stg === 1) fxParticle(p, 'END_ROD', cx + look.rx * -0.35 + look.fx * 1.1, cy, cz + look.rz * -0.35 + look.fz * 1.1, 1, 0.25, 0.22, 0.25, 0.02)
+      fxParticle(p, 'ENCHANTED_HIT', cx + look.fx * 1.2, aimY(cy, look.vy, 1.2), cz + look.fz * 1.2, 2, 0.35, 0.30, 0.35, 0.04)
+      fxParticle(p, 'CRIT', cx + look.fx * 1.4, aimY(cy + 0.1, look.vy, 1.4), cz + look.fz * 1.4, ((stg === 2 && !dual) || stg === 3 ? 2 : 1), 0.35, 0.30, 0.35, 0.05)
+      if ((stg === 2 && !dual) || stg === 3) fxParticle(p, 'END_ROD', cx + look.fx * 1.5, aimY(cy + 0.15, look.vy, 1.5), cz + look.fz * 1.5, 2, 0.25, 0.25, 0.25, 0.02)
+      if (dual && stg === 1) fxParticle(p, 'END_ROD', cx + look.rx * -0.35 + look.fx * 1.1, aimY(cy, look.vy, 1.1), cz + look.rz * -0.35 + look.fz * 1.1, 1, 0.25, 0.22, 0.25, 0.02)
     } else if (theme.job === 'mage') {
       emitMageOrb(p, cx, cy, cz, look, theme, stg)
-      fxParticle(p, 'ENCHANTED_HIT', cx + look.fx * 1.5, cy, cz + look.fz * 1.5, 1, 0.35, 0.35, 0.35, 0.03)
-      fxParticle(p, 'END_ROD', cx + look.fx * 1.7, cy + 0.15, cz + look.fz * 1.7, 1, 0.30, 0.30, 0.30, 0.02)
-      if (stg === 2) fxParticle(p, 'FIREWORK', cx + look.fx * 1.4, cy + 0.1, cz + look.fz * 1.4, 1, 0.25, 0.25, 0.25, 0.04)
+      fxParticle(p, 'ENCHANTED_HIT', cx + look.fx * 1.5, aimY(cy, look.vy, 1.5), cz + look.fz * 1.5, 1, 0.35, 0.35, 0.35, 0.03)
+      fxParticle(p, 'END_ROD', cx + look.fx * 1.7, aimY(cy + 0.15, look.vy, 1.7), cz + look.fz * 1.7, 1, 0.30, 0.30, 0.30, 0.02)
+      if (stg === 2) fxParticle(p, 'FIREWORK', cx + look.fx * 1.4, aimY(cy + 0.1, look.vy, 1.4), cz + look.fz * 1.4, 1, 0.25, 0.25, 0.25, 0.04)
     } else if (theme.job === 'shaman') {
       emitShamanPetals(p, cx, cy, cz, look, theme, stg)
-      fxParticle(p, 'ENCHANTED_HIT', cx + look.fx * 1.3, cy, cz + look.fz * 1.3, 1, 0.35, 0.30, 0.35, 0.03)
-      if (stg === 2) fxParticle(p, 'END_ROD', cx + look.fx * 1.5, cy + 0.15, cz + look.fz * 1.5, 1, 0.25, 0.25, 0.25, 0.02)
+      fxParticle(p, 'ENCHANTED_HIT', cx + look.fx * 1.3, aimY(cy, look.vy, 1.3), cz + look.fz * 1.3, 1, 0.35, 0.30, 0.35, 0.03)
+      if (stg === 2) fxParticle(p, 'END_ROD', cx + look.fx * 1.5, aimY(cy + 0.15, look.vy, 1.5), cz + look.fz * 1.5, 1, 0.25, 0.25, 0.25, 0.02)
     } else if (theme.job === 'warrior') {
-      fxParticle(p, 'CRIT', cx + look.fx * 1.4, cy, cz + look.fz * 1.4, 2, 0.35, 0.30, 0.35, 0.05)
-      fxParticle(p, 'ENCHANTED_HIT', cx + look.fx * 1.2, cy - 0.1, cz + look.fz * 1.2, 1, 0.30, 0.25, 0.30, 0.03)
+      fxParticle(p, 'CRIT', cx + look.fx * 1.4, aimY(cy, look.vy, 1.4), cz + look.fz * 1.4, 2, 0.35, 0.30, 0.35, 0.05)
+      fxParticle(p, 'ENCHANTED_HIT', cx + look.fx * 1.2, aimY(cy - 0.1, look.vy, 1.2), cz + look.fz * 1.2, 1, 0.30, 0.25, 0.30, 0.03)
     } else {
-      fxParticle(p, 'ENCHANTED_HIT', cx + look.fx * 1.3, cy, cz + look.fz * 1.3, 2, 0.30, 0.28, 0.30, 0.03)
+      fxParticle(p, 'ENCHANTED_HIT', cx + look.fx * 1.3, aimY(cy, look.vy, 1.3), cz + look.fz * 1.3, 2, 0.30, 0.28, 0.30, 0.03)
     }
 
     // 경쾌한 스윙 사운드 — 직업·콤보 단계별 피치
@@ -810,12 +846,14 @@
       stage: stg, job: theme.job, element: theme.element, finish: dual ? 'cross' : theme.finish, id: itemId,
       dual: dual, hand: handTag, comboLen: comboLen
     }
+    CUR_VY = 0
+    CUR_FLOOR = -64
   }
 
   // 법사 — 무기 끝 원소 구체(5점 작은 고리) 파동
   function emitMageOrb(p, cx, cy, cz, look, theme, stg) {
     var ox = cx + look.fx * 1.25
-    var oy = cy + 0.12
+    var oy = aimY(cy + 0.12, look.vy, 1.25)
     var oz = cz + look.fz * 1.25
     var r = stg === 2 ? 0.42 : 0.32
     var i, ang, wx, wz
@@ -830,9 +868,9 @@
   function emitShamanPetals(p, cx, cy, cz, look, theme, stg) {
     var fx = cx + look.fx * 1.5
     var fz = cz + look.fz * 1.5
-    fxParticle(p, 'CHERRY_LEAVES', fx, cy + 0.25, fz, 1, 0.55, 0.25, 0.55, 0.02)
-    fxParticle(p, 'SPORE_BLOSSOM_AIR', cx + look.fx * 1.1, cy + 0.1, cz + look.fz * 1.1, 1, 0.40, 0.30, 0.40, 0.01)
-    if (stg === 2) fxParticle(p, 'CHERRY_LEAVES', cx + look.fx * 1.8, cy + 0.15, cz + look.fz * 1.8, 2, 0.70, 0.30, 0.70, 0.02)
+    fxParticle(p, 'CHERRY_LEAVES', fx, aimY(cy + 0.25, look.vy, 1.5), fz, 1, 0.55, 0.25, 0.55, 0.02)
+    fxParticle(p, 'SPORE_BLOSSOM_AIR', cx + look.fx * 1.1, aimY(cy + 0.1, look.vy, 1.1), cz + look.fz * 1.1, 1, 0.40, 0.30, 0.40, 0.01)
+    if (stg === 2) fxParticle(p, 'CHERRY_LEAVES', cx + look.fx * 1.8, aimY(cy + 0.15, look.vy, 1.8), cz + look.fz * 1.8, 2, 0.70, 0.30, 0.70, 0.02)
   }
 
   // ── 궁수 — 활 발사 섬광 + 화살 궤적 ──────────────────────────────
@@ -841,9 +879,12 @@
     if (!pos) return
     var theme = themeOf(p, itemId, 'archer')
     var look = hLook(p)
-    var mx = pos.x + look.fx * 0.85
-    var my = eyeY(p, pos) - 0.12
-    var mz = pos.z + look.fz * 0.85
+    CUR_VY = look.vy
+    CUR_FLOOR = pos.y + 0.06
+    // 발사구 = 눈높이에서 시선 3D 방향(위·아래 pitch 포함) 0.85블록 앞
+    var mx = pos.x + look.vx * 0.85
+    var my = eyeY(p, pos) - 0.12 + look.vy * 0.85 * PITCH_TILT
+    var mz = pos.z + look.vz * 0.85
     beginFx(MAX_PARTICLES_PER_SHOT)
     RNG = (SEED * 16807 + 53) % 2147483647
     if (RNG <= 0) RNG = 12345
@@ -851,8 +892,10 @@
     ringPoints(p, mx, my, mz, 0.36, 8, theme.main, 1.45, theme.fallback, 0)
     ringPoints(p, mx + look.fx * 0.12, my, mz + look.fz * 0.12, 0.18, 4, theme.inner, 0.95, 'END_ROD', 0.4)
     arcPoints(p, mx, my, mz, look.fx, look.fz, look.rx, look.rz, 0.55, -0.55, 0.55, 0.05, 0.05, 0.06, 4, theme.accent, 1.0, 'END_ROD')
-    fxParticle(p, 'END_ROD', mx + look.fx * 0.45, my, mz + look.fz * 0.45, 2, 0.10, 0.10, 0.10, 0.02)
-    fxParticle(p, 'FIREWORK', mx + look.fx * 0.25, my, mz + look.fz * 0.25, 1, 0.18, 0.18, 0.18, 0.03)
+    fxParticle(p, 'END_ROD', mx + look.fx * 0.45, my + look.vy * 0.45 * PITCH_TILT, mz + look.fz * 0.45, 2, 0.10, 0.10, 0.10, 0.02)
+    fxParticle(p, 'FIREWORK', mx + look.fx * 0.25, my + look.vy * 0.25 * PITCH_TILT, mz + look.fz * 0.25, 1, 0.18, 0.18, 0.18, 0.03)
+    CUR_VY = 0
+    CUR_FLOOR = -64
     soundAt(p, 'BLOCK_AMETHYST_BLOCK_CHIME', 0.34, 1.72, mx, my, mz)
     soundAt(p, 'FIREWORK_ROCKET_TWINKLE', 0.35, 1.45, mx, my, mz)
   }
