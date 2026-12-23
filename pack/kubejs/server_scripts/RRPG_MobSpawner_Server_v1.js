@@ -12,7 +12,11 @@
 //   · 각 구역에 플레이어가 있을 때만, 그 플레이어 주변 20~42블록 링에서 자리를 골라
 //     그 구역 레벨/테마에 맞는 몹 1마리를 소환한다(2초에 1마리 시도).
 //   · 구역별 테마 · 바닥 · 몹
-//       2구역 숲(Lv.5~9)        — moss_block   · 숲 테마 좀비/해골/거미/포자
+//       2구역 숲(Lv.5~9)        — moss_block   · 숲 테마 좀비/해골/거미/포자 + 숲 곰·숲 멧돼지
+//       ※ 2026-12-23 형락님 "곰 멧돼지 넣어줘" — naturalist:bear(그리즐리 곰 · 중립) · naturalist:boar(멧돼지 · 중립)
+//         naturalist jar 직접 확인(2.0.7-neoforge-1.21.1): 자연 스폰은 RpgModSpawnBlock·InControl 이 막지만
+//         /summon(COMMAND) 은 막지 않으므로 이 스포너 소환은 그대로 들어간다. 두 몹 모두 Enemy/Monster 가 아닌
+//         Animal 계열이라 RpgLevel_Server_v1.js 가 rrpg_zone_spawn 태그로 구역 레벨·이름표·스케일·경험치를 붙인다.
 //       3구역 어두운 숲(Lv.10~14) — podzol       · 심층 숲 해골/사냥개/기사
 //       4구역 늪지(Lv.15~20)     — mycelium     · 늪지 좀비/해골/뼈 추적자
 //     몹 레벨·이름표·체력/공격 스케일·경험치는 자체 RPG 레벨 시스템(RpgLevel_Server_v1.js)이
@@ -84,7 +88,9 @@
         'luminous_monsters:cherry_zombie',
         'born_in_chaos_v1:decaying_zombie',
         'born_in_chaos_v1:decrepit_skeleton',
-        'born_in_chaos_v1:baby_spider'
+        'born_in_chaos_v1:baby_spider',
+        'naturalist:bear',
+        'naturalist:boar'
       ]
     },
     3: {
@@ -113,6 +119,14 @@
         'luminous_beasts:bogged_bone_stalker'
       ]
     }
+  }
+
+  // 우리 스포너가 띄우는 몹의 한글 표시 이름 (소환 NBT CustomName — RpgLevel 이름표가 이걸 읽는다)
+  //   naturalist ko_kr 에는 곰만 "그리즐리 곰"으로 번역돼 있고 boar 는 영어 "Boar" 그대로라
+  //   두 종 모두 숲 구역에 맞는 이름을 직접 붙인다. 없는 몹은 바닐라/모드 기본 이름 그대로.
+  var MOB_NAMES = {
+    'naturalist:bear': '숲 곰',
+    'naturalist:boar': '숲 멧돼지'
   }
 
   var tickCount = 0
@@ -421,10 +435,13 @@
 
   function summonMob(server, mobId, zone, x, y, z) {
     var tagZone = TAG_PREFIX + zone
+    var nbt = '{Tags:["' + TAG_SPAWN + '","' + tagZone + '"]'
+    var nm = MOB_NAMES[mobId]
+    if (nm) nbt += ',CustomName:\'{"text":"' + nm + '"}\''
+    nbt += '}'
     try {
       server.runCommandSilent('execute in ' + DIM + ' run summon ' + mobId + ' ' +
-        (x + 0.5) + ' ' + (y + 1) + ' ' + (z + 0.5) +
-        ' {Tags:["' + TAG_SPAWN + '","' + tagZone + '"]}')
+        (x + 0.5) + ' ' + (y + 1) + ' ' + (z + 0.5) + ' ' + nbt)
       return true
     } catch (e) {
       warnOnce('summon', e)

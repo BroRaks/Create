@@ -10,6 +10,9 @@
 //     레벨을 붙인다: 초원 Lv.1~4 · 숲 Lv.5~9 · 어두운 숲 Lv.10~14 · 늪지 Lv.15~20.
 //     안전지대(구역 0)·섬 밖·생활 월드 몹에게는 붙이지 않는다.
 //   · 붉은 포자쟁이(선공)는 초원에서도 Lv.2~4 만 나온다.
+//   · 2026-12-23: 2구역 숲 곰·멧돼지(naturalist:bear·boar)처럼 Animal 계열(Enemy/Monster 아님)이라도
+//     RRPG_MobSpawner_Server_v1.js 가 띄우는 몹은 rrpg_zone_spawn 태그로 레벨 대상에 포함한다
+//     (중립 몹 — 종류는 hostile 로 두어 경험치 배율 1.0, 이름표·체력·공격 스케일·경험치 동일 적용).
 //   · 레벨은 엔티티 persistentData(raks_rpg_mob_level)에 저장되고, 근처 플레이어에게
 //     rpg:mobs 패킷(엔티티ID:레벨)으로 보내 클라가 "Lv.1 갈색 포자쟁이" 이름표+체력바를 그린다.
 //     커스텀 이름 자체는 건드리지 않는다 (바닐라 이름표와 중복 표시 방지).
@@ -571,11 +574,14 @@
     return false
   }
   // 레벨 대상인가 — 적대 몹 전부 + 갈색 포자쟁이(우호적이지만 사냥 대상)
+  //   + 우리 구역 스포너가 띄운 몹(rrpg_zone_spawn) — naturalist:bear·boar 처럼
+  //     Enemy/Monster 가 아닌 Animal 계열(중립)도 포함한다 (길들인 개체는 위 isOwned 에서 먼저 제외).
   function isLevelTarget(ent) {
     if (!isMob(ent)) return false
     if (isPlayerLike(ent)) return false
     if (isOwned(ent)) return false
     if (entityIdOf(ent) === 'cnb:sporeling') return true
+    if (hasTag(ent, 'rrpg_zone_spawn')) return true
     return isEnemy(ent)
   }
   function mobKind(ent) {
