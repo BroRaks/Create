@@ -17,7 +17,6 @@
 //   Rhino 규칙: var 만 · 화살표 함수/템플릿 금지.
 (() => {
   var W = (typeof global !== 'undefined' && global) ? global.RpgWeapon : null
-  var SK = (typeof global !== 'undefined' && global) ? global.RpgSkill : null
   if (!W) {
     console.error('[RPG무기] RpgWeapon_Shared_v1.js 가 없습니다. 무기 툴팁 안내를 표시하지 않습니다.')
     return
@@ -61,19 +60,7 @@
       var req = 1
       try { req = Number(W.reqLevelOf(id)) } catch (e2) { req = 1 }
       if (!isFinite(req) || req < 1) req = 1
-      // 스킬 연동 여부 — 이 직업의 액티브 스킬 2종을 한 줄에 함께 보여 준다
-      var skillText = ''
-      try {
-        if (SK && typeof SK.forJob === 'function') {
-          var list = SK.forJob(job)
-          var names = []
-          for (var s = 0; s < list.length; s++) {
-            if (list[s] && list[s].name) names.push(String(list[s].name))
-          }
-          if (names.length) skillText = ' · ' + names.join(' · ')
-        }
-      } catch (eSkill) { skillText = '' }
-      out.push('§c§l[직업 제한] §r§f' + label + ' 전용 §8· §7스킬 연동' + (skillText ? ('§f' + skillText) : ''))
+      out.push('§c§l[직업 제한] §r§f' + label + ' 전용')
       var gsReq = gsVanillaReqOf(id)
       if (gsReq > 0) {
         // 바닐라 활·석궁·삼지창·철퇴 — [필요 레벨 Lv.N] 줄은 RpgGearStats_Client 가 표시
@@ -89,9 +76,9 @@
     if (shared) {
       if (gsVanillaReqOf(id) > 1) {
         // 바닐라 검 레벨 제한(RRPG 차원)은 RpgGearStats_Client 의 [필요 레벨 Lv.N] 줄이 보여 준다
-        out.push('§a§l[공용 무기] §r§7아무 직업이나 사용 가능 · 스킬 연동 없음 §8· RRPG 레벨 제한 있음 §8(RRPG 차원)')
+        out.push('§a§l[공용 무기] §r§7아무 직업이나 사용 가능 · RRPG 레벨 제한 있음 §8(RRPG 차원)')
       } else {
-        out.push('§a§l[공용 무기] §r§7아무 직업이나 사용 가능 · 레벨 제한 없음 §8· 스킬 연동 없음 §8(RRPG 차원)')
+        out.push('§a§l[공용 무기] §r§7아무 직업이나 사용 가능 · 레벨 제한 없음 §8(RRPG 차원)')
       }
     }
     return out

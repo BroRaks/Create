@@ -629,7 +629,7 @@
   }
 
   // ── 무기 규격 — RpgWeapon_Shared_v1.js · RpgSkill_Shared_v1.js · RpgGearStats_Shared_v1.js ──
-  //   카드 안에 전용 직업 · 필요 레벨 · RRPG 공격력/방어력 · 스킬 연동을 전용 줄로 정돈해 보여 주고,
+  //   카드 안에 전용 직업 · 필요 레벨 · RRPG 공격력/방어력 규격을 전용 줄로 정돈해 보여 주고,
   //   RpgWeapon_Client_v1.js · RpgGearStats_Client_v1.js 가 바닐라 툴팁에 붙인
   //   [직업 제한]/[필요 레벨 ...]/[공용 무기]/[RRPG ...] 줄은 '그 밖의 정보'에서 걸러 중복을 없앤다.
   //   필요 레벨은 RpgWeapon.reqLevelOf 가 RpgGearStats 의 바닐라 표(철검 Lv.5 등)를 먼저 읽는다.
@@ -646,7 +646,7 @@
       try { shared = !!W.isSharedSword(info.id) } catch (e1) { shared = false }
     }
     if (!job && !shared) return null
-    var wi = { kind: job ? 'job' : 'shared', job: job, jobLabel: '', reqLevel: 1, skills: [] }
+    var wi = { kind: job ? 'job' : 'shared', job: job, jobLabel: '', reqLevel: 1 }
     try {
       req = Math.floor(Number(W.reqLevelOf(info.id)))
       if (isFinite(req) && req >= 1) wi.reqLevel = req
@@ -654,15 +654,6 @@
     if (job) {
       try { wi.jobLabel = String(W.labelOf(job) || '') } catch (e2) { wi.jobLabel = '' }
       if (!wi.jobLabel) wi.jobLabel = job
-      try {
-        var SK = (typeof global !== 'undefined' && global) ? global.RpgSkill : null
-        if (SK && typeof SK.forJob === 'function') {
-          var list = SK.forJob(job)
-          for (var i = 0; i < list.length; i++) {
-            if (list[i] && list[i].name) wi.skills.push(String(list[i].name))
-          }
-        }
-      } catch (e4) { wi.skills = [] }
     }
     info._weapon = wi
     return wi
@@ -791,14 +782,6 @@
     return out
   }
 
-  // 스킬 연동 줄 — 여러 개면 앞의 둘만 보여 주고 나머지는 개수로 줄인다
-  function skillSummaryOf(skills, jobLabel) {
-    var n = skills ? skills.length : 0
-    if (!n) return String(jobLabel || '') + ' 스킬'
-    if (n <= 2) return skills.join(' · ')
-    return skills[0] + ' · ' + skills[1] + ' 외 ' + (n - 2) + '종'
-  }
-
   // 방어구 규격 — 직업 전용 갑옷(RpgJob) · 바닐라/모드 방어구(RpgGearStats 부위 표)
   function armorInfoOf(info) {
     if (info._armorGear !== undefined) return info._armorGear
@@ -848,7 +831,6 @@
     var wi = weaponInfoOf(info)
     var rs = rrpgStatsOf(info)
     var ai = null
-    var ski = ''
     var dv = ''
     var parts = []
     var extra = ''
@@ -857,13 +839,10 @@
         rows.push({ label: '전용 직업', value: '공용 (누구나)', color: COL.ok })
         rows.push(levelRowOf(wi.reqLevel, curLv))
         if (rs && rs.hasAttack) rows.push({ label: 'RRPG 공격력', value: rs.attack, color: COL.value })
-        // 공용 무기에는 연동 스킬이 없다 — '스킬 연동: 없음' 줄을 띄우지 않는다
       } else {
         rows.push({ label: '전용 직업', value: wi.jobLabel + ' 전용', color: COL.warn })
         rows.push(levelRowOf(wi.reqLevel, curLv))
         if (rs && rs.hasAttack) rows.push({ label: 'RRPG 공격력', value: rs.attack, color: COL.value })
-        ski = skillSummaryOf(wi.skills, wi.jobLabel)
-        rows.push({ label: '스킬 연동', value: ski, color: COL.ench })
       }
     } else {
       ai = armorInfoOf(info)
@@ -969,7 +948,7 @@
     if (t.indexOf('잠김') >= 0) return true
     if (t.indexOf('각인 ') === 0) return true
     // RpgWeapon_Client_v1.js · RpgGearStats_Client_v1.js 가 붙인 장비 규격 줄 —
-    // 카드 상단 표(전용 직업 · 필요 레벨 · RRPG 공격력/방어력 · 스킬 연동)로 옮겼다
+    // 카드 상단 표(전용 직업 · 필요 레벨 · RRPG 공격력/방어력)로 옮겼다
     if (t.indexOf('[직업 제한]') >= 0) return true
     if (t.indexOf('[필요 레벨') >= 0) return true      // [필요 레벨] · [필요 레벨 Lv.5] 둘 다
     if (t.indexOf('[공용 무기]') >= 0) return true
