@@ -1,0 +1,499 @@
+// kubejs/server_scripts/RRPG_DeathKeep_Server_v1.js
+// 🪦 RRPG 사망 시 인벤세이브 + 무덤(gravestone) 생성 차단 — 서버 (v1 · 2026-12-23)
+//
+// ── 왜 RRPG 에서 죽으면 무덤이 생기고 인벤이 날아갔나 (gravestone 1.0.40 바이트코드 확인) ──
+//   de.maxhenkel.gravestone.corelib.death.DeathEvents (전부 LOWEST)
+//     · LivingDeathEvent → deathMap.put(player, Death.fromPlayer(player))
+//         Death.fromPlayer 는 그 시점의 인벤토리(메인·갑옷·보조손) ItemStack 참조를 그대로 들고 있는다.
+//     · LivingDropsEvent → Death.processDrops(drops) 로 떨어진 아이템(Curios 등)을 보충한 뒤
+//         커스텀 PlayerDeathEvent 를 NeoForge.EVENT_BUS 에 post.
+//         isStoreDeath() 면 DeathManager.addDeath, isRemoveDrops() 면 drops.clear()
+//   de.maxhenkel.gravestone.events.DeathEvents (LOWEST) → PlayerDeathEvent
+//     · keepInventory(player) = GameRules.RULE_KEEPINVENTORY 가 true 면 return (무덤 없음)
+//     · false 면 GraveUtils.getGraveStoneLocation 위치에 gravestone:gravestone 배치 +
+//       GraveStoneTileEntity.setDeath(death) + event.removeDrops()
+//   → keepInventory 게임룰은 차원 공통이라 RRPG 만 켤 수 없다. 그래서 RRPG 에서 죽으면
+//     바닐라가 인벤토리를 비워 드롭으로 만들고(Player.dropEquipment → Inventory.dropAllItems),
+//     Curios(LivingDropsEvent HIGHEST)가 장신구를 떨어뜨리며, gravestone 이 그 드롭을 삼켜 무덤에 넣는다.
+//
+// ── 해결 (kubejs:rrpg 차원에서만 · keepInventory 게임룰이 꺼져 있을 때만) ──────────
+//   1) LivingDeathEvent(LOWEST) — 드롭 전에 인벤토리 전체(메인 36·갑옷 4·보조손)를
+//      Inventory.save(ListTag) 로, Curios 칸별 스택을 ItemStack.save 로 스냅샷해
+//      persistentData 의 'PlayerPersisted' 아래에 저장한다.
+//        · 'PlayerPersisted' 는 NeoForge 가 PlayerEvent.Clone 때 새 플레이어로 복사해 주는 자리다
+//          (ServerPlayer.restoreFrom 이 persistentData 의 PlayerPersisted 만 복사).
+//        · persistentData 는 플레이어 data 로 저장되므로 죽은 화면에서 로그아웃 → 재접속 → 부활도 그대로 남는다.
+//   2) LivingDropsEvent(HIGHEST) — 스냅샷이 있는 RRPG 사망이면 드롭 목록을 비우고 이벤트를 취소한다.
+//        · 취소된 이벤트는 receiveCanceled=false 인 뒤 리스너에게 전달되지 않으므로 gravestone(LOWEST) 은
+//          LivingDropsEvent 자체를 못 받는다 → PlayerDeathEvent·무덤 블록·DeathManager 기록·사망의서 모두 생기지 않는다.
+//        · Curios(HIGHEST)는 같은 우선순위라 먼저 돌 수 있다 — 그 경우 장신구 칸만 비워지고 드롭은 취소로 버려진다.
+//          장신구는 1) 의 스냅샷으로 부활 때 되돌린다. (Curios 가 안 돌았다면 칸이 남아 Clone 으로 복사된다.)
+//        · 드롭 0 — 경험치(별도 경로) 외에는 땅에 아무것도 남지 않는다.
+//   3) PlayerEvents.respawned — 새 ServerPlayer 에서 스냅샷을 '빈 칸'에만 채운다(이미 차 있으면 건드리지 않음 → 복사 0).
+//        · 인벤토리: 비어 있으면 Inventory.load(ListTag), 남아 있으면 빈 칸에만 ItemStack.parse 로 채워 넣는다(덮어쓰기·add 없음).
+//        · Curios: 타입·칸마다 getStackInSlot 이 빈 경우에만 setStackInSlot.
+//        · 스냅샷 키를 지우고 inventory.setChanged + inventoryMenu/containerMenu broadcastChanges 로 클라 동기화.
+//        · Curios 는 tick 핸들러가 스택 변화를 감지해 수정치·장비 효과·클라 동기화를 다음 틱에 맞춘다.
+//   4) PlayerEvents.loggedIn — 스냅샷이 남아 있는데 플레이어가 살아 있으면(부활 이벤트를 못 거친 경우) 복원.
+//   5) 생활 월드(다른 차원) 사망은 어디에서도 가로채지 않는다 — 기존 무덤·드롭 100% 유지.
+//
+// ── Rhino 규칙 ──────────────────────────────────────────────────
+//   var 만 · 화살표 함수/템플릿 금지 · 모든 핸들러는 try/catch 로 감싸 warnOnce.
+(function () {
+  'use strict'
+
+  var TAG = '[RRPG인벤킵] '
+  var DIM = 'kubejs:rrpg'
+  var K_ROOT = 'PlayerPersisted'   // NeoForge PlayerEvent.Clone 이 복사해 주는 persistentData 하위 복합태그
+  var K_INV = 'rrpg_keep_inv'      // Inventory.save(ListTag)
+  var K_CURIO = 'rrpg_keep_curios' // [{Identifier, Index, Stack}] ListTag
+  var K_AT = 'rrpg_keep_at'        // 마지막 스냅샷 시각(ms)
+
+  var WARNED = {}
+
+  function warnOnce(key, err) {
+    if (WARNED[key]) return
+    WARNED[key] = true
+    try { console.error(TAG + key + ' 오류: ' + err) } catch (e) {}
+  }
+  function info(msg) {
+    try { console.info(TAG + msg) } catch (e) {}
+  }
+
+  // ── Java 클래스 ──────────────────────────────────────────────────
+  var J = { tried: false, ListTag: null, CompoundTag: null, ItemStack: null, GameRules: null, CuriosApi: null }
+  function java() {
+    if (J.tried) return J
+    J.tried = true
+    try { J.ListTag = Java.loadClass('net.minecraft.nbt.ListTag') } catch (e0) { J.ListTag = null }
+    try { J.CompoundTag = Java.loadClass('net.minecraft.nbt.CompoundTag') } catch (e1) { J.CompoundTag = null }
+    try { J.ItemStack = Java.loadClass('net.minecraft.world.item.ItemStack') } catch (e2) { J.ItemStack = null }
+    try { J.GameRules = Java.loadClass('net.minecraft.world.level.GameRules') } catch (e3) { J.GameRules = null }
+    try { J.CuriosApi = Java.loadClass('top.theillusivec4.curios.api.CuriosApi') } catch (e4) { J.CuriosApi = null }
+    return J
+  }
+
+  // ── 공통 도우미 ──────────────────────────────────────────────────
+  function levelDimId(level) {
+    if (!level) return ''
+    try {
+      var d = level.dimension
+      if (d) return String(typeof d === 'function' ? d().location() : d)
+    } catch (e1) {}
+    try { return String(level.dimension().location()) } catch (e2) {}
+    return ''
+  }
+  function entityDimId(ent) {
+    if (!ent) return ''
+    var d = ''
+    try { d = levelDimId(ent.level) } catch (e1) {}
+    if (d) return d
+    try { d = levelDimId(ent.getLevel()) } catch (e2) {}
+    if (d) return d
+    try { d = String(ent.level().dimension().location()) } catch (e3) {}
+    return d
+  }
+  function isPlayerLike(x) {
+    if (!x || typeof x === 'boolean') return false
+    try { if (x.player === true) return true } catch (e1) {}
+    try { if (typeof x.getInventory === 'function') return true } catch (e2) {}
+    try { if (x.inventory) return true } catch (e3) {}
+    return false
+  }
+  function entityOf(event) {
+    var e = null
+    try { e = event.getEntity() } catch (e0) { e = null }
+    if (!e) { try { e = event.entity } catch (e1) { e = null } }
+    if (!e) { try { e = event.player } catch (e2) { e = null } }
+    return e
+  }
+  function playerOf(event) {
+    var p = null
+    try { p = event.player } catch (e0) { p = null }
+    if (!p) { try { p = event.getPlayer() } catch (e1) { p = null } }
+    if (!p) p = entityOf(event)
+    return p
+  }
+  function uuidStr(p) {
+    if (!p) return ''
+    var u = null
+    try { u = p.getUUID() } catch (e1) { u = null }
+    if (!u) { try { u = p.uuid } catch (e2) { u = null } }
+    if (!u) return ''
+    try {
+      var t = String(u)
+      return (t && t !== '[object Object]') ? t : ''
+    } catch (e3) { return '' }
+  }
+  function invOf(p) {
+    if (!p) return null
+    try { var a = p.getInventory(); if (a) return a } catch (e0) {}
+    try { var b = p.inventory; if (b) return b } catch (e1) {}
+    return null
+  }
+  function registryAccessOf(p) {
+    var ra = null
+    try { var s = p.server; if (s && typeof s.registryAccess === 'function') ra = s.registryAccess() } catch (e0) { ra = null }
+    if (!ra) { try { var lv = p.level(); if (lv && typeof lv.registryAccess === 'function') ra = lv.registryAccess() } catch (e1) { ra = null } }
+    if (!ra) { try { var lv2 = p.level; if (lv2 && typeof lv2.registryAccess === 'function') ra = lv2.registryAccess() } catch (e2) { ra = null } }
+    return ra
+  }
+  function isEmptyStack(st) {
+    if (!st) return true
+    try { return Boolean(st.isEmpty()) } catch (e) { return true }
+  }
+
+  // persistentData 의 'PlayerPersisted' 복합태그 (없으면 만들어 붙인다)
+  function persistedRoot(p, create) {
+    if (!p) return null
+    var pd = null
+    try { pd = p.persistentData } catch (e0) { pd = null }
+    if (!pd) return null
+    var root = null
+    try {
+      if (pd.contains(K_ROOT)) root = pd.getCompound(K_ROOT)
+    } catch (e1) { root = null }
+    if (root && typeof root.size === 'function') {
+      try { if (Number(root.size()) > 0) return root } catch (e2) {}
+    }
+    if (!create) return root || null
+    var j = java()
+    if (!j.CompoundTag) return null
+    if (!root) { try { root = new j.CompoundTag() } catch (e3) { root = null } }
+    if (!root) return null
+    try { pd.put(K_ROOT, root) } catch (e4) { return null }
+    return root
+  }
+  function hasSnapshot(p) {
+    var root = persistedRoot(p, false)
+    if (!root) return false
+    try { return Boolean(root.contains(K_INV)) } catch (e0) {}
+    return false
+  }
+
+  // keepInventory 게임룰(차원 공통). true 면 바닐라·gravestone·Curios 모두 이미 인벤을 지킨다 → 우리가 손대지 않는다.
+  function keepInventoryRule(p) {
+    var j = java()
+    if (!j.GameRules) return false
+    var lv = null
+    try { lv = p.level() } catch (e0) { lv = null }
+    if (!lv) { try { lv = p.level } catch (e1) { lv = null } }
+    if (!lv) return false
+    try { return Boolean(lv.getGameRules().getBoolean(j.GameRules.RULE_KEEPINVENTORY)) } catch (e2) {}
+    return false
+  }
+
+  // ── Curios ───────────────────────────────────────────────────────
+  function curioHandler(p) {
+    var j = java()
+    if (!j.CuriosApi || !p) return null
+    var opt = null
+    try { opt = j.CuriosApi.getCuriosInventory(p) } catch (e0) { return null }
+    if (!opt) return null
+    var h = null
+    try { h = opt.orElse(null) } catch (e1) { h = null }
+    if (!h) { try { h = opt.resolve().orElse(null) } catch (e2) { h = null } }
+    return h || null
+  }
+  function curioStacksOf(handler, type) {
+    if (!handler) return null
+    var opt = null
+    try { opt = handler.getStacksHandler(String(type)) } catch (e0) { return null }
+    if (!opt) return null
+    var sh = null
+    try { sh = opt.orElse(null) } catch (e1) { sh = null }
+    if (!sh) return null
+    try { return sh.getStacks() } catch (e2) { return null }
+  }
+
+  // ── 1) 사망 순간 스냅샷 ────────────────────────────────────────────
+  function snapshotCurios(p, root) {
+    var j = java()
+    if (!j.ListTag || !j.CompoundTag) return 0
+    var handler = curioHandler(p)
+    if (!handler) return 0
+    var ra = registryAccessOf(p)
+    var list = null
+    try { list = new j.ListTag() } catch (e0) { return 0 }
+    var count = 0
+    try {
+      var map = handler.getCurios()
+      var it = map.keySet().iterator()
+      var guard = 0
+      while (it.hasNext() && guard < 64) {
+        guard++
+        var type = String(it.next())
+        var stacks = curioStacksOf(handler, type)
+        if (!stacks) continue
+        var n = 0
+        try { n = Math.floor(Number(stacks.getSlots())) || 0 } catch (e1) { n = 0 }
+        if (n > 64) n = 64
+        for (var i = 0; i < n; i++) {
+          var st = null
+          try { st = stacks.getStackInSlot(i) } catch (e2) { st = null }
+          if (isEmptyStack(st)) continue
+          var tag = null
+          try { tag = st.save(ra) } catch (e3) { tag = null }
+          if (!tag) continue
+          var entry = null
+          try { entry = new j.CompoundTag() } catch (e4) { entry = null }
+          if (!entry) continue
+          try {
+            entry.putString('Identifier', type)
+            entry.putInt('Index', i)
+            entry.put('Stack', tag)
+            list.add(entry)
+            count++
+          } catch (e5) {}
+        }
+      }
+    } catch (e6) { warnOnce('curio_save', e6) }
+    try { root.put(K_CURIO, list) } catch (e7) { warnOnce('curio_put', e7) }
+    return count
+  }
+
+  function takeSnapshot(p) {
+    var j = java()
+    var inv = invOf(p)
+    if (!inv || !j.ListTag) return false
+    var root = persistedRoot(p, true)
+    if (!root) return false
+    var list = null
+    try { list = new j.ListTag() } catch (e0) { return false }
+    var out = null
+    try { out = inv.save(list) } catch (e1) { warnOnce('inv_save', e1); return false }
+    if (!out) out = list
+    try { root.put(K_INV, out) } catch (e2) { warnOnce('inv_put', e2); return false }
+    try { root.putLong(K_AT, Date.now()) } catch (e3) {}
+    try { snapshotCurios(p, root) } catch (e4) { warnOnce('curio_snap', e4) }
+    return true
+  }
+
+  function clearSnapshot(p) {
+    var root = persistedRoot(p, false)
+    if (!root) return
+    try { root.remove(K_INV) } catch (e0) {}
+    try { root.remove(K_CURIO) } catch (e1) {}
+    try { root.remove(K_AT) } catch (e2) {}
+  }
+
+  // ── 2) LivingDeathEvent(LOWEST) — 실제로 죽음이 진행될 때만 스냅샷 ─────────
+  function onLivingDeath(event) {
+    var ent = entityOf(event)
+    if (!ent || !isPlayerLike(ent)) return
+    if (entityDimId(ent) !== DIM) {
+      // 다른 차원 사망 — RRPG 잔여 스냅샷이 있으면 정리한다 (생활 월드 무덤과 겹쳐 복사되지 않게)
+      if (hasSnapshot(ent)) clearSnapshot(ent)
+      return
+    }
+    try { if (typeof event.isCanceled === 'function' && event.isCanceled()) return } catch (e0) {}
+    if (keepInventoryRule(ent)) return   // 게임룰이 이미 켜져 있으면 바닐라가 인벤을 지킨다
+    takeSnapshot(ent)
+  }
+
+  // ── 3) LivingDropsEvent(HIGHEST) — 드롭 취소 = 무덤·드롭 원천 차단 ───────────
+  function onLivingDrops(event) {
+    var ent = entityOf(event)
+    if (!ent || !isPlayerLike(ent)) return
+    if (entityDimId(ent) !== DIM) return
+    if (!hasSnapshot(ent)) return   // 스냅샷이 없으면(우리 대상이 아니면) 기존 동작을 건드리지 않는다
+    try {
+      var drops = event.getDrops()
+      if (drops && typeof drops.clear === 'function') drops.clear()
+    } catch (e0) {}
+    try { event.setCanceled(true) } catch (e1) { warnOnce('cancel_drops', e1) }
+  }
+
+  // ── 4) 부활 복원 ─────────────────────────────────────────────────
+  //  반환: { n: 복원한 칸 수, ok: 예외 없이 끝났나 }
+  function restoreInventory(p, invTag, ra) {
+    var j = java()
+    var inv = invOf(p)
+    if (!inv || !invTag) return { n: 0, ok: false }
+    var empty = false
+    try { empty = Boolean(inv.isEmpty()) } catch (e0) { empty = false }
+    var n = 0
+    try { n = Math.floor(Number(invTag.size())) || 0 } catch (e1) { n = 0 }
+    if (empty) {
+      // 정상 경로: RRPG 사망으로 비워진 새 플레이어 → 바닐라 Inventory.load 로 원래 칸 그대로 복원
+      try { inv.load(invTag) } catch (e2) { warnOnce('inv_load', e2); return { n: 0, ok: false } }
+      return { n: n, ok: true }
+    }
+    // 비정상 경로: 이미 아이템이 남아 있는 경우 — 덮어쓰지도, 복사하지도 않는다.
+    //   같은 칸이 비어 있을 때만 그대로 넣는다 (이미 찬 칸은 그대로 둔다).
+    var restored = 0
+    for (var i = 0; i < n; i++) {
+      var c = null
+      try { c = invTag.getCompound(i) } catch (e3) { c = null }
+      if (!c) continue
+      var slot = 0
+      try { slot = Math.floor(Number(c.getByte('Slot'))) } catch (e4) { continue }
+      var cur = null
+      try { cur = inv.getItem(slot) } catch (e5) { cur = null }
+      if (cur && !isEmptyStack(cur)) continue
+      var st = null
+      try { var opt = j.ItemStack.parse(ra, c); st = opt ? opt.orElse(null) : null } catch (e6) { st = null }
+      if (isEmptyStack(st)) continue
+      try { inv.setItem(slot, st); restored++ } catch (e7) { warnOnce('inv_set', e7); return { n: restored, ok: false } }
+    }
+    return { n: restored, ok: true }
+  }
+
+  function restoreCurios(p, cTag, ra) {
+    var j = java()
+    if (!cTag || !j.ItemStack) return { n: 0, ok: false }
+    var handler = curioHandler(p)
+    if (!handler) return { n: 0, ok: false }
+    var restored = 0
+    var n = 0
+    try { n = Math.floor(Number(cTag.size())) || 0 } catch (e0) { n = 0 }
+    for (var i = 0; i < n; i++) {
+      var entry = null
+      try { entry = cTag.getCompound(i) } catch (e1) { entry = null }
+      if (!entry) continue
+      var type = ''
+      var idx = 0
+      var stackTag = null
+      try {
+        type = String(entry.getString('Identifier') || '')
+        idx = Math.floor(Number(entry.getInt('Index')))
+        stackTag = entry.getCompound('Stack')
+      } catch (e2) { continue }
+      if (!type || !stackTag) continue
+      var stacks = curioStacksOf(handler, type)
+      if (!stacks) continue
+      var slots = 0
+      try { slots = Math.floor(Number(stacks.getSlots())) || 0 } catch (e3) { slots = 0 }
+      if (idx < 0 || idx >= slots) continue
+      var cur = null
+      try { cur = stacks.getStackInSlot(idx) } catch (e4) { cur = null }
+      if (cur && !isEmptyStack(cur)) continue   // 이미 차 있으면 그대로 둔다 (Clone 으로 넘어온 것과 중복 금지)
+      var st = null
+      try { var opt = j.ItemStack.parse(ra, stackTag); st = opt ? opt.orElse(null) : null } catch (e5) { st = null }
+      if (isEmptyStack(st)) continue
+      try { stacks.setStackInSlot(idx, st); restored++ } catch (e6) { warnOnce('curio_set', e6); return { n: restored, ok: false } }
+    }
+    return { n: restored, ok: true }
+  }
+
+  function syncPlayer(p) {
+    var inv = invOf(p)
+    try { if (inv && typeof inv.setChanged === 'function') inv.setChanged() } catch (e0) {}
+    try { if (p.inventoryMenu && typeof p.inventoryMenu.broadcastChanges === 'function') p.inventoryMenu.broadcastChanges() } catch (e1) {}
+    try { if (p.containerMenu && typeof p.containerMenu.broadcastChanges === 'function') p.containerMenu.broadcastChanges() } catch (e2) {}
+  }
+
+  // 스냅샷이 남아 있으면 복원하고 키를 지운다. 복원한 게 없으면 false.
+  function restoreIfPending(p) {
+    if (!p) return false
+    var root = persistedRoot(p, false)
+    if (!root) return false
+    var hasInv = false
+    try { hasInv = Boolean(root.contains(K_INV)) } catch (e0) { hasInv = false }
+    if (!hasInv) return false
+    var invTag = null
+    try { invTag = root.getList(K_INV, 10) } catch (e1) { invTag = null }
+    var ra = registryAccessOf(p)
+    var invCount = 0
+    var curioCount = 0
+    var ok = true
+    if (invTag) {
+      try {
+        var rInv = restoreInventory(p, invTag, ra)
+        invCount = rInv.n
+        if (!rInv.ok) ok = false
+      } catch (e2) { warnOnce('restore_inv', e2); ok = false }
+    }
+    var hasCurio = false
+    try { hasCurio = Boolean(root.contains(K_CURIO)) } catch (e3) { hasCurio = false }
+    if (hasCurio) {
+      var cTag = null
+      try { cTag = root.getList(K_CURIO, 10) } catch (e4) { cTag = null }
+      if (cTag) {
+        try {
+          var rCur = restoreCurios(p, cTag, ra)
+          curioCount = rCur.n
+          if (!rCur.ok) ok = false
+        } catch (e5) { warnOnce('restore_curio', e5); ok = false }
+      }
+    }
+    if (ok) clearSnapshot(p)
+    syncPlayer(p)
+    try {
+      console.info(TAG + 'RRPG 사망 인벤 복원 — 인벤 ' + invCount + '칸 · 장신구 ' + curioCount + '칸')
+    } catch (e6) {}
+    return true
+  }
+
+  function onRespawned(event) {
+    var p = playerOf(event)
+    if (!p || !isPlayerLike(p)) return
+    restoreIfPending(p)
+  }
+
+  // ── 5) 로그인 — 스냅샷이 남은 채 '살아 있는' 플레이어면 복원 ─────────────────
+  function onLoggedIn(event) {
+    var p = playerOf(event)
+    if (!p || !isPlayerLike(p)) return
+    if (!hasSnapshot(p)) return
+    var dead = false
+    try { dead = Boolean(p.isDeadOrDying()) } catch (e0) {
+      try { dead = Number(p.getHealth()) <= 0 } catch (e1) { dead = true }
+    }
+    if (dead) return   // 죽은 화면으로 돌아온 경우 — 부활(respawned) 때 복원한다
+    restoreIfPending(p)
+  }
+
+  // ── 이벤트 등록 ──────────────────────────────────────────────────
+  function registerNative(priority, className, label, fn) {
+    try {
+      if (typeof NativeEvents === 'undefined' || !NativeEvents || typeof NativeEvents.onEvent !== 'function') {
+        warnOnce('native_' + label, 'NativeEvents 없음')
+        return false
+      }
+      if (priority) {
+        try {
+          NativeEvents.onEvent(priority, className, function (event) { try { fn(event) } catch (e) { warnOnce(label, e) } })
+          return true
+        } catch (eP) { warnOnce('prio_' + label, eP) }
+      }
+      NativeEvents.onEvent(className, function (event) { try { fn(event) } catch (e) { warnOnce(label, e) } })
+      return true
+    } catch (eReg) {
+      warnOnce('reg_' + label, eReg)
+      return false
+    }
+  }
+  registerNative('LOWEST', 'net.neoforged.neoforge.event.entity.living.LivingDeathEvent', 'death', onLivingDeath)
+  registerNative('HIGHEST', 'net.neoforged.neoforge.event.entity.living.LivingDropsEvent', 'drops', onLivingDrops)
+
+  try {
+    if (PlayerEvents && typeof PlayerEvents.respawned === 'function') {
+      PlayerEvents.respawned(function (event) {
+        try { onRespawned(event) } catch (e) { warnOnce('respawned', e) }
+      })
+    }
+  } catch (eReg1) { warnOnce('reg_respawned', eReg1) }
+  try {
+    if (PlayerEvents && typeof PlayerEvents.loggedIn === 'function') {
+      PlayerEvents.loggedIn(function (event) {
+        try { onLoggedIn(event) } catch (e) { warnOnce('loggedIn', e) }
+      })
+    }
+  } catch (eReg2) { warnOnce('reg_loggedIn', eReg2) }
+
+  // QA·다른 스크립트가 읽을 수 있는 참조 (기존 global 객체의 속성만 채운다)
+  try {
+    if (typeof global !== 'undefined' && global && global.RRPGWorld && global.RRPGWorld.srv) {
+      global.RRPGWorld.srv.deathKeep = {
+        hasSnapshot: hasSnapshot,
+        takeSnapshot: takeSnapshot,
+        restoreIfPending: restoreIfPending,
+        clearSnapshot: clearSnapshot,
+        keepInventoryRule: keepInventoryRule
+      }
+    }
+  } catch (eBridge) {}
+
+  info('로드 완료 — RRPG 차원 사망 시 인벤·Curios 보존 + 드롭·무덤 0 (생활 월드는 기존 무덤 유지)')
+})()

@@ -31,6 +31,8 @@ NeoForge 1.21.1 / KubeJS 2101.7.2 기준. 공허 차원 `kubejs:rrpg` 에 자동
 |---|---|
 | `kubejs/startup_scripts/RRPG_World_Shared_v1.js` | **안전구역 섬(모험가 마을) 배치·바닥(`STARTER.safeIsland`, `safeIslandSurfaceId`) + 시작의 섬 모양·높이·구역·바이옴·도로·연못·강줄기·협곡·POI·지도 투영 단일 정의**(`STARTER`, `ZONES`, `MAP`) — 서버 생성기·포탈·허수아비·지도 UI·QA·지도 텍스처 생성기가 함께 씀 |
 | `kubejs/server_scripts/RRPG_Server_v1.js` | **분할 생성기(`ServerEvents.tick`)** · 광장/캠프/관문 3곳/다리 2/랜드마크/구역별 산개 장식 · 명령어 · 구역 안내 · 보호 로직 (몹 레벨 코드 없음 — Remnants 담당) |
+| `kubejs/server_scripts/RRPG_DeathRespawn_Server_v1.js` | RRPG 차원 사망 시 침대·기본 월드 대신 안전구역 마을 중앙 광장 즉시 부활 (`LivingDeathEvent` · `PlayerRespawnPositionEvent` · `PlayerEvents.respawned` · `loggedIn`) |
+| `kubejs/server_scripts/RRPG_DeathKeep_Server_v1.js` | **RRPG 차원 사망 시 인벤토리(메인 36·갑옷 4·보조손·Curios) 보존 + 드롭 0·무덤(gravestone) 0** — `LivingDeathEvent`(LOWEST) 스냅샷 → `LivingDropsEvent`(HIGHEST) 취소 → `PlayerEvents.respawned` 복원. 생활 월드 무덤은 그대로 |
 | `kubejs/server_scripts/RRPG_Continent_Server_v1.js` | 단일 섬 다리(`global.RRPGWorld.srv`) — `isIslandBuilt` · `ensureIsland` · `isInSafeZone` · `buildIsland` 등 |
 | `kubejs/server_scripts/RRPG_Portal_Server_v1.js` | 지도 상태(`rrpg:map_state`) · 방문 기록 · 워프 · 길 안내 · 모험가 포탈 귀환 · `/대륙지도` · `/RRPG포탈 초기화` |
 | `kubejs/client_scripts/RRPG_Map_Client_v1.js` | 인벤 통합 512×302 + 왼쪽 7탭 독 안의 고퀄 지도 UI(마커·팝업·줌·드래그) |
@@ -180,6 +182,21 @@ RRPG 차원(`kubejs:rrpg`)에 들어가면 바닐라 하트 · 방어구 · 허�
 - **표시 규칙**: `Screen` 열림 · F1(`hideGui`) · RRPG 밖에서는 HUD·팝업을 그리지 않는다. 스킬 슬롯은 직업이 있을 때만. 체력·방어·허기는 클라 플레이어에서 바로, 레벨·경험치·직업·마나는 `rpg:state`, 쿨타임은 `rpg:hud_cd` 에서 읽는다.
 - **새 단축키 없음**. `RpgSkill_Server_v1.js` · `RpgLevel_Server_v1.js` · `Menu_Client_v1.js` · `RpgWeapon_*` 무수정.
 
+## 🪦 RRPG 사망 인벤세이브 · 무덤 차단 (2026-12-23)
+
+`kubejs:rrpg` 차원에서 죽으면 **인벤토리(핫바·방어구·보조손)와 Curios 장신구가 그대로 남고**, 드롭 0 · 무덤(`gravestone`) 0 으로 부활합니다. 생활 월드 등 다른 차원의 사망은 기존 무덤·드롭 동작을 100% 유지합니다.
+
+- **원인(모드 바이트코드 확인)** — gravestone 1.0.40 은 `LivingDeathEvent`(LOWEST)에서 `Death.fromPlayer` 로 인벤 참조를 담고, `LivingDropsEvent`(LOWEST)에서 `Death.processDrops` 후 자체 `PlayerDeathEvent` 를 post → `events.DeathEvents`(LOWEST)가 `GameRules.RULE_KEEPINVENTORY` 가 true 면 return, false 면 무덤 블록 배치 + `removeDrops()`. keepInventory 게임룰은 차원 공통이라 RRPG 만 켤 수 없습니다.
+- **해결(`RRPG_DeathKeep_Server_v1.js`)**
+  1. `LivingDeathEvent`(LOWEST · 취소된 사망은 건너뜀) — 게임룰 keepInventory 가 꺼져 있을 때만, 드롭 전에 `Inventory.save(ListTag)` + Curios 칸별 `ItemStack.save` 를 `persistentData['PlayerPersisted']` 에 저장.
+     - `PlayerPersisted` 는 NeoForge `ServerPlayer.restoreFrom` 이 `PlayerEvent.Clone` 때 새 플레이어로 복사해 주는 자리 — 같은 세션 부활·로그아웃 뒤 재접속 부활 모두 살아남습니다.
+  2. `LivingDropsEvent`(HIGHEST) — 스냅샷이 있는 RRPG 사망이면 드롭 목록을 비우고 취소 → 뒤 리스너(receiveCanceled=false)인 gravestone(LOWEST) 이 이벤트를 못 받아 무덤·기록·사망의서가 생기지 않고, 드롭도 0.
+     - Curios(HIGHEST)는 같은 우선순위라 먼저 돌면 장신구 칸만 비우고 드롭은 취소로 버려짐 → 스냅샷으로 복원. 우리가 먼저 돌면 칸이 남아 Clone 으로 넘어오고 복원은 빈 칸만 채워 중복 0.
+  3. `PlayerEvents.respawned` — 새 플레이어에서 **빈 칸에만** 복원(인벤: 비면 `Inventory.load`, 남으면 빈 칸만 `ItemStack.parse`; Curios: 타입·칸별 빈 칸만 `setStackInSlot`) → 스냅샷 키 제거 + `inventory.setChanged` · `inventoryMenu/containerMenu.broadcastChanges` 로 클라 동기화. Curios 수정치·장비 효과·클라 동기는 다음 틱 Curios tick 핸들러가 맞춥니다.
+  4. `PlayerEvents.loggedIn` — 스냅샷이 남은 채 살아 있는 플레이어면(부활 이벤트를 못 거친 경우) 즉시 복원, 죽은 화면으로 돌아온 경우는 부활 때 복원.
+  5. 다른 차원 사망은 가로채지 않으며, RRPG 잔여 스냅샷이 있으면 그때 정리합니다. keepInventory 게임룰이 켜져 있으면 바닐라·gravestone·Curios 가 이미 인벤을 지키므로 손대지 않습니다.
+- 경험치 오브는 기존대로 사망 위치에 떨어집니다(인벤세이브 범위 밖).
+
 ## 생성 확인 (QA)
 
 - `rrpg_qa/run_qa.py` — RRPG_Server_v1.js QuickJS 테스트 629개: 등록·지형·구역·도로망·표면 통일 · 실제 분할 생성 3,412틱/2,721,099블록 전수 대조 · 건물/랜드마크/다리/관문/표지판 · 업그레이드/재생성 · 명령어/복귀 좌표 · 몹 레벨링 제거 · 구역 안내 · 보호.
@@ -189,4 +206,5 @@ RRPG 차원(`kubejs:rrpg`)에 들어가면 바닐라 하트 · 방어구 · 허�
 - `menu7_qa/run_qa.py` — 7탭 독·메뉴 통합 503개.
 - `safeisland_qa/run_qa.py` — RRPG 안전구역 섬(v9 조건 유지 · v10 생성 키) QuickJS 105검사: 자연형 비대칭 섬 모양·시설 여유 7.01블록·본섬 간격 490.1블록·모래톱·바위·v9→v10 전체 재생성 마이그레이션.
 - `rrpg_meadow_qa/run_qa.py` — v10 초원·숲 경계 · 혼합 방지 QuickJS 91검사: 흰 선 기준 점열과 `meadowEdge` 양방향 거리(최대 0.2 / 2.15블록) · 선 좌우 9블록 구역(55곳) · 면적 · POI·관문·랜드마크·도로 24개 일치 · 실제 생성 블록 전수 혼합 감사(초원 전용/숲 전용 블록 교차 0 · 지표 교차 0 · 잎 귀속 불일치 0) · 산개·식물 목표 정확 달성.
+- `deathkeep_qa/run_qa.py` — RRPG 사망 인벤세이브 QuickJS 통합 82검사 (default 74 · oursFirst 8): RRPG 사망 시 인벤(메인·갑옷·보조손)·Curios 보존, 드롭 0, 무덤 0·DeathManager 기록 0, 부활 복원(복사·유실 0), respawned 중복 실행 안전, 죽은 화면 로그아웃→재접속→부활, 살아 있는 재접속 loggedIn 복원, 사망 취소(부활기) 시 무덤·스냅샷 없음, 생활 월드 사망 무덤·기록·장신구 additionalItems 정상, keepInventory 게임룰 true 시 미개입, RRPG 몹 드롭 유지, Curios 우선순위 양방향 안전.
 - `audit_qa/run_all.py` — 레지스트리·린트·채널·로드 스모크 9/9.
