@@ -4,6 +4,7 @@
 //
 // ── 무엇을 하나 (v2 — 로스트아크 소서리스 감성) ───────────────────
 //   1) 화면 하단 중앙 "로아풍 캐스팅 바" (RenderGuiEvent$Post · LOW · RRPG 차원 + 캐스팅 중에만)
+//        · 2026-12-23: RpgHud_Client 컴팩트 스킬 바(체력바 위 중앙) 바로 위 6px — GUI 배율 4/3/2 모두 안 겹침
 //        · 각진 어두운 금속 프레임 + 씹은 금빛 외곽 테두리 + 안쪽 원소색 그라데이션 게이지
 //        · 오른쪽 끝 빛나는 선두 하이라이트 커서 (금빛/흰빛)
 //        · 상단 중앙 스킬명(선택 스킬 이름, 기본 마법탄은 "불 원소 마법탄") · 오른쪽 남은 초(0.4s)
@@ -29,10 +30,19 @@
   var CH = MC.CH
   var POST_EVENT = 'net.neoforged.neoforge.client.event.RenderGuiEvent$Post'
 
-  // 캐스팅 바 배치 — 화면 하단 중앙, 핫바·RRPG 경험치 바 위
+  // 캐스팅 바 배치 — 화면 하단 중앙, RpgHud_Client 컴팩트 스킬 바(체력바 위 중앙) 바로 위
+  //   2026-12-23: 고정 BAR_BOTTOM(96) 대신 GUI 배율에 따라 스킬 바 상단 위 6px 로 올린다.
+  //   HUD 납작 슬림 개편(104×34 · 스킬 바 108×24 · 간격 3)에 맞춰 HUD_TOP_H = 65.
   var BAR_W = 176
   var BAR_H = 32
-  var BAR_BOTTOM = 96
+  var BAR_BOTTOM = 96      // (구) 고정 하단 여백 — 이제 castBarY() 가 스킬 바 위로 계산한다
+  var HUD_PADB = 4         // RpgHud_Client PADB
+  var HUD_LEFT_H = 34      // RpgHud_Client LEFT_H (하단 본체 클러스터 · 납작 104×34)
+  var HUD_SKILL_GAP = 3    // RpgHud_Client SKILL_GAP
+  var HUD_SKILL_H = 24     // RpgHud_Client SKILL_H (108×24)
+  var HUD_TOP_W = 148      // RpgHud_Client LEFT_W (하단 본체+포션 합폭 · 트리 뱃지 제거)
+  var HUD_TOP_H = HUD_PADB + HUD_LEFT_H + HUD_SKILL_GAP + HUD_SKILL_H   // 65
+  var CAST_GAP = 6         // 캐스팅 바 프레임(바디+2px) 바닥 ↔ 스킬 바 상단 여유
   var FLASH_MS = 180       // 로아풍 금빛-원소 완료 플래시 (0.18초)
   var FAIL_SHOW_MS = 900
 
@@ -235,6 +245,27 @@
     try { if (e && typeof e.getGuiGraphics === 'function') return e.getGuiGraphics() } catch (x) {}
     try { if (e && e.guiGraphics) return e.guiGraphics } catch (x2) {}
     return null
+  }
+  // RpgHud_Client hudScaleFor 와 동일한 GUI 배율 (480×270 기준 w/480 · 상한 2.4 · 하한 0.45)
+  function hudScaleOf(w, h) {
+    var s = w / 480
+    var fitW = (w - 8) / HUD_TOP_W
+    if (s > fitW) s = fitW
+    var fitH = (h * 0.56) / HUD_TOP_H
+    if (s > fitH) s = fitH
+    if (s > 2.4) s = 2.4
+    if (s < 0.45) s = 0.45
+    return s
+  }
+  // 캐스팅 바 Y — RpgHud_Client 스킬 바 상단(ry)과 같은 반올림 식으로 계산해
+  //   캐스팅 바 프레임 바닥이 스킬 바 상단보다 정확히 CAST_GAP(6px) 위에 오게 한다.
+  //   480×270 → 165 · 640×360 → 235 · 960×540 → 374
+  function castBarY(w, h) {
+    var s = hudScaleOf(w, h)
+    var skillTop = h - HUD_PADB - Math.round(HUD_LEFT_H * s) - Math.round(HUD_SKILL_GAP * s) - Math.round(HUD_SKILL_H * s)
+    var py = skillTop - BAR_H - (2 + CAST_GAP)
+    if (py < 2) py = 2
+    return py
   }
   function screenSize(g) {
     var sw = 0, sh = 0
@@ -445,7 +476,7 @@
     if (!font) return
     var size = screenSize(g)
     var px = Math.floor((size.w - BAR_W) / 2)
-    var py = size.h - BAR_BOTTOM
+    var py = castBarY(size.w, size.h)
     if (hasCast) drawActive(g, font, px, py, now)
     else if (hasFail) drawFail(g, font, px, py)
     else if (hasFlash) drawFlash(g, px, py, now)
@@ -502,6 +533,9 @@
       BAR_W: BAR_W,
       BAR_H: BAR_H,
       BAR_BOTTOM: BAR_BOTTOM,
+      CAST_GAP: CAST_GAP,
+      hudScaleOf: hudScaleOf,
+      castBarY: castBarY,
       FLASH_MS: FLASH_MS,
       onCastPacket: onCastPacket,
       onClientTick: onClientTick,
