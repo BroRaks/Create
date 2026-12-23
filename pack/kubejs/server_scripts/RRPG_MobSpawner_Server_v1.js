@@ -47,10 +47,17 @@
   var TAG_PREFIX = 'rrpg_zone_'
   var MEADOW_TAGS = { 'rrpg_meadow_mushroom': 1, 'rrpg_meadow_red_sporeling': 1 }
 
-  // 안전지대(모험가 광장) — RRPG_World_Shared_v1.js STARTER.village / SAFE_R 와 같은 값
-  var SAFE_X = -382
-  var SAFE_Z = 330
-  var SAFE_R = 30
+  // 안전지대(안전구역 섬 모험가 마을) — RRPG_World_Shared_v1.js STARTER.village / SAFE_R 와 같은 값 (공용 값을 우선 읽는다)
+  var SAFE_X = -520
+  var SAFE_Z = 420
+  var SAFE_R = 38
+  try {
+    if (typeof global !== 'undefined' && global && global.RRPGWorld && global.RRPGWorld.STARTER && global.RRPGWorld.STARTER.village) {
+      SAFE_X = Number(global.RRPGWorld.STARTER.village.x)
+      SAFE_Z = Number(global.RRPGWorld.STARTER.village.z)
+    }
+    if (typeof global !== 'undefined' && global && global.RRPGWorld && typeof global.RRPGWorld.SAFE_R === 'number') SAFE_R = Number(global.RRPGWorld.SAFE_R)
+  } catch (eSafe0) {}
   var SPAWN_MIN_SAFE_DIST = 48
   var SPAWN_MIN_SAFE_DIST2 = SPAWN_MIN_SAFE_DIST * SPAWN_MIN_SAFE_DIST
 

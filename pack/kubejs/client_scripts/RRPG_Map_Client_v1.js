@@ -846,7 +846,7 @@
   }
   function statusTextOf(poi) {
     if (poi.type === 'village') return { t: '안전지대 — 언제든 바로 이동할 수 있습니다', c: C.sageDeep }
-    if (poi.type === 'portal') return { t: '우클릭하면 광장 중앙으로 돌아오는 귀환 포탈입니다', c: C.sageDeep }
+    if (poi.type === 'portal') return { t: '우클릭하면 안전구역 마을 중앙 광장으로 돌아오는 귀환 포탈입니다', c: C.sageDeep }
     if (isVisited(poi.id)) return { t: '방문 완료 — 바로 이동할 수 있습니다', c: C.sageDeep }
     return { t: '한 번 가 본 뒤부터 이동할 수 있습니다', c: C.red }
   }

@@ -43,7 +43,7 @@
 //   모든 *_leaves 블록은 rrpgState() 가 자동으로 persistent=true 상태로 바꿔 배치한다 — 시간이 지나도 사라지지 않는다.
 //
 // ── 명령어 (대소문자 모두 등록) ───────────────────────────────
-//   /RRPG, /rrpg, /모험차원  -> RRPG 차원 모험가 광장(-382,330)으로 이동 (떠나기 전 위치 기억)
+//   /RRPG, /rrpg, /모험차원  -> RRPG 차원 안전구역 섬 「모험가 마을」 중앙 광장(-520,420)으로 이동 (떠나기 전 위치 기억)
 //   /생활월드                -> 떠나기 전 위치로 복귀 (기록이 없으면 오버월드 지표면)
 //   /RRPG재생성, /rrpg재생성 -> OP 전용. 시작 섬을 분할 생성으로 처음부터 다시 만든다
 //
@@ -56,13 +56,24 @@
 
 var RRPG_DIM = 'kubejs:rrpg'
 var RRPG_TOP_Y = 64
-var RRPG_SAFE_RADIUS = 30
+var RRPG_SAFE_RADIUS = 38
 var RRPG_RADIUS = 580
 var RRPG_SCAN_R = 640
-var RRPG_VILLAGE_X = -382
-var RRPG_VILLAGE_Z = 330
-var RRPG_BUILT_KEY = 'rrpg_built_v7'
-var RRPG_LEGACY_BUILT_KEY = 'rrpg_built_v6'
+var RRPG_VILLAGE_X = -520
+var RRPG_VILLAGE_Z = 420
+// 별도 안전구역 섬(모험가 마을) — RRPG_World_Shared STARTER.safeIsland 로 덮어쓴다
+var RRPG_SAFE_ISLAND = {
+  x: -520, z: 420, r: 40, edgeWobble: 1.8, shore: 2.5, plazaR: 7,
+  portal: { dx: 28, dz: 0 }, homePortal: { dx: -28, dz: 0 }, gate: { x: -382, z: 330 },
+  fountain: { dx: 0, dz: 25, basinR: 3.2, plazaR: 5.5 },
+  dummy: { dx: 0, dz: -22, yard: { x0: -6, x1: 6, z0: -27, z1: -18 } },
+  roads: [], houses: [], lamps: [], benches: [], trees: [], flowers: [], signs: []
+}
+// 안전구역 섬 생성 스캔 반경 (육지 40 + 가장자리 물결 + 여유)
+var RRPG_SAFE_SCAN = 44
+var RRPG_BUILT_KEY = 'rrpg_built_v8'
+var RRPG_LEGACY_BUILT_KEY = 'rrpg_built_v7'
+var RRPG_LEGACY6_BUILT_KEY = 'rrpg_built_v6'
 var RRPG_LEGACY5_BUILT_KEY = 'rrpg_built_v5'
 var RRPG_LEGACY4_BUILT_KEY = 'rrpg_built_v4'
 var RRPG_LEGACY3_BUILT_KEY = 'rrpg_built_v3'
@@ -83,6 +94,8 @@ if (RRPG_W && RRPG_W.STARTER) {
   RRPG_RADIUS = RRPG_W.STARTER.radius
   RRPG_VILLAGE_X = RRPG_W.STARTER.village.x
   RRPG_VILLAGE_Z = RRPG_W.STARTER.village.z
+  if (RRPG_W.STARTER.safeIsland) RRPG_SAFE_ISLAND = RRPG_W.STARTER.safeIsland
+  if (typeof RRPG_W.SAFE_R === 'number') RRPG_SAFE_RADIUS = RRPG_W.SAFE_R
   if (RRPG_W.STARTER_BUILT_KEY) RRPG_BUILT_KEY = RRPG_W.STARTER_BUILT_KEY
   if (RRPG_W.STARTER_LEGACY_BUILT_KEY) RRPG_LEGACY_BUILT_KEY = RRPG_W.STARTER_LEGACY_BUILT_KEY
 } else {
@@ -91,7 +104,7 @@ if (RRPG_W && RRPG_W.STARTER) {
 
 // 5개 구간 안내 문구 (0 = 안전지대, 1~4 = 초원·숲·어두운 숲·늪지)
 var RRPG_ZONE_TEXT = [
-  '🛡 [안전지대] 모험가 광장',
+  '🛡 [안전지대] 모험가 마을',
   '⚔ [1구역] 초원 (권장 Lv.1~4)',
   '⚔ [2구역] 숲 (권장 Lv.5~9)',
   '☠ [3구역] 어두운 숲 (권장 Lv.10~14)',
@@ -278,11 +291,8 @@ function rrpgHash3(x, y, z) {
   return ((n ^ (n >>> 16)) >>> 0) / 4294967296
 }
 
-function rrpgInCampCell(x, z) {
-  if (!RRPG_W || !RRPG_W.STARTER) return false
-  var c = RRPG_W.STARTER.camp
-  return x >= c.x0 && x <= c.x1 && z >= c.z0 && z <= c.z1
-}
+// 2026-12-23 별도 안전구역 섬 개편 — 옛 남서 반도 캠프는 없어졌다 (호환용 빈 함수)
+function rrpgInCampCell(x, z) { return false }
 
 function rrpgStarterIsland() {
   return RRPG_W ? RRPG_W.islandById('starter') : null
@@ -310,6 +320,8 @@ function rrpgInSafeZone(x, z) {
   var ex = Number(x)
   var ez = Number(z)
   if (!isFinite(ex) || !isFinite(ez)) return false
+  // 안전지대 = 별도 안전구역 섬(모험가 마을) 전체
+  if (rrpgOnSafeIslandLand(ex, ez, 2)) return true
   var dx = ex - RRPG_VILLAGE_X, dz = ez - RRPG_VILLAGE_Z
   if (dx * dx + dz * dz <= RRPG_SAFE_RADIUS * RRPG_SAFE_RADIUS) return true
   var hz = rrpgContinentHook('isInSafeZone')
@@ -327,24 +339,22 @@ function rrpgOnRoadCell(x, z) {
 // ══════════════════════════════════════════════════════════════
 // 3) 지표 블록 결정 (구간별 테마 · 광장 · 도로 · 연못/개울 · 부속 섬)
 // ══════════════════════════════════════════════════════════════
-function rrpgPlazaFloorId(dx, dz) {
-  var r = Math.sqrt(dx * dx + dz * dz)
-  if (dx === 0 && dz === 0) return 'minecraft:polished_andesite'
-  if (r <= 2.9) return 'minecraft:polished_andesite'
-  if (Math.abs(r - 8.0) <= 0.55) return 'minecraft:stone_bricks'
-  if (Math.abs(r - 15.0) <= 0.60) return 'minecraft:polished_andesite'
-  if (Math.abs(r - 22.0) <= 0.65) return 'minecraft:stone_bricks'
-  if (r >= 29.3) return 'minecraft:chiseled_stone_bricks'
-  if (r >= 27.6) {
-    var hb = rrpgHash2(dx + 7, dz - 3)
-    return hb < 0.45 ? 'minecraft:mossy_stone_bricks' : 'minecraft:stone_bricks'
+// ── 안전구역 섬(모험가 마을) 바닥 · 안전 판정 ──────────────────
+function rrpgOnSafeIslandLand(x, z, margin) {
+  if (RRPG_W && typeof RRPG_W.inSafeIsland === 'function') {
+    try { return !!RRPG_W.inSafeIsland(x, z, margin || 0) } catch (e0) {}
   }
-  var h = rrpgHash2(dx, dz)
-  if (h < 0.34) return 'minecraft:stone_bricks'
-  if (h < 0.50) return 'minecraft:mossy_stone_bricks'
-  if (h < 0.74) return 'minecraft:andesite'
-  if (h < 0.90) return 'minecraft:cobblestone'
-  return 'minecraft:polished_andesite'
+  var dx = x - RRPG_VILLAGE_X, dz = z - RRPG_VILLAGE_Z
+  var r = (RRPG_SAFE_ISLAND.r || 40) + (margin || 0)
+  return dx * dx + dz * dz <= r * r
+}
+
+// 안전구역 섬 바닥 — 공용 safeIslandSurfaceId(광장·포탈 광장·우물 광장·집 바닥·훈련장·돌길·모래·잔디)
+function rrpgSafeFloorId(x, z) {
+  if (RRPG_W && typeof RRPG_W.safeIslandSurfaceId === 'function') {
+    try { return RRPG_W.safeIslandSurfaceId(x, z) } catch (e0) {}
+  }
+  return 'minecraft:grass_block'
 }
 
 function rrpgSurfaceId(x, z, h) {
@@ -360,10 +370,6 @@ function rrpgSurfaceId(x, z, h) {
     if (hp < 0.85) return 'minecraft:gravel'
     return 'minecraft:clay'
   }
-  var dxv = x - RRPG_VILLAGE_X, dzv = z - RRPG_VILLAGE_Z
-  var dV2 = dxv * dxv + dzv * dzv
-  if (rrpgInCampCell(x, z)) return 'minecraft:coarse_dirt'
-  if (dV2 <= RRPG_SAFE_RADIUS * RRPG_SAFE_RADIUS) return rrpgPlazaFloorId(dxv, dzv)
   if (w && w.starterRoadDistance) {
     var rd = w.starterRoadDistance(x, z)
     if (rd <= 0) {
@@ -625,7 +631,10 @@ function rrpgResetReserved() {
   if (!w) return
   var vx = RRPG_VILLAGE_X, vz = RRPG_VILLAGE_Z
   var i
-  rrpgReserve(vx, vz, 32)
+  // 안전구역 섬(모험가 마을) 전체 + 모험 대륙 관문 자리
+  rrpgReserve(vx, vz, 46)
+  var g = RRPG_SAFE_ISLAND.gate
+  if (g) rrpgReserve(g.x, g.z, 7)
   var ps = w.STARTER.ponds
   for (i = 0; i < ps.length; i++) rrpgReserve(ps[i].x, ps[i].z, Math.max(ps[i].rx, ps[i].rz) + 2)
   var gs = w.STARTER.gates
@@ -663,7 +672,7 @@ function rrpgTreeSpotOk(x, z, clear) {
   if (w.starterPondE(x, z) < 1.35) return false
   if (w.starterStreamDistance(x, z) < 3.2) return false
   var dxv = x - RRPG_VILLAGE_X, dzv = z - RRPG_VILLAGE_Z
-  if (dxv * dxv + dzv * dzv <= 33.5 * 33.5) return false
+  if (dxv * dxv + dzv * dzv <= 46 * 46) return false
   if (rrpgInCampCell(x, z)) return false
   if (!rrpgReservedFree(x, z, 0)) return false
   return true
@@ -680,7 +689,7 @@ function rrpgPlantableCell(x, z) {
   if (w.starterPondE(x, z) <= 1.05) return false
   if (rrpgInCampCell(x, z)) return false
   var dxv = x - RRPG_VILLAGE_X, dzv = z - RRPG_VILLAGE_Z
-  if (dxv * dxv + dzv * dzv <= 31.5 * 31.5) return false
+  if (dxv * dxv + dzv * dzv <= 46 * 46) return false
   var s = rrpgSurfaceId(x, z, h)
   return s === 'minecraft:grass_block' || s === 'minecraft:podzol' || s === 'minecraft:moss_block' || s === 'minecraft:mycelium'
 }
@@ -696,7 +705,7 @@ function rrpgPumpkinSpot(x, z) {
   if (w.starterStreamDistance(x, z) < 3.0) return false
   if (rrpgInCampCell(x, z)) return false
   var dxv = x - RRPG_VILLAGE_X, dzv = z - RRPG_VILLAGE_Z
-  if (dxv * dxv + dzv * dzv <= 33 * 33) return false
+  if (dxv * dxv + dzv * dzv <= 46 * 46) return false
   if (!rrpgReservedFree(x, z, 0)) return false
   return true
 }
@@ -1341,6 +1350,27 @@ function rrpgBuildColumn(level, starter, x, z) {
   if (x === RRPG_VILLAGE_X && z === RRPG_VILLAGE_Z) rrpgPlaceId(level, x, 53, z, 'minecraft:bedrock')
 }
 
+// ── 안전구역 섬(모험가 마을) 열 — 전부 y=64 평지, 아래 돌·심층암 지지층 ──
+function rrpgBuildSafeColumn(level, x, z) {
+  var top = RRPG_TOP_Y
+  var surf = rrpgSafeFloorId(x, z)
+  var soil = 'minecraft:dirt'
+  if (surf === 'minecraft:sand') soil = 'minecraft:sandstone'
+  else if (surf === 'minecraft:coarse_dirt') soil = 'minecraft:dirt'
+  rrpgPlaceId(level, x, top, z, surf)
+  rrpgPlaceId(level, x, top - 1, z, soil)
+  rrpgPlaceId(level, x, top - 2, z, soil)
+  var n = rrpgHash3(x, 7, z)
+  for (var y = top - 3; y >= 48; y--) {
+    var id = 'minecraft:stone'
+    if (y <= 53) id = (n < 0.5 ? 'minecraft:deepslate' : 'minecraft:stone')
+    else if (n < 0.15) id = 'minecraft:andesite'
+    else if (n > 0.90) id = 'minecraft:deepslate'
+    rrpgPlaceId(level, x, y, z, id)
+  }
+  if (x === RRPG_VILLAGE_X && z === RRPG_VILLAGE_Z) rrpgPlaceId(level, x, 53, z, 'minecraft:bedrock')
+}
+
 // ── 기존 섬 모래·자갈 지지층 1회 복구 ─────────────────────────
 // 설계상 지표가 모래/자갈인 열만 골라, 비어 있는 지지층(심층→토양→표면 순)과
 // 떨어져 나간 표면을 채운다. 이미 있는 블록은 덮지 않으므로 장식·OP 수정은 그대로 남는다.
@@ -1542,7 +1572,7 @@ function rrpgMoveWaitPlayersToVillage(job) {
     try {
       server.runCommandSilent('execute in ' + RRPG_DIM + ' run tp ' + name + ' ' +
         rrpgFormatCoord(RRPG_VILLAGE_X + 0.5) + ' ' + (RRPG_TOP_Y + 1) + ' ' + rrpgFormatCoord(RRPG_VILLAGE_Z + 0.5) + ' 0 0')
-      p.tell('§a[RRPG] 시작 섬 생성이 끝났어요! 모험가 광장으로 이동했어요.')
+      p.tell('§a[RRPG] 시작 섬 생성이 끝났어요! 안전구역 마을 중앙 광장으로 이동했어요.')
       moved++
     } catch (e2) {}
     delete RRPG_ZONE_CACHE[rrpgPlayerKey(p)]
@@ -1572,15 +1602,18 @@ function rrpgStartBuild(server, force) {
     console.error('[RRPG] 차원 레벨을 찾지 못했습니다: ' + RRPG_DIM)
     return false
   }
-  var v7 = false, v6 = false, v5 = false, v4 = false, v3 = false
-  try { v7 = String(server.persistentData.getString(RRPG_BUILT_KEY) || '') === '1' } catch (e0) {}
-  try { v6 = String(server.persistentData.getString(RRPG_LEGACY_BUILT_KEY) || '') === '1' } catch (e1) {}
+  var v8 = false, v7 = false, v6 = false, v5 = false, v4 = false, v3 = false
+  try { v8 = String(server.persistentData.getString(RRPG_BUILT_KEY) || '') === '1' } catch (e0) {}
+  try { v7 = String(server.persistentData.getString(RRPG_LEGACY_BUILT_KEY) || '') === '1' } catch (e1) {}
+  try { v6 = String(server.persistentData.getString(RRPG_LEGACY6_BUILT_KEY) || '') === '1' } catch (e1a) {}
   try { v5 = String(server.persistentData.getString(RRPG_LEGACY5_BUILT_KEY) || '') === '1' } catch (e1b) {}
   try { v4 = String(server.persistentData.getString(RRPG_LEGACY4_BUILT_KEY) || '') === '1' } catch (e1c) {}
   try { v3 = String(server.persistentData.getString(RRPG_LEGACY3_BUILT_KEY) || '') === '1' } catch (e2) {}
-  var legacy6 = v6 && !v7
-  var legacy5 = v5 && !v7 && !v6
-  var fullClear = (!!force && v7) || legacy6
+  // v7(옛 남서 반도 광장) · v6 이전 섬은 새 v8(별도 안전구역 섬)으로 전체 재생성한다
+  var legacy7 = v7 && !v8
+  var legacy6 = v6 && !v8 && !v7
+  var legacy5 = v5 && !v8 && !v7 && !v6
+  var fullClear = (!!force && v8) || legacy7 || legacy6
   var earlyClear = fullClear || legacy5 || v4
   RRPG_BUILD_ERRORS = 0
   RRPG_PLACED_COUNT = 0
@@ -1590,18 +1623,18 @@ function rrpgStartBuild(server, force) {
   RRPG_RESERVED = []
   rrpgResetReserved()
   var job = {
-    server: server, level: level, force: !!force, v7: v7, v6: v6, v5: v5, legacy6: legacy6, legacy5: legacy5, v4: v4, v3: v3,
+    server: server, level: level, force: !!force, v8: v8, v7: v7, v6: v6, v5: v5, legacy7: legacy7, legacy6: legacy6, legacy5: legacy5, v4: v4, v3: v3,
     fullClear: fullClear, earlyClear: earlyClear, stage: 'init', startedAt: Date.now(),
     x: 0, z: 0, cmdIdx: 0, taskIdx: 0, tasks: [],
     villageReady: false, waiting: false, waitY: 120,
     progress: 0, lastLogPct: -1, lastNotifyPct: -1,
-    clearCmds: [], vfIx: -RRPG_SAFE_RADIUS, vfIz: -RRPG_SAFE_RADIUS,
+    clearCmds: [], vfIx: -RRPG_SAFE_SCAN, vfIz: -RRPG_SAFE_SCAN,
     terrZ: -RRPG_SCAN_R, terrX: -RRPG_SCAN_R,
     scatter: null, plant: null,
     forceloadOn: false
   }
   RRPG_JOB = job
-  var how = legacy6 ? '구버전(v6) 섬 → v7 4구역(초원·숲·어두운 숲·늪지)' : (fullClear ? '전체 재생성(v7 4구역)' : (legacy5 ? '구버전(v5) 섬 → v7 4구역' : (v4 ? '구버전(v4) 섬 → v7 4구역' : (v3 ? '구버전(v3) 섬 → v7 4구역' : '새 시작 섬 생성(v7 4구역 · 보스 텔포진 1곳)'))))
+  var how = legacy7 ? '구버전(v7 · 남서 반도 광장) 섬 → v8(별도 안전구역 섬 + 4구역)' : (legacy6 ? '구버전(v6) 섬 → v8(별도 안전구역 섬 + 4구역)' : (fullClear ? '전체 재생성(v8 별도 안전구역 섬 + 4구역)' : (legacy5 ? '구버전(v5) 섬 → v8' : (v4 ? '구버전(v4) 섬 → v8' : (v3 ? '구버전(v3) 섬 → v8' : '새 시작 섬 생성(v8 별도 안전구역 섬 + 4구역 · 보스 텔포진 1곳)')))))
   console.info('[RRPG] 시작 섬 생성 작업 시작 — ' + how + ' · 반경 ' + RRPG_RADIUS + ' · 틱당 예산 ' + RRPG_TICK_BUDGET_MS + 'ms/' + RRPG_MAX_OPS_PER_TICK + '블록')
   return true
 }
@@ -1612,9 +1645,9 @@ function rrpgJobProgressPct(job) {
   var i, sum, tot
   if (st === 'init') pct = 0
   else if (st === 'forceload') pct = 1
-  else if (st === 'village_early') {
-    var vspan = RRPG_SAFE_RADIUS * 2 + 1
-    var vfDone = (job.vfIx + RRPG_SAFE_RADIUS) * vspan + (job.vfIz + RRPG_SAFE_RADIUS)
+  else if (st === 'safeisland') {
+    var vspan = RRPG_SAFE_SCAN * 2 + 1
+    var vfDone = (job.vfIx + RRPG_SAFE_SCAN) * vspan + (job.vfIz + RRPG_SAFE_SCAN)
     pct = 1 + Math.floor(2 * Math.max(0, Math.min(1, vfDone / (vspan * vspan))))
   }
   else if (st === 'clear') {
@@ -1662,7 +1695,7 @@ function rrpgJobTickProgress(job) {
   }
   if (pct >= 20 && pct <= 90 && pct >= job.lastNotifyPct + 25) {
     job.lastNotifyPct = pct - (pct % 25)
-    rrpgNotifyRrpgPlayers(job.server, '🏗 [RRPG] 시작 섬 생성 중... ' + pct + '% — 모험가 광장에서 잠시 기다려 주세요')
+    rrpgNotifyRrpgPlayers(job.server, '🏗 [RRPG] 시작 섬 생성 중... ' + pct + '% — 안전구역 마을에서 잠시 기다려 주세요')
   }
 }
 
@@ -1689,8 +1722,8 @@ function rrpgBuildTick(server) {
         rrpgJobTickProgress(job)
         continue
       }
-      if (st === 'village_early') {
-        var ve = rrpgJobVillageEarly(job, deadline, startPlaced)
+      if (st === 'safeisland') {
+        var ve = rrpgJobSafeIsland(job, deadline, startPlaced)
         rrpgJobTickProgress(job)
         if (!ve) break
         continue
@@ -1761,20 +1794,17 @@ function rrpgJobInit(job) {
 function rrpgJobForceload(job) {
   rrpgForceloadAll(job.server, true)
   job.forceloadOn = true
-  if (job.earlyClear) {
-    job.stage = 'clear'
-  } else {
-    job.stage = 'village_early'
-  }
+  job.stage = job.clearCmds.length > 0 ? 'clear' : 'safeisland'
 }
 
-function rrpgJobVillageEarly(job, deadline, startPlaced) {
+// 안전구역 섬(모험가 마을) — 별도 섬 전체를 먼저 짓는다 (모험 대륙 지형보다 먼저 = 플레이어가 설 자리를 보장)
+function rrpgJobSafeIsland(job, deadline, startPlaced) {
   var level = job.level
-  var R = RRPG_SAFE_RADIUS
+  var R = RRPG_SAFE_SCAN
   while (job.vfIx <= R) {
     var dx = job.vfIx, dz = job.vfIz
-    if (dx * dx + dz * dz <= R * R) {
-      rrpgPlaceId(level, RRPG_VILLAGE_X + dx, RRPG_TOP_Y, RRPG_VILLAGE_Z + dz, rrpgPlazaFloorId(dx, dz))
+    if (rrpgOnSafeIslandLand(RRPG_VILLAGE_X + dx, RRPG_VILLAGE_Z + dz, 1.5)) {
+      rrpgBuildSafeColumn(level, RRPG_VILLAGE_X + dx, RRPG_VILLAGE_Z + dz)
     }
     job.vfIz++
     if (job.vfIz > R) { job.vfIz = -R; job.vfIx++ }
@@ -1784,12 +1814,8 @@ function rrpgJobVillageEarly(job, deadline, startPlaced) {
     }
   }
   job.villageReady = true
-  if (job.earlyClear) {
-    job.stage = 'terrain'
-  } else {
-    rrpgMoveRrpgPlayersToVillage(job.server)
-    job.stage = job.clearCmds.length > 0 ? 'clear' : 'terrain'
-  }
+  if (!job.waiting) rrpgMoveRrpgPlayersToVillage(job.server)
+  job.stage = 'terrain'
   return true
 }
 
@@ -1801,11 +1827,7 @@ function rrpgJobClear(job, deadline) {
     if (Date.now() >= deadline) break
   }
   if (job.cmdIdx < cmds.length) return false
-  if (job.earlyClear) {
-    job.stage = 'village_early'
-  } else {
-    job.stage = 'terrain'
-  }
+  job.stage = 'safeisland'
   return true
 }
 
@@ -1837,15 +1859,17 @@ function rrpgJobTerrain(job, deadline, startPlaced) {
 
 function rrpgBuildTaskList(job) {
   job.tasks = [
+    { kind: 'village_lamps' },
+    { kind: 'village_benches' },
+    { kind: 'village_houses' },
     { kind: 'village_fountain' },
-    { kind: 'village_posts' },
-    { kind: 'village_arch', dir: 'north' },
-    { kind: 'village_arch', dir: 'east' },
-    { kind: 'village_arch', dir: 'south' },
-    { kind: 'village_arch', dir: 'west' },
-    { kind: 'village_stalls' },
+    { kind: 'village_portal', which: 'departure' },
+    { kind: 'village_portal', which: 'home' },
+    { kind: 'village_dummy_yard' },
     { kind: 'village_trees' },
-    { kind: 'camp' },
+    { kind: 'village_flowers' },
+    { kind: 'village_signs' },
+    { kind: 'adventure_gate' },
     { kind: 'pond_decor' },
     { kind: 'road_bridges' },
     { kind: 'gate', idx: 0 },
@@ -1876,12 +1900,16 @@ function rrpgRunTask(job, task) {
   var level = job.level
   var server = job.server
   var k = task.kind
+  if (k === 'village_lamps') { rrpgTaskVillageLamps(level); return }
+  if (k === 'village_benches') { rrpgTaskVillageBenches(level); return }
+  if (k === 'village_houses') { rrpgTaskVillageHouses(level, server); return }
   if (k === 'village_fountain') { rrpgTaskVillageFountain(level); return }
-  if (k === 'village_posts') { rrpgTaskVillagePosts(level); return }
-  if (k === 'village_arch') { rrpgTaskVillageArch(level, server, task.dir); return }
-  if (k === 'village_stalls') { rrpgTaskVillageStalls(level); return }
+  if (k === 'village_portal') { rrpgTaskVillagePortal(level, server, task.which); return }
+  if (k === 'village_dummy_yard') { rrpgTaskVillageDummyYard(level, server); return }
   if (k === 'village_trees') { rrpgTaskVillageTrees(level); return }
-  if (k === 'camp') { rrpgTaskCamp(level); return }
+  if (k === 'village_flowers') { rrpgTaskVillageFlowers(level); return }
+  if (k === 'village_signs') { rrpgTaskVillageSigns(level, server); return }
+  if (k === 'adventure_gate') { rrpgTaskAdventureGate(level, server); return }
   if (k === 'pond_decor') { rrpgTaskPondDecor(level); return }
   if (k === 'road_bridges') { rrpgBuildRoadBridges(level); return }
   if (k === 'gate') { rrpgTaskGate(level, server, task.idx); return }
@@ -1890,38 +1918,20 @@ function rrpgRunTask(job, task) {
   if (k === 'boss_pad') { rrpgTaskBossPad(level); return }
 }
 
-// ── 작업: 광장 분수(7×7) · 랜턴 기둥 8개 ───────────────────
-function rrpgTaskVillageFountain(level) {
-  var top = RRPG_TOP_Y, vx = RRPG_VILLAGE_X, vz = RRPG_VILLAGE_Z
-  var dx, dz
-  for (dx = -3; dx <= 3; dx++) {
-    for (dz = -3; dz <= 3; dz++) {
-      if (dx === 0 && dz === 0) continue
-      var r = Math.sqrt(dx * dx + dz * dz)
-      if (Math.abs(dx) === 3 && Math.abs(dz) === 3) {
-        rrpgPlaceId(level, vx + dx, top + 1, vz + dz, 'minecraft:chiseled_stone_bricks')
-        rrpgPlaceId(level, vx + dx, top + 2, vz + dz, 'minecraft:chiseled_stone_bricks')
-      } else if (r > 2.9) {
-        rrpgPlaceId(level, vx + dx, top + 1, vz + dz, 'minecraft:stone_bricks')
-      } else if (r > 1.5) {
-        rrpgPlaceId(level, vx + dx, top + 1, vz + dz, 'minecraft:water')
-      } else {
-        rrpgPlaceId(level, vx + dx, top + 1, vz + dz, 'minecraft:polished_andesite')
-      }
-    }
-  }
-  rrpgPlaceId(level, vx, top + 2, vz, 'minecraft:polished_andesite')
-  rrpgPlaceId(level, vx, top + 3, vz, 'minecraft:chiseled_stone_bricks')
-  rrpgPlaceId(level, vx, top + 4, vz, 'minecraft:sea_lantern')
-}
+// ══════════════════════════════════════════════════════════════
+// 안전구역 섬(모험가 마을) 건설 — 2026-12-23
+//   · 중앙 광장(반경 7) = 스폰 지점. 스폰 반경 5블록 안에는 바닥 돌 외 아무것도 놓지 않는다.
+//   · 동쪽 = 모험 대륙 출발 포탈 / 서쪽 = 생활 월드 귀환 포탈 / 북쪽 = 훈련 허수아비 구역
+//   · 남쪽 외곽(+25) = 작은 우물·분수대 / 네 모서리 = 대장간·잡화 상점·여관·약초 상점
+//   · 좌표·배치는 전부 RRPG_World_Shared STARTER.safeIsland 에서 온다.
+// ══════════════════════════════════════════════════════════════
 
-var RRPG_VILLAGE_POSTS = [[21, 9], [9, 21], [-9, 21], [-21, 9], [-21, -9], [-9, -21], [9, -21], [21, -9]]
-
-function rrpgTaskVillagePosts(level) {
+// ── 작업: 랜턴 기둥 (광장 모서리 4 + 길가 16) ─────────────────
+function rrpgTaskVillageLamps(level) {
   var top = RRPG_TOP_Y, vx = RRPG_VILLAGE_X, vz = RRPG_VILLAGE_Z
-  var posts = RRPG_VILLAGE_POSTS
-  for (var i = 0; i < posts.length; i++) {
-    var px = vx + posts[i][0], pz = vz + posts[i][1]
+  var lamps = RRPG_SAFE_ISLAND.lamps || []
+  for (var i = 0; i < lamps.length; i++) {
+    var px = vx + lamps[i][0], pz = vz + lamps[i][1]
     rrpgPlaceId(level, px, top + 1, pz, 'minecraft:stone_bricks')
     rrpgPlaceId(level, px, top + 2, pz, 'minecraft:stone_bricks')
     rrpgPlaceId(level, px, top + 3, pz, 'minecraft:chiseled_stone_bricks')
@@ -1929,125 +1939,200 @@ function rrpgTaskVillagePosts(level) {
   }
 }
 
-function rrpgTaskVillageArch(level, server, dir) {
-  var vx = RRPG_VILLAGE_X, vz = RRPG_VILLAGE_Z
-  var dx = 0, dz = 0, rot = 0, l1 = '', l2 = ''
-  var rad = RRPG_SAFE_RADIUS
-  if (dir === 'north') { dx = 0; dz = -1; rot = 0; l1 = '북쪽 · 모험가 길'; l2 = '1구역 Lv.1~4' }
-  else if (dir === 'south') { dx = 0; dz = 1; rot = 8; l1 = '남쪽 · 벚꽃 해안'; l2 = '1구역 Lv.1~4' }
-  else if (dir === 'east') { dx = 1; dz = 0; rot = 12; l1 = '동쪽 · 모험가 포탈'; l2 = '1구역 Lv.1~4' }
-  else { dx = -1; dz = 0; rot = 4; l1 = '서쪽 · 서해안 전망로'; l2 = '산책로' }
-  var alongZ = dz !== 0
-  var gx = vx + dx * rad, gz = vz + dz * rad
-  var baseY = rrpgGateBaseY(gx, gz, alongZ)
-  rrpgArchGate(level, gx, gz, alongZ, baseY, 4,
-    ['minecraft:chiseled_stone_bricks', 'minecraft:stone_bricks', 'minecraft:stone_bricks', 'minecraft:mossy_stone_bricks'],
-    'minecraft:stone_bricks', 'minecraft:mossy_stone_bricks')
-  var sx, sz
-  if (alongZ) { sx = vx + (dz < 0 ? -3 : 3); sz = vz + dz * (rad + 2) }
-  else { sx = vx + dx * (rad + 2); sz = vz + (dx > 0 ? 3 : -3) }
-  var sy = rrpgHeightAt(sx, sz) + 1
-  rrpgPlaceSign(level, server, sx, sy, sz, 'minecraft:oak_sign[rotation=' + rot + ']', l1, l2)
+// ── 작업: 벤치 (광장 가장자리 나무 계단 의자) ──────────────────
+function rrpgTaskVillageBenches(level) {
+  var top = RRPG_TOP_Y, vx = RRPG_VILLAGE_X, vz = RRPG_VILLAGE_Z
+  var list = RRPG_SAFE_ISLAND.benches || []
+  for (var i = 0; i < list.length; i++) {
+    rrpgPlace(level, vx + list[i][0], top + 1, vz + list[i][1], 'minecraft:spruce_stairs[facing=' + list[i][2] + ']')
+  }
 }
 
-// 상점·NPC 터 4곳 (동·서 대로 옆 작은 천막 가판대)
-var RRPG_VILLAGE_STALLS = [
-  { x: 17, z: 4, kind: 'store' },
-  { x: 17, z: -4, kind: 'smith' },
-  { x: -17, z: 4, kind: 'inn' },
-  { x: -17, z: -4, kind: 'alchemy' }
-]
-function rrpgTaskVillageStalls(level) {
-  var top = RRPG_TOP_Y, vx = RRPG_VILLAGE_X, vz = RRPG_VILLAGE_Z
-  var list = RRPG_VILLAGE_STALLS
+// ── 작업: 안내 표지판 ──────────────────────────────────────────
+function rrpgTaskVillageSigns(level, server) {
+  var vx = RRPG_VILLAGE_X, vz = RRPG_VILLAGE_Z
+  var list = RRPG_SAFE_ISLAND.signs || []
   for (var i = 0; i < list.length; i++) {
-    var cx = vx + list[i].x, cz = vz + list[i].z
-    var k = list[i].kind
-    // 3×3 가판대 바닥 + 기둥 4개 + 양털 천막
-    var ox, oz
-    for (ox = -1; ox <= 1; ox++) {
-      for (oz = -1; oz <= 1; oz++) rrpgPlaceId(level, cx + ox, top, cz + oz, 'minecraft:spruce_planks')
-    }
-    var corners = [[-1, -1], [1, -1], [-1, 1], [1, 1]]
-    for (var c = 0; c < 4; c++) {
-      rrpgPlaceId(level, cx + corners[c][0], top + 1, cz + corners[c][1], 'minecraft:oak_fence')
-      rrpgPlaceId(level, cx + corners[c][0], top + 2, cz + corners[c][1], 'minecraft:oak_fence')
-    }
-    for (ox = -1; ox <= 1; ox++) {
-      for (oz = -1; oz <= 1; oz++) {
-        var wool = (k === 'smith') ? 'minecraft:gray_wool' : (k === 'inn' ? 'minecraft:yellow_wool' : (k === 'alchemy' ? 'minecraft:purple_wool' : 'minecraft:white_wool'))
-        if (ox === 0 && oz === 0) wool = (k === 'smith') ? 'minecraft:gray_wool' : (k === 'inn' ? 'minecraft:yellow_wool' : (k === 'alchemy' ? 'minecraft:purple_wool' : 'minecraft:white_wool'))
-        rrpgPlaceId(level, cx + ox, top + 3, cz + oz, wool)
+    var sg = list[i]
+    rrpgPlaceSign(level, server, vx + sg.dx, RRPG_TOP_Y + 1, vz + sg.dz, 'minecraft:oak_sign[rotation=' + sg.rot + ']', sg.l1, sg.l2)
+  }
+}
+
+// ── 작업: 소형 집 4채 (대장간·잡화 상점·여관·약초 상점) ────────
+var RRPG_HOUSE_PROPS = {
+  smith: [[-1, -1, 'minecraft:anvil'], [1, -1, 'minecraft:smithing_table'], [-1, 1, 'minecraft:grindstone'], [1, 1, 'minecraft:stonecutter'], [0, -1, 'minecraft:barrel'], [0, 1, 'minecraft:lantern']],
+  store: [[-1, -1, 'minecraft:barrel'], [1, -1, 'minecraft:chest'], [-1, 1, 'minecraft:barrel'], [1, 1, 'minecraft:crafting_table'], [0, 1, 'minecraft:lantern']],
+  inn: [[-1, -1, 'minecraft:barrel'], [1, -1, 'minecraft:hay_block'], [-1, 1, 'minecraft:barrel'], [1, 1, 'minecraft:smoker'], [0, 1, 'minecraft:lantern']],
+  alchemy: [[-1, -1, 'minecraft:brewing_stand'], [1, -1, 'minecraft:cauldron'], [-1, 1, 'minecraft:barrel'], [1, 1, 'minecraft:flower_pot'], [0, 1, 'minecraft:lantern']]
+}
+function rrpgTaskVillageHouses(level, server) {
+  var vx = RRPG_VILLAGE_X, vz = RRPG_VILLAGE_Z
+  var list = RRPG_SAFE_ISLAND.houses || []
+  for (var i = 0; i < list.length; i++) rrpgBuildVillageHouse(level, vx + list[i].dx, vz + list[i].dz, list[i])
+}
+function rrpgBuildVillageHouse(level, cx, cz, h) {
+  var top = RRPG_TOP_Y
+  var dx, dz, y, r
+  // 바닥 7×7 (y=64) — 바닥 블록은 safeIslandSurfaceId 와 같은 값
+  for (dx = -3; dx <= 3; dx++) {
+    for (dz = -3; dz <= 3; dz++) rrpgPlaceId(level, cx + dx, top, cz + dz, h.floor)
+  }
+  // 벽 4면 + 모서리 기둥 (y=65..68), 안쪽 면 가운데 1×2칸 문, 양옆 면 가운데 높이 창문
+  for (y = 1; y <= 4; y++) {
+    for (dx = -3; dx <= 3; dx++) {
+      for (dz = -3; dz <= 3; dz++) {
+        var edgeX = (dx === -3 || dx === 3)
+        var edgeZ = (dz === -3 || dz === 3)
+        if (!edgeX && !edgeZ) continue
+        if (edgeX && edgeZ) { rrpgPlaceId(level, cx + dx, top + y, cz + dz, h.post); continue }
+        var doorHere = false
+        if (h.door === 'east' && dx === 3 && dz === 0) doorHere = true
+        else if (h.door === 'west' && dx === -3 && dz === 0) doorHere = true
+        else if (h.door === 'south' && dz === 3 && dx === 0) doorHere = true
+        else if (h.door === 'north' && dz === -3 && dx === 0) doorHere = true
+        if (doorHere && y <= 2) continue
+        if (y === 2 && !doorHere && ((dx === 0 && edgeZ) || (dz === 0 && edgeX))) {
+          rrpgPlaceId(level, cx + dx, top + y, cz + dz, 'minecraft:glass_pane')
+          continue
+        }
+        rrpgPlaceId(level, cx + dx, top + y, cz + dz, h.wall)
       }
     }
-    // 가판대 물건
-    if (k === 'store') {
-      rrpgPlaceId(level, cx - 1, top + 1, cz, 'minecraft:barrel')
-      rrpgPlaceId(level, cx + 1, top + 1, cz + 1, 'minecraft:chest')
-      rrpgPlaceId(level, cx, top + 1, cz + 1, 'minecraft:crafting_table')
-    } else if (k === 'smith') {
-      rrpgPlaceId(level, cx - 1, top + 1, cz, 'minecraft:smithing_table')
-      rrpgPlaceId(level, cx + 1, top + 1, cz + 1, 'minecraft:stonecutter')
-      rrpgPlaceId(level, cx, top + 1, cz + 1, 'minecraft:grindstone')
-    } else if (k === 'inn') {
-      rrpgPlaceId(level, cx - 1, top + 1, cz, 'minecraft:barrel')
-      rrpgPlaceId(level, cx + 1, top + 1, cz + 1, 'minecraft:hay_block')
-      rrpgPlace(level, cx, top + 2, cz + 1, 'minecraft:lantern[hanging=true]')
-    } else {
-      rrpgPlaceId(level, cx - 1, top + 1, cz, 'minecraft:brewing_stand')
-      rrpgPlaceId(level, cx + 1, top + 1, cz + 1, 'minecraft:cauldron')
-      rrpgPlaceId(level, cx, top + 1, cz + 1, 'minecraft:barrel')
+  }
+  // 문 앞 바깥 랜턴 (바닥 위 y=65)
+  var lx = cx, lz = cz
+  if (h.door === 'east') lx = cx + 4
+  else if (h.door === 'west') lx = cx - 4
+  else if (h.door === 'south') lz = cz + 4
+  else if (h.door === 'north') lz = cz - 4
+  rrpgPlaceId(level, lx, top + 1, lz, 'minecraft:lantern')
+  // 계단식 지붕 7×7 → 5×5 → 3×3 → 1×1 (y=69..72)
+  var ry = top + 5
+  for (r = 3; r >= 0; r--) {
+    for (dx = -r; dx <= r; dx++) {
+      for (dz = -r; dz <= r; dz++) rrpgPlaceId(level, cx + dx, ry, cz + dz, h.roof)
+    }
+    ry++
+  }
+  // 실내 소품 (y=65)
+  var props = RRPG_HOUSE_PROPS[h.kind] || []
+  for (var p = 0; p < props.length; p++) rrpgPlaceId(level, cx + props[p][0], top + 1, cz + props[p][1], props[p][2])
+}
+
+// ── 작업: 남쪽 외곽 우물·분수대 (스폰 광장에서 25블록) ─────────
+function rrpgTaskVillageFountain(level) {
+  var top = RRPG_TOP_Y
+  var fx = RRPG_VILLAGE_X + RRPG_SAFE_ISLAND.fountain.dx
+  var fz = RRPG_VILLAGE_Z + RRPG_SAFE_ISLAND.fountain.dz
+  var br = RRPG_SAFE_ISLAND.fountain.basinR
+  var dx, dz, r2
+  for (dx = -4; dx <= 4; dx++) {
+    for (dz = -4; dz <= 4; dz++) {
+      r2 = dx * dx + dz * dz
+      if (r2 === 0) continue
+      if (r2 <= 4.0) rrpgPlaceId(level, fx + dx, top + 1, fz + dz, 'minecraft:water')
+      else if (r2 <= br * br + 0.6) rrpgPlaceId(level, fx + dx, top + 1, fz + dz, 'minecraft:stone_bricks')
     }
   }
+  rrpgPlaceId(level, fx, top + 1, fz, 'minecraft:polished_andesite')
+  rrpgPlaceId(level, fx, top + 2, fz, 'minecraft:chiseled_stone_bricks')
+  rrpgPlaceId(level, fx, top + 3, fz, 'minecraft:sea_lantern')
 }
 
-// 광장 안 벚꽃 나무 4그루 (r≈26)
-var RRPG_VILLAGE_TREES = [[14, 22], [-14, 22], [22, -14], [-22, -14]]
-function rrpgTaskVillageTrees(level) {
-  var vx = RRPG_VILLAGE_X, vz = RRPG_VILLAGE_Z
-  var list = RRPG_VILLAGE_TREES
-  for (var i = 0; i < list.length; i++) {
-    var tx = vx + list[i][0], tz = vz + list[i][1]
-    rrpgPlaceId(level, tx, 64, tz, 'minecraft:rooted_dirt')
-    rrpgTreeCherry(level, tx, tz, 64, 5)
-    rrpgReserve(tx, tz, 3)
-  }
-}
-
-function rrpgTaskCamp(level) {
+// ── 작업: 동쪽 모험 대륙 출발 포탈 · 서쪽 생활 월드 귀환 포탈 아치 ──
+function rrpgTaskVillagePortal(level, server, which) {
   var top = RRPG_TOP_Y, vx = RRPG_VILLAGE_X, vz = RRPG_VILLAGE_Z
+  var pc = (which === 'home') ? RRPG_SAFE_ISLAND.homePortal : RRPG_SAFE_ISLAND.portal
+  var gx = vx + pc.dx, gz = vz + pc.dz
+  if (which === 'home') {
+    rrpgArchGate(level, gx, gz, false, top, 4,
+      ['minecraft:chiseled_stone_bricks', 'minecraft:mossy_stone_bricks', 'minecraft:stone_bricks', 'minecraft:mossy_stone_bricks'],
+      'minecraft:stone_bricks', 'minecraft:mossy_stone_bricks')
+  } else {
+    rrpgArchGate(level, gx, gz, false, top, 4,
+      ['minecraft:chiseled_stone_bricks', 'minecraft:stone_bricks', 'minecraft:stone_bricks', 'minecraft:mossy_stone_bricks'],
+      'minecraft:stone_bricks', 'minecraft:mossy_stone_bricks')
+  }
+}
+
+// ── 작업: 북쪽 훈련 허수아비 구역 (울타리 마당 · 건초 더미) ──
+function rrpgTaskVillageDummyYard(level, server) {
+  var top = RRPG_TOP_Y, vx = RRPG_VILLAGE_X, vz = RRPG_VILLAGE_Z
+  var yd = RRPG_SAFE_ISLAND.dummy.yard
   var x, z
-  // 캠프 칸(relative x -23..-12, z 8..19) 거친 흙 바탈
-  for (x = -23; x <= -12; x++) {
-    for (z = 8; z <= 19; z++) rrpgPlaceId(level, vx + x, top, vz + z, 'minecraft:coarse_dirt')
-  }
-  // 모닥불 자리 돌벽돌 3×3 (-18..-16, 13..15)
-  for (x = -18; x <= -16; x++) {
-    for (z = 13; z <= 15; z++) rrpgPlaceId(level, vx + x, top, vz + z, 'minecraft:stone_bricks')
-  }
-  // 천막 5×5 (-23..-19, 9..13) 상단 top+3
-  for (x = -23; x <= -19; x++) {
-    for (z = 9; z <= 13; z++) {
-      var border = (x === -23 || x === -19 || z === 9 || z === 13)
-      rrpgPlaceId(level, vx + x, top + 3, vz + z, border ? 'minecraft:orange_wool' : 'minecraft:white_wool')
+  for (x = yd.x0; x <= yd.x1; x++) {
+    for (z = yd.z0; z <= yd.z1; z++) {
+      var isFence = (x === yd.x0 || x === yd.x1 || z === yd.z0 || z === yd.z1)
+      if (!isFence) continue
+      // 남쪽(z1) 가운데 3칸은 입구로 열어 둔다
+      if (z === yd.z1 && x >= -1 && x <= 1) continue
+      rrpgPlaceId(level, vx + x, top + 1, vz + z, 'minecraft:oak_fence')
     }
   }
-  var posts = [[-23, 9], [-19, 9], [-23, 13], [-19, 13]]
-  for (var i = 0; i < posts.length; i++) {
-    rrpgPlaceId(level, vx + posts[i][0], top + 1, vz + posts[i][1], 'minecraft:oak_log')
-    rrpgPlaceId(level, vx + posts[i][0], top + 2, vz + posts[i][1], 'minecraft:oak_log')
+  // 건초 더미 표적 4곳 (모서리 안쪽)
+  var hays = [[yd.x0 + 2, yd.z0 + 2], [yd.x1 - 2, yd.z0 + 2], [yd.x0 + 2, yd.z1 - 2], [yd.x1 - 2, yd.z1 - 2]]
+  for (var i = 0; i < hays.length; i++) {
+    rrpgPlaceId(level, vx + hays[i][0], top + 1, vz + hays[i][1], 'minecraft:hay_block')
+    if (i < 2) rrpgPlaceId(level, vx + hays[i][0], top + 2, vz + hays[i][1], 'minecraft:hay_block')
   }
-  rrpgPlaceId(level, vx - 17, top + 1, vz + 14, 'minecraft:campfire')
-  rrpgPlace(level, vx - 19, top + 1, vz + 14, 'minecraft:oak_log[axis=x]')
-  rrpgPlace(level, vx - 15, top + 1, vz + 14, 'minecraft:oak_log[axis=x]')
-  rrpgPlace(level, vx - 17, top + 1, vz + 16, 'minecraft:oak_log[axis=z]')
-  rrpgPlaceId(level, vx - 14, top + 1, vz + 16, 'minecraft:anvil')
-  rrpgPlaceId(level, vx - 14, top + 1, vz + 15, 'minecraft:crafting_table')
-  rrpgPlaceId(level, vx - 14, top + 1, vz + 14, 'minecraft:barrel')
-  rrpgPlaceId(level, vx - 13, top + 1, vz + 12, 'minecraft:barrel')
-  rrpgPlaceId(level, vx - 13, top + 1, vz + 18, 'minecraft:lantern')
-  rrpgPlace(level, vx - 21, top + 2, vz + 10, 'minecraft:lantern[hanging=true]')
-  rrpgPlace(level, vx - 21, top + 2, vz + 12, 'minecraft:lantern[hanging=true]')
+}
+
+// ── 작업: 마을 나무 (벚꽃 4 + 참나무 8) ────────────────────────
+function rrpgTaskVillageTrees(level) {
+  var top = RRPG_TOP_Y, vx = RRPG_VILLAGE_X, vz = RRPG_VILLAGE_Z
+  var list = RRPG_SAFE_ISLAND.trees || []
+  for (var i = 0; i < list.length; i++) {
+    var t = list[i], tx = vx + t.dx, tz = vz + t.dz
+    rrpgPlaceId(level, tx, top, tz, 'minecraft:rooted_dirt')
+    if (t.kind === 'cherry') rrpgTreeCherry(level, tx, tz, top, t.h)
+    else if (t.kind === 'birch') rrpgTreeBirch(level, tx, tz, top, t.h)
+    else rrpgTreeSmallOak(level, tx, tz, top, t.h)
+  }
+}
+
+// ── 작업: 꽃단 (잔디 위 · 위가 빈 칸에만) ──────────────────────
+function rrpgTaskVillageFlowers(level) {
+  var top = RRPG_TOP_Y, vx = RRPG_VILLAGE_X, vz = RRPG_VILLAGE_Z
+  var list = RRPG_SAFE_ISLAND.flowers || []
+  var ids = ['minecraft:poppy', 'minecraft:dandelion', 'minecraft:azure_bluet', 'minecraft:oxeye_daisy', 'minecraft:cornflower', 'minecraft:allium']
+  var clearR = RRPG_SAFE_ISLAND.plazaR + 0.5
+  for (var i = 0; i < list.length; i++) {
+    var cx = vx + list[i][0], cz = vz + list[i][1]
+    for (var t = 0; t < 10; t++) {
+      var fx = cx + Math.floor(rrpgRnd() * 5) - 2
+      var fz = cz + Math.floor(rrpgRnd() * 5) - 2
+      if (rrpgBlockIdAt(level, fx, top, fz) !== 'minecraft:grass_block') continue
+      var above = rrpgBlockIdAt(level, fx, top + 1, fz)
+      if (above && above !== 'minecraft:air' && above !== 'minecraft:cave_air') continue
+      var ex = fx - vx, ez = fz - vz
+      if (ex * ex + ez * ez <= clearR * clearR) continue
+      rrpgPlaceId(level, fx, top + 1, fz, ids[Math.floor(rrpgRnd() * ids.length)])
+    }
+  }
+}
+
+// ── 작업: 모험 대륙 도착 관문 (옛 광장 자리 -382,330 · 시작의 섬 메인 도로 출발점) ──
+function rrpgTaskAdventureGate(level, server) {
+  var g = RRPG_SAFE_ISLAND.gate
+  if (!g) return
+  var gx = g.x, gz = g.z
+  var dx, dz
+  // 7×7 도착 마당 — 지형 높이를 따라 돌바닥 (중앙 십자 = stone_bricks, 모서리 = polished_andesite)
+  for (dx = -3; dx <= 3; dx++) {
+    for (dz = -3; dz <= 3; dz++) {
+      var x = gx + dx, z = gz + dz
+      var h = rrpgHeightAt(x, z)
+      var padId = (dx >= -1 && dx <= 1 && dz >= -1 && dz <= 1) ? 'minecraft:stone_bricks' : 'minecraft:polished_andesite'
+      rrpgPlaceId(level, x, h, z, padId)
+    }
+  }
+  var baseY = rrpgGateBaseY(gx, gz, false)
+  rrpgArchGate(level, gx, gz, false, baseY, 4,
+    ['minecraft:chiseled_stone_bricks', 'minecraft:stone_bricks', 'minecraft:stone_bricks', 'minecraft:mossy_stone_bricks'],
+    'minecraft:stone_bricks', 'minecraft:mossy_stone_bricks')
+  var sx = gx + 3, sz = gz + 3
+  rrpgPlaceSign(level, server, sx, rrpgHeightAt(sx, sz) + 1, sz, 'minecraft:oak_sign[rotation=12]', '모험 대륙 관문', '우클릭 → 안전구역 마을')
+  rrpgReserve(gx, gz, 6)
 }
 
 // ── 작업: 연못 장식 (수련잎 · 사탕수수) ──────────────────────
@@ -2158,7 +2243,7 @@ function rrpgTaskRoadLanterns(level) {
         if (w.starterPondE(lx, lz) <= 1.3) continue
         if (rrpgInCampCell(lx, lz)) continue
         var dxv = lx - RRPG_VILLAGE_X, dzv = lz - RRPG_VILLAGE_Z
-        if (dxv * dxv + dzv * dzv <= 32 * 32) continue
+        if (dxv * dxv + dzv * dzv <= 46 * 46) continue
         if (!rrpgReservedFree(lx, lz, 1.2)) continue
         var zn = w.starterZoneOf(lx, lz)
         var postId = 'minecraft:oak_log'
@@ -2566,7 +2651,7 @@ function rrpgScatterSpotFree(x, z, spots, zone) {
   var w = RRPG_W
   if (rrpgInCampCell(x, z)) return false
   var dxv = x - RRPG_VILLAGE_X, dzv = z - RRPG_VILLAGE_Z
-  if (dxv * dxv + dzv * dzv <= 34 * 34) return false
+  if (dxv * dxv + dzv * dzv <= 46 * 46) return false
   var h = rrpgHeightAt(x, z)
   if (h < 64) return false
   if (w.starterRoadDistance(x, z) <= 2.6) return false
@@ -2837,31 +2922,87 @@ function rrpgBuildChecks() {
   var vx = RRPG_VILLAGE_X, vz = RRPG_VILLAGE_Z
   var i
   var lm = RRPG_W.STARTER.landmarks || {}
-  // 광장 바닥 · 분수 (7×7)
+  // ── 안전구역 섬(모험가 마을) — 2026-12-23 별도 섬 개편 ──────────
+  // 스폰 지점(중앙 광장) — 바닥 돌 + 머리 위 공기 (분수·기둥 없음)
   add(vx, 64, vz, 'minecraft:polished_andesite')
-  add(vx + 2, 65, vz, 'minecraft:water')
-  add(vx + 3, 65, vz, 'minecraft:stone_bricks')
-  add(vx, 68, vz, 'minecraft:sea_lantern')
-  add(vx + 21, 68, vz + 9, 'minecraft:lantern')
-  // 동쪽 출구 아치 = 모험가 포탈 (chiseled_stone_bricks)
-  var bE = rrpgGateBaseY(vx + RRPG_SAFE_RADIUS, vz, false)
-  add(vx + RRPG_SAFE_RADIUS, bE + 1, vz + 2, 'minecraft:chiseled_stone_bricks')
-  add(vx + RRPG_SAFE_RADIUS, bE + 5, vz, 'minecraft:stone_bricks')
-  add(vx + RRPG_SAFE_RADIUS, bE + 4, vz, 'minecraft:lantern')
-  // 북쪽 출구 표지판
-  add(vx - 3, rrpgHeightAt(vx - 3, vz - (RRPG_SAFE_RADIUS + 2)) + 1, vz - (RRPG_SAFE_RADIUS + 2), 'minecraft:oak_sign')
-  // 상점 터 · 광장 벚꽃나무
-  add(vx + 16, 65, vz + 4, 'minecraft:barrel')
-  add(vx + 17, 67, vz + 4, 'minecraft:white_wool')
-  add(vx + 14, 65, vz + 22, 'minecraft:cherry_log')
-  // 캠프
-  add(vx - 17, 65, vz + 14, 'minecraft:campfire')
-  add(vx - 14, 65, vz + 15, 'minecraft:crafting_table')
-  add(vx - 14, 65, vz + 16, 'minecraft:anvil')
-  add(vx - 21, 67, vz + 11, 'minecraft:white_wool')
-  add(vx - 23, 67, vz + 9, 'minecraft:orange_wool')
-  add(vx - 14, 65, vz + 14, 'minecraft:barrel')
-  add(vx - 21, 66, vz + 10, 'minecraft:lantern')
+  add(vx, 65, vz, 'minecraft:air')
+  add(vx, 66, vz, 'minecraft:air')
+  add(vx + 4, 65, vz, 'minecraft:air')
+  add(vx + 5, 65, vz, 'minecraft:air')
+  add(vx, 65, vz + 5, 'minecraft:air')
+  // 랜턴 기둥 · 벤치 · 표지판
+  add(vx + 5, 68, vz + 5, 'minecraft:lantern')
+  add(vx + 5, 67, vz + 5, 'minecraft:chiseled_stone_bricks')
+  add(vx + 3, 65, vz + 8, 'minecraft:spruce_stairs')
+  add(vx - 4, 65, vz + 6, 'minecraft:oak_sign')
+  add(vx + 24, 65, vz + 3, 'minecraft:oak_sign')
+  add(vx - 24, 65, vz + 3, 'minecraft:oak_sign')
+  add(vx - 2, 65, vz - 17, 'minecraft:oak_sign')
+  add(vx + 4, 65, vz + 21, 'minecraft:oak_sign')
+  // 집 4채 — 대장간(북서) · 잡화 상점(북동) · 여관(남동) · 약초 상점(남서)
+  add(vx - 16, 64, vz - 16, 'minecraft:cobblestone')
+  add(vx - 19, 68, vz - 19, 'minecraft:stripped_oak_log')
+  add(vx - 16, 72, vz - 16, 'minecraft:deepslate_tiles')
+  add(vx - 17, 65, vz - 17, 'minecraft:anvil')
+  add(vx - 15, 65, vz - 17, 'minecraft:smithing_table')
+  add(vx - 13, 65, vz - 16, 'minecraft:air')            // 대장간 문(동쪽) 열림
+  add(vx - 12, 65, vz - 16, 'minecraft:lantern')        // 문 앞 랜턴
+  add(vx + 16, 64, vz - 16, 'minecraft:oak_planks')
+  add(vx + 19, 68, vz - 19, 'minecraft:stripped_spruce_log')
+  add(vx + 19, 66, vz - 16, 'minecraft:glass_pane')     // 상점 창(동쪽)
+  add(vx + 16, 72, vz - 16, 'minecraft:spruce_planks')
+  add(vx + 15, 65, vz - 17, 'minecraft:barrel')
+  add(vx + 12, 65, vz - 16, 'minecraft:lantern')
+  add(vx + 16, 64, vz + 16, 'minecraft:spruce_planks')
+  add(vx + 19, 66, vz + 16, 'minecraft:glass_pane')     // 여관 창(동쪽)
+  add(vx + 16, 72, vz + 16, 'minecraft:dark_oak_planks')
+  add(vx + 17, 65, vz + 15, 'minecraft:hay_block')
+  add(vx + 12, 65, vz + 16, 'minecraft:lantern')
+  add(vx - 16, 64, vz + 16, 'minecraft:stone_bricks')
+  add(vx - 19, 66, vz + 16, 'minecraft:glass_pane')     // 약초 상점 창(서쪽)
+  add(vx - 16, 72, vz + 16, 'minecraft:mossy_stone_bricks')
+  add(vx - 17, 65, vz + 15, 'minecraft:brewing_stand')
+  add(vx - 15, 65, vz + 15, 'minecraft:cauldron')
+  add(vx - 12, 65, vz + 16, 'minecraft:lantern')
+  // 남쪽 외곽 우물·분수대 (스폰에서 25블록)
+  add(vx + 1, 65, vz + 25, 'minecraft:water')
+  add(vx, 66, vz + 25, 'minecraft:chiseled_stone_bricks')
+  add(vx, 67, vz + 25, 'minecraft:sea_lantern')
+  add(vx + 3, 65, vz + 25, 'minecraft:stone_bricks')
+  // 동쪽 모험 대륙 출발 포탈 아치
+  add(vx + 28, 65, vz + 2, 'minecraft:chiseled_stone_bricks')
+  add(vx + 28, 69, vz, 'minecraft:stone_bricks')
+  add(vx + 28, 69, vz + 3, 'minecraft:mossy_stone_bricks')
+  add(vx + 28, 68, vz, 'minecraft:lantern')
+  // 서쪽 생활 월드 귀환 포탈 아치
+  add(vx - 28, 65, vz + 2, 'minecraft:chiseled_stone_bricks')
+  add(vx - 28, 66, vz + 2, 'minecraft:mossy_stone_bricks')
+  add(vx - 28, 69, vz, 'minecraft:stone_bricks')
+  add(vx - 28, 68, vz, 'minecraft:lantern')
+  // 북쪽 훈련 허수아비 구역 (울타리 마당 · 건초 · 허수아비 자리 공기)
+  add(vx - 6, 65, vz - 22, 'minecraft:oak_fence')
+  add(vx + 6, 65, vz - 22, 'minecraft:oak_fence')
+  add(vx, 65, vz - 27, 'minecraft:oak_fence')
+  add(vx, 65, vz - 18, 'minecraft:air')
+  add(vx - 4, 66, vz - 25, 'minecraft:hay_block')
+  add(vx, 64, vz - 22, 'minecraft:coarse_dirt')
+  add(vx, 65, vz - 22, 'minecraft:air')
+  // 마을 나무 · 꽃단
+  add(vx + 9, 64, vz + 9, 'minecraft:rooted_dirt')
+  add(vx + 9, 65, vz + 9, 'minecraft:cherry_log')
+  add(vx + 27, 65, vz + 11, 'minecraft:oak_log')
+  add(vx + 13, 65, vz + 31, 'minecraft:cherry_log')
+  // 모험 대륙 도착 관문 (옛 광장 자리 -382,330)
+  var ag = RRPG_SAFE_ISLAND.gate
+  if (ag) {
+    var agBase = rrpgGateBaseY(ag.x, ag.z, false)
+    add(ag.x, rrpgHeightAt(ag.x, ag.z), ag.z, 'minecraft:stone_bricks')
+    add(ag.x + 2, rrpgHeightAt(ag.x + 2, ag.z + 2), ag.z + 2, 'minecraft:polished_andesite')
+    add(ag.x, agBase + 1, ag.z + 2, 'minecraft:chiseled_stone_bricks')
+    add(ag.x, agBase + 5, ag.z, 'minecraft:stone_bricks')
+    add(ag.x, agBase + 4, ag.z, 'minecraft:lantern')
+    add(ag.x + 3, rrpgHeightAt(ag.x + 3, ag.z + 3) + 1, ag.z + 3, 'minecraft:oak_sign')
+  }
   // 연못1 물 (분지 62 → 물 63) · 강줄기 물
   add(-217, 63, 203, 'minecraft:water')
   add(-77, 63, 136, 'minecraft:water')
@@ -2994,7 +3135,7 @@ function rrpgJobFinish(job) {
     try { job.server.persistentData.putString(RRPG_GRAVITY_REPAIR_KEY, '1') } catch (eR) {}
     // 새로 지은 섬은 새 밀도·테마 장식으로 지어졌으므로 보강이 필요 없다.
     try { job.server.persistentData.putString(RRPG_DECOR_KEY, '1') } catch (eD) {}
-    console.info('[RRPG] 시작 섬 생성 완료 — ' + ms + 'ms · 배치 ' + RRPG_PLACED_COUNT + ' · 명령 ' + RRPG_CMD_COUNT + ' · 배치 오류 ' + RRPG_BUILD_ERRORS + ' (v7 4구역 · 초원/숲/어두운 숲/늪지 · 반경 ' + RRPG_RADIUS + ')')
+    console.info('[RRPG] 시작 섬 생성 완료 — ' + ms + 'ms · 배치 ' + RRPG_PLACED_COUNT + ' · 명령 ' + RRPG_CMD_COUNT + ' · 배치 오류 ' + RRPG_BUILD_ERRORS + ' (v8 별도 안전구역 섬 · 모험가 마을 + 4구역 초원/숲/어두운 숲/늪지 · 반경 ' + RRPG_RADIUS + ')')
   } else {
     console.error('[RRPG] 시작 섬 생성 확인 실패 — 검증=' + ok + ' · 배치 오류 ' + RRPG_BUILD_ERRORS + ' · 다음 요청 때 다시 시도')
   }
@@ -3110,7 +3251,7 @@ function rrpgGoRrpg(ctx) {
           rrpgFormatCoord(RRPG_VILLAGE_X + 0.5) + ' ' + (RRPG_TOP_Y + 1) + ' ' + rrpgFormatCoord(RRPG_VILLAGE_Z + 0.5) + ' 0 0')
       } catch (eTp0) {}
       delete RRPG_ZONE_CACHE[rrpgPlayerKey(p)]
-      p.tell('§eRRPG 시작 섬을 새로 만드는 중이에요 (진행률 ' + pct + '%). 모험가 광장에서 잠시 기다려 주세요.')
+      p.tell('§eRRPG 시작 섬을 새로 만드는 중이에요 (진행률 ' + pct + '%). 안전구역 마을 중앙 광장에서 잠시 기다려 주세요.')
       return 1
     }
     p.tell('§cRRPG 사냥터를 준비하고 있어요. 잠시 뒤 다시 시도해 주세요. (진행률 ' + pct + '%)')
@@ -3135,7 +3276,7 @@ function rrpgGoRrpg(ctx) {
   p.server.runCommandSilent('execute in ' + RRPG_DIM + ' run tp ' + name + ' ' +
     rrpgFormatCoord(RRPG_VILLAGE_X + 0.5) + ' ' + (RRPG_TOP_Y + 1) + ' ' + rrpgFormatCoord(RRPG_VILLAGE_Z + 0.5) + ' 0 0')
   delete RRPG_ZONE_CACHE[rrpgPlayerKey(p)]
-  if (inRrpg) p.tell('§a이미 RRPG 사냥터에 있어요. 모험가 광장으로 이동했어요.')
+  if (inRrpg) p.tell('§a이미 RRPG 사냥터에 있어요. 안전구역 마을 중앙 광장으로 이동했어요.')
   else p.tell('§aRRPG 사냥터로 이동했어요. 돌아갈 땐 §e/생활월드')
   return 1
 }
@@ -3331,7 +3472,7 @@ function rrpgSweepPlaza(server) {
   if (!level) return 0
   var all = rrpgCollectEntities(level)
   var removed = 0
-  var limit = (RRPG_SAFE_RADIUS + 0.5) * (RRPG_SAFE_RADIUS + 0.5)
+  var limit = (RRPG_SAFE_RADIUS + 6) * (RRPG_SAFE_RADIUS + 6)
   for (var i = 0; i < all.length; i++) {
     var ent = all[i]
     if (!ent) continue
@@ -3364,7 +3505,7 @@ function rrpgRescueFromVoid(p) {
   try { p.fallDistance = 0 } catch (e1) {}
   try { if (typeof p.setDeltaMovement === 'function') p.setDeltaMovement(0, 0, 0) } catch (e2) {}
   var tx = RRPG_VILLAGE_X + 0.5, ty = RRPG_TOP_Y + 1, tz = RRPG_VILLAGE_Z + 0.5
-  var placeName = '모험가 광장'
+  var placeName = '안전구역 마을'
   var hr = rrpgContinentHook('rescueTarget')
   if (hr) {
     try {
@@ -3521,7 +3662,7 @@ function rrpgShouldCancelPvp(attacker, target) {
   if (!isRrpgDimension(attacker) || !isRrpgDimension(target)) return false
   var safe = rrpgInSafeZone(attacker.x, attacker.z) || rrpgInSafeZone(target.x, target.z)
   if (!safe) return false
-  try { if (typeof attacker.tell === 'function') attacker.tell('§c[RRPG] 안전지대(광장)에서는 PvP가 금지되어 있어요.') } catch (e0) {}
+  try { if (typeof attacker.tell === 'function') attacker.tell('§c[RRPG] 안전지대(안전구역 마을)에서는 PvP가 금지되어 있어요.') } catch (e0) {}
   return true
 }
 
@@ -3539,7 +3680,7 @@ function rrpgOnIncomingDamage(event) {
   if (!attacker) { try { attacker = src.getDirectEntity() } catch (e3) { attacker = null } }
   if (!attacker || attacker === victim) return false
   if (!rrpgIsPlayerEntity(attacker)) return false
-  try { if (typeof attacker.tell === 'function') attacker.tell('§c[RRPG] 안전지대(광장)에서는 PvP가 금지되어 있어요.') } catch (e4) {}
+  try { if (typeof attacker.tell === 'function') attacker.tell('§c[RRPG] 안전지대(안전구역 마을)에서는 PvP가 금지되어 있어요.') } catch (e4) {}
   return true
 }
 

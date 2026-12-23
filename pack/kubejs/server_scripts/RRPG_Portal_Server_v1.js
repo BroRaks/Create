@@ -226,7 +226,8 @@
     return teleportTo(p, v.x + 0.5, W.TOP_Y + 1, v.z + 0.5, 0)
   }
   function poiDestY(poi) {
-    if (poi.type === 'village' || poi.type === 'portal') return W.TOP_Y + 1
+    // 마을(안전구역 섬 중앙 광장)은 y=65, 모험 대륙 관문은 지형 높이 + 1 (관문 돌바닥 위)
+    if (poi.type === 'village') return W.TOP_Y + 1
     try { return W.starterHeightAt(poi.x, poi.z) + 1 } catch (e1) {}
     return W.TOP_Y + 1
   }
@@ -258,15 +259,72 @@
     return true
   }
 
-  // 모험가 포탈 우클릭 → 광장 중앙 귀환
-  function usePortal(p) {
+  // 안전구역 섬(모험가 마을) 세 포탈 — 돌벽돌(chiseled_stone_bricks) 우클릭
+  //   · 동쪽 출발 포탈: 안전구역 섬 (+28,0) → 모험 대륙 관문(-382,330)으로 이동
+  //   · 모험 대륙 관문: 시작의 섬 (-382,330) → 안전구역 마을 중앙 광장(스폰)으로 귀환
+  //   · 서쪽 생활 월드 귀환 포탈: 안전구역 섬 (-28,0) → 생활 월드(떠나기 전 위치)로 복귀
+  function useDeparturePortal(p) {
+    if (!p) return false
+    var SI = W.STARTER.safeIsland || {}
+    var g = SI.gate || { x: -382, z: 330 }
+    var gy = W.TOP_Y + 1
+    try { gy = W.starterHeightAt(g.x, g.z) + 1 } catch (e0) {}
+    saveReturnIfNeeded(p)
+    writeNav(p, null)
+    var ok = teleportTo(p, g.x + 0.5, gy, g.z + 0.5, -90)
+    if (!ok) return false
+    tell(p, '🌀 모험 대륙 출발 포탈을 타고 「모험 대륙 관문」으로 이동했어요.')
+    playSound(p, 'minecraft:entity.enderman.teleport', 0.9, 1.2)
+    sendState(p, { open: 0, msg: '🌀 모험 대륙 관문으로 이동했어요.', msgOk: true })
+    return true
+  }
+
+  function useGatePortal(p) {
     if (!p) return false
     saveReturnIfNeeded(p)
     writeNav(p, null)
     teleportToVillage(p)
-    tell(p, '🌀 모험가 포탈을 타고 「모험가 광장」 중앙으로 돌아왔어요.')
+    tell(p, '🌀 모험 대륙 관문의 귀환 포탈을 타고 「모험가 마을」 중앙 광장으로 돌아왔어요.')
     playSound(p, 'minecraft:entity.enderman.teleport', 0.9, 1.2)
-    sendState(p, { open: 0, msg: '🌀 모험가 광장으로 돌아왔어요.', msgOk: true })
+    sendState(p, { open: 0, msg: '🌀 모험가 마을로 돌아왔어요.', msgOk: true })
+    return true
+  }
+
+  function useHomePortal(p) {
+    if (!p) return false
+    var name = playerName(p)
+    var raw = ''
+    try { raw = String(p.persistentData.getString(RET_KEY) || '') } catch (e0) { raw = '' }
+    var dest = null
+    if (raw) {
+      var parts = raw.split('|')
+      if (parts.length === 6 && /^[a-z0-9_.-]+:[a-z0-9_.\/-]+$/.test(parts[0]) && parts[0] !== DIM) {
+        var nums = []
+        var ok = true
+        for (var i = 1; i < 6; i++) {
+          var n = Number(parts[i])
+          if (!isFinite(n)) { ok = false; break }
+          nums.push(n)
+        }
+        if (ok) dest = { dim: parts[0], x: nums[0], y: nums[1], z: nums[2], yaw: nums[3], pitch: nums[4] }
+      }
+    }
+    var srv = null
+    try { srv = p.server } catch (e1) { srv = null }
+    if (!srv) return false
+    if (dest) {
+      try {
+        srv.runCommandSilent('execute in ' + dest.dim + ' run tp ' + name + ' ' + fmt(dest.x) + ' ' + fmt(dest.y) + ' ' + fmt(dest.z) + ' ' + fmt(dest.yaw) + ' ' + fmt(dest.pitch))
+      } catch (e2) { return false }
+      tell(p, '🏠 생활 월드 귀환 포탈을 타고 생활 월드로 돌아왔어요.')
+    } else {
+      try {
+        srv.runCommandSilent('execute in minecraft:overworld run spreadplayers 0 0 0 16 false ' + name)
+      } catch (e3) { return false }
+      tell(p, '🏠 생활 월드 귀환 포탈을 타고 생활 월드(오버월드)로 돌아왔어요.')
+    }
+    playSound(p, 'minecraft:entity.enderman.teleport', 0.9, 1.1)
+    sendState(p, { open: 0, msg: '🏠 생활 월드로 돌아왔어요.', msgOk: true })
     return true
   }
 
@@ -375,11 +433,21 @@
     if (!isFinite(bx)) { try { bx = Number(event.blockPos.x) } catch (e5) {} }
     if (!isFinite(bz)) { try { bz = Number(event.blockPos.z) } catch (e6) {} }
     if (!isFinite(bx) || !isFinite(bz)) return null
-    var portal = W.portalPoiOf(W.STARTER_ID)
-    if (!portal) return null
-    var dx = bx - portal.x, dz = bz - portal.z
-    if (dx * dx + dz * dz > 5.5 * 5.5) return null
-    return { player: p }
+    var SI = W.STARTER.safeIsland || {}
+    var vx = W.STARTER.village.x, vz = W.STARTER.village.z
+    var dp = SI.portal || { dx: 28, dz: 0 }
+    var hp = SI.homePortal || { dx: -28, dz: 0 }
+    var g = SI.gate || { x: -382, z: 330 }
+    var spots = [
+      { act: 'departure', x: vx + dp.dx, z: vz + dp.dz },
+      { act: 'gate', x: g.x, z: g.z },
+      { act: 'home', x: vx + hp.dx, z: vz + hp.dz }
+    ]
+    for (var i = 0; i < spots.length; i++) {
+      var dx = bx - spots[i].x, dz = bz - spots[i].z
+      if (dx * dx + dz * dz <= 5.5 * 5.5) return { player: p, act: spots[i].act }
+    }
+    return null
   }
 
   // ══════════════════════════════════════════════════════════════
@@ -462,13 +530,17 @@
     try { onPlayerTick(event) } catch (e) { warnOnce('tick', e) }
   })
 
-  // 모험가 포탈 우클릭 — 광장 동쪽 출구의 뾰족 돌벽돌
+  // 세 포탈 우클릭 — 안전구역 마을 출발 포탈 · 모험 대륙 관문 · 생활 월드 귀환 포탈의 뾰족 돌벽돌
   BlockEvents.rightClicked('minecraft:chiseled_stone_bricks', function (event) {
     var hit = null
     try { hit = checkPortalClick(event) } catch (eC) { warnOnce('portal_click', eC); hit = null }
     if (!hit) return
     var handled = false
-    try { handled = usePortal(hit.player) } catch (eU) { warnOnce('portal_use', eU) }
+    try {
+      if (hit.act === 'departure') handled = useDeparturePortal(hit.player)
+      else if (hit.act === 'gate') handled = useGatePortal(hit.player)
+      else handled = useHomePortal(hit.player)
+    } catch (eU) { warnOnce('portal_use', eU) }
     if (handled) event.cancel()
   })
 

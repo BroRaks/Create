@@ -41,8 +41,8 @@ global.RRPGWorld = (function () {
   }
 
   var DIM = 'kubejs:rrpg'
-  var TOP_Y = 64              // 섬 지표 기준 높이 (마을·광장은 y=64 평지, 발 y=65)
-  var SAFE_R = 30             // 모험가 광장 안전지대 반경 (적대 몹 스폰/침입 차단 · PvP 차단)
+  var TOP_Y = 64              // 섬 지표 기준 높이 (안전구역 섬·마을은 y=64 평지, 발 y=65)
+  var SAFE_R = 38             // 안전지대 반경 (안전구역 섬 마을 — 적대 몹 스폰/침입 차단 · PvP 차단)
   var PORTAL_R = 4.5          // 포탈 제단 자동 판정 반경(4블록)
   var NAV_DONE_R = 6          // 길 안내 도착 판정 반경
   var STARTER_ID = 'starter'
@@ -50,21 +50,82 @@ global.RRPGWorld = (function () {
   var VISITED_KEY = 'rrpg_visited_pois'
   var NAV_KEY = 'rrpg_nav_target'
   var BUILT_KEY_PREFIX = 'rrpg_island_built_'
-  // 시작 섬 생성 완료 표식 — 2026-12-20 v7(4구역 통합 · 초원/숲/어두운 숲/늪지 · 보스 텔포진 1곳). v6 이하는 구버전 판별에만 쓴다.
-  var STARTER_BUILT_KEY = 'rrpg_built_v7'
-  var STARTER_LEGACY_BUILT_KEY = 'rrpg_built_v6'
-  var STARTER_LEGACY_BUILT_KEYS = ['rrpg_built_v6', 'rrpg_built_v5', 'rrpg_built_v4', 'rrpg_built_v3']
+  // 시작 섬 생성 완료 표식 — 2026-12-23 v8(별도 안전구역 섬 · 모험가 마을 + 시작의 섬 4구역).
+  //   v7(옛 남서 반도 광장) 이하는 구버전 판별에 쓴다 — 첫 부팅 때 새 v8 로 자동 재생성.
+  var STARTER_BUILT_KEY = 'rrpg_built_v8'
+  var STARTER_LEGACY_BUILT_KEY = 'rrpg_built_v7'
+  var STARTER_LEGACY_BUILT_KEYS = ['rrpg_built_v7', 'rrpg_built_v6', 'rrpg_built_v5', 'rrpg_built_v4', 'rrpg_built_v3']
 
-  // ── 시작 섬(v7 · 4구역 통합 단일 섬) 설정 ──────────────────
+  // ── 시작 섬(v8 · 별도 안전구역 섬 + 4구역 통합 단일 섬) 설정 ──
   //   · 중심 (0,0) · 기본 반경 580 · 깊은 만과 반도가 있는 구불구불한 해안선(단일 섬, 부속 섬 없음)
-  //   · 남서 돌출 반도(-350,290)의 「모험가 광장」(안전지대 반경 30) = 1구역 안.
+  //   · 안전구역(모험가 마을)은 남서쪽 바다 건너 **별도 섬**(-520,420 · 반경 40)으로 분리했다.
+  //     스폰은 마을 중앙 광장(반경 7) — 분수·기둥 없이 탁 트인 평지.
+  //   · 옛 광장 자리(-382,330)는 모험 대륙 도착 관문이자 시작의 섬 메인 도로 출발점이다.
   //   · 구역은 거리 원호가 아니라 시드 보로노이 + 도메인 워핑으로 정해진다(zoneSeeds).
   //       손그림 구도 — 1구역 초원(Lv.1~4): 남서 반도 · 2구역 숲(Lv.5~9): 중앙~남쪽
   //                    3구역 어두운 숲(Lv.10~14): 북서 덩어리 · 4구역 늪지(Lv.15~20): 동쪽 전체
   var STARTER = {
     radius: 580,
-    village: { x: -382, z: 330 },
-    camp: { x0: -405, x1: -394, z0: 338, z1: 349 },
+    village: { x: -520, z: 420 },
+    // 옛 남서 반도 모험가 캠프 자리 — 2026-12-23 안전구역 섬 분리로 폐지 (지도 생성기 호환용 빈 영역)
+    camp: { x0: 1000000, x1: 1000000, z0: 0, z1: 0 },
+    // ── 안전구역 섬(모험가 마을) ───────────────────────────────────────────
+    //   · 시작의 섬(모험 대륙)과 완전히 떨어진 별도 섬. 중심 (-520,420) · 육지 반경 40.
+    //   · 중앙 광장(반경 7) = 스폰 지점 — 스폰 반경 5블록 안에는 바닥 돌 외에 아무것도 없다(분수·기둥 없음).
+    //   · 동쪽 출구 = 모험 대륙 출발 포탈(+28,0) → 모험 대륙 관문(-382,330)으로 이동.
+    //   · 서쪽 출구 = 생활 월드 귀환 포탈(-28,0) → 생활 월드로 복귀.
+    //   · 북쪽 = 훈련 허수아비 구역(0,-22), 남쪽 외곽 = 작은 우물·분수대(0,+25 — 스폰에서 25블록).
+    //   · 네 모서리 = 대장간·잡화 상점·여관·약초 상점(7×7 소형 집).
+    //   · 좌표는 모두 섬 중심 기준 상대값(dx 동쪽+, dz 남쪽+).
+    safeIsland: {
+      x: -520, z: 420,
+      r: 40, edgeWobble: 1.8, shore: 2.5,
+      plazaR: 7,
+      portal: { dx: 28, dz: 0 },
+      homePortal: { dx: -28, dz: 0 },
+      gate: { x: -382, z: 330 },
+      fountain: { dx: 0, dz: 25, basinR: 3.2, plazaR: 5.5 },
+      dummy: { dx: 0, dz: -22, yard: { x0: -6, x1: 6, z0: -27, z1: -18 } },
+      roads: [
+        { x0: 6, z0: -1, x1: 25, z1: 1 },
+        { x0: -25, z0: -1, x1: -6, z1: 1 },
+        { x0: -1, z0: -18, x1: 1, z1: -6 },
+        { x0: -1, z0: 6, x1: 1, z1: 19 }
+      ],
+      houses: [
+        { kind: 'smith', dx: -16, dz: -16, door: 'east', wall: 'minecraft:cobblestone', roof: 'minecraft:deepslate_tiles', post: 'minecraft:stripped_oak_log', floor: 'minecraft:cobblestone' },
+        { kind: 'store', dx: 16, dz: -16, door: 'west', wall: 'minecraft:oak_planks', roof: 'minecraft:spruce_planks', post: 'minecraft:stripped_spruce_log', floor: 'minecraft:oak_planks' },
+        { kind: 'inn', dx: 16, dz: 16, door: 'west', wall: 'minecraft:spruce_planks', roof: 'minecraft:dark_oak_planks', post: 'minecraft:stripped_oak_log', floor: 'minecraft:spruce_planks' },
+        { kind: 'alchemy', dx: -16, dz: 16, door: 'east', wall: 'minecraft:stone_bricks', roof: 'minecraft:mossy_stone_bricks', post: 'minecraft:stripped_oak_log', floor: 'minecraft:stone_bricks' }
+      ],
+      lamps: [
+        [5, 5], [-5, 5], [5, -5], [-5, -5],
+        [11, 2], [11, -2], [20, 2], [20, -2], [-11, 2], [-11, -2], [-20, 2], [-20, -2],
+        [2, -10], [-2, -10], [2, -15], [-2, -15], [2, 10], [-2, 10], [2, 15], [-2, 15]
+      ],
+      benches: [
+        [3, 8, 'north'], [-3, 8, 'north'], [3, -8, 'south'], [-3, -8, 'south']
+      ],
+      trees: [
+        { dx: 9, dz: 9, kind: 'cherry', h: 4 }, { dx: -9, dz: 9, kind: 'cherry', h: 4 },
+        { dx: 9, dz: -9, kind: 'cherry', h: 4 }, { dx: -9, dz: -9, kind: 'cherry', h: 4 },
+        { dx: 27, dz: 11, kind: 'oak', h: 4 }, { dx: 27, dz: -11, kind: 'oak', h: 4 },
+        { dx: -27, dz: 11, kind: 'oak', h: 4 }, { dx: -27, dz: -11, kind: 'oak', h: 4 },
+        { dx: 11, dz: -31, kind: 'oak', h: 4 }, { dx: -11, dz: -31, kind: 'oak', h: 4 },
+        { dx: 13, dz: 31, kind: 'cherry', h: 4 }, { dx: -13, dz: 31, kind: 'cherry', h: 4 }
+      ],
+      flowers: [
+        [7, 4], [4, 7], [-7, 4], [-4, 7], [7, -4], [4, -7], [-7, -4], [-4, -7],
+        [20, 8], [-20, 8], [20, -8], [-20, -8], [8, 20], [-8, 20], [8, -20], [-8, -20]
+      ],
+      signs: [
+        { dx: -4, dz: 6, rot: 0, l1: '모험가 마을', l2: '동쪽: 모험 대륙 · 서쪽: 생활 월드' },
+        { dx: 24, dz: 3, rot: 12, l1: '모험 대륙 출발 포탈', l2: '우클릭 → 모험 대륙 관문' },
+        { dx: -24, dz: 3, rot: 4, l1: '생활 월드 귀환 포탈', l2: '우클릭 → 생활 월드' },
+        { dx: -2, dz: -17, rot: 8, l1: '훈련 허수아비 구역', l2: '허수아비를 쳐서 DPS 측정' },
+        { dx: 4, dz: 21, rot: 0, l1: '마을 우물 · 분수대', l2: '남쪽 외곽 (스폰 광장 아님)' }
+      ]
+    },
     islets: [],
     // 가중 보로노이 시드: [x, z, zone, weight] — weight 가 작을수록 그 시드의 구역이 넓어진다.
     zoneSeeds: [
@@ -295,7 +356,7 @@ global.RRPGWorld = (function () {
 
   // ── 구역 (안전지대 0 · 1~4구역 — 초원 · 숲 · 어두운 숲 · 늪지) ──
   var ZONES = [
-    { id: 0, key: 'safe', shell: '안전지대', name: '모험가 광장', short: '안전지대', lvMin: 1, lvMax: 20, lvText: '안전지대', color: (0xFFE8D9A8 | 0) },
+    { id: 0, key: 'safe', shell: '안전지대', name: '모험가 마을', short: '안전지대', lvMin: 1, lvMax: 20, lvText: '안전지대', color: (0xFFE8D9A8 | 0) },
     { id: 1, key: 'zone1', shell: '1구역', name: '초원', short: '초원', lvMin: 1, lvMax: 4, lvText: 'Lv.1~4', color: (0xFF9BD46A | 0) },
     { id: 2, key: 'zone2', shell: '2구역', name: '숲', short: '숲', lvMin: 5, lvMax: 9, lvText: 'Lv.5~9', color: (0xFF3E8E52 | 0) },
     { id: 3, key: 'zone3', shell: '3구역', name: '어두운 숲', short: '어두운 숲', lvMin: 10, lvMax: 14, lvText: 'Lv.10~14', color: (0xFF7A5F3C | 0) },
@@ -386,12 +447,12 @@ global.RRPGWorld = (function () {
       name: '시작의 섬', short: '시작 섬',
       biome: 'minecraft:plains', cx: 0, cz: 0, radius: 580, minLv: 1, maxLv: 20,
       seed: 1.0, style: 'starter', builtBy: 'legacy',
-      villageName: '모험가 광장', portalName: '모험가 포탈', portalNext: '',
-      blurb: '남서 초원 광장 → 동쪽 늪지 (Lv.1~20 · 4구역: 초원·숲·어두운 숲·늪지)',
+      villageName: '모험가 마을', portalName: '모험 대륙 관문', portalNext: '',
+      blurb: '안전구역 마을 섬 → 남서 초원 → 동쪽 늪지 (Lv.1~20 · 4구역: 초원·숲·어두운 숲·늪지)',
       palette: { base: (0xFF83C163 | 0), dark: (0xFF5A9A4E | 0), hi: (0xFFA6D97C | 0), shore: (0xFFE3D89B | 0), halo: (0xFF9AD9F2 | 0) },
       pois: [
-        ['village', 'village', '모험가 광장', -382, 330, 1, 20, '남서 끝 벚꽃 해안 스타트 광장(안전지대) · 분수 워프 제단, 모험가 캠프와 상점 터'],
-        ['portal', 'portal', '모험가 포탈', -352, 330, 1, 20, '광장 동쪽 출구의 귀환 포탈 — 우클릭하면 광장 중앙으로 돌아와요'],
+        ['village', 'village', '모험가 마을', -520, 420, 1, 20, '안전구역 섬의 아늑한 마을 — 중앙 광장 스폰, 대장간·상점·여관·약초 상점, 외곽 우물·분수대, 훈련 허수아비 구역'],
+        ['portal', 'portal', '모험 대륙 관문', -382, 330, 1, 20, '안전구역 마을에서 출발 포탈로 넘어오는 모험 대륙 입구 — 관문 우클릭으로 마을로 돌아와요'],
         ['hunt', 'meadow', '초원', -305, 292, 1, 4, '1구역 초원 · 잔디 언덕과 꽃밭, 벚꽃나무가 어우러진 남서 반도'],
         ['hunt', 'forest', '숲', -112, 168, 5, 9, '2구역 숲 · 이끼 블록 위 자작나무와 참나무가 우거진 숲과 거울호수·개울'],
         ['hunt', 'darkforest', '어두운 숲', -205, -190, 10, 14, '3구역 어두운 숲 · 회백토 위 짙은 참나무와 가문비 거목, 이끼 낀 돌 유적·제단'],
@@ -537,7 +598,9 @@ global.RRPGWorld = (function () {
   function starterInsideWithMargin(dx, dz, margin) {
     var m = Number(margin) || 0
     var r = Math.sqrt(dx * dx + dz * dz)
-    return r <= starterShapeRadius(dx, dz) + m
+    if (r <= starterShapeRadius(dx, dz) + m) return true
+    // 별도 안전구역 섬(모험가 마을)도 시작 세계권에 포함한다
+    return inSafeIsland(dx, dz, m)
   }
   function insideStarter(x, z, margin) {
     var ex = Number(x), ez = Number(z)
@@ -559,6 +622,91 @@ global.RRPGWorld = (function () {
     return c
   }
 
+  // ── 안전구역 섬(모험가 마을) 모양 · 바닥 ───────────────────────
+  var SI = STARTER.safeIsland
+  var SI_SEED = 4041
+  function safeIslandRadiusAt(x, z) {
+    var dx = Number(x) - SI.x, dz = Number(z) - SI.z
+    var r = Math.sqrt(dx * dx + dz * dz)
+    if (r < 0.001) return SI.r
+    var a = Math.atan2(dz, dx)
+    var wob = (fbm01(Math.cos(a) * 2.1 + 31.3, Math.sin(a) * 2.1 - 12.7, SI_SEED, 2) - 0.5) * 2 * SI.edgeWobble
+    var wob2 = (fbm01(dx * 0.085 + 5.1, dz * 0.085 - 3.3, SI_SEED + 7, 2) - 0.5) * 1.4
+    return SI.r + wob + wob2
+  }
+  function safeIslandDist(x, z) {
+    var dx = Number(x) - SI.x, dz = Number(z) - SI.z
+    return Math.sqrt(dx * dx + dz * dz)
+  }
+  function inSafeIsland(x, z, margin) {
+    var ex = Number(x), ez = Number(z)
+    if (!isFinite(ex) || !isFinite(ez)) return false
+    var m = Number(margin) || 0
+    return safeIslandDist(ex, ez) <= safeIslandRadiusAt(ex, ez) + m
+  }
+  // 십자 돌길 판정 — 0 도로 아님 · 1 가운데 줄 · 2 가장자리 줄
+  function safeIslandRoadAt(dx, dz) {
+    for (var i = 0; i < SI.roads.length; i++) {
+      var rd = SI.roads[i]
+      if (dx < rd.x0 || dx > rd.x1 || dz < rd.z0 || dz > rd.z1) continue
+      if ((rd.x1 - rd.x0) >= (rd.z1 - rd.z0)) return (dz === 0) ? 1 : 2
+      return (dx === 0) ? 1 : 2
+    }
+    return 0
+  }
+  // 안전구역 섬 바닥 블록 (y=64 표면) — 스폰 광장 · 포탈 광장 · 우물 광장 · 집 바닥 · 훈련장 · 돌길 · 모래 · 잔디
+  function safeIslandSurfaceId(x, z) {
+    var ex = Number(x), ez = Number(z)
+    var dx = ex - SI.x, dz = ez - SI.z
+    var r = Math.sqrt(dx * dx + dz * dz)
+    var hsh = hash2(ex, ez)
+    var i, pc, pdx, pdz, hs, fdx, fdz, fr2, rk
+    // 1) 중앙 스폰 광장 — 반경 7 돌바닥 (그 위에는 아무것도 없는 평지)
+    if (r <= SI.plazaR) {
+      if (r <= 2.2) return 'minecraft:polished_andesite'
+      if (r <= 5.0) return 'minecraft:stone_bricks'
+      rk = safeIslandRoadAt(dx, dz)
+      if (rk === 1) return 'minecraft:stone_bricks'
+      if (rk === 2) return 'minecraft:cobblestone'
+      return hsh < 0.55 ? 'minecraft:polished_andesite' : 'minecraft:andesite'
+    }
+    // 2) 동쪽 모험 대륙 출발 포탈 · 서쪽 생활 월드 귀환 포탈 광장
+    for (i = 0; i < 2; i++) {
+      pc = (i === 0) ? SI.portal : SI.homePortal
+      pdx = dx - pc.dx; pdz = dz - pc.dz
+      if (pdx * pdx + pdz * pdz <= 4.2 * 4.2) {
+        if (Math.abs(pdz) <= 0.9) return 'minecraft:stone_bricks'
+        return hsh < 0.5 ? 'minecraft:polished_andesite' : 'minecraft:stone_bricks'
+      }
+    }
+    // 3) 남쪽 외곽 우물·분수대 광장
+    fdx = dx - SI.fountain.dx; fdz = dz - SI.fountain.dz
+    fr2 = fdx * fdx + fdz * fdz
+    if (fr2 <= SI.fountain.plazaR * SI.fountain.plazaR) {
+      if (fr2 <= (SI.fountain.basinR + 0.4) * (SI.fountain.basinR + 0.4)) return 'minecraft:stone_bricks'
+      return hsh < 0.5 ? 'minecraft:polished_andesite' : 'minecraft:andesite'
+    }
+    // 4) 집 바닥 (7×7)
+    for (i = 0; i < SI.houses.length; i++) {
+      hs = SI.houses[i]
+      if (Math.abs(dx - hs.dx) <= 3 && Math.abs(dz - hs.dz) <= 3) return hs.floor
+    }
+    // 5) 북쪽 훈련장 마당 (울타리 안)
+    var yd = SI.dummy.yard
+    if (dx >= yd.x0 + 1 && dx <= yd.x1 - 1 && dz >= yd.z0 + 1 && dz <= yd.z1 - 1) return 'minecraft:coarse_dirt'
+    // 6) 십자 돌길
+    rk = safeIslandRoadAt(dx, dz)
+    if (rk === 1) return 'minecraft:stone_bricks'
+    if (rk === 2) {
+      if (hsh < 0.45) return 'minecraft:cobblestone'
+      if (hsh < 0.72) return 'minecraft:mossy_stone_bricks'
+      return 'minecraft:andesite'
+    }
+    // 7) 해안 모래띠 · 잔디
+    if (r > safeIslandRadiusAt(ex, ez) - SI.shore) return 'minecraft:sand'
+    return 'minecraft:grass_block'
+  }
+
   // ── 구역 시드 보로노이 + 도메인 워핑 ─────────────────────────
   var ZONE_ELEV = [64, 64.6, 67.6, 71.2, 75.4]
   var SEEDS = STARTER.zoneSeeds
@@ -567,14 +715,8 @@ global.RRPGWorld = (function () {
   function starterZoneField(x, z) {
     var ex = Number(x), ez = Number(z)
     if (ex === _zf.x && ez === _zf.z) return _zf
-    // 안전지대(광장 반경 30 · 캠프)
-    var vx = STARTER.village.x, vz = STARTER.village.z
-    var dvx = ex - vx, dvz = ez - vz
-    if (dvx * dvx + dvz * dvz <= SAFE_R * SAFE_R) {
-      _zf.x = ex; _zf.z = ez; _zf.zone = 0; _zf.elev = 64; _zf.biome = 0
-      return _zf
-    }
-    if (ex >= STARTER.camp.x0 && ex <= STARTER.camp.x1 && ez >= STARTER.camp.z0 && ez <= STARTER.camp.z1) {
+    // 안전지대 — 별도 안전구역 섬(모험가 마을) 전체
+    if (inSafeIsland(ex, ez, 2)) {
       _zf.x = ex; _zf.z = ez; _zf.zone = 0; _zf.elev = 64; _zf.biome = 0
       return _zf
     }
@@ -887,17 +1029,10 @@ global.RRPGWorld = (function () {
     return out
   }
   function starterHeightAt(x, z) {
-    var vx = STARTER.village.x, vz = STARTER.village.z
-    var dxv = x - vx, dzv = z - vz
-    var dV = Math.sqrt(dxv * dxv + dzv * dzv)
-    if (dV <= SAFE_R) return TOP_Y
-    if (x >= STARTER.camp.x0 && x <= STARTER.camp.x1 && z >= STARTER.camp.z0 && z <= STARTER.camp.z1) return TOP_Y
+    // 안전구역 섬 — 마을 전체가 y=64 평지
+    if (inSafeIsland(x, z, 3)) return TOP_Y
     var hf = starterTerrainFloat(x, z)
     if (hf < 63.5) return Math.floor(hf)
-    if (dV < SAFE_R + 22) {
-      var tv = smooth(clamp((dV - SAFE_R) / 22, 0, 1))
-      return clampTerrainInt(64 + (hf - 64) * tv)
-    }
     return clampTerrainInt(hf)
   }
 
@@ -947,11 +1082,11 @@ global.RRPGWorld = (function () {
   function inSafeZone(x, z) {
     var ex = Number(x), ez = Number(z)
     if (!isFinite(ex) || !isFinite(ez)) return false
+    // 안전지대 = 안전구역 섬(모험가 마을) 전체 (+ 여유 2블록)
+    if (inSafeIsland(ex, ez, 2)) return true
     var c = STARTER.village
     var dx = ex - c.x, dz = ez - c.z
-    if (dx * dx + dz * dz <= (SAFE_R + 0.5) * (SAFE_R + 0.5)) return true
-    if (ex >= STARTER.camp.x0 && ex <= STARTER.camp.x1 + 1 && ez >= STARTER.camp.z0 && ez <= STARTER.camp.z1 + 1) return true
-    return false
+    return dx * dx + dz * dz <= (SAFE_R + 0.5) * (SAFE_R + 0.5)
   }
   function distToVillage(islandId, x, z) {
     var dx = Number(x) - STARTER.village.x, dz = Number(z) - STARTER.village.z
@@ -1028,6 +1163,8 @@ global.RRPGWorld = (function () {
     starterShapeRadius: starterShapeRadius, starterIsletAt: starterIsletAt,
     starterInsideWithMargin: starterInsideWithMargin, insideStarter: insideStarter,
     starterHeightAt: starterHeightAt, starterZoneOf: starterZoneOf, starterCliffAt: starterCliffAt,
+    safeIslandRadiusAt: safeIslandRadiusAt, inSafeIsland: inSafeIsland, safeIslandDist: safeIslandDist,
+    safeIslandRoadAt: safeIslandRoadAt, safeIslandSurfaceId: safeIslandSurfaceId,
     starterZoneField: starterZoneField, starterBiomeAt: starterBiomeAt,
     starterRoadDistance: starterRoadDistance, starterRoadNameAt: starterRoadNameAt,
     starterStreamDistance: starterStreamDistance, starterPondE: starterPondE,

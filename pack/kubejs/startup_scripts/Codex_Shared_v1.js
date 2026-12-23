@@ -124,8 +124,8 @@ global.CodexCore = (function () {
   // ── 구역 공통 안내 (실제 규칙) ───────────────────────────────────
   //   RRPG_Server_v1.js · RpgModSpawnBlock_Server_v1.js · RpgLevel_Server_v1.js
   var SAFE_TIPS = [
-    '적대 몹 스폰·침입 차단 (광장 반경 30칸) · PvP 차단',
-    '모험가 캠프에 모루 · 작업대 · 모닥불',
+    '적대 몹 스폰·침입 차단 (안전구역 섬 마을 전체) · PvP 차단',
+    '안전구역 마을: 대장간·상점·여관·약초 상점 · 외곽 우물 · 훈련 허수아비',
     '능력치 탭에서 직업을 처음 한 번 선택할 수 있어요'
   ]
   var LEVEL_NOTE = 'RRPG 몹은 구역 레벨(Lv.1~20)로 강해지고, 잡으면 RPG 경험치 획득'

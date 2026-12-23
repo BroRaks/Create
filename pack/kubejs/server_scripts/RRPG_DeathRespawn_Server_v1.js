@@ -3,7 +3,7 @@
 //
 // ── 무엇을 하나 ──────────────────────────────────────────────────
 //   RRPG 차원(kubejs:rrpg)에서 플레이어가 죽으면, 침대나 기본 월드(오버월드)로 튕기지 않고
-//   RRPG 시작 안전지대 「모험가 광장」(-382, 65, 330 · RRPG_World_Shared STARTER.village)으로
+//   RRPG 시작 안전지대 「모험가 마을」(-520, 65, 420 · RRPG_World_Shared STARTER.village — 안전구역 섬 중앙 광장)으로
 //   즉시 복귀·부활한다.
 //     1) LivingDeathEvent — RRPG 차원에서 죽은 플레이어를 기억한다
 //        (메모리 PENDING + persistentData rrpg_death_pending/pos).
@@ -49,7 +49,8 @@
     return null
   }
 
-  // 광장 좌표 — RRPG_Server_v1.js 의 /rrpg 텔레포트와 같은 값 (village.x + 0.5, TOP_Y + 1, village.z + 0.5)
+  // 중앙 광장(스폰) 좌표 — RRPG_Server_v1.js 의 /rrpg 텔레포트와 같은 값 (village.x + 0.5, TOP_Y + 1, village.z + 0.5)
+  //   안전구역 섬(모험가 마을) 중앙 광장 = 분수·기둥 없는 평지 (스폰 반경 5블록 완전 개방)
   function plazaSpot() {
     var x = -382.5, y = 65, z = 330.5
     var W = world()
@@ -256,7 +257,7 @@
     var now = Date.now()
     if (MESSAGED[uid] && now - MESSAGED[uid] < 1500) return
     MESSAGED[uid] = now
-    try { if (p && typeof p.tell === 'function') p.tell('§b[RRPG] 모험가 광장에서 부활했어요.') } catch (e) {}
+    try { if (p && typeof p.tell === 'function') p.tell('§b[RRPG] 안전구역 마을 중앙 광장에서 부활했어요.') } catch (e) {}
   }
 
   function onRespawned(event) {
@@ -328,5 +329,5 @@
     }
   } catch (eBridge) {}
 
-  console.info(TAG + '로드 완료 — RRPG 차원 사망 → 모험가 광장 즉시 부활 (침대·기본 월드 스폰 경유 없음)')
+  console.info(TAG + '로드 완료 — RRPG 차원 사망 → 안전구역 마을 중앙 광장 즉시 부활 (침대·기본 월드 스폰 경유 없음)')
 })()

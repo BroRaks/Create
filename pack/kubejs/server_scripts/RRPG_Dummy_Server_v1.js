@@ -41,14 +41,18 @@
   var W = (typeof global !== 'undefined' && global) ? global.RRPGWorld : null
   var TAG = '[RRPG허수아비]'
   var DIM = 'kubejs:rrpg'
-  var VILLAGE_X = (W && W.STARTER && W.STARTER.village) ? Number(W.STARTER.village.x) : -382
-  var VILLAGE_Z = (W && W.STARTER && W.STARTER.village) ? Number(W.STARTER.village.z) : 330
+  var VILLAGE_X = (W && W.STARTER && W.STARTER.village) ? Number(W.STARTER.village.x) : -520
+  var VILLAGE_Z = (W && W.STARTER && W.STARTER.village) ? Number(W.STARTER.village.z) : 420
   var TOP_Y = (W && typeof W.TOP_Y === 'number') ? Number(W.TOP_Y) : 64
-  var OFF_X = 15
-  var OFF_Z = -17
+  // 훈련 허수아비 자리 — 안전구역 섬(모험가 마을) 북쪽 훈련장 (STARTER.safeIsland.dummy: 중심에서 0, -22)
+  var DUMMY_DEF = (W && W.STARTER && W.STARTER.safeIsland && W.STARTER.safeIsland.dummy) ? W.STARTER.safeIsland.dummy : { dx: 0, dz: -22 }
+  var OFF_X = Number(DUMMY_DEF.dx)
+  var OFF_Z = Number(DUMMY_DEF.dz)
   var DX = VILLAGE_X + OFF_X + 0.5
   var DY = TOP_Y + 1
   var DZ = VILLAGE_Z + OFF_Z + 0.5
+  // 옛 자리(남서 반도 광장)에 남은 허수아비·라벨까지 정리하는 반경 — 이사 후 잔여물 누수 방지
+  var FAR_R = 40
   var DPS_WINDOW_MS = 5000
   var DUMMY_TAG = 'rrpg_dummy'
   var LABEL_TAGS = ['rrpg_dummy_l0', 'rrpg_dummy_l1', 'rrpg_dummy_l2', 'rrpg_dummy_l3']
@@ -366,11 +370,24 @@
       if (!ent) continue
       var set = tagSet(ent)
       var isLabel = false
+      var isDummyTag = !!set[DUMMY_TAG]
       for (b = 0; b < 4; b++) {
-        if (set[LABEL_TAGS[b]]) { out.labels[b].push(ent); isLabel = true; break }
+        if (set[LABEL_TAGS[b]]) { isLabel = true; break }
       }
-      if (isLabel) continue
-      if (set[DUMMY_TAG]) { out.dummies.push(ent); continue }
+      // 옛 자리(남서 반도 광장 등)에 남은 허수아비·라벨은 새 자리에서 멀면 정리 대상(strays)으로 보낸다
+      if (isLabel || isDummyTag) {
+        var fx = 0, fz = 0
+        try { fx = Number(ent.x); fz = Number(ent.z) } catch (eF) {}
+        if (isFinite(fx) && isFinite(fz)) {
+          var fdx = fx - DX, fdz = fz - DZ
+          if (fdx * fdx + fdz * fdz > FAR_R * FAR_R) { out.strays.push(ent); continue }
+        }
+      }
+      if (isLabel) {
+        for (b = 0; b < 4; b++) { if (set[LABEL_TAGS[b]]) { out.labels[b].push(ent); break } }
+        continue
+      }
+      if (isDummyTag) { out.dummies.push(ent); continue }
       // 태그 없는 잔여물 폴백: 다른 플러그인·용도로 태그가 붙은 개체는 건드리지 않는다
       var taggedOther = false
       var tk
@@ -789,7 +806,7 @@
         install(srv, level)
         var d = findDummy(level)
         if (d) buffDummy(d)
-        if (p) tell(p, '§a[RRPG허수아비] 모험가 광장 남동쪽(' + Math.floor(DX) + ', ' + Math.floor(DY) + ', ' + Math.floor(DZ) + ')에 훈련 허수아비를 설치했어요.')
+        if (p) tell(p, '§a[RRPG허수아비] 안전구역 마을 북쪽 훈련장(' + Math.floor(DX) + ', ' + Math.floor(DY) + ', ' + Math.floor(DZ) + ')에 훈련 허수아비를 설치했어요.')
         return 1
       })
       root.then(C.literal('초기화').executes(function (ctx) {
@@ -826,5 +843,5 @@
     })
   } catch (eReg4) { console.error(TAG + ' 명령어 등록 실패: ' + eReg4) }
 
-  console.info(TAG + ' 로드 완료 — 광장 허수아비 (' + DX + ', ' + DY + ', ' + DZ + ') · 4줄 텍스트 디스플레이 · 자동 유지 · /RRPG허수아비')
+  console.info(TAG + ' 로드 완료 — 안전구역 마을 훈련장 허수아비 (' + DX + ', ' + DY + ', ' + DZ + ') · 4줄 텍스트 디스플레이 · 자동 유지 · /RRPG허수아비')
 })()

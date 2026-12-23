@@ -562,7 +562,7 @@
     var rw = rrpgWorld()
     if (rw && rw.ZONES && rw.ZONES.length) return rw.ZONES
     return [
-      { id: 0, key: 'safe', shell: '안전지대', name: '모험가 광장', short: '안전지대', lvText: '안전지대', color: (0xFFE8D9A8 | 0) },
+      { id: 0, key: 'safe', shell: '안전지대', name: '모험가 마을', short: '안전지대', lvText: '안전지대', color: (0xFFE8D9A8 | 0) },
       { id: 1, key: 'zone1', shell: '1구역', name: '초원', short: '초원', lvText: 'Lv.1~4', color: (0xFF9BD46A | 0) },
       { id: 2, key: 'zone2', shell: '2구역', name: '숲', short: '숲', lvText: 'Lv.5~9', color: (0xFF3E8E52 | 0) },
       { id: 3, key: 'zone3', shell: '3구역', name: '어두운 숲', short: '어두운 숲', lvText: 'Lv.10~14', color: (0xFF7A5F3C | 0) },
@@ -1734,7 +1734,7 @@
       var zc = (Number(z.color) | 0) || JC.sage
       fillRect(g, x + 5, y + 5, 4, h - 10, sel ? JC.cream : zc)
       drawTextScaled(g, font, zoneLabelOf(z), x + 14, y + 6, 1.15, sel ? JC.cream : JC.ink, false)
-      var sub = Number(z.id) === 0 ? String(z.name || '모험가 광장') : String(z.lvText || '')
+      var sub = Number(z.id) === 0 ? String(z.name || '모험가 마을') : String(z.lvText || '')
       drawStr(g, font, fit(font, sub, w - 20), x + 14, y + 20, sel ? JC.cream : JC.inkSoft, false)
       pushClick(x, y, w, h, 'cx:zone:' + z.id)
     }
@@ -1750,7 +1750,7 @@
 
     // 머리글
     fillRect(g, x0 + 12, y0 + 8, 4, 14, zc)
-    var title = zid === 0 ? '안전지대 · 모험가 광장' : (String(z.shell || '') + ' · ' + String(z.name || ''))
+    var title = zid === 0 ? '안전지대 · 모험가 마을' : (String(z.shell || '') + ' · ' + String(z.name || ''))
     drawTextScaled(g, font, title, x0 + 20, y0 + 7, 1.35, JC.ink, false)
     var chip = zid === 0 ? '안전지대' : ('권장 ' + String(z.lvText || ''))
     var cw = Math.max(44, strW(font, chip) + 16)

@@ -5,7 +5,7 @@
 //   RRPG 차원(kubejs:rrpg) 시작 섬에서 플레이어가 구역을 넘어갈 때마다
 //   클라이언트의 화면 상단 중앙 배너(RRPG_ZoneBanner_Client_v1.js)에
 //   구역 이름 + 권장 레벨을 띄우도록 'rrpg:zone_banner' 패킷을 보낸다.
-//     · 0 안전지대(모험가 광장) · 1 초원 Lv.1~4 · 2 숲 Lv.5~9
+//     · 0 안전지대(안전구역 섬 모험가 마을) · 1 초원 Lv.1~4 · 2 숲 Lv.5~9
 //       · 3 어두운 숲 Lv.10~14 · 4 늪지 Lv.15~20
 //   · 구역 판정은 startup RRPG_World_Shared_v1.js 의 starterZoneOf(x,z) 와
 //     insideStarter(x,z,8) 를 그대로 쓴다 (RRPG_Server_v1.js 의 구간 안내와 같은 기준).
@@ -147,7 +147,7 @@
     } catch (e0) { z = null }
     var zid = Number(zoneId) || 0
     var fallback = [
-      { shell: '안전지대', name: '모험가 광장', lvText: '안전지대', color: (0xFFE8D9A8 | 0) },
+      { shell: '안전지대', name: '모험가 마을', lvText: '안전지대', color: (0xFFE8D9A8 | 0) },
       { shell: '1구역', name: '초원', lvText: 'Lv.1~4', color: (0xFF9BD46A | 0) },
       { shell: '2구역', name: '숲', lvText: 'Lv.5~9', color: (0xFF3E8E52 | 0) },
       { shell: '3구역', name: '어두운 숲', lvText: 'Lv.10~14', color: (0xFF7A5F3C | 0) },
