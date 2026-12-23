@@ -87,3 +87,46 @@ NeoForge 1.21.1 / KubeJS 2101.7.2 · EMF 3.3.16 / ETF 7.2.9 기준.
 - `/RRPG레벨 추가 [플레이어] <증감>` — 음수 허용 · 1~100 클램프 · 만렙/초과 경험치 정리
 - `/RRPG레벨 확인 [플레이어]` — 레벨 · 경험치 · 남은 스탯 포인트 · 직업
 - 대상 플레이어(닉네임)를 생략하면 자기 자신이 대상이다. OP(권한 레벨 2) 전용.
+
+---
+
+## 2026-12-24 — 보스 전용 차원 `kubejs:rrpg_boss` · r=38 아레나 · 「보스 던전」 입장 UI · 독자 3D 포탈/장판
+
+### 차원 · 아레나
+- `data/kubejs/dimension/rrpg_boss.json` · `dimension_type/rrpg_boss.json` · `worldgen/biome/rrpg_boss_swamp.json` 신설.
+  보이드 평지(`flat`, `layers: []`) · 전용 바이옴(보라 안개 `#2A1440` · 고정 하늘 18000 · 강수 없음 · 자연 스폰 0 · 피처 없음) · `natural:false` · 침대/리스폰 앵커 무효.
+- 아레나 위치를 `kubejs:rrpg` (1600,64,40) → **`kubejs:rrpg_boss` (0,64,0)** 으로 이동, 반경 **r=38 (지름 77)**.
+  외곽 deepslate_tiles(~r39.8) · r26 표식 링 · r12 진홍 링 · r38 360° mud_bricks 아랫단 + `barrier` y+2~y+7.
+  거대 버섯 10그루(r 35.5~36.4) · 장식 기둥 6개(r≥35.4) — 전부 최외곽 r≥35. 스폰 (0,64,9) · 입장 (0,64,24) · 퇴장 포탈 (0,64,31, r2.4).
+  아레나 키 `rrpg_boss_spore_arena_v3`.
+- `RRPG_MobSpawner_Server_v1.js`: 보스 차원도 자연 스폰 전면 차단 · 날씨 맑음 고정(`[DIM, BOSS_DIM]`).
+- `RpgModSpawnBlock_Server_v1.js` · `RRPG_Server_v1.js`(`isRrpgDimension`) : 보스 차원도 RRPG 차원과 같은 보호(비크리에이티브 블록 설치/파괴 차단 · 폭발 보호).
+- `Rpg*_Server_v1.js` 18개 파일의 `entityDimId()` 가 `kubejs:rrpg_boss` → `kubejs:rrpg` 로 정규화 → 기존 RPG 시스템(레벨·전투·스킬·인벤세이브 `RRPG_DeathKeep`·경험치 등)이 보스 차원에서도 그대로 동작.
+  `RpgLevel_Server_v1.js` 이름표 동기화(`syncMobs`)는 두 차원을 함께 읽는다. `RpgFastBow_Client_v1.js` 는 `d.indexOf(DIM) >= 0`.
+
+### 「보스 던전」 입장 UI (`client_scripts/BossDungeon_Client_v1.js`)
+- 베이지 & 올리브 톤 440×250. 왼쪽 히어로(`hero_dreadknight.png` 762×504) + `균사체 공포 기사왕` / `입장 레벨 : 20` / `균사체 심장부` + 최소/권장 전투력 칩 · 내 전투력 · 난이도 탭 `보통`/`어려움`.
+- 오른쪽 보상 패널(난이도별 8종 아이콘 · 확률 · 일일 사용/남은 횟수 · 인원) · 하단 바 `닫기` · `파티 찾기` · `소지금 | 입장료` · `입장하기``진행 중`/`합류하기`/`입장료 부족`/`레벨 부족`/`횟수 소진`/`재정비 중`).
+- 늪지 보스 입구 포탈(500,38) 밟기 0.5초 · 우클릭 · `/RRPG보스` → UI 열림 → `입장하기` → 검증 → 입장료 차감 → `kubejs:rrpg_boss` 입장.
+- 채널: 서버→클라 `rpg:boss_dungeon` · 클라→서버 `rpg:boss_dungeon_act` (`enter` / `refresh` / `close`).
+
+### 난이도 · 입장료 · 락 · 타이머
+- `보통` — HP 16,000 · 피해 ×1.0 · 입장료 31,000원 · 최소/권장 전투력 5,000/6,500.
+- `어려움` — HP 28,000(×1.75) · 피해 ×1.35 · 입장료 45,000원 · 전투력 7,500/9,000 · 보상 수량 상향.
+- 전투력 = 공격력×280 + 방어력×90 + 레벨×60 (`RpgGearStats` 스냅샷 · 없으면 레벨만).
+- 입장료는 입장하는 파티원 각자 `RaksWallet` 에서 차감. 일일 2회(KST 날짜 `rrpg_boss_daily_v1`).
+- **1파티 독점 락** (`ROOM_LOCK`): 같은 보스는 한 파티(또는 솔로)만. 다른 파티 UI 는 `진행 중 (입장 불가) · 남은 시간 mm:ss` · 입장 버튼 비활성 · 차감 0. 같은 파티는 `lockMine=1` → `합류하기` 가능.
+  해제: 승리 · 전멸 · 시간 초과 · 보스방 인원 0명 · 서버 재시작(loaded) · OP `/RRPG보스 정리`.
+- 전투 중 상단 보스바 아래에 남은 시간 `mm:ss` (`clock` 패킷 · 60초 이하 적색 강조). 처치 · 퇴장 포탈 · 시간 종료 · `/RRPG보스 나가기` → 입장했던 바로 그 자리(우선순위 dim·x·y·z·yaw·pitch)로 복귀.
+
+### 독자 포탈 · 3D 레이드 장판 (`mods-src/raks_mobs` · `RaksFx` / `RaksFxRenderer`)
+- 텍스처 `assets/raks_mobs/textures/fx/`: `portal_vortex.png`(512) · `telegraph_circle.png`(512) · `telegraph_cone.png`(512) · `telegraph_ring.png`(256×64) · `telegraph_line.png`(256×64) · `impact_shockwave.png`(512). 바닐라 보라 포탈 미사용.
+- 서버 `tele`/`impact` 패킷 → 클라 `RaksFx.teleCircle/teleRing/teleCone/teleLine/teleSafe/impactCircle/impactCone/impactRing` → `RenderLevelStageEvent.AFTER_PARTICLES` + `entityTranslucentEmissive` 로 렌더(바깥→안쪽으로 차오름 · 텍스트 예고 0글자).
+- 포탈: 늪지 `boss_pad` (500.5,65,38.5) · 보스 차원 `boss_exit` (0.5,65,31.5) — 바닥 회전 마법진 + 수직 빌보드 코어.
+- 패턴 배율(r38): 내려찍기 r5.0 · 휩쓸기 r10.5 120° · 탄막 14발×3파 · 지진 도넛 5.4~10.1 / 13.9~18.7 / 22.5~27.2 · 광역 폭발 안전 구역 3곳 r3.8 (링 21.4).
+
+### 검증
+- `boss_spore_qa/run_qa.py` (test.js · test_dungeon.js · client_test.js · client_test2.js) ALL PASS · `audit_qa/run_all.py` 9/9 PASS · 의존성 138 jar 필수 누락 0.
+- 병렬 작업 보호 파일(`Tooltip_Client_v1.js` · `RpgGearStats*` · `DimensionInvSplit_Server_v1.js` · `MoneyCommand_Server_v1.js`) 미수정.
+  `DimensionInvSplit_Server_v1.js` 는 `kubejs:rrpg_boss` 를 RRPG 프로필 차원으로 인식하도록(`isRrrpgProfileDim` 등) main 에서 합류 필요.
+  `RpgGearStats*` 도 `entityDimId === 'kubejs:rrpg'` 판정에 `kubejs:rrpg_boss` 를 포함해야 한다.

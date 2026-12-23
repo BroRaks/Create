@@ -55,6 +55,8 @@
 
   var TAG = '[RRPG몹스포너]'
   var DIM = 'kubejs:rrpg'
+  var BOSS_DIM = 'kubejs:rrpg_boss'   // 2026-12-24 보스 전용 차원 — 자연 스폰 100% 차단 · 날씨 맑음 고정
+  function isGuardDim(d) { return d === DIM || d === BOSS_DIM }
   // 시작 섬 생성 완료 표식 — 공용 STARTER_BUILT_KEY(현재 rrpg_built_v10)를 우선 읽는다 (버전이 올라가도 자동 일치)
   var BUILT_KEY = 'rrpg_built_v10'
   try {
@@ -588,14 +590,17 @@
         if (ent == null) { try { ent = event.getEntity() } catch (e1) {} }
         if (!ent) return
         var dim = levelDimId(event.level)
-        if (dim !== DIM) return
+        if (!isGuardDim(dim)) return
         if (isPlayerLike(ent)) return
         if (!isMobClass(ent)) return
         var st = spawnTypeOf(event)
         // 커맨드(/summon)·스폰 알만 통과 — 그 뒤 spawned 이벤트가 태그를 확인한다
         if (st === 'COMMAND' || st === 'SPAWN_EGG') return
         if (isAllowedRrpgEntity(ent)) return
-        if (NATURAL_SPAWN_TYPES[st] === true || st === '') block = true
+        if (dim === BOSS_DIM) {
+          // 보스 전용 차원 — 허용 태그(보스·소환수)가 아니면 종류 무관 전부 차단
+          block = true
+        } else if (NATURAL_SPAWN_TYPES[st] === true || st === '') block = true
         else block = true
       } catch (eC) { warnOnce('checkSpawn', eC) }
       if (block) { STATS.blockedSpawn++; event.cancel() }
@@ -614,7 +619,7 @@
         var lv = null
         try { lv = event.level } catch (e2) {}
         if (!lv) { try { lv = ent.level } catch (e3) {} }
-        if (levelDimId(lv) !== DIM) return
+        if (!isGuardDim(levelDimId(lv))) return
         if (isPlayerLike(ent)) return
         if (!isMobClass(ent)) return
         if (isTamed(ent)) return
@@ -625,23 +630,28 @@
     })
   } catch (eRegSp) { console.error(TAG + ' EntityEvents.spawned 등록 실패: ' + eRegSp) }
 
-  // ── kubejs:rrpg 날씨 항상 맑음 고정 (생활 월드 오버월드는 건드리지 않음) ──
+  // ── kubejs:rrpg · kubejs:rrpg_boss 날씨 항상 맑음 고정 (생활 월드 오버월드는 건드리지 않음) ──
   function keepRrpgWeatherClear(server) {
-    var lv = null
-    try { lv = server.getLevel(DIM) } catch (e0) { lv = null }
-    if (!lv) return 0
-    var bad = false
-    try { if (typeof lv.isRaining === 'function' && lv.isRaining()) bad = true } catch (e1) {}
-    try { if (typeof lv.isThundering === 'function' && lv.isThundering()) bad = true } catch (e2) {}
-    if (!bad) return 0
-    try {
-      if (typeof lv.setWeatherParameters === 'function') {
-        lv.setWeatherParameters(6000, 0, false, false)
-        STATS.weatherCleared++
-        return 1
-      }
-    } catch (e3) { warnOnce('weather', e3) }
-    return 0
+    var dims = [DIM, BOSS_DIM]
+    var cleared = 0
+    var di, lv, bad
+    for (di = 0; di < dims.length; di++) {
+      lv = null
+      try { lv = server.getLevel(dims[di]) } catch (e0) { lv = null }
+      if (!lv) continue
+      bad = false
+      try { if (typeof lv.isRaining === 'function' && lv.isRaining()) bad = true } catch (e1) {}
+      try { if (typeof lv.isThundering === 'function' && lv.isThundering()) bad = true } catch (e2) {}
+      if (!bad) continue
+      try {
+        if (typeof lv.setWeatherParameters === 'function') {
+          lv.setWeatherParameters(6000, 0, false, false)
+          STATS.weatherCleared++
+          cleared++
+        }
+      } catch (e3) { warnOnce('weather', e3) }
+    }
+    return cleared
   }
 
   // ── 틱 ─────────────────────────────────────────────────────────

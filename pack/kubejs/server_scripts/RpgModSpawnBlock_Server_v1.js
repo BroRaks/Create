@@ -90,12 +90,13 @@
     'REINFORCEMENT': true
   }
 
-  // 기본 월드(오버월드·네더·엔드) + RRPG 차원
+  // 기본 월드(오버월드·네더·엔드) + RRPG 차원 + 보스 전용 차원(kubejs:rrpg_boss)
   var BLOCK_DIMS = {
     'minecraft:overworld': true,
     'minecraft:the_nether': true,
     'minecraft:the_end': true,
-    'kubejs:rrpg': true
+    'kubejs:rrpg': true,
+    'kubejs:rrpg_boss': true
   }
 
   // 문자열에서 'ns:path' 의 ns 만 뽑는다 ('entity.minecraft.zombie' 같은 표기도 대비)
@@ -144,8 +145,8 @@
         if (BLOCK_DIMS[dim] !== true) return
         var st = spawnTypeOf(event)
 
-        if (dim === RRPG_DIM) {
-          // RRPG 차원 — 모드·종류와 무관하게 모든 엔티티의 자연 스폰 사유 차단
+        if (dim === RRPG_DIM || dim === 'kubejs:rrpg_boss') {
+          // RRPG 차원 · 보스 전용 차원 — 모드·종류와 무관하게 모든 엔티티의 자연 스폰 사유 차단
           if (RRPG_SPAWN_TYPES[st] !== true) return
           block = true
         } else {

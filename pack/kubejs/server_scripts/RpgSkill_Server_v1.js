@@ -89,8 +89,9 @@
     if (!ent) return ''
     var d = ''
     try { d = levelDimId(ent.level) } catch (e1) {}
-    if (d) return d
-    try { d = levelDimId(ent.getLevel()) } catch (e2) {}
+    if (!d) { try { d = levelDimId(ent.getLevel()) } catch (e2) {} }
+    // 2026-12-24 보스 전용 차원(kubejs:rrpg_boss)도 RRPG 차원으로 취급한다
+    if (d === 'kubejs:rrpg_boss') d = 'kubejs:rrpg'
     return d
   }
   function isPlayerLike(x) {

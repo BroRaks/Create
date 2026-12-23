@@ -243,7 +243,9 @@ function rrpgDimString(obj) {
 }
 
 function isRrpgDimension(entity) {
-  return rrpgDimString(entity) === RRPG_DIM
+  var d = rrpgDimString(entity)
+  // 2026-12-24 보스 전용 차원(kubejs:rrpg_boss)도 RRPG 월드로 취급 — 블록 보호·폭발 보호·전투 제한 동일 적용
+  return d === RRPG_DIM || d === 'kubejs:rrpg_boss'
 }
 
 // 다중 대륙 연동 지점 — 시작 섬 영역(반경 300 + 여유) 밖의 테마 섬은 대륙 스크립트가 맡는다

@@ -122,8 +122,9 @@
     if (!ent) return ''
     var d = ''
     try { d = levelDimId(ent.level) } catch (e1) {}
-    if (d) return d
-    try { d = levelDimId(ent.getLevel()) } catch (e2) {}
+    if (!d) { try { d = levelDimId(ent.getLevel()) } catch (e2) {} }
+    // 2026-12-24 보스 전용 차원(kubejs:rrpg_boss)도 RRPG 차원으로 취급한다
+    if (d === 'kubejs:rrpg_boss') d = 'kubejs:rrpg'
     return d
   }
   function isPlayerLike(x) {
@@ -943,11 +944,13 @@
       if (players[i] && isPlayerLike(players[i]) && entityDimId(players[i]) === DIM) targets.push(players[i])
     }
     if (targets.length === 0) return
-    var level = null
-    try { level = server.getLevel(DIM) } catch (e0) {}
-    if (!level) return
-    var all = []
-    try { collectInto(level.getAllEntities(), all) } catch (e1) { return }
+    // 2026-12-24 이름표 동기화 대상 차원: kubejs:rrpg + 보스 전용 차원 kubejs:rrpg_boss
+    var lvA = null, lvB = null, all = [], li
+    try { lvA = server.getLevel(DIM) } catch (e0) {}
+    try { lvB = server.getLevel('kubejs:rrpg_boss') } catch (e0b) {}
+    if (!lvA && !lvB) return
+    if (lvA) { try { collectInto(lvA.getAllEntities(), all) } catch (e1) {} }
+    if (lvB) { try { collectInto(lvB.getAllEntities(), all) } catch (e1b) {} }
     var mobs = []
     for (var j = 0; j < all.length; j++) {
       var ent = all[j]

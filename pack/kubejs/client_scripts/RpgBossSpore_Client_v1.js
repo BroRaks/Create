@@ -19,6 +19,8 @@
   var TAG = '[균사체보스UI] '
   var CH = 'rpg:boss_spore'
   var DIM = 'kubejs:rrpg'
+  var DIM_BOSS = 'kubejs:rrpg_boss'
+  var S = (typeof global !== 'undefined' && global) ? global.RpgBossSpore : null
   var MAX_VIGNETTE_ALPHA = 0.20
   var VIGNETTE_BANDS = 8
   var VIGNETTE_DEPTH = 0.24
@@ -27,6 +29,9 @@
 
   var mc = null
   try { mc = Java.loadClass('net.minecraft.client.Minecraft').getInstance() } catch (eMc) { mc = null }
+  // 독자 3D 포탈/장판 렌더러 (raks_mobs 모드 · 클라 전용) — 없으면 파티클 폴백만 돌아간다
+  var RaksFx = null
+  try { RaksFx = Java.loadClass((S && S.FX && S.FX.MOD_CLASS) ? S.FX.MOD_CLASS : 'com.raks.mobs.client.fx.RaksFx') } catch (eFxCls) { RaksFx = null }
 
   var WARNED = {}
   function warnOnce(key, err) {
@@ -84,6 +89,54 @@
   var banner = null    // { startAt, holdMs, title, sub, color, big }
   var flash = null     // { start, ms, alpha, color, color2 }
   var shake = null     // { start, ms, power, seed }
+  var clock = null     // { leftSec, limitSec, at, diff } — 보스전 남은 시간(mm:ss)
+  var fxLog = []       // 최근 요청한 3D 장판/충격파 (QA·진단용)
+  var FX_LOG_MAX = 200
+  var portalDim = ''
+
+  function fmtTime(sec) {
+    var s = Math.max(0, Math.floor(Number(sec) || 0))
+    var m = Math.floor(s / 60)
+    var r = s % 60
+    return (m < 10 ? '0' : '') + m + ':' + (r < 10 ? '0' : '') + r
+  }
+  function clockInfo(now) {
+    if (!clock) return null
+    var t0 = (now === undefined) ? Date.now() : now
+    var el = Math.max(0, t0 - clock.at)
+    var left = Math.max(0, clock.leftSec - Math.floor(el / 1000))
+    var limit = Math.max(1, clock.limitSec || 480)
+    return { left: left, limit: limit, text: fmtTime(left), urgent: left <= 60, frac: left / limit, diff: clock.diff }
+  }
+  function pushFxLog(o) {
+    fxLog.push(o)
+    if (fxLog.length > FX_LOG_MAX) fxLog.shift()
+  }
+  // 'tele' / 'impact' 패킷 → raks_mobs 모드 RaksFx (반투명 텍스처 3D 장판·충격파)
+  function applyFx(d, kind) {
+    var shape = dStr(d, 'shape', 'circle')
+    var x = dNum(d, 'x', 0), y = dNum(d, 'y', 64), z = dNum(d, 'z', 0)
+    var r = dNum(d, 'r', 1), inner = dNum(d, 'inner', 0), w = dNum(d, 'w', 1)
+    var dur = dNum(d, 'durMs', 1500), delay = dNum(d, 'delayMs', 0)
+    var color = Math.floor(dNum(d, 'color', 0x9E5CFF)) & 0xFFFFFF
+    var halfDeg = dNum(d, 'halfDeg', 60), dirRad = dNum(d, 'dirRad', 0)
+    pushFxLog({ kind: kind, shape: shape, x: x, y: y, z: z, r: r, inner: inner, w: w, durMs: dur, delayMs: delay, color: color, halfDeg: halfDeg, dirRad: dirRad })
+    if (!RaksFx) return false
+    try {
+      if (kind === 'impact') {
+        if (shape === 'cone') RaksFx.impactCone(x, y, z, r, halfDeg, dirRad, dur, delay, color)
+        else if (shape === 'ring') RaksFx.impactRing(x, y, z, inner, r, dur, delay, color)
+        else RaksFx.impactCircle(x, y, z, r, dur, delay, color)
+        return true
+      }
+      if (shape === 'cone') RaksFx.teleCone(x, y, z, r, halfDeg, dirRad, dur, delay, color)
+      else if (shape === 'ring') RaksFx.teleRing(x, y, z, inner, r, dur, delay, color)
+      else if (shape === 'line') RaksFx.teleLine(x, y, z, r, w, dirRad, dur, delay, color)
+      else if (shape === 'safe') RaksFx.teleSafe(x, y, z, r, dur, delay, color)
+      else RaksFx.teleCircle(x, y, z, r, dur, delay, color)
+      return true
+    } catch (eFx) { warnOnce('raksfx', eFx); return false }
+  }
 
   function showBanner(title, sub, color, holdMs, big) {
     var t = String(title || '')
@@ -143,6 +196,14 @@
       startShake(dNum(d, 'power', 0.6), dNum(d, 'ms', 240), Date.now() % 997)
       return true
     }
+    if (act === 'clock') {
+      var left = dNum(d, 'leftSec', dNum(d, 'left', -1))
+      if (left < 0) return false
+      clock = { leftSec: left, limitSec: dNum(d, 'limitSec', 480), at: Date.now(), diff: dStr(d, 'diff', 'normal') }
+      return true
+    }
+    if (act === 'tele') return applyFx(d, 'tele')
+    if (act === 'impact') return applyFx(d, 'impact')
     if (act === 'victory') {
       showBanner(dStr(d, 'title', '균사체 포자 군주 처치'), dStr(d, 'sub', ''), dNum(d, 'color', 0xFFD36A), 4200, true)
       startFlash(0xFFD36A, 0xFFF2B0, 0.16, 700)
@@ -408,6 +469,77 @@
     var now = Date.now()
     drawVignette(g, now)
     drawBanner(g, now)
+    drawClock(g, now)
+  }
+
+  // ── 상단 보스 체력바 근처 남은 시간(mm:ss) ────────────────────────
+  //   kubejs:rrpg_boss 전투 중에만. 60초 이하면 강조색(진홍)+맥박.
+  function isBossDimClient() {
+    var d = clientDimId()
+    return !!d && d.indexOf(DIM_BOSS) >= 0
+  }
+  function drawClock(g, now) {
+    if (!g) return 0
+    if (!isBossDimClient()) return 0
+    if (mc) {
+      try { if (!mc.player) return 0 } catch (eP) { return 0 }
+      try { if (mc.options && mc.options.hideGui) return 0 } catch (eH) {}
+      try { if (mc.screen != null) return 0 } catch (eS) {}
+    }
+    var ci = clockInfo(now)
+    if (!ci) return 0
+    var size = screenSize(g)
+    var sw = size.w
+    var font = null
+    try { font = mc.font } catch (eF) { font = null }
+    if (!font) return 0
+    var text = ci.text
+    var w0 = tw(font, text)
+    var pw = Math.max(46, Math.round(w0) + 18)
+    var ph = 14
+    var px = Math.floor((sw - pw) / 2)
+    var py = 22
+    var pulse = ci.urgent ? (0.75 + 0.25 * Math.sin((now % 1000) / 1000 * Math.PI * 2)) : 1
+    var bgCol = ci.urgent ? (0xE61A0A12 | 0) : (0xB4100A1C | 0)
+    fillSafe(g, px, py, px + pw, py + ph, bgCol)
+    var accent = ci.urgent ? ((0xFF000000 | 0xFF4D5E) | 0) : ((0xFF000000 | 0xE8C77A) | 0)
+    fillSafe(g, px, py, px + pw, py + 1, accent)
+    fillSafe(g, px, py + ph - 1, px + pw, py + ph, accent)
+    var txtCol = ci.urgent ? ((0xFF000000 | Math.round(0xFF6B6B)) | 0) : ((0xFF000000 | 0xFFF2D8) | 0)
+    var tx = Math.round(px + (pw - w0) / 2)
+    if (ci.urgent) {
+      var rr = 0xFF
+      var gg = Math.round(0x6B * pulse)
+      var bb = Math.round(0x6B * pulse)
+      txtCol = ((0xFF000000 | (rr << 16) | (gg << 8) | bb) | 0)
+    }
+    drawTxt(g, font, text, tx, py + 3, txtCol)
+    return 1
+  }
+
+  // ── 독자 3D 포탈 등록 — 현재 차원에 맞는 포탈만 유지 ──────────────
+  function syncWorld() {
+    var d = clientDimId()
+    if (d === portalDim && !RaksFx) return false
+    portalDim = d
+    if (!RaksFx) return false
+    try { RaksFx.setDim(d) } catch (eD) {}
+    try {
+      if (d === 'kubejs:rrpg' && S) {
+        var ps = (typeof S.padSpot === 'function') ? S.padSpot() : S.PAD
+        var fx = S.FX || {}
+        var pp = fx.padPortal || { r: 2.6, h: 4.4 }
+        RaksFx.setPortal('boss_pad', d, Number(ps.x) + 0.5, 65.0, Number(ps.z) + 0.5, pp.r, pp.h)
+      } else if (d === DIM_BOSS && S && S.ARENA) {
+        var a = S.ARENA
+        var fx2 = S.FX || {}
+        var ep = fx2.exitPortal || { r: 2.2, h: 3.8 }
+        RaksFx.setPortal('boss_exit', d, Number(a.x) + Number(a.exit.dx) + 0.5, Number(a.y) + 1, Number(a.z) + Number(a.exit.dz) + 0.5, ep.r, ep.h)
+      } else {
+        RaksFx.clearPortals()
+      }
+    } catch (eS) { warnOnce('portal', eS) }
+    return true
   }
 
   // ── 이벤트 등록 ────────────────────────────────────────────────
@@ -432,6 +564,14 @@
     }
   } catch (eReg) { console.error(TAG + ' HUD/카메라 이벤트 등록 실패: ' + eReg) }
 
+  try {
+    if (typeof ClientEvents !== 'undefined' && ClientEvents && typeof ClientEvents.tick === 'function') {
+      ClientEvents.tick(function (event) {
+        try { syncWorld() } catch (eW) { warnOnce('tick', eW) }
+      })
+    }
+  } catch (eRegTick) {}
+
   // QA가 읽을 참조 — 기존 global 객체의 속성만 채운다
   try {
     if (typeof global !== 'undefined' && global && global.RpgBossSpore) {
@@ -441,9 +581,15 @@
         flashInfo: flashInfo,
         drawVignette: function (g, now) { return drawVignette(g, now) },
         drawBanner: function (g, now) { return drawBanner(g, now) },
+        drawClock: function (g, now) { return drawClock(g, now) },
+        clockInfo: clockInfo,
+        applyFx: applyFx,
+        fxLog: function () { return fxLog.slice() },
+        syncWorld: syncWorld,
         shakeAngles: shakeAngles,
         applyShake: applyShake,
-        clear: function () { banner = null; flash = null; shake = null },
+        clear: function () { banner = null; flash = null; shake = null; clock = null; fxLog = [] },
+        clearClock: function () { clock = null },
         MAX_VIGNETTE_ALPHA: MAX_VIGNETTE_ALPHA,
         MAX_SHAKE_DEG: MAX_SHAKE_DEG
       }

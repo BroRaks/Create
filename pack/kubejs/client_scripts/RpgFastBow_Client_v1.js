@@ -64,7 +64,7 @@
   }
   function isRrpgClient() {
     var d = clientDimId()
-    if (d) return d === DIM
+    if (d) return d.indexOf(DIM) >= 0   // kubejs:rrpg · kubejs:rrpg_boss 둘 다 해당
     try {
       var R = (typeof global !== 'undefined' && global) ? global.RpgLevel : null
       if (R && R.cli && typeof R.cli.state === 'function') {

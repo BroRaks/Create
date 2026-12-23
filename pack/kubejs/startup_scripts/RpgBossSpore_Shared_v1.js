@@ -15,12 +15,17 @@
 //   ※ startup 파일이라 바꾸면 게임을 "재시작"해야 적용됩니다.
 //   Rhino 규칙: var 만 · 화살표 함수/템플릿 금지 · 블록 안 var 금지 · 8자리 색은 |0.
 global.RpgBossSpore = (function () {
-  var VERSION = 1
-  var DIM = 'kubejs:rrpg'
+  var VERSION = 2
+  // 2026-12-24 v2: 보스 전용 차원 kubejs:rrpg_boss 신설 · 아레나 r=38 (0,64,0) · 「보스 던전」 입장 UI ·
+  //                 난이도 보통/어려움 · 입장료(자체 지갑) · 1파티 독점 락 · 독자 3D 장판/포탈.
+  var DIM = 'kubejs:rrpg_boss'      // 보스 전용 차원 (보이드 평지 · 어두운 늪지 보라 안개 · 고정 하늘)
+  var PAD_DIM = 'kubejs:rrpg'        // 늪지 보스 입구 포탈이 있는 모험 월드
 
   // ── 채널 ────────────────────────────────────────────────────────
   var CH = {
-    FX: 'rpg:boss_spore'       // 서버 → 클라 { act, title, sub, color, phase, ... }
+    FX: 'rpg:boss_spore',            // 서버 → 클라 { act, title, sub, color, phase, ... }
+    UI: 'rpg:boss_dungeon',          // 서버 → 클라 「보스 던전」 UI 상태
+    UI_ACT: 'rpg:boss_dungeon_act'   // 클라 → 서버 { act: 'enter'|'close'|'refresh', diff }
   }
 
   // ── 보스 스펙 ───────────────────────────────────────────────────
@@ -47,34 +52,38 @@ global.RpgBossSpore = (function () {
     cooldownTicks: 60 * 20,          // 처치·전멸·시간 초과 뒤 60초 리셋
     invulnTicks: 2 * 20,             // 광폭화 포효 2초 무적
     firstKillKey: 'rrpg_boss_spore_first_kill',
-    arenaKey: 'rrpg_boss_spore_arena_v2'   // v2 = 반경 24 확장 + 낙사 방지 벽/배리어 (구 v1 아레나는 자동 재생성)
+    arenaKey: 'rrpg_boss_spore_arena_v3'   // v3 = 보스 전용 차원 kubejs:rrpg_boss · 반경 38 · 최외곽 버섯/기둥 (구 v1/v2 아레나는 자동 재생성)
   }
 
   // ── 늪지 보스 텔포진 (RRPG_World_Shared STARTER.bossPad 와 같은 값) ──
   var PAD = { x: 500, z: 38, r: 4.5, enterTicks: 10 }   // 0.5초 서 있으면 입장
 
-  // ── 아레나 「균사체 심장부」 — 본섬(반경 580) · 안전구역 섬(-1000,540)과 겹치지 않는 외해 ──
-  //   2026-12-23 확장: 반경 14 → 24 (지름 49 · 면적 약 2.9배) + 가장자리 낙사 방지 벽/배리어
+  // ── 아레나 「균사체 심장부」 — 보스 전용 차원 kubejs:rrpg_boss 의 (0,64,0) ──
+  //   2026-12-24 확장: 반경 24(외해 rrpg) → 38 (지름 77 · 넉넉히 구르고 피하는 레이드 광장)
+  //   거대 버섯 · 장식 기둥은 전부 최외곽 테두리(r≥35) — 중앙 카메라 시야 비움.
   var ARENA = {
-    x: 1600, z: 40, y: 64,          // 바닥 윗면 y=64 (발 y=65)
-    r: 24,                          // 균사체 바닥 반경 24 (지름 49)
-    outerR: 25.8,                   // 테두리 포함 외곽 반경
-    clearR: 28,                     // forceload 범위
-    spawn: { dx: 0, dz: 6 },        // 보스 출현 위치 (중앙 균사 심장 남쪽 앞)
-    entry: { dx: 0, dz: 15 },       // 입장 지점 (남쪽 → 중앙을 바라봄)
-    exit: { dx: 0, dz: 20, r: 2.0 },// 퇴장 포탈 (밟거나 우클릭 → 텔포진 복귀 · 벽 안쪽)
+    x: 0, z: 0, y: 64,              // 바닥 윗면 y=64 (발 y=65)
+    r: 38,                          // 균사체 바닥 반경 38 (지름 77)
+    outerR: 39.8,                   // 테두리 포함 외곽 반경
+    clearR: 44,                     // forceload 범위
+    spawn: { dx: 0, dz: 9 },        // 보스 출현 위치 (중앙 균사 심장 남쪽 앞)
+    entry: { dx: 0, dz: 24 },       // 입장 지점 (남쪽 → 중앙을 바라봄)
+    exit: { dx: 0, dz: 31, r: 2.4 },// 퇴장 포탈 (밟거나 우클릭 → 입장했던 자리로 복귀 · 벽 안쪽)
     heartR: 1.5,                    // 중앙 균사 심장 반경
-    mushroomCount: 8,
-    mushroomRMin: 19.0,             // 외곽 테두리 거대 버섯 배치 반경 (중앙 동선 비움)
-    mushroomRMax: 22.0,
-    wallR: 24,                      // 낙사 방지 벽/배리어 링 반경
+    mushroomCount: 10,
+    mushroomRMin: 35.5,             // 최외곽 테두리 거대 버섯 배치 반경 (r≥35 · 중앙 동선 비움)
+    mushroomRMax: 36.6,
+    pillarCount: 6,                 // 최외곽 장식 기둥 (r≥35)
+    pillarRMin: 35.4,
+    pillarRMax: 36.4,
+    wallR: 38,                      // 낙사 방지 벽/배리어 링 반경
     wallBand: 0.8,                  // 링 셀 판정 두께 (원주 360° 빈틈 없도록)
     wallBaseY: 1,                   // 아랫단 석재 테두리: AY+1
-    wallBarrierFrom: 2,             // 윗단 배리어: AY+2 ~ AY+6
-    wallBarrierTo: 6,
+    wallBarrierFrom: 2,             // 윗단 배리어: AY+2 ~ AY+7
+    wallBarrierTo: 7,
     curbR: 1.0,                     // 바깥쪽 2칸 석재 커브 (wallR+0.8 ~ wallR+1.8)
-    floorRingA: 16.5,               // 외곽 표식 deepslate_tiles 링 안쪽 반경
-    floorRingB: 7.5                 // 중앙 진홍 링 안쪽 반경
+    floorRingA: 26.0,               // 외곽 표식 deepslate_tiles 링 안쪽 반경
+    floorRingB: 12.0                // 중앙 진홍 링 안쪽 반경
   }
 
   // ── 패턴 정의 ───────────────────────────────────────────────────
@@ -83,16 +92,16 @@ global.RpgBossSpore = (function () {
   var PAT = {
     slam: {
       id: 'slam', name: '포자 내려찍기', phase: 1, cdTicks: 140, telegraph: 30,
-      radius: 4.0, damage: 9, knockUp: 1.2
+      radius: 5.0, damage: 10, knockUp: 1.2
     },
     sweep: {
       id: 'sweep', name: '균사 뿌리 휩쓸기', phase: 1, cdTicks: 180, telegraph: 30,
-      range: 7.0, halfAngleDeg: 60, damage: 7, knock: 2.2, slowTicks: 40
+      range: 10.5, halfAngleDeg: 60, damage: 8, knock: 2.2, slowTicks: 40
     },
     barrage: {
       id: 'barrage', name: '독포자 탄막', phase: 1, cdTicks: 220, telegraph: 30,
-      waves: 3, waveGap: 10, perWave: 12, spreadStepDeg: 15, waveRotDeg: 15,
-      damage: 4, speedPerTick: 11 / 20, range: 11, hitR: 0.9, poisonTicks: 60
+      waves: 3, waveGap: 10, perWave: 14, spreadStepDeg: 360 / 14, waveRotDeg: 360 / 14 / 2,
+      damage: 5, speedPerTick: 15 / 20, range: 16, hitR: 1.0, poisonTicks: 60
     },
     summon: {
       // 2026-12-23 밸런스: 소환 쿨 500 → 760틱(38초, 2페이즈 쿨감 예외) · 동시 유지 상한 4 → 3마리
@@ -100,15 +109,15 @@ global.RpgBossSpore = (function () {
       maxAdds: 3, redSporelings: 2, zombies: 1, addLevel: 18, addHp: 60, addAtk: 5
     },
     quake: {
-      // 반경 24 아레나에 맞춰 비례 확장(×1.71): 2.0~3.8 → 3.4~6.4 · 5.2~7.0 → 8.8~11.8 · 8.4~10.2 → 14.2~17.2
+      // 반경 38 아레나에 맞춰 비례 확장(×1.583): 3.4~6.4 → 5.4~10.1 · 8.8~11.8 → 13.9~18.7 · 14.2~17.2 → 22.5~27.2
       id: 'quake', name: '균사 지진', phase: 2, cdTicks: 280, telegraph: 30, waveGap: 30,
-      rings: [[3.4, 6.4], [8.8, 11.8], [14.2, 17.2]], thickness: 3.0,
-      damage: 8, slowTicks: 40
+      rings: [[5.4, 10.1], [13.9, 18.7], [22.5, 27.2]], thickness: 4.2,
+      damage: 9, slowTicks: 40
     },
     nova: {
-      // 전장(반경 24) 전체 위험 · 청록 안전 구역 3곳 r3.0 (링 반경 13.5 → 중심 간 23.4블록 · 안쪽 16.5 < 24)
+      // 전장(반경 38) 전체 위험 · 청록 안전 구역 3곳 r3.8 (링 반경 21.4 → 중심 간 37.1블록 · 안쪽 17.6 < 38)
       id: 'nova', name: '광역 포자 폭발', phase: 2, cdTicks: 600, telegraph: 50,
-      safeCount: 3, safeR: 3.0, safeRingR: 13.5, damage: 14, poisonTicks: 100
+      safeCount: 3, safeR: 3.8, safeRingR: 21.4, damage: 14, poisonTicks: 100
     }
   }
   // 동시 사용 우선순위 (설계 시트): 광역 폭발 > 지진 > 소환 > 내려찍기 > 휩쓸기 > 탄막
@@ -176,6 +185,71 @@ global.RpgBossSpore = (function () {
     }
   }
 
+  // ── 「보스 던전」 입장 UI · 난이도 · 입장료 · 일일 횟수 ────────────
+  //   UI(보스 던전)는 늪지 입구 포탈(500,38) 밟기/우클릭 또는 /RRPG보스 로 열린다.
+  //   입장하기 → 좌표 저장 → 입장료 차감(자체 지갑 RaksWallet) → kubejs:rrpg_boss (0,64,0) 아레나.
+  var DUNGEON = {
+    title: '보스 던전',
+    bossName: '균사체 공포 기사왕',
+    bossSub: '균사체 심장부',
+    bossKey: 'spore_lord',
+    levelReq: 20,
+    dailyLimit: 2,                   // 하루(Asia/Seoul 날짜) 입장 가능 횟수 — 난이도 합산
+    returnDelayTicks: 80,            // 승리 후 복귀까지 4초
+    diffOrder: ['normal', 'hard'],
+    diffs: {
+      normal: {
+        id: 'normal', name: '보통', en: 'Normal',
+        fee: 31000, hpMult: 1.0, dmgMult: 1.0, rewardMult: 1.0,
+        minPower: 5000, recPower: 6500,
+        hp: 16000, exp: 2640,
+        rewards: [
+          { id: 'kubejs:spore_core', name: '균사체 포자 코어', min: 1, max: 2, chance: 1.0 },
+          { id: 'kubejs:enhance_stone', name: '강화석', min: 8, max: 12, chance: 1.0 },
+          { id: 'kubejs:magic_crystal', name: '마력 결정', min: 1, max: 2, chance: 0.50 },
+          { id: 'kubejs:luck_gem', name: '성공률 보석', min: 1, max: 1, chance: 0.30 },
+          { id: 'kubejs:protect_stone', name: '파괴 방지석', min: 1, max: 1, chance: 0.10 },
+          { id: 'kubejs:mycelia_halberd', name: '균사왕의 도끼창', min: 1, max: 1, chance: 0.15 },
+          { id: 'kubejs:ring_spore_lord', name: '포자군주의 인장', min: 1, max: 1, chance: 0.12 },
+          { id: 'kubejs:necklace_mycelia', name: '균사핵 목걸이', min: 1, max: 1, chance: 0.20 }
+        ]
+      },
+      hard: {
+        id: 'hard', name: '어려움', en: 'Hard',
+        fee: 45000, hpMult: 1.75, dmgMult: 1.35, rewardMult: 1.6,
+        minPower: 7500, recPower: 9000,
+        hp: 28000, exp: 3960,
+        rewards: [
+          { id: 'kubejs:spore_core', name: '균사체 포자 코어', min: 2, max: 4, chance: 1.0 },
+          { id: 'kubejs:enhance_stone', name: '강화석', min: 12, max: 18, chance: 1.0 },
+          { id: 'kubejs:magic_crystal', name: '마력 결정', min: 2, max: 3, chance: 1.0 },
+          { id: 'kubejs:luck_gem', name: '성공률 보석', min: 1, max: 2, chance: 0.55 },
+          { id: 'kubejs:protect_stone', name: '파괴 방지석', min: 1, max: 1, chance: 0.25 },
+          { id: 'kubejs:mycelia_halberd', name: '균사왕의 도끼창', min: 1, max: 1, chance: 0.35 },
+          { id: 'kubejs:ring_spore_lord', name: '포자군주의 인장', min: 1, max: 1, chance: 0.25 },
+          { id: 'kubejs:necklace_mycelia', name: '균사핵 목걸이', min: 1, max: 1, chance: 0.35 }
+        ]
+      }
+    },
+    // 전투력 = 공격력 × 280 + 방어력 × 90 + 레벨 × 60 (반올림)
+    powerW: { atk: 280, def: 90, lvl: 60 }
+  }
+
+  // ── 독자 3D 포탈/장판 (raks_mobs 모드 클라 렌더러) ───────────────
+  //   텍스처: assets/raks_mobs/textures/fx/*.png
+  var FX = {
+    MOD_CLASS: 'com.raks.mobs.client.fx.RaksFx',
+    TEX_PORTAL: 'raks_mobs:textures/fx/portal_vortex.png',
+    TEX_CIRCLE: 'raks_mobs:textures/fx/telegraph_circle.png',
+    TEX_RING: 'raks_mobs:textures/fx/telegraph_ring.png',
+    TEX_CONE: 'raks_mobs:textures/fx/telegraph_cone.png',
+    TEX_LINE: 'raks_mobs:textures/fx/telegraph_line.png',
+    TEX_SHOCK: 'raks_mobs:textures/fx/impact_shockwave.png',
+    // 늪지 보스 입구 포탈(pad) — 바닥 마법진 반경 · 세로 소용돌이 높이
+    padPortal: { r: 2.6, h: 4.4 },
+    exitPortal: { r: 2.2, h: 3.8 }
+  }
+
   // ── 도우미 ──────────────────────────────────────────────────────
   function padSpot() {
     var out = { x: PAD.x, z: PAD.z, r: PAD.r }
@@ -188,14 +262,23 @@ global.RpgBossSpore = (function () {
     return out
   }
   function arenaCenter() {
-    var y = ARENA.y
-    try {
-      if (typeof global !== 'undefined' && global && global.RRPGWorld && global.RRPGWorld.TOP_Y !== undefined) {
-        var ty = Number(global.RRPGWorld.TOP_Y)
-        if (isFinite(ty)) y = ty
-      }
-    } catch (e) {}
-    return { x: ARENA.x, z: ARENA.z, y: y, r: ARENA.r }
+    // 보스 전용 차원은 지표 기준 높이를 따로 두지 않는다 — 항상 ARENA.y (64)
+    return { x: ARENA.x, z: ARENA.z, y: ARENA.y, r: ARENA.r }
+  }
+  function diffOf(id) {
+    var d = DUNGEON.diffs[String(id || '')]
+    return d || DUNGEON.diffs.normal
+  }
+  function powerOf(atk, def, level) {
+    var w = DUNGEON.powerW
+    var v = (Number(atk) || 0) * w.atk + (Number(def) || 0) * w.def + (Number(level) || 0) * w.lvl
+    return Math.max(0, Math.round(v))
+  }
+  function fmtTime(sec) {
+    var s = Math.max(0, Math.floor(Number(sec) || 0))
+    var m = Math.floor(s / 60)
+    var r = s % 60
+    return (m < 10 ? '0' : '') + m + ':' + (r < 10 ? '0' : '') + r
   }
   function inPad(x, z, extra) {
     var p = padSpot()
@@ -234,7 +317,13 @@ global.RpgBossSpore = (function () {
     CH: CH,
     BOSS: BOSS,
     PAD: PAD,
+    PAD_DIM: PAD_DIM,
     ARENA: ARENA,
+    DUNGEON: DUNGEON,
+    FX: FX,
+    diffOf: diffOf,
+    powerOf: powerOf,
+    fmtTime: fmtTime,
     PAT: PAT,
     PRIORITY_P1: PRIORITY_P1,
     PRIORITY_P2: PRIORITY_P2,
