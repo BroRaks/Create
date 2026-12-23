@@ -21,5 +21,40 @@
       "REINFORCEMENT"
     ],
     "result": "deny"
+  },
+  {
+    "mod": [
+      "cataclysm"
+    ],
+    "dimension": [
+      "minecraft:overworld",
+      "minecraft:the_nether",
+      "minecraft:the_end"
+    ],
+    "spawntype": [
+      "NATURAL",
+      "CHUNK_GENERATION",
+      "STRUCTURE",
+      "PATROL"
+    ],
+    "result": "deny"
+  },
+  {
+    "when": "finalize",
+    "mod": [
+      "cataclysm"
+    ],
+    "dimension": [
+      "minecraft:overworld",
+      "minecraft:the_nether",
+      "minecraft:the_end"
+    ],
+    "spawntype": [
+      "NATURAL",
+      "CHUNK_GENERATION",
+      "STRUCTURE",
+      "PATROL"
+    ],
+    "result": "deny"
   }
 ]

@@ -1,4 +1,5 @@
 > ⚠️ **2026-12-23 정리 (최신)** — 이 문서의 몬스터·NPC·탈것 모드 **22개 jar 와 안 쓰는 라이브러리 5개 jar 를 전부 제거**했다. 아래 목록은 2026-12-20 당시 기록이다. 제거 후 RRPG 구역 스폰·자체 버섯 몹 2종·숲 곰·숲 멧돼지는 [rrpg-custom-mobs.md](rrpg-custom-mobs.md) 참고.
+> 다만 **L'Ender's Cataclysm 3.33 은 `pack-builder/split-mods/cataclysm-3.33.jar.part1~3` 조각으로 남아 있어**(1.5.39 핫픽스로 `lionfishapi-3.1.jar` 복원) 2026-12-24 그 구조물·자연 스폰·조합법을 다시 막았다 — **§16**.
 
 # 📦 RPG 모드 21종 + 선행 5종 추가 · 자연 스폰·구조물 차단 (1차 19종 유지 + 2차 잔존 RpgMounts · Remnants: RPG Mobs)
 
@@ -724,3 +725,78 @@ jar 바이트코드(`LevelsConfig`·`Threat`·`MobLeveler`·`Stats`·`RanksConfi
 - `skilltab_qa/run_qa.py` — 기능 122/122 PASS · 실패 2는 구 SkillTab 전용 파일 범위 가드(다른 작업 파일 포함 — 본 작업 무관)
 - `accessory_qa/run_qa.py` — 신규 실패 0 (기존 '스캔 규칙 밖 목록 9종' 1건 유지)
 - `PATCH_NOTES.txt`·`pack/options.txt`·런처 `AppVersion(1.5.5)` 미변경 · 릴리즈/태그 없음.
+
+## 16. Cataclysm 구조물·자연 스폰·조합법 차단 복원 (2026-12-24, main만 · 미릴리즈)
+
+형락님 선택 카드 확정: **"구조물 + 생활 월드 대격변 스폰 다시 차단 (무기·장비는 유지)"** + 추가 지시 **"무기도 만들거나 못얻게"**.
+
+### 16-1. 왜 다시 막았나
+
+- `L'Ender's Cataclysm 1.21.1-3.33.jar` 는 `pack/mods/` 가 아니라 `pack-builder/split-mods/cataclysm-3.33.jar.part1~3` 조각으로 보관돼
+  빌드 때 합쳐진다(1.5.39 핫픽스). 그래서 `34003c2`(모드 22종 제거)가 `pack/mods/`만 정리할 때 cataclysm 구조물 overwrite 11개와
+  기본 월드 스폰 차단 규칙·`BLOCK_NS` 의 `cataclysm` 도 함께 지워졌고, jar 는 남아 구조물이 생활 월드에 그대로 생성되고 있었다.
+- **jar 자체는 삭제하지 않았다** — 형락님이 RRPG 보스/드롭용으로 남길지 73MB 를 아예 뺄지 결정 대기 중. 그래서 아이템 "획득"은
+  구조물·자연 스폰·조합법을 막고, OP `/give`·RRPG 보상 드롭과는 분리해 둔다.
+
+### 16-2. cataclysm-3.33.jar 직접 확인 결과 (구조물·스폰·레시피)
+
+- `data/cataclysm/worldgen/structure_set/` **11개** (구조물 15개를 전부 담고 있음):
+  `abandoned_structures`(abandoned_spire·abandoned_temple·abandoned_village) · `acropolis` · `amethyst_nest` ·
+  `ancient_factory` · `burning_arena` · `cursed_pyramid` · `desert_structures`(desert_temple·desert_site·desert_occupied_village) ·
+  `frosted_prison` · `ruined_citadel` · `soul_black_smith` · `sunken_city`.
+- `data/cataclysm/worldgen/structure/` **15개**: 위 15개 구조물 전부. 그중 14개는 `#cataclysm:has_structure/<name>_biomes` 태그를 쓰고,
+  **`amethyst_nest` 만 바이옴을 직접 `"minecraft:lush_caves"` 로 지정**한다.
+- `data/cataclysm/tags/worldgen/biome/has_structure/` **8개**: `acropolis_biomes` · `ancient_factory_biomes` · `burning_arena_biomes` ·
+  `cursed_pyramid_biomes` · `frosted_prison_biomes` · `ruined_citadel_biomes` · `soul_black_smith_biomes` · `sunken_city_biomes`.
+- `data/cataclysm/neoforge/biome_modifier/` **1개**: `cataclysm_mob_spawns.json` (`type: cataclysm:cataclysm_mob_spawns`).
+- `data/cataclysm/recipe/` **210개**: `minecraft:crafting_shaped` 104 · `minecraft:stonecutting` 72 · `minecraft:crafting_shapeless` 12 ·
+  `minecraft:smithing_transform` 9 · `cataclysm:weapon_fusion` 8 · `minecraft:smelting` 2 · `minecraft:blasting` 2 ·
+  `cataclysm:amethyst_bless` 1. 결과가 `cataclysm:*` 인 것 209개, `minecraft:bone_meal` 1개. 전부 레시피 ID 가 `cataclysm:` 네임스페이스.
+
+### 16-3. 구조물 차단 — `pack/kubejs/data/cataclysm/` (2~3중)
+
+| 경로 | 파일 수 | 내용 |
+|---|---|---|
+| `worldgen/structure_set/*.json` (전 11개) | 11 | 원본에서 `structures` 만 `[]` 로 비우고 `placement`·나머지 키 그대로 |
+| `tags/worldgen/biome/has_structure/*.json` (전 8개) | 8 | `{"replace": true, "values": []}` — 바이옴 태그 비움 |
+| `worldgen/structure/amethyst_nest.json` | 1 | 원본 그대로, `biomes` 만 `"minecraft:lush_caves"` → `[]` |
+
+- **크래시 안전성**: ① `structure_set` 11개는 1.21.1 `StructureSet.CODEC` 의 `structures` 필드(`StructureSelectionEntry.CODEC.listOf()`)에
+  빈 리스트 `[]` 를 넣은 것 — 빈 리스트는 정상 디코드이며, 이 팩과 동일한 방식(원본에서 `structures` 만 `[]`)의 **cataclysm 덮어쓰기 11개가
+  `c524274`(2026-12-20)부터 `34003c2`(2026-12-23)까지 main·배포본 1.5.19~1.5.39 에서 실기로 돌아가며 크래시 0건**이었다(같은 기법의
+  92개 구조물 덮어쓰기 전체 포함). ② `has_structure` 태그는 `"replace": true, "values": []` 로 1.21.1 바이옴 태그 스키마 그대로라
+  크래시 요인이 없고, `structure_set` 을 그대로 유지하므로 `/locate`·다른 데이터의 structure_set 참조도 깨지지 않는다.
+  ③ `amethyst_nest` 구조물 JSON 은 `biomes` 필드(`RegistryCodecs.homogeneousList(Registries.BIOME)`)에 빈 목록 `[]` — 직접 바이옴 목록을
+  쓰는 유일한 구조물이라 태그 비우기만으로는 막히지 않아 함께 덮어썼다.
+- `pack/kubejs/data/` 는 KubeJS 데이터팩으로 같은 경로의 모드 데이터를 덮는다(기존 `kubejs:rrpg` 차원·바닐라 루트 테이블 덮어쓰기와 동일 경로 규칙).
+- 이미 생성된 청크의 구조물은 남는다 — 새 월드·미탐험 청크부터 적용.
+
+### 16-4. 자연 스폰 차단 복원
+
+- `pack/config/incontrol/spawn.json` — 기존 `kubejs:rrpg` 전체 차단 규칙 2개(POSITION·finalize, spawntype 5종)는 그대로 두고,
+  기본 월드 3종(`minecraft:overworld` · `minecraft:the_nether` · `minecraft:the_end`) 대상 `"mod": ["cataclysm"]` ·
+  `NATURAL`·`CHUNK_GENERATION`·`STRUCTURE`·`PATROL` · `"result": "deny"` 규칙 2개(POSITION + `finalize`)를 뒤에 추가 → 규칙 4개.
+- `pack/kubejs/server_scripts/RpgModSpawnBlock_Server_v1.js` — `BLOCK_NS = { 'cataclysm': true }` 복원, 상단·인라인 주석 갱신.
+  기본 월드 3종에서는 `cataclysm:*` 엔티티의 4개 사유만 취소(바닐라·다른 모드는 정상), RRPG 차원·보스 차원(`kubejs:rrpg_boss`)은 모드 무관 전체 차단 유지.
+  `COMMAND`·`SPAWN_EGG`·`SPAWNER`·`MOB_SUMMONED` 등은 그대로 허용(향후 RRPG 보스/던전 소환 가능).
+
+### 16-5. 조합법 전면 제거 — `pack/kubejs/server_scripts/CataclysmRecipeBlock_Server_v1.js` (신규)
+
+- `ServerEvents.recipes` 에서 ① `event.remove({ mod: 'cataclysm' })` — 레시피 ID 네임스페이스 기준이라 바닐라 레시피 타입은 물론
+  `cataclysm:weapon_fusion`·`cataclysm:amethyst_bless` 커스텀 타입까지 210/210 제거. ② `event.remove({ output: /cataclysm:/ })` — 다른 네임스페이스
+  레시피가 `cataclysm:*` 아이템을 결과로 내는 경우까지 안전망(현재 팩 다른 모드 jar 레시피 중 cataclysm 참조 0건).
+- 모드 jar·아이템 자체는 유지(레시피만 제거). `Shop_Server_v12.js` 카탈로그에 cataclysm 항목은 없다(0건).
+
+### 16-6. 검증
+
+- `KJ_PACK=work/Create_catfix/pack/kubejs python3 audit_qa/run_all.py` → **ALL PASS (9/9)**
+- `python3 cataclysm_block_qa/run_qa.py` → **ALL PASS** (아래 항목 전부)
+  - jar 11 structure_set · 15 structure · 8 has_structure 태그 · 1 biome_modifier 전수 대조 — 구조물 15/15 커버리지 100%,
+    structure_set 덮어쓰기 11/11 `structures=[]` 외 원본과 동일, 태그 8/8 `replace:true, values:[]`, `amethyst_nest` `biomes=[]` 외 원본과 동일
+  - `spawn.json` 규칙 4개·`mod` cataclysm·차원 3종·spawntype 4종·enum 17종 대조·RRPG 규칙 5종 유지
+  - `RpgModSpawnBlock_Server_v1.js` QuickJS 단위 테스트 — 기본 월드 3종 cataclysm NATURAL/CHUNK_GENERATION/STRUCTURE/PATROL 차단,
+    COMMAND/SPAWN_EGG/SPAWNER/MOB_SUMMONED/BREEDING 허용, 바닐라·타 모드 허용, RRPG·rrpg_boss 전체 차단, 다른 차원 허용
+  - `CataclysmRecipeBlock_Server_v1.js` QuickJS·정적 검증 — 레시피 210개 100% 커버리지(mod 필터 210/210, output 필터 209개 일치 + 커스텀 9개 포함),
+    `event.remove` 두 필터가 try/catch 안에서 호출되는지
+- 미검증: 이 환경에서 실제 NeoForge 서버를 기동해 새 월드 구조물 미생성·조합법 제거를 눈으로 확인하지는 못했다.
+- `PATCH_NOTES.txt`·태그·`pack/mods`·`pack-builder/split-mods`(cataclysm 조각 포함) 무변경 · 릴리즈 없음.

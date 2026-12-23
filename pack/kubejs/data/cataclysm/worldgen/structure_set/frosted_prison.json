@@ -1,0 +1,13 @@
+{
+  "placement": {
+    "salt": 5872139439,
+    "separation": 50,
+    "spacing": 80,
+    "super_exclusion_zone": {
+      "chunk_count": 10,
+      "other_set": "#cataclysm:frosted_prison_avoid"
+    },
+    "type": "cataclysm:cataclysm_random_spread"
+  },
+  "structures": []
+}
