@@ -13,13 +13,13 @@ import net.minecraft.world.entity.ai.goal.LookAtPlayerGoal;
 import net.minecraft.world.entity.ai.goal.MeleeAttackGoal;
 import net.minecraft.world.entity.ai.goal.RandomLookAroundGoal;
 import net.minecraft.world.entity.ai.goal.WaterAvoidingRandomStrollGoal;
-import net.minecraft.world.entity.ai.goal.target.NearestAttackableTargetGoal;
+import net.minecraft.world.entity.ai.goal.target.HurtByTargetGoal;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import software.bernie.geckolib.animation.AnimatableManager;
 import software.bernie.geckolib.animation.AnimationController;
 
-/** 갈색 포자쟁이 — 소형 포자 근접 몹. 플레이어 선공. */
+/** 갈색 포자쟁이 — 소형 포자 근접 몹. 중립(먼저 공격하지 않고, 맞으면 때린 상대만 반격). */
 public class BrownSporeling extends RakMob {
     public BrownSporeling(EntityType<? extends BrownSporeling> type, Level level) {
         super(type, level);
@@ -41,7 +41,8 @@ public class BrownSporeling extends RakMob {
         this.goalSelector.addGoal(4, new WaterAvoidingRandomStrollGoal(this, 1.0D));
         this.goalSelector.addGoal(5, new LookAtPlayerGoal(this, Player.class, 8.0F));
         this.goalSelector.addGoal(6, new RandomLookAroundGoal(this));
-        this.targetSelector.addGoal(1, new NearestAttackableTargetGoal<>(this, Player.class, true));
+        // 중립 — 먼저 공격하지 않는다. 나를 때린 상대에게만 반격.
+        this.targetSelector.addGoal(1, new HurtByTargetGoal(this));
     }
 
     @Override

@@ -24,7 +24,7 @@ import java.lang.reflect.Field;
 /**
  * raks_mobs — RRPG 전용 독자 몹 5종 (NeoForge 1.21.1 + GeckoLib 4.9.6).
  *
- *   raks_mobs:brown_sporeling  갈색 포자쟁이 (소형 · 선공)
+ *   raks_mobs:brown_sporeling  갈색 포자쟁이 (소형 · 중립/반격)
  *   raks_mobs:red_sporeling    붉은 포자쟁이 (중형 독버섯 · 선공)
  *   raks_mobs:forest_bear      숲 곰 (대형 야수 · 중립/반격)
  *   raks_mobs:forest_boar      숲 멧돼지 (돌진형 야수 · 선공)
@@ -71,7 +71,7 @@ public class RaksMobs {
     public static final DeferredHolder<EntityType<?>, EntityType<SporeLord>> SPORE_LORD =
             ENTITY_TYPES.register("spore_lord", () -> EntityType.Builder
                     .of(SporeLord::new, MobCategory.MONSTER)
-                    .sized(3.0F, 4.5F)
+                    .sized(3.5F, 5.8F)
                     .clientTrackingRange(16)
                     .build("raks_mobs:spore_lord"));
 

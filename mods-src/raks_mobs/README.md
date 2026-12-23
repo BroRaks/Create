@@ -2,11 +2,11 @@
 
 | 엔티티 ID | 이름 | 히트박스 | 특징 |
 |---|---|---|---|
-| `raks_mobs:brown_sporeling` | 갈색 포자쟁이 | 0.65 × 0.95 | 소형 포자 근접 몹 · 플레이어 선공 |
+| `raks_mobs:brown_sporeling` | 갈색 포자쟁이 | 0.65 × 0.95 | 소형 포자 근접 몹 · 중립/반격(맞으면 때린 상대만 반격) |
 | `raks_mobs:red_sporeling` | 붉은 포자쟁이 | 0.90 × 1.45 | 중형 독버섯 몹 · 플레이어 선공 + 독 부여 |
 | `raks_mobs:forest_bear` | 숲 곰 | 1.10 × 1.80 | 대형 야수 · 중립(맞으면 반격) |
 | `raks_mobs:forest_boar` | 숲 멧돼지 | 1.00 × 1.30 | 돌진형 야수 · 선공 (`BoarChargeGoal`) |
-| `raks_mobs:spore_lord` | 균사체 포자 군주 | 3.00 × 4.50 | 거대 보스 · `Player.class` 전용 타겟 · MAX_HEALTH 16,000 · 「균사체 공포 기사왕」 |
+| `raks_mobs:spore_lord` | 균사체 포자 군주 | 3.50 × 5.80 | 거대 보스 · `Player.class` 전용 타겟 · MAX_HEALTH 16,000 · 넉백 완전 면역 · 「균사체 공포 기사왕」 |
 
 - 5종 모두 `Monster` 상속 + `GeoEntity` (바닐라 껍데기 0%). 사운드는 25종 전부 자체 합성 OGG (좀비·피글린·철골렘 소리 0%).
 - **하이디테일 3D 리뉴얼 (2026-12-24)**: 5종 전부 GeckoLib 3D 큐브 모델을 전면 재조각하고 면별 UV(`uv`/`uv_size`) 아틀라스 · `256×256`~`512×512` 입체 음영 도트 텍스처 · 발광 `_glowmask.png` 레이어를 적용했다. `RaksMobsClient` 의 모든 렌더러에 `AutoGlowingGeoLayer` 가 붙어 눈·포자·코어·룬·아가미가 어둠 속에서도 빛난다.

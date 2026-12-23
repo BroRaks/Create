@@ -24,7 +24,8 @@ import software.bernie.geckolib.animation.AnimationController;
  * 균사체 포자 군주 — 거대 독버섯 보스.
  *  · 타겟은 오직 Player.class (NearestAttackableTargetGoal&lt;Player&gt; 하나만).
  *    소환수(red/brown sporeling)·다른 몬스터·중립 동물은 절대 공격하지 않는다.
- *  · MAX_HEALTH 16000.0 (RaksMobs 에서 RangedAttribute 상한 확장) · 전용 히트박스 3.0 × 4.5.
+ *  · MAX_HEALTH 16000.0 (RaksMobs 에서 RangedAttribute 상한 확장) · 전용 히트박스 3.5 × 5.8.
+ *  · 넉백 완전 면역(KNOCKBACK_RESISTANCE 1.0 + knockback() no-op) — 어떤 공격으로도 밀려나지 않는다.
  */
 public class SporeLord extends RakMob {
     public SporeLord(EntityType<? extends SporeLord> type, Level level) {
@@ -42,7 +43,7 @@ public class SporeLord extends RakMob {
                 .add(Attributes.MAX_HEALTH, 16000.0D)
                 .add(Attributes.ATTACK_DAMAGE, 30.0D)
                 .add(Attributes.ARMOR, 4.0D)
-                .add(Attributes.KNOCKBACK_RESISTANCE, 0.8D)
+                .add(Attributes.KNOCKBACK_RESISTANCE, 1.0D)
                 .add(Attributes.MOVEMENT_SPEED, 0.20D)
                 .add(Attributes.FOLLOW_RANGE, 48.0D)
                 .add(Attributes.ATTACK_KNOCKBACK, 2.0D)
@@ -64,6 +65,12 @@ public class SporeLord extends RakMob {
         controllers.add(new AnimationController<>(this, "main", 6, RakMob::animState)
                 .triggerableAnim("attack", ATTACK)
                 .receiveTriggeredAnimations());
+    }
+
+    // ── 넉백 완전 면역: 평타·화살·넉백 인챈트·스킬 등 어떤 경로로도 밀려나지 않는다 ──
+    @Override
+    public void knockback(double strength, double x, double z) {
+        // no-op — 보스는 넉백을 받지 않는다.
     }
 
     // ── 방어적 보강: 어떤 경로로도 Player 외 타겟을 잡지 못하게 ──
