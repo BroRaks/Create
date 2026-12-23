@@ -6,7 +6,7 @@
 //
 // ── 무엇을 하나 ──────────────────────────────────────────────────
 //   1) 아레나 「균사체 심장부」 — 외해 (1600, 40) · 균사체 바닥 반경 24(지름 49) · 낙사 방지 석재 테두리+배리어 · 중앙 균사 심장 ·
-//      거대 버섯 6그루 · 남쪽 퇴장 포탈. 처음 입장할 때 자동 생성한다(forceload 포함).
+//      거대 버섯 6그루 · 남쪽 퇴장 포탈(보스 처치 전 잠금 · 처치 직후 개방). 처음 입장할 때 자동 생성한다(forceload 포함).
 //   2) 늪지 보스 텔포진 (500, 38) — 반경 4.5 안에 0.5초 서 있거나 우클릭하면
 //      파티원(16블록 안 · RRPG)과 함께 아레나로 입장한다.
 //   3) 보스 소환 — raks_mobs:spore_lord (GeckoLib 「균사체 공포 기사왕」) + CustomName 없음(언어 이름) + CustomNameVisible:0b + 태그 rrpg_boss·rrpg_boss_spore
@@ -70,6 +70,8 @@
   var BK_MAX = 'raks_boss_max_hp'
   var PENDING_FINISH = null      // bossHp <= 0 → 다음 틱에 확정 처치(보상+kill)
   var FINISH_KILLING = false     // 확정 처치용 hurt 는 beforeHurt 가 막지 않는다
+  // 퇴장 포탈 잠금 표시(바닥 블록 어둡게/원래대로) — null = 아직 동기화 전
+  var EXIT_VIS_LOCKED = null
   var OVERFLOW_RATIO = {}        // 실제 HP(1024) 초과 한 방 피해의 가상 피해 환산 비율
   // ── 보스방 1파티 독점 락 ───────────────────────────────────────
   //   같은 종류 보스(spore_lord)는 동시에 한 파티(또는 솔플 1인)만 입장 가능.
@@ -1052,6 +1054,7 @@
       baseY: base
     }
     if (ROOM_LOCK) ROOM_LOCK.diff = def.id
+    syncExitPortalVisual(server)   // 전투 시작 → 퇴장 포탈 잠금 표시
     bossbarStart(server, [], hpMax)
     refreshParticipants(server)
     purgeArenaJunk(server)
@@ -1666,6 +1669,52 @@
     if (hp <= B.hp * B.phase2Ratio) enterPhase2(server)
   }
 
+  // ── 퇴장 포탈 잠금 — 보스 클리어 전에는 잠기고, 처치 직후 열린다 ──────
+  //   잠금: 전투 중(FIGHT) 또는 보스 소환 대기(PENDING_SPAWN_AT) — 밟거나 우클릭해도 복귀하지 않고
+  //         액션바 안내만 · 포탈 바닥(발광석·자수정)을 어두운 블록으로 바꿔 잠금 표시.
+  //   개방: 보스 처치(finishVictory) · 전멸 · 시간 초과 · 이탈 · 정리 · 서버 재시작.
+  //   중간 포기(/RRPG보스 나가기)는 잠금과 무관하게 기존처럼 입장 좌표로 즉시 복귀한다.
+  function exitPortalLocked() {
+    return !!FIGHT || PENDING_SPAWN_AT >= 0
+  }
+  function exitPortalDeny(p) {
+    if (!p) return
+    actionBar(p, '§c[퇴장 포탈] §f보스를 처치하면 퇴장 포탈이 열립니다! (포기: /RRPG보스 나가기)')
+  }
+  function setExitPortalVisual(server, locked) {
+    var level = server ? server.getLevel(DIM) : null
+    if (!level) return false
+    var ox = AX + A.exit.dx
+    var oz = AZ + A.exit.dz
+    var ddx, ddz, rr, id
+    for (ddx = -2; ddx <= 2; ddx++) {
+      for (ddz = -2; ddz <= 2; ddz++) {
+        rr = Math.sqrt(ddx * ddx + ddz * ddz)
+        if (rr < 0.8) id = locked ? 'minecraft:crying_obsidian' : 'minecraft:glowstone'
+        else if (rr < 1.6) id = locked ? 'minecraft:polished_blackstone' : 'minecraft:amethyst_block'
+        else continue
+        setBlock(level, ox + ddx, AY, oz + ddz, id)
+      }
+    }
+    return true
+  }
+  function syncExitPortalVisual(server) {
+    var locked = exitPortalLocked()
+    if (EXIT_VIS_LOCKED === locked) return false
+    if (!setExitPortalVisual(server, locked)) return false
+    EXIT_VIS_LOCKED = locked
+    return true
+  }
+  function tryExitPortal(server, p, extra) {
+    if (!p) return false
+    if (entityDimId(p) !== DIM) return false
+    if (!S.inExit(p.x, p.z, extra || 0)) return false
+    if (exitPortalLocked()) { exitPortalDeny(p); return false }
+    tpToPad(server, p)
+    actionBar(p, '§b[퇴장] §f입장했던 자리로 복귀했습니다.')
+    return true
+  }
+
   // ── 전투 틱 ────────────────────────────────────────────────────
   function tickExitPortal(server) {
     var players = playersOf(server)
@@ -1675,8 +1724,7 @@
       if (entityDimId(p) !== DIM) continue
       if (!alive(p)) continue
       if (!S.inExit(p.x, p.z, 0)) continue
-      tpToPad(server, p)
-      actionBar(p, '§b[퇴장] §f입장했던 자리로 복귀했습니다.')
+      tryExitPortal(server, p, 0)
     }
   }
   function tickFight(server) {
@@ -1816,7 +1864,7 @@
       tell(p, '§d§l══════ 균사체 포자 군주 처치 ══════')
       if (isFirst) tell(p, '§6[첫 처치 확정 보상] §f' + txt)
       else tell(p, '§f보상: ' + txt)
-      actionBar(p, '§d[균사체 포자 군주] §f처치 완료! 잠시 후 입장했던 자리로 복귀합니다.')
+      actionBar(p, '§d[균사체 포자 군주] §f처치 완료! §b퇴장 포탈이 열렸습니다! §7잠시 후 입장했던 자리로 복귀합니다.')
       fxTo(p, { act: 'victory', title: '균사체 포자 군주 처치', sub: '4구역 늪지 보스 격파 · ' + (S.diffOf(diffId).name), color: 0xFFD36A })
     }
     if (isFirst && winners.length > 0) {
@@ -1835,6 +1883,8 @@
     for (i = 0; i < winners.length; i++) names.push(nameOf(winners[i]))
     if (names.length > 0) RETURN_QUEUE.push({ atTick: TICK + D.returnDelayTicks, names: names })
     FIGHT = null
+    PENDING_SPAWN_AT = -1
+    syncExitPortalVisual(server)   // 보스 처치 직후 퇴장 포탈 개방
     COOLDOWN_UNTIL = TICK + B.cooldownTicks
     LAST_END = { reason: 'victory', tick: TICK, at: Date.now() }
     releaseLock('victory')
@@ -1869,6 +1919,8 @@
     } else if (reason === 'timeout_keep') {
       // OP 정리 아님 — 메시지 없음
     }
+    PENDING_SPAWN_AT = -1
+    syncExitPortalVisual(server)   // 전투 종료(시간 초과·전멸·이탈) → 퇴장 포탈 원상 복구
     COOLDOWN_UNTIL = TICK + B.cooldownTicks
     LAST_END = { reason: String(reason), tick: TICK, at: Date.now() }
     releaseLock('end:' + String(reason))
@@ -1883,6 +1935,7 @@
     ENTRY_POS = {}
     ROOM_LOCK = null
     UI_WATCH = {}
+    syncExitPortalVisual(server)   // 정리 → 퇴장 포탈 개방 상태로 복구
     var level = server ? server.getLevel(DIM) : null
     var n = 0
     if (level) {
@@ -2094,6 +2147,7 @@
       try { q.sendData(CH_UI, { act: 'close' }) } catch (eCl) {}
     }
     if (!FIGHT && PENDING_SPAWN_AT < 0) PENDING_SPAWN_AT = TICK + 20
+    syncExitPortalVisual(server)   // 입장 즉시 보스 클리어 전까지 퇴장 포탈 잠금
     try { broadcastUi(server) } catch (eBc) {}
     return true
   }
@@ -2127,8 +2181,7 @@
           PAD_DWELL[u] = 0
         }
       } else if (pdim === DIM && S.inExit(p.x, p.z, 0)) {
-        tpToPad(server, p)
-        actionBar(p, '§b[퇴장] §f입장했던 자리로 복귀했습니다.')
+        tryExitPortal(server, p, 0)
       }
     }
   }
@@ -2473,8 +2526,10 @@
         ROOM_LOCK = null        // 서버 재시작 → 보스방 락 자동 해제
         UI_WATCH = {}
         LAST_CLOCK_SEC = -1
+        EXIT_VIS_LOCKED = null
         // 재시작 시 구버전 아레나를 새 r38 · 보스 전용 차원 아레나로 자동 생성
         safe('loaded_arena', function () { ensureArena(server) })
+        safe('loaded_exitportal', function () { syncExitPortalVisual(server) })
       } catch (eL) { warnOnce('loaded', eL) }
     })
   } catch (eRegLoaded) { console.error(TAG + ' ServerEvents.loaded 등록 실패: ' + eRegLoaded) }
@@ -2685,8 +2740,7 @@
         } else if (pdim === DIM && S.inExit(p.x, p.z, 0.5)) {
           var srv2 = null
           try { srv2 = p.server } catch (e2) {}
-          tpToPad(srv2, p)
-          actionBar(p, '§b[퇴장] §f입장했던 자리로 복귀했습니다.')
+          tryExitPortal(srv2, p, 0.5)
         }
       } catch (eB) { warnOnce('rightclick', eB) }
     })
@@ -2867,6 +2921,9 @@
     enterPhase2: enterPhase2,
     endFight: endFight,
     finishVictory: finishVictory,
+    exitPortalLocked: exitPortalLocked,
+    tryExitPortal: tryExitPortal,
+    syncExitPortalVisual: syncExitPortalVisual,
     cleanupAll: cleanupAll,
     rollRewards: rollRewards,
     ensureBossStats: ensureBossStats,
