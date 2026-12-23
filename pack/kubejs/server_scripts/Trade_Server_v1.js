@@ -24,7 +24,7 @@
 //      접속이 끊긴 사람의 아이템은 '돌려줄 목록'에 저장해 두었다가 다음 접속 때 준다.
 //
 //  필요: startup_scripts/TradeAuction_Shared_v1.js · client_scripts/Trade_Client_v1.js
-//        Create: Numismatics (화폐 `원`)
+//        자체 '원' 지갑 global['RaksWallet'] (2026-12-23 Numismatics 제거)
 // ══════════════════════════════════════════════════════════════════════
 (function () {
   var TA = global.TradeAuction
@@ -160,183 +160,72 @@
   }
 
   // ══════════════════════════════════════════════════════════════
-  // 1. 화폐 — Create: Numismatics 계좌
-  //    (상점 파일과 독립. 같은 모드 API 를 이 파일 안에서 다시 구현한다)
+  // 1. 화폐 — 자체 '원' 지갑 (global['RaksWallet'] · server.persistentData)
+  //    2026-12-23: Create: Numismatics 제거에 따라 지갑으로 전환.
   // ══════════════════════════════════════════════════════════════
-  var NJ = {
-    numismatics: null,
-    bankType: null,
-    reasonHolder: null,
-    bank: null,
-    tried: false,
-    lastTry: 0,
-    cache: {},
-    ready: false,
-    warns: {}
+  function walletObj() {
+    try { return (typeof global !== 'undefined' && global) ? global['RaksWallet'] : null } catch (e) { return null }
   }
 
-  function njLoad(path) {
-    try { return Java.loadClass(path) } catch (e) { return null }
-  }
-
-  function njInit() {
-    if (NJ.tried && NJ.bank && NJ.bankType && NJ.reasonHolder) return
-    // 실패를 영구히 래치하지 않는다 — 월드 로드 전 BANK 가 비어 있어도 5초 뒤 다시 연결을 시도한다
-    var now = nowMs()
-    if (NJ.tried && (now - NJ.lastTry) < 5000) return
-    NJ.tried = true
-    NJ.lastTry = now
-    NJ.numismatics = njLoad('dev.ithundxr.createnumismatics.Numismatics')
-    NJ.bankType = njLoad('dev.ithundxr.createnumismatics.content.backend.BankAccount$Type')
-    NJ.reasonHolder = njLoad('dev.ithundxr.createnumismatics.content.backend.ReasonHolder')
-    try {
-      if (NJ.numismatics) NJ.bank = NJ.numismatics.BANK
-    } catch (e) { NJ.bank = null }
-    NJ.ready = Boolean(NJ.bank && NJ.bankType && NJ.reasonHolder)
-    if (!NJ.ready) {
-      njWarn('njinit', '[거래] Create: Numismatics 은행을 연결하지 못했습니다 — 송금 기능이 잠깁니다. (아이템 거래는 가능, 5초 뒤 재시도)')
-    }
-  }
-
-  function njWarn(key, text) {
-    var now = nowMs()
-    var last = NJ.warns[key] || 0
-    if (last && (now - last) < 300000) return
-    NJ.warns[key] = now
-    console.error(text)
-  }
-
-  // 계좌 찾기: BANK.getAccount(uuid) → accounts.get(uuid) → 저장 데이터
-  function accountOf(p) {
-    njInit()
-    if (!NJ.bank || !p) return null
-    var uuid = null
-    try { uuid = p.uuid } catch (e) { uuid = null }
-    if (!uuid) return null
-    var key = String(uuid)
-    if (NJ.cache[key]) {
-      // 캐시된 계좌가 죽었으면(월드 재로드 등) 버리고 다시 찾는다
-      try { NJ.cache[key].getBalance(); return NJ.cache[key] } catch (eC) { delete NJ.cache[key] }
-    }
-    var acct = null
-    try { acct = NJ.bank.getAccount(uuid) } catch (e1) { acct = null }
-    if (!acct) {
-      try {
-        var m = NJ.bank.accounts
-        if (m && typeof m.get === 'function') acct = m.get(uuid)
-      } catch (e2) { acct = null }
-    }
-    if (!acct) {
-      try {
-        var srv = serverOf(p)
-        var sd = njLoad('dev.ithundxr.createnumismatics.content.backend.BankSavedData')
-        if (srv && sd) {
-          var data = sd.load(srv)
-          if (data) {
-            var acc = data.getAccounts()
-            if (acc && typeof acc.get === 'function') acct = acc.get(uuid)
-          }
-        }
-      } catch (e3) { acct = null }
-    }
-    if (!acct) {
-      try {
-        var t = NJ.bankType ? NJ.bankType.PLAYER : null
-        if (t) acct = NJ.bank.getOrCreateAccount(uuid, t)
-      } catch (e4) { acct = null }
-    }
-    if (acct) NJ.cache[key] = acct
-    return acct
+  function walletCtx(p) {
+    if (!p) return null
+    var W = walletObj()
+    if (!W || !W.srv || typeof W.srv.getBalance !== 'function') return null
+    var srv = serverOf(p)
+    var u = ''
+    try { u = String(p.uuid) } catch (e) { u = '' }
+    if (!srv || !u) return null
+    return { W: W, srv: srv, uuid: u }
   }
 
   function balanceOf(p) {
-    var acct = accountOf(p)
-    if (!acct) return -1
-    try { return Math.floor(Number(acct.getBalance())) } catch (e) { return -1 }
-  }
-
-  function njDirty() {
-    try { if (NJ.bank) NJ.bank.markBankDirty() } catch (e) {}
-  }
-
-  function acctBalance(acct) {
+    var c = walletCtx(p)
+    if (!c) return -1
     try {
-      var n = Number(acct.getBalance())
-      return isFinite(n) ? Math.floor(n) : -1
+      var b = Math.floor(Number(c.W.getBalance(c.srv, c.uuid)))
+      return isNaN(b) ? -1 : b
     } catch (e) { return -1 }
   }
 
-  // 입금 — 반환값이 없는 API 라 전후 잔액 변화가 정확히 amt 일 때만 성공으로 본다.
-  // 실제 늘어난 금액(delta)을 함께 돌려줘, 부분 입금이면 저널이 그만큼만 되돌린다.
+  // 입금 — 성공하면 실제로 늘어난 금액 delta 와 함께 { ok:true, delta }. 실패는 { ok:false, delta:0 }.
   function depositExact(p, amount) {
     var amt = Math.floor(Number(amount) || 0)
     if (!(amt > 0)) return { ok: true, delta: 0 }
-    var acct = accountOf(p)
-    if (!acct) {
-      njWarn('noacct', '[거래] 계좌를 찾지 못해 입금할 수 없습니다. (' + playerName(p) + ')')
+    var c = walletCtx(p)
+    if (!c) {
+      console.error('[거래] 지갑을 찾지 못해 입금할 수 없습니다. (' + playerName(p) + ')')
       return { ok: false, delta: 0 }
     }
-    var before = acctBalance(acct)
-    if (before < 0) return { ok: false, delta: 0 }
-    try { acct.deposit(amt) } catch (e) {
-      njWarn('deposit', '[거래] deposit 실패 → ' + e)
+    try {
+      var res = c.W.deposit(c.srv, c.uuid, amt)
+      if (res && res.ok) return { ok: true, delta: Math.floor(Number(res.added) || 0) }
+    } catch (e) {
+      console.error('[거래] 입금 실패 (' + playerName(p) + '): ' + e)
     }
-    var after = acctBalance(acct)
-    var delta = (after < 0) ? 0 : (after - before)
-    if (delta === amt) { njDirty(); return { ok: true, delta: delta } }
-    if (delta === 0 && after >= 0) {
-      // 잔액이 전혀 안 변했음이 확인됐을 때만 한 번 더 시도한다 (이중 입금 불가)
-      try { acct.deposit(amt) } catch (e2) {}
-      after = acctBalance(acct)
-      delta = (after < 0) ? 0 : (after - before)
-      if (delta === amt) { njDirty(); return { ok: true, delta: delta } }
-    }
-    njWarn('depositdelta', '[거래] 입금 잔액 변화 불일치 (' + playerName(p) + ', 기대 +' + amt + ' 실제 +' + delta + ')')
-    if (delta > 0) njDirty()
-    return { ok: false, delta: Math.max(0, delta) }
+    return { ok: false, delta: 0 }
   }
 
   function depositMoney(p, amount) {
     return depositExact(p, amount).ok
   }
 
-  // 출금 — 팩에 든 CreateNumismatics 1.1.0 의 실제 서명은 deduct(int, ReasonHolder) 하나뿐이다.
-  // 다른 서명으로 재시도하면 '실행됐는데 false' 인 경우 이중 차감이 되므로 절대 재시도하지 않고,
-  // 반환값과 전후 잔액 변화(-amt)가 모두 맞을 때만 성공으로 본다.
+  // 출금 — 지갑은 한 번의 쓰기로 차감하므로 부분 차감·과다 차감이 없다.
   function deductMoney(p, amount) {
     var amt = Math.floor(Number(amount) || 0)
     if (!(amt > 0)) return true
-    njInit()
-    if (!NJ.reasonHolder) {
-      njWarn('noreason', '[거래] ReasonHolder 를 불러오지 못해 출금할 수 없습니다.')
-      return false
+    var c = walletCtx(p)
+    if (!c) return false
+    try {
+      var res = c.W.deduct(c.srv, c.uuid, amt)
+      if (res && res.ok) return true
+      if (res && res.reason === 'insufficient') return false
+      console.error('[거래] 출금 실패 (' + playerName(p) + ', ' + amt + '원, ' + (res ? res.reason : '응답없음') + ')')
+    } catch (e) {
+      console.error('[거래] 출금 예외 (' + playerName(p) + ', ' + amt + '원): ' + e)
     }
-    var acct = accountOf(p)
-    if (!acct) return false
-    var before = acctBalance(acct)
-    if (before < amt) return false
-    var res = null
-    var threw = null
-    try { res = acct.deduct(amt, NJ.reasonHolder.IGNORED) } catch (e) { threw = e }
-    var after = acctBalance(acct)
-    var delta = (after < 0) ? 0 : (before - after)
-    if (delta === amt) { njDirty(); return true }
-    if (delta > amt) {
-      // 과다 차감 — 초과분만 되돌리고 성공으로 본다
-      console.error('[거래] 과다 차감 감지 (' + playerName(p) + ', 기대 ' + amt + ' 실제 ' + delta + ') — 초과분 환불')
-      depositMoney(p, delta - amt)
-      njDirty()
-      return true
-    }
-    if (delta > 0) {
-      // 부분 차감 — 그만큼 되돌려 원상 복구한 뒤 실패로 본다
-      console.error('[거래] 부분 차감 감지 (' + playerName(p) + ', 기대 ' + amt + ' 실제 ' + delta + ') — 전액 환불')
-      if (!depositMoney(p, delta)) console.error('[거래] 부분 차감 환불 실패 — ' + playerName(p) + ' ' + delta + '원')
-      return false
-    }
-    njWarn('deduct', '[거래] 출금 실패 (' + playerName(p) + ', ' + amt + '원, 반환=' + res + (threw ? ', 예외=' + threw : '') + ')')
     return false
   }
+
 
   // ══════════════════════════════════════════════════════════════
   // 2. 아이템 인벤토리 도구

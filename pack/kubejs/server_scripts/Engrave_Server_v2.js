@@ -468,112 +468,79 @@
     return { ok: false, taken: 0 }
   }
 
-  // ── 은행 (Numismatics) — 단일 서명 차감 + 잔액 델타 검증, UUID 캐시 ──
-  var BANK = { bank: null, saved: null, acctType: null, reason: null, cache: {} }
+  // ── 지갑 (global['RaksWallet'] · server.persistentData) ──
+  //   2026-12-23: Create: Numismatics 제거에 따라 자체 '원' 지갑으로 전환.
+  //   차감·입금 모두 한 번의 지갑 쓰기로 처리되므로 부분 차감/과입금이 생기지 않는다.
+  function walletObj() {
+    try { return (typeof global !== 'undefined' && global) ? global['RaksWallet'] : null } catch (e) { return null }
+  }
 
-  function bankInit() {
-    if (!BANK.bank) {
-      try { BANK.bank = Java.loadClass('dev.ithundxr.createnumismatics.Numismatics').BANK } catch (e) { BANK.bank = null }
-    }
-    if (!BANK.saved) {
-      try { BANK.saved = Java.loadClass('dev.ithundxr.createnumismatics.content.backend.BankSavedData') } catch (e1) { BANK.saved = null }
-    }
-    if (!BANK.acctType) {
-      try { BANK.acctType = Java.loadClass('dev.ithundxr.createnumismatics.content.backend.BankAccount$Type') } catch (e2) { BANK.acctType = null }
-    }
-    if (!BANK.reason) {
-      try { BANK.reason = Java.loadClass('dev.ithundxr.createnumismatics.content.backend.ReasonHolder') } catch (e3) { BANK.reason = null }
-    }
-    return !!BANK.bank
+  function walletUsable() {
+    var W = walletObj()
+    return !!(W && W.srv && typeof W.srv.deduct === 'function')
   }
 
   function bankDeductUsable() {
-    if (!bankInit() || !BANK.reason) return false
-    try { return !!BANK.reason.IGNORED } catch (e) { return false }
+    return walletUsable()
   }
 
-  function accountOf(player) {
-    if (!bankInit()) return null
-    var u = uuidOf(player)
-    var uuid = uuidObjOf(player)
-    if (!u || !uuid) return null
-    var cached = BANK.cache[u]
-    if (cached) return cached
-    var acct = null
-    try { acct = BANK.bank.getAccount(player) } catch (e1) {}
-    if (!acct) { try { acct = BANK.bank.getAccount(uuid) } catch (e2) {} }
-    if (!acct) { try { acct = BANK.bank.accounts.get(uuid) } catch (e3) {} }
-    if (!acct && BANK.saved) {
-      try { acct = BANK.saved.load(serverOf(player)).getAccounts().get(uuid) } catch (e4) {}
-    }
-    if (!acct && BANK.acctType) {
-      try { acct = BANK.bank.getOrCreateAccount(uuid, BANK.acctType.PLAYER) } catch (e5) {}
-    }
-    if (acct) BANK.cache[u] = acct // null 은 캐싱하지 않는다
-    return acct || null
+  function walletCtx(player) {
+    if (!player) return null
+    var W = walletObj()
+    if (!W) return null
+    var u = ''
+    var srv = null
+    try { u = String(uuidOf(player) || '') } catch (e1) { u = '' }
+    try { srv = serverOf(player) } catch (e2) { srv = null }
+    if (!u || !srv) return null
+    return { W: W, srv: srv, uuid: u }
   }
 
-  function evictAccount(player) {
-    var u = uuidOf(player)
-    if (u) delete BANK.cache[u]
-  }
+  // 예전 계좌 캐시를 비우던 자리 — 지갑은 캐시가 없어 할 일이 없다(호출 호환용)
+  function evictAccount(player) {}
 
   function balanceOf(player) {
-    for (var attempt = 0; attempt < 2; attempt++) {
-      var a = accountOf(player)
-      if (!a) return { ok: false, balance: -1 }
-      try {
-        var b = Math.floor(Number(a.getBalance()))
-        if (!isNaN(b) && b >= 0) return { ok: true, balance: b }
-      } catch (e) {}
-      evictAccount(player)
-    }
+    var c = walletCtx(player)
+    if (!c || !c.W.srv || typeof c.W.srv.getBalance !== 'function') return { ok: false, balance: -1 }
+    try {
+      var b = Math.floor(Number(c.W.getBalance(c.srv, c.uuid)))
+      if (!isNaN(b) && b >= 0) return { ok: true, balance: b }
+    } catch (e) {}
     return { ok: false, balance: -1 }
   }
 
-  // 단일 서명 deduct(int, ReasonHolder.IGNORED) 만 호출하고 델타로 검증.
+  // amount 를 차감. 성공하면 정확히 amount 만 빠진다. 반환: { ok, deducted }
   function deductBankExact(player, amount) {
     var need = Math.floor(Number(amount) || 0)
     if (need <= 0) return { ok: true, deducted: 0 }
-    if (!bankDeductUsable()) return { ok: false, deducted: 0 }
-    var before = balanceOf(player)
-    if (!before.ok || before.balance < need) return { ok: false, deducted: 0 }
-    var a = accountOf(player)
-    if (!a) return { ok: false, deducted: 0 }
-    try { a.deduct(need, BANK.reason.IGNORED) } catch (e) {
-      try { console.error('[Engrave] 은행 차감 예외 (델타로 검증): ' + e) } catch (eLog) {}
-    }
-    var after = balanceOf(player)
-    if (!after.ok) {
-      try { console.error('[Engrave] 차감 후 잔액을 읽지 못했습니다 uuid=' + uuidOf(player) + ' amount=' + need) } catch (eLog2) {}
+    var c = walletCtx(player)
+    if (!c || !walletUsable()) return { ok: false, deducted: 0 }
+    var res = null
+    try { res = c.W.deduct(c.srv, c.uuid, need) } catch (e) {
+      try { console.error('[Engrave] 지갑 차감 예외: ' + e) } catch (eLog) {}
       return { ok: false, deducted: 0, unknown: true }
     }
-    var deducted = before.balance - after.balance
-    if (deducted === need) return { ok: true, deducted: deducted }
-    return { ok: false, deducted: deducted > 0 ? deducted : 0 }
+    if (res && res.ok) return { ok: true, deducted: Math.floor(Number(res.deducted) || need) }
+    return { ok: false, deducted: 0 }
   }
 
-  // 입금도 델타 검증. 부분 입금이면 남은 양만 다시 넣는다.
+  // amount 를 입금. 반환: { ok, deposited }
   function depositBankExact(player, amount) {
     var want = Math.floor(Number(amount) || 0)
     if (want <= 0) return { ok: true, deposited: 0 }
-    var deposited = 0
-    for (var attempt = 0; attempt < 3 && deposited < want; attempt++) {
-      var before = balanceOf(player)
-      if (!before.ok) break
-      var a = accountOf(player)
-      if (!a) break
-      try { a.deposit(want - deposited) } catch (e) {
-        try { console.error('[Engrave] 은행 입금 예외 (델타로 검증): ' + e) } catch (eLog) {}
-      }
-      var after = balanceOf(player)
-      if (!after.ok) break
-      var gained = after.balance - before.balance
-      if (gained > 0) deposited += gained
-      else break
+    var c = walletCtx(player)
+    if (!c || !walletUsable()) return { ok: false, deposited: 0 }
+    var res = null
+    try { res = c.W.deposit(c.srv, c.uuid, want) } catch (e) {
+      try { console.error('[Engrave] 지갑 입금 예외: ' + e) } catch (eLog) {}
+      return { ok: false, deposited: 0 }
     }
-    if (deposited > want) deposited = want
-    return { ok: deposited === want, deposited: deposited }
+    if (res && res.ok) {
+      var got = Math.floor(Number(res.added) || 0)
+      if (got > want) got = want
+      return { ok: got === want, deposited: got }
+    }
+    return { ok: false, deposited: 0 }
   }
 
   // ── 경험치 델타 검증 ──

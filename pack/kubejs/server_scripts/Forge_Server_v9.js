@@ -133,7 +133,7 @@
 //  5) 재료 조합법 (강화석·마력 결정·보호 촉매)
 //
 // ── 강화 (메이플 스타포스식) ─────────────────────────────────────
-//   비용: 골드(Numismatics 은행, 없으면 금 주괴 100당 1개) + 강화석
+//   비용: 골드(자체 '원' 지갑, 없으면 금 주괴 100당 1개) + 강화석
 //   +0~+4 실패=유지 / +5~+7 하락 / +8~+14 하락·파괴 확대 / +15~+19 고강화
 //   파괴 방지석: 파괴 0% (파괴 몫이 유지로) / 성공률 보석: 성공 +10%p
 //   단조 미니게임 보너스: 클라이언트가 보낸 bonus 를 0~5 로 잘라서 성공 +%p
@@ -863,86 +863,46 @@
     }
     return false
   }
-
   // ══════════════════════════════════════════════════════════════
-  // 골드 (Create: Numismatics 은행) — 상점과 같은 계좌 조회 순서
-  //   ① BANK.getAccount(player) ② getAccount(uuid) ③ accounts 맵
-  //   ④ BankSavedData ⑤ getOrCreateAccount
-  //   은행을 못 쓰면 금 주괴(1개 = 100원)로만 결제한다.
+  // 골드 — 자체 '원' 지갑 (global['RaksWallet'] · server.persistentData)
+  //   2026-12-23: Create: Numismatics 제거에 따라 지갑으로 전환.
+  //   은행 잔액이 모자라면 예전처럼 금 주괴(1개 = SUB_GOLD_VALUE 원)로 채운다.
   // ══════════════════════════════════════════════════════════════
-  var NJ = { tried: false, bank: null, saved: null, acctType: null, reason: null, err: '', cache: {} }
-
-  function njInit() {
-    if (NJ.tried) return !!NJ.bank
-    NJ.tried = true
-    try {
-      var n = Java.loadClass('dev.ithundxr.createnumismatics.Numismatics')
-      NJ.bank = n.BANK
-    } catch (e) { NJ.err = String(e) }
-    try { NJ.saved = Java.loadClass('dev.ithundxr.createnumismatics.content.backend.BankSavedData') } catch (e1) {}
-    try { NJ.acctType = Java.loadClass('dev.ithundxr.createnumismatics.content.backend.BankAccount$Type') } catch (e2) {}
-    try { NJ.reason = Java.loadClass('dev.ithundxr.createnumismatics.content.backend.ReasonHolder') } catch (e3) {}
-    if (!NJ.bank) console.error('[Forge] Numismatics BANK 을 찾지 못했습니다 — 골드는 금 주괴로만 결제됩니다: ' + NJ.err)
-    return !!NJ.bank
+  function walletObj() {
+    try { return (typeof global !== 'undefined' && global) ? global['RaksWallet'] : null } catch (e) { return null }
   }
-  njInit()
 
-  // 은행 계좌 캐시는 UUID 키. null 은 캐싱하지 않는다
-  // (예전엔 이름 키 + null 영구 캐싱이라 계좌가 뒤늦게 생겨도 영원히 못 찾았다).
-  function accountOf(player) {
-    if (!njInit() || !player) return null
-    var key = uid(player)
-    if (NJ.cache[key]) return NJ.cache[key]
-    var uuid = null
-    try { uuid = player.uuid } catch (e) {}
-    var acct = null
-    try { acct = NJ.bank.getAccount(player) } catch (e1) {}
-    if (!acct && uuid) { try { acct = NJ.bank.getAccount(uuid) } catch (e2) {} }
-    if (!acct && uuid) { try { acct = NJ.bank.accounts.get(uuid) } catch (e3) {} }
-    if (!acct && uuid && NJ.saved) {
-      try { acct = NJ.saved.load(player.server).getAccounts().get(uuid) } catch (e4) {}
-    }
-    if (!acct && uuid && NJ.acctType) {
-      try { acct = NJ.bank.getOrCreateAccount(uuid, NJ.acctType.PLAYER) } catch (e5) {}
-    }
-    if (acct) NJ.cache[key] = acct
-    return acct || null
+  function walletKeyOf(player) {
+    if (!player) return ''
+    var id = uid(player)
+    if (!id || id === 'none' || id.indexOf('name:') === 0) return ''
+    return String(id)
   }
 
   function bankBalance(player) {
-    var a = accountOf(player)
-    if (!a) return -1
+    var W = walletObj()
+    var srv = serverOf(player)
+    var id = walletKeyOf(player)
+    if (!W || !W.srv || typeof W.srv.getBalance !== 'function' || !srv || !id) return -1
     try {
-      var bal = Math.floor(Number(a.getBalance()))
+      var bal = Math.floor(Number(W.getBalance(srv, id)))
       return isNaN(bal) ? -1 : bal
     } catch (e) { return -1 }
   }
 
-  // 돈 차감 — deduct(int, ReasonHolder.IGNORED) 단일 서명만 쓴다.
-  // (예전 다중 서명 재시도는 첫 호출이 실제로 빠졌는데 예외/반환값으로 실패로
-  //  읽히면 다음 서명이 또 빼서 2~3중 차감이 될 수 있었다.)
-  // 성공 판정은 반환값이 아니라 전후 잔액 델타로 한다. 반환: 실제로 빠진 금액.
+  // 돈 차감 — 지갑은 한 번의 쓰기로 차감하므로 부분 차감이 없다. 반환: 실제로 빠진 금액.
   function deductBankAmount(player, amount) {
-    var a = accountOf(player)
     var need = Math.floor(Number(amount) || 0)
-    if (!a || need <= 0) return 0
-    if (!NJ.reason || !NJ.reason.IGNORED) {
-      warnOnce('bank_reason', 'ReasonHolder.IGNORED 를 찾지 못해 은행 차감을 중단합니다 (fail-close)')
-      return 0
-    }
-    var before = bankBalance(player)
-    if (before < need) return 0
-    try { a.deduct(need, NJ.reason.IGNORED) } catch (e) {}
-    var after = bankBalance(player)
-    if (after < 0) return 0
-    var taken = before - after
-    if (taken < 0) taken = 0
-    if (taken > need) {
-      // 필요 이상 빠졌으면 초과분을 즉시 되돌리고 필요액만 빠진 것으로 본다
-      depositBankAmount(player, taken - need)
-      taken = need
-    }
-    return taken
+    if (need <= 0) return 0
+    var W = walletObj()
+    var srv = serverOf(player)
+    var id = walletKeyOf(player)
+    if (!W || !W.srv || typeof W.srv.deduct !== 'function' || !srv || !id) return 0
+    try {
+      var res = W.deduct(srv, id, need)
+      if (res && res.ok) return Math.floor(Number(res.deducted) || need)
+    } catch (e) {}
+    return 0
   }
 
   function deductBank(player, amount) {
@@ -951,19 +911,19 @@
     return deductBankAmount(player, need) === need
   }
 
-  // 환불 입금도 잔액 델타로 검증한다. 반환: 실제로 들어간 금액.
+  // 환불 입금. 반환: 실제로 들어간 금액.
   function depositBankAmount(player, amount) {
-    var a = accountOf(player)
     var n = Math.floor(Number(amount) || 0)
-    if (!a || n <= 0) return 0
-    var before = bankBalance(player)
-    if (before < 0) return 0
-    try { a.deposit(n) } catch (e) {}
-    var after = bankBalance(player)
-    if (after < 0) return 0
-    var got = after - before
-    if (got < 0) got = 0
-    return Math.min(got, n)
+    if (n <= 0) return 0
+    var W = walletObj()
+    var srv = serverOf(player)
+    var id = walletKeyOf(player)
+    if (!W || !W.srv || typeof W.srv.deposit !== 'function' || !srv || !id) return 0
+    try {
+      var res = W.deposit(srv, id, n)
+      if (res && res.ok) return Math.min(n, Math.floor(Number(res.added) || 0))
+    } catch (e) {}
+    return 0
   }
 
   function depositBank(player, amount) {

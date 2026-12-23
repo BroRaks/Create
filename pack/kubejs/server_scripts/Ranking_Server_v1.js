@@ -4,7 +4,7 @@
 // 서버 랭킹판 — 다른 스크립트(Shop·Life·Profile·Forge)를 **고치지 않고 읽기만** 해서
 // 5개 분야의 순위를 만들고, 서버 전체 기록을 world persistentData 에 캐시합니다.
 //
-//   1) 자산 왕     Create: Numismatics 계좌 잔액 + 보유 실물 코인(인벤토리·엔더상자·상자 속)
+//   1) 자산 왕     자체 '원' 지갑(global['RaksWallet']) 잔액
 //   2) 최고 강화   보유·착용 장비의 fsys_enh 최고치, 역대 최고 기록 유지
 //                  (아이템에 소유자 표시가 없어, 새 최고치는 60초 이상 계속 들고 있을 때만 기록)
 //   3) 생활 마스터 Life_Shared 의 life_skills 문자열 → 6대 숙련 총합 (전부 Lv1 인 최소값은 표 제외)
@@ -38,15 +38,7 @@
     FORGE_CONFIRM_MS: 60000     // 새 최고 강화를 기록하기까지 계속 들고 있어야 하는 시간
   }
 
-  // 실물 코인 액면가 (Create: Numismatics 1.1.0 Coin 열거형, 단위 spur=원)
-  var COIN_VALUES = {
-    'numismatics:spur': 1,
-    'numismatics:bevel': 8,
-    'numismatics:sprocket': 16,
-    'numismatics:cog': 64,
-    'numismatics:crown': 512,
-    'numismatics:sun': 4096
-  }
+  // (실물 동전 합산 없음 — 2026-12-23 자체 지갑 전환으로 잔액은 지갑에서만 센다)
 
   var McStats = null
   var McRL = null
@@ -141,171 +133,54 @@
   }
 
   // ══════════════════════════════════════════════════════════
-  // 1. Create: Numismatics 계좌 (Shop_Server_v12 과 같은 경로를 순서대로 시도)
+  // 1. 자체 '원' 지갑 스냅샷 (global['RaksWallet'] · server.persistentData)
+  //    2026-12-23: Create: Numismatics 제거에 따라 지갑 잔액을 그대로 읽는다.
   // ══════════════════════════════════════════════════════════
-  var NJ = { tried: false, bank: null, savedData: null, uuidClass: null, accounts: -1, lastTry: 0, failLogged: false }
-
-  // 은행 연결 — 한 번 실패해도 BANK_RETRY_MS 뒤에 다시 시도한다.
-  // (월드 로드 전·모드 초기화 순서 때문에 처음에 못 읽는 경우가 있다)
-  function njInit() {
-    if (NJ.bank) return true
-    var now = Date.now()
-    if (NJ.tried && now - NJ.lastTry < CONFIG.BANK_RETRY_MS) return false
-    NJ.tried = true
-    NJ.lastTry = now
-    try { NJ.uuidClass = Java.loadClass('java.util.UUID') } catch (e) { NJ.uuidClass = null }
-    try { NJ.savedData = Java.loadClass('dev.ithundxr.createnumismatics.content.backend.BankSavedData') } catch (e2) { NJ.savedData = null }
-    try {
-      var n = Java.loadClass('dev.ithundxr.createnumismatics.Numismatics')
-      NJ.bank = n ? n.BANK : null
-    } catch (e3) {
-      NJ.bank = null
-    }
-    if (NJ.bank) {
-      console.info('[Ranking] Numismatics BANK 연결됨 — 자산 랭킹을 켭니다.')
-      NJ.failLogged = false
-      return true
-    }
-    if (!NJ.failLogged) {
-      NJ.failLogged = true
-      console.error('[Ranking] Numismatics 연동 실패 — 잔액은 마지막 기록을 유지하고 ' +
-        Math.round(CONFIG.BANK_RETRY_MS / 1000) + '초 뒤 다시 시도합니다.')
-    }
-    return false
+  function walletObj() {
+    try { return (typeof global !== 'undefined' && global) ? global['RaksWallet'] : null } catch (e) { return null }
   }
 
-  function uuidObj(str) {
-    if (!NJ.uuidClass || !str) return null
-    try { return NJ.uuidClass.fromString(String(str)) } catch (e) { return null }
+  function normId(uuid) {
+    return String(uuid === null || uuid === undefined ? '' : uuid).toLowerCase()
   }
 
-  function njMapGet(map, uuid) {
-    if (!map || !uuid) return null
-    try {
-      var a = map.get(uuid)
-      if (a) return a
-    } catch (e) {}
-    var key = String(uuid)
-    if (!key || key === '[object Object]') return null
-    try {
-      var b = map.get(key)
-      if (b) return b
-    } catch (e2) {}
-    // 예전에는 여기서 keySet 전체를 훑었지만, UUID 키는 equals 로 바로 찾을 수 있어
-    // 전수 스캔은 수집 때마다 비용만 키운다. 찾지 못하면 "모름"으로 돌려준다.
-    return null
-  }
-
-  function njAccountsMap() {
-    if (!NJ.bank) return null
-    try { return NJ.bank.accounts } catch (e) {}
-    return null
-  }
-
-  function accountOf(uuid, server) {
-    njInit()
-    if (!NJ.bank) return null
-    var u = uuidObj(uuid)
-    if (!u) return null
-    var acct = null
-    try { acct = NJ.bank.getAccount(u) } catch (e1) { acct = null }
-    if (acct) return acct
-    acct = njMapGet(njAccountsMap(), u)
-    if (acct) return acct
-    if (NJ.savedData) {
-      try {
-        var srv = server || null
-        if (srv) {
-          var sd = NJ.savedData.load(srv)
-          if (sd) acct = njMapGet(sd.getAccounts(), u)
-        }
-      } catch (e3) { acct = null }
-    }
-    return acct
-  }
-
-  // 계좌 잔액 — 읽지 못하면 null("모름"). 0 과 구분해야 기존 기록을 0 으로 덮지 않는다.
-  function balanceOfAccount(acct) {
-    if (!acct) return null
-    try {
-      var n = Number(acct.getBalance())
-      if (isNaN(n) || !isFinite(n)) return null
-      return Math.floor(n)
-    } catch (e) {}
-    return null
-  }
-
-  function accountTypeOf(acct) {
-    try {
-      var t = acct.type
-      if (t !== undefined && t !== null) return String(t)
-    } catch (e) {}
-    return ''
-  }
-
-  // 은행 전체 스냅샷 한 번으로 접속자·오프라인 잔액을 모두 읽는다.
-  //   반환: { uuid: { bal, isPlayer } } 또는 null(은행을 못 읽음 — 기존 값 유지)
-  //   계좌 맵이 비어 있으면 월드 로드를 놓친 것일 수 있어 저장 데이터도 본다.
+  // 지갑 전체 스냅샷: { uuid(소문자): { bal, isPlayer: true } } 또는 null(지갑을 못 씀)
   function bankSnapshot(server) {
-    njInit()
-    if (!NJ.bank) return null
-    var maps = []
-    var live = njAccountsMap()
-    if (live) maps.push(live)
-    for (var m = 0; m < maps.length; m++) {
-      var snap = snapshotOfMap(maps[m])
-      if (snap) return snap
-    }
-    if (NJ.savedData && server) {
-      try {
-        var sd = NJ.savedData.load(server)
-        if (sd) {
-          var snap2 = snapshotOfMap(sd.getAccounts())
-          if (snap2) return snap2
-        }
-      } catch (e) {}
-    }
-    return null
-  }
-
-  function snapshotOfMap(map) {
-    if (!map) return null
-    var out = {}
-    var count = 0
+    var W = walletObj()
+    if (!W || !W.srv || typeof W.srv.getAll !== 'function') return null
     try {
-      var it = map.entrySet().iterator()
-      var guard = 0
-      while (it.hasNext() && guard < 4000) {
-        guard++
-        var entry = it.next()
-        if (!entry) continue
-        var key = ''
-        try { key = String(entry.getKey()) } catch (e1) { key = '' }
-        if (!key || key === '[object Object]') continue
-        var acct = null
-        try { acct = entry.getValue() } catch (e2) { acct = null }
-        var bal = balanceOfAccount(acct)
-        if (bal === null) continue
-        out[key] = { bal: bal, isPlayer: accountTypeOf(acct) === 'PLAYER' }
-        count++
+      var all = W.getAll(server)
+      if (!all || typeof all !== 'object') return null
+      var out = {}
+      for (var k in all) {
+        if (!Object.prototype.hasOwnProperty.call(all, k)) continue
+        var id = normId(k)
+        if (!id) continue
+        var bal = Math.floor(Number(all[k]))
+        if (isNaN(bal) || bal < 0) bal = 0
+        out[id] = { bal: bal, isPlayer: true }
       }
-    } catch (e3) {
+      return out
+    } catch (e) {
       return null
     }
-    // 빈 맵은 "계좌 없음"이 아니라 "아직 안 읽힘"일 수 있다 — 모름으로 취급한다.
-    return count > 0 ? out : null
   }
 
-  // 한 사람 잔액 — 스냅샷 우선, 없으면 개별 조회. 모르면 null.
+  // 한 사람 잔액 — 스냅샷 우선, 없으면 개별 조회. 지갑을 못 쓰면 null.
   function bankBalanceOf(uuid, server, snapshot) {
+    var id = normId(uuid)
+    if (!id) return 0
     if (snapshot) {
-      // 스냅샷에 없으면 계좌가 없는 것 — 저장 데이터를 사람마다 다시 읽지 않는다.
-      // (기존 기록이 있으면 그 값을 유지하므로 0 으로 덮이지 않는다)
-      return snapshot[uuid] ? snapshot[uuid].bal : null
+      return snapshot[id] ? snapshot[id].bal : 0
     }
-    var acct = accountOf(uuid, server)
-    return balanceOfAccount(acct)
+    var W = walletObj()
+    if (!W || !W.srv || typeof W.srv.getBalance !== 'function') return null
+    try {
+      var b = Math.floor(Number(W.getBalance(server, id)))
+      return isNaN(b) ? null : b
+    } catch (e) { return null }
   }
+
 
   // ══════════════════════════════════════════════════════════
   // 2. 장비 강화 — 아이템 custom_data(fsys_enh / fsys_grade) 만 읽는다
@@ -422,81 +297,10 @@
     return false
   }
 
-  // 상자·보따리 속 아이템 목록 (읽을 수 있을 때만). 모드 가방처럼
-  // 전용 컴포넌트에 넣는 경우는 여기서 못 본다.
-  function containerItems(st) {
-    if (!McDataComponents) return null
-    var comps = []
-    try { if (McDataComponents.CONTAINER) comps.push(McDataComponents.CONTAINER) } catch (e0) {}
-    try { if (McDataComponents.BUNDLE_CONTENTS) comps.push(McDataComponents.BUNDLE_CONTENTS) } catch (e1) {}
-    for (var i = 0; i < comps.length; i++) {
-      var comp = null
-      try { comp = st.get(comps[i]) } catch (e2) { comp = null }
-      if (!comp) continue
-      var iterable = null
-      try { if (typeof comp.nonEmptyItems === 'function') iterable = comp.nonEmptyItems() } catch (e3) { iterable = null }
-      if (!iterable) {
-        try { if (typeof comp.items === 'function') iterable = comp.items() } catch (e4) { iterable = null }
-      }
-      if (!iterable) continue
-      var out = []
-      try {
-        var it = iterable.iterator()
-        var guard = 0
-        while (it.hasNext() && guard < 64) {
-          guard++
-          var inner = it.next()
-          if (inner && !isEmptyStack(inner)) out.push(inner)
-        }
-      } catch (e5) {
-        continue
-      }
-      if (out.length) return out
-    }
-    return null
-  }
-
-  // 아이템 하나의 실물 코인 가치 — 상자·보따리 속까지 두 겹 본다.
-  function coinValueOfStack(st, depth) {
-    if (!st || isEmptyStack(st)) return 0
-    var unit = COIN_VALUES[itemIdOf(st)]
-    if (unit) return unit * stackCount(st)
-    if (depth >= 2) return 0
-    var inner = containerItems(st)
-    if (!inner) return 0
-    var sum = 0
-    for (var i = 0; i < inner.length; i++) {
-      sum += coinValueOfStack(inner[i], depth + 1)
-      if (sum > 2000000000) return 2000000000
-    }
-    return sum
-  }
-
-  function coinValueOfContainer(container, fallbackSize) {
-    if (!container) return 0
-    var size = fallbackSize
-    try {
-      var cs = Number(container.containerSize)
-      if (!(cs > 0 && cs < 200)) cs = Number(container.getContainerSize())
-      if (cs > 0 && cs < 200) size = Math.floor(cs)
-    } catch (e) {}
-    var sum = 0
-    for (var i = 0; i < size; i++) {
-      var st = null
-      try { st = container.getItem(i) } catch (e2) { break }
-      if (!st || isEmptyStack(st)) continue
-      sum += coinValueOfStack(st, 0)
-      if (sum > 2000000000) return 2000000000
-    }
-    return sum
-  }
-
-  // 인벤토리(36) + 갑옷 4 + 왼손 1 을 한 번 훑어 최고 강화 장비와 실물 코인을 함께 센다.
-  // 코인은 엔더상자와 커서에 든 것까지 더한다.
-  // (월드에 놓인 상자·모드 가방 속·우편/경매 보관분은 소유를 확정할 수 없어 못 센다)
+  // 인벤토리(36) + 갑옷 4 + 왼손 1 을 한 번 훑어 최고 강화 장비를 찾는다.
+  // (실물 동전 합산은 자체 지갑 전환으로 없앴다 — 자산은 지갑 잔액만 센다)
   function scanPossessions(p) {
     var best = { enh: 0, item: '', grade: '' }
-    var coins = 0
     var inv = null
     try { inv = p.inventory } catch (e) { inv = null }
     if (inv) {
@@ -509,7 +313,6 @@
         var st = null
         try { st = inv.getItem(i) } catch (e3) { break }
         if (!st || isEmptyStack(st)) continue
-        coins += coinValueOfStack(st, 0)
         var got = enhOf(st)
         if (got.enh <= 0) continue
         if (got.enh > best.enh) {
@@ -519,19 +322,9 @@
         }
       }
     }
-    var ec = null
-    try { ec = p.getEnderChestInventory() } catch (e4) { ec = null }
-    if (!ec) {
-      try { ec = p.enderChestInventory } catch (e5) { ec = null }
-    }
-    coins += coinValueOfContainer(ec, 27)
-    try {
-      var carried = p.containerMenu ? p.containerMenu.getCarried() : null
-      if (carried) coins += coinValueOfStack(carried, 0)
-    } catch (e6) {}
-    if (coins > 2000000000) coins = 2000000000
-    return { forge: best, coins: Math.floor(coins) }
+    return { forge: best, coins: 0 }
   }
+
 
   // ══════════════════════════════════════════════════════════
   // 3. 통계 (몹 처치 · 플레이 타임)
@@ -669,8 +462,8 @@
       // 예전 저장(bankBal 없음)은 balance 가 곧 계좌 잔액이었다
       rec.bankBal = Math.max(0, (Number(rec.balance) || 0) - (Number(rec.coinBal) || 0))
     }
-    rec.coinBal = scan.coins
-    rec.balance = rec.bankBal + rec.coinBal
+    rec.coinBal = 0
+    rec.balance = rec.bankBal
     rec.mobKills = Math.max(mobKillsOf(p), Number(rec.mobKills) || 0)
     rec.playTicks = Math.max(playTicksOf(p), Number(rec.playTicks) || 0)
     var forge = scan.forge
@@ -735,15 +528,14 @@
     var known = {}
     for (var i = 0; i < list.length; i++) {
       var rec = list[i]
-      known[rec.uuid] = true
-      if (onlineUuids[rec.uuid]) continue
-      var entry = snapshot[rec.uuid]
+      var rid = normId(rec.uuid)
+      known[rid] = true
+      if (onlineUuids[rid]) continue
+      var entry = snapshot[rid]
       if (!entry) continue
-      if (rec.bankBal === undefined || rec.bankBal < 0) {
-        rec.bankBal = Math.max(0, (Number(rec.balance) || 0) - (Number(rec.coinBal) || 0))
-      }
       rec.bankBal = entry.bal
-      rec.balance = rec.bankBal + (Number(rec.coinBal) || 0)
+      rec.coinBal = 0
+      rec.balance = rec.bankBal
       // updated 는 건드리지 않는다 — 오래 안 들어온 사람은 MAX_AGE 규칙대로 빠진다
     }
     var seedNames = null
@@ -784,7 +576,7 @@
       var p = players[i]
       var uuid = uuidOf(p)
       if (!uuid) continue
-      onlineUuids[uuid] = true
+      onlineUuids[normId(uuid)] = true
       var idx = indexOfUuid(list, uuid)
       var old = idx >= 0 ? list[idx] : null
       var rec = collect(p, old, server, snapshot)

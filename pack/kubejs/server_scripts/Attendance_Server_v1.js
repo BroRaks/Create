@@ -16,7 +16,7 @@
 //  3-1) 출석 기록(last/days)과 받을 돈·아이템(owed/pending)을 persistentData 에
 //     먼저 쓰고 읽어 확인한 뒤에야 지급합니다. 지급 후에는 차감해서 다시 씁니다.
 //     서버를 껐다 켜도 같은 날(KST) 재수령은 last 기록으로 막힙니다.
-//  4) 돈은 Create: Numismatics 계좌에 바로 입금합니다. 은행을 못 쓰는 상황이면
+//  4) 돈은 자체 '원' 지갑(global['RaksWallet'])에 바로 입금합니다. 지갑을 못 쓰는 상황이면
 //     금액을 attn_owed 에 적어 두고, 접속·출석·받기 때 다시 입금을 시도합니다.
 //  5) 아이템은 **들어갈 자리가 있을 때만** 줍니다. 인벤토리가 가득 차면 바닥에 떨어뜨리지 않고
 //     attn_pending(수령 대기)에 보관했다가, 칸을 비우고 화면의 [수령 대기 받기] 로 받게 합니다.
@@ -32,6 +32,7 @@
   var OP_LEVEL = A.OP_LEVEL
   var INV_MAIN = 36      // 인벤토리 0~35 (핫바 + 가방)
   var MAX_STACK = 64
+  var INT_MAX = 2147483647
 
   function safe(label, fn) {
     try { fn() } catch (e) {
@@ -97,32 +98,10 @@
   }
 
   // ══════════════════════════════════════════════════════════════
-  // 2. Numismatics 은행 (원 지급)
+  // 2. 자체 '원' 지갑 (원 지급) — global['RaksWallet'] · server.persistentData
+  //    2026-12-23: Create: Numismatics 제거에 따라 지갑으로 전환.
+  //    지갑은 항상 쓸 수 있어 depositMoney 가 실제로 넣은 금액(0~amount)을 돌려준다.
   // ══════════════════════════════════════════════════════════════
-  // cache 에는 찾은 계좌만 넣는다. 못 찾은 결과(null)를 캐시하면 은행이 뒤늦게
-  // 준비돼도 영영 못 찾아 owed 만 쌓인다 — 실패는 짧게만 쉬고 다시 찾는다.
-  // depositMode: 잔액 증가로 확인된 입금 서명 하나만 계속 쓴다 ('int' | 'coin').
-  var NJ = { bank: null, type: null, saved: null, coin: null, cache: {}, err: '', lastTryAt: 0, lastFailAt: 0, depositMode: '' }
-  var NJ_RETRY_MS = 5000
-  var NJ_FAIL_COOLDOWN_MS = 3000
-
-  function njInit(force) {
-    if (NJ.bank && NJ.type) return true
-    var now = Date.now()
-    if (!force && NJ.lastTryAt && now - NJ.lastTryAt < NJ_RETRY_MS) return !!NJ.bank
-    NJ.lastTryAt = now
-    try {
-      var n = Java.loadClass('dev.ithundxr.createnumismatics.Numismatics')
-      NJ.bank = n.BANK
-    } catch (e) { NJ.err = String(e) }
-    if (!NJ.saved) { try { NJ.saved = Java.loadClass('dev.ithundxr.createnumismatics.content.backend.BankSavedData') } catch (e1) {} }
-    if (!NJ.type) { try { NJ.type = Java.loadClass('dev.ithundxr.createnumismatics.content.backend.BankAccount$Type') } catch (e2) {} }
-    if (!NJ.coin) { try { NJ.coin = Java.loadClass('dev.ithundxr.createnumismatics.content.backend.Coin') } catch (e3) {} }
-    if (!NJ.bank) console.error('[Attendance] Numismatics BANK 을 찾지 못했습니다 — 원 보상은 수령 대기로 보관하고 다시 시도합니다: ' + NJ.err)
-    return !!NJ.bank
-  }
-  njInit(true)
-
   function pkey(player) {
     try { return String(player.uuid) } catch (e) {}
     try { return String(player.getName().getString()) } catch (e2) {}
@@ -141,136 +120,37 @@
     return null
   }
 
-  function njDirty() {
-    if (!NJ.bank) return
-    try { NJ.bank.markBankDirty() } catch (e) {}
+  function walletObj() {
+    try { return (typeof global !== 'undefined' && global) ? global['RaksWallet'] : null } catch (e) { return null }
   }
 
-  // 캐시한 계좌가 지금 은행 맵에 등록된 그 계좌인지 확인한다.
-  // 월드 재로드 등으로 계좌 객체가 교체됐는데 옛 객체에 입금하면 돈이 사라진다.
-  function accountStillRegistered(acct, uuid) {
-    if (!acct || !uuid || !NJ.bank) return false
-    var map = null
-    try { map = NJ.bank.accounts } catch (e) { map = null }
-    if (!map) return true   // 맵을 볼 수 없으면 캐시를 믿는다
-    var cur = null
-    try { cur = map.get(uuid) } catch (e2) { return true }
-    if (!cur) return false
-    return cur === acct
-  }
-
-  function accountOf(player) {
-    if (!player) return null
-    if (!njInit(false)) return null
-    var key = pkey(player)
-    var uuid = null
-    try { uuid = player.uuid } catch (e) {}
-    var cached = NJ.cache[key]
-    if (cached) {
-      if (accountStillRegistered(cached, uuid)) return cached
-      delete NJ.cache[key]
-    }
-    // 방금 찾기에 실패했으면 잠깐 쉰다 (패킷 연타로 은행 조회를 반복하지 않게)
-    if (NJ.lastFailAt && Date.now() - NJ.lastFailAt < NJ_FAIL_COOLDOWN_MS) return null
-    var acct = null
-    try { acct = NJ.bank.getAccount(player) } catch (e1) {}
-    if (!acct && uuid) { try { acct = NJ.bank.getAccount(uuid) } catch (e2) {} }
-    if (!acct && uuid) { try { acct = NJ.bank.accounts.get(uuid) } catch (e3) {} }
-    if (!acct && uuid && NJ.saved) {
-      try {
-        var srv = serverOf(player)
-        if (srv) acct = NJ.saved.load(srv).getAccounts().get(uuid)
-      } catch (e4) {}
-    }
-    if (!acct && uuid && NJ.type) {
-      try { acct = NJ.bank.getOrCreateAccount(uuid, NJ.type.PLAYER) } catch (e5) {}
-      if (acct) njDirty()
-    }
-    if (acct) {
-      NJ.cache[key] = acct
-      NJ.lastFailAt = 0
-    } else {
-      NJ.lastFailAt = Date.now()   // null 은 캐시하지 않는다 — 다음 시도에서 다시 찾는다
-    }
-    return acct
-  }
-
-  function evictAccount(player) {
-    try { delete NJ.cache[pkey(player)] } catch (e) {}
-    NJ.lastFailAt = 0
-  }
-
-  var INT_MAX = 2147483647
-
-  function balanceOfAcct(acct) {
-    if (!acct) return -1
-    try {
-      var n = Number(acct.getBalance())
-      if (!isNaN(n)) return Math.floor(n)
-    } catch (e) {}
-    return -1
-  }
-
-  // 입금 한 번 — 서명은 하나만 시도하고, 실제 잔액 증가분으로 성공을 검증한다.
-  // deposit(int) 가 입금까지 해 놓고 예외를 던지는 경우(동기화 오류 등)에
-  // deposit(Coin,int) 로 재시도하면 이중 입금이 된다. 그래서:
-  //   · 이미 확인된 서명(depositMode)이 있으면 그것만 쓴다.
-  //   · 처음에는 int 서명을 시도하고, 예외가 나도 잔액이 늘었으면 성공으로 본다.
-  //   · 잔액이 그대로일 때만 다른 서명을 한 번 시도한다.
-  //   · 잔액을 읽을 수 없으면 재시도하지 않는다 (이중 입금보다 owed 보류가 안전).
-  // 돌려주는 값은 실제로 늘어난 잔액(검증된 입금액)이다.
-  function depositChunk(acct, chunk) {
-    var before = balanceOfAcct(acct)
-    if (before < 0) return 0
-    var modes = NJ.depositMode ? [NJ.depositMode] : ['int', 'coin']
-    for (var i = 0; i < modes.length; i++) {
-      var mode = modes[i]
-      if (mode === 'coin' && !(NJ.coin && NJ.coin.SPUR)) continue
-      try {
-        if (mode === 'int') acct.deposit(chunk)
-        else acct.deposit(NJ.coin.SPUR, chunk)
-      } catch (e) {
-        var afterErr = balanceOfAcct(acct)
-        if (afterErr > before) {
-          NJ.depositMode = mode
-          return Math.min(chunk, afterErr - before)
-        }
-        if (afterErr < 0) return 0   // 입금됐는지 알 수 없음 — 다른 서명으로 재시도 금지
-        continue   // 잔액 그대로 = 이 서명은 먹히지 않음, 다음 서명 시도
-      }
-      var after = balanceOfAcct(acct)
-      if (after < 0) return 0
-      var delta = after - before
-      if (delta > 0) NJ.depositMode = mode
-      return Math.max(0, Math.min(chunk, delta))
-    }
-    return 0
-  }
-
-  // amount 중 실제로 입금·검증된 금액을 돌려준다 (0 ~ amount).
+  // amount 중 실제로 입금된 금액을 돌려준다 (0 ~ amount).
   // 못 넣은 나머지는 호출자가 owed 에 남긴다.
   function depositMoney(player, amount) {
     var want = Math.floor(Number(amount) || 0)
     if (want <= 0) return 0
-    var acct = accountOf(player)
-    if (!acct) return 0
-    var paid = 0
-    var guard = 0
-    while (paid < want && guard < 1000) {
-      guard++
-      var chunk = Math.min(want - paid, INT_MAX)
-      var got = depositChunk(acct, chunk)
-      if (got <= 0) break
-      paid += got
-      if (got < chunk) break   // 부분 입금 — 나머지는 owed 로 남긴다
-    }
-    if (paid > 0) njDirty()
-    if (paid < want) evictAccount(player)   // 다음 시도에서 계좌를 새로 찾는다
-    return paid
+    try {
+      var W = walletObj()
+      var srv = serverOf(player)
+      var u = ''
+      try { u = String(player.uuid) } catch (e0) { u = '' }
+      if (!W || !srv || !u) return 0
+      var res = W.deposit(srv, u, want)
+      if (!res || !res.ok) return 0
+      return Math.max(0, Math.min(want, Math.floor(Number(res.added) || 0)))
+    } catch (e) { return 0 }
   }
 
   function bankBalance(player) {
-    return balanceOfAcct(accountOf(player))
+    try {
+      var W = walletObj()
+      var srv = serverOf(player)
+      var u = ''
+      try { u = String(player.uuid) } catch (e0) { u = '' }
+      if (!W || !srv || !u) return -1
+      var b = Math.floor(Number(W.getBalance(srv, u)))
+      return isNaN(b) ? -1 : b
+    } catch (e) { return -1 }
   }
 
   // ══════════════════════════════════════════════════════════════
@@ -1083,7 +963,7 @@
     player.tell(Text.gray('  오늘: ' + todayText + ' · 연속 ' + st.streak + '일 (최고 ' + st.best + '일) · 누적 ' + st.total + '일'))
     player.tell(Text.gray('  완주한 출석부: ' + st.done + '번 · 수령 대기: ' + A.pendingTotal(st.pending) + '개 · 밀린 금액: ' + GA.money(st.owed) + '원'))
     var bank = bankBalance(player)
-    player.tell(Text.gray('  계좌: ' + (bank < 0 ? '은행 연결 안 됨 (원 보상은 수령 대기로 보관)' : GA.money(bank) + '원')))
+    player.tell(Text.gray('  지갑: ' + (bank < 0 ? '확인 불가 (원 보상은 수령 대기로 보관)' : GA.money(bank) + '원')))
   }
 
   function isOp(source) {

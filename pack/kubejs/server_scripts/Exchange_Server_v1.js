@@ -37,7 +37,7 @@
 //     제목·본문 그대로 거래소 보류 큐로 이관하고, 끝나면 auction 키를 지운다.
 //
 //  필요: startup_scripts/TradeAuction_Shared_v1.js · client_scripts/Exchange_Client_v1.js
-//        Mail_Server_v1.js (global.Mail.srv.sendSystemMail / open) · Create: Numismatics (화폐 `원`)
+//        Mail_Server_v1.js (global.Mail.srv.sendSystemMail / open) · 자체 '원' 지갑 global['RaksWallet']
 // ══════════════════════════════════════════════════════════════════════
 (function () {
   // 경제 감사 로그 (2026-12-22) — 기록만, 실패해도 거래에 영향 없음
@@ -185,37 +185,11 @@
   }
 
   // ══════════════════════════════════════════════════════════════
-  // 1. 화폐 — Create: Numismatics (구 경매 서버와 동일 경로)
-  //    BankAccount.deduct(int, ReasonHolder.IGNORED) 단일 서명만 쓰고
-  //    차감 전후 잔액 델타로 확정한다. 다른 오버로드를 차례로 시도하면
-  //    false 반환 뒤 재시도로 이중 차감이 될 수 있어 쓰지 않는다.
+  // 1. 화폐 — 자체 '원' 지갑 (global['RaksWallet'] · server.persistentData)
+  //    2026-12-23: Create: Numismatics 제거에 따라 지갑으로 전환.
+  //    지갑 차감은 한 번의 쓰기로 처리되므로 부분 차감·과다 차감이 없다.
   // ══════════════════════════════════════════════════════════════
-  var NJ = {
-    numismatics: null, bankType: null, reasonHolder: null, bankSavedData: null,
-    uuidClass: null, bank: null, lastTry: 0, cache: {}, warns: {}
-  }
-  var NJ_RETRY_MS = 5000
-
-  function njLoad(path) {
-    try { return Java.loadClass(path) } catch (e) { return null }
-  }
-
-  function njInit() {
-    if (NJ.bank && NJ.reasonHolder && NJ.bankType) return true
-    var now = nowMs()
-    if (NJ.lastTry && (now - NJ.lastTry) < NJ_RETRY_MS) return Boolean(NJ.bank)
-    NJ.lastTry = now
-    if (!NJ.numismatics) NJ.numismatics = njLoad('dev.ithundxr.createnumismatics.Numismatics')
-    if (!NJ.bankType) NJ.bankType = njLoad('dev.ithundxr.createnumismatics.content.backend.BankAccount$Type')
-    if (!NJ.reasonHolder) NJ.reasonHolder = njLoad('dev.ithundxr.createnumismatics.content.backend.ReasonHolder')
-    if (!NJ.bankSavedData) NJ.bankSavedData = njLoad('dev.ithundxr.createnumismatics.content.backend.BankSavedData')
-    if (!NJ.uuidClass) NJ.uuidClass = njLoad('java.util.UUID')
-    if (!NJ.bank) {
-      try { if (NJ.numismatics) NJ.bank = NJ.numismatics.BANK } catch (e) { NJ.bank = null }
-    }
-    if (!NJ.bank) njWarn('nobank', '[거래소] Create: Numismatics 은행을 연결하지 못했습니다 — 구매 주문·체결이 잠깁니다. (재시도 중)')
-    return Boolean(NJ.bank)
-  }
+  var NJ = { warns: {} }
 
   function njWarn(key, text) {
     var now = nowMs()
@@ -225,114 +199,46 @@
     console.error(text)
   }
 
-  function njUuidObj(p) {
+  function walletObj() {
+    try { return (typeof global !== 'undefined' && global) ? global['RaksWallet'] : null } catch (e) { return null }
+  }
+
+  function walletCtx(p) {
     if (!p) return null
-    try { var u = p.getUUID(); if (u) return u } catch (e) {}
-    try { if (p.uuid) return p.uuid } catch (e2) {}
-    var s = uuidOf(p)
-    if (s && NJ.uuidClass) {
-      try { return NJ.uuidClass.fromString(s) } catch (e3) { return null }
-    }
-    return null
-  }
-
-  function serverOf(p) {
-    try { if (p.server) return p.server } catch (e) {}
-    try { return p.getServer() } catch (e2) {}
-    return null
-  }
-
-  function acctBalance(acct) {
-    if (!acct) return -1
-    try {
-      var n = Number(acct.getBalance())
-      return isNaN(n) ? -1 : Math.floor(n)
-    } catch (e) { return -1 }
-  }
-
-  function accountOf(p) {
-    njInit()
-    if (!NJ.bank || !p) return null
-    var uuid = njUuidObj(p)
-    if (!uuid) return null
-    var key = String(uuid)
-    var cached = NJ.cache[key]
-    if (cached) {
-      if (acctBalance(cached) >= 0) return cached
-      delete NJ.cache[key]
-    }
-    var acct = null
-    try { acct = NJ.bank.getAccount(uuid) } catch (e1) { acct = null }
-    if (!acct) {
-      try {
-        var m = NJ.bank.accounts
-        if (m && typeof m.get === 'function') acct = m.get(uuid)
-      } catch (e2) { acct = null }
-    }
-    if (!acct && NJ.bankSavedData) {
-      try {
-        var srv = serverOf(p)
-        if (srv) {
-          var data = NJ.bankSavedData.load(srv)
-          if (data) {
-            var acc = data.getAccounts()
-            if (acc && typeof acc.get === 'function') acct = acc.get(uuid)
-          }
-        }
-      } catch (e3) { acct = null }
-    }
-    if (!acct) {
-      try {
-        var t = NJ.bankType ? NJ.bankType.PLAYER : null
-        if (t) acct = NJ.bank.getOrCreateAccount(uuid, t)
-      } catch (e4) { acct = null }
-    }
-    if (acct && acctBalance(acct) >= 0) {
-      NJ.cache[key] = acct
-      return acct
-    }
-    return null
+    var W = walletObj()
+    if (!W || !W.srv || typeof W.srv.getBalance !== 'function') return null
+    var srv = null
+    try { if (p.server) srv = p.server } catch (e1) {}
+    if (!srv) { try { srv = p.getServer() } catch (e2) {} }
+    var u = ''
+    try { u = String(uuidOf(p) || '') } catch (e3) { u = '' }
+    if (!srv || !u) return null
+    return { W: W, srv: srv, uuid: u }
   }
 
   function balanceOf(p) {
-    return acctBalance(accountOf(p))
+    var c = walletCtx(p)
+    if (!c) return -1
+    try {
+      var n = Math.floor(Number(c.W.getBalance(c.srv, c.uuid)))
+      return isNaN(n) ? -1 : n
+    } catch (e) { return -1 }
   }
 
-  function njDirty() {
-    try { if (NJ.bank) NJ.bank.markBankDirty() } catch (e) {}
-  }
-
-  // 단일 서명 deduct(int, ReasonHolder.IGNORED) + 잔액 델타 검증
   function deductMoney(p, amount) {
     var amt = Math.floor(Number(amount) || 0)
     if (!(amt > 0)) return true
-    njInit()
-    if (!NJ.reasonHolder || NJ.reasonHolder.IGNORED === undefined || NJ.reasonHolder.IGNORED === null) {
-      njWarn('nosig', '[거래소] ReasonHolder.IGNORED 가 없어 차감을 거부합니다. (Numismatics 버전 확인 필요)')
-      return false
-    }
-    var acct = accountOf(p)
-    if (!acct) return false
-    var before = acctBalance(acct)
-    if (before < amt) return false
-    var res = null
-    var threw = null
+    var c = walletCtx(p)
+    if (!c) return false
     try {
-      res = acct.deduct(amt, NJ.reasonHolder.IGNORED)
-    } catch (e) { threw = e }
-    var after = acctBalance(acct)
-    if (after >= 0 && before - after === amt) {
-      njDirty()
-      if (res !== true) njWarn('deductret', '[거래소] deduct 반환값이 true 가 아니지만 잔액은 정확히 줄었습니다. (' + playerName(p) + ', ' + amt + '원)')
-      return true
+      var res = c.W.deduct(c.srv, c.uuid, amt)
+      if (res && res.ok) return true
+      if (res && res.reason === 'insufficient') return false
+      njWarn('deduct', '[거래소] 출금 실패 (' + playerName(p) + ', ' + amt + '원, ' + (res ? res.reason : '응답없음') + ')')
+    } catch (e) {
+      njWarn('deduct', '[거래소] 출금 예외 (' + playerName(p) + ', ' + amt + '원): ' + e)
     }
-    if (after === before) {
-      njWarn('deduct', '[거래소] 출금 실패 (' + playerName(p) + ', ' + amt + '원' + (threw ? ', ' + threw : '') + ')')
-      return false
-    }
-    console.error('[거래소] deduct 잔액 이상 (' + playerName(p) + '): ' + before + ' → ' + after + ' (요청 ' + amt + '원, 반환 ' + res + (threw ? ', 예외 ' + threw : '') + ')')
-    njDirty()
-    return before - after >= amt
+    return false
   }
 
   // ══════════════════════════════════════════════════════════════

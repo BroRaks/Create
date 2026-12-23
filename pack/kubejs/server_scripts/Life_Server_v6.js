@@ -39,7 +39,7 @@
 //   · /생활관리 설정 <스킬> <1~50>, /생활관리 재료 <스킬>(심사 재료 지급, 테스트용) 추가
 //
 // v3 — 인게임 사진에서 나온 두 가지
-//   · 보유 금액이 "확인 중" 에서 멈추던 것: 상점과 같은 6단계로 Numismatics 계좌를 찾는다
+//   · 보유 금액: 자체 '원' 지갑(global['RaksWallet']) 잔액을 읽는다 (2026-12-23 Numismatics 제거)
 //     (getAccount(uuid) · accounts 맵 · 저장 데이터 · levelLoaded 재로드 · 리플렉션 · 계좌 생성)
 //   · 장신구 패널에서 바로 장착/해제: life:curio_click { type, index } → setEquippedCurio
 //   · /생활 진단 — 잔액·장신구 슬롯 상태를 인게임에서 확인
@@ -469,20 +469,10 @@
   }
 
   // ══════════════════════════════════════════════
-  // 보유 금액 — Create: Numismatics 은행 계좌 (없으면 -1)
-  //   v3: 상점(Shop_Server_v11)과 같은 순서로 계좌를 찾는다. v2 는 두 가지만 시도해서,
-  //       BANK.accounts 가 아직 비었거나 클래스 로드가 늦으면 인게임에 계속 "확인 중" 이 남았다.
-  //     ① 클래스 다시 읽기  ② getAccount(uuid)  ③ BANK.accounts 맵
-  //     ④ 저장 데이터(BankSavedData)  ⑤ levelLoaded 재로드  ⑥ 리플렉션
-  //     ⑦ 정말 계좌가 없을 때만 getOrCreateAccount (모드와 같은 동작)
-  //   실패해도 생활 기능에는 영향이 없게 전부 try/catch.
+  // 보유 금액 — 자체 '원' 지갑 (global['RaksWallet'] · server.persistentData)
+  //   2026-12-23: Create: Numismatics 제거에 따라 지갑으로 전환.
+  //   지갑은 항상 쓸 수 있으므로 잔액은 0 이상 정수다. 못 읽으면 -1(모름).
   // ══════════════════════════════════════════════
-  var NJ = {
-    numismatics: null, bankSavedData: null,
-    classClass: null, uuidClass: null, bank: null, warned: false,
-    lastSteps: ''
-  }
-
   function njLoad(name) {
     try {
       var c = Java.loadClass(name)
@@ -490,37 +480,6 @@
     } catch (e) {
       return null
     }
-  }
-
-  // 모드 클래스는 스크립트가 먼저 돌면 못 읽을 수 있다 — 필요한 것만 계속 다시 본다
-  function njClasses() {
-    if (!NJ.numismatics) NJ.numismatics = njLoad('dev.ithundxr.createnumismatics.Numismatics')
-    if (!NJ.bankSavedData) NJ.bankSavedData = njLoad('dev.ithundxr.createnumismatics.content.backend.BankSavedData')
-    if (!NJ.classClass) NJ.classClass = njLoad('java.lang.Class')
-    if (!NJ.uuidClass) NJ.uuidClass = njLoad('java.util.UUID')
-  }
-
-  function njReadBank() {
-    var bank = null
-    if (NJ.numismatics) {
-      try { bank = NJ.numismatics.BANK } catch (e1) { bank = null }
-    }
-    if (!bank && NJ.classClass) {
-      try {
-        bank = NJ.classClass.forName('dev.ithundxr.createnumismatics.Numismatics').getField('BANK').get(null)
-      } catch (e2) { bank = null }
-    }
-    return bank || null
-  }
-
-  function njBank() {
-    njClasses()
-    if (!NJ.bank) NJ.bank = njReadBank()
-    if (!NJ.bank && !NJ.warned) {
-      NJ.warned = true
-      console.info('[Life] Create: Numismatics 은행(BANK)을 아직 읽지 못했습니다 — 잔액을 볼 때마다 다시 시도합니다.')
-    }
-    return NJ.bank
   }
 
   function njUuidOf(p) {
@@ -533,164 +492,30 @@
     return u || null
   }
 
-  function njAccounts(bank) {
-    if (!bank) return null
-    try { return bank.accounts || null } catch (e) {}
+  function walletObj() {
+    try { return (typeof global !== 'undefined' && global) ? global['RaksWallet'] : null } catch (e) { return null }
+  }
+
+  function walletServerOf(p) {
+    if (!p) return null
+    try { if (p.server) return p.server } catch (e) {}
+    try { return p.getServer() } catch (e2) {}
     return null
   }
 
-  function njMapGet(map, uuid) {
-    if (!map || !uuid) return null
-    try {
-      var a = map.get(uuid)
-      if (a) return a
-    } catch (e1) {}
-    try {
-      var s = String(uuid)
-      if (s && s !== '[object Object]') {
-        var b = map.get(s)
-        if (b) return b
-      }
-    } catch (e2) {}
-    return null
-  }
-
-  // 오버로드가 애매할 때 — 이름과 인자 수가 맞는 메서드를 하나씩 시도
-  function njReflect(bank, name, arg) {
-    if (!bank) return null
-    try {
-      var ms = bank.getClass().getMethods()
-      var n = Number(ms.length)
-      for (var i = 0; i < n; i++) {
-        var m = ms[i]
-        var mn = ''
-        try { mn = String(m.getName()) } catch (e0) { continue }
-        if (mn !== name) continue
-        var pc = -1
-        try { pc = Number(m.getParameterCount()) } catch (e1) { continue }
-        if (pc !== 1) continue
-        try {
-          var r = m.invoke(bank, arg)
-          if (r) return r
-        } catch (e2) {}
-      }
-    } catch (e) {}
-    return null
-  }
-
-  function njServerOf(p) {
-    var s = null
-    try { s = p.getServer() } catch (e1) { s = null }
-    if (!s) {
-      try { s = p.server } catch (e2) { s = null }
-    }
-    return s || null
-  }
-
-  // BANK.accounts 에 없는 계좌를 저장 데이터에서 찾았으면 맵에도 넣어 모드와 같은 계좌를 보게 한다
-  function njAdopt(bank, uuid, acct) {
-    try {
-      var m = njAccounts(bank)
-      if (!m) return
-      if (!njMapGet(m, uuid)) {
-        m.put(uuid, acct)
-        try { bank.markBankDirty() } catch (e1) {}
-      }
-    } catch (e) {}
-  }
-
-  // 계좌 하나 — 진단용으로 마지막 경로를 NJ.lastSteps 에 남긴다.
-  //   계좌를 새로 만들지는 않는다 (인벤토리를 열었다고 은행 계좌가 생기면 안 된다).
-  function njAccount(p) {
-    var steps = []
-    var bank = njBank()
-    if (!bank) { NJ.lastSteps = 'BANK=null'; return null }
-    var uuid = njUuidOf(p)
-    if (!uuid) { NJ.lastSteps = 'UUID=null'; return null }
-
-    var acct = null
-    try { acct = bank.getAccount(uuid) } catch (e1) { acct = null }
-    if (acct) steps.push('getAccount(uuid)')
-    if (!acct) {
-      acct = njMapGet(njAccounts(bank), uuid)
-      if (acct) steps.push('accounts.get(uuid)')
-    }
-
-    if (!acct && NJ.bankSavedData) {
-      try {
-        var sd = NJ.bankSavedData.load(njServerOf(p))
-        if (sd) acct = njMapGet(sd.getAccounts(), uuid)
-      } catch (e2) { acct = null }
-      if (acct) {
-        steps.push('저장 데이터')
-        njAdopt(bank, uuid, acct)
-      }
-    }
-
-    // accounts 맵이 비어 있으면(월드 로드 이벤트를 놓쳤을 수 있다) 한 번 다시 읽게 한다
-    if (!acct) {
-      try {
-        var m = njAccounts(bank)
-        var size = m ? Number(m.size()) : -1
-        if (size === 0) {
-          var srv = njServerOf(p)
-          if (srv) {
-            bank.levelLoaded(srv.overworld())
-            steps.push('재로드')
-            try { acct = bank.getAccount(uuid) } catch (e3) { acct = null }
-          }
-        }
-      } catch (e4) {}
-    }
-
-    if (!acct) {
-      acct = njReflect(bank, 'getAccount', uuid)
-      if (acct) steps.push('리플렉션(uuid)')
-    }
-    if (!acct) {
-      acct = njReflect(bank, 'getAccount', p)
-      if (acct) steps.push('리플렉션(player)')
-    }
-
-    NJ.lastSteps = steps.length > 0 ? steps.join(' > ') : '찾지 못함'
-    return acct || null
-  }
-
-  // 잔액 (원). 모르면 -1.
-  // 계좌를 못 찾았다고 0원으로 단정하지 않는다 — 은행 데이터가 아직 안 실렸으면 돈 있는 사람도 0원으로 보인다.
-  // 다른 계좌가 이미 실려 있는 은행에서 이 사람 계좌만 없을 때만 '계좌 없음 = 0원' 으로 본다.
+  // 잔액 (원). 지갑을 못 쓰면 -1.
   function moneyOf(p) {
     try {
-      var bank = njBank()
-      if (!bank) return -1
-      var acct = njAccount(p)
-      if (!acct) {
-        var size = -1
-        try {
-          var m = njAccounts(bank)
-          size = m ? Number(m.size()) : -1
-        } catch (eSize) { size = -1 }
-        return size > 0 ? 0 : -1
-      }
-      var bal = -1
-      try { bal = Math.floor(Number(acct.getBalance())) } catch (e3) { bal = -1 }
+      var W = walletObj()
+      var u = njUuidOf(p)
+      var srv = walletServerOf(p)
+      if (!W || !W.srv || typeof W.srv.getBalance !== 'function' || !u || !srv) return -1
+      var bal = Math.floor(Number(W.getBalance(srv, u)))
       if (isNaN(bal) || bal < 0) return -1
       return bal
     } catch (e) {
       return -1
     }
-  }
-
-  // 월드가 새로 로드되면 Numismatics 은행 인스턴스가 바뀔 수 있다 — 잡아 둔 참조를 버린다
-  try {
-    ServerEvents.loaded(event => {
-      NJ.bank = null
-      NJ.numismatics = null
-      NJ.bankSavedData = null
-      NJ.warned = false
-    })
-  } catch (eLoaded) {
-    console.error('[Life] ServerEvents.loaded 등록 실패: ' + eLoaded)
   }
 
   // ══════════════════════════════════════════════
@@ -4070,20 +3895,14 @@
   function diagLines(p) {
     var lines = []
     lines.push('── 생활 진단 ──')
-    var bank = njBank()
-    var acct = njAccount(p)
-    var bal = -1
-    if (acct) {
-      try { bal = Math.floor(Number(acct.getBalance())) } catch (e1) { bal = -1 }
-    }
-    lines.push('은행: ' + (bank ? 'ok' : '없음') + ' · 계좌: ' + (acct ? 'ok' : '없음') +
-      ' · 잔액: ' + (bal >= 0 ? (bal + '원') : '모름'))
+    var W = walletObj()
+    var wReady = !!(W && W.srv && typeof W.srv.getBalance === 'function')
+    var bal = moneyOf(p)
     var size = -1
     try {
-      var m = njAccounts(bank)
-      size = m ? Number(m.size()) : -1
+      if (wReady) { var all = W.getAll(walletServerOf(p)); size = 0; for (var wk in all) if (Object.prototype.hasOwnProperty.call(all, wk)) size++ }
     } catch (e2) { size = -1 }
-    lines.push('계좌 수: ' + size + ' · 경로: ' + NJ.lastSteps)
+    lines.push('지갑: ' + (wReady ? 'ok' : '없음') + ' · 잔액: ' + (bal >= 0 ? (bal + '원') : '모름') + ' · 지갑 인원: ' + size)
 
     var handler = curioHandler(p)
     var total = 0
@@ -4272,6 +4091,22 @@
       var lv = cur ? S.clampLevel(cur.level) : 1
       return { level: lv, pct: S.blacksmithDiscountPct(lv) }
     } catch (eInfo) { return { level: 1, pct: 0 } }
+  }
+
+  // 지갑(global['RaksWallet'])이 잔액을 바꿀 때마다 온라인 플레이어에게 금액을 밀어 준다.
+  // life:bar_info 와 같은 모양 — 클라이언트는 받는 즉시 인벤토리 금액을 바꾼다.
+  S.pushMoneyBar = function (player) {
+    try {
+      if (!player) return false
+      var skills = loadSkills(player)
+      if (!skills) return false
+      player.sendData('life:bar_info', {
+        total: S.stageSum(skills),
+        levelsText: S.skillsToText(skills),
+        money: moneyOf(player)
+      })
+      return true
+    } catch (ePush) { return false }
   }
 
   console.info('[Life] 생활 숙련 서버 스크립트(v6 · 10종·찹트리·탐험 이속·대장장이 수리 할인) 준비 완료 (스킬 ' + S.SKILLS.length + '종, 최고 ' + MAX_LEVEL + '단계, 심사 ' + GATES.join('/') + ')')

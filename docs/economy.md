@@ -1,5 +1,44 @@
 # 💰 경제 밸런스 v26 — 강화 골드 곡선 완만화 · 강화 재료 5종 인하 (2026-12-22)
 
+## 0-1. 화폐 저장소 전환 + `/돈` 명령어 (2026-12-23)
+
+형락님: `"그럼 빼고 바꿔"` — Create: Numismatics(+numismaticsutils) 제거 확정에 따라 화폐(`원`)를 KubeJS 자체 지갑으로 옮겼습니다.
+
+| 파일 | 역할 |
+|---|---|
+| `kubejs/startup_scripts/Wallet_Shared_v1.js` | `global.RaksWallet` 공개 API — `getBalance · getAll · setBalance · deposit · deduct · transfer · format · won` (**게임 재시작 필요**) |
+| `kubejs/server_scripts/Wallet_Server_v1.js` | 저장 구현 — `server.persistentData` 문자열 `raks_wallet` (한 줄 = `uuid\|잔액`, 소문자 UUID, 정수 클램프 0~9,007,199,254,740,991). 입금·차감·송금은 한 번의 쓰기(송금은 원자적), 잔액이 바뀌면 접속 중인 플레이어에게 `LifeShared.pushMoneyBar` 로 즉시 동기화 |
+| `kubejs/server_scripts/MoneyCommand_Server_v1.js` | `/돈` 명령어 |
+
+### `/돈` 사용법
+
+| 명령 | 권한 | 하는 일 |
+|---|---|---|
+| `/돈` 또는 `/돈 확인` | 모두 | 내 보유 금액 (`123,450원`) |
+| `/돈 보내기 <플레이어> <금액>` | 모두 | 송금 — 1원 이상 정수, 본인 차단, 잔액 부족 거절, 오프라인도 UUID(프로필 캐시·접속 기록)로 보낼 수 있음 |
+| `/돈 확인 <플레이어>` | OP 2+ | 그 플레이어 잔액 (오프라인 포함) |
+| `/돈 설정 <플레이어> <금액>` | OP 2+ | 잔액을 금액으로 설정 (0 이상, 음수는 0) |
+| `/돈 추가 <플레이어> <금액>` | OP 2+ | 잔액 추가 (1원 이상) |
+| `/돈 차감 <플레이어> <금액>` | OP 2+ | 잔액 차감 (부족하면 차감하지 않음 · 0 미만 불가) |
+
+- 금액 입력은 `12345` 와 `12,345` 둘 다 됩니다. 소수·음수·0(송금/추가/차감)은 거절합니다.
+- 실행 직후 보낸 사람·받는 사람(접속 중일 때)의 인벤토리 금액이 즉시 갱신됩니다.
+
+### 전환된 스크립트 (모두 같은 지갑 사용 · `numismatics` 코드 참조 0건)
+
+- 서버: `Shop_Server_v12.js`, `Ranking_Server_v1.js`, `Mail_Server_v1.js`, `Life_Server_v6.js`, `Trade_Server_v1.js`, `Exchange_Server_v1.js`, `Forge_Server_v9.js`, `Attendance_Server_v1.js`, `Fishing_Server_v1.js`, `Engrave_Server_v2.js`, `Appraise_Server_v2.js`(Forge 경유)
+- startup: `Attendance_Shared_v1.js`, `TradeAuction_Shared_v1.js`, `Forge_Shared_v5.js`, `Mail_Shared_v1.js` (주석만 정리)
+- 삭제: `NoCoinCraft_v1.js` (Numismatics 동전 자체가 없어져 불필요)
+- `Ranking_Server_v1.js`: 실물 동전 환산표(`numismatics:*`) 제거 → 자산 왕은 지갑 잔액(`getAll`)만 셈 (`coinBal` 은 캐시 호환을 위해 0 유지)
+
+### 주의사항
+
+- **기존 월드의 Numismatics 은행 잔액은 자동 이전되지 않습니다.** 모드 저장 데이터(`world/data/`)에 남아 있을 뿐 새 지갑은 0원에서 시작합니다 — 필요하면 OP 가 `/돈 설정 <플레이어> <금액>` 으로 옮겨 주세요.
+- `Wallet_Shared_v1.js` 는 startup 스크립트입니다 → **서버·클라이언트 모두 게임 재시작** 후 적용됩니다.
+- 제거 jar 8종(25.1 MB): Chimes · buildprint · SimplyTooltips · Tooltip Overhaul · Better Advanced Tooltips(외부 jar; KubeJS 내장 build.1 은 남음) · Status Effect Bars · CreateNumismatics · numismaticsutils.
+
+---
+
 형락님: "농사로는 얼마나 걸려 강화하는데" · "지금도 강화하는데 너무 빡세네"
 
 ## 0. v26 (2026-12-22) — 강화 골드 1.6배 → 1.35배 곡선 · 강화 재료 5종 구매가 인하

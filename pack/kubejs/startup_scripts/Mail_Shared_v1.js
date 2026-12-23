@@ -14,8 +14,8 @@
 //     그 객체의 '속성'(아래 srv · cli 자리)만 채웁니다.
 //
 //  다른 스크립트(상점·거래·경매·모루·생활)와 완전히 분리된 독립 모듈입니다.
-//  화폐는 Create: Numismatics 계좌(표시 단위 `원`)이고, 읽기/쓰기 API 는
-//  이 모듈의 서버 파일 안에서 따로 구현합니다(다른 파일은 건드리지 않는다).
+//  화폐는 자체 '원' 지갑(global['RaksWallet'] · server.persistentData, 표시 단위 `원`)이고,
+//  이 모듈의 서버 파일이 지갑을 씁니다(2026-12-23 Create: Numismatics 제거).
 //
 //  다른 스크립트에서 쓰는 공용 함수 (docs/mail.md 참고)
   //    global.Mail.srv.sendSystemMail(server, { toUuid, toName, fromLabel, title, body,

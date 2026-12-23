@@ -15,7 +15,7 @@
 // ── 판매 안전 ────────────────────────────────────────────────────
 //   · /물고기판매 (손에 든 물고기) · /물고기판매 전체 (인벤토리 0~35번 칸 일괄) · /물고기도감
 //   · 판매가는 아이템에 저장된 fish_price 를 믿지 않고 어종·크기·무게(범위로 자름)로 다시 계산한다.
-//   · 돈은 기존 상점·출석과 같은 Create: Numismatics 은행 계좌(BANK)에 잔액 증가 검증 후 입금한다.
+//   · 돈은 기존 상점·출석과 같은 자체 '원' 지갑(global['RaksWallet'])에 입금한다.
 //   · 물고기는 태그·제작·화로 레시피에 쓰이지 않는 독립 아이템(kubejs:fish_*)이다 → 가공 차익 0건.
 //
 //   Rhino 규칙: var 만 · 화살표 함수/템플릿 금지 · global 새 키 대입 금지.
@@ -335,131 +335,39 @@
   }
 
   // ══════════════════════════════════════════════════════════════
-  // 3) Create: Numismatics 은행 입금 (상점·출석과 같은 계좌)
+  // 3) 자체 '원' 지갑 입금 (global['RaksWallet'] · server.persistentData)
+  //    2026-12-23: Create: Numismatics 제거에 따라 지갑으로 전환.
   // ══════════════════════════════════════════════════════════════
-  var NJ = { bank: null, type: null, saved: null, coin: null, cache: {}, lastTryAt: 0, lastFailAt: 0, depositMode: '', err: '' }
-  var NJ_RETRY_MS = 4000
-  var NJ_FAIL_COOLDOWN_MS = 1500
-  var INT_MAX = 2147483647
+  function walletObj() {
+    try { return (typeof global !== 'undefined' && global) ? global['RaksWallet'] : null } catch (e) { return null }
+  }
 
-  function njInit(force) {
-    if (NJ.bank && NJ.type) return true
-    var now = Date.now()
-    if (!force && NJ.lastTryAt && now - NJ.lastTryAt < NJ_RETRY_MS) return !!NJ.bank
-    NJ.lastTryAt = now
+  function walletBalance(player) {
     try {
-      var n = Java.loadClass('dev.ithundxr.createnumismatics.Numismatics')
-      NJ.bank = n.BANK
-    } catch (e1) { NJ.bank = null; NJ.err = String(e1) }
-    if (!NJ.saved) { try { NJ.saved = Java.loadClass('dev.ithundxr.createnumismatics.content.backend.BankSavedData') } catch (e2) { NJ.saved = null } }
-    if (!NJ.type) { try { NJ.type = Java.loadClass('dev.ithundxr.createnumismatics.content.backend.BankAccount$Type') } catch (e3) { NJ.type = null } }
-    if (!NJ.coin) { try { NJ.coin = Java.loadClass('dev.ithundxr.createnumismatics.content.backend.Coin') } catch (e4) { NJ.coin = null } }
-    return !!NJ.bank
+      var W = walletObj()
+      var srv = serverOf(player)
+      var u = ''
+      try { u = String(player.uuid) } catch (e0) {}
+      if (!W || !srv || !u) return -1
+      var b = Math.floor(Number(W.getBalance(srv, u)))
+      return isNaN(b) ? -1 : b
+    } catch (e) { return -1 }
   }
-  function njDirty() {
-    if (!NJ.bank) return
-    try { if (typeof NJ.bank.markBankDirty === 'function') NJ.bank.markBankDirty() } catch (e) {}
-  }
-  function accountStillRegistered(acct, uuid) {
-    if (!acct || !uuid || !NJ.bank) return false
-    var map = null
-    try { map = NJ.bank.accounts } catch (e1) { map = null }
-    if (!map) return true
-    var cur = null
-    try { cur = map.get(uuid) } catch (e2) { return true }
-    if (!cur) return false
-    return cur === acct
-  }
-  function accountOf(player) {
-    if (!player) return null
-    if (!njInit(false)) return null
-    var uuid = ''
-    try { uuid = String(player.uuid) } catch (e0) {}
-    var key = uuid || nameOf(player)
-    var cached = NJ.cache[key]
-    if (cached) {
-      if (accountStillRegistered(cached, uuid)) return cached
-      try { delete NJ.cache[key] } catch (eD) {}
-    }
-    if (NJ.lastFailAt && Date.now() - NJ.lastFailAt < NJ_FAIL_COOLDOWN_MS) return null
-    var acct = null
-    try { acct = NJ.bank.getAccount(player) } catch (e1) {}
-    if (!acct && uuid) { try { acct = NJ.bank.getAccount(uuid) } catch (e2) {} }
-    if (!acct && uuid) { try { acct = NJ.bank.accounts.get(uuid) } catch (e3) {} }
-    if (!acct && uuid && NJ.saved) {
-      try {
-        var srv = serverOf(player)
-        if (srv) acct = NJ.saved.load(srv).getAccounts().get(uuid)
-      } catch (e4) {}
-    }
-    if (!acct && uuid && NJ.type) {
-      try { acct = NJ.bank.getOrCreateAccount(uuid, NJ.type.PLAYER) } catch (e5) {}
-      if (acct) njDirty()
-    }
-    if (acct) {
-      NJ.cache[key] = acct
-      NJ.lastFailAt = 0
-    } else {
-      NJ.lastFailAt = Date.now()
-    }
-    return acct
-  }
-  function balanceOfAcct(acct) {
-    if (!acct) return -1
-    try { var n = Number(acct.getBalance()); if (isFinite(n)) return Math.floor(n) } catch (e1) {}
-    return -1
-  }
-  function depositChunk(acct, chunk) {
-    var before = balanceOfAcct(acct)
-    if (before < 0) return 0
-    var modes = NJ.depositMode ? [NJ.depositMode] : ['int', 'coin']
-    for (var i = 0; i < modes.length; i++) {
-      var mode = modes[i]
-      if (mode === 'coin' && !(NJ.coin && NJ.coin.SPUR)) continue
-      try {
-        if (mode === 'int') acct.deposit(chunk)
-        else acct.deposit(NJ.coin.SPUR, chunk)
-      } catch (e1) {
-        var afterErr = balanceOfAcct(acct)
-        if (afterErr > before) {
-          NJ.depositMode = mode
-          return Math.min(chunk, afterErr - before)
-        }
-        if (afterErr < 0) return 0
-        continue
-      }
-      var after = balanceOfAcct(acct)
-      if (after < 0) return 0
-      var delta = after - before
-      if (delta > 0) NJ.depositMode = mode
-      return Math.max(0, Math.min(chunk, delta))
-    }
-    return 0
-  }
-  //   실제로 입금·검증된 금액을 돌려준다 (0 ~ amount)
+
+  // amount 중 실제로 입금된 금액을 돌려준다 (0 ~ amount).
   function depositMoney(player, amount) {
     var want = Math.floor(Number(amount) || 0)
     if (!(want > 0)) return 0
-    var acct = accountOf(player)
-    if (!acct) return 0
-    var paid = 0
-    var guard = 0
-    while (paid < want && guard < 1000) {
-      guard++
-      var chunk = Math.min(want - paid, INT_MAX)
-      var got = depositChunk(acct, chunk)
-      if (got <= 0) break
-      paid += got
-      if (got < chunk) break
-    }
-    if (paid > 0) njDirty()
-    if (paid < want) {
-      var key = ''
-      try { key = String(player.uuid) } catch (eK) {}
-      if (key) { try { delete NJ.cache[key] } catch (eC) {} }
-      NJ.lastFailAt = 0
-    }
-    return paid
+    try {
+      var W = walletObj()
+      var srv = serverOf(player)
+      var u = ''
+      try { u = String(player.uuid) } catch (e0) {}
+      if (!W || !srv || !u) return 0
+      var res = W.deposit(srv, u, want)
+      if (!res || !res.ok) return 0
+      return Math.max(0, Math.floor(Number(res.added) || 0))
+    } catch (e) { return 0 }
   }
 
   // ══════════════════════════════════════════════════════════════
@@ -1292,10 +1200,7 @@
     if (!p || typeof p.sendData !== 'function') return
     var col = collectSellable(p)
     var bal = -1
-    try {
-      var acct = accountOf(p)
-      if (acct) bal = balanceOfAcct(acct)
-    } catch (e0) { bal = -1 }
+    try { bal = walletBalance(p) } catch (e0) { bal = -1 }
     try {
       p.sendData(CH_SELL_STATE, {
         rows: encodeSellRows(col.items),

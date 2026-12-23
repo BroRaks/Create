@@ -17,9 +17,8 @@
 //     그 객체의 '속성' 만 채웁니다.
 //
 //  다른 스크립트(Shop·Forge·Life)와 완전히 분리된 독립 모듈입니다.
-//  화폐는 Create: Numismatics 계좌(표시 단위 `원`)이고, 읽기/쓰기 API 는
-//  Shop_Server_v12.js 가 쓰는 것과 같은 경로(dev.ithundxr.createnumismatics)를
-//  이 모듈 안에서 따로 구현합니다(상점 파일을 건드리지 않는다).
+//  화폐는 자체 '원' 지갑(global['RaksWallet'] · server.persistentData `raks_wallet`, 표시 단위 `원`)이고,
+//  이 모듈 안에서 상점과 같은 지갑을 씁니다(2026-12-23 Create: Numismatics 제거).
 // ══════════════════════════════════════════════════════════════════════
 (function () {
   var VERSION = 'TradeAuction v1 (2026-12-16)'

@@ -25,7 +25,7 @@
 //      멱등 키 지원, 오프라인 수신, 스팸 쿨다운/일일 한도 예외.
 //   3) 아이템은 id + data component(NBT) 를 문자열로 그대로 옮긴다 → 인챈트·이름·강화·각인 보존.
 //   4) 남의 편지는 수령·삭제할 수 없다(서버가 toUuid 를 확인한다). 클라이언트 값을 믿지 않는다.
-//   5) 돈은 계좌(Create: Numismatics)에서 발송 시 차감, 수령 시 입금. 저널을 남겨
+//   5) 돈은 자체 '원' 지갑(global['RaksWallet'])에서 발송 시 차감, 수령 시 입금. 저널을 남겨
 //      하나라도 실패하면 전액 되돌린다(기본 우편비·송금 수수료까지 전액 환불).
 //      v25 물가(2026-12-22): 유저→유저 일반 우편은 기본 발송비 POSTAGE_FEE(500원)와
 //      송금액 10,000원 초과분의 5% 송금 수수료(원 단위 내림)를 보내는 사람이 낸다.
@@ -37,7 +37,7 @@
 //      열람은 OP 재검증 + 감사 로그(console.info)를 남기고, 삭제·수령은 불가하다.
 //
 //  필요: startup_scripts/Mail_Shared_v1.js · client_scripts/Mail_Client_v1.js
-//        Create: Numismatics (화폐 `원`)
+//        자체 '원' 지갑 global['RaksWallet'] (2026-12-23 Numismatics 제거)
 // ══════════════════════════════════════════════════════════════════════
 (function () {
   // 경제 감사 로그 (2026-12-22) — 기록만, 실패해도 거래에 영향 없음
@@ -1424,309 +1424,69 @@
   }
 
   // ══════════════════════════════════════════════════════════════
-  // 3. 화폐 — Create: Numismatics 계좌 (상점 Shop_Server_v12 방식 참고)
-  //    · deduct 서명은 한 번 성공한 모양만 기억해서 그 뒤로는 그것만 쓴다.
-  //      호출이 먹혔는데 false 가 돌아오면 다른 서명을 시도하지 않는다
-  //      (이중 차감 방지). 예외가 날 때만 다음 서명을 시도한다.
-  //    · 차감/입금 전후 잔액 델타가 금액과 정확히 같은지 검증하고,
-  //      어긋나면 그 자리에서 되맞춘 뒤에만 성공/실패를 돌려준다.
-  //    · 은행 연결 실패를 영구 캐시하지 않고, 계좌 캐시가 stale 하면
-  //      버리고 다시 찾는다.
+  // 3. 화폐 — 자체 '원' 지갑 (global['RaksWallet'] · server.persistentData)
+  //    2026-12-23: Create: Numismatics 제거에 따라 지갑으로 전환.
+  //    지갑 입금·차감은 한 번의 쓰기로 처리되므로 부분 입금·과다 차감이 없다.
   // ══════════════════════════════════════════════════════════════
-  var NJ = {
-    numismatics: null,
-    bankType: null,
-    reasonHolder: null,
-    bankSavedData: null,
-    coin: null,
-    uuidClass: null,
-    bank: null,
-    triedAt: 0,
-    cache: {},
-    ready: false,
-    deductMode: '',   // '' | 'ignored' | 'holder' | 'bool' | 'plain'
-    warns: {}
-  }
-  var INT_MAX = 2147483647
-
-  function njLoad(path) {
-    try { return Java.loadClass(path) } catch (e) { return null }
+  function walletObj() {
+    try { return (typeof global !== 'undefined' && global) ? global['RaksWallet'] : null } catch (e) { return null }
   }
 
-  function njInit(force) {
-    if (NJ.ready && NJ.bank) return true
-    var now = nowMs()
-    if (!force && NJ.triedAt && (now - NJ.triedAt) < 5000) return NJ.ready
-    NJ.triedAt = now || 1
-    if (!NJ.numismatics) NJ.numismatics = njLoad('dev.ithundxr.createnumismatics.Numismatics')
-    if (!NJ.bankType) NJ.bankType = njLoad('dev.ithundxr.createnumismatics.content.backend.BankAccount$Type')
-    if (!NJ.reasonHolder) NJ.reasonHolder = njLoad('dev.ithundxr.createnumismatics.content.backend.ReasonHolder')
-    if (!NJ.bankSavedData) NJ.bankSavedData = njLoad('dev.ithundxr.createnumismatics.content.backend.BankSavedData')
-    if (!NJ.coin) NJ.coin = njLoad('dev.ithundxr.createnumismatics.content.backend.Coin')
-    if (!NJ.uuidClass) NJ.uuidClass = njLoad('java.util.UUID')
-    if (!NJ.bank && NJ.numismatics) {
-      try { NJ.bank = NJ.numismatics.BANK } catch (e) { NJ.bank = null }
-    }
-    var wasReady = NJ.ready
-    NJ.ready = Boolean(NJ.bank && NJ.bankType)
-    if (!NJ.ready && !wasReady) {
-      njWarn('bankinit', '[우편함] Create: Numismatics 은행을 연결하지 못했습니다 — 송금이 잠깁니다. (아이템 우편은 정상, 5초 뒤 재시도)')
-    }
-    if (NJ.ready && !wasReady) console.info('[우편함] Create: Numismatics 은행 연결됨')
-    return NJ.ready
-  }
-
-  function njWarn(key, text) {
-    var now = nowMs()
-    var last = NJ.warns[key] || 0
-    if (last && (now - last) < 300000) return
-    NJ.warns[key] = now
-    console.error(text)
-  }
-
-  function njUuidObj(p) {
+  function walletCtx(p) {
     if (!p) return null
-    var u = null
-    try { u = p.getUUID() } catch (e1) { u = null }
-    if (!u) { try { u = p.uuid } catch (e2) { u = null } }
-    if (u && typeof u !== 'string') return u
-    var s = u ? String(u) : ''
-    if (!s) {
-      try { s = String(p.stringUuid || '') } catch (e3) { s = '' }
-    }
-    if (s && NJ.uuidClass) {
-      try { return NJ.uuidClass.fromString(s) } catch (e4) { return null }
-    }
-    return null
-  }
-
-  function njBalance(acct) {
-    if (!acct) return -1
-    try {
-      var n = Number(acct.getBalance())
-      if (isFinite(n)) return Math.floor(n)
-    } catch (e) {}
-    return -1
-  }
-
-  function njResolveAccount(p) {
-    njInit(false)
-    if (!NJ.bank || !p) return null
-    var uuid = njUuidObj(p)
-    if (!uuid) return null
-    var acct = null
-    try { acct = NJ.bank.getAccount(uuid) } catch (e1) { acct = null }
-    if (!acct) {
-      try {
-        var m = NJ.bank.accounts
-        if (m && typeof m.get === 'function') acct = m.get(uuid)
-      } catch (e2) { acct = null }
-    }
-    if (!acct && NJ.bankSavedData) {
-      try {
-        var srv = serverOf(p)
-        if (srv) {
-          var data = NJ.bankSavedData.load(srv)
-          if (data) {
-            var acc = data.getAccounts()
-            if (acc && typeof acc.get === 'function') acct = acc.get(uuid)
-            if (acct) {
-              // 모드와 같은 계좌를 보도록 BANK 맵에 등록
-              try {
-                var map = NJ.bank.accounts
-                if (map && typeof map.put === 'function' && !map.get(uuid)) map.put(uuid, acct)
-              } catch (eAdopt) {}
-            }
-          }
-        }
-      } catch (e3) { acct = null }
-    }
-    if (!acct) {
-      // 월드 로드 이벤트를 놓쳐 계좌 맵이 비어 있는 경우 한 번 다시 읽힌다
-      try {
-        var srv2 = serverOf(p)
-        var map2 = NJ.bank.accounts
-        var size = (map2 && typeof map2.size === 'function') ? Number(map2.size()) : -1
-        if (srv2 && size === 0 && typeof NJ.bank.levelLoaded === 'function') {
-          NJ.bank.levelLoaded(srv2.overworld())
-          acct = NJ.bank.getAccount(uuid)
-        }
-      } catch (e4) { acct = null }
-    }
-    if (!acct) {
-      try {
-        var t = NJ.bankType ? NJ.bankType.PLAYER : null
-        if (t) acct = NJ.bank.getOrCreateAccount(uuid, t)
-      } catch (e5) { acct = null }
-    }
-    return acct
-  }
-
-  function accountOf(p, forceFresh) {
-    if (!p) return null
-    var key = uuidOf(p)
-    if (!forceFresh && key && NJ.cache[key]) {
-      // 캐시가 살아 있는지 잔액 조회로 확인 — 죽었으면 버리고 다시 찾는다
-      if (njBalance(NJ.cache[key]) >= 0) return NJ.cache[key]
-      delete NJ.cache[key]
-    }
-    var acct = njResolveAccount(p)
-    if (acct && key) NJ.cache[key] = acct
-    return acct
-  }
-
-  function evictAccount(p) {
-    var key = uuidOf(p)
-    if (key) delete NJ.cache[key]
+    var W = walletObj()
+    if (!W || !W.srv || typeof W.srv.getBalance !== 'function') return null
+    var srv = serverOf(p)
+    var u = uuidOf(p)
+    if (!srv || !u) return null
+    return { W: W, srv: srv, uuid: String(u) }
   }
 
   function balanceOf(p) {
-    var acct = accountOf(p, false)
-    if (!acct) return -1
-    var bal = njBalance(acct)
-    if (bal < 0) {
-      evictAccount(p)
-      acct = accountOf(p, true)
-      bal = njBalance(acct)
-    }
-    return bal
-  }
-
-  function njDirty() {
-    try { if (NJ.bank) NJ.bank.markBankDirty() } catch (e) {}
-  }
-
-  // 입금 1회 시도. 반환: true(호출 먹힘) / false(예외)
-  function njDepositOnce(acct, amt) {
+    var c = walletCtx(p)
+    if (!c) return -1
     try {
-      acct.deposit(amt)
-      return true
-    } catch (e) {}
-    if (NJ.coin) {
-      try {
-        var spur = NJ.coin.SPUR
-        if (spur) {
-          acct.deposit(spur, amt)
-          return true
-        }
-      } catch (e2) {}
-    }
-    return false
+      var b = Math.floor(Number(c.W.getBalance(c.srv, c.uuid)))
+      return isNaN(b) ? -1 : b
+    } catch (e) { return -1 }
   }
 
-  // 정확히 amt 만큼 입금됐을 때만 true. 어긋나면 되맞추고, 그래도 안 되면
-  // 입금된 만큼을 되돌린 뒤 false (호출자가 재시도할 수 있는 상태로 남긴다).
+  // 정확히 amt 만큼 입금됐을 때만 true.
   function depositMoney(p, amount) {
     var amt = Math.floor(Number(amount) || 0)
     if (!(amt > 0)) return true
-    if (amt > INT_MAX) return false
-    for (var attempt = 0; attempt < 2; attempt++) {
-      var acct = accountOf(p, attempt > 0)
-      if (!acct) {
-        njWarn('noacct', '[우편함] 계좌를 찾지 못해 입금할 수 없습니다. (' + playerName(p) + ')')
-        continue
-      }
-      var before = njBalance(acct)
-      if (before < 0) { evictAccount(p); continue }
-      njDepositOnce(acct, amt)
-      var after = njBalance(acct)
-      if (after === before + amt) { njDirty(); return true }
-      var delta = after - before
-      if (after >= 0 && delta > 0 && delta < amt) {
-        // 일부만 들어갔다 — 나머지를 마저 넣는다
-        njDepositOnce(acct, amt - delta)
-        after = njBalance(acct)
-        if (after === before + amt) { njDirty(); return true }
-        delta = after - before
-      }
-      if (after >= 0 && delta > amt) {
-        // 과입금 — 초과분만 되돌린다
-        if (njDeductRaw(acct, delta - amt) && njBalance(acct) === before + amt) { njDirty(); return true }
-      }
-      if (after === before) { evictAccount(p); continue }
-      njWarn('depositdelta', '[우편함] 입금 잔액 검증 실패 (' + playerName(p) + ', ' + amt +
-        '원, 전 ' + before + ' → 후 ' + after + ') — 운영자 확인 필요')
+    var c = walletCtx(p)
+    if (!c) {
+      console.error('[우편함] 지갑을 찾지 못해 입금할 수 없습니다. (' + playerName(p) + ')')
       return false
     }
-    njWarn('deposit', '[우편함] 입금 실패 (' + playerName(p) + ', ' + amt + '원)')
-    return false
-  }
-
-  // 서명 하나로 차감 시도. 반환: 'ok' | 'false'(호출 먹혔으나 거부) | 'throw'
-  function njDeductTry(acct, amt, mode) {
     try {
-      var res
-      if (mode === 'ignored') res = acct.deduct(amt, NJ.reasonHolder.IGNORED)
-      else if (mode === 'holder') res = acct.deduct(amt, new NJ.reasonHolder())
-      else if (mode === 'bool') res = acct.deduct(amt, false)
-      else res = acct.deduct(amt)
-      return res === true ? 'ok' : 'false'
+      var res = c.W.deposit(c.srv, c.uuid, amt)
+      if (res && res.ok && Math.floor(Number(res.added) || 0) === amt) return true
+      console.error('[우편함] 입금 실패 (' + playerName(p) + ', ' + amt + '원, ' + (res ? res.reason : '응답없음') + ')')
     } catch (e) {
-      return 'throw'
-    }
-  }
-
-  function njDeductModes() {
-    if (NJ.deductMode) return [NJ.deductMode]
-    var modes = []
-    if (NJ.reasonHolder) modes = ['ignored', 'holder', 'bool']
-    modes.push('plain')
-    return modes
-  }
-
-  // 잔액 검증 없이 서명만으로 차감 (과입금 되돌리기 등 내부용)
-  function njDeductRaw(acct, amt) {
-    if (!(amt > 0)) return true
-    var modes = njDeductModes()
-    for (var i = 0; i < modes.length; i++) {
-      var r = njDeductTry(acct, amt, modes[i])
-      if (r === 'ok') { NJ.deductMode = modes[i]; njDirty(); return true }
-      if (r === 'false') { NJ.deductMode = modes[i]; return false }
+      console.error('[우편함] 입금 예외 (' + playerName(p) + ', ' + amt + '원): ' + e)
     }
     return false
   }
 
-  // 정확히 amt 만큼 차감됐을 때만 true. 잔액 부족·거부면 아무것도 빠지지 않은 상태로 false.
+  // 정확히 amt 만큼 차감됐을 때만 true. 잔액 부족이면 아무것도 빠지지 않은 상태로 false.
   function deductMoney(p, amount) {
     var amt = Math.floor(Number(amount) || 0)
     if (!(amt > 0)) return true
-    if (amt > INT_MAX) return false
-    for (var attempt = 0; attempt < 2; attempt++) {
-      var acct = accountOf(p, attempt > 0)
-      if (!acct) continue
-      var before = njBalance(acct)
-      if (before < 0) { evictAccount(p); continue }
-      if (before < amt) return false
-      var modes = njDeductModes()
-      var outcome = 'throw'
-      for (var i = 0; i < modes.length; i++) {
-        outcome = njDeductTry(acct, amt, modes[i])
-        if (outcome !== 'throw') {
-          NJ.deductMode = modes[i]   // 먹힌 서명을 단일화해 기억한다
-          break
-        }
-      }
-      var after = njBalance(acct)
-      if (after === before - amt) { njDirty(); return true }
-      if (after === before) {
-        if (outcome === 'false') return false   // 거부됨 — 다른 서명 시도 금지
-        evictAccount(p)
-        continue   // 전부 예외 + 잔액 그대로 → 계좌를 새로 찾아 한 번 더
-      }
-      var delta = before - after
-      if (after >= 0 && delta > 0 && delta < amt) {
-        if (njDeductRaw(acct, amt - delta) && njBalance(acct) === before - amt) { njDirty(); return true }
-      }
-      if (after >= 0 && delta > amt) {
-        if (njDepositOnce(acct, delta - amt) && njBalance(acct) === before - amt) { njDirty(); return true }
-      }
-      njWarn('deductdelta', '[우편함] 차감 잔액 검증 실패 (' + playerName(p) + ', ' + amt +
-        '원, 전 ' + before + ' → 후 ' + after + ') — 운영자 확인 필요')
-      return false
+    var c = walletCtx(p)
+    if (!c) return false
+    try {
+      var res = c.W.deduct(c.srv, c.uuid, amt)
+      if (res && res.ok) return true
+      if (res && res.reason === 'insufficient') return false
+      console.error('[우편함] 출금 실패 (' + playerName(p) + ', ' + amt + '원, ' + (res ? res.reason : '응답없음') + ')')
+    } catch (e) {
+      console.error('[우편함] 출금 예외 (' + playerName(p) + ', ' + amt + '원): ' + e)
     }
-    njWarn('deduct', '[우편함] 출금 실패 (' + playerName(p) + ', ' + amt + '원)')
     return false
   }
+
 
   // ══════════════════════════════════════════════════════════════
   // 4. 아이템·가방 도구
