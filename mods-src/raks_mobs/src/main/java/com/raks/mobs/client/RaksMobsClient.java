@@ -1,28 +1,40 @@
 package com.raks.mobs.client;
 
 import com.raks.mobs.RaksMobs;
+import com.raks.mobs.entity.RakMob;
+import net.minecraft.world.entity.EntityType;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.EntityRenderersEvent;
 import software.bernie.geckolib.renderer.GeoEntityRenderer;
+import software.bernie.geckolib.renderer.layer.AutoGlowingGeoLayer;
 
-/** 클라이언트 전용 — 5종 GeckoLib 렌더러 등록. */
+/**
+ * 클라이언트 전용 — 5종 GeckoLib 렌더러 등록.
+ *  · 모든 렌더러에 AutoGlowingGeoLayer 부착: textures/entity/&lt;name&gt;_glowmask.png 발광 레이어
+ *    (눈·포자·코어·룬·아가미 등이 어둠 속에서도 밝게 빛난다).
+ */
 @EventBusSubscriber(modid = RaksMobs.MODID, bus = EventBusSubscriber.Bus.MOD, value = Dist.CLIENT)
 public final class RaksMobsClient {
     private RaksMobsClient() {}
 
+    private static <T extends RakMob> void register(EntityRenderersEvent.RegisterRenderers event,
+                                                    EntityType<T> type, String name) {
+        event.registerEntityRenderer(type, ctx -> {
+            GeoEntityRenderer<T> renderer = new GeoEntityRenderer<>(ctx, new RakGeoModel<>(name));
+            renderer.withScale(1.0F);
+            renderer.addRenderLayer(new AutoGlowingGeoLayer<>(renderer));
+            return renderer;
+        });
+    }
+
     @SubscribeEvent
     public static void onRegisterRenderers(EntityRenderersEvent.RegisterRenderers event) {
-        event.registerEntityRenderer(RaksMobs.BROWN_SPORELING.get(),
-                ctx -> new GeoEntityRenderer<>(ctx, new RakGeoModel<>("brown_sporeling")).withScale(1.0F));
-        event.registerEntityRenderer(RaksMobs.RED_SPORELING.get(),
-                ctx -> new GeoEntityRenderer<>(ctx, new RakGeoModel<>("red_sporeling")).withScale(1.0F));
-        event.registerEntityRenderer(RaksMobs.FOREST_BEAR.get(),
-                ctx -> new GeoEntityRenderer<>(ctx, new RakGeoModel<>("forest_bear")).withScale(1.0F));
-        event.registerEntityRenderer(RaksMobs.FOREST_BOAR.get(),
-                ctx -> new GeoEntityRenderer<>(ctx, new RakGeoModel<>("forest_boar")).withScale(1.0F));
-        event.registerEntityRenderer(RaksMobs.SPORE_LORD.get(),
-                ctx -> new GeoEntityRenderer<>(ctx, new RakGeoModel<>("spore_lord")).withScale(1.0F));
+        register(event, RaksMobs.BROWN_SPORELING.get(), "brown_sporeling");
+        register(event, RaksMobs.RED_SPORELING.get(), "red_sporeling");
+        register(event, RaksMobs.FOREST_BEAR.get(), "forest_bear");
+        register(event, RaksMobs.FOREST_BOAR.get(), "forest_boar");
+        register(event, RaksMobs.SPORE_LORD.get(), "spore_lord");
     }
 }
