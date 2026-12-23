@@ -446,6 +446,39 @@
   var texRLs = {}
   var texOK = {}
   var texRetryAt = {}
+  // ── 알파 블렌딩 가드 (2026-12-24) ──────────────────────────────────
+  //   NeoForge 1.21.1 RenderGuiEvent$Post 는 앞선 GUI 레이어가 남긴 GL 상태를 물려받아
+  //   GL_BLEND 가 꺼져 있을 수 있다. 그대로 g.blit() 하면 반투명 PNG(그림자·타일·플라스크)의
+  //   알파가 무시되어 RGB(검정)가 불투명한 검정 사각형으로 덮인다(1.5.39 인게임 증상).
+  //   → v5_* 텍스처 blit 전마다 enableBlend + defaultBlendFunc + setShaderColor(1,1,1,1) 을 명시하고,
+  //     blit 가 끝나면 셰이더 색을 원래 값으로 되돌린다. 블렌드는 바닐라 GUI 표준 상태(켜짐)로 남긴다.
+  var RenderSysCls = null
+  try { RenderSysCls = Java.loadClass('com.mojang.blaze3d.systems.RenderSystem') } catch (eRS) { RenderSysCls = null }
+  var blendErrLogged = false
+  function blendBegin() {
+    var prev = null
+    var c = null
+    if (!RenderSysCls) return prev
+    try {
+      c = RenderSysCls.getShaderColor()
+      if (c && c.length >= 4) prev = [Number(c[0]), Number(c[1]), Number(c[2]), Number(c[3])]
+    } catch (eC) { prev = null }
+    try { RenderSysCls.enableBlend() } catch (eB) { if (!blendErrLogged) { blendErrLogged = true; console.error(TAG + ' 블렌드 켜기 실패: ' + eB) } }
+    try { RenderSysCls.defaultBlendFunc() } catch (eF) {}
+    try { RenderSysCls.setShaderColor(1, 1, 1, 1) } catch (eS) {}
+    return prev
+  }
+  function blendEnd(prev) {
+    if (!RenderSysCls) return
+    if (prev && prev.length >= 4) {
+      try { RenderSysCls.setShaderColor(prev[0], prev[1], prev[2], prev[3]) } catch (e0) {}
+    } else {
+      try { RenderSysCls.setShaderColor(1, 1, 1, 1) } catch (e1) {}
+    }
+    // blit 가 내부에서 바꾼 블렌드 상태를 바닐라 GUI 기본값으로 되돌린다
+    try { RenderSysCls.enableBlend() } catch (e2) {}
+    try { RenderSysCls.defaultBlendFunc() } catch (e3) {}
+  }
   function texRL(name) {
     try {
       if (texRLs[name] !== undefined) return texRLs[name]
@@ -484,13 +517,17 @@
     var px = TEX_PX[name]
     if (!rl || !px) return false
     var x0 = Math.round(x), y0 = Math.round(y), w0 = Math.round(w), h0 = Math.round(h)
+    var ok = false
+    var prev = blendBegin()
     try {
-      g.blit(rl, x0, y0, w0, h0, 0, 0, px[0], px[1], px[0], px[1])
-      return true
-    } catch (e1) {
-      try { g.blit(rl, x0, y0, 0, 0, w0, h0, px[0], px[1]); return true } catch (e2) {}
-    }
-    return false
+      try {
+        g.blit(rl, x0, y0, w0, h0, 0, 0, px[0], px[1], px[0], px[1])
+        ok = true
+      } catch (e1) {
+        try { g.blit(rl, x0, y0, 0, 0, w0, h0, px[0], px[1]); ok = true } catch (e2) {}
+      }
+    } finally { blendEnd(prev) }
+    return ok
   }
   function blitUV(g, name, x, y, w, h, u, v, uw, vh) {
     if (!(w > 0) || !(h > 0)) return false
@@ -499,11 +536,12 @@
     var px = TEX_PX[name]
     if (!rl || !px) return false
     var x0 = Math.round(x), y0 = Math.round(y), w0 = Math.round(w), h0 = Math.round(h)
+    var ok = false
+    var prev = blendBegin()
     try {
-      g.blit(rl, x0, y0, w0, h0, u, v, uw, vh, px[0], px[1])
-      return true
-    } catch (e1) {}
-    return false
+      try { g.blit(rl, x0, y0, w0, h0, u, v, uw, vh, px[0], px[1]); ok = true } catch (e1) {}
+    } finally { blendEnd(prev) }
+    return ok
   }
   // 소형 픽셀 아이콘 아틀라스(icons_misc.png — 4칸 × 8×8 design ×4 = 32px 셀)
   var MISC_UV = { heart: [0, 7, 6], drop: [32, 6, 7], star: [64, 5, 5], lock: [96, 7, 8] }
@@ -1666,7 +1704,9 @@
       snap = hudSnap
       if (!snap) return
     }
-    drawHud(g, font, size.w, size.h, now, snap)
+    // HUD 전체(반투명 fill 포함)를 블렌드 켜진 상태로 그린다 — 끝나면 셰이더 색 원복
+    var blendPrev = blendBegin()
+    try { drawHud(g, font, size.w, size.h, now, snap) } finally { blendEnd(blendPrev) }
   }
 
   function registerHud() {
