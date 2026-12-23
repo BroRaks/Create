@@ -1816,12 +1816,31 @@
       try { if (typeof km.setDown === 'function') km.setDown(false) } catch (e2) {}
     }
   }
+  var CarriedItemPacketCls = null
+  var carriedPacketTried = false
+  function sendCarriedSlotToServer(slot) {
+    // 바닐라 핫바 키·휠 전환은 클라+서버를 함께 바꾸므로, 강제로 되돌릴 때는 서버에도 슬롯 0 을 알려야
+    // 서버 스크립트(RpgJob_Server · RpgLevel_Server 등)가 읽는 selected 가 어긋나지 않는다.
+    try {
+      if (!carriedPacketTried) {
+        carriedPacketTried = true
+        try { CarriedItemPacketCls = Java.loadClass('net.minecraft.network.protocol.game.ServerboundSetCarriedItemPacket') } catch (eP) { CarriedItemPacketCls = null }
+      }
+      if (!CarriedItemPacketCls) return false
+      var conn = null
+      try { conn = mc.player.connection } catch (eC) { conn = null }
+      if (!conn || typeof conn.send !== 'function') return false
+      conn.send(new CarriedItemPacketCls(Math.floor(Number(slot) || 0)))
+      return true
+    } catch (eSnd) { return false }
+  }
   function forceSlotZero() {
     var inv = playerInventory()
     if (!inv) return
     if (selectedSlotNow() !== 0) {
       try { inv.selected = 0 } catch (e0) {}
       if (selectedSlotNow() !== 0) { try { inv.selectedSlot = 0 } catch (e1) {} }
+      if (selectedSlotNow() === 0) sendCarriedSlotToServer(0)
     }
   }
   function canLockHotbarNow() {
