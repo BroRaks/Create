@@ -62,6 +62,8 @@ global.RpgWeapon = (function () {
     warrior: [
       // 우리 팩 커스텀
       'kubejs:warrior_sword',
+      // 균사체 포자 군주 보상 — 전설 도끼창 (RpgBossSpore_Shared_v1.js)
+      'kubejs:mycelia_halberd',
       // 바닐라 — 기본 검 6종을 뺀 전투 무기
       'minecraft:mace', 'minecraft:trident',
       // Aquamirae
@@ -188,6 +190,8 @@ global.RpgWeapon = (function () {
   //     보스 Lv.20 · 최상위 보스 Lv.25~30.
   var RARITY_LEVEL = { common: 1, uncommon: 5, rare: 10, epic: 15 }
   var MOD_REQ_LEVEL = {
+    // ── 균사체 포자 군주 보상 (전설 등급 = Lv.15) ──
+    'kubejs:mycelia_halberd': 15,
     // ── 바닐라 (공용 기본 검 6종 제외) — RpgGearStats_Shared 의 VANILLA_WEAPON_REQ_LEVEL 과 같은 값 ──
     'minecraft:mace': 10, 'minecraft:trident': 12, 'minecraft:crossbow': 5,
     // ── Aquamirae ──

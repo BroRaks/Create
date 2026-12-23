@@ -1,0 +1,454 @@
+// kubejs/client_scripts/RpgBossSpore_Client_v1.js
+// 🍄 RRPG 4구역 늪지 보스 「균사체 포자 군주」 — 클라이언트 연출 (v1 · 1.5.36)
+//
+// 서버(RpgBossSpore_Server_v1.js)가 'rpg:boss_spore' 패킷으로 알려 주면:
+//   · phase   — 페이즈 전환 배너(제목+부제) + 보라/진홍 비네트 플래시
+//   · warn    — 패턴 예고 배너(1.6초) + 짧은 비네트 틴트
+//   · burst   — 광역 포자 폭발 순간 비네트 플래시(α ≤ 0.20)
+//   · shake   — 짧은 화면 흔들림(카메라 각도 ±1.6° 이내)
+//   · victory / wipe / timeout / leave / enter — 결과·입퇴장 배너
+//
+//   · HUD 는 RenderGuiEvent$Post 에서 직접 그린다(배너 + 가장자리 컬러 비네트 8단).
+//   · 중앙 시야는 가리지 않으며 비네트 알파 상한은 0.20 이다. F1·화면 열림 상태에서는 그리지 않는다.
+//   · 보스 체력바는 바닐라 bossbar 명령(rrpg_spore:lord)이 그린다.
+//
+//   Rhino 규칙: var 만 · 화살표 함수/템플릿 금지 · 블록 안 var 금지 · 8자리 색은 |0 · global 새 키 대입 없음.
+(function () {
+  'use strict'
+
+  var TAG = '[균사체보스UI] '
+  var CH = 'rpg:boss_spore'
+  var DIM = 'kubejs:rrpg'
+  var MAX_VIGNETTE_ALPHA = 0.20
+  var VIGNETTE_BANDS = 8
+  var VIGNETTE_DEPTH = 0.24
+  var MAX_SHAKE_DEG = 1.6
+  var MAX_BANNER_MS = 5000
+
+  var mc = null
+  try { mc = Java.loadClass('net.minecraft.client.Minecraft').getInstance() } catch (eMc) { mc = null }
+
+  var WARNED = {}
+  function warnOnce(key, err) {
+    if (WARNED[key]) return
+    WARNED[key] = true
+    try { console.error(TAG + key + ' 오류: ' + err) } catch (e) {}
+  }
+  function clampNum(v, lo, hi) {
+    var n = Number(v)
+    if (!isFinite(n)) return lo
+    if (n < lo) return lo
+    if (n > hi) return hi
+    return n
+  }
+  function dStr(d, key, defVal) {
+    if (!d) return defVal === undefined ? '' : defVal
+    try {
+      if (typeof d.getString === 'function') {
+        var v = String(d.getString(key) || '')
+        if (v) return v
+      }
+    } catch (e1) {}
+    var raw = ''
+    try { var t = d[key]; if (t !== undefined && t !== null) raw = String(t) } catch (e2) { raw = '' }
+    if (raw.length >= 2 && raw.charAt(0) === '"' && raw.charAt(raw.length - 1) === '"') raw = raw.substring(1, raw.length - 1)
+    if (!raw && defVal !== undefined) return defVal
+    return raw
+  }
+  function dNum(d, key, defVal) {
+    if (!d) return defVal
+    try {
+      if (typeof d.getDouble === 'function') {
+        if (typeof d.contains !== 'function' || d.contains(key)) {
+          var n = Number(d.getDouble(key))
+          if (isFinite(n)) return n
+        }
+      }
+    } catch (e1) {}
+    if (typeof d.getInt === 'function') {
+      try {
+        if (typeof d.contains !== 'function' || d.contains(key)) {
+          var n2 = Number(d.getInt(key))
+          if (isFinite(n2)) return n2
+        }
+      } catch (e2) {}
+    }
+    try {
+      var v = Number(d[key])
+      if (isFinite(v)) return v
+    } catch (e3) {}
+    return defVal
+  }
+
+  // ── 상태 ────────────────────────────────────────────────────────
+  var banner = null    // { startAt, holdMs, title, sub, color, big }
+  var flash = null     // { start, ms, alpha, color, color2 }
+  var shake = null     // { start, ms, power, seed }
+
+  function showBanner(title, sub, color, holdMs, big) {
+    var t = String(title || '')
+    if (!t) return false
+    var h = Number(holdMs) || 2000
+    if (h > MAX_BANNER_MS) h = MAX_BANNER_MS
+    banner = {
+      startAt: Date.now(), holdMs: h,
+      title: t, sub: String(sub || ''),
+      color: (Math.floor(Number(color) || 0xB07CFF) & 0xFFFFFF) | 0,
+      big: !!big
+    }
+    return true
+  }
+  function startFlash(color, color2, alpha, ms) {
+    var a = clampNum(alpha, 0, MAX_VIGNETTE_ALPHA)
+    var m = clampNum(ms, 120, 900)
+    flash = {
+      start: Date.now(), ms: m, alpha: a,
+      color: (Math.floor(Number(color) || 0xB07CFF) & 0xFFFFFF),
+      color2: (Math.floor(Number(color2) || 0xFF3D8E) & 0xFFFFFF)
+    }
+    return true
+  }
+  function startShake(power, ms, seed) {
+    shake = {
+      start: Date.now(), ms: clampNum(ms, 100, 600),
+      power: clampNum(power, 0, 1.2), seed: Number(seed) || 0
+    }
+    return true
+  }
+
+  // ── 패킷 처리 ──────────────────────────────────────────────────
+  function onPacketData(d) {
+    if (!d) return false
+    var act = dStr(d, 'act', '')
+    if (!act) return false
+    var color = dNum(d, 'color', 0xB07CFF)
+    if (act === 'phase') {
+      var ph = dNum(d, 'phase', 1)
+      showBanner(dStr(d, 'title', '균사체 포자 군주'), dStr(d, 'sub', ''), color, 3400, true)
+      if (ph === 2) startFlash(0xFF3D8E, 0xFF6BD6, 0.20, 800)
+      else startFlash(0x7B3FD1, 0xB07CFF, 0.14, 600)
+      startShake(ph === 2 ? 0.9 : 0.4, ph === 2 ? 520 : 260, Date.now() % 997)
+      return true
+    }
+    if (act === 'warn') {
+      showBanner(dStr(d, 'title', '경고'), dStr(d, 'sub', ''), color, 1600, false)
+      startFlash(color, 0xFF3D8E, 0.07, 260)
+      return true
+    }
+    if (act === 'burst') {
+      startFlash(color || 0xFF3D8E, 0xFF9AD6, 0.20, 520)
+      return true
+    }
+    if (act === 'shake') {
+      startShake(dNum(d, 'power', 0.6), dNum(d, 'ms', 240), Date.now() % 997)
+      return true
+    }
+    if (act === 'victory') {
+      showBanner(dStr(d, 'title', '균사체 포자 군주 처치'), dStr(d, 'sub', ''), dNum(d, 'color', 0xFFD36A), 4200, true)
+      startFlash(0xFFD36A, 0xFFF2B0, 0.16, 700)
+      return true
+    }
+    if (act === 'wipe' || act === 'timeout' || act === 'leave' || act === 'enter') {
+      var hold = act === 'enter' ? 1800 : 2800
+      showBanner(dStr(d, 'title', ''), dStr(d, 'sub', ''), color, hold, act !== 'enter')
+      if (act === 'wipe') startFlash(0xFF3D8E, 0x5A1030, 0.18, 700)
+      return true
+    }
+    return false
+  }
+  function onPacket(event) {
+    var d = null
+    try { d = event ? event.data : null } catch (eD) { d = null }
+    if (!d) return false
+    return onPacketData(d)
+  }
+
+  function bannerInfo(now) {
+    if (!banner) return null
+    var t0 = (now === undefined) ? Date.now() : now
+    var elapsed = t0 - banner.startAt
+    if (elapsed < 0) elapsed = 0
+    if (elapsed >= banner.holdMs) { banner = null; return null }
+    var left = banner.holdMs - elapsed
+    var a = 1
+    if (left < 320) a = left / 320
+    if (elapsed < 150) a = Math.min(a, elapsed / 150)
+    if (a < 0) a = 0
+    if (a > 1) a = 1
+    return { title: banner.title, sub: banner.sub, color: banner.color, big: banner.big, alpha: a, t: elapsed / banner.holdMs }
+  }
+  function flashInfo(now) {
+    if (!flash) return null
+    var t0 = (now === undefined) ? Date.now() : now
+    var elapsed = t0 - flash.start
+    if (elapsed < 0) elapsed = 0
+    if (elapsed >= flash.ms) { flash = null; return null }
+    var t = elapsed / flash.ms
+    var env = Math.pow(1 - t, 1.6)
+    var a = flash.alpha * env
+    if (a > MAX_VIGNETTE_ALPHA) a = MAX_VIGNETTE_ALPHA
+    if (a < 0) a = 0
+    return { alpha: a, color: flash.color, color2: flash.color2, t: t }
+  }
+  function shakeAngles(now) {
+    if (!shake) return null
+    var t0 = (now === undefined) ? Date.now() : now
+    var elapsed = t0 - shake.start
+    if (elapsed < 0) elapsed = 0
+    if (elapsed >= shake.ms) { shake = null; return null }
+    var t = elapsed / shake.ms
+    var falloff = (1 - t) * (1 - t)
+    var ph = elapsed * 0.06
+    var sd = shake.seed || 0
+    var dyaw = clampNum(Math.sin(ph + sd * 0.13) * shake.power * 1.0 * falloff, -MAX_SHAKE_DEG, MAX_SHAKE_DEG)
+    var dpitch = clampNum(Math.cos(ph * 1.37 + sd * 0.29) * shake.power * 0.8 * falloff, -MAX_SHAKE_DEG, MAX_SHAKE_DEG)
+    return { yaw: dyaw, pitch: dpitch }
+  }
+  function applyShake(event) {
+    if (!event) return
+    var ang = shakeAngles(Date.now())
+    if (!ang) return
+    if (Math.abs(ang.yaw) < 0.0005 && Math.abs(ang.pitch) < 0.0005) return
+    try {
+      if (typeof event.getYaw === 'function' && typeof event.setYaw === 'function') event.setYaw(Number(event.getYaw()) + ang.yaw)
+      else { event.yaw = Number(event.yaw || 0) + ang.yaw }
+    } catch (e0) {}
+    try {
+      if (typeof event.getPitch === 'function' && typeof event.setPitch === 'function') event.setPitch(Number(event.getPitch()) + ang.pitch)
+      else { event.pitch = Number(event.pitch || 0) + ang.pitch }
+    } catch (e1) {}
+  }
+
+  // ── 그리기 ─────────────────────────────────────────────────────
+  function clientDimId() {
+    if (!mc) return ''
+    var lv = null
+    try { lv = mc.level } catch (e0) { lv = null }
+    if (!lv) return ''
+    try { var d = lv.dimension(); if (d) return String(d.location()) } catch (e1) {}
+    try {
+      var d2 = lv.dimension
+      if (d2) {
+        if (typeof d2 === 'function') return String(d2().location())
+        return String(d2)
+      }
+    } catch (e2) {}
+    return ''
+  }
+  function isRrpgClient() {
+    var d = clientDimId()
+    return !!d && d.indexOf(DIM) >= 0
+  }
+  function evGui(e) {
+    try { if (e && typeof e.getGuiGraphics === 'function') return e.getGuiGraphics() } catch (x) {}
+    try { if (e && e.guiGraphics) return e.guiGraphics } catch (x2) {}
+    return null
+  }
+  function screenSize(g) {
+    var sw = 0, sh = 0
+    try {
+      if (g && typeof g.guiWidth === 'function') { sw = Number(g.guiWidth()); sh = Number(g.guiHeight()) }
+    } catch (e0) {}
+    if (!(sw > 0) || !(sh > 0)) {
+      try {
+        var win = mc && mc.getWindow ? mc.getWindow() : null
+        if (win) { sw = Number(win.getGuiScaledWidth()); sh = Number(win.getGuiScaledHeight()) }
+      } catch (e1) {}
+    }
+    if (!(sw > 0)) sw = 480
+    if (!(sh > 0)) sh = 270
+    return { w: sw, h: sh }
+  }
+  function mixColor(c1, c2, f) {
+    var ff = clampNum(f, 0, 1)
+    var r1 = (c1 >> 16) & 0xFF, g1 = (c1 >> 8) & 0xFF, b1 = c1 & 0xFF
+    var r2 = (c2 >> 16) & 0xFF, g2 = (c2 >> 8) & 0xFF, b2 = c2 & 0xFF
+    return (Math.round(r1 + (r2 - r1) * ff) << 16) | (Math.round(g1 + (g2 - g1) * ff) << 8) | Math.round(b1 + (b2 - b1) * ff)
+  }
+  function argb(alpha01, rgb) {
+    var a = Math.floor(clampNum(alpha01, 0, MAX_VIGNETTE_ALPHA) * 255)
+    return (((a << 24) | (rgb & 0xFFFFFF)) | 0)
+  }
+  function fillSafe(g, x1, y1, x2, y2, col) {
+    try { g.fill(Math.round(x1), Math.round(y1), Math.round(x2), Math.round(y2), col | 0); return true } catch (e) { return false }
+  }
+  var DRAW_STR_SIG = 'drawString(net.minecraft.client.gui.Font,java.lang.String,int,int,int,boolean)'
+  function drawTxt(g, font, s, x, y, col) {
+    var str = String(s === undefined || s === null ? '' : s)
+    if (!str) return
+    var x0 = Math.round(x), y0 = Math.round(y), c = col | 0
+    try {
+      if (typeof g[DRAW_STR_SIG] === 'function') { g[DRAW_STR_SIG](font, str, x0, y0, c, false); return }
+    } catch (e1) {}
+    try { g.drawString(font, str, x0, y0, c, false) } catch (e2) {}
+  }
+  function tw(font, s) {
+    var str = String(s === undefined || s === null ? '' : s)
+    if (!str) return 0
+    try {
+      var w = Number(font.width(str))
+      if (isFinite(w) && w > 0) return w
+    } catch (e2) {}
+    return str.length * 6
+  }
+  function scaleAlpha(c, a) {
+    if (a >= 1) return c | 0
+    if (a <= 0) return 0
+    var al = Math.floor(((c >>> 24) & 0xFF) * a + 0.5)
+    if (al < 0) al = 0
+    if (al > 255) al = 255
+    return (((al << 24) | (c & 0x00FFFFFF)) | 0)
+  }
+
+  // 가장자리 컬러 비네트 — 중앙은 비워 두고 테두리만 8단으로 물든다
+  function drawVignette(g, now) {
+    if (!g) return 0
+    if (!isRrpgClient()) return 0
+    if (mc) {
+      try { if (!mc.player) return 0 } catch (eP) { return 0 }
+      try { if (mc.options && mc.options.hideGui) return 0 } catch (eH) {}
+      try { if (mc.screen != null) return 0 } catch (eS) {}
+    }
+    var info = flashInfo(now)
+    if (!info || !(info.alpha > 0)) return 0
+    var size = screenSize(g)
+    var sw = size.w, sh = size.h
+    if (!(sw > 0) || !(sh > 0)) return 0
+    var minD = sw < sh ? sw : sh
+    var depth = Math.floor(minD * VIGNETTE_DEPTH)
+    if (depth < VIGNETTE_BANDS) depth = VIGNETTE_BANDS
+    var step = Math.floor(depth / VIGNETTE_BANDS)
+    if (step < 1) step = 1
+    var drawn = 0
+    var i, inset, thick, x0, y0, x1, y1, f, rgb, a, col, rem
+    for (i = 0; i < VIGNETTE_BANDS; i++) {
+      inset = i * step
+      thick = step
+      x0 = inset; y0 = inset; x1 = sw - inset; y1 = sh - inset
+      if (x1 - x0 <= 2 * thick || y1 - y0 <= 2 * thick) break
+      f = VIGNETTE_BANDS > 1 ? i / (VIGNETTE_BANDS - 1) : 0
+      rgb = mixColor(info.color, info.color2, f)
+      rem = 1 - i / VIGNETTE_BANDS
+      a = info.alpha * rem * rem
+      if (a > MAX_VIGNETTE_ALPHA) a = MAX_VIGNETTE_ALPHA
+      if (a <= 0.001) continue
+      col = argb(a, rgb)
+      if (fillSafe(g, x0, y0, x1, y0 + thick, col)) drawn++
+      if (fillSafe(g, x0, y1 - thick, x1, y1, col)) drawn++
+      if (fillSafe(g, x0, y0 + thick, x0 + thick, y1 - thick, col)) drawn++
+      if (fillSafe(g, x1 - thick, y0 + thick, x1, y1 - thick, col)) drawn++
+    }
+    return drawn
+  }
+
+  function drawBanner(g, now) {
+    if (!g) return 0
+    if (mc) {
+      try { if (!mc.player) return 0 } catch (eP) { return 0 }
+      try { if (mc.options && mc.options.hideGui) return 0 } catch (eH) {}
+      try { if (mc.screen != null) return 0 } catch (eS) {}
+    }
+    var info = bannerInfo(now)
+    if (!info || !(info.alpha > 0)) return 0
+    var size = screenSize(g)
+    var sw = size.w, sh = size.h
+    var font = null
+    try { font = mc.font } catch (eF) { font = null }
+    if (!font) return 0
+    var titleScale = info.big ? 1.5 : 1.0
+    var subScale = info.big ? 0.9 : 0.78
+    var titleW = tw(font, info.title) * titleScale
+    var subW = info.sub ? tw(font, info.sub) * subScale : 0
+    var contentW = Math.max(titleW, subW)
+    var padX = 16
+    var bw = Math.min(sw - 12, Math.ceil(contentW + padX * 2))
+    var bh = info.big ? 50 : 36
+    var bx = Math.floor((sw - bw) / 2)
+    var by = Math.floor(sh * (info.big ? 0.24 : 0.16))
+    var bg = scaleAlpha((0xB4100A1C | 0), info.alpha)
+    fillSafe(g, bx, by, bx + bw, by + bh, bg)
+    // 대표색 띠 (왼쪽 3px + 테두리 위아래 1px)
+    var accent = scaleAlpha(((0xFF000000 | (info.color & 0xFFFFFF)) | 0), info.alpha)
+    fillSafe(g, bx, by, bx + 3, by + bh, accent)
+    fillSafe(g, bx, by, bx + bw, by + 1, accent)
+    fillSafe(g, bx, by + bh - 1, bx + bw, by + bh, accent)
+    var titleCol = scaleAlpha(((0xFF000000 | (info.color & 0xFFFFFF)) | 0), info.alpha)
+    var whiteCol = scaleAlpha((0xFFF6F0FF | 0), info.alpha)
+    var subCol = scaleAlpha((0xFFE4D8FA | 0), info.alpha)
+    // 제목 (확대)
+    var titleY = by + (info.big ? 8 : 6)
+    var w0 = tw(font, info.title)
+    var pose = null
+    var pushed = false
+    try {
+      pose = g.pose()
+      pose.pushPose()
+      pushed = true
+      pose.translate(sw / 2, titleY, 0)
+      pose.scale(titleScale, titleScale, 1)
+      drawTxt(g, font, info.title, -w0 / 2, 0, titleCol)
+    } catch (ePose) {
+      if (pushed) { try { pose.popPose() } catch (eP2) {}; pushed = false }
+      drawTxt(g, font, info.title, Math.round((sw - w0) / 2), titleY, titleCol)
+    } finally {
+      if (pushed) { try { pose.popPose() } catch (eP3) {} }
+    }
+    // 부제
+    if (info.sub) {
+      var subY = by + (info.big ? 33 : 21)
+      var w1 = tw(font, info.sub)
+      drawTxt(g, font, info.sub, Math.round((sw - w1) / 2), subY, subCol)
+    }
+    return 1
+  }
+
+  function onHud(event) {
+    var g = evGui(event)
+    if (!g) return
+    var now = Date.now()
+    drawVignette(g, now)
+    drawBanner(g, now)
+  }
+
+  // ── 이벤트 등록 ────────────────────────────────────────────────
+  try {
+    NetworkEvents.dataReceived(CH, function (event) {
+      try { onPacket(event) } catch (e) { warnOnce('packet', e) }
+    })
+  } catch (eNet) { console.error(TAG + ' rpg:boss_spore 수신기 등록 실패: ' + eNet) }
+
+  var EVT_CAM = 'net.neoforged.neoforge.client.event.ViewportEvent$ComputeCameraAngles'
+  var EVT_HUD = 'net.neoforged.neoforge.client.event.RenderGuiEvent$Post'
+  var camHandler = function (event) {
+    try { applyShake(event) } catch (e) { warnOnce('camera', e) }
+  }
+  var hudHandler = function (event) {
+    try { onHud(event) } catch (e) { warnOnce('hud', e) }
+  }
+  try {
+    if (typeof NativeEvents !== 'undefined' && NativeEvents && typeof NativeEvents.onEvent === 'function') {
+      try { NativeEvents.onEvent('LOWEST', EVT_CAM, camHandler) } catch (e1) { NativeEvents.onEvent(EVT_CAM, camHandler) }
+      try { NativeEvents.onEvent('LOWEST', EVT_HUD, hudHandler) } catch (e2) { NativeEvents.onEvent(EVT_HUD, hudHandler) }
+    }
+  } catch (eReg) { console.error(TAG + ' HUD/카메라 이벤트 등록 실패: ' + eReg) }
+
+  // QA가 읽을 참조 — 기존 global 객체의 속성만 채운다
+  try {
+    if (typeof global !== 'undefined' && global && global.RpgBossSpore) {
+      global.RpgBossSpore.cli = {
+        onPacketData: onPacketData,
+        bannerInfo: bannerInfo,
+        flashInfo: flashInfo,
+        drawVignette: function (g, now) { return drawVignette(g, now) },
+        drawBanner: function (g, now) { return drawBanner(g, now) },
+        shakeAngles: shakeAngles,
+        applyShake: applyShake,
+        clear: function () { banner = null; flash = null; shake = null },
+        MAX_VIGNETTE_ALPHA: MAX_VIGNETTE_ALPHA,
+        MAX_SHAKE_DEG: MAX_SHAKE_DEG
+      }
+    }
+  } catch (eBridge) {}
+
+  console.info(TAG + '클라 v1 준비 완료 (배너 · 가장자리 비네트 α≤0.20 · 카메라 흔들림 ≤ ±1.6°)')
+})()

@@ -200,6 +200,12 @@
   function tell(p, text) {
     try { p.tell(String(text)) } catch (e) {}
   }
+  function playerName(p) {
+    try { if (p && typeof p.getName === 'function') return String(p.getName().getString()) } catch (e0) {}
+    try { if (p && p.name) return String(p.name) } catch (e1) {}
+    try { if (p && p.scoreboardName) return String(p.scoreboardName) } catch (e2) {}
+    return '플레이어'
+  }
   function nbtStr(data, key) {
     if (!data) return ''
     try {
@@ -582,6 +588,8 @@
     if (isOwned(ent)) return false
     if (entityIdOf(ent) === 'cnb:sporeling') return true
     if (hasTag(ent, 'rrpg_zone_spawn')) return true
+    // 균사체 포자 군주 같은 스크립트 보스(rrpg_boss) — iron_golem 처럼 Enemy/Monster 가 아니어도 레벨 유지
+    if (hasTag(ent, 'rrpg_boss')) return true
     return isEnemy(ent)
   }
   function mobKind(ent) {
@@ -663,7 +671,12 @@
     var floorMul = R.mobHpFloorMul(entityIdOf(ent), baseHp)
     var totalHpMul = floorMul * scale.hpMul
     try { ent.persistentData.putDouble(MK_FLOOR, floorMul) } catch (eFl) {}
-    setModifier(ent, 'MAX_HEALTH', 'raks:rpg_mob_hp', totalHpMul - 1, OP_MULT_BASE)
+    // rrpg_boss(균사체 포자 군주 등)는 보스 스크립트가 정한 고유 체력을 쓴다 — 레벨 체력 배수를 덧붙이지 않는다
+    if (hasTag(ent, 'rrpg_boss')) {
+      removeModifier(ent, 'MAX_HEALTH', 'raks:rpg_mob_hp')
+    } else {
+      setModifier(ent, 'MAX_HEALTH', 'raks:rpg_mob_hp', totalHpMul - 1, OP_MULT_BASE)
+    }
     setModifier(ent, 'ATTACK_DAMAGE', 'raks:rpg_mob_atk', scale.atkMul - 1, OP_MULT_BASE)
     setModifier(ent, 'ARMOR', 'raks:rpg_mob_armor', scale.armorAdd, OP_ADD)
     try {
@@ -1062,6 +1075,155 @@
         try { return Math.floor(Number(IArg.getInteger(ctx, name))) } catch (e0) {}
         return defVal
       }
+      // ── 관리자 레벨 조정 명령어 (/RRPG레벨 설정·추가·확인) ─────────────
+      //   · OP(권한 레벨 2 이상) 전용. 대상 플레이어·닉네임을 생략하면 자기 자신이 대상이다.
+      //   · 설정: 1~MAX_LEVEL 로 클램프, 누적 경험치 0 으로 맞춤, 포인트 총량보다 많이 쓴 스탯은 초기화
+      //   · 추가: 음수 허용(-MAX_LEVEL~MAX_LEVEL), 결과를 1~MAX_LEVEL 로 클램프
+      //   · 변경 직후 applyStats(최대 HP·공격력·공격속도·행운 모디파이어) + syncState(클라 레벨·경험치·포인트·마나 최대치)
+      //     + RpgJob 이 있으면 재적용 → 스탯 포인트·최대 HP/MP·스킬 해금이 즉시 반영된다.
+      function syncAdminTarget(p) {
+        var before = stateOf(p)
+        applyStats(p, true)
+        var after = syncState(p)
+        try {
+          var JJ = (typeof global !== 'undefined' && global) ? global.RpgJob : null
+          if (JJ && typeof JJ.jobById === 'function' && after && after.job) {
+            var maxMana = JJ.manaMax(after.level)
+            if (after.mana > maxMana) {
+              try { p.persistentData.putDouble('raks_job_mana', maxMana) } catch (eM) {}
+              after = syncState(p)
+            }
+          }
+        } catch (eJobSync) {}
+        // 클라 스킬 탭·능력치 탭이 새 레벨을 바로 읽도록 state 를 다시 보낸다
+        try { if (after && after.level !== before.level) actionBar(p, '§6[RPG] 레벨이 Lv.' + after.level + '(으)로 조정됐어요.') } catch (eAb) {}
+        return after
+      }
+      function adminSetLevel(p, lv) {
+        var n = Math.floor(Number(lv) || 1)
+        if (n < 1) n = 1
+        if (n > R.MAX_LEVEL) n = R.MAX_LEVEL
+        var st = stateOf(p)
+        st.level = n
+        st.exp = 0
+        // 포인트 총량보다 많이 찍혀 있으면 초기화해서 음수 포인트를 막는다
+        if (st.spent > R.totalPoints(n)) { st.str = 0; st.vit = 0; st.agi = 0; st.luk = 0 }
+        saveState(p, st)
+        return syncAdminTarget(p)
+      }
+      function adminAddLevel(p, delta) {
+        var d = Math.floor(Number(delta) || 0)
+        var st = stateOf(p)
+        var n = st.level + d
+        if (n < 1) n = 1
+        if (n > R.MAX_LEVEL) n = R.MAX_LEVEL
+        var changed = n !== st.level
+        st.level = n
+        if (n >= R.MAX_LEVEL) st.exp = 0
+        else if (st.exp >= R.expNeed(n)) st.exp = 0
+        if (st.spent > R.totalPoints(n)) { st.str = 0; st.vit = 0; st.agi = 0; st.luk = 0 }
+        saveState(p, st)
+        return syncAdminTarget(p)
+      }
+      function adminJobLabel(p) {
+        try {
+          var JJ = (typeof global !== 'undefined' && global) ? global.RpgJob : null
+          var jid = String(p.persistentData.getString('raks_job') || '')
+          if (JJ && typeof JJ.jobById === 'function') {
+            var job = JJ.jobById(jid)
+            if (job && job.label) return String(job.label)
+          }
+          if (jid) return jid
+        } catch (eJL) {}
+        return '없음'
+      }
+      function adminCheckText(p) {
+        var st = stateOf(p)
+        var needTxt = st.level >= R.MAX_LEVEL ? '만렙' : (st.exp + ' / ' + st.need)
+        return '§6[RRPG레벨] §f' + playerName(p) + ' §7— Lv.' + st.level + ' §7· 경험치 §f' + needTxt +
+          ' §7· 남은 스탯 포인트 §f' + st.points + '§7 · 직업 §f' + adminJobLabel(p)
+      }
+      function adminSelf(ctx) {
+        try { return ctx.source.player } catch (e0) {}
+        return null
+      }
+      function replySource(ctx, text) {
+        var t = String(text)
+        var sp = adminSelf(ctx)
+        if (sp) { tell(sp, t); return }
+        try { ctx.source.sendSuccess(Text.of(t), false); return } catch (e0) {}
+        try { ctx.source.sendSystemMessage(Text.of(t)); return } catch (e1) {}
+      }
+      var admRoot = C.literal('RRPG레벨')
+      admRoot.requires(function (source) { return source.hasPermission(2) })
+      // 설정 <플레이어> <레벨>  /  설정 <레벨>(자기 자신)
+      var admSet = C.literal('설정')
+      admSet.then(C.argument('target', EA.player())
+        .then(C.argument('level', IArg.integer(1, R.MAX_LEVEL))
+          .executes(function (ctx) {
+            var p = targetPlayer(ctx)
+            if (!p) return 0
+            var after = adminSetLevel(p, intArg(ctx, 'level', 1))
+            tell(p, '§6[RRPG레벨] 레벨이 Lv.' + after.level + '(으)로 설정됐어요.')
+            replySource(ctx, '§a[RRPG레벨] ' + playerName(p) + ' → Lv.' + after.level)
+            return after.level
+          })))
+      admSet.then(C.argument('level', IArg.integer(1, R.MAX_LEVEL))
+        .executes(function (ctx) {
+          var p = adminSelf(ctx)
+          if (!p) return 0
+          var after = adminSetLevel(p, intArg(ctx, 'level', 1))
+          tell(p, '§6[RRPG레벨] 레벨이 Lv.' + after.level + '(으)로 설정됐어요.')
+          return after.level
+        }))
+      admRoot.then(admSet)
+      // 추가 <플레이어> <증감>  /  추가 <증감>(자기 자신)
+      var admAdd = C.literal('추가')
+      admAdd.then(C.argument('target', EA.player())
+        .then(C.argument('delta', IArg.integer(-R.MAX_LEVEL, R.MAX_LEVEL))
+          .executes(function (ctx) {
+            var p = targetPlayer(ctx)
+            if (!p) return 0
+            var delta = intArg(ctx, 'delta', 0)
+            var before = stateOf(p).level
+            var after = adminAddLevel(p, delta)
+            var sign = (after.level - before) >= 0 ? '+' : ''
+            tell(p, '§6[RRPG레벨] 레벨이 Lv.' + after.level + ' (변경 ' + sign + (after.level - before) + ') 로 조정됐어요.')
+            replySource(ctx, '§a[RRPG레벨] ' + playerName(p) + ' Lv.' + before + ' → Lv.' + after.level)
+            return after.level
+          })))
+      admAdd.then(C.argument('delta', IArg.integer(-R.MAX_LEVEL, R.MAX_LEVEL))
+        .executes(function (ctx) {
+          var p = adminSelf(ctx)
+          if (!p) return 0
+          var delta = intArg(ctx, 'delta', 0)
+          var before = stateOf(p).level
+          var after = adminAddLevel(p, delta)
+          var sign = (after.level - before) >= 0 ? '+' : ''
+          tell(p, '§6[RRPG레벨] 레벨이 Lv.' + after.level + ' (변경 ' + sign + (after.level - before) + ') 로 조정됐어요.')
+          return after.level
+        }))
+      admRoot.then(admAdd)
+      // 확인 <플레이어>  /  확인(자기 자신)
+      var admCheck = C.literal('확인')
+      admCheck.then(C.argument('target', EA.player())
+        .executes(function (ctx) {
+          var p = targetPlayer(ctx)
+          if (!p) return 0
+          var txt = adminCheckText(p)
+          tell(p, txt)
+          if (adminSelf(ctx) !== p) replySource(ctx, txt)
+          return 1
+        }))
+      admCheck.executes(function (ctx) {
+        var p = adminSelf(ctx)
+        if (!p) return 0
+        tell(p, adminCheckText(p))
+        return 1
+      })
+      admRoot.then(admCheck)
+      event.register(admRoot)
+
       var lvRoot = C.literal('RPG레벨')
       lvRoot.requires(function (source) { return source.hasPermission(2) })
       lvRoot.then(C.argument('target', EA.player())

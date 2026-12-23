@@ -103,5 +103,9 @@
   "item.kubejs.potion_mp_mid": "중급 마나 물약",
   "item.kubejs.potion_mp_major": "상급 마나 물약",
   "item.kubejs.potion_tonic_power": "전투의 비약",
-  "item.kubejs.potion_tonic_guard": "수호의 비약"
+  "item.kubejs.potion_tonic_guard": "수호의 비약",
+  "item.kubejs.spore_core": "균사체 포자 코어",
+  "item.kubejs.mycelia_halberd": "균사왕의 도끼창",
+  "item.kubejs.ring_spore_lord": "포자군주의 인장",
+  "item.kubejs.necklace_mycelia": "균사핵 목걸이"
 }

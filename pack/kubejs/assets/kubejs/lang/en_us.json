@@ -103,5 +103,9 @@
   "item.kubejs.potion_mp_mid": "Mana Potion",
   "item.kubejs.potion_mp_major": "Major Mana Potion",
   "item.kubejs.potion_tonic_power": "Tonic of Battle",
-  "item.kubejs.potion_tonic_guard": "Tonic of Warding"
+  "item.kubejs.potion_tonic_guard": "Tonic of Warding",
+  "item.kubejs.spore_core": "Mycelial Spore Core",
+  "item.kubejs.mycelia_halberd": "Mycelia King's Halberd",
+  "item.kubejs.ring_spore_lord": "Spore Lord's Signet",
+  "item.kubejs.necklace_mycelia": "Mycelial Heart Necklace"
 }
