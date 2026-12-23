@@ -53,36 +53,10 @@ global.CodexCore = (function () {
     'minecraft:netherite_sword': '네더라이트 검'
   }
 
-  // ── 제작 차단(NoGearCraft) 무기 71종 ─────────────────────────────
-  //   NoGearCraft_Client_v1.js · NoGearCraft_Server_v1.js 의 BLOCKED(211종) 가운데
-  //   RpgWeapon 무기 분류표에 들어 있는 것만 추린 목록. 도감의 '획득 안내' 한 줄에 쓴다.
-  //   NoGearCraft 목록이 바뀌면 codex_qa 가 여기와 대조해 알려 준다.
-  var NO_CRAFT = {
-    'aquamirae:remnant_saber': 1, 'aquamirae:shatterblade': 1, 'aquamirae:terrible_blade': 1,
-    'aquamirae:terrible_chakram': 1, 'aquamirae:terrible_cleaver': 1, 'aquamirae:terrible_fang': 1,
-    'block_factorys_bosses:kraken_trident': 1, 'born_in_chaos_v1:bonescaller_staff': 1, 'born_in_chaos_v1:carrot_sword': 1,
-    'born_in_chaos_v1:dark_ritual_dagger': 1, 'born_in_chaos_v1:darkwarblade': 1, 'born_in_chaos_v1:frostbitten_blade': 1,
-    'born_in_chaos_v1:great_reaper_axe': 1, 'born_in_chaos_v1:intoxicating_dagger': 1, 'born_in_chaos_v1:nightmare_scythe': 1,
-    'born_in_chaos_v1:nut_hammer': 1, 'born_in_chaos_v1:sharpened_dark_metal_sword': 1, 'born_in_chaos_v1:shell_mace': 1,
-    'born_in_chaos_v1:skullbreaker_hammer': 1, 'born_in_chaos_v1:soul_cutlass': 1, 'born_in_chaos_v1:spider_bite_sword': 1,
-    'born_in_chaos_v1:spiritual_sword': 1, 'born_in_chaos_v1:staff_of_magic_arrows': 1, 'born_in_chaos_v1:sweet_axe': 1,
-    'born_in_chaos_v1:sweet_sword': 1, 'bosses_of_mass_destruction:earthdive_spear': 1, 'cataclysm:ancient_spear': 1,
-    'cataclysm:astrape': 1, 'cataclysm:black_steel_axe': 1, 'cataclysm:black_steel_sword': 1,
-    'cataclysm:brontes': 1, 'cataclysm:ceraunus': 1, 'cataclysm:cursed_bow': 1,
-    'cataclysm:gauntlet_of_bulwark': 1, 'cataclysm:gauntlet_of_maelstrom': 1, 'cataclysm:laser_gatling': 1,
-    'cataclysm:meat_shredder': 1, 'cataclysm:soul_render': 1, 'cataclysm:the_annihilator': 1,
-    'cataclysm:the_immolator': 1, 'cataclysm:the_incinerator': 1, 'cataclysm:void_assault_shoulder_weapon': 1,
-    'cataclysm:wither_assault_shoulder_weapon': 1, 'cataclysm:wrath_of_the_desert': 1, 'cnb:cinder_sword': 1,
-    'deeperdarker:resonarium_axe': 1, 'deeperdarker:resonarium_sword': 1, 'deeperdarker:sonorous_staff': 1,
-    'deeperdarker:warden_axe': 1, 'deeperdarker:warden_sword': 1, 'legendary_monsters:axe_of_lightning': 1,
-    'legendary_monsters:chorus_blade': 1, 'legendary_monsters:chorus_cannon': 1, 'legendary_monsters:dinosaur_bone_club': 1,
-    'legendary_monsters:enderitium_axe': 1, 'legendary_monsters:enderitium_sword': 1, 'legendary_monsters:golden_halbert': 1,
-    'legendary_monsters:knights_sword': 1, 'legendary_monsters:monstrous_anchor': 1, 'legendary_monsters:mossy_hammer': 1,
-    'legendary_monsters:sand_cannon': 1, 'legendary_monsters:shattered_greatsword': 1, 'legendary_monsters:void_sword': 1,
-    'legendary_monsters:wand_of_clouds': 1, 'legendary_monsters:withered_scythe': 1, 'luminous_halloween:pumpkin_sword': 1,
-    'mowziesmobs:blowgun': 1, 'mowziesmobs:naga_fang_dagger': 1, 'mowziesmobs:spear': 1,
-    'royalvariations:royal_bow': 1, 'royalvariations:spectral_gauntlet': 1
-  }
+  // ── 제작 차단(NoGearCraft) 무기 목록 ─────────────────────────────
+  //   2026-12-23 몬스터 모드 22종 제거로 제작 차단 대상 모드 장비가 사라져 비어 있다.
+  //   (예전에는 NoGearCraft_Client/Server 의 BLOCKED 가운데 무기 71종을 획득 안내에 썼다.)
+  var NO_CRAFT = {}
 
   // ── 직업별 Lv.1 장비(무기) 이름 폴백 ─────────────────────────────
   //   화면은 런타임에 global.RpgJob.JOBS 를 먼저 읽는다. 그게 없을 때만 쓴다.
@@ -97,6 +71,7 @@ global.CodexCore = (function () {
   // ── 구역별 몬스터 — 실제 팩 데이터 ───────────────────────────────
   //   출처: server_scripts/RRPG_MeadowMushroomSpawn_Server_v1.js (소환 수치·간격·상한)
   //         server_scripts/RpgLevel_Server_v1.js (구역 레벨 · 붉은 포자쟁이 Lv.2~4 보정)
+  //   2026-12-23 cnb 모드 제거 → 바닐라 베이스(zombified_piglin · husk) + EMF 이름 규칙 커스텀 버섯 몹
   //         startup_scripts/RRPG_World_Shared_v1.js (구역 1 초원만)
   //   ※ RRPG 차원은 자연 스폰이 차단되어 있고(InControl · RpgModSpawnBlock), 지금은
   //      초원 1구역의 포자쟁이 2종만 스크립트로 배치되어 있다. 없는 몬스터를 지어내지 않는다.
@@ -104,18 +79,18 @@ global.CodexCore = (function () {
   var ZONE_MONSTERS = {
     1: [
       {
-        id: 'cnb:sporeling', variant: 'brown', name: '갈색 포자쟁이', kind: 'friendly', kindLabel: '우호',
+        id: 'minecraft:zombified_piglin', variant: 'brown', name: '갈색 포자쟁이', kind: 'friendly', kindLabel: '우호',
         lvText: 'Lv.1~4', hp: 24, atk: 3, armor: 0, speed: 0.2, follow: 24,
         spawn: '5초마다 1마리 · 초원 전체 24마리 · 플레이어 주변 6마리',
         spacing: '서로 16칸 이상 · 플레이어 26~44칸 링',
-        note: '먼저 공격하지 않아요 · 뼛가루로 길들이기 가능'
+        note: '자체 커스텀 버섯 몹(EMF) · 먼저 공격하지 않아요 · 햇빛에 타지 않음'
       },
       {
-        id: 'cnb:sporeling', variant: 'red', name: '붉은 포자쟁이', kind: 'hostile', kindLabel: '선공',
+        id: 'minecraft:husk', variant: 'red', name: '붉은 포자쟁이', kind: 'hostile', kindLabel: '선공',
         lvText: 'Lv.2~4', hp: 18, atk: 2, armor: 0, speed: 0.2, follow: 32,
         spawn: '30초마다 1마리 · 초원 전체 3마리 · 플레이어 주변 1마리',
         spacing: '붉은끼리 32칸 · 갈색과 12칸 이상 · 플레이어 20~30칸 링',
-        note: '먼저 공격하는 선공 몹 · 안전지대에 들어오면 1초 점검에서 제거'
+        note: '자체 커스텀 버섯 몹(EMF) · 먼저 공격하는 선공 · 햇빛에 타지 않음 · 안전지대에 들어오면 1초 점검에서 제거'
       }
     ]
   }

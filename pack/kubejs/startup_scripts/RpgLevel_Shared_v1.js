@@ -173,14 +173,6 @@ global.RpgLevel = (function () {
   // mob_hp_floor.json — 비율 1.0(좀비와 같은 체력 20)으로 올리는 잡몹 목록
   var MOB_HP_FLOOR = {
     'minecraft:ghast': 1.0, 'minecraft:spider': 1.0, 'minecraft:cave_spider': 1.0, 'minecraft:piglin': 1.0, 'minecraft:bogged': 1.0,
-    'born_in_chaos_v1:baby_skeleton': 1.0, 'born_in_chaos_v1:baby_spider': 1.0, 'born_in_chaos_v1:corpse_fly': 1.0,
-    'born_in_chaos_v1:mr_pumpkin': 1.0, 'born_in_chaos_v1:decrepit_skeleton': 1.0, 'born_in_chaos_v1:dread_hound': 1.0,
-    'born_in_chaos_v1:dread_hound_not_despawn': 1.0, 'born_in_chaos_v1:firelight': 1.0, 'born_in_chaos_v1:firelight_not_despawn': 1.0,
-    'born_in_chaos_v1:siamese_skeletonsleft': 1.0, 'born_in_chaos_v1:siamese_skeletonsright': 1.0,
-    'born_in_chaos_v1:spirit_guide_assistant': 1.0, 'born_in_chaos_v1:spiritof_chaos': 1.0,
-    'deeperdarker:sculk_snapper': 1.0, 'deeperdarker:sludge': 1.0, 'cataclysm:lionfish': 1.0, 'cataclysm:urchinkin': 1.0,
-    'cataclysm:endermaptera': 1.0, 'cataclysm:symbiocto': 1.0, 'mowziesmobs:foliaath': 1.0, 'mowziesmobs:umvuthana': 1.0,
-    'mowziesmobs:umvuthana_raptor': 1.0, 'mowziesmobs:umvuthana_crane': 1.0, 'block_factorys_bosses:crossbow_pirate': 1.0, 'cnb:sporeling': 1.0
   }
   function curveEval(c, level) {
     var L = Math.max(1, Math.floor(Number(level) || 1))

@@ -42,10 +42,6 @@ global.RpgWarriorStyle = (function () {
   //   실제 판별은 스택 id 만으로 충분하다(서버·클라 공통, 클래스 로딩 실패에 안전).
   var SHIELD_IDS = [
     'minecraft:shield',
-    'block_factorys_bosses:enhanced_shield', 'block_factorys_bosses:dragon_guard_shield',
-    'legendary_monsters:dinosaur_bone_shield', 'legendary_monsters:frostbitten_shield',
-    'legendary_monsters:shulker_shield', 'legendary_monsters:spiky_shield',
-    'netherman:azazel_shield'
   ]
   var SHIELD_MAP = {}
   for (var shi = 0; shi < SHIELD_IDS.length; shi++) SHIELD_MAP[SHIELD_IDS[shi]] = 1
@@ -54,27 +50,7 @@ global.RpgWarriorStyle = (function () {
   //   (RpgWeapon.JOB_WEAPONS.warrior 중 대형·양손 계열. 바닐라 기본 검 6종·kubejs:warrior_sword 는 한손 검방)
   var GREATSWORD_IDS = [
     // Better Combat weapon_attributes two_handed: true
-    'aquamirae:terrible_blade', 'aquamirae:terrible_cleaver',
-    'block_factorys_bosses:knight_sword', 'block_factorys_bosses:large_sword',
-    'born_in_chaos_v1:darkwarblade', 'born_in_chaos_v1:nightmare_scythe',
-    'legendary_monsters:soul_great_sword', 'legendary_monsters:monstrous_anchor',
-    'legendary_monsters:golden_halbert', 'legendary_monsters:mossy_hammer',
-    'legendary_monsters:withered_scythe',
     // 대형/양손 무기 ID (weapon_attributes 파일이 없는 모드 무기는 이름·계열로 확정)
-    'block_factorys_bosses:anchor',
-    'born_in_chaos_v1:great_reaper_axe',
-    'bosses_of_mass_destruction:earthdive_spear',
-    'legendary_monsters:shattered_greatsword', 'legendary_monsters:reinforced_monstrous_anchor',
-    'legendary_monsters:sharp_battle_axe', 'legendary_monsters:ender_hammer',
-    'legendary_monsters:spiky_spear',
-    'mowziesmobs:spear', 'mowziesmobs:wrought_axe',
-    'netherman:azazel_scythe', 'netherman:azazel_spear',
-    'cnb:cactem_spear',
-    'cataclysm:ancient_spear', 'cataclysm:astrape', 'cataclysm:brontes', 'cataclysm:ceraunus',
-    'cataclysm:coral_bardiche', 'cataclysm:coral_spear', 'cataclysm:final_fractal',
-    'cataclysm:meat_shredder', 'cataclysm:soul_render',
-    'cataclysm:the_annihilator', 'cataclysm:the_immolator', 'cataclysm:the_incinerator',
-    'cataclysm:wrath_of_the_desert', 'cataclysm:zweiender'
   ]
   var GREATSWORD_MAP = {}
   for (var gsi = 0; gsi < GREATSWORD_IDS.length; gsi++) GREATSWORD_MAP[GREATSWORD_IDS[gsi]] = 1

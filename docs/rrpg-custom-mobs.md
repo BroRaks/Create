@@ -1,0 +1,49 @@
+# 🍄 RRPG 자체 몹 — EMF 커스텀 모델 4종 + 바닐라 베이스 스폰 (2026-12-23)
+
+NeoForge 1.21.1 / EMF 3.3.16 / ETF 7.2.9. 몬스터·NPC·탈것 모드 22종(+안 쓰는 라이브러리 5종) 제거로 사라진
+몹(갈색/붉은 포자쟁이 · 숲 곰 · 숲 멧돼지)을 **바닐라 엔티티 + EMF 이름 규칙 모델**로 직접 만든 자체 몹으로 교체했다.
+방식은 「균사체 포자 군주」(`iron_golem.properties` + `iron_golem2.jem` + `spore_lord.png`, 1.5.36 인게임 확인)와 같다.
+
+## 이름 규칙 (EMF CEM)
+
+| 자체 몹 | 베이스 엔티티 | CustomName (CustomNameVisible=false) | cem 규칙 파일 | 모델 | 텍스처 (128×128) |
+|---|---|---|---|---|---|
+| 갈색 포자쟁이 | `minecraft:zombified_piglin` | `갈색 포자쟁이` | `emf/cem/zombified_piglin.properties` (`models.1=2`, `name.1=갈색 포자쟁이`) | `zombified_piglin2.jem` | `textures/entity/rrpg/sporeling_brown.png` |
+| 붉은 포자쟁이 | `minecraft:husk` | `붉은 포자쟁이` | `emf/cem/husk.properties` (`models.1=2`, `name.1=붉은 포자쟁이`) | `husk2.jem` | `textures/entity/rrpg/sporeling_red.png` |
+| 숲 곰 | `minecraft:polar_bear` | `숲 곰` | `emf/cem/polar_bear.properties` (`models.1=2`, `name.1=숲 곰`) | `polar_bear2.jem` | `textures/entity/rrpg/forest_bear.png` |
+| 숲 멧돼지 | `minecraft:hoglin` (+ `IsImmuneToZombification:1b`) | `숲 멧돼지` | `emf/cem/hoglin.properties` (`models.1=2`, `name.1=숲 멧돼지`) | `hoglin2.jem` | `textures/entity/rrpg/forest_boar.png` |
+
+- 변형 1(`<entity>.jem`)은 두지 않는다 → **일반 좀비 피글린 · 허스크 · 북극곰 · 호글린은 바닐라 모델 그대로**(이름이 정확히 일치할 때만 변형 2).
+- 갈색 포자쟁이는 중립 AI(먼저 공격하지 않음)·햇빛/불 면역인 `zombified_piglin`, 붉은 포자쟁이는 선공 근접·
+  햇빛에 타지 않는 `husk` 를 골랐다(일반 `zombie` 는 RRPG 하늘빛에서 낮에 불타 죽음).
+- 숲 멧돼지는 오버월드 변이를 막기 위해 소환 NBT 에 `IsImmuneToZombification:1b` 를 준다.
+- `CustomNameVisible:0b` 라 바닐라 이름표는 숨고, 자체 `RpgLevel_Client_v1.js` 이름표(`Lv.N 이름` + 체력바)만 그려진다.
+
+## 모델 · 애니메이션 (`.jem`)
+
+- 루트 `part: root` · `attach: true` · 바닥 = LivingEntity 모델 공간 y=24 (`translate = 24 - 파트 pivot y`).
+- 면별 UV 6종(`uvNorth/South/East/West/Up/Down`) — 각 면의 UV 사각형 크기 = 그 면의 픽셀 크기(가로×세로).
+- 애니메이션은 루트 `models[0].animations` 수식 13개 내외 — 호흡(`body.ty`·`body.sx/sz`), 갓/머리 흔들림(`head.ry/rz/rx`),
+  걷기 스윙(`*_leg.rx`, `left/right_arm.rx`), 공격(`swing_progress`), 피격(`hurt_time`), 꼬리(`tail.rz/rx`).
+  사용 변수는 보스 모델에서 인게임 확인된 것만 쓴다(`time`, `limb_swing`, `limb_speed`, `swing_progress`, `hurt_time`, `pi`, `sin`).
+
+## 스폰 (`pack/kubejs/server_scripts/`)
+
+- `RRPG_MeadowMushroomSpawn_Server_v1.js` — 1구역 초원: 갈색 `zombified_piglin`(5초마다 1마리 · 전체 24 · 주변 6) ·
+  붉은 `husk`(30초마다 1마리 · 전체 3 · 주변 1 · Lv.2~4). 태그 `rrpg_meadow_mushroom` · `rrpg_meadow_red_sporeling` 유지.
+- `RRPG_MobSpawner_Server_v1.js` — 2~4구역을 전부 바닐라 엔티티 + 한글 CustomName + `rrpg_zone_spawn` 태그로 교체:
+
+| 구역 | 바닥 | 몹 (모두 바닐라) |
+|---|---|---|
+| 2구역 숲 (Lv.5~9) | `moss_block` | 숲 좀비 · 숲 해골 · 숲 거미 · 숲 독거미 · 숲 늑대 · 숲 여우 · **숲 곰**(polar_bear) · **숲 멧돼지**(hoglin) |
+| 3구역 어두운 숲 (Lv.10~14) | `podzol` | 어둠 좀비 · 어둠 해골 · 이끼 해골(bogged) · 어둠 거미 · 맹독 거미 · 어둠 마녀 |
+| 4구역 늪지 (Lv.15~20) | `mycelium` | 늪지 좀비 · 늪지 해골(bogged) · 늪지 익사자 · 늪지 마녀 · 늪지 거미 · 늪지 독거미 · 늪지 슬라임 |
+
+- 레벨 · 이름표 · 체력/공격 스케일 · 경험치는 `RpgLevel_Server_v1.js` 가 구역 기준으로 붙인다.
+
+## 검증 (`/workspace/mobcleanup_work/`)
+
+- `build_models.py` — 4종 `.jem` · 텍스처 · `.properties` 생성. `render_preview.py` — 미리보기
+  `/workspace/downloads/RRPG_자체_버섯몹_미리보기.png` (4종 한 판).
+- `validate_assets.py` — UV 범위·면 크기 일치·파트 id·수식 식별자·텍스처·properties 이름 매칭 검사.
+- `verify_cleanup.py` — 남은 146 jar 의존성 끊김 0 · 스폰 엔티티 ID 전부 바닐라 실존 확인.

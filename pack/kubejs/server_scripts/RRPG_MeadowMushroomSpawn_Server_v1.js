@@ -22,54 +22,29 @@
 //     (starterRoadDistance > 2.5, 지표 높이 64 이상, 바닥이 잔디 블록, 머리 위 2칸 비어 있음).
 //   · 시작 섬 생성이 끝나기 전(공용 STARTER_BUILT_KEY 없음 / 생성 진행 중)에는 젠하지 않는다.
 //
-// ── 어떤 몹인가 ─────────────────────────────────────────────────
-//   사진의 갈색 포자쟁이 그 자체다. Creatures and Beasts: Continued 1.7.20
-//   (CNB-1.21.1-neoforge-1.7.20.jar, modId cnb)을 2026-12-20 에 팩에 추가했고,
-//   cnb:sporeling 에 SporelingType:"cnb:brown_overworld" 를 줘서 갈색 오버월드
-//   변형으로 소환한다 (부팅 프로브 6마리 전부 갈색 유지 확인 — 소환 NBT 가
-//   finalizeSpawn 의 무작위 변형보다 뒤에 적용된다).
-//   스탯은 초원 Lv.1~4에 맞게 소환 NBT 로 맞춘다: 체력 24(기본 16) · 공격 3(기본값) ·
-//   방어 0 · 이동 속도 0.2(기본값) · 추적 24블록(기본 35), 이름은 "갈색 포자쟁이".
-//   주의: 갈색 오버월드 포자쟁이는 모드 기본 행동이 우호적(FRIENDLY)이라 먼저
-//   공격하지 않고, 뼛가루로 길들일 수 있다. 길들여진 개체는 점검(sweep)에서
-//   태그만 떼어 상한에서 빼고, 안전지대에 들어와도 지우지 않는다(펫 보호).
-//   레벨·이름표는 자체 RPG 레벨 시스템(RpgLevel_Server_v1.js)이 구역 기준으로 붙인다
-//   (갈색 Lv.1~4 · 붉은 Lv.2~4, 이름표 'Lv.1 갈색 포자쟁이' + 체력바).
-//   자연 스폰 차단은 그대로다 — 이 스크립트는 /summon(COMMAND 사유)으로만 소환하므로
-//   RpgModSpawnBlock_Server_v1.js · incontrol spawn.json 의 자연 스폰 deny 에 걸리지 않는다.
-//   (cnb 전체가 기본 월드 자연 스폰 차단 목록에 들어가 있어 생활 월드에는 안 나온다.)
-//
-// ── 붉은 포자쟁이 (선공 · 아주 조금) ────────────────────────────
-//   cnb:red_overworld(붉은 오버월드형)는 갈색과 같은 FRIENDLY 라 선공하지 않는다.
-//   선공(HOSTILE)인 붉은 변형은 cnb:red_nether 뿐이라 그걸 쓴다
-//   (CNBSporelingTypes 디컴파일 확인: red/brown_overworld=FRIENDLY,
-//    red/brown_nether=HOSTILE, warped/crimson=NEUTRAL).
-//   소환 NBT 의 SporelingType 이 finalizeSpawn 의 무작위 변형 뒤에 적용되고
-//   readAdditionalSaveData 가 reassessGoals() 를 다시 불러 HOSTILE 목표
-//   (SporelingAttackGoal + NearestAttackableTargetGoal<Player>)가 붙는다.
-//   스탯: 체력 18 · 공격 2 · 방어 0 · 속도 0.2 · 추적 32블록, 이름 "붉은 포자쟁이".
-//   젠은 갈색과 같은 자리 규칙(초원 1구역만 · 안전지대 밖 · 도로/연못 제외)이되
-//   훨씬 드물다: 30초에 1마리 시도, 초원 전체 최대 3마리,
-//   플레이어 주변 48블록 안 최대 1마리, 붉은끼리 32블록·갈색과는 12블록 이상 간격.
-//   (2026-12-21 수정: 안 보인다는 지적 — 전에는 갈색과도 32블록 간격이라
-//    갈색이 주변 6마리까지 찬 초원에서는 자리 자체가 거의 안 나왔고,
-//    젠 거리 26~44블록이 추적 20블록보다 멀어 선공을 못 했으며,
-//    HOSTILE 변형은 removeWhenFarAway 라 32블록 밖이면 디스폰 대상이었다.
-//    그래서 붉은만 젠 링을 20~30블록으로 당기고 추적을 32블록으로 올렸다.)
-//   레벨은 자체 RPG 레벨 시스템이 구역 기준으로 붙인다 (갈색 Lv.1~4 · 붉은 Lv.2~4).
-//   (전에는 Remnants 차원 밴드 계산 — 거리 약 +4 · 월드 일수 상한 +15 · 기본 1 — 으로
-//    초원에서도 Lv.21 · 체력 55가 됐다. 2026-12-21 자체 시스템으로 교체하며
-//    Remnants RRPG 밴드를 0/0 으로 끄고 level_locks 도 비웠다.)
-//   안전구역에 들어오면 갈색과 같이 1초 점검에서 제거한다.
-//   HOSTILE 변형은 뼛가루 길들이기 대상이 아니고(길들이기는 FRIENDLY 만),
-//   불 면역 · 평화 난이도 디스폰 · 멀어지면 디스폰은 모드 기본 동작 그대로다.
+// ── 어떤 몹인가 (2026-12-23 자체 커스텀 버섯 몹 2종 — cnb 모드 제거로 교체) ──
+//   몬스터 모드(CNB)를 뺐기 때문에, 갈색/붉은 포자쟁이를 바닐라 엔티티 베이스 + EMF 커스텀 모델로
+//   직접 만든 자체 버섯 몹 2종으로 교체했다(보스 「균사체 포자 군주」와 같은 이름 규칙 방식).
+//   · 갈색 포자쟁이 = minecraft:zombified_piglin + CustomName '갈색 포자쟁이' (CustomNameVisible=false)
+//       → EMF cem/zombified_piglin.properties (name.1=갈색 포자쟁이 → zombified_piglin2.jem, sporeling_brown.png)
+//       먼저 공격하지 않는 중립 AI · 햇빛/불에 타지 않는다(예전 cnb 갈색의 우호적 성격 유지).
+//   · 붉은 포자쟁이 = minecraft:husk + CustomName '붉은 포자쟁이' (CustomNameVisible=false)
+//       → EMF cem/husk.properties (name.1=붉은 포자쟁이 → husk2.jem, sporeling_red.png)
+//       적대(선공) 근접 좀비 AI · 햇빛에 타지 않는다(일반 zombie 는 RRPG 하늘빛에서 낮에 불타 죽음).
+//   · EMF 3.3.16 은 CustomName 이 정확히 그 이름인 개체에만 모델 변형을 적용한다 →
+//     일반 좀비형/피글린은 바닐라 외형 그대로. CustomNameVisible=false 라 바닐라 이름표는 숨고,
+//     자체 RpgLevel 클라 이름표(Lv.N 갈색 포자쟁이 + 체력바)만 그려진다.
+//   · 스탯은 초원 Lv.1~4에 맞게 소환 NBT 로 맞춘다: 갈색 체력 24 · 공격 3 · 방어 0 · 속도 0.2 · 추적 24,
+//     붉은 체력 18 · 공격 2 · 방어 0 · 속도 0.2 · 추적 32. (레벨·이름표·스케일은 RpgLevel_Server_v1.js)
+//   · 자연 스폰 차단은 그대로다 — 이 스크립트는 /summon(COMMAND 사유)으로만 소환한다.
 //
 // ── 로그 ────────────────────────────────────────────────────────
 //   logs/kubejs/server.log → [RRPG버섯] 으로 시작하는 줄 (로드 완료 1줄 + 오류 시 1회)
 (() => {
   var TAG = '[RRPG버섯]'
   var DIM = 'kubejs:rrpg'
-  var ENTITY_ID = 'cnb:sporeling'
+  var BROWN_ID = 'minecraft:zombified_piglin'
+  var RED_ID = 'minecraft:husk'
   var MOB_TAG = 'rrpg_meadow_mushroom'
   var RED_TAG = 'rrpg_meadow_red_sporeling'
   // 시작 섬 생성 완료 표식 — 공용 STARTER_BUILT_KEY(현재 rrpg_built_v10)를 우선 읽는다 (버전이 올라가도 자동 일치)
@@ -316,10 +291,9 @@
 
   function summonNbt(red) {
     if (red) {
-      // cnb:red_nether = HOSTILE(선공). red_overworld 는 FRIENDLY 라 쓰지 않는다.
-      return '{Tags:["' + RED_TAG + '"],SporelingType:"cnb:red_nether",' +
+      return '{Tags:["' + RED_TAG + '"],' +
         'PersistenceRequired:0b,Health:18f,' +
-        'CustomName:\'{"text":"붉은 포자쟁이"}\',' +
+        'CustomName:\'{"text":"붉은 포자쟁이"}\',CustomNameVisible:0b,' +
         'attributes:[' +
         '{id:"minecraft:generic.max_health",base:18d},' +
         '{id:"minecraft:generic.attack_damage",base:2d},' +
@@ -328,9 +302,9 @@
         '{id:"minecraft:generic.follow_range",base:32d}' +
         ']}'
     }
-    return '{Tags:["' + MOB_TAG + '"],SporelingType:"cnb:brown_overworld",' +
+    return '{Tags:["' + MOB_TAG + '"],' +
       'PersistenceRequired:0b,Health:24f,' +
-      'CustomName:\'{"text":"갈색 포자쟁이"}\',' +
+      'CustomName:\'{"text":"갈색 포자쟁이"}\',CustomNameVisible:0b,' +
       'attributes:[' +
       '{id:"minecraft:generic.max_health",base:24d},' +
       '{id:"minecraft:generic.attack_damage",base:3d},' +
@@ -390,7 +364,7 @@
       var y = spotOk(level, x, z, allMobs, separation, red)
       if (y < 0) continue
       try {
-        server.runCommandSilent('execute in ' + DIM + ' run summon ' + ENTITY_ID + ' ' +
+        server.runCommandSilent('execute in ' + DIM + ' run summon ' + (red ? RED_ID : BROWN_ID) + ' ' +
           (x + 0.5) + ' ' + (y + 1) + ' ' + (z + 0.5) + ' ' + summonNbt(red))
       } catch (e3) {
         warnOnce('summon', e3)

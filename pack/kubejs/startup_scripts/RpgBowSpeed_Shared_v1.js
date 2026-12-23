@@ -59,7 +59,7 @@ global.RpgBowSpeed = (function () {
       note: '황혼의 별빛을 머금은 전설의 장궁 — 가장 묵직한 한 발' }
   ]
   // BowItem 을 상속한 다른 모드 활(표 밖 · 기본 500ms). instanceof 가 안 되는 환경의 폴백용 ID 목록.
-  var EXTRA_BOW_IDS = ['royalvariations:royal_bow']
+  var EXTRA_BOW_IDS = []
 
   var BY_ID = {}
   var EXTRA = {}

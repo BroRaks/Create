@@ -1,5 +1,5 @@
 // kubejs/server_scripts/RpgModSpawnBlock_Server_v1.js
-// 🚫 자연 스폰 차단 (v1) — 기본 월드(오버월드·네더·엔드)는 RPG 모드 20종, RRPG 차원은 모든 몹
+// 🚫 자연 스폰 차단 (v1 · 2026-12-23 모드 정리) — RRPG 차원은 모든 몹 (기본 월드 차단 목록은 비어 있음)
 // 2026-12-20 2차 추가: RPG 모드 19종 → 21종 (Cataclysm: Spellbooks = cataclysm_spellbooks,
 //   Iron's Spells 'n Spellbooks = irons_spellbooks. cataclysm_spellbooks 의 선행 모드)
 // 2026-12-20 추가: Creatures and Beasts: Continued(cnb) — 초원 포자쟁이 전용으로 넣되
@@ -66,29 +66,10 @@
 
   var RRPG_DIM = 'kubejs:rrpg'
 
-  // 20개 모드의 실제 엔티티 네임스페이스 (기본 월드 3종에서 차단)
-  var BLOCK_NS = {
-    'aquamirae': true,
-    'block_factorys_bosses': true,
-    'born_in_chaos_v1': true,
-    'bosses_of_mass_destruction': true,
-    'cataclysm': true,
-    'cnb': true,
-    'deeperdarker': true,
-    'easy_npc': true,
-    'golemoverhaul': true,
-    'illagerinvasion': true,
-    'legendary_monsters': true,
-    'luminous_beasts': true,
-    'luminous_butterflies': true,
-    'luminous_halloween': true,
-    'luminous_monsters': true,
-    'mowziesmobs': true,
-    'naturalist': true,
-    'netherman': true,
-    'royalvariations': true,
-    'takesapillage': true
-  }
+  // 2026-12-23: 몬스터·NPC·탈것 모드 22종(라이브러리 5종 포함) 제거로 기본 월드 3종에서
+  // 차단할 RPG 모드 네임스페이스가 없어졌다. RRPG 차원 전체 차단 규칙만 남는다.
+  // (InControl spawn.json 도 같은 정리 — 기본 월드 모드 규칙 2개 삭제, RRPG 규칙 2개만 유지)
+  var BLOCK_NS = {}
 
   // 기본 월드 3종에서 20개 모드에 적용되는 자연 스폰 사유
   // — COMMAND(/summon) · SPAWN_EGG(스폰 알) · SPAWNER(스포너) · MOB_SUMMONED(소환수) ·
@@ -168,7 +149,7 @@
           if (RRPG_SPAWN_TYPES[st] !== true) return
           block = true
         } else {
-          // 기본 월드 3종 — 20개 RPG 모드만 차단 (바닐라 좀비·동물은 정상 스폰)
+          // 기본 월드 3종 — 차단할 RPG 모드 네임스페이스 없음 (BLOCK_NS 비어 있음 → 바닐라·기타 모드 정상 스폰)
           var ns = entityNamespace(ent)
           if (ns === '' || BLOCK_NS[ns] !== true) return
           if (BLOCK_SPAWN_TYPES[st] !== true) return

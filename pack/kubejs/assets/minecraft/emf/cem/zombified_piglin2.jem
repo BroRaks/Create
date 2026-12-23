@@ -1,0 +1,491 @@
+{
+ "texture": "kubejs:textures/entity/rrpg/sporeling_brown",
+ "textureSize": [
+  128,
+  128
+ ],
+ "shadowSize": 0.55,
+ "models": [
+  {
+   "part": "root",
+   "id": "root_sporeling_brown",
+   "attach": true,
+   "translate": [
+    0,
+    0,
+    0
+   ],
+   "submodels": [
+    {
+     "id": "body",
+     "translate": [
+      0,
+      22,
+      0
+     ],
+     "boxes": [
+      {
+       "coordinates": [
+        -4,
+        -8,
+        -3.5,
+        8,
+        8,
+        7
+       ],
+       "uvNorth": [
+        88,
+        0,
+        96,
+        8
+       ],
+       "uvSouth": [
+        96,
+        0,
+        104,
+        8
+       ],
+       "uvEast": [
+        104,
+        0,
+        111,
+        8
+       ],
+       "uvWest": [
+        111,
+        0,
+        118,
+        8
+       ],
+       "uvUp": [
+        118,
+        0,
+        126,
+        7
+       ],
+       "uvDown": [
+        0,
+        16,
+        8,
+        23
+       ]
+      }
+     ]
+    },
+    {
+     "id": "left_leg",
+     "translate": [
+      0,
+      21,
+      0
+     ],
+     "boxes": [
+      {
+       "coordinates": [
+        -4,
+        0,
+        -3,
+        3,
+        3,
+        5
+       ],
+       "uvNorth": [
+        40,
+        23,
+        43,
+        26
+       ],
+       "uvSouth": [
+        43,
+        23,
+        46,
+        26
+       ],
+       "uvEast": [
+        20,
+        23,
+        25,
+        26
+       ],
+       "uvWest": [
+        25,
+        23,
+        30,
+        26
+       ],
+       "uvUp": [
+        8,
+        16,
+        11,
+        21
+       ],
+       "uvDown": [
+        11,
+        16,
+        14,
+        21
+       ]
+      }
+     ]
+    },
+    {
+     "id": "right_leg",
+     "translate": [
+      0,
+      21,
+      0
+     ],
+     "boxes": [
+      {
+       "coordinates": [
+        1,
+        0,
+        -3,
+        3,
+        3,
+        5
+       ],
+       "uvNorth": [
+        46,
+        23,
+        49,
+        26
+       ],
+       "uvSouth": [
+        49,
+        23,
+        52,
+        26
+       ],
+       "uvEast": [
+        30,
+        23,
+        35,
+        26
+       ],
+       "uvWest": [
+        35,
+        23,
+        40,
+        26
+       ],
+       "uvUp": [
+        14,
+        16,
+        17,
+        21
+       ],
+       "uvDown": [
+        17,
+        16,
+        20,
+        21
+       ]
+      }
+     ]
+    },
+    {
+     "id": "left_arm",
+     "translate": [
+      0,
+      16,
+      0
+     ],
+     "boxes": [
+      {
+       "coordinates": [
+        -6.5,
+        0,
+        -1.5,
+        2.5,
+        4,
+        3
+       ],
+       "uvNorth": [
+        32,
+        16,
+        34,
+        20
+       ],
+       "uvSouth": [
+        34,
+        16,
+        36,
+        20
+       ],
+       "uvEast": [
+        20,
+        16,
+        23,
+        20
+       ],
+       "uvWest": [
+        23,
+        16,
+        26,
+        20
+       ],
+       "uvUp": [
+        52,
+        23,
+        54,
+        26
+       ],
+       "uvDown": [
+        54,
+        23,
+        56,
+        26
+       ]
+      }
+     ]
+    },
+    {
+     "id": "right_arm",
+     "translate": [
+      0,
+      16,
+      0
+     ],
+     "boxes": [
+      {
+       "coordinates": [
+        4,
+        0,
+        -1.5,
+        2.5,
+        4,
+        3
+       ],
+       "uvNorth": [
+        36,
+        16,
+        38,
+        20
+       ],
+       "uvSouth": [
+        38,
+        16,
+        40,
+        20
+       ],
+       "uvEast": [
+        26,
+        16,
+        29,
+        20
+       ],
+       "uvWest": [
+        29,
+        16,
+        32,
+        20
+       ],
+       "uvUp": [
+        56,
+        23,
+        58,
+        26
+       ],
+       "uvDown": [
+        58,
+        23,
+        60,
+        26
+       ]
+      }
+     ]
+    },
+    {
+     "id": "head",
+     "translate": [
+      0,
+      14,
+      0
+     ],
+     "boxes": [
+      {
+       "coordinates": [
+        -9,
+        -2,
+        -8,
+        18,
+        2,
+        16
+       ],
+       "uvNorth": [
+        60,
+        23,
+        78,
+        25
+       ],
+       "uvSouth": [
+        78,
+        23,
+        96,
+        25
+       ],
+       "uvEast": [
+        96,
+        23,
+        112,
+        25
+       ],
+       "uvWest": [
+        112,
+        23,
+        128,
+        25
+       ],
+       "uvUp": [
+        0,
+        0,
+        18,
+        16
+       ],
+       "uvDown": [
+        18,
+        0,
+        36,
+        16
+       ]
+      },
+      {
+       "coordinates": [
+        -8,
+        -5,
+        -7,
+        16,
+        3,
+        14
+       ],
+       "uvNorth": [
+        40,
+        16,
+        56,
+        19
+       ],
+       "uvSouth": [
+        56,
+        16,
+        72,
+        19
+       ],
+       "uvEast": [
+        72,
+        16,
+        86,
+        19
+       ],
+       "uvWest": [
+        86,
+        16,
+        100,
+        19
+       ],
+       "uvUp": [
+        36,
+        0,
+        52,
+        14
+       ],
+       "uvDown": [
+        52,
+        0,
+        68,
+        14
+       ]
+      },
+      {
+       "coordinates": [
+        -5,
+        -8,
+        -5,
+        10,
+        3,
+        10
+       ],
+       "uvNorth": [
+        100,
+        16,
+        110,
+        19
+       ],
+       "uvSouth": [
+        110,
+        16,
+        120,
+        19
+       ],
+       "uvEast": [
+        0,
+        23,
+        10,
+        26
+       ],
+       "uvWest": [
+        10,
+        23,
+        20,
+        26
+       ],
+       "uvUp": [
+        68,
+        0,
+        78,
+        10
+       ],
+       "uvDown": [
+        78,
+        0,
+        88,
+        10
+       ]
+      }
+     ]
+    }
+   ],
+   "animations": [
+    {
+     "body.ty": "sin(time * 0.09) * 0.45"
+    },
+    {
+     "body.sx": "1 + sin(time * 0.09) * 0.02"
+    },
+    {
+     "body.sz": "1 + sin(time * 0.09) * 0.02"
+    },
+    {
+     "head.ty": "sin(time * 0.09 - 0.5) * 0.55"
+    },
+    {
+     "head.ry": "sin(time * 0.045) * 3.5"
+    },
+    {
+     "head.rz": "sin(time * 0.06) * 2.2 + sin(limb_swing * 0.5) * limb_speed * 3"
+    },
+    {
+     "head.rx": "sin(limb_swing * 0.5) * limb_speed * 3 + sin(swing_progress * pi) * 6 - hurt_time * 0.6"
+    },
+    {
+     "left_arm.rx": "sin(limb_swing * 0.6) * limb_speed * 24 - sin(time * 0.08) * 2"
+    },
+    {
+     "right_arm.rx": "sin(limb_swing * 0.6 + pi) * limb_speed * 24 + sin(swing_progress * pi) * 42 - hurt_time * 0.9"
+    },
+    {
+     "left_arm.rz": "sin(time * 0.07) * 3"
+    },
+    {
+     "right_arm.rz": "-sin(time * 0.07 + 0.6) * 3 - sin(swing_progress * pi) * 18"
+    },
+    {
+     "left_leg.rx": "sin(limb_swing * 0.6) * limb_speed * 28"
+    },
+    {
+     "right_leg.rx": "sin(limb_swing * 0.6 + pi) * limb_speed * 28"
+    }
+   ]
+  }
+ ]
+}

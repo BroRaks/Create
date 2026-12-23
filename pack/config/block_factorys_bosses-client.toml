@@ -1,7 +1,0 @@
-# Bosses'Rise (block_factorys_bosses) 클라이언트 설정 — Raks Create Server 기본값
-# Dodge Roll 충전 표시 UI(핫바 오른쪽 아래 대시 아이콘)를 끈다.
-# 나머지 항목은 적지 않으면 모드 기본값으로 채워진다.
-# 기존 유저는 이 파일이 보존되므로 DodgeRollHud_Client_v1.js 가 한 번 꺼준다.
-
-[Rolling]
-	"Will there be a GUI element displaying current roll count" = false

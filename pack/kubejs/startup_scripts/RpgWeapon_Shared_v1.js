@@ -66,49 +66,6 @@ global.RpgWeapon = (function () {
       'kubejs:mycelia_halberd',
       // 바닐라 — 기본 검 6종을 뺀 전투 무기
       'minecraft:mace', 'minecraft:trident',
-      // Aquamirae
-      'aquamirae:remnant_saber', 'aquamirae:shatterblade', 'aquamirae:terrible_blade',
-      'aquamirae:terrible_cleaver', 'aquamirae:terrible_chakram', 'aquamirae:tempest_trident',
-      // Bosses'Rise (block_factorys_bosses)
-      'block_factorys_bosses:knight_sword', 'block_factorys_bosses:large_sword',
-      'block_factorys_bosses:warrior_sword', 'block_factorys_bosses:pirate_saber',
-      'block_factorys_bosses:anchor', 'block_factorys_bosses:kraken_trident',
-      // Born in Chaos
-      'born_in_chaos_v1:carrot_sword', 'born_in_chaos_v1:darkwarblade', 'born_in_chaos_v1:frostbitten_blade',
-      'born_in_chaos_v1:great_reaper_axe', 'born_in_chaos_v1:nightmare_scythe', 'born_in_chaos_v1:nut_hammer',
-      'born_in_chaos_v1:sharpened_dark_metal_sword', 'born_in_chaos_v1:shell_mace',
-      'born_in_chaos_v1:skullbreaker_hammer', 'born_in_chaos_v1:soul_cutlass', 'born_in_chaos_v1:spider_bite_sword',
-      'born_in_chaos_v1:spiritual_sword', 'born_in_chaos_v1:sweet_axe', 'born_in_chaos_v1:sweet_sword',
-      'born_in_chaos_v1:trident_hayfork', 'born_in_chaos_v1:wood_splitter_axe', 'born_in_chaos_v1:stop_hammer',
-      // Bosses of Mass Destruction
-      'bosses_of_mass_destruction:earthdive_spear',
-      // L'Ender's Cataclysm
-      'cataclysm:ancient_spear', 'cataclysm:astrape', 'cataclysm:black_steel_axe', 'cataclysm:black_steel_sword',
-      'cataclysm:brontes', 'cataclysm:ceraunus', 'cataclysm:coral_bardiche', 'cataclysm:coral_spear',
-      'cataclysm:final_fractal', 'cataclysm:gauntlet_of_bulwark', 'cataclysm:gauntlet_of_guard',
-      'cataclysm:gauntlet_of_maelstrom', 'cataclysm:khopesh', 'cataclysm:meat_shredder', 'cataclysm:soul_render',
-      'cataclysm:the_annihilator', 'cataclysm:the_immolator', 'cataclysm:the_incinerator',
-      'cataclysm:wrath_of_the_desert', 'cataclysm:zweiender', 'cataclysm:tidal_claws',
-      // Creatures and Beasts: Continued
-      'cnb:cinder_sword', 'cnb:cactem_spear',
-      // Deeper and Darker
-      'deeperdarker:resonarium_sword', 'deeperdarker:warden_sword', 'deeperdarker:resonarium_axe', 'deeperdarker:warden_axe',
-      // Legendary Monsters
-      'legendary_monsters:bronzite_sword', 'legendary_monsters:bronzite_axe', 'legendary_monsters:enderitium_sword',
-      'legendary_monsters:enderitium_axe', 'legendary_monsters:knights_sword', 'legendary_monsters:void_sword',
-      'legendary_monsters:soul_great_sword', 'legendary_monsters:shattered_greatsword', 'legendary_monsters:chorus_blade',
-      'legendary_monsters:somber_key_blade', 'legendary_monsters:axe_of_lightning', 'legendary_monsters:sharp_battle_axe',
-      'legendary_monsters:monstrous_anchor', 'legendary_monsters:reinforced_monstrous_anchor',
-      'legendary_monsters:dinosaur_bone_club', 'legendary_monsters:golden_halbert', 'legendary_monsters:mossy_hammer',
-      'legendary_monsters:ender_hammer', 'legendary_monsters:spiky_spear', 'legendary_monsters:withered_scythe',
-      // Luminous: Halloween
-      'luminous_halloween:pumpkin_sword',
-      // Mowzie's Mobs
-      'mowziesmobs:spear', 'mowziesmobs:wrought_axe',
-      // Cult of Azazel (netherman)
-      'netherman:azazel_scythe', 'netherman:azazel_spear',
-      // Royal Variations
-      'royalvariations:spectral_gauntlet'
     ],
     rogue: [
       'kubejs:rogue_dagger',
@@ -117,22 +74,10 @@ global.RpgWeapon = (function () {
       'kubejs:gale_twin_dagger', 'kubejs:ember_dagger', 'kubejs:tide_dagger',
       'kubejs:bloom_dagger', 'kubejs:thunder_dagger', 'kubejs:moonlit_dagger',
       'kubejs:abyss_dagger', 'kubejs:kagura_dagger', 'kubejs:celestial_dagger',
-      'aquamirae:dagger_of_greed', 'aquamirae:terrible_fang',
-      'block_factorys_bosses:dagger',
-      'born_in_chaos_v1:dark_ritual_dagger', 'born_in_chaos_v1:intoxicating_dagger',
-      'cataclysm:athame',
-      'mowziesmobs:naga_fang_dagger'
     ],
     archer: [
       // 궁수 전용 활(raks_job=archer 표식)도 바닐라 활이라 이 ID로 함께 잡힌다
       'minecraft:bow', 'minecraft:crossbow',
-      'cataclysm:cursed_bow', 'cataclysm:laser_gatling',
-      'cataclysm:void_assault_shoulder_weapon', 'cataclysm:wither_assault_shoulder_weapon',
-      'royalvariations:royal_bow',
-      'mowziesmobs:blowgun',
-      'legendary_monsters:chorus_cannon', 'legendary_monsters:sand_cannon',
-      'block_factorys_bosses:kraken_cannon_item',
-      'born_in_chaos_v1:pumpkinhandgun',
       // 커스텀 RPG 무기 — RpgCustomWeapons_Shared_v1.js (궁수 신규 8종)
       'kubejs:breeze_bow', 'kubejs:forest_bow', 'kubejs:tide_bow',
       'kubejs:ember_bow', 'kubejs:thunder_bow', 'kubejs:frost_bow',
@@ -140,12 +85,6 @@ global.RpgWeapon = (function () {
     ],
     mage: [
       'kubejs:mage_staff',
-      'born_in_chaos_v1:bonescaller_staff', 'born_in_chaos_v1:pumpkinstaffa',
-      'born_in_chaos_v1:staff_of_magic_arrows', 'born_in_chaos_v1:staffof_blindness',
-      'deeperdarker:sonorous_staff',
-      'legendary_monsters:wand_of_clouds',
-      'mowziesmobs:sculptor_staff', 'mowziesmobs:sunblock_staff',
-      'royalvariations:royal_staff',
       // 커스텀 RPG 무기 — RpgCustomWeapons_Shared_v1.js (법사 신규 10종)
       'kubejs:breeze_staff', 'kubejs:ember_staff', 'kubejs:frost_staff',
       'kubejs:tide_staff', 'kubejs:bloom_staff', 'kubejs:thunder_staff',
@@ -194,80 +133,6 @@ global.RpgWeapon = (function () {
     'kubejs:mycelia_halberd': 15,
     // ── 바닐라 (공용 기본 검 6종 제외) — RpgGearStats_Shared 의 VANILLA_WEAPON_REQ_LEVEL 과 같은 값 ──
     'minecraft:mace': 10, 'minecraft:trident': 12, 'minecraft:crossbow': 5,
-    // ── Aquamirae ──
-    'aquamirae:dagger_of_greed': 10, 'aquamirae:remnant_saber': 10,
-    'aquamirae:shatterblade': 15, 'aquamirae:terrible_blade': 15, 'aquamirae:terrible_cleaver': 15,
-    'aquamirae:terrible_chakram': 15, 'aquamirae:terrible_fang': 15,
-    'aquamirae:tempest_trident': 20,
-    // ── Bosses'Rise (block_factorys_bosses) ──
-    'block_factorys_bosses:dagger': 10, 'block_factorys_bosses:knight_sword': 10,
-    'block_factorys_bosses:large_sword': 10, 'block_factorys_bosses:pirate_saber': 10,
-    'block_factorys_bosses:warrior_sword': 10,
-    'block_factorys_bosses:anchor': 15, 'block_factorys_bosses:kraken_trident': 15,
-    'block_factorys_bosses:kraken_cannon_item': 15,
-    // ── Born in Chaos — 잡급 Lv.5 ──
-    'born_in_chaos_v1:carrot_sword': 5, 'born_in_chaos_v1:intoxicating_dagger': 5,
-    'born_in_chaos_v1:nut_hammer': 5, 'born_in_chaos_v1:pumpkinstaffa': 5,
-    'born_in_chaos_v1:shell_mace': 5, 'born_in_chaos_v1:spider_bite_sword': 5,
-    'born_in_chaos_v1:sweet_axe': 5, 'born_in_chaos_v1:sweet_sword': 5,
-    'born_in_chaos_v1:trident_hayfork': 5, 'born_in_chaos_v1:wood_splitter_axe': 5,
-    // ── Born in Chaos — 중급 Lv.10 ──
-    'born_in_chaos_v1:bonescaller_staff': 10, 'born_in_chaos_v1:dark_ritual_dagger': 10,
-    'born_in_chaos_v1:frostbitten_blade': 10, 'born_in_chaos_v1:pumpkinhandgun': 10,
-    'born_in_chaos_v1:sharpened_dark_metal_sword': 10,
-    'born_in_chaos_v1:staff_of_magic_arrows': 10, 'born_in_chaos_v1:staffof_blindness': 10,
-    'born_in_chaos_v1:stop_hammer': 10,
-    // ── Born in Chaos — 상급 Lv.15 ──
-    'born_in_chaos_v1:darkwarblade': 15, 'born_in_chaos_v1:great_reaper_axe': 15,
-    'born_in_chaos_v1:nightmare_scythe': 15, 'born_in_chaos_v1:skullbreaker_hammer': 15,
-    'born_in_chaos_v1:soul_cutlass': 15, 'born_in_chaos_v1:spiritual_sword': 15,
-    // ── Bosses of Mass Destruction ──
-    'bosses_of_mass_destruction:earthdive_spear': 25,
-    // ── L'Ender's Cataclysm ──
-    'cataclysm:khopesh': 5,
-    'cataclysm:black_steel_axe': 10, 'cataclysm:black_steel_sword': 10,
-    'cataclysm:coral_bardiche': 10, 'cataclysm:coral_spear': 10, 'cataclysm:meat_shredder': 10,
-    'cataclysm:ancient_spear': 15, 'cataclysm:athame': 15, 'cataclysm:cursed_bow': 15,
-    'cataclysm:gauntlet_of_guard': 15, 'cataclysm:tidal_claws': 15,
-    'cataclysm:gauntlet_of_bulwark': 20, 'cataclysm:soul_render': 20,
-    'cataclysm:the_annihilator': 20, 'cataclysm:the_immolator': 20, 'cataclysm:the_incinerator': 20,
-    'cataclysm:wrath_of_the_desert': 20, 'cataclysm:zweiender': 20,
-    'cataclysm:brontes': 25, 'cataclysm:ceraunus': 25, 'cataclysm:gauntlet_of_maelstrom': 25,
-    'cataclysm:laser_gatling': 25,
-    'cataclysm:astrape': 30, 'cataclysm:final_fractal': 30,
-    'cataclysm:void_assault_shoulder_weapon': 30, 'cataclysm:wither_assault_shoulder_weapon': 30,
-    // ── Creatures and Beasts: Continued ──
-    'cnb:cactem_spear': 10, 'cnb:cinder_sword': 10,
-    // ── Deeper and Darker ──
-    'deeperdarker:resonarium_axe': 15, 'deeperdarker:resonarium_sword': 15,
-    'deeperdarker:sonorous_staff': 15,
-    'deeperdarker:warden_axe': 20, 'deeperdarker:warden_sword': 20,
-    // ── Legendary Monsters — 상급 Lv.15 ──
-    'legendary_monsters:bronzite_axe': 15, 'legendary_monsters:bronzite_sword': 15,
-    'legendary_monsters:dinosaur_bone_club': 15, 'legendary_monsters:golden_halbert': 15,
-    'legendary_monsters:knights_sword': 15, 'legendary_monsters:mossy_hammer': 15,
-    'legendary_monsters:sand_cannon': 15, 'legendary_monsters:sharp_battle_axe': 15,
-    'legendary_monsters:spiky_spear': 15,
-    // ── Legendary Monsters — 보스 Lv.20 ──
-    'legendary_monsters:chorus_blade': 20, 'legendary_monsters:chorus_cannon': 20,
-    'legendary_monsters:enderitium_axe': 20, 'legendary_monsters:enderitium_sword': 20,
-    'legendary_monsters:monstrous_anchor': 20, 'legendary_monsters:wand_of_clouds': 20,
-    // ── Legendary Monsters — 최상위 Lv.25~30 ──
-    'legendary_monsters:axe_of_lightning': 25, 'legendary_monsters:ender_hammer': 25,
-    'legendary_monsters:reinforced_monstrous_anchor': 25, 'legendary_monsters:shattered_greatsword': 25,
-    'legendary_monsters:somber_key_blade': 25, 'legendary_monsters:soul_great_sword': 25,
-    'legendary_monsters:void_sword': 25,
-    'legendary_monsters:withered_scythe': 30,
-    // ── Luminous: Halloween ──
-    'luminous_halloween:pumpkin_sword': 5,
-    // ── Mowzie's Mobs ──
-    'mowziesmobs:blowgun': 10, 'mowziesmobs:naga_fang_dagger': 10, 'mowziesmobs:sculptor_staff': 10,
-    'mowziesmobs:spear': 15, 'mowziesmobs:sunblock_staff': 15, 'mowziesmobs:wrought_axe': 15,
-    // ── Cult of Azazel (netherman) ──
-    'netherman:azazel_spear': 20, 'netherman:azazel_scythe': 25,
-    // ── Royal Variations ──
-    'royalvariations:royal_bow': 10, 'royalvariations:royal_staff': 10,
-    'royalvariations:spectral_gauntlet': 10
   }
   // 아이템ID → 필요 레벨 (모드 무기 표 + 커스텀 RPG 무기 등급표)
   var REQ_LEVEL = {}

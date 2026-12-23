@@ -11,14 +11,14 @@
 // ── 플레이어 중심 스폰 ──────────────────────────────────────────
 //   · 각 구역에 플레이어가 있을 때만, 그 플레이어 주변 20~42블록 링에서 자리를 골라
 //     그 구역 레벨/테마에 맞는 몹 1마리를 소환한다(2초에 1마리 시도).
-//   · 구역별 테마 · 바닥 · 몹
-//       2구역 숲(Lv.5~9)        — moss_block   · 숲 테마 좀비/해골/거미/포자 + 숲 곰·숲 멧돼지
-//       ※ 2026-12-23 형락님 "곰 멧돼지 넣어줘" — naturalist:bear(그리즐리 곰 · 중립) · naturalist:boar(멧돼지 · 중립)
-//         naturalist jar 직접 확인(2.0.7-neoforge-1.21.1): 자연 스폰은 RpgModSpawnBlock·InControl 이 막지만
-//         /summon(COMMAND) 은 막지 않으므로 이 스포너 소환은 그대로 들어간다. 두 몹 모두 Enemy/Monster 가 아닌
-//         Animal 계열이라 RpgLevel_Server_v1.js 가 rrpg_zone_spawn 태그로 구역 레벨·이름표·스케일·경험치를 붙인다.
-//       3구역 어두운 숲(Lv.10~14) — podzol       · 심층 숲 해골/사냥개/기사
-//       4구역 늪지(Lv.15~20)     — mycelium     · 늪지 좀비/해골/뼈 추적자
+//   · 구역별 테마 · 바닥 · 몹 (2026-12-23 바닐라 베이스 자체 몹 전환 — 몬스터 모드 22종 제거)
+//       2구역 숲(Lv.5~9)          — moss_block   · 숲 좀비/숲 해골/숲 거미/숲 독거미 + 숲 늑대 · 숲 여우 · 숲 곰(EMF) · 숲 멧돼지(EMF)
+//       3구역 어두운 숲(Lv.10~14) — podzol       · 어둠 좀비/어둠 해골/어둠 거미/맹독 거미/어둠 마녀 + 이끼 해골(bogged)
+//       4구역 늪지(Lv.15~20)      — mycelium     · 늪지 좀비/늪지 해골(bogged)/늪지 익사자/늪지 마녀/늪지 슬라임/늪지 거미/늪지 독거미
+//     ※ 모든 몹은 바닐라 엔티티(/summon) + CustomName 한글 이름표(rrpg_zone_spawn 태그)다.
+//       숲 곰 = minecraft:polar_bear CustomName '숲 곰' (EMF polar_bear2.jem · forest_bear.png)
+//       숲 멧돼지 = minecraft:hoglin + IsImmuneToZombification:1b CustomName '숲 멧돼지' (EMF hoglin2.jem · forest_boar.png)
+//       두 종 모두 Enemy/Monster 가 아닌 Animal 계열(중립)이라도 rrpg_zone_spawn 태그로 RpgLevel 이 구역 레벨·이름표·스케일·경험치를 붙인다.
 //     몹 레벨·이름표·체력/공격 스케일·경험치는 자체 RPG 레벨 시스템(RpgLevel_Server_v1.js)이
 //     spawned 이벤트에서 구역 기준으로 붙인다. 이 스크립트는 소환만 한다.
 //   · 밀도 상한
@@ -38,7 +38,7 @@
 //     (길들인 펫은 건드리지 않는다)
 //   · 구역 상한을 넘긴 몹 — 구역별 상한을 넘으면 가장 멀리 있는 몹부터 제거한다.
 //   · 안전지대에 들어온 우리 태그 몹 — 즉시 제거.
-//   · RRPG 차원에 플레이어가 아무도 없으면 방치된 태그 몹을 모두 정리한다.
+//   · RRPG 차원에 플레이어가 아무도 없으면 방치된 태그 몹을 전부 정리한다.
 //
 //   Rhino 규칙: var 만 · 화살표 함수/템플릿 금지 · 새 단축키 없음.
 (function () {
@@ -82,51 +82,41 @@
       zone: 2, name: '숲', ground: 'minecraft:moss_block',
       cap: 30, nearCap: 12, nearR: 48, ringMin: 20, ringMax: 42, separation: 12,
       mobs: [
-        'luminous_monsters:dark_oak_skeleton',
-        'luminous_monsters:dark_oak_zombie',
-        'luminous_monsters:cherry_skeleton',
-        'luminous_monsters:cherry_zombie',
-        'born_in_chaos_v1:decaying_zombie',
-        'born_in_chaos_v1:decrepit_skeleton',
-        'born_in_chaos_v1:baby_spider',
-        'naturalist:bear',
-        'naturalist:boar'
+        { id: 'minecraft:zombie', name: '숲 좀비' },
+        { id: 'minecraft:skeleton', name: '숲 해골' },
+        { id: 'minecraft:spider', name: '숲 거미' },
+        { id: 'minecraft:cave_spider', name: '숲 독거미' },
+        { id: 'minecraft:wolf', name: '숲 늑대' },
+        { id: 'minecraft:fox', name: '숲 여우' },
+        { id: 'minecraft:polar_bear', name: '숲 곰' },
+        { id: 'minecraft:hoglin', name: '숲 멧돼지', nbt: 'IsImmuneToZombification:1b' }
       ]
     },
     3: {
       zone: 3, name: '어두운 숲', ground: 'minecraft:podzol',
       cap: 30, nearCap: 12, nearR: 48, ringMin: 20, ringMax: 42, separation: 12,
       mobs: [
-        'luminous_monsters:dark_oak_skeleton',
-        'luminous_monsters:dark_oak_zombie',
-        'luminous_monsters:hollow_skeleton',
-        'born_in_chaos_v1:dread_hound',
-        'born_in_chaos_v1:fallen_chaos_knight',
-        'born_in_chaos_v1:decrepit_skeleton',
-        'born_in_chaos_v1:baby_spider'
+        { id: 'minecraft:zombie', name: '어둠 좀비' },
+        { id: 'minecraft:skeleton', name: '어둠 해골' },
+        { id: 'minecraft:bogged', name: '이끼 해골' },
+        { id: 'minecraft:spider', name: '어둠 거미' },
+        { id: 'minecraft:cave_spider', name: '맹독 거미' },
+        { id: 'minecraft:witch', name: '어둠 마녀' }
       ]
     },
     4: {
       zone: 4, name: '늪지', ground: 'minecraft:mycelium',
       cap: 32, nearCap: 12, nearR: 48, ringMin: 20, ringMax: 42, separation: 12,
       mobs: [
-        'luminous_monsters:swamp_zombie',
-        'luminous_monsters:swamp_skeleton',
-        'luminous_monsters:sunken_skeleton',
-        'luminous_monsters:hollow_skeleton',
-        'born_in_chaos_v1:dread_hound',
-        'born_in_chaos_v1:decaying_zombie',
-        'luminous_beasts:bogged_bone_stalker'
+        { id: 'minecraft:zombie', name: '늪지 좀비' },
+        { id: 'minecraft:bogged', name: '늪지 해골' },
+        { id: 'minecraft:drowned', name: '늪지 익사자' },
+        { id: 'minecraft:witch', name: '늪지 마녀' },
+        { id: 'minecraft:spider', name: '늪지 거미' },
+        { id: 'minecraft:cave_spider', name: '늪지 독거미' },
+        { id: 'minecraft:slime', name: '늪지 슬라임', nbt: 'Size:2' }
       ]
     }
-  }
-
-  // 우리 스포너가 띄우는 몹의 한글 표시 이름 (소환 NBT CustomName — RpgLevel 이름표가 이걸 읽는다)
-  //   naturalist ko_kr 에는 곰만 "그리즐리 곰"으로 번역돼 있고 boar 는 영어 "Boar" 그대로라
-  //   두 종 모두 숲 구역에 맞는 이름을 직접 붙인다. 없는 몹은 바닐라/모드 기본 이름 그대로.
-  var MOB_NAMES = {
-    'naturalist:bear': '숲 곰',
-    'naturalist:boar': '숲 멧돼지'
   }
 
   var tickCount = 0
@@ -433,14 +423,14 @@
     return y
   }
 
-  function summonMob(server, mobId, zone, x, y, z) {
+  function summonMob(server, mob, zone, x, y, z) {
     var tagZone = TAG_PREFIX + zone
     var nbt = '{Tags:["' + TAG_SPAWN + '","' + tagZone + '"]'
-    var nm = MOB_NAMES[mobId]
-    if (nm) nbt += ',CustomName:\'{"text":"' + nm + '"}\''
+    if (mob.nbt) nbt += ',' + mob.nbt
+    if (mob.name) nbt += ',CustomName:\'{"text":"' + mob.name + '"}\''
     nbt += '}'
     try {
-      server.runCommandSilent('execute in ' + DIM + ' run summon ' + mobId + ' ' +
+      server.runCommandSilent('execute in ' + DIM + ' run summon ' + mob.id + ' ' +
         (x + 0.5) + ' ' + (y + 1) + ' ' + (z + 0.5) + ' ' + nbt)
       return true
     } catch (e) {
@@ -500,11 +490,11 @@
       var zc = Math.floor(anchor.z + Math.sin(ang) * r)
       var y = spotOk(level, acfg, x, zc, active)
       if (y < 0) continue
-      var mobId = acfg.mobs[Math.floor(Math.random() * acfg.mobs.length)]
-      if (!summonMob(server, mobId, az, x, y, zc)) return
+      var mob = acfg.mobs[Math.floor(Math.random() * acfg.mobs.length)]
+      if (!summonMob(server, mob, az, x, y, zc)) return
       STATS.spawned++
       STATS.lastZone = az
-      STATS.lastMob = mobId
+      STATS.lastMob = mob.id
       return // 한 번에 1마리만
     }
   }
