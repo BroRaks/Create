@@ -693,22 +693,66 @@
     return String(ln.substring(c + 1)).trim()
   }
 
-  // 방어력 표시 — 정수로 떨어져도 한 자리 소수로 맞춘다 (3 → 3.0)
-  function oneDecimal(v) {
+  // 숫자 표시 — 불필요한 0 소수는 뗀다 (3.4 · 2 · 0.25)
+  function numText(v, digits) {
     var n = Number(v)
     if (!isFinite(n)) return String(v)
-    var r = Math.round(n * 10) / 10
-    if (Math.abs(r - Math.round(r)) < 0.0001) return String(Math.round(r)) + '.0'
+    var p = digits === undefined ? 2 : digits
+    var f = Math.pow(10, p)
+    var r = Math.round(n * f) / f
     return String(r)
   }
 
-  // RpgGearStats_Client 가 바닐라 툴팁에 붙이던 [필요 레벨 Lv.N] · [RRPG 공격력] · [RRPG 방어력]
-  // 줄을 그대로 읽어 상단 표에 올린다 — 실제 전투 계산과 같은 값·같은 기준이 된다.
-  // (직업 전용 갑옷의 RRPG 방어력은 현재 직업에 따라 달라지므로 직업이 바뀌면 다시 읽는다)
+  // 지금 RRPG 차원인가 — 상단 표 수치를 실제 적용 값과 같은 기준으로 고른다
+  function isRrpgNow() {
+    try {
+      var G0 = (typeof global !== 'undefined' && global) ? global.RpgGearStats : null
+      if (G0 && G0.cli && typeof G0.cli.isRrpg === 'function') return !!G0.cli.isRrpg()
+    } catch (e0) {}
+    try {
+      var R = (typeof global !== 'undefined' && global) ? global.RpgLevel : null
+      if (R && R.cli && typeof R.cli.state === 'function') {
+        var st = R.cli.state()
+        if (st) return !!st.inRrpg
+      }
+    } catch (e1) {}
+    return true
+  }
+
+  // 아이템에 붙은 바닐라 속성 측정값 — 실패하면 전부 null
+  function measureOf(info) {
+    var out = { attack: null, attackSpeed: null, armor: null, toughness: null }
+    try {
+      var G1 = (typeof global !== 'undefined' && global) ? global.RpgGearStats : null
+      if (G1 && G1.cli && typeof G1.cli.measureStack === 'function' && info && info.stack) {
+        var m = G1.cli.measureStack(info.stack)
+        if (m) out = m
+      }
+    } catch (e2) {}
+    return out
+  }
+
+  // 활 공격 속도 — RpgBowSpeed 표의 초당 발수. 표에 있는 활이 아니면 ''
+  function bowSpeedText(id) {
+    try {
+      var B = (typeof global !== 'undefined' && global) ? global.RpgBowSpeed : null
+      if (B && typeof B.isKnownBowId === 'function' && B.isKnownBowId(id) &&
+        typeof B.baseMsOf === 'function' && typeof B.shotsPerSec === 'function') {
+        return '초당 ' + numText(B.shotsPerSec(B.baseMsOf(id)), 2) + '발'
+      }
+    } catch (eB) {}
+    return ''
+  }
+
+  // 장비 수치 — 카드 상단 표에 올린다.
+  //   RRPG 차원: RpgGearStats 공식 값([공격력] · [방어력] 줄) — 실제 적용 데미지·방어력과 같은 기준
+  //   생활 월드: 바닐라 속성 값 그대로 — 바닐라 장비의 생활 월드 수치는 바꾸지 않는다
+  //   공격 속도는 공용 표(RpgGearStats.attackSpeedOf), 활은 초당 발수(RpgBowSpeed)
   function rrpgStatsOf(info) {
     var curJob = currentRpgJobId()
     var curLv = currentRpgLevel()
-    var cacheKey = curJob + '|' + curLv
+    var inRrpg = isRrpgNow()
+    var cacheKey = curJob + '|' + curLv + '|' + (inRrpg ? 'r' : 'l')
     if (info._rrpgStats !== undefined && info._rrpgStatsKey === cacheKey) return info._rrpgStats
     info._rrpgStats = null
     info._rrpgStatsKey = cacheKey
@@ -716,8 +760,10 @@
     if (!GS || !info || !info.id) return null
     var out = {
       req: 0, reqKnown: false, reqArmor: false,
+      inRrpg: inRrpg,
       hasAttack: false, attack: '', attackRanged: false,
-      hasDefense: false, defense: '', defenseExterior: false
+      hasDefense: false, defense: '', defenseExterior: false,
+      speedText: ''
     }
     var lines = []
     var i = 0
@@ -740,25 +786,19 @@
           out.reqKnown = true
           out.reqArmor = ln.indexOf('착용') >= 0
         }
-      } else if (ln.indexOf('[RRPG 공격력]') === 0) {
+      } else if (ln.indexOf('[공격력]') === 0) {
         val = tagValueOf(ln)
         out.hasAttack = true
-        cut = val.indexOf(' · RRPG 전용')
+        cut = val.indexOf(' · ')
         if (cut >= 0) val = val.substring(0, cut).trim()
-        cut = val.indexOf(' · 도구(')
-        if (cut >= 0) {
-          out.attack = val.substring(0, cut).trim() + ' (도구)'
-        } else {
-          if (val.indexOf('원거리 ') === 0) out.attackRanged = true
-          out.attack = val
-        }
-      } else if (ln.indexOf('[RRPG 방어력]') === 0) {
+        out.attack = val
+      } else if (ln.indexOf('[방어력]') === 0) {
         val = tagValueOf(ln)
         out.hasDefense = true
         cut = val.indexOf(' · ')
         out.defense = cut >= 0 ? val.substring(0, cut).trim() : val.trim()
         if (isFinite(Number(out.defense)) && out.defense !== '') {
-          out.defense = oneDecimal(out.defense)
+          out.defense = numText(out.defense, 2)
         }
         if (val.indexOf('외형만') >= 0 || val.indexOf('직업 갑옷이 아님') >= 0 || val.indexOf('전용이 아님') >= 0) {
           out.defenseExterior = true
@@ -776,6 +816,51 @@
         out.reqKnown = true
         out.reqArmor = !(r1 > 0)
       }
+    }
+    var measured = measureOf(info)
+    if (out.hasAttack) {
+      var ranged = false
+      try { ranged = GS.isRangedId(info.id) } catch (e5) { ranged = false }
+      out.attackRanged = ranged
+      if (inRrpg) {
+        if (ranged) {
+          out.speedText = bowSpeedText(info.id)
+          if (!out.speedText) {
+            var sp0 = 0
+            try { sp0 = Number(GS.attackSpeedOf(info.id, measured.attackSpeed)) || 0 } catch (e6) { sp0 = 0 }
+            if (sp0 > 0) out.speedText = numText(sp0, 2)
+          }
+        } else {
+          var sp1 = 0
+          try { sp1 = Number(GS.attackSpeedOf(info.id, measured.attackSpeed)) || 0 } catch (e7) { sp1 = 0 }
+          if (sp1 > 0) out.speedText = numText(sp1, 2)
+        }
+      } else {
+        if (ranged) {
+          // 생활 월드의 활·석궁은 바닐라 차징 — 수치로 보여 주지 않는다
+          out.hasAttack = false
+          out.speedText = ''
+        } else {
+          var va = Number(measured.attack)
+          if (measured.attack === null || !isFinite(va) || va < 1) {
+            try { va = Number(GS.vanillaWeaponTotalOf(info.id)) || 1 } catch (e8) { va = 1 }
+          }
+          out.attack = numText(va, 2)
+          var sp2 = 0
+          try { sp2 = Number(GS.attackSpeedOf(info.id, measured.attackSpeed)) || 0 } catch (e9) { sp2 = 0 }
+          if (sp2 > 0) out.speedText = numText(sp2, 2)
+        }
+      }
+    }
+    if (out.hasDefense && !inRrpg) {
+      var av = 0
+      if (measured.armor !== null && measured.armor !== undefined) av = Number(measured.armor)
+      if (!isFinite(av)) av = 0
+      if (measured.armor === null || measured.armor === undefined) {
+        try { av = Number(GS.vanillaArmorOf(info.id).a) || 0 } catch (e10) { av = 0 }
+      }
+      out.defense = numText(av, 2)
+      out.defenseExterior = false
     }
     info._rrpgStats = out
     info._rrpgStatsKey = cacheKey
@@ -824,7 +909,8 @@
   function rowsOf(info) {
     var curLv = currentRpgLevel()
     var curJob = currentRpgJobId()
-    var rkey = String(curLv) + '|' + curJob
+    var inRrpg = isRrpgNow()
+    var rkey = String(curLv) + '|' + curJob + '|' + (inRrpg ? 'r' : 'l')
     if (info._rows && info._rowsKey === rkey) return info._rows
     var rows = []
     var b = { atk: 0, armor: 0, minePct: 0 }
@@ -834,30 +920,34 @@
     var dv = ''
     var parts = []
     var extra = ''
+    // 1) 능력치 줄을 맨 위에 — 공격력 · 공격 속도 (방어구는 방어력)
     if (wi) {
+      if (rs && rs.hasAttack) rows.push({ label: '공격력', value: rs.attack, color: COL.value })
+      if (rs && rs.speedText) rows.push({ label: '공격 속도', value: rs.speedText, color: COL.value })
       if (wi.kind === 'shared') {
         rows.push({ label: '전용 직업', value: '공용 (누구나)', color: COL.ok })
-        rows.push(levelRowOf(wi.reqLevel, curLv))
-        if (rs && rs.hasAttack) rows.push({ label: 'RRPG 공격력', value: rs.attack, color: COL.value })
       } else {
         rows.push({ label: '전용 직업', value: wi.jobLabel + ' 전용', color: COL.warn })
-        rows.push(levelRowOf(wi.reqLevel, curLv))
-        if (rs && rs.hasAttack) rows.push({ label: 'RRPG 공격력', value: rs.attack, color: COL.value })
       }
+      rows.push(levelRowOf(wi.reqLevel, curLv))
     } else {
       ai = armorInfoOf(info)
       if (ai) {
-        if (ai.kind === 'job') rows.push({ label: '전용 직업', value: ai.jobLabel + ' 전용', color: COL.warn })
-        else rows.push({ label: '전용 직업', value: '공용 (누구나)', color: COL.ok })
-        if (rs && rs.reqKnown) rows.push(levelRowOf(rs.req, curLv))
         if (rs && rs.hasDefense) {
           dv = rs.defense
           if (rs.defenseExterior) dv += ' (외형만)'
-          rows.push({ label: 'RRPG 방어력', value: dv, color: rs.defenseExterior ? COL.dim : COL.value })
+          rows.push({ label: '방어력', value: dv, color: rs.defenseExterior ? COL.dim : COL.value })
         }
+        if (ai.kind === 'job') {
+          rows.push({ label: '전용 직업', value: ai.jobLabel + ' 전용', color: COL.warn })
+        } else {
+          rows.push({ label: '전용 직업', value: '공용 (누구나)', color: COL.ok })
+        }
+        if (rs && rs.reqKnown) rows.push(levelRowOf(rs.req, curLv))
       } else if (rs && rs.hasAttack) {
-        // 도구·기타 — RpgGearStats_Client 가 붙인 [RRPG 공격력] 줄을 상단 표로 흡수한다
-        rows.push({ label: 'RRPG 공격력', value: rs.attack, color: COL.value })
+        // 도구·기타 — 공격력 · 공격 속도를 상단 표로 흡수한다
+        rows.push({ label: '공격력', value: rs.attack, color: COL.value })
+        if (rs.speedText) rows.push({ label: '공격 속도', value: rs.speedText, color: COL.value })
       }
     }
     // 아이템 단위 보너스 — 도끼(채굴+공격력)·방패(방어력)·활(공격력) 예외까지 실제 적용과 같은 기준
@@ -887,7 +977,9 @@
       value: info.grade === 'unidentified' ? '미확인' : (info.used + ' / ' + info.total + '칸'),
       color: info.used > 0 ? COL.ench : COL.dim
     })
-    rows.push({ label: '개수', value: String(info.count) + ' / ' + String(maxStackOf(info)), color: COL.value })
+    // 장비처럼 최대 스택이 1인 아이템은 '1 / 1' 이 중복이라 개수 줄을 넣지 않는다
+    var maxSt = maxStackOf(info)
+    if (maxSt > 1) rows.push({ label: '개수', value: String(info.count) + ' / ' + String(maxSt), color: COL.value })
     if (info.lock) rows.push({ label: '잠금', value: '잠김 (강화·각인 금지)', color: COL.warn })
     info._rows = rows
     info._rowsKey = rkey
@@ -933,6 +1025,35 @@
     return s
   }
 
+  // 바닐라 장비 능력치 블록 머리줄 — '주로 사용하는 손에 있을 때:' · '가슴에 장착하면:' 등
+  function isVanillaAttrHeader(t) {
+    if (!t) return false
+    var c = t.charAt(t.length - 1)
+    if (c !== ':' && c !== '：') return false
+    if (t.indexOf('있을 때') >= 0) return true
+    if (t.indexOf('장착하면') >= 0) return true
+    return false
+  }
+
+  // 바닐라 능력치 줄 — '6 공격 피해' · '2.2 공격 속도' · '2.5 공격 범위' · '+8 방어' · '+2 방어 강도' 등
+  //   상단 표(공격력·공격 속도·방어력)로 옮기므로 하단에 겹쳐 보이지 않게 뺀다.
+  var STAT_SUFFIXES = [
+    '공격 피해', '공격 속도', '공격 범위', '방어 강도', '방어', '넉백 저항', '이동 속도',
+    '최대 체력', '최대 흡수 체력', '채굴 속도', '점프 강도', '중력', '낙하 피해', '행운',
+    '엔티티 상호작용 범위', '블록 상호작용 범위', '블록 파괴 속도', '수중 채굴 속도',
+    '산소 보너스', '독 면역', '화염 저항'
+  ]
+  function isVanillaStatLine(t) {
+    if (!t) return false
+    var c = t.charAt(0)
+    if (!((c >= '0' && c <= '9') || c === '+' || c === '-' || c === '.')) return false
+    var i = 0
+    for (i = 0; i < STAT_SUFFIXES.length; i++) {
+      if (t.indexOf(STAT_SUFFIXES[i]) >= 0) return true
+    }
+    return false
+  }
+
   // 다른 모드·바닐라 정보 줄 (ItemTooltipEvent 에서 걸러 온 것)
   var LAST_EXTRA = { key: '', lines: [] }
 
@@ -948,13 +1069,23 @@
     if (t.indexOf('잠김') >= 0) return true
     if (t.indexOf('각인 ') === 0) return true
     // RpgWeapon_Client_v1.js · RpgGearStats_Client_v1.js 가 붙인 장비 규격 줄 —
-    // 카드 상단 표(전용 직업 · 필요 레벨 · RRPG 공격력/방어력)로 옮겼다
+    // 카드 상단 표(전용 직업 · 필요 레벨 · 공격력/방어력)로 옮겼다
     if (t.indexOf('[직업 제한]') >= 0) return true
     if (t.indexOf('[필요 레벨') >= 0) return true      // [필요 레벨] · [필요 레벨 Lv.5] 둘 다
     if (t.indexOf('[공용 무기]') >= 0) return true
-    if (t.indexOf('[RRPG ') >= 0) return true          // [RRPG 공격력] · [RRPG 방어력] · [RRPG ...]
+    if (t.indexOf('[공격력]') === 0) return true
+    if (t.indexOf('[방어력]') === 0) return true
+    if (t.indexOf('[RRPG ') >= 0) return true          // 예전 [RRPG ...] 줄이 남아 있어도 감춘다
+    // 예전 직업 장비 로어 '도적 전용 · Lv.1 · 보정은 RRPG 차원에서만' — 중복이라 뺀다
+    if (t.indexOf('보정은 RRPG') >= 0) return true
+    if (t.indexOf('RRPG 차원에서만') >= 0) return true
     // 커스텀 RPG 무기 설명 첫 줄 '도적 전용 · ★★★★★ · 바람' — 전용 직업 줄과 중복이라 뺀다
     if (t.indexOf('전용 · ★') >= 0) return true
+    // 바닐라 능력치 블록(하단)은 상단 표로 통합 — 남기는 줄 0
+    if (isVanillaAttrHeader(t)) return true
+    if (isVanillaStatLine(t)) return true
+    // RpgFastBow_Client 가 붙이는 '공격 속도: 초당 2.50발 (0.40초)' — 상단 표 공격 속도로 흡수
+    if (t.indexOf('공격 속도:') === 0) return true
     badges = badgeList(info)
     for (i = 0; i < badges.length; i++) {
       if (t === badges[i].name) return true

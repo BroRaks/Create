@@ -142,17 +142,16 @@ global.RpgJob = (function () {
           if (fullId === 'minecraft:bow') continue   // 궁수 활은 바닐라 활 + 표식
           var id = fullId.substring('kubejs:'.length)
           var name = job.gearNames[slot]
-          var lore = job.label + ' 전용 · Lv.1 · 보정은 RRPG 차원에서만'
           var b = null
           if (slot === 0 && job.id === 'warrior') {
-            // 기본 공격력 4 = baseline 1 + 철 티어 보너스 3 (직업 보너스 +3 은 서버가 더한다)
+            // 2026-12-24 단일 공격력 — RpgGearStats.JOB_WEAPON_ATK 3.4 에 맞춘다(총합 = 3 + baseline)
             b = event.create(id, 'sword')
-            try { b.attackDamageBaseline(1) } catch (eAtk) {}
+            try { b.attackDamageBaseline(0.4) } catch (eAtk) {}
             try { b.maxDamage(400) } catch (eDur) {}
           } else if (slot === 0 && job.id === 'rogue') {
-            // 기본 공격력 3 · 공격 속도 2.2 (빠른 단검)
+            // 2026-12-24 단일 공격력 — RpgGearStats.JOB_WEAPON_ATK 2.6 · 공격 속도 2.2
             b = event.create(id, 'sword')
-            try { b.attackDamageBaseline(0) } catch (eAtk2) {}
+            try { b.attackDamageBaseline(-0.4) } catch (eAtk2) {}
             try { b.speedBaseline(-1.8) } catch (eSpd) {}
             try { b.maxDamage(300) } catch (eDur2) {}
           } else if (slot >= 1 && slot <= 4) {
@@ -170,7 +169,8 @@ global.RpgJob = (function () {
           try { b.displayName(name) } catch (e1) {}
           try { b.maxStackSize(1) } catch (e2) {}
           try { b.rarity('uncommon') } catch (e3) {}
-          try { b.tooltip(lore) } catch (e4) {}
+          // 툴팁 하단의 '전용 직업 · Lv.1 · 보정은 RRPG 차원에서만' 로어는 없앴다 —
+          // 전용 직업·필요 레벨은 등급 카드 상단 표가 보여 준다.
         }
       }
       // ── 직업 초기화권 — 우클릭으로 직업 재선택 창을 여는 소모품 ──

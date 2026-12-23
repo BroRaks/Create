@@ -142,6 +142,43 @@ global.RpgGearStats = (function () {
     'minecraft:trident': 3.5
   }
 
+  // 직업 Lv.1 기본 무기(RpgJob_Shared 등록)의 RRPG 공격력 — 2026-12-24 단일 기준.
+  //   아이템 바닐라 속성 총합도 이 값으로 맞춘다(attackDamageBaseline = 값 − 3).
+  //   · 전사 검: 바닐라 4 → RRPG 3.4 (1 + (4−1)×0.8)
+  //   · 도적 단검: 바닐라 3 → RRPG 2.6 (1 + (3−1)×0.8)
+  //   · 법사 지팡이 · 도사 부적검: 기본 아이템(공격 모디파이어 없음) = 1.0
+  //   표에 두어 클라 툴팁이 속성 측정 실패로 1.0 을 보여 주던 어긋남을 막는다.
+  var JOB_WEAPON_ATK = {
+    'kubejs:warrior_sword': 3.4,
+    'kubejs:rogue_dagger': 2.6,
+    'kubejs:mage_staff': 1.0,
+    'kubejs:shaman_talisman': 1.0
+  }
+
+  // 직업 Lv.1 기본 무기의 공격 속도(총합 · 플레이어 기본 4 포함)
+  var JOB_WEAPON_SPEED = {
+    'kubejs:warrior_sword': 1.6,
+    'kubejs:rogue_dagger': 2.2,
+    'kubejs:mage_staff': 4.0,
+    'kubejs:shaman_talisman': 4.0
+  }
+
+  // 바닐라 무기·도구 공격 속도(총합 · 플레이어 기본 4 포함) — 툴팁 상단 표 '공격 속도'
+  var VANILLA_ATTACK_SPEED = {
+    'minecraft:wooden_sword': 1.6, 'minecraft:stone_sword': 1.6, 'minecraft:iron_sword': 1.6,
+    'minecraft:golden_sword': 1.6, 'minecraft:diamond_sword': 1.6, 'minecraft:netherite_sword': 1.6,
+    'minecraft:wooden_axe': 0.8, 'minecraft:stone_axe': 0.8, 'minecraft:iron_axe': 0.9,
+    'minecraft:golden_axe': 1.0, 'minecraft:diamond_axe': 1.0, 'minecraft:netherite_axe': 1.0,
+    'minecraft:wooden_pickaxe': 1.2, 'minecraft:stone_pickaxe': 1.2, 'minecraft:iron_pickaxe': 1.2,
+    'minecraft:golden_pickaxe': 1.2, 'minecraft:diamond_pickaxe': 1.2, 'minecraft:netherite_pickaxe': 1.2,
+    'minecraft:wooden_shovel': 1.0, 'minecraft:stone_shovel': 1.0, 'minecraft:iron_shovel': 1.0,
+    'minecraft:golden_shovel': 1.0, 'minecraft:diamond_shovel': 1.0, 'minecraft:netherite_shovel': 1.0,
+    'minecraft:wooden_hoe': 1.0, 'minecraft:stone_hoe': 2.0, 'minecraft:iron_hoe': 3.0,
+    'minecraft:golden_hoe': 1.0, 'minecraft:diamond_hoe': 4.0, 'minecraft:netherite_hoe': 4.0,
+    'minecraft:trident': 1.1, 'minecraft:mace': 0.6,
+    'minecraft:bow': 4.0, 'minecraft:crossbow': 4.0
+  }
+
   // 원거리 무기 RRPG 기본치(플레이어 기본 1 포함) — 바닐라 3종 (2026-12-22 하향)
   var RANGED_BASE = {
     'minecraft:bow': 2.0,
@@ -240,8 +277,29 @@ global.RpgGearStats = (function () {
       var ca = Number(cw.atk)
       return (isFinite(ca) && ca > 1) ? ca : 1
     }
+    var ja = JOB_WEAPON_ATK[id]
+    if (ja !== undefined) return ja
     var v = VANILLA_WEAPON_TOTAL[id]
     return v === undefined ? 1 : v
+  }
+
+  // 장비 하나의 공격 속도(총합) — 커스텀 표 → 직업 무기 → 바닐라 표 → 측정값 순.
+  // 모르면 0(툴팁에서 그 줄을 숨긴다).
+  function attackSpeedOf(itemId, measuredSpeed) {
+    var id = normId(itemId)
+    if (!id) return 0
+    var cw = customWeaponOf(id)
+    if (cw) {
+      var cs = Number(cw.spd)
+      if (isFinite(cs) && cs > 0) return round2(cs)
+    }
+    var js = JOB_WEAPON_SPEED[id]
+    if (js !== undefined) return js
+    var vs = VANILLA_ATTACK_SPEED[id]
+    if (vs !== undefined) return vs
+    var m = Number(measuredSpeed)
+    if (isFinite(m) && m > 0) return round2(m)
+    return 0
   }
 
   // 장비의 RRPG 공격력(무기 몫, 플레이어 기본 1 포함).
@@ -255,6 +313,9 @@ global.RpgGearStats = (function () {
       return (isFinite(ca) && ca > 1) ? round1(ca) : 1
     }
     if (isToolId(id)) return 1
+    // 직업 Lv.1 기본 무기 — 측정값과 무관하게 고정값(단일 기준)
+    var jobAtk = JOB_WEAPON_ATK[id]
+    if (jobAtk !== undefined) return round1(jobAtk)
     // 바닐라 검·삼지창 고정 하향 표 (측정값과 무관하게 이 값)
     var fixedAtk = VANILLA_RRPG_ATK[id]
     if (fixedAtk !== undefined) return round1(fixedAtk)
@@ -453,6 +514,10 @@ global.RpgGearStats = (function () {
     VANILLA_WEAPON_TOTAL: VANILLA_WEAPON_TOTAL,
     VANILLA_ARMOR: VANILLA_ARMOR,
     VANILLA_RRPG_ATK: VANILLA_RRPG_ATK,
+    JOB_WEAPON_ATK: JOB_WEAPON_ATK,
+    JOB_WEAPON_SPEED: JOB_WEAPON_SPEED,
+    VANILLA_ATTACK_SPEED: VANILLA_ATTACK_SPEED,
+    attackSpeedOf: attackSpeedOf,
     RANGED_BASE: RANGED_BASE,
     VANILLA_RRPG_ARMOR: VANILLA_RRPG_ARMOR,
     VANILLA_WEAPON_REQ_LEVEL: VANILLA_WEAPON_REQ_LEVEL,

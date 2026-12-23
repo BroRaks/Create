@@ -65,9 +65,9 @@
       if (gsReq > 0) {
         // 바닐라 활·석궁·삼지창·철퇴 — [필요 레벨 Lv.N] 줄은 RpgGearStats_Client 가 표시
       } else if (req > 1) {
-        out.push('§e§l[필요 레벨] §r§fLv.' + String(Math.floor(req)) + ' 이상 §8(RRPG 차원)')
+        out.push('§e§l[필요 레벨] §r§fLv.' + String(Math.floor(req)) + ' 이상')
       } else {
-        out.push('§a§l[필요 레벨] §r§f제한 없음 (Lv.1+) §8(RRPG 차원)')
+        out.push('§a§l[필요 레벨] §r§f제한 없음 (Lv.1+)')
       }
       return out
     }
@@ -76,9 +76,9 @@
     if (shared) {
       if (gsVanillaReqOf(id) > 1) {
         // 바닐라 검 레벨 제한(RRPG 차원)은 RpgGearStats_Client 의 [필요 레벨 Lv.N] 줄이 보여 준다
-        out.push('§a§l[공용 무기] §r§7아무 직업이나 사용 가능 · RRPG 레벨 제한 있음 §8(RRPG 차원)')
+        out.push('§a§l[공용 무기] §r§7아무 직업이나 사용 가능 · 레벨 제한 있음')
       } else {
-        out.push('§a§l[공용 무기] §r§7아무 직업이나 사용 가능 · 레벨 제한 없음 §8(RRPG 차원)')
+        out.push('§a§l[공용 무기] §r§7아무 직업이나 사용 가능 · 레벨 제한 없음')
       }
     }
     return out

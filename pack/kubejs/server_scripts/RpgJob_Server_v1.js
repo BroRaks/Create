@@ -448,8 +448,7 @@
       var bow = null
       try {
         bow = Item.of('minecraft:bow[minecraft:custom_name=\'"궁수 활"\',' +
-          'minecraft:custom_data={raks_job:"archer",raks_job_gear:1},' +
-          'minecraft:lore=[\'"궁수 전용 · Lv.1 · 보정은 RRPG 차원에서만"\']]')
+          'minecraft:custom_data={raks_job:"archer",raks_job_gear:1}]')
       } catch (e1) { bow = null }
       if (bow) return bow
       try { return Item.of('minecraft:bow') } catch (e2) { return null }

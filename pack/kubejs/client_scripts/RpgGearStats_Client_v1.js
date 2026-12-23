@@ -94,6 +94,7 @@
     GS.cli.attack = function () { return (myState && myState.inRrpg) ? Number(myState.atk) || 0 : null }
     GS.cli.dr = function () { return (myState && myState.inRrpg) ? Number(myState.dr) || 0 : null }
     GS.cli.kb = function () { return (myState && myState.inRrpg) ? Number(myState.kb) || 0 : null }
+    GS.cli.isRrpg = function () { return isRrpgClient() }
   } catch (eCli) {}
 
   // ── 현재 차원 판정 ───────────────────────────────────────────────
@@ -159,10 +160,9 @@
     var req = isArmor ? aReq : wReq
     var lv = currentLevel()
     if (lv >= req) {
-      return '§a§l[필요 레벨 Lv.' + String(req) + '] §r§a' + (isArmor ? '착용 가능' : '사용 가능') + ' §8(RRPG 차원)'
+      return '§a§l[필요 레벨 Lv.' + String(req) + '] §r§a' + (isArmor ? '착용 가능' : '사용 가능')
     }
-    return '§c§l[필요 레벨 Lv.' + String(req) + '] §r§c레벨 부족 (현재 Lv.' + String(lv) + ')' +
-      (isArmor ? ' §8· RRPG에선 그 부위 방어 효과 없음' : ' §8· RRPG에서 사용 불가')
+    return '§c§l[필요 레벨 Lv.' + String(req) + '] §r§c레벨 부족 (현재 Lv.' + String(lv) + ')'
   }
 
   // ── 아이템 속성 읽기 (서버와 같은 방식) ─────────────────────────
@@ -187,7 +187,9 @@
         if (s1 === String(target)) return true
         var low = s1.toLowerCase()
         var an = String(attrName || '').toLowerCase()
-        if (an && low.indexOf(an) >= 0) return true
+        // 정확한 이름만 — 'armor' 가 'armor_toughness' 에 잘못 걸리지 않게
+        if (an && low === an) return true
+        if (an && low.length > an.length + 1 && low.substring(low.length - an.length - 1) === ':' + an) return true
       }
     } catch (e3) {}
     return false
@@ -222,6 +224,25 @@
     return id
   }
 
+  // 아이템에 붙은 바닐라 속성 측정 — 툴팁 상단 표의 실제 적용 값(공격력·공격 속도·방어력)에 쓴다.
+  // 실패하면 null 로 두고 공용 표(RpgGearStats_Shared) 값으로 대체한다.
+  function measureStack(st) {
+    var out = { attack: null, attackSpeed: null, armor: null, toughness: null }
+    if (!st) return out
+    var a = sumStackAttr(st, 'MAINHAND', 'ATTACK_DAMAGE')
+    if (a !== null) out.attack = 1 + a
+    var s = sumStackAttr(st, 'MAINHAND', 'ATTACK_SPEED')
+    if (s !== null) out.attackSpeed = 4 + s
+    var id = stackId(st)
+    var slotIdx = 0
+    try { slotIdx = Number(GS.armorSlotOf(id)) || 0 } catch (eS) { slotIdx = 0 }
+    if (slotIdx >= 1 && slotIdx <= 4) {
+      out.armor = sumStackAttr(st, SLOT_NAMES[slotIdx], 'ARMOR')
+      out.toughness = sumStackAttr(st, SLOT_NAMES[slotIdx], 'ARMOR_TOUGHNESS')
+    }
+    return out
+  }
+
   var SLOT_NAMES = ['', 'HEAD', 'CHEST', 'LEGS', 'FEET']
   var SLOT_FALLBACK = ['', 'headArmorItem', 'chestArmorItem', 'legsArmorItem', 'feetArmorItem']
   function wornStackOf(slotIdx) {
@@ -238,15 +259,6 @@
   }
 
   // ── 툴팁 줄 만들기 ──────────────────────────────────────────────
-  // 장착 합계 꼬리 — 서버가 rpg:gear 로 보낸 현재 RRPG 방어력이 있을 때만
-  function wornTotalSuffix() {
-    var totalDef = null
-    try {
-      if (GS.cli && typeof GS.cli.defense === 'function') totalDef = GS.cli.defense()
-    } catch (eT) { totalDef = null }
-    if (totalDef === null || !isFinite(totalDef)) return ''
-    return ' §8· 장착 합계 ' + fmt1(totalDef) + ' (피해 감소 ' + GS.defensePct(totalDef) + '%)'
-  }
   function armorLines(st, id) {
     var out = []
     var slotIdx = GS.armorSlotOf(id)
@@ -273,23 +285,20 @@
       if (listed) {
         // 바닐라 철·다이아·네더라이트 방어구 — 부위당 1/2/3 (레벨 미달 부위는 0)
         if (piece > 0) {
-          text = '§b§l[RRPG 방어력] §r§f' + fmt1(piece) + ' §8· RRPG 전용 (철·다이아·네더라이트 방어구)'
-          text += wornTotalSuffix() + ' §8· 생활은 바닐라 수치'
+          text = '§b§l[방어력] §r§f' + fmt1(piece)
         } else {
           var req = 0
           try { req = Number(GS.vanillaArmorReqLevelOf(id)) || 0 } catch (eR) { req = 0 }
-          text = '§b§l[RRPG 방어력] §r§f0.0 §8· 레벨 부족 (필요 Lv.' + String(req) + ' · 현재 Lv.' + String(lv) + ') §8· 생활은 바닐라 수치'
+          text = '§b§l[방어력] §r§f0 §8· 레벨 부족 (필요 Lv.' + String(req) + ' · 현재 Lv.' + String(lv) + ')'
         }
       } else {
-        // 그 외 일반·모드 방어구 — RRPG에서는 외형만 (가죽·사슬·금·거북 등딱지·모드)
-        text = '§b§l[RRPG 방어력] §r§f0.0 §8· 직업 갑옷이 아님 (RRPG에선 외형만) §8· 생활은 바닐라 수치'
+        // 그 외 일반·모드 방어구 — 방어 효과 없음 (가죽·사슬·금·거북 등딱지·모드)
+        text = '§b§l[방어력] §r§f0 §8· 외형만'
       }
     } else if (piece <= 0) {
-      text = '§b§l[RRPG 방어력] §r§f0.0 §8· 지금 직업 전용이 아님 (RRPG에선 외형만)'
+      text = '§b§l[방어력] §r§f0 §8· 외형만'
     } else {
-      text = '§b§l[RRPG 방어력] §r§f' + fmt1(piece) + ' §8· RRPG 전용'
-      text += wornTotalSuffix()
-      text += ' §8· 생활은 바닐라 수치'
+      text = '§b§l[방어력] §r§f' + fmt1(piece)
     }
     out.push(text)
     return out
@@ -323,15 +332,15 @@
     if (!show) return out
 
     if (tool) {
-      out.push('§6§l[RRPG 공격력] §r§f1.0 §8· 도구(RRPG 전투 피해 1 제한) §8· 생활은 바닐라 수치')
+      out.push('§6§l[공격력] §r§f1')
       return out
     }
     if (rng) {
       var rangedBase = GS.rangedBaseOf(id, measuredTotal)
-      out.push('§6§l[RRPG 공격력] §r§f원거리 ' + fmt1(rangedBase) + ' §8· 근접 ' + fmt1(wepAtk) + ' §8· RRPG 전용')
+      out.push('§6§l[공격력] §r§f' + fmt1(rangedBase))
       return out
     }
-    out.push('§6§l[RRPG 공격력] §r§f' + fmt1(wepAtk) + ' §8· RRPG 전용 (생활 월드는 바닐라 수치)')
+    out.push('§6§l[공격력] §r§f' + fmt1(wepAtk))
     return out
   }
 
@@ -382,6 +391,7 @@
 
   // QA·다른 스크립트용 (global 새 키 없이 기존 cli 속성만)
   try { GS.cli.tooltipLinesFor = tooltipLinesFor } catch (eExp) {}
+  try { GS.cli.measureStack = measureStack } catch (eExp2) {}
 
-  console.info(TAG + ' 클라 준비 완료 — RRPG 차원 툴팁 [RRPG 공격력·방어력] 구분 표시 · 생활 월드 툴팁 변경 없음')
+  console.info(TAG + ' 클라 준비 완료 — 장비 툴팁 [공격력·방어력] 표시 · 생활 월드 툴팁 변경 없음')
 })()
