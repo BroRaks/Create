@@ -37,6 +37,27 @@
   (`event.setNewScreen(...)` — NeoForge 1.21.1 의 `Minecraft.setScreen` 이 그대로 엽니다).
   다른 모드의 타이틀 화면 부가 버튼(Create 고글 버튼 등)은 TitleScreen 이 만들어지지 않으므로 뜨지 않습니다.
   (런처의 `create-client.toml` `mainMenuConfigButtonRow = 0` 처리도 그대로 둡니다 — 해가 없습니다.)
+- **안전망(틱)**: `ClientTickEvent$Pre` 에서 `mc.screen` 이 바닐라 `TitleScreen` 이면 곧바로 이 화면으로 바꿉니다.
+  `Opening` 을 놓쳤거나(다른 모드가 먼저 가로챈 경우·스크립트 로드 타이밍), ESC→타이틀로 나가기·재접속·설정 화면 복귀
+  등으로 바닐라 `TitleScreen` 이 남더라도 다음 틱(렌더 전)에 교체됩니다.
+  (KubeJS 의 `ClientEvents.tick` 은 `mc.level`·`mc.player` 가 있을 때만 불려 타이틀 화면에서는 한 번도 오지 않습니다 —
+  `MinecraftClientMixin.kjs$postTickClient` 바이트코드 확인. 그래서 NeoForge `ClientTickEvent$Pre` 를 씁니다.)
+
+## 2026-12-24 수정 — 1.5.41 에서 바닐라 타이틀 화면이 그대로 뜨던 원인
+
+- 원인: v1 의 `isVanillaTitleScreen(s)` 가 `s.getClass().getName()` 으로 화면 클래스를 읽었는데,
+  KubeJS 가 쓰는 Rhino(`dev.latvian.mods.rhino 2101.2.7`)의 Java 객체에는 **`getClass()` 가 없습니다**
+  (`TypeError: Cannot find function getClass in object <class>@<hash>`, 실제 Rhino 로 재현·2026-12-10 실기 로그에도
+  `scr.getClass().getName()` 이 빈 문자열로 찍힘). `try/catch` 가 이 예외를 삼켜 매번 `false` 가 됐고,
+  `ScreenEvent$Opening` 핸들러가 `event.setNewScreen(...)` 을 한 번도 호출하지 못해 바닐라 화면이 그대로 떴습니다.
+- 수정: `Java.loadClass('net.minecraft.client.gui.screens.TitleScreen')` 클래스와 `instanceof` 로 판정하고
+  (`TitleScreen` 하위 클래스 포함), 클래스 판정이 안 될 때만 `String(s)`(`"net.minecraft.client.gui.screens.TitleScreen@<hash>"`)
+  로 폴백합니다. `getClass()` 는 코드에서 완전히 제거했습니다.
+- 로딩 타이밍은 원인이 아니었습니다: 실기 `latest.log` 에서 KubeJS Client 스크립트 로드(리소스 리로드 완료·TitleScreen init 보다 앞섬)와
+  `Minecraft.getInstance()` 준비가 모두 TitleScreen 이 열리기 전에 끝납니다. 다만 인스턴스를 놓쳤을 때를 대비해 화면이 열릴 때·틱마다 다시 잡습니다.
+- 실제 API 대조(2026-12-24): Minecraft 1.21.1 공식 mappings · NeoForge 21.1.268 jar(`ScreenEvent$Opening.getNewScreen()/setNewScreen(Screen)`,
+  `ClientTickEvent$Pre`) · KubeJS 2101.7.2-build.381 바이트코드(`NativeEventWrapper.onEvent`, `MinecraftClientMixin`) 기준으로
+  `mainmenu_qa/api_signatures.json` 에 정리했고 `mainmenu_qa/run_qa.py` 가 실제 Rhino 실행(`RhinoMenuCheck`)까지 검사합니다.
 
 ## 좌표 규칙
 

@@ -6,6 +6,12 @@
 //     이 스크립트가 만드는 Screen 하나로 그대로(1:1) 대신 그린다.
 //   · ScreenEvent$Opening 으로 바닐라 TitleScreen 이 열리려 할 때 화면을 바꿔 끼운다.
 //       (NeoForge 1.21.1 의 Minecraft.setScreen: Opening 이벤트 → event.getNewScreen() 을 연다)
+//   · 안전망 — ClientTickEvent$Pre(타이틀 화면에서도 매 틱)에서 mc.screen 이 바닐라 TitleScreen 이면
+//       첫 틱(렌더 전)에 곧바로 우리 화면으로 바꾼다. Opening 을 놓친 경우·ESC→타이틀·재접속·설정 복귀 모두 잡는다.
+//       (KubeJS ClientEvents.tick 은 level·player 가 있을 때만 불려 타이틀 화면에서는 못 쓴다)
+//   · 판정은 반드시 instanceof(Java.loadClass('...TitleScreen')) + String(s) 폴백 —
+//       KubeJS Rhino 의 Java 객체에는 getClass() 가 없어서 s.getClass().getName() 은 항상 예외→false 가 된다.
+//       (2026-12-24 1.5.41 실기 버그: 그래서 바닐라 타이틀 화면이 그대로 떴다)
 //   · 화면 순서·좌표·텍스처는 예전 FancyMenu 레이아웃(raks_create_main_menu.txt) 과 같다.
 //       배경(화면 꽉) → 사이드바(왼쪽) → 게임 시작 → 설정 → 게임 종료 → 배지(오른쪽 위)
 //       → 저작권 문구(오른쪽 아래, 바닐라 TitleScreen 과 동일) → 버전 문구(왼쪽 아래, 바닐라와 동일)
@@ -50,11 +56,27 @@
   }
   var McMinecraft = null
   try { McMinecraft = Java.loadClass('net.minecraft.client.Minecraft') } catch (e1) { McMinecraft = null }
+
+  // ⚠️ 2026-12-24 1.5.41 실기 버그(바닐라 타이틀 화면이 그대로 뜸)의 원인:
+  //   KubeJS Rhino(dev.latvian.mods.rhino 2101.2.7)의 Java 객체에는 getClass() 가 없다.
+  //   (스크립트에서 s.getClass() → TypeError: Cannot find function getClass in object ...)
+  //   v1 은 isVanillaTitleScreen 에서 s.getClass().getName() 을 try/catch 안에서 불렀고,
+  //   매번 예외 → catch 가 false 를 돌려줘 ScreenEvent$Opening 이 TitleScreen 을 한 번도 못 바꿨다.
+  //   → 클래스 객체를 미리 읽어 instanceof 로 판정하고, 실패할 때만 String(s) 로 폴백한다.
+  var McTitleScreen = null
+  try { McTitleScreen = Java.loadClass('net.minecraft.client.gui.screens.TitleScreen') } catch (eTs) { McTitleScreen = null }
+
+  // Minecraft.getInstance() 는 클라이언트 스크립트가 로드될 때 이미 준비되어 있지만(모드 로딩이
+  // Minecraft 생성 중에 돌기 때문 — 실기 로그에서 'Setting user' 다음에 KubeJS Client 스크립트 로드),
+  // 혹시 비어 있으면 화면이 열릴 때·틱마다 다시 잡는다.
   var mc = null
-  try { mc = McMinecraft ? McMinecraft.getInstance() : null } catch (e2) { mc = null }
-  if (!mc) {
-    console.error(logTag + 'Minecraft 인스턴스를 얻지 못했습니다 — 메인 화면을 대체하지 않습니다.')
-    return
+  function refreshMc() {
+    if (mc) return mc
+    try { mc = McMinecraft ? McMinecraft.getInstance() : null } catch (e2) { mc = null }
+    return mc
+  }
+  if (!refreshMc()) {
+    console.error(logTag + 'Minecraft 인스턴스를 아직 얻지 못했습니다 — 화면이 열릴 때 다시 확인합니다.')
   }
 
   // ══════════════════════════════════════════════════════════════════════════
@@ -392,6 +414,7 @@
     }
     var f = null
     try { f = scr.font } catch (e0) { f = null }
+    if (!f) { try { f = mc ? mc.font : null } catch (eF0) { f = null } }
     if (f) {
       if (inRect(mx, my, copyrightRect(W, H, f))) return FOCUS_COPYRIGHT
     }
@@ -451,6 +474,7 @@
           if (!(W > 0) || !(H > 0)) return
           var font = null
           try { font = this.font } catch (eF) { font = null }
+          if (!font) { try { font = mc ? mc.font : null } catch (eF2) { font = null } }
           var L = layout(W, H)
 
           // 1) 배경 — 화면 꽉 (FancyMenu ImageMenuBackground.renderFullScreen 과 같은 blit)
@@ -558,26 +582,69 @@
   }
 
   // ══════════════════════════════════════════════════════════════════════════
-  // 7) 바닐라 TitleScreen 이 열리려 하면 우리 화면으로 바꿔 끼운다
+  // 7) 바닐라 TitleScreen 이 열리려 하면 우리 화면으로 바꿔 끼운다 (+ 틱 안전망)
   // ══════════════════════════════════════════════════════════════════════════
   var TITLE_SCREEN_CLASS = 'net.minecraft.client.gui.screens.TitleScreen'
 
+  // 바닐라 TitleScreen 인지 판정한다.
+  //  · getClass() 를 쓰면 안 된다 — KubeJS Rhino 의 Java 객체에는 getClass 가 없어(2101.2.7 확인)
+  //    TypeError 로 빠지고, try/catch 가 삼키면 항상 false 가 되어 화면이 영영 안 바뀐다.
+  //  · 1순위: Java.loadClass('...TitleScreen') 클래스와 instanceof (하위 클래스 포함)
+  //  · 2순위: Java 객체의 Object.toString() 은 "net.minecraft.client.gui.screens.TitleScreen@<hash>" 이므로
+  //           정확히 그 접두어일 때만 true (다른 모드·우리 커스텀 화면·KubeJSErrorScreen 은 걸리지 않는다)
   function isVanillaTitleScreen(s) {
     if (!s) return false
-    try {
-      var n = String(s.getClass().getName())
-      return n === TITLE_SCREEN_CLASS
-    } catch (e) { return false }
+    if (McTitleScreen) {
+      try { if (s instanceof McTitleScreen) return true } catch (e0) {}
+    }
+    var str = ''
+    try { str = String(s) } catch (e1) { str = '' }
+    if (!str) return false
+    if (str === TITLE_SCREEN_CLASS) return true
+    if (str.indexOf(TITLE_SCREEN_CLASS + '@') === 0) return true
+    if (str.indexOf('class ' + TITLE_SCREEN_CLASS) === 0) return true
+    return false
+  }
+
+  var replacedOnce = false
+  function noteReplaced(how) {
+    if (replacedOnce) return
+    replacedOnce = true
+    console.info(logTag + '바닐라 TitleScreen → 커스텀 메인 화면으로 교체했습니다 (' + how + ').')
   }
 
   function onOpening(event) {
     try {
-      var ns = event.getNewScreen()
+      refreshMc()
+      var ns = null
+      try { ns = event.getNewScreen() } catch (eG) { ns = null }
+      if (!ns) { try { ns = event.getScreen() } catch (eS) { ns = null } }
       if (!isVanillaTitleScreen(ns)) return
       var scr = getMenuScreen()
       if (!scr) return
       event.setNewScreen(scr)
+      noteReplaced('ScreenEvent$Opening')
     } catch (e) { logOnce('TitleScreen 대체', e) }
+  }
+
+  // 안전망 — ScreenEvent$Opening 을 놓쳤거나(스크립트 로드 타이밍·다른 모드가 먼저 가로챈 경우),
+  // 재접속·ESC→타이틀 나가기·설정 화면에서 돌아오기 등으로 mc.screen 이 바닐라 TitleScreen 인 채
+  // 남아 있으면 다음 틱(렌더 전)에 곧바로 우리 화면으로 바꾼다.
+  //  · KubeJS ClientEvents.tick 은 mc.level != null && mc.player != null 일 때만 불린다
+  //    (KubeJS MinecraftClientMixin.kjs$postTickClient 바이트코드 확인) → 타이틀 화면에서는 한 번도 안 온다.
+  //  · NeoForge ClientTickEvent$Pre 는 타이틀 화면을 포함해 매 틱 온다.
+  function onClientTick(event) {
+    try {
+      var m = refreshMc()
+      if (!m) return
+      var cur = null
+      try { cur = m.screen } catch (e0) { cur = null }
+      if (!isVanillaTitleScreen(cur)) return
+      var scr = getMenuScreen()
+      if (!scr) return
+      m.setScreen(scr)
+      noteReplaced('틱 안전망')
+    } catch (e) { logOnce('틱 안전망', e) }
   }
 
   try {
@@ -585,5 +652,10 @@
     console.info(logTag + '준비 완료 — FancyMenu 없이 KubeJS 메인 화면(배경·사이드바·버튼 3개·배지·버전/저작권 문구)을 띄웁니다.')
   } catch (eReg) {
     console.error(logTag + 'ScreenEvent$Opening 등록 실패: ' + eReg)
+  }
+  try {
+    NativeEvents.onEvent('net.neoforged.neoforge.client.event.ClientTickEvent$Pre', onClientTick)
+  } catch (eRegTick) {
+    console.error(logTag + 'ClientTickEvent$Pre 안전망 등록 실패: ' + eRegTick)
   }
 })()
