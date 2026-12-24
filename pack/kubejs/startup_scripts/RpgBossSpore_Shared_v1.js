@@ -40,7 +40,7 @@ global.RpgBossSpore = (function () {
     kind: 'boss',
     hp: 16000,
     armor: 4,
-    knockbackResist: 0.8,
+    knockbackResist: 1.0,
     blockBreak: 0,
     exp: 2640,
     // 바닐라 generic.max_health 속성 상한은 1024 — 실제 엔티티는 1024 로 두고,
@@ -52,7 +52,8 @@ global.RpgBossSpore = (function () {
     cooldownTicks: 60 * 20,          // 처치·전멸·시간 초과 뒤 60초 리셋
     invulnTicks: 2 * 20,             // 광폭화 포효 2초 무적
     firstKillKey: 'rrpg_boss_spore_first_kill',
-    arenaKey: 'rrpg_boss_spore_arena_v3'   // v3 = 보스 전용 차원 kubejs:rrpg_boss · 반경 38 · 최외곽 버섯/기둥 (구 v1/v2 아레나는 자동 재생성)
+    // v4 = 2026-12-24 중앙 균사 심장(마그마 단상) 제거 · 정중앙 스폰 · 난이도별 독립 아레나(normal 0,0 · hard +800,0)
+    arenaKey: 'rrpg_boss_spore_arena_v4'   // hard 는 '_hard' 접미사 키를 따로 쓴다(S.arenaKeyOf('hard'))
   }
 
   // ── 늪지 보스 텔포진 (RRPG_World_Shared STARTER.bossPad 와 같은 값) ──
@@ -66,10 +67,11 @@ global.RpgBossSpore = (function () {
     r: 38,                          // 균사체 바닥 반경 38 (지름 77)
     outerR: 39.8,                   // 테두리 포함 외곽 반경
     clearR: 44,                     // forceload 범위
-    spawn: { dx: 0, dz: 9 },        // 보스 출현 위치 (중앙 균사 심장 남쪽 앞)
+    spawn: { dx: 0, dz: 0 },        // ★보스 출현 위치 = 아레나 정중앙 (구: 중앙 심장 남쪽 +9 → 2026-12-24 정중앙)
+    hardOffsetX: 800,               // 어려움 아레나 중심 = normal + (800, 0) — 같은 차원 안에서 시야(32청크)가 절대 닿지 않는다
     entry: { dx: 0, dz: 24 },       // 입장 지점 (남쪽 → 중앙을 바라봄)
     exit: { dx: 0, dz: 31, r: 2.4 },// 퇴장 포탈 (밟거나 우클릭 → 입장했던 자리로 복귀 · 벽 안쪽)
-    heartR: 1.5,                    // 중앙 균사 심장 반경
+    heartR: 1.5,                    // (구) 중앙 균사 심장 반경 — v4 부터 심장 없음(평평한 바닥)
     mushroomCount: 10,
     mushroomRMin: 35.5,             // 최외곽 테두리 거대 버섯 배치 반경 (r≥35 · 중앙 동선 비움)
     mushroomRMax: 36.6,
@@ -124,6 +126,12 @@ global.RpgBossSpore = (function () {
   var PRIORITY_P1 = ['slam', 'sweep', 'barrage']
   var PRIORITY_P2 = ['nova', 'quake', 'summon', 'slam', 'sweep', 'barrage']
   var PHASE2_CD_MULT = 0.9           // 2페이즈 쿨 10% 단축 (회피 리듬 유지 — 과도한 가속 금지)
+
+  // ── 어려움 전용 패턴 훅 ─────────────────────────────────────────
+  //   null 이면 어려움도 PAT 를 그대로 쓴다(현재). 추후 { slam: {...}, ... } 같은 표를 넣으면
+  //   서버 startCast / choosePattern / progressCast 가 'hard' 전투에서만 이 표를 먼저 본다.
+  //   (각 항목은 PAT 의 해당 패턴과 같은 형식 · 빠진 키는 PAT 로 폴백)
+  var PAT_HARD = null
 
   // ── 파티클 색 (RGB 0~1) ─────────────────────────────────────────
   var COLORS = {
@@ -265,10 +273,19 @@ global.RpgBossSpore = (function () {
     } catch (e) {}
     return out
   }
-  function arenaCenter() {
-    // 보스 전용 차원은 지표 기준 높이를 따로 두지 않는다 — 항상 ARENA.y (64)
-    return { x: ARENA.x, z: ARENA.z, y: ARENA.y, r: ARENA.r }
+  function arenaCenter(diffId) {
+    // 보스 전용 차원은 지표 기준 높이를 따로 두지 않는다 — 항상 ARENA.y (64).
+    // ★ 난이도별 독립 아레나: normal = (0,64,0) · hard = (+800,64,0) — 같은 차원, 시야가 겹치지 않는다.
+    var key = String(diffId || 'normal')
+    var off = (key === 'hard') ? Number(ARENA.hardOffsetX || 800) : 0
+    return { x: ARENA.x + off, z: ARENA.z, y: ARENA.y, r: ARENA.r, diff: key }
   }
+  function arenaKeyOf(diffId) {
+    var key = String(diffId || 'normal')
+    if (key === 'normal' || !key) return BOSS.arenaKey
+    return BOSS.arenaKey + '_' + key
+  }
+  function diffKeys() { return DUNGEON.diffOrder.slice() }
   function diffOf(id) {
     var d = DUNGEON.diffs[String(id || '')]
     return d || DUNGEON.diffs.normal
@@ -324,14 +341,14 @@ global.RpgBossSpore = (function () {
     var rr = p.r + (Number(extra) || 0)
     return dx * dx + dz * dz <= rr * rr
   }
-  function inArena(x, z, extra) {
-    var c = arenaCenter()
+  function inArena(x, z, extra, diffId) {
+    var c = arenaCenter(diffId)
     var dx = Number(x) - c.x, dz = Number(z) - c.z
     var rr = c.r + (Number(extra) || 0)
     return dx * dx + dz * dz <= rr * rr
   }
-  function inExit(x, z, extra) {
-    var c = arenaCenter()
+  function inExit(x, z, extra, diffId) {
+    var c = arenaCenter(diffId)
     var ex = c.x + ARENA.exit.dx, ez = c.z + ARENA.exit.dz
     var dx = Number(x) - ex, dz = Number(z) - ez
     var rr = ARENA.exit.r + (Number(extra) || 0)
@@ -366,6 +383,7 @@ global.RpgBossSpore = (function () {
     defStat: defStat,
     fmtTime: fmtTime,
     PAT: PAT,
+    PAT_HARD: PAT_HARD,
     PRIORITY_P1: PRIORITY_P1,
     PRIORITY_P2: PRIORITY_P2,
     PHASE2_CD_MULT: PHASE2_CD_MULT,
@@ -374,6 +392,8 @@ global.RpgBossSpore = (function () {
     ITEMS: ITEMS,
     padSpot: padSpot,
     arenaCenter: arenaCenter,
+    arenaKeyOf: arenaKeyOf,
+    diffKeys: diffKeys,
     inPad: inPad,
     inArena: inArena,
     inExit: inExit,

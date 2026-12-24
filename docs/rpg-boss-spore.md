@@ -134,3 +134,41 @@ NeoForge 1.21.1 / KubeJS 2101.7.2 · EMF 3.3.16 / ETF 7.2.9 기준.
 - 병렬 작업 보호 파일(`Tooltip_Client_v1.js` · `RpgGearStats*` · `DimensionInvSplit_Server_v1.js` · `MoneyCommand_Server_v1.js`) 미수정.
   `DimensionInvSplit_Server_v1.js` 는 `kubejs:rrpg_boss` 를 RRPG 프로필 차원으로 인식하도록(`isRrrpgProfileDim` 등) main 에서 합류 필요.
   `RpgGearStats*` 도 `entityDimId === 'kubejs:rrpg'` 판정에 `kubejs:rrpg_boss` 를 포함해야 한다.
+
+## 2026-12-24 (2차) — 보스 AI(가만히 서 있음) 근본 수정 · 정중앙 스폰 · 타격감/사운드 강화 · 난이도별 독립 슬롯 · 포탈 락
+
+### ① 보스 AI — "보스가 가만히 서 있고 때리지도 않던" 원인과 수정 (`SporeLord.java`)
+- **원인 (코드로 확인된 결함)**
+  1. 바닐라 `MeleeAttackGoal` 의 1.21.1 공격 판정은 `Mob.isWithinMeleeAttackRange()` = **보스 히트박스 AABB 교차**다.
+     보스 히트박스 3.5×5.8(반폭 1.75) → 플레이어가 보스 중심 약 **2.05블록 안**에 들어와야만 "범위 안" → 3~6블록 거리에서 싸우면 **평타가 영원히 발동하지 않는다**.
+  2. `MeleeAttackGoal.canUse() = navigation.createPath(target, 0) != null || isWithinMeleeAttackRange(target)` → 경로 탐색이 막히면 Goal 자체가 시작되지 않아 제자리.
+  3. 바닐라 `TargetGoal` 은 `mustSee`(LOS) · `TargetingConditions.forCombat()`(평화 난이도 · 무적 ability · 동맹)에 막히면 타겟을 비운다 → 제자리에 서 있는 동안 타겟이 계속 풀림.
+- **수정**
+  - `MeleeGoal extends Goal` 자체 구현: 타겟이 살아 있는 Player 면 무조건 추격. 추격은 **`MoveControl.setWantedPosition`** 직진(슬라임 방식 — 경로 탐색 없음 · 막히지 않음), 정지 거리 3.4 · 평타 사거리 **5.0**(실제 거리).
+  - 평타 리듬: 사거리 진입 → **0.6초(12틱) 대검 전조**(`boss.swing` 사운드 + `attack` 모션, 제자리 방향 고정) → 타격 판정(사거리 5.0+1.8 여유 — 전조 중 거리를 벌리면 빗나감) → 후딜 24틱.
+  - `ensureAggro()` — 5틱마다 타겟이 없거나 무효면 같은 차원의 생존·비관전·비크리에이티브·비무적 플레이어 중 최근접을 직접 `setTarget` (FOLLOW_RANGE 64). `canAttack(LivingEntity)` 오버라이드로 평화 난이도·무적 ability 의존 제거. 타겟은 Player 전용(소환수·다른 몹 절대 타겟 안 함).
+  - `isWithinMeleeAttackRange(LivingEntity)` 를 실제 거리 판정으로 오버라이드, `MOVEMENT_SPEED` 0.26 · `ATTACK_DAMAGE` 30 · `STEP_HEIGHT` 1.5.
+  - 평타 적중 시 `ModSounds.COMBAT_HIT_CRIT`(낮은 피치) 타격음 + `attack` 모션. 소환 NBT 에 `NoAI:0b` 명시.
+
+### ② 아레나 v4 — 중앙 마그마/균사 심장 제거 · 보스 정중앙 스폰 · 난이도별 독립 아레나
+- `ensureArena`: 중앙 3×3 mycelium 둔덕 + `shroomlight` 심핵 + `crimson_hyphae` 생성 코드 **삭제** → 정중앙까지 평평한 `crimson_nylium` 바닥. `isArenaBuilt` 는 중앙 AY+1/AY+2 및 인접 칸이 **air** 인지 검사.
+- 아레나 키 `rrpg_boss_spore_arena_v3` → **`rrpg_boss_spore_arena_v4`** (어려움은 `..._v4_hard`). 구 v3 아레나는 `isArenaBuilt=false` → 서버 시작/입장 시 자동 재생성(구 심장 블록은 공기 정리 루프가 삭제).
+- `ARENA.spawn = { dx: 0, dz: 0 }` → 보스는 정확히 **`(centerX + 0.5, AY + 1, centerZ + 0.5)`** 에 소환.
+- **난이도별 독립 슬롯** — `보통` 아레나 `(0,64,0)` · `어려움` 아레나 `(+800,64,0)` (같은 `kubejs:rrpg_boss` 차원, 시야 32청크 안 겹침).
+  서버는 `SLOTS.normal / SLOTS.hard` 를 두고 `bindSlot(key)` / `saveSlot()` / `withSlot(key, fn)` 로 전역 상태(`FIGHT`·`ROOM_LOCK`·`COOLDOWN_UNTIL`·`PENDING_SPAWN_AT`·`PENDING_FINISH`·`EXIT_VIS_LOCKED`·`AX/AZ/AY`·`BOSSBAR_ID`)를 슬롯 값으로 갈아 끼운다.
+  두 난이도가 **각자 1파티씩 동시에 입장·전투·클리어·보상** — 락·쿨다운·보스바(`rrpg_spore:lord` / `rrpg_spore:lord_hard`)·보스 정리(`discardTaggedNear`)·add 정리 모두 슬롯 범위. 메인 틱은 두 슬롯을 차례로 틱하고 늪지 입구 포탈(`tickPad`)은 틱당 1번.
+  클라 퇴장 포탈은 두 아레나에 각각 `boss_exit` / `boss_exit_hard` 로 등록.
+- `choosePattern`·`startCast`·`progressCast` 는 `patOf(type)` 사용 → `S.PAT_HARD` 가 있으면 `hard` 전투에서 먼저 본다(현재 `null` = 보통과 동일, 추후 어려움 전용 패턴 자리).
+- OP 명령: `/RRPG보스 소환 [어려움]` · `/RRPG보스 입장 [어려움]` · `/RRPG보스 상태`(슬롯별 요약) · `/RRPG보스 정리`(두 슬롯 전부).
+
+### ③ UI 깜빡임 · 입구 포탈 무한 재오픈 수정
+- `requestOpenUi` 가 UI_WATCH 에 남아 있는 **탭(난이도)을 유지**(예전: 항상 `normal` 로 덮어씀 → `어려움` 클릭 후 보통으로 되돌아가는 깜빡임).
+- **입구 포탈 재진입 락** `PORTAL_LOCK[uuid]`: 창을 열어 준 순간/`close` 수신 시 잠금 → 포탈 반경+0.9 밖으로 완전히 이탈하고 **최소 1.5초** 유예가 지나야 해제 → 다시 밟으면 정상 오픈. 닫기/ESC 후 제자리에서 재오픈 0회.
+
+### ④ 타격감 · 사운드 (`mods-src/raks_mobs` · `tools/generate_combat_sounds.py`)
+- 사운드 9종 다층 레이어 재합성: 40~90Hz 서브베이스 펀치 + 중역 임팩트 + 비화성 금속 셋팅 클랭 + 노이즈 크런치 + 저역 럼블 테일 + `tanh` 소프트 클립 컴프레서. (mean −9.4 ~ −16.2 dB · 피크 −2~0 dB)
+  `combat_parry` · `combat_guard` · `combat_unsheathe` · `combat_step` · `combat_dodge` 재합성 + **신규** `combat_hit` · `combat_hit_crit` · `boss_slam` · `boss_swing` (`sounds.json` 34종 · `ModSounds`: `COMBAT_HIT` · `COMBAT_HIT_CRIT` · `BOSS_SLAM` · `BOSS_SWING`).
+- `RaksCombatSfx`: `hit` · `hitCrit` · `bossSlam` · `bossSwing` 추가.
+- `RaksFx`: 미세 카메라 셰이크(`shake(powerDeg, ms)` · `bossImpact`) + `RaksFxRenderer` `ViewportEvent.ComputeCameraAngles` 에서 지수 감쇠 사인 오프셋(최대 1.2초 · 절대 마감 시각).
+  `hitFlash(size ≥ 0.9)` = 실제 적중 → 히트스톱 30ms(크리 58ms) + 셰이크 0.24°(크리 0.45°) + 거리 감쇠 적중음(일반 `combat.hit` / 크리 `combat.hit_crit`).
+- 보스 스크립트: 패턴 시작 `CAST_SOUND` → `boss.swing`(내려찍기·휩쓸기·지진) · 충격 순간 `boss.slam` + 셰이크 강화(slam 0.95/300ms · 지진 0.95/280ms · nova 1.25/360ms) · 보스 평타 적중(`bossHitFeedbackOnPlayer`) → 셰이크 0.65/230ms + `combat.hit_crit` 0.7피치 + 충격파 링.

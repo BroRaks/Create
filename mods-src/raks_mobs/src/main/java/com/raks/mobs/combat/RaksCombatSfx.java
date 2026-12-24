@@ -18,6 +18,10 @@ import net.minecraft.world.entity.LivingEntity;
  *      - combat.unsheathe : 짧은 칼날 발도음
  *      - combat.step      : 가벼운 스텝 바람 (스텝 회피)
  *      - combat.dodge     : 천 스침 + 바람 + 착지 (구르기 회피)
+ *      - combat.hit       : 묵직한 적중 (서브 펀치 + 크런치 + 금속 울림)
+ *      - combat.hit_crit  : 크리티컬 적중 (더 깊은 서브 + 쇳소리 클랭)
+ *      - boss.slam        : 보스 대검 내려찍기 충격파 (대형 서브 + 럼블)
+ *      - boss.swing       : 보스 대검 전조 휘두르기
  *  · stagger: 패링에 실패한 공격자를 뒤로 밀고(넉백) 짧게 경직(이동 둔화)시킨다.
  */
 public final class RaksCombatSfx {
@@ -28,7 +32,27 @@ public final class RaksCombatSfx {
     }
 
     public static void guardBlock(Object levelObj, double x, double y, double z) {
-        play(levelObj, ModSounds.COMBAT_GUARD.get(), x, y, z, 0.9F, 0.95F);
+        play(levelObj, ModSounds.COMBAT_GUARD.get(), x, y, z, 1.0F, 0.95F);
+    }
+
+    /** 묵직한 적중 — 서브 펀치 + 중역 임팩트 + 흩어지는 쇳소리. */
+    public static void hit(Object levelObj, double x, double y, double z) {
+        play(levelObj, ModSounds.COMBAT_HIT.get(), x, y, z, 1.0F, 0.94F + (float) Math.random() * 0.1F);
+    }
+
+    /** 크리티컬 적중 — 더 깊고 강한 펀치 + 크리티컬 쇳소리. */
+    public static void hitCrit(Object levelObj, double x, double y, double z) {
+        play(levelObj, ModSounds.COMBAT_HIT_CRIT.get(), x, y, z, 1.0F, 0.98F + (float) Math.random() * 0.06F);
+    }
+
+    /** 보스 대검 내려찍기 충격파 — 대형 서브베이스 + 저역 럼블. */
+    public static void bossSlam(Object levelObj, double x, double y, double z) {
+        play(levelObj, ModSounds.BOSS_SLAM.get(), x, y, z, 1.25F, 0.9F + (float) Math.random() * 0.08F);
+    }
+
+    /** 보스 대검 전조 휘두르기. */
+    public static void bossSwing(Object levelObj, double x, double y, double z) {
+        play(levelObj, ModSounds.BOSS_SWING.get(), x, y, z, 1.2F, 0.92F + (float) Math.random() * 0.08F);
     }
 
     public static void unsheathe(Object levelObj, double x, double y, double z) {

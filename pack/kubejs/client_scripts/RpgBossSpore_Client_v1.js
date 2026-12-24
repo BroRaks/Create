@@ -534,7 +534,14 @@
         var a = S.ARENA
         var fx2 = S.FX || {}
         var ep = fx2.exitPortal || { r: 2.2, h: 3.8 }
-        RaksFx.setPortal('boss_exit', d, Number(a.x) + Number(a.exit.dx) + 0.5, Number(a.y) + 1, Number(a.z) + Number(a.exit.dz) + 0.5, ep.r, ep.h)
+        // 난이도별 독립 아레나(normal 0,0 · hard +800,0) — 각 아레나의 퇴장 포탈을 따로 그린다
+        var pkeys = (S.DUNGEON && S.DUNGEON.diffOrder) ? S.DUNGEON.diffOrder : ['normal']
+        for (var pk = 0; pk < pkeys.length; pk++) {
+          var ck = String(pkeys[pk])
+          var ac = (typeof S.arenaCenter === 'function') ? S.arenaCenter(ck) : { x: Number(a.x), y: Number(a.y), z: Number(a.z) }
+          var pid = (ck === 'normal') ? 'boss_exit' : ('boss_exit_' + ck)
+          RaksFx.setPortal(pid, d, Number(ac.x) + Number(a.exit.dx) + 0.5, Number(ac.y) + 1, Number(ac.z) + Number(a.exit.dz) + 0.5, ep.r, ep.h)
+        }
       } else {
         RaksFx.clearPortals()
       }

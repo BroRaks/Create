@@ -1,5 +1,11 @@
 package com.raks.mobs.client.fx;
 
+import com.raks.mobs.ModSounds;
+import com.raks.mobs.client.combat.CombatHitstop;
+import net.minecraft.client.Minecraft;
+import net.minecraft.sounds.SoundEvent;
+import net.minecraft.sounds.SoundSource;
+
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
@@ -83,6 +89,45 @@ public final class RaksFx {
     private static volatile String currentDim = "";
     private static final List<Fx> EFFECTS = new CopyOnWriteArrayList<>();
     private static final Map<String, Portal> PORTALS = new ConcurrentHashMap<>();
+
+    // ── 2026-12-24 타격감 개편 — 미세 카메라 흔들림(임팩트 셰이크) ──
+    //   RaksFxRenderer 가 ViewportEvent.ComputeCameraAngles 에서 shakeOffset 을 더한다.
+    //   hitFlash(실제 적중, size>=0.9) · bossImpact() 가 발동한다. 절대 마감 시각으로만 관리(최대 1.2초).
+    private static volatile long shakeStartNs = 0L;
+    private static volatile long shakeUntilNs = 0L;
+    private static volatile double shakePowerDeg = 0.0;
+
+    public static void shake(double powerDeg, double ms) {
+        long now = System.nanoTime();
+        double p = clampD(powerDeg, 0.0, 2.5, 0.0);
+        if (p <= 0.0) return;
+        long dur = (long) (clampD(ms, 0.0, 1200.0, 0.0) * 1_000_000.0);
+        long end = now + dur;
+        if (end > shakeUntilNs) {
+            shakeStartNs = now;
+            shakeUntilNs = end;
+            shakePowerDeg = p;
+        }
+    }
+
+    public static long shakeStartNs() { return shakeStartNs; }
+    public static long shakeUntilNs() { return shakeUntilNs; }
+    public static double shakePowerDeg() { return shakePowerDeg; }
+    public static void clearShake() { shakeUntilNs = 0L; shakeStartNs = 0L; shakePowerDeg = 0.0; }
+
+    /** 적중 순간(클라) — 거리에 따라 감쇠한 타격 사운드를 월드 위치에 재생. */
+    private static void playHitSound(double x, double y, double z, boolean crit) {
+        try {
+            Minecraft mc = Minecraft.getInstance();
+            if (mc == null || mc.level == null || mc.player == null) return;
+            SoundEvent ev = crit ? ModSounds.COMBAT_HIT_CRIT.get() : ModSounds.COMBAT_HIT.get();
+            if (ev == null) return;
+            double d = Math.sqrt(mc.player.distanceToSqr(x, y, z));
+            float vol = (float) Math.max(0.3, Math.min(1.0, 1.0 - d / 36.0));
+            float pitch = crit ? 0.98F : (0.92F + (float) Math.random() * 0.12F);
+            mc.level.playLocalSound(x, y, z, ev, SoundSource.PLAYERS, vol, pitch, false);
+        } catch (Throwable ignored) {}
+    }
 
     /** 현재 보고 있는 차원 (KubeJS 가 클라 틱마다 호출). 차원이 바뀌면 다른 차원 장판은 정리. */
     public static void setDim(String dim) {
@@ -193,9 +238,17 @@ public final class RaksFx {
         addCombat(FX_SLASH, x, y, z, r, 0.34, sweep, yaw, tilt, pitch, d, durMs, delayMs, color);
     }
 
-    /** 적중 스타 플래시 (카메라 빌보드). */
+    /** 적중 스타 플래시 (카메라 빌보드). size>=0.9 = 실제 무기 적중 → 미세 카메라 흔들림 + 짧은 히트스톱 + 묵직한 적중음. */
     public static void hitFlash(double x, double y, double z, double size, double durMs, double delayMs, double color) {
         addCombat(FX_HITFLASH, x, y, z, clampD(size, 0.15, 4.0, 0.9), 0, 0, 0, 0, 0, 1, durMs, delayMs, color);
+        try {
+            if (size >= 0.9) {
+                boolean crit = size >= 1.2;
+                shake(crit ? 0.45 : 0.24, crit ? 200.0 : 130.0);
+                CombatHitstop.trigger(crit ? 58.0 : 30.0);
+                playHitSound(x, y, z, crit);
+            }
+        } catch (Throwable ignored) {}
     }
 
     /** 확산 충격파 링 (카메라 빌보드). */
@@ -206,6 +259,11 @@ public final class RaksFx {
     /** 4각 크리티컬 스파크 (회전 빌보드). */
     public static void critSpark(double x, double y, double z, double size, double durMs, double delayMs, double color) {
         addCombat(FX_CRITSPARK, x, y, z, clampD(size, 0.15, 3.5, 0.85), 0, 0, 0, 0, 0, 1, durMs, delayMs, color);
+    }
+
+    /** 보스 패턴 · 대검 충격파(클라) — 묵직한 카메라 흔들림을 직접 발동. */
+    public static void bossImpact(double powerDeg, double ms) {
+        try { shake(clampD(powerDeg, 0.0, 2.0, 0.6), clampD(ms, 0.0, 800.0, 220.0)); } catch (Throwable ignored) {}
     }
 
     /** 금빛 저스트 패링 섬광 (이중 링 + 십자 광선 + 코어). */

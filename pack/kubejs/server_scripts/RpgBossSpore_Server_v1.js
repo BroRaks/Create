@@ -43,11 +43,13 @@
   var CH_FX = S.CH.FX
   var CH_UI = 'rpg:boss_dungeon'
   var CH_ACT = 'rpg:boss_dungeon_act'
-  var AC = S.arenaCenter()
+  var AC = S.arenaCenter('normal')
   var AX = AC.x
   var AZ = AC.z
   var AY = AC.y
-  var BOSSBAR_ID = 'rrpg_spore:lord'
+  var BOSSBAR_BASE = 'rrpg_spore:lord'
+  var BOSSBAR_ID = BOSSBAR_BASE
+  var DIFF_KEYS = (S.diffKeys ? S.diffKeys() : ['normal', 'hard'])
   var PI2 = Math.PI * 2
   var DEG = Math.PI / 180
 
@@ -57,6 +59,12 @@
   var COOLDOWN_UNTIL = 0
   var PENDING_SPAWN_AT = -1
   var PAD_DWELL = {}
+  // ★ 입구 포탈 재진입 락 — 창을 열어 줬거나 플레이어가 닫기/ESC(close)를 보내면 잠긴다.
+  //   포탈 트리거 반경(＋마진) 밖으로 완전히 나가고 최소 1.5초 유예가 지나야 풀린다.
+  //   { blocked: true, sinceMs, graceUntilMs }
+  var PORTAL_LOCK = {}
+  var PORTAL_LOCK_GRACE_MS = 1500
+  var PORTAL_EXIT_MARGIN = 0.9
   var RETURN_QUEUE = []
   // 플레이어별 보스전 입장 순간 좌표 { uuid: { dim, x, y, z, yaw, pitch } } — 복귀는 항상 이 자리로
   var ENTRY_POS = {}
@@ -80,6 +88,82 @@
   var UI_WATCH = {}              // uuid -> { untilTick, diff } — 「보스 던전」 UI 를 보고 있는 플레이어
   var DAILY_KEY = 'rrpg_boss_daily_v1'   // "uuid|YYYY-MM-DD|count" 줄들 (Asia/Seoul 날짜)
   var LAST_CLOCK_SEC = -1
+
+  // ══════════════════════════════════════════════════════════════
+  //  ★ 2026-12-24 난이도별 독립 슬롯 (normal · hard)
+  //   보통 1파티 + 어려움 1파티가 같은 차원의 서로 다른 아레나(0,0 vs +800,0)에서
+  //   동시에 입장·전투·클리어·보상받는다.
+  //   아래 전역 변수(FIGHT · ROOM_LOCK · COOLDOWN_UNTIL · PENDING_SPAWN_AT · PENDING_FINISH ·
+  //   LAST_CLOCK_SEC · EXIT_VIS_LOCKED) 와 아레나 좌표(AX/AZ/AY), BOSSBAR_ID 는
+  //   "지금 바인딩된 슬롯(CUR_SLOT)"의 값이다. bindSlot(key) / saveSlot() 으로 슬롯을 갈아 끼운다.
+  //   (기본 바인딩은 항상 'normal' — 기존 코드·QA 호출은 그대로 보통 슬롯을 본다)
+  // ══════════════════════════════════════════════════════════════
+  var SLOTS = {}
+  var CUR_SLOT = 'normal'
+  function newSlot(key) {
+    return {
+      diff: key, fight: null, lock: null, cooldownUntil: 0, pendingSpawnAt: -1,
+      pendingFinish: null, lastClockSec: -1, exitVisLocked: null
+    }
+  }
+  function normDiff(key) {
+    var k = String(key || 'normal')
+    if (DIFF_KEYS.indexOf(k) < 0) k = 'normal'
+    return k
+  }
+  function slotOf(key) {
+    var k = normDiff(key)
+    if (!SLOTS[k]) SLOTS[k] = newSlot(k)
+    return SLOTS[k]
+  }
+  function saveSlot() {
+    var s = SLOTS[CUR_SLOT]
+    if (!s) return
+    s.fight = FIGHT; s.lock = ROOM_LOCK; s.cooldownUntil = COOLDOWN_UNTIL; s.pendingSpawnAt = PENDING_SPAWN_AT
+    s.pendingFinish = PENDING_FINISH; s.lastClockSec = LAST_CLOCK_SEC; s.exitVisLocked = EXIT_VIS_LOCKED
+  }
+  function bindSlot(key) {
+    var k = normDiff(key)
+    if (CUR_SLOT !== k) saveSlot()
+    var s = slotOf(k)
+    CUR_SLOT = k
+    FIGHT = s.fight; ROOM_LOCK = s.lock; COOLDOWN_UNTIL = s.cooldownUntil; PENDING_SPAWN_AT = s.pendingSpawnAt
+    PENDING_FINISH = s.pendingFinish; LAST_CLOCK_SEC = s.lastClockSec; EXIT_VIS_LOCKED = s.exitVisLocked
+    var c = S.arenaCenter(k)
+    AX = c.x; AZ = c.z; AY = c.y
+    BOSSBAR_ID = (k === 'normal') ? BOSSBAR_BASE : (BOSSBAR_BASE + '_' + k)
+    return s
+  }
+  function withSlot(key, fn) {
+    var prev = CUR_SLOT
+    bindSlot(key)
+    var r
+    try { r = fn() } finally {
+      saveSlot()
+      if (prev !== CUR_SLOT) bindSlot(prev)
+    }
+    return r
+  }
+  // 좌표 → 슬롯 키 (아레나 중심에서 r+14 안이면 그 슬롯)
+  function slotAt(x, z) {
+    var px = Number(x), pz = Number(z)
+    if (!isFinite(px) || !isFinite(pz)) return ''
+    for (var i = 0; i < DIFF_KEYS.length; i++) {
+      var k = DIFF_KEYS[i]
+      var c = S.arenaCenter(k)
+      var dx = px - c.x, dz = pz - c.z
+      var rr = A.r + 14
+      if (dx * dx + dz * dz <= rr * rr) return k
+    }
+    return ''
+  }
+  function slotOfEnt(ent) {
+    if (!ent) return ''
+    try { return slotAt(ent.x, ent.z) } catch (e) { return '' }
+  }
+  for (var _si = 0; _si < DIFF_KEYS.length; _si++) slotOf(DIFF_KEYS[_si])
+  bindSlot('normal')
+  saveSlot()
 
   // ── 자바 클래스 ────────────────────────────────────────────────
   function loadClass(name) {
@@ -245,6 +329,17 @@
     if (!isFinite(dx) || !isFinite(dz)) return false
     var r = A.r + (pad || 6)
     return (dx * dx + dz * dz) <= r * r
+  }
+  // 두 아레나(보통·어림움) 중 하나의 반경+pad 안인가 — 스폰 차단처럼 슬롯 바인딩 없이 쓰는 곳용
+  function inAnyArenaClear(x, z, pad) {
+    for (var i = 0; i < DIFF_KEYS.length; i++) {
+      var c = S.arenaCenter(DIFF_KEYS[i])
+      var dx = Number(x) - c.x, dz = Number(z) - c.z
+      if (!isFinite(dx) || !isFinite(dz)) continue
+      var r = A.r + (pad || 6)
+      if (dx * dx + dz * dz <= r * r) return true
+    }
+    return false
   }
   function inArenaClearY(y) {
     var v = Number(y)
@@ -637,10 +732,20 @@
     } catch (e0) {}
     return ''
   }
+  function isAirId(id) {
+    return !id || id === 'minecraft:air' || id === 'minecraft:cave_air' || id === 'minecraft:void_air'
+  }
+  // 아레나 빌드 판정 — v4: 정중앙 균사 심장(마그마 단상) 0개 · 정중앙이 평평한 바닥.
+  //   구 v3 아레나(중앙 shroomlight 심장 or 보스가 +9 에 있던 것)는 false → ensureArena 가 재생성.
   function isArenaBuilt(level) {
     if (!level) return false
-    if (blockIdAt(level, AX, AY + 1, AZ) !== 'minecraft:shroomlight') return false
+    // 바닥: 정중앙도 crimson_nylium — 그 위 AY+1..AY+2 는 완전히 비어 있어야 한다(심장 없음)
     if (blockIdAt(level, AX, AY, AZ) !== 'minecraft:crimson_nylium') return false
+    if (!isAirId(blockIdAt(level, AX, AY + 1, AZ))) return false
+    if (!isAirId(blockIdAt(level, AX, AY + 2, AZ))) return false
+    if (!isAirId(blockIdAt(level, AX + 1, AY + 1, AZ))) return false
+    if (!isAirId(blockIdAt(level, AX, AY + 1, AZ + 1))) return false
+    if (!isAirId(blockIdAt(level, AX - 1, AY + 1, AZ - 1))) return false
     if (blockIdAt(level, AX + 20, AY, AZ) !== 'minecraft:mycelium') return false
     // v3(반경 38 · 보스 전용 차원) + 낙사 방지 벽/배리어 확인 — 구 아레나(r14/r24)는 false → ensureArena 가 재생성
     var baseId = blockIdAt(level, AX + Math.round(A.r), AY + A.wallBaseY, AZ)
@@ -651,7 +756,8 @@
     return true
   }
   function arenaMarked(server) {
-    try { return String(server.persistentData.getString(B.arenaKey) || '') === '1' } catch (e) { return false }
+    var key = S.arenaKeyOf ? S.arenaKeyOf(CUR_SLOT) : B.arenaKey
+    try { return String(server.persistentData.getString(key) || '') === '1' } catch (e) { return false }
   }
 
   // 아레나 「균사체 심장부」 자동 생성 — kubejs:rrpg_boss (0,64,0) · 반경 38 · 낙사 방지 벽/배리어
@@ -684,13 +790,8 @@
         for (y = AY + 1; y <= AY + 8; y++) setBlock(level, x, y, z, 'minecraft:air')
       }
     }
-    // 중앙 균사 심장 — 3×3 mycelium 둔덕 + shroomlight 심핵
-    for (dx = -1; dx <= 1; dx++) {
-      for (dz = -1; dz <= 1; dz++) {
-        setBlock(level, AX + dx, AY + 1, AZ + dz, (dx === 0 && dz === 0) ? 'minecraft:shroomlight' : 'minecraft:mycelium')
-      }
-    }
-    setBlock(level, AX, AY + 2, AZ, 'minecraft:crimson_hyphae')
+    // ★ 2026-12-24 v4: 중앙 균사 심장(shroomlight + 3×3 둔덕) 삭제 — 정중앙까지 평평하고 넓은 바닥.
+    //   위 공간 정리 루프가 AY+1..AY+8 을 air 로 지우므로 구 아레나의 심장 블록도 재생성 때 자동 제거된다.
     // 외곽 테두리 거대 버섯 10그루 (반경 35.0~36.2 — 최외곽 r≥35 · 중앙 동선·남쪽 입퇴장 길 비움)
     for (i = 0; i < A.mushroomCount; i++) {
       ang = PI2 * i / A.mushroomCount + Math.PI / 3
@@ -766,9 +867,9 @@
         setBlock(level, x, AY + 2, z, 'minecraft:deepslate_tiles')
       }
     }
-    try { server.persistentData.putString(B.arenaKey, '1') } catch (ePk) {}
+    try { server.persistentData.putString(S.arenaKeyOf ? S.arenaKeyOf(CUR_SLOT) : B.arenaKey, '1') } catch (ePk) {}
     ARENA_STAT.built++
-    safe('arena_save', function () { console.info(TAG + ' 아레나 「균사체 심장부」 v3 생성 완료 — ' + DIM + ' (' + AX + ',' + AY + ',' + AZ + ') 반경 ' + A.r + ' + 낙사 방지 벽/배리어 · 최외곽 버섯/기둥 · 블록 ' + ARENA_STAT.blocks) })
+    safe('arena_save', function () { console.info(TAG + ' 아레나 「균사체 심장부」 v4[' + CUR_SLOT + '] 생성 완료 — ' + DIM + ' (' + AX + ',' + AY + ',' + AZ + ') 반경 ' + A.r + ' · 중앙 심장 없음(평평) · 낙사 방지 벽/배리어 · 최외곽 버섯/기둥 · 블록 ' + ARENA_STAT.blocks) })
     return true
   }
 
@@ -956,16 +1057,34 @@
     }
     return n
   }
+  // 현재 아레나(반경 radius) 안의 태그 엔티티만 제거 — 다른 난이도 아레나의 보스·소환수를 건드리지 않는다
+  function discardTaggedNear(level, tag, cx, cz, radius) {
+    if (!level) return 0
+    var all = allEntitiesOf(level)
+    var n = 0
+    var r2 = radius * radius
+    for (var i = 0; i < all.length; i++) {
+      var e = all[i]
+      if (!e || !hasTag(e, tag)) continue
+      var dx = Number(e.x) - Number(cx), dz = Number(e.z) - Number(cz)
+      if (!(dx * dx + dz * dz <= r2)) continue
+      try { e.discard(); n++ } catch (eD) {}
+    }
+    return n
+  }
   function cleanupAdds(level) {
-    return discardTagged(level, B.tagAdd)
+    return discardTaggedNear(level, B.tagAdd, AX, AZ, A.r + 12)
   }
   function aliveAddCount(level) {
     var all = allEntitiesOf(level)
     var n = 0
+    var r2 = (A.r + 12) * (A.r + 12)
     for (var i = 0; i < all.length; i++) {
       var e = all[i]
       if (!e || !hasTag(e, B.tagAdd)) continue
       try { if (typeof e.isRemoved === 'function' && e.isRemoved()) continue } catch (eR) {}
+      var dx = Number(e.x) - AX, dz = Number(e.z) - AZ
+      if (!(dx * dx + dz * dz <= r2)) continue
       if (alive(e)) n++
     }
     return n
@@ -1004,12 +1123,14 @@
     var level = server.getLevel(DIM)
     if (!level) return null
     ensureArena(server)
-    discardTagged(level, B.tagBoss)
+    // 이 아레나 안의 보스만 정리 — 다른 난이도 아레나의 보스는 건드리지 않는다
+    discardTaggedNear(level, B.tagBoss, AX, AZ, A.r + 12)
+    // ★ 2026-12-24: 보스 출현 위치 = 아레나 정중앙 (AX+0.5, AY+1, AZ+0.5) · NoAI:0b 명시
     var sx = AX + A.spawn.dx + 0.5
     var sy = AY + 1
     var sz = AZ + A.spawn.dz + 0.5
     // CustomName 없음 — raks_mobs 언어 파일 이름(균사체 포자 군주) 사용, 바닐라 흰 이름표 0%
-    var nbt = '{Tags:["' + B.tag + '","' + B.tagBoss + '"],CustomNameVisible:0b,PersistenceRequired:1b}'
+    var nbt = '{Tags:["' + B.tag + '","' + B.tagBoss + '"],CustomNameVisible:0b,NoAI:0b,PersistenceRequired:1b}'
     cmd(server, 'execute in ' + DIM + ' run summon ' + B.id + ' ' + sx + ' ' + sy + ' ' + sz + ' ' + nbt)
     var ent = findTaggedNear(level, B.tagBoss, sx, sy, sz, 8)
     if (!ent) {
@@ -1021,7 +1142,9 @@
   }
   function startFight(server, boss, diffId) {
     if (!server || !boss) return false
-    var def = S.diffOf(diffId || (ROOM_LOCK && ROOM_LOCK.diff) || 'normal')
+    var did = normDiff(diffId || (ROOM_LOCK && ROOM_LOCK.diff) || CUR_SLOT || 'normal')
+    bindSlot(did)
+    var def = S.diffOf(did)
     var hpMax = Math.round(Number(def.hp) || B.hp)
     // 난이도별 가상 체력 재설정(보통 16,000 · 어려움 28,000 = ×1.75)
     try { boss.persistentData.putDouble(BK_MAX, hpMax) } catch (eHp0) {}
@@ -1062,12 +1185,13 @@
     fxArena(server, { act: 'clock', leftSec: Math.round(B.timeLimitTicks / 20), limitSec: Math.round(B.timeLimitTicks / 20), diff: def.id }, 4)
     LAST_CLOCK_SEC = Math.round(B.timeLimitTicks / 20)
     playCustomAt(server, 'raks_mobs:spore_lord.attack', 1.3, 0.55, AX, AY + 2, AZ)
+    saveSlot()
     return true
   }
   function spawnAndStart(server) {
     var b = spawnBoss(server)
     if (!b) return false
-    return startFight(server, b, ROOM_LOCK ? ROOM_LOCK.diff : 'normal')
+    return startFight(server, b, (ROOM_LOCK && ROOM_LOCK.diff) || CUR_SLOT || 'normal')
   }
   function refreshParticipants(server) {
     if (!FIGHT) return []
@@ -1101,12 +1225,18 @@
   }
 
   // ── 패턴 선택 ──────────────────────────────────────────────────
+  //   ★ 어려움 전용 패턴 훅 — hard 전투이고 S.PAT_HARD 가 있으면 그 표를 먼저 보고, 없으면 PAT 로 폴백.
+  //     (추후 어려움 전용 패턴을 채울 때 startCast / progressCast 가 자동으로 같이 쓴다)
+  function patOf(type) {
+    if (FIGHT && FIGHT.diff === 'hard' && S.PAT_HARD && S.PAT_HARD[type]) return S.PAT_HARD[type]
+    return PAT[type]
+  }
   function choosePattern(phase) {
     if (!FIGHT) return null
     var order = Number(phase) === 2 ? S.PRIORITY_P2 : S.PRIORITY_P1
     for (var i = 0; i < order.length; i++) {
       var id = order[i]
-      if (!PAT[id]) continue
+      if (!patOf(id)) continue
       var ready = Number(FIGHT.cd[id]) || 0
       if (TICK >= ready) return id
     }
@@ -1130,7 +1260,7 @@
   }
 
   function startCast(server, type) {
-    var def = PAT[type]
+    var def = patOf(type)
     if (!def || !FIGHT) return null
     // 2페이즈 쿨 20% 단축 — 단 포자 소환은 제외(38초 템포 유지, 2026-12-23 밸런스)
     var mult = (FIGHT.phase === 2 && type !== 'summon') ? S.PHASE2_CD_MULT : 1
@@ -1258,14 +1388,14 @@
     }
     return cast
   }
-  // 패턴별 전용 시작 사운드 (좀비·피글린·철골렘 소리 0%)
+  // 패턴별 전용 시작 사운드 (좀비·피글린·철골렘 소리 0%) — 2026-12-24 대검 전조 사운드로 강화
   var CAST_SOUND = {
-    slam: ['raks_mobs:spore_lord.step', 0.7, 0.9],
-    sweep: ['raks_mobs:spore_lord.attack', 0.85, 1.15],
-    barrage: ['raks_mobs:red_sporeling.attack', 0.8, 0.8],
+    slam: ['raks_mobs:boss.swing', 1.15, 0.85],
+    sweep: ['raks_mobs:boss.swing', 1.2, 1.05],
+    barrage: ['raks_mobs:spore_lord.attack', 0.85, 1.15],
     summon: ['raks_mobs:brown_sporeling.ambient', 0.9, 0.7],
-    quake: ['raks_mobs:spore_lord.step', 0.85, 0.62],
-    nova: ['raks_mobs:spore_lord.ambient', 1.0, 0.7]
+    quake: ['raks_mobs:boss.swing', 1.1, 0.7],
+    nova: ['raks_mobs:spore_lord.ambient', 1.1, 0.6]
   }
   function bossCastSound(server, type, x, y, z) {
     var d = CAST_SOUND[type]
@@ -1282,9 +1412,11 @@
   }
 
   // ── 피해 · 상태이상 ────────────────────────────────────────────
-  function dmgMult() {
-    if (!FIGHT) return 1
-    var d = S.diffOf(FIGHT.diff)
+  function dmgMult(diff) {
+    var f = FIGHT
+    if (diff !== undefined) { var d0 = S.diffOf(diff); var m0 = Number(d0.dmgMult); return (isFinite(m0) && m0 > 0) ? m0 : 1 }
+    if (!f) { for (var di = 0; di < DIFF_KEYS.length; di++) { var sf = slotOf(DIFF_KEYS[di]).fight; if (sf) { f = sf; break } } }
+    var d = S.diffOf(f ? f.diff : CUR_SLOT)
     var m = Number(d.dmgMult)
     return (isFinite(m) && m > 0) ? m : 1
   }
@@ -1330,7 +1462,7 @@
     var level = server.getLevel(DIM)
     var c1 = castColorA(cast.phase)
     var c2 = castColorB(cast.phase)
-    var def = PAT[type]
+    var def = patOf(type)
     var elapsed = now - cast.startTick
     var i, j, list, p, ang, r, d, w, k, shots, waveTick, ring, mid, tel
     var half, swx, swz, px, pz, pd, da
@@ -1358,8 +1490,9 @@
           dustBurst(level, cast.data.cx, AY + 0.4, cast.data.cz, 36, c2, 2.4, 3.6, 'WITCH')
           teleRing(level, cast.data.cx, cast.data.cz, def.radius, COL.p2b, 2.8, { points: 28, flame: 'CRIT', clamp: true })
           teleCast(server, { act: 'impact', x: cast.data.cx, y: AY, z: cast.data.cz, r: def.radius * 1.2, durMs: 520, delayMs: 0, color: COL.p2b })
-          playSoundAt(level, 'ENTITY_GENERIC_EXPLODE', 1.0, 1.2, cast.data.cx, AY + 0.5, cast.data.cz)
-          fxArena(server, { act: 'shake', power: 0.7, ms: 240 }, 4)
+          playCustomAt(server, 'raks_mobs:boss.slam', 1.25, 0.95, cast.data.cx, AY + 0.5, cast.data.cz)
+          playSoundAt(level, 'ENTITY_GENERIC_EXPLODE', 1.0, 0.9, cast.data.cx, AY + 0.5, cast.data.cz)
+          fxArena(server, { act: 'shake', power: 0.95, ms: 300 }, 4)
           cast.endTick = now
         }
       }
@@ -1390,7 +1523,8 @@
           teleFan(level, swx, swz, def.range * 0.97, half, cast.data.dirRad, c2, 3.0, { flame: 'CRIT', clamp: true })
           teleFan(level, swx, swz, def.range * 0.6, half, cast.data.dirRad, COL.p2b, 2.6, { flame: 'SOUL', clamp: true })
           teleCast(server, { act: 'impact', shape: 'cone', x: swx, y: AY, z: swz, r: def.range, halfDeg: def.halfAngleDeg, dirRad: cast.data.dirRad, durMs: 480, delayMs: 0, color: c2 })
-          playCustomAt(server, 'raks_mobs:spore_lord.attack', 1.0, 1.25, swx, AY + 1, swz)
+          playCustomAt(server, 'raks_mobs:boss.swing', 1.25, 1.0, swx, AY + 1, swz)
+          fxArena(server, { act: 'shake', power: 0.55, ms: 200 }, 4)
           cast.endTick = now
         }
       }
@@ -1510,8 +1644,8 @@
             dustPoint(level, sp.x, AY + 0.6, sp.z, COL.p2b, 2.4, 'SOUL_FIRE_FLAME')
             dustPoint(level, sp.x, AY + 1.2, sp.z, COL.p2a, 2.2, 'WITCH')
           }
-          playCustomAt(server, 'raks_mobs:spore_lord.step', 1.4, 0.6, qcx, AY + 0.5, qcz)
-          fxArena(server, { act: 'shake', power: 0.8, ms: 260 }, 4)
+          playCustomAt(server, 'raks_mobs:boss.slam', 1.3, 0.7, qcx, AY + 0.5, qcz)
+          fxArena(server, { act: 'shake', power: 0.95, ms: 280 }, 4)
           teleCast(server, { act: 'impact', shape: 'ring', x: qcx, y: AY, z: qcz, r: qouter + 0.6, inner: Math.max(0, qinner - 0.6), durMs: 520, delayMs: 0, color: COL.p2b })
         }
       }
@@ -1555,8 +1689,9 @@
           }
           dustBurst(level, AX, AY + 0.8, AZ, 70, COL.p2b, 2.8, 11, 'WITCH')
           dustBurst(level, AX, AY + 1.2, AZ, 40, COL.p2a, 2.4, 10, 'WITCH')
+          playCustomAt(server, 'raks_mobs:boss.slam', 1.35, 0.6, AX, AY + 1, AZ)
           playSoundAt(level, 'ENTITY_GENERIC_EXPLODE', 1.4, 0.7, AX, AY + 1, AZ)
-          fxArena(server, { act: 'shake', power: 1.1, ms: 340 }, 4)
+          fxArena(server, { act: 'shake', power: 1.25, ms: 360 }, 4)
           fxArena(server, { act: 'burst', color: 0xFF3D8E }, 4)
           teleCast(server, { act: 'impact', x: AX, y: AY, z: AZ, r: A.r + 2, durMs: 700, delayMs: 0, color: 0xFF3D8E })
           cast.endTick = now
@@ -1708,11 +1843,15 @@
   function tryExitPortal(server, p, extra) {
     if (!p) return false
     if (entityDimId(p) !== DIM) return false
-    if (!S.inExit(p.x, p.z, extra || 0)) return false
-    if (exitPortalLocked()) { exitPortalDeny(p); return false }
-    tpToPad(server, p)
-    actionBar(p, '§b[퇴장] §f입장했던 자리로 복귀했습니다.')
-    return true
+    var sk = slotAt(p.x, p.z)
+    if (!sk) return false
+    return withSlot(sk, function () {
+      if (!S.inExit(p.x, p.z, extra || 0, sk)) return false
+      if (exitPortalLocked()) { exitPortalDeny(p); return false }
+      tpToPad(server, p)
+      actionBar(p, '§b[퇴장] §f입장했던 자리로 복귀했습니다.')
+      return true
+    })
   }
 
   // ── 전투 틱 ────────────────────────────────────────────────────
@@ -1723,8 +1862,12 @@
       if (!p || !isPlayerLike(p)) continue
       if (entityDimId(p) !== DIM) continue
       if (!alive(p)) continue
-      if (!S.inExit(p.x, p.z, 0)) continue
-      tryExitPortal(server, p, 0)
+      var sk = slotAt(p.x, p.z)
+      if (!sk) continue
+      withSlot(sk, function () {
+        if (!S.inExit(p.x, p.z, 0, sk)) return
+        tryExitPortal(server, p, 0)
+      })
     }
   }
   function tickFight(server) {
@@ -1920,7 +2063,7 @@
     PENDING_FINISH = null
     var level = server ? server.getLevel(DIM) : null
     if (level) {
-      discardTagged(level, B.tagBoss)
+      discardTaggedNear(level, B.tagBoss, AX, AZ, A.r + 12)
       cleanupAdds(level)
     }
     removeBossbar(server)
@@ -1950,16 +2093,23 @@
     releaseLock('end:' + String(reason))
   }
   function cleanupAll(server) {
-    FIGHT = null
-    PENDING_FINISH = null
-    PENDING_SPAWN_AT = -1
-    COOLDOWN_UNTIL = 0
+    // 두 난이도 슬롯 전부 초기화 (보통 · 어려움)
+    for (var ci = 0; ci < DIFF_KEYS.length; ci++) {
+      withSlot(DIFF_KEYS[ci], function () {
+        FIGHT = null
+        PENDING_FINISH = null
+        PENDING_SPAWN_AT = -1
+        COOLDOWN_UNTIL = 0
+        ROOM_LOCK = null
+        syncExitPortalVisual(server)   // 정리 → 퇴장 포탈 개방 상태로 복구
+      })
+    }
+    bindSlot('normal')
     RETURN_QUEUE = []
     PAD_DWELL = {}
+    PORTAL_LOCK = {}
     ENTRY_POS = {}
-    ROOM_LOCK = null
     UI_WATCH = {}
-    syncExitPortalVisual(server)   // 정리 → 퇴장 포탈 개방 상태로 복구
     var level = server ? server.getLevel(DIM) : null
     var n = 0
     if (level) {
@@ -2090,11 +2240,17 @@
   }
 
   // ── 「보스 던전」 입장 — 검증(락·레벨·일일·지갑) → 입장료 차감 → 좌표 저장 → kubejs:rrpg_boss 아레나 ──
+  //   ★ 난이도별 독립 슬롯: diffId 슬롯(normal 아레나 0,0 · hard 아레나 +800,0)으로 바인딩해서 처리한다.
+  //      보통 1파티 + 어려움 1파티가 동시에 입장·전투 가능 — 락·쿨·아레나·보스·보상이 완전히 따로.
   function enterArena(server, p, source, diffId) {
     if (!server || !p) return false
+    var did = normDiff(diffId || (ROOM_LOCK && ROOM_LOCK.diff) || 'normal')
+    return withSlot(did, function () { return enterArenaSlot(server, p, source, did) })
+  }
+  function enterArenaSlot(server, p, source, did) {
     var isOp = source === 'op'
     var pDim = entityDimId(p)
-    var def = S.diffOf(diffId || (ROOM_LOCK && ROOM_LOCK.diff) || 'normal')
+    var def = D.diffs[did] || S.diffOf('normal')
     var inPadDim = pDim === PAD_DIM
     if (!isOp && !inPadDim && !(pDim === DIM && lockMine(p))) {
       tell(p, '§e[보스 던전] 늪지 보스 입구에서만 입장할 수 있습니다.')
@@ -2182,32 +2338,66 @@
     } catch (e0) {}
     return String(Math.floor(Number(n) || 0)) + '원'
   }
-  function tickIdle(server) {
-    if (TICK % 100 === 0) purgeArenaJunk(server)
+  // 난이도 슬롯과 무관하게 틱당 1번만 도는 부분 — 늪지 입구 포탈(밟기·잠금) 처리
+  function tickPad(server) {
     var players = playersOf(server)
-    var i, p, u, dwell, pdim
+    var i, p, u, pdim, lk, nowMs
     for (i = 0; i < players.length; i++) {
       p = players[i]
       if (!p || !isPlayerLike(p)) continue
       pdim = entityDimId(p)
-      if (pdim !== PAD_DIM && pdim !== DIM) { PAD_DWELL[uuidStr(p)] = 0; continue }
       u = uuidStr(p) || nameOf(p)
+      if (pdim !== PAD_DIM) {
+        // 늪지 포탈 차원을 벗어나면 입구 락·대기 초기화(돌아올 때 바로 열리게)
+        PAD_DWELL[u] = 0
+        if (PORTAL_LOCK[u]) { try { delete PORTAL_LOCK[u] } catch (ePl) {} }
+        continue
+      }
       if (!alive(p)) { PAD_DWELL[u] = 0; continue }
-      if (pdim === PAD_DIM) {
-        if (S.inPad(p.x, p.z, 0)) {
+      nowMs = Date.now()
+      lk = PORTAL_LOCK[u]
+      if (S.inPad(p.x, p.z, 0)) {
+        if (lk && lk.blocked) {
+          // ★ 닫기/오픈 뒤 잠금 — 포탈 밖으로 나가기 전에는 절대 재오픈하지 않는다
+          PAD_DWELL[u] = 0
+        } else {
           // 늪지 입구 포탈 위에 0.5초 서 있으면 즉시 텔레포트하지 않고 「보스 던전」 UI 를 연다
           PAD_DWELL[u] = (PAD_DWELL[u] || 0) + 1
           if (PAD_DWELL[u] >= P.enterTicks) {
             PAD_DWELL[u] = 0
-            requestOpenUi(server, p, 'pad')
+            requestOpenUi(server, p, 'pad')   // 내부에서 lockPortal(u) 도 건다
           }
-        } else {
-          PAD_DWELL[u] = 0
         }
-      } else if (pdim === DIM && S.inExit(p.x, p.z, 0)) {
-        tryExitPortal(server, p, 0)
+      } else {
+        PAD_DWELL[u] = 0
+        if (lk && lk.blocked) {
+          // 이탈 필수 + 최소 1.5초 유예 — 둘 다 만족할 때만 잠금 해제(다시 밟으면 즉시 정상 오픈)
+          if (!S.inPad(p.x, p.z, PORTAL_EXIT_MARGIN) && nowMs >= (lk.graceUntilMs || 0)) {
+            try { delete PORTAL_LOCK[u] } catch (ePl2) {}
+          }
+        }
       }
     }
+  }
+  // 슬롯별 틱(전투 없을 때) — 아레나 잡몹 정리 + 비전투 중 퇴장 포탈 밟기 복귀
+  function tickIdle(server) {
+    if (TICK % 100 === 0) purgeArenaJunk(server)
+    var players = playersOf(server)
+    var i, p, skE
+    for (i = 0; i < players.length; i++) {
+      p = players[i]
+      if (!p || !isPlayerLike(p)) continue
+      if (entityDimId(p) !== DIM || !alive(p)) continue
+      skE = slotAt(p.x, p.z)
+      if (skE !== CUR_SLOT) continue
+      if (S.inExit(p.x, p.z, 0, skE)) tryExitPortal(server, p, 0)
+    }
+  }
+  // 입구 포탈 잠금 — 플레이어가 닫기(close)를 보내거나 창을 열어 준 순간부터 잠긴다.
+  function lockPortal(u) {
+    if (!u) return
+    var now = Date.now()
+    PORTAL_LOCK[u] = { blocked: true, sinceMs: now, graceUntilMs: now + PORTAL_LOCK_GRACE_MS }
   }
 
   // ── 가상 HP 확정 처치 · 실제 HP 드리프트 보정 ──────────────────
@@ -2272,27 +2462,36 @@
     delete OVERFLOW_RATIO[pf.key]
   }
 
-  // ── 상태 요약 (OP /RRPG보스 상태) ───────────────────────────────
+  // ── 상태 요약 (OP /RRPG보스 상태) — 난이도 슬롯별로 따로 보여준다 ──────────
   function statusText(server) {
     var out = []
     out.push('§6[RRPG보스 상태]')
-    if (FIGHT) {
-      var hp = 0
-      var vmax = getBossMaxHp(FIGHT.boss)
-      if (vmax > 0) hp = Math.round(getBossHp(FIGHT.boss))
-      else { try { hp = Math.round(Number(FIGHT.boss.getHealth())) } catch (e0) { hp = 0 } }
-      var sec = Math.round((TICK - FIGHT.startTick) / 20)
-      var leftSec = Math.max(0, Math.ceil((FIGHT.deadlineTick - TICK) / 20))
-      out.push('§f전투 중 §7— ' + B.name + ' · ' + (FIGHT.phase === 2 ? '§c2페이즈(광폭화)' : '§d1페이즈') + ' §f[' + S.diffOf(FIGHT.diff).name + '] HP ' + hp + '/' + Math.round(vmax || B.hp) + ' §7· 경과 ' + sec + '초 / 남은 ' + S.fmtTime(leftSec))
-      out.push('§7참가자 ' + (FIGHT.participantNames ? FIGHT.participantNames.length : 0) + '명' + (FIGHT.participantNames && FIGHT.participantNames.length ? ' (' + FIGHT.participantNames.join(', ') + ')' : '') + ' · 소환수 ' + aliveAddCount(server ? server.getLevel(DIM) : null))
-      if (FIGHT.cast) out.push('§7시전 중: ' + PAT[FIGHT.cast.type].name)
-      if (TICK < FIGHT.invulnUntil) out.push('§7무적 포효 남은 시간: ' + Math.ceil((FIGHT.invulnUntil - TICK) / 20) + '초')
-    } else {
-      out.push('§7전투 없음' + (TICK < COOLDOWN_UNTIL ? ' · 재정비 ' + Math.ceil((COOLDOWN_UNTIL - TICK) / 20) + '초 남음' : ' · 입장 가능'))
+    for (var si = 0; si < DIFF_KEYS.length; si++) {
+      var dk = DIFF_KEYS[si]
+      bindSlot(dk)
+      var dl = D.diffs[dk]
+      out.push('§e── [' + (dl ? dl.name : dk) + '] 아레나 (' + AX + ',' + AY + ',' + AZ + ') ──')
+      if (FIGHT) {
+        var hp = 0
+        var vmax = getBossMaxHp(FIGHT.boss)
+        if (vmax > 0) hp = Math.round(getBossHp(FIGHT.boss))
+        else { try { hp = Math.round(Number(FIGHT.boss.getHealth())) } catch (e0) { hp = 0 } }
+        var sec = Math.round((TICK - FIGHT.startTick) / 20)
+        var leftSec = Math.max(0, Math.ceil((FIGHT.deadlineTick - TICK) / 20))
+        out.push('§f전투 중 §7— ' + B.name + ' · ' + (FIGHT.phase === 2 ? '§c2페이즈(광폭화)' : '§d1페이즈') + ' §f[' + S.diffOf(FIGHT.diff).name + '] HP ' + hp + '/' + Math.round(vmax || B.hp) + ' §7· 경과 ' + sec + '초 / 남은 ' + S.fmtTime(leftSec))
+        out.push('§7참가자 ' + (FIGHT.participantNames ? FIGHT.participantNames.length : 0) + '명' + (FIGHT.participantNames && FIGHT.participantNames.length ? ' (' + FIGHT.participantNames.join(', ') + ')' : '') + ' · 소환수 ' + aliveAddCount(server ? server.getLevel(DIM) : null))
+        if (FIGHT.cast) out.push('§7시전 중: ' + (patOf(FIGHT.cast.type) || PAT[FIGHT.cast.type]).name)
+        if (TICK < FIGHT.invulnUntil) out.push('§7무적 포효 남은 시간: ' + Math.ceil((FIGHT.invulnUntil - TICK) / 20) + '초')
+      } else {
+        out.push('§7전투 없음' + (TICK < COOLDOWN_UNTIL ? ' · 재정비 ' + Math.ceil((COOLDOWN_UNTIL - TICK) / 20) + '초 남음' : ' · 입장 가능'))
+      }
+      out.push('§7보스방 락: ' + (ROOM_LOCK ? ('§c진행 중 §7— ' + ROOM_LOCK.ownerName + ' · ' + S.diffOf(ROOM_LOCK.diff).name + ' · 남은 시간 ' + S.fmtTime(lockRemainSec())) : '§a없음'))
+      var lv = server ? server.getLevel(DIM) : null
+      out.push('§7아레나 ' + DIM + ' (' + AX + ',' + AY + ',' + AZ + ') ' + (isArenaBuilt(lv) ? '생성됨' : '미생성'))
+      saveSlot()
     }
-    out.push('§7보스방 락: ' + (ROOM_LOCK ? ('§c진행 중 §7— ' + ROOM_LOCK.ownerName + ' · ' + S.diffOf(ROOM_LOCK.diff).name + ' · 남은 시간 ' + S.fmtTime(lockRemainSec())) : '§a없음'))
-    var lv = server ? server.getLevel(DIM) : null
-    out.push('§7아레나 ' + DIM + ' (' + AX + ',' + AY + ',' + AZ + ') ' + (isArenaBuilt(lv) ? '생성됨' : '미생성') + ' · 입구 포탈 ' + PAD_DIM + ' (' + psText() + ')')
+    bindSlot('normal')
+    out.push('§7입구 포탈 ' + PAD_DIM + ' (' + psText() + ')')
     return out.join('\n')
   }
   function psText() {
@@ -2338,7 +2537,8 @@
     if (!ROOM_LOCK) return false
     var name = ROOM_LOCK.ownerName
     ROOM_LOCK = null
-    try { console.info(TAG + ' 보스방 락 해제 (' + String(reason || '') + ') — ' + name) } catch (e0) {}
+    saveSlot()
+    try { console.info(TAG + ' 보스방 락 해제 [' + CUR_SLOT + '] (' + String(reason || '') + ') — ' + name) } catch (e0) {}
     try { broadcastUi(null) } catch (e1) {}
     return true
   }
@@ -2475,7 +2675,11 @@
   }
   function buildUiState(server, p, diffId) {
     var did = String(diffId || '')
-    if (!D.diffs[did]) did = (FIGHT && FIGHT.diff) ? FIGHT.diff : ((ROOM_LOCK && ROOM_LOCK.diff) ? ROOM_LOCK.diff : 'normal')
+    if (!D.diffs[did]) did = CUR_SLOT || 'normal'
+    // ★ 난이도별 진행 여부·락·남은 시간을 그 슬롯 기준으로 보여준다 (보통/어려움 independently)
+    return withSlot(did, function () { return buildUiStateIn(server, p, did) })
+  }
+  function buildUiStateIn(server, p, did) {
     var def = D.diffs[did]
     var reason = enterReasonOf(server, p, def, true)
     var remain = lockRemainSec()
@@ -2504,12 +2708,13 @@
     var u = uuidStr(p)
     if (!u) return
     var prev = UI_WATCH[u] ? UI_WATCH[u].diff : 'normal'
-    UI_WATCH[u] = { untilTick: TICK + 220, diff: String(diffId || prev || 'normal') }
+    UI_WATCH[u] = { untilTick: TICK + 220, diff: normDiff(diffId || prev || 'normal') }
   }
   function unwatchUi(p) {
     try { delete UI_WATCH[uuidStr(p)] } catch (e0) {}
   }
   function broadcastUi(server) {
+    if (!server) return
     var players = playersOf(server)
     for (var i = 0; i < players.length; i++) {
       var p = players[i]
@@ -2531,9 +2736,17 @@
       sendUiState(server, p, w.diff)
     }
   }
+  // UI 열기 — 이미 보고 있던 난이도(선택 중인 탭)가 있으면 그것을 유지한다.
+  //  (2026-12-24: 예전에는 매번 'normal'로 덮어써서, 포탈 위에 서 있는 동안 어려움 탭 선택이
+  //   보통으로 되돌아가는 '깜빡임' 버그가 있었다 — portal lock + 탭 유지로 둘 다 수정)
   function requestOpenUi(server, p, source) {
     if (!server || !p) return false
-    var defDiff = (FIGHT && FIGHT.diff) ? FIGHT.diff : ((ROOM_LOCK && ROOM_LOCK.diff) ? ROOM_LOCK.diff : 'normal')
+    var u = uuidStr(p)
+    var w = u ? UI_WATCH[u] : null
+    var defDiff = ''
+    if (w && D.diffs[String(w.diff || '')]) defDiff = String(w.diff)
+    if (!defDiff) defDiff = (FIGHT && D.diffs[FIGHT.diff]) ? FIGHT.diff : ((ROOM_LOCK && D.diffs[ROOM_LOCK.diff]) ? ROOM_LOCK.diff : 'normal')
+    if (source === 'pad' || source === 'cmd' || source === 'click') lockPortal(u)
     watchUi(p, defDiff)
     sendUiState(server, p, defDiff)
     return true
@@ -2548,26 +2761,32 @@
     ServerEvents.loaded(function (event) {
       try {
         var server = event.server
-        removeBossbar(server)
         var level = server ? server.getLevel(DIM) : null
-        if (level) {
-          discardTagged(level, B.tagBoss)
-          cleanupAdds(level)
-        }
-        FIGHT = null
-        PENDING_FINISH = null
+        if (level) discardTagged(level, B.tagBoss)
         OVERFLOW_RATIO = {}
-        COOLDOWN_UNTIL = 0
-        PENDING_SPAWN_AT = -1
         RETURN_QUEUE = []
         ENTRY_POS = {}
-        ROOM_LOCK = null        // 서버 재시작 → 보스방 락 자동 해제
+        PAD_DWELL = {}
+        PORTAL_LOCK = {}
         UI_WATCH = {}
-        LAST_CLOCK_SEC = -1
-        EXIT_VIS_LOCKED = null
-        // 재시작 시 구버전 아레나를 새 r38 · 보스 전용 차원 아레나로 자동 생성
-        safe('loaded_arena', function () { ensureArena(server) })
-        safe('loaded_exitportal', function () { syncExitPortalVisual(server) })
+        // 두 난이도 슬롯 전부 초기화(서버 재시작 → 락 자동 해제) + 구버전 아레나면 자동 재생성
+        for (var li = 0; li < DIFF_KEYS.length; li++) {
+          var lk = DIFF_KEYS[li]
+          withSlot(lk, function () {
+            FIGHT = null
+            PENDING_FINISH = null
+            COOLDOWN_UNTIL = 0
+            PENDING_SPAWN_AT = -1
+            ROOM_LOCK = null        // 서버 재시작 → 락 자동 해제
+            LAST_CLOCK_SEC = -1
+            EXIT_VIS_LOCKED = null
+            removeBossbar(server)
+            if (level) cleanupAdds(level)
+            safe('loaded_arena_' + lk, function () { ensureArena(server) })
+            safe('loaded_exitportal_' + lk, function () { syncExitPortalVisual(server) })
+          })
+        }
+        bindSlot('normal')
       } catch (eL) { warnOnce('loaded', eL) }
     })
   } catch (eRegLoaded) { console.error(TAG + ' ServerEvents.loaded 등록 실패: ' + eRegLoaded) }
@@ -2579,24 +2798,32 @@
       try { server = event.server } catch (e0) { server = null }
       if (!server) return
       try {
-        resolvePendingFinish(server)
         processReturns(server)
-        if (COOLDOWN_UNTIL > 0 && TICK > COOLDOWN_UNTIL + B.cooldownTicks) COOLDOWN_UNTIL = 0
-        if (PENDING_SPAWN_AT >= 0 && TICK >= PENDING_SPAWN_AT) {
-          PENDING_SPAWN_AT = -1
-          spawnAndStart(server)
+        tickPad(server)   // 늪지 입구 포탈 — 슬롯과 무관하게 틱당 1번
+        // ★ 두 난이도 슬롯을 차례로 바인딩하며 틱한다 (보통·어려움 동시 전투 가능)
+        for (var ti = 0; ti < DIFF_KEYS.length; ti++) {
+          bindSlot(DIFF_KEYS[ti])
+          resolvePendingFinish(server)
+          if (COOLDOWN_UNTIL > 0 && TICK > COOLDOWN_UNTIL + B.cooldownTicks) COOLDOWN_UNTIL = 0
+          if (PENDING_SPAWN_AT >= 0 && TICK >= PENDING_SPAWN_AT) {
+            PENDING_SPAWN_AT = -1
+            spawnAndStart(server)
+          }
+          if (FIGHT) tickFight(server)
+          else tickIdle(server)
+          // 락 안전 해제 — 전투도 대기 중인 보스 소환도 없는데 락만 남아 있으면 해제
+          if (ROOM_LOCK && !FIGHT && PENDING_SPAWN_AT < 0 && TICK > (ROOM_LOCK.graceUntil || 0)) {
+            releaseLock('empty')
+          }
+          if (TICK % 200 === 0 && !FIGHT) {
+            var lv2 = server.getLevel(DIM)
+            if (lv2) discardTaggedNear(lv2, B.tagBoss, AX, AZ, A.r + 12)
+          }
+          saveSlot()
         }
-        if (FIGHT) tickFight(server)
-        else tickIdle(server)
+        bindSlot('normal')
+        saveSlot()
         if (TICK % 20 === 0) tickUiWatch(server)
-        // 락 안전 해제 — 전투도 대기 중인 보스 소환도 없는데 락만 남아 있으면 해제
-        if (ROOM_LOCK && !FIGHT && PENDING_SPAWN_AT < 0 && TICK > (ROOM_LOCK.graceUntil || 0)) {
-          releaseLock('empty')
-        }
-        if (TICK % 200 === 0 && !FIGHT) {
-          var lv = server.getLevel(DIM)
-          if (lv) discardTagged(lv, B.tagBoss)
-        }
       } catch (eT) { warnOnce('tick', eT) }
     })
   } catch (eRegTick) { console.error(TAG + ' ServerEvents.tick 등록 실패: ' + eRegTick) }
@@ -2617,7 +2844,7 @@
         if (!isMobEntity(ent)) return
         if (isBossProtected(ent)) return
         var ex = Number(ent.x), ey = Number(ent.y), ez = Number(ent.z)
-        if (!inArenaClear(ex, ez, 6)) return
+        if (!inAnyArenaClear(ex, ez, 6)) return
         if (!inArenaClearY(ey)) return
         var st = ''
         try { st = String(event.type || event.getType() || '').toUpperCase() } catch (eT) {}
@@ -2644,7 +2871,7 @@
         if (!isMobEntity(ent)) return
         if (isBossProtected(ent)) return
         var ex = Number(ent.x), ey = Number(ent.y), ez = Number(ent.z)
-        if (!inArenaClear(ex, ez, 6)) return
+        if (!inAnyArenaClear(ex, ez, 6)) return
         if (!inArenaClearY(ey)) return
         block = true
       } catch (eS) { warnOnce('arena_spawned', eS) }
@@ -2660,26 +2887,34 @@
         if (!ent) { try { ent = event.getEntity() } catch (e1) {} }
         if (!ent) return
         if (isPlayerLike(ent)) {
-          if (FIGHT && entityDimId(ent) === DIM && S.inArena(ent.x, ent.z, 4)) {
-            FIGHT.deaths++
-            FIGHT.lastDeathTick = TICK
-            var srvP = FIGHT.server
-            var alive2 = arenaPlayers(srvP, 2)
-            if (alive2.length === 0) {
-              // 마지막 생존자까지 쓰러지면 곧 전멸 처리 (refreshParticipants 의 emptyTicks)
-            }
+          if (entityDimId(ent) === DIM) {
+            var dsk = slotAt(ent.x, ent.z)
+            if (dsk) withSlot(dsk, function () {
+              if (FIGHT && S.inArena(ent.x, ent.z, 4, dsk)) {
+                FIGHT.deaths++
+                FIGHT.lastDeathTick = TICK
+                var srvP = FIGHT.server
+                var alive2 = arenaPlayers(srvP, 2)
+                if (alive2.length === 0) {
+                  // 마지막 생존자까지 쓰러지면 곧 전멸 처리 (refreshParticipants 의 emptyTicks)
+                }
+              }
+            })
           }
           return
         }
         if (entityDimId(ent) !== DIM) return
         if (!hasTag(ent, B.tagBoss)) return
-        if (!FIGHT) return
-        if (entityKey(ent) === FIGHT.key || ent === FIGHT.boss) {
-          // 정상 흐름은 가상 HP 0 → 다음 틱 확정 처치지만, /kill 등 외부 사망도 승리로 마무리
-          setBossHp(ent, 0)
-          PENDING_FINISH = null
-          finishVictory(FIGHT.server)
-        }
+        var bsk = slotAt(ent.x, ent.z) || CUR_SLOT
+        withSlot(bsk, function () {
+          if (!FIGHT) return
+          if (entityKey(ent) === FIGHT.key || ent === FIGHT.boss) {
+            // 정상 흐름은 가상 HP 0 → 다음 틱 확정 처치지만, /kill 등 외부 사망도 승리로 마무리
+            setBossHp(ent, 0)
+            PENDING_FINISH = null
+            finishVictory(FIGHT.server)
+          }
+        })
       } catch (eD) { warnOnce('death', eD) }
     })
   } catch (eRegDeath) { console.error(TAG + ' EntityEvents.death 등록 실패: ' + eRegDeath) }
@@ -2695,6 +2930,8 @@
       if (!target || isPlayerLike(target)) return
       if (!hasTag(target, B.tagBoss)) return
       if (FINISH_KILLING) return
+      var hsk = slotAt(target.x, target.z) || CUR_SLOT
+      withSlot(hsk, function () {
       if (!FIGHT || !(target === FIGHT.boss || entityKey(target) === FIGHT.key)) return
       if (TICK < FIGHT.invulnUntil) {
         event.cancel()
@@ -2722,8 +2959,33 @@
           try { if (typeof event.setDamage === 'function') event.setDamage(realMax - 0.5) } catch (eS) {}
         }
       }
+      })
     })
   } catch (eRegHurt) { console.error(TAG + ' EntityEvents.beforeHurt 등록 실패: ' + eRegHurt) }
+
+  // 보스의 평타가 플레이어에게 적중한 순간 — 묵직한 타격음 · 화면 흔들림 · 충격파 링 (타격감 FX)
+  function bossHitFeedbackOnPlayer(event, p) {
+    try {
+      if (!p || entityDimId(p) !== DIM) return
+      var src = null
+      try { src = event.getSource() } catch (e0) { src = null }
+      if (!src) { try { src = event.source } catch (e0b) { src = null } }
+      if (!src) return
+      var att = null
+      try { att = src.getEntity() } catch (e1) { att = null }
+      if (!att) { try { att = src.getDirectEntity() } catch (e1b) { att = null } }
+      if (!att || !hasTag(att, B.tagBoss)) return
+      var sk = slotAt(p.x, p.z)
+      if (!sk) return
+      withSlot(sk, function () {
+        var srv = FIGHT ? FIGHT.server : null
+        if (!srv) return
+        fxArena(srv, { act: 'shake', power: 0.65, ms: 230 }, 4)
+        playCustomAt(srv, 'raks_mobs:combat.hit_crit', 1.2, 0.7, Number(p.x), Number(p.y) + 1.0, Number(p.z))
+        teleCast(srv, { act: 'impact', x: Number(p.x), y: Number(p.y) + 0.9, z: Number(p.z), r: 2.4, durMs: 320, delayMs: 0, color: 0xFF6B6B }, 4)
+      })
+    } catch (eHf) {}
+  }
 
   try {
     EntityEvents.afterHurt(function (event) {
@@ -2731,10 +2993,13 @@
         var target = null
         try { target = event.entity } catch (e0) {}
         if (!target) { try { target = event.getEntity() } catch (e1) {} }
-        if (!target || isPlayerLike(target)) return
+        if (!target) return
+        if (isPlayerLike(target)) { bossHitFeedbackOnPlayer(event, target); return }
         if (!hasTag(target, B.tagBoss)) return
         if (entityDimId(target) !== DIM) return
         if (FINISH_KILLING) return
+        var ask = slotAt(target.x, target.z) || CUR_SLOT
+        withSlot(ask, function () {
         if (!FIGHT || !(target === FIGHT.boss || entityKey(target) === FIGHT.key)) return
         var vmax = getBossMaxHp(target)
         if (!(vmax > 0)) { initBossVirtualHp(target); vmax = getBossMaxHp(target) }
@@ -2759,6 +3024,7 @@
           syncBossRealHp(target)
           if (server) { try { bossbarUpdate(server) } catch (eBar2) {} }
         }
+        })
       } catch (eA) { warnOnce('afterHurt', eA) }
     })
   } catch (eRegAfter) { console.error(TAG + ' EntityEvents.afterHurt 등록 실패: ' + eRegAfter) }
@@ -2775,10 +3041,11 @@
           var srv = null
           try { srv = p.server } catch (e1) {}
           requestOpenUi(srv, p, 'click')
-        } else if (pdim === DIM && S.inExit(p.x, p.z, 0.5)) {
+        } else if (pdim === DIM) {
           var srv2 = null
-          try { srv2 = p.server } catch (e2) {}
-          tryExitPortal(srv2, p, 0.5)
+          try { srv2 = p.server } catch (e2) { srv2 = null }
+          var rsk = slotAt(p.x, p.z)
+          if (rsk && S.inExit(p.x, p.z, 0.5, rsk)) tryExitPortal(srv2, p, 0.5)
         }
       } catch (eB) { warnOnce('rightclick', eB) }
     })
@@ -2800,9 +3067,15 @@
         var diff = ''
         try { if (d && typeof d.getString === 'function') { act = String(d.getString('act') || ''); diff = String(d.getString('diff') || '') } } catch (e3) {}
         if (!act && d) { try { act = String(d.act || '') } catch (e4) {}; try { diff = String(d.diff || '') } catch (e5) {} }
-        if (act === 'close') { unwatchUi(p); return }
+        if (act === 'close') {
+          unwatchUi(p)
+          // ★ 닫기/ESC — 포탈 밖으로 나가기 전까지 다시 열지 않는다(무한 재오픈 방지)
+          lockPortal(uuidStr(p))
+          return
+        }
         if (act === 'refresh') {
           if (!D.diffs[diff]) diff = 'normal'
+          // ★ 새로고침은 보는 중인 탭(난이도)을 그대로 유지한다 — 보통으로 되돌리지 않는다
           watchUi(p, diff)
           sendUiState(srv, p, diff)
           return
@@ -2878,7 +3151,7 @@
         var server = cmdServer(ctx)
         var p = cmdSource(ctx)
         if (!server || !p) return 0
-        if (entityDimId(p) !== DIM || !S.inArena(p.x, p.z, 6)) {
+        if (entityDimId(p) !== DIM || !slotAt(p.x, p.z)) {
           reply(ctx, '§e[RRPG보스] 아레나 안에 있을 때만 나갈 수 있습니다.')
           return 0
         }
@@ -2889,29 +3162,47 @@
       root.then(C.literal('소환').requires(opReq).executes(function (ctx) {
         var server = cmdServer(ctx)
         if (!server) return 0
-        if (FIGHT) { reply(ctx, '§e[RRPG보스] 이미 전투 중입니다.'); return 0 }
-        if (PENDING_SPAWN_AT >= 0) { reply(ctx, '§e[RRPG보스] 보스가 곧 깨어납니다.'); return 1 }
-        ensureArena(server)
-        var b = spawnBoss(server)
-        if (!b) { reply(ctx, '§c[RRPG보스] 보스 소환에 실패했습니다. 아레나 좌표·로그를 확인하세요.'); return 0 }
-        startFight(server, b, (ROOM_LOCK && ROOM_LOCK.diff) || 'normal')
-        reply(ctx, '§a[RRPG보스] 균사체 포자 군주를 소환했습니다. (' + AX + ',' + (AY + 1) + ',' + AZ + ')')
-        return 1
-      }))
+        return opSummon(ctx, server, 'normal')
+      }).then(C.literal('어려움').executes(function (ctx) {
+        var server = cmdServer(ctx)
+        if (!server) return 0
+        return opSummon(ctx, server, 'hard')
+      })))
       root.then(C.literal('입장').requires(opReq).executes(function (ctx) {
         var server = cmdServer(ctx)
         var p = cmdSource(ctx)
         if (!server || !p) return 0
-        COOLDOWN_UNTIL = 0
-        enterArena(server, p, 'op', 'normal')
-        if (!FIGHT && PENDING_SPAWN_AT < 0) {
-          ensureArena(server)
-          var b = spawnBoss(server)
-          if (b) startFight(server, b, (ROOM_LOCK && ROOM_LOCK.diff) || 'normal')
-        }
-        reply(ctx, '§a[RRPG보스] 「균사체 심장부」로 이동했습니다.')
+        return opEnter(ctx, server, p, 'normal')
+      }).then(C.literal('어려움').executes(function (ctx) {
+        var server = cmdServer(ctx)
+        var p = cmdSource(ctx)
+        if (!server || !p) return 0
+        return opEnter(ctx, server, p, 'hard')
+      })))
+      function opSummon(ctx, server, dk) {
+        bindSlot(dk)
+        if (FIGHT) { reply(ctx, '§e[RRPG보스] 이미 ' + D.diffs[dk].name + ' 전투 중입니다.'); return 0 }
+        if (PENDING_SPAWN_AT >= 0) { reply(ctx, '§e[RRPG보스] 보스가 곧 깨어납니다.'); return 1 }
+        ensureArena(server)
+        var b = spawnBoss(server)
+        if (!b) { reply(ctx, '§c[RRPG보스] 보스 소환에 실패했습니다. 아레나 좌표·로그를 확인하세요.'); return 0 }
+        startFight(server, b, dk)
+        reply(ctx, '§a[RRPG보스] 균사체 포자 군주(' + D.diffs[dk].name + ')를 소환했습니다. (' + AX + ',' + (AY + 1) + ',' + AZ + ')')
         return 1
-      }))
+      }
+      function opEnter(ctx, server, p, dk) {
+        withSlot(dk, function () { COOLDOWN_UNTIL = 0 })
+        enterArena(server, p, 'op', dk)
+        withSlot(dk, function () {
+          if (!FIGHT && PENDING_SPAWN_AT < 0) {
+            ensureArena(server)
+            var b = spawnBoss(server)
+            if (b) startFight(server, b, dk)
+          }
+        })
+        reply(ctx, '§a[RRPG보스] 「균사체 심장부」(' + D.diffs[dk].name + ')로 이동했습니다.')
+        return 1
+      }
       root.then(C.literal('정리').requires(opReq).executes(function (ctx) {
         var server = cmdServer(ctx)
         if (!server) return 0
@@ -2933,7 +3224,12 @@
 
   // ── QA · 다른 스크립트용 다리 (기존 global 객체의 속성만 채운다) ──
   var API = {
-    state: function () { return FIGHT },
+    state: function (diff) {
+      if (diff !== undefined) return slotOf(diff).fight
+      if (FIGHT) return FIGHT
+      for (var i = 1; i < DIFF_KEYS.length; i++) { var f = slotOf(DIFF_KEYS[i]).fight; if (f) return f }
+      return null
+    },
     cooldownUntil: function () { return COOLDOWN_UNTIL },
     pendingSpawnAt: function () { return PENDING_SPAWN_AT },
     returns: function () { return RETURN_QUEUE },
@@ -2979,7 +3275,12 @@
     resolvePendingFinish: resolvePendingFinish,
     BOSSBAR_ID: BOSSBAR_ID,
     // 2026-12-24 v2 — 보스 던전 UI · 락 · 난이도 · 입장료 · 일일 횟수
-    roomLock: function () { return ROOM_LOCK },
+    roomLock: function (diff) {
+      if (diff !== undefined) return slotOf(diff).lock
+      if (ROOM_LOCK) return ROOM_LOCK
+      for (var ri = 1; ri < DIFF_KEYS.length; ri++) { var rl = slotOf(DIFF_KEYS[ri]).lock; if (rl) return rl }
+      return null
+    },
     releaseLock: releaseLock,
     lockMine: lockMine,
     lockRemainSec: lockRemainSec,
@@ -3003,7 +3304,23 @@
     fmtWon: fmtWon,
     dmgMult: dmgMult,
     swingClock: function () { return LAST_CLOCK_SEC },
-    teleCast: teleCast
+    teleCast: teleCast,
+    // 2026-12-24 — 난이도별 독립 슬롯(normal · hard) · 포탈 잠금 · 어려움 패턴 훅
+    slots: function () { return SLOTS },
+    curSlot: function () { return CUR_SLOT },
+    slotAt: slotAt,
+    bindSlot: bindSlot,
+    withSlot: withSlot,
+    slotOf: slotOf,
+    stateOf: function (d) { return slotOf(d).fight },
+    lockOf: function (d) { return slotOf(d).lock },
+    cooldownUntilOf: function (d) { return slotOf(d).cooldownUntil },
+    pendingSpawnAtOf: function (d) { return slotOf(d).pendingSpawnAt },
+    portalLock: function () { return PORTAL_LOCK },
+    lockPortal: lockPortal,
+    runTick: function (server) { /* QA: 메인 틱은 ServerEvents.tick 핸들러 그대로 사용 */ },
+    patOf: patOf,
+    arenaKeyOf: function (d) { return S.arenaKeyOf ? S.arenaKeyOf(d) : B.arenaKey }
   }
   try { S.srv = API } catch (eApi) { warnOnce('api', eApi) }
 

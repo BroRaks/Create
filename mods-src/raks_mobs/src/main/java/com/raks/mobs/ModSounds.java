@@ -52,6 +52,12 @@ public final class ModSounds {
     public static final DeferredHolder<SoundEvent, SoundEvent> COMBAT_STEP = sound("combat.step");
     public static final DeferredHolder<SoundEvent, SoundEvent> COMBAT_DODGE = sound("combat.dodge");
 
+    // ── 2026-12-24 타격감 개편 — 다층 레이어 묵직한 타격 · 보스 대검 (자체 합성 OGG) ──
+    public static final DeferredHolder<SoundEvent, SoundEvent> COMBAT_HIT = sound("combat.hit");
+    public static final DeferredHolder<SoundEvent, SoundEvent> COMBAT_HIT_CRIT = sound("combat.hit_crit");
+    public static final DeferredHolder<SoundEvent, SoundEvent> BOSS_SLAM = sound("boss.slam");
+    public static final DeferredHolder<SoundEvent, SoundEvent> BOSS_SWING = sound("boss.swing");
+
     private static DeferredHolder<SoundEvent, SoundEvent> sound(String path) {
         // registered lazily later; holder creation needs the DeferredRegister, which exists at class-init time
         DeferredHolder<SoundEvent, SoundEvent> holder = RaksMobs.SOUNDS.register(path,

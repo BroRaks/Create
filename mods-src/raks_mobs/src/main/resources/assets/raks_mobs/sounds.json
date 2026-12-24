@@ -298,5 +298,45 @@
         "attenuation_distance": 24
       }
     ]
+  },
+  "combat.hit": {
+    "category": "player",
+    "sounds": [
+      {
+        "name": "raks_mobs:combat_hit",
+        "stream": false,
+        "attenuation_distance": 32
+      }
+    ]
+  },
+  "combat.hit_crit": {
+    "category": "player",
+    "sounds": [
+      {
+        "name": "raks_mobs:combat_hit_crit",
+        "stream": false,
+        "attenuation_distance": 32
+      }
+    ]
+  },
+  "boss.slam": {
+    "category": "hostile",
+    "sounds": [
+      {
+        "name": "raks_mobs:boss_slam",
+        "stream": false,
+        "attenuation_distance": 48
+      }
+    ]
+  },
+  "boss.swing": {
+    "category": "hostile",
+    "sounds": [
+      {
+        "name": "raks_mobs:boss_swing",
+        "stream": false,
+        "attenuation_distance": 32
+      }
+    ]
   }
 }

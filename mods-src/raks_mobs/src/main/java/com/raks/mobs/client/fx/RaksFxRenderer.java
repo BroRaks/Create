@@ -15,6 +15,7 @@ import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
 import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
+import net.neoforged.neoforge.client.event.ViewportEvent;
 import org.joml.Matrix4f;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
@@ -72,6 +73,31 @@ public final class RaksFxRenderer {
                 RaksMobs.LOGGER.error("[raks_mobs] RaksFx 렌더 오류", t);
             }
         }
+    }
+
+    /**
+     * 미세 임팩트 카메라 흔들림 — RaksFx.shake() 가 켜져 있는 동안(최대 1.2초) 시선 yaw/pitch 에
+     * 지수 감쇠 사인 오프셋을 더한다. 절대 마감 시각(nanoTime)만 보고 종료되므로 영구 흔들림 불가.
+     */
+    @SubscribeEvent
+    public static void onCameraAngles(ViewportEvent.ComputeCameraAngles event) {
+        if (event == null) return;
+        try {
+            long now = System.nanoTime();
+            long start = RaksFx.shakeStartNs();
+            long until = RaksFx.shakeUntilNs();
+            if (now >= until || until <= start) return;
+            double t = (now - start) / (double) (until - start);
+            if (t < 0.0) t = 0.0;
+            double env = (1.0 - t) * (1.0 - t);
+            double p = RaksFx.shakePowerDeg() * env;
+            double el = (now - start) * 1e-9;
+            double yaw = Math.sin(el * 131.9) * p;          // ≈ 21Hz
+            double pitch = Math.cos(el * 173.3) * p * 0.78;  // ≈ 27.6Hz
+            if (Math.abs(yaw) < 0.0005 && Math.abs(pitch) < 0.0005) return;
+            event.setYaw((float) (event.getYaw() + yaw));
+            event.setPitch((float) (event.getPitch() + pitch));
+        } catch (Throwable ignored) {}
     }
 
     private static void render(RenderLevelStageEvent event, Minecraft mc) {
