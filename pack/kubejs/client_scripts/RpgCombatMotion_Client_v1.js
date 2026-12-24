@@ -165,6 +165,15 @@
     return main
   }
   function isGuardCapable(style) { return style === 4 || style === 1 || style === 13 || style === 2 }
+  // 무기군(wk) — 서버 RpgWeaponFx_Server_v1.js 의 cmWeaponClass 와 같은 기본값(패킷에 wk 가 없을 때 폴백)
+  //   0 한손검 · 1 대검 · 2 단검/쌍도 · 3 창/도끼창 · 4 둔기/망치 · 5 지팡이
+  function defaultWkForStyle(style) {
+    if (style === 1) return 1
+    if (style === 2 || style === 3) return 2
+    if (style === 13) return 3
+    if (style === 5 || style === 6 || style === 8 || style === 9 || style === 10 || style === 11) return 5
+    return 0
+  }
   function selfId() {
     try { if (mc.player && typeof mc.player.getId === 'function') return Number(mc.player.getId()) } catch (e0) {}
     try { if (mc.player && mc.player.id !== undefined) return Number(mc.player.id) } catch (e1) {}
@@ -562,12 +571,14 @@
           var yaw = fNum(d, 'yaw', 0), pitch = fNum(d, 'pitch', 0)
           var tilt = fNum(d, 'tilt', 20), radius = fNum(d, 'radius', 2.0)
           var sweep = fNum(d, 'sweep', 110), dir = fNum(d, 'dir', 1), color = fNum(d, 'color', GOLD)
+          var wk = fNum(d, 'wk', defaultWkForStyle(style))
           try {
             if (typeof RaksFx.slashArc === 'function') {
-              RaksFx.slashArc(sx, sy, sz, yaw, pitch, tilt, radius, sweep, dir, dur, 0, color)
+              // wk(무기군)까지 넘기는 13인자 오버로드 — 무기군별 아크 모양·색상·부가 요소가 달라진다
+              RaksFx.slashArc(sx, sy, sz, yaw, pitch, tilt, radius, sweep, dir, dur, 0, color, wk)
               if (style === 2 && stage === 3 && typeof RaksFx.slashArc === 'function') {
                 // 쌍수 X자 피니시 — 반대 대각 두 번째 참격
-                RaksFx.slashArc(sx, sy, sz, yaw, pitch, -tilt, radius, sweep, -dir, dur, 18, WHITE_GOLD)
+                RaksFx.slashArc(sx, sy, sz, yaw, pitch, -tilt, radius, sweep, -dir, dur, 18, WHITE_GOLD, wk)
               }
               if (style === 2 && stage === 2 && typeof RaksFx.hitFlash === 'function') {
                 // 쌍수 양손 찌르기 — 전방 섬광

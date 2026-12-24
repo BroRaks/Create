@@ -41,6 +41,14 @@ public final class RaksFx {
     public static final int FX_CRITSPARK = 23;  // 4각 크리티컬 스파크 (회전 빌보드)
     public static final int FX_PARRY = 24;      // 금빛 저스트 패링 섬광 (이중 링 + 십자 광선 + 코어)
 
+    // ── 무기군 분류 (참격 아크 모양·색상 · 1인칭 모션 공용 — KubeJS RpgWeaponFx_Server 의 cmWeaponClass 와 동일) ──
+    public static final int WC_SWORD = 0;       // 한손검 (검방·부적검 포함) — 은빛·청백 사선 초승달
+    public static final int WC_GREATSWORD = 1;  // 대검 — 황금/진홍 광역 호 + 잔상 파편
+    public static final int WC_DAGGER = 2;      // 단검·쌍도 — 보라/청록 교차 X 참격 쌍선
+    public static final int WC_SPEAR = 3;       // 창·도끼창 — 직선 찌르기 스파이크 + 회전 휩쓸기
+    public static final int WC_MACE = 4;        // 둔기·망치 — 황토/금빛 원형 충격파
+    public static final int WC_STAFF = 5;       // 지팡이·마도서·부적 — 청록/보라 마법 궤적 + 별빛 스파크
+
     public static final String DIM_BOSS = "kubejs:rrpg_boss";
 
     public static final class Fx {
@@ -51,17 +59,24 @@ public final class RaksFx {
         public final double halfRad, dirRad;
         public final long startNanos, durNanos;
         public final int color;
-        // 전투모션 전용: sweep(호 전체 각도 rad) · tilt(사선 기울기 rad) · pitch(시선 상하 rad) · dir(±1 스윕 방향)
+        // 전투모션 전용: sweep(호 전체 각도 rad) · tilt(사선 기울기 rad) · pitch(시선 상하 rad) · dir(±1 스윕 방향) · wk(무기군)
         public final double sweep, tilt, pitch, dir;
+        public final int wk;
 
         Fx(int shape, String dim, double x, double y, double z, double r, double inner, double w,
            double halfRad, double dirRad, long startNanos, long durNanos, int color) {
-            this(shape, dim, x, y, z, r, inner, w, halfRad, dirRad, startNanos, durNanos, color, 0, 0, 0, 1);
+            this(shape, dim, x, y, z, r, inner, w, halfRad, dirRad, startNanos, durNanos, color, 0, 0, 0, 1, 0);
         }
 
         Fx(int shape, String dim, double x, double y, double z, double r, double inner, double w,
            double halfRad, double dirRad, long startNanos, long durNanos, int color,
            double sweep, double tilt, double pitch, double dir) {
+            this(shape, dim, x, y, z, r, inner, w, halfRad, dirRad, startNanos, durNanos, color, sweep, tilt, pitch, dir, 0);
+        }
+
+        Fx(int shape, String dim, double x, double y, double z, double r, double inner, double w,
+           double halfRad, double dirRad, long startNanos, long durNanos, int color,
+           double sweep, double tilt, double pitch, double dir, int wk) {
             this.shape = shape; this.dim = dim == null ? "" : dim;
             this.x = x; this.y = y; this.z = z;
             this.r = r; this.inner = inner; this.w = w;
@@ -69,6 +84,7 @@ public final class RaksFx {
             this.startNanos = startNanos; this.durNanos = Math.max(50_000_000L, durNanos);
             this.color = color & 0xFFFFFF;
             this.sweep = sweep; this.tilt = tilt; this.pitch = pitch; this.dir = dir;
+            this.wk = Math.max(0, Math.min(WC_STAFF, wk));
         }
 
         public boolean ready(long now) { return now >= startNanos; }
@@ -82,6 +98,7 @@ public final class RaksFx {
     }
 
     public static final class Portal {
+        public volatile String id = "";
         public volatile String dim = "";
         public volatile double x, y, z, radius, height;
     }
@@ -202,11 +219,17 @@ public final class RaksFx {
     private static void addCombat(int shape, double x, double y, double z, double r, double inner,
                                   double sweep, double dirRad, double tilt, double pitch, double dir,
                                   double durMs, double delayMs, double color) {
+        addCombat(shape, x, y, z, r, inner, sweep, dirRad, tilt, pitch, dir, durMs, delayMs, color, WC_SWORD);
+    }
+
+    private static void addCombat(int shape, double x, double y, double z, double r, double inner,
+                                  double sweep, double dirRad, double tilt, double pitch, double dir,
+                                  double durMs, double delayMs, double color, int wk) {
         long now = System.nanoTime();
         long delay = (long) Math.max(0.0, delayMs) * 1_000_000L;
         long dur = (long) Math.max(60.0, durMs) * 1_000_000L;
         Fx f = new Fx(shape, currentDim, x, y, z, r, inner, 0.0, 0.0, dirRad,
-                now + delay, dur, ((int) Math.floor(color)) & 0xFFFFFF, sweep, tilt, pitch, dir);
+                now + delay, dur, ((int) Math.floor(color)) & 0xFFFFFF, sweep, tilt, pitch, dir, wk);
         EFFECTS.add(f);
         while (EFFECTS.size() > 192) {
             try { EFFECTS.remove(0); } catch (Throwable ignored) { break; }
@@ -229,13 +252,29 @@ public final class RaksFx {
      */
     public static void slashArc(double x, double y, double z, double yawDeg, double pitchDeg, double tiltDeg,
                                 double radius, double sweepDeg, double dir, double durMs, double delayMs, double color) {
+        slashArc(x, y, z, yawDeg, pitchDeg, tiltDeg, radius, sweepDeg, dir, durMs, delayMs, color, defaultWk(sweepDeg));
+    }
+
+    /**
+     * 무기군(wk)을 지정하는 참격 아크 — 부르는 쪽(RpgCombatMotion_Client_v1.js)이 서버 패킷의 wk 를 넘긴다.
+     *  wk: 0 한손검 · 1 대검 · 2 단검/쌍도 · 3 창/도끼창 · 4 둔기/망치 · 5 지팡이
+     */
+    public static void slashArc(double x, double y, double z, double yawDeg, double pitchDeg, double tiltDeg,
+                                double radius, double sweepDeg, double dir, double durMs, double delayMs, double color,
+                                double wk) {
         double yaw = Math.toRadians(clampD(yawDeg, -720.0, 720.0, 0.0));
         double pitch = Math.toRadians(clampD(pitchDeg, -85.0, 85.0, 0.0));
         double tilt = Math.toRadians(clampD(tiltDeg, -85.0, 85.0, 0.0));
         double sweep = Math.toRadians(clampD(sweepDeg, 12.0, 220.0, 110.0));
         double r = clampD(radius, 0.3, 6.0, 2.0);
         double d = dir >= 0.0 ? 1.0 : -1.0;
-        addCombat(FX_SLASH, x, y, z, r, 0.34, sweep, yaw, tilt, pitch, d, durMs, delayMs, color);
+        int w = (int) Math.floor(clampD(wk, 0.0, 5.0, 0.0));
+        addCombat(FX_SLASH, x, y, z, r, 0.34, sweep, yaw, tilt, pitch, d, durMs, delayMs, color, w);
+    }
+
+    /** wk 없이 들어온 옛 호출의 기본 무기군 — 좁은 스윕은 찌르기(창), 넓은 스윕은 한손검. */
+    private static double defaultWk(double sweepDeg) {
+        return sweepDeg < 48.0 ? WC_SPEAR : WC_SWORD;
     }
 
     /** 적중 스타 플래시 (카메라 빌보드). size>=0.9 = 실제 무기 적중 → 미세 카메라 흔들림 + 짧은 히트스톱 + 묵직한 적중음. */
@@ -276,6 +315,7 @@ public final class RaksFx {
     public static void setPortal(String id, String dim, double x, double y, double z, double radius, double height) {
         String key = id == null ? "" : id;
         Portal p = PORTALS.computeIfAbsent(key, k -> new Portal());
+        p.id = key;
         p.dim = dim == null ? "" : dim;
         p.x = x; p.y = y; p.z = z;
         p.radius = Math.max(0.3, radius);

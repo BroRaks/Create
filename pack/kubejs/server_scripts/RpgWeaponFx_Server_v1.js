@@ -768,6 +768,19 @@
     if (main === 0 && shieldOff) return 4
     return main
   }
+  // 무기군(wk) — 참격 아크 모양·색상 · 1인칭 스윙 모션 (raks_mobs RaksFx.WC_* · FirstPersonSwingRenderer.weaponClass 와 동일)
+  //   0 한손검 · 1 대검 · 2 단검/쌍도 · 3 창/도끼창 · 4 둔기/망치 · 5 지팡이
+  function cmWeaponClass(style, itemId) {
+    if (style === 1) return 1
+    if (style === 2 || style === 3) return 2
+    if (style === 13) {
+      var p = String(itemId || '').toLowerCase()
+      if (p.indexOf('mace') >= 0 || p.indexOf('hammer') >= 0) return 4
+      return 3
+    }
+    if (style === 5 || style === 6 || style === 8 || style === 9 || style === 10 || style === 11) return 5
+    return 0
+  }
   function cmStyleOfTheme(theme) {
     if (!theme) return 1
     var k = String(theme.kind || '')
@@ -802,7 +815,8 @@
     return 210
   }
   // 스타일·콤보단계별 3D 참격 아크 파라미터 { radius, sweep, tilt, dir }
-  function cmSlashParams(style, stg, dual) {
+  //   wk 로 창(3)/둔기(4) 를 가른다 — 같은 style 13 이어도 찌르기·휩쓸기 / 내리치기·충격파가 달라진다
+  function cmSlashParams(style, stg, dual, wk) {
     var s3 = dual ? 3 : 2
     var k = stg > s3 ? s3 : stg
     if (style === 1) {
@@ -811,9 +825,16 @@
       return { radius: 2.35, sweep: 116, tilt: 72, dir: -1 }
     }
     if (style === 13) {
-      if (k === 0) return { radius: 2.50, sweep: 140, tilt: 22, dir: 1 }
-      if (k === 1) return { radius: 2.45, sweep: 118, tilt: -78, dir: 1 }
-      return { radius: 2.55, sweep: 120, tilt: 74, dir: -1 }
+      if (wk === 4) {
+        // 둔기·망치 — 크게 치켜들고 내리치는 묵직한 호
+        if (k === 0) return { radius: 2.35, sweep: 132, tilt: 18, dir: 1 }
+        if (k === 1) return { radius: 2.30, sweep: 118, tilt: -66, dir: 1 }
+        return { radius: 2.45, sweep: 126, tilt: 62, dir: -1 }
+      }
+      // 창·도끼창 — 1·3타 직선 찌르기 스파이크(sweep<40) · 2타 회전 휩쓸기
+      if (k === 0) return { radius: 2.55, sweep: 24, tilt: 0, dir: 1 }
+      if (k === 1) return { radius: 2.60, sweep: 168, tilt: 16, dir: 1 }
+      return { radius: 2.85, sweep: 22, tilt: 0, dir: 1 }
     }
     if (style === 2) {
       if (stg === 0) return { radius: 1.72, sweep: 112, tilt: 26, dir: 1 }
@@ -821,15 +842,16 @@
       if (stg === 2) return { radius: 2.15, sweep: 26, tilt: 0, dir: 1 }
       return { radius: 1.95, sweep: 172, tilt: 6, dir: 1 }
     }
-    if (style === 4) {
-      if (k === 0) return { radius: 1.90, sweep: 100, tilt: 20, dir: 1 }
-      if (k === 1) return { radius: 1.90, sweep: 96, tilt: -22, dir: -1 }
-      return { radius: 2.05, sweep: 30, tilt: 0, dir: 1 }
+    if (style === 4 || style === 7) {
+      // 한손검(검방·부적검) — 1타 오른→왼 사선 · 2타 왼→오른 · 3타 올려베기
+      if (k === 0) return { radius: 2.05, sweep: 126, tilt: 26, dir: 1 }
+      if (k === 1) return { radius: 2.05, sweep: 118, tilt: -70, dir: 1 }
+      return { radius: 2.15, sweep: 122, tilt: 66, dir: -1 }
     }
     if (style === 5) {
-      if (k === 0) return { radius: 2.45, sweep: 170, tilt: 12, dir: 1 }
-      if (k === 1) return { radius: 2.35, sweep: 112, tilt: -75, dir: 1 }
-      return { radius: 2.55, sweep: 34, tilt: 0, dir: 1 }
+      if (k === 0) return { radius: 2.45, sweep: 160, tilt: 14, dir: 1 }
+      if (k === 1) return { radius: 2.35, sweep: 112, tilt: -72, dir: 1 }
+      return { radius: 2.55, sweep: 42, tilt: 0, dir: 1 }
     }
     if (style === 6) {
       if (k === 0) return { radius: 1.70, sweep: 84, tilt: 16, dir: 1 }
@@ -841,7 +863,7 @@
       if (k === 1) return { radius: 2.05, sweep: 120, tilt: -40, dir: -1 }
       return { radius: 2.20, sweep: 30, tilt: 0, dir: 1 }
     }
-    if (style === 7 || style === 12) {
+    if (style === 12) {
       if (k === 0) return { radius: 1.90, sweep: 100, tilt: 22, dir: 1 }
       if (k === 1) return { radius: 1.90, sweep: 96, tilt: -22, dir: -1 }
       return { radius: 2.05, sweep: 30, tilt: 0, dir: 1 }
@@ -902,7 +924,8 @@
     var cx = pos.x
     var cy = pos.y + st.baseY
     var cz = pos.z
-    var sp = cmSlashParams(style, stg, dual)
+    var wk = cmWeaponClass(style, itemId)
+    var sp = cmSlashParams(style, stg, dual, wk)
     var hand = 0
     if (dual) {
       if (stg === 1) hand = 1
@@ -912,7 +935,7 @@
       broadcastCombatMotion(p, {
         act: 'swing', eid: entityIdNum(p), style: style, stage: stg, hand: hand, dual: dual ? 1 : 0,
         dur: cmStyleDur(style), x: cx, y: cy, z: cz, yaw: look.yaw, pitch: look.pitch,
-        tilt: sp.tilt, radius: sp.radius, sweep: sp.sweep, dir: sp.dir, color: rgbInt(theme.main)
+        tilt: sp.tilt, radius: sp.radius, sweep: sp.sweep, dir: sp.dir, color: rgbInt(theme.main), wk: wk
       })
     } catch (eBc) { warnOnce('motionSwing', eBc) }
 

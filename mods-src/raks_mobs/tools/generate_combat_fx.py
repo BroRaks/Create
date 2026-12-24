@@ -47,19 +47,19 @@ def gen_slash_arc():
     W, H = 1024, 256
     U = np.linspace(0.0, 1.0, W, dtype=np.float64)[None, :]
     V = np.linspace(0.0, 1.0, H, dtype=np.float64)[:, None]
-    # 양 끝은 칼끝처럼 뾰족하게 taper
-    env_u = np.sin(np.pi * U) ** 0.55
-    env_u = env_u * (0.82 + 0.18 * np.sin(np.pi * U) ** 0.22)
-    # 바깥 날 — 극도로 선명한 백색 코어 라인
-    edge = np.exp(-((V - 0.082) / 0.030) ** 2)
-    # 안쪽으로 번지는 주광
-    body = np.exp(-((V - 0.12) / 0.24) ** 2) * smoothstep(0.02, 0.06, V)
+    # 양 끝은 칼끝처럼 뾰족하게 taper (조금 더 완만하게 — 굵고 선명한 초승달)
+    env_u = np.sin(np.pi * U) ** 0.75
+    env_u = env_u * (0.86 + 0.14 * np.sin(np.pi * U) ** 0.25)
+    # 바깥 날 — 굵고 선명한 백색 블레이드 코어
+    edge = np.exp(-((V - 0.085) / 0.048) ** 2)
+    # 안쪽으로 번지는 주광 (더 넓고 밝게 — 1인칭에서도 또렷하게 보이도록)
+    body = np.exp(-((V - 0.20) / 0.30) ** 2) * smoothstep(0.025, 0.075, V)
     # 흐르는 잔상 스트리크 (고퀄리티 붓터치 느낌)
     streak = np.zeros((H, W), dtype=np.float64)
     streaks = [
-        (0.17, 5.0, 0.30, 0.024, 0.60), (0.27, 8.0, 1.70, 0.020, 0.48),
-        (0.37, 6.0, 3.10, 0.028, 0.40), (0.50, 10.0, 0.90, 0.024, 0.28),
-        (0.64, 7.0, 2.20, 0.032, 0.18), (0.78, 9.0, 4.00, 0.036, 0.10),
+        (0.17, 5.0, 0.30, 0.036, 0.42), (0.27, 8.0, 1.70, 0.030, 0.34),
+        (0.37, 6.0, 3.10, 0.038, 0.28), (0.50, 10.0, 0.90, 0.032, 0.20),
+        (0.64, 7.0, 2.20, 0.040, 0.13), (0.78, 9.0, 4.00, 0.042, 0.07),
     ]
     for amp, freq, phase, thick, gain in streaks:
         center = amp + 0.045 * np.sin(2 * np.pi * (freq * U + phase))
@@ -68,10 +68,28 @@ def gen_slash_arc():
     # 날끝 미세 스파클 (아주 얇은 고역 잔결)
     fine = 0.5 + 0.5 * np.sin(2 * np.pi * (37.0 * U + 3.0 * V))
     fine = (fine ** 6) * np.exp(-((V - 0.09) / 0.10) ** 2) * 0.35
-    mask = smoothstep(0.018, 0.05, V)
-    alpha = np.clip((edge * 1.0 + body * 0.56 + streak * 0.62 + fine) * env_u * mask, 0.0, 1.0)
-    lum = np.clip(0.70 + 0.30 * edge + 0.12 * streak, 0.55, 1.0)
+    mask = smoothstep(0.018, 0.06, V)
+    alpha = np.clip((edge * 1.0 + body * 0.72 + streak * 0.58 + fine) * env_u * mask, 0.0, 1.0)
+    lum = np.clip(0.72 + 0.28 * edge + 0.12 * streak, 0.58, 1.0)
     return save("slash_arc.png", alpha, lum)
+
+
+def gen_thrust_spike():
+    """찌르기 스파이크 — 가로 U(꼬리 0 → 끝 1) · 세로 V(폭 중앙 0.5). 창·단검 찌르기 궤적."""
+    W, H = 512, 128
+    U = np.linspace(0.0, 1.0, W, dtype=np.float64)[None, :]
+    V = np.linspace(0.0, 1.0, H, dtype=np.float64)[:, None]
+    # 폭 프로파일 — 꼬리에서 살짝 부풀었다가 끝으로 뾰족하게
+    wprof = 0.10 + 0.90 * (U ** 0.75) * ((1.0 - U) ** 0.55) * 1.55
+    wprof = np.clip(wprof, 0.05, 1.0)
+    core = np.exp(-((V - 0.5) / 0.040) ** 2)
+    body = np.exp(-((V - 0.5) / (0.26 * wprof)) ** 2) * (V > 0.02) * (V < 0.98)
+    streak = (0.5 + 0.5 * np.sin(U * 58.0 + V * 19.0)) ** 8 * body * 0.45
+    len_env = smoothstep(0.0, 0.08, U) * (1.0 - smoothstep(0.90, 1.0, U))
+    tip = np.exp(-((U - 0.86) / 0.075) ** 2) * np.exp(-((V - 0.5) / 0.10) ** 2) * 0.85
+    alpha = np.clip((core * 0.95 + body * 0.80 + streak + tip) * len_env, 0.0, 1.0)
+    lum = np.clip(0.78 + 0.22 * core, 0.66, 1.0) * np.ones((H, W), dtype=np.float64)
+    return save("thrust_spike.png", alpha, lum)
 
 
 def gen_hit_flash():
@@ -225,6 +243,7 @@ def make_sheet(images):
 def main():
     images = [
         ("slash_arc.png", gen_slash_arc(), (255, 214, 120)),
+        ("thrust_spike.png", gen_thrust_spike(), (255, 236, 170)),
         ("hit_flash.png", gen_hit_flash(), (255, 236, 170)),
         ("shock_ring.png", gen_shock_ring(), (255, 150, 120)),
         ("crit_spark.png", gen_crit_spark(), (255, 232, 140)),
