@@ -96,17 +96,44 @@
   }
 
   // ── 공통 도우미 ──────────────────────────────────────────────────
+  //  차원 id 문자열을 'ns:path' 한 토큰으로 정규화한다.
+  //    'kubejs:rrpg' · ResourceLocation · 'ResourceKey[minecraft:dimension / kubejs:rrpg]' 모두 'kubejs:rrpg' 로.
+  function normalizeDimId(raw) {
+    var s = String(raw || '')
+    if (!s || s === 'undefined' || s === 'null' || s === '[object Object]') return ''
+    try {
+      var m = s.match(/[a-z0-9_.-]+:[a-z0-9_.\/-]+/g)
+      if (m && m.length > 0) return m[m.length - 1]
+    } catch (e0) {}
+    return s.indexOf(':') > 0 ? s : ''
+  }
   function isRrpgProfileDim(dimId) {
-    var d = String(dimId || '')
+    var d = normalizeDimId(dimId)
     return d === DIM || d === DIM_BOSS
   }
+  //  level id 읽기 — KubeJS 2101: level.dimension 은 ResourceLocation(kjs$getDimension) 프로퍼티지만
+  //  빌드/객체 종류에 따라 함수(dimension() → ResourceKey)나 ResourceKey 문자열일 수도 있어 전부 흡수한다.
   function levelDimId(level) {
     if (!level) return ''
     try {
       var d = level.dimension
-      if (d) return String(typeof d === 'function' ? d().location() : d)
+      if (d) {
+        if (typeof d === 'function') {
+          var rk = d()
+          if (rk) {
+            try { var loc = rk.location(); if (loc) { var a0 = normalizeDimId(loc); if (a0) return a0 } } catch (e0) {}
+            var a1 = normalizeDimId(rk); if (a1) return a1
+          }
+        } else {
+          var a2 = normalizeDimId(d)
+          if (a2) return a2
+        }
+      }
     } catch (e1) {}
-    try { return String(level.dimension().location()) } catch (e2) {}
+    try { var dk = level.getDimensionKey; if (typeof dk === 'function') { var k = dk(); if (k) { try { var k0 = normalizeDimId(k.location()); if (k0) return k0 } catch (e2) {} var k1 = normalizeDimId(k); if (k1) return k1 } } } catch (e3) {}
+    try { var gd = level.getDimension; if (typeof gd === 'function') { var g = gd(); if (g) { var g0 = normalizeDimId(g); if (g0) return g0 } } } catch (e4) {}
+    try { return normalizeDimId(level.dimension().location()) } catch (e5) {}
+    try { return normalizeDimId(level.dimension()) } catch (e6) {}
     return ''
   }
   function entityDimId(ent) {
@@ -116,7 +143,13 @@
     if (d) return d
     try { d = levelDimId(ent.getLevel()) } catch (e2) {}
     if (d) return d
-    try { d = String(ent.level().dimension().location()) } catch (e3) {}
+    try { d = levelDimId(ent.level()) } catch (e3) {}
+    if (d) return d
+    try { d = normalizeDimId(ent.getLevelKey()) } catch (e4) {}
+    if (d) return d
+    try { d = normalizeDimId(ent.levelKey) } catch (e5) {}
+    if (d) return d
+    try { d = normalizeDimId(ent.level().dimension().location()) } catch (e6) {}
     return d
   }
   function isPlayerLike(x) {
@@ -133,45 +166,27 @@
     if (!p) { try { p = event.player } catch (e2) { p = null } }
     return p
   }
+  function keyDimId(key) {
+    if (!key) return ''
+    if (typeof key === 'function') { try { key = key() } catch (eK0) { key = null } }
+    if (!key) return ''
+    try { var loc = key.location(); if (loc) { var s0 = normalizeDimId(loc); if (s0) return s0 } } catch (e0) {}
+    try { var s1 = normalizeDimId(key); if (s1) return s1 } catch (e1) {}
+    return ''
+  }
   function toDimIdOf(event) {
     var key = null
     try { key = event.getTo() } catch (e0) { key = null }
     if (!key) { try { key = event.to } catch (e1) { key = null } }
-    if (!key) return ''
-    try {
-      var loc = key.location()
-      var s = String(loc)
-      if (s && s !== 'undefined' && s !== 'null') return s
-    } catch (e2) {}
-    try {
-      var s2 = String(key)
-      if (s2 && s2 !== 'undefined' && s2 !== 'null' && s2 !== '[object Object]') {
-        var m = s2.match(/[a-z0-9_.-]+:[a-z0-9_.\/-]+/g)
-        if (m && m.length > 0) return m[m.length - 1]
-        if (s2.indexOf(':') > 0) return s2
-      }
-    } catch (e3) {}
-    return ''
+    if (!key) { try { key = event.toDim } catch (e1b) { key = null } }
+    return keyDimId(key)
   }
   function fromDimIdOf(event) {
     var key = null
     try { key = event.getFrom() } catch (e0) { key = null }
     if (!key) { try { key = event.from } catch (e1) { key = null } }
-    if (!key) return ''
-    try {
-      var loc = key.location()
-      var s = String(loc)
-      if (s && s !== 'undefined' && s !== 'null') return s
-    } catch (e2) {}
-    try {
-      var s2 = String(key)
-      if (s2 && s2 !== 'undefined' && s2 !== 'null' && s2 !== '[object Object]') {
-        var m = s2.match(/[a-z0-9_.-]+:[a-z0-9_.\/-]+/g)
-        if (m && m.length > 0) return m[m.length - 1]
-        if (s2.indexOf(':') > 0) return s2
-      }
-    } catch (e3) {}
-    return ''
+    if (!key) { try { key = event.fromDim } catch (e1b) { key = null } }
+    return keyDimId(key)
   }
   function invOf(p) {
     if (!p) return null

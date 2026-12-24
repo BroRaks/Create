@@ -49,7 +49,9 @@
   var K_ROOT = 'PlayerPersisted'   // NeoForge PlayerEvent.Clone 이 복사해 주는 persistentData 하위 복합태그
   var K_INV = 'rrpg_keep_inv'      // Inventory.save(ListTag)
   var K_CURIO = 'rrpg_keep_curios' // [{Identifier, Index, Stack}] ListTag
+  var K_DROP = 'rrpg_keep_dropitems' // 비상 스냅샷(드롭 ItemEntity 에서 건진 스택) [{Index, Stack}] ListTag
   var K_AT = 'rrpg_keep_at'        // 마지막 스냅샷 시각(ms)
+  var TICK_EVERY = 20              // 부활 이벤트 누락 대비 틱 안전망 주기 (1초)
 
   var WARNED = {}
 
@@ -76,13 +78,37 @@
   }
 
   // ── 공통 도우미 ──────────────────────────────────────────────────
+  //  차원 id 문자열 정규화 — 'kubejs:rrpg' · ResourceLocation · 'ResourceKey[minecraft:dimension / kubejs:rrpg]' 모두 흡수
+  function normalizeDimId(raw) {
+    var s = String(raw || '')
+    if (!s || s === 'undefined' || s === 'null' || s === '[object Object]') return ''
+    try {
+      var m = s.match(/[a-z0-9_.-]+:[a-z0-9_.\/-]+/g)
+      if (m && m.length > 0) return m[m.length - 1]
+    } catch (e0) {}
+    return s.indexOf(':') > 0 ? s : ''
+  }
   function levelDimId(level) {
     if (!level) return ''
     try {
       var d = level.dimension
-      if (d) return String(typeof d === 'function' ? d().location() : d)
+      if (d) {
+        if (typeof d === 'function') {
+          var rk = d()
+          if (rk) {
+            try { var loc = rk.location(); if (loc) { var a0 = normalizeDimId(loc); if (a0) return a0 } } catch (e0) {}
+            var a1 = normalizeDimId(rk); if (a1) return a1
+          }
+        } else {
+          var a2 = normalizeDimId(d)
+          if (a2) return a2
+        }
+      }
     } catch (e1) {}
-    try { return String(level.dimension().location()) } catch (e2) {}
+    try { var dk = level.getDimensionKey; if (typeof dk === 'function') { var k = dk(); if (k) { try { var k0 = normalizeDimId(k.location()); if (k0) return k0 } catch (e2) {} var k1 = normalizeDimId(k); if (k1) return k1 } } } catch (e3) {}
+    try { var gd = level.getDimension; if (typeof gd === 'function') { var g = gd(); if (g) { var g0 = normalizeDimId(g); if (g0) return g0 } } } catch (e4) {}
+    try { return normalizeDimId(level.dimension().location()) } catch (e5) {}
+    try { return normalizeDimId(level.dimension()) } catch (e6) {}
     return ''
   }
   function entityDimId(ent) {
@@ -90,7 +116,10 @@
     var d = ''
     try { d = levelDimId(ent.level) } catch (e1) {}
     if (!d) { try { d = levelDimId(ent.getLevel()) } catch (e2) {} }
-    if (!d) { try { d = String(ent.level().dimension().location()) } catch (e3) {} }
+    if (!d) { try { d = levelDimId(ent.level()) } catch (e3) {} }
+    if (!d) { try { d = normalizeDimId(ent.getLevelKey()) } catch (e4) {} }
+    if (!d) { try { d = normalizeDimId(ent.levelKey) } catch (e5) {} }
+    if (!d) { try { d = normalizeDimId(ent.level().dimension().location()) } catch (e6) {} }
     // 2026-12-24 보스 전용 차원(kubejs:rrpg_boss)도 RRPG 차원으로 취급한다 (죽어도 인벤세이브)
     if (d === 'kubejs:rrpg_boss') d = 'kubejs:rrpg'
     return d
@@ -201,7 +230,8 @@
   function hasSnapshot(p) {
     var root = persistedRoot(p, false)
     if (!root) return false
-    try { return Boolean(root.contains(K_INV)) } catch (e0) {}
+    try { if (root.contains(K_INV)) return true } catch (e0) {}
+    try { return Boolean(root.contains(K_DROP)) } catch (e1) {}
     return false
   }
 
@@ -308,6 +338,7 @@
     if (!root) return
     try { root.remove(K_INV) } catch (e0) {}
     try { root.remove(K_CURIO) } catch (e1) {}
+    try { root.remove(K_DROP) } catch (e3) {}
     try { root.remove(K_AT) } catch (e2) {}
   }
 
@@ -326,16 +357,95 @@
   }
 
   // ── 3) LivingDropsEvent(HIGHEST) — 드롭 취소 = 무덤·드롭 원천 차단 ───────────
+  //  비상 스냅샷 — LivingDeathEvent 훅을 못 타 스냅샷이 없어도, 이 시점의 드롭 목록(ItemEntity)에서
+  //  ItemStack 을 그대로 건져 rrpg_keep_dropitems 로 보관한다(부활 때 인벤으로 복원).
+  //  → LivingDeathEvent 가 어떤 이유로 비어도 RRPG 플레이어 사망은 드롭 0 · 무덤 0 이 보장된다.
+  function dropListOf(drops) {
+    var out = []
+    if (!drops) return out
+    try {
+      var it = drops.iterator()
+      var guard = 0
+      while (it.hasNext() && guard < 256) { guard++; out.push(it.next()) }
+      return out
+    } catch (e0) {}
+    try {
+      if (typeof drops.size === 'function' && typeof drops.get === 'function') {
+        var n = Math.floor(Number(drops.size())) || 0
+        if (n > 256) n = 256
+        for (var i = 0; i < n; i++) out.push(drops.get(i))
+        return out
+      }
+    } catch (e1) {}
+    try {
+      if (drops.length !== undefined) {
+        var m = Math.min(Number(drops.length) || 0, 256)
+        for (var j = 0; j < m; j++) out.push(drops[j])
+      }
+    } catch (e2) {}
+    return out
+  }
+  function takeDropSnapshot(p, drops) {
+    var j = java()
+    if (!j.ListTag || !j.CompoundTag) return false
+    var list0 = dropListOf(drops)
+    if (!list0 || list0.length === 0) return false
+    var root = persistedRoot(p, true)
+    if (!root) return false
+    var ra = registryAccessOf(p)
+    var list = null
+    try { list = new j.ListTag() } catch (e0) { return false }
+    var saved = 0
+    var i
+    for (i = 0; i < list0.length; i++) {
+      var ent = list0[i]
+      if (!ent) continue
+      var st = null
+      try { st = ent.getItem() } catch (e1) { st = null }
+      if (isEmptyStack(st)) { try { st = ent.item } catch (e1b) { st = null } }
+      if (isEmptyStack(st)) continue
+      var tag = null
+      try { tag = st.save(ra) } catch (e2) { tag = null }
+      if (!tag) continue
+      var entry = null
+      try { entry = new j.CompoundTag() } catch (e3) { entry = null }
+      if (!entry) continue
+      try {
+        entry.putInt('Index', saved)
+        entry.put('Stack', tag)
+        list.add(entry)
+        saved++
+      } catch (e4) {}
+    }
+    if (saved <= 0) return false
+    try { root.put(K_DROP, list) } catch (e5) { warnOnce('drop_snap_put', e5); return false }
+    try { root.putLong(K_AT, Date.now()) } catch (e6) {}
+    try { console.info(TAG + '비상 스냅샷 — 드롭 목록에서 ' + saved + '스택 보관') } catch (e7) {}
+    return true
+  }
+
   function onLivingDrops(event) {
     var ent = entityOf(event)
     if (!ent || !isPlayerLike(ent)) return
     if (entityDimId(ent) !== DIM) return
-    if (!hasSnapshot(ent)) return   // 스냅샷이 없으면(우리 대상이 아니면) 기존 동작을 건드리지 않는다
+    var has = false
+    try { has = hasSnapshot(ent) } catch (eH) { has = false }
+    if (!has) {
+      // 스냅샷이 없으면(우리 대상이 아니면) 기존 동작을 건드리지 않는다 — 단 RRPG 플레이어 사망이면
+      // 게임룰이 keepInventory 가 아닐 때 비상 스냅샷을 지금 만든다.
+      var keepR = true
+      try { keepR = keepInventoryRule(ent) } catch (eK) { keepR = true }
+      if (keepR) return
+      var drops0 = null
+      try { drops0 = event.getDrops() } catch (e0) { drops0 = null }
+      try { has = takeDropSnapshot(ent, drops0) } catch (e1) { warnOnce('drop_snap', e1); has = false }
+      if (!has) return
+    }
     try {
       var drops = event.getDrops()
       if (drops && typeof drops.clear === 'function') drops.clear()
-    } catch (e0) {}
-    try { event.setCanceled(true) } catch (e1) { warnOnce('cancel_drops', e1) }
+    } catch (e2) {}
+    try { event.setCanceled(true) } catch (e3) { warnOnce('cancel_drops', e3) }
   }
 
   // ── 4) 부활 복원 ─────────────────────────────────────────────────
@@ -418,19 +528,67 @@
   }
 
   // 스냅샷이 남아 있으면 복원하고 키를 지운다. 복원한 게 없으면 false.
+  //  비상 스냅샷(rrpg_keep_dropitems) 복원 — [{Index, Stack}] 을 인벤에 되돌린다(자리 없으면 바닥).
+  function restoreDropItems(p, ra, dropTag) {
+    var j = java()
+    if (!dropTag || !j.ItemStack) return 0
+    var inv = invOf(p)
+    if (!inv) return 0
+    var n = 0
+    try { n = Math.floor(Number(dropTag.size())) || 0 } catch (e0) { n = 0 }
+    var restored = 0
+    var i
+    for (i = 0; i < n; i++) {
+      var entry = null
+      try { entry = dropTag.getCompound(i) } catch (e1) { entry = null }
+      if (!entry) continue
+      var stackTag = null
+      var idx = -1
+      try { stackTag = entry.getCompound('Stack'); idx = Math.floor(Number(entry.getInt('Index'))) } catch (e2) { continue }
+      if (!stackTag) continue
+      var st = null
+      try { var opt = j.ItemStack.parse(ra, stackTag); st = opt ? opt.orElse(null) : null } catch (e3) { st = null }
+      if (isEmptyStack(st)) continue
+      var placed = false
+      if (idx >= 0 && idx < 36) {
+        var cur = null
+        try { cur = inv.getItem(idx) } catch (e4) { cur = null }
+        if (!cur || isEmptyStack(cur)) {
+          try { inv.setItem(idx, st); placed = true } catch (e5) { placed = false }
+        }
+      }
+      if (!placed) {
+        try { placed = Boolean(inv.add(st)) } catch (e6) { placed = false }
+      }
+      if (!placed) {
+        try { if (typeof p.drop === 'function') p.drop(st, false) } catch (e7) {}
+      }
+      restored++
+    }
+    return restored
+  }
   function restoreIfPending(p) {
     if (!p) return false
     var root = persistedRoot(p, false)
     if (!root) return false
     var hasInv = false
     try { hasInv = Boolean(root.contains(K_INV)) } catch (e0) { hasInv = false }
-    if (!hasInv) return false
+    var hasDrop = false
+    try { hasDrop = Boolean(root.contains(K_DROP)) } catch (e0b) { hasDrop = false }
+    if (!hasInv && !hasDrop) return false
     var invTag = null
-    try { invTag = root.getList(K_INV, 10) } catch (e1) { invTag = null }
+    if (hasInv) { try { invTag = root.getList(K_INV, 10) } catch (e1) { invTag = null } }
     var ra = registryAccessOf(p)
     var invCount = 0
     var curioCount = 0
     var ok = true
+    if (hasDrop) {
+      var dTag = null
+      try { dTag = root.getList(K_DROP, 10) } catch (e1b) { dTag = null }
+      if (dTag) {
+        try { invCount += restoreDropItems(p, ra, dTag) } catch (e1c) { warnOnce('restore_drop', e1c); ok = false }
+      }
+    }
     if (invTag) {
       try {
         var rInv = restoreInventory(p, invTag, ra)
@@ -515,6 +673,52 @@
       })
     }
   } catch (eReg2) { warnOnce('reg_loggedIn', eReg2) }
+
+  // ── 6) 틱 안전망 — respawned 이벤트를 놓쳐도 살아 있는 플레이어의 대기 스냅샷을 1초 안에 복원 ──
+  var TICK_N = 0
+  function restorePendingPlayers(server) {
+    var ps = []
+    try { collectPlayers(server.players, ps) } catch (e0) {}
+    if (ps.length === 0) { try { collectPlayers(server.getPlayers(), ps) } catch (e1) {} }
+    if (ps.length === 0) { try { collectPlayers(server.getPlayerList().getPlayers(), ps) } catch (e2) {} }
+    var i
+    for (i = 0; i < ps.length; i++) {
+      var p = ps[i]
+      try {
+        if (!p || !isPlayerLike(p)) continue
+        if (!hasSnapshot(p)) continue
+        var dead = false
+        try { dead = Boolean(p.isDeadOrDying()) } catch (eD) { dead = false }
+        if (dead) continue
+        restoreIfPending(p)
+      } catch (eP) { warnOnce('tick_player', eP) }
+    }
+  }
+  function collectPlayers(src, out) {
+    if (!src) return
+    try {
+      var it = src.iterator()
+      var guard = 0
+      while (it.hasNext() && guard < 256) { guard++; out.push(it.next()) }
+      return
+    } catch (e0) {}
+    try {
+      if (src.length !== undefined) { for (var i = 0; i < src.length; i++) out.push(src[i]) }
+    } catch (e1) {}
+  }
+  try {
+    if (typeof ServerEvents !== 'undefined' && ServerEvents && typeof ServerEvents.tick === 'function') {
+      ServerEvents.tick(function (event) {
+        try {
+          TICK_N++
+          if (TICK_N % TICK_EVERY !== 0) return
+          var srv = null
+          try { srv = event.server } catch (e0) { srv = null }
+          if (srv) restorePendingPlayers(srv)
+        } catch (eTick) { warnOnce('tick', eTick) }
+      })
+    }
+  } catch (eReg3) {}
 
   // QA·다른 스크립트가 읽을 수 있는 참조 (기존 global 객체의 속성만 채운다)
   try {
