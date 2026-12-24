@@ -3342,7 +3342,10 @@
     }
   } catch (eRegEI) { console.error(TAG + ' EntityInteract 등록 실패: ' + eRegEI) }
 
-  // OP 명령어: /RRPG보스 소환 · 입장 · 정리 · 상태
+  // OP 명령어: /RRPG보스 (별칭 /rrpg보스) 소환 · 입장 [보통|어려움|기사 [보통|어려움]|드래곤] · 나가기 · 정리 · 상태
+  //   ★ 2026-12-24 — /rrpg보스 입장 기사 (= 균사체 포자 군주 · 기존 아레나) · /rrpg보스 입장 드래곤 (= 삼두 흑요석 드래곤
+  //     전용 흑요석 아레나 · RpgDragonBoss_Server_v1.js 가 global.RpgBossSpore.dragon 으로 연결)
+  //     대소문자 무관하게 /RRPG보스 와 /rrpg보스 둘 다 같은 명령 트리를 등록한다.
   try {
     ServerEvents.commandRegistry(function (event) {
       var C = event.commands
@@ -3366,52 +3369,123 @@
         try { ctx.source.sendSuccess(Text.of(t), false); return } catch (e0) {}
         try { ctx.source.sendSystemMessage(Text.of(t)); return } catch (e1) {}
       }
+      // 드래곤 아레나 다리 — RpgDragonBoss_Server_v1.js 가 로드되며 채우는 S.dragon
+      function dragonBridge() {
+        try { if (S && S.dragon && typeof S.dragon.enterFromCommand === 'function') return S.dragon } catch (eDg) {}
+        return null
+      }
+      function buildRoot(lit) {
+        var root = C.literal(lit)
+        // /RRPG보스 (인자 없음) → 「보스 던전」 입장 UI 열기
+        root.executes(function (ctx) {
+          var server = cmdServer(ctx)
+          var p = cmdSource(ctx)
+          if (!server || !p) return 0
+          if (entityDimId(p) !== PAD_DIM && entityDimId(p) !== DIM) {
+            reply(ctx, '§e[보스 던전] 늪지 보스 입구(500, 38)에서만 열 수 있습니다.')
+            return 0
+          }
+          requestOpenUi(server, p, 'cmd')
+          return 1
+        })
+        root.then(C.literal('나가기').executes(function (ctx) {
+          var server = cmdServer(ctx)
+          var p = cmdSource(ctx)
+          if (!server || !p) return 0
+          // 드래곤 전용 아레나에 있으면 그 아레나의 입장 전 위치로 복귀
+          var dg = dragonBridge()
+          if (dg && dg.inArena(p)) {
+            return dg.leave(server, p) ? 1 : 0
+          }
+          if (entityDimId(p) !== DIM || !slotAt(p.x, p.z)) {
+            reply(ctx, '§e[RRPG보스] 아레나 안에 있을 때만 나갈 수 있습니다.')
+            return 0
+          }
+          tpToPad(server, p)
+          tell(p, '§b[균사체 심장부] §f입장했던 자리로 돌아왔습니다.')
+          return 1
+        }))
+        root.then(C.literal('소환').requires(opReq).executes(function (ctx) {
+          var server = cmdServer(ctx)
+          if (!server) return 0
+          return opSummon(ctx, server, 'normal')
+        }).then(C.literal('어려움').executes(function (ctx) {
+          var server = cmdServer(ctx)
+          if (!server) return 0
+          return opSummon(ctx, server, 'hard')
+        })))
+        var enterNode = C.literal('입장')
+        enterNode.requires(opReq)
+        enterNode.executes(function (ctx) {
+          var server = cmdServer(ctx)
+          var p = cmdSource(ctx)
+          if (!server || !p) return 0
+          return opEnter(ctx, server, p, 'normal')
+        })
+        enterNode.then(C.literal('보통').executes(function (ctx) {
+          var server = cmdServer(ctx)
+          var p = cmdSource(ctx)
+          if (!server || !p) return 0
+          return opEnter(ctx, server, p, 'normal')
+        }))
+        enterNode.then(C.literal('어려움').executes(function (ctx) {
+          var server = cmdServer(ctx)
+          var p = cmdSource(ctx)
+          if (!server || !p) return 0
+          return opEnter(ctx, server, p, 'hard')
+        }))
+        // /rrpg보스 입장 기사 [보통|어려움] — 균사체 포자 군주(기사) 아레나 입장 (기본 보통)
+        var knightNode = C.literal('기사')
+        knightNode.executes(function (ctx) {
+          var server = cmdServer(ctx)
+          var p = cmdSource(ctx)
+          if (!server || !p) return 0
+          return opEnter(ctx, server, p, 'normal')
+        })
+        knightNode.then(C.literal('보통').executes(function (ctx) {
+          var server = cmdServer(ctx)
+          var p = cmdSource(ctx)
+          if (!server || !p) return 0
+          return opEnter(ctx, server, p, 'normal')
+        }))
+        knightNode.then(C.literal('어려움').executes(function (ctx) {
+          var server = cmdServer(ctx)
+          var p = cmdSource(ctx)
+          if (!server || !p) return 0
+          return opEnter(ctx, server, p, 'hard')
+        }))
+        enterNode.then(knightNode)
+        // /rrpg보스 입장 드래곤 — 삼두 흑요석 드래곤 전용 흑요석 아레나 입장
+        enterNode.then(C.literal('드래곤').executes(function (ctx) {
+          var server = cmdServer(ctx)
+          var p = cmdSource(ctx)
+          if (!server || !p) return 0
+          var dg = dragonBridge()
+          if (!dg) {
+            reply(ctx, '§c[RRPG보스] 드래곤 아레나 스크립트(RpgDragonBoss_Server_v1.js)를 찾을 수 없습니다 — 파일·서버 로그를 확인하세요.')
+            return 0
+          }
+          return dg.enterFromCommand(ctx, server, p)
+        }))
+        root.then(enterNode)
+        root.then(C.literal('정리').requires(opReq).executes(function (ctx) {
+          var server = cmdServer(ctx)
+          if (!server) return 0
+          var n = cleanupAll(server)
+          reply(ctx, '§a[RRPG보스] 정리 완료 — 보스·소환수 ' + n + '개체 제거, 보스바 제거, 보스방 락 해제, 재사용 대기 초기화.')
+          return 1
+        }))
+        root.then(C.literal('상태').requires(opReq).executes(function (ctx) {
+          var server = cmdServer(ctx)
+          var txt = statusText(server)
+          reply(ctx, txt)
+          var p = cmdSource(ctx)
+          if (p) tell(p, txt)
+          return 1
+        }))
+        return root
+      }
       var opReq = function (source) { return op(source) }
-      var root = C.literal('RRPG보스')
-      // /RRPG보스 (인자 없음) → 「보스 던전」 입장 UI 열기
-      root.executes(function (ctx) {
-        var server = cmdServer(ctx)
-        var p = cmdSource(ctx)
-        if (!server || !p) return 0
-        if (entityDimId(p) !== PAD_DIM && entityDimId(p) !== DIM) {
-          reply(ctx, '§e[보스 던전] 늪지 보스 입구(500, 38)에서만 열 수 있습니다.')
-          return 0
-        }
-        requestOpenUi(server, p, 'cmd')
-        return 1
-      })
-      root.then(C.literal('나가기').executes(function (ctx) {
-        var server = cmdServer(ctx)
-        var p = cmdSource(ctx)
-        if (!server || !p) return 0
-        if (entityDimId(p) !== DIM || !slotAt(p.x, p.z)) {
-          reply(ctx, '§e[RRPG보스] 아레나 안에 있을 때만 나갈 수 있습니다.')
-          return 0
-        }
-        tpToPad(server, p)
-        tell(p, '§b[균사체 심장부] §f입장했던 자리로 돌아왔습니다.')
-        return 1
-      }))
-      root.then(C.literal('소환').requires(opReq).executes(function (ctx) {
-        var server = cmdServer(ctx)
-        if (!server) return 0
-        return opSummon(ctx, server, 'normal')
-      }).then(C.literal('어려움').executes(function (ctx) {
-        var server = cmdServer(ctx)
-        if (!server) return 0
-        return opSummon(ctx, server, 'hard')
-      })))
-      root.then(C.literal('입장').requires(opReq).executes(function (ctx) {
-        var server = cmdServer(ctx)
-        var p = cmdSource(ctx)
-        if (!server || !p) return 0
-        return opEnter(ctx, server, p, 'normal')
-      }).then(C.literal('어려움').executes(function (ctx) {
-        var server = cmdServer(ctx)
-        var p = cmdSource(ctx)
-        if (!server || !p) return 0
-        return opEnter(ctx, server, p, 'hard')
-      })))
       function opSummon(ctx, server, dk) {
         bindSlot(dk)
         if (FIGHT) { reply(ctx, '§e[RRPG보스] 이미 ' + D.diffs[dk].name + ' 전투 중입니다.'); return 0 }
@@ -3436,22 +3510,9 @@
         reply(ctx, '§a[RRPG보스] 「균사체 심장부」(' + D.diffs[dk].name + ')로 이동했습니다.')
         return 1
       }
-      root.then(C.literal('정리').requires(opReq).executes(function (ctx) {
-        var server = cmdServer(ctx)
-        if (!server) return 0
-        var n = cleanupAll(server)
-        reply(ctx, '§a[RRPG보스] 정리 완료 — 보스·소환수 ' + n + '개체 제거, 보스바 제거, 보스방 락 해제, 재사용 대기 초기화.')
-        return 1
-      }))
-      root.then(C.literal('상태').requires(opReq).executes(function (ctx) {
-        var server = cmdServer(ctx)
-        var txt = statusText(server)
-        reply(ctx, txt)
-        var p = cmdSource(ctx)
-        if (p) tell(p, txt)
-        return 1
-      }))
-      event.register(root)
+      // 대소문자 무관 — /RRPG보스 와 /rrpg보스 둘 다 같은 트리
+      event.register(buildRoot('RRPG보스'))
+      event.register(buildRoot('rrpg보스'))
     })
   } catch (eRegCmd) { console.error(TAG + ' 명령어 등록 실패: ' + eRegCmd) }
 

@@ -91,3 +91,22 @@ NeoForge 1.21.1 / EMF 3.3.16 / ETF 7.2.9. 몬스터·NPC·탈것 모드 22종(+�
   - 소환 태그 `rrpg_dragon_boss`, NBT `PersistenceRequired:1b`.
 - 간섭 방지: `RpgLevel_Server_v1.js` `isLevelTarget`에서 이 드래곤을 제외해 구역 레벨 스케일 · 이름표 · 처치 경험치가 30,000 HP를 덮어쓰지 않게 했고, `RpgBossSpore_Server_v1.js` `isBossProtected`에 `rrpg_dragon_boss`를 넣어 포자 군주전 시작 정리에 지워지지 않게 했다. `RRPG_MobSpawner`는 `raks_mobs:*` 자동 허용으로 그대로 통과한다.
 - 검증: `/workspace/dragon_boss_qa/run_qa.py` 126/126 · `boss_spore_qa` 2,060 · `combat_motion_qa` 14/14 · `town_npc_qa` 689 · `audit_qa` 9/9 PASS. 인게임 실기 확인은 남아 있다.
+
+### 2026-12-24 (2) — 전용 흑요석 아레나 「흑요석 투기장」 · `/rrpg보스 입장` 통일
+
+- 형락님: *"그래도 공간은 있어야지"* · *"드래곤은 덩치가 크니까 좀 많이 넓은 보스룸에서 싸워야해"* · *"원래있는 기사도 저런식으로"* → **포탈은 여전히 0개**, OP 명령어 전용.
+- 아레나 「흑요석 투기장」 — `kubejs:rrpg_boss` 차원 `(0, 80, 1600)` · 반지름 **r=72 (직경 144블록 · 드래곤 전장 21.6의 약 6.7배 · 날개폭 14.75의 약 9.8배)** · 외곽 커브 포함 outerR 75.
+  - 바닥 동심원 밴드: 중심 `crying_obsidian`(r<2.5) → `deepslate_tiles` → `obsidian` → `crying_obsidian` 균열 링(16~17) → `deepslate_tiles`(17~26) → `amethyst_block` 자수정 링 1(26~27.2) → `obsidian`(27.2~46) → `crying_obsidian` 균열 링(46~47) → `deepslate_tiles`(47~56) → `amethyst_block` 자수정 링 2(56~57.2) → `obsidian`(57.2~72) → 난간 바닥 `polished_blackstone`(72~73.6) → 외곽 커브 `deepslate_tiles`(73.6~75). 방사선 균열 8줄(22.5°+45°·17.5~69)은 `crying_obsidian`.
+  - 외곽: 낮은 석조 난간 2칸(`polished_blackstone` AY+1~2, 둘레 12칸마다 `chiseled_deepslate` 총안) + 투명 `barrier` AY+3~22(낙사 방지) · **지붕 없음(탁 트인 밤하늘 · 고정 시각 18000)**. 외곽 기둥 10개(12각도 15°+i·30° 중 남쪽 입장로 90°±18° 2개 제외 · r=68.5): `obsidian` 몸통 + `crying_obsidian` + `amethyst_block` + `sea_lantern` + `purple_stained_glass` 보라빛 랜턴 + `amethyst_block` 꼭대기(AY+1~13).
+  - 지지층 AY-2~AY-1 `deepslate`. 최초 생성은 **틱 분할 빌드**: z 행 151개를 14행/틱으로 나눠 행 단위 `execute in kubejs:rrpg_boss run fill`(한 명령 ≤ 약 3,600블록), 마무리 틱에 장식(setBlock 약 1,100회) → 약 12틱(0.6초). 완료 판정 `isArenaBuilt`(중심 시길·타일·자수정 링·흑요석·난간·배리어 AY+3/22·원 밖 모서리 공백) + persistentData `rrpg_dragon_arena_v1`.
+  - **비충돌**: 스포어 normal `(0,64,0)` r38 clearR 44 · hard `(800,64,0)` → 거리 1,600 / 1,789블록 (반경 합 119) · 높이도 y=80 vs y=64로 분리.
+- 명령어 (`RpgDragonBoss_Server_v1.js` · OP 2):
+  - `/드래곤 입장` — 아레나 자동 생성(최초 1회) → 남쪽 입장 지점 `(0.5, 81, 1658.5)` yaw 180 → **아레나 정중앙 `(0.5, 81, 1600.5)`에 드래곤 1마리 자동 소환(이미 있으면 중복 소환 금지)** · 입장 전 위치 기억(`ENTRY_POS`).
+  - `/드래곤 퇴장` · `/드래곤 나가기` — 기억해 둔 입장 전 위치·방향으로 복귀.
+  - `/드래곤 재생성` — 기존 드래곤 제거 + 아레나 강제 리빌드(air 정리 포함) + 드래곤 1마리 재소환(아레나 안 사용자는 남쪽 입장 지점으로).
+  - 기존 `/드래곤 소환 [거리]` · `/드래곤 제거 [전체]` · `/드래곤 정보` · `/드래곤 포격` · `/드래곤소환 [거리]` 유지.
+- `/RRPG보스` 명령 통일 (`RpgBossSpore_Server_v1.js` · 대소문자 무관 `/RRPG보스` + `/rrpg보스` 두 별칭 등록):
+  - `/rrpg보스 입장 기사 [보통|어려움]` (= 균사체 포자 군주 · 기존 아레나) · `/rrpg보스 입장 [보통|어려움]` 호환 유지 · 무인자 `/rrpg보스` = 「보스 던전」 UI.
+  - `/rrpg보스 입장 드래곤` — `RpgDragonBoss_Server_v1.js` 가 `global.RpgBossSpore.dragon` 에 노출한 `enterFromCommand` 으로 드래곤 아레나 입장.
+  - `/rrpg보스 나가기` — 드래곤 아레나(`dg.inArena`)에 있으면 `dg.leave` 로 입장 전 위치 복귀, 스포어 아레나면 기존 `tpToPad` 복귀.
+- 검증: `dragon_boss_qa/run_qa.py` **268 checks ALL PASS** (그리드 시뮬레이션 포함) · `audit_qa` **9/9 ALL PASS** · `boss_spore_qa` 서버 1,166/클라 204 assert 실패 0(이름표 정적 2건은 기존 미포함 사항).

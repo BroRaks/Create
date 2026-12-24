@@ -1,16 +1,24 @@
 // kubejs/server_scripts/RpgDragonBoss_Server_v1.js
-// 🐉 삼두 흑요석 드래곤 — OP 테스트 전용 서버 명령어 (v1 · 2026-12-24 · 독립 파일)
+// 🐉 삼두 흑요석 드래곤 — OP 테스트 전용 서버 명령어 + 전용 흑요석 아레나 (v2 · 2026-12-24 · 독립 파일)
 //
-//   · 보스방 포탈·월드 구조물·보상 없음. 명령어로만 소환·제거·정보·포격한다.
+//   · 보스방 포탈·월드 구조물 없음(전용 아레나만 · 포탈 0개). 명령어로만 입장·소환·제거·정보·포격한다.
+//   · 전용 아레나 「흑요석 투기장」 — kubejs:rrpg_boss 차원 (0, 80, 1600) · 반지름 r=72 (직경 144블록 ·
+//       드래곤 전장 21.6블록의 약 6.7배) · 바닥 흑요석 / 깊은 슬레이트 타일 / 울고 있는 흑요석 균열(균열 링·방사선 8줄)
+//       + 자수정 링 2겹 · 외곽 낮은 석조 난간(2칸) + 투명 배리어 · 지붕 없는 탁 트인 밤하늘 · 외곽 기둥 10개(8~12).
+//       최초 입장 때 틱 분할(행 단위 fill) 빌드로 서버 렉 없이 생성한다.
+//       균사체 포자 군주 아레나(보통 0,0 · 어려움 800,0 · r38)와 1600블록 이상 떨어져 절대 겹치지 않는다.
 //   · 엔티티: raks_mobs:tri_obsidian_dragon (raks_mobs.jar GeckoLib · MAX_HEALTH 30,000 · ARMOR 10 ·
 //            넉백 면역 · 원거리 소멸 없음 · 바닐라 드롭 0 · 1페이즈 근접(물기)/포격(3발 DragonFireball)).
-//   · 명령어 (OP 권한 2):
+//   · 명령어 (OP 권한 2 · /rrpg보스 입장 드래곤 에서도 같은 입장 호출):
+//       /드래곤 입장          — 전용 아레나 자동 생성(최초 1회) → 남쪽 입장 지점 이동 → 정중앙에 드래곤 1마리(중복 소환 금지)
+//       /드래곤 퇴장 | 나가기 — 입장 전 위치로 복귀
+//       /드래곤 재생성        — 아레나 강제 리빌드 + 드래곤 초기화(1마리 재소환)
 //       /드래곤 소환 [거리]   — 바라보는 방향 거리(기본 14 · 4~48) 블록 앞에 1마리 소환 (현재 차원 어디서나)
 //       /드래곤 제거 [전체]   — 현재 차원(전체 = 알려진 모든 차원)의 드래곤 전부 제거
 //       /드래곤 정보          — 현재 차원 드래곤 수 · 가장 가까운 개체의 체력/방어/위치/대상/포격 쿨
 //       /드래곤 포격          — 가장 가까운 드래곤이 대상(없으면 명령어 사용자)에게 즉시 3발 포격
 //       /드래곤소환 [거리]    — /드래곤 소환 단축
-//   Rhino 규칙: var 만 · 화살표/템플릿 금지 · 블록 안 var 금지 · global 새 키 없음.
+//   Rhino 규칙: var 만 · 화살표/템플릿 금지 · 블록 안 var 금지 · global 새 키 없음(RpgBossSpore.dragon 속성만).
 (function () {
   var TAG = '[삼두흑요석드래곤]'
   var MOB_ID = 'raks_mobs:tri_obsidian_dragon'
@@ -22,11 +30,71 @@
   var SEARCH_RADIUS = 160
   var KNOWN_DIMS = ['minecraft:overworld', 'minecraft:the_nether', 'minecraft:the_end', 'kubejs:rrpg', 'kubejs:rrpg_boss']
 
+  // ── 전용 흑요석 아레나 「흑요석 투기장」 ────────────────────────
+  //   kubejs:rrpg_boss 는 빈 초평면(보이드) 차원 · 고정 시각 18000(밤) · 하늘 있음 → 지붕 없이 탁 트인 밤하늘.
+  //   균사체 포자 군주 슬롯: normal (0,64,0) · hard (800,64,0) · r38 · clearR 44.
+  //   드래곤 아레나: (0,80,1600) · r72 · outerR 75 · clearR 80 → 최단 거리 1600블록(반경 합 119) → 충돌 0.
+  var ARENA_DIM = 'kubejs:rrpg_boss'
+  var ARENA = {
+    x: 0, y: 80, z: 1600,
+    r: 72,                 // 전용 투기장 반지름 (직경 144블록 · 드래곤 전장 21.6의 약 6.7배)
+    outerR: 75.0,          // 바닥 최외곽(외곽 커브 포함) 반지름
+    wallR: 72.0,           // 낮은 석조 난간 + 배리어 링 안쪽 반지름
+    wallBand: 1.6,         // 난간 링 두께 (72.0 ~ 73.6)
+    curbFrom: 73.6,        // 외곽 커브(깊은 슬레이트 타일) 73.6 ~ 75.0
+    wallBaseY: 1,          // 난간 아래층: AY+1
+    wallBaseTo: 2,         // 난간 위층: AY+2 (낮은 2칸 석조 난간)
+    barrierFrom: 3,        // 투명 배리어: AY+3 ~ AY+22 (낙사 방지 · 지붕 없음)
+    barrierTo: 22,
+    clearR: 80,            // forceload 반경
+    clearH: 24,            // 바닥 위 공간 정리 높이 (AY+1 ~ AY+24)
+    floorDepth: 2,         // 지지층 AY-2, AY-1 (deepslate)
+    entry: { dx: 0, dz: 58 },   // 남쪽 입장 지점 (중앙을 바라봄 · yaw 180)
+    center: { dx: 0, dz: 0 },   // 드래곤 출현 = 아레나 정중앙
+    pillarCount: 12,            // 12각도 중 남쪽 입장로(±18°) 2개를 뺀 10개 기둥
+    pillarAngleOffsetDeg: 15,
+    pillarSkipDeg: 18,          // 남쪽(+z = 90°) 기준 제외 각도
+    pillarR: 68.5,              // 기둥 반지름 (외곽 가까이 — 중앙 전투 공간 비움)
+    crackCount: 8,              // 울고 있는 흑요석 방사선 균열 8줄
+    crackOffsetDeg: 22.5,
+    crackFrom: 17.5,
+    crackTo: 69.0
+  }
+  var ARENA_KEY = 'rrpg_dragon_arena_v1'
+  // 바닥 동심원 밴드 [안쪽 r, 바깥 r, 블록] — r=0 부터 75 까지 빈틈없이 이어진다.
+  var FLOOR_BANDS = [
+    [0.0, 2.5, 'minecraft:crying_obsidian'],
+    [2.5, 3.3, 'minecraft:deepslate_tiles'],
+    [3.3, 16.0, 'minecraft:obsidian'],
+    [16.0, 17.0, 'minecraft:crying_obsidian'],
+    [17.0, 26.0, 'minecraft:deepslate_tiles'],
+    [26.0, 27.2, 'minecraft:amethyst_block'],
+    [27.2, 46.0, 'minecraft:obsidian'],
+    [46.0, 47.0, 'minecraft:crying_obsidian'],
+    [47.0, 56.0, 'minecraft:deepslate_tiles'],
+    [56.0, 57.2, 'minecraft:amethyst_block'],
+    [57.2, 72.0, 'minecraft:obsidian'],
+    [72.0, 73.6, 'minecraft:polished_blackstone'],
+    [73.6, 75.0, 'minecraft:deepslate_tiles']
+  ]
+  var BUILD_ROWS_PER_TICK = 14   // 틱당 처리할 z 행 수 (한 행 ≈ 20 fill 명령 → 서버 렉 없음)
+  var BUILD = null               // 진행 중인 아레나 빌드 작업 상태
+  var PENDING_ENTER = []         // 아레나 생성 완료 후 입장할 플레이어 목록 [{ key, name, rebuild }]
+  var ENTRY_POS = {}             // 플레이어별 입장 전 위치 { key: { dim, x, y, z, yaw, pitch } }
+  var WARNED = {}
+
   var IArg = null
   try { IArg = Java.loadClass('com.mojang.brigadier.arguments.IntegerArgumentType') } catch (eIArg) { IArg = null }
+  var BlockPosCls = null
+  try { BlockPosCls = Java.loadClass('net.minecraft.core.BlockPos') } catch (eBp) { BlockPosCls = null }
 
   function logWarn(label, err) {
     try { console.error(TAG + ' ' + label + ': ' + err) } catch (e) {}
+  }
+  function warnOnce(label, err) {
+    if (WARNED[label]) return
+    WARNED[label] = true
+    logWarn(label, err)
   }
 
   // ── 명령 소스·서버·플레이어 ───────────────────────────────────
@@ -52,12 +120,27 @@
     try { ctx.source.sendSystemMessage(Text.of(t)); return } catch (e2) {}
     try { console.info(TAG + ' ' + t) } catch (e3) {}
   }
+  function replyTo(p, text) {
+    try { if (p && typeof p.tell === 'function') p.tell(String(text)) } catch (e0) {}
+  }
   function nameOf(p) {
     try { if (p && typeof p.getName === 'function') return String(p.getName().getString()) } catch (e0) {}
     try { if (p && p.name) return String(p.name) } catch (e1) {}
     try { if (p && p.scoreboardName) return String(p.scoreboardName) } catch (e2) {}
     return '플레이어'
   }
+  function uuidStr(p) {
+    if (!p) return ''
+    var u = null
+    try { u = p.getUUID() } catch (e1) { u = null }
+    if (!u) { try { u = p.uuid } catch (e2) { u = null } }
+    if (!u) return ''
+    try {
+      var t = String(u)
+      return (t && t !== '[object Object]') ? t : ''
+    } catch (e3) { return '' }
+  }
+  function playerKey(p) { return uuidStr(p) || nameOf(p) }
 
   // ── 엔티티·차원 도우미 ────────────────────────────────────────
   function collectInto(src, out) {
@@ -195,6 +278,349 @@
     return d
   }
 
+  // ══════════════════════════════════════════════════════════════
+  //  전용 흑요석 아레나 「흑요석 투기장」 — 생성 · 빌드 · 판정
+  // ══════════════════════════════════════════════════════════════
+  function blockIdAt(level, x, y, z) {
+    if (!level) return ''
+    try {
+      var b = level.getBlock(x, y, z)
+      if (b) {
+        var id = String(b.id)
+        var cut = id.indexOf('[')
+        if (cut >= 0) id = id.substring(0, cut)
+        return id
+      }
+    } catch (e0) {}
+    return ''
+  }
+  function isAirId(id) {
+    return !id || id === 'minecraft:air' || id === 'minecraft:cave_air' || id === 'minecraft:void_air'
+  }
+  function setBlock(level, x, y, z, id) {
+    if (!level) return false
+    try {
+      if (BlockPosCls) { level.setBlock(new BlockPosCls(x, y, z), id, 3); return true }
+    } catch (e0) {}
+    try { level.getBlock(x, y, z).set(id); return true } catch (e1) {}
+    return false
+  }
+  // 아레나 차원에 행 단위 fill 명령 (한 명령 ≤ 약 3,600블록 — 바닐라 32,768 한도 안전)
+  function fillCmd(server, x1, y1, z1, x2, y2, z2, id) {
+    if (!server) return false
+    var ax = Math.floor(Math.min(x1, x2)), bx = Math.floor(Math.max(x1, x2))
+    var ay = Math.floor(Math.min(y1, y2)), by = Math.floor(Math.max(y1, y2))
+    var az = Math.floor(Math.min(z1, z2)), bz = Math.floor(Math.max(z1, z2))
+    var c = 'execute in ' + ARENA_DIM + ' run fill ' + ax + ' ' + ay + ' ' + az + ' ' + bx + ' ' + by + ' ' + bz + ' ' + id
+    try { server.runCommandSilent(c); return true } catch (e) { warnOnce('fill', e); return false }
+  }
+  // 원형 행(r = 반지름, z = 행)에서 |x| < r 를 만족하는 가장 큰 정수 |x| (없으면 -1)
+  function rowMaxX(radius, z) {
+    var v = radius * radius - z * z
+    if (!(v > 0)) return -1
+    var m = Math.ceil(Math.sqrt(v)) - 1
+    if (m < 0) return -1
+    return m
+  }
+  // 원형 링(안쪽 반지름 r)에서 |x| ≥ r 를 만족하는 가장 작은 정수 |x| (안쪽이 없으면 0)
+  function rowMinX(radius, z) {
+    var v = radius * radius - z * z
+    if (!(v > 0)) return 0
+    var m = Math.ceil(Math.sqrt(v))
+    if (m < 0) m = 0
+    return m
+  }
+  function bandFill(server, z, fromR, toR, y1, y2, id) {
+    var A = ARENA
+    var xo = rowMaxX(toR, z)
+    if (xo < 0) return 0
+    var xi = rowMinX(fromR, z)
+    if (xi > xo) return 0
+    var n = 0
+    if (xi <= 0) {
+      fillCmd(server, A.x - xo, y1, A.z + z, A.x + xo, y2, A.z + z, id)
+      n++
+    } else {
+      fillCmd(server, A.x - xo, y1, A.z + z, A.x - xi, y2, A.z + z, id)
+      fillCmd(server, A.x + xi, y1, A.z + z, A.x + xo, y2, A.z + z, id)
+      n += 2
+    }
+    return n
+  }
+  // 아레나 한 행(z) 빌드 — 지지층 → 바닥 밴드 → 위 공간 정리 → 난간 → 배리어
+  function buildRow(server, z) {
+    var A = ARENA
+    var i, xo
+    // 1) 지지층 AY-2 ~ AY-1 (디스크 전체)
+    bandFill(server, z, 0, A.outerR, A.y - 2, A.y - 1, 'minecraft:deepslate')
+    // 2) 바닥 AY — 동심원 밴드 (흑요석 / 깊은 슬레이트 타일 / 울고 있는 흑요석 / 자수정 링 / 난간 바닥 / 외곽 커브)
+    for (i = 0; i < FLOOR_BANDS.length; i++) {
+      bandFill(server, z, FLOOR_BANDS[i][0], FLOOR_BANDS[i][1], A.y, A.y, FLOOR_BANDS[i][2])
+    }
+    // 3) 바닥 위 공간 정리 (AY+1 ~ AY+clearH) — 재생성 때 옛 기둥·난간·배리어까지 깨끗이 비운다
+    xo = rowMaxX(A.outerR, z)
+    if (xo >= 0) fillCmd(server, A.x - xo, A.y + 1, A.z + z, A.x + xo, A.y + A.clearH, A.z + z, 'minecraft:air')
+    // 4) 낮은 석조 난간 (AY+1 ~ AY+2) — 링 [wallR, wallR + wallBand)
+    bandFill(server, z, A.wallR, A.wallR + A.wallBand, A.y + A.wallBaseY, A.y + A.wallBaseTo, 'minecraft:polished_blackstone')
+    // 5) 투명 배리어 (AY+3 ~ AY+22) — 낙사 방지 · 지붕 없음
+    bandFill(server, z, A.wallR, A.wallR + A.wallBand, A.y + A.barrierFrom, A.y + A.barrierTo, 'minecraft:barrier')
+  }
+  // 마무리 장식 — 난간 돌기둥 12칸마다 · 외곽 기둥 10개 · 방사선 균열 8줄
+  function decorateArena(server) {
+    var A = ARENA
+    var level = server ? server.getLevel(ARENA_DIM) : null
+    if (!level) return 0
+    var PI2 = Math.PI * 2
+    var DEG = Math.PI / 180
+    var i, k, deg, diff, ang, px, pz, r, pts, mid, built
+    // 1) 낮은 난간 위 장식 돌 (성벽 총안) — 링 둘레 12칸마다
+    mid = A.wallR + A.wallBand * 0.5
+    pts = Math.round(PI2 * mid)
+    if (pts < 64) pts = 64
+    for (i = 0; i < pts; i++) {
+      if (i % 12 !== 0) continue
+      ang = PI2 * i / pts
+      px = Math.round(A.x + Math.cos(ang) * mid)
+      pz = Math.round(A.z + Math.sin(ang) * mid)
+      setBlock(level, px, A.y + A.wallBaseTo, pz, 'minecraft:chiseled_deepslate')
+    }
+    // 2) 외곽 기둥 — 12각도(15° + i·30°) 중 남쪽 입장로(90° ±18°) 2개를 뺀 10개
+    built = 0
+    for (i = 0; i < A.pillarCount; i++) {
+      deg = A.pillarAngleOffsetDeg + i * (360 / A.pillarCount)
+      diff = deg - 90
+      while (diff > 180) diff -= 360
+      while (diff < -180) diff += 360
+      if (Math.abs(diff) < A.pillarSkipDeg) continue
+      ang = deg * DEG
+      px = Math.round(A.x + Math.cos(ang) * A.pillarR)
+      pz = Math.round(A.z + Math.sin(ang) * A.pillarR)
+      setBlock(level, px, A.y + 1, pz, 'minecraft:polished_blackstone')
+      setBlock(level, px, A.y + 2, pz, 'minecraft:chiseled_deepslate')
+      for (k = 3; k <= 8; k++) setBlock(level, px, A.y + k, pz, 'minecraft:obsidian')
+      setBlock(level, px, A.y + 9, pz, 'minecraft:crying_obsidian')
+      setBlock(level, px, A.y + 10, pz, 'minecraft:amethyst_block')
+      setBlock(level, px, A.y + 11, pz, 'minecraft:sea_lantern')
+      setBlock(level, px, A.y + 12, pz, 'minecraft:purple_stained_glass')
+      setBlock(level, px, A.y + 13, pz, 'minecraft:amethyst_block')
+      built++
+    }
+    // 3) 울고 있는 흑요석 방사선 균열 8줄 (17.5 ~ 69)
+    for (i = 0; i < A.crackCount; i++) {
+      ang = (A.crackOffsetDeg + i * (360 / A.crackCount)) * DEG
+      for (r = A.crackFrom; r <= A.crackTo + 0.001; r += 0.5) {
+        px = Math.round(A.x + Math.cos(ang) * r)
+        pz = Math.round(A.z + Math.sin(ang) * r)
+        setBlock(level, px, A.y, pz, 'minecraft:crying_obsidian')
+      }
+    }
+    return built
+  }
+  // 아레나 판정 — 중심 시길 · 자수정 링 · 흑요석 바닥 · 난간 · 배리어 · 바깥 공백
+  function isArenaBuilt(level) {
+    if (!level) return false
+    var A = ARENA
+    if (blockIdAt(level, A.x, A.y, A.z) !== 'minecraft:crying_obsidian') return false
+    if (!isAirId(blockIdAt(level, A.x, A.y + 1, A.z))) return false
+    if (blockIdAt(level, A.x + 20, A.y, A.z) !== 'minecraft:deepslate_tiles') return false
+    if (blockIdAt(level, A.x + 26, A.y, A.z) !== 'minecraft:amethyst_block') return false
+    if (blockIdAt(level, A.x + 40, A.y, A.z) !== 'minecraft:obsidian') return false
+    if (blockIdAt(level, A.x + 60, A.y, A.z) !== 'minecraft:obsidian') return false
+    if (blockIdAt(level, A.x + 74, A.y, A.z) !== 'minecraft:deepslate_tiles') return false
+    if (blockIdAt(level, A.x + Math.round(A.wallR), A.y + A.wallBaseY, A.z) !== 'minecraft:polished_blackstone') return false
+    if (blockIdAt(level, A.x + Math.round(A.wallR), A.y + A.barrierFrom, A.z) !== 'minecraft:barrier') return false
+    if (blockIdAt(level, A.x + Math.round(A.wallR), A.y + A.barrierTo, A.z) !== 'minecraft:barrier') return false
+    // 원 밖(모서리)은 반드시 비어 있어야 한다 — 정사각형으로 채워지지 않았는지 확인
+    if (!isAirId(blockIdAt(level, A.x + 60, A.y, A.z + 60))) return false
+    return true
+  }
+  function arenaMarked(server) {
+    try { return String(server.persistentData.getString(ARENA_KEY) || '') === '1' } catch (e) { return false }
+  }
+  function arenaReady(server) {
+    if (!server) return false
+    if (BUILD) return false
+    var level = null
+    try { level = server.getLevel(ARENA_DIM) } catch (e0) { level = null }
+    if (!level) return false
+    if (!arenaMarked(server)) return false
+    return isArenaBuilt(level)
+  }
+  // 이 아레나 안(반지름 +12)의 드래곤만 골라낸다 — 다른 차원·다른 곳 드래곤은 건드리지 않는다
+  function arenaDragons(level) {
+    var out = []
+    if (!level) return out
+    var list = dragonsOf(level)
+    var A = ARENA
+    var lim = (A.r + 12) * (A.r + 12)
+    for (var i = 0; i < list.length; i++) {
+      var e = list[i]
+      var dx = Number(e.x) - A.x, dz = Number(e.z) - A.z
+      if (dx * dx + dz * dz <= lim) out.push(e)
+    }
+    return out
+  }
+  function inArena(p) {
+    if (!p) return false
+    if (entityDimId(p) !== ARENA_DIM) return false
+    var dx = Number(p.x) - ARENA.x, dz = Number(p.z) - ARENA.z
+    if (!isFinite(dx) || !isFinite(dz)) return false
+    var lim = ARENA.r + 8
+    return (dx * dx + dz * dz) <= lim * lim
+  }
+  // 아레나 정중앙에 드래곤 1마리 — 이미 아레나 안에 있으면 중복 소환 금지
+  function spawnDragonAtCenterIfNone(server) {
+    var level = server ? server.getLevel(ARENA_DIM) : null
+    if (!level) return { spawned: false, count: 0 }
+    var have = arenaDragons(level)
+    if (have.length > 0) return { spawned: false, count: have.length }
+    var A = ARENA
+    var sx = A.x + A.center.dx + 0.5
+    var sy = A.y + 1
+    var sz = A.z + A.center.dz + 0.5
+    var c = 'execute in ' + ARENA_DIM + ' run summon ' + MOB_ID + ' ' + sx + ' ' + sy + ' ' + sz +
+      ' {Tags:["' + DRAGON_TAG + '"],PersistenceRequired:1b,CustomNameVisible:0b}'
+    try { server.runCommandSilent(c) } catch (eS) { logWarn('summon_center', eS) }
+    var ent = nearestDragon(level, sx, sy, sz, 8)
+    if (!ent) return { spawned: false, count: 0 }
+    return { spawned: true, count: arenaDragons(level).length }
+  }
+  // ── 빌드 작업(틱 분할) ─────────────────────────────────────────
+  function startBuildJob(server, force, reason, requesterKey) {
+    if (BUILD) { BUILD.force = BUILD.force || !!force; return BUILD }
+    var A = ARENA
+    var fl = Math.ceil(A.clearR)
+    try { server.runCommandSilent('execute in ' + ARENA_DIM + ' run forceload add ' + (A.x - fl) + ' ' + (A.z - fl) + ' ' + (A.x + fl) + ' ' + (A.z + fl)) } catch (eFl) { logWarn('forceload', eFl) }
+    var half = Math.ceil(A.outerR)
+    BUILD = {
+      server: server, z: -half, maxZ: half, phase: 'rows', force: !!force, reason: String(reason || ''),
+      requester: String(requesterKey || ''), pillars: 0, startedAt: Date.now(), rowsDone: 0, totalRows: half * 2 + 1
+    }
+    return BUILD
+  }
+  function stepBuild(server) {
+    if (!BUILD || !server) return
+    var b = BUILD
+    var n = 0
+    if (b.phase === 'rows') {
+      while (b.z <= b.maxZ && n < BUILD_ROWS_PER_TICK) {
+        buildRow(server, b.z)
+        b.z++
+        b.rowsDone++
+        n++
+      }
+      if (b.z > b.maxZ) b.phase = 'deco'
+      return
+    }
+    if (b.phase === 'deco') {
+      b.pillars = decorateArena(server)
+      b.phase = 'done'
+      try { server.persistentData.putString(ARENA_KEY, '1') } catch (ePk) {}
+      BUILD = null
+      onBuildDone(server, b)
+    }
+  }
+  function onBuildDone(server, b) {
+    try {
+      console.info(TAG + ' 흑요석 아레나 생성 완료 — ' + ARENA_DIM + ' (' + ARENA.x + ',' + ARENA.y + ',' + ARENA.z + ') r=' + ARENA.r +
+        ' (지름 ' + (ARENA.r * 2) + ') · 기둥 ' + b.pillars + '개 · 행 ' + b.totalRows + ' · ' + (Date.now() - b.startedAt) + 'ms · 포탈 0개')
+    } catch (eL) {}
+    var pending = PENDING_ENTER
+    PENDING_ENTER = []
+    var pls = playersOf(server)
+    var i, j, q, p, handled = {}
+    for (i = 0; i < pending.length; i++) {
+      q = pending[i]
+      p = null
+      for (j = 0; j < pls.length; j++) { if (playerKey(pls[j]) === q.key) { p = pls[j]; break } }
+      if (!p) continue
+      handled[q.key] = true
+      enterArrive(server, p)
+    }
+    if (b.reason === 'rebuild') {
+      var sp = spawnDragonAtCenterIfNone(server)
+      if (b.requester && !handled[b.requester]) {
+        p = null
+        for (j = 0; j < pls.length; j++) { if (playerKey(pls[j]) === b.requester) { p = pls[j]; break } }
+        if (p) {
+          replyTo(p, '§5[삼두 흑요석 드래곤] §f아레나 재생성 완료 — 기둥 ' + b.pillars + '개 · 드래곤 ' +
+            (sp.spawned ? '1마리 재소환(아레나 정중앙)' : (sp.count > 0 ? sp.count + '마리 유지' : '소환 실패')))
+        }
+      }
+    }
+  }
+  function queuePendingEnter(p, rebuild) {
+    var k = playerKey(p)
+    for (var i = 0; i < PENDING_ENTER.length; i++) {
+      if (PENDING_ENTER[i].key === k) {
+        if (rebuild) PENDING_ENTER[i].rebuild = true
+        return
+      }
+    }
+    PENDING_ENTER.push({ key: k, name: nameOf(p), rebuild: !!rebuild })
+  }
+  // 입장 전 위치 기억 (dim·x·y·z·yaw·pitch)
+  function captureEntryPos(p) {
+    if (!p) return false
+    var k = playerKey(p)
+    if (!k) return false
+    var x = Number(p.x), y = Number(p.y), z = Number(p.z)
+    if (!isFinite(x) || !isFinite(y) || !isFinite(z)) return false
+    var yaw = 0, pitch = 0
+    try { yaw = Number(p.getYaw()) } catch (e0) { try { yaw = Number(p.getYRot()) } catch (e1) {} }
+    try { pitch = Number(p.getPitch()) } catch (e2) { try { pitch = Number(p.getXRot()) } catch (e3) {} }
+    if (!isFinite(yaw)) yaw = 0
+    if (!isFinite(pitch)) pitch = 0
+    ENTRY_POS[k] = { dim: entityDimId(p) || ARENA_DIM, x: x, y: y, z: z, yaw: yaw, pitch: pitch }
+    return true
+  }
+  // 아레나 남쪽 입장 지점으로 이동 + 중앙 드래곤 1마리 보장(중복 소환 금지)
+  function enterArrive(server, p) {
+    if (!server || !p) return false
+    var A = ARENA
+    var ex = A.x + A.entry.dx + 0.5
+    var ey = A.y + 1
+    var ez = A.z + A.entry.dz + 0.5
+    try { server.runCommandSilent('execute in ' + ARENA_DIM + ' run tp ' + nameOf(p) + ' ' + ex + ' ' + ey + ' ' + ez + ' 180 0') } catch (eTp) { logWarn('tp_enter', eTp) }
+    var sp = spawnDragonAtCenterIfNone(server)
+    replyTo(p, '§5[삼두 흑요석 드래곤] §f「흑요석 투기장」 남쪽 입장 지점으로 이동했습니다. §7(r=' + A.r + ' · 지름 ' + (A.r * 2) + ' · 포탈 없음)')
+    if (sp.spawned) {
+      replyTo(p, '§7 · 아레나 정중앙에 ' + BOSS_NAME + '이(가) 깨어났습니다. §f체력 30,000 §7· /드래곤 정보 · 퇴장: /드래곤 퇴장 · /RRPG보스 나가기')
+    } else if (sp.count > 0) {
+      replyTo(p, '§7 · 아레나에 이미 ' + BOSS_NAME + ' ' + sp.count + '마리가 있어 추가 소환하지 않았습니다.')
+    } else {
+      replyTo(p, '§c · 드래곤 소환에 실패했습니다 — 서버 로그를 확인하세요.')
+    }
+    return true
+  }
+  // 입장 전 위치로 복귀 — /드래곤 퇴장 · /드래곤 나가기 · /RRPG보스 나가기(드래곤 아레나 안일 때)
+  function leaveArena(server, p) {
+    if (!server || !p) return false
+    var k = playerKey(p)
+    var e = ENTRY_POS[k]
+    if (!e) {
+      replyTo(p, '§e[드래곤] 기억된 입장 위치가 없습니다 — /드래곤 입장으로 아레나에 들어온 뒤 사용하세요.')
+      return false
+    }
+    var lv = null
+    try { lv = server.getLevel(e.dim) } catch (eLv) { lv = null }
+    if (!lv) {
+      replyTo(p, '§c[드래곤] 복귀할 차원을 찾을 수 없습니다: ' + e.dim)
+      return false
+    }
+    try {
+      server.runCommandSilent('execute in ' + e.dim + ' run tp ' + nameOf(p) + ' ' + e.x + ' ' + e.y + ' ' + e.z + ' ' + e.yaw + ' ' + e.pitch)
+    } catch (eTp) { logWarn('tp_leave', eTp); return false }
+    try { delete ENTRY_POS[k] } catch (eDel) {}
+    replyTo(p, '§5[삼두 흑요석 드래곤] §f입장했던 자리로 돌아왔습니다. §7(' + e.dim + ' · ' + fmtPos(e.x) + ', ' + fmtPos(e.y) + ', ' + fmtPos(e.z) + ')')
+    return true
+  }
+  function ensureArena(server) {
+    if (arenaReady(server)) return true
+    startBuildJob(server, false, 'ensure', '')
+    return false
+  }
+
   // ── /드래곤 소환 [거리] ───────────────────────────────────────
   function doSummon(ctx, dist) {
     var server = cmdServer(ctx)
@@ -293,6 +719,7 @@
     var list = dragonsOf(level)
     reply(ctx, '§5[삼두 흑요석 드래곤] §f' + dim + ' — ' + list.length + '마리')
     if (list.length === 0) {
+      reply(ctx, '§7 · 입장: /드래곤 입장 (또는 /rrpg보스 입장 드래곤) — 전용 흑요석 아레나 ' + ARENA_DIM + ' (' + ARENA.x + ',' + ARENA.y + ',' + ARENA.z + ') r=' + ARENA.r)
       reply(ctx, '§7 · 소환: /드래곤 소환 [거리 ' + MIN_DIST + '~' + MAX_DIST + ', 기본 ' + DEFAULT_DIST + '] (현재 차원 어디서나)')
       return 1
     }
@@ -347,6 +774,67 @@
     return 1
   }
 
+  // ── /드래곤 입장 · 퇴장 · 나가기 · 재생성 ──────────────────────
+  function enterFromCommand(ctx, server, p) {
+    if (!server || !p) return 0
+    // 입장 전 위치 기억 — 이미 아레나 안이면 기존 기억을 덮어쓰지 않는다
+    if (!inArena(p)) captureEntryPos(p)
+    if (arenaReady(server)) {
+      enterArrive(server, p)
+      return 1
+    }
+    queuePendingEnter(p, false)
+    startBuildJob(server, false, 'enter', playerKey(p))
+    stepBuild(server)   // 첫 분량 즉시 처리 — 나머지는 틱 분할
+    reply(ctx, '§5[삼두 흑요석 드래곤] §f전용 흑요석 아레나 「흑요석 투기장」을 생성하는 중입니다… (r=' + ARENA.r + ' · 지름 ' + (ARENA.r * 2) + ' · 약 1초)')
+    reply(ctx, '§7 · 생성이 끝나면 남쪽 입장 지점으로 이동하고 아레나 정중앙에 드래곤 1마리가 깨어납니다.')
+    return 1
+  }
+  function doEnter(ctx) {
+    var server = cmdServer(ctx)
+    var p = cmdSource(ctx)
+    if (!server || !p) { reply(ctx, '§c[드래곤] 플레이어만 사용할 수 있습니다.'); return 0 }
+    return enterFromCommand(ctx, server, p)
+  }
+  function doLeave(ctx) {
+    var server = cmdServer(ctx)
+    var p = cmdSource(ctx)
+    if (!server || !p) { reply(ctx, '§c[드래곤] 플레이어만 사용할 수 있습니다.'); return 0 }
+    return leaveArena(server, p) ? 1 : 0
+  }
+  function doRebuild(ctx) {
+    var server = cmdServer(ctx)
+    var p = cmdSource(ctx)
+    if (!server) return 0
+    if (BUILD) { reply(ctx, '§e[드래곤] 이미 아레나를 생성/재생성하는 중입니다 — 잠시 후 다시 시도하세요.'); return 0 }
+    var level = null
+    try { level = server.getLevel(ARENA_DIM) } catch (eLv) { level = null }
+    var removed = 0
+    if (level) {
+      var old = arenaDragons(level)
+      for (var i = 0; i < old.length; i++) {
+        try { old[i].discard(); removed++ } catch (eD) {}
+      }
+    }
+    try { server.persistentData.putString(ARENA_KEY, '0') } catch (ePk) {}
+    if (p && inArena(p)) queuePendingEnter(p, true)
+    startBuildJob(server, true, 'rebuild', p ? playerKey(p) : '')
+    stepBuild(server)
+    reply(ctx, '§5[삼두 흑요석 드래곤] §f아레나 재생성 시작 — 기존 드래곤 ' + removed + '마리 제거 · 강제 리빌드 중(r=' + ARENA.r + ' · 지름 ' + (ARENA.r * 2) + ' · 약 1초)…')
+    return 1
+  }
+
+  // ── 틱: 아레나 빌드 작업 진행 ──────────────────────────────────
+  try {
+    ServerEvents.tick(function (event) {
+      var server = null
+      try { server = event.server } catch (e0) { server = null }
+      if (!server) return
+      if (!BUILD) return
+      try { stepBuild(server) } catch (eBuild) { warnOnce('build_tick', eBuild) }
+    })
+  } catch (eRegTick) { console.error(TAG + ' ServerEvents.tick 등록 실패: ' + eRegTick) }
+
   // ── 명령어 등록 ───────────────────────────────────────────────
   try {
     ServerEvents.commandRegistry(function (event) {
@@ -354,6 +842,10 @@
       function opReq(source) { return source.hasPermission(2) }
       function usage(ctx) {
         reply(ctx, '§5[삼두 흑요석 드래곤] §fOP 테스트 명령어')
+        reply(ctx, '§7  /드래곤 입장  §8— 전용 흑요석 아레나(r=' + ARENA.r + ' · 지름 ' + (ARENA.r * 2) + ') 남쪽 입장 · 중앙 드래곤 1마리(중복 소환 금지)')
+        reply(ctx, '§7  /rrpg보스 입장 드래곤  §8— 같은 아레나 입장 (/rrpg보스 입장 기사 = 균사체 포자 군주)')
+        reply(ctx, '§7  /드래곤 퇴장 | /드래곤 나가기  §8— 입장 전 위치로 복귀 (/RRPG보스 나가기도 동일)')
+        reply(ctx, '§7  /드래곤 재생성  §8— 아레나 강제 리빌드 + 드래곤 초기화(1마리 재소환)')
         reply(ctx, '§7  /드래곤 소환 [거리 ' + MIN_DIST + '~' + MAX_DIST + ']  §8— 바라보는 방향 거리(기본 ' + DEFAULT_DIST + ') 블록 앞에 소환')
         reply(ctx, '§7  /드래곤 제거 [전체]  §8— 이 차원(전체 = 모든 차원)의 드래곤 제거')
         reply(ctx, '§7  /드래곤 정보  §8— 드래곤 수 · 체력/방어/위치/대상/포격 쿨')
@@ -365,6 +857,26 @@
       var root = C.literal('드래곤')
       root.requires(opReq)
       root.executes(usage)
+
+      var enterNode = C.literal('입장')
+      enterNode.requires(opReq)
+      enterNode.executes(function (ctx) { return doEnter(ctx) })
+      root.then(enterNode)
+
+      var leaveNode = C.literal('퇴장')
+      leaveNode.requires(opReq)
+      leaveNode.executes(function (ctx) { return doLeave(ctx) })
+      root.then(leaveNode)
+
+      var quitNode = C.literal('나가기')
+      quitNode.requires(opReq)
+      quitNode.executes(function (ctx) { return doLeave(ctx) })
+      root.then(quitNode)
+
+      var rebuildNode = C.literal('재생성')
+      rebuildNode.requires(opReq)
+      rebuildNode.executes(function (ctx) { return doRebuild(ctx) })
+      root.then(rebuildNode)
 
       var summonNode = C.literal('소환')
       summonNode.requires(opReq)
@@ -402,5 +914,31 @@
     console.error(TAG + ' 명령어 등록 실패: ' + eRegCmd)
   }
 
-  console.info(TAG + ' 로드 완료 — OP 테스트 명령어 /드래곤 소환·제거·정보·포격 · /드래곤소환 · ' + MOB_ID + ' (보스방 포탈 없음)')
+  // ── QA · /RRPG보스 연결 다리 (기존 global.RpgBossSpore 객체의 속성만 채운다) ──
+  var API = {
+    ARENA: ARENA,
+    arenaDragons: arenaDragons,
+    arenaReady: arenaReady,
+    isArenaBuilt: isArenaBuilt,
+    ensureArena: ensureArena,
+    inArena: inArena,
+    enterFromCommand: enterFromCommand,
+    enterArrive: enterArrive,
+    leave: leaveArena,
+    captureEntryPos: captureEntryPos,
+    stepTick: stepBuild,
+    buildState: function () { return BUILD },
+    pendingEnter: function () { return PENDING_ENTER },
+    entryPos: function () { return ENTRY_POS },
+    spawnDragonAtCenterIfNone: spawnDragonAtCenterIfNone,
+    blockIdAt: blockIdAt,
+    arenaKey: ARENA_KEY
+  }
+  try {
+    var bridge = (typeof global !== 'undefined' && global) ? global.RpgBossSpore : null
+    if (bridge) bridge.dragon = API
+  } catch (eBr) { warnOnce('bridge', eBr) }
+
+  console.info(TAG + ' 로드 완료 — OP 테스트 명령어 /드래곤 입장·퇴장·나가기·재생성·소환·제거·정보·포격 · /드래곤소환 · ' +
+    '전용 흑요석 아레나 ' + ARENA_DIM + ' (' + ARENA.x + ',' + ARENA.y + ',' + ARENA.z + ' · r=' + ARENA.r + ' · 지름 ' + (ARENA.r * 2) + ' · 포탈 0) · ' + MOB_ID)
 })()
