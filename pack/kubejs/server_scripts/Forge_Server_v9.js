@@ -3644,7 +3644,6 @@
       delete MG_TOKEN[key]
       delete MG_CONFIRM[key]
       delete RATE[key]
-      delete NJ.cache[key]
       delete lastBlock[key]
     }))
   } catch (eLogin) {

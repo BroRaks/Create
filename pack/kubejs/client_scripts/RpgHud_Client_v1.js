@@ -24,9 +24,9 @@
 //          MP(맑은 블루 · 저마나 보라 · 사용 번쩍임), EXP(얇은 골드/화이트 띠 · 'EXP 현재 / 필요' · % · 만렙 MAX)
 //          라벨·수치는 바 위쪽에 깔끔하게(라벨 왼쪽 · 수치 오른쪽 끝 정렬)
 //      · 아래 줄 오른쪽: 전용 포션 2칸 — [1] HP · [2] MP (프레임 선 없는 떠 있는 플라스크 · 개수 ×N · 쿨타임 덮개/초/게이지)
-//      · 포션 바로 위: 회피기 쿨타임 아이콘 2칸 — 「스텝」 · 「Alt(구르기)」(dodge_step/roll · _dim 64×64)
+//      · 포션 [2] MP 바로 위: 회피기(스텝·구르기 공유) 쿨타임 아이콘 1칸 — dodge_step/_dim 64×64 (글씨 라벨 없음)
 //          실루엣 자체가 마스크(어두운 빈 실루엣 위에 밝은 실루엣을 아래→위 부분 UV blit로 0→1 채움) ·
-//          준비 100% + 쿨 종료 순간 1회 은은한 플래시 · 남은 초(0.1)는 시작한 아이콘 하단에만
+//          준비 100% + 쿨 종료 순간 1회 은은한 플래시 · 남은 초(0.1)는 아이콘 하단 안쪽에만
 //          상태는 RpgSkill.combatMotionClient.getDodgeCooldown(now) 읽기 전용(공유 쿨 · 도적 +20% 반영)
 //   ※ 기존 RpgSkill_Client_v1.js 의 마나 바는 이 파일로 통합했다(중복 표시 없음).
 //   ※ 새 단축키는 없다. 생활 월드에서는 HUD 자체를 그리지 않는다.
@@ -463,14 +463,13 @@
     skillTile: 'v5_skill_tile.png', panelShadow: 'v5_shadow_panel.png',
     potionHp: 'v5_potion_hp.png', potionMp: 'v5_potion_mp.png',
     icons: 'icons_skills.png', misc: 'icons_misc.png',
-    dodgeStep: 'dodge_step.png', dodgeStepDim: 'dodge_step_dim.png',
-    dodgeRoll: 'dodge_roll.png', dodgeRollDim: 'dodge_roll_dim.png'
+    dodgeStep: 'dodge_step.png', dodgeStepDim: 'dodge_step_dim.png'
   }
   var TEX_PX = {
     skillTile: [208, 208], panelShadow: [1144, 132],
     potionHp: [176, 176], potionMp: [176, 176],
     icons: [384, 192], misc: [128, 32],
-    dodgeStep: [64, 64], dodgeStepDim: [64, 64], dodgeRoll: [64, 64], dodgeRollDim: [64, 64]
+    dodgeStep: [64, 64], dodgeStepDim: [64, 64]
   }
   var texRLs = {}
   var texOK = {}
@@ -1063,12 +1062,12 @@
   var POT2_X_D = 508
   var POT_W_D = 52
   var POT_Y_D = 76
-  // 2026-12-24 회피기 쿨타임 아이콘 — 포션 [1]HP · [2]MP 바로 위 · 각 포션 열 가운데 정렬 (설계 단위)
+  // 2026-12-24 회피기 쿨타임 아이콘 1칸 — 포션 [2] MP 바로 위 · MP 포션 열 가운데 정렬 (설계 단위)
+  //   형락님: "구르기 모양은 지우고 스탭모양 하나만 두자" · "가운데말고 마나포션 위에다가" · "글씨는 적지마"
   //   아이콘 34 (480×270 15px · 640×360 20px · 960×540 30px) · y0+25 .. y0+59 (스킬 타일 줄과 같은 높이)
-  //   키 라벨은 아이콘 바로 아래(y0+59+2.4) → 글자 바닥 y0+66.6 · 포션 [1] 라벨 윗선 y0+80.4 → 13.8 설계 여유
+  //   글씨 라벨 없음 — 남은 초(0.1)만 아이콘 하단 안쪽에 표시 · 포션 [2] 라벨 윗선 y0+80.4 → 21.4 설계 여유
   var DODGE_ICON_D = 34
   var DODGE_TOP_D = 25
-  var DODGE_LABEL_GAP_D = 2.4
   var DODGE_FLASH_MS = 280
   var DODGE_TEX_PX = 64
   var SHADOW_X_D = -6
@@ -1217,12 +1216,12 @@
     fillRect(g, kx + 1, ky + 1, kw - 2, kh - 2, (0xFF211810 | 0))
     drawScaledAt(g, font, kt, kx + kw / 2, ky + Math.round((kh - 8 * kk) / 2), C.cream, true, kk, 'c', kw - Math.round(2 * s))
   }
-  // ── 회피기(스텝·구르기) 쿨타임 아이콘 — 포션 [1]HP · [2]MP 바로 위 ─────────
+  // ── 회피기(스텝·구르기 공유) 쿨타임 아이콘 1칸 — 포션 [2] MP 바로 위 ─────────
   //   · 상태는 읽기 전용 — RpgSkill.combatMotionClient.getDodgeCooldown(now) (RpgCombatMotion_Client_v1 · 로직/밸런스 변경 0)
-  //     스텝/구르기는 공유 쿨타임(스텝 1000ms · 구르기 1400ms · 도적 +20% → 833 / 1167ms)이라 두 아이콘이 같은 진행도로 찬다.
+  //     스텝/구르기는 공유 쿨타임(스텝 1000ms · 구르기 1400ms · 도적 +20% → 833 / 1167ms)이라 이 한 칸이 그 진행도로 찬다.
   //   · 사람 실루엣 자체가 마스크 — 어두운 빈 실루엣(_dim) 위에 밝은 실루엣 PNG 의 아랫부분만 잘라(부분 UV blit)
   //     아래→위로 채운다(진행도 0→1). 준비 완료면 밝은 실루엣 100% + 쿨 종료 순간 1회 은은한 밝기 플래시.
-  //   · 남은 초(0.1)는 그 쿨타임을 시작한 아이콘의 하단 안쪽에만 작게 표시한다(실루엣 시선 방해 최소).
+  //   · 글씨 라벨(스텝/Alt) 없음 — 남은 초(0.1)만 아이콘 하단 안쪽에 작게 표시한다(실루엣 시선 방해 최소).
   var dodgeFlashUntil = 0
   var dodgeWasActive = false
   var dodgeLastStartedAt = 0
@@ -1251,7 +1250,7 @@
     }
     dodgeCdSnap = cd || { active: false, kind: '', startedAt: 0, cdMs: 0, remainMs: 0, remainSec: 0, progress: 1, stepReady: true, rollReady: true, upgradeOpen: false }
   }
-  function drawDodgeIcon(g, font, cx, topY, s, texLight, texDim, cooling, progress, remainMs, showSec, flashA, labelTxt, labelCol) {
+  function drawDodgeIcon(g, font, cx, topY, s, texLight, texDim, cooling, progress, remainMs, flashA) {
     var size = Math.max(4, Math.round(DODGE_ICON_D * s))
     var x = Math.round(cx - size / 2)
     var y = Math.round(topY)
@@ -1278,30 +1277,25 @@
     }
     // 3) 쿨 종료 순간 1회 은은한 밝기 플래시
     if (flashA > 0) fillChamfer(g, x, y, size, size, rad0, withAlpha(0xFFFFFF, flashA))
-    // 4) 남은 초 — 아이콘 하단 안쪽에 작고 또렷하게
-    if (cooling && showSec) {
+    // 4) 남은 초 — 아이콘 하단 안쪽에 작고 또렷하게 (글씨 라벨 없음)
+    if (cooling) {
       var secTxt = (Math.ceil(remainMs / 100) / 10).toFixed(1)
       v5Text(g, font, secTxt, cx, y + size - Math.round(7.1 * s), 6.6, s, V5.goldHi, true, 'c', size - Math.round(2 * s))
     }
-    // 5) 키 라벨 — 아이콘 바로 아래
-    v5Text(g, font, labelTxt, cx, y + size + Math.round(DODGE_LABEL_GAP_D * s), 7.0, s, labelCol, true, 'c', Math.round(40 * s))
   }
   function drawDodgeCooldown(g, font, x0, y0, s, now) {
     refreshDodgeSnap(now)
     var cd = dodgeCdSnap
     if (!cd) return
     var top = y0 + Math.round(DODGE_TOP_D * s)
-    var cxStep = x0 + Math.round((POT1_X_D + POT_W_D / 2) * s)
-    var cxRoll = x0 + Math.round((POT2_X_D + POT_W_D / 2) * s)
+    // [2] MP 마나포션 열 가운데 정렬 (POT2_X_D 508 + POT_W_D/2 26 = 534)
+    var cx = x0 + Math.round((POT2_X_D + POT_W_D / 2) * s)
     var cooling = !!cd.active
     var prog = clamp01(cd.progress)
     var remain = Math.max(0, cd.remainMs)
     var flashLeft = dodgeFlashUntil - now
     var flashA = flashLeft > 0 ? Math.round(92 * clamp01(flashLeft / DODGE_FLASH_MS)) : 0
-    var kind = String(cd.kind || '')
-    var labCol = cooling ? (0xFF9AA4B5 | 0) : V5.keyHi
-    drawDodgeIcon(g, font, cxStep, top, s, 'dodgeStep', 'dodgeStepDim', cooling, prog, remain, kind === 'step', flashA, '스텝', labCol)
-    drawDodgeIcon(g, font, cxRoll, top, s, 'dodgeRoll', 'dodgeRollDim', cooling, prog, remain, kind === 'roll', flashA, 'Alt', labCol)
+    drawDodgeIcon(g, font, cx, top, s, 'dodgeStep', 'dodgeStepDim', cooling, prog, remain, flashA)
   }
   function drawPotionCells(g, font, x, y, w, h, s, now) {
     var p = potionSnap
@@ -1768,7 +1762,7 @@
     }
     // 2) 위 줄 — 떠 있는 스킬 5칸 (직업 없으면 생략)
     if (snap.view) drawV5SkillBar(g, font, w, x0, y0, s, now, snap.view, snap.st)
-    // 2.5) 포션 위 — 회피기(스텝·구르기) 쿨타임 아이콘 2칸
+    // 2.5) 포션 [2] MP 위 — 회피기(스텝·구르기 공유) 쿨타임 아이콘 1칸
     drawDodgeCooldown(g, font, x0, y0, s, now)
     // 3) 아래 줄 — 레벨(아이콘 없음)
     drawV5Level(g, font, x0, y0, s, snap.st.level)
