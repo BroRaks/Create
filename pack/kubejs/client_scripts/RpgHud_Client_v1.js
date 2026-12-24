@@ -24,6 +24,10 @@
 //          MP(맑은 블루 · 저마나 보라 · 사용 번쩍임), EXP(얇은 골드/화이트 띠 · 'EXP 현재 / 필요' · % · 만렙 MAX)
 //          라벨·수치는 바 위쪽에 깔끔하게(라벨 왼쪽 · 수치 오른쪽 끝 정렬)
 //      · 아래 줄 오른쪽: 전용 포션 2칸 — [1] HP · [2] MP (프레임 선 없는 떠 있는 플라스크 · 개수 ×N · 쿨타임 덮개/초/게이지)
+//      · 포션 바로 위: 회피기 쿨타임 아이콘 2칸 — 「스텝」 · 「Alt(구르기)」(dodge_step/roll · _dim 64×64)
+//          실루엣 자체가 마스크(어두운 빈 실루엣 위에 밝은 실루엣을 아래→위 부분 UV blit로 0→1 채움) ·
+//          준비 100% + 쿨 종료 순간 1회 은은한 플래시 · 남은 초(0.1)는 시작한 아이콘 하단에만
+//          상태는 RpgSkill.combatMotionClient.getDodgeCooldown(now) 읽기 전용(공유 쿨 · 도적 +20% 반영)
 //   ※ 기존 RpgSkill_Client_v1.js 의 마나 바는 이 파일로 통합했다(중복 표시 없음).
 //   ※ 새 단축키는 없다. 생활 월드에서는 HUD 자체를 그리지 않는다.
 //   ※ GUI 스케일(1080p GUI 2·3·4 · 창모드)에 따라 HUD 크기를 비례 보정해
@@ -226,6 +230,10 @@
         hitFlashUntil = 0
         lastMana = -1
         manaFlashUntil = 0
+        dodgeFlashUntil = 0
+        dodgeWasActive = false
+        dodgeLastStartedAt = 0
+        dodgeCdSnap = null
       })
     }
   } catch (eReg3) {}
@@ -454,12 +462,15 @@
   var TEX_FILE = {
     skillTile: 'v5_skill_tile.png', panelShadow: 'v5_shadow_panel.png',
     potionHp: 'v5_potion_hp.png', potionMp: 'v5_potion_mp.png',
-    icons: 'icons_skills.png', misc: 'icons_misc.png'
+    icons: 'icons_skills.png', misc: 'icons_misc.png',
+    dodgeStep: 'dodge_step.png', dodgeStepDim: 'dodge_step_dim.png',
+    dodgeRoll: 'dodge_roll.png', dodgeRollDim: 'dodge_roll_dim.png'
   }
   var TEX_PX = {
     skillTile: [208, 208], panelShadow: [1144, 132],
     potionHp: [176, 176], potionMp: [176, 176],
-    icons: [384, 192], misc: [128, 32]
+    icons: [384, 192], misc: [128, 32],
+    dodgeStep: [64, 64], dodgeStepDim: [64, 64], dodgeRoll: [64, 64], dodgeRollDim: [64, 64]
   }
   var texRLs = {}
   var texOK = {}
@@ -1052,6 +1063,14 @@
   var POT2_X_D = 508
   var POT_W_D = 52
   var POT_Y_D = 76
+  // 2026-12-24 회피기 쿨타임 아이콘 — 포션 [1]HP · [2]MP 바로 위 · 각 포션 열 가운데 정렬 (설계 단위)
+  //   아이콘 34 (480×270 15px · 640×360 20px · 960×540 30px) · y0+25 .. y0+59 (스킬 타일 줄과 같은 높이)
+  //   키 라벨은 아이콘 바로 아래(y0+59+2.4) → 글자 바닥 y0+66.6 · 포션 [1] 라벨 윗선 y0+80.4 → 13.8 설계 여유
+  var DODGE_ICON_D = 34
+  var DODGE_TOP_D = 25
+  var DODGE_LABEL_GAP_D = 2.4
+  var DODGE_FLASH_MS = 280
+  var DODGE_TEX_PX = 64
   var SHADOW_X_D = -6
   var SHADOW_Y_D = 68
   var SHADOW_W_D = 572
@@ -1197,6 +1216,92 @@
     fillRect(g, kx, ky, kw, kh, C.bronze)
     fillRect(g, kx + 1, ky + 1, kw - 2, kh - 2, (0xFF211810 | 0))
     drawScaledAt(g, font, kt, kx + kw / 2, ky + Math.round((kh - 8 * kk) / 2), C.cream, true, kk, 'c', kw - Math.round(2 * s))
+  }
+  // ── 회피기(스텝·구르기) 쿨타임 아이콘 — 포션 [1]HP · [2]MP 바로 위 ─────────
+  //   · 상태는 읽기 전용 — RpgSkill.combatMotionClient.getDodgeCooldown(now) (RpgCombatMotion_Client_v1 · 로직/밸런스 변경 0)
+  //     스텝/구르기는 공유 쿨타임(스텝 1000ms · 구르기 1400ms · 도적 +20% → 833 / 1167ms)이라 두 아이콘이 같은 진행도로 찬다.
+  //   · 사람 실루엣 자체가 마스크 — 어두운 빈 실루엣(_dim) 위에 밝은 실루엣 PNG 의 아랫부분만 잘라(부분 UV blit)
+  //     아래→위로 채운다(진행도 0→1). 준비 완료면 밝은 실루엣 100% + 쿨 종료 순간 1회 은은한 밝기 플래시.
+  //   · 남은 초(0.1)는 그 쿨타임을 시작한 아이콘의 하단 안쪽에만 작게 표시한다(실루엣 시선 방해 최소).
+  var dodgeFlashUntil = 0
+  var dodgeWasActive = false
+  var dodgeLastStartedAt = 0
+  var dodgeCdSnap = null
+  function dodgeCdApi() {
+    var SK = S
+    if (!SK) { try { SK = (typeof global !== 'undefined' && global) ? global.RpgSkill : null } catch (e0) { SK = null } }
+    if (!SK) return null
+    var api = null
+    try { api = SK.combatMotionClient } catch (e1) { api = null }
+    if (!api) return null
+    return (typeof api.getDodgeCooldown === 'function') ? api : null
+  }
+  function refreshDodgeSnap(now) {
+    var api = dodgeCdApi()
+    var cd = null
+    if (api) { try { cd = api.getDodgeCooldown(now) } catch (e0) { cd = null } }
+    var active = !!(cd && cd.active)
+    if (active) {
+      dodgeWasActive = true
+      dodgeLastStartedAt = Number(cd.startedAt) || 0
+    } else if (dodgeWasActive) {
+      dodgeWasActive = false
+      // 차원 이동·로그아웃으로 상태가 비운 것(startedAt 0)은 쿨 종료 플래시가 아니다
+      if (cd && Number(cd.startedAt) > 0 && Number(cd.startedAt) === dodgeLastStartedAt) dodgeFlashUntil = now + DODGE_FLASH_MS
+    }
+    dodgeCdSnap = cd || { active: false, kind: '', startedAt: 0, cdMs: 0, remainMs: 0, remainSec: 0, progress: 1, stepReady: true, rollReady: true, upgradeOpen: false }
+  }
+  function drawDodgeIcon(g, font, cx, topY, s, texLight, texDim, cooling, progress, remainMs, showSec, flashA, labelTxt, labelCol) {
+    var size = Math.max(4, Math.round(DODGE_ICON_D * s))
+    var x = Math.round(cx - size / 2)
+    var y = Math.round(topY)
+    var rad0 = Math.max(1, Math.round(7.3 * s))    // 텍스처 타일 모서리 반지름(64px 중 13px)과 일치 — 플래시 오버레이용
+    var inset = Math.max(1, Math.round(3 * s))
+    // 1) 배경 레이어 — 어두운 빈 실루엣 타일
+    var hasDim = blitFull(g, texDim, x, y, size, size)
+    if (!hasDim) fillChamfer(g, x, y, size, size, rad0, V5.tileFallback)
+    var cutPx = Math.round(DODGE_TEX_PX * clamp01(progress))
+    if (cutPx < 0) cutPx = 0
+    if (cutPx > DODGE_TEX_PX) cutPx = DODGE_TEX_PX
+    if (!cooling) {
+      // 2a) 준비 완료 — 실루엣 전체가 밝은 색으로 꽉 참
+      if (!blitFull(g, texLight, x, y, size, size) && !hasDim) fillChamfer(g, x + inset, y + inset, size - inset * 2, size - inset * 2, Math.max(1, rad0 - inset), (0xFFE6F2FA | 0))
+    } else {
+      // 2b) 쿨 중 — 밝은 실루엣의 아랫부분(진행도)만 잘라 아래→위로 채움 (부분 UV blit, scissor 불필요)
+      var destH = Math.round(cutPx * size / DODGE_TEX_PX)
+      if (cutPx >= 1 && destH >= 1) {
+        var cutY = y + size - destH
+        if (!blitUV(g, texLight, x, cutY, size, destH, 0, DODGE_TEX_PX - cutPx, DODGE_TEX_PX, cutPx) && !hasDim) {
+          fillRect(g, x + inset, cutY, size - inset * 2, Math.max(1, destH - inset), (0xFFB8DCF2 | 0))
+        }
+      }
+    }
+    // 3) 쿨 종료 순간 1회 은은한 밝기 플래시
+    if (flashA > 0) fillChamfer(g, x, y, size, size, rad0, withAlpha(0xFFFFFF, flashA))
+    // 4) 남은 초 — 아이콘 하단 안쪽에 작고 또렷하게
+    if (cooling && showSec) {
+      var secTxt = (Math.ceil(remainMs / 100) / 10).toFixed(1)
+      v5Text(g, font, secTxt, cx, y + size - Math.round(7.1 * s), 6.6, s, V5.goldHi, true, 'c', size - Math.round(2 * s))
+    }
+    // 5) 키 라벨 — 아이콘 바로 아래
+    v5Text(g, font, labelTxt, cx, y + size + Math.round(DODGE_LABEL_GAP_D * s), 7.0, s, labelCol, true, 'c', Math.round(40 * s))
+  }
+  function drawDodgeCooldown(g, font, x0, y0, s, now) {
+    refreshDodgeSnap(now)
+    var cd = dodgeCdSnap
+    if (!cd) return
+    var top = y0 + Math.round(DODGE_TOP_D * s)
+    var cxStep = x0 + Math.round((POT1_X_D + POT_W_D / 2) * s)
+    var cxRoll = x0 + Math.round((POT2_X_D + POT_W_D / 2) * s)
+    var cooling = !!cd.active
+    var prog = clamp01(cd.progress)
+    var remain = Math.max(0, cd.remainMs)
+    var flashLeft = dodgeFlashUntil - now
+    var flashA = flashLeft > 0 ? Math.round(92 * clamp01(flashLeft / DODGE_FLASH_MS)) : 0
+    var kind = String(cd.kind || '')
+    var labCol = cooling ? (0xFF9AA4B5 | 0) : V5.keyHi
+    drawDodgeIcon(g, font, cxStep, top, s, 'dodgeStep', 'dodgeStepDim', cooling, prog, remain, kind === 'step', flashA, '스텝', labCol)
+    drawDodgeIcon(g, font, cxRoll, top, s, 'dodgeRoll', 'dodgeRollDim', cooling, prog, remain, kind === 'roll', flashA, 'Alt', labCol)
   }
   function drawPotionCells(g, font, x, y, w, h, s, now) {
     var p = potionSnap
@@ -1663,6 +1768,8 @@
     }
     // 2) 위 줄 — 떠 있는 스킬 5칸 (직업 없으면 생략)
     if (snap.view) drawV5SkillBar(g, font, w, x0, y0, s, now, snap.view, snap.st)
+    // 2.5) 포션 위 — 회피기(스텝·구르기) 쿨타임 아이콘 2칸
+    drawDodgeCooldown(g, font, x0, y0, s, now)
     // 3) 아래 줄 — 레벨(아이콘 없음)
     drawV5Level(g, font, x0, y0, s, snap.st.level)
     // 4) 아래 줄 — 얇은 HP · MP · EXP 바

@@ -197,6 +197,7 @@
   var stepLastTapMs = { up: -999999, down: -999999, left: -999999, right: -999999 }
   var dodgeSentAt = 0
   var dodgeSentKind = ''
+  var dodgeSentCd = 0            // 그 회피를 쓰기 시작한 시점의 공유 쿨타임(ms) — 도적 패시브 반영 값으로 고정(서버 st.dodgeCooldownMs 와 같음)
   // 클라이언트 로컬 회피 추진 상태 (ms 시계 · LocalPlayer 전용)
   var localMoveActive = false
   var localMoveStartMs = 0
@@ -227,6 +228,7 @@
     stepLastTapMs.up = -999999; stepLastTapMs.down = -999999; stepLastTapMs.left = -999999; stepLastTapMs.right = -999999
     dodgeSentAt = 0
     dodgeSentKind = ''
+    dodgeSentCd = 0
     localPredAt = 0
     localPredKind = -1
     localPredDir = -1
@@ -300,6 +302,52 @@
   /** WASD 입력 + yaw → 4방향(dir 0 앞·1 뒤·2 좌·3 우)과 단위 방향 벡터(dx, dz). 무입력은 앞. */
   function resolveDodgeDir(up, down, left, right, yawDeg) {
     return dirVecFor(resolveDodgeDirCode(up, down, left, right), yawDeg)
+  }
+  /** 읽기 전용 — 지금 공유 회피 쿨타임 상태(스텝·구르기 공용). HUD 아이콘(RpgHud_Client_v1)이 그대로 읽는다.
+   *  · active   : 공유 쿨타임 진행 중(둘 다 잠김 — 단, 스텝 직후 320ms 승격 창에는 rollReady=true)
+   *  · kind     : 그 쿨타임을 시작한 회피('step'|'roll') · startedAt / cdMs / remainMs / progress(0→1 경과 비율)
+   *  · stepCdMs / rollCdMs : 도적 패시브(+20%) 반영한 각 회피의 총 쿨타임 */
+  function getDodgeCooldown(nowRaw) {
+    var now = (nowRaw === undefined || nowRaw === null) ? Date.now() : Number(nowRaw)
+    if (!isFinite(now)) now = Date.now()
+    var bonus = dodgeRechargeBonus()
+    var stepCd = dodgeCooldownOf('step', bonus)
+    var rollCd = dodgeCooldownOf('roll', bonus)
+    var kind = dodgeSentKind
+    var total = 0
+    var elapsed = 0
+    var remain = 0
+    var active = false
+    var progress = 1
+    var upgrade = false
+    if (dodgeSentAt > 0 && kind) {
+      total = dodgeSentCd > 0 ? dodgeSentCd : dodgeCooldownOf(kind, bonus)
+      elapsed = now - dodgeSentAt
+      if (elapsed < 0) elapsed = 0
+      remain = total - elapsed
+      if (remain < 0) remain = 0
+      active = remain > 0
+      progress = total > 0 ? elapsed / total : 1
+      if (progress < 0) progress = 0
+      if (progress > 1) progress = 1
+      upgrade = active && kind === 'step' && elapsed <= DODGE_UPGRADE_WINDOW_MS
+    }
+    return {
+      active: active,
+      kind: active ? kind : '',
+      startedAt: dodgeSentAt,
+      cdMs: total,
+      remainMs: remain,
+      remainSec: remain / 1000,
+      elapsedMs: active ? elapsed : 0,
+      progress: progress,
+      stepCdMs: stepCd,
+      rollCdMs: rollCd,
+      rogueBonus: bonus,
+      upgradeOpen: upgrade,
+      stepReady: !active,
+      rollReady: !active || upgrade
+    }
   }
   /** 도적 패시브 — 클라의 마지막 rpg:state 직업(RpgLevel.cli.state().job)이 rogue 면 +0.20. */
   function selfJobId() {
@@ -401,6 +449,7 @@
     if (!sent) return false
     dodgeSentAt = now
     dodgeSentKind = kind
+    dodgeSentCd = dodgeCooldownOf(kind)
     localPredAt = now
     localPredKind = kindNum
     localPredDir = r.dir
@@ -713,7 +762,8 @@
     selfJobId: function () { return selfJobId() },
     dodgeCooldownOf: function (kind, bonus) { return dodgeCooldownOf(kind, bonus) },
     resolveDodgeDir: function (up, down, left, right, yaw) { return resolveDodgeDir(up, down, left, right, yaw) },
-    dodgeSent: function () { return { at: dodgeSentAt, kind: dodgeSentKind } },
+    dodgeSent: function () { return { at: dodgeSentAt, kind: dodgeSentKind, cd: dodgeSentCd } },
+    getDodgeCooldown: function (now) { return getDodgeCooldown(now) },
     localMove: function () { return { active: localMoveActive, kind: localMoveKind, startAt: localMoveStartMs, durMs: localMoveDurMs, speed: localMoveSpeed, dx: localMoveDx, dz: localMoveDz, ticks: localMoveTicks } },
     poll: function () { onClientTick() },
     recv: function (event) { onMotionPacket(event) },
