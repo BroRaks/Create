@@ -144,7 +144,7 @@ NeoForge 1.21.1 / KubeJS 2101.7.2 기준. 2026-12-22 형락님 요청
   - RRPG 진입: 모디파이어 적용 + `rpg:gear` 전송
   - 생활 복귀: `raks:gear_atk/armor/tough/kb` 전부 제거 + `inRrpg=0` 전송
 - 클라 `RpgGearStats.cli.defense()` → HUD 방어 칩 · 능력치 탭 방어력 · 툴팁 합계에 사용.
-- 데미지 숫자(`RpgDamagePop`)·허수아비·보스 미터는 실제 최종 피해(Post)를 읽으므로 RRPG 경감이 그대로 반영된다.
+- 데미지 숫자(`RpgDamageNum`)·허수아비·보스 미터는 실제 최종 피해(Post)를 읽으므로 RRPG 경감이 그대로 반영된다.
 - `rpg:gear` 의 `def`·`dr`·`kb` 는 레벨 미달 바닐라 방어구를 이미 제외한 값이다.
 
 ## 툴팁 (2026-12-24 공격력·방어력 통일)

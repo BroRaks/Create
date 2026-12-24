@@ -97,7 +97,7 @@
 | `server_scripts/RpgLevel_Server_v1.js` · `client_scripts/RpgLevel_Client_v1.js` | `rpg:state` 에 `adv` · `advUnlocked` · `bossCleared` 추가 · `shaman`→`mage` 정규화 |
 | `server_scripts/RpgCombatHud_Server_v1.js` · `client_scripts/RpgHud_Client_v1.js` · `client_scripts/SkillTab_Client_v1.js` | 전직 이름 라벨 · 도사 트리 제거 · 마도서→성직자 트리 · 옛 마도서 단축키 이관 |
 | `client_scripts/Menu_Client_v1.js` | 직업 카드 4종 · 능력치 탭 전직 줄 · 전직 8종 창(`advance`) |
-| `server_scripts/RpgSkillTier_Server_v1.js` · `RpgSkillFx_Server_v1.js` · `RpgDamagePop_Server_v1.js` · `RpgWeaponFx_Server_v1.js` · `RpgMageCast_Server_v1.js` | `shaman`→`mage` 정규화(옛 데이터 호환) |
+| `server_scripts/RpgSkillTier_Server_v1.js` · `RpgSkillFx_Server_v1.js` · `RpgDamageNum_Server_v1.js` · `RpgWeaponFx_Server_v1.js` · `RpgMageCast_Server_v1.js` | `shaman`→`mage` 정규화(옛 데이터 호환) |
 | `startup_scripts/RpgShamanStyle_Shared_v1.js` | **삭제** |
 
 ## QA

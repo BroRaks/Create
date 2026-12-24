@@ -1853,7 +1853,7 @@
     fxFlash(player, { x: x, y: y - 1.0, z: z }, PAL.gold, PAL.crimson, 0.12, 140, 1.2, 'crit', VFX_RADIUS)
   }
 
-  // RpgDamagePop_Server_v1.js 가 일반/치명타 피해를 분류한 뒤 부른다 (스킬 피해는 부르지 않음)
+  // RpgDamageNum_Server_v1.js 가 일반/치명타 피해를 분류한 뒤 부른다 (스킬 피해는 부르지 않음)
   function combat(player, info) {
     if (!player || !info) return
     if (entityDimId(player) !== DIM) return

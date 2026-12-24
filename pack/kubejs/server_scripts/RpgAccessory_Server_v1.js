@@ -323,7 +323,7 @@
     try { event.damage = Number(value); return true } catch (e2) {}
     return false
   }
-  // 2026-12-24: 치명타! 액션바 문구 제거(형락님) — 대신 RpgDamagePop_Server 가 같은 타격을 치명타로 분류해
+  // 2026-12-24: 치명타! 액션바 문구 제거(형락님) — 대신 RpgDamageNum_Server 가 같은 타격을 치명타로 분류해
   //   RpgSkillFx 의 치명타 이펙트(황금/주황 스파크 버스트 + 충격 링 + 치명타 사운드)를 띄운다.
   //   → 여기서는 그 표시를 위해 대상id|공격자uuid 키를 S.srv.critMarks 에 남긴다.
   function entityIdNumOf(ent) {
@@ -380,7 +380,7 @@
       var mult = CRIT_MULT + (eff ? Number(eff.critDmg) || 0 : 0)
       if (mult > 3.0) mult = 3.0
       setDamagePre(event, dmg * mult)
-      // 문구 없음 — 치명타 표시는 RpgDamagePop → RpgSkillFx.combat(crit) 이 스파크·링·사운드로 그린다
+      // 문구 없음 — 치명타 표시는 RpgDamageNum(보라 픽셀 숫자) + RpgSkillFx.combat(crit) 스파크·링·사운드가 그린다
       markCrit(target, uid)
     }
   }
