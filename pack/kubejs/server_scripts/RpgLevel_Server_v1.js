@@ -618,6 +618,7 @@
       return { level: st.level, gained: 0, leveled: 0 }
     }
     st.exp += gain
+    var prevLevel = st.level
     var leveled = 0
     while (st.level < R.MAX_LEVEL) {
       var need = R.expNeed(st.level)
@@ -630,6 +631,11 @@
     saveState(p, st)
     if (leveled > 0) {
       actionBar(p, '§6[RPG] 레벨 업! Lv.' + st.level + ' §7(스탯 포인트 +' + (leveled * R.POINTS_PER_LEVEL) + ' · 능력치 탭에서 분배)')
+      // Lv.5 직업 선택 해금 안내 (2026-12-24) — RpgJob_Server 의 다리 (신규/미선택 유저 · 1회)
+      try {
+        var JN = (typeof global !== 'undefined' && global) ? global.RpgJob : null
+        if (JN && JN.srv && typeof JN.srv.onLevelUp === 'function') JN.srv.onLevelUp(p, prevLevel, st.level)
+      } catch (eJobLv) {}
       try {
         var SE = loadClass('net.minecraft.sounds.SoundEvents')
         if (SE && SE.PLAYER_LEVELUP) p.playNotifySound(SE.PLAYER_LEVELUP, 1.0, 1.0)
@@ -1526,6 +1532,7 @@
             if (lv < 1) lv = 1
             if (lv > R.MAX_LEVEL) lv = R.MAX_LEVEL
             var st = stateOf(p)
+            var prevSetLv = st.level
             st.level = lv
             st.exp = 0
             // 포인트 총량보다 많이 찍혀 있으면 초기화해서 음수 포인트를 막는다
@@ -1534,6 +1541,11 @@
             applyStats(p, true)
             syncState(p)
             tell(p, '§6[RPG] 레벨이 Lv.' + lv + '(으)로 설정됐어요.')
+            // OP 레벨 설정으로 Lv.5 를 넘기면 직업 해금 안내도 1회 띄운다
+            try {
+              var JN2 = (typeof global !== 'undefined' && global) ? global.RpgJob : null
+              if (JN2 && JN2.srv && typeof JN2.srv.onLevelUp === 'function') JN2.srv.onLevelUp(p, prevSetLv, lv)
+            } catch (eJobLv2) {}
             return 1
           })))
       event.register(lvRoot)

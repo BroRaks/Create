@@ -330,6 +330,7 @@
       if (W) {
         if (typeof W.isJobWeapon === 'function') jobWeapon = !!W.isJobWeapon(id)
         if (typeof W.isSharedSword === 'function') shared = !!W.isSharedSword(id)
+        if (typeof W.isCommonWeapon === 'function' && W.isCommonWeapon(id)) shared = true   // 초보자 공용 나무검
       }
     } catch (eW) {}
     var show = custom || rng || tool || known || jobWeapon || shared || (measuredTotal !== null && measuredTotal > 1)

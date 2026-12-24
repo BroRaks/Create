@@ -14,6 +14,12 @@
 //     모디파이어를 전부 떼고, 장비는 일반 장비 수준(가죽 방어구·낮은 무기 피해)으로만 쓴다.
 //   · 직업은 처음 한 번만 고른다 — RRPG 안전지대에서 능력치 탭의 직업 선택(act:'job').
 //     이미 직업이 있으면 일반 선택 요청은 거부한다.
+//   · 2026-12-24 형락님: "5렙찍어야 직업선택할수있고" — 신규/미선택 유저는 Lv.1~4 동안 직업 선택 불가
+//     (액션바·채팅 안내 "Lv.5 달성 시 직업을 선택할 수 있습니다."). Lv.5 달성 순간 1회 안내 + 해금.
+//     이미 직업을 고른 기존 유저는 영향 0 (강제 초기화 없음).
+//   · 2026-12-24: RRPG 최초 입장 1회 초보자 공용 나무검(kubejs:novice_wooden_sword · 「초보자의 나무검」) 자동 지급.
+//     PlayerPersisted 플래그 raks_rrpg_starter_wood_sword_given 으로 중복 지급 100% 방지.
+//     이미 직업을 고른 기존 유저 · 이미 나무검을 가진 유저는 지급하지 않는다(플래그만 남김).
 //   · 직업 초기화는 능력치 창의 [직업 초기화] 버튼(act:'job_reset')으로만 — 직업 초기화권
 //     (kubejs:job_reset_ticket) 1개를 소모하고 직업·스탯·전직·스킬(쿨타임·SP)을 깔끔 정리한다.
 //     레벨은 유지되고, 직업이 없으면 능력치 탭에서 처음처럼 다시 고른다. 우클릭 사용 없음.
@@ -59,6 +65,14 @@
   var STAT_KEYS = ['raks_rpg_str', 'raks_rpg_vit', 'raks_rpg_agi', 'raks_rpg_luk']
   var RESET_ITEM = J.RESET_ITEM || 'kubejs:job_reset_ticket'
   var ADV_TICKET = J.ADV_CHANGE_ITEM || 'kubejs:adv_change_ticket'
+  // ── Lv.5 직업 선택 해금 · 초보자 나무검 (2026-12-24) ─────────────
+  var JOB_UNLOCK_LEVEL = J.JOB_UNLOCK_LEVEL || 5
+  var JOB_UNLOCK_HINT = J.JOB_UNLOCK_HINT || 'Lv.5 달성 시 직업을 선택할 수 있습니다.'
+  var K_LV5_NOTIFIED = J.K_JOB_LV5_NOTIFIED || 'raks_job_lv5_notified'
+  var STARTER_SWORD = J.STARTER_SWORD || 'kubejs:novice_wooden_sword'
+  var STARTER_SWORD_NAME = J.STARTER_SWORD_NAME || '초보자의 나무검'
+  var K_STARTER_SWORD_GIVEN = J.K_STARTER_SWORD_GIVEN || 'raks_rrpg_starter_wood_sword_given'
+  var K_PERSIST_ROOT = 'PlayerPersisted'   // NeoForge PlayerEvent.Clone 이 복사하는 자리 (RRPG_DeathKeep 과 같은 저장소)
   // 가죽 방어구 기본 방어력 (투구·갑옷·바지·신발) — RRPG 안에서 목표값으로 보정한다
   var LEATHER_BASE = [1, 3, 2, 1]
   // 도적 패시브 — 스텝/구르기 재충전 +20% (공유 쿨타임 ÷ 1.2). J.srv.dodgeRechargeBonus 로 RpgCombatMotion_Server 에게 전달.
@@ -187,6 +201,127 @@
     var W = world()
     try { return !!(W && typeof W.inSafeZone === 'function' && W.inSafeZone(Number(p.x), Number(p.z))) } catch (e) {}
     return false
+  }
+
+  // ── PlayerPersisted 플래그 (사망 clone 에도 유지) ─────────────────
+  //   · KubeJS player.persistentData('KubeJSPersistentData') 는 사망 clone 에서 복사되지 않는다
+  //     → NeoForge getForgePersistentData() 의 PlayerPersisted 에 우선 저장하고(KubeJS persistentData 에도 같이 남김)
+  //   · 읽기는 forge → persistentData 순서로 둘 다 본다(기존 저장·목 호환).
+  function forgeStoreOf(p) {
+    try {
+      if (typeof p.getForgePersistentData === 'function') {
+        var t = p.getForgePersistentData()
+        if (t) return t
+      }
+    } catch (e0) {}
+    return null
+  }
+  function readPersistedFlag(p, key) {
+    if (!p) return false
+    var forge = forgeStoreOf(p)
+    if (forge) {
+      try {
+        if (forge.contains(K_PERSIST_ROOT)) {
+          var r = forge.getCompound(K_PERSIST_ROOT)
+          if (r && r.getBoolean(key)) return true
+        }
+      } catch (e1) {}
+    }
+    try {
+      if (p.persistentData) {
+        if (p.persistentData.getBoolean(key)) return true
+        try {
+          if (p.persistentData.contains(K_PERSIST_ROOT)) {
+            var r2 = p.persistentData.getCompound(K_PERSIST_ROOT)
+            if (r2 && r2.getBoolean(key)) return true
+          }
+        } catch (e2) {}
+      }
+    } catch (e3) {}
+    return false
+  }
+  function writePersistedFlag(p, key, val) {
+    if (!p) return
+    var forge = forgeStoreOf(p)
+    if (forge) {
+      try {
+        var root = null
+        if (forge.contains(K_PERSIST_ROOT)) root = forge.getCompound(K_PERSIST_ROOT)
+        if (!root) {
+          var CT = loadClass('net.minecraft.nbt.CompoundTag')
+          if (CT) { try { root = new CT() } catch (eN) { root = null } }
+          if (root) forge.put(K_PERSIST_ROOT, root)
+        }
+        if (root) root.putBoolean(key, !!val)
+      } catch (e0) { warnOnce('persist_flag', e0) }
+    }
+    try { if (p.persistentData) p.persistentData.putBoolean(key, !!val) } catch (e1) {}
+  }
+  function playChime(p, pitch) {
+    try {
+      var SE = loadClass('net.minecraft.sounds.SoundEvents')
+      if (SE && SE.PLAYER_LEVELUP) p.playNotifySound(SE.PLAYER_LEVELUP, 1.0, pitch || 1.0)
+    } catch (e0) {}
+  }
+
+  // ── RRPG 최초 입장 1회 초보자 나무검 지급 ──────────────────────────
+  //   · kubejs:rrpg (보스 차원 rrpg_boss 포함) 에 들어온 순간 1회
+  //   · 이미 직업을 고른 기존 유저 · 이미 나무검을 가진 유저는 지급 없이 플래그만 남긴다
+  function starterSwordOnce(p, inRrpgOverride) {
+    if (!p || !isPlayerLike(p)) return false
+    if (!inRrpgOverride && entityDimId(p) !== DIM) return false
+    if (readPersistedFlag(p, K_STARTER_SWORD_GIVEN)) return false
+    var hasJob = false
+    try { hasJob = !!jobIdOf(p) } catch (eJ) { hasJob = false }
+    var hasItem = false
+    try { hasItem = countInInv(p, STARTER_SWORD) > 0 } catch (eC) { hasItem = false }
+    if (hasJob || hasItem) {
+      writePersistedFlag(p, K_STARTER_SWORD_GIVEN, true)
+      return false
+    }
+    var given = false
+    try {
+      var st = Item.of(STARTER_SWORD)
+      if (st) {
+        var before = countInInv(p, STARTER_SWORD)
+        try { p.inventory.add(st) } catch (eA) {}
+        given = countInInv(p, STARTER_SWORD) > before
+        if (!given) {
+          try { p.drop(Item.of(STARTER_SWORD), false); given = true } catch (eD) {}
+        }
+      }
+    } catch (e0) { warnOnce('starter_sword', e0); given = false }
+    if (!given) return false
+    writePersistedFlag(p, K_STARTER_SWORD_GIVEN, true)
+    try { syncInv(p) } catch (eS) {}
+    playChime(p, 1.1)
+    tell(p, '§6[RRPG] 첫 모험을 시작해요! §e「' + STARTER_SWORD_NAME + '」§6을 받았어요. §7Lv.5 달성 시 직업을 선택할 수 있어요 (능력치 탭 · 안전지대)')
+    try { p.displayClientMessage(Text.of('§e[RRPG] 「' + STARTER_SWORD_NAME + '」 지급 — Lv.5 달성 시 직업 선택 해금'), true) } catch (eM) {}
+    return true
+  }
+
+  // ── Lv.5 직업 선택 해금 1회 안내 ───────────────────────────────────
+  function notifyJobUnlock(p, silent, lvOverride) {
+    if (!p) return false
+    if (readPersistedFlag(p, K_LV5_NOTIFIED)) return false
+    var lv = (lvOverride === undefined || lvOverride === null) ? levelOf(p) : Math.floor(Number(lvOverride) || 0)
+    if (lv < JOB_UNLOCK_LEVEL) return false
+    if (jobIdOf(p)) { writePersistedFlag(p, K_LV5_NOTIFIED, true); return false }
+    writePersistedFlag(p, K_LV5_NOTIFIED, true)
+    if (silent) return true
+    playChime(p, 1.0)
+    tell(p, '§6[RPG직업] Lv.' + JOB_UNLOCK_LEVEL + ' 달성! 이제 직업을 선택할 수 있어요. §7능력치 탭에서 전사 · 도적 · 궁수 · 법사 중 하나를 고르세요. (RRPG 안전지대 · 모험가 광장)')
+    try { p.displayClientMessage(Text.of('§6[직업 해금] Lv.' + JOB_UNLOCK_LEVEL + ' 달성 — 능력치 탭에서 직업을 선택하세요!'), true) } catch (eM) {}
+    return true
+  }
+  // 레벨업 다리 — RpgLevel_Server.grantExp 가 레벨이 오른 순간 부른다 (oldLv < 5 <= newLv)
+  function onLevelUp(p, oldLv, newLv) {
+    if (!p) return false
+    var nv = Math.floor(Number(newLv) || 0)
+    if (!(nv >= JOB_UNLOCK_LEVEL)) return false
+    var ov = Math.floor(Number(oldLv) || 0)
+    if (ov >= JOB_UNLOCK_LEVEL) return false
+    return notifyJobUnlock(p, false, nv)
   }
 
   // ── 속성 모디파이어 (RpgLevel_Server 와 같은 경로) ────────────────
@@ -752,6 +887,11 @@
       return false
     }
     if (!force && !ticket) {
+      // Lv.5 직업 선택 해금 (2026-12-24) — 신규/미선택 유저는 Lv.1~4 동안 직업 선택 불가
+      if (job && levelOf(p) < JOB_UNLOCK_LEVEL) {
+        tell(p, '§c[RPG직업] ' + J.JOB_UNLOCK_HINT + ' (현재 Lv.' + levelOf(p) + ')')
+        return false
+      }
       if (!inSafeZone(p)) {
         tell(p, '§c[RPG직업] 전직은 RRPG 안전지대(모험가 광장)에서만 할 수 있어요.')
         return false
@@ -791,7 +931,7 @@
         if (!(already > 0)) {
           var given = grantStarterWeapon(p, job)
           try { p.persistentData.putInt(flagKey, 1) } catch (e4) {}
-          tell(p, '§a[RPG직업] Lv.1 ' + job.label + ' 기본 무기 ' + job.gearNames[0] + ' ' + given + '개를 지급했어요. (직업마다 처음 한 번만 · 기본 장비 중 무기만)')
+          tell(p, '§a[RPG직업] ' + job.label + ' 기본 무기 ' + job.gearNames[0] + ' ' + given + '개를 지급했어요. (Lv.5 장비 · 직업마다 처음 한 번만 · 기본 장비 중 무기만)')
         }
       }
       resyncLevelState(p)
@@ -1012,6 +1152,11 @@
       }
       J.srv.migrateJob = migrateJobIfNeeded
       J.srv.jobIdOf = jobIdOf
+      // Lv.5 직업 선택 해금 · 초보자 나무검 다리 (RpgLevel_Server.grantExp · 차원 이동 훅에서 호출)
+      J.srv.onLevelUp = onLevelUp
+      J.srv.notifyJobUnlock = notifyJobUnlock
+      J.srv.starterSwordOnce = starterSwordOnce
+      J.srv.jobUnlocked = function (p) { return J.isJobUnlocked(p, levelOf(p)) }
       // 도적 패시브 — 스텝/구르기 재충전 +20%. RpgCombatMotion_Server_v1 이 회피 쿨타임 계산에 쓴다(RRPG 차원 전용).
       J.srv.dodgeRechargeBonus = function (p) {
         if (!p || jobIdOf(p) !== 'rogue') return 0
@@ -1068,6 +1213,9 @@
       if (!p || !isPlayerLike(p)) continue
       applyJob(p, false)
       if (entityDimId(p) !== DIM) continue
+      // RRPG 첫 입장이면 초보자 나무검 1회 지급 · Lv.5 이상인데 안내를 못 받았으면 1회 안내
+      try { starterSwordOnce(p) } catch (eSt) { warnOnce('tick_starter', eSt) }
+      try { notifyJobUnlock(p, false) } catch (eUn) { warnOnce('tick_unlock', eUn) }
       var jobId = jobIdOf(p)
       if (!jobId) continue
       var eq = equippedStacks(p)
@@ -1211,6 +1359,30 @@
     })
   } catch (eReg2) { console.error(TAG + ' EntityEvents.beforeHurt 등록 실패: ' + eReg2) }
 
+  // 차원 이동 즉시 — RRPG 에 들어오는 순간 초보자 나무검 지급(1초 틱 기다리지 않음)
+  try {
+    NativeEvents.onEvent('net.neoforged.neoforge.event.entity.player.PlayerEvent$PlayerChangedDimensionEvent', function (event) {
+      safe('dim_change', function () {
+        var p = null
+        try { p = event.getEntity() } catch (e0) {}
+        if (!p) { try { p = event.player } catch (e1) {} }
+        if (!p) return
+        var inDim = entityDimId(p) === DIM
+        if (!inDim) {
+          try {
+            var to = event.getTo()
+            var toId = ''
+            try { toId = (to && typeof to.location === 'function') ? String(to.location()) : String(to) } catch (eT) { toId = String(to) }
+            if (toId.indexOf('rrpg') >= 0) inDim = true
+          } catch (e2) {}
+        }
+        if (!inDim) return
+        starterSwordOnce(p, true)
+        notifyJobUnlock(p, false)
+      })
+    })
+  } catch (eRegDim) { console.error(TAG + ' PlayerChangedDimensionEvent 등록 실패: ' + eRegDim) }
+
   try {
     PlayerEvents.loggedIn(function (event) {
       safe('login', function () { if (event.player) applyJob(event.player, true) })
@@ -1290,5 +1462,5 @@
     })
   } catch (eReg6) { console.error(TAG + ' 명령어 등록 실패: ' + eReg6) }
 
-  console.info(TAG + ' 로드 완료 — 직업 4종(전사·도적·궁수·법사) · 전직 8종(수호기사/광전사 · 암살자/쌍검사 · 레인저/저격수 · 원소술사/성직자) · Lv.20+1번째 보스 처치 후 해금')
+  console.info(TAG + ' 로드 완료 — 직업 4종(전사·도적·궁수·법사) · 직업 선택 Lv.5 해금 · 초보자 나무검 첫 입장 1회 지급 · 전직 8종(수호기사/광전사 · 암살자/쌍검사 · 레인저/저격수 · 원소술사/성직자) · Lv.20+1번째 보스 처치 후 해금')
 })()

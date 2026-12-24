@@ -1,5 +1,5 @@
 // kubejs/startup_scripts/RpgJob_Shared_v1.js
-// ⚔️ RRPG 직업 4종 — 공용 정의 + 전직 8종 · Lv.1 전용 장비·직업 초기화권 아이템 등록 (v2 · 2026-12-24)
+// ⚔️ RRPG 직업 4종 — 공용 정의 + 전직 8종 · 직업 장비·초보자 나무검·직업 초기화권 아이템 등록 (v3 · 2026-12-24)
 //
 //   · 기본 직업 4종: 전사 · 도적 · 궁수 · 법사. (2026-12-24 형락님 확정 — 도사(shaman) 제거)
 //   · 전직 8종 (기본 직업 하나당 2가지 — 왕도 판타지):
@@ -17,7 +17,11 @@
 //       부채 4종 → 법사 원소술사(지팡이) 계열 자세
 //   · 직업 효과·패시브·전용 장비 보정은 RRPG 차원(kubejs:rrpg)에서만 적용된다.
 //     생활 월드에서는 직업 보정이 빠지고 장비는 일반 장비 수준으로만 작동한다.
-//   · 직업은 처음 한 번만 고를 수 있다 — RRPG 안전지대(모험가 광장)에서 능력치 탭의 직업 버튼으로 선택한다. Lv.1부터 가능.
+//   · 직업은 처음 한 번만 고를 수 있다 — RRPG 안전지대(모험가 광장)에서 능력치 탭의 직업 버튼으로 선택한다.
+//     2026-12-24 형락님: "5렙찍어야 직업선택할수있고" → 신규/미선택 유저는 Lv.1~4 동안 직업 선택 불가.
+//     Lv.5 달성 순간 직업 선택 해금(1회 안내) — 이미 직업을 고른 기존 유저는 영향 없음.
+//     Lv.1~4 는 RRPG 첫 입장 1회 지급되는 초보자 공용 나무검(kubejs:novice_wooden_sword · Lv.0)으로 사냥한다.
+//     직업 Lv.1 기본 무기 4종(전사 검·도적 단검·궁수 활·법사 지팡이)은 필요 레벨 Lv.5(RpgWeapon_Shared.REQ_LEVEL).
 //     이미 직업이 있으면 능력치 탭에서 바꿀 수 없고, 직업 초기화권(kubejs:job_reset_ticket)을
 //     능력치 창의 [직업 초기화] 버튼으로 1장을 써서 초기화한 뒤 다시 고른다.
 //     직업 변경 시 스탯 포인트는 무료 초기화된다.
@@ -34,7 +38,7 @@
 //   ※ startup 파일이라 바꾸면 게임을 "재시작"해야 적용됩니다.
 //   Rhino 규칙: var 만 · 화살표 함수/템플릿 금지.
 global.RpgJob = (function () {
-  var VERSION = 2
+  var VERSION = 3
   var DIM = 'kubejs:rrpg'
   var CHANGE_COOLDOWN_MS = 60 * 60 * 1000
   // 직업 초기화권 — 능력치 창의 [직업 초기화] 버튼으로만 소모한다(우클릭 사용 없음).
@@ -42,6 +46,20 @@ global.RpgJob = (function () {
   // 전직 초기화권 (2026-12-24 형락님: "전직변경도 변경권있어야 가능해") — 첫 전직은 무료, 이미 전직한 뒤 다른 전직으로 바꿀 때·전직 초기화 때 1장 소모
   var ADV_CHANGE_ITEM = 'kubejs:adv_change_ticket'
   var RESET_CH = 'rpg:jobreset'          // 서버 → 클라 { act:'open'|'result', token, ok, msg, job }
+
+  // ── 직업 선택 해금 (2026-12-24) ─────────────────────────────────
+  //   · Lv.5 미만(신규/미선택 유저)은 직업 선택 불가 — "Lv.5 달성 시 직업을 선택할 수 있습니다."
+  //   · Lv.5 달성 순간 1회 안내(raks_job_lv5_notified) + 직업 선택 해금
+  //   · 이미 직업을 고른 기존 유저는 그대로 (강제 초기화 없음)
+  var JOB_UNLOCK_LEVEL = 5
+  var JOB_UNLOCK_HINT = 'Lv.5 달성 시 직업을 선택할 수 있습니다.'
+  var K_JOB_LV5_NOTIFIED = 'raks_job_lv5_notified'
+  // ── RRPG 첫 입장 1회 초보자 나무검 지급 ────────────────────────────
+  //   · PlayerPersisted(NeoForge getForgePersistentData) 플래그로 중복 지급 100% 방지
+  //     (KubeJS persistentData 는 사망 clone 에서 복사되지 않으므로 PlayerPersisted 를 쓴다)
+  var STARTER_SWORD = 'kubejs:novice_wooden_sword'
+  var STARTER_SWORD_NAME = '초보자의 나무검'
+  var K_STARTER_SWORD_GIVEN = 'raks_rrpg_starter_wood_sword_given'
 
   // ── 전직(advancement) 해금 조건 · 저장 키 ────────────────────────
   var ADV_UNLOCK_LEVEL = 20
@@ -279,6 +297,17 @@ global.RpgJob = (function () {
     if (lv < ADV_UNLOCK_LEVEL) return false
     return isBossClearedSporeLord(p)
   }
+  // 직업 선택 해금 여부 — 레벨 Lv.5 이상이면 해금 (직업이 이미 있으면 해금 여부와 무관하게 유지)
+  function isJobUnlocked(p, level) {
+    var lv = (level === undefined || level === null) ? levelOfPlayer(p) : Math.floor(Number(level) || 0)
+    if (!(lv >= 1)) lv = 1
+    return lv >= JOB_UNLOCK_LEVEL
+  }
+  function jobUnlockMessage(level) {
+    var lv = Math.floor(Number(level) || 1)
+    if (!(lv >= 1)) lv = 1
+    return JOB_UNLOCK_HINT + ' (현재 Lv.' + lv + ')'
+  }
 
   // ── 고른 전직 조회 — 서버(persistentData) · 클라(rpg:state.adv) 모두 지원 ──
   function advancementOf(p) {
@@ -325,6 +354,12 @@ global.RpgJob = (function () {
     ADV_CHANGE_ITEM: ADV_CHANGE_ITEM,
     RESET_CH: RESET_CH,
     ADV_UNLOCK_LEVEL: ADV_UNLOCK_LEVEL,
+    JOB_UNLOCK_LEVEL: JOB_UNLOCK_LEVEL,
+    JOB_UNLOCK_HINT: JOB_UNLOCK_HINT,
+    K_JOB_LV5_NOTIFIED: K_JOB_LV5_NOTIFIED,
+    STARTER_SWORD: STARTER_SWORD,
+    STARTER_SWORD_NAME: STARTER_SWORD_NAME,
+    K_STARTER_SWORD_GIVEN: K_STARTER_SWORD_GIVEN,
     K_ADV: K_ADV,
     BOSS_FLAG_SPORE_LORD: BOSS_FLAG_SPORE_LORD,
     BOSS_FLAGS: BOSS_FLAGS,
@@ -344,6 +379,8 @@ global.RpgJob = (function () {
     isBossClearedSporeLord: isBossClearedSporeLord,
     levelOfPlayer: levelOfPlayer,
     isAdvUnlocked: isAdvUnlocked,
+    isJobUnlocked: isJobUnlocked,
+    jobUnlockMessage: jobUnlockMessage,
     advancementOf: advancementOf,
     chosenStyleOf: chosenStyleOf,
     manaMax: manaMax,
@@ -487,6 +524,29 @@ global.RpgJob = (function () {
         }
       } catch (eAdvTicket) {
         console.error('[RPG직업] 전직 초기화권 아이템 등록 실패: ' + eAdvTicket)
+      }
+      // ── 초보자 공용 나무검(kubejs:novice_wooden_sword 「초보자의 나무검」) — 2026-12-24 ──
+      //   · RRPG 첫 입장 1회 자동 지급 · 전 직업·무직(초보자) 공용 · 필요 레벨 Lv.0
+      //   · RRPG 공격력 2.2 · 공격 속도 1.6회/초 (RpgGearStats_Shared COMMON_WEAPON_ATK/SPEED 와 같은 값)
+      //     총 공격력 = 3 + (-0.8) = 2.2 · 공격 속도 = 4 + (-2.4) = 1.6
+      try {
+        var novice = event.create('novice_wooden_sword', 'sword')
+        try { novice.displayName(Text.of('초보자의 나무검')) } catch (eNv1) {
+          try { novice.displayName('초보자의 나무검') } catch (eNv2) {}
+        }
+        try { novice.attackDamageBaseline(-0.8) } catch (eNv3) {}
+        try { novice.speedBaseline(-2.4) } catch (eNv4) {}
+        try { novice.maxDamage(250) } catch (eNv5) {}
+        try { novice.maxStackSize(1) } catch (eNv6) {}
+        try { novice.rarity('common') } catch (eNv7) {}
+        var noviceTip = '초보 모험가에게 주어지는 나무검.\n' +
+          '전 직업 공용 · 필요 레벨 Lv.0\n' +
+          'Lv.5 달성 시 직업을 선택할 수 있습니다.'
+        try { novice.tooltip(Text.of(noviceTip)) } catch (eNv8) {
+          try { novice.tooltip(noviceTip) } catch (eNv9) {}
+        }
+      } catch (eNovice) {
+        console.error('[RPG직업] 초보자 나무검 아이템 등록 실패: ' + eNovice)
       }
     })
   } catch (eReg) {

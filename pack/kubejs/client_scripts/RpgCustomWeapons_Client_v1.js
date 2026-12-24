@@ -13,6 +13,7 @@
   }
   // RpgCustomWeapons_Shared_v1.js 표와 기존 Lv.1 직업 무기 4종 — 목록을 고칠 때 두 파일을 함께 고친다.
   var HIDDEN = [
+    "kubejs:novice_wooden_sword",   // 초보자 공용 나무검 (RRPG 첫 입장 1회 지급 · 제작 없음) — 2026-12-24
     "kubejs:warrior_sword",
     "kubejs:rogue_dagger",
     "kubejs:archer_bow",

@@ -6,6 +6,11 @@
 //     생활 월드(minecraft:overworld)와 그 밖의 차원에서는 누구나 모든 무기를 쓴다.
 //   · 기본 바닐라 검 6종(나무·돌·철·금·다이아·네더라이트)은 공용 무기다.
 //     생활 월드뿐 아니라 RRPG 안에서도 직업과 무관하게 누구나 착용·공격할 수 있다.
+//   · 초보자 공용 나무검(kubejs:novice_wooden_sword 「초보자의 나무검」, 2026-12-24)도 공용 무기다 —
+//     RRPG 첫 입장 1회 지급 · 전 직업·무직(초보자) 모두 사용 · 필요 레벨 Lv.0 (제한 없음).
+//   · 직업 Lv.1 기본 무기 4종(kubejs:warrior_sword · rogue_dagger · archer_bow · mage_staff)은
+//     2026-12-24 형락님 지시("기존 하나씩 만든 무기들은 5렙으로 렙제바꾸고")로 필요 레벨 Lv.5 다.
+//     Lv.1~4 는 공용 초보자 나무검(Lv.0)으로 사냥하고, Lv.5 달성 → 직업 선택 해금 → 직업 기본 무기 착용 흐름.
 //   · 직업 전용 무기는 RRPG 안에서 그 직업만 쓸 수 있다. 다른 직업이 들고 공격·우클릭·
 //     스킬을 쓰면 막고 "이 무기는 [직업] 전용입니다", 직업이 없으면
 //     "직업을 먼저 선택해 주세요" 를 액션바로 보여 준다(차단은 RpgWeapon_Server_v1.js).
@@ -36,7 +41,7 @@
 //   ※ startup 파일이라 바꾸면 게임을 "재시작"해야 적용됩니다.
 //   Rhino 규칙: var 만 · 화살표 함수/템플릿 금지.
 global.RpgWeapon = (function () {
-  var VERSION = 3
+  var VERSION = 4
   var DIM = 'kubejs:rrpg'
   var MSG_NO_JOB = '§e직업을 먼저 선택해 주세요'
   var MSG_WRONG_PREFIX = '§c이 무기는 '
@@ -58,6 +63,15 @@ global.RpgWeapon = (function () {
   ]
   var SHARED = {}
   for (var si = 0; si < SHARED_SWORDS.length; si++) SHARED[SHARED_SWORDS[si]] = 1
+
+  // ── 초보자 공용 무기 (2026-12-24) ────────────────────────────────
+  //   · kubejs:novice_wooden_sword 「초보자의 나무검」 — RRPG 첫 입장 1회 지급 · 전 직업·무직 사용 · 필요 레벨 Lv.0
+  //   · SHARED_SWORDS(바닐라 검 6종)에는 넣지 않는다(기존 '공용 기본 검 6종' 수 유지) — isCommonWeapon 으로 함께 판정한다.
+  var COMMON_WEAPONS = [
+    'kubejs:novice_wooden_sword'
+  ]
+  var COMMON = {}
+  for (var coi = 0; coi < COMMON_WEAPONS.length; coi++) COMMON[COMMON_WEAPONS[coi]] = 1
 
   // ── 직업별 전용 무기 ─────────────────────────────────────────────
   var JOB_WEAPONS = {
@@ -131,6 +145,11 @@ global.RpgWeapon = (function () {
   //     보스 Lv.20 · 최상위 보스 Lv.25~30.
   var RARITY_LEVEL = { common: 1, uncommon: 5, rare: 10, epic: 15 }
   var MOD_REQ_LEVEL = {
+    // ── 직업 Lv.1 기본 무기 4종 → 2026-12-24 형락님 지시로 필요 레벨 Lv.5 ──
+    //   Lv.5 달성 → 직업 선택 해금 → 고른 직업의 기본 무기(Lv.5) 즉시 착용
+    'kubejs:warrior_sword': 5, 'kubejs:rogue_dagger': 5, 'kubejs:archer_bow': 5, 'kubejs:mage_staff': 5,
+    // ── 초보자 공용 나무검 — 공용 · 필요 레벨 Lv.0 (제한 없음) ──
+    'kubejs:novice_wooden_sword': 0,
     // ── 균사체 포자 군주 보상 (전설 등급 = Lv.15) ──
     'kubejs:mycelia_halberd': 15,
     // ── 바닐라 (공용 기본 검 6종 제외) — RpgGearStats_Shared 의 VANILLA_WEAPON_REQ_LEVEL 과 같은 값 ──
@@ -175,6 +194,14 @@ global.RpgWeapon = (function () {
   function isSharedSword(itemId) {
     return !!SHARED[normId(itemId)]
   }
+  // 초보자 공용 무기(나무검) — 바닐라 공용 검 6종과 함께 '직업 무관 공용'으로 판정한다
+  function isCommonWeapon(itemId) {
+    return !!COMMON[normId(itemId)]
+  }
+  function isAnyCommonWeapon(itemId) {
+    var id = normId(itemId)
+    return !!SHARED[id] || !!COMMON[id]
+  }
   function isJobWeapon(itemId) {
     return !!jobOfItem(itemId)
   }
@@ -202,6 +229,13 @@ global.RpgWeapon = (function () {
     if (n > MAX_RPG_LEVEL) n = MAX_RPG_LEVEL
     return Math.floor(n)
   }
+  // 무기 필요 레벨 값 — Lv.0(제한 없음 · 초보자 공용 나무검)을 1 로 올리지 않고 그대로 둔다
+  function normReq(v) {
+    var n = Number(v)
+    if (!isFinite(n) || n < 0) n = 0
+    if (n > MAX_RPG_LEVEL) n = MAX_RPG_LEVEL
+    return Math.floor(n)
+  }
   // 플레이어 RPG 레벨 (raks_rpg_level · 없거나 0이면 Lv.1) — RpgLevel_Server_v1.js 와 같은 키
   function levelOfPlayer(p) {
     if (!p) return 1
@@ -223,7 +257,7 @@ global.RpgWeapon = (function () {
     } catch (eG) {}
     var n = REQ_LEVEL[id]
     if (n === undefined) return 1
-    return normLevel(n)
+    return normReq(n)
   }
   // 직업 + 아이템 + 레벨 → 허용이면 null, 막아야 하면 { allowed:false, reason, itemId, need, needLabel, message }
   //   level 을 주지 않으면 Lv.1 로 본다(가장 엄격). 서버는 플레이어 레벨을 넘긴다.
@@ -338,6 +372,7 @@ global.RpgWeapon = (function () {
     DIM: DIM,
     MSG_NO_JOB: MSG_NO_JOB,
     SHARED_SWORDS: SHARED_SWORDS,
+    COMMON_WEAPONS: COMMON_WEAPONS,
     JOB_IDS: JOB_IDS,
     JOB_WEAPONS: JOB_WEAPONS,
     JOB_LABEL: JOB_LABEL,
@@ -346,6 +381,8 @@ global.RpgWeapon = (function () {
     MAX_RPG_LEVEL: MAX_RPG_LEVEL,
     jobOfItem: jobOfItem,
     isSharedSword: isSharedSword,
+    isCommonWeapon: isCommonWeapon,
+    isAnyCommonWeapon: isAnyCommonWeapon,
     isJobWeapon: isJobWeapon,
     labelOf: labelOf,
     messageFor: messageFor,

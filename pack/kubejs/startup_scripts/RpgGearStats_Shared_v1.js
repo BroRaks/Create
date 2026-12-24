@@ -68,7 +68,7 @@
 //   ※ startup 파일이라 바꾸면 게임을 "재시작"해야 적용됩니다.
 //   Rhino 규칙: var 만 · 화살표 함수/템플릿 금지 · 8자리 색은 |0.
 global.RpgGearStats = (function () {
-  var VERSION = 2
+  var VERSION = 3
   var DIM = 'kubejs:rrpg'
   var CH_SYNC = 'rpg:gear'
 
@@ -158,6 +158,14 @@ global.RpgGearStats = (function () {
     'kubejs:archer_bow': 1.0
   }
 
+  // 초보자 공용 무기(RRPG 첫 입장 1회 지급 · 전 직업·무직 공용 · 필요 레벨 Lv.0)의 RRPG 공격력 — 2026-12-24
+  //   · kubejs:novice_wooden_sword 「초보자의 나무검」 한손검 — RRPG 공격력 2.2
+  //     (바닐라 나무검 1.5 · 돌검 2.0 보다 조금 낫고, 철검 2.5 · 직업 기본 무기 2.6~3.4 보다 약한 초반 균형)
+  //   · 1구역 초원(Lv.1~4) 몹을 무리 없이 잡는 수치 · 직업 보정(weaponBonus)은 직업 무기가 아니므로 붙지 않는다.
+  var COMMON_WEAPON_ATK = {
+    'kubejs:novice_wooden_sword': 2.2
+  }
+
   // 직업 Lv.1 기본 무기의 공격 속도(총합 · 플레이어 기본 4 포함)
   //   2026-12-24 공격 속도 밸런스: 무기군별 목표 구간(회/초)에 맞춰 조정 — 아래 ATTACK_CLASS_BANDS
   //     전사 검(대검) 0.9회/초(1150ms) · 도적 단검(단검/쌍도) 2.2(500ms) · 법사 지팡이 1.4(750ms) · 도사 부적검(한손검) 1.6(650ms)
@@ -170,6 +178,11 @@ global.RpgGearStats = (function () {
     'kubejs:mycelia_halberd': 1.25,
     // 궁수 기본 활 — RRPG 연사 간격은 RpgBowSpeed 표(500ms · 표준 활)가 정한다. 여기 값은 바닐라 활과 같은 4.0
     'kubejs:archer_bow': 4.0
+  }
+
+  // 초보자 공용 무기의 공격 속도(총합 · 플레이어 기본 4 포함) — 한손검 구간(1.5~1.7회/초)의 1.6
+  var COMMON_WEAPON_SPEED = {
+    'kubejs:novice_wooden_sword': 1.6
   }
 
   // 바닐라 무기·도구 공격 속도(총합 · 플레이어 기본 4 포함) — 툴팁 상단 표 '공격 속도'
@@ -215,6 +228,7 @@ global.RpgGearStats = (function () {
     if (id === 'kubejs:rogue_dagger') return 'dagger'
     if (id === 'kubejs:mage_staff' || id === 'kubejs:shaman_talisman') return (id === 'kubejs:mage_staff') ? 'staff' : 'sword'
     if (id === 'kubejs:mycelia_halberd') return 'spear'
+    if (id === 'kubejs:novice_wooden_sword') return 'sword'
     if (id === 'minecraft:mace') return 'mace'
     if (id === 'minecraft:trident') return 'spear'
     if (id.indexOf('minecraft:') === 0) {
@@ -350,6 +364,8 @@ global.RpgGearStats = (function () {
     }
     var ja = JOB_WEAPON_ATK[id]
     if (ja !== undefined) return ja
+    var ca = COMMON_WEAPON_ATK[id]
+    if (ca !== undefined) return ca
     var v = VANILLA_WEAPON_TOTAL[id]
     return v === undefined ? 1 : v
   }
@@ -366,6 +382,8 @@ global.RpgGearStats = (function () {
     }
     var js = JOB_WEAPON_SPEED[id]
     if (js !== undefined) return js
+    var cs = COMMON_WEAPON_SPEED[id]
+    if (cs !== undefined) return cs
     var vs = VANILLA_ATTACK_SPEED[id]
     if (vs !== undefined) return vs
     var m = Number(measuredSpeed)
@@ -387,6 +405,9 @@ global.RpgGearStats = (function () {
     // 직업 Lv.1 기본 무기 — 측정값과 무관하게 고정값(단일 기준)
     var jobAtk = JOB_WEAPON_ATK[id]
     if (jobAtk !== undefined) return round1(jobAtk)
+    // 초보자 공용 무기 — 고정값 (kubejs:novice_wooden_sword 2.2)
+    var commonAtk = COMMON_WEAPON_ATK[id]
+    if (commonAtk !== undefined) return round1(commonAtk)
     // 바닐라 검·삼지창 고정 하향 표 (측정값과 무관하게 이 값)
     var fixedAtk = VANILLA_RRPG_ATK[id]
     if (fixedAtk !== undefined) return round1(fixedAtk)
@@ -587,6 +608,8 @@ global.RpgGearStats = (function () {
     VANILLA_RRPG_ATK: VANILLA_RRPG_ATK,
     JOB_WEAPON_ATK: JOB_WEAPON_ATK,
     JOB_WEAPON_SPEED: JOB_WEAPON_SPEED,
+    COMMON_WEAPON_ATK: COMMON_WEAPON_ATK,
+    COMMON_WEAPON_SPEED: COMMON_WEAPON_SPEED,
     VANILLA_ATTACK_SPEED: VANILLA_ATTACK_SPEED,
     ATTACK_CLASS_BANDS: ATTACK_CLASS_BANDS,
     ATTACK_TICK_MS: ATTACK_TICK_MS,

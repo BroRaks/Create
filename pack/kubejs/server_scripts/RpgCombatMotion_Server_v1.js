@@ -101,6 +101,7 @@
     'kubejs:moon_bell': 11,
     'kubejs:cheongryong_rod': 5, 'kubejs:juhak_rod': 5, 'kubejs:cheonpung_gohei': 5, 'kubejs:yeouiju_staff': 5,
     'kubejs:warrior_sword': 1, 'kubejs:rogue_dagger': 3, 'kubejs:mage_staff': 5,
+    'kubejs:novice_wooden_sword': 1,
     'kubejs:shaman_talisman': 7, 'kubejs:mycelia_halberd': 13
   }
   var VANILLA_STYLE = {

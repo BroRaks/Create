@@ -6,6 +6,7 @@
 //   · 직업 전용 무기:  [직업 제한] 전사 전용
 //                      [필요 레벨] Lv.15 이상 (RRPG 차원)   /  제한 없음 (Lv.1+)
 //   · 공용 기본 검 6종: [공용 무기] 아무 직업이나 사용 가능 · 레벨 제한 없음
+//   · 초보자 공용 나무검: [공용 무기] 아무 직업이나 사용 가능 · 필요 레벨 Lv.0 (2026-12-24)
 //   · 비무기·도구·목록 밖 아이템: 아무 줄도 붙이지 않는다.
 //
 // ── 툴팁 카드(Tooltip_Client_v1.js)와의 관계 ───────────────────
@@ -73,6 +74,15 @@
     }
     var shared = false
     try { shared = !!W.isSharedSword(id) } catch (e3) { shared = false }
+    var common = false
+    try { common = !!(W.isCommonWeapon && W.isCommonWeapon(id)) } catch (e4) { common = false }
+    if (common) {
+      // 초보자 공용 무기(kubejs:novice_wooden_sword) — 전 직업·무직 공용 · 필요 레벨 Lv.0 (2026-12-24)
+      var cReq = 0
+      try { cReq = Math.floor(Number(W.reqLevelOf(id)) || 0) } catch (eC) { cReq = 0 }
+      out.push('§a§l[공용 무기] §r§7아무 직업이나 사용 가능 · 필요 레벨 Lv.' + String(cReq))
+      return out
+    }
     if (shared) {
       if (gsVanillaReqOf(id) > 1) {
         // 바닐라 검 레벨 제한(RRPG 차원)은 RpgGearStats_Client 의 [필요 레벨 Lv.N] 줄이 보여 준다

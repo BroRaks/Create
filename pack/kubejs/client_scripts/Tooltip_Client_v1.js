@@ -640,16 +640,18 @@
     if (!W || !info || !info.id) return null
     var job = ''
     var shared = false
+    var common = false
     var req = 1
     try { job = String(W.jobOfItem(info.id) || '') } catch (e0) { job = '' }
     if (!job) {
       try { shared = !!W.isSharedSword(info.id) } catch (e1) { shared = false }
+      try { common = !!(W.isCommonWeapon && W.isCommonWeapon(info.id)) } catch (e1b) { common = false }
     }
-    if (!job && !shared) return null
-    var wi = { kind: job ? 'job' : 'shared', job: job, jobLabel: '', reqLevel: 1 }
+    if (!job && !shared && !common) return null
+    var wi = { kind: job ? 'job' : 'shared', job: job, jobLabel: '', reqLevel: 1, common: common }
     try {
       req = Math.floor(Number(W.reqLevelOf(info.id)))
-      if (isFinite(req) && req >= 1) wi.reqLevel = req
+      if (isFinite(req) && req >= 0) wi.reqLevel = req   // Lv.0(초보자 공용 나무검) 도 그대로 둔다
     } catch (eReq) { wi.reqLevel = 1 }
     if (job) {
       try { wi.jobLabel = String(W.labelOf(job) || '') } catch (e2) { wi.jobLabel = '' }
@@ -924,6 +926,7 @@
   // 필요 레벨 줄 — 현재 RRPG 레벨을 알면 부족/충족을 색이 아닌 문구로도 보여 준다
   function levelRowOf(req, curLv) {
     var n = Math.floor(Number(req) || 0)
+    if (n === 0) return { label: '필요 레벨', value: 'Lv.0', color: COL.ok }   // 2026-12-24 초보자 공용 나무검 — 필요 레벨 Lv.0 표기
     if (!(n > 1)) return { label: '필요 레벨', value: '없음 (Lv.1+)', color: COL.dim }
     if (curLv >= 1 && curLv < n) {
       return { label: '필요 레벨', value: 'Lv.' + n + ' (부족 · 현재 Lv.' + curLv + ')', color: COL.bad }

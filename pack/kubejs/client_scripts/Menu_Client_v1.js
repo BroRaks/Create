@@ -1080,6 +1080,24 @@
     }
     return null
   }
+  // 직업 선택 해금 레벨 (2026-12-24 — Lv.5). RpgJob_Shared.JOB_UNLOCK_LEVEL 과 같은 값.
+  function rpgJobUnlockLevel() {
+    try {
+      var J = (typeof global !== 'undefined' && global) ? global.RpgJob : null
+      if (J && J.JOB_UNLOCK_LEVEL) {
+        var n = Math.floor(Number(J.JOB_UNLOCK_LEVEL))
+        if (n >= 1) return n
+      }
+    } catch (e0) {}
+    return 5
+  }
+  function rpgJobUnlockHint() {
+    try {
+      var J = (typeof global !== 'undefined' && global) ? global.RpgJob : null
+      if (J && J.JOB_UNLOCK_HINT) return String(J.JOB_UNLOCK_HINT)
+    } catch (e1) {}
+    return 'Lv.5 달성 시 직업을 선택할 수 있습니다.'
+  }
   // ── 전직 8종 (2026-12-24) — 수호기사/광전사 · 암살자/쌍검사 · 레인저/저격수 · 원소술사/성직자 ──
   var rpgAdvConfirmId = ''
   var rpgAdvConfirmAt = 0
@@ -1668,20 +1686,26 @@
       drawRightStr(g, font, advNow ? '변경 ›' : '보기 ›', advBarX + advBarW - 6, advBarY + 4, C.sageDeep, false)
       if (st && pushClick) pushClick(advBarX, advBarY, advBarW, advBarH, 'rpg:advopen')
     } else {
-      drawStr(g, font, fit(font, '안전지대에서 직업을 고르면 Lv.1 기본 무기를 받아요', LW - 28), LX + 12, LY + 197, C.inkFaint, false)
+      // Lv.5 직업 선택 해금 (2026-12-24) — Lv.1~4 동안은 직업 버튼 잠금 + 안내
+      var jobUnlockLv = rpgJobUnlockLevel()
+      var jobUnlocked = !!st && level >= jobUnlockLv
+      var jobHint = (!st || jobUnlocked)
+        ? ('안전지대에서 직업을 고르면 직업 기본 무기(Lv.' + jobUnlockLv + ')를 받아요')
+        : (rpgJobUnlockHint() + ' (현재 Lv.' + level + ')')
+      drawStr(g, font, fit(font, jobHint, LW - 28), LX + 12, LY + 197, jobUnlocked ? C.inkFaint : C.inkSoft, false)
       var jobBtnW = 62, jobBtnH = 18, jobGap = 5
       var jobBtnY = LY + 211
       for (var ji = 0; ji < jobDefs.length; ji++) {
         var jd = jobDefs[ji]
         var jx = LX + 12 + ji * (jobBtnW + jobGap)
-        var confirming = rpgJobConfirmId === jd.id && (nowMs() - rpgJobConfirmAt < 3000)
-        var jobOn = !!st
+        var confirming = jobUnlocked && rpgJobConfirmId === jd.id && (nowMs() - rpgJobConfirmAt < 3000)
+        var jobOn = jobUnlocked
         var jobHover = jobOn && hit(mx, my, jx, jobBtnY, jobBtnW, jobBtnH)
         roundRect(g, jx, jobBtnY, jobBtnW, jobBtnH, 3,
-          confirming ? C.inkGold : (jobHover ? C.cardHi : C.paper),
-          confirming ? C.inkGold : C.line)
+          confirming ? C.inkGold : (jobHover ? C.cardHi : (jobOn ? C.paper : C.paperDk)),
+          confirming ? C.inkGold : (jobOn ? C.line : C.lineSoft))
         drawCenterStr(g, font, confirming ? '선택?' : jd.label, jx + jobBtnW / 2, jobBtnY + 4,
-          confirming ? C.cream : C.ink, false)
+          confirming ? C.cream : (jobOn ? C.ink : C.inkFaint), false)
         if (jobOn && pushClick) pushClick(jx, jobBtnY, jobBtnW, jobBtnH, 'rpg:job:' + jd.id)
       }
     }
@@ -2485,6 +2509,9 @@
               return true
             }
             if (act.indexOf('rpg:job:') === 0) {
+              var stj = rpgState()
+              var lvj = stj ? (Number(stj.level) || 1) : 1
+              if (lvj < rpgJobUnlockLevel()) { playSfxSet('tab'); return true }   // Lv.5 미만 — 직업 선택 잠김
               playSfxSet('click')
               var jobId = act.substring(8)
               if (rpgJobConfirmId === jobId && nowMs() - rpgJobConfirmAt < 3000) {

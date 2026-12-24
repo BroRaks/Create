@@ -1282,6 +1282,11 @@
     }
     // 둘째 줄 — 패시브 (배지 왼쪽까지 한 줄, 넘치면 말줄임)
     var sub = job ? ('패시브: ' + job.passive) : '능력치 탭에서 직업을 선택하면 스킬 트리가 열려요'
+    if (!job) {
+      var unlockLv = 5
+      try { var JU = gObj('RpgJob'); if (JU && JU.JOB_UNLOCK_LEVEL) unlockLv = Math.floor(Number(JU.JOB_UNLOCK_LEVEL)) || 5 } catch (eUL) {}
+      if (level < unlockLv) sub = 'Lv.' + unlockLv + ' 달성 시 직업을 선택할 수 있어요 (능력치 탭)'
+    }
     var subW = bx - (x + 27) - 6
     if (subW > 30) drawStr(g, font, fit(font, sub, subW), x + 27, y + 15, JC.inkSoft, false)
   }
