@@ -6,9 +6,12 @@
 //         server_scripts/RpgCombatHud_Server_v1.js (rpg:hud_cd) · RpgLevel_Server_v1.js (rpg:state)
 //
 // ── 무엇을 하나 ──────────────────────────────────────────────────
-//   1) RRPG 차원(kubejs:rrpg)에서만 바닐라 HUD 레이어 6종(player_health · armor_level · food_level ·
-//      experience_bar · experience_level · hotbar)을 취소한다. 크로스헤어 · 채팅 · 보스바 · 액션바 ·
-//      공기(물속)·탈것 체력은 유지. 생활 월드(RRPG 밖)에서는 아무 레이어도 취소하지 않는다 → 100% 기본 마크 UI.
+//   1) RRPG 차원(kubejs:rrpg · kubejs:rrpg_boss)에서만 바닐라 HUD 레이어 6종(player_health · armor_level · food_level ·
+//      experience_bar · experience_level · hotbar)과 AppleSkin 오버레이 레이어 6종(appleskin:food_offset ·
+//      hunger_restored · saturation_level · exhaustion_level · health_offset · health_restored)을 취소한다.
+//      (모험 월드는 배고픔 기능이 없다 — 허기·포만감 아이콘·회복 미리보기를 100% 숨긴다. 서버는 RpgNoHunger_Server_v1.js)
+//      크로스헤어 · 채팅 · 보스바 · 액션바 · 공기(물속)·탈것 체력은 유지. 생활 월드(RRPG 밖)에서는 아무 레이어도
+//      취소하지 않는다 → 100% 기본 마크 UI.
 //   2) 그 자리에 5번 시안(울트라 미니멀 클린) HUD 를 그린다 (RenderGuiEvent$Post · LOW).
 //      설계 단위 560×132 · 하단 정중앙 · 위 줄 스킬 5칸 / 아래 줄 Lv · HP · MP · EXP · 포션 2칸
 //      · 두꺼운 외곽 테두리·판 배경 없이 「드롭 섀도우 + 얇고 선명한 직선 바」만 (노 프레임 · 최고 개방감)
@@ -46,7 +49,22 @@
     'minecraft:experience_level': true,
     // 2026-12-23: RRPG 에서는 바닐라 핫바(퀵슬롯 9칸)도 숨긴다 — 1번 칸 고정 + 하단 중앙 HUD.
     //   생활 월드에서는 isRrpgClient() 가 false 라 아무 레이어도 취소하지 않는다(기본 마크 핫바 복귀).
-    'minecraft:hotbar': true
+    'minecraft:hotbar': true,
+    // 2026-12-24: AppleSkin 3.0.9 실제 레이어 ID — HUDOverlayHandler.register 의 RegisterGuiLayersEvent 바이트코드(javap)로 실측.
+    //   · appleskin:food_offset          (food_level 아래) — 배고픔 아이콘 위치 오프셋 레이어
+    //   · appleskin:hunger_restored      (food_level 위)   — 음식 먹을 때 배고픔 회복 미리보기(반짝이는 아이콘)
+    //   · appleskin:saturation_level     (food_level 위)   — 포만감(황금 아이콘) 오버레이
+    //   · appleskin:exhaustion_level     (food_level 아래) — 소모 게이지 오버레이
+    //   · appleskin:health_offset        (player_health 아래) — 체력 회복 미리보기 오프셋
+    //   · appleskin:health_restored      (player_health 위)   — 체력 회복 미리보기(반짝이는 하트)
+    //   모험 월드에는 배고픔 기능이 없고(RpgNoHunger_Server_v1.js) 체력바는 이 HUD 가 그리므로 6종 모두 취소.
+    //   생활 월드에서는 isRrpgClient() 가 false 라 취소하지 않는다(AppleSkin 100% 정상).
+    'appleskin:food_offset': true,
+    'appleskin:hunger_restored': true,
+    'appleskin:saturation_level': true,
+    'appleskin:exhaustion_level': true,
+    'appleskin:health_offset': true,
+    'appleskin:health_restored': true
   }
   var LAYER_EVENT = 'net.neoforged.neoforge.client.event.RenderGuiLayerEvent$Pre'
   var POST_EVENT = 'net.neoforged.neoforge.client.event.RenderGuiEvent$Post'
@@ -439,7 +457,7 @@
     icons: 'icons_skills.png', misc: 'icons_misc.png'
   }
   var TEX_PX = {
-    skillTile: [232, 232], panelShadow: [1144, 132],
+    skillTile: [208, 208], panelShadow: [1144, 132],
     potionHp: [176, 176], potionMp: [176, 176],
     icons: [384, 192], misc: [128, 32]
   }
@@ -1011,14 +1029,21 @@
   var HUD_W_D = 560
   var HUD_H_D = 132
   var SCALE_K = 0.44        // (w/480)×0.44 — 1080p GUI 2/3/4 모두 같은 물리 크기
-  var SLOT_D = 46           // 스킬 슬롯 한 칸(설계 단위)
-  var SLOT_GAP_D = 7
-  // 2026-12-24: 스킬 5칸을 아래 줄(체력바·HP 라벨) 바로 위 2~3px 간격으로 밀착 (형락님)
-  //   SLOT_TOP_D 6 → 18 · 키캡 글자 바닥 ≈ y0+71.7s · HP 라벨 윗선 = y0+77.7s → 간격 6 설계 ≈ 2~3px (배율 2/3/4)
-  var SLOT_TOP_D = 18
+  // 2026-12-24 형락님: "배고픔바 지우면서 스킬바 약간더 내려줘" + "크기좀 줄여주고"
+  //   · 스킬 슬롯 46 → 38 설계 단위 (약 83%) · 간격 7 → 5 · 아이콘 34 → 28 · 타일 텍스처 58 → 52 (타일 38 + 그림자 여백 7×2)
+  //   · 슬롯 상단 SLOT_TOP_D 18 → 23.5 · 키캡 글자 윗선 45.3 → 37.2 (슬롯 38 바로 아래)
+  //   · 키캡 글자 바닥이 HP/MP 라벨 윗선(y0+77.7s)과 [1] 포션 상단(y0+76s) 위 3~6px 에 밀착 (480·640·960 모두)
+  //     480×270: 타일 17px · sy y0+10(221) · 키캡 글자 바닥 241.1 · HP 라벨 윗선 245 → 3.9px
+  //     640×360: 타일 22px · sy y0+14(295) · 키캡 글자 바닥 322.5 · HP 라벨 윗선 327 → 4.5px
+  //     960×540: 타일 33px · sy y0+21(442) · 키캡 글자 바닥 483.3 · HP 라벨 윗선 489 → 5.7px
+  var SLOT_D = 38           // 스킬 슬롯 한 칸(설계 단위)
+  var SLOT_GAP_D = 5
+  var SLOT_ICON_D = 28      // 타일 안쪽 스킬 아이콘(설계 단위) — 12×12 아틀라스 1 blit
+  var SLOT_TOP_D = 23.5
   var SLOT_PAD_D = 7        // 스킬 타일 그림자 여백 (drawSkillSlot 의 pad 와 같음)
-  var HUD_TOP_D = SLOT_TOP_D - SLOT_PAD_D   // 11 — HUD 맨 윗줄(스킬 타일 그림자 상단)까지의 높이 (y0 기준)
-  var KEY_TEXT_DY_D = 45.3  // 키캡 글자 윗선 — 슬롯 상단 기준 (슬롯 바로 아래)
+  var SLOT_TEX_D = SLOT_D + SLOT_PAD_D * 2   // 52 — v5_skill_tile.png 설계 크기 (타일 38 + 여백 7×2)
+  var HUD_TOP_D = SLOT_TOP_D - SLOT_PAD_D   // 16.5 — HUD 맨 윗줄(스킬 타일 그림자 상단)까지의 높이 (y0 기준)
+  var KEY_TEXT_DY_D = 37.2  // 키캡 글자 윗선 — 슬롯 상단 기준 (슬롯 바로 아래)
   var LEVEL_CX_D = 28
   var LEVEL_CY_D = 104
   var BAR_X_D = 64
@@ -1437,18 +1462,18 @@
   //    상태: 준비(아이콘만) / 쿨타임(덮개+남은 초+하단 진행 게이지) / 잠금(자물쇠+Lv.N) /
   //          마나 부족(푸른 덮개+'마나 부족') / 발동 직후 금빛 섬광 / 법사 프라이밍 황금 발광
   function drawSkillSlot(g, font, x, y, ss, s, sk, rem, total, locked, noMana, ready, now, isPrimed, accent) {
-    // 1) 그림자 + 아이콘 타일 (텍스처 1 blit · 58×58 설계 단위 = 타일 44 + 여백 7)
-    var pad = Math.round(7 * s)
-    var blitSz = Math.round(58 * s)
+    // 1) 그림자 + 아이콘 타일 (텍스처 1 blit · 52×52 설계 단위 = 타일 38 + 여백 7)
+    var pad = Math.round(SLOT_PAD_D * s)
+    var blitSz = Math.round(SLOT_TEX_D * s)
     if (!blitFull(g, 'skillTile', x - pad, y - pad, blitSz, blitSz)) {
       fillRect(g, x + pad, y + Math.round(2 * s), ss, ss, withAlpha(0x000000, 80))
-      fillChamfer(g, x, y, ss, ss, Math.max(1, Math.round(9.5 * s)), V5.tileFallback)
+      fillChamfer(g, x, y, ss, ss, Math.max(1, Math.round(8 * s)), V5.tileFallback)
     }
-    // 2) 스킬 아이콘 — 타일 안쪽 34 설계 단위 (12×12 아틀라스 1 blit · 실패 시 픽셀 폴백)
-    var gsz = Math.round(34 * s)
+    // 2) 스킬 아이콘 — 타일 안쪽 28 설계 단위 (12×12 아틀라스 1 blit · 실패 시 픽셀 폴백)
+    var gsz = Math.round(SLOT_ICON_D * s)
     if (gsz < 4) gsz = 4
-    var gx = x + Math.round((SLOT_D - 34) * 0.5 * s)
-    var gy = y + Math.round((SLOT_D - 34) * 0.5 * s)
+    var gx = x + Math.round((SLOT_D - SLOT_ICON_D) * 0.5 * s)
+    var gy = y + Math.round((SLOT_D - SLOT_ICON_D) * 0.5 * s)
     drawSkillIconScaled(g, sk.id, gx, gy, gsz / 12)
     // 3) 상태 표시
     var flashA = (flashUntil[sk.id] || 0) > now ? ((flashUntil[sk.id] - now) / 350) : 0
@@ -1465,7 +1490,7 @@
       lkH = 8 * lkK
       drawMiscIcon(g, 'lock', Math.round(x + ss / 2 - lkW / 2), Math.round(y + ss * (16.5 / 46) - lkH / 2), lkK)
       lkTxt = 'Lv.' + (sk.unlock || 1)
-      v5Text(g, font, lkTxt, x + ss / 2, Math.round(y + 33.5 * s - 4 * kLk), 7.8, s, V5.lockTxt, true, 'c', Math.max(4, ss - Math.round(2 * s)))
+      v5Text(g, font, lkTxt, x + ss / 2, Math.round(y + ss * (33.5 / 46) - 4 * kLk), 7.8, s, V5.lockTxt, true, 'c', Math.max(4, ss - Math.round(2 * s)))
     } else if (rem > 0) {
       frac = total > 0 ? clamp01(rem / total) : 0
       fillRect(g, x, y, ss, ss, withAlpha(0x04060A, 130))
@@ -1519,11 +1544,11 @@
 
   // ── 빈 스킬 슬롯 1칸 — 기본 5칸은 비어 있고, 깔끔한 빈 타일만 보여 준다 (2026-12-24 SP 12트리) ──
   function drawEmptySkillSlot(g, font, x, y, ss, s) {
-    var pad = Math.round(7 * s)
-    var blitSz = Math.round(58 * s)
+    var pad = Math.round(SLOT_PAD_D * s)
+    var blitSz = Math.round(SLOT_TEX_D * s)
     if (!blitFull(g, 'skillTile', x - pad, y - pad, blitSz, blitSz)) {
       fillRect(g, x + pad, y + Math.round(2 * s), ss, ss, withAlpha(0x000000, 70))
-      fillChamfer(g, x, y, ss, ss, Math.max(1, Math.round(9.5 * s)), V5.tileFallback)
+      fillChamfer(g, x, y, ss, ss, Math.max(1, Math.round(8 * s)), V5.tileFallback)
     }
     // 빈 칸 표시 — 안쪽에 흐릿한 테두리만 (아이콘 없음)
     var et = Math.max(1, Math.round(s))

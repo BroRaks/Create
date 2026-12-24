@@ -32,18 +32,18 @@
 
   // 캐스팅 바 배치 — 화면 하단 중앙, RpgHud_Client 스킬 5칸(위 줄) 바로 위
   //   2026-12-23: 고정 BAR_BOTTOM(96) 대신 GUI 배율에 따라 스킬 바 상단 위 6px 로 올린다.
-  //   2026-12-24: 스킬 5칸이 체력바 바로 위 2~3px 로 내려감(SLOT_TOP_D 6 → 18 · 그림자 상단 = y0 + HUD_TOP_D 11)
+  //   2026-12-24: 스킬 5칸이 체력바 바로 위 3~6px 로 내려가고 38 설계 단위로 작아짐(SLOT_TOP_D 18 → 23.5 · 그림자 상단 = y0 + HUD_TOP_D 16.5)
   //     → 캐스팅 바 Y 도 「HUD 맨 윗줄(스킬 타일 그림자 상단)」 기준으로 함께 내린다.
-  //     HUD_TOP_H = PADB_D + HUD_H_D − HUD_TOP_D = 3 + 132 − 11 = 124 (설계 단위) · SCALE_K 0.44.
+  //     HUD_TOP_H = PADB_D + HUD_H_D − HUD_TOP_D = 3 + 132 − 16.5 = 118.5 (설계 단위) · SCALE_K 0.44.
   var BAR_W = 176
   var BAR_H = 32
   var BAR_BOTTOM = 96      // (구) 고정 하단 여백 — 이제 castBarY() 가 스킬 바 위로 계산한다
   var HUD_PADB_D = 3       // RpgHud_Client PADB_D (바닥 여백)
   var HUD_H_D = 132        // RpgHud_Client HUD_H_D (HUD 박스 높이)
-  var HUD_TOP_D = 11       // RpgHud_Client HUD_TOP_D (= SLOT_TOP_D 18 − SLOT_PAD_D 7)
+  var HUD_TOP_D = 16.5     // RpgHud_Client HUD_TOP_D (= SLOT_TOP_D 23.5 − SLOT_PAD_D 7)
   var HUD_W_D = 560        // RpgHud_Client HUD_W_D (전체 폭)
   var HUD_SCALE_K = 0.44   // RpgHud_Client SCALE_K
-  var HUD_TOP_H = HUD_PADB_D + HUD_H_D - HUD_TOP_D   // 124 (설계 단위)
+  var HUD_TOP_H = HUD_PADB_D + HUD_H_D - HUD_TOP_D   // 118.5 (설계 단위)
   var CAST_GAP = 6         // 캐스팅 바 프레임(바디+2px) 바닥 ↔ 스킬 바 상단 여유
   var FLASH_MS = 180       // 로아풍 금빛-원소 완료 플래시 (0.18초)
   var FAIL_SHOW_MS = 900
@@ -262,7 +262,7 @@
   // 캐스팅 바 Y — RpgHud_Client 위 줄(스킬 타일 그림자 상단)과 같은 반올림 식으로 계산해
   //   캐스팅 바 프레임 바닥이 스킬 바 상단보다 정확히 CAST_GAP(6px) 위에 오게 한다.
   //   skillTop = h − padB − round(HUD_H_D·s) + round(HUD_TOP_D·s)
-  //   480×270 → 176 · 640×360 → 247 · 960×540 → 391
+  //   480×270 → 178 · 640×360 → 251 · 960×540 → 396
   function castBarY(w, h) {
     var s = hudScaleOf(w, h)
     var padB = Math.max(1, Math.round(HUD_PADB_D * s))
