@@ -1,5 +1,5 @@
 > ⚠️ **2026-12-23 정리 (최신)** — 이 문서의 몬스터·NPC·탈것 모드 **22개 jar 와 안 쓰는 라이브러리 5개 jar 를 전부 제거**했다. 아래 목록은 2026-12-20 당시 기록이다. 제거 후 RRPG 구역 스폰·자체 버섯 몹 2종·숲 곰·숲 멧돼지는 [rrpg-custom-mobs.md](rrpg-custom-mobs.md) 참고.
-> 2026-12-24 형락님 결정("아니야 다음에 저거만드는걸로하고 모드 빼버리자")으로 **L'Ender's Cataclysm 3.33(`split-mods` 조각) · `lionfishapi-3.1.jar` 를 완전히 제거**했고, §16 의 임시 차단(구조물 덮어쓰기·스폰 규칙·조합법 제거·`BLOCK_NS`)도 모두 걷어냈다 — **§17**. §16 은 그때의 기록으로 남긴다.
+> 2026-12-24 형락님 결정("아니야 다음에 저거만드는걸로하고 모드 빼버리자")으로 **L'Ender's Cataclysm 3.33(`split-mods` 조각) · `lionfishapi-3.1.jar` 를 완전히 제거**했으나(§17), 같은 날 형락님 지시("L'Ender's Cataclysm 3.33+lionfishapi 이모드 다시 넣어야할꺼같아" · "넣고 무기랑장비 못얻게하고")로 **`3ce6c54^` 원본 그대로 복원**했다 — **§17 상단 「🔁 복원됨」**. §16 의 구조물·스폰·조합법 차단에 더해 사망 드롭·루팅 테이블까지 차단해 다시 켜 둔 상태다.
 
 # 📦 RPG 모드 21종 + 선행 5종 추가 · 자연 스폰·구조물 차단 (1차 19종 유지 + 2차 잔존 RpgMounts · Remnants: RPG Mobs)
 
@@ -805,9 +805,17 @@ jar 바이트코드(`LevelsConfig`·`Threat`·`MobLeveler`·`Stats`·`RanksConfi
 - 미검증: 이 환경에서 실제 NeoForge 서버를 기동해 새 월드 구조물 미생성·조합법 제거를 눈으로 확인하지는 못했다.
 - `PATCH_NOTES.txt`·태그·`pack/mods`·`pack-builder/split-mods`(cataclysm 조각 포함) 무변경 · 릴리즈 없음.
 
-## 17. L'Ender's Cataclysm 3.33 · lionfishapi 완전 제거 (2026-12-24, main만 · 미릴리즈)
+## 17. L'Ender's Cataclysm 3.33 · lionfishapi 완전 제거 (2026-12-24, main만 · 미릴리즈) — 🔁 같은 날 복원됨
 
-형락님 결정: **"아니야 다음에 저거만드는걸로하고 모드 빼버리자"** — Cataclysm 은 나중에 자체 보스로 다시 만들고, 지금은 모드 자체를 뺀다.
+> 🔁 **복원됨 (2026-12-24)** — 형락님: **"L'Ender's Cataclysm 3.33+lionfishapi 이모드 다시 넣어야할꺼같아"** · **"넣고 무기랑장비 못얻게하고"**.
+> 아래 §17-1~§17-5 는 제거 당시 기록이고, 현재 main 상태는 복원됨이다.
+> - **복원 (원본 그대로)**: `pack-builder/split-mods/cataclysm-3.33.jar.part1~3` (73,375,667 B) · `pack/mods/lionfishapi-3.1.jar` (91,596 B) 을 `3ce6c54^` 에서 checkout. 재조립 sha1 `f0310277167c82fd16a5c2bab220b5c5c262f133` · sha256 `371956d0…79875` 일치.
+> - **`pack-builder/build_pack.py`**: `SPLIT_MODS_DIR`·`SPLIT_MODS`·`sha256_chunks()`·`split_virtual_files()`·`write_reproducible_zip()` 의 `virtual` 분기·`main()` 병합 호출을 `3ce6c54^` 원문 그대로 복원(그 사이 이 파일 다른 변경 없음). 드라이런 결과 `mods/L_Ender's Cataclysm 1.21.1-3.33.jar` (조각 병합) + `mods/lionfishapi-3.1.jar` 포함 · **1,263파일 · 397.5 MB(비압축) · mods 128개(실제 127 + 조각 1)** · 실빌드(임시 out) `pack.zip` **352.8 MB(369,919,228 B)** · zip 검증 통과(cataclysm 조각 병합본 sha256 `371956d0…79875` 일치) · server-pack 70개.
+> - **§16 차단 재가동**: `pack/kubejs/data/cataclysm/worldgen`·`tags` 20파일(구조물 15/15) · `CataclysmRecipeBlock_Server_v1.js`(조합법 210/210) · `pack/config/incontrol/spawn.json` — 기존 `kubejs:rrpg` 2 + `kubejs:rrpg_boss` 2 규칙 뒤에 `mod: ["cataclysm"]` 기본 월드 3종 규칙 2개 추가(총 6규칙) · `RpgModSpawnBlock_Server_v1.js` — `BLOCK_NS = { 'cataclysm': true }` 복원(이후 추가된 RRPG 차원 전면 차단 로직은 유지).
+> - **무기·장비 획득 차단 추가(3중)** — ① `CataclysmDropBlock_Server_v1.js`(신규): `LivingDropsEvent` 에서 플레이어가 아닌 몹 사망 드롭의 `cataclysm:*` 아이템을 목록에서 제거(바닐라·타 모드 드롭·플레이어 드롭은 무간섭, OP `/give`·RRPG 보상은 유지). ② 루팅 테이블 덮어쓰기 `pack/kubejs/data/cataclysm/loot_table/` **42파일** — jar 의 `blocks/` 120개는 블록 자기 드롭이라 제외하고, 상자 6 · 고고학 2 · 엔티티 34 테이블에서 `cataclysm:*` 항목 **79개** 제거(남는 바닐라 항목은 유지, 풀이 비면 풀째 제거). ③ 조합법 제거(위 기존). 상점 `Shop_Server_v12.js` · `TownNpc_Server_v1.js` · `Trade_Server_v1.js` 에 cataclysm 항목 0건.
+> - **검증**: `REPO=work/Create_catrestore python3 cataclysm_block_qa/run_qa.py` → **ALL PASS (541검사)** · `KJ_PACK=work/Create_catrestore/pack/kubejs python3 audit_qa/run_all.py` → **9/9 ALL PASS** · 의존성 전수 감사(128 jar · 224 `mods.toml` · JarJar 중첩 147): 필수 의존성 536건 **누락 0건**, `cataclysm → lionfishapi` 필수 의존 충족.
+
+형락님 결정(제거 당시 기록): **"아니야 다음에 저거만드는걸로하고 모드 빼버리자"** — Cataclysm 은 나중에 자체 보스로 다시 만들고, 지금은 모드 자체를 뺀다.
 
 ### 17-1. 제거한 것
 

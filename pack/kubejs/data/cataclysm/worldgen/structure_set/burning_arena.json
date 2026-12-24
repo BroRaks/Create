@@ -1,0 +1,13 @@
+{
+  "placement": {
+    "salt": 9123456789,
+    "separation": 50,
+    "spacing": 80,
+    "super_exclusion_zone": {
+      "chunk_count": 10,
+      "other_set": "#cataclysm:burning_arena_avoid"
+    },
+    "type": "cataclysm:cataclysm_random_spread"
+  },
+  "structures": []
+}

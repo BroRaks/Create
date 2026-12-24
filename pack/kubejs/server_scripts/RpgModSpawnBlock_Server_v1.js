@@ -1,8 +1,10 @@
 // kubejs/server_scripts/RpgModSpawnBlock_Server_v1.js
-// 🚫 자연 스폰 차단 (v1 · 2026-12-24 Cataclysm 제거) — RRPG 차원은 모든 몹 (기본 월드 차단 목록은 비어 있음)
-// 2026-12-24 제거: L'Ender's Cataclysm 3.33 jar(73MB)·lionfishapi-3.1.jar 를 통째로 빼면서 ec0e9c6 임시 차단(pack/kubejs/data/cataclysm/ ·
-//   CataclysmRecipeBlock_Server_v1.js · InControl 기본 월드 cataclysm 규칙 2개 · BLOCK_NS 의 cataclysm)을 모두 걷어냈다.
-//   이제 기본 월드에서 막는 네임스페이스는 없고 RRPG 차원 전체 차단만 남는다.
+// 🚫 자연 스폰 차단 (v1 · 2026-12-24 Cataclysm 복원) — 기본 월드 3종 cataclysm + RRPG 차원은 모든 몹
+// 2026-12-24 복원: 형락님 "L'Ender's Cataclysm 3.33+lionfishapi 이모드 다시 넣어야할꺼같아" /
+//   "넣고 무기랑장비 못얻게하고" — L'Ender's Cataclysm(cataclysm, 3.33) 이 split-mods 조각으로, lionfishapi-3.1.jar 가 pack/mods 로 돌아와
+//   기본 월드 자연 스폰 차단을 다시 켰다(BLOCK_NS = { cataclysm: true }, InControl cataclysm 규칙 2개 추가).
+//   같은 날 cataclysm 조합법 제거는 CataclysmRecipeBlock_Server_v1.js, 사망 드롭·루팅 차단은 CataclysmDropBlock_Server_v1.js 와
+//   pack/kubejs/data/cataclysm/loot_table/ 이, 구조물 차단은 pack/kubejs/data/cataclysm/worldgen/ 이 맡는다.
 // 2026-12-20 2차 추가: RPG 모드 19종 → 21종 (Cataclysm: Spellbooks = cataclysm_spellbooks,
 //   Iron's Spells 'n Spellbooks = irons_spellbooks. cataclysm_spellbooks 의 선행 모드)
 // 2026-12-20 추가: Creatures and Beasts: Continued(cnb) — 초원 포자쟁이 전용으로 넣되
@@ -20,7 +22,7 @@
 //   막음 : ① 기본 월드(minecraft:overworld · minecraft:the_nether · minecraft:the_end)
 //             → BLOCK_NS 에 적은 모드의 몹만 NATURAL(자연 스폰) · CHUNK_GENERATION(청크 생성) ·
 //               STRUCTURE(구조물) · PATROL(순찰) 사유로 스폰되는 것.
-//               (지금은 BLOCK_NS 가 비어 있어 막는 모드가 없다 — 바닐라·기타 모드 정상 스폰)
+//               바닐라 좀비·동물 등은 그대로 정상 스폰된다.
 //          ② RRPG 차원(kubejs:rrpg · kubejs:rrpg_boss) → 모드 여부와 무관하게 모든 엔티티의
 //               NATURAL · CHUNK_GENERATION · STRUCTURE · PATROL · REINFORCEMENT(증원) 사유 스폰.
 //          대상 차원은 기본 월드 3종 · kubejs:rrpg · kubejs:rrpg_boss 뿐이다.
@@ -37,15 +39,18 @@
 //
 // ── 이중 방어 ─────────────────────────────────────────────────
 //   1차: pack/config/incontrol/spawn.json — InControl POSITION + FINALIZE 두 단계에서 deny
-//        (RRPG 전체 규칙 2개만 유지 — 기본 월드 모드 규칙 없음, 자연 스폰 배치 단계에서 먼저 거르고,
-//         마무리 단계에서 한 번 더 거른다)
+//        (RRPG 전체 규칙 4개[rrpg · rrpg_boss] + cataclysm 기본 월드 규칙 2개 = 6개,
+//         자연 스폰 배치 단계에서 먼저 거르고, 마무리 단계에서 한 번 더 거른다)
 //   2차: 이 스크립트 — KubeJS EntityEvents.checkSpawn(FinalizeSpawnEvent)에서도 같은 조건으로 취소
 //   (InControl 규칙 파일이 빠지거나 읽히지 않아도 이 스크립트가 막고, 이 스크립트가 실패해도
 //    InControl 이 막는다. 둘 다 같은 네임스페이스·같은 사유·같은 차원만 대상으로 한다.)
 //
 // ── 확인한 사실 (jar 바이트코드·데이터 직접 확인) ─────────────
-//   · 기본 월드 차단 목록(20개 RPG 모드)은 2026-12-23 모몴 22종 제거와 2026-12-24 Cataclysm 3.33·lionfishapi 제거로 모두 빠져
-//     지금은 BLOCK_NS 가 비어 있다(예전 모드별 엔티티 네임스페이스 목록은 이 파일 주석 기록과 docs/rpg-mods.md 참고).
+//   · 2026-12-24 현재 기본 월드에서 막는 네임스페이스는 cataclysm 1개다.
+//     L'Ender's Cataclysm 3.33 jar 직접 확인: assets/cataclysm/lang/en_us.json 의 entity.cataclysm.* 키,
+//     data/cataclysm/neoforge/biome_modifier/cataclysm_mob_spawns.json (type cataclysm:cataclysm_mob_spawns).
+//     (2026-12-20 당시 19개 RPG 모드 목록은 2026-12-23 모드 22종 제거로 모두 빠졌고,
+//      cataclysm 만 2026-12-24 이 파일에 되살렸다.)
 //   · MobSpawnType(1.21.1): NATURAL, CHUNK_GENERATION, SPAWNER, STRUCTURE, BREEDING,
 //     MOB_SUMMONED, JOCKEY, EVENT, CONVERSION, REINFORCEMENT, TRIGGERED, BUCKET,
 //     SPAWN_EGG, COMMAND, DISPENSER, PATROL, TRIAL_SPAWNER (17종 — REINFORCEMENT 존재,
@@ -64,13 +69,14 @@
 
   var RRPG_DIM = 'kubejs:rrpg'
 
-  // 2026-12-23: 몬스터·NPC·탈것 모드 22종(라이브러리 5종 포함) 제거로 기본 월드 3종에서
-  // 차단할 RPG 모드 네임스페이스가 없어졌다. RRPG 차원 전체 차단 규칙만 남는다.
-  // 2026-12-24: L'Ender's Cataclysm 3.33·lionfishapi 제거로 기본 월드 차단 목록은 계속 비어 있다.
-  // (InControl spawn.json 도 같은 정리 — RRPG 규칙 2개만 유지)
-  var BLOCK_NS = {}
+  // 2026-12-24: L'Ender's Cataclysm(cataclysm, 3.33) 이 split-mods 조각으로 돌아와
+  // 기본 월드 자연 스폰 차단을 되살렸다.
+  // (InControl spawn.json 도 같은 상태 — cataclysm 기본 월드 규칙 2개 + RRPG(rrpg · rrpg_boss) 규칙 4개 = 6개)
+  var BLOCK_NS = {
+    'cataclysm': true
+  }
 
-  // 기본 월드 3종에서 20개 모드에 적용되는 자연 스폰 사유
+  // 기본 월드 3종에서 cataclysm 에 적용되는 자연 스폰 사유
   // — COMMAND(/summon) · SPAWN_EGG(스폰 알) · SPAWNER(스포너) · MOB_SUMMONED(소환수) ·
   //   BREEDING · BUCKET · EVENT 등은 여기에 없다.
   var BLOCK_SPAWN_TYPES = {
@@ -153,7 +159,7 @@
           if (st === 'COMMAND' || st === 'SPAWN_EGG') return
           block = true
         } else {
-          // 기본 월드 3종 — 차단할 RPG 모드 네임스페이스 없음 (BLOCK_NS 비어 있음 → 바닐라·기타 모드 정상 스폰)
+          // 기본 월드 3종 — cataclysm:* 엔티티만 차단 (BLOCK_NS 에 cataclysm 1개, 바닐라·기타 모드 정상 스폰)
           var ns = entityNamespace(ent)
           if (ns === '' || BLOCK_NS[ns] !== true) return
           if (BLOCK_SPAWN_TYPES[st] !== true) return

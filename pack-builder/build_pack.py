@@ -63,6 +63,26 @@ APP_VERSION_RE = re.compile(r'AppVersion\s*=\s*"([^"]+)"')
 FIXED_ZIP_TIME = (1980, 1, 1, 0, 0, 0)
 CHUNK = 1024 * 1024
 
+# ── 조각 jar (레포에 한 번에 올리기 큰 모드) ───────────────────────────
+# L'Ender's Cataclysm 3.33 jar(73MB)는 GitHub 푸시 요청 크기 제한 때문에 Git 에
+# 통째로 올릴 수 없어 세 조각으로 나눠 pack-builder/split-mods/ 에 둔다.
+# pack 폴더(저장소의 pack)를 빌드할 때 jar 가 없으면 조각을 순서대로 이어 붙여
+# pack.zip 과 manifest 에는 원래 jar 파일 하나(mods/L_Ender's Cataclysm 1.21.1-3.33.jar)로
+# 넣는다. sha256 은 조각을 이어 붙인 원본 jar 와 같아야 한다(Modrinth 공식 파일,
+# sha1 f0310277167c82fd16a5c2bab220b5c5c262f133).
+SPLIT_MODS_DIR = Path(__file__).resolve().parent / "split-mods"
+SPLIT_MODS = {
+    "mods/L_Ender's Cataclysm 1.21.1-3.33.jar": {
+        "chunks": [
+            "cataclysm-3.33.jar.part1",
+            "cataclysm-3.33.jar.part2",
+            "cataclysm-3.33.jar.part3",
+        ],
+        "size": 73375667,
+        "sha256": "371956d0c2e3b56729ee93b955e936875d210e372fe734cdb74326d89ef79875",
+    },
+}
+
 # ── 기본값 ────────────────────────────────────────────────────────────
 # 유저 컴퓨터에만 있어야 하는 것들 (배포하지 않음)
 DEFAULT_EXCLUDE_DIRS = [
@@ -255,6 +275,44 @@ def sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
+def sha256_chunks(paths: list[Path]) -> str:
+    """조각 파일들을 이어 붙인 내용의 sha256."""
+    digest = hashlib.sha256()
+    for path in paths:
+        with path.open("rb") as f:
+            for chunk in iter(lambda: f.read(CHUNK), b""):
+                digest.update(chunk)
+    return digest.hexdigest()
+
+
+def split_virtual_files(source: Path, present: list[str]) -> dict[str, dict]:
+    """저장소의 pack 폴더를 빌드할 때 빠진 조각 jar 를 채울 목록을 돌려준다.
+
+    다른 인스턴스 폴더를 빌드할 때는 건드리지 않는다(그 폴더에는 jar 가 있어야 한다).
+    jar 파일이 이미 있으면 그 파일을 그대로 쓰고, 없을 때만 조각을 이어 붙인다.
+    """
+    repo_pack = (Path(__file__).resolve().parent.parent / "pack").resolve()
+    if source.resolve() != repo_pack:
+        return {}
+    present_set = set(present)
+    virtual: dict[str, dict] = {}
+    for rel, meta in SPLIT_MODS.items():
+        if rel in present_set:
+            continue
+        chunks = [SPLIT_MODS_DIR / name for name in meta["chunks"]]
+        if not all(p.is_file() for p in chunks):
+            print(f"[경고] 조각 jar 가 없어 {rel} 을(를) 넣지 못합니다 ({SPLIT_MODS_DIR})", file=sys.stderr)
+            continue
+        size = sum(p.stat().st_size for p in chunks)
+        digest = sha256_chunks(chunks)
+        if size != meta["size"] or digest != meta["sha256"]:
+            print(f"[오류] 조각 jar 가 원본과 다릅니다: {rel} "
+                  f"(size {size} != {meta['size']} 또는 sha256 불일치)", file=sys.stderr)
+            raise SystemExit(5)
+        virtual[rel] = {"chunks": chunks, "size": size, "sha256": digest}
+    return virtual
+
+
 def read_launcher_version() -> str:
     """launcher/PatcherConfig.cs 의 AppVersion 을 읽는다 (없으면 빈 문자열).
 
@@ -274,6 +332,7 @@ def write_reproducible_zip(
     source: Path,
     rel_paths: list[str],
     zip_path: Path,
+    virtual: dict[str, dict] | None = None,
 ) -> None:
     tmp_path = zip_path.with_suffix(zip_path.suffix + ".tmp")
     if tmp_path.exists():
@@ -285,10 +344,18 @@ def write_reproducible_zip(
             info.compress_type = zipfile.ZIP_DEFLATED
             info.external_attr = 0o644 << 16
             info.create_system = 0
-            src = source / rel
-            with src.open("rb") as fin, zf.open(info, "w") as fout:
-                for chunk in iter(lambda: fin.read(CHUNK), b""):
-                    fout.write(chunk)
+            if virtual and rel in virtual:
+                # 조각 jar: 조각을 순서대로 이어 붙여 파일 하나로 넣는다
+                with zf.open(info, "w") as fout:
+                    for part in virtual[rel]["chunks"]:
+                        with part.open("rb") as fin:
+                            for chunk in iter(lambda: fin.read(CHUNK), b""):
+                                fout.write(chunk)
+            else:
+                src = source / rel
+                with src.open("rb") as fin, zf.open(info, "w") as fout:
+                    for chunk in iter(lambda: fin.read(CHUNK), b""):
+                        fout.write(chunk)
 
     if zip_path.exists():
         zip_path.unlink()
@@ -544,6 +611,11 @@ def main(argv: list[str]) -> int:
               f"{game_info['loader_type']} {game_info['loader_version']}")
 
     files, skipped = collect_files(source, exclude_dirs, exclude_patterns)
+    virtual = split_virtual_files(source, files)
+    if virtual:
+        files.extend(virtual.keys())
+        files.sort()
+        print("· 조각 jar 에서 합쳐 넣을 파일: " + ", ".join(sorted(virtual)))
     # 서버 전용 파일 분리 — 클라이언트 팩에는 넣지 않는다
     server_files = [rel for rel in files if rel.startswith(SERVER_ONLY_PREFIX)]
     files = [rel for rel in files if not rel.startswith(SERVER_ONLY_PREFIX)]
@@ -578,7 +650,7 @@ def main(argv: list[str]) -> int:
         total = 0
         print("\n[미리보기] 포함될 파일:")
         for rel in files:
-            size = (source / rel).stat().st_size
+            size = virtual[rel]["size"] if rel in virtual else (source / rel).stat().st_size
             total += size
             print(f"   {rel}  ({human_size(size)})")
         print(f"\n   총 {len(files)}개 · {human_size(total)}")
@@ -595,9 +667,13 @@ def main(argv: list[str]) -> int:
     expected: dict[str, tuple[str, int]] = {}
 
     for rel in files:
-        path = source / rel
-        size = path.stat().st_size
-        digest = sha256_file(path)
+        if rel in virtual:
+            size = virtual[rel]["size"]
+            digest = virtual[rel]["sha256"]
+        else:
+            path = source / rel
+            size = path.stat().st_size
+            digest = sha256_file(path)
         entries.append({"path": rel, "sha256": digest, "size": size})
         expected[rel] = (digest, size)
 
@@ -605,7 +681,7 @@ def main(argv: list[str]) -> int:
     zip_path = out_dir / ZIP_NAME
     manifest_path = out_dir / MANIFEST_NAME
 
-    write_reproducible_zip(source, files, zip_path)
+    write_reproducible_zip(source, files, zip_path, virtual)
 
     zip_size = zip_path.stat().st_size
     zip_hash = sha256_file(zip_path)
