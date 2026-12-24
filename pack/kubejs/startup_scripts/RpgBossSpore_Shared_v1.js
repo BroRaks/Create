@@ -120,27 +120,62 @@ global.RpgBossSpore = (function () {
       // 전장(반경 38) 전체 위험 · 청록 안전 구역 3곳 r3.8 (링 반경 21.4 → 중심 간 37.1블록 · 안쪽 17.6 < 38)
       id: 'nova', name: '광역 포자 폭발', phase: 2, cdTicks: 600, telegraph: 50,
       safeCount: 3, safeR: 3.8, safeRingR: 21.4, damage: 14, poisonTicks: 100
+    },
+    volley: {
+      // 2026-12-24 2페이즈 신규 「연속 포자 포격 (Volley Barrage)」 — 고대비 채워지는 바닥 장판 + 하늘 궤적.
+      //   보통: 총 12발 (조준 5 + 광역 7) · 예고 1.6초(조준) / 1.5~1.9초(광역) · 착탄 0.7초(14틱) 전 위치 고정
+      //   조준: aimDelayStep 마다 1발씩 발사 → aimTelegraph 동안 타일이 대상 추적 → 착탄 14틱 전 고정
+      //   광역: areaDelayStep 마다 1발씩 시차 발사 → 아레나 곳곳에 areaTelegraphMin~Max 사이 시차 착탄
+      id: 'volley', name: '연속 포자 포격', phase: 2, cdTicks: 440, telegraph: 32,
+      aimedCount: 5, areaCount: 7,
+      aimTelegraph: 32, aimLockTicks: 14, aimDelayStep: 4,
+      areaTelegraphMin: 30, areaTelegraphMax: 38, areaDelayStep: 3,
+      aimRadius: 3.2, areaRadius: 3.6,
+      aimDamage: 12, areaDamage: 10, poisonTicks: 40, poisonAmp: 0,
+      skyHeight: 16, skyTiltMin: 2.2, skyTiltMax: 4.2
     }
   }
-  // 동시 사용 우선순위 (설계 시트): 광역 폭발 > 지진 > 소환 > 내려찍기 > 휩쓸기 > 탄막
+  // 동시 사용 우선순위: 광역 폭발 > 연속 포격 > 지진 > 소환 > 내려찍기 > 휩쓸기 > 탄막
   var PRIORITY_P1 = ['slam', 'sweep', 'barrage']
-  var PRIORITY_P2 = ['nova', 'quake', 'summon', 'slam', 'sweep', 'barrage']
+  var PRIORITY_P2 = ['nova', 'volley', 'quake', 'summon', 'slam', 'sweep', 'barrage']
   var PHASE2_CD_MULT = 0.9           // 2페이즈 쿨 10% 단축 (회피 리듬 유지 — 과도한 가속 금지)
 
   // ── 어려움 전용 패턴 훅 ─────────────────────────────────────────
-  //   null 이면 어려움도 PAT 를 그대로 쓴다(현재). 추후 { slam: {...}, ... } 같은 표를 넣으면
-  //   서버 startCast / choosePattern / progressCast 가 'hard' 전투에서만 이 표를 먼저 본다.
-  //   (각 항목은 PAT 의 해당 패턴과 같은 형식 · 빠진 키는 PAT 로 폴백)
-  var PAT_HARD = null
+  //   hard 전투이고 이 표에 해당 패턴이 있으면 PAT 보다 먼저 쓴다(빠진 키는 PAT 로 폴백).
+  //   2026-12-24: 연속 포자 포격 — 어려움은 총 16발(조준 7 + 광역 9) · 예고 1.2~1.6초 · 착탄 간격 더 촘촘.
+  var PAT_HARD = {
+    volley: {
+      id: 'volley', name: '연속 포자 포격', phase: 2, cdTicks: 380, telegraph: 28,
+      aimedCount: 7, areaCount: 9,
+      aimTelegraph: 28, aimLockTicks: 14, aimDelayStep: 3,
+      areaTelegraphMin: 24, areaTelegraphMax: 32, areaDelayStep: 3,
+      aimRadius: 3.2, areaRadius: 3.6,
+      aimDamage: 12, areaDamage: 10, poisonTicks: 40, poisonAmp: 0,
+      skyHeight: 16, skyTiltMin: 2.2, skyTiltMax: 4.2
+    }
+  }
 
   // ── 파티클 색 (RGB 0~1) ─────────────────────────────────────────
   var COLORS = {
-    p1a: [0.62, 0.36, 0.98],         // 1페이즈 보라
+    p1a: [0.62, 0.36, 0.98],         // 1페이즈 보라 (페이즈 전환 연출)
     p1b: [0.86, 0.68, 1.0],
-    p2a: [1.0, 0.18, 0.38],          // 2페이즈 진홍
+    p2a: [1.0, 0.18, 0.38],          // 2페이즈 진홍 (페이즈 전환 연출)
     p2b: [1.0, 0.30, 0.86],          // 네온 마젠타
     safe: [0.20, 0.95, 0.90],        // 청록 안전 구역
     safeEdge: [0.65, 1.0, 0.98]
+  }
+
+  // ── 고대비 장판 색상 (2026-12-24) ─────────────────────────────
+  //   어두운 아레나에서 패턴 종류를 "한눈에" 읽게 하는 색 구분:
+  //     melee — 일반/근접 찍기(내려찍기 · 휩쓸기 · 지진 · 소환 · 탄막): 선명한 주황/빨강
+  //     aim   — 조준 포격(유저 추적 → 착탄 0.7초 전 고정): 밝은 진홍 + 황금 링(accent)
+  //     area  — 광역 포자 장판(광역 포자 폭발 · 연속 포격 광역): 네온 보라/마젠타
+  //     safe  — 청록 안전 구역(기존 유지)
+  var TELE = {
+    melee: 0xFF5A1E, meleeAccent: 0xFFC24A,
+    aim: 0xF22D4E, aimAccent: 0xFFE07A,
+    area: 0xCC44FF, areaAccent: 0xFF8AF0,
+    safe: 0x35F2E6, safeAccent: 0xB8FFFA
   }
 
   // ── 보상 ────────────────────────────────────────────────────────
@@ -416,6 +451,7 @@ global.RpgBossSpore = (function () {
     PRIORITY_P2: PRIORITY_P2,
     PHASE2_CD_MULT: PHASE2_CD_MULT,
     COLORS: COLORS,
+    TELE: TELE,
     REWARD: REWARD,
     ITEMS: ITEMS,
     padSpot: padSpot,

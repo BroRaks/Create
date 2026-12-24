@@ -1174,7 +1174,7 @@
       atkMult: atkScale,
       cd: {
         slam: TICK + 30, sweep: TICK + 70, barrage: TICK + 110,
-        summon: TICK + 60, quake: TICK + 100, nova: TICK + 140
+        summon: TICK + 60, quake: TICK + 100, nova: TICK + 140, volley: TICK + 170
       },
       nextDecide: TICK + 30,
       cast: null,
@@ -1253,8 +1253,24 @@
     }
     return null
   }
-  function castColorA(phase) { return Number(phase) === 2 ? COL.p2a : COL.p1a }
-  function castColorB(phase) { return Number(phase) === 2 ? COL.p2b : COL.p1b }
+  // ── 고대비 장판 색 (2026-12-24) — 패턴 종류별 색 구분 ────────────
+  //   melee(내려찍기·휩쓸기·지진·소환·탄막) = 선명한 주황/빨강 · nova/광역 = 네온 보라/마젠타 · 조준 = 진홍+황금
+  function hexToRgb(hex) {
+    var v = Math.floor(Number(hex) || 0)
+    return [((v >> 16) & 0xFF) / 255, ((v >> 8) & 0xFF) / 255, (v & 0xFF) / 255]
+  }
+  function teleStyle(type) {
+    var T = S.TELE || {}
+    if (type === 'nova' || type === 'volley') {
+      return { main: (T.area === undefined ? 0xCC44FF : T.area), accent: (T.areaAccent === undefined ? 0xFF8AF0 : T.areaAccent) }
+    }
+    if (type === 'safe') {
+      return { main: (T.safe === undefined ? 0x35F2E6 : T.safe), accent: (T.safeAccent === undefined ? 0xB8FFFA : T.safeAccent) }
+    }
+    return { main: (T.melee === undefined ? 0xFF5A1E : T.melee), accent: (T.meleeAccent === undefined ? 0xFFC24A : T.meleeAccent) }
+  }
+  function castColorA(phase, type) { return hexToRgb(teleStyle(type).main) }
+  function castColorB(phase, type) { return hexToRgb(teleStyle(type).accent) }
 
   function nearestArenaPlayer(server) {
     var list = arenaPlayers(server, 2)
@@ -1290,6 +1306,7 @@
     cast.data.bx = bx; cast.data.bz = bz; cast.data.by = by
     var i, ang, ang2, tx, tz, ddx, ddz, dd, maxR, tgt, sx, sz, sx2, sz2, rr, sp, sp2
     var yaw, sdx, sdz, rad, spots, nSpots, safe, baseAng, jitter
+    var shotsV, aimN, areaN, tgts, tg, ax0, az0, cl0, launch0, tele0, lastImp, teleA, launchA, angA, rrA, dirA, tiltA
     if (type === 'slam') {
       tgt = nearestArenaPlayer(server)
       tx = bx; tz = bz
@@ -1360,13 +1377,63 @@
       }
       cast.data.safe = safe
       cast.data.burstSeed = Math.floor(Math.random() * 1000)
+    } else if (type === 'volley') {
+      // ★ 2026-12-24 2페이즈 신규 「연속 포자 포격 (Volley Barrage)」 — 샷 목록(조준 + 광역)
+      //   샷마다 launchTick(등장) → impactTick(착탄) 이 있고, 착탄 시 바닥 타일 반경(s.r) 그대로 피해 판정.
+      //   조준: launch 후 lockTick(착탄 14틱=0.7초 전)까지 대상 플레이어를 추적 → 그 뒤 위치 고정.
+      //   광역: 아레나 곳곳 랜덤 + areaTelegraphMin~Max 사이 시차 착탄.
+      shotsV = []
+      aimN = def.aimedCount
+      areaN = def.areaCount
+      tgts = arenaPlayers(server, 2)
+      for (i = 0; i < aimN; i++) {
+        tg = tgts.length ? tgts[i % tgts.length] : null
+        ax0 = tg ? Number(tg.x) : bx
+        az0 = tg ? Number(tg.z) : bz
+        cl0 = clampArena(ax0, az0, def.aimRadius + 0.2)
+        launch0 = i * def.aimDelayStep
+        tele0 = def.aimTelegraph
+        dirA = (i * 2.399963) % PI2
+        tiltA = def.skyTiltMin + (((i * 0.37) % 1) * (def.skyTiltMax - def.skyTiltMin))
+        shotsV.push({
+          kind: 'aim', i: i, key: 'va' + i + 'x' + Math.round(AX) + 'x' + (TICK % 100000),
+          targetUuid: tg ? (uuidStr(tg) || nameOf(tg)) : '',
+          launchTick: TICK + launch0, impactTick: TICK + launch0 + tele0, teleTicks: tele0,
+          lockTick: TICK + launch0 + tele0 - def.aimLockTicks,
+          x: cl0.x, z: cl0.z, r: def.aimRadius, damage: def.aimDamage,
+          dirRad: dirA, skyH: def.skyHeight, tilt: tiltA,
+          tracked: false, locked: false, started: false, resolved: false
+        })
+      }
+      for (i = 0; i < areaN; i++) {
+        angA = Math.random() * PI2
+        rrA = Math.sqrt(Math.random()) * (A.r - def.areaRadius - 2.0)
+        sp2 = clampArena(AX + Math.cos(angA) * rrA, AZ + Math.sin(angA) * rrA, def.areaRadius + 0.2)
+        teleA = def.areaTelegraphMin + Math.floor(Math.random() * (def.areaTelegraphMax - def.areaTelegraphMin + 1))
+        launchA = i * def.areaDelayStep
+        dirA = ((i * 2.399963) + 1.1) % PI2
+        tiltA = def.skyTiltMin + ((((i * 0.53) + 0.25) % 1) * (def.skyTiltMax - def.skyTiltMin))
+        shotsV.push({
+          kind: 'area', i: aimN + i, key: 'vb' + i + 'x' + Math.round(AX) + 'x' + (TICK % 100000),
+          launchTick: TICK + launchA, impactTick: TICK + launchA + teleA, teleTicks: teleA,
+          lockTick: TICK + launchA + teleA,
+          x: sp2.x, z: sp2.z, r: def.areaRadius, damage: def.areaDamage,
+          dirRad: dirA, skyH: def.skyHeight, tilt: tiltA,
+          tracked: false, locked: true, started: false, resolved: false
+        })
+      }
+      cast.data.shots = shotsV
+      lastImp = 0
+      for (i = 0; i < shotsV.length; i++) if (shotsV[i].impactTick > lastImp) lastImp = shotsV[i].impactTick
+      cast.endTick = lastImp + 2
     }
     FIGHT.cast = cast
     // 패턴 예고 문구 없음 — 독자 3D 바닥 장판(raks_mobs RaksFx) · 이펙트 · 전용 사운드로만 표현
     bossCastSound(server, type, bx, AY + 1.5, bz)
-    // 독자 3D 장판 예고 → 클라(raks_mobs 모드 RaksFx): 바깥→안쪽으로 차오르는 반투명 텍스처
+    // 독자 3D 장판 예고 → 클라(raks_mobs 모드 RaksFx): 고대비 테두리 + 안쪽→바깥으로 차오르는 타이머
     var durMs = Math.round(def.telegraph * 50)
-    var col = (FIGHT.phase === 2) ? 0xFF3D8E : 0x9E5CFF
+    var tsCol = teleStyle(type)
+    var col = tsCol.main
     var wv, wr2, offA, kk
     if (type === 'slam') {
       teleCast(server, { act: 'tele', shape: 'circle', x: cast.data.cx, y: AY, z: cast.data.cz, r: def.radius, durMs: durMs, delayMs: 0, color: col })
@@ -1391,11 +1458,15 @@
         teleCast(server, { act: 'tele', shape: 'ring', x: cast.data.cx, y: AY, z: cast.data.cz, r: wr2[1], inner: wr2[0], durMs: durMs, delayMs: wv * def.waveGap * 50, color: col })
       }
     } else if (type === 'nova') {
-      teleCast(server, { act: 'tele', shape: 'circle', x: AX, y: AY, z: AZ, r: A.r - 1.0, durMs: durMs, delayMs: 0, color: col })
+      // 전장(반경 38) 전체 위험 — 타일 반경 = 아레나 반경(A.r) → 타일 밖은 없다
+      teleCast(server, { act: 'tele', shape: 'circle', x: AX, y: AY, z: AZ, r: A.r, durMs: durMs, delayMs: 0, color: col })
       safe = cast.data.safe || []
       for (kk = 0; kk < safe.length; kk++) {
         teleCast(server, { act: 'tele', shape: 'safe', x: safe[kk].x, y: AY, z: safe[kk].z, r: safe[kk].r, durMs: durMs, delayMs: 0, color: 0x35F2E6 })
       }
+    } else if (type === 'volley') {
+      // 샷별 타일·하늘 궤적 패킷은 progressCast 가 각 샷의 launchTick 에 보낸다(시차 발사).
+      // 여기서는 아무것도 보내지 않는다 — 발사·고정·착탄 모두 progressCast 담당.
     }
     return cast
   }
@@ -1406,7 +1477,8 @@
     barrage: ['raks_mobs:spore_lord.attack', 0.85, 1.15],
     summon: ['raks_mobs:brown_sporeling.ambient', 0.9, 0.7],
     quake: ['raks_mobs:boss.swing', 1.1, 0.7],
-    nova: ['raks_mobs:spore_lord.ambient', 1.1, 0.6]
+    nova: ['raks_mobs:spore_lord.ambient', 1.1, 0.6],
+    volley: ['raks_mobs:spore_lord.attack', 1.25, 0.9]
   }
   function bossCastSound(server, type, x, y, z) {
     var d = CAST_SOUND[type]
@@ -1478,8 +1550,8 @@
     var now = TICK
     var type = cast.type
     var level = server.getLevel(DIM)
-    var c1 = castColorA(cast.phase)
-    var c2 = castColorB(cast.phase)
+    var c1 = castColorA(cast.phase, type)
+    var c2 = castColorB(cast.phase, type)
     var def = patOf(type)
     var elapsed = now - cast.startTick
     var i, j, list, p, ang, r, d, w, k, shots, waveTick, ring, mid, tel
@@ -1487,6 +1559,8 @@
     var bb, bbx, bby, bbz, bo, bx0, bz0, by0, off, a2, s
     var spots, spot, qcx, qcz, qphase, qw, qinner, qouter
     var safe, sidx, isSafe, ra, rr, sp, dsp
+    var shotsV, shotV, remV, tgtV, clV, tv, tvp, progV, orbX, orbY, orbZ, allDone
+    var colAim, colArea, colAimRgb, colAimAccRgb, colAreaRgb, colAreaAccRgb
     if (type === 'slam') {
       if (!cast.done) {
         if (elapsed % 2 === 0) {
@@ -1532,7 +1606,7 @@
             px = Number(p.x) - swx; pz = Number(p.z) - swz
             pd = Math.sqrt(px * px + pz * pz)
             if (pd > def.range) continue
-            if (pd < 1.2) { hitSweep(server, p, swx, swz, def); continue }
+            // 장판(부채꼴) 밖은 절대 안 맞는다 — 거리·각도 모두 타일 모양 그대로 (1.2블록 예외 없음)
             da = Math.atan2(pz, px) - cast.data.dirRad
             while (da > Math.PI) da -= PI2
             while (da < -Math.PI) da += PI2
@@ -1650,7 +1724,8 @@
           for (i = 0; i < list.length; i++) {
             p = list[i]
             d = Math.sqrt(dist2(p.x, p.z, qcx, qcz))
-            if (d >= qinner - 0.15 && d <= qouter + 0.15) {
+            // 장판(도넛) 밖은 절대 안 맞는다 — 타일 경계(qinner~qouter)와 정확히 같은 판정
+            if (d >= qinner && d <= qouter) {
               damagePlayer(p, def.damage, FIGHT ? FIGHT.boss : null)
               slowPlayer(server, p, def.slowTicks)
             }
@@ -1711,10 +1786,122 @@
           playSoundAt(level, 'ENTITY_GENERIC_EXPLODE', 1.4, 0.7, AX, AY + 1, AZ)
           fxArena(server, { act: 'shake', power: 1.25, ms: 360 }, 4)
           fxArena(server, { act: 'burst', color: 0xFF3D8E }, 4)
-          teleCast(server, { act: 'impact', x: AX, y: AY, z: AZ, r: A.r + 2, durMs: 700, delayMs: 0, color: 0xFF3D8E })
+          teleCast(server, { act: 'impact', x: AX, y: AY, z: AZ, r: A.r + 2, durMs: 700, delayMs: 0, color: ((S.TELE && S.TELE.areaAccent !== undefined) ? S.TELE.areaAccent : 0xFF8AF0) })
           cast.endTick = now
         }
       }
+      return
+    }
+    if (type === 'volley') {
+      // ★ 2026-12-24 2페이즈 신규 「연속 포자 포격 (Volley Barrage)」
+      //   · 샷마다 launchTick 에 바닥 장판 + 하늘 궤적 패킷 발사 (시차 발사)
+      //   · 조준: lockTick(착탄 0.7초 전)까지 대상 추적 → 그 뒤 위치 고정, 고정 순간 황금 링 패킷
+      //   · 착탄: 그 샷의 바닥 타일 중심·반경 그대로 피해 판정 (타일 밖은 절대 안 맞는다)
+      //   · 글씨 예고 0 — 장판 · 하늘 궤적 · 낙하 구체 · 사운드로만 전달
+      shotsV = cast.data.shots || []
+      colAim = (S.TELE && S.TELE.aim !== undefined) ? S.TELE.aim : 0xF22D4E
+      colArea = (S.TELE && S.TELE.area !== undefined) ? S.TELE.area : 0xCC44FF
+      colAimRgb = hexToRgb(colAim)
+      colAimAccRgb = hexToRgb((S.TELE && S.TELE.aimAccent !== undefined) ? S.TELE.aimAccent : 0xFFE07A)
+      colAreaRgb = hexToRgb(colArea)
+      colAreaAccRgb = hexToRgb((S.TELE && S.TELE.areaAccent !== undefined) ? S.TELE.areaAccent : 0xFF8AF0)
+      list = arenaPlayers(server, 2)
+      for (i = 0; i < shotsV.length; i++) {
+        shotV = shotsV[i]
+        if (shotV.resolved) continue
+        if (now < shotV.launchTick) continue
+        remV = shotV.impactTick - now
+        if (remV < 0) remV = 0
+        // (1) 첫 등장 — 바닥 장판(+ 하늘 궤적 · 낙하 구체) 패킷
+        if (!shotV.started) {
+          shotV.started = true
+          if (shotV.kind === 'aim') {
+            teleCast(server, {
+              act: 'tele', shape: 'volley_aim', key: shotV.key, x: shotV.x, y: AY, z: shotV.z,
+              r: shotV.r, skyH: shotV.skyH, tilt: shotV.tilt, dirRad: shotV.dirRad,
+              durMs: Math.max(50, remV * 50), delayMs: 0, color: colAim, locked: 0
+            })
+          } else {
+            teleCast(server, {
+              act: 'tele', shape: 'volley_area', key: shotV.key, x: shotV.x, y: AY, z: shotV.z,
+              r: shotV.r, skyH: shotV.skyH, tilt: shotV.tilt, dirRad: shotV.dirRad,
+              durMs: Math.max(50, remV * 50), delayMs: 0, color: colArea, locked: 1
+            })
+            playSoundAt(level, 'ENTITY_BLAZE_SHOOT', 0.42, 1.25 + (i % 5) * 0.06, shotV.x, AY + 0.4, shotV.z)
+          }
+        }
+        // (2) 조준 추적 — 착탄 0.7초 전(lockTick)까지 대상 플레이어를 따라간다
+        if (shotV.kind === 'aim' && !shotV.locked) {
+          if (now < shotV.lockTick) {
+            tgtV = null
+            for (k = 0; k < list.length; k++) {
+              tv = list[k]
+              if (!tv || !alive(tv)) continue
+              tvp = uuidStr(tv) || nameOf(tv)
+              if (shotV.targetUuid && tvp === shotV.targetUuid) { tgtV = tv; break }
+            }
+            if (!tgtV) {
+              for (k = 0; k < list.length; k++) { if (list[k] && alive(list[k])) { tgtV = list[k]; break } }
+            }
+            if (tgtV) {
+              clV = clampArena(tgtV.x, tgtV.z, shotV.r + 0.2)
+              shotV.x = clV.x; shotV.z = clV.z
+              shotV.tracked = true
+              if (now % 2 === 0) {
+                teleCast(server, {
+                  act: 'tele', shape: 'volley_aim', key: shotV.key, x: shotV.x, y: AY, z: shotV.z,
+                  r: shotV.r, skyH: shotV.skyH, tilt: shotV.tilt, dirRad: shotV.dirRad,
+                  durMs: Math.max(50, remV * 50), delayMs: 0, color: colAim, locked: 0
+                })
+              }
+            }
+          } else {
+            // (3) 착탄 0.7초 전 — 위치 고정 + 황금 링 강조 패킷
+            shotV.locked = true
+            teleCast(server, {
+              act: 'tele', shape: 'volley_aim', key: shotV.key, x: shotV.x, y: AY, z: shotV.z,
+              r: shotV.r, skyH: shotV.skyH, tilt: shotV.tilt, dirRad: shotV.dirRad,
+              durMs: Math.max(50, remV * 50), delayMs: 0, color: colAim, locked: 1
+            })
+            playSoundAt(level, 'BLOCK_NOTE_BLOCK_PLING', 0.75, 1.9, shotV.x, AY + 0.4, shotV.z)
+          }
+        }
+        // (4) 예고 파티클(서버 폴백 + 고대비 보강) — 3틱 간격, 타일 테두리 링 + 하늘에서 떨어지는 발광 구체
+        if (elapsed % 3 === 0) {
+          progV = Math.max(0, Math.min(1, 1 - remV / Math.max(1, shotV.teleTicks)))
+          if (shotV.kind === 'aim') {
+            teleRing(level, shotV.x, shotV.z, shotV.r, colAimRgb, 2.6, { points: 18, flame: (shotV.locked ? 'CRIT' : 'FLAME'), pillar: true, pillarEvery: 6, tall: false, clamp: true, phase: progV * 2.2 })
+          } else {
+            teleRing(level, shotV.x, shotV.z, shotV.r, colAreaRgb, 2.6, { points: 18, flame: 'SOUL', pillar: true, pillarEvery: 6, tall: false, clamp: true, phase: progV * 2.2 })
+          }
+          orbX = shotV.x + Math.cos(shotV.dirRad) * shotV.tilt * (1 - progV)
+          orbZ = shotV.z + Math.sin(shotV.dirRad) * shotV.tilt * (1 - progV)
+          orbY = AY + 0.5 + shotV.skyH * (1 - progV)
+          teleDustAt(level, orbX, orbY, orbZ, (shotV.kind === 'aim') ? colAimAccRgb : colAreaAccRgb, 2.6, 'SOUL_FIRE_FLAME', 2)
+          teleParticle(level, (shotV.kind === 'aim') ? 'CRIT' : 'SOUL', orbX, orbY - AY, orbZ)
+        }
+        // (5) 착탄 — 바닥 타일 반경(shotV.r) 그대로 피해 판정 (타일 밖은 절대 안 맞는다)
+        if (now >= shotV.impactTick) {
+          shotV.resolved = true
+          for (j = 0; j < list.length; j++) {
+            p = list[j]
+            if (!p || !alive(p)) continue
+            if (dist2(p.x, p.z, shotV.x, shotV.z) <= shotV.r * shotV.r) {
+              damagePlayer(p, shotV.damage, FIGHT ? FIGHT.boss : null)
+              if ((def.poisonTicks || 0) > 0) poisonPlayer(server, p, def.poisonTicks, def.poisonAmp || 0)
+            }
+          }
+          dustBurst(level, shotV.x, AY + 0.4, shotV.z, 22, (shotV.kind === 'aim') ? colAimAccRgb : colAreaAccRgb, 2.4, 2.2, 'SOUL_FIRE_FLAME')
+          teleRing(level, shotV.x, shotV.z, shotV.r, (shotV.kind === 'aim') ? colAimRgb : colAreaRgb, 2.8, { points: 22, flame: 'CRIT', clamp: true })
+          teleCast(server, { act: 'impact', x: shotV.x, y: AY, z: shotV.z, r: shotV.r * 1.25, durMs: 460, delayMs: 0, color: (shotV.kind === 'aim') ? colAim : colArea })
+          playCustomAt(server, 'raks_mobs:boss.slam', 0.72, (shotV.kind === 'aim') ? 1.3 : 0.95, shotV.x, AY + 0.5, shotV.z)
+          playSoundAt(level, 'ENTITY_GENERIC_EXPLODE', 0.55, 1.15, shotV.x, AY + 0.4, shotV.z)
+          fxArena(server, { act: 'shake', power: (shotV.kind === 'aim') ? 0.42 : 0.30, ms: 160 }, 4)
+        }
+      }
+      allDone = true
+      for (i = 0; i < shotsV.length; i++) if (!shotsV[i].resolved) { allDone = false; break }
+      if (allDone) cast.done = true
       return
     }
   }
@@ -1797,6 +1984,7 @@
     FIGHT.cd.summon = TICK + 200   // 광폭화 진입 직후 첫 소환은 10초 뒤 — 연출·도넛 장판 적응 시간
     FIGHT.cd.quake = t + 70
     FIGHT.cd.nova = t + 120
+    FIGHT.cd.volley = t + 95       // 신규 2페이즈 패턴 「연속 포자 포격」 — 광폭화 직후 첫 선보임
     var level = server.getLevel(DIM)
     var bx = AX, bz = AZ
     try { bx = Number(FIGHT.boss.x); bz = Number(FIGHT.boss.z) } catch (e0) {}

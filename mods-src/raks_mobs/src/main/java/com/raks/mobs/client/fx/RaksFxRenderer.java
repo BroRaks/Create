@@ -383,6 +383,107 @@ public final class RaksFxRenderer {
         v(vc, m, r0x, y, r0z, uStart, 0.96F, color, alpha);
     }
 
+    // ── 고대비 채워지는 장판 헬퍼 (2026-12-24) ─────────────────────
+    private static int lighten(int rgb, float f) {
+        int r = (rgb >> 16) & 0xFF, g = (rgb >> 8) & 0xFF, b = rgb & 0xFF;
+        r = Math.min(255, (int) (r + (255 - r) * f));
+        g = Math.min(255, (int) (g + (255 - g) * f));
+        b = Math.min(255, (int) (b + (255 - b) * f));
+        return (r << 16) | (g << 8) | b;
+    }
+
+    private static int rimSegs(float R) {
+        return Math.max(40, Math.min(96, (int) (R * 14F)));
+    }
+
+    /**
+     * 고대비 원형 바닥 장판 — 어두운 대비 밴드 + 또렷한 외곽 테두리(고채도·고휘도) +
+     * 안쪽에서 바깥으로 차오르는 타이머 게이지 + 진행 선단 밝은 링.
+     * 모든 레이어는 y+0.10~0.20 로 띄워 z-fighting 을 피한다.
+     *  aim=true 이면 조준 포격 — 황금 이중 링(착탄 0.7초 전 locked 면 맥박)을 겹친다.
+     */
+    private static void drawCircleTile(MultiBufferSource.BufferSource bs, Matrix4f m,
+                                       float x, float y, float z, float R, int col, float t,
+                                       boolean aim, boolean locked) {
+        if (R <= 0.01F) return;
+        VertexConsumer vc = bs.getBuffer(type(TEX_CIRCLE));
+        VertexConsumer vr = bs.getBuffer(type(TEX_RING));
+        int accent = aim ? 0xFFE07A : lighten(col, 0.58F);
+        int fillBright = aim ? lighten(col, 0.30F) : accent;
+        int segs = rimSegs(R);
+        float rim = Math.max(0.10F, Math.min(0.42F, R * 0.045F));
+        // 1) 위험 영역 바탕 — 안쪽 전체가 위험임을 처음부터 보여 준다
+        discRot(vc, m, x, y + 0.10F, z, R, 0F, col, (int) ((0.32F + 0.20F * t) * 255F));
+        // 2) 어두운 대비 밴드 — 밝은 테두리가 어두운 아레나 바닥에서 확 뜨게
+        ringBand(vr, m, x, y + 0.12F, z, Math.max(0.05F, R * 0.84F), R * 1.08F, segs, 0x120812, 150, 0F);
+        // 3) 또렷한 외곽 테두리 (고채도 · 고휘도) — t=0 부터 항상 꽉 차게
+        ringBand(vr, m, x, y + 0.14F, z, Math.max(0.02F, R - rim * 2.0F), R, segs, accent, (int) (205F + 50F * t), 0F);
+        // 4) 안쪽에서 바깥으로 차오르는 타이머 게이지
+        float fillR = R * Math.max(0.04F, Math.min(1F, t));
+        discRot(vc, m, x, y + 0.16F, z, fillR, 0F, fillBright, (int) ((0.48F + 0.40F * t) * 255F));
+        discRot(vc, m, x, y + 0.17F, z, fillR * 0.96F, 0F, col, (int) ((0.24F + 0.24F * t) * 255F));
+        // 5) 진행 선단 링 — 차오르는 경계를 하얗게 강조
+        ringBand(vr, m, x, y + 0.18F, z, Math.max(0.0F, fillR - Math.max(0.10F, R * 0.055F)), fillR, segs, 0xFFF6E8, (int) (145F + 100F * t), 0F);
+        if (aim) {
+            // 6) 조준 포격 — 황금 이중 링 + 고정(locked) 맥박
+            float lockPulse = locked ? (0.62F + 0.38F * (float) Math.sin(t * 30F)) : (0.42F + 0.30F * t);
+            ringBand(vr, m, x, y + 0.19F, z, R * 0.60F, R * 0.70F, segs, 0xFFE07A, (int) (245F * Math.max(0.25F, lockPulse)), 0F);
+            ringBand(vr, m, x, y + 0.20F, z, Math.max(0.02F, R * 0.95F), R * 1.02F, segs, 0xFFE9A8, 240, 0F);
+        }
+    }
+
+    /**
+     * 연속 포자 포격 샷 1발 — 하늘 궤적(점선 + 낙하 발광 구체) + 바닥 고대비 장판.
+     *  · f.r = 장판 반경 · f.inner = 하늘 높이 · f.w = 사선 가로 오프셋 · f.dirRad = 타일 중심 → 하늘 방향
+     *  · 진행도 t: 0 에서 하늘 꼭대기 → 1 에서 타일 중심에 정확히 도달(착탄).
+     *  · 점선은 처음부터 전체가 희미하게 보이고, 구체가 지나간 구간은 밝게 켜진다.
+     */
+    private static void drawVolley(MultiBufferSource.BufferSource bs, Matrix4f m, RaksFx.Fx f, float t,
+                                   float x, float y, float z, Vector3f cr, Vector3f cu) {
+        boolean aim = (f.shape == RaksFx.SHAPE_VOLLEY_AIM);
+        int col = f.color;
+        int accent = aim ? 0xFFE07A : lighten(col, 0.62F);
+        float R = (float) f.r;
+        float skyH = (float) Math.max(6.0, f.inner);
+        float tilt = (float) Math.max(0.0, f.w);
+        float dir = (float) f.dirRad;
+        float ox = x + (float) Math.cos(dir) * tilt;
+        float oz = z + (float) Math.sin(dir) * tilt;
+        float oy = y + skyH;
+        float gy = y + 0.30F;                  // 궤적이 바닥 장판 위로 내려앉는 높이
+        // 낙하 이징 — 천천히 시작해 마지막에 가속(중력 느낌)
+        float e = (float) Math.pow(Math.max(0F, Math.min(1F, t)), 1.45);
+        VertexConsumer mote = bs.getBuffer(type(TEX_PORTAL_MOTE));
+        int trailCol = aim ? 0xFFEBB0 : lighten(col, 0.72F);
+        int N = 16;
+        int i;
+        float s, px, py, pz, fade, sz;
+        for (i = 1; i <= N; i++) {
+            s = i / (float) N;
+            px = x + (ox - x) * s;
+            py = gy + (oy - gy) * s;
+            pz = z + (oz - z) * s;
+            boolean passed = s <= e;
+            fade = 1F - 0.30F * s;
+            sz = passed ? (0.10F + 0.075F * s) : (0.070F + 0.035F * s);
+            camQuad(mote, m, px, py, pz, cr, cu, sz, sz, 0F, trailCol, passed ? (int) (225F * fade) : (int) (78F * fade));
+            if (passed && (i % 4) == 0) {
+                camQuad(mote, m, px, py, pz, cr, cu, sz * 2.9F, sz * 2.9F, 0F, trailCol, 82);
+            }
+        }
+        // 낙하하는 발광 구체 (코어 화이트 + 진홍/보라 + 후광)
+        px = x + (ox - x) * e;
+        py = gy + (oy - gy) * e;
+        pz = z + (oz - z) * e;
+        float pulse = 0.86F + 0.14F * (float) Math.sin(t * 34F + f.x);
+        float orb = (0.34F + 0.22F * t) * pulse;
+        camQuad(mote, m, px, py, pz, cr, cu, orb * 2.6F, orb * 2.6F, 0F, accent, 92);
+        camQuad(mote, m, px, py, pz, cr, cu, orb * 1.35F, orb * 1.35F, 0F, col, 205);
+        camQuad(mote, m, px, py, pz, cr, cu, orb * 0.55F, orb * 0.55F, 0F, 0xFFFFFF, 248);
+        // 바닥 고대비 장판 (조준은 황금 링 + 고정 맥박)
+        drawCircleTile(bs, m, x, y, z, R, col, t, aim, f.locked);
+    }
+
     // ── 장판 종류별 그리기 ─────────────────────────────────────────
     private static void drawFx(MultiBufferSource.BufferSource bs, Matrix4f m, RaksFx.Fx f, long now,
                                float camX, float camY, float camZ, Vector3f cr, Vector3f cu) {
@@ -393,54 +494,81 @@ public final class RaksFxRenderer {
         int col = f.color;
         switch (f.shape) {
             case RaksFx.SHAPE_CIRCLE: {
-                VertexConsumer vc = bs.getBuffer(type(TEX_CIRCLE));
-                float R = (float) f.r;
-                float fadeIn = Math.min(1F, 0.35F + t * 4F);
-                // 기본 원판 — 시간이 갈수록 진해진다
-                discRot(vc, m, x, y + 0.05F, z, R, 0F, col, (int) ((0.26F + 0.42F * t) * 255F * fadeIn));
-                // 바깥 → 안쪽으로 닫히는 밝은 링
-                float rc = R * Math.max(0.05F, 1F - t);
-                discRot(vc, m, x, y + 0.06F, z, rc, 0F, col, (int) (0.92F * 255F * Math.min(1F, 0.35F + t)));
+                drawCircleTile(bs, m, x, y, z, (float) f.r, col, t, false, false);
                 break;
             }
             case RaksFx.SHAPE_SAFE: {
                 VertexConsumer vc = bs.getBuffer(type(TEX_CIRCLE));
+                VertexConsumer vr = bs.getBuffer(type(TEX_RING));
                 float R = (float) f.r;
                 float pulse = 0.72F + 0.28F * (float) Math.sin(t * Math.PI * 6.0);
-                discRot(vc, m, x, y + 0.05F, z, R, 0F, col, (int) (0.62F * 255F * pulse));
-                discRot(vc, m, x, y + 0.055F, z, R * 0.42F, 0F, col, (int) (0.45F * 255F * pulse));
+                int acc = lighten(col, 0.65F);
+                // 어두운 대비 밴드 → 밝은 청록 테두리 → 바닥 채움 (y 오프셋 0.10~0.15)
+                ringBand(vr, m, x, y + 0.10F, z, R * 0.84F, R * 1.08F, rimSegs(R), 0x061418, 150, 0F);
+                discRot(vc, m, x, y + 0.12F, z, R, 0F, col, (int) (0.50F * 255F * pulse));
+                ringBand(vr, m, x, y + 0.14F, z, R * 0.90F, R * 1.00F, rimSegs(R), acc, (int) (245F * pulse), 0F);
+                discRot(vc, m, x, y + 0.145F, z, R * 0.42F, 0F, acc, (int) (0.42F * 255F * pulse));
                 break;
             }
             case RaksFx.SHAPE_RING: {
                 VertexConsumer vc = bs.getBuffer(type(TEX_RING));
                 float rOut = (float) f.r, rIn = (float) Math.max(0.0, f.inner);
-                ringBand(vc, m, x, y + 0.05F, z, rIn, rOut, 56, col, (int) ((0.24F + 0.22F * t) * 255F), 0F);
-                float rCur = rOut - (rOut - rIn) * t;
-                ringBand(vc, m, x, y + 0.06F, z, Math.max(rIn, rCur), rOut, 56, col, (int) (0.82F * 255F), 0F);
+                float rim = Math.max(0.12F, Math.min(0.5F, rOut * 0.035F));
+                int acc = lighten(col, 0.58F);
+                // 바탕 밴드
+                ringBand(vc, m, x, y + 0.10F, z, rIn, rOut, 56, col, (int) ((0.26F + 0.18F * t) * 255F), 0F);
+                // 어두운 대비 + 고채도 안팎 테두리
+                ringBand(vc, m, x, y + 0.12F, z, Math.max(0.0F, rIn - rim), Math.min(rOut, rIn + rim), 56, 0x140A18, 140, 0F);
+                ringBand(vc, m, x, y + 0.13F, z, rIn, Math.min(rOut, rIn + rim), 56, acc, 235, 0F);
+                ringBand(vc, m, x, y + 0.13F, z, Math.max(rIn, rOut - rim), rOut, 56, acc, 235, 0F);
+                // 안쪽 경계 → 바깥쪽 경계로 차오르는 타이머
+                float rCur = rIn + (rOut - rIn) * Math.max(0.03F, t);
+                ringBand(vc, m, x, y + 0.15F, z, rIn, Math.max(rIn + 0.001F, rCur), 56, acc, (int) ((0.46F + 0.34F * t) * 255F), 0F);
                 break;
             }
             case RaksFx.SHAPE_CONE: {
                 VertexConsumer vc = bs.getBuffer(type(TEX_CONE));
+                VertexConsumer vl = bs.getBuffer(type(TEX_LINE));
                 float R = (float) f.r;
-                fan(vc, m, x, y + 0.05F, z, R, R * 0.94F, (float) f.dirRad, (float) f.halfRad, col, (int) ((0.20F + 0.28F * t) * 255F));
-                float rc = R * (1F - 0.94F * t);
-                fan(vc, m, x, y + 0.06F, z, R, rc, (float) f.dirRad, (float) f.halfRad, col, (int) (0.86F * 255F));
+                float dir = (float) f.dirRad, half = (float) f.halfRad;
+                int acc = lighten(col, 0.58F);
+                // 바탕 부채꼴
+                fan(vc, m, x, y + 0.10F, z, R, 0F, dir, half, col, (int) ((0.26F + 0.18F * t) * 255F));
+                // 고대비 외곽 호 테두리 + 두 변
+                fan(vc, m, x, y + 0.12F, z, R, R * 0.92F, dir, half, acc, (int) (205F + 50F * t));
+                float edgeW = Math.max(0.08F, R * 0.016F);
+                lineQuad(vl, m, x, y + 0.13F, z, dir - half, 0F, R, edgeW, acc, 230, 0F, 1F);
+                lineQuad(vl, m, x, y + 0.13F, z, dir + half, 0F, R, edgeW, acc, 230, 0F, 1F);
+                // 안쪽 → 바깥으로 차오르는 게이지 (같은 텍스처를 진행 반경만큼 키워 그린다)
+                float fillR = R * Math.max(0.04F, t);
+                fan(vc, m, x, y + 0.15F, z, fillR, 0F, dir, half, acc, (int) ((0.46F + 0.36F * t) * 255F));
+                fan(vc, m, x, y + 0.16F, z, fillR * 0.94F, 0F, dir, half, col, (int) ((0.26F + 0.26F * t) * 255F));
                 break;
             }
             case RaksFx.SHAPE_LINE: {
                 VertexConsumer vc = bs.getBuffer(type(TEX_LINE));
                 float L = (float) f.r;
                 float w = (float) (f.w > 0.0 ? f.w : 1.0);
-                lineQuad(vc, m, x, y + 0.05F, z, (float) f.dirRad, 0F, L, w * 0.5F, col, (int) ((0.20F + 0.26F * t) * 255F), 0F, 1F);
-                float d0 = L * (1F - 0.94F * t);
-                lineQuad(vc, m, x, y + 0.06F, z, (float) f.dirRad, d0, L, w * 0.5F, col, (int) (0.86F * 255F), d0 / L, 1F);
+                int acc = lighten(col, 0.58F);
+                // 바탕 차선
+                lineQuad(vc, m, x, y + 0.10F, z, (float) f.dirRad, 0F, L, w * 0.5F, col, (int) ((0.28F + 0.18F * t) * 255F), 0F, 1F);
+                // 고대비 테두리 차선 (텍스처 가장자리가 밝다)
+                lineQuad(vc, m, x, y + 0.13F, z, (float) f.dirRad, 0F, L, w * 0.5F, acc, (int) (185F + 45F * t), 0F, 1F);
+                // 안쪽(시전자) → 바깥으로 차오르는 진행도
+                float d1 = L * Math.max(0.03F, t);
+                lineQuad(vc, m, x, y + 0.16F, z, (float) f.dirRad, 0F, d1, w * 0.5F, 0xFFF3E0, (int) (150F + 95F * t), 0F, d1 / L);
+                break;
+            }
+            case RaksFx.SHAPE_VOLLEY_AIM:
+            case RaksFx.SHAPE_VOLLEY_AREA: {
+                drawVolley(bs, m, f, t, x, y, z, cr, cu);
                 break;
             }
             case RaksFx.IMPACT_CIRCLE: {
                 VertexConsumer vc = bs.getBuffer(type(TEX_SHOCK));
                 float R = (float) (f.r * (0.25F + 0.85F * t));
                 int a = (int) (Math.pow(1F - t, 1.5) * 0.95F * 255F);
-                discRot(vc, m, x, y + 0.07F, z, R, 0F, col, a);
+                discRot(vc, m, x, y + 0.10F, z, R, 0F, col, a);
                 break;
             }
             case RaksFx.IMPACT_RING: {
@@ -448,14 +576,14 @@ public final class RaksFxRenderer {
                 float rOut = (float) f.r;
                 float R = rOut * (0.55F + 0.62F * t);
                 int a = (int) (Math.pow(1F - t, 1.4) * 0.92F * 255F);
-                discRot(vc, m, x, y + 0.07F, z, R, 0F, col, a);
+                discRot(vc, m, x, y + 0.10F, z, R, 0F, col, a);
                 break;
             }
             case RaksFx.IMPACT_CONE: {
                 VertexConsumer vc = bs.getBuffer(type(TEX_CONE));
                 float R = (float) (f.r * (0.35F + 0.68F * t));
                 int a = (int) (Math.pow(1F - t, 1.5) * 0.9F * 255F);
-                fan(vc, m, x, y + 0.07F, z, R, 0F, (float) f.dirRad, (float) f.halfRad, col, a);
+                fan(vc, m, x, y + 0.10F, z, R, 0F, (float) f.dirRad, (float) f.halfRad, col, a);
                 break;
             }
             case RaksFx.FX_SLASH: {

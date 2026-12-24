@@ -112,7 +112,9 @@
     fxLog.push(o)
     if (fxLog.length > FX_LOG_MAX) fxLog.shift()
   }
-  // 'tele' / 'impact' 패킷 → raks_mobs 모드 RaksFx (반투명 텍스처 3D 장판·충격파)
+  // 'tele' / 'impact' 패킷 → raks_mobs 모드 RaksFx (고대비 3D 장판·충격파 · 연속 포격 궤적)
+  //   2026-12-24 — 연속 포자 포격: shape 'volley_aim'/'volley_area' + key(조준 타일 추적 갱신) +
+  //   skyH(하늘 높이) · tilt(사선 가로 오프셋) · dirRad(하늘 방향) · locked(착탄 0.7초 전 고정 링)
   function applyFx(d, kind) {
     var shape = dStr(d, 'shape', 'circle')
     var x = dNum(d, 'x', 0), y = dNum(d, 'y', 64), z = dNum(d, 'z', 0)
@@ -120,13 +122,33 @@
     var dur = dNum(d, 'durMs', 1500), delay = dNum(d, 'delayMs', 0)
     var color = Math.floor(dNum(d, 'color', 0x9E5CFF)) & 0xFFFFFF
     var halfDeg = dNum(d, 'halfDeg', 60), dirRad = dNum(d, 'dirRad', 0)
-    pushFxLog({ kind: kind, shape: shape, x: x, y: y, z: z, r: r, inner: inner, w: w, durMs: dur, delayMs: delay, color: color, halfDeg: halfDeg, dirRad: dirRad })
+    var key = dStr(d, 'key', '')
+    var skyH = dNum(d, 'skyH', 16), tilt = dNum(d, 'tilt', 3), locked = dNum(d, 'locked', 0)
+    pushFxLog({ kind: kind, shape: shape, x: x, y: y, z: z, r: r, inner: inner, w: w, durMs: dur, delayMs: delay, color: color, halfDeg: halfDeg, dirRad: dirRad, key: key, skyH: skyH, tilt: tilt, locked: locked })
     if (!RaksFx) return false
     try {
       if (kind === 'impact') {
         if (shape === 'cone') RaksFx.impactCone(x, y, z, r, halfDeg, dirRad, dur, delay, color)
         else if (shape === 'ring') RaksFx.impactRing(x, y, z, inner, r, dur, delay, color)
         else RaksFx.impactCircle(x, y, z, r, dur, delay, color)
+        return true
+      }
+      if (shape === 'volley_aim') {
+        if (typeof RaksFx.teleVolleyAimKeyed === 'function') {
+          RaksFx.teleVolleyAimKeyed(key, x, y, z, r, skyH, tilt, dirRad, dur, delay, color)
+          if (locked > 0.5 && key && typeof RaksFx.lockVolley === 'function') RaksFx.lockVolley(key)
+          return true
+        }
+        // 구버전 모드 폴백 — 일반 원형 장판
+        RaksFx.teleCircle(x, y, z, r, dur, delay, color)
+        return true
+      }
+      if (shape === 'volley_area') {
+        if (typeof RaksFx.teleVolleyArea === 'function') {
+          RaksFx.teleVolleyArea(x, y, z, r, skyH, tilt, dirRad, dur, delay, color)
+          return true
+        }
+        RaksFx.teleCircle(x, y, z, r, dur, delay, color)
         return true
       }
       if (shape === 'cone') RaksFx.teleCone(x, y, z, r, halfDeg, dirRad, dur, delay, color)

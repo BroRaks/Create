@@ -25,7 +25,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 public final class RaksFx {
     private RaksFx() {}
 
-    public static final int SHAPE_CIRCLE = 0;   // 원형 장판 (예고) — 바깥→안쪽으로 차오름
+    public static final int SHAPE_CIRCLE = 0;   // 원형 장판 (예고) — 고대비 테두리 + 안쪽→바깥으로 차오름
     public static final int SHAPE_RING = 1;     // 도넛 링 (지진 파동)
     public static final int SHAPE_CONE = 2;     // 부채꼴 (휩쓸기)
     public static final int SHAPE_LINE = 3;     // 직선 (탄막 궤적)
@@ -33,6 +33,11 @@ public final class RaksFx {
     public static final int IMPACT_CIRCLE = 5;  // 충격파 확산 (원)
     public static final int IMPACT_CONE = 6;    // 충격파 확산 (부채꼴)
     public static final int IMPACT_RING = 7;    // 충격파 확산 (링)
+    // ── 2026-12-24 연속 포자 포격 (Volley Barrage) ──
+    //   바닥 장판(안쪽→바깥 채움 + 고대비 테두리) + 하늘에서 떨어지는 점선 궤적 · 발광 구체를 한 효과로 그린다.
+    //   inner = 하늘 높이(블록) · w = 사선 가로 오프셋 · dirRad = 타일 중심→하늘 방향 · r = 장판 반경
+    public static final int SHAPE_VOLLEY_AIM = 8;   // 조준 포격 — 진홍 타일 + 황금 링(고정 전 추적 가능)
+    public static final int SHAPE_VOLLEY_AREA = 9;  // 광역 포자 장판 — 네온 보라/마젠타
 
     // ── RRPG 독자 전투모션 3D 참격 이미지 (고해상도 알파 텍스처 · 2026-12-24) ──
     public static final int FX_SLASH = 20;      // 휘어지는 참격 아크 리본 (원호 스윕)
@@ -54,7 +59,8 @@ public final class RaksFx {
     public static final class Fx {
         public final int shape;
         public final String dim;
-        public final double x, y, z;
+        public double x, z;
+        public final double y;
         public final double r, inner, w;
         public final double halfRad, dirRad;
         public final long startNanos, durNanos;
@@ -62,6 +68,9 @@ public final class RaksFx {
         // 전투모션 전용: sweep(호 전체 각도 rad) · tilt(사선 기울기 rad) · pitch(시선 상하 rad) · dir(±1 스윕 방향) · wk(무기군)
         public final double sweep, tilt, pitch, dir;
         public final int wk;
+        // 연속 포격 전용 — key: 조준 타일 추적 갱신용 키 · locked: 착탄 0.7초 전 위치 고정 표시
+        public volatile String key = "";
+        public volatile boolean locked = false;
 
         Fx(int shape, String dim, double x, double y, double z, double r, double inner, double w,
            double halfRad, double dirRad, long startNanos, long durNanos, int color) {
@@ -106,6 +115,7 @@ public final class RaksFx {
     private static volatile String currentDim = "";
     private static final List<Fx> EFFECTS = new CopyOnWriteArrayList<>();
     private static final Map<String, Portal> PORTALS = new ConcurrentHashMap<>();
+    private static final Map<String, Fx> KEYED = new ConcurrentHashMap<>();
 
     // ── 2026-12-24 타격감 개편 — 미세 카메라 흔들림(임팩트 셰이크) ──
     //   RaksFxRenderer 가 ViewportEvent.ComputeCameraAngles 에서 shakeOffset 을 더한다.
@@ -153,15 +163,16 @@ public final class RaksFx {
         currentDim = d;
         final String nd = d;
         EFFECTS.removeIf(f -> !f.dim.equals(nd));
+        KEYED.clear();
     }
 
     public static String getDim() { return currentDim; }
 
-    public static void clearEffects() { EFFECTS.clear(); }
+    public static void clearEffects() { EFFECTS.clear(); KEYED.clear(); }
 
     public static void clearPortals() { PORTALS.clear(); }
 
-    public static void clearAll() { EFFECTS.clear(); PORTALS.clear(); }
+    public static void clearAll() { EFFECTS.clear(); PORTALS.clear(); KEYED.clear(); }
 
     public static int activeCount() { return EFFECTS.size(); }
 
@@ -200,6 +211,61 @@ public final class RaksFx {
 
     public static void teleSafe(double x, double y, double z, double radius, double durMs, double delayMs, double color) {
         add(SHAPE_SAFE, x, y, z, radius, 0, 0, 0, 0, durMs, delayMs, color);
+    }
+
+    // ── 2026-12-24 연속 포자 포격 — 바닥 장판 + 하늘 궤적/낙하 구체 ─────────
+    /** 조준 포격 타일 (키잉) — 같은 key 로 다시 부르면 위치만 갱신하고 진행도는 유지한다. */
+    public static void teleVolleyAimKeyed(String key, double x, double y, double z, double r,
+                                          double skyH, double tilt, double dirRad,
+                                          double durMs, double delayMs, double color) {
+        long now = System.nanoTime();
+        String k = key == null ? "" : key;
+        Fx ex = k.isEmpty() ? null : KEYED.get(k);
+        if (ex != null && !ex.expired(now)) {
+            ex.x = x; ex.z = z;
+            return;
+        }
+        long delay = (long) Math.max(0.0, delayMs) * 1_000_000L;
+        long dur = (long) Math.max(50.0, durMs) * 1_000_000L;
+        Fx f = new Fx(SHAPE_VOLLEY_AIM, currentDim, x, y, z, r, skyH, tilt, 0, dirRad,
+                now + delay, dur, ((int) Math.floor(color)) & 0xFFFFFF);
+        f.key = k;
+        EFFECTS.add(f);
+        if (!k.isEmpty()) KEYED.put(k, f);
+        trimEffects();
+    }
+
+    /** 광역 포자 포격 타일 — 고정 위치 + 하늘 궤적(시차 delay 지원). */
+    public static void teleVolleyArea(double x, double y, double z, double r,
+                                      double skyH, double tilt, double dirRad,
+                                      double durMs, double delayMs, double color) {
+        long now = System.nanoTime();
+        long delay = (long) Math.max(0.0, delayMs) * 1_000_000L;
+        long dur = (long) Math.max(50.0, durMs) * 1_000_000L;
+        Fx f = new Fx(SHAPE_VOLLEY_AREA, currentDim, x, y, z, r, skyH, tilt, 0, dirRad,
+                now + delay, dur, ((int) Math.floor(color)) & 0xFFFFFF);
+        EFFECTS.add(f);
+        trimEffects();
+    }
+
+    /** 조준 고정 — 착탄 0.7초 전에 타일이 멈춘 순간을 표시(황금 링 맥박). */
+    public static void lockVolley(String key) {
+        if (key == null) return;
+        Fx f = KEYED.get(key);
+        if (f != null) f.locked = true;
+    }
+
+    /** 키잉 효과 즉시 제거 (중도 취소·정리용). */
+    public static void clearFx(String key) {
+        if (key == null) return;
+        Fx f = KEYED.remove(key);
+        if (f != null) EFFECTS.remove(f);
+    }
+
+    private static void trimEffects() {
+        while (EFFECTS.size() > 192) {
+            try { Fx old = EFFECTS.remove(0); if (old != null && !old.key.isEmpty()) KEYED.remove(old.key, old); } catch (Throwable ignored) { break; }
+        }
     }
 
     // ── 충격파 ─────────────────────────────────────────────────────
@@ -333,5 +399,6 @@ public final class RaksFx {
 
     static void prune(long nowNanos) {
         EFFECTS.removeIf(f -> f.expired(nowNanos));
+        if (!KEYED.isEmpty()) KEYED.entrySet().removeIf(e -> e.getValue().expired(nowNanos));
     }
 }
