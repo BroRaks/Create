@@ -185,3 +185,49 @@ Better Combat 2.4.0 `PlayerAttackHelper` 바이트코드 확인 결과:
 - `audit_qa/run_all.py` **9/9 ALL PASS**.
 - 미리보기: `/workspace/downloads/RRPG_독자전투모션_납도_패링_미리보기.png` (2400×1600 · 4컷: 양손 대검 · 비전투 등 납도 · 쌍도 X자 · 저스트 패링).
 - 적용: 서버 재시작(서버 스크립트·모드) + 클라 `raks_mobs-1.0.0.jar` 재동기화 + 모드팩에서 제거된 3개 jar 삭제. 인게임 육안 확인은 다음 접속 때 필요(코드·QA 기준).
+
+## 8) 2026-12-24 회피기 — 왼쪽 Alt · 4방향 스텝/구르기 · 무적 프레임
+
+형락님 확정: `"왼쪽alt에 똑같이 추가해줘 모션도 자연스럽게"` · `"스탭도 만들고"`
+
+### ① 키 입력 — 왼쪽 Alt 하나로 스텝 · 구르기 (`client_scripts/RpgCombatMotion_Client_v1.js`)
+- **왼쪽 Alt** = `GLFW 342`. `InputConstants.isKeyDown(mc.getWindow().getWindow(), 342)` 매 틱 폴링 (버프·키매핑 충돌 0).
+- **톡 짧게 누름 (<180ms)** → 누른 **즉시** `{ act:'dodge', kind:'step', dir, dx, dz, dur:260 }` 전송.
+- **길게 누름 (≥180ms)** 또는 **300ms 안 더블탭** → 같은 누름을 `kind:'roll'` 로 **승격**(`dur:420`). 서버가 320ms 창 안의 스텝→구르기를 쿨타임 예외로 승격 처리.
+- **4방향 판정**: W/A/S/D 입력을 바라보는 yaw 기준으로 `dir` 0 앞 · 1 뒤 · 2 좌 · 3 우 로 결정 (무입력 = 앞, 대각선은 앞뒤 축 우선). `dx/dz` 는 방향 단위벡터.
+- **차원 게이트**: `kubejs:rrpg` · `kubejs:rrpg_boss` 전용. GUI 열림 · 사망 · 관전 · 탑승 · 생활 월드 = 100% OFF.
+- 로컬 예측: 전송 성공 시 `CombatMotionClient.onDodge(selfId, kind, dir, dur)` 를 즉시 호출, 클라 자체 쿨타임 미러(스텝 1,000ms · 구르기 1,400ms · 승격 320ms)로 중복 전송을 막는다.
+
+### ② 밸런스 수치 (Java `CombatStyle.java` ↔ 서버 ↔ 클라 동일 값)
+| 구분 | 스텝 `kind:'step'` | 구르기 `kind:'roll'` |
+|---|---|---|
+| 발동 | 왼쪽 Alt 톡 (<180ms) | 길게 누름 (≥180ms) · 300ms 내 더블탭 |
+| 지속 | 260ms | 420ms |
+| 수평 추진 속도 | 0.82 블록/틱 | 1.03 블록/틱 |
+| 무적 프레임 | 260ms | 350ms |
+| 쿨타임 (공유) | 1,000ms | 1,400ms |
+| 사운드 | `raks_mobs:combat.step` (가벼운 바람) | `raks_mobs:combat.dodge` (천 스침+바람+착지) |
+| FX | 발밑 먼지 링 2겹(잔상, 0.45 / 0.78 반경) | 출발 먼지 링(0.60) + 종료 틱 착지 shockRing(1.25) |
+| 액션바 | `스텝!` | `회피!` |
+
+### ③ 서버 판정 (`server_scripts/RpgCombatMotion_Server_v1.js`)
+- `rpg:combat_input { act:'dodge', kind, dir, dx, dz, dur }` 수신 → RRPG 차원 · 생존 · 비탑승 검증. **방향은 클라 dx/dz 를 무시하고 서버가 `dir` + yaw 로 재계산**.
+- **임펄스**: `p.setDeltaMovement(dir.x × speed, 기존 y, dir.z × speed)` + `hasImpulse` + `hurtMarked`(모션 패킷 동기화) · `fallDistance = 0` — y 는 띄우지 않고 바닥에 붙여 민다.
+- **이동 곡선**: 지속 시간 동안 서버 틱마다 `속도 = speed × (1 − 진행도)²` 로 다시 잡아 부드럽게 감속(공중·얼음에서도 일정한 거리).
+- **무적 프레임**: `LivingIncomingDamageEvent` 에서 회피 시작 후 260ms(스텝) / 350ms(구르기) 이내 피해를 `setCanceled(true)` — 보스 패턴·몬스터 공격 모두 회피. **낙하(fall) · 세계 밖(out_of_world) · kill(generic_kill/BYPASSES_INVULNERABILITY) 제외**.
+- **공유 쿨타임**: 직전 회피 종류에 따라 스텝 1,000ms · 구르기 1,400ms. 단 스텝 발동 후 320ms 안의 구르기 요청은 승격으로 허용(쿨타임은 구르기 1,400ms 로 새로 시작).
+- 브로드캐스트: 시작 `rpg:combat_motion { act:'dodge', eid, kind, dir, dx, dz, dur, iframe, x, y, z, yaw }` · 종료 틱 `{ act:'dodge_end', eid, kind, dir, x, y, z }` → 주변 48블록(제3자에게도 동일 모션·FX).
+
+### ④ 모션 · 사운드 (Java `mods-src/raks_mobs/`)
+- `CombatMotionClient.onDodge(eid, kind, dir, dur)` — 엔티티별 `dodgeStartNs/dodgeDurNs/dodgeKind/dodgeDir`. 같은 종류 90ms 내 중복(로컬 예측+브로드캐스트)은 무시.
+- `CombatRenderEvents` — `RenderLivingEvent.Pre` 에서 `applyDodgeTransform`(pushPose + 변환), `Post` 에서 `finishDodgeTransform`(popPose) 뒤 `renderSheathed`.
+  - **구르기**: 전신을 몸통 중심(y 0.85)에서 진행 방향으로 **360° ease-in-out(cubic)** 회전. 앞 = 오른쪽 축 −360° · 뒤 = +360° · 우 = 앞 축 +360° · 좌 = −360° + 웅크림 높이 −0.10.
+  - **스텝**: 굴리지 않고 진행 방향으로 sin 곡선 기울임(앞 −0.30rad · 뒤 +0.16 · 좌 −0.26 · 우 +0.26) + 상체 숙임(−0.12).
+- `CombatRenderHelper.applyDodgeLimbPose` — 바닐라 자세에서 블렌딩: 구르기는 팔·다리를 접은 공 모양 웅크림(진입/복귀 16% 램프), 스텝은 방향별 대시 자세(앞: 앞다리 굽힘·뒷다리 뻗음·팔 뒤로, 좌우: 옆다리 벌림·균형 팔).
+- 사운드 2종 추가(총 30종): `combat_step.ogg` 0.24s(대역 노이즈 900→3200Hz 바람 + 짧은 발 박차기) · `combat_dodge.ogg` 0.48s(700Hz 천 스침 + 500→2500→900Hz 바람 + 0.36s 착지 쿵). `tools/generate_combat_sounds.py` · `sounds.json` · `ModSounds.COMBAT_STEP/COMBAT_DODGE` · `RaksCombatSfx.dodgeStep/dodge`.
+
+### ⑤ 검증
+- `mods-src/raks_mobs/build.py` 재빌드 성공 (class 27→28 = `CombatRenderHelper$DodgeView` 내부 클래스 1개 추가 · 사운드 3→5 · 기존 27클래스·믹스인 3종·몹 에셋·전투 FX 5종 보존).
+- `combat_motion_qa/run_qa.py` **11/11 ALL PASS** — server 288/286 checks · client 174 checks (스텝/구르기 4방향 · 홀드/더블탭 승격 · 공유 쿨타임 · 무적 0/200/260·350 경계 · 261/351 피격 · fall/out_of_world/kill 제외 · 생활 월드 OFF · 탑승/관전/사망 차단 · dodge_end 착지 FX · 사운드 5종).
+- `boss_spore_qa/run_qa.py` · `rrpg_bearboar_qa/run_qa.py` · `audit_qa/run_all.py` **9/9 ALL PASS**.
+- 적용: 서버 스크립트 재시작 + 클라 `raks_mobs-1.0.0.jar`·`RpgCombatMotion_Client_v1.js` 재동기화. 인게임 손맛(모션 각도·거리감)은 접속 확인 후 미세 조정 대상.

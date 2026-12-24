@@ -34,6 +34,11 @@ public final class CombatMotionClient {
         public volatile long parryNs;
         public volatile long guardHitNs;
         public volatile boolean seen;
+        // ── 회피기(스텝·구르기) ──
+        public volatile long dodgeStartNs;
+        public volatile long dodgeDurNs;
+        public volatile int dodgeKind;   // 0 = step · 1 = roll
+        public volatile int dodgeDir;    // 0 = 앞 · 1 = 뒤 · 2 = 좌 · 3 = 우
     }
 
     private static final Map<Integer, Anim> MAP = new ConcurrentHashMap<>();
@@ -124,6 +129,33 @@ public final class CombatMotionClient {
         } catch (Throwable ignored) {}
     }
 
+    /**
+     * 서버 dodge 패킷 → 회피 모션 시작 (kubejs 클라 스크립트가 수신/로컬 예측으로 호출).
+     * kind: 0 = step(스텝) · 1 = roll(구르기), dir: 0 앞 · 1 뒤 · 2 좌 · 3 우, durMs: 지속 시간.
+     * 같은 종류가 90ms 안에 다시 오면(로컬 예측 + 서버 브로드캐스트 중복) 시작 시각을 유지한다.
+     */
+    public static void onDodge(double eid, double kind, double dir, double durMs) {
+        try {
+            Anim a = animFor(eid);
+            if (a == null) return;
+            long now = System.nanoTime();
+            int k = kind > 0.5 ? 1 : 0;
+            int d = (int) Math.floor(dir);
+            if (d < 0 || d > 3) d = 0;
+            if (a.dodgeDurNs > 0L && a.dodgeKind == k && a.dodgeDir == d && now - a.dodgeStartNs < 90_000_000L) {
+                a.lastCombatNs = now;
+                a.seen = true;
+                return;
+            }
+            a.dodgeKind = k;
+            a.dodgeDir = d;
+            a.dodgeStartNs = now;
+            a.dodgeDurNs = Math.max(120_000_000L, msToNs(durMs));
+            a.lastCombatNs = now;
+            a.seen = true;
+        } catch (Throwable ignored) {}
+    }
+
     /** 납도(=비전투 수납) 여부. liveStyle 은 지금 손에 든 아이템으로 판정한 스타일(NONE=0). */
     public static boolean isSheathed(int entityId, int liveStyle, long nowNs) {
         if (liveStyle == CombatStyle.NONE) return false;
@@ -132,6 +164,7 @@ public final class CombatMotionClient {
         if (a.guard) return false;
         if (a.swingDurNs > 0L && nowNs - a.swingStartNs < a.swingDurNs + 90_000_000L) return false;
         if (nowNs - a.parryNs < 420_000_000L) return false;
+        if (a.dodgeDurNs > 0L && nowNs - a.dodgeStartNs >= 0L && nowNs - a.dodgeStartNs < a.dodgeDurNs + 120_000_000L) return false;
         if (a.lastCombatNs > 0L && nowNs - a.lastCombatNs < SHEATHE_DELAY_NS) return false;
         if (a.lastCombatNs == 0L) return true;
         return true;

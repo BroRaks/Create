@@ -19,7 +19,18 @@
 //      · 타이밍을 놓치면 일반 가드: 피해 65% 경감(GUARD_REDUCE=0.65 → 35%만 받음) + 가드 타격음/스파크
 //        + 액션바 "가드 — 피해 65% 경감". (방패는 이어지는 바닐라 방패 막기가 남은 피해를 완전히 막는다.)
 //      · 낙하·화염·익사처럼 공격자(엔티티)가 없는 피해는 가드 대상이 아니다(바닐라 그대로).
-//   ③ 생활 월드(오버월드·네더·엔더)에서는 패킷·가드·패링·브로드캐스트 모두 100% OFF.
+//   ③ 회피기 — 왼쪽 Alt · 4방향 · 무적 프레임 (2026-12-24 추가)
+//      · 클라가 `rpg:combat_input` { act:'dodge', kind:'step'|'roll', dir:0..3, dx, dz, dur } 를 보낸다.
+//        - 스텝(kind:'step'): 260ms · 속도 0.82 · 무적 260ms · 쿨 1,000ms
+//        - 구르기(kind:'roll'): 420ms · 속도 1.03 · 무적 350ms · 쿨 1,400ms (스텝과 쿨타임 공유)
+//        - 누른 직후 스텝이 발동된 뒤 320ms 안에 온 구르기 요청(길게 누름 · 더블탭)은 스텝을 구르기로 승격한다.
+//      · 방향은 클라 dx/dz 를 믿지 않고 서버가 dir(0 앞·1 뒤·2 좌·3 우) + 플레이어 yaw 로 다시 계산한다.
+//      · 수평 임펄스는 p.setDeltaMovement + hasImpulse + hurtMarked(모션 패킷 동기화)로 바닥에 붙여 밀고,
+//        지속 시간 동안 서버 틱마다 (1-진행도)^2 감쇠 곡선으로 속도를 다시 잡아 부드럽게 멈춘다 (y 는 건드리지 않음).
+//      · LivingIncomingDamageEvent: 회피 시작 후 무적 프레임(스텝 260ms · 구르기 350ms) 안의 피해는 setCanceled(true).
+//        낙하(fall) · 세계 밖(out_of_world) · kill 은 예외. 보스 패턴·몬스터 공격 모두 회피 가능.
+//      · 시작 시 `rpg:combat_motion` { act:'dodge', ... } → 종료 틱에 { act:'dodge_end', ... } 를 주변 48블록에 브로드캐스트.
+//   ④ 생활 월드(오버월드·네더·엔더)에서는 패킷·가드·패링·회피·브로드캐스트 모두 100% OFF.
 //
 //   ※ 스윙(평타) 모션·참격 브로드캐스트는 RpgWeaponFx_Server_v1.js 가 같은 `rpg:combat_motion` 채널로 보낸다.
 //   Rhino 규칙: var 만 · 화살표 함수/템플릿 금지 · 블록 스코프 var 누수 0 · global 새 키 없음(기존 RpgSkill 에만 부착).
@@ -46,6 +57,19 @@
   var STAGGER_TICKS = 20
   var STATE_CLEANUP_TICKS = 1200
   var SHEATHE_DELAY_MS = 6500
+
+  // ── 회피기 밸런스 상수 (raks_mobs CombatStyle.java 와 동일 값 — QA 대조) ──
+  var STEP_DURATION_MS = 260
+  var STEP_SPEED = 0.82
+  var STEP_IFRAME_MS = 260
+  var STEP_COOLDOWN_MS = 1000
+  var ROLL_DURATION_MS = 420
+  var ROLL_SPEED = 1.03
+  var ROLL_IFRAME_MS = 350
+  var ROLL_COOLDOWN_MS = 1400
+  var DODGE_HOLD_MS = 180
+  var DODGE_DOUBLE_TAP_MS = 300
+  var DODGE_UPGRADE_WINDOW_MS = 320
 
   // 스타일 ID (CombatStyle.java 와 동일)
   var STYLES = {
@@ -93,6 +117,8 @@
   var SoundEvents = loadClass('net.minecraft.sounds.SoundEvents')
   var SoundSource = loadClass('net.minecraft.sounds.SoundSource')
   var SFX_CLS = loadClass('com.raks.mobs.combat.RaksCombatSfx')
+  var DamageTypeTagsCls = loadClass('net.minecraft.tags.DamageTypeTags')
+  var DamageTypesCls = loadClass('net.minecraft.world.damagesource.DamageTypes')
 
   // ── 값 도우미 ───────────────────────────────────────────────────
   function num(v, d) { var n = Number(v); return isFinite(n) ? n : d }
@@ -263,6 +289,8 @@
         if (lv) {
           if (kind === 'parry') { if (typeof SFX_CLS.parry === 'function') { SFX_CLS.parry(lv, x, y, z); return } }
           else if (kind === 'guard') { if (typeof SFX_CLS.guardBlock === 'function') { SFX_CLS.guardBlock(lv, x, y, z); return } }
+          else if (kind === 'step') { if (typeof SFX_CLS.dodgeStep === 'function') { SFX_CLS.dodgeStep(lv, x, y, z); return } }
+          else if (kind === 'dodge') { if (typeof SFX_CLS.dodge === 'function') { SFX_CLS.dodge(lv, x, y, z); return } }
           else { if (typeof SFX_CLS.unsheathe === 'function') { SFX_CLS.unsheathe(lv, x, y, z); return } }
         }
       } catch (e0) {}
@@ -272,6 +300,11 @@
       soundAt(p, 'BLOCK_AMETHYST_BLOCK_CHIME', 0.8, 1.9, x, y, z)
     } else if (kind === 'guard') {
       soundAt(p, 'SHIELD_BLOCK', 0.8, 0.9, x, y, z)
+    } else if (kind === 'step') {
+      soundAt(p, 'PLAYER_ATTACK_SWEEP', 0.5, 1.7, x, y, z)
+    } else if (kind === 'dodge') {
+      soundAt(p, 'PLAYER_ATTACK_SWEEP', 0.65, 1.15, x, y, z)
+      soundAt(p, 'PLAYER_SMALL_FALL', 0.45, 1.2, x, y, z)
     } else {
       soundAt(p, 'ITEM_TRIDENT_RIPTIDE_1', 0.4, 1.8, x, y, z)
     }
@@ -330,6 +363,11 @@
         parryReadyAt: 0, lastParryAt: 0, lastGuardHitAt: 0,
         parryCount: 0, guardHitCount: 0,
         shieldBlocking: false, shieldStartAt: 0,
+        // 회피기
+        dodgeStartAt: 0, dodgeDurMs: 0, dodgeIframeMs: 0, dodgeSpeed: 0, dodgeDx: 0, dodgeDz: 0,
+        dodgeKind: '', dodgeDir: 0, dodgeActive: false,
+        lastDodgeAt: 0, dodgeCount: 0, dodgeUpgrades: 0, dodgeRejected: 0, dodgeSaved: 0,
+        dodgeFinished: 0, dodgeTicks: 0,
         lastCombatAt: 0, lastSeenTick: 0
       }
       G_STATE[uid] = s
@@ -382,6 +420,128 @@
     return true
   }
 
+  // ── 회피기 — 이동 판정 · 무적 프레임 ──────────────────────────
+  function dodgeFieldStr(d, key, def) {
+    try { var s = d.getString(key); if (s !== undefined && s !== null) { var t = String(s); if (t && t !== 'undefined' && t !== 'null') return t } } catch (e0) {}
+    try { var v = d[key]; if (v !== undefined && v !== null) return String(v) } catch (e1) {}
+    return def
+  }
+  function dodgeFieldNum(d, key, def) {
+    var v = NaN
+    try { v = Number(d.getDouble(key)) } catch (e0) {}
+    if (!isFinite(v)) { try { v = Number(d.getInt(key)) } catch (e1) {} }
+    if (!isFinite(v)) { try { v = Number(d[key]) } catch (e2) {} }
+    return isFinite(v) ? v : def
+  }
+  function playerBlocked(p) {
+    try { if (typeof p.isDeadOrDying === 'function' && p.isDeadOrDying()) return true } catch (e0) {}
+    try { if (typeof p.isSpectator === 'function' && p.isSpectator()) return true } catch (e1) {}
+    try { if (typeof p.isPassenger === 'function' && p.isPassenger()) return true } catch (e2) {}
+    return false
+  }
+  function velocityY(p) {
+    try {
+      if (typeof p.getDeltaMovement === 'function') {
+        var v = p.getDeltaMovement()
+        if (v) { var y = Number(v.y); if (isFinite(y)) return y }
+      }
+    } catch (e0) {}
+    return 0
+  }
+  /** dir(0 앞·1 뒤·2 좌·3 우) + 플레이어 yaw → 서버 계산 단위 방향 (클라 dx/dz 불신). */
+  function dodgeVecOf(p, dirCode) {
+    var dir = ((Math.floor(num(dirCode, 0)) % 4) + 4) % 4
+    var rad = yawOf(p) * Math.PI / 180
+    var fx = -Math.sin(rad)
+    var fz = Math.cos(rad)
+    var vx = fx, vz = fz
+    if (dir === 1) { vx = -fx; vz = -fz }
+    else if (dir === 2) { vx = fz; vz = -fx }
+    else if (dir === 3) { vx = -fz; vz = fx }
+    return { dir: dir, dx: vx, dz: vz }
+  }
+
+  function onDodge(p, kindRaw, dirCode, now) {
+    if (!p) return false
+    if (!isRrpg(p)) return false          // 생활 월드 100% OFF
+    if (playerBlocked(p)) return false
+    var uid = uuidStr(p)
+    if (!uid) return false
+    var st = stateOf(uid)
+    var isRoll = String(kindRaw) === 'roll'
+    var kindName = isRoll ? 'roll' : 'step'
+    var dur = isRoll ? ROLL_DURATION_MS : STEP_DURATION_MS
+    var sp = isRoll ? ROLL_SPEED : STEP_SPEED
+    var ifr = isRoll ? ROLL_IFRAME_MS : STEP_IFRAME_MS
+    var lastElapsed = st.lastDodgeAt ? (now - st.lastDodgeAt) : 99999999
+    // 누른 직후 스텝이 발동된 뒤 320ms 안의 구르기 요청(홀드·더블탭)은 쿨타임을 무시하고 승격한다
+    var isUpgrade = isRoll && st.dodgeKind === 'step' && st.lastDodgeAt > 0 && lastElapsed >= 0 && lastElapsed <= DODGE_UPGRADE_WINDOW_MS
+    if (!isUpgrade && st.lastDodgeAt > 0) {
+      var prevCd = st.dodgeKind === 'roll' ? ROLL_COOLDOWN_MS : STEP_COOLDOWN_MS
+      if (lastElapsed < prevCd) { st.dodgeRejected++; st.lastSeenTick = TICK_N; return false }
+    }
+    var v = dodgeVecOf(p, dirCode)
+    var pos = posOf(p) || { x: 0, y: 0, z: 0 }
+    st.dodgeStartAt = now
+    st.dodgeDurMs = dur
+    st.dodgeIframeMs = ifr
+    st.dodgeSpeed = sp
+    st.dodgeDx = v.dx
+    st.dodgeDz = v.dz
+    st.dodgeKind = kindName
+    st.dodgeDir = v.dir
+    st.dodgeActive = true
+    st.lastDodgeAt = now
+    st.dodgeCount++
+    if (isUpgrade) st.dodgeUpgrades++
+    st.lastCombatAt = now
+    st.lastSeenTick = TICK_N
+    // 수평 임펄스 — y 는 건드리지 않고 바닥에 붙여 민다 + hurtMarked 로 클라에 속도 패킷 동기화
+    try {
+      if (typeof p.setDeltaMovement === 'function') p.setDeltaMovement(v.dx * sp, velocityY(p), v.dz * sp)
+      try { p.hasImpulse = true } catch (eI) {}
+      try { p.hurtMarked = true } catch (eH) {}
+      try { p.fallDistance = 0 } catch (eF) {}
+    } catch (eMove) { warnOnce('dodgeMove', eMove) }
+    broadcastMotion(p, {
+      act: 'dodge', eid: entityIdNum(p), kind: kindName, dir: v.dir, dx: v.dx, dz: v.dz,
+      dur: dur, iframe: ifr, x: Number(pos.x), y: Number(pos.y), z: Number(pos.z), yaw: yawOf(p)
+    })
+    playCombatSound(p, isRoll ? 'dodge' : 'step', Number(pos.x), Number(pos.y) + 0.25, Number(pos.z))
+    actionBar(p, isRoll ? '§e회피!' : '§b스텝!')
+    return true
+  }
+
+  /** 낙하 · 세계 밖 · kill 피해는 회피(무적 프레임) 대상에서 제외. */
+  function isDodgeExcluded(src) {
+    if (!src) return true
+    try {
+      if (DamageTypeTagsCls && DamageTypeTagsCls.IS_FALL && typeof src.is === 'function' && src.is(DamageTypeTagsCls.IS_FALL)) return true
+    } catch (e0) {}
+    try {
+      if (DamageTypeTagsCls && DamageTypeTagsCls.BYPASSES_INVULNERABILITY && typeof src.is === 'function' && src.is(DamageTypeTagsCls.BYPASSES_INVULNERABILITY)) return true
+    } catch (e1) {}
+    try {
+      if (DamageTypesCls && DamageTypesCls.OUT_OF_WORLD && typeof src.is === 'function' && src.is(DamageTypesCls.OUT_OF_WORLD)) return true
+    } catch (e2) {}
+    var id = ''
+    try { if (typeof src.getMsgId === 'function') id = String(src.getMsgId() || '') } catch (e3) {}
+    if (!id) {
+      try {
+        var holder = typeof src.type === 'function' ? src.type() : null
+        if (holder) {
+          if (typeof holder.location === 'function') id = String(holder.location())
+          else if (typeof holder.msgId === 'function') id = String(holder.msgId())
+        }
+      } catch (e4) {}
+    }
+    id = id.toLowerCase()
+    if (id.indexOf('fall') >= 0) return true
+    if (id.indexOf('out_of_world') >= 0) return true
+    if (id.indexOf('kill') >= 0) return true
+    return false
+  }
+
   function onInput(event) {
     var p = null
     try { p = event.player } catch (e0) {}
@@ -389,15 +549,20 @@
     if (!isRrpg(p)) return
     var act = ''
     var on = 0
-    try {
-      var d = event.data
-      if (d) {
-        try { act = String(d.getString('act') || '') } catch (e1) { act = str(d.act, '') }
-        try { on = Number(d.getInt('on')) } catch (e2) { on = Number(d.on) }
-      }
-    } catch (e3) {}
-    if (act !== 'guard') return
+    var d = null
+    try { d = event.data } catch (eD) { d = null }
+    if (d) {
+      try { act = String(d.getString('act') || '') } catch (e1) { act = str(d.act, '') }
+      try { on = Number(d.getInt('on')) } catch (e2) { on = Number(d.on) }
+    }
     var now = Date.now()
+    if (act === 'dodge') {
+      var kind = dodgeFieldStr(d, 'kind', 'step')
+      var dirCode = dodgeFieldNum(d, 'dir', 0)
+      try { onDodge(p, kind, dirCode, now) } catch (eDg) { warnOnce('dodge', eDg) }
+      return
+    }
+    if (act !== 'guard') return
     if (on > 0) {
       try { guardStart(p, now) } catch (eG) { warnOnce('guardStart', eG) }
     } else {
@@ -440,6 +605,21 @@
     if (!uid) return
     var st = stateOf(uid)
     var style = styleOfPlayer(victim)
+
+    // ── ⓪ 회피 무적 프레임 (스텝 260ms · 구르기 350ms) — 낙하 · 세계 밖 · kill 제외 ──
+    if (st.dodgeStartAt > 0 && st.dodgeIframeMs > 0) {
+      var de = now - st.dodgeStartAt
+      if (de >= 0 && de <= st.dodgeIframeMs) {
+        var dsrc = null
+        try { dsrc = event.getSource() } catch (eDs) { dsrc = null }
+        if (!isDodgeExcluded(dsrc)) {
+          try { event.setCanceled(true) } catch (eDc) { try { event.setAmount(0) } catch (eDa) {} }
+          st.dodgeSaved++
+          st.lastCombatAt = now
+          return
+        }
+      }
+    }
 
     // 방패 자동 감지 (클라 패킷이 없어도 바닐라 isBlocking 이면 가드로 인정)
     var blocking = false
@@ -520,7 +700,30 @@
     }
   }
 
-  // ── 서버 틱: 가드 유효성 · 하트비트 타임아웃 · 상태 정리 ─────────
+  // ── 회피 이동 곡선 — 지속 시간 동안 (1-진행도)^2 감쇠로 수평 속도를 다시 잡는다 ──
+  function tickDodge(p, st, now) {
+    if (!st || !st.dodgeStartAt) return
+    var el = now - st.dodgeStartAt
+    if (el >= 0 && el < st.dodgeDurMs) {
+      var pr = el / st.dodgeDurMs
+      var env = (1 - pr) * (1 - pr)
+      try {
+        if (typeof p.setDeltaMovement === 'function') {
+          p.setDeltaMovement(st.dodgeDx * st.dodgeSpeed * env, velocityY(p), st.dodgeDz * st.dodgeSpeed * env)
+          try { p.hasImpulse = true } catch (eI) {}
+          try { p.hurtMarked = true } catch (eH) {}
+        }
+      } catch (eD) { warnOnce('dodgeTick', eD) }
+      st.dodgeTicks++
+    } else if (st.dodgeActive) {
+      st.dodgeActive = false
+      st.dodgeFinished++
+      var pos = posOf(p) || { x: 0, y: 0, z: 0 }
+      broadcastMotion(p, { act: 'dodge_end', eid: entityIdNum(p), kind: st.dodgeKind, dir: st.dodgeDir, x: Number(pos.x), y: Number(pos.y), z: Number(pos.z) })
+    }
+  }
+
+  // ── 서버 틱: 가드 유효성 · 하트비트 타임아웃 · 회피 이동 곡선 · 상태 정리 ─────────
   function onServerTick(event) {
     var server = null
     try { server = event.server } catch (e0) {}
@@ -537,6 +740,14 @@
       st = G_STATE[uid]
       if (!st) continue
       st.lastSeenTick = TICK_N
+      if (st.dodgeStartAt) {
+        if (!isRrpg(p)) {
+          st.dodgeActive = false
+          st.dodgeStartAt = 0; st.dodgeIframeMs = 0; st.dodgeDurMs = 0
+        } else {
+          try { tickDodge(p, st, now) } catch (eTd) { warnOnce('tickDodge', eTd) }
+        }
+      }
       if (st.guardOn) {
         var curStyle = styleOfPlayer(p)
         if (!isRrpg(p)) {
@@ -595,7 +806,20 @@
     GUARD_HIT_CD_MS: GUARD_HIT_CD_MS,
     GUARD_TIMEOUT_MS: GUARD_TIMEOUT_MS,
     BROADCAST_RADIUS: BROADCAST_RADIUS,
+    STEP_DURATION_MS: STEP_DURATION_MS,
+    STEP_SPEED: STEP_SPEED,
+    STEP_IFRAME_MS: STEP_IFRAME_MS,
+    STEP_COOLDOWN_MS: STEP_COOLDOWN_MS,
+    ROLL_DURATION_MS: ROLL_DURATION_MS,
+    ROLL_SPEED: ROLL_SPEED,
+    ROLL_IFRAME_MS: ROLL_IFRAME_MS,
+    ROLL_COOLDOWN_MS: ROLL_COOLDOWN_MS,
+    DODGE_HOLD_MS: DODGE_HOLD_MS,
+    DODGE_DOUBLE_TAP_MS: DODGE_DOUBLE_TAP_MS,
+    DODGE_UPGRADE_WINDOW_MS: DODGE_UPGRADE_WINDOW_MS,
     STYLES: STYLES,
+    dodgeVecOf: function (p, dir) { return dodgeVecOf(p, dir) },
+    isDodgeExcluded: function (src) { return isDodgeExcluded(src) },
     baseStyle: function (id) { return baseStyle(id) },
     styleOfPlayer: function (p) { return styleOfPlayer(p) },
     isGuardCapable: function (style) { return isGuardCapable(style) },
@@ -612,5 +836,5 @@
     if (SK) SK.combatMotion = API
   } catch (eAttach) { warnOnce('attach', eAttach) }
 
-  console.info(TAG + ' 로드 완료 v1 — 우클릭 가드·저스트 패링(' + PARRY_WINDOW_MS + 'ms) · 일반 가드 ' + Math.round(GUARD_REDUCE * 100) + '% 경감 · RRPG/보스 차원 전용')
+  console.info(TAG + ' 로드 완료 v1 — 우클릭 가드·저스트 패링(' + PARRY_WINDOW_MS + 'ms) · 일반 가드 ' + Math.round(GUARD_REDUCE * 100) + '% 경감 · 회피(스텝 ' + STEP_DURATION_MS + 'ms/' + STEP_IFRAME_MS + 'ms · 구르기 ' + ROLL_DURATION_MS + 'ms/' + ROLL_IFRAME_MS + 'ms · 왼쪽 Alt) · RRPG/보스 차원 전용')
 })()

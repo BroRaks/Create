@@ -278,5 +278,25 @@
         "attenuation_distance": 16
       }
     ]
+  },
+  "combat.step": {
+    "category": "player",
+    "sounds": [
+      {
+        "name": "raks_mobs:combat_step",
+        "stream": false,
+        "attenuation_distance": 16
+      }
+    ]
+  },
+  "combat.dodge": {
+    "category": "player",
+    "sounds": [
+      {
+        "name": "raks_mobs:combat_dodge",
+        "stream": false,
+        "attenuation_distance": 24
+      }
+    ]
   }
 }

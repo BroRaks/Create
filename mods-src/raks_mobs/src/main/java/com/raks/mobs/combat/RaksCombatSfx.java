@@ -16,6 +16,8 @@ import net.minecraft.world.entity.LivingEntity;
  *      - combat.parry     : 강렬한 금속 패링음 (저스트 패링)
  *      - combat.guard     : 둔탁한 강철 가드 타격음 (일반 가드)
  *      - combat.unsheathe : 짧은 칼날 발도음
+ *      - combat.step      : 가벼운 스텝 바람 (스텝 회피)
+ *      - combat.dodge     : 천 스침 + 바람 + 착지 (구르기 회피)
  *  · stagger: 패링에 실패한 공격자를 뒤로 밀고(넉백) 짧게 경직(이동 둔화)시킨다.
  */
 public final class RaksCombatSfx {
@@ -31,6 +33,16 @@ public final class RaksCombatSfx {
 
     public static void unsheathe(Object levelObj, double x, double y, double z) {
         play(levelObj, ModSounds.COMBAT_UNSHEATHE.get(), x, y, z, 0.7F, 1.0F);
+    }
+
+    /** 회피 · 스텝 — 가벼운 바람 휙 (combat.step). */
+    public static void dodgeStep(Object levelObj, double x, double y, double z) {
+        play(levelObj, ModSounds.COMBAT_STEP.get(), x, y, z, 0.85F, 1.0F);
+    }
+
+    /** 회피 · 구르기 — 천 스침 + 바람 슝 (combat.dodge). */
+    public static void dodge(Object levelObj, double x, double y, double z) {
+        play(levelObj, ModSounds.COMBAT_DODGE.get(), x, y, z, 0.95F, 1.0F);
     }
 
     private static void play(Object levelObj, SoundEvent ev, double x, double y, double z, float vol, float pitch) {

@@ -49,6 +49,8 @@ public final class ModSounds {
     public static final DeferredHolder<SoundEvent, SoundEvent> COMBAT_PARRY = sound("combat.parry");
     public static final DeferredHolder<SoundEvent, SoundEvent> COMBAT_GUARD = sound("combat.guard");
     public static final DeferredHolder<SoundEvent, SoundEvent> COMBAT_UNSHEATHE = sound("combat.unsheathe");
+    public static final DeferredHolder<SoundEvent, SoundEvent> COMBAT_STEP = sound("combat.step");
+    public static final DeferredHolder<SoundEvent, SoundEvent> COMBAT_DODGE = sound("combat.dodge");
 
     private static DeferredHolder<SoundEvent, SoundEvent> sound(String path) {
         // registered lazily later; holder creation needs the DeferredRegister, which exists at class-init time

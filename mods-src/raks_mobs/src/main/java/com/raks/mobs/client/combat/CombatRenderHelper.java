@@ -2,6 +2,7 @@ package com.raks.mobs.client.combat;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
+import org.joml.Quaternionf;
 import com.raks.mobs.RaksMobs;
 import com.raks.mobs.combat.CombatStyle;
 import net.minecraft.client.Minecraft;
@@ -314,10 +315,16 @@ public final class CombatRenderHelper {
             Minecraft mc = Minecraft.getInstance();
             if (mc == null) return;
             if (mc.player == player && mc.options != null && mc.options.getCameraType().isFirstPerson()) return;
+            long now = System.nanoTime();
+            // 회피기(스텝·구르기) — 무기 스타일·납도와 무관하게 전용 자세를 먼저 덮어쓴다
+            DodgeView dv = dodgeView(player.getId(), now);
+            if (dv.active) {
+                applyDodgeLimbPose(model, player, dv);
+                return;
+            }
             int style = styleOfPlayer(player);
             if (style == CombatStyle.NONE) return;
             if (isDrawingBow(player)) return; // 바닐라 활 당김 자세 유지
-            long now = System.nanoTime();
             if (CombatMotionClient.isSheathed(player.getId(), style, now)) return; // 납도 중엔 바닐라 자연 자세
 
             CombatMotionClient.Anim a = CombatMotionClient.animOf(player.getId());
@@ -526,6 +533,189 @@ public final class CombatRenderHelper {
             }
         } catch (Throwable t) {
             logError("sheathe", t);
+        }
+    }
+
+    // ════════════════════════════════════════════════════════════════
+    //  ④ 회피기 모션 — 스텝(진행 방향으로 낮게 기운 대시) · 구르기(전신 360° ease-in-out)
+    // ════════════════════════════════════════════════════════════════
+    static final class DodgeView {
+        boolean active;
+        float prog;
+        int kind; // 0 = step · 1 = roll
+        int dir;  // 0 = 앞 · 1 = 뒤 · 2 = 좌 · 3 = 우
+    }
+
+    static DodgeView dodgeView(int entityId, long nowNs) {
+        DodgeView v = new DodgeView();
+        CombatMotionClient.Anim a = CombatMotionClient.animOf(entityId);
+        if (a == null || a.dodgeDurNs <= 0L) return v;
+        long el = nowNs - a.dodgeStartNs;
+        if (el < 0L || el >= a.dodgeDurNs) return v;
+        double pr = (double) el / (double) a.dodgeDurNs;
+        v.active = true;
+        v.prog = (float) (pr < 0.0 ? 0.0 : (pr > 1.0 ? 1.0 : pr));
+        v.kind = a.dodgeKind;
+        int d = a.dodgeDir;
+        v.dir = d < 0 ? 0 : (d > 3 ? 3 : d);
+        return v;
+    }
+
+    private static float easeInOutCubic(float t) {
+        t = Mth.clamp(t, 0F, 1F);
+        if (t < 0.5F) return 4F * t * t * t;
+        float u = -2F * t + 2F;
+        return 1F - (u * u * u) / 2F;
+    }
+
+    /** 모델 좌표계 기준 회피 자세(팔·다리·몸통·머리) — 바닐라 자세에서 회피 자세로 블렌딩. */
+    private static void applyDodgeLimbPose(PlayerModel<?> model, Player player, DodgeView dv) {
+        Pose cur = new Pose();
+        cur.rX = model.rightArm.xRot; cur.rY = model.rightArm.yRot; cur.rZ = model.rightArm.zRot;
+        cur.lX = model.leftArm.xRot; cur.lY = model.leftArm.yRot; cur.lZ = model.leftArm.zRot;
+        cur.bodyY = model.body.yRot;
+        float vBodyX = model.body.xRot;
+        float vHeadX = model.head.xRot, vHeadY = model.head.yRot;
+        float vRLegX = model.rightLeg.xRot, vRLegY = model.rightLeg.yRot, vRLegZ = model.rightLeg.zRot;
+        float vLLegX = model.leftLeg.xRot, vLLegY = model.leftLeg.yRot, vLLegZ = model.leftLeg.zRot;
+
+        Pose tgt = new Pose();
+        tgt.rX = 0F; tgt.rY = 0F; tgt.rZ = 0F; tgt.lX = 0F; tgt.lY = 0F; tgt.lZ = 0F; tgt.bodyY = 0F;
+        float tBodyX = 0F, tHeadX = 0F, tHeadY = 0F;
+        float tRLegX = 0F, tRLegY = 0F, tRLegZ = 0F;
+        float tLLegX = 0F, tLLegY = 0F, tLLegZ = 0F;
+        float w;
+        if (dv.kind == 1) {
+            // 구르기 — 몸을 공처럼 웅크린다 (팔·다리를 가슴 쪽으로 접고 고개 숙임)
+            tBodyX = 0.55F; tHeadX = 0.42F; tHeadY = 0F;
+            tgt.armR(-1.35F, -0.25F, -0.38F);
+            tgt.armL(-1.35F, 0.25F, 0.38F);
+            tRLegX = -1.55F; tRLegZ = 0.05F;
+            tLLegX = -1.45F; tLLegZ = -0.05F;
+            float fin = smooth(dv.prog / 0.16F);
+            float fout = smooth((1F - dv.prog) / 0.16F);
+            w = Math.min(fin, fout);
+        } else {
+            // 스텝 — 진행 방향으로 낮게 기운 대시 자세 (굴리지 않음)
+            w = (float) Math.pow(Math.max(0F, Mth.sin((float) Math.PI * dv.prog)), 0.85F);
+            if (dv.dir == 0) { // 앞
+                tBodyX = 0.30F; tHeadX = -0.18F;
+                tLLegX = -0.95F; tRLegX = 0.75F;
+                tgt.armR(0.85F, 0F, -0.12F); tgt.armL(0.85F, 0F, 0.12F);
+            } else if (dv.dir == 1) { // 뒤 (백스텝)
+                tBodyX = -0.16F; tHeadX = 0.10F;
+                tLLegX = 0.55F; tRLegX = -0.35F;
+                tgt.armR(-0.55F, 0F, -0.25F); tgt.armL(-0.55F, 0F, 0.25F);
+            } else if (dv.dir == 2) { // 좌
+                tBodyX = 0.18F; tHeadY = -0.25F;
+                tLLegX = -0.15F; tLLegZ = -0.45F; tRLegX = 0.15F; tRLegZ = -0.25F;
+                tgt.lX = -0.30F; tgt.lZ = 0.55F; tgt.rX = -0.35F; tgt.rZ = -0.55F;
+            } else { // 우
+                tBodyX = 0.18F; tHeadY = 0.25F;
+                tRLegX = -0.15F; tRLegZ = 0.45F; tLLegX = 0.15F; tLLegZ = 0.25F;
+                tgt.rX = -0.30F; tgt.rZ = -0.55F; tgt.lX = -0.35F; tgt.lZ = 0.55F;
+            }
+        }
+
+        Pose out = new Pose();
+        out.setBlend(cur, tgt, w);
+        float bodyX = Mth.lerp(w, vBodyX, tBodyX);
+        float headX = Mth.lerp(w, vHeadX, tHeadX);
+        float headY = Mth.lerp(w, vHeadY, tHeadY);
+        float rLegX = Mth.lerp(w, vRLegX, tRLegX), rLegY = Mth.lerp(w, vRLegY, tRLegY), rLegZ = Mth.lerp(w, vRLegZ, tRLegZ);
+        float lLegX = Mth.lerp(w, vLLegX, tLLegX), lLegY = Mth.lerp(w, vLLegY, tLLegY), lLegZ = Mth.lerp(w, vLLegZ, tLLegZ);
+
+        boolean mirror = player.getMainArm() == HumanoidArm.LEFT;
+        if (!mirror) {
+            model.rightArm.xRot = out.rX; model.rightArm.yRot = out.rY; model.rightArm.zRot = out.rZ;
+            model.leftArm.xRot = out.lX; model.leftArm.yRot = out.lY; model.leftArm.zRot = out.lZ;
+            model.body.yRot = out.bodyY;
+            model.rightLeg.xRot = rLegX; model.rightLeg.yRot = rLegY; model.rightLeg.zRot = rLegZ;
+            model.leftLeg.xRot = lLegX; model.leftLeg.yRot = lLegY; model.leftLeg.zRot = lLegZ;
+        } else {
+            model.rightArm.xRot = out.lX; model.rightArm.yRot = -out.lY; model.rightArm.zRot = -out.lZ;
+            model.leftArm.xRot = out.rX; model.leftArm.yRot = -out.rY; model.leftArm.zRot = -out.rZ;
+            model.body.yRot = -out.bodyY;
+            model.rightLeg.xRot = lLegX; model.rightLeg.yRot = -lLegY; model.rightLeg.zRot = -lLegZ;
+            model.leftLeg.xRot = rLegX; model.leftLeg.yRot = -rLegY; model.leftLeg.zRot = -rLegZ;
+        }
+        model.body.xRot = bodyX;
+        model.head.xRot = headX;
+        model.head.yRot = headY;
+    }
+
+    private static int transformEntityId = Integer.MIN_VALUE;
+
+    /**
+     * RenderLivingEvent.Pre — 회피 중 전신 변환(구르기 360° 회전 · 스텝 기울임).
+     *  · 이벤트는 LivingEntityRenderer.render 의 pushPose 이전에 오므로 여기서 pushPose 하고
+     *    짝을 이루는 RenderLivingEvent.Post(finishDodgeTransform) 에서 popPose 한다.
+     *  · 축·부호(월드 좌표, yaw 기준): 앞 f=(-sin y, cos y) · 오른쪽 r=(-cos y, -sin y).
+     *      앞 구르기 = 오른쪽 축으로 −360° · 뒤 구르기 = +360° · 우 구르기 = 앞 축으로 +360° · 좌 구르기 = −360°.
+     */
+    public static void applyDodgeTransform(RenderLivingEvent.Pre<?, ?> event) {
+        try {
+            if (event == null) return;
+            Entity e = event.getEntity();
+            if (!(e instanceof Player player)) return;
+            if (!isRrpg(player)) return;
+            if (player.isSpectator() || player.isInvisible()) return;
+            Minecraft mc = Minecraft.getInstance();
+            if (mc == null) return;
+            if (mc.player == player && mc.options != null && mc.options.getCameraType().isFirstPerson()) return;
+            long now = System.nanoTime();
+            DodgeView dv = dodgeView(player.getId(), now);
+            if (!dv.active) return;
+            float yaw = Mth.rotLerp(event.getPartialTick(), player.yBodyRotO, player.yBodyRot);
+            double rad = yaw * Math.PI / 180.0;
+            double fx = -Math.sin(rad);
+            double fz = Math.cos(rad);
+            double rx = -fz;
+            double rz = fx;
+            double ax, az;
+            float angle;
+            float pivotY;
+            float drop;
+            if (dv.kind == 1) {
+                float ang = easeInOutCubic(dv.prog) * (float) (Math.PI * 2.0);
+                if (dv.dir == 0) { ax = rx; az = rz; angle = -ang; }
+                else if (dv.dir == 1) { ax = rx; az = rz; angle = ang; }
+                else if (dv.dir == 2) { ax = fx; az = fz; angle = -ang; }
+                else { ax = fx; az = fz; angle = ang; }
+                pivotY = 0.85F;
+                drop = -0.10F * Mth.sin((float) Math.PI * dv.prog);
+            } else {
+                float w = Mth.sin((float) Math.PI * dv.prog);
+                ax = rx; az = rz;
+                if (dv.dir == 0) { angle = -0.30F * w; drop = -0.12F * w; }
+                else if (dv.dir == 1) { angle = 0.16F * w; drop = -0.06F * w; }
+                else if (dv.dir == 2) { ax = fx; az = fz; angle = -0.26F * w; drop = -0.10F * w; }
+                else { ax = fx; az = fz; angle = 0.26F * w; drop = -0.10F * w; }
+                pivotY = 0.05F;
+            }
+            PoseStack pose = event.getPoseStack();
+            pose.pushPose();
+            pose.translate(0.0F, pivotY + drop, 0.0F);
+            pose.mulPose(new Quaternionf().rotationAxis(angle, (float) ax, 0.0F, (float) az));
+            pose.translate(0.0F, -pivotY, 0.0F);
+            transformEntityId = player.getId();
+        } catch (Throwable t) {
+            logError("dodge", t);
+        }
+    }
+
+    /** RenderLivingEvent.Post — applyDodgeTransform 이 push 한 포즈를 되돌린다. */
+    public static void finishDodgeTransform(RenderLivingEvent.Post<?, ?> event) {
+        if (transformEntityId == Integer.MIN_VALUE) return;
+        try {
+            Entity e = event == null ? null : event.getEntity();
+            if (e instanceof Player p && p.getId() == transformEntityId) {
+                event.getPoseStack().popPose();
+                transformEntityId = Integer.MIN_VALUE;
+            }
+        } catch (Throwable t) {
+            transformEntityId = Integer.MIN_VALUE;
+            logError("dodgePop", t);
         }
     }
 

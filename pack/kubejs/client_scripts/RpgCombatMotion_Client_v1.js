@@ -15,6 +15,12 @@
 //        { act:'guard', on:1, style } 전송, 놓으면 on:0. 500ms 하트비트로 패킷 유실 대비.
 //      · 생활 월드에서는 패킷·FX·모션 모두 100% OFF (RaksFx 도 현재 차원으로 setDim).
 //   ③ 납도·발도는 서버 시간이 아니라 클라 시계로 자동 계산 (CombatMotionClient: 마지막 전투 6.5초 뒤 납도).
+//   ④ 회피기 — 왼쪽 Alt (GLFW 342) · 4방향 (2026-12-24 추가)
+//      · 톡 짧게 (<180ms) → `kind:'step'` 즉시 발동 · 길게 누름 (>=180ms) 또는 300ms 안 더블탭 → `kind:'roll'` 로 승격.
+//      · 이동 입력(W/A/S/D)과 바라보는 yaw 로 4방향(0 앞·1 뒤·2 좌·3 우) 판정 — 무입력은 앞.
+//      · 서버로 `rpg:combat_input` { act:'dodge', kind, dir, dx, dz, dur } 전송 + 로컬 예측 CombatMotionClient.onDodge.
+//      · `rpg:combat_motion` 의 act:'dodge' / 'dodge_end' 수신 → 모션 재생 + RaksFx.shockRing(스텝 먼지 링 · 구르기 착지 링).
+//      · GUI 열림·사망·관전·탑승·생활 월드에서는 발동하지 않는다.
 //
 //   Rhino 규칙: var 만 · 화살표 함수/템플릿 금지 · global 새 키 없음.
 (function () {
@@ -28,6 +34,25 @@
   var GUARD_HEARTBEAT_MS = 500
   var GOLD = 16765018                // 0xFFD35A
   var WHITE_GOLD = 16774608          // 0xFFF6D0
+
+  // ── 회피기 상수 (서버 RpgCombatMotion_Server_v1.js · Java CombatStyle.java 와 동일 값 — QA 대조) ──
+  var ALT_KEY = 342                  // GLFW_KEY_LEFT_ALT (왼쪽 Alt)
+  var KEY_W = 87, KEY_A = 65, KEY_S = 83, KEY_D = 68
+  var STEP_DURATION_MS = 260
+  var STEP_SPEED = 0.82
+  var STEP_IFRAME_MS = 260
+  var STEP_COOLDOWN_MS = 1000
+  var ROLL_DURATION_MS = 420
+  var ROLL_SPEED = 1.03
+  var ROLL_IFRAME_MS = 350
+  var ROLL_COOLDOWN_MS = 1400
+  var DODGE_HOLD_MS = 180
+  var DODGE_DOUBLE_TAP_MS = 300
+  var DODGE_UPGRADE_WINDOW_MS = 320
+  var DODGE_STEP_COLOR = 13163752    // 0xC8DCE8 연한 하늘빛 먼지
+  var DODGE_ROLL_COLOR = 14207920    // 0xD8CBB0 따뜻한 먼지
+  var InputConstantsCls = null
+  try { InputConstantsCls = Java.loadClass('com.mojang.blaze3d.platform.InputConstants') } catch (eIc) { InputConstantsCls = null }
 
   var mc = null
   try { mc = Java.loadClass('net.minecraft.client.Minecraft').getInstance() } catch (eMc) { mc = null }
@@ -146,12 +171,132 @@
   var guardSentAt = 0
   var recvCount = 0
   var fxCount = 0
+  // 회피기 입력 상태
+  var dodgePrevDown = false
+  var dodgePressStartMs = 0
+  var dodgeRollRequested = false
+  var dodgeLastPressMs = -999999
+  var dodgeSentAt = 0
+  var dodgeSentKind = ''
+
+  function resetDodgeInput() {
+    dodgePrevDown = false
+    dodgePressStartMs = 0
+    dodgeRollRequested = false
+    dodgeLastPressMs = -999999
+    dodgeSentAt = 0
+    dodgeSentKind = ''
+  }
 
   function clearAll() {
     guardSent = false
     guardStyleSent = 0
     guardSentAt = 0
+    resetDodgeInput()
     try { if (CombatMotion && typeof CombatMotion.clear === 'function') CombatMotion.clear() } catch (e0) {}
+  }
+
+  // ── 회피기 입력 — 왼쪽 Alt · WASD ───────────────────────────────
+  function glfwKeyDown(code) {
+    if (!InputConstantsCls) return false
+    try {
+      var h = mc.getWindow().getWindow()
+      return !!InputConstantsCls.isKeyDown(h, code)
+    } catch (e) { return false }
+  }
+  function optionKeyDown(name, glfwCode) {
+    try {
+      var k = mc.options ? mc.options[name] : null
+      if (k && typeof k.isDown === 'function') return !!k.isDown()
+    } catch (e0) {}
+    return glfwKeyDown(glfwCode)
+  }
+  function readMoveKeys() {
+    return {
+      up: optionKeyDown('keyUp', KEY_W),
+      down: optionKeyDown('keyDown', KEY_S),
+      left: optionKeyDown('keyLeft', KEY_A),
+      right: optionKeyDown('keyRight', KEY_D)
+    }
+  }
+  function yawOfPlayer(pl) {
+    var yaw = NaN
+    try { if (pl && typeof pl.getYRot === 'function') yaw = Number(pl.getYRot()) } catch (e0) {}
+    if (!isFinite(yaw)) { try { if (pl && pl.yRot !== undefined && pl.yRot !== null && typeof pl.yRot !== 'function') yaw = Number(pl.yRot) } catch (e1) {} }
+    if (!isFinite(yaw)) { try { if (pl && typeof pl.getYaw === 'function') yaw = Number(pl.getYaw()) } catch (e2) {} }
+    return isFinite(yaw) ? yaw : 0
+  }
+  /** WASD 입력 + yaw → 4방향(dir 0 앞·1 뒤·2 좌·3 우)과 단위 방향 벡터(dx, dz). 무입력은 앞. */
+  function resolveDodgeDir(up, down, left, right, yawDeg) {
+    var f = (up ? 1 : 0) - (down ? 1 : 0)
+    var s = (right ? 1 : 0) - (left ? 1 : 0)
+    var dir = 0
+    if (f === 0 && s === 0) dir = 0
+    else if (Math.abs(f) >= Math.abs(s)) dir = f > 0 ? 0 : 1
+    else dir = s > 0 ? 3 : 2
+    var rad = Number(yawDeg || 0) * Math.PI / 180
+    var fx = -Math.sin(rad)
+    var fz = Math.cos(rad)
+    var dx = fx, dz = fz
+    if (dir === 1) { dx = -fx; dz = -fz }
+    else if (dir === 2) { dx = fz; dz = -fx }
+    else if (dir === 3) { dx = -fz; dz = fx }
+    return { dir: dir, dx: dx, dz: dz }
+  }
+  function canSendDodge(kind, now) {
+    if (!dodgeSentAt) return true
+    var el = now - dodgeSentAt
+    if (kind === 'roll' && dodgeSentKind === 'step' && el >= 0 && el <= DODGE_UPGRADE_WINDOW_MS) return true
+    var cd = dodgeSentKind === 'roll' ? ROLL_COOLDOWN_MS : STEP_COOLDOWN_MS
+    return el >= cd
+  }
+  function sendDodge(pl, kind, now) {
+    if (!canSendDodge(kind, now)) return false
+    var mv = readMoveKeys()
+    var r = resolveDodgeDir(mv.up, mv.down, mv.left, mv.right, yawOfPlayer(pl))
+    var dur = kind === 'roll' ? ROLL_DURATION_MS : STEP_DURATION_MS
+    var kindNum = kind === 'roll' ? 1 : 0
+    var sent = false
+    try {
+      if (pl && typeof pl.sendData === 'function') {
+        pl.sendData(CH_IN, { act: 'dodge', kind: kind, dir: r.dir, dx: r.dx, dz: r.dz, dur: dur })
+        sent = true
+      }
+    } catch (e) { logOnce('sendDodge', e) }
+    if (!sent) return false
+    dodgeSentAt = now
+    dodgeSentKind = kind
+    try { if (CombatMotion && typeof CombatMotion.onDodge === 'function') CombatMotion.onDodge(selfId(), kindNum, r.dir, dur) } catch (e0) {}
+    return true
+  }
+  function tickDodgeInput(pl, screenOpen, deadOrSpec) {
+    var now = Date.now()
+    // GUI·사망·관전·탑승 중에는 누름 상태를 삼켜서, 닫은 뒤 계속 눌려 있던 Alt 가 뒤늦게 발동하지 않게 한다
+    if (screenOpen || deadOrSpec) { dodgePrevDown = true; dodgePressStartMs = 0; return }
+    var down = glfwKeyDown(ALT_KEY)
+    if (down && !dodgePrevDown) {
+      dodgePrevDown = true
+      dodgePressStartMs = now
+      dodgeRollRequested = false
+      var isDouble = (now - dodgeLastPressMs) <= DODGE_DOUBLE_TAP_MS
+      if (isDouble) {
+        // 더블탭 → 구르기 (직전 스텝은 서버가 구르기로 승격)
+        dodgeLastPressMs = -999999
+        if (!sendDodge(pl, 'roll', now)) dodgeRollRequested = true
+        else dodgeRollRequested = true
+      } else {
+        // 톡 누름 → 즉시 스텝. 쿨타임 중이면 발동하지 않고 이번 누름은 끝난 것으로 표시
+        if (sendDodge(pl, 'step', now)) dodgeLastPressMs = now
+        else { dodgeLastPressMs = -999999; dodgeRollRequested = true }
+      }
+    } else if (!down && dodgePrevDown) {
+      dodgePrevDown = false
+      dodgePressStartMs = 0
+    } else if (down && !dodgeRollRequested && dodgePressStartMs > 0 && (now - dodgePressStartMs) >= DODGE_HOLD_MS) {
+      // 길게 누름 → 구르기 승격
+      dodgeRollRequested = true
+      sendDodge(pl, 'roll', now)
+    }
   }
 
   function sendInput(pl, on, style) {
@@ -183,6 +328,7 @@
       var inRpg = isRrpgDim(dim)
       if (!inRpg) {
         if (guardSent) { sendInput(pl, 0, guardStyleSent); guardSent = false; guardStyleSent = 0; guardSentAt = 0 }
+        dodgePrevDown = false; dodgePressStartMs = 0
         return
       }
       var style = styleOfPlayer(pl)
@@ -194,6 +340,9 @@
       var deadOrSpec = false
       try { if (typeof pl.isDeadOrDying === 'function') deadOrSpec = !!pl.isDeadOrDying() } catch (eDd) {}
       try { if (!deadOrSpec && typeof pl.isSpectator === 'function') deadOrSpec = !!pl.isSpectator() } catch (eSp) {}
+      try { if (!deadOrSpec && typeof pl.isPassenger === 'function') deadOrSpec = !!pl.isPassenger() } catch (ePa) {}
+      // 회피기 입력 — 왼쪽 Alt (가드 가능 장비와 무관하게 누구나)
+      try { tickDodgeInput(pl, screenOpen, deadOrSpec) } catch (eDg) { logOnce('dodgeTick', eDg) }
       var want = canGuard && useDown && !screenOpen && !deadOrSpec
       var now = Date.now()
 
@@ -234,6 +383,12 @@
     return isFinite(v) ? v : def
   }
 
+  function fStr(d, key, def) {
+    try { var v = d.getString(key); if (v !== undefined && v !== null) { var s = String(v); if (s && s !== 'undefined' && s !== 'null') return s } } catch (e0) {}
+    try { var w = d[key]; if (w !== undefined && w !== null) return String(w) } catch (e1) {}
+    return def
+  }
+
   function onMotionPacket(event) {
     try {
       var d = null
@@ -245,6 +400,46 @@
       recvCount++
       var eid = fNum(d, 'eid', -1)
       var style = fNum(d, 'style', 0)
+
+      if (act === 'dodge') {
+        var dkind = fStr(d, 'kind', 'step')
+        var ddir = fNum(d, 'dir', 0)
+        var ddur = fNum(d, 'dur', STEP_DURATION_MS)
+        var kindNum = dkind === 'roll' ? 1 : 0
+        try { if (CombatMotion && typeof CombatMotion.onDodge === 'function') CombatMotion.onDodge(eid, kindNum, ddir, ddur) } catch (eDg0) {}
+        if (RaksFx) {
+          var dqx = fNum(d, 'x', 0), dqy = fNum(d, 'y', 0) + 0.05, dqz = fNum(d, 'z', 0)
+          try {
+            if (typeof RaksFx.shockRing === 'function') {
+              if (kindNum === 1) {
+                // 구르기 시작 — 낮은 출발 먼지 링 (착지 링은 dodge_end 에서)
+                RaksFx.shockRing(dqx, dqy, dqz, 0.60, 180, 0, DODGE_ROLL_COLOR)
+              } else {
+                // 스텝 — 미세한 발밑 먼지 링 2겹(잔상 느낌)
+                RaksFx.shockRing(dqx, dqy, dqz, 0.45, 200, 0, DODGE_STEP_COLOR)
+                RaksFx.shockRing(dqx, dqy, dqz, 0.78, 240, 55, DODGE_STEP_COLOR)
+              }
+            }
+            fxCount++
+          } catch (eDgFx) { logOnce('dodgeFx', eDgFx) }
+        }
+        return
+      }
+
+      if (act === 'dodge_end') {
+        var ekind = fStr(d, 'kind', 'roll')
+        if (RaksFx && ekind === 'roll') {
+          var dtx = fNum(d, 'x', 0), dty = fNum(d, 'y', 0) + 0.05, dtz = fNum(d, 'z', 0)
+          try {
+            if (typeof RaksFx.shockRing === 'function') {
+              // 구르기 착지 충격파 링
+              RaksFx.shockRing(dtx, dty, dtz, 1.25, 300, 0, DODGE_ROLL_COLOR)
+              fxCount++
+            }
+          } catch (eDeFx) { logOnce('dodgeEndFx', eDeFx) }
+        }
+        return
+      }
 
       if (act === 'swing') {
         var stage = fNum(d, 'stage', 0)
@@ -349,6 +544,20 @@
     CH_OUT: CH_OUT,
     CH_IN: CH_IN,
     GUARD_HEARTBEAT_MS: GUARD_HEARTBEAT_MS,
+    DODGE_KEY: ALT_KEY,
+    STEP_DURATION_MS: STEP_DURATION_MS,
+    STEP_SPEED: STEP_SPEED,
+    STEP_IFRAME_MS: STEP_IFRAME_MS,
+    STEP_COOLDOWN_MS: STEP_COOLDOWN_MS,
+    ROLL_DURATION_MS: ROLL_DURATION_MS,
+    ROLL_SPEED: ROLL_SPEED,
+    ROLL_IFRAME_MS: ROLL_IFRAME_MS,
+    ROLL_COOLDOWN_MS: ROLL_COOLDOWN_MS,
+    DODGE_HOLD_MS: DODGE_HOLD_MS,
+    DODGE_DOUBLE_TAP_MS: DODGE_DOUBLE_TAP_MS,
+    DODGE_UPGRADE_WINDOW_MS: DODGE_UPGRADE_WINDOW_MS,
+    resolveDodgeDir: function (up, down, left, right, yaw) { return resolveDodgeDir(up, down, left, right, yaw) },
+    dodgeSent: function () { return { at: dodgeSentAt, kind: dodgeSentKind } },
     poll: function () { onClientTick() },
     recv: function (event) { onMotionPacket(event) },
     reset: function () { lastDim = ''; clearAll(); recvCount = 0; fxCount = 0; errOnce = {} },
@@ -365,5 +574,5 @@
     if (SK) SK.combatMotionClient = API
   } catch (eAttach) {}
 
-  console.info(TAG + '로드 완료 v1 — rpg:combat_motion 수신 → 3D 참격·패링·가드 모션 · 우클릭 가드 입력(' + CH_IN + ')')
+  console.info(TAG + '로드 완료 v1 — rpg:combat_motion 수신 → 3D 참격·패링·가드·회피 모션 · 우클릭 가드 입력 · 왼쪽 Alt 회피(스텝/구르기)(' + CH_IN + ')')
 })()

@@ -18,8 +18,9 @@
 - **3인칭 자세·모션** (`CombatRenderHelper` + 믹스인 3개): 스타일 14종(대검·쌍도·단검·방패·지팡이·마도서·부적·법구·부채·염주·종·활·도끼창) 별 파지·스윙. 양손 대검 ×1.50, 쌍도 교대, 도끼창 ×1.68.
 - **비전투 자동 납도**: 마지막 전투 6.5초 뒤 등에 매기(대검 −38° · 지팡이 +34° · 쌍도 X 교차 · 활); 공격·가드 순간 즉시 발도(`combat.unsheathe`).
 - **고해상도 3D 참격 이미지 5종** (`textures/fx/`, `RaksFx`): `slashArc` 휘어지는 참격 아크(1024×256) · `hitFlash` · `shockRing` · `critSpark` · `parryFlash` — 바닐라 파티클 대체.
-- **사운드 3종 추가**(총 28종): `combat.parry`(금속 클랭) · `combat.guard`(둔탁) · `combat.unsheathe`(발도).
+- **사운드 5종 추가**(총 30종): `combat.parry`(금속 클랭) · `combat.guard`(둔탁) · `combat.unsheathe`(발도) · `combat.step`(가벼운 스텝 바람) · `combat.dodge`(천 스침+바람+착지).
 - **히트스톱** `CombatHitstop`(패링 시 로컬 80ms · 최대 150ms).
+- **회피기 — 왼쪽 Alt · 4방향 (2026-12-24)**: `CombatMotionClient.onDodge(eid, kind, dir, dur)` — 스텝(kind 0 · 260ms) · 구르기(kind 1 · 420ms). `CombatRenderHelper.applyDodgeTransform`(RenderLivingEvent.Pre/Post 짝) — 구르기는 진행 방향으로 전신 360° ease-in-out 회전(앞·뒤 = 좌우축, 좌·우 = 전후축), 스텝은 진행 방향으로 몸을 기울였다 복귀. `applyDodgeLimbPose` — 구르기는 팔다리를 접은 웅크림, 스텝은 방향별 대시 자세. 무적 프레임·쿨타임·임펄스는 KubeJS 서버(`RpgCombatMotion_Server_v1.js`) 담당.
 - 생활 월드(오버월드·네더·엔더)에서는 모두 OFF — 바닐라 마크 그대로.
 - 검증: `combat_motion_qa/run_qa.py` 11/11 · `audit_qa/run_all.py` 9/9.
 
@@ -40,7 +41,7 @@
 - **균사체 포자 군주**: 묵직한 호흡 + 망토 3단 세그먼트 위상차 흔들림, 중갑 보행, **대검을 높이 들어 올려 묵직하게 내려찍기**(망토 휘날림·몸통 회전 연동), 피격, 무릎 꿇고 쓰러짐.
 
 ## 구성
-- `src/main/java/com/raks/mobs/` — `RaksMobs`(등록) · `ModSounds`(25종) · `entity/*`(5종 + `RakMob` 공통) · `client/*`(GeckoLib 렌더러 + `AutoGlowingGeoLayer` · `RakGeoModel` · `NameTagHider`) · `client/fx/*`(독자 포탈/장판 렌더 — **건드리지 말 것**)
+- `src/main/java/com/raks/mobs/` — `RaksMobs`(등록) · `ModSounds`(25종 몹 + 전투 5종) · `entity/*`(5종 + `RakMob` 공통) · `client/*`(GeckoLib 렌더러 + `AutoGlowingGeoLayer` · `RakGeoModel` · `NameTagHider`) · `client/fx/*`(독자 포탈/장판/전투 FX 렌더) · `client/combat/*`(전투모션·납도·회피·히트스톱)
 - `src/main/resources/assets/raks_mobs/` — `geo/entity/*.geo.json`(면별 UV) · `animations/entity/*.animation.json` · `textures/entity/*.png` + `*_glowmask.png` · `textures/fx/*` · `sounds/*.ogg` · `sounds.json` · `lang/ko_kr.json`·`en_us.json`
 - `tools/generate_assets.py` — 모델·애니메이션·텍스처(glowmask 포함) 생성 + 프리뷰 시트 (`/workspace/downloads/raks_mobs_5종_하이디테일_미리보기.png`)
 - `tools/render3d.py` — 프리뷰용 소프트웨어 3D 렌더러 (원근 카메라 · 3점 방향광 · z-버퍼 · 컷아웃 알파 · glowmask 블룸)

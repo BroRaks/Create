@@ -8,7 +8,9 @@
   · combat_parry.ogg      강렬한 금속 패링음 — 비화성 배음 클랭 + 고역 노이즈 타격 + 칼날 울림
   · combat_guard.ogg      둔탁한 강철 가드 타격음 — 저역 쿵 + 중역 노이즈 + 약한 금속 클랭
   · combat_unsheathe.ogg  짧은 발도음 — 금속 스크레이프 스윕(1.8k→5.2k)
-※ sounds.json 은 손대지 않는다 (이미 combat.* 3개 항목이 들어 있음 · 기존 25종 유지).
+  · combat_step.ogg       가벼운 스텝 바람 (0.24s) — 회피 · 스텝
+  · combat_dodge.ogg      천 스침 + 바람 슝 + 착지 쿵 (0.48s) — 회피 · 구르기
+※ sounds.json 의 combat.step · combat.dodge 항목과 짝을 이룬다 (기존 25종 + 전투 5종 = 30종).
 """
 from __future__ import annotations
 
@@ -138,6 +140,71 @@ def synth_guard():
     return normalize(fade_edges(out, 0.002, 0.05), 0.86)
 
 
+def synth_step():
+    """회피 · 스텝 — 가볍게 바람을 가르는 짧은 대시 소리 (0.24s)."""
+    n = int(0.24 * SR)
+    rng = random.Random(42024)
+    out = [0.0] * n
+    # 가벼운 바람 휙 — 대역 노이즈가 900→3200Hz 로 솟았다가 사그라든다
+    noise = [rng.uniform(-1.0, 1.0) for _ in range(n)]
+    fcurve = [900.0 + 2300.0 * min(1.0, (i / SR) / 0.10) for i in range(n)]
+    sw = svf_band(noise, fcurve, q=2.5)
+    for i in range(n):
+        t = i / SR
+        env = min(1.0, t / 0.015) * math.exp(-max(0.0, t - 0.035) / 0.065)
+        out[i] += sw[i] * 0.85 * env
+    # 발로 박차고 나가는 아주 짧은 저역 + 중역 펀치
+    add_into(out, partial(n, 118.0, 96.0, 0.028, 0.0), 0.24)
+    noise2 = [rng.uniform(-1.0, 1.0) for _ in range(n)]
+    nb = svf_band(noise2, 620.0, q=1.5)
+    for i in range(n):
+        t = i / SR
+        out[i] += nb[i] * 0.22 * math.exp(-t / 0.022)
+    # 공기 가르는 고역 슬립
+    add_into(out, partial(n, 2500.0, 4100.0, 0.055, 0.0), 0.12)
+    return normalize(fade_edges(out, 0.003, 0.05), 0.74)
+
+
+def synth_dodge():
+    """회피 · 구르기 — 옷 스치는 소리 + 묵직한 바람 슝 + 착지 쿵 (0.48s)."""
+    n = int(0.48 * SR)
+    rng = random.Random(52024)
+    out = [0.0] * n
+    # ① 천/갑옷 스치기 (중저역 700Hz 대역)
+    noise = [rng.uniform(-1.0, 1.0) for _ in range(n)]
+    cloth = svf_band(noise, 700.0, q=1.3)
+    for i in range(n):
+        t = i / SR
+        env = min(1.0, t / 0.03) * (1.0 if t < 0.10 else math.exp(-(t - 0.10) / 0.085))
+        out[i] += cloth[i] * 0.50 * env
+    # ② 바람 슝 — 대역 노이즈 500→2500→900Hz, 0.12s 부근 피크
+    noise2 = [rng.uniform(-1.0, 1.0) for _ in range(n)]
+    fc = []
+    for i in range(n):
+        u = (i / SR) / 0.44
+        if u < 0.35:
+            fc.append(500.0 + (2500.0 - 500.0) * (u / 0.35))
+        else:
+            fc.append(2500.0 - (2500.0 - 900.0) * ((u - 0.35) / 0.65))
+    who = svf_band(noise2, fc, q=2.2)
+    for i in range(n):
+        t = i / SR
+        env = min(1.0, t / 0.06) * math.exp(-max(0.0, t - 0.13) / 0.12)
+        out[i] += who[i] * 0.80 * env
+    # ③ 착지 쿵 (t = 0.36s 부근) — 저역 쿵 + 낮은 먼지 플랩
+    off = int(0.36 * SR)
+    add_into(out, partial(n - off, 98.0, 72.0, 0.055, 0.2), 0.62, off)
+    add_into(out, partial(n - off, 176.0, 140.0, 0.035, 0.0), 0.24, off)
+    noise3 = [rng.uniform(-1.0, 1.0) for _ in range(n - off)]
+    land = svf_band(noise3, 330.0, q=1.5)
+    for i in range(n - off):
+        t = i / SR
+        out[off + i] += land[i] * 0.40 * math.exp(-t / 0.035)
+    # ④ 아주 짧은 초기 발 구름 펀치
+    add_into(out, partial(n, 150.0, 120.0, 0.03, 0.0), 0.20)
+    return normalize(fade_edges(out, 0.004, 0.06), 0.86)
+
+
 def synth_unsheathe():
     n = int(0.30 * SR)
     rng = random.Random(32024)
@@ -157,7 +224,8 @@ def synth_unsheathe():
 def main():
     SOUND_DIR.mkdir(parents=True, exist_ok=True)
     tmp = Path(tempfile.mkdtemp(prefix="raks_combat_snd_", dir="/workspace/mobs_build"))
-    items = [("combat_parry", synth_parry()), ("combat_guard", synth_guard()), ("combat_unsheathe", synth_unsheathe())]
+    items = [("combat_parry", synth_parry()), ("combat_guard", synth_guard()), ("combat_unsheathe", synth_unsheathe()),
+             ("combat_step", synth_step()), ("combat_dodge", synth_dodge())]
     for name, samples in items:
         wav = tmp / f"{name}.wav"
         ogg = SOUND_DIR / f"{name}.ogg"

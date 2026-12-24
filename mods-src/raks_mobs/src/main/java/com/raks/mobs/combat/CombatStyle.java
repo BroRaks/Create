@@ -51,6 +51,30 @@ public final class CombatStyle {
     /** 저스트 패링 순간의 짧은 히트스톱(ms). */
     public static final long PARRY_HITSTOP_MS = 80L;
 
+    // ── 회피기(스텝·구르기) — 왼쪽 Alt · 4방향 · 무적 프레임 (KubeJS 서버/클라와 동일 값 · QA 대조) ──
+    /** 스텝(짧게 톡) 지속(ms). */
+    public static final long STEP_DURATION_MS = 260L;
+    /** 스텝 무적 프레임(ms). */
+    public static final long STEP_IFRAME_MS = 260L;
+    /** 스텝 쿨타임(ms) — 구르기와 공유. */
+    public static final long STEP_COOLDOWN_MS = 1000L;
+    /** 스텝 수평 추진 속도(블록/틱). */
+    public static final double STEP_SPEED = 0.82D;
+    /** 구르기(길게 누름 · 더블탭) 지속(ms). */
+    public static final long ROLL_DURATION_MS = 420L;
+    /** 구르기 무적 프레임(ms). */
+    public static final long ROLL_IFRAME_MS = 350L;
+    /** 구르기 쿨타임(ms) — 스텝과 공유. */
+    public static final long ROLL_COOLDOWN_MS = 1400L;
+    /** 구르기 수평 추진 속도(블록/틱). */
+    public static final double ROLL_SPEED = 1.03D;
+    /** 왼쪽 Alt 를 이 시간(ms) 이상 누르면 스텝 → 구르기로 전환. */
+    public static final long DODGE_HOLD_MS = 180L;
+    /** 왼쪽 Alt 더블탭 판정 간격(ms). */
+    public static final long DODGE_DOUBLE_TAP_MS = 300L;
+    /** 누른 직후 스텝이 발동된 뒤 이 시간(ms) 안의 구르기 요청은 스텝을 구르기로 승격(쿨타임 공유 예외). */
+    public static final long DODGE_UPGRADE_WINDOW_MS = 320L;
+
     private static final Map<String, Integer> CUSTOM = new HashMap<>();
     private static final Map<String, Integer> VANILLA = new HashMap<>();
 
