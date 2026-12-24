@@ -1859,7 +1859,15 @@
       favs: parseFavs(joinedText(d, 'favsText')),
       logs: parseLogs(joinedText(d, 'logsText')),
       tab: 'browse',
-      category: 'all',
+      category: (function () {
+        var ic = nbtStr(d, 'initCategory')
+        if (ic) {
+          for (var ci0 = 0; ci0 < CATEGORIES.length; ci0++) { if (CATEGORIES[ci0].id === ic) return ic }
+        }
+        return 'all'
+      })(),
+      // v27 — NPC 상점 모드: '' (일반) · 'weapon' · 'armor' · 'general' (포션 + 초기화권 4종)
+      npcShop: nbtStr(d, 'npcShop'),
       adminCategory: 'all',
       sortMode: 'default',
       filterMode: 'all',
@@ -2092,12 +2100,28 @@
     }
 
     // ── 상점 탭: 카테고리 · 4×3 카드 · 페이지 ─────────────────────
+    // v27 — 잡화상인 NPC 전용 필터: 포션 + 초기화권 4종
+    function isResetTicketId(id) {
+      var s = String(id || '')
+      var list = null
+      try { var nc = (typeof global !== 'undefined' && global) ? global.TownNpcCore : null; if (nc) list = nc.RESET_TICKETS } catch (eRt) {}
+      if (list) { for (var ri = 0; ri < list.length; ri++) { if (String(list[ri]) === s) return true } }
+      return s.indexOf('_reset_ticket') >= 0 || s.indexOf('adv_change_ticket') >= 0
+    }
+    function isGeneralNpcItem(it) {
+      if (!it) return false
+      if (String(it.category) === 'potion') return true
+      return isResetTicketId(it.itemId)
+    }
     function filteredList() {
       var q = String(state.searchText || '').trim().toLowerCase()
       var out = []
+      var npcGeneral = (state.npcShop === 'general')
       for (var i = 0; i < state.shopItems.length; i++) {
         var it = state.shopItems[i]
-        if (state.category !== 'all' && it.category !== state.category) continue
+        if (npcGeneral) {
+          if (!isGeneralNpcItem(it)) continue
+        } else if (state.category !== 'all' && it.category !== state.category) continue
         if (state.filterMode === 'sellable' && !(it.sellPrice > 0)) continue
         if (state.filterMode === 'fav' && !state.favs[it.id]) continue
         if (state.sortMode === 'hot' && it.badge !== 'hot') continue
@@ -2255,23 +2279,30 @@
     function drawBrowseTab(g, font, L, mx, my) {
       var cx = L.cx, cw = L.cw
       // 카테고리 탭 — 개수(CATEGORIES.length)에 맞춰 폭을 나눈다 (v16: '강화' 탭 추가로 10개)
-      var catW = Math.floor((cw - (CATEGORIES.length - 1) * 2) / CATEGORIES.length)
-      if (catW < 14) catW = 14
-      var catX = cx
-      for (var ci = 0; ci < CATEGORIES.length; ci++) {
-        var cat = CATEGORIES[ci]
-        var selCat = state.category === cat.id
-        drawButton(g, font, catX, L.cy, catW, L.catH, catW < 18 ? String(cat.label).charAt(0) : cat.label, {
-          kind: selCat ? 'gold' : 'dark',
-          hovered: hit(mx, my, catX, L.cy, catW, L.catH)
-        })
-        ;(function (catId) {
-          clickAreas.push({
-            x: catX, y: L.cy, w: catW, h: L.catH,
-            fn: () => { state.category = catId; state.page = 0 }
+      // v27 — 잡화상인 NPC(npcShop='general')는 카테고리 탭 대신 '포션 + 초기화권 4종' 안내 띠를 보여 준다.
+      if (state.npcShop === 'general') {
+        g.fill(cx, L.cy, cx + cw, L.cy + L.catH, (0xFF506B3E | 0))
+        g.fill(cx, L.cy, cx + cw, L.cy + 1, (0xFF92B27A | 0))
+        drawCenterStr(g, font, '잡화 상품 — 포션 · 초기화권 4종', cx + Math.floor(cw / 2), L.cy + 3, TH.creamHi, false)
+      } else {
+        var catW = Math.floor((cw - (CATEGORIES.length - 1) * 2) / CATEGORIES.length)
+        if (catW < 14) catW = 14
+        var catX = cx
+        for (var ci = 0; ci < CATEGORIES.length; ci++) {
+          var cat = CATEGORIES[ci]
+          var selCat = state.category === cat.id
+          drawButton(g, font, catX, L.cy, catW, L.catH, catW < 18 ? String(cat.label).charAt(0) : cat.label, {
+            kind: selCat ? 'gold' : 'dark',
+            hovered: hit(mx, my, catX, L.cy, catW, L.catH)
           })
-        })(cat.id)
-        catX += catW + 2
+          ;(function (catId) {
+            clickAreas.push({
+              x: catX, y: L.cy, w: catW, h: L.catH,
+              fn: () => { state.category = catId; state.page = 0 }
+            })
+          })(cat.id)
+          catX += catW + 2
+        }
       }
 
       var filtered = filteredList()
@@ -3802,6 +3833,14 @@
       state.statusMsg = newState.statusMsg
       state.favs = newState.favs
       state.logs = newState.logs
+      // v27 — NPC 상점 모드 유지/전환 (NPC 상점에서 새로고침해도 잡화 필터가 유지된다)
+      var prevNpcShop = String(state.npcShop || '')
+      state.npcShop = String(newState.npcShop || '')
+      if (state.npcShop && state.npcShop !== prevNpcShop) {
+        var nextCat = String(newState.initCategory || 'all')
+        state.category = nextCat || 'all'
+        state.page = 0
+      }
       if (newState.clearCart) state.cart = []
       pruneCart()
       if (!state.isOp && state.tab !== 'browse' && state.tab !== 'cart' && state.tab !== 'logs') state.tab = 'browse'

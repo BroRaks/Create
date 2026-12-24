@@ -2595,7 +2595,20 @@
 
   // /메뉴 명령 (Menu_Server) → 메뉴 열기
   NetworkEvents.dataReceived('menu:open', function (event) {
-    try { openScreen('menu') } catch (e) { console.error(logTag + '메뉴 열기 실패: ' + e) }
+    try {
+      // 2026-12-24 — { kind: 'advance' } 가 오면 전직 창을 바로 연다 (모험가 마을 전직관 NPC).
+      //   kind 가 없거나 모르는 값이면 기존처럼 메뉴 화면.
+      var kd = 'menu'
+      try {
+        var d = event ? event.data : null
+        if (d) {
+          var raw = ''
+          try { raw = String(d.getString('kind') || '') } catch (e0) { raw = String(d.kind || '') }
+          if (raw === 'advance' || raw === 'stats' || raw === 'skill' || raw === 'codex' || raw === 'rules' || raw === 'keys' || raw === 'jobreset') kd = raw
+        }
+      } catch (e1) {}
+      openScreen(kd)
+    } catch (e) { console.error(logTag + '메뉴 열기 실패: ' + e) }
   })
 
   // 능력치 창 초기화 결과 (RpgLevel_Server / RpgJob_Server → 클라 rpg:resetresult)

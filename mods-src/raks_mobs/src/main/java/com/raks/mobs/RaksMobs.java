@@ -5,6 +5,7 @@ import com.raks.mobs.entity.ForestBear;
 import com.raks.mobs.entity.ForestBoar;
 import com.raks.mobs.entity.RedSporeling;
 import com.raks.mobs.entity.SporeLord;
+import com.raks.mobs.entity.TownNpc;
 import com.mojang.logging.LogUtils;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.world.entity.EntityType;
@@ -75,6 +76,17 @@ public class RaksMobs {
                     .clientTrackingRange(16)
                     .build("raks_mobs:spore_lord"));
 
+    /**
+     * 모험가 마을 자체 NPC — role 데이터로 6인방(무기·갑옷·잡화·대장장이·감정사·전직관)을 구분한다.
+     * Monster 가 아니라 PathfinderMob · MobCategory.MISC (RRPG 몹 스포너·레벨 대상에서 빠지고 무적).
+     */
+    public static final DeferredHolder<EntityType<?>, EntityType<TownNpc>> TOWN_NPC =
+            ENTITY_TYPES.register("town_npc", () -> EntityType.Builder
+                    .of(TownNpc::new, MobCategory.MISC)
+                    .sized(0.62F, 1.95F)
+                    .clientTrackingRange(10)
+                    .build("raks_mobs:town_npc"));
+
     public RaksMobs(IEventBus modBus) {
         widenMaxHealthCap();
         ENTITY_TYPES.register(modBus);
@@ -108,5 +120,6 @@ public class RaksMobs {
         event.put(FOREST_BEAR.get(), ForestBear.createAttributes().build());
         event.put(FOREST_BOAR.get(), ForestBoar.createAttributes().build());
         event.put(SPORE_LORD.get(), SporeLord.createAttributes().build());
+        event.put(TOWN_NPC.get(), TownNpc.createAttributes().build());
     }
 }

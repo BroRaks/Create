@@ -1,0 +1,545 @@
+// kubejs/server_scripts/TownNpc_Server_v1.js
+// 🧙 모험가 마을 자체 NPC 6인방 — 서버 (v1 · 2026-12-24)
+//   필요: startup_scripts/TownNpc_Shared_v1.js · client_scripts/TownNpc_Client_v1.js
+//         mods-src/raks_mobs (raks_mobs:town_npc · TownNpc.java)
+//
+// ── 무엇을 하나 ────────────────────────────────────────────────────
+//   1) 자동 배치 — kubejs:rrpg 외해 안전구역 섬(모험가 마을 · 중심 -1000, 540 · 표면 y=64/발 y=65)의
+//      광장·건물 앞 정해진 자리에 6명을 소환한다. (startup TownNpc_Shared_v1.js 의 ROLES 좌표·yaw)
+//        · 이미 있으면 그대로 두고, 같은 역할이 2명 이상이면 가장 가까운 1명만 남기고 정리한다.
+//        · 역할이 없으면 그 자리에 소환한다. 역할을 알 수 없는 town_npc 는 정리한다.
+//      트리거: 5초마다(플레이어가 RRPG 차원에 있을 때) · 서버 부팅 10초 뒤 1회 · 접속 시 1회.
+//   2) 우클릭 연결 — ItemEvents.entityInteracted 로 raks_mobs:town_npc 를 찾아 역할별 UI 를 연다.
+//        weapon   → ShopShared.srv.openNpcShop(player, 'weapon')       (무기 상점 · 무기 탭)
+//        armor    → ShopShared.srv.openNpcShop(player, 'armor')        (갑옷 상점 · 갑옷 탭)
+//        general  → ShopShared.srv.openNpcShop(player, 'general')      (포션 + 초기화권 4종)
+//        smith    → 채널 'townnpc:smith_ui' → 클라 대화 카드([강화] · [각인])
+//        appraise → ForgeCore.openAppraiseNpc(player)                  (감정사 NPC 세션 · 유료 감정)
+//        advance  → 채널 'menu:open' { kind: 'advance' }               (전직 8종 창 · Lv.20+1보스 해금)
+//   3) 대장장이 대화 카드에서 온 'townnpc:smith_action' { act:'forge'|'engrave' } 처리
+//        · 대장장이 근처(10.5블록) · RRPG 차원에서만 — 원격 패킷으로 다른 곳에서 열지 못하게.
+//        · forge   → ForgeCore.openForgeNormal(player, '')
+//        · engrave → ForgeCore.openEngraveNpc(player)
+//   4) OP 명령어 /RRPG마을NPC [목록 | 재생성 | 정리]  (권한 2)
+//        · 목록   : 6명별 역할·이름·좌표·UUID
+//        · 재생성 : 마을의 town_npc 를 전부 지우고 6명을 새로 소환
+//        · 정리   : 중복·불량 정리 후 6명이 모두 있게 보장 (없는 역할은 소환)
+//
+//   ※ raks_mobs:* 는 RRPG_MobSpawner · RpgModSpawnBlock 화이트리스트(raks_mobs:*)를 자동 통과하고,
+//     TownNpc 는 Monster 가 아니라 PathfinderMob 이라 rrpgSweepPlaza(적대 몹 정리)·RpgLevel 대상에서 빠진다.
+//   Rhino 규칙: var 만 · 화살표/템플릿 금지 · cancel 은 try/catch 밖에서 · global 새 키 대입 없음.
+(function () {
+  'use strict'
+
+  var CORE = (typeof global !== 'undefined' && global) ? global.TownNpcCore : null
+  if (!CORE) {
+    console.error('[마을NPC] kubejs/startup_scripts/TownNpc_Shared_v1.js 가 없습니다. 파일을 넣고 게임을 "재시작"하세요.')
+    return
+  }
+  var TAG = '[마을NPC] '
+  var DIM = String(CORE.DIM)
+  var VX = Number(CORE.VILLAGE_X)
+  var VZ = Number(CORE.VILLAGE_Z)
+  var FY = Number(CORE.FEET_Y)
+  var ENTITY_ID = String(CORE.ENTITY_ID)
+  var BUILT_KEY = String(CORE.BUILT_KEY || 'rrpg_built_v10')
+  var ROLES = CORE.ROLES || []
+  var CH = CORE.CH || { SMITH_UI: 'townnpc:smith_ui', SMITH_ACT: 'townnpc:smith_action' }
+  var INTERACT_RANGE = Number(CORE.INTERACT_RANGE) || 9.0
+
+  var WARNED = {}
+  function warnOnce(key, err) {
+    if (WARNED[key]) return
+    WARNED[key] = true
+    try { console.error(TAG + key + ' 오류: ' + err) } catch (e) {}
+  }
+  function tell(p, msg) {
+    if (!p) return
+    try { p.tell(Text.of(String(msg))) } catch (e1) {
+      try { p.tell(String(msg)) } catch (e2) {}
+    }
+  }
+  function nbtStr(data, key) {
+    if (!data) return ''
+    try {
+      if (typeof data.getString === 'function') return String(data.getString(key) || '')
+    } catch (e1) {}
+    var s = ''
+    try { var v = data[key]; if (v !== undefined && v !== null) s = String(v) } catch (e2) { s = '' }
+    if (s.length >= 2 && s.charAt(0) === '"' && s.charAt(s.length - 1) === '"') s = s.substring(1, s.length - 1)
+    return s
+  }
+
+  // ── 공통 읽기 헬퍼 (RRPG_MobSpawner 와 같은 방식) ─────────────
+  function levelDimId(level) {
+    if (!level) return ''
+    try {
+      var d = level.dimension
+      if (d) return String(typeof d === 'function' ? d().location() : d)
+    } catch (e1) {}
+    try { return String(level.dimension().location()) } catch (e2) {}
+    return ''
+  }
+  function entityDimId(ent) {
+    if (!ent) return ''
+    var d = ''
+    try { d = levelDimId(ent.level) } catch (e1) {}
+    if (d) return d
+    try { d = levelDimId(ent.getLevel()) } catch (e2) {}
+    return d
+  }
+  function entityIdOf(ent) {
+    if (!ent) return ''
+    var raw = ''
+    try { var t = ent.type; if (t != null) raw = String(t) } catch (e1) {}
+    if (!raw || raw === 'undefined' || raw === 'null') { try { var t2 = ent.getType(); if (t2 != null) raw = String(t2) } catch (e2) {} }
+    if (!raw || raw === 'undefined' || raw === 'null') return ''
+    var m = raw.match(/([a-z0-9_.-]+):([a-z0-9_\/.-]+)/i)
+    return m ? (m[1].toLowerCase() + ':' + m[2].toLowerCase()) : ''
+  }
+  function collectInto(src, out) {
+    if (!src) return
+    try {
+      var it = src.iterator()
+      while (it.hasNext()) out.push(it.next())
+      return
+    } catch (e2) {}
+    try {
+      if (typeof src.size === 'function' && typeof src.get === 'function') {
+        var n = Number(src.size())
+        for (var i = 0; i < n; i++) out.push(src.get(i))
+        return
+      }
+    } catch (e1) {}
+    try {
+      if (src.length !== undefined) {
+        for (var j = 0; j < src.length; j++) out.push(src[j])
+      }
+    } catch (e3) {}
+  }
+  function playersOf(server) {
+    var out = []
+    if (!server) return out
+    try { collectInto(server.players, out) } catch (e1) {}
+    if (out.length === 0) { try { collectInto(server.getPlayers(), out) } catch (e2) {} }
+    if (out.length === 0) { try { collectInto(server.getPlayerList().getPlayers(), out) } catch (e3) {} }
+    return out
+  }
+  function uuidOf(ent) {
+    try { return String(ent.uuid) } catch (e1) {}
+    try { return String(ent.getUUID()) } catch (e2) {}
+    return ''
+  }
+  function discardEnt(ent) {
+    if (!ent) return false
+    try { if (typeof ent.discard === 'function') { ent.discard(); return true } } catch (e1) {}
+    try { if (typeof ent.kill === 'function') { ent.kill(); return true } } catch (e2) {}
+    return false
+  }
+  function getRrpgLevel(server) {
+    if (!server) return null
+    try { return server.getLevel(DIM) } catch (e1) {}
+    return null
+  }
+
+  // ── 역할 판정 ─────────────────────────────────────────────────
+  //   TownNpc.getRole() (1순위) → 태그 town_npc_<key> (2순위). 모르면 ''.
+  function roleOf(ent) {
+    if (!ent) return ''
+    try {
+      var r = ent.getRole()
+      if (r !== undefined && r !== null) {
+        var s = String(r)
+        if (CORE.roleByKey(s)) return s
+      }
+    } catch (e1) {}
+    try {
+      var tags = ent.getTags()
+      if (tags) {
+        var it = tags.iterator()
+        var n = 0
+        while (it.hasNext() && n < 64) {
+          n++
+          var t = String(it.next())
+          if (t.indexOf('town_npc_') === 0) {
+            var k = t.substring(10)
+            if (CORE.roleByKey(k)) return k
+          }
+        }
+      }
+    } catch (e2) {}
+    return ''
+  }
+
+  function collectNpcs(level) {
+    var out = []
+    if (!level) return out
+    var all = []
+    try { collectInto(level.getAllEntities(), all) } catch (e1) {
+      try { collectInto(level.entities, all) } catch (e2) {}
+    }
+    for (var i = 0; i < all.length; i++) {
+      var ent = all[i]
+      if (!ent) continue
+      if (entityIdOf(ent) !== ENTITY_ID) continue
+      try { if (typeof ent.isRemoved === 'function' && ent.isRemoved()) continue } catch (e3) {}
+      out.push(ent)
+    }
+    return out
+  }
+
+  // 마을 주변 청크를 확실히 올린다 (소환·조회가 언로드 청크에서 실패하지 않게)
+  function ensureChunks(level) {
+    if (!level) return
+    var cx0 = Math.floor((VX - 40) / 16), cx1 = Math.floor((VX + 40) / 16)
+    var cz0 = Math.floor((VZ - 40) / 16), cz1 = Math.floor((VZ + 40) / 16)
+    for (var cx = cx0; cx <= cx1; cx++) {
+      for (var cz = cz0; cz <= cz1; cz++) {
+        try { level.getChunk(cx, cz) } catch (e1) {}
+      }
+    }
+  }
+
+  function spawnRole(server, role) {
+    if (!server || !role) return false
+    var x = VX + Number(role.dx)
+    var z = VZ + Number(role.dz)
+    var yaw = Number(role.yaw)
+    if (!isFinite(yaw)) yaw = 0
+    // CustomName 은 JSON 텍스트 컴포넌트 — TownNpc.readAdditionalSaveData 의 Role 로도 같은 이름이 붙는다.
+    var cmd = 'execute in ' + DIM + ' run summon ' + ENTITY_ID + ' ' +
+      x.toFixed(1) + ' ' + FY + ' ' + z.toFixed(1) + ' ' +
+      '{Tags:["town_npc","town_npc_' + role.key + '"],Role:"' + role.key + '",' +
+      'CustomName:\'{"text":"' + role.name + '"}\',CustomNameVisible:1b,' +
+      'Invulnerable:1b,PersistenceRequired:1b,Silent:1b,Rotation:[' + yaw.toFixed(1) + 'f,0f]}'
+    try {
+      server.runCommandSilent(cmd)
+      return true
+    } catch (e1) {
+      warnOnce('summon', e1)
+      return false
+    }
+  }
+
+  function dist2ToRole(ent, role) {
+    var dx = Number(ent.x) - (VX + Number(role.dx))
+    var dz = Number(ent.z) - (VZ + Number(role.dz))
+    return dx * dx + dz * dz
+  }
+
+  // 6명 보장 + 중복·불량 정리. opts: { force:boolean } (force=island built 표식 무시)
+  function ensureNpcs(server, opts) {
+    var o = opts || {}
+    var res = { ok: false, spawned: 0, removed: 0, kept: 0, total: 0, byRole: {} }
+    var level = getRrpgLevel(server)
+    if (!level) { res.reason = 'no_dim'; return res }
+    if (!o.force) {
+      var built = false
+      try { built = String(server.persistentData.getString(BUILT_KEY) || '') === '1' } catch (e0) {}
+      if (!built) { res.reason = 'not_built'; return res }
+    }
+    ensureChunks(level)
+    var npcs = collectNpcs(level)
+    var byKey = {}
+    var i, k
+    for (i = 0; i < npcs.length; i++) {
+      var ent = npcs[i]
+      var key = roleOf(ent)
+      if (!key) {
+        if (discardEnt(ent)) res.removed++
+        continue
+      }
+      if (!byKey[key]) byKey[key] = []
+      byKey[key].push(ent)
+    }
+    for (k = 0; k < ROLES.length; k++) {
+      var role = ROLES[k]
+      var list = byKey[role.key] || []
+      if (list.length === 0) {
+        if (spawnRole(server, role)) { res.spawned++; res.byRole[role.key] = 'spawned' }
+        else { res.byRole[role.key] = 'failed' }
+        continue
+      }
+      // 가장 가까운 1명만 남기고 나머지 중복 정리
+      var bestIdx = 0
+      var bestD = dist2ToRole(list[0], role)
+      for (i = 1; i < list.length; i++) {
+        var d = dist2ToRole(list[i], role)
+        if (d < bestD) { bestD = d; bestIdx = i }
+      }
+      for (i = 0; i < list.length; i++) {
+        if (i === bestIdx) continue
+        if (discardEnt(list[i])) res.removed++
+      }
+      res.kept++
+      res.byRole[role.key] = 'kept'
+    }
+    res.total = res.spawned + res.kept
+    res.ok = true
+    return res
+  }
+
+  function clearAllNpcs(server) {
+    var level = getRrpgLevel(server)
+    if (!level) return 0
+    ensureChunks(level)
+    var npcs = collectNpcs(level)
+    var n = 0
+    for (var i = 0; i < npcs.length; i++) {
+      if (discardEnt(npcs[i])) n++
+    }
+    return n
+  }
+
+  function listNpcs(server) {
+    var level = getRrpgLevel(server)
+    var out = []
+    if (!level) return out
+    var npcs = collectNpcs(level)
+    for (var i = 0; i < npcs.length; i++) {
+      var e = npcs[i]
+      out.push({
+        role: roleOf(e), uuid: uuidOf(e),
+        x: Number(e.x), y: Number(e.y), z: Number(e.z),
+        name: (function () { try { return String(e.getName().getString()) } catch (er) { return '' } })()
+      })
+    }
+    return out
+  }
+
+  function nearRole(player, roleKey, range) {
+    if (!player) return false
+    var role = CORE.roleByKey(roleKey)
+    if (!role) return false
+    if (entityDimId(player) !== DIM) return false
+    var dx = Number(player.x) - (VX + Number(role.dx))
+    var dz = Number(player.z) - (VZ + Number(role.dz))
+    var r = Number(range) || INTERACT_RANGE
+    return dx * dx + dz * dz <= r * r
+  }
+
+  // ── 우클릭 → 역할별 UI ─────────────────────────────────────────
+  var lastTouch = {}
+  function openShop(player, shopKey) {
+    var SS = null
+    try { SS = global.ShopShared } catch (e0) { SS = null }
+    if (SS && SS.srv && typeof SS.srv.openNpcShop === 'function') {
+      try { SS.srv.openNpcShop(player, shopKey); return true } catch (e1) { warnOnce('openShop', e1) }
+    }
+    tell(player, '§e[상점] 상점 모듈을 찾지 못했어요. 잠시 후 다시 시도해 주세요.')
+    return false
+  }
+  function openForgeCore(method, player) {
+    var fc = null
+    try { fc = global.ForgeCore } catch (e0) { fc = null }
+    if (fc && typeof fc[method] === 'function') {
+      try { fc[method](player); return true } catch (e1) { warnOnce(method, e1) }
+    }
+    return false
+  }
+  function openForRole(player, roleKey) {
+    if (!player) return false
+    if (roleKey === 'weapon' || roleKey === 'armor' || roleKey === 'general') {
+      return openShop(player, roleKey)
+    }
+    if (roleKey === 'smith') {
+      try { player.sendData(CH.SMITH_UI, { role: 'smith' }); return true } catch (e1) { warnOnce('smith_ui', e1) }
+      return false
+    }
+    if (roleKey === 'appraise') {
+      if (openForgeCore('openAppraiseNpc', player)) return true
+      tell(player, '§e[감정사] 감정 모듈을 찾지 못했어요. 잠시 후 다시 시도해 주세요.')
+      return false
+    }
+    if (roleKey === 'advance') {
+      try { player.sendData('menu:open', { kind: 'advance' }); return true } catch (e2) { warnOnce('advance_ui', e2) }
+      return false
+    }
+    return false
+  }
+
+  // ItemEvents.entityInteracted(= PlayerInteractEvent.EntityInteract) — 우클릭한 대상이 town_npc 일 때만 처리.
+  function handleEntityInteract(event) {
+    var isNpc = false
+    try {
+      if (!event) return
+      var target = null
+      try { target = event.target } catch (e0) { target = null }
+      if (target == null) { try { target = event.getTarget() } catch (e1) {} }
+      if (target == null) return
+      if (entityIdOf(target) !== ENTITY_ID) return
+      isNpc = true
+      var player = null
+      try { player = event.entity } catch (e2) { player = null }
+      if (player == null) { try { player = event.getEntity() } catch (e3) {} }
+      if (!player) return
+      var roleKey = roleOf(target)
+      if (!roleKey) return
+      // 양손·중복 패킷 방지 — 같은 플레이어 250ms 1회
+      var now = Date.now()
+      var uid = uuidOf(player)
+      if (now - Number(lastTouch[uid] || 0) < 250) return
+      lastTouch[uid] = now
+      openForRole(player, roleKey)
+    } catch (err) {
+      warnOnce('interact', err)
+    }
+    // cancel 은 try/catch 밖에서 — KubeJS 1.21 은 EventExit 예외로 취소한다
+    if (isNpc) event.cancel()
+  }
+
+  try {
+    ItemEvents.entityInteracted(function (event) { handleEntityInteract(event) })
+  } catch (eRegI) { console.error(TAG + ' ItemEvents.entityInteracted 등록 실패: ' + eRegI) }
+
+  // 대장장이 대화 카드 → [강화] / [각인]
+  try {
+    NetworkEvents.dataReceived(CH.SMITH_ACT, function (event) {
+      try {
+        var p = null
+        try { p = event.player } catch (e0) { p = null }
+        if (!p) return
+        var act = nbtStr(event.data, 'act')
+        if (act !== 'forge' && act !== 'engrave') return
+        if (!nearRole(p, 'smith', 10.5)) {
+          tell(p, '§e[대장장이] 대장장이 가까이에서 이용해 주세요.')
+          return
+        }
+        if (act === 'forge') {
+          if (!openForgeCore('openForgeNormal', p)) tell(p, '§c[대장장이] 강화 모듈을 찾지 못했어요.')
+        } else if (act === 'engrave') {
+          if (!openForgeCore('openEngraveNpc', p)) tell(p, '§c[대장장이] 각인 모듈을 찾지 못했어요.')
+        }
+      } catch (e1) { warnOnce('smith_act', e1) }
+    })
+  } catch (eRegA) { console.error(TAG + ' townnpc:smith_action 등록 실패: ' + eRegA) }
+
+  // ── 주기 보장 ─────────────────────────────────────────────────
+  var tickCount = 0
+  var bootChecked = false
+  function anyRrpgPlayer(server) {
+    var ps = playersOf(server)
+    for (var i = 0; i < ps.length; i++) {
+      if (entityDimId(ps[i]) === DIM) return true
+    }
+    return false
+  }
+  try {
+    ServerEvents.tick(function (event) {
+      try {
+        var server = null
+        try { server = event.server } catch (e0) { server = null }
+        if (!server) return
+        tickCount++
+        if (tickCount % 100 !== 0) return
+        if (anyRrpgPlayer(server) || !bootChecked) {
+          if (!bootChecked) bootChecked = true
+          var r = ensureNpcs(server, {})
+          if (r && (r.spawned > 0 || r.removed > 0)) {
+            console.info(TAG + ' 마을 NPC 보장 — 새로 ' + r.spawned + '명 · 정리 ' + r.removed + '명 · 유지 ' + r.kept + '명')
+          }
+        }
+      } catch (eTick) { warnOnce('tick', eTick) }
+    })
+  } catch (eRegT) { console.error(TAG + ' ServerEvents.tick 등록 실패: ' + eRegT) }
+
+  try {
+    PlayerEvents.loggedIn(function (event) {
+      try {
+        var p = null
+        try { p = event.player } catch (e0) { p = null }
+        if (!p) return
+        var server = null
+        try { server = p.server } catch (e1) { server = null }
+        if (!server) return
+        if (entityDimId(p) !== DIM) return
+        ensureNpcs(server, {})
+      } catch (e2) { warnOnce('login', e2) }
+    })
+  } catch (eRegL) { console.error(TAG + ' PlayerEvents.loggedIn 등록 실패: ' + eRegL) }
+
+  // ── OP 명령어 /RRPG마을NPC [목록|재생성|정리] ────────────────
+  function cmdList(ctx) {
+    var server = null
+    try { server = ctx.source.server } catch (e0) {}
+    var p = null
+    try { p = ctx.source.player } catch (e1) {}
+    var list = listNpcs(server)
+    var lines = []
+    lines.push('§6[마을NPC] §f현재 ' + list.length + '명 (모험가 마을 ' + VX + ', ' + VZ + ')')
+    for (var i = 0; i < ROLES.length; i++) {
+      var r = ROLES[i]
+      var found = null
+      for (var j = 0; j < list.length; j++) {
+        if (list[j].role === r.key) { found = list[j]; break }
+      }
+      if (found) {
+        lines.push('§a  · ' + r.name + ' (' + r.key + ') §7' + found.x.toFixed(1) + ', ' + found.y.toFixed(1) + ', ' + found.z.toFixed(1) + ' §8' + found.uuid)
+      } else {
+        lines.push('§c  · ' + r.name + ' (' + r.key + ') — 없음')
+      }
+    }
+    var out = p ? p : null
+    for (var k = 0; k < lines.length; k++) {
+      if (out) tell(out, lines[k])
+      else console.info(TAG + lines[k])
+    }
+    return 1
+  }
+  function cmdRegen(ctx) {
+    var server = null
+    try { server = ctx.source.server } catch (e0) {}
+    var p = null
+    try { p = ctx.source.player } catch (e1) {}
+    if (!server) return 0
+    var removed = clearAllNpcs(server)
+    var r = ensureNpcs(server, { force: true })
+    var msg = '§6[마을NPC] §f재생성 완료 — 기존 ' + removed + '명 정리 · 새로 ' + r.spawned + '명 소환 (총 ' + r.total + '명)'
+    if (p) tell(p, msg)
+    console.info(TAG + ' /RRPG마을NPC 재생성 — removed=' + removed + ' spawned=' + r.spawned + ' total=' + r.total)
+    return 1
+  }
+  function cmdClean(ctx) {
+    var server = null
+    try { server = ctx.source.server } catch (e0) {}
+    var p = null
+    try { p = ctx.source.player } catch (e1) {}
+    if (!server) return 0
+    var r = ensureNpcs(server, { force: true })
+    var msg = '§6[마을NPC] §f정리 완료 — 중복·불량 ' + r.removed + '명 정리 · 새로 ' + r.spawned + '명 소환 · 유지 ' + r.kept + '명 (총 ' + r.total + '명)'
+    if (p) tell(p, msg)
+    console.info(TAG + ' /RRPG마을NPC 정리 — removed=' + r.removed + ' spawned=' + r.spawned + ' kept=' + r.kept + ' total=' + r.total)
+    return 1
+  }
+  try {
+    ServerEvents.commandRegistry(function (event) {
+      try {
+        var C = event.commands
+        var root = C.literal('RRPG마을NPC')
+        root.requires(function (source) { return source.hasPermission(2) })
+        root.executes(function (ctx) { return cmdList(ctx) })
+        root.then(C.literal('목록').executes(function (ctx) { return cmdList(ctx) }))
+        root.then(C.literal('재생성').executes(function (ctx) { return cmdRegen(ctx) }))
+        root.then(C.literal('정리').executes(function (ctx) { return cmdClean(ctx) }))
+        event.register(root)
+      } catch (eR) { console.error(TAG + ' /RRPG마을NPC 등록 실패: ' + eR) }
+    })
+  } catch (eRegC) { console.error(TAG + ' commandRegistry 등록 실패: ' + eRegC) }
+
+  // ── QA · 다른 스크립트용 참조 (startup 이 만든 CORE 의 속성만 채운다) ──
+  CORE.srv = {
+    ensureNpcs: ensureNpcs,
+    clearAllNpcs: clearAllNpcs,
+    listNpcs: listNpcs,
+    spawnRole: spawnRole,
+    roleOf: roleOf,
+    entityIdOf: entityIdOf,
+    nearRole: nearRole,
+    openForRole: openForRole,
+    handleEntityInteract: handleEntityInteract,
+    listRoles: function () { return ROLES }
+  }
+
+  console.info(TAG + '로드 완료 — 모험가 마을 자체 NPC 6인방 (raks_mobs:town_npc · ' + DIM + ' ' + VX + ',' + VZ +
+    ') · 자동 배치·중복 정리 · 우클릭 UI 연결 · /RRPG마을NPC 재생성|목록|정리')
+})()

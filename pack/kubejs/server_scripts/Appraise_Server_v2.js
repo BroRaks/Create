@@ -64,7 +64,13 @@
   var DO_COOLDOWN_MS = 1000
   var REFRESH_COOLDOWN_MS = 500
   var GRINDSTONE_RANGE = 8 // 블록 중심 기준 거리(칸) — 바닐라 상호작용 거리보다 넉넉하게
-  var OPEN_SESSION = {} // pkey -> { mode:'grindstone'|'command'|'admin', x,y,z, dim }
+  // 2026-12-24 — 감정사 NPC(모험가 마을 · 중심 -1000,540 + dx 4.5, dz -11.5 = -995.5, 65, 528.5) 세션
+  //   NPC 우클릭으로 연 창은 그 NPC 주변(NPC_RANGE) 안에 있을 때만 감정/새로고침할 수 있다.
+  var NPC_APPRAISE_X = -995.5
+  var NPC_APPRAISE_Y = 65.0
+  var NPC_APPRAISE_Z = 528.5
+  var NPC_APPRAISE_RANGE = 12
+  var OPEN_SESSION = {} // pkey -> { mode:'grindstone'|'command'|'admin'|'npc', x,y,z, dim }
   var LAST_DO = {}
   var LAST_REFRESH = {}
   var LAST_DENY_MSG = {}
@@ -160,6 +166,17 @@
     if (sess.mode === 'admin' || sess.mode === 'command') {
       try { return typeof c.isOp === 'function' ? !!c.isOp(player) : false } catch (e2) { return false }
     }
+    if (sess.mode === 'npc') {
+      // 감정사 NPC 세션 — 같은 차원 + 감정사 주변 12칸 이내
+      var dimN = dimOf(player)
+      if (sess.dim && dimN && sess.dim !== dimN) return false
+      var ppN = playerPos(player)
+      if (!ppN) return false
+      var dxN = ppN.x - sess.x
+      var dyN = ppN.y - sess.y
+      var dzN = ppN.z - sess.z
+      return dxN * dxN + dyN * dyN + dzN * dzN <= NPC_APPRAISE_RANGE * NPC_APPRAISE_RANGE
+    }
     if (sess.mode !== 'grindstone') return false
     var dim = dimOf(player)
     if (sess.dim && dim && sess.dim !== dim) return false
@@ -180,7 +197,11 @@
     var t = nowMs()
     if (t - Number(LAST_DENY_MSG[key] || 0) < REFRESH_COOLDOWN_MS) return
     LAST_DENY_MSG[key] = t
-    sendAppraise(player, '숫돌 가까이에서 감정 창을 다시 열어 주세요.')
+    var sessD = OPEN_SESSION[key]
+    var msgD = (sessD && sessD.mode === 'npc')
+      ? '감정사 가까이에서 감정 창을 다시 열어 주세요.'
+      : '숫돌 가까이에서 감정 창을 다시 열어 주세요.'
+    sendAppraise(player, msgD)
   }
 
   // ── 결제 델타 검증 ─────────────────────────────────────────────
@@ -280,6 +301,15 @@
     } else {
       delete OPEN_SESSION[pkeyOf(c, player)]
     }
+    sendAppraise(player, '')
+  }
+
+  // 감정사 NPC 우클릭 전용 — 감정사 근처 세션(mode:'npc')으로 일반 감정 창을 연다 (유료 · OP 아님)
+  function openAppraiseNpc(player) {
+    var c = core()
+    if (!c || !player) return
+    c.clearAllAdminSessions(player)
+    OPEN_SESSION[pkeyOf(c, player)] = { mode: 'npc', x: NPC_APPRAISE_X, y: NPC_APPRAISE_Y, z: NPC_APPRAISE_Z, dim: dimOf(player) }
     sendAppraise(player, '')
   }
 
@@ -533,5 +563,16 @@
     event.register(root)
   })
 
-  console.info('[Appraise] 감정 서버 v2 준비 완료 — 등급 ' + S.GRADES.length + '단계 / 비용 ' + APPRAISE_COST + '원')
+  // ── 모험가 마을 감정사 NPC 연결 (2026-12-24) ─────────────────
+  //   TownNpc_Server_v1.js 가 global.ForgeCore.openAppraiseNpc(player) 를 부른다.
+  //   global 새 키를 만들지 않고, Forge_Shared 가 만든 ForgeCore 객체의 속성만 채운다.
+  try {
+    var CORE_BOX_APP = global.ForgeCore
+    if (CORE_BOX_APP) {
+      CORE_BOX_APP.openAppraiseNpc = openAppraiseNpc
+      CORE_BOX_APP.openAppraise = openAppraise
+    }
+  } catch (eExportApp) { console.error('[Appraise] ForgeCore 내보내기 실패: ' + eExportApp) }
+
+  console.info('[Appraise] 감정 서버 v2 준비 완료 — 등급 ' + S.GRADES.length + '단계 / 비용 ' + APPRAISE_COST + '원 · 감정사 NPC 세션(감정사 주변 ' + NPC_APPRAISE_RANGE + '칸)')
 })()

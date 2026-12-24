@@ -2,6 +2,7 @@ package com.raks.mobs.client;
 
 import com.raks.mobs.RaksMobs;
 import com.raks.mobs.entity.RakMob;
+import com.raks.mobs.entity.TownNpc;
 import net.minecraft.world.entity.EntityType;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -36,5 +37,13 @@ public final class RaksMobsClient {
         register(event, RaksMobs.FOREST_BEAR.get(), "forest_bear");
         register(event, RaksMobs.FOREST_BOAR.get(), "forest_boar");
         register(event, RaksMobs.SPORE_LORD.get(), "spore_lord");
+
+        // 모험가 마을 자체 NPC 6인방 — TownNpcModel 이 역할별 모델/텍스처를 고른다.
+        event.registerEntityRenderer(RaksMobs.TOWN_NPC.get(), ctx -> {
+            GeoEntityRenderer<TownNpc> renderer = new GeoEntityRenderer<>(ctx, new TownNpcModel());
+            renderer.withScale(1.0F);
+            renderer.addRenderLayer(new AutoGlowingGeoLayer<>(renderer));
+            return renderer;
+        });
     }
 }

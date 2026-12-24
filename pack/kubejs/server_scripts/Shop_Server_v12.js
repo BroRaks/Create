@@ -1,6 +1,26 @@
 // kubejs/server_scripts/Shop_Server_v12.js
 // 이전 Shop_Server_v11.js 는 지우고 넣어 주세요. (Shop_Shared_v2.js / Shop_Client_v21.js 와 함께 사용)
 //
+// ── v27 (2026-12-24) — 모험가 마을 잡화상인 NPC: 초기화권 4종 복귀 ─────────
+//   형락님: 모험가 마을 자체 NPC 6인방 — 잡화상인 = 포션 + 초기화권 4종.
+//   1) 잡화상인 NPC 판매 품목 — RRPG 포션 8종 + 초기화권 4종을 카탈로그에 다시 넣는다.
+//        [포션 8종] (RpgPotion_Shared_v1.js 아이디 · 카테고리 'potion' · 매입가/구매가)
+//         · 하급 체력 kubejs:potion_hp_minor  40 / 120     · 하급 마나 kubejs:potion_mp_minor  40 / 120
+//         · 중급 체력 kubejs:potion_hp_mid   110 / 320     · 중급 마나 kubejs:potion_mp_mid   110 / 320
+//         · 상급 체력 kubejs:potion_hp_major 280 / 800     · 상급 마나 kubejs:potion_mp_major 280 / 800
+//         · 전투의 비약 kubejs:potion_tonic_power 200 / 650 · 수호의 비약 kubejs:potion_tonic_guard 200 / 650
+//        [초기화권 4종] (구매 전용 · sellPrice 0 — 사서 되팔 수 없게)
+//         · 직업 초기화권 kubejs:job_reset_ticket   120,000원 (v22 값 그대로)
+//         · 스탯 초기화권 kubejs:stat_reset_ticket    50,000원 (v23 값 그대로)
+//         · 스킬 초기화권 kubejs:skill_reset_ticket   50,000원
+//         · 전직 초기화권 kubejs:adv_change_ticket    80,000원
+//      [임시 가격] — 아래 RESET_TICKET_PRICES 표와 CATALOG_TABLE 포션 8줄만 고치면 된다.
+//   2) 기존 월드 자동 이관: shop_catalog_ver < 27 이면 ensureCatalog 의 신규 품목 보충 루프가
+//      없는 포션·초기화권을 자동으로 넣는다 (이미 27 이상이면 다시 돌지 않는다 · 멱등).
+//   3) NPC 상점 열기: ShopShared.srv.openNpcShop(player, 'weapon'|'armor'|'general')
+//      — shop:open payload 에 npcShop · initCategory 를 실어 클라이언트가 해당 탭/필터로 연다.
+//        weapon → 무기 탭 · armor → 갑옷 탭 · general → 잡화 필터(포션 + 초기화권 4종)
+//
 // ── v26 (2026-12-22) — 강화 재료 5종 구매가 인하 (카탈로그 v25 → v26) ─────────
 //   형락님: "지금도 강화하는데 너무 빡세네" ("농사로는 얼마나 걸려 강화하는데")
 //   1) 강화 재료 5종('enhance' 카테고리)의 구매가(buyPrice)만 인하 — 매입가(sellPrice) 0 은 그대로.
@@ -433,8 +453,28 @@
   //     · v22/v23 으로 카탈로그·기존 월드 상점에 들어간 직업/스탯 초기화권을 지운다.
   //     · 아이템 자체·우클릭 기능·/give 는 그대로 — 판매만 멈춘다. 뺀 id 번호는 다시 쓰지 않는다.
   // ══════════════════════════════════════════════════════════════
-  var CATALOG_VERSION = 26
+  var CATALOG_VERSION = 27
   var CATALOG_KEY = 'shop_catalog_ver'
+
+  // v27 — 초기화권 4종 [임시 가격] (구매 전용 · sellPrice 0)
+  //   ※ 가격을 바꾸려면 아래 buyPrice 숫자만 고치고 CATALOG_VERSION 을 한 번 올린다.
+  //     (이미 상점에 들어간 기존 월드의 가격은 관리자 화면에서 고치는 값이 우선한다)
+  var RESET_TICKET_PRICES = {
+    'kubejs:job_reset_ticket': 120000,   // 직업 초기화권
+    'kubejs:stat_reset_ticket': 50000,   // 스탯 초기화권
+    'kubejs:skill_reset_ticket': 50000,  // 스킬 초기화권
+    'kubejs:adv_change_ticket': 80000    // 전직 초기화권
+  }
+  var RESET_TICKET_IDS = {
+    'kubejs:job_reset_ticket': true,
+    'kubejs:stat_reset_ticket': true,
+    'kubejs:skill_reset_ticket': true,
+    'kubejs:adv_change_ticket': true
+  }
+
+  // NPC 상점 모드 — 마지막으로 연 NPC 상점 ('weapon'|'armor'|'general'|'') · 플레이어 UUID 키
+  var NPC_SHOP = {}
+  var NPC_SHOP_KEYS = { weapon: true, armor: true, general: true }
 
   // v24 — 상점 판매 목록에서 빼는 초기화권 2종
   var REMOVED_RESET_TICKETS = {
@@ -879,7 +919,22 @@
     ['kubejs:luck_gem', 1, 0, 20000, 'enhance', 'rare'],
     ['kubejs:down_protect', 1, 0, 30000, 'enhance', 'rare'],
     ['kubejs:protect_stone', 1, 0, 50000, 'enhance', 'epic'],
-    // (v22/v23 초기화권 2종은 v24 에서 상점 판매 목록에서 빠졌다 — 아이템·우클릭 기능·/give 는 그대로)
+    // v27 — 잡화상인 NPC 포션 8종 (RpgPotion_Shared_v1.js · 카테고리 'potion')
+    //   [임시 가격: 매입가 sellPrice, 구매가 buyPrice] — 숫자만 바꾸면 된다
+    ['kubejs:potion_hp_minor', 1, 40, 120, 'potion', 'common'],
+    ['kubejs:potion_hp_mid', 1, 110, 320, 'potion', 'uncommon'],
+    ['kubejs:potion_hp_major', 1, 280, 800, 'potion', 'rare'],
+    ['kubejs:potion_mp_minor', 1, 40, 120, 'potion', 'common'],
+    ['kubejs:potion_mp_mid', 1, 110, 320, 'potion', 'uncommon'],
+    ['kubejs:potion_mp_major', 1, 280, 800, 'potion', 'rare'],
+    ['kubejs:potion_tonic_power', 1, 200, 650, 'potion', 'rare'],
+    ['kubejs:potion_tonic_guard', 1, 200, 650, 'potion', 'rare'],
+    // (v22/v23 초기화권 2종은 v24 에서 빠졌다가 v27(2026-12-24)에 4종으로 돌아왔다 — 잡화상인 NPC)
+    //   [임시 가격] buyPrice 만 바꾸면 된다 (sellPrice 0 = 구매 전용 · 되팔기 불가)
+    ['kubejs:job_reset_ticket', 1, 0, RESET_TICKET_PRICES['kubejs:job_reset_ticket'], 'etc', 'rare'],
+    ['kubejs:stat_reset_ticket', 1, 0, RESET_TICKET_PRICES['kubejs:stat_reset_ticket'], 'etc', 'uncommon'],
+    ['kubejs:skill_reset_ticket', 1, 0, RESET_TICKET_PRICES['kubejs:skill_reset_ticket'], 'etc', 'uncommon'],
+    ['kubejs:adv_change_ticket', 1, 0, RESET_TICKET_PRICES['kubejs:adv_change_ticket'], 'etc', 'rare'],
     // ══════════════════════════════════════════════════════════════
     // v17 — 모드 아이템: 요리·식품 가공식품 217종('food') + 연결 유리 119종('block')
     //   · 원재료(농작물·포도·반죽·부산물)와 반제품은 sellPrice 만 있고 buyPrice 0 = 판매 전용
@@ -1819,7 +1874,9 @@
       var removedMaxId24 = 0
       for (var r24 = 0; r24 < shop.length; r24++) {
         var rtId = String(shop[r24].itemId)
-        if (!REMOVED_RESET_TICKETS[rtId]) {
+        // v27(2026-12-24) — 초기화권 4종이 잡화상인 NPC 로 돌아왔다. v24 의 제거를 건너뛴다
+        //   (이미 있던 직업·스탯 초기화권은 가격 그대로 두고, 없는 것은 아래 신규 품목 보충이 v27 가격으로 넣는다).
+        if (!REMOVED_RESET_TICKETS[rtId] || RESET_TICKET_IDS[rtId]) {
           keptRows24.push(shop[r24])
           continue
         }
@@ -1924,6 +1981,23 @@
       }
     }
 
+    // ══════════════════════════════════════════════════════════════
+    // v27 (2026-12-24) — 초기화권 4종 복귀 (모험가 마을 잡화상인 NPC · 구매 전용)
+    //   · 위 신규 품목 보충 루프(added)가 없는 초기화권 4종을 카탈로그 값으로 넣는다.
+    //   · 이미 있는 초기화권은 관리자 수정본을 보존한다 (가격을 덮지 않음).
+    // ══════════════════════════════════════════════════════════════
+    var readdedReset = []
+    var readdedPotion = 0
+    if (ver < 27) {
+      for (var p27 = 0; p27 < shop.length; p27++) {
+        var e27 = shop[p27]
+        var id27 = String(e27.itemId)
+        if (String(e27.category) === 'potion' && Number(e27.buyPrice) > 0) readdedPotion++
+        if (!RESET_TICKET_IDS[id27]) continue
+        readdedReset.push(id27.replace('kubejs:', '') + ' ' + e27.buyPrice + '원')
+      }
+    }
+
     saveShop(server, shop)
     root.putInt(CATALOG_KEY, CATALOG_VERSION)
     console.info('[Shop] 카탈로그 v' + CATALOG_VERSION + ' 이관 완료 — 상품 ' + shop.length + '종 / 개당 전환 ' +
@@ -1936,7 +2010,7 @@
       '원목 구매가 상향 ' + logUp.length + '종 / 엔더 진주 판매 전용 ' + pearlSellOnly.length + '종 / ' +
       '모드 음식 판매 전용 ' + modFoodSellOnly.length + '종 / 초기화권 제외 ' + removedResetTickets.length + '종 / ' +
       'v25 매입가·구매가 5배 상향 ' + raise25.length + '종 / v25 구매 전용 전환 ' + po25.length + '종 / ' +
-      'v26 강화 재료 구매가 인하 ' + cut26.length + '종' +
+      'v26 강화 재료 구매가 인하 ' + cut26.length + '종 / v27 잡화 포션 ' + readdedPotion + '종 · 초기화권 ' + readdedReset.length + '종' +
       (missing.length > 0 ? (' / 이 팩에 없어 건너뜀: ' + missing.join(', ')) : ''))
     if (unitFixed.length > 0) console.info('[Shop] 개당 전환 → ' + unitFixed.join(' | '))
     if (refreshed.length > 0) console.info('[Shop] 기본 가격 갱신 → ' + refreshed.join(' | '))
@@ -1977,6 +2051,8 @@
     if (po25.length > 0) console.info('[Shop] v25 촉매 차익 차단 → 구매 전용 전환 → ' + po25.join(' | '))
     if (cut26.length > 0) console.info('[Shop] v26 강화 재료 구매가 인하 → ' + cut26.join(' | '))
     if (kept26.length > 0) console.info('[Shop] v26 강화 재료 가격은 관리자 수정본이라 그대로 둠 → ' + kept26.join(' | '))
+    if (readdedReset.length > 0) console.info('[Shop] v27 초기화권 4종(잡화상인 NPC · 구매 전용) → ' + readdedReset.join(' | '))
+    if (readdedPotion > 0) console.info('[Shop] v27 잡화상인 NPC 포션 ' + readdedPotion + '종 판매')
     // 이관이 끝난 뒤 가격 위생(사서 되팔기·같은 품목 두 줄) 검사 결과를 로그로 남긴다
     var audit = auditShopPrices(shop)
     if (audit.length > 0) console.warn('[Shop] 가격 점검에서 확인이 필요한 품목: ' + audit.join(' | '))
@@ -3869,7 +3945,7 @@
     data[key] = ''
   }
 
-  function sendShopState(server, player, msg, clearCart) {
+  function sendShopState(server, player, msg, clearCart, npcShop) {
     var mainHand = player.mainHandItem
     var heldId = (mainHand && !mainHand.isEmpty()) ? String(mainHand.id) : ''
     var heldComps = ''
@@ -3901,6 +3977,13 @@
     var shopText = SHOP_CACHE.text
     // 카탈로그/기록/든 아이템 컴포넌트는 길어질 수 있어 아래에서 조각 전송한다
     // (단일 필드로 보내면 NBT 문자열 64KB 한계를 넘어 접속이 끊긴다).
+    // v27 — NPC 상점 모드(무기·갑옷·잡화) · 처음 고를 카테고리
+    //   npcShop 인자가 없으면(구매·판매 후 새로고침 등) 마지막으로 연 NPC 상점을 유지한다.
+    var npcKey = (npcShop === undefined || npcShop === null)
+      ? String(NPC_SHOP[uuidOfPlayer(player)] || '')
+      : String(npcShop)
+    if (!NPC_SHOP_KEYS[npcKey]) npcKey = ''
+    var initCategory = (npcKey === 'weapon') ? 'weapon' : ((npcKey === 'armor') ? 'armor' : 'all')
     var payload = {
       balance: bal,
       isOp: op,
@@ -3917,7 +4000,9 @@
       logsText: op ? encodeLogsText(server, '') : encodeLogsText(server, me),
       clearCart: Boolean(clearCart),
       lifeSellPct: openPct,
-      statusMsg: statusMsg
+      statusMsg: statusMsg,
+      npcShop: npcKey,
+      initCategory: initCategory
     }
     putChunked(payload, 'shopText', payload.shopText)
     putChunked(payload, 'invCountsText', payload.invCountsText)
@@ -3933,6 +4018,23 @@
       if (list[i].id === shopId) return list[i]
     }
     return null
+  }
+
+  // ── v27: NPC 상점 열기 — TownNpc_Server_v1.js 가 ShopShared.srv.openNpcShop 으로 부른다 ──
+  //   shopKey: 'weapon' (무기 탭) · 'armor' (갑옷 탭) · 'general' (포션 + 초기화권 4종 필터)
+  function openNpcShop(player, shopKey) {
+    if (!player) return false
+    var key = String(shopKey || '')
+    if (!NPC_SHOP_KEYS[key]) key = 'general'
+    var server = null
+    try { server = player.server } catch (e0) { server = null }
+    if (!server) server = serverOfPlayer(player)
+    if (!server) return false
+    if (blockIfMaintenance(server, player)) return false
+    if (rateLimited(player, 'open', 400)) return true
+    NPC_SHOP[uuidOfPlayer(player)] = key
+    sendShopState(server, player, '', false, key)
+    return true
   }
 
   // ── 12번: JSON 백업 파일 ─────────────────────────────────
@@ -4516,7 +4618,9 @@
             njTell(p, '[상점] 잠시 후 다시 열어 주세요.')
             return 1
           }
-          sendShopState(ctx.source.server, p, '')
+          // 일반 상점(/상점)은 NPC 전용 필터를 끈다
+          NPC_SHOP[uuidOfPlayer(p)] = ''
+          sendShopState(ctx.source.server, p, '', false, '')
           return 1
         })
         .then(Commands.literal('점검')
@@ -5505,4 +5609,25 @@
     if (priceFixes.length > 0) msg = msg + ' (가격 보정 ' + priceFixes.length + '건)'
     sendShopState(server, p, msg)
   }))
+
+  // 로그아웃하면 NPC 상점 모드 기록을 지운다
+  try {
+    PlayerEvents.loggedOut(function (event) {
+      try {
+        var pl = event ? event.player : null
+        if (pl) delete NPC_SHOP[uuidOfPlayer(pl)]
+      } catch (e0) {}
+    })
+  } catch (eLogout) {}
+
+  // ── TownNpc_Server_v1.js 연결 (global 새 키 없이 ShopShared 객체의 속성만 채운다) ──
+  try {
+    if (SHARED) {
+      SHARED.srv = {
+        openNpcShop: openNpcShop,
+        NPC_SHOP_KEYS: NPC_SHOP_KEYS,
+        RESET_TICKET_PRICES: RESET_TICKET_PRICES
+      }
+    }
+  } catch (eExp) { console.error('[Shop] ShopShared.srv 내보내기 실패: ' + eExp) }
 })()

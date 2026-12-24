@@ -1739,5 +1739,20 @@
     event.register(root)
   })
 
+  // ── 모험가 마을 대장장이 NPC 연결 (2026-12-24) ───────────────
+  //   TownNpc_Server_v1.js 가 global.ForgeCore.openEngraveNpc(player) 를 부른다.
+  //   openEngrave(player, 'npc', null) — table 세션만 마법부여대 거리 검증을 하므로 'npc' 는 거리 예외(일반 유료 각인).
+  //   global 새 키를 만들지 않고, Forge_Shared 가 만든 ForgeCore 객체의 속성만 채운다.
+  function openEngraveNpc(player) {
+    openEngrave(player, 'npc', null)
+  }
+  try {
+    var CORE_BOX_ENG = global.ForgeCore
+    if (CORE_BOX_ENG) {
+      CORE_BOX_ENG.openEngraveNpc = openEngraveNpc
+      CORE_BOX_ENG.openEngrave = openEngrave
+    }
+  } catch (eExportEng) { console.error('[Engrave] ForgeCore 내보내기 실패: ' + eExportEng) }
+
   console.info('[Engrave] 각인 서버 v2 준비 완료 — 진짜 마법부여 랜덤 각인 (등급 칸 0~' + F.MAX_SLOTS + ')')
 })()

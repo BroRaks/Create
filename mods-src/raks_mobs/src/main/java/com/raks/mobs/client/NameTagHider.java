@@ -2,6 +2,7 @@ package com.raks.mobs.client;
 
 import com.raks.mobs.RaksMobs;
 import com.raks.mobs.entity.RakMob;
+import com.raks.mobs.entity.TownNpc;
 import net.minecraft.world.entity.Entity;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -29,6 +30,8 @@ public final class NameTagHider {
     public static void onRenderNameTag(RenderNameTagEvent event) {
         Entity e = event.getEntity();
         if (e == null) return;
+        // 모험가 마을 NPC 는 한글 이름표 하나만 깔끔하게 보여 준다 (중복 이름표 없음).
+        if (e instanceof TownNpc) return;
         if (e instanceof RakMob) {
             event.setCanRender(TriState.FALSE);
             return;
