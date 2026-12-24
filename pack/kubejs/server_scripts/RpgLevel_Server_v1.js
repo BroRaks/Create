@@ -693,6 +693,10 @@
     if (!isMob(ent)) return false
     if (isPlayerLike(ent)) return false
     if (isOwned(ent)) return false
+    // 삼두 흑요석 드래곤 — OP 테스트 보스(자체 MAX_HEALTH 30,000 · 보스방 포탈 없음).
+    //   레벨 스케일·이름표·처치 경험치를 적용하지 않는다(적용하면 30,000 HP 가 구역 레벨 체력으로 덮어쓰인다).
+    if (hasTag(ent, 'rrpg_dragon_boss')) return false
+    if (entityIdOf(ent) === 'raks_mobs:tri_obsidian_dragon') return false
     if (isBrownSporeling(ent)) return true
     if (hasTag(ent, 'rrpg_zone_spawn')) return true
     // 균사체 포자 군주 같은 스크립트 보스(rrpg_boss) — raks_mobs:spore_lord · 레벨 유지

@@ -15,6 +15,7 @@
 
 | `raks_mobs:town_npc` | 모험가 마을 주민 | 0.62 × 1.95 | 마을 NPC 6인방(역할별 모델) · 무적·고정 |
 | `raks_mobs:training_dummy` | 훈련용 나무 허수아비 | 0.80 × 2.20 | 훈련장 DPS 표적 · 무적(체력 1,000,000 회복) · 피격 시 `damaged` 애니 · Credit: BlockverseStudio |
+| `raks_mobs:tri_obsidian_dragon` | 삼두 흑요석 드래곤 | 6.0 × 5.8 | OP 명령어 전용 테스트 보스 · MAX_HEALTH 30,000 · ARMOR 10 · 넉백 면역 · 1페이즈 근접/포격(DragonFireball 3발) · 보스방 포탈 없음 |
 
 - 5종 모두 `Monster` 상속 + `GeoEntity` (바닐라 껍데기 0%). 사운드는 25종 전부 자체 합성 OGG (좀비·피글린·철골렘 소리 0%).
 - **하이디테일 3D 리뉴얼 (2026-12-24)**: 5종 전부 GeckoLib 3D 큐브 모델을 전면 재조각하고 면별 UV(`uv`/`uv_size`) 아틀라스 · `256×256`~`512×512` 입체 음영 도트 텍스처 · 발광 `_glowmask.png` 레이어를 적용했다. `RaksMobsClient` 의 모든 렌더러에 `AutoGlowingGeoLayer` 가 붙어 눈·포자·코어·룬·아가미가 어둠 속에서도 빛난다.
@@ -56,6 +57,17 @@
 - **숲 곰**: 어깨 호흡·귀 씰룩·꼬리 흔들기, 네 발 걷기, **뒷발로 일어서 앞발 휘두르며 내려찍기**(jaw 포효 포함), 피격, 옆으로 쓰러짐.
 - **숲 멧돼지**: 낮게 숨쉬기·킁킁 냄새 맡기·귀/꼬리 떨기, 빠른 걸음, **몸을 낮게 숙이고 갈기를 세워 돌진**, 피격, 쓰러짐.
 - **균사체 포자 군주**: 묵직한 호흡 + 망토 3단 세그먼트 위상차 흔들림, 중갑 보행, **대검을 높이 들어 올려 묵직하게 내려찍기**(망토 휘날림·몸통 회전 연동), 피격, 무릎 꿇고 쓰러짐.
+
+
+## 🐉 삼두 흑요석 드래곤 (`raks_mobs:tri_obsidian_dragon`, 2026-12-24)
+- **자산**: `geo/entity/tri_obsidian_dragon.geo.json`(식별자 `geometry.tri_obsidian_dragon` · 55본 · 225큐브) · `animations/entity/tri_obsidian_dragon.animation.json`(idle/walk/fly/attack/hurt/death) · `textures/entity/tri_obsidian_dragon.png`(1024×1024) · `tri_obsidian_dragon_glowmask.png`. `진짜드래곤_3두흑요석_v3_미리보기.png` 승인본 그대로.
+- **엔티티** `TriObsidianDragon.java`: MAX_HEALTH 30,000 · ARMOR 10 · ATTACK_DAMAGE 45 · KNOCKBACK_RESISTANCE 1.0 + `knockback()` no-op · `removeWhenFarAway=false` · `dropAllDeathLoot` no-op + `xpReward 0` · Player 전용 타겟 · `attack`/`hurt`/`death` triggered(`isPlayingTriggeredAnimation()` → CONTINUE).
+  - 1페이즈: 근접(14블록 전방 콘 물기, 0.8초 전조) + 포격(3두가 각각 바닐라 `DragonFireball` 3발, 6~48블록, 5초 쿨 — 지형 파괴 없음).
+- **렌더러** `TriObsidianDragonRenderer.java`: `applyRotations` 뒤 로컬 Z −5.5블록 이동(몸통 중앙 정렬 · 머리 10.8블록 앞 ~ 꼬리 끝 10.8블록 뒤) + `AutoGlowingGeoLayer`.
+- **사운드**: `sounds.json` 34종 계약을 유지하려 새 키 없이 기존 `boss.swing`/`boss.slam`/`spore_lord.*`/`combat.hit_crit`를 재사용한다.
+- **OP 명령어** (`pack/kubejs/server_scripts/RpgDragonBoss_Server_v1.js`, 권한 2): `/드래곤 소환 [거리 4~48]` · `/드래곤 제거 [전체]` · `/드래곤 정보` · `/드래곤 포격` · `/드래곤소환 [거리]`. 소환 태그 `rrpg_dragon_boss`.
+- **보스방 포탈·월드 구조물·보상 없음.** `pack/config/jade/hide-entities.json`에 `raks_mobs:tri_obsidian_dragon` 추가.
+- **검증**: `/workspace/dragon_boss_qa/run_qa.py` 126/126 · `boss_spore_qa` 2,060 · `combat_motion_qa` 14/14 · `town_npc_qa` 689 · `audit_qa` 9/9 PASS.
 
 ## 구성
 - `src/main/java/com/raks/mobs/` — `RaksMobs`(등록) · `ModSounds`(25종 몹 + 전투 5종) · `entity/*`(5종 + `RakMob` 공통) · `client/*`(GeckoLib 렌더러 + `AutoGlowingGeoLayer` · `RakGeoModel` · `NameTagHider`) · `client/fx/*`(독자 포탈/장판/전투 FX 렌더) · `client/combat/*`(전투모션·납도·회피·히트스톱)

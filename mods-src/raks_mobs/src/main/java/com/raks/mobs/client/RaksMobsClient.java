@@ -4,6 +4,7 @@ import com.raks.mobs.RaksMobs;
 import com.raks.mobs.entity.RakMob;
 import com.raks.mobs.entity.TownNpc;
 import com.raks.mobs.entity.TrainingDummy;
+import com.raks.mobs.entity.TriObsidianDragon;
 import net.minecraft.world.entity.EntityType;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.bus.api.SubscribeEvent;
@@ -50,6 +51,14 @@ public final class RaksMobsClient {
         // 훈련용 나무 허수아비 — BlockverseStudio 「Wooden Dummy」 변환 모델 (spawn/idle/damaged).
         event.registerEntityRenderer(RaksMobs.TRAINING_DUMMY.get(), ctx -> {
             GeoEntityRenderer<TrainingDummy> renderer = new GeoEntityRenderer<>(ctx, new RakGeoModel<>("training_dummy"));
+            renderer.withScale(1.0F);
+            renderer.addRenderLayer(new AutoGlowingGeoLayer<>(renderer));
+            return renderer;
+        });
+
+        // 삼두 흑요석 드래곤 — 몸통 중앙 정렬 렌더러(TriObsidianDragonRenderer) + glowmask 발광 레이어.
+        event.registerEntityRenderer(RaksMobs.TRI_OBSIDIAN_DRAGON.get(), ctx -> {
+            TriObsidianDragonRenderer renderer = new TriObsidianDragonRenderer(ctx);
             renderer.withScale(1.0F);
             renderer.addRenderLayer(new AutoGlowingGeoLayer<>(renderer));
             return renderer;

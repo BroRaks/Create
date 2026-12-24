@@ -11,7 +11,8 @@
     "raks_mobs:forest_boar",
     "raks_mobs:spore_lord",
     "raks_mobs:town_npc",
-    "raks_mobs:training_dummy"
+    "raks_mobs:training_dummy",
+    "raks_mobs:tri_obsidian_dragon"
   ],
   "version": 1
 }

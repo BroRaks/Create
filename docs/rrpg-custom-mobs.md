@@ -75,3 +75,19 @@ NeoForge 1.21.1 / EMF 3.3.16 / ETF 7.2.9. 몬스터·NPC·탈것 모드 22종(+�
 - **Credit: BlockverseStudio (Free release, non-commercial modification allowed)** — 크레딧 표기 필수 · 비상업 개조 허용 ·
   개조물 판매·제3자 재배포 금지. 개인 서버(`BroRaks/Create` · `raks_mobs`)용.
 - 상세: `mods-src/raks_mobs/README.md` · `docs/rrpg-dummy.md`
+
+---
+
+## 2026-12-24 — 삼두 흑요석 드래곤 (`raks_mobs:tri_obsidian_dragon`) · OP 명령어 전용
+
+- 형락님이 `진짜드래곤_3두흑요석_v3_미리보기.png`(55본 · 225큐브 · 1024px 아틀라스 + glowmask 5,149px · idle/walk/fly/attack/hurt/death 6애니)를 승인하고 **"보스방들어가는 포탈은 추가하지말고 명령어로만 추가하자"**로 확정했다. **보스방 포탈 · 월드 구조물 · 보상 없음.**
+- `TriObsidianDragon.java` — MAX_HEALTH 30,000(RangedAttribute 상한 확장 이용) · ARMOR 10 · ATTACK_DAMAGE 45 · 넉백 완전 면역(`KNOCKBACK_RESISTANCE 1.0` + `knockback()` no-op) · 원거리 소멸 없음 · 바닐라 드롭 0(`dropAllDeathLoot` no-op · `xpReward 0`) · Player 전용 타겟. 히트박스 6.0×5.8 · `clientTrackingRange 24`.
+  - 1페이즈 = 근접(14블록 전방 콘 물기 · 0.8초 전조 → 타격 → 후딜) + 포격(3두가 각각 바닐라 `DragonFireball` 3발 · 6~48블록 · 5초 쿨 · 지형 파괴 없음).
+  - `attack`/`hurt`/`death`를 GeckoLib triggered 로 등록, 상태 함수는 triggered 재생 중 `PlayState.CONTINUE`.
+- 클라 `TriObsidianDragonRenderer` — `applyRotations` 뒤 로컬 Z −5.5블록 이동해 몸통 중앙을 엔티티 좌표에 맞춘다(머리 10.8블록 앞 ~ 꼬리 끝 10.8블록 뒤). `AutoGlowingGeoLayer`로 `tri_obsidian_dragon_glowmask.png` 발광.
+- `pack/config/jade/hide-entities.json`에 `raks_mobs:tri_obsidian_dragon` 추가. `sounds.json`은 34종 계약을 유지하려 기존 보스 `swing`/`slam` · `spore_lord.*` · `combat.hit_crit`를 재사용한다.
+- OP 명령어 `pack/kubejs/server_scripts/RpgDragonBoss_Server_v1.js` (권한 2, 현재 차원 어디서나):
+  - `/드래곤 소환 [거리 4~48]` (기본 14 · 바라보는 방향) · `/드래곤 제거 [전체]` · `/드래곤 정보` · `/드래곤 포격` · `/드래곤소환 [거리]`
+  - 소환 태그 `rrpg_dragon_boss`, NBT `PersistenceRequired:1b`.
+- 간섭 방지: `RpgLevel_Server_v1.js` `isLevelTarget`에서 이 드래곤을 제외해 구역 레벨 스케일 · 이름표 · 처치 경험치가 30,000 HP를 덮어쓰지 않게 했고, `RpgBossSpore_Server_v1.js` `isBossProtected`에 `rrpg_dragon_boss`를 넣어 포자 군주전 시작 정리에 지워지지 않게 했다. `RRPG_MobSpawner`는 `raks_mobs:*` 자동 허용으로 그대로 통과한다.
+- 검증: `/workspace/dragon_boss_qa/run_qa.py` 126/126 · `boss_spore_qa` 2,060 · `combat_motion_qa` 14/14 · `town_npc_qa` 689 · `audit_qa` 9/9 PASS. 인게임 실기 확인은 남아 있다.

@@ -7,6 +7,7 @@ import com.raks.mobs.entity.RedSporeling;
 import com.raks.mobs.entity.SporeLord;
 import com.raks.mobs.entity.TownNpc;
 import com.raks.mobs.entity.TrainingDummy;
+import com.raks.mobs.entity.TriObsidianDragon;
 import com.mojang.logging.LogUtils;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.world.entity.EntityType;
@@ -33,6 +34,7 @@ import java.lang.reflect.Field;
  *   raks_mobs:spore_lord       균사체 포자 군주 (거대 독버섯 보스 · Player 전용 타겟 · MAX_HEALTH 16000)
  *   raks_mobs:town_npc         모험가 마을 자체 NPC 6인방 (무적 · 고정 · 역할별 모델)
  *   raks_mobs:training_dummy   훈련용 나무 허수아비 (무적 고정 표적 · 피격 시 damaged 애니 · Credit: BlockverseStudio)
+ *   raks_mobs:tri_obsidian_dragon 삼두 흑요석 드래곤 (테스트 보스 · MAX_HEALTH 30000 · ARMOR 10 · 넉백 면역 · 1페이즈 근접/포격 · OP 명령어 전용)
  */
 @Mod(RaksMobs.MODID)
 public class RaksMobs {
@@ -102,6 +104,19 @@ public class RaksMobs {
                     .clientTrackingRange(10)
                     .build("raks_mobs:training_dummy"));
 
+    /**
+     * 삼두 흑요석 드래곤 — GeckoLib 3두 흑요석 드래곤 v3 (55본 · 225큐브 · 1024px + glowmask).
+     * 보스방 포탈·구조물 없이 OP 명령어(/드래곤 소환)로만 소환하는 테스트 보스.
+     * MAX_HEALTH 30,000 · ARMOR 10 · 넉백 면역 · 1페이즈 근접(물기)/포격(3발 DragonFireball).
+     */
+    public static final DeferredHolder<EntityType<?>, EntityType<TriObsidianDragon>> TRI_OBSIDIAN_DRAGON =
+            ENTITY_TYPES.register("tri_obsidian_dragon", () -> EntityType.Builder
+                    .of(TriObsidianDragon::new, MobCategory.MONSTER)
+                    .sized(6.0F, 5.8F)
+                    .fireImmune()
+                    .clientTrackingRange(24)
+                    .build("raks_mobs:tri_obsidian_dragon"));
+
     public RaksMobs(IEventBus modBus) {
         widenMaxHealthCap();
         ENTITY_TYPES.register(modBus);
@@ -137,5 +152,6 @@ public class RaksMobs {
         event.put(SPORE_LORD.get(), SporeLord.createAttributes().build());
         event.put(TOWN_NPC.get(), TownNpc.createAttributes().build());
         event.put(TRAINING_DUMMY.get(), TrainingDummy.createAttributes().build());
+        event.put(TRI_OBSIDIAN_DRAGON.get(), TriObsidianDragon.createAttributes().build());
     }
 }

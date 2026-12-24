@@ -339,7 +339,8 @@
   // ── 아레나 잡몹 차단 ────────────────────────────────────────────
   function isBossProtected(ent) {
     if (!ent) return false
-    return hasTag(ent, B.tag) || hasTag(ent, B.tagBoss) || hasTag(ent, B.tagAdd) || hasTag(ent, 'rrpg_boss_minion')
+    // rrpg_dragon_boss = OP 테스트용 삼두 흑요석 드래곤 — 포자 군주 전투 시작 시 잡몹 정리에서 제외.
+    return hasTag(ent, B.tag) || hasTag(ent, B.tagBoss) || hasTag(ent, B.tagAdd) || hasTag(ent, 'rrpg_boss_minion') || hasTag(ent, 'rrpg_dragon_boss')
   }
   function inArenaClear(x, z, pad) {
     var dx = Number(x) - AX, dz = Number(z) - AZ
