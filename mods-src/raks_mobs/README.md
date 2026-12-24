@@ -9,8 +9,8 @@
 |---|---|---|---|
 | `raks_mobs:brown_sporeling` | 갈색 포자쟁이 | 0.65 × 0.95 | 소형 포자 근접 몹 · 중립/반격(맞으면 때린 상대만 반격) |
 | `raks_mobs:red_sporeling` | 붉은 포자쟁이 | 0.90 × 1.45 | 중형 독버섯 몹 · 플레이어 선공 + 독 부여 |
-| `raks_mobs:forest_bear` | 숲 곰 | 1.10 × 1.80 | 대형 야수 · 중립(맞으면 반격) |
-| `raks_mobs:forest_boar` | 숲 멧돼지 | 1.00 × 1.30 | 돌진형 야수 · 선공 (`BoarChargeGoal`) |
+| `raks_mobs:forest_bear` | 숲 곰 | 2.00 × 3.00 | 대형 야수 · 중립(맞으면 반격) · v3 저폴리(3.00블록 · 폭 26px=1.625블록 · 목 제거 직결) · eyeHeight 2.40 |
+| `raks_mobs:forest_boar` | 숲 멧돼지 | 1.60 × 2.00 | 돌진형 야수 · 선공 (`BoarChargeGoal`) · v3 저폴리(2.00블록 · 목 제거 직결) · eyeHeight 1.45 |
 | `raks_mobs:spore_lord` | 균사체 포자 군주 | 3.50 × 5.80 | 거대 보스 · `Player.class` 전용 타겟 · MAX_HEALTH 16,000 · 넉백 완전 면역 · 「균사체 공포 기사왕」 |
 
 | `raks_mobs:town_npc` | 모험가 마을 주민 | 0.62 × 1.95 | 마을 NPC 6인방(역할별 모델) · 무적·고정 |
@@ -50,9 +50,11 @@
 | `brown_sporeling` | 64×64 | 10 / 10 | BlockverseStudio Mush Warrior 변환(무기·견갑 4본 제거 + 갈색 갓 리텍스처) · 6애니(idle/walk/attack/hurt/death/spawn) | 빈 glowmask |
 | `red_sporeling` | 64×64 | 19 / 14 | BlockverseStudio Mush Warrior 변환(검·방패·견갑 포함) · 6애니(idle/walk/attack/hurt/death/spawn) | 빈 glowmask |
 | `training_dummy` | 64×64 | 13 / 3 | BlockverseStudio Wooden Dummy 변환 (`bone1/bone2/bone3`) · `spawn`/`idle`/`damaged` | 빈 glowmask |
-| `forest_bear` | 512×512 | 105 / 10 | 굵은 어깨 혹(3단) · 겹겹 목덜미/옆구리 털 뭉치 · 입체 주둥이+아래턱(jaw 본)+코 · 층진 귀(earL/earR) · 발톱 3개 × 4발 · 짧은 꼬리 | 호박빛 눈 홍채 |
-| `forest_boar` | 512×512 | 98 / 11 | 낮고 앞으로 쏠린 경사 몸통(세로 0.80 압축) · 등줄기 갈기(mane 본, 모히칸 털 17+) · 길게 뻗은 주둥이+코 판 · 옆으로 휘어 솟은 곡선 엄니(6마디×2) · 갈라진 발굽 · 말린 꼬리(5마디 나선) | 주황 눈 홍채 |
+| `forest_bear` | 64×64 (NEAREST) | 16 / 10 | **v3 저폴리** — 목(칼라) 제거 · 몸통(26×24×21) 앞·위 모서리에 머리(10×10×8) 직결(head∩torso y2.0·z1.5px) · 둥근 귀 2 · 주둥이+아래턱(jaw)+송곳니 2 · 등 털 가시 3 · 다리 7×14×7 × ±9.0 와이드 스탠스 · 짧은 꼬리 · 꼭대기 정확히 48px=3.00블록 | 빈 glowmask(전부 투명) |
+| `forest_boar` | 64×64 (NEAREST) | 18 / 11 | **v3 저폴리** — 목(칼라) 제거 · 몸통(16×16×24) 앞·위에 머리(10×8×9) 직결(head∩torso y3.5·z2.0px) · 등 갈기 4가닥(mane 본) · 두꺼운 주둥이+돌출 눈썹 바 · 곡선 엄니 2 · 뾰족 귀 2 · 짧은 다리 5×11×6 · 꼬리 · 꼭대기 정확히 32px=2.00블록 | 빈 glowmask(전부 투명) |
 | `spore_lord` | 512×512 | 291 / 11 | 다층 우산형 독버섯 투구 갓(5층, 직경 50px) · 3D 발광 아가미 살 36 · 외곽 프릴 18 · 흰 반점 돌기·아기버섯 · 판금 갑주(어깨 3층·가슴 룬 코어·허리/무릎 보호대) · 3단 찢긴 이끼 망토(cape→cape2→cape3) · 균사체 대검(검신·날·홈·코어·결정 3·크로스가드·픽스처) | 청록 바이저 눈 · 가슴 룬/코어 · 대검 마젠타 코어/보석 · 발광 아가미/갓 반점 · 룬 띠 |
+
+> **숲 곰·멧돼지 v3 (2026-12-24)**: `bearboar_lowpoly_work` 승인본(목 제거 직결 · 숲 곰 좌우 26px 확장)을 `geo/entity/forest_{bear,boar}.geo.json` + `textures/entity/forest_{bear,boar}.png`(+빈 glowmask)로 반영. 애니메이션 5키(`idle`/`walk`/`attack`/`hurt`/`death`)는 본 구성이 같아 기존 파일 그대로. `RaksMobs` 히트박스 = 숲 곰 2.0×3.0(eyeHeight 2.4) · 숲 멧돼지 1.6×2.0(eyeHeight 1.45). `tools/generate_assets.py` 의 forest_bear/forest_boar 생성부는 구(하이디테일) 모델 기준이므로 재실행 시 덮어쓰지 말 것.
 
 ### 애니메이션 (`idle` / `walk` / `attack` / `hurt` / `death`)
 - **포자쟁이 2종**: 호흡·갓 흔들림·아기버섯/독포자 주머니 출렁임, 콩콩 걷기, 몸통 박치기/덩굴 채찍 공격, 피격, 쓰러짐.

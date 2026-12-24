@@ -64,17 +64,21 @@ public class RaksMobs {
                     .clientTrackingRange(8)
                     .build("raks_mobs:red_sporeling"));
 
+    /** 건장한 숲 곰 v3 (3.00블록 · 폭 26px=1.625블록 · 목 제거 직결) — 히트박스 2.0 × 3.0 · 시선 2.4 */
     public static final DeferredHolder<EntityType<?>, EntityType<ForestBear>> FOREST_BEAR =
             ENTITY_TYPES.register("forest_bear", () -> EntityType.Builder
                     .of(ForestBear::new, MobCategory.MONSTER)
-                    .sized(1.1F, 1.8F)
+                    .sized(2.0F, 3.0F)
+                    .eyeHeight(2.4F)
                     .clientTrackingRange(10)
                     .build("raks_mobs:forest_bear"));
 
+    /** 건장한 숲 멧돼지 v3 (2.00블록 · 목 제거 직결) — 히트박스 1.6 × 2.0 · 시선 1.45 */
     public static final DeferredHolder<EntityType<?>, EntityType<ForestBoar>> FOREST_BOAR =
             ENTITY_TYPES.register("forest_boar", () -> EntityType.Builder
                     .of(ForestBoar::new, MobCategory.MONSTER)
-                    .sized(1.0F, 1.3F)
+                    .sized(1.6F, 2.0F)
+                    .eyeHeight(1.45F)
                     .clientTrackingRange(10)
                     .build("raks_mobs:forest_boar"));
 
