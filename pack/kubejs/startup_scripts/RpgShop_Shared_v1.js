@@ -1,0 +1,456 @@
+// kubejs/startup_scripts/RpgShop_Shared_v1.js
+// 🏪 RRPG 전용 상인 상점 (무기 · 갑옷 · 잡화) — 공용 정의 (v1 · 2026-12-24)
+//   필요: server_scripts/RpgShop_Server_v1.js · client_scripts/RpgShop_Client_v1.js
+//
+// ── 무엇을 하나 ────────────────────────────────────────────────────
+//   모험가 마을 상인 NPC 3명(무기상인 · 갑옷상인 · 잡화상인)이 여는 **RRPG 전용 상점**.
+//   생활 월드 상점(Shop_Server_v12 · Shop_Client_v21 · Shop_Shared_v2)과는 완전히 분리되어 있고,
+//   '원' 지갑(global.RaksWallet)만 그대로 공유한다.
+//
+//   · 무기상인(weapon)  : RRPG 직업 전용 무기만 — 직업 탭(전체/전사/도적/궁수/법사) · 필요 레벨 오름차순
+//                         RpgCustomWeapons 49종 + 직업 Lv.1 기본 무기 5종 + 균사왕의 도끼창 + 바닐라 직업 무기 4종
+//   · 갑옷상인(armor)   : RRPG 직업 전용 방어구만 16종 — 직업 탭 + 부위 필터(투구/갑옷/바지/신발)
+//   · 잡화상인(general) : RRPG 포션 8종 + 초기화권 4종 — 기존 가격 그대로 (수량 1/5/10 구매)
+//
+//   생활 건축·농사·음식 잡템은 0개다.
+//
+// ── 가격표 (원 · 임시 가격) ─────────────────────────────────────────
+//   무기: 필요 레벨 기준  Lv.1 10,000 · Lv.5 45,000 · Lv.10 150,000 · Lv.12 220,000 · Lv.15 500,000
+//         (예외) 균사왕의 도끼창 600,000
+//   갑옷: 부위 방어력 기준  1 → 18,000 · 2 → 30,000 · 3 → 48,000
+//   포션: 기존 상점 가격 그대로  120 / 320 / 800 / 650
+//   초기화권: 기존 가격 그대로  120,000 / 50,000 / 50,000 / 80,000
+//   ※ 가격을 바꾸려면 아래 WEAPON_PRICE_BY_LEVEL · ARMOR_PRICE_BY_DEF · POTION_PRICE · TICKET_PRICE 숫자만 고친다.
+//
+// ── 채널 ───────────────────────────────────────────────────────────
+//   서버 → 클라  rpgshop:open  { shop, balance, msg }   상점 열기 / 새로 열기
+//   서버 → 클라  rpgshop:sync  { shop, balance, msg, ok }  구매 결과 · 잔액 갱신
+//   클라 → 서버  rpgshop:buy   { id, qty }              구매 요청 (서버가 거리·차원·지갑·수량 검증)
+//
+//   ※ startup 파일이라 바꾸면 게임을 "재시작"해야 적용됩니다.
+//   Rhino 규칙: var 만 · 화살표 함수/템플릿 금지.
+global.RpgShop = (function () {
+  var VERSION = 1
+  var DIM = 'kubejs:rrpg'
+  var CH = { OPEN: 'rpgshop:open', SYNC: 'rpgshop:sync', BUY: 'rpgshop:buy' }
+  var RANGE = 12.0        // NPC 주변 12칸 안에서만 거래
+  var MAX_QTY = 10        // 잡화 최대 구매 수량 (포션·초기화권 최대 스택 16)
+  var QTY_STEPS = [1, 5, 10]
+
+  var JOB_ORDER = ['warrior', 'rogue', 'archer', 'mage']
+  var JOB_LABEL = { warrior: '전사', rogue: '도적', archer: '궁수', mage: '법사' }
+  var SLOT_LABELS = ['투구', '갑옷', '바지', '신발']
+  var RARITY_LABEL = { common: '일반', uncommon: '고급', rare: '희귀', epic: '전설' }
+  var RARITY_STARS = { common: '★★★', uncommon: '★★★★', rare: '★★★★★', epic: '★★★★★' }
+  var RARITY_LEVEL = { common: 1, uncommon: 5, rare: 10, epic: 15 }
+  var POTION_BADGE = { heal: '체력', mana: '마나', tonic: '비약' }
+
+  // ── 상점 3종 ─────────────────────────────────────────────────────
+  var JOB_TABS = [
+    { id: 'all', label: '전체' }, { id: 'warrior', label: '전사' }, { id: 'rogue', label: '도적' },
+    { id: 'archer', label: '궁수' }, { id: 'mage', label: '법사' }
+  ]
+  var PART_TABS = [
+    { id: 'all', label: '전체' }, { id: '1', label: '투구' }, { id: '2', label: '갑옷' },
+    { id: '3', label: '바지' }, { id: '4', label: '신발' }
+  ]
+  var GENERAL_TABS = [
+    { id: 'all', label: '전체' }, { id: 'potion', label: '포션' }, { id: 'ticket', label: '초기화권' }
+  ]
+  var SHOPS = [
+    { key: 'weapon', npcRole: 'weapon', title: '무기 상인', sub: 'RRPG 전용 · 직업 무기', icon: 'kubejs:warrior_sword',
+      tabs: JOB_TABS, filters: [], hasQty: false },
+    { key: 'armor', npcRole: 'armor', title: '갑옷 상인', sub: 'RRPG 전용 · 직업 방어구', icon: 'kubejs:warrior_chestplate',
+      tabs: JOB_TABS, filters: PART_TABS, hasQty: false },
+    { key: 'general', npcRole: 'general', title: '잡화 상인', sub: 'RRPG 전용 · 포션 · 초기화권', icon: 'kubejs:potion_hp_minor',
+      tabs: GENERAL_TABS, filters: [], hasQty: true }
+  ]
+
+  // ── 가격표 (임시 가격 · 원) ───────────────────────────────────────
+  var WEAPON_PRICE_BY_LEVEL = { '1': 10000, '5': 45000, '10': 150000, '12': 220000, '15': 500000 }
+  var WEAPON_PRICE = {
+    'kubejs:mycelia_halberd': 600000   // 보스 보상 전설 도끼창 — 별도 가격
+  }
+  var ARMOR_PRICE_BY_DEF = { '1': 18000, '2': 30000, '3': 48000 }
+  var POTION_PRICE = {
+    'kubejs:potion_hp_minor': 120, 'kubejs:potion_hp_mid': 320, 'kubejs:potion_hp_major': 800,
+    'kubejs:potion_mp_minor': 120, 'kubejs:potion_mp_mid': 320, 'kubejs:potion_mp_major': 800,
+    'kubejs:potion_tonic_power': 650, 'kubejs:potion_tonic_guard': 650
+  }
+  var TICKET_PRICE = {
+    'kubejs:job_reset_ticket': 120000, 'kubejs:stat_reset_ticket': 50000,
+    'kubejs:skill_reset_ticket': 50000, 'kubejs:adv_change_ticket': 80000
+  }
+  var TICKET_INFO = [
+    { id: 'kubejs:job_reset_ticket', name: '직업 초기화권', rarity: 'rare',
+      flavor: '능력치 창의 [직업 초기화] 버튼으로 직업을 초기화합니다. 스탯 포인트는 무료로 돌려받습니다.' },
+    { id: 'kubejs:stat_reset_ticket', name: '스탯 초기화권', rarity: 'uncommon',
+      flavor: '투자한 스탯을 모두 초기화하고 스탯 포인트를 돌려받습니다. (능력치 창의 [스탯 초기화])' },
+    { id: 'kubejs:skill_reset_ticket', name: '스킬 초기화권', rarity: 'uncommon',
+      flavor: '투자한 스킬과 스킬 포인트(SP)를 모두 되돌려 줍니다. (스킬 창의 [스킬 초기화])' },
+    { id: 'kubejs:adv_change_ticket', name: '전직 초기화권', rarity: 'rare',
+      flavor: '전직을 초기화하거나 다른 전직으로 바꿀 때 1장 사용합니다. 첫 전직은 무료입니다.' }
+  ]
+
+  function jobRank(j) {
+    for (var i = 0; i < JOB_ORDER.length; i++) if (JOB_ORDER[i] === j) return i
+    return 9
+  }
+
+  // ── 무기 목록 ────────────────────────────────────────────────────
+  var WEAPONS = []
+  var SEEN_W = {}
+  function addWeapon(e) {
+    if (!e || !e.id) return
+    if (SEEN_W[e.id]) return
+    SEEN_W[e.id] = true
+    WEAPONS.push(e)
+  }
+  function flavorOfTip(tip) {
+    var parts = String(tip || '').split('\n')
+    var out = []
+    for (var i = 0; i < parts.length; i++) {
+      var line = String(parts[i])
+      if (line.indexOf('전용') >= 0 && line.indexOf('★') >= 0) continue
+      if (line.replace(/\s/g, '').length === 0) continue
+      out.push(line)
+    }
+    return out.join(' ')
+  }
+  function weaponBadge(reqLevel) { return 'Lv.' + String(reqLevel) }
+
+  ;(function buildWeapons() {
+    var J = (typeof global !== 'undefined' && global) ? global.RpgJob : null
+    var CW = (typeof global !== 'undefined' && global) ? global.RpgCustomWeapons : null
+    var i, job, id, lv, price
+    // 1) 직업 Lv.1 기본 무기 (RpgJob)
+    if (J && J.JOBS) {
+      for (i = 0; i < J.JOBS.length; i++) {
+        job = J.JOBS[i]
+        id = String(job.gear[0] || '')
+        if (!id) continue
+        var kind0 = 'sword'
+        if (job.id === 'rogue') kind0 = 'dagger'
+        else if (job.id === 'archer') kind0 = 'bow'
+        else if (job.id === 'mage') kind0 = 'staff'
+        addWeapon({
+          shop: 'weapon', id: id, name: String(job.gearNames[0] || id), job: job.id, jobLabel: JOB_LABEL[job.id] || job.id,
+          rarity: 'common', reqLevel: 1, atk: 1, spd: 0, kind: kind0, ranged: (kind0 === 'bow'),
+          price: WEAPON_PRICE[id] || WEAPON_PRICE_BY_LEVEL['1'], qtyMax: 1, badge: 'Lv.1',
+          flavor: '직업 선택 때 한 번 받는 기본 무기. 잃어버리면 상점에서 다시 살 수 있습니다.'
+        })
+      }
+      // 옛 도사 기본 무기 → 법사 전용
+      var LS = J.LEGACY_SHAMAN
+      if (LS && LS.gear && LS.gear[0]) {
+        addWeapon({
+          shop: 'weapon', id: String(LS.gear[0]), name: String((LS.gearNames && LS.gearNames[0]) || '성직자 부적검'),
+          job: 'mage', jobLabel: '법사', rarity: 'common', reqLevel: 1, atk: 1, spd: 1.6, kind: 'talisman', ranged: false,
+          price: WEAPON_PRICE[String(LS.gear[0])] || WEAPON_PRICE_BY_LEVEL['1'], qtyMax: 1, badge: 'Lv.1',
+          flavor: '옛 도사 직업의 부적검 — 지금은 법사 전용 무기입니다.'
+        })
+      }
+    }
+    // 2) 커스텀 RPG 무기 49종 (RpgCustomWeapons) — 등급이 필요 레벨 기준
+    if (CW && CW.WEAPONS) {
+      for (i = 0; i < CW.WEAPONS.length; i++) {
+        var w = CW.WEAPONS[i]
+        if (!w || !w.id) continue
+        lv = RARITY_LEVEL[w.rarity]
+        if (lv === undefined) lv = 1
+        price = WEAPON_PRICE[w.id] || WEAPON_PRICE_BY_LEVEL[String(lv)] || 10000
+        addWeapon({
+          shop: 'weapon', id: String(w.id), name: String(w.name || w.id), job: String(w.job || ''),
+          jobLabel: JOB_LABEL[w.job] || String(w.job || ''), rarity: String(w.rarity || 'common'),
+          reqLevel: lv, atk: Number(w.atk) || 1, spd: Number(w.spd) || 0, kind: String(w.kind || ''),
+          ranged: (String(w.kind || '') === 'bow'), price: price, qtyMax: 1, badge: weaponBadge(lv),
+          flavor: flavorOfTip(w.tip)
+        })
+      }
+    }
+    // 3) 균사왕의 도끼창 — 전사 전설 보스 무기
+    addWeapon({
+      shop: 'weapon', id: 'kubejs:mycelia_halberd', name: '균사왕의 도끼창', job: 'warrior', jobLabel: '전사',
+      rarity: 'epic', reqLevel: 15, atk: 9.2, spd: 1.25, kind: 'halberd', ranged: false,
+      price: WEAPON_PRICE['kubejs:mycelia_halberd'], qtyMax: 1, badge: 'Lv.15',
+      flavor: '15% 확률로 독 I 4초 · 균사체 포자 군주가 남긴 전설의 도끼창.'
+    })
+    // 4) 바닐라 직업 무기 4종 (RpgWeapon 직업 전용 분류표)
+    addWeapon({
+      shop: 'weapon', id: 'minecraft:mace', name: '철퇴', job: 'warrior', jobLabel: '전사',
+      rarity: 'rare', reqLevel: 10, atk: 5.0, spd: 1.0, kind: 'mace', ranged: false,
+      price: WEAPON_PRICE_BY_LEVEL['10'], qtyMax: 1, badge: 'Lv.10',
+      flavor: 'RRPG에서는 전사 전용 Lv.10 무기 — 공격력 5.0.'
+    })
+    addWeapon({
+      shop: 'weapon', id: 'minecraft:trident', name: '삼지창', job: 'warrior', jobLabel: '전사',
+      rarity: 'rare', reqLevel: 12, atk: 3.5, spd: 1.25, kind: 'trident', ranged: false,
+      price: WEAPON_PRICE_BY_LEVEL['12'], qtyMax: 1, badge: 'Lv.12',
+      flavor: '근접·원거리 모두 공격력 3.5 — RRPG에서는 전사 전용 Lv.12 무기입니다.'
+    })
+    addWeapon({
+      shop: 'weapon', id: 'minecraft:bow', name: '활', job: 'archer', jobLabel: '궁수',
+      rarity: 'common', reqLevel: 1, atk: 2.0, spd: 0, kind: 'bow', ranged: true,
+      price: WEAPON_PRICE_BY_LEVEL['1'], qtyMax: 1, badge: 'Lv.1',
+      flavor: '궁수의 기본 활 — RRPG 원거리 공격력 2.0.'
+    })
+    addWeapon({
+      shop: 'weapon', id: 'minecraft:crossbow', name: '석궁', job: 'archer', jobLabel: '궁수',
+      rarity: 'uncommon', reqLevel: 5, atk: 2.5, spd: 0, kind: 'crossbow', ranged: true,
+      price: WEAPON_PRICE_BY_LEVEL['5'], qtyMax: 1, badge: 'Lv.5',
+      flavor: '궁수 전용 석궁 — RRPG 원거리 공격력 2.5.'
+    })
+    // 필요 레벨 오름차순 → 직업 순 → 이름 순
+    for (var a = 1; a < WEAPONS.length; a++) {
+      var cur = WEAPONS[a]
+      var b = a - 1
+      while (b >= 0 && weaponBefore(cur, WEAPONS[b])) {
+        WEAPONS[b + 1] = WEAPONS[b]
+        b--
+      }
+      WEAPONS[b + 1] = cur
+    }
+  })()
+  function weaponBefore(x, y) {
+    if (x.reqLevel !== y.reqLevel) return x.reqLevel < y.reqLevel
+    var jx = jobRank(x.job), jy = jobRank(y.job)
+    if (jx !== jy) return jx < jy
+    return String(x.name) < String(y.name)
+  }
+
+  // ── 갑옷 목록 (직업 전용 방어구 16종) ─────────────────────────────
+  var ARMORS = []
+  ;(function buildArmors() {
+    var J = (typeof global !== 'undefined' && global) ? global.RpgJob : null
+    if (!J || !J.JOBS) return
+    for (var i = 0; i < J.JOBS.length; i++) {
+      var job = J.JOBS[i]
+      var total = 0
+      for (var s0 = 0; s0 < 4; s0++) total += Number(job.armor[s0]) || 0
+      for (var slot = 1; slot <= 4; slot++) {
+        var id = String(job.gear[slot] || '')
+        if (!id) continue
+        var def = Number(job.armor[slot - 1]) || 1
+        var rarity = def >= 3 ? 'rare' : (def >= 2 ? 'uncommon' : 'common')
+        ARMORS.push({
+          shop: 'armor', id: id, name: String(job.gearNames[slot] || id), job: String(job.id),
+          jobLabel: JOB_LABEL[job.id] || String(job.label || job.id),
+          slot: String(slot), slotLabel: SLOT_LABELS[slot - 1], def: def, setDef: total,
+          rarity: rarity, price: ARMOR_PRICE_BY_DEF[String(def)] || 18000, qtyMax: 1,
+          badge: SLOT_LABELS[slot - 1],
+          flavor: (JOB_LABEL[job.id] || job.id) + '가 RRPG에서 입을 때만 방어력 +' + def + ' (4부위 세트 합계 ' + total + ').'
+        })
+      }
+    }
+  })()
+
+  // ── 잡화 목록 (포션 8종 + 초기화권 4종) ───────────────────────────
+  var GENERAL = []
+  ;(function buildGeneral() {
+    var P = (typeof global !== 'undefined' && global) ? global.RpgPotion : null
+    var i
+    if (P && P.POTIONS) {
+      for (i = 0; i < P.POTIONS.length; i++) {
+        var p = P.POTIONS[i]
+        if (!p || !p.id) continue
+        var price = POTION_PRICE[p.id]
+        if (price === undefined) price = 120
+        GENERAL.push({
+          shop: 'general', id: String(p.id), name: String(p.name || p.id), cat: 'potion',
+          catLabel: '포션', subLabel: (typeof P.catLabel === 'function') ? String(P.catLabel(p.cat) || '') : '',
+          rarity: String(p.tier || 'common'), price: price, qtyMax: MAX_QTY,
+          badge: POTION_BADGE[p.cat] || '포션',
+          effectText: (typeof P.effectText === 'function') ? String(P.effectText(p) || '') : '',
+          cooldownSec: Number(p.cooldownSec) || 0,
+          flavor: String(p.desc || '') + ' RRPG 차원에서만 사용할 수 있습니다.'
+        })
+      }
+    }
+    for (i = 0; i < TICKET_INFO.length; i++) {
+      var t = TICKET_INFO[i]
+      GENERAL.push({
+        shop: 'general', id: t.id, name: t.name, cat: 'ticket', catLabel: '초기화권', subLabel: '초기화권',
+        rarity: t.rarity, price: TICKET_PRICE[t.id] || 0, qtyMax: MAX_QTY, badge: '초기화',
+        flavor: t.flavor
+      })
+    }
+  })()
+
+  var CATALOG = { weapon: WEAPONS, armor: ARMORS, general: GENERAL }
+  var BY_ID = { weapon: {}, armor: {}, general: {} }
+  ;(function indexCatalog() {
+    var keys = ['weapon', 'armor', 'general']
+    for (var ki = 0; ki < keys.length; ki++) {
+      var k = keys[ki]
+      var list = CATALOG[k]
+      for (var i = 0; i < list.length; i++) BY_ID[k][list[i].id] = list[i]
+    }
+  })()
+
+  // ── 조회 · 정렬 · 가격 ───────────────────────────────────────────
+  function shopOf(key) {
+    var k = String(key || '')
+    for (var i = 0; i < SHOPS.length; i++) if (SHOPS[i].key === k) return SHOPS[i]
+    return null
+  }
+  function catalogOf(shopKey) { return CATALOG[String(shopKey || '')] || [] }
+  function findItem(shopKey, itemId) {
+    var m = BY_ID[String(shopKey || '')]
+    if (!m) return null
+    return m[String(itemId || '')] || null
+  }
+  // 필터 — tab: 직업(또는 잡화 분류) · part: 갑옷 부위(1~4)
+  function filterEntries(shopKey, tab, part) {
+    var list = catalogOf(shopKey)
+    var out = []
+    var t = String(tab || 'all')
+    var p = String(part || 'all')
+    for (var i = 0; i < list.length; i++) {
+      var e = list[i]
+      if (t !== 'all') {
+        if (shopKey === 'general') { if (e.cat !== t) continue }
+        else if (e.job !== t) continue
+      }
+      if (shopKey === 'armor' && p !== 'all' && e.slot !== p) continue
+      out.push(e)
+    }
+    return out
+  }
+
+  function reqLevelOf(e) {
+    try {
+      var W = (typeof global !== 'undefined' && global) ? global.RpgWeapon : null
+      if (W && typeof W.reqLevelOf === 'function') {
+        var n = Number(W.reqLevelOf(e.id))
+        if (n > 0) return Math.floor(n)
+      }
+    } catch (err) {}
+    return Number(e.reqLevel) || 1
+  }
+  function atkInfo(e) {
+    try {
+      var G = (typeof global !== 'undefined' && global) ? global.RpgGearStats : null
+      if (G) {
+        if (e.ranged && typeof G.rangedBaseOf === 'function') {
+          var rv = Number(G.rangedBaseOf(e.id))
+          if (rv > 0) return { ranged: true, value: rv }
+        }
+        if (typeof G.weaponAttack === 'function') {
+          var av = Number(G.weaponAttack(e.id))
+          if (av > 1 || !(Number(e.atk) > 1)) return { ranged: false, value: av > 0 ? av : 1 }
+        }
+      }
+    } catch (err2) {}
+    return { ranged: !!e.ranged, value: Number(e.atk) || 1 }
+  }
+  function speedOf(e) {
+    try {
+      var G2 = (typeof global !== 'undefined' && global) ? global.RpgGearStats : null
+      if (G2 && typeof G2.attackSpeedOf === 'function') {
+        var v = Number(G2.attackSpeedOf(e.id))
+        if (v > 0) return v
+      }
+    } catch (err3) {}
+    return Number(e.spd) || 0
+  }
+  function numText(v) {
+    var n = Number(v)
+    if (!isFinite(n)) return '0'
+    if (n === Math.floor(n)) return String(n)
+    return String(Math.round(n * 100) / 100)
+  }
+  // 무기 수치 — 정수도 소수점 한 자리로 ('5.0' · '1.0회/초')
+  function statText(v) {
+    var n = Math.round(Number(v) * 100) / 100
+    if (!isFinite(n)) return '0.0'
+    var s = String(n)
+    if (s.indexOf('.') < 0) s += '.0'
+    return s
+  }
+
+  // 툴팁용 상세 — 이름 · 한 줄 태그 · 능력치 줄들 · 설명 · 가격
+  function detail(e) {
+    var out = { name: '', rarity: 'common', rarityLabel: '일반', tag: '', stats: [], desc: '', price: 0, maxQty: 1 }
+    if (!e) return out
+    out.name = String(e.name || '')
+    out.rarity = e.rarity || 'common'
+    out.rarityLabel = RARITY_LABEL[e.rarity] || '일반'
+    out.desc = String(e.flavor || '')
+    out.price = Number(e.price) || 0
+    out.maxQty = Number(e.qtyMax) || 1
+    if (e.shop === 'weapon') {
+      var lv = reqLevelOf(e)
+      out.tag = (JOB_LABEL[e.job] || e.jobLabel || '') + ' 전용 · Lv.' + lv + (lv > 1 ? ' 이상' : '')
+      var a = atkInfo(e)
+      out.stats.push((a.ranged ? '원거리 공격력 ' : '공격력 ') + statText(a.value))
+      if (!a.ranged) {
+        var sp = speedOf(e)
+        if (sp > 0) out.stats.push('공격 속도 ' + statText(sp) + '회/초')
+      }
+      out.stats.push(out.rarityLabel + ' ' + (RARITY_STARS[e.rarity] || ''))
+    } else if (e.shop === 'armor') {
+      out.tag = (JOB_LABEL[e.job] || e.jobLabel || '') + ' 전용 · ' + e.slotLabel
+      out.stats.push('방어력 +' + numText(e.def))
+      out.stats.push(out.rarityLabel + ' · ' + (JOB_LABEL[e.job] || e.jobLabel || '') + ' 세트 합계 ' + numText(e.setDef))
+    } else if (e.cat === 'potion') {
+      out.tag = (e.subLabel || '포션') + ' · ' + out.rarityLabel
+      if (e.effectText) out.stats.push(e.effectText)
+      if (e.cooldownSec > 0) out.stats.push('쿨타임 ' + numText(e.cooldownSec) + '초 (' + (e.subLabel || '포션') + ' 공용)')
+    } else {
+      out.tag = '초기화권 · ' + out.rarityLabel
+    }
+    return out
+  }
+
+  // ── 금액 표기 ────────────────────────────────────────────────────
+  function format(n) {
+    var W = (typeof global !== 'undefined' && global) ? global.RaksWallet : null
+    if (W && typeof W.format === 'function') { try { return String(W.format(n)) } catch (e) {} }
+    var v = Math.floor(Number(n) || 0)
+    var s = String(v)
+    var out = ''
+    var cnt = 0
+    for (var i = s.length - 1; i >= 0; i--) {
+      out = s.charAt(i) + out
+      cnt++
+      if (cnt % 3 === 0 && i > 0) out = ',' + out
+    }
+    return out
+  }
+  function won(n) { return format(n) + '원' }
+
+  var srv = {}   // RpgShop_Server_v1.js 가 채운다
+  var cli = {}   // RpgShop_Client_v1.js 가 채운다
+
+  return {
+    VERSION: VERSION,
+    DIM: DIM,
+    CH: CH,
+    RANGE: RANGE,
+    MAX_QTY: MAX_QTY,
+    QTY_STEPS: QTY_STEPS,
+    SHOPS: SHOPS,
+    JOB_ORDER: JOB_ORDER,
+    JOB_LABEL: JOB_LABEL,
+    SLOT_LABELS: SLOT_LABELS,
+    RARITY_LABEL: RARITY_LABEL,
+    RARITY_STARS: RARITY_STARS,
+    WEAPON_PRICE_BY_LEVEL: WEAPON_PRICE_BY_LEVEL,
+    ARMOR_PRICE_BY_DEF: ARMOR_PRICE_BY_DEF,
+    POTION_PRICE: POTION_PRICE,
+    TICKET_PRICE: TICKET_PRICE,
+    CATALOG: CATALOG,
+    shopOf: shopOf,
+    catalogOf: catalogOf,
+    findItem: findItem,
+    filterEntries: filterEntries,
+    reqLevelOf: reqLevelOf,
+    atkInfo: atkInfo,
+    speedOf: speedOf,
+    detail: detail,
+    format: format,
+    won: won,
+    srv: srv,
+    cli: cli
+  }
+})()

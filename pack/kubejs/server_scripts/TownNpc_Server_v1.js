@@ -10,9 +10,9 @@
 //        · 역할이 없으면 그 자리에 소환한다. 역할을 알 수 없는 town_npc 는 정리한다.
 //      트리거: 5초마다(플레이어가 RRPG 차원에 있을 때) · 서버 부팅 10초 뒤 1회 · 접속 시 1회.
 //   2) 우클릭 연결 — ItemEvents.entityInteracted 로 raks_mobs:town_npc 를 찾아 역할별 UI 를 연다.
-//        weapon   → ShopShared.srv.openNpcShop(player, 'weapon')       (무기 상점 · 무기 탭)
-//        armor    → ShopShared.srv.openNpcShop(player, 'armor')        (갑옷 상점 · 갑옷 탭)
-//        general  → ShopShared.srv.openNpcShop(player, 'general')      (포션 + 초기화권 4종)
+//        weapon   → RpgShop.srv.openShop(player, 'weapon')             (RRPG 전용 상점 · 직업 무기)
+//        armor    → RpgShop.srv.openShop(player, 'armor')              (RRPG 전용 상점 · 직업 방어구)
+//        general  → RpgShop.srv.openShop(player, 'general')            (RRPG 전용 상점 · 포션 + 초기화권 4종)
 //        smith    → 채널 'townnpc:smith_ui' → 클라 대화 카드([강화] · [각인])
 //        appraise → ForgeCore.openAppraiseNpc(player)                  (감정사 NPC 세션 · 유료 감정)
 //        advance  → 채널 'menu:open' { kind: 'advance' }               (전직 8종 창 · Lv.20+1보스 해금)
@@ -320,13 +320,14 @@
 
   // ── 우클릭 → 역할별 UI ─────────────────────────────────────────
   var lastTouch = {}
+  // 2026-12-24: 모험가 마을 상인 3명은 생활 상점(Shop_*)이 아니라 RRPG 전용 상점(RpgShop_*)을 연다.
   function openShop(player, shopKey) {
-    var SS = null
-    try { SS = global.ShopShared } catch (e0) { SS = null }
-    if (SS && SS.srv && typeof SS.srv.openNpcShop === 'function') {
-      try { SS.srv.openNpcShop(player, shopKey); return true } catch (e1) { warnOnce('openShop', e1) }
+    var RS = null
+    try { RS = global.RpgShop } catch (e0) { RS = null }
+    if (RS && RS.srv && typeof RS.srv.openShop === 'function') {
+      try { RS.srv.openShop(player, shopKey); return true } catch (e1) { warnOnce('openShop', e1) }
     }
-    tell(player, '§e[상점] 상점 모듈을 찾지 못했어요. 잠시 후 다시 시도해 주세요.')
+    tell(player, '§e[상점] RRPG 상점 모듈을 찾지 못했어요. 잠시 후 다시 시도해 주세요.')
     return false
   }
   function openForgeCore(method, player) {
