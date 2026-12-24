@@ -176,7 +176,7 @@ global.RpgBossSpore = (function () {
     weapon: {
       id: 'kubejs:mycelia_halberd', base: 'mycelia_halberd', job: 'warrior', kind: 'sword',
       rarity: 'epic', name: '균사왕의 도끼창', en: "Mycelia King's Halberd", element: '균사체',
-      atk: 9.2, spd: 1.5, dur: 1900, poisonChance: 0.15, poisonTicks: 80,
+      atk: 9.2, spd: 1.25, dur: 1900, poisonChance: 0.15, poisonTicks: 80,
       tip: '전사 전용 · ★★★★★ · 균사체\n15% 확률로 독 I 4초 · 균사체 포자 군주가 남긴 전설의 도끼창.'
     },
     ring: {

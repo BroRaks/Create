@@ -159,11 +159,15 @@ global.RpgGearStats = (function () {
   }
 
   // 직업 Lv.1 기본 무기의 공격 속도(총합 · 플레이어 기본 4 포함)
+  //   2026-12-24 공격 속도 밸런스: 무기군별 목표 구간(회/초)에 맞춰 조정 — 아래 ATTACK_CLASS_BANDS
+  //     전사 검(대검) 0.9회/초(1150ms) · 도적 단검(단검/쌍도) 2.2(500ms) · 법사 지팡이 1.4(750ms) · 도사 부적검(한손검) 1.6(650ms)
   var JOB_WEAPON_SPEED = {
-    'kubejs:warrior_sword': 1.6,
+    'kubejs:warrior_sword': 0.9,
     'kubejs:rogue_dagger': 2.2,
-    'kubejs:mage_staff': 4.0,
-    'kubejs:shaman_talisman': 4.0,
+    'kubejs:mage_staff': 1.4,
+    'kubejs:shaman_talisman': 1.6,
+    // 보스 보상 도끼창(창/도끼창 1.2~1.4회/초 · RpgBossSpore_Shared 의 spd 1.25 와 같은 값) — 병합 전에도 표에서 읽히게
+    'kubejs:mycelia_halberd': 1.25,
     // 궁수 기본 활 — RRPG 연사 간격은 RpgBowSpeed 표(500ms · 표준 활)가 정한다. 여기 값은 바닐라 활과 같은 4.0
     'kubejs:archer_bow': 4.0
   }
@@ -180,8 +184,69 @@ global.RpgGearStats = (function () {
     'minecraft:golden_shovel': 1.0, 'minecraft:diamond_shovel': 1.0, 'minecraft:netherite_shovel': 1.0,
     'minecraft:wooden_hoe': 1.0, 'minecraft:stone_hoe': 2.0, 'minecraft:iron_hoe': 3.0,
     'minecraft:golden_hoe': 1.0, 'minecraft:diamond_hoe': 4.0, 'minecraft:netherite_hoe': 4.0,
-    'minecraft:trident': 1.1, 'minecraft:mace': 0.6,
+    'minecraft:trident': 1.25, 'minecraft:mace': 1.0,
     'minecraft:bow': 4.0, 'minecraft:crossbow': 4.0
+  }
+
+  // ── 무기군별 공격 속도 목표 구간 (2026-12-24 공속 밸런스 · 형락님 지정) ──────────
+  //   [최소, 최대] 회/초 — 툴팁에 표기되는 attack_speed(RpgGearStats.attackSpeedOf)와 쿨다운(1000/attackSpeed ms)이 1:1
+  //   · 단검/쌍도 2.0~2.4회/초 (420~500ms) — 빠른 연타
+  //   · 한손검     1.5~1.7회/초 (590~670ms) — 표준 균형  (바닐라 검 6종·부적검·검방)
+  //   · 창/도끼창  1.2~1.4회/초 (710~830ms) — 긴 리치
+  //   · 지팡이     1.3~1.5회/초 (670~770ms) — 마법 궤적
+  //   · 둔기/망치  0.95~1.1회/초 (910~1050ms) — 묵직한 타격
+  //   · 대검       0.80~0.95회/초 (1050~1250ms) — 넓은 범위·압도적 한 방 (kubejs:warrior_sword)
+  var ATTACK_CLASS_BANDS = {
+    dagger: [2.0, 2.4],
+    sword: [1.5, 1.7],
+    spear: [1.2, 1.4],
+    staff: [1.3, 1.5],
+    mace: [0.95, 1.1],
+    greatsword: [0.80, 0.95]
+  }
+  var ATTACK_TICK_MS = 50
+  var ATTACK_INTERVAL_FALLBACK_MS = 650
+
+  // 아이템 ID → 근접 무기군 키 (대검·한손검·단검·창·둔기·지팡이 · RpgWeaponFx_Server.cmWeaponClass 와 같은 규칙)
+  function attackClassOf(itemId) {
+    var id = normId(itemId).toLowerCase()
+    if (!id) return ''
+    if (id === 'kubejs:warrior_sword') return 'greatsword'
+    if (id === 'kubejs:rogue_dagger') return 'dagger'
+    if (id === 'kubejs:mage_staff' || id === 'kubejs:shaman_talisman') return (id === 'kubejs:mage_staff') ? 'staff' : 'sword'
+    if (id === 'kubejs:mycelia_halberd') return 'spear'
+    if (id === 'minecraft:mace') return 'mace'
+    if (id === 'minecraft:trident') return 'spear'
+    if (id.indexOf('minecraft:') === 0) {
+      var vp = id.substring('minecraft:'.length)
+      if (vp === 'shield') return 'sword'
+      if (vp.substring(vp.length - 6) === '_sword') return 'sword'
+      if (vp === 'bow' || vp === 'crossbow') return ''
+      return ''
+    }
+    var cw = customWeaponOf(id)
+    if (cw) {
+      var kind = String(cw.kind || '')
+      if (kind === 'dagger') return 'dagger'
+      if (kind === 'talisman') return 'sword'
+      if (kind === 'staff' || kind === 'tome' || kind === 'charm' || kind === 'fan' || kind === 'beads' || kind === 'bell' || kind === 'rod' || kind === 'gohei') return 'staff'
+    }
+    return ''
+  }
+
+  // 근접 평타 쿨다운(ms) — 툴팁 공격 속도(attackSpeedOf)와 1:1 · 1000 / attackSpeed 를 50ms(1틱) 경계로 올림.
+  //   바닐라 공격 충전(20/attackSpeed 틱)과 같은 틱에 맞춰지므로 쿨다운이 차는 순간 항상 100% 풀 피해가 들어간다.
+  function attackIntervalMs(itemId, measuredSpeed) {
+    var sp = attackSpeedOf(itemId, measuredSpeed)
+    if (!(sp > 0)) return 0
+    return Math.ceil((1000 / sp) / ATTACK_TICK_MS) * ATTACK_TICK_MS
+  }
+
+  // 초당 실효 공격 횟수(쿨다운 기준) — QA·밸런스 표용
+  function attackRateOf(itemId, measuredSpeed) {
+    var ms = attackIntervalMs(itemId, measuredSpeed)
+    if (!(ms > 0)) return 0
+    return Math.round((1000 / ms) * 100) / 100
   }
 
   // 원거리 무기 RRPG 기본치(플레이어 기본 1 포함) — 바닐라 3종 (2026-12-22 하향)
@@ -523,6 +588,12 @@ global.RpgGearStats = (function () {
     JOB_WEAPON_ATK: JOB_WEAPON_ATK,
     JOB_WEAPON_SPEED: JOB_WEAPON_SPEED,
     VANILLA_ATTACK_SPEED: VANILLA_ATTACK_SPEED,
+    ATTACK_CLASS_BANDS: ATTACK_CLASS_BANDS,
+    ATTACK_TICK_MS: ATTACK_TICK_MS,
+    ATTACK_INTERVAL_FALLBACK_MS: ATTACK_INTERVAL_FALLBACK_MS,
+    attackClassOf: attackClassOf,
+    attackIntervalMs: attackIntervalMs,
+    attackRateOf: attackRateOf,
     attackSpeedOf: attackSpeedOf,
     RANGED_BASE: RANGED_BASE,
     VANILLA_RRPG_ARMOR: VANILLA_RRPG_ARMOR,

@@ -396,6 +396,8 @@ global.RpgJob = (function () {
             // 2026-12-24 단일 공격력 — RpgGearStats.JOB_WEAPON_ATK 3.4 에 맞춘다(총합 = 3 + baseline)
             b = event.create(id, 'sword')
             try { b.attackDamageBaseline(0.4) } catch (eAtk) {}
+            // 2026-12-24 공속 밸런스: 전사 검(대검) 0.9회/초(1150ms) — 기본 검 4 + (-3.1) = 0.9
+            try { b.speedBaseline(-3.1) } catch (eSpdW) {}
             try { b.maxDamage(400) } catch (eDur) {}
           } else if (slot === 0 && job.id === 'rogue') {
             // 2026-12-24 단일 공격력 — RpgGearStats.JOB_WEAPON_ATK 2.6 · 공격 속도 2.2

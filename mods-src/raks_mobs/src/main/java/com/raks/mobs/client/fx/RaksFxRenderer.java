@@ -169,7 +169,7 @@ public final class RaksFxRenderer {
      *  · 모든 레이어는 원형 알파 페이드가 구워진 텍스처 → 모서리 잘림 0%.
      *  · 회전은 UV 가 아니라 정점(기하)을 돌린다 → 텍스처 clamp 번짐 없음.
      *  · 레이어를 카메라→포탈 방향(법선)으로 앞뒤 오프셋 → 시점을 움직이면 패럴랙스가 생긴다.
-     *  · 볼텍스 하단을 y+2.12 로 띄워(y+2 소울 등불 기둥 위) 기둥과 겹치지 않게 하고
+     *  · 볼텍스 하단을 y+2.35 로 띄워(y+2 소울 등불 기둥 위) 기둥과 겹치지 않게 하고
      *    바닥 마법진과 볼텍스 사이는 상승 빛기둥(portal_column)으로 잇는다.
      */
     private static void drawPortal(MultiBufferSource.BufferSource bs, Matrix4f m, RaksFx.Portal p,
@@ -181,7 +181,7 @@ public final class RaksFxRenderer {
         float vHalf = Math.max(0.85F, h * 0.5F - 0.15F);
         // 입구 포탈(boss_pad)만 소울 등불 기둥(발 y+1 · y+2) 위로 띄워 관통 0 — 퇴장 포탈은 바닥에 붙입니다.
         boolean pillarPad = "boss_pad".equals(p.id);
-        float lift = pillarPad ? 2.12F : 0.35F;
+        float lift = pillarPad ? 2.35F : 0.35F;
         float bottom = py + lift;
         float cy = bottom + vHalf;
 
@@ -274,6 +274,11 @@ public final class RaksFxRenderer {
 
     private static float frac(float v) {
         return v - (float) Math.floor(v);
+    }
+
+    private static float sstep(float e0, float e1, float x) {
+        float k = Math.max(0F, Math.min(1F, (x - e0) / (e1 - e0)));
+        return k * k * (3F - 2F * k);
     }
 
     /** 바닥(수평) 원판 — 기하를 rot 만큼 회전(UV 는 0..1 고정 → 텍스처 clamp 번짐 없음), 4정점. */
@@ -576,9 +581,9 @@ public final class RaksFxRenderer {
             if (dir < 0) { float tmp = tu0; tu0 = 1F - tu1; tu1 = 1F - tmp; }
             tu0 = Math.max(0F, Math.min(1F, tu0));
             tu1 = Math.max(0F, Math.min(1F, tu1));
-            // 꼬리(u→0) 페이드 · 리딩 엣지(u→1) 가산
-            float w0 = tailMin + (1F - tailMin) * u0;
-            float w1 = tailMin + (1F - tailMin) * u1;
+            // 꼬리(u→0) 페이드 · 리딩 엣지(u→1) 가산, 끝단은 칼끝처럼 부드럽게 감쇠
+            float w0 = (tailMin + (1F - tailMin) * u0) * (1F - 0.62F * sstep(0.86F, 1.0F, u0));
+            float w1 = (tailMin + (1F - tailMin) * u1) * (1F - 0.62F * sstep(0.86F, 1.0F, u1));
             int a0 = (int) (fade * alphaMul * w0 * 255F);
             int a1 = (int) (fade * alphaMul * w1 * 255F);
             // 평면 내 방향 (위' = up 축, 오른쪽' = right 축)

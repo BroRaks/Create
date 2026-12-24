@@ -55,6 +55,9 @@
   var SWING_CD_MS = 180
   var HIT_CD_MS = 220
   var COMBO_RESET_MS = 1100
+  // 2026-12-24 공속 쿨다운 — 툴팁 공격 속도(RpgGearStats.attackSpeedOf)와 1:1 · 1000/attackSpeed ms(50ms 틱 정렬)
+  var DEFAULT_ATTACK_INTERVAL_MS = 650
+  var ATTACK_TICK_MS = 50
   var VFX_RADIUS = 24
   // 시선 상하각(pitch) 반영 — 전방 거리(fwd)에 비례해 아크/찌르기 높이를 기울이는 배율
   var PITCH_TILT = 0.85
@@ -69,6 +72,116 @@
   var SEED = 4242
   var RNG = 987654321
   var WARNED = {}
+
+  // ── 공속 쿨다운 · 공격 속성 보정 (2026-12-24) ───────────────────
+  //   · 쿨다운(ms) = 1000 / attackSpeed(툴팁 표기 값) — RpgGearStats.attackIntervalMs 와 같은 식(50ms 틱 정렬).
+  //   · 광클/홀드해도 이 간격이 차기 전에는 다음 스윙(참격 FX·콤보)·타격(피해)이 절대 발동하지 않는다.
+  //     클라(RpgWeaponFx_Client_v1.js)가 InteractionKeyMappingTriggered 취소로 1차 차단하고,
+  //     서버(RpgWeaponFx_Server_v1.js)가 패킷 폴백 경로(fireSwing)와 AttackEntityEvent 취소로 2차 차단한다.
+  //   · 간격이 차면 그 순간 풀 스윙(참격 FX + 1인칭 모션)과 100% 풀 피해가 함께 들어간다.
+  //   · 바닐라 ATTACK_SPEED 속성이 표 값보다 느린 무기(철퇴 0.6→1.0 · 삼지창 1.1→1.25)는
+  //     raks:rpg_aspd 모디파이어로 속성을 툴팁 값까지 올려, 바닐라 공격 충전(20/attackSpeed 틱)이
+  //     쿨다운과 같은 시점에 차서 피해가 깎이지 않게 한다(빠른 경우엔 내리지 않는다).
+  function gsShared() {
+    try { if (typeof global !== 'undefined' && global && global.RpgGearStats) return global.RpgGearStats } catch (e0) {}
+    return null
+  }
+  function attackSpeedOfItem(itemId) {
+    if (!itemId) return 0
+    var G = gsShared()
+    try {
+      if (G && typeof G.attackSpeedOf === 'function') {
+        var v = Number(G.attackSpeedOf(itemId, null)) || 0
+        if (v > 0) return v
+      }
+    } catch (e1) {}
+    return 0
+  }
+  function attackIntervalOfItem(itemId) {
+    if (!itemId) return 0
+    var G = gsShared()
+    try {
+      if (G && typeof G.attackIntervalMs === 'function') {
+        var v = Number(G.attackIntervalMs(itemId, null)) || 0
+        if (v > 0) return v
+      }
+    } catch (e1) {}
+    var sp = attackSpeedOfItem(itemId)
+    if (sp > 0) return Math.ceil((1000 / sp) / ATTACK_TICK_MS) * ATTACK_TICK_MS
+    return 0
+  }
+  /** 근접 평타 쿨다운 대상 — 활·석궁(원거리)·비무기(도구 등)는 제외. */
+  function meleeCooldownStyle(p) {
+    var st = 0
+    try { st = cmStyleOf(p) } catch (e0) { st = 0 }
+    if (st === 0 || st === 12) return 0
+    return st
+  }
+  function meleeIntervalMs(p, itemId) {
+    if (!meleeCooldownStyle(p)) return SWING_CD_MS
+    var iv = attackIntervalOfItem(itemId)
+    if (iv > 0) return iv
+    return DEFAULT_ATTACK_INTERVAL_MS
+  }
+  var AttributesCls = loadClass('net.minecraft.world.entity.ai.attributes.Attributes')
+  var OperationCls = loadClass('net.minecraft.world.entity.ai.attributes.AttributeModifier$Operation')
+  var ResourceLocationCls = loadClass('net.minecraft.resources.ResourceLocation')
+  var OP_ADD = OperationCls ? OperationCls.ADD_VALUE : null
+  var SPD_MOD_RL = null
+  try {
+    if (ResourceLocationCls) SPD_MOD_RL = ResourceLocationCls.parse('raks:rpg_aspd')
+  } catch (eRl1) {
+    try { if (ResourceLocationCls) SPD_MOD_RL = ResourceLocationCls.fromNamespaceAndPath('raks', 'rpg_aspd') } catch (eRl2) {}
+  }
+  var SPD_MOD_STATE = {}
+
+  function clearAttackSpeedMod(p) {
+    var uid = ''
+    try { uid = uuidStr(p) } catch (e0) {}
+    if (!uid || !SPD_MOD_STATE[uid]) return
+    delete SPD_MOD_STATE[uid]
+    try {
+      if (!AttributesCls || !SPD_MOD_RL) return
+      var inst = p.getAttribute(AttributesCls.ATTACK_SPEED)
+      if (inst) inst.removeModifier(SPD_MOD_RL)
+    } catch (e1) {}
+  }
+
+  function enforceAttackSpeed(p, itemId) {
+    try {
+      if (!AttributesCls || !OP_ADD || !SPD_MOD_RL) return
+      var uid = uuidStr(p)
+      if (!uid) return
+      var holder = AttributesCls.ATTACK_SPEED
+      if (!holder) return
+      var inst = null
+      try { inst = p.getAttribute(holder) } catch (e0) { inst = null }
+      if (!inst) return
+      var cur = Number(inst.getValue())
+      if (!isFinite(cur)) return
+      var prev = SPD_MOD_STATE[uid]
+      var prevAmt = prev ? Number(prev.amount) || 0 : 0
+      var base = cur - prevAmt
+      var target = meleeCooldownStyle(p) ? attackSpeedOfItem(itemId) : 0
+      var sig = (itemId || '') + '|' + (Math.round(base * 1000) / 1000) + '|' + target
+      if (prev && prev.sig === sig) return
+      var need = 0
+      if (target > 0 && base < target - 0.001) need = Math.round((target - base) * 1000) / 1000
+      try { inst.removeModifier(SPD_MOD_RL) } catch (eRem) {}
+      if (need > 0) {
+        var added = false
+        try {
+          var AM = loadClass('net.minecraft.world.entity.ai.attributes.AttributeModifier')
+          if (AM) { inst.addTransientModifier(new AM(SPD_MOD_RL, need, OP_ADD)); added = true }
+        } catch (e1) {}
+        if (!added) {
+          try { p.modifyAttribute(holder, SPD_MOD_RL, need, OP_ADD); added = true } catch (e2) {}
+        }
+        if (!added) need = 0
+      }
+      SPD_MOD_STATE[uid] = { sig: sig, amount: need }
+    } catch (e) { warnOnce('enforceAspd', e) }
+  }
 
   function warnOnce(key, err) {
     if (WARNED[key]) return
@@ -1145,7 +1258,7 @@
     if (!s) {
       s = {
         swinging: false, prevSwingTime: 0,
-        combo: 0, lastSwingAt: 0, lastWeaponId: '', lastStage: 0, lastHitAt: 0, lastDual: false,
+        combo: 0, lastSwingAt: 0, lastWeaponId: '', lastStage: 0, lastHitAt: 0, lastAttackAt: 0, lastDual: false,
         wasUsingBow: false, bowUseId: '', lastShotAt: 0
       }
       P_STATE[uid] = s
@@ -1185,7 +1298,8 @@
     if (!uid) return
     if (entityDimId(p) !== DIM) {
       var so = P_STATE[uid]
-      if (so) { so.swinging = false; so.prevSwingTime = 0; so.wasUsingBow = false; so.bowUseId = '' }
+      if (so) { so.swinging = false; so.prevSwingTime = 0; so.wasUsingBow = false; so.bowUseId = ''; so.lastAttackAt = 0 }
+      clearAttackSpeedMod(p)
       return
     }
     var st = stateOf(uid)
@@ -1204,6 +1318,7 @@
 
     var itemId = heldId(p)
     trackBowUse(p, st, itemId, now)
+    enforceAttackSpeed(p, itemId)
 
     if (!fresh || !itemId) return
     fireSwing(p, st, itemId, now)
@@ -1218,12 +1333,17 @@
   function fireSwing(p, st, itemId, now) {
     if (!itemId) return
     if (isBowId(itemId)) return
-    if (st.lastSwingAt && now - st.lastSwingAt < SWING_CD_MS) return
+    // 2026-12-24 공속 쿨다운 엄수 — 무기 공격 속도(1000/attackSpeed ms)가 차기 전에는 스윙·참격 FX·콤보 진행 모두 무시.
+    //   활·도구 등 비근접(meleeCooldownStyle=0)은 옛 180ms 가드(SWING_CD_MS)만 둔다.
+    var interval = meleeIntervalMs(p, itemId)
+    if (st.lastSwingAt && now - st.lastSwingAt < interval) return
     var theme0 = themeOf(p, itemId, '')
     var dual = isRogueDualWield(p, itemId, theme0)
     var comboLen = dual ? 4 : 3
     var stage = 0
-    if (st.lastSwingAt && now - st.lastSwingAt <= COMBO_RESET_MS && st.lastWeaponId === itemId && !!st.lastDual === !!dual) {
+    // 콤보 유지 창 — 무기 공속이 느린 대검(1150ms)도 콤보가 끊기지 않게 max(1100, 간격+450)
+    var comboWindow = Math.max(COMBO_RESET_MS, interval + 450)
+    if (st.lastSwingAt && now - st.lastSwingAt <= comboWindow && st.lastWeaponId === itemId && !!st.lastDual === !!dual) {
       stage = (st.combo + 1) % comboLen
     }
     st.combo = stage
@@ -1284,9 +1404,19 @@
     if (!uid) return
     var now = Date.now()
     var st = stateOf(uid)
-    if (st.lastHitAt && now - st.lastHitAt < HIT_CD_MS) return
-    st.lastHitAt = now
     var itemId = heldId(p)
+    // 2026-12-24 공속 쿨다운 엄수 — 간격이 차기 전의 광클 타격은 이벤트를 취소해 피해·적중 FX 모두 0
+    if (meleeCooldownStyle(p)) {
+      var interval = meleeIntervalMs(p, itemId)
+      if (st.lastAttackAt && now - st.lastAttackAt < interval) {
+        try { if (typeof event.setCanceled === 'function') event.setCanceled(true) } catch (eCancel) {}
+        return
+      }
+      st.lastAttackAt = now
+    } else if (st.lastHitAt && now - st.lastHitAt < HIT_CD_MS) {
+      return
+    }
+    st.lastHitAt = now
     var theme = themeOf(p, itemId, '')
     var stageHint = (st.lastSwingAt && now - st.lastSwingAt < 450) ? st.lastStage : 0
     try { emitHitRing(p, theme, target, stageHint, now) } catch (eH) { warnOnce('hit', eH) }
@@ -1355,6 +1485,11 @@
     SWING_CD_MS: SWING_CD_MS,
     HIT_CD_MS: HIT_CD_MS,
     COMBO_RESET_MS: COMBO_RESET_MS,
+    DEFAULT_ATTACK_INTERVAL_MS: DEFAULT_ATTACK_INTERVAL_MS,
+    ATTACK_TICK_MS: ATTACK_TICK_MS,
+    attackSpeedOf: attackSpeedOfItem,
+    attackIntervalOf: attackIntervalOfItem,
+    meleeIntervalMs: meleeIntervalMs,
     VFX_RADIUS: VFX_RADIUS,
     CH_PACKET: 'rpg:weapon_fx',
     swingFromPacket: function (p) { return onSwingPacket({ player: p }) },
