@@ -1013,8 +1013,12 @@
   var SCALE_K = 0.44        // (w/480)×0.44 — 1080p GUI 2/3/4 모두 같은 물리 크기
   var SLOT_D = 46           // 스킬 슬롯 한 칸(설계 단위)
   var SLOT_GAP_D = 7
-  var SLOT_TOP_D = 6
-  var KEY_TEXT_DY_D = 51.3  // 키캡 글자 윗선 — 슬롯 바로 아래
+  // 2026-12-24: 스킬 5칸을 아래 줄(체력바·HP 라벨) 바로 위 2~3px 간격으로 밀착 (형락님)
+  //   SLOT_TOP_D 6 → 18 · 키캡 글자 바닥 ≈ y0+71.7s · HP 라벨 윗선 = y0+77.7s → 간격 6 설계 ≈ 2~3px (배율 2/3/4)
+  var SLOT_TOP_D = 18
+  var SLOT_PAD_D = 7        // 스킬 타일 그림자 여백 (drawSkillSlot 의 pad 와 같음)
+  var HUD_TOP_D = SLOT_TOP_D - SLOT_PAD_D   // 11 — HUD 맨 윗줄(스킬 타일 그림자 상단)까지의 높이 (y0 기준)
+  var KEY_TEXT_DY_D = 45.3  // 키캡 글자 윗선 — 슬롯 상단 기준 (슬롯 바로 아래)
   var LEVEL_CX_D = 28
   var LEVEL_CY_D = 104
   var BAR_X_D = 64
@@ -1030,8 +1034,9 @@
 
   // 바닥 여백(논리 px) — drawHud · RpgMageCast · 채팅/액션바 lift 가 같은 식을 쓴다
   function hudPadB(s) { return Math.max(1, Math.round(PADB_D * s)) }
-  // 화면 바닥부터 HUD 맨 윗줄(스킬 타일 상단)까지의 높이
-  function hudTopLift(s) { return hudPadB(s) + Math.round(HUD_H_D * s) }
+  // 화면 바닥부터 HUD 맨 윗줄(스킬 타일 그림자 상단)까지의 높이
+  //   y0 = h − padB − round(HUD_H_D·s) · 그림자 상단 = y0 + round(HUD_TOP_D·s)
+  function hudTopLift(s) { return hudPadB(s) + Math.round(HUD_H_D * s) - Math.round(HUD_TOP_D * s) }
   // 바닐라 채팅 최하단(y = h - 40 + 8)이 HUD 위에서 끝나도록 HUD 높이 + 여유(10~12)
   function chatLiftFor(s) { return hudTopLift(s) + Math.max(10, Math.round(12 * s)) }
   // 바닐라 액션바(overlay_message) 텍스트 하단(y = h - 63)이 HUD 상단 + 6px 위에서 끝나게
@@ -1526,7 +1531,7 @@
     var accent = view.accent
     var ps = view.primed
     var primedId = (ps && ps.skill) ? String(ps.skill) : ''
-    var keyTop = sy + Math.round((KEY_TEXT_DY_D - SLOT_TOP_D) * s)
+    var keyTop = sy + Math.round(KEY_TEXT_DY_D * s)
     var keyMaxW = Math.max(4, ss + Math.round(6 * s))
     var i, sx, sk, rem, total, locked, cost, noMana, ready, isPrimed, keyLabel
     for (i = 0; i < count; i++) {
@@ -1722,11 +1727,19 @@
 
 
   // ══════════════════════════════════════════════════════════════
-  // 5) RRPG 핫바 잠금 — 바닐라 핫바 숨김 + 1번 칸(무기) 고정 + 키 3~9 무시 + 휠 차단
-  //    · RRPG(kubejs:rrpg) 에서만. 키 1/2 는 RpgPotionQuick_Client_v1.js 가 HP/MP 포션으로 가로챈다.
-  //    · 생활 월드에서는 아무것도 가로채지 않는다 — 바닐라 핫바·키·휠 100% 복구.
+  // 5) RRPG 핫바 잠금 — 바닐라 핫바 숨김 + 1번 칸(무기) 고정 + 키 1~9 소비 + 휠 차단 + Q 버리기 차단
+  //    · RRPG(kubejs:rrpg · kubejs:rrpg_boss) 에서만. 키 1/2 는 RpgPotionQuick_Client_v1.js 가 HP/MP 포션으로 가로챈다.
+  //    · 2026-12-24: InputEvent$Key 는 NeoForge 1.21.1 에서 취소 불가(ICancellableEvent 아님) →
+  //      키가 눌리면 바닐라 KeyboardHandler 가 KeyMapping.click 으로 대기열을 이미 채운 뒤 이 이벤트를 쏜다.
+  //      그래서 여기서 즉시 keyHotbarSlots[0..8] 클릭 대기열을 비우고(consumeClick · setDown false)
+  //      선택 슬롯을 0으로 고정한다 — 다음 tick 의 handleKeybinds 가 슬롯 1~9 를 잠깐 고르는 일이 없어
+  //      무기 교체 바빙(equip animation)·흔들림이 0% 다. 키 1/2 를 눌러도 포션만 마시고 무기는 안 바뀐다.
+  //    · Q(key.drop) 도 같은 방식으로 클릭 대기열을 비워 클라 단계에서 100% 막는다(서버 가드 이중 차단).
+  //    · 생활 월드에서는 아무것도 가로채지 않는다 — 바닐라 핫바·키·휠·Q 100% 복구.
   // ══════════════════════════════════════════════════════════════
-  var HOTBAR_IGNORE_KEYS = { 51: true, 52: true, 53: true, 54: true, 55: true, 56: true, 57: true }  // 숫자키 3~9
+  var HOTBAR_IGNORE_KEYS = {
+    49: true, 50: true, 51: true, 52: true, 53: true, 54: true, 55: true, 56: true, 57: true
+  }  // 숫자키 1~9 (포션 1/2 포함 — 슬롯 전환·무기 교체 모션 0%)
   var KEY_EVENT_CLS = 'net.neoforged.neoforge.client.event.InputEvent$Key'
   var SCROLL_EVENT_CLS = 'net.neoforged.neoforge.client.event.InputEvent$MouseScrollingEvent'
   function playerInventory() {
@@ -1793,17 +1806,37 @@
     if (!isRrpgClient()) return false
     return true
   }
+  // Q(key.drop) 키 매핑 — 기본 Q(GLFW 81). 사용자가 다른 키로 바꿨으면 KeyMapping.matches 로 잡는다.
+  function dropKeyMatches(key, scanCode) {
+    var km = null
+    try { km = mc.options.keyDrop } catch (e0) { km = null }
+    if (km) {
+      try { if (typeof km.matches === 'function') return !!km.matches(Number(key) || 0, Number(scanCode) || 0) } catch (e1) {}
+    }
+    return Number(key) === 81
+  }
+  function drainDropClicks() {
+    try {
+      var km = mc.options.keyDrop
+      if (!km) return
+      var n = 0
+      if (typeof km.consumeClick === 'function') { while (n < 8 && km.consumeClick()) n++ }
+      if (typeof km.setDown === 'function') km.setDown(false)
+    } catch (e0) {}
+  }
   function onHotbarKeyEvent(event) {
     try {
-      var key = 0, action = 0
+      var key = 0, scanCode = 0, action = 0
       try { key = Number(event.getKey()) } catch (e0) { key = Number(event.key) || 0 }
+      try { scanCode = Number(event.getScanCode()) } catch (eSC0) { scanCode = Number(event.scanCode) || 0 }
       try { action = Number(event.getAction()) } catch (e1) { action = Number(event.action) || 0 }
-      if (action !== 1) return
-      if (!HOTBAR_IGNORE_KEYS[key]) return
+      if (!HOTBAR_IGNORE_KEYS[key] && !dropKeyMatches(key, scanCode)) return
       if (!canLockHotbarNow()) return
       try { if (mc.screen != null) return } catch (eS) {}
+      // InputEvent$Key 는 취소 불가(NeoForge 1.21.1) — setCanceled 는 목/구버전 호환용으로만 시도
       try { if (typeof event.setCanceled === 'function') event.setCanceled(true) } catch (eC) {}
       drainHotbarKeyClicks()
+      drainDropClicks()
       forceSlotZero()
     } catch (e) { logOnce('hotbarkey', e) }
   }
@@ -1822,6 +1855,19 @@
       NativeEvents.onEvent(SCROLL_EVENT_CLS, function (event) { onMouseScrollEvent(event) })
     }
   } catch (eRegLock) { logOnce('lockReg', eRegLock) }
+  // tick 시작(NeoForge ClientTickEvent$Pre) — handleKeybinds 보다 먼저 대기열을 비워 한 프레임도 슬롯이 흔들리지 않게
+  try {
+    if (typeof NativeEvents !== 'undefined' && NativeEvents && typeof NativeEvents.onEvent === 'function') {
+      NativeEvents.onEvent('net.neoforged.neoforge.client.event.ClientTickEvent$Pre', function (event) {
+        try {
+          if (!canLockHotbarNow()) return
+          drainHotbarKeyClicks()
+          drainDropClicks()
+          forceSlotZero()
+        } catch (eTickPre) { logOnce('tickpre', eTickPre) }
+      })
+    }
+  } catch (eRegTickPre) { logOnce('tickpreReg', eRegTickPre) }
 
   function onClientTick() {
     try {
@@ -1832,8 +1878,9 @@
         hudSnap = null
         return
       }
-      // RRPG — 항상 1번 칸(무기) 고정 + 2~9 칸 클릭 대기열 비움
+      // RRPG — 항상 1번 칸(무기) 고정 + 1~9 칸 클릭 대기열 비움 + Q 버리기 클릭 대기열 비움
       drainHotbarKeyClicks()
+      drainDropClicks()
       forceSlotZero()
       // HP/MP/EXP/포션/스킬 스타일 등 상태 계산은 tick 에서만
       refreshHudSnap()
@@ -1845,5 +1892,5 @@
     }
   } catch (eRegTick) { console.error(TAG + ' ClientEvents.tick 등록 실패: ' + eRegTick) }
 
-  console.info(TAG + '클라 v1 준비 완료 (RRPG 전용 바닐라 HUD 6종 숨김[+핫바] · 5번 울트라 미니멀 클린 HUD — 하단 정중앙 납작 2단[설계 560×132 · 노 프레임 드롭 섀도우] · 위 줄 떠 있는 스킬 5칸[아이콘 타일·키캡 글자·쿨타임·잠금·프라이밍] · 아래 줄 Lv(아이콘 없음)·얇은 HP/MP/EXP 직선 바·[1] HP/[2] MP 떠 있는 포션 · 핫바 1번칸 고정·키3~9 무시·휠 차단·채팅/액션바 HUD 위로 · 생활 월드 기본 UI 복귀)')
+  console.info(TAG + '클라 v1 준비 완료 (RRPG 전용 바닐라 HUD 6종 숨김[+핫바] · 5번 울트라 미니멀 클린 HUD — 하단 정중앙 납작 2단[설계 560×132 · 노 프레임 드롭 섀도우] · 위 줄 떠 있는 스킬 5칸[체력바 바로 위 2~3px 밀착 · 아이콘 타일·키캡 글자·쿨타임·잠금·프라이밍] · 아래 줄 Lv(아이콘 없음)·얇은 HP/MP/EXP 직선 바·[1] HP/[2] MP 떠 있는 포션 · 핫바 1번칸 고정·키1~9 소비(무기 교체 모션 0%)·휠 차단·Q 버리기 차단·채팅/액션바 HUD 위로 · 생활 월드 기본 UI 복귀)')
 })()

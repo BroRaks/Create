@@ -68,12 +68,25 @@ global.RpgLevel = (function () {
   }
 
   // ── 플레이어 경험치 곡선 ────────────────────────────────────────
-  // 다음 레벨까지 필요 경험치: Lv.1→2 = 80 · Lv.9→10 = 576 · Lv.19→20 = 1,916
+  // 2026-12-24 형락님: "렙업도 지금보다 힘들게" — RPG 답게 상향
+  //   기존: 80 + n×30 + n²×4 (n = 레벨−1)
+  //   새 배율: 초반(Lv.1~4) ×1.35~1.50 · 중반(Lv.5~19) ×2.50~2.90 (선형 증가)
+  //            Lv.20+ 는 ×2.90 에서 레벨당 1.5%씩 완만한 지수 증가(과하게 불가능하지 않게)
+  //   예) Lv.1→2 80→108 · Lv.5→6 264→660 · Lv.10→11 674→1,781 · Lv.15→16 1,284→3,577
+  //       Lv.20→21 2,094→6,073 · Lv.30→31 4,314→14,519 · Lv.50→51 11,154→50,560
+  //   구간 합계: 1→5 ×1.44 · 5→10 ×2.57 · 10→15 ×2.71 · 15→20 ×2.85 · 20→30 ×3.13
+  function levelingMult(lv) {
+    var n = Math.max(0, Math.floor(Number(lv) || 1) - 1)
+    if (n <= 3) return 1.35 + 0.05 * n                       // Lv.1~4: 1.35 → 1.50
+    if (n <= 18) return 2.50 + (n - 4) * (0.40 / 14)         // Lv.5~19: 2.50 → 2.90
+    return 2.90 * Math.pow(1.015, n - 19)                    // Lv.20+: 2.90 × 1.015^(n−19)
+  }
   function expNeed(level) {
     var lv = Math.max(1, Math.floor(Number(level) || 1))
     if (lv >= MAX_LEVEL) return 0
     var n = lv - 1
-    return 80 + n * 30 + n * n * 4
+    var base = 80 + n * 30 + n * n * 4
+    return Math.round(base * levelingMult(lv))
   }
 
   // 몬스터 경험치 기본값: 12 + 몬스터 레벨 × 6 (Lv.1 = 18 · Lv.4 = 36 · Lv.20 = 132)
@@ -324,19 +337,73 @@ global.RpgLevel = (function () {
     return Math.max(0, (Math.floor(Number(level) || 1) - 1) * POINTS_PER_LEVEL)
   }
 
+  // ── 몹 레벨 스탯 목표 (2026-12-24 전면 재조정) ──────────────────
+  //   형락님: "17렙인데 무슨 1렙이가서 쉽게잡을수있어" · "늪지에 만든 몬스터 밸런스로 하면 안된다"
+  //   기존 mobScale 은 Lv.20 이 체력 ×2.33 · 공격 ×3.0 뿐이라 raks_mobs 기본 스탯(포자쟁이 24~28HP · 3~4공격)이
+  //   늪지 Lv.17 에서도 55HP · 5공격밖에 안 됐다 → Lv.1 이 그냥 잡는 문제.
+  //   이제는 구역 레벨에 맞춘 「절대 목표 체력·공격력」을 정하고, 종류별 역할 배율만 곱한다.
+  //     · 기준(포자쟁이 계열) 체력 = 16 × 1.118^(L−1) → Lv.1 16 · Lv.5 25 · Lv.10 44 · Lv.15 77 · Lv.17 95 · Lv.20 134
+  //     · 기준 공격력                 = 3.4 × 1.115^(L−1) → Lv.1 3.4 · Lv.5 5.3 · Lv.10 9.5 · Lv.15 15.9 · Lv.17 19.4 · Lv.20 27.1
+  //     · 종류 역할 배율: 갈색 포자쟁이(약·중립) 체력 0.94 · 공격 0.88
+  //                       붉은 포자쟁이(선공)    체력 1.10 · 공격 1.00
+  //                       숲 멧돼지(돌진)        체력 1.28 · 공격 1.15
+  //                       숲 곰(탱커·중립)       체력 1.50 · 공격 1.25
+  //     · 방어력 += 0.05/레벨 (Lv.20 +0.95) — 기존과 동일하게 유지
+  //     · 레벨 차이 보정(아래 levelDiff*): 몹이 플레이어보다 5레벨+ 높으면 가하는 피해 ↑ · 받는 피해 ↓,
+  //       플레이어가 몹보다 5레벨+ 높으면 반대(시원하게 잡힘). 보스(rrpg_boss)는 RpgLevel_Server 가 제외한다.
+  //   (기존 KubejsRPG 곡선 KJS_CURVE·mobScale 은 호환용으로 남겨 둔다 — 이제 RpgLevel_Server 는 mobHpTarget/mobAtkTarget 을 쓴다.)
+  var MOB_HP_BASE = 16
+  var MOB_HP_GROW = 1.118
+  var MOB_ATK_BASE = 3.4
+  var MOB_ATK_GROW = 1.115
+  var MOB_ROLES = {
+    'raks_mobs:brown_sporeling': { hp: 0.94, atk: 0.88 },
+    'raks_mobs:red_sporeling': { hp: 1.10, atk: 1.00 },
+    'raks_mobs:forest_boar': { hp: 1.28, atk: 1.15 },
+    'raks_mobs:forest_bear': { hp: 1.50, atk: 1.25 }
+  }
+  function mobRoleOf(typeId) {
+    var r = MOB_ROLES[String(typeId || '')]
+    return r ? r : { hp: 1.0, atk: 1.0 }
+  }
+  function mobLevelClamped(level) {
+    return Math.max(1, Math.min(MAX_LEVEL, Math.floor(Number(level) || 1)))
+  }
+  function mobHpTarget(level, typeId) {
+    var L = mobLevelClamped(level)
+    var r = mobRoleOf(typeId)
+    return Math.max(1, Math.round(MOB_HP_BASE * Math.pow(MOB_HP_GROW, L - 1) * r.hp * 10) / 10)
+  }
+  function mobAtkTarget(level, typeId) {
+    var L = mobLevelClamped(level)
+    var r = mobRoleOf(typeId)
+    return Math.max(0.5, Math.round(MOB_ATK_BASE * Math.pow(MOB_ATK_GROW, L - 1) * r.atk * 10) / 10)
+  }
+  function mobArmorAdd(level) {
+    var L = mobLevelClamped(level)
+    return Math.round((L - 1) * 0.05 * 100) / 100
+  }
+  // 몹 → 플레이어 피해 배율 (몹이 5레벨+ 높으면 ↑ 최대 ×1.5, 플레이어가 5레벨+ 높으면 ↓ 최소 ×0.6)
+  function levelDiffDamageToPlayer(playerLevel, mobLevel) {
+    var d = Math.floor(Number(mobLevel) || 1) - Math.floor(Number(playerLevel) || 1)
+    if (d >= 5) return Math.round((1 + Math.min(0.5, (d - 4) * 0.06)) * 1000) / 1000
+    if (d <= -5) return Math.round(Math.max(0.6, 1 - (-d - 4) * 0.10) * 1000) / 1000
+    return 1
+  }
+  // 플레이어 → 몹 피해 배율 (몹이 5레벨+ 높으면 ↓ 최소 ×0.55, 플레이어가 5레벨+ 높으면 ↑ 최대 ×1.6)
+  function levelDiffDamageToMob(playerLevel, mobLevel) {
+    var d = Math.floor(Number(mobLevel) || 1) - Math.floor(Number(playerLevel) || 1)
+    if (d >= 5) return Math.round(Math.max(0.55, 1 - (d - 4) * 0.05) * 1000) / 1000
+    if (d <= -5) return Math.round((1 + Math.min(0.6, (-d - 4) * 0.08)) * 1000) / 1000
+    return 1
+  }
+
   // ── KubejsRPG 성장 곡선 이식 (config/gear_curve.json · mob_attrs.generated.json · mob_hp_floor.json) ──
-  //   KubejsRPG 는 Lv.200 · 수백 단위 수치라 그대로 쓰면 우리 초원 몹(체력 24 안팎 · 공격 2~3)과
-  //   맞지 않는다. 그래서 곡선 모양만 Lv.1 기준으로 정규화해 우리 스케일에 옮겼다.
+  //   (2026-12-24 부터 몹 스탯은 위의 mobHpTarget/mobAtkTarget 절대 목표를 쓴다. 아래 곡선·mobScale 은 호환용.)
   //   · mobCurve(L)  = KubejsRPG 잡몹 실효 체력 곡선 → 체력 배수 = 1 + 0.35 × (정규화 − 1)
-  //                    Lv.1 1.00 · Lv.4 1.03 · Lv.10 1.30 · Lv.15 1.73 · Lv.20 2.33
   //   · mobAttack(L) = KubejsRPG 잡몹 공격 곡선 → 공격 배수 = 1 + 0.5 × (√정규화 − 1)
-  //                    Lv.1 1.00 · Lv.4 1.10 · Lv.10 1.75 · Lv.15 2.36 · Lv.20 3.00
   //   · armorTotal(L)= 20 + 0.5L (KubejsRPG 방어구 세트 합) → 레벨당 방어 +0.05 (Lv.20 +0.95)
   //   · weapon(L)    = 40 + 6L (KubejsRPG weapon linear) → 직업 무기 보너스 × 0.4 × (정규화 − 1) 만큼 레벨 보정
-  //                    Lv.5 +0.6 · Lv.10 +1.4 · Lv.20 +3.0 · Lv.100 +15.5 (전사 검 +3 기준)
-  //                    Lv.100 이 최대 레벨이므로 clamp 도 MAX_LEVEL(100) 로 맞춘다.
-  //   · 곡선 tail 이 Lv.25 에서 끝나므로 kjsNormHp/kjsNormAtk 는 Lv.25 이상 평탄하다
-  //     (실제 구역 몹은 최고 Lv.20(늪지) — Lv.100 에서도 NaN·폭주 없이 Lv.25 값 안에 머문다).
   //   · mob_hp_floor.json — 기본 체력이 좀비(20)보다 낮은 잡몹은 좀비와 같은 체력으로 올린다(비율 1.0).
   var KJS_CURVE = {
     mobCurve: {
@@ -383,13 +450,12 @@ global.RpgLevel = (function () {
   function kjsNormAtk(level) {
     return curveEval(KJS_CURVE.mobAttack, level) / curveEval(KJS_CURVE.mobAttack, 1)
   }
-  // 몹 레벨 보정 — 우리 스케일로 정규화한 KubejsRPG 곡선
+  // 몹 레벨 보정 (호환용) — 이제 새 절대 목표의 Lv.1 대비 배율을 돌려준다. 서버는 mobHpTarget/mobAtkTarget 을 직접 쓴다.
   function mobScale(level) {
-    var L = Math.max(1, Math.min(MAX_LEVEL, Math.floor(Number(level) || 1)))
-    var hpMul = 1 + 0.35 * (kjsNormHp(L) - 1)
-    var atkMul = 1 + 0.5 * (Math.sqrt(kjsNormAtk(L)) - 1)
-    var armorAdd = Math.round((L - 1) * 0.05 * 100) / 100
-    return { hpMul: Math.round(hpMul * 1000) / 1000, atkMul: Math.round(atkMul * 1000) / 1000, armorAdd: armorAdd }
+    var L = mobLevelClamped(level)
+    var hpMul = Math.pow(MOB_HP_GROW, L - 1)
+    var atkMul = Math.pow(MOB_ATK_GROW, L - 1)
+    return { hpMul: Math.round(hpMul * 1000) / 1000, atkMul: Math.round(atkMul * 1000) / 1000, armorAdd: mobArmorAdd(L) }
   }
   // 기본 체력이 좀비(20)보다 낮은 잡몹의 체력 바닥 배수 (KubejsRPG mob_hp_floor.json)
   function mobHpFloorMul(typeId, baseMaxHp) {
@@ -453,6 +519,14 @@ global.RpgLevel = (function () {
     kjsNormHp: kjsNormHp,
     kjsNormAtk: kjsNormAtk,
     mobScale: mobScale,
+    mobHpTarget: mobHpTarget,
+    mobAtkTarget: mobAtkTarget,
+    mobArmorAdd: mobArmorAdd,
+    mobRoleOf: mobRoleOf,
+    MOB_ROLES: MOB_ROLES,
+    levelDiffDamageToPlayer: levelDiffDamageToPlayer,
+    levelDiffDamageToMob: levelDiffDamageToMob,
+    levelingMult: levelingMult,
     mobHpFloorMul: mobHpFloorMul,
     weaponCurveBonus: weaponCurveBonus,
     cli: cli

@@ -63,6 +63,9 @@
   // 몹 persistentData 키
   var MK_LEVEL = 'raks_rpg_mob_level'
   var MK_ZONE = 'raks_rpg_mob_zone'
+  var MK_BASEATK = 'raks_rpg_mob_baseatk'
+  var MK_SCALE_VER = 'raks_rpg_scale_ver'
+  var SCALE_VER = 2   // 2026-12-24 절대 목표 스탯 스케일 (기존 몹도 sweepMobs 가 한 번 다시 맞춘다)
   var MK_KIND = 'raks_rpg_mob_kind'
   var MK_NAME = 'raks_rpg_mob_name'
   var MK_BASEHP = 'raks_rpg_mob_basehp'
@@ -726,11 +729,27 @@
     } catch (e0b) {}
     stripLvName(ent)
   }
-  // 몹 레벨 보정 — 2026-12-21 2단계: KubejsRPG gear_curve(정규화) + mob_hp_floor 이식
-  //   · 저장된 기본 체력(MK_BASEHP)에 대해 체력 배수 = 바닥 배수 × 레벨 곡선 배수
-  //   · 공격 배수 = 1 + 0.5×(√정규화−1) · 방어 +0.05/레벨
+  // 보스·보스 소환수 — 우리 레벨 스케일을 건드리지 않는다 (SporeLord 16,000 가상 HP · 소환수 NBT 수치 유지)
+  function isBossScaledEntity(ent) {
+    if (!ent) return false
+    return hasTag(ent, 'rrpg_boss') || hasTag(ent, 'rrpg_boss_spore') ||
+      hasTag(ent, 'rrpg_boss_add') || hasTag(ent, 'rrpg_boss_minion')
+  }
+
+  // 몹 레벨 보정 — 2026-12-24 절대 목표 스탯(R.mobHpTarget · R.mobAtkTarget) + 종류 역할 배율
+  //   · 체력  = R.mobHpTarget(level, type)  (기준 16 × 1.118^(L−1) × 역할배율)
+  //   · 공격  = R.mobAtkTarget(level, type) (기준 3.4 × 1.115^(L−1) × 역할배율)
+  //   · 방어  = 기존 +0.05/레벨
+  //   · 저장된 원래 기본값(MK_BASEHP · MK_BASEATK)에 대해 (목표/기본 − 1) 배율 모디파이어를 붙인다.
   function applyMobScaling(ent, level, zone) {
-    var scale = R.mobScale(level)
+    var typeId = entityIdOf(ent)
+    if (isBossScaledEntity(ent)) {
+      removeModifier(ent, 'MAX_HEALTH', 'raks:rpg_mob_hp')
+      removeModifier(ent, 'ATTACK_DAMAGE', 'raks:rpg_mob_atk')
+      removeModifier(ent, 'ARMOR', 'raks:rpg_mob_armor')
+      try { ent.persistentData.putInt(MK_SCALE_VER, SCALE_VER); ent.persistentData.putDouble(MK_BASEATK, 0); ent.persistentData.putDouble(MK_BASEHP, 0) } catch (eBoss) {}
+      return
+    }
     var hpRatio = -1
     try {
       var maxHp = Number(ent.getMaxHealth())
@@ -741,27 +760,38 @@
     var baseHp = 0
     try { baseHp = Number(ent.persistentData.getDouble(MK_BASEHP)) } catch (eBase) { baseHp = 0 }
     if (!(baseHp > 0)) {
+      removeModifier(ent, 'MAX_HEALTH', 'raks:rpg_mob_hp')
       try {
         baseHp = Number(ent.getMaxHealth())
-        ent.persistentData.putDouble(MK_BASEHP, baseHp)
+        if (baseHp > 0) ent.persistentData.putDouble(MK_BASEHP, baseHp)
       } catch (eBase2) { baseHp = 0 }
     }
-    var floorMul = R.mobHpFloorMul(entityIdOf(ent), baseHp)
-    var totalHpMul = floorMul * scale.hpMul
-    try { ent.persistentData.putDouble(MK_FLOOR, floorMul) } catch (eFl) {}
-    // rrpg_boss(균사체 포자 군주 등)는 보스 스크립트가 정한 고유 체력을 쓴다 — 레벨 체력 배수를 덧붙이지 않는다
-    if (hasTag(ent, 'rrpg_boss')) {
-      removeModifier(ent, 'MAX_HEALTH', 'raks:rpg_mob_hp')
-    } else {
-      setModifier(ent, 'MAX_HEALTH', 'raks:rpg_mob_hp', totalHpMul - 1, OP_MULT_BASE)
+    var baseAtk = 0
+    try { baseAtk = Number(ent.persistentData.getDouble(MK_BASEATK)) } catch (eA0) { baseAtk = 0 }
+    if (!(baseAtk > 0)) {
+      removeModifier(ent, 'ATTACK_DAMAGE', 'raks:rpg_mob_atk')
+      try {
+        var atkHolder = attrHolder('ATTACK_DAMAGE')
+        if (atkHolder) baseAtk = Number(ent.getAttributeValue(atkHolder))
+      } catch (eA1) { baseAtk = 0 }
+      if (!(baseAtk > 0)) baseAtk = 4
+      try { ent.persistentData.putDouble(MK_BASEATK, baseAtk) } catch (eA2) {}
     }
-    setModifier(ent, 'ATTACK_DAMAGE', 'raks:rpg_mob_atk', scale.atkMul - 1, OP_MULT_BASE)
-    setModifier(ent, 'ARMOR', 'raks:rpg_mob_armor', scale.armorAdd, OP_ADD)
+    var targetHp = R.mobHpTarget(level, typeId)
+    var targetAtk = R.mobAtkTarget(level, typeId)
+    var totalHpMul = baseHp > 0 ? (targetHp / baseHp) : 1
+    var atkMul = baseAtk > 0 ? (targetAtk / baseAtk) : 1
+    try { ent.persistentData.putDouble(MK_FLOOR, 1) } catch (eFl) {}
+    setModifier(ent, 'MAX_HEALTH', 'raks:rpg_mob_hp', totalHpMul - 1, OP_MULT_BASE)
+    setModifier(ent, 'ATTACK_DAMAGE', 'raks:rpg_mob_atk', atkMul - 1, OP_MULT_BASE)
+    setModifier(ent, 'ARMOR', 'raks:rpg_mob_armor', R.mobArmorAdd(level), OP_ADD)
+    try { ent.persistentData.putInt(MK_SCALE_VER, SCALE_VER) } catch (eVer) {}
     try {
       var newMax = Number(ent.getMaxHealth())
       if (newMax > 0) {
         if (hpRatio > 0) ent.setHealth(Math.max(1, Math.min(newMax, newMax * hpRatio)))
         else if (Number(ent.getHealth()) > newMax) ent.setHealth(newMax)
+        else if (Number(ent.getHealth()) <= 0.01) ent.setHealth(newMax)
       }
     } catch (e1) {}
   }
@@ -1111,6 +1141,18 @@
       if (!(lv > 0)) { assignMobLevel(ent); continue }
       if (isOwned(ent)) { clearMobLevel(ent); continue }
       hideVanillaName(ent)
+      var ver = 0
+      try { ver = Number(ent.persistentData.getInt(MK_SCALE_VER)) } catch (eVer0) { ver = 0 }
+      if (ver !== SCALE_VER) {
+        // 2026-12-24 새 스탯 곡선 — 이미 스폰돼 있던 몹도 한 번 다시 맞춘다
+        var z0 = 0
+        try { z0 = Number(ent.persistentData.getInt(MK_ZONE)) } catch (eZ0) { z0 = 0 }
+        if (isBossScaledEntity(ent)) {
+          try { ent.persistentData.putInt(MK_SCALE_VER, SCALE_VER) } catch (eBV) {}
+        } else {
+          applyMobScaling(ent, lv, z0)
+        }
+      }
       try {
         var maxHp = Number(ent.getMaxHealth())
         var hp = Number(ent.getHealth())
@@ -1173,6 +1215,74 @@
       })
     })
   } catch (eReg5) { console.error(TAG + ' PlayerEvents.respawned 등록 실패: ' + eReg5) }
+
+  // ── 레벨 차이 보정 (2026-12-24) — 몹·플레이어 피해 배율 ────────────
+  //   몹이 플레이어보다 5레벨+ 높으면: 몹→플레이어 피해 ↑ (최대 ×1.5) · 플레이어→몹 피해 ↓ (최소 ×0.55)
+  //   플레이어가 몹보다 5레벨+ 높으면: 반대. 보스(rrpg_boss·소환수)는 제외해 간섭 0.
+  function levelOfPlayerEnt(p) {
+    try {
+      var v = Number(p.persistentData.getInt(K_LEVEL))
+      if (isFinite(v) && v >= 1) return Math.floor(v)
+    } catch (e0) {}
+    return 1
+  }
+  function mobLevelOfEnt(ent) {
+    try {
+      var v = Number(ent.persistentData.getInt(MK_LEVEL))
+      if (isFinite(v)) return Math.floor(v)
+    } catch (e1) {}
+    return 0
+  }
+  function preDamageOf(event) {
+    var v = NaN
+    try { if (typeof event.getNewDamage === 'function') v = Number(event.getNewDamage()) } catch (e0) {}
+    if (!isFinite(v)) { try { v = Number(event.getDamage()) } catch (e1) {} }
+    if (!isFinite(v)) { try { v = Number(event.damage) } catch (e2) {} }
+    return isFinite(v) ? v : 0
+  }
+  function setPreDamage(event, value) {
+    try { if (typeof event.setNewDamage === 'function') { event.setNewDamage(Number(value)); return true } } catch (e0) {}
+    try { if (typeof event.setDamage === 'function') { event.setDamage(Number(value)); return true } } catch (e1) {}
+    try { event.damage = Number(value); return true } catch (e2) {}
+    return false
+  }
+  function onLevelDamagePre(event) {
+    var target = null, source = null, attacker = null
+    try { target = event.getEntity() } catch (e0) {}
+    if (!target) return
+    try { source = event.getSource() } catch (e1) {}
+    if (!source) return
+    try { attacker = source.getEntity() } catch (e2) {}
+    if (!attacker) { try { attacker = source.getDirectEntity() } catch (e3) {} }
+    if (!attacker || attacker === target) return
+    if (entityDimId(target) !== DIM) return
+    var cur = preDamageOf(event)
+    if (!(cur > 0)) return
+    var mult = 1
+    if (isPlayerLike(target) && !isPlayerLike(attacker)) {
+      if (isBossScaledEntity(attacker)) return
+      var ml = mobLevelOfEnt(attacker)
+      if (!(ml > 0)) return
+      mult = R.levelDiffDamageToPlayer(levelOfPlayerEnt(target), ml)
+    } else if (!isPlayerLike(target) && isPlayerLike(attacker)) {
+      if (!isMob(target)) return
+      if (isBossScaledEntity(target)) return
+      var ml2 = mobLevelOfEnt(target)
+      if (!(ml2 > 0)) return
+      mult = R.levelDiffDamageToMob(levelOfPlayerEnt(attacker), ml2)
+    } else {
+      return
+    }
+    if (mult === 1) return
+    setPreDamage(event, cur * mult)
+  }
+  try {
+    if (typeof NativeEvents !== 'undefined' && NativeEvents && typeof NativeEvents.onEvent === 'function') {
+      NativeEvents.onEvent('LOW', 'net.neoforged.neoforge.event.entity.living.LivingDamageEvent$Pre', function (event) {
+        safe('leveldiff', function () { onLevelDamagePre(event) })
+      })
+    }
+  } catch (eRegLvDiff) { console.error(TAG + ' 레벨차 보정 이벤트 등록 실패: ' + eRegLvDiff) }
 
   // 차원 이동 감지 — 1초마다 서명이 바뀐 플레이어만 다시 맞춘다 (생활 월드에서는 효과 제거)
   var tickCount = 0

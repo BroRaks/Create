@@ -65,12 +65,25 @@
   var TAG_SPAWN = 'rrpg_zone_spawn'
   var TAG_PREFIX = 'rrpg_zone_'
   var MEADOW_TAGS = { 'rrpg_meadow_mushroom': 1, 'rrpg_meadow_red_sporeling': 1 }
-  // RRPG 차원에 존재할 수 있는 개체 — 우리가 지정 소환한 태그만 허용
+  // RRPG 차원(모험·보스)에 존재할 수 있는 개체 — 2026-12-24 형락님: "내가만든 커스텀몹아니면 모험차원에서 다지워"
+  //   허용: raks_mobs:* (자체 몹 5종) · rrpg_dummy 허수아비 · 보스/소환수(rrpg_boss*) 만. 플레이어·비-Mob(아이템·투사체·NPC)는 원래 대상 밖.
+  //   바닐라 몹·동물은 태그가 있건 없건 모험/보스 차원에서 전부 제거한다.
   var ALLOW_TAGS = {
     'rrpg_zone_spawn': 1, 'rrpg_zone_1': 1, 'rrpg_zone_2': 1, 'rrpg_zone_3': 1, 'rrpg_zone_4': 1,
     'rrpg_meadow_mushroom': 1, 'rrpg_meadow_red_sporeling': 1,
     'rrpg_boss': 1, 'rrpg_boss_spore': 1, 'rrpg_boss_add': 1, 'rrpg_boss_minion': 1,
     'rrpg_dummy': 1, 'rrpg_dummy_label': 1, 'rrpg_dummy_l0': 1, 'rrpg_dummy_l1': 1, 'rrpg_dummy_l2': 1, 'rrpg_dummy_l3': 1
+  }
+  var KEEP_BOSS_TAGS = { 'rrpg_boss': 1, 'rrpg_boss_spore': 1, 'rrpg_boss_add': 1, 'rrpg_boss_minion': 1 }
+  var VANILLA_CLEAN_INTERVAL_TICKS = 50   // 2.5초마다 잔존 바닐라 몹/동물 조용히 discard (부하 0 수준)
+  function entityTypeIdOf(ent) {
+    if (!ent) return ''
+    var raw = ''
+    try { var t = ent.type; if (t != null) raw = String(t) } catch (e1) {}
+    if (!raw || raw === 'undefined' || raw === 'null') { try { var t2 = ent.getType(); if (t2 != null) raw = String(t2) } catch (e2) {} }
+    if (!raw || raw === 'undefined' || raw === 'null') return ''
+    var m = raw.match(/([a-z0-9_.-]+):([a-z0-9_\/.-]+)/i)
+    return m ? (m[1].toLowerCase() + ':' + m[2].toLowerCase()) : ''
   }
   // 자연 스폰 사유 — RRPG 차원에서 전부 취소 (COMMAND · SPAWN_EGG 만 통과, 그 뒤 spawned 태그 검사로 한 번 더 거른다)
   var NATURAL_SPAWN_TYPES = {
@@ -104,46 +117,53 @@
   var TRIES_PER_ATTEMPT = 32
 
   // 구역별 설정 — 초원(1구역)은 기존 RRPG_MeadowMushroomSpawn_Server_v1.js 가 담당한다
+  // 2026-12-24 형락님: "내가만든 커스텀몹아니면 모험차원에서 다지워" — 2~4구역 몹을 raks_mobs 4종만으로 구성
+  //   · 2구역 숲(Lv.5~9)          — 숲 곰 · 숲 멧돼지 · 갈색 포자쟁이 · 붉은 포자쟁이
+  //   · 3구역 어두운 숲(Lv.10~14) — 숲 곰 · 숲 멧돼지 · 갈색 포자쟁이 · 붉은 포자쟁이
+  //   · 4구역 늪지(Lv.15~20)      — 갈색 포자쟁이 · 붉은 포자쟁이 (균사체 늪지 테마 · 붉은 포자쟁이 우세)
+  //   w = 뽑기 가중치 (합계 대비)
   var ZONES = {
     2: {
       zone: 2, name: '숲', ground: 'minecraft:moss_block',
       cap: 30, nearCap: 12, nearR: 48, ringMin: 20, ringMax: 42, separation: 12,
       mobs: [
-        { id: 'minecraft:zombie', name: '숲 좀비' },
-        { id: 'minecraft:skeleton', name: '숲 해골' },
-        { id: 'minecraft:spider', name: '숲 거미' },
-        { id: 'minecraft:cave_spider', name: '숲 독거미' },
-        { id: 'minecraft:wolf', name: '숲 늑대' },
-        { id: 'minecraft:fox', name: '숲 여우' },
-        { id: 'raks_mobs:forest_bear', name: '숲 곰' },
-        { id: 'raks_mobs:forest_boar', name: '숲 멧돼지' }
+        { id: 'raks_mobs:forest_bear', name: '숲 곰', w: 30 },
+        { id: 'raks_mobs:forest_boar', name: '숲 멧돼지', w: 30 },
+        { id: 'raks_mobs:brown_sporeling', name: '갈색 포자쟁이', w: 20 },
+        { id: 'raks_mobs:red_sporeling', name: '붉은 포자쟁이', w: 20 }
       ]
     },
     3: {
       zone: 3, name: '어두운 숲', ground: 'minecraft:podzol',
       cap: 30, nearCap: 12, nearR: 48, ringMin: 20, ringMax: 42, separation: 12,
       mobs: [
-        { id: 'minecraft:zombie', name: '어둠 좀비' },
-        { id: 'minecraft:skeleton', name: '어둠 해골' },
-        { id: 'minecraft:bogged', name: '이끼 해골' },
-        { id: 'minecraft:spider', name: '어둠 거미' },
-        { id: 'minecraft:cave_spider', name: '맹독 거미' },
-        { id: 'minecraft:witch', name: '어둠 마녀' }
+        { id: 'raks_mobs:forest_bear', name: '숲 곰', w: 20 },
+        { id: 'raks_mobs:forest_boar', name: '숲 멧돼지', w: 20 },
+        { id: 'raks_mobs:brown_sporeling', name: '갈색 포자쟁이', w: 30 },
+        { id: 'raks_mobs:red_sporeling', name: '붉은 포자쟁이', w: 30 }
       ]
     },
     4: {
       zone: 4, name: '늪지', ground: 'minecraft:mycelium',
       cap: 32, nearCap: 12, nearR: 48, ringMin: 20, ringMax: 42, separation: 12,
       mobs: [
-        { id: 'minecraft:zombie', name: '늪지 좀비' },
-        { id: 'minecraft:bogged', name: '늪지 해골' },
-        { id: 'minecraft:drowned', name: '늪지 익사자' },
-        { id: 'minecraft:witch', name: '늪지 마녀' },
-        { id: 'minecraft:spider', name: '늪지 거미' },
-        { id: 'minecraft:cave_spider', name: '늪지 독거미' },
-        { id: 'minecraft:slime', name: '늪지 슬라임', nbt: 'Size:2' }
+        { id: 'raks_mobs:brown_sporeling', name: '갈색 포자쟁이', w: 40 },
+        { id: 'raks_mobs:red_sporeling', name: '붉은 포자쟁이', w: 60 }
       ]
     }
+  }
+  // 가중치 뽑기 — w 없으면 1
+  function pickMob(list) {
+    if (!list || list.length === 0) return null
+    var total = 0, i
+    for (i = 0; i < list.length; i++) total += Math.max(1, Number(list[i].w) || 1)
+    var r = Math.random() * total
+    var acc = 0
+    for (i = 0; i < list.length; i++) {
+      acc += Math.max(1, Number(list[i].w) || 1)
+      if (r < acc) return list[i]
+    }
+    return list[list.length - 1]
   }
 
   var tickCount = 0
@@ -243,13 +263,20 @@
     }
     return false
   }
-  // RRPG 차원에 있어도 되는 개체인가 (플레이어·비-Mob·길들인 펫·허용 태그)
+  // RRPG 차원에 있어도 되는 개체인가 (2026-12-24 엄격) — 플레이어·비-Mob(아이템/투사체/NPC) · raks_mobs:* · rrpg_dummy · 보스/소환수만
+  function isRaksMob(ent) {
+    var id = entityTypeIdOf(ent)
+    return id.indexOf('raks_mobs:') === 0
+  }
   function isAllowedRrpgEntity(ent) {
     if (!ent) return true
     if (isPlayerLike(ent)) return true
     if (!isMobClass(ent)) return true
-    if (isTamed(ent)) return true
-    return hasAnyAllowTag(ent)
+    if (isRaksMob(ent)) return true
+    if (hasTag(ent, 'rrpg_dummy')) return true
+    var k
+    for (k in KEEP_BOSS_TAGS) { if (KEEP_BOSS_TAGS.hasOwnProperty(k) && hasTag(ent, k)) return true }
+    return false
   }
   function spawnTypeOf(event) {
     var t = null
@@ -398,7 +425,8 @@
     return best
   }
 
-  // 태그 없는 잡몹(자연 스폰 슬라임·거미·좀비·바닐라 동물 등) 자동 제거 — RRPG 차원 전체
+  // 잔존 바닐라 몹/동물 자동 청소 — 모험(kubejs:rrpg)·보스(kubejs:rrpg_boss) 차원 전체
+  //   raks_mobs:* · rrpg_dummy · 보스/소환수가 아닌 살아 있는 Mob 은 조용히 discard() (드롭·죽음 소리 없음)
   function purgeUnauthorized(level) {
     if (!level) return 0
     var all = []
@@ -411,11 +439,22 @@
       if (isAllowedRrpgEntity(ent)) continue
       try {
         if (typeof ent.discard === 'function') { ent.discard(); n++ }
-        else if (typeof ent.kill === 'function') { ent.kill(); n++ }
       } catch (eD) {}
     }
     if (n > 0) STATS.removedJunk += n
     return n
+  }
+  // 두 차원 모두 — 2.5초마다 잔존 바닐라 몹·동물 정리
+  function purgeBothDims(server) {
+    var dims = [DIM, BOSS_DIM]
+    var total = 0, di, lv
+    for (di = 0; di < dims.length; di++) {
+      lv = null
+      try { lv = server.getLevel(dims[di]) } catch (e0) { lv = null }
+      if (!lv) continue
+      try { total += purgeUnauthorized(lv) } catch (eP) { warnOnce('purgeBoth', eP) }
+    }
+    return total
   }
 
   // ── 정리 (5초마다) ───────────────────────────────────────────────
@@ -570,7 +609,8 @@
       var zc = Math.floor(anchor.z + Math.sin(ang) * r)
       var y = spotOk(level, acfg, x, zc, active)
       if (y < 0) continue
-      var mob = acfg.mobs[Math.floor(Math.random() * acfg.mobs.length)]
+      var mob = pickMob(acfg.mobs)
+      if (!mob) return
       if (!summonMob(server, mob, az, x, y, zc)) return
       STATS.spawned++
       STATS.lastZone = az
@@ -594,14 +634,16 @@
         if (isPlayerLike(ent)) return
         if (!isMobClass(ent)) return
         var st = spawnTypeOf(event)
-        // 커맨드(/summon)·스폰 알만 통과 — 그 뒤 spawned 이벤트가 태그를 확인한다
+        // 커맨드(/summon)·스폰 알만 통과 — 그 뒤 spawned 이벤트가 허용 목록을 확인한다
         if (st === 'COMMAND' || st === 'SPAWN_EGG') return
         if (isAllowedRrpgEntity(ent)) return
+        // 2026-12-24: 모험·보스 차원 전역 자연 스폰 100% 차단 (raks_mobs:* · 허수아비 · 보스/소환수만 허용)
         if (dim === BOSS_DIM) {
-          // 보스 전용 차원 — 허용 태그(보스·소환수)가 아니면 종류 무관 전부 차단
+          // 보스 전용 차원 — 허용 목록 외 전부 차단
           block = true
-        } else if (NATURAL_SPAWN_TYPES[st] === true || st === '') block = true
-        else block = true
+        } else {
+          block = true
+        }
       } catch (eC) { warnOnce('checkSpawn', eC) }
       if (block) { STATS.blockedSpawn++; event.cancel() }
     })
@@ -622,8 +664,7 @@
         if (!isGuardDim(levelDimId(lv))) return
         if (isPlayerLike(ent)) return
         if (!isMobClass(ent)) return
-        if (isTamed(ent)) return
-        if (hasAnyAllowTag(ent)) return
+        if (isAllowedRrpgEntity(ent)) return
         block = true
       } catch (eS) { warnOnce('spawned_guard', eS) }
       if (block) { STATS.blockedJoin++; event.cancel() }
@@ -664,6 +705,9 @@
       if (tickCount % 20 === 0) {
         try { keepRrpgWeatherClear(server) } catch (eW) { warnOnce('weather', eW) }
       }
+      if (tickCount % VANILLA_CLEAN_INTERVAL_TICKS === 0) {
+        try { purgeBothDims(server) } catch (eClean) { warnOnce('clean', eClean) }
+      }
       if (tickCount % SWEEP_INTERVAL_TICKS === 0) {
         try { sweep(server) } catch (eS) { warnOnce('sweep', eS) }
       }
@@ -688,6 +732,8 @@
         trySpawn: trySpawn,
         spotOk: spotOk,
         purgeUnauthorized: purgeUnauthorized,
+        purgeBothDims: purgeBothDims,
+        pickMob: pickMob,
         isAllowedRrpgEntity: isAllowedRrpgEntity,
         keepRrpgWeatherClear: keepRrpgWeatherClear
       }

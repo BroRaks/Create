@@ -323,6 +323,34 @@
     try { event.damage = Number(value); return true } catch (e2) {}
     return false
   }
+  // 2026-12-24: 치명타! 액션바 문구 제거(형락님) — 대신 RpgDamagePop_Server 가 같은 타격을 치명타로 분류해
+  //   RpgSkillFx 의 치명타 이펙트(황금/주황 스파크 버스트 + 충격 링 + 치명타 사운드)를 띄운다.
+  //   → 여기서는 그 표시를 위해 대상id|공격자uuid 키를 S.srv.critMarks 에 남긴다.
+  function entityIdNumOf(ent) {
+    try { var n = Number(ent.getId()); if (isFinite(n)) return Math.floor(n) } catch (e0) {}
+    try { var m = Number(ent.id); if (isFinite(m)) return Math.floor(m) } catch (e1) {}
+    return -1
+  }
+  function markCrit(target, uid) {
+    try {
+      if (!S || !S.srv) return
+      if (!S.srv.critMarks) S.srv.critMarks = {}
+      var marks = S.srv.critMarks
+      var now = Date.now()
+      var key = entityIdNumOf(target) + '|' + uid
+      marks[key] = { at: now }
+      var n = 0, k
+      for (k in marks) { if (marks.hasOwnProperty(k)) n++ }
+      if (n > 64) { for (k in marks) { if (marks.hasOwnProperty(k) && now - marks[k].at > 500) delete marks[k] } }
+    } catch (eMark) {}
+  }
+  function isMeleeSource(source, attacker) {
+    try {
+      var d = source.getDirectEntity()
+      if (d && d !== attacker) return false
+    } catch (e0) {}
+    return true
+  }
   function onDamagePre(event) {
     var target = null
     try { target = event.getEntity() } catch (e0) {}
@@ -352,7 +380,8 @@
       var mult = CRIT_MULT + (eff ? Number(eff.critDmg) || 0 : 0)
       if (mult > 3.0) mult = 3.0
       setDamagePre(event, dmg * mult)
-      actionBar(attacker, '§e치명타! §7피해 ×' + (Math.round(mult * 100) / 100))
+      // 문구 없음 — 치명타 표시는 RpgDamagePop → RpgSkillFx.combat(crit) 이 스파크·링·사운드로 그린다
+      markCrit(target, uid)
     }
   }
 

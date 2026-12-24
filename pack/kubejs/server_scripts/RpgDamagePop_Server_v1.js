@@ -271,6 +271,17 @@
     var rc = ROGUE_CRIT[key]
     if (rc) delete ROGUE_CRIT[key]
     var rogueCrit = !!rc && (now - rc.at < 150)
+    // 2026-12-24: RpgAccessory 가 치명타를 굴렸을 때 남긴 표시(모든 직업·배율) — 있으면 치명타로 분류한다
+    var markedCrit = false
+    try {
+      if (S.srv && S.srv.critMarks) {
+        var cm = S.srv.critMarks[key]
+        if (cm) {
+          delete S.srv.critMarks[key]
+          markedCrit = (now - Number(cm.at)) < 400
+        }
+      }
+    } catch (eCM) {}
     var vanillaCrit = melee && isVanillaCrit(attacker)
     PENDING.push({
       at: now,
@@ -283,7 +294,7 @@
       dmg: dmg,
       melee: melee,
       cy: tpos.y + h * 0.55,
-      crit: (rogueCrit || vanillaCrit)
+      crit: (markedCrit || rogueCrit || vanillaCrit)
     })
     if (PENDING.length > 240) PENDING.shift()
   }
@@ -343,6 +354,11 @@
             x: e.x, y: e.cy, z: e.z
           })
         } catch (eFx) { warnOnce('fxCombat', eFx) }
+      } else if (isSkill && e.crit && e.player && S.fxSrv && typeof S.fxSrv.combat === 'function') {
+        // 2026-12-24: 스킬 치명타도 문구 대신 치명타 스파크·링·사운드로 구분 (같은 플레이어 260ms 쿨은 RpgSkillFx 가 막는다)
+        try {
+          S.fxSrv.combat(e.player, { crit: true, melee: false, x: e.x, y: e.cy, z: e.z })
+        } catch (eFx2) { warnOnce('fxCombatSkill', eFx2) }
       }
       var d = Math.max(1, Math.round(Number(e.dmg) || 0))
       for (j = 0; j < players.length; j++) {

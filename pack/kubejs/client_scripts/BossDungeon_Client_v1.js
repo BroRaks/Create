@@ -39,6 +39,8 @@
   // ══════════════════════════════════════════════════════════════
   var W = 440
   var H = 250
+  // 2026-12-24 형락님: 전체 패널을 약 75~80% 로 컴팩트 축소 (여백 깔끔 · pose.scale 하나로 글씨·버튼·클릭 히트박스가 같은 비율)
+  var SCALE_COMPACT = 0.78
   var HDR = { y: 8, titleScale: 1.25 }
   var HERO = { x: 14, y: 24, w: 256, h: 166 }
   var REW = { x: 278, y: 24, w: 148, h: 166 }
@@ -479,7 +481,7 @@
   // ══════════════════════════════════════════════════════════════
   function layout(w, h) {
     var sw = Number(w) || 480, sh = Number(h) || 270
-    var k = Math.min(sw * 0.94 / W, sh * 0.94 / H)
+    var k = Math.min(sw * 0.94 / W, sh * 0.94 / H) * SCALE_COMPACT
     if (!(k > 0)) k = 1
     if (k > 2.2) k = 2.2
     LAY.k = k
@@ -568,6 +570,7 @@
     var s = SLOTS
     var list = st.rewards
     var i, col, row, x, y, r, hov
+    var tipDraw = null   // 2026-12-24: 툴팁은 모든 아이콘을 다 그린 뒤 최상단(z +400)에 한 번에 그린다 (아랫줄 아이콘에 가려지던 Z-레이어 버그)
     for (i = 0; i < list.length && i < s.cols * s.rows; i++) {
       r = list[i]
       col = i % s.cols
@@ -584,7 +587,7 @@
       if (stk === undefined) { stk = stackOf(r.id); stackCache[r.id] = stk || null }
       if (stk) drawItemScaled(g, stk, x + s.size / 2, y + s.size / 2, 1.25)
       if (hov) {
-        // 간단 툴팁
+        // 간단 툴팁 내용만 모아 둔다 — 실제 그리기는 루프 밖(최상단)
         var tipName = r.name
         var tipCnt = r.min === r.max ? ('×' + r.min) : ('×' + r.min + '~' + r.max)
         var tipCh = r.chance >= 1 ? '확정' : Math.round(r.chance * 100) + '%'
@@ -592,10 +595,20 @@
         var tw3 = textW(font, tip, 0.8) + 10
         var tx3 = Math.min(rx + rw - tw3 - 2, Math.max(rx + 2, x))
         var ty3 = y + s.size + 2
-        fillRect(g, tx3, ty3, tw3, 13, C.darker)
-        boxBorder(g, tx3, ty3, tw3, 13, C.goldDk)
-        drawStrScaled(g, font, tip, tx3 + 5, ty3 + 3, 0.8, C.cream, false)
+        tipDraw = { tip: tip, tx: tx3, ty: ty3, tw: tw3 }
       }
+    }
+    if (tipDraw) {
+      var tipZOk = false
+      try {
+        g.pose().pushPose()
+        g.pose().translate(0, 0, 400)
+        tipZOk = true
+      } catch (eTipZ) {}
+      fillRect(g, tipDraw.tx, tipDraw.ty, tipDraw.tw, 13, C.darker)
+      boxBorder(g, tipDraw.tx, tipDraw.ty, tipDraw.tw, 13, C.goldDk)
+      drawStrScaled(g, font, tipDraw.tip, tipDraw.tx + 5, tipDraw.ty + 3, 0.8, C.cream, false)
+      if (tipZOk) { try { g.pose().popPose() } catch (eTipP) {} }
     }
     // 구분선 + 남은 횟수 / 인원
     var by = ry + rh - 20

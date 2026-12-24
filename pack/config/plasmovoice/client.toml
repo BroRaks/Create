@@ -39,7 +39,9 @@ al_playback_buffers = 5
 adaptive_jitter_buffer = false
 
 [overlay]
-show_activation_icon = true
+# 2026-12-24: 마이크 음소거 아이콘은 VoiceMicHud_Client_v1.js 가 오른쪽 아래(돈 UI 바로 위)에 그린다.
+#   모드 내장 아이콘은 끄고(겹침 방지) 같은 아이콘 텍스처를 쓴다.
+show_activation_icon = false
 activation_icon_position = "BOTTOM_CENTER"
 show_source_icons = 0
 show_static_source_icons = true

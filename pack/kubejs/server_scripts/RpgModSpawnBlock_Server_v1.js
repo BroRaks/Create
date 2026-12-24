@@ -145,8 +145,12 @@
         var st = spawnTypeOf(event)
 
         if (dim === RRPG_DIM || dim === 'kubejs:rrpg_boss') {
-          // RRPG 차원 · 보스 전용 차원 — 모드·종류와 무관하게 모든 엔티티의 자연 스폰 사유 차단
-          if (RRPG_SPAWN_TYPES[st] !== true) return
+          // 2026-12-24 형락님: "내가만든 커스텀몹아니면 모험차원에서 다지워"
+          //   · raks_mobs:* (자체 몹) 은 통과 · COMMAND(/summon)·SPAWN_EGG 은 통과(뒤에서 RRPG_MobSpawner spawned 가 화이트리스트로 재검사)
+          //   · 그 외 바닐라·모드 몹은 자연 스폰이든 어떤 사유든 모험·보스 차원에서 전부 차단
+          var nsRrpg = entityNamespace(ent)
+          if (nsRrpg === 'raks_mobs') return
+          if (st === 'COMMAND' || st === 'SPAWN_EGG') return
           block = true
         } else {
           // 기본 월드 3종 — 차단할 RPG 모드 네임스페이스 없음 (BLOCK_NS 비어 있음 → 바닐라·기타 모드 정상 스폰)
