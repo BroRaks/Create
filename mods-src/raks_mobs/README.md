@@ -16,6 +16,8 @@
 | `raks_mobs:town_npc` | 모험가 마을 주민 | 0.62 × 1.95 | 마을 NPC 6인방(역할별 모델) · 무적·고정 |
 | `raks_mobs:training_dummy` | 훈련용 나무 허수아비 | 0.80 × 2.20 | 훈련장 DPS 표적 · 무적(체력 1,000,000 회복) · 피격 시 `damaged` 애니 · Credit: BlockverseStudio |
 | `raks_mobs:tri_obsidian_dragon` | 삼두 흑요석 드래곤 | 6.0 × 5.8 | OP 명령어 전용 테스트 보스 · MAX_HEALTH 30,000 · ARMOR 10 · 넉백 면역 · 1페이즈 근접/포격(DragonFireball 3발) · 보스방 포탈 없음 |
+| `raks_mobs:skeleton_warrior` | 해골 전사 | 0.75 × 1.95 | 검은숲(3구역) 근접 전사 · 선공 · 14본 22큐브 128×128 아틀라스(본체+검+버클러) · 돌진(`charge`) · 베기(`slash` triggered) · 버클러 막기(`begin_block`→`block` · 정면 피해 55% 경감 · 누적 피해로 방패 파괴 `block_destroy` · 종료 `block_stop`) |
+| `raks_mobs:forest_guardian` | 숲의 수호자 | 1.4 × 3.0 | 검은숲(3구역) 원거리 궁수(5두 히드라) · 선공 · 43본 49큐브 128×128 · 적정 거리(7~15블록) 유지 스트레이핑(`strafe`) · 화살(`fire`/`strafe_shoot`) · 조준(`aim_up`)→화살 폭우 3발(`rain_shot`) |
 
 - 5종 모두 `Monster` 상속 + `GeoEntity` (바닐라 껍데기 0%). 사운드는 25종 전부 자체 합성 OGG (좀비·피글린·철골렘 소리 0%).
 - **하이디테일 3D 리뉴얼 (2026-12-24)**: 5종 전부 GeckoLib 3D 큐브 모델을 전면 재조각하고 면별 UV(`uv`/`uv_size`) 아틀라스 · `256×256`~`512×512` 입체 음영 도트 텍스처 · 발광 `_glowmask.png` 레이어를 적용했다. `RaksMobsClient` 의 모든 렌더러에 `AutoGlowingGeoLayer` 가 붙어 눈·포자·코어·룬·아가미가 어둠 속에서도 빛난다.
@@ -83,3 +85,9 @@ python3 mods-src/raks_mobs/build.py
 ```
 - 공식 이름 MC jar(ModDevGradle `createMinecraftArtifacts` 산출 `rename_*_output.jar`) · NeoForge 21.1.268 universal · GeckoLib 4.9.6 · Gradle 캐시의 FML/bus/라이브러리 jar 로 컴파일한다. (가짜 스텁 없음)
 - 사전 준비(한 번): ModDevGradle 프로젝트에서 `createMinecraftArtifacts` 실행.
+
+## 2026-12-24 검은숲 신규 2종 (형락님 .bbmodel 변환)
+- `raks_mobs:skeleton_warrior` — 「해골 전사」 (`dead-traveler-skeleton` .bbmodel, free 포맷): 14본·22큐브·애니 8종(`idle`·`walk`·`charge`·`begin_block`·`block`·`block_destroy`·`block_stop`·`slash`). 텍스처 3장(본체 128×64 + 검 32×32 + 버클러 32×32) → **128×128 단일 아틀라스(UV 겹침 0)**. `SkeletonWarrior.java` — 돌진(`ChargeGoal`) · 베기(`doHurtTarget`→`slash` triggered) · 방패 막기(`GuardGoal` · 정면 피해 45%만 받음 · 누적 피해 22%로 방패 파괴).
+- `raks_mobs:forest_guardian` — 「숲의 수호자」 (`hydra-guardian` .bbmodel, bedrock 포맷): 43본·49큐브·128×128·애니 8종(`rest`→`idle`·`running`→`walk`·`hostile`·`fire`·`strafe`·`strafe_shoot`·`aim_up`·`rain_shot`). `ForestGuardian.java` — 7~15블록 거리 유지 스트레이핑(`StrafeArcherGoal`) · 화살(`fire`/`strafe_shoot`, 0.6초 시점 발사) · `aim_up` 후 화살 폭우 3발(`rain_shot`).
+- 두 종 모두 `rrpg_zone_spawn`+`rrpg_zone_3` 태그로 스폰 → `RpgLevel_Server` 구역 레벨(10~14) 자동 스케일. 바닐라 드롭/XP 0 · 이름표 없음 · `jade` 숨김 · lang ko/en 등록.
+- 변환 도구·검증 기록: `/workspace/blackforest_work/` (`tools/convert_bf.py`, `tools/build_assets.py`, `tools/validate.py`, `tools/probe/run_probes.sh`, `tools/make_preview.py`).

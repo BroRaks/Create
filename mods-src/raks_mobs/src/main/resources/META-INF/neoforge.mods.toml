@@ -14,6 +14,9 @@ description='''RRPG 전용 독자 몹 5종 + 독자 전투모션·납도·참격
 - raks_mobs:forest_bear      숲 곰
 - raks_mobs:forest_boar      숲 멧돼지
 - raks_mobs:spore_lord       균사체 포자 군주 (보스 · MAX_HEALTH 16000)
+- raks_mobs:tri_obsidian_dragon 삼두 흑요석 드래곤 (테스트 보스 · MAX_HEALTH 30000)
+- raks_mobs:skeleton_warrior  해골 전사 (검은숲 3구역 근접 전사 · 돌진/베기/방패 막기)
+- raks_mobs:forest_guardian   숲의 수호자 (검은숲 3구역 원거리 궁수 · 스트레이핑 · 화살/화살 폭우)
 - raks_mobs:town_npc         모험가 마을 자체 NPC 6인방 (무기상인·갑옷상인·잡화상인·대장장이·감정사·전직관 · role 데이터로 구분 · 무적 고정)
 - RRPG 독자 전투모션: kubejs:rrpg · kubejs:rrpg_boss 에서만 무기별 3인칭 자세·스윙·비전투 납도·3D 참격·우클릭 가드·저스트 패링 (생활 월드는 100% 바닐라)
 '''

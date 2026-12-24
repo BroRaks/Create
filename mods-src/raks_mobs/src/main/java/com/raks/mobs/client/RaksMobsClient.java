@@ -39,6 +39,9 @@ public final class RaksMobsClient {
         register(event, RaksMobs.FOREST_BEAR.get(), "forest_bear");
         register(event, RaksMobs.FOREST_BOAR.get(), "forest_boar");
         register(event, RaksMobs.SPORE_LORD.get(), "spore_lord");
+        // 2026-12-24 검은숲(3구역) 신규 2종 — 해골 전사 · 숲의 수호자 (형락님 .bbmodel 변환)
+        register(event, RaksMobs.SKELETON_WARRIOR.get(), "skeleton_warrior");
+        register(event, RaksMobs.FOREST_GUARDIAN.get(), "forest_guardian");
 
         // 모험가 마을 자체 NPC 6인방 — TownNpcModel 이 역할별 모델/텍스처를 고른다.
         event.registerEntityRenderer(RaksMobs.TOWN_NPC.get(), ctx -> {

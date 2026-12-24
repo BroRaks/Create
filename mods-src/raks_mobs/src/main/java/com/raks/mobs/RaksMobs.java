@@ -3,7 +3,9 @@ package com.raks.mobs;
 import com.raks.mobs.entity.BrownSporeling;
 import com.raks.mobs.entity.ForestBear;
 import com.raks.mobs.entity.ForestBoar;
+import com.raks.mobs.entity.ForestGuardian;
 import com.raks.mobs.entity.RedSporeling;
+import com.raks.mobs.entity.SkeletonWarrior;
 import com.raks.mobs.entity.SporeLord;
 import com.raks.mobs.entity.TownNpc;
 import com.raks.mobs.entity.TrainingDummy;
@@ -35,6 +37,8 @@ import java.lang.reflect.Field;
  *   raks_mobs:town_npc         모험가 마을 자체 NPC 6인방 (무적 · 고정 · 역할별 모델)
  *   raks_mobs:training_dummy   훈련용 나무 허수아비 (무적 고정 표적 · 피격 시 damaged 애니 · Credit: BlockverseStudio)
  *   raks_mobs:tri_obsidian_dragon 삼두 흑요석 드래곤 (테스트 보스 · MAX_HEALTH 30000 · ARMOR 10 · 넉백 면역 · 1페이즈 근접/포격 · OP 명령어 전용)
+ *   raks_mobs:skeleton_warrior  해골 전사 (검은숲 3구역 근접 전사 · 선공 · 돌진/베기/방패 막기)
+ *   raks_mobs:forest_guardian   숲의 수호자 (검은숲 3구역 원거리 궁수 · 선공 · 스트레이핑 · 화살/화살 폭우)
  */
 @Mod(RaksMobs.MODID)
 public class RaksMobs {
@@ -117,6 +121,28 @@ public class RaksMobs {
                     .clientTrackingRange(24)
                     .build("raks_mobs:tri_obsidian_dragon"));
 
+    /**
+     * 해골 전사 — 검은숲(3구역) 근접 전사. GeckoLib 14본 · 22큐브 · 128×128 단일 아틀라스(본체+검+버클러).
+     * 선공 · 검/버클러 돌진(charge) · 근접 베기(slash triggered) · 버클러 막기(begin_block→block).
+     */
+    public static final DeferredHolder<EntityType<?>, EntityType<SkeletonWarrior>> SKELETON_WARRIOR =
+            ENTITY_TYPES.register("skeleton_warrior", () -> EntityType.Builder
+                    .of(SkeletonWarrior::new, MobCategory.MONSTER)
+                    .sized(0.75F, 1.95F)
+                    .clientTrackingRange(10)
+                    .build("raks_mobs:skeleton_warrior"));
+
+    /**
+     * 숲의 수호자 — 검은숲(3구역) 원거리 궁수(5두 히드라). GeckoLib 43본 · 49큐브 · 128×128.
+     * 선공 · 적정 거리 유지(스트레이핑) · 화살(fire/strafe_shoot) · 하늘 조준 후 화살 폭우(aim_up→rain_shot).
+     */
+    public static final DeferredHolder<EntityType<?>, EntityType<ForestGuardian>> FOREST_GUARDIAN =
+            ENTITY_TYPES.register("forest_guardian", () -> EntityType.Builder
+                    .of(ForestGuardian::new, MobCategory.MONSTER)
+                    .sized(1.4F, 3.0F)
+                    .clientTrackingRange(12)
+                    .build("raks_mobs:forest_guardian"));
+
     public RaksMobs(IEventBus modBus) {
         widenMaxHealthCap();
         ENTITY_TYPES.register(modBus);
@@ -153,5 +179,7 @@ public class RaksMobs {
         event.put(TOWN_NPC.get(), TownNpc.createAttributes().build());
         event.put(TRAINING_DUMMY.get(), TrainingDummy.createAttributes().build());
         event.put(TRI_OBSIDIAN_DRAGON.get(), TriObsidianDragon.createAttributes().build());
+        event.put(SKELETON_WARRIOR.get(), SkeletonWarrior.createAttributes().build());
+        event.put(FOREST_GUARDIAN.get(), ForestGuardian.createAttributes().build());
     }
 }

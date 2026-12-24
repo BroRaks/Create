@@ -6,5 +6,7 @@
   "entity.raks_mobs.spore_lord": "균사체 포자 군주",
   "entity.raks_mobs.town_npc": "모험가 마을 주민",
   "entity.raks_mobs.training_dummy": "훈련용 나무 허수아비",
-  "entity.raks_mobs.tri_obsidian_dragon": "삼두 흑요석 드래곤"
+  "entity.raks_mobs.tri_obsidian_dragon": "삼두 흑요석 드래곤",
+  "entity.raks_mobs.skeleton_warrior": "해골 전사",
+  "entity.raks_mobs.forest_guardian": "숲의 수호자"
 }

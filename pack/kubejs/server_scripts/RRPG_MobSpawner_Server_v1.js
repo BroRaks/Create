@@ -13,7 +13,7 @@
 //     그 구역 레벨/테마에 맞는 몹 1마리를 소환한다(2초에 1마리 시도).
 //   · 구역별 테마 · 바닥 · 몹 (2026-12-23 바닐라 베이스 자체 몹 전환 — 몬스터 모드 22종 제거)
 //       2구역 숲(Lv.5~9)          — moss_block   · 숲 좀비/숲 해골/숲 거미/숲 독거미 + 숲 늑대 · 숲 여우 · 숲 곰(raks_mobs) · 숲 멧돼지(raks_mobs)
-//       3구역 어두운 숲(Lv.10~14) — podzol       · 어둠 좀비/어둠 해골/어둠 거미/맹독 거미/어둠 마녀 + 이끼 해골(bogged)
+//       3구역 어두운 숲(검은숲 · Lv.10~14) — podzol · 해골 전사(raks_mobs) · 숲의 수호자(raks_mobs) + 숲 곰 · 숲 멧돼지 · 갈색 포자쟁이 · 붉은 포자쟁이
 //       4구역 늪지(Lv.15~20)      — mycelium     · 늪지 좀비/늪지 해골(bogged)/늪지 익사자/늪지 마녀/늪지 슬라임/늪지 거미/늪지 독거미
 //     ※ 모든 몹은 /summon + rrpg_zone_spawn 태그다. 바닐라 베이스 몹은 CustomName 한글 이름,
 //       raks_mobs 전용 모드 몹은 언어 파일 이름(엔티티 이름)을 그대로 쓴다 — 바닐라 흰 이름표 없음.
@@ -117,9 +117,10 @@
   var TRIES_PER_ATTEMPT = 32
 
   // 구역별 설정 — 초원(1구역)은 기존 RRPG_MeadowMushroomSpawn_Server_v1.js 가 담당한다
-  // 2026-12-24 형락님: "내가만든 커스텀몹아니면 모험차원에서 다지워" — 2~4구역 몹을 raks_mobs 4종만으로 구성
+  // 2026-12-24 형락님: "내가만든 커스텀몹아니면 모험차원에서 다지워" — 2~4구역 몹을 raks_mobs 독자 몹만으로 구성
   //   · 2구역 숲(Lv.5~9)          — 숲 곰 · 숲 멧돼지 · 갈색 포자쟁이 · 붉은 포자쟁이
-  //   · 3구역 어두운 숲(Lv.10~14) — 숲 곰 · 숲 멧돼지 · 갈색 포자쟁이 · 붉은 포자쟁이
+  //   · 3구역 어두운 숲(검은숲 · Lv.10~14) — 해골 전사 · 숲의 수호자 + 숲 곰 · 숲 멧돼지 · 갈색 포자쟁이 · 붉은 포자쟁이
+  //       (2026-12-24 "이거는 검은숲에 추가할 전사랑 궁수 / 전사는 해골 전사 / 궁수는 숲의 수호자" — 실제 .bbmodel 2종 반영)
   //   · 4구역 늪지(Lv.15~20)      — 갈색 포자쟁이 · 붉은 포자쟁이 (균사체 늪지 테마 · 붉은 포자쟁이 우세)
   //   w = 뽑기 가중치 (합계 대비)
   var ZONES = {
@@ -137,10 +138,12 @@
       zone: 3, name: '어두운 숲', ground: 'minecraft:podzol',
       cap: 30, nearCap: 12, nearR: 48, ringMin: 20, ringMax: 42, separation: 12,
       mobs: [
-        { id: 'raks_mobs:forest_bear', name: '숲 곰', w: 20 },
-        { id: 'raks_mobs:forest_boar', name: '숲 멧돼지', w: 20 },
-        { id: 'raks_mobs:brown_sporeling', name: '갈색 포자쟁이', w: 30 },
-        { id: 'raks_mobs:red_sporeling', name: '붉은 포자쟁이', w: 30 }
+        { id: 'raks_mobs:skeleton_warrior', name: '해골 전사', w: 22 },
+        { id: 'raks_mobs:forest_guardian', name: '숲의 수호자', w: 14 },
+        { id: 'raks_mobs:forest_bear', name: '숲 곰', w: 14 },
+        { id: 'raks_mobs:forest_boar', name: '숲 멧돼지', w: 14 },
+        { id: 'raks_mobs:brown_sporeling', name: '갈색 포자쟁이', w: 18 },
+        { id: 'raks_mobs:red_sporeling', name: '붉은 포자쟁이', w: 18 }
       ]
     },
     4: {
