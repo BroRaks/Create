@@ -509,9 +509,12 @@ jar 바이트코드(`LevelsConfig`·`Threat`·`MobLeveler`·`Stats`·`RanksConfi
   궁수 활은 바닐라 활 + custom_data 표식(`raks_job=archer`).
 - 직업 효과·패시브·장비 보정은 RRPG 차원에서만 적용. 다른 직업 방어구는
   RRPG 안에서 기본 방어력까지 상쇄해 외형만 남는다.
-- 패시브: 전사 체력 +4·방패 피해 -15% / 도적 치명타 10%·구르기 재충전 +20% /
+- 패시브: 전사 체력 +4·방패 피해 -15% / 도적 치명타 10%·스텝/구르기 재충전 +20%(왼쪽 Alt 회피) /
   궁수 거리 비례 투사체 피해(최대 +30%) / 법사 지팡이 최대 마나 +20 /
   도사 파티 회복 오라. 액티브 스킬·마나 소모는 2단계.
+  (2026-12-24: Combat Roll 제거로 도적의 `combat_roll:recharge` 모디파이어를 없애고, 새 회피기
+  `RpgCombatMotion_Server_v1.js` 의 스텝/구르기 공유 쿨타임에 ÷1.2 로 반영 — 스텝 833ms · 구르기 1167ms.
+  `J.srv.dodgeRechargeBonus(p)` 가 RRPG 도적에게만 0.20 을 돌려준다.)
 - 전용 장비도 강화·각인 대상이다(Forge_Shared에 staff·wand·talisman·charm 분류 추가).
 
 ## 12. 직업 2단계 — 액티브 스킬 10종 + KubejsRPG 요소 이식 (2026-12-21, main만 · 미릴리즈)
@@ -552,8 +555,8 @@ jar 바이트코드(`LevelsConfig`·`Threat`·`MobLeveler`·`Stats`·`RanksConfi
 - 발동 이벤트 (2026-12-21 당시): `AttackEntityEvent`, `PlayerInteractEvent$RightClickItem`/`RightClickBlock`,
   `LivingShieldBlockEvent` (NativeEvents) + `EntityEvents.beforeHurt`(뒤치기 추가 피해·결계 감소).
   **2026-12-24**: 공격·우클릭·방패 막기·구르기 자동 발동 이벤트를 전부 제거 — 남은 것은 `EntityEvents.beforeHurt`(그림자 잠행 암습·결계 감소)와 회복진 틱뿐이다.
-  구르기 신호는 Combat Roll `RollManager.isRolling()` 의 상승 에지를 클라가 `rpg:skill {act:'rolled'}` 로 보낸다
-  (서버에 `ServerSideRollEvents.PLAYER_START_ROLLING` 등록도 시도하지만 실패해도 클라 신호로 동작).
+  구르기 신호(rpg:skill act:'rolled')와 Combat Roll `ServerSideRollEvents` 훅도 함께 제거됐다 — 2026-12-24
+  독자 회피기(왼쪽 Alt · 스텝/구르기, `RpgCombatMotion_Server/Client_v1.js`)로 대체.
 - 능력치 탭 오른쪽 카드: (2026-12-21 당시) 능력치 6종을 2열 3행으로 압축하고 그 아래 현재 직업 스킬 2종
   (이름 · Lv.1/Lv.5 · 발동 조건 · 쿨타임 · 마나 · 한 줄 효과)을 보여 줬다. 잠긴 스킬은 흐리게, 해금 레벨은 붉게.
   **2026-12-24 리뉴얼**: 스킬 설명은 전부 제거하고 오른쪽을 전투력 엠블럼 카드 + 능력치 6종(마나 직업은 마나 행)으로 정리, 아이콘은 `stat_icons/*.png` 커스텀 세트. [menu.md](menu.md) 참고.

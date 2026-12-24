@@ -26,8 +26,9 @@
 //   · 전직(advancement) 선택은 Lv.20 + 1번째 보스 처치 뒤에 능력치 탭의 [전직] 창에서 한다.
 //     고른 전직은 persistentData.raks_advancement 에 저장되고, 그 전직의 무기 자세(스타일)로 스킬 트리가 고정된다.
 //     전직을 아직 고르지 않았으면 지금처럼 주손 무기 자세를 따른다(법사는 성직자 전까지 기본 원소술사).
-//   · 새 모드는 추가하지 않는다. KubeJS + Better Combat(무기 모션) + Curios(장신구) +
-//     Combat Roll(도적 구르기 재충전 속성)만 쓴다. Iron's Spells 는 다시 넣지 않는다.
+//   · 새 모드는 추가하지 않는다. KubeJS + Curios(장신구)만 쓴다.
+//     전투 모션·우클릭 가드/패링·회피기(왼쪽 Alt · 스텝/구르기)는 raks_mobs 독자 구현이다
+//     (2026-12-24 Better Combat · Combat Roll 제거). Iron's Spells 는 다시 넣지 않는다.
 //
 //   채널은 기존 rpg:request / rpg:state 를 공유한다 (act:'job'|'job_reset'|'advance').
 //   ※ startup 파일이라 바꾸면 게임을 "재시작"해야 적용됩니다.
@@ -70,7 +71,7 @@ global.RpgJob = (function () {
     {
       id: 'rogue', label: '도적', role: '근접 · 폭딜', color: 0x5D6D7E,
       mainStats: '민첩 · 행운',
-      passive: '치명타 10% (피해 +50%) · 구르기 재충전 +20%',
+      passive: '치명타 10% (피해 +50%) · 스텝/구르기 재충전 +20% (왼쪽 Alt)',
       weapon: 'kubejs:rogue_dagger', weaponName: '도적 단검', weaponBonus: 1.8,
       armor: [1, 2, 1, 1],
       advancements: ['assassin', 'dualist'],

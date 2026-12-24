@@ -22,7 +22,7 @@
 //
 // ── 패시브 (RRPG에서만) ──────────────────────────────────────────
 //   전사: 최대 체력 +4 · 방패(메인/오프핸드) 착용 시 받는 피해 -15%
-//   도적: 치명타 10% 피해 +50% (부적 착용 시 +3%p) · 구르기 재충전 +20%
+//   도적: 치명타 10% 피해 +50% (부적 착용 시 +3%p) · 스텝/구르기 재충전 +20% (왼쪽 Alt 회피 · RpgCombatMotion_Server 가 소모)
 //   궁수: 투사체 피해 거리 비례 +1%/블록 (최대 +30%) · 궁수 활 보너스 +2
 //   마나(전 직업 공통): 최대 100+레벨×2 · RRPG에서만 표시·회복(초당 2 · 부적 +50%)
 //   법사: 지팡이 착용 시 최대 마나 +20
@@ -64,6 +64,8 @@
   var RESET_SEQ = 0
   // 가죽 방어구 기본 방어력 (투구·갑옷·바지·신발) — RRPG 안에서 목표값으로 보정한다
   var LEATHER_BASE = [1, 3, 2, 1]
+  // 도적 패시브 — 스텝/구르기 재충전 +20% (공유 쿨타임 ÷ 1.2). J.srv.dodgeRechargeBonus 로 RpgCombatMotion_Server 에게 전달.
+  var ROGUE_DODGE_RECHARGE = 0.20
 
   var WARNED = {}
   function warnOnce(key, err) {
@@ -80,13 +82,11 @@
   var AttributesCls = loadClass('net.minecraft.world.entity.ai.attributes.Attributes')
   var OperationCls = loadClass('net.minecraft.world.entity.ai.attributes.AttributeModifier$Operation')
   var ResourceLocationCls = loadClass('net.minecraft.resources.ResourceLocation')
-  var BuiltInRegistriesCls = loadClass('net.minecraft.core.registries.BuiltInRegistries')
   var DataComponentsCls = loadClass('net.minecraft.core.component.DataComponents')
   var CuriosApiCls = loadClass('top.theillusivec4.curios.api.CuriosApi')
   var FTBTeamsAPI = loadClass('dev.ftb.mods.ftbteams.api.FTBTeamsAPI')
   var McTeamRank = loadClass('dev.ftb.mods.ftbteams.api.TeamRank')
   var OP_ADD = OperationCls ? OperationCls.ADD_VALUE : null
-  var OP_MULT_BASE = OperationCls ? OperationCls.ADD_MULTIPLIED_BASE : null
 
   function rl(path) {
     if (!ResourceLocationCls) return null
@@ -194,18 +194,6 @@
 
   // ── 속성 모디파이어 (RpgLevel_Server 와 같은 경로) ────────────────
   function attrHolder(attrName) {
-    // 'combat_roll:recharge' 같은 모드 속성은 레지스트리에서 찾는다
-    if (attrName.indexOf(':') >= 0) {
-      if (!BuiltInRegistriesCls) return null
-      try {
-        var reg = BuiltInRegistriesCls.ATTRIBUTE
-        var id = rl(attrName)
-        if (!reg || !id) return null
-        try { return reg.getHolder(id).orElse(null) } catch (e1) {}
-        try { return reg.get(id) } catch (e2) {}
-      } catch (e3) { warnOnce('attr_' + attrName, e3) }
-      return null
-    }
     if (!AttributesCls) return null
     try { return AttributesCls[attrName] || null } catch (e) { return null }
   }
@@ -434,17 +422,16 @@
 
     var hpBonus = 0
     var atkBonus = 0
-    var rollBonus = 0
     var spdBonus = 0
     if (inRrpg && job) {
       if (jobId === 'warrior') hpBonus += 4 + (charmOk ? 2 : 0)
-      if (jobId === 'rogue') rollBonus = 0.2
+      // 도적 '스텝/구르기 재충전 +20%' 는 모디파이어가 아니라 J.srv.dodgeRechargeBonus → RpgCombatMotion_Server 회피 쿨타임에 반영한다
       // 무기 레벨 보정 — KubejsRPG gear_curve weapon(40+6L)을 정규화해 직업 무기 보너스에 더한다
       if (weaponOk && jobId !== 'archer') atkBonus = job.weaponBonus + R.weaponCurveBonus(levelOf(p), job.weaponBonus)
     }
 
     var sig = (inRrpg ? 'rrpg' : 'life') + '|' + jobId + '|' + hpBonus + '|' + atkBonus +
-      '|' + armorBonus + '|' + rollBonus + '|' + (charmOk ? 1 : 0) + '|' + spdBonus
+      '|' + armorBonus + '|' + (charmOk ? 1 : 0) + '|' + spdBonus
     var key = uuidStr(p)
     if (!force && key && APPLIED[key] === sig) return
 
@@ -458,7 +445,6 @@
     setModifier(p, 'MAX_HEALTH', 'raks:job_hp', hpBonus, OP_ADD)
     setModifier(p, 'ATTACK_DAMAGE', 'raks:job_weapon', atkBonus, OP_ADD)
     setModifier(p, 'ARMOR', 'raks:job_armor', armorBonus, OP_ADD)
-    setModifier(p, 'combat_roll:recharge', 'raks:job_roll', rollBonus, OP_MULT_BASE)
     setModifier(p, 'ATTACK_SPEED', 'raks:job_spd', spdBonus, OP_ADD)
 
     if (hpRatio > 0) {
@@ -476,7 +462,6 @@
     removeModifier(p, 'MAX_HEALTH', 'raks:job_hp')
     removeModifier(p, 'ATTACK_DAMAGE', 'raks:job_weapon')
     removeModifier(p, 'ARMOR', 'raks:job_armor')
-    removeModifier(p, 'combat_roll:recharge', 'raks:job_roll')
     removeModifier(p, 'ATTACK_SPEED', 'raks:job_spd')
   }
 
@@ -973,6 +958,13 @@
         return 0.10 + (ok ? 0.03 : 0)
       }
       J.srv.migrateJob = migrateJobIfNeeded
+      J.srv.jobIdOf = jobIdOf
+      // 도적 패시브 — 스텝/구르기 재충전 +20%. RpgCombatMotion_Server_v1 이 회피 쿨타임 계산에 쓴다(RRPG 차원 전용).
+      J.srv.dodgeRechargeBonus = function (p) {
+        if (!p || jobIdOf(p) !== 'rogue') return 0
+        if (entityDimId(p) !== DIM) return 0
+        return ROGUE_DODGE_RECHARGE
+      }
       J.srv.chosenStyleOf = function (p) {
         var a = J.advById(chosenAdvIdOf(p))
         return a ? a.style : ''

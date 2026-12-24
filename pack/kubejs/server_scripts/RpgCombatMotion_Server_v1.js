@@ -29,6 +29,9 @@
 //        지속 시간 동안 서버 틱마다 (1-진행도)^2 감쇠 곡선으로 속도를 다시 잡아 부드럽게 멈춘다 (y 는 건드리지 않음).
 //      · LivingIncomingDamageEvent: 회피 시작 후 무적 프레임(스텝 260ms · 구르기 350ms) 안의 피해는 setCanceled(true).
 //        낙하(fall) · 세계 밖(out_of_world) · kill 은 예외. 보스 패턴·몬스터 공격 모두 회피 가능.
+//      · 도적(job=rogue) 패시브 '스텝/구르기 재충전 +20%' — global.RpgJob.srv.dodgeRechargeBonus(p) 를 읽어
+//        공유 쿨타임을 ÷1.2 로 줄인다(스텝 1000→833ms · 구르기 1400→1167ms). 쿨타임은 회피 시점 값으로 저장.
+//      · 회피 액션바 문구 없음(2026-12-24 형락님 "스텝! 이런 문구 뜨는거도 지워줘") — 모션·사운드·먼지 링 FX만.
 //      · 시작 시 `rpg:combat_motion` { act:'dodge', ... } → 종료 틱에 { act:'dodge_end', ... } 를 주변 48블록에 브로드캐스트.
 //   ④ 생활 월드(오버월드·네더·엔더)에서는 패킷·가드·패링·회피·브로드캐스트 모두 100% OFF.
 //
@@ -67,6 +70,7 @@
   var ROLL_SPEED = 1.03
   var ROLL_IFRAME_MS = 350
   var ROLL_COOLDOWN_MS = 1400
+  var ROGUE_DODGE_RECHARGE = 0.20    // 도적 패시브 — 스텝/구르기 재충전 +20% (공유 쿨 ÷ 1.2)
   var DODGE_HOLD_MS = 180
   var DODGE_DOUBLE_TAP_MS = 300
   var DODGE_UPGRADE_WINDOW_MS = 320
@@ -366,6 +370,7 @@
         // 회피기
         dodgeStartAt: 0, dodgeDurMs: 0, dodgeIframeMs: 0, dodgeSpeed: 0, dodgeDx: 0, dodgeDz: 0,
         dodgeKind: '', dodgeDir: 0, dodgeActive: false,
+        dodgeCooldownMs: 0, dodgeRecharge: 0,
         lastDodgeAt: 0, dodgeCount: 0, dodgeUpgrades: 0, dodgeRejected: 0, dodgeSaved: 0,
         dodgeFinished: 0, dodgeTicks: 0,
         lastCombatAt: 0, lastSeenTick: 0
@@ -461,6 +466,25 @@
     return { dir: dir, dx: vx, dz: vz }
   }
 
+  /** 도적 패시브 — 스텝/구르기 재충전 +20% (RpgJob.srv.dodgeRechargeBonus · RRPG 차원만). 없으면 0. */
+  function dodgeRechargeBonusOf(p) {
+    var b = 0
+    try {
+      var J = (typeof global !== 'undefined' && global) ? global.RpgJob : null
+      if (J && J.srv && typeof J.srv.dodgeRechargeBonus === 'function') b = Number(J.srv.dodgeRechargeBonus(p))
+    } catch (e0) { b = 0 }
+    if (!isFinite(b) || b <= 0) return 0
+    if (b > 1) b = 1
+    return b
+  }
+  /** 재충전 +b → 쿨타임 = Math.round(기본 / (1 + b)). 보너스 0 이면 기본 그대로. */
+  function dodgeCooldownOf(kind, bonusRaw) {
+    var base = String(kind) === 'roll' ? ROLL_COOLDOWN_MS : STEP_COOLDOWN_MS
+    var b = Number(bonusRaw)
+    if (!isFinite(b) || b <= 0) return base
+    return Math.round(base / (1 + b))
+  }
+
   function onDodge(p, kindRaw, dirCode, now) {
     if (!p) return false
     if (!isRrpg(p)) return false          // 생활 월드 100% OFF
@@ -473,11 +497,14 @@
     var dur = isRoll ? ROLL_DURATION_MS : STEP_DURATION_MS
     var sp = isRoll ? ROLL_SPEED : STEP_SPEED
     var ifr = isRoll ? ROLL_IFRAME_MS : STEP_IFRAME_MS
+    var recharge = dodgeRechargeBonusOf(p)
+    var cd = dodgeCooldownOf(kindName, recharge)
     var lastElapsed = st.lastDodgeAt ? (now - st.lastDodgeAt) : 99999999
     // 누른 직후 스텝이 발동된 뒤 320ms 안의 구르기 요청(홀드·더블탭)은 쿨타임을 무시하고 승격한다
     var isUpgrade = isRoll && st.dodgeKind === 'step' && st.lastDodgeAt > 0 && lastElapsed >= 0 && lastElapsed <= DODGE_UPGRADE_WINDOW_MS
     if (!isUpgrade && st.lastDodgeAt > 0) {
-      var prevCd = st.dodgeKind === 'roll' ? ROLL_COOLDOWN_MS : STEP_COOLDOWN_MS
+      // 직전 회피가 시작한 시점의 공유 쿨타임(도적 패시브 반영 값)을 그대로 쓴다
+      var prevCd = st.dodgeCooldownMs > 0 ? st.dodgeCooldownMs : dodgeCooldownOf(st.dodgeKind || 'step', recharge)
       if (lastElapsed < prevCd) { st.dodgeRejected++; st.lastSeenTick = TICK_N; return false }
     }
     var v = dodgeVecOf(p, dirCode)
@@ -491,6 +518,8 @@
     st.dodgeKind = kindName
     st.dodgeDir = v.dir
     st.dodgeActive = true
+    st.dodgeCooldownMs = cd
+    st.dodgeRecharge = recharge
     st.lastDodgeAt = now
     st.dodgeCount++
     if (isUpgrade) st.dodgeUpgrades++
@@ -508,7 +537,7 @@
       dur: dur, iframe: ifr, x: Number(pos.x), y: Number(pos.y), z: Number(pos.z), yaw: yawOf(p)
     })
     playCombatSound(p, isRoll ? 'dodge' : 'step', Number(pos.x), Number(pos.y) + 0.25, Number(pos.z))
-    actionBar(p, isRoll ? '§e회피!' : '§b스텝!')
+    // 액션바 문구 없음 — 모션·사운드·먼지 링 FX 로만 표현 (2026-12-24 형락님)
     return true
   }
 
@@ -814,10 +843,13 @@
     ROLL_SPEED: ROLL_SPEED,
     ROLL_IFRAME_MS: ROLL_IFRAME_MS,
     ROLL_COOLDOWN_MS: ROLL_COOLDOWN_MS,
+    ROGUE_DODGE_RECHARGE: ROGUE_DODGE_RECHARGE,
     DODGE_HOLD_MS: DODGE_HOLD_MS,
     DODGE_DOUBLE_TAP_MS: DODGE_DOUBLE_TAP_MS,
     DODGE_UPGRADE_WINDOW_MS: DODGE_UPGRADE_WINDOW_MS,
     STYLES: STYLES,
+    dodgeRechargeBonusOf: function (p) { return dodgeRechargeBonusOf(p) },
+    dodgeCooldownOf: function (kind, bonus) { return dodgeCooldownOf(kind, bonus) },
     dodgeVecOf: function (p, dir) { return dodgeVecOf(p, dir) },
     isDodgeExcluded: function (src) { return isDodgeExcluded(src) },
     baseStyle: function (id) { return baseStyle(id) },

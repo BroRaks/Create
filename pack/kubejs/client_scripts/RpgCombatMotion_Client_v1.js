@@ -21,6 +21,8 @@
 //      · 서버로 `rpg:combat_input` { act:'dodge', kind, dir, dx, dz, dur } 전송 + 로컬 예측 CombatMotionClient.onDodge.
 //      · `rpg:combat_motion` 의 act:'dodge' / 'dodge_end' 수신 → 모션 재생 + RaksFx.shockRing(스텝 먼지 링 · 구르기 착지 링).
 //      · GUI 열림·사망·관전·탑승·생활 월드에서는 발동하지 않는다.
+//      · 클라 쿨타임 미러는 도적 패시브('스텝/구르기 재충전 +20%', RpgLevel.cli.state().job==='rogue')를 반영해
+//        스텝 833ms · 구르기 1167ms 로 줄인다(서버 RpgCombatMotion_Server · RpgJob.srv.dodgeRechargeBonus 와 동일 값).
 //
 //   Rhino 규칙: var 만 · 화살표 함수/템플릿 금지 · global 새 키 없음.
 (function () {
@@ -46,6 +48,7 @@
   var ROLL_SPEED = 1.03
   var ROLL_IFRAME_MS = 350
   var ROLL_COOLDOWN_MS = 1400
+  var ROGUE_DODGE_RECHARGE = 0.20    // 도적 패시브 — 스텝/구르기 재충전 +20% (공유 쿨 ÷ 1.2)
   var DODGE_HOLD_MS = 180
   var DODGE_DOUBLE_TAP_MS = 300
   var DODGE_UPGRADE_WINDOW_MS = 320
@@ -243,11 +246,31 @@
     else if (dir === 3) { dx = -fz; dz = fx }
     return { dir: dir, dx: dx, dz: dz }
   }
+  /** 도적 패시브 — 클라의 마지막 rpg:state 직업(RpgLevel.cli.state().job)이 rogue 면 +0.20. */
+  function selfJobId() {
+    try {
+      var RL = (typeof global !== 'undefined' && global) ? global.RpgLevel : null
+      if (RL && RL.cli && typeof RL.cli.state === 'function') {
+        var st = RL.cli.state()
+        if (st && st.job) return String(st.job)
+      }
+    } catch (e0) {}
+    return ''
+  }
+  function dodgeRechargeBonus() {
+    return selfJobId() === 'rogue' ? ROGUE_DODGE_RECHARGE : 0
+  }
+  function dodgeCooldownOf(kind, bonusRaw) {
+    var base = String(kind) === 'roll' ? ROLL_COOLDOWN_MS : STEP_COOLDOWN_MS
+    var b = (bonusRaw === undefined || bonusRaw === null) ? dodgeRechargeBonus() : Number(bonusRaw)
+    if (!isFinite(b) || b <= 0) return base
+    return Math.round(base / (1 + b))
+  }
   function canSendDodge(kind, now) {
     if (!dodgeSentAt) return true
     var el = now - dodgeSentAt
     if (kind === 'roll' && dodgeSentKind === 'step' && el >= 0 && el <= DODGE_UPGRADE_WINDOW_MS) return true
-    var cd = dodgeSentKind === 'roll' ? ROLL_COOLDOWN_MS : STEP_COOLDOWN_MS
+    var cd = dodgeCooldownOf(dodgeSentKind)
     return el >= cd
   }
   function sendDodge(pl, kind, now) {
@@ -553,9 +576,12 @@
     ROLL_SPEED: ROLL_SPEED,
     ROLL_IFRAME_MS: ROLL_IFRAME_MS,
     ROLL_COOLDOWN_MS: ROLL_COOLDOWN_MS,
+    ROGUE_DODGE_RECHARGE: ROGUE_DODGE_RECHARGE,
     DODGE_HOLD_MS: DODGE_HOLD_MS,
     DODGE_DOUBLE_TAP_MS: DODGE_DOUBLE_TAP_MS,
     DODGE_UPGRADE_WINDOW_MS: DODGE_UPGRADE_WINDOW_MS,
+    selfJobId: function () { return selfJobId() },
+    dodgeCooldownOf: function (kind, bonus) { return dodgeCooldownOf(kind, bonus) },
     resolveDodgeDir: function (up, down, left, right, yaw) { return resolveDodgeDir(up, down, left, right, yaw) },
     dodgeSent: function () { return { at: dodgeSentAt, kind: dodgeSentKind } },
     poll: function () { onClientTick() },

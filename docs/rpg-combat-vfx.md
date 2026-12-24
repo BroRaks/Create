@@ -156,7 +156,7 @@ Better Combat 2.4.0 `PlayerAttackHelper` 바이트코드 확인 결과:
 ### ① 제거
 - `pack/mods/` 에서 정확히 3개 jar: `bettercombat-neoforge-2.4.0+1.21.1.jar`(1.0 MB) · `combat_roll-neoforge-2.0.6+1.21.1.jar`(192 KB) · `player-animation-lib-forge-2.0.4+1.21.1.jar`(200 KB) → **1.38 MB 절감**.
 - Better Combat 전용 데이터 `pack/kubejs/data/kubejs/weapon_attributes/` 54개 JSON 삭제.
-- `RpgSkill_Server_v1.js`(`net.combat_roll...` null-guard) · `RpgJob_Server_v1.js`(`combat_roll:recharge` null-guard) 는 클래스 없으면 조용히 스킵하도록 이미 방어돼 있어 수정 불필요.
+- `RpgSkill_Server_v1.js`(`net.combat_roll...` null-guard) · `RpgJob_Server_v1.js`(`combat_roll:recharge` null-guard) 는 클래스 없으면 조용히 스킵하도록 이미 방어돼 있어 수정 불필요 — 이후 §8⑥ 에서 `combat_roll:recharge` 모디파이어는 제거하고 `J.srv.dodgeRechargeBonus` 로 전환했다.
 - `combat_motion_qa/audit_deps.py`: `pack/mods` 128 jar + `pack-builder/split-mods`(Cataclysm 분할 part) + JarJar 내장 jar 까지 modId/의존성 검사 → **신규 필수 누락 0건 · 제거 3종 의존 0건**(제거 전 main 에서는 bettercombat·combat_roll 이 playeranimator 를 요구하던 것이 제거 후 사라짐; `EasyShulkerBoxes → iteminteractions` 1건은 제거 전 main 에서도 동일한 기존 누락).
 
 ### ② raks_mobs 모드 확장 (Java · `mods-src/raks_mobs/`)
@@ -208,7 +208,7 @@ Better Combat 2.4.0 `PlayerAttackHelper` 바이트코드 확인 결과:
 | 쿨타임 (공유) | 1,000ms | 1,400ms |
 | 사운드 | `raks_mobs:combat.step` (가벼운 바람) | `raks_mobs:combat.dodge` (천 스침+바람+착지) |
 | FX | 발밑 먼지 링 2겹(잔상, 0.45 / 0.78 반경) | 출발 먼지 링(0.60) + 종료 틱 착지 shockRing(1.25) |
-| 액션바 | `스텝!` | `회피!` |
+| 액션바 | 없음 (2026-12-24 형락님 요청으로 제거) | 없음 |
 
 ### ③ 서버 판정 (`server_scripts/RpgCombatMotion_Server_v1.js`)
 - `rpg:combat_input { act:'dodge', kind, dir, dx, dz, dur }` 수신 → RRPG 차원 · 생존 · 비탑승 검증. **방향은 클라 dx/dz 를 무시하고 서버가 `dir` + yaw 로 재계산**.
@@ -216,6 +216,8 @@ Better Combat 2.4.0 `PlayerAttackHelper` 바이트코드 확인 결과:
 - **이동 곡선**: 지속 시간 동안 서버 틱마다 `속도 = speed × (1 − 진행도)²` 로 다시 잡아 부드럽게 감속(공중·얼음에서도 일정한 거리).
 - **무적 프레임**: `LivingIncomingDamageEvent` 에서 회피 시작 후 260ms(스텝) / 350ms(구르기) 이내 피해를 `setCanceled(true)` — 보스 패턴·몬스터 공격 모두 회피. **낙하(fall) · 세계 밖(out_of_world) · kill(generic_kill/BYPASSES_INVULNERABILITY) 제외**.
 - **공유 쿨타임**: 직전 회피 종류에 따라 스텝 1,000ms · 구르기 1,400ms. 단 스텝 발동 후 320ms 안의 구르기 요청은 승격으로 허용(쿨타임은 구르기 1,400ms 로 새로 시작).
+- **도적 패시브 '스텝/구르기 재충전 +20%'**: `global.RpgJob.srv.dodgeRechargeBonus(p)` (RRPG 차원의 `rogue` 만 0.20) → 공유 쿨타임 `Math.round(기본 ÷ 1.2)` = **스텝 833ms · 구르기 1167ms**. 회피 시점의 쿨타임을 `st.dodgeCooldownMs` 에 저장해 다음 회피 판정에 쓴다(승격 뒤에는 구르기 1167ms 로 새로 시작). 클라 쿨타임 미러(`canSendDodge`)도 `RpgLevel.cli.state().job === 'rogue'` 면 같은 833/1167ms 를 쓴다.
+- **액션바 문구 없음**: 2026-12-24 형락님 `"스텝! 이런 문구 뜨는거도 지워줘"` → `onDodge` 의 `스텝!`/`회피!` `displayClientMessage` 를 제거(모션·사운드·먼지 링 FX만). 가드·패링 액션바는 그대로.
 - 브로드캐스트: 시작 `rpg:combat_motion { act:'dodge', eid, kind, dir, dx, dz, dur, iframe, x, y, z, yaw }` · 종료 틱 `{ act:'dodge_end', eid, kind, dir, x, y, z }` → 주변 48블록(제3자에게도 동일 모션·FX).
 
 ### ④ 모션 · 사운드 (Java `mods-src/raks_mobs/`)
@@ -231,3 +233,10 @@ Better Combat 2.4.0 `PlayerAttackHelper` 바이트코드 확인 결과:
 - `combat_motion_qa/run_qa.py` **11/11 ALL PASS** — server 288/286 checks · client 174 checks (스텝/구르기 4방향 · 홀드/더블탭 승격 · 공유 쿨타임 · 무적 0/200/260·350 경계 · 261/351 피격 · fall/out_of_world/kill 제외 · 생활 월드 OFF · 탑승/관전/사망 차단 · dodge_end 착지 FX · 사운드 5종).
 - `boss_spore_qa/run_qa.py` · `rrpg_bearboar_qa/run_qa.py` · `audit_qa/run_all.py` **9/9 ALL PASS**.
 - 적용: 서버 스크립트 재시작 + 클라 `raks_mobs-1.0.0.jar`·`RpgCombatMotion_Client_v1.js` 재동기화. 인게임 손맛(모션 각도·거리감)은 접속 확인 후 미세 조정 대상.
+
+### ⑥ 2026-12-24 후속 — 도적 구르기 패시브 연동 + 액션바 문구 제거
+- 형락님: `"도적 구르기 패시브도 고치고"` · `"스텝! 이런 문구 뜨는거도 지워줘"`
+- **연동**: `RpgJob_Server_v1.js` 의 옛 `combat_roll:recharge` 모디파이어(`rollBonus`·`raks:job_roll`, BuiltInRegistries 속성 조회)를 제거하고 `J.srv.dodgeRechargeBonus(p)` + `J.srv.jobIdOf(p)` 브리지를 추가. `RpgCombatMotion_Server_v1.js` 가 회피 시 이 값을 읽어 공유 쿨타임 ÷1.2 (도적 스텝 833ms · 구르기 1167ms, 그 외 직업 1000/1400 그대로). `RpgCombatMotion_Client_v1.js` 클라 쿨타임 미러도 `RpgLevel.cli.state().job` 이 `rogue` 면 833/1167ms.
+- **문구**: `RpgCombatMotion_Server_v1.js` `onDodge` 의 `§b스텝!` / `§e회피!` 액션바 제거(모션·사운드·먼지 링 FX만). 가드·패링 액션바는 유지.
+- **설명**: `RpgJob_Shared_v1.js` 도적 패시브 문구 → `치명타 10% (피해 +50%) · 스텝/구르기 재충전 +20% (왼쪽 Alt)` · 헤더의 Combat Roll 언급 정리.
+- **검증**: `combat_motion_qa/run_qa.py` **11/11 ALL PASS** — server 328/326 checks · client 188 checks (도적 스텝 832/833ms · 구르기 1166/1167ms 경계 · 승격 뒤 1167ms · 전사 그대로 1000/1400 · 생활 월드 보너스 0 · 액션바 문구 0) · `rpgskill_qa` · `skill_all50_qa` 315/315 · `audit_qa` **9/9 ALL PASS**.
