@@ -9,13 +9,17 @@
 //       균사체 포자 군주 아레나(보통 0,0 · 어려움 800,0 · r38)와 1600블록 이상 떨어져 절대 겹치지 않는다.
 //   · 엔티티: raks_mobs:tri_obsidian_dragon (raks_mobs.jar GeckoLib · MAX_HEALTH 30,000 · ARMOR 10 ·
 //            넉백 면역 · 원거리 소멸 없음 · 바닐라 드롭 0 · 1페이즈 근접(물기)/포격(3발 DragonFireball)).
-//   · 명령어 (OP 권한 2 · /rrpg보스 입장 드래곤 에서도 같은 입장 호출):
-//       /드래곤 입장          — 전용 아레나 자동 생성(최초 1회) → 남쪽 입장 지점 이동 → 정중앙에 드래곤 1마리(중복 소환 금지)
+//   · 3단계 난이도 (2026-12-24): 쉬움(easy) 18,000 HP · 피해 ×0.60 · 포격 쿨 8초 여유 / 보통(normal) 30,000 HP · ×1.00 · 5초 /
+//       어려움(hard) 52,000 HP · 피해 ×1.35 · 포격 쿨 3초 단축. 기본값은 「쉬움」.
+//       HP·근접 공격력은 summon NBT attributes + AttributeInstance.setBaseValue, 포격 화염구 피해는 EntityEvents.beforeHurt 보정,
+//       포격 쿨은 Java 필드 barrageCd 를 리플렉션으로 조정한다(모드 소스는 건드리지 않는다).
+//   · 명령어 (OP 권한 2 · /rrpg보스 입장 드래곤 [쉬움|보통|어려움] 에서도 같은 입장 호출):
+//       /드래곤 입장 [쉬움|보통|어려움]  — 전용 아레나 자동 생성(최초 1회) → 남쪽 입장 지점 이동 → 정중앙에 드래곤 1마리(중복 소환 금지 · 기본 쉬움)
 //       /드래곤 퇴장 | 나가기 — 입장 전 위치로 복귀
-//       /드래곤 재생성        — 아레나 강제 리빌드 + 드래곤 초기화(1마리 재소환)
-//       /드래곤 소환 [거리]   — 바라보는 방향 거리(기본 14 · 4~48) 블록 앞에 1마리 소환 (현재 차원 어디서나)
+//       /드래곤 재생성 [쉬움|보통|어려움] — 아레나 강제 리빌드 + 드래곤 초기화(1마리 재소환 · 기본 직전 난이도)
+//       /드래곤 소환 [거리] / /드래곤 소환 <쉬움|보통|어려움> [거리] — 바라보는 방향 거리(기본 14 · 4~48) 블록 앞에 1마리 소환 (기본 보통)
 //       /드래곤 제거 [전체]   — 현재 차원(전체 = 알려진 모든 차원)의 드래곤 전부 제거
-//       /드래곤 정보          — 현재 차원 드래곤 수 · 가장 가까운 개체의 체력/방어/위치/대상/포격 쿨
+//       /드래곤 정보          — 현재 차원 드래곤 수 · 가장 가까운 개체의 난이도/체력/방어/위치/대상/포격 쿨
 //       /드래곤 포격          — 가장 가까운 드래곤이 대상(없으면 명령어 사용자)에게 즉시 3발 포격
 //       /드래곤소환 [거리]    — /드래곤 소환 단축
 //   Rhino 규칙: var 만 · 화살표/템플릿 금지 · 블록 안 var 금지 · global 새 키 없음(RpgBossSpore.dragon 속성만).
@@ -83,6 +87,27 @@
   var ENTRY_POS = {}             // 플레이어별 입장 전 위치 { key: { dim, x, y, z, yaw, pitch } }
   var WARNED = {}
 
+  // ── 3단계 난이도 (2026-12-24) ─────────────────────────────────
+  //   · 기본값(DEFAULT_DIFF) = 「쉬움」 — /드래곤 입장 · /rrpg보스 입장 드래곤 모두 인자 없으면 쉬움.
+  //   · HP : 쉬움 18,000(×0.60) · 보통 30,000(×1.00) · 어려움 52,000(×1.733)
+  //   · 공격 : 기본 ATTACK_DAMAGE 45 → 쉬움 27(×0.60) · 보통 45 · 어려움 60.75(×1.35)
+  //   · 포격 쿨 : Java 기본 100틱(5초) → 쉬움 160틱(8초 여유) · 보통 100틱 · 어려움 60틱(3초 단축)
+  //   · 쉬움/어려움 피해 배율은 포격 화염구(DragonFireball → AreaEffectCloud)에도 beforeHurt 에서 한 번 더 곱해진다.
+  var DEFAULT_DIFF = 'easy'
+  var DIFF_ORDER = ['easy', 'normal', 'hard']
+  var BASE_ATTACK = 45
+  var DRAGON_DIFF_KEY = 'raks_dragon_diff'
+  var DIFFS = {
+    easy: { id: 'easy', name: '쉬움', en: 'Easy', hp: 18000, hpMult: 0.60, dmgMult: 0.60, attack: 27, barrageCd: 160 },
+    normal: { id: 'normal', name: '보통', en: 'Normal', hp: 30000, hpMult: 1.00, dmgMult: 1.00, attack: 45, barrageCd: 100 },
+    hard: { id: 'hard', name: '어려움', en: 'Hard', hp: 52000, hpMult: 1.733, dmgMult: 1.35, attack: 60.75, barrageCd: 60 }
+  }
+  var CUR_DIFF = DEFAULT_DIFF      // 아레나의 현재 난이도 (입장·재생성 시 바뀜)
+  var LAST_CD = {}                 // 드래곤별 직전 포격 쿨 (발사 감지용)
+  var DIFF_WARNED = false
+  var AttributesCls = null
+  try { AttributesCls = Java.loadClass('net.minecraft.world.entity.ai.attributes.Attributes') } catch (eAttrCls) { AttributesCls = null }
+
   var IArg = null
   try { IArg = Java.loadClass('com.mojang.brigadier.arguments.IntegerArgumentType') } catch (eIArg) { IArg = null }
   var BlockPosCls = null
@@ -95,6 +120,61 @@
     if (WARNED[label]) return
     WARNED[label] = true
     logWarn(label, err)
+  }
+
+  // ── 난이도 도우미 ────────────────────────────────────────────
+  function normDiff(id) {
+    var k = String(id || DEFAULT_DIFF)
+    if (k === '쉬움') k = 'easy'
+    else if (k === '보통') k = 'normal'
+    else if (k === '어려움') k = 'hard'
+    if (!DIFFS[k]) k = DEFAULT_DIFF
+    return k
+  }
+  function diffOf(id) { return DIFFS[normDiff(id)] }
+  function diffNameOf(id) { return diffOf(id).name }
+  function diffAtk(d) { return Math.round(Number(d && d.attack) * 100) / 100 }
+  function cdSecOf(d) { return Math.round(Number(d && d.barrageCd) / 20 * 10) / 10 }
+  function attrOf(ent, name) {
+    if (!ent || !AttributesCls) return null
+    try {
+      var holder = AttributesCls[name]
+      if (!holder) return null
+      return ent.getAttribute(holder)
+    } catch (e) { return null }
+  }
+  // 난이도 반영 — MAX_HEALTH · ATTACK_DAMAGE 속성 기본값 + 현재 체력 + persistentData 표식
+  function applyDragonDiff(ent, diffId) {
+    if (!ent) return null
+    var d = diffOf(diffId)
+    try {
+      var hpInst = attrOf(ent, 'MAX_HEALTH')
+      if (hpInst && typeof hpInst.setBaseValue === 'function') hpInst.setBaseValue(d.hp)
+    } catch (eHp) {}
+    try {
+      var atkInst = attrOf(ent, 'ATTACK_DAMAGE')
+      if (atkInst && typeof atkInst.setBaseValue === 'function') atkInst.setBaseValue(diffAtk(d))
+    } catch (eAtk) {}
+    try { if (typeof ent.setHealth === 'function') ent.setHealth(d.hp) } catch (eSh) {}
+    try { if (ent.persistentData) ent.persistentData.putString(DRAGON_DIFF_KEY, d.id) } catch (ePd) {}
+    return d
+  }
+  function dragonDiffOf(ent) {
+    if (!ent) return 'normal'
+    var s = ''
+    try { if (ent.persistentData) s = String(ent.persistentData.getString(DRAGON_DIFF_KEY) || '') } catch (e) {}
+    if (DIFFS[s]) return s
+    return 'normal'      // 난이도 표식이 없는 기존 드래곤(30,000 HP) = 보통
+  }
+  // summon NBT 에 붙는 난이도별 attributes 조각 (1.21.1: minecraft:generic.*)
+  function diffAttrNbt(d) {
+    return 'attributes:[{id:"minecraft:generic.max_health",base:' + Number(d.hp) + 'd},' +
+      '{id:"minecraft:generic.attack_damage",base:' + diffAtk(d) + 'd}]'
+  }
+  function anyPlayerInArena(server) {
+    var pls = playersOf(server)
+    for (var i = 0; i < pls.length; i++) { if (inArena(pls[i])) return true }
+    return false
   }
 
   // ── 명령 소스·서버·플레이어 ───────────────────────────────────
@@ -469,32 +549,35 @@
     return (dx * dx + dz * dz) <= lim * lim
   }
   // 아레나 정중앙에 드래곤 1마리 — 이미 아레나 안에 있으면 중복 소환 금지
-  function spawnDragonAtCenterIfNone(server) {
+  function spawnDragonAtCenterIfNone(server, diffId) {
     var level = server ? server.getLevel(ARENA_DIM) : null
-    if (!level) return { spawned: false, count: 0 }
+    if (!level) return { spawned: false, count: 0, diff: normDiff(diffId) }
     var have = arenaDragons(level)
-    if (have.length > 0) return { spawned: false, count: have.length }
+    if (have.length > 0) return { spawned: false, count: have.length, diff: dragonDiffOf(have[0]) }
+    var dd = diffOf(diffId || CUR_DIFF)
     var A = ARENA
     var sx = A.x + A.center.dx + 0.5
     var sy = A.y + 1
     var sz = A.z + A.center.dz + 0.5
     var c = 'execute in ' + ARENA_DIM + ' run summon ' + MOB_ID + ' ' + sx + ' ' + sy + ' ' + sz +
-      ' {Tags:["' + DRAGON_TAG + '"],PersistenceRequired:1b,CustomNameVisible:0b}'
+      ' {Tags:["' + DRAGON_TAG + '"],PersistenceRequired:1b,CustomNameVisible:0b,' + diffAttrNbt(dd) + '}'
     try { server.runCommandSilent(c) } catch (eS) { logWarn('summon_center', eS) }
     var ent = nearestDragon(level, sx, sy, sz, 8)
-    if (!ent) return { spawned: false, count: 0 }
-    return { spawned: true, count: arenaDragons(level).length }
+    if (!ent) return { spawned: false, count: 0, diff: dd.id }
+    applyDragonDiff(ent, dd.id)
+    return { spawned: true, count: arenaDragons(level).length, diff: dd.id }
   }
   // ── 빌드 작업(틱 분할) ─────────────────────────────────────────
-  function startBuildJob(server, force, reason, requesterKey) {
-    if (BUILD) { BUILD.force = BUILD.force || !!force; return BUILD }
+  function startBuildJob(server, force, reason, requesterKey, diffId) {
+    if (BUILD) { BUILD.force = BUILD.force || !!force; if (diffId) BUILD.diff = normDiff(diffId); return BUILD }
     var A = ARENA
     var fl = Math.ceil(A.clearR)
     try { server.runCommandSilent('execute in ' + ARENA_DIM + ' run forceload add ' + (A.x - fl) + ' ' + (A.z - fl) + ' ' + (A.x + fl) + ' ' + (A.z + fl)) } catch (eFl) { logWarn('forceload', eFl) }
     var half = Math.ceil(A.outerR)
     BUILD = {
       server: server, z: -half, maxZ: half, phase: 'rows', force: !!force, reason: String(reason || ''),
-      requester: String(requesterKey || ''), pillars: 0, startedAt: Date.now(), rowsDone: 0, totalRows: half * 2 + 1
+      requester: String(requesterKey || ''), pillars: 0, startedAt: Date.now(), rowsDone: 0, totalRows: half * 2 + 1,
+      diff: normDiff(diffId || CUR_DIFF)
     }
     return BUILD
   }
@@ -529,35 +612,38 @@
     PENDING_ENTER = []
     var pls = playersOf(server)
     var i, j, q, p, handled = {}
+    var bdiff = b.diff || CUR_DIFF
     for (i = 0; i < pending.length; i++) {
       q = pending[i]
       p = null
       for (j = 0; j < pls.length; j++) { if (playerKey(pls[j]) === q.key) { p = pls[j]; break } }
       if (!p) continue
       handled[q.key] = true
-      enterArrive(server, p)
+      enterArrive(server, p, q.diff || bdiff)
     }
     if (b.reason === 'rebuild') {
-      var sp = spawnDragonAtCenterIfNone(server)
+      var sp = spawnDragonAtCenterIfNone(server, bdiff)
+      var spd = diffOf(sp.diff || bdiff)
       if (b.requester && !handled[b.requester]) {
         p = null
         for (j = 0; j < pls.length; j++) { if (playerKey(pls[j]) === b.requester) { p = pls[j]; break } }
         if (p) {
           replyTo(p, '§5[삼두 흑요석 드래곤] §f아레나 재생성 완료 — 기둥 ' + b.pillars + '개 · 드래곤 ' +
-            (sp.spawned ? '1마리 재소환(아레나 정중앙)' : (sp.count > 0 ? sp.count + '마리 유지' : '소환 실패')))
+            (sp.spawned ? '1마리 재소환(아레나 정중앙 · ' + spd.name + ' · 체력 ' + fmtNum(spd.hp) + ')' : (sp.count > 0 ? sp.count + '마리 유지' : '소환 실패')))
         }
       }
     }
   }
-  function queuePendingEnter(p, rebuild) {
+  function queuePendingEnter(p, rebuild, diffId) {
     var k = playerKey(p)
     for (var i = 0; i < PENDING_ENTER.length; i++) {
       if (PENDING_ENTER[i].key === k) {
         if (rebuild) PENDING_ENTER[i].rebuild = true
+        if (diffId) PENDING_ENTER[i].diff = normDiff(diffId)
         return
       }
     }
-    PENDING_ENTER.push({ key: k, name: nameOf(p), rebuild: !!rebuild })
+    PENDING_ENTER.push({ key: k, name: nameOf(p), rebuild: !!rebuild, diff: normDiff(diffId || CUR_DIFF) })
   }
   // 입장 전 위치 기억 (dim·x·y·z·yaw·pitch)
   function captureEntryPos(p) {
@@ -575,19 +661,24 @@
     return true
   }
   // 아레나 남쪽 입장 지점으로 이동 + 중앙 드래곤 1마리 보장(중복 소환 금지)
-  function enterArrive(server, p) {
+  function enterArrive(server, p, diffId) {
     if (!server || !p) return false
     var A = ARENA
+    var dReq = diffOf(diffId || CUR_DIFF)
     var ex = A.x + A.entry.dx + 0.5
     var ey = A.y + 1
     var ez = A.z + A.entry.dz + 0.5
     try { server.runCommandSilent('execute in ' + ARENA_DIM + ' run tp ' + nameOf(p) + ' ' + ex + ' ' + ey + ' ' + ez + ' 180 0') } catch (eTp) { logWarn('tp_enter', eTp) }
-    var sp = spawnDragonAtCenterIfNone(server)
-    replyTo(p, '§5[삼두 흑요석 드래곤] §f「흑요석 투기장」 남쪽 입장 지점으로 이동했습니다. §7(r=' + A.r + ' · 지름 ' + (A.r * 2) + ' · 포탈 없음)')
+    var sp = spawnDragonAtCenterIfNone(server, dReq.id)
+    var spd = diffOf(sp.diff || dReq.id)
+    replyTo(p, '§5[삼두 흑요석 드래곤] §f「흑요석 투기장」 남쪽 입장 지점으로 이동했습니다. §7(r=' + A.r + ' · 지름 ' + (A.r * 2) + ' · 포탈 없음 · 난이도 ' + dReq.name + ')')
     if (sp.spawned) {
-      replyTo(p, '§7 · 아레나 정중앙에 ' + BOSS_NAME + '이(가) 깨어났습니다. §f체력 30,000 §7· /드래곤 정보 · 퇴장: /드래곤 퇴장 · /RRPG보스 나가기')
+      replyTo(p, '§7 · 아레나 정중앙에 ' + BOSS_NAME + '이(가) 깨어났습니다. §f[' + spd.name + '] 체력 ' + fmtNum(spd.hp) + ' §7· 피해 ×' + Number(spd.dmgMult).toFixed(2) + ' · 포격 쿨 ' + cdSecOf(spd) + '초 §7· /드래곤 정보 · 퇴장: /드래곤 퇴장 · /RRPG보스 나가기')
     } else if (sp.count > 0) {
-      replyTo(p, '§7 · 아레나에 이미 ' + BOSS_NAME + ' ' + sp.count + '마리가 있어 추가 소환하지 않았습니다.')
+      replyTo(p, '§7 · 아레나에 이미 ' + BOSS_NAME + ' ' + sp.count + '마리가 있어 추가 소환하지 않았습니다. §f(현재 난이도: ' + spd.name + ' · 체력 ' + fmtNum(spd.hp) + ')')
+      if (spd.id !== dReq.id) {
+        replyTo(p, '§e · 요청한 난이도(' + dReq.name + ')와 다릅니다 — /드래곤 재생성 ' + dReq.name + ' 로 다시 소환할 수 있습니다.')
+      }
     } else {
       replyTo(p, '§c · 드래곤 소환에 실패했습니다 — 서버 로그를 확인하세요.')
     }
@@ -621,11 +712,12 @@
     return false
   }
 
-  // ── /드래곤 소환 [거리] ───────────────────────────────────────
-  function doSummon(ctx, dist) {
+  // ── /드래곤 소환 [거리] · /드래곤 소환 <쉬움|보통|어려움> [거리] ──
+  function doSummon(ctx, dist, diffId) {
     var server = cmdServer(ctx)
     var p = cmdSource(ctx)
     if (!server || !p) { reply(ctx, '§c[드래곤] 플레이어만 사용할 수 있습니다.'); return 0 }
+    var dd = diffOf(diffId || 'normal')
     var dim = entityDimId(p)
     if (!dim) dim = 'minecraft:overworld'
     var px = Number(p.x), py = Number(p.y), pz = Number(p.z)
@@ -643,7 +735,7 @@
     var sy = Math.round(py * 100) / 100
     var sz = Math.round((pz + dz * d) * 100) / 100
     var c = 'execute in ' + dim + ' run summon ' + MOB_ID + ' ' + sx + ' ' + sy + ' ' + sz +
-      ' {Tags:["' + DRAGON_TAG + '"],PersistenceRequired:1b,CustomNameVisible:0b}'
+      ' {Tags:["' + DRAGON_TAG + '"],PersistenceRequired:1b,CustomNameVisible:0b,' + diffAttrNbt(dd) + '}'
     try { server.runCommandSilent(c) } catch (eCmd) { logWarn('summon', eCmd) }
     var level = server.getLevel(dim)
     var ent = nearestDragon(level, sx, sy, sz, 8)
@@ -651,10 +743,11 @@
       reply(ctx, '§c[드래곤] 소환에 실패했습니다 — ' + dim + ' (' + sx + ', ' + sy + ', ' + sz + ') · 서버 로그를 확인하세요.')
       return 0
     }
+    applyDragonDiff(ent, dd.id)
     var hp = '?', mx = '?'
     try { hp = fmtNum(ent.getHealth()) } catch (eH) {}
     try { mx = fmtNum(ent.getMaxHealth()) } catch (eM) {}
-    reply(ctx, '§5[삼두 흑요석 드래곤] §f소환 완료 — ' + dim + ' (' + fmtPos(sx) + ', ' + fmtPos(sy) + ', ' + fmtPos(sz) + ')')
+    reply(ctx, '§5[삼두 흑요석 드래곤] §f[' + dd.name + '] 소환 완료 — ' + dim + ' (' + fmtPos(sx) + ', ' + fmtPos(sy) + ', ' + fmtPos(sz) + ')')
     reply(ctx, '§7 · 체력 ' + hp + ' / ' + mx + ' · 방어 10 · 넉백 면역 · 1페이즈 근접/포격 · 제거: /드래곤 제거')
     return 1
   }
@@ -724,6 +817,8 @@
       return 1
     }
     var near = p ? nearestOf(list, Number(p.x), Number(p.y), Number(p.z)) : list[0]
+    var diffId = dragonDiffOf(near)
+    var nd = diffOf(diffId)
     var hp = '?', mx = '?', armor = '?'
     try { hp = fmtNum(near.getHealth()) } catch (eH) {}
     try { mx = fmtNum(near.getMaxHealth()) } catch (eM) {}
@@ -738,9 +833,10 @@
     if (atk > 0) state = '공격 모션 (' + atk + '틱)'
     else if (bcd > 0) state = '포격 쿨 ' + (Math.round(bcd / 20 * 10) / 10) + '초'
     else if (tgt && String(tgt) !== 'null') state = '교전 중'
-    reply(ctx, '§7 · 체력 §f' + hp + ' §7/ §f' + mx + ' §7· 방어 §f' + armor + ' §7· 위치 §f(' + fmtPos(near.x) + ', ' + fmtPos(near.y) + ', ' + fmtPos(near.z) + ')')
+    reply(ctx, '§7 · 난이도 §f' + nd.name + ' §7· 체력 §f' + hp + ' §7/ §f' + mx + ' §7· 방어 §f' + armor + ' §7· 위치 §f(' + fmtPos(near.x) + ', ' + fmtPos(near.y) + ', ' + fmtPos(near.z) + ')')
     reply(ctx, '§7 · 대상 §f' + tgtText + ' §7· 상태 §f' + state + ' §7· 넉백 면역 §fON §7· 원거리 소멸 §fOFF §7· 드롭 §f0')
-    reply(ctx, '§7 · 테스트: /드래곤 포격 (즉시 3발) · /드래곤 제거 (이 차원 전부) · /드래곤 제거 전체')
+    reply(ctx, '§7 · 피해 ×' + Number(nd.dmgMult).toFixed(2) + ' · 포격 쿨 ' + cdSecOf(nd) + '초 §8(기본 5초) §7· 테스트: /드래곤 포격 · /드래곤 제거 · /드래곤 제거 전체')
+    reply(ctx, '§7 · 난이도 변경: /드래곤 재생성 <쉬움|보통|어려움>')
     return 1
   }
 
@@ -770,31 +866,44 @@
     }
     var dist = 0
     try { dist = Math.round(Math.sqrt(d.distanceToSqr(target))) } catch (e3) { dist = 0 }
-    reply(ctx, '§5[드래곤] §f3두 포격 발사 → 대상 §b' + nameOf(target) + ' §7(거리 ' + dist + '블록 · 쿨 ' + Math.round(100 / 20 * 10) / 10 + '초)')
+    var dgDef = diffOf(dragonDiffOf(d))
+    reply(ctx, '§5[드래곤] §f3두 포격 발사 → 대상 §b' + nameOf(target) + ' §7(거리 ' + dist + '블록 · 난이도 ' + dgDef.name + ' · 쿨 ' + cdSecOf(dgDef) + '초)')
     return 1
   }
 
   // ── /드래곤 입장 · 퇴장 · 나가기 · 재생성 ──────────────────────
-  function enterFromCommand(ctx, server, p) {
+  function enterFromCommand(ctx, server, p, diffId) {
     if (!server || !p) return 0
+    var diff = normDiff(diffId || DEFAULT_DIFF)
+    CUR_DIFF = diff
+    var dd = diffOf(diff)
     // 입장 전 위치 기억 — 이미 아레나 안이면 기존 기억을 덮어쓰지 않는다
     if (!inArena(p)) captureEntryPos(p)
+    // 아레나에 다른 난이도의 드래곤이 있고 아무도 없다면 — 요청한 난이도로 교체 소환
+    var lv0 = null
+    try { lv0 = server.getLevel(ARENA_DIM) } catch (eLv0) { lv0 = null }
+    if (lv0 && arenaReady(server)) {
+      var have = arenaDragons(lv0)
+      if (have.length > 0 && dragonDiffOf(have[0]) !== diff && !anyPlayerInArena(server)) {
+        for (var hi = 0; hi < have.length; hi++) { try { have[hi].discard() } catch (eD0) {} }
+      }
+    }
     if (arenaReady(server)) {
-      enterArrive(server, p)
+      enterArrive(server, p, diff)
       return 1
     }
-    queuePendingEnter(p, false)
-    startBuildJob(server, false, 'enter', playerKey(p))
+    queuePendingEnter(p, false, diff)
+    startBuildJob(server, false, 'enter', playerKey(p), diff)
     stepBuild(server)   // 첫 분량 즉시 처리 — 나머지는 틱 분할
-    reply(ctx, '§5[삼두 흑요석 드래곤] §f전용 흑요석 아레나 「흑요석 투기장」을 생성하는 중입니다… (r=' + ARENA.r + ' · 지름 ' + (ARENA.r * 2) + ' · 약 1초)')
-    reply(ctx, '§7 · 생성이 끝나면 남쪽 입장 지점으로 이동하고 아레나 정중앙에 드래곤 1마리가 깨어납니다.')
+    reply(ctx, '§5[삼두 흑요석 드래곤] §f전용 흑요석 아레나 「흑요석 투기장」을 생성하는 중입니다… (r=' + ARENA.r + ' · 지름 ' + (ARENA.r * 2) + ' · 난이도 ' + dd.name + ' · 약 1초)')
+    reply(ctx, '§7 · 생성이 끝나면 남쪽 입장 지점으로 이동하고 아레나 정중앙에 드래곤 1마리(' + dd.name + ' · 체력 ' + fmtNum(dd.hp) + ')가 깨어납니다.')
     return 1
   }
-  function doEnter(ctx) {
+  function doEnter(ctx, diffId) {
     var server = cmdServer(ctx)
     var p = cmdSource(ctx)
     if (!server || !p) { reply(ctx, '§c[드래곤] 플레이어만 사용할 수 있습니다.'); return 0 }
-    return enterFromCommand(ctx, server, p)
+    return enterFromCommand(ctx, server, p, diffId || DEFAULT_DIFF)
   }
   function doLeave(ctx) {
     var server = cmdServer(ctx)
@@ -802,11 +911,14 @@
     if (!server || !p) { reply(ctx, '§c[드래곤] 플레이어만 사용할 수 있습니다.'); return 0 }
     return leaveArena(server, p) ? 1 : 0
   }
-  function doRebuild(ctx) {
+  function doRebuild(ctx, diffId) {
     var server = cmdServer(ctx)
     var p = cmdSource(ctx)
     if (!server) return 0
     if (BUILD) { reply(ctx, '§e[드래곤] 이미 아레나를 생성/재생성하는 중입니다 — 잠시 후 다시 시도하세요.'); return 0 }
+    var diff = normDiff(diffId || CUR_DIFF)
+    CUR_DIFF = diff
+    var dd = diffOf(diff)
     var level = null
     try { level = server.getLevel(ARENA_DIM) } catch (eLv) { level = null }
     var removed = 0
@@ -817,23 +929,116 @@
       }
     }
     try { server.persistentData.putString(ARENA_KEY, '0') } catch (ePk) {}
-    if (p && inArena(p)) queuePendingEnter(p, true)
-    startBuildJob(server, true, 'rebuild', p ? playerKey(p) : '')
+    if (p && inArena(p)) queuePendingEnter(p, true, diff)
+    startBuildJob(server, true, 'rebuild', p ? playerKey(p) : '', diff)
     stepBuild(server)
-    reply(ctx, '§5[삼두 흑요석 드래곤] §f아레나 재생성 시작 — 기존 드래곤 ' + removed + '마리 제거 · 강제 리빌드 중(r=' + ARENA.r + ' · 지름 ' + (ARENA.r * 2) + ' · 약 1초)…')
+    reply(ctx, '§5[삼두 흑요석 드래곤] §f아레나 재생성 시작[' + dd.name + '] — 기존 드래곤 ' + removed + '마리 제거 · 강제 리빌드 중(r=' + ARENA.r + ' · 지름 ' + (ARENA.r * 2) + ' · 약 1초)…')
     return 1
   }
 
-  // ── 틱: 아레나 빌드 작업 진행 ──────────────────────────────────
+  // ── 난이도별 포격 쿨다운 ─────────────────────────────────────────
+  //   Java 기본 포격 쿨 = barrageCd 100틱(5초). 모드 소스는 건드리지 않고(병렬 작업 보호)
+  //   Java 필드 barrageCd 를 리플렉션으로 덮어쓴다 — 쉬움 160틱(8초 여유) · 어려움 60틱(3초 단축) · 보통은 손대지 않는다.
+  //   드래곤이 포격을 발사하면 Java 가 barrageCd 를 새로 100 이상으로 세팅한다 — 그 순간(쿨 상승)을 감지해 난이도 쿨로 바꾼다.
+  function dragonKey(ent) {
+    if (!ent) return ''
+    try { var id = Number(ent.getId()); if (isFinite(id)) return 'id:' + Math.floor(id) } catch (e0) {}
+    try { var u = String(ent.uuid || ''); if (u && u !== 'undefined') return 'id:' + u } catch (e1) {}
+    return 'pos:' + fmtPos(ent.x) + ',' + fmtPos(ent.z)
+  }
+  function readBarrageCd(ent) {
+    try { return Number(ent.getBarrageCooldown()) || 0 } catch (e) { return -1 }
+  }
+  function setBarrageCd(ent, ticks) {
+    if (!ent) return false
+    try {
+      var cls = ent.getClass()
+      if (!cls) return false
+      var f = cls.getDeclaredField('barrageCd')
+      f.setAccessible(true)
+      f.setInt(ent, Math.max(0, Math.floor(Number(ticks) || 0)))
+      return true
+    } catch (e0) {}
+    return false
+  }
+  function tickDragonDiff(server) {
+    var level = null
+    try { level = server ? server.getLevel(ARENA_DIM) : null } catch (eLv) { level = null }
+    if (!level) return
+    var list = dragonsOf(level)
+    if (list.length === 0) { if (Object.keys(LAST_CD).length > 0) LAST_CD = {}; return }
+    for (var i = 0; i < list.length; i++) {
+      var d = list[i]
+      var key = dragonKey(d)
+      var diff = dragonDiffOf(d)
+      var cd = readBarrageCd(d)
+      if (cd < 0) continue
+      var prev = (LAST_CD[key] === undefined) ? 0 : Number(LAST_CD[key])
+      var want = Number(diffOf(diff).barrageCd) || 100
+      if (diff !== 'normal' && cd > prev && cd >= 100) {
+        if (cd !== want) {
+          if (setBarrageCd(d, want)) cd = want
+          else if (!DIFF_WARNED) {
+            DIFF_WARNED = true
+            try { console.error(TAG + ' barrageCd 리플렉션 실패 — 포격 쿨 난이도 보정을 건너뜁니다') } catch (eW) {}
+          }
+        }
+      }
+      LAST_CD[key] = cd
+    }
+  }
+
+  // ── 난이도별 피해 배율 — 포격 화염구(DragonFireball → AreaEffectCloud) ──
+  //   근접(물기)은 ATTACK_DAMAGE 속성(쉬움 27 · 보통 45 · 어려움 60.75)이 이미 처리하므로 건너뛴다.
+  //   바닐라 고정 피해인 포격 화염구/구름 피해만 beforeHurt 에서 ×0.60 / ×1.35 로 보정한다.
+  function dragonProjectileHurt(event) {
+    if (!event) return 0
+    var target = null
+    try { target = event.entity } catch (e0) {}
+    if (!target) { try { target = event.getEntity() } catch (e1) {} }
+    if (!target) return 0
+    var source = null
+    try { source = event.source } catch (e2) {}
+    if (!source) { try { source = event.getSource() } catch (e3) {} }
+    if (!source) return 0
+    var attacker = null, direct = null, msg = ''
+    try { attacker = source.getEntity() } catch (e4) { attacker = null }
+    try { direct = source.getDirectEntity() } catch (e5) { direct = null }
+    try { msg = String(source.getMsgId() || '') } catch (e6) { msg = '' }
+    if (!attacker || !isDragon(attacker)) return 0
+    var dt = direct ? entityTypeId(direct) : ''
+    var isFireball = (dt === 'minecraft:dragon_fireball' || dt === 'minecraft:area_effect_cloud' || msg === 'indirectMagic' || msg === 'fireball')
+    if (!isFireball) return 0          // 근접(물기) — 속성 배율이 이미 적용됨
+    var diff = dragonDiffOf(attacker)
+    var d = diffOf(diff)
+    var mult = Number(d.dmgMult) || 1
+    if (Math.abs(mult - 1) < 0.0001) return 0
+    var dmg = 0
+    try { dmg = Number(event.getDamage()) } catch (e7) { dmg = 0 }
+    if (!(dmg > 0)) return 0
+    var out = Math.round(dmg * mult * 100) / 100
+    try { if (typeof event.setDamage === 'function') { event.setDamage(out); return out } } catch (e8) {}
+    try { event.damage = out; return out } catch (e9) {}
+    return 0
+  }
+
+  // ── 틱: 아레나 빌드 작업 진행 + 난이도별 포격 쿨 보정 ───────────
   try {
     ServerEvents.tick(function (event) {
       var server = null
       try { server = event.server } catch (e0) { server = null }
       if (!server) return
-      if (!BUILD) return
-      try { stepBuild(server) } catch (eBuild) { warnOnce('build_tick', eBuild) }
+      if (BUILD) { try { stepBuild(server) } catch (eBuild) { warnOnce('build_tick', eBuild) } }
+      try { tickDragonDiff(server) } catch (eDiffTick) { warnOnce('diff_tick', eDiffTick) }
     })
   } catch (eRegTick) { console.error(TAG + ' ServerEvents.tick 등록 실패: ' + eRegTick) }
+
+  // ── 난이도별 피해 보정 — 플레이어 피격 beforeHurt ────────────────
+  try {
+    EntityEvents.beforeHurt(function (event) {
+      try { dragonProjectileHurt(event) } catch (eHurtD) { warnOnce('beforeHurt', eHurtD) }
+    })
+  } catch (eRegHurt) { /* EntityEvents 없음 — 목 환경 */ }
 
   // ── 명령어 등록 ───────────────────────────────────────────────
   try {
@@ -841,16 +1046,17 @@
       var C = event.commands
       function opReq(source) { return source.hasPermission(2) }
       function usage(ctx) {
-        reply(ctx, '§5[삼두 흑요석 드래곤] §fOP 테스트 명령어')
-        reply(ctx, '§7  /드래곤 입장  §8— 전용 흑요석 아레나(r=' + ARENA.r + ' · 지름 ' + (ARENA.r * 2) + ') 남쪽 입장 · 중앙 드래곤 1마리(중복 소환 금지)')
-        reply(ctx, '§7  /rrpg보스 입장 드래곤  §8— 같은 아레나 입장 (/rrpg보스 입장 기사 = 균사체 포자 군주)')
+        reply(ctx, '§5[삼두 흑요석 드래곤] §fOP 테스트 명령어 · 난이도 3단계 (쉬움/보통/어려움)')
+        reply(ctx, '§7  /드래곤 입장 [쉬움|보통|어려움]  §8— 전용 흑요석 아레나(r=' + ARENA.r + ' · 지름 ' + (ARENA.r * 2) + ') 남쪽 입장 · 중앙 드래곤 1마리(기본 쉬움)')
+        reply(ctx, '§7  /rrpg보스 입장 드래곤 [쉬움|보통|어려움]  §8— 같은 아레나 입장 (/rrpg보스 입장 기사 = 균사체 포자 군주)')
         reply(ctx, '§7  /드래곤 퇴장 | /드래곤 나가기  §8— 입장 전 위치로 복귀 (/RRPG보스 나가기도 동일)')
-        reply(ctx, '§7  /드래곤 재생성  §8— 아레나 강제 리빌드 + 드래곤 초기화(1마리 재소환)')
-        reply(ctx, '§7  /드래곤 소환 [거리 ' + MIN_DIST + '~' + MAX_DIST + ']  §8— 바라보는 방향 거리(기본 ' + DEFAULT_DIST + ') 블록 앞에 소환')
+        reply(ctx, '§7  /드래곤 재생성 [쉬움|보통|어려움]  §8— 아레나 강제 리빌드 + 드래곤 초기화(1마리 재소환)')
+        reply(ctx, '§7  /드래곤 소환 [쉬움|보통|어려움] [거리 ' + MIN_DIST + '~' + MAX_DIST + ']  §8— 바라보는 방향 거리(기본 ' + DEFAULT_DIST + ') 블록 앞에 소환(기본 보통)')
         reply(ctx, '§7  /드래곤 제거 [전체]  §8— 이 차원(전체 = 모든 차원)의 드래곤 제거')
-        reply(ctx, '§7  /드래곤 정보  §8— 드래곤 수 · 체력/방어/위치/대상/포격 쿨')
+        reply(ctx, '§7  /드래곤 정보  §8— 드래곤 수 · 난이도 · 체력/방어/위치/대상/포격 쿨')
         reply(ctx, '§7  /드래곤 포격  §8— 가장 가까운 드래곤이 즉시 3발 포격')
         reply(ctx, '§7  /드래곤소환 [거리]  §8— /드래곤 소환 단축')
+        reply(ctx, '§8  · 난이도: 쉬움 18,000 HP · 피해 ×0.60 · 포격 8초 여유 / 보통 30,000 HP · ×1.00 · 5초 / 어려움 52,000 HP · ×1.35 · 3초 단축')
         return 1
       }
 
@@ -860,7 +1066,10 @@
 
       var enterNode = C.literal('입장')
       enterNode.requires(opReq)
-      enterNode.executes(function (ctx) { return doEnter(ctx) })
+      enterNode.executes(function (ctx) { return doEnter(ctx, DEFAULT_DIFF) })
+      enterNode.then(C.literal('쉬움').executes(function (ctx) { return doEnter(ctx, 'easy') }))
+      enterNode.then(C.literal('보통').executes(function (ctx) { return doEnter(ctx, 'normal') }))
+      enterNode.then(C.literal('어려움').executes(function (ctx) { return doEnter(ctx, 'hard') }))
       root.then(enterNode)
 
       var leaveNode = C.literal('퇴장')
@@ -876,14 +1085,20 @@
       var rebuildNode = C.literal('재생성')
       rebuildNode.requires(opReq)
       rebuildNode.executes(function (ctx) { return doRebuild(ctx) })
+      rebuildNode.then(C.literal('쉬움').executes(function (ctx) { return doRebuild(ctx, 'easy') }))
+      rebuildNode.then(C.literal('보통').executes(function (ctx) { return doRebuild(ctx, 'normal') }))
+      rebuildNode.then(C.literal('어려움').executes(function (ctx) { return doRebuild(ctx, 'hard') }))
       root.then(rebuildNode)
 
       var summonNode = C.literal('소환')
       summonNode.requires(opReq)
-      summonNode.executes(function (ctx) { return doSummon(ctx, DEFAULT_DIST) })
+      summonNode.executes(function (ctx) { return doSummon(ctx, DEFAULT_DIST, 'normal') })
+      summonNode.then(C.literal('쉬움').executes(function (ctx) { return doSummon(ctx, DEFAULT_DIST, 'easy') }))
+      summonNode.then(C.literal('보통').executes(function (ctx) { return doSummon(ctx, DEFAULT_DIST, 'normal') }))
+      summonNode.then(C.literal('어려움').executes(function (ctx) { return doSummon(ctx, DEFAULT_DIST, 'hard') }))
       if (IArg) {
         summonNode.then(C.argument('거리', IArg.integer(MIN_DIST, MAX_DIST)).requires(opReq).executes(function (ctx) {
-          return doSummon(ctx, argDist(ctx))
+          return doSummon(ctx, argDist(ctx), 'normal')
         }))
       }
       root.then(summonNode)
@@ -902,10 +1117,10 @@
       // 단축: /드래곤소환 [거리]
       var shortRoot = C.literal('드래곤소환')
       shortRoot.requires(opReq)
-      shortRoot.executes(function (ctx) { return doSummon(ctx, DEFAULT_DIST) })
+      shortRoot.executes(function (ctx) { return doSummon(ctx, DEFAULT_DIST, 'normal') })
       if (IArg) {
         shortRoot.then(C.argument('거리', IArg.integer(MIN_DIST, MAX_DIST)).requires(opReq).executes(function (ctx) {
-          return doSummon(ctx, argDist(ctx))
+          return doSummon(ctx, argDist(ctx), 'normal')
         }))
       }
       event.register(shortRoot)
@@ -932,13 +1147,28 @@
     entryPos: function () { return ENTRY_POS },
     spawnDragonAtCenterIfNone: spawnDragonAtCenterIfNone,
     blockIdAt: blockIdAt,
-    arenaKey: ARENA_KEY
+    arenaKey: ARENA_KEY,
+    // 2026-12-24 3단계 난이도
+    DIFFS: DIFFS,
+    DIFF_ORDER: DIFF_ORDER,
+    DEFAULT_DIFF: DEFAULT_DIFF,
+    diffOf: diffOf,
+    normDiff: normDiff,
+    curDiff: function () { return CUR_DIFF },
+    setCurDiff: function (id) { CUR_DIFF = normDiff(id); return CUR_DIFF },
+    applyDragonDiff: applyDragonDiff,
+    dragonDiffOf: dragonDiffOf,
+    tickDragonDiff: tickDragonDiff,
+    setBarrageCd: setBarrageCd,
+    readBarrageCd: readBarrageCd,
+    dragonProjectileHurt: dragonProjectileHurt,
+    anyPlayerInArena: anyPlayerInArena
   }
   try {
     var bridge = (typeof global !== 'undefined' && global) ? global.RpgBossSpore : null
     if (bridge) bridge.dragon = API
   } catch (eBr) { warnOnce('bridge', eBr) }
 
-  console.info(TAG + ' 로드 완료 — OP 테스트 명령어 /드래곤 입장·퇴장·나가기·재생성·소환·제거·정보·포격 · /드래곤소환 · ' +
-    '전용 흑요석 아레나 ' + ARENA_DIM + ' (' + ARENA.x + ',' + ARENA.y + ',' + ARENA.z + ' · r=' + ARENA.r + ' · 지름 ' + (ARENA.r * 2) + ' · 포탈 0) · ' + MOB_ID)
+  console.info(TAG + ' 로드 완료 — OP 테스트 명령어 /드래곤 입장 [쉬움|보통|어려움]·퇴장·나가기·재생성·소환·제거·정보·포격 · /드래곤소환 · ' +
+    '전용 흑요석 아레나 ' + ARENA_DIM + ' (' + ARENA.x + ',' + ARENA.y + ',' + ARENA.z + ' · r=' + ARENA.r + ' · 지름 ' + (ARENA.r * 2) + ' · 포탈 0) · ' + MOB_ID + ' · 난이도 쉬움 18,000/보통 30,000/어려움 52,000')
 })()

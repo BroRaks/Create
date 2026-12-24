@@ -7,8 +7,8 @@
 //
 //   구성 (설계 440 x 250 · 화면에 맞게 스케일)
 //     헤더      '보스 던전' (올리브 장식선)
-//     히어로    균사체 공포 기사왕 일러스트(hero_dreadknight.png) + 이름 · 입장 레벨 : 20 · 균사체 심장부
-//               최소 전투력 / 권장 전투력 · 난이도 탭 [보통] [어려움] · 내 전투력
+//     히어로    균사체 공포 기사왕 일러스트(hero_dreadknight.png) + 이름 · 입장 레벨 · 균사체 심장부
+//               최소 전투력 / 권장 전투력 · 난이도 탭 [쉬움] [보통] [어려움] · 내 전투력
 //     보상      선택한 난이도의 보상 아이콘 목록 + 남은 횟수(일일) · 파티 인원
 //     잠금 띠   다른 파티가 진행 중이면 '진행 중 (입장 불가) · 남은 시간 mm:ss' + 입장 버튼 비활성
 //     하단 바   [닫기] [파티 찾기] · 소지금 (원) | 입장료 (원) · [입장하기 / 입장료 부족 / 진행 중 …]
@@ -288,9 +288,9 @@
   // ══════════════════════════════════════════════════════════════
   var st = {
     open: false, busy: false, busyAt: 0,
-    bossName: '균사체 공포 기사왕', bossSub: '균사체 심장부', levelReq: 20,
-    diff: 'normal', diffName: '보통', fee: 31000,
-    minPower: 5000, recPower: 6500, myPower: 0, myLevel: 1, gold: 0,
+    bossName: '균사체 공포 기사왕', bossSub: '균사체 심장부', levelReq: 15,
+    diff: 'easy', diffName: '쉬움', fee: 0,
+    minPower: 3500, recPower: 4500, myPower: 0, myLevel: 1, gold: 0,
     dailyLimit: 2, dailyUsed: 0, dailyLeft: 2, partySize: 1,
     locked: 0, lockMine: 0, lockOwner: '', lockRemain: 0, lockAt: 0,
     canEnter: 0, reason: 'ok',
@@ -350,7 +350,7 @@
     st.bossName = dStr(d, 'bossName', st.bossName)
     st.bossSub = dStr(d, 'bossSub', st.bossSub)
     st.levelReq = dNum(d, 'levelReq', st.levelReq)
-    st.diff = dStr(d, 'diff', st.diff) || 'normal'
+    st.diff = dStr(d, 'diff', st.diff) || 'easy'
     st.diffName = dStr(d, 'diffName', st.diffName)
     st.fee = dNum(d, 'fee', st.fee)
     st.minPower = dNum(d, 'minPower', st.minPower)
@@ -791,5 +791,5 @@
     }
   }
 
-  console.info(TAG + '클라이언트 준비 완료 (「보스 던전」 입장 UI v1 · 베이지 & 올리브 · 난이도 보통/어려움 · 진행 중 · 남은 시간 표시)')
+  console.info(TAG + '클라이언트 준비 완료 (「보스 던전」 입장 UI v1 · 베이지 & 올리브 · 난이도 쉬움/보통/어려움 3탭 · 진행 중 · 남은 시간 표시)')
 })()

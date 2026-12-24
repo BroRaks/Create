@@ -49,7 +49,9 @@
   var AY = AC.y
   var BOSSBAR_BASE = 'rrpg_spore:lord'
   var BOSSBAR_ID = BOSSBAR_BASE
-  var DIFF_KEYS = (S.diffKeys ? S.diffKeys() : ['normal', 'hard'])
+  var DIFF_KEYS = (S.diffKeys ? S.diffKeys() : ['easy', 'normal', 'hard'])
+  var DEFAULT_DIFF = (S.defaultDiff ? S.defaultDiff() : 'easy')   // 2026-12-24 3단계 난이도 — 기본값 「쉬움」
+  var EASY_PAT = {}   // 쉬움 전용 패턴 캐시 (예고 ×1.30 · 연속 포격 7발)
   var PI2 = Math.PI * 2
   var DEG = Math.PI / 180
 
@@ -107,8 +109,8 @@
     }
   }
   function normDiff(key) {
-    var k = String(key || 'normal')
-    if (DIFF_KEYS.indexOf(k) < 0) k = 'normal'
+    var k = String(key || DEFAULT_DIFF)
+    if (DIFF_KEYS.indexOf(k) < 0) k = DEFAULT_DIFF
     return k
   }
   function slotOf(key) {
@@ -1160,7 +1162,7 @@
   }
   function startFight(server, boss, diffId) {
     if (!server || !boss) return false
-    var did = normDiff(diffId || (ROOM_LOCK && ROOM_LOCK.diff) || CUR_SLOT || 'normal')
+    var did = normDiff(diffId || (ROOM_LOCK && ROOM_LOCK.diff) || CUR_SLOT || DEFAULT_DIFF)
     bindSlot(did)
     var def = S.diffOf(did)
     // ★ 2026-12-24 파티원 수별 난이도 스케일링 — 전투 시작 시점의 실제 입장 인원 n
@@ -1220,7 +1222,7 @@
   function spawnAndStart(server) {
     var b = spawnBoss(server)
     if (!b) return false
-    return startFight(server, b, (ROOM_LOCK && ROOM_LOCK.diff) || CUR_SLOT || 'normal')
+    return startFight(server, b, (ROOM_LOCK && ROOM_LOCK.diff) || CUR_SLOT || DEFAULT_DIFF)
   }
   function refreshParticipants(server) {
     if (!FIGHT) return []
@@ -1254,10 +1256,27 @@
   }
 
   // ── 패턴 선택 ──────────────────────────────────────────────────
-  //   ★ 어려움 전용 패턴 훅 — hard 전투이고 S.PAT_HARD 가 있으면 그 표를 먼저 보고, 없으면 PAT 로 폴백.
-  //     (추후 어려움 전용 패턴을 채울 때 startCast / progressCast 가 자동으로 같이 쓴다)
+  //   ★ 난이도 전용 패턴 훅 — hard 전투이고 S.PAT_HARD 가 있으면 그 표를 먼저 보고, 없으면 PAT 로 폴백.
+  //     easy 전투는 S.PAT_EASY(연속 포격 7발) + 모든 패턴 예고 ×1.30 여유(easyPat).
+  //     (추후 난이도 전용 패턴을 채울 때 startCast / progressCast 가 자동으로 같이 쓴다)
+  function easyPat(type) {
+    if (EASY_PAT[type] !== undefined) return EASY_PAT[type]
+    var custom = (S.PAT_EASY && S.PAT_EASY[type]) ? S.PAT_EASY[type] : null
+    var base = custom || PAT[type]
+    if (!base) { EASY_PAT[type] = null; return null }
+    var out = {}
+    for (var k in base) { if (Object.prototype.hasOwnProperty.call(base, k)) out[k] = base[k] }
+    if (!custom) {
+      var em = Number(S.EASY_TELEGRAPH_MULT) || 1.3
+      if (out.telegraph !== undefined) out.telegraph = Math.round(Number(out.telegraph) * em)
+      if (out.waveGap !== undefined) out.waveGap = Math.round(Number(out.waveGap) * em)
+    }
+    EASY_PAT[type] = out
+    return out
+  }
   function patOf(type) {
     if (FIGHT && FIGHT.diff === 'hard' && S.PAT_HARD && S.PAT_HARD[type]) return S.PAT_HARD[type]
+    if (FIGHT && FIGHT.diff === 'easy') return easyPat(type)
     return PAT[type]
   }
   function choosePattern(phase) {
@@ -2033,7 +2052,9 @@
     if (getBossMaxHp(FIGHT.boss) > 0) hp = getBossHp(FIGHT.boss)
     else { try { hp = Number(FIGHT.boss.getHealth()) } catch (e0) { hp = 0 } }
     if (!(hp > 0)) return          // 가상 체력 0 = 이미 처치 대기 — 광폭화 진입 금지
-    if (hp <= B.hp * B.phase2Ratio) enterPhase2(server)
+    // 2페이즈 진입 = 이번 전투의 최대 HP(난이도 · 파티 스케일 반영)의 50% 이하
+    var maxHp = Number(FIGHT.hpMax) || B.hp
+    if (hp <= maxHp * B.phase2Ratio) enterPhase2(server)
   }
 
   // ── 퇴장 포탈 잠금 — 보스 클리어 전에는 잠기고, 처치 직후 열린다 ──────
@@ -2476,13 +2497,13 @@
   //      보통 1파티 + 어려움 1파티가 동시에 입장·전투 가능 — 락·쿨·아레나·보스·보상이 완전히 따로.
   function enterArena(server, p, source, diffId) {
     if (!server || !p) return false
-    var did = normDiff(diffId || (ROOM_LOCK && ROOM_LOCK.diff) || 'normal')
+    var did = normDiff(diffId || (ROOM_LOCK && ROOM_LOCK.diff) || DEFAULT_DIFF)
     return withSlot(did, function () { return enterArenaSlot(server, p, source, did) })
   }
   function enterArenaSlot(server, p, source, did) {
     var isOp = source === 'op'
     var pDim = entityDimId(p)
-    var def = D.diffs[did] || S.diffOf('normal')
+    var def = D.diffs[did] || S.diffOf(did)
     var inPadDim = pDim === PAD_DIM
     if (!isOp && !inPadDim && !(pDim === DIM && lockMine(p))) {
       tell(p, '§e[보스 던전] 늪지 보스 입구에서만 입장할 수 있습니다.')
@@ -2500,15 +2521,16 @@
       return false
     }
     if (!isOp) {
-      if (myLevelOf(p) < D.levelReq) {
-        tell(p, '§c[보스 던전] 입장 레벨이 부족합니다. (필요 Lv.' + D.levelReq + ')')
+      var needLv = Number(def.levelReq) || D.levelReq
+      if (myLevelOf(p) < needLv) {
+        tell(p, '§c[보스 던전] 입장 레벨이 부족합니다. (필요 Lv.' + needLv + ')')
         return false
       }
       if (dailyUsed(server, p) >= D.dailyLimit) {
         tell(p, '§c[보스 던전] 오늘 입장 횟수를 모두 사용했습니다. (하루 ' + D.dailyLimit + '회)')
         return false
       }
-      if (goldOf(server, p) < def.fee) {
+      if (def.fee > 0 && goldOf(server, p) < def.fee) {
         tell(p, '§c[보스 던전] 입장료가 부족합니다. — 필요 ' + fmtWon(def.fee) + ' / 소지금 ' + fmtWon(goldOf(server, p)))
         return false
       }
@@ -2521,12 +2543,12 @@
       q = group[i]
       if (!q || !alive(q)) continue
       if (!isOp) {
-        // 파티원도 각자 입장료 지불 — 부족하면 그 사람만 제외
-        if (goldOf(server, q) < def.fee) {
+        // 파티원도 각자 입장료 지불 — 부족하면 그 사람만 제외 (쉬움은 입장료 0원 → 검사·차감 생략)
+        if (def.fee > 0 && goldOf(server, q) < def.fee) {
           if (q !== p) tell(q, '§e[보스 던전] 입장료가 부족해 이번 입장에서 제외되었습니다. — 필요 ' + fmtWon(def.fee))
           continue
         }
-        if (!deductGold(server, q, def.fee)) {
+        if (def.fee > 0 && !deductGold(server, q, def.fee)) {
           if (q !== p) tell(q, '§e[보스 던전] 입장료 결제에 실패해 이번 입장에서 제외되었습니다.')
           continue
         }
@@ -2554,7 +2576,8 @@
       tpToArena(server, q)
       fxTo(q, { act: 'enter', title: '균사체 심장부', sub: D.bossName + ' · ' + def.name, color: 0xB07CFF })
       if (isOp) tell(q, '§5[균사체 심장부] §f「' + D.bossName + '」가 깨어납니다…')
-      else tell(q, '§a[보스 던전] §f입장료 ' + fmtWon(def.fee) + ' 지불 · 「' + D.bossName + '」 ' + def.name + ' 난이도로 입장했습니다.')
+      else if (def.fee > 0) tell(q, '§a[보스 던전] §f입장료 ' + fmtWon(def.fee) + ' 지불 · 「' + D.bossName + '」 ' + def.name + ' 난이도로 입장했습니다.')
+      else tell(q, '§a[보스 던전] §f무료 입장 · 「' + D.bossName + '」 ' + def.name + ' 난이도로 입장했습니다.')
       unwatchUi(q)
       try { q.sendData(CH_UI, { act: 'close' }) } catch (eCl) {}
     }
@@ -2898,7 +2921,8 @@
   }
   function enterReasonOf(server, p, diffDef, fromPad) {
     var lv = myLevelOf(p)
-    if (lv < D.levelReq) return 'level'
+    var needLv = Number(diffDef && diffDef.levelReq) || D.levelReq
+    if (lv < needLv) return 'level'
     if (dailyUsed(server, p) >= D.dailyLimit) return 'daily'
     if (ROOM_LOCK && !lockMine(p)) return 'locked'
     if (!ROOM_LOCK && TICK < COOLDOWN_UNTIL) return 'cooldown'
@@ -2908,7 +2932,7 @@
   }
   function buildUiState(server, p, diffId) {
     var did = String(diffId || '')
-    if (!D.diffs[did]) did = CUR_SLOT || 'normal'
+    if (!D.diffs[did]) did = CUR_SLOT || DEFAULT_DIFF
     // ★ 난이도별 진행 여부·락·남은 시간을 그 슬롯 기준으로 보여준다 (보통/어려움 independently)
     return withSlot(did, function () { return buildUiStateIn(server, p, did) })
   }
@@ -2918,7 +2942,8 @@
     var remain = lockRemainSec()
     var group = partyNear(server, p, 16)
     return {
-      bossKey: D.bossKey, bossName: D.bossName, bossSub: D.bossSub, levelReq: D.levelReq,
+      bossKey: D.bossKey, bossName: D.bossName, bossSub: D.bossSub,
+      levelReq: Number(def.levelReq) || D.levelReq, levelReqBase: D.levelReq,
       diff: did, diffName: def.name, fee: def.fee,
       minPower: def.minPower, recPower: def.recPower,
       myPower: myPowerOf(p), myLevel: myLevelOf(p), gold: goldOf(server, p),
@@ -2940,8 +2965,8 @@
   function watchUi(p, diffId) {
     var u = uuidStr(p)
     if (!u) return
-    var prev = UI_WATCH[u] ? UI_WATCH[u].diff : 'normal'
-    UI_WATCH[u] = { untilTick: TICK + 220, diff: normDiff(diffId || prev || 'normal') }
+    var prev = UI_WATCH[u] ? UI_WATCH[u].diff : DEFAULT_DIFF
+    UI_WATCH[u] = { untilTick: TICK + 220, diff: normDiff(diffId || prev || DEFAULT_DIFF) }
   }
   function unwatchUi(p) {
     try { delete UI_WATCH[uuidStr(p)] } catch (e0) {}
@@ -2978,7 +3003,7 @@
     var w = u ? UI_WATCH[u] : null
     var defDiff = ''
     if (w && D.diffs[String(w.diff || '')]) defDiff = String(w.diff)
-    if (!defDiff) defDiff = (FIGHT && D.diffs[FIGHT.diff]) ? FIGHT.diff : ((ROOM_LOCK && D.diffs[ROOM_LOCK.diff]) ? ROOM_LOCK.diff : 'normal')
+    if (!defDiff) defDiff = (FIGHT && D.diffs[FIGHT.diff]) ? FIGHT.diff : ((ROOM_LOCK && D.diffs[ROOM_LOCK.diff]) ? ROOM_LOCK.diff : DEFAULT_DIFF)
     if (source === 'pad' || source === 'cmd' || source === 'click') lockPortal(u)
     watchUi(p, defDiff)
     sendUiState(server, p, defDiff)
@@ -3307,14 +3332,14 @@
           return
         }
         if (act === 'refresh') {
-          if (!D.diffs[diff]) diff = 'normal'
-          // ★ 새로고침은 보는 중인 탭(난이도)을 그대로 유지한다 — 보통으로 되돌리지 않는다
+          if (!D.diffs[diff]) diff = DEFAULT_DIFF
+          // ★ 새로고침은 보는 중인 탭(난이도)을 그대로 유지한다 — 다른 난이도로 되돌리지 않는다
           watchUi(p, diff)
           sendUiState(srv, p, diff)
           return
         }
         if (act === 'enter') {
-          if (!D.diffs[diff]) diff = 'normal'
+          if (!D.diffs[diff]) diff = DEFAULT_DIFF
           enterArena(srv, p, 'ui', diff)
           return
         }
@@ -3409,7 +3434,11 @@
           var server = cmdServer(ctx)
           if (!server) return 0
           return opSummon(ctx, server, 'normal')
-        }).then(C.literal('어려움').executes(function (ctx) {
+        }).then(C.literal('쉬움').executes(function (ctx) {
+          var server = cmdServer(ctx)
+          if (!server) return 0
+          return opSummon(ctx, server, 'easy')
+        })).then(C.literal('어려움').executes(function (ctx) {
           var server = cmdServer(ctx)
           if (!server) return 0
           return opSummon(ctx, server, 'hard')
@@ -3420,8 +3449,14 @@
           var server = cmdServer(ctx)
           var p = cmdSource(ctx)
           if (!server || !p) return 0
-          return opEnter(ctx, server, p, 'normal')
+          return opEnter(ctx, server, p, DEFAULT_DIFF)
         })
+        enterNode.then(C.literal('쉬움').executes(function (ctx) {
+          var server = cmdServer(ctx)
+          var p = cmdSource(ctx)
+          if (!server || !p) return 0
+          return opEnter(ctx, server, p, 'easy')
+        }))
         enterNode.then(C.literal('보통').executes(function (ctx) {
           var server = cmdServer(ctx)
           var p = cmdSource(ctx)
@@ -3434,14 +3469,20 @@
           if (!server || !p) return 0
           return opEnter(ctx, server, p, 'hard')
         }))
-        // /rrpg보스 입장 기사 [보통|어려움] — 균사체 포자 군주(기사) 아레나 입장 (기본 보통)
+        // /rrpg보스 입장 기사 [쉬움|보통|어려움] — 균사체 포자 군주(기사) 아레나 입장 (기본값 쉬움)
         var knightNode = C.literal('기사')
         knightNode.executes(function (ctx) {
           var server = cmdServer(ctx)
           var p = cmdSource(ctx)
           if (!server || !p) return 0
-          return opEnter(ctx, server, p, 'normal')
+          return opEnter(ctx, server, p, DEFAULT_DIFF)
         })
+        knightNode.then(C.literal('쉬움').executes(function (ctx) {
+          var server = cmdServer(ctx)
+          var p = cmdSource(ctx)
+          if (!server || !p) return 0
+          return opEnter(ctx, server, p, 'easy')
+        }))
         knightNode.then(C.literal('보통').executes(function (ctx) {
           var server = cmdServer(ctx)
           var p = cmdSource(ctx)
@@ -3455,8 +3496,9 @@
           return opEnter(ctx, server, p, 'hard')
         }))
         enterNode.then(knightNode)
-        // /rrpg보스 입장 드래곤 — 삼두 흑요석 드래곤 전용 흑요석 아레나 입장
-        enterNode.then(C.literal('드래곤').executes(function (ctx) {
+        // /rrpg보스 입장 드래곤 [쉬움|보통|어려움] — 삼두 흑요석 드래곤 전용 흑요석 아레나 입장 (기본값 쉬움)
+        var dragonNode = C.literal('드래곤')
+        dragonNode.executes(function (ctx) {
           var server = cmdServer(ctx)
           var p = cmdSource(ctx)
           if (!server || !p) return 0
@@ -3465,8 +3507,42 @@
             reply(ctx, '§c[RRPG보스] 드래곤 아레나 스크립트(RpgDragonBoss_Server_v1.js)를 찾을 수 없습니다 — 파일·서버 로그를 확인하세요.')
             return 0
           }
-          return dg.enterFromCommand(ctx, server, p)
+          return dg.enterFromCommand(ctx, server, p, DEFAULT_DIFF)
+        })
+        dragonNode.then(C.literal('쉬움').executes(function (ctx) {
+          var server = cmdServer(ctx)
+          var p = cmdSource(ctx)
+          if (!server || !p) return 0
+          var dg = dragonBridge()
+          if (!dg) {
+            reply(ctx, '§c[RRPG보스] 드래곤 아레나 스크립트(RpgDragonBoss_Server_v1.js)를 찾을 수 없습니다 — 파일·서버 로그를 확인하세요.')
+            return 0
+          }
+          return dg.enterFromCommand(ctx, server, p, 'easy')
         }))
+        dragonNode.then(C.literal('보통').executes(function (ctx) {
+          var server = cmdServer(ctx)
+          var p = cmdSource(ctx)
+          if (!server || !p) return 0
+          var dg = dragonBridge()
+          if (!dg) {
+            reply(ctx, '§c[RRPG보스] 드래곤 아레나 스크립트(RpgDragonBoss_Server_v1.js)를 찾을 수 없습니다 — 파일·서버 로그를 확인하세요.')
+            return 0
+          }
+          return dg.enterFromCommand(ctx, server, p, 'normal')
+        }))
+        dragonNode.then(C.literal('어려움').executes(function (ctx) {
+          var server = cmdServer(ctx)
+          var p = cmdSource(ctx)
+          if (!server || !p) return 0
+          var dg = dragonBridge()
+          if (!dg) {
+            reply(ctx, '§c[RRPG보스] 드래곤 아레나 스크립트(RpgDragonBoss_Server_v1.js)를 찾을 수 없습니다 — 파일·서버 로그를 확인하세요.')
+            return 0
+          }
+          return dg.enterFromCommand(ctx, server, p, 'hard')
+        }))
+        enterNode.then(dragonNode)
         root.then(enterNode)
         root.then(C.literal('정리').requires(opReq).executes(function (ctx) {
           var server = cmdServer(ctx)
@@ -3521,7 +3597,7 @@
     state: function (diff) {
       if (diff !== undefined) return slotOf(diff).fight
       if (FIGHT) return FIGHT
-      for (var i = 1; i < DIFF_KEYS.length; i++) { var f = slotOf(DIFF_KEYS[i]).fight; if (f) return f }
+      for (var i = 0; i < DIFF_KEYS.length; i++) { var f = slotOf(DIFF_KEYS[i]).fight; if (f) return f }
       return null
     },
     cooldownUntil: function () { return COOLDOWN_UNTIL },
@@ -3572,7 +3648,7 @@
     roomLock: function (diff) {
       if (diff !== undefined) return slotOf(diff).lock
       if (ROOM_LOCK) return ROOM_LOCK
-      for (var ri = 1; ri < DIFF_KEYS.length; ri++) { var rl = slotOf(DIFF_KEYS[ri]).lock; if (rl) return rl }
+      for (var ri = 0; ri < DIFF_KEYS.length; ri++) { var rl = slotOf(DIFF_KEYS[ri]).lock; if (rl) return rl }
       return null
     },
     releaseLock: releaseLock,
@@ -3617,9 +3693,12 @@
     lockPortal: lockPortal,
     runTick: function (server) { /* QA: 메인 틱은 ServerEvents.tick 핸들러 그대로 사용 */ },
     patOf: patOf,
+    easyPat: easyPat,
+    defaultDiff: function () { return DEFAULT_DIFF },
+    diffKeys: function () { return DIFF_KEYS.slice() },
     arenaKeyOf: function (d) { return S.arenaKeyOf ? S.arenaKeyOf(d) : B.arenaKey }
   }
   try { S.srv = API } catch (eApi) { warnOnce('api', eApi) }
 
-  console.info(TAG + ' 로드 완료 — 균사체 포자 군주 raks_mobs:spore_lord(Lv.20) · ' + DIM + ' 아레나(' + AX + ',' + AY + ',' + AZ + ' · r' + A.r + ' + 벽/배리어) · 입구 포탈 ' + PAD_DIM + '(' + psText() + ') → 「보스 던전」 UI → 입장료(자체 지갑) → 차원 입장 · 난이도 보통/어려움 · 1파티 독점 락 · 일일 ' + D.dailyLimit + '회 · 패턴 6종(독자 3D 장판) · 입장 좌표 복귀')
+  console.info(TAG + ' 로드 완료 — 균사체 포자 군주 raks_mobs:spore_lord(Lv.20) · ' + DIM + ' 아레나(' + AX + ',' + AY + ',' + AZ + ' · r' + A.r + ' + 벽/배리어) · 입구 포탈 ' + PAD_DIM + '(' + psText() + ') → 「보스 던전」 UI → 입장료(자체 지갑) → 차원 입장 · 난이도 쉬움/보통/어려움(기본 쉬움) · 1파티 독점 락 · 일일 ' + D.dailyLimit + '회 · 패턴 6종(독자 3D 장판) · 입장 좌표 복귀')
 })()

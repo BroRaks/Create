@@ -106,7 +106,27 @@ NeoForge 1.21.1 / EMF 3.3.16 / ETF 7.2.9. 몬스터·NPC·탈것 모드 22종(+�
   - `/드래곤 재생성` — 기존 드래곤 제거 + 아레나 강제 리빌드(air 정리 포함) + 드래곤 1마리 재소환(아레나 안 사용자는 남쪽 입장 지점으로).
   - 기존 `/드래곤 소환 [거리]` · `/드래곤 제거 [전체]` · `/드래곤 정보` · `/드래곤 포격` · `/드래곤소환 [거리]` 유지.
 - `/RRPG보스` 명령 통일 (`RpgBossSpore_Server_v1.js` · 대소문자 무관 `/RRPG보스` + `/rrpg보스` 두 별칭 등록):
-  - `/rrpg보스 입장 기사 [보통|어려움]` (= 균사체 포자 군주 · 기존 아레나) · `/rrpg보스 입장 [보통|어려움]` 호환 유지 · 무인자 `/rrpg보스` = 「보스 던전」 UI.
+  - `/rrpg보스 입장 기사 [쉬움|보통|어려움]` (= 균사체 포자 군주 · 기본값 쉬움 — 3단계 난이도는 `docs/rpg-boss-spore.md` 4차) · `/rrpg보스 입장 [쉬움|보통|어려움]` · 무인자 `/rrpg보스` = 「보스 던전」 UI.
   - `/rrpg보스 입장 드래곤` — `RpgDragonBoss_Server_v1.js` 가 `global.RpgBossSpore.dragon` 에 노출한 `enterFromCommand` 으로 드래곤 아레나 입장.
   - `/rrpg보스 나가기` — 드래곤 아레나(`dg.inArena`)에 있으면 `dg.leave` 로 입장 전 위치 복귀, 스포어 아레나면 기존 `tpToPad` 복귀.
 - 검증: `dragon_boss_qa/run_qa.py` **268 checks ALL PASS** (그리드 시뮬레이션 포함) · `audit_qa` **9/9 ALL PASS** · `boss_spore_qa` 서버 1,166/클라 204 assert 실패 0(이름표 정적 2건은 기존 미포함 사항).
+
+## 2026-12-24 (3) — 삼두 흑요석 드래곤 3단계 난이도 (쉬움 · 보통 · 어려움 · 기본값 쉬움)
+
+모드 소스(`mods-src/raks_mobs`)는 건드리지 않고 `RpgDragonBoss_Server_v1.js` 만으로 적용한다.
+
+| 항목 | 쉬움 (easy) | 보통 (normal) | 어려움 (hard) |
+|---|---|---|---|
+| 최대 HP | **18,000 (×0.60)** | 30,000 (×1.00) | 52,000 (×1.733) |
+| 근접 ATTACK_DAMAGE | **27 (×0.60)** | 45 (×1.00) | 60.75 (×1.35) |
+| 피해 배율(화염구 포함) | **×0.60** | ×1.00 | ×1.35 |
+| 포격 쿨 (`barrageCd`) | **160틱 (8.0초 · +60% 여유)** | 100틱 (5.0초 · Java 기본) | 60틱 (3.0초 · -40% 단축) |
+
+- 기본값: `/드래곤 입장` · `/rrpg보스 입장 드래곤` 은 인자 없으면 **쉬움**. `/드래곤 소환` 인자 없음은 보통(기존 유지).
+- HP · 근접 공격력: summon NBT `attributes:[{id:"minecraft:generic.max_health",base:18000d},{id:"minecraft:generic.attack_damage",base:27d}]` + `applyDragonDiff`(`AttributeInstance.setBaseValue` + `setHealth`) · 개체 `persistentData raks_dragon_diff` 에 난이도 표식(표식 없는 기존 드래곤 = 보통).
+- 화염구(DragonFireball → AreaEffectCloud) 피해: `EntityEvents.beforeHurt` 에서 `source.getDirectEntity()` 타입(`minecraft:dragon_fireball` / `minecraft:area_effect_cloud`) 또는 `getMsgId()`(`indirectMagic` · `fireball`)로 판별해 ×0.60 / ×1.35 보정. 근접(물기)은 ATTACK_DAMAGE 속성이 이미 처리하므로 건너뛴다.
+- 포격 쿨: Java 필드 `barrageCd` 를 리플렉션(`getDeclaredField("barrageCd")` → `setAccessible(true)` → `setInt`)으로 조정. 서버 틱(`tickDragonDiff`)이 드래곤별 쿨 상승(발사 → 100)을 감지해 쉬움 160 / 어려움 60 으로 덮어쓴다. 보통은 손대지 않는다. 리플렉션이 막히면 1회만 경고하고 Java 기본 쿨로 동작한다.
+- 명령어: `/드래곤 입장 [쉬움|보통|어려움]` · `/드래곤 재생성 [쉬움|보통|어려움]`(인자 없으면 직전 난이도) · `/드래곤 소환 [쉬움|보통|어려움] [거리]`(인자 없으면 보통) · `/드래곤 정보` 에 난이도 · 피해 배율 · 포격 쿨 표시 · `/rrpg보스 입장 드래곤 [쉬움|보통|어려움]`.
+- 아레나가 비어 있고 기존 드래곤과 다른 난이도로 `/드래곤 입장 <난이도>` 하면 기존 드래곤을 제거하고 요청 난이도로 교체 소환한다. 안에 플레이어가 있으면 교체하지 않고 `/드래곤 재생성 <난이도>` 를 안내한다.
+- 아레나 좌표 `(0, 80, 1600)` r=72 · 포탈 0 유지. 포자 군주 쉬움 슬롯 `(-800, 64, 0)` 과 1600블록 이상 분리.
+- 검증: `dragon_boss_qa` 384 checks ALL PASS (기존 268 + 3단계 116).

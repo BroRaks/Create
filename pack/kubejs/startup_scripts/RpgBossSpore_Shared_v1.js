@@ -54,8 +54,8 @@ global.RpgBossSpore = (function () {
     cooldownTicks: 60 * 20,          // 처치·전멸·시간 초과 뒤 60초 리셋
     invulnTicks: 2 * 20,             // 광폭화 포효 2초 무적
     firstKillKey: 'rrpg_boss_spore_first_kill',
-    // v4 = 2026-12-24 중앙 균사 심장(마그마 단상) 제거 · 정중앙 스폰 · 난이도별 독립 아레나(normal 0,0 · hard +800,0)
-    arenaKey: 'rrpg_boss_spore_arena_v4'   // hard 는 '_hard' 접미사 키를 따로 쓴다(S.arenaKeyOf('hard'))
+    // v4 = 2026-12-24 중앙 균사 심장(마그마 단상) 제거 · 정중앙 스폰 · 난이도별 독립 아레나(easy -800,0 · normal 0,0 · hard +800,0)
+    arenaKey: 'rrpg_boss_spore_arena_v4'   // normal 외 난이도는 '_easy' / '_hard' 접미사 키를 따로 쓴다(S.arenaKeyOf(diff))
   }
 
   // ── 늪지 보스 텔포진 (RRPG_World_Shared STARTER.bossPad 와 같은 값) ──
@@ -70,6 +70,7 @@ global.RpgBossSpore = (function () {
     outerR: 39.8,                   // 테두리 포함 외곽 반경
     clearR: 44,                     // forceload 범위
     spawn: { dx: 0, dz: 0 },        // ★보스 출현 위치 = 아레나 정중앙 (구: 중앙 심장 남쪽 +9 → 2026-12-24 정중앙)
+    easyOffsetX: -800,              // 쉬움 아레나 중심 = normal + (-800, 0) — 어려움(+800) · 드래곤(0,80,1600)과 완전 비충돌
     hardOffsetX: 800,               // 어려움 아레나 중심 = normal + (800, 0) — 같은 차원 안에서 시야(32청크)가 절대 닿지 않는다
     entry: { dx: 0, dz: 24 },       // 입장 지점 (남쪽 → 중앙을 바라봄)
     exit: { dx: 0, dz: 31, r: 2.4 },// 퇴장 포탈 (밟거나 우클릭 → 입장했던 자리로 복귀 · 벽 안쪽)
@@ -157,6 +158,24 @@ global.RpgBossSpore = (function () {
     }
   }
 
+  // ── 쉬움 전용 패턴 훅 ─────────────────────────────────────────
+  //   2026-12-24 3단계 난이도: 쉬움(easy)은 모든 패턴 예고(telegraph · waveGap)를 ×1.30 여유롭게 늘리고,
+  //   2페이즈 「연속 포자 포격」은 총 7발(조준 3 + 광역 4) · 예고 ×1.30 · 발사 시차도 더 넉넉하다.
+  //   · PAT_EASY 에 직접 적은 패턴(volley)은 그 값 그대로, 나머지 패턴은 EASY_TELEGRAPH_MULT 를 곱한다.
+  //   · 초보·솔플이 장판 회피와 패링 손맛을 익히기 위한 난이도.
+  var EASY_TELEGRAPH_MULT = 1.3
+  var PAT_EASY = {
+    volley: {
+      id: 'volley', name: '연속 포자 포격', phase: 2, cdTicks: 460, telegraph: 42,
+      aimedCount: 3, areaCount: 4,
+      aimTelegraph: 42, aimLockTicks: 14, aimDelayStep: 5,
+      areaTelegraphMin: 39, areaTelegraphMax: 49, areaDelayStep: 4,
+      aimRadius: 3.2, areaRadius: 3.6,
+      aimDamage: 12, areaDamage: 10, poisonTicks: 40, poisonAmp: 0,
+      skyHeight: 16, skyTiltMin: 2.2, skyTiltMax: 4.2
+    }
+  }
+
   // ── 파티클 색 (RGB 0~1) ─────────────────────────────────────────
   var COLORS = {
     p1a: [0.62, 0.36, 0.98],         // 1페이즈 보라 (페이즈 전환 연출)
@@ -233,9 +252,29 @@ global.RpgBossSpore = (function () {
     levelReq: 20,
     dailyLimit: 2,                   // 하루(Asia/Seoul 날짜) 입장 가능 횟수 — 난이도 합산
     returnDelayTicks: 80,            // 승리 후 복귀까지 4초
-    diffOrder: ['normal', 'hard'],
+    defaultDiff: 'easy',             // 2026-12-24 3단계 난이도 — 명령어·UI 기본값은 「쉬움」
+    diffOrder: ['easy', 'normal', 'hard'],
     diffs: {
+      // ── 쉬움 — 2026-12-24 신규. 보통의 HP ×0.55(1인 8,800) · 피해 ×0.60 · 예고 ×1.30 여유 · 입장료 무료(0원) · 입장 레벨 15
+      easy: {
+        id: 'easy', name: '쉬움', en: 'Easy',
+        fee: 0, hpMult: 0.55, dmgMult: 0.60, rewardMult: 0.7,
+        levelReq: 15,
+        minPower: 3500, recPower: 4500,
+        hp: 8800, exp: 1980,
+        rewards: [
+          { id: 'kubejs:spore_core', name: '균사체 포자 코어', min: 1, max: 1, chance: 1.0 },
+          { id: 'kubejs:enhance_stone', name: '강화석', min: 5, max: 8, chance: 1.0 },
+          { id: 'kubejs:magic_crystal', name: '마력 결정', min: 1, max: 1, chance: 0.35 },
+          { id: 'kubejs:luck_gem', name: '성공률 보석', min: 1, max: 1, chance: 0.20 },
+          { id: 'kubejs:protect_stone', name: '파괴 방지석', min: 1, max: 1, chance: 0.05 },
+          { id: 'kubejs:mycelia_halberd', name: '균사왕의 도끼창', min: 1, max: 1, chance: 0.08 },
+          { id: 'kubejs:ring_spore_lord', name: '포자군주의 인장', min: 1, max: 1, chance: 0.06 },
+          { id: 'kubejs:necklace_mycelia', name: '균사핵 목걸이', min: 1, max: 1, chance: 0.10 }
+        ]
+      },
       normal: {
+        levelReq: 20,
         id: 'normal', name: '보통', en: 'Normal',
         fee: 31000, hpMult: 1.0, dmgMult: 1.0, rewardMult: 1.0,
         minPower: 5000, recPower: 6500,
@@ -252,6 +291,7 @@ global.RpgBossSpore = (function () {
       },
       hard: {
         id: 'hard', name: '어려움', en: 'Hard',
+        levelReq: 20,
         fee: 45000, hpMult: 1.75, dmgMult: 1.35, rewardMult: 1.6,
         minPower: 7500, recPower: 9000,
         hp: 28000, exp: 3960,
@@ -327,9 +367,11 @@ global.RpgBossSpore = (function () {
   }
   function arenaCenter(diffId) {
     // 보스 전용 차원은 지표 기준 높이를 따로 두지 않는다 — 항상 ARENA.y (64).
-    // ★ 난이도별 독립 아레나: normal = (0,64,0) · hard = (+800,64,0) — 같은 차원, 시야가 겹치지 않는다.
+    // ★ 난이도별 독립 아레나: easy = (-800,64,0) · normal = (0,64,0) · hard = (+800,64,0) — 같은 차원, 시야가 겹치지 않는다.
     var key = String(diffId || 'normal')
-    var off = (key === 'hard') ? Number(ARENA.hardOffsetX || 800) : 0
+    var off = 0
+    if (key === 'hard') off = Number(ARENA.hardOffsetX || 800)
+    else if (key === 'easy') off = Number(ARENA.easyOffsetX === undefined ? -800 : ARENA.easyOffsetX)
     return { x: ARENA.x + off, z: ARENA.z, y: ARENA.y, r: ARENA.r, diff: key }
   }
   function arenaKeyOf(diffId) {
@@ -338,9 +380,15 @@ global.RpgBossSpore = (function () {
     return BOSS.arenaKey + '_' + key
   }
   function diffKeys() { return DUNGEON.diffOrder.slice() }
+  function defaultDiff() { return String(DUNGEON.defaultDiff || 'easy') }
   function diffOf(id) {
     var d = DUNGEON.diffs[String(id || '')]
     return d || DUNGEON.diffs.normal
+  }
+  function diffLevelReq(id) {
+    var d = diffOf(id)
+    var v = Number(d && d.levelReq)
+    return (v > 0) ? v : Number(DUNGEON.levelReq) || 20
   }
   // ── 전투력 (2026-12-24 2차 — 직업별 스탯 반영) ───────────────────
   //   전투력 = 공격력 × 280 + 방어력 × 90 + 레벨 × 60 + 스탯 보너스
@@ -428,6 +476,8 @@ global.RpgBossSpore = (function () {
     DUNGEON: DUNGEON,
     FX: FX,
     diffOf: diffOf,
+    defaultDiff: defaultDiff,
+    diffLevelReq: diffLevelReq,
     PARTY_SCALE: PARTY_SCALE,
     partyHpMult: partyHpMult,
     partyAtkMult: partyAtkMult,
@@ -438,6 +488,8 @@ global.RpgBossSpore = (function () {
     fmtTime: fmtTime,
     PAT: PAT,
     PAT_HARD: PAT_HARD,
+    PAT_EASY: PAT_EASY,
+    EASY_TELEGRAPH_MULT: EASY_TELEGRAPH_MULT,
     PRIORITY_P1: PRIORITY_P1,
     PRIORITY_P2: PRIORITY_P2,
     PHASE2_CD_MULT: PHASE2_CD_MULT,
