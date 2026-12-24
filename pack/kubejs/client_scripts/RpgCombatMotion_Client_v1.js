@@ -54,6 +54,10 @@
   var DODGE_UPGRADE_WINDOW_MS = 320
   var DODGE_STEP_COLOR = 13163752    // 0xC8DCE8 연한 하늘빛 먼지
   var DODGE_ROLL_COLOR = 14207920    // 0xD8CBB0 따뜻한 먼지
+  // 서버 setDeltaMovement 만으로는 1.21.1 클라이언트 로컬 이동이 갱신되지 않아(실기 이동 0블록),
+  // 클라이언트가 같은 (1-진행도)^2 곡선으로 직접 추진한다. 지상 마찰(0.546)을 매 틱 덮어쓰므로
+  // 기본 속도에 1.15배를 곱해 실제 체감 거리 스텝 ~2.1블록 · 구르기 ~3.9블록을 만든다.
+  var LOCAL_MOVE_SCALE = 1.15
   var InputConstantsCls = null
   try { InputConstantsCls = Java.loadClass('com.mojang.blaze3d.platform.InputConstants') } catch (eIc) { InputConstantsCls = null }
 
@@ -181,6 +185,29 @@
   var dodgeLastPressMs = -999999
   var dodgeSentAt = 0
   var dodgeSentKind = ''
+  // 클라이언트 로컬 회피 추진 상태 (ms 시계 · LocalPlayer 전용)
+  var localMoveActive = false
+  var localMoveStartMs = 0
+  var localMoveDurMs = 0
+  var localMoveSpeed = 0
+  var localMoveDx = 0
+  var localMoveDz = 0
+  var localMoveKind = ''
+  var localMoveTicks = 0
+  // 로컬 예측 모션과 서버 브로드캐스트 에코 중복 방지 (지연이 90ms 넘어도 모션이 처음부터 다시 시작되지 않게)
+  var localPredAt = 0
+  var localPredKind = -1
+  var localPredDir = -1
+
+  function resetLocalDodgeMove() {
+    localMoveActive = false
+    localMoveStartMs = 0
+    localMoveDurMs = 0
+    localMoveSpeed = 0
+    localMoveDx = 0
+    localMoveDz = 0
+    localMoveKind = ''
+  }
 
   function resetDodgeInput() {
     dodgePrevDown = false
@@ -189,6 +216,10 @@
     dodgeLastPressMs = -999999
     dodgeSentAt = 0
     dodgeSentKind = ''
+    localPredAt = 0
+    localPredKind = -1
+    localPredDir = -1
+    resetLocalDodgeMove()
   }
 
   function clearAll() {
@@ -273,6 +304,49 @@
     var cd = dodgeCooldownOf(dodgeSentKind)
     return el >= cd
   }
+  function startLocalDodgeMove(kind, dirObj, dur, now) {
+    localMoveActive = true
+    localMoveStartMs = now
+    localMoveDurMs = dur
+    localMoveSpeed = (kind === 'roll' ? ROLL_SPEED : STEP_SPEED) * LOCAL_MOVE_SCALE
+    localMoveDx = Number(dirObj.dx) || 0
+    localMoveDz = Number(dirObj.dz) || 0
+    localMoveKind = kind === 'roll' ? 'roll' : 'step'
+    localMoveTicks = 0
+  }
+  /** 매 클라 틱: 스텝 260ms · 구르기 420ms 동안 (1-진행도)^2 곡선으로 LocalPlayer 를 직접 민다.
+   *  y 속도는 보존해 바닥에 붙어 미끄러지고 점프 중이면 공중에서도 그대로 이동한다. */
+  function tickLocalDodgeMove(pl, now, blocked) {
+    if (!localMoveActive) return
+    if (!pl || blocked) { resetLocalDodgeMove(); return }
+    var el = now - localMoveStartMs
+    if (el < 0) el = 0
+    if (el >= localMoveDurMs) { resetLocalDodgeMove(); return }
+    var pr = el / localMoveDurMs
+    var env = (1 - pr) * (1 - pr)
+    var curY = 0
+    try {
+      var v = pl.getDeltaMovement()
+      if (v) {
+        var y = NaN
+        try { y = Number(v.y) } catch (eY0) { y = NaN }
+        if (!isFinite(y)) { try { if (typeof v.y === 'function') y = Number(v.y()) } catch (eY1) {} }
+        if (isFinite(y)) curY = y
+      }
+    } catch (eY) { curY = 0 }
+    try {
+      if (typeof pl.setDeltaMovement === 'function') {
+        pl.setDeltaMovement(localMoveDx * localMoveSpeed * env, curY, localMoveDz * localMoveSpeed * env)
+        try { pl.hasImpulse = true } catch (eI) {}
+        localMoveTicks++
+      } else {
+        resetLocalDodgeMove()
+      }
+    } catch (eMove) {
+      logOnce('localDodgeMove', eMove)
+      resetLocalDodgeMove()
+    }
+  }
   function sendDodge(pl, kind, now) {
     if (!canSendDodge(kind, now)) return false
     var mv = readMoveKeys()
@@ -289,6 +363,10 @@
     if (!sent) return false
     dodgeSentAt = now
     dodgeSentKind = kind
+    localPredAt = now
+    localPredKind = kindNum
+    localPredDir = r.dir
+    startLocalDodgeMove(kind, r, dur, now)
     try { if (CombatMotion && typeof CombatMotion.onDodge === 'function') CombatMotion.onDodge(selfId(), kindNum, r.dir, dur) } catch (e0) {}
     return true
   }
@@ -352,6 +430,7 @@
       if (!inRpg) {
         if (guardSent) { sendInput(pl, 0, guardStyleSent); guardSent = false; guardStyleSent = 0; guardSentAt = 0 }
         dodgePrevDown = false; dodgePressStartMs = 0
+        resetLocalDodgeMove()
         return
       }
       var style = styleOfPlayer(pl)
@@ -366,6 +445,8 @@
       try { if (!deadOrSpec && typeof pl.isPassenger === 'function') deadOrSpec = !!pl.isPassenger() } catch (ePa) {}
       // 회피기 입력 — 왼쪽 Alt (가드 가능 장비와 무관하게 누구나)
       try { tickDodgeInput(pl, screenOpen, deadOrSpec) } catch (eDg) { logOnce('dodgeTick', eDg) }
+      // 로컬 회피 추진 — 서버 응답과 무관하게 시작 틱부터 직접 민다
+      try { tickLocalDodgeMove(pl, Date.now(), screenOpen || deadOrSpec) } catch (eLm) { logOnce('localMoveTick', eLm) }
       var want = canGuard && useDown && !screenOpen && !deadOrSpec
       var now = Date.now()
 
@@ -429,7 +510,14 @@
         var ddir = fNum(d, 'dir', 0)
         var ddur = fNum(d, 'dur', STEP_DURATION_MS)
         var kindNum = dkind === 'roll' ? 1 : 0
-        try { if (CombatMotion && typeof CombatMotion.onDodge === 'function') CombatMotion.onDodge(eid, kindNum, ddir, ddur) } catch (eDg0) {}
+        // 내 캐릭터면 방금 로컬 예측으로 이미 같은 모션을 시작했다 — 서버 에코로 처음부터 다시 시작하지 않는다.
+        var echoDup = false
+        try {
+          echoDup = eid === selfId() && localPredAt > 0 && (Date.now() - localPredAt) <= 500 && localPredKind === kindNum && localPredDir === ddir
+        } catch (eEcho) { echoDup = false }
+        if (!echoDup) {
+          try { if (CombatMotion && typeof CombatMotion.onDodge === 'function') CombatMotion.onDodge(eid, kindNum, ddir, ddur) } catch (eDg0) {}
+        }
         if (RaksFx) {
           var dqx = fNum(d, 'x', 0), dqy = fNum(d, 'y', 0) + 0.05, dqz = fNum(d, 'z', 0)
           try {
@@ -580,10 +668,12 @@
     DODGE_HOLD_MS: DODGE_HOLD_MS,
     DODGE_DOUBLE_TAP_MS: DODGE_DOUBLE_TAP_MS,
     DODGE_UPGRADE_WINDOW_MS: DODGE_UPGRADE_WINDOW_MS,
+    LOCAL_MOVE_SCALE: LOCAL_MOVE_SCALE,
     selfJobId: function () { return selfJobId() },
     dodgeCooldownOf: function (kind, bonus) { return dodgeCooldownOf(kind, bonus) },
     resolveDodgeDir: function (up, down, left, right, yaw) { return resolveDodgeDir(up, down, left, right, yaw) },
     dodgeSent: function () { return { at: dodgeSentAt, kind: dodgeSentKind } },
+    localMove: function () { return { active: localMoveActive, kind: localMoveKind, startAt: localMoveStartMs, durMs: localMoveDurMs, speed: localMoveSpeed, dx: localMoveDx, dz: localMoveDz, ticks: localMoveTicks } },
     poll: function () { onClientTick() },
     recv: function (event) { onMotionPacket(event) },
     reset: function () { lastDim = ''; clearAll(); recvCount = 0; fxCount = 0; errOnce = {} },

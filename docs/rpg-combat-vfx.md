@@ -197,6 +197,7 @@ Better Combat 2.4.0 `PlayerAttackHelper` 바이트코드 확인 결과:
 - **4방향 판정**: W/A/S/D 입력을 바라보는 yaw 기준으로 `dir` 0 앞 · 1 뒤 · 2 좌 · 3 우 로 결정 (무입력 = 앞, 대각선은 앞뒤 축 우선). `dx/dz` 는 방향 단위벡터.
 - **차원 게이트**: `kubejs:rrpg` · `kubejs:rrpg_boss` 전용. GUI 열림 · 사망 · 관전 · 탑승 · 생활 월드 = 100% OFF.
 - 로컬 예측: 전송 성공 시 `CombatMotionClient.onDodge(selfId, kind, dir, dur)` 를 즉시 호출, 클라 자체 쿨타임 미러(스텝 1,000ms · 구르기 1,400ms · 승격 320ms)로 중복 전송을 막는다.
+- **클라이언트 직접 추진 (2026-12-24 실기 수정)**: 실기에서 모션·사운드·먼지 FX는 나왔지만 **실제 이동이 0블록**이었다. 1.21.1은 플레이어 이동이 클라이언트 권위라 서버 `setDeltaMovement`+`hurtMarked` 만으로는 `LocalPlayer` 가 움직이지 않는다. → 전송 성공 즉시 클라가 스텝 260ms·구르기 420ms 동안 매 클라 틱 `mc.player.setDeltaMovement(dx × speed × 1.15 × (1−진행도)², 기존 y, dz × speed × 1.15 × (1−진행도)²)` 로 직접 민다(`LOCAL_MOVE_SCALE=1.15`, 지상 마찰 0.546 보정 · 체감 거리 스텝 ~2.25블록 · 구르기 ~3.9블록). `y` 속도는 보존하고 GUI·사망·관전·차원 이탈 시 즉시 취소. 로컬 예측 뒤 늦게 도착한 서버 `dodge` 에코는 500ms 안 같은 kind·dir 이면 Java 모션을 다시 시작하지 않는다.
 
 ### ② 밸런스 수치 (Java `CombatStyle.java` ↔ 서버 ↔ 클라 동일 값)
 | 구분 | 스텝 `kind:'step'` | 구르기 `kind:'roll'` |
@@ -229,6 +230,7 @@ Better Combat 2.4.0 `PlayerAttackHelper` 바이트코드 확인 결과:
 - 사운드 2종 추가(총 30종): `combat_step.ogg` 0.24s(대역 노이즈 900→3200Hz 바람 + 짧은 발 박차기) · `combat_dodge.ogg` 0.48s(700Hz 천 스침 + 500→2500→900Hz 바람 + 0.36s 착지 쿵). `tools/generate_combat_sounds.py` · `sounds.json` · `ModSounds.COMBAT_STEP/COMBAT_DODGE` · `RaksCombatSfx.dodgeStep/dodge`.
 
 ### ⑤ 검증
+- 2026-12-24 이동 0블록 수정 후 `combat_motion_qa/run_qa.py` **11/11 ALL PASS** — server 328/326 checks · client **206 checks**(클라 로컬 추진 첫 틱·y 보존·스텝 2.25블록·구르기 3.9블록·방향·GUI 즉시 취소·서버 에코 재시작 방지 포함) · `audit_qa/run_all.py` **9/9 ALL PASS**.
 - `mods-src/raks_mobs/build.py` 재빌드 성공 (class 27→28 = `CombatRenderHelper$DodgeView` 내부 클래스 1개 추가 · 사운드 3→5 · 기존 27클래스·믹스인 3종·몹 에셋·전투 FX 5종 보존).
 - `combat_motion_qa/run_qa.py` **11/11 ALL PASS** — server 288/286 checks · client 174 checks (스텝/구르기 4방향 · 홀드/더블탭 승격 · 공유 쿨타임 · 무적 0/200/260·350 경계 · 261/351 피격 · fall/out_of_world/kill 제외 · 생활 월드 OFF · 탑승/관전/사망 차단 · dodge_end 착지 FX · 사운드 5종).
 - `boss_spore_qa/run_qa.py` · `rrpg_bearboar_qa/run_qa.py` · `audit_qa/run_all.py` **9/9 ALL PASS**.
