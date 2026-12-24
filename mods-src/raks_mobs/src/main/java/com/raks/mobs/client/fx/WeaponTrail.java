@@ -1,0 +1,199 @@
+package com.raks.mobs.client.fx;
+
+import com.mojang.blaze3d.vertex.PoseStack;
+import net.minecraft.client.Camera;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.entity.ItemRenderer;
+import net.minecraft.client.resources.model.BakedModel;
+import net.minecraft.world.item.ItemDisplayContext;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.phys.Vec3;
+import org.joml.Matrix4f;
+import org.joml.Quaternionf;
+import org.joml.Vector3f;
+
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+
+/**
+ * 실시간 칼날 궤적 「검선」 리본 트레일 (2026-12-24 신규).
+ *
+ *  · 스윙이 진행되는 매 렌더 프레임마다 현재 1인칭/3인칭 손에 든 무기의
+ *    칼밑동(base)~칼끝(tip) 두 점을 월드 좌표로 샘플링해 버퍼에 쌓는다.
+ *  · RaksFxRenderer 가 그 샘플들을 이어 붙여 칼날 바로 뒤를 따라오는 얇고 날카로운 리본을 그린다.
+ *    (기존에는 스윙이 끝난 뒤 서버 패킷이 늦게 도착해 허공에 동떨어진 호가 뜨는 문제가 있었다.)
+ *  · 샘플 좌표:
+ *      - 1인칭(RenderHandEvent)은 뷰 공간 → 카메라 회전·위치로 월드 변환
+ *      - 3인칭(ItemInHandLayer)은 이미 카메라 상대 월드 좌표 → 카메라 위치만 더한다
+ *  · 엔티티(손)별로 Trail 을 따로 둔다(쌍도 좌우 손 교차).
+ *  · 수명 LIFE_NS(≈130ms) 가 지난 샘플은 자연 소멸 — 스윙이 끝나면 잔상만 남기고 사라진다.
+ */
+public final class WeaponTrail {
+    private WeaponTrail() {}
+
+    /** 샘플 생존 시간 — 마지막 130ms 의 궤적만 리본으로 보인다. */
+    public static final long LIFE_NS = 130_000_000L;
+    /** 새 스윙 판정 갭 — 이 시간 이상 샘플이 없으면 다른 스윙으로 보고 버퍼를 비운다. */
+    private static final long SWING_GAP_NS = 95_000_000L;
+    private static final int MAX_SAMPLES = 24;
+
+    /** 무기군(wk)별 칼밑동·칼끝 위치 (아이템 모델 공간 — 단위는 1/16 블록 픽셀, +Y 가 칼날). */
+    private static final float[][] BLADE = {
+            {1.5F, 17.0F},   // 0 한손검
+            {2.0F, 22.0F},   // 1 대검
+            {0.6F, 8.5F},    // 2 단검·쌍도
+            {1.5F, 23.0F},   // 3 창·도끼창
+            {1.5F, 13.5F},   // 4 둔기·망치
+            {1.0F, 15.5F}    // 5 지팡이·마도서
+    };
+
+    public static final class Sample {
+        public final float bx, by, bz;   // 칼밑동 (월드)
+        public final float tx, ty, tz;   // 칼끝 (월드)
+        public final long ns;
+        public final float hand;         // 0 오른손 · 1 왼손
+
+        Sample(float bx, float by, float bz, float tx, float ty, float tz, long ns, float hand) {
+            this.bx = bx; this.by = by; this.bz = bz;
+            this.tx = tx; this.ty = ty; this.tz = tz;
+            this.ns = ns; this.hand = hand;
+        }
+    }
+
+    public static final class Trail {
+        public final int entityId;
+        public volatile int wk;
+        public final List<Sample> samples = new ArrayList<>();
+        volatile long lastNs;
+
+        Trail(int entityId, int wk) {
+            this.entityId = entityId;
+            this.wk = wk;
+        }
+    }
+
+    private static final Map<Integer, Trail> TRAILS = new ConcurrentHashMap<>();
+    private static volatile long lastSampleNs = 0L;
+    private static volatile long frameStampNs = 0L;
+
+    private static int clampWk(double wk) {
+        int w = (int) Math.floor(wk);
+        if (w < 0) return 0;
+        if (w > 5) return 5;
+        return w;
+    }
+
+    /** 이 프레임에서 한 번만 호출 — 프레임 스탬프 갱신(중복 샘플 방지용). */
+    public static void beginFrame(long nowNs) {
+        frameStampNs = nowNs;
+    }
+
+    public static long frameStamp() {
+        return frameStampNs;
+    }
+
+    public static void push(int entityId, int wk, double bx, double by, double bz,
+                            double tx, double ty, double tz, float hand, long nowNs) {
+        try {
+            Trail t = TRAILS.computeIfAbsent(entityId, k -> new Trail(k, wk));
+            t.wk = clampWk(wk);
+            synchronized (t.samples) {
+                if (nowNs - t.lastNs > SWING_GAP_NS) t.samples.clear();
+                t.samples.add(new Sample((float) bx, (float) by, (float) bz, (float) tx, (float) ty, (float) tz, nowNs, hand));
+                while (t.samples.size() > MAX_SAMPLES) t.samples.remove(0);
+            }
+            t.lastNs = nowNs;
+            lastSampleNs = nowNs;
+        } catch (Throwable ignored) {}
+    }
+
+    public static void prune(long nowNs) {
+        try {
+            for (Trail t : TRAILS.values()) {
+                synchronized (t.samples) {
+                    while (!t.samples.isEmpty() && nowNs - t.samples.get(0).ns > LIFE_NS) t.samples.remove(0);
+                }
+            }
+            TRAILS.entrySet().removeIf(e -> {
+                Trail t = e.getValue();
+                boolean empty;
+                synchronized (t.samples) { empty = t.samples.isEmpty(); }
+                return empty && nowNs - t.lastNs > 400_000_000L;
+            });
+        } catch (Throwable ignored) {}
+    }
+
+    /** 최근에 샘플이 들어왔는가 — 기존 정적 참격 아크(FX_SLASH)를 대체할지 판단. */
+    public static boolean isActive(long nowNs) {
+        return lastSampleNs > 0L && nowNs - lastSampleNs < LIFE_NS + 40_000_000L;
+    }
+
+    public static Collection<Trail> trails() {
+        return new ArrayList<>(TRAILS.values());
+    }
+
+    public static int activeTrailCount(long nowNs) {
+        int n = 0;
+        for (Trail t : TRAILS.values()) {
+            synchronized (t.samples) {
+                if (t.samples.size() >= 2 && nowNs - t.lastNs < LIFE_NS + 40_000_000L) n++;
+            }
+        }
+        return n;
+    }
+
+    public static void clear() {
+        TRAILS.clear();
+        lastSampleNs = 0L;
+    }
+
+    /**
+     * 현재 손에 든 아이템의 포즈(PoseStack)에서 칼밑동·칼끝을 월드 좌표로 뽑아 샘플로 쌓는다.
+     *
+     * @param pose    무기를 그리기 직전의 PoseStack (1인칭: 뷰 공간 / 3인칭: 카메라 상대 월드)
+     * @param ctx     무기 표시 컨텍스트(1인칭/3인칭 · 좌/우)
+     * @param left    왼손 여부
+     * @param wk      무기군 (RaksFx.WC_*)
+     * @param entityId 트레일 주인 엔티티 id
+     */
+    public static void sampleFromPose(Minecraft mc, PoseStack pose, ItemStack stack, ItemDisplayContext ctx,
+                                      boolean left, int wk, int entityId) {
+        try {
+            if (mc == null || mc.level == null || pose == null || stack == null || stack.isEmpty()) return;
+            long now = System.nanoTime();
+            // 한 프레임에 같은 엔티티·손이 두 번 불려도 샘플은 하나만(1프레임 1샘플)
+            Vector3f base, tip;
+            PoseStack tmp = new PoseStack();
+            tmp.last().pose().set(pose.last().pose());
+            ItemRenderer ir = mc.getItemRenderer();
+            BakedModel model = ir.getModel(stack, mc.level, mc.player, 0);
+            if (model != null && model.getTransforms() != null) {
+                model.getTransforms().getTransform(ctx).apply(left, tmp);
+            }
+            Matrix4f m = tmp.last().pose();
+            int w = clampWk(wk);
+            float baseY = BLADE[w][0], tipY = BLADE[w][1];
+            base = m.transformPosition(new Vector3f(0.0F, baseY, 0.0F));
+            tip = m.transformPosition(new Vector3f(0.0F, tipY, 0.0F));
+            Camera cam = mc.gameRenderer == null ? null : mc.gameRenderer.getMainCamera();
+            if (cam == null) return;
+            Vec3 camPos = cam.getPosition();
+            boolean firstPerson = (ctx == ItemDisplayContext.FIRST_PERSON_LEFT_HAND || ctx == ItemDisplayContext.FIRST_PERSON_RIGHT_HAND);
+            double bx, by, bz, tx, ty, tz;
+            if (firstPerson) {
+                Quaternionf q = cam.rotation();
+                Vector3f wb = new Vector3f(base).rotate(q);
+                Vector3f wt = new Vector3f(tip).rotate(q);
+                bx = camPos.x + wb.x; by = camPos.y + wb.y; bz = camPos.z + wb.z;
+                tx = camPos.x + wt.x; ty = camPos.y + wt.y; tz = camPos.z + wt.z;
+            } else {
+                bx = camPos.x + base.x; by = camPos.y + base.y; bz = camPos.z + base.z;
+                tx = camPos.x + tip.x; ty = camPos.y + tip.y; tz = camPos.z + tip.z;
+            }
+            push(entityId, w, bx, by, bz, tx, ty, tz, left ? 1F : 0F, now);
+        } catch (Throwable ignored) {}
+    }
+}

@@ -6,6 +6,7 @@ import org.joml.Matrix3f;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
 import com.raks.mobs.RaksMobs;
+import com.raks.mobs.client.fx.WeaponTrail;
 import com.raks.mobs.combat.CombatStyle;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.ArmedModel;
@@ -421,6 +422,20 @@ public final class CombatRenderHelper {
                 pose.translate(arm == HumanoidArm.LEFT ? -0.0625F : 0.0625F, 0.125F, -0.625F);
                 applyHandTransform(pose, style, itemStyle, arm, a, now,
                         (pm instanceof PlayerModel<?>) ? (PlayerModel<?>) pm : null, player, itemIdOf(stack));
+                // 3인칭 실시간 「검선」 궤적 샘플 — 스윙 중에만. (포즈는 이미 카메라 상대 월드 좌표)
+                try {
+                    if (a != null && a.swingDurNs > 0L) {
+                        long el = now - a.swingStartNs;
+                        if (el >= 0L && el < a.swingDurNs) {
+                            int wk = FirstPersonSwingRenderer.weaponClass(style, itemIdOf(stack));
+                            if (wk >= 0) {
+                                boolean leftHand = arm == HumanoidArm.LEFT;
+                                WeaponTrail.sampleFromPose(Minecraft.getInstance(), pose, stack, ctx, leftHand, wk,
+                                        player.getId() * 2 + (leftHand ? 1 : 0));
+                            }
+                        }
+                    }
+                } catch (Throwable ignored) {}
                 iihr.renderItem(player, stack, ctx, arm == HumanoidArm.LEFT, pose, buffer, light);
             } finally {
                 pose.popPose();
@@ -774,14 +789,14 @@ public final class CombatRenderHelper {
         cur.rX = model.rightArm.xRot; cur.rY = model.rightArm.yRot; cur.rZ = model.rightArm.zRot;
         cur.lX = model.leftArm.xRot; cur.lY = model.leftArm.yRot; cur.lZ = model.leftArm.zRot;
         cur.bodyY = model.body.yRot;
-        float vBodyX = model.body.xRot;
+        float vBodyX = model.body.xRot, vBodyZ = model.body.zRot;
         float vHeadX = model.head.xRot, vHeadY = model.head.yRot;
         float vRLegX = model.rightLeg.xRot, vRLegY = model.rightLeg.yRot, vRLegZ = model.rightLeg.zRot;
         float vLLegX = model.leftLeg.xRot, vLLegY = model.leftLeg.yRot, vLLegZ = model.leftLeg.zRot;
 
         Pose tgt = new Pose();
         tgt.rX = 0F; tgt.rY = 0F; tgt.rZ = 0F; tgt.lX = 0F; tgt.lY = 0F; tgt.lZ = 0F; tgt.bodyY = 0F;
-        float tBodyX = 0F, tHeadX = 0F, tHeadY = 0F;
+        float tBodyX = 0F, tBodyZ = 0F, tHeadX = 0F, tHeadY = 0F;
         float tRLegX = 0F, tRLegY = 0F, tRLegZ = 0F;
         float tLLegX = 0F, tLLegY = 0F, tLLegZ = 0F;
         float w;
@@ -796,30 +811,47 @@ public final class CombatRenderHelper {
             float fout = smooth((1F - dv.prog) / 0.16F);
             w = Math.min(fin, fout);
         } else {
-            // 스텝 — 진행 방향으로 낮게 기운 대시 자세 (굴리지 않음)
-            w = (float) Math.pow(Math.max(0F, Mth.sin((float) Math.PI * dv.prog)), 0.85F);
-            if (dv.dir == 0) { // 앞
-                tBodyX = 0.30F; tHeadX = -0.18F;
-                tLLegX = -0.95F; tRLegX = 0.75F;
-                tgt.armR(0.85F, 0F, -0.12F); tgt.armL(0.85F, 0F, 0.12F);
-            } else if (dv.dir == 1) { // 뒤 (백스텝)
-                tBodyX = -0.16F; tHeadX = 0.10F;
-                tLLegX = 0.55F; tRLegX = -0.35F;
-                tgt.armR(-0.55F, 0F, -0.25F); tgt.armL(-0.55F, 0F, 0.25F);
-            } else if (dv.dir == 2) { // 좌
-                tBodyX = 0.18F; tHeadY = -0.25F;
-                tLLegX = -0.15F; tLLegZ = -0.45F; tRLegX = 0.15F; tRLegZ = -0.25F;
-                tgt.lX = -0.30F; tgt.lZ = 0.55F; tgt.rX = -0.35F; tgt.rZ = -0.55F;
-            } else { // 우
-                tBodyX = 0.18F; tHeadY = 0.25F;
-                tRLegX = -0.15F; tRLegZ = 0.45F; tLLegX = 0.15F; tLLegZ = 0.25F;
-                tgt.rX = -0.30F; tgt.rZ = -0.55F; tgt.lX = -0.35F; tgt.lZ = 0.55F;
+            // ── 2026-12-24 개편 — '볼링핀 기울기' 제거: 낮게 숙인(8~12°) 애슬레틱 사이드 스텝 ──
+            //   · 전신을 통째로 돌리던 루트 회전은 applyDodgeTransform 에서 없앴고(회전 0),
+            //     여기서는 상체(body)만 8~12° 낮게 숙이고 · 넓은 보폭 다리 · 양팔 균형 가드를 만든다.
+            //   · 등장(22%)은 빠르게, 마무리(34%)는 천천히 감속하는 엔벨로프 — 끝에 팔이 튕기지 않는다.
+            //     앞다리는 45% 지점까지 딛고(lead), 뒷다리는 25% 이후 끌어온다(trail).
+            float fin = smooth(dv.prog / 0.22F);
+            float fout = smooth(Math.max(0F, 1F - dv.prog) / 0.34F);
+            w = Math.min(fin, fout);
+            float lead = smooth(Math.min(1F, dv.prog / 0.45F));
+            float trail = smooth(Math.max(0F, dv.prog - 0.25F) / 0.55F);
+            if (dv.dir == 0) { // 앞 — 낮은 런지 대시
+                tBodyX = 0.19F; tHeadX = -0.14F;                       // ≈ 11° 낮은 숙임
+                tLLegX = -0.34F - 0.58F * lead; tLLegZ = -0.10F;       // 앞다리(왼) 크게 내딛음
+                tRLegX = 0.30F + 0.42F * trail; tRLegZ = 0.14F;        // 뒷다리(오) 뒤로 밀어냄
+                tgt.armR(-0.50F - 0.20F * w, 0.05F, -0.34F);
+                tgt.armL(-0.62F - 0.18F * w, -0.05F, 0.30F);
+            } else if (dv.dir == 1) { // 뒤 — 낮은 백스텝 (몸을 젖히지 않고 낮게 유지)
+                tBodyX = 0.10F; tHeadX = 0.05F;                        // ≈ 6°
+                tLLegX = 0.30F + 0.30F * trail; tLLegZ = -0.14F;
+                tRLegX = -0.26F - 0.34F * lead; tRLegZ = 0.14F;
+                tgt.armR(-0.72F, 0.04F, -0.30F);
+                tgt.armL(-0.66F, -0.04F, 0.34F);
+            } else if (dv.dir == 2) { // 좌 — 왼다리 넓게 딛고 오른다리 끌어오는 사이드 스텝
+                tBodyX = 0.14F; tBodyZ = 0.17F; tHeadX = -0.06F; tHeadY = -0.18F;   // 숙임 8° + 좌측 기울임 10°
+                tLLegX = -0.20F - 0.20F * lead; tLLegZ = -0.10F - 0.66F * lead;     // 왼다리 바깥(-x=오른쪽? 모델 zRot −)로 넓게
+                tRLegX = 0.16F + 0.22F * trail; tRLegZ = 0.04F + 0.20F * trail;     // 오른다리 뒤에 끌리며 밀어냄
+                tgt.armR(-0.58F, 0.10F, -0.52F);                       // 오른팔 균형 가드(옆으로)
+                tgt.armL(-0.34F - 0.24F * w, -0.18F, 0.42F);           // 왼팔 앞 가드
+            } else { // 우 — 좌우 대칭
+                tBodyX = 0.14F; tBodyZ = -0.17F; tHeadX = -0.06F; tHeadY = 0.18F;
+                tRLegX = -0.20F - 0.20F * lead; tRLegZ = 0.10F + 0.66F * lead;
+                tLLegX = 0.16F + 0.22F * trail; tLLegZ = -0.04F - 0.20F * trail;
+                tgt.armL(-0.58F, -0.10F, 0.52F);
+                tgt.armR(-0.34F - 0.24F * w, 0.18F, -0.42F);
             }
         }
 
         Pose out = new Pose();
         out.setBlend(cur, tgt, w);
         float bodyX = Mth.lerp(w, vBodyX, tBodyX);
+        float bodyZ = Mth.lerp(w, vBodyZ, tBodyZ);
         float headX = Mth.lerp(w, vHeadX, tHeadX);
         float headY = Mth.lerp(w, vHeadY, tHeadY);
         float rLegX = Mth.lerp(w, vRLegX, tRLegX), rLegY = Mth.lerp(w, vRLegY, tRLegY), rLegZ = Mth.lerp(w, vRLegZ, tRLegZ);
@@ -830,12 +862,14 @@ public final class CombatRenderHelper {
             model.rightArm.xRot = out.rX; model.rightArm.yRot = out.rY; model.rightArm.zRot = out.rZ;
             model.leftArm.xRot = out.lX; model.leftArm.yRot = out.lY; model.leftArm.zRot = out.lZ;
             model.body.yRot = out.bodyY;
+            model.body.zRot = bodyZ;
             model.rightLeg.xRot = rLegX; model.rightLeg.yRot = rLegY; model.rightLeg.zRot = rLegZ;
             model.leftLeg.xRot = lLegX; model.leftLeg.yRot = lLegY; model.leftLeg.zRot = lLegZ;
         } else {
             model.rightArm.xRot = out.lX; model.rightArm.yRot = -out.lY; model.rightArm.zRot = -out.lZ;
             model.leftArm.xRot = out.rX; model.leftArm.yRot = -out.rY; model.leftArm.zRot = -out.rZ;
             model.body.yRot = -out.bodyY;
+            model.body.zRot = -bodyZ;
             model.rightLeg.xRot = lLegX; model.rightLeg.yRot = -lLegY; model.rightLeg.zRot = -lLegZ;
             model.leftLeg.xRot = rLegX; model.leftLeg.yRot = -rLegY; model.leftLeg.zRot = -rLegZ;
         }
@@ -852,6 +886,7 @@ public final class CombatRenderHelper {
      *    짝을 이루는 RenderLivingEvent.Post(finishDodgeTransform) 에서 popPose 한다.
      *  · 축·부호(월드 좌표, yaw 기준): 앞 f=(-sin y, cos y) · 오른쪽 r=(-cos y, -sin y).
      *      앞 구르기 = 오른쪽 축으로 −360° · 뒤 구르기 = +360° · 우 구르기 = 앞 축으로 +360° · 좌 구르기 = −360°.
+     *  · 스텝은 루트 회전 없이 낮은 드롭만 — 상체 8~12° 숙임·넓은 보폭·균형 가드는 applyDodgeLimbPose 담당.
      */
     public static void applyDodgeTransform(RenderLivingEvent.Pre<?, ?> event) {
         try {
@@ -885,12 +920,14 @@ public final class CombatRenderHelper {
                 pivotY = 0.85F;
                 drop = -0.10F * Mth.sin((float) Math.PI * dv.prog);
             } else {
+                // 2026-12-24 개편 — 스텝: 전신을 통째로 기울이던 '볼링핀' 루트 회전(구 0.26~0.30 rad) 제거.
+                //   루트는 낮은 자세로 살짝 내려앉는(드롭) 것만 하고, 상체 기울기(8~12°)·넓은 보폭은
+                //   applyDodgeLimbPose 가 몸통(body.zRot/xRot)과 양다리로 만든다. 루트 회전 = 0.
                 float w = Mth.sin((float) Math.PI * dv.prog);
-                ax = rx; az = rz;
-                if (dv.dir == 0) { angle = -0.30F * w; drop = -0.12F * w; }
-                else if (dv.dir == 1) { angle = 0.16F * w; drop = -0.06F * w; }
-                else if (dv.dir == 2) { ax = fx; az = fz; angle = -0.26F * w; drop = -0.10F * w; }
-                else { ax = fx; az = fz; angle = 0.26F * w; drop = -0.10F * w; }
+                ax = rx; az = rz; angle = 0F;
+                if (dv.dir == 0) drop = -0.07F * w;
+                else if (dv.dir == 1) drop = -0.04F * w;
+                else drop = -0.09F * w;
                 pivotY = 0.05F;
             }
             PoseStack pose = event.getPoseStack();

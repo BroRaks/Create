@@ -47,3 +47,14 @@ NeoForge 1.21.1 / EMF 3.3.16 / ETF 7.2.9. 몬스터·NPC·탈것 모드 22종(+�
   `/workspace/downloads/RRPG_자체_버섯몹_미리보기.png` (4종 한 판).
 - `validate_assets.py` — UV 범위·면 크기 일치·파트 id·수식 식별자·텍스처·properties 이름 매칭 검사.
 - `verify_cleanup.py` — 남은 146 jar 의존성 끊김 0 · 스폰 엔티티 ID 전부 바닐라 실존 확인.
+
+---
+
+## 2026-12-24 — raks_mobs 독자 모델 · BlockverseStudio 변환 자산
+
+- 버섯 2종(`raks_mobs:red_sporeling` · `brown_sporeling`)과 훈련용 나무 허수아비(`raks_mobs:training_dummy`)의
+  모델·텍스처·애니메이션은 **BlockverseStudio** 무료 배포 *Mush Warrior (FREE)* · *Wooden Dummy* 를
+  GeckoLib 4.9.6 형식으로 변환한 자산이다.
+- **Credit: BlockverseStudio (Free release, non-commercial modification allowed)** — 크레딧 표기 필수 · 비상업 개조 허용 ·
+  개조물 판매·제3자 재배포 금지. 개인 서버(`BroRaks/Create` · `raks_mobs`)용.
+- 상세: `mods-src/raks_mobs/README.md` · `docs/rrpg-dummy.md`

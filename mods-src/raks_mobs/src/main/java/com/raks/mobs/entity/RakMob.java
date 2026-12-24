@@ -19,6 +19,7 @@ import software.bernie.geckolib.util.GeckoLibUtil;
  *  · 바닐라 흰색 이름표(CustomNameVisible)를 항상 끈다 (RPG HUD 이름표만 보이게).
  *  · 사운드는 좀비/피글린/철골렘 등 바닐라 소리를 전혀 물려받지 않고 전용 사운드만 사용한다.
  *  · GeckoLib 컨트롤러 "main": idle / walk / hurt / death (+ triggerable attack).
+ *  · triggered 애니메이션 재생 중에는 animState 가 CONTINUE 를 돌려줘 끝까지 재생된다.
  */
 public abstract class RakMob extends Monster implements GeoEntity {
     protected static final RawAnimation IDLE = RawAnimation.begin().thenLoop("idle");
@@ -70,6 +71,14 @@ public abstract class RakMob extends Monster implements GeoEntity {
     // ── 공통 애니메이션 상태 ────────────────────────────────────────
     protected static <T extends RakMob> PlayState animState(AnimationState<T> state) {
         T m = state.getAnimatable();
+        // 2026-12-24 수정 — 서버 triggerAnim("main","attack" 등) 으로 재생 중인 애니메이션은
+        //   이 상태 함수가 setAndContinue(WALK/IDLE) 로 덮어쓰지 않는다.
+        //   (receiveTriggeredAnimations() 를 붙이면 GeckoLib 이 triggered 재생 중에도 상태 함수를 부르는데,
+        //    여기서 setAndContinue 를 부르면 currentRawAnimation 이 매 틱 attack↔walk 로 뒤집혀
+        //    attack 모션이 0% 로 보이던 실기 버그의 원인이었다.)
+        if (state.getController().isPlayingTriggeredAnimation()) {
+            return PlayState.CONTINUE;
+        }
         if (m.isDeadOrDying()) {
             return state.setAndContinue(DEATH);
         }

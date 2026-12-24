@@ -3,6 +3,9 @@ package com.raks.mobs.entity;
 import com.raks.mobs.ModSounds;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.network.syncher.EntityDataAccessor;
+import net.minecraft.network.syncher.EntityDataSerializers;
+import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
@@ -21,6 +24,9 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import software.bernie.geckolib.animation.AnimatableManager;
 import software.bernie.geckolib.animation.AnimationController;
+import software.bernie.geckolib.animation.AnimationState;
+import software.bernie.geckolib.animation.PlayState;
+import software.bernie.geckolib.animation.RawAnimation;
 
 import java.util.EnumSet;
 
@@ -51,7 +57,13 @@ public class SporeLord extends RakMob {
     public static final int WINDUP_TICKS = 12;
     /** 전조 후 후딜(틱). */
     public static final int ATTACK_COOLDOWN_TICKS = 24;
+    /** 대검 휘두르기 모션(attack 애니메이션 1.7초) 길이(틱). */
+    public static final int ATTACK_ANIM_TICKS = 34;
     private static final double FOLLOW = 64.0D;
+
+    /** 서버 → 클라 동기화: attack 애니메이션을 재생할 남은 틱 (0 이면 미재생). */
+    private static final EntityDataAccessor<Integer> DATA_ATTACK_TICKS =
+            SynchedEntityData.defineId(SporeLord.class, EntityDataSerializers.INT);
 
     public SporeLord(EntityType<? extends SporeLord> type, Level level) {
         super(type, level);
@@ -90,17 +102,70 @@ public class SporeLord extends RakMob {
     }
 
     @Override
+    protected void defineSynchedData(SynchedEntityData.Builder builder) {
+        super.defineSynchedData(builder);
+        builder.define(DATA_ATTACK_TICKS, 0);
+    }
+
+    public int getAttackTicks() {
+        try {
+            Integer v = this.entityData.get(DATA_ATTACK_TICKS);
+            return v == null ? 0 : v;
+        } catch (Throwable ignored) {
+            return 0;
+        }
+    }
+
+    /**
+     * 대검 휘두르기(attack) 모션을 확실히 재생한다.
+     *  · 두 겹으로 보장: ① 동기화 데이터(DATA_ATTACK_TICKS) — 클라 상태 함수가 attack 를 붙든다.
+     *                    ② GeckoLib triggerable("attack") — 서버가 클라로 트리거 패킷을 보낸다.
+     *  · KubeJS 보스 스크립트가 패턴 전조 시작마다 boss.playAttackAnim() 으로 부른다.
+     */
+    public void playAttackAnim() {
+        this.playAttackAnim(ATTACK_ANIM_TICKS);
+    }
+
+    public void playAttackAnim(int ticks) {
+        int t = Math.max(1, Math.min(200, ticks));
+        if (!this.level().isClientSide) {
+            try { this.entityData.set(DATA_ATTACK_TICKS, t); } catch (Throwable ignored) {}
+        }
+        try { this.triggerAnim("main", "attack"); } catch (Throwable ignored) {}
+    }
+
+    @Override
     public void registerControllers(AnimatableManager.ControllerRegistrar controllers) {
-        controllers.add(new AnimationController<>(this, "main", 6, RakMob::animState)
+        controllers.add(new AnimationController<>(this, "main", 4, SporeLord::lordAnimState)
                 .triggerableAnim("attack", ATTACK)
                 .receiveTriggeredAnimations());
+    }
+
+    /**
+     * 보스 상태 함수 — triggered(공격 모션) 재생 중에는 CONTINUE 만 돌려줘 끝까지 재생한다.
+     * 그 외에는 attack 타이머(동기화 데이터) → hurt → walk → idle 순으로 고른다.
+     */
+    private static <T extends SporeLord> PlayState lordAnimState(AnimationState<T> state) {
+        T m = state.getAnimatable();
+        if (m.isDeadOrDying()) return state.setAndContinue(DEATH);
+        if (state.getController().isPlayingTriggeredAnimation()) return PlayState.CONTINUE;
+        if (m.getAttackTicks() > 0) return state.setAndContinue(ATTACK);
+        if (m.hurtTime > 0) return state.setAndContinue(HURT);
+        if (state.isMoving()) return state.setAndContinue(WALK);
+        return state.setAndContinue(IDLE);
     }
 
     @Override
     public void tick() {
         super.tick();
-        if (!this.level().isClientSide && (this.tickCount < 20 || this.tickCount % 5 == 0)) {
-            this.ensureAggro();
+        if (!this.level().isClientSide) {
+            if (this.tickCount < 20 || this.tickCount % 5 == 0) {
+                this.ensureAggro();
+            }
+            int at = this.getAttackTicks();
+            if (at > 0) {
+                try { this.entityData.set(DATA_ATTACK_TICKS, at - 1); } catch (Throwable ignored) {}
+            }
         }
     }
 
@@ -169,7 +234,7 @@ public class SporeLord extends RakMob {
     protected void playMeleeWindup() {
         SoundEvent s = ModSounds.BOSS_SWING.get();
         if (s != null) this.playSound(s, 1.35F, 0.82F + this.random.nextFloat() * 0.08F);
-        this.triggerAnim("main", "attack");
+        this.playAttackAnim(ATTACK_ANIM_TICKS);
     }
 
     /** 타격 순간 — 묵직한 충격음. */
@@ -184,8 +249,8 @@ public class SporeLord extends RakMob {
         if (!(target instanceof Player)) return false;
         boolean hit = super.doHurtTarget(target);
         if (hit) {
+            // 타격 순간에는 애니메이션을 다시 시작하지 않는다(전조부터 이어지는 베기 궤적 유지).
             playMeleeImpact();
-            this.triggerAnim("main", "attack");
         }
         return hit;
     }

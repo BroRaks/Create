@@ -4,6 +4,7 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
 import com.raks.mobs.RaksMobs;
 import com.raks.mobs.client.fx.RaksFx;
+import com.raks.mobs.client.fx.WeaponTrail;
 import com.raks.mobs.combat.CombatStyle;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
@@ -260,6 +261,8 @@ public final class FirstPersonSwingRenderer {
             ps.translate(sg * 0.56F, -0.52F + event.getEquipProgress() * -0.6F, -0.72F);
             applyPose(ps, keysFor(wk, stage), Math.max(0F, Math.min(1F, sw)), sg);
             ItemDisplayContext ctx = left ? ItemDisplayContext.FIRST_PERSON_LEFT_HAND : ItemDisplayContext.FIRST_PERSON_RIGHT_HAND;
+            // 실시간 「검선」 궤적 샘플 — 지금 이 프레임의 칼밑동·칼끝을 월드 좌표로 버퍼에 쌓는다.
+            try { WeaponTrail.sampleFromPose(mc, ps, stack, ctx, left, wk, player.getId() * 2 + (left ? 1 : 0)); } catch (Throwable ignored) {}
             mc.gameRenderer.itemInHandRenderer.renderItem(player, stack, ctx, left, ps, event.getMultiBufferSource(), event.getPackedLight());
         } finally {
             ps.popPose();

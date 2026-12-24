@@ -1,4 +1,9 @@
-# raks_mobs 1.0.0 — RRPG 전용 독자 몹 5종 (NeoForge 1.21.1 + GeckoLib 4.9.6)
+# raks_mobs 1.0.0 — RRPG 전용 독자 몹 5종 + 마을 NPC + 훈련 허수아비 (NeoForge 1.21.1 + GeckoLib 4.9.6)
+
+> **Credit: BlockverseStudio (Free release, non-commercial modification allowed)**
+> `red_sporeling` · `brown_sporeling` · `training_dummy` 의 모델·텍스처·애니메이션은
+> BlockverseStudio 무료 배포 *Mush Warrior (FREE)* · *Wooden Dummy* 를 GeckoLib 4.9.6 형식으로
+> 변환한 것이다(비상업 개조 허용 · 크레딧 표기 필수).
 
 | 엔티티 ID | 이름 | 히트박스 | 특징 |
 |---|---|---|---|
@@ -7,6 +12,9 @@
 | `raks_mobs:forest_bear` | 숲 곰 | 1.10 × 1.80 | 대형 야수 · 중립(맞으면 반격) |
 | `raks_mobs:forest_boar` | 숲 멧돼지 | 1.00 × 1.30 | 돌진형 야수 · 선공 (`BoarChargeGoal`) |
 | `raks_mobs:spore_lord` | 균사체 포자 군주 | 3.50 × 5.80 | 거대 보스 · `Player.class` 전용 타겟 · MAX_HEALTH 16,000 · 넉백 완전 면역 · 「균사체 공포 기사왕」 |
+
+| `raks_mobs:town_npc` | 모험가 마을 주민 | 0.62 × 1.95 | 마을 NPC 6인방(역할별 모델) · 무적·고정 |
+| `raks_mobs:training_dummy` | 훈련용 나무 허수아비 | 0.80 × 2.20 | 훈련장 DPS 표적 · 무적(체력 1,000,000 회복) · 피격 시 `damaged` 애니 · Credit: BlockverseStudio |
 
 - 5종 모두 `Monster` 상속 + `GeoEntity` (바닐라 껍데기 0%). 사운드는 25종 전부 자체 합성 OGG (좀비·피글린·철골렘 소리 0%).
 - **하이디테일 3D 리뉴얼 (2026-12-24)**: 5종 전부 GeckoLib 3D 큐브 모델을 전면 재조각하고 면별 UV(`uv`/`uv_size`) 아틀라스 · `256×256`~`512×512` 입체 음영 도트 텍스처 · 발광 `_glowmask.png` 레이어를 적용했다. `RaksMobsClient` 의 모든 렌더러에 `AutoGlowingGeoLayer` 가 붙어 눈·포자·코어·룬·아가미가 어둠 속에서도 빛난다.
@@ -20,16 +28,25 @@
 - **고해상도 3D 참격 이미지 5종** (`textures/fx/`, `RaksFx`): `slashArc` 휘어지는 참격 아크(1024×256) · `hitFlash` · `shockRing` · `critSpark` · `parryFlash` — 바닐라 파티클 대체.
 - **사운드 5종 추가**(총 30종): `combat.parry`(금속 클랭) · `combat.guard`(둔탁) · `combat.unsheathe`(발도) · `combat.step`(가벼운 스텝 바람) · `combat.dodge`(천 스침+바람+착지).
 - **히트스톱** `CombatHitstop`(패링 시 로컬 80ms · 최대 150ms).
-- **회피기 — 왼쪽 Alt · 4방향 (2026-12-24)**: `CombatMotionClient.onDodge(eid, kind, dir, dur)` — 스텝(kind 0 · 260ms) · 구르기(kind 1 · 420ms). `CombatRenderHelper.applyDodgeTransform`(RenderLivingEvent.Pre/Post 짝) — 구르기는 진행 방향으로 전신 360° ease-in-out 회전(앞·뒤 = 좌우축, 좌·우 = 전후축), 스텝은 진행 방향으로 몸을 기울였다 복귀. `applyDodgeLimbPose` — 구르기는 팔다리를 접은 웅크림, 스텝은 방향별 대시 자세. 무적 프레임·쿨타임·임펄스는 KubeJS 서버(`RpgCombatMotion_Server_v1.js`) 담당.
+- **회피기 — 왼쪽 Alt · 4방향 (2026-12-24)**: `CombatMotionClient.onDodge(eid, kind, dir, dur)` — 스텝(kind 0 · 260ms) · 구르기(kind 1 · 420ms). `CombatRenderHelper.applyDodgeTransform`(RenderLivingEvent.Pre/Post 짝) — 구르기는 진행 방향으로 전신 360° ease-in-out 회전(앞·뒤 = 좌우축, 좌·우 = 전후축), 스텝은 루트 회전 없이 낮은 드롭만. `applyDodgeLimbPose` — 구르기는 팔다리를 접은 웅크림, 스텝은 상체 8~12° 숙임 + 양다리 넓게 벌린 애슬레틱 사이드 스텝 + 양팔 균형 가드 + 감속 착지. 무적 프레임·쿨타임·임펄스는 KubeJS 서버(`RpgCombatMotion_Server_v1.js`) 담당.
 - 생활 월드(오버월드·네더·엔더)에서는 모두 OFF — 바닐라 마크 그대로.
 - 검증: `combat_motion_qa/run_qa.py` 11/11 · `audit_qa/run_all.py` 9/9.
+
+## 2026-12-24 2차 개편 — 버섯 2종 · 허수아비(BlockverseStudio) · 보스 검 모션 · 스텝 · 검선 · 풀 통과
+- **버섯 2종 모델 교체**: `red_sporeling`(14본·19큐브·6애니) / `brown_sporeling`(10본·10큐브·무기 제거+갈색 갓) — BlockverseStudio *Mush Warrior* 변환 자산(64×64 원본 도트). `spawn` 애니메이션 포함.
+- **훈련 허수아비 추가**: `raks_mobs:training_dummy` — *Wooden Dummy* 변환(3본·13큐브·`spawn`/`idle`/`damaged`). `TrainingDummy.java` — 체력 1,000,000 · 타격 직후 전량 회복 · 피격 시 `damaged` · 고정/무적/무음. 마을 기존 좀비 허수아비(`RRPG_Dummy_Server_v1.js`)를 교체.
+- **보스 대검 모션 수정**: `triggerAnim` 으로 재생 중인 triggered 애니메이션을 상태 함수가 `setAndContinue` 로 덮어쓰던 문제 → `isPlayingTriggeredAnimation()` 이면 `CONTINUE` 반환(`RakMob.animState`). `SporeLord` 는 동기화 `DATA_ATTACK_TICKS` + `playAttackAnim()` 으로 평타·패턴 전조마다 `attack` 모션을 확실히 재생.
+- **스텝 모션 개편**: 전신 루트 회전(볼링핀 기울기) 제거 → 루트는 낮은 드롭만, 상체 8~12° 숙임 + 넓은 보폭 다리 + 양팔 균형 가드 + 감속 착지(`CombatRenderHelper.applyDodgeLimbPose`).
+- **실시간 「검선」 리본 트레일** (`WeaponTrail` + `RaksFxRenderer.drawWeaponTrail`): 스윙 매 프레임 칼밑동~칼끝을 샘플링해 칼날 뒤를 따라오는 얇은 리본(무기군 색 · `trail_streak.png`). 기존에 스윙이 끝난 뒤 허공에 뜨던 정적 참격 아크(`slashArc`)는 트레일이 켜져 있으면 그리지 않는다.
+- **풀떼기 통과 공격**: `GameRendererMixin` + `RrpgGrassPass`(+`RrpgGrassPassEvents`) — `kubejs:rrpg`·`kubejs:rrpg_boss` 에서 비고형 식생(잔디·고사리·꽃·덩굴 등 BushBlock·충돌형상 없음)은 클릭 픽에서 제외 → 풀을 부수지 않고 그대로 통과해 뒤의 몹을 때린다. 생활 월드는 100% 바닐라.
 
 ## 5종 모델 요약 (2026-12-24 하이디테일)
 
 | 몹 | 텍스처 | 큐브 / 본 | 모델 구성 | 발광(glowmask) 포인트 |
 |---|---|---|---|---|
-| `brown_sporeling` | 256×256 | 81 / 7 | 층진 우산 갓(4층 8각 판) · 3D 방사 아가미 살 8개 · 둥근 눈/볼터치/입 · 등 아기버섯 3송이 · 뿌리 팔다리 | 눈 홍채·하이라이트 · 갓/아기버섯 포자 반점 · 아가미 |
-| `red_sporeling` | 512×512 | 105 / 7 | 선명한 붉은 독버섯 갓(4층) · 볼록한 흰 반점 돌기 · 발광 아가미 · 뒤틀린 균사 덩굴 팔(마디+포자 싹) · 등 독포자 주머니(농포 5) | 노란 눈 · 독포자 주머니 농포/맥관 · 아가미 · 덩굴 포자 싹 |
+| `brown_sporeling` | 64×64 | 10 / 10 | BlockverseStudio Mush Warrior 변환(무기·견갑 4본 제거 + 갈색 갓 리텍스처) · 6애니(idle/walk/attack/hurt/death/spawn) | 빈 glowmask |
+| `red_sporeling` | 64×64 | 19 / 14 | BlockverseStudio Mush Warrior 변환(검·방패·견갑 포함) · 6애니(idle/walk/attack/hurt/death/spawn) | 빈 glowmask |
+| `training_dummy` | 64×64 | 13 / 3 | BlockverseStudio Wooden Dummy 변환 (`bone1/bone2/bone3`) · `spawn`/`idle`/`damaged` | 빈 glowmask |
 | `forest_bear` | 512×512 | 105 / 10 | 굵은 어깨 혹(3단) · 겹겹 목덜미/옆구리 털 뭉치 · 입체 주둥이+아래턱(jaw 본)+코 · 층진 귀(earL/earR) · 발톱 3개 × 4발 · 짧은 꼬리 | 호박빛 눈 홍채 |
 | `forest_boar` | 512×512 | 98 / 11 | 낮고 앞으로 쏠린 경사 몸통(세로 0.80 압축) · 등줄기 갈기(mane 본, 모히칸 털 17+) · 길게 뻗은 주둥이+코 판 · 옆으로 휘어 솟은 곡선 엄니(6마디×2) · 갈라진 발굽 · 말린 꼬리(5마디 나선) | 주황 눈 홍채 |
 | `spore_lord` | 512×512 | 291 / 11 | 다층 우산형 독버섯 투구 갓(5층, 직경 50px) · 3D 발광 아가미 살 36 · 외곽 프릴 18 · 흰 반점 돌기·아기버섯 · 판금 갑주(어깨 3층·가슴 룬 코어·허리/무릎 보호대) · 3단 찢긴 이끼 망토(cape→cape2→cape3) · 균사체 대검(검신·날·홈·코어·결정 3·크로스가드·픽스처) | 청록 바이저 눈 · 가슴 룬/코어 · 대검 마젠타 코어/보석 · 발광 아가미/갓 반점 · 룬 띠 |

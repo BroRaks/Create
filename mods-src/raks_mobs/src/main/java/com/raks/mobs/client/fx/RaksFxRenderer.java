@@ -20,6 +20,7 @@ import org.joml.Matrix4f;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
@@ -60,6 +61,8 @@ public final class RaksFxRenderer {
     private static final ResourceLocation TEX_SHOCKRING = rl("shock_ring.png");
     private static final ResourceLocation TEX_CRITSPARK = rl("crit_spark.png");
     private static final ResourceLocation TEX_PARRY = rl("parry_ring.png");
+    /** 실시간 검선 리본 트레일 — 칼끝 가장자리가 밝은 부드러운 스트리크. */
+    private static final ResourceLocation TEX_TRAIL = rl("trail_streak.png");
 
     private static final Map<ResourceLocation, RenderType> RT = new ConcurrentHashMap<>();
     private static boolean errorLogged = false;
@@ -127,7 +130,9 @@ public final class RaksFxRenderer {
         for (RaksFx.Fx f : effects) {
             if (dim != null && dim.equals(f.dim) && !f.expired(now)) { haveFx = true; break; }
         }
-        if (!havePortal && !haveFx) return;
+        WeaponTrail.prune(now);
+        boolean haveTrail = WeaponTrail.activeTrailCount(now) > 0;
+        if (!havePortal && !haveFx && !haveTrail) return;
 
         Vec3 cam = event.getCamera().getPosition();
         float cx = (float) cam.x, cy = (float) cam.y, cz = (float) cam.z;
@@ -152,6 +157,12 @@ public final class RaksFxRenderer {
             for (RaksFx.Fx f : effects) {
                 if (dim == null || !dim.equals(f.dim) || !f.ready(now) || f.expired(now)) continue;
                 drawFx(bs, m, f, now, cx, cy, cz, camRight, camUp);
+            }
+            // 3) 실시간 칼날 궤적 「검선」 리본 트레일 — 칼날 바로 뒤를 따라온다
+            if (haveTrail) {
+                for (WeaponTrail.Trail tr : WeaponTrail.trails()) {
+                    drawWeaponTrail(bs, m, tr, now, cx, cy, cz);
+                }
             }
         } finally {
             pose.popPose();
@@ -640,6 +651,65 @@ public final class RaksFxRenderer {
             default:
                 break;
         }
+    }
+
+    // ── 실시간 칼날 궤적 「검선」 리본 트레일 ────────────────────────
+    /**
+     * 스윙 매 프레임 샘플링된 칼밑동~칼끝 두 점을 이어, 칼날 바로 뒤에 얇고 날카롭게 쫓아오는
+     * 리본을 그린다. 무기군(wk)별 색상 · 샘플 나이에 따른 페이드 · 칼끝 쪽이 밝은 코어.
+     *  · 텍스처(trail_streak.png): V=0(칼끝) 밝은 코어 → V=1(칼밑동) 투명.
+     *  · 몸통 리본(대표색) + 칼끝 코어 리본(밝은 색) 2겹.
+     */
+    private static void drawWeaponTrail(MultiBufferSource.BufferSource bs, Matrix4f m, WeaponTrail.Trail tr,
+                                        long now, float camX, float camY, float camZ) {
+        List<WeaponTrail.Sample> ss;
+        synchronized (tr.samples) {
+            ss = new ArrayList<>(tr.samples);
+        }
+        if (ss.size() < 2) return;
+        int bodyCol, coreCol;
+        switch (tr.wk) {
+            case RaksFx.WC_GREATSWORD: bodyCol = 0xFF9A2E; coreCol = 0xFFFBE8; break;
+            case RaksFx.WC_DAGGER:     bodyCol = 0xA45CFF; coreCol = 0xF8F0FF; break;
+            case RaksFx.WC_SPEAR:      bodyCol = 0xFFD27A; coreCol = 0xFFFFFF; break;
+            case RaksFx.WC_MACE:       bodyCol = 0xFFA43A; coreCol = 0xFFF4D6; break;
+            case RaksFx.WC_STAFF:      bodyCol = 0x3FE8D8; coreCol = 0xFFFFFF; break;
+            default:                   bodyCol = 0x5FC2FF; coreCol = 0xFFFFFF; break;
+        }
+        VertexConsumer vc = bs.getBuffer(type(TEX_TRAIL));
+        int n = ss.size();
+        for (int i = 1; i < n; i++) {
+            WeaponTrail.Sample a = ss.get(i - 1), b = ss.get(i);
+            long ageA = now - a.ns, ageB = now - b.ns;
+            if (ageA > WeaponTrail.LIFE_NS && ageB > WeaponTrail.LIFE_NS) continue;
+            float fa = clamp01(1F - (float) ageA / (float) WeaponTrail.LIFE_NS);
+            float fb = clamp01(1F - (float) ageB / (float) WeaponTrail.LIFE_NS);
+            fa = (float) Math.pow(fa, 1.35); fb = (float) Math.pow(fb, 1.35);
+            if (fa <= 0.01F && fb <= 0.01F) continue;
+            float u0 = (i - 1) / (float) (n - 1), u1 = i / (float) (n - 1);
+            float ax = a.bx - camX, ay = a.by - camY, az = a.bz - camZ;
+            float bx = b.bx - camX, by = b.by - camY, bz = b.bz - camZ;
+            float atx = a.tx - camX, aty = a.ty - camY, atz = a.tz - camZ;
+            float btx = b.tx - camX, bty = b.ty - camY, btz = b.tz - camZ;
+            int ab = (int) (fa * 0.82F * 255F), bb = (int) (fb * 0.82F * 255F);
+            // ① 몸통 리본 — 밝은 가장자리(V=0, 칼끝) → 투명 꼬리(V=0.95, 칼밑동)
+            v(vc, m, ax, ay, az, u0, 0.95F, bodyCol, ab);
+            v(vc, m, bx, by, bz, u1, 0.95F, bodyCol, bb);
+            v(vc, m, btx, bty, btz, u1, 0.0F, bodyCol, bb);
+            v(vc, m, atx, aty, atz, u0, 0.0F, bodyCol, ab);
+            // ② 칼끝 코어 — 칼끝 22% 구간만 백색-핫
+            float ai0 = a.bx + (a.tx - a.bx) * 0.78F - camX, ai0y = a.by + (a.ty - a.by) * 0.78F - camY, ai0z = a.bz + (a.tz - a.bz) * 0.78F - camZ;
+            float bi0 = b.bx + (b.tx - b.bx) * 0.78F - camX, bi0y = b.by + (b.ty - b.by) * 0.78F - camY, bi0z = b.bz + (b.tz - b.bz) * 0.78F - camZ;
+            int ac = (int) (fa * 0.92F * 255F), bc = (int) (fb * 0.92F * 255F);
+            v(vc, m, ai0, ai0y, ai0z, u0, 0.55F, coreCol, ac);
+            v(vc, m, bi0, bi0y, bi0z, u1, 0.55F, coreCol, bc);
+            v(vc, m, btx, bty, btz, u1, 0.0F, coreCol, bc);
+            v(vc, m, atx, aty, atz, u0, 0.0F, coreCol, ac);
+        }
+    }
+
+    private static float clamp01(float v) {
+        return v < 0F ? 0F : (v > 1F ? 1F : v);
     }
 
     // ── 전투모션 3D 참격 그리기 ──────────────────────────────────────

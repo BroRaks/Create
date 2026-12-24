@@ -3646,7 +3646,8 @@ function rrpgCollectEntities(level) {
 }
 
 // 훈련 허수아비(RRPG_Dummy_Server_v1.js)가 붙이는 태그 — 적대 몹 정리·스폰 차단에서 뺀다
-// (허수아비 본체는 좀비라 Monster 로 판정되지만 광장 안에 세워 두는 표적이다)
+// (2026-12-24: 허수아비 본체가 raks_mobs:training_dummy — PathfinderMob 이라 Monster 판정도 아니지만,
+//  광장 안에 세워 두는 표적이므로 태그로 한 번 더 제외한다.)
 function rrpgIsDummyTagged(ent) {
   if (!ent) return false
   try {

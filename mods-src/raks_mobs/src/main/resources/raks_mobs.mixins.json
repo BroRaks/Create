@@ -6,7 +6,8 @@
   "client": [
     "MinecraftMixin",
     "PlayerModelMixin",
-    "ItemInHandLayerMixin"
+    "ItemInHandLayerMixin",
+    "GameRendererMixin"
   ],
   "injectors": {
     "defaultRequire": 0

@@ -6,6 +6,7 @@ import com.raks.mobs.entity.ForestBoar;
 import com.raks.mobs.entity.RedSporeling;
 import com.raks.mobs.entity.SporeLord;
 import com.raks.mobs.entity.TownNpc;
+import com.raks.mobs.entity.TrainingDummy;
 import com.mojang.logging.LogUtils;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.world.entity.EntityType;
@@ -30,6 +31,8 @@ import java.lang.reflect.Field;
  *   raks_mobs:forest_bear      숲 곰 (대형 야수 · 중립/반격)
  *   raks_mobs:forest_boar      숲 멧돼지 (돌진형 야수 · 선공)
  *   raks_mobs:spore_lord       균사체 포자 군주 (거대 독버섯 보스 · Player 전용 타겟 · MAX_HEALTH 16000)
+ *   raks_mobs:town_npc         모험가 마을 자체 NPC 6인방 (무적 · 고정 · 역할별 모델)
+ *   raks_mobs:training_dummy   훈련용 나무 허수아비 (무적 고정 표적 · 피격 시 damaged 애니 · Credit: BlockverseStudio)
  */
 @Mod(RaksMobs.MODID)
 public class RaksMobs {
@@ -87,6 +90,18 @@ public class RaksMobs {
                     .clientTrackingRange(10)
                     .build("raks_mobs:town_npc"));
 
+    /**
+     * 훈련용 나무 허수아비 — 모험가 마을 북쪽 훈련장의 DPS 측정 표적.
+     * Monster 가 아니라 PathfinderMob · MobCategory.MISC (RRPG 적대 몹 정리·레벨 대상에서 빠진다).
+     * 모델·텍스처·애니메이션: BlockverseStudio 「Wooden Dummy」 (Free release, non-commercial modification allowed).
+     */
+    public static final DeferredHolder<EntityType<?>, EntityType<TrainingDummy>> TRAINING_DUMMY =
+            ENTITY_TYPES.register("training_dummy", () -> EntityType.Builder
+                    .of(TrainingDummy::new, MobCategory.MISC)
+                    .sized(0.8F, 2.2F)
+                    .clientTrackingRange(10)
+                    .build("raks_mobs:training_dummy"));
+
     public RaksMobs(IEventBus modBus) {
         widenMaxHealthCap();
         ENTITY_TYPES.register(modBus);
@@ -121,5 +136,6 @@ public class RaksMobs {
         event.put(FOREST_BOAR.get(), ForestBoar.createAttributes().build());
         event.put(SPORE_LORD.get(), SporeLord.createAttributes().build());
         event.put(TOWN_NPC.get(), TownNpc.createAttributes().build());
+        event.put(TRAINING_DUMMY.get(), TrainingDummy.createAttributes().build());
     }
 }

@@ -9,6 +9,10 @@
 //        · 이미 있으면 그대로 두고, 같은 역할이 2명 이상이면 가장 가까운 1명만 남기고 정리한다.
 //        · 역할이 없으면 그 자리에 소환한다. 역할을 알 수 없는 town_npc 는 정리한다.
 //      트리거: 5초마다(플레이어가 RRPG 차원에 있을 때) · 서버 부팅 10초 뒤 1회 · 접속 시 1회.
+//        ★ 2026-12-24 급한 수정 — 5초마다 "마을 NPC 보장 — 새로 6명 · 정리 0명" 도배:
+//          ① 마을 청크가 실제로 로드돼 있을 때만 보장(언로드 청크에서 ensureChunks 로 억지 로드·소환 → 즉시 언로드 → 매번 새로 6명)
+//          ② 새로 0 · 정리 0 이면 로그를 찍지 않는다(실제 변경이 있을 때만 1줄). 소환 실패/연속 미유지는 60초 백오프 + 실패 로그도 60초에 1번만.
+//          ③ 같은 자리(±1.8블록)에 town_npc 가 이미 있으면 중복 소환하지 않는다.
 //   2) 우클릭 연결 — ItemEvents.entityInteracted 로 raks_mobs:town_npc 를 찾아 역할별 UI 를 연다.
 //        weapon   → RpgShop.srv.openShop(player, 'weapon')             (RRPG 전용 상점 · 직업 무기)
 //        armor    → RpgShop.srv.openShop(player, 'armor')              (RRPG 전용 상점 · 직업 방어구)
@@ -188,6 +192,43 @@
     return out
   }
 
+  // 마을 청크(마을 중심 + 6역할 자리)가 실제로 로드돼 있는가.
+  //   · 플레이어가 마을 근처에 없으면 언로드 상태 — 이때는 아무것도 하지 않는다(억지 로드·소환 금지).
+  //   · 청크 API 를 알 수 없는 환경(목 등)은 판단 불가로 보고 허용(true).
+  function villageLoaded(level) {
+    if (!level) return false
+    try {
+      if (typeof level.hasChunk === 'function') {
+        if (!level.hasChunk(Math.floor(VX / 16), Math.floor(VZ / 16))) return false
+        for (var i = 0; i < ROLES.length; i++) {
+          var rx = Math.floor((VX + Number(ROLES[i].dx)) / 16)
+          var rz = Math.floor((VZ + Number(ROLES[i].dz)) / 16)
+          if (!level.hasChunk(rx, rz)) return false
+        }
+        return true
+      }
+      if (typeof level.hasChunkAt === 'function') {
+        var BP = null
+        try { BP = Java.loadClass('net.minecraft.core.BlockPos') } catch (eBp) { BP = null }
+        if (BP) return !!level.hasChunkAt(new BP(VX, FY, VZ))
+      }
+    } catch (eChunk) {}
+    return true
+  }
+
+  // 같은 자리(±1.8블록)에 이미 선 town_npc 가 있는지 — 중복 소환 방지
+  function npcNearSpot(list, x, z) {
+    if (!list) return null
+    for (var i = 0; i < list.length; i++) {
+      var e = list[i]
+      if (!e) continue
+      try { if (typeof e.isRemoved === 'function' && e.isRemoved()) continue } catch (e0) {}
+      var dx = Number(e.x) - x, dz = Number(e.z) - z
+      if (dx * dx + dz * dz <= 1.8 * 1.8) return e
+    }
+    return null
+  }
+
   // 마을 주변 청크를 확실히 올린다 (소환·조회가 언로드 청크에서 실패하지 않게)
   function ensureChunks(level) {
     if (!level) return
@@ -213,7 +254,9 @@
       'CustomName:\'{"text":"' + role.name + '"}\',CustomNameVisible:1b,' +
       'Invulnerable:1b,PersistenceRequired:1b,Silent:1b,Rotation:[' + yaw.toFixed(1) + 'f,0f]}'
     try {
-      server.runCommandSilent(cmd)
+      var n = server.runCommandSilent(cmd)
+      // runCommandSilent 반환값: 성공 명령 수. 0 이면 소환 실패.
+      if (typeof n === 'number' && isFinite(n)) return n > 0
       return true
     } catch (e1) {
       warnOnce('summon', e1)
@@ -227,10 +270,17 @@
     return dx * dx + dz * dz
   }
 
-  // 6명 보장 + 중복·불량 정리. opts: { force:boolean } (force=island built 표식 무시)
+  // 소환 실패·연속 미유지 백오프 — 60초에 1번만 재시도(5초 틱마다 도배·중복 소환 방지)
+  var SPAWN_BACKOFF_MS = 60000
+  var lastSpawnPassAt = 0
+  var lastFailLogAt = 0
+  var roleAttemptAt = {}   // 역할별 마지막 소환 시도 시각(성공·실패 모두)
+
+
+  // 6명 보장 + 중복·불량 정리. opts: { force:boolean } (force=island built 표식 무시 · 청크 언로드/백오프 무시)
   function ensureNpcs(server, opts) {
     var o = opts || {}
-    var res = { ok: false, spawned: 0, removed: 0, kept: 0, total: 0, byRole: {} }
+    var res = { ok: false, spawned: 0, removed: 0, kept: 0, total: 0, failed: 0, backoff: 0, byRole: {} }
     var level = getRrpgLevel(server)
     if (!level) { res.reason = 'no_dim'; return res }
     if (!o.force) {
@@ -238,6 +288,8 @@
       try { built = String(server.persistentData.getString(BUILT_KEY) || '') === '1' } catch (e0) {}
       if (!built) { res.reason = 'not_built'; return res }
     }
+    // ① 마을 청크가 로드돼 있을 때만 (force 명령만 예외) — 언로드 청크 억지 로드/소환 금지
+    if (!o.force && !villageLoaded(level)) { res.reason = 'chunk_unloaded'; return res }
     ensureChunks(level)
     var npcs = collectNpcs(level)
     var byKey = {}
@@ -252,12 +304,30 @@
       if (!byKey[key]) byKey[key] = []
       byKey[key].push(ent)
     }
+    var nowMs = Date.now()
+    var spawnedThisPass = 0
     for (k = 0; k < ROLES.length; k++) {
       var role = ROLES[k]
       var list = byKey[role.key] || []
       if (list.length === 0) {
-        if (spawnRole(server, role)) { res.spawned++; res.byRole[role.key] = 'spawned' }
-        else { res.byRole[role.key] = 'failed' }
+        // ③ 같은 자리에 이미 town_npc 가 서 있으면 중복 소환 금지
+        var spotX = VX + Number(role.dx), spotZ = VZ + Number(role.dz)
+        var blocker = npcNearSpot(npcs, spotX, spotZ)
+        if (blocker) {
+          res.kept++
+          res.byRole[role.key] = 'kept_near'
+          continue
+        }
+        // ② 직전 소환 시도(성공·실패) 후 60초 안에는 다시 소환하지 않는다 — 실패/직시 언로드 시 도배 방지
+        var lastAt = Number(roleAttemptAt[role.key] || 0)
+        if (!o.force && lastAt > 0 && nowMs - lastAt < SPAWN_BACKOFF_MS) {
+          res.backoff++
+          res.byRole[role.key] = 'backoff'
+          continue
+        }
+        roleAttemptAt[role.key] = nowMs
+        if (spawnRole(server, role)) { res.spawned++; spawnedThisPass++; res.byRole[role.key] = 'spawned' }
+        else { res.failed++; res.byRole[role.key] = 'failed' }
         continue
       }
       // 가장 가까운 1명만 남기고 나머지 중복 정리
@@ -276,6 +346,7 @@
     }
     res.total = res.spawned + res.kept
     res.ok = true
+    if (res.spawned > 0) lastSpawnPassAt = nowMs
     return res
   }
 
@@ -434,10 +505,22 @@
         tickCount++
         if (tickCount % 100 !== 0) return
         if (anyRrpgPlayer(server) || !bootChecked) {
+          var lvTick = getRrpgLevel(server)
+          if (!lvTick) return
+          // 마을 청크가 실제로 로드돼 있을 때만 — 언로드 상태에서 억지 소환(5초 도배) 금지
+          if (!villageLoaded(lvTick)) return
           if (!bootChecked) bootChecked = true
           var r = ensureNpcs(server, {})
-          if (r && (r.spawned > 0 || r.removed > 0)) {
+          // ② 실제 변경(새로 소환·정리)이 있을 때만 1줄 출력. 새로 0 · 정리 0 이면 로그 없음.
+          if (r && r.ok && (r.spawned > 0 || r.removed > 0)) {
             console.info(TAG + ' 마을 NPC 보장 — 새로 ' + r.spawned + '명 · 정리 ' + r.removed + '명 · 유지 ' + r.kept + '명')
+          } else if (r && r.failed > 0) {
+            // 소환 실패 — 60초에 1번만 경고(60초 백오프와 같은 주기)
+            var nowMsTick = Date.now()
+            if (nowMsTick - lastFailLogAt >= SPAWN_BACKOFF_MS) {
+              lastFailLogAt = nowMsTick
+              console.info(TAG + ' 마을 NPC 소환 실패 ' + r.failed + '명 — 60초 뒤 재시도')
+            }
           }
         }
       } catch (eTick) { warnOnce('tick', eTick) }
@@ -538,7 +621,10 @@
     nearRole: nearRole,
     openForRole: openForRole,
     handleEntityInteract: handleEntityInteract,
-    listRoles: function () { return ROLES }
+    listRoles: function () { return ROLES },
+    villageLoaded: villageLoaded,
+    SPAWN_BACKOFF_MS: SPAWN_BACKOFF_MS,
+    resetBackoff: function () { lastSpawnPassAt = 0; lastFailLogAt = 0; roleAttemptAt = {} }
   }
 
   console.info(TAG + '로드 완료 — 모험가 마을 자체 NPC 6인방 (raks_mobs:town_npc · ' + DIM + ' ' + VX + ',' + VZ +

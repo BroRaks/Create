@@ -3,12 +3,15 @@
 //   필요: startup_scripts/RRPG_World_Shared_v1.js (STARTER.village · TOP_Y) — 없으면 기본 좌표 사용
 //
 // ── 무엇을 하나 ──────────────────────────────────────────────────
-//   · RRPG 시작 섬 모험가 광장(안전지대) 남동쪽 구석 — 광장 중심(-382,330)에서 (+15, -17) —
-//     좌표 (-367.5, 65, 313.5) 에 훈련용 허수아비(투명 좀비 NoAI · 호박 머리·가죽 갑옷)를 둔다.
-//     (2026-12-22: armor_stand 는 바닐라 규칙상 플레이어 타격으로 부서져 드롭되고
-//      체력 피해가 들어가지 않아 DPS 집계도 안 됐다. 중복 누적분 다중 타격으로
-//      무기 내구도가 한 방에 닳는 문제도 있어, 피해를 정상으로 받는 좀비로 교체.
-//      기존 armor_stand 허수아비는 유지 루프가 전부 제거하고 새로 세운다.)
+//   · RRPG 시작 섬 훈련장(안전지대, STARTER.safeIsland.dummy: 마을 중심 -1000,540 에서 0,-22 —
+//     좌표 (-999.5, 65, 518.5))에 훈련용 허수아비를 둔다.
+//     ★ 2026-12-24: 투명 좀비 껍데기 → `raks_mobs:training_dummy` (BlockverseStudio 「Wooden Dummy」
+//       3D GeckoLib 모델 · Credit: BlockverseStudio (Free release, non-commercial modification allowed)).
+//       · Java(TrainingDummy)가 체력 1,000,000 · 타격 직후 전량 회복 · 무적 시간 초기화 · 고정/넉백면역 ·
+//         무음 · 피격 시 GeckoLib "damaged" 애니메이션 · 스폰 직후 "spawn" 등장 모션을 담당한다.
+//       · 기존 armor_stand · 좀비 허수아비(rrpg_dummy)는 유지 루프가 정리하고 새 허수아비로 교체한다.
+//         (2026-12-22 기록: armor_stand 는 기사 타격으로 부서져 드롭되고 체력 피해가 없어 DPS 집계 불가 →
+//          피해를 정상으로 받으면서 죽지 않는 표적으로 교체했다.)
 //   · 타격해도 죽지 않는다: 최대 체력 +999,980(총 1,000,000) · 매 타격 직후 체력 전량 회복 ·
 //     무적 시간(invulnerableTime) 초기화로 연타도 그대로 집계.
 //   · 머리 위 텍스트 디스플레이 4줄(실시간):
@@ -56,7 +59,8 @@
   var DPS_WINDOW_MS = 5000
   var DUMMY_TAG = 'rrpg_dummy'
   var LABEL_TAGS = ['rrpg_dummy_l0', 'rrpg_dummy_l1', 'rrpg_dummy_l2', 'rrpg_dummy_l3']
-  var LINE_DY = [2.85, 2.50, 2.18, 1.86]
+  // 2026-12-24: raks_mobs:training_dummy (키 2.19블록 — 머리 꼭대기 y≈+2.2) 위에 깔끔히 얹히도록 한 칸 올림
+  var LINE_DY = [3.25, 2.90, 2.58, 2.26]
   var LINE_COLORS = ['gold', 'yellow', 'aqua', 'white']
   var DUMMY_HP_BONUS = 999980
   var NEAR_R = 96               // 자동 유지·소환은 플레이어가 이 거리 안에 있을 때만
@@ -334,6 +338,7 @@
     }
     if (s.indexOf('text_display') >= 0) return 'minecraft:text_display'
     if (s.indexOf('armor_stand') >= 0) return 'minecraft:armor_stand'
+    if (s.indexOf('training_dummy') >= 0) return 'raks_mobs:training_dummy'
     if (s.indexOf('zombie') >= 0) return 'minecraft:zombie'
     return s
   }
@@ -419,7 +424,7 @@
     }
     return removed
   }
-  // 구 armor_stand 허수아비 제거 · 좀비 1마리 유지 · 라벨 태그별 1개 유지 · 잔여물 제거
+  // 2026-12-24: 새 허수아비 = raks_mobs:training_dummy 1마리 유지 · 구 armor_stand/좀비 제거 · 라벨 태그별 1개 유지 · 잔여물 제거
   // scanned 를 제자리에서 고친다(남긴 개체만 남김). 정리한 수를 반환.
   function purgeScanned(scanned, budget) {
     var removed = 0
@@ -427,8 +432,8 @@
     var di
     for (di = 0; di < scanned.dummies.length; di++) {
       var de = scanned.dummies[di]
-      // 구 armor_stand 허수아비는 전부 제거(부서짐·드롭·다중 타격 내구도 문제)하고 좀비만 남긴다
-      if (entityTypeId(de) === 'minecraft:armor_stand') {
+      // 구 armor_stand · 구 좀비 허수아비는 전부 제거하고 raks_mobs:training_dummy 만 남긴다
+      if (entityTypeId(de) !== 'raks_mobs:training_dummy') {
         if (removed < budget) {
           try { de.discard(); removed++ } catch (eD) {
             try { de.kill(); removed++ } catch (eD2) {}
@@ -493,14 +498,11 @@
     try { srv.runCommandSilent(cmd) } catch (e0) { warnOnce('cmd', e0) }
   }
   function summonDummy(srv) {
-    // 투명 좀비 + 호박 머리·가죽 갑옷 = 허수아비 외형. NoAI·무음·영속·루트 없음.
-    // 장비 드롭 확률 0 — 어떤 공격으로도 부서져 나오지 않는다.
-    run(srv, 'execute in ' + DIM + ' run summon minecraft:zombie ' + DX + ' ' + DY + ' ' + DZ +
-      ' {Tags:["' + DUMMY_TAG + '"],CustomName:\'"훈련 허수아비"\',CustomNameVisible:0b,NoGravity:1b,' +
-      'NoAI:1b,Silent:1b,PersistenceRequired:1b,CanPickUpLoot:0b,IsBaby:0b,Invulnerable:0b,' +
-      'active_effects:[{id:"minecraft:invisibility",amplifier:0,duration:-1,show_particles:0b}],' +
-      'ArmorItems:[{},{},{id:"minecraft:leather_chestplate",count:1},{id:"minecraft:carved_pumpkin",count:1}],' +
-      'ArmorDropChances:[0.0f,0.0f,0.0f,0.0f],HandDropChances:[0.0f,0.0f],Rotation:[180f,0f]}')
+    // 2026-12-24: 좀비 껍데기 → raks_mobs:training_dummy (BlockverseStudio Wooden Dummy 3D 모델 · GeckoLib).
+    //   체력 1,000,000 · 타격 직후 전량 회복 · 피격 시 damaged 애니메이션 · 고정/무적 · 무음은 Java(TrainingDummy) 담당.
+    run(srv, 'execute in ' + DIM + ' run summon raks_mobs:training_dummy ' + DX + ' ' + DY + ' ' + DZ +
+      ' {Tags:["' + DUMMY_TAG + '"],CustomName:\'"훈련 허수아비"\',CustomNameVisible:0b,' +
+      'NoGravity:0b,PersistenceRequired:1b,Silent:1b,Rotation:[180f,0f]}')
   }
   function lineJson(idx, body) {
     var bold = idx === 0 ? ',"bold":true' : ''
@@ -575,6 +577,7 @@
     run(srv, 'execute in ' + DIM + ' run kill @e[tag=' + LABEL_TAGS[1] + ']')
     run(srv, 'execute in ' + DIM + ' run kill @e[tag=' + LABEL_TAGS[2] + ']')
     run(srv, 'execute in ' + DIM + ' run kill @e[tag=' + LABEL_TAGS[3] + ']')
+    run(srv, 'execute in ' + DIM + ' run kill @e[tag=' + DUMMY_TAG + ',type=raks_mobs:training_dummy]')
     run(srv, 'execute in ' + DIM + ' run kill @e[tag=' + DUMMY_TAG + ',type=minecraft:zombie]')
     run(srv, 'execute in ' + DIM + ' run kill @e[tag=' + DUMMY_TAG + ',type=minecraft:armor_stand]')
     var i
@@ -843,5 +846,5 @@
     })
   } catch (eReg4) { console.error(TAG + ' 명령어 등록 실패: ' + eReg4) }
 
-  console.info(TAG + ' 로드 완료 — 안전구역 마을 훈련장 허수아비 (' + DX + ', ' + DY + ', ' + DZ + ') · 4줄 텍스트 디스플레이 · 자동 유지 · /RRPG허수아비')
+  console.info(TAG + ' 로드 완료 — 안전구역 마을 훈련장 허수아비 raks_mobs:training_dummy (' + DX + ', ' + DY + ', ' + DZ + ') · 4줄 텍스트 디스플레이 · 자동 유지 · /RRPG허수아비 · Credit: BlockverseStudio')
 })()

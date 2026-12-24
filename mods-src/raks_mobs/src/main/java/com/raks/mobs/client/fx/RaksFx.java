@@ -170,6 +170,9 @@ public final class RaksFx {
 
     public static void clearEffects() { EFFECTS.clear(); KEYED.clear(); }
 
+    /** 검선 리본 트레일 초기화(차원 전환·로그아웃 정리용). */
+    public static void clearTrail() { WeaponTrail.clear(); }
+
     public static void clearPortals() { PORTALS.clear(); }
 
     public static void clearAll() { EFFECTS.clear(); PORTALS.clear(); KEYED.clear(); }
@@ -328,6 +331,12 @@ public final class RaksFx {
     public static void slashArc(double x, double y, double z, double yawDeg, double pitchDeg, double tiltDeg,
                                 double radius, double sweepDeg, double dir, double durMs, double delayMs, double color,
                                 double wk) {
+        // 2026-12-24 — 실시간 「검선」 리본 트레일(WeaponTrail)이 켜져 있으면,
+        //   서버 패킷이 늦게 도착해 허공에 동떨어진 호를 띄우던 기존 정적 참격(FX_SLASH)은 그리지 않는다.
+        //   (트레일이 없는 경우 — 활/비무기·트레일 미가동 환경 — 에만 폴백으로 남긴다.)
+        try {
+            if (WeaponTrail.isActive(System.nanoTime())) return;
+        } catch (Throwable ignored) {}
         double yaw = Math.toRadians(clampD(yawDeg, -720.0, 720.0, 0.0));
         double pitch = Math.toRadians(clampD(pitchDeg, -85.0, 85.0, 0.0));
         double tilt = Math.toRadians(clampD(tiltDeg, -85.0, 85.0, 0.0));

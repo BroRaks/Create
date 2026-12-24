@@ -9,6 +9,8 @@
 //   · victory / wipe / timeout / leave / enter — 결과·입퇴장 배너
 //
 //   · HUD 는 RenderGuiEvent$Post 에서 직접 그린다(배너 + 가장자리 컬러 비네트 8단).
+//   · 2026-12-24: 입장·페이즈 배너는 하단 밴드(HUD 바로 위)로 이동 + 입장 1.5초·페이즈1 2.4→2.6초 —
+//     보스 머리 위 'Lv.20 균사체 포자 군주' 이름표와 겹치지 않게 정리.
 //   · 중앙 시야는 가리지 않으며 비네트 알파 상한은 0.20 이다. F1·화면 열림 상태에서는 그리지 않는다.
 //   · 보스 체력바는 바닐라 bossbar 명령(rrpg_spore:lord)이 그린다.
 //
@@ -160,7 +162,7 @@
     } catch (eFx) { warnOnce('raksfx', eFx); return false }
   }
 
-  function showBanner(title, sub, color, holdMs, big) {
+  function showBanner(title, sub, color, holdMs, big, low) {
     var t = String(title || '')
     if (!t) return false
     var h = Number(holdMs) || 2000
@@ -169,7 +171,8 @@
       startAt: Date.now(), holdMs: h,
       title: t, sub: String(sub || ''),
       color: (Math.floor(Number(color) || 0xB07CFF) & 0xFFFFFF) | 0,
-      big: !!big
+      big: !!big,
+      low: !!low    // true — 보스 머리 위 Lv. 이름표와 겹치지 않는 하단 밴드(HUD 바로 위)에 그린다
     }
     return true
   }
@@ -199,7 +202,9 @@
     var color = dNum(d, 'color', 0xB07CFF)
     if (act === 'phase') {
       var ph = dNum(d, 'phase', 1)
-      showBanner(dStr(d, 'title', '균사체 포자 군주'), dStr(d, 'sub', ''), color, 3400, true)
+      // 2026-12-24: 입장 직후 페이즈1 배너가 보스 머리 위 'Lv.20 균사체 포자 군주' 이름표와 겹치지 않게
+      //   하단 밴드(low)로 내리고 지속시간을 줄였다(2페이즈 광폭화 배너는 3.4초 유지).
+      showBanner(dStr(d, 'title', '균사체 포자 군주'), dStr(d, 'sub', ''), color, ph === 2 ? 3400 : 2600, true, true)
       if (ph === 2) startFlash(0xFF3D8E, 0xFF6BD6, 0.20, 800)
       else startFlash(0x7B3FD1, 0xB07CFF, 0.14, 600)
       startShake(ph === 2 ? 0.9 : 0.4, ph === 2 ? 520 : 260, Date.now() % 997)
@@ -232,8 +237,8 @@
       return true
     }
     if (act === 'wipe' || act === 'timeout' || act === 'leave' || act === 'enter') {
-      var hold = act === 'enter' ? 1800 : 2800
-      showBanner(dStr(d, 'title', ''), dStr(d, 'sub', ''), color, hold, act !== 'enter')
+      var hold = act === 'enter' ? 1500 : 2800
+      showBanner(dStr(d, 'title', ''), dStr(d, 'sub', ''), color, hold, act !== 'enter', act === 'enter')
       if (act === 'wipe') startFlash(0xFF3D8E, 0x5A1030, 0.18, 700)
       return true
     }
@@ -258,7 +263,7 @@
     if (elapsed < 150) a = Math.min(a, elapsed / 150)
     if (a < 0) a = 0
     if (a > 1) a = 1
-    return { title: banner.title, sub: banner.sub, color: banner.color, big: banner.big, alpha: a, t: elapsed / banner.holdMs }
+    return { title: banner.title, sub: banner.sub, color: banner.color, big: banner.big, low: banner.low, alpha: a, t: elapsed / banner.holdMs }
   }
   function flashInfo(now) {
     if (!flash) return null
@@ -447,7 +452,19 @@
     var bw = Math.min(sw - 12, Math.ceil(contentW + padX * 2))
     var bh = info.big ? 50 : 36
     var bx = Math.floor((sw - bw) / 2)
-    var by = Math.floor(sh * (info.big ? 0.24 : 0.16))
+    var by
+    if (info.low) {
+      // 하단 밴드 — RpgHud(하단 정중앙 2단, 설계 560×132 · 배율 s)의 맨 윗줄 바로 위에 배치.
+      //   보스 머리 위 이름표(화면 중앙~상단)와 겹치지 않는다.
+      var hs = (sw / 480) * 0.44
+      var hudLift = 1 + Math.round(132 * hs) - Math.round(16.5 * hs)
+      by = Math.floor(sh - hudLift - bh - 8)
+      if (by < Math.floor(sh * 0.40)) by = Math.floor(sh * 0.40)
+      if (by > sh - bh - 2) by = sh - bh - 2
+      if (by < 2) by = 2
+    } else {
+      by = Math.floor(sh * (info.big ? 0.24 : 0.16))
+    }
     var bg = scaleAlpha((0xB4100A1C | 0), info.alpha)
     fillSafe(g, bx, by, bx + bw, by + bh, bg)
     // 대표색 띠 (왼쪽 3px + 테두리 위아래 1px)

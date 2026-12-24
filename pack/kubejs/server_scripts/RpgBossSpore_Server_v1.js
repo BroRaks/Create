@@ -1321,6 +1321,14 @@
     if (!isFinite(by)) by = AY + 1
     // 모든 패턴의 기준점 = 보스의 실시간 위치 (아레나 중앙 AX/AZ 고정 금지)
     cast.data.bx = bx; cast.data.bz = bz; cast.data.by = by
+    // 2026-12-24 — 패턴 전조 시작마다 대검 휘두르기(attack) 모션을 확실히 재생.
+    //   실기 버그: GeckoLib 상태 함수가 triggered 재생 중에도 setAndContinue(WALK) 로 덮어써
+    //   칼을 옆구리에 내린 채 걸어오며 공격했다(모션 0%). Java SporeLord.playAttackAnim() 이
+    //   동기화 데이터(DATA_ATTACK_TICKS) + triggerable("attack") 두 겹으로 보장한다.
+    try {
+      if (boss && typeof boss.playAttackAnim === 'function') boss.playAttackAnim()
+      else if (boss && typeof boss.triggerAnim === 'function') boss.triggerAnim('main', 'attack')
+    } catch (eAtkAnim) {}
     var i, ang, ang2, tx, tz, ddx, ddz, dd, maxR, tgt, sx, sz, sx2, sz2, rr, sp, sp2
     var yaw, sdx, sdz, rad, spots, nSpots, safe, baseAng, jitter
     var shotsV, aimN, areaN, tgts, tg, ax0, az0, cl0, launch0, tele0, lastImp, teleA, launchA, angA, rrA, dirA, tiltA
