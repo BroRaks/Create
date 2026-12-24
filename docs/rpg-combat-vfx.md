@@ -242,3 +242,12 @@ Better Combat 2.4.0 `PlayerAttackHelper` 바이트코드 확인 결과:
 - **문구**: `RpgCombatMotion_Server_v1.js` `onDodge` 의 `§b스텝!` / `§e회피!` 액션바 제거(모션·사운드·먼지 링 FX만). 가드·패링 액션바는 유지.
 - **설명**: `RpgJob_Shared_v1.js` 도적 패시브 문구 → `치명타 10% (피해 +50%) · 스텝/구르기 재충전 +20% (왼쪽 Alt)` · 헤더의 Combat Roll 언급 정리.
 - **검증**: `combat_motion_qa/run_qa.py` **11/11 ALL PASS** — server 328/326 checks · client 188 checks (도적 스텝 832/833ms · 구르기 1166/1167ms 경계 · 승격 뒤 1167ms · 전사 그대로 1000/1400 · 생활 월드 보너스 0 · 액션바 문구 0) · `rpgskill_qa` · `skill_all50_qa` 315/315 · `audit_qa` **9/9 ALL PASS**.
+
+### ⑦ 2026-12-24 실기 콘솔 버그 수정 + 회피 조작감 개편 (WASD 더블탭 스텝 · 왼쪽 Alt 즉발 구르기)
+- 형락님 실기 콘솔: `RpgCombatMotion_Server_v1.js#530/#741: dodgeMove/dodgeTick 오류: InternalError: Can't find method net.minecraft.world.entity.Entity.setDeltaMovement(number,number,number).`
+  - 원인: KubeJS 2101 `EntityMixin` 이 3-double 오버로드에 `@RemapForJS("setMotion")` 을 붙여 JS 에서는 `p.setDeltaMovement(x,y,z)` 가 보이지 않는다(남는 건 `setDeltaMovement(Vec3)` 뿐). 실제 Rhino 2101.2.7 + `RemapForJS` 스텁으로 동일 오류 재현 확인.
+  - 수정: 서버 `applyImpulse(p, vx, vy, vz)` → `p.setDeltaMovement(new Vec3Cls(vx, vy, vz))` + `hasImpulse` · `hurtMarked`(폴백 `p.setMotion`). 클라 로컬 추진도 `pl.setDeltaMovement(new Vec3Cls(...))`.
+- 형락님 지시: `"스텝은 aa dd 이런씩으로 방향키 연타하면 발동으로해주고 구르기를 왼쪽 alt"`
+  - **스텝(`kind:'step'`)**: 같은 방향키(0 W 앞 · 1 S 뒤 · 2 A 좌 · 3 D 우)를 `STEP_DOUBLE_TAP_MS=270ms` 안에 두 번 톡 → 그 방향 스텝. GUI(채팅·인벤 등)·사망·관전·탑승·생활 월드에서는 탭 상태를 삼켜 발동 0.
+  - **구르기(`kind:'roll'`)**: 왼쪽 Alt 한 번 누르면 **딜레이 없이 즉시(0ms)** 구르기. 방향은 그 순간 누른 방향키 쪽, 무입력이면 앞. 구 `DODGE_HOLD_MS`(180ms 홀드 승격)·Alt 더블탭 분기 제거(서버의 `DODGE_HOLD_MS`/`DODGE_DOUBLE_TAP_MS` 상수는 Java `CombatStyle` 대조용으로 유지, 스텝 직후 320ms 구르기 승격 규칙도 유지).
+- 검증: `combat_motion_qa/run_qa.py` **13/13 ALL PASS** — server 398/396 · client 333 checks(더블탭 270ms 경계 · 단타/느린 탭 무발동 · Alt 즉발 구르기·방향 · 공유 쿨 1000/1400 · 도적 833/1167 · GUI/생활 OFF) · real Rhino Vec3/remap 재현→수정 5 checks · `audit_qa` **9/9 ALL PASS**.

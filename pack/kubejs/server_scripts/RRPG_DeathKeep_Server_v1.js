@@ -18,8 +18,14 @@
 //
 // ── 해결 (kubejs:rrpg 차원에서만 · keepInventory 게임룰이 꺼져 있을 때만) ──────────
 //   1) LivingDeathEvent(LOWEST) — 드롭 전에 인벤토리 전체(메인 36·갑옷 4·보조손)를
-//      Inventory.save(ListTag) 로, Curios 칸별 스택을 ItemStack.save 로 스냅샷해
+//      슬롯별 CompoundTag(바닐라 Inventory.save 와 같은 Slot 번호 — 메인 0~35 · 갑옷 100~103 · 보조손 150)로,
+//      Curios 칸별 스택을 ItemStack.save 로 스냅샷해
 //      NeoForge persistentData(getForgePersistentData) 의 'PlayerPersisted' 아래에 저장한다.
+//      ★ ListTag 는 메서드 인자로 넘기지 않는다 — KubeJS 2101 CollectionTagMixin 이 ListTag 를
+//        NativeJavaList(RAW_LIST<Tag>) 로 감싸고 Rhino Context.jsToJava 의 List 분기가 ArrayList 로 바꿔
+//        Inventory.save/load(ListTag) 호출이 ClassCastException 으로 실패한다(실기 콘솔 확인).
+//        → JS 배열을 root.put(key, 배열) 로 저장(NBTWrapper.wrap 이 ListTag 로) · 읽기는 getCompound(i) + ItemStack.parse
+//        → 복원 시 getItem/setItem 의 compartments 순서(0~35 메인 · 36~39 갑옷 · 40 보조손)로 원래 착용 칸에 되돌린다.
 //        · 'PlayerPersisted' 는 NeoForge 가 PlayerEvent.Clone 때 새 플레이어로 복사해 주는 자리다
 //          (ServerPlayer.restoreFrom 이 Entity.getPersistentData() 의 PlayerPersisted 만 복사).
 //        · KubeJS `player.persistentData` 는 별도 태그('KubeJSPersistentData')라 복사되지 않는다
@@ -32,7 +38,7 @@
 //          장신구는 1) 의 스냅샷으로 부활 때 되돌린다. (Curios 가 안 돌았다면 칸이 남아 Clone 으로 복사된다.)
 //        · 드롭 0 — 경험치(별도 경로) 외에는 땅에 아무것도 남지 않는다.
 //   3) PlayerEvents.respawned — 새 ServerPlayer 에서 스냅샷을 '빈 칸'에만 채운다(이미 차 있으면 건드리지 않음 → 복사 0).
-//        · 인벤토리: 비어 있으면 Inventory.load(ListTag), 남아 있으면 빈 칸에만 ItemStack.parse 로 채워 넣는다(덮어쓰기·add 없음).
+//        · 인벤토리: 슬롯별 ItemStack.parse 로 원래 칸(갑옷 36~39 · 보조손 40 포함)에만 채워 넣는다(이미 찬 칸은 유지 — 덮어쓰기·add 없음).
 //        · Curios: 타입·칸마다 getStackInSlot 이 빈 경우에만 setStackInSlot.
 //        · 스냅샷 키를 지우고 inventory.setChanged + inventoryMenu/containerMenu broadcastChanges 로 클라 동기화.
 //        · Curios 는 tick 핸들러가 스택 변화를 감지해 수정치·장비 효과·클라 동기화를 다음 틱에 맞춘다.
@@ -47,7 +53,7 @@
   var TAG = '[RRPG인벤킵] '
   var DIM = 'kubejs:rrpg'
   var K_ROOT = 'PlayerPersisted'   // NeoForge PlayerEvent.Clone 이 복사해 주는 persistentData 하위 복합태그
-  var K_INV = 'rrpg_keep_inv'      // Inventory.save(ListTag)
+  var K_INV = 'rrpg_keep_inv'      // 슬롯별 CompoundTag ListTag (Slot 0~35 · 100~103 · 150)
   var K_CURIO = 'rrpg_keep_curios' // [{Identifier, Index, Stack}] ListTag
   var K_DROP = 'rrpg_keep_dropitems' // 비상 스냅샷(드롭 ItemEntity 에서 건진 스택) [{Index, Stack}] ListTag
   var K_AT = 'rrpg_keep_at'        // 마지막 스냅샷 시각(ms)
@@ -65,11 +71,10 @@
   }
 
   // ── Java 클래스 ──────────────────────────────────────────────────
-  var J = { tried: false, ListTag: null, CompoundTag: null, ItemStack: null, GameRules: null, CuriosApi: null }
+  var J = { tried: false, CompoundTag: null, ItemStack: null, GameRules: null, CuriosApi: null }
   function java() {
     if (J.tried) return J
     J.tried = true
-    try { J.ListTag = Java.loadClass('net.minecraft.nbt.ListTag') } catch (e0) { J.ListTag = null }
     try { J.CompoundTag = Java.loadClass('net.minecraft.nbt.CompoundTag') } catch (e1) { J.CompoundTag = null }
     try { J.ItemStack = Java.loadClass('net.minecraft.world.item.ItemStack') } catch (e2) { J.ItemStack = null }
     try { J.GameRules = Java.loadClass('net.minecraft.world.level.GameRules') } catch (e3) { J.GameRules = null }
@@ -173,6 +178,46 @@
     if (!st) return true
     try { return Boolean(st.isEmpty()) } catch (e) { return true }
   }
+  // 바닐라 Inventory.save/load 와 같은 Slot 바이트 — 메인 0~35 · 갑옷 100~103 · 보조손 150(byte 로는 -106).
+  // 인벤 순회 인덱스(compartments 순서): 0~35 메인 · 36~39 갑옷 · 40 보조손.
+  function invSlotToNbtSlot(slot) {
+    if (slot >= 0 && slot < 36) return slot
+    if (slot >= 36 && slot < 40) return 100 + (slot - 36)
+    if (slot >= 40 && slot < 41) return -106      // 150 = (byte)-106
+    return 999
+  }
+  function nbtSlotToInvSlot(raw) {
+    var s = Math.floor(Number(raw)) & 255
+    if (s >= 0 && s < 36) return s
+    if (s >= 100 && s < 104) return 36 + (s - 100)
+    if (s >= 150 && s < 151) return 40 + (s - 150)
+    return -1
+  }
+  // Rhino putByte 는 -128~127 만 받는다 — 0~255 값을 부호 있는 byte 로 접는다.
+  function byteOf(n) {
+    var v = Math.floor(Number(n)) & 255
+    return v >= 128 ? v - 256 : v
+  }
+  // 현재 인벤(메인 36 · 갑옷 4 · 보조손 1)을 슬롯별 CompoundTag JS 배열로. 인벤이 없으면 null.
+  function snapshotInventoryEntries(p) {
+    var inv = invOf(p)
+    if (!inv) return null
+    if (typeof inv.getItem !== 'function') return null
+    var ra = registryAccessOf(p)
+    var list = []
+    var slot
+    for (slot = 0; slot <= 40; slot++) {
+      var st = null
+      try { st = inv.getItem(slot) } catch (e0) { st = null }
+      if (isEmptyStack(st)) continue
+      var tag = null
+      try { tag = st.save(ra) } catch (e1) { tag = null }
+      if (!tag) continue
+      try { tag.putByte('Slot', byteOf(invSlotToNbtSlot(slot))) } catch (e2) { continue }
+      list.push(tag)
+    }
+    return list
+  }
 
   // ── 저장소 (2026-12-24 수정) ──────────────────────────────────────
   //  ★ KubeJS `player.persistentData` 는 엔티티 NBT 'KubeJSPersistentData' 에 저장되고
@@ -273,12 +318,11 @@
   // ── 1) 사망 순간 스냅샷 ────────────────────────────────────────────
   function snapshotCurios(p, root) {
     var j = java()
-    if (!j.ListTag || !j.CompoundTag) return 0
+    if (!j.CompoundTag) return 0
     var handler = curioHandler(p)
     if (!handler) return 0
     var ra = registryAccessOf(p)
-    var list = null
-    try { list = new j.ListTag() } catch (e0) { return 0 }
+    var list = []
     var count = 0
     try {
       var map = handler.getCurios()
@@ -306,7 +350,7 @@
             entry.putString('Identifier', type)
             entry.putInt('Index', i)
             entry.put('Stack', tag)
-            list.add(entry)
+            list.push(entry)
             count++
           } catch (e5) {}
         }
@@ -317,17 +361,11 @@
   }
 
   function takeSnapshot(p) {
-    var j = java()
-    var inv = invOf(p)
-    if (!inv || !j.ListTag) return false
     var root = persistedRoot(p, true)
     if (!root) return false
-    var list = null
-    try { list = new j.ListTag() } catch (e0) { return false }
-    var out = null
-    try { out = inv.save(list) } catch (e1) { warnOnce('inv_save', e1); return false }
-    if (!out) out = list
-    try { root.put(K_INV, out) } catch (e2) { warnOnce('inv_put', e2); return false }
+    var list = snapshotInventoryEntries(p)
+    if (!list) { warnOnce('inv_snap', '인벤 스냅샷 불가(인벤 없음)'); return false }
+    try { root.put(K_INV, list) } catch (e2) { warnOnce('inv_put', e2); return false }   // JS 배열 → NBTWrapper.wrap → ListTag
     try { root.putLong(K_AT, Date.now()) } catch (e3) {}
     try { snapshotCurios(p, root) } catch (e4) { warnOnce('curio_snap', e4) }
     return true
@@ -387,14 +425,13 @@
   }
   function takeDropSnapshot(p, drops) {
     var j = java()
-    if (!j.ListTag || !j.CompoundTag) return false
+    if (!j.CompoundTag) return false
     var list0 = dropListOf(drops)
     if (!list0 || list0.length === 0) return false
     var root = persistedRoot(p, true)
     if (!root) return false
     var ra = registryAccessOf(p)
-    var list = null
-    try { list = new j.ListTag() } catch (e0) { return false }
+    var list = []
     var saved = 0
     var i
     for (i = 0; i < list0.length; i++) {
@@ -413,7 +450,7 @@
       try {
         entry.putInt('Index', saved)
         entry.put('Stack', tag)
-        list.add(entry)
+        list.push(entry)
         saved++
       } catch (e4) {}
     }
@@ -450,28 +487,23 @@
 
   // ── 4) 부활 복원 ─────────────────────────────────────────────────
   //  반환: { n: 복원한 칸 수, ok: 예외 없이 끝났나 }
+  //  inv.load(ListTag) 대신 슬롯별 ItemStack.parse + setItem — 갑옷(36~39) · 보조손(40) 은 원래 착용 칸으로 돌아간다.
   function restoreInventory(p, invTag, ra) {
     var j = java()
     var inv = invOf(p)
     if (!inv || !invTag) return { n: 0, ok: false }
-    var empty = false
-    try { empty = Boolean(inv.isEmpty()) } catch (e0) { empty = false }
     var n = 0
     try { n = Math.floor(Number(invTag.size())) || 0 } catch (e1) { n = 0 }
-    if (empty) {
-      // 정상 경로: RRPG 사망으로 비워진 새 플레이어 → 바닐라 Inventory.load 로 원래 칸 그대로 복원
-      try { inv.load(invTag) } catch (e2) { warnOnce('inv_load', e2); return { n: 0, ok: false } }
-      return { n: n, ok: true }
-    }
-    // 비정상 경로: 이미 아이템이 남아 있는 경우 — 덮어쓰지도, 복사하지도 않는다.
-    //   같은 칸이 비어 있을 때만 그대로 넣는다 (이미 찬 칸은 그대로 둔다).
+    // 이미 아이템이 남아 있는 경우에도 덮어쓰지도, 복사하지도 않는다 — 같은 칸이 비어 있을 때만 그대로 넣는다.
     var restored = 0
     for (var i = 0; i < n; i++) {
       var c = null
       try { c = invTag.getCompound(i) } catch (e3) { c = null }
       if (!c) continue
-      var slot = 0
-      try { slot = Math.floor(Number(c.getByte('Slot'))) } catch (e4) { continue }
+      var raw = 0
+      try { raw = c.getByte('Slot') } catch (e4) { continue }
+      var slot = nbtSlotToInvSlot(raw)
+      if (slot < 0) continue
       var cur = null
       try { cur = inv.getItem(slot) } catch (e5) { cur = null }
       if (cur && !isEmptyStack(cur)) continue

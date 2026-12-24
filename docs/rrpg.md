@@ -189,12 +189,12 @@ RRPG 차원(`kubejs:rrpg`)에 들어가면 바닐라 하트 · 방어구 · 허�
 
 - **원인(모드 바이트코드 확인)** — gravestone 1.0.40 은 `LivingDeathEvent`(LOWEST)에서 `Death.fromPlayer` 로 인벤 참조를 담고, `LivingDropsEvent`(LOWEST)에서 `Death.processDrops` 후 자체 `PlayerDeathEvent` 를 post → `events.DeathEvents`(LOWEST)가 `GameRules.RULE_KEEPINVENTORY` 가 true 면 return, false 면 무덤 블록 배치 + `removeDrops()`. keepInventory 게임룰은 차원 공통이라 RRPG 만 켤 수 없습니다.
 - **해결(`RRPG_DeathKeep_Server_v1.js`)**
-  1. `LivingDeathEvent`(LOWEST · 취소된 사망은 건너뜀) — 게임룰 keepInventory 가 꺼져 있을 때만, 드롭 전에 `Inventory.save(ListTag)` + Curios 칸별 `ItemStack.save` 를 **`getForgePersistentData()['PlayerPersisted']`** 에 저장.
+  1. `LivingDeathEvent`(LOWEST · 취소된 사망은 건너뜀) — 게임룰 keepInventory 가 꺼져 있을 때만, 드롭 전에 **슬롯 0~40 직접 순회(`inv.getItem(slot)` → `st.save(ra)` + `Slot` 바이트)** 로 인벤 CompoundTag 배열 + Curios 칸별 `ItemStack.save` 를 **`getForgePersistentData()['PlayerPersisted']`** 에 저장. ★ 실기 `Inventory.save(ListTag)` 는 KubeJS `CollectionTagMixin`(ListTag→`NativeJavaList(RAW_LIST<Tag>)`) + Rhino `Context.jsToJava` 의 List 분기로 인자가 `ArrayList` 가 돼 `ClassCastException: Cannot cast java.util.ArrayList to net.minecraft.nbt.ListTag` 로 실패한다 → ListTag 를 메서드 인자로 넘기지 않고 JS 배열을 `root.put(key, 배열)`(NBTWrapper.wrap→ListTag) 로 저장, 복원도 `getCompound(i)` + `ItemStack.parse` 로 한다.
      - `PlayerPersisted` 는 NeoForge `ServerPlayer.restoreFrom` 이 `PlayerEvent.Clone` 때 새 플레이어로 복사해 주는 자리 — 같은 세션 부활·로그아웃 뒤 재접속 부활 모두 살아남습니다.
      - ⚠ 2026-12-24 수정: KubeJS `player.persistentData` 는 `KubeJSPersistentData` 라는 다른 태그라 리스폰에서 복사되지 않는다(구버전 저장분은 읽어서 forge 쪽으로 이관).
   2. `LivingDropsEvent`(HIGHEST) — 스냅샷이 있는 RRPG 사망이면 드롭 목록을 비우고 취소 → 뒤 리스너(receiveCanceled=false)인 gravestone(LOWEST) 이 이벤트를 못 받아 무덤·기록·사망의서가 생기지 않고, 드롭도 0.
      - Curios(HIGHEST)는 같은 우선순위라 먼저 돌면 장신구 칸만 비우고 드롭은 취소로 버려짐 → 스냅샷으로 복원. 우리가 먼저 돌면 칸이 남아 Clone 으로 넘어오고 복원은 빈 칸만 채워 중복 0.
-  3. `PlayerEvents.respawned` — 새 플레이어에서 **빈 칸에만** 복원(인벤: 비면 `Inventory.load`, 남으면 빈 칸만 `ItemStack.parse`; Curios: 타입·칸별 빈 칸만 `setStackInSlot`) → 스냅샷 키 제거 + `inventory.setChanged` · `inventoryMenu/containerMenu.broadcastChanges` 로 클라 동기화. Curios 수정치·장비 효과·클라 동기는 다음 틱 Curios tick 핸들러가 맞춥니다.
+  3. `PlayerEvents.respawned` — 새 플레이어에서 **빈 칸에만** 슬롯별 `ItemStack.parse` 로 복원한다. Slot 번호는 바닐라 `Inventory.save` 와 동일(메인 0~35 · 갑옷 100~103 · 보조손 150=byte -106)이고 `inv.getItem/setItem` 의 compartments 순서(0~35 메인 · 36~39 갑옷 · 40 보조손)로 변환해 **갑옷·보조손이 메인 인벤이 아니라 원래 착용 칸으로** 돌아간다(2026-12-24 3차: 형락님 `"죽으면 갑옷같이 착용한것들은 다벗어버리네"` — 실패한 `inv.load` 뒤 비상 드롭 스냅샷 경로가 갑옷을 메인 인벤에 넣던 문제). Curios: 타입·칸별 빈 칸만 `setStackInSlot` → 스냅샷 키 제거 + `inventory.setChanged` · `inventoryMenu/containerMenu.broadcastChanges` 로 클라 동기화.
   4. `PlayerEvents.loggedIn` — 스냅샷이 남은 채 살아 있는 플레이어면(부활 이벤트를 못 거친 경우) 즉시 복원, 죽은 화면으로 돌아온 경우는 부활 때 복원.
   5. 다른 차원 사망은 가로채지 않으며, RRPG 잔여 스냅샷이 있으면 그때 정리합니다. keepInventory 게임룰이 켜져 있으면 바닐라·gravestone·Curios 가 이미 인벤을 지키므로 손대지 않습니다.
   6. **비상 스냅샷(2026-12-24 2차)** — `LivingDeathEvent` 훅을 못 타 스냅샷이 비어 있어도, `LivingDropsEvent`(HIGHEST) 시점의 드롭 목록(`ItemEntity.getItem()`)에서 `ItemStack.save` 로 스택을 건져 `rrpg_keep_dropitems` 에 보관한 뒤 목록을 비우고 이벤트를 취소합니다(keepInventory 게임룰이 켜져 있으면 개입하지 않음). 부활 때 `restoreIfPending` 이 빈 칸 → `add` 순으로 되돌립니다.
@@ -214,7 +214,7 @@ RRPG 차원(`kubejs:rrpg`)에 들어가면 바닐라 하트 · 방어구 · 허�
 - **공유 유지**: **`'원' 지갑(`global.RaksWallet` — `server.persistentData` 의 `raks_wallet`)** · 채팅/우편/직업/레벨/스킬/칭호 등 계정 정보 · **경험치(변경 없음)**.
 - **저장 위치 (2026-12-24 수정)**: **`player.getForgePersistentData()['PlayerPersisted']`** — NeoForge `Entity.getPersistentData()`(NBT `NeoForgeData`) 이고 `ServerPlayer.restoreFrom` 이 이 안의 `PlayerPersisted` 복합태그만 새 플레이어로 복사한다 → 사망·리스폰·차원 이동·로그아웃·재접속 모두 안전.
   - ⚠ KubeJS `player.persistentData` 는 별도 태그(`KubeJSPersistentData`, `EntityMixin.kjs$getPersistentData`)라 **리스폰에서 복사되지 않는다** → 1.5.39 가 그 안에 넣어 둔 `PlayerPersisted` 는 처음 열 때 통째로 forge 쪽으로 이관(이관 후에는 KubeJS 쪽에 쓰지 않음).
-  - `raks_inv_life` / `raks_curios_life` · `raks_inv_rrpg` / `raks_curios_rrpg` — 프로파일별 스냅샷 (확보한 인벤: `Inventory.save(ListTag)` · Curios: `[{Identifier, Index, Stack}]`)
+  - `raks_inv_life` / `raks_curios_life` · `raks_inv_rrpg` / `raks_curios_rrpg` — 프로파일별 스냅샷 (확보한 인벤: 슬롯별 CompoundTag ListTag — `Slot` 0~35 메인 · 100~103 갑옷 · 150 보조손 · Curios: `[{Identifier, Index, Stack}]`). 2026-12-24 3차: `Inventory.save/load(ListTag)` 의 `ClassCastException(ArrayList→ListTag)` 를 피해 `st.save(ra)`+`tag.putByte('Slot', byte)`+`inv.setItem(순회 인덱스, st)` 로 직접 직렬화/복원 — 차원 전환에서도 갑옷·보조손이 착용 칸 그대로 복원된다.
   - `raks_active_profile` — `'life'` 또는 `'rrpg'`, **지금 실제로 들고 있는 인벤이 어느 프로파일인지**
   - `raks_carry_<profile>` — 전환 순간 커서에 있어 인벤에 못 넣은 스택(`ItemStack.save`). 그 프로파일로 돌아올 때 인벤으로 돌려주고, 자리가 없으면 바닥에 떨어뜨림
 - **전환 규칙(`switchProfile(player, target)`)**

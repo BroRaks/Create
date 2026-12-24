@@ -78,6 +78,7 @@ global.RpgCustomWeapons = (function () {
     { id: "kubejs:banya_beads", base: "banya_beads", job: "mage", kind: "beads", rarity: "epic", name: "반야의 염주", en: "Banya Beads", element: "심연", atk: 7.5, spd: 1.5, dur: 1500, tip: "법사 전용 · ★★★★★ · 심연\n검보랏빛 염주에서 깊은 깨달음의 기운이 흐른다." },
     { id: "kubejs:seonnyeo_fan", base: "seonnyeo_fan", job: "mage", kind: "fan", rarity: "epic", name: "선녀의 깃부채", en: "Celestial Feather Fan", element: "천공", atk: 8.0, spd: 1.5, dur: 1700, tip: "법사 전용 · ★★★★★ · 천공\n선녀의 깃털로 엮은 부채가 별빛을 흩날린다." },
   ]
+  var OWN_COUNT = WEAPONS.length   // 이 스크립트가 직접 등록하는 49종 — 다른 스크립트(RpgBossSpore_Shared: mycelia_halberd)가 뒤에 덧붙여도 여기서 중복 등록하지 않는다
   var BY_ID = {}
   var BY_BASE = {}
   var i
@@ -127,6 +128,7 @@ global.RpgCustomWeapons = (function () {
   function kindLabel(k) { return KIND_LABEL[String(k || "")] || "" }
   return {
     VERSION: VERSION,
+    OWN_COUNT: OWN_COUNT,
     JOB_LABEL: JOB_LABEL,
     RARITY_LABEL: RARITY_LABEL,
     RARITY_STARS: RARITY_STARS,
@@ -173,11 +175,15 @@ global.RpgCustomWeapons = (function () {
   if (typeof StartupEvents === "undefined" || !StartupEvents || typeof StartupEvents.registry !== "function") return
   try { StartupEvents.registry("item", function (event) {
     var list = C.WEAPONS
+    // 이 스크립트 소유분(OWN_COUNT)만 등록한다 — RpgBossSpore_Shared_v1.js(B 가 C 보다 먼저 로드)가
+    // 같은 표에 합류시킨 mycelia_halberd 는 보스 스크립트가 직접 event.create 로 등록하므로
+    // 여기서 다시 만들면 Duplicate key 'kubejs:mycelia_halberd' 로 실패한다.
+    var own = (C.OWN_COUNT !== undefined && C.OWN_COUNT !== null) ? Math.min(list.length, Math.floor(Number(C.OWN_COUNT)) || 0) : list.length
     var BowCl = null; var PropsCl = null
     try { BowCl = Java.loadClass("net.minecraft.world.item.BowItem") } catch (eB) {}
     try { PropsCl = Java.loadClass("net.minecraft.world.item.Item$Properties") } catch (eP) {}
     var ok = 0; var bows = 0; var fails = []
-    for (var i = 0; i < list.length; i++) {
+    for (var i = 0; i < own; i++) {
       var w = list[i]
       try {
         if (w.kind === "bow" && BowCl && PropsCl && typeof event.createCustom === "function") {
@@ -193,7 +199,7 @@ global.RpgCustomWeapons = (function () {
         REG.push(w.base)
       } catch (e1) { fails.push(w.base + ": " + e1) }
     }
-    console.info(TAG + "커스텀 무기 " + ok + "/" + list.length + "종 등록 (진짜 활 " + bows + "종)" +
+    console.info(TAG + "커스텀 무기 " + ok + "/" + own + "종 등록 (진짜 활 " + bows + "종)" +
       (fails.length ? " / 실패 " + fails.length + "건: " + fails.join(" | ") : ""))
   }) } catch (eRegItem) { console.error(TAG + "아이템 등록 이벤트 실패: " + eRegItem) }
 

@@ -19,13 +19,15 @@
 //      · 타이밍을 놓치면 일반 가드: 피해 65% 경감(GUARD_REDUCE=0.65 → 35%만 받음) + 가드 타격음/스파크
 //        + 액션바 "가드 — 피해 65% 경감". (방패는 이어지는 바닐라 방패 막기가 남은 피해를 완전히 막는다.)
 //      · 낙하·화염·익사처럼 공격자(엔티티)가 없는 피해는 가드 대상이 아니다(바닐라 그대로).
-//   ③ 회피기 — 왼쪽 Alt · 4방향 · 무적 프레임 (2026-12-24 추가)
+//   ③ 회피기 — WASD 더블탭 스텝 · 왼쪽 Alt 즉발 구르기 · 4방향 · 무적 프레임 (2026-12-24)
 //      · 클라가 `rpg:combat_input` { act:'dodge', kind:'step'|'roll', dir:0..3, dx, dz, dur } 를 보낸다.
-//        - 스텝(kind:'step'): 260ms · 속도 0.82 · 무적 260ms · 쿨 1,000ms
-//        - 구르기(kind:'roll'): 420ms · 속도 1.03 · 무적 350ms · 쿨 1,400ms (스텝과 쿨타임 공유)
-//        - 누른 직후 스텝이 발동된 뒤 320ms 안에 온 구르기 요청(길게 누름 · 더블탭)은 스텝을 구르기로 승격한다.
+//        - 스텝(kind:'step'): W/A/S/D 같은 방향키를 270ms 안에 두 번 톡 → 그 방향 · 260ms · 속도 0.82 · 무적 260ms · 쿨 1,000ms
+//        - 구르기(kind:'roll'): 왼쪽 Alt 한 번 즉발(0ms) → 누른 방향키 쪽(무입력 앞) · 420ms · 속도 1.03 · 무적 350ms · 쿨 1,400ms (스텝과 쿨타임 공유)
+//        - 스텝 직후 320ms 안에 온 구르기 요청은 스텝을 구르기로 승격한다(서버 호환 규칙).
 //      · 방향은 클라 dx/dz 를 믿지 않고 서버가 dir(0 앞·1 뒤·2 좌·3 우) + 플레이어 yaw 로 다시 계산한다.
-//      · 수평 임펄스는 p.setDeltaMovement + hasImpulse + hurtMarked(모션 패킷 동기화)로 바닥에 붙여 밀고,
+//      · 수평 임펄스는 p.setDeltaMovement(new Vec3(x, y, z)) + hasImpulse + hurtMarked(모션 패킷 동기화)로 바닥에 붙여 밀고,
+//        (KubeJS 2101 EntityMixin 이 3-double 오버로드를 @RemapForJS("setMotion") 으로 개명해 JS 에서
+//         p.setDeltaMovement(x, y, z) 는 "Can't find method …setDeltaMovement(number,number,number)" 로 실패한다 → Vec3 인자로 호출)
 //        지속 시간 동안 서버 틱마다 (1-진행도)^2 감쇠 곡선으로 속도를 다시 잡아 부드럽게 멈춘다 (y 는 건드리지 않음).
 //      · LivingIncomingDamageEvent: 회피 시작 후 무적 프레임(스텝 260ms · 구르기 350ms) 안의 피해는 setCanceled(true).
 //        낙하(fall) · 세계 밖(out_of_world) · kill 은 예외. 보스 패턴·몬스터 공격 모두 회피 가능.
@@ -123,6 +125,7 @@
   var SFX_CLS = loadClass('com.raks.mobs.combat.RaksCombatSfx')
   var DamageTypeTagsCls = loadClass('net.minecraft.tags.DamageTypeTags')
   var DamageTypesCls = loadClass('net.minecraft.world.damagesource.DamageTypes')
+  var Vec3Cls = loadClass('net.minecraft.world.phys.Vec3')
 
   // ── 값 도우미 ───────────────────────────────────────────────────
   function num(v, d) { var n = Number(v); return isFinite(n) ? n : d }
@@ -453,6 +456,17 @@
     } catch (e0) {}
     return 0
   }
+  /** 수평 임펄스 — p.setDeltaMovement(Vec3) + hasImpulse + hurtMarked.
+   *  KubeJS 2101 에서 3-double 오버로드는 @RemapForJS("setMotion") 로 개명되어 JS 에 안 보인다 → Vec3 인자로 호출한다. */
+  function applyImpulse(p, vx, vy, vz) {
+    if (Vec3Cls && typeof p.setDeltaMovement === 'function') {
+      p.setDeltaMovement(new Vec3Cls(vx, vy, vz))
+    } else if (typeof p.setMotion === 'function') {
+      p.setMotion(vx, vy, vz)
+    }
+    try { p.hasImpulse = true } catch (eI) {}
+    try { p.hurtMarked = true } catch (eH) {}
+  }
   /** dir(0 앞·1 뒤·2 좌·3 우) + 플레이어 yaw → 서버 계산 단위 방향 (클라 dx/dz 불신). */
   function dodgeVecOf(p, dirCode) {
     var dir = ((Math.floor(num(dirCode, 0)) % 4) + 4) % 4
@@ -527,9 +541,7 @@
     st.lastSeenTick = TICK_N
     // 수평 임펄스 — y 는 건드리지 않고 바닥에 붙여 민다 + hurtMarked 로 클라에 속도 패킷 동기화
     try {
-      if (typeof p.setDeltaMovement === 'function') p.setDeltaMovement(v.dx * sp, velocityY(p), v.dz * sp)
-      try { p.hasImpulse = true } catch (eI) {}
-      try { p.hurtMarked = true } catch (eH) {}
+      applyImpulse(p, v.dx * sp, velocityY(p), v.dz * sp)
       try { p.fallDistance = 0 } catch (eF) {}
     } catch (eMove) { warnOnce('dodgeMove', eMove) }
     broadcastMotion(p, {
@@ -737,11 +749,7 @@
       var pr = el / st.dodgeDurMs
       var env = (1 - pr) * (1 - pr)
       try {
-        if (typeof p.setDeltaMovement === 'function') {
-          p.setDeltaMovement(st.dodgeDx * st.dodgeSpeed * env, velocityY(p), st.dodgeDz * st.dodgeSpeed * env)
-          try { p.hasImpulse = true } catch (eI) {}
-          try { p.hurtMarked = true } catch (eH) {}
-        }
+        applyImpulse(p, st.dodgeDx * st.dodgeSpeed * env, velocityY(p), st.dodgeDz * st.dodgeSpeed * env)
       } catch (eD) { warnOnce('dodgeTick', eD) }
       st.dodgeTicks++
     } else if (st.dodgeActive) {
@@ -868,5 +876,5 @@
     if (SK) SK.combatMotion = API
   } catch (eAttach) { warnOnce('attach', eAttach) }
 
-  console.info(TAG + ' 로드 완료 v1 — 우클릭 가드·저스트 패링(' + PARRY_WINDOW_MS + 'ms) · 일반 가드 ' + Math.round(GUARD_REDUCE * 100) + '% 경감 · 회피(스텝 ' + STEP_DURATION_MS + 'ms/' + STEP_IFRAME_MS + 'ms · 구르기 ' + ROLL_DURATION_MS + 'ms/' + ROLL_IFRAME_MS + 'ms · 왼쪽 Alt) · RRPG/보스 차원 전용')
+  console.info(TAG + ' 로드 완료 v1 — 우클릭 가드·저스트 패링(' + PARRY_WINDOW_MS + 'ms) · 일반 가드 ' + Math.round(GUARD_REDUCE * 100) + '% 경감 · 회피(WASD 더블탭 스텝 ' + STEP_DURATION_MS + 'ms/' + STEP_IFRAME_MS + 'ms · 왼쪽 Alt 즉발 구르기 ' + ROLL_DURATION_MS + 'ms/' + ROLL_IFRAME_MS + 'ms) · RRPG/보스 차원 전용')
 })()

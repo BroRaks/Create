@@ -19,8 +19,16 @@
 //         'PlayerPersisted' 복합태그를 새 플레이어에게 그대로 복사한다.
 //     → 그래서 프로파일 스냅샷은 `player.getForgePersistentData()['PlayerPersisted']` 아래에 둔다.
 //       (1.5.39 가 KubeJS persistentData 안에 넣어 둔 'PlayerPersisted' 가 있으면 처음 열 때 통째로 옮겨 온다)
-//     raks_inv_life    / raks_curios_life    — 생활 프로파일 스냅샷 (Inventory.save(ListTag) · Curios [{Identifier,Index,Stack}])
+//     raks_inv_life    / raks_curios_life    — 생활 프로파일 스냅샷 (슬롯별 CompoundTag ListTag · Curios [{Identifier,Index,Stack}])
 //     raks_inv_rrpg    / raks_curios_rrpg    — RRPG 프로파일 스냅샷
+//     ★ ListTag 는 메서드 인자로 넘기지 않는다 — KubeJS 2101 의 CollectionTagMixin(CustomJavaToJsWrapper)이
+//       ListTag 를 NativeJavaList(RAW_LIST<Tag>)로 감싸고, Rhino Context.jsToJava 의 List 분기가 이를
+//       ArrayList 로 바꿔 ListTag 파라미터(Inventory.save/load)에 넘기면 ClassCastException 이 난다.
+//       → 슬롯 0~40 을 직접 순회해 ItemStack.save 로 CompoundTag 를 만들고 Slot 바이트를 붙여 JS 배열에 모아
+//         root.put(key, 배열) 로 저장(NBTWrapper.wrap 이 ListTag 로 변환)하고, 읽을 때도 inv.load 대신
+//         getCompound(i) + ItemStack.parse 로 칸마다 복원한다.
+//     ★ Slot 바이트는 바닐라 Inventory.save 와 같은 번호 — 메인 0~35 · 갑옷 100~103 · 보조손 150(-106).
+//       getItem/setItem 은 compartments 순서(0~35 메인 · 36~39 갑옷 · 40 보조손)를 쓴다.
 //     raks_active_profile                    — 'life' 또는 'rrpg' — 지금 실제로 들고 있는 인벤이 어느 프로파일인지
 //     raks_carry_<profile>                   — 전환 순간 커서에 있어 인벤에 못 넣은 스택(다음에 그 프로파일로 돌아올 때 반환)
 //
@@ -84,11 +92,10 @@
   }
 
   // ── Java 클래스 ──────────────────────────────────────────────────
-  var J = { tried: false, ListTag: null, CompoundTag: null, ItemStack: null, CuriosApi: null }
+  var J = { tried: false, CompoundTag: null, ItemStack: null, CuriosApi: null }
   function java() {
     if (J.tried) return J
     J.tried = true
-    try { J.ListTag = Java.loadClass('net.minecraft.nbt.ListTag') } catch (e0) { J.ListTag = null }
     try { J.CompoundTag = Java.loadClass('net.minecraft.nbt.CompoundTag') } catch (e1) { J.CompoundTag = null }
     try { J.ItemStack = Java.loadClass('net.minecraft.world.item.ItemStack') } catch (e2) { J.ItemStack = null }
     try { J.CuriosApi = Java.loadClass('top.theillusivec4.curios.api.CuriosApi') } catch (e3) { J.CuriosApi = null }
@@ -204,6 +211,27 @@
   function isEmptyStack(st) {
     if (!st) return true
     try { return Boolean(st.isEmpty()) } catch (e) { return true }
+  }
+  // 바닐라 Inventory.save 와 같은 Slot 바이트 — 메인 0~35 · 갑옷 100~103 · 보조손 150(byte 로는 -106).
+  // 인벤 순회 인덱스(compartments 순서): 0~35 메인 · 36~39 갑옷 · 40 보조손.
+  function invSlotToNbtSlot(slot) {
+    if (slot >= 0 && slot < 36) return slot
+    if (slot >= 36 && slot < 40) return 100 + (slot - 36)
+    if (slot >= 40 && slot < 41) return -106      // 150 = (byte)-106
+    return 999
+  }
+  // Slot 바이트(부호 있는 byte 또는 0~255) → 인벤 순회 인덱스(0~40). 모르는 값은 -1.
+  function nbtSlotToInvSlot(raw) {
+    var s = Math.floor(Number(raw)) & 255
+    if (s >= 0 && s < 36) return s
+    if (s >= 100 && s < 104) return 36 + (s - 100)
+    if (s >= 150 && s < 151) return 40 + (s - 150)
+    return -1
+  }
+  // Rhino putByte 는 -128~127 만 받는다 — 0~255 값을 부호 있는 byte 로 접는다.
+  function byteOf(n) {
+    var v = Math.floor(Number(n)) & 255
+    return v >= 128 ? v - 256 : v
   }
   function parseStack(tag, ra) {
     var j = java()
@@ -341,25 +369,34 @@
   }
 
   // ── 직렬화 ───────────────────────────────────────────────────────
-  // 인벤토리(메인 36 · 갑옷 4 · 오프핸드 1) — 바닐라 Inventory.save(ListTag)
+  // 인벤토리(메인 36 · 갑옷 4 · 오프핸드 1) — 슬롯 0~40 을 직접 순회해 CompoundTag 로 저장한다.
+  //   반환: CompoundTag 들의 JS 배열. root.put(key, 배열) 이 NBTWrapper.wrap 으로 ListTag 가 된다.
+  //   (Inventory.save(ListTag) 는 Rhino List 분기로 ListTag 인자가 ArrayList 가 돼 ClassCastException — 쓰지 않는다)
   function buildInvTag(p) {
-    var j = java()
     var inv = invOf(p)
     if (!inv) { LAST_FAIL = 'inv 없음'; return null }
-    if (!j.ListTag) { LAST_FAIL = 'ListTag 클래스 없음'; return null }
-    var list = null
-    try { list = new j.ListTag() } catch (e0) { LAST_FAIL = 'new ListTag: ' + e0; return null }
-    var out = null
-    try { out = inv.save(list) } catch (e1) { LAST_FAIL = 'inv.save: ' + e1; warnOnce('inv_save', e1); return null }
-    return out || list
+    if (typeof inv.getItem !== 'function') { LAST_FAIL = 'inv.getItem 없음'; return null }
+    var ra = registryAccessOf(p)
+    var list = []
+    var slot
+    for (slot = 0; slot <= 40; slot++) {
+      var st = null
+      try { st = inv.getItem(slot) } catch (e0) { st = null }
+      if (isEmptyStack(st)) continue
+      var tag = null
+      try { tag = st.save(ra) } catch (e1) { LAST_FAIL = 'item save(' + slot + '): ' + e1; warnOnce('inv_item_save', LAST_FAIL); return null }
+      if (!tag) { LAST_FAIL = 'item save null(' + slot + ')'; warnOnce('inv_item_save', LAST_FAIL); return null }
+      try { tag.putByte('Slot', byteOf(invSlotToNbtSlot(slot))) } catch (e2) { LAST_FAIL = 'slot byte(' + slot + '): ' + e2; warnOnce('inv_slot_byte', LAST_FAIL); return null }
+      list.push(tag)
+    }
+    return list
   }
 
-  // Curios 전체 타입·칸 — [{Identifier, Index, Stack}] ListTag. 하나라도 저장 실패하면 null.
+  // Curios 전체 타입·칸 — [{Identifier, Index, Stack}] JS 배열. 하나라도 저장 실패하면 null.
   function buildCurioTag(p) {
     var j = java()
-    if (!j.ListTag || !j.CompoundTag) { LAST_FAIL = 'ListTag/CompoundTag 클래스 없음'; return null }
-    var list = null
-    try { list = new j.ListTag() } catch (e0) { LAST_FAIL = 'new ListTag(curio): ' + e0; return null }
+    if (!j.CompoundTag) { LAST_FAIL = 'CompoundTag 클래스 없음'; return null }
+    var list = []
     var handler = curioHandler(p)
     if (!handler) return list
     var ra = registryAccessOf(p)
@@ -388,7 +425,7 @@
           entry.putString('Identifier', type)
           entry.putInt('Index', idx)
           entry.put('Stack', tag)
-          list.add(entry)
+          list.push(entry)
         } catch (e5) { LAST_FAIL = 'curio entry: ' + e5; warnOnce('curio_entry', e5); return null }
       }
     }
@@ -407,33 +444,32 @@
     var curioTag = buildCurioTag(p)
     if (!curioTag) return false
     try {
-      root.put(K_INV + prof, invTag)
+      root.put(K_INV + prof, invTag)      // JS 배열 → NBTWrapper.wrap → ListTag
       root.put(K_CURIO + prof, curioTag)
     } catch (e0) { LAST_FAIL = 'root.put: ' + e0; warnOnce('save_put', e0); return false }
     return true
   }
 
+  // 슬롯별 복원 — inv.load(ListTag) 대신 getCompound(i) + ItemStack.parse 로 원래 칸(갑옷·보조손 포함)에 넣는다.
   function loadInventoryTag(p, invTag) {
     var inv = invOf(p)
     if (!inv || !invTag) return 0
     var n = 0
     try { n = Math.floor(Number(invTag.size())) || 0 } catch (e0) { n = 0 }
-    try {
-      if (typeof inv.load === 'function') { inv.load(invTag); return n }
-    } catch (e1) { warnOnce('inv_load', e1) }
-    // 폴백: 칸이 비어 있는 상태에서 슬롯별 ItemStack.parse (Inventory.load 실패 시)
     var ra = registryAccessOf(p)
     var filled = 0
     var k
     for (k = 0; k < n; k++) {
       var c = null
-      try { c = invTag.getCompound(k) } catch (e2) { c = null }
+      try { c = invTag.getCompound(k) } catch (e1) { c = null }
       if (!c) continue
-      var slot = 0
-      try { slot = Math.floor(Number(c.getByte('Slot'))) } catch (e3) { continue }
+      var raw = 0
+      try { raw = c.getByte('Slot') } catch (e2) { continue }
+      var slot = nbtSlotToInvSlot(raw)
+      if (slot < 0) continue
       var st = parseStack(c, ra)
       if (isEmptyStack(st)) continue
-      try { inv.setItem(slot, st); filled++ } catch (e4) { warnOnce('inv_set', e4); break }
+      try { inv.setItem(slot, st); filled++ } catch (e3) { warnOnce('inv_set', e3); break }
     }
     return filled
   }

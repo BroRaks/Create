@@ -15,10 +15,12 @@
 //        { act:'guard', on:1, style } 전송, 놓으면 on:0. 500ms 하트비트로 패킷 유실 대비.
 //      · 생활 월드에서는 패킷·FX·모션 모두 100% OFF (RaksFx 도 현재 차원으로 setDim).
 //   ③ 납도·발도는 서버 시간이 아니라 클라 시계로 자동 계산 (CombatMotionClient: 마지막 전투 6.5초 뒤 납도).
-//   ④ 회피기 — 왼쪽 Alt (GLFW 342) · 4방향 (2026-12-24 추가)
-//      · 톡 짧게 (<180ms) → `kind:'step'` 즉시 발동 · 길게 누름 (>=180ms) 또는 300ms 안 더블탭 → `kind:'roll'` 로 승격.
-//      · 이동 입력(W/A/S/D)과 바라보는 yaw 로 4방향(0 앞·1 뒤·2 좌·3 우) 판정 — 무입력은 앞.
+//   ④ 회피기 — 스텝: W/A/S/D 방향키 더블탭 · 구르기: 왼쪽 Alt 한 번 (2026-12-24 개편)
+//      · 스텝(kind:'step'): 같은 방향키를 STEP_DOUBLE_TAP_MS(270ms) 안에 두 번 톡 → 그 방향으로 즉시 스텝.
+//      · 구르기(kind:'roll'): 왼쪽 Alt(GLFW 342) 한 번 누르면 딜레이 없이 즉시 구르기. 방향은 그 순간 누른 방향키 쪽, 무입력이면 앞.
+//      · 4방향(0 앞·1 뒤·2 좌·3 우)은 바라보는 yaw 로 벡터를 만든다.
 //      · 서버로 `rpg:combat_input` { act:'dodge', kind, dir, dx, dz, dur } 전송 + 로컬 예측 CombatMotionClient.onDodge.
+//      · 로컬 추진도 p.setDeltaMovement(new Vec3(...)) — KubeJS 2101 이 3-double 오버로드를 setMotion 으로 개명해 JS 에선 Vec3 인자만 통한다.
 //      · `rpg:combat_motion` 의 act:'dodge' / 'dodge_end' 수신 → 모션 재생 + RaksFx.shockRing(스텝 먼지 링 · 구르기 착지 링).
 //      · GUI 열림·사망·관전·탑승·생활 월드에서는 발동하지 않는다.
 //      · 클라 쿨타임 미러는 도적 패시브('스텝/구르기 재충전 +20%', RpgLevel.cli.state().job==='rogue')를 반영해
@@ -49,9 +51,9 @@
   var ROLL_IFRAME_MS = 350
   var ROLL_COOLDOWN_MS = 1400
   var ROGUE_DODGE_RECHARGE = 0.20    // 도적 패시브 — 스텝/구르기 재충전 +20% (공유 쿨 ÷ 1.2)
-  var DODGE_HOLD_MS = 180
-  var DODGE_DOUBLE_TAP_MS = 300
-  var DODGE_UPGRADE_WINDOW_MS = 320
+  var STEP_DOUBLE_TAP_MS = 270       // WASD 같은 방향키 더블탭 인정 시간 (약 250~280ms)
+  var STEP_KEYS = ['up', 'down', 'left', 'right']   // 인덱스 = dir(0 앞·1 뒤·2 좌·3 우)
+  var DODGE_UPGRADE_WINDOW_MS = 320  // 스텝 직후 구르기 입력은 공유 쿨타임을 무시하고 승격(서버 onDodge 와 동일)
   var DODGE_STEP_COLOR = 13163752    // 0xC8DCE8 연한 하늘빛 먼지
   var DODGE_ROLL_COLOR = 14207920    // 0xD8CBB0 따뜻한 먼지
   // 서버 setDeltaMovement 만으로는 1.21.1 클라이언트 로컬 이동이 갱신되지 않아(실기 이동 0블록),
@@ -60,6 +62,8 @@
   var LOCAL_MOVE_SCALE = 1.15
   var InputConstantsCls = null
   try { InputConstantsCls = Java.loadClass('com.mojang.blaze3d.platform.InputConstants') } catch (eIc) { InputConstantsCls = null }
+  var Vec3Cls = null
+  try { Vec3Cls = Java.loadClass('net.minecraft.world.phys.Vec3') } catch (eV3) { Vec3Cls = null }
 
   var mc = null
   try { mc = Java.loadClass('net.minecraft.client.Minecraft').getInstance() } catch (eMc) { mc = null }
@@ -187,11 +191,10 @@
   var guardSentAt = 0
   var recvCount = 0
   var fxCount = 0
-  // 회피기 입력 상태
-  var dodgePrevDown = false
-  var dodgePressStartMs = 0
-  var dodgeRollRequested = false
-  var dodgeLastPressMs = -999999
+  // 회피기 입력 상태 — 왼쪽 Alt(구르기 즉발) · WASD 더블탭(스텝)
+  var dodgeAltPrevDown = false
+  var stepPrevDown = { up: false, down: false, left: false, right: false }
+  var stepLastTapMs = { up: -999999, down: -999999, left: -999999, right: -999999 }
   var dodgeSentAt = 0
   var dodgeSentKind = ''
   // 클라이언트 로컬 회피 추진 상태 (ms 시계 · LocalPlayer 전용)
@@ -219,16 +222,21 @@
   }
 
   function resetDodgeInput() {
-    dodgePrevDown = false
-    dodgePressStartMs = 0
-    dodgeRollRequested = false
-    dodgeLastPressMs = -999999
+    dodgeAltPrevDown = false
+    stepPrevDown.up = false; stepPrevDown.down = false; stepPrevDown.left = false; stepPrevDown.right = false
+    stepLastTapMs.up = -999999; stepLastTapMs.down = -999999; stepLastTapMs.left = -999999; stepLastTapMs.right = -999999
     dodgeSentAt = 0
     dodgeSentKind = ''
     localPredAt = 0
     localPredKind = -1
     localPredDir = -1
     resetLocalDodgeMove()
+  }
+  /** GUI·사망·관전·탑승·생활 월드 — 지금 눌려 있는 키를 '이미 처리됨'으로 삼켜, 풀리거나 돌아왔을 때 뒤늦게 발동하지 않게 한다. */
+  function swallowDodgeInput() {
+    dodgeAltPrevDown = true
+    stepPrevDown.up = true; stepPrevDown.down = true; stepPrevDown.left = true; stepPrevDown.right = true
+    stepLastTapMs.up = -999999; stepLastTapMs.down = -999999; stepLastTapMs.left = -999999; stepLastTapMs.right = -999999
   }
 
   function clearAll() {
@@ -269,14 +277,17 @@
     if (!isFinite(yaw)) { try { if (pl && typeof pl.getYaw === 'function') yaw = Number(pl.getYaw()) } catch (e2) {} }
     return isFinite(yaw) ? yaw : 0
   }
-  /** WASD 입력 + yaw → 4방향(dir 0 앞·1 뒤·2 좌·3 우)과 단위 방향 벡터(dx, dz). 무입력은 앞. */
-  function resolveDodgeDir(up, down, left, right, yawDeg) {
+  /** WASD 입력 → 4방향 코드(0 앞·1 뒤·2 좌·3 우). 무입력은 앞. */
+  function resolveDodgeDirCode(up, down, left, right) {
     var f = (up ? 1 : 0) - (down ? 1 : 0)
     var s = (right ? 1 : 0) - (left ? 1 : 0)
-    var dir = 0
-    if (f === 0 && s === 0) dir = 0
-    else if (Math.abs(f) >= Math.abs(s)) dir = f > 0 ? 0 : 1
-    else dir = s > 0 ? 3 : 2
+    if (f === 0 && s === 0) return 0
+    if (Math.abs(f) >= Math.abs(s)) return f > 0 ? 0 : 1
+    return s > 0 ? 3 : 2
+  }
+  /** dir 코드 + yaw → 단위 방향 벡터(dx, dz). */
+  function dirVecFor(dirRaw, yawDeg) {
+    var dir = ((Math.floor(Number(dirRaw)) % 4) + 4) % 4
     var rad = Number(yawDeg || 0) * Math.PI / 180
     var fx = -Math.sin(rad)
     var fz = Math.cos(rad)
@@ -285,6 +296,10 @@
     else if (dir === 2) { dx = fz; dz = -fx }
     else if (dir === 3) { dx = -fz; dz = fx }
     return { dir: dir, dx: dx, dz: dz }
+  }
+  /** WASD 입력 + yaw → 4방향(dir 0 앞·1 뒤·2 좌·3 우)과 단위 방향 벡터(dx, dz). 무입력은 앞. */
+  function resolveDodgeDir(up, down, left, right, yawDeg) {
+    return dirVecFor(resolveDodgeDirCode(up, down, left, right), yawDeg)
   }
   /** 도적 패시브 — 클라의 마지막 rpg:state 직업(RpgLevel.cli.state().job)이 rogue 면 +0.20. */
   function selfJobId() {
@@ -344,8 +359,15 @@
       }
     } catch (eY) { curY = 0 }
     try {
-      if (typeof pl.setDeltaMovement === 'function') {
-        pl.setDeltaMovement(localMoveDx * localMoveSpeed * env, curY, localMoveDz * localMoveSpeed * env)
+      var vx = localMoveDx * localMoveSpeed * env
+      var vz = localMoveDz * localMoveSpeed * env
+      if (Vec3Cls && typeof pl.setDeltaMovement === 'function') {
+        // KubeJS 2101: 3-double setDeltaMovement 은 setMotion 으로 개명돼 JS 에 안 보인다 → Vec3 인자로 호출
+        pl.setDeltaMovement(new Vec3Cls(vx, curY, vz))
+        try { pl.hasImpulse = true } catch (eI) {}
+        localMoveTicks++
+      } else if (typeof pl.setMotion === 'function') {
+        pl.setMotion(vx, curY, vz)
         try { pl.hasImpulse = true } catch (eI) {}
         localMoveTicks++
       } else {
@@ -356,10 +378,17 @@
       resetLocalDodgeMove()
     }
   }
-  function sendDodge(pl, kind, now) {
+  function sendDodge(pl, kind, now, forcedDir) {
     if (!canSendDodge(kind, now)) return false
-    var mv = readMoveKeys()
-    var r = resolveDodgeDir(mv.up, mv.down, mv.left, mv.right, yawOfPlayer(pl))
+    var yaw = yawOfPlayer(pl)
+    var dirCode
+    if (forcedDir !== undefined && forcedDir !== null) {
+      dirCode = Math.floor(Number(forcedDir))
+    } else {
+      var mv = readMoveKeys()
+      dirCode = resolveDodgeDirCode(mv.up, mv.down, mv.left, mv.right)
+    }
+    var r = dirVecFor(dirCode, yaw)
     var dur = kind === 'roll' ? ROLL_DURATION_MS : STEP_DURATION_MS
     var kindNum = kind === 'roll' ? 1 : 0
     var sent = false
@@ -381,31 +410,33 @@
   }
   function tickDodgeInput(pl, screenOpen, deadOrSpec) {
     var now = Date.now()
-    // GUI·사망·관전·탑승 중에는 누름 상태를 삼켜서, 닫은 뒤 계속 눌려 있던 Alt 가 뒤늦게 발동하지 않게 한다
-    if (screenOpen || deadOrSpec) { dodgePrevDown = true; dodgePressStartMs = 0; return }
-    var down = glfwKeyDown(ALT_KEY)
-    if (down && !dodgePrevDown) {
-      dodgePrevDown = true
-      dodgePressStartMs = now
-      dodgeRollRequested = false
-      var isDouble = (now - dodgeLastPressMs) <= DODGE_DOUBLE_TAP_MS
-      if (isDouble) {
-        // 더블탭 → 구르기 (직전 스텝은 서버가 구르기로 승격)
-        dodgeLastPressMs = -999999
-        if (!sendDodge(pl, 'roll', now)) dodgeRollRequested = true
-        else dodgeRollRequested = true
-      } else {
-        // 톡 누름 → 즉시 스텝. 쿨타임 중이면 발동하지 않고 이번 누름은 끝난 것으로 표시
-        if (sendDodge(pl, 'step', now)) dodgeLastPressMs = now
-        else { dodgeLastPressMs = -999999; dodgeRollRequested = true }
+    // GUI·사망·관전·탑승 중에는 누름 상태를 삼켜서, 닫은 뒤 계속 눌려 있던 키가 뒤늦게 발동하지 않게 한다
+    if (screenOpen || deadOrSpec) { swallowDodgeInput(); return }
+    // ① 왼쪽 Alt 한 번 → 딜레이 없이 즉시 구르기 (누른 그 틱 바로 · 그 순간 누른 방향키 쪽, 무입력이면 앞)
+    var altDown = glfwKeyDown(ALT_KEY)
+    if (altDown && !dodgeAltPrevDown) {
+      dodgeAltPrevDown = true
+      var mvR = readMoveKeys()
+      var rollDir = resolveDodgeDirCode(mvR.up, mvR.down, mvR.left, mvR.right)
+      sendDodge(pl, 'roll', now, rollDir)
+    } else if (!altDown && dodgeAltPrevDown) {
+      dodgeAltPrevDown = false
+    }
+    // ② W/A/S/D 같은 방향키를 STEP_DOUBLE_TAP_MS 안에 두 번 톡 → 그 방향으로 스텝 (키마다 dir 0~3)
+    var mv = readMoveKeys()
+    var i, key, kd
+    for (i = 0; i < STEP_KEYS.length; i++) {
+      key = STEP_KEYS[i]
+      kd = !!mv[key]
+      if (kd && !stepPrevDown[key]) {
+        if ((now - stepLastTapMs[key]) <= STEP_DOUBLE_TAP_MS) {
+          stepLastTapMs[key] = -999999
+          sendDodge(pl, 'step', now, i)
+        } else {
+          stepLastTapMs[key] = now
+        }
       }
-    } else if (!down && dodgePrevDown) {
-      dodgePrevDown = false
-      dodgePressStartMs = 0
-    } else if (down && !dodgeRollRequested && dodgePressStartMs > 0 && (now - dodgePressStartMs) >= DODGE_HOLD_MS) {
-      // 길게 누름 → 구르기 승격
-      dodgeRollRequested = true
-      sendDodge(pl, 'roll', now)
+      stepPrevDown[key] = kd
     }
   }
 
@@ -438,7 +469,7 @@
       var inRpg = isRrpgDim(dim)
       if (!inRpg) {
         if (guardSent) { sendInput(pl, 0, guardStyleSent); guardSent = false; guardStyleSent = 0; guardSentAt = 0 }
-        dodgePrevDown = false; dodgePressStartMs = 0
+        swallowDodgeInput()
         resetLocalDodgeMove()
         return
       }
@@ -676,8 +707,7 @@
     ROLL_IFRAME_MS: ROLL_IFRAME_MS,
     ROLL_COOLDOWN_MS: ROLL_COOLDOWN_MS,
     ROGUE_DODGE_RECHARGE: ROGUE_DODGE_RECHARGE,
-    DODGE_HOLD_MS: DODGE_HOLD_MS,
-    DODGE_DOUBLE_TAP_MS: DODGE_DOUBLE_TAP_MS,
+    STEP_DOUBLE_TAP_MS: STEP_DOUBLE_TAP_MS,
     DODGE_UPGRADE_WINDOW_MS: DODGE_UPGRADE_WINDOW_MS,
     LOCAL_MOVE_SCALE: LOCAL_MOVE_SCALE,
     selfJobId: function () { return selfJobId() },
@@ -701,5 +731,5 @@
     if (SK) SK.combatMotionClient = API
   } catch (eAttach) {}
 
-  console.info(TAG + '로드 완료 v1 — rpg:combat_motion 수신 → 3D 참격·패링·가드·회피 모션 · 우클릭 가드 입력 · 왼쪽 Alt 회피(스텝/구르기)(' + CH_IN + ')')
+  console.info(TAG + '로드 완료 v1 — rpg:combat_motion 수신 → 3D 참격·패링·가드·회피 모션 · 우클릭 가드 입력 · 회피(WASD 더블탭 스텝 · 왼쪽 Alt 즉발 구르기)(' + CH_IN + ')')
 })()
