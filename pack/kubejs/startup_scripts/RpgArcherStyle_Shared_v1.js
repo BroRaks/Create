@@ -52,6 +52,8 @@ global.RpgArcherStyle = (function () {
     'kubejs:windcaller_bow': 1,
     'kubejs:amos_bow': 1,
     'kubejs:tide_bow': 1,
+    // 2026-12-24 궁수 기본 활 — 금빛 엘프 장궁 · 표준 500ms
+    'kubejs:archer_bow': 1,
     'minecraft:bow': 1
   }
 

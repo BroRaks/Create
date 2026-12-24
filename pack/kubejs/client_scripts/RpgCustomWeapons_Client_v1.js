@@ -1,7 +1,7 @@
 // kubejs/client_scripts/RpgCustomWeapons_Client_v1.js
 // JEI(레시피 뷰어)에서 RRPG 커스텀 RPG 무기 53종을 숨긴다
 //   · 신규 49종(RpgCustomWeapons_Shared_v1.js: 도적 12 · 궁수 8 · 법사 10 · 도사 19)
-//   · 기존 Lv.1 직업 무기 4종(kubejs:warrior_sword · rogue_dagger · mage_staff · shaman_talisman)
+//   · 기존 Lv.1 직업 무기 5종(kubejs:warrior_sword · rogue_dagger · archer_bow · mage_staff · shaman_talisman)
 //   · 제작 레시피가 없는 드랍·보상·지급 전용 무기라 JEI 조합법/검색창에 뜨지 않게 한다.
 //   · KubeJS 2101.7.2 의 RecipeViewerEvents.removeEntries("item", ...) — NoGearCraft_Client_v1.js 와 같은 방식.
 //   · RecipeViewerEvents 가 없는 환경(로드 스모크 목 등)에서는 조용히 건너뛴다.
@@ -15,6 +15,7 @@
   var HIDDEN = [
     "kubejs:warrior_sword",
     "kubejs:rogue_dagger",
+    "kubejs:archer_bow",
     "kubejs:mage_staff",
     "kubejs:shaman_talisman",
     "kubejs:breeze_dagger",

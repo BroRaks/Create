@@ -331,9 +331,10 @@
       return { job: cj, slot: 0 }
     } catch (eC) { return null }
   }
-  // 궁수 활 표식 (바닐라 활 + custom_data raks_job=archer) + 커스텀 RPG 활 8종
+  // 궁수 기본 활(kubejs:archer_bow) + 옛 궁수 활 표식(바닐라 활 + custom_data raks_job=archer) + 커스텀 RPG 활 8종
   function isArcherBow(st) {
     var id = stackId(st)
+    if (id === 'kubejs:archer_bow') return true
     if (id === 'minecraft:bow') {
       var tag = customTagOf(st)
       if (!tag) return false
@@ -469,7 +470,7 @@
   function makeGearStack(job, slot) {
     var id = job.gear[slot]
     if (id === 'minecraft:bow') {
-      // 궁수 활 — 바닐라 활 + 이름/표식. 서버에서만 만드는 스택이라 컴포넌트 문자열을 쓴다.
+      // 옛 궁수 활(하위 호환) — 바닐라 활 + 이름/표식. 새 궁수 기본 활은 kubejs:archer_bow 라 아래 일반 경로로 만든다.
       var bow = null
       try {
         bow = Item.of('minecraft:bow[minecraft:custom_name=\'"궁수 활"\',' +
@@ -1079,6 +1080,8 @@
     var isProjectile = !!direct && direct !== attacker
 
     // 궁수 활 제한 — 발사 시점 꼬리표(RpgWeapon_Server) 기준. 꼬리표 없으면 기존 주손 판정 폴백.
+    //   궁수 기본 활(kubejs:archer_bow)은 바닐라 활 표식(minecraft:bow)과 같은 궁수 활 보너스(+2·레벨 곡선)를 받는다.
+    //   커스텀 RPG 활 8종은 기존 규칙(stampItem == minecraft:bow 만 활 보너스)을 그대로 유지한다.
     var stampItem = ''
     var stampJob = ''
     if (isProjectile) {
@@ -1090,7 +1093,7 @@
         }
       } catch (eStamp) {}
     }
-    var firedArcherBow = stampItem ? (stampItem === 'minecraft:bow') : isArcherBow(eq.weapon)
+    var firedArcherBow = stampItem ? (stampItem === 'minecraft:bow' || stampItem === 'kubejs:archer_bow') : isArcherBow(eq.weapon)
     var firedJob = stampItem ? stampJob : jobId
     if (isProjectile && firedArcherBow && firedJob !== 'archer') {
       setDamage(event, Math.min(dmg, 1))

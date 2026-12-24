@@ -4,7 +4,7 @@
 
 ## 무엇을 하나
 
-RRPG 차원(**`kubejs:rrpg` · 보스 전용 `kubejs:rrpg_boss`**)에서 **모든 활(BowItem 전체 — 바닐라 활 · 커스텀 활 8종 · BowItem 을 상속한 모드 활)** 이
+RRPG 차원(**`kubejs:rrpg` · 보스 전용 `kubejs:rrpg_boss`**)에서 **모든 활(BowItem 전체 — 궁수 기본 활 `kubejs:archer_bow` · 바닐라 활 · 커스텀 활 8종 · BowItem 을 상속한 모드 활)** 이
 차징 없이 즉시 발사되고, 활마다 고유한 공격속도(연사 간격)로 쏜다. 생활 월드(오버월드·네더·엔더)는 바닐라 차징 활 그대로다.
 
 - **즉시 발사** — 우클릭하는 순간 풀차지 수준 화살이 나간다. 속력 `2.9`(바닐라 풀차지 3.0) · 부정확도 `0.8`(바닐라 1.0 보다 약간 정확) ·
@@ -35,6 +35,7 @@ RRPG 차원(**`kubejs:rrpg` · 보스 전용 `kubejs:rrpg_boss`**)에서 **모�
 | 활 | ID | 등급 | 공격력 | 계열 | 기본 간격 | 초당 | 툴팁 |
 |---|---|---|---|---|---|---|---|
 | 활 (바닐라) | `minecraft:bow` | — | 원거리 2.0 | 표준 | 500ms | 2.00발 | `공격 속도: 초당 2.00발 (0.50초)` |
+| 궁수 기본 활 | `kubejs:archer_bow` | 고급 | 원거리 2.0 | 표준 (장궁 자세) | 500ms | 2.00발 | `공격 속도: 초당 2.00발 (0.50초)` |
 | 서풍의 활 | `kubejs:breeze_bow` | 일반 | 4.2 | 속사 단궁 | 400ms | 2.50발 | `공격 속도: 초당 2.50발 (0.40초)` |
 | 뇌전의 활 | `kubejs:thunder_bow` | 고급 | 6.0 | 속사 단궁 | 440ms | 2.27발 | `공격 속도: 초당 2.27발 (0.44초)` |
 | 불꽃깃 활 | `kubejs:ember_bow` | 고급 | 5.8 | 속사 단궁 | 450ms | 2.22발 | `공격 속도: 초당 2.22발 (0.45초)` |
@@ -113,14 +114,15 @@ RRPG 차원(**`kubejs:rrpg` · 보스 전용 `kubejs:rrpg_boss`**)에서 **모�
 
 ## QA
 
-- `fast_bow_qa/run_qa.py` — QuickJS 목으로 5개 스크립트를 실제 로드해 416개 검사 · 22개 시나리오:
-  `shared_table | server_instant_shot | server_per_bow_interval | server_agility_scaling | server_interval_guards |
+- `fast_bow_qa/run_qa.py` — QuickJS 목으로 5개 스크립트를 실제 로드해 446개 검사 · 23개 시나리오:
+  `shared_table | server_instant_shot | server_per_bow_interval | server_archer_bow_compat | server_agility_scaling | server_interval_guards |
   server_no_arrow | server_creative_and_infinity | server_life_world_untouched | server_restriction |
   server_ammo_fallback_scan | server_skill_priority | server_hold_repeat | server_hold_guards | client_tooltip |
   client_hold_signal | e2e_hold_flow | shared_rrpg_dims | server_rrpg_boss_dimension | server_use_item_start_guard |
-  client_charge_block | e2e_zero_charge | no_console_errors` (22개 시나리오)
-  - 2026-12-24 추가: `shared_rrpg_dims`(rrpg·rrpg_boss·생활 월드 판정) · `server_rrpg_boss_dimension`(보스 차원 즉시 발사·연사·네더/엔더 무간섭) ·
-    `server_use_item_start_guard`(Start 보조 차단) · `client_charge_block`(클라 예측 차징 차단 — 활 9종·표 밖 활·왼손·rrpg_boss·생활 월드·로컬 아님·GUI·관전) ·
+  client_charge_block | e2e_zero_charge | no_console_errors` (23개 시나리오)
+  - 2026-12-24 추가: `server_archer_bow_compat`(궁수 기본 활 `kubejs:archer_bow` 즉시 발사·500ms 간격·직업 제한) ·
+    `shared_rrpg_dims`(rrpg·rrpg_boss·생활 월드 판정) · `server_rrpg_boss_dimension`(보스 차원 즉시 발사·연사·네더/엔더 무간섭) ·
+    `server_use_item_start_guard`(Start 보조 차단) · `client_charge_block`(클라 예측 차징 차단 — 활 10종·표 밖 활·왼손·rrpg_boss·생활 월드·로컬 아님·GUI·관전) ·
     `e2e_zero_charge`(우클릭 순간 클라 차징 취소 + 서버 차징 0초 즉시 발사, 200ms 반복 사용 패킷에도 공속 간격 유지)
 - 실제 KubeJS Rhino 포크(`rhino-2101.2.7-build.85.jar`) + Java 목으로 서버·클라 스크립트를 실행한 워크스페이스 검증
   (`/workspace/tmp/fb_rhinomock`, 저장소 미포함): 서버 `RightClickItem@LOWEST`·`LivingEntityUseItemEvent$Start@LOWEST` 등록,

@@ -49,6 +49,8 @@ global.RpgBowSpeed = (function () {
   var BOWS = [
     { id: 'minecraft:bow', name: '활', tier: '표준', tierLabel: '표준 활', rarity: '', atk: 0, spd: 0, baseMs: 500,
       note: '바닐라 활 — 균형 잡힌 표준 연사' },
+    { id: 'kubejs:archer_bow', name: '궁수 활', tier: '표준', tierLabel: '표준 활', rarity: 'uncommon', atk: 0, spd: 0, baseMs: 500,
+      note: '궁수 기본 활(금빛 엘프 장궁) — 바닐라 활과 같은 표준 연사' },
     { id: 'kubejs:breeze_bow', name: '서풍의 활', tier: '속사', tierLabel: '속사 단궁', rarity: 'common', atk: 4.2, spd: 0.25, baseMs: 400,
       note: '서풍처럼 가볍고 빠른 단궁' },
     { id: 'kubejs:forest_bow', name: '수풀 사냥꾼의 활', tier: '표준', tierLabel: '표준 활', rarity: 'common', atk: 4.6, spd: 0.25, baseMs: 520,

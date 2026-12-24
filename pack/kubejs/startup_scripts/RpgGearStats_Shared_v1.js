@@ -152,7 +152,10 @@ global.RpgGearStats = (function () {
     'kubejs:warrior_sword': 3.4,
     'kubejs:rogue_dagger': 2.6,
     'kubejs:mage_staff': 1.0,
-    'kubejs:shaman_talisman': 1.0
+    'kubejs:shaman_talisman': 1.0,
+    // 2026-12-24 궁수 기본 활(kubejs:archer_bow) — 근접 몫은 바닐라 활과 같은 1.0,
+    //   원거리 기본치는 아래 RANGED_BASE 2.0 (바닐라 활과 동일)
+    'kubejs:archer_bow': 1.0
   }
 
   // 직업 Lv.1 기본 무기의 공격 속도(총합 · 플레이어 기본 4 포함)
@@ -160,7 +163,9 @@ global.RpgGearStats = (function () {
     'kubejs:warrior_sword': 1.6,
     'kubejs:rogue_dagger': 2.2,
     'kubejs:mage_staff': 4.0,
-    'kubejs:shaman_talisman': 4.0
+    'kubejs:shaman_talisman': 4.0,
+    // 궁수 기본 활 — RRPG 연사 간격은 RpgBowSpeed 표(500ms · 표준 활)가 정한다. 여기 값은 바닐라 활과 같은 4.0
+    'kubejs:archer_bow': 4.0
   }
 
   // 바닐라 무기·도구 공격 속도(총합 · 플레이어 기본 4 포함) — 툴팁 상단 표 '공격 속도'
@@ -182,6 +187,7 @@ global.RpgGearStats = (function () {
   // 원거리 무기 RRPG 기본치(플레이어 기본 1 포함) — 바닐라 3종 (2026-12-22 하향)
   var RANGED_BASE = {
     'minecraft:bow': 2.0,
+    'kubejs:archer_bow': 2.0,
     'minecraft:crossbow': 2.5,
     'minecraft:trident': 3.5
   }

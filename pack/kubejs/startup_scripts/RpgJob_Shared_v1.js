@@ -83,10 +83,12 @@ global.RpgJob = (function () {
       id: 'archer', label: '궁수', role: '원거리', color: 0x4E7A3A,
       mainStats: '민첩 · 행운',
       passive: '거리 비례 투사체 피해 증가 (최대 +30%)',
-      weapon: 'minecraft:bow', weaponName: '궁수 활', weaponBonus: 2,
+      // 2026-12-24 고퀄 64×64 도트 기본 무기 — 궁수 기본 활을 전용 커스텀 활(kubejs:archer_bow)로 등록한다.
+      //   (기존 minecraft:bow + custom_data raks_job=archer 표식 활도 서버 판정에서 계속 궁수 활로 호환한다)
+      weapon: 'kubejs:archer_bow', weaponName: '궁수 활', weaponBonus: 2,
       armor: [1, 3, 1, 1],
       advancements: ['ranger', 'sniper'],
-      gear: ['minecraft:bow', 'kubejs:archer_helmet', 'kubejs:archer_chestplate',
+      gear: ['kubejs:archer_bow', 'kubejs:archer_helmet', 'kubejs:archer_chestplate',
         'kubejs:archer_leggings', 'kubejs:archer_boots', 'kubejs:archer_charm'],
       gearNames: ['궁수 활', '궁수 모자', '궁수 갑옷', '궁수 바지', '궁수 신발', '궁수 부적']
     },
@@ -168,12 +170,14 @@ global.RpgJob = (function () {
     return null
   }
   // 아이템ID → { job, slot } (slot: 0 무기 · 1 투구 · 2 갑옷 · 3 바지 · 4 신발 · 5 장신구)
-  // 궁수 활은 바닐라 활이라 ID 만으로는 구분이 안 된다 — 서버가 custom_data 표식으로 판정한다.
+  //   · 궁수 기본 활은 전용 ID(kubejs:archer_bow)라 다른 직업 무기처럼 ID 만으로 판정한다.
+  //   · 옛 바닐라 활(minecraft:bow + custom_data raks_job=archer)은 ID 로는 구분이 안 되므로
+  //     서버(RpgJob_Server_v1.js isArcherBow)가 custom_data 표식으로 판정한다(여기 표에는 넣지 않는다).
   function gearOf(itemId) {
     var s = String(itemId || '')
     for (var i = 0; i < JOBS.length; i++) {
       for (var j = 0; j < JOBS[i].gear.length; j++) {
-        if (JOBS[i].gear[j] === s && s !== 'minecraft:bow') return { job: JOBS[i], slot: j }
+        if (JOBS[i].gear[j] === s) return { job: JOBS[i], slot: j }
       }
     }
     var mage = null
@@ -361,11 +365,34 @@ global.RpgJob = (function () {
         var job = J.JOBS[i]
         for (var slot = 0; slot < job.gear.length; slot++) {
           var fullId = job.gear[slot]
-          if (fullId === 'minecraft:bow') continue   // 궁수 활은 바닐라 활 + 표식
+          if (fullId.indexOf('kubejs:') !== 0) continue   // 바닐라/모드 ID(옛 표식 활 등)는 따로 등록하지 않는다
           var id = fullId.substring('kubejs:'.length)
           var name = job.gearNames[slot]
           var b = null
-          if (slot === 0 && job.id === 'warrior') {
+          if (slot === 0 && job.id === 'archer') {
+            // 2026-12-24 궁수 기본 활(kubejs:archer_bow) — 진짜 BowItem(createCustom)으로 등록한다.
+            //   커스텀 RPG 활 8종(RpgCustomWeapons_Shared_v1.js)과 같은 방식 — 시위 당김 모델 판정은
+            //   ItemEvents.modelProperties 로 따로 붙인다(이 블록 아래).
+            //   내구도 384 = 바닐라 활과 같다. 공격력·공속은 RRPG 차원에서 RpgGearStats · RpgBowSpeed 표가 정한다.
+            var ABowCl = null
+            var APropsCl = null
+            try { ABowCl = Java.loadClass('net.minecraft.world.item.BowItem') } catch (eAB0) {}
+            try { APropsCl = Java.loadClass('net.minecraft.world.item.Item$Properties') } catch (eAP0) {}
+            if (ABowCl && APropsCl && typeof event.createCustom === 'function') {
+              try {
+                event.createCustom(id, (function (BC, PC) {
+                  return function () { return new BC(new PC().durability(384)) }
+                })(ABowCl, APropsCl))
+                b = null
+              } catch (eABc) {
+                console.error('[RPG직업] 궁수 활 createCustom 실패: ' + eABc)
+                try { b = event.create(id) } catch (eAB1) {}
+              }
+            } else {
+              try { b = event.create(id) } catch (eAB2) { console.error('[RPG직업] 궁수 활 대체 등록 실패: ' + eAB2) }
+            }
+            if (!b) continue   // createCustom 은 ItemBuilder 가 아니다 — 이름은 lang(item.kubejs.archer_bow), 등급은 ItemEvents.modification
+          } else if (slot === 0 && job.id === 'warrior') {
             // 2026-12-24 단일 공격력 — RpgGearStats.JOB_WEAPON_ATK 3.4 에 맞춘다(총합 = 3 + baseline)
             b = event.create(id, 'sword')
             try { b.attackDamageBaseline(0.4) } catch (eAtk) {}
@@ -462,4 +489,52 @@ global.RpgJob = (function () {
   } catch (eReg) {
     console.error('[RPG직업] 전용 장비 아이템 등록 실패: ' + eReg)
   }
+
+  // ── 궁수 기본 활(kubejs:archer_bow) — 등급·당김 모델 판정 ───────────────
+  //   createCustom(BowItem) 은 ItemBuilder 가 아니라서 등급·모델 판정을 여기서 따로 붙인다.
+  try {
+    if (typeof ItemEvents !== 'undefined' && ItemEvents && typeof ItemEvents.modification === 'function') {
+      ItemEvents.modification(function (event) {
+        try {
+          event.modify('kubejs:archer_bow', function (mod) {
+            try { mod.setMaxDamage(384) } catch (eAM0) {}
+            try { mod.setRarity('uncommon') } catch (eAM1) {
+              try {
+                var RarityCl = Java.loadClass('net.minecraft.world.item.Rarity')
+                if (RarityCl && RarityCl.valueOf) mod.setRarity(RarityCl.valueOf('UNCOMMON'))
+              } catch (eAM2) {}
+            }
+          })
+        } catch (eAMod) { console.error('[RPG직업] 궁수 활 수정 실패: ' + eAMod) }
+      })
+    }
+  } catch (eAModReg) { console.error('[RPG직업] 궁수 활 ItemEvents.modification 등록 실패: ' + eAModReg) }
+  //   당김 모델 판정 — 커스텀 RPG 활 8종(RpgCustomWeapons_Shared_v1.js)과 같은 minecraft:pull · minecraft:pulling.
+  //   RRPG 차원에서는 RpgFastBow 가 차징 없이 즉시 쏘지만, 생활 월드에서는 바닐라 차징 활로 쓰이므로 당김 모델이 필요하다.
+  function isUsingArcherBow(entity, stack) {
+    if (entity === null || entity === undefined) return false
+    try { if (typeof entity.isUsingItem !== 'function' || !entity.isUsingItem()) return false } catch (e0) { return false }
+    var used = null
+    try { used = entity.getUseItem() } catch (e1) { return false }
+    if (!used || (typeof used.isEmpty === 'function' && used.isEmpty())) return false
+    try { if (typeof used.equalsIgnoringCount === 'function') return !!used.equalsIgnoringCount(stack) } catch (e2) { return false }
+    return true
+  }
+  try {
+    if (typeof ItemEvents !== 'undefined' && ItemEvents && typeof ItemEvents.modelProperties === 'function') {
+      ItemEvents.modelProperties(function (event) {
+        try {
+          event.register('kubejs:archer_bow', 'minecraft:pull', function (stack, level, entity, seed) {
+            try {
+              if (!isUsingArcherBow(entity, stack)) return 0
+              return (stack.getUseDuration(entity) - entity.getUseItemRemainingTicks()) / 20.0
+            } catch (eP) { return 0 }
+          })
+          event.register('kubejs:archer_bow', 'minecraft:pulling', function (stack, level, entity, seed) {
+            try { return isUsingArcherBow(entity, stack) ? 1 : 0 } catch (eQ) { return 0 }
+          })
+        } catch (eAPred) { console.error('[RPG직업] 궁수 활 판정 등록 실패: ' + eAPred) }
+      })
+    }
+  } catch (eAMP) { console.error('[RPG직업] 궁수 활 modelProperties 등록 실패: ' + eAMP) }
 })()

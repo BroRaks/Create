@@ -78,7 +78,9 @@ global.RpgWeapon = (function () {
       'kubejs:abyss_dagger', 'kubejs:kagura_dagger', 'kubejs:celestial_dagger',
     ],
     archer: [
-      // 궁수 전용 활(raks_job=archer 표식)도 바닐라 활이라 이 ID로 함께 잡힌다
+      // 궁수 기본 활 — 2026-12-24 고퀄 64×64 도트 전용 커스텀 활(kubejs:archer_bow)
+      'kubejs:archer_bow',
+      // 옛 궁수 전용 활(raks_job=archer 표식)도 바닐라 활이라 이 ID로 함께 잡힌다(하위 호환)
       'minecraft:bow', 'minecraft:crossbow',
       // 커스텀 RPG 무기 — RpgCustomWeapons_Shared_v1.js (궁수 신규 8종)
       'kubejs:breeze_bow', 'kubejs:forest_bow', 'kubejs:tide_bow',
