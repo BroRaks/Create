@@ -471,6 +471,30 @@ function rrpgBlocks() {
   return RRPG_BLOCKS_CLASS
 }
 
+// 속도 설정 — KubeJS 2101 은 3-double setDeltaMovement 에 @RemapForJS("setMotion") 이 붙어 JS 에 안 보인다.
+//   실기 "Can't find method ... 3-double 오버로드" 오류를 재현 → Vec3 인자로만 호출한다.
+var RRPG_VEC3_CLASS = null
+function rrpgVec3Class() {
+  if (RRPG_VEC3_CLASS !== null) return RRPG_VEC3_CLASS
+  try { RRPG_VEC3_CLASS = Java.loadClass('net.minecraft.world.phys.Vec3') } catch (e) { RRPG_VEC3_CLASS = undefined }
+  return RRPG_VEC3_CLASS
+}
+function rrpgSetVelocity(e, vx, vy, vz) {
+  if (!e) return false
+  var x = Number(vx), y = Number(vy), z = Number(vz)
+  if (!isFinite(x)) x = 0
+  if (!isFinite(y)) y = 0
+  if (!isFinite(z)) z = 0
+  var V = rrpgVec3Class()
+  if (V) {
+    try {
+      if (typeof e.setDeltaMovement === 'function') { e.setDeltaMovement(new V(x, y, z)); return true }
+    } catch (e0) {}
+  }
+  try { if (typeof e.setMotion === 'function') { e.setMotion(x, y, z); return true } } catch (e1) {}
+  return false
+}
+
 function rrpgPosClass() {
   if (RRPG_POS_CLASS !== null) return RRPG_POS_CLASS
   try { RRPG_POS_CLASS = Java.loadClass('net.minecraft.core.BlockPos') } catch (e) {
@@ -3677,7 +3701,7 @@ function rrpgActionBar(p, text) {
 function rrpgRescueFromVoid(p) {
   try { if (typeof p.resetFallDistance === 'function') p.resetFallDistance() } catch (e0) {}
   try { p.fallDistance = 0 } catch (e1) {}
-  try { if (typeof p.setDeltaMovement === 'function') p.setDeltaMovement(0, 0, 0) } catch (e2) {}
+  try { rrpgSetVelocity(p, 0, 0, 0) } catch (e2) {}
   var tx = RRPG_VILLAGE_X + 0.5, ty = RRPG_TOP_Y + 1, tz = RRPG_VILLAGE_Z + 0.5
   var placeName = '안전구역 마을'
   var hr = rrpgContinentHook('rescueTarget')

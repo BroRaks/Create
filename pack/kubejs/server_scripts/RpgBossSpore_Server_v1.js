@@ -177,7 +177,24 @@
   var BlockPosCls = loadClass('net.minecraft.core.BlockPos')
   var DustCls = loadClass('net.minecraft.core.particles.DustParticleOptions')
   var Vec3fCls = loadClass('org.joml.Vector3f')
+  var Vec3Cls = loadClass('net.minecraft.world.phys.Vec3')
   var ParticleTypesCls = loadClass('net.minecraft.core.particles.ParticleTypes')
+  // 속도 설정 — KubeJS 2101 은 3-double setDeltaMovement 에 @RemapForJS("setMotion") 이 붙어 JS 에 안 보인다.
+  //   실기 "Can't find method ... 3-double 오버로드" 오류를 재현 → Vec3 인자로만 호출한다.
+  function setVelocity(e, vx, vy, vz) {
+    if (!e) return false
+    var x = Number(vx), y = Number(vy), z = Number(vz)
+    if (!isFinite(x)) x = 0
+    if (!isFinite(y)) y = 0
+    if (!isFinite(z)) z = 0
+    if (Vec3Cls) {
+      try {
+        if (typeof e.setDeltaMovement === 'function') { e.setDeltaMovement(new Vec3Cls(x, y, z)); return true }
+      } catch (e0) {}
+    }
+    try { if (typeof e.setMotion === 'function') { e.setMotion(x, y, z); return true } } catch (e1) {}
+    return false
+  }
   var SoundEventsCls = loadClass('net.minecraft.sounds.SoundEvents')
   var SoundSourceCls = loadClass('net.minecraft.sounds.SoundSource')
   var FTBTeamsAPI = loadClass('dev.ftb.mods.ftbteams.api.FTBTeamsAPI')
@@ -1534,7 +1551,7 @@
       var len = Math.sqrt(dx * dx + dz * dz)
       if (!(len > 0.0001)) { dx = 0; dz = 1; len = 1 }
       var h = Number(strength) || 0
-      p.setDeltaMovement((dx / len) * h, Number(up) || 0, (dz / len) * h)
+      setVelocity(p, (dx / len) * h, Number(up) || 0, (dz / len) * h)
     } catch (e) {}
   }
   function slowPlayer(server, p, ticks) {

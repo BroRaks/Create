@@ -62,10 +62,25 @@
   var AttributesCls = loadClass('net.minecraft.world.entity.ai.attributes.Attributes')
   var BlockPosCls = loadClass('net.minecraft.core.BlockPos')
   var ParticleTypes = loadClass('net.minecraft.core.particles.ParticleTypes')
+  var Vec3Cls = loadClass('net.minecraft.world.phys.Vec3')
   var SoundEvents = loadClass('net.minecraft.sounds.SoundEvents')
   var SoundSource = loadClass('net.minecraft.sounds.SoundSource')
   var FTBTeamsAPI = loadClass('dev.ftb.mods.ftbteams.api.FTBTeamsAPI')
   var McTeamRank = loadClass('dev.ftb.mods.ftbteams.api.TeamRank')
+
+  // ── 속도 설정 — KubeJS 2101 은 3-double setDeltaMovement 에 @RemapForJS("setMotion") 이 붙어 JS 에 안 보인다.
+  //    실기 "Can't find method ... 3-double 오버로드" 오류 재현 → Vec3 인자로만 호출한다.
+  function setVelocity(e, vx, vy, vz) {
+    if (!e) return false
+    var x = num0(vx, 0), y = num0(vy, 0), z = num0(vz, 0)
+    if (Vec3Cls) {
+      try {
+        if (typeof e.setDeltaMovement === 'function') { e.setDeltaMovement(new Vec3Cls(x, y, z)); return true }
+      } catch (e0) {}
+    }
+    try { if (typeof e.setMotion === 'function') { e.setMotion(x, y, z); return true } } catch (e1) {}
+    return false
+  }
 
   // ── 공통 도우미 (기존 스크립트와 같은 방식) ─────────────────────────
   function levelDimId(level) {
@@ -792,7 +807,7 @@
     // 전방 돌진 — 서버 속도로 밀어 충돌은 바닐라에 맡긴다
     try {
       if (typeof p.setDeltaMovement === 'function') {
-        p.setDeltaMovement(h.x * 1.35, 0.12, h.z * 1.35)
+        setVelocity(p, h.x * 1.35, 0.12, h.z * 1.35)
         try { p.hasImpulse = true } catch (eImp) {}
       }
     } catch (eDash) { warnOnce('dash', eDash) }
@@ -834,14 +849,14 @@
         hits++
         var lift = num0(skill.airLift, 0.22)
         if (lift > 0) {
-          try { e.setDeltaMovement(dx * 0.12, lift, dz * 0.12); try { e.hasImpulse = true } catch (eI) {} } catch (eMv) {}
+          try { if (setVelocity(e, dx * 0.12, lift, dz * 0.12)) { try { e.hasImpulse = true } catch (eI) {} } } catch (eMv) {}
         }
       }
     }
     // 전방 짧은 도약 — 앞으로 살짝 띄워 보낸다
     try {
       if (typeof p.setDeltaMovement === 'function') {
-        p.setDeltaMovement(h.x * 1.15, 0.42, h.z * 1.15)
+        setVelocity(p, h.x * 1.15, 0.42, h.z * 1.15)
         try { p.hasImpulse = true } catch (eImp2) {}
       }
     } catch (eLeap) { warnOnce('leap', eLeap) }

@@ -2,7 +2,9 @@ package com.raks.mobs.client.combat;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
+import org.joml.Matrix3f;
 import org.joml.Quaternionf;
+import org.joml.Vector3f;
 import com.raks.mobs.RaksMobs;
 import com.raks.mobs.combat.CombatStyle;
 import net.minecraft.client.Minecraft;
@@ -24,6 +26,10 @@ import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.neoforged.neoforge.client.event.RenderLivingEvent;
+import net.neoforged.neoforge.items.IItemHandler;
+
+import java.lang.reflect.Method;
+import java.util.Optional;
 
 /**
  * RRPG 독자 전투 모션 — 3인칭(옆에서 보는 다른 플레이어 포함) 무기 자세·스윙·가드·납도 렌더러.
@@ -413,7 +419,8 @@ public final class CombatRenderHelper {
                 pose.mulPose(Axis.XP.rotationDegrees(-90.0F));
                 pose.mulPose(Axis.YP.rotationDegrees(180.0F));
                 pose.translate(arm == HumanoidArm.LEFT ? -0.0625F : 0.0625F, 0.125F, -0.625F);
-                applyHandTransform(pose, style, itemStyle, arm, a, now);
+                applyHandTransform(pose, style, itemStyle, arm, a, now,
+                        (pm instanceof PlayerModel<?>) ? (PlayerModel<?>) pm : null, player, itemIdOf(stack));
                 iihr.renderItem(player, stack, ctx, arm == HumanoidArm.LEFT, pose, buffer, light);
             } finally {
                 pose.popPose();
@@ -442,26 +449,211 @@ public final class CombatRenderHelper {
         }
     }
 
+    /** 3인칭 표시 회전(handheld thirdperson [0,-90,55])의 블레이드 로컬 방향 = Rz(55°)·(0,1,0). */
+    private static final float BLADE_LOCAL_X = -(float) Math.sin(Math.toRadians(55.0));
+    private static final float BLADE_LOCAL_Y = (float) Math.cos(Math.toRadians(55.0));
+    private static final float BLADE_LOCAL_Z = 0F;
+    private static final float DEG_RAD = (float) (Math.PI / 180.0);
+
     private static void applyHandTransform(PoseStack pose, int style, int itemStyle, HumanoidArm arm,
-                                           CombatMotionClient.Anim a, long now) {
+                                           CombatMotionClient.Anim a, long now, PlayerModel<?> model,
+                                           Player player, String itemId) {
         float s = handScale(style, itemStyle);
         pose.scale(s, s, s);
         boolean left = arm == HumanoidArm.LEFT;
         // 무기 유형별 미세 각도 — 대검은 살짝 세우고, 쌍도는 좌우 대칭 역수 파지 느낌
+        float styleZ = 0F;
         switch (style) {
             case CombatStyle.GREATSWORD:
             case CombatStyle.HALBERD:
-                pose.mulPose(Axis.ZP.rotationDegrees(left ? -5.0F : 5.0F));
+                styleZ = left ? -5.0F : 5.0F;
                 break;
             case CombatStyle.DUAL:
-                pose.mulPose(Axis.ZP.rotationDegrees(left ? 20.0F : -20.0F));
+                styleZ = left ? 20.0F : -20.0F;
                 break;
             case CombatStyle.STAFF:
-                pose.mulPose(Axis.ZP.rotationDegrees(left ? -4.0F : 4.0F));
+                styleZ = left ? -4.0F : 4.0F;
                 break;
             default:
                 break;
         }
+        if (styleZ != 0F) pose.mulPose(Axis.ZP.rotationDegrees(styleZ));
+        // ── 칼날 방향 교정 (2026-12-24 형락님 "무기들도 칼날이 상대방으로 가야해") ──
+        //   팔 자세(현재 ModelPart 회전)로 정해지는 손 기준틀을 그대로 계산해, 무기 칼날(+y)이
+        //   모델 정면(-z = 캐릭터가 바라보는 상대 방향)을 향하도록 최소 회전(Quaternionf.rotationTo)을 건다.
+        //   결과: idle·가드·스윙 모두 칼날의 정면 성분 ≥ 0.72 (옆/뒤를 향하지 않는다).
+        try {
+            if (model != null) {
+                var part = left ? model.leftArm : model.rightArm;
+                float rx = part.xRot, ry = part.yRot, rz = part.zRot;
+                Matrix3f H = new Matrix3f().rotationZ(rz)
+                        .mul(new Matrix3f().rotationY(ry))
+                        .mul(new Matrix3f().rotationX(rx))
+                        .mul(new Matrix3f().rotationX(-90F * DEG_RAD))
+                        .mul(new Matrix3f().rotationY((float) Math.PI));
+                if (styleZ != 0F) H.mul(new Matrix3f().rotationZ(styleZ * DEG_RAD));
+                float[] aim = bladeAim(style, itemStyle, arm, player, itemId, a, now);
+                Vector3f dDes = new Vector3f(aim[0], aim[1], aim[2]);
+                Vector3f dLocal = H.transpose(new Matrix3f()).transform(dDes);
+                Quaternionf q = new Quaternionf().rotationTo(
+                        BLADE_LOCAL_X, BLADE_LOCAL_Y, BLADE_LOCAL_Z, dLocal.x, dLocal.y, dLocal.z);
+                pose.mulPose(q);
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    /**
+     * 3인칭 무기 칼날이 향할 방향 — 모델 공간 (+x=캐릭터 왼쪽, -y=위, -z=정면).
+     * 반환은 정규화된 {x, y, z}. 정면 성분(-z)은 활성 스윙에서도 항상 0.74 이상 →
+     * 칼날(끝/날 방향)이 옆이나 뒤가 아닌 상대(정면)를 향한다.
+     *  · idle: 정면+약간 위+몸 안쪽 · guard/parry: 정면 위주
+     *  · swing: 들어올림(정면 0.74~0.86) → 중앙 타격(정면 0.95~1.0) → idle 복귀
+     */
+    static float[] bladeAim(int style, int itemStyle, HumanoidArm arm, Player player, String itemId,
+                            CombatMotionClient.Anim a, long now) {
+        float s = (arm == HumanoidArm.RIGHT) ? 1F : -1F;   // + = 캐릭터 왼쪽(+x)
+        float[] idle = new float[]{0.16F * s, 0.40F, 0.90F};
+        float lat = idle[0], up = idle[1], fwd = idle[2];
+        boolean guard = a != null && a.guard;
+        boolean parry = a != null && (now - a.parryNs) >= 0L && (now - a.parryNs) < 220_000_000L;
+        if (guard) { lat = 0.04F * s; up = 0.30F; fwd = 0.95F; }
+        if (parry) { lat = 0.0F; up = 0.20F; fwd = 0.98F; }
+        if (a != null && !guard && !parry && a.swingDurNs > 0L) {
+            long el = now - a.swingStartNs;
+            if (el >= 0L && el < a.swingDurNs) {
+                float prog = (float) ((double) el / (double) a.swingDurNs);
+                int stage = Math.floorMod(a.swingStage, 4);
+                HumanoidArm main = player != null ? player.getMainArm() : HumanoidArm.RIGHT;
+                HumanoidArm off = main == HumanoidArm.RIGHT ? HumanoidArm.LEFT : HumanoidArm.RIGHT;
+                boolean active;
+                if (style == CombatStyle.DUAL) {
+                    if (stage == 0) active = arm == main;
+                    else if (stage == 1) active = arm == off;
+                    else active = true;
+                } else {
+                    HumanoidArm actArm = (a.swingHand == 1) ? off : main;
+                    active = arm == actArm;
+                }
+                if (active) {
+                    float[] w = aimKeys(style, stage, arm, itemId, 0);
+                    float[] st = aimKeys(style, stage, arm, itemId, 1);
+                    float[] cur;
+                    if (prog < 0.18F) {
+                        cur = lerp3(idle, w, smooth(prog / 0.18F));
+                    } else if (prog < 0.52F) {
+                        cur = lerp3(w, st, smooth((prog - 0.18F) / 0.34F));
+                    } else {
+                        cur = lerp3(st, idle, smooth((prog - 0.52F) / 0.48F));
+                    }
+                    lat = cur[0]; up = cur[1]; fwd = cur[2];
+                }
+            }
+        }
+        // (lat, up, fwd) → 모델 공간 (+x=왼쪽, -y=위, -z=정면)
+        float x = lat, y = -up, z = -fwd;
+        float len = (float) Math.sqrt(x * x + y * y + z * z);
+        if (!(len > 1e-5F)) return new float[]{0F, -0.40F, -0.92F};
+        return new float[]{x / len, y / len, z / len};
+    }
+
+    private static float[] lerp3(float[] a, float[] b, float t) {
+        return new float[]{a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t};
+    }
+
+    /** 무기군·콤보단계·팔별 목표 (가로, 위, 정면). kind 0 = 들어올림 · 1 = 중앙 타격. */
+    private static float[] aimKeys(int style, int stage, HumanoidArm arm, String itemId, int kind) {
+        float s = (arm == HumanoidArm.RIGHT) ? 1F : -1F;
+        String id = itemId == null ? "" : itemId.toLowerCase();
+        boolean mace = id.contains("mace") || id.contains("hammer");
+        float lat, up, fwd;
+        switch (style) {
+            case CombatStyle.GREATSWORD:
+                if (stage == 1) {            // 내려찍기 — 위로 치켜들었다가 정면 아래로
+                    lat = -0.12F * s; up = 0.66F; fwd = 0.74F;
+                    if (kind == 1) { lat = 0.04F * s; up = -0.12F; fwd = 0.99F; }
+                } else if (stage == 2) {     // 올려베기
+                    lat = -0.20F * s; up = -0.42F; fwd = 0.86F;
+                    if (kind == 1) { lat = 0.08F * s; up = 0.30F; fwd = 0.95F; }
+                } else {                     // 가로베기
+                    lat = -0.48F * s; up = 0.42F; fwd = 0.77F;
+                    if (kind == 1) { lat = 0.14F * s; up = 0.18F; fwd = 0.97F; }
+                }
+                break;
+            case CombatStyle.DUAL:
+                if (stage == 3) {            // X자 교차 — 양손이 서로 반대 대각
+                    float v = (arm == HumanoidArm.RIGHT) ? 1F : -1F;
+                    lat = -0.40F * s; up = 0.48F * v; fwd = 0.78F;
+                    if (kind == 1) { lat = 0.22F * s; up = 0.24F * v; fwd = 0.95F; }
+                } else if (stage == 2) {     // 양손 찌르기
+                    lat = -0.30F * s; up = 0.18F; fwd = 0.94F;
+                    if (kind == 1) { lat = 0.0F; up = 0.04F; fwd = 1.0F; }
+                } else {                     // 1·2타 교차 베기
+                    lat = -0.46F * s; up = 0.44F; fwd = 0.77F;
+                    if (kind == 1) { lat = 0.12F * s; up = 0.20F; fwd = 0.97F; }
+                }
+                break;
+            case CombatStyle.DAGGER:
+                if (stage == 2) {            // 찌르기
+                    lat = -0.30F * s; up = 0.18F; fwd = 0.94F;
+                    if (kind == 1) { lat = 0.0F; up = 0.05F; fwd = 1.0F; }
+                } else if (stage == 1) {     // 역베기
+                    lat = 0.40F * s; up = 0.40F; fwd = 0.82F;
+                    if (kind == 1) { lat = -0.10F * s; up = 0.16F; fwd = 0.98F; }
+                } else {                     // 기본 베기
+                    lat = -0.46F * s; up = 0.44F; fwd = 0.77F;
+                    if (kind == 1) { lat = 0.12F * s; up = 0.20F; fwd = 0.97F; }
+                }
+                break;
+            case CombatStyle.HALBERD:
+                if (mace) {                  // 둔기·망치 — 내려찍기 / 가로 휩쓰기
+                    if (stage == 1) {
+                        lat = -0.46F * s; up = 0.40F; fwd = 0.79F;
+                        if (kind == 1) { lat = 0.14F * s; up = 0.16F; fwd = 0.97F; }
+                    } else {
+                        lat = -0.16F * s; up = 0.64F; fwd = 0.75F;
+                        if (kind == 1) { lat = 0.05F * s; up = -0.16F; fwd = 0.98F; }
+                    }
+                } else {                     // 창·도끼창 — 1·3타 찌르기, 2타 회전 휩쓰기
+                    if (stage == 1) {
+                        lat = -0.50F * s; up = 0.38F; fwd = 0.78F;
+                        if (kind == 1) { lat = 0.14F * s; up = 0.16F; fwd = 0.97F; }
+                    } else {
+                        lat = -0.32F * s; up = 0.20F; fwd = 0.93F;
+                        if (kind == 1) { lat = 0.0F; up = 0.04F; fwd = 1.0F; }
+                    }
+                }
+                break;
+            case CombatStyle.STAFF:
+            case CombatStyle.TOME:
+            case CombatStyle.CHARM:
+            case CombatStyle.FAN:
+            case CombatStyle.BEADS:
+            case CombatStyle.BELL:
+                if (stage == 2) {            // 전방 방출/찌르기
+                    lat = -0.28F * s; up = 0.20F; fwd = 0.94F;
+                    if (kind == 1) { lat = 0.0F; up = 0.06F; fwd = 1.0F; }
+                } else if (stage == 1) {     // 대각 내려베기
+                    lat = 0.36F * s; up = 0.46F; fwd = 0.81F;
+                    if (kind == 1) { lat = -0.08F * s; up = 0.16F; fwd = 0.98F; }
+                } else {                     // 넓은 쓸기
+                    lat = -0.50F * s; up = 0.40F; fwd = 0.77F;
+                    if (kind == 1) { lat = 0.14F * s; up = 0.18F; fwd = 0.97F; }
+                }
+                break;
+            default:                         // 한손검(검방·부적검 포함)
+                if (stage == 1) {
+                    lat = 0.40F * s; up = 0.40F; fwd = 0.82F;
+                    if (kind == 1) { lat = -0.10F * s; up = 0.16F; fwd = 0.98F; }
+                } else if (stage == 2) {
+                    lat = -0.20F * s; up = -0.42F; fwd = 0.86F;
+                    if (kind == 1) { lat = 0.08F * s; up = 0.28F; fwd = 0.95F; }
+                } else {
+                    lat = -0.46F * s; up = 0.44F; fwd = 0.77F;
+                    if (kind == 1) { lat = 0.12F * s; up = 0.20F; fwd = 0.97F; }
+                }
+                break;
+        }
+        return new float[]{lat, up, fwd};
     }
 
     // ════════════════════════════════════════════════════════════════
@@ -494,10 +686,13 @@ public final class CombatRenderHelper {
                 pose.mulPose(Axis.YP.rotationDegrees(180.0F - pt));
                 pose.scale(-1.0F, -1.0F, 1.0F);
                 pose.translate(0.0F, -1.501F, 0.0F);
+                // 배낭(Sophisticated Backpacks · Curios back) 착용 시 등 납도 무기를 뒤로 살짝 뺀다
+                float extraZ = hasBackpack(player) ? BACKPACK_Z : 0.0F;
                 // PlayerModel 공간: +x=왼쪽, +y=아래, +z=등쪽
                 if (style == CombatStyle.DUAL && mStyle == CombatStyle.DAGGER && oStyle == CombatStyle.DAGGER) {
-                    backItem(event, pose, player, main, -0.10F, 0.66F, 0.17F, -46.0F, 3.0F);
-                    backItem(event, pose, player, off, 0.10F, 0.66F, 0.17F, 46.0F, 3.0F);
+                    // 쌍도 — 등에서 배낭을 관통하던 큰 X자 납도를 허리 양옆(사이드 벨트)에 아담한 실사이즈 비율로 사선 납도
+                    sideItem(event, pose, player, main, -0.33F, 0.80F, 0.10F, 62.0F, 135.0F, 0.80F);
+                    sideItem(event, pose, player, off, 0.33F, 0.80F, 0.10F, 62.0F, -135.0F, 0.80F);
                 } else {
                     ItemStack weapon = ItemStack.EMPTY;
                     if (mStyle != CombatStyle.NONE && mStyle != CombatStyle.SHIELD) weapon = main;
@@ -505,27 +700,32 @@ public final class CombatRenderHelper {
                     if (weapon.isEmpty()) return;
                     switch (style) {
                         case CombatStyle.GREATSWORD:
-                            backItem(event, pose, player, weapon, 0.0F, 0.56F, 0.19F, -38.0F, 4.0F); break;
+                            backItem(event, pose, player, weapon, 0.0F, 0.56F, 0.19F, -38.0F, 4.0F, extraZ); break;
                         case CombatStyle.HALBERD:
-                            backItem(event, pose, player, weapon, 0.0F, 0.54F, 0.20F, -42.0F, 4.8F); break;
+                            backItem(event, pose, player, weapon, 0.0F, 0.54F, 0.20F, -42.0F, 4.8F, extraZ); break;
                         case CombatStyle.STAFF:
-                            backItem(event, pose, player, weapon, 0.02F, 0.56F, 0.19F, 34.0F, 4.2F); break;
+                            backItem(event, pose, player, weapon, 0.02F, 0.56F, 0.19F, 34.0F, 4.2F, extraZ); break;
                         case CombatStyle.BOW:
-                            backItem(event, pose, player, weapon, 0.0F, 0.52F, 0.20F, -28.0F, 3.6F); break;
+                            backItem(event, pose, player, weapon, 0.0F, 0.52F, 0.20F, -28.0F, 3.6F, extraZ); break;
                         case CombatStyle.TOME:
-                            backItem(event, pose, player, weapon, -0.14F, 0.46F, 0.19F, -14.0F, 2.8F); break;
+                            backItem(event, pose, player, weapon, -0.14F, 0.46F, 0.19F, -14.0F, 2.8F, extraZ); break;
                         case CombatStyle.TALISMAN:
-                            backItem(event, pose, player, weapon, 0.0F, 0.58F, 0.18F, -34.0F, 3.2F); break;
-                        case CombatStyle.DAGGER:
-                            backItem(event, pose, player, weapon, -0.24F, 0.70F, 0.16F, -22.0F, 2.6F); break;
+                            backItem(event, pose, player, weapon, 0.0F, 0.58F, 0.18F, -34.0F, 3.2F, extraZ); break;
+                        case CombatStyle.DAGGER: {
+                            // 단도 — 등이 아니라 허리 옆(사이드 벨트)에 아담한 실사이즈 비율로 수평/약간 사선 납도
+                            boolean leftHip = (weapon == off);
+                            sideItem(event, pose, player, weapon, leftHip ? 0.33F : -0.33F, 0.80F, 0.10F, 62.0F,
+                                    leftHip ? -135.0F : 135.0F, 0.88F);
+                            break;
+                        }
                         case CombatStyle.FAN:
-                            backItem(event, pose, player, weapon, 0.26F, 0.72F, 0.15F, 22.0F, 2.6F); break;
+                            backItem(event, pose, player, weapon, 0.26F, 0.72F, 0.15F, 22.0F, 2.6F, extraZ); break;
                         case CombatStyle.CHARM:
                         case CombatStyle.BEADS:
                         case CombatStyle.BELL:
-                            backItem(event, pose, player, weapon, 0.27F, 0.72F, 0.15F, 18.0F, 2.2F); break;
+                            backItem(event, pose, player, weapon, 0.27F, 0.72F, 0.15F, 18.0F, 2.2F, extraZ); break;
                         default:
-                            backItem(event, pose, player, weapon, 0.0F, 0.58F, 0.19F, -30.0F, 3.4F); break;
+                            backItem(event, pose, player, weapon, 0.0F, 0.58F, 0.19F, -30.0F, 3.4F, extraZ); break;
                     }
                 }
             } finally {
@@ -720,21 +920,91 @@ public final class CombatRenderHelper {
     }
 
     private static void backItem(RenderLivingEvent.Post<?, ?> event, PoseStack base, Player player, ItemStack stack,
-                                 float tx, float ty, float tz, float tiltZ, float scale) {
+                                 float tx, float ty, float tz, float tiltZ, float scale, float extraZ) {
+        if (stack == null || stack.isEmpty()) return;
+        PoseStack pose = base;
+        pose.pushPose();
+        try {
+            pose.translate(tx, ty, tz + extraZ);
+            pose.mulPose(Axis.ZP.rotationDegrees(tiltZ));
+            pose.scale(scale, scale, scale);
+            renderStaticItem(event, player, stack, pose);
+        } finally {
+            pose.popPose();
+        }
+    }
+
+    /**
+     * 허리 옆(사이드 벨트) 납도 — 단검·쌍도용.
+     *  · 평면을 몸 옆·뒤 코너(정면에서 ±135°)로 돌리고(Ry yawZ) 칼날(+y)을 뒤·아래로 기울인다(Rx tiltX).
+     *    → 뒤에서 보는 3인칭 시점에서도 칼날 면이 보이고 허리 옆에 밀착된다.
+     *  · tx = ±0.33(허리 옆) · ty = 0.80(허리) · tz = 0.10(옆구리 살짝 뒤) · scale ≈ 1.1(실사이즈 비율).
+     */
+    private static void sideItem(RenderLivingEvent.Post<?, ?> event, PoseStack base, Player player, ItemStack stack,
+                                 float tx, float ty, float tz, float tiltX, float yawZ, float scale) {
         if (stack == null || stack.isEmpty()) return;
         PoseStack pose = base;
         pose.pushPose();
         try {
             pose.translate(tx, ty, tz);
-            pose.mulPose(Axis.ZP.rotationDegrees(tiltZ));
+            pose.mulPose(Axis.XP.rotationDegrees(tiltX));
+            pose.mulPose(Axis.YP.rotationDegrees(yawZ));
             pose.scale(scale, scale, scale);
-            Minecraft mc = Minecraft.getInstance();
-            if (mc == null) return;
-            mc.getItemRenderer().renderStatic(player, stack, ItemDisplayContext.FIXED, false, pose,
-                    event.getMultiBufferSource(), player.level(), event.getPackedLight(),
-                    OverlayTexture.NO_OVERLAY, (int) (player.getId() * 31 + 7));
+            renderStaticItem(event, player, stack, pose);
         } finally {
             pose.popPose();
         }
+    }
+
+    private static void renderStaticItem(RenderLivingEvent.Post<?, ?> event, Player player, ItemStack stack, PoseStack pose) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc == null) return;
+        mc.getItemRenderer().renderStatic(player, stack, ItemDisplayContext.FIXED, false, pose,
+                event.getMultiBufferSource(), player.level(), event.getPackedLight(),
+                OverlayTexture.NO_OVERLAY, (int) (player.getId() * 31 + 7));
+    }
+
+    // ── 배낭 착용 감지 (Sophisticated Backpacks · Curios 'back' 슬롯) ──────────
+    /** 등 납도 무기를 배낭 뒤로 살짝 빼는 Z 오프셋(모델 블록). */
+    static final float BACKPACK_Z = 0.17F;
+
+    private static boolean isBackpackStack(ItemStack stack) {
+        if (stack == null || stack.isEmpty()) return false;
+        String id = itemIdOf(stack).toLowerCase();
+        return id.contains("backpack");
+    }
+
+    /**
+     * 배낭 착용 여부. Curios API 는 컴파일 의존성을 두지 않고 리플렉션으로 조회한다(Curios 없으면 false).
+     *  · 1) CuriosApi.getCuriosInventory(player).getEquippedCurios() → 모든 장착 큐리오스(back 슬롯 포함) 검사
+     *  · 2) 폴백 — 갑옷 슬롯 · 보조손에 backpack 아이템이 있으면 true
+     */
+    static boolean hasBackpack(Player player) {
+        if (player == null) return false;
+        try {
+            Class<?> api = Class.forName("top.theillusivec4.curios.api.CuriosApi");
+            Method getInv = api.getMethod("getCuriosInventory", LivingEntity.class);
+            Object opt = getInv.invoke(null, player);
+            if (opt instanceof Optional<?> o && o.isPresent()) {
+                Class<?> invIf = Class.forName("top.theillusivec4.curios.api.type.capability.ICuriosItemHandler");
+                Method getEq = invIf.getMethod("getEquippedCurios");
+                Object eq = getEq.invoke(o.get());
+                if (eq instanceof IItemHandler h) {
+                    int n = h.getSlots();
+                    for (int i = 0; i < n; i++) {
+                        if (isBackpackStack(h.getStackInSlot(i))) return true;
+                    }
+                }
+            }
+        } catch (Throwable ignored) {}
+        try {
+            for (ItemStack s : player.getArmorSlots()) {
+                if (isBackpackStack(s)) return true;
+            }
+        } catch (Throwable ignored) {}
+        try {
+            if (isBackpackStack(player.getOffhandItem())) return true;
+        } catch (Throwable ignored) {}
+        return false;
     }
 }

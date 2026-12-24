@@ -27,7 +27,7 @@
 //      · 방향은 클라 dx/dz 를 믿지 않고 서버가 dir(0 앞·1 뒤·2 좌·3 우) + 플레이어 yaw 로 다시 계산한다.
 //      · 수평 임펄스는 p.setDeltaMovement(new Vec3(x, y, z)) + hasImpulse + hurtMarked(모션 패킷 동기화)로 바닥에 붙여 밀고,
 //        (KubeJS 2101 EntityMixin 이 3-double 오버로드를 @RemapForJS("setMotion") 으로 개명해 JS 에서
-//         p.setDeltaMovement(x, y, z) 는 "Can't find method …setDeltaMovement(number,number,number)" 로 실패한다 → Vec3 인자로 호출)
+//         3-double 오버로드는 "Can't find method …" 로 실패한다 → Vec3 인자로 호출)
 //        지속 시간 동안 서버 틱마다 (1-진행도)^2 감쇠 곡선으로 속도를 다시 잡아 부드럽게 멈춘다 (y 는 건드리지 않음).
 //      · LivingIncomingDamageEvent: 회피 시작 후 무적 프레임(스텝 260ms · 구르기 350ms) 안의 피해는 setCanceled(true).
 //        낙하(fall) · 세계 밖(out_of_world) · kill 은 예외. 보스 패턴·몬스터 공격 모두 회피 가능.

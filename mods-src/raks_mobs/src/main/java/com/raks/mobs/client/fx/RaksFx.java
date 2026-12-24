@@ -335,7 +335,17 @@ public final class RaksFx {
         double r = clampD(radius, 0.3, 6.0, 2.0);
         double d = dir >= 0.0 ? 1.0 : -1.0;
         int w = (int) Math.floor(clampD(wk, 0.0, 5.0, 0.0));
-        addCombat(FX_SLASH, x, y, z, r, 0.34, sweep, yaw, tilt, pitch, d, durMs, delayMs, color, w);
+        // 두께(inner = 안쪽 반지름 비율 · 작을수록 굵다) — 무기군별 차별화
+        double inner;
+        switch (w) {
+            case WC_GREATSWORD: inner = 0.34; break;
+            case WC_MACE:       inner = 0.32; break;
+            case WC_DAGGER:     inner = 0.50; break;
+            case WC_SPEAR:      inner = 0.48; break;
+            case WC_STAFF:      inner = 0.48; break;
+            default:            inner = 0.42; break;
+        }
+        addCombat(FX_SLASH, x, y, z, r, inner, sweep, yaw, tilt, pitch, d, durMs, delayMs, color, w);
     }
 
     /** wk 없이 들어온 옛 호출의 기본 무기군 — 좁은 스윕은 찌르기(창), 넓은 스윕은 한손검. */

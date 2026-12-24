@@ -251,3 +251,44 @@ Better Combat 2.4.0 `PlayerAttackHelper` 바이트코드 확인 결과:
   - **스텝(`kind:'step'`)**: 같은 방향키(0 W 앞 · 1 S 뒤 · 2 A 좌 · 3 D 우)를 `STEP_DOUBLE_TAP_MS=270ms` 안에 두 번 톡 → 그 방향 스텝. GUI(채팅·인벤 등)·사망·관전·탑승·생활 월드에서는 탭 상태를 삼켜 발동 0.
   - **구르기(`kind:'roll'`)**: 왼쪽 Alt 한 번 누르면 **딜레이 없이 즉시(0ms)** 구르기. 방향은 그 순간 누른 방향키 쪽, 무입력이면 앞. 구 `DODGE_HOLD_MS`(180ms 홀드 승격)·Alt 더블탭 분기 제거(서버의 `DODGE_HOLD_MS`/`DODGE_DOUBLE_TAP_MS` 상수는 Java `CombatStyle` 대조용으로 유지, 스텝 직후 320ms 구르기 승격 규칙도 유지).
 - 검증: `combat_motion_qa/run_qa.py` **13/13 ALL PASS** — server 398/396 · client 333 checks(더블탭 270ms 경계 · 단타/느린 탭 무발동 · Alt 즉발 구르기·방향 · 공유 쿨 1000/1400 · 도적 833/1167 · GUI/생활 OFF) · real Rhino Vec3/remap 재현→수정 5 checks · `audit_qa` **9/9 ALL PASS**.
+
+## 9) 2026-12-24 2차 — 1인칭 평타·눈높이 굵은 3D 검기 + 칼날 전방(상대) 방향 + 단검 허리 납도 + Vec3 일괄
+
+형락님 실기 제보: ① 1인칭 스윙 때 칼이 조준점을 가르지 않고 우하단 밖으로 ~0.3초 사라짐 ② 3D 참격 호가 조준점 한참 위 하늘에 얇고 흐린 파란 선만 스침 ③ 도적 단검이 대검 크기로 등에 대각선 납도돼 배낭을 관통 ④ `"무기들도 칼날이 상대방으로 가야해"`(1인칭·3인칭 스윙 모두) ⑤ 일부 스킬 넉백·도약·끌어당김의 3-double `setDeltaMovement` 잠재 무시 버그.
+
+### ① 1인칭 평타 모션 (`FirstPersonSwingRenderer.java`)
+- 키프레임 표 19개(한손검·대검·단검/쌍도·창·둔기·지팡이 × 3~4단)를 **눈높이 기준 역산**으로 전면 교체.
+  - 들어올림 → 중앙 타격 → 여운 순서로 아이템 중심이 화면 오른쪽/왼쪽 → 조준점 중앙 → 반대쪽을 스윕하고, 타격 순간 칼끝이 조준점 중앙(NDC 거리 max 0.01)에 닿는다.
+  - 활성 스윙 구간의 **칼날(+y)이 정면(-z, 상대 방향)을 향한다** — 정면 성분 0.76~0.91(타격 순간 0.82~0.91). 이전에는 정면 성분 0.0~0.18로 칼날이 위/옆을 향했다.
+  - 무기군별 각도·궤적·속도 차별화: 한손검 대각 2연+올려, 대검 큰 가로/내려/올려, 단검 빠른 교차+찌르기+역교차, 창 찌르기/휩쓰기, 둔기 내려찍기/쓸기, 지팡이 넓은 쓸기/대각/전방 방출.
+  - 아이템이 카메라 뒤로 넘어가지 않도록 모든 키프레임 4코너 z ≤ −0.31 확인.
+
+### ② 3인칭 칼날 방향 교정 (`CombatRenderHelper.java`)
+- `applyHandTransform` 에서 현재 팔(`ModelPart.xRot/yRot/zRot`) 기준틀을 계산해, 무기 칼날(+y)이 모델 정면(-z = 상대)을 향하도록 `Quaternionf.rotationTo` 최소 회전을 건다.
+  - `bladeAim(style, …)` — idle(정면 0.90)/guard(0.95)/parry(0.98)/swing(들어올림 0.74~0.86 → 중앙 타격 0.95~1.0 → idle 복귀) 블렌드. 모든 목표 정면 성분 ≥ 0.74.
+  - `aimKeys(style, stage, arm, itemId, kind)` — 대검(가로/내려/올려), 쌍도(1·2타 교차·양손 찌르기·X자 반대 대각), 단검(베기/역베기/찌르기), 도끼창·창(찌르기/휩쓰기), 둔기·망치(내려찍기/휩쓰기), 지팡이·마도서·부적·부채·염주·방울(쓸기/대각/방출), 한손검(검방·부적검) 모두 팔별로 지정.
+- 원래 팔 스윙 자세·콤보·가드는 유지하고 손에 든 아이템의 블레이드 축만 상대 방향으로 보정한다.
+
+### ③ 3D 검기 — 눈높이·조준점 정중앙 통과 + 굵은 고대비 3겹 (`RaksFxRenderer.java` · `RaksFx.java` · `generate_combat_fx.py`)
+- **원인**: 서버가 보낸 y(발+1.12)+0.46 = 눈높이 보정은 맞았지만, `drawSlash` 가 시선 정중앙 위에 원호 **중심**을 두고 반지름 R 원호를 그려, 원호가 조준점에서 각반지름 R 만큼 위로 떠 있었다. 또 텍스처 밝은 띠가 리본 폭의 10~20%뿐이라 얇게 보였다.
+- **수정**:
+  - `emitSwing` 이 `y = eyeY(p)` (눈높이·앉기 높이 반영)를 보내고 렌더러는 `oy = y` 그대로 사용.
+  - `slashBand` — 원호 중심을 `A − up'·rMid` 로 옮겨 리본 한가운데가 **조준점(A, NDC 0,0)을 정확히 관통**하게 한다. 깊이 `d = 1.70 + R*0.32` → 화면 각반지름 30~40°, 수직 베기는 화면 상하 ±0.9까지 크게 가로지른다.
+  - `slash_arc.png` 재생성(1024×256) — V 0.08~0.50 알파 0.83~0.94 의 두꺼운 백색-핫 코어+본체 플레이트, V 0.62까지 0.63, 끝은 뾰족하게.
+  - 3겹 레이어: **어두운 고대비 테두리**(halo) → **무기군 대표색 본체** → **백색 발광 코어**, 두께는 `RaksFx.slashArc` 가 wk 별 `inner`(대검 0.34 · 둔기 0.32 · 한손검 0.42 · 창/지팡이 0.48 · 단검 0.50)로 넘긴다.
+  - 팔레트: 한손검 은청(0x5FC2FF) · 대검 금/진홍(0xFF9A2E·0xE03A32) · 단검 보라/청록 X(0xA45CFF·0x3CE8D0) · 창 금빛 스파이크 · 둔기 황토 충격파 · 지팡이 청록/보라(0x3FE8D8·0xB58BFF).
+  - 찌르기(`drawThrust`)는 시선 축에 눕던 1px 평면을 **카메라 정면 빌보드** 스파이크(어두운 테두리→색→백색 코어+별빛+확산 링)로 교체 — 조준점 중앙에 붙는다.
+
+### ④ 도적 단검·쌍도 허리 옆(사이드 벨트) 납도 + 배낭 Z 오프셋 (`CombatRenderHelper.java`)
+- **단도(DAGGER)·쌍도(DUAL)**: 등 대각선(scale 2.6~3.0) → 허리 양옆(오른쪽 x −0.33 / 왼쪽 x +0.33 · y 0.80 · z 0.10)에 실사이즈(단도 0.88 / 쌍도 0.80), `Rx 62°`(아래-뒤 사선, 수평에서 28° 기울짐)+`Ry ±135°`(몸 옆·뒤 코너로 돌려 뒤에서 보는 3인칭에서도 칼날 면이 보이며 허리에 밀착)인 `sideItem`.
+- **등 납도 무기(대검·창·지팡이·활·마도서·부적·부채 등)**: 크기·기울기 유지 + `hasBackpack(player)`(CuriosApi 리플렉션으로 `getEquippedCurios()` 검사 · 갑옷/보조손 폴백) 이면 `BACKPACK_Z = 0.17` 만큼 뒤로 빼 배낭 관통 최소화.
+
+### ⑤ `setDeltaMovement(a, b, c)` 3-인자 전수 Vec3 정정
+- `RpgSkill_Server_v1.js`(방패 돌진·파쇄 도약 넉백/도약) · `RpgSkillTier_Server_v1.js`(liftTarget·대지 분쇄·용암 일섬 등 5곳) · `RpgBossSpore_Server_v1.js`(knockFrom) · `RRPG_Server_v1.js`(공허 구제)에 `setVelocity(e, vx, vy, vz)` 헬퍼 추가 → `e.setDeltaMovement(new Vec3(...))` (+ `setMotion` 폴백).
+- `pack/kubejs/` 전체 주석 제외 스캔 결과 **3-인자 호출 0건**. QA 목(rpgskill_qa·boss_spore_qa·rrpg7_qa·rrpg_qa)의 `setDeltaMovement` 목도 Vec3 인자를 해석하도록 갱신.
+
+### 검증
+- `mods-src/raks_mobs/build.py` 재빌드 성공(수정 후 jar 4.84 MB · class 32 · resource 100).
+- `combat_motion_qa/run_qa.py` **14/14 ALL PASS** — 기존 13 + `blade aim · sheath · Vec3`(1P 칼날 정면 min 0.76 · 타격 칼끝 조준점 거리 max 0.01 · 3P bladeAim/rotationTo · 단검 허리 sideItem · 배낭 Z 0.17 · 아크 눈높이+중앙 3겹 · Vec3 3인자 0건) · deps audit 필수 누락 0.
+- `rpgskill_qa` 1400 checks ALL PASS · `boss_spore_qa` 2060 checks ALL PASS · `audit_qa/run_all.py` **9/9 ALL PASS**.
+- 미리보기: `/workspace/downloads/RRPG_평타검기_단검허리납도_미리보기.png`.

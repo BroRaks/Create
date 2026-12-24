@@ -47,30 +47,24 @@ def gen_slash_arc():
     W, H = 1024, 256
     U = np.linspace(0.0, 1.0, W, dtype=np.float64)[None, :]
     V = np.linspace(0.0, 1.0, H, dtype=np.float64)[:, None]
-    # 양 끝은 칼끝처럼 뾰족하게 taper (조금 더 완만하게 — 굵고 선명한 초승달)
-    env_u = np.sin(np.pi * U) ** 0.75
-    env_u = env_u * (0.86 + 0.14 * np.sin(np.pi * U) ** 0.25)
-    # 바깥 날 — 굵고 선명한 백색 블레이드 코어
-    edge = np.exp(-((V - 0.085) / 0.048) ** 2)
-    # 안쪽으로 번지는 주광 (더 넓고 밝게 — 1인칭에서도 또렷하게 보이도록)
-    body = np.exp(-((V - 0.20) / 0.30) ** 2) * smoothstep(0.025, 0.075, V)
-    # 흐르는 잔상 스트리크 (고퀄리티 붓터치 느낌)
+    # 2026-12-24 2차 — 훨씬 굵고 고대비인 검기: 바깥 날(0.02)~안쪽(0.62)을 채우는 본체 플레이트 + 두꺼운 백색 코어
+    env_u = np.sin(np.pi * U) ** 0.55
+    plate = smoothstep(0.015, 0.075, V) * (1.0 - smoothstep(0.50, 0.90, V))
+    core = np.exp(-((V - 0.16) / 0.085) ** 2) * 1.05
+    glow = np.exp(-((V - 0.34) / 0.26) ** 2) * 0.72 * smoothstep(0.02, 0.09, V)
     streak = np.zeros((H, W), dtype=np.float64)
-    streaks = [
-        (0.17, 5.0, 0.30, 0.036, 0.42), (0.27, 8.0, 1.70, 0.030, 0.34),
-        (0.37, 6.0, 3.10, 0.038, 0.28), (0.50, 10.0, 0.90, 0.032, 0.20),
-        (0.64, 7.0, 2.20, 0.040, 0.13), (0.78, 9.0, 4.00, 0.042, 0.07),
-    ]
-    for amp, freq, phase, thick, gain in streaks:
-        center = amp + 0.045 * np.sin(2 * np.pi * (freq * U + phase))
-        wave = 0.62 + 0.38 * np.sin(2 * np.pi * (freq * 1.7 * U + phase * 1.3)) ** 2
+    for amp, freq, phase, thick, gain in [
+        (0.22, 5.0, 0.30, 0.050, 0.34), (0.36, 8.0, 1.70, 0.060, 0.28),
+        (0.52, 6.0, 3.10, 0.070, 0.22), (0.68, 10.0, 0.90, 0.070, 0.16),
+        (0.82, 7.0, 2.20, 0.060, 0.10),
+    ]:
+        center = amp + 0.04 * np.sin(2 * np.pi * (freq * U + phase))
+        wave = 0.55 + 0.45 * np.sin(2 * np.pi * (freq * 1.7 * U + phase * 1.3)) ** 2
         streak += gain * np.exp(-((V - center) / thick) ** 2) * wave
-    # 날끝 미세 스파클 (아주 얇은 고역 잔결)
-    fine = 0.5 + 0.5 * np.sin(2 * np.pi * (37.0 * U + 3.0 * V))
-    fine = (fine ** 6) * np.exp(-((V - 0.09) / 0.10) ** 2) * 0.35
-    mask = smoothstep(0.018, 0.06, V)
-    alpha = np.clip((edge * 1.0 + body * 0.72 + streak * 0.58 + fine) * env_u * mask, 0.0, 1.0)
-    lum = np.clip(0.72 + 0.28 * edge + 0.12 * streak, 0.58, 1.0)
+    fine = (0.5 + 0.5 * np.sin(2 * np.pi * (31.0 * U + 3.0 * V))) ** 6 * np.exp(-((V - 0.14) / 0.12) ** 2) * 0.18
+    mask = smoothstep(0.012, 0.05, V)
+    alpha = np.clip((core * 1.0 + plate * 0.86 + glow * 0.55 + streak * 0.5 + fine) * env_u * mask, 0.0, 1.0)
+    lum = np.clip(0.72 + 0.28 * core + 0.10 * glow + 0.08 * streak, 0.58, 1.0)
     return save("slash_arc.png", alpha, lum)
 
 

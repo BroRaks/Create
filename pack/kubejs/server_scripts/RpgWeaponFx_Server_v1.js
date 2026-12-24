@@ -1037,6 +1037,10 @@
     var cx = pos.x
     var cy = pos.y + st.baseY
     var cz = pos.z
+    // 참격 아크 기준 높이 = 플레이어 눈높이(eyeY). 클라 RaksFx 가 이 y 를 그대로 눈높이로 써서
+    // 3D 참격 호가 조준점(눈높이 · 시선 정중앙)을 정확히 통과한다(앉기·수영 높이도 자동 반영).
+    var ey = eyeY(p, pos)
+    if (!isFinite(ey)) ey = pos.y + 1.62
     var wk = cmWeaponClass(style, itemId)
     var sp = cmSlashParams(style, stg, dual, wk)
     var hand = 0
@@ -1047,7 +1051,7 @@
     try {
       broadcastCombatMotion(p, {
         act: 'swing', eid: entityIdNum(p), style: style, stage: stg, hand: hand, dual: dual ? 1 : 0,
-        dur: cmStyleDur(style), x: cx, y: cy, z: cz, yaw: look.yaw, pitch: look.pitch,
+        dur: cmStyleDur(style), x: cx, y: ey, z: cz, yaw: look.yaw, pitch: look.pitch,
         tilt: sp.tilt, radius: sp.radius, sweep: sp.sweep, dir: sp.dir, color: rgbInt(theme.main), wk: wk
       })
     } catch (eBc) { warnOnce('motionSwing', eBc) }

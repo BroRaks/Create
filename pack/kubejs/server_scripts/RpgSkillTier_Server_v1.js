@@ -53,7 +53,22 @@
   var AttributeModifierCls = loadClass('net.minecraft.world.entity.ai.attributes.AttributeModifier')
   var AttrOpCls = loadClass('net.minecraft.world.entity.ai.attributes.AttributeModifier$Operation')
   var ResourceLocationCls = loadClass('net.minecraft.resources.ResourceLocation')
+  var Vec3Cls = loadClass('net.minecraft.world.phys.Vec3')
   var FRENZY = {}   // uuid → { until, amount, op } — 질풍 광기 공격속도 버프 만료용
+
+  // 속도 설정 — KubeJS 2101 은 3-double setDeltaMovement 에 @RemapForJS("setMotion") 이 붙어 JS 에 안 보인다.
+  //   실기 "Can't find method ... 3-double 오버로드" 오류를 재현 → Vec3 인자로만 호출한다.
+  function setVelocity(e, vx, vy, vz) {
+    if (!e) return false
+    var x = num(vx, 0), y = num(vy, 0), z = num(vz, 0)
+    if (Vec3Cls) {
+      try {
+        if (typeof e.setDeltaMovement === 'function') { e.setDeltaMovement(new Vec3Cls(x, y, z)); return true }
+      } catch (e0) {}
+    }
+    try { if (typeof e.setMotion === 'function') { e.setMotion(x, y, z); return true } } catch (e1) {}
+    return false
+  }
 
   // RpgSkill_Server_v1.js 가 연 공용 도우미 (런타임에 읽는다 — 로드 순서 무관)
   function U() {
@@ -167,11 +182,11 @@
     var v = num(up, 0.5)
     if (!(v > 0)) return
     try {
-      e.setDeltaMovement(0, v, 0)
+      setVelocity(e, 0, v, 0)
       try { e.hasImpulse = true } catch (eI) {}
       try { e.hurtMarked = true } catch (eH) {}
     } catch (e1) {
-      try { e.setDeltaMovement(0, v, 0) } catch (e2) {}
+      try { setVelocity(e, 0, v, 0) } catch (e2) {}
     }
   }
 
@@ -473,7 +488,7 @@
           len = Math.sqrt(dx * dx + dz * dz)
           if (len > 0.01) {
             try {
-              e.setDeltaMovement(dx / len * 0.18, num(skill.airLift, 0.85), dz / len * 0.18)
+              setVelocity(e, dx / len * 0.18, num(skill.airLift, 0.85), dz / len * 0.18)
               try { e.hasImpulse = true } catch (eI) {}
             } catch (eMv) { liftTarget(e, num(skill.airLift, 0.85)) }
           } else {
@@ -560,7 +575,7 @@
           len = Math.sqrt(dx * dx + dz * dz)
           if (len > 0.01) {
             try {
-              e.setDeltaMovement(dx / len * 0.7, 0.28, dz / len * 0.7)
+              setVelocity(e, dx / len * 0.7, 0.28, dz / len * 0.7)
               try { e.hasImpulse = true } catch (eI2) {}
             } catch (eMv2) {}
           }
@@ -1342,7 +1357,7 @@
         len = Math.sqrt(dx * dx + dz * dz)
         if (len > 0.01) {
           try {
-            e.setDeltaMovement(dx / len * 0.15, lift, dz / len * 0.15)
+            setVelocity(e, dx / len * 0.15, lift, dz / len * 0.15)
             try { e.hasImpulse = true } catch (eI) {}
             try { e.hurtMarked = true } catch (eH) {}
           } catch (eMv) { liftTarget(e, lift) }
