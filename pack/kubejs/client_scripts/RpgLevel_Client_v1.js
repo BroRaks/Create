@@ -1,12 +1,17 @@
 // kubejs/client_scripts/RpgLevel_Client_v1.js
-// ⚔️ RRPG RPG 레벨 시스템 — 클라이언트 (v1 · 2026-12-21)
+// ⚔️ RRPG RPG 레벨 시스템 — 클라이언트 (v2 · 2026-12-24 이름표 거리/에임 조건)
 //   필요: kubejs/startup_scripts/RpgLevel_Shared_v1.js
 //         kubejs/server_scripts/RpgLevel_Server_v1.js
 //
 //   · 서버가 rpg:mobs 패킷으로 보낸 몹 레벨(엔티티ID:레벨)을 받아 머리 위에
-//     "Lv.1 갈색 포자쟁이" 이름표 + 체력바(현재/최대)를 직접 그린다.
-//     (Remnants 이름표는 RRPG 에서 꺼져 있어 중복되지 않는다.)
-//   · 표시 거리 24블록 · 벽 뒤는 가림 검사로 숨긴다 · 길들인 개체는 이름표 없음
+//     이름표 + 체력바를 직접 그린다. (Remnants 이름표는 RRPG 에서 꺼져 있어 중복되지 않는다.)
+//   · 2026-12-24 형락님 표시 규칙 ("멀리서는 안 뜨고 에임 가져다두면 뜨고 가까이가면 자동으로 뜸"):
+//       - 멀리 & 에임 없음 : 완전 숨김 (그리지 않음)
+//       - 에임(크로스헤어) : 20블록 이내 · 이름 + 체력바만 (Lv·방어력·수치 없음)
+//       - 근접            : 7블록 이내 · 풀 정보 (이름 · Lv · 방어력 · 체력바/수치) — 에임 없어도 자동
+//       - 보스(가상 체력 풀·최대 체력 250+) : 기존처럼 24블록 안에서 항상 풀 정보
+//       - 피격 직후 5초 : 에임 없이도 이름 + 체력바 유지 (전투 중 깜빡임 방지)
+//   · 벽 뒤는 가림 검사로 숨긴다 · 길들인 개체는 이름표 없음
 //     (서버가 레벨 접두사를 떼므로 자동으로 사라진다).
 //   · 레벨 색상: 내 레벨과 비슷하면 흰색 · 3~4 높으면 노랑 · 5 이상 높으면 빨강 ·
 //     5 이상 낮으면 회색. 내 레벨은 서버 상태(rpg:state)로 받는다.
@@ -21,7 +26,10 @@
   }
   var TAG = '[RPG레벨] '
   var DIM = R.DIM
-  var SHOW_DIST = 24
+  var SHOW_DIST = 24          // 보스·피격 유지 상한 (기존 표시 거리)
+  var AIM_DIST = 20           // 에임(크로스헤어) 시 표시 거리
+  var CLOSE_DIST = 7          // 근접 자동 표시 거리 — 에임 없어도 풀 정보
+  var HIT_HOLD_MS = 5000      // 피격 직후 이름표 유지 시간
   var DEG = Math.PI / 180
 
   var C = {
@@ -34,8 +42,10 @@
     grey: (0xFFB8B2A4 | 0),
     hp: (0xFFE5484D | 0),
     hpLow: (0xFFF2C94C | 0),
-    hpBg: (0xFF3A1518 | 0),
-    hpText: (0xFFFFF9EC | 0)
+    hpBg: (0xFF2A0D10 | 0),
+    hpEdge: (0xE60E0608 | 0),
+    hpText: (0xFFFFF9EC | 0),
+    def: (0xFFD7E3EC | 0)
   }
 
   var mc = null
@@ -117,6 +127,10 @@
   // 가상 체력 풀(보스 등) — 서버가 id:level:hp:max 로 보내온 표시용 실제 HP
   var mobVitals = {}
   var mobLevelsAt = 0
+  // 피격 감지 — 체력 감소(hurtTime)를 보면 5초간 이름표를 유지한다
+  var lastHpSeen = {}
+  var hitUntil = {}
+  var mapsPrunedAt = 0
   try {
     NetworkEvents.dataReceived(R.CH.MOBS, function (event) {
       try {
@@ -155,6 +169,9 @@
         myState = null
         mobLevels = {}
         mobVitals = {}
+        lastHpSeen = {}
+        hitUntil = {}
+        mapsPrunedAt = 0
         request('sync', '')
       })
     }
@@ -337,40 +354,201 @@
     return C.cream
   }
 
-  // 몹 상단 이름표 — 검정+금색 박스 제거. 투명 배경 위에 그림자 글씨(Lv.N 이름) + 얇은 체력바 + 수치만.
-  function drawPlate(g, font, sx, sy, scale, name, mobLevel, hp, maxHp) {
-    var hpText = Math.ceil(Math.max(0, hp)) + '/' + Math.ceil(Math.max(1, maxHp))
-    var nameW = strWidth(font, name)
-    var hpW = strWidth(font, hpText)
-    var barMinW = 34
-    var totalW = Math.max(nameW, barMinW + 4 + hpW)
-    var h = 20
+  // ── 방어력 · 에임 판정 (2026-12-24) ────────────────────────────
+  var AttrsCls = null
+  var attrsTried = false
+  function defenseOf(ent, mobLevel, bossLike) {
+    var v = NaN
+    try {
+      if (!attrsTried) {
+        attrsTried = true
+        try { AttrsCls = Java.loadClass('net.minecraft.world.entity.ai.attributes.Attributes') } catch (e0) { AttrsCls = null }
+      }
+      if (AttrsCls) {
+        var h = AttrsCls.ARMOR
+        if (h !== undefined && h !== null && typeof ent.getAttributeValue === 'function') {
+          v = Number(ent.getAttributeValue(h))
+        }
+      }
+    } catch (e1) { v = NaN }
+    if (bossLike) {
+      if (!isFinite(v) || v < 0) v = 0
+      return v
+    }
+    var lvArmor = 0
+    try { lvArmor = Number(R.mobArmorAdd(mobLevel)) } catch (e2) { lvArmor = 0 }
+    if (!isFinite(lvArmor) || lvArmor < 0) lvArmor = 0
+    // 클라 속성 동기화가 비어 0 으로 보이면 레벨 방어 보정값을 최소치로 쓴다
+    if (!isFinite(v) || v < lvArmor) v = lvArmor
+    return v
+  }
+  function fmtDef(v) {
+    var n = Number(v)
+    if (!isFinite(n) || n < 0) n = 0
+    if (n >= 10) return String(Math.round(n))
+    if (n >= 1) return String(Math.round(n * 10) / 10)
+    return String(Math.round(n * 100) / 100)
+  }
+  function fmtDefPct(v) {
+    var n = Number(v)
+    if (!isFinite(n) || n < 0) n = 0
+    var pct = Math.min(80, n * 4)
+    if (pct >= 10) return String(Math.round(pct))
+    return String(Math.round(pct * 10) / 10)
+  }
+
+  // 크로스헤어(카메라 정면선)가 몹 바운딩 박스와 만나는지 — 슬랩(ray-AABB) 검사
+  //   거리에 비례한 아주 작은 여유(pad)로 에임을 살짝 관대하게 잡는다.
+  function aimedAtEntity(cam, basis, ex, ey, ez, halfW, height, dist) {
+    var pad = 0.22 + dist * 0.018
+    var ox = cam.x, oy = cam.y, oz = cam.z
+    var dx = basis.fx, dy = basis.fy, dz = basis.fz
+    var tmin = 0, tmax = 9999
+    // X
+    var lo = ex - halfW - pad, hi = ex + halfW + pad
+    if (Math.abs(dx) < 1e-7) {
+      if (ox < lo || ox > hi) return false
+    } else {
+      var tx1 = (lo - ox) / dx, tx2 = (hi - ox) / dx
+      if (tx1 > tx2) { var sx1 = tx1; tx1 = tx2; tx2 = sx1 }
+      if (tx1 > tmin) tmin = tx1
+      if (tx2 < tmax) tmax = tx2
+      if (tmin > tmax) return false
+    }
+    // Y
+    lo = ey - pad; hi = ey + height + pad
+    if (Math.abs(dy) < 1e-7) {
+      if (oy < lo || oy > hi) return false
+    } else {
+      var ty1 = (lo - oy) / dy, ty2 = (hi - oy) / dy
+      if (ty1 > ty2) { var sy1 = ty1; ty1 = ty2; ty2 = sy1 }
+      if (ty1 > tmin) tmin = ty1
+      if (ty2 < tmax) tmax = ty2
+      if (tmin > tmax) return false
+    }
+    // Z
+    lo = ez - halfW - pad; hi = ez + halfW + pad
+    if (Math.abs(dz) < 1e-7) {
+      if (oz < lo || oz > hi) return false
+    } else {
+      var tz1 = (lo - oz) / dz, tz2 = (hi - oz) / dz
+      if (tz1 > tz2) { var sz1 = tz1; tz1 = tz2; tz2 = sz1 }
+      if (tz1 > tmin) tmin = tz1
+      if (tz2 < tmax) tmax = tz2
+      if (tmin > tmax) return false
+    }
+    return tmax >= 0 && tmin <= AIM_DIST
+  }
+
+  function hasEntTag(ent, tag) {
+    try {
+      var tags = ent.getTags()
+      if (tags && typeof tags.contains === 'function') return !!tags.contains(tag)
+    } catch (e0) {}
+    return false
+  }
+  function isBossEntity(ent, maxHp, vital) {
+    if (vital && vital.max > 0) return true
+    if (isFinite(maxHp) && maxHp >= 250) return true
+    if (hasEntTag(ent, 'rrpg_boss') || hasEntTag(ent, 'rrpg_boss_spore') || hasEntTag(ent, 'rrpg_boss_add') || hasEntTag(ent, 'rrpg_boss_minion')) return true
+    return false
+  }
+
+  function pruneMobMaps(now) {
+    if ((now - mapsPrunedAt) < 10000) return
+    mapsPrunedAt = now
+    var k
+    for (k in hitUntil) {
+      if (!hitUntil[k] || hitUntil[k] <= now) { delete hitUntil[k]; delete lastHpSeen[k] }
+    }
+    var n = 0
+    for (k in lastHpSeen) n++
+    if (n > 512) { lastHpSeen = {}; hitUntil = {} }
+  }
+
+  // 체력바 — 어두운 테두리 + 붉은 채움. hpText 가 있으면 가운데 수치(DC 스타일)까지.
+  function drawHpBar(g, font, bx, by, barW, barH, hp, maxHp, hpText) {
+    var ratio = maxHp > 0 ? Math.max(0, Math.min(1, hp / maxHp)) : 0
+    var col = ratio <= 0.3 ? C.hpLow : C.hp
+    fillRect(g, bx, by, barW, barH, C.hpEdge)
+    fillRect(g, bx + 1, by + 1, barW - 2, barH - 2, C.hpBg)
+    var fillW = Math.round((barW - 2) * ratio)
+    if (fillW > 0) fillRect(g, bx + 1, by + 1, fillW, barH - 2, col)
+    if (fillW > 1 && barH >= 6) fillRect(g, bx + 1, by + 1, fillW, 1, (0x33FFFFFF | 0))
+    if (hpText) {
+      var tw = strWidth(font, hpText)
+      var ty = by + Math.round((barH - 8) / 2)
+      drawStr(g, font, hpText, bx + Math.round((barW - tw) / 2), ty, C.hpText, true)
+    }
+  }
+
+  // 풀 정보 (근접 ≤7블록 · 보스) — 큰 이름 · Lv · 방어력 · 체력바(가운데 수치)
+  function drawPlateFull(g, font, sx, sy, scale, baseName, mobLevel, defVal, hp, maxHp) {
+    var hpText = Math.ceil(Math.max(0, hp)) + ' / ' + Math.ceil(Math.max(1, maxHp))
+    var lvText = 'Lv.' + mobLevel
+    var defText = '방어 ' + fmtDef(defVal) + ' (' + fmtDefPct(defVal) + '%)'
+    var nameW = strWidth(font, baseName)
+    var lvW = strWidth(font, lvText)
+    var defW = strWidth(font, defText)
+    var line2W = lvW + 5 + defW
+    var nameScale = 1.2
+    var nameSW = Math.round(nameW * nameScale)
+    var barW = Math.max(66, nameSW, line2W)
+    var totalW = Math.max(barW, nameSW, line2W)
+    var barH = 11
+    var barY = -barH
+    var line2Y = barY - 11
+    var nameY = line2Y - 12
     try {
       g.pose().pushPose()
       g.pose().translate(Math.round(sx), Math.round(sy), 0)
       g.pose().scale(scale, scale, 1)
       var x0 = -Math.round(totalW / 2)
-      var y0 = -h
-      // ① 이름 — 배경 박스 없이 그림자 텍스트만 (Lv. 부분은 위험도 색)
-      var lvPart = 'Lv.' + mobLevel
-      var rest = name.substring(lvPart.length)
-      var tx = -Math.round(nameW / 2)
-      drawStr(g, font, lvPart, tx, y0, levelColor(mobLevel), true)
-      drawStr(g, font, rest, tx + strWidth(font, lvPart), y0, C.cream, true)
-      // ② 얇은 체력바(3px · 반투명 어두운 바탕) + 수치(그림자 텍스트)
-      var barW = totalW - hpW - 4
-      if (barW < barMinW) barW = barMinW
-      var bx = x0
-      var by = y0 + 11
-      fillRect(g, bx, by, barW, 3, (0x88000000 | 0))
-      var ratio = maxHp > 0 ? Math.max(0, Math.min(1, hp / maxHp)) : 0
-      var fillW = Math.round(barW * ratio)
-      if (fillW > 0) fillRect(g, bx, by, fillW, 3, ratio <= 0.3 ? C.hpLow : C.hp)
-      drawStr(g, font, hpText, bx + barW + 4, by - 3, C.hpText, true)
+      // ① 이름 — 큰 흰 글씨 + 그림자
+      try {
+        g.pose().pushPose()
+        g.pose().translate(-Math.round(nameSW / 2), nameY, 0)
+        g.pose().scale(nameScale, nameScale, 1)
+        drawStr(g, font, baseName, 0, 0, C.cream, true)
+        g.pose().popPose()
+      } catch (eName) {
+        try { g.pose().popPose() } catch (eName2) {}
+        drawStr(g, font, baseName, -Math.round(nameW / 2), nameY, C.cream, true)
+      }
+      // ② Lv (위험도 색) + 방어력 — 한 줄 가운데
+      var l2x = -Math.round(line2W / 2)
+      drawStr(g, font, lvText, l2x, line2Y, levelColor(mobLevel), true)
+      drawStr(g, font, defText, l2x + lvW + 5, line2Y, C.def, true)
+      // ③ 체력바 + 가운데 수치
+      drawHpBar(g, font, x0, barY, barW, barH, hp, maxHp, hpText)
       g.pose().popPose()
     } catch (e) {
       try { g.pose().popPose() } catch (e2) {}
-      logOnce('plate', e)
+      logOnce('plateFull', e)
+    }
+  }
+
+  // 에임 표시 (7~20블록 · 피격 직후) — 이름 + 얇은 체력바만 (Lv·방어력·수치 없음)
+  function drawPlateAim(g, font, sx, sy, scale, baseName, hp, maxHp) {
+    var nameW = strWidth(font, baseName)
+    var barH = 4
+    var barW = Math.max(34, nameW)
+    var barY = -barH
+    var nameY = barY - 10
+    try {
+      g.pose().pushPose()
+      g.pose().translate(Math.round(sx), Math.round(sy), 0)
+      g.pose().scale(scale, scale, 1)
+      drawStr(g, font, baseName, -Math.round(nameW / 2), nameY, C.cream, true)
+      var ratio = maxHp > 0 ? Math.max(0, Math.min(1, hp / maxHp)) : 0
+      var bx = -Math.round(barW / 2)
+      fillRect(g, bx, barY, barW, barH, (0x99000000 | 0))
+      var fillW = Math.round(barW * ratio)
+      if (fillW > 0) fillRect(g, bx, barY, fillW, barH, ratio <= 0.3 ? C.hpLow : C.hp)
+      g.pose().popPose()
+    } catch (e) {
+      try { g.pose().popPose() } catch (e2) {}
+      logOnce('plateAim', e)
     }
   }
 
@@ -384,7 +562,9 @@
     try { if (mc.options && mc.options.hideGui) return } catch (eH) {}
     var dim = clientDimId()
     if (!dim || dim.indexOf(DIM) < 0) { mobLevels = {}; mobVitals = {}; return }
-    if (Date.now() - mobLevelsAt > 3000) return
+    var now = Date.now()
+    if (now - mobLevelsAt > 3000) return
+    pruneMobMaps(now)
 
     var font = null
     try { font = mc.font } catch (eF) {}
@@ -409,30 +589,55 @@
       if (!ent || ent === mc.player) continue
       var entId = NaN
       try { entId = Number(ent.getId()) } catch (eId) { continue }
-      var mobLevel = mobLevels[String(Math.floor(entId))]
+      var idKey = String(Math.floor(entId))
+      var mobLevel = mobLevels[idKey]
       if (!mobLevel) continue
+      // 훈련 허수아비는 기존 표시(별도 빌보드 라벨) 유지 — HUD 이름표 제외
+      if (hasEntTag(ent, 'rrpg_dummy') || hasEntTag(ent, 'rrpg_dummy_label')) continue
       var baseName = ''
       try { baseName = String(ent.getName().getString()) } catch (eN) {}
       if (!baseName) continue
-      var name = 'Lv.' + mobLevel + ' ' + baseName
       var hp = NaN, maxHp = NaN
       try { hp = Number(ent.getHealth()); maxHp = Number(ent.getMaxHealth()) } catch (eHp) { continue }
       // 보스 등 가상 체력 풀 개체는 서버가 보낸 실제 HP(16,000/16,000) 로 표시
-      var vital = mobVitals[String(Math.floor(entId))]
+      var vital = mobVitals[idKey]
+      var rawMax = maxHp
       if (vital && vital.max > 0) { hp = vital.hp; maxHp = vital.max }
       if (!isFinite(hp) || !isFinite(maxHp) || hp <= 0) continue
       try { if (typeof ent.isAlive === 'function' && !ent.isAlive()) continue } catch (eA) {}
       try { if (typeof ent.isInvisible === 'function' && ent.isInvisible()) continue } catch (eInv) {}
 
-      var ex = NaN, ey = NaN, ez = NaN, eh = 1.8
+      // 피격 감지 — 체력이 줄거나 hurtTime 이 켜지면 5초간 이름표 유지
+      var prevHp = lastHpSeen[idKey]
+      if (prevHp !== undefined && hp < prevHp - 0.01) hitUntil[idKey] = now + HIT_HOLD_MS
+      lastHpSeen[idKey] = hp
+      try { if (Number(ent.hurtTime) > 0) hitUntil[idKey] = now + HIT_HOLD_MS } catch (eHt) {}
+
+      var ex = NaN, ey = NaN, ez = NaN, eh = 1.8, ew = 0.6
       try { ex = Number(ent.getX()); ey = Number(ent.getY()); ez = Number(ent.getZ()) } catch (eP) {}
       if (!isFinite(ex)) { try { ex = Number(ent.x); ey = Number(ent.y); ez = Number(ent.z) } catch (eP2) {} }
       if (!isFinite(ex) || !isFinite(ey) || !isFinite(ez)) continue
       try { eh = Number(ent.getBbHeight()) || 1.8 } catch (eH2) {}
+      try { ew = Number(ent.getBbWidth()) || 0.6 } catch (eW2) {}
       var tx = ex, ty = ey + eh + 0.35, tz = ez
       var dx = tx - cam.x, dy = ty - cam.y, dz = tz - cam.z
       var dist = Math.sqrt(dx * dx + dy * dy + dz * dz)
       if (dist > SHOW_DIST || dist < 0.5) continue
+
+      // ── 표시 모드 결정 (2026-12-24) ──
+      //   보스·근접(≤7) = 풀 정보 · 에임(≤20)·피격 후 5초 = 이름+체력바만 · 그 외 숨김
+      var bossLike = isBossEntity(ent, rawMax, vital)
+      var isClose = dist <= CLOSE_DIST
+      var holdHit = now < (hitUntil[idKey] || 0)
+      var mode = ''
+      if (bossLike || isClose) mode = 'full'
+      else if (dist <= AIM_DIST) {
+        if (aimedAtEntity(cam, basis, ex, ey, ez, ew * 0.5, eh, dist)) mode = 'aim'
+        else if (holdHit) mode = 'aim'
+        else continue
+      } else if (holdHit) mode = 'aim'
+      else continue
+
       var zr = dx * basis.fx + dy * basis.fy + dz * basis.fz
       if (zr <= 0.1) continue
       var xr = dx * basis.rx + dy * basis.ry + dz * basis.rz
@@ -442,18 +647,26 @@
       if (ndcX < -1.1 || ndcX > 1.1 || ndcY < -1.1 || ndcY > 1.1) continue
       var sx = size.w / 2 + ndcX * (size.w / 2)
       var sy = size.h / 2 - ndcY * (size.h / 2)
-      var __occKey = String(Math.floor(entId))
+      var __occKey = idKey
       var __occ = occCache[__occKey]
-      var __occNow = Date.now()
+      var __occNow = now
       if (!__occ || (__occNow - __occ.at) > 150) {
         __occ = { at: __occNow, v: occluded(cam, ex, ey + eh * 0.6, ez) }
         occCache[__occKey] = __occ
       }
       if (__occ.v) continue
-      var scale = 9 / dist
-      if (scale > 1.1) scale = 1.1
-      if (scale < 0.55) scale = 0.55
-      drawPlate(g, font, sx, sy, scale, name, mobLevel, hp, maxHp)
+      if (mode === 'full') {
+        var scaleF = 9 / dist
+        if (scaleF > 1.15) scaleF = 1.15
+        if (scaleF < 0.65) scaleF = 0.65
+        var defVal = defenseOf(ent, mobLevel, bossLike)
+        drawPlateFull(g, font, sx, sy, scaleF, baseName, mobLevel, defVal, hp, maxHp)
+      } else {
+        var scaleA = 8 / dist
+        if (scaleA > 1.05) scaleA = 1.05
+        if (scaleA < 0.6) scaleA = 0.6
+        drawPlateAim(g, font, sx, sy, scaleA, baseName, hp, maxHp)
+      }
       drawn++
     }
   }
@@ -472,5 +685,5 @@
     }
   }
 
-  console.info(TAG + '클라 v1 준비 완료 (Lv. 이름표 · 체력바 · RPG 상태 수신)')
+  console.info(TAG + '클라 v2 준비 완료 (거리/에임 조건 이름표 · 체력바 · RPG 상태 수신)')
 })()
