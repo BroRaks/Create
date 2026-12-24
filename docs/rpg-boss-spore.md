@@ -253,4 +253,4 @@ NeoForge 1.21.1 / KubeJS 2101.7.2 · EMF 3.3.16 / ETF 7.2.9 기준.
 - `/rrpg보스 입장 기사 [쉬움|보통|어려움]` — **인자 없으면 쉬움**. `/rrpg보스 입장 [쉬움|보통|어려움]`(인자 없으면 쉬움) · `/rrpg보스 입장 드래곤 [쉬움|보통|어려움]`(인자 없으면 쉬움 · 드래곤 스크립트로 위임).
 - `/rrpg보스 소환 [쉬움|어려움]` — 인자 없으면 보통(기존 유지).
 - 슬롯 3개가 각자 1파티씩 동시에 입장·전투·클리어·보상 (easy/normal/hard 독립 락·쿨·보스바·아레나·퇴장 포탈 `boss_exit_easy` / `boss_exit` / `boss_exit_hard`).
-- 검증: `boss_spore_qa` 서버 1312 · 클라 231 assert 통과 · `dragon_boss_qa` 384 checks ALL PASS · `audit_qa` 9/9 PASS.
+- 검증: `boss_spore_qa` 서버 1304 · 클라 231 assert 통과 · `dragon_boss_qa` 384 checks ALL PASS · `audit_qa` 9/9 PASS.
