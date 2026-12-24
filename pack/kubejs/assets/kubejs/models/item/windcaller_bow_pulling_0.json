@@ -1,7 +1,0 @@
-{
-  "parent": "minecraft:item/bow",
-  "textures": {
-    "layer0": "kubejs:item/windcaller_bow_pulling_0",
-    "particle": "kubejs:item/windcaller_bow_pulling_0"
-  }
-}

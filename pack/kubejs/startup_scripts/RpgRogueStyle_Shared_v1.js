@@ -9,7 +9,8 @@
 //
 // ── 자세 판별 규칙 ────────────────────────────────────────────────
 //   · 쌍도(dual)   : 주손 '그리고' 왼손에 모두 도적 단검을 들었을 때.
-//                    (kubejs:rogue_dagger · 커스텀 단검 12종 · RpgWeapon 도적 무기 목록 전체)
+//                    (kubejs:rogue_dagger · RpgWeapon 도적 무기 목록 전체)
+//                    ※ 2026-12-24 구형 2D 커스텀 단검 12종 삭제 — 남는 도적 무기는 rogue_dagger 하나다.
 //   · 단도(single) : 주손에만 도적 단검을 들었을 때 (왼손은 비어 있거나 다른 아이템·방패·검 등).
 //   · 무기를 바꾸면 별도 저장·재접속 없이 이 판별 결과가 즉시 바뀐다.
 //
@@ -39,11 +40,7 @@ global.RpgRogueStyle = (function () {
   // 폴백 단검 목록 — RpgWeapon 이 로드되기 전이거나 테스트 환경일 때만 쓴다.
   // (실제 판별은 RpgWeapon.jobOfItem(id) === 'rogue' 로 모드 단검까지 모두 포함한다)
   var CUSTOM_DAGGERS = [
-    'kubejs:rogue_dagger',
-    'kubejs:breeze_dagger', 'kubejs:dawn_dagger', 'kubejs:frost_dagger',
-    'kubejs:gale_twin_dagger', 'kubejs:ember_dagger', 'kubejs:tide_dagger',
-    'kubejs:bloom_dagger', 'kubejs:thunder_dagger', 'kubejs:moonlit_dagger',
-    'kubejs:abyss_dagger', 'kubejs:kagura_dagger', 'kubejs:celestial_dagger'
+    'kubejs:rogue_dagger'
   ]
   var DAGGER_MAP = {}
   for (var di = 0; di < CUSTOM_DAGGERS.length; di++) DAGGER_MAP[CUSTOM_DAGGERS[di]] = 1

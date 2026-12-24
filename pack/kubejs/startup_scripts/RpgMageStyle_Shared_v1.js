@@ -21,12 +21,11 @@
 //            startup_scripts/SkillTab_Shared_v1.js · RpgMageCast_Shared_v1.js
 //
 // ── 자세 판별 규칙 ────────────────────────────────────────────────
-//   · 지팡이(staff) : 주손에 일반/전투 지팡이 — kubejs:mage_staff + 커스텀 지팡이 8종
-//                     (서풍·서리·파도·풀잎·뇌전·반암·심연의 지팡이 · 카구라의 진의) + 그 밖의 법사 지팡이 전체.
+//   · 지팡이(staff) : 주손에 일반/전투 지팡이 — kubejs:mage_staff + 그 밖의 법사 지팡이 전체.
+//                     (2026-12-24 구형 2D 커스텀 지팡이·부적·부채·마도서 29종 삭제 → 남는 커스텀 법사 무기는 mage_staff 하나)
 //   · 마도서(tome)  : 주손에 마도서/두루마리/완드 계열 —
-//                     kubejs:skyward_atlas(천공의 두루마리 · RpgCustomWeapons kind=tome),
-//                     kubejs:ember_staff(불씨의 완드 · 완드/wand),
-//                     또는 id·이름에 tome / book / scroll / atlas / wand / 마도서 / 두루마리 / 완드 키워드가 있는 법사 무기.
+//                     id·이름에 tome / book / scroll / atlas / wand / 마도서 / 두루마리 / 완드 키워드가 있는 법사 무기.
+//                     (전직 성직자(priest)는 chosenStyleOf 로 무기와 무관하게 tome 자세를 쓴다.)
 //   · 무기를 바꾸면 별도 저장·재접속 없이 이 판별 결과가 즉시 바뀐다.
 //
 // ── 스킬 id ───────────────────────────────────────────────────────
@@ -66,24 +65,15 @@ global.RpgMageStyle = (function () {
   for (var pi = 0; pi < PRIEST_IDS.length; pi++) PRIEST_MAP[PRIEST_IDS[pi]] = 1
   var TOME_SUFFIX = '_tome'
 
-  // 폴백 마도서 목록 — RpgCustomWeapons 이 로드되기 전이거나 테스트 환경일 때만 쓴다.
-  //   kubejs:skyward_atlas = 천공의 두루마리(RpgCustomWeapons kind: 'tome')
-  //   kubejs:ember_staff   = 불씨의 완드(Ember Wand · 완드/wand 계열)
-  var TOME_WEAPONS = ['kubejs:skyward_atlas', 'kubejs:ember_staff',
-    // 옛 도사 부적 계열 16종 → 법사 성직자(마도서) 자세
-    'kubejs:shaman_talisman', 'kubejs:cheongpung_talisman', 'kubejs:jinyeon_talisman', 'kubejs:moon_bell',
-    'kubejs:eumyang_talisman', 'kubejs:hwayeom_talisman', 'kubejs:suho_beads', 'kubejs:cheongryong_rod',
-    'kubejs:baekho_talisman', 'kubejs:juhak_rod', 'kubejs:hyeonmu_talisman', 'kubejs:taegeuk_sword',
-    'kubejs:cheonji_talisman', 'kubejs:cheonpung_gohei', 'kubejs:yeouiju_staff', 'kubejs:banya_beads']
+  // 폴백 마도서 목록 — 2026-12-24 구형 2D 커스텀 마도서·부적 계열(19종+shaman_talisman) 삭제로 현재 비어 있다.
+  //   (전직 성직자(tome)는 chosenStyleOf 로 자세가 고정되고, 표 밖 모드 마도서는 TOME_KEYWORDS 로 판별한다.)
+  var TOME_WEAPONS = [
+  ]
   var TOME_MAP = {}
   for (var ti = 0; ti < TOME_WEAPONS.length; ti++) TOME_MAP[TOME_WEAPONS[ti]] = 1
-  // 지팡이 폴백 — kubejs:mage_staff + 커스텀 지팡이 8종
+  // 지팡이 폴백 — 남는 법사 무기는 kubejs:mage_staff 하나다.
   var STAFF_WEAPONS = [
-    'kubejs:mage_staff',
-    'kubejs:breeze_staff', 'kubejs:frost_staff', 'kubejs:tide_staff', 'kubejs:bloom_staff',
-    'kubejs:thunder_staff', 'kubejs:geo_staff', 'kubejs:abyss_staff', 'kubejs:kagura_staff',
-    // 옛 도사 부채 4종 → 법사 원소술사(지팡이) 자세
-    'kubejs:reed_fan', 'kubejs:pungnyeong_fan', 'kubejs:byeokryeok_fan', 'kubejs:seonnyeo_fan'
+    'kubejs:mage_staff'
   ]
   var STAFF_MAP = {}
   for (var si = 0; si < STAFF_WEAPONS.length; si++) STAFF_MAP[STAFF_WEAPONS[si]] = 1

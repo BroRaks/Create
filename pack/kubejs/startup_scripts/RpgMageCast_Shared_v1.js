@@ -124,25 +124,14 @@ global.RpgMageCast = (function () {
   }
   var DEFAULT_ELEMENT = 'arcane'
 
-  // ── 법사 지팡이 11종 — 기본 지팡이(kubejs:mage_staff) + 커스텀 RPG 법사 무기 10종 ──
+  // ── 법사 지팡이 — 남는 법사 무기는 기본 지팡이(kubejs:mage_staff) 하나 ──
+  //   ※ 2026-12-24 구형 2D 커스텀 법사 무기 10종(지팡이·완드·마도서) 삭제.
   //   atk 는 RpgCustomWeapons 가 있으면 그 표의 atk 를 읽는다(단일 출처) — 아래 atk 는 폴백.
   //   rarity 는 캐스팅 시간 단축용 등급 표(기본 지팡이는 common = 기본 650ms).
   var STAFFS = {
-    'kubejs:mage_staff': { name: '법사 지팡이', el: 'arcane', rarity: 'common', atk: 1.0 },
-    'kubejs:breeze_staff': { name: '서풍의 지팡이', el: 'wind', rarity: 'common', atk: 2.2 },
-    'kubejs:ember_staff': { name: '불씨의 완드', el: 'fire', rarity: 'common', atk: 2.5 },
-    'kubejs:frost_staff': { name: '서리 결정 지팡이', el: 'ice', rarity: 'uncommon', atk: 3.2 },
-    'kubejs:tide_staff': { name: '파도울림 지팡이', el: 'water', rarity: 'uncommon', atk: 3.4 },
-    'kubejs:bloom_staff': { name: '풀잎의 지팡이', el: 'grass', rarity: 'uncommon', atk: 3.3 },
-    'kubejs:thunder_staff': { name: '뇌전의 지팡이', el: 'thunder', rarity: 'rare', atk: 4.2 },
-    'kubejs:geo_staff': { name: '반암의 지팡이', el: 'rock', rarity: 'rare', atk: 4.5 },
-    'kubejs:abyss_staff': { name: '심연의 지팡이', el: 'abyss', rarity: 'rare', atk: 4.6 },
-    'kubejs:skyward_atlas': { name: '천공의 두루마리', el: 'sky', rarity: 'epic', atk: 5.2 },
-    'kubejs:kagura_staff': { name: '카구라의 진의', el: 'sakura', rarity: 'epic', atk: 5.5 }
+    'kubejs:mage_staff': { name: '법사 지팡이', el: 'arcane', rarity: 'common', atk: 1.0 }
   }
-  var STAFF_IDS = ['kubejs:mage_staff', 'kubejs:breeze_staff', 'kubejs:ember_staff',
-    'kubejs:frost_staff', 'kubejs:tide_staff', 'kubejs:bloom_staff', 'kubejs:thunder_staff',
-    'kubejs:geo_staff', 'kubejs:abyss_staff', 'kubejs:skyward_atlas', 'kubejs:kagura_staff']
+  var STAFF_IDS = ['kubejs:mage_staff']
 
   function round2(v) { return Math.round(Number(v) * 100) / 100 }
   function round4(v) { return Math.round(Number(v) * 10000) / 10000 }

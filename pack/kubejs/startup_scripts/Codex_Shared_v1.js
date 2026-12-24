@@ -423,8 +423,8 @@ global.CodexCore = (function () {
         }
       }
     }
-    // 옛 성직자 계열 Lv.1 장비 세트(관·예복·바지·신발·성물) — 4직업 개편에서 법사(mage) 전용 장비로 통합
-    //   부적검 무기는 법사 무기 목록에서 이미 들어와 seen 으로 걸러진다 → 장비 도감 103종 유지 · 키 누락 없음
+    // 옛 성직자 계열 방어구·장신구 세트(관·예복·바지·신발·성물) — 4직업 개편에서 법사(mage) 전용 장비로 통합
+    //   2026-12-24 구형 2D 무기 삭제: 옛 부적검(shaman_talisman)은 제거돼 이 세트에는 방어구 4부위 + 성물만 남는다.
     var LS = (J2 && J2.LEGACY_SHAMAN) ? J2.LEGACY_SHAMAN : null
     if (LS && LS.gear) {
       var lj = String(LS.targetJob || 'mage')

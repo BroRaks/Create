@@ -12,9 +12,9 @@
 //       → 조건이 안 되면 전직 선택 불가. 안내 문구: 'Lv.20 달성 + 1번째 보스 처치 후 전직 해금'
 //       보스 처치 기록은 RpgJob_Server_v1.js 가 여는 다리(global.RpgJob.srv.markBossCleared(p))로 저장한다.
 //   · 기존 도사(shaman)를 선택해 둔 플레이어 데이터는 RpgJob_Server_v1.js 가 법사(mage)로 자동 마이그레이션한다.
-//     옛 도사 장비·무기(shaman_talisman 등 6종 세트 · 커스텀 무기 19종)는 아이템을 유지하되 법사 전용으로 통합했다.
-//       shaman_talisman·부적검·주술봉·방울·염주·신장대 → 법사 성직자(마도서) 계열 자세
-//       부채 4종 → 법사 원소술사(지팡이) 계열 자세
+//     옛 도사 **방어구·장신구 5종**(관·예복·바지·신발·성물)은 아이템을 유지하되 법사 전용으로 통합했다.
+//     ※ 2026-12-24 구형 2D 무기 완전 삭제 — 옛 도사 부적검(shaman_talisman)과 법사 커스텀 무기 29종도 함께 삭제했고,
+//       도사 부적 계열 자세(성직자 마도서)는 전직 '성직자'(priest · tome)가 이어받는다.
 //   · 직업 효과·패시브·전용 장비 보정은 RRPG 차원(kubejs:rrpg)에서만 적용된다.
 //     생활 월드에서는 직업 보정이 빠지고 장비는 일반 장비 수준으로만 작동한다.
 //   · 직업은 처음 한 번만 고를 수 있다 — RRPG 안전지대(모험가 광장)에서 능력치 탭의 직업 버튼으로 선택한다.
@@ -169,13 +169,15 @@ global.RpgJob = (function () {
     }
   ]
 
-  // ── 옛 도사 장비 — 도사 직업은 사라졌지만 이미 가진 아이템이 사라지지 않도록 등록만 유지하고
-  //    법사(mage) 전용 장비로 취급한다 (gearOf 가 법사 장비로 돌려준다). ──────────────
+  // ── 옛 도사 방어구·장신구 5종 — 도사 직업은 사라졌지만 이미 가진 아이템이 사라지지 않도록 등록만 유지하고
+  //    법사(mage) 전용 장비로 취급한다 (gearOf 가 법사 장비로 돌려준다).
+  //    2026-12-24 구형 2D 무기 삭제: 옛 무기 shaman_talisman 은 제거됐고, 방어구 4부위 + 성물(장신구)만 남는다.
+  //    (gearOf 가 slot = k + 1 로 돌려준다: 1 투구 · 2 갑옷 · 3 바지 · 4 신발 · 5 장신구) ──
   var LEGACY_SHAMAN = {
     targetJob: 'mage',
-    gear: ['kubejs:shaman_talisman', 'kubejs:shaman_helmet', 'kubejs:shaman_chestplate',
+    gear: ['kubejs:shaman_helmet', 'kubejs:shaman_chestplate',
       'kubejs:shaman_leggings', 'kubejs:shaman_boots', 'kubejs:shaman_charm'],
-    gearNames: ['성직자 부적검', '성직자 관', '성직자 예복', '성직자 바지', '성직자 신발', '성직자 성물']
+    gearNames: ['성직자 관', '성직자 예복', '성직자 바지', '성직자 신발', '성직자 성물']
   }
 
   function jobById(id) {
@@ -202,7 +204,7 @@ global.RpgJob = (function () {
     for (var m = 0; m < JOBS.length; m++) if (JOBS[m].id === LEGACY_SHAMAN.targetJob) mage = JOBS[m]
     if (mage) {
       for (var k = 0; k < LEGACY_SHAMAN.gear.length; k++) {
-        if (LEGACY_SHAMAN.gear[k] === s) return { job: mage, slot: k, legacyShaman: true }
+        if (LEGACY_SHAMAN.gear[k] === s) return { job: mage, slot: k + 1, legacyShaman: true }
       }
     }
     return null
@@ -459,7 +461,9 @@ global.RpgJob = (function () {
           try { b.rarity('uncommon') } catch (e3) {}
         }
       }
-      // ── 옛 도사 장비 6종 등록 유지 — 이미 가진 아이템이 사라지지 않게 (법사 전용으로 통합) ──
+      // ── 옛 도사 방어구·장신구 5종 등록 유지 — 이미 가진 아이템이 사라지지 않게 (법사 전용으로 통합) ──
+      //    gear = [관, 예복, 바지, 신발, 성물] — 앞 4개는 방어구(ARMOR_TYPES[0..3]), 마지막 성물은 일반 장신구 아이템.
+      //    (2026-12-24 구형 2D 무기 삭제로 옛 부적검 shaman_talisman 은 이 목록에서 제거)
       try {
         var LS = J.LEGACY_SHAMAN
         for (var ls = 0; ls < LS.gear.length; ls++) {
@@ -467,8 +471,8 @@ global.RpgJob = (function () {
             var lfId = LS.gear[ls]
             var lid = lfId.substring('kubejs:'.length)
             var lb = null
-            if (ls >= 1 && ls <= 4) {
-              lb = event.create(lid, ARMOR_TYPES[ls - 1])
+            if (ls >= 0 && ls <= 3) {
+              lb = event.create(lid, ARMOR_TYPES[ls])
               try {
                 var AM2 = Java.loadClass('net.minecraft.world.item.ArmorMaterials')
                 if (AM2 && AM2.LEATHER) lb.material(AM2.LEATHER)

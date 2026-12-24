@@ -838,24 +838,11 @@
     return (Math.floor(r * 255) << 16) | (Math.floor(g * 255) << 8) | Math.floor(b * 255)
   }
   // 클라 RpgCombatMotion_Client_v1.js 의 스타일 판정과 같은 표 (raks_mobs CombatStyle.java 와 동일)
+  //   2026-12-24 구형 2D 무기 49종 · shaman_talisman · mycelia_halberd 삭제 — 남는 3D 무기 5종만 둔다.
+  //   (archer_bow 12 는 cmStyleOfTheme 의 job=archer 에서 판별)
   var CM_CUSTOM_STYLE = {
-    'kubejs:breeze_dagger': 3, 'kubejs:dawn_dagger': 3, 'kubejs:frost_dagger': 3, 'kubejs:gale_twin_dagger': 3,
-    'kubejs:ember_dagger': 3, 'kubejs:tide_dagger': 3, 'kubejs:bloom_dagger': 3, 'kubejs:thunder_dagger': 3,
-    'kubejs:moonlit_dagger': 3, 'kubejs:abyss_dagger': 3, 'kubejs:kagura_dagger': 3, 'kubejs:celestial_dagger': 3,
-    'kubejs:breeze_bow': 12, 'kubejs:forest_bow': 12, 'kubejs:tide_bow': 12, 'kubejs:ember_bow': 12,
-    'kubejs:thunder_bow': 12, 'kubejs:frost_bow': 12, 'kubejs:windcaller_bow': 12, 'kubejs:amos_bow': 12,
-    'kubejs:breeze_staff': 5, 'kubejs:ember_staff': 5, 'kubejs:frost_staff': 5, 'kubejs:tide_staff': 5,
-    'kubejs:bloom_staff': 5, 'kubejs:thunder_staff': 5, 'kubejs:geo_staff': 5, 'kubejs:abyss_staff': 5,
-    'kubejs:kagura_staff': 5, 'kubejs:skyward_atlas': 6,
-    'kubejs:cheongpung_talisman': 7, 'kubejs:eumyang_talisman': 7, 'kubejs:baekho_talisman': 7,
-    'kubejs:taegeuk_sword': 7, 'kubejs:cheonji_talisman': 7,
-    'kubejs:jinyeon_talisman': 8, 'kubejs:hwayeom_talisman': 8, 'kubejs:hyeonmu_talisman': 8,
-    'kubejs:reed_fan': 9, 'kubejs:pungnyeong_fan': 9, 'kubejs:byeokryeok_fan': 9, 'kubejs:seonnyeo_fan': 9,
-    'kubejs:suho_beads': 10, 'kubejs:banya_beads': 10, 'kubejs:moon_bell': 11,
-    'kubejs:cheongryong_rod': 5, 'kubejs:juhak_rod': 5, 'kubejs:cheonpung_gohei': 5, 'kubejs:yeouiju_staff': 5,
     'kubejs:warrior_sword': 1, 'kubejs:rogue_dagger': 3, 'kubejs:mage_staff': 5,
     'kubejs:novice_wooden_sword': 1,
-    'kubejs:shaman_talisman': 7, 'kubejs:mycelia_halberd': 13,
     'minecraft:wooden_sword': 1, 'minecraft:stone_sword': 1, 'minecraft:iron_sword': 1,
     'minecraft:golden_sword': 1, 'minecraft:diamond_sword': 1, 'minecraft:netherite_sword': 1,
     'minecraft:trident': 13, 'minecraft:mace': 13, 'minecraft:bow': 12, 'minecraft:crossbow': 12

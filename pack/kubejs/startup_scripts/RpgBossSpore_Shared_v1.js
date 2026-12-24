@@ -8,8 +8,10 @@
 //       태그 rrpg_boss · rrpg_boss_spore · persistentData raks_rpg_mob_level=20 / zone=4 / kind='boss'
 //   · 1페이즈(100→50%): 포자 내려찍기 · 균사 뿌리 휩쓸기 · 독포자 탄막
 //     광폭화(50%): 2초 무적 포효 + 진홍/네온 마젠타 파티클 전환 → 포자 소환 · 균사 지진 · 광역 포자 폭발
-//   · 보상 아이템 4종: kubejs:spore_core · kubejs:mycelia_halberd · kubejs:ring_spore_lord · kubejs:necklace_mycelia
-//       (기존 RpgCustomWeapons / RpgAccessory 표에 합류시켜 스탯·직업 제한·장신구 칸이 그대로 인식한다)
+//   · 보상 아이템 3종: kubejs:spore_core · kubejs:ring_spore_lord · kubejs:necklace_mycelia
+//       (장신구 2종은 RpgAccessory 표에 합류시켜 스탯·장신구 칸이 그대로 인식한다)
+//   · 2026-12-24 구형 2D 무기 완전 삭제: 보스 보상 무기 kubejs:mycelia_halberd(균사왕의 도끼창)를
+//     보상 표·등록에서 제거했다(형락님 지시 — 3D 무기 5종만 유지).
 //   · 채널: rpg:boss_spore (서버 → 클라: 페이즈·경고·승리·전멸·퇴장 배너/비네트)
 //
 //   ※ startup 파일이라 바꾸면 게임을 "재시작"해야 적용됩니다.
@@ -188,31 +190,23 @@ global.RpgBossSpore = (function () {
       { id: 'kubejs:magic_crystal', min: 1, max: 2, chance: 0.50 },
       { id: 'kubejs:luck_gem', min: 1, max: 1, chance: 0.30 },
       { id: 'kubejs:protect_stone', min: 1, max: 1, chance: 0.10 },
-      { id: 'kubejs:mycelia_halberd', min: 1, max: 1, chance: 0.15 },
       { id: 'kubejs:ring_spore_lord', min: 1, max: 1, chance: 0.12 },
       { id: 'kubejs:necklace_mycelia', min: 1, max: 1, chance: 0.20 }
     ],
-    // 첫 처치 확정 보상 (파티 전원 각자) — 균사왕의 도끼창 1 + 포자 코어 2
+    // 첫 처치 확정 보상 (파티 전원 각자) — 포자 코어 2 (2026-12-24 구형 2D 무기 삭제로 균사왕의 도끼창 제거)
     firstKill: [
-      { id: 'kubejs:mycelia_halberd', min: 1, max: 1 },
       { id: 'kubejs:spore_core', min: 2, max: 2 }
     ]
   }
 
   // ── 보상 아이템 정의 ────────────────────────────────────────────
-  //   weapon  : RpgCustomWeapons 표에 합류 (job warrior · kind sword[도끼창] · rarity epic)
   //   ring/necklace : RpgAccessory 표에 합류 (curios:ring / curios:necklace 칸)
+  //   (2026-12-24 구형 2D 무기 삭제 — weapon 항목 mycelia_halberd 제거)
   var ITEMS = {
     core: {
       id: 'kubejs:spore_core', base: 'spore_core', name: '균사체 포자 코어', en: 'Mycelial Spore Core',
       rarity: 'rare', stack: 64,
       tip: '균사체 포자 군주의 몸속에서 떨어진 발광 포자 핵.\n강화석 5개 / 마력 결정 1개로 쓰이는 보스 재료.'
-    },
-    weapon: {
-      id: 'kubejs:mycelia_halberd', base: 'mycelia_halberd', job: 'warrior', kind: 'sword',
-      rarity: 'epic', name: '균사왕의 도끼창', en: "Mycelia King's Halberd", element: '균사체',
-      atk: 9.2, spd: 1.25, dur: 1900, poisonChance: 0.15, poisonTicks: 80,
-      tip: '전사 전용 · ★★★★★ · 균사체\n15% 확률로 독 I 4초 · 균사체 포자 군주가 남긴 전설의 도끼창.'
     },
     ring: {
       id: 'kubejs:ring_spore_lord', base: 'ring_spore_lord', slot: 'ring', tier: 'epic',
@@ -252,7 +246,6 @@ global.RpgBossSpore = (function () {
           { id: 'kubejs:magic_crystal', name: '마력 결정', min: 1, max: 2, chance: 0.50 },
           { id: 'kubejs:luck_gem', name: '성공률 보석', min: 1, max: 1, chance: 0.30 },
           { id: 'kubejs:protect_stone', name: '파괴 방지석', min: 1, max: 1, chance: 0.10 },
-          { id: 'kubejs:mycelia_halberd', name: '균사왕의 도끼창', min: 1, max: 1, chance: 0.15 },
           { id: 'kubejs:ring_spore_lord', name: '포자군주의 인장', min: 1, max: 1, chance: 0.12 },
           { id: 'kubejs:necklace_mycelia', name: '균사핵 목걸이', min: 1, max: 1, chance: 0.20 }
         ]
@@ -268,7 +261,6 @@ global.RpgBossSpore = (function () {
           { id: 'kubejs:magic_crystal', name: '마력 결정', min: 2, max: 3, chance: 1.0 },
           { id: 'kubejs:luck_gem', name: '성공률 보석', min: 1, max: 2, chance: 0.55 },
           { id: 'kubejs:protect_stone', name: '파괴 방지석', min: 1, max: 1, chance: 0.25 },
-          { id: 'kubejs:mycelia_halberd', name: '균사왕의 도끼창', min: 1, max: 1, chance: 0.35 },
           { id: 'kubejs:ring_spore_lord', name: '포자군주의 인장', min: 1, max: 1, chance: 0.25 },
           { id: 'kubejs:necklace_mycelia', name: '균사핵 목걸이', min: 1, max: 1, chance: 0.35 }
         ]
@@ -417,13 +409,12 @@ global.RpgBossSpore = (function () {
   function itemById(id) {
     var s = String(id || '')
     if (s === ITEMS.core.id) return ITEMS.core
-    if (s === ITEMS.weapon.id) return ITEMS.weapon
     if (s === ITEMS.ring.id) return ITEMS.ring
     if (s === ITEMS.necklace.id) return ITEMS.necklace
     return null
   }
   function allItemIds() {
-    return [ITEMS.core.id, ITEMS.weapon.id, ITEMS.ring.id, ITEMS.necklace.id]
+    return [ITEMS.core.id, ITEMS.ring.id, ITEMS.necklace.id]
   }
 
   return {
@@ -482,7 +473,6 @@ global.RpgBossSpore = (function () {
   try {
     StartupEvents.registry('item', function (event) {
       var A = (typeof global !== 'undefined' && global) ? global.RpgAccessory : null
-      var CW = (typeof global !== 'undefined' && global) ? global.RpgCustomWeapons : null
       var ok = 0
       var fails = []
       // 1) 장신구 표 합류 — 반지 · 목걸이
@@ -499,17 +489,7 @@ global.RpgBossSpore = (function () {
           }
         }
       } catch (eAcc) { fails.push('accessory_table: ' + eAcc) }
-      // 2) 커스텀 무기 표 합류 — 균사왕의 도끼창 (전사 전용)
-      try {
-        if (CW && CW.WEAPONS && CW.BY_ID && CW.BY_BASE) {
-          var w = S.ITEMS.weapon
-          if (!CW.BY_ID[w.id]) {
-            CW.WEAPONS.push(w)
-            CW.BY_ID[w.id] = w
-            CW.BY_BASE[w.base] = w
-          }
-        }
-      } catch (eW) { fails.push('weapon_table: ' + eW) }
+      // 2) (삭제됨) 커스텀 무기 표 합류 — 균사왕의 도끼창은 2026-12-24 구형 2D 무기 완전 삭제로 제거됐다.
 
       // 3) 아이템 등록 — kubejs:spore_core (재료)
       try {
@@ -522,19 +502,7 @@ global.RpgBossSpore = (function () {
         ok++
       } catch (eCore) { fails.push('spore_core: ' + eCore) }
 
-      // 4) 무기 — 도끼창(sword 빌더 · 공격력 기준 = atk - 3)
-      try {
-        var wp = S.ITEMS.weapon
-        var bw = event.create(wp.base, 'sword')
-        try { bw.attackDamageBaseline(Math.round((wp.atk - 3) * 100) / 100) } catch (eW1) {}
-        try { bw.speedBaseline(Math.round((wp.spd - 4) * 100) / 100) } catch (eW2) {}
-        try { bw.maxDamage(wp.dur) } catch (eW3) {}
-        try { bw.displayName(Text.of(wp.name)) } catch (eW4) { try { bw.displayName(wp.name) } catch (eW5) {} }
-        try { bw.maxStackSize(1) } catch (eW6) {}
-        try { bw.rarity(wp.rarity) } catch (eW7) {}
-        try { bw.tooltip(Text.of(wp.tip)) } catch (eW8) { try { bw.tooltip(wp.tip) } catch (eW9) {} }
-        ok++
-      } catch (eWeapon) { fails.push('mycelia_halberd: ' + eWeapon) }
+      // 4) (삭제됨) 무기 — 균사왕의 도끼창(mycelia_halberd)은 2026-12-24 구형 2D 무기 완전 삭제로 등록하지 않는다.
 
       // 5) 장신구 2종 — 툴팁은 RpgAccessory.tooltipText 로 만든다(표에 합류된 뒤)
       var accItems = [S.ITEMS.ring, S.ITEMS.necklace]
@@ -552,7 +520,7 @@ global.RpgBossSpore = (function () {
           ok++
         } catch (eAccItem) { fails.push(it.base + ': ' + eAccItem) }
       }
-      console.info(TAG + '보상 아이템 ' + ok + '/4종 등록' +
+      console.info(TAG + '보상 아이템 ' + ok + '/3종 등록' +
         (fails.length ? ' / 실패: ' + fails.join(' | ') : ''))
     })
   } catch (eReg) {

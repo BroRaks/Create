@@ -9,10 +9,9 @@
 //            startup_scripts/SkillTab_Shared_v1.js
 //
 // ── 자세 판별 규칙 (주손에 든 활의 ID 하나로 결정 · 무기 교체 즉시 전환) ──
-//   · 단궁(shortbow) : 속사 단궁 계열 — kubejs:breeze_bow(서풍의 활) · kubejs:thunder_bow(뇌전의 활)
-//                      kubejs:ember_bow(불꽃깃 활) · kubejs:forest_bow(수풀 사냥꾼의 활)
-//   · 장궁(longbow)  : 장궁·표준 계열 — kubejs:frost_bow(서리 결정궁) · kubejs:windcaller_bow(천공의 바람궁)
-//                      kubejs:amos_bow(아모스의 황혼궁) · kubejs:tide_bow(파도울림 활) · minecraft:bow
+//   · 단궁(shortbow) : 속사 단궁 계열 — (2026-12-24 구형 2D 단궁 4종 삭제로 현재 표에 없음)
+//                      전직 레인저(shortbow)는 chosenStyleOf 로 이 자세를 쓴다.
+//   · 장궁(longbow)  : 장궁·표준 계열 — kubejs:archer_bow(궁수 기본 활) · minecraft:bow
 //                      및 표 밖의 다른 모든 활(BowItem 을 상속한 모드 활 포함, 기본값 = 장궁)
 //   · 공속 표(RpgBowSpeed_Shared_v1.js)와 같은 ID 를 쓴다 — 스킬 탭·HUD 표시는 이 파일의 판별을 따른다.
 //
@@ -39,20 +38,12 @@ global.RpgArcherStyle = (function () {
   var BASE_IDS = ['pierce_shot', 'multi_shot', 'gale_rain', 'vine_snare', 'star_meteor']
   var LONG_SUFFIX = '_longbow'
 
-  // 속사 단궁 4종 — 이 ID 들만 단궁 트리로 판별한다.
+  // 속사 단궁 — 2026-12-24 구형 2D 단궁 4종(breeze/thunder/ember/forest_bow) 삭제로 현재 없음.
   var SHORTBOW_IDS = {
-    'kubejs:breeze_bow': 1,
-    'kubejs:thunder_bow': 1,
-    'kubejs:ember_bow': 1,
-    'kubejs:forest_bow': 1
   }
   // 장궁·표준 계열 — 나머지 활(표 밖 모드 활 포함)도 기본 장궁이다.
   var LONGBOW_IDS = {
-    'kubejs:frost_bow': 1,
-    'kubejs:windcaller_bow': 1,
-    'kubejs:amos_bow': 1,
-    'kubejs:tide_bow': 1,
-    // 2026-12-24 궁수 기본 활 — 금빛 엘프 장궁 · 표준 500ms
+    // 2026-12-24 궁수 기본 활 — 3D 궁수 활 · 표준 500ms
     'kubejs:archer_bow': 1,
     'minecraft:bow': 1
   }

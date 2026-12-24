@@ -30,13 +30,13 @@
 //     RpgGearStats 없이 도는 단위 검사용으로 맞춰 둔 것이다.
 //
 // ── 직업 전용 무기 (RRPG 전용 제한) ──────────────────────────────
-//   전사  검·대검·전투 도끼·창·둔기·건틀릿 같은 근접 전투 무기 (+ kubejs:warrior_sword)
-//   도적  단검류 (+ kubejs:rogue_dagger · 커스텀 RPG 단검 12종 = 도적 무기 20종)
-//   궁수  활·석궁·발사류 (+ 바닐라 활·석궁·궁수 표식 활 · 커스텀 RPG 활 8종 = 궁수 무기 20종)
-//   법사  지팡이·완드·마도서·부적류 (+ kubejs:mage_staff · kubejs:shaman_talisman ·
-//           커스텀 RPG 법사 10종 + 옛 도사 19종(부적검·주술봉·방울·염주·부채) = 법사 무기 40종)
-//   (2026-12-24: 도사 직업 제거 → 도사 무기 20종은 모두 법사 전용으로 통합. 부적류 16종은 성직자 마도서 계열,
-//    부채 4종은 원소술사 지팡이 계열 자세로 판별된다 — RpgMageStyle_Shared_v1.js)
+//   ★ 2026-12-24 구형 2D 무기 완전 삭제 — 남는 커스텀 무기는 3D 무기 5종뿐이다.
+//     (RpgCustomWeapons 49종 · 옛 도사 부적검 shaman_talisman · 균사왕의 도끼창 mycelia_halberd 삭제)
+//   전사  kubejs:warrior_sword (Lv.5) · 바닐라 mace · trident
+//   도적  kubejs:rogue_dagger (Lv.5)
+//   궁수  kubejs:archer_bow (Lv.5) · 바닐라 bow · crossbow
+//   법사  kubejs:mage_staff (Lv.5)
+//   공용  kubejs:novice_wooden_sword (Lv.0 · COMMON_WEAPONS) · 바닐라 검 6종 (SHARED_SWORDS)
 //
 //   ※ startup 파일이라 바꾸면 게임을 "재시작"해야 적용됩니다.
 //   Rhino 규칙: var 만 · 화살표 함수/템플릿 금지.
@@ -76,52 +76,27 @@ global.RpgWeapon = (function () {
   // ── 직업별 전용 무기 ─────────────────────────────────────────────
   var JOB_WEAPONS = {
     warrior: [
-      // 우리 팩 커스텀
+      // 3D 직업 기본 무기 (Lv.5 · RpgJob_Shared_v1.js 등록)
       'kubejs:warrior_sword',
-      // 균사체 포자 군주 보상 — 전설 도끼창 (RpgBossSpore_Shared_v1.js)
-      'kubejs:mycelia_halberd',
       // 바닐라 — 기본 검 6종을 뺀 전투 무기
       'minecraft:mace', 'minecraft:trident',
     ],
     rogue: [
-      'kubejs:rogue_dagger',
-      // 커스텀 RPG 무기 — RpgCustomWeapons_Shared_v1.js (도적 신규 12종)
-      'kubejs:breeze_dagger', 'kubejs:dawn_dagger', 'kubejs:frost_dagger',
-      'kubejs:gale_twin_dagger', 'kubejs:ember_dagger', 'kubejs:tide_dagger',
-      'kubejs:bloom_dagger', 'kubejs:thunder_dagger', 'kubejs:moonlit_dagger',
-      'kubejs:abyss_dagger', 'kubejs:kagura_dagger', 'kubejs:celestial_dagger',
+      'kubejs:rogue_dagger'
     ],
     archer: [
-      // 궁수 기본 활 — 2026-12-24 고퀄 64×64 도트 전용 커스텀 활(kubejs:archer_bow)
+      // 궁수 기본 활 — 3D 모델(kubejs:archer_bow · 당김 3단계)
       'kubejs:archer_bow',
       // 옛 궁수 전용 활(raks_job=archer 표식)도 바닐라 활이라 이 ID로 함께 잡힌다(하위 호환)
-      'minecraft:bow', 'minecraft:crossbow',
-      // 커스텀 RPG 무기 — RpgCustomWeapons_Shared_v1.js (궁수 신규 8종)
-      'kubejs:breeze_bow', 'kubejs:forest_bow', 'kubejs:tide_bow',
-      'kubejs:ember_bow', 'kubejs:thunder_bow', 'kubejs:frost_bow',
-      'kubejs:windcaller_bow', 'kubejs:amos_bow'
+      'minecraft:bow', 'minecraft:crossbow'
     ],
     mage: [
-      'kubejs:mage_staff',
-      // 커스텀 RPG 무기 — RpgCustomWeapons_Shared_v1.js (법사 신규 10종)
-      'kubejs:breeze_staff', 'kubejs:ember_staff', 'kubejs:frost_staff',
-      'kubejs:tide_staff', 'kubejs:bloom_staff', 'kubejs:thunder_staff',
-      'kubejs:geo_staff', 'kubejs:abyss_staff', 'kubejs:skyward_atlas',
-      'kubejs:kagura_staff',
-      // 옛 도사 무기 20종 → 법사 전용 통합 (부적류 16종 = 성직자, 부채 4종 = 원소술사)
-      'kubejs:shaman_talisman',
-      'kubejs:cheongpung_talisman', 'kubejs:jinyeon_talisman', 'kubejs:moon_bell',
-      'kubejs:reed_fan', 'kubejs:eumyang_talisman', 'kubejs:hwayeom_talisman',
-      'kubejs:pungnyeong_fan', 'kubejs:suho_beads', 'kubejs:cheongryong_rod',
-      'kubejs:baekho_talisman', 'kubejs:juhak_rod', 'kubejs:hyeonmu_talisman',
-      'kubejs:taegeuk_sword', 'kubejs:byeokryeok_fan', 'kubejs:cheonji_talisman',
-      'kubejs:cheonpung_gohei', 'kubejs:yeouiju_staff', 'kubejs:banya_beads',
-      'kubejs:seonnyeo_fan'
+      'kubejs:mage_staff'
     ]
   }
 
-  // RpgCustomWeapons_Shared_v1.js 가 정의한 커스텀 RPG 무기 전부를 각 직업 목록에 반영한다
-  // (목록과 표가 어긋나도 startup 로드 순서상 이 파일이 나중이라 여기서 빠짐없이 채워진다)
+  // RpgCustomWeapons_Shared_v1.js 가 정의한 커스텀 RPG 무기를 각 직업 목록에 반영한다
+  // (2026-12-24 구형 2D 무기 49종 삭제로 현재 표는 비어 있고, 나중에 추가되면 자동 반영된다)
   var CW = (typeof global !== 'undefined' && global) ? global.RpgCustomWeapons : null
   if (CW && CW.WEAPONS) {
     for (var cwi = 0; cwi < CW.WEAPONS.length; cwi++) {
@@ -139,8 +114,8 @@ global.RpgWeapon = (function () {
   //     공용 기본 검 6종은 직업 판정이 없어 check() 가 통과시키고, 레벨 제한은
   //     RpgGearStats_Server_v1.js 가 같은 값을 보고 막는다.
   //   · 성장 동선: 초원 Lv.1~4 → 숲 Lv.5~9 → 어두운 숲 Lv.10~14 → 늪지 Lv.15~20.
-  //   · 커스텀 RPG 무기 49종은 등급별: 일반(common) Lv.1 · 고급(uncommon) Lv.5 ·
-  //     희귀(rare) Lv.10 · 전설(epic) Lv.15  (RpgCustomWeapons_Shared_v1.js 의 rarity).
+  //   · (2026-12-24 구형 2D 커스텀 무기 49종 삭제 — 커스텀 무기는 등급별 일반 Lv.1 · 고급 Lv.5 ·
+  //     희귀 Lv.10 · 전설 Lv.15 규칙을 그대로 쓴다.)
   //   · 모드 무기는 강함·보스 비중별: 잡급 Lv.5 · 중급 Lv.10 · 상급 Lv.15 ·
   //     보스 Lv.20 · 최상위 보스 Lv.25~30.
   var RARITY_LEVEL = { common: 1, uncommon: 5, rare: 10, epic: 15 }
@@ -150,8 +125,6 @@ global.RpgWeapon = (function () {
     'kubejs:warrior_sword': 5, 'kubejs:rogue_dagger': 5, 'kubejs:archer_bow': 5, 'kubejs:mage_staff': 5,
     // ── 초보자 공용 나무검 — 공용 · 필요 레벨 Lv.0 (제한 없음) ──
     'kubejs:novice_wooden_sword': 0,
-    // ── 균사체 포자 군주 보상 (전설 등급 = Lv.15) ──
-    'kubejs:mycelia_halberd': 15,
     // ── 바닐라 (공용 기본 검 6종 제외) — RpgGearStats_Shared 의 VANILLA_WEAPON_REQ_LEVEL 과 같은 값 ──
     'minecraft:mace': 10, 'minecraft:trident': 12, 'minecraft:crossbow': 5,
   }

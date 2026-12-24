@@ -25,7 +25,7 @@
 //
 // ── 플레이어 민첩·공격속도(ATTACK_SPEED) 보정 ─────────────────────
 //   · 비율 = 플레이어 ATTACK_SPEED 속성 총합 ÷ (4.0 + 손에 든 활 고유 공격속도 몫(spd − 4))
-//       바닐라 활은 ÷ 4.0, 커스텀 활 8종(RpgCustomWeapons_Shared_v1.js 공격속도 spd 0.25~0.30)은 ÷ spd.
+//       바닐라 활·궁수 기본 활(archer_bow)은 ÷ 4.0 (2026-12-24 구형 2D 커스텀 활 8종 삭제).
 //       (4 + spd − 4) × 민첩배율 = spd × 민첩배율 이므로, 활 고유 몫을 나누면 민첩(raks:rpg_agi_atk, OP_MULT_BASE)만 남는다.
 //   · 비율은 0.60 ~ 1.80 으로 제한(둔화로 아무리 느려도, 가속으로 아무리 빨라도).
 //   · 간격 = round(기본 간격 ÷ 비율) → 260 ~ 750ms 로 다시 제한.
@@ -50,23 +50,8 @@ global.RpgBowSpeed = (function () {
     { id: 'minecraft:bow', name: '활', tier: '표준', tierLabel: '표준 활', rarity: '', atk: 0, spd: 0, baseMs: 500,
       note: '바닐라 활 — 균형 잡힌 표준 연사' },
     { id: 'kubejs:archer_bow', name: '궁수 활', tier: '표준', tierLabel: '표준 활', rarity: 'uncommon', atk: 0, spd: 0, baseMs: 500,
-      note: '궁수 기본 활(금빛 엘프 장궁) — 바닐라 활과 같은 표준 연사' },
-    { id: 'kubejs:breeze_bow', name: '서풍의 활', tier: '속사', tierLabel: '속사 단궁', rarity: 'common', atk: 4.2, spd: 0.25, baseMs: 400,
-      note: '서풍처럼 가볍고 빠른 단궁' },
-    { id: 'kubejs:forest_bow', name: '수풀 사냥꾼의 활', tier: '표준', tierLabel: '표준 활', rarity: 'common', atk: 4.6, spd: 0.25, baseMs: 520,
-      note: '숲 사냥꾼의 균형 잡힌 활' },
-    { id: 'kubejs:tide_bow', name: '파도울림 활', tier: '표준', tierLabel: '표준 활', rarity: 'uncommon', atk: 5.4, spd: 0.25, baseMs: 510,
-      note: '파도처럼 고른 리듬의 활' },
-    { id: 'kubejs:ember_bow', name: '불꽃깃 활', tier: '속사', tierLabel: '속사 단궁', rarity: 'uncommon', atk: 5.8, spd: 0.25, baseMs: 450,
-      note: '불씨가 튀듯 빠르게 쏘는 활' },
-    { id: 'kubejs:thunder_bow', name: '뇌전의 활', tier: '속사', tierLabel: '속사 단궁', rarity: 'uncommon', atk: 6.0, spd: 0.25, baseMs: 440,
-      note: '번개처럼 연달아 쏘는 활' },
-    { id: 'kubejs:frost_bow', name: '서리 결정궁', tier: '장궁', tierLabel: '장궁', rarity: 'rare', atk: 6.8, spd: 0.25, baseMs: 590,
-      note: '묵직한 서리 결정 장궁' },
-    { id: 'kubejs:windcaller_bow', name: '천공의 바람궁', tier: '장궁', tierLabel: '장궁', rarity: 'rare', atk: 7.4, spd: 0.28, baseMs: 620,
-      note: '천공의 바람을 모으는 장궁' },
-    { id: 'kubejs:amos_bow', name: '아모스의 황혼궁', tier: '장궁', tierLabel: '장궁', rarity: 'epic', atk: 8.0, spd: 0.30, baseMs: 660,
-      note: '황혼의 별빛을 머금은 전설의 장궁 — 가장 묵직한 한 발' }
+      note: '궁수 기본 활(3D 모델) — 바닐라 활과 같은 표준 연사' }
+    // 2026-12-24 구형 2D 커스텀 활 8종 삭제 — 표에 남는 커스텀 활은 archer_bow 하나다.
   ]
   // BowItem 을 상속한 다른 모드 활(표 밖 · 기본 500ms). instanceof 가 안 되는 환경의 폴백용 ID 목록.
   var EXTRA_BOW_IDS = []

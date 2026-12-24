@@ -83,26 +83,11 @@
     TALISMAN: 7, CHARM: 8, FAN: 9, BEADS: 10, BELL: 11, BOW: 12, HALBERD: 13
   }
 
-  // 커스텀 RPG 무기 49종 + 직업 기본 5종 (RpgCustomWeapons_Shared_v1.js kind 표와 1:1 — QA 대조)
+  // 커스텀 RPG 무기 — 2026-12-24 구형 2D 무기 49종 · shaman_talisman · mycelia_halberd 삭제.
+  //   남는 3D 무기 5종만 둔다(archer_bow 12 는 cmStyleOfTheme 의 job=archer 에서 판별).
   var CUSTOM_STYLE = {
-    'kubejs:breeze_dagger': 3, 'kubejs:dawn_dagger': 3, 'kubejs:frost_dagger': 3, 'kubejs:gale_twin_dagger': 3,
-    'kubejs:ember_dagger': 3, 'kubejs:tide_dagger': 3, 'kubejs:bloom_dagger': 3, 'kubejs:thunder_dagger': 3,
-    'kubejs:moonlit_dagger': 3, 'kubejs:abyss_dagger': 3, 'kubejs:kagura_dagger': 3, 'kubejs:celestial_dagger': 3,
-    'kubejs:breeze_bow': 12, 'kubejs:forest_bow': 12, 'kubejs:tide_bow': 12, 'kubejs:ember_bow': 12,
-    'kubejs:thunder_bow': 12, 'kubejs:frost_bow': 12, 'kubejs:windcaller_bow': 12, 'kubejs:amos_bow': 12,
-    'kubejs:breeze_staff': 5, 'kubejs:ember_staff': 5, 'kubejs:frost_staff': 5, 'kubejs:tide_staff': 5,
-    'kubejs:bloom_staff': 5, 'kubejs:thunder_staff': 5, 'kubejs:geo_staff': 5, 'kubejs:abyss_staff': 5,
-    'kubejs:kagura_staff': 5, 'kubejs:skyward_atlas': 6,
-    'kubejs:cheongpung_talisman': 7, 'kubejs:eumyang_talisman': 7, 'kubejs:baekho_talisman': 7,
-    'kubejs:taegeuk_sword': 7, 'kubejs:cheonji_talisman': 7,
-    'kubejs:jinyeon_talisman': 8, 'kubejs:hwayeom_talisman': 8, 'kubejs:hyeonmu_talisman': 8,
-    'kubejs:reed_fan': 9, 'kubejs:pungnyeong_fan': 9, 'kubejs:byeokryeok_fan': 9, 'kubejs:seonnyeo_fan': 9,
-    'kubejs:suho_beads': 10, 'kubejs:banya_beads': 10,
-    'kubejs:moon_bell': 11,
-    'kubejs:cheongryong_rod': 5, 'kubejs:juhak_rod': 5, 'kubejs:cheonpung_gohei': 5, 'kubejs:yeouiju_staff': 5,
     'kubejs:warrior_sword': 1, 'kubejs:rogue_dagger': 3, 'kubejs:mage_staff': 5,
-    'kubejs:novice_wooden_sword': 1,
-    'kubejs:shaman_talisman': 7, 'kubejs:mycelia_halberd': 13
+    'kubejs:novice_wooden_sword': 1
   }
   var VANILLA_STYLE = {
     'minecraft:wooden_sword': 1, 'minecraft:stone_sword': 1, 'minecraft:iron_sword': 1,

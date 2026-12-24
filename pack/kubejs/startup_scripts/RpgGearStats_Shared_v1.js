@@ -146,13 +146,13 @@ global.RpgGearStats = (function () {
   //   아이템 바닐라 속성 총합도 이 값으로 맞춘다(attackDamageBaseline = 값 − 3).
   //   · 전사 검: 바닐라 4 → RRPG 3.4 (1 + (4−1)×0.8)
   //   · 도적 단검: 바닐라 3 → RRPG 2.6 (1 + (3−1)×0.8)
-  //   · 법사 지팡이 · 도사 부적검: 기본 아이템(공격 모디파이어 없음) = 1.0
+  //   · 법사 지팡이: 기본 아이템(공격 모디파이어 없음) = 1.0
   //   표에 두어 클라 툴팁이 속성 측정 실패로 1.0 을 보여 주던 어긋남을 막는다.
+  //   ※ 2026-12-24 구형 2D 무기 삭제 — shaman_talisman(옛 도사 부적검) · mycelia_halberd(균사왕 도끼창) 항목 제거.
   var JOB_WEAPON_ATK = {
     'kubejs:warrior_sword': 3.4,
     'kubejs:rogue_dagger': 2.6,
     'kubejs:mage_staff': 1.0,
-    'kubejs:shaman_talisman': 1.0,
     // 2026-12-24 궁수 기본 활(kubejs:archer_bow) — 근접 몫은 바닐라 활과 같은 1.0,
     //   원거리 기본치는 아래 RANGED_BASE 2.0 (바닐라 활과 동일)
     'kubejs:archer_bow': 1.0
@@ -168,14 +168,11 @@ global.RpgGearStats = (function () {
 
   // 직업 Lv.1 기본 무기의 공격 속도(총합 · 플레이어 기본 4 포함)
   //   2026-12-24 공격 속도 밸런스: 무기군별 목표 구간(회/초)에 맞춰 조정 — 아래 ATTACK_CLASS_BANDS
-  //     전사 검(대검) 0.9회/초(1150ms) · 도적 단검(단검/쌍도) 2.2(500ms) · 법사 지팡이 1.4(750ms) · 도사 부적검(한손검) 1.6(650ms)
+  //     전사 검(대검) 0.9회/초(1150ms) · 도적 단검(단검/쌍도) 2.2(500ms) · 법사 지팡이 1.4(750ms)
   var JOB_WEAPON_SPEED = {
     'kubejs:warrior_sword': 0.9,
     'kubejs:rogue_dagger': 2.2,
     'kubejs:mage_staff': 1.4,
-    'kubejs:shaman_talisman': 1.6,
-    // 보스 보상 도끼창(창/도끼창 1.2~1.4회/초 · RpgBossSpore_Shared 의 spd 1.25 와 같은 값) — 병합 전에도 표에서 읽히게
-    'kubejs:mycelia_halberd': 1.25,
     // 궁수 기본 활 — RRPG 연사 간격은 RpgBowSpeed 표(500ms · 표준 활)가 정한다. 여기 값은 바닐라 활과 같은 4.0
     'kubejs:archer_bow': 4.0
   }
@@ -226,8 +223,7 @@ global.RpgGearStats = (function () {
     if (!id) return ''
     if (id === 'kubejs:warrior_sword') return 'greatsword'
     if (id === 'kubejs:rogue_dagger') return 'dagger'
-    if (id === 'kubejs:mage_staff' || id === 'kubejs:shaman_talisman') return (id === 'kubejs:mage_staff') ? 'staff' : 'sword'
-    if (id === 'kubejs:mycelia_halberd') return 'spear'
+    if (id === 'kubejs:mage_staff') return 'staff'
     if (id === 'kubejs:novice_wooden_sword') return 'sword'
     if (id === 'minecraft:mace') return 'mace'
     if (id === 'minecraft:trident') return 'spear'

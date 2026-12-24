@@ -8,7 +8,9 @@
 //   '원' 지갑(global.RaksWallet)만 그대로 공유한다.
 //
 //   · 무기상인(weapon)  : RRPG 직업 전용 무기만 — 직업 탭(전체/전사/도적/궁수/법사) · 필요 레벨 오름차순
-//                         RpgCustomWeapons 49종 + 직업 Lv.1 기본 무기 5종 + 균사왕의 도끼창 + 바닐라 직업 무기 4종
+//                         직업 기본 무기 4종 + 바닐라 직업 무기 4종
+//                         ※ 2026-12-24 구형 2D 무기 완전 삭제: RpgCustomWeapons 49종 · 옛 도사 부적검 ·
+//                           균사왕의 도끼창 판매 항목 제거. 남는 커스텀 무기는 3D 무기 5종(초보자의 나무검은 지급 전용).
 //   · 갑옷상인(armor)   : RRPG 직업 전용 방어구만 16종 — 직업 탭 + 부위 필터(투구/갑옷/바지/신발)
 //   · 잡화상인(general) : RRPG 포션 8종 + 초기화권 4종 — 기존 가격 그대로 (수량 1/5/10 구매)
 //
@@ -16,7 +18,6 @@
 //
 // ── 가격표 (원 · 임시 가격) ─────────────────────────────────────────
 //   무기: 필요 레벨 기준  Lv.1 10,000 · Lv.5 45,000 · Lv.10 150,000 · Lv.12 220,000 · Lv.15 500,000
-//         (예외) 균사왕의 도끼창 600,000
 //   갑옷: 부위 방어력 기준  1 → 18,000 · 2 → 30,000 · 3 → 48,000
 //   포션: 기존 상점 가격 그대로  120 / 320 / 800 / 650
 //   초기화권: 기존 가격 그대로  120,000 / 50,000 / 50,000 / 80,000
@@ -68,8 +69,8 @@ global.RpgShop = (function () {
 
   // ── 가격표 (임시 가격 · 원) ───────────────────────────────────────
   var WEAPON_PRICE_BY_LEVEL = { '1': 10000, '5': 45000, '10': 150000, '12': 220000, '15': 500000 }
+  // 아이템별 별도 가격 예외 표 — 2026-12-24 구형 2D 무기 삭제로 현재 비어 있다(필요 레벨 기준 가격을 쓴다).
   var WEAPON_PRICE = {
-    'kubejs:mycelia_halberd': 600000   // 보스 보상 전설 도끼창 — 별도 가격
   }
   var ARMOR_PRICE_BY_DEF = { '1': 18000, '2': 30000, '3': 48000 }
   var POTION_PRICE = {
@@ -123,7 +124,7 @@ global.RpgShop = (function () {
     var J = (typeof global !== 'undefined' && global) ? global.RpgJob : null
     var CW = (typeof global !== 'undefined' && global) ? global.RpgCustomWeapons : null
     var i, job, id, lv, price
-    // 1) 직업 Lv.1 기본 무기 (RpgJob)
+    // 1) 직업 기본 무기 (RpgJob) — 2026-12-24 4직업 3D 기본 무기 4종(값은 기존 그대로 둔다)
     if (J && J.JOBS) {
       for (i = 0; i < J.JOBS.length; i++) {
         job = J.JOBS[i]
@@ -140,18 +141,9 @@ global.RpgShop = (function () {
           flavor: '직업 선택 때 한 번 받는 기본 무기. 잃어버리면 상점에서 다시 살 수 있습니다.'
         })
       }
-      // 옛 도사 기본 무기 → 법사 전용
-      var LS = J.LEGACY_SHAMAN
-      if (LS && LS.gear && LS.gear[0]) {
-        addWeapon({
-          shop: 'weapon', id: String(LS.gear[0]), name: String((LS.gearNames && LS.gearNames[0]) || '성직자 부적검'),
-          job: 'mage', jobLabel: '법사', rarity: 'common', reqLevel: 1, atk: 1, spd: 1.6, kind: 'talisman', ranged: false,
-          price: WEAPON_PRICE[String(LS.gear[0])] || WEAPON_PRICE_BY_LEVEL['1'], qtyMax: 1, badge: 'Lv.1',
-          flavor: '옛 도사 직업의 부적검 — 지금은 법사 전용 무기입니다.'
-        })
-      }
     }
-    // 2) 커스텀 RPG 무기 49종 (RpgCustomWeapons) — 등급이 필요 레벨 기준
+    // 2) 커스텀 RPG 무기 표 (RpgCustomWeapons) — 2026-12-24 구형 2D 무기 49종 삭제로 현재 비어 있다.
+    //    (나중에 새 커스텀 무기가 표에 추가되면 등급을 필요 레벨로 자동 판매한다.)
     if (CW && CW.WEAPONS) {
       for (i = 0; i < CW.WEAPONS.length; i++) {
         var w = CW.WEAPONS[i]
@@ -168,13 +160,7 @@ global.RpgShop = (function () {
         })
       }
     }
-    // 3) 균사왕의 도끼창 — 전사 전설 보스 무기
-    addWeapon({
-      shop: 'weapon', id: 'kubejs:mycelia_halberd', name: '균사왕의 도끼창', job: 'warrior', jobLabel: '전사',
-      rarity: 'epic', reqLevel: 15, atk: 9.2, spd: 1.25, kind: 'halberd', ranged: false,
-      price: WEAPON_PRICE['kubejs:mycelia_halberd'], qtyMax: 1, badge: 'Lv.15',
-      flavor: '15% 확률로 독 I 4초 · 균사체 포자 군주가 남긴 전설의 도끼창.'
-    })
+    // 3) (삭제됨) 균사왕의 도끼창 — 2026-12-24 구형 2D 무기 완전 삭제로 보스 보상·판매 항목 제거.
     // 4) 바닐라 직업 무기 4종 (RpgWeapon 직업 전용 분류표)
     addWeapon({
       shop: 'weapon', id: 'minecraft:mace', name: '철퇴', job: 'warrior', jobLabel: '전사',
