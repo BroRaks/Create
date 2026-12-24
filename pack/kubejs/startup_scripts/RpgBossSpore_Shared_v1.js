@@ -268,7 +268,6 @@ global.RpgBossSpore = (function () {
           { id: 'kubejs:magic_crystal', name: '마력 결정', min: 1, max: 1, chance: 0.35 },
           { id: 'kubejs:luck_gem', name: '성공률 보석', min: 1, max: 1, chance: 0.20 },
           { id: 'kubejs:protect_stone', name: '파괴 방지석', min: 1, max: 1, chance: 0.05 },
-          { id: 'kubejs:mycelia_halberd', name: '균사왕의 도끼창', min: 1, max: 1, chance: 0.08 },
           { id: 'kubejs:ring_spore_lord', name: '포자군주의 인장', min: 1, max: 1, chance: 0.06 },
           { id: 'kubejs:necklace_mycelia', name: '균사핵 목걸이', min: 1, max: 1, chance: 0.10 }
         ]
