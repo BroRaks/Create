@@ -94,9 +94,20 @@
   var TEX = {
     icons: 'kubejs:textures/gui/life_parchment/icons.png',
     widgets: 'kubejs:textures/gui/life_parchment/widgets.png',
-    frame: 'kubejs:textures/gui/life_parchment/frame.png'
+    frame: 'kubejs:textures/gui/life_parchment/frame.png',
+    skillIcons: 'kubejs:textures/gui/rrpg_hud/icons_skills.png'
   }
-  var TEX_SIZE = { icons: [384, 240], widgets: [256, 128], frame: [256, 256] }
+  var TEX_SIZE = { icons: [384, 240], widgets: [256, 128], frame: [256, 256], skillIcons: [384, 192] }
+  // 25종 스킬 아이콘 아틀라스(rrpg_hud/icons_skills.png — 48px 셀) — HUD 와 같은 baseId → [열, 행]
+  var SK_ICON_UV = {
+    shield_rush: [0, 0], whirl_slash: [1, 0], backstab: [2, 0], shadow_step: [3, 0],
+    pierce_shot: [4, 0], multi_shot: [5, 0], fireball: [6, 0], lightning: [7, 0],
+    heal_field: [0, 1], barrier: [1, 1], earth_shatter: [2, 1], iron_roar: [3, 1],
+    lava_cleave: [4, 1], venom_flurry: [5, 1], smoke_veil: [6, 1], abyss_exec: [7, 1],
+    gale_rain: [0, 2], vine_snare: [1, 2], star_meteor: [2, 2], frost_lance: [3, 2],
+    meteor_fall: [4, 2], thunder_storm: [5, 2], pure_talisman: [6, 2], spirit_totem: [7, 2],
+    immortal_palace: [0, 3]
+  }
   var N9 = {
     win: [0, 0, 12, 16],
     card: [44, 0, 8, 8],
@@ -209,6 +220,16 @@
     if (!reg) return false
     var s = size || 16
     return txBlit(g, 'icons', x, y, s, s, reg[0], reg[1], ICON_CELL, ICON_CELL)
+  }
+  // 스킬 아이콘 — baseId 별 아이콘 아틀라스(실패 시 기본 skill 글리프로 폴백)
+  function txSkillIcon(g, sk, x, y, size) {
+    var s = size || 16
+    var key = (sk && sk.baseId) ? String(sk.baseId) : ''
+    var uv = key ? SK_ICON_UV[key] : null
+    if (uv) {
+      if (txBlit(g, 'skillIcons', x, y, s, s, uv[0] * 48, uv[1] * 48, 48, 48)) return true
+    }
+    return txIcon(g, 'skill', x, y, s)
   }
 
   // ══════════════════════════════════════════════════════════════
@@ -433,9 +454,13 @@
   var resetNoticeUntil = 0
   var cfgLoaded = false
   var cfgWarned = false
-  // 보기 상태 — 고른 트리(전직 트리 id 또는 '' = 기본 직업 트리) · 고른 티어(해금 레벨) · ''
+  // 보기 상태 — 고른 트리(2차 스킬 트리 id 또는 '' = 1차 직업 트리)
   var viewTree = ''
-  var viewTier = 0
+  // 슬롯 장착 피커 — 0 = 닫힘 · 1~5 = 그 슬롯에 장착할 스킬을 고르는 팝업
+  var pickerSlot = 0
+  // 이번 프레임에 마우스가 올라간 스킬 타일(호버 툴팁용) — 그리기 시작 때 비운다
+  var hoverSkill = null
+  var hoverAnchor = null
 
   function slotIndex(slot) {
     var n = Math.floor(Number(slot) || 0)
@@ -713,18 +738,18 @@
   }
   function dockRect(i) { return { x: 0, y: dockRectY(i), w: TAB_W, h: TAB_H } }
 
-  // 본문 좌표 — 왼쪽: 직업 띠 · 트리 탭 · 티어 탭 · 스킬 카드 4장 / 오른쪽: SP · 단축키 5칸 · 버튼
-  var BX = 60, BY = 46, BW = 534, BH = 246
-  var LX = 68, LW = 300
-  var RX = 376, RW = 210
-  var JOB_Y = 50, JOB_H = 24
-  var TREE_TAB_Y = 77, TREE_TAB_H = 13, TREE_TAB_W = 98, TREE_TAB_GAP = 4
-  var TIER_TAB_Y = 93, TIER_TAB_H = 13, TIER_TAB_W = 69, TIER_TAB_GAP = 3
-  var CARD_Y0 = 110, CARD_H = 40, CARD_GAP = 3
-  var SP_Y = 50, SP_H = 26
-  var SLOT_Y0 = 80, SLOT_H = 26, SLOT_GAP = 2
-  var BTN_Y = 224, BTN_H = 20
-  var RESET_Y = 248, RESET_H = 18
+  // 본문 좌표 — 왼쪽: 직업 띠 · [1차 스킬] [2차 스킬] 탭 · 스킬 트리 격자(Lv.행 × 4칸) / 오른쪽: SP · 단축키 5칸 · 버튼
+  var BX = 60, BY = 44, BW = 534, BH = 250
+  var LX = 68, LW = 302
+  var RX = 378, RW = 210
+  var JOB_Y = 48, JOB_H = 26
+  var TREE_TAB_Y = 77, TREE_TAB_H = 13, TREE_TAB_W = 104, TREE_TAB_GAP = 4
+  // 스킬 트리 격자 — 왼쪽 행 라벨(Lv.1 등) + 오른쪽 스킬 타일 4칸
+  var GRID_Y = 93, GRID_BOTTOM = 290, GRID_X = 94, LABEL_W = 24, TILE_W = 66, TILE_GAP = 3, ROW_GAP = 3
+  var SP_Y = 48, SP_H = 30
+  var SLOT_Y0 = 92, SLOT_H = 26, SLOT_GAP = 2
+  var BTN_Y = 233, BTN_H = 18
+  var RESET_Y = 254, RESET_H = 16
 
   // ══════════════════════════════════════════════════════════════
   // 7. 데이터 — 런타임에 실제 스크립트 표를 새로 읽는다
@@ -820,6 +845,17 @@
     if (Number(eff.reduce) > 0) return '받는 피해 -' + Math.round(Number(eff.reduce) * 100) + '% · ' + Math.round((Number(eff.durationTicks) || 0) / 20) + '초'
     if (Number(skill.coef) > 0 && isFinite(v) && v > 0) return '예상 피해 ' + v.toFixed(1)
     return ''
+  }
+  // 레벨 lv 하나의 효과 값만 짧게 (툴팁 '현재 Lv.2 · 피해 115%')
+  function effectValueText(sk, lv) {
+    if (!sk) return ''
+    var eff = atLevelOf(sk, lv)
+    if (Number(sk.coef) > 0) return '피해 ' + Math.round(Number(eff.coef) * 100) + '%'
+    var dur = Number(eff.durationTicks) || 0
+    if (dur > 0) return '지속 ' + (dur / 20).toFixed(1) + '초'
+    if (Number(sk.reduce) > 0) return '받는 피해 -' + Math.round(Number(eff.reduce) * 100) + '%'
+    if (Number(sk.ambushCoef) > 0) return '암습 +' + Math.round(Number(eff.ambushCoef) * 100) + '%'
+    return 'Lv.' + lv + ' 효과 강화'
   }
   // 레벨 lv 의 계수/지속을 'Lv.1 → Lv.2' 비교 문장으로 (미리보기 초록 글자)
   function previewText(sk, baseLv, lv) {
@@ -943,6 +979,27 @@
     }
     return []
   }
+  function skillsOfTree(tid) {
+    var S = rpgSkill()
+    if (S && typeof S.skillsOfTree === 'function') {
+      try { return S.skillsOfTree(tid) || [] } catch (e0) {}
+    }
+    return []
+  }
+  // 지금 직업·전직으로 쓸 수 있는 트리에서 배운(투자 Lv.1+) 스킬 전부 — 장착 피커 목록
+  function ownedSkillList(st) {
+    var s = st || rpgState()
+    var out = []
+    if (!s) return out
+    var ids = accessibleTreeIds(s)
+    for (var i = 0; i < ids.length; i++) {
+      var list = skillsOfTree(ids[i])
+      for (var k = 0; k < list.length; k++) {
+        if (isOwned(list[k].id)) out.push(list[k])
+      }
+    }
+    return out
+  }
   function skillName(id) {
     var sk = skillById(id)
     return sk ? String(sk.name || id) : String(id || '')
@@ -954,23 +1011,30 @@
     if (want && ids.indexOf(want) >= 0) return want
     return ids.length ? ids[0] : ''
   }
-  function defaultTierIndex(tid, st) {
-    var tiers = treeTiers(tid)
-    var s = st || rpgState()
-    var lv = s ? Math.max(1, Math.floor(Number(s.level) || 1)) : 1
-    var idx = 0
-    for (var i = 0; i < tiers.length; i++) {
-      if (lv >= Number(tiers[i])) idx = i
+  // 긴 문장을 폭에 맞춰 여러 줄로 나눈다 (공백 우선 줄바꿈)
+  function wrapLines(font, text, maxW) {
+    var s = String(text === undefined || text === null ? '' : text)
+    var lines = []
+    var cur = ''
+    for (var i = 0; i < s.length; i++) {
+      var ch = s.charAt(i)
+      if (ch === '\n') { if (cur) lines.push(cur); cur = ''; continue }
+      var test = cur + ch
+      if (strW(font, test) > maxW && cur.length > 0) {
+        var sp = cur.lastIndexOf(' ')
+        if (sp > 0 && ch !== ' ') {
+          lines.push(cur.substring(0, sp))
+          cur = cur.substring(sp + 1) + ch
+        } else {
+          lines.push(cur)
+          cur = (ch === ' ' ? '' : ch)
+        }
+      } else {
+        cur = test
+      }
     }
-    return idx
-  }
-  function currentTierLv(tid, st) {
-    var tiers = treeTiers(tid)
-    if (!tiers.length) return 0
-    var idx = Math.floor(Number(viewTier) || 0)
-    if (idx < 0) idx = defaultTierIndex(tid, st)
-    if (idx >= tiers.length) idx = tiers.length - 1
-    return Number(tiers[idx]) || 1
+    if (cur.length > 0) lines.push(cur)
+    return lines
   }
 
   // ── 투자 조작 (미리 찍기) ────────────────────────────────────────
@@ -1187,12 +1251,11 @@
     var job = (st && st.job) ? rpgJob(st.job) : null
     var level = st ? (Number(st.level) || 1) : 1
     var title = job ? job.label : '직업 없음'
-    drawTextScaled(g, font, title, x + 27, y + 3, 1.15, JC.ink, false)
+    drawTextScaled(g, font, title, x + 27, y + 2, 1.15, JC.ink, false)
     var tw = strW(font, title) * 1.15
     var lvTxt = 'Lv.' + level
-    drawStr(g, font, lvTxt, Math.round(x + 27 + tw + 6), y + 7, JC.sageDeep, false)
-    var manaTxt = ''
-    if (st && st.manaMax > 0) manaTxt = '마나 ' + Math.floor(Number(st.mana) || 0) + ' / ' + Math.floor(Number(st.manaMax) || 0)
+    var lvX = Math.round(x + 27 + tw + 5)
+    drawStr(g, font, lvTxt, lvX, y + 5, JC.sageDeep, false)
     // 전직 배지 — 고른 전직 이름 또는 '전직 전'
     var advLabel = ''
     try {
@@ -1204,79 +1267,61 @@
     } catch (eA) {}
     var badge = advLabel ? ('전직: ' + advLabel) : '전직 전'
     var bw = strW(font, badge) + 12
-    var bx = x + w - bw - 5
-    if (manaTxt) {
-      var mx1 = Math.round(x + 27 + tw + 6) + strW(font, lvTxt) + 8
-      var mroom = bx - mx1 - 4
-      if (mroom > 34) drawStr(g, font, fit(font, manaTxt, mroom), mx1, y + 7, JC.inkSoft, false)
-    }
+    var bx = x + w - bw - 4
     var bg = advLabel ? JC.sageDeep : JC.sageDk
     var be = advLabel ? JC.sageDk : JC.edge
-    roundRect(g, bx, y + 4, bw, 14, 3, bg, be)
-    drawCenterStr(g, font, badge, bx + bw / 2, y + 7, JC.cream, false)
-    // 패시브 — 배지 왼쪽까지 한 줄로 (넘치면 말줄임)
+    roundRect(g, bx, y + 3, bw, 13, 3, bg, be)
+    drawCenterStr(g, font, badge, bx + bw / 2, y + 6, JC.cream, false)
+    // 마나 — 레벨 오른쪽, 배지 왼쪽까지 (넘치면 말줄임)
+    var manaTxt = ''
+    if (st && st.manaMax > 0) manaTxt = '마나 ' + Math.floor(Number(st.mana) || 0) + ' / ' + Math.floor(Number(st.manaMax) || 0)
+    if (manaTxt) {
+      var mx1 = lvX + strW(font, lvTxt) + 9
+      var mroom = bx - mx1 - 4
+      if (mroom > 34) drawStr(g, font, fit(font, manaTxt, mroom), mx1, y + 5, JC.inkSoft, false)
+    }
+    // 둘째 줄 — 패시브 (배지 왼쪽까지 한 줄, 넘치면 말줄임)
     var sub = job ? ('패시브: ' + job.passive) : '능력치 탭에서 직업을 선택하면 스킬 트리가 열려요'
     var subW = bx - (x + 27) - 6
-    if (subW > 30) drawStr(g, font, fit(font, sub, subW), x + 27, y + 14, JC.inkSoft, false)
+    if (subW > 30) drawStr(g, font, fit(font, sub, subW), x + 27, y + 15, JC.inkSoft, false)
   }
 
+  // [1차 스킬] [2차 스킬] — 2차 스킬은 전직 전이면 '2차 스킬 (Lv.20+ · 보스)' 로 잠김
   function drawTreeTabs(g, font, mx, my, pushClick, st) {
     var ids = accessibleTreeIds(st)
     if (!ids.length) return
-    var defs = []
-    for (var i = 0; i < ids.length; i++) defs.push({ id: ids[i], label: treeLabel(ids[i]) + ' 트리' })
     var advId = (st && st.adv) ? String(st.adv) : ''
-    if (advId && ids.indexOf(advId) < 0) defs.push({ id: advId, label: treeLabel(advId) + ' 트리' })
-    if (!advId && ids.length) defs.push({ id: '__adv_locked', label: '전직 트리 (Lv.20+)' })
+    var defs = []
+    defs.push({ id: ids[0], label: '1차 스킬', locked: false })
+    if (advId && ids.indexOf(advId) >= 0) defs.push({ id: advId, label: '2차 스킬', locked: false })
+    else defs.push({ id: '__adv_locked', label: '2차 스킬 (Lv.20+ · 보스)', locked: true })
     var cur = currentTreeId(st)
     var i2, tx, ty, sel, hov, locked
     for (i2 = 0; i2 < defs.length; i2++) {
       tx = LX + i2 * (TREE_TAB_W + TREE_TAB_GAP)
       ty = TREE_TAB_Y
-      locked = (defs[i2].id === '__adv_locked')
+      locked = !!defs[i2].locked
       sel = !locked && (defs[i2].id === cur)
       hov = !sel && !locked && hit(mx, my, tx, ty, TREE_TAB_W, TREE_TAB_H)
       roundRect(g, tx, ty, TREE_TAB_W, TREE_TAB_H, 3,
         sel ? JC.sage : (locked ? JC.cardHi : (hov ? JC.paper : JC.cardHi)),
         sel ? JC.sageDk : (locked ? JC.lineSoft : JC.line))
       if (sel) fillRect(g, tx + 4, ty + 1, TREE_TAB_W - 8, 1, (0x44FFF9EC | 0))
-      drawFitCenter(g, font, defs[i2].label, tx + TREE_TAB_W / 2, ty + 3, TREE_TAB_W - 6,
-        sel ? JC.cream : (locked ? JC.inkFaint : (hov ? JC.ink : JC.inkSoft)), 0.62)
+      drawFitCenter(g, font, defs[i2].label, tx + TREE_TAB_W / 2, ty + 3, TREE_TAB_W - 8,
+        sel ? JC.cream : (locked ? JC.inkFaint : (hov ? JC.ink : JC.inkSoft)), 0.6)
       if (!sel && !locked && pushClick) pushClick(tx, ty, TREE_TAB_W, TREE_TAB_H, 'tree:' + defs[i2].id)
     }
-    var hint = advId ? (treeLabel(advId) + ' 전직 트리') : '전직(Lv.20+ 보스 처치) 후 전직 전용 트리 개방'
-    drawRightStr(g, font, fit(font, hint, 96), LX + LW, TREE_TAB_Y + 3, JC.inkFaint, false)
-  }
-
-  function drawTierTabs(g, font, mx, my, pushClick, tid, st) {
-    var tiers = treeTiers(tid)
-    var curLv = currentTierLv(tid, st)
-    var i, tx, sel, hov
-    for (i = 0; i < tiers.length; i++) {
-      var tl = Number(tiers[i]) || 1
-      tx = LX + i * (TIER_TAB_W + TIER_TAB_GAP)
-      sel = (tl === curLv)
-      hov = !sel && hit(mx, my, tx, TIER_TAB_Y, TIER_TAB_W, TIER_TAB_H)
-      var list = skillsInTier(tid, tl)
-      var ownedN = 0
-      for (var k = 0; k < list.length; k++) if (invLv(list[k].id) > 0) ownedN++
-      var lv = st ? Math.max(1, Math.floor(Number(st.level) || 1)) : 1
-      var lockedT = lv < tl
-      var lbl = 'Lv.' + tl + '  ' + ownedN + '/' + list.length
-      roundRect(g, tx, TIER_TAB_Y, TIER_TAB_W, TIER_TAB_H, 3,
-        sel ? JC.sage : (hov ? JC.paper : JC.cardHi), sel ? JC.sageDk : (lockedT ? JC.lineSoft : JC.line))
-      drawCenterStr(g, font, lbl, tx + TIER_TAB_W / 2, TIER_TAB_Y + 3,
-        sel ? JC.cream : (lockedT ? JC.inkFaint : (hov ? JC.ink : JC.inkSoft)), false)
-      if (!sel && pushClick) pushClick(tx, TIER_TAB_Y, TIER_TAB_W, TIER_TAB_H, 'tier:' + tl)
+    if (advId) {
+      var hintW = LW - (defs.length * TREE_TAB_W + (defs.length - 1) * TREE_TAB_GAP) - 6
+      if (hintW > 30) drawRightStr(g, font, fit(font, treeLabel(advId) + ' 2차 스킬', hintW), LX + LW, TREE_TAB_Y + 3, JC.inkFaint, false)
     }
   }
 
-  // 스킬 카드 1장 (300×40) — [+]/[−] 미리 찍기 · 초록색 변화량 · 보유 스킬 슬롯 [1]~[5] 장착
-  function drawSkillCard(g, font, mx, my, pushClick, st, sk, idx, topY) {
-    var x = LX, y = topY, w = LW, h = CARD_H
+  // 스킬 타일 — [큰 아이콘] + [짧은 이름] + [작은 레벨 배지] + [−] [+]
+  //   설명 · 쿨타임 · 마나 · 계수/피해 · 다음 레벨 미리보기는 마우스를 올렸을 때만 툴팁으로 보여 준다.
+  function drawSkillTile(g, font, mx, my, pushClick, st, sk, x, y, w, h) {
     if (!sk) {
-      roundRect(g, x, y, w, h, 4, JC.card, JC.line)
-      drawStr(g, font, '스킬 정보를 찾지 못했어요', x + 12, y + 14, JC.inkFaint, false)
+      roundRect(g, x, y, w, h, 4, JC.card, JC.lineSoft)
       return
     }
     var id = String(sk.id)
@@ -1285,68 +1330,85 @@
     var baseLv = invLv(id)
     var curLv = lvOf(id)
     var changed = curLv !== baseLv
-    var owned = baseLv >= 1
-    roundRect(g, x, y, w, h, 4, changed ? JC.sel : JC.card, changed ? JC.sage : JC.line)
-    fillRect(g, x + 5, y + 1, w - 10, 1, JC.hiLine)
-    // 아이콘 상자
-    roundRect(g, x + 6, y + 9, 20, 20, 3, unlocked ? JC.paper : JC.cardHi, unlocked ? JC.sage : JC.lineSoft)
-    if (!txIcon(g, 'skill', x + 9, y + 12, 14)) fillRect(g, x + 12, y + 15, 8, 8, JC.sage)
-    // 이름 + 해금/레벨 배지
-    drawTextScaled(g, font, String(sk.name || ''), x + 30, y + 3, 1.05, unlocked ? JC.ink : JC.inkFaint, false)
+    var slotted = 0
+    try { slotted = ST.slotOfSkill ? Number(ST.slotOfSkill(id)) || 0 : 0 } catch (eSl) { slotted = 0 }
+    var hov = hit(mx, my, x, y, w, h)
+    if (hov) { hoverSkill = sk; hoverAnchor = { x: x, y: y, w: w, h: h } }
+    // 타일 전체 클릭 = +1 SP 미리 찍기 ([−]/[+] 버튼보다 먼저 쌓아 버튼이 우선되게 한다)
+    if (pushClick) pushClick(x, y, w, h, 'sk:tile:' + id)
+    roundRect(g, x, y, w, h, 4, changed ? JC.sel : (hov ? JC.cardHi : JC.card),
+      changed ? JC.good : (hov ? JC.sage : (slotted > 0 ? JC.sageDeep : JC.line)))
+    if (changed) boxBorder(g, x + 1, y + 1, w - 2, h - 2, JC.goodHi)
+    fillRect(g, x + 4, y + 1, w - 8, 1, JC.hiLine)
+    // 큰 아이콘 상자
+    var big = h >= 56
+    var ib = big ? 36 : 25
+    var ibx = x + Math.floor((w - ib) / 2)
+    var iby = y + (big ? 3 : 2)
+    roundRect(g, ibx, iby, ib, ib, 4, unlocked ? JC.paper : JC.cardHi, unlocked ? (hov ? JC.sage : JC.sageDk) : JC.lineSoft)
+    var isz = ib - 4
+    if (!txSkillIcon(g, sk, ibx + 2, iby + 2, isz)) fillRect(g, ibx + 5, iby + 5, isz - 6, isz - 6, unlocked ? JC.sage : JC.inkFaint)
     if (!unlocked) {
-      drawRightStr(g, font, 'Lv.' + sk.unlock + ' 잠김', x + w - 6, y + 4, JC.red, false)
-    } else if (changed) {
-      var lvTxt = (baseLv > 0 ? ('Lv.' + baseLv + '→') : 'Lv.') + curLv
-      drawRightStr(g, font, lvTxt + ' / ' + maxSkillLv(), x + w - 6, y + 4, JC.good, false)
-    } else if (baseLv > 0) {
-      drawRightStr(g, font, 'Lv.' + baseLv + ' / ' + maxSkillLv(), x + w - 6, y + 4, JC.sageDeep, false)
-    } else {
-      drawRightStr(g, font, '미투자', x + w - 6, y + 4, JC.inkFaint, false)
+      var lsz = big ? 14 : 11
+      txIcon(g, 'lock', ibx + ib - lsz + 1, iby + ib - lsz + 1, lsz)
     }
-    // 설명 줄 — 효과 요약 + 쿨타임 · 마나
-    var desc = String(sk.effectShort || sk.triggerShort || '') + ' · 쿨 ' + sk.cooldownSec + '초 · ' +
-      (sk.manaCost > 0 ? ('마나 ' + sk.manaCost) : '마나 없음')
-    drawFitLine(g, font, desc, x + 30, y + 15, w - 36, unlocked ? JC.inkSoft : JC.inkFaint, 0.6)
-    // 3번째 줄 — [−] Lv.N [+]  ·  초록색 변화량/다음 레벨 미리보기  ·  슬롯 [1]~[5]
-    var bx = x + 30, by = y + 27, bw = 13, bh = 11
-    var minusOn = unlocked && curLv > baseLv
-    var plusOn = unlocked && curLv < maxSkillLv() && spAvailPreview() >= 1
-    var mHov = minusOn && hit(mx, my, bx, by, bw, bh)
-    roundRect(g, bx, by, bw, bh, 2, minusOn ? (mHov ? JC.paper : JC.cardHi) : JC.card, minusOn ? JC.line : JC.lineSoft)
-    drawCenterStr(g, font, '−', bx + bw / 2, by + 2, minusOn ? (mHov ? JC.ink : JC.inkSoft) : JC.inkFaint, false)
-    if (minusOn && pushClick) pushClick(bx, by, bw, bh, 'sk:minus:' + id)
-    var px = bx + bw + 1
-    var pHov = plusOn && hit(mx, my, px, by, bw, bh)
-    roundRect(g, px, by, bw, bh, 2, plusOn ? (pHov ? JC.sageHi : JC.sage) : JC.card, plusOn ? JC.sageDk : JC.lineSoft)
-    drawCenterStr(g, font, '+', px + bw / 2, by + 2, plusOn ? JC.cream : JC.inkFaint, false)
-    if (plusOn && pushClick) pushClick(px, by, bw, bh, 'sk:plus:' + id)
-    var lvX = px + bw + 3
-    drawStr(g, font, 'Lv.' + curLv, lvX, by + 2, changed ? JC.good : (baseLv > 0 ? JC.ink : JC.inkFaint), false)
-    // 변화량/다음 레벨 미리보기 — 초록색
-    var tipX = lvX + 26
-    var slotsW = 5 * 13 + 2
-    var tipW = x + w - 4 - slotsW - tipX - 2
-    if (unlocked && tipW > 24) {
-      var tip = ''
-      var tipCol = JC.inkFaint
-      if (changed) { tip = previewText(sk, baseLv, curLv); tipCol = JC.good }
-      else if (baseLv === 0) { tip = 'SP 1로 배우기 · ' + previewText(sk, 0, 1); tipCol = JC.inkSoft }
-      else if (baseLv < maxSkillLv()) { tip = '다음 Lv.' + (baseLv + 1) + ' · ' + previewText(sk, baseLv, baseLv + 1); tipCol = JC.inkSoft }
-      else { tip = '최대 레벨'; tipCol = JC.sageDeep }
-      if (tip) drawFitLine(g, font, tip, tipX, by + 2, tipW, tipCol, 0.58)
+    // 장착 중이면 왼쪽 위에 슬롯 번호 배지
+    if (slotted > 0 && unlocked) {
+      roundRect(g, x + 2, y + 2, 11, 11, 2, JC.sage, JC.sageDk)
+      drawCenterStr(g, font, String(slotted), x + 7, y + 4, JC.cream, false)
     }
-    // 슬롯 [1]~[5] — 보유(적용 Lv.1 이상) 스킬만 장착 가능
-    var sx0 = x + w - 4 - slotsW
-    for (var s = 1; s <= ST.SLOT_COUNT; s++) {
-      var sbx = sx0 + (s - 1) * 13
-      var equipped = slotSkill(s) === id
-      var canEq = unlocked && owned
-      var sHov = canEq && hit(mx, my, sbx, by, 12, bh)
-      roundRect(g, sbx, by, 12, bh, 2,
-        equipped ? (sHov ? JC.sageHi : JC.sage) : (canEq ? (sHov ? JC.paper : JC.cardHi) : JC.card),
-        equipped ? JC.sageDk : (canEq ? JC.line : JC.lineSoft))
-      drawCenterStr(g, font, String(s), sbx + 6, by + 2, equipped ? JC.cream : (canEq ? JC.ink : JC.inkFaint), false)
-      if (canEq && pushClick) pushClick(sbx, by, 12, bh, 'sk:equip:' + s + ':' + id)
+    // 짧은 이름
+    var nameY = big ? y + 41 : y + 28
+    drawFitCenter(g, font, String(sk.name || ''), x + w / 2, nameY, w - 6, unlocked ? JC.ink : JC.inkFaint, 0.55)
+    // 아래 줄 — [−] [+] · 레벨 배지
+    var btnH = big ? 12 : 10
+    var btnW = big ? 14 : 11
+    var by = y + h - btnH - 1
+    var canMinus = unlocked && curLv > baseLv
+    var canPlus = unlocked && curLv < maxSkillLv() && spAvailPreview() >= 1
+    var mHov = canMinus && hit(mx, my, x + 3, by, btnW, btnH)
+    roundRect(g, x + 3, by, btnW, btnH, 2, canMinus ? (mHov ? JC.paper : JC.cardHi) : JC.card, canMinus ? JC.line : JC.lineSoft)
+    drawCenterStr(g, font, '−', x + 3 + btnW / 2, by + (big ? 2 : 1), canMinus ? (mHov ? JC.ink : JC.inkSoft) : JC.inkFaint, false)
+    if (canMinus && pushClick) pushClick(x + 3, by, btnW, btnH, 'sk:minus:' + id)
+    var px = x + 3 + btnW + 1
+    var pHov = canPlus && hit(mx, my, px, by, btnW, btnH)
+    roundRect(g, px, by, btnW, btnH, 2, canPlus ? (pHov ? JC.sageHi : JC.sage) : JC.card, canPlus ? JC.sageDk : JC.lineSoft)
+    drawCenterStr(g, font, '+', px + btnW / 2, by + (big ? 2 : 1), canPlus ? JC.cream : JC.inkFaint, false)
+    if (canPlus && pushClick) pushClick(px, by, btnW, btnH, 'sk:plus:' + id)
+    var badge = ''
+    var bcol = JC.inkFaint
+    if (!unlocked) { badge = 'Lv.' + sk.unlock + ' 잠김'; bcol = JC.red }
+    else if (changed) { badge = 'Lv.' + baseLv + '→' + curLv; bcol = JC.good }
+    else if (baseLv > 0) { badge = 'Lv.' + baseLv + '/' + maxSkillLv(); bcol = JC.sageDeep }
+    else { badge = '미투자'; bcol = JC.inkFaint }
+    var badgeW = big ? 30 : 34
+    drawFitCenter(g, font, badge, x + w - 3 - badgeW / 2, by + (big ? 3 : 2), badgeW, bcol, 0.55)
+  }
+
+  // 스킬 트리 격자 — 한 화면에 트리 전체: Lv.1 / Lv.5 / Lv.10 / Lv.15 행 (2차 스킬은 Lv.20 / Lv.30)
+  function drawTreeGrid(g, font, mx, my, pushClick, st, tid) {
+    var tiers = treeTiers(tid)
+    var n = tiers.length
+    if (!n) return
+    var avail = GRID_BOTTOM - GRID_Y
+    var rowH = Math.floor((avail - ROW_GAP * (n - 1)) / n)
+    if (rowH > 72) rowH = 72
+    var total = rowH * n + ROW_GAP * (n - 1)
+    var top0 = GRID_Y + Math.floor((avail - total) / 2)
+    var level = st ? Math.max(1, Math.floor(Number(st.level) || 1)) : 1
+    var r, c
+    for (r = 0; r < n; r++) {
+      var tl = Number(tiers[r]) || 1
+      var ry = top0 + r * (rowH + ROW_GAP)
+      var lockedRow = level < tl
+      var ly = ry + Math.floor(rowH / 2) - 8
+      roundRect(g, LX, ly, LABEL_W, 16, 3, lockedRow ? JC.cardHi : JC.card, lockedRow ? JC.lineSoft : JC.line)
+      drawFitCenter(g, font, 'Lv.' + tl, LX + LABEL_W / 2, ly + 4, LABEL_W - 4, lockedRow ? JC.inkFaint : JC.inkSoft, 0.58)
+      var list = skillsInTier(tid, tl)
+      for (c = 0; c < 4; c++) {
+        var tx = GRID_X + c * (TILE_W + TILE_GAP)
+        drawSkillTile(g, font, mx, my, pushClick, st, list.length > c ? list[c] : null, tx, ry, TILE_W, rowH)
+      }
     }
   }
 
@@ -1359,11 +1421,11 @@
     var avail = spAvailPreview(st)
     var delta = pendingSpDelta()
     var availCol = (avail <= 0 && pendingCount() > 0) ? JC.red : JC.good
-    drawStr(g, font, 'SP', x + 7, y + 4, JC.inkFaint, false)
-    drawTextScaled(g, font, String(avail), x + 24, y + 2, 1.25, availCol, false)
-    var aw = strW(font, String(avail)) * 1.25
-    drawStr(g, font, '/ ' + total + ' 사용 가능', Math.round(x + 24 + aw + 3), y + 5, JC.inkSoft, false)
-    drawRightStr(g, font, '투자 ' + spInvestedPreview(), x + w - 6, y + 5, JC.inkSoft, false)
+    drawStr(g, font, 'SP', x + 8, y + 6, JC.inkFaint, false)
+    drawTextScaled(g, font, String(avail), x + 25, y + 3, 1.3, availCol, false)
+    var aw = strW(font, String(avail)) * 1.3
+    drawStr(g, font, '/ ' + total + ' 사용 가능', Math.round(x + 25 + aw + 4), y + 6, JC.inkSoft, false)
+    drawRightStr(g, font, '투자 ' + spInvestedPreview(), x + w - 7, y + 6, JC.inkSoft, false)
     var line2 = ''
     var col2 = JC.inkFaint
     if (delta !== 0) {
@@ -1376,20 +1438,34 @@
       line2 = '레벨업마다 +1 SP · 스킬당 최대 Lv.' + maxSkillLv()
       col2 = JC.inkFaint
     }
-    drawFitLine(g, font, line2, x + 7, y + 15, w - 14, col2, 0.72)
+    drawFitLine(g, font, line2, x + 8, y + 18, w - 16, col2, 0.72)
   }
 
+  // 단축키 슬롯 1칸 — [슬롯N] [아이콘] [스킬명] [비우기] / [키 라벨] [키 지정] [해제]
+  //   슬롯의 메인 영역(번호·아이콘·이름)을 클릭하면 장착 피커 팝업이 열린다.
   function drawSlotCard(g, font, mx, my, pushClick, st, slot, topY) {
     var x = RX, y = topY, w = RW, h = SLOT_H
     var cap = (captureSlot === slot)
-    roundRect(g, x, y, w, h, 4, cap ? JC.sageWashHi : JC.card, cap ? JC.sage : JC.line)
-    fillRect(g, x + 5, y + 1, w - 10, 1, JC.hiLine)
-    roundRect(g, x + 4, y + 2, 26, 11, 2, JC.sageDeep, JC.sageDk)
-    drawCenterStr(g, font, '슬롯' + slot, x + 4 + 13, y + 4, JC.cream, false)
     var skId = slotSkill(slot)
     var sk = skId ? skillById(skId) : null
-    var nameTxt = sk ? sk.name : (skId ? skId : '빈 칸')
-    drawFitLine(g, font, nameTxt, x + 34, y + 4, 108, sk ? JC.ink : JC.inkFaint, 0.75)
+    var mainHov = !cap && hit(mx, my, x + 2, y + 1, w - 4, 12)
+    roundRect(g, x, y, w, h, 4, cap ? JC.sageWashHi : (mainHov ? JC.cardHi : JC.card), cap ? JC.sage : (mainHov ? JC.sageDeep : JC.line))
+    fillRect(g, x + 5, y + 1, w - 10, 1, JC.hiLine)
+    // 슬롯 번호 배지
+    roundRect(g, x + 4, y + 2, 24, 11, 2, JC.sageDeep, JC.sageDk)
+    drawCenterStr(g, font, '슬롯' + slot, x + 16, y + 4, JC.cream, false)
+    // 스킬 아이콘 (장착 시)
+    var nx = x + 32
+    if (sk) {
+      roundRect(g, x + 31, y + 2, 11, 11, 2, JC.paper, JC.sage)
+      if (!txSkillIcon(g, sk, x + 32, y + 3, 9)) fillRect(g, x + 34, y + 5, 5, 5, JC.sage)
+      nx = x + 45
+    }
+    var nameTxt = sk ? String(sk.name) : (skId ? skId : '빈 칸')
+    var nameMax = w - (nx - x) - (skId ? 36 : 4) - 2
+    drawFitLine(g, font, nameTxt, nx, y + 4, nameMax, sk ? JC.ink : JC.inkFaint, 0.72)
+    // 메인 영역 클릭 → 장착 피커 (비우기 버튼보다 먼저 쌓아 버튼이 우선)
+    if (!cap && pushClick) pushClick(x + 2, y + 1, w - 4, 12, 'sk:pick:' + slot)
     if (skId) {
       var ubx = x + w - 4 - 30, uby = y + 2, ubw = 30, ubh = 11
       var uhov = hit(mx, my, ubx, uby, ubw, ubh)
@@ -1408,8 +1484,7 @@
     var kx = x + 4, ky = y + 14, kw = 46, kh = 11
     roundRect(g, kx, ky, kw, kh, 2, hasKey ? JC.cream : JC.cardHi, hasKey ? JC.line : JC.lineSoft)
     if (hasKey) {
-      var kl = slotKeyLabel(slot)
-      drawFitCenter(g, font, kl, kx + kw / 2, ky + 2, kw - 4, JC.ink, 0.55)
+      drawFitCenter(g, font, slotKeyLabel(slot), kx + kw / 2, ky + 2, kw - 4, JC.ink, 0.55)
     } else {
       drawCenterStr(g, font, '없음', kx + kw / 2, ky + 2, JC.inkFaint, false)
     }
@@ -1423,10 +1498,180 @@
     roundRect(g, cx2, ky, cw, kh, 2, hasKey ? (chov ? JC.cardHi : JC.paper) : JC.cardHi, hasKey ? JC.line : JC.lineSoft)
     drawCenterStr(g, font, '해제', cx2 + cw / 2, ky + 2, hasKey ? JC.ink : JC.inkFaint, false)
     if (hasKey && pushClick) pushClick(cx2, ky, cw, kh, 'sk:keyclear:' + slot)
-    if (sk) drawRightStr(g, font, '쿨 ' + sk.cooldownSec + '초', x + w - 5, y + 16, JC.inkSoft, false)
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  // 9-1. 마우스 호버 툴팁 — 스킬 타일/피커 칸 위에 마우스를 올리면 최상단에 그린다
+  // ══════════════════════════════════════════════════════════════
+  var TT_W = 256
+  function drawSkillTooltip(g, font, sk, st, ax, ay, aw, ah) {
+    if (!sk) return
+    var id = String(sk.id)
+    var level = st ? (Number(st.level) || 1) : 1
+    var unlocked = level >= (Number(sk.unlock) || 1) && treeAccessOf(sk, st)
+    var baseLv = invLv(id)
+    var curLv = lvOf(id)
+    var changed = curLv !== baseLv
+    var maxLv = maxSkillLv()
+    var padX = 9, padY = 8
+    var innerW = TT_W - padX * 2
+    // 전체 설명 — effectLong (반복 꼬리 문구는 뺀다)
+    var desc = String(sk.effectLong || sk.effectShort || sk.triggerLong || '')
+    desc = desc.split(' · 스킬 레벨이 오를 때마다 피해·효과 +15%').join('')
+    // 쿨타임·마나는 바로 아래 전용 줄에 따로 보여 주니 설명에서는 덜어 낸다
+    var cutCd = desc.indexOf(' · 쿨타임 ')
+    if (cutCd >= 0) desc = desc.substring(0, cutCd)
+    var dLines = wrapLines(font, desc, innerW - 2)
+    if (dLines.length > 5) dLines = dLines.slice(0, 5)
+    // 상태 안내
+    var notice = '', noticeCol = JC.gold
+    var jobOk = String(sk.job || '') === String(st ? st.job : '') || (!!st && st.job === 'shaman' && sk.job === 'mage')
+    if (!jobOk) { notice = '다른 직업 전용 스킬'; noticeCol = JC.red }
+    else if (!treeAccessOf(sk, st)) { notice = '2차 스킬 — 전직 후 열림'; noticeCol = JC.red }
+    else if (level < (Number(sk.unlock) || 1)) { notice = 'Lv.' + sk.unlock + ' 부터 해금'; noticeCol = JC.red }
+    else if (baseLv === 0 && !changed) { notice = '미투자 — 타일 클릭 또는 [+] 로 SP 1 투자'; noticeCol = JC.gold }
+    else if (curLv >= maxLv) { notice = '최대 레벨 (Lv.' + maxLv + ')'; noticeCol = JC.sageDeep }
+    var curEffLv = Math.max(1, curLv)
+    var nextLine = ''
+    if (unlocked && curLv < maxLv) nextLine = '다음 Lv.' + (curLv + 1) + ' · ' + previewText(sk, curLv, curLv + 1)
+    // 높이 계산
+    var lineH = 10
+    var h = padY + 11 + 12 + 4 + 1 + 5 + dLines.length * lineH + 2 + lineH + lineH + 1
+    if (nextLine) h += lineH + 1
+    if (notice) h += lineH + 1
+    h += padY - 2
+    if (h > 306) h = 306
+    var tx = ax + aw + 5
+    if (tx + TT_W > 604) tx = ax - TT_W - 5
+    if (tx < 4) tx = 4
+    var ty = ay + Math.floor((ah - h) / 2)
+    if (ty + h > 311) ty = 311 - h
+    if (ty < 4) ty = 4
+    // 카드 (최상단 z-order)
+    roundRect(g, tx + 2, ty + 2, TT_W, h, 5, (0x55000000 | 0), null)
+    roundRect(g, tx, ty, TT_W, h, 5, JC.cream, JC.edge)
+    boxBorder(g, tx + 1, ty + 1, TT_W - 2, h - 2, (0x886A6151 | 0))
+    fillRect(g, tx + 6, ty + 1, TT_W - 12, 1, (0xCCFFF7E8 | 0))
+    var cy = ty + padY
+    // 제목 + 현재/미리 찍은 레벨
+    drawFitLine(g, font, String(sk.name || id), tx + padX, cy, innerW - 62, JC.ink, 0.72)
+    var lvTxt = '', lvCol = JC.inkFaint
+    if (!unlocked) { lvTxt = 'Lv.' + sk.unlock + ' 잠김'; lvCol = JC.red }
+    else if (changed) { lvTxt = 'Lv.' + baseLv + '→' + curLv + ' / ' + maxLv; lvCol = JC.good }
+    else if (baseLv > 0) { lvTxt = 'Lv.' + baseLv + ' / ' + maxLv; lvCol = JC.sageDeep }
+    else { lvTxt = '미투자'; lvCol = JC.inkFaint }
+    drawRightStr(g, font, lvTxt, tx + TT_W - padX, cy, lvCol, false)
+    cy += 11
+    drawFitLine(g, font, treeLabel(sk.tree) + ' · 해금 Lv.' + sk.unlock + ' · 스킬당 최대 Lv.' + maxLv, tx + padX, cy, innerW, JC.inkFaint, 0.68)
+    cy += 12
+    fillRect(g, tx + padX, cy, innerW, 1, (0x556A6151 | 0))
+    cy += 5
+    // 설명
+    var i
+    for (i = 0; i < dLines.length; i++) {
+      drawStr(g, font, dLines[i], tx + padX, cy, JC.inkSoft, false)
+      cy += lineH
+    }
+    cy += 2
+    // 쿨타임 · 마나 · 현재 계수/피해/지속/감소
+    var manaTxt = Number(sk.manaCost) > 0 ? ('마나 ' + sk.manaCost) : '마나 없음'
+    drawStr(g, font, '쿨타임 ' + sk.cooldownSec + '초 · ' + manaTxt + ' · 지정 키 발동', tx + padX, cy, JC.ink, false)
+    cy += lineH + 1
+    if (changed) {
+      var chTxt = baseLv >= 1 ? previewText(sk, baseLv, curLv) : effectValueText(sk, curEffLv)
+      drawFitLine(g, font, '미리 찍음 Lv.' + curLv + ' · ' + chTxt, tx + padX, cy, innerW, JC.good, 0.7)
+    } else if (baseLv > 0) {
+      drawFitLine(g, font, '현재 Lv.' + baseLv + ' · ' + effectValueText(sk, baseLv), tx + padX, cy, innerW, JC.sageDeep, 0.7)
+    } else {
+      drawFitLine(g, font, 'Lv.1 기준 · ' + effectValueText(sk, 1), tx + padX, cy, innerW, JC.inkSoft, 0.7)
+    }
+    cy += lineH + 1
+    if (nextLine) {
+      drawFitLine(g, font, nextLine, tx + padX, cy, innerW, JC.good, 0.68)
+      cy += lineH + 1
+    }
+    if (notice) {
+      drawFitLine(g, font, notice, tx + padX, cy, innerW, noticeCol, 0.66)
+      cy += lineH + 1
+    }
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  // 9-2. 슬롯 장착 피커 팝업 — 슬롯 카드를 클릭하면 열리는 보유 스킬 아이콘 격자
+  // ══════════════════════════════════════════════════════════════
+  function drawPicker(g, font, st, mx, my, pushClick) {
+    var slot = pickerSlot
+    var PW = 400
+    var owned = ownedSkillList(st)
+    var cols = 4, rowsMax = 6
+    var cw = 90, chh = 25, cgx = 4, cgy = 2
+    // 보유 스킬 수에 맞춰 팝업 높이를 줄인다 (최대 6행 = 24칸)
+    var rowsN = Math.max(1, Math.min(rowsMax, Math.ceil(owned.length / cols)))
+    var gridH = rowsN * chh + (rowsN - 1) * cgy
+    var PH = 30 + gridH + 38
+    var PXm = BX + Math.round((BW - PW) / 2)
+    var PYm = BY + Math.round((BH - PH) / 2)
+    fillRect(g, BX, BY, BW, BH, (0x99000000 | 0))
+    // 바깥 클릭 → 닫기 (창 전체가 바깥 영역)
+    if (pushClick) pushClick(0, 0, W, HT, 'sk:pickclose')
+    roundRect(g, PXm, PYm, PW, PH, 7, JC.paper, JC.edge)
+    boxBorder(g, PXm + 2, PYm + 2, PW - 4, PH - 4, JC.gold)
+    if (pushClick) pushClick(PXm, PYm, PW, PH, 'sk:noop')
+    drawStr(g, font, '슬롯 ' + slot + ' · 장착할 스킬 선택', PXm + 14, PYm + 10, JC.ink, false)
+    drawRightStr(g, font, '보유 스킬 ' + owned.length + '개', PXm + PW - 14, PYm + 10, JC.sageDeep, false)
+    fillRect(g, PXm + 12, PYm + 24, PW - 24, 1, JC.lineSoft)
+    var gx0 = PXm + 14, gy0 = PYm + 30
+    var curSlotSkill = slotSkill(slot)
+    var pickerHoverSk = null
+    var pickerHoverAnchor = null
+    if (!owned.length) {
+      drawCenterStr(g, font, 'SP로 스킬을 먼저 배워 주세요', PXm + PW / 2, gy0 + Math.floor(gridH / 2) - 4, JC.inkSoft, false)
+    }
+    var i
+    for (i = 0; i < owned.length && i < cols * rowsMax; i++) {
+      var sk = owned[i]
+      var r = Math.floor(i / cols), c = i % cols
+      var cx2 = gx0 + c * (cw + cgx)
+      var cy2 = gy0 + r * (chh + cgy)
+      var id = String(sk.id)
+      var hov = hit(mx, my, cx2, cy2, cw, chh)
+      var isCur = curSlotSkill === id
+      var atSlot = 0
+      try { atSlot = ST.slotOfSkill ? Number(ST.slotOfSkill(id)) || 0 : 0 } catch (eSl2) { atSlot = 0 }
+      if (hov) { pickerHoverSk = sk; pickerHoverAnchor = { x: cx2, y: cy2, w: cw, h: chh } }
+      roundRect(g, cx2, cy2, cw, chh, 4, isCur ? JC.sel : (hov ? JC.cardHi : JC.card), isCur ? JC.good : (hov ? JC.sage : JC.line))
+      roundRect(g, cx2 + 3, cy2 + 3, 19, 19, 3, JC.paper, hov ? JC.sage : JC.sageDk)
+      if (!txSkillIcon(g, sk, cx2 + 4, cy2 + 4, 17)) fillRect(g, cx2 + 7, cy2 + 7, 11, 11, JC.sage)
+      var nameMax = cw - 25 - (atSlot > 0 ? 14 : 2)
+      drawFitLine(g, font, String(sk.name || id), cx2 + 25, cy2 + 8, nameMax, isCur ? JC.sageDeep : JC.ink, 0.6)
+      if (atSlot > 0) {
+        roundRect(g, cx2 + cw - 13, cy2 + 6, 11, 13, 2, atSlot === slot ? JC.sage : JC.cardHi, atSlot === slot ? JC.sageDk : JC.line)
+        drawCenterStr(g, font, String(atSlot), cx2 + cw - 8, cy2 + 8, atSlot === slot ? JC.cream : JC.inkSoft, false)
+      }
+      if (pushClick) pushClick(cx2, cy2, cw, chh, 'sk:pickequip:' + slot + ':' + id)
+    }
+    // 아래 안내 + [비우기] [닫기]
+    fillRect(g, PXm + 12, PYm + PH - 32, PW - 24, 1, JC.lineSoft)
+    var bW = 62, bH = 18, bY = PYm + PH - 26
+    var canClear = !!curSlotSkill
+    var clX = PXm + PW - 14 - bW * 2 - 8
+    var ncX = PXm + PW - 14 - bW
+    var clHov = canClear && hit(mx, my, clX, bY, bW, bH)
+    var ncHov = hit(mx, my, ncX, bY, bW, bH)
+    roundRect(g, clX, bY, bW, bH, 4, canClear ? (clHov ? JC.cardHi : JC.paper) : JC.card, canClear ? JC.line : JC.lineSoft)
+    drawCenterStr(g, font, '비우기', clX + bW / 2, bY + 5, canClear ? (clHov ? JC.ink : JC.inkSoft) : JC.inkFaint, false)
+    if (canClear && pushClick) pushClick(clX, bY, bW, bH, 'sk:pickclear:' + slot)
+    roundRect(g, ncX, bY, bW, bH, 4, ncHov ? JC.sageHi : JC.sage, JC.sageDk)
+    drawCenterStr(g, font, '닫기', ncX + bW / 2, bY + 5, JC.cream, false)
+    if (pushClick) pushClick(ncX, bY, bW, bH, 'sk:pickclose')
+    var hintW = clX - (PXm + 14) - 6
+    if (hintW > 30) drawFitLine(g, font, '아이콘 클릭 → 이 슬롯에 장착 · ESC/바깥 클릭 닫기', PXm + 14, PYm + PH - 24, hintW, JC.inkFaint, 0.6)
+    if (pickerHoverSk) drawSkillTooltip(g, font, pickerHoverSk, st, pickerHoverAnchor.x, pickerHoverAnchor.y, pickerHoverAnchor.w, pickerHoverAnchor.h)
   }
 
   function drawBody(g, font, mx, my, pushClick) {
+    hoverSkill = null
+    hoverAnchor = null
     var st = rpgState()
     if (!st) rpgRequestSync(false)
     drawBodyBg(g)
@@ -1437,32 +1682,27 @@
       drawStr(g, font, '능력치 탭에서 직업을 먼저 선택하면 스킬 트리가 열려요', LX + 8, 120, JC.inkSoft, false)
     } else {
       drawTreeTabs(g, font, mx, my, pushClick, st)
-      drawTierTabs(g, font, mx, my, pushClick, tid, st)
-      var tierLv = currentTierLv(tid, st)
-      var list = skillsInTier(tid, tierLv)
-      for (i = 0; i < 4; i++) {
-        drawSkillCard(g, font, mx, my, pushClick, st, list.length > i ? list[i] : null, i, CARD_Y0 + i * (CARD_H + CARD_GAP))
-      }
+      drawTreeGrid(g, font, mx, my, pushClick, st, tid)
     }
 
     // 오른쪽 — SP 현황 · 스킬 단축키 슬롯 5칸
     drawSpBox(g, font, st)
-    drawStr(g, font, '스킬 단축키 · 빈 칸에 보유 스킬 장착', RX, 78, JC.sageDeep, false)
+    drawStr(g, font, '스킬 단축키 · 슬롯을 클릭해 장착', RX, 81, JC.sageDeep, false)
     for (i = 0; i < ST.SLOT_COUNT; i++) {
       drawSlotCard(g, font, mx, my, pushClick, st, i + 1, SLOT_Y0 + i * (SLOT_H + SLOT_GAP))
     }
     // [되돌리기] [적용]
     var pn = pendingCount()
     var rbX = RX, rbY = BTN_Y, rbW = 100, rbH = BTN_H
-    var rbHov = rbX >= 0 && pn > 0 && hit(mx, my, rbX, rbY, rbW, rbH)
+    var rbHov = pn > 0 && hit(mx, my, rbX, rbY, rbW, rbH)
     roundRect(g, rbX, rbY, rbW, rbH, 4, pn > 0 ? (rbHov ? JC.cardHi : JC.paper) : JC.card, pn > 0 ? JC.line : JC.lineSoft)
-    drawCenterStr(g, font, '되돌리기', rbX + rbW / 2, rbY + 6, pn > 0 ? (rbHov ? JC.ink : JC.inkSoft) : JC.inkFaint, false)
+    drawCenterStr(g, font, '되돌리기', rbX + rbW / 2, rbY + 5, pn > 0 ? (rbHov ? JC.ink : JC.inkSoft) : JC.inkFaint, false)
     if (pn > 0 && pushClick) pushClick(rbX, rbY, rbW, rbH, 'sk:revert')
     var apX = RX + RW - 106, apW = 106
     var apCan = pn > 0 && !batchBusy
     var apHov = apCan && hit(mx, my, apX, rbY, apW, rbH)
     roundRect(g, apX, rbY, apW, rbH, 4, apCan ? (apHov ? JC.goodHi : JC.sage) : JC.card, apCan ? JC.sageDk : JC.lineSoft)
-    drawCenterStr(g, font, batchBusy ? '적용 중…' : '적용', apX + apW / 2, rbY + 6, apCan ? JC.cream : JC.inkFaint, false)
+    drawCenterStr(g, font, batchBusy ? '적용 중…' : '적용', apX + apW / 2, rbY + 5, apCan ? JC.cream : JC.inkFaint, false)
     if (apCan && pushClick) pushClick(apX, rbY, apW, rbH, 'sk:apply')
 
     // [스킬 초기화] — 스킬 초기화권 보유 수 + 2단계 확인 모달
@@ -1471,8 +1711,8 @@
     var srbHov = hit(mx, my, srbX, srbY, srbW, srbH)
     roundRect(g, srbX, srbY, srbW, srbH, 4, srbHov ? JC.cardHi : (skTickets > 0 ? JC.paper : JC.card),
       srbHov ? JC.sage : (skTickets > 0 ? JC.line : JC.lineSoft))
-    drawStr(g, font, '스킬 초기화', srbX + 8, srbY + 5, skTickets > 0 ? JC.ink : JC.inkFaint, false)
-    drawRightStr(g, font, '스킬 초기화권 ' + skTickets + '장', srbX + srbW - 8, srbY + 5, skTickets > 0 ? JC.sageDeep : JC.inkFaint, false)
+    drawStr(g, font, '스킬 초기화', srbX + 8, srbY + 4, skTickets > 0 ? JC.ink : JC.inkFaint, false)
+    drawRightStr(g, font, '스킬 초기화권 ' + skTickets + '장', srbX + srbW - 8, srbY + 4, skTickets > 0 ? JC.sageDeep : JC.inkFaint, false)
     if (pushClick) pushClick(srbX, srbY, srbW, srbH, 'sk:resetopen')
 
     // 아래 안내 2줄 — 결과/적용 안내가 있으면 잠깐 그 문구를 보여 준다
@@ -1487,8 +1727,8 @@
       note2 = fit(font, resetNotice, RW)
       note2Col = resetNoticeOk ? JC.good : JC.red
     }
-    drawFitLine(g, font, note1, RX, 270, RW, note1Col, 0.72)
-    drawFitLine(g, font, note2, RX, 281, RW, note2Col, 0.72)
+    drawFitLine(g, font, note1, RX, 273, RW, note1Col, 0.72)
+    drawFitLine(g, font, note2, RX, 283, RW, note2Col, 0.72)
   }
 
   // ── [적용] 2단계 확인 모달 — 여기서 [적용 확인] 을 눌러야 skilltab:batch 로 전송한다 ──
@@ -1605,9 +1845,15 @@
   }
 
   function onSlotClick(action) {
-    // sk:plus:<id> · sk:minus:<id> · sk:equip:<slot>:<id> · sk:unequip:<slot> · sk:key:<slot> · sk:keyclear:<slot>
-    // sk:revert · sk:apply · sk:confirmok · sk:confirmcancel · sk:resetopen · sk:resetcancel · sk:resetconfirm
+    // sk:tile:<id> · sk:plus:<id> · sk:minus:<id> · sk:pick:<slot> · sk:pickequip:<slot>:<id> · sk:pickclear:<slot> · sk:pickclose
+    // sk:equip:<slot>:<id> · sk:unequip:<slot> · sk:key:<slot> · sk:keyclear:<slot>
+    // sk:revert · sk:apply · sk:confirmok · sk:confirmcancel · sk:resetopen · sk:resetcancel · sk:resetconfirm · sk:noop
     var act = String(action || '')
+    if (act.indexOf('sk:tile:') === 0) {
+      var skT = skillById(act.substring(8))
+      if (addPoint(skT)) playSfxSet('click'); else playSfxSet('toggleOff')
+      return true
+    }
     if (act.indexOf('sk:plus:') === 0) {
       if (addPoint(skillById(act.substring(8)))) playSfxSet('click')
       return true
@@ -1616,6 +1862,42 @@
       if (removePoint(skillById(act.substring(9)))) playSfxSet('toggleOff')
       return true
     }
+    if (act.indexOf('sk:pickequip:') === 0) {
+      var restP = act.substring(13)
+      var cp = restP.indexOf(':')
+      if (cp <= 0) return false
+      var slP = Math.floor(Number(restP.substring(0, cp)) || 0)
+      var idP = restP.substring(cp + 1)
+      cancelCapture()
+      if (slotIndex(slP) < 0) return false
+      // 지금 이 슬롯에 이미 그 스킬이면 그대로 닫기만 한다 (빼기는 [비우기] 로)
+      if (slotSkill(slP) === idP) { pickerSlot = 0; playSfxSet('click'); return true }
+      var okPe = equipSkill(slP, idP)
+      if (okPe) pickerSlot = 0
+      playSfxSet(okPe ? 'click' : 'toggleOff')
+      return true
+    }
+    if (act.indexOf('sk:pickclear:') === 0) {
+      cancelCapture()
+      var slC = Math.floor(Number(act.substring(13)) || 0)
+      if (slotIndex(slC) >= 0) { unequipSlot(slC); pickerSlot = 0 }
+      playSfxSet('click')
+      return true
+    }
+    if (act.indexOf('sk:pick:') === 0) {
+      var slO = Math.floor(Number(act.substring(8)) || 0)
+      if (slotIndex(slO) < 0) return false
+      cancelCapture()
+      pickerSlot = slO
+      playSfxSet('click')
+      return true
+    }
+    if (act === 'sk:pickclose') {
+      pickerSlot = 0
+      playSfxSet('tab')
+      return true
+    }
+    if (act === 'sk:noop') return true
     if (act === 'sk:revert') {
       revertPending()
       playSfxSet('tab')
@@ -1717,13 +1999,15 @@
 
         try {
           drawWindow(g)
-          var modalOpen = confirmModalOpen || resetModalOpen
+          var modalOpen = confirmModalOpen || resetModalOpen || pickerSlot > 0
           var basePush = modalOpen ? function () {} : pushClick
           drawDock(g, font, 'skill', vmx, vmy, basePush)
           drawHeader(g, font, vmx, vmy, basePush)
           drawBody(g, font, vmx, vmy, basePush)
-          if (confirmModalOpen) drawConfirmModal(g, font, rpgState(), vmx, vmy, pushClick)
+          if (pickerSlot > 0) drawPicker(g, font, rpgState(), vmx, vmy, pushClick)
+          else if (confirmModalOpen) drawConfirmModal(g, font, rpgState(), vmx, vmy, pushClick)
           else if (resetModalOpen) drawSkillResetModal(g, font, rpgState(), vmx, vmy, pushClick)
+          else if (hoverSkill && hoverAnchor) drawSkillTooltip(g, font, hoverSkill, rpgState(), hoverAnchor.x, hoverAnchor.y, hoverAnchor.w, hoverAnchor.h)
         } catch (eDraw) {
           console.error(logTag + '그리기 오류: ' + eDraw)
         }
@@ -1767,16 +2051,6 @@
           }
           if (act.indexOf('tree:') === 0) {
             viewTree = act.substring(5)
-            viewTier = defaultTierIndex(viewTree, rpgState())
-            cancelCapture()
-            playSfxSet('tab')
-            return true
-          }
-          if (act.indexOf('tier:') === 0) {
-            var wantLv = Math.floor(Number(act.substring(5)) || 0)
-            var tid2 = currentTreeId(rpgState())
-            var tlist = treeTiers(tid2)
-            for (var ti = 0; ti < tlist.length; ti++) if (Number(tlist[ti]) === wantLv) viewTier = ti
             cancelCapture()
             playSfxSet('tab')
             return true
@@ -1788,6 +2062,11 @@
       },
 
       keyPressed(keyCode, scanCode, modifiers) {
+        // 장착 피커 팝업 — ESC=닫기 (다른 입력은 팝업이 삼킨다)
+        if (pickerSlot > 0) {
+          if (keyCode === 256) { pickerSlot = 0; playSfxSet('tab') }
+          return true
+        }
         // 확인 모달 — ESC=닫기
         if (confirmModalOpen) {
           if (keyCode === 256) { confirmModalOpen = false; playSfxSet('tab') }
@@ -1831,6 +2110,7 @@
         captureWarnSlot = 0
         confirmModalOpen = false
         resetModalOpen = false
+        pickerSlot = 0
       },
 
       isPauseScreen() { return false }
@@ -1849,8 +2129,10 @@
     batchBusy = false
     resetNotice = ''
     batchNotice = ''
-    viewTree = ''        // 열 때는 항상 기본 직업 트리부터
-    viewTier = -1        // 기본 = 현재 레벨까지 열린 가장 높은 티어
+    viewTree = ''        // 열 때는 항상 1차 스킬 트리부터
+    pickerSlot = 0
+    hoverSkill = null
+    hoverAnchor = null
     if (!cachedScreen) cachedScreen = makeScreen()
     var scr = cachedScreen
     currentScreen = scr
@@ -1987,7 +2269,7 @@
     lastWatch = sig
     if (first) return
     viewTree = ''
-    viewTier = -1
+    pickerSlot = 0
     requestState()
   }
 
@@ -2167,13 +2449,17 @@
       clearAll: function () { return clearAllBindings() },
       slots: function () { return slotsSnapshot() },
       tree: function () { return currentTreeId(rpgState()) },
-      tier: function () { return currentTierLv(currentTreeId(rpgState()), rpgState()) },
-      setView: function (treeId) { viewTree = String(treeId || ''); viewTier = defaultTierIndex(currentTreeId(rpgState()), rpgState()); return viewTree },
-      setTier: function (lv) {
-        var tlist = treeTiers(currentTreeId(rpgState()))
-        for (var i = 0; i < tlist.length; i++) if (Number(tlist[i]) === Math.floor(Number(lv) || 0)) viewTier = i
-        return currentTierLv(currentTreeId(rpgState()), rpgState())
+      setView: function (treeId) { viewTree = String(treeId || ''); return currentTreeId(rpgState()) },
+      picker: function () { return pickerSlot },
+      openPicker: function (slot) { return onSlotClick('sk:pick:' + Math.floor(Number(slot) || 0)) },
+      closePicker: function () { pickerSlot = 0 },
+      ownedList: function () {
+        var l = ownedSkillList(rpgState())
+        var out = []
+        for (var i = 0; i < l.length; i++) out.push(String(l[i].id))
+        return out
       },
+      hover: function () { return hoverSkill ? String(hoverSkill.id) : '' },
       invested: function () { var o = {}; for (var k in invested) o[k] = invested[k]; return o },
       pending: function () { var o = {}; for (var k in pending) o[k] = pending[k]; return o },
       lvOf: function (id) { return lvOf(id) },
@@ -2237,6 +2523,9 @@
         captureWarnSlot = 0
         confirmModalOpen = false
         resetModalOpen = false
+        pickerSlot = 0
+        hoverSkill = null
+        hoverAnchor = null
         resetBusy = false
         batchBusy = false
         resetNotice = ''
@@ -2245,7 +2534,6 @@
         pending = {}
         stateReady = false
         viewTree = ''
-        viewTier = 0
         keyDebounce = {}
         pollPrev = {}
         lastCast = { slot: 0, skill: '', key: '', at: 0 }
@@ -2255,5 +2543,5 @@
     console.error(logTag + '다리 연결 실패: ' + eCl)
   }
 
-  console.info(logTag + '클라 v2 준비 완료 (스킬 탭 — SP 12트리 128스킬 · 티어당 4개 · 스킬당 최대 Lv.5 · [+]/[−] 미리보기 → [적용] → 2단계 확인 모달 · 단축키 5칸 기본 빈 칸 · 8탭 독)')
+  console.info(logTag + '클라 v3 준비 완료 (스킬 탭 — 1차/2차 스킬 전체 트리 격자 Lv.1~15×4칸 · 큰 아이콘+이름+레벨 배지+[−][+] · 호버 툴팁 · 슬롯 클릭 장착 피커 · 단축키 5칸 기본 빈 칸 · 8탭 독)')
 })()
