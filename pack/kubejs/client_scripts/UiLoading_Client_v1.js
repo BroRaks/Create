@@ -9,7 +9,8 @@
 //   · 서버 응답이 도착해 실제 화면이 열리면 그 화면이 이 화면을 교체한다.
 //   · 5초 안에 응답이 없으면 늦어진다는 안내를 띄우고, [닫기]/ESC 로
 //     언제든 닫을 수 있다 (닫아도 서버 요청 자체는 취소되지 않는다).
-//   · 모루(강화)/마법부여대(각인)/숫돌(감정) 우클릭도 같은 로딩을 띄우고,
+//   · (2026-12-24) 모루·마법부여대·숫돌 우클릭은 바닐라 화면으로 돌아갔으므로
+//     우클릭 로딩 트리거는 제거했다. 강화/각인/감정은 /명령·NPC 로 열 때만 로딩.
 //     점검 등으로 서버가 force_close 를 보내면 로딩을 내린다.
 //
 // ── 그리기 규칙 (다른 화면과 같다) ───────────────────────────────
@@ -208,34 +209,7 @@
     } catch (eReg) {}
   }
 
-  // 모루/마법부여대/숫돌 우클릭 — 서버 응답으로 열리는 창이라 클릭 순간 로딩
-  // (클라이언트 BlockEvents 가 없는 환경이면 조용히 건너뛴다)
-  var BLOCK_TITLES = [
-    ['minecraft:anvil', '강화'],
-    ['minecraft:chipped_anvil', '강화'],
-    ['minecraft:damaged_anvil', '강화'],
-    ['minecraft:enchanting_table', '각인'],
-    ['minecraft:grindstone', '감정']
-  ]
-  try {
-    if (typeof BlockEvents !== 'undefined' && BlockEvents && typeof BlockEvents.rightClicked === 'function') {
-      var bi
-      for (bi = 0; bi < BLOCK_TITLES.length; bi++) {
-        (function (pair) {
-          try {
-            BlockEvents.rightClicked(pair[0], function (event) {
-              try {
-                var h = String(event.hand || '')
-                if (h.toUpperCase().indexOf('OFF') >= 0) return
-                if (mc.screen) return // 이미 창이 열려 있으면 건드리지 않는다
-                show(pair[1])
-              } catch (eClick) {}
-            })
-          } catch (eOne) {}
-        })(BLOCK_TITLES[bi])
-      }
-    }
-  } catch (eBlock) {}
+  // (2026-12-24) 모루/마법부여대/숫돌 우클릭 로딩 트리거 제거 — 바닐라 화면이 바로 열린다.
 
   console.info(logTag + '준비 완료 — 서버 응답 대기 화면에 로딩 표시 (타임아웃 ' + Math.round(TIMEOUT_MS / 1000) + '초)')
 })()

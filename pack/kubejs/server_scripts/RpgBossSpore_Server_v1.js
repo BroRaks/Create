@@ -1145,8 +1145,16 @@
     var did = normDiff(diffId || (ROOM_LOCK && ROOM_LOCK.diff) || CUR_SLOT || 'normal')
     bindSlot(did)
     var def = S.diffOf(did)
-    var hpMax = Math.round(Number(def.hp) || B.hp)
-    // 난이도별 가상 체력 재설정(보통 16,000 · 어려움 28,000 = ×1.75)
+    // ★ 2026-12-24 파티원 수별 난이도 스케일링 — 전투 시작 시점의 실제 입장 인원 n
+    //   난이도 기본치(보통 16,000/×1.0 · 어려움 28,000/×1.35) × 파티 배율
+    //   1명 ×1.00, 2명 ×1.45, 3명 ×1.85, 4명 ×2.25, 5명+ = 1+(n-1)×0.40 (상한 ×3.00)
+    //   공격력(피해) 배율: 1명 ×1.00, 2명 ×1.10, 3명 ×1.20, 4명 ×1.30, 5명+ = 1+(n-1)×0.10 (상한 ×1.60)
+    var partyN = arenaPlayers(server, 2).length
+    if (!(partyN > 0)) partyN = 1
+    var hpScale = S.partyHpMult(partyN)
+    var atkScale = S.partyAtkMult(partyN)
+    var hpMax = Math.round((Number(def.hp) || B.hp) * hpScale)
+    // 난이도별 가상 체력 재설정(보통 16,000 · 어려움 28,000 = ×1.75) × 파티 HP 배율
     try { boss.persistentData.putDouble(BK_MAX, hpMax) } catch (eHp0) {}
     try { boss.persistentData.putDouble(BK_HP, hpMax) } catch (eHp1) {}
     syncBossRealHp(boss)
@@ -1161,6 +1169,9 @@
       startTick: TICK,
       deadlineTick: TICK + B.timeLimitTicks,
       hpMax: hpMax,
+      partySize: partyN,
+      hpMult: hpScale,
+      atkMult: atkScale,
       cd: {
         slam: TICK + 30, sweep: TICK + 70, barrage: TICK + 110,
         summon: TICK + 60, quake: TICK + 100, nova: TICK + 140
@@ -1412,13 +1423,20 @@
   }
 
   // ── 피해 · 상태이상 ────────────────────────────────────────────
+  function atkMultOf(f) {
+    if (!f) return 1
+    var v = Number(f.atkMult)
+    return (isFinite(v) && v > 0) ? v : 1
+  }
   function dmgMult(diff) {
     var f = FIGHT
+    // 난이도 id 를 명시하면 그 난이도의 기본 배율만 돌려준다 (파티 배율은 전투 상태에서만 곱한다)
     if (diff !== undefined) { var d0 = S.diffOf(diff); var m0 = Number(d0.dmgMult); return (isFinite(m0) && m0 > 0) ? m0 : 1 }
     if (!f) { for (var di = 0; di < DIFF_KEYS.length; di++) { var sf = slotOf(DIFF_KEYS[di]).fight; if (sf) { f = sf; break } } }
     var d = S.diffOf(f ? f.diff : CUR_SLOT)
     var m = Number(d.dmgMult)
-    return (isFinite(m) && m > 0) ? m : 1
+    var base = (isFinite(m) && m > 0) ? m : 1
+    return base * atkMultOf(f)   // 난이도 기본치 × 파티 공격력 배율 (전투 시작 시 고정)
   }
   function damagePlayer(p, amount, boss) {
     if (!p || !alive(p)) return false
@@ -2479,6 +2497,7 @@
         var sec = Math.round((TICK - FIGHT.startTick) / 20)
         var leftSec = Math.max(0, Math.ceil((FIGHT.deadlineTick - TICK) / 20))
         out.push('§f전투 중 §7— ' + B.name + ' · ' + (FIGHT.phase === 2 ? '§c2페이즈(광폭화)' : '§d1페이즈') + ' §f[' + S.diffOf(FIGHT.diff).name + '] HP ' + hp + '/' + Math.round(vmax || B.hp) + ' §7· 경과 ' + sec + '초 / 남은 ' + S.fmtTime(leftSec))
+        out.push('§7파티 ' + (FIGHT.partySize || 1) + '명 스케일 — 최대 HP ×' + Number(FIGHT.hpMult || 1).toFixed(2) + ' · 공격력 ×' + Number(FIGHT.atkMult || 1).toFixed(2))
         out.push('§7참가자 ' + (FIGHT.participantNames ? FIGHT.participantNames.length : 0) + '명' + (FIGHT.participantNames && FIGHT.participantNames.length ? ' (' + FIGHT.participantNames.join(', ') + ')' : '') + ' · 소환수 ' + aliveAddCount(server ? server.getLevel(DIM) : null))
         if (FIGHT.cast) out.push('§7시전 중: ' + (patOf(FIGHT.cast.type) || PAT[FIGHT.cast.type]).name)
         if (TICK < FIGHT.invulnUntil) out.push('§7무적 포효 남은 시간: ' + Math.ceil((FIGHT.invulnUntil - TICK) / 20) + '초')
@@ -3303,6 +3322,9 @@
     diffOf: function (id) { return S.diffOf(id) },
     fmtWon: fmtWon,
     dmgMult: dmgMult,
+    atkMultOf: atkMultOf,
+    partyHpMult: function (n) { return S.partyHpMult(n) },
+    partyAtkMult: function (n) { return S.partyAtkMult(n) },
     swingClock: function () { return LAST_CLOCK_SEC },
     teleCast: teleCast,
     // 2026-12-24 — 난이도별 독립 슬롯(normal · hard) · 포탈 잠금 · 어려움 패턴 훅

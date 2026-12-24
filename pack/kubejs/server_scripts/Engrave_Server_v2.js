@@ -1633,63 +1633,11 @@
     console.error('[Engrave] 접속 이벤트를 걸지 못했습니다: ' + eLogin)
   }
 
-  // ── 마법부여대 우클릭 · /각인 명령어 ──
-  // cancel() 은 EventExit 예외로 핸들러를 끝내므로 try/catch 없이 마지막에 부른다.
-  function cancelVanilla(event) {
-    event.cancel()
-  }
-
-  function isMainHand(event) {
-    try {
-      var h = String(event.hand)
-      if (h.indexOf('OFF') >= 0) return false
-      return true
-    } catch (e) { return true }
-  }
-
-  BlockEvents.rightClicked('minecraft:enchanting_table', event => {
-    if (isMainHand(event)) {
-      var c = core()
-      if (c) {
-        c.safe('engrave_click', () => {
-          var player = event.player
-          if (!player) return
-          var anchor = null
-          try {
-            var pos = event.block.pos
-            anchor = {
-              x: Number(pos.getX()), y: Number(pos.getY()), z: Number(pos.getZ()),
-              dim: dimOfLevel(event.level) || dimOfPlayer(player)
-            }
-          } catch (e) {
-            try {
-              anchor = {
-                x: Math.floor(Number(event.block.x)),
-                y: Math.floor(Number(event.block.y)),
-                z: Math.floor(Number(event.block.z)),
-                dim: dimOfLevel(event.level) || dimOfPlayer(player)
-              }
-            } catch (e2) { anchor = null }
-          }
-          try { c.rememberBlock(player, event.block, 'enchant') } catch (e3) {}
-          openEngrave(player, 'table', anchor)
-        })
-      }
-    }
-    cancelVanilla(event)
-  })
-
-  var GUARD_ANVILS = ['minecraft:anvil', 'minecraft:chipped_anvil', 'minecraft:damaged_anvil']
-  GUARD_ANVILS.forEach(function (blockId) {
-    BlockEvents.rightClicked(blockId, event => {
-      if (global.ForgeCore && typeof global.ForgeCore.cancelEvent === 'function') return
-      try {
-        var player = event.player
-        if (player) player.tell(Text.gold('[Forge] 강화 스크립트가 로드되지 않았습니다. 모루 대신 마법부여대를 우클릭해 주세요. 게임을 껐다 켜면 강화도 복구됩니다.'))
-      } catch (e) {}
-      cancelVanilla(event)
-    })
-  })
+  // ── /각인 명령어 ──
+  //  2026-12-24 — 마법부여대 우클릭 각인 UI(· 모루 차단 보조 핸들러) 제거.
+  //  형락님: "모루랑 인첸트테이블 숫돌 우클릭으로 켜지던건 빼줘"
+  //  → 이제 마법부여대는 바닐라 마법부여대 화면이 정상으로 열린다.
+  //    커스텀 각인 창은 /각인 (OP) · /각인 관리 또는 감정사/대장장이 NPC 로만 연다.
 
   function onlinePlayers(server) {
     var list = []

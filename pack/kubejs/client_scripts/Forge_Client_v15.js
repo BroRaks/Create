@@ -3588,63 +3588,11 @@
   registerTooltip()
 
   // ══════════════════════════════════════════════════════════════
-  // 바닐라 모루·마법부여대 화면 최후 방어 (2026-12-15)
+  // 2026-12-24 — 바닐라 모루·마법부여대·숫돌 화면을 막던 ScreenEvent$Opening 가드 제거
   // ══════════════════════════════════════════════════════════════
-  //  서버가 어떤 이유로든 바닐라 OpenScreen(AnvilMenu · EnchantmentMenu)을 보내면
-  //  그 화면이 우리 창을 덮어씁니다. 서버(Forge_Server_v9 · Engrave_Server_v2)가
-  //  1차 방어이고, 여기는 마지막 그물입니다 — 정확히 바닐라 AnvilScreen /
-  //  EnchantmentScreen 두 클래스(그 하위 포함)만 막습니다.
-  //  다른 모드 화면·우리 커스텀 창은 절대 건드리지 않습니다.
-  function registerVanillaScreenGuard() {
-    var AnvilScreenCls = null
-    var EnchantScreenCls = null
-    var GrindScreenCls = null
-    try { AnvilScreenCls = Java.loadClass('net.minecraft.client.gui.screens.inventory.AnvilScreen') } catch (e1) { AnvilScreenCls = null }
-    try { EnchantScreenCls = Java.loadClass('net.minecraft.client.gui.screens.inventory.EnchantmentScreen') } catch (e2) { EnchantScreenCls = null }
-    try { GrindScreenCls = Java.loadClass('net.minecraft.client.gui.screens.inventory.GrindstoneScreen') } catch (e3) { GrindScreenCls = null }
-    if (!AnvilScreenCls && !EnchantScreenCls && !GrindScreenCls) {
-      console.error('[Forge] 바닐라 화면 가드를 등록하지 못했습니다 (화면 클래스 로드 실패)')
-      return
-    }
-    try {
-      NativeEvents.onEvent('net.neoforged.neoforge.client.event.ScreenEvent$Opening', event => {
-        var scr = null
-        try { scr = event.getNewScreen() } catch (e0) { return }
-        if (!scr) return
-        var hit = false
-        try { if (AnvilScreenCls && (scr instanceof AnvilScreenCls)) hit = true } catch (e3) {}
-        try { if (!hit && EnchantScreenCls && (scr instanceof EnchantScreenCls)) hit = true } catch (e4) {}
-        try { if (!hit && GrindScreenCls && (scr instanceof GrindScreenCls)) hit = true } catch (e5) {}
-        if (!hit) return
-        // 1) 바닐라 화면은 열지 않는다 — 우리 창이 그대로 남는다
-        try { event.setCanceled(true) } catch (eC) {}
-        // 2) 서버가 방금 연 바닐라 컨테이너는 바로 닫는다 (빈 모루창이 서버에 남지 않게)
-        closeServerContainer()
-      })
-    } catch (eR) {
-      console.error('[Forge] 바닐라 화면 가드 등록 실패: ' + eR)
-    }
-  }
+  //  형락님: "모루랑 인첸트테이블 숫돌 우클릭으로 켜지던건 빼줘"
+  //  → 이제 모루/마법부여대/숫돌 우클릭은 바닐라 화면이 정상으로 열린다.
+  //    커스텀 강화 창(forge:open_anvil)은 /강화 · NPC 로만 열린다.
 
-  // 바닐라가 열어 둔 컨테이너를 서버에 닫으라고 알리고 클라 상태도 인벤토리로 되돌린다.
-  function closeServerContainer() {
-    try {
-      var p = mc.player
-      if (!p) return
-      var menu = null
-      try { menu = p.containerMenu } catch (e0) { menu = null }
-      if (!menu) return
-      var id = 0
-      try { id = Number(menu.containerId) } catch (e1) { id = 0 }
-      if (id <= 0) return
-      try {
-        var PktCls = Java.loadClass('net.minecraft.network.protocol.game.ServerboundContainerClosePacket')
-        p.connection.send(new PktCls(id))
-      } catch (e2) {}
-      try { p.containerMenu = p.inventoryMenu } catch (e3) {}
-    } catch (e) {}
-  }
-  registerVanillaScreenGuard()
-
-  console.info('[Forge] 클라이언트 v15 준비 완료 (흑요석+금박 텍스처 · 탭 3종 강화/수리/잠금 · 5타 단조 · 바닐라창 가드)')
+  console.info('[Forge] 클라이언트 v15 준비 완료 (흑요석+금박 텍스처 · 탭 3종 강화/수리/잠금 · 5타 단조)')
 })()

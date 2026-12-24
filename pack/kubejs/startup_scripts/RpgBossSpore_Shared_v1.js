@@ -247,6 +247,31 @@ global.RpgBossSpore = (function () {
     statW: { hp: 5, aspd: 1000, crit: 1000, critDmg: 500, cdr: 1000, cast: 500, manaMax: 1, manaRegen: 10 }
   }
 
+  // ── 파티원 수별 난이도 스케일링 (2026-12-24) ─────────────────────
+  //   형락님: "파티원 1명씩 늘어날때마다 난이도 약간씩 증가좀"
+  //   입장 확정(전투 시작) 시점의 실제 입장 파티원 수 n 으로
+  //   난이도 기본치(def.hp · def.dmgMult)에 아래 배율을 곱한다. 1명은 ×1.00 이라 기존 솔플 수치 그대로다.
+  //   · HP : 1명 1.00 · 2명 1.45 · 3명 1.85 · 4명 2.25 · 5명+ = 1 + (n-1)×0.40 (상한 ×3.00)
+  //   · ATK: 1명 1.00 · 2명 1.10 · 3명 1.20 · 4명 1.30 · 5명+ = 1 + (n-1)×0.10 (상한 ×1.60)
+  var PARTY_SCALE = {
+    hp: [1.00, 1.45, 1.85, 2.25], hpPerExtra: 0.40, hpMax: 3.00,
+    atk: [1.00, 1.10, 1.20, 1.30], atkPerExtra: 0.10, atkMax: 1.60,
+    formulaFrom: 5
+  }
+  function partyMult(arr, perExtra, cap, n) {
+    var k = Math.floor(Number(n) || 0)
+    if (k < 1) k = 1
+    var v = 0
+    if (k < PARTY_SCALE.formulaFrom) v = Number(arr[k - 1])
+    else v = 1 + (k - 1) * Number(perExtra)
+    if (!(v > 0)) v = 1
+    var capV = Number(cap)
+    if (capV > 0 && v > capV) v = capV
+    return Math.round(v * 100) / 100
+  }
+  function partyHpMult(n) { return partyMult(PARTY_SCALE.hp, PARTY_SCALE.hpPerExtra, PARTY_SCALE.hpMax, n) }
+  function partyAtkMult(n) { return partyMult(PARTY_SCALE.atk, PARTY_SCALE.atkPerExtra, PARTY_SCALE.atkMax, n) }
+
   // ── 독자 3D 포탈/장판 (raks_mobs 모드 클라 렌더러) ───────────────
   //   텍스처: assets/raks_mobs/textures/fx/*.png
   var FX = {
@@ -377,6 +402,9 @@ global.RpgBossSpore = (function () {
     DUNGEON: DUNGEON,
     FX: FX,
     diffOf: diffOf,
+    PARTY_SCALE: PARTY_SCALE,
+    partyHpMult: partyHpMult,
+    partyAtkMult: partyAtkMult,
     powerOf: powerOf,
     statPower: statPower,
     atkStat: atkStat,

@@ -115,10 +115,9 @@
 //  3) 강화 확률·재료·비용과 저장 키(fsys_enh/fsys_lock/fsys_grade/fsys_seal1~6)를 씁니다.
 //
 // ── 이 파일이 하는 일 ─────────────────────────────────────────────
-//  1) 모루(anvil/chipped/damaged) 우클릭 → 커스텀 강화 UI (Shift+우클릭도 같은 창)
-//     · 바닐라 모루 화면은 완전히 막았습니다 (forge:vanilla 패킷도 열지 않음).
-//     · 숫돌(grindstone) 우클릭 → 감정 UI (Appraise_Server_v2.js)
-//     · 마법부여대 우클릭 → 각인 UI (Engrave_Server_v2.js)
+//  1) 커스텀 강화 UI(forge:open_anvil) — 2026-12-24 부터는 /강화 (OP) · /강화 관리 · 대장장이 NPC 로만 연다.
+//     · 모루 3종 우클릭은 커스텀 창을 열지 않고 바닐라 모루 화면이 정상으로 열린다.
+//     · 숫돌(grindstone)·마법부여대 우클릭도 같은 날 제거(각각 Appraise_Server_v2.js · Engrave_Server_v2.js).
 //  2) 강화(+0~+20) / 수리 / 잠금 처리 — 모든 검증은 서버에서 다시 한다
 //     (클라이언트가 보낸 슬롯 키를 그대로 믿지 않고 실제 아이템을 읽어 확인)
 //  3) 강화 효과를 실제 게임 이벤트에 연결
@@ -2949,39 +2948,11 @@
     return ''
   }
 
-  // NeoForge 원본 PlayerInteractEvent$RightClickBlock 에 '바닐라 사용 금지'를 못 박는다.
-  //   · LOWEST = KubeJS rightClicked(창 열기)가 먼저 돌고 맨 마지막에 온다.
-  //   · KubeJS 쪽에서 이미 취소됐다면 이 리스너는 호출되지 않는다(목적은 이미 달성).
-  //   · setCanceled(true) 는 바이트코드에서 useBlock/useItem 까지 FALSE 로 넣는다
-  //     (NeoForge 21.1.268 RightClickBlock.setCanceled 확인).
-  function installClickGuard(blockIds) {
-    var RC = null
-    var EP = null
-    var TS = null
-    try { RC = Java.loadClass('net.neoforged.neoforge.event.entity.player.PlayerInteractEvent$RightClickBlock') } catch (e1) { RC = null }
-    try { EP = Java.loadClass('net.neoforged.bus.api.EventPriority') } catch (e2) { EP = null }
-    try { TS = Java.loadClass('net.neoforged.neoforge.common.util.TriState') } catch (e3) { TS = null }
-    if (!RC || !EP || !TS) {
-      console.error('[Forge] 바닐라 창 차단 가드를 등록하지 못했습니다 (NeoForge 클래스 로드 실패)')
-      return false
-    }
-    var want = {}
-    var i = 0
-    for (i = 0; i < blockIds.length; i++) want[blockIds[i]] = 1
-    try {
-      NativeEvents.onEvent(EP.LOWEST, RC, event => {
-        var id = blockIdAt(event)
-        if (!id || !want[id]) return
-        try { event.setUseBlock(TS.FALSE) } catch (eB) {}
-        try { event.setUseItem(TS.FALSE) } catch (eI) {}
-        try { event.setCanceled(true) } catch (eC) {}
-      })
-      return true
-    } catch (eR) {
-      console.error('[Forge] 바닐라 창 차단 가드 등록 실패: ' + eR)
-      return false
-    }
-  }
+  // ── 2026-12-24 — 모루 우클릭 커스텀 강화 UI 제거 ─────────────────────
+  //  형락님: "모루랑 인첸트테이블 숫돌 우클릭으로 켜지던건 빼줘"
+  //  → 모루 3종 우클릭 핸들러(openForgeNormal · cancelEvent)와 바닐라 모루창 차단 가드
+  //    (installClickGuard)를 모두 뺐다. 이제 모루는 바닐라 모루 화면이 정상으로 열리고,
+  //    커스텀 강화 창은 /강화 명령(· 대장장이 NPC)으로만 연다. 마법부여대·숫돌도 같다.
 
   // 양손에 대해 rightClicked 가 따로 오므로, 창은 주손(MAIN_HAND)에서만 연다.
   function isMainHand(event) {
@@ -3000,28 +2971,9 @@
 
   var ANVILS = ['minecraft:anvil', 'minecraft:chipped_anvil', 'minecraft:damaged_anvil']
 
-  // 0차 방어 — 바닐라 창이 열리면 안 되는 블록 전체(모루 3종 + 마법부여대 + 숫돌)에
-  //   NeoForge 원본 이벤트 하드 가드를 건다. Forge_Server 가 로드되면 세 창 모두 이 가드를 쓴다.
-  installClickGuard(ANVILS.concat(['minecraft:enchanting_table', 'minecraft:grindstone']))
-
-  ANVILS.forEach(function (blockId) {
-    BlockEvents.rightClicked(blockId, event => {
-      // 창 열기 → 그 다음 취소. cancel 은 예외로 핸들러를 끝내므로 반드시 마지막.
-      if (isMainHand(event)) {
-        safe('anvil_click', () => {
-          var player = event.player
-          if (!player) return
-          // Shift 를 눌러도 바닐라로 빠지지 않고 같은 강화 창을 연다.
-          // 모루로 여는 창은 일반 창이라 OP여도 재료가 필요하다 (openForgeNormal 이 세션 해제).
-          rememberBlock(player, event.block, 'anvil')
-          openForgeNormal(player, '')
-        })
-      }
-      cancelEvent(event)   // ← 바닐라 모루창(AnvilMenu) 차단 — 여기서 핸들러가 끝난다
-    })
-  })
-
-  // 마법부여대 우클릭(각인 창)은 Engrave_Server_v2.js 가 담당합니다.
+  // 모루 우클릭 → 커스텀 강화 UI(· 바닐라 차단) 제거됨 (2026-12-24).
+  //   커스텀 강화 창은 /강화 (OP) · /강화 관리 또는 대장장이 NPC 로만 연다.
+  //   마법부여대(각인)·숫돌(감정) 우클릭도 같은 날 제거 — 각각 Engrave_Server_v2.js · Appraise_Server_v2.js 참고.
 
   // ══════════════════════════════════════════════════════════════
   // 명령어 — /강화  /강화 관리(OP)   (/각인 은 Engrave_Server_v2.js)
@@ -3890,7 +3842,6 @@
     lastBlockOf: lastBlockOf,
     clearLastBlock: clearLastBlock,
     cancelEvent: cancelEvent,
-    installClickGuard: installClickGuard,
     blockIdAt: blockIdAt,
     nbtStr: nbtStr,
     nbtNum: nbtNum,

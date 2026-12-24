@@ -16,9 +16,13 @@
 //  → 두 번째 방어는 Forge_Server_v9.js 의 installClickGuard(NeoForge 원본 이벤트),
 //    세 번째는 클라 ScreenEvent$Opening 가드(Forge_Client_v15.js).
 //
+// ── 2026-12-24 — 숫돌 우클릭 감정 UI 제거 ─────────────────────────
+//  형락님: "모루랑 인첸트테이블 숫돌 우클릭으로 켜지던건 빼줘"
+//  → 숫돌 우클릭 핸들러·바닐라 숫돌창 차단 제거. 이제 바닐라 숫돌 화면이 정상으로 열린다.
+//  → 커스텀 감정 창은 /감정 (OP) · /감정 관리 · 감정사 NPC 로만 연다.
+//
 // ── 이 파일이 하는 일 ─────────────────────────────────────────────
-//  1) 숫돌(minecraft:grindstone) 우클릭(Shift 포함) → 장비 감정 UI
-//     바닐라 숫돌 화면은 열리지 않습니다.
+//  1) 장비 감정 UI(appraise:open) — /감정 (OP) · /감정 관리 · 감정사 NPC 로만 연다.
 //  2) /감정 · /감정 관리(OP, 관리자 무료 세션) · /감정 점검(OP) 명령어
 //  3) 감정 1회(재감정 포함)마다 10,000원을 서버에서 차감합니다
 //     (자체 '원' 지갑 우선, 모자라면 금 주괴 1개 = 100원).
@@ -458,16 +462,12 @@
   })
 
   // ══════════════════════════════════════════════════════════════
-  // 숫돌 우클릭 · /감정 명령어
+  // /감정 명령어
   // ══════════════════════════════════════════════════════════════
-  // 양손에 대해 rightClicked 가 따로 오므로, 창은 주손(MAIN_HAND)에서만 연다.
-  function isMainHand(event) {
-    try {
-      var h = String(event.hand)
-      if (h.indexOf('OFF') >= 0) return false
-      return true
-    } catch (e) { return true }
-  }
+  //  2026-12-24 — 숫돌 우클릭 감정 UI 제거.
+  //  형락님: "모루랑 인첸트테이블 숫돌 우클릭으로 켜지던건 빼줘"
+  //  → 이제 숫돌은 바닐라 숫돌 화면이 정상으로 열린다.
+  //    커스텀 감정 창은 /감정 (OP) · /감정 관리 또는 감정사 NPC 로만 연다.
 
   // 로그아웃하면 창 세션·쿨다운을 지운다 (재접속 후 옛 세션으로 감정 불가)
   try {
@@ -483,37 +483,7 @@
     })
   } catch (eLogout) {}
 
-  BlockEvents.rightClicked('minecraft:grindstone', event => {
-    // 감정 창 열기 → 그 다음 취소.
-    //  ⚠ cancel() 은 EventExit 예외로 핸들러를 끝내므로 try/catch 로 감싸지 말고 마지막에.
-    if (isMainHand(event)) {
-      var c = core()
-      if (c) {
-        c.safe('appraise_click', () => {
-          var player = event.player
-          if (!player) return
-          c.rememberBlock(player, event.block, 'appraise')
-          var lb = c.lastBlockOf(player)
-          var bx = NaN, by = NaN, bz = NaN
-          if (lb && lb.mode === 'appraise') { bx = Number(lb.x); by = Number(lb.y); bz = Number(lb.z) }
-          if (isNaN(bx) || isNaN(by) || isNaN(bz)) {
-            try {
-              var pos = event.block.pos
-              bx = Number(pos.getX()); by = Number(pos.getY()); bz = Number(pos.getZ())
-            } catch (ePos) {}
-          }
-          if (isNaN(bx) || isNaN(by) || isNaN(bz)) {
-            try { bx = Number(event.block.x); by = Number(event.block.y); bz = Number(event.block.z) } catch (ePos2) {}
-          }
-          // 좌표를 못 읽으면 세션을 만들지 않는다 — 거리 검증 없는 감정은 허용하지 않음
-          openAppraise(player, (!isNaN(bx) && !isNaN(by) && !isNaN(bz))
-            ? { mode: 'grindstone', x: bx, y: by, z: bz }
-            : { mode: 'none' })
-        })
-      }
-    }
-    event.cancel()   // ← 바닐라 숫돌창(GrindstoneMenu) 차단 — 여기서 핸들러가 끝난다
-  })
+  // 숫돌 우클릭 → 커스텀 감정 UI(· 바닐라 숫돌창 차단) 제거됨 (2026-12-24).
 
   ServerEvents.commandRegistry(event => {
     var C = event.commands
