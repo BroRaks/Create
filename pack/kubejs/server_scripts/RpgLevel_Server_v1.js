@@ -32,8 +32,9 @@
 //     효과는 RRPG 차원에서만 적용된다 (생활 월드로 나가면 모디파이어 제거).
 //   · 저장은 플레이어 persistentData (raks_rpg_level/exp/str/vit/agi/luk).
 //     남은 포인트는 (레벨-1)×3 - 쓴 포인트 로 계산한다 (따로 저장하지 않음).
-//   · 스탯 초기화는 스탯 초기화권(kubejs:stat_reset_ticket) 우클릭으로만 — 투자한 스탯이 있으면
-//     1개를 소모하고 4종을 0으로 되돌려 포인트를 돌려준다. 투자한 스탯이 없으면 소모하지 않는다.
+//   · 스탯 초기화는 능력치 창의 [스탯 초기화] 버튼(act:'stat_reset')으로만 — 스탯 초기화권
+//     (kubejs:stat_reset_ticket)이 있고 투자한 스탯이 있으면 1개를 소모하고 4종을 0으로 되돌려
+//     포인트를 돌려준다. 투자한 스탯이 없거나 초기화권이 없으면 소모하지 않는다. 우클릭 사용 없음.
 //     무료 초기화(act:'reset') 요청은 거부한다.
 //   · 스탯당 상한은 없다 — 남은 포인트가 있으면 한 스탯에 전부 투자할 수 있다.
 //
@@ -56,10 +57,18 @@
   var K_LEVEL = 'raks_rpg_level'
   var K_EXP = 'raks_rpg_exp'
   var K_STAT = { str: 'raks_rpg_str', vit: 'raks_rpg_vit', agi: 'raks_rpg_agi', luk: 'raks_rpg_luk' }
-  // 스탯 초기화권 — 우클릭으로 투자한 스탯을 모두 초기화하는 소모품
+  // 초기화권 4종 — 능력치 창 / 스킬 탭의 버튼으로만 소모된다(우클릭 사용 없음)
   var STAT_RESET_ITEM = String(R.STAT_RESET_ITEM || 'kubejs:stat_reset_ticket')
+  var JOB_TICKET_ID = 'kubejs:job_reset_ticket'
   var ADV_TICKET_ID = 'kubejs:adv_change_ticket'
-  try { if (typeof global !== 'undefined' && global && global.RpgJob && global.RpgJob.ADV_CHANGE_ITEM) ADV_TICKET_ID = String(global.RpgJob.ADV_CHANGE_ITEM) } catch (eAdvId0) {}
+  var SKILL_TICKET_ID = 'kubejs:skill_reset_ticket'
+  try {
+    if (typeof global !== 'undefined' && global && global.RpgJob) {
+      if (global.RpgJob.RESET_ITEM) JOB_TICKET_ID = String(global.RpgJob.RESET_ITEM)
+      if (global.RpgJob.ADV_CHANGE_ITEM) ADV_TICKET_ID = String(global.RpgJob.ADV_CHANGE_ITEM)
+    }
+  } catch (eAdvId0) {}
+  try { if (typeof global !== 'undefined' && global && global.SkillTabCore && global.SkillTabCore.SKILL_RESET_ITEM) SKILL_TICKET_ID = String(global.SkillTabCore.SKILL_RESET_ITEM) } catch (eSkillId0) {}
   // 몹 persistentData 키
   var MK_LEVEL = 'raks_rpg_mob_level'
   var MK_ZONE = 'raks_rpg_mob_zone'
@@ -306,11 +315,23 @@
     st.advUnlocked = false
     st.bossCleared = false
     st.advTickets = 0
+    st.statTickets = 0
+    st.jobTickets = 0
+    st.skillTickets = 0
+    st.spInvested = 0
     st.critChance = 0
     st.critDmg = 1.5
     st.cdr = 0
     st.manaRegen = 0
     try { st.advTickets = countItemIn(p, ADV_TICKET_ID) } catch (eAdvTk) {}
+    try { st.statTickets = countItemIn(p, STAT_RESET_ITEM) } catch (eStatTk) {}
+    try { st.jobTickets = countItemIn(p, JOB_TICKET_ID) } catch (eJobTk) {}
+    try { st.skillTickets = countItemIn(p, SKILL_TICKET_ID) } catch (eSkillTk) {}
+    // 스킬 투자(SP) 합계 — 곧 이어질 SP 기반 12트리 스킬 개편의 저장 키를 RpgSkill 이 읽어 준다
+    try {
+      var SKs = (typeof global !== 'undefined' && global) ? global.RpgSkill : null
+      if (SKs && SKs.srv && typeof SKs.srv.investedSpOf === 'function') st.spInvested = Math.max(0, Math.floor(Number(SKs.srv.investedSpOf(p)) || 0))
+    } catch (eSpInv) {}
     try {
       var JJ = (typeof global !== 'undefined' && global) ? global.RpgJob : null
       var jobId = String(p.persistentData.getString('raks_job') || '')
@@ -368,7 +389,7 @@
     } catch (eCs0) {}
     return st
   }
-  // ── 스탯 초기화권(kubejs:stat_reset_ticket) — 우클릭으로 투자한 스탯을 모두 초기화 ──
+  // ── 스탯 초기화권(kubejs:stat_reset_ticket) — 능력치 창 버튼으로만 소모 (우클릭 사용 없음) ──
   function stackIdOf(st) {
     if (!st) return ''
     try { if (typeof st.isEmpty === 'function' && st.isEmpty()) return '' } catch (e0) {}
@@ -454,26 +475,35 @@
     }
     return false
   }
-  function onStatTicketRightClick(event) {
-    var p = null
-    try { p = event.player } catch (e0) {}
-    if (!p || !isPlayerLike(p)) { try { p = event.entity } catch (e1) {} }
-    if (!p || !isPlayerLike(p)) return
-    var hand = ''
-    try { hand = String(event.hand) } catch (e2) { hand = '' }
-    if (hand.indexOf('OFF') >= 0) return
-    var st = null
-    try { st = event.item } catch (e3) { st = null }
-    if (!st) { try { st = p.mainHandItem } catch (e4) { st = null } }
-    if (stackIdOf(st) !== STAT_RESET_ITEM) return
+  // ── 초기화 결과 패킷 — 능력치 창(클라)에 성공·실패와 단축키 비우기 여부를 알린다 ──
+  function sendResetResult(p, kind, ok, msg, clearBindings) {
+    if (!p) return
+    try {
+      p.sendData(R.CH.RESET_RESULT, {
+        kind: String(kind || ''), ok: ok ? 1 : 0, msg: String(msg || ''),
+        clearBindings: clearBindings ? 1 : 0
+      })
+    } catch (eRR) { warnOnce('reset_result', eRR) }
+  }
+  // ── 스탯 초기화 (능력치 창 [스탯 초기화] 버튼 · act:'stat_reset') ──
+  //   스탯 초기화권이 있고 투자한 스탯이 있으면 1장을 소모하고 4종을 0으로 되돌려 포인트를 전액 환급한다.
+  //   초기화권이 없거나 투자한 스탯이 없으면 소모하지 않는다.
+  function performStatReset(p) {
     var cur = stateOf(p)
     if (cur.spent < 1) {
       tell(p, '§e[RPG] 초기화할 스탯이 없어요. (스탯 초기화권은 소모되지 않았어요)')
-      return
+      sendResetResult(p, 'stat', false, '초기화할 스탯이 없어요. (스탯 초기화권은 소모되지 않았어요)', false)
+      return false
+    }
+    if (countItemIn(p, STAT_RESET_ITEM) < 1) {
+      tell(p, '§c[RPG] 스탯 초기화권이 없어요.')
+      sendResetResult(p, 'stat', false, '스탯 초기화권이 없어요.', false)
+      return false
     }
     if (!takeOneTicket(p, STAT_RESET_ITEM)) {
       tell(p, '§c[RPG] 스탯 초기화권을 소모하지 못했어요. 인벤토리를 확인하세요.')
-      return
+      sendResetResult(p, 'stat', false, '스탯 초기화권을 소모하지 못했어요. 인벤토리를 확인하세요.', false)
+      return false
     }
     cur.str = 0; cur.vit = 0; cur.agi = 0; cur.luk = 0
     saveState(p, cur)
@@ -484,6 +514,8 @@
       if (SE && SE.ENCHANTMENT_TABLE_USE) p.playNotifySound(SE.ENCHANTMENT_TABLE_USE, 1.0, 1.1)
     } catch (eSnd) {}
     tell(p, '§a[RPG] 스탯 초기화권을 사용해 투자한 스탯을 모두 초기화했어요. 포인트 ' + stateOf(p).points + '점을 다시 분배할 수 있어요. (남은 스탯 초기화권 ' + countItemIn(p, STAT_RESET_ITEM) + '개)')
+    sendResetResult(p, 'stat', true, '스탯을 초기화했어요.', false)
+    return true
   }
   function saveState(p, st) {
     try {
@@ -506,7 +538,8 @@
         job: st.job || '', mana: st.mana || 0, manaMax: st.manaMax || 0,
         jobCooldownMin: st.jobCooldownMin || 0,
         adv: st.adv || '', advUnlocked: st.advUnlocked ? 1 : 0, bossCleared: st.bossCleared ? 1 : 0,
-        advTickets: st.advTickets || 0,
+        advTickets: st.advTickets || 0, statTickets: st.statTickets || 0, jobTickets: st.jobTickets || 0,
+        skillTickets: st.skillTickets || 0, spInvested: st.spInvested || 0,
         critChance: st.critChance || 0, critDmg: st.critDmg || 1.5,
         cdr: st.cdr || 0, manaRegen: st.manaRegen || 0
       })
@@ -568,7 +601,8 @@
     state: stateOf,
     sync: syncState,
     reapply: function (p) { applyStats(p, true); syncState(p) },
-    grantExp: grantExp
+    grantExp: grantExp,
+    sendResetResult: sendResetResult
   }
   try { R.srv = SRV_BRIDGE } catch (eSrv) {}
 
@@ -1013,6 +1047,10 @@
     if (LAST_REQ[key] && now - LAST_REQ[key] < 120) { syncState(p); return }
     LAST_REQ[key] = now
 
+    if (act === 'stat_reset') {
+      performStatReset(p)
+      return
+    }
     if (act === 'alloc') {
       if (!R.statById(stat)) { syncState(p); return }
       var st = stateOf(p)
@@ -1059,8 +1097,8 @@
       return
     }
     if (act === 'reset') {
-      // 무료 스탯 초기화 제거 — 초기화는 스탯 초기화권 우클릭으로만
-      tell(p, '§c[RPG] 스탯 초기화권을 사용해야 초기화할 수 있어요. (인벤토리에서 스탯 초기화권 우클릭)')
+      // 무료 스탯 초기화 제거 — 초기화는 능력치 창의 [스탯 초기화] 버튼(스탯 초기화권 소모)으로만
+      tell(p, '§c[RPG] 능력치 창의 [스탯 초기화] 버튼으로 초기화할 수 있어요. (스탯 초기화권 1장 소모)')
       syncState(p)
       return
     }
@@ -1186,13 +1224,6 @@
       safe('request', function () { onRequest(event) })
     })
   } catch (eReg3) { console.error(TAG + ' NetworkEvents.dataReceived 등록 실패: ' + eReg3) }
-
-  // 스탯 초기화권 우클릭 — 투자한 스탯이 있으면 1개 소모 후 초기화, 없으면 안내만(미소모)
-  try {
-    ItemEvents.rightClicked(function (event) {
-      safe('stat_ticket_click', function () { onStatTicketRightClick(event) })
-    })
-  } catch (eReg3b) { console.error(TAG + ' ItemEvents.rightClicked 등록 실패: ' + eReg3b) }
 
   try {
     PlayerEvents.loggedIn(function (event) {

@@ -458,6 +458,12 @@
   var captureSlot = 0
   var captureWarnSlot = 0
   var captureWarnUntil = 0
+  // 스킬 초기화(스킬 초기화권) — 2단계 확인 모달 · 결과 안내 (2026-12-24)
+  var resetModalOpen = false
+  var resetBusy = false
+  var resetNotice = ''
+  var resetNoticeOk = true
+  var resetNoticeUntil = 0
   var cfgLoaded = false
   var cfgWarned = false
 
@@ -839,6 +845,26 @@
     captureWarnSlot = 0
     captureWarnUntil = 0
   }
+  // 모든 트리의 스킬 슬롯·단축키 비우기 — 스킬 초기화 성공(또는 직업 초기화 성공) 때 클라가 부른다
+  function clearAllBindings() {
+    var keys = [TREE_DEFAULT, TREE_SINGLE, TREE_DUAL, TREE_SHIELD, TREE_GREATSWORD,
+      TREE_ARCHER_SHORT, TREE_ARCHER_LONG, TREE_MAGE_STAFF, TREE_MAGE_TOME]
+    for (var i = 0; i < keys.length; i++) trees[keys[i]] = ST.defaultSlots()
+    slots = trees[activeTreeKey] || trees[TREE_DEFAULT]
+    cancelCapture()
+    saveCfg()
+    return true
+  }
+  function countEquippedSlots() {
+    var keys = [TREE_DEFAULT, TREE_SINGLE, TREE_DUAL, TREE_SHIELD, TREE_GREATSWORD,
+      TREE_ARCHER_SHORT, TREE_ARCHER_LONG, TREE_MAGE_STAFF, TREE_MAGE_TOME]
+    var n = 0
+    for (var i = 0; i < keys.length; i++) {
+      var arr = trees[keys[i]] || []
+      for (var j = 0; j < arr.length; j++) if (arr[j] && arr[j].skill) n++
+    }
+    return n
+  }
   function slotsSnapshot(treeId) {
     var arr = slots
     if (treeId) {
@@ -900,7 +926,7 @@
   var RX = 360, RW = 226
   var CARD_Y0 = 92, CARD_H = 36, CARD_GAP = 3
   var JOB_Y = 50, JOB_H = 38
-  var SLOT_Y0 = 66, SLOT_H = 38, SLOT_GAP = 2
+  var SLOT_Y0 = 66, SLOT_H = 35, SLOT_GAP = 1
   // 도적 단도/쌍도 스킬트리 배치 — 직업 띠를 28px 로 줄이고 탭·5노드 트리 카드를 넣는다
   var ROGUE_JOB_Y = 50, ROGUE_JOB_H = 28
   var ROGUE_TAB_Y = 80, ROGUE_TAB_H = 14, ROGUE_TAB_W = 96, ROGUE_TAB_GAP = 4
@@ -1678,9 +1704,67 @@
       drawSlotCard(g, font, mx, my, pushClick, st, i + 1, SLOT_Y0 + i * (SLOT_H + SLOT_GAP))
     }
 
-    // 아래 안내 — RRPG 전용 · 포션 키 표기
-    drawFitLine(g, font, '· RRPG 전용 — 생활 월드·화면 열림 시 무동작', RX, 271, RW, JC.inkSoft, 0.78)
-    drawFitLine(g, font, '· 1 HP포션 / 2 MP포션 (RRPG 전용 키)', RX, 281, RW, JC.inkSoft, 0.78)
+    // 스킬 초기화 버튼 — 스킬 초기화권 보유 수량 표시 + 2단계 확인 모달 (2026-12-24)
+    var skTickets = st ? Math.max(0, Math.floor(Number(st.skillTickets) || 0)) : 0
+    var srbX = RX, srbY = 249, srbW = RW, srbH = 20
+    var srbHov = hit(mx, my, srbX, srbY, srbW, srbH)
+    roundRect(g, srbX, srbY, srbW, srbH, 4, srbHov ? JC.cardHi : (skTickets > 0 ? JC.paper : JC.card),
+      srbHov ? JC.sage : (skTickets > 0 ? JC.line : JC.lineSoft))
+    drawStr(g, font, '스킬 초기화', srbX + 8, srbY + 6, skTickets > 0 ? JC.ink : JC.inkFaint, false)
+    drawRightStr(g, font, '스킬 초기화권 ' + skTickets + '장', srbX + srbW - 8, srbY + 6, skTickets > 0 ? JC.sageDeep : JC.inkFaint, false)
+    if (pushClick) pushClick(srbX, srbY, srbW, srbH, 'sk:resetopen')
+
+    // 아래 안내 — RRPG 전용 · 포션 키 표기 (초기화 결과 안내가 있으면 둘째 줄에 6초 표시)
+    var note2 = '· 1 HP포션 / 2 MP포션 (RRPG 전용 키)'
+    var note2Col = JC.inkSoft
+    if (resetNotice && nowMs() < resetNoticeUntil) {
+      note2 = fit(font, resetNotice, RW)
+      note2Col = resetNoticeOk ? JC.sageDeep : JC.red
+    }
+    drawFitLine(g, font, '· RRPG 전용 — 생활 월드·화면 열림 시 무동작', RX, 272, RW, JC.inkSoft, 0.78)
+    drawFitLine(g, font, note2, RX, 282, RW, note2Col, 0.78)
+  }
+
+  // ── 스킬 초기화 확인 모달 — 2단계 확인 뒤에만 서버(skilltab:reset)로 요청한다 ──
+  function drawSkillResetModal(g, font, st, mx, my, pushClick) {
+    var skTickets = st ? Math.max(0, Math.floor(Number(st.skillTickets) || 0)) : 0
+    var invested = st ? Math.max(0, Math.floor(Number(st.spInvested) || 0)) : 0
+    var bound = countEquippedSlots()
+    var need = invested > 0 || bound > 0
+    var can = need && skTickets >= 1 && !resetBusy
+    var BWm = 304, BHm = 134
+    var BXm = Math.round((48 + 608) / 2 - BWm / 2)
+    var BYm = Math.round(46 + (246 - BHm) / 2)
+    fillRect(g, 48, 38, 560, 277, (0x99000000 | 0))
+    roundRect(g, BXm, BYm, BWm, BHm, 7, JC.paper, JC.edge)
+    boxBorder(g, BXm + 2, BYm + 2, BWm - 4, BHm - 4, JC.gold)
+    drawStr(g, font, '스킬 초기화', BXm + 16, BYm + 11, JC.ink, false)
+    drawRightStr(g, font, '스킬 초기화권 ' + skTickets + '장', BXm + BWm - 14, BYm + 11, skTickets > 0 ? JC.sageDeep : JC.red, false)
+    fillRect(g, BXm + 12, BYm + 26, BWm - 24, 1, JC.lineSoft)
+    drawStr(g, font, '투자한 스킬과 스킬 포인트(SP)를 모두 회수합니다.', BXm + 16, BYm + 33, JC.inkSoft, false)
+    drawStr(g, font, '장착한 스킬 슬롯과 단축키도 함께 비워집니다.', BXm + 16, BYm + 46, JC.inkSoft, false)
+    drawStr(g, font, '투자 SP ' + invested + ' · 장착 슬롯 ' + bound + '칸', BXm + 16, BYm + 62, JC.inkFaint, false)
+    if (resetBusy) {
+      drawStr(g, font, '스킬 초기화권을 확인하는 중…', BXm + 16, BYm + 77, JC.inkSoft, false)
+    } else if (skTickets < 1) {
+      drawStr(g, font, '스킬 초기화권이 없어요 (보유 0장)', BXm + 16, BYm + 77, JC.red, false)
+    } else if (!need) {
+      drawStr(g, font, fit(font, '초기화할 스킬이 없어요 (스킬 초기화권은 소모되지 않아요)', BWm - 32), BXm + 16, BYm + 77, JC.red, false)
+    } else {
+      drawStr(g, font, fit(font, '스킬 초기화권 1장이 소모됩니다 · 되돌릴 수 없어요', BWm - 32), BXm + 16, BYm + 77, JC.gold, false)
+    }
+    fillRect(g, BXm + 12, BYm + BHm - 38, BWm - 24, 1, JC.lineSoft)
+    var btnW = 70, btnH = 20, btnY = BYm + BHm - 30
+    var cX = BXm + BWm - 16 - btnW * 2 - 8
+    var oX = BXm + BWm - 16 - btnW
+    var cHov = hit(mx, my, cX, btnY, btnW, btnH)
+    var oHov = can && hit(mx, my, oX, btnY, btnW, btnH)
+    roundRect(g, cX, btnY, btnW, btnH, 4, cHov ? JC.cardHi : JC.paper, JC.line)
+    drawCenterStr(g, font, '취소', cX + btnW / 2, btnY + 5, JC.ink, false)
+    roundRect(g, oX, btnY, btnW, btnH, 4, can ? (oHov ? JC.sageHi : JC.sage) : JC.card, can ? JC.sageDk : JC.lineSoft)
+    drawCenterStr(g, font, '초기화', oX + btnW / 2, btnY + 5, can ? JC.cream : JC.inkFaint, false)
+    if (pushClick) pushClick(cX, btnY, btnW, btnH, 'sk:resetcancel')
+    if (pushClick && can) pushClick(oX, btnY, btnW, btnH, 'sk:resetconfirm')
   }
 
   // ══════════════════════════════════════════════════════════════
@@ -1708,7 +1792,36 @@
 
   function onSlotClick(action) {
     // sk:equip:<slot>:<skillId> | sk:unequip:<slot> | sk:key:<slot> | sk:keyclear:<slot>
+    // sk:resetopen | sk:resetcancel | sk:resetconfirm — 스킬 초기화권(2단계 확인 모달)
     var act = String(action || '')
+    if (act === 'sk:resetopen') {
+      cancelCapture()
+      resetModalOpen = true
+      resetNotice = ''
+      playSfxSet('click')
+      return true
+    }
+    if (act === 'sk:resetcancel') {
+      resetModalOpen = false
+      playSfxSet('tab')
+      return true
+    }
+    if (act === 'sk:resetconfirm') {
+      var stR = rpgState()
+      var tkR = stR ? Math.max(0, Math.floor(Number(stR.skillTickets) || 0)) : 0
+      var spR = stR ? Math.max(0, Math.floor(Number(stR.spInvested) || 0)) : 0
+      var boundR = countEquippedSlots()
+      if (resetBusy || tkR < 1 || (spR < 1 && boundR < 1)) { playSfxSet('toggleOff'); return true }
+      resetModalOpen = false
+      resetBusy = true
+      playSfxSet('click')
+      try {
+        if (mc && mc.player && typeof mc.player.sendData === 'function') {
+          mc.player.sendData(ST.CH.RESET, { act: 'request', bound: Number(boundR) || 0 })
+        }
+      } catch (eRst) { resetBusy = false; logOnce('reset_send', eRst) }
+      return true
+    }
     if (act.indexOf('sk:equip:') === 0) {
       var rest = act.substring(9)
       var c = rest.indexOf(':')
@@ -1763,9 +1876,11 @@
 
         try {
           drawWindow(g)
-          drawDock(g, font, 'skill', vmx, vmy, pushClick)
-          drawHeader(g, font, vmx, vmy, pushClick)
-          drawBody(g, font, vmx, vmy, pushClick)
+          var basePush = resetModalOpen ? function () {} : pushClick
+          drawDock(g, font, 'skill', vmx, vmy, basePush)
+          drawHeader(g, font, vmx, vmy, basePush)
+          drawBody(g, font, vmx, vmy, basePush)
+          if (resetModalOpen) drawSkillResetModal(g, font, rpgState(), vmx, vmy, pushClick)
         } catch (eDraw) {
           console.error(logTag + '그리기 오류: ' + eDraw)
         }
@@ -1835,6 +1950,11 @@
       },
 
       keyPressed(keyCode, scanCode, modifiers) {
+        // 스킬 초기화 확인 모달 — ESC=닫기
+        if (resetModalOpen) {
+          if (keyCode === 256) { resetModalOpen = false; playSfxSet('tab') }
+          return true
+        }
         // 키 지정 중 — ESC=취소, 그 밖의 키=그 키를 단축키로 저장 (1·2 는 포션 전용이라 거절)
         if (captureSlot > 0) {
           var cs = captureSlot
@@ -1867,6 +1987,7 @@
         if (currentScreen === this) currentScreen = null
         captureSlot = 0
         captureWarnSlot = 0
+        resetModalOpen = false
       },
 
       isPauseScreen() { return false }
@@ -1879,6 +2000,9 @@
     try { if (MC && typeof MC.takeTabSwitch === 'function') fromTab = MC.takeTabSwitch() } catch (eTS) {}
     captureSlot = 0
     captureWarnSlot = 0
+    resetModalOpen = false
+    resetBusy = false
+    resetNotice = ''
     rogueViewStyle = ''   // 열 때는 항상 현재 무기 자세의 트리부터
     warriorViewStyle = ''
     archerViewStyle = ''
@@ -2072,10 +2196,39 @@
     }
   } catch (eReg4) {}
 
+  // 스킬 초기화 결과 (SkillTab_Server → 클라 skilltab:resetresult)
+  try {
+    NetworkEvents.dataReceived(ST.CH.RESET_RESULT, function (event) {
+      try {
+        var d = event ? event.data : null
+        if (!d) return
+        var ok = 0
+        try { ok = Number(d.getInt('ok')) || 0 } catch (e0) { ok = Number(d.ok) || 0 }
+        var msg = ''
+        try { msg = String(d.getString('msg') || '') } catch (e1) { msg = String(d.msg || '') }
+        resetBusy = false
+        resetModalOpen = false
+        resetNoticeOk = !!ok
+        resetNotice = msg || (ok ? '스킬을 초기화했어요.' : '스킬을 초기화하지 못했어요.')
+        resetNoticeUntil = nowMs() + 6000
+        if (ok) {
+          clearAllBindings()
+          // 강제 동기화 — 남은 스킬 초기화권 수량 갱신
+          try {
+            var RL = gObj('RpgLevel')
+            if (RL && RL.cli && typeof RL.cli.request === 'function') RL.cli.request('sync', '', '')
+          } catch (e2) {}
+        }
+      } catch (eRes) { logOnce('reset_result', eRes) }
+    })
+  } catch (eRegRes) { console.error(logTag + ' ' + ST.CH.RESET_RESULT + ' 등록 실패: ' + eRegRes) }
+
   // ══════════════════════════════════════════════════════════════
   // 12. 다리 (MenuCore.cli.openTab('skill') → 이 화면 · HUD 조회 함수)
   // ══════════════════════════════════════════════════════════════
   try {
+    ST.cli.clearAllBindings = function () { return clearAllBindings() }
+    ST.cli.countEquippedSlots = function () { return countEquippedSlots() }
     ST.cli.open = function () { return openScreen() }
     ST.cli.close = function () { closeScreenNow() }
     ST.cli.isOpen = function () { return !!currentScreen }
@@ -2156,6 +2309,11 @@
       clicks: function () { return (currentScreen && currentScreen.clicks) ? currentScreen.clicks : [] },
       screen: function () { return currentScreen },
       capture: function () { return captureSlot },
+      resetModal: function () { return resetModalOpen },
+      resetBusy: function () { return resetBusy },
+      resetNotice: function () { return { text: resetNotice, ok: resetNoticeOk, until: resetNoticeUntil } },
+      equipped: function () { return countEquippedSlots() },
+      clearAll: function () { return clearAllBindings() },
       slots: function () { return slotsSnapshot() },
       tree: function () { return activeTreeKey },
       viewStyle: function () {
@@ -2266,6 +2424,9 @@
         mageViewStyle = ''
         captureSlot = 0
         captureWarnSlot = 0
+        resetModalOpen = false
+        resetBusy = false
+        resetNotice = ''
         keyDebounce = {}
         pollPrev = {}
         lastCast = { slot: 0, skill: '', key: '', tree: '', at: 0 }

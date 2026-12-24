@@ -27,6 +27,9 @@
   }
   var TAG = '[스킬탭]'
   var CH_CAST = ST.CH.CAST
+  var CH_RESET = ST.CH.RESET
+  var CH_RESULT = ST.CH.RESET_RESULT
+  var TICKET_ITEM = String(ST.SKILL_RESET_ITEM || 'kubejs:skill_reset_ticket')
 
   var WARNED = {}
   function warnOnce(key, err) {
@@ -106,11 +109,158 @@
     if (res === 'blocked') blockedNotice(p)
   }
 
+  // ══════════════════════════════════════════════════════════════
+  // 스킬 초기화 (스킬 탭 [스킬 초기화] 버튼 → skilltab:reset)
+  //   · 우클릭 사용 없음. 스킬 초기화권(kubejs:skill_reset_ticket) 1장을 소모한다.
+  //   · 투자한 스킬/SP(RpgSkill.srv.investedSpOf) 또는 장착 중인 스킬 슬롯(bound)이 있어야 소모한다.
+  //   · RpgSkill.srv.resetSkills 가 스킬별 투자 레벨(raks_skill_lv_<id>)·SP(raks_skill_sp)·쿨타임을 0으로 되돌린다.
+  //     클라이언트(SkillTab_Client)는 성공 결과를 받으면 모든 트리의 슬롯·단축키를 비우고 저장한다.
+  // ══════════════════════════════════════════════════════════════
+  function invOfPlayer(p) {
+    if (!p) return null
+    try { var inv = p.inventory; if (inv) return inv } catch (e0) {}
+    try { var inv2 = p.getInventory(); if (inv2) return inv2 } catch (e1) {}
+    return null
+  }
+  function stackIdOf(st) {
+    if (!st) return ''
+    try { if (typeof st.isEmpty === 'function' && st.isEmpty()) return '' } catch (e0) {}
+    var id = ''
+    try { id = String(st.id) } catch (e1) {}
+    if (!id || id === 'air' || id === 'minecraft:air' || id === '[object Object]') return ''
+    return id
+  }
+  function stackCountOf(st) {
+    if (!st) return 0
+    var n = NaN
+    try { n = Number(st.count) } catch (e0) {}
+    if (!isFinite(n)) { try { n = Number(st.getCount()) } catch (e1) { n = NaN } }
+    if (!isFinite(n)) return 0
+    return Math.max(0, Math.floor(n))
+  }
+  function countTicketIn(p) {
+    var inv = invOfPlayer(p)
+    if (!inv) return 0
+    var n = 0
+    for (var i = 0; i <= 40; i++) {
+      var st = null
+      try { st = inv.getItem(i) } catch (e0) { break }
+      if (!st) continue
+      if (stackIdOf(st) !== TICKET_ITEM) continue
+      n += stackCountOf(st)
+    }
+    return n
+  }
+  function syncInv(p) {
+    if (!p) return
+    try { if (p.inventory && typeof p.inventory.setChanged === 'function') p.inventory.setChanged() } catch (e0) {}
+    try { if (p.containerMenu && typeof p.containerMenu.broadcastChanges === 'function') p.containerMenu.broadcastChanges() } catch (e1) {}
+    try { if (p.inventoryMenu && typeof p.inventoryMenu.broadcastChanges === 'function') p.inventoryMenu.broadcastChanges() } catch (e2) {}
+  }
+  // 스킬 초기화권 1장 차감 — 차감 전후 개수를 다시 세어 확인한다 (다른 초기화권과 같은 방식)
+  function takeOneTicket(p) {
+    var inv = invOfPlayer(p)
+    if (!inv) return false
+    var before = countTicketIn(p)
+    if (before < 1) return false
+    var order = []
+    var sel = -1
+    try { sel = Math.floor(Number(p.inventory.selected)) } catch (eSel) { sel = -1 }
+    if (sel >= 0 && sel <= 35) order.push(sel)
+    for (var i = 0; i <= 40; i++) {
+      if (i !== sel) order.push(i)
+    }
+    for (var k = 0; k < order.length; k++) {
+      var idx = order[k]
+      var st = null
+      try { st = inv.getItem(idx) } catch (e0) { continue }
+      if (!st) continue
+      if (stackIdOf(st) !== TICKET_ITEM) continue
+      var have = stackCountOf(st)
+      if (have <= 0) continue
+      try {
+        if (have <= 1) {
+          try { st.setCount(0) } catch (eC0) {}
+          var air = null
+          try { air = Item.of('minecraft:air') } catch (eC1) { air = null }
+          if (air) { try { inv.setItem(idx, air) } catch (eC2) {} }
+        } else {
+          try { st.setCount(have - 1) } catch (eC3) {}
+          try { inv.setItem(idx, st) } catch (eC4) {}
+        }
+      } catch (eTake) { continue }
+      syncInv(p)
+      if (countTicketIn(p) === before - 1) return true
+      try {
+        if (have <= 1) { st.setCount(1); inv.setItem(idx, st) }
+        else { st.setCount(have); inv.setItem(idx, st) }
+      } catch (eBack) {}
+      syncInv(p)
+      return false
+    }
+    return false
+  }
+  function sendResetResult(p, ok, msg) {
+    try { p.sendData(CH_RESULT, { act: 'result', kind: 'skill', ok: ok ? 1 : 0, msg: String(msg || ''), tickets: countTicketIn(p) }) } catch (eRes) { warnOnce('reset_result', eRes) }
+  }
+  function syncLevelState(p) {
+    try {
+      var RL = (typeof global !== 'undefined' && global) ? global.RpgLevel : null
+      if (RL && RL.srv && typeof RL.srv.sync === 'function') RL.srv.sync(p)
+    } catch (eSync) {}
+  }
+  function onResetRequest(event) {
+    var p = null
+    try { p = event.player } catch (e0) {}
+    if (!p || !isPlayer(p)) { try { p = event.getPlayer ? event.getPlayer() : null } catch (e1) {} }
+    if (!p || !isPlayer(p)) return
+    var data = null
+    try { data = event.data } catch (e2) { return }
+    if (!data) return
+    var bound = Math.max(0, Math.floor(Number(nbtNum(data, 'bound')) || 0))
+    var b = bridge()
+    var invested = 0
+    if (b && typeof b.investedSpOf === 'function') {
+      try { invested = Math.max(0, Math.floor(Number(b.investedSpOf(p)) || 0)) } catch (eInv) { invested = 0 }
+    }
+    if (invested < 1 && bound < 1) {
+      var noMsg = '초기화할 스킬이 없어요. (스킬 초기화권은 소모되지 않았어요)'
+      try { actionBar(p, '§e[스킬] ' + noMsg) } catch (eAb0) {}
+      sendResetResult(p, false, noMsg)
+      return
+    }
+    if (countTicketIn(p) < 1) {
+      try { actionBar(p, '§c[스킬] 스킬 초기화권이 없어요.') } catch (eAb1) {}
+      sendResetResult(p, false, '스킬 초기화권이 없어요.')
+      return
+    }
+    if (!takeOneTicket(p)) {
+      try { actionBar(p, '§c[스킬] 스킬 초기화권을 소모하지 못했어요. 인벤토리를 확인하세요.') } catch (eAb2) {}
+      sendResetResult(p, false, '스킬 초기화권을 소모하지 못했어요. 인벤토리를 확인하세요.')
+      return
+    }
+    var res = null
+    if (b && typeof b.resetSkills === 'function') {
+      try { res = b.resetSkills(p) } catch (eReset) { warnOnce('reset_skills', eReset); res = null }
+    }
+    syncLevelState(p)
+    var left = countTicketIn(p)
+    var okMsg = '스킬을 초기화했어요. 투자한 스킬·SP를 되돌리고 단축키를 비웠어요. (남은 스킬 초기화권 ' + left + '개)'
+    try { p.displayClientMessage(Text.of('§a[스킬] ' + okMsg), true) } catch (eAb3) {}
+    sendResetResult(p, true, okMsg)
+  }
+
   try {
     NetworkEvents.dataReceived(CH_CAST, function (event) {
       try { onCastRequest(event) } catch (e) { warnOnce('recv', e) }
     })
   } catch (eReg) { console.error(TAG + ' ' + CH_CAST + ' 등록 실패: ' + eReg) }
+
+  try {
+    NetworkEvents.dataReceived(CH_RESET, function (event) {
+      try { onResetRequest(event) } catch (e) { warnOnce('recv_reset', e) }
+    })
+  } catch (eReg2) { console.error(TAG + ' ' + CH_RESET + ' 등록 실패: ' + eReg2) }
 
   // 30초에 한 번 오래된 안내 기록 청소
   var tickN = 0

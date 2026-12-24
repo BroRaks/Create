@@ -18,15 +18,17 @@ global.RpgLevel = (function () {
   var DIM = 'kubejs:rrpg'
   var MAX_LEVEL = 100
   var POINTS_PER_LEVEL = 3
-  // 스탯 초기화권 — 우클릭으로 투자한 스탯 4종을 모두 0으로 되돌리고 포인트를 돌려준다.
+  // 스탯 초기화권 — 능력치 창의 [스탯 초기화] 버튼으로만 사용한다(우클릭 사용 없음).
+  //   투자한 스탯 4종을 모두 0으로 되돌리고 포인트를 돌려준다.
   var STAT_RESET_ITEM = 'kubejs:stat_reset_ticket'
   // KubejsRPG gear_curve.json 의 tail 데이터는 Lv.25 까지다 — 그 위는 Lv.25 값으로 평탄하게 둔다(폭주 방지).
   var CURVE_MAX_LEVEL = 25
 
   var CH = {
     STATE: 'rpg:state',     // 서버 → 클라 { level, exp, need, points, str, vit, agi, luk, inRrpg, job, advTickets, critChance, critDmg, cdr, ... }
-    REQUEST: 'rpg:request', // 클라 → 서버 { act: 'sync'|'alloc'|'alloc_batch'|'reset', stat }
-    MOBS: 'rpg:mobs'        // 서버 → 클라 { list: '엔티티ID:레벨,엔티티ID:레벨' } 이름표용
+    REQUEST: 'rpg:request', // 클라 → 서버 { act: 'sync'|'alloc'|'alloc_batch'|'reset'|'stat_reset'|'job_reset'|'adv_reset', stat }
+    MOBS: 'rpg:mobs',       // 서버 → 클라 { list: '엔티티ID:레벨,엔티티ID:레벨' } 이름표용
+    RESET_RESULT: 'rpg:resetresult' // 서버 → 클라 초기화 결과 { kind: 'stat'|'job'|'adv', ok, msg, clearBindings }
   }
 
   // ── 구역 레벨 구간 (RRPG_World_Shared ZONES 와 같은 값) ──────────
@@ -534,8 +536,9 @@ global.RpgLevel = (function () {
 })()
 
 // ── 스탯 초기화권 아이템 등록 (kubejs:stat_reset_ticket) ────────────
-//   우클릭하면 투자한 스탯 4종을 모두 0으로 되돌리고 포인트를 돌려준다.
-//   투자한 스탯이 없으면 안내만 하고 소모하지 않는다 (RpgLevel_Server_v1.js).
+//   능력치 창(스탯 탭)의 [스탯 초기화] 버튼으로만 소모된다(우클릭 사용 없음).
+//   투자한 스탯 4종을 모두 0으로 되돌리고 포인트를 돌려준다.
+//   투자한 스탯이 없거나 초기화권이 없으면 소모하지 않는다 (RpgLevel_Server_v1.js).
 ;(function () {
   var R = (typeof global !== 'undefined' && global) ? global.RpgLevel : null
   if (!R) return
@@ -548,8 +551,8 @@ global.RpgLevel = (function () {
         }
         try { ticket.maxStackSize(16) } catch (eTs) {}
         try { ticket.rarity('rare') } catch (eTr) {}
-        var ticketTip = '우클릭으로 투자한 스탯을 모두 초기화하고\n' +
-          '스탯 포인트를 돌려받습니다.\n' +
+        var ticketTip = '능력치 창의 [스탯 초기화] 버튼으로 사용합니다.\n' +
+          '투자한 스탯을 모두 초기화하고 스탯 포인트를 돌려받습니다.\n' +
           '투자한 스탯이 없으면 소모되지 않습니다.'
         try { ticket.tooltip(Text.of(ticketTip)) } catch (eTt1) {
           try { ticket.tooltip(ticketTip) } catch (eTt2) {}

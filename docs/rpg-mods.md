@@ -842,3 +842,39 @@ jar 바이트코드(`LevelsConfig`·`Threat`·`MobLeveler`·`Stats`·`RanksConfi
 - `KJ_PACK=work/Create_catremove/pack/kubejs python3 audit_qa/run_all.py` → **ALL PASS (9/9)** — rhino parse 166파일 0 err · redecl 0 · block-scope var 0 · lint fatal 0 · events 0 · item/block/tag ids 0 missing · channels 0 real · load smoke client 100·server 106 0 fail.
 - `PATCH_NOTES.txt`·태그·런처 `AppVersion` 무변경 · 릴리즈 없음.
 - 잔여: `docs/rpg-mods.md` 의 옛 §1~§16 본문에는 cataclysm 이 들어 있던 시절 표가 그대로 남아 있다(역사 기록). 게임 실기 확인은 다음 릴리즈 뒤.
+
+
+## 18. 초기화권 4종 고퀄 64×64 도트 · 우클릭 사용 제거 · 능력치/스킬 창 버튼 통합 (2026-12-24)
+
+### 18-1. 아이템 4종 (모두 64×64 RGBA · 48색+1px 외곽선 팔레트 · `assets/kubejs/textures/item/*.png` · `models/item/*.json` · `lang/ko_kr.json`·`en_us.json`)
+| 아이템 ID | 표시 이름 | 디자인 | 비고 |
+|---|---|---|---|
+| `kubejs:job_reset_ticket` | 직업 초기화권 | 왕관 + 은빛 방패 인장 · 파랑/은빛 두루마리 | 기존 16×16 → 64×64 교체 |
+| `kubejs:stat_reset_ticket` | 스탯 초기화권 | 오각성 + 천칭 눈금 · 초록/금빛 두루마리 | 기존 16×16 → 64×64 교체 |
+| `kubejs:adv_change_ticket` | 전직 초기화권 | 보라 봉인 + 리본 · 보라/금빛 두루마리 | 기존 `전직 변경권` id 유지·통합·표시 이름 변경 |
+| `kubejs:skill_reset_ticket` | 스킬 초기화권 | 마법서 + 검 룬 · 붉은/금빛 두루마리 | **신규** (`SkillTab_Shared_v1.js` 등록) |
+
+- 도트 생성기: `work/reset_ticket_art/build_tickets.py` · 미리보기: `downloads/초기화권_4종_및_창통합_미리보기.png`.
+- **우클릭 사용 완전 제거** — `RpgLevel_Server_v1.js`(스탯)·`RpgJob_Server_v1.js`(직업)의 `ItemEvents.rightClicked` 초기화권 핸들러와 함수(`onStatTicketRightClick`·`onTicketRightClick`) 삭제. 스킬·전직 초기화권은 우클릭 핸들러가 없다. 소모 경로는 창 안의 버튼뿐.
+
+### 18-2. 능력치 창 (능력치 탭 · `Menu_Client_v1.js`)
+- 오른쪽 아래에 **초기화권 카드**(`RX 364 · CY 264 · 230×40`) 추가 — `[스탯 초기화]` · `[직업 초기화]` · `[전직 초기화]` 버튼(각 `보유 N장` 표시). 전투력 카드 76px · 능력치 카드 134px(22px 행)로 압축해 자리 확보.
+- 각 버튼 → **2단계 확인 모달**(`drawResetModal`): 설명 · 소모 초기화권 · 경고(미보유/대상 없음이면 확인 비활성) · `[취소]`/`[초기화]`. 모달이 열리면 뒤쪽 클릭 차단 · ESC로 닫기.
+- 확인 시 `rpg:request` 로 `stat_reset` · `job_reset` · `adv_reset` 전송 → 서버 `rpg:resetresult {kind, ok, msg, clearBindings}` 회신 → 카드 상단에 5초 결과 안내 + `rpg:state` 동기화.
+  - **스탯 초기화** (`act:'stat_reset'`, `RpgLevel_Server.performStatReset`): 스탯 초기화권 1장 소모 → 투자 스탯 4종 0 · 포인트 전액 환급. 투자 스탯 0/미보유는 미소모.
+  - **직업 초기화** (`act:'job_reset'`, `RpgJob_Server.performJobReset`): 직업 초기화권 1장 소모 → 직업 `''` · 스탯 0 · 전직 `''` · 스킬 쿨타임/SP 초기화 · 클라 스킬 단축키 비우기(`clearBindings=1`) · **레벨 유지**. 능력치 탭에서 직업을 다시 고른다.
+  - **전직 초기화** (`act:'adv_reset'`, `RpgJob_Server.performAdvReset`): 전직 초기화권 1장 소모 → 전직만 `''`. 기본 직업·레벨·스탯 유지. 전직 전/미보유는 미소모.
+- `rpg:state` 에 `statTickets` · `jobTickets` · `advTickets` · `skillTickets` · `spInvested` 추가(`RpgLevel_Server.stateOf`·`syncState`, `RpgLevel_Client` 파싱). 전직 창의 전직 변경 소모도 같은 `전직 초기화권` 1장.
+
+### 18-3. 스킬 탭 (스킬 창 · `SkillTab_Client_v1.js` · `SkillTab_Server_v1.js`)
+- 오른쪽 슬롯 5칸 아래(**y 249 · 226×20**)에 **`[스킬 초기화]`** 버튼(보유 수량 `스킬 초기화권 N장`) 추가. 슬롯 카드 높이 38→35로 압축.
+- 확인 모달(`drawSkillResetModal`): 투자 SP · 장착 슬롯 수 표시 · 소모 안내 · 미보유/대상 없음 시 확인 비활성.
+- **발동 채널과 분리** — `SkillTabCore.CH.RESET = 'skilltab:reset'`(클라→서버 `{act:'request', bound}`) / `RESET_RESULT = 'skilltab:resetresult'`(서버→클라).
+  - `SkillTab_Server.onResetRequest`: 스킬 초기화권 보유/차감(전후 개수 재확인) · 투자 SP(`RpgSkill.srv.investedSpOf`) 또는 장착 슬롯(bound)이 있어야 소모 · `RpgSkill.srv.resetSkills(p)` 로 스킬별 투자 레벨(`raks_skill_lv_<id>`)·SP 표식(`raks_skill_sp`)·스킬 쿨타임 0 · `rpg:state` 동기화.
+  - 클라 `skilltab:resetresult ok=1` → `clearAllBindings()` 로 9개 트리 슬롯·단축키를 모두 비우고 `raks_skill_keys.json` 저장 → 하단 안내 줄에 결과 6초 표시.
+- **SP 기반 12트리 스킬 개편 호환** — 저장 키 규약(`ST.K_SKILL_LV_PREFIX = 'raks_skill_lv_'`, `ST.K_SP_TOTAL = 'raks_skill_sp'`)을 `SkillTab_Shared_v1.js` 에 상수로 박아 두어 개편 때 같은 핸들러·패킷·초기화권을 그대로 쓴다.
+
+### 18-4. QA
+- `KJ_PACK=work/Create_tickets/pack/kubejs python3 audit_qa/run_all.py` → **9/9 ALL PASS** (`audit_qa/registry.json` 에 `kubejs:adv_change_ticket`·`kubejs:skill_reset_ticket` 추가).
+- `KJ_PACK=work/Create_tickets/pack/kubejs python3 statui_qa/run_qa.py` → **786검사 ALL PASS** (초기화권 4종 도트/팔레트/외곽선 · 우클릭 제거 · 버튼 3종/모달/요청 · 미보유·대상 없음 차단 · 서버 `stat_reset`/`job_reset`/`adv_reset` 성공/차단/미소모).
+- `KJ_PACK=work/Create_tickets/pack/kubejs python3 skilltab_qa/run_qa.py` → **148검사 ALL PASS** (스킬 초기화 버튼/모달 · 미보유/대상 없음 차단 · `skilltab:reset` 페이로드 · ok 시 모든 트리 단축키 비움/저장 · 실패 시 유지 · 서버 SP/쿨타임 초기화).

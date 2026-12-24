@@ -134,3 +134,15 @@ KJS_REPO=work/Create_tier15 python3 rpghud_qa/run_qa.py
 KJ_PACK=work/Create_tier15/pack/kubejs python3 codex_qa/run_qa.py
 KJ_PACK=work/Create_tier15/pack/kubejs python3 audit_qa/run_all.py
 ```
+
+
+## 9. 스킬 초기화 버튼 · 스킬 초기화권 (2026-12-24)
+
+- **아이템** `kubejs:skill_reset_ticket` (스킬 초기화권 · 64×64 도트 마법서+검 룬 인장 · `SkillTab_Shared_v1.js` startup 등록) — 우클릭 사용 없음. 스킬 탭의 `[스킬 초기화]` 버튼으로만 소모한다.
+- **버튼** — 오른쪽 슬롯 5칸 아래(y 249 · 226×20)에 `스킬 초기화` + `스킬 초기화권 N장`(보유 수량). 슬롯 카드 높이 38 → 35 · 간격 1.
+- **2단계 확인 모달** (`drawSkillResetModal`) — `투자한 스킬과 스킬 포인트(SP)를 모두 회수합니다.` · `장착한 스킬 슬롯과 단축키도 함께 비워집니다.` · `투자 SP N · 장착 슬롯 M칸` · 소모/차단 안내 · `[취소]`/`[초기화]`. 모달이 열리면 독·헤더·본문 클릭 차단(noop push), ESC로 닫기.
+- **채널 분리** — `skilltab:reset {act:'request', bound}` (클라→서버) · `skilltab:resetresult {act:'result', kind:'skill', ok, msg, tickets}` (서버→클라). 발동 채널 `skilltab:cast` 와 분리.
+  - `SkillTab_Server.onResetRequest`: 스킬 초기화권 보유/차감(전후 개수 재확인) · 투자 SP(`RpgSkill.srv.investedSpOf`) 또는 장착 슬롯(bound)이 있어야 소모(아니면 ok=0 미소모) · `RpgSkill.srv.resetSkills(p)` → 스킬별 투자 레벨(`raks_skill_lv_<id>`)·`raks_skill_sp`·스킬 쿨타임 0 · `rpg:state` 동기화.
+  - 클라 결과 ok=1 → `clearAllBindings()` 로 9개 트리 슬롯·단축키 전부 비우고 `raks_skill_keys.json` 저장 · 둘째 안내 줄에 결과 6초 표시. ok=0 → 빨간 안내, 바인딩 유지.
+- **SP 기반 12트리 스킬 개편 호환** — `SkillTabCore.SKILL_RESET_ITEM` · `K_SKILL_LV_PREFIX` · `K_SP_TOTAL` 상수와 `RpgSkill.srv.investedSpOf/resetSkills` 다리를 그대로 쓴다.
+- **버튼 눌림 좌표** — 슬롯 5칸(66 + 5×36 − 1 = 245) 아래 249..269, 안내 272·282.

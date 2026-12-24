@@ -33,9 +33,20 @@ global.SkillTabCore = (function () {
   var VERSION = 1
 
   // 클라 → 서버 : 지정 단축키로 스킬 즉시 발동 요청
+  // 스킬 초기화는 지정 단축키 발동과 분리된 채널 — 곧 이어질 SP 기반 12트리 스킬 개편도 이 채널·핸들러를 그대로 쓴다.
   var CH = {
-    CAST: 'skilltab:cast'    // { skill: '<스킬 id>', slot: 1|2, key: '<라벨>' }
+    CAST: 'skilltab:cast',              // { skill: '<스킬 id>', slot: 1|2, key: '<라벨>' }
+    RESET: 'skilltab:reset',            // 클라 → 서버 { act: 'request', bound: 보유 슬롯에 장착된 스킬 수 }
+    RESET_RESULT: 'skilltab:resetresult' // 서버 → 클라 { act: 'result', ok: 1|0, msg, tickets, kind: 'skill' }
   }
+  // 스킬 초기화권 아이템 id — 능력치 창 옆 스킬 탭의 [스킬 초기화] 버튼으로만 소모한다(우클릭 사용 없음).
+  var SKILL_RESET_ITEM = 'kubejs:skill_reset_ticket'
+  // SP 기반 스킬 투자 저장 키 규약 (2026-12-24 — SP 스킬 개편이 이 키를 그대로 쓴다)
+  //   · 스킬별 투자 레벨: persistentData int  'raks_skill_lv_<스킬 id>'  (0~5)
+  //   · 누적 SP 표식(선택): persistentData int 'raks_skill_sp'
+  //   스킬 초기화는 두 키를 모두 0으로 되돌리고 스킬 쿨타임도 비운다 (RpgSkill_Server_v1.js srv.resetSkills).
+  var K_SKILL_LV_PREFIX = 'raks_skill_lv_'
+  var K_SP_TOTAL = 'raks_skill_sp'
 
   // 클라이언트 로컬 설정 파일 — 게임 폴더 기준 kubejs/config/raks_skill_keys.json
   //   (KubeJS 가 스크립트에 허용하는 config 저장 폴더 · 패처가 건드리지 않는 사용자 영역)
@@ -352,6 +363,9 @@ global.SkillTabCore = (function () {
   return {
     VERSION: VERSION,
     CH: CH,
+    SKILL_RESET_ITEM: SKILL_RESET_ITEM,
+    K_SKILL_LV_PREFIX: K_SKILL_LV_PREFIX,
+    K_SP_TOTAL: K_SP_TOTAL,
     CFG_DIR: CFG_DIR,
     CFG_FILE: CFG_FILE,
     CFG_VERSION: CFG_VERSION,
@@ -396,5 +410,36 @@ global.SkillTabCore = (function () {
     skillNameOf: skillNameOf,
     cli: cli,
     srv: srv
+  }
+})()
+
+
+// ── 스킬 초기화권 아이템 등록 (kubejs:skill_reset_ticket) ────────────
+//   스킬 탭의 [스킬 초기화] 버튼으로만 소모된다(우클릭 사용 없음).
+//   투자한 스킬/SP를 0으로 되돌리고 스킬 슬롯 단축키도 비운다.
+;(function () {
+  var ST = (typeof global !== 'undefined' && global) ? global.SkillTabCore : null
+  if (!ST) return
+  try {
+    StartupEvents.registry('item', function (event) {
+      try {
+        var ticket = event.create('skill_reset_ticket')
+        try { ticket.displayName(Text.of('스킬 초기화권')) } catch (eTn1) {
+          try { ticket.displayName('스킬 초기화권') } catch (eTn2) {}
+        }
+        try { ticket.maxStackSize(16) } catch (eTs) {}
+        try { ticket.rarity('epic') } catch (eTr) {}
+        var ticketTip = '스킬 탭의 [스킬 초기화] 버튼으로 사용합니다.\n' +
+          '투자한 스킬과 스킬 포인트(SP)를 모두 되돌려 줍니다.\n' +
+          '장착한 스킬 슬롯과 단축키도 함께 비워집니다.'
+        try { ticket.tooltip(Text.of(ticketTip)) } catch (eTt1) {
+          try { ticket.tooltip(ticketTip) } catch (eTt2) {}
+        }
+      } catch (eTicket) {
+        console.error('[스킬탭] 스킬 초기화권 아이템 등록 실패: ' + eTicket)
+      }
+    })
+  } catch (eReg) {
+    console.error('[스킬탭] 스킬 초기화권 아이템 등록 실패: ' + eReg)
   }
 })()

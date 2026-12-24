@@ -1024,6 +1024,48 @@
   var rpgJobResetSel = ''
   var rpgJobResetMsg = ''
   var rpgJobResetBusy = false
+  // ── 능력치 창 초기화 버튼(스탯·직업·전직) — 2단계 확인 모달 상태 (2026-12-24) ──
+  var rpgResetModal = ''          // '' | 'stat' | 'job' | 'adv'
+  var rpgResetBusy = false
+  var rpgResetNotice = ''         // 결과 안내 (초기화권 카드 상단에 5초 표시)
+  var rpgResetNoticeOk = true
+  var rpgResetNoticeUntil = 0
+  function rpgResetInfoOf(kind, st) {
+    var k = String(kind || '')
+    var s = st || {}
+    var tickets = 0
+    var title = ''
+    var ticketLabel = ''
+    var desc = []
+    var warn = ''
+    var need = false
+    if (k === 'stat') {
+      tickets = Math.max(0, Math.floor(Number(s.statTickets) || 0))
+      title = '스탯 초기화'
+      ticketLabel = '스탯 초기화권'
+      desc = ['투자한 스탯을 모두 초기화하고', '스탯 포인트를 전액 환급합니다.']
+      need = ((Number(s.spent) || 0) >= 1) || ((Number(s.str) || 0) + (Number(s.vit) || 0) + (Number(s.agi) || 0) + (Number(s.luk) || 0) >= 1)
+      if (!need) warn = '초기화할 스탯이 없어요 (초기화권은 소모되지 않아요)'
+      else if (tickets < 1) warn = '스탯 초기화권이 없어요 (보유 0장)'
+    } else if (k === 'job') {
+      tickets = Math.max(0, Math.floor(Number(s.jobTickets) || 0))
+      title = '직업 초기화'
+      ticketLabel = '직업 초기화권'
+      desc = ['직업을 초기화하고 스탯·전직·스킬을', '함께 정리합니다. 레벨은 유지됩니다.']
+      need = !!String(s.job || '')
+      if (!need) warn = '초기화할 직업이 없어요 (초기화권은 소모되지 않아요)'
+      else if (tickets < 1) warn = '직업 초기화권이 없어요 (보유 0장)'
+    } else {
+      tickets = Math.max(0, Math.floor(Number(s.advTickets) || 0))
+      title = '전직 초기화'
+      ticketLabel = '전직 초기화권'
+      desc = ['전직만 초기화합니다. 기본 직업과 레벨,', '스탯은 그대로 유지됩니다.']
+      need = !!String(s.adv || '')
+      if (!need) warn = '초기화할 전직이 없어요 (초기화권은 소모되지 않아요)'
+      else if (tickets < 1) warn = '전직 초기화권이 없어요 (보유 0장)'
+    }
+    return { kind: k, title: title, ticketLabel: ticketLabel, tickets: tickets, desc: desc, warn: warn, can: need && tickets >= 1 }
+  }
   function rpgJobDefs() {
     try {
       var J = global.RpgJob
@@ -1458,14 +1500,54 @@
     if (pushClick) pushClick(oX, btnY, btnW, btnH, 'alloc:confirm')
   }
 
+  // ── 초기화 확인 모달 (능력치 창) — 2단계 확인 뒤에만 서버로 요청한다 ──
+  function drawResetModal(g, font, st, mx, my, pushClick) {
+    var info = rpgResetInfoOf(rpgResetModal, st)
+    var BWm = 300, BHm = 126
+    var BXm = Math.round((48 + 608) / 2 - BWm / 2)
+    var BYm = Math.round(46 + (258 - BHm) / 2)
+    fillRect(g, 48, 38, 560, 277, (0x99000000 | 0))
+    roundRect(g, BXm, BYm, BWm, BHm, 7, C.paperHi, C.edgeDark)
+    boxBorder(g, BXm + 2, BYm + 2, BWm - 4, BHm - 4, C.inkGold)
+    drawStr(g, font, info.title, BXm + 16, BYm + 11, C.ink, false)
+    drawRightStr(g, font, info.ticketLabel + ' ' + info.tickets + '장', BXm + BWm - 14, BYm + 11,
+      info.tickets > 0 ? C.sageDeep : C.red, false)
+    fillRect(g, BXm + 12, BYm + 26, BWm - 24, 1, C.lineSoft)
+    for (var di = 0; di < info.desc.length; di++) {
+      drawStr(g, font, info.desc[di], BXm + 16, BYm + 33 + di * 13, C.inkSoft, false)
+    }
+    var infoY = BYm + 33 + info.desc.length * 13 + 3
+    if (info.warn) {
+      drawStr(g, font, fit(font, info.warn, BWm - 32), BXm + 16, infoY, C.red, false)
+    } else {
+      drawStr(g, font, fit(font, info.ticketLabel + ' 1장이 소모됩니다 · 되돌릴 수 없어요', BWm - 32), BXm + 16, infoY, C.inkGold, false)
+    }
+    fillRect(g, BXm + 12, BYm + BHm - 38, BWm - 24, 1, C.lineSoft)
+    var btnW = 70, btnH = 20, btnY = BYm + BHm - 30
+    var cX = BXm + BWm - 16 - btnW * 2 - 8
+    var oX = BXm + BWm - 16 - btnW
+    var cHov = hit(mx, my, cX, btnY, btnW, btnH)
+    var oHov = info.can && hit(mx, my, oX, btnY, btnW, btnH)
+    if (!txNineTex(g, cHov ? 'sb_btn_h' : 'sb_btn_n', cX, btnY, btnW, btnH, 8)) roundRect(g, cX, btnY, btnW, btnH, 4, cHov ? C.cardHi : C.paper, C.line)
+    drawCenterStr(g, font, '취소', cX + btnW / 2, btnY + 5, C.ink, false)
+    if (!txNineTex(g, oHov ? 'sb_btn_ph' : (info.can ? 'sb_btn_p' : 'sb_btn_d'), oX, btnY, btnW, btnH, 8)) {
+      roundRect(g, oX, btnY, btnW, btnH, 4, oHov ? C.sageHi : (info.can ? C.sage : C.paperDk), info.can ? C.sageDk : C.lineSoft)
+    }
+    drawCenterStr(g, font, '초기화', oX + btnW / 2, btnY + 5, info.can ? C.cream : C.inkFaint, false)
+    if (pushClick) pushClick(cX, btnY, btnW, btnH, 'reset:cancel')
+    if (pushClick && info.can) pushClick(oX, btnY, btnW, btnH, 'reset:confirm:' + info.kind)
+  }
+
   function drawStatsBody(g, font, mx, my, realClick) {
     var LX = 60, LY = 46, LW = 298, LH = 258
-    var RX = 364, RY = 46, RW = 230, RH = 88
-    var AY = 138, AH = 166
-    var pushClick = allocConfirmOpen ? null : realClick
+    var RX = 364, RY = 46, RW = 230, RH = 76
+    var AY = 126, AH = 134
+    var CY = 264, CH = 40
+    var pushClick = (allocConfirmOpen || rpgResetModal) ? null : realClick
     if (!txNine(g, 'frame', 'card', LX, LY, LW, LH)) roundRect(g, LX, LY, LW, LH, 6, C.card, C.line)
     if (!txNine(g, 'frame', 'cardHi', RX, RY, RW, RH)) roundRect(g, RX, RY, RW, RH, 6, C.cardHi, C.line)
     if (!txNine(g, 'frame', 'card', RX, AY, RW, AH)) roundRect(g, RX, AY, RW, AH, 6, C.card, C.line)
+    if (!txNine(g, 'frame', 'card', RX, CY, RW, CH)) roundRect(g, RX, CY, RW, CH, 6, C.card, C.line)
 
     var st = rpgState()
     if (!st) {
@@ -1624,18 +1706,18 @@
     // ── 오른쪽 위 — 전투력 엠블럼 카드 (장비 + 스탯 + 레벨 · 적용 전 변화량 미리보기) ──
     var cpPrev = combatPowerPreview(st)
     var cp = cpPrev.base
-    if (!txStatIcon(g, 'power', RX + 10, RY + 9, 40)) roundRect(g, RX + 13, RY + 12, 34, 34, 10, C.sage, C.sageDk)
-    drawTextScaled(g, font, '전투력', RX + 56, RY + 9, 1.2, C.inkGold, false)
+    if (!txStatIcon(g, 'power', RX + 8, RY + 5, 32)) roundRect(g, RX + 11, RY + 8, 26, 26, 8, C.sage, C.sageDk)
+    drawTextScaled(g, font, '전투력', RX + 46, RY + 4, 1.15, C.inkGold, false)
     var cpTxt = fmtComma(cp.total)
-    var cpScale = 2.25
+    var cpScale = 1.9
     var cpW = strW(font, cpTxt) * cpScale
-    drawTextScaled(g, font, cpTxt, RX + RW - 12 - cpW, RY + 20, cpScale, C.ink, false)
+    drawTextScaled(g, font, cpTxt, RX + RW - 12 - cpW, RY + 12, cpScale, C.ink, false)
     if (previewOn && cpPrev.delta > 0) {
-      drawRightStr(g, font, '+' + fmtComma(cpPrev.delta), RX + RW - 12, RY + 41, (0xFF2E7D32 | 0), false)
-      drawRightStr(g, font, '▲', RX + RW - 12 - strW(font, '+' + fmtComma(cpPrev.delta)) - 4, RY + 41, (0xFF2E7D32 | 0), false)
+      drawRightStr(g, font, '+' + fmtComma(cpPrev.delta), RX + RW - 12, RY + 32, (0xFF2E7D32 | 0), false)
+      drawRightStr(g, font, '▲', RX + RW - 12 - strW(font, '+' + fmtComma(cpPrev.delta)) - 4, RY + 32, (0xFF2E7D32 | 0), false)
     }
     // 몫: 장비 · 스탯 · 레벨
-    var pbX = RX + 8, pbY = RY + 55, pbW = RW - 16, pbH = 28
+    var pbX = RX + 8, pbY = RY + 45, pbW = RW - 16, pbH = 25
     fillRect(g, pbX, pbY, pbW, pbH, (0x1F506B3E | 0))
     boxBorder(g, pbX, pbY, pbW, pbH, (0x556E6654 | 0))
     var colW = Math.floor(pbW / 3)
@@ -1646,21 +1728,21 @@
     ]
     for (var pi = 0; pi < parts.length; pi++) {
       var pcx = pbX + colW * pi + Math.floor(colW / 2)
-      if (pi > 0) fillRect(g, pbX + colW * pi, pbY + 5, 1, pbH - 10, (0x556E6654 | 0))
-      drawCenterStr(g, font, parts[pi].label, pcx, pbY + 4, C.inkSoft, false)
-      drawCenterStr(g, font, fmtComma(parts[pi].value), pcx, pbY + 14, C.sageDeep, false)
+      if (pi > 0) fillRect(g, pbX + colW * pi, pbY + 4, 1, pbH - 8, (0x556E6654 | 0))
+      drawCenterStr(g, font, parts[pi].label, pcx, pbY + 2, C.inkSoft, false)
+      drawCenterStr(g, font, fmtComma(parts[pi].value), pcx, pbY + 12, C.sageDeep, false)
     }
 
-    // ── 오른쪽 아래 — 능력치 2열 그리드 (기본 4 + 세부 전투 수치 4 + 마나) ──
-    if (!txStatIcon(g, 'ability', RX + 10, AY + 7, 18)) fillRect(g, RX + 14, AY + 11, 8, 8, C.sage)
-    drawStr(g, font, '능력치', RX + 32, AY + 10, C.ink, false)
+    // ── 오른쪽 아래 — 능력치 2열 그리드 (기본 4 + 세부 전투 수치 4 + 마나) · 아담한 22px 행 ──
+    if (!txStatIcon(g, 'ability', RX + 10, AY + 4, 18)) fillRect(g, RX + 14, AY + 8, 8, 8, C.sage)
+    drawStr(g, font, '능력치', RX + 32, AY + 7, C.ink, false)
     var rpgOn = !!(st && st.inRrpg)
-    drawRightStr(g, font, rpgOn ? 'RRPG 차원 적용 중' : '생활 월드 · 효과 없음', RX + RW - 10, AY + 10, rpgOn ? C.sageDeep : C.inkFaint, false)
-    fillRect(g, RX + 10, AY + 26, RW - 20, 1, C.lineSoft)
+    drawRightStr(g, font, rpgOn ? 'RRPG 차원 적용 중' : '생활 월드 · 효과 없음', RX + RW - 10, AY + 7, rpgOn ? C.sageDeep : C.inkFaint, false)
+    fillRect(g, RX + 10, AY + 22, RW - 20, 1, C.lineSoft)
 
     var efNow = st ? statEffectsFor(st, statsPlain(st)) : zeroEffects()
     var efNext = st ? statEffectsFor(st, statsWithPending(st)) : zeroEffects()
-    var cellX0 = RX + 8, cellW = Math.floor((RW - 16) / 2), cellH = 28, gridY = AY + 30
+    var cellX0 = RX + 8, cellW = Math.floor((RW - 16) / 2), cellH = 22, gridY = AY + 25
     var gridRows = [
       [STAT_ROWS[0], STAT_ROWS[4]],
       [STAT_ROWS[1], STAT_ROWS[5]],
@@ -1673,15 +1755,15 @@
         var cx0 = cellX0 + gc * cellW
         var gy = gridY + gr * cellH
         if ((gr + gc) % 2 === 0) fillRect(g, cx0 + 1, gy - 1, cellW - 2, cellH - 2, (0x0E506B3E | 0))
-        if (!txStatIcon(g, ab.icon, cx0 + 3, gy + 4, 17)) fillRect(g, cx0 + 6, gy + 7, 10, 10, C.sage)
-        drawStr(g, font, ab.label, cx0 + 23, gy + 2, C.inkSoft, false)
+        if (!txStatIcon(g, ab.icon, cx0 + 3, gy + 3, 15)) fillRect(g, cx0 + 6, gy + 6, 9, 9, C.sage)
+        drawStr(g, font, ab.label, cx0 + 21, gy + 1, C.inkSoft, false)
         var cell = abilityCellOf(ab, st, efNow, efNext, previewOn)
         var dCol = cell.delta && cell.delta.charAt(0) === '-' ? C.red : (0xFF2E7D32 | 0)
         if (previewOn && cell.delta) {
-          drawRightStr(g, font, cell.delta, cx0 + cellW - 4, gy + 13, dCol, false)
-          drawRightStr(g, font, cell.txt, cx0 + cellW - 4 - strW(font, cell.delta) - 4, gy + 13, C.sageDeep, false)
+          drawRightStr(g, font, cell.delta, cx0 + cellW - 4, gy + 11, dCol, false)
+          drawRightStr(g, font, cell.txt, cx0 + cellW - 4 - strW(font, cell.delta) - 4, gy + 11, C.sageDeep, false)
         } else {
-          drawRightStr(g, font, cell.txt, cx0 + cellW - 4, gy + 13, C.sageDeep, false)
+          drawRightStr(g, font, cell.txt, cx0 + cellW - 4, gy + 11, C.sageDeep, false)
         }
       }
     }
@@ -1689,16 +1771,41 @@
     if (st && st.manaMax > 0) {
       var manaAb = { label: '마나', fmt: 'mana', icon: 'mana' }
       var my2 = gridY + 4 * cellH + 2
-      fillRect(g, RX + 8, my2 - 1, RW - 16, 20, (0x0E506B3E | 0))
-      if (!txStatIcon(g, 'mana', RX + 11, my2 + 1, 17)) fillRect(g, RX + 14, my2 + 4, 10, 10, C.sage)
-      drawStr(g, font, '마나', RX + 31, my2 + 4, C.inkSoft, false)
+      fillRect(g, RX + 8, my2 - 1, RW - 16, 18, (0x0E506B3E | 0))
+      if (!txStatIcon(g, 'mana', RX + 11, my2, 15)) fillRect(g, RX + 14, my2 + 3, 9, 9, C.sage)
+      drawStr(g, font, '마나', RX + 29, my2 + 2, C.inkSoft, false)
       var mCell = abilityCellOf(manaAb, st, efNow, efNext, previewOn)
       if (previewOn && mCell.delta) {
-        drawRightStr(g, font, mCell.delta, RX + RW - 12, my2 + 4, (0xFF2E7D32 | 0), false)
-        drawRightStr(g, font, mCell.txt, RX + RW - 12 - strW(font, mCell.delta) - 5, my2 + 4, C.sageDeep, false)
+        drawRightStr(g, font, mCell.delta, RX + RW - 12, my2 + 2, (0xFF2E7D32 | 0), false)
+        drawRightStr(g, font, mCell.txt, RX + RW - 12 - strW(font, mCell.delta) - 5, my2 + 2, C.sageDeep, false)
       } else {
-        drawRightStr(g, font, mCell.txt, RX + RW - 12, my2 + 4, C.sageDeep, false)
+        drawRightStr(g, font, mCell.txt, RX + RW - 12, my2 + 2, C.sageDeep, false)
       }
+    }
+
+    // ── 오른쪽 맨 아래 — 초기화권 카드 (스탯·직업·전직 초기화 버튼 · 보유 수량 표시) ──
+    var noticeOn = !!rpgResetNotice && nowMs() < rpgResetNoticeUntil
+    if (noticeOn) {
+      drawStr(g, font, fit(font, rpgResetNotice, RW - 16), RX + 8, CY + 3, rpgResetNoticeOk ? C.sageDeep : C.red, false)
+    } else {
+      drawStr(g, font, '초기화권', RX + 8, CY + 3, C.inkSoft, false)
+      drawRightStr(g, font, '버튼으로만 사용', RX + RW - 8, CY + 3, C.inkFaint, false)
+    }
+    var resetDefs = [
+      { kind: 'stat', label: '스탯 초기화', n: st ? Math.max(0, Math.floor(Number(st.statTickets) || 0)) : 0 },
+      { kind: 'job', label: '직업 초기화', n: st ? Math.max(0, Math.floor(Number(st.jobTickets) || 0)) : 0 },
+      { kind: 'adv', label: '전직 초기화', n: st ? Math.max(0, Math.floor(Number(st.advTickets) || 0)) : 0 }
+    ]
+    var rbW = 68, rbH = 24, rbGap = 4, rbY = CY + 14
+    for (var ri2 = 0; ri2 < resetDefs.length; ri2++) {
+      var rd = resetDefs[ri2]
+      var rbx = RX + 8 + ri2 * (rbW + rbGap)
+      var rHov = !!st && hit(mx, my, rbx, rbY, rbW, rbH)
+      var rOn = rd.n > 0
+      roundRect(g, rbx, rbY, rbW, rbH, 4, rHov ? C.cardHi : (rOn ? C.paper : C.paperDk), rHov ? C.inkGold : (rOn ? C.line : C.lineSoft))
+      drawCenterStr(g, font, rd.label, rbx + rbW / 2, rbY + 2, rOn ? C.ink : C.inkFaint, false)
+      drawCenterStr(g, font, '보유 ' + rd.n + '장', rbx + rbW / 2, rbY + 13, rOn ? C.sageDeep : C.inkFaint, false)
+      if (st && pushClick) pushClick(rbx, rbY, rbW, rbH, 'reset:open:' + rd.kind)
     }
 
     // ── 호버 툴팁 (스탯 행 위에 마우스를 올리면 · 맨 위 레이어) ──
@@ -1710,6 +1817,8 @@
 
     // ── 적용 확인 모달 (맨 위 레이어) ──
     if (allocConfirmOpen && st) drawAllocModal(g, font, st, mx, my, realClick)
+    // ── 초기화 확인 모달 (맨 위 레이어) ──
+    else if (rpgResetModal && st) drawResetModal(g, font, st, mx, my, realClick)
   }
 
   // ══════════════════════════════════════════════════════════════
@@ -1833,14 +1942,14 @@
     drawCenterStr(g, font, curTxt, curX + curW / 2, BY + 11, JC.sageDeep, false)
     fillRect(g, BX + 12, BY + 26, BW - 24, 1, JC.lineSoft)
 
-    // 해금 안내 배너 — 2026-12-24: 첫 전직은 무료 · 이미 전직한 뒤 바꿀 때는 전직 변경권 1장 필요
+    // 해금 안내 배너 — 2026-12-24: 첫 전직은 무료 · 이미 전직한 뒤 바꿀 때는 전직 초기화권 1장 필요
     var tickets = Math.max(0, Math.floor(Number(st && st.advTickets) || 0))
     var banX = BX + 12, banY = BY + 30, banW = BW - 24, banH = 17
     if (unlocked) {
       roundRect(g, banX, banY, banW, banH, 3, (0x2E4E7A3A | 0), JC.sage)
       if (advNow) {
-        drawStr(g, font, '전직 변경 — 다른 전직으로 바꾸려면 전직 변경권 1장이 필요해요', banX + 8, banY + 4, JC.sageDeep, false)
-        drawRightStr(g, font, '전직 변경권 ' + tickets + '장 보유', banX + banW - 8, banY + 4, tickets > 0 ? JC.sageDeep : JC.red, false)
+        drawStr(g, font, '전직 변경 — 다른 전직으로 바꾸려면 전직 초기화권 1장이 필요해요', banX + 8, banY + 4, JC.sageDeep, false)
+        drawRightStr(g, font, '전직 초기화권 ' + tickets + '장 보유', banX + banW - 8, banY + 4, tickets > 0 ? JC.sageDeep : JC.red, false)
       } else {
         drawStr(g, font, '전직 해금 완료 — 첫 전직은 무료! 현재 직업(' + (curJob ? curJob.label : '-') + ')의 전직 2가지 중 하나를 고르세요', banX + 8, banY + 4, JC.sageDeep, false)
       }
@@ -1900,10 +2009,10 @@
       if (selDef.id === (advNow ? advNow.id : '')) { notice = '이미 ' + selDef.label + ' 전직이에요.'; noticeCol = JC.red }
       else if (selDef.job !== curJobId) { notice = '지금 직업의 전직이 아니에요.'; noticeCol = JC.red }
       else if (advNow) {
-        if (tickets < 1) { notice = '전직 변경권이 필요합니다. (보유 0장 — 전직 변경권 1장 필요)'; noticeCol = JC.red }
-        else { notice = selDef.label + ' 전직으로 변경 — 전직 변경권 1장을 사용합니다 (보유 ' + tickets + '장)'; noticeCol = JC.ink }
+        if (tickets < 1) { notice = '전직 초기화권이 필요합니다. (보유 0장 — 전직 초기화권 1장 필요)'; noticeCol = JC.red }
+        else { notice = selDef.label + ' 전직으로 변경 — 전직 초기화권 1장을 사용합니다 (보유 ' + tickets + '장)'; noticeCol = JC.ink }
       } else { notice = selDef.label + ' 전직으로 확정 — 한 번 더 누르세요 (첫 전직 무료)'; noticeCol = JC.ink }
-    } else if (advNow) { notice = '현재 전직: ' + advNow.label + ' — 다른 전직으로 변경하려면 전직 변경권 1장이 필요해요'; noticeCol = JC.inkSoft }
+    } else if (advNow) { notice = '현재 전직: ' + advNow.label + ' — 다른 전직으로 변경하려면 전직 초기화권 1장이 필요해요'; noticeCol = JC.inkSoft }
     else { notice = '같은 직업의 전직 카드를 고르세요 (첫 전직은 무료)'; noticeCol = JC.inkSoft }
     drawStr(g, font, fit(font, notice, 420), BX + 14, BY + BH - 22, noticeCol, false)
     var btnW = 58, btnH = 18, btnX = BX + BW - 14 - btnW, btnY = BY + BH - 27
@@ -2017,6 +2126,8 @@
     try { mc.setScreen(null) } catch (e) {}
     if (currentScreen) currentScreen = null
     pendingClear()   // 적용하지 않은 임시 배분은 화면을 닫으면 버린다
+    rpgResetModal = ''
+    rpgResetBusy = false
   }
 
   function openContinentMap() {
@@ -2189,11 +2300,9 @@
     var curId = curJob ? curJob.id : ''
     if (!rpgJobResetSel) { rpgJobResetMsg = '다시 선택할 직업을 고르세요.'; return false }
     if (rpgJobResetSel === curId) { rpgJobResetMsg = '이미 같은 직업이에요. 다른 직업을 선택하세요.'; return false }
-    rpgJobResetBusy = true
-    rpgJobResetMsg = '직업 초기화권을 확인하는 중…'
-    var ok = rpgRequest('job_reset', rpgJobResetSel, rpgJobResetToken)
-    if (!ok) { rpgJobResetBusy = false; rpgJobResetMsg = '서버에 요청을 보내지 못했어요.' }
-    return ok
+    rpgJobResetBusy = false
+    rpgJobResetMsg = '직업 초기화는 능력치 창의 [직업 초기화] 버튼으로만 할 수 있어요.'
+    return false
   }
 
   // ══════════════════════════════════════════════════════════════
@@ -2254,6 +2363,7 @@
     }
     if (kd !== 'stats') pendingClear()
     if (kd === 'advance') rpgAdvConfirmId = ''
+    if (kd === 'stats') rpgResetModal = ''
     if (kd === 'stats' && reuseScreenFor(kd)) allocConfirmOpen = false
     if (kd === 'stats' || kd === 'jobreset' || kd === 'advance') { try { rpgRequest('sync', '') } catch (eSync) {} }
     if (kd !== 'menu' && kd !== 'stats' && kd !== 'skill' && kd !== 'codex' && kd !== 'rules' && kd !== 'keys' && kd !== 'jobreset' && kd !== 'advance') kd = 'menu'
@@ -2294,7 +2404,7 @@
             drawHeader(g, font, k, vmx, vmy, pushClick)
             drawAdvanceBody(g, font, vmx, vmy, pushClick)
           } else {
-            var chromeClick = (k === 'stats' && allocConfirmOpen) ? null : pushClick
+            var chromeClick = (k === 'stats' && (allocConfirmOpen || rpgResetModal)) ? null : pushClick
             drawDock(g, font, activeTabOf(k), vmx, vmy, chromeClick)
             drawHeader(g, font, k, vmx, vmy, chromeClick)
             if (k === 'menu') drawMenuBody(g, font, vmx, vmy, pushClick)
@@ -2354,6 +2464,26 @@
               pendingClear()
               return true
             }
+            if (act.indexOf('reset:open:') === 0) {
+              playSfxSet('click')
+              pendingClear()
+              rpgResetModal = act.substring(11)
+              return true
+            }
+            if (act === 'reset:cancel') { playSfxSet('tab'); rpgResetModal = ''; return true }
+            if (act.indexOf('reset:confirm:') === 0) {
+              var rk = act.substring(14)
+              var rst = rpgState()
+              var rinfo = rpgResetInfoOf(rk, rst)
+              if (rinfo.can && !rpgResetBusy) {
+                playSfxSet('click')
+                rpgResetBusy = true
+                rpgResetModal = ''
+                var rAct = (rk === 'stat') ? 'stat_reset' : ((rk === 'job') ? 'job_reset' : 'adv_reset')
+                rpgRequest(rAct, '')
+              }
+              return true
+            }
             if (act.indexOf('rpg:job:') === 0) {
               playSfxSet('click')
               var jobId = act.substring(8)
@@ -2397,6 +2527,7 @@
       keyPressed(keyCode, scanCode, modifiers) {
         if (keyCode === 256) {
           if (allocConfirmOpen) { allocConfirmOpen = false; return true }   // ESC = 확인 모달 닫기
+          if (rpgResetModal) { rpgResetModal = ''; return true }            // ESC = 초기화 확인 모달 닫기
           if ((this.__menuKind || '') === 'jobreset') closeJobReset()   // ESC = 취소(초기화권 미소모)
           else closeScreenNow()
           return true
@@ -2467,7 +2598,39 @@
     try { openScreen('menu') } catch (e) { console.error(logTag + '메뉴 열기 실패: ' + e) }
   })
 
-  // 직업 초기화권 (RpgJob_Server → 클라) — 우클릭 시 창 열기(open) · 확정 결과(result)
+  // 능력치 창 초기화 결과 (RpgLevel_Server / RpgJob_Server → 클라 rpg:resetresult)
+  try {
+    NetworkEvents.dataReceived('rpg:resetresult', function (event) {
+      try {
+        var rd = event ? event.data : null
+        if (!rd) return
+        var rkind = ''
+        try { rkind = String(rd.getString('kind') || '') } catch (e0) { rkind = String(rd.kind || '') }
+        var rok = 0
+        try { rok = Number(rd.getInt('ok')) || 0 } catch (e1) { rok = Number(rd.ok) || 0 }
+        var rmsg = ''
+        try { rmsg = String(rd.getString('msg') || '') } catch (e2) { rmsg = String(rd.msg || '') }
+        var rclear = 0
+        try { rclear = Number(rd.getInt('clearBindings')) || 0 } catch (e3) { rclear = Number(rd.clearBindings) || 0 }
+        rpgResetBusy = false
+        rpgResetModal = ''
+        rpgResetNoticeOk = !!rok
+        rpgResetNotice = rmsg || (rok ? '초기화했어요.' : '초기화하지 못했어요.')
+        rpgResetNoticeUntil = nowMs() + 5000
+        if (rok) {
+          if (rclear) {
+            try {
+              var stCore = (typeof global !== 'undefined' && global) ? global.SkillTabCore : null
+              if (stCore && stCore.cli && typeof stCore.cli.clearAllBindings === 'function') stCore.cli.clearAllBindings()
+            } catch (eClr) { console.error(logTag + '초기화 단축키 비우기 실패: ' + eClr) }
+          }
+          try { rpgRequest('sync', '') } catch (eSync) {}
+        }
+      } catch (eRes) { console.error(logTag + '초기화 응답 처리 오류: ' + eRes) }
+    })
+  } catch (eRegResetRes) { console.error(logTag + 'rpg:resetresult 등록 실패: ' + eRegResetRes) }
+
+  // (구) 직업 초기화권 재선택 창 — 우클릭 제거로 더 이상 서버가 열지 않는다. 화면 코드만 호환 유지
   try {
     NetworkEvents.dataReceived('rpg:jobreset', function (event) {
       try {

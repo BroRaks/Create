@@ -19,7 +19,7 @@
 //     생활 월드에서는 직업 보정이 빠지고 장비는 일반 장비 수준으로만 작동한다.
 //   · 직업은 처음 한 번만 고를 수 있다 — RRPG 안전지대(모험가 광장)에서 능력치 탭의 직업 버튼으로 선택한다. Lv.1부터 가능.
 //     이미 직업이 있으면 능력치 탭에서 바꿀 수 없고, 직업 초기화권(kubejs:job_reset_ticket)을
-//     우클릭해 열리는 직업 선택 창에서만 바꿀 수 있다 (확정 시 초기화권 1개 소모).
+//     능력치 창의 [직업 초기화] 버튼으로 1장을 써서 초기화한 뒤 다시 고른다.
 //     직업 변경 시 스탯 포인트는 무료 초기화된다.
 //     Lv.1 기본 무기(gear[0])만 직업마다 처음 전직할 때 한 번만 지급한다 (2026-12-23 · 파밍 방지).
 //     투구·갑옷·바지·신발·장신구는 등록·착용 제한용이며 직업 선택으로 지급하지 않는다.
@@ -37,9 +37,9 @@ global.RpgJob = (function () {
   var VERSION = 2
   var DIM = 'kubejs:rrpg'
   var CHANGE_COOLDOWN_MS = 60 * 60 * 1000
-  // 직업 초기화권 — 우클릭으로 직업 재선택 창을 열고, 확정할 때만 1개 소모한다.
+  // 직업 초기화권 — 능력치 창의 [직업 초기화] 버튼으로만 소모한다(우클릭 사용 없음).
   var RESET_ITEM = 'kubejs:job_reset_ticket'
-  // 전직 변경권 (2026-12-24 형락님: "전직변경도 변경권있어야 가능해") — 첫 전직은 무료, 이미 전직한 뒤 다른 전직으로 바꿀 때 1장 소모
+  // 전직 초기화권 (2026-12-24 형락님: "전직변경도 변경권있어야 가능해") — 첫 전직은 무료, 이미 전직한 뒤 다른 전직으로 바꿀 때·전직 초기화 때 1장 소모
   var ADV_CHANGE_ITEM = 'kubejs:adv_change_ticket'
   var RESET_CH = 'rpg:jobreset'          // 서버 → 클라 { act:'open'|'result', token, ok, msg, job }
 
@@ -451,8 +451,8 @@ global.RpgJob = (function () {
       } catch (eLegacy) {
         console.error('[RPG직업] 옛 도사 장비 등록 실패: ' + eLegacy)
       }
-      // ── 직업 초기화권 — 우클릭으로 직업 재선택 창을 여는 소모품 ──
-      //   창을 닫거나 취소하면 소모되지 않고, 새 직업을 확정할 때만 서버가 1개 차감한다.
+      // ── 직업 초기화권 — 능력치 창의 [직업 초기화] 버튼으로만 소모하는 소모품 ──
+      //   우클릭 사용 없음. 직업을 초기화하고 스탯·전직·스킬을 함께 정리한다(레벨 유지).
       try {
         var ticket = event.create('job_reset_ticket')
         try { ticket.displayName(Text.of('직업 초기화권')) } catch (eTn1) {
@@ -460,32 +460,33 @@ global.RpgJob = (function () {
         }
         try { ticket.maxStackSize(16) } catch (eTs) {}
         try { ticket.rarity('epic') } catch (eTr) {}
-        var ticketTip = '우클릭으로 직업 선택 창을 엽니다.\\n' +
-          '새 직업을 확정하면 직업 초기화권 1개가 소모됩니다.\\n' +
-          '창을 닫거나 취소하면 소모되지 않습니다.'
+        var ticketTip = '능력치 창의 [직업 초기화] 버튼으로 사용합니다.\n' +
+          '직업을 초기화하고 스탯·전직·스킬을 함께 정리합니다. (레벨 유지)\n' +
+          '직업 초기화권 1개가 소모됩니다.'
         try { ticket.tooltip(Text.of(ticketTip)) } catch (eTt1) {
           try { ticket.tooltip(ticketTip) } catch (eTt2) {}
         }
       } catch (eTicket) {
         console.error('[RPG직업] 직업 초기화권 아이템 등록 실패: ' + eTicket)
       }
-      // ── 전직 변경권 — 이미 고른 전직을 다른 전직으로 바꿀 때 1장 소모하는 소모품 ──
+      // ── 전직 초기화권(kubejs:adv_change_ticket) — 전직 초기화·전직 변경에 1장 소모 ──
+      //   능력치 창의 [전직 초기화] 버튼으로 전직만 초기화하거나, 전직 창에서 다른 전직으로 바꿀 때 1장 소모한다.
       //   첫 전직(전직 전 → 선택)은 무료다. OP 명령어 /RPG전직 은 강제 변경이라 소모하지 않는다.
       try {
         var advTicket = event.create('adv_change_ticket')
-        try { advTicket.displayName(Text.of('전직 변경권')) } catch (eAtn1) {
-          try { advTicket.displayName('전직 변경권') } catch (eAtn2) {}
+        try { advTicket.displayName(Text.of('전직 초기화권')) } catch (eAtn1) {
+          try { advTicket.displayName('전직 초기화권') } catch (eAtn2) {}
         }
         try { advTicket.maxStackSize(16) } catch (eAts) {}
         try { advTicket.rarity('epic') } catch (eAtr) {}
-        var advTicketTip = '이미 고른 전직을 다른 전직으로 바꿀 때 사용합니다.\\n' +
-          '전직 변경 1회에 1장이 소모됩니다.\\n' +
-          '첫 전직은 무료로 선택할 수 있습니다.'
+        var advTicketTip = '능력치 창의 [전직 초기화] 버튼으로 전직을 초기화할 때 사용합니다.\n' +
+          '이미 고른 전직을 다른 전직으로 바꿀 때도 1장이 소모됩니다.\n' +
+          '전직 초기화 1회에 1장 · 첫 전직은 무료입니다.'
         try { advTicket.tooltip(Text.of(advTicketTip)) } catch (eAtt1) {
           try { advTicket.tooltip(advTicketTip) } catch (eAtt2) {}
         }
       } catch (eAdvTicket) {
-        console.error('[RPG직업] 전직 변경권 아이템 등록 실패: ' + eAdvTicket)
+        console.error('[RPG직업] 전직 초기화권 아이템 등록 실패: ' + eAdvTicket)
       }
     })
   } catch (eReg) {

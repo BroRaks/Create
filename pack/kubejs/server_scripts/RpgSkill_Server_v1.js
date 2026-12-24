@@ -193,6 +193,48 @@
     try { p.persistentData.putLong(K_CD_PREFIX + skill.id, Date.now() + skill.cooldownMs) } catch (e) {}
   }
 
+  // ── 스킬 투자(SP) 조회 · 초기화 — 2026-12-24 스킬 초기화권용 ─────────
+  //   SP 기반 12트리 스킬 개편이 들어오면 스킬별 투자 레벨을 persistentData int
+  //   'raks_skill_lv_<id>'(0~5)에 저장한다. 누적 SP 표식 'raks_skill_sp'도 함께 0으로 되돌린다.
+  //   스킬 초기화권(SkillTab_Server_v1.js)은 이 bridge 두 함수만 부른다.
+  var K_SKILL_LV_PREFIX = 'raks_skill_lv_'
+  var K_SP_TOTAL = 'raks_skill_sp'
+  function investedSpOf(p) {
+    if (!p) return 0
+    var list = (S && typeof S.allSkills === 'function') ? S.allSkills() : ((S && S.SKILLS) ? S.SKILLS : [])
+    var sum = 0
+    for (var i = 0; i < list.length; i++) {
+      try { sum += Math.max(0, Math.floor(Number(p.persistentData.getInt(K_SKILL_LV_PREFIX + list[i].id)) || 0)) } catch (e0) {}
+    }
+    if (sum < 1) {
+      try { sum = Math.max(0, Math.floor(Number(p.persistentData.getInt(K_SP_TOTAL)) || 0)) } catch (e1) {}
+    }
+    return sum
+  }
+  function resetSkills(p) {
+    var out = { sp: 0, cooldowns: 0 }
+    if (!p) return out
+    var list = (S && typeof S.allSkills === 'function') ? S.allSkills() : ((S && S.SKILLS) ? S.SKILLS : [])
+    for (var i = 0; i < list.length; i++) {
+      var id = list[i].id
+      try {
+        var lv = Math.floor(Number(p.persistentData.getInt(K_SKILL_LV_PREFIX + id)) || 0)
+        if (lv > 0) out.sp += lv
+        p.persistentData.putInt(K_SKILL_LV_PREFIX + id, 0)
+      } catch (e0) {}
+      try {
+        if (Number(p.persistentData.getLong(K_CD_PREFIX + id)) || 0) out.cooldowns++
+        p.persistentData.putLong(K_CD_PREFIX + id, 0)
+      } catch (e1) {}
+    }
+    try {
+      var extraSp = Math.floor(Number(p.persistentData.getInt(K_SP_TOTAL)) || 0)
+      if (extraSp > 0) out.sp = Math.max(out.sp, extraSp)
+      p.persistentData.putInt(K_SP_TOTAL, 0)
+    } catch (e2) {}
+    return out
+  }
+
   // ── 메시지 (스팸 방지) ────────────────────────────────────────────
   var MSG_AT = {}
   function sayThrottle(p, key, text, ms) {
@@ -1784,6 +1826,8 @@
       S.srv.cooldownLeftOf = skillCooldownLeft
       S.srv.keyTargetOf = keyCastTarget
       S.srv.tryCast = tryCast
+      S.srv.investedSpOf = investedSpOf
+      S.srv.resetSkills = resetSkills
       // RpgSkillTier_Server_v1.js(상위 스킬 15종)가 같은 규칙·수치를 그대로 쓰도록 도우미를 연다
       S.srv.util = {
         powerOf: powerOf, powerCoefOf: powerCoefOf, hurtTarget: hurtTarget, knockAway: knockAway,
