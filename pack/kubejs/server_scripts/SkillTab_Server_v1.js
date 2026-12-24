@@ -1,22 +1,22 @@
 // kubejs/server_scripts/SkillTab_Server_v1.js
-// 🎯 인벤토리 스킬 탭 — 지정 단축키 → 스킬 즉시 발동 서버 (v1 · 2026-12-22)
+// 🎯 인벤토리 스킬 탭 — 서버 (v2 · 2026-12-24 SP 기반 12트리 개편)
 //
 //   필요: kubejs/startup_scripts/SkillTab_Shared_v1.js (global.SkillTabCore — 채널·조회 함수)
-//         kubejs/startup_scripts/RpgSkill_Shared_v1.js (global.RpgSkill)
-//         kubejs/server_scripts/RpgSkill_Server_v1.js (스킬 발동 50종 + S.srv.castByKey 다리)
+//         kubejs/startup_scripts/RpgSkill_Shared_v1.js (global.RpgSkill — 12트리 128스킬 · SP)
+//         kubejs/server_scripts/RpgSkill_Server_v1.js (스킬 발동 · S.srv.castByKey · applySkillBatch)
 //
 // ── 무엇을 하나 ──────────────────────────────────────────────────
-//   · 클라이언트(스킬 탭 · SkillTab_Client_v1.js)가 유저가 슬롯에 끼우고 키를 지정한 스킬을
-//     누르면 skilltab:cast { skill: '<스킬 id>', slot: 1|2 } 를 보낸다.
-//   · 이 파일은 그 요청을 받아 RpgSkill_Server_v1.js 의 castByKey 로 넘긴다 —
-//     RRPG 차원(kubejs:rrpg) 전용 · 직업 일치 · Lv.1/Lv.5 해금 · 쿨타임 · 마나 ·
-//     직업/레벨 무기 제한을 기존 RpgSkill 규칙 그대로 검사하고, 통과하면 즉시 발동한다.
-//   · 2026-12-24 — 스킬은 이 지정 단축키 경로로만 발동한다. 예전 조건 자동 발동(방패 막기 뒤 공격 · 웅크리기 ·
-//     공중 우클릭 · 구르기 뒤 우클릭 · 적 뒤에서 공격 · 공격 적중 시)은 RpgSkill_Server_v1.js 에서 제거됐다.
-//   · 클라이언트가 GUI·채팅창이 열려 있을 때나 생활 월드에서는 요청 자체를 보내지 않고,
-//     서버도 RRPG 차원이 아니면 아무 일도 하지 않는다(이중 가드).
-//   · 단축키 저장은 클라이언트 로컬(kubejs/config/raks_skill_keys.json)이라 서버는 키를 모른다 —
-//     서버가 아는 것은 "어느 스킬을 쓰겠다" 뿐이고, 스킬 규칙 검사는 전부 서버가 한다.
+//   1) skilltab:cast  — 플레이어가 슬롯(1~5번)에 장착하고 키를 지정한 스킬을 누르면
+//      RpgSkill.srv.castByKey 로 넘긴다. RRPG 차원 전용 · 직업 일치 · 해금 레벨 ·
+//      SP 투자(스킬 레벨 1 이상) · 쿨타임 · 마나 · 직업/레벨 무기 제한을 RpgSkill 이 검사한다.
+//   2) skilltab:batch — 스킬 창에서 [+]/[-] 로 미리 찍은 뒤 [적용] → 2단계 확인 모달을 눌러야
+//      이 채널로 한 번에 온다. RpgSkill.srv.applySkillBatch 가 "skill_batch" 원자 검증을 한다
+//      (스킬 존재 · 0~5레벨 · 직업 · 트리 접근 · 해금 레벨 · 총 SP = level-1 이하 — 하나라도 틀리면 0건 반영).
+//      성공하면 skilltab:batchresult + skilltab:state + rpg:state(spInvested) 를 보낸다.
+//   3) skilltab:sync / skilltab:state — 스킬 창이 열릴 때 개인 스킬 레벨(raks_skill_lv_*)과
+//      총 SP · 가용 SP 를 받아 간다. 서버는 키를 모른다(클라이언트 로컬 저장).
+//   4) skilltab:reset — 스킬 초기화권(kubejs:skill_reset_ticket) 1장을 소모해
+//      투자한 스킬·SP 를 전액 환급하고 쿨타임을 비운다. 클라이언트는 결과를 받으면 단축키 슬롯 5칸을 비운다.
 //
 //   Rhino 규칙: var 만 · 화살표 함수/템플릿 금지 · 블록 안 function 선언 금지.
 (() => {
@@ -27,9 +27,14 @@
   }
   var TAG = '[스킬탭]'
   var CH_CAST = ST.CH.CAST
+  var CH_SYNC = ST.CH.SYNC
+  var CH_STATE = ST.CH.STATE
+  var CH_BATCH = ST.CH.BATCH
+  var CH_BATCH_RESULT = ST.CH.BATCH_RESULT
   var CH_RESET = ST.CH.RESET
   var CH_RESULT = ST.CH.RESET_RESULT
   var TICKET_ITEM = String(ST.SKILL_RESET_ITEM || 'kubejs:skill_reset_ticket')
+  var K_SKILL_LV_PREFIX = String(ST.K_SKILL_LV_PREFIX || 'raks_skill_lv_')
 
   var WARNED = {}
   function warnOnce(key, err) {
@@ -84,6 +89,9 @@
     return null
   }
 
+  // ══════════════════════════════════════════════════════════════
+  // 1) 지정 단축키 → 스킬 발동 (skilltab:cast)
+  // ══════════════════════════════════════════════════════════════
   function onCastRequest(event) {
     var p = null
     try { p = event.player } catch (e0) {}
@@ -94,7 +102,6 @@
     if (!data) return
     var skillId = nbtStr(data, 'skill')
     if (!skillId) return
-    var slot = Math.floor(Number(nbtNum(data, 'slot')) || 0)
     var keyLabel = nbtStr(data, 'key')
     var b = bridge()
     if (!b) {
@@ -110,11 +117,129 @@
   }
 
   // ══════════════════════════════════════════════════════════════
-  // 스킬 초기화 (스킬 탭 [스킬 초기화] 버튼 → skilltab:reset)
-  //   · 우클릭 사용 없음. 스킬 초기화권(kubejs:skill_reset_ticket) 1장을 소모한다.
-  //   · 투자한 스킬/SP(RpgSkill.srv.investedSpOf) 또는 장착 중인 스킬 슬롯(bound)이 있어야 소모한다.
-  //   · RpgSkill.srv.resetSkills 가 스킬별 투자 레벨(raks_skill_lv_<id>)·SP(raks_skill_sp)·쿨타임을 0으로 되돌린다.
-  //     클라이언트(SkillTab_Client)는 성공 결과를 받으면 모든 트리의 슬롯·단축키를 비우고 저장한다.
+  // 2) 스킬 상태 (skilltab:sync → skilltab:state) · SP 요약
+  // ══════════════════════════════════════════════════════════════
+  function allSkillsOf() {
+    var S = (typeof global !== 'undefined' && global) ? global.RpgSkill : null
+    if (S && typeof S.allSkills === 'function') return S.allSkills()
+    return (S && S.SKILLS) ? S.SKILLS : []
+  }
+  function investedLvOf(p, skillId) {
+    var b = bridge()
+    if (b && typeof b.investedLevelOf === 'function') {
+      try { return Math.max(0, Math.floor(Number(b.investedLevelOf(p, skillId)) || 0)) } catch (e0) {}
+    }
+    try { return Math.max(0, Math.floor(Number(p.persistentData.getInt(K_SKILL_LV_PREFIX + skillId)) || 0)) } catch (e1) {}
+    return 0
+  }
+  function skillLvMapOf(p) {
+    var out = {}
+    var all = allSkillsOf()
+    for (var i = 0; i < all.length; i++) {
+      var lv = investedLvOf(p, all[i].id)
+      if (lv > 0) out[all[i].id] = lv
+    }
+    return out
+  }
+  function levelStateOf(p) {
+    var RL = (typeof global !== 'undefined' && global) ? global.RpgLevel : null
+    var st = null
+    try { if (RL && RL.srv && typeof RL.srv.state === 'function') st = RL.srv.state(p) } catch (e0) {}
+    var level = 1
+    var job = ''
+    var adv = ''
+    if (st) {
+      level = Math.max(1, Math.floor(Number(st.level) || 1))
+      job = String(st.job || '')
+      adv = String(st.adv || '')
+    } else {
+      try { level = Math.max(1, Math.floor(Number(p.persistentData.getInt('raks_rpg_level')) || 1)) } catch (e1) {}
+      try { job = String(p.persistentData.getString('raks_job') || '') } catch (e2) {}
+      try { adv = String(p.persistentData.getString('raks_advancement') || '') } catch (e3) {}
+    }
+    if (job === 'shaman') job = 'mage'
+    return { level: level, job: job, adv: adv }
+  }
+  function statePayload(p) {
+    var S = (typeof global !== 'undefined' && global) ? global.RpgSkill : null
+    var ls = levelStateOf(p)
+    var total = (S && typeof S.spTotalOf === 'function') ? S.spTotalOf(ls.level) : Math.max(0, ls.level - 1)
+    var map = skillLvMapOf(p)
+    var invested = 0
+    var k
+    for (k in map) invested += map[k]
+    return {
+      act: 'state',
+      lv: ST.formatLvList(map),
+      level: ls.level,
+      job: ls.job,
+      adv: ls.adv,
+      spTotal: total,
+      spInvested: invested,
+      spAvail: Math.max(0, total - invested),
+      maxLv: (S && S.MAX_SKILL_LV) ? Number(S.MAX_SKILL_LV) : 5,
+      tickets: countTicketIn(p)
+    }
+  }
+  function sendState(p) {
+    try { p.sendData(CH_STATE, statePayload(p)); return true } catch (e0) { warnOnce('send_state', e0) }
+    return false
+  }
+  function onSyncRequest(event) {
+    var p = null
+    try { p = event.player } catch (e0) {}
+    if (!p || !isPlayer(p)) return
+    sendState(p)
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  // 3) 스킬 포인트 일괄 적용 (skilltab:batch → skill_batch 원자 검증)
+  //    data.alloc = '스킬id:목표레벨;...'  (바꿀 스킬만)
+  // ══════════════════════════════════════════════════════════════
+  function sendBatchResult(p, res) {
+    var payload = statePayload(p)
+    payload.ok = (res && res.ok) ? 1 : 0
+    payload.msg = String((res && res.msg) || '')
+    try { p.sendData(CH_BATCH_RESULT, payload) } catch (e0) { warnOnce('batch_result', e0) }
+  }
+  function syncRpgState(p) {
+    try {
+      var RL = (typeof global !== 'undefined' && global) ? global.RpgLevel : null
+      if (RL && RL.srv && typeof RL.srv.sync === 'function') RL.srv.sync(p)
+    } catch (e0) {}
+  }
+  function onBatchRequest(event) {
+    var p = null
+    try { p = event.player } catch (e0) {}
+    if (!p || !isPlayer(p)) { try { p = event.getPlayer ? event.getPlayer() : null } catch (e1) {} }
+    if (!p || !isPlayer(p)) return
+    var data = null
+    try { data = event.data } catch (e2) { return }
+    if (!data) return
+    var allocText = nbtStr(data, 'alloc')
+    var changes = ST.parseLvAll(allocText)
+    var b = bridge()
+    var res = null
+    if (b && typeof b.applySkillBatch === 'function') {
+      try { res = b.applySkillBatch(p, changes) } catch (e3) { warnOnce('batch', e3); res = null }
+    }
+    if (!res) res = { ok: 0, msg: '스킬 포인트를 적용하지 못했어요. (서버 재시작 필요)' }
+    sendBatchResult(p, res)
+    sendState(p)
+    if (res.ok) {
+      syncRpgState(p)
+      try { actionBar(p, '§a[스킬] ' + String(res.msg || '스킬 포인트를 적용했어요.')) } catch (eAb) {}
+    } else {
+      try { actionBar(p, '§c[스킬] ' + String(res.msg || '스킬 포인트를 적용하지 못했어요.')) } catch (eAb2) {}
+    }
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  // 4) 스킬 초기화 (스킬 창 [스킬 초기화] 버튼 → skilltab:reset)
+  //    · 우클릭 사용 없음. 스킬 초기화권(kubejs:skill_reset_ticket) 1장을 소모한다.
+  //    · 투자한 스킬/SP(investedSpOf) 또는 장착 중인 스킬 슬롯(bound)이 있어야 소모한다.
+  //    · RpgSkill.srv.resetSkills 가 스킬별 투자 레벨 · SP · 쿨타임을 0으로 되돌린다(전액 환급).
+  //      클라이언트(SkillTab_Client)는 성공 결과를 받으면 단축키 슬롯 5칸을 비우고 저장한다.
   // ══════════════════════════════════════════════════════════════
   function invOfPlayer(p) {
     if (!p) return null
@@ -244,12 +369,14 @@
       try { res = b.resetSkills(p) } catch (eReset) { warnOnce('reset_skills', eReset); res = null }
     }
     syncLevelState(p)
+    sendState(p)
     var left = countTicketIn(p)
-    var okMsg = '스킬을 초기화했어요. 투자한 스킬·SP를 되돌리고 단축키를 비웠어요. (남은 스킬 초기화권 ' + left + '개)'
+    var okMsg = '스킬을 초기화했어요. 투자한 스킬·SP ' + invested + '를 전액 환급하고 단축키를 비웠어요. (남은 스킬 초기화권 ' + left + '개)'
     try { p.displayClientMessage(Text.of('§a[스킬] ' + okMsg), true) } catch (eAb3) {}
     sendResetResult(p, true, okMsg)
   }
 
+  // ── 채널 등록 ────────────────────────────────────────────────────
   try {
     NetworkEvents.dataReceived(CH_CAST, function (event) {
       try { onCastRequest(event) } catch (e) { warnOnce('recv', e) }
@@ -257,10 +384,31 @@
   } catch (eReg) { console.error(TAG + ' ' + CH_CAST + ' 등록 실패: ' + eReg) }
 
   try {
+    NetworkEvents.dataReceived(CH_SYNC, function (event) {
+      try { onSyncRequest(event) } catch (eS) { warnOnce('recv_sync', eS) }
+    })
+  } catch (eRegS) { console.error(TAG + ' ' + CH_SYNC + ' 등록 실패: ' + eRegS) }
+
+  try {
+    NetworkEvents.dataReceived(CH_BATCH, function (event) {
+      try { onBatchRequest(event) } catch (eB) { warnOnce('recv_batch', eB) }
+    })
+  } catch (eRegB) { console.error(TAG + ' ' + CH_BATCH + ' 등록 실패: ' + eRegB) }
+
+  try {
     NetworkEvents.dataReceived(CH_RESET, function (event) {
       try { onResetRequest(event) } catch (e) { warnOnce('recv_reset', e) }
     })
   } catch (eReg2) { console.error(TAG + ' ' + CH_RESET + ' 등록 실패: ' + eReg2) }
+
+  // 접속하면 스킬 상태를 한 번 보낸다 — 스킬 창·HUD 가 바로 쓸 수 있게
+  try {
+    PlayerEvents.loggedIn(function (event) {
+      var p = null
+      try { p = event.player } catch (e0) {}
+      if (p && isPlayer(p)) sendState(p)
+    })
+  } catch (eLogin) { warnOnce('login', eLogin) }
 
   // 30초에 한 번 오래된 안내 기록 청소
   var tickN = 0
@@ -275,5 +423,5 @@
     })
   } catch (eTick) { warnOnce('tick', eTick) }
 
-  console.info(TAG + ' 서버 v1 로드 완료 — 지정 단축키 즉시 발동(' + CH_CAST + ' → RpgSkill.srv.castByKey)')
+  console.info(TAG + ' 서버 v2 로드 완료 — 지정 단축키 발동(' + CH_CAST + ') · SP 일괄 적용(' + CH_BATCH + ') · 상태 동기화(' + CH_SYNC + ') · 스킬 초기화(' + CH_RESET + ')')
 })()

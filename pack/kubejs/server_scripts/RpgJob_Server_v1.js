@@ -686,6 +686,48 @@
       try { p.persistentData.putLong(K_SKILL_CD_PREFIX + allSk[i].id, 0) } catch (eCd) {}
     }
   }
+  // 2026-12-24 SP 12트리 — 전직이 바뀌거나 사라지면 그 전직 트리(8전직 64종)의 SP 투자를 비운다.
+  //   기본 직업 베이스 트리 투자는 그대로 둔다. 'raks_skill_lv_<id>' 를 0으로 되돌리면
+  //   SP 합(investedSpOf)에서 빠지므로 그 SP는 자동으로 다시 쓸 수 있게 돌아온다.
+  function clearAdvSkillInvestments(p) {
+    var S = (typeof global !== 'undefined' && global) ? global.RpgSkill : null
+    if (!p || !p.persistentData) return 0
+    var refunded = 0
+    var i
+    var ids = (S && typeof S.advTreeSkillIds === 'function') ? S.advTreeSkillIds() : []
+    for (i = 0; i < ids.length; i++) {
+      var key = 'raks_skill_lv_' + ids[i]
+      try {
+        var lv = Math.max(0, Math.floor(Number(p.persistentData.getInt(key)) || 0))
+        if (lv > 0) refunded += lv
+        p.persistentData.putInt(key, 0)
+      } catch (e0) {}
+      try { p.persistentData.putLong(K_SKILL_CD_PREFIX + ids[i], 0) } catch (e1) {}
+    }
+    try {
+      var all = (S && typeof S.allSkills === 'function') ? S.allSkills() : []
+      var sum = 0
+      for (i = 0; i < all.length; i++) {
+        try { sum += Math.max(0, Math.floor(Number(p.persistentData.getInt('raks_skill_lv_' + all[i].id)) || 0)) } catch (e2) {}
+      }
+      p.persistentData.putInt('raks_skill_sp', sum)
+    } catch (e3) {}
+    return refunded
+  }
+  // 직업이 바뀌면 모든 스킬 투자(SP)를 비운다 — 레벨은 그대로라 SP 를 새 직업 트리에 다시 찍는다.
+  function clearAllSkillInvestments(p) {
+    var S = (typeof global !== 'undefined' && global) ? global.RpgSkill : null
+    if (!S || !p || !p.persistentData) return 0
+    if (S.srv && typeof S.srv.resetSkills === 'function') {
+      try { var r = S.srv.resetSkills(p); return Number(r && r.sp) || 0 } catch (e0) {}
+    }
+    var all = (typeof S.allSkills === 'function') ? S.allSkills() : (S.SKILLS || [])
+    for (var i = 0; i < all.length; i++) {
+      try { p.persistentData.putInt('raks_skill_lv_' + all[i].id, 0) } catch (e1) {}
+    }
+    try { p.persistentData.putInt('raks_skill_sp', 0) } catch (e2) {}
+    return 0
+  }
   function resyncLevelState(p) {
     // RpgLevel_Server 가 제공하는 다리 — 스탯 초기화·직업 변경을 즉시 모디파이어와 rpg:state 에 반영
     var RL = (typeof global !== 'undefined' && global) ? global.RpgLevel : null
@@ -727,12 +769,13 @@
       p.persistentData.putLong(K_CHANGE_AT, Date.now())
       p.persistentData.putString(K_ADV, '')   // 직업이 바뀌면 전직도 초기화한다
     } catch (e1) { warnOnce('save_job', e1) }
-    // 직업 변경 시 스탯 무료 초기화 + 스킬 쿨타임 초기화 (RpgLevel 이 즉시 다시 동기화한다)
+    // 직업 변경 시 스탯 무료 초기화 + 스킬 쿨타임·스킬 투자(SP) 초기화 (RpgLevel 이 즉시 다시 동기화한다)
     if (cur && jobId) {
       for (var i = 0; i < STAT_KEYS.length; i++) {
         try { p.persistentData.putInt(STAT_KEYS[i], 0) } catch (e2) {}
       }
       clearSkillCooldowns(p)
+      clearAllSkillInvestments(p)
     }
     if (job && J.usesMana(jobId)) {
       var effJob = statEffectsOf(p)
@@ -848,6 +891,7 @@
       return false
     }
     clearSkillCooldowns(p)
+    clearAdvSkillInvestments(p)
     applyJob(p, true)
     resyncLevelState(p)
     tell(p, '§a[RPG직업] 전직 초기화권을 사용해 전직을 초기화했어요. 기본 직업과 레벨은 그대로예요. (남은 전직 초기화권 ' + countAdvTicketIn(p) + '개)')
@@ -885,6 +929,7 @@
       if (!force) { tell(p, '§c[RPG직업] 전직 해제는 관리자만 할 수 있어요.'); return false }
       try { p.persistentData.putString(K_ADV, '') } catch (e0) {}
       clearSkillCooldowns(p)
+      clearAdvSkillInvestments(p)
       applyJob(p, true)
       resyncLevelState(p)
       tell(p, '§e[RPG직업] 전직을 해제했어요. 이제 주손 무기 자세를 따라요.')
@@ -925,6 +970,7 @@
       return false
     }
     clearSkillCooldowns(p)
+    clearAdvSkillInvestments(p)
     applyJob(p, true)
     resyncLevelState(p)
     if (changed && !force) {

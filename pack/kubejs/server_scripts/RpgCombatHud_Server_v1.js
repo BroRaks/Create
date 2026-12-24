@@ -164,13 +164,25 @@
     }
     return 'longbow'
   }
+  // 2026-12-24 SP 12트리 — HUD 쿨타임 목록은 'SP 를 투자해 보유한(스킬 레벨 1 이상) 스킬'이다.
+  //   클라 HUD 하단 5칸은 SkillTabCore.getSlots() 의 장착 슬롯을 그리고, 쿨타임만 id 로 이 목록에서 읽는다.
+  var MAX_HUD_SKILLS = 64
+  function investedLvOf(p, skillId) {
+    try {
+      if (S && S.srv && typeof S.srv.investedLevelOf === 'function') return Math.max(0, Math.floor(Number(S.srv.investedLevelOf(p, skillId)) || 0))
+    } catch (e0) {}
+    try { return Math.max(0, Math.floor(Number(p.persistentData.getInt('raks_skill_lv_' + skillId)) || 0)) } catch (e1) {}
+    return 0
+  }
   function skillListOf(p, jobId) {
     if (!jobId) return []
-    if (jobId === 'rogue') return S.forJob('rogue', rogueStyleOf(p))
-    if (jobId === 'warrior') return S.forJob('warrior', warriorStyleOf(p))
-    if (jobId === 'archer') return S.forJob('archer', archerStyleOf(p))
-    if (jobId === 'mage') return S.forJob('mage', mageStyleOf(p))
-    return S.forJob(jobId)
+    var all = (typeof S.allForJob === 'function') ? S.allForJob(jobId) : S.forJob(jobId)
+    var out = []
+    var i
+    for (i = 0; i < all.length; i++) {
+      if (investedLvOf(p, all[i].id) >= 1) out.push(all[i])
+    }
+    return out
   }
   // 법사 자세(지팡이/마도서) — RpgMageStyle_Shared_v1.js 단일 출처
   function mageStyleOf(p) {
@@ -211,12 +223,15 @@
       mageStyle: (jobId === 'mage') ? mageStyleOf(p) : ''
     }
     // 스킬 슬롯 5칸 (Lv.1·5·10·20·30) — s0..s4 · sNrem(남은 ms) · sNcd(총 쿨타임 ms)
-    var slotsN = 5
+    // 스킬 목록 — 보유(투자 Lv.1 이상) 스킬 최대 64개 · sN/sNrem/sNcd/sNlv
+    var slotsN = list.length > MAX_HUD_SKILLS ? MAX_HUD_SKILLS : list.length
+    if (slotsN < 5) slotsN = 5
     var i, sk, end, rem, total, maxI
     for (i = 0; i < slotsN; i++) {
       out['s' + i] = ''
       out['s' + i + 'rem'] = 0
       out['s' + i + 'cd'] = 0
+      out['s' + i + 'lv'] = 0
     }
     maxI = list.length < slotsN ? list.length : slotsN
     for (i = 0; i < maxI; i++) {
@@ -227,23 +242,20 @@
       out['s' + i] = String(sk.id)
       out['s' + i + 'rem'] = Math.round(rem)
       out['s' + i + 'cd'] = Math.round(total)
+      out['s' + i + 'lv'] = investedLvOf(p, sk.id)
     }
     return out
   }
   function sigOf(p, pkt) {
-    // 서명에는 "변할 때만 바뀌는 값"만 넣는다 — 쿨타임 끝 시각(원본 long) · 직업 · 레벨 · 차원.
+    // 서명에는 "변할 때만 바뀌는 값"만 넣는다 — 쿨타임 끝 시각(원본 long) · 보유 스킬 목록 · 직업 · 레벨 · 차원.
     // 남은 ms(rem) 를 넣으면 매 틱 달라져서 패킷을 매 틱 보내게 된다.
     var jobId = pkt.job
     var sig = (pkt.inRrpg ? 'R' : 'L') + '|' + jobId + '|' + pkt.level + '|' + pkt.manaMax
     if (jobId) {
-      var rstyle = (jobId === 'rogue') ? rogueStyleOf(p) : ''
-      var wstyle = (jobId === 'warrior') ? warriorStyleOf(p) : ''
-      var astyle = (jobId === 'archer') ? archerStyleOf(p) : ''
-      var mstyle = (jobId === 'mage') ? mageStyleOf(p) : ''
       var list = skillListOf(p, jobId)
-      sig += '|' + rstyle + '|' + wstyle + '|' + astyle + '|' + mstyle
-      var i, n = list.length < 5 ? list.length : 5
-      for (i = 0; i < n; i++) sig += '|' + cooldownEndOf(p, list[i])
+      var i, n = list.length > MAX_HUD_SKILLS ? MAX_HUD_SKILLS : list.length
+      sig += '|' + n
+      for (i = 0; i < n; i++) sig += '|' + list[i].id + ':' + cooldownEndOf(p, list[i]) + ':' + investedLvOf(p, list[i].id)
     }
     return sig
   }

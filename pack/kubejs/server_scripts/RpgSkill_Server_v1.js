@@ -235,6 +235,80 @@
     return out
   }
 
+  // ── SP 투자 레벨 조회 · 원자적 일괄 적용 (2026-12-24 SP 기반 12트리 스킬 개편) ──
+  //   스킬 레벨은 persistentData int 'raks_skill_lv_<스킬 id>' 0~5 에 저장한다.
+  //   총 SP = (level - 1) × 1 · 이미 투자한 SP(모든 스킬 레벨 합)를 뺀 나머지가 가용 SP다.
+  //   스킬을 배우려면 investedLevelOf(p, 스킬 id) >= 1 이어야 한다 (tryCast · checkSkill 이 검사).
+  function investedLevelOf(p, skillId) {
+    if (!p || !skillId) return 0
+    var maxLv = (S && S.MAX_SKILL_LV) ? Number(S.MAX_SKILL_LV) : 5
+    try {
+      var v = Math.floor(Number(p.persistentData.getInt(K_SKILL_LV_PREFIX + String(skillId))) || 0)
+      if (v < 0) v = 0
+      if (v > maxLv) v = maxLv
+      return v
+    } catch (e0) {}
+    return 0
+  }
+  function advIdOf(p) {
+    var a = ''
+    try { if (p && p.persistentData) a = String(p.persistentData.getString('raks_advancement') || '') } catch (e0) {}
+    return a
+  }
+  // skill_batch 원자 검증 — changes { 스킬 id: 목표 레벨(0~5) } 를 한 번에 검사하고,
+  //   하나라도 틀리면 아무것도 쓰지 않는다. 모두 통과하면 그제서야 persistentData 에 쓴다.
+  function applySkillBatch(p, changes) {
+    if (!p || !changes) return { ok: 0, msg: '잘못된 요청이에요.' }
+    var jobId = jobIdOf(p)
+    if (!jobId) return { ok: 0, msg: '직업을 먼저 선택해 주세요.' }
+    var advId = advIdOf(p)
+    var lv = levelOf(p)
+    var total = (S && typeof S.spTotalOf === 'function') ? S.spTotalOf(lv) : Math.max(0, lv - 1)
+    var maxLv = (S && S.MAX_SKILL_LV) ? Number(S.MAX_SKILL_LV) : 5
+    var all = (S && typeof S.allSkills === 'function') ? S.allSkills() : ((S && S.SKILLS) ? S.SKILLS : [])
+    var cur = {}
+    var investedNow = 0
+    var i
+    for (i = 0; i < all.length; i++) {
+      var cl = investedLevelOf(p, all[i].id)
+      cur[all[i].id] = cl
+      investedNow += cl
+    }
+    var ids = []
+    var k
+    for (k in changes) ids.push(String(k))
+    if (ids.length === 0) return { ok: 0, msg: '바뀐 스킬이 없어요.' }
+    var next = {}
+    for (k in cur) next[k] = cur[k]
+    for (i = 0; i < ids.length; i++) {
+      var sid = ids[i]
+      var sk = (S && typeof S.byId === 'function') ? S.byId(sid) : null
+      if (!sk) return { ok: 0, msg: '알 수 없는 스킬이에요: ' + sid }
+      var want = Number(changes[sid])
+      if (!isFinite(want)) want = -1
+      want = Math.floor(want)
+      if (want < 0 || want > maxLv) return { ok: 0, msg: String(sk.name || sid) + ' — 스킬 레벨은 0~' + maxLv + '까지만 가능해요.' }
+      if (want > 0) {
+        if (String(sk.job || '') !== jobId) return { ok: 0, msg: String(sk.name || sid) + ' — 지금 직업의 스킬이 아니에요.' }
+        if (typeof S.treeAccessible === 'function' && !S.treeAccessible(sk, jobId, advId)) return { ok: 0, msg: String(sk.name || sid) + ' — 지금 전직에서는 쓸 수 없는 스킬이에요.' }
+        if (lv < (sk.unlock || 1)) return { ok: 0, msg: String(sk.name || sid) + ' — Lv.' + (sk.unlock || 1) + '에 해금돼요.' }
+      }
+      next[sid] = want
+    }
+    var nextInvested = 0
+    for (k in next) nextInvested += next[k]
+    if (nextInvested > total) {
+      return { ok: 0, msg: 'SP가 부족해요. (남은 SP ' + Math.max(0, total - investedNow) + ' · 총 SP ' + total + ')' }
+    }
+    // 검증 통과 — 이제 쓴다
+    for (i = 0; i < ids.length; i++) {
+      var id2 = ids[i]
+      try { p.persistentData.putInt(K_SKILL_LV_PREFIX + id2, next[id2]) } catch (eW0) {}
+    }
+    try { p.persistentData.putInt(K_SP_TOTAL, nextInvested) } catch (eSp2) {}
+    return { ok: 1, msg: '스킬 포인트를 적용했어요.', invested: nextInvested, avail: Math.max(0, total - nextInvested), total: total, level: lv }
+  }
+
   // ── 메시지 (스팸 방지) ────────────────────────────────────────────
   var MSG_AT = {}
   function sayThrottle(p, key, text, ms) {
@@ -1578,17 +1652,8 @@
     var jobId = jobIdOf(p)
     if (jobId !== skill.job) return 'notrigger'
     if (!inRrpg(p)) return 'notrigger'
-    // 법사 스킬은 현재 무기 자세(지팡이/마도서)의 변형으로 자동 해석한다
-    if (jobId === 'mage' && skill.job === 'mage') {
-      var mgs = resolveMageSkill(p, skill)
-      if (!mgs) return 'blocked'
-      skill = mgs
-    }
-    // 도적 스킬은 현재 무기 자세(단도/쌍도)의 변형으로 자동 해석한다
-    if (jobId === 'rogue' && skill.job === 'rogue') {
-      var rgs = resolveRogueSkill(p, skill)
-      if (rgs) skill = rgs
-    }
+    // 2026-12-24 SP 12트리 개편 — 스킬 id 하나가 곧 그 트리의 스킬이다.
+    //   예전처럼 무기 자세(검방/대검 등)로 다른 id 로 바꿔 끼우지 않는다 (전직 트리 분리·SP 투자 검사가 id 기준).
     // 직업별·레벨별 무기 제한 — 다른 직업 전용 무기(또는 직업 미선택 시 직업 무기), 또는
     // 플레이어 RPG 레벨이 무기의 reqLevel 미만이면 스킬도 발동하지 않는다(쿨타임·마나·효과 없음)
     // (안내·차단은 RpgWeapon_Server_v1.js 가 같은 공격/우클릭 이벤트에서 맡는다)
@@ -1612,6 +1677,18 @@
       sayThrottle(p, 'lock_' + skill.id, '§7[스킬] ' + skill.name + ' — Lv.' + skill.unlock + '에 해금됩니다.', 1500)
       return 'locked'
     }
+    // SP 투자(스킬 레벨 1 이상) · 트리 접근 확인 — 레벨만으로 자동 보유하지 않는다
+    var invLv = investedLevelOf(p, skill.id)
+    if (invLv < 1) {
+      sayThrottle(p, 'learn_' + skill.id, '§7[스킬] ' + skill.name + ' — 스킬 탭에서 SP를 투자해 배워야 해요.', 1500)
+      return 'locked'
+    }
+    if (typeof S.treeAccessible === 'function' && !S.treeAccessible(skill, jobId, advIdOf(p))) {
+      sayThrottle(p, 'tree_' + skill.id, '§c[스킬] 지금 직업·전직에서는 쓸 수 없는 스킬이에요.', 1200)
+      return 'blocked'
+    }
+    // 스킬 레벨만큼 피해·지속을 키운 사본으로 발동한다 (Lv.1 → Lv.5)
+    skill = (typeof S.atLevel === 'function') ? (S.atLevel(skill, invLv) || skill) : skill
     var rem = cooldownLeft(p, skill)
     if (rem > 0) {
       var sec = Math.ceil(rem / 100) / 10
@@ -1645,7 +1722,8 @@
     setCooldown(p, skill)
     if (cost > 0) setMana(p, Math.max(0, manaOf(p) - cost))
     var suffix = cost > 0 ? (' · 마나 -' + cost) : ''
-    actionBar(p, '§6[스킬] ' + skill.name + '! §7(쿨 ' + skill.cooldownSec + '초' + suffix + ')')
+    var lvTag = (Number(skill.lv) > 1) ? (' Lv.' + Number(skill.lv)) : ''
+    actionBar(p, '§6[스킬] ' + skill.name + lvTag + '! §7(쿨 ' + skill.cooldownSec + '초' + suffix + ')')
     return 'ok'
   }
   // ── 지정 단축키 즉시 발동 (스킬 탭 슬롯 · SkillTab_Client → SkillTab_Server → 여기) ──
@@ -1687,21 +1765,8 @@
     if (!p || !isPlayerLike(p)) return 'notrigger'
     var skill = S.byId(String(skillId === undefined || skillId === null ? '' : skillId))
     if (!skill) return 'no_skill'
-    if (String(skill.job || '') === 'archer') {
-      var ask = resolveArcherSkill(p, skill)
-      if (ask) skill = ask
-    }
     var jobId = jobIdOf(p)
     if (jobId !== skill.job) return 'notrigger'
-    if (jobId === 'mage' && skill.job === 'mage') {
-      var mgc = resolveMageSkill(p, skill)
-      if (!mgc) return 'blocked'
-      skill = mgc
-    }
-    if (jobId === 'rogue' && skill.job === 'rogue') {
-      var rgc = resolveRogueSkill(p, skill)
-      if (rgc) skill = rgc
-    }
     if (!inRrpg(p)) return 'notrigger'
     var W = (typeof global !== 'undefined' && global) ? global.RpgWeapon : null
     if (!W || typeof W.jobOfItem !== 'function' || typeof W.stackId !== 'function') return 'blocked'
@@ -1722,6 +1787,15 @@
     if (lv < skill.unlock) {
       sayThrottle(p, 'lock_' + skill.id, '§7[스킬] ' + skill.name + ' — Lv.' + skill.unlock + '에 해금됩니다.', 1500)
       return 'locked'
+    }
+    var invLv2 = investedLevelOf(p, skill.id)
+    if (invLv2 < 1) {
+      sayThrottle(p, 'learn_' + skill.id, '§7[스킬] ' + skill.name + ' — 스킬 탭에서 SP를 투자해 배워야 해요.', 1500)
+      return 'locked'
+    }
+    if (typeof S.treeAccessible === 'function' && !S.treeAccessible(skill, jobId, advIdOf(p))) {
+      sayThrottle(p, 'tree_' + skill.id, '§c[스킬] 지금 직업·전직에서는 쓸 수 없는 스킬이에요.', 1200)
+      return 'blocked'
     }
     var rem = cooldownLeft(p, skill)
     if (rem > 0) {
@@ -1758,14 +1832,8 @@
     if (!skill) return 'no_skill'
     var M = (typeof global !== 'undefined' && global) ? global.RpgMageCast : null
     if (skill.job === 'mage' && jobIdOf(p) === 'mage') {
-      var mks = resolveMageSkill(p, skill)
-      if (!mks) {
-        // 성직자 전용 스킬을 원소술사 자세로 쓰려는 경우 등 — 조용히 실패하지 않고 안내한다
-        sayThrottle(p, 'mage_style_' + skill.id, '§c[스킬] 지금 전직(자세)에서는 쓸 수 없는 스킬이에요.', 1200)
-        return 'blocked'
-      }
-      skill = mks
-      // 성직자(마도서) 스킬은 캐스팅(프라이밍) 없이 지정 키로 바로 발동한다 (instant)
+      // 2026-12-24 SP 12트리 — 법사 스킬도 id 그대로. 프라이밍(캐스팅) 대상만 prime 으로 넘긴다.
+      //   성직자·새 원소술사 스킬은 instant 라 바로 발동한다.
       if (!skill.instant && M && M.srv && typeof M.srv.prime === 'function') {
         return M.srv.prime(p, skill.id, keyLabel)
       }
@@ -1779,34 +1847,11 @@
     if (!inRrpg(p)) return 'notrigger'
     var skill = S.byId(String(skillId === undefined || skillId === null ? '' : skillId))
     if (!skill) return 'no_skill'
-    // 도적 스킬은 예전 id(접미사 없음)·반대 자세 id 로 들어와도 현재 무기 자세의 변형으로 자동 해석한다.
-    if (String(skill.job || '') === 'rogue') {
-      var rs = resolveRogueSkill(p, skill)
-      if (rs) skill = rs
-    }
-    // 전사 스킬도 같은 규칙 — 검방 id(접미사 없음)·대검 id 로 들어와도 현재 무기 자세의 변형으로 해석한다.
-    if (String(skill.job || '') === 'warrior') {
-      var ws = resolveWarriorSkill(p, skill)
-      if (ws) skill = ws
-    }
-    // 궁수 스킬도 같은 규칙 — 단궁 id(접미사 없음)·장궁 id 로 들어와도 현재 활 자세의 변형으로 해석한다.
-    if (String(skill.job || '') === 'archer') {
-      var ask = resolveArcherSkill(p, skill)
-      if (ask) skill = ask
-    }
-    // 법사 스킬은 고른 전직(원소술사 지팡이 / 성직자 마도서) 자세로 해석한다.
-    //   2026-12-24: 예전 마도서 단일 폭딜 스킬은 없어졌고, 성직자(힐·결계·정화) 스킬 5종만 성직자 자세에서 쓴다.
-    if (String(skill.job || '') === 'mage') {
-      var rmg = resolveMageSkill(p, skill)
-      if (!rmg) {
-        sayThrottle(p, 'mage_style_' + skill.id, '§c[스킬] 지금 전직(자세)에서는 쓸 수 없는 스킬이에요.', 1200)
-        return 'blocked'
-      }
-      skill = rmg
-    }
+    // 2026-12-24 SP 12트리 — 무기 자세(검방/대검·단도/쌍도·단궁/장궁·지팡이/마도서)로 스킬 id 를 바꿔 끼우지 않는다.
+    //   스킬 id 가 곧 그 스킬이며, 쓸 수 있는지는 tryCast 의 해금·SP 투자·트리 접근 검사가 판단한다.
     var ctx = { source: 'key' }
     var base = String(skill.baseId || skill.id || '')
-    var needTarget = (base === 'backstab') || (base === 'abyss_exec') || (skill.id === 'venom_flurry')
+    var needTarget = (base === 'backstab') || (base === 'abyss_exec') || (base === 'venom_flurry' && String(skill.style || 'single') !== 'dual')
     if (needTarget) {
       var target = keyCastTarget(p, skill)
       if (!target) {
@@ -1828,6 +1873,9 @@
       S.srv.tryCast = tryCast
       S.srv.investedSpOf = investedSpOf
       S.srv.resetSkills = resetSkills
+      S.srv.investedLevelOf = investedLevelOf
+      S.srv.applySkillBatch = applySkillBatch
+      S.srv.spTotalOf = function (level) { return (S && typeof S.spTotalOf === 'function') ? S.spTotalOf(level) : Math.max(0, (Math.floor(Number(level) || 1) - 1)) }
       // RpgSkillTier_Server_v1.js(상위 스킬 15종)가 같은 규칙·수치를 그대로 쓰도록 도우미를 연다
       S.srv.util = {
         powerOf: powerOf, powerCoefOf: powerCoefOf, hurtTarget: hurtTarget, knockAway: knockAway,
@@ -1992,5 +2040,5 @@
     })
   } catch (eReg8) { console.error(TAG + ' ServerEvents.tick 등록 실패: ' + eReg8) }
 
-  console.info(TAG + ' 로드 완료 — 직업 4종 × 전직 8종 = 8트리 40종(수호기사/광전사 · 암살자/쌍검사 · 레인저/저격수 · 원소술사/성직자 · 성직자 마도서 트리 = 옛 도사 부적 스킬 5종 통합) · RRPG 전용 · 스킬 탭 트리별 지정 키로만 발동 · 평타 자동 발동 없음')
+  console.info(TAG + ' 로드 완료 — SP 기반 12트리 128스킬(전직 전 4직업 트리 64 · 전직 후 8전직 트리 64 · 티어당 4개 · 스킬당 최대 5레벨) · 레벨업당 1 SP · RRPG 전용 · 스킬 탭에서 찍은 스킬을 단축키로만 발동')
 })()

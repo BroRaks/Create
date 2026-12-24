@@ -167,14 +167,14 @@
       var skills = []
       var nextUntil = {}
       var i, id, rem, cdms, until, old
-      // 스킬 슬롯 5칸 (s0..s4) — 없는 칸은 "" 라 자연스럽게 건너뛴다
-      for (i = 0; i < 5; i++) {
+      // 스킬 슬롯 최대 64칸 (s0..s63) — 서버가 보유(투자 Lv.1 이상) 스킬 목록을 보내고, 빈 칸은 "" 라 건너뛴다
+      for (i = 0; i < 64; i++) {
         id = dataStr(d, 's' + i)
+        if (!id) break
         rem = dataNum(d, 's' + i + 'rem', 0)
         cdms = Math.max(1, dataNum(d, 's' + i + 'cd', 0))
-        if (!id) continue
         until = rem > 0 ? now + rem : 0
-        skills.push({ id: id, until: until, cdMs: cdms })
+        skills.push({ id: id, until: until, cdMs: cdms, lv: Math.max(0, Math.floor(dataNum(d, 's' + i + 'lv', 0))) })
         nextUntil[id] = until
         old = cdUntil[id] || 0
         if (until > old + 300 && until > now) flashUntil[id] = now + 350
@@ -1517,13 +1517,31 @@
     }
   }
 
+  // ── 빈 스킬 슬롯 1칸 — 기본 5칸은 비어 있고, 깔끔한 빈 타일만 보여 준다 (2026-12-24 SP 12트리) ──
+  function drawEmptySkillSlot(g, font, x, y, ss, s) {
+    var pad = Math.round(7 * s)
+    var blitSz = Math.round(58 * s)
+    if (!blitFull(g, 'skillTile', x - pad, y - pad, blitSz, blitSz)) {
+      fillRect(g, x + pad, y + Math.round(2 * s), ss, ss, withAlpha(0x000000, 70))
+      fillChamfer(g, x, y, ss, ss, Math.max(1, Math.round(9.5 * s)), V5.tileFallback)
+    }
+    // 빈 칸 표시 — 안쪽에 흐릿한 테두리만 (아이콘 없음)
+    var et = Math.max(1, Math.round(s))
+    var inn = Math.round(3 * s)
+    var dim = withAlpha(0xFFFFFF, 30)
+    fillRect(g, x + inn, y + inn, ss - inn * 2, et, dim)
+    fillRect(g, x + inn, y + ss - inn - et, ss - inn * 2, et, dim)
+    fillRect(g, x + inn, y + inn, et, ss - inn * 2, dim)
+    fillRect(g, x + ss - inn - et, y + inn, et, ss - inn * 2, dim)
+  }
+
   // ── 위 줄 스킬 5칸 바 — 판/테두리 없이 수평 정중앙 · 키캡 글자만 ─────────
+  //   2026-12-24 SP 12트리: view.list 는 SkillTabCore.getSlots() 의 장착 슬롯 5칸(빈 칸은 null).
   function drawV5SkillBar(g, font, w, x0, y0, s, now, view, st) {
     if (!view || !st) return null
     var list = view.list
-    var count = list.length
-    if (!count) return null
-    if (count > 5) count = 5
+    if (!list || !list.length) return null
+    var count = 5
     var ss = Math.max(4, Math.round(SLOT_D * s))
     var gap = Math.round(SLOT_GAP_D * s)
     var startX = Math.round(w / 2 - (ss * 5 + gap * 4) / 2)
@@ -1535,8 +1553,14 @@
     var keyMaxW = Math.max(4, ss + Math.round(6 * s))
     var i, sx, sk, rem, total, locked, cost, noMana, ready, isPrimed, keyLabel
     for (i = 0; i < count; i++) {
-      sk = list[i]
+      sk = list.length > i ? list[i] : null
       sx = startX + i * (ss + gap)
+      keyLabel = view.keyLabels[i] || ''
+      if (!sk) {
+        drawEmptySkillSlot(g, font, sx, sy, ss, s)
+        if (keyLabel) v5Text(g, font, keyLabel, sx + ss / 2, keyTop, 9.4, s, V5.keyLocked, true, 'c', keyMaxW)
+        continue
+      }
       rem = (cdUntil[sk.id] || 0) - now
       if (rem < 0) rem = 0
       total = Number(sk.cooldownMs)
@@ -1547,7 +1571,6 @@
       ready = !locked && rem <= 0 && !noMana
       isPrimed = (primedId && String(sk.id) === primedId && !locked && rem <= 0) ? ps : null
       drawSkillSlot(g, font, sx, sy, ss, s, sk, rem, total, locked, noMana, ready, now, isPrimed, accent)
-      keyLabel = view.keyLabels[i] || ''
       if (keyLabel) {
         v5Text(g, font, keyLabel, sx + ss / 2, keyTop, 9.4, s, locked ? V5.keyLocked : V5.keyHi, true, 'c', keyMaxW)
       }
@@ -1640,26 +1663,31 @@
 
   // ── tick 마다 한 번만 계산하는 HUD 스냅숏 (렌더는 읽기만 한다) ──────
   var hudSnap = null
+  // 2026-12-24 SP 12트리 — 하단 5칸은 SkillTabCore.getSlots() 의 장착 슬롯(기본 전부 빈 칸)을 그대로 보여 준다.
+  //   스킬 아이콘·쿨타임·마나 부족·잠금은 장착된 스킬이 있을 때만, 빈 칸은 깔끔한 빈 타일로 그린다.
   function buildSkillView(st) {
-    if (!S || !st.job) return null
+    if (!S || !st || !st.job) return null
+    var T = (typeof global !== 'undefined' && global) ? global.SkillTabCore : null
+    var slots = null
+    try { if (T && typeof T.getSlots === 'function') slots = T.getSlots() } catch (eSlots) { slots = null }
+    if (!slots) slots = []
     var jobNow = String(st.job)
     var rStyle = (jobNow === 'rogue') ? rogueStyleNow() : ''
     var wStyle = (jobNow === 'warrior') ? warriorStyleNow() : ''
     var aStyle = (jobNow === 'archer') ? archerStyleNow() : ''
     var mStyle = (jobNow === 'mage') ? mageStyleNow() : ''
-    var listStyle = (jobNow === 'rogue') ? rStyle : ((jobNow === 'warrior') ? wStyle : ((jobNow === 'archer') ? aStyle : ((jobNow === 'mage') ? mStyle : '')))
-    var list = null
-    try { list = S.forJob(st.job, listStyle) } catch (eL) { list = null }
-    if (!list || list.length === 0) return null
-    var count = list.length
-    if (count > 5) count = 5
     var arr = []
     var keys = []
-    var i, sk
-    for (i = 0; i < count; i++) {
-      sk = list[i]
-      arr.push(sk)
-      keys.push(keycapLabelOf(sk.id))
+    var i, s, id, sk
+    for (i = 0; i < 5; i++) {
+      s = slots.length > i ? slots[i] : null
+      id = s ? String(s.skill || '') : ''
+      sk = null
+      if (id) {
+        try { sk = (typeof S.byId === 'function') ? S.byId(id) : null } catch (eById) { sk = null }
+      }
+      arr.push(sk || null)
+      keys.push(s ? compactKeyLabel(s.keyLabel) : '')
     }
     var tree = skillTreeOf(jobNow, rStyle, wStyle, aStyle, mStyle)
     return { list: arr, keyLabels: keys, tree: tree, accent: tree ? tree.accent : C.bronze, primed: primedSkillOf() }

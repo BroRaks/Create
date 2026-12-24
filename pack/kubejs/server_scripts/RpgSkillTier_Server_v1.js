@@ -1410,10 +1410,16 @@
   }
 
   // ── 진입점: tryCast → executeSkill 기본 분기에서 불린다 ──────────
+  //   2026-12-24 SP 12트리 개편: 새 스킬 id 들은 baseId 로 기존 핸들러 원형을 가리킨다.
+  //   skill.id 가 TIER_IDS 에 없으면 skill.baseId 로 라우팅한다(핸들러가 skill.style 로 분기).
   function cast(p, jobId, skill, ctx, now) {
     if (!p || !skill) return false
     var id = String(skill.id || '')
-    if (!isTierSkill(id)) return false
+    if (!TIER_IDS[id]) {
+      var bid = String(skill.baseId || '')
+      if (bid && TIER_IDS[bid]) id = bid
+    }
+    if (!TIER_IDS[id]) return false
     if (!U()) { warnOnce('util', 'RpgSkill_Server_v1.js 의 S.srv.util 이 없습니다 (서버 재시작 필요)'); return false }
     switch (id) {
       case 'earth_shatter': return castEarthShatter(p, jobId, skill)
