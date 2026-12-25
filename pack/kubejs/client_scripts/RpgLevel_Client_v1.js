@@ -134,6 +134,7 @@
   } catch (eReg) { console.error(TAG + 'rpg:state 등록 실패: ' + eReg) }
 
   var mobLevels = {}
+  var mobListRaw = ''
   // 가상 체력 풀(보스 등) — 서버가 id:level:hp:max 로 보내온 표시용 실제 HP
   var mobVitals = {}
   var mobLevelsAt = 0
@@ -161,6 +162,7 @@
           }
         }
         mobLevels = next
+        mobListRaw = list
         mobVitals = nextVital
         mobLevelsAt = Date.now()
       } catch (e) { logOnce('mobs', e) }
@@ -178,6 +180,7 @@
       ClientEvents.loggedIn(function (event) {
         myState = null
         mobLevels = {}
+        mobListRaw = ''
         mobVitals = {}
         lastHpSeen = {}
         hitUntil = {}
@@ -666,6 +669,7 @@
 
   var occCache = {}
   function onHud(event) {
+    if (javaPlate()) return // 자바 렌더러가 그린다 (폴백 시에만 JS 그림)
     var g = null
     try { g = event.getGuiGraphics() } catch (e0) {}
     if (!g) { try { g = event.guiGraphics } catch (e1) {} }
@@ -798,6 +802,29 @@
       drawn++
     }
   }
+
+  // ── 자바 이름표 렌더러 (2026-12-26 HUD 모드화 2단계) ──────────────
+  //   raks_mobs RpgNameplateRenderer 가 있으면 틱마다 내 레벨+몹 목록 원문을 넘기고
+  //   JS onHud 그리기는 건너뛴다. 클래스가 없으면 기존 JS 그리기로 폴백.
+  var JavaPlate = null
+  var javaPlateTried = false
+  function javaPlate() {
+    if (!javaPlateTried) {
+      javaPlateTried = true
+      try {
+        var cls = Java.loadClass('com.raks.mobs.client.RpgNameplateRenderer')
+        if (cls && typeof cls.push === 'function') JavaPlate = cls
+      } catch (eJP) { JavaPlate = null }
+    }
+    return JavaPlate
+  }
+  try {
+    ClientEvents.tick(function (event) {
+      var jp = javaPlate()
+      if (!jp) return
+      try { jp.push(myState ? myState.level : 1, mobListRaw || '') } catch (ePush) { logOnce('platePush', ePush) }
+    })
+  } catch (eTickReg) { logOnce('plateTickReg', eTickReg) }
 
   try {
     NativeEvents.onEvent('LOWEST', 'net.neoforged.neoforge.client.event.RenderGuiEvent$Post', function (event) {
