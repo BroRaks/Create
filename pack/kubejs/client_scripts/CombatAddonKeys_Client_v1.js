@@ -1,6 +1,7 @@
 // kubejs/client_scripts/CombatAddonKeys_Client_v1.js
 // v1 (2026-12-25) — 새 전투 애드온(Epic Fight · Invincible Lib · Sword Soaring · FDLib) 키바인드 '지정 안 함'
-//   · 예외 1건: key.epicfight.dodge = 왼쪽 Alt (key.keyboard.left.alt) — 형락님 "Epic Fight 회피기 Alt 키로 지정해두고"
+//   · 예외: key.epicfight.dodge = 왼쪽 Alt — 형락님 "Epic Fight 회피기 Alt 키로 지정해두고"
+//           key.epicfight.skill_gui = K — 형락님 "K누르면 스킬창 나오게해주고" (2026-12-26)
 //
 // ── 왜 이 파일이 필요한가 (ArmourersKeys_Client_v1.js 와 같은 패턴) ──
 //   · pack/options.txt 에 모든 새 키매핑을 key.keyboard.unknown 으로 넣어 두었다(새 설치 기본값).
@@ -29,16 +30,18 @@
   var DODGE_NAME = 'key.epicfight.dodge'
   var DODGE_WANT = 'key.keyboard.left.alt'
   // 2026-12-25 형락님 — 공격=마우스 좌클릭 · 가드=마우스 우클릭 (모험 차원 Epic Fight 전투 모드)
+  // 2026-12-26 형락님 — 스킬창=K (Epic Fight 스킬창 키. 기존 유저는 '지정 안 함'일 때만 K 로 채우고,
+  //   다른 키로 바꿔 둔 유저는 그대로 둔다. 지정 안 함으로 되돌리면 다음 실행에 다시 K 로 채워진다)
   var ASSIGN = [
     { name: 'key.epicfight.attack', want: 'key.mouse.left' },
-    { name: 'key.epicfight.guard', want: 'key.mouse.right' }
+    { name: 'key.epicfight.guard', want: 'key.mouse.right' },
+    { name: 'key.epicfight.skill_gui', want: 'key.keyboard.k' }
   ]
 
-  // 모드 기본 키 → key.keyboard.unknown 으로 풀 대상 (dodge 제외 전부)
+  // 모드 기본 키 → key.keyboard.unknown 으로 풀 대상 (dodge · skill_gui 제외)
   var TARGETS = [
     // Epic Fight
     { name: 'key.epicfight.show_tooltip', defaultKey: 'key.keyboard.left.shift' },
-    { name: 'key.epicfight.skill_gui', defaultKey: 'key.keyboard.k' },
     { name: 'key.epicfight.emote', defaultKey: 'key.keyboard.y' },
     { name: 'key.epicfight.weapon_innate_skill', defaultKey: 'key.mouse.left' },
     { name: 'key.epicfight.mover_skill', defaultKey: 'key.keyboard.space' },

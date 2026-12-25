@@ -36,6 +36,11 @@
   }
   var MC = (typeof global !== 'undefined' && global) ? global.MenuCore : null
   var logTag = '[스킬탭] '
+  // 2026-12-26 형락님 — "스킬창 일단 안에 텅비워둬 스킬 하나씩 만들어서 넣어보자"
+  //   스킬창 표시부터 비운다: 본문(직업 띠·트리·SP·단축키 슬롯·버튼)을 그리지 않고 클릭도 받지 않는다.
+  //   삭제 범위는 표시뿐 — 투자 SP·장착 슬롯·단축키 저장 파일·서버 데이터·직업은 건드리지 않아
+  //   이 값을 false 로 되돌리면 기존 화면이 그대로 복구된다.
+  var SKILL_WINDOW_EMPTY = true
   var DIM = 'kubejs:rrpg'
 
   var McMinecraft = Java.loadClass('net.minecraft.client.Minecraft')
@@ -1219,8 +1224,9 @@
         if (ad) advH = String(ad.label || '')
       }
     } catch (eAdvH) {}
-    var headSub = jobH ? ('· ' + jobH.label + (advH ? (' · ' + advH + ' 전직') : ' · 전직 전') + ' · 12트리 · 스킬당 최대 Lv.5 · 레벨업당 1 SP')
-      : '· SP 로 스킬을 찍는 12트리 스킬 트리 · 레벨업당 1 SP · 스킬당 최대 Lv.5'
+    var headSub = SKILL_WINDOW_EMPTY ? '· 아직 등록된 스킬이 없어요'
+      : (jobH ? ('· ' + jobH.label + (advH ? (' · ' + advH + ' 전직') : ' · 전직 전') + ' · 12트리 · 스킬당 최대 Lv.5 · 레벨업당 1 SP')
+      : '· SP 로 스킬을 찍는 12트리 스킬 트리 · 레벨업당 1 SP · 스킬당 최대 Lv.5')
     drawFitLine(g, font, headSub, Math.round(WX + 36 + tw + 8), 16, WW - 140, C.inkSoft, 0.7)
     var cx = WX + WW - 26
     var cy = 10
@@ -1678,6 +1684,11 @@
   function drawBody(g, font, mx, my, pushClick) {
     hoverSkill = null
     hoverAnchor = null
+    if (SKILL_WINDOW_EMPTY) {
+      drawBodyBg(g)
+      drawCenterStr(g, font, '아직 등록된 스킬이 없어요', BX + BW / 2, BY + BH / 2 - 4, JC.inkSoft, false)
+      return
+    }
     var st = rpgState()
     if (!st) rpgRequestSync(false)
     drawBodyBg(g)
@@ -1851,6 +1862,7 @@
   }
 
   function onSlotClick(action) {
+    if (SKILL_WINDOW_EMPTY) return true   // 빈 스킬창 — 본문 클릭 전부 무시 (표시만 비운 상태)
     // sk:tile:<id> · sk:plus:<id> · sk:minus:<id> · sk:pick:<slot> · sk:pickequip:<slot>:<id> · sk:pickclear:<slot> · sk:pickclose
     // sk:equip:<slot>:<id> · sk:unequip:<slot> · sk:key:<slot> · sk:keyclear:<slot>
     // sk:revert · sk:apply · sk:confirmok · sk:confirmcancel · sk:resetopen · sk:resetcancel · sk:resetconfirm · sk:noop
@@ -2207,7 +2219,8 @@
   function tryCastFromKey(kind, code) {
     try {
       // 키보드 1·2 는 RRPG 전용 포션 퀵슬롯 키 — 스킬 단축키로 발동하지 않는다
-      if (String(kind) === 'keyboard' && (Math.floor(Number(code) || 0) === 49 || Math.floor(Number(code) || 0) === 50)) return false
+      // K(75)는 스킬창 전용 — 예전에 K 로 지정해 둔 슬롯이 있어도 발동하지 않는다 (2026-12-26)
+      if (String(kind) === 'keyboard' && (Math.floor(Number(code) || 0) === 49 || Math.floor(Number(code) || 0) === 50 || Math.floor(Number(code) || 0) === 75)) return false
       if (!canCastByKeyNow()) return false
       var list = gameplaySlots()
       var s = findSlotByKey(kind, code, list)
