@@ -15,9 +15,6 @@
     camera_auto_switch = false
     # Epic Fight 속성 툴팁 줄 끄기 (우리 통일 툴팁 유지)
     show_epicfight_attributes = false
-    # 1인칭 애니메이션 모델 끄기 — 켜져 있으면 전투 모드 1인칭에서 어깨/몸통이 화면 왼쪽을 가린다.
-    # (기존 유저 파일은 보존되므로 RpgEpicMode_Client 가 실행 중에도 off 로 강제한다)
-    first_person_model = false
 
 [ingame.camera]
     # TPS(3인칭 슈터) 카메라 비활성화

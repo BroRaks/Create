@@ -20,11 +20,11 @@
 //       모드 키로 한쪽만 바뀌는 경로를 원천 차단하고, 게임룰 경고 메시지도 뜨지 않게 한다.
 //       (canSwitchPlayerMode 게임룰은 true — false 면 전환 키를 누를 때마다 빨간 경고가 뜬다.)
 //   · 서버가 모드를 강제하면 Epic Fight 자체 동기화 패킷(SPModifyPlayerData.SetPlayerMode)으로 캐릭터 모드가 바뀐다.
-//   · 1인칭 애니메이션 모델(first_person_model)은 off 고정 (2026-12-25 형락님:
-//     "왼쪽에 어깨 원래 계속 보여?" — 전투 모드 1인칭에서 어깨/몸통이 화면 왼쪽을 가림).
-//     pack 기본값은 epicfight-client.toml 에 false 로 넣어 뒀지만 *-client.toml 은 보존 파일이라
-//     기존 유저에게는 닿지 않는다. 그래서 실행 중에 ClientConfig 값을 직접 false 로 강제한다.
-//     3인칭 모델/애니메이션은 그대로다.
+//   · 1인칭 애니메이션 모델(first_person_model)은 모드 기본값(true, 어깨/몸통 보임) 그대로 둔다.
+//     2026-12-25 에 off 고정했다가 같은 날 형락님이 "어깨 보이는 그 화면으로 다시돌리자"로 되돌렸다.
+//     off 고정이 기존 유저 설정 파일에 false 를 저장했을 수 있어, 실행 후 한 번만 true 로 복원한다
+//     (복원 뒤에는 더 강제하지 않는다 — 설정 화면에서 끄면 그 세션 동안은 꺼진 상태 유지,
+//      단 다음 실행 때 다시 true 로 복원된다).
 //
 // ── 로그 ────────────────────────────────────────────────────────
 //   logs/kubejs/client.log → [RpgEpicMode-클라] 로 시작하는 줄
@@ -148,35 +148,35 @@
     }
   }
 
-  // 1인칭 애니메이션 모델 off 강제 — 켜져 있으면 전투 모드 1인칭에서 어깨/몸통이 보인다.
-  // 설정 화면에서 다시 켜도 1초 안에 되돌아간다 (off 고정).
-  var fpModelLogged = false
-  function forceFirstPersonModelOff() {
-    if (!EFClientConfig || !JBoolean) return
+  // 1인칭 애니메이션 모델 복원 — off 고정 시절(1.5.54)에 설정 파일에 false 가 저장됐을 수 있어
+  // 실행 후 한 번만 true(어깨/몸통 보임, 모드 기본값)로 되돌린다. 복원이 끝나면 더 강제하지 않는다.
+  var fpModelRestored = false
+  function restoreFirstPersonModelOnce() {
+    if (fpModelRestored) return
+    if (!EFClientConfig || !JBoolean) { fpModelRestored = true; return }
     try {
       var cfgVal = EFClientConfig.ENABLE_ANIMATED_FIRST_PERSON_MODEL
       var on = false
       try { on = !!cfgVal.get() } catch (e0) { on = false }
       var cached = false
       try { cached = !!EFClientConfig.enableAnimatedFirstPersonModel } catch (e1) { cached = false }
-      if (!on && !cached) return
-      if (on) {
-        try { cfgVal.set(JBoolean.valueOf(false)) } catch (e2) {}
+      if (on && cached) { fpModelRestored = true; return }
+      if (!on) {
+        try { cfgVal.set(JBoolean.valueOf(true)) } catch (e2) {}
         try { cfgVal.save() } catch (e3) {}
       }
-      try { EFClientConfig.enableAnimatedFirstPersonModel = false } catch (e4) {}
-      if (!fpModelLogged) {
-        fpModelLogged = true
-        console.info(TAG + '1인칭 애니메이션 모델 off 강제 (어깨/몸통 표시 제거)')
-      }
+      try { EFClientConfig.enableAnimatedFirstPersonModel = true } catch (e4) {}
+      fpModelRestored = true
+      console.info(TAG + '1인칭 애니메이션 모델 복원 (어깨/몸통 표시, off 고정 해제)')
     } catch (e5) {
-      if (!errLogged) { errLogged = true; console.error(TAG + '1인칭 모델 off 강제 실패: ' + e5) }
+      fpModelRestored = true
+      if (!errLogged) { errLogged = true; console.error(TAG + '1인칭 모델 복원 실패: ' + e5) }
     }
   }
 
   function onTick() {
     tickN++
-    if (tickN % 20 === 0) forceFirstPersonModelOff()
+    if (tickN % 20 === 0) restoreFirstPersonModelOnce()
     var p = null
     try { p = mc.player } catch (eP) { p = null }
     if (!p) { lastSent = ''; lastDim = ''; return }
