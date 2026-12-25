@@ -1,0 +1,271 @@
+package com.raks.mobs.client.fish;
+
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.mojang.math.Axis;
+import com.raks.mobs.RaksMobs;
+import com.raks.mobs.fish.FishItems;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.model.ArmedModel;
+import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.entity.layers.ItemInHandLayer;
+import net.minecraft.util.Mth;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.HumanoidArm;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.ItemDisplayContext;
+import net.minecraft.world.item.ItemStack;
+import net.neoforged.neoforge.client.event.RenderHandEvent;
+import software.bernie.geckolib.cache.object.BakedGeoModel;
+import software.bernie.geckolib.model.GeoModel;
+import software.bernie.geckolib.renderer.GeoObjectRenderer;
+import software.bernie.geckolib.renderer.layer.AutoGlowingGeoLayer;
+
+/**
+ * 🐟 낚시 3D 물고기 22종 렌더 — "cm 실제 크기 비례" 3D 모델.
+ *
+ *   ① 손에 들고 있을 때 (3인칭 · F5 · 다른 플레이어 시점)
+ *        ItemInHandLayerMixin → overrideHeldItem(): 바닐라 2D 아이콘 대신 3D 물고기 모델을
+ *        한 손에 세워 든다(머리 위, 꼬리 아래). 크기는 그 물고기의 fish_size(cm) 그대로 — S = worldLen/(Lz/16).
+ *   ② 1인칭으로 들고 있을 때
+ *        RenderHandEvent → handleFirstPerson(): 같은 3D 물고기를 화면 오른손 앞에 세워 든다(cm 비례, 큰 물고기는 손을 앞으로 뻗는다).
+ *   ③ 우클릭 양손 번쩍 자랑(show_off · 6초)
+ *        서버 FishShowHandler 가 시작 → FishShowClientState 에 표시.
+ *        · 3인칭: PlayerModelMixin → FishShowPose (양팔 −190°·벌림 ±14°·머리 −12°·허리 −4°)
+ *                 + renderShowOff() — 머리 위 1.90블록에 물고기를 "cm 비례 스케일"로 번쩍 들어 올려
+ *                   좌우로 살짝 흔들며(swing 애니) 보여 준다(= 이만한 크기 잡았다 자랑).
+ *        · 1인칭: handleFirstPerson() 이 트로피 뷰 — 들어 올린 물고기를 화면 위쪽에 크게 보여 준다(거리만 크기에 맞춰 물러남).
+ *        · 자랑 중에는 손에 든 2D 아이콘/3D 물고기를 숨긴다.
+ */
+public final class Fish3DRenderer {
+    private static final float TAU = (float) (Math.PI * 2.0);
+    private static final float PLAYER_MODEL_SCALE = 0.9375F;
+    /** 양손을 번쩍 든 자세의 손 높이(블록) — 머리 위 1.90블록 (실제 손 ≈1.85 · 머리 정수리 1.875 보다 살짝 위). */
+    private static final float SHOW_HAND_Y = 1.90F;
+    /** PlayerRenderer.scale(0.9375) · translate(0,-1.501,0) 뒤 원점 높이(블록) = 1.501 × 0.9375. */
+    private static final float M_ORIGIN_Y = 1.501F * PLAYER_MODEL_SCALE;
+
+    private static GeoObjectRenderer<FishAnimatable> renderer;
+    private static boolean errorLogged = false;
+
+    private Fish3DRenderer() {}
+
+    /**
+     * GeoObjectRenderer 기본 preRender 는 블록 중앙 보정(+0.5, +0.51, +0.5)을 넣는다.
+     * 물고기는 손·머리 위 앵커를 우리가 블록 단위로 직접 잡으므로 그 보정을 생략한다.
+     */
+    private static final class FishObjectRenderer extends GeoObjectRenderer<FishAnimatable> {
+        FishObjectRenderer(GeoModel<FishAnimatable> model) {
+            super(model);
+        }
+
+        @Override
+        public void preRender(PoseStack poseStack, FishAnimatable animatable, BakedGeoModel model,
+                              MultiBufferSource bufferSource, VertexConsumer buffer, boolean isReRender,
+                              float partialTick, int packedLight, int packedOverlay, int colour) {
+            scaleModelForRender(1.0F, 1.0F, poseStack, animatable, model, isReRender, partialTick, packedLight, packedOverlay);
+        }
+    }
+
+    private static GeoObjectRenderer<FishAnimatable> renderer() {
+        if (renderer == null) {
+            GeoObjectRenderer<FishAnimatable> r = new FishObjectRenderer(new FishGeoModel());
+            r.addRenderLayer(new AutoGlowingGeoLayer<>(r));
+            renderer = r;
+        }
+        return renderer;
+    }
+
+    /** 3D 물고기 한 마리 렌더 — 현재 poseStack 기준(호출자가 위치·회전·스케일을 잡는다). */
+    public static void render(PoseStack pose, String base, boolean swing, MultiBufferSource buffer, int light, float partialTick) {
+        if (!FishItems.known(base)) return;
+        try {
+            GeoObjectRenderer<FishAnimatable> r = renderer();
+            r.render(pose, FishAnimatable.of(base, swing), buffer, null, null, light, partialTick);
+        } catch (Throwable t) {
+            if (!errorLogged) {
+                errorLogged = true;
+                RaksMobs.LOGGER.error("[raks_mobs] 3D 물고기 렌더 오류 (" + base + ")", t);
+            }
+        }
+    }
+
+    // ════════════════════════════════════════════════════════════════
+    // ① 3인칭 손에 들고 있기 — ItemInHandLayerMixin 에서 호출
+    //    반환 true = 바닐라 2D 아이콘 렌더를 취소(우리가 3D 로 그렸거나 자랑 중 숨김).
+    // ════════════════════════════════════════════════════════════════
+    public static boolean overrideHeldItem(ItemInHandLayer<?, ?> layer, LivingEntity entity, ItemStack stack,
+                                           ItemDisplayContext ctx, HumanoidArm arm, PoseStack pose,
+                                           MultiBufferSource buffer, int light) {
+        if (!FishItems.isFishItem(stack)) return false;
+        try {
+            // 양손 번쩍 자랑 중 — 손에 든 2D/3D 물고기는 숨긴다(머리 위 renderShowOff 가 그린다).
+            if (FishShowClientState.isShowing(entity.getId())) return true;
+            String base = FishItems.baseOf(stack);
+            if (!FishItems.known(base)) return false;
+
+            double cm = FishItems.sizeCmOf(stack);
+            float S = FishItems.sizeScale(base, cm);
+            float ly = FishItems.lyPx(base);
+            float lz = FishItems.lzPx(base);
+            float pt = partialTick();
+
+            pose.pushPose();
+            try {
+                Object pm = layer.getParentModel();
+                if (pm instanceof ArmedModel) ((ArmedModel) pm).translateToHand(arm, pose);
+                // 바닐라 3인칭 손 기준틀 (ItemInHandLayer 와 같은 변환)
+                pose.mulPose(Axis.XP.rotationDegrees(-90.0F));
+                pose.mulPose(Axis.YP.rotationDegrees(180.0F));
+                pose.translate(arm == HumanoidArm.LEFT ? -0.0625F : 0.0625F, 0.125F, -0.625F);
+                // 이 기준틀: +x=플레이어 오른쪽 · +y=정면 · +z=위.
+                // 물고기: 머리(−z)를 위로 세우고(+z→아래), 정면에서 옆면이 보이게(x→정면, 등→오른쪽).
+                // 손은 꼬리 쪽 35% 지점을 잡는다.
+                pose.mulPose(Axis.YP.rotationDegrees(180.0F));
+                pose.mulPose(Axis.ZP.rotationDegrees(90.0F));
+                // translate 는 mulPose 뒤 = 모델 좌표계 안쪽이다. 잡는 지점 p=(0, ly/2, +0.15·Lz) 를 원점으로 보내려면 −p.
+                pose.translate(0.0F, -ly * 0.5F, -0.15F * lz);
+                pose.scale(S, S, S);
+                render(pose, base, false, buffer, light, pt);
+            } finally {
+                pose.popPose();
+            }
+            return true;
+        } catch (Throwable t) {
+            if (!errorLogged) {
+                errorLogged = true;
+                RaksMobs.LOGGER.error("[raks_mobs] 3D 물고기 손 렌더 오류", t);
+            }
+            return false;
+        }
+    }
+
+    // ════════════════════════════════════════════════════════════════
+    // ②③ 1인칭 — 손에 들고 있기 / 양손 번쩍 자랑(트로피 뷰)
+    //    RenderHandEvent 에서 호출. 반환 true = 바닐라 손 렌더 취소.
+    // ════════════════════════════════════════════════════════════════
+    public static boolean handleFirstPerson(RenderHandEvent event) {
+        ItemStack stack = event.getItemStack();
+        if (!FishItems.isFishItem(stack)) return false;
+        String base = FishItems.baseOf(stack);
+        if (!FishItems.known(base)) return false;
+        Minecraft mc = Minecraft.getInstance();
+        if (mc == null || mc.player == null) return false;
+        try {
+            boolean left = event.getHand() == InteractionHand.OFF_HAND;
+            float sg = left ? -1F : 1F;
+            double cm = FishItems.sizeCmOf(stack);
+            float worldLen = FishItems.worldLenOf(cm);
+            float S = FishItems.sizeScale(base, cm);
+            float ly = FishItems.lyPx(base);
+            float pt = event.getPartialTick();
+            FishShowClientState.Show show = FishShowClientState.get(mc.player.getId());
+            boolean showing = show != null && event.getHand() == InteractionHand.MAIN_HAND && base.equals(show.base);
+
+            PoseStack ps = event.getPoseStack();
+            ps.pushPose();
+            try {
+                if (showing) {
+                    // 양손 번쩍 자랑 — 화면 위쪽으로 치켜든 트로피 뷰 (거리만 크기에 맞춰 물러난다)
+                    float age = mc.player.tickCount + pt;
+                    float bob = 0.020F * Mth.sin(age * TAU * 2F / 25F);
+                    float yawW = 3.0F * Mth.sin(age * TAU * 2F / 40F);
+                    float rollW = 2.5F * Mth.sin(age * TAU * 2F / 22F);
+                    float lift = show.lift() * 0.10F;
+                    float dist = Mth.clamp(0.95F + worldLen * 0.45F, 1.0F, 2.8F);
+                    ps.translate(0.0F, 0.42F + bob + lift + worldLen * 0.05F, -dist);
+                    // 머리 위로 세워 올린 물고기(머리 위·옆면이 카메라로) · 살짝 흔들림
+                    ps.mulPose(Axis.ZP.rotationDegrees(-10.0F + rollW));
+                    ps.mulPose(Axis.YP.rotationDegrees(-90.0F + yawW));
+                    ps.mulPose(Axis.XP.rotationDegrees(90.0F));
+                    // translate 는 모델 좌표 안쪽 — 물고기 무게중심(y=ly/2)을 원점으로
+                    ps.translate(0.0F, -ly * 0.5F, 0.0F);
+                    ps.scale(S, S, S);
+                    render(ps, base, true, event.getMultiBufferSource(), event.getPackedLight(), pt);
+                } else {
+                    // 손에 들고 있기 — 오른손(또는 왼손) 앞에 물고기를 머리 위로 세워 든다. 큰 물고기는 손을 앞·위로 뻗는다.
+                    float handX = sg * (0.56F + worldLen * 0.10F);
+                    float handY = -0.52F + event.getEquipProgress() * -0.6F + worldLen * 0.16F;
+                    float handZ = -0.72F - worldLen * 0.32F;
+                    ps.translate(handX, handY, handZ);
+                    // 카메라 기준: 머리(−z)→위, 옆면(x)→카메라(+z), 등(y)→바깥쪽. 손 쪽으로 머리를 살짝 기울인다.
+                    ps.mulPose(Axis.ZP.rotationDegrees(sg * 15.0F));
+                    ps.mulPose(Axis.YP.rotationDegrees(sg * -90.0F));
+                    ps.mulPose(Axis.XP.rotationDegrees(90.0F));
+                    ps.translate(0.0F, -ly * 0.5F, 0.0F);
+                    ps.scale(S, S, S);
+                    render(ps, base, false, event.getMultiBufferSource(), event.getPackedLight(), pt);
+                }
+            } finally {
+                ps.popPose();
+            }
+            return true;
+        } catch (Throwable t) {
+            if (!errorLogged) {
+                errorLogged = true;
+                RaksMobs.LOGGER.error("[raks_mobs] 1인칭 3D 물고기 렌더 오류", t);
+            }
+            return false;
+        }
+    }
+
+    // ════════════════════════════════════════════════════════════════
+    // ③ 3인칭 양손 번쩍 자랑 — 머리 위에 물고기를 cm 비례 스케일로 들어 올린다.
+    //    RenderLivingEvent.Post 에서 호출(플레이어 모델 뒤).
+    // ════════════════════════════════════════════════════════════════
+    public static void renderShowOff(PoseStack basePose, Player player, float partialTick,
+                                     MultiBufferSource buffer, int packedLight) {
+        FishShowClientState.Show show = FishShowClientState.get(player.getId());
+        if (show == null) return;
+        if (player.isSpectator() || player.isInvisible()) return;
+        String base = show.base;
+        if (!FishItems.known(base)) return;
+        try {
+            float bodyRot = Mth.rotLerp(partialTick, player.yBodyRotO, player.yBodyRot);
+            float age = player.tickCount + partialTick;
+            float bob = 0.020F * Mth.sin(age * TAU * 2F / 25F);
+            float yawW = 3.0F * Mth.sin(age * TAU * 2F / 40F);
+            float rollW = (show.tier == 2 ? -6.0F : (show.tier == 1 ? -5.5F : -4.0F))
+                    + 2.5F * Mth.sin(age * TAU * 2F / 22F);
+            float lift = show.lift() * 0.06F;
+            float S = FishItems.sizeScale(base, show.sizeCm);
+
+            basePose.pushPose();
+            try {
+                // 바닐라 플레이어 렌더 기준틀로 들어간다 (RenderLivingEvent.Post poseStack = 발 위치)
+                basePose.mulPose(Axis.YP.rotationDegrees(180.0F - bodyRot));
+                basePose.scale(-1.0F, -1.0F, 1.0F);
+                basePose.scale(PLAYER_MODEL_SCALE, PLAYER_MODEL_SCALE, PLAYER_MODEL_SCALE);
+                basePose.translate(0.0F, -1.501F, 0.0F);
+                // 0.9375 배율을 되돌려 이후 단위를 블록으로 맞춘다 (원점 = 발 위 1.407블록)
+                basePose.scale(1.0F / PLAYER_MODEL_SCALE, 1.0F / PLAYER_MODEL_SCALE, 1.0F / PLAYER_MODEL_SCALE);
+                // 양손 위(머리 위 1.90블록) · 살짝 앞(−0.078블록) · 숨쉬기 bob · 시작 0.3초 번쩍 lift
+                basePose.translate(0.0F, (M_ORIGIN_Y - SHOW_HAND_Y) - bob - lift, -0.078F);
+                // 물고기 배가 손바닥에 닿고 등이 위로, 머리는 플레이어 왼쪽(어깨선과 나란히) — 좌우로 살짝 흔든다
+                basePose.mulPose(Axis.YP.rotationDegrees(yawW));
+                basePose.mulPose(Axis.ZP.rotationDegrees(180.0F + rollW));
+                basePose.mulPose(Axis.YP.rotationDegrees(90.0F));
+                basePose.scale(S, S, S);
+                render(basePose, base, true, buffer, packedLight, partialTick);
+            } finally {
+                basePose.popPose();
+            }
+        } catch (Throwable t) {
+            if (!errorLogged) {
+                errorLogged = true;
+                RaksMobs.LOGGER.error("[raks_mobs] 3D 물고기 자랑 렌더 오류", t);
+            }
+        }
+    }
+
+    private static float partialTick() {
+        try {
+            Minecraft mc = Minecraft.getInstance();
+            return mc == null ? 0F : mc.getTimer().getGameTimeDeltaPartialTick(false);
+        } catch (Throwable ignored) {
+            return 0F;
+        }
+    }
+}

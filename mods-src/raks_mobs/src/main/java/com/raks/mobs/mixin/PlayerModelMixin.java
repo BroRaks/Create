@@ -1,6 +1,7 @@
 package com.raks.mobs.mixin;
 
 import com.raks.mobs.client.combat.CombatRenderHelper;
+import com.raks.mobs.client.fish.FishShowPose;
 import net.minecraft.client.model.PlayerModel;
 import net.minecraft.world.entity.LivingEntity;
 import org.spongepowered.asm.mixin.Mixin;
@@ -19,6 +20,10 @@ public abstract class PlayerModelMixin {
                                       float ageInTicks, float netHeadYaw, float headPitch, CallbackInfo ci) {
         try {
             CombatRenderHelper.applyPose((PlayerModel<?>) (Object) this, entity, ageInTicks);
+        } catch (Throwable ignored) {}
+        // 🐟 물고기 양손 번쩍 자랑(show_off) — 전투 포즈 뒤에 덮어써 양팔을 머리 위로 올린다
+        try {
+            FishShowPose.apply((PlayerModel<?>) (Object) this, entity, ageInTicks);
         } catch (Throwable ignored) {}
     }
 }

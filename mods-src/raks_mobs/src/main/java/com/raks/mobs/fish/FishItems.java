@@ -1,0 +1,169 @@
+package com.raks.mobs.fish;
+
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.component.CustomData;
+
+import java.util.HashMap;
+import java.util.Map;
+
+/**
+ * 🐟 낚시 3D 물고기 22종 (KubeJS kubejs:fish_*) — 공용 읽기 도우미 · cm 비례 스케일 표.
+ *
+ *   · 아이템 자체는 KubeJS 가 등록한 바닐라 Item(kubejs:fish_<base>) 이고, 낚시 성공 시
+ *     Fishing_Server_v1.js 가 minecraft:custom_data 에
+ *       fish_base(문자열) · fish_size(cm, double) · fish_weight(kg, double) · fish_tier(normal/big/whale)
+ *     를 넣어 둔다. raks_mobs 는 그 값을 읽어 3D 모델(raks_mobs:geo/entity/fish_<base>.geo.json)을
+ *     "실제 cm 크기 그대로" 손에 들고/머리 위로 들어 자랑하게 그린다.
+ *
+ *   · 스케일 공식 (16px = 1블록 = 1m, 모델은 x·z 가운데 0 · 배 밑면 y=0 으로 정규화):
+ *       worldLen(cm) = clamp(cm / 100, 0.30, 3.40)   ← 블록(1블록 = 1m)
+ *       S(base, cm)  = worldLen(cm) / (Lz_px / 16)
+ *     → 예: 참치 247.3cm → 2.47블록짜리 모델 (스티브 1.8블록보다 큼) · 8cm 붕어는 최소 30cm 로 보정.
+ *     무게(kg)는 크기 스케일과 무관(툴팁·표시용).
+ */
+public final class FishItems {
+    public static final String NS = "kubejs";
+    public static final String PREFIX = "fish_";
+    public static final float WORLD_MIN = 0.30F;   // 가시성 하한 30cm
+    public static final float WORLD_MAX = 3.40F;   // 안전 상한 340cm
+    public static final float DEFAULT_WORLD = 0.60F;
+
+    /** base → 모델 바운딩 {Lz(몸길이 px), Ly(높이 px)} — v5 자산 실측 (fish3d_v3_work/v5/preview/model_stats_v5.json). */
+    private static final Map<String, float[]> SIZE = new HashMap<>();
+
+    static {
+        SIZE.put("fish_crucian", new float[]{21.929F, 12.929F});
+        SIZE.put("fish_minnow", new float[]{21.237F, 7.015F});
+        SIZE.put("fish_anchovy", new float[]{21.318F, 5.706F});
+        SIZE.put("fish_mackerel", new float[]{26.602F, 8.195F});
+        SIZE.put("fish_goby", new float[]{19.666F, 8.233F});
+        SIZE.put("fish_carp", new float[]{28.145F, 12.082F});
+        SIZE.put("fish_trout", new float[]{22.074F, 9.675F});
+        SIZE.put("fish_bream", new float[]{25.029F, 12.230F});
+        SIZE.put("fish_seabass", new float[]{25.277F, 10.228F});
+        SIZE.put("fish_rockfish", new float[]{21.329F, 11.058F});
+        SIZE.put("fish_squid", new float[]{33.028F, 5.246F});
+        SIZE.put("fish_king_salmon", new float[]{35.306F, 13.026F});
+        SIZE.put("fish_tuna", new float[]{35.138F, 12.115F});
+        SIZE.put("fish_pufferfish", new float[]{17.676F, 12.500F});
+        SIZE.put("fish_eel", new float[]{36.525F, 6.513F});
+        SIZE.put("fish_flatfish", new float[]{23.224F, 5.702F});
+        SIZE.put("fish_golden_carp", new float[]{30.401F, 15.369F});
+        SIZE.put("fish_marlin", new float[]{45.978F, 11.869F});
+        SIZE.put("fish_anglerfish", new float[]{28.001F, 17.664F});
+        SIZE.put("fish_swordfish", new float[]{58.826F, 23.413F});
+        SIZE.put("fish_dragon_carp", new float[]{33.905F, 15.988F});
+        SIZE.put("fish_shark", new float[]{44.700F, 15.551F});
+    }
+
+    private FishItems() {}
+
+    public static boolean known(String base) {
+        return base != null && SIZE.containsKey(base);
+    }
+
+    /** 모델 길이(px). 모르는 종이면 0. */
+    public static float lzPx(String base) {
+        float[] s = base == null ? null : SIZE.get(base);
+        return s == null ? 0F : s[0];
+    }
+
+    /** 모델 높이(px). 모르는 종이면 0. */
+    public static float lyPx(String base) {
+        float[] s = base == null ? null : SIZE.get(base);
+        return s == null ? 0F : s[1];
+    }
+
+    /** kubejs:fish_* 아이템인지. */
+    public static boolean isFishItem(ItemStack stack) {
+        if (stack == null || stack.isEmpty()) return false;
+        try {
+            ResourceLocation key = BuiltInRegistries.ITEM.getKey(stack.getItem());
+            return key != null && NS.equals(key.getNamespace()) && key.getPath().startsWith(PREFIX);
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    /** 아이템 id 경로 (kubejs:fish_tuna → fish_tuna). */
+    public static String pathOf(ItemStack stack) {
+        try {
+            ResourceLocation key = BuiltInRegistries.ITEM.getKey(stack.getItem());
+            return key == null ? "" : key.getPath();
+        } catch (Throwable ignored) {
+            return "";
+        }
+    }
+
+    public static CompoundTag tagOf(ItemStack stack) {
+        if (stack == null || stack.isEmpty()) return null;
+        try {
+            CustomData cd = stack.get(DataComponents.CUSTOM_DATA);
+            if (cd != null) return cd.copyTag();
+        } catch (Throwable ignored) {}
+        return null;
+    }
+
+    /** 어종 base — custom_data fish_base 우선, 없으면 아이템 id 경로. */
+    public static String baseOf(ItemStack stack) {
+        CompoundTag tag = tagOf(stack);
+        if (tag != null) {
+            try {
+                String b = tag.getString("fish_base");
+                if (b != null && !b.isEmpty()) return b.startsWith(NS + ":") ? b.substring(NS.length() + 1) : b;
+            } catch (Throwable ignored) {}
+        }
+        return pathOf(stack);
+    }
+
+    /** 잡은 크기(cm). 없으면 0 이하. */
+    public static double sizeCmOf(ItemStack stack) {
+        CompoundTag tag = tagOf(stack);
+        if (tag == null) return -1.0;
+        try {
+            if (tag.contains("fish_size")) return tag.getDouble("fish_size");
+        } catch (Throwable ignored) {}
+        return -1.0;
+    }
+
+    public static double weightKgOf(ItemStack stack) {
+        CompoundTag tag = tagOf(stack);
+        if (tag == null) return -1.0;
+        try {
+            if (tag.contains("fish_weight")) return tag.getDouble("fish_weight");
+        } catch (Throwable ignored) {}
+        return -1.0;
+    }
+
+    /** fish_tier → 0 normal · 1 big(대어) · 2 whale(월척). */
+    public static int tierOf(ItemStack stack) {
+        CompoundTag tag = tagOf(stack);
+        if (tag == null) return 0;
+        try {
+            String t = tag.getString("fish_tier");
+            if ("whale".equals(t)) return 2;
+            if ("big".equals(t)) return 1;
+        } catch (Throwable ignored) {}
+        return 0;
+    }
+
+    /** 월드 몸길이(블록 = m). cm 이 없으면 DEFAULT_WORLD. */
+    public static float worldLenOf(double cm) {
+        if (!(cm > 0.0) || !Double.isFinite(cm)) return DEFAULT_WORLD;
+        float w = (float) (cm / 100.0);
+        if (w < WORLD_MIN) w = WORLD_MIN;
+        if (w > WORLD_MAX) w = WORLD_MAX;
+        return w;
+    }
+
+    /** 모델에 곱하는 배율 S = worldLen(cm) / (Lz_px / 16). */
+    public static float sizeScale(String base, double cm) {
+        float lz = lzPx(base);
+        if (!(lz > 0F)) return 1.0F;
+        return worldLenOf(cm) / (lz / 16.0F);
+    }
+}

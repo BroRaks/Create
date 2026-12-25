@@ -2,6 +2,7 @@ package com.raks.mobs.mixin;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.raks.mobs.client.combat.CombatRenderHelper;
+import com.raks.mobs.client.fish.Fish3DRenderer;
 import net.minecraft.client.renderer.ItemInHandRenderer;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.entity.layers.ItemInHandLayer;
@@ -32,6 +33,15 @@ public abstract class ItemInHandLayerMixin {
     private void raks_mobs$combatHandItem(LivingEntity entity, ItemStack stack, ItemDisplayContext ctx,
                                           HumanoidArm arm, PoseStack pose, MultiBufferSource buffer, int light,
                                           CallbackInfo ci) {
+        try {
+            // 🐟 kubejs:fish_* — 바닐라 2D 아이콘 대신 cm 비례 3D 물고기(또는 자랑 중 숨김)
+            boolean fishHandled = Fish3DRenderer.overrideHeldItem((ItemInHandLayer<?, ?>) (Object) this,
+                    entity, stack, ctx, arm, pose, buffer, light);
+            if (fishHandled) {
+                ci.cancel();
+                return;
+            }
+        } catch (Throwable ignored) {}
         try {
             boolean handled = CombatRenderHelper.overrideHeldItem((ItemInHandLayer<?, ?>) (Object) this,
                     entity, stack, ctx, arm, pose, buffer, light, this.itemInHandRenderer);

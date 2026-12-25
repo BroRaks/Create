@@ -1,0 +1,47 @@
+package com.raks.mobs.client.fish;
+
+import net.minecraft.client.model.PlayerModel;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
+
+/**
+ * 🐟 물고기 양손 번쩍 자랑(show_off) — 3인칭 플레이어 포즈 (PlayerModelMixin → setupAnim TAIL).
+ *
+ *   양팔을 머리 위로 쭉(−190°) 올려 바깥으로 ±14° 벌리고, 머리를 −12° 젖혀 물고기를 올려다본다.
+ *   (바닐라 HumanoidModel: 오른팔 피벗 x=−5 이라 바깥으로 벌리려면 rightArm.zRot 음수 · leftArm.zRot 양수)
+ *   허리 −4° · 다리 ±4° 로 균형. 시작 0.2초 동안 ease-out 으로 바닐라 자세 → 자랑 자세.
+ *   손 위치 실측(±0.43, 1.85, −0.08 블록)에 맞춰 Fish3DRenderer.renderShowOff 가 머리 위(1.90블록)에 물고기를 얹는다.
+ */
+public final class FishShowPose {
+    private static final float ARM_X = (float) Math.toRadians(-190.0);
+    private static final float ARM_Z = (float) Math.toRadians(14.0);
+    private static final float HEAD_X = (float) Math.toRadians(-12.0);
+    private static final float BODY_X = (float) Math.toRadians(-4.0);
+    private static final float LEG_Z = (float) Math.toRadians(4.0);
+
+    private FishShowPose() {}
+
+    public static void apply(PlayerModel<?> model, LivingEntity entity, float ageInTicks) {
+        if (model == null || !(entity instanceof Player player)) return;
+        FishShowClientState.Show show = FishShowClientState.get(player.getId());
+        if (show == null) return;
+        try {
+            float t = show.poseEase();
+            float wob = 0.030F * Mth.sin(ageInTicks * TAU / 25.0F);
+            model.attackTime = 0F;
+            model.rightArm.xRot = Mth.lerp(t, model.rightArm.xRot, ARM_X + wob);
+            model.leftArm.xRot = Mth.lerp(t, model.leftArm.xRot, ARM_X - wob);
+            model.rightArm.yRot = Mth.lerp(t, model.rightArm.yRot, 0F);
+            model.leftArm.yRot = Mth.lerp(t, model.leftArm.yRot, 0F);
+            model.rightArm.zRot = Mth.lerp(t, model.rightArm.zRot, -ARM_Z);
+            model.leftArm.zRot = Mth.lerp(t, model.leftArm.zRot, ARM_Z);
+            model.head.xRot = Mth.lerp(t, model.head.xRot, HEAD_X);
+            model.body.xRot = Mth.lerp(t, model.body.xRot, BODY_X);
+            model.rightLeg.zRot = Mth.lerp(t, model.rightLeg.zRot, LEG_Z);
+            model.leftLeg.zRot = Mth.lerp(t, model.leftLeg.zRot, -LEG_Z);
+        } catch (Throwable ignored) {}
+    }
+
+    private static final float TAU = (float) (Math.PI * 2.0);
+}

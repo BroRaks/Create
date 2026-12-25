@@ -10,6 +10,7 @@ import com.raks.mobs.entity.SporeLord;
 import com.raks.mobs.entity.TownNpc;
 import com.raks.mobs.entity.TrainingDummy;
 import com.raks.mobs.entity.TriObsidianDragon;
+import com.raks.mobs.network.FishShowPayload;
 import com.mojang.logging.LogUtils;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.world.entity.EntityType;
@@ -20,6 +21,7 @@ import net.minecraft.world.entity.ai.attributes.RangedAttribute;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.common.Mod;
 import net.neoforged.neoforge.event.entity.EntityAttributeCreationEvent;
+import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 import net.neoforged.neoforge.registries.DeferredHolder;
 import net.neoforged.neoforge.registries.DeferredRegister;
 import org.slf4j.Logger;
@@ -153,6 +155,17 @@ public class RaksMobs {
         SOUNDS.register(modBus);
         ModSounds.register(SOUNDS);
         modBus.addListener(RaksMobs::onAttributeCreation);
+        modBus.addListener(RaksMobs::registerPayloads);
+    }
+
+    /** 🐟 물고기 양손 번쩍 자랑(show_off) S2C 패킷 — raks_mobs:fish_showoff. */
+    private static void registerPayloads(RegisterPayloadHandlersEvent event) {
+        event.registrar("1").playToClient(FishShowPayload.TYPE, FishShowPayload.STREAM_CODEC, (payload, ctx) ->
+                ctx.enqueueWork(() -> {
+                    try {
+                        com.raks.mobs.client.fish.FishShowClientState.onPayload(payload);
+                    } catch (Throwable ignored) {}
+                }));
     }
 
     /**

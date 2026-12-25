@@ -101,6 +101,6 @@ KJ_PACK=work/Create_codexsplit/pack/kubejs python3 audit_qa/run_all.py         #
 KJ_PACK=work/Create_codexsplit/pack/kubejs python3 codex_qa/preview_split.py   # 미리보기
 ```
 
-* `codex_qa/run_qa_split.py` — 정적(분류 14종·생활 8/RRPG 6·`스킬 연동` 금지·새 단축키 없음) · 카탈로그(레지스트리 id·상점 매입가 일치·FishingCore 20종·실제 몬스터/장소/보스) · 생활 월드(오버월드·네더·엔더 → 생활 도감만) · RRPG 월드(`kubejs:rrpg`·`kubejs:rrpg_boss` → RRPG 도감만) · 수집 기록(owned·달성률·보상·최근 등록·`이전 기록`) · 조작(분류·선택·`못 얻은 것만`·검색·페이지·ESC 두 번·작은 화면·닫기·독 탭) · 서버(로그인 동기화·인벤토리 스캔·낚시 기록 합치기/원본 보존·몬스터/보스 처치·보스 던전/사냥터 위치·`codex:req`·persistentData).
+* `codex_qa/run_qa_split.py` — 정적(분류 14종·생활 8/RRPG 6·`스킬 연동` 금지·새 단축키 없음) · 카탈로그(레지스트리 id·상점 매입가 일치·FishingCore 22종·실제 몬스터/장소/보스) · 생활 월드(오버월드·네더·엔더 → 생활 도감만) · RRPG 월드(`kubejs:rrpg`·`kubejs:rrpg_boss` → RRPG 도감만) · 수집 기록(owned·달성률·보상·최근 등록·`이전 기록`) · 조작(분류·선택·`못 얻은 것만`·검색·페이지·ESC 두 번·작은 화면·닫기·독 탭) · 서버(로그인 동기화·인벤토리 스캔·낚시 기록 합치기/원본 보존·몬스터/보스 처치·보스 던전/사냥터 위치·`codex:req`·persistentData).
 * `codex_qa/preview_split.py` — 코드 재현 미리보기(인게임 스크린샷 아님) `downloads/도감_생활_RRPG_분리_미리보기.png` (생활 도감 vs RRPG 도감 나란히).
 * 미검증: 실제 NeoForge 클라이언트에서의 인게임 확인(EditBox 한글 입력, 실제 아이템 아이콘 렌더, 서버 `codex:sync` 패킷 실수신, 차원 이동 중 화면 전환).

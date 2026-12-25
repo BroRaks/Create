@@ -14,7 +14,7 @@
 //   ── 데이터 출처 (지어낸 값 없음) ──────────────────────────────
 //     · 생활 품목 : server_scripts/Shop_Server_v12.js CATALOG_TABLE(상점 카탈로그 v26)의
 //                   실제 매입가(sellPrice) · 같은 분류를 생활 도감 8종으로 나눈 표.
-//                   어물의 커스텀 물고기 20종은 startup Fishing_Shared_v1.js (global.FishingCore.FISH).
+//                   어물의 커스텀 물고기 22종은 startup Fishing_Shared_v1.js (global.FishingCore.FISH).
 //     · 장비      : global.RpgWeapon(SHARED_SWORDS · JOB_WEAPONS) · global.RpgCustomWeapons ·
 //                   global.RpgAccessory · global.RpgJob.JOBS[].gear 를 화면을 열 때 읽는다.
 //     · 몬스터    : server_scripts/RRPG_MobSpawner_Server_v1.js ZONES(2~4구역) +

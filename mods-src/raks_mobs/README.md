@@ -99,3 +99,13 @@ python3 mods-src/raks_mobs/build.py
 - `raks_mobs:forest_guardian` — 「숲의 수호자」 (`hydra-guardian` .bbmodel, bedrock 포맷): 43본·49큐브·128×128·애니 8종(`rest`→`idle`·`running`→`walk`·`hostile`·`fire`·`strafe`·`strafe_shoot`·`aim_up`·`rain_shot`). `ForestGuardian.java` — 7~15블록 거리 유지 스트레이핑(`StrafeArcherGoal`) · 화살(`fire`/`strafe_shoot`, 0.6초 시점 발사) · `aim_up` 후 화살 폭우 3발(`rain_shot`).
 - 두 종 모두 `rrpg_zone_spawn`+`rrpg_zone_3` 태그로 스폰 → `RpgLevel_Server` 구역 레벨(10~14) 자동 스케일. 바닐라 드롭/XP 0 · 이름표 없음 · `jade` 숨김 · lang ko/en 등록.
 - 변환 도구·검증 기록: `/workspace/blackforest_work/` (`tools/convert_bf.py`, `tools/build_assets.py`, `tools/validate.py`, `tools/probe/run_probes.sh`, `tools/make_preview.py`).
+
+## 🐟 낚시 3D 물고기 22종 v5 + cm 비례 손 들기 · 양손 번쩍 자랑 (2026-12-25)
+- **자산**: `geo/entity/fish_<종>.geo.json` 22 · `animations/entity/fish_<종>.animation.json` 22(`idle`·`swing` 루프) · `textures/entity/fish_<종>.png` 22(64×64 RGBA) + `_glowmask.png` 22(황금 잉어·심해 아귀·용왕의 비단잉어 3종은 실제 발광, 나머지 19종은 빈 투명 — 기존 몹과 같은 규칙). 원본 `/workspace/fish3d_v3_work/v5/assets/raks_mobs/` 와 **바이트 동일**. GeckoLib 4.9.6 `GeoProbe` 22/22 PASS.
+- **아이템**: KubeJS `kubejs:fish_<종>` 22종(기존 20 + `fish_swordfish` 황새치·전설 · `fish_shark` 상어·신화). 아이템 등록·NBT(`fish_base`·`fish_size`·`fish_weight`·`fish_tier`)는 KubeJS 그대로, `raks_mobs` 는 읽기만 한다.
+- **cm 비례 3D 스케일** (`fish/FishItems.java`): `worldLen(블록)=clamp(fish_size/100, 0.30, 3.40)` · `S = worldLen / (Lz_px/16)`. 16px=1블록 — 예: 참치 247.3cm → 2.47블록(스티브 1.8블록보다 큼), 8cm 붕어는 최소 30cm 로 보정.
+- **① 손에 들면 3D 물고기(자동)**: 3인칭은 `ItemInHandLayerMixin → Fish3DRenderer.overrideHeldItem()` 이 바닐라 2D 아이콘 대신 물고기를 머리 위·꼬리 아래로 세워 한 손에 들고(cm 비례), 1인칭은 `RenderHandEvent → handleFirstPerson()` 이 손 앞에 세워 든다(큰 물고기는 손을 앞으로 뻗음). 들자마자 자동으로 이 3D 표시가 나온다.
+- **② 양손 번쩍 자랑(우클릭 6초)**: 물고기를 주손에 들고 **우클릭**(스니킹 아님) → 서버 `server/FishShowHandler` 가 120틱(6초) 시작. 진행 중 같은 물고기로 다시 우클릭하면 취소(0.75초 뒤부터). 주손 물고기 변경·버리기·판매·피격·사망·차원 이동 시 자동 취소. 상태는 S2C `raks_mobs:fish_showoff`(entityId·base·sizeCm·weightKg·tier·ticksLeft)로 추적 중인 플레이어+본인에게 동기화.
+  - 3인칭: `PlayerModelMixin → FishShowPose` 로 **양팔 −190°·벌림 ±14°·머리 −12°·허리 −4°·다리 ±4°**(0.2초 ease-out) → `Fish3DRenderer.renderShowOff()` 가 머리 위 1.90블록에 물고기를 **cm 비례 스케일 그대로** 들어 올려 좌우로 살짝 흔들며(`swing` 애니) 보여 준다. 시작 0.3초 번쩍 lift.
+  - 1인칭: 트로피 뷰 — 들어 올린 물고기를 화면 위쪽에 크게 보여 주고(거리만 크기에 맞춰 물러남) 손에 든 2D 아이콘은 숨긴다.
+- 검증: `/workspace/fish3d_v3_work/v5_apply_qa/run_qa.py` 639/639 · `dragon_boss_qa` 384 · `town_npc_qa` 689 · `audit_qa` 9/9 ALL PASS.

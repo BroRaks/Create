@@ -1,9 +1,10 @@
 // kubejs/startup_scripts/Fishing_Shared_v1.js
-// 🎣 커스텀 낚시 — 물고기 20종 · 5등급 · 랜덤 크기/무게 · 타이밍 텐션 미니게임 공용 표 (v1 · 2026-12-22)
+// 🎣 커스텀 낚시 — 물고기 22종 · 5등급 · 랜덤 크기/무게 · 타이밍 텐션 미니게임 공용 표 (v1 · 2026-12-25 22종·새 확률)
 //
 // ── 무엇 ─────────────────────────────────────────────────────────
-//   · 낚시로 잡히는 커스텀 물고기 20종(일반 5 · 고급 6 · 희귀 5 · 전설 3 · 신화 1)의 단일 표다.
-//   · 등급 확률: 일반 50% · 고급 30% · 희귀 14% · 전설 5% · 신화 1%
+//   · 낚시로 잡히는 커스텀 물고기 22종(일반 5 · 고급 6 · 희귀 5 · 전설 4 · 신화 2)의 단일 표다.
+//     v5에서 황새치(fish_swordfish · 전설 · 바다)와 상어(fish_shark · 신화 · 바다)가 정식 등급으로 편입됐다.
+//   · 등급 확률: 일반 70% · 고급 25% · 희귀 3.5% · 전설 1.3% · 신화 0.2% (weight 합 100.0)
 //     (행운의 바다 인챈트 Luck of the Sea 레벨만큼 고등급 확률을 조금 올린다)
 //   · 어종마다 고유 크기(cm)·무게(kg) 범위와 기본 판매가·서식 힌트(민물/바다/전역/밤/비)가 있다.
 //   · 크기/무게는 거듭제곱 치우침(SKEW 1.6)이라 대부분 작게, 가끔 아주 크게 나온다.
@@ -13,7 +14,8 @@
 //     → 일반 150~400 · 고급 500~1,200 · 희귀 1,800~4,500 · 전설 10,000~25,000 · 신화 60,000~120,000원 안.
 //   · 타이밍 미니게임: 서버·클라가 같은 markerPos(round, elapsedMs) 식으로 마커 위치를 계산한다.
 //     서버는 패킷 도착 시각(서버 시계)으로만 판정하고, 클라이언트가 보낸 결과 문자열은 믿지 않는다.
-//   · 아이템 등록: kubejs:fish_<base> 20종 (maxStackSize 1) · 텍스처/모델은 assets/kubejs/.../fish_*.png
+//   · 아이템 등록: kubejs:fish_<base> 22종 (maxStackSize 1) · 텍스처/모델은 assets/kubejs/.../fish_*.png
+//   · 3D 표시(raks_mobs): 손에 들면 fish_size(cm) 실제 크기 비례 3D 모델, 우클릭 자랑은 양손 번쩍 6초.
 //
 //   ※ startup 파일이라 바꾸면 게임을 "재시작"해야 적용됩니다.
 //   Rhino 규칙: var 만 · 화살표 함수/템플릿 금지.
@@ -40,31 +42,31 @@ global.FishingCore = (function () {
   //     wobbleFreq  변칙 흔들림 주기
   var GRADES = [
     {
-      id: 'common', name: '일반', weight: 50, mult: 1.0, rarity: 'common', color: '§f', hex: (0xFFF4F1EA | 0),
+      id: 'common', name: '일반', weight: 70, mult: 1.0, rarity: 'common', color: '§f', hex: (0xFFF4F1EA | 0),
       priceMin: 150, priceMax: 400,
       hint: '평범한 입질이다. 차분히 맞춰 보자.',
       diff: { rounds: 3, period: 1500, zoneHalf: 0.16, perfectHalf: 0.085, timeLimit: 2600, wobble: 0, wobbleFreq: 0 }
     },
     {
-      id: 'uncommon', name: '고급', weight: 30, mult: 1.15, rarity: 'uncommon', color: '§a', hex: (0xFF8CE99A | 0),
+      id: 'uncommon', name: '고급', weight: 25, mult: 1.15, rarity: 'uncommon', color: '§a', hex: (0xFF8CE99A | 0),
       priceMin: 500, priceMax: 1200,
       hint: '제법 묵직한 한 마리! 타이밍을 노려라.',
       diff: { rounds: 3, period: 1350, zoneHalf: 0.14, perfectHalf: 0.072, timeLimit: 2300, wobble: 0.02, wobbleFreq: 2 }
     },
     {
-      id: 'rare', name: '희귀', weight: 14, mult: 1.35, rarity: 'rare', color: '§b', hex: (0xFF74D6F2 | 0),
+      id: 'rare', name: '희귀', weight: 3.5, mult: 1.35, rarity: 'rare', color: '§b', hex: (0xFF74D6F2 | 0),
       priceMin: 1800, priceMax: 4500,
       hint: '희귀한 기운이 느껴진다! 놓치지 마라.',
       diff: { rounds: 4, period: 1150, zoneHalf: 0.115, perfectHalf: 0.058, timeLimit: 2000, wobble: 0.05, wobbleFreq: 2 }
     },
     {
-      id: 'legendary', name: '전설', weight: 5, mult: 1.7, rarity: 'epic', color: '§6', hex: (0xFFFFD257 | 0),
+      id: 'legendary', name: '전설', weight: 1.3, mult: 1.7, rarity: 'epic', color: '§6', hex: (0xFFFFD257 | 0),
       priceMin: 10000, priceMax: 25000,
       hint: '전설급 입질!! 손끝에 힘을 빼고 집중!',
       diff: { rounds: 4, period: 980, zoneHalf: 0.095, perfectHalf: 0.048, timeLimit: 1750, wobble: 0.10, wobbleFreq: 3 }
     },
     {
-      id: 'mythic', name: '신화', weight: 1, mult: 2.2, rarity: 'epic', color: '§d', hex: (0xFFF2A6FF | 0),
+      id: 'mythic', name: '신화', weight: 0.2, mult: 2.2, rarity: 'epic', color: '§d', hex: (0xFFF2A6FF | 0),
       priceMin: 60000, priceMax: 120000,
       hint: '신화급 입질!! 용왕의 기운이 물 위로 번진다!',
       diff: { rounds: 5, period: 820, zoneHalf: 0.075, perfectHalf: 0.038, timeLimit: 1500, wobble: 0.14, wobbleFreq: 4 }
@@ -74,34 +76,36 @@ global.FishingCore = (function () {
   var gi
   for (gi = 0; gi < GRADES.length; gi++) GRADE_BY_ID[GRADES[gi].id] = GRADES[gi]
 
-  // ── 물고기 20종 ─────────────────────────────────────────────────
+  // ── 물고기 22종 ─────────────────────────────────────────────────
   //   basePrice × 등급.mult 이 그 어종의 최대 판매가(크기·무게 100%일 때)가 되도록 맞췄다.
   var FISH = [
-    // 일반 (50%)
+    // 일반 (70%)
     { base: 'fish_crucian', id: 'kubejs:fish_crucian', name: '붕어', en: 'Crucian Carp', grade: 'common', habitat: 'fresh', sizeMin: 8.0, sizeMax: 45.0, weightMin: 0.05, weightMax: 2.2, basePrice: 350, desc: '민물 어디에나 있는 익숙한 붕어.' },
     { base: 'fish_minnow', id: 'kubejs:fish_minnow', name: '피라미', en: 'Minnow', grade: 'common', habitat: 'fresh', sizeMin: 3.5, sizeMax: 16.0, weightMin: 0.01, weightMax: 0.12, basePrice: 250, desc: '맑은 냇물을 재빠르게 오가는 작은 물고기.' },
     { base: 'fish_anchovy', id: 'kubejs:fish_anchovy', name: '멸치', en: 'Anchovy', grade: 'common', habitat: 'sea', sizeMin: 4.0, sizeMax: 18.0, weightMin: 0.01, weightMax: 0.10, basePrice: 270, desc: '바다 떼를 이루어 헤엄치는 은빛 멸치.' },
     { base: 'fish_mackerel', id: 'kubejs:fish_mackerel', name: '고등어', en: 'Mackerel', grade: 'common', habitat: 'sea', sizeMin: 15.0, sizeMax: 45.0, weightMin: 0.15, weightMax: 1.8, basePrice: 400, desc: '등줄무늬가 선명한 바다의 대표 생선.' },
     { base: 'fish_goby', id: 'kubejs:fish_goby', name: '망둥어', en: 'Goby', grade: 'common', habitat: 'fresh', sizeMin: 5.0, sizeMax: 22.0, weightMin: 0.02, weightMax: 0.35, basePrice: 310, desc: '갯가·강어귀 바닥을 기어다니는 망둥어.' },
-    // 고급 (30%)
+    // 고급 (25%)
     { base: 'fish_carp', id: 'kubejs:fish_carp', name: '잉어', en: 'Carp', grade: 'uncommon', habitat: 'fresh', sizeMin: 20.0, sizeMax: 90.0, weightMin: 0.5, weightMax: 14.0, basePrice: 1000, desc: '힘 좋은 민물의 왕. 수염이 두 쌍이다.' },
     { base: 'fish_trout', id: 'kubejs:fish_trout', name: '송어', en: 'Trout', grade: 'uncommon', habitat: 'fresh', sizeMin: 18.0, sizeMax: 75.0, weightMin: 0.3, weightMax: 7.5, basePrice: 870, desc: '차가운 물살을 좋아하는 무지개 송어.' },
     { base: 'fish_bream', id: 'kubejs:fish_bream', name: '도미', en: 'Sea Bream', grade: 'uncommon', habitat: 'sea', sizeMin: 18.0, sizeMax: 70.0, weightMin: 0.4, weightMax: 6.0, basePrice: 1043, desc: '붉은빛 몸통이 고급스러운 바다 도미.' },
     { base: 'fish_seabass', id: 'kubejs:fish_seabass', name: '농어', en: 'Sea Bass', grade: 'uncommon', habitat: 'fresh', sizeMin: 20.0, sizeMax: 85.0, weightMin: 0.5, weightMax: 9.0, basePrice: 939, desc: '강어귀와 바다를 오가는 은빛 농어.' },
     { base: 'fish_rockfish', id: 'kubejs:fish_rockfish', name: '우럭', en: 'Rockfish', grade: 'uncommon', habitat: 'sea', sizeMin: 12.0, sizeMax: 55.0, weightMin: 0.2, weightMax: 3.5, basePrice: 748, desc: '바위틈에 숨는 씩씩한 바다 우럭.' },
     { base: 'fish_squid', id: 'kubejs:fish_squid', name: '오징어', en: 'Squid', grade: 'uncommon', habitat: 'sea', sizeMin: 15.0, sizeMax: 60.0, weightMin: 0.2, weightMax: 4.0, basePrice: 826, desc: '먹물을 뿜고 도망치는 야행성 오징어.' },
-    // 희귀 (14%)
+    // 희귀 (3.5%)
     { base: 'fish_king_salmon', id: 'kubejs:fish_king_salmon', name: '연어킹', en: 'King Salmon', grade: 'rare', habitat: 'fresh', sizeMin: 50.0, sizeMax: 140.0, weightMin: 2.0, weightMax: 35.0, basePrice: 2444, desc: '폭포를 거슬러 오르는 거대한 강의 제왕.' },
     { base: 'fish_tuna', id: 'kubejs:fish_tuna', name: '참치', en: 'Tuna', grade: 'rare', habitat: 'sea', sizeMin: 60.0, sizeMax: 250.0, weightMin: 5.0, weightMax: 180.0, basePrice: 3333, desc: '먼바다를 가르는 육중한 대형 어종.' },
     { base: 'fish_pufferfish', id: 'kubejs:fish_pufferfish', name: '복어', en: 'Pufferfish', grade: 'rare', habitat: 'sea', sizeMin: 12.0, sizeMax: 55.0, weightMin: 0.3, weightMax: 4.5, basePrice: 2185, desc: '놀라면 빵빵하게 부풀어 오르는 복어.' },
     { base: 'fish_eel', id: 'kubejs:fish_eel', name: '장어', en: 'Eel', grade: 'rare', habitat: 'night', sizeMin: 30.0, sizeMax: 130.0, weightMin: 0.4, weightMax: 8.5, basePrice: 2815, desc: '밤이 되면 민물 바닥에서 꿈틀대는 장어.' },
     { base: 'fish_flatfish', id: 'kubejs:fish_flatfish', name: '광어', en: 'Flatfish', grade: 'rare', habitat: 'sea', sizeMin: 25.0, sizeMax: 100.0, weightMin: 0.8, weightMax: 12.0, basePrice: 2593, desc: '모래 바닥에 납작 엎드리는 바다 광어.' },
-    // 전설 (5%)
+    // 전설 (1.3%)
     { base: 'fish_golden_carp', id: 'kubejs:fish_golden_carp', name: '황금 잉어', en: 'Golden Carp', grade: 'legendary', habitat: 'rain', sizeMin: 40.0, sizeMax: 110.0, weightMin: 2.0, weightMax: 18.0, basePrice: 10000, desc: '비 오는 날에만 모습을 드러내는 황금빛 잉어.' },
     { base: 'fish_marlin', id: 'kubejs:fish_marlin', name: '청새치', en: 'Blue Marlin', grade: 'legendary', habitat: 'sea', sizeMin: 120.0, sizeMax: 320.0, weightMin: 30.0, weightMax: 260.0, basePrice: 14706, desc: '긴 창처럼 뻗은 주둥이의 대양 사냥꾼.' },
     { base: 'fish_anglerfish', id: 'kubejs:fish_anglerfish', name: '심해 아귀', en: 'Anglerfish', grade: 'legendary', habitat: 'sea', sizeMin: 35.0, sizeMax: 120.0, weightMin: 3.0, weightMax: 25.0, basePrice: 12353, desc: '어둠 속에서 미끼를 반짝이는 심해의 괴어.' },
-    // 신화 (1%)
-    { base: 'fish_dragon_carp', id: 'kubejs:fish_dragon_carp', name: '용왕의 비단잉어', en: 'Dragon King Silk Carp', grade: 'mythic', habitat: 'any', sizeMin: 80.0, sizeMax: 245.8, weightMin: 12.0, weightMax: 180.5, basePrice: 50000, desc: '용왕이 수놓은 비늘을 입었다는 전설의 신화 어종.' }
+    { base: 'fish_swordfish', id: 'kubejs:fish_swordfish', name: '황새치', en: 'Swordfish', grade: 'legendary', habitat: 'sea', sizeMin: 120.0, sizeMax: 350.0, weightMin: 30.0, weightMax: 300.0, basePrice: 14706, desc: '긴 창처럼 길게 뻗은 주둥이로 먹이를 베는 대양의 검객. 최대 4.5m·500kg 넘게 자란다.' },
+    // 신화 (0.2%)
+    { base: 'fish_dragon_carp', id: 'kubejs:fish_dragon_carp', name: '용왕의 비단잉어', en: 'Dragon King Silk Carp', grade: 'mythic', habitat: 'any', sizeMin: 80.0, sizeMax: 245.8, weightMin: 12.0, weightMax: 180.5, basePrice: 50000, desc: '용왕이 수놓은 비늘을 입었다는 전설의 신화 어종.' },
+    { base: 'fish_shark', id: 'kubejs:fish_shark', name: '상어', en: 'Shark', grade: 'mythic', habitat: 'sea', sizeMin: 150.0, sizeMax: 450.0, weightMin: 50.0, weightMax: 900.0, basePrice: 54545, desc: '등지느러미를 세우고 바다를 지배하는 최상위 포식자. 성체는 4m·900kg을 훌쩍 넘긴다.' }
   ]
   var FISH_BY_ID = {}
   var FISH_BY_BASE = {}
@@ -161,18 +165,21 @@ global.FishingCore = (function () {
 
   // ── 등급 추첨 ───────────────────────────────────────────────────
   //   luck = 행운의 바다 인챈트 레벨(0~3). 고등급 쪽 가중치를 조금 올린다.
+  //   v5부터 weight가 소수(희귀 3.5 · 전설 1.3 · 신화 0.2)라 하한을 1로 두면 신화가 0.2→1(약 1%)로
+  //   뻥튀기된다 → 하한은 0보다 큰 아주 작은 값(0.0001)으로만 막는다. luck=0 이면 표의 weight 합이 정확히 100.0.
   function gradeWeights(luck) {
     var L = clamp(Math.floor(Number(luck) || 0), 0, 3)
     var out = []
     for (var i = 0; i < GRADES.length; i++) {
       var g = GRADES[i]
-      var w = g.weight
+      var w = Number(g.weight)
+      if (!isFinite(w) || w < 0) w = 0
       if (g.id === 'common') w = w - 4 * L
       else if (g.id === 'uncommon') w = w - 1 * L
-      else if (g.id === 'rare') w = w + 2 * L
-      else if (g.id === 'legendary') w = w + 1.5 * L
-      else if (g.id === 'mythic') w = w + 0.5 * L
-      if (w < 1) w = 1
+      else if (g.id === 'rare') w = w + 1.5 * L
+      else if (g.id === 'legendary') w = w + 0.7 * L
+      else if (g.id === 'mythic') w = w + 0.15 * L
+      if (!(w > 0)) w = 0.0001
       out.push({ id: g.id, weight: w })
     }
     return out
