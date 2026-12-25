@@ -1158,8 +1158,8 @@
     return v && v.length ? v : []
   }
   function softCapHintLines(level) {
-    var v = rlCall('softCapHint', Math.floor(Number(level) || 1))
-    return v && v.length ? v : ['많이 찍을수록 효율이 조금씩 줄어요', 'Lv.' + (Math.floor(Number(level) || 1)) + ' 기준']
+    var v = rlCall('softCapHint', Math.floor(Number(level) || 0))
+    return v && v.length ? v : ['많이 찍을수록 효율이 조금씩 줄어요', 'Lv.' + (Math.floor(Number(level) || 0)) + ' 기준']
   }
 
   // ── 2단계 스탯 적용 (2026-12-24 2차) ────────────────────────────
@@ -1201,7 +1201,7 @@
     return { atk: 0, hp: 0, def: 0, aspd: 0, crit: 0, critDmg: 0, cdr: 0, cast: 0, manaMax: 0, manaRegen: 0 }
   }
   function statEffectsFor(st, statsObj) {
-    var lv = st ? Math.max(1, Math.floor(Number(st.level) || 1)) : 1
+    var lv = st ? Math.max(0, Math.floor(Number(st.level) || 0)) : 0
     var job = st ? String(st.job || '') : ''
     var RL = rpgLevelDef()
     if (RL && typeof RL.statEffects === 'function') {
@@ -1235,7 +1235,7 @@
         if (isFinite(e)) return Math.round(e * 100) / 100
       }
     } catch (e0) {}
-    var lv = Math.max(1, Math.min(100, Math.floor(Number(level) || 1)))
+    var lv = Math.max(0, Math.min(100, Math.floor(Number(level) || 0)))
     var c = 10 + lv
     var eff = Math.min(v, c)
     if (v > c) eff += Math.min(v - c, c) * 0.5
@@ -1275,7 +1275,7 @@
     try { return (typeof global !== 'undefined' && global) ? global.RpgBossSpore : null } catch (e0) { return null }
   }
   function combatPowerOf(st, statsOverride) {
-    var lv = st ? Math.max(1, Math.floor(Number(st.level) || 1)) : 1
+    var lv = st ? Math.max(0, Math.floor(Number(st.level) || 0)) : 0
     var atk = statValOf({ key: 'ATTACK_DAMAGE' }, st)
     if (!isFinite(atk)) atk = 0
     var def = statValOf({ key: 'ARMOR' }, st)
@@ -1315,7 +1315,7 @@
   function combatPowerPreview(st) {
     var base = combatPowerOf(st)
     if (!st || !st.inRrpg || pendingTotal() <= 0) return { base: base, total: base.total, delta: 0 }
-    var lv = Math.max(1, Math.floor(Number(st.level) || 1))
+    var lv = Math.max(0, Math.floor(Number(st.level) || 0))
     var job = String(st.job || '')
     var mod = powerMod()
     var eNow = statEffectsFor(st, statsPlain(st))
@@ -1464,7 +1464,7 @@
 
   // 적용 확인 모달 — 임시 배분 요약 + 전투력 변화 + [취소] [확인]
   function drawAllocModal(g, font, st, mx, my, pushClick) {
-    var lv = Math.max(1, Math.floor(Number(st.level) || 1))
+    var lv = Math.max(0, Math.floor(Number(st.level) || 0))
     var efNow = statEffectsFor(st, statsPlain(st))
     var efNext = statEffectsFor(st, statsWithPending(st))
     var cpPrev = combatPowerPreview(st)
@@ -1572,7 +1572,7 @@
       var now = nowMs()
       if (now - rpgLastSyncReq > 2000) { rpgLastSyncReq = now; rpgRequest('sync', '') }
     }
-    var level = st ? st.level : 1
+    var level = st ? st.level : 0
     var exp = st ? st.exp : 0
     var need = st ? st.need : 0
     var points = st ? st.points : 0

@@ -337,34 +337,37 @@ global.RpgJob = (function () {
 
   // ── RPG 레벨 읽기 (서버 persistentData 우선 · 클라이언트는 rpg:state 값) ──
   function levelOfPlayer(p) {
+    // 2026-12-25 Lv.0 시작 — 저장값이 없거나 0 이면 Lv.0 그대로 돌려준다
     var lv = 0
     try { if (p && p.persistentData) lv = Math.floor(Number(p.persistentData.getInt(K_LEVEL))) } catch (e0) {}
-    if (!(lv >= 1)) {
+    if (!(lv >= 0)) {
+      lv = 0
       try {
         var RL = (typeof global !== 'undefined' && global) ? global.RpgLevel : null
         if (RL && RL.cli && typeof RL.cli.state === 'function') {
           var st = RL.cli.state()
-          if (st && st.level) lv = Math.floor(Number(st.level))
+          if (st && st.level !== undefined && st.level !== null) lv = Math.floor(Number(st.level) || 0)
         }
       } catch (e1) {}
     }
-    if (!(lv >= 1)) lv = 1
+    if (!(lv >= 0)) lv = 0
     return lv
   }
   function isAdvUnlocked(p, level) {
-    var lv = (level === undefined || level === null) ? levelOfPlayer(p) : Math.floor(Number(level) || 1)
+    var lv = (level === undefined || level === null) ? levelOfPlayer(p) : Math.floor(Number(level) || 0)
+    if (!(lv >= 0)) lv = 0
     if (lv < ADV_UNLOCK_LEVEL) return false
     return isBossClearedSporeLord(p)
   }
   // 직업 선택 해금 여부 — 레벨 Lv.5 이상이면 해금 (직업이 이미 있으면 해금 여부와 무관하게 유지)
   function isJobUnlocked(p, level) {
     var lv = (level === undefined || level === null) ? levelOfPlayer(p) : Math.floor(Number(level) || 0)
-    if (!(lv >= 1)) lv = 1
+    if (!(lv >= 0)) lv = 0
     return lv >= JOB_UNLOCK_LEVEL
   }
   function jobUnlockMessage(level) {
-    var lv = Math.floor(Number(level) || 1)
-    if (!(lv >= 1)) lv = 1
+    var lv = Math.floor(Number(level) || 0)
+    if (!(lv >= 0)) lv = 0
     return JOB_UNLOCK_HINT + ' (현재 Lv.' + lv + ')'
   }
 
@@ -395,7 +398,7 @@ global.RpgJob = (function () {
 
   // 전 직업 공용 마나 최대치: 기본 100 + 레벨당 2 (+ 법사 지팡이 +20 · 부적 회복 +50% 보정은 서버가 더한다)
   function manaMax(level) {
-    return 100 + Math.max(1, Math.floor(Number(level) || 1)) * 2
+    return 100 + Math.max(0, Math.floor(Number(level) || 0)) * 2
   }
   // 2026-12-22: 전 직업(전사·도적·궁수·법사)이 마나를 보유·회복·소모한다. 직업이 있어야 마나를 쓴다.
   function usesMana(jobId) {

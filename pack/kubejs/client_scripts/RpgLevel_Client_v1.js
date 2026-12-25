@@ -5,6 +5,8 @@
 //
 //   · 서버가 rpg:mobs 패킷으로 보낸 몹 레벨(엔티티ID:레벨)을 받아 머리 위에
 //     이름표 + 체력바를 직접 그린다. (Remnants 이름표는 RRPG 에서 꺼져 있어 중복되지 않는다.)
+//   · 2026-12-25 1000030660 스타일 + 3D 월드 좌표 고정: 머리 위 +0.80 블록 고정점을 실제 FOV·카메라 각도로 투영하고
+//     크기는 깊이(zr) 기준 월드 크기로 고정 — 깔끔한 이름 · "Lv.X [갑옷 아이콘] 수치 (%)" · 얇고 둥근 빨간 알약 체력바.
 //   · 2026-12-24 형락님 표시 규칙 ("멀리서는 안 뜨고 에임 가져다두면 뜨고 가까이가면 자동으로 뜸"):
 //       - 멀리 & 에임 없음 : 완전 숨김 (그리지 않음)
 //       - 에임(크로스헤어) : 20블록 이내 · 이름 + 체력바만 (Lv·방어력·수치 없음)
@@ -31,6 +33,11 @@
   var CLOSE_DIST = 7          // 근접 자동 표시 거리 — 에임 없어도 풀 정보
   var HIT_HOLD_MS = 5000      // 피격 직후 이름표 유지 시간
   var DEG = Math.PI / 180
+  // 2026-12-25 3D 월드 고정 빌보드 — 설계 px 1칸 = 월드 몇 블록인지 (깊이 zr 기준 px/블록에 곱해 화면 배율로 쓴다)
+  //   480×270 · zr 10블록 · FOV70 → pxPerBlock 19.3 → 0.0373 × 19.3 = 0.72 (이름표 폭 약 2.5~3블록)
+  //   화면 해상도·GUI 배율과 무관하게 월드 물체와 같은 상대 크기로 보인다.
+  var PLATE_WORLD_UNIT = 0.0373
+  var PLATE_WORLD_UNIT_AIM = 0.033
 
   var C = {
     ink: (0xE61A1710 | 0),
@@ -85,7 +92,7 @@
       try {
         var d = event.data
         myState = {
-          level: Math.min(R.MAX_LEVEL, Math.max(1, Math.floor(nbtNum(d, 'level', 1)))),
+          level: Math.min(R.MAX_LEVEL, Math.max((R.MIN_LEVEL !== undefined ? R.MIN_LEVEL : 0), Math.floor(nbtNum(d, 'level', 0)))),
           exp: Math.max(0, Math.floor(nbtNum(d, 'exp', 0))),
           need: Math.max(0, Math.floor(nbtNum(d, 'need', 0))),
           points: Math.max(0, Math.floor(nbtNum(d, 'points', 0))),
@@ -242,8 +249,23 @@
     try { var b = Number(v.z); if (isFinite(b)) return b } catch (e1) {}
     return NaN
   }
-  function readFov() {
+  // 2026-12-25: 옵션 FOV 대신 게임이 실제로 쓰는(질주·이동속도·효과 보정이 들어간) 그 프레임의 FOV 를 읽는다.
+  //   옵션값만 쓰면 달릴 때 화면이 넓어지는 만큼 이름표 위치가 밀려 "시선 따라 흔들"리는 것처럼 보였다.
+  function readFov(partialTick) {
     var fov = 70
+    try {
+      var gr = mc.gameRenderer
+      if (gr && typeof gr.getFov === 'function') {
+        var cam = null
+        try { cam = gr.getMainCamera() } catch (eC) {}
+        var pt = Number(partialTick)
+        if (!isFinite(pt)) pt = 1
+        if (cam) {
+          var f2 = Number(gr.getFov(cam, pt, true))
+          if (isFinite(f2) && f2 >= 10 && f2 <= 150) return f2
+        }
+      }
+    } catch (eG) {}
     try {
       var opt = mc.options
       if (opt && typeof opt.fov === 'function') {
@@ -256,8 +278,25 @@
     } catch (e0) {}
     return fov
   }
-  function readCamera() {
-    var out = { x: NaN, y: NaN, z: NaN, yaw: 0, pitch: 0, fov: readFov() }
+  function partialTickOf(event) {
+    try {
+      if (event && typeof event.getPartialTick === 'function') {
+        var p = Number(event.getPartialTick())
+        if (isFinite(p)) return p
+      }
+    } catch (e0) {}
+    try {
+      var t = mc.getTimer()
+      if (t) {
+        try { var a = Number(t.getGameTimeDeltaPartialTick(true)); if (isFinite(a)) return a } catch (e1) {}
+        try { var b = Number(t.getGameTimeDeltaPartialTick(false)); if (isFinite(b)) return b } catch (e2) {}
+        try { var c = Number(t.getFrameTime()); if (isFinite(c)) return c } catch (e3) {}
+      }
+    } catch (e4) {}
+    return 1
+  }
+  function readCamera(partialTick) {
+    var out = { x: NaN, y: NaN, z: NaN, yaw: 0, pitch: 0, fov: readFov(partialTick) }
     try {
       var cam = mc.gameRenderer.getMainCamera()
       if (cam) {
@@ -466,45 +505,118 @@
     if (n > 512) { lastHpSeen = {}; hitUntil = {} }
   }
 
-  // 체력바 — 어두운 테두리 + 붉은 채움. hpText 가 있으면 가운데 수치(DC 스타일)까지.
+  // ══════════════════════════════════════════════════════════════
+  //  이름표 — 1000030660 스타일 (2026-12-25 개편)
+  //   · 크고 각진 네모 테두리 박스 제거 — 깔끔한 이름 + "Lv.X [갑옷 아이콘] 40 (14%)" + 얇고 둥근 빨간 알약 체력바
+  //   · "방어" 글씨 삭제 → 사진처럼 작은 회색 갑옷(흉갑) 아이콘
+  //   · 크기는 화면 px 이 아니라 3D 월드 깊이(zr) 기준 — 머리 위 고정 지점에서 시선을 돌려도 크기·위치가 흔들리지 않는다
+  // ══════════════════════════════════════════════════════════════
+  // 체력바 색 — 사진처럼 진한 빨강 테두리 + 밝은 빨강 채움(저체력은 주황)
+  var HP_EDGE = (0xFF7E1116 | 0)
+  var HP_TRACK = (0xFF3A1416 | 0)
+  var HP_MAIN = (0xFFD62828 | 0)
+  var HP_HI = (0xFFF2584E | 0)
+  var HP_LOW_MAIN = (0xFFE0902C | 0)
+  var HP_LOW_HI = (0xFFFFC66B | 0)
+  // 알약(pill) 모양 채우기 — 설계 px 좌표 · maxW 열까지만 채운다(체력 비율 클리핑)
+  function fillPill(g, x, y, w, h, maxW, colMain, colHi) {
+    var ww = Math.round(w), hh = Math.round(h), lim = Math.round(maxW)
+    if (!(ww > 0) || !(hh > 0) || !(lim > 0)) return
+    if (lim > ww) lim = ww
+    var r = Math.floor(hh / 2)
+    var c, d, half, top, hcol
+    for (c = 0; c < lim; c++) {
+      top = 0
+      hcol = hh
+      if (c < r) {
+        d = r - c - 0.5
+        half = Math.sqrt(Math.max(0, r * r - d * d))
+        top = Math.round(r - half)
+        hcol = Math.round(r + half) - top
+      } else if (c >= ww - r) {
+        d = c - (ww - r) + 0.5
+        half = Math.sqrt(Math.max(0, r * r - d * d))
+        top = Math.round(r - half)
+        hcol = Math.round(r + half) - top
+      }
+      if (hcol <= 0) continue
+      fillRect(g, x + c, y + top, 1, hcol, colMain)
+      if (hcol >= 3 && colHi) fillRect(g, x + c, y + top, 1, 1, colHi)
+    }
+  }
+  // 얇고 둥근 빨간 알약 체력바 + 가운데 수치
   function drawHpBar(g, font, bx, by, barW, barH, hp, maxHp, hpText) {
     var ratio = maxHp > 0 ? Math.max(0, Math.min(1, hp / maxHp)) : 0
-    var col = ratio <= 0.3 ? C.hpLow : C.hp
-    fillRect(g, bx, by, barW, barH, C.hpEdge)
-    fillRect(g, bx + 1, by + 1, barW - 2, barH - 2, C.hpBg)
-    var fillW = Math.round((barW - 2) * ratio)
-    if (fillW > 0) fillRect(g, bx + 1, by + 1, fillW, barH - 2, col)
-    if (fillW > 1 && barH >= 6) fillRect(g, bx + 1, by + 1, fillW, 1, (0x33FFFFFF | 0))
+    var low = ratio <= 0.3
+    fillPill(g, bx, by, barW, barH, barW, HP_EDGE, null)
+    if (barW > 2 && barH > 2) {
+      fillPill(g, bx + 1, by + 1, barW - 2, barH - 2, barW - 2, HP_TRACK, null)
+      var lim = Math.round((barW - 2) * ratio)
+      if (lim > 0) fillPill(g, bx + 1, by + 1, barW - 2, barH - 2, lim, low ? HP_LOW_MAIN : HP_MAIN, low ? HP_LOW_HI : HP_HI)
+    }
     if (hpText) {
       var tw = strWidth(font, hpText)
       var ty = by + Math.round((barH - 8) / 2)
       drawStr(g, font, hpText, bx + Math.round((barW - tw) / 2), ty, C.hpText, true)
     }
   }
+  // 갑옷(흉갑) 아이콘 — "방어" 글씨 대신 (9×9 설계 px 픽셀 아트)
+  var ARMOR_ICON = [
+    '###...###',
+    '#########',
+    '#########',
+    '.#######.',
+    '.#######.',
+    '.#######.',
+    '..#####..',
+    '..##.##..',
+    '..##.##..'
+  ]
+  var ARMOR_ICON_W = 9
+  var ARMOR_ICON_H = 9
+  function drawArmorIcon(g, x, y) {
+    var i, j, row
+    // 그림자(외곽선) 한 겹 먼저
+    for (i = 0; i < ARMOR_ICON.length; i++) {
+      row = ARMOR_ICON[i]
+      for (j = 0; j < row.length; j++) {
+        if (row.charAt(j) === '#') fillRect(g, x + j + 1, y + i + 1, 1, 1, (0xB01A1C20 | 0))
+      }
+    }
+    for (i = 0; i < ARMOR_ICON.length; i++) {
+      row = ARMOR_ICON[i]
+      for (j = 0; j < row.length; j++) {
+        if (row.charAt(j) === '#') fillRect(g, x + j, y + i, 1, 1, (0xFFDADDE4 | 0))
+      }
+    }
+  }
 
-  // 풀 정보 (근접 ≤7블록 · 보스) — 큰 이름 · Lv · 방어력 · 체력바(가운데 수치)
+  // 풀 정보 (근접 ≤7블록 · 보스) — 1000030660 스타일
+  //   ① 이름 (크림색 큰 글씨 + 그림자)
+  //   ② Lv.X  [갑옷 아이콘]  방어수치 (퍼센트)  ← "방어" 글씨 없음
+  //   ③ 얇고 둥근 빨간 알약 체력바 + 가운데 수치 (25 / 30)
   function drawPlateFull(g, font, sx, sy, scale, baseName, mobLevel, defVal, hp, maxHp) {
     var hpText = Math.ceil(Math.max(0, hp)) + ' / ' + Math.ceil(Math.max(1, maxHp))
     var lvText = 'Lv.' + mobLevel
-    var defText = '방어 ' + fmtDef(defVal) + ' (' + fmtDefPct(defVal) + '%)'
+    var defText = fmtDef(defVal) + ' (' + fmtDefPct(defVal) + '%)'
     var nameW = strWidth(font, baseName)
     var lvW = strWidth(font, lvText)
     var defW = strWidth(font, defText)
-    var line2W = lvW + 5 + defW
-    var nameScale = 1.2
+    var line2W = lvW + 4 + ARMOR_ICON_W + 3 + defW
+    var nameScale = 1.15
     var nameSW = Math.round(nameW * nameScale)
-    var barW = Math.max(66, nameSW, line2W)
+    var barW = Math.max(70, nameSW + 8, line2W + 6)
     var totalW = Math.max(barW, nameSW, line2W)
-    var barH = 11
+    var barH = 10
     var barY = -barH
-    var line2Y = barY - 11
-    var nameY = line2Y - 12
+    var line2Y = barY - 13
+    var nameY = line2Y - 13
     try {
       g.pose().pushPose()
       g.pose().translate(Math.round(sx), Math.round(sy), 0)
       g.pose().scale(scale, scale, 1)
       var x0 = -Math.round(totalW / 2)
-      // ① 이름 — 큰 흰 글씨 + 그림자
+      // ① 이름 — 큰 크림색 글씨 + 그림자
       try {
         g.pose().pushPose()
         g.pose().translate(-Math.round(nameSW / 2), nameY, 0)
@@ -515,11 +627,12 @@
         try { g.pose().popPose() } catch (eName2) {}
         drawStr(g, font, baseName, -Math.round(nameW / 2), nameY, C.cream, true)
       }
-      // ② Lv (위험도 색) + 방어력 — 한 줄 가운데
+      // ② Lv.X (위험도 색) + 갑옷 아이콘 + 방어수치 (퍼센트) — 한 줄 가운데
       var l2x = -Math.round(line2W / 2)
       drawStr(g, font, lvText, l2x, line2Y, levelColor(mobLevel), true)
-      drawStr(g, font, defText, l2x + lvW + 5, line2Y, C.def, true)
-      // ③ 체력바 + 가운데 수치
+      drawArmorIcon(g, l2x + lvW + 4, line2Y)
+      drawStr(g, font, defText, l2x + lvW + 4 + ARMOR_ICON_W + 3, line2Y, C.hpText, true)
+      // ③ 얇고 둥근 빨간 알약 체력바 + 가운데 수치
       drawHpBar(g, font, x0, barY, barW, barH, hp, maxHp, hpText)
       g.pose().popPose()
     } catch (e) {
@@ -528,23 +641,19 @@
     }
   }
 
-  // 에임 표시 (7~20블록 · 피격 직후) — 이름 + 얇은 체력바만 (Lv·방어력·수치 없음)
+  // 에임 표시 (7~20블록 · 피격 직후) — 이름 + 얇은 둥근 체력바만 (Lv·방어력·수치 없음)
   function drawPlateAim(g, font, sx, sy, scale, baseName, hp, maxHp) {
     var nameW = strWidth(font, baseName)
-    var barH = 4
-    var barW = Math.max(34, nameW)
+    var barH = 6
+    var barW = Math.max(38, nameW + 6)
     var barY = -barH
-    var nameY = barY - 10
+    var nameY = barY - 11
     try {
       g.pose().pushPose()
       g.pose().translate(Math.round(sx), Math.round(sy), 0)
       g.pose().scale(scale, scale, 1)
       drawStr(g, font, baseName, -Math.round(nameW / 2), nameY, C.cream, true)
-      var ratio = maxHp > 0 ? Math.max(0, Math.min(1, hp / maxHp)) : 0
-      var bx = -Math.round(barW / 2)
-      fillRect(g, bx, barY, barW, barH, (0x99000000 | 0))
-      var fillW = Math.round(barW * ratio)
-      if (fillW > 0) fillRect(g, bx, barY, fillW, barH, ratio <= 0.3 ? C.hpLow : C.hp)
+      drawHpBar(g, font, -Math.round(barW / 2), barY, barW, barH, hp, maxHp, '')
       g.pose().popPose()
     } catch (e) {
       try { g.pose().popPose() } catch (e2) {}
@@ -570,7 +679,7 @@
     try { font = mc.font } catch (eF) {}
     if (!font) return
     var size = screenSize(g)
-    var cam = readCamera()
+    var cam = readCamera(partialTickOf(event))
     if (!isFinite(cam.x) || !isFinite(cam.y) || !isFinite(cam.z)) return
     var basis = camBasis(cam.yaw, cam.pitch)
     var tanH = Math.tan(cam.fov * DEG / 2)
@@ -619,7 +728,8 @@
       if (!isFinite(ex) || !isFinite(ey) || !isFinite(ez)) continue
       try { eh = Number(ent.getBbHeight()) || 1.8 } catch (eH2) {}
       try { ew = Number(ent.getBbWidth()) || 0.6 } catch (eW2) {}
-      var tx = ex, ty = ey + eh + 0.35, tz = ez
+      // 2026-12-25: 머리 꼭대기(버섯 갓·곰 머리)보다 여유 있게 위 — 몹에 안 가리게 +0.80 (0.70~0.90 범위)
+      var tx = ex, ty = ey + eh + 0.80, tz = ez
       var dx = tx - cam.x, dy = ty - cam.y, dz = tz - cam.z
       var dist = Math.sqrt(dx * dx + dy * dy + dz * dz)
       if (dist > SHOW_DIST || dist < 0.5) continue
@@ -655,16 +765,21 @@
         occCache[__occKey] = __occ
       }
       if (__occ.v) continue
+      // 2026-12-25 3D 월드 좌표 고정 — 화면 깊이(zr) 기준 px/블록으로 크기를 정한다.
+      //   · 같은 월드 물체와 똑같이 1/zr 로 커지고 작아진다 → 고개(피치)·시선을 돌려도 이름표만 따로 확대/축소되지 않는다.
+      //   · 위치는 카메라가 실제로 쓰는 FOV(getFov — 질주·이동속도 보정 포함)와 yaw/pitch 로 투영해 머리 위 고정점에 붙는다.
+      //   · 읽기용 최소 크기만 아래 한계로 잡는다(아주 멀 때).
+      var pxPerBlock = (size.h / 2) / (tanH * zr)
       if (mode === 'full') {
-        var scaleF = 9 / dist
-        if (scaleF > 1.15) scaleF = 1.15
-        if (scaleF < 0.65) scaleF = 0.65
+        var scaleF = pxPerBlock * PLATE_WORLD_UNIT
+        if (scaleF < 0.62) scaleF = 0.62
+        if (scaleF > 2.4) scaleF = 2.4
         var defVal = defenseOf(ent, mobLevel, bossLike)
         drawPlateFull(g, font, sx, sy, scaleF, baseName, mobLevel, defVal, hp, maxHp)
       } else {
-        var scaleA = 8 / dist
-        if (scaleA > 1.05) scaleA = 1.05
-        if (scaleA < 0.6) scaleA = 0.6
+        var scaleA = pxPerBlock * PLATE_WORLD_UNIT_AIM
+        if (scaleA < 0.56) scaleA = 0.56
+        if (scaleA > 2.0) scaleA = 2.0
         drawPlateAim(g, font, sx, sy, scaleA, baseName, hp, maxHp)
       }
       drawn++

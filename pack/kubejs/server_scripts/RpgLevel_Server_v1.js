@@ -28,10 +28,10 @@
 //     잡을 때만 쌓인다 — 생활 월드 사냥은 경험치 0 (사용자 지시 2026-12-21).
 //   · 경험치 = (12 + 몹레벨×6) × 종류 배율(우호 0.6 · 선공 1 · 보스 20) × 레벨차 보정.
 //     파티원(48블록 안 · RRPG 차원)은 50% 공유. 죽어도 레벨·경험치 손실 없음. 상한 Lv.100.
-//   · 레벨업마다 스탯 포인트 3점. 능력치 탭에서 힘·체력·민첩·행운에 분배하고,
-//     효과는 RRPG 차원에서만 적용된다 (생활 월드로 나가면 모디파이어 제거).
+//   · 2026-12-25 Lv.0 시작 — 레벨업마다 스탯 포인트 2점 · 스킬 포인트(SP) 2개. 능력치 탭에서
+//     힘·체력·민첩·행운에 분배하고, 효과는 RRPG 차원에서만 적용된다 (생활 월드로 나가면 모디파이어 제거).
 //   · 저장은 플레이어 persistentData (raks_rpg_level/exp/str/vit/agi/luk).
-//     남은 포인트는 (레벨-1)×3 - 쓴 포인트 로 계산한다 (따로 저장하지 않음).
+//     남은 포인트는 (레벨 × 2) - 쓴 포인트 로 계산한다 (따로 저장하지 않음 — 기존 플레이어도 자동 보정).
 //   · 스탯 초기화는 능력치 창의 [스탯 초기화] 버튼(act:'stat_reset')으로만 — 스탯 초기화권
 //     (kubejs:stat_reset_ticket)이 있고 투자한 스탯이 있으면 1개를 소모하고 4종을 0으로 되돌려
 //     포인트를 돌려준다. 투자한 스탯이 없거나 초기화권이 없으면 소모하지 않는다. 우클릭 사용 없음.
@@ -290,8 +290,9 @@
     return defVal
   }
   function stateOf(p) {
-    var level = pdInt(p, K_LEVEL, 1)
-    if (level < 1) level = 1
+    // 2026-12-25 Lv.0 시작 — 저장값이 없는 새 플레이어는 Lv.0 (기본값 0 · 하한 0)
+    var level = pdInt(p, K_LEVEL, 0)
+    if (level < 0) level = 0
     if (level > R.MAX_LEVEL) level = R.MAX_LEVEL
     var st = {
       level: level,
@@ -630,7 +631,9 @@
     if (st.level >= R.MAX_LEVEL) st.exp = 0
     saveState(p, st)
     if (leveled > 0) {
-      actionBar(p, '§6[RPG] 레벨 업! Lv.' + st.level + ' §7(스탯 포인트 +' + (leveled * R.POINTS_PER_LEVEL) + ' · 능력치 탭에서 분배)')
+      var spPerLv = 2
+      try { var SKp = (typeof global !== 'undefined' && global) ? global.RpgSkill : null; if (SKp && SKp.SP_PER_LEVEL) spPerLv = Number(SKp.SP_PER_LEVEL) || 2 } catch (eSpPer) {}
+      actionBar(p, '§6[RPG] 레벨 업! Lv.' + st.level + ' §7(스탯 포인트 +' + (leveled * R.POINTS_PER_LEVEL) + ' · 스킬 포인트 SP +' + (leveled * spPerLv) + ')')
       // Lv.5 직업 선택 해금 안내 (2026-12-24) — RpgJob_Server 의 다리 (신규/미선택 유저 · 1회)
       try {
         var JN = (typeof global !== 'undefined' && global) ? global.RpgJob : null
@@ -1263,9 +1266,9 @@
   function levelOfPlayerEnt(p) {
     try {
       var v = Number(p.persistentData.getInt(K_LEVEL))
-      if (isFinite(v) && v >= 1) return Math.floor(v)
+      if (isFinite(v) && v >= 0) return Math.floor(v)
     } catch (e0) {}
-    return 1
+    return 0
   }
   function mobLevelOfEnt(ent) {
     try {
@@ -1342,7 +1345,10 @@
           if (!p || !isPlayerLike(p)) continue
           var st = stateOf(p)
           var sig = (st.inRrpg ? 'rrpg' : 'life') + '|' + (st.job || '') + '|' + st.level + '|' + st.str + '|' + st.vit + '|' + st.agi + '|' + st.luk
-          var syncSig = sig + '|' + (st.mana || 0) + '|' + (st.jobCooldownMin || 0) + '|' + (st.advTickets || 0) + '|' + (st.critChance || 0) + '|' + (st.critDmg || 0) + '|' + (st.cdr || 0)
+          // 2026-12-25 초기화권 인벤 인식 버그: 초기화권 4종 보유 수를 모두 서명에 넣는다
+          //   (예전에는 advTickets 만 있어서 스킬/스탯/직업 초기화권을 사거나 주워도 rpg:state 가 다시 안 갔다
+          //    → 클라 스킬 창이 "보유 0장 · 스킬 초기화권이 없어요" 로 보였다)
+          var syncSig = sig + '|' + (st.mana || 0) + '|' + (st.jobCooldownMin || 0) + '|' + (st.advTickets || 0) + '|' + (st.statTickets || 0) + '|' + (st.jobTickets || 0) + '|' + (st.skillTickets || 0) + '|' + (st.critChance || 0) + '|' + (st.critDmg || 0) + '|' + (st.cdr || 0)
           if (APPLIED[uuidStr(p)] !== sig || APPLIED[uuidStr(p) + ':sync'] !== syncSig) {
             APPLIED[uuidStr(p) + ':sync'] = syncSig
             applyStats(p, false)
@@ -1397,8 +1403,8 @@
         return after
       }
       function adminSetLevel(p, lv) {
-        var n = Math.floor(Number(lv) || 1)
-        if (n < 1) n = 1
+        var n = Math.floor(Number(lv) || 0)
+        if (n < 0) n = 0
         if (n > R.MAX_LEVEL) n = R.MAX_LEVEL
         var st = stateOf(p)
         st.level = n
@@ -1412,7 +1418,7 @@
         var d = Math.floor(Number(delta) || 0)
         var st = stateOf(p)
         var n = st.level + d
-        if (n < 1) n = 1
+        if (n < 0) n = 0
         if (n > R.MAX_LEVEL) n = R.MAX_LEVEL
         var changed = n !== st.level
         st.level = n
@@ -1456,20 +1462,20 @@
       // 설정 <플레이어> <레벨>  /  설정 <레벨>(자기 자신)
       var admSet = C.literal('설정')
       admSet.then(C.argument('target', EA.player())
-        .then(C.argument('level', IArg.integer(1, R.MAX_LEVEL))
+        .then(C.argument('level', IArg.integer(0, R.MAX_LEVEL))
           .executes(function (ctx) {
             var p = targetPlayer(ctx)
             if (!p) return 0
-            var after = adminSetLevel(p, intArg(ctx, 'level', 1))
+            var after = adminSetLevel(p, intArg(ctx, 'level', 0))
             tell(p, '§6[RRPG레벨] 레벨이 Lv.' + after.level + '(으)로 설정됐어요.')
             replySource(ctx, '§a[RRPG레벨] ' + playerName(p) + ' → Lv.' + after.level)
             return after.level
           })))
-      admSet.then(C.argument('level', IArg.integer(1, R.MAX_LEVEL))
+      admSet.then(C.argument('level', IArg.integer(0, R.MAX_LEVEL))
         .executes(function (ctx) {
           var p = adminSelf(ctx)
           if (!p) return 0
-          var after = adminSetLevel(p, intArg(ctx, 'level', 1))
+          var after = adminSetLevel(p, intArg(ctx, 'level', 0))
           tell(p, '§6[RRPG레벨] 레벨이 Lv.' + after.level + '(으)로 설정됐어요.')
           return after.level
         }))
@@ -1524,12 +1530,12 @@
       var lvRoot = C.literal('RPG레벨')
       lvRoot.requires(function (source) { return source.hasPermission(2) })
       lvRoot.then(C.argument('target', EA.player())
-        .then(C.argument('level', IArg.integer(1, R.MAX_LEVEL))
+        .then(C.argument('level', IArg.integer(0, R.MAX_LEVEL))
           .executes(function (ctx) {
             var p = targetPlayer(ctx)
             if (!p) return 0
-            var lv = intArg(ctx, 'level', 1)
-            if (lv < 1) lv = 1
+            var lv = intArg(ctx, 'level', 0)
+            if (lv < 0) lv = 0
             if (lv > R.MAX_LEVEL) lv = R.MAX_LEVEL
             var st = stateOf(p)
             var prevSetLv = st.level
@@ -1563,5 +1569,5 @@
     })
   } catch (eReg7) { console.error(TAG + ' 명령어 등록 실패: ' + eReg7) }
 
-  console.info(TAG + ' 로드 완료 — 구역 레벨(초원1~4·숲5~9·어두운숲10~14·늪지15~20) · 플레이어 Lv.1~' + R.MAX_LEVEL + ' · 별도 경험치(RRPG만) · 스탯 분배(능력치 탭 · RRPG에서만 적용)')
+  console.info(TAG + ' 로드 완료 — 구역 레벨(초원1~4·숲5~9·어두운숲10~14·늪지15~20) · 플레이어 Lv.0~' + R.MAX_LEVEL + ' · 별도 경험치(RRPG만) · 스탯 분배(능력치 탭 · RRPG에서만 적용)')
 })()

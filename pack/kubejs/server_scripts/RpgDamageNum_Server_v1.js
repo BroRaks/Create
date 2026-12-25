@@ -1,5 +1,5 @@
 // kubejs/server_scripts/RpgDamageNum_Server_v1.js
-// 💥 RRPG 플로팅 픽셀 데미지 숫자 — 피해량 수집 · 분류 · 전송 (v1 · 2026-12-24)
+// 💥 RRPG 플로팅 메이플 스타일 데미지 숫자 — 피해량 수집 · 분류 · 전송 (v2 · 2026-12-25)
 //   필요: startup_scripts/RpgSkill_Shared_v1.js (스킬 목록 · 차원 ID)
 //   받는 곳: client_scripts/RpgDamageNum_Client_v1.js (NetworkEvents.dataReceived 'raks:dmg_num')
 //   이전: RpgDamagePop_Server_v1.js(2026-12-22 · 글씨 팝업, 'rpg:dmg_pop')를 픽셀 숫자로 대체
@@ -17,9 +17,11 @@
 //                 ② 도적 패시브 치명타 — RpgJob_Server 가 beforeHurt 에서 피해를 ×1.5 로 바꾼다.
 //                    LivingDamageEvent$Pre 를 HIGHEST/LOWEST 두 번 들어 전후 비율 ≈ 1.5 를 확인한다.
 //                 ③ RpgAccessory_Server 가 굴린 치명타 — S.srv.critMarks 표시(모든 직업·배율).
-//   · 숫자 위치: 몹 머리 위 이름표(가운데)와 겹치지 않게 타격 지점 옆·약간 위쪽(x/z ±0.45블록 랜덤,
-//     높이는 몹 키의 0.9배 부근)에 띄운다. 피해량·종류·스킬id·대상 엔티티id 를
-//     공격자와 32블록 안 RRPG 플레이어에게만 raks:dmg_num 으로 보낸다.
+//   · 숫자 위치 (2026-12-25 형락님 제보 "데미지 뜨는 게 이름표에 가려서 잘 안 보임"):
+//     몹 머리 위(키의 0.9배)였던 것을 **몸통~가슴 높이(키의 0.45~0.65배 랜덤)** 로 내리고,
+//     수평으로는 타격 지점 중심에서 반지름 0.45~0.95블록 랜덤(방향도 랜덤)으로 흩뿌려
+//     이름표·체력바(머리 위)와 겹치지 않고 메이플처럼 팡팡 흩어져 뜨게 한다.
+//     피해량·종류·스킬id·대상 엔티티id 를 공격자와 32블록 안 RRPG 플레이어에게만 raks:dmg_num 으로 보낸다.
 //   · 생활 월드 · 다른 차원 · 플레이어 대상 피해는 보내지 않는다.
 //   · 일반/치명타(스킬 피해 제외)는 RpgSkillFx_Server_v1.js 의 global.RpgSkill.fxSrv.combat 으로
 //     넘겨 타격 스파크 · 치명타 십자 섬광 · 화면 가장자리 비네트를 띄운다 (없으면 조용히 건너뜀).
@@ -36,9 +38,10 @@
   var TAG = '[RPG뎀지숫자] '
   var DIM = S.DIM || 'kubejs:rrpg'
   var CH_DMG = 'raks:dmg_num'
-  var SIDE_OFFSET = 0.45      // 숫자 생성 가로/세로(월드 X/Z) 랜덤 오프셋 ±블록 — 이름표(머리 위 가운데)와 겹침 방지
-  var Y_JITTER = 0.22         // 높이 랜덤 편차 ±블록
-  var BODY_Y = 0.9            // 몹 키 대비 숫자 높이 배율 (머리 옆 · 약간 위)
+  var SIDE_MIN = 0.45         // 수평 랜덤 분산 최소 반지름(블록) — 타격 지점 중심에서
+  var SIDE_MAX = 0.95         // 수평 랜덤 분산 최대 반지름(블록) — 좌우로 팡팡 흩어짐
+  var BODY_Y_MIN = 0.45       // 몹 키 대비 숫자 높이 최소 배율 — 몸통
+  var BODY_Y_MAX = 0.65       // 몹 키 대비 숫자 높이 최대 배율 — 가슴 (머리 위 이름표보다 아래)
   var K_JOB = 'raks_job'
   var K_CD_PREFIX = 'raks_skill_cd_'
   var SEND_RADIUS = 32
@@ -289,17 +292,19 @@
       }
     } catch (eCM) {}
     var vanillaCrit = melee && isVanillaCrit(attacker)
-    // 2026-12-24: 머리 위 이름표(가운데)와 겹치지 않게 타격 지점(옆 · 약간 위)으로 — X/Z ±0.45블록 랜덤
-    var ox = (Math.random() * 2 - 1) * SIDE_OFFSET
-    var oz = (Math.random() * 2 - 1) * SIDE_OFFSET
-    var oy = (Math.random() * 2 - 1) * Y_JITTER
+    // 2026-12-25: 이름표(머리 위)와 겹치지 않게 몸통~가슴 높이 + 좌우 랜덤 수평 분산 (0.45~0.95블록 · 방향 랜덤)
+    var ang = Math.random() * Math.PI * 2
+    var rad = SIDE_MIN + Math.random() * (SIDE_MAX - SIDE_MIN)
+    var ox = Math.cos(ang) * rad
+    var oz = Math.sin(ang) * rad
+    var bodyK = BODY_Y_MIN + Math.random() * (BODY_Y_MAX - BODY_Y_MIN)
     PENDING.push({
       at: now,
       uuid: uid,
       player: attacker,
       targetId: entityIdNum(target),
       x: tpos.x + ox,
-      y: tpos.y + h * BODY_Y + oy,
+      y: tpos.y + h * bodyK,
       z: tpos.z + oz,
       dmg: dmg,
       melee: melee,
@@ -426,5 +431,5 @@
     })
   } catch (eReg4) { console.error(TAG + ' ServerEvents.tick 등록 실패: ' + eReg4) }
 
-  console.info(TAG + '서버 v1 준비 완료 (afterHurt 최종 피해 · 일반/치명타/스킬 분류 · 이름표 옆 랜덤 오프셋 · raks:dmg_num 32블록 RRPG 전송)')
+  console.info(TAG + '서버 v2 준비 완료 (afterHurt 최종 피해 · 일반/치명타/스킬 분류 · 몸통 높이 0.45~0.65h + 수평 0.45~0.95블록 분산 · raks:dmg_num 32블록 RRPG 전송)')
 })()

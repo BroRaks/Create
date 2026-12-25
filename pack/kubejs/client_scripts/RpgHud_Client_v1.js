@@ -163,8 +163,8 @@
     try {
       var d = null
       try { d = event.data } catch (e0) { return }
-      var lv = Math.floor(dataNum(d, 'level', 1))
-      if (!(lv >= 1)) lv = 1
+      var lv = Math.floor(dataNum(d, 'level', 0))
+      if (!(lv >= 0)) lv = 0
       if (lv > MAX_LEVEL) lv = MAX_LEVEL
       srvState = {
         level: lv,
@@ -183,8 +183,8 @@
       try { d = event.data } catch (e0) { return }
       var now = Date.now()
       var job = dataStr(d, 'job')
-      var lv = Math.floor(dataNum(d, 'level', 1))
-      if (!(lv >= 1)) lv = 1
+      var lv = Math.floor(dataNum(d, 'level', 0))
+      if (!(lv >= 0)) lv = 0
       if (lv > MAX_LEVEL) lv = MAX_LEVEL
       var skills = []
       var nextUntil = {}
@@ -224,6 +224,7 @@
       ClientEvents.loggedIn(function () {
         srvState = null
         cdState = null
+        hotbarMode = false   // 접속하면 바닐라 핫바 모드 OFF 로 시작
         cdUntil = {}
         flashUntil = {}
         lastHp = -1
@@ -239,7 +240,7 @@
   } catch (eReg3) {}
 
   function resolveState() {
-    var lv = 1, exp = 0, need = 0, job = '', mana = 0, manaMax = 0
+    var lv = 0, exp = 0, need = 0, job = '', mana = 0, manaMax = 0
     if (srvState) {
       lv = srvState.level; exp = srvState.exp; need = srvState.need
       job = srvState.job; mana = srvState.mana; manaMax = srvState.manaMax
@@ -289,6 +290,52 @@
     var d = clientDimId()
     return !!d && d.indexOf(DIM) >= 0
   }
+
+  // ══════════════════════════════════════════════════════════════
+  // 1.5) 2026-12-25 ` 키 — 바닐라 핫바 모드 토글 (RRPG · RRPG 보스 차원 전용)
+  //   · OFF(기본 전투 모드): 바닐라 핫바 숨김 · 휠/1~9 잠금(1번 칸 고정) · 지정 스킬 발동 · 포션 [1]/[2]
+  //   · ON (바닐라 핫바 모드): 하단 1~9 바닐라 핫바 표시 · 휠/1~9 로 슬롯 선택(바닐라 그대로)
+  //                            · 스킬 발동 잠금(SkillTab_Client) · 포션 [1]/[2] 만 작동(RpgPotionQuick)
+  //   · 생활 월드에서는 절대 켜지지 않는다 — RRPG 를 나가면 자동 OFF.
+  //   · 다른 클라 스크립트(VoiceGroup_Client · RpgPotionQuick_Client · SkillTab_Client)는
+  //     RpgLevel.cli.vanillaHotbarMode() / vanillaHotbarToggle() 로 읽고 토글한다.
+  // ══════════════════════════════════════════════════════════════
+  var hotbarMode = false
+  var HOTBAR_LIFT_PX = 24   // 바닐라 핫바 22 + 여유 2 (논리 px) — ON 일 때 상단 HUD·채팅·액션바를 이만큼 올린다
+  function vanillaHotbarMode() { return hotbarMode && isRrpgClient() }
+  function vanillaHotbarLift() { return vanillaHotbarMode() ? HOTBAR_LIFT_PX : 0 }
+  function hotbarModeNotice(on) {
+    try {
+      if (typeof mc.player.displayClientMessage === 'function') {
+        mc.player.displayClientMessage(Text.of(on
+          ? '§a[핫바] 바닐라 핫바 모드 ON §7— 휠·1~9 로 슬롯 선택 · 스킬 잠금 · 포션 [1]/[2] 유지'
+          : '§6[핫바] 전투 모드 §7— 바닐라 핫바 숨김 · 지정 스킬 사용 가능'), true)
+      }
+    } catch (eN) {}
+  }
+  function vanillaHotbarSet(on, silent) {
+    var next = !!on && isRrpgClient()
+    if (next === hotbarMode) return hotbarMode
+    hotbarMode = next
+    if (!hotbarMode) {
+      // 전투 모드로 돌아오면 무기 칸(0번) 고정 + 바닐라 핫바 키 클릭 대기열 정리
+      try { drainHotbarKeyClicks() } catch (e0) {}
+      try { drainDropClicks() } catch (e0b) {}
+      try { forceSlotZero() } catch (e1) {}
+    }
+    try { if (!silent) hotbarModeNotice(hotbarMode) } catch (e2) {}
+    return hotbarMode
+  }
+  function vanillaHotbarToggle() { return vanillaHotbarSet(!hotbarMode, false) }
+  try {
+    if (R && R.cli) {
+      R.cli.vanillaHotbarMode = vanillaHotbarMode
+      R.cli.vanillaHotbarToggle = vanillaHotbarToggle
+      R.cli.vanillaHotbarSet = vanillaHotbarSet
+      R.cli.vanillaHotbarLift = vanillaHotbarLift
+      R.cli.debugHotbarMode = function () { return hotbarMode }
+    }
+  } catch (eClr) {}
   function evGui(e) {
     try { if (e && typeof e.getGuiGraphics === 'function') return e.getGuiGraphics() } catch (x) {}
     try { if (e && e.guiGraphics) return e.guiGraphics } catch (x2) {}
@@ -978,6 +1025,8 @@
     try {
       if (!isRrpgClient()) return
       var id = layerIdOf(event.getName ? event.getName() : (event.name !== undefined ? event.name : null))
+      // 2026-12-25 바닐라 핫바 모드 ON — 하단 1~9 바닐라 핫바 레이어만 숨김 해제(다른 레이어는 그대로 숨김)
+      if (id === 'minecraft:hotbar' && vanillaHotbarMode()) return
       if (HIDE_LAYERS[id]) {
         try { if (typeof event.setCanceled === 'function') event.setCanceled(true) } catch (eC) {}
         return
@@ -1079,7 +1128,7 @@
   function hudPadB(s) { return Math.max(1, Math.round(PADB_D * s)) }
   // 화면 바닥부터 HUD 맨 윗줄(스킬 타일 그림자 상단)까지의 높이
   //   y0 = h − padB − round(HUD_H_D·s) · 그림자 상단 = y0 + round(HUD_TOP_D·s)
-  function hudTopLift(s) { return hudPadB(s) + Math.round(HUD_H_D * s) - Math.round(HUD_TOP_D * s) }
+  function hudTopLift(s) { return hudPadB(s) + Math.round(HUD_H_D * s) - Math.round(HUD_TOP_D * s) + vanillaHotbarLift() }
   // 바닐라 채팅 최하단(y = h - 40 + 8)이 HUD 위에서 끝나도록 HUD 높이 + 여유(10~12)
   function chatLiftFor(s) { return hudTopLift(s) + Math.max(10, Math.round(12 * s)) }
   // 바닐라 액션바(overlay_message) 텍스트 하단(y = h - 63)이 HUD 상단 + 6px 위에서 끝나게
@@ -1749,7 +1798,7 @@
     var totalH = Math.round(HUD_H_D * s)
     var x0 = Math.round((w - totalW) / 2)
     if (x0 < 1) x0 = 1
-    var y0 = h - hudPadB(s) - totalH
+    var y0 = h - hudPadB(s) - totalH - vanillaHotbarLift()
     // 1) 아래 줄 드롭 섀도우 — 판/테두리 없이 부드러운 그림자만 (텍스처 1 blit)
     var shX = x0 + Math.round(SHADOW_X_D * s)
     var shY = y0 + Math.round(SHADOW_Y_D * s)
@@ -1958,6 +2007,7 @@
   function canLockHotbarNow() {
     if (!mc || !mc.player) return false
     if (!isRrpgClient()) return false
+    if (vanillaHotbarMode()) return false   // 2026-12-25 바닐라 핫바 모드 — 휠·1~9·Q 바닐라 그대로
     return true
   }
   // Q(key.drop) 키 매핑 — 기본 Q(GLFW 81). 사용자가 다른 키로 바꿨으면 KeyMapping.matches 로 잡는다.
@@ -2027,9 +2077,15 @@
     try {
       if (!mc || !mc.player) return
       if (!isRrpgClient()) {
+        if (hotbarMode) hotbarMode = false   // RRPG 를 나가면 바닐라 핫바 모드 자동 OFF
         lastHp = -1
         lastMana = -1
         hudSnap = null
+        return
+      }
+      if (vanillaHotbarMode()) {
+        // 바닐라 핫바 모드 — 슬롯 선택·휠·1~9 를 가로채지 않는다(바닐라 핫바 그대로 조작)
+        refreshHudSnap()
         return
       }
       // RRPG — 항상 1번 칸(무기) 고정 + 1~9 칸 클릭 대기열 비움 + Q 버리기 클릭 대기열 비움

@@ -146,3 +146,4 @@ KJ_PACK=work/Create_tier15/pack/kubejs python3 audit_qa/run_all.py
   - 클라 결과 ok=1 → `clearAllBindings()` 로 9개 트리 슬롯·단축키 전부 비우고 `raks_skill_keys.json` 저장 · 둘째 안내 줄에 결과 6초 표시. ok=0 → 빨간 안내, 바인딩 유지.
 - **SP 기반 12트리 스킬 개편 호환** — `SkillTabCore.SKILL_RESET_ITEM` · `K_SKILL_LV_PREFIX` · `K_SP_TOTAL` 상수와 `RpgSkill.srv.investedSpOf/resetSkills` 다리를 그대로 쓴다.
 - **버튼 눌림 좌표** — 슬롯 5칸(66 + 5×36 − 1 = 245) 아래 249..269, 안내 272·282.
+- **2026-12-25** — Lv.0 시작과 함께 레벨당 SP 1 → **2** (`RpgSkill_Shared.SP_PER_LEVEL = 2` · 총 SP = 레벨×2) · 스킬 초기화권 보유 수는 `rpg:state.skillTickets`(서버 1초 틱 동기화 — 4종 초기화권 보유 수를 서명에 포함)과 `skilltab:state.tickets` 중 큰 값. 자세한 내용은 `docs/rrpg-lv0-hotbar-plate.md`.

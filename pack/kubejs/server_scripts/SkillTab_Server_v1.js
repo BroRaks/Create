@@ -149,11 +149,11 @@
     var job = ''
     var adv = ''
     if (st) {
-      level = Math.max(1, Math.floor(Number(st.level) || 1))
+      level = Math.max(0, Math.floor(Number(st.level) || 0))
       job = String(st.job || '')
       adv = String(st.adv || '')
     } else {
-      try { level = Math.max(1, Math.floor(Number(p.persistentData.getInt('raks_rpg_level')) || 1)) } catch (e1) {}
+      try { level = Math.max(0, Math.floor(Number(p.persistentData.getInt('raks_rpg_level')) || 0)) } catch (e1) {}
       try { job = String(p.persistentData.getString('raks_job') || '') } catch (e2) {}
       try { adv = String(p.persistentData.getString('raks_advancement') || '') } catch (e3) {}
     }
@@ -163,7 +163,7 @@
   function statePayload(p) {
     var S = (typeof global !== 'undefined' && global) ? global.RpgSkill : null
     var ls = levelStateOf(p)
-    var total = (S && typeof S.spTotalOf === 'function') ? S.spTotalOf(ls.level) : Math.max(0, ls.level - 1)
+    var total = (S && typeof S.spTotalOf === 'function') ? S.spTotalOf(ls.level) : Math.max(0, ls.level) * 2
     var map = skillLvMapOf(p)
     var invested = 0
     var k

@@ -452,6 +452,9 @@
   var resetNotice = ''
   var resetNoticeOk = true
   var resetNoticeUntil = 0
+  // skilltab:state / resetresult 가 보내 준 스킬 초기화권 보유 수 — rpg:state(skillTickets) 가 아직
+  // 갱신되기 전에도 바로 반영되도록 둘 중 큰 값을 쓴다 (2026-12-25 보유 0장 오표시 버그)
+  var skillStateTickets = 0
   var cfgLoaded = false
   var cfgWarned = false
   // 보기 상태 — 고른 트리(2차 스킬 트리 id 또는 '' = 1차 직업 트리)
@@ -888,12 +891,20 @@
   }
 
   // ── SP · 투자 상태 ──────────────────────────────────────────────
+  // 스킬 초기화권 보유 수 — rpg:state(skillTickets) 와 skilltab:state(tickets) 중 큰 값
+  function skillTicketsNow(st) {
+    var s = st || rpgState()
+    var a = s ? Math.max(0, Math.floor(Number(s.skillTickets) || 0)) : 0
+    var b = Math.max(0, Math.floor(Number(skillStateTickets) || 0))
+    return a > b ? a : b
+  }
   function spTotalNow(st) {
     var s = st || rpgState()
-    var lv = s ? Math.max(1, Math.floor(Number(s.level) || 1)) : 1
+    var lv = s ? Math.max(0, Math.floor(Number(s.level) || 0)) : 0
     var S = rpgSkill()
     if (S && typeof S.spTotalOf === 'function') { try { return Number(S.spTotalOf(lv)) || 0 } catch (e0) {} }
-    return Math.max(0, lv - 1)
+    var per = (S && S.SP_PER_LEVEL) ? Math.floor(Number(S.SP_PER_LEVEL)) : 2
+    return Math.max(0, lv) * per
   }
   function invLv(id) {
     var v = Math.floor(Number(invested[String(id)]) || 0)
@@ -1042,7 +1053,7 @@
     if (!sk) return false
     var s = st || rpgState()
     if (!s) return false
-    var lv = Math.max(1, Math.floor(Number(s.level) || 1))
+    var lv = Math.max(0, Math.floor(Number(s.level) || 0))
     if (lv < (Number(sk.unlock) || 1)) return false
     if (!treeAccessOf(sk, s)) return false
     return true
@@ -1122,6 +1133,10 @@
   function applyStatePayload(p) {
     if (!p) return false
     invested = ST.parseLvList(String(p.lv || ''))
+    if (p.tickets !== undefined && p.tickets !== null) {
+      var tk = Math.floor(Number(p.tickets))
+      if (isFinite(tk) && tk >= 0) skillStateTickets = tk
+    }
     stateReady = true
     pending = {}
     pruneSlots()
@@ -1400,7 +1415,7 @@
     if (rowH > 72) rowH = 72
     var total = rowH * n + ROW_GAP * (n - 1)
     var top0 = GRID_Y + Math.floor((avail - total) / 2)
-    var level = st ? Math.max(1, Math.floor(Number(st.level) || 1)) : 1
+    var level = st ? Math.max(0, Math.floor(Number(st.level) || 0)) : 0
     var r, c
     for (r = 0; r < n; r++) {
       var tl = Number(tiers[r]) || 1
@@ -1711,7 +1726,7 @@
     if (apCan && pushClick) pushClick(apX, rbY, apW, rbH, 'sk:apply')
 
     // [스킬 초기화] — 스킬 초기화권 보유 수 + 2단계 확인 모달
-    var skTickets = st ? Math.max(0, Math.floor(Number(st.skillTickets) || 0)) : 0
+    var skTickets = skillTicketsNow(st)
     var srbX = RX, srbY = RESET_Y, srbW = RW, srbH = RESET_H
     var srbHov = hit(mx, my, srbX, srbY, srbW, srbH)
     roundRect(g, srbX, srbY, srbW, srbH, 4, srbHov ? JC.cardHi : (skTickets > 0 ? JC.paper : JC.card),
@@ -1785,7 +1800,7 @@
 
   // ── 스킬 초기화 확인 모달 — 2단계 확인 뒤에만 서버(skilltab:reset)로 요청한다 ──
   function drawSkillResetModal(g, font, st, mx, my, pushClick) {
-    var skTickets = st ? Math.max(0, Math.floor(Number(st.skillTickets) || 0)) : 0
+    var skTickets = skillTicketsNow(st)
     var investedNow = spInvestedNow()
     if (st && Number(st.spInvested) > investedNow) investedNow = Math.floor(Number(st.spInvested) || 0)
     var bound = countEquippedSlots()
@@ -1936,7 +1951,7 @@
     }
     if (act === 'sk:resetconfirm') {
       var stR = rpgState()
-      var tkR = stR ? Math.max(0, Math.floor(Number(stR.skillTickets) || 0)) : 0
+      var tkR = skillTicketsNow(stR)
       var spR = Math.max(spInvestedNow(), stR ? Math.max(0, Math.floor(Number(stR.spInvested) || 0)) : 0)
       var boundR = countEquippedSlots()
       if (resetBusy || tkR < 1 || (spR < 1 && pendingCount() < 1 && boundR < 1)) { playSfxSet('toggleOff'); return true }
@@ -2196,6 +2211,11 @@
     if (scr !== null && scr !== undefined) return false   // GUI · 채팅창 열림 → 발동 안 함
     var dim = clientDimId()
     if (!dim || dim.indexOf(DIM) < 0) return false        // RRPG 차원에서만
+    // 2026-12-25 ` 키 = 바닐라 핫바 모드 ON 이면 스킬 발동 잠금 (포션 [1]/[2] 만 작동)
+    try {
+      var RL = gObj('RpgLevel')
+      if (RL && RL.cli && typeof RL.cli.vanillaHotbarMode === 'function' && RL.cli.vanillaHotbarMode()) return false
+    } catch (eHot) {}
     return true
   }
   function tryCastFromKey(kind, code) {
@@ -2394,6 +2414,8 @@
         resetNoticeOk = ok
         resetNotice = msg || (ok ? '스킬을 초기화했어요.' : '스킬을 초기화하지 못했어요.')
         resetNoticeUntil = nowMs() + 6000
+        var tkAfter = Math.floor(Number(readNum(d, 'tickets', -1)))
+        if (isFinite(tkAfter) && tkAfter >= 0) skillStateTickets = tkAfter
         if (ok) {
           // 전체 슬롯·단축키 비움 + 투자 상태 0 (서버가 전액 환급했다)
           clearAllBindings()

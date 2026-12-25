@@ -287,12 +287,12 @@
   }
 
   // ── 바닐라 장비 RRPG 레벨 제한 ─────────────────────────────────
-  //   플레이어 RPG 레벨 (raks_rpg_level · 없거나 0이면 Lv.1) — RpgWeapon_Shared.levelOfPlayer 와 같은 키
+  //   플레이어 RPG 레벨 (raks_rpg_level · 없거나 0이면 Lv.0 — 2026-12-25 Lv.0 시작) — RpgWeapon_Shared.levelOfPlayer 와 같은 키
   function playerLevelOf(p) {
-    if (!p) return 1
-    var lv = 1
-    try { lv = Number(p.persistentData.getInt(K_LEVEL)) } catch (e0) { lv = 1 }
-    if (!isFinite(lv) || lv < 1) lv = 1
+    if (!p) return 0
+    var lv = 0
+    try { lv = Number(p.persistentData.getInt(K_LEVEL)) } catch (e0) { lv = 0 }
+    if (!isFinite(lv) || lv < 0) lv = 0
     if (lv > MAX_RPG_LEVEL) lv = MAX_RPG_LEVEL
     return Math.floor(lv)
   }
