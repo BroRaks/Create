@@ -3,9 +3,11 @@
 //    미끼 3종 · 커스텀 낚싯대 5단계 · 서버 최고 기록 · 22종 도감 완성 보상 · OP 낚시대회 · 판매/상점/도감 화면
 //
 // ── 흐름 ─────────────────────────────────────────────────────────
-//   1) 커스텀 낚싯대(kubejs:rod_*) 우클릭 → 서버가 직접 캐스팅한다(미끼 던지기). 입질 대기 시간은
-//      낚싯대 단계·미끼·비에 따라 줄어든다 → 입질 시 장력 미니게임 세션을 연다.
-//      바닐라 낚싯대는 ItemFishedEvent 를 가로채(드랍 취소) 같은 미니게임을 연다(기본 낚싯대 Lv.0 보정).
+//   1) 커스텀 낚싯대(kubejs:rod_*)는 raks_mobs 의 RaksFishingRodItem(진짜 바닐라 FishingRodItem)이다.
+//      우클릭 → 실제 FishingHook(찌·줄)이 날아가 물에 뜨고, 물거품 접근 → 찌 잠김(입질) → 우클릭으로 낚아채면
+//      ItemFishedEvent 가 발화한다. 서버는 이 이벤트를 가로채(바닐라 드랍 취소) 찌가 착수한 위치
+//      (hook.blockPosition())의 바이옴으로 강/바다를 판정하고 미끼 1개를 소모한 뒤 장력 미니게임 세션을 연다.
+//      바닐라 낚싯대(Lv.0)도 같은 ItemFishedEvent 경로로 같은 미니게임을 연다.
 //   2) 장력 미니게임: 클라이언트는 '누름/뗌(fishing:minigame_input {sid, round, hold})' 만 보낸다.
 //      서버는 서버 틱(25ms 적분)에서 FishingCore.stepTension 으로 커서·박스·진행도를 직접 시뮬레이션하고
 //      100ms 마다 권위 상태(fishing:minigame_state)를 보낸다. 진행도 1 도달 = 성공, 0 도달 = 도망(실패).
@@ -628,10 +630,28 @@
     } catch (eAll) {}
     return ''
   }
-  //   ctx = { habitat:'sea'|'fresh', water:'sea'|'river'|'', night, rain }
-  function contextOf(p) {
-    var out = { habitat: 'fresh', water: '', night: false, rain: false }
-    var lv = levelOf(p)
+  //   위치(pos = BlockPos) 기준 바이옴 ID — 찌(FishingHook.blockPosition()) 판정용
+  function biomeIdAtPos(lv, pos) {
+    if (!lv || !pos) return ''
+    var h = null
+    try { if (typeof lv.getBiome === 'function') h = lv.getBiome(pos) } catch (e1) {}
+    if (!h) return ''
+    try {
+      var opt = h.unwrapKey()
+      if (opt && typeof opt.isPresent === 'function' && opt.isPresent()) return String(opt.get().location())
+    } catch (e2) {}
+    try { if (typeof h.getRegisteredName === 'function') return String(h.getRegisteredName()) } catch (e3) {}
+    var s = ''
+    try { s = String(h) } catch (e4) {}
+    var m = /[a-z0-9_.-]+:[a-z0-9_./-]+/.exec(s)
+    if (m) return String(m[0])
+    return s.toLowerCase()
+  }
+  //   ctx = { habitat:'sea'|'fresh', water:'sea'|'river'|'', night, rain, biome }
+  //   pos = 판정 기준 위치(찌의 BlockPos). null 이면 플레이어 위치로 대체.
+  function contextOfAt(lv, pos, p) {
+    var out = { habitat: 'fresh', water: '', night: false, rain: false, biome: '' }
+    if (!lv && p) lv = levelOf(p)
     var t = NaN
     try { if (lv && typeof lv.getDayTime === 'function') t = Number(lv.getDayTime()) } catch (e1) {}
     if (isNaN(t)) {
@@ -642,19 +662,27 @@
       out.night = tod >= 13000 && tod < 23000
     }
     try { if (lv && typeof lv.isRaining === 'function') out.rain = !!lv.isRaining() } catch (e3) {}
-    if (!out.rain && lv && typeof lv.isRainingAt === 'function') {
-      try {
-        var pp = null
-        try { pp = p.blockPosition() } catch (eP) {}
-        if (pp) out.rain = !!lv.isRainingAt(pp)
-      } catch (e4) {}
+    if (!out.rain && lv && pos && typeof lv.isRainingAt === 'function') {
+      try { out.rain = !!lv.isRainingAt(pos) } catch (e4) {}
     }
-    var bid = biomeIdOf(p, lv)
+    var bid = biomeIdAtPos(lv, pos)
     var kind = F.waterKindOf(bid)
     out.water = kind
     out.habitat = kind === 'sea' ? 'sea' : 'fresh'
     out.biome = bid
     return out
+  }
+  //   플레이어 위치 기준(기존 호출 호환) — 플레이어 좌표로 판정
+  function contextOf(p) {
+    var lv = levelOf(p)
+    var pp = null
+    try { if (p && typeof p.blockPosition === 'function') pp = p.blockPosition() } catch (eP) {}
+    return contextOfAt(lv, pp, p)
+  }
+  function blockPosOfHook(hook) {
+    if (!hook) return null
+    try { if (typeof hook.blockPosition === 'function') return hook.blockPosition() } catch (e1) {}
+    return null
   }
   function holderIdOf(h) {
     if (!h) return ''
@@ -704,7 +732,8 @@
   function luckLevelOf(p) {
     var rod = mainHandOf(p)
     var rid = stackId(rod)
-    if (rid.indexOf('fishing_rod') < 0) rod = null
+    // 커스텀 낚싯대(kubejs:rod_*)도 이제 진짜 FishingRodItem — 행운의 바다 인챈트를 그대로 읽는다.
+    if (rid !== 'minecraft:fishing_rod' && !F.rodOf(rid)) rod = null
     if (!rod) return 0
     return Math.max(0, Math.min(3, enchLevelOf(rod, 'minecraft:luck_of_the_sea')))
   }
@@ -1027,7 +1056,8 @@
     } catch (e1) { logOnce('send_result', e1) }
   }
 
-  //   opts = { rod: 낚싯대 정의, bait: 미끼 정의 또는 null, baitCountAfter: 남은 미끼 수 }
+  //   opts = { rod: 낚싯대 정의, bait: 미끼 정의 또는 null, baitLeft: 남은 미끼 수,
+  //            origin: 미니게임 기준 위치(플레이어), hookPos: 찌 위치, hookWater/hookBiome: 찌가 착수한 물/바이옴 }
   function startMinigame(p, server, fish, grade, opts) {
     var key = uuidOf(p)
     if (!key) return false
@@ -1039,6 +1069,7 @@
     var round = F.makeTensionRound(grade.id, Math.random)
     var now = Date.now()
     var pos = posOf(p) || { x: 0, y: 0, z: 0 }
+    var origin = o.origin || pos
     var st = F.newTensionState(round)
     st.halfEff = F.tensionHalf(round, mods)
     var s = {
@@ -1062,7 +1093,10 @@
       lastStateAt: now,
       lastInputAt: 0,
       lowest: st.progress,
-      origin: pos,
+      origin: origin,
+      hookPos: o.hookPos || null,
+      hookWater: o.hookWater || '',
+      hookBiome: o.hookBiome || '',
       dim: dimOf(p),
       ended: false
     }
@@ -1247,13 +1281,60 @@
   }
 
   // ══════════════════════════════════════════════════════════════
-  // 8) 커스텀 낚싯대 캐스팅 (직접 던지기 · 낚싯대/미끼/비로 입질 대기 단축)
+  // 8) 바닐라 FishingHook(찌) 감시 · 낚아챔(ItemFishedEvent) → 장력 미니게임
+  //    커스텀 낚싯대 5종은 raks_mobs 의 RaksFishingRodItem(FishingRodItem) 이라
+  //    우클릭 → 실제 찌(FishingHook) 투척·낚싯줄·물에 뜸·물거품 접근·찌 잠김(입질)·회수(우클릭)를 바닐라가 그대로 처리한다.
+  //    여기서는 ① 찌가 물에 처음 닿은 순간 찌 위치(hook.blockPosition()) 기준으로 강/바다를 판정해 안내하고,
+  //    수역이 아니면 0.9초 뒤 찌를 자동 회수한다. ② 입질 중 우클릭으로 낚아챈 순간 발화하는 ItemFishedEvent 에서
+  //    드랍을 취소하고 같은 찌 위치 기준으로 어종을 뽑아 장력 미니게임을 연다(커스텀 5종은 자기 낚싯대 단계 보정).
   // ══════════════════════════════════════════════════════════════
-  var casts = {}
-  function castCount() {
-    var n = 0
-    for (var k in casts) { if (Object.prototype.hasOwnProperty.call(casts, k)) n++ }
-    return n
+  var hookSeen = {}    // key → { notified, bad, badSince, water, biome }
+  function hookWatchTick(server) {
+    if (!server) return
+    var now = Date.now()
+    var players = onlinePlayers(server)
+    if (!players) return
+    var aliveKeys = {}
+    for (var i = 0; i < players.length; i++) {
+      var p = players[i]
+      var key = uuidOf(p)
+      if (!key) continue
+      var hook = null
+      try { hook = p.fishing } catch (e1) { hook = null }
+      if (!hook) {
+        if (hookSeen[key]) { try { delete hookSeen[key] } catch (eD) {} }
+        continue
+      }
+      aliveKeys[key] = true
+      var st = hookSeen[key]
+      if (!st) { st = hookSeen[key] = { notified: false, bad: false, badSince: 0, water: '', biome: '' } }
+      var inWater = false
+      try { inWater = !!hook.isInWater() } catch (e2) {}
+      if (!inWater) continue
+      if (!st.notified) {
+        st.notified = true
+        var hp = blockPosOfHook(hook)
+        var ctx = contextOfAt(levelOf(p), hp, p)
+        st.water = ctx.water
+        st.biome = ctx.biome
+        if (ctx.water) {
+          actionBar(p, '§b🎣 찌가 물에 떴습니다... §7입질을 기다려 보세요' + (ctx.rain ? ' §8(비 보너스)' : ''))
+        } else {
+          st.bad = true
+          st.badSince = now
+          actionBar(p, '§c바다나 강에서만 낚시할 수 있어요')
+        }
+      }
+      if (st.bad && now - st.badSince > 900) {
+        // 수역이 아닌 곳에 찌가 떴으면 안내 뒤 자동 회수 (discard → FishingHook.remove → player.fishing = null)
+        try { hook.discard() } catch (e4) {}
+        try { delete hookSeen[key] } catch (e5) {}
+      }
+    }
+    for (var k in hookSeen) {
+      if (!Object.prototype.hasOwnProperty.call(hookSeen, k)) continue
+      if (!aliveKeys[k]) { try { delete hookSeen[k] } catch (e6) {} }
+    }
   }
   function rollFishFor(p, ctx, rod, bait, rain) {
     var luck = luckLevelOf(p)
@@ -1274,133 +1355,8 @@
     }
     return { grade: grade, fish: fish }
   }
-  function startCast(p, server, rod, ctx) {
-    var key = uuidOf(p)
-    if (!key) return false
-    var found = findBaitSlot(p)
-    var bait = found ? found.bait : null
-    var pick = rollFishFor(p, ctx, rod, bait, ctx.rain)
-    var waitMs = F.castWaitMs(rod, bait, ctx.rain, Math.random())
-    var now = Date.now()
-    casts[key] = {
-      key: key,
-      name: nameOf(p),
-      sid: newSessionId(),
-      startedAt: now,
-      biteAt: now + waitMs,
-      waitMs: waitMs,
-      fish: pick.fish,
-      grade: pick.grade,
-      rod: rod,
-      baitBase: bait ? bait.base : '',
-      origin: posOf(p) || { x: 0, y: 0, z: 0 },
-      dim: dimOf(p),
-      lastFxAt: now
-    }
-    playSound(p, 'minecraft:entity.fishing_bobber.throw', 0.9, 1.0)
-    spawnParticles(p, 'SPLASH', 8, 0.35, 0.06, 0.6)
-    actionBar(p, '§b🎣 낚싯줄을 던졌습니다... §7입질까지 약 §f' + F.fmt1(waitMs / 1000) + '초' + (bait ? ' §8· 미끼 ' + bait.name : ''))
-    return true
-  }
-  function cancelCast(p, msg) {
-    var key = uuidOf(p)
-    if (!key || !casts[key]) return false
-    delete casts[key]
-    if (msg) actionBar(p, msg)
-    return true
-  }
-  function castingTick(server) {
-    if (!server) return
-    var now = Date.now()
-    var keys = []
-    for (var k in casts) { if (Object.prototype.hasOwnProperty.call(casts, k)) keys.push(k) }
-    for (var i = 0; i < keys.length; i++) {
-      var key = keys[i]
-      var c = casts[key]
-      if (!c) continue
-      var p = findPlayer(server, key)
-      if (!p) { try { delete casts[key] } catch (e0) {}; continue }
-      var alive = true
-      try { if (typeof p.isAlive === 'function') alive = !!p.isAlive() } catch (e1) {}
-      var hp = NaN
-      try { hp = Number(p.health) } catch (e2) {}
-      if (!isNaN(hp) && hp <= 0) alive = false
-      if (!alive) { try { delete casts[key] } catch (e3) {}; continue }
-      if (dimOf(p) !== c.dim) { cancelCast(p, '§7[낚시] 자리를 떠나 낚싯줄을 거뒀어요.'); continue }
-      var pos = posOf(p)
-      if (pos && c.origin) {
-        var dx = pos.x - c.origin.x, dy = pos.y - c.origin.y, dz = pos.z - c.origin.z
-        if (dx * dx + dy * dy + dz * dz > F.FISHING.moveLimitCast * F.FISHING.moveLimitCast) {
-          cancelCast(p, '§7[낚시] 멀리 이동해 낚싯줄을 거뒀어요.'); continue
-        }
-      }
-      var rod = rodOfPlayer(p)
-      if (!rod || rod.level <= 0 || rod.level !== c.rod.level) {
-        cancelCast(p, '§7[낚시] 낚싯대를 바꿔 낚싯줄을 거뒀어요.'); continue
-      }
-      var ctxNow = contextOf(p)
-      if (!ctxNow.water) {
-        cancelCast(p, '§7[낚시] 바다나 강을 벗어나 낚싯줄을 거뒀어요.'); continue
-      }
-      if (now >= c.biteAt) {
-        try { delete casts[key] } catch (e4) {}
-        if (sessions[key]) continue
-        // 미끼 1개 소모 (던질 때 미리 고른 것과 같은 종류가 아직 있으면 그것을, 없으면 있는 것 중 최고)
-        var found = findBaitSlot(p)
-        var bait = found ? found.bait : null
-        var baitLeft = 0
-        if (bait) {
-          consumeFoundBait(p, found)
-          baitLeft = baitCountOf(p, bait.base)
-        }
-        startMinigame(p, server, c.fish, c.grade, { rod: c.rod, bait: bait, baitLeft: baitLeft })
-        continue
-      }
-      // 기다리는 동안 가끔 물결 연출
-      if (now - c.lastFxAt >= 700) {
-        c.lastFxAt = now
-        spawnParticles(p, 'BUBBLE', 3, 0.25, 0.02, 0.6)
-        playSound(p, 'minecraft:entity.fishing_bobber.splash', 0.25, 1.4)
-      }
-    }
-  }
-  function onRodRightClick(event) {
-    var p = null
-    try { p = event.player } catch (e0) {}
-    if (!p || !p.server) return
-    var hand = ''
-    try { hand = String(event.hand) } catch (e1) { hand = '' }
-    if (hand.indexOf('OFF') >= 0) return
-    var st = null
-    try { st = event.item } catch (e2) { st = null }
-    if (!st) st = mainHandOf(p)
-    var rod = F.rodOf(stackId(st))
-    if (!rod || rod.level <= 0) return
-    var key = uuidOf(p)
-    if (!key) return
-    if (sessions[key]) return
-    if (casts[key]) {
-      delete casts[key]
-      playSound(p, 'minecraft:entity.fishing_bobber.retrieve', 0.8, 1.1)
-      actionBar(p, '§7낚싯줄을 거뒀어요.')
-      return
-    }
-    var server = serverOf(p)
-    var ctx = contextOf(p)
-    if (!ctx.water) {
-      actionBar(p, '§c바다나 강에서만 낚시할 수 있어요')
-      playSound(p, 'minecraft:entity.villager.no', 0.5, 1.0)
-      return
-    }
-    startCast(p, server, rod, ctx)
-  }
-  try {
-    ItemEvents.rightClicked(function (event) {
-      safe('rod_click', function () { onRodRightClick(event) })
-    })
-  } catch (eRC) { logOnce('rod_click_reg', eRC) }
 
-  // ── 바닐라 낚싯대 가로채기 ─────────────────────────────────────
+  // ── 바닐라 낚싯대 + 커스텀 5종(FishingRodItem) 공통: 입질 중 우클릭으로 낚아챌 때 발화 ──
   function onFished(event) {
     var p = null
     try { p = event.getEntity() } catch (e0) { p = null }
@@ -1414,24 +1370,44 @@
       try { if (drops && typeof drops.clear === 'function') drops.clear() } catch (e4) {}
       try { event.setCanceled(true) } catch (e5) {}
     }
-    if (sessions[key] || casts[key]) { clearDrops(); return }
-    var ctx = contextOf(p)
+    if (sessions[key]) { clearDrops(); return }
+
+    // ── 찌 위치(hook.blockPosition()) 기준 바이옴·비 판정 — 서 있는 곳이 아니라 찌가 떨어진 곳 ──
+    var hook = null
+    try { hook = event.getHookEntity() } catch (eH) { hook = null }
+    var hpos = blockPosOfHook(hook)
+    var lv = levelOf(p)
+    var pp = null
+    try { if (p && typeof p.blockPosition === 'function') pp = p.blockPosition() } catch (ePP) {}
+    var ctx = contextOfAt(lv, hpos || pp, p)
     if (!ctx.water) {
       clearDrops()
       actionBar(p, '§c바다나 강에서만 낚시할 수 있어요')
       return
     }
     clearDrops()
+    try { event.damageRodBy(0) } catch (eD) {}
+
     var found = findBaitSlot(p)
     var bait = found ? found.bait : null
-    var pick = rollFishFor(p, ctx, F.DEFAULT_ROD, bait, ctx.rain)
+    var rod = rodOfPlayer(p) || F.DEFAULT_ROD     // 커스텀 5종은 자기 단계 보정 · 바닐라 낚싯대는 Lv.0
+    var pick = rollFishFor(p, ctx, rod, bait, ctx.rain)
     var baitLeft = 0
     if (bait) {
       consumeFoundBait(p, found)
       baitLeft = baitCountOf(p, bait.base)
     }
     var server = serverOf(p)
-    startMinigame(p, server, pick.fish, pick.grade, { rod: F.DEFAULT_ROD, bait: bait, baitLeft: baitLeft })
+    var hx = NaN, hy = NaN, hz = NaN
+    if (hpos) {
+      try { hx = Number(hpos.getX()); hy = Number(hpos.getY()); hz = Number(hpos.getZ()) } catch (eHP) {}
+    }
+    var hposData = (isFinite(hx) && isFinite(hy) && isFinite(hz)) ? { x: hx, y: hy, z: hz } : null
+    startMinigame(p, server, pick.fish, pick.grade, {
+      rod: rod, bait: bait, baitLeft: baitLeft,
+      hookPos: hposData, hookWater: ctx.water, hookBiome: ctx.biome
+    })
+    // 찌는 이미 회수됨(player.fishing = null) → 낚싯대 모델은 자동으로 대기 모델(rod_<key>.json)로 돌아간다
   }
   try {
     if (typeof NativeEvents !== 'undefined' && NativeEvents && typeof NativeEvents.onEvent === 'function') {
@@ -1443,7 +1419,7 @@
     }
   } catch (eReg) { logOnce('native_reg', eReg) }
 
-  // ── 서버 틱: 미니게임 안전 종료 · 장력 적분 · 캐스팅 · 대회 자동 마감 ──
+  // ── 서버 틱: 미니게임 안전 종료 · 장력 적분 · 찌(FishingHook) 감시 · 대회 자동 마감 ──
   function safetyTick(server) {
     if (!server) return
     var now = Date.now()
@@ -1469,9 +1445,8 @@
         var dz = pos.z - s.origin.z
         if (dx * dx + dy * dy + dz * dz > MOVE_LIMIT * MOVE_LIMIT) { finishFail(server, p, s, 'moved'); continue }
       }
-      // 물을 벗어나면 도망
-      var ctxNow = contextOf(p)
-      if (!ctxNow.water) { finishFail(server, p, s, 'left_water'); continue }
+      // 물을 벗어나면 도망 — 기준은 플레이어가 아니라 낚아챈 순간 확인한 찌가 착수한 물 종류(세션에 저장)
+      if (!(s.hookWater === 'sea' || s.hookWater === 'river')) { finishFail(server, p, s, 'left_water'); continue }
       if (now > s.expiresAt) { finishFail(server, p, s, 'timeout'); continue }
       var res = stepSession(s, now)
       if (res === 'win') { finishSuccess(server, p, s); continue }
@@ -1487,7 +1462,7 @@
         try { server = event.server } catch (e0) {}
         if (!server) return
         safetyTick(server)
-        castingTick(server)
+        hookWatchTick(server)
         contestTick(server)
       })
     })

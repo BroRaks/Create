@@ -17,8 +17,9 @@
 //     서버·클라이언트가 같은 zoneAt/stepTension 식으로 계산하고, 서버는 클라이언트가 보낸 '누름/뗌(hold)'만 받아
 //     서버 틱에서 직접 시뮬레이션한다(진행도·성공을 클라이언트가 보내지 않는다).
 //   · 낚싯대 5단계(나무→대나무→청동→심해→용왕): 유효 박스 폭 완화 · 진행도 충전 상승 · 입질 대기 단축.
-//   · 아이템 등록: kubejs:fish_<base> 22종(maxStack 1) · kubejs:bait_* 3종 · kubejs:rod_* 5종
-//     텍스처/모델은 assets/kubejs/.../{fish,bait,rod}_*.png · .json
+//   · 아이템 등록: kubejs:fish_<base> 22종(maxStack 1) · kubejs:bait_* 3종
+//     낚싯대 kubejs:rod_* 5종은 raks_mobs 의 RaksFishingRodItem(진짜 FishingRodItem · 실제 찌)이 등록한다 — 여기서 등록하지 않는다.
+//     텍스처/모델은 assets/kubejs/.../{fish,bait,rod}_*.png · .json (낚싯대는 3D 모델 rod_<base> + _cast · textures/item/rods3d/)
 //   · 3D 표시(raks_mobs): 손에 들면 fish_size(cm) 실제 크기 비례 3D 모델, 우클릭 자랑은 양손 번쩍 6초.
 //
 //   ※ startup 파일이라 바꾸면 게임을 "재시작"해야 적용됩니다.
@@ -500,14 +501,11 @@ global.FishingCore = (function () {
     out.push('§8' + bait.desc)
     return out
   }
+  //   낚싯대 툴팁은 딱 2줄: 아이템 이름(바닐라 표시) / 'Lv.X <이름>'. 다른 수치·확률·장력·진행도 문구 없음.
   function rodTooltipLines(rod) {
     var out = []
     if (!rod) return out
-    if (rod.level > 0) out.push('§7커스텀 낚싯대 §fLv.' + rod.level + ' §8/ §f' + rod.name)
-    out.push('§7장력 박스 폭 §f일반 ' + fmt1(tensionBoxPct('common', rod.level)) + '% §8· §f전설 ' + fmt1(tensionBoxPct('legendary', rod.level)) + '% §8· §f신화 ' + fmt1(tensionBoxPct('mythic', rod.level)) + '%')
-    out.push('§7진행도 충전 §f×' + fmt2(rod.chargeMult) + ' §8· §7이탈 감쇠 §f×' + fmt2(rod.decayMult !== undefined ? rod.decayMult : 1) + ' §8· §7입질 대기 §f×' + fmt2(rod.biteMult) + ' §8· §7박스 지수 §f×' + fmt2(rod.boxMult))
-    if (rod.level > 0) out.push('§8우클릭으로 미끼를 던지고, 입질이 오면 클릭 꾹/떼기로 장력 박스 안에 커서를 유지하세요.')
-    out.push('§8' + rod.desc)
+    if (rod.level > 0) out.push('§7Lv.' + rod.level + ' §f' + rod.name)
     return out
   }
 
@@ -668,10 +666,14 @@ global.FishingCore = (function () {
         var i
         for (i = 0; i < FISH.length; i++) regItem(FISH[i].base, FISH[i].name, 1, gradeOf(FISH[i].grade).rarity)
         for (i = 0; i < BAITS.length; i++) regItem(BAITS[i].base, BAITS[i].name, BAITS[i].stack, BAITS[i].tier >= 3 ? 'rare' : 'common')
-        for (i = 0; i < RODS.length; i++) regItem(RODS[i].base, RODS[i].name, 1, RODS[i].level >= 5 ? 'epic' : (RODS[i].level >= 3 ? 'rare' : 'common'))
+        // 낚싯대 5종(kubejs:rod_*)은 raks_mobs 의 RaksFishingRodItem(진짜 FishingRodItem)이 등록한다.
+        //   · 여기서 event.create 로 또 등록하면 같은 ID 중복 등록 크래시.
+        //   · 이름은 assets/kubejs/lang 의 item.kubejs.rod_<base>, 모델은 models/item/rod_<base>(3D) + _cast.
+        //   · REGISTERED 목록에는 남겨 둔다(아이콘·상점 표가 이 목록을 참조).
+        for (i = 0; i < RODS.length; i++) REGISTERED.push(RODS[i].base)
         try {
-          console.info('[낚시] 커스텀 아이템 ' + ok + '/' + (FISH.length + BAITS.length + RODS.length) + '종 등록 (물고기 ' +
-            FISH.length + ' · 미끼 ' + BAITS.length + ' · 낚싯대 ' + RODS.length + ')' +
+          console.info('[낚시] 커스텀 아이템 ' + ok + '/' + (FISH.length + BAITS.length) + '종 등록 (물고기 ' +
+            FISH.length + ' · 미끼 ' + BAITS.length + ') · 낚싯대 ' + RODS.length + '종은 raks_mobs(FishingRodItem) 등록' +
             (fails.length ? ' / 실패 ' + fails.length + '건: ' + fails.join(' | ') : ''))
         } catch (eL) {}
       })
@@ -679,6 +681,50 @@ global.FishingCore = (function () {
       try { console.error('[낚시] 아이템 등록 이벤트 실패: ' + eReg) } catch (eC) {}
     }
   }
+
+  // ── 커스텀 낚싯대 5종 cast 모델 판정 등록 (클라 startup) ─────────
+  //   바닐라 ItemProperties 는 cast 를 minecraft:fishing_rod 에만 등록한다. 우리 5종은 raks_mobs 의
+  //   RaksFishingRodItem(FishingRodItem) 이라 찌를 던진 순간부터 회수까지 player.fishing != null 이다.
+  //   held(주손/보조손) + fishing != null → 1 → 모델 overrides cast:1 → rod_<key>_cast.json.
+  //   (registerAll 은 generic 판정이라 쓰지 않는다 — 다른 아이템에도 cast 가 생긴다.)
+  function isAnyRodId(id) {
+    if (!id) return false
+    if (id === 'minecraft:fishing_rod') return true
+    for (var qi = 0; qi < RODS.length; qi++) if (RODS[qi].id === id) return true
+    return false
+  }
+  try {
+    if (typeof ItemEvents !== 'undefined' && ItemEvents && typeof ItemEvents.modelProperties === 'function') {
+      ItemEvents.modelProperties(function (event) {
+        var ci
+        for (ci = 0; ci < RODS.length; ci++) {
+          try {
+            event.register(RODS[ci].id, 'minecraft:cast', function (stack, level, entity, seed) {
+              try {
+                if (!entity) return 0
+                var fishing = null
+                try { fishing = entity.fishing } catch (eF) { fishing = null }
+                if (!fishing) return 0
+                var sid = ''
+                var mid = ''
+                var oid = ''
+                try { sid = String(stack.id) } catch (eS) { sid = '' }
+                if (!sid) return 0
+                try { mid = String(entity.mainHandItem.id) } catch (eM) { mid = '' }
+                try { oid = String(entity.offhandItem.id) } catch (eO) { oid = '' }
+                // 바닐라 lambda$static$18 과 같은 규칙: 주손이 이 낚싯대, 또는 보조손이 이 낚싯대이고 주손은 낚싯대가 아님
+                if (mid === sid) return 1
+                if (oid === sid && !isAnyRodId(mid)) return 1
+                return 0
+              } catch (eP) { return 0 }
+            })
+          } catch (eR) {
+            try { console.error('[낚시] cast model property 등록 실패 ' + RODS[ci].id + ': ' + eR) } catch (eL) {}
+          }
+        }
+      })
+    }
+  } catch (eMP) {}
 
   return {
     VERSION: VERSION,

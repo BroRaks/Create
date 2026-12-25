@@ -155,6 +155,8 @@ public class RaksMobs {
         ENTITY_TYPES.register(modBus);
         SOUNDS.register(modBus);
         ModSounds.register(SOUNDS);
+        // 🎣 커스텀 낚싯대 5종(kubejs:rod_*) — 진짜 FishingRodItem (실제 FishingHook 찌 연동)
+        com.raks.mobs.fish.RaksRodItems.register(modBus);
         modBus.addListener(RaksMobs::onAttributeCreation);
         modBus.addListener(RaksMobs::registerPayloads);
     }

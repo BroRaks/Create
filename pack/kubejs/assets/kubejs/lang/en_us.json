@@ -77,5 +77,10 @@
   "item.kubejs.lv20_mage_helmet": "Astral Magus Hat",
   "item.kubejs.lv20_mage_chestplate": "Astral Magus Robe",
   "item.kubejs.lv20_mage_leggings": "Astral Magus Leggings",
-  "item.kubejs.lv20_mage_boots": "Astral Magus Boots"
+  "item.kubejs.lv20_mage_boots": "Astral Magus Boots",
+  "item.kubejs.rod_wood": "Wooden Fishing Rod",
+  "item.kubejs.rod_bamboo": "Bamboo Fishing Rod",
+  "item.kubejs.rod_bronze": "Bronze Fishing Rod",
+  "item.kubejs.rod_deepsea": "Deep Sea Fishing Rod",
+  "item.kubejs.rod_dragon": "Dragon King Fishing Rod"
 }

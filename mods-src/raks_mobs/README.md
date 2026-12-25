@@ -121,3 +121,12 @@ python3 mods-src/raks_mobs/build.py
   - 3인칭: `PlayerModelMixin → FishShowPose` 로 **양팔 −190°·벌림 ±14°·머리 −12°·허리 −4°·다리 ±4°**(0.2초 ease-out) → `Fish3DRenderer.renderShowOff()` 가 머리 위 1.90블록에 물고기를 **cm 비례 스케일 그대로** 들어 올려 좌우로 살짝 흔들며(`swing` 애니) 보여 준다. 시작 0.3초 번쩍 lift.
   - 1인칭: 트로피 뷰 — 들어 올린 물고기를 화면 위쪽에 크게 보여 주고(거리만 크기에 맞춰 물러남) 손에 든 2D 아이콘은 숨긴다.
 - 검증: `/workspace/fish3d_v3_work/v5_apply_qa/run_qa.py` 639/639 · `dragon_boss_qa` 384 · `town_npc_qa` 689 · `audit_qa` 9/9 ALL PASS.
+
+## 🎣 커스텀 낚싯대 5종 — 진짜 FishingRodItem (실제 FishingHook 찌 연동, 2026-12-25)
+- **아이템** `kubejs:rod_wood`(Lv.1) · `kubejs:rod_bamboo`(Lv.2) · `kubejs:rod_bronze`(Lv.3) · `kubejs:rod_deepsea`(Lv.4) · `kubejs:rod_dragon`(Lv.5) — `fish/RaksRodItems.java` 가 `DeferredRegister.createItems("kubejs")` 로 등록(네임스페이스만 kubejs → 상점·업그레이드·모델 경로 유지). KubeJS `Fishing_Shared_v1.js` 는 이 5종을 더 이상 `StartupEvents.registry('item')` 로 등록하지 않는다(중복 등록 크래시 방지 · `REGISTERED` 목록에는 유지).
+- **클래스** `fish/RaksFishingRodItem extends FishingRodItem` — 우클릭 → `new FishingHook(player, level, luck, lureSpeed)` → 찌 비행·낚싯줄·물에 뜸·물거품 접근·찌 잠김(입질)·회수까지 100% 바닐라. 입질 중 우클릭으로 낚아채면 NeoForge `ItemFishedEvent` 가 발화하고 KubeJS `Fishing_Server_v1.js` `onFished` 가 드랍을 취소한 뒤 원신식 장력 미니게임을 연다.
+- **입질 대기 보정** `RaksFishingRodItem.lureSpeedTicks()` — `FishingCore.castWaitMs` 표(평균 8.2초 · 하한 1.8초)를 바닐라 평균 입질 틱(400틱)에 맞춘 `lure = clamp(400 − waitMs/50, 0, 560)` + 바닐라 '미끼' 인챈트. 낚싯대 `biteMult`(1.00/0.93/0.86/0.79/0.72) × 미끼 `biteMult`(지렁이 0.90·새우 0.85·황금 0.78 — 보조손 우선, 없으면 인벤 최고 티어) × 비 0.88.
+- **강/바다 판정은 찌 위치**: `Fishing_Server_v1.js` `hookWatchTick` 이 찌가 물에 처음 닿은 틱에 `hook.blockPosition()` 바이옴을 `waterKindOf` 로 판정 — 수역이면 "찌가 물에 떴습니다" 안내, 아니면 0.9초 안내 뒤 `hook.discard()`. `onFished` 도 `event.getHookEntity().blockPosition()` 기준이며, 커스텀 5종은 `rodOfPlayer(p)` 로 자기 단계 보정을 받는다(기존 DEFAULT_ROD 하드코딩 제거).
+- **모델** `assets/kubejs/models/item/rod_<key>.json`(3D BlockModel 52~105큐브 · `display` 9종 · `overrides cast:1 → rod_<key>_cast.json`) + `textures/item/rods3d/rod_<key>(_fx).png` 64×64. `cast` 판정은 `Fishing_Shared_v1.js` 의 `ItemEvents.modelProperties` 가 5종에 `minecraft:cast` 로 등록(바닐라 `lambda$static$18` 규칙 — 주손 또는 보조손 + `player.fishing != null`).
+- **64×64 아이콘** `textures/item/rod_<key>.png` (기존 16×16 대체). **툴팁 2줄**: 아이템 이름 / `Lv.X <이름>` (다른 수치·확률·장력·진행도 문구 0줄 — `rodTooltipLines`).
+- 검증: `rod_apply_work/fishing_v2_qa/run_qa.py` 912/912 · `audit_qa/run_all.py` 9/9 ALL PASS · jar 4,198,265 B(항목 296 = 기존 294 + 2 클래스).

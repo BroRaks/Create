@@ -77,5 +77,10 @@
   "item.kubejs.lv20_mage_helmet": "성운 대법관 모자",
   "item.kubejs.lv20_mage_chestplate": "성운 대법관 로브",
   "item.kubejs.lv20_mage_leggings": "성운 대법관 바지",
-  "item.kubejs.lv20_mage_boots": "성운 대법관 신발"
+  "item.kubejs.lv20_mage_boots": "성운 대법관 신발",
+  "item.kubejs.rod_wood": "나무 낚싯대",
+  "item.kubejs.rod_bamboo": "대나무 낚싯대",
+  "item.kubejs.rod_bronze": "청동 낚싯대",
+  "item.kubejs.rod_deepsea": "심해 낚싯대",
+  "item.kubejs.rod_dragon": "용왕 낚싯대"
 }
