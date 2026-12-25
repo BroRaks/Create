@@ -20,6 +20,11 @@
 //       모드 키로 한쪽만 바뀌는 경로를 원천 차단하고, 게임룰 경고 메시지도 뜨지 않게 한다.
 //       (canSwitchPlayerMode 게임룰은 true — false 면 전환 키를 누를 때마다 빨간 경고가 뜬다.)
 //   · 서버가 모드를 강제하면 Epic Fight 자체 동기화 패킷(SPModifyPlayerData.SetPlayerMode)으로 캐릭터 모드가 바뀐다.
+//   · 1인칭 애니메이션 모델(first_person_model)은 off 고정 (2026-12-25 형락님:
+//     "왼쪽에 어깨 원래 계속 보여?" — 전투 모드 1인칭에서 어깨/몸통이 화면 왼쪽을 가림).
+//     pack 기본값은 epicfight-client.toml 에 false 로 넣어 뒀지만 *-client.toml 은 보존 파일이라
+//     기존 유저에게는 닿지 않는다. 그래서 실행 중에 ClientConfig 값을 직접 false 로 강제한다.
+//     3인칭 모델/애니메이션은 그대로다.
 //
 // ── 로그 ────────────────────────────────────────────────────────
 //   logs/kubejs/client.log → [RpgEpicMode-클라] 로 시작하는 줄
@@ -39,6 +44,11 @@
 
   var EFC = null
   try { EFC = Java.loadClass('yesman.epicfight.world.capabilities.EpicFightCapabilities') } catch (eEfc) { EFC = null }
+
+  var EFClientConfig = null
+  try { EFClientConfig = Java.loadClass('yesman.epicfight.config.ClientConfig') } catch (eCfg) { EFClientConfig = null }
+  var JBoolean = null
+  try { JBoolean = Java.loadClass('java.lang.Boolean') } catch (eJb) { JBoolean = null }
 
   var tickN = 0
   var lastSent = ''
@@ -138,8 +148,35 @@
     }
   }
 
+  // 1인칭 애니메이션 모델 off 강제 — 켜져 있으면 전투 모드 1인칭에서 어깨/몸통이 보인다.
+  // 설정 화면에서 다시 켜도 1초 안에 되돌아간다 (off 고정).
+  var fpModelLogged = false
+  function forceFirstPersonModelOff() {
+    if (!EFClientConfig || !JBoolean) return
+    try {
+      var cfgVal = EFClientConfig.ENABLE_ANIMATED_FIRST_PERSON_MODEL
+      var on = false
+      try { on = !!cfgVal.get() } catch (e0) { on = false }
+      var cached = false
+      try { cached = !!EFClientConfig.enableAnimatedFirstPersonModel } catch (e1) { cached = false }
+      if (!on && !cached) return
+      if (on) {
+        try { cfgVal.set(JBoolean.valueOf(false)) } catch (e2) {}
+        try { cfgVal.save() } catch (e3) {}
+      }
+      try { EFClientConfig.enableAnimatedFirstPersonModel = false } catch (e4) {}
+      if (!fpModelLogged) {
+        fpModelLogged = true
+        console.info(TAG + '1인칭 애니메이션 모델 off 강제 (어깨/몸통 표시 제거)')
+      }
+    } catch (e5) {
+      if (!errLogged) { errLogged = true; console.error(TAG + '1인칭 모델 off 강제 실패: ' + e5) }
+    }
+  }
+
   function onTick() {
     tickN++
+    if (tickN % 20 === 0) forceFirstPersonModelOff()
     var p = null
     try { p = mc.player } catch (eP) { p = null }
     if (!p) { lastSent = ''; lastDim = ''; return }
