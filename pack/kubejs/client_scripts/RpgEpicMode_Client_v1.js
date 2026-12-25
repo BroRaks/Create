@@ -11,9 +11,14 @@
 //     "Epic Fight 전투 모드는 모험월드에서만 작동하게해" · "생활월드에서는 못건들게").
 //     - 서버 강제(RpgEpicMode_Server)에 더해 클라이언트에서도 LocalPlayerPatch 를 직접 VANILLA 로 되돌린다.
 //       서버 동기화만으로는 접속 직후 시야가 전투 모드(다리쪽)로 남는 경우가 있어 이중으로 막는다.
-//     - 전환 키(R)는 options/CombatAddonKeys 로 지정 안 함 + canSwitchPlayerMode=false 이고,
-//       설령 켜져도 생활 월드에서는 매 틱 검사로 즉시 꺼지므로 토글이 동작하지 않는다.
 //     - 생활 월드 진입 시 mining=1 패킷을 한 번 보내 서버 상태도 즉시 맞춘다.
+//   · 단일 상태 원칙 (2026-12-25 형락님: "두개 꼬이면안된다"):
+//     자체 ` 토글 상태(전투=핫바 닫힘 / 일반=핫바 열림) 하나만 기준이다.
+//     - 모험 차원에서도 매 틱 LocalPlayerPatch 를 토글 상태에 직접 맞춘다(서버 패킷만 기다리지 않음).
+//       동기화 패킷은 보내지 않는다(sync=false) — 서버는 같은 mining 플래그로 독립 강제하므로 어긋날 수 없다.
+//     - Epic Fight 자체 전환 키(key.epicfight.switch_mode)는 누가 어떤 키로 지정해 둬도 상시 해제한다.
+//       모드 키로 한쪽만 바뀌는 경로를 원천 차단하고, 게임룰 경고 메시지도 뜨지 않게 한다.
+//       (canSwitchPlayerMode 게임룰은 true — false 면 전환 키를 누를 때마다 빨간 경고가 뜬다.)
 //   · 서버가 모드를 강제하면 Epic Fight 자체 동기화 패킷(SPModifyPlayerData.SetPlayerMode)으로 캐릭터 모드가 바뀐다.
 //
 // ── 로그 ────────────────────────────────────────────────────────
@@ -73,21 +78,63 @@
     } catch (e1) { return false }
   }
 
-  // 생활 월드: 클라이언트 패치를 직접 VANILLA(Mining)로 되돌린다.
-  // 이미 VANILLA 면 아무것도 하지 않는다(toVanillaMode 자체도 no-op).
-  function forceVanillaClient() {
+  // 클라이언트 패치를 자체 ` 토글 상태에 직접 맞춘다 (생활 월드 = VANILLA 고정 · 모험 차원 = 토글 따라감).
+  // sync=false — CPChangePlayerMode 패킷을 보내지 않는다. 서버는 같은 mining 플래그로
+  // ServerPlayerPatch 를 독립 강제하고 SetPlayerMode 로 동기화하므로, 양쪽이 같은 상태로 수렴한다.
+  function forceClientMode(wantEpic) {
     if (!EFC) return
     var patch = null
     try { patch = EFC.getCachedLocalPlayerPatch() } catch (e1) { patch = null }
     if (!patch) return
     var epic = false
     try { epic = !!patch.isEpicFightMode() } catch (e2) { epic = false }
-    if (!epic) return
+    if (epic === !!wantEpic) return
     try {
-      patch.toVanillaMode(true)
-      console.info(TAG + '생활 월드 — 전투 모드 강제 해제(VANILLA)')
+      if (wantEpic) patch.toEpicFightMode(false)
+      else patch.toVanillaMode(false)
+      console.info(TAG + 'Epic 모드 동기화 → ' + (wantEpic ? 'EPICFIGHT(전투)' : 'VANILLA(일반)'))
     } catch (e3) {
-      if (!errLogged) { errLogged = true; console.error(TAG + '전투 모드 강제 해제 실패: ' + e3) }
+      if (!errLogged) { errLogged = true; console.error(TAG + 'Epic 모드 동기화 실패: ' + e3) }
+    }
+  }
+
+  // Epic Fight 자체 전환 키 상시 해제 — 유저가 `·R 등 어떤 키로 지정해 둬도 풀어 버린다.
+  // 모드 키로 Epic 모드만 따로 바뀌면 자체 토글과 꼬이고, 게임룰 경고 메시지도 뜬다.
+  var SWITCH_MODE_NAME = 'key.epicfight.switch_mode'
+  var InputConstants = null
+  try { InputConstants = Java.loadClass('com.mojang.blaze3d.platform.InputConstants') } catch (eIc) { InputConstants = null }
+  var KeyMappingCls = null
+  try { KeyMappingCls = Java.loadClass('net.minecraft.client.KeyMapping') } catch (eKm) { KeyMappingCls = null }
+  function unbindSwitchModeKey() {
+    if (!InputConstants) return
+    var opts = null
+    try { opts = mc.options } catch (e0) { opts = null }
+    if (!opts || !opts.keyMappings) return
+    var unknown = null
+    try { unknown = InputConstants.UNKNOWN } catch (e1) { unknown = null }
+    if (!unknown) { try { unknown = InputConstants.getKey('key.keyboard.unknown') } catch (e2) { unknown = null } }
+    if (!unknown) return
+    for (var i = 0; i < opts.keyMappings.length; i++) {
+      var m = opts.keyMappings[i]
+      if (!m) continue
+      var name = ''
+      try { name = String(m.getName()) } catch (e3) { continue }
+      if (name !== SWITCH_MODE_NAME) continue
+      var cur = ''
+      try { cur = String(m.saveString()) } catch (e4) { cur = '' }
+      if (!cur) { try { cur = String(m.getKey().getName()) } catch (e5) { cur = '' } }
+      var cut = cur.indexOf(':')
+      if (cut >= 0) cur = cur.substring(0, cut)
+      if (cur === 'key.keyboard.unknown') return
+      try {
+        m.setKey(unknown)
+        if (KeyMappingCls) { try { KeyMappingCls.resetMapping() } catch (e6) {} }
+        try { opts.save() } catch (e7) {}
+        console.info(TAG + 'Epic 전환 키 해제: ' + cur + ' → 지정 안 함 (` 토글 하나로만 전환)')
+      } catch (e8) {
+        if (!errLogged) { errLogged = true; console.error(TAG + 'Epic 전환 키 해제 실패: ' + e8) }
+      }
+      return
     }
   }
 
@@ -96,10 +143,11 @@
     var p = null
     try { p = mc.player } catch (eP) { p = null }
     if (!p) { lastSent = ''; lastDim = ''; return }
+    if (tickN % 20 === 0) unbindSwitchModeKey()
     var dim = clientDimId()
     if (!isRrpgDim(dim)) {
       // 생활 월드: 전투 모드 강제 off + 토글 불가(켜져도 즉시 꺼짐)
-      forceVanillaClient()
+      forceClientMode(false)
       if (dim !== lastDim) {
         // 진입 직후 서버 상태도 한 번 맞춘다
         sendMining(p, true)
@@ -110,6 +158,8 @@
     }
     lastDim = dim
     var mining = hotbarModeNow()
+    // 모험 차원: 자체 ` 토글 상태(전투=핫바 닫힘 / 일반=핫바 열림)에 Epic 모드를 매 틱 직접 맞춘다
+    forceClientMode(!mining)
     var key = dim + '|' + (mining ? '1' : '0')
     var due = (tickN % RESEND_EVERY === 0)
     if (key === lastSent && !due) return

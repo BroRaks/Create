@@ -178,7 +178,7 @@ public final class Fish3DRenderer {
                     float yawW = 3.0F * Mth.sin(age * TAU * 2F / 40F);
                     float rollW = 2.5F * Mth.sin(age * TAU * 2F / 22F);
                     float lift = show.lift() * 0.10F;
-                    float dist = Mth.clamp(0.95F + worldLen * 0.45F, 1.0F, 2.8F);
+                    float dist = Mth.clamp(0.95F + worldLen * 0.55F, 1.0F, 4.8F);
                     ps.translate(0.0F, 0.42F + bob + lift + worldLen * 0.05F, -dist);
                     // 머리 위로 세워 올린 물고기(머리 위·옆면이 카메라로) · 살짝 흔들림
                     // 가로 들기: 길이축(z)→화면 가로(x), 등(+y) 위 · 배 아래(머리 쪽). 머리(−z)는 왼쪽.
@@ -191,7 +191,7 @@ public final class Fish3DRenderer {
                 } else {
                     // 손에 들고 있기 — 오른손(또는 왼손) 앞에 물고기를 머리 위로 세워 든다. 큰 물고기는 손을 앞·위로 뻗는다.
                     // 머리 위 가로 만세 들기(1인칭): 화면 위쪽 중앙, 배 아래(머리 쪽)·등 위, 길이 가로.
-                    float dist = Mth.clamp(0.95F + worldLen * 0.45F, 1.0F, 2.8F);
+                    float dist = Mth.clamp(0.95F + worldLen * 0.55F, 1.0F, 4.8F);
                     ps.translate(0.0F, 0.42F + event.getEquipProgress() * -0.6F + worldLen * 0.05F, -dist);
                     ps.mulPose(Axis.YP.rotationDegrees(90.0F));
                     ps.scale(S, S, S);

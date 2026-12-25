@@ -6,7 +6,9 @@
 //       · globalStun=false        — 바닐라 몹 Epic Fight 스턴 전역 해제
 //       · initialMode=0           — 0 = vanilla(Mining) · 1 = epicfight → 접속 시 항상 Mining
 //       · epicDrop=false          — 전투 드롭(스킬북 등) OFF
-//       · canSwitchPlayerMode=false — Epic Fight 자체 모드 전환 키 금지 (RRPG ` 토글은 RpgEpicMode_Server 가 API 로 직접)
+//       · canSwitchPlayerMode=true  — 게임룰이 false 면 모드 전환 키를 누를 때마다 빨간 경고 메시지가 뜬다(2026-12-25).
+//         전환 키 자체는 CombatAddonKeys + RpgEpicMode_Client 가 상시 해제하고, 설령 다른 경로로 바뀌어도
+//         RpgEpicMode_Server(0.5초)·Client(매 틱)가 자체 ` 토글 상태 하나로 되돌리므로 두 상태가 꼬이지 않는다.
 //   ② Weapons of Miracles 2.0.178 (wom.toml 기본값도 false/0)
 //       · spawnStrongerMobs=false       — 멀수록 몹 강화 OFF
 //       · strongerMobsDropEmeralds=false — 강한 몹 에메랄드 추가 드롭 OFF
@@ -25,7 +27,7 @@
     ['globalStun', 'false'],
     ['initialMode', '0'],
     ['epicDrop', 'false'],
-    ['canSwitchPlayerMode', 'false'],
+    ['canSwitchPlayerMode', 'true'],
     // Weapons of Miracles
     ['spawnStrongerMobs', 'false'],
     ['strongerMobsDropEmeralds', 'false'],

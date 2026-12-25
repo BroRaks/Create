@@ -28,11 +28,11 @@ import java.util.Map;
 public final class FishItems {
     public static final String NS = "kubejs";
     public static final String PREFIX = "fish_";
-    public static final float WORLD_MIN = 0.42F;   // 가시성 하한 42cm (소형어도 손에 또렷하게)
-    public static final float WORLD_MAX = 4.20F;   // 안전 상한 420cm (대형어·상어·황새치는 플레이어보다 훨씬 크게)
+    public static final float WORLD_MIN = 0.35F;   // 가시성 하한 35cm (소형어도 손에 또렷하게)
+    public static final float WORLD_MAX = 7.00F;   // 안전 상한 7.0블록 (엄청 큰 물고기는 엄청 크게 — 2026-12-25 형락님)
     public static final float DEFAULT_WORLD = 0.80F;
-    /** 2026-12-25 형락님 — cm 실측 크기를 한눈에 체감하도록 1.35배 확대 표시. */
-    public static final float DISPLAY_SCALE = 1.35F;
+    /** 2026-12-25 형락님 — 잡은 cm 에 따라 크기가 확실히 커지게 2.2배 확대 표시 (30cm→0.66블록 · 100cm→2.2블록 · 250cm→5.5블록 · 318cm 이상 상한 7.0블록). */
+    public static final float DISPLAY_SCALE = 2.2F;
 
     /** base → 모델 바운딩 {Lz(몸길이 px), Ly(높이 px)} — v5 자산 실측 (fish3d_v3_work/v5/preview/model_stats_v5.json). */
     private static final Map<String, float[]> SIZE = new HashMap<>();

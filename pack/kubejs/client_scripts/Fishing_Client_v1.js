@@ -592,9 +592,6 @@
     // 미끼 줄
     var baitTxt = m.baitName ? ('미끼 ' + m.baitName + (m.baitLeft > 0 ? ' ×' + m.baitLeft : '')) : '미끼 없음'
     drawStr(g, font, baitTxt, x + 9, y + 16, m.baitName ? C.goldHi : C.greyDk, true)
-    var boxTxt = '박스 ' + F.fmt1((sim.halfEff * 2) * 100) + '%'
-    var bw = tw(font, boxTxt)
-    drawStr(g, font, boxTxt, x + w - 8 - bw, y + 16, C.grey, true)
 
     // 가로 장력 막대 + 원형 게이지
     var barX = x + 12

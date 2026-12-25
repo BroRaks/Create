@@ -61,7 +61,11 @@
     // FDLib
     { name: 'fdlib.key.end_cutscene', defaultKey: 'key.keyboard.j' }
   ]
-  var EXPECTED = TARGETS.length + 1 + ASSIGN.length      // + dodge + attack/guard
+  // Epic Fight 자체 전환 키는 현재 키가 무엇이든 무조건 해제한다 (2026-12-25).
+  // 유저가 ` 등으로 지정해 두면 모드 키만으로 Epic 모드가 바뀌어 자체 ` 토글과 꼬이고,
+  // 게임룰 경고 메시지도 뜬다. 전환은 자체 ` 토글 하나로만 한다.
+  var FORCE_UNBIND = ['key.epicfight.switch_mode']
+  var EXPECTED = TARGETS.length + 1 + ASSIGN.length      // + dodge + attack/guard (switch_mode 는 TARGETS 에 포함)
   var MAX_TRIES = 400
 
   var mc = null
@@ -186,7 +190,12 @@
       if (!tgt) continue
       found++
       cur = baseKeyName(m)
-      if (cur !== tgt.defaultKey) continue
+      var forceUnbind = false
+      for (t = 0; t < FORCE_UNBIND.length; t++) {
+        if (FORCE_UNBIND[t] === name) { forceUnbind = true; break }
+      }
+      if (!forceUnbind && cur !== tgt.defaultKey) continue
+      if (cur === UNKNOWN_KEY_NAME) continue
       try {
         m.setKey(unknown)
         changed = true

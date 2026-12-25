@@ -16,5 +16,6 @@
     initialMode = 0
     # 에픽 드롭(스킬북 등) OFF
     epicDrop = false
-    # Epic Fight 자체 모드 전환 키 금지 (RRPG ` 토글은 KubeJS 가 API 로 직접 전환)
-    canSwitchPlayerMode = false
+    # true 여야 모드 전환 키 경고 메시지가 안 뜬다. 전환 키는 KubeJS 가 상시 해제하고,
+    # 실제 모드는 자체 ` 토글 상태 하나로 서버·클라가 강제 동기화한다 (2026-12-25)
+    canSwitchPlayerMode = true

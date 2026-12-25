@@ -17,8 +17,9 @@
 //     서버는 RRPG 차원일 때만 그 값을 반영하고, 생활 월드에서는 무시하고 항상 VANILLA 로 강제한다.
 //   · 모드 전환은 Epic Fight API 를 직접 호출한다 — ServerPlayerPatch.toEpicFightMode(true) / toVanillaMode(true)
 //     (true = 추적 중인 플레이어 + 본인에게 SPModifyPlayerData.SetPlayerMode 동기화 패킷 전송).
-//   · Epic Fight 의 자체 전환 키(R)는 options.txt + CombatAddonKeys_Client 로 끈 상태이고
-//     gamerule canSwitchPlayerMode=false 도 함께 걸려 있다(CombatAddonRuleBlock).
+//   · Epic Fight 의 자체 전환 키는 CombatAddonKeys_Client + RpgEpicMode_Client 가 상시 해제한다.
+//     gamerule canSwitchPlayerMode=true (false 면 전환 키 경고 메시지가 뜬다 · CombatAddonRuleBlock).
+//     설령 다른 경로로 Epic 모드만 바뀌어도 0.5초 틱 동기화가 자체 ` 토글 상태로 되돌린다 — 단일 상태 원칙.
 //
 // ── 로그 ────────────────────────────────────────────────────────
 //   logs/kubejs/server.log → [RpgEpicMode] 로 시작하는 줄
@@ -77,9 +78,16 @@
     try { return String(patch.getPlayerMode()) === 'EPICFIGHT' } catch (e2) {}
     return false
   }
+  var patchNullLogged = false
   function forceMode(p, wantEpic, why) {
     var patch = patchOf(p)
-    if (!patch) return
+    if (!patch) {
+      if (!patchNullLogged) {
+        patchNullLogged = true
+        console.error(TAG + ' ServerPlayerPatch 를 얻지 못해 모드 강제를 못 합니다 (Epic Fight 연동 점검 필요)')
+      }
+      return
+    }
     var cur = isEpicMode(patch)
     if (wantEpic === cur) return
     try {
