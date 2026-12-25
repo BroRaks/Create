@@ -1,5 +1,5 @@
 // kubejs/server_scripts/CombatAddonDropBlock_Server_v1.js
-// 🚫 새 전투 애드온 아이템 사망 드롭 차단 — 모든 몹 사망 드롭에서 epicfight:/wom:/sword_soaring:/invincible:/cinematiccataclysm:/fdlib: 아이템 제거
+// 🚫 새 전투 애드온 아이템 사망 드롭 차단 — 모든 몹 사망 드롭에서 epicfight:/wom:/womplus:/sword_soaring:/invincible:/cinematiccataclysm:/fdlib: 아이템 제거
 //
 // ── 왜 필요한가 ─────────────────────────────────────────────────
 //   형락님 지시(2026-12-25): "생활에서 구조물추가나 자연으로 무기 얻거나 조합으로 만들거나 할수없게막고 JEI도 막고"
@@ -24,6 +24,7 @@
   var BLOCK_NS = {
     'epicfight:': true,
     'wom:': true,
+    'womplus:': true,
     'sword_soaring:': true,
     'invincible:': true,
     'cinematiccataclysm:': true,
@@ -120,5 +121,5 @@
     console.error(TAG + ' LivingDropsEvent 등록 실패: ' + eReg)
   }
 
-  console.info(TAG + ' 로드 완료 — 몹 사망 드롭에서 epicfight/wom/sword_soaring/invincible/cinematiccataclysm/fdlib 아이템 제거 (다른 아이템·플레이어 드롭 무간섭)')
+  console.info(TAG + ' 로드 완료 — 몹 사망 드롭에서 epicfight/wom/womplus/sword_soaring/invincible/cinematiccataclysm/fdlib 아이템 제거 (다른 아이템·플레이어 드롭 무간섭)')
 })()

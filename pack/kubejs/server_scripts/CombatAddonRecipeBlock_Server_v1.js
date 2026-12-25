@@ -1,5 +1,5 @@
 // kubejs/server_scripts/CombatAddonRecipeBlock_Server_v1.js
-// 🚫 새 전투 애드온(Epic Fight · Weapons of Miracles · Sword Soaring · Invincible Lib · Cinematic Cataclysm · FDLib)
+// 🚫 새 전투 애드온(Epic Fight · Weapons of Miracles · WoM Expansion(womplus · 아이템/레시피 없음 — 안전망) · Sword Soaring · Invincible Lib · Cinematic Cataclysm · FDLib)
 //    조합법 전면 제거 — 생활 월드에서 이 모드들의 무기·장비·아이템을 조합/대장장이/제련으로 만들 수 없게 한다
 //
 // ── 왜 필요한가 ─────────────────────────────────────────────────
@@ -20,9 +20,9 @@
 //   logs/kubejs/server.log → [CombatAddonRecipeBlock] 으로 시작하는 줄
 (() => {
   var TAG = '[CombatAddonRecipeBlock]'
-  var MODS = ['epicfight', 'wom', 'sword_soaring', 'invincible', 'cinematiccataclysm', 'fdlib']
+  var MODS = ['epicfight', 'wom', 'womplus', 'sword_soaring', 'invincible', 'cinematiccataclysm', 'fdlib']
   // KubeJS remove 필터의 output 정규식 — 결과 아이디가 어느 네임스페이스에 속하든 잡는다.
-  var OUTPUT_REGEX = /(epicfight|wom|sword_soaring|invincible|cinematiccataclysm|fdlib):/
+  var OUTPUT_REGEX = /(epicfight|womplus|wom|sword_soaring|invincible|cinematiccataclysm|fdlib):/
 
   try {
     ServerEvents.recipes(function (event) {
