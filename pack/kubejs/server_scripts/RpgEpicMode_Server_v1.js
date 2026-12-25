@@ -168,5 +168,48 @@
     console.error(TAG + ' PlayerEvents.tick 등록 실패: ' + eRegT)
   }
 
-  console.info(TAG + ' 로드 완료 — 생활 월드 Epic Fight Mining 고정 · RRPG ` 토글 연동 (일반= Mining / 전투= Battle)')
+  // ── 모험 차원 비전투 모드 공격 차단 (2026-12-25 형락님: "모험차원에서는 전투모드아니면 안때려지게해") ──
+  //   · RRPG·보스 차원에서 일반 모드(핫바 열림 · mining=1)인 플레이어가 준 피해는 전부 0으로 만든다.
+  //     근접·활·스킬 등 공격자=플레이어인 피해 전부 (LivingDamageEvent$Pre HIGHEST — 치명타 굴림 LOW보다 먼저).
+  //   · 전투 모드(mining=0)에서는 그대로, 생활 월드는 이 검사를 타지 않아 바닐라 그대로다.
+  //   · 클라이언트 스윙 모션은 보일 수 있지만 피해는 서버에서 0이라 우회 불가.
+  function isPlayerLike(x) {
+    if (!x || typeof x === 'boolean') return false
+    try { if (x.player === true) return true } catch (e1) {}
+    try { if (x.inventory) return true } catch (e2) {}
+    return false
+  }
+  function attackerOf(source) {
+    if (!source) return null
+    var a = null
+    try { a = source.getEntity() } catch (e0) {}
+    if (a && isPlayerLike(a)) return a
+    try { a = source.getDirectEntity() } catch (e1) {}
+    if (a && isPlayerLike(a)) return a
+    return null
+  }
+  try {
+    if (typeof NativeEvents !== 'undefined' && NativeEvents && typeof NativeEvents.onEvent === 'function') {
+      NativeEvents.onEvent('HIGHEST', 'net.neoforged.neoforge.event.entity.living.LivingDamageEvent$Pre', function (event) {
+        try {
+          var target = null
+          try { target = event.getEntity() } catch (e0) {}
+          if (!target) return
+          if (!isRrpgDim(playerDimId(target))) return
+          var source = null
+          try { source = event.getSource() } catch (e1) {}
+          var attacker = attackerOf(source)
+          if (!attacker || attacker === target) return
+          if (!miningFlag(attacker)) return   // 전투 모드면 그대로
+          try { event.setNewDamage(0) } catch (e2) {
+            try { event.setDamage(0) } catch (e3) {}
+          }
+        } catch (eMain) {}
+      })
+    }
+  } catch (eRegD) {
+    console.error(TAG + ' LivingDamageEvent$Pre 등록 실패: ' + eRegD)
+  }
+
+  console.info(TAG + ' 로드 완료 — 생활 월드 Epic Fight Mining 고정 · RRPG ` 토글 연동 (일반= Mining / 전투= Battle) · 비전투 모드 공격 차단')
 })()
