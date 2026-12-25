@@ -216,6 +216,9 @@
     mg.roundStartAt = now + mg.introMs
     mg.lastSimAt = mg.roundStartAt
     mg.roundActive = true
+    // 라운드 시작 시 입력 상태 초기화 — 낚아올리는 클릭의 누름이 남아
+    // 입력 없이 커서가 오른쪽으로 가는 것을 막는다 (2026-12-25 버그 수정)
+    mg.hold = false
     mg.lastHoldSent = ''
     mg.lastInputAt = 0
     if (now > mg.flashUntil) { mg.flashKind = ''; mg.flashText = '' }
@@ -388,6 +391,29 @@
     })
   } catch (eScr) { logOnce('screen_reg', eScr) }
 
+  // 실제 물리 입력 상태 폴링 (2026-12-25 버그 수정)
+  //   누름/뗌 이벤트만 믿으면 뗌 이벤트를 놓쳤을 때 hold 가 true 로 남아
+  //   입력 없이 커서가 오른쪽으로 계속 간다. 매 틱 GLFW 로 실제 상태를 읽어 맞춘다.
+  var GLFW = null
+  try { GLFW = Java.loadClass('org.lwjgl.glfw.GLFW') } catch (eGlfw) { GLFW = null }
+  function windowHandle() {
+    try { return mc.window.window } catch (e1) {}
+    try { return mc.getWindow().getWindow() } catch (e2) {}
+    try { return mc.window.getWindow() } catch (e3) {}
+    return 0
+  }
+  function pollHold() {
+    if (!GLFW) return null
+    var win = windowHandle()
+    if (!win) return null
+    try {
+      if (GLFW.glfwGetMouseButton(win, 0) === 1) return true   // 좌클릭
+      if (GLFW.glfwGetMouseButton(win, 1) === 1) return true   // 우클릭
+      if (GLFW.glfwGetKey(win, 32) === 1) return true          // Space
+      return false
+    } catch (e1) { return null }
+  }
+
   // 클라이언트 틱 — 로컬 물리 적분 · 화면 열림 · 정리
   try {
     if (ClientEvents.tick) {
@@ -404,6 +430,9 @@
           if (!mg || !mg.roundActive || !mg.sim || !mg.params) return
           if (now > mg.roundStartAt + mg.params.timeLimit + 6000) { mg = null; return }
           if (now < mg.roundStartAt) return
+          // 물리 입력 상태로 hold 보정 (뗌 이벤트 유실 시 자동 오른쪽 이동 방지)
+          var polled = pollHold()
+          if (polled !== null) mg.hold = polled
           var dt = (now - mg.lastSimAt) / 1000
           mg.lastSimAt = now
           if (dt < 0) dt = 0

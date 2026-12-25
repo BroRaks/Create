@@ -233,7 +233,7 @@ key_simulated.keyinfo.scroll_up:key.keyboard.unknown
 key_simulated.keyinfo.scroll_down:key.keyboard.unknown
 key_railways.keyinfo.bogey_menu:key.keyboard.left.alt
 key_railways.keyinfo.cycle_menu:key.keyboard.left.alt
-key_key.carry.desc:key.keyboard.unknown
+key_key.carry.desc:key.keyboard.left.shift
 key_key.better_modlist.open_menu:key.keyboard.unknown
 key_key.kubejs.kubedex:key.keyboard.unknown
 key_keyinfo.copycats.fill_copycat:key.keyboard.left.alt

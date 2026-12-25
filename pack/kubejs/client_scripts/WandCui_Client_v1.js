@@ -10,6 +10,12 @@
 // 건드리지 않으므로, 재접속하면 파일에 저장된 원래 값으로 돌아간다.
 // 손 상태가 바뀔 때만 적용하므로, 토글 키로 수동으로 켜고 끄면
 // 다음에 도끼를 들거나 놓을 때까지 그 상태가 유지된다.
+//
+// 거리 표시(distance display)는 off 고정 (2026-12-25 형락님: "distance display off로 고정시켜줘").
+//   pack 기본값은 distance.enable=false 지만 preserve+first-run 이라 기존 유저 파일에는 닿지 않고,
+//   F8 토글로 켜진 값이 파일에 저장되면 게임 켤 때마다 다시 켜진다.
+//   그래서 매 틱 cfg.distance.enable 을 false 로 되돌린다(F8 로 켜도 즉시 꺼짐 = 고정).
+//   설정 파일을 매 패치 덮어쓰는 방식과 달리 색상·청크 모드 등 다른 CUI 설정은 보존된다.
 (() => {
   var ITEM = 'minecraft:wooden_axe'
   var mc = null
@@ -38,10 +44,16 @@
   ClientEvents.tick(event => {
     try {
       if (!mc.player) { applied = null; return }
+      var cfg = Cui.config()
+      if (!cfg) return
+      // 거리 표시 off 고정 — 켜져 있으면 즉시 끈다
+      if (cfg.distance && cfg.distance.enable) {
+        cfg.distance.enable = JBoolean.valueOf(false)
+        try { Cui.refreshScene() } catch (eR) {}
+      }
       var want = holdingAxe()
       if (want === applied) return
-      var cfg = Cui.config()
-      if (!cfg || !cfg.cui) return
+      if (!cfg.cui) return
       cfg.cui.enable = JBoolean.valueOf(want)
       Cui.refreshScene()
       applied = want

@@ -7,7 +7,13 @@
 //       전투 모드(핫바 닫힘 · vanillaHotbarMode = false) → mining = 0 → 서버가 Epic Fight EPICFIGHT(Battle) 로 전환
 //     이 바뀔 때마다(그리고 차원이 바뀔 때·접속 직후) rpg:epic_mode { mining: 0|1 } 를 서버로 보낸다.
 //   · 5초마다 같은 값을 한 번 더 보내 안전하게 맞춘다(서버 RpgEpicMode_Server 가 차원·생존을 다시 검증).
-//   · 생활 월드(overworld · nether · end 등)에서는 아무것도 하지 않는다 — 서버가 항상 Mining(VANILLA) 고정.
+//   · 생활 월드(overworld · nether · end 등)에서는 전투 모드를 쓸 수 없다 (2026-12-25 형락님 확정:
+//     "Epic Fight 전투 모드는 모험월드에서만 작동하게해" · "생활월드에서는 못건들게").
+//     - 서버 강제(RpgEpicMode_Server)에 더해 클라이언트에서도 LocalPlayerPatch 를 직접 VANILLA 로 되돌린다.
+//       서버 동기화만으로는 접속 직후 시야가 전투 모드(다리쪽)로 남는 경우가 있어 이중으로 막는다.
+//     - 전환 키(R)는 options/CombatAddonKeys 로 지정 안 함 + canSwitchPlayerMode=false 이고,
+//       설령 켜져도 생활 월드에서는 매 틱 검사로 즉시 꺼지므로 토글이 동작하지 않는다.
+//     - 생활 월드 진입 시 mining=1 패킷을 한 번 보내 서버 상태도 즉시 맞춘다.
 //   · 서버가 모드를 강제하면 Epic Fight 자체 동기화 패킷(SPModifyPlayerData.SetPlayerMode)으로 캐릭터 모드가 바뀐다.
 //
 // ── 로그 ────────────────────────────────────────────────────────
@@ -26,8 +32,12 @@
     return
   }
 
+  var EFC = null
+  try { EFC = Java.loadClass('yesman.epicfight.world.capabilities.EpicFightCapabilities') } catch (eEfc) { EFC = null }
+
   var tickN = 0
   var lastSent = ''
+  var lastDim = ''
   var failTick = -1
   var errLogged = false
 
@@ -63,16 +73,42 @@
     } catch (e1) { return false }
   }
 
+  // 생활 월드: 클라이언트 패치를 직접 VANILLA(Mining)로 되돌린다.
+  // 이미 VANILLA 면 아무것도 하지 않는다(toVanillaMode 자체도 no-op).
+  function forceVanillaClient() {
+    if (!EFC) return
+    var patch = null
+    try { patch = EFC.getCachedLocalPlayerPatch() } catch (e1) { patch = null }
+    if (!patch) return
+    var epic = false
+    try { epic = !!patch.isEpicFightMode() } catch (e2) { epic = false }
+    if (!epic) return
+    try {
+      patch.toVanillaMode(true)
+      console.info(TAG + '생활 월드 — 전투 모드 강제 해제(VANILLA)')
+    } catch (e3) {
+      if (!errLogged) { errLogged = true; console.error(TAG + '전투 모드 강제 해제 실패: ' + e3) }
+    }
+  }
+
   function onTick() {
     tickN++
     var p = null
     try { p = mc.player } catch (eP) { p = null }
-    if (!p) { lastSent = ''; return }
+    if (!p) { lastSent = ''; lastDim = ''; return }
     var dim = clientDimId()
     if (!isRrpgDim(dim)) {
-      if (lastSent !== '') lastSent = ''
+      // 생활 월드: 전투 모드 강제 off + 토글 불가(켜져도 즉시 꺼짐)
+      forceVanillaClient()
+      if (dim !== lastDim) {
+        // 진입 직후 서버 상태도 한 번 맞춘다
+        sendMining(p, true)
+        lastSent = ''
+      }
+      lastDim = dim
       return
     }
+    lastDim = dim
     var mining = hotbarModeNow()
     var key = dim + '|' + (mining ? '1' : '0')
     var due = (tickN % RESEND_EVERY === 0)
