@@ -51,6 +51,14 @@
 // ── 나뭇잎 ─────────────────────────────────────────────────────
 //   모든 *_leaves 블록은 rrpgState() 가 자동으로 persistent=true 상태로 바꿔 배치한다 — 시간이 지나도 사라지지 않는다.
 //
+// ── 거목 개편 (2026-12-26 지시 · 모험 차원만, 생활 월드 무관) ──
+//   · 몹이 나무 아래 스폰해 낮은 잎·가지에 끼여 죽는 일이 있어, 모험 차원 나무를 전부 거목으로 바꾼다.
+//     잎은 지표에서 4칸을 비우고 그 위(지표+5)부터만 자란다 — 일반 나무 줄기 8~10칸·수관 반경 3~4,
+//     2×2 거목 줄기 10~13칸·수관 반경 5~6, 가문비·고목·거대 버섯·늪지 버드나무도 같은 하한을 지킨다.
+//   · 이미 생성된 섬은 전체 재생성 없이 부팅 때 1회 개조 작업(rrpgTreeRetrofitTick, 표식 rrpg_big_trees_v1)이
+//     기존 나무를 찾아 낮은 잎을 걷고 줄기를 올려 거목 수관을 다시 얹는다 (틱 예산 분할 · 멱등).
+//   · 스폰 자리 검증 강화는 RRPG_MobSpawner/MeadowMushroomSpawn 쪽 — 3×3 발자국·머리 위 4칸·낮은 잎/원목 인접 금지.
+//
 // ── 명령어 (대소문자 모두 등록) ───────────────────────────────
 //   /RRPG, /rrpg, /모험차원  -> RRPG 차원 안전구역 섬 「모험가 마을」 중앙 광장(-1000,540)으로 이동 (떠나기 전 위치 기억)
 //   /생활월드                -> 떠나기 전 위치로 복귀 (기록이 없으면 오버월드 지표면)
@@ -95,6 +103,7 @@ var RRPG_LEGACY4_BUILT_KEY = 'rrpg_built_v4'
 var RRPG_LEGACY3_BUILT_KEY = 'rrpg_built_v3'
 var RRPG_GRAVITY_REPAIR_KEY = 'rrpg_gravity_repair_v1'
 var RRPG_DECOR_KEY = 'rrpg_decor_v2'
+var RRPG_TREE_KEY = 'rrpg_big_trees_v1'   // 기존 섬 거목 개조 1회 완료 표식 (2026-12-26)
 // 산개 장식(나무·바위·테마 소품) 목표 — [안전지대, 초원, 숲, 어두운 숲, 늪지]
 var RRPG_SCATTER_TARGETS = [0, 180, 1400, 1600, 900]
 // 풀·꽃·버섯 목표
@@ -185,6 +194,8 @@ var RRPG_JOB = null
 var RRPG_REPAIR = null
 // 기존 섬 숲 밀도·테마 장식 1회 보강 작업 상태 (null 이면 보강 중 아님)
 var RRPG_DECOR = null
+// 기존 섬 거목 개조 1회 작업 상태 (null 이면 개조 중 아님)
+var RRPG_TREE_RETRO = null
 // 2026-12-20 지시 — 기존 20ms/3,200블록의 2배속(40ms/6,400블록). 생성 시간이 절반으로 줄어든다.
 //   · 1틱 목표 50ms 중 40ms를 생성에 쓰므로 생성 중에는 TPS가 떨어질 수 있다(워치독 60초와는 무관).
 //   · fill 명령 1회 한도 32,768블록(rrpgFullClearCmds)·forceload 238청크(≤256) 한도는 그대로 지킨다.
@@ -780,30 +791,38 @@ function rrpgLeafLayer(level, cx, cz, y, radius, leafId, mode, holeRate) {
   }
 }
 
+// 거목 공통 — 줄기는 최소 8칸, 잎은 지표+5 아래로 내려오지 않는다 (2026-12-26)
+function rrpgGiantTrunkH(trunkH, minH) {
+  var t = Math.floor(trunkH || 0) + 4
+  return t < minH ? minH : t
+}
 function rrpgTreeSmallOak(level, x, z, h, trunkH) {
-  var topY = h + trunkH
+  var topY = h + rrpgGiantTrunkH(trunkH, 8)
   rrpgTrunkColumn(level, x, z, h, topY, 'minecraft:oak_log')
-  rrpgLeafLayer(level, x, z, topY - 1, 2, 'minecraft:oak_leaves', 'round', 0.12)
-  rrpgLeafLayer(level, x, z, topY, 2, 'minecraft:oak_leaves', 'round', 0.10)
-  rrpgLeafLayer(level, x, z, topY + 1, 1, 'minecraft:oak_leaves', 'cross', 0)
+  rrpgLeafLayer(level, x, z, topY - 2, 3, 'minecraft:oak_leaves', 'round', 0.14)
+  rrpgLeafLayer(level, x, z, topY - 1, 4, 'minecraft:oak_leaves', 'round', 0.12)
+  rrpgLeafLayer(level, x, z, topY, 3, 'minecraft:oak_leaves', 'round', 0.10)
+  rrpgLeafLayer(level, x, z, topY + 1, 2, 'minecraft:oak_leaves', 'round', 0.08)
   rrpgPlaceId(level, x, topY + 2, z, 'minecraft:oak_leaves')
 }
 
 function rrpgTreeBirch(level, x, z, h, trunkH) {
-  var topY = h + trunkH
+  var topY = h + rrpgGiantTrunkH(trunkH, 9)
   rrpgTrunkColumn(level, x, z, h, topY, 'minecraft:birch_log')
-  rrpgLeafLayer(level, x, z, topY - 1, 2, 'minecraft:birch_leaves', 'round', 0.15)
-  rrpgLeafLayer(level, x, z, topY, 2, 'minecraft:birch_leaves', 'round', 0.12)
-  rrpgLeafLayer(level, x, z, topY + 1, 1, 'minecraft:birch_leaves', 'cross', 0)
+  rrpgLeafLayer(level, x, z, topY - 2, 3, 'minecraft:birch_leaves', 'round', 0.16)
+  rrpgLeafLayer(level, x, z, topY - 1, 3, 'minecraft:birch_leaves', 'round', 0.13)
+  rrpgLeafLayer(level, x, z, topY, 3, 'minecraft:birch_leaves', 'round', 0.11)
+  rrpgLeafLayer(level, x, z, topY + 1, 2, 'minecraft:birch_leaves', 'round', 0.08)
   rrpgPlaceId(level, x, topY + 2, z, 'minecraft:birch_leaves')
 }
 
 function rrpgTreeCherry(level, x, z, h, trunkH) {
-  var topY = h + trunkH
+  var topY = h + rrpgGiantTrunkH(trunkH, 8)
   rrpgTrunkColumn(level, x, z, h, topY, 'minecraft:cherry_log')
-  rrpgLeafLayer(level, x, z, topY - 1, 2, 'minecraft:cherry_leaves', 'round', 0.16)
-  rrpgLeafLayer(level, x, z, topY, 2, 'minecraft:cherry_leaves', 'round', 0.12)
-  rrpgLeafLayer(level, x, z, topY + 1, 1, 'minecraft:cherry_leaves', 'cross', 0)
+  rrpgLeafLayer(level, x, z, topY - 2, 4, 'minecraft:cherry_leaves', 'round', 0.18)
+  rrpgLeafLayer(level, x, z, topY - 1, 4, 'minecraft:cherry_leaves', 'round', 0.14)
+  rrpgLeafLayer(level, x, z, topY, 3, 'minecraft:cherry_leaves', 'round', 0.12)
+  rrpgLeafLayer(level, x, z, topY + 1, 2, 'minecraft:cherry_leaves', 'round', 0.08)
   rrpgPlaceId(level, x, topY + 2, z, 'minecraft:cherry_leaves')
   if (rrpgHash2(x + 3, z + 7) < 0.5) rrpgPlaceId(level, x + 1, topY + 2, z, 'minecraft:cherry_leaves')
 }
@@ -819,19 +838,19 @@ function rrpgBigTree(level, x, z, h, trunkH, logId, leafId) {
   var h3 = rrpgHeightAt(x, z + 1)
   var h4 = rrpgHeightAt(x + 1, z + 1)
   var baseY = Math.max(Math.max(h1, h2), Math.max(h3, h4))
-  var topY = baseY + trunkH
+  var topY = baseY + rrpgGiantTrunkH(trunkH, 10)
   rrpgTrunkColumn(level, x, z, h1, topY, logId)
   rrpgTrunkColumn(level, x + 1, z, h2, topY, logId)
   rrpgTrunkColumn(level, x, z + 1, h3, topY, logId)
   rrpgTrunkColumn(level, x + 1, z + 1, h4, topY, logId)
-  if (rrpgHeightAt(x - 1, z) >= 64) rrpgPlaceId(level, x - 1, rrpgHeightAt(x - 1, z) + 1, z, logId)
-  if (rrpgHeightAt(x + 1, z + 2) >= 64) rrpgPlaceId(level, x + 1, rrpgHeightAt(x + 1, z + 2) + 1, z + 2, logId)
-  rrpgBigOakLayer(level, x, z, topY - 2, topY, 4, leafId, 0.15)
-  rrpgBigOakLayer(level, x, z, topY - 1, topY, 4, leafId, 0.12)
-  rrpgBigOakLayer(level, x, z, topY, topY, 4, leafId, 0.10)
-  rrpgBigOakLayer(level, x, z, topY + 1, topY, 3, leafId, 0.12)
-  rrpgBigOakLayer(level, x, z, topY + 2, topY, 2, leafId, 0.10)
-  rrpgBigOakLayer(level, x, z, topY + 3, topY, 1, leafId, 0)
+  // 뿌리 돌출은 지표+1 원목이라 몹이 끼는 높이라 제거 (2026-12-26 거목 개편)
+  rrpgBigOakLayer(level, x, z, topY - 3, topY, 5, leafId, 0.16)
+  rrpgBigOakLayer(level, x, z, topY - 2, topY, 6, leafId, 0.14)
+  rrpgBigOakLayer(level, x, z, topY - 1, topY, 6, leafId, 0.12)
+  rrpgBigOakLayer(level, x, z, topY, topY, 5, leafId, 0.10)
+  rrpgBigOakLayer(level, x, z, topY + 1, topY, 4, leafId, 0.12)
+  rrpgBigOakLayer(level, x, z, topY + 2, topY, 3, leafId, 0.10)
+  rrpgBigOakLayer(level, x, z, topY + 3, topY, 2, leafId, 0)
   rrpgPlaceId(level, x, topY + 4, z, leafId)
 }
 
@@ -843,7 +862,7 @@ function rrpgBigOakLayer(level, x, z, y, topY, radius, leafId, holeRate) {
       if (dx * dx + dz * dz > radius * radius + 1) continue
       var adx = dx < 0 ? -dx : (dx > 1 ? dx - 1 : 0)
       var adz = dz < 0 ? -dz : (dz > 1 ? dz - 1 : 0)
-      if (adx + adz + dy > 6) continue
+      if (adx + adz + dy > 8) continue
       if (holeRate > 0 && rrpgHash3(x + dx, y, z + dz) < holeRate) continue
       rrpgPlaceId(level, x + dx, y, z + dz, leafId)
     }
@@ -851,19 +870,21 @@ function rrpgBigOakLayer(level, x, z, y, topY, radius, leafId, holeRate) {
 }
 
 function rrpgTreeSpruce(level, x, z, h, trunkH) {
-  var topY = h + trunkH
+  // 가문비도 잎은 지표+5 위부터 — 원뿔 수관은 줄기 위쪽 6층만 (2026-12-26)
+  var topY = h + rrpgGiantTrunkH(trunkH, 10)
   rrpgTrunkColumn(level, x, z, h, topY, 'minecraft:spruce_log')
   rrpgPlaceId(level, x, topY + 1, z, 'minecraft:spruce_leaves')
   rrpgLeafLayer(level, x, z, topY, 1, 'minecraft:spruce_leaves', 'cross', 0)
-  rrpgLeafLayer(level, x, z, topY - 1, 1, 'minecraft:spruce_leaves', 'cross', 0)
-  rrpgLeafLayer(level, x, z, topY - 2, 2, 'minecraft:spruce_leaves', 'sum', 0.08)
-  rrpgLeafLayer(level, x, z, topY - 3, 1, 'minecraft:spruce_leaves', 'cross', 0)
+  rrpgLeafLayer(level, x, z, topY - 1, 2, 'minecraft:spruce_leaves', 'sum', 0.06)
+  rrpgLeafLayer(level, x, z, topY - 2, 1, 'minecraft:spruce_leaves', 'cross', 0)
+  rrpgLeafLayer(level, x, z, topY - 3, 3, 'minecraft:spruce_leaves', 'sum', 0.08)
   rrpgLeafLayer(level, x, z, topY - 4, 2, 'minecraft:spruce_leaves', 'sum', 0.05)
-  rrpgLeafLayer(level, x, z, topY - 5, 1, 'minecraft:spruce_leaves', 'sum', 0)
+  rrpgLeafLayer(level, x, z, topY - 5, 3, 'minecraft:spruce_leaves', 'sum', 0.05)
 }
 
 function rrpgTreeDead(level, x, z, h, trunkH) {
-  var topY = h + trunkH
+  // 고목 가지도 지표+5 위에서만 — 낮은 가지에 몹이 끼지 않게 (2026-12-26)
+  var topY = h + rrpgGiantTrunkH(trunkH, 8)
   rrpgTrunkColumn(level, x, z, h, topY, 'minecraft:spruce_log')
   rrpgPlace(level, x + 1, topY - 1, z, 'minecraft:spruce_log[axis=x]')
   if (rrpgHash2(x + 5, z + 3) < 0.7) rrpgPlace(level, x + 2, topY - 1, z, 'minecraft:spruce_log[axis=x]')
@@ -1147,15 +1168,15 @@ function rrpgBuildMeadowWindmill(level, cx, cz) {
 function rrpgGiantMushroom(level, x, z, capId, stemId, stemH) {
   var h = rrpgHeightAt(x, z)
   if (h < 64) return false
-  var topY = h + stemH
+  var topY = h + rrpgGiantTrunkH(stemH, 8)
   var y, dx, dz, d2, i
   for (y = h + 1; y <= topY; y++) rrpgPlaceId(level, x, y, z, stemId)
-  for (dx = -2; dx <= 2; dx++) {
-    for (dz = -2; dz <= 2; dz++) {
+  for (dx = -3; dx <= 3; dx++) {
+    for (dz = -3; dz <= 3; dz++) {
       d2 = dx * dx + dz * dz
-      if (d2 > 5 || (dx === 0 && dz === 0)) continue
+      if (d2 > 10 || (dx === 0 && dz === 0)) continue
       rrpgPlaceId(level, x + dx, topY, z + dz, capId)
-      if (d2 <= 2) rrpgPlaceId(level, x + dx, topY - 1, z + dz, capId)
+      if (d2 <= 5) rrpgPlaceId(level, x + dx, topY - 1, z + dz, capId)
     }
   }
   rrpgPlaceId(level, x, topY + 1, z, capId)
@@ -1578,6 +1599,11 @@ function rrpgRepairTick(server) {
   var decorDone = false
   try { decorDone = String(server.persistentData.getString(RRPG_DECOR_KEY) || '') === '1' } catch (eD) {}
   if (!decorDone) rrpgStartDecorTopUp(server)
+  else {
+    var treeDone = false
+    try { treeDone = String(server.persistentData.getString(RRPG_TREE_KEY) || '') === '1' } catch (eT) {}
+    if (!treeDone) rrpgStartTreeRetrofit(server)
+  }
 }
 
 // ── 기존 섬 숲 밀도·테마 장식 1회 보강 ───────────────────────
@@ -1629,6 +1655,174 @@ function rrpgDecorTick(server) {
   try { server.persistentData.putString(RRPG_DECOR_KEY, '1') } catch (eS) {}
   console.info('[RRPG] 숲 밀도·지형 장식 보강 완료 — ' + (Date.now() - job.startedAt) + 'ms')
   RRPG_DECOR = null
+  var treeDone = false
+  try { treeDone = String(server.persistentData.getString(RRPG_TREE_KEY) || '') === '1' } catch (eT) {}
+  if (!treeDone) rrpgStartTreeRetrofit(server)
+}
+
+
+// ── 기존 섬 거목 개조 1회 (2026-12-26 · 재생성 아님) ─────────────
+// 이미 생성된 시작 섬의 나무를 찾아 낮은 잎(지표+4 이하)을 걷고 줄기를 올려
+// 거목 수관을 다시 얹는다. 전체 재생성은 하지 않으므로 지형·구조물·플레이어 기록은 그대로다.
+// 중간에 서버가 꺼지면 표식이 없어 다음 부팅 때 처음부터 다시 훑는다 — 이미 개조된 나무는
+// 같은 높이·수관으로 다시 만들어지는 멱등 처리라 중복 개조해도 모양이 변하지 않는다.
+var RRPG_RETRO_LOGS = {
+  'minecraft:oak_log': 'minecraft:oak_leaves',
+  'minecraft:birch_log': 'minecraft:birch_leaves',
+  'minecraft:cherry_log': 'minecraft:cherry_leaves',
+  'minecraft:spruce_log': 'minecraft:spruce_leaves',
+  'minecraft:dark_oak_log': 'minecraft:dark_oak_leaves'
+}
+function rrpgRetroBaseAt(level, x, z, logId) {
+  var h = rrpgHeightAt(x, z)
+  if (h < 64) return false
+  return rrpgBlockIdAt(level, x, h + 1, z) === logId &&
+    rrpgBlockIdAt(level, x, h + 2, z) === logId &&
+    rrpgBlockIdAt(level, x, h + 3, z) === logId
+}
+function rrpgRetroClearLow(level, cx, cz, h, radius) {
+  var dx, dz, y, id
+  for (dx = -radius; dx <= radius; dx++) {
+    for (dz = -radius; dz <= radius; dz++) {
+      for (y = h + 1; y <= h + 4; y++) {
+        id = rrpgBlockIdAt(level, cx + dx, y, cz + dz)
+        if (id && (id.indexOf('_leaves') >= 0 || id.indexOf('cave_vines') >= 0 || id === 'minecraft:vine')) {
+          rrpgPlaceId(level, cx + dx, y, cz + dz, 'minecraft:air')
+        }
+      }
+    }
+  }
+}
+function rrpgRetroColumnFree(level, x, z, h, topY, logId) {
+  for (var y = h + 1; y <= topY; y++) {
+    var id = rrpgBlockIdAt(level, x, y, z)
+    if (!id) return false
+    if (id === 'minecraft:air' || id === 'minecraft:cave_air' || id === logId) continue
+    if (id.indexOf('_leaves') >= 0) continue
+    return false
+  }
+  return true
+}
+function rrpgRetrofitTreeAt(level, x, z) {
+  var w = RRPG_W
+  if (!w || !w.insideIsland(rrpgStarterIsland(), x, z)) return false
+  var zone = w.starterZoneOf ? w.starterZoneOf(x, z) : 0
+  if (zone < 1 || zone > 4) return false
+  var h = rrpgHeightAt(x, z)
+  if (h < 64) return false
+  if (w.starterRoadDistance(x, z) <= 2.6) return false
+  if (w.starterStreamDistance(x, z) <= 3.4) return false
+  if (w.starterPondE(x, z) <= 1.32) return false
+  if (rrpgInCampCell(x, z)) return false
+  var dxv = x - RRPG_VILLAGE_X, dzv = z - RRPG_VILLAGE_Z
+  if (dxv * dxv + dzv * dzv <= 46 * 46) return false
+  if (!rrpgReservedFree(x, z, 0)) return false
+  var surf = rrpgBlockIdAt(level, x, h, z)
+  if (surf !== 'minecraft:grass_block' && surf !== 'minecraft:moss_block' &&
+      surf !== 'minecraft:podzol' && surf !== 'minecraft:mycelium') return false
+  var baseId = rrpgBlockIdAt(level, x, h + 1, z)
+  var hash = rrpgHash2(x * 3 + 17, z * 5 - 11)
+  var dx, dz, y, id
+  // 거대 버섯 — 줄기를 올려 갓이 지표+5 위에서만 퍼지게
+  if (baseId === 'minecraft:mushroom_stem') {
+    if (!rrpgRetroBaseAt(level, x, z, baseId)) return false
+    var capId = 'minecraft:brown_mushroom_block'
+    for (dx = -2; dx <= 2; dx++) for (dz = -2; dz <= 2; dz++) for (y = h + 3; y <= h + 9; y++) {
+      id = rrpgBlockIdAt(level, x + dx, y, z + dz)
+      if (id === 'minecraft:red_mushroom_block') capId = id
+      if (y <= h + 4 && id && id.indexOf('mushroom_block') >= 0) rrpgPlaceId(level, x + dx, y, z + dz, 'minecraft:air')
+    }
+    var stemTarget = 8 + Math.floor(hash * 2)
+    if (!rrpgRetroColumnFree(level, x, z, h, h + stemTarget, baseId)) return false
+    rrpgGiantMushroom(level, x, z, capId, baseId, stemTarget - 4)
+    return true
+  }
+  var leafId = RRPG_RETRO_LOGS[baseId]
+  if (!leafId) return false
+  if (!rrpgRetroBaseAt(level, x, z, baseId)) return false
+  // 2×2 거목은 북서쪽 모서리에서 한 번만 처리한다
+  var big = rrpgRetroBaseAt(level, x + 1, z, baseId) && rrpgRetroBaseAt(level, x, z + 1, baseId) &&
+    rrpgRetroBaseAt(level, x + 1, z + 1, baseId)
+  if (!big) {
+    var west = rrpgRetroBaseAt(level, x - 1, z, baseId)
+    var north = rrpgRetroBaseAt(level, x, z - 1, baseId)
+    if ((west && north && rrpgRetroBaseAt(level, x - 1, z - 1, baseId)) ||
+        (west && rrpgRetroBaseAt(level, x, z + 1, baseId) && rrpgRetroBaseAt(level, x - 1, z + 1, baseId)) ||
+        (north && rrpgRetroBaseAt(level, x + 1, z, baseId) && rrpgRetroBaseAt(level, x + 1, z - 1, baseId))) return false
+  }
+  if (big) {
+    var bigTarget = (baseId === 'minecraft:spruce_log' ? 12 : 10) + Math.floor(hash * 3)
+    var cols = [[x, z], [x + 1, z], [x, z + 1], [x + 1, z + 1]]
+    for (var ci = 0; ci < 4; ci++) {
+      var ch = rrpgHeightAt(cols[ci][0], cols[ci][1])
+      if (!rrpgRetroColumnFree(level, cols[ci][0], cols[ci][1], ch, h + bigTarget, baseId)) return false
+    }
+    rrpgRetroClearLow(level, x, z, h, 6)
+    rrpgRetroClearLow(level, x + 1, z + 1, h, 6)
+    if (baseId === 'minecraft:spruce_log') rrpgBigSpruceTree(level, x, z, bigTarget - 4)
+    else if (baseId === 'minecraft:dark_oak_log' && zone === 4) rrpgSwampWillow(level, x, z, bigTarget - 4)
+    else rrpgBigTree(level, x, z, h, bigTarget - 4, baseId, leafId)
+    return true
+  }
+  // 잎이 거의 없는 가문비는 고목으로 보고 수관 없이 줄기·가지 높이만 올린다
+  var leafCount = 0
+  for (dx = -3; dx <= 3; dx++) for (dz = -3; dz <= 3; dz++) for (y = h + 3; y <= h + 10; y++) {
+    id = rrpgBlockIdAt(level, x + dx, y, z + dz)
+    if (id && id.indexOf('_leaves') >= 0) leafCount++
+  }
+  var target
+  if (baseId === 'minecraft:spruce_log' && leafCount < 4) target = 8 + Math.floor(hash * 3)
+  else if (baseId === 'minecraft:spruce_log') target = 10 + Math.floor(hash * 3)
+  else if (baseId === 'minecraft:birch_log') target = 9 + Math.floor(hash * 2)
+  else target = 8 + Math.floor(hash * 3)
+  if (!rrpgRetroColumnFree(level, x, z, h, h + target, baseId)) return false
+  rrpgRetroClearLow(level, x, z, h, 4)
+  if (baseId === 'minecraft:spruce_log' && leafCount < 4) rrpgTreeDead(level, x, z, h, target - 4)
+  else if (baseId === 'minecraft:spruce_log') rrpgTreeSpruce(level, x, z, h, target - 4)
+  else if (baseId === 'minecraft:birch_log') rrpgTreeBirch(level, x, z, h, target - 4)
+  else if (baseId === 'minecraft:cherry_log') rrpgTreeCherry(level, x, z, h, target - 4)
+  else rrpgTreeSmallOak(level, x, z, h, target - 4)
+  return true
+}
+function rrpgStartTreeRetrofit(server) {
+  if (RRPG_TREE_RETRO || RRPG_JOB || RRPG_REPAIR || RRPG_DECOR || !RRPG_W) return false
+  var level = null
+  try { level = server.getLevel(RRPG_DIM) } catch (eL) { level = null }
+  if (!level) return false
+  rrpgResetReserved()
+  RRPG_TREE_RETRO = {
+    server: server, level: level, x: -RRPG_SCAN_R, z: -RRPG_SCAN_R,
+    checked: 0, trees: 0, startedAt: Date.now()
+  }
+  console.info('[RRPG] 거목 개조 시작 — 기존 나무를 거목으로 올립니다 (재생성 아님 · 잎은 지표 4칸 위부터)')
+  return true
+}
+function rrpgTreeRetrofitTick(server) {
+  var job = RRPG_TREE_RETRO
+  if (!job) return
+  if (!server) server = job.server
+  var deadline = Date.now() + RRPG_TICK_BUDGET_MS
+  var startPlaced = RRPG_PLACED_COUNT
+  var colCount = 0
+  try {
+    while (job.z <= RRPG_SCAN_R) {
+      var x = job.x, z = job.z
+      job.checked++
+      if (rrpgHeightAt(x, z) >= 64 && rrpgRetrofitTreeAt(job.level, x, z)) job.trees++
+      job.x++
+      if (job.x > RRPG_SCAN_R) { job.x = -RRPG_SCAN_R; job.z++ }
+      colCount++
+      if ((RRPG_PLACED_COUNT - startPlaced) >= RRPG_MAX_OPS_PER_TICK) return
+      if ((colCount & 31) === 0 && Date.now() >= deadline) return
+    }
+  } catch (eTree) {
+    console.error('[RRPG] 거목 개조 오류: ' + eTree)
+    RRPG_TREE_RETRO = null
+    return
+  }
+  try { server.persistentData.putString(RRPG_TREE_KEY, '1') } catch (eS) {}
+  console.info('[RRPG] 거목 개조 완료 — 검사 열 ' + job.checked + ' · 개조한 나무 ' + job.trees + ' · ' + (Date.now() - job.startedAt) + 'ms')
+  RRPG_TREE_RETRO = null
 }
 
 function rrpgBuildWaitingPlatform(level) {
@@ -1718,6 +1912,7 @@ function rrpgStartBuild(server, force) {
   if (RRPG_JOB) return false
   RRPG_REPAIR = null // 재생성이 시작되면 복구 스캔은 중단한다 (새 섬은 지지층이 보장됨)
   RRPG_DECOR = null // 재생성이 시작되면 장식 보강도 중단한다 (새 섬은 새 밀도로 지어짐)
+  RRPG_TREE_RETRO = null // 재생성이 시작되면 거목 개조도 중단한다 (새 섬은 처음부터 거목)
   var level = null
   try { level = server.getLevel(RRPG_DIM) } catch (eL) { level = null }
   if (!level) {
@@ -2463,13 +2658,14 @@ function rrpgFlowerCluster(level, cx, cz, rad, count, flowerIds, zone) {
 function rrpgBigSpruceTree(level, x, z, trunkH) {
   var h1 = rrpgHeightAt(x, z), h2 = rrpgHeightAt(x + 1, z), h3 = rrpgHeightAt(x, z + 1), h4 = rrpgHeightAt(x + 1, z + 1)
   var baseY = Math.max(Math.max(h1, h2), Math.max(h3, h4))
-  var topY = baseY + trunkH
+  var topY = baseY + rrpgGiantTrunkH(trunkH, 12)
   rrpgTrunkColumn(level, x, z, h1, topY, 'minecraft:spruce_log')
   rrpgTrunkColumn(level, x + 1, z, h2, topY, 'minecraft:spruce_log')
   rrpgTrunkColumn(level, x, z + 1, h3, topY, 'minecraft:spruce_log')
   rrpgTrunkColumn(level, x + 1, z + 1, h4, topY, 'minecraft:spruce_log')
   var layer, y, rad, dx, dz, adx, adz
-  for (layer = 0; layer < trunkH - 1; layer++) {
+  // 잎은 지표+5 위부터 — 수관은 꼭대기 7층만 (2026-12-26)
+  for (layer = 0; layer < 7; layer++) {
     y = topY - layer
     rad = 1 + Math.floor(layer * 0.62)
     if (rad > 6) rad = 6
@@ -2519,7 +2715,7 @@ function rrpgSwampVines(level, x, z, trunkH) {
     len = 1 + Math.floor(rrpgHash2(vx * 5 + 3, vz * 7 - 1) * 3)
     for (k = 0; k < len; k++) {
       vy = topY - 3 - k
-      if (vy <= h + 1) break
+      if (vy <= h + 4) break   // 덩굴도 지표+5 아래로 늘어지지 않게 (2026-12-26)
       if (k > 1 && rrpgHash2(vx + k * 11, vz - k * 7) < 0.45) break
       rrpgPlaceId(level, vx, vy, vz, 'minecraft:cave_vines_plant[berries=false]')
     }
@@ -2530,16 +2726,17 @@ function rrpgSwampVines(level, x, z, trunkH) {
 function rrpgSwampWillow(level, x, z, trunkH) {
   var h1 = rrpgHeightAt(x, z), h2 = rrpgHeightAt(x + 1, z), h3 = rrpgHeightAt(x, z + 1), h4 = rrpgHeightAt(x + 1, z + 1)
   var baseY = Math.max(Math.max(h1, h2), Math.max(h3, h4))
-  var topY = baseY + trunkH
+  var topY = baseY + rrpgGiantTrunkH(trunkH, 10)
   rrpgTrunkColumn(level, x, z, h1, topY, 'minecraft:dark_oak_log')
   rrpgTrunkColumn(level, x + 1, z, h2, topY, 'minecraft:dark_oak_log')
   rrpgTrunkColumn(level, x, z + 1, h3, topY, 'minecraft:dark_oak_log')
   rrpgTrunkColumn(level, x + 1, z + 1, h4, topY, 'minecraft:dark_oak_log')
-  rrpgBigOakLayer(level, x, z, topY - 1, topY, 5, 'minecraft:oak_leaves', 0.16)
+  rrpgBigOakLayer(level, x, z, topY - 2, topY, 6, 'minecraft:oak_leaves', 0.16)
+  rrpgBigOakLayer(level, x, z, topY - 1, topY, 6, 'minecraft:oak_leaves', 0.14)
   rrpgBigOakLayer(level, x, z, topY, topY, 5, 'minecraft:oak_leaves', 0.14)
-  rrpgBigOakLayer(level, x, z, topY + 1, topY, 4, 'minecraft:oak_leaves', 0.14)
+  rrpgBigOakLayer(level, x, z, topY + 1, topY, 4, 'minecraft:oak_leaves', 0.12)
   rrpgBigOakLayer(level, x, z, topY + 2, topY, 2, 'minecraft:oak_leaves', 0.10)
-  rrpgSwampVines(level, x, z, trunkH + 1)
+  rrpgSwampVines(level, x, z, rrpgGiantTrunkH(trunkH, 10) + 1)
   rrpgReserve(x, z, 5.5)
   return true
 }
@@ -2773,8 +2970,8 @@ function rrpgTaskZone(level, idx) {
     }
     rrpgPlaceBigTreeFixed(level, 'dark', px - 8, pz - 22, 6)
     rrpgPlaceBigTreeFixed(level, 'dark', px + 12, pz + 8, 5)
-    rrpgSwampVines(level, px - 8, pz - 22, 6)
-    rrpgSwampVines(level, px + 12, pz + 8, 5)
+    rrpgSwampVines(level, px - 8, pz - 22, 11)
+    rrpgSwampVines(level, px + 12, pz + 8, 10)
     rrpgPlaceFixedTree(level, 'dead', px - 24, pz - 16, 4)
     rrpgPlaceFixedTree(level, 'dead', px + 26, pz - 12, 4)
     rrpgBoulder(level, px - 14, pz + 14, 'minecraft:mossy_cobblestone', 'minecraft:cobblestone', 'minecraft:mossy_stone_bricks')
@@ -2943,7 +3140,7 @@ function rrpgPlaceScatterFeature(level, x, z, zone) {
   if (roll < 0.14) { if (rrpgTryGiantMushroom(level, x, z, 'brown')) return }
   if (roll < 0.26) { if (rrpgTryGiantMushroom(level, x, z, 'red')) return }
   if (roll < 0.50) {
-    if (rrpgTryBigTreeKind(level, x, z, 'dark', 5 + Math.floor(rrpgRnd() * 2))) { rrpgSwampVines(level, x, z, 5); return }
+    if (rrpgTryBigTreeKind(level, x, z, 'dark', 5 + Math.floor(rrpgRnd() * 2))) { rrpgSwampVines(level, x, z, 11); return }
   }
   if (roll < 0.62) { rrpgTreeSmallOak(level, x, z, h, 4 + Math.floor(rrpgRnd() * 2)); return }
   if (roll < 0.74) { rrpgTreeDead(level, x, z, h, 3 + Math.floor(rrpgRnd() * 3)); return }
@@ -2984,8 +3181,8 @@ function rrpgDecorSpotClear(level, x, z) {
   if (surf !== 'minecraft:grass_block' && surf !== 'minecraft:moss_block' &&
       surf !== 'minecraft:podzol' && surf !== 'minecraft:mycelium') return false
   var dx, dz, y, id
-  // 중심 기둥 위쪽이 비어 있어야 한다 (기존 나무·구조물 안에는 심지 않음)
-  for (y = h + 1; y <= h + 7; y++) {
+  // 중심 기둥 위쪽이 비어 있어야 한다 (기존 나무·구조물 안에는 심지 않음 · 거목 높이만큼 확인)
+  for (y = h + 1; y <= h + 14; y++) {
     id = rrpgBlockIdAt(level, x, y, z)
     if (y === h + 1 && RRPG_REPLACEABLE_PLANTS[id]) continue
     if (id && id !== 'minecraft:air' && id !== 'minecraft:cave_air') return false
@@ -2994,7 +3191,7 @@ function rrpgDecorSpotClear(level, x, z) {
   for (dx = -2; dx <= 2; dx++) {
     for (dz = -2; dz <= 2; dz++) {
       if (dx === 0 && dz === 0) continue
-      for (y = h + 3; y <= h + 6; y++) {
+      for (y = h + 3; y <= h + 12; y++) {
         id = rrpgBlockIdAt(level, x + dx, y, z + dz)
         if (id && (id.indexOf('_leaves') >= 0 || id.indexOf('_log') >= 0 || id.indexOf('mushroom_block') >= 0)) return false
       }
@@ -3327,6 +3524,8 @@ function rrpgJobFinish(job) {
     try { job.server.persistentData.putString(RRPG_GRAVITY_REPAIR_KEY, '1') } catch (eR) {}
     // 새로 지은 섬은 새 밀도·테마 장식으로 지어졌으므로 보강이 필요 없다.
     try { job.server.persistentData.putString(RRPG_DECOR_KEY, '1') } catch (eD) {}
+    // 새로 지은 섬은 처음부터 거목이라 개조가 필요 없다.
+    try { job.server.persistentData.putString(RRPG_TREE_KEY, '1') } catch (eT) {}
     if (job.safeOnly) {
       // v8 → v9: 옛 자리(-520,420)에 남은 허수아비·라벨 엔티티를 정리한다 (공중에 뜬 잔여물 방지)
       try { job.server.runCommandSilent('execute in ' + RRPG_DIM + ' run kill @e[tag=rrpg_dummy]') } catch (eK0) {}
@@ -3957,8 +4156,10 @@ ServerEvents.loaded(function (event) {
     if (built) {
       var repaired = String(event.server.persistentData.getString(RRPG_GRAVITY_REPAIR_KEY) || '') === '1'
       var decorDone = String(event.server.persistentData.getString(RRPG_DECOR_KEY) || '') === '1'
+      var treeDone = String(event.server.persistentData.getString(RRPG_TREE_KEY) || '') === '1'
       if (!repaired) rrpgStartGravityRepair(event.server)
       else if (!decorDone) rrpgStartDecorTopUp(event.server)
+      else if (!treeDone) rrpgStartTreeRetrofit(event.server)
       else console.info('[RRPG] 사냥터 섬 이미 생성됨 (건너뜀)')
       return
     }
@@ -3976,6 +4177,7 @@ ServerEvents.tick(function (event) {
     if (RRPG_JOB) rrpgBuildTick(srv || RRPG_JOB.server)
     else if (RRPG_REPAIR) rrpgRepairTick(srv || RRPG_REPAIR.server)
     else if (RRPG_DECOR) rrpgDecorTick(srv || RRPG_DECOR.server)
+    else if (RRPG_TREE_RETRO) rrpgTreeRetrofitTick(srv || RRPG_TREE_RETRO.server)
   } catch (e) {
     rrpgWarnOnce('server_tick', e)
   }

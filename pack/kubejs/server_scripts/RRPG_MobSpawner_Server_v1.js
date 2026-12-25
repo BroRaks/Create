@@ -19,7 +19,7 @@
 //       숲 곰 = naturalist:bear (Naturalist 기본은 중립 — 낮에는 반격만, 밤/어둠·새끼 근처에서만 선공)
 //       숲 멧돼지 = naturalist:boar (Naturalist 기본은 중립 — 플레이어를 피하고 맞으면 반격, 체력 절반 아래면 도망)
 //       → 2026-12-26 형락님: 모험 차원 구역 스폰 곰·멧돼지는 둘 다 선공 (aggroNaturalistZoneMobs · 0.5초마다
-//         20블록 안 가장 가까운 플레이어를 분노 대상+타깃으로 지정. 생활 월드 자연 개체는 모드 기본 중립 유지)
+//         24블록 안 가장 가까운 플레이어를 분노 대상+타깃으로 지정. 생활 월드 자연 개체는 모드 기본 중립 유지)
 //       스탯은 RpgLevel 절대 목표(구역 레벨 × 역할 배율)라 초원 포자쟁이(Lv.1~4)보다 기본적으로 강하다:
 //         숲 Lv.5 곰 체력 37.5·공격 6.6 / 멧돼지 32.0·6.0  vs  초원 최고 Lv.4 붉은 포자쟁이 24.6·4.7
 //       두 종 모두 rrpg_zone_spawn 태그로 RpgLevel 이 구역 레벨·이름표·스케일·경험치를 붙인다.
@@ -540,8 +540,25 @@
     if (!isFinite(y) || y < 64) return -1
     // 구역 테마 바닥(이끼/회백토/균사체) 위인지 확인
     if (blockIdAt(level, x, y, z) !== cfg.ground) return -1
-    if (!isPassable(blockIdAt(level, x, y + 1, z))) return -1
-    if (!isPassable(blockIdAt(level, x, y + 2, z))) return -1
+    // 끼임 방지 (2026-12-26 거목 개편) — 중심 한 칸만 보던 검사를 3×3 발자국으로 넓힌다.
+    //   · 중심 열은 머리 위 4칸(y+1~y+4) 전부 통과 가능해야 한다 (큰 몹 키·점프 여유).
+    //   · 주변 8칸은 y+1~y+3 에 원목·잎·버섯줄기 같은 단단한 블록이 없어야 한다 —
+    //     나무 줄기 바로 옆·낮은 수관 아래에 스폰해 끼여 죽는 자리를 거른다.
+    //     (주변 바닥 높이가 달라도 같은 절대 높이로 검사해 경사면 끼임까지 막는다)
+    for (var dy = 1; dy <= 4; dy++) {
+      if (!isPassable(blockIdAt(level, x, y + dy, z))) return -1
+    }
+    for (var ox = -1; ox <= 1; ox++) {
+      for (var oz = -1; oz <= 1; oz++) {
+        if (ox === 0 && oz === 0) continue
+        for (var oy = 1; oy <= 3; oy++) {
+          var nid = blockIdAt(level, x + ox, y + oy, z + oz)
+          if (!nid) return -1
+          if (isPassable(nid)) continue
+          return -1
+        }
+      }
+    }
     var sep = cfg.separation || 12
     for (var i = 0; i < mobs.length; i++) {
       if (dist2(x, z, mobs[i].x, mobs[i].z) < sep * sep) return -1
@@ -707,12 +724,12 @@
   //   Naturalist 기본 AI 는 둘 다 NeutralMob 이다.
   //     · 곰   — 낮에는 반격만, 밤/어둠·새끼 근처에서만 선공. 근접 공격 목표는 손에 음식이 없을 때만.
   //     · 멧돼지 — 플레이어를 피하고 맞으면 반격, 체력 절반 아래면 도망(분노 해제).
-  //   모험 차원 구역 스폰 개체(rrpg_zone_spawn)만 0.5초마다 20블록 안 가장 가까운 플레이어를
+  //   모험 차원 구역 스폰 개체(rrpg_zone_spawn)만 0.5초마다 24블록 안 가장 가까운 플레이어를
   //   분노 대상(setPersistentAngerTarget) + 타깃(setTarget)으로 지정해 선공 상태로 유지한다.
   //   분노 상태를 같이 걸어야 두 종의 근접 공격 목표(canUse 의 isAggro 검사)가 켜지고,
   //   멧돼지 도망 목표의 분노 해제도 다음 주기에 다시 덮인다.
   //   생활 월드 자연 개체·길들인 개체·새끼·안전지대 안 플레이어는 건드리지 않는다.
-  var AGGRO_RANGE = 20
+  var AGGRO_RANGE = 24
   var AGGRO_INTERVAL_TICKS = 10   // 0.5초마다
   function isCreativePlayer(p) {
     try { if (typeof p.isCreative === 'function' && p.isCreative()) return true } catch (e1) {}

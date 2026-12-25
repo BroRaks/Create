@@ -286,8 +286,20 @@
     var y = Number(W.starterHeightAt(x, z))
     if (!isFinite(y) || y < 64) return -1        // 연못·개울·협곡 바닥 제외
     if (!isMeadowGroundId(blockIdAt(level, x, y, z))) return -1
-    if (!isPassable(blockIdAt(level, x, y + 1, z))) return -1
-    if (!isPassable(blockIdAt(level, x, y + 2, z))) return -1
+    // 끼임 방지 (2026-12-26 거목 개편) — 중심 머리 위 4칸 + 주변 8칸 y+1~y+3 단단한 블록 금지.
+    //   나무 줄기 바로 옆·낮은 수관 아래 스폰을 거른다 (구역 스포너와 같은 기준).
+    for (var dy = 1; dy <= 4; dy++) {
+      if (!isPassable(blockIdAt(level, x, y + dy, z))) return -1
+    }
+    for (var ox = -1; ox <= 1; ox++) {
+      for (var oz = -1; oz <= 1; oz++) {
+        if (ox === 0 && oz === 0) continue
+        for (var oy = 1; oy <= 3; oy++) {
+          var nid = blockIdAt(level, x + ox, y + oy, z + oz)
+          if (!nid || !isPassable(nid)) return -1
+        }
+      }
+    }
     var sep = minSeparation || MIN_SEPARATION
     for (var i = 0; i < mobs.length; i++) {
       var need = (redMode && mobs[i].tag === MOB_TAG) ? RED_BROWN_SEPARATION : sep
