@@ -8,9 +8,13 @@
 //   '원' 지갑(global.RaksWallet)만 그대로 공유한다.
 //
 //   · 무기상인(weapon)  : RRPG 직업 전용 무기만 — 직업 탭(전체/전사/도적/궁수/법사) · 필요 레벨 오름차순
-//                         직업 기본 무기 4종 + 바닐라 직업 무기 4종
+//                         직업 기본 무기 4종 + 도적 Lv.10 3D 무기 1종(초승달 쌍단검) = 5종
 //                         ※ 2026-12-24 구형 2D 무기 완전 삭제: RpgCustomWeapons 49종 · 옛 도사 부적검 ·
 //                           균사왕의 도끼창 판매 항목 제거. 남는 커스텀 무기는 3D 무기 5종(초보자의 나무검은 지급 전용).
+//                         ※ 2026-12-25 형락님 지시 "무기 상점에 철퇴 석궁 마크기본활 삼지창은 다지워":
+//                           바닐라 직업 무기 4종(minecraft:mace 철퇴 · minecraft:trident 삼지창 ·
+//                           minecraft:bow 마크 기본 활 · minecraft:crossbow 석궁) 판매 항목 삭제.
+//                           (RpgWeapon 직업 전용 무기표·전투 수치에는 그대로 남아 있다 — 상점에서만 뺐다)
 //   · 갑옷상인(armor)   : RRPG 직업 전용 방어구만 32종(기본 Lv.5 16 + Lv.20 16) — 직업 탭 + 부위 필터(투구/갑옷/바지/신발)
 //   · 잡화상인(general) : RRPG 포션 8종 + 초기화권 4종 — 기존 가격 그대로 (수량 1/5/10 구매)
 //
@@ -59,12 +63,13 @@ global.RpgShop = (function () {
   var GENERAL_TABS = [
     { id: 'all', label: '전체' }, { id: 'potion', label: '포션' }, { id: 'ticket', label: '초기화권' }
   ]
+  // 2026-12-25: 헤더 우측 문구(sub)에서 'RRPG 전용 · ' 접두를 뺐다 (형락님 지시 — 상점 화면에 표시하지 않는다)
   var SHOPS = [
-    { key: 'weapon', npcRole: 'weapon', title: '무기 상인', sub: 'RRPG 전용 · 직업 무기', icon: 'kubejs:warrior_sword',
+    { key: 'weapon', npcRole: 'weapon', title: '무기 상인', sub: '직업 무기', icon: 'kubejs:warrior_sword',
       tabs: JOB_TABS, filters: [], hasQty: false },
-    { key: 'armor', npcRole: 'armor', title: '갑옷 상인', sub: 'RRPG 전용 · 직업 방어구', icon: 'kubejs:warrior_chestplate',
+    { key: 'armor', npcRole: 'armor', title: '갑옷 상인', sub: '직업 방어구', icon: 'kubejs:warrior_chestplate',
       tabs: JOB_TABS, filters: PART_TABS, hasQty: false },
-    { key: 'general', npcRole: 'general', title: '잡화 상인', sub: 'RRPG 전용 · 포션 · 초기화권', icon: 'kubejs:potion_hp_minor',
+    { key: 'general', npcRole: 'general', title: '잡화 상인', sub: '포션 · 초기화권', icon: 'kubejs:potion_hp_minor',
       tabs: GENERAL_TABS, filters: [], hasQty: true }
   ]
 
@@ -164,32 +169,9 @@ global.RpgShop = (function () {
       }
     }
     // 3) (삭제됨) 균사왕의 도끼창 — 2026-12-24 구형 2D 무기 완전 삭제로 보스 보상·판매 항목 제거.
-    // 4) 바닐라 직업 무기 4종 (RpgWeapon 직업 전용 분류표)
-    addWeapon({
-      shop: 'weapon', id: 'minecraft:mace', name: '철퇴', job: 'warrior', jobLabel: '전사',
-      rarity: 'rare', reqLevel: 10, atk: 5.0, spd: 1.0, kind: 'mace', ranged: false,
-      price: WEAPON_PRICE_BY_LEVEL['10'], qtyMax: 1, badge: 'Lv.10',
-      flavor: 'RRPG에서는 전사 전용 Lv.10 무기 — 공격력 5.0.'
-    })
-    addWeapon({
-      shop: 'weapon', id: 'minecraft:trident', name: '삼지창', job: 'warrior', jobLabel: '전사',
-      rarity: 'rare', reqLevel: 12, atk: 3.5, spd: 1.25, kind: 'trident', ranged: false,
-      price: WEAPON_PRICE_BY_LEVEL['12'], qtyMax: 1, badge: 'Lv.12',
-      flavor: '근접·원거리 모두 공격력 3.5 — RRPG에서는 전사 전용 Lv.12 무기입니다.'
-    })
-    addWeapon({
-      shop: 'weapon', id: 'minecraft:bow', name: '활', job: 'archer', jobLabel: '궁수',
-      rarity: 'common', reqLevel: 1, atk: 2.0, spd: 0, kind: 'bow', ranged: true,
-      price: WEAPON_PRICE_BY_LEVEL['1'], qtyMax: 1, badge: 'Lv.1',
-      flavor: '궁수의 기본 활 — RRPG 원거리 공격력 2.0.'
-    })
-    addWeapon({
-      shop: 'weapon', id: 'minecraft:crossbow', name: '석궁', job: 'archer', jobLabel: '궁수',
-      rarity: 'uncommon', reqLevel: 5, atk: 2.5, spd: 0, kind: 'crossbow', ranged: true,
-      price: WEAPON_PRICE_BY_LEVEL['5'], qtyMax: 1, badge: 'Lv.5',
-      flavor: '궁수 전용 석궁 — RRPG 원거리 공격력 2.5.'
-    })
-    // 필요 레벨 오름차순 → 직업 순 → 이름 순
+    // 4) (삭제됨) 바닐라 직업 무기 4종 — 2026-12-25 형락님 지시로 무기 상점 판매 목록에서 뺐다.
+    //    minecraft:mace(철퇴) · minecraft:trident(삼지창) · minecraft:bow(마크 기본 활) · minecraft:crossbow(석궁)
+    //    필요 레벨 오름차순 → 직업 순 → 이름 순
     for (var a = 1; a < WEAPONS.length; a++) {
       var cur = WEAPONS[a]
       var b = a - 1
