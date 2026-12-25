@@ -30,7 +30,8 @@
 //     바닐라 흰 이름표는 모드(RenderNameTagEvent DENY + shouldShowName false)에서 100% 차단.
 //     상단 RPG HUD 이름표(Lv.N 이름 + 얇은 체력바)만 그려진다.
 //   · 스탯은 초원 Lv.1~4에 맞게 소환 NBT 로 맞춘다: 갈색 체력 24 · 공격 3 · 방어 0 · 속도 0.2 · 추적 24,
-//     붉은 체력 18 · 공격 2 · 방어 0 · 속도 0.2 · 추적 32. (레벨·이름표·스케일은 RpgLevel_Server_v1.js)
+//     붉은 체력 18 · 공격 2 · 방어 0 · 속도 0.2 · 추적 20. (레벨·이름표·스케일은 RpgLevel_Server_v1.js)
+//     2026-12-26 형락님 "모든 선공몹은 20블록이야" — 붉은 포자쟁이 추적 32→20 (갈색은 반격형이라 24 유지)
 //   · 자연 스폰 차단은 그대로다 — 이 스크립트는 /summon(COMMAND 사유)으로만 소환한다.
 //
 // ── 로그 ────────────────────────────────────────────────────────
@@ -78,7 +79,7 @@
   var RED_MAX_NEAR_PLAYER = 1    // 플레이어 주변 48블록 안 상한
   var RED_MIN_SEPARATION = 32    // 붉은 포자쟁이끼리 최소 거리
   var RED_BROWN_SEPARATION = 12  // 갈색 포자쟁이와의 최소 거리 (32면 자리가 거의 안 나옴)
-  var RED_RING_MIN = 20          // 플레이어에서 젠 자리까지 거리 (추적 32 안쪽)
+  var RED_RING_MIN = 20          // 플레이어에서 젠 자리까지 거리 (인식 20 — 젠 직후엔 안 달려들고, 다가가면 선공)
   var RED_RING_MAX = 30          // 32블록 밖이면 HOSTILE 디스폰 대상이라 그 안쪽
   var RED_TRIES_PER_ATTEMPT = 48 // 후보 자리 뽑는 횟수
 
@@ -318,7 +319,7 @@
         '{id:"minecraft:generic.attack_damage",base:2d},' +
         '{id:"minecraft:generic.armor",base:0d},' +
         '{id:"minecraft:generic.movement_speed",base:0.2d},' +
-        '{id:"minecraft:generic.follow_range",base:32d}' +
+        '{id:"minecraft:generic.follow_range",base:20d}' +
         ']}'
     }
     return '{Tags:["' + MOB_TAG + '"],' +
