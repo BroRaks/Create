@@ -46,6 +46,15 @@ public final class RaksFx {
     public static final int SHAPE_BEAM = 11;        // 하늘 → 타일 중앙 수직 빛기둥 낙하 (r = 반폭 · inner = 높이)
     public static final int IMPACT_SQUARE = 12;     // 정사각 충격파 확산 (타일 모양 그대로)
 
+    // ── 2026-12-25 보스 2종 내려찍기 3D 이펙트 (균사체 포자 군주 · 삼두 흑요석 드래곤) ──
+    //   ① 궤적: 보스(대검/양 날개)가 위에서 아래로 내려꽂히는 동안 크게 휘어지며 내려오는 반투명 3D 곡선 리본 잔상.
+    //   ② 착탄: 블록 격자에 딱 맞는 발광 사각 테두리 충격파 확산 + 사각형 안쪽에서 솟아오르는 3D 바위 계단·블록 파편.
+    //   ※ 전부 시각 전용 — 실제 월드 블록은 절대 부수지 않는다. 바닐라 파티클 0.
+    public static final int SHAPE_SLAM_TRAIL = 13;  // 내려찍기 궤적 리본 (r = 반폭 · inner = 낙하 높이 · dirRad = 보스 yaw · kind = 스타일)
+    public static final int IMPACT_SLAM = 14;       // 내려찍기 착탄 (r = 반폭 · kind = 스타일 · aux = 파편 시드)
+    public static final int SLAM_SPORE = 0;         // 균사체 포자 군주 — 독빛 청록/진홍 보라 대검 궤적
+    public static final int SLAM_DRAGON = 1;        // 삼두 흑요석 드래곤 — 딥 퍼플/청백 양 날개 궤적
+
     // ── RRPG 독자 전투모션 3D 참격 이미지 (고해상도 알파 텍스처 · 2026-12-24) ──
     public static final int FX_SLASH = 20;      // 휘어지는 참격 아크 리본 (원호 스윕)
     public static final int FX_HITFLASH = 21;   // 적중 스타 플래시 (카메라 빌보드)
@@ -347,6 +356,51 @@ public final class RaksFx {
         double hs = clampD(halfSize, 0.25, 24.0, 1.5);
         addSquare(IMPACT_SQUARE, Math.round(x - hs) + hs, y, Math.round(z - hs) + hs, hs, 0.0, 0.0,
                 clampD(durMs, 120.0, 2000.0, 420.0), delayMs, color, accent, 0.0, 0.0);
+    }
+
+    // ── 2026-12-25 보스 내려찍기 궤적 리본 · 착탄 사각 충격파/파편 ─────────────
+    private static void addSlam(int shape, double x, double y, double z, double r, double inner, double dirRad,
+                                double durMs, double delayMs, double color, double accent, double style, double aux) {
+        long now = System.nanoTime();
+        long delay = (long) (clampD(delayMs, 0.0, 10000.0, 0.0) * 1_000_000.0);
+        long dur = (long) (clampD(durMs, 120.0, 6000.0, 900.0) * 1_000_000.0);
+        Fx f = new Fx(shape, currentDim, x, y, z, r, inner, 0.0, 0.0, dirRad,
+                now + delay, dur, ((int) Math.floor(color)) & 0xFFFFFF, 0, 0, 0, 1, 0,
+                ((int) Math.floor(accent)) & 0xFFFFFF, (int) Math.floor(clampD(style, 0.0, 1.0, 0.0)), aux);
+        EFFECTS.add(f);
+        trimEffects();
+    }
+
+    /**
+     * 보스 내려찍기 궤적 — 위에서 아래로 내리꽂히는 동안 크게 휘어지며 내려오는 반투명 3D 곡선 리본 잔상.
+     *  · 지속시간 durMs 의 앞 80% 동안 리본이 위→지면으로 휘어 내려오고, 나머지 20% 는 잔상 페이드아웃.
+     *    (서버는 durMs = 예고 시간 × 1.25 로 보내 착탄 순간에 정확히 지면에 닿게 한다.)
+     *  @param halfSize 착탄 사각 타일 반폭(블록) — 리본 크기가 비례
+     *  @param height   낙하 높이(블록)
+     *  @param yawRad   보스/무기의 진행 방향(rad · MC forward = (-sin, cos))
+     *  @param style    0 = 균사체 포자 군주(중앙 대검 + 양옆 파동) · 1 = 삼두 흑요석 드래곤(양 날개)
+     */
+    public static void slamTrail(double x, double y, double z, double halfSize, double height, double yawRad,
+                                 double durMs, double delayMs, double color, double accent, double style) {
+        double hs = clampD(halfSize, 0.5, 24.0, 5.0);
+        double h = clampD(height, 4.0, 56.0, hs * 2.2);
+        addSlam(SHAPE_SLAM_TRAIL, Math.round(x - hs) + hs, y, Math.round(z - hs) + hs, hs, h, yawRad,
+                durMs, delayMs, color, accent, style, 0.0);
+    }
+
+    /**
+     * 보스 내려찍기 착탄 — 블록 격자에 딱 맞는 발광 사각 테두리 충격파 확산 + 사각형 안쪽 3D 바위 계단·블록 파편.
+     *  · 파편은 위로 살짝 솟구쳤다 가라앉는 순수 시각 연출 (월드 블록 파괴 0).
+     *  @param halfSize 착탄 사각 타일 반폭(블록) — 중심은 블록 격자에 스냅된다
+     *  @param style    0 = 균사체 포자 군주 · 1 = 삼두 흑요석 드래곤
+     */
+    public static void slamImpact(double x, double y, double z, double halfSize, double durMs, double delayMs,
+                                  double color, double accent, double style) {
+        double hs = clampD(halfSize, 0.5, 24.0, 5.0);
+        double seed = x * 0.137 + z * 0.731 + hs * 0.353;
+        seed = seed - Math.floor(seed);
+        addSlam(IMPACT_SLAM, Math.round(x - hs) + hs, y, Math.round(z - hs) + hs, hs, 0.0, 0.0,
+                clampD(durMs, 200.0, 4000.0, 800.0), delayMs, color, accent, style, seed);
     }
 
     /** 조준 고정 — 착탄 0.7초 전에 타일이 멈춘 순간을 표시(황금 링 맥박). */

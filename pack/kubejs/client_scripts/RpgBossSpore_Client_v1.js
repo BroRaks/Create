@@ -152,6 +152,23 @@
         }
         return false
       }
+      // 2026-12-25 보스 2종 내려찍기 3D 이펙트 — 궤적 곡선 리본 / 착탄 사각 충격파·블록 파편
+      //   slam_trail: r=반폭 · inner=낙하 높이 · dirRad=보스 yaw · mode=스타일(0 포자 군주·1 드래곤)
+      //   slam_impact: r=반폭 · mode=스타일 — 발광 사각 테두리 확산 + 계단 바위 + 솟구치는 3D 블록 파편(시각 전용)
+      if (shape === 'slam_trail') {
+        if (typeof RaksFx.slamTrail === 'function') {
+          RaksFx.slamTrail(x, y, z, r, inner, dirRad, dur, delay, color, color2, mode)
+          return true
+        }
+        return false
+      }
+      if (shape === 'slam_impact') {
+        if (typeof RaksFx.slamImpact === 'function') {
+          RaksFx.slamImpact(x, y, z, r, dur, delay, color, color2, mode)
+          return true
+        }
+        return false
+      }
       if (kind === 'impact') {
         if (shape === 'cone') RaksFx.impactCone(x, y, z, r, halfDeg, dirRad, dur, delay, color)
         else if (shape === 'ring') RaksFx.impactRing(x, y, z, inner, r, dur, delay, color)

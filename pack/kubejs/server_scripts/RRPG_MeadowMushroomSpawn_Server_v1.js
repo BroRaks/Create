@@ -25,7 +25,7 @@
 // ── 어떤 몹인가 (2026-12-24 raks_mobs 전용 모드 몹 2종) ──────────────
 //   전용 모드 raks_mobs(GeckoLib 3D · 전용 사운드 · 전용 히트박스)로 직접 만든 자체 버섯 몹 2종.
 //   · 갈색 포자쟁이 = raks_mobs:brown_sporeling — 플레이어 선공 근접 몹 · 햇빛에 타지 않음 · 우호(경험치 ×0.6)
-//   · 붉은 포자쟁이 = raks_mobs:red_sporeling — 플레이어 선공 + 독 부여 · rrpg_meadow_red_sporeling 태그
+//   · 붉은 포자쟁이 = raks_mobs:red_sporeling — 플레이어 선공 (2026-12-25 형락님: 버섯 2종 독 부여 제거) · rrpg_meadow_red_sporeling 태그
 //   · CustomName 을 붙이지 않는다 — 언어 파일(ko_kr) 이름 "갈색 포자쟁이"/"붉은 포자쟁이" 를 그대로 쓰고
 //     바닐라 흰 이름표는 모드(RenderNameTagEvent DENY + shouldShowName false)에서 100% 차단.
 //     상단 RPG HUD 이름표(Lv.N 이름 + 얇은 체력바)만 그려진다.

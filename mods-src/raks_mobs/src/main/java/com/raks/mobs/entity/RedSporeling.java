@@ -3,8 +3,6 @@ package com.raks.mobs.entity;
 import com.raks.mobs.ModSounds;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.world.damagesource.DamageSource;
-import net.minecraft.world.effect.MobEffectInstance;
-import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
@@ -22,7 +20,7 @@ import net.minecraft.world.level.Level;
 import software.bernie.geckolib.animation.AnimatableManager;
 import software.bernie.geckolib.animation.AnimationController;
 
-/** 붉은 포자쟁이 — 중형 독버섯 몹. 플레이어 선공 + 공격 시 독 부여. */
+/** 붉은 포자쟁이 — 중형 버섯 몹. 플레이어 선공 (2026-12-25 형락님: 버섯 2종 독 부여 제거). */
 public class RedSporeling extends RakMob {
     public RedSporeling(EntityType<? extends RedSporeling> type, Level level) {
         super(type, level);
@@ -57,12 +55,9 @@ public class RedSporeling extends RakMob {
 
     @Override
     public boolean doHurtTarget(Entity target) {
-        // 모션·사운드는 SporelingAttackGoal 이 휘두르기 시작 시점에 낸다. 여기서는 임팩트 데미지 + 독만.
-        boolean hit = super.doHurtTarget(target);
-        if (hit && target instanceof LivingEntity le) {
-            le.addEffect(new MobEffectInstance(MobEffects.POISON, 70, 0), this);
-        }
-        return hit;
+        // 모션·사운드는 SporelingAttackGoal 이 휘두르기 시작 시점에 낸다. 여기서는 임팩트 데미지만.
+        // 2026-12-25 형락님: "그리고 버섯들 독 거는거 지워" — 붉은/갈색 포자쟁이의 독(POISON) 부여 제거 (보스 독은 유지).
+        return super.doHurtTarget(target);
     }
 
     @Override

@@ -1349,6 +1349,21 @@
     teleCast(server, { act: 'tele', shape: 'beam', x: cx, y: y, z: cz, r: Math.max(0.30, h * 0.42), inner: height || 26, durMs: 430, delayMs: delayMs || 0, color: color, color2: cc })
     teleCast(server, { act: 'impact', shape: 'square', x: cx, y: y, z: cz, r: h + 0.4, durMs: 420, delayMs: delayMs || 0, color: color, color2: cc })
   }
+  // ── 2026-12-25 보스 내려찍기 3D 이펙트 (RaksFx 궤적 리본 + 착탄 사각 충격파·블록 파편) ──
+  //   균사체 포자 군주 = 독빛 청록(중앙 대검 궤적·양옆 파동) / 진홍 보라 (드래곤 색은 RpgDragonBoss_Server_v1.js)
+  var SLAM_SPORE_MAIN = 0x3CF2C4, SLAM_SPORE_ACCENT = 0xC42BFF
+  //   궤적 지속 = 예고 × 1.25 → t=0.80 에서 정확히 지면 도달(착탄), 나머지 20% 는 잔상 페이드아웃
+  function sqSlamTrail(server, rawX, y, rawZ, half, telegraphMs, delayMs, color, accent, style) {
+    var h = Math.max(0.25, Number(half) || 1)
+    var cx = sqEdge(rawX, h) + h, cz = sqEdge(rawZ, h) + h
+    teleCast(server, { act: 'tele', shape: 'slam_trail', x: cx, y: y, z: cz, r: h, inner: h * 2.5, dirRad: 0, durMs: Math.round(Number(telegraphMs) * 1.25), delayMs: delayMs || 0, color: color, color2: accent, mode: style || 0 })
+  }
+  //   착탄: 발광 사각 테두리 충격파 확산 + 안쪽 계단 바위 균열 · 솟구치는 3D 블록 파편 (시각 전용 — 월드 블록 파괴 0)
+  function sqSlamImpact(server, rawX, y, rawZ, half, delayMs, color, accent, style) {
+    var h = Math.max(0.25, Number(half) || 1)
+    var cx = sqEdge(rawX, h) + h, cz = sqEdge(rawZ, h) + h
+    teleCast(server, { act: 'impact', shape: 'slam_impact', x: cx, y: y, z: cz, r: h, durMs: 820, delayMs: delayMs || 0, color: color, color2: accent, mode: style || 0 })
+  }
   // 블록 셀 격자(셀 크기 cell 블록) 로 영역을 채운다 — pred(상대 dx, dz, 타일중심 tx, tz)
   function zoneTiles(cx, cz, maxR, cell, pred) {
     var c = Math.max(1, Math.round(Number(cell) || 1))
@@ -1592,8 +1607,9 @@
     var wv, wr2, offA, kk, wcol, wac
     var meleeAcc = (S.TELE && S.TELE.meleeAccent !== undefined) ? S.TELE.meleeAccent : 0xFFC24A
     if (type === 'slam') {
-      // 내려찍기 — 블록 10×10 정사각 타일 한 장 (조준된 대상 위치)
+      // 내려찍기 — 블록 10×10 정사각 타일 한 장 (조준된 대상 위치) + 위→아래로 휘어 내려오는 3D 곡선 리본 궤적
       sqTele(server, cast.data.cx, AY, cast.data.cz, cast.data.half || 5, durMs, 0, col, acc, 0)
+      sqSlamTrail(server, cast.data.cx, AY, cast.data.cz, cast.data.half || 5, durMs, 0, SLAM_SPORE_MAIN, SLAM_SPORE_ACCENT, 0)
     } else if (type === 'sweep') {
       // 휩쓸기 — 부채꼴 120° 를 4블록 셀 사각 타일 묶음으로
       teleZone(server, cast.data.tiles || [], cast.data.cell || 4, AY, durMs, 0, col, acc, 0)
@@ -1722,7 +1738,8 @@
         }
         meleeCol = (cast.phase === 2) ? 0xFF3D8E : 0xFF5A1E
         meleeAcc = (S.TELE && S.TELE.meleeAccent !== undefined) ? S.TELE.meleeAccent : 0xFFC24A
-        sqBeam(server, cast.data.cx, AY, cast.data.cz, half, 28, 0, meleeCol, 0xFFF4D2)
+        // 2026-12-25 내려찍기 착탄 — 발광 사각 테두리 충격파 확산 + 사각 안 계단 바위·3D 블록 파편 (빛기둥·일반 사각 충격파 교체)
+        sqSlamImpact(server, cast.data.cx, AY, cast.data.cz, half, 0, SLAM_SPORE_MAIN, SLAM_SPORE_ACCENT, 0)
         playCustomAt(server, 'raks_mobs:boss.slam', 1.25, 0.95, cast.data.cx, AY + 0.5, cast.data.cz)
         playSoundAt(level, 'ENTITY_GENERIC_EXPLODE', 1.0, 0.9, cast.data.cx, AY + 0.5, cast.data.cz)
         fxArena(server, { act: 'shake', power: 0.95, ms: 300 }, 4)

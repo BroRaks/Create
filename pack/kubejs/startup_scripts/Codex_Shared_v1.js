@@ -182,7 +182,7 @@ global.CodexCore = (function () {
     { id: 'raks_mobs:brown_sporeling', name: '갈색 포자쟁이', zone: 1, lv: 'Lv.1~4', kind: '우호',
       desc: '전용 모드 몹 raks_mobs(GeckoLib 3D · 전용 사운드) · 먼저 공격하지 않아요 · 햇빛에 타지 않음' },
     { id: 'raks_mobs:red_sporeling', name: '붉은 포자쟁이', zone: 1, lv: 'Lv.2~4', kind: '선공',
-      desc: '전용 모드 몹 raks_mobs(GeckoLib 3D · 독 공격) · 먼저 공격하는 선공 · 안전지대 침입 시 제거' },
+      desc: '전용 모드 몹 raks_mobs(GeckoLib 3D · 전용 사운드) · 먼저 공격하는 선공 · 안전지대 침입 시 제거' },
     { id: 'minecraft:zombie', name: '숲 좀비', zone: 2, lv: 'Lv.5~9', kind: '적대', desc: '2구역 숲 전용 스폰 · 붉은/초록 포자 구역 밖 숲에서 등장' },
     { id: 'minecraft:skeleton', name: '숲 해골', zone: 2, lv: 'Lv.5~9', kind: '적대', desc: '2구역 숲 전용 스폰' },
     { id: 'minecraft:spider', name: '숲 거미', zone: 2, lv: 'Lv.5~9', kind: '적대', desc: '2구역 숲 전용 스폰' },

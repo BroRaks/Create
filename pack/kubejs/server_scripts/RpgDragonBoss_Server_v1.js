@@ -1035,6 +1035,22 @@
     var pl = { act: 'shake', power: power, ms: ms }
     for (var i = 0; i < list.length; i++) drFxTo(list[i], pl)
   }
+  // ── 2026-12-25 보스 내려찍기 3D 이펙트 — 드래곤 = 딥 퍼플(몸통) / 청백(날) 양 날개 곡선 리본 ──
+  var SLAM_DRAGON_MAIN = 0x7C4DFF, SLAM_DRAGON_ACCENT = 0xCFE9FF
+  //   궤적 지속 = 예고 × 1.25 → t=0.80 에서 정확히 지면 도달(착탄), 나머지 20% 는 잔상 페이드아웃
+  function drSlamTrail(list, rawX, y, rawZ, half, telegraphMs, delayMs, yawRad, color, accent, style) {
+    var h = Math.max(0.25, Number(half) || 1)
+    var cx = drEdge(rawX, h) + h, cz = drEdge(rawZ, h) + h
+    var pl = { act: 'tele', shape: 'slam_trail', x: cx, y: y, z: cz, r: h, inner: h * 2.0, dirRad: Number(yawRad) || 0, durMs: Math.round(Number(telegraphMs) * 1.25), delayMs: delayMs || 0, color: color, color2: accent, mode: style || 1 }
+    for (var i = 0; i < list.length; i++) drFxTo(list[i], pl)
+  }
+  //   착탄: 발광 사각 테두리 충격파 확산 + 안쪽 계단 바위 균열 · 솟구치는 3D 블록 파편 (시각 전용 — 월드 블록 파괴 0)
+  function drSlamImpact(list, rawX, y, rawZ, half, delayMs, color, accent, style) {
+    var h = Math.max(0.25, Number(half) || 1)
+    var cx = drEdge(rawX, h) + h, cz = drEdge(rawZ, h) + h
+    var pl = { act: 'impact', shape: 'slam_impact', x: cx, y: y, z: cz, r: h, durMs: 920, delayMs: delayMs || 0, color: color, color2: accent, mode: style || 1 }
+    for (var i = 0; i < list.length; i++) drFxTo(list[i], pl)
+  }
   function tickDragonFx(server) {
     var level = null
     try { level = server ? server.getLevel(ARENA_DIM) : null } catch (e0) { level = null }
@@ -1052,12 +1068,13 @@
       if (!st) { st = { prev: 0, pend: [], barrage: false }; DR_FX[key] = st }
       var at = 0
       try { at = Number(d.getAttackTicks()) || 0 } catch (eAt) { at = 0 }
-      // 1) 예약된 착탄 — 빛기둥 + 사각 충격파
+      // 1) 예약된 착탄 — 내려찍기는 사각 충격파·블록 파편, 그 외 포격은 빛기둥 + 사각 충격파
       for (var pi = st.pend.length - 1; pi >= 0; pi--) {
         if (DR_FX_TICK < st.pend[pi].due) continue
         var pe = st.pend[pi]
         st.pend.splice(pi, 1)
-        drBeam(pls, pe.x, gy, pe.z, pe.half, pe.height || DR_FX_HEIGHT, 0, pe.color, pe.core)
+        if (pe.slam) drSlamImpact(pls, pe.x, gy, pe.z, pe.half, 0, SLAM_DRAGON_MAIN, SLAM_DRAGON_ACCENT, 1)
+        else drBeam(pls, pe.x, gy, pe.z, pe.half, pe.height || DR_FX_HEIGHT, 0, pe.color, pe.core)
         if (pe.shake) drShake(pls, pe.shake, pe.shakeMs || 180)
       }
       var bx = Number(d.x) || 0, bz = Number(d.z) || 0
@@ -1067,10 +1084,11 @@
       // 2) 공격 모션 시작 감지 (attackTicks 상승)
       if (at > st.prev) {
         if (at >= 50) {
-          // 근접 — 삼두 물기: 전방 정사각 타일 (half 11 = 22×22블록) 0.8초 예고
+          // 근접 — 삼두 물기: 전방 정사각 타일 (half 11 = 22×22블록) 0.8초 예고 + 양 날개 곡선 리본 궤적
           var mx = bx + fwx * 14, mz = bz + fwz * 14
           drSquare(pls, mx, gy, mz, 11, 800, 0, 0xF22D4E, 0xFFE9A8, 1)
-          st.pend.push({ due: DR_FX_TICK + 16, x: mx, z: mz, half: 11, color: 0xF22D4E, core: 0xFFE9A8, shake: 0.85, shakeMs: 240 })
+          drSlamTrail(pls, mx, gy, mz, 11, 800, 0, yaw * DR_DEG, SLAM_DRAGON_MAIN, SLAM_DRAGON_ACCENT, 1)
+          st.pend.push({ due: DR_FX_TICK + 16, x: mx, z: mz, half: 11, color: 0xF22D4E, core: 0xFFE9A8, shake: 0.85, shakeMs: 240, slam: true })
           st.barrage = false
         } else if (at >= 40) {
           // 포격 전조 — 3두 입 앞 정사각 타일 (좌/중/우) 0.7초 예고

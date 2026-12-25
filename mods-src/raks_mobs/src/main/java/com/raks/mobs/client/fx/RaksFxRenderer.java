@@ -78,6 +78,9 @@ public final class RaksFxRenderer {
     private static final ResourceLocation TEX_SQ_FILL = rl("fx_square_fill.png");
     private static final ResourceLocation TEX_BEAM = rl("fx_beam.png");
     private static final ResourceLocation TEX_SMOKE = rl("fx_smoke.png");
+    // ── 보스 내려찍기 3D 궤적 리본 · 블록 파편 (2026-12-25 · tools/generate_slam_fx.py) ──
+    private static final ResourceLocation TEX_SLAM_RIBBON = rl("fx_slam_ribbon.png");
+    private static final ResourceLocation TEX_DEBRIS = rl("fx_debris_block.png");
 
     private static final Map<ResourceLocation, RenderType> RT = new ConcurrentHashMap<>();
     private static boolean errorLogged = false;
@@ -612,6 +615,388 @@ public final class RaksFxRenderer {
         frameQuad(vr, m, x, y + 0.24F, z, fs * 1.15F, coreCol, (int) (alpha * 235F));
     }
 
+    // ── 2026-12-25 보스 내려찍기 3D 이펙트 — 궤적 곡선 리본 · 착탄 사각 충격파/블록 파편 ─────────
+    private static int mixCol(int a, int b, float f) {
+        float k = Math.max(0F, Math.min(1F, f));
+        int r = Math.min(255, (int) (((a >> 16) & 0xFF) * (1F - k) + ((b >> 16) & 0xFF) * k));
+        int g = Math.min(255, (int) (((a >> 8) & 0xFF) * (1F - k) + ((b >> 8) & 0xFF) * k));
+        int bl = Math.min(255, (int) ((a & 0xFF) * (1F - k) + (b & 0xFF) * k));
+        return (r << 16) | (g << 8) | bl;
+    }
+
+    private static int shadeCol(int rgb, float f) {
+        int r = Math.min(255, (int) (((rgb >> 16) & 0xFF) * f));
+        int g = Math.min(255, (int) (((rgb >> 8) & 0xFF) * f));
+        int b = Math.min(255, (int) ((rgb & 0xFF) * f));
+        return (r << 16) | (g << 8) | b;
+    }
+
+    /** 내려찍기 궤적 리본 — 지속시간의 앞 80% 동안 위→지면으로 휘어 내려오고, 남은 20% 는 잔상 페이드. */
+    private static void drawSlamTrail(MultiBufferSource.BufferSource bs, Matrix4f m, RaksFx.Fx f, float t,
+                                      float x, float y, float z, Vector3f cr, Vector3f cu) {
+        final float reachT = 0.80F;
+        float fade = 1F - sstep(reachT, 1.0F, t);
+        if (fade <= 0.012F) return;
+        float p = clamp01(t / reachT);
+        float u = 1F - p;
+        float prog = 1F - u * u * u;                    // 아래로 갈수록 가속해 내려꽂힌다
+        float half = (float) f.r;
+        float H = (float) f.inner;
+        int main = f.color, accent = f.color2;
+        boolean dragon = f.kind >= 1;
+        float yaw = (float) f.dirRad;
+        float fwx = -(float) Math.sin(yaw), fwz = (float) Math.cos(yaw);
+        float rgx = (float) Math.cos(yaw), rgz = (float) Math.sin(yaw);
+        if (dragon) {
+            // 삼두 흑요석 드래곤 — 양 날개가 쓸고 내려온 큰 곡선 리본 2장 (딥 퍼플 몸통 + 청백 날)
+            drawSlamWing(bs, m, x, y, z, rgx, rgz, fwx, fwz, half, H, -1F, prog, fade, main, accent, 0.0F, cr, cu);
+            drawSlamWing(bs, m, x, y, z, rgx, rgz, fwx, fwz, half, H,  1F, prog, fade, main, accent, 0.0F, cr, cu);
+        } else {
+            // 균사체 포자 군주 — 양옆 독빛 청록 파동 리본 2장 + 중앙 진홍 보라 대검 궤적
+            drawSlamWing(bs, m, x, y, z, rgx, rgz, fwx, fwz, half, H * 0.88F, -1F, prog, fade, main, accent, 1.0F, cr, cu);
+            drawSlamWing(bs, m, x, y, z, rgx, rgz, fwx, fwz, half, H * 0.88F,  1F, prog, fade, main, accent, 1.0F, cr, cu);
+            drawSlamBlade(bs, m, x, y, z, rgx, rgz, fwx, fwz, half, H, prog, fade, main, accent, cr, cu);
+        }
+    }
+
+    /** 날개 리본 한 장의 점 — 어깨 회전축(pivot)에서 타원 반지름 (Rx·rk, Ry·rk), 각도 phi 방향. s·rk 만큼 앞쪽으로 휘여 3D 곡면. */
+    private static void wingPoint(float[] out, float cx, float cy, float cz, float sx, float sz, float fx, float fz,
+                                  float pivotLat, float pivotH, float Rx, float Ry, float bow, float sideSign,
+                                  float s, float cosA, float sinA, float rk) {
+        float lat = pivotLat + cosA * Rx * rk;
+        float up = pivotH + sinA * Ry * rk;
+        float fw = bow * ((float) Math.sin(Math.PI * s) * (0.34F + 0.66F * rk) - 0.06F);
+        out[0] = cx + sx * sideSign * lat + fx * fw;
+        out[1] = cy + up;
+        out[2] = cz + sz * sideSign * lat + fz * fw;
+    }
+
+    /**
+     * 보스 내려찍기 곡선 날개 리본 한 장.
+     *  · 어깨 회전축(pivot)을 중심으로 날개가 φStart(위) → φEnd(지면) 로 쓸고 내려온 자리를
+     *    3열(안쪽→바깥날) 곡면 팬으로 그린다 — 앞쪽으로 휘어 3D 곡면이 된다.
+     *  · fx_slam_ribbon.png: U = 쓸고 온 진행(꼬리 0 → 리딩 1) · V = 바깥날(0 밝음)→안쪽(1 투명).
+     *  · slim > 0.5 = 균사체 포자 군주의 가느다란 양옆 파동 (폭이 좁고 안쪽에서 시작).
+     */
+    private static void drawSlamWing(MultiBufferSource.BufferSource bs, Matrix4f m,
+                                     float cx, float cy, float cz, float sx, float sz, float fx, float fz,
+                                     float half, float H, float sideSign, float prog, float fade,
+                                     int main, int accent, float slim, Vector3f cr, Vector3f cu) {
+        if (prog <= 0.012F || fade <= 0.008F) return;
+        // 타원 궤적 — 옆(Rx)으로는 착탄 사각형 경계까지, 위(Ry)로는 착탄 폭의 약 2.2배 — 크게 휘여 내려오는 리본
+        float pivotLat = (0.10F - 0.04F * slim) * half;
+        float pivotH = (0.20F + 0.02F * slim) * half;
+        float Rx = (1.06F - 0.16F * slim) * half;
+        float Ry = (1.12F - 0.28F * slim) * H;
+        float rInK = 0.48F + 0.36F * slim;
+        float phiStart = 1.66F;
+        float phiEnd = -(float) Math.asin(clamp01(pivotH / Ry)) - 0.02F;
+        float phiCur = phiStart + (phiEnd - phiStart) * prog;
+        float bow = (0.42F - 0.16F * slim) * half;
+        int n = 30;
+        float bodyA = (slim > 0.5F ? 0.60F : 0.84F);
+        int bodyCol = lighten(main, 0.06F);
+        VertexConsumer vc = bs.getBuffer(type(TEX_SLAM_RIBBON));
+        float[] a0p = new float[3], a1p = new float[3], b1p = new float[3], b0p = new float[3];
+        for (int i = 0; i < n; i++) {
+            float s0 = i / (float) n, s1 = (i + 1) / (float) n;
+            float an0 = phiStart + (phiCur - phiStart) * s0;
+            float an1 = phiStart + (phiCur - phiStart) * s1;
+            float c0 = (float) Math.cos(an0), sn0 = (float) Math.sin(an0);
+            float c1 = (float) Math.cos(an1), sn1 = (float) Math.sin(an1);
+            // 위(꼬리)에서 얼게 시작해 지면(리딩)으로 갈수록 선명 — 잔상 느낌
+            float w0 = 0.30F + 0.70F * s0 * s0;
+            float w1 = 0.30F + 0.70F * s1 * s1;
+            int al0 = (int) (fade * bodyA * w0 * 255F);
+            int al1 = (int) (fade * bodyA * w1 * 255F);
+            for (int k = 0; k < 2; k++) {
+                float kA = k / 2F, kB = (k + 1) / 2F;
+                // 날개 끝(꼬리, s→0)은 얇은 돌기로 시작해 지면(리딩, s→1)에서 가장 두껍다 — 상어지느러미 모양
+                float in0 = 1F - (1F - rInK) * (0.22F + 0.78F * s0);
+                float in1 = 1F - (1F - rInK) * (0.22F + 0.78F * s1);
+                float rkA0 = in0 + (1F - in0) * kA, rkB0 = in0 + (1F - in0) * kB;
+                float rkA1 = in1 + (1F - in1) * kA, rkB1 = in1 + (1F - in1) * kB;
+                float fA = 0.16F + 0.84F * kA, fB = 0.16F + 0.84F * kB;
+                wingPoint(a0p, cx, cy, cz, sx, sz, fx, fz, pivotLat, pivotH, Rx, Ry, bow, sideSign, s0, c0, sn0, rkA0);
+                wingPoint(a1p, cx, cy, cz, sx, sz, fx, fz, pivotLat, pivotH, Rx, Ry, bow, sideSign, s1, c1, sn1, rkA1);
+                wingPoint(b1p, cx, cy, cz, sx, sz, fx, fz, pivotLat, pivotH, Rx, Ry, bow, sideSign, s1, c1, sn1, rkB1);
+                wingPoint(b0p, cx, cy, cz, sx, sz, fx, fz, pivotLat, pivotH, Rx, Ry, bow, sideSign, s0, c0, sn0, rkB0);
+                v(vc, m, a0p[0], a0p[1], a0p[2], s0, 1F - rkA0, bodyCol, (int) (al0 * fA));
+                v(vc, m, a1p[0], a1p[1], a1p[2], s1, 1F - rkA1, bodyCol, (int) (al1 * fA));
+                v(vc, m, b1p[0], b1p[1], b1p[2], s1, 1F - rkB1, bodyCol, (int) (al1 * fB));
+                v(vc, m, b0p[0], b0p[1], b0p[2], s0, 1F - rkB0, bodyCol, (int) (al0 * fB));
+            }
+        }
+        // 바깥날 밝은 코어 리본 — accent(바깥 광휘) + 횜색 횟 코어
+        VertexConsumer ve = bs.getBuffer(type(TEX_LV5_RIBBON));
+        for (int layer = 0; layer < 2; layer++) {
+            float ew = Math.max(0.05F, H * (slim > 0.5F ? 0.015F : 0.024F) * (layer == 0 ? 1.0F : 0.42F));
+            int colr = layer == 0 ? accent : 0xFFFFFF;
+            float aMul = layer == 0 ? 0.92F : 0.80F;
+            for (int i = 0; i < n; i++) {
+                float s0 = i / (float) n, s1 = (i + 1) / (float) n;
+                float an0 = phiStart + (phiCur - phiStart) * s0;
+                float an1 = phiStart + (phiCur - phiStart) * s1;
+                float c0 = (float) Math.cos(an0), sn0 = (float) Math.sin(an0);
+                float c1 = (float) Math.cos(an1), sn1 = (float) Math.sin(an1);
+                float w0 = 0.20F + 0.80F * s0 * s0, w1 = 0.20F + 0.80F * s1 * s1;
+                int ae0 = (int) (fade * aMul * w0 * 255F), ae1 = (int) (fade * aMul * w1 * 255F);
+                float rkIn = 1F - ew / Ry, rkOut = 1F + ew / Ry;
+                wingPoint(a0p, cx, cy, cz, sx, sz, fx, fz, pivotLat, pivotH, Rx, Ry, bow, sideSign, s0, c0, sn0, rkOut);
+                wingPoint(a1p, cx, cy, cz, sx, sz, fx, fz, pivotLat, pivotH, Rx, Ry, bow, sideSign, s1, c1, sn1, rkOut);
+                wingPoint(b1p, cx, cy, cz, sx, sz, fx, fz, pivotLat, pivotH, Rx, Ry, bow, sideSign, s1, c1, sn1, rkIn);
+                wingPoint(b0p, cx, cy, cz, sx, sz, fx, fz, pivotLat, pivotH, Rx, Ry, bow, sideSign, s0, c0, sn0, rkIn);
+                v(ve, m, a0p[0], a0p[1], a0p[2], s0, 0.04F, colr, ae0);
+                v(ve, m, a1p[0], a1p[1], a1p[2], s1, 0.04F, colr, ae1);
+                v(ve, m, b1p[0], b1p[1], b1p[2], s1, 0.96F, colr, ae1);
+                v(ve, m, b0p[0], b0p[1], b0p[2], s0, 0.96F, colr, ae0);
+            }
+        }
+        // 리딩 엣지(날 끝) 섬광
+        wingPoint(a0p, cx, cy, cz, sx, sz, fx, fz, pivotLat, pivotH, Rx, Ry, bow, sideSign, prog, (float) Math.cos(phiCur), (float) Math.sin(phiCur), 1F);
+        VertexConsumer vfl = bs.getBuffer(type(TEX_FLASH));
+        float fs = H * 0.15F;
+        camQuad(vfl, m, a0p[0], a0p[1], a0p[2], cr, cu, fs, fs, 0F, accent, (int) (fade * 215F));
+        camQuad(vfl, m, a0p[0], a0p[1], a0p[2], cr, cu, fs * 0.5F, fs * 0.5F, 0F, 0xFFFFFF, (int) (fade * 235F));
+    }
+
+    /** 균사체 포자 군주의 중앙 대검 궤적 — 위에서 지면으로 내려꽂히는 굵은 3D 블레이드 리본 (3겹). */
+    private static void drawSlamBlade(MultiBufferSource.BufferSource bs, Matrix4f m,
+                                      float cx, float cy, float cz, float sx, float sz, float fx, float fz,
+                                      float half, float H, float prog, float fade, int main, int accent,
+                                      Vector3f cr, Vector3f cu) {
+        if (prog <= 0.012F || fade <= 0.008F) return;
+        float yTop = cy + H + half * 0.35F;
+        float yBot = cy + 0.05F;
+        int n = 30;
+        VertexConsumer vb = bs.getBuffer(type(TEX_LV5_RIBBON));
+        for (int layer = 0; layer < 3; layer++) {
+            float wMul = layer == 0 ? 1.0F : (layer == 1 ? 0.70F : 0.28F);
+            float aMul = layer == 0 ? 0.55F : (layer == 1 ? 0.90F : 0.92F);
+            int colr = layer == 0 ? main : (layer == 1 ? accent : 0xFFF2FF);
+            for (int i = 0; i < n; i++) {
+                float s0 = (i / (float) n) * prog, s1 = ((i + 1) / (float) n) * prog;
+                float y0 = yTop + (yBot - yTop) * s0, y1 = yTop + (yBot - yTop) * s1;
+                float lat0 = half * (0.16F * (float) Math.sin(Math.PI * s0) + 0.05F * (float) Math.sin(Math.PI * 1.8F * s0));
+                float lat1 = half * (0.16F * (float) Math.sin(Math.PI * s1) + 0.05F * (float) Math.sin(Math.PI * 1.8F * s1));
+                float fw0 = half * (0.62F * (float) Math.sin(Math.PI * Math.min(1F, s0 * 0.96F)) - 0.10F * s0);
+                float fw1 = half * (0.62F * (float) Math.sin(Math.PI * Math.min(1F, s1 * 0.96F)) - 0.10F * s1);
+                float hw0 = half * (0.07F + 0.30F * (float) Math.pow(Math.sin(Math.PI * Math.min(1F, s0 * 0.90F + 0.04F)), 0.8F)) * wMul;
+                float hw1 = half * (0.07F + 0.30F * (float) Math.pow(Math.sin(Math.PI * Math.min(1F, s1 * 0.90F + 0.04F)), 0.8F)) * wMul;
+                float b0x = cx + sx * lat0 + fx * fw0, b0z = cz + sz * lat0 + fz * fw0;
+                float b1x = cx + sx * lat1 + fx * fw1, b1z = cz + sz * lat1 + fz * fw1;
+                // 꼬리(위)는 옅고 지면 쪽 리딩 엣지가 밝다
+                int al0 = (int) (fade * aMul * (0.28F + 0.72F * s0) * 255F);
+                int al1 = (int) (fade * aMul * (0.28F + 0.72F * s1) * 255F);
+                v(vb, m, b0x - sx * hw0, y0, b0z - sz * hw0, s0, 0.04F, colr, al0);
+                v(vb, m, b1x - sx * hw1, y1, b1z - sz * hw1, s1, 0.04F, colr, al1);
+                v(vb, m, b1x + sx * hw1, y1, b1z + sz * hw1, s1, 0.96F, colr, al1);
+                v(vb, m, b0x + sx * hw0, y0, b0z + sz * hw0, s0, 0.96F, colr, al0);
+            }
+        }
+        // 대검 끝(리딩 엣지) 섬광
+        float sy1 = yTop + (yBot - yTop) * prog;
+        float slat = half * (0.16F * (float) Math.sin(Math.PI * prog) + 0.05F * (float) Math.sin(Math.PI * 1.8F * prog));
+        float sfw = half * (0.62F * (float) Math.sin(Math.PI * Math.min(1F, prog * 0.96F)) - 0.10F * prog);
+        VertexConsumer vfl = bs.getBuffer(type(TEX_FLASH));
+        float fs = half * 0.55F;
+        camQuad(vfl, m, cx + sx * slat + fx * sfw, sy1, cz + sz * slat + fz * sfw, cr, cu, fs, fs, 0.3F, accent, (int) (fade * 225F));
+        camQuad(vfl, m, cx + sx * slat + fx * sfw, sy1, cz + sz * slat + fz * sfw, cr, cu, fs * 0.45F, fs * 0.45F, 0F, 0xFFFFFF, (int) (fade * 240F));
+    }
+
+    /**
+     * 보스 내려찍기 착탄 — 발광 사각 테두리 충격파 확산 + 계단형 바위 균열 덩어리 + 솟구치는 3D 블록 파편.
+     *  · 프레임은 블록 격자 경계(반폭 half)에 딱 맞춘다 (중심은 서버·RaksFx.slamImpact 가 이미 스냅).
+     *  · 파편은 시각 전용 — 월드 블록은 절대 부수지 않는다.
+     */
+    private static void drawSlamImpact(MultiBufferSource.BufferSource bs, Matrix4f m, RaksFx.Fx f, float t,
+                                       float x, float y, float z) {
+        float half = (float) f.r;
+        int main = f.color, accent = f.color2;
+        float seed = (float) f.aux * 1000F;
+        float frameFade = 1F - sstep(0.50F, 1.0F, t);
+        if (frameFade <= 0.01F) return;
+        VertexConsumer vr = bs.getBuffer(type(TEX_SQ_FRAME));
+        VertexConsumer vf = bs.getBuffer(type(TEX_SQ_FILL));
+        // 1) 발광 사각 테두리 충격파 — 중심에서 블록 격자 경계까지 빠르게 확산 (t=0.16 에 이미 경계 도달)
+        float eo = easeOutC(clamp01(t / 0.16F));
+        float S = half * (0.20F + 0.80F * eo);
+        int aW = (int) (frameFade * 255F);
+        frameQuad(vr, m, x, y + 0.16F, z, S * 1.035F, accent, (int) (aW * 0.92F));
+        frameQuad(vr, m, x, y + 0.17F, z, S, 0xFFFFFF, aW);
+        frameQuad(vr, m, x, y + 0.16F, z, S * 0.90F, main, (int) (aW * 0.72F));
+        // 2) 중심에서 밀려나가는 추적 프레임 2겹 (잔상)
+        float t2 = clamp01((t - 0.06F) / 0.44F);
+        if (t2 > 0.01F && t2 < 0.999F) {
+            float S2 = half * (0.10F + 0.66F * easeOutC(t2));
+            int a2 = (int) (aW * (1F - t2) * 0.85F);
+            frameQuad(vr, m, x, y + 0.15F, z, S2, accent, a2);
+            frameQuad(vr, m, x, y + 0.145F, z, S2 * 0.84F, main, (int) (a2 * 0.70F));
+        }
+        float t3 = clamp01((t - 0.14F) / 0.52F);
+        if (t3 > 0.01F && t3 < 0.999F) {
+            float S3 = half * (0.06F + 0.46F * easeOutC(t3));
+            frameQuad(vr, m, x, y + 0.14F, z, S3, lighten(main, 0.30F), (int) (aW * (1F - t3) * 0.60F));
+        }
+        // 3) 착탄 섬광 — 첫 순간 중심 흰 섬광
+        float fl = 1F - clamp01(t / 0.20F);
+        if (fl > 0.01F) {
+            float fs1 = half * (0.35F + 0.65F * eo), fs2 = half * (0.60F + 0.40F * eo);
+            flatQuad(vf, m, x, y + 0.19F, z, fs1, fs1, 0xFFFFFF, (int) (fl * fl * 235F));
+            flatQuad(vf, m, x, y + 0.185F, z, fs2, fs2, accent, (int) (fl * 150F));
+        }
+        // 4) 계단형 바위 균열 덩어리 + 솟구치는 3D 블록 파편 (시각 전용)
+        drawSlamSlabs(bs, m, x, y, z, half, t, main, accent, seed);
+        drawSlamCubes(bs, m, x, y, z, half, t, main, accent, seed);
+    }
+
+    /** 축 정렬 박스 윗면 + 4 옆면 — TEX_DEBRIS UV 0..1, 면마다 명암 틴트. */
+    private static void drawSlamBox(VertexConsumer vc, Matrix4f m, float cx, float y0, float cz, float hs, float h,
+                                    int tint, int accent, int alpha, int seedIdx) {
+        float y1 = y0 + h;
+        float x0 = cx - hs, x1 = cx + hs, z0 = cz - hs, z1 = cz + hs;
+        float var = 0.88F + 0.24F * h01(seedIdx * 3 + 1);
+        int top = shadeCol(lighten(tint, 0.16F), var);
+        int sxP = shadeCol(mixCol(tint, accent, 0.14F), 0.86F * var);
+        int sxN = shadeCol(tint, 0.66F * var);
+        int szP = shadeCol(mixCol(tint, accent, 0.10F), 0.78F * var);
+        int szN = shadeCol(tint, 0.58F * var);
+        v(vc, m, x0, y1, z0, 0F, 0F, top, alpha);
+        v(vc, m, x1, y1, z0, 1F, 0F, top, alpha);
+        v(vc, m, x1, y1, z1, 1F, 1F, top, alpha);
+        v(vc, m, x0, y1, z1, 0F, 1F, top, alpha);
+        v(vc, m, x1, y0, z0, 0F, 1F, sxP, alpha);
+        v(vc, m, x1, y0, z1, 1F, 1F, sxP, alpha);
+        v(vc, m, x1, y1, z1, 1F, 0F, sxP, alpha);
+        v(vc, m, x1, y1, z0, 0F, 0F, sxP, alpha);
+        v(vc, m, x0, y0, z1, 0F, 1F, sxN, alpha);
+        v(vc, m, x0, y0, z0, 1F, 1F, sxN, alpha);
+        v(vc, m, x0, y1, z0, 1F, 0F, sxN, alpha);
+        v(vc, m, x0, y1, z1, 0F, 0F, sxN, alpha);
+        v(vc, m, x0, y0, z1, 0F, 1F, szP, alpha);
+        v(vc, m, x1, y0, z1, 1F, 1F, szP, alpha);
+        v(vc, m, x1, y1, z1, 1F, 0F, szP, alpha);
+        v(vc, m, x0, y1, z1, 0F, 0F, szP, alpha);
+        v(vc, m, x1, y0, z0, 0F, 1F, szN, alpha);
+        v(vc, m, x0, y0, z0, 1F, 1F, szN, alpha);
+        v(vc, m, x0, y1, z0, 1F, 0F, szN, alpha);
+        v(vc, m, x1, y1, z0, 0F, 0F, szN, alpha);
+    }
+
+    /** 사각형 안쪽에서 솟아오르는 계단형 바위 균열 덩어리 — 블록 타일들이 위로 솟았다 가라앉는다(시각 전용). */
+    private static void drawSlamSlabs(MultiBufferSource.BufferSource bs, Matrix4f m,
+                                      float x, float y, float z, float half, float t,
+                                      int main, int accent, float seed) {
+        float fadeA = 1F - sstep(0.70F, 1.0F, t);
+        if (fadeA <= 0.02F) return;
+        int nCells = Math.max(3, Math.round(half * 2F / Math.max(1F, Math.round(half / 2.5F))));
+        //   spore half=5 → n=5 (셀 2블록 · 5×5) · dragon half=11 → n=6 (셀 3.67블록 · 6×6)
+        //   바깥 테두리 프레임(0.845~1.0 half)은 가리지 않도록 계단 바위는 0.86 half 안쪽에만 깐다.
+        float ext = 0.86F * half;
+        float cell = ext * 2F / nCells;
+        int rockBase = mixCol(0x33303E, main, 0.16F);
+        VertexConsumer vc = bs.getBuffer(type(TEX_DEBRIS));
+        VertexConsumer vr = bs.getBuffer(type(TEX_SQ_FRAME));
+        int idx = 0;
+        for (int ix = 0; ix < nCells; ix++) {
+            for (int iz = 0; iz < nCells; iz++) {
+                idx++;
+                float tx = x - ext + (ix + 0.5F) * cell;
+                float tz = z - ext + (iz + 0.5F) * cell;
+                float d = Math.max(Math.abs(tx - x), Math.abs(tz - z)) / half;
+                float hTier = d <= 0.26F ? half * 0.30F : (d <= 0.62F ? half * 0.21F : half * 0.12F);
+                float upP = clamp01((t - 0.05F - 0.07F * d) / 0.16F);
+                float rise = 1F - (float) Math.pow(1F - upP, 3F)
+                        + 0.16F * (float) Math.sin(Math.PI * clamp01(upP * 1.15F)) * (1F - upP);
+                float sink = sstep(0.44F + 0.10F * d, 0.94F, t);
+                float h = hTier * rise * (1F - sink);
+                if (h <= 0.02F) continue;
+                float hs = cell * 0.5F - 0.02F;
+                int alpha = (int) (fadeA * (1F - 0.35F * sink) * 255F);
+                int tint = mixCol(rockBase, lighten(rockBase, 0.35F), h01(idx * 7 + (int) seed));
+                drawSlamBox(vc, m, tx, y, tz, hs, h, tint, accent, alpha, idx);
+                // 윗면 가장자리 발광 테두리 (충격파 빛을 받은 듯)
+                frameQuad(vr, m, tx, y + h + 0.02F, tz, hs * 1.02F, lighten(accent, 0.15F), (int) (alpha * 0.42F));
+                frameQuad(vr, m, tx, y + h + 0.025F, tz, hs * 0.62F, main, (int) (alpha * 0.22F));
+            }
+        }
+    }
+
+    private static void face4(VertexConsumer vc, Matrix4f m, float[] px, float[] py, float[] pz,
+                              int a, int b, int c, int d, int color, int alpha) {
+        v(vc, m, px[a], py[a], pz[a], 0F, 1F, color, alpha);
+        v(vc, m, px[b], py[b], pz[b], 1F, 1F, color, alpha);
+        v(vc, m, px[c], py[c], pz[c], 1F, 0F, color, alpha);
+        v(vc, m, px[d], py[d], pz[d], 0F, 0F, color, alpha);
+    }
+
+    /** 회전한 3D 큐브(윗면 + 4 옆면) — yaw(Y)·tilt(X) 회전, 면마다 명암 틴트. */
+    private static void drawSlamCube(VertexConsumer vc, Matrix4f m, float cx, float cy, float cz, float half,
+                                     float yaw, float tilt, int tint, int accent, int alpha, int idx) {
+        if (alpha <= 3 || half <= 0.01F) return;
+        float cy1 = (float) Math.cos(yaw), sy1 = (float) Math.sin(yaw);
+        float ct = (float) Math.cos(tilt), st = (float) Math.sin(tilt);
+        float Xx = cy1, Xy = 0F, Xz = -sy1;
+        float Yx = sy1 * st, Yy = ct, Yz = cy1 * st;
+        float Zx = sy1 * ct, Zy = -st, Zz = cy1 * ct;
+        float[] px = new float[8], py = new float[8], pz = new float[8];
+        for (int i = 0; i < 8; i++) {
+            float sx = (i & 1) == 0 ? -1F : 1F;
+            float sy = (i & 2) == 0 ? -1F : 1F;
+            float sz = (i & 4) == 0 ? -1F : 1F;
+            px[i] = cx + (Xx * sx + Yx * sy + Zx * sz) * half;
+            py[i] = cy + (Xy * sx + Yy * sy + Zy * sz) * half;
+            pz[i] = cz + (Xz * sx + Yz * sy + Zz * sz) * half;
+        }
+        float var = 0.86F + 0.28F * h01(idx * 5 + 3);
+        int top = shadeCol(lighten(tint, 0.24F), var);
+        int cxp = shadeCol(mixCol(tint, accent, 0.18F), 0.88F * var);
+        int cxn = shadeCol(tint, 0.62F * var);
+        int czp = shadeCol(mixCol(tint, accent, 0.12F), 0.78F * var);
+        int czn = shadeCol(tint, 0.56F * var);
+        face4(vc, m, px, py, pz, 2, 3, 7, 6, top, alpha);     // +Y 윗면
+        face4(vc, m, px, py, pz, 1, 5, 7, 3, cxp, alpha);     // +X
+        face4(vc, m, px, py, pz, 0, 2, 6, 4, cxn, alpha);     // -X
+        face4(vc, m, px, py, pz, 4, 6, 7, 5, czp, alpha);     // +Z
+        face4(vc, m, px, py, pz, 0, 1, 3, 2, czn, alpha);     // -Z
+    }
+
+    /** 솟구쳤다 가라앉는 3D 블록 파편 큐브 — 포물선 상승→하강, 살짝 회전, 시각 전용 (월드 블록 파괴 0). */
+    private static void drawSlamCubes(MultiBufferSource.BufferSource bs, Matrix4f m,
+                                      float x, float y, float z, float half, float t,
+                                      int main, int accent, float seed) {
+        int count = Math.max(10, Math.min(30, Math.round(half * 2.2F)));
+        float baseA = 1F - sstep(0.66F, 1.0F, t);
+        if (baseA <= 0.02F) return;
+        VertexConsumer vc = bs.getBuffer(type(TEX_DEBRIS));
+        int rockBase = mixCol(0x3A3548, main, 0.20F);
+        int sd = (int) seed;
+        for (int i = 0; i < count; i++) {
+            float h1 = h01(i * 7 + 3 + sd);
+            float h2 = h01(i * 13 + 11 + sd * 3);
+            float h3 = h01(i * 19 + 5 + sd * 5);
+            float h4 = h01(i * 29 + 17 + sd * 7);
+            float h5 = h01(i * 37 + 13 + sd * 11);
+            float h6 = h01(i * 43 + 7 + sd * 13);
+            float bx = x + (h1 * 2F - 1F) * half * 0.88F;
+            float bz = z + (h2 * 2F - 1F) * half * 0.88F;
+            float delay = 0.02F + 0.16F * h3;
+            float life = 0.52F + 0.34F * h4;
+            float lt = clamp01((t - delay) / life);
+            if (lt <= 0.001F || lt >= 0.999F) continue;
+            float size = half * (0.055F + 0.075F * h5);
+            float peak = half * (0.22F + 0.36F * h6);
+            float hop = peak * 4F * lt * (1F - lt);
+            float cy = y + 0.05F + hop + size;
+            float yaw = (h5 - 0.5F) * 5.0F + lt * (h3 - 0.5F) * 7.0F;
+            float tilt = (h6 - 0.5F) * 1.8F * lt;
+            float a = Math.min(1F, lt * 9F) * (1F - sstep(0.72F, 1.0F, lt));
+            int alpha = (int) (baseA * a * 255F);
+            int tint = mixCol(rockBase, lighten(rockBase, 0.30F), h4);
+            drawSlamCube(vc, m, bx, cy, bz, size, yaw, tilt, tint, accent, alpha, i);
+        }
+    }
+
     // ── 장판 종류별 그리기 ─────────────────────────────────────────
     private static void drawFx(MultiBufferSource.BufferSource bs, Matrix4f m, RaksFx.Fx f, long now,
                                float camX, float camY, float camZ, Vector3f cr, Vector3f cu) {
@@ -709,6 +1094,14 @@ public final class RaksFxRenderer {
                 flatQuad(vf, m, x, y + 0.14F, z, S, S, col, a);
                 frameQuad(vr, m, x, y + 0.18F, z, S, f.color2, a);
                 frameQuad(vr, m, x, y + 0.19F, z, S * 0.72F, lighten(col, 0.55F), (int) (a * 0.8F));
+                break;
+            }
+            case RaksFx.SHAPE_SLAM_TRAIL: {
+                drawSlamTrail(bs, m, f, t, x, y, z, cr, cu);
+                break;
+            }
+            case RaksFx.IMPACT_SLAM: {
+                drawSlamImpact(bs, m, f, t, x, y, z);
                 break;
             }
             case RaksFx.IMPACT_CIRCLE: {
