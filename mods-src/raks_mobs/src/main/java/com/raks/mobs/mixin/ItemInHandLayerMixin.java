@@ -1,7 +1,6 @@
 package com.raks.mobs.mixin;
 
 import com.mojang.blaze3d.vertex.PoseStack;
-import com.raks.mobs.client.combat.CombatRenderHelper;
 import com.raks.mobs.client.fish.Fish3DRenderer;
 import net.minecraft.client.renderer.ItemInHandRenderer;
 import net.minecraft.client.renderer.MultiBufferSource;
@@ -18,9 +17,9 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * ItemInHandLayer.renderArmWithItem HEAD — RRPG 차원 플레이어가 무기를 들었을 때
- * 손에 든 무기의 크기·각도를 무기 유형별로 바꾸고(양손 대검 확대 등), 비전투 납도 중에는
- * 손에서 숨긴다(등 렌더는 RenderLivingEvent.Post). 생활 월드·비무기는 바닐라 그대로.
+ * ItemInHandLayer.renderArmWithItem HEAD — 🐟 kubejs:fish_* 물고기 22종을 바닐라 2D 아이콘 대신
+ * cm 비례 3D 물고기(또는 양손 번쩍 자랑 중 숨김)로 그린다.
+ * (2026-12-25: 자체 무기 자세·납도·쌍단검 보조손 렌더(CombatRenderHelper)는 제거 — 3D 무기는 모드 기본 렌더 경로를 쓴다.)
  */
 @Mixin(ItemInHandLayer.class)
 public abstract class ItemInHandLayerMixin {
@@ -30,33 +29,13 @@ public abstract class ItemInHandLayerMixin {
 
     @Inject(method = "renderArmWithItem(Lnet/minecraft/world/entity/LivingEntity;Lnet/minecraft/world/item/ItemStack;Lnet/minecraft/world/item/ItemDisplayContext;Lnet/minecraft/world/entity/HumanoidArm;Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;I)V",
             at = @At("HEAD"), cancellable = true)
-    private void raks_mobs$combatHandItem(LivingEntity entity, ItemStack stack, ItemDisplayContext ctx,
-                                          HumanoidArm arm, PoseStack pose, MultiBufferSource buffer, int light,
-                                          CallbackInfo ci) {
+    private void raks_mobs$fishHeldItem(LivingEntity entity, ItemStack stack, ItemDisplayContext ctx,
+                                        HumanoidArm arm, PoseStack pose, MultiBufferSource buffer, int light,
+                                        CallbackInfo ci) {
         try {
-            // 🐟 kubejs:fish_* — 바닐라 2D 아이콘 대신 cm 비례 3D 물고기(또는 자랑 중 숨김)
             boolean fishHandled = Fish3DRenderer.overrideHeldItem((ItemInHandLayer<?, ?>) (Object) this,
                     entity, stack, ctx, arm, pose, buffer, light);
-            if (fishHandled) {
-                ci.cancel();
-                return;
-            }
-        } catch (Throwable ignored) {}
-        try {
-            boolean handled = CombatRenderHelper.overrideHeldItem((ItemInHandLayer<?, ?>) (Object) this,
-                    entity, stack, ctx, arm, pose, buffer, light, this.itemInHandRenderer);
-            if (handled) ci.cancel();
-        } catch (Throwable ignored) {}
-    }
-
-    /** 쌍단검(crescent_twin_daggers) — 오프핸드가 비어 있으면 반대 손에도 같은 단검을 그린다. */
-    @Inject(method = "render(Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;ILnet/minecraft/world/entity/LivingEntity;FFFFFF)V",
-            at = @At("TAIL"))
-    private void raks_mobs$dualWieldPair(PoseStack pose, MultiBufferSource buffer, int light, LivingEntity entity,
-                                         float limbSwing, float limbSwingAmount, float partialTick, float ageInTicks,
-                                         float netHeadYaw, float headPitch, CallbackInfo ci) {
-        try {
-            CombatRenderHelper.renderOffhandPair((ItemInHandLayer<?, ?>) (Object) this, entity, pose, buffer, light, this.itemInHandRenderer);
+            if (fishHandled) ci.cancel();
         } catch (Throwable ignored) {}
     }
 }

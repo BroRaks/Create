@@ -1,0 +1,9 @@
+# Weapons of Miracles 2.0.178 — 클라이언트 설정 (Crystal Raks Create)
+#  · 바닐라 몹 원형 유지: WoM 몹 강화/에메랄드/추가 XP/스켈레톤 근접 전부 OFF
+
+[ingame]
+    boosted_mob_over_distance = false
+    mob_drop_emerald_over_health = false
+    mob_more_xp_over_health = false
+    skeleton_melee = false
+    skeleton_mele_percentage = 0

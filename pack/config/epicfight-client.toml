@@ -1,0 +1,21 @@
+# Epic Fight 21.18.0 — 클라이언트 덮어쓰기 설정 (Crystal Raks Create)
+#  · 생활 월드에서 Epic Fight HUD 오버레이(스태미나 바·락온 표시·무기 스킬 게이지·체력바·채광 블록 가이드)를
+#    아예 띄우지 않고, 모드 전환 시 카메라가 자동으로 바뀌지 않게 한다.
+
+[ingame]
+    # 락온 대상 표시 끄기
+    show_target_indicator = false
+    # Epic Fight 체력바 표시 안 함 (NONE)
+    health_bar_show_option = "NONE"
+    # 채광 블록 가이드(십자선/하이라이트) 끄기
+    mine_block_guide_option = "NONE"
+    # 대상 엔티티 가이드 끄기
+    enable_target_entity_guide = false
+    # 모드 전환 시 1인칭/3인칭 자동 전환 끄기
+    camera_auto_switch = false
+    # Epic Fight 속성 툴팁 줄 끄기 (우리 통일 툴팁 유지)
+    show_epicfight_attributes = false
+
+[ingame.camera]
+    # TPS(3인칭 슈터) 카메라 비활성화
+    camera_mode = "DISABLED"

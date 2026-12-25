@@ -3,8 +3,11 @@
   "minVersion": "0.8",
   "package": "com.raks.mobs.mixin",
   "compatibilityLevel": "JAVA_21",
+  "mixins": [
+    "WomLootBlockMixin",
+    "WomSkillLootBlockMixin"
+  ],
   "client": [
-    "MinecraftMixin",
     "PlayerModelMixin",
     "ItemInHandLayerMixin",
     "GameRendererMixin",

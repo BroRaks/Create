@@ -1,0 +1,172 @@
+// kubejs/server_scripts/RpgEpicMode_Server_v1.js
+// ⚔️ Epic Fight 플레이어 모드 서버 강제 · RRPG ` 토글 연동 (v1 · 2026-12-25)
+//
+// ── 형락님 지시 ──────────────────────────────────────────────────
+//   · "생활월드에서는 Epic Fight 전투모드 아예못쓰게하고" · "생활월드는 아무것도 사용못하고 / 모험에서만"
+//   · "RRPG · 보스 차원: 기존 ` 토글(vanillaHotbarMode = 일반 모드 / 전투 모드)과 동기화해
+//      일반 모드(핫바 열림) = Mining 모드, 전투 모드(핫바 닫힘) = Battle(Epic Fight) 모드로 연동할 것!"
+//
+// ── 동작 ─────────────────────────────────────────────────────────
+//   · 생활 월드(오버월드·네더·엔더 등 RRPG 밖 모든 차원)
+//       → 플레이어를 항상 Epic Fight VANILLA(= Mining) 모드로 강제한다.
+//         EPICFIGHT 모드로 바뀌면(명령어·패킷 등 어떤 경로든) 최대 0.5초 안에 toVanillaMode(true) 로 되돌린다.
+//   · RRPG 차원(kubejs:rrpg · kubejs:rrpg_boss)
+//       → persistentData raks_epic_mining == 1 (일반 모드 = 핫바 열림) → VANILLA(Mining)
+//         raks_epic_mining == 0 (전투 모드 = 핫바 닫힘, 기본값)        → EPICFIGHT(Battle)
+//   · 클라이언트 RpgEpicMode_Client_v1.js 가 ` 토글(또는 차원 진입) 때마다 rpg:epic_mode { mining: 0|1 } 를 보낸다.
+//     서버는 RRPG 차원일 때만 그 값을 반영하고, 생활 월드에서는 무시하고 항상 VANILLA 로 강제한다.
+//   · 모드 전환은 Epic Fight API 를 직접 호출한다 — ServerPlayerPatch.toEpicFightMode(true) / toVanillaMode(true)
+//     (true = 추적 중인 플레이어 + 본인에게 SPModifyPlayerData.SetPlayerMode 동기화 패킷 전송).
+//   · Epic Fight 의 자체 전환 키(R)는 options.txt + CombatAddonKeys_Client 로 끈 상태이고
+//     gamerule canSwitchPlayerMode=false 도 함께 걸려 있다(CombatAddonRuleBlock).
+//
+// ── 로그 ────────────────────────────────────────────────────────
+//   logs/kubejs/server.log → [RpgEpicMode] 로 시작하는 줄
+(function () {
+  'use strict'
+  var TAG = '[RpgEpicMode]'
+  var DIM = 'kubejs:rrpg'
+  var DIM_BOSS = 'kubejs:rrpg_boss'
+  var CH = 'rpg:epic_mode'
+  var K_MINING = 'raks_epic_mining'
+  var TICK_EVERY = 10   // 0.5초마다 모드 재검사
+
+  var EFC = null
+  try { EFC = Java.loadClass('yesman.epicfight.world.capabilities.EpicFightCapabilities') } catch (eCls) { EFC = null }
+  if (!EFC) {
+    console.error(TAG + ' EpicFightCapabilities 없음 — Epic Fight 모드 강제를 사용할 수 없습니다.')
+  }
+
+  function levelDimId(level) {
+    if (!level) return ''
+    try {
+      var d = level.dimension
+      if (d) return String(typeof d === 'function' ? d().location() : d)
+    } catch (e1) {}
+    try { return String(level.dimension().location()) } catch (e2) {}
+    return ''
+  }
+  function playerDimId(p) {
+    if (!p) return ''
+    var d = ''
+    try { d = levelDimId(p.level) } catch (e1) {}
+    if (!d) { try { d = String(p.level().dimension().location()) } catch (e2) {} }
+    return d
+  }
+  function isRrpgDim(d) {
+    return d === DIM || d === DIM_BOSS
+  }
+
+  function patchOf(p) {
+    if (!EFC || !p) return null
+    var patch = null
+    try { patch = EFC.getServerPlayerPatch(p) } catch (e1) { patch = null }
+    if (!patch) {
+      try {
+        var opt = EFC.getPlayerPatchAsOptional(p)
+        if (opt && typeof opt.orElse === 'function') patch = opt.orElse(null)
+      } catch (e2) { patch = null }
+    }
+    if (!patch) {
+      try { patch = EFC.getPlayerPatch(p) } catch (e3) { patch = null }
+    }
+    return patch
+  }
+  function isEpicMode(patch) {
+    try { if (typeof patch.isEpicFightMode === 'function') return !!patch.isEpicFightMode() } catch (e1) {}
+    try { return String(patch.getPlayerMode()) === 'EPICFIGHT' } catch (e2) {}
+    return false
+  }
+  function forceMode(p, wantEpic, why) {
+    var patch = patchOf(p)
+    if (!patch) return
+    var cur = isEpicMode(patch)
+    if (wantEpic === cur) return
+    try {
+      if (wantEpic) patch.toEpicFightMode(true)
+      else patch.toVanillaMode(true)
+      console.info(TAG + ' 모드 강제 → ' + (wantEpic ? 'EPICFIGHT' : 'VANILLA') + ' (' + why + ')')
+    } catch (e) {
+      console.error(TAG + ' 모드 전환 실패: ' + e)
+    }
+  }
+  function miningFlag(p) {
+    try { return Number(p.persistentData.getInt(K_MINING)) === 1 } catch (e1) {}
+    try { return Number(p.persistentData.getBoolean(K_MINING)) } catch (e2) {}
+    return false
+  }
+  function setMiningFlag(p, on) {
+    try { p.persistentData.putInt(K_MINING, on ? 1 : 0) } catch (e1) {}
+  }
+  function isSpectator(p) {
+    try { if (typeof p.isSpectator === 'function' && p.isSpectator()) return true } catch (e1) {}
+    return false
+  }
+
+  // 현재 차원·토글 상태에 맞는 Epic Fight 모드를 강제한다
+  function syncPlayer(p, why) {
+    if (!p || isSpectator(p)) return
+    var dim = playerDimId(p)
+    if (isRrpgDim(dim)) {
+      // 전투 모드(핫바 닫힘 · mining=0) = Epic Fight Battle / 일반 모드(핫바 열림 · mining=1) = Mining(VANILLA)
+      forceMode(p, !miningFlag(p), why || dim)
+    } else {
+      // 생활 월드 — 항상 Mining(VANILLA) 고정. 토글 플래그도 꺼 둔다.
+      if (miningFlag(p)) setMiningFlag(p, false)
+      forceMode(p, false, why || '생활월드')
+    }
+  }
+
+  // 클라 → 서버: ` 토글 결과 { mining: 0|1 }
+  try {
+    NetworkEvents.dataReceived(CH, function (event) {
+      try {
+        var p = null
+        try { p = event.player } catch (e0) {}
+        if (!p || isSpectator(p)) return
+        var data = null
+        try { data = event.data } catch (e1) { data = null }
+        var mining = 0
+        if (data) {
+          try { if (typeof data.getInt === 'function') mining = Number(data.getInt('mining')) || 0 } catch (e2) {}
+        }
+        var dim = playerDimId(p)
+        if (isRrpgDim(dim)) {
+          setMiningFlag(p, mining === 1)
+        } else {
+          setMiningFlag(p, false)
+        }
+        syncPlayer(p, '토글')
+      } catch (eMain) {
+        console.error(TAG + ' ' + CH + ' 처리 실패: ' + eMain)
+      }
+    })
+  } catch (eReg) {
+    console.error(TAG + ' ' + CH + ' 등록 실패: ' + eReg)
+  }
+
+  try {
+    PlayerEvents.loggedIn(function (event) {
+      try { syncPlayer(event.player, '접속') } catch (e0) {}
+    })
+  } catch (eRegL) {
+    console.error(TAG + ' PlayerEvents.loggedIn 등록 실패: ' + eRegL)
+  }
+
+  try {
+    PlayerEvents.tick(function (event) {
+      try {
+        var p = event.player
+        if (!p) return
+        var age = 0
+        try { age = Number(p.age) || 0 } catch (eA) {}
+        if (age % TICK_EVERY !== 0) return
+        syncPlayer(p, '틱')
+      } catch (eT) {}
+    })
+  } catch (eRegT) {
+    console.error(TAG + ' PlayerEvents.tick 등록 실패: ' + eRegT)
+  }
+
+  console.info(TAG + ' 로드 완료 — 생활 월드 Epic Fight Mining 고정 · RRPG ` 토글 연동 (일반= Mining / 전투= Battle)')
+})()

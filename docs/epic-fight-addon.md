@@ -1,0 +1,68 @@
+# ⚔️ Epic Fight 21.18.0 + WoM + Sword Soaring + Cinematic Cataclysm 반영 (2026-12-25)
+
+> 형락님 지시: **"호환충돌검사하지말고 바로 넣어줘"** · **"생활에서 구조물추가나 자연으로 무기 얻거나 조합으로 만들거나 할수없게막고 JEI도 막고"** · **"몹들도 다 기본 바닐라몹들이고"** · **"생활월드에서는 Epic Fight 전투모드 아예못쓰게하고"** · **"우리꺼 모션다빼버리고 이펙트도 다빼버리고"** · **"Epic Fight 회피기 Alt 키로 지정해두고"** · **"생활에서는 1도 영향없게해"** · **"물론 생활월드는 아무것도 사용못하고 / 모험에서만"**
+> `main` only · 릴리즈 태그 없음 · Modrinth 공식 파일 sha1 일치 확인.
+
+## 1) 추가한 모드 jar (`pack/mods/` 130 → 136)
+
+| 파일 | 크기 | 모드 ID | 비고 |
+|---|---:|---|---|
+| `epic-fight-21.18.0-mc1.21.1-neoforge.jar` | 9,094,263 B | `epicfight` | Modrinth `vu3NZ5Ma` / `1iMaJrgO` |
+| `WeaponsOfMiracles-2.0.178.jar` | 20,941,584 B | `wom` | Modrinth `weapons-of-miracles` `9A6sb3T8` |
+| `sword_soaring-21.14.2.5-mc1.21.1-neoforge.jar` | 18,536,024 B | `sword_soaring` | Modrinth `epic-fight-sword-soaring` `IUHijzQc` |
+| `invincible-21.15.8.2-mc1.21.1-neoforge.jar` | 245,153 B | `invincible` | Modrinth `epic-fight-invincible-lib` `kQ8bnlol` (필수 의존) |
+| `cinematiccataclysm-1.0.1-1.21.1.jar` | 70,727 B | `cinematiccataclysm` | Modrinth `1WAsDg6d` / `ZHoI7B98` (L'Ender's Cataclysm 3.17+ / FDLib 의존) |
+| `fdlib-1.0.9-1.21.1.jar` | 973,335 B | `fdlib` | Modrinth `fdlib` `eGbrbFqp` — Cinematic Cataclysm 필수 의존성 |
+
+- Epic Fight · WoM · Sword Soaring · Invincible 이 모두 요구하는 추가 필수 의존성은 없다(각 `neoforge.mods.toml` 전수 확인 — `epicskills` 하드 의존 없음).
+- NeoForge 요구 `[21.1.219,)` ≤ 팩 NeoForge `21.1.268` ✓.
+
+## 2) 설정 (`pack/config/`)
+
+- **`entityculling.json`** — Cinematic Cataclysm 컷신 5종(`cinematiccataclysm:maledictus_cutscene`, `scylla_cutscene`, `ignis_cutscene`, `ancient_remnant_cutscene`, `leviathan_cutscene`)을 `entityWhitelist` + `tickCullingWhitelist` 에 추가(EntityCulling 1.12.3 기본값 전체 포함).
+- **`epicfight-common.toml`** — `loot.skill_book_mob_drop_chance_modifier=-100`, `loot.skill_book_chest_drop_chance_modifier=-100`, `default_gamerule.globalStun=false`, `initialMode=0`(Mining), `epicDrop=false`, `canSwitchPlayerMode=false`.
+- **`epicfight-client.toml`** — `show_target_indicator=false`, `health_bar_show_option="NONE"`, `mine_block_guide_option="NONE"`, `enable_target_entity_guide=false`, `camera_auto_switch=false`, `show_epicfight_attributes=false`, `camera.camera_mode="DISABLED"` → 생활 월드에 Epic Fight HUD 오버레이(스태미나 바·락온·무기 스킬 게이지·체력바) 없음.
+- **`wom.toml` / `wom-client.toml`** — `spawnStrongerMobs=false`, `strongerMobsDropEmeralds=false`, `strongerMobsMoreEXP=false`, `skeletonMoreMelee=0` (클라: `boosted_mob_over_distance`·`mob_drop_emerald_over_health`·`mob_more_xp_over_health`·`skeleton_melee=false`·`skeleton_mele_percentage=0`).
+
+## 3) 데이터팩 (`pack/kubejs/data/`)
+
+- **Epic Fight 무기 capability** — `kubejs/capabilities/weapons/`:
+  - `warrior_sword` → `epicfight:greatsword` (impact 2.8 · max_strikes 4)
+  - `novice_wooden_sword` → `epicfight:sword` (impact 1.0 · max_strikes 2)
+  - `rogue_dagger`, `crescent_twin_daggers` → `epicfight:dagger` (일반 dagger 수치)
+- **바닐라 몹 Epic Fight 패치 OFF** — `minecraft/epicfight_mobpatch/<몹>.json` `{"disabled": true}` 25종 (zombie · creeper · enderman · skeleton · wither_skeleton · stray · zombified_piglin · zombie_villager · husk · spider · cave_spider · iron_golem · vindicator · evoker · witch · drowned · pillager · ravager · vex · piglin · piglin_brute · hoglin · zoglin · ender_dragon · wither). `player` 는 제외.
+
+## 4) KubeJS 스크립트
+
+### 새 파일
+- `server_scripts/CombatAddonRecipeBlock_Server_v1.js` — `epicfight · wom · sword_soaring · invincible · cinematiccataclysm · fdlib` 조합법 전면 제거(mod 필터 + output 정규식 — Epic Fight 네더라이트 승천은 레시피 ID 가 `minecraft:` 라 output 필터가 잡는다).
+- `server_scripts/CombatAddonDropBlock_Server_v1.js` — `LivingDropsEvent` 에서 같은 네임스페이스 드롭 전부 제거(Epic Fight 스킬북 · WoM 무기 드롭 포함).
+- `client_scripts/CombatAddonJeiHide_Client_v1.js` — JEI 에서 같은 네임스페이스 아이템 전면 숨김(`@ns` + `/^ns:/`).
+- `server_scripts/CombatAddonRuleBlock_Server_v1.js` — 서버 시작 시 위 게임룰 강제(이미 `epicfight-common.toml`/`wom.toml` 기본값도 OFF).
+- `server_scripts/RpgEpicMode_Server_v1.js` + `client_scripts/RpgEpicMode_Client_v1.js` — Epic Fight 플레이어 모드 강제/연동:
+  - 생활 월드: 항상 `VANILLA`(Mining) — 0.5초 틱마다 재검사, `toVanillaMode(true)` 로 되돌림.
+  - RRPG · 보스 차원: `` ` `` 토글(`RpgLevel.cli.vanillaHotbarMode()`)과 동기화 — **일반 모드(핫바 열림) = Mining**, **전투 모드(핫바 닫힘, 기본) = Epic Fight Battle**. `rpg:epic_mode {mining:0|1}` 패킷 → `EpicFightCapabilities.getServerPlayerPatch(p)` → `toEpicFightMode(true)` / `toVanillaMode(true)`.
+- `client_scripts/CombatAddonKeys_Client_v1.js` — 새 모드 키바인드 전부 `key.keyboard.unknown` (예외 `key.epicfight.dodge = key.keyboard.left.alt`).
+
+### 수정 / 삭제
+- `pack/options.txt` — Epic Fight 15 · Invincible 4 · Sword Soaring 5 · FDLib 1 키매핑 추가(dodge 만 `key.keyboard.left.alt`, 나머지 unknown).
+- `server_scripts/RpgModSpawnBlock_Server_v1.js` + `pack/config/incontrol/spawn.json` — 기본 월드 자연 스폰 차단에 `wom` 추가(InControl 규칙 2개 동반).
+- **삭제(자체 플레이어 전투 모션·평타 이펙트)**: `server_scripts/RpgCombatMotion_Server_v1.js`, `client_scripts/RpgCombatMotion_Client_v1.js`, `server_scripts/RpgWeaponFx_Server_v1.js`, `client_scripts/RpgWeaponFx_Client_v1.js`.
+- `client_scripts/RpgHud_Client_v1.js` — `combatMotionClient` 가 없으면 회피 아이콘을 그리지 않는다(RRPG 회피는 Epic Fight 왼쪽 Alt).
+
+## 5) `raks_mobs` (재빌드 4,193,785 B · class 55 · resource 239 · **+2 mixin**)
+
+### 제거(자체 플레이어 전투 모션·스윙·납도·평타 트레일)
+- Java 삭제: `FirstPersonSwingRenderer` · `CombatMotionClient` · `CombatRenderHelper` · `CombatHitstop` · `CombatRenderEvents` · `WeaponTrail` · `CombatStyle` · `RaksCombatSfx` · `MinecraftMixin`.
+- `PlayerModelMixin` → 물고기 양손 번쩍 자세만 유지 / `ItemInHandLayerMixin` → 낚시 3D 물고기만 유지 / `GameRendererMixin`(RrpgGrassPass) 유지 / `JobArmorHookMixin` 유지.
+- `RaksFx` — `slashArc · hitFlash · hitFlashVisual · hitClass · shockRing · critSpark · parryFlash · clearTrail` 및 `FX_SLASH/FX_HITFLASH/FX_SHOCKRING/FX_CRITSPARK/FX_PARRY/WC_*` 제거. `RaksFxRenderer` — 평타 참격(`drawSlash`/`drawThrust`/`slashBand`/`slashPivot`)·검선 트레일(`drawWeaponTrail`/`trailBand`/`trailAlphaMax`) 및 `trail_edge.png`·`trail_streak.png` 삭제.
+- **보존**: 보스 2종(포자 군주·삼두 흑요석 드래곤) `slamTrail`/`slamImpact`/`teleSquare`/`beamStrike`/`impact*`/`tele*`/volley/포탈, Lv.5 스킬 `lv5` 20종(이펙트가 재사용하는 `slash_arc.png`·`thrust_spike.png`·`parry_ring.png`·`shock_ring.png`·`crit_spark.png`·`slashRibbon` 유지), 몬스터 8종, 허수아비, 3D 갑옷(`JobArmorHookMixin`), 낚시 3D 물고기 22종 + 양손 번쩍, `RrpgGrassPass`.
+
+### 추가
+- `mixin/WomLootBlockMixin` — `reascer.wom.world.loot.WOMChestLootTables.modifyVanillaLootPools` 취소(바닐라 상자에 코드로 주입되는 wom 루트 차단).
+- `mixin/WomSkillLootBlockMixin` — `reascer.wom.world.loot.WOMLootDropTables.SkillLootDrop` 취소.
+
+## 6) 검증
+- `raks_mobs` 빌드 성공 (`python3 mods-src/raks_mobs/build.py`).
+- `KJ_PACK=epicfight_work/Create/pack/kubejs python3 audit_qa/run_all.py` → **9/9 ALL PASS** (rhino parse 184 · redecl · block-scope var · lint · events · ids · channels · load smoke client 109 / server 117).
+- 실제 게임 런타임(전투 모드 전환·HUD 표시·mixin 적용)은 아직 미검증 — 실기 확인 필요.

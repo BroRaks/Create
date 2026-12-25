@@ -61,10 +61,6 @@ public final class RaksFxRenderer {
     private static final ResourceLocation TEX_SHOCKRING = rl("shock_ring.png");
     private static final ResourceLocation TEX_CRITSPARK = rl("crit_spark.png");
     private static final ResourceLocation TEX_PARRY = rl("parry_ring.png");
-    /** 실시간 검선 리본 트레일 — 칼끝 가장자리가 밝은 부드러운 스트리크(구 텍스처 · 보존). */
-    private static final ResourceLocation TEX_TRAIL = rl("trail_streak.png");
-    /** 2026-12-25 얇고 날카로운 칼날 밀착 슬래시 리본 — 바깥날 백열 코어가 아주 얇게 흐른다. */
-    private static final ResourceLocation TEX_TRAIL_EDGE = rl("trail_edge.png");
     // ── RRPG 4직업 Lv.5 스킬 전용 3D 이펙트 텍스처 9종 (2026-12-25 · tools/generate_lv5_fx.py) ──
     private static final ResourceLocation TEX_LV5_SNOWFLAKE = rl("lv5_snowflake.png");
     private static final ResourceLocation TEX_LV5_CRYSTAL = rl("lv5_crystal.png");
@@ -150,9 +146,7 @@ public final class RaksFxRenderer {
         for (RaksFx.Fx f : effects) {
             if (dim != null && dim.equals(f.dim) && !f.expired(now)) { haveFx = true; break; }
         }
-        WeaponTrail.prune(now);
-        boolean haveTrail = WeaponTrail.activeTrailCount(now) > 0;
-        if (!havePortal && !haveFx && !haveTrail) return;
+        if (!havePortal && !haveFx) return;
 
         Vec3 cam = event.getCamera().getPosition();
         float cx = (float) cam.x, cy = (float) cam.y, cz = (float) cam.z;
@@ -173,16 +167,10 @@ public final class RaksFxRenderer {
                 float px = (float) (p.x - cx), py = (float) (p.y - cy), pz = (float) (p.z - cz);
                 drawPortal(bs, m, p, px, py, pz, camRight, camUp, tt);
             }
-            // 2) 장판 · 충격파 · 전투모션 3D 참격
+            // 2) 보스 장판 · 충격파 · 스킬(Lv.5) 3D 이펙트
             for (RaksFx.Fx f : effects) {
                 if (dim == null || !dim.equals(f.dim) || !f.ready(now) || f.expired(now)) continue;
                 drawFx(bs, m, f, now, cx, cy, cz, camRight, camUp);
-            }
-            // 3) 실시간 칼날 궤적 「검선」 리본 트레일 — 칼날 바로 뒤를 따라온다
-            if (haveTrail) {
-                for (WeaponTrail.Trail tr : WeaponTrail.trails()) {
-                    drawWeaponTrail(bs, m, tr, now, cx, cy, cz, camQ);
-                }
             }
         } finally {
             pose.popPose();
@@ -1128,162 +1116,12 @@ public final class RaksFxRenderer {
                 fan(vc, m, x, y + 0.10F, z, R, 0F, (float) f.dirRad, (float) f.halfRad, col, a);
                 break;
             }
-            case RaksFx.FX_SLASH: {
-                drawSlash(bs, m, f, t, x, y, z, cr, cu);
-                break;
-            }
-            case RaksFx.FX_HITFLASH: {
-                VertexConsumer vc = bs.getBuffer(type(TEX_FLASH));
-                float sz = (float) (f.r * (0.55F + 0.85F * (1F - (1F - t) * (1F - t))));
-                int a = (int) (Math.pow(1F - t, 1.5) * 0.95F * 255F);
-                camQuad(vc, m, x, y, z, cr, cu, sz, sz, 0.35F + t * 0.5F, col, a);
-                camQuad(vc, m, x, y, z, cr, cu, sz * 0.55F, sz * 0.55F, -0.6F - t * 0.7F, 0xFFFFFF, (int) (a * 0.8F));
-                break;
-            }
-            case RaksFx.FX_SHOCKRING: {
-                VertexConsumer vc = bs.getBuffer(type(TEX_SHOCKRING));
-                float sz = (float) (f.r * (0.35F + 0.95F * (1F - (1F - t) * (1F - t))));
-                int a = (int) (Math.pow(1F - t, 1.45) * 0.9F * 255F);
-                camQuad(vc, m, x, y, z, cr, cu, sz, sz, 0.0F, col, a);
-                break;
-            }
-            case RaksFx.FX_CRITSPARK: {
-                VertexConsumer vc = bs.getBuffer(type(TEX_CRITSPARK));
-                float sz = (float) (f.r * (1.0F - 0.25F * t));
-                int a = (int) (Math.pow(1F - t, 1.15) * 255F);
-                camQuad(vc, m, x, y, z, cr, cu, sz, sz, 0.5F + t * 1.1F, col, a);
-                camQuad(vc, m, x, y, z, cr, cu, sz * 0.6F, sz * 0.6F, -0.35F - t * 0.8F, 0xFFFFFF, (int) (a * 0.85F));
-                break;
-            }
-            case RaksFx.FX_PARRY: {
-                float eo = 1F - (1F - t) * (1F - t);
-                // 1) 금빛 이중 링
-                VertexConsumer ring = bs.getBuffer(type(TEX_PARRY));
-                float sz1 = (float) (f.r * (0.55F + 1.05F * eo));
-                int a1 = (int) (Math.pow(1F - t, 1.15) * 255F);
-                camQuad(ring, m, x, y, z, cr, cu, sz1, sz1, 0.25F * t, col, a1);
-                float sz2 = (float) (f.r * (0.25F + 0.78F * eo));
-                int a2 = (int) (Math.pow(1F - t, 1.7) * 0.85F * 255F);
-                camQuad(ring, m, x, y, z, cr, cu, sz2, sz2, -0.7F * t, 0xFFE9A0, a2);
-                // 2) 십자 광선 (두 대각 빔)
-                VertexConsumer beam = bs.getBuffer(type(TEX_FLASH));
-                float bw = (float) (f.r * (1.35F + 0.55F * eo));
-                float bh = (float) (f.r * 0.085F * (1F - 0.4F * t));
-                int ab = (int) (Math.pow(1F - t, 1.4) * 0.95F * 255F);
-                camQuad(beam, m, x, y, z, cr, cu, bw, bh, 0.62F, 0xFFE08A, ab);
-                camQuad(beam, m, x, y, z, cr, cu, bw, bh, -0.62F, 0xFFF1C0, ab);
-                // 3) 중심 화이트-골드 코어 플래시
-                VertexConsumer core = bs.getBuffer(type(TEX_FLASH));
-                float cs = (float) (f.r * (0.30F + 0.58F * t));
-                int ac = (int) (Math.pow(1F - t, 2.2) * 255F);
-                camQuad(core, m, x, y, z, cr, cu, cs, cs, 0.4F + t * 0.9F, 0xFFF6D0, ac);
-                break;
-            }
             case RaksFx.FX_LV5: {
                 drawLv5(bs, m, f, t, x, y, z, cr, cu);
                 break;
             }
             default:
                 break;
-        }
-    }
-
-    // ── 실시간 칼날 궤적 「검선」 리본 트레일 ────────────────────────
-    /** 무기군별 리본 두께(칼끝→칼밑동 길이에 대한 비율). 얇고 날카롭게 — 2026-12-25. */
-    private static float trailBand(int wk) {
-        switch (wk) {
-            case RaksFx.WC_GREATSWORD: return 0.24F;
-            case RaksFx.WC_DAGGER:     return 0.36F;
-            case RaksFx.WC_SPEAR:      return 0.24F;
-            case RaksFx.WC_MACE:       return 0.26F;
-            case RaksFx.WC_STAFF:      return 0.26F;
-            default:                   return 0.28F;   // 한손검
-        }
-    }
-
-    private static float trailAlphaMax(int wk) {
-        switch (wk) {
-            case RaksFx.WC_GREATSWORD: return 0.94F;
-            case RaksFx.WC_DAGGER:     return 0.90F;
-            default:                   return 0.88F;
-        }
-    }
-
-    /**
-     * 2026-12-25 형락님(tmp/dual_794) — 「얇고 날카로운 칼날 밀착 슬래시 리본」으로 다듬기.
-     *  · 칼밑동~칼끝을 통째로 칠하던 뭉툭한 리본(폭 ≈ 칼날 전체 길이)을 버리고,
-     *    **칼끝 궤적에 착 붙은 얇은 리본**(칼끝에서 blade×band 만큼만 안쪽으로)으로 줄였다.
-     *  · 오래된 샘플(꼬리)일수록 밴드를 칼끝 쪽으로 좁혀 needle-sharp 꼬리로 사라진다.
-     *  · 2겹: ① 본체(무기군 색 · trail_edge.png) ② 바깥날 백열 코어(흰색 · band의 40%).
-     *  · 1인칭(view 공간) 샘플은 카메라 회전만 곱해 화면 속 칼날에 그대로 붙는다(0bb8a09 유지).
-     */
-    private static void drawWeaponTrail(MultiBufferSource.BufferSource bs, Matrix4f m, WeaponTrail.Trail tr,
-                                        long now, float camX, float camY, float camZ, Quaternionf camQ) {
-        List<WeaponTrail.Sample> ss;
-        synchronized (tr.samples) {
-            ss = new ArrayList<>(tr.samples);
-        }
-        if (ss.size() < 2) return;
-        int bodyCol, coreCol;
-        switch (tr.wk) {
-            case RaksFx.WC_GREATSWORD: bodyCol = 0xFF9A2E; coreCol = 0xFFFBE8; break;
-            case RaksFx.WC_DAGGER:     bodyCol = 0xA45CFF; coreCol = 0xF8F0FF; break;
-            case RaksFx.WC_SPEAR:      bodyCol = 0xFFD27A; coreCol = 0xFFFFFF; break;
-            case RaksFx.WC_MACE:       bodyCol = 0xFFA43A; coreCol = 0xFFF4D6; break;
-            case RaksFx.WC_STAFF:      bodyCol = 0x3FE8D8; coreCol = 0xFFFFFF; break;
-            default:                   bodyCol = 0x5FC2FF; coreCol = 0xFFFFFF; break;
-        }
-        float band = trailBand(tr.wk);
-        float aMax = trailAlphaMax(tr.wk);
-        VertexConsumer vc = bs.getBuffer(type(TEX_TRAIL_EDGE));
-        int n = ss.size();
-        boolean view = tr.viewSpace;
-        for (int i = 1; i < n; i++) {
-            WeaponTrail.Sample a = ss.get(i - 1), b = ss.get(i);
-            long ageA = now - a.ns, ageB = now - b.ns;
-            if (ageA > WeaponTrail.LIFE_NS && ageB > WeaponTrail.LIFE_NS) continue;
-            float fa = clamp01(1F - (float) ageA / (float) WeaponTrail.LIFE_NS);
-            float fb = clamp01(1F - (float) ageB / (float) WeaponTrail.LIFE_NS);
-            fa = (float) Math.pow(fa, 1.25); fb = (float) Math.pow(fb, 1.25);
-            if (fa <= 0.01F && fb <= 0.01F) continue;
-            // 1인칭(view 공간) 샘플은 현재 카메라 회전만 곱해 「카메라 상대 월드」로 — 화면에 그대로 붙는다.
-            float abx, aby, abz, atx, aty, atz, bbx, bby, bbz, btx, bty, btz;
-            if (view) {
-                Vector3f p = new Vector3f(a.bx, a.by, a.bz).rotate(camQ);
-                abx = p.x; aby = p.y; abz = p.z;
-                p.set(a.tx, a.ty, a.tz).rotate(camQ);
-                atx = p.x; aty = p.y; atz = p.z;
-                p.set(b.bx, b.by, b.bz).rotate(camQ);
-                bbx = p.x; bby = p.y; bbz = p.z;
-                p.set(b.tx, b.ty, b.tz).rotate(camQ);
-                btx = p.x; bty = p.y; btz = p.z;
-            } else {
-                abx = a.bx - camX; aby = a.by - camY; abz = a.bz - camZ;
-                atx = a.tx - camX; aty = a.ty - camY; atz = a.tz - camZ;
-                bbx = b.bx - camX; bby = b.by - camY; bbz = b.bz - camZ;
-                btx = b.tx - camX; bty = b.ty - camY; btz = b.tz - camZ;
-            }
-            float u0 = (i - 1) / (float) (n - 1), u1 = i / (float) (n - 1);
-            // 꼬리(오래된 샘플)일수록 칼끝 쪽으로 좁혀 날카롭게 — 새 샘플은 온전한 밴드
-            float bandA = band * (0.30F + 0.70F * fa);
-            float bandB = band * (0.30F + 0.70F * fb);
-            float ai0x = atx + (abx - atx) * bandA, ai0y = aty + (aby - aty) * bandA, ai0z = atz + (abz - atz) * bandA;
-            float bi0x = btx + (bbx - btx) * bandB, bi0y = bty + (bby - bty) * bandB, bi0z = btz + (bbz - btz) * bandB;
-            int ab = (int) (fa * aMax * 255F), bb = (int) (fb * aMax * 255F);
-            // ① 본체 리본 — 바깥날(칼끝, V=0)이 밝고 안쪽(V=1)은 투명(trail_edge.png 가 코어·잔상까지 그림)
-            v(vc, m, atx, aty, atz, u0, 0.0F, bodyCol, ab);
-            v(vc, m, btx, bty, btz, u1, 0.0F, bodyCol, bb);
-            v(vc, m, bi0x, bi0y, bi0z, u1, 1.0F, bodyCol, bb);
-            v(vc, m, ai0x, ai0y, ai0z, u0, 1.0F, bodyCol, ab);
-            // ② 바깥날 백열 코어 — band 의 38% 만, 흰색
-            float cA = band * 0.38F * (0.30F + 0.70F * fa), cB = band * 0.38F * (0.30F + 0.70F * fb);
-            float acx0 = atx + (abx - atx) * cA, acy0 = aty + (aby - aty) * cA, acz0 = atz + (abz - atz) * cA;
-            float bcx0 = btx + (bbx - btx) * cB, bcy0 = bty + (bby - bty) * cB, bcz0 = btz + (bbz - btz) * cB;
-            int ac = (int) (fa * Math.min(1F, aMax + 0.06F) * 255F), bc = (int) (fb * Math.min(1F, aMax + 0.06F) * 255F);
-            v(vc, m, atx, aty, atz, u0, 0.0F, coreCol, ac);
-            v(vc, m, btx, bty, btz, u1, 0.0F, coreCol, bc);
-            v(vc, m, bcx0, bcy0, bcz0, u1, 0.55F, coreCol, bc);
-            v(vc, m, acx0, acy0, acz0, u0, 0.55F, coreCol, ac);
         }
     }
 
@@ -1381,250 +1219,6 @@ public final class RaksFxRenderer {
             v(vc, m, ox1, oy1, oz1, tu1, 0.03F, color, a1);
             v(vc, m, ox0, oy0, oz0, tu0, 0.03F, color, a0);
         }
-    }
-
-    /** 조준선 정중앙(A)을 관통하도록 원호 중심을 up' 반대쪽으로 rMid 만큼 옮긴 리본. */
-    private static void slashBand(VertexConsumer vc, Matrix4f m,
-                                  float ax, float ay, float az,
-                                  float fx, float fy, float fz,
-                                  float upx, float upy, float upz,
-                                  float rgx, float rgy, float rgz,
-                                  float R, float kIn, float sweepHalf, float dir,
-                                  float prog, float alphaMul, float bowAmp, float fwdBias,
-                                  int color, float fade, float tailMin, float layerFwd) {
-        kIn = Math.max(0.03F, Math.min(0.94F, kIn));
-        // 백색-핫 코어(텍스처 V≈0.16)가 조준점(A)을 정확히 지나도록 기준 반지름을 잡는다.
-        float rMid = R * (1F - 0.14F * (1F - kIn));
-        float cx = ax - upx * rMid + fx * layerFwd;
-        float cy = ay - upy * rMid + fy * layerFwd;
-        float cz = az - upz * rMid + fz * layerFwd;
-        slashRibbon(vc, m, cx, cy, cz, fx, fy, fz, upx, upy, upz, rgx, rgy, rgz,
-                R, kIn, sweepHalf, dir, prog, alphaMul, bowAmp, fwdBias, color, fade, tailMin);
-    }
-
-    /** 참격 원호의 중심(P) — 조준선 정중앙 A 와 같은 공식(조각·스파이크용). */
-    private static void slashPivot(float[] out, float ax, float ay, float az,
-                                   float fx, float fy, float fz,
-                                   float upx, float upy, float upz, float R, float kIn, float layerFwd) {
-        float rMid = R * (1F - 0.14F * (1F - kIn));
-        out[0] = ax - upx * rMid + fx * layerFwd;
-        out[1] = ay - upy * rMid + fy * layerFwd;
-        out[2] = az - upz * rMid + fz * layerFwd;
-    }
-
-    /**
-     * 무기군별 3D 참격 대개편 (2026-12-24 2차).
-     *  · 아크를 '조준선 정중앙(A = 눈높이 · 시선 방향 · 크로스헤어)' 을 관통하도록 배치한다.
-     *    (예전에는 원호 중심이 조준선 위에 있어 원호가 반지름 R 만큼 위로 떠 하늘에 얇은 선으로 보였음)
-     *  · 깊이 d = 1.70 + R*0.32 → 화면 각반지름 30~40°, 화면 중앙을 크게 가로지른다.
-     *  · 3겹 레이어: 어두운 고대비 테두리(halo) → 무기군 대표색 본체 → 백색 발광 코어.
-     *  · 무기군별 색·두께·요소: 한손검 은청 · 대검 황금/진홍 · 단검 보라/청록 X · 창 금빛 스파이크 · 둔기 황토 충격파 · 지팡이 청록/보라 마법.
-     */
-    private static void drawSlash(MultiBufferSource.BufferSource bs, Matrix4f m, RaksFx.Fx f, float t,
-                                  float x, float y, float z, Vector3f cr, Vector3f cu) {
-        float fade = (float) Math.pow(Math.max(0.0, 1.0 - t), 0.90);
-        if (fade <= 0.012F) return;
-        float yaw = (float) f.dirRad;
-        float pitch = (float) f.pitch;
-        float tilt = (float) f.tilt;
-        float R = (float) f.r;
-        float sweepHalf = (float) (f.sweep * 0.5);
-        float dir = f.dir >= 0 ? 1F : -1F;
-        int wk = f.wk;
-
-        // 기저: 시선 앞(fwd) · 오른쪽(right) · 위(up = right × fwd)
-        float cyw = (float) Math.cos(yaw), syw = (float) Math.sin(yaw);
-        float cp = (float) Math.cos(pitch), sp = (float) Math.sin(pitch);
-        float fx = -syw * cp, fy = -sp, fz = cyw * cp;
-        float rx = -cyw, ry = 0F, rz = -syw;
-        float ux = syw * sp, uy = cp, uz = -cyw * sp;
-        // 서버가 보낸 y = 눈높이(eyeY) → 카메라(눈) 기준 y=0 이 조준점 높이.
-        float ox = x, oy = y, oz = z;
-        // 아크 평면 깊이 — 화면 각반지름 30~40°
-        float d = 1.70F + R * 0.32F;
-        // 시선 정중앙(조준점 방향)의 점 A
-        float ax = ox + fx * d, ay = oy + fy * d, az = oz + fz * d;
-        // 평면 내 기울기(tilt): 위 축을 오른쪽으로 회전
-        float ct = (float) Math.cos(tilt), st = (float) Math.sin(tilt);
-        float upx = ux * ct + rx * st, upy = uy * ct + ry * st, upz = uz * ct + rz * st;
-        float rgx = rx * ct - ux * st, rgy = ry * ct - uy * st, rgz = rz * ct - uz * st;
-        // 스윕 진행 이징 (빠르게 드러나고 천천히 멈춤)
-        float prog = 1F - (float) Math.pow(1F - t, 2.2);
-        if (prog < 0.02F) prog = 0.02F;
-
-        float base = (float) f.inner;
-        if (!(base >= 0.10F) || base > 0.90F) base = 0.42F;
-        int borderCol, bodyCol, coreCol, accentCol;
-        switch (wk) {
-            case RaksFx.WC_GREATSWORD: borderCol = 0x3A0D06; bodyCol = 0xFF9A2E; coreCol = 0xFFFBE8; accentCol = 0xFFD24A; break;
-            case RaksFx.WC_DAGGER:     borderCol = 0x1A0636; bodyCol = 0xA45CFF; coreCol = 0xF8F0FF; accentCol = 0x3CE8D0; break;
-            case RaksFx.WC_SPEAR:      borderCol = 0x2E2408; bodyCol = 0xFFD27A; coreCol = 0xFFFFFF; accentCol = 0x8FE4FF; break;
-            case RaksFx.WC_MACE:       borderCol = 0x341504; bodyCol = 0xFFA43A; coreCol = 0xFFF4D6; accentCol = 0xFFD98A; break;
-            case RaksFx.WC_STAFF:      borderCol = 0x062B2E; bodyCol = 0x3FE8D8; coreCol = 0xFFFFFF; accentCol = 0xB58BFF; break;
-            default:                   borderCol = 0x0B2748; bodyCol = 0x5FC2FF; coreCol = 0xFFFFFF; accentCol = 0xCFE8FF; break;
-        }
-
-        boolean stab = sweepHalf < 0.42F;
-        if (stab) {
-            drawThrust(bs, m, ax, ay, az, cr, cu, R, t, prog, fade, bodyCol, coreCol, borderCol);
-            return;
-        }
-
-        VertexConsumer vc = bs.getBuffer(type(TEX_SLASH));
-        // ① 어두운 고대비 테두리(halo) — 밝은 하늘에서도 윤곽이 또렷하게
-        slashBand(vc, m, ax, ay, az, fx, fy, fz, upx, upy, upz, rgx, rgy, rgz,
-                R * 1.04F, Math.max(0.06F, base - 0.16F), sweepHalf, dir, prog * 0.95F, 1.0F, 0.24F, 0.03F,
-                borderCol, fade, 0.64F, -0.05F * R);
-        // ② 본체 — 무기군 대표색
-        slashBand(vc, m, ax, ay, az, fx, fy, fz, upx, upy, upz, rgx, rgy, rgz,
-                R, base, sweepHalf, dir, prog, 1.0F, 0.22F, 0.10F, bodyCol, fade, 0.74F, 0F);
-        // ③ 백색 발광 코어 — 바깥 날 쪽에 두꺼운 화이트-핫 라인
-        slashBand(vc, m, ax, ay, az, fx, fy, fz, upx, upy, upz, rgx, rgy, rgz,
-                R, Math.min(0.90F, base + 0.24F), sweepHalf, dir, prog, 1.0F, 0.22F, 0.12F,
-                coreCol, fade, 0.80F, 0.035F * R);
-
-        float[] pv = new float[3];
-        switch (wk) {
-            case RaksFx.WC_GREATSWORD: {
-                // 진홍 안쪽 잔상 + 금빛 파편
-                slashBand(vc, m, ax, ay, az, fx, fy, fz, upx, upy, upz, rgx, rgy, rgz,
-                        R * 0.97F, Math.min(0.88F, base + 0.10F), sweepHalf, dir, prog * 0.98F, 0.78F, 0.24F, 0.08F,
-                        0xE03A32, fade, 0.58F, -0.02F * R);
-                slashPivot(pv, ax, ay, az, fx, fy, fz, upx, upy, upz, R, base, 0F);
-                VertexConsumer vcs = bs.getBuffer(type(TEX_CRITSPARK));
-                float aStart = dir >= 0 ? -sweepHalf : sweepHalf;
-                float span = (dir >= 0 ? 1F : -1F) * sweepHalf * 2F;
-                int nf = 11;
-                for (int k = 0; k < nf; k++) {
-                    float h = frac((float) Math.sin((k + 3) * 24.713F) * 9137.31F);
-                    if (h > prog) continue;
-                    float th = aStart + span * h;
-                    float c0 = (float) Math.cos(th), s0 = (float) Math.sin(th);
-                    float dx = upx * c0 + rgx * s0, dy = upy * c0 + rgy * s0, dz = upz * c0 + rgz * s0;
-                    float tx = -upx * s0 + rgx * c0, ty = -upy * s0 + rgy * c0, tz = -upz * s0 + rgz * c0;
-                    float out = R * (1.03F + (0.10F + 0.34F * h) * t);
-                    float px = pv[0] + dx * out + tx * (h - 0.5F) * R * 0.08F;
-                    float py = pv[1] + dy * out + ty * (h - 0.5F) * R * 0.08F;
-                    float pz = pv[2] + dz * out + tz * (h - 0.5F) * R * 0.08F;
-                    float sz = R * (0.06F + 0.085F * h) * (1F - 0.30F * t);
-                    int ca = (int) (fade * 0.95F * 255F * (1F - 0.30F * t));
-                    planeQuad(vcs, m, px, py, pz, tx, ty, tz, dx, dy, dz, sz, sz * 0.55F, k * 0.7F + t, accentCol, ca, 0F, 0F, 1F, 1F);
-                }
-                break;
-            }
-            case RaksFx.WC_DAGGER: {
-                // 반대 대각 청록 참격 — 교차 X 쌍선
-                float t2 = Math.max(0F, (t - 0.08F) / 0.92F);
-                float prog2 = 1F - (float) Math.pow(1F - t2, 2.2F);
-                float fade2 = (float) Math.pow(Math.max(0.0, 1.0 - t), 1.10);
-                float ct2 = (float) Math.cos(-tilt), st2 = (float) Math.sin(-tilt);
-                float up2x = ux * ct2 + rx * st2, up2y = uy * ct2 + ry * st2, up2z = uz * ct2 + rz * st2;
-                float rg2x = rx * ct2 - ux * st2, rg2y = ry * ct2 - uy * st2, rg2z = rz * ct2 - uz * st2;
-                slashBand(vc, m, ax, ay, az, fx, fy, fz, up2x, up2y, up2z, rg2x, rg2y, rg2z,
-                        R * 1.02F, Math.max(0.06F, base - 0.12F), sweepHalf, -dir, prog2 * 0.95F, 1.0F, 0.24F, 0.03F,
-                        borderCol, fade2, 0.62F, -0.05F * R);
-                slashBand(vc, m, ax, ay, az, fx, fy, fz, up2x, up2y, up2z, rg2x, rg2y, rg2z,
-                        R * 0.98F, base, sweepHalf, -dir, prog2, 1.0F, 0.18F, 0.10F, accentCol, fade2, 0.74F, 0F);
-                slashBand(vc, m, ax, ay, az, fx, fy, fz, up2x, up2y, up2z, rg2x, rg2y, rg2z,
-                        R * 0.94F, Math.min(0.90F, base + 0.24F), sweepHalf, -dir, prog2, 0.95F, 0.18F, 0.12F,
-                        0xFFFFFF, fade2, 0.78F, 0.03F * R);
-                break;
-            }
-            case RaksFx.WC_SPEAR: {
-                float aStart = dir >= 0 ? -sweepHalf : sweepHalf;
-                float span = (dir >= 0 ? 1F : -1F) * sweepHalf * 2F;
-                slashPivot(pv, ax, ay, az, fx, fy, fz, upx, upy, upz, R, base, 0F);
-                VertexConsumer vcs = bs.getBuffer(type(TEX_THRUST));
-                int nk = 7;
-                for (int k = 0; k < nk; k++) {
-                    float h = (k + 0.6F) / nk;
-                    if (h > prog) continue;
-                    float th = aStart + span * h;
-                    float c0 = (float) Math.cos(th), s0 = (float) Math.sin(th);
-                    float dx = upx * c0 + rgx * s0, dy = upy * c0 + rgy * s0, dz = upz * c0 + rgz * s0;
-                    float tx = -upx * s0 + rgx * c0, ty = -upy * s0 + rgy * c0, tz = -upz * s0 + rgz * c0;
-                    float out = R * (1.06F + 0.16F * t);
-                    planeQuad(vcs, m, pv[0] + dx * out, pv[1] + dy * out, pv[2] + dz * out, dx, dy, dz, tx, ty, tz,
-                            R * (0.16F + 0.12F * h) * (0.5F + 0.7F * t), R * 0.055F, 0F, accentCol,
-                            (int) (fade * 0.95F * 255F), 0F, 0F, 1F, 1F);
-                }
-                break;
-            }
-            case RaksFx.WC_MACE: {
-                // 원형 충격파 — 조준점 정중앙 둘레로 확산
-                VertexConsumer sr = bs.getBuffer(type(TEX_SHOCKRING));
-                float ringR = R * (0.50F + 0.78F * prog);
-                planeQuad(sr, m, ax, ay, az, upx, upy, upz, rgx, rgy, rgz, ringR, ringR, 0.30F * t, accentCol,
-                        (int) (fade * 0.92F * 255F), 0F, 0F, 1F, 1F);
-                if (t > 0.10F) {
-                    float rp = Math.max(0F, (t - 0.10F) / 0.90F);
-                    float ringR2 = R * (0.34F + 0.95F * (1F - (1F - rp) * (1F - rp)));
-                    planeQuad(sr, m, ax, ay, az, upx, upy, upz, rgx, rgy, rgz, ringR2, ringR2, -0.22F * t, borderCol,
-                            (int) (fade * 0.78F * 220F), 0F, 0F, 1F, 1F);
-                }
-                break;
-            }
-            case RaksFx.WC_STAFF: {
-                float t2 = Math.max(0F, (t - 0.07F) / 0.93F);
-                float prog2 = 1F - (float) Math.pow(1F - t2, 2.2F);
-                float fade2 = (float) Math.pow(Math.max(0.0, 1.0 - t), 1.10);
-                slashBand(vc, m, ax, ay, az, fx, fy, fz, upx, upy, upz, rgx, rgy, rgz,
-                        R * 0.96F, Math.min(0.88F, base + 0.04F), sweepHalf, -dir, prog2, 0.85F, 0.26F, 0.06F,
-                        accentCol, fade2, 0.66F, -0.04F * R);
-                slashPivot(pv, ax, ay, az, fx, fy, fz, upx, upy, upz, R, base, 0F);
-                VertexConsumer vcs = bs.getBuffer(type(TEX_CRITSPARK));
-                float aStart = dir >= 0 ? -sweepHalf : sweepHalf;
-                float span = (dir >= 0 ? 1F : -1F) * sweepHalf * 2F;
-                int ns = 12;
-                for (int k = 0; k < ns; k++) {
-                    float h = frac((float) Math.sin((k + 5) * 17.317F) * 7331.91F);
-                    if (h > prog) continue;
-                    float th = aStart + span * h;
-                    float c0 = (float) Math.cos(th), s0 = (float) Math.sin(th);
-                    float dx = upx * c0 + rgx * s0, dy = upy * c0 + rgy * s0, dz = upz * c0 + rgz * s0;
-                    float tx = -upx * s0 + rgx * c0, ty = -upy * s0 + rgy * c0, tz = -upz * s0 + rgz * c0;
-                    float rr = R * (0.76F + 0.34F * h) + R * 0.10F * t;
-                    float tw = 0.45F + 0.55F * (float) Math.abs(Math.sin(t * 9.0 + k * 1.7));
-                    float sz = R * (0.06F + 0.085F * h) * (1F - 0.3F * t);
-                    int col2 = (k % 3 == 0) ? 0xFFF6C8 : ((k % 3 == 1) ? accentCol : 0x7FF6E4);
-                    planeQuad(vcs, m, pv[0] + dx * rr, pv[1] + dy * rr, pv[2] + dz * rr, tx, ty, tz, dx, dy, dz,
-                            sz, sz, k * 0.9F + t * 2.0F, col2, (int) (fade * 0.95F * 255F * tw), 0F, 0F, 1F, 1F);
-                }
-                break;
-            }
-            default: {
-                // 한손검 — 청백 잔상 + 백색 코어에 가까운 은빛 에지
-                slashBand(vc, m, ax, ay, az, fx, fy, fz, upx, upy, upz, rgx, rgy, rgz,
-                        R * 0.98F, Math.min(0.88F, base + 0.06F), sweepHalf, dir, prog * 0.97F, 0.78F, 0.22F, 0.07F,
-                        accentCol, fade, 0.62F, -0.025F * R);
-                break;
-            }
-        }
-    }
-
-    /**
-     * 찌르기 스파이크 — 화면을 정면으로 보는 빌보드(카메라 right·up)로 조준점 중앙을 뚫고 뻗는다.
-     *  · 예전에는 시선(fwd) 축에 평면을 눕혀 1인칭에서 1px 선으로 보였음.
-     *  · 어두운 테두리 → 무기군 색 스파이크 → 백색 코어 + 별빛 + 확산 링.
-     */
-    private static void drawThrust(MultiBufferSource.BufferSource bs, Matrix4f m,
-                                   float ax, float ay, float az,
-                                   Vector3f cr, Vector3f cu,
-                                   float R, float t, float prog, float fade,
-                                   int colPrimary, int colCore, int colBorder) {
-        VertexConsumer vc = bs.getBuffer(type(TEX_THRUST));
-        float len = R * (0.55F + 0.85F * prog);
-        float wid = R * 0.17F * (1F - 0.30F * t);
-        camQuad(vc, m, ax, ay, az, cr, cu, len * 1.04F, wid * 1.5F, -0.58F, colBorder, (int) (fade * 0.95F * 255F));
-        camQuad(vc, m, ax, ay, az, cr, cu, len, wid, -0.58F, colPrimary, (int) (fade * 255F));
-        camQuad(vc, m, ax, ay, az, cr, cu, len * 0.78F, wid * 0.42F, -0.58F, colCore, (int) (fade * 250F));
-        // 끝점 별빛 + 확산 충격 링
-        VertexConsumer sp = bs.getBuffer(type(TEX_CRITSPARK));
-        float ss = R * (0.16F + 0.32F * prog);
-        camQuad(sp, m, ax, ay, az, cr, cu, ss, ss, 0.6F + t * 2.4F, colCore, (int) (fade * 245F));
-        VertexConsumer sr = bs.getBuffer(type(TEX_SHOCKRING));
-        float rr = R * (0.20F + 0.50F * prog);
-        camQuad(sr, m, ax, ay, az, cr, cu, rr, rr, 0F, colPrimary, (int) (fade * 220F));
     }
 
     // ════════════════════════════════════════════════════════════════

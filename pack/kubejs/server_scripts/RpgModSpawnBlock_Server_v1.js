@@ -72,8 +72,12 @@
   // 2026-12-24: L'Ender's Cataclysm(cataclysm, 3.33) 이 split-mods 조각으로 돌아와
   // 기본 월드 자연 스폰 차단을 되살렸다.
   // (InControl spawn.json 도 같은 상태 — cataclysm 기본 월드 규칙 2개 + RRPG(rrpg · rrpg_boss) 규칙 4개 = 6개)
+  // 2026-12-25: 새 전투 애드온 — Weapons of Miracles(wom) 자연 스폰(evil_skeleton · hollow · lycanth ·
+  //   lupus_rex · saulomonk · biome_modifier 5개)을 기본 월드 3종에서 차단한다. (InControl spawn.json 규칙 2개 동반)
+  //   — Epic Fight · Sword Soaring · Invincible Lib · Cinematic Cataclysm · FDLib 은 자체 몹/스폰 없음.
   var BLOCK_NS = {
-    'cataclysm': true
+    'cataclysm': true,
+    'wom': true
   }
 
   // 기본 월드 3종에서 cataclysm 에 적용되는 자연 스폰 사유

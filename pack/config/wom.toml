@@ -1,0 +1,8 @@
+# Weapons of Miracles 2.0.178 — 서버 공통 설정 (Crystal Raks Create)
+#  · 바닐라 몹 원형 유지: 멀수록 몹 강화 · 에메랄드 추가 드롭 · 추가 경험치 · 스켈레톤 근접 무장 전부 OFF
+
+[default_gamerule]
+    spawnStrongerMobs = false
+    strongerMobsDropEmeralds = false
+    strongerMobsMoreEXP = false
+    skeletonMoreMelee = 0

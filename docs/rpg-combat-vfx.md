@@ -1,5 +1,7 @@
 # 🎬 RRPG 전투 모션·이펙트 25종 차별화 (2026-12-22)
 
+> ⚠️ **2026-12-25 갱신** — 자체 플레이어 전투 모션·평타 참격·검선 트레일(`RpgCombatMotion_Server/Client_v1.js` · `RpgWeaponFx_Server/Client_v1.js` · raks_mobs `CombatRenderHelper`/`CombatMotionClient`/`FirstPersonSwingRenderer`/`WeaponTrail`/`CombatHitstop`/`RaksCombatSfx`)을 **전부 제거**하고 전투 모션·회피·가드는 **Epic Fight 21.18.0** 이 맡는다 — [epic-fight-addon.md](epic-fight-addon.md). 스킬 이펙트(RpgSkillFx · Lv.5 `RaksFx.lv5`)는 유지.
+
 > 사용자 요청: **"이펙트들 하고 때리는 모션좀 다다르게 잘만들어봐"**
 > 5직업 무기 평타 모션(`weapon_attributes` 53개 + `RpgWeaponFx_Server_v1.js`)과 액티브 스킬 25종(기본 10 + 상위 15)의 이펙트를 전수 감사해 **겹치는 기하·사운드를 제거하고 스킬마다 고유 시그니처로 재설계**했다. `main` only · 태그/릴리즈 없음 · `PATCH_NOTES.txt`/`AppVersion`/`pack/options.txt` 무변경.
 

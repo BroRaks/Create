@@ -1332,6 +1332,9 @@
     }
   }
   function drawDodgeCooldown(g, font, x0, y0, s, now) {
+    // 2026-12-25 — 자체 회피기(RpgCombatMotion) 제거: combatMotionClient 가 없으면 회피 아이콘을 그리지 않는다
+    //   (RRPG 회피는 Epic Fight 회피기(왼쪽 Alt)가 담당 — RpgEpicMode_Server 가 Battle 모드에서만 켠다)
+    if (!dodgeCdApi()) return
     refreshDodgeSnap(now)
     var cd = dodgeCdSnap
     if (!cd) return
