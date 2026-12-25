@@ -11,7 +11,8 @@
     "PlayerModelMixin",
     "ItemInHandLayerMixin",
     "GameRendererMixin",
-    "JobArmorHookMixin"
+    "JobArmorHookMixin",
+    "EpicFishPoseMixin"
   ],
   "injectors": {
     "defaultRequire": 0

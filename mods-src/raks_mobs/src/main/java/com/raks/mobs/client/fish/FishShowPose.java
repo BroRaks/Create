@@ -23,13 +23,19 @@ public final class FishShowPose {
 
     private FishShowPose() {}
 
+    /** 자랑 중이거나 물고기를 들고 있어 만세 포즈를 취해야 하는 플레이어인가. */
+    public static boolean isPosing(Player player) {
+        if (player == null) return false;
+        // 물고기를 들고만 있어도 양손 만세 자세 (2026-12-25 형락님 — 머리 위 가로 들기)
+        return FishShowClientState.get(player.getId()) != null
+                || FishItems.isFishItem(player.getMainHandItem())
+                || FishItems.isFishItem(player.getOffhandItem());
+    }
+
     public static void apply(PlayerModel<?> model, LivingEntity entity, float ageInTicks) {
         if (model == null || !(entity instanceof Player player)) return;
         FishShowClientState.Show show = FishShowClientState.get(player.getId());
-        // 물고기를 들고만 있어도 양손 만세 자세 (2026-12-25 형락님 — 머리 위 가로 들기)
-        boolean holding = FishItems.isFishItem(player.getMainHandItem())
-                || FishItems.isFishItem(player.getOffhandItem());
-        if (show == null && !holding) return;
+        if (!isPosing(player)) return;
         try {
             float t = show != null ? show.poseEase() : 1.0F;
             float wob = 0.030F * Mth.sin(ageInTicks * TAU / 25.0F);
