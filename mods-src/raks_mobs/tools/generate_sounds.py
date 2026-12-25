@@ -422,6 +422,26 @@ def main():
                 "sounds": [{"name": f"raks_mobs:{mob}_{kind}", "stream": False, "attenuation_distance": 24 if mob == "spore_lord" else 16}],
             }
             print(f"{key:28s} {len(samples)/SR:5.2f}s  {ogg.stat().st_size:6d}B")
+    # 2026-12-26 — 멧돼지·곰은 합성음이 부자연스러워 바닐라 호글린/북극곰 이벤트로 연결한다.
+    # (재생성해도 되돌아가지 않도록 여기서 덮어쓴다. 볼륨·피치는 sounds.json 값)
+    vanilla_redirect = {
+        "forest_boar.ambient": ("minecraft:entity.hoglin.ambient", 0.75, 0.82),
+        "forest_boar.hurt": ("minecraft:entity.hoglin.hurt", 0.85, 0.85),
+        "forest_boar.death": ("minecraft:entity.hoglin.death", 0.85, 0.82),
+        "forest_boar.step": ("minecraft:entity.hoglin.step", 0.45, 0.9),
+        "forest_boar.attack": ("minecraft:entity.hoglin.attack", 0.9, 0.85),
+        "forest_bear.ambient": ("minecraft:entity.polar_bear.ambient", 0.7, 0.85),
+        "forest_bear.hurt": ("minecraft:entity.polar_bear.hurt", 0.85, 0.88),
+        "forest_bear.death": ("minecraft:entity.polar_bear.death", 0.85, 0.85),
+        "forest_bear.step": ("minecraft:entity.polar_bear.step", 0.5, 0.9),
+        "forest_bear.attack": ("minecraft:entity.polar_bear.warning", 0.85, 0.88),
+    }
+    for key, (event, volume, pitch) in vanilla_redirect.items():
+        sounds_json[key] = {
+            "category": "hostile",
+            "sounds": [{"name": event, "type": "event", "volume": volume,
+                        "pitch": pitch, "attenuation_distance": 16}],
+        }
     (RES / "sounds.json").write_text(json.dumps(sounds_json, ensure_ascii=False, indent=2), encoding="utf-8")
     print("sounds.json ->", RES / "sounds.json")
 

@@ -103,8 +103,10 @@
     "category": "hostile",
     "sounds": [
       {
-        "name": "raks_mobs:forest_bear_ambient",
-        "stream": false,
+        "name": "minecraft:entity.polar_bear.ambient",
+        "type": "event",
+        "volume": 0.7,
+        "pitch": 0.85,
         "attenuation_distance": 16
       }
     ]
@@ -113,8 +115,10 @@
     "category": "hostile",
     "sounds": [
       {
-        "name": "raks_mobs:forest_bear_hurt",
-        "stream": false,
+        "name": "minecraft:entity.polar_bear.hurt",
+        "type": "event",
+        "volume": 0.85,
+        "pitch": 0.88,
         "attenuation_distance": 16
       }
     ]
@@ -123,8 +127,10 @@
     "category": "hostile",
     "sounds": [
       {
-        "name": "raks_mobs:forest_bear_death",
-        "stream": false,
+        "name": "minecraft:entity.polar_bear.death",
+        "type": "event",
+        "volume": 0.85,
+        "pitch": 0.85,
         "attenuation_distance": 16
       }
     ]
@@ -133,8 +139,10 @@
     "category": "hostile",
     "sounds": [
       {
-        "name": "raks_mobs:forest_bear_step",
-        "stream": false,
+        "name": "minecraft:entity.polar_bear.step",
+        "type": "event",
+        "volume": 0.5,
+        "pitch": 0.9,
         "attenuation_distance": 16
       }
     ]
@@ -143,8 +151,10 @@
     "category": "hostile",
     "sounds": [
       {
-        "name": "raks_mobs:forest_bear_attack",
-        "stream": false,
+        "name": "minecraft:entity.polar_bear.warning",
+        "type": "event",
+        "volume": 0.85,
+        "pitch": 0.88,
         "attenuation_distance": 16
       }
     ]
@@ -153,8 +163,10 @@
     "category": "hostile",
     "sounds": [
       {
-        "name": "raks_mobs:forest_boar_ambient",
-        "stream": false,
+        "name": "minecraft:entity.hoglin.ambient",
+        "type": "event",
+        "volume": 0.75,
+        "pitch": 0.82,
         "attenuation_distance": 16
       }
     ]
@@ -163,8 +175,10 @@
     "category": "hostile",
     "sounds": [
       {
-        "name": "raks_mobs:forest_boar_hurt",
-        "stream": false,
+        "name": "minecraft:entity.hoglin.hurt",
+        "type": "event",
+        "volume": 0.85,
+        "pitch": 0.85,
         "attenuation_distance": 16
       }
     ]
@@ -173,8 +187,10 @@
     "category": "hostile",
     "sounds": [
       {
-        "name": "raks_mobs:forest_boar_death",
-        "stream": false,
+        "name": "minecraft:entity.hoglin.death",
+        "type": "event",
+        "volume": 0.85,
+        "pitch": 0.82,
         "attenuation_distance": 16
       }
     ]
@@ -183,8 +199,10 @@
     "category": "hostile",
     "sounds": [
       {
-        "name": "raks_mobs:forest_boar_step",
-        "stream": false,
+        "name": "minecraft:entity.hoglin.step",
+        "type": "event",
+        "volume": 0.45,
+        "pitch": 0.9,
         "attenuation_distance": 16
       }
     ]
@@ -193,8 +211,10 @@
     "category": "hostile",
     "sounds": [
       {
-        "name": "raks_mobs:forest_boar_attack",
-        "stream": false,
+        "name": "minecraft:entity.hoglin.attack",
+        "type": "event",
+        "volume": 0.9,
+        "pitch": 0.85,
         "attenuation_distance": 16
       }
     ]
