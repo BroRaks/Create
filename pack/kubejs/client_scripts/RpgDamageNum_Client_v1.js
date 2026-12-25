@@ -26,6 +26,10 @@
 //           팝인 지연(DIGIT_POP_STAGGER) · 물결(WAVE_STAGGER/WAVE_DUR/WAVE_AMP) · 짝/홀 계단 높이(STEP)로
 //           메이플처럼 자릿수가 엇갈리며 팡팡 뜬다. 0.85초(치명타 1.0초) 끝 38% 구간 페이드아웃
 //           (페이드아웃은 RenderSystem.setShaderColor(1,1,1,alpha) 로 blit 알파를 낮춘다).
+//   · 크기 — 일반 숫자 칸 높이 34 GUI px(잉크 ≈24px) · 치명타 1.40배(47.6px) · 스타버스트 126px 고정
+//     (거리 무관). 2026-12-25 형락님 "3인칭일때 데미지뜨는 UI가 너무크다" → 3인칭(뒤/앞)에서만
+//     THIRD_PERSON_SCALE 0.70배로 줄인다 (일반 23.8px · 치명타 33.3px · 스타버스트 88.2px).
+//     1인칭은 기존 크기 그대로. 시점 판정 실패 시 기존 크기(1.0)로 그린다.
 //   · 같은 대상을 0.28초 안에 여러 번 때리면 좌우/위 오프셋을 돌려 가며 겹치지 않게 띄운다.
 //     동시 최대 48개, 만료된 것은 틱마다 정리. 생활 월드에서는 그리지 않고 차원을 나가면 목록을 비운다.
 //   · 새 단축키 · 새 아이템 없음.
@@ -49,8 +53,9 @@
   var ATLAS_CRIT = { file: 'dmg_maple_crit.png', w: 658, h: 80, rl: null, ok: -1, retryAt: 0 }
   var BURST = { file: 'dmg_maple_burst.png', w: 128, h: 128, rl: null, ok: -1, retryAt: 0 }
   var UV_H = 80              // 아틀라스 글리프 칸 높이(texture px)
-  var DIGIT_H = 34           // 일반 숫자 칸 높이 (GUI px · 잉크 ≈ 24px)
+  var DIGIT_H = 34           // 일반 숫자 칸 높이 (GUI px · 잉크 ≈ 24px · 1인칭 기준)
   var CRIT_SCALE = 1.40      // 치명타 1.40배 크게
+  var THIRD_PERSON_SCALE = 0.70  // 3인칭 크기 배율 (일반 34→23.8px · 치명타 47.6→33.3px · 스타버스트 126→88.2px)
   var GLYPH_UV = {           // 숫자별 [u(아틀라스 x), w(칸 폭), adv(다음 칸까지 전진)] — texture px
     '0': [0, 70, 56], '1': [72, 52, 38], '2': [126, 65, 51], '3': [193, 65, 51], '4': [260, 69, 55],
     '5': [331, 61, 47], '6': [394, 65, 51], '7': [461, 60, 46], '8': [523, 68, 54], '9': [593, 65, 51]
@@ -297,6 +302,25 @@
     } catch (e2) {}
     return out
   }
+  // 시점 배율 — 3인칭(뒤/앞)이면 THIRD_PERSON_SCALE, 1인칭·판정 실패면 1.0 (기존 크기)
+  function viewScale() {
+    try {
+      var opt = mc.options
+      var ct = null
+      if (opt && typeof opt.getCameraType === 'function') ct = opt.getCameraType()
+      else if (opt && opt.cameraType !== undefined && typeof opt.cameraType !== 'function') ct = opt.cameraType
+      if (ct !== null && ct !== undefined) {
+        var name = String(ct)
+        if (name.indexOf('THIRD_PERSON') >= 0) return THIRD_PERSON_SCALE
+        if (name.indexOf('FIRST_PERSON') >= 0) return 1
+      }
+    } catch (e0) {}
+    try {
+      var cam = mc.gameRenderer.getMainCamera()
+      if (cam && typeof cam.isDetached === 'function' && cam.isDetached()) return THIRD_PERSON_SCALE
+    } catch (e1) {}
+    return 1
+  }
   var __dimCache = null // 파일별 차원 캐시 (global 대입은 클라 스크립트에서 크래시)
   function clientDimId() {
     var __now = Date.now()
@@ -487,16 +511,16 @@
   // ══════════════════════════════════════════════════════════════
   // 4) 메이플 스타일 숫자 그리기
   // ══════════════════════════════════════════════════════════════
-  function drawBurst(g, cx, cy, age, alpha) {
+  function drawBurst(g, cx, cy, age, alpha, vScale) {
     var bs = burstState(age)
     if (!bs.show) return
     if (!texReady(BURST)) return
     var rl = rlOf(BURST)
     if (!rl) return
-    var s = BURST_SIZE * bs.scale
+    var s = BURST_SIZE * bs.scale * (vScale || 1)
     blitTex(g, rl, cx - s / 2, cy - s / 2, s, s, 0, 0, BURST.w, BURST.h, BURST.w, BURST.h, alpha * bs.alpha)
   }
-  function drawNumber(g, p, cx, cy, age, alpha) {
+  function drawNumber(g, p, cx, cy, age, alpha, vScale) {
     var text = p.text
     var n = text.length
     if (n <= 0 || alpha <= 0.004) return
@@ -505,7 +529,7 @@
     if (!texReady(at)) return
     var rl = rlOf(at)
     if (!rl) return
-    var baseScale = isCrit ? CRIT_SCALE : 1
+    var baseScale = (isCrit ? CRIT_SCALE : 1) * (vScale || 1)
     var hNom = DIGIT_H * baseScale
     var k = hNom / UV_H
     var i, ch, gl
@@ -524,7 +548,7 @@
       var kk = hi / UV_H
       var wi = gl[1] * kk
       var slotCx = xCur + (gl[1] * k) / 2
-      var dy = digitWave(i, age, isCrit)
+      var dy = digitWave(i, age, isCrit) * (vScale || 1)
       blitTex(g, rl, slotCx - wi / 2, cy + dy - hi / 2, wi, hi, gl[0], 0, gl[1], UV_H, at.w, at.h, alpha)
       xCur += gl[2] * k
     }
@@ -539,6 +563,7 @@
     var w = size.w, h = size.h
     var cam = readCamera()
     if (!isFinite(cam.x) || !isFinite(cam.y) || !isFinite(cam.z)) return
+    var vScale = viewScale()
     var drawn = 0
     for (i = 0; i < POPUPS.length && drawn < MAX_POPUPS; i++) {
       p = POPUPS[i]
@@ -550,8 +575,8 @@
       if (!v.visible) continue
       cx = v.x + st.dx + p.offX
       cy = v.y + st.dy + p.offY
-      if (p.isCrit) drawBurst(g, cx, cy, age, st.alpha)
-      drawNumber(g, p, cx, cy, age, st.alpha)
+      if (p.isCrit) drawBurst(g, cx, cy, age, st.alpha, vScale)
+      drawNumber(g, p, cx, cy, age, st.alpha, vScale)
       drawn++
     }
   }
