@@ -22,6 +22,16 @@
 // Xaero 기본값 delete_reached_deathpoints=true면 사망 지점 4블록 안에
 // 들어가는 순간 아이콘이 자동 삭제된다. 무덤을 부술 때만 지우기로 했으므로
 // 이 옵션만 강제로 끈다 (다른 Xaero 개인 설정은 건드리지 않음).
+//
+// 2026-12-26 모험 차원 사망 위치 안 찍히게 (형락님: "모험월드에서는 사망위치 안찍히게해줘"):
+//   · 모험 차원(kubejs:rrpg · kubejs:rrpg_boss)에서는 DEATHPOINTS/OLD_DEATHPOINTS를
+//     강제로 끄고, 생활 월드 등 그 외 차원에서는 기존대로 켠다.
+//     (DeathpointHandler.createDeathpoint가 DEATHPOINTS 값으로 새 사망 웨이포인트의
+//      비활성 여부를 정하는 것을 xaerominimap 26.6.0 jar에서 확인했다.)
+//   · 옵션만으로는 비활성 상태로 데이터가 남을 수 있어, 모험 차원에 있는 동안
+//     그 차원 월드에 남은 사망/이전 사망 웨이포인트를 주기적으로 지운다.
+//     이미 찍혀 있던 모험 차원 사망 위치도 다음 입장 후 정리된다.
+//     생활 월드 사망 웨이포인트는 건드리지 않는다.
 
 ;(() => {
   var CHANNEL = 'gravewaypoint:remove'
@@ -30,6 +40,34 @@
   // 예전 16블록 최근접은 근처 다른 사망 아이콘을 지울 수 있어 4블록으로 좁히고,
   // 후보가 여럿이면(어느 것인지 확정 불가) 지우지 않는다.
   var NEAR_LIMIT_SQ = 4 * 4
+  var DIM_RRPG = 'kubejs:rrpg'
+  var DIM_BOSS = 'kubejs:rrpg_boss'
+
+  var mc = null
+  try { mc = Java.loadClass('net.minecraft.client.Minecraft').getInstance() } catch (eMc) { mc = null }
+
+  var __dimCache = null
+  function clientDimId() {
+    var __now = Date.now()
+    if (__dimCache && (__now - __dimCache.at) < 250) return __dimCache.id
+    var out = ''
+    try {
+      var lv = mc ? mc.level : null
+      if (lv) {
+        try { out = String(lv.dimension().location()) } catch (e0) { out = '' }
+        if (!out || out === 'undefined') {
+          try { var d0 = lv.dimension; if (d0 !== undefined && d0 !== null) out = String(d0) } catch (e1) {}
+        }
+      }
+    } catch (e2) {}
+    if (out === 'undefined' || out === 'null') out = ''
+    __dimCache = { id: out, at: __now }
+    return out
+  }
+
+  function isAdventureDim(dim) {
+    return dim === DIM_RRPG || dim === DIM_BOSS
+  }
 
   function warn(msg) {
     try { console.warn('[GraveWaypoint] ' + msg) } catch (e) {}
@@ -192,10 +230,61 @@
     return isNaN(n) ? 0 : n
   }
 
+  // 모험 차원 월드에 남은 사망/이전 사망 웨이포인트를 전부 지운다.
+  // 차원 ID가 모험 차원으로 확인되는 월드만 건드려 생활 월드 사망 위치는 지우지 않는다.
+  function cleanupAdventureDeathpoints() {
+    if (!hasMinimap()) return
+    var BuiltInHudModules = Java.loadClass('xaero.hud.minimap.BuiltInHudModules')
+    var session = BuiltInHudModules.MINIMAP.getCurrentSession()
+    if (!session) return
+    var wm = session.getWorldManager()
+    var worlds = []
+    try { var aw = wm.getAutoWorld(); if (aw) worlds.push(aw) } catch (e0) {}
+    try {
+      var cw = wm.getCurrentWorld()
+      if (cw && worlds.indexOf(cw) === -1) worlds.push(cw)
+    } catch (e1) {}
+
+    worlds.forEach(world => {
+      try {
+        var dimId = ''
+        try { dimId = normalizeDim(String(world.getDimId())) } catch (e2) {}
+        if (!isAdventureDim(dimId)) return
+        var targets = []
+        toList(world.getIterableWaypointSets()).forEach(set => {
+          toList(set.getWaypoints()).forEach(w => {
+            try {
+              if (w.getPurpose() && w.getPurpose().isDeath()) targets.push(w)
+            } catch (e3) {}
+          })
+        })
+        if (targets.length === 0) return
+        var deleter = session.getWaypointSession().getDeleter()
+        deleter.begin()
+        targets.forEach(w => deleter.add(w))
+        deleter.deleteCollected(session, world, true)
+      } catch (e4) { warn('모험 차원 사망 웨이포인트 정리 실패: ' + e4) }
+    })
+  }
+
   var tickCount = 0
+  var lastDim = null
   ClientEvents.tick(event => {
     tickCount++
-    if (tickCount % 100 !== 0) return
+    var dim = clientDimId()
+    var adventure = isAdventureDim(dim)
+    var dimChanged = dim !== lastDim
+    if (dimChanged) lastDim = dim
+
+    // 모험 차원에 있는 동안 남은 사망 웨이포인트 정리 (입장 직후 + 1초마다).
+    // 사망 직후 부활 전에도 돌아 비활성 데이터까지 남지 않게 한다.
+    if (adventure && (dimChanged || tickCount % 20 === 0)) {
+      try { cleanupAdventureDeathpoints() } catch (eC) {}
+    }
+
+    // 설정 강제: 차원이 바뀐 즉시 + 5초마다 재확인.
+    // 모험 차원에서는 사망 지점을 끄고, 그 외(생활 월드 등)에서는 기존대로 켠다.
+    if (!dimChanged && tickCount % 100 !== 0) return
     try {
       if (!hasMinimap()) return
       var HudMod = Java.loadClass('xaero.common.HudMod')
@@ -208,14 +297,16 @@
         manager.getCurrentProfile().set(
           Options.DELETE_REACHED_DEATHPOINTS, Bool.valueOf(false))
       }
-      // 사망지점 전부 표시: 최신 것만이 아니라 이전 사망지점도 유지/표시
+      // 사망지점 표시/유지: 생활 월드에서는 최신+이전 사망지점 전부 표시(기존 동작),
+      // 모험 차원에서는 둘 다 꺼서 사망 위치가 찍히지 않게 한다.
+      var wantDeathpoints = !adventure
       var dp = manager.getEffective(Options.DEATHPOINTS)
-      if (!dp || String(dp) !== 'true') {
-        manager.getCurrentProfile().set(Options.DEATHPOINTS, Bool.valueOf(true))
+      if (!dp || String(dp) !== String(wantDeathpoints)) {
+        manager.getCurrentProfile().set(Options.DEATHPOINTS, Bool.valueOf(wantDeathpoints))
       }
       var oldDp = manager.getEffective(Options.OLD_DEATHPOINTS)
-      if (!oldDp || String(oldDp) !== 'true') {
-        manager.getCurrentProfile().set(Options.OLD_DEATHPOINTS, Bool.valueOf(true))
+      if (!oldDp || String(oldDp) !== String(wantDeathpoints)) {
+        manager.getCurrentProfile().set(Options.OLD_DEATHPOINTS, Bool.valueOf(wantDeathpoints))
       }
     } catch (e) {}
   })
