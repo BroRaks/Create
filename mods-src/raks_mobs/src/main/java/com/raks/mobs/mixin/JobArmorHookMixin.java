@@ -16,7 +16,7 @@ import software.bernie.geckolib.util.InternalUtil;
 import java.util.function.BiConsumer;
 
 /**
- * GeckoLib 4.9.6 아머 훅 — kubejs 4직업 기본 방어구 16종을 raks_mobs GeoArmorRenderer(3D v2) 로 렌더.
+ * GeckoLib 4.9.6 아머 훅 — kubejs 직업 방어구 32종(4직업 기본 16 + Lv.20 16)을 raks_mobs GeoArmorRenderer(3D) 로 렌더.
  *
  * GeckoLib 의 HumanoidArmorLayerMixin(@WrapWithCondition) 이 HumanoidArmorLayer.render 의
  * renderArmorPiece 호출마다 InternalUtil.tryRenderGeoArmorPiece(...) 를 먼저 부른다.

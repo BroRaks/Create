@@ -1,5 +1,9 @@
 # 🛡️ RRPG 4직업 기본 갑옷 v2 (원신풍 · 마크 64×64) — raks_mobs 3D 렌더 반영 (2026-12-25)
 
+> **2026-12-25 확장**: 같은 구조에 **Lv.20 직업 방어구 4세트 16종**(`kubejs:lv20_<job>_<part>` · `lv20_<job>_armor.geo.json` · 128×128)을 추가했다.
+> `JobArmorGeoRender.modelKeyOf` 가 32종 ID 를 각 모델 키로 매핑하고, Lv.20 세트는 glowmask 파일이 없어 `JobArmorRenderer(model, glow=false)` 로
+> `AutoGlowingGeoLayer` 를 붙이지 않는다. 상세는 `docs/rpg-lv20-armor.md` 참조.
+
 형락님 승인 *"나중에수정하게 일단넣어"* 로 `armor3d_work/v2` 시안(4직업 기본 갑옷 · 원신풍 · 64×64)을
 `BroRaks/Create` `mods-src/raks_mobs` 에 실제 연결했다. **릴리즈 태그 없음 · `pack/kubejs` 무변경.**
 
@@ -64,3 +68,11 @@ HELMET→armorHead / CHEST→armorBody+양팔 / LEGS→양다리 / FEET→양부
 - `dragon_boss_qa` 384/384 · `town_npc_qa` 689/689 · `audit_qa` 9/9 ALL PASS
 - 빌드: `python3 mods-src/raks_mobs/build.py` → `pack/mods/raks_mobs-1.0.0.jar` (3,626,741 B · class 54 · resource 129)
 - ※ 인게임 착용 화면은 이 작업 환경에서 띄울 수 없어 미확인 — 서버 접속 후 4직업 4부위 조합으로 확인 필요.
+
+## Lv.20 세트 확장 (2026-12-25 · 같은 렌더 구조)
+
+- 자산: `geo/armor/lv20_{warrior,rogue,archer,mage}_armor.geo.json` · `textures/armor/lv20_<job>_armor.png` (128×128 · glowmask 없음)
+- `JobArmorGeoRender.modelKeyOf`: `kubejs:warrior_helmet` → `warrior` · `kubejs:lv20_warrior_helmet` → `lv20_warrior` (32종)
+- `JobArmorGeoModel(modelKey)` · `JobArmorRenderer(model, glow)` — glow=true(기본 4종만) 일 때만 `AutoGlowingGeoLayer` 부착
+- 슬롯 본 가림은 동일(하위 본 `armorWaist`·`bone`/`hat`·`seg`/`seg2`·`bone3` 전부 표준 본 아래 → 부모 숨김 시 함께 숨김)
+- 검증: `lv20armor_qa/run_qa.py` (GeoProbe 8/8 · 32종 매핑 · glow 분기 · QuickJS 런타임 · KubeJS 자산)

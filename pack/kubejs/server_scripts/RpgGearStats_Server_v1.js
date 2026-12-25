@@ -377,6 +377,13 @@
     } catch (e) {}
     return null
   }
+  // 직업 방어구 필요 레벨 — Lv.20 세트 20 · 기본 세트 0 (2026-12-25)
+  function jobArmorReqOf(id) {
+    var gi = jobGearOfId(id)
+    if (!gi || !(gi.slot >= 1 && gi.slot <= 4)) return 0
+    var n = Number(gi.reqLevel)
+    return (isFinite(n) && n > 0) ? Math.floor(n) : 0
+  }
   // { armor, tough, rrpgDef, list:[{id, slot, req, def}] } — 아이템은 건드리지 않고 계산에서만 뺀다.
   // 직업 전용 방어구는 빼지 않는다: RpgJob_Server 가 직업 일치 시 목표 방어력,
   // 타 직업·무직이면 기본 방어력 상쇄까지 이미 ARMOR 모디파이어로 맞춰 둔다.
@@ -736,6 +743,14 @@
       } else {
         extIds += (extIds ? ',' : '') + bi.id
       }
+    }
+    // 직업 Lv.20 방어구 — 레벨 미달이면 그 부위 방어 효과 0 안내 (2026-12-25)
+    for (var sLv = 1; sLv <= 4; sLv++) {
+      var jst = wornArmorStack(p, sLv)
+      var jid = stackId(jst)
+      if (!jid) continue
+      var jReq = jobArmorReqOf(jid)
+      if (jReq > lv && jReq > lvMaxReq) lvMaxReq = jReq
     }
     if (extIds) {
       var asig = 'nonjobarmor|' + extIds

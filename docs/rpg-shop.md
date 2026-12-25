@@ -8,7 +8,7 @@
 
 | 경로 | 내용 |
 |------|------|
-| `pack/kubejs/startup_scripts/RpgShop_Shared_v1.js` | `global.RpgShop` — 상점 3종 · 카탈로그(무기 59 · 갑옷 16 · 잡화 12) · 가격표 · 필터 · 툴팁 상세 · 채널 (`rpgshop:open` · `rpgshop:sync` · `rpgshop:buy`) |
+| `pack/kubejs/startup_scripts/RpgShop_Shared_v1.js` | `global.RpgShop` — 상점 3종 · 카탈로그(갑옷 32 = 기본 16 + Lv.20 16 · 잡화 12) · 가격표 · 필터 · 툴팁 상세 · 채널 (`rpgshop:open` · `rpgshop:sync` · `rpgshop:buy`) |
 | `pack/kubejs/server_scripts/RpgShop_Server_v1.js` | `RpgShop.srv` — `openShop` · 구매 검증(세션 · RRPG 차원 · NPC 12칸 · 품목 · 수량 · 잔액) · 지갑 차감 · 인벤 지급 · 우편 초과분 · 실패 시 회수/환불 |
 | `pack/kubejs/client_scripts/RpgShop_Client_v1.js` | `RpgShop.cli` — 베이지 & 올리브 상점 창 (설계 420×240 · 화면에 맞게 스케일) |
 | `pack/kubejs/server_scripts/TownNpc_Server_v1.js` | 상인 3명 우클릭 → `RpgShop.srv.openShop(player, 'weapon'\|'armor'\|'general')` (기존 `ShopShared.openNpcShop` 연결 제거) |
@@ -25,10 +25,10 @@
 - 정렬: **필요 레벨 오름차순** → 직업 순 → 이름 순
 - 생활 건축·농사·음식 잡템 0개. 공용 바닐라 검 6종(나무~네더라이트 검)은 이 상점에 넣지 않았다.
 
-### 갑옷상인 (`armor`) — RRPG 직업 전용 방어구 16종
+### 갑옷상인 (`armor`) — RRPG 직업 전용 방어구 32종 (기본 Lv.5 16 + Lv.20 16)
 
-- `RpgJob.JOBS` 의 직업 장비 4부위 × 4직업. 다른 직업 갑옷도 살 수 있고, 적용은 RRPG에서 직업이 맞을 때만(`RpgGearStats.pieceDefense` 그대로).
-- 직업 탭(전체/전사/도적/궁수/법사) + **부위 필터(전체/투구/갑옷/바지/신발)**
+- `RpgJob.JOBS` 의 직업 장비 4부위 × 4직업 + **Lv.20 세트 4부위 × 4직업**(2026-12-25 · `gear20`). 다른 직업 갑옷도 살 수 있고, 적용은 RRPG에서 직업이 맞을 때만(`RpgGearStats.pieceDefense` 그대로).
+- 직업 탭(전체/전사/도적/궁수/법사) + **부위 필터(전체/투구/갑옷/바지/신발)** — 직업 탭 8종(기본 4 + Lv.20 4) · 부위 탭 8종
 
 ### 잡화상인 (`general`) — RRPG 포션 8종 + 초기화권 4종
 
@@ -57,6 +57,15 @@
 | +3 | 48,000 |
 
 - 세트 합계: 전사 126,000(방어 8) · 도적 84,000(5) · 궁수 102,000(6) · 법사 72,000(4)
+
+### 갑옷 — Lv.20 세트 (등급 전설 · 배지 `Lv.20` · 필요 레벨 Lv.20)
+
+| 방어력 | 2 | 3 | 4 | 5 |
+|---|---:|---:|---:|---:|
+| 부위 가격 | 120,000 | 180,000 | 240,000 | 320,000 |
+
+- 세트 합계: 전사 800,000(방어 13) · 궁수 600,000(10) · 도적 540,000(9) · 법사 480,000(8)
+- 4부위 풀세트 시 세트 보너스(최대 체력 · 도적 치명타 +2%p) — `docs/rpg-lv20-armor.md`
 
 ### 잡화 — 기존 가격 그대로 (구매 전용 · 판매 없음)
 

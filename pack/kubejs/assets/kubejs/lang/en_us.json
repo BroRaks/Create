@@ -60,5 +60,21 @@
   "item.kubejs.potion_tonic_guard": "Tonic of Warding",
   "item.kubejs.spore_core": "Mycelial Spore Core",
   "item.kubejs.ring_spore_lord": "Spore Lord's Signet",
-  "item.kubejs.necklace_mycelia": "Mycelial Heart Necklace"
+  "item.kubejs.necklace_mycelia": "Mycelial Heart Necklace",
+  "item.kubejs.lv20_warrior_helmet": "Holy Warplate Helm",
+  "item.kubejs.lv20_warrior_chestplate": "Holy Warplate Chestplate",
+  "item.kubejs.lv20_warrior_leggings": "Holy Warplate Leggings",
+  "item.kubejs.lv20_warrior_boots": "Holy Warplate Boots",
+  "item.kubejs.lv20_rogue_helmet": "Nightblade Hood",
+  "item.kubejs.lv20_rogue_chestplate": "Nightblade Leatherarmor",
+  "item.kubejs.lv20_rogue_leggings": "Nightblade Leggings",
+  "item.kubejs.lv20_rogue_boots": "Nightblade Boots",
+  "item.kubejs.lv20_archer_helmet": "Witch-hunter Hat",
+  "item.kubejs.lv20_archer_chestplate": "Witch-hunter Coat",
+  "item.kubejs.lv20_archer_leggings": "Witch-hunter Leggings",
+  "item.kubejs.lv20_archer_boots": "Witch-hunter Boots",
+  "item.kubejs.lv20_mage_helmet": "Astral Magus Hat",
+  "item.kubejs.lv20_mage_chestplate": "Astral Magus Robe",
+  "item.kubejs.lv20_mage_leggings": "Astral Magus Leggings",
+  "item.kubejs.lv20_mage_boots": "Astral Magus Boots"
 }

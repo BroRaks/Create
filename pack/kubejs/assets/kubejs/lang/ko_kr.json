@@ -60,5 +60,21 @@
   "item.kubejs.potion_tonic_guard": "수호의 비약",
   "item.kubejs.spore_core": "균사체 포자 코어",
   "item.kubejs.ring_spore_lord": "포자군주의 인장",
-  "item.kubejs.necklace_mycelia": "균사핵 목걸이"
+  "item.kubejs.necklace_mycelia": "균사핵 목걸이",
+  "item.kubejs.lv20_warrior_helmet": "성전 판금 투구",
+  "item.kubejs.lv20_warrior_chestplate": "성전 판금 갑옷",
+  "item.kubejs.lv20_warrior_leggings": "성전 판금 바지",
+  "item.kubejs.lv20_warrior_boots": "성전 판금 신발",
+  "item.kubejs.lv20_rogue_helmet": "밤그림자 두건",
+  "item.kubejs.lv20_rogue_chestplate": "밤그림자 가죽갑옷",
+  "item.kubejs.lv20_rogue_leggings": "밤그림자 바지",
+  "item.kubejs.lv20_rogue_boots": "밤그림자 신발",
+  "item.kubejs.lv20_archer_helmet": "마녀사냥꾼 모자",
+  "item.kubejs.lv20_archer_chestplate": "마녀사냥꾼 코트",
+  "item.kubejs.lv20_archer_leggings": "마녀사냥꾼 바지",
+  "item.kubejs.lv20_archer_boots": "마녀사냥꾼 신발",
+  "item.kubejs.lv20_mage_helmet": "성운 대법관 모자",
+  "item.kubejs.lv20_mage_chestplate": "성운 대법관 로브",
+  "item.kubejs.lv20_mage_leggings": "성운 대법관 바지",
+  "item.kubejs.lv20_mage_boots": "성운 대법관 신발"
 }

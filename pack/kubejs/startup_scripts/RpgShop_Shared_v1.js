@@ -11,14 +11,15 @@
 //                         직업 기본 무기 4종 + 바닐라 직업 무기 4종
 //                         ※ 2026-12-24 구형 2D 무기 완전 삭제: RpgCustomWeapons 49종 · 옛 도사 부적검 ·
 //                           균사왕의 도끼창 판매 항목 제거. 남는 커스텀 무기는 3D 무기 5종(초보자의 나무검은 지급 전용).
-//   · 갑옷상인(armor)   : RRPG 직업 전용 방어구만 16종 — 직업 탭 + 부위 필터(투구/갑옷/바지/신발)
+//   · 갑옷상인(armor)   : RRPG 직업 전용 방어구만 32종(기본 Lv.5 16 + Lv.20 16) — 직업 탭 + 부위 필터(투구/갑옷/바지/신발)
 //   · 잡화상인(general) : RRPG 포션 8종 + 초기화권 4종 — 기존 가격 그대로 (수량 1/5/10 구매)
 //
 //   생활 건축·농사·음식 잡템은 0개다.
 //
 // ── 가격표 (원 · 임시 가격) ─────────────────────────────────────────
 //   무기: 필요 레벨 기준  Lv.1 10,000 · Lv.5 45,000 · Lv.10 150,000 · Lv.12 220,000 · Lv.15 500,000
-//   갑옷: 부위 방어력 기준  1 → 18,000 · 2 → 30,000 · 3 → 48,000
+//   갑옷: 부위 방어력 기준  1 → 18,000 · 2 → 30,000 · 3 → 48,000 (기본 세트)
+//         Lv.20 세트: 2 → 120,000 · 3 → 180,000 · 4 → 240,000 · 5 → 320,000
 //   포션: 기존 상점 가격 그대로  120 / 320 / 800 / 650
 //   초기화권: 기존 가격 그대로  120,000 / 50,000 / 50,000 / 80,000
 //   ※ 가격을 바꾸려면 아래 WEAPON_PRICE_BY_LEVEL · ARMOR_PRICE_BY_DEF · POTION_PRICE · TICKET_PRICE 숫자만 고친다.
@@ -73,6 +74,8 @@ global.RpgShop = (function () {
   var WEAPON_PRICE = {
   }
   var ARMOR_PRICE_BY_DEF = { '1': 18000, '2': 30000, '3': 48000 }
+  // Lv.20 직업 방어구(2026-12-25) — 부위 방어력 기준 임시 가격. 기본 세트보다 높은 가격대(4부위 합계 52~80만원).
+  var ARMOR_PRICE_LV20_BY_DEF = { '2': 120000, '3': 180000, '4': 240000, '5': 320000 }
   var POTION_PRICE = {
     'kubejs:potion_hp_minor': 120, 'kubejs:potion_hp_mid': 320, 'kubejs:potion_hp_major': 800,
     'kubejs:potion_mp_minor': 120, 'kubejs:potion_mp_mid': 320, 'kubejs:potion_mp_major': 800,
@@ -204,7 +207,7 @@ global.RpgShop = (function () {
     return String(x.name) < String(y.name)
   }
 
-  // ── 갑옷 목록 (직업 전용 방어구 16종) ─────────────────────────────
+  // ── 갑옷 목록 (직업 방어구 32종 = 기본 16 + Lv.20 16) ───────────
   var ARMORS = []
   ;(function buildArmors() {
     var J = (typeof global !== 'undefined' && global) ? global.RpgJob : null
@@ -223,8 +226,29 @@ global.RpgShop = (function () {
           jobLabel: JOB_LABEL[job.id] || String(job.label || job.id),
           slot: String(slot), slotLabel: SLOT_LABELS[slot - 1], def: def, setDef: total,
           rarity: rarity, price: ARMOR_PRICE_BY_DEF[String(def)] || 18000, qtyMax: 1,
-          badge: SLOT_LABELS[slot - 1],
+          badge: SLOT_LABELS[slot - 1], tier: 'base', reqLevel: 1,
           flavor: (JOB_LABEL[job.id] || job.id) + '가 RRPG에서 입을 때만 방어력 +' + def + ' (4부위 세트 합계 ' + total + ').'
+        })
+      }
+      // Lv.20 세트 — 필요 레벨 Lv.20 · 해당 직업 전용 · 등급 전설(epic)
+      var g20 = job.gear20 || []
+      var n20 = job.gear20Names || []
+      var a20 = job.armor20 || []
+      var total20 = 0
+      var s1
+      for (s1 = 0; s1 < 4; s1++) total20 += Number(a20[s1]) || 0
+      for (var slot20 = 1; slot20 <= 4; slot20++) {
+        var id20 = String(g20[slot20 - 1] || '')
+        if (!id20) continue
+        var def20 = Number(a20[slot20 - 1]) || 1
+        ARMORS.push({
+          shop: 'armor', id: id20, name: String(n20[slot20 - 1] || id20), job: String(job.id),
+          jobLabel: JOB_LABEL[job.id] || String(job.label || job.id),
+          slot: String(slot20), slotLabel: SLOT_LABELS[slot20 - 1], def: def20, setDef: total20,
+          rarity: 'epic', price: ARMOR_PRICE_LV20_BY_DEF[String(def20)] || 120000, qtyMax: 1,
+          badge: 'Lv.20', tier: 'lv20', reqLevel: 20,
+          flavor: 'Lv.20 ' + (JOB_LABEL[job.id] || job.id) + ' 전용 갑옷 — RRPG에서 ' + (JOB_LABEL[job.id] || job.id) +
+            '가 입을 때만 방어력 +' + def20 + ' (4부위 세트 합계 ' + total20 + ' · 4부위 풀세트 시 체력 등 세트 보너스).'
         })
       }
     }
@@ -375,7 +399,8 @@ global.RpgShop = (function () {
       }
       out.stats.push(out.rarityLabel + ' ' + (RARITY_STARS[e.rarity] || ''))
     } else if (e.shop === 'armor') {
-      out.tag = (JOB_LABEL[e.job] || e.jobLabel || '') + ' 전용 · ' + e.slotLabel
+      var aLv = Number(e.reqLevel) || 1
+      out.tag = (JOB_LABEL[e.job] || e.jobLabel || '') + ' 전용 · ' + e.slotLabel + (aLv > 1 ? ' · Lv.' + aLv + ' 이상' : '')
       out.stats.push('방어력 +' + numText(e.def))
       out.stats.push(out.rarityLabel + ' · ' + (JOB_LABEL[e.job] || e.jobLabel || '') + ' 세트 합계 ' + numText(e.setDef))
     } else if (e.cat === 'potion') {
@@ -423,6 +448,7 @@ global.RpgShop = (function () {
     RARITY_STARS: RARITY_STARS,
     WEAPON_PRICE_BY_LEVEL: WEAPON_PRICE_BY_LEVEL,
     ARMOR_PRICE_BY_DEF: ARMOR_PRICE_BY_DEF,
+    ARMOR_PRICE_LV20_BY_DEF: ARMOR_PRICE_LV20_BY_DEF,
     POTION_PRICE: POTION_PRICE,
     TICKET_PRICE: TICKET_PRICE,
     CATALOG: CATALOG,

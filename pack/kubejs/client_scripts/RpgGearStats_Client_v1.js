@@ -154,14 +154,17 @@
   }
 
   // 바닐라 장비 RRPG 레벨 제한 줄 — [필요 레벨 Lv.N] (레벨 충족 초록 / 부족 빨강)
+  // 2026-12-25: 직업 Lv.20 방어구(필요 레벨 Lv.20)도 같은 줄을 붙인다.
   function levelLineFor(id) {
     var wReq = 0
     var aReq = 0
     try { wReq = Number(GS.vanillaWeaponReqLevelOf(id)) || 0 } catch (e0) { wReq = 0 }
     try { aReq = Number(GS.vanillaArmorReqLevelOf(id)) || 0 } catch (e1) { aReq = 0 }
-    if (!(wReq > 0) && !(aReq > 0)) return ''
-    var isArmor = !(wReq > 0)
-    var req = isArmor ? aReq : wReq
+    var jReq = 0
+    try { jReq = Number(GS.jobArmorReqLevelOf(id)) || 0 } catch (eJ) { jReq = 0 }
+    if (!(wReq > 0) && !(aReq > 0) && !(jReq > 0)) return ''
+    var isArmor = wReq > 0 ? false : ((aReq > 0) || jReq > 0)
+    var req = wReq > 0 ? wReq : (aReq > 0 ? aReq : jReq)
     var lv = currentLevel()
     if (lv >= req) {
       return '§a§l[필요 레벨 Lv.' + String(req) + '] §r§a' + (isArmor ? '착용 가능' : '사용 가능')
@@ -300,7 +303,13 @@
         text = '§b§l[방어력] §r§f0 §8· 외형만'
       }
     } else if (piece <= 0) {
-      text = '§b§l[방어력] §r§f0 §8· 외형만'
+      var jReq2 = 0
+      try { jReq2 = Number(GS.jobArmorReqLevelOf(id)) || 0 } catch (eJ2) { jReq2 = 0 }
+      if (jReq2 > 0 && jobGear && jobGear.job && jobGear.job.id === jobId && lv < jReq2) {
+        text = '§b§l[방어력] §r§f0 §8· 레벨 부족 (필요 Lv.' + String(jReq2) + ' · 현재 Lv.' + String(lv) + ')'
+      } else {
+        text = '§b§l[방어력] §r§f0 §8· 외형만'
+      }
     } else {
       text = '§b§l[방어력] §r§f' + fmt1(piece)
     }

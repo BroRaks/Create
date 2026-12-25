@@ -521,6 +521,32 @@
 
   // ── 직업 보정 적용 (1초 점검 + 전직/접속/리스폰 때) ──────────────
   var APPLIED = {}
+  // 직업 방어구 1부위의 RRPG 목표 방어력 — Lv.20 세트는 armor20, 기본 세트는 job.armor
+  function jobArmorValue(aInfo, slotIdx) {
+    if (!aInfo) return 0
+    var arr = aInfo.armor || (aInfo.job && aInfo.job.armor) || []
+    var v = Number(arr[slotIdx])
+    return (isFinite(v) && v > 0) ? v : 0
+  }
+  // Lv.20 직업 방어구 착용 부위 수 — RRPG · 해당 직업 · 레벨 조건 충족 부위만 센다 (4 = 풀세트)
+  function lv20SetCountOf(p, jobId) {
+    if (!p || !jobId) return 0
+    if (entityDimId(p) !== DIM) return 0
+    var lvl = levelOf(p)
+    var eq = null
+    try { eq = equippedStacks(p) } catch (e0) { return 0 }
+    var n = 0
+    for (var i = 0; i < 4; i++) {
+      var info = gearInfoOf(eq.armor[i])
+      if (!info || info.slot !== i + 1) continue
+      if (info.tier !== (J.LV20_TIER || 'lv20')) continue
+      if (!info.job || info.job.id !== jobId) continue
+      var req = Number(info.reqLevel) || (J.LV20_REQ_LEVEL || 20)
+      if (lvl < req) continue
+      n++
+    }
+    return n
+  }
   function applyJob(p, force) {
     if (!p || !isPlayerLike(p)) return
     migrateJobIfNeeded(p)
@@ -528,11 +554,14 @@
     var job = J.jobById(jobId)
     var inRrpg = entityDimId(p) === DIM
     var eq = equippedStacks(p)
+    var lvlNow = levelOf(p)
 
-    // 장비 조건 판정 — RRPG + 해당 직업일 때만 보정 (Lv.1 장비라 레벨 조건은 항상 충족)
+    // 장비 조건 판정 — RRPG + 해당 직업일 때만 보정
+    //   기본(Lv.5) 장비는 레벨 조건 없음 · Lv.20 세트는 레벨 < 20 이면 그 부위 방어 효과 0(기본 방어력까지 상생)
     var weaponOk = false
     var armorBonus = 0
     var charmOk = false
+    var lv20Pieces = 0
     if (inRrpg && job) {
       var wInfo = gearInfoOf(eq.weapon)
       weaponOk = !!(wInfo && wInfo.slot === 0 && wInfo.job.id === jobId)
@@ -540,7 +569,17 @@
         var aInfo = gearInfoOf(eq.armor[i])
         if (aInfo && aInfo.slot === i + 1) {
           // 직업이 맞으면 목표 방어력, 다르면 기본 방어력까지 상쇄 (외형만)
-          armorBonus += (aInfo.job.id === jobId ? aInfo.job.armor[i] : 0) - LEATHER_BASE[i]
+          var pieceVal = 0
+          if (aInfo.job.id === jobId) {
+            var aReq = Number(aInfo.reqLevel) || 0
+            if (aReq > 0 && lvlNow < aReq) {
+              pieceVal = 0   // 레벨 미달 — 그 부위 방어 효과 없음
+            } else {
+              pieceVal = jobArmorValue(aInfo, i)
+              if (aInfo.tier === (J.LV20_TIER || 'lv20')) lv20Pieces++
+            }
+          }
+          armorBonus += pieceVal - LEATHER_BASE[i]
         }
       }
       var cInfo = gearInfoOf(eq.charm)
@@ -556,15 +595,18 @@
     var hpBonus = 0
     var atkBonus = 0
     var spdBonus = 0
+    // Lv.20 풀세트(4부위 · 해당 직업 · Lv.20 이상 · RRPG) — 최대 체력 세트 보너스
+    var lv20Set = (inRrpg && job && lv20Pieces >= 4) ? true : false
     if (inRrpg && job) {
       if (jobId === 'warrior') hpBonus += 4 + (charmOk ? 2 : 0)
+      if (lv20Set) hpBonus += Number((J.LV20_SET_HP && J.LV20_SET_HP[jobId]) || 0)
       // 도적 '스텝/구르기 재충전 +20%' 는 모디파이어가 아니라 J.srv.dodgeRechargeBonus → RpgCombatMotion_Server 회피 쿨타임에 반영한다
       // 무기 레벨 보정 — KubejsRPG gear_curve weapon(40+6L)을 정규화해 직업 무기 보너스에 더한다
       if (weaponOk && jobId !== 'archer') atkBonus = job.weaponBonus + R.weaponCurveBonus(levelOf(p), job.weaponBonus)
     }
 
     var sig = (inRrpg ? 'rrpg' : 'life') + '|' + jobId + '|' + hpBonus + '|' + atkBonus +
-      '|' + armorBonus + '|' + (charmOk ? 1 : 0) + '|' + spdBonus
+      '|' + armorBonus + '|' + (charmOk ? 1 : 0) + '|' + spdBonus + '|' + lv20Pieces
     var key = uuidStr(p)
     if (!force && key && APPLIED[key] === sig) return
 
@@ -1148,8 +1190,10 @@
           var cInfo = gearInfoOf(eqC.charm)
           ok = !!(cInfo && cInfo.slot === 5 && cInfo.job.id === 'rogue')
         } catch (eCBC) {}
-        return 0.10 + (ok ? 0.03 : 0)
+        var setCrit = lv20SetCountOf(p, 'rogue') >= 4 ? Number(J.LV20_ROGUE_SET_CRIT || 0) : 0
+        return 0.10 + (ok ? 0.03 : 0) + setCrit
       }
+      J.srv.lv20SetCountOf = lv20SetCountOf
       J.srv.migrateJob = migrateJobIfNeeded
       J.srv.jobIdOf = jobIdOf
       // Lv.5 직업 선택 해금 · 초보자 나무검 다리 (RpgLevel_Server.grantExp · 차원 이동 훅에서 호출)
