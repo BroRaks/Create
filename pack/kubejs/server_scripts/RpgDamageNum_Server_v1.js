@@ -291,7 +291,7 @@
         }
       }
     } catch (eCM) {}
-    var vanillaCrit = melee && isVanillaCrit(attacker)
+    var vanillaCrit = false   // 2026-12-25 모험 차원 점프 크리 제거 — 치명타 표시는 확률 치명타(critMarks)만
     // 2026-12-25: 이름표(머리 위)와 겹치지 않게 몸통~가슴 높이 + 좌우 랜덤 수평 분산 (0.45~0.95블록 · 방향 랜덤)
     var ang = Math.random() * Math.PI * 2
     var rad = SIDE_MIN + Math.random() * (SIDE_MAX - SIDE_MIN)

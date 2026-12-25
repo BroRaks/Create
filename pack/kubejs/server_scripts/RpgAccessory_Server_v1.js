@@ -377,6 +377,23 @@
     } catch (e0) {}
     return true
   }
+  // 2026-12-25 형락님 — 모험 차원에서는 바닐라 점프(낙하) 공격 크리티컬 1.5배 없음.
+  //   치명타는 각자 확률(직업 기본+장신구+스탯+뒤치기)로만 뜬다. 생활 월드는 이 파일이 RRPG 전용이라 바닐라 그대로.
+  function isVanillaJumpCrit(p) {
+    try {
+      var fall = Number(p.fallDistance)
+      if (!(fall > 0)) return false
+      if (typeof p.onGround === 'function' && p.onGround()) return false
+      if (typeof p.isInWater === 'function' && p.isInWater()) return false
+      if (typeof p.isSprinting === 'function' && p.isSprinting()) return false
+      if (typeof p.isPassenger === 'function' && p.isPassenger()) return false
+      if (typeof p.onClimbable === 'function' && p.onClimbable()) return false
+      var scale = NaN
+      if (typeof p.getAttackStrengthScale === 'function') scale = Number(p.getAttackStrengthScale(0.5))
+      if (isFinite(scale) && scale <= 0.9) return false
+      return true
+    } catch (e) { return false }
+  }
   function onDamagePre(event) {
     var target = null
     try { target = event.getEntity() } catch (e0) {}
@@ -390,6 +407,11 @@
     if (!attacker || attacker === target) return
     if (entityDimId(attacker) !== DIM) return
     var uid = uuidStr(attacker)
+    // 바닐라 점프 크리(1.5배) 제거 — 확률 치명타 굴림 전에 되돌려 중복 적용 방지
+    if (isMeleeSource(source, attacker) && isVanillaJumpCrit(attacker)) {
+      dmg = dmg / 1.5
+      setDamagePre(event, dmg)
+    }
     var st = uid ? STATE[uid] : null
     if (!st || !st.inRrpg) st = refresh(attacker, false)
     if (!st) return

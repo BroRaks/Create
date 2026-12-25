@@ -4,6 +4,7 @@ import net.minecraft.client.model.PlayerModel;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
+import com.raks.mobs.fish.FishItems;
 
 /**
  * 🐟 물고기 양손 번쩍 자랑(show_off) — 3인칭 플레이어 포즈 (PlayerModelMixin → setupAnim TAIL).
@@ -25,9 +26,12 @@ public final class FishShowPose {
     public static void apply(PlayerModel<?> model, LivingEntity entity, float ageInTicks) {
         if (model == null || !(entity instanceof Player player)) return;
         FishShowClientState.Show show = FishShowClientState.get(player.getId());
-        if (show == null) return;
+        // 물고기를 들고만 있어도 양손 만세 자세 (2026-12-25 형락님 — 머리 위 가로 들기)
+        boolean holding = FishItems.isFishItem(player.getMainHandItem())
+                || FishItems.isFishItem(player.getOffhandItem());
+        if (show == null && !holding) return;
         try {
-            float t = show.poseEase();
+            float t = show != null ? show.poseEase() : 1.0F;
             float wob = 0.030F * Mth.sin(ageInTicks * TAU / 25.0F);
             model.attackTime = 0F;
             model.rightArm.xRot = Mth.lerp(t, model.rightArm.xRot, ARM_X + wob);

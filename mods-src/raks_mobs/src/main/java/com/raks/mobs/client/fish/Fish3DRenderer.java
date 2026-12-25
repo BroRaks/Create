@@ -103,6 +103,9 @@ public final class Fish3DRenderer {
         try {
             // 양손 번쩍 자랑 중 — 손에 든 2D/3D 물고기는 숨긴다(머리 위 renderShowOff 가 그린다).
             if (FishShowClientState.isShowing(entity.getId())) return true;
+            // 2026-12-25 형락님 — 플레이어가 물고기를 들면 한 손 세로 들기가 아니라 머리 위 가로 만세 들기.
+            //   손 아이템은 숨기고 RenderLivingEvent.Post(renderShowOff)가 머리 위에 가로로 그린다.
+            if (entity instanceof Player) return true;
             String base = FishItems.baseOf(stack);
             if (!FishItems.known(base)) return false;
 
@@ -128,7 +131,7 @@ public final class Fish3DRenderer {
                 // 2026-12-25 수정 — scale 을 먼저! (예전: px 단위 translate 를 scale 앞에 둬서 블록 단위로 해석 → 물고기가 손에서 5~6블록 하늘로 날아갔다)
                 //   잡는 지점 p=(0, ly/2, +0.15·Lz) 를 원점(손바닥)으로 보내려면 −p (스케일 뒤라 px 단위 그대로 유효).
                 pose.scale(S, S, S);
-                pose.translate(0.0F, -ly * 0.5F, -0.15F * lz);
+                pose.translate(0.0F, -ly * 0.5F / 16.0F, -0.15F * lz / 16.0F); // px→블록 (GeckoLib 내부 /16 과 맞춤, 안 나누면 16배 날아감)
                 render(pose, base, false, buffer, light, pt);
             } finally {
                 pose.popPose();
@@ -178,25 +181,21 @@ public final class Fish3DRenderer {
                     float dist = Mth.clamp(0.95F + worldLen * 0.45F, 1.0F, 2.8F);
                     ps.translate(0.0F, 0.42F + bob + lift + worldLen * 0.05F, -dist);
                     // 머리 위로 세워 올린 물고기(머리 위·옆면이 카메라로) · 살짝 흔들림
-                    ps.mulPose(Axis.ZP.rotationDegrees(-10.0F + rollW));
-                    ps.mulPose(Axis.YP.rotationDegrees(-90.0F + yawW));
-                    ps.mulPose(Axis.XP.rotationDegrees(90.0F));
+                    // 가로 들기: 길이축(z)→화면 가로(x), 등(+y) 위 · 배 아래(머리 쪽). 머리(−z)는 왼쪽.
+                    ps.mulPose(Axis.ZP.rotationDegrees(rollW));
+                    ps.mulPose(Axis.YP.rotationDegrees(90.0F + yawW));
                     // 2026-12-25 수정 — scale 먼저, 그 다음 px 단위 translate (물고기 무게중심 y=ly/2 를 원점으로)
                     ps.scale(S, S, S);
-                    ps.translate(0.0F, -ly * 0.5F, 0.0F);
+                    ps.translate(0.0F, -FishItems.bottomPx(base) / 16.0F, 0.0F); // 배 밑면을 앵커에 (px→블록)
                     render(ps, base, true, event.getMultiBufferSource(), event.getPackedLight(), pt);
                 } else {
                     // 손에 들고 있기 — 오른손(또는 왼손) 앞에 물고기를 머리 위로 세워 든다. 큰 물고기는 손을 앞·위로 뻗는다.
-                    float handX = sg * (0.56F + worldLen * 0.10F);
-                    float handY = -0.52F + event.getEquipProgress() * -0.6F + worldLen * 0.16F;
-                    float handZ = -0.72F - worldLen * 0.32F;
-                    ps.translate(handX, handY, handZ);
-                    // 카메라 기준: 머리(−z)→위, 옆면(x)→카메라(+z), 등(y)→바깥쪽. 손 쪽으로 머리를 살짝 기울인다.
-                    ps.mulPose(Axis.ZP.rotationDegrees(sg * 15.0F));
-                    ps.mulPose(Axis.YP.rotationDegrees(sg * -90.0F));
-                    ps.mulPose(Axis.XP.rotationDegrees(90.0F));
+                    // 머리 위 가로 만세 들기(1인칭): 화면 위쪽 중앙, 배 아래(머리 쪽)·등 위, 길이 가로.
+                    float dist = Mth.clamp(0.95F + worldLen * 0.45F, 1.0F, 2.8F);
+                    ps.translate(0.0F, 0.42F + event.getEquipProgress() * -0.6F + worldLen * 0.05F, -dist);
+                    ps.mulPose(Axis.YP.rotationDegrees(90.0F));
                     ps.scale(S, S, S);
-                    ps.translate(0.0F, -ly * 0.5F, 0.0F);
+                    ps.translate(0.0F, -FishItems.bottomPx(base) / 16.0F, 0.0F);
                     render(ps, base, false, event.getMultiBufferSource(), event.getPackedLight(), pt);
                 }
             } finally {
@@ -219,19 +218,25 @@ public final class Fish3DRenderer {
     public static void renderShowOff(PoseStack basePose, Player player, float partialTick,
                                      MultiBufferSource buffer, int packedLight) {
         FishShowClientState.Show show = FishShowClientState.get(player.getId());
-        if (show == null) return;
+        // 자랑 중이 아니어도 물고기를 들고 있으면 머리 위 가로 만세로 그린다 (2026-12-25 형락님)
+        ItemStack held = null;
+        if (show == null) {
+            if (FishItems.isFishItem(player.getMainHandItem())) held = player.getMainHandItem();
+            else if (FishItems.isFishItem(player.getOffhandItem())) held = player.getOffhandItem();
+            if (held == null) return;
+        }
         if (player.isSpectator() || player.isInvisible()) return;
-        String base = show.base;
+        String base = show != null ? show.base : FishItems.baseOf(held);
         if (!FishItems.known(base)) return;
         try {
             float bodyRot = Mth.rotLerp(partialTick, player.yBodyRotO, player.yBodyRot);
             float age = player.tickCount + partialTick;
             float bob = 0.020F * Mth.sin(age * TAU * 2F / 25F);
             float yawW = 3.0F * Mth.sin(age * TAU * 2F / 40F);
-            float rollW = (show.tier == 2 ? -6.0F : (show.tier == 1 ? -5.5F : -4.0F))
+            float rollW = (show == null ? -4.0F : (show.tier == 2 ? -6.0F : (show.tier == 1 ? -5.5F : -4.0F)))
                     + 2.5F * Mth.sin(age * TAU * 2F / 22F);
-            float lift = show.lift() * 0.06F;
-            float S = FishItems.sizeScale(base, show.sizeCm);
+            float lift = show != null ? show.lift() * 0.06F : 0.0F;
+            float S = FishItems.sizeScale(base, show != null ? show.sizeCm : FishItems.sizeCmOf(held));
 
             basePose.pushPose();
             try {
@@ -251,8 +256,8 @@ public final class Fish3DRenderer {
                 basePose.mulPose(Axis.YP.rotationDegrees(90.0F));
                 basePose.scale(S, S, S);
                 // 물고기 최하단(y=0 정규화 · 모델마다 −1~+0.3px)을 손바닥 높이에 딱 맞춘다
-                basePose.translate(0.0F, -FishItems.bottomPx(base), 0.0F);
-                render(basePose, base, true, buffer, packedLight, partialTick);
+                basePose.translate(0.0F, -FishItems.bottomPx(base) / 16.0F, 0.0F); // px→블록
+                render(basePose, base, show != null, buffer, packedLight, partialTick);
             } finally {
                 basePose.popPose();
             }

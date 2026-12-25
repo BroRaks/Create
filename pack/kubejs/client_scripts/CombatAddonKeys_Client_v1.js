@@ -28,6 +28,11 @@
   var UNKNOWN_KEY_NAME = 'key.keyboard.unknown'
   var DODGE_NAME = 'key.epicfight.dodge'
   var DODGE_WANT = 'key.keyboard.left.alt'
+  // 2026-12-25 형락님 — 공격=마우스 좌클릭 · 가드=마우스 우클릭 (모험 차원 Epic Fight 전투 모드)
+  var ASSIGN = [
+    { name: 'key.epicfight.attack', want: 'key.mouse.left' },
+    { name: 'key.epicfight.guard', want: 'key.mouse.right' }
+  ]
 
   // 모드 기본 키 → key.keyboard.unknown 으로 풀 대상 (dodge 제외 전부)
   var TARGETS = [
@@ -35,8 +40,6 @@
     { name: 'key.epicfight.show_tooltip', defaultKey: 'key.keyboard.left.shift' },
     { name: 'key.epicfight.skill_gui', defaultKey: 'key.keyboard.k' },
     { name: 'key.epicfight.emote', defaultKey: 'key.keyboard.y' },
-    { name: 'key.epicfight.guard', defaultKey: 'key.mouse.right' },
-    { name: 'key.epicfight.attack', defaultKey: 'key.mouse.left' },
     { name: 'key.epicfight.weapon_innate_skill', defaultKey: 'key.mouse.left' },
     { name: 'key.epicfight.mover_skill', defaultKey: 'key.keyboard.space' },
     { name: 'key.epicfight.switch_mode', defaultKey: 'key.keyboard.r' },
@@ -58,7 +61,7 @@
     // FDLib
     { name: 'fdlib.key.end_cutscene', defaultKey: 'key.keyboard.j' }
   ]
-  var EXPECTED = TARGETS.length + 1      // + dodge
+  var EXPECTED = TARGETS.length + 1 + ASSIGN.length      // + dodge + attack/guard
   var MAX_TRIES = 400
 
   var mc = null
@@ -147,6 +150,30 @@
           } catch (eD) {
             anyError = true
             if (!errLogged) { errLogged = true; console.error(TAG + '회피 키 지정 실패: ' + eD) }
+          }
+        }
+        continue
+      }
+
+      // 공격/가드 지정: 비어 있거나 원하는 키일 때만 채운다 (유저가 바꾼 다른 키는 유지)
+      var asg = null
+      for (t = 0; t < ASSIGN.length; t++) {
+        if (ASSIGN[t].name === name) { asg = ASSIGN[t]; break }
+      }
+      if (asg) {
+        found++
+        cur = baseKeyName(m)
+        if (cur === UNKNOWN_KEY_NAME) {
+          var wantKey = keyObjByName(asg.want)
+          if (wantKey) {
+            try {
+              m.setKey(wantKey)
+              changed = true
+              log('키 지정: ' + name + ' (' + cur + ' → ' + asg.want + ')')
+            } catch (eA) {
+              anyError = true
+              if (!errLogged) { errLogged = true; console.error(TAG + '키 지정 실패: ' + name + ' — ' + eA) }
+            }
           }
         }
         continue
