@@ -73,6 +73,12 @@
 - **보스방 포탈·월드 구조물·보상 없음.** `pack/config/jade/hide-entities.json`에 `raks_mobs:tri_obsidian_dragon` 추가.
 - **검증**: `/workspace/dragon_boss_qa/run_qa.py` 126/126 · `boss_spore_qa` 2,060 · `combat_motion_qa` 14/14 · `town_npc_qa` 689 · `audit_qa` 9/9 PASS.
 
+## 🛡️ 4직업 기본 갑옷 3D v2 (원신풍 · 64×64, 2026-12-25)
+- 기존 KubeJS 4직업 기본 방어구 **16종**(`kubejs:{warrior,rogue,archer,mage}_{helmet,chestplate,leggings,boots}`)을 **ID·스탯·직업 제한·아이콘 그대로** 두고 착용 3D 렌더만 GeckoLib `GeoArmorRenderer` 로 교체한다.
+- 자산: `geo/armor/<job>_armor.geo.json`(표준 8본 · 17/14/15/15큐브) · `textures/armor/<job>_armor.png`(64×64) · `<job>_armor_glowmask.png` — `armor3d_work/v2` 시안과 바이트 동일.
+- 연결: KubeJS 방어구는 바닐라 `ArmorItem`(GeoItem 아님)이라 공식 `GeoRenderProvider` 를 못 타므로, `JobArmorHookMixin`(`@Mixin(software.bernie.geckolib.util.InternalUtil.class)`)이 `tryRenderGeoArmorPiece` 머리에서 가로채 `JobArmorGeoRender.tryRender` 로 같은 순서로 렌더하고 `true` 를 돌려준다(바닐라 2D 생략). `JobArmorRenderer`(`GeoArmorRenderer<JobArmorPlaceholderItem>`)가 `AutoGlowingGeoLayer` 를 달고, `prepForRender` 에서 animatable 을 미등록 더미 `JobArmorPlaceholderItem` 으로 바꿔 GeoItem 캐스트를 통과시킨다. 렌더 예외 시 바닐라 2D 로 대체.
+- 검증: GeckoLib 4.9.6 `GeoProbe` jar 내부 geo 4/4 OK · `armor3d_apply_qa` 77/77 · `dragon_boss_qa` 384 · `town_npc_qa` 689 · `audit_qa` 9/9 ALL PASS. 상세 `docs/rpg-job-armor-3d.md`.
+
 ## 구성
 - `src/main/java/com/raks/mobs/` — `RaksMobs`(등록) · `ModSounds`(25종 몹 + 전투 5종) · `entity/*`(5종 + `RakMob` 공통) · `client/*`(GeckoLib 렌더러 + `AutoGlowingGeoLayer` · `RakGeoModel` · `NameTagHider`) · `client/fx/*`(독자 포탈/장판/전투 FX 렌더) · `client/combat/*`(전투모션·납도·회피·히트스톱)
 - `src/main/resources/assets/raks_mobs/` — `geo/entity/*.geo.json`(면별 UV) · `animations/entity/*.animation.json` · `textures/entity/*.png` + `*_glowmask.png` · `textures/fx/*` · `sounds/*.ogg` · `sounds.json` · `lang/ko_kr.json`·`en_us.json`
