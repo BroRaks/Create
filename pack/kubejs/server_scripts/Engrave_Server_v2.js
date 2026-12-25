@@ -1637,7 +1637,7 @@
   //  2026-12-24 — 마법부여대 우클릭 각인 UI(· 모루 차단 보조 핸들러) 제거.
   //  형락님: "모루랑 인첸트테이블 숫돌 우클릭으로 켜지던건 빼줘"
   //  → 이제 마법부여대는 바닐라 마법부여대 화면이 정상으로 열린다.
-  //    커스텀 각인 창은 /각인 (OP) · /각인 관리 또는 감정사/대장장이 NPC 로만 연다.
+  //    커스텀 각인 창은 /각인 (OP) · /각인 관리 또는 허수아비 동쪽 각인 마법부여대로만 연다.
 
   function onlinePlayers(server) {
     var list = []
@@ -1739,19 +1739,11 @@
     event.register(root)
   })
 
-  // ── 모험가 마을 대장장이 NPC 연결 (2026-12-24) ───────────────
-  //   TownNpc_Server_v1.js 가 global.ForgeCore.openEngraveNpc(player) 를 부른다.
-  //   openEngrave(player, 'npc', null) — table 세션만 마법부여대 거리 검증을 하므로 'npc' 는 거리 예외(일반 유료 각인).
-  //   global 새 키를 만들지 않고, Forge_Shared 가 만든 ForgeCore 객체의 속성만 채운다.
-  function openEngraveNpc(player) {
-    openEngrave(player, 'npc', null)
-  }
+  // ── 허수아비 동쪽 각인 마법부여대 연결 ─────────────────────────
+  //   TownNpc_Server_v1.js 가 정확한 작업대 좌표로 openEngrave(player,'table',anchor) 를 부른다.
   try {
     var CORE_BOX_ENG = global.ForgeCore
-    if (CORE_BOX_ENG) {
-      CORE_BOX_ENG.openEngraveNpc = openEngraveNpc
-      CORE_BOX_ENG.openEngrave = openEngrave
-    }
+    if (CORE_BOX_ENG) CORE_BOX_ENG.openEngrave = openEngrave
   } catch (eExportEng) { console.error('[Engrave] ForgeCore 내보내기 실패: ' + eExportEng) }
 
   console.info('[Engrave] 각인 서버 v2 준비 완료 — 진짜 마법부여 랜덤 각인 (등급 칸 0~' + F.MAX_SLOTS + ')')

@@ -1,36 +1,15 @@
 // kubejs/server_scripts/TownNpc_Server_v1.js
-// 🧙 모험가 마을 자체 NPC 6인방 — 서버 (v1 · 2026-12-24)
-//   필요: startup_scripts/TownNpc_Shared_v1.js · client_scripts/TownNpc_Client_v1.js
-//         mods-src/raks_mobs (raks_mobs:town_npc · TownNpc.java)
+// 🧙 모험가 마을 자체 NPC 3인방 + 허수아비 동쪽 작업대 — 서버
+//   필요: startup_scripts/TownNpc_Shared_v1.js · mods-src/raks_mobs (raks_mobs:town_npc)
 //
-// ── 무엇을 하나 ────────────────────────────────────────────────────
-//   1) 자동 배치 — kubejs:rrpg 외해 안전구역 섬(모험가 마을 · 중심 -1000, 540 · 표면 y=64/발 y=65)의
-//      광장·건물 앞 정해진 자리에 6명을 소환한다. (startup TownNpc_Shared_v1.js 의 ROLES 좌표·yaw)
-//        · 이미 있으면 그대로 두고, 같은 역할이 2명 이상이면 가장 가까운 1명만 남기고 정리한다.
-//        · 역할이 없으면 그 자리에 소환한다. 역할을 알 수 없는 town_npc 는 정리한다.
-//      트리거: 5초마다(플레이어가 RRPG 차원에 있을 때) · 서버 부팅 10초 뒤 1회 · 접속 시 1회.
-//        ★ 2026-12-24 급한 수정 — 5초마다 "마을 NPC 보장 — 새로 6명 · 정리 0명" 도배:
-//          ① 마을 청크가 실제로 로드돼 있을 때만 보장(언로드 청크에서 ensureChunks 로 억지 로드·소환 → 즉시 언로드 → 매번 새로 6명)
-//          ② 새로 0 · 정리 0 이면 로그를 찍지 않는다(실제 변경이 있을 때만 1줄). 소환 실패/연속 미유지는 60초 백오프 + 실패 로그도 60초에 1번만.
-//          ③ 같은 자리(±1.8블록)에 town_npc 가 이미 있으면 중복 소환하지 않는다.
-//   2) 우클릭 연결 — ItemEvents.entityInteracted 로 raks_mobs:town_npc 를 찾아 역할별 UI 를 연다.
-//        weapon   → RpgShop.srv.openShop(player, 'weapon')             (RRPG 전용 상점 · 직업 무기)
-//        armor    → RpgShop.srv.openShop(player, 'armor')              (RRPG 전용 상점 · 직업 방어구)
-//        general  → RpgShop.srv.openShop(player, 'general')            (RRPG 전용 상점 · 포션 + 초기화권 4종)
-//        smith    → 채널 'townnpc:smith_ui' → 클라 대화 카드([강화] · [각인])
-//        appraise → ForgeCore.openAppraiseNpc(player)                  (감정사 NPC 세션 · 유료 감정)
-//        advance  → 채널 'menu:open' { kind: 'advance' }               (전직 8종 창 · Lv.20+1보스 해금)
-//   3) 대장장이 대화 카드에서 온 'townnpc:smith_action' { act:'forge'|'engrave' } 처리
-//        · 대장장이 근처(10.5블록) · RRPG 차원에서만 — 원격 패킷으로 다른 곳에서 열지 못하게.
-//        · forge   → ForgeCore.openForgeNormal(player, '')
-//        · engrave → ForgeCore.openEngraveNpc(player)
-//   4) OP 명령어 /RRPG마을NPC [목록 | 재생성 | 정리]  (권한 2)
-//        · 목록   : 6명별 역할·이름·좌표·UUID
-//        · 재생성 : 마을의 town_npc 를 전부 지우고 6명을 새로 소환
-//        · 정리   : 중복·불량 정리 후 6명이 모두 있게 보장 (없는 역할은 소환)
+//   1) 상인 3명(무기·갑옷·잡화)만 자동 배치·중복 정리한다.
+//      대장장이·감정사·전직관의 기존 개체는 역할 목록에서 빠져 마을 청크 로드 시 정리된다.
+//   2) 허수아비 동쪽 모루(-996,65,516)=강화, 마법부여대(-996,65,518)=각인,
+//      숫돌(-996,65,520)=감정을 설치·유지한다. 이 정확한 3개만 커스텀 창을 열고,
+//      다른 모루·마법부여대·숫돌은 바닐라 화면을 유지한다.
+//   3) 직업 선택은 능력치 탭 Lv.5, 전직 8종은 능력치 탭 아래 전직 창(Lv.20+첫 보스)에서 한다.
+//   4) OP 명령어 /RRPG마을NPC [목록|재생성|정리] (권한 2)
 //
-//   ※ raks_mobs:* 는 RRPG_MobSpawner · RpgModSpawnBlock 화이트리스트(raks_mobs:*)를 자동 통과하고,
-//     TownNpc 는 Monster 가 아니라 PathfinderMob 이라 rrpgSweepPlaza(적대 몹 정리)·RpgLevel 대상에서 빠진다.
 //   Rhino 규칙: var 만 · 화살표/템플릿 금지 · cancel 은 try/catch 밖에서 · global 새 키 대입 없음.
 (function () {
   'use strict'
@@ -48,7 +27,7 @@
   var ENTITY_ID = String(CORE.ENTITY_ID)
   var BUILT_KEY = String(CORE.BUILT_KEY || 'rrpg_built_v10')
   var ROLES = CORE.ROLES || []
-  var CH = CORE.CH || { SMITH_UI: 'townnpc:smith_ui', SMITH_ACT: 'townnpc:smith_action' }
+  var WORKSTATIONS = CORE.WORKSTATIONS || []
   var INTERACT_RANGE = Number(CORE.INTERACT_RANGE) || 9.0
 
   var WARNED = {}
@@ -192,7 +171,7 @@
     return out
   }
 
-  // 마을 청크(마을 중심 + 6역할 자리)가 실제로 로드돼 있는가.
+  // 마을 청크(마을 중심 + 상인 자리)가 실제로 로드돼 있는가.
   //   · 플레이어가 마을 근처에 없으면 언로드 상태 — 이때는 아무것도 하지 않는다(억지 로드·소환 금지).
   //   · 청크 API 를 알 수 없는 환경(목 등)은 판단 불가로 보고 허용(true).
   function villageLoaded(level) {
@@ -277,7 +256,47 @@
   var roleAttemptAt = {}   // 역할별 마지막 소환 시도 시각(성공·실패 모두)
 
 
-  // 6명 보장 + 중복·불량 정리. opts: { force:boolean } (force=island built 표식 무시 · 청크 언로드/백오프 무시)
+
+  function blockIdAt(level, x, y, z) {
+    if (!level) return ''
+    try {
+      var b = level.getBlock(x, y, z)
+      if (b) {
+        try { var a = String(b.id); if (a.indexOf(':') > 0) return a } catch (e1) {}
+        try { var a2 = String(b.kjs$getId()); if (a2.indexOf(':') > 0) return a2 } catch (e2) {}
+      }
+    } catch (e3) {}
+    try {
+      var BP = Java.loadClass('net.minecraft.core.BlockPos')
+      var st = level.getBlockState(new BP(x, y, z))
+      var id = String(st.getBlock().kjs$getKey().location())
+      if (id.indexOf(':') > 0) return id
+    } catch (e4) {}
+    return ''
+  }
+
+  // 허수아비 동쪽 작업대 3개를 설치·유지한다. 이미 맞는 블록이면 건드리지 않는다.
+  function ensureWorkstations(server) {
+    var level = getRrpgLevel(server)
+    var res = { placed: 0, kept: 0, failed: 0 }
+    if (!level) return res
+    for (var i = 0; i < WORKSTATIONS.length; i++) {
+      var w = WORKSTATIONS[i]
+      var cur = blockIdAt(level, w.x, w.y, w.z)
+      if (cur === w.block) { res.kept++; continue }
+      var ok = false
+      try {
+        var n = server.runCommandSilent('execute in ' + DIM + ' run setblock ' + w.x + ' ' + w.y + ' ' + w.z + ' ' + w.block + ' replace')
+        ok = typeof n !== 'number' || n > 0
+      } catch (e1) { warnOnce('workstation_' + w.key, e1) }
+      if (ok && blockIdAt(level, w.x, w.y, w.z) === w.block) res.placed++
+      else if (ok && !cur) res.placed++
+      else res.failed++
+    }
+    return res
+  }
+
+  // 상인 3명 보장 + 중복·불량 정리. opts: { force:boolean } (force=island built 표식 무시 · 청크 언로드/백오프 무시)
   function ensureNpcs(server, opts) {
     var o = opts || {}
     var res = { ok: false, spawned: 0, removed: 0, kept: 0, total: 0, failed: 0, backoff: 0, byRole: {} }
@@ -291,6 +310,7 @@
     // ① 마을 청크가 로드돼 있을 때만 (force 명령만 예외) — 언로드 청크 억지 로드/소환 금지
     if (!o.force && !villageLoaded(level)) { res.reason = 'chunk_unloaded'; return res }
     ensureChunks(level)
+    res.workstations = ensureWorkstations(server)
     var npcs = collectNpcs(level)
     var byKey = {}
     var i, k
@@ -414,19 +434,6 @@
     if (roleKey === 'weapon' || roleKey === 'armor' || roleKey === 'general') {
       return openShop(player, roleKey)
     }
-    if (roleKey === 'smith') {
-      try { player.sendData(CH.SMITH_UI, { role: 'smith' }); return true } catch (e1) { warnOnce('smith_ui', e1) }
-      return false
-    }
-    if (roleKey === 'appraise') {
-      if (openForgeCore('openAppraiseNpc', player)) return true
-      tell(player, '§e[감정사] 감정 모듈을 찾지 못했어요. 잠시 후 다시 시도해 주세요.')
-      return false
-    }
-    if (roleKey === 'advance') {
-      try { player.sendData('menu:open', { kind: 'advance' }); return true } catch (e2) { warnOnce('advance_ui', e2) }
-      return false
-    }
     return false
   }
 
@@ -464,27 +471,60 @@
     ItemEvents.entityInteracted(function (event) { handleEntityInteract(event) })
   } catch (eRegI) { console.error(TAG + ' ItemEvents.entityInteracted 등록 실패: ' + eRegI) }
 
-  // 대장장이 대화 카드 → [강화] / [각인]
+  // 허수아비 동쪽 작업대 3개만 커스텀 창. 좌표·차원·블록이 모두 맞을 때만 가로챈다.
+  function workstationAt(block) {
+    if (!block) return null
+    var id = ''
+    var x = NaN, y = NaN, z = NaN
+    try { id = String(block.id) } catch (e0) {}
+    try { x = Number(block.x); y = Number(block.y); z = Number(block.z) } catch (e1) {}
+    if (!isFinite(x)) {
+      try { var pos = block.pos; x = Number(pos.getX()); y = Number(pos.getY()); z = Number(pos.getZ()) } catch (e2) {}
+    }
+    for (var i = 0; i < WORKSTATIONS.length; i++) {
+      var w = WORKSTATIONS[i]
+      if (id === w.block && x === w.x && y === w.y && z === w.z) return w
+    }
+    return null
+  }
+  function openWorkstation(player, w) {
+    var fc = null
+    try { fc = global.ForgeCore } catch (e0) { fc = null }
+    if (!fc || !player || !w) return false
+    try {
+      if (w.key === 'forge' && typeof fc.openForgeWorkstation === 'function') {
+        fc.openForgeWorkstation(player, w.x, w.y, w.z); return true
+      }
+      if (w.key === 'engrave' && typeof fc.openEngrave === 'function') {
+        fc.openEngrave(player, 'table', { x: w.x, y: w.y, z: w.z, dim: DIM }); return true
+      }
+      if (w.key === 'appraise' && typeof fc.openAppraise === 'function') {
+        if (typeof fc.rememberBlock === 'function') fc.rememberBlock(player, { x: w.x, y: w.y, z: w.z }, 'appraise')
+        fc.openAppraise(player, { mode: 'grindstone', x: w.x, y: w.y, z: w.z }); return true
+      }
+    } catch (e1) { warnOnce('workstation_open_' + w.key, e1) }
+    tell(player, '§c[' + w.name + '] 모듈을 찾지 못했어요. 잠시 후 다시 시도해 주세요.')
+    return false
+  }
   try {
-    NetworkEvents.dataReceived(CH.SMITH_ACT, function (event) {
+    BlockEvents.rightClicked(function (event) {
+      var hit = null
       try {
         var p = null
         try { p = event.player } catch (e0) { p = null }
-        if (!p) return
-        var act = nbtStr(event.data, 'act')
-        if (act !== 'forge' && act !== 'engrave') return
-        if (!nearRole(p, 'smith', 10.5)) {
-          tell(p, '§e[대장장이] 대장장이 가까이에서 이용해 주세요.')
-          return
-        }
-        if (act === 'forge') {
-          if (!openForgeCore('openForgeNormal', p)) tell(p, '§c[대장장이] 강화 모듈을 찾지 못했어요.')
-        } else if (act === 'engrave') {
-          if (!openForgeCore('openEngraveNpc', p)) tell(p, '§c[대장장이] 각인 모듈을 찾지 못했어요.')
-        }
-      } catch (e1) { warnOnce('smith_act', e1) }
+        if (!p || entityDimId(p) !== DIM) return
+        var hand = ''
+        try { hand = String(event.hand) } catch (e1) {}
+        if (hand.indexOf('OFF') >= 0) return
+        var block = null
+        try { block = event.block } catch (e2) { block = null }
+        hit = workstationAt(block)
+        if (!hit) return
+        openWorkstation(p, hit)
+      } catch (e3) { warnOnce('workstation_click', e3) }
+      if (hit) event.cancel()
     })
-  } catch (eRegA) { console.error(TAG + ' townnpc:smith_action 등록 실패: ' + eRegA) }
+  } catch (eRegW) { console.error(TAG + ' BlockEvents.rightClicked 등록 실패: ' + eRegW) }
 
   // ── 주기 보장 ─────────────────────────────────────────────────
   var tickCount = 0
@@ -512,8 +552,8 @@
           if (!bootChecked) bootChecked = true
           var r = ensureNpcs(server, {})
           // ② 실제 변경(새로 소환·정리)이 있을 때만 1줄 출력. 새로 0 · 정리 0 이면 로그 없음.
-          if (r && r.ok && (r.spawned > 0 || r.removed > 0)) {
-            console.info(TAG + ' 마을 NPC 보장 — 새로 ' + r.spawned + '명 · 정리 ' + r.removed + '명 · 유지 ' + r.kept + '명')
+          if (r && r.ok && (r.spawned > 0 || r.removed > 0 || (r.workstations && r.workstations.placed > 0))) {
+            console.info(TAG + ' 마을 NPC 보장 — 새로 ' + r.spawned + '명 · 정리 ' + r.removed + '명 · 유지 ' + r.kept + '명 · 작업대 설치 ' + (r.workstations ? r.workstations.placed : 0) + '개')
           } else if (r && r.failed > 0) {
             // 소환 실패 — 60초에 1번만 경고(60초 백오프와 같은 주기)
             var nowMsTick = Date.now()
@@ -613,6 +653,8 @@
   // ── QA · 다른 스크립트용 참조 (startup 이 만든 CORE 의 속성만 채운다) ──
   CORE.srv = {
     ensureNpcs: ensureNpcs,
+    ensureWorkstations: ensureWorkstations,
+    openWorkstation: openWorkstation,
     clearAllNpcs: clearAllNpcs,
     listNpcs: listNpcs,
     spawnRole: spawnRole,
@@ -627,6 +669,5 @@
     resetBackoff: function () { lastSpawnPassAt = 0; lastFailLogAt = 0; roleAttemptAt = {} }
   }
 
-  console.info(TAG + '로드 완료 — 모험가 마을 자체 NPC 6인방 (raks_mobs:town_npc · ' + DIM + ' ' + VX + ',' + VZ +
-    ') · 자동 배치·중복 정리 · 우클릭 UI 연결 · /RRPG마을NPC 재생성|목록|정리')
+  console.info(TAG + '로드 완료 — 모험가 마을 상인 3인방 + 허수아비 동쪽 작업대 3개 (강화·각인·감정) · /RRPG마을NPC 재생성|목록|정리')
 })()

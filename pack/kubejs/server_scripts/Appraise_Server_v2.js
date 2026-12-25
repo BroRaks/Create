@@ -19,10 +19,10 @@
 // ── 2026-12-24 — 숫돌 우클릭 감정 UI 제거 ─────────────────────────
 //  형락님: "모루랑 인첸트테이블 숫돌 우클릭으로 켜지던건 빼줘"
 //  → 숫돌 우클릭 핸들러·바닐라 숫돌창 차단 제거. 이제 바닐라 숫돌 화면이 정상으로 열린다.
-//  → 커스텀 감정 창은 /감정 (OP) · /감정 관리 · 감정사 NPC 로만 연다.
+//  → 커스텀 감정 창은 /감정 (OP) · /감정 관리 · 허수아비 동쪽 감정 숫돌로만 연다.
 //
 // ── 이 파일이 하는 일 ─────────────────────────────────────────────
-//  1) 장비 감정 UI(appraise:open) — /감정 (OP) · /감정 관리 · 감정사 NPC 로만 연다.
+//  1) 장비 감정 UI(appraise:open) — /감정 (OP) · /감정 관리 · 허수아비 동쪽 감정 숫돌로만 연다.
 //  2) /감정 · /감정 관리(OP, 관리자 무료 세션) · /감정 점검(OP) 명령어
 //  3) 감정 1회(재감정 포함)마다 10,000원을 서버에서 차감합니다
 //     (자체 '원' 지갑 우선, 모자라면 금 주괴 1개 = 100원).
@@ -64,13 +64,7 @@
   var DO_COOLDOWN_MS = 1000
   var REFRESH_COOLDOWN_MS = 500
   var GRINDSTONE_RANGE = 8 // 블록 중심 기준 거리(칸) — 바닐라 상호작용 거리보다 넉넉하게
-  // 2026-12-24 — 감정사 NPC(모험가 마을 · 중심 -1000,540 + dx 4.5, dz -11.5 = -995.5, 65, 528.5) 세션
-  //   NPC 우클릭으로 연 창은 그 NPC 주변(NPC_RANGE) 안에 있을 때만 감정/새로고침할 수 있다.
-  var NPC_APPRAISE_X = -995.5
-  var NPC_APPRAISE_Y = 65.0
-  var NPC_APPRAISE_Z = 528.5
-  var NPC_APPRAISE_RANGE = 12
-  var OPEN_SESSION = {} // pkey -> { mode:'grindstone'|'command'|'admin'|'npc', x,y,z, dim }
+  var OPEN_SESSION = {} // pkey -> { mode:'grindstone'|'command'|'admin', x,y,z, dim }
   var LAST_DO = {}
   var LAST_REFRESH = {}
   var LAST_DENY_MSG = {}
@@ -165,17 +159,6 @@
     if (!sess) return false
     if (sess.mode === 'admin' || sess.mode === 'command') {
       try { return typeof c.isOp === 'function' ? !!c.isOp(player) : false } catch (e2) { return false }
-    }
-    if (sess.mode === 'npc') {
-      // 감정사 NPC 세션 — 같은 차원 + 감정사 주변 12칸 이내
-      var dimN = dimOf(player)
-      if (sess.dim && dimN && sess.dim !== dimN) return false
-      var ppN = playerPos(player)
-      if (!ppN) return false
-      var dxN = ppN.x - sess.x
-      var dyN = ppN.y - sess.y
-      var dzN = ppN.z - sess.z
-      return dxN * dxN + dyN * dyN + dzN * dzN <= NPC_APPRAISE_RANGE * NPC_APPRAISE_RANGE
     }
     if (sess.mode !== 'grindstone') return false
     var dim = dimOf(player)
@@ -301,15 +284,6 @@
     } else {
       delete OPEN_SESSION[pkeyOf(c, player)]
     }
-    sendAppraise(player, '')
-  }
-
-  // 감정사 NPC 우클릭 전용 — 감정사 근처 세션(mode:'npc')으로 일반 감정 창을 연다 (유료 · OP 아님)
-  function openAppraiseNpc(player) {
-    var c = core()
-    if (!c || !player) return
-    c.clearAllAdminSessions(player)
-    OPEN_SESSION[pkeyOf(c, player)] = { mode: 'npc', x: NPC_APPRAISE_X, y: NPC_APPRAISE_Y, z: NPC_APPRAISE_Z, dim: dimOf(player) }
     sendAppraise(player, '')
   }
 
@@ -497,7 +471,7 @@
   //  2026-12-24 — 숫돌 우클릭 감정 UI 제거.
   //  형락님: "모루랑 인첸트테이블 숫돌 우클릭으로 켜지던건 빼줘"
   //  → 이제 숫돌은 바닐라 숫돌 화면이 정상으로 열린다.
-  //    커스텀 감정 창은 /감정 (OP) · /감정 관리 또는 감정사 NPC 로만 연다.
+  //    커스텀 감정 창은 /감정 (OP) · /감정 관리 또는 허수아비 동쪽 감정 숫돌로만 연다.
 
   // 로그아웃하면 창 세션·쿨다운을 지운다 (재접속 후 옛 세션으로 감정 불가)
   try {
@@ -563,16 +537,12 @@
     event.register(root)
   })
 
-  // ── 모험가 마을 감정사 NPC 연결 (2026-12-24) ─────────────────
-  //   TownNpc_Server_v1.js 가 global.ForgeCore.openAppraiseNpc(player) 를 부른다.
-  //   global 새 키를 만들지 않고, Forge_Shared 가 만든 ForgeCore 객체의 속성만 채운다.
+  // ── 허수아비 동쪽 감정 숫돌 연결 ───────────────────────────────
+  //   TownNpc_Server_v1.js 가 정확한 작업대 좌표로 openAppraise(player,{mode:'grindstone',...}) 를 부른다.
   try {
     var CORE_BOX_APP = global.ForgeCore
-    if (CORE_BOX_APP) {
-      CORE_BOX_APP.openAppraiseNpc = openAppraiseNpc
-      CORE_BOX_APP.openAppraise = openAppraise
-    }
+    if (CORE_BOX_APP) CORE_BOX_APP.openAppraise = openAppraise
   } catch (eExportApp) { console.error('[Appraise] ForgeCore 내보내기 실패: ' + eExportApp) }
 
-  console.info('[Appraise] 감정 서버 v2 준비 완료 — 등급 ' + S.GRADES.length + '단계 / 비용 ' + APPRAISE_COST + '원 · 감정사 NPC 세션(감정사 주변 ' + NPC_APPRAISE_RANGE + '칸)')
+  console.info('[Appraise] 감정 서버 v2 준비 완료 — 등급 ' + S.GRADES.length + '단계 / 비용 ' + APPRAISE_COST + '원 · 허수아비 동쪽 감정 숫돌)')
 })()

@@ -115,7 +115,7 @@
 //  3) 강화 확률·재료·비용과 저장 키(fsys_enh/fsys_lock/fsys_grade/fsys_seal1~6)를 씁니다.
 //
 // ── 이 파일이 하는 일 ─────────────────────────────────────────────
-//  1) 커스텀 강화 UI(forge:open_anvil) — 2026-12-24 부터는 /강화 (OP) · /강화 관리 · 대장장이 NPC 로만 연다.
+//  1) 커스텀 강화 UI(forge:open_anvil) — /강화 (OP) · /강화 관리 · 허수아비 동쪽 강화 모루로만 연다.
 //     · 모루 3종 우클릭은 커스텀 창을 열지 않고 바닐라 모루 화면이 정상으로 열린다.
 //     · 숫돌(grindstone)·마법부여대 우클릭도 같은 날 제거(각각 Appraise_Server_v2.js · Engrave_Server_v2.js).
 //  2) 강화(+0~+20) / 수리 / 잠금 처리 — 모든 검증은 서버에서 다시 한다
@@ -1680,6 +1680,13 @@
     sendForge(player, msg || '')
   }
 
+  // 허수아비 동쪽 강화 모루 전용 — 정확한 작업대 좌표를 세션 앵커로 기록한 뒤 일반 창을 연다.
+  function openForgeWorkstation(player, x, y, z) {
+    if (!player) return
+    rememberBlock(player, { x: Math.floor(Number(x)), y: Math.floor(Number(y)), z: Math.floor(Number(z)) }, 'anvil')
+    openForgeNormal(player, '')
+  }
+
   // 세션이 해제되면 열려 있는 강화 창에만 알린다 (창을 강제로 열지 않음)
   function notifyAdminState(player) {
     if (!player) return
@@ -2952,7 +2959,7 @@
   //  형락님: "모루랑 인첸트테이블 숫돌 우클릭으로 켜지던건 빼줘"
   //  → 모루 3종 우클릭 핸들러(openForgeNormal · cancelEvent)와 바닐라 모루창 차단 가드
   //    (installClickGuard)를 모두 뺐다. 이제 모루는 바닐라 모루 화면이 정상으로 열리고,
-  //    커스텀 강화 창은 /강화 명령(· 대장장이 NPC)으로만 연다. 마법부여대·숫돌도 같다.
+  //    커스텀 강화 창은 /강화 명령·허수아비 동쪽 강화 모루로만 연다. 각인·감정 작업대도 같은 자리다.
 
   // 양손에 대해 rightClicked 가 따로 오므로, 창은 주손(MAIN_HAND)에서만 연다.
   function isMainHand(event) {
@@ -2972,7 +2979,7 @@
   var ANVILS = ['minecraft:anvil', 'minecraft:chipped_anvil', 'minecraft:damaged_anvil']
 
   // 모루 우클릭 → 커스텀 강화 UI(· 바닐라 차단) 제거됨 (2026-12-24).
-  //   커스텀 강화 창은 /강화 (OP) · /강화 관리 또는 대장장이 NPC 로만 연다.
+  //   커스텀 강화 창은 /강화 (OP) · /강화 관리 또는 허수아비 동쪽 강화 모루로만 연다.
   //   마법부여대(각인)·숫돌(감정) 우클릭도 같은 날 제거 — 각각 Engrave_Server_v2.js · Appraise_Server_v2.js 참고.
 
   // ══════════════════════════════════════════════════════════════
@@ -3815,6 +3822,7 @@
     blacksmithXpForEnhance: blacksmithXpForEnhance,
     openAdminForge: openAdminForge,
     openForgeNormal: openForgeNormal,
+    openForgeWorkstation: openForgeWorkstation,
     countOf: countOf,
     stateOf: stateOf,
     commitState: commitState,
