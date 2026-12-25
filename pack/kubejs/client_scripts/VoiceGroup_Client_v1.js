@@ -6,13 +6,13 @@
 //
 //  v1 (2026-12-19) — 새 기능
 //    · ` 키(GLFW 96 = GRAVE_ACCENT)로 연다 — FtbMapKeyFix 처럼 KeyMapping 과 무관하게 GLFW 키를 직접 본다
-//      (InputEvent$Key + tick 폴백). ` 와 G 를 쓰던 다른 키매핑은 비워 준다.
+//      (InputEvent$Key + tick 폴백). ` 를 쓰던 다른 키매핑은 비워 준다.
 //      ESC 또는 닫기 단추로 닫는다.
-//    · G 키(GLFW 71)는 그룹 보이스 입력 모드 토글 (상속 → 음성 감지 → 눌러서 말하기 → 상속).
-//      누르면 화면 없이 액션바로 [그룹 보이스] 입력 모드: ○○ 를 바로 보여 준다. G 로 창은 열지 않는다.
-//      (2026-12-19 형락님 단축키 정리 — 그룹 입력모드 토글 G · 그룹 보이스 UI 는 ` · 파티 토글 P)
+//    · G 키 그룹 보이스 입력 모드 토글은 2026-12-26 형락님 지시로 지정 안 함(단축키 없음)으로
+//      바꿨다 — G 를 눌러도 아무 일도 없고, G 를 다른 기능에 지정하면 그대로 유지된다.
+//      입력 모드는 그룹 보이스 창의 보이스 설정에서 바꾼다.
 //    · 창은 사용자가 직접 ` 키 · 메뉴/파티의 [그룹 보이스] · /그룹 명령으로 열 때만 열린다.
-//      접속 · 월드/차원 이동 · act_init 응답 · G 키 등 어떤 vg:state 에도 자동으로 열지 않는다.
+//      접속 · 월드/차원 이동 · act_init 응답 등 어떤 vg:state 에도 자동으로 열지 않는다.
 //    · 왼쪽 9탭 독은 Life_Client_v18 · Party_Client_v2 와 같은 life_parchment 판·아이콘을 그대로 쓴다.
 //      (그룹 보이스는 독 탭이 따로 없어 강조 탭이 없고, 누르면 그 화면으로 이동한다)
 //    · 바깥 틀 · 헤더 · 카드 · 단추 · 토글은 party_parchment 텍스처를 그대로 쓰고,
@@ -2845,14 +2845,11 @@
   //   · Chunk_Client_v1(T 키) 과 같은 방법: GLFW 키를 InputEvent$Key 로 받고
   //     ClientEvents.tick 에서 InputConstants.isKeyDown 폴백.
   //   · ` (GLFW 96 = GRAVE_ACCENT) = 그룹 보이스 창 열기
-  //   · G (GLFW 71) = 그룹 보이스 입력 모드 토글 (상속 → 음성 감지 → 눌러서 말하기 → 상속)
+  //   · G 키 입력 모드 토글은 지정 안 함으로 해제했다 (2026-12-26) — G 는 건드리지 않는다.
   //   · 화면(채팅·인벤토리 등)이 열려 있거나 F3 조합일 때는 무시한다.
-  //   · G · ` 를 쓰던 다른 키매핑(예전 options.txt 의 jetpack.toggle_active 등)은
-  //     FtbMapKeyFix 처럼 한 번 비워 우리 단축키와 겹치지 않게 한다.
-  var G_GLFW_KEY = 71
+  //   · ` 를 쓰던 다른 키매핑은 FtbMapKeyFix 처럼 한 번 비워 우리 단축키와 겹치지 않게 한다.
   var GRAVE_GLFW_KEY = 96
   var F3_GLFW_KEY = 292
-  var gPollDown = false
   var uiPollDown = false
   var gErrLogged = false
   var uiErrLogged = false
@@ -2934,7 +2931,7 @@
     return s
   }
 
-  // G 키 — 그룹 보이스 입력 모드 순환: 상속 → 음성 감지 → 눌러서 말하기 → 상속
+  // 그룹 보이스 입력 모드 순환: 상속 → 음성 감지 → 눌러서 말하기 → 상속 (단축키 없음 — 창/디버그에서만 호출)
   function toggleGroupInputMode() {
     if (!mc || !mc.player) return false
     var pv = pvRefreshType(true)
@@ -2947,7 +2944,7 @@
     var i = 0
     for (i = 0; i < MODE_CYCLE.length; i++) if (MODE_CYCLE[i] === cur) idx = i
     var next = MODE_CYCLE[(idx + 1) % MODE_CYCLE.length]
-    // 유저가 G 로 직접 골랐다 — 1회 자동 상속 설정이 덮어쓰지 않게 하고 서버에도 완료를 알린다
+    // 유저가 직접 골랐다 — 1회 자동 상속 설정이 덮어쓰지 않게 하고 서버에도 완료를 알린다
     pvState.initSent = true
     st.voiceType = next
     if (pvApplyType(next)) {
@@ -2959,7 +2956,7 @@
     return false
   }
 
-  // G · ` 키를 쓰던 다른 키매핑(예전 options.txt 의 jetpack.toggle_active 등)을 비운다 — 한 번만.
+  // ` 키를 쓰던 다른 키매핑을 비운다 — 한 번만. G 를 쓰는 키매핑은 건드리지 않는다.
   //   FtbMapKeyFix 와 같은 이유로 로드 직후에는 모드 키매핑이 아직 없을 수 있어
   //   'key.jetpack' 이 보이거나 몇 초 지날 때까지 tick 에서 다시 본다. 유저가 나중에 정한 키는 건드리지 않는다.
   var G_FIX_MAX_TRIES = 400
@@ -2994,24 +2991,24 @@
       var name = ''
       try { name = String(km.getName()) } catch (e4) { continue }
       if (name.indexOf('key.jetpack') === 0) sawMod = true
-      // 우리가 직접 보는 키( G · ` ) — Plasmo Voice 단축키는 마인크래프트 키매핑이 아니다
+      // 우리가 직접 보는 키( ` ) — Plasmo Voice 단축키는 마인크래프트 키매핑이 아니다
       var cur = ''
       try { cur = String(km.saveString()) } catch (e5) { cur = '' }
       if (!cur) { try { cur = String(km.getKey().getName()) } catch (e6) { cur = '' } }
       var curBase = cur
       var cut = curBase.indexOf(':')
       if (cut >= 0) curBase = curBase.substring(0, cut)
-      if (curBase !== 'key.keyboard.g' && curBase !== 'key.keyboard.grave.accent') continue
+      if (curBase !== 'key.keyboard.grave.accent') continue
       try {
         km.setKey(unknown)
         changed = true
-        console.info(logTag + 'G·` 키와 겹치던 키매핑 해제: ' + name + ' (기존 ' + cur + ')')
+        console.info(logTag + '` 키와 겹치던 키매핑 해제: ' + name + ' (기존 ' + cur + ')')
       } catch (e7) {}
     }
     if (changed) {
       if (KeyMapping) { try { KeyMapping.resetMapping() } catch (e8) {} }
       try { opts.save() } catch (e9) {}
-      console.info(logTag + 'G·` 키 겹침 정리 완료 · options.txt 저장')
+      console.info(logTag + '` 키 겹침 정리 완료 · options.txt 저장')
     }
     // 모드 키매핑이 아직 안 보이면 잠시 더 기다린다
     if (!sawMod) {
@@ -3041,18 +3038,13 @@
         var action = 0
         try { key = Number(event.getKey()) } catch (eK) { key = 0 }
         try { action = Number(event.getAction()) } catch (eA) { action = 0 }
-        if (key !== G_GLFW_KEY && key !== GRAVE_GLFW_KEY) return
+        if (key !== GRAVE_GLFW_KEY) return
         if (action !== 1) return // GLFW_PRESS (0 = release, 2 = repeat)
         if (!canPressByKey()) return
-        if (key === GRAVE_GLFW_KEY) {
-          uiPollDown = true // 같은 누름을 tick 폴백이 또 처리하지 않게
-          // 2026-12-25 RRPG · 보스 차원 — 그룹 보이스 창 대신 바닐라 핫바 모드 ON/OFF 토글
-          if (isRrpgDimNow()) { hotbarToggleByGrave(); return }
-          openByUI()
-          return
-        }
-        gPollDown = true
-        toggleGroupInputMode()
+        uiPollDown = true // 같은 누름을 tick 폴백이 또 처리하지 않게
+        // 2026-12-25 RRPG · 보스 차원 — 그룹 보이스 창 대신 바닐라 핫바 모드 ON/OFF 토글
+        if (isRrpgDimNow()) { hotbarToggleByGrave(); return }
+        openByUI()
       } catch (eI) {
         if (!gErrLogged) { gErrLogged = true; console.error(logTag + '키 이벤트 처리 실패: ' + eI) }
       }
@@ -3092,10 +3084,10 @@
     tickN++
     if (!gFixDone) {
       try { applyGKeyFix() } catch (eFK) {
-        if (!gFixErrLogged2) { gFixErrLogged2 = true; console.error(logTag + 'G 키 정리 실패: ' + eFK) }
+        if (!gFixErrLogged2) { gFixErrLogged2 = true; console.error(logTag + '` 키 정리 실패: ' + eFK) }
       }
     }
-    // InputEvent$Key 가 안 올 때를 위한 폴백 — ` = UI 열기(RRPG·보스 차원은 바닐라 핫바 토글) · G = 입력 모드 토글
+    // InputEvent$Key 가 안 올 때를 위한 폴백 — ` = UI 열기(RRPG·보스 차원은 바닐라 핫바 토글)
     var uiDown = glfwKeyDown(GRAVE_GLFW_KEY)
     if (uiDown && !uiPollDown) {
       uiPollDown = true
@@ -3105,13 +3097,6 @@
       }
     } else if (!uiDown) {
       uiPollDown = false
-    }
-    var gDown = glfwKeyDown(G_GLFW_KEY)
-    if (gDown && !gPollDown) {
-      gPollDown = true
-      if (canPressByKey()) toggleGroupInputMode()
-    } else if (!gDown) {
-      gPollDown = false
     }
     // 그룹 보이스 활성화 상태는 서버에 들어간 뒤에야 잡힌다 — 1초에 한 번 맞춘다
     if (tickN % 20 === 0) {
@@ -3166,5 +3151,5 @@
     layout: function () { return LAY }
   }
 
-  console.info(logTag + '클라이언트 준비 완료 ( ` 키 UI · G 입력 모드 토글 · 그룹 보이스 v1 )')
+  console.info(logTag + '클라이언트 준비 완료 ( ` 키 UI · 그룹 보이스 v1 )')
 })()
