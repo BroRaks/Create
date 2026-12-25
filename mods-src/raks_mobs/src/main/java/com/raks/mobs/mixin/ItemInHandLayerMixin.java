@@ -48,4 +48,15 @@ public abstract class ItemInHandLayerMixin {
             if (handled) ci.cancel();
         } catch (Throwable ignored) {}
     }
+
+    /** 쌍단검(crescent_twin_daggers) — 오프핸드가 비어 있으면 반대 손에도 같은 단검을 그린다. */
+    @Inject(method = "render(Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;ILnet/minecraft/world/entity/LivingEntity;FFFFFF)V",
+            at = @At("TAIL"))
+    private void raks_mobs$dualWieldPair(PoseStack pose, MultiBufferSource buffer, int light, LivingEntity entity,
+                                         float limbSwing, float limbSwingAmount, float partialTick, float ageInTicks,
+                                         float netHeadYaw, float headPitch, CallbackInfo ci) {
+        try {
+            CombatRenderHelper.renderOffhandPair((ItemInHandLayer<?, ?>) (Object) this, entity, pose, buffer, light, this.itemInHandRenderer);
+        } catch (Throwable ignored) {}
+    }
 }

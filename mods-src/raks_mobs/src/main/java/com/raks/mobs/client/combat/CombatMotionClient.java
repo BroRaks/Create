@@ -77,6 +77,12 @@ public final class CombatMotionClient {
             a.swingDurNs = Math.max(120_000_000L, msToNs(durMs)); // 최소 120ms
             a.lastCombatNs = now;
             a.seen = true;
+            // 2026-12-25 — 새 스윙 시작: 이전 스윙의 검선 리본을 즉시 비운다(이전 궤적과 직선으로 이어지는 스파이크 방지)
+            try {
+                int id = (int) Math.floor(eid);
+                com.raks.mobs.client.fx.WeaponTrail.clearEntity(id * 2);
+                com.raks.mobs.client.fx.WeaponTrail.clearEntity(id * 2 + 1);
+            } catch (Throwable ignored) {}
         } catch (Throwable ignored) {}
     }
 

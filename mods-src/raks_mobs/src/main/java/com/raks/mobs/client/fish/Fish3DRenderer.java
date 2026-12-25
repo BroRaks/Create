@@ -125,9 +125,10 @@ public final class Fish3DRenderer {
                 // 손은 꼬리 쪽 35% 지점을 잡는다.
                 pose.mulPose(Axis.YP.rotationDegrees(180.0F));
                 pose.mulPose(Axis.ZP.rotationDegrees(90.0F));
-                // translate 는 mulPose 뒤 = 모델 좌표계 안쪽이다. 잡는 지점 p=(0, ly/2, +0.15·Lz) 를 원점으로 보내려면 −p.
-                pose.translate(0.0F, -ly * 0.5F, -0.15F * lz);
+                // 2026-12-25 수정 — scale 을 먼저! (예전: px 단위 translate 를 scale 앞에 둬서 블록 단위로 해석 → 물고기가 손에서 5~6블록 하늘로 날아갔다)
+                //   잡는 지점 p=(0, ly/2, +0.15·Lz) 를 원점(손바닥)으로 보내려면 −p (스케일 뒤라 px 단위 그대로 유효).
                 pose.scale(S, S, S);
+                pose.translate(0.0F, -ly * 0.5F, -0.15F * lz);
                 render(pose, base, false, buffer, light, pt);
             } finally {
                 pose.popPose();
@@ -180,9 +181,9 @@ public final class Fish3DRenderer {
                     ps.mulPose(Axis.ZP.rotationDegrees(-10.0F + rollW));
                     ps.mulPose(Axis.YP.rotationDegrees(-90.0F + yawW));
                     ps.mulPose(Axis.XP.rotationDegrees(90.0F));
-                    // translate 는 모델 좌표 안쪽 — 물고기 무게중심(y=ly/2)을 원점으로
-                    ps.translate(0.0F, -ly * 0.5F, 0.0F);
+                    // 2026-12-25 수정 — scale 먼저, 그 다음 px 단위 translate (물고기 무게중심 y=ly/2 를 원점으로)
                     ps.scale(S, S, S);
+                    ps.translate(0.0F, -ly * 0.5F, 0.0F);
                     render(ps, base, true, event.getMultiBufferSource(), event.getPackedLight(), pt);
                 } else {
                     // 손에 들고 있기 — 오른손(또는 왼손) 앞에 물고기를 머리 위로 세워 든다. 큰 물고기는 손을 앞·위로 뻗는다.
@@ -194,8 +195,8 @@ public final class Fish3DRenderer {
                     ps.mulPose(Axis.ZP.rotationDegrees(sg * 15.0F));
                     ps.mulPose(Axis.YP.rotationDegrees(sg * -90.0F));
                     ps.mulPose(Axis.XP.rotationDegrees(90.0F));
-                    ps.translate(0.0F, -ly * 0.5F, 0.0F);
                     ps.scale(S, S, S);
+                    ps.translate(0.0F, -ly * 0.5F, 0.0F);
                     render(ps, base, false, event.getMultiBufferSource(), event.getPackedLight(), pt);
                 }
             } finally {
@@ -242,12 +243,15 @@ public final class Fish3DRenderer {
                 // 0.9375 배율을 되돌려 이후 단위를 블록으로 맞춘다 (원점 = 발 위 1.407블록)
                 basePose.scale(1.0F / PLAYER_MODEL_SCALE, 1.0F / PLAYER_MODEL_SCALE, 1.0F / PLAYER_MODEL_SCALE);
                 // 양손 위(머리 위 1.90블록) · 살짝 앞(−0.078블록) · 숨쉬기 bob · 시작 0.3초 번쩍 lift
+                // 2026-12-25 — 물고기 모델 최하단(배/지느러미 바닥 yMinPx)이 손바닥 끝에 정확히 닿도록: 모델 y 최하단을 원점으로.
                 basePose.translate(0.0F, (M_ORIGIN_Y - SHOW_HAND_Y) - bob - lift, -0.078F);
                 // 물고기 배가 손바닥에 닿고 등이 위로, 머리는 플레이어 왼쪽(어깨선과 나란히) — 좌우로 살짝 흔든다
                 basePose.mulPose(Axis.YP.rotationDegrees(yawW));
                 basePose.mulPose(Axis.ZP.rotationDegrees(180.0F + rollW));
                 basePose.mulPose(Axis.YP.rotationDegrees(90.0F));
                 basePose.scale(S, S, S);
+                // 물고기 최하단(y=0 정규화 · 모델마다 −1~+0.3px)을 손바닥 높이에 딱 맞춘다
+                basePose.translate(0.0F, -FishItems.bottomPx(base), 0.0F);
                 render(basePose, base, true, buffer, packedLight, partialTick);
             } finally {
                 basePose.popPose();

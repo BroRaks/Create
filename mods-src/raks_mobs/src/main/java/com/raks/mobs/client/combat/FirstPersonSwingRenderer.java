@@ -295,16 +295,26 @@ public final class FirstPersonSwingRenderer {
         if (!CombatRenderHelper.isRrpg(player)) return;                // 생활 월드 100% 바닐라
         boolean offHandEvent = event.getHand() == InteractionHand.OFF_HAND;
         ItemStack stack = event.getItemStack();
-        if (stack == null || stack.isEmpty()) return;
         int style = CombatRenderHelper.styleOfPlayer(player);
         if (style == CombatStyle.NONE) return;
+        // 2026-12-25: 쌍단검(crescent_twin_daggers)·쌍도(DUAL)는 양손에 들고 있는다 —
+        //   오프핸드가 비어 있어도 반대손에 같은 단검을 대칭으로 그린다(보조손에 실제 아이템이 있으면 덮지 않는다).
+        boolean dualMirror = false;
+        if (stack == null || stack.isEmpty()) {
+            if (offHandEvent && style == CombatStyle.DUAL && CombatRenderHelper.isCrescentTwin(player.getMainHandItem())) {
+                stack = player.getMainHandItem();
+                dualMirror = true;
+            } else {
+                return;
+            }
+        }
         // 2026-12-25: 쌍도(DUAL)는 양손 스윙 — 왼손(OFF_HAND) 이벤트도 우리 키프레임으로 그린다.
         //   다른 무기는 기존대로 왼손(방패 등) 바닐라 유지.
         if (offHandEvent && style != CombatStyle.DUAL) return;
         int wk = weaponClass(style, CombatRenderHelper.itemIdOf(stack));
         if (wk < 0) return;                                            // 활 — 바닐라 조준 유지
         float sw = event.getSwingProgress();
-        if (!player.swinging && sw <= 0.001F) return;                 // 스윙 중에만 바닐라 스윙을 대체
+        if (!player.swinging && sw <= 0.001F && !dualMirror) return;  // 스윙 중에만 바닐라 스윙을 대체(쌍단검 보조손은 대기 중에도 그린다)
 
         // 콤보 단계 — 서버가 브로드캐스트한 CombatMotionClient 상태(최근 스윙)에서 읽는다
         int stage = 0;

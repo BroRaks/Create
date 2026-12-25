@@ -28,9 +28,11 @@ import java.util.Map;
 public final class FishItems {
     public static final String NS = "kubejs";
     public static final String PREFIX = "fish_";
-    public static final float WORLD_MIN = 0.30F;   // 가시성 하한 30cm
-    public static final float WORLD_MAX = 3.40F;   // 안전 상한 340cm
-    public static final float DEFAULT_WORLD = 0.60F;
+    public static final float WORLD_MIN = 0.42F;   // 가시성 하한 42cm (소형어도 손에 또렷하게)
+    public static final float WORLD_MAX = 4.20F;   // 안전 상한 420cm (대형어·상어·황새치는 플레이어보다 훨씬 크게)
+    public static final float DEFAULT_WORLD = 0.80F;
+    /** 2026-12-25 형락님 — cm 실측 크기를 한눈에 체감하도록 1.35배 확대 표시. */
+    public static final float DISPLAY_SCALE = 1.35F;
 
     /** base → 모델 바운딩 {Lz(몸길이 px), Ly(높이 px)} — v5 자산 실측 (fish3d_v3_work/v5/preview/model_stats_v5.json). */
     private static final Map<String, float[]> SIZE = new HashMap<>();
@@ -58,6 +60,19 @@ public final class FishItems {
         SIZE.put("fish_swordfish", new float[]{58.826F, 23.413F});
         SIZE.put("fish_dragon_carp", new float[]{33.905F, 15.988F});
         SIZE.put("fish_shark", new float[]{44.700F, 15.551F});
+    }
+
+    /** base → 모델 최하단 y(px) — 2026-12-25 v5 자산 실측(geo bbox min y). 거의 0, 몇 종만 음수/양수. */
+    private static final Map<String, Float> BOTTOM = new HashMap<>();
+    static {
+        BOTTOM.put("fish_anchovy", -1.047F); BOTTOM.put("fish_carp", -0.573F); BOTTOM.put("fish_shark", 0.309F);
+        BOTTOM.put("fish_swordfish", 0.0F); BOTTOM.put("fish_marlin", -0.939F);
+    }
+
+    /** 물고기 모델 최하단 y(px) — 모르는 종은 0. */
+    public static float bottomPx(String base) {
+        Float v = base == null ? null : BOTTOM.get(base);
+        return v == null ? 0F : v;
     }
 
     private FishItems() {}
@@ -154,7 +169,7 @@ public final class FishItems {
     /** 월드 몸길이(블록 = m). cm 이 없으면 DEFAULT_WORLD. */
     public static float worldLenOf(double cm) {
         if (!(cm > 0.0) || !Double.isFinite(cm)) return DEFAULT_WORLD;
-        float w = (float) (cm / 100.0);
+        float w = (float) (cm / 100.0) * DISPLAY_SCALE;
         if (w < WORLD_MIN) w = WORLD_MIN;
         if (w > WORLD_MAX) w = WORLD_MAX;
         return w;

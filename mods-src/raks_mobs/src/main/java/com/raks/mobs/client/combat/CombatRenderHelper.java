@@ -156,7 +156,9 @@ public final class CombatRenderHelper {
         switch (style) {
             case CombatStyle.GREATSWORD:
             case CombatStyle.HALBERD:
-                p.armR(-1.00F, -0.30F, 0.18F); p.armL(-1.05F, 0.52F, -0.12F); p.bodyY = 0.10F; break;
+                // 2026-12-25 형락님 — 오른팔을 몸 앞으로 굽혀 안고 검을 몸 앞 대각선 가드 자세로 쥔다
+                //   (기존: 팔을 오른쪽 바깥으로 뻗어 검끝이 바닥으로 처지던 자세)
+                p.armR(-1.22F, -0.46F, 0.10F); p.armL(-1.16F, 0.60F, -0.16F); p.bodyY = 0.12F; break;
             case CombatStyle.DUAL:
                 // 2026-12-25 쌍도 전투 대기 (idle_dualwield_combat — 참고 영상 1000030720~0722)
                 //   낮은 와이드 스탠스(다리 벌림·앞뒤 디딤) · 상체 전경 ≈20° · 머리 정면 보정
@@ -554,7 +556,44 @@ public final class CombatRenderHelper {
                 return true; // 손에서 숨김 — 등 렌더(RenderLivingEvent.Post)로 이동
             }
             if (style == CombatStyle.BOW) return false; // 활은 바닐라 활 모델 그대로 (팔 자세만 우리 것)
+            return renderHeldInternal(layer, player, stack, ctx, arm, pose, buffer, light, iihr, style);
+        } catch (Throwable t) {
+            logError("hand", t);
+            return false;
+        }
+    }
 
+    /**
+     * 쌍단검(crescent_twin_daggers)을 한 손에 들고 오프핸드가 비어 있을 때, 반대 손에도 같은 단검을 그린다.
+     *  (ItemInHandLayer.render TAIL 에서 호출 — 오프핸드에 실제 아이템이 있으면 건드리지 않는다.)
+     */
+    public static void renderOffhandPair(ItemInHandLayer<?, ?> layer, LivingEntity entity, PoseStack pose,
+                                         MultiBufferSource buffer, int light, ItemInHandRenderer iihr) {
+        try {
+            if (layer == null) return;
+            if (!(entity instanceof Player player)) return;
+            if (!isRrpg(player)) return;
+            ItemStack main = player.getMainHandItem();
+            if (!isCrescentTwin(main)) return;
+            if (!player.getOffhandItem().isEmpty()) return;            // 보조손에 방패 등 실제 아이템이 있으면 덮지 않는다
+            int style = styleOfPlayer(player);
+            if (style != CombatStyle.DUAL) return;
+            long now = System.nanoTime();
+            if (CombatMotionClient.isSheathed(player.getId(), style, now)) return;
+            HumanoidArm arm = player.getMainArm() == HumanoidArm.RIGHT ? HumanoidArm.LEFT : HumanoidArm.RIGHT;
+            ItemDisplayContext ctx = arm == HumanoidArm.LEFT ? ItemDisplayContext.THIRD_PERSON_LEFT_HAND : ItemDisplayContext.THIRD_PERSON_RIGHT_HAND;
+            renderHeldInternal(layer, player, main, ctx, arm, pose, buffer, light, iihr, style);
+        } catch (Throwable t) {
+            logError("handPair", t);
+        }
+    }
+
+    private static boolean renderHeldInternal(ItemInHandLayer<?, ?> layer, Player player, ItemStack stack,
+                                              ItemDisplayContext ctx, HumanoidArm arm, PoseStack pose,
+                                              MultiBufferSource buffer, int light, ItemInHandRenderer iihr, int style) {
+        long now = System.nanoTime();
+        int itemStyle = CombatStyle.baseStyle(itemIdOf(stack));
+        {
             CombatMotionClient.Anim a = CombatMotionClient.animOf(player.getId());
             pose.pushPose();
             try {
@@ -587,9 +626,6 @@ public final class CombatRenderHelper {
                 pose.popPose();
             }
             return true;
-        } catch (Throwable t) {
-            logError("hand", t);
-            return false;
         }
     }
 
@@ -610,10 +646,13 @@ public final class CombatRenderHelper {
         }
     }
 
-    /** 3인칭 표시 회전(handheld thirdperson [0,-90,55])의 블레이드 로컬 방향 = Rz(55°)·(0,1,0). */
-    private static final float BLADE_LOCAL_X = -(float) Math.sin(Math.toRadians(55.0));
+    /**
+     * 3인칭 표시 회전(handheld thirdperson [0,-90,55])의 블레이드 로컬 방향 = Ry(-90°)·Rz(55°)·(0,1,0) = (0, cos55, -sin55).
+     *  (2026-12-25 수정: 기존 Rz(55°)·(0,1,0) 는 Ry(-90°) 를 빠뜨려 칼날이 목표 방향과 0.33~0.40 밖에 정렬되지 않았다.)
+     */
+    private static final float BLADE_LOCAL_X = 0F;
     private static final float BLADE_LOCAL_Y = (float) Math.cos(Math.toRadians(55.0));
-    private static final float BLADE_LOCAL_Z = 0F;
+    private static final float BLADE_LOCAL_Z = -(float) Math.sin(Math.toRadians(55.0));
     private static final float DEG_RAD = (float) (Math.PI / 180.0);
 
     private static void applyHandTransform(PoseStack pose, int style, int itemStyle, HumanoidArm arm,
@@ -860,42 +899,42 @@ public final class CombatRenderHelper {
                 float extraZ = hasBackpack(player) ? BACKPACK_Z : 0.0F;
                 // PlayerModel 공간: +x=왼쪽, +y=아래, +z=등쪽
                 if (style == CombatStyle.DUAL && mStyle == CombatStyle.DAGGER && oStyle == CombatStyle.DAGGER) {
-                    // 쌍도 — 등에서 배낭을 관통하던 큰 X자 납도를 허리 양옆(사이드 벨트)에 아담한 실사이즈 비율로 사선 납도
-                    sideItem(event, pose, player, main, -0.33F, 0.80F, 0.10F, 62.0F, 135.0F, 0.80F);
-                    sideItem(event, pose, player, off, 0.33F, 0.80F, 0.10F, 62.0F, -135.0F, 0.80F);
+                    // 쌍도 — 허리 양옆에 하나씩(손잡이 전방 · 칼날 뒤쪽 대각선 아래) · 손에 든 것과 1:1 크기
+                    sideItem(event, pose, player, main, -0.33F, 0.84F, 0.04F, handScale(style, mStyle), false);
+                    sideItem(event, pose, player, off, 0.33F, 0.84F, 0.04F, handScale(style, oStyle), true);
                 } else {
                     ItemStack weapon = ItemStack.EMPTY;
                     if (mStyle != CombatStyle.NONE && mStyle != CombatStyle.SHIELD) weapon = main;
                     else if (oStyle != CombatStyle.NONE && oStyle != CombatStyle.SHIELD) weapon = off;
                     if (weapon.isEmpty()) return;
+                    boolean offHand = (weapon == off);
+                    float hs = handScale(style, style == CombatStyle.SHIELD ? mStyle : CombatStyle.baseStyle(itemIdOf(weapon)));
                     switch (style) {
                         case CombatStyle.GREATSWORD:
-                            backItem(event, pose, player, weapon, 0.0F, 0.56F, 0.19F, -38.0F, 4.0F, extraZ); break;
+                            backItem(event, pose, player, weapon, 0.0F, 0.60F, 0.19F, -38.0F, 1.275F, hs, extraZ, offHand); break;
                         case CombatStyle.HALBERD:
-                            backItem(event, pose, player, weapon, 0.0F, 0.54F, 0.20F, -42.0F, 4.8F, extraZ); break;
+                            backItem(event, pose, player, weapon, 0.0F, 0.58F, 0.20F, -42.0F, 1.43F, hs, extraZ, offHand); break;
                         case CombatStyle.STAFF:
-                            backItem(event, pose, player, weapon, 0.02F, 0.56F, 0.19F, 34.0F, 4.2F, extraZ); break;
+                            backItem(event, pose, player, weapon, 0.02F, 0.60F, 0.19F, 34.0F, 1.0F, hs, extraZ, offHand); break;
                         case CombatStyle.BOW:
-                            backItem(event, pose, player, weapon, 0.0F, 0.52F, 0.20F, -28.0F, 3.6F, extraZ); break;
+                            backItem(event, pose, player, weapon, 0.0F, 0.56F, 0.20F, -28.0F, 0.85F, hs, extraZ, offHand); break;
                         case CombatStyle.TOME:
-                            backItem(event, pose, player, weapon, -0.14F, 0.46F, 0.19F, -14.0F, 2.8F, extraZ); break;
+                            backItem(event, pose, player, weapon, -0.14F, 0.50F, 0.19F, -14.0F, 2.8F, hs, extraZ, offHand); break;
                         case CombatStyle.TALISMAN:
-                            backItem(event, pose, player, weapon, 0.0F, 0.58F, 0.18F, -34.0F, 3.2F, extraZ); break;
+                            backItem(event, pose, player, weapon, 0.0F, 0.60F, 0.18F, -34.0F, 3.2F, hs, extraZ, offHand); break;
                         case CombatStyle.DAGGER: {
-                            // 단도 — 등이 아니라 허리 옆(사이드 벨트)에 아담한 실사이즈 비율로 수평/약간 사선 납도
-                            boolean leftHip = (weapon == off);
-                            sideItem(event, pose, player, weapon, leftHip ? 0.33F : -0.33F, 0.80F, 0.10F, 62.0F,
-                                    leftHip ? -135.0F : 135.0F, 0.88F);
+                            // 단도 — 허리 옆(사이드 벨트)에 손잡이 전방 · 칼날 뒤쪽 대각선 아래로 납도
+                            sideItem(event, pose, player, weapon, offHand ? 0.33F : -0.33F, 0.84F, 0.04F, hs, offHand);
                             break;
                         }
                         case CombatStyle.FAN:
-                            backItem(event, pose, player, weapon, 0.26F, 0.72F, 0.15F, 22.0F, 2.6F, extraZ); break;
+                            backItem(event, pose, player, weapon, 0.26F, 0.72F, 0.15F, 22.0F, 2.6F, hs, extraZ, offHand); break;
                         case CombatStyle.CHARM:
                         case CombatStyle.BEADS:
                         case CombatStyle.BELL:
-                            backItem(event, pose, player, weapon, 0.27F, 0.72F, 0.15F, 18.0F, 2.2F, extraZ); break;
+                            backItem(event, pose, player, weapon, 0.27F, 0.72F, 0.15F, 18.0F, 2.2F, hs, extraZ, offHand); break;
                         default:
-                            backItem(event, pose, player, weapon, 0.0F, 0.58F, 0.19F, -30.0F, 3.4F, extraZ); break;
+                            backItem(event, pose, player, weapon, 0.0F, 0.60F, 0.19F, -30.0F, 3.4F, hs, extraZ, offHand); break;
                     }
                 }
             } finally {
@@ -1111,47 +1150,78 @@ public final class CombatRenderHelper {
         }
     }
 
+    /** 등/허리 납도 display 가 '그립=원점 · 칼날=BLADE_LOCAL' 로 설계된 커스텀 3D 무기인가. */
+    private static boolean isGripAnchored3D(String id) {
+        return "kubejs:novice_wooden_sword".equals(id) || "kubejs:warrior_sword".equals(id)
+                || "kubejs:rogue_dagger".equals(id) || "kubejs:crescent_twin_daggers".equals(id)
+                || "kubejs:mage_staff".equals(id);
+    }
+
+    public static boolean isCrescentTwin(ItemStack stack) {
+        return stack != null && !stack.isEmpty() && "kubejs:crescent_twin_daggers".equals(itemIdOf(stack));
+    }
+
+    /**
+     * 등 납도 — 손에 들었을 때(thirdperson_righthand × handScale)와 1:1 동일한 월드 크기.
+     *  · 3D 그립 기준 모델(isGripAnchored3D): display 가 그립=원점 · 칼날=BLADE_LOCAL 이므로
+     *      Ry(90)·Rx(-125) 로 칼날을 위(0,-1,0)·평면을 등(+z)으로 세운 뒤 tiltZ 만큼 사선으로 기울인다.
+     *      scale = handScale(style) → 손에 들었을 때와 같은 배율(1:1).
+     *  · 그 외(바닐라 검·활·마도서 등): 기존 FIXED 렌더 유지(legacyScale).
+     */
     private static void backItem(RenderLivingEvent.Post<?, ?> event, PoseStack base, Player player, ItemStack stack,
-                                 float tx, float ty, float tz, float tiltZ, float scale, float extraZ) {
+                                 float tx, float ty, float tz, float tiltZ, float legacyScale, float handS, float extraZ,
+                                 boolean leftHand) {
         if (stack == null || stack.isEmpty()) return;
+        String id = itemIdOf(stack);
         PoseStack pose = base;
         pose.pushPose();
         try {
             pose.translate(tx, ty, tz + extraZ);
             pose.mulPose(Axis.ZP.rotationDegrees(tiltZ));
-            pose.scale(scale, scale, scale);
-            renderStaticItem(event, player, stack, pose);
+            if (isGripAnchored3D(id)) {
+                pose.mulPose(Axis.YP.rotationDegrees(90.0F));
+                pose.mulPose(Axis.XP.rotationDegrees(-125.0F));
+                pose.scale(handS, handS, handS);
+                renderStaticItem(event, player, stack, pose,
+                        leftHand ? ItemDisplayContext.THIRD_PERSON_LEFT_HAND : ItemDisplayContext.THIRD_PERSON_RIGHT_HAND, leftHand);
+            } else {
+                // kubejs:archer_bow — third(0.62) / fixed(0.5133) = 1.208 → 손에 들었을 때와 1:1
+                float sc = "kubejs:archer_bow".equals(id) ? 1.208F : legacyScale;
+                pose.scale(sc, sc, sc);
+                renderStaticItem(event, player, stack, pose, ItemDisplayContext.FIXED, false);
+            }
         } finally {
             pose.popPose();
         }
     }
 
     /**
-     * 허리 옆(사이드 벨트) 납도 — 단검·쌍도용.
-     *  · 평면을 몸 옆·뒤 코너(정면에서 ±135°)로 돌리고(Ry yawZ) 칼날(+y)을 뒤·아래로 기울인다(Rx tiltX).
-     *    → 뒤에서 보는 3인칭 시점에서도 칼날 면이 보이고 허리 옆에 밀착된다.
-     *  · tx = ±0.33(허리 옆) · ty = 0.80(허리) · tz = 0.10(옆구리 살짝 뒤) · scale ≈ 1.1(실사이즈 비율).
+     * 허리 옆(사이드 벨트) 납도 — 단검·쌍도. 손잡이(폼멜)는 플레이어 앞(−z)을 향하고 칼날은 뒤(+z)·아래 대각선으로 뻗는다.
+     *  · 3D 그립 기준 display: BLADE_LOCAL(0, cos55, -sin55) → Rx(115°) 로 (0, 0.5, 0.866) (뒤·아래 30°) · Ry(∓10°) 바깥쪽.
+     *  · 그립(원점)을 허리 옆(tx=±0.33, ty=0.84)에 두고, scale = handScale(style) → 손에 든 것과 1:1.
      */
     private static void sideItem(RenderLivingEvent.Post<?, ?> event, PoseStack base, Player player, ItemStack stack,
-                                 float tx, float ty, float tz, float tiltX, float yawZ, float scale) {
+                                 float tx, float ty, float tz, float handS, boolean leftHand) {
         if (stack == null || stack.isEmpty()) return;
         PoseStack pose = base;
         pose.pushPose();
         try {
             pose.translate(tx, ty, tz);
-            pose.mulPose(Axis.XP.rotationDegrees(tiltX));
-            pose.mulPose(Axis.YP.rotationDegrees(yawZ));
-            pose.scale(scale, scale, scale);
-            renderStaticItem(event, player, stack, pose);
+            pose.mulPose(Axis.YP.rotationDegrees(leftHand ? 10.0F : -10.0F));   // +x=왼쪽 → 왼허리는 +, 오른허리는 −
+            pose.mulPose(Axis.XP.rotationDegrees(115.0F));                      // 칼날 → 뒤·아래 대각선
+            pose.scale(handS, handS, handS);
+            renderStaticItem(event, player, stack, pose,
+                    leftHand ? ItemDisplayContext.THIRD_PERSON_LEFT_HAND : ItemDisplayContext.THIRD_PERSON_RIGHT_HAND, leftHand);
         } finally {
             pose.popPose();
         }
     }
 
-    private static void renderStaticItem(RenderLivingEvent.Post<?, ?> event, Player player, ItemStack stack, PoseStack pose) {
+    private static void renderStaticItem(RenderLivingEvent.Post<?, ?> event, Player player, ItemStack stack, PoseStack pose,
+                                         ItemDisplayContext ctx, boolean leftHand) {
         Minecraft mc = Minecraft.getInstance();
         if (mc == null) return;
-        mc.getItemRenderer().renderStatic(player, stack, ItemDisplayContext.FIXED, false, pose,
+        mc.getItemRenderer().renderStatic(player, stack, ctx, leftHand, pose,
                 event.getMultiBufferSource(), player.level(), event.getPackedLight(),
                 OverlayTexture.NO_OVERLAY, (int) (player.getId() * 31 + 7));
     }

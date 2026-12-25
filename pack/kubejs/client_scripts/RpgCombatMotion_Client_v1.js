@@ -634,38 +634,9 @@
         var hand = fNum(d, 'hand', 0)
         var dur = fNum(d, 'dur', 220)
         try { if (CombatMotion && typeof CombatMotion.onSwing === 'function') CombatMotion.onSwing(eid, style, stage, hand, dur) } catch (eAs) {}
-        if (RaksFx) {
-          var sx = fNum(d, 'x', 0), sy = fNum(d, 'y', 0), sz = fNum(d, 'z', 0)
-          var yaw = fNum(d, 'yaw', 0), pitch = fNum(d, 'pitch', 0)
-          var tilt = fNum(d, 'tilt', 20), radius = fNum(d, 'radius', 2.0)
-          var sweep = fNum(d, 'sweep', 110), dir = fNum(d, 'dir', 1), color = fNum(d, 'color', GOLD)
-          var wk = fNum(d, 'wk', defaultWkForStyle(style))
-          try {
-            if (typeof RaksFx.slashArc === 'function') {
-              // wk(무기군)까지 넘기는 13인자 오버로드 — 무기군별 아크 모양·색상·부가 요소가 달라진다
-              RaksFx.slashArc(sx, sy, sz, yaw, pitch, tilt, radius, sweep, dir, dur, 0, color, wk)
-              // 2026-12-25 쌍도 6콤보 (참고 영상 1000030725~0730) — 콤보별 부가 참격
-              if (style === 2 && stage === 5 && typeof RaksFx.slashArc === 'function') {
-                // ⑥ 연속 X자 교차 베기 — 반대 대각 두 번째 참격
-                RaksFx.slashArc(sx, sy, sz, yaw, pitch, -tilt, radius, sweep, -dir, dur, 18, WHITE_GOLD, wk)
-              }
-              if (style === 2 && stage === 4 && typeof RaksFx.slashArc === 'function') {
-                // ⑤ 양팔 T자 수평 펼침 바깥 베기 — 반대 방향 두 번째 호(양팔 대칭)
-                RaksFx.slashArc(sx, sy, sz, yaw, pitch, -tilt, radius, sweep, -dir, dur, 14, WHITE_GOLD, wk)
-              }
-              if (style === 2 && stage === 0 && typeof RaksFx.shockRing === 'function') {
-                // ① 점프 벌림 찍기 — 착지 충격파 링
-                RaksFx.shockRing(sx, sy - 1.0, sz, 1.35, 260, 120, color)
-              }
-              if (style === 2 && stage === 2 && typeof RaksFx.hitFlash === 'function') {
-                // ③ 쌍단검 동시 찌르기 — 전방 섬광
-                var fwdX = -Math.sin(yaw * Math.PI / 180), fwdZ = Math.cos(yaw * Math.PI / 180)
-                RaksFx.hitFlash(sx + fwdX * radius, sy, sz + fwdZ * radius, 0.65, 170, 0, color)
-              }
-            }
-            fxCount++
-          } catch (eFx) { logOnce('slashFx', eFx) }
-        }
+        // 2026-12-25 형락님 — 평타 기본 공격의 고정 검기 호(slashArc · X자 교차 아크 · 3타 마무리 충격파/섬광)를 전부 제거.
+        //   평타 시각 이펙트는 오직 raks_mobs WeaponTrail.java 의 실시간 칼날(손잡이 직후~칼끝) 리본 트레일 1종만 사용한다.
+        //   (Lv.5 스킬 16종 전용 FX_LV5 는 RpgSkillLv5Fx_Client_v1.js 가 그대로 호출 — 무관.)
         return
       }
 

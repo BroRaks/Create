@@ -369,30 +369,11 @@ public final class RaksFx {
     public static void slashArc(double x, double y, double z, double yawDeg, double pitchDeg, double tiltDeg,
                                 double radius, double sweepDeg, double dir, double durMs, double delayMs, double color,
                                 double wk) {
-        // 2026-12-24 — 실시간 「검선」 리본 트레일(WeaponTrail)이 켜져 있으면,
-        //   서버 패킷이 늦게 도착해 허공에 동떨어진 호를 띄우던 기존 정적 참격(FX_SLASH)은 그리지 않는다.
-        //   (트레일이 없는 경우 — 활/비무기·트레일 미가동 환경 — 에만 폴백으로 남긴다.)
-        try {
-            if (WeaponTrail.isActive(System.nanoTime())) return;
-        } catch (Throwable ignored) {}
-        double yaw = Math.toRadians(clampD(yawDeg, -720.0, 720.0, 0.0));
-        double pitch = Math.toRadians(clampD(pitchDeg, -85.0, 85.0, 0.0));
-        double tilt = Math.toRadians(clampD(tiltDeg, -85.0, 85.0, 0.0));
-        double sweep = Math.toRadians(clampD(sweepDeg, 12.0, 220.0, 110.0));
-        double r = clampD(radius, 0.3, 6.0, 2.0);
-        double d = dir >= 0.0 ? 1.0 : -1.0;
-        int w = (int) Math.floor(clampD(wk, 0.0, 5.0, 0.0));
-        // 두께(inner = 안쪽 반지름 비율 · 작을수록 굵다) — 무기군별 차별화
-        double inner;
-        switch (w) {
-            case WC_GREATSWORD: inner = 0.34; break;
-            case WC_MACE:       inner = 0.32; break;
-            case WC_DAGGER:     inner = 0.50; break;
-            case WC_SPEAR:      inner = 0.48; break;
-            case WC_STAFF:      inner = 0.48; break;
-            default:            inner = 0.42; break;
-        }
-        addCombat(FX_SLASH, x, y, z, r, inner, sweep, yaw, tilt, pitch, d, durMs, delayMs, color, w);
+        // 2026-12-25 형락님 — 평타 기본 공격의 고정 참격 호(FX_SLASH)는 완전히 비활성화한다.
+        //   (검 궤적과 따로 노는 X자 교차 아크·눈높이 고정 slash_arc·3타 고정 검기 모두 제거)
+        //   평타 시각 이펙트는 실시간 칼날 리본 트레일(WeaponTrail) 1종만 사용한다.
+        //   ※ 스킬 전용 Lv.5 이펙트(FX_LV5)는 이 메서드를 쓰지 않는다 — 그대로 유지.
+        return;
     }
 
     /** wk 없이 들어온 옛 호출의 기본 무기군 — 좁은 스윕은 찌르기(창), 넓은 스윕은 한손검. */

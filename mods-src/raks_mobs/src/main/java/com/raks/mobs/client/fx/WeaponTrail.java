@@ -40,15 +40,38 @@ public final class WeaponTrail {
     private static final long SWING_GAP_NS = 95_000_000L;
     private static final int MAX_SAMPLES = 24;
 
-    /** 무기군(wk)별 칼밑동·칼끝 위치 (아이템 모델 공간 — 단위는 1/16 블록 픽셀, +Y 가 칼날). */
+    /** (폴백) 무기군(wk)별 칼밑동·칼끝 높이 (모델 px — 16px = 1블록, 아이템 중앙 8,8,8). */
     private static final float[][] BLADE = {
-            {1.5F, 17.0F},   // 0 한손검
-            {2.0F, 22.0F},   // 1 대검
-            {0.6F, 8.5F},    // 2 단검·쌍도
-            {1.5F, 23.0F},   // 3 창·도끼창
-            {1.5F, 13.5F},   // 4 둔기·망치
-            {1.0F, 15.5F}    // 5 지팡이·마도서
+            {2.0F, 16.5F},   // 0 한손검
+            {4.0F, 16.5F},   // 1 대검
+            {3.0F, 14.0F},   // 2 단검·쌍도
+            {1.0F, 18.0F},   // 3 창·도끼창
+            {4.0F, 15.0F},   // 4 둔기·망치
+            {1.0F, 17.0F}    // 5 지팡이·마도서
     };
+
+    /** 커스텀 3D 무기 실제 메쉬 기준 칼밑동(가드 직후)~칼끝 (모델 px). */
+    private static final float[] NOVICE_SPAN = {8.0F, 4.03F, 8.0F, 7.90F, 16.68F, 8.0F};
+    private static final float[] WARRIOR_SPAN = {8.16F, 7.84F, 8.0F, 23.0F, 22.5F, 8.0F};
+    private static final float[] ROGUE_SPAN = {9.86F, 8.71F, 8.0F, 22.5F, 22.5F, 8.0F};
+    private static final float[] CRESCENT_SPAN = {8.50F, 6.10F, 8.0F, 6.00F, 15.70F, 8.0F};
+    private static final float[] STAFF_SPAN = {3.80F, 3.20F, 8.0F, 21.0F, 22.0F, 8.0F};
+
+    /** 아이템 id 별 실제 칼날 span(px). 없으면 null → BLADE[wk] 폴백. */
+    private static float[] bladeSpanOf(String id) {
+        if (id == null) return null;
+        String s = id.toLowerCase();
+        if (s.endsWith("novice_wooden_sword")) return NOVICE_SPAN;
+        if (s.endsWith("warrior_sword")) return WARRIOR_SPAN;
+        if (s.endsWith("rogue_dagger")) return ROGUE_SPAN;
+        if (s.endsWith("crescent_twin_daggers")) return CRESCENT_SPAN;
+        if (s.endsWith("mage_staff")) return STAFF_SPAN;
+        return null;
+    }
+
+    /** 비정상 점프(순간이동·시점 전환) 스파이크 컷 거리(블록). */
+    private static final double MAX_JUMP = 2.0D;
+    private static final float MAX_JUMP2 = (float) (MAX_JUMP * MAX_JUMP);
 
     public static final class Sample {
         public final float bx, by, bz;   // 칼밑동 (월드)
@@ -102,6 +125,15 @@ public final class WeaponTrail {
             t.wk = clampWk(wk);
             synchronized (t.samples) {
                 if (nowNs - t.lastNs > SWING_GAP_NS) t.samples.clear();
+                if (!t.samples.isEmpty()) {
+                    // 직전 프레임과 2블록 넘게 튀면(텔레포트·시점 전환) 이전 궤적을 끊고 새로 시작
+                    Sample last = t.samples.get(t.samples.size() - 1);
+                    float dx = (float) bx - last.bx, dy = (float) by - last.by, dz = (float) bz - last.bz;
+                    float d2 = dx * dx + dy * dy + dz * dz;
+                    float ex = (float) tx - last.tx, ey = (float) ty - last.ty, ez = (float) tz - last.tz;
+                    float e2 = ex * ex + ey * ey + ez * ez;
+                    if (d2 > MAX_JUMP2 || e2 > MAX_JUMP2) t.samples.clear();
+                }
                 t.samples.add(new Sample((float) bx, (float) by, (float) bz, (float) tx, (float) ty, (float) tz, nowNs, hand));
                 while (t.samples.size() > MAX_SAMPLES) t.samples.remove(0);
             }
@@ -150,6 +182,17 @@ public final class WeaponTrail {
         lastSampleNs = 0L;
     }
 
+    /** 한 엔티티(손)의 트레일만 즉시 비운다 — 새 스윙 시작 시 호출. */
+    public static void clearEntity(int entityId) {
+        try {
+            Trail t = TRAILS.get(entityId);
+            if (t != null) {
+                synchronized (t.samples) { t.samples.clear(); }
+                t.lastNs = 0L;
+            }
+        } catch (Throwable ignored) {}
+    }
+
     /**
      * 현재 손에 든 아이템의 포즈(PoseStack)에서 칼밑동·칼끝을 월드 좌표로 뽑아 샘플로 쌓는다.
      *
@@ -188,9 +231,22 @@ public final class WeaponTrail {
             }
             Matrix4f m = tmp.last().pose();
             int w = clampWk(wk);
-            float baseY = BLADE[w][0], tipY = BLADE[w][1];
-            base = m.transformPosition(new Vector3f(0.0F, baseY, 0.0F));
-            tip = m.transformPosition(new Vector3f(0.0F, tipY, 0.0F));
+            // ── 2026-12-25 좌표 수정 ──
+            //   실제 렌더 경로: pose · displayTransform · Trans(-0.5 블록 = 아이템 중앙 8px) · (모델 px / 16).
+            //   기존 코드는 (0, baseY, 0) px 를 그대로 transformPosition 에 넣어 블록 단위로 해석 → 16배 폭주(수 블록~10블록 굵은 광선).
+            String itemId = "";
+            try { itemId = com.raks.mobs.client.combat.CombatRenderHelper.itemIdOf(stack); } catch (Throwable ignored) {}
+            float[] span = bladeSpanOf(itemId);
+            float bxp, byp, bzp, txp, typ, tzp;
+            if (span != null) {
+                bxp = span[0]; byp = span[1]; bzp = span[2];
+                txp = span[3]; typ = span[4]; tzp = span[5];
+            } else {
+                bxp = 8.0F; byp = BLADE[w][0]; bzp = 8.0F;
+                txp = 8.0F; typ = BLADE[w][1]; tzp = 8.0F;
+            }
+            base = m.transformPosition(new Vector3f((bxp - 8.0F) / 16.0F, (byp - 8.0F) / 16.0F, (bzp - 8.0F) / 16.0F));
+            tip = m.transformPosition(new Vector3f((txp - 8.0F) / 16.0F, (typ - 8.0F) / 16.0F, (tzp - 8.0F) / 16.0F));
             Camera cam = mc.gameRenderer == null ? null : mc.gameRenderer.getMainCamera();
             if (cam == null) return;
             Vec3 camPos = cam.getPosition();
