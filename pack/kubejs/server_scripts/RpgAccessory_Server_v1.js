@@ -373,15 +373,52 @@
   function isMeleeSource(source, attacker) {
     try {
       var d = source.getDirectEntity()
-      if (d && d !== attacker) return false
+      if (d) {
+        // Rhino 래퍼는 같은 엔티티라도 객체 동일성(===)이 보장되지 않아 UUID 로 비교한다
+        var du = uuidStr(d)
+        var au = uuidStr(attacker)
+        if (du && au) return du === au
+        if (d !== attacker) return false
+      }
     } catch (e0) {}
     return true
   }
-  // 2026-12-25 형락님 — 모험 차원에서는 바닐라 점프(낙하) 공격 크리티컬 1.5배 없음.
+  // 2026-12-25 형락님 — 모험 차원에서는 점프 공격 크리티컬 1.5배 없음.
   //   치명타는 각자 확률(직업 기본+장신구+스탯+뒤치기)로만 뜬다. 생활 월드는 이 파일이 RRPG 전용이라 바닐라 그대로.
+  //   2026-12-26 수정: 전투 모드 점프 공격은 바닐라 낙하 크리가 아니라 Epic Fight 공중 베기
+  //   (AirSlashAnimation)가 자체적으로 피해 ×1.5 를 붙인다. 게다가 Epic 은 공격 처리 중
+  //   fallDistance 를 0 으로 바꿔 놔서(바닐라 크리 방지) 낙하 조건 검사로는 절대 안 잡혔다.
+  //   → 피해 소스의 애니메이션이 공중 베기인지 직접 확인해 1.5 로 나눠 상쇄한다.
+  //     Epic 의 배율 적용은 LivingDamageEvent$Pre NORMAL, 여기는 LOW 라 순서상 뒤에서 되돌린다.
+  var AirSlashCls = loadClass('yesman.epicfight.api.animation.types.AirSlashAnimation')
+  function isEpicAirSlash(source) {
+    try {
+      if (!source || typeof source.getAnimation !== 'function') return false
+      var acc = source.getAnimation()
+      if (!acc) return false
+      // 1) 애니메이션 클래스 확인 (Epic 본체 + 상속 애드온)
+      try {
+        var anim = (typeof acc.get === 'function') ? acc.get() : null
+        if (anim && AirSlashCls && AirSlashCls.isInstance(anim)) return true
+      } catch (e1) {}
+      // 2) 등록 이름 확인 (invincible MultiPhaseAirSlash 등 상속이 아닌 애드온 공중 베기)
+      try {
+        var rn = ''
+        if (typeof acc.registryName === 'function') rn = String(acc.registryName())
+        if (!rn && acc.registryName) rn = String(acc.registryName)
+        rn = rn.toLowerCase()
+        if (rn.indexOf('airslash') >= 0 || rn.indexOf('air_slash') >= 0) return true
+      } catch (e2) {}
+    } catch (e0) {}
+    return false
+  }
   function isVanillaJumpCrit(p) {
     try {
-      var fall = Number(p.fallDistance)
+      var fall = NaN
+      try { fall = Number(p.fallDistance) } catch (eF) { fall = NaN }
+      if (!isFinite(fall)) {
+        try { if (typeof p.getFallDistance === 'function') fall = Number(p.getFallDistance()) } catch (eF2) {}
+      }
       if (!(fall > 0)) return false
       if (typeof p.onGround === 'function' && p.onGround()) return false
       if (typeof p.isInWater === 'function' && p.isInWater()) return false
@@ -407,8 +444,9 @@
     if (!attacker || attacker === target) return
     if (entityDimId(attacker) !== DIM) return
     var uid = uuidStr(attacker)
-    // 바닐라 점프 크리(1.5배) 제거 — 확률 치명타 굴림 전에 되돌려 중복 적용 방지
-    if (isMeleeSource(source, attacker) && isVanillaJumpCrit(attacker)) {
+    // 점프 크리(1.5배) 제거 — Epic 공중 베기 자체 배율 + 바닐라 낙하 크리 둘 다.
+    // 확률 치명타 굴림 전에 되돌려 중복 적용 방지 (확률 크리는 아래에서 그대로 굴린다)
+    if (isMeleeSource(source, attacker) && (isEpicAirSlash(source) || isVanillaJumpCrit(attacker))) {
       dmg = dmg / 1.5
       setDamagePre(event, dmg)
     }
