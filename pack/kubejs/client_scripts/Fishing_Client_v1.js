@@ -1,20 +1,23 @@
 // kubejs/client_scripts/Fishing_Client_v1.js
-// 🎣 커스텀 낚시 클라이언트 — 타이밍 텐션 미니게임 오버레이 · 물고기 툴팁 (v1 · 2026-12-22)
+// 🎣 커스텀 낚시 클라이언트 v2 (2026-12-25 대개편) — 원신식 좌우 장력 밀당 오버레이 · 미끼/낚싯대 툴팁 ·
+//    물고기 판매 / 낚시 도감 / 미끼·낚싯대 상점 화면
 //
-// ── 미니게임 (단축키 추가 없이 기존 조작만!) ──────────────────────
-//   · 서버가 'fishing:minigame_start' → 'fishing:minigame_round' 패킷을 보내면
-//     화면 하단 중앙(핫바 위)에 다크 베이지 & 올리브 + 물빛 테마의 컴팩트 가로 바가 열린다.
-//   · 막대 위지 물고기 마커가 좌우로 헤엄치고, 초록 성공 구간 안에 금빛 완벽 구간이 있다.
-//     우클릭 · 좌클릭 · Space(기존 조작) 중 아무거나 한 번 탭하면 서버에 {sid, round} 를 보낸다.
-//     → 판정(성공/완벽/실패·크기·무게·가격)은 전부 서버가 패킷 도착 시각으로 계산한다.
+// ── 장력 밀당 미니게임 (새 단축키 없음) ───────────────────────────
+//   · 서버가 fishing:minigame_start → fishing:minigame_round → fishing:minigame_state(100ms 마다) 를 보낸다.
+//   · 화면 하단(핫바 위)에 다크 베이지 & 올리브 + 물빛 패널이 열린다.
+//     가로 막대 위에서 물고기의 초록 유효 박스가 좌우로 휘젓고, 그 안에 커서(다이아몬드)를 유지하면
+//     오른쪽 원형 게이지(진행도)가 차고, 벗어나면 빠르게 준다.
+//   · 조작: 우클릭/좌클릭/Space 를 '꾹 누르면' 커서가 오른쪽으로, '떼면' 왼쪽으로 움직인다.
+//     누름/뗌이 바뀔 때만 fishing:minigame_input {sid, round, hold} 를 보낸다(판정·진행도는 서버가 계산).
 //   · 미니게임 중에는 InteractionKeyMappingTriggered 를 취소해 낚싯대를 다시 던지거나 블록을 캐지 못하게 막는다.
-//   · 채팅/인벤토리 등 화면(Screen)이 열리면 fishing:minigame_cancel 을 보내 세션을 안전 종료한다.
-//   · 라운드마다 서버가 다음 구간을 보내므로 클라이언트가 미래 구간을 미리 알 수 없다.
+//   · 채팅/인벤토리 등 화면이 열리면 fishing:minigame_cancel 을 보내 세션을 안전 종료한다.
 //
 // ── 툴팁 ─────────────────────────────────────────────────────────
-//   · ItemTooltipEvent 에서 kubejs:fish_* 아이템의 custom_data(크기·무게·판정·가격·기록 배지)를 읽어
-//     등급 · 크기(cm) · 무게(kg) · 판정(대어/월척) · 예상 판매가 · 최고 기록 배지 · 서식 힌트를 붙인다.
-//   · DataComponents 를 못 읽는 환경이면 componentString 문자열을 파싱하는 폴백을 쓴다.
+//   · kubejs:fish_* → 등급·크기·무게·판정·판매가·기록 배지
+//   · kubejs:bait_* → 미끼 효과·잔량 안내 · kubejs:rod_* → 낚싯대 단계·보정치
+//
+// ── 화면 (메뉴 › 물고기 판매 / /물고기도감 / /낚시상점) ────────────
+//   · 한 창 안에 탭 3개: [물고기 판매] [낚시 도감] [미끼·낚싯대]
 //
 //   Rhino 규칙: var 만 · 화살표 함수/템플릿 금지 · 8자리 색은 |0 · drawString 시그니처 명시 · global 새 키 대입 금지.
 (function () {
@@ -33,9 +36,10 @@
 
   var CH_START = 'fishing:minigame_start'
   var CH_ROUND = 'fishing:minigame_round'
+  var CH_STATE = 'fishing:minigame_state'
   var CH_FEEDBACK = 'fishing:minigame_feedback'
   var CH_RESULT = 'fishing:minigame_result'
-  var CH_TAP = 'fishing:minigame_tap'
+  var CH_INPUT = 'fishing:minigame_input'
   var CH_CANCEL = 'fishing:minigame_cancel'
 
   var errOnce = {}
@@ -73,9 +77,9 @@
     track: (0xFF12161F | 0),
     zone: (0xCC2E9E62 | 0),
     zoneEdge: (0xFF7DF2B0 | 0),
-    perfect: (0xE6F2C94C | 0),
-    perfectEdge: (0xFFFFF2B0 | 0),
-    tick: (0x66A8A294 | 0),
+    zoneOut: (0xCC9E2E2E | 0),
+    zoneOutEdge: (0xFFFF8A8A | 0),
+    trackTick: (0x66A8A294 | 0),
     common: (0xFFF4F1EA | 0),
     uncommon: (0xFF8CE99A | 0),
     rare: (0xFF74D6F2 | 0),
@@ -131,10 +135,10 @@
   }
 
   // ══════════════════════════════════════════════════════════════
-  // 1) 미니게임 상태
+  // 1) 장력 미니게임 상태
   // ══════════════════════════════════════════════════════════════
-  var mg = null    // 진행 중 미니게임
-  var result = null // 결과 배너
+  var mg = null      // 진행 중 미니게임
+  var result = null  // 결과 배너
 
   function onStartPacket(event) {
     var d = eventData(event)
@@ -143,29 +147,27 @@
     if (!sid) return
     var gradeId = dStr(d, 'grade', 'common')
     var g = F.gradeOf(gradeId)
-    var gradeName = dStr(d, 'gradeName', g ? g.name : gradeId)
-    var rounds = Math.max(1, Math.floor(dNum(d, 'rounds', 3)))
     mg = {
       sid: sid,
       gradeId: gradeId,
-      gradeName: gradeName,
-      roundsTotal: rounds,
+      gradeName: dStr(d, 'gradeName', g ? g.name : gradeId),
       hint: dStr(d, 'hint', ''),
-      round: -1,
+      rodLevel: Math.floor(dNum(d, 'rodLevel', 0)),
+      rodName: dStr(d, 'rodName', ''),
+      baitName: dStr(d, 'baitName', ''),
+      baitLeft: Math.floor(dNum(d, 'baitLeft', 0)),
       roundActive: false,
-      center: 0.5,
-      half: 0.15,
-      perfectHalf: 0.08,
-      period: 1500,
-      wobble: 0,
-      wobbleFreq: 0,
-      phase: 0,
-      timeLimit: 2200,
-      introMs: F.MINIGAME.introMs,
+      params: null,
+      mods: { boxMult: 1, chargeMult: 1 },
+      sim: null,
+      introMs: Math.max(0, dNum(d, 'introMs', F.TENSION.introMs)),
       roundStartAt: 0,
+      lastSimAt: 0,
+      hold: false,
+      lastHoldSent: '',
+      lastInputAt: 0,
       strikes: 0,
-      maxStrikes: F.MINIGAME.maxStrikes,
-      lastTapAt: 0,
+      maxStrikes: 0,
       flashUntil: 0,
       flashKind: '',
       flashText: ''
@@ -179,20 +181,60 @@
     var sid = dStr(d, 'sid', '')
     if (sid !== mg.sid) return
     var now = Date.now()
-    mg.round = Math.floor(dNum(d, 'round', 0))
-    mg.roundsTotal = Math.max(mg.round + 1, Math.floor(dNum(d, 'rounds', mg.roundsTotal)))
-    mg.center = F.clamp01(dNum(d, 'center', 0.5))
-    mg.half = Math.max(0.02, dNum(d, 'half', 0.15))
-    mg.perfectHalf = Math.max(0.01, Math.min(mg.half, dNum(d, 'perfectHalf', 0.08)))
-    mg.period = Math.max(300, dNum(d, 'period', 1500))
-    mg.wobble = dNum(d, 'wobble', 0)
-    mg.wobbleFreq = dNum(d, 'wobbleFreq', 0)
-    mg.phase = dNum(d, 'phase', 0)
-    mg.timeLimit = Math.max(500, dNum(d, 'timeLimit', 2200))
-    mg.introMs = Math.max(0, dNum(d, 'introMs', F.MINIGAME.introMs))
+    var params = {
+      half: dNum(d, 'half', 0.1),
+      boxWidth: dNum(d, 'boxWidth', 0.2),
+      zoneRate: dNum(d, 'zoneRate', 0.2),
+      swingAmp: dNum(d, 'swingAmp', 0),
+      swingFreq: dNum(d, 'swingFreq', 2),
+      burstAmp: dNum(d, 'burstAmp', 0),
+      burstFreq: dNum(d, 'burstFreq', 0),
+      phase1: dNum(d, 'phase1', 0),
+      phase2: dNum(d, 'phase2', 0),
+      cursorV: dNum(d, 'cursorV', 0.5),
+      cursorAccel: dNum(d, 'cursorAccel', 5),
+      chargeRate: dNum(d, 'chargeRate', 0.3),
+      decayRate: dNum(d, 'decayRate', 0.5),
+      timeLimit: dNum(d, 'timeLimit', 30000),
+      lo: dNum(d, 'lo', 0.1),
+      span: dNum(d, 'span', 0.8)
+    }
+    mg.params = params
+    mg.mods = {
+      boxMult: Math.max(0.5, dNum(d, 'boxMult', 1)),
+      chargeMult: Math.max(0.5, dNum(d, 'chargeMult', 1))
+    }
+    mg.introMs = Math.max(0, dNum(d, 'introMs', F.TENSION.introMs))
+    var startP = F.clamp01(dNum(d, 'startProgress', F.TENSION.startProgress))
+    var cx = F.clamp01(dNum(d, 'cursorStart', F.TENSION.cursorStart))
+    var halfEff = F.tensionHalf(params, mg.mods)
+    mg.sim = { t: 0, x: cx, v: 0, zone: F.zoneAt(params, 0), progress: startP, inside: false, halfEff: halfEff }
     mg.roundStartAt = now + mg.introMs
+    mg.lastSimAt = mg.roundStartAt
     mg.roundActive = true
+    mg.lastHoldSent = ''
+    mg.lastInputAt = 0
     if (now > mg.flashUntil) { mg.flashKind = ''; mg.flashText = '' }
+  }
+
+  // 서버 권위 상태 보정 (커서가 크게 벌어지거나 진행도가 다르면 맞춘다)
+  function onStatePacket(event) {
+    var d = eventData(event)
+    if (!d || !mg || !mg.roundActive || !mg.sim || !mg.params) return
+    var sid = dStr(d, 'sid', '')
+    if (sid !== mg.sid) return
+    var now = Date.now()
+    if (now < mg.roundStartAt) return
+    var stT = dNum(d, 't', 0) / 1000
+    if (Math.abs(mg.sim.t - stT) > 0.3) mg.sim.t = Math.max(0, stT)
+    var zone = dNum(d, 'zone', NaN)
+    if (isFinite(zone)) mg.sim.zone = F.clamp01(zone)
+    var cursor = dNum(d, 'cursor', NaN)
+    if (isFinite(cursor) && Math.abs(mg.sim.x - cursor) > 0.08) { mg.sim.x = F.clamp01(cursor); mg.sim.v = 0 }
+    var prog = dNum(d, 'progress', NaN)
+    if (isFinite(prog)) mg.sim.progress = F.clamp01(prog)
+    var half = dNum(d, 'half', NaN)
+    if (isFinite(half) && half > 0.005) mg.sim.halfEff = half
   }
 
   function onFeedbackPacket(event) {
@@ -202,23 +244,14 @@
     if (sid !== mg.sid) return
     var kind = dStr(d, 'kind', '')
     var now = Date.now()
-    mg.strikes = Math.floor(dNum(d, 'strikes', mg.strikes))
-    if (kind === 'perfect') {
-      mg.flashUntil = now + 420
-      mg.flashKind = 'perfect'
-      mg.flashText = '완벽!'
-    } else if (kind === 'good') {
-      mg.flashUntil = now + 340
+    if (kind === 'inside') {
+      mg.flashUntil = now + 260
       mg.flashKind = 'good'
-      mg.flashText = '성공!'
-    } else if (kind === 'miss') {
-      mg.flashUntil = now + 380
+      mg.flashText = '장력 유지!'
+    } else if (kind === 'outside') {
+      mg.flashUntil = now + 300
       mg.flashKind = 'miss'
-      mg.flashText = '놓침! 남은 기회 ' + Math.max(0, mg.maxStrikes - mg.strikes)
-    } else if (kind === 'strike') {
-      mg.flashUntil = now + 420
-      mg.flashKind = 'miss'
-      mg.flashText = '세 번 놓쳤다...'
+      mg.flashText = '장력 이탈!'
     }
   }
 
@@ -231,6 +264,8 @@
     if (outcome !== 'perfect' && outcome !== 'caught') outcome = 'fail'
     var now = Date.now()
     mg = null
+    var hide = outcome === 'fail' ? 2300 : 3200
+    if (dNum(d, 'worldRecord', 0) > 0 || dNum(d, 'completed', 0) > 0 || dNum(d, 'firstBonus', 0) > 0) hide = 4200
     result = {
       outcome: outcome,
       reason: dStr(d, 'reason', ''),
@@ -248,30 +283,41 @@
       first: dNum(d, 'first', 0) > 0,
       discovered: Math.floor(dNum(d, 'discovered', 0)),
       totalSpecies: Math.floor(dNum(d, 'totalSpecies', F.FISH.length)),
+      firstBonus: Math.floor(dNum(d, 'firstBonus', 0)),
+      worldRecord: dNum(d, 'worldRecord', 0) > 0,
+      worldSize: dNum(d, 'worldSize', 0),
+      completed: dNum(d, 'completed', 0) > 0,
+      completePaid: Math.floor(dNum(d, 'completePaid', 0)),
       startAt: now,
-      hideAt: now + (outcome === 'fail' ? 2300 : 3000)
+      hideAt: now + hide
     }
   }
 
   // ══════════════════════════════════════════════════════════════
-  // 2) 입력 — 우클릭 · 좌클릭 · Space (새 단축키 없음)
+  // 2) 입력 — 우클릭 · 좌클릭 · Space 를 '꾹(hold) / 떼기(release)'
   // ══════════════════════════════════════════════════════════════
   function screenOpen() {
     try { return mc.screen !== null && mc.screen !== undefined } catch (e1) { return false }
   }
-  function sendTap() {
+  function sendHoldState(force) {
     if (!mg || !mg.roundActive) return false
     if (screenOpen()) return false
     if (!mc.player) return false
+    var key = mg.hold ? '1' : '0'
+    if (!force && mg.lastHoldSent === key) return false
     var now = Date.now()
-    if (now < mg.roundStartAt - 30) return false
-    if (mg.lastTapAt && now - mg.lastTapAt < F.MINIGAME.tapCooldownMs) return false
-    if (now > mg.roundStartAt + mg.timeLimit + 600) return false
-    mg.lastTapAt = now
+    if (!force && mg.lastInputAt && now - mg.lastInputAt < 20) return false
+    mg.lastHoldSent = key
+    mg.lastInputAt = now
     try {
-      mc.player.sendData(CH_TAP, { sid: mg.sid, round: mg.round })
+      mc.player.sendData(CH_INPUT, { sid: mg.sid, round: 0, hold: mg.hold ? 1 : 0 })
       return true
-    } catch (e1) { logOnce('send_tap', e1); return false }
+    } catch (e1) { logOnce('send_input', e1); return false }
+  }
+  function setHold(h) {
+    if (!mg || !mg.roundActive) return
+    mg.hold = !!h
+    sendHoldState(false)
   }
   function cancelLocalAndTellServer() {
     if (!mg) return
@@ -291,11 +337,11 @@
         try { atk = !!event.isAttack() } catch (e2) {}
         if (!use && !atk) return
         try { if (typeof event.setCanceled === 'function') event.setCanceled(true) } catch (e3) {}
-        sendTap()
       })
     })
   } catch (eIn1) { logOnce('input_use_reg', eIn1) }
 
+  // 마우스 좌/우 버튼: 누름(action 1) = 당기기, 뗌(action 0) = 놓기
   try {
     NativeEvents.onEvent('net.neoforged.neoforge.client.event.InputEvent$MouseButton$Pre', function (event) {
       safe('input_mouse', function () {
@@ -304,14 +350,15 @@
         var action = 0
         var btn = -1
         try { action = Number(event.getAction()) } catch (e1) { try { action = Number(event.action) } catch (e2) {} }
-        if (action !== 1) return
         try { btn = Number(event.getButton()) } catch (e3) { try { btn = Number(event.button) } catch (e4) {} }
         if (btn !== 0 && btn !== 1) return
-        sendTap()
+        if (action === 1) setHold(true)
+        else if (action === 0) setHold(false)
       })
     })
   } catch (eIn2) { logOnce('input_mouse_reg', eIn2) }
 
+  // Space: 누름 = 당기기, 뗌 = 놓기
   try {
     NativeEvents.onEvent('net.neoforged.neoforge.client.event.InputEvent$Key', function (event) {
       safe('input_key', function () {
@@ -321,9 +368,9 @@
         var action = 0
         try { key = Number(event.getKey()) } catch (e1) { try { key = Number(event.key) } catch (e2) {} }
         try { action = Number(event.getAction()) } catch (e3) { try { action = Number(event.action) } catch (e4) {} }
-        if (action !== 1) return
         if (key !== 32) return   // GLFW_SPACE
-        sendTap()
+        if (action === 1) setHold(true)
+        else if (action === 0) setHold(false)
       })
     })
   } catch (eIn3) { logOnce('input_key_reg', eIn3) }
@@ -337,7 +384,7 @@
     })
   } catch (eScr) { logOnce('screen_reg', eScr) }
 
-  // 클라이언트 틱 — 화면이 열렸거나 플레이어가 없으면 정리
+  // 클라이언트 틱 — 로컬 물리 적분 · 화면 열림 · 정리
   try {
     if (ClientEvents.tick) {
       ClientEvents.tick(function (event) {
@@ -350,7 +397,21 @@
           if (mg && screenOpen()) cancelLocalAndTellServer()
           var now = Date.now()
           if (result && now > result.hideAt + 400) result = null
-          if (mg && mg.roundActive && now > mg.roundStartAt + mg.timeLimit + 6000) mg = null
+          if (!mg || !mg.roundActive || !mg.sim || !mg.params) return
+          if (now > mg.roundStartAt + mg.params.timeLimit + 6000) { mg = null; return }
+          if (now < mg.roundStartAt) return
+          var dt = (now - mg.lastSimAt) / 1000
+          mg.lastSimAt = now
+          if (dt < 0) dt = 0
+          if (dt > 0.25) dt = 0.25
+          var rem = dt
+          while (rem > 0.0001) {
+            var step = rem > 0.025 ? 0.025 : rem
+            rem -= step
+            F.stepTension(mg.params, mg.sim, mg.hold, step, mg.mods)
+          }
+          // 진행 상태가 바뀌면(누름/뗌) 서버로 다시 보낸다 — 준비 시간 중 눌러 둔 경우도 반영
+          sendHoldState(false)
         })
       })
     }
@@ -398,7 +459,6 @@
     if (!s) return
     drawStr(g, font, s, Math.round(cx - tw(font, s) / 2), y, color, shadow)
   }
-  // shadow: 기본 true(어두운 배경 패널 위 HUD 용) · 밝은 양피지 판매 화면은 false 를 넘긴다.
   function drawScaledCentered(g, font, text, cx, y, col, scale, maxW, shadow) {
     var str = String(text === undefined || text === null ? '' : text)
     if (!str) return
@@ -448,6 +508,18 @@
       fillRect(g, x - half, y + dy, half * 2 + 1, 1, color)
     }
   }
+  // 원형 게이지 — 44개 점을 원 둘레에 찍고 frac 만큼 채운다
+  function drawRing(g, cx, cy, r, frac, colOn, colOff) {
+    var n = 44
+    var on = Math.round(F.clamp01(frac) * n)
+    var i
+    for (i = 0; i < n; i++) {
+      var a = -Math.PI / 2 + (i / n) * Math.PI * 2
+      var px = Math.round(cx + Math.cos(a) * r)
+      var py = Math.round(cy + Math.sin(a) * r)
+      fillRect(g, px - 1, py - 1, 3, 3, i < on ? colOn : colOff)
+    }
+  }
   function evGui(e) {
     try { if (e && typeof e.getGuiGraphics === 'function') return e.getGuiGraphics() } catch (x1) {}
     try { if (e && e.guiGraphics) return e.guiGraphics } catch (x2) {}
@@ -471,7 +543,7 @@
     if (!(sh > 0)) sh = 270
     return { w: sw, h: sh }
   }
-  var PANEL_BOTTOM = 86
+  var PANEL_BOTTOM = 90
 
   function drawPanel(g, x, y, w, h, accent, flashCol, flashOn, alpha) {
     var a = alpha === undefined ? 1 : alpha
@@ -483,84 +555,109 @@
     fillRect(g, x, y + h - 1, w, 1, fadeColor(flashOn ? flashCol : C.borderDk, a))
     fillRect(g, x, y, 1, h, bcol)
     fillRect(g, x + w - 1, y, 1, h, fadeColor(flashOn ? flashCol : C.borderDk, a))
-    // 왼쪽 등급·물빛 세로 띠
     fillRect(g, x + 1, y + 1, 3, h - 2, fadeColor(accent, a))
     fillRect(g, x + 1, y + 1, 1, h - 2, fadeColor(C.borderHi, a * 0.6))
-    // 위쪽 얇은 하이라이트
     fillRect(g, x + 5, y + 1, w - 8, 1, fadeColor(C.borderHi, a * 0.35))
   }
 
+  // ── 원신식 좌우 장력 밀당 패널 ───────────────────────────────────
   function drawMinigame(g, font, sw, sh, now) {
     var m = mg
-    if (!m) return
+    if (!m || !m.roundActive || !m.sim || !m.params) return
     var accent = gradeColor(m.gradeId)
-    var w = Math.min(216, Math.max(140, Math.round(sw - 12)))
-    var h = 58
+    var w = Math.min(256, Math.max(168, Math.round(sw - 12)))
+    var h = 78
     var x = Math.round((sw - w) / 2)
     var y = Math.round(sh - PANEL_BOTTOM - h)
+    var sim = m.sim
+    var inside = !!sim.inside
+    var elapsed = now - m.roundStartAt
+    var preparing = elapsed < 0
     var flashing = now < m.flashUntil
-    var flashCol = m.flashKind === 'perfect' ? C.gold : (m.flashKind === 'good' ? C.green : C.red)
-    drawPanel(g, x, y, w, h, accent, flashing ? flashCol : 0, flashing, 1)
+    var borderCol = inside ? C.green : C.red
+    var borderOn = flashing || (!preparing && (!inside || sim.progress < 0.15))
+    drawPanel(g, x, y, w, h, accent, flashing ? (m.flashKind === 'good' ? C.green : C.red) : borderCol, borderOn, 1)
 
-    // 머리글 — 등급 입질 안내
+    // 머리글 — 등급 · 낚싯대
     drawStr(g, font, m.gradeName + ' 입질!', x + 9, y + 5, accent, true)
-    var rtxt = 'ROUND ' + (m.round + 1) + '/' + m.roundsTotal
-    var rw = tw(font, rtxt)
-    drawStr(g, font, rtxt, x + w - 8 - rw, y + 5, C.creamDim, true)
-    // 헛탭 기회 표시 (작은 다이아몬드)
-    var sx = x + w - 8 - rw - 9
-    var si
-    for (si = 0; si < m.maxStrikes; si++) {
-      var cx = sx - si * 7
-      drawDiamond(g, cx, y + 9, 2, si < m.strikes ? C.red : C.borderDk)
+    var rodTxt = m.rodLevel > 0 ? ('Lv.' + m.rodLevel + ' ' + (m.rodName || '낚싯대')) : ''
+    if (rodTxt) {
+      var rw = tw(font, rodTxt)
+      drawStr(g, font, rodTxt, x + w - 8 - rw, y + 5, C.creamDim, true)
     }
+    // 미끼 줄
+    var baitTxt = m.baitName ? ('미끼 ' + m.baitName + (m.baitLeft > 0 ? ' ×' + m.baitLeft : '')) : '미끼 없음'
+    drawStr(g, font, baitTxt, x + 9, y + 16, m.baitName ? C.goldHi : C.greyDk, true)
+    var boxTxt = '박스 ' + F.fmt1((sim.halfEff * 2) * 100) + '%'
+    var bw = tw(font, boxTxt)
+    drawStr(g, font, boxTxt, x + w - 8 - bw, y + 16, C.grey, true)
 
-    // 막대
-    var barX = x + 10
-    var barY = y + 21
-    var barW = w - 20
-    var barH = 14
+    // 가로 장력 막대 + 원형 게이지
+    var barX = x + 12
+    var barY = y + 30
+    var gaugeR = 12
+    var gaugeCx = x + w - 26
+    var gaugeCy = barY + 8
+    var barW = (gaugeCx - gaugeR - 8) - barX
+    var barH = 16
     fillRect(g, barX - 1, barY - 1, barW + 2, barH + 2, C.borderDk)
     fillRect(g, barX, barY, barW, barH, C.track)
-    // 초록 성공 구간
-    var zx = barX + (m.center - m.half) * barW
-    var zw = (m.half * 2) * barW
-    fillRect(g, Math.round(zx), barY, Math.max(2, Math.round(zw)), barH, C.zone)
-    fillRect(g, Math.round(zx), barY, 1, barH, C.zoneEdge)
-    fillRect(g, Math.round(zx + zw) - 1, barY, 1, barH, C.zoneEdge)
-    // 금빛 완벽 구간
-    var px = barX + (m.center - m.perfectHalf) * barW
-    var pw = (m.perfectHalf * 2) * barW
-    fillRect(g, Math.round(px), barY + 2, Math.max(2, Math.round(pw)), barH - 4, C.perfect)
-    fillRect(g, Math.round(px), barY + 2, 1, barH - 4, C.perfectEdge)
-    fillRect(g, Math.round(px + pw) - 1, barY + 2, 1, barH - 4, C.perfectEdge)
     // 눈금
     var ti
     for (ti = 1; ti < 10; ti++) {
-      fillRect(g, barX + Math.round((barW * ti) / 10), barY, 1, 2, C.tick)
-      fillRect(g, barX + Math.round((barW * ti) / 10), barY + barH - 2, 1, 2, C.tick)
+      fillRect(g, barX + Math.round((barW * ti) / 10), barY, 1, 2, C.trackTick)
+      fillRect(g, barX + Math.round((barW * ti) / 10), barY + barH - 2, 1, 2, C.trackTick)
     }
+    // 유효 박스 (물고기가 휘젓는 구간) — 폭 = 등급별 26/20/15/10/6.8%
+    var halfEff = sim.halfEff
+    var zx = barX + (sim.zone - halfEff) * barW
+    var zw = Math.max(2, (halfEff * 2) * barW)
+    fillRect(g, Math.round(zx), barY, Math.round(zw), barH, inside ? C.zone : (preparing ? C.zone : (0xCC2E6E9E | 0)))
+    fillRect(g, Math.round(zx), barY, 1, barH, inside ? C.goldHi : C.zoneEdge)
+    fillRect(g, Math.round(zx + zw) - 1, barY, 1, barH, inside ? C.goldHi : C.zoneEdge)
+    fillRect(g, Math.round(zx), barY, Math.round(zw), 1, inside ? C.goldHi : C.zoneEdge)
+    fillRect(g, Math.round(zx), barY + barH - 1, Math.round(zw), 1, inside ? C.goldHi : C.zoneEdge)
+    // 박스 가운데 물고기 표식
+    drawDiamond(g, barX + sim.zone * barW, barY + Math.round(barH / 2), 2, inside ? C.cream : C.waterHi)
 
-    // 물고기 마커
-    var elapsed = now - m.roundStartAt
-    var pos = elapsed < 0 ? 0 : F.markerPos(m, elapsed)
-    var mx = barX + F.clamp01(pos) * barW
-    var mcol = (m.gradeId === 'legendary' || m.gradeId === 'mythic') ? C.gold : C.waterHi
-    fillRect(g, Math.round(mx) - 1, barY + 1, 2, barH - 2, fadeColor(mcol, 0.35))
-    drawDiamond(g, mx, barY + Math.round(barH / 2), 5, C.ink)
-    drawDiamond(g, mx, barY + Math.round(barH / 2), 4, mcol)
-    drawDiamond(g, mx - 1, barY + Math.round(barH / 2) - 1, 1, C.cream)
+    // 커서 (낚싯바늘)
+    var cx = barX + F.clamp01(sim.x) * barW
+    var cy = barY + Math.round(barH / 2)
+    var ccol = inside ? C.greenHi : C.redHi
+    if (m.gradeId === 'legendary' || m.gradeId === 'mythic') ccol = inside ? C.goldHi : C.redHi
+    fillRect(g, Math.round(cx) - 1, barY, 2, barH, fadeColor(ccol, 0.35))
+    drawDiamond(g, cx, cy, 5, C.ink)
+    drawDiamond(g, cx, cy, 4, ccol)
+    drawDiamond(g, cx - 1, cy - 1, 1, C.cream)
+    // 커서 위 작은 매달린 고리
+    fillRect(g, Math.round(cx) - 2, barY - 4, 5, 2, ccol)
+    fillRect(g, Math.round(cx) - 1, barY - 2, 3, 2, ccol)
+
+    // 원형 진행도 게이지
+    var prog = F.clamp01(sim.progress)
+    var pcol = inside ? (m.gradeId === 'legendary' || m.gradeId === 'mythic' ? C.gold : C.greenHi) : C.red
+    fillRect(g, gaugeCx - gaugeR - 3, gaugeCy - gaugeR - 3, (gaugeR + 3) * 2, (gaugeR + 3) * 2, C.bg)
+    drawRing(g, gaugeCx, gaugeCy, gaugeR, prog, pcol, C.borderDk)
+    var pct = String(Math.round(prog * 100))
+    drawScaledCentered(g, font, pct, gaugeCx, gaugeCy - 4, inside ? C.cream : C.redHi, 0.78, 20, true)
 
     // 아래 안내 / 피드백
-    var by = y + 42
-    if (now < m.flashUntil && m.flashText) {
-      var fcol = m.flashKind === 'perfect' ? C.goldHi : (m.flashKind === 'good' ? C.greenHi : C.redHi)
+    var by = y + 54
+    if (flashing && m.flashText) {
+      var fcol = m.flashKind === 'good' ? C.greenHi : C.redHi
       drawCentered(g, font, m.flashText, x + w / 2, by, fcol, true)
-    } else if (elapsed < 0) {
-      drawCentered(g, font, '준비...', x + w / 2, by, C.creamDim, true)
+    } else if (preparing) {
+      drawCentered(g, font, '준비... 곧 입질이 시작됩니다!', x + w / 2, by, C.creamDim, true)
+    } else if (!inside) {
+      drawScaledCentered(g, font, '이탈! 진행도가 줄어요 — 커서를 박스 안으로!', x + w / 2, by, C.redHi, 0.86, w - 18, true)
     } else {
-      drawScaledCentered(g, font, '우클릭 · 좌클릭 · Space — 초록/금빛 존에서 누르세요', x + w / 2, by, C.grey, 0.82, w - 18)
+      drawScaledCentered(g, font, '커서를 초록 박스 안에 유지하세요 (누름=오른쪽 · 뗌=왼쪽)', x + w / 2, by, C.creamDim, 0.82, w - 18, true)
     }
+    // 남은 시간 막대 (얇게)
+    var leftMs = m.params.timeLimit - Math.max(0, elapsed)
+    var tf = F.clamp01(leftMs / m.params.timeLimit)
+    fillRect(g, barX, y + h - 6, barW, 2, C.borderDk)
+    fillRect(g, barX, y + h - 6, Math.round(barW * tf), 2, tf < 0.2 ? C.red : C.water)
   }
 
   function tierLabel(tier) {
@@ -579,8 +676,8 @@
     var isFail = r.outcome === 'fail'
     var isPerfect = r.outcome === 'perfect'
     var accent = isFail ? C.greyDk : (isPerfect ? C.gold : gradeColor(r.gradeId))
-    var w = Math.min(240, Math.max(150, Math.round(sw - 10)))
-    var h = 64
+    var w = Math.min(244, Math.max(150, Math.round(sw - 10)))
+    var h = 78
     var x = Math.round((sw - w) / 2)
     var y = Math.round(sh - PANEL_BOTTOM - h)
     drawPanel(g, x, y, w, h, accent, isPerfect ? C.gold : (isFail ? C.red : 0), isPerfect || isFail, a)
@@ -589,12 +686,12 @@
     if (isFail) {
       drawScaledCentered(g, font, '아쉽게도 놓쳤어요...', cx, y + 7, fadeColor(C.redHi, a), 1.0, w - 18)
       var detail = r.reasonText ? r.reasonText : '물고기가 도망갔어요.'
-      drawScaledCentered(g, font, detail, cx, y + 24, fadeColor(C.creamDim, a), 0.82, w - 18)
-      drawScaledCentered(g, font, '낚싯대를 다시 던져 다음 입질을 기다려 보세요.', cx, y + 42, fadeColor(C.grey, a), 0.78, w - 18)
+      drawScaledCentered(g, font, detail, cx, y + 26, fadeColor(C.creamDim, a), 0.82, w - 18)
+      drawScaledCentered(g, font, '다시 던져 다음 입질을 기다려 보세요.', cx, y + 46, fadeColor(C.grey, a), 0.8, w - 18)
       return
     }
 
-    var head = isPerfect ? '완벽 포획!' : '포획 성공!'
+    var head = isPerfect ? '★ 완벽 포획! ★' : '포획 성공!'
     drawScaledCentered(g, font, head, cx, y + 5, fadeColor(isPerfect ? C.goldHi : C.greenHi, a), 1.0, w - 18)
 
     var gcolor = gradeColor(r.gradeId)
@@ -602,12 +699,18 @@
     drawScaledCentered(g, font, fishLine, cx, y + 20, fadeColor(gcolor, a), 0.95, w - 18)
 
     var statLine = F.fmt1(r.sizeCm) + ' cm  ·  ' + F.fmt2(r.weightKg) + ' kg  ·  ' + F.comma(r.price) + '원'
-    drawScaledCentered(g, font, statLine, cx, y + 36, fadeColor(C.cream, a), 0.88, w - 18)
+    drawScaledCentered(g, font, statLine, cx, y + 36, fadeColor(C.cream, a), 0.9, w - 18)
 
     var extra = ''
     if (r.record) extra += '★ 개인 최고 기록' + (r.first ? ' · 도감 첫 등록' : ' 갱신')
     if (isPerfect) extra += (extra ? '  ·  ' : '') + '완벽 보너스 +15%'
-    if (extra) drawScaledCentered(g, font, extra, cx, y + 50, fadeColor(r.record ? C.gold : C.goldHi, a), 0.78, w - 18)
+    if (extra) drawScaledCentered(g, font, extra, cx, y + 51, fadeColor(r.record ? C.gold : C.goldHi, a), 0.8, w - 18)
+
+    var ex2 = ''
+    if (r.worldRecord) ex2 += '🏆 서버 최고 기록 ' + F.fmt1(r.worldSize) + 'cm!'
+    if (r.firstBonus > 0) ex2 += (ex2 ? '  ' : '') + '🎁 첫 등록 +' + F.comma(r.firstBonus) + '원'
+    if (r.completed) ex2 += (ex2 ? '  ' : '') + '🎉 22종 완성! +' + F.comma(r.completePaid) + '원'
+    if (ex2) drawScaledCentered(g, font, ex2, cx, y + 63, fadeColor(C.goldHi, a), 0.8, w - 18)
   }
 
   function onHud(event) {
@@ -642,12 +745,13 @@
   try {
     NetworkEvents.dataReceived(CH_START, function (event) { safe('pkt_start', function () { onStartPacket(event) }) })
     NetworkEvents.dataReceived(CH_ROUND, function (event) { safe('pkt_round', function () { onRoundPacket(event) }) })
+    NetworkEvents.dataReceived(CH_STATE, function (event) { safe('pkt_state', function () { onStatePacket(event) }) })
     NetworkEvents.dataReceived(CH_FEEDBACK, function (event) { safe('pkt_feedback', function () { onFeedbackPacket(event) }) })
     NetworkEvents.dataReceived(CH_RESULT, function (event) { safe('pkt_result', function () { onResultPacket(event) }) })
   } catch (eNet) { logOnce('net_reg', eNet) }
 
   // ══════════════════════════════════════════════════════════════
-  // 5) 물고기 툴팁 — 등급 · 크기 · 무게 · 판정 · 예상 판매가 · 최고기록 배지
+  // 5) 툴팁 — 물고기 · 미끼 · 커스텀 낚싯대
   // ══════════════════════════════════════════════════════════════
   var FJ = { dc: null }
   function fishTagOf(stack) {
@@ -700,35 +804,11 @@
     var n = Number(m[0])
     return isFinite(n) ? n : NaN
   }
-  function strInText(text, key) {
-    var s = String(text || '')
-    var i = s.indexOf(key + ':')
-    if (i < 0) return ''
-    var j = i + key.length + 1
-    while (j < s.length && s.charAt(j) === ' ') j++
-    if (s.charAt(j) === '{') {
-      // 1.21.1 componentString 은 문자열 값이 따옴표 없이 들어갈 수 있다: fish_id:kubejs:fish_carp
-      j++
-    }
-    if (s.charAt(j) === '"') {
-      j++
-      var out = ''
-      while (j < s.length) {
-        var ch = s.charAt(j)
-        if (ch === '\\') { out += s.charAt(j + 1); j += 2; continue }
-        if (ch === '"') break
-        out += ch
-        j++
-      }
-      return out
-    }
-    var end = j
-    while (end < s.length) {
-      var c = s.charAt(end)
-      if (c === ',' || c === '}' || c === ']') break
-      end++
-    }
-    return s.substring(j, end).trim()
+  function stackCountOf(stack) {
+    if (!stack) return 0
+    try { if (typeof stack.getCount === 'function') return Math.floor(Number(stack.getCount())) } catch (e1) {}
+    try { if (stack.count !== undefined) return Math.floor(Number(stack.count)) } catch (e2) {}
+    return 1
   }
   function readFishFromStack(stack, fish) {
     var tag = fishTagOf(stack)
@@ -764,6 +844,14 @@
       record: record
     }
   }
+  function addLines(list, lines) {
+    for (var i = 0; i < lines.length; i++) {
+      var line = String(lines[i])
+      try { list.add(Text.of(line)) } catch (eAdd) {
+        try { list.add(line) } catch (eAdd2) {}
+      }
+    }
+  }
   function onItemTooltip(event) {
     var st = null
     try { st = (typeof event.getItemStack === 'function') ? event.getItemStack() : event.itemStack } catch (e0) { st = null }
@@ -771,20 +859,23 @@
     try { if (typeof st.isEmpty === 'function' && st.isEmpty()) return } catch (e1) {}
     var id = ''
     try { id = String(st.id) } catch (e2) { id = '' }
-    var fish = F.fishOf(id)
-    if (!fish) return
     var list = null
     try { list = (typeof event.getToolTip === 'function') ? event.getToolTip() : event.toolTip } catch (e3) { list = null }
     if (!list) return
-    var data = readFishFromStack(st, fish)
-    var lines = F.tooltipLines(fish, data || {})
-    var i
-    for (i = 0; i < lines.length; i++) {
-      var line = String(lines[i])
-      try { list.add(Text.of(line)) } catch (eAdd) {
-        try { list.add(line) } catch (eAdd2) {}
-      }
+    var bait = F.baitOf(id)
+    if (bait) {
+      addLines(list, F.baitTooltipLines(bait, stackCountOf(st)))
+      return
     }
+    var rod = F.rodOf(id)
+    if (rod && rod.level > 0) {
+      addLines(list, F.rodTooltipLines(rod))
+      return
+    }
+    var fish = F.fishOf(id)
+    if (!fish) return
+    var data = readFishFromStack(st, fish)
+    addLines(list, F.tooltipLines(fish, data || {}))
   }
   try {
     NativeEvents.onEvent('high', 'net.neoforged.neoforge.event.entity.player.ItemTooltipEvent', function (event) {
@@ -799,11 +890,8 @@
   }
 
   // ══════════════════════════════════════════════════════════════
-  // 6) 메뉴 › 물고기 판매 전용 화면 (다크 베이지 & 올리브 양식)
+  // 6) 낚시 창 (탭 3개: 판매 · 도감 · 미끼·낚싯대 상점) — 다크 베이지 & 올리브 양식
   // ══════════════════════════════════════════════════════════════
-  //   · Menu_Client 의 '물고기 판매' 카드 → FishingCore.cli.openSell() → 이 화면
-  //   · 목록·가격·보유 수·총액은 서버 fishing:sell_state 로만 받는다(클라가 가격을 보내지 않는다).
-  //   · [판매] 는 슬롯 번호만 보내고, 서버가 실제 슬롯 NBT로 가격을 다시 계산해 입금한다.
   var McScreen = null
   try { McScreen = Java.loadClass('net.minecraft.client.gui.screens.Screen') } catch (eScr0) { McScreen = null }
   var PC = {
@@ -813,18 +901,24 @@
     line: (0xFF6E6654 | 0), lineSoft: (0x886E6654 | 0), edgeDark: (0xFF4A4232 | 0), offwhite: (0xFFF4F1EA | 0),
     cream: (0xFFFFF9EC | 0), sage: (0xFF506B3E | 0), sageHi: (0xFF92B27A | 0), sageDk: (0xFF33462A | 0),
     sageDeep: (0xFF3D562F | 0), sageLight: (0xFFCDE6B6 | 0), wash: (0x1F506B3E | 0), washHi: (0x2E506B3E | 0),
-    red: (0xFFA1453C | 0), gold: (0xFF8A6A22 | 0), shadow: (0x66000000 | 0), shade: (0x22000000 | 0)
+    red: (0xFFA1453C | 0), gold: (0xFF8A6A22 | 0), shadow: (0x66000000 | 0), shade: (0x22000000 | 0),
+    water: (0xFF33616B | 0), waterDk: (0xFF234750 | 0)
   }
-  var SELL_W = 520
-  var SELL_H = 306
+  var WIN_W = 520
+  var WIN_H = 306
   var SELL_ROWS_VISIBLE = 5
   var SELL_ROW_H = 32
   var SELL_BUSY_MS = 450
 
+  // 화면 모드
+  var mode = 'sell'   // 'sell' | 'codex' | 'shop'
   var sell = {
     screen: null, rows: [], count: 0, total: 0, balance: -1,
     msg: '', msgKind: '', scroll: 0, loaded: false, busyUntil: 0
   }
+  var shop = { balance: -1, rods: {}, baits: {}, msg: '', msgKind: '', loaded: false, busyUntil: 0, scroll: 0 }
+  var codex = { rows: [], discovered: 0, total: F.FISH.length, completed: 0, title: F.FISHING.completeTitle, rewardMoney: F.FISHING.completeMoney, rewardBait: F.FISHING.completeGoldenBait, loaded: false, busyUntil: 0, msg: '' }
+
   function clampInt(v, lo, hi) {
     var n = Math.floor(Number(v) || 0)
     if (n < lo) return lo
@@ -880,7 +974,6 @@
         price: Math.floor(price), tier: tier, perfect: p[6] === '1', record: p[7] === '1'
       })
     }
-    // 슬롯 순서대로 정렬 (서버가 보낸 순서가 이미 슬롯 오름차순이지만 보장)
     out.sort(function (a, b) { return a.slot - b.slot })
     return out
   }
@@ -898,9 +991,69 @@
     sell.loaded = true
     sell.scroll = clampInt(sell.scroll, 0, sellMaxScroll())
   }
+  function parseShopMap(text) {
+    var out = {}
+    var parts = String(text || '').split(';')
+    for (var i = 0; i < parts.length; i++) {
+      var p = String(parts[i]).split('|')
+      if (p.length < 2) continue
+      out[String(p[0])] = Math.floor(Number(p[1]) || 0)
+    }
+    return out
+  }
+  function onShopStatePacket(event) {
+    var d = eventData(event)
+    if (!d) return
+    shop.balance = Math.floor(dNum(d, 'balance', -1))
+    shop.rods = parseShopMap(dStr(d, 'rods', ''))
+    shop.baits = parseShopMap(dStr(d, 'baits', ''))
+    var msg = dStr(d, 'msg', '')
+    var kind = dStr(d, 'msgKind', '')
+    if (msg) { shop.msg = msg; shop.msgKind = kind }
+    shop.loaded = true
+  }
+  function onCodexStatePacket(event) {
+    var d = eventData(event)
+    if (!d) return
+    var rows = []
+    var lines = String(dStr(d, 'rows', '')).split('\n')
+    for (var i = 0; i < lines.length; i++) {
+      var ln = String(lines[i])
+      if (!ln) continue
+      var p = ln.split('|')
+      if (p.length < 8) continue
+      var fish = F.fishByBase(String(p[0]))
+      if (!fish) continue
+      rows.push({
+        fish: fish,
+        caught: p[1] === '1',
+        count: Math.floor(Number(p[2]) || 0),
+        bestSize: Number(p[3]) || 0,
+        bestWeight: Number(p[4]) || 0,
+        bestTier: String(p[5] || 'normal'),
+        worldSize: Number(p[6]) || 0,
+        worldHolder: String(p[7] || '')
+      })
+    }
+    codex.rows = rows
+    codex.discovered = Math.floor(dNum(d, 'discovered', 0))
+    codex.total = Math.floor(dNum(d, 'total', F.FISH.length))
+    codex.completed = dNum(d, 'completed', 0) > 0
+    codex.title = dStr(d, 'title', F.FISHING.completeTitle)
+    codex.rewardMoney = Math.floor(dNum(d, 'rewardMoney', F.FISHING.completeMoney))
+    codex.rewardBait = Math.floor(dNum(d, 'rewardBait', F.FISHING.completeGoldenBait))
+    codex.msg = dStr(d, 'msg', '')
+    codex.loaded = true
+  }
 
   function sendSellRequest() {
     try { if (mc.player) mc.player.sendData('fishing:sell_request', { open: 1 }) } catch (e1) {}
+  }
+  function sendShopRequest() {
+    try { if (mc.player) mc.player.sendData('fishing:shop_request', { open: 1 }) } catch (e1) {}
+  }
+  function sendCodexRequest() {
+    try { if (mc.player) mc.player.sendData('fishing:codex_request', { open: 1 }) } catch (e1) {}
   }
   function doSellSlot(slot) {
     var now = Date.now()
@@ -923,6 +1076,26 @@
       return true
     } catch (e1) { return false }
   }
+  function doShopBuy(base, qty) {
+    var now = Date.now()
+    if (now < shop.busyUntil) return false
+    shop.busyUntil = now + 350
+    playUiClick(1.2)
+    try {
+      mc.player.sendData('fishing:shop_buy', { id: String(base), qty: Math.floor(Number(qty) || 1) })
+      return true
+    } catch (e1) { return false }
+  }
+  function doShopUpgrade(to) {
+    var now = Date.now()
+    if (now < shop.busyUntil) return false
+    shop.busyUntil = now + 350
+    playUiClick(1.3)
+    try {
+      mc.player.sendData('fishing:shop_upgrade', { to: Math.floor(Number(to) || 0) })
+      return true
+    } catch (e1) { return false }
+  }
   function closeSellScreen() {
     try { mc.setScreen(null) } catch (e1) {}
     sell.screen = null
@@ -935,16 +1108,25 @@
     } catch (e1) {}
     return false
   }
+  function switchMode(next) {
+    var m = String(next || 'sell')
+    if (m !== 'sell' && m !== 'codex' && m !== 'shop') m = 'sell'
+    mode = m
+    if (mode === 'sell') sendSellRequest()
+    else if (mode === 'shop') sendShopRequest()
+    else if (mode === 'codex') sendCodexRequest()
+    playUiClick(1.05)
+  }
 
-  function sellLayout(sw, sh) {
+  function winLayout(sw, sh) {
     var k = 1
     var availW = sw - 14
     var availH = sh - 10
-    if (SELL_W > availW || SELL_H > availH) {
-      k = Math.min(availW / SELL_W, availH / SELL_H)
+    if (WIN_W > availW || WIN_H > availH) {
+      k = Math.min(availW / WIN_W, availH / WIN_H)
       if (k < 0.42) k = 0.42
     }
-    return { k: k, ox: Math.round((sw - SELL_W * k) / 2), oy: Math.round((sh - SELL_H * k) / 2) }
+    return { k: k, ox: Math.round((sw - WIN_W * k) / 2), oy: Math.round((sh - WIN_H * k) / 2) }
   }
 
   function drawFishIcon(g, itemId, x, y, size) {
@@ -975,7 +1157,6 @@
     fillRect(g, x, y, 1, h, col)
     fillRect(g, x + w - 1, y, 1, h, col)
   }
-  // 칩 라벨 — 축소 스케일·그림자 없이 1.0 스케일로 선명하게 그린다.
   function drawChipP(g, font, x, y, text, bg, fg) {
     var w = Math.ceil(tw(font, text)) + 8
     var h = 12
@@ -991,162 +1172,6 @@
     while (out.length > 1 && tw(font, out + '…') > maxW) out = out.substring(0, out.length - 1)
     return out + '…'
   }
-
-  function drawSellButton(g, font, x, y, w, h, label, hov, disabled) {
-    var bg = disabled ? PC.paperDk : (hov ? PC.sageHi : PC.sage)
-    fillRect(g, x + 1, y + 1, w, h, PC.shade)
-    fillRect(g, x, y, w, h, bg)
-    boxBorderP(g, x, y, w, h, PC.sageDk)
-    fillRect(g, x + 1, y + 1, w - 2, 1, disabled ? PC.lineSoft : (0x6692B27A | 0))
-    drawCentered(g, font, label, x + w / 2, y + Math.round((h - 8) / 2), disabled ? PC.inkFaint : PC.offwhite, false)
-  }
-
-  function drawSellScreen(g, font, sw, sh, mx, my) {
-    var clicks = []
-    function pushClick(x, y, w, h, action) { clicks.push({ x: x, y: y, w: w, h: h, action: action }) }
-    function inRect(px, py, x, y, w, h) { return px >= x && px < x + w && py >= y && py < y + h }
-    var L = sellLayout(sw, sh)
-    var vx = (mx - L.ox) / L.k
-    var vy = (my - L.oy) / L.k
-    var now = Date.now()
-    var busy = now < sell.busyUntil
-    g.pose().pushPose()
-    g.pose().translate(L.ox, L.oy, 0)
-    g.pose().scale(L.k, L.k, 1)
-    try {
-      // 창
-      fillRect(g, 3, 4, SELL_W, SELL_H, PC.shadow)
-      fillRect(g, 0, 0, SELL_W, SELL_H, PC.paper)
-      fillRect(g, 1, 1, SELL_W - 2, 2, PC.paperHi)
-      boxBorderP(g, 0, 0, SELL_W, SELL_H, PC.edgeDark)
-      boxBorderP(g, 2, 2, SELL_W - 4, SELL_H - 4, PC.line)
-      fillRect(g, 12, 34, SELL_W - 24, 1, PC.lineSoft)
-
-      // 머리띠
-      drawFishIcon(g, 'kubejs:fish_crucian', 14, 8, 20)
-      drawScaledLeft(g, font, '물고기 판매', 40, 8, 1.45, PC.ink, 108)
-      drawScaledLeft(g, font, '낚시로 잡은 물고기를 크기·무게에 맞는 가격으로 팝니다', 152, 14, 1.0, PC.inkFaint, 290)
-      // 닫기 X
-      var closeHov = inRect(vx, vy, SELL_W - 28, 7, 20, 20)
-      fillRect(g, SELL_W - 28, 7, 20, 20, closeHov ? PC.cardHi : PC.card)
-      boxBorderP(g, SELL_W - 28, 7, 20, 20, closeHov ? PC.sage : PC.line)
-      drawCentered(g, font, 'X', SELL_W - 18, 13, closeHov ? PC.sageDeep : PC.inkSoft, false)
-      pushClick(SELL_W - 28, 7, 20, 20, 'close')
-
-      // 요약 줄
-      fillRect(g, 12, 38, SELL_W - 24, 30, PC.card)
-      boxBorderP(g, 12, 38, SELL_W - 24, 30, PC.lineSoft)
-      fillRect(g, 12, 38, 3, 30, PC.sage)
-      drawStr(g, font, '보유 물고기', 22, 49, PC.inkSoft, false)
-      drawStr(g, font, String(sell.count) + '마리', 76, 49, PC.ink, false)
-      drawStr(g, font, '총 예상 판매 금액', 128, 49, PC.inkSoft, false)
-      drawStr(g, font, F.comma(sell.total) + '원', 214, 49, PC.inkGold, false)
-      var allBtnX = SELL_W - 24 - 76
-      var allHov = inRect(vx, vy, allBtnX, 43, 66, 20)
-      drawSellButton(g, font, allBtnX, 43, 66, 20, '전체 판매', allHov, busy || sell.rows.length < 1)
-      pushClick(allBtnX, 43, 66, 20, 'sellall')
-
-      // 목록 판
-      fillRect(g, 12, 72, SELL_W - 24, 172, PC.paperDk)
-      boxBorderP(g, 12, 72, SELL_W - 24, 172, PC.line)
-      fillRect(g, 13, 73, SELL_W - 26, 1, PC.paperHi)
-
-      if (!sell.loaded) {
-        drawCentered(g, font, '불러오는 중...', SELL_W / 2, 146, PC.inkFaint, false)
-      } else if (sell.rows.length < 1) {
-        drawFishIcon(g, F.FISH.length > 1 ? F.FISH[1].id : 'kubejs:fish_crucian', SELL_W / 2 - 16, 104, 32)
-        // 밝은 양피지 위 안내 — 그림자 끄고 1.0 스케일 정수 좌표의 선명한 다크 톤
-        drawCentered(g, font, '판매할 커스텀 물고기가 없어요.', SELL_W / 2, 146, PC.ink, false)
-        drawCentered(g, font, '낚시로 물고기를 잡으면 여기에 표시됩니다.', SELL_W / 2, 166, PC.inkSoft, false)
-      } else {
-        var maxScroll = sellMaxScroll()
-        var top = sell.scroll
-        var visible = Math.min(SELL_ROWS_VISIBLE, sell.rows.length - top)
-        for (var i = 0; i < visible; i++) {
-          var row = sell.rows[top + i]
-          if (!row) continue
-          var rx = 16
-          var ry = 76 + i * SELL_ROW_H
-          var rw = SELL_W - 36
-          var rh = 30
-          var rhov = inRect(vx, vy, rx, ry, rw, rh)
-          fillRect(g, rx, ry, rw, rh, rhov ? PC.cardHi : PC.card)
-          boxBorderP(g, rx, ry, rw, rh, rhov ? PC.sage : PC.lineSoft)
-          if (rhov) fillRect(g, rx, ry, 3, rh, PC.sage)
-          drawFishIcon(g, row.itemId, rx + 4, ry + 3, 24)
-          var nx = rx + 34
-          var nameStr = row.fish.name
-          drawStr(g, font, nameStr, nx, ry + 5, PC.ink, false)
-          var cx = nx + tw(font, nameStr) + 5
-          var gcol = gradeChipColors(row.fish.grade)
-          var gname = ''
-          var gg = F.gradeOf(row.fish.grade)
-          if (gg) gname = gg.name
-          cx += drawChipP(g, font, cx, ry + 4, gname, gcol.bg, gcol.fg) + 3
-          if (row.tier === 'big') cx += drawChipP(g, font, cx, ry + 4, '대어', (0xFF507A44 | 0), PC.offwhite) + 3
-          else if (row.tier === 'whale') cx += drawChipP(g, font, cx, ry + 4, '월척', (0xFF9A7220 | 0), (0xFFFFF2B0 | 0)) + 3
-          if (row.record) drawChipP(g, font, cx, ry + 4, '★기록', PC.gold, (0xFFFFF2B0 | 0))
-          var statStr = F.fmt1(row.sizeCm) + ' cm  ·  ' + F.fmt2(row.weightKg) + ' kg' + (row.perfect ? '  ·  완벽' : '')
-          drawScaledLeft(g, font, statStr, nx, ry + 17, 1.0, PC.inkSoft, rw - 34 - 58)
-          var priceStr = F.comma(row.price) + '원'
-          drawStr(g, font, priceStr, rx + rw - 56 - tw(font, priceStr), ry + 11, PC.inkGold, false)
-          var btx = rx + rw - 50
-          var bth = inRect(vx, vy, btx, ry + 6, 44, 18)
-          drawSellButton(g, font, btx, ry + 6, 44, 18, '판매', bth, busy)
-          pushClick(btx, ry + 6, 44, 18, 'sell:' + row.slot)
-        }
-        // 스크롤 표시 · 위/아래 단추
-        if (maxScroll > 0) {
-          var sbX = SELL_W - 22
-          var upHov = inRect(vx, vy, sbX, 76, 10, 12)
-          var dnHov = inRect(vx, vy, sbX, 232, 10, 12)
-          fillRect(g, sbX, 76, 10, 168, PC.paper)
-          boxBorderP(g, sbX, 76, 10, 168, PC.lineSoft)
-          drawCentered(g, font, '▲', sbX + 5, 77, upHov ? PC.sageDeep : PC.inkSoft, false)
-          drawCentered(g, font, '▼', sbX + 5, 232, dnHov ? PC.sageDeep : PC.inkSoft, false)
-          pushClick(sbX, 76, 10, 12, 'scroll:-1')
-          pushClick(sbX, 232, 10, 12, 'scroll:1')
-          var trackH = 138
-          var thumbH = Math.max(16, Math.round(trackH * SELL_ROWS_VISIBLE / sell.rows.length))
-          var thumbY = 90 + Math.round((trackH - thumbH) * (top / maxScroll))
-          fillRect(g, sbX + 2, thumbY, 6, thumbH, PC.sage)
-          drawCentered(g, font, String(top + 1) + '-' + String(Math.min(sell.rows.length, top + SELL_ROWS_VISIBLE)) + ' / ' + sell.rows.length,
-            SELL_W / 2, 247, PC.inkFaint, false)
-        }
-      }
-
-      // 메시지 줄
-      if (sell.msg) {
-        var mcol = sell.msgKind === 'err' ? PC.red : PC.sageDeep
-        drawScaledLeft(g, font, sell.msg, 18, 254, 1.0, mcol, SELL_W - 36)
-      } else {
-        drawStr(g, font, '물고기를 누르면 [판매] 버튼으로 한 마리씩, [전체 판매]로 한 번에 팔 수 있어요.', 18, 255, PC.inkFaint, false)
-      }
-
-      // 아래 단추 · 계좌 잔액
-      var backX = 16
-      var backHov = inRect(vx, vy, backX, 276, 78, 20)
-      fillRect(g, backX, 276, 78, 20, backHov ? PC.cardHi : PC.card)
-      boxBorderP(g, backX, 276, 78, 20, backHov ? PC.sage : PC.line)
-      drawCentered(g, font, '← 메뉴로', backX + 39, 282, backHov ? PC.sageDeep : PC.inkSoft, false)
-      pushClick(backX, 276, 78, 20, 'back')
-      var clX = SELL_W - 16 - 56
-      var clHov = inRect(vx, vy, clX, 276, 56, 20)
-      fillRect(g, clX, 276, 56, 20, clHov ? PC.cardHi : PC.card)
-      boxBorderP(g, clX, 276, 56, 20, clHov ? PC.sage : PC.line)
-      drawCentered(g, font, '닫기', clX + 28, 282, clHov ? PC.sageDeep : PC.inkSoft, false)
-      pushClick(clX, 276, 56, 20, 'close')
-      if (sell.balance >= 0) {
-        drawCentered(g, font, '계좌 잔액: ' + F.comma(sell.balance) + '원', SELL_W / 2, 282, PC.inkGold, false)
-      }
-    } catch (eDraw) {
-      logOnce('sell_draw', eDraw)
-    } finally {
-      try { g.pose().popPose() } catch (ePop) {}
-    }
-    return clicks
-  }
-  // 왼쪽 정렬 · 축소 그리기 (긴 안내/스탯 줄을 카드 폭에 맞춘다)
   function drawScaledLeft(g, font, text, x, y, scale, col, maxW) {
     var str = String(text === undefined || text === null ? '' : text)
     if (!str) return
@@ -1174,10 +1199,357 @@
       if (pushed) { try { pose.popPose() } catch (e3) {} }
     }
   }
+  function drawSellButton(g, font, x, y, w, h, label, hov, disabled) {
+    var bg = disabled ? PC.paperDk : (hov ? PC.sageHi : PC.sage)
+    fillRect(g, x + 1, y + 1, w, h, PC.shade)
+    fillRect(g, x, y, w, h, bg)
+    boxBorderP(g, x, y, w, h, PC.sageDk)
+    fillRect(g, x + 1, y + 1, w - 2, 1, disabled ? PC.lineSoft : (0x6692B27A | 0))
+    drawCentered(g, font, label, x + w / 2, y + Math.round((h - 8) / 2), disabled ? PC.inkFaint : PC.offwhite, false)
+  }
+  function drawTabP(g, font, x, y, w, h, label, active, hov) {
+    fillRect(g, x, y, w, h, active ? PC.sage : (hov ? PC.cardHi : PC.card))
+    boxBorderP(g, x, y, w, h, active ? PC.sageDk : PC.line)
+    if (active) fillRect(g, x + 1, y + 1, w - 2, 1, PC.sageHi)
+    drawCentered(g, font, label, x + w / 2, y + Math.round((h - 8) / 2), active ? PC.offwhite : PC.inkSoft, false)
+  }
 
-  function openSellScreen() {
+  // ── 창 틀 + 탭 ──────────────────────────────────────────────────
+  function tabRects() {
+    return [
+      { id: 'sell', x: 146, y: 10, w: 80, h: 18, label: '물고기 판매' },
+      { id: 'codex', x: 230, y: 10, w: 70, h: 18, label: '낚시 도감' },
+      { id: 'shop', x: 304, y: 10, w: 104, h: 18, label: '미끼·낚싯대 상점' }
+    ]
+  }
+  function drawWindowFrame(g, font, clicks, vx, vy, inRect, pushClick) {
+    fillRect(g, 3, 4, WIN_W, WIN_H, PC.shadow)
+    fillRect(g, 0, 0, WIN_W, WIN_H, PC.paper)
+    fillRect(g, 1, 1, WIN_W - 2, 2, PC.paperHi)
+    boxBorderP(g, 0, 0, WIN_W, WIN_H, PC.edgeDark)
+    boxBorderP(g, 2, 2, WIN_W - 4, WIN_H - 4, PC.line)
+    fillRect(g, 12, 34, WIN_W - 24, 1, PC.lineSoft)
+
+    // 머리띠
+    var headId = mode === 'shop' ? 'kubejs:bait_worm' : (mode === 'codex' ? 'kubejs:fish_dragon_carp' : 'kubejs:fish_crucian')
+    var headTxt = mode === 'shop' ? '낚시 상점' : (mode === 'codex' ? '낚시 도감' : '물고기 판매')
+    drawFishIcon(g, headId, 14, 8, 20)
+    drawScaledLeft(g, font, headTxt, 40, 8, 1.45, PC.ink, 100)
+    // 탭
+    var tabs = tabRects()
+    for (var i = 0; i < tabs.length; i++) {
+      var tb = tabs[i]
+      var hov = inRect(vx, vy, tb.x, tb.y, tb.w, tb.h)
+      drawTabP(g, font, tb.x, tb.y, tb.w, tb.h, tb.label, mode === tb.id, hov)
+      pushClick(tb.x, tb.y, tb.w, tb.h, 'tab:' + tb.id)
+    }
+    // 닫기 X
+    var closeHov = inRect(vx, vy, WIN_W - 28, 7, 20, 20)
+    fillRect(g, WIN_W - 28, 7, 20, 20, closeHov ? PC.cardHi : PC.card)
+    boxBorderP(g, WIN_W - 28, 7, 20, 20, closeHov ? PC.sage : PC.line)
+    drawCentered(g, font, 'X', WIN_W - 18, 13, closeHov ? PC.sageDeep : PC.inkSoft, false)
+    pushClick(WIN_W - 28, 7, 20, 20, 'close')
+  }
+
+  // ── 탭 1: 물고기 판매 ───────────────────────────────────────────
+  function drawSellBody(g, font, vx, vy, inRect, pushClick) {
+    var now = Date.now()
+    var busy = now < sell.busyUntil
+    // 요약 줄
+    fillRect(g, 12, 38, WIN_W - 24, 30, PC.card)
+    boxBorderP(g, 12, 38, WIN_W - 24, 30, PC.lineSoft)
+    fillRect(g, 12, 38, 3, 30, PC.sage)
+    drawStr(g, font, '보유 물고기', 22, 49, PC.inkSoft, false)
+    drawStr(g, font, String(sell.count) + '마리', 76, 49, PC.ink, false)
+    drawStr(g, font, '총 예상 판매 금액', 128, 49, PC.inkSoft, false)
+    drawStr(g, font, F.comma(sell.total) + '원', 214, 49, PC.inkGold, false)
+    var allBtnX = WIN_W - 24 - 76
+    var allHov = inRect(vx, vy, allBtnX, 43, 66, 20)
+    drawSellButton(g, font, allBtnX, 43, 66, 20, '전체 판매', allHov, busy || sell.rows.length < 1)
+    pushClick(allBtnX, 43, 66, 20, 'sellall')
+
+    // 목록 판
+    fillRect(g, 12, 72, WIN_W - 24, 172, PC.paperDk)
+    boxBorderP(g, 12, 72, WIN_W - 24, 172, PC.line)
+    fillRect(g, 13, 73, WIN_W - 26, 1, PC.paperHi)
+
+    if (!sell.loaded) {
+      drawCentered(g, font, '불러오는 중...', WIN_W / 2, 146, PC.inkFaint, false)
+    } else if (sell.rows.length < 1) {
+      drawFishIcon(g, F.FISH.length > 1 ? F.FISH[1].id : 'kubejs:fish_crucian', WIN_W / 2 - 16, 104, 32)
+      drawCentered(g, font, '판매할 커스텀 물고기가 없어요.', WIN_W / 2, 146, PC.ink, false)
+      drawCentered(g, font, '바다나 강에서 낚시로 물고기를 잡으면 여기에 표시됩니다.', WIN_W / 2, 166, PC.inkSoft, false)
+    } else {
+      var maxScroll = sellMaxScroll()
+      var top = sell.scroll
+      var visible = Math.min(SELL_ROWS_VISIBLE, sell.rows.length - top)
+      for (var i = 0; i < visible; i++) {
+        var row = sell.rows[top + i]
+        if (!row) continue
+        var rx = 16
+        var ry = 76 + i * SELL_ROW_H
+        var rw = WIN_W - 36
+        var rh = 30
+        var rhov = inRect(vx, vy, rx, ry, rw, rh)
+        fillRect(g, rx, ry, rw, rh, rhov ? PC.cardHi : PC.card)
+        boxBorderP(g, rx, ry, rw, rh, rhov ? PC.sage : PC.lineSoft)
+        if (rhov) fillRect(g, rx, ry, 3, rh, PC.sage)
+        drawFishIcon(g, row.itemId, rx + 4, ry + 3, 24)
+        var nx = rx + 34
+        var nameStr = row.fish.name
+        drawStr(g, font, nameStr, nx, ry + 5, PC.ink, false)
+        var cx = nx + tw(font, nameStr) + 5
+        var gcol = gradeChipColors(row.fish.grade)
+        var gname = ''
+        var gg = F.gradeOf(row.fish.grade)
+        if (gg) gname = gg.name
+        cx += drawChipP(g, font, cx, ry + 4, gname, gcol.bg, gcol.fg) + 3
+        if (row.tier === 'big') cx += drawChipP(g, font, cx, ry + 4, '대어', (0xFF507A44 | 0), PC.offwhite) + 3
+        else if (row.tier === 'whale') cx += drawChipP(g, font, cx, ry + 4, '월척', (0xFF9A7220 | 0), (0xFFFFF2B0 | 0)) + 3
+        if (row.record) drawChipP(g, font, cx, ry + 4, '★기록', PC.gold, (0xFFFFF2B0 | 0))
+        var statStr = F.fmt1(row.sizeCm) + ' cm  ·  ' + F.fmt2(row.weightKg) + ' kg' + (row.perfect ? '  ·  완벽' : '')
+        drawScaledLeft(g, font, statStr, nx, ry + 17, 1.0, PC.inkSoft, rw - 34 - 58)
+        var priceStr = F.comma(row.price) + '원'
+        drawStr(g, font, priceStr, rx + rw - 56 - tw(font, priceStr), ry + 11, PC.inkGold, false)
+        var btx = rx + rw - 50
+        var bth = inRect(vx, vy, btx, ry + 6, 44, 18)
+        drawSellButton(g, font, btx, ry + 6, 44, 18, '판매', bth, busy)
+        pushClick(btx, ry + 6, 44, 18, 'sell:' + row.slot)
+      }
+      if (maxScroll > 0) {
+        var sbX = WIN_W - 22
+        var upHov = inRect(vx, vy, sbX, 76, 10, 12)
+        var dnHov = inRect(vx, vy, sbX, 232, 10, 12)
+        fillRect(g, sbX, 76, 10, 168, PC.paper)
+        boxBorderP(g, sbX, 76, 10, 168, PC.lineSoft)
+        drawCentered(g, font, '▲', sbX + 5, 77, upHov ? PC.sageDeep : PC.inkSoft, false)
+        drawCentered(g, font, '▼', sbX + 5, 232, dnHov ? PC.sageDeep : PC.inkSoft, false)
+        pushClick(sbX, 76, 10, 12, 'scroll:-1')
+        pushClick(sbX, 232, 10, 12, 'scroll:1')
+        var trackH = 138
+        var thumbH = Math.max(16, Math.round(trackH * SELL_ROWS_VISIBLE / sell.rows.length))
+        var thumbY = 90 + Math.round((trackH - thumbH) * (top / maxScroll))
+        fillRect(g, sbX + 2, thumbY, 6, thumbH, PC.sage)
+        drawCentered(g, font, String(top + 1) + '-' + String(Math.min(sell.rows.length, top + SELL_ROWS_VISIBLE)) + ' / ' + sell.rows.length,
+          WIN_W / 2, 247, PC.inkFaint, false)
+      }
+    }
+
+    if (sell.msg) {
+      var mcol = sell.msgKind === 'err' ? PC.red : PC.sageDeep
+      drawScaledLeft(g, font, sell.msg, 18, 254, 1.0, mcol, WIN_W - 36)
+    } else {
+      drawStr(g, font, '물고기를 누르면 [판매] 버튼으로 한 마리씩, [전체 판매]로 한 번에 팔 수 있어요.', 18, 255, PC.inkFaint, false)
+    }
+
+    var backX = 16
+    var backHov = inRect(vx, vy, backX, 276, 78, 20)
+    fillRect(g, backX, 276, 78, 20, backHov ? PC.cardHi : PC.card)
+    boxBorderP(g, backX, 276, 78, 20, backHov ? PC.sage : PC.line)
+    drawCentered(g, font, '← 메뉴로', backX + 39, 282, backHov ? PC.sageDeep : PC.inkSoft, false)
+    pushClick(backX, 276, 78, 20, 'back')
+    var clX = WIN_W - 16 - 56
+    var clHov = inRect(vx, vy, clX, 276, 56, 20)
+    fillRect(g, clX, 276, 56, 20, clHov ? PC.cardHi : PC.card)
+    boxBorderP(g, clX, 276, 56, 20, clHov ? PC.sage : PC.line)
+    drawCentered(g, font, '닫기', clX + 28, 282, clHov ? PC.sageDeep : PC.inkSoft, false)
+    pushClick(clX, 276, 56, 20, 'close')
+    if (sell.balance >= 0) {
+      drawCentered(g, font, '계좌 잔액: ' + F.comma(sell.balance) + '원', WIN_W / 2, 282, PC.inkGold, false)
+    }
+  }
+
+  // ── 탭 2: 낚시 도감 ─────────────────────────────────────────────
+  function drawCodexBody(g, font, vx, vy, inRect, pushClick) {
+    // 요약 줄
+    fillRect(g, 12, 38, WIN_W - 24, 24, PC.card)
+    boxBorderP(g, 12, 38, WIN_W - 24, 24, PC.lineSoft)
+    fillRect(g, 12, 38, 3, 24, PC.sage)
+    drawStr(g, font, '발견', 20, 46, PC.inkSoft, false)
+    drawStr(g, font, String(codex.discovered) + '/' + String(codex.total) + '종', 48, 46, codex.discovered >= codex.total ? PC.sageDeep : PC.ink, false)
+    var rewardTxt = (codex.completed ? '✔ 전종 완성! ' : '전종 완성 보상: ') + '칭호 [' + codex.title + '] + ' + F.comma(codex.rewardMoney) + '원 + 황금 떡밥 ' + codex.rewardBait + '개'
+    drawScaledLeft(g, font, rewardTxt, 112, 46, 1.0, codex.completed ? PC.sageDeep : PC.inkGold, WIN_W - 112 - 22)
+
+    // 진행 바
+    var barX = 14, barY = 65, barW = WIN_W - 28, barH = 4
+    fillRect(g, barX, barY, barW, barH, PC.paperDk)
+    boxBorderP(g, barX, barY, barW, barH, PC.lineSoft)
+    fillRect(g, barX, barY, Math.round(barW * (codex.total > 0 ? codex.discovered / codex.total : 0)), barH, PC.sage)
+
+    // 22종 그리드 — 2열 × 11행
+    var rows = codex.rows
+    if (!codex.loaded) {
+      drawCentered(g, font, '불러오는 중...', WIN_W / 2, 150, PC.inkFaint, false)
+      return
+    }
+    var cellW = 242
+    var cellH = 19
+    var startX = 14
+    var startY = 72
+    for (var i = 0; i < rows.length; i++) {
+      var r = rows[i]
+      var col = i < 11 ? 0 : 1
+      var rowI = i < 11 ? i : i - 11
+      var cx0 = startX + col * (cellW + 8)
+      var cy0 = startY + rowI * cellH
+      fillRect(g, cx0, cy0, cellW, cellH - 1, r.caught ? PC.card : PC.paperDk)
+      boxBorderP(g, cx0, cy0, cellW, cellH - 1, r.caught ? PC.lineSoft : PC.lineSoft)
+      if (r.caught) fillRect(g, cx0, cy0, 2, cellH - 1, PC.sage)
+      var fcolor = r.caught ? PC.ink : PC.inkFaint
+      // 아이콘 — 미발견은 흐리게 표시할 수 없으니 이름 대신 물음표 처리
+      if (r.caught) drawFishIcon(g, r.fish.id, cx0 + 4, cy0 + 2, 15)
+      else drawCentered(g, font, '?', cx0 + 11, cy0 + 6, PC.inkFaint, false)
+      var nameX = cx0 + 23
+      drawScaledLeft(g, font, r.caught ? r.fish.name : '???', nameX, cy0 + 6, 1.0, fcolor, 56)
+      if (r.caught) {
+        var stat = r.count + '마리 · ' + F.fmt1(r.bestSize) + 'cm/' + F.fmt2(r.bestWeight) + 'kg'
+        drawScaledLeft(g, font, stat, cx0 + 80, cy0 + 6, 0.9, PC.inkSoft, 96)
+        if (r.worldHolder) {
+          var wr = '🏆' + F.fmt1(r.worldSize) + ' ' + r.worldHolder
+          drawScaledLeft(g, font, wr, cx0 + 174, cy0 + 6, 0.85, PC.inkGold, 66)
+        } else {
+          drawScaledLeft(g, font, '기록 없음', cx0 + 178, cy0 + 6, 0.85, PC.inkFaint, 60)
+        }
+      } else {
+        var hint = '미발견 · ' + (F.HABITAT_LABEL[r.fish.habitat] || '전역')
+        drawScaledLeft(g, font, hint, cx0 + 52, cy0 + 6, 0.9, PC.inkFaint, 100)
+        if (r.worldHolder) {
+          var wr2 = '🏆' + F.fmt1(r.worldSize) + ' ' + r.worldHolder
+          drawScaledLeft(g, font, wr2, cx0 + 152, cy0 + 6, 0.85, PC.inkGold, 88)
+        }
+      }
+    }
+
+    // 아래 안내 · 닫기
+    var tip = '🏆 = 서버 전체 최대 cm 신기록 보유자. 내 최고 기록은 도감 첫 등록 · 갱신 때 배지가 붙습니다.'
+    drawScaledLeft(g, font, tip, 18, 282, 0.9, PC.inkFaint, WIN_W - 120)
+    var clX = WIN_W - 16 - 56
+    var clHov = inRect(vx, vy, clX, 276, 56, 20)
+    fillRect(g, clX, 276, 56, 20, clHov ? PC.cardHi : PC.card)
+    boxBorderP(g, clX, 276, 56, 20, clHov ? PC.sage : PC.line)
+    drawCentered(g, font, '닫기', clX + 28, 282, clHov ? PC.sageDeep : PC.inkSoft, false)
+    pushClick(clX, 276, 56, 20, 'close')
+  }
+
+  // ── 탭 3: 미끼·낚싯대 상점 ───────────────────────────────────────
+  function drawShopBody(g, font, vx, vy, inRect, pushClick) {
+    var now = Date.now()
+    var busy = now < shop.busyUntil
+    // 왼쪽 — 미끼 3종
+    fillRect(g, 12, 38, 240, 216, PC.paperDk)
+    boxBorderP(g, 12, 38, 240, 216, PC.line)
+    fillRect(g, 13, 39, 238, 1, PC.paperHi)
+    drawStr(g, font, '미끼 (입질 때 자동 1개 사용)', 20, 45, PC.ink, false)
+    for (var i = 0; i < F.BAITS.length; i++) {
+      var b = F.BAITS[i]
+      var ry = 60 + i * 64
+      var rx = 18
+      var rw = 228
+      fillRect(g, rx, ry, rw, 58, PC.card)
+      boxBorderP(g, rx, ry, rw, 58, PC.lineSoft)
+      drawFishIcon(g, b.id, rx + 5, ry + 5, 22)
+      drawStr(g, font, b.name, rx + 32, ry + 4, PC.ink, false)
+      var own = shop.baits[b.base] || 0
+      var ownTxt = '보유 ' + own
+      drawStr(g, font, ownTxt, rx + rw - 8 - tw(font, ownTxt), ry + 4, own > 0 ? PC.sageDeep : PC.inkFaint, false)
+      drawScaledLeft(g, font, b.summary, rx + 32, ry + 16, 0.9, PC.inkSoft, rw - 38)
+      drawScaledLeft(g, font, b.desc, rx + 6, ry + 28, 0.82, PC.inkFaint, rw - 12)
+      drawStr(g, font, F.comma(b.price) + '원', rx + 6, ry + 42, PC.inkGold, false)
+      var b1x = rx + rw - 8 - 42 - 46
+      var b1h = inRect(vx, vy, b1x, ry + 38, 42, 16)
+      drawSellButton(g, font, b1x, ry + 38, 42, 16, '1개', b1h, busy)
+      pushClick(b1x, ry + 38, 42, 16, 'buy:' + b.base + ':1')
+      var b10x = b1x + 46
+      var b10h = inRect(vx, vy, b10x, ry + 38, 42, 16)
+      drawSellButton(g, font, b10x, ry + 38, 42, 16, '10개', b10h, busy)
+      pushClick(b10x, ry + 38, 42, 16, 'buy:' + b.base + ':10')
+    }
+
+    // 오른쪽 — 낚싯대 5단계
+    fillRect(g, 258, 38, 250, 216, PC.paperDk)
+    boxBorderP(g, 258, 38, 250, 216, PC.line)
+    fillRect(g, 259, 39, 248, 1, PC.paperHi)
+    drawStr(g, font, '낚싯대 (단계가 오를수록 잡기 쉬워져요)', 266, 45, PC.ink, false)
+    for (var j = 0; j < F.RODS.length; j++) {
+      var r = F.RODS[j]
+      var y2 = 60 + j * 38
+      var x2 = 264
+      var w2 = 238
+      fillRect(g, x2, y2, w2, 34, PC.card)
+      boxBorderP(g, x2, y2, w2, 34, PC.lineSoft)
+      drawFishIcon(g, r.id, x2 + 4, y2 + 5, 22)
+      drawStr(g, font, 'Lv.' + r.level + ' ' + r.name, x2 + 30, y2 + 3, PC.ink, false)
+      var ownN = shop.rods[r.level] || 0
+      var hasPrev = r.level >= 2 && (shop.rods[r.level - 1] || 0) > 0
+      var canUpg = ownN < 1 && hasPrev
+      var eff = '박스' + F.fmt2(r.boxMult) + '·충전' + F.fmt2(r.chargeMult) + '·입질' + F.fmt2(r.biteMult)
+      var bx = x2 + w2 - 6 - 48
+      drawScaledLeft(g, font, eff, x2 + 30, y2 + 15, 0.85, PC.inkSoft, bx - 6 - (x2 + 30))
+      if (ownN > 0) {
+        drawChipP(g, font, x2 + 30, y2 + 23, '보유 ' + ownN, PC.sage, PC.offwhite)
+      } else if (canUpg) {
+        drawStr(g, font, '업그레이드 ' + F.comma(r.upgradeCost) + '원', x2 + 30, y2 + 25, PC.inkGold, false)
+      } else {
+        drawStr(g, font, F.comma(r.price) + '원', x2 + 30, y2 + 25, PC.inkGold, false)
+      }
+      if (ownN < 1) {
+        var bh = inRect(vx, vy, bx, y2 + 9, 48, 16)
+        drawSellButton(g, font, bx, y2 + 9, 48, 16, canUpg ? '업그레이드' : '구매', bh, busy)
+        pushClick(bx, y2 + 9, 48, 16, canUpg ? ('upg:' + r.level) : ('buy:' + r.base + ':1'))
+      }
+    }
+
+    // 아래 — 잔액 · 메시지 · 닫기
+    if (shop.msg) {
+      var mcol = shop.msgKind === 'err' ? PC.red : PC.sageDeep
+      drawScaledLeft(g, font, shop.msg, 18, 260, 1.0, mcol, WIN_W - 36)
+    } else {
+      drawStr(g, font, '미끼는 보조손 또는 인벤토리에 있으면 입질 순간 자동으로 1개 사용됩니다.', 18, 260, PC.inkFaint, false)
+    }
+    var backX = 16
+    var backHov = inRect(vx, vy, backX, 276, 78, 20)
+    fillRect(g, backX, 276, 78, 20, backHov ? PC.cardHi : PC.card)
+    boxBorderP(g, backX, 276, 78, 20, backHov ? PC.sage : PC.line)
+    drawCentered(g, font, '← 메뉴로', backX + 39, 282, backHov ? PC.sageDeep : PC.inkSoft, false)
+    pushClick(backX, 276, 78, 20, 'back')
+    var clX = WIN_W - 16 - 56
+    var clHov = inRect(vx, vy, clX, 276, 56, 20)
+    fillRect(g, clX, 276, 56, 20, clHov ? PC.cardHi : PC.card)
+    boxBorderP(g, clX, 276, 56, 20, clHov ? PC.sage : PC.line)
+    drawCentered(g, font, '닫기', clX + 28, 282, clHov ? PC.sageDeep : PC.inkSoft, false)
+    pushClick(clX, 276, 56, 20, 'close')
+    if (shop.balance >= 0) {
+      drawCentered(g, font, '계좌 잔액: ' + F.comma(shop.balance) + '원', WIN_W / 2, 282, PC.inkGold, false)
+    }
+  }
+
+  function drawFishingScreen(g, font, sw, sh, mx, my) {
+    var clicks = []
+    function pushClick(x, y, w, h, action) { clicks.push({ x: x, y: y, w: w, h: h, action: action }) }
+    function inRect(px, py, x, y, w, h) { return px >= x && px < x + w && py >= y && py < y + h }
+    var L = winLayout(sw, sh)
+    var vx = (mx - L.ox) / L.k
+    var vy = (my - L.oy) / L.k
+    g.pose().pushPose()
+    g.pose().translate(L.ox, L.oy, 0)
+    g.pose().scale(L.k, L.k, 1)
+    try {
+      drawWindowFrame(g, font, clicks, vx, vy, inRect, pushClick)
+      if (mode === 'shop') drawShopBody(g, font, vx, vy, inRect, pushClick)
+      else if (mode === 'codex') drawCodexBody(g, font, vx, vy, inRect, pushClick)
+      else drawSellBody(g, font, vx, vy, inRect, pushClick)
+    } catch (eDraw) {
+      logOnce('screen_draw', eDraw)
+    } finally {
+      try { g.pose().popPose() } catch (ePop) {}
+    }
+    return clicks
+  }
+
+  function openFishingScreen(tab) {
     if (!mc || !mc.player) return false
     if (!McScreen) { logOnce('sell_noscreen', 'Screen 클래스를 읽지 못했습니다.'); return false }
+    mode = (tab === 'shop' || tab === 'codex') ? tab : 'sell'
     sell.rows = []
     sell.count = 0
     sell.total = 0
@@ -1187,20 +1559,30 @@
     sell.scroll = 0
     sell.busyUntil = 0
     sell.balance = -1
-    sendSellRequest()
+    shop.loaded = false
+    shop.msg = ''
+    shop.msgKind = ''
+    shop.balance = -1
+    shop.busyUntil = 0
+    codex.loaded = false
+    codex.msg = ''
+    codex.rows = []
+    if (mode === 'sell') sendSellRequest()
+    else if (mode === 'shop') sendShopRequest()
+    else sendCodexRequest()
     var scr = new JavaAdapter(McScreen, {
       init() { this.super$init() },
       renderBackground(g, mx, my, partialTick) {},
       render(g, mx, my, partialTick) {
         try { this.super$renderBackground(g, mx, my, partialTick) } catch (e0) {}
         var clicks = []
-        try { clicks = drawSellScreen(g, this.font, this.width, this.height, mx, my) } catch (e1) { logOnce('sell_render', e1) }
+        try { clicks = drawFishingScreen(g, this.font, this.width, this.height, mx, my) } catch (e1) { logOnce('screen_render', e1) }
         this.__sellClicks = clicks
       },
       mouseClicked(mx, my, button) {
         try { if (this.super$mouseClicked(mx, my, button)) return true } catch (eS) {}
         if (button !== 0) return false
-        var L = sellLayout(this.width, this.height)
+        var L = winLayout(this.width, this.height)
         var vx = (mx - L.ox) / L.k
         var vy = (my - L.oy) / L.k
         var cl = this.__sellClicks || []
@@ -1211,12 +1593,21 @@
           var act = String(a.action || '')
           if (act === 'close') { playUiClick(0.9); closeSellScreen(); return true }
           if (act === 'back') { playUiClick(0.9); backToMenu(); return true }
+          if (act.indexOf('tab:') === 0) { switchMode(act.substring(4)); return true }
           if (act === 'sellall') { doSellAll(); return true }
           if (act === 'scroll:-1') { sell.scroll = clampInt(sell.scroll - 1, 0, sellMaxScroll()); playUiClick(1.0); return true }
           if (act === 'scroll:1') { sell.scroll = clampInt(sell.scroll + 1, 0, sellMaxScroll()); playUiClick(1.0); return true }
           if (act.indexOf('sell:') === 0) {
-            var slot = parseInt(act.substring(5), 10)
-            doSellSlot(slot)
+            doSellSlot(parseInt(act.substring(5), 10))
+            return true
+          }
+          if (act.indexOf('buy:') === 0) {
+            var bp = act.split(':')
+            doShopBuy(bp[1], parseInt(bp[2], 10))
+            return true
+          }
+          if (act.indexOf('upg:') === 0) {
+            doShopUpgrade(parseInt(act.substring(4), 10))
             return true
           }
           return true
@@ -1224,6 +1615,7 @@
         return false
       },
       mouseScrolled(mx, my, scrollX, scrollY) {
+        if (mode !== 'sell') return false
         if (scrollY > 0) sell.scroll = clampInt(sell.scroll - 1, 0, sellMaxScroll())
         else if (scrollY < 0) sell.scroll = clampInt(sell.scroll + 1, 0, sellMaxScroll())
         return true
@@ -1234,7 +1626,7 @@
       },
       removed() { if (sell.screen === this) sell.screen = null },
       isPauseScreen() { return false }
-    }, Text.of('물고기 판매'))
+    }, Text.of('낚시'))
     sell.screen = scr
     try {
       mc.setScreen(scr)
@@ -1251,13 +1643,35 @@
     NetworkEvents.dataReceived('fishing:sell_state', function (event) {
       safe('pkt_sell_state', function () { onSellStatePacket(event) })
     })
-  } catch (eSellNet) { logOnce('sell_state_reg', eSellNet) }
+    NetworkEvents.dataReceived('fishing:shop_state', function (event) {
+      safe('pkt_shop_state', function () { onShopStatePacket(event) })
+    })
+    NetworkEvents.dataReceived('fishing:codex_state', function (event) {
+      safe('pkt_codex_state', function () { onCodexStatePacket(event) })
+    })
+    NetworkEvents.dataReceived('fishing:shop_open', function (event) {
+      safe('pkt_shop_open', function () {
+        if (sell.screen && mc.screen === sell.screen) switchMode('shop')
+        else openFishingScreen('shop')
+      })
+    })
+    NetworkEvents.dataReceived('fishing:codex_open', function (event) {
+      safe('pkt_codex_open', function () {
+        if (sell.screen && mc.screen === sell.screen) switchMode('codex')
+        else openFishingScreen('codex')
+      })
+    })
+  } catch (eScrNet) { logOnce('screen_net_reg', eScrNet) }
 
   // QA·메뉴 카드용 다리 (global 새 키 없이 기존 FishingCore.cli 속성만 채운다)
   try {
-    F.cli.openSell = function () { return openSellScreen() }
+    F.cli.openSell = function () { return openFishingScreen('sell') }
+    F.cli.openShop = function () { return openFishingScreen('shop') }
+    F.cli.openCodex = function () { return openFishingScreen('codex') }
     F.cli.closeSell = function () { closeSellScreen(); return true }
     F.cli.isSellOpen = function () { return !!(sell.screen && mc.screen === sell.screen) }
+    F.cli.mode = function () { return mode }
+    F.cli.switchMode = function (m) { switchMode(m); return mode }
     F.cli.sellState = function () {
       return {
         loaded: sell.loaded,
@@ -1271,9 +1685,18 @@
         busyUntil: sell.busyUntil
       }
     }
+    F.cli.shopState = function () {
+      return { loaded: shop.loaded, balance: shop.balance, rods: shop.rods, baits: shop.baits, msg: shop.msg, msgKind: shop.msgKind }
+    }
+    F.cli.codexState = function () {
+      return { loaded: codex.loaded, rows: codex.rows.slice(), discovered: codex.discovered, total: codex.total, completed: codex.completed }
+    }
+    F.cli.minigame = function () { return mg }
+    F.cli.setHold = function (h) { setHold(h); return mg ? mg.hold : null }
+    F.cli.result = function () { return result }
   } catch (eCli) {}
 
   try {
-    console.info(TAG + '클라 v1 준비 완료 — 타이밍 텐션 미니게임 오버레이 · 물고기 툴팁 · 물고기 판매 화면')
+    console.info(TAG + '클라 v2 준비 완료 — 원신식 장력 밀당 미니게임 · 미끼/낚싯대 툴팁 · 판매/도감/상점 창')
   } catch (eI) {}
 })()

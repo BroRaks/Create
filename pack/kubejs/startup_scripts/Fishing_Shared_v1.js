@@ -1,26 +1,30 @@
 // kubejs/startup_scripts/Fishing_Shared_v1.js
-// 🎣 커스텀 낚시 — 물고기 22종 · 5등급 · 랜덤 크기/무게 · 타이밍 텐션 미니게임 공용 표 (v1 · 2026-12-25 22종·새 확률)
+// 🎣 커스텀 낚시 — 물고기 22종 · 5등급 · 랜덤 크기/무게 · 원신식 좌우 장력 밀당 미니게임 · 미끼 3종 · 낚싯대 5단계 공용 표
+//    (v2 · 2026-12-25 대개편 — 장력 밀당 · 바다/강 전용 · 비 부스트 · 미끼 · 낚싯대 · 서버 신기록)
 //
 // ── 무엇 ─────────────────────────────────────────────────────────
 //   · 낚시로 잡히는 커스텀 물고기 22종(일반 5 · 고급 6 · 희귀 5 · 전설 4 · 신화 2)의 단일 표다.
-//     v5에서 황새치(fish_swordfish · 전설 · 바다)와 상어(fish_shark · 신화 · 바다)가 정식 등급으로 편입됐다.
 //   · 등급 확률: 일반 70% · 고급 25% · 희귀 3.5% · 전설 1.3% · 신화 0.2% (weight 합 100.0)
-//     (행운의 바다 인챈트 Luck of the Sea 레벨만큼 고등급 확률을 조금 올린다)
-//   · 어종마다 고유 크기(cm)·무게(kg) 범위와 기본 판매가·서식 힌트(민물/바다/전역/밤/비)가 있다.
-//   · 크기/무게는 거듭제곱 치우침(SKEW 1.6)이라 대부분 작게, 가끔 아주 크게 나온다.
-//   · 대어/월척 판정: sizeRatio·weightRatio 중 큰 값이 TIER_BIG(0.878) 이상 = 대어(상위 15%),
-//     TIER_WHALE(0.976) 이상 = 월척(상위 3%) — 값은 20만 회 시뮬레이션으로 맞췄다.
-//   · 판매가 = 기본가 × 등급계수 × (0.62 + 0.38 × 크기·무게 평균 비율)
-//     → 일반 150~400 · 고급 500~1,200 · 희귀 1,800~4,500 · 전설 10,000~25,000 · 신화 60,000~120,000원 안.
-//   · 타이밍 미니게임: 서버·클라가 같은 markerPos(round, elapsedMs) 식으로 마커 위치를 계산한다.
-//     서버는 패킷 도착 시각(서버 시계)으로만 판정하고, 클라이언트가 보낸 결과 문자열은 믿지 않는다.
-//   · 아이템 등록: kubejs:fish_<base> 22종 (maxStackSize 1) · 텍스처/모델은 assets/kubejs/.../fish_*.png
+//     · 행운의 바다(luck_of_the_sea) 레벨만큼 고등급 확률을 조금 올린다.
+//     · 비/천둥이 올 때는 희귀~신화 가중치가 살짝 오른다(RAIN_GRADE_MULT).
+//     · 미끼(지렁이·새우·황금 떡밥)마다 등급 가중치·입질 시간·장력 보정이 다르다.
+//   · 서식: 바다(ocean 계열 바이옴)에서는 habitat 'sea'/'any', 강(river 계열)에서는 'fresh'/'night'/'rain'/'any'만 나온다.
+//     바다도 강도 아니면 서버가 물고기를 아예 잡히지 않게 막는다(waterKindOf).
+//   · 원신식 좌우 장력 밀당 미니게임:
+//     가로 막대에서 클릭(또는 Space)을 꾹 누르면 커서가 오른쪽으로, 떼면 왼쪽으로 움직인다.
+//     물고기가 좌우로 휘젓는 초록 유효 박스 안에 커서를 유지하면 진행도가 차고, 벗어나면 빠르게 줄어든다.
+//     박스 폭(%)은 등급이 오를수록 좁아진다: 일반 26 · 고급 20 · 희귀 15 · 전설 10 · 신화 6.8.
+//     서버·클라이언트가 같은 zoneAt/stepTension 식으로 계산하고, 서버는 클라이언트가 보낸 '누름/뗌(hold)'만 받아
+//     서버 틱에서 직접 시뮬레이션한다(진행도·성공을 클라이언트가 보내지 않는다).
+//   · 낚싯대 5단계(나무→대나무→청동→심해→용왕): 유효 박스 폭 완화 · 진행도 충전 상승 · 입질 대기 단축.
+//   · 아이템 등록: kubejs:fish_<base> 22종(maxStack 1) · kubejs:bait_* 3종 · kubejs:rod_* 5종
+//     텍스처/모델은 assets/kubejs/.../{fish,bait,rod}_*.png · .json
 //   · 3D 표시(raks_mobs): 손에 들면 fish_size(cm) 실제 크기 비례 3D 모델, 우클릭 자랑은 양손 번쩍 6초.
 //
 //   ※ startup 파일이라 바꾸면 게임을 "재시작"해야 적용됩니다.
 //   Rhino 규칙: var 만 · 화살표 함수/템플릿 금지.
 global.FishingCore = (function () {
-  var VERSION = 1
+  var VERSION = 2
   var SKEW = 1.6
   var TIER_BIG = 0.878
   var TIER_WHALE = 0.976
@@ -28,53 +32,134 @@ global.FishingCore = (function () {
   var TIER_LABEL = { normal: '일반', big: '대어', whale: '월척' }
   var TIER_COLOR = { normal: '§7', big: '§a', whale: '§6§l' }
   var TIER_PCT = { normal: '', big: '상위 15%', whale: '상위 3%' }
-  var HABITAT_LABEL = { fresh: '민물', sea: '바다', any: '전역', night: '밤 · 민물', rain: '비 · 전역' }
+  var HABITAT_LABEL = { fresh: '민물', sea: '바다', any: '전역', night: '밤 · 민물', rain: '비 · 민물' }
   var GRADE_TAG = { common: '§f', uncommon: '§a', rare: '§b', legendary: '§6', mythic: '§d§l' }
 
+  // ── 상수 ────────────────────────────────────────────────────────
+  var FISHING = {
+    castWaitMinMs: 5200,        // 커스텀 낚싯대 기본 입질 대기 최소(ms)
+    castWaitMaxMs: 11200,       // 최대(ms)
+    castWaitFloorMs: 1800,      // 보정이 아무리 좋아도 이보다 빠르진 않음
+    rainBiteMult: 0.88,         // 비/천둥: 입질 대기 12% 단축
+    rainGradeMult: { common: 1.0, uncommon: 1.06, rare: 1.45, legendary: 1.40, mythic: 1.35 },
+    moveLimitCast: 24,          // 캐스팅 위치에서 이만큼 멀어지면 취소(블록)
+    firstBonus: { common: 300, uncommon: 800, rare: 3000, legendary: 15000, mythic: 50000 },
+    completeMoney: 100000,      // 22종 전종 완성 보너스
+    completeGoldenBait: 5,      // 22종 전종 완성 시 황금 떡밥
+    completeTitle: '낚시왕',    // 22종 전종 완성 칭호
+    contestMs: 1800000,         // 낚시대회 30분
+    contestRankPrize: [
+      { money: 300000, golden: 10, label: '1위' },
+      { money: 150000, golden: 5, label: '2위' },
+      { money: 75000, golden: 3, label: '3위' }
+    ],
+    contestModes: { weight: '총합 무게', size: '단일 최대 크기' }
+  }
+
   // ── 5등급 ───────────────────────────────────────────────────────
-  //   diff: 타이밍 미니게임 난이도
-  //     rounds      맞춰 눌러야 하는 횟수
-  //     period      마커가 좌→우→좌 한 바퀴 도는 시간(ms) — 작을수록 빠름
-  //     zoneHalf    성공 구간(초록) 반폭 (0~1, 막대 전체 기준)
-  //     perfectHalf 완벽 구간(금빛) 반폭
-  //     timeLimit   한 라운드 제한 시간(ms) — 넘기면 도망
-  //     wobble      변칙 흔들림 진폭 (전설·신화는 궤도가 흔들림)
-  //     wobbleFreq  변칙 흔들림 주기
+  //   tension: 원신식 좌우 장력 밀당 파라미터
+  //     half        유효 박스 반폭(0~1) → 박스 폭 = half*2 (일반 26% · 고급 20% · 희귀 15% · 전설 10% · 신화 6.8%)
+  //     zoneRate    박스가 막대를 한 방향으로 훑는 기본 속도(주기/초)
+  //     swingAmp    속도 흔들림 진폭(g 안에서 sin 항) — 클수록 가속·감속이 심하다
+  //     swingFreq   흔들림 각주파수(rad/s)
+  //     burstAmp    급가속·역주행 페이크 진폭 (g 안 두 번째 sin 항 — 도함수가 음수면 잠깐 반대로 간다)
+  //     burstFreq   급가속 각주파수(rad/s)
+  //     cursorV     커서 최고 속도(막대 비율/초)
+  //     cursorAccel 커서 가속(1/초)
+  //     chargeRate  박스 안일 때 진행도 증가(/초)
+  //     decayRate   박스 밖일 때 진행도 감소(/초)
+  //     timeLimit   제한 시간(ms)
   var GRADES = [
     {
       id: 'common', name: '일반', weight: 70, mult: 1.0, rarity: 'common', color: '§f', hex: (0xFFF4F1EA | 0),
       priceMin: 150, priceMax: 400,
-      hint: '평범한 입질이다. 차분히 맞춰 보자.',
-      diff: { rounds: 3, period: 1500, zoneHalf: 0.16, perfectHalf: 0.085, timeLimit: 2600, wobble: 0, wobbleFreq: 0 }
+      hint: '평범한 입질이다. 차분히 박스 안에 커서를 두자.',
+      tension: { half: 0.130, zoneRate: 0.13, swingAmp: 0.030, swingFreq: 1.80, burstAmp: 0, burstFreq: 0, cursorV: 0.50, cursorAccel: 12, chargeRate: 0.34, decayRate: 0.38, timeLimit: 32000 }
     },
     {
       id: 'uncommon', name: '고급', weight: 25, mult: 1.15, rarity: 'uncommon', color: '§a', hex: (0xFF8CE99A | 0),
       priceMin: 500, priceMax: 1200,
-      hint: '제법 묵직한 한 마리! 타이밍을 노려라.',
-      diff: { rounds: 3, period: 1350, zoneHalf: 0.14, perfectHalf: 0.072, timeLimit: 2300, wobble: 0.02, wobbleFreq: 2 }
+      hint: '제법 묵직한 한 마리! 박스가 조금 빠르게 흔들린다.',
+      tension: { half: 0.100, zoneRate: 0.16, swingAmp: 0.040, swingFreq: 2.20, burstAmp: 0, burstFreq: 0, cursorV: 0.56, cursorAccel: 14, chargeRate: 0.32, decayRate: 0.48, timeLimit: 30000 }
     },
     {
       id: 'rare', name: '희귀', weight: 3.5, mult: 1.35, rarity: 'rare', color: '§b', hex: (0xFF74D6F2 | 0),
       priceMin: 1800, priceMax: 4500,
-      hint: '희귀한 기운이 느껴진다! 놓치지 마라.',
-      diff: { rounds: 4, period: 1150, zoneHalf: 0.115, perfectHalf: 0.058, timeLimit: 2000, wobble: 0.05, wobbleFreq: 2 }
+      hint: '희귀한 기운이 느껴진다! 박스가 가속하며 방향을 바꾼다.',
+      tension: { half: 0.075, zoneRate: 0.15, swingAmp: 0.050, swingFreq: 2.40, burstAmp: 0.014, burstFreq: 4.2, cursorV: 0.64, cursorAccel: 17, chargeRate: 0.30, decayRate: 0.62, timeLimit: 28000 }
     },
     {
       id: 'legendary', name: '전설', weight: 1.3, mult: 1.7, rarity: 'epic', color: '§6', hex: (0xFFFFD257 | 0),
       priceMin: 10000, priceMax: 25000,
-      hint: '전설급 입질!! 손끝에 힘을 빼고 집중!',
-      diff: { rounds: 4, period: 980, zoneHalf: 0.095, perfectHalf: 0.048, timeLimit: 1750, wobble: 0.10, wobbleFreq: 3 }
+      hint: '전설급 입질!! 급발진과 짧은 역주행 페이크를 조심하라!',
+      tension: { half: 0.050, zoneRate: 0.12, swingAmp: 0.040, swingFreq: 2.60, burstAmp: 0.018, burstFreq: 5.2, cursorV: 0.68, cursorAccel: 19, chargeRate: 0.28, decayRate: 0.78, timeLimit: 26000 }
     },
     {
       id: 'mythic', name: '신화', weight: 0.2, mult: 2.2, rarity: 'epic', color: '§d', hex: (0xFFF2A6FF | 0),
       priceMin: 60000, priceMax: 120000,
-      hint: '신화급 입질!! 용왕의 기운이 물 위로 번진다!',
-      diff: { rounds: 5, period: 820, zoneHalf: 0.075, perfectHalf: 0.038, timeLimit: 1500, wobble: 0.14, wobbleFreq: 4 }
+      hint: '신화급 입질!! 바늘구멍 같은 박스 — 빠른 꺾기와 급가속을 버텨라!',
+      tension: { half: 0.034, zoneRate: 0.13, swingAmp: 0.035, swingFreq: 3.20, burstAmp: 0.015, burstFreq: 6.2, cursorV: 0.76, cursorAccel: 24, chargeRate: 0.27, decayRate: 0.86, timeLimit: 24000 }
     }
   ]
   var GRADE_BY_ID = {}
   var gi
   for (gi = 0; gi < GRADES.length; gi++) GRADE_BY_ID[GRADES[gi].id] = GRADES[gi]
+
+  // ── 미끼 3종 ────────────────────────────────────────────────────
+  //   effects:
+  //     biteMult   입질 대기 시간 배율(작을수록 빠름)
+  //     boxMult    유효 박스 폭 배율(클수록 넓음)
+  //     chargeMult 진행도 충전 배율
+  //     gradeMult  등급 가중치 배율
+  //     sizeBias   크기·무게 치우침(SKEW) 배율(작을수록 크게 나옴 → 대어·월척 확률↑)
+  var BAITS = [
+    {
+      base: 'bait_worm', id: 'kubejs:bait_worm', name: '지렁이 미끼', tier: 1, price: 350, stack: 64, color: '§a',
+      desc: '꿈틀거리는 지렁이. 입질이 빨라지고 박스가 살짝 넓어지며 일반·고급이 잘 물린다.',
+      summary: '입질 -10% · 박스 +5% · 일반/고급↑',
+      effects: { biteMult: 0.90, boxMult: 1.05, chargeMult: 1.04, gradeMult: { common: 1.15, uncommon: 1.10, rare: 1.0, legendary: 1.0, mythic: 1.0 }, sizeBias: 1.0 }
+    },
+    {
+      base: 'bait_shrimp', id: 'kubejs:bait_shrimp', name: '새우 미끼', tier: 2, price: 1500, stack: 64, color: '§b',
+      desc: '탱탱한 새우. 희귀 이상 어종이 잘 물리고 입질이 빨라진다.',
+      summary: '입질 -15% · 희귀 1.65× · 전설 1.25×',
+      effects: { biteMult: 0.85, boxMult: 1.03, chargeMult: 1.02, gradeMult: { common: 0.80, uncommon: 0.90, rare: 1.65, legendary: 1.25, mythic: 1.15 }, sizeBias: 1.0 }
+    },
+    {
+      base: 'bait_golden', id: 'kubejs:bait_golden', name: '황금 떡밥', tier: 3, price: 9000, stack: 16, color: '§6',
+      desc: '용왕의 가루를 섞은 떡밥. 전설·신화와 대어·월척 확률이 크게 오른다.',
+      summary: '입질 -22% · 전설/신화 1.9× · 대어·월척↑',
+      effects: { biteMult: 0.78, boxMult: 1.05, chargeMult: 1.05, gradeMult: { common: 0.55, uncommon: 0.75, rare: 1.30, legendary: 1.90, mythic: 1.90 }, sizeBias: 0.62 }
+    }
+  ]
+  var BAIT_BY_BASE = {}
+  var BAIT_BY_ID = {}
+  var bi
+  for (bi = 0; bi < BAITS.length; bi++) {
+    BAIT_BY_BASE[BAITS[bi].base] = BAITS[bi]
+    BAIT_BY_ID[BAITS[bi].id] = BAITS[bi]
+  }
+
+  // ── 커스텀 낚싯대 5단계 ─────────────────────────────────────────
+  //   boxMult·chargeMult·biteMult 보정이 실제 장력 미니게임·입질 대기에 그대로 들어간다.
+  //   price = 상점 단품 구매가 · upgradeCost = 이전 단계 낚싯대를 소모하고 올릴 때 비용
+  var RODS = [
+    { level: 1, base: 'rod_wood', id: 'kubejs:rod_wood', name: '나무 낚싯대', price: 3000, upgradeCost: 0, boxMult: 1.00, chargeMult: 1.00, biteMult: 1.00, color: '§f', desc: '초보 어부의 첫 낚싯대. 기본 성능.' },
+    { level: 2, base: 'rod_bamboo', id: 'kubejs:rod_bamboo', name: '대나무 낚싯대', price: 10000, upgradeCost: 6000, boxMult: 1.03, chargeMult: 1.06, biteMult: 0.93, color: '§a', desc: '가볍고 탄탄한 대나무 낚싯대. 박스 +3% · 충전 +6% · 입질 -7%.' },
+    { level: 3, base: 'rod_bronze', id: 'kubejs:rod_bronze', name: '청동 낚싯대', price: 30000, upgradeCost: 18000, boxMult: 1.06, chargeMult: 1.12, biteMult: 0.86, color: '§b', desc: '청동 릴이 달린 낚싯대. 박스 +6% · 충전 +12% · 입질 -14%.' },
+    { level: 4, base: 'rod_deepsea', id: 'kubejs:rod_deepsea', name: '심해 낚싯대', price: 90000, upgradeCost: 60000, boxMult: 1.09, chargeMult: 1.18, biteMult: 0.79, color: '§5', desc: '심해의 압력을 버티는 낚싯대. 박스 +9% · 충전 +18% · 입질 -21%.' },
+    { level: 5, base: 'rod_dragon', id: 'kubejs:rod_dragon', name: '용왕 낚싯대', price: 260000, upgradeCost: 160000, boxMult: 1.12, chargeMult: 1.24, biteMult: 0.72, color: '§6', desc: '용왕의 비늘을 벼린 최고급 낚싯대. 박스 +12% · 충전 +24% · 입질 -28%.' }
+  ]
+  var ROD_BY_BASE = {}
+  var ROD_BY_ID = {}
+  var ROD_BY_LEVEL = {}
+  var ri
+  for (ri = 0; ri < RODS.length; ri++) {
+    ROD_BY_BASE[RODS[ri].base] = RODS[ri]
+    ROD_BY_ID[RODS[ri].id] = RODS[ri]
+    ROD_BY_LEVEL[RODS[ri].level] = RODS[ri]
+  }
+  var DEFAULT_ROD = { level: 0, base: 'fishing_rod', id: 'minecraft:fishing_rod', name: '기본 낚싯대', price: 0, upgradeCost: 0, boxMult: 1.0, chargeMult: 1.0, biteMult: 1.0, color: '§7', desc: '바닐라 낚싯대.' }
 
   // ── 물고기 22종 ─────────────────────────────────────────────────
   //   basePrice × 등급.mult 이 그 어종의 최대 판매가(크기·무게 100%일 때)가 되도록 맞췄다.
@@ -99,12 +184,12 @@ global.FishingCore = (function () {
     { base: 'fish_eel', id: 'kubejs:fish_eel', name: '장어', en: 'Eel', grade: 'rare', habitat: 'night', sizeMin: 30.0, sizeMax: 130.0, weightMin: 0.4, weightMax: 8.5, basePrice: 2815, desc: '밤이 되면 민물 바닥에서 꿈틀대는 장어.' },
     { base: 'fish_flatfish', id: 'kubejs:fish_flatfish', name: '광어', en: 'Flatfish', grade: 'rare', habitat: 'sea', sizeMin: 25.0, sizeMax: 100.0, weightMin: 0.8, weightMax: 12.0, basePrice: 2593, desc: '모래 바닥에 납작 엎드리는 바다 광어.' },
     // 전설 (1.3%)
-    { base: 'fish_golden_carp', id: 'kubejs:fish_golden_carp', name: '황금 잉어', en: 'Golden Carp', grade: 'legendary', habitat: 'rain', sizeMin: 40.0, sizeMax: 110.0, weightMin: 2.0, weightMax: 18.0, basePrice: 10000, desc: '비 오는 날에만 모습을 드러내는 황금빛 잉어.' },
+    { base: 'fish_golden_carp', id: 'kubejs:fish_golden_carp', name: '황금 잉어', en: 'Golden Carp', grade: 'legendary', habitat: 'rain', sizeMin: 40.0, sizeMax: 110.0, weightMin: 2.0, weightMax: 18.0, basePrice: 10000, desc: '비 오는 날 강에서만 모습을 드러내는 황금빛 잉어.' },
     { base: 'fish_marlin', id: 'kubejs:fish_marlin', name: '청새치', en: 'Blue Marlin', grade: 'legendary', habitat: 'sea', sizeMin: 120.0, sizeMax: 320.0, weightMin: 30.0, weightMax: 260.0, basePrice: 14706, desc: '긴 창처럼 뻗은 주둥이의 대양 사냥꾼.' },
     { base: 'fish_anglerfish', id: 'kubejs:fish_anglerfish', name: '심해 아귀', en: 'Anglerfish', grade: 'legendary', habitat: 'sea', sizeMin: 35.0, sizeMax: 120.0, weightMin: 3.0, weightMax: 25.0, basePrice: 12353, desc: '어둠 속에서 미끼를 반짝이는 심해의 괴어.' },
     { base: 'fish_swordfish', id: 'kubejs:fish_swordfish', name: '황새치', en: 'Swordfish', grade: 'legendary', habitat: 'sea', sizeMin: 120.0, sizeMax: 350.0, weightMin: 30.0, weightMax: 300.0, basePrice: 14706, desc: '긴 창처럼 길게 뻗은 주둥이로 먹이를 베는 대양의 검객. 최대 4.5m·500kg 넘게 자란다.' },
     // 신화 (0.2%)
-    { base: 'fish_dragon_carp', id: 'kubejs:fish_dragon_carp', name: '용왕의 비단잉어', en: 'Dragon King Silk Carp', grade: 'mythic', habitat: 'any', sizeMin: 80.0, sizeMax: 245.8, weightMin: 12.0, weightMax: 180.5, basePrice: 50000, desc: '용왕이 수놓은 비늘을 입었다는 전설의 신화 어종.' },
+    { base: 'fish_dragon_carp', id: 'kubejs:fish_dragon_carp', name: '용왕의 비단잉어', en: 'Dragon King Silk Carp', grade: 'mythic', habitat: 'any', sizeMin: 80.0, sizeMax: 245.8, weightMin: 12.0, weightMax: 180.5, basePrice: 50000, desc: '용왕이 수놓은 비늘을 입었다는 전설의 신화 어종. 바다와 강 모두에 출현한다.' },
     { base: 'fish_shark', id: 'kubejs:fish_shark', name: '상어', en: 'Shark', grade: 'mythic', habitat: 'sea', sizeMin: 150.0, sizeMax: 450.0, weightMin: 50.0, weightMax: 900.0, basePrice: 54545, desc: '등지느러미를 세우고 바다를 지배하는 최상위 포식자. 성체는 4m·900kg을 훌쩍 넘긴다.' }
   ]
   var FISH_BY_ID = {}
@@ -115,12 +200,16 @@ global.FishingCore = (function () {
     FISH_BY_BASE[FISH[fi].base] = FISH[fi]
   }
 
-  var MINIGAME = {
-    introMs: 240,          // 라운드 시작 전 준비 시간(클라·서버 공통)
-    latencyTolMs: 75,      // 서버 판정 지연 보정(도착 시각 ±75ms 표본)
-    maxStrikes: 3,         // 헛탭 3번이면 실패
-    tapCooldownMs: 220,    // 탭 연타 방지(클라·서버 공통)
-    timeoutGraceMs: 300    // 서버 틱 타임아웃 여유
+  // ── 장력 밀당 미니게임 상수 ──────────────────────────────────────
+  var TENSION = {
+    introMs: 320,          // 라운드 시작 전 준비 시간(클라·서버 공통)
+    startProgress: 0.30,   // 시작 진행도(0~1) — 잠깐 벗어나도 바로 끝나지 않는 완충
+    winAt: 1.0,
+    loseAt: 0.0,
+    substepMs: 25,         // 서버·클라 공통 물리 적분 간격
+    stateIntervalMs: 100,  // 서버가 권위 상태를 내려 주는 주기
+    cursorStart: 0.5,
+    zoneMargin: 0.035      // 박스가 막대 끝에 닿지 않게 두는 여백
   }
 
   function clamp(v, lo, hi) {
@@ -152,6 +241,23 @@ global.FishingCore = (function () {
     if (b.indexOf('kubejs:') === 0) b = b.substring(7)
     return FISH_BY_BASE[b] || null
   }
+  function baitOf(itemId) { return BAIT_BY_ID[normId(itemId)] || null }
+  function baitByBase(base) {
+    var b = String(base || '')
+    if (b.indexOf('kubejs:') === 0) b = b.substring(7)
+    return BAIT_BY_BASE[b] || null
+  }
+  function rodOf(itemId) {
+    var id = normId(itemId)
+    if (ROD_BY_ID[id]) return ROD_BY_ID[id]
+    if (id === 'minecraft:fishing_rod') return DEFAULT_ROD
+    return null
+  }
+  function rodByLevel(lv) {
+    var n = Math.floor(Number(lv) || 0)
+    if (n <= 0) return DEFAULT_ROD
+    return ROD_BY_LEVEL[n] || null
+  }
   function allIds() {
     var out = []
     for (var i = 0; i < FISH.length; i++) out.push(FISH[i].id)
@@ -163,11 +269,24 @@ global.FishingCore = (function () {
     return out
   }
 
+  // ── 바이옴 → 물 종류 ────────────────────────────────────────────
+  //   'sea' = ocean 계열(ocean·deep_ocean·warm/lukewarm/cold/frozen_ocean 등)
+  //   'river' = river 계열(river·frozen_river)
+  //   그 외(연못·호수·늪·해변·평원…)는 '' → 물고기를 잡을 수 없다.
+  function waterKindOf(biomeId) {
+    var s = String(biomeId || '').toLowerCase()
+    if (!s) return ''
+    if (s.indexOf('ocean') >= 0) return 'sea'
+    if (s.indexOf('river') >= 0) return 'river'
+    return ''
+  }
+
   // ── 등급 추첨 ───────────────────────────────────────────────────
-  //   luck = 행운의 바다 인챈트 레벨(0~3). 고등급 쪽 가중치를 조금 올린다.
-  //   v5부터 weight가 소수(희귀 3.5 · 전설 1.3 · 신화 0.2)라 하한을 1로 두면 신화가 0.2→1(약 1%)로
-  //   뻥튀기된다 → 하한은 0보다 큰 아주 작은 값(0.0001)으로만 막는다. luck=0 이면 표의 weight 합이 정확히 100.0.
-  function gradeWeights(luck) {
+  //   luck = 행운의 바다 인챗트 레벨(0~3)
+  //   rain = 비/천둥이면 true → 희귀~신화 가중치 살짝 상승
+  //   baitGradeMult = 미끼의 등급 가중치 배율(없으면 1)
+  //   weight 하한은 0보다 큰 아주 작은 값(0.0001)으로만 막는다. luck=0·비 아님·미끼 없음이면 표 weight 합이 정확히 100.0.
+  function gradeWeights(luck, rain, baitGradeMult) {
     var L = clamp(Math.floor(Number(luck) || 0), 0, 3)
     var out = []
     for (var i = 0; i < GRADES.length; i++) {
@@ -179,14 +298,16 @@ global.FishingCore = (function () {
       else if (g.id === 'rare') w = w + 1.5 * L
       else if (g.id === 'legendary') w = w + 0.7 * L
       else if (g.id === 'mythic') w = w + 0.15 * L
+      if (rain && FISHING.rainGradeMult[g.id]) w = w * FISHING.rainGradeMult[g.id]
+      if (baitGradeMult && baitGradeMult[g.id] !== undefined) w = w * Number(baitGradeMult[g.id])
       if (!(w > 0)) w = 0.0001
       out.push({ id: g.id, weight: w })
     }
     return out
   }
   //   roll: 0 이상 1 미만
-  function pickGrade(roll, luck) {
-    var ws = gradeWeights(luck)
+  function pickGrade(roll, luck, rain, baitGradeMult) {
+    var ws = gradeWeights(luck, rain, baitGradeMult)
     var total = 0
     var i
     for (i = 0; i < ws.length; i++) total += ws[i].weight
@@ -199,17 +320,20 @@ global.FishingCore = (function () {
     return gradeOf(ws[ws.length - 1].id)
   }
 
-  // ── 어종 추첨 (서식 가중치) ─────────────────────────────────────
-  //   ctx = { habitat: 'fresh' | 'sea', night: true/false, rain: true/false }
+  // ── 어종 추첨 (바다/강 분리) ─────────────────────────────────────
+  //   ctx = { habitat: 'sea' | 'fresh', night: true/false, rain: true/false }
+  //   바다  : habitat 'sea' 와 'any'(용왕의 비단잉어)만
+  //   강    : habitat 'fresh' · 'night'(장어, 밤 2배) · 'rain'(황금 잉어, 비 2배) · 'any'
   function habitatWeight(habitat, ctx) {
     var where = (ctx && String(ctx.habitat) === 'sea') ? 'sea' : 'fresh'
     var night = !!(ctx && ctx.night)
     var rain = !!(ctx && ctx.rain)
-    if (habitat === 'fresh') return where === 'fresh' ? 1.5 : 0.35
-    if (habitat === 'sea') return where === 'sea' ? 1.5 : 0.35
-    if (habitat === 'night') return night ? 2.0 : 0.25
+    if (habitat === 'any') return 0.6
+    if (where === 'sea') return habitat === 'sea' ? 1.5 : 0
+    if (habitat === 'fresh') return 1.5
+    if (habitat === 'night') return night ? 2.0 : 0.30
     if (habitat === 'rain') return rain ? 2.0 : 0.25
-    return 1
+    return 0
   }
   //   roll: 0 이상 1 미만
   function pickFish(gradeId, ctx, roll) {
@@ -222,6 +346,10 @@ global.FishingCore = (function () {
       var w = habitatWeight(list[i].habitat, ctx)
       ws.push(w)
       total += w
+    }
+    if (!(total > 0)) {
+      // 이 물 종류에 나올 어종이 없는 등급(예: 바다의 전설 황금 잉어 자리) → 못 뽑음
+      return null
     }
     var r = clamp01(roll) * total
     var acc = 0
@@ -260,9 +388,13 @@ global.FishingCore = (function () {
     return p
   }
   //   uSize, uWeight: 0 이상 1 미만 난수. perfect=true 면 크기·무게 +15%(어종 최대에서 잘림)
-  function rollCatch(fish, uSize, uWeight, perfect) {
-    var sr = Math.pow(clamp01(uSize), SKEW)
-    var wr = Math.pow(clamp01(uWeight), SKEW)
+  //   sizeBias: 치우침 배율(기본 1). 황금 떡밥은 0.72 → 거듭제곱 지수가 낮아져 큰 개체가 자주 나온다.
+  function rollCatch(fish, uSize, uWeight, perfect, sizeBias) {
+    var bias = Number(sizeBias)
+    if (!(bias > 0)) bias = 1
+    var exp = SKEW * bias
+    var sr = Math.pow(clamp01(uSize), exp)
+    var wr = Math.pow(clamp01(uWeight), exp)
     var sizeCm = round1(Number(fish.sizeMin) + (Number(fish.sizeMax) - Number(fish.sizeMin)) * sr)
     var weightKg = round2(Number(fish.weightMin) + (Number(fish.weightMax) - Number(fish.weightMin)) * wr)
     if (perfect) {
@@ -309,9 +441,14 @@ global.FishingCore = (function () {
     }
     return (num < 0 ? '-' : '') + out
   }
+  function fmtTime(ms) {
+    var t = Math.max(0, Math.floor(Number(ms) / 1000))
+    var m = Math.floor(t / 60)
+    var s = t % 60
+    return String(m) + ':' + (s < 10 ? '0' : '') + String(s)
+  }
   function itemName(fish, tierId) {
     if (!fish) return ''
-    var g = gradeOf(fish.grade)
     var s = (GRADE_TAG[fish.grade] || '§f') + fish.name
     if (tierId === 'big') s += ' §a[대어]'
     else if (tierId === 'whale') s += ' §6§l[월척]'
@@ -323,7 +460,7 @@ global.FishingCore = (function () {
     var pct = TIER_PCT[t]
     return TIER_COLOR[t] + '[' + TIER_LABEL[t] + ']' + (pct ? ' §7(' + pct + ')' : '')
   }
-  //   data = { sizeCm, weightKg, tier, price, perfect, record }
+  //   data = { sizeCm, weightKg, tier, price, perfect, record, first, serverRecord }
   function tooltipLines(fish, data) {
     var out = []
     if (!fish) return out
@@ -345,78 +482,142 @@ global.FishingCore = (function () {
       out.push('§8낚시로 잡으면 크기·무게·판매가가 무작위로 정해져요.')
     }
     out.push('§8' + fish.desc)
-    out.push('§8/물고기판매 · /물고기판매 전체 · /물고기도감')
+    out.push('§8/물고기판매 · /물고기도감 · /낚시상점')
+    return out
+  }
+  function baitTooltipLines(bait, count) {
+    var out = []
+    if (!bait) return out
+    out.push('§7효과: §f' + bait.summary)
+    out.push('§7입질 대기 §f×' + fmt2(bait.effects.biteMult) + ' §8· §7박스 폭 §f×' + fmt2(bait.effects.boxMult) + ' §8· §7충전 §f×' + fmt2(bait.effects.chargeMult))
+    if (bait.effects.sizeBias < 1) out.push('§7대어·월척 확률 §6↑')
+    out.push('§8보조손 또는 인벤토리에 있으면 입질 순간 자동으로 1개 사용됩니다.')
+    if (count !== undefined && count !== null && isFinite(Number(count))) out.push('§8보유: §f' + Math.floor(Number(count)) + '개')
+    out.push('§8' + bait.desc)
+    return out
+  }
+  function rodTooltipLines(rod) {
+    var out = []
+    if (!rod) return out
+    if (rod.level > 0) out.push('§7커스텀 낚싯대 §fLv.' + rod.level + ' §8/ §f' + rod.name)
+    out.push('§7장력 박스 폭 §f×' + fmt2(rod.boxMult) + ' §8· §7진행도 충전 §f×' + fmt2(rod.chargeMult) + ' §8· §7입질 대기 §f×' + fmt2(rod.biteMult))
+    if (rod.level > 0) out.push('§8우클릭으로 미끼를 던지고, 입질이 오면 클릭 꾹/떼기로 장력 박스 안에 커서를 유지하세요.')
+    out.push('§8' + rod.desc)
     return out
   }
 
-  // ── 타이밍 미니게임 공식 (서버·클라 공용) ─────────────────────────
-  function difficultyOf(gradeId) {
+  // ── 원신식 좌우 장력 밀당 물리 (서버·클라 공용) ────────────────────
+  function tensionOf(gradeId) {
     var g = gradeOf(gradeId)
-    return g ? g.diff : GRADES[0].diff
+    return g ? g.tension : GRADES[0].tension
+  }
+  function tensionBoxPct(gradeId) {
+    return round1(tensionOf(gradeId).half * 2 * 100)
   }
   //   rng: 0 이상 1 미만 난수를 주는 함수
-  function makeRound(gradeId, rng, index) {
-    var d = difficultyOf(gradeId)
+  function makeTensionRound(gradeId, rng) {
+    var d = tensionOf(gradeId)
     var r1 = Number(rng()) || 0
     var r2 = Number(rng()) || 0
     var r3 = Number(rng()) || 0
-    var half = Number(d.zoneHalf)
-    var margin = half + 0.04
-    var center = margin + clamp01(r1) * (1 - margin * 2)
-    var period = Math.round(Number(d.period) * (0.92 + clamp01(r2) * 0.16))
-    var phase = round3(clamp01(r3) * 6.2831853)
+    var half = Number(d.half)
+    var lo = half + TENSION.zoneMargin
+    var hi = 1 - half - TENSION.zoneMargin
     return {
-      center: round3(center),
       half: half,
-      perfectHalf: Number(d.perfectHalf),
-      period: period,
-      wobble: Number(d.wobble),
-      wobbleFreq: Number(d.wobbleFreq),
-      phase: phase,
-      timeLimit: Number(d.timeLimit)
+      boxWidth: round3(half * 2),
+      zoneRate: round3(Number(d.zoneRate) * (0.94 + clamp01(r1) * 0.12)),
+      swingAmp: round3(d.swingAmp),
+      swingFreq: round3(d.swingFreq),
+      burstAmp: round3(d.burstAmp),
+      burstFreq: round3(d.burstFreq),
+      phase1: round3(clamp01(r2) * 6.2831853),
+      phase2: round3(clamp01(r3) * 6.2831853),
+      cursorV: Number(d.cursorV),
+      cursorAccel: Number(d.cursorAccel),
+      chargeRate: Number(d.chargeRate),
+      decayRate: Number(d.decayRate),
+      timeLimit: Number(d.timeLimit),
+      lo: round3(lo),
+      span: round3(hi - lo)
     }
   }
-  //   마커 위치 0~1. elapsedMs 는 라운드 시작(intro 뒤)부터 흐른 시간.
-  function markerPos(round, elapsedMs) {
-    if (!round) return 0
-    var t = Number(elapsedMs)
-    if (!isFinite(t) || t < 0) return 0
-    var T = Number(round.period)
-    if (!(T > 0)) return 0
-    var u = (t % T) / T
-    var tri = u < 0.5 ? u * 2 : 2 - u * 2
-    var wob = Number(round.wobble) || 0
-    if (wob > 0) {
-      var freq = Number(round.wobbleFreq) || 1
-      tri = tri + wob * Math.sin(u * 6.2831853 * freq + (Number(round.phase) || 0))
-      if (tri < 0) tri = 0
-      if (tri > 1) tri = 1
-    }
-    return tri
+  //   t: 라운드 시작(준비 시간 뒤)부터 흐른 시간(초)
+  //   박스 중심 0~1. g(t) = zoneRate*t + swingAmp*sin(...) + burstAmp*sin(...) 를 삼각파로 접은 값.
+  //   g 의 도함수가 음수로 꺾이는 순간이 '역주행 페이크' 다.
+  function zoneAt(round, tSec) {
+    if (!round) return 0.5
+    var t = Number(tSec)
+    if (!isFinite(t) || t < 0) t = 0
+    var g = Number(round.zoneRate) * t +
+      Number(round.swingAmp) * Math.sin(Number(round.swingFreq) * t + Number(round.phase1)) +
+      Number(round.burstAmp) * Math.sin(Number(round.burstFreq) * t + Number(round.phase2))
+    var m = g - Math.floor(g)
+    var tri = m < 0.5 ? m * 2 : 2 - m * 2
+    if (tri < 0) tri = 0
+    if (tri > 1) tri = 1
+    return Number(round.lo) + Number(round.span) * tri
   }
-  //   서버 판정: elapsedMs 는 서버가 잰 시간. 네트워크 지연 보정으로 ±tolMs 표본 중 가장 좋은 결과를 쓴다.
-  function judgeTap(round, elapsedMs, tolMs) {
-    if (!round) return 'miss'
-    var t = Number(elapsedMs)
-    if (!isFinite(t) || t < 0) return 'miss'
-    var tol = Number(tolMs)
-    if (!isFinite(tol) || tol < 0) tol = 0
-    var offs = [0, -tol, tol, -tol * 0.5, tol * 0.5]
-    var best = 'miss'
-    var i
-    for (i = 0; i < offs.length; i++) {
-      var tt = t + offs[i]
-      if (tt < 0) tt = 0
-      var pos = markerPos(round, tt)
-      var diff = Math.abs(pos - Number(round.center))
-      if (diff <= Number(round.perfectHalf) + 0.004) return 'perfect'
-      if (diff <= Number(round.half) + 0.002) best = 'good'
-    }
-    return best
+  //   mods = { boxMult: 장력 박스 폭 배율, chargeMult: 진행도 충전 배율 }
+  function tensionHalf(round, mods) {
+    var hm = mods && mods.boxMult ? Number(mods.boxMult) : 1
+    if (!(hm > 0)) hm = 1
+    var h = Number(round.half) * hm
+    if (h > 0.45) h = 0.45
+    return h
   }
-  function maxWindowOf(gradeId) {
-    var d = difficultyOf(gradeId)
-    return MINIGAME.introMs + Math.round(Number(d.rounds) * (Number(d.timeLimit) + 600)) + 1500
+  //   커서는 처음에 박스가 출발하는 자리에서 시작한다(한쪽 끝에서 시작해 허무하게 진행도가 빠지는 것 방지)
+  function newTensionState(round) {
+    var z = zoneAt(round, 0)
+    return { t: 0, x: z, v: 0, zone: z, progress: TENSION.startProgress, inside: true, halfEff: Number(round.half) }
+  }
+  //   st 를 제자리에서 갱신하고 inside 여부를 돌려준다. dt 초.
+  function stepTension(round, st, hold, dtSec, mods) {
+    var dt = Number(dtSec)
+    if (!(dt > 0)) return st.inside
+    if (dt > 0.25) dt = 0.25
+    var vTarget = (hold ? 1 : -1) * Number(round.cursorV)
+    var k = Number(round.cursorAccel) * dt
+    if (k > 1) k = 1
+    st.v = st.v + (vTarget - st.v) * k
+    st.x = st.x + st.v * dt
+    if (st.x <= 0) { st.x = 0; st.v = 0 }
+    else if (st.x >= 1) { st.x = 1; st.v = 0 }
+    st.t = st.t + dt
+    st.zone = zoneAt(round, st.t)
+    st.halfEff = tensionHalf(round, mods)
+    st.inside = Math.abs(st.x - st.zone) <= st.halfEff
+    var cm = (mods && mods.chargeMult) ? Number(mods.chargeMult) : 1
+    if (!(cm > 0)) cm = 1
+    if (st.inside) {
+      st.progress = st.progress + Number(round.chargeRate) * cm * dt
+      if (st.progress > 1) st.progress = 1
+    } else {
+      st.progress = st.progress - Number(round.decayRate) * dt
+      if (st.progress < 0) st.progress = 0
+    }
+    return st.inside
+  }
+
+  // ── 보정 합산 (낚싯대 × 미끼) ────────────────────────────────────
+  function modsOf(rod, bait) {
+    var r = rod || DEFAULT_ROD
+    var b = bait || null
+    var e = b ? b.effects : null
+    return {
+      boxMult: Number(r.boxMult || 1) * (e ? Number(e.boxMult) : 1),
+      chargeMult: Number(r.chargeMult || 1) * (e ? Number(e.chargeMult) : 1),
+      biteMult: Number(r.biteMult || 1) * (e ? Number(e.biteMult) : 1),
+      sizeBias: e ? Number(e.sizeBias) : 1
+    }
+  }
+  //   입질 대기(ms) = 기본(최소~최대) × 낚싯대 × 미끼 × (비면 0.88)
+  function castWaitMs(rod, bait, rain, roll01) {
+    var base = FISHING.castWaitMinMs + clamp01(roll01) * (FISHING.castWaitMaxMs - FISHING.castWaitMinMs)
+    var m = modsOf(rod, bait)
+    var w = base * m.biteMult * (rain ? FISHING.rainBiteMult : 1)
+    if (w < FISHING.castWaitFloorMs) w = FISHING.castWaitFloorMs
+    return Math.round(w)
   }
 
   // ── 아이템 등록 ─────────────────────────────────────────────────
@@ -426,20 +627,23 @@ global.FishingCore = (function () {
       StartupEvents.registry('item', function (event) {
         var ok = 0
         var fails = []
-        for (var i = 0; i < FISH.length; i++) {
-          var f = FISH[i]
-          var g = gradeOf(f.grade)
+        function regItem(base, name, stack, rarity) {
           try {
-            var b = event.create(f.base)
-            try { b.displayName(Text.of(f.name)) } catch (eN1) { try { b.displayName(f.name) } catch (eN2) {} }
-            try { b.maxStackSize(1) } catch (eS) {}
-            try { b.rarity(g.rarity) } catch (eR) {}
-            REGISTERED.push(f.base)
+            var b = event.create(base)
+            try { b.displayName(Text.of(String(name))) } catch (eN1) { try { b.displayName(String(name)) } catch (eN2) {} }
+            try { b.maxStackSize(stack) } catch (eS) {}
+            try { b.rarity(rarity) } catch (eR) {}
+            REGISTERED.push(base)
             ok++
-          } catch (e1) { fails.push(f.base + ': ' + e1) }
+          } catch (e1) { fails.push(base + ': ' + e1) }
         }
+        var i
+        for (i = 0; i < FISH.length; i++) regItem(FISH[i].base, FISH[i].name, 1, gradeOf(FISH[i].grade).rarity)
+        for (i = 0; i < BAITS.length; i++) regItem(BAITS[i].base, BAITS[i].name, BAITS[i].stack, BAITS[i].tier >= 3 ? 'rare' : 'common')
+        for (i = 0; i < RODS.length; i++) regItem(RODS[i].base, RODS[i].name, 1, RODS[i].level >= 5 ? 'epic' : (RODS[i].level >= 3 ? 'rare' : 'common'))
         try {
-          console.info('[낚시] 커스텀 물고기 ' + ok + '/' + FISH.length + '종 등록' +
+          console.info('[낚시] 커스텀 아이템 ' + ok + '/' + (FISH.length + BAITS.length + RODS.length) + '종 등록 (물고기 ' +
+            FISH.length + ' · 미끼 ' + BAITS.length + ' · 낚싯대 ' + RODS.length + ')' +
             (fails.length ? ' / 실패 ' + fails.length + '건: ' + fails.join(' | ') : ''))
         } catch (eL) {}
       })
@@ -457,25 +661,41 @@ global.FishingCore = (function () {
     TIER_COLOR: TIER_COLOR,
     TIER_PCT: TIER_PCT,
     HABITAT_LABEL: HABITAT_LABEL,
+    FISHING: FISHING,
     GRADES: GRADES,
     GRADE_BY_ID: GRADE_BY_ID,
+    BAITS: BAITS,
+    BAIT_BY_BASE: BAIT_BY_BASE,
+    BAIT_BY_ID: BAIT_BY_ID,
+    RODS: RODS,
+    ROD_BY_BASE: ROD_BY_BASE,
+    ROD_BY_ID: ROD_BY_ID,
+    ROD_BY_LEVEL: ROD_BY_LEVEL,
+    DEFAULT_ROD: DEFAULT_ROD,
     FISH: FISH,
     FISH_BY_ID: FISH_BY_ID,
     FISH_BY_BASE: FISH_BY_BASE,
-    MINIGAME: MINIGAME,
+    TENSION: TENSION,
     REGISTERED: REGISTERED,
     clamp: clamp,
     clamp01: clamp01,
     round1: round1,
     round2: round2,
+    round3: round3,
     fmt1: fmt1,
     fmt2: fmt2,
+    fmtTime: fmtTime,
     normId: normId,
     gradeOf: gradeOf,
     fishOf: fishOf,
     fishByBase: fishByBase,
+    baitOf: baitOf,
+    baitByBase: baitByBase,
+    rodOf: rodOf,
+    rodByLevel: rodByLevel,
     allIds: allIds,
     fishListForGrade: fishListForGrade,
+    waterKindOf: waterKindOf,
     gradeWeights: gradeWeights,
     pickGrade: pickGrade,
     habitatWeight: habitatWeight,
@@ -490,11 +710,17 @@ global.FishingCore = (function () {
     itemName: itemName,
     tierText: tierText,
     tooltipLines: tooltipLines,
-    difficultyOf: difficultyOf,
-    makeRound: makeRound,
-    markerPos: markerPos,
-    judgeTap: judgeTap,
-    maxWindowOf: maxWindowOf,
+    baitTooltipLines: baitTooltipLines,
+    rodTooltipLines: rodTooltipLines,
+    tensionOf: tensionOf,
+    tensionBoxPct: tensionBoxPct,
+    makeTensionRound: makeTensionRound,
+    zoneAt: zoneAt,
+    tensionHalf: tensionHalf,
+    newTensionState: newTensionState,
+    stepTension: stepTension,
+    modsOf: modsOf,
+    castWaitMs: castWaitMs,
     // client_scripts 가 채우는 다리 그릇 (global 새 키 대입 없이 기존 속성만 쓴다)
     //   cli.openSell()  → 물고기 판매 화면 열기 (Menu_Client 의 '물고기 판매' 카드가 부른다)
     cli: {}

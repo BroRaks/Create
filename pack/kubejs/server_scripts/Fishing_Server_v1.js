@@ -1,22 +1,26 @@
 // kubejs/server_scripts/Fishing_Server_v1.js
-// 🎣 커스텀 낚시 서버 — 바닐라 낚시 가로채기 · 타이밍 미니게임 서버 판정 · 크기/무게 NBT · 기록 · 판매 (v1 · 2026-12-22)
+// 🎣 커스텀 낚시 서버 v2 (2026-12-25 대개편) — 원신식 좌우 장력 밀당(서버 권위) · 바다/강 전용 · 비 부스트 ·
+//    미끼 3종 · 커스텀 낚싯대 5단계 · 서버 최고 기록 · 22종 도감 완성 보상 · OP 낚시대회 · 판매/상점/도감 화면
 //
 // ── 흐름 ─────────────────────────────────────────────────────────
-//   1) 바닐라 낚시로 물고기가 걸리면 ItemFishedEvent 가 온다.
-//      → 바닐라 드랍을 비우고 이벤트를 취소한 뒤, 서버가 어종·등급을 뽑아 미니게임 세션을 연다.
-//      → 클라로 fishing:minigame_start · fishing:minigame_round 패킷을 보낸다(어종 이름은 숨긴다).
-//   2) 플레이어가 우클릭/좌클릭/Space 로 타이밍에 맞춰 누르면 클라가 fishing:minigame_tap {sid, round} 를 보낸다.
-//      → 서버는 '패킷이 도착한 서버 시각 - 라운드 시작 시각'으로만 성공/완벽/실패를 판정한다.
-//      → 클라이언트가 보낸 결과·어종·확률은 아예 읽지 않는다(위조 패킷으로 신화/완벽 포획 불가).
-//   3) 모든 라운드를 통과하면 서버가 크기·무게·판정·판매가를 직접 계산해 custom_data 에 넣은 물고기를 지급한다.
-//      → 전 라운드가 'perfect' 구간이면 완벽 포획(크기·무게 +15%). 헛탭 3회/제한 시간 초과/이탈/사망/차원 변경/GUI 열림 → 실패(미지급).
-//   4) 개인 최고 기록은 player.persistentData('fishing_records_v1', JSON)에 저장한다.
+//   1) 커스텀 낚싯대(kubejs:rod_*) 우클릭 → 서버가 직접 캐스팅한다(미끼 던지기). 입질 대기 시간은
+//      낚싯대 단계·미끼·비에 따라 줄어든다 → 입질 시 장력 미니게임 세션을 연다.
+//      바닐라 낚싯대는 ItemFishedEvent 를 가로채(드랍 취소) 같은 미니게임을 연다(기본 낚싯대 Lv.0 보정).
+//   2) 장력 미니게임: 클라이언트는 '누름/뗌(fishing:minigame_input {sid, round, hold})' 만 보낸다.
+//      서버는 서버 틱(25ms 적분)에서 FishingCore.stepTension 으로 커서·박스·진행도를 직접 시뮬레이션하고
+//      100ms 마다 권위 상태(fishing:minigame_state)를 보낸다. 진행도 1 도달 = 성공, 0 도달 = 도망(실패).
+//      클라이언트가 보낸 진행도·성공·확률은 아예 읽지 않는다.
+//   3) 성공 시 크기·무게·판정·판매가를 서버가 계산해 custom_data 를 넣은 물고기를 지급한다.
+//      · 진행도가 한 번도 0.20 아래로 내려가지 않았으면 '완벽 포획'(크기·무게 +15%)
+//      · 도감 첫 등록 보너스(등급별) · 서버 최대 cm 신기록 갱신 시 전체 방송 · 22종 전종 완성 시
+//        칭호 [낚시왕] + 100,000원 + 황금 떡밥 5개
+//   4) 바다(ocean 계열)도 강(river 계열)도 아니면 물고기가 잡히지 않는다 → 액션바 "바다나 강에서만 낚시할 수 있어요"
+//   5) /낚시대회 (OP) 시작 무게|크기 (30분) · 현황 · 종료(즉시 마감 + 1~3등 보상)
+//   6) /물고기판매 · /물고기판매 전체 · /물고기도감(UI) · /낚시상점(UI) · 메뉴 › 물고기 판매 화면(판매/도감/상점 탭)
 //
 // ── 판매 안전 ────────────────────────────────────────────────────
-//   · /물고기판매 (손에 든 물고기) · /물고기판매 전체 (인벤토리 0~35번 칸 일괄) · /물고기도감
 //   · 판매가는 아이템에 저장된 fish_price 를 믿지 않고 어종·크기·무게(범위로 자름)로 다시 계산한다.
-//   · 돈은 기존 상점·출석과 같은 자체 '원' 지갑(global['RaksWallet'])에 입금한다.
-//   · 물고기는 태그·제작·화로 레시피에 쓰이지 않는 독립 아이템(kubejs:fish_*)이다 → 가공 차익 0건.
+//   · 돈은 기존 상점·출석과 같은 자체 '원' 지갑(global['RaksWallet'])에 입금/차감한다.
 //
 //   Rhino 규칙: var 만 · 화살표 함수/템플릿 금지 · global 새 키 대입 금지.
 (function () {
@@ -29,14 +33,36 @@
 
   var CH_START = 'fishing:minigame_start'
   var CH_ROUND = 'fishing:minigame_round'
+  var CH_STATE = 'fishing:minigame_state'
   var CH_FEEDBACK = 'fishing:minigame_feedback'
   var CH_RESULT = 'fishing:minigame_result'
-  var CH_TAP = 'fishing:minigame_tap'
+  var CH_INPUT = 'fishing:minigame_input'
   var CH_CANCEL = 'fishing:minigame_cancel'
+
+  var CH_SELL_REQ = 'fishing:sell_request'
+  var CH_SELL_SLOT = 'fishing:sell_slot'
+  var CH_SELL_ALL = 'fishing:sell_all'
+  var CH_SELL_STATE = 'fishing:sell_state'
+
+  var CH_SHOP_REQ = 'fishing:shop_request'
+  var CH_SHOP_BUY = 'fishing:shop_buy'
+  var CH_SHOP_UPGRADE = 'fishing:shop_upgrade'
+  var CH_SHOP_STATE = 'fishing:shop_state'
+  var CH_SHOP_OPEN = 'fishing:shop_open'
+
+  var CH_CODEX_REQ = 'fishing:codex_request'
+  var CH_CODEX_STATE = 'fishing:codex_state'
+  var CH_CODEX_OPEN = 'fishing:codex_open'
+
   var REC_KEY = 'fishing_records_v1'
+  var WORLD_REC_KEY = 'fishing_world_records_v1'
+  var CONTEST_KEY = 'fishing_contest_v1'
+  var CONTEST_PENDING_KEY = 'fishing_contest_pending_v1'
+  var COMPLETE_KEY = 'fishing_complete_v1'
   var SELL_COOLDOWN_MS = 700
-  var MOVE_LIMIT = 20          // 시작 지점에서 20블록 넘게 멀어지면 취소
+  var MOVE_LIMIT = 20          // 미니게임 시작 지점에서 20블록 넘게 멀어지면 취소
   var MAX_TAPS_SAVE = 200
+  var PERFECT_FLOOR = 0.20     // 진행도가 이 아래로 한 번도 안 내려갔으면 완벽 포획
 
   var failLog = {}
   function logOnce(key, err) {
@@ -82,7 +108,6 @@
     if (!lv) return ''
     var d = null
     try { d = lv.dimension } catch (e0) { d = null }
-    // 이 KubeJS 빌드에서 level.dimension 은 문자열 프로퍼티일 수 있다
     try { var d1 = lv.dimension(); if (d1) { if (d1.location) return String(d1.location()); return String(d1) } } catch (e1) {}
     try { if (d && typeof d === 'object' && d.location) return String(d.location()) } catch (e2) {}
     try { if (typeof d === 'string') return d } catch (e3) {}
@@ -131,6 +156,11 @@
     } catch (e3) {}
     return false
   }
+  function actionBar(p, text) {
+    if (!p) return
+    try { if (typeof p.displayClientMessage === 'function') { p.displayClientMessage(Text.of(String(text)), true); return } } catch (e1) {}
+    try { p.tell(Text.of(String(text))) } catch (e2) {}
+  }
   function nbtStr(d, key, defVal) {
     if (!d) return defVal === undefined ? '' : defVal
     try { if (typeof d.getString === 'function') { var a = String(d.getString(key) || ''); if (a) return a } } catch (e1) {}
@@ -151,6 +181,21 @@
     try { var v = Number(d[key]); if (isFinite(v)) return v } catch (e3) {}
     return defVal
   }
+  function readStrList(nbt, key) {
+    var out = []
+    if (!nbt) return out
+    try {
+      var raw = nbt.getList(key, 8)
+      if (raw && typeof raw.size === 'function') {
+        for (var i = 0; i < raw.size(); i++) out.push(String(raw.getString(i)))
+      }
+    } catch (e1) {}
+    return out
+  }
+  function writeStrList(nbt, key, arr) {
+    try { nbt.put(key, arr); return true } catch (e1) {}
+    return false
+  }
 
   // ══════════════════════════════════════════════════════════════
   // 2) custom_data 읽기/쓰기 (1.21.1 DataComponents)
@@ -169,6 +214,17 @@
     try { if (st.count !== undefined && Number(st.count) <= 0) return true } catch (e2) {}
     try { if (String(st.id) === 'minecraft:air') return true } catch (e3) {}
     return false
+  }
+  function stackId(st) {
+    if (isEmptyStack(st)) return ''
+    try { return String(st.id) } catch (e1) {}
+    return ''
+  }
+  function stackCount(st) {
+    if (isEmptyStack(st)) return 0
+    try { if (typeof st.getCount === 'function') return Math.floor(Number(st.getCount())) } catch (e1) {}
+    try { if (st.count !== undefined) return Math.floor(Number(st.count)) } catch (e2) {}
+    return 1
   }
   function tagOfStack(stack) {
     if (isEmptyStack(stack)) return null
@@ -228,7 +284,6 @@
       try { stack.nbt = tag; wrote = true } catch (e3) { wrote = false }
     }
     if (!wrote) return false
-    // 되읽기 검증
     var back = tagOfStack(stack)
     if (!back) return false
     var chkSize = tagNum(back, 'fish_size')
@@ -260,6 +315,13 @@
     var ok = false
     try { ok = writeFishData(st, fish, roll, recInfo) } catch (e4) { ok = false }
     if (!ok) logOnce('nbt_write', fish.id + ' custom_data 쓰기/검증 실패')
+    return st
+  }
+  function makeItemStack(id, count) {
+    var st = null
+    try { st = Item.of(String(id)) } catch (e1) { st = null }
+    if (!st || isEmptyStack(st)) return null
+    try { st.setCount(Math.max(1, Math.floor(Number(count) || 1))) } catch (e2) {}
     return st
   }
   //   아이템에서 물고기 정보 읽기 — 저장된 가격은 쓰지 않고 범위로 잘라 다시 계산한다
@@ -323,6 +385,21 @@
     try { fin = inv.getItem(idx) } catch (e6) {}
     return isEmptyStack(fin)
   }
+  // 슬롯에서 1개만 소모(수량 1이면 슬롯 비우기). 성공 시 true.
+  function consumeOneAt(p, idx) {
+    var inv = invOf(p)
+    if (!inv) return false
+    var st = null
+    try { st = inv.getItem(idx) } catch (e1) { st = null }
+    if (isEmptyStack(st)) return false
+    var c = stackCount(st)
+    if (c <= 1) return clearSlot(p, idx)
+    try { st.setCount(c - 1) } catch (e2) { return false }
+    try { if (typeof inv.setChanged === 'function') inv.setChanged() } catch (e3) {}
+    var after = null
+    try { after = inv.getItem(idx) } catch (e4) {}
+    return stackCount(after) === c - 1
+  }
   function giveStack(p, st) {
     if (!p || !st) return false
     try {
@@ -333,15 +410,25 @@
     try { p.drop(st, false); return false } catch (e3) {}
     return false
   }
+  // Item.of(id, n) 2인자 크래시 패턴을 피해 1개씩 n번 지급한다.
+  function giveItemId(p, id, count) {
+    var n = Math.max(1, Math.floor(Number(count) || 1))
+    var given = 0
+    for (var i = 0; i < n; i++) {
+      var st = makeItemStack(id, 1)
+      if (!st) break
+      if (!giveStack(p, st)) break
+      given++
+    }
+    return given
+  }
 
   // ══════════════════════════════════════════════════════════════
-  // 3) 자체 '원' 지갑 입금 (global['RaksWallet'] · server.persistentData)
-  //    2026-12-23: Create: Numismatics 제거에 따라 지갑으로 전환.
+  // 3) 자체 '원' 지갑 입금/차감 (global['RaksWallet'] · server.persistentData)
   // ══════════════════════════════════════════════════════════════
   function walletObj() {
     try { return (typeof global !== 'undefined' && global) ? global['RaksWallet'] : null } catch (e) { return null }
   }
-
   function walletBalance(player) {
     try {
       var W = walletObj()
@@ -353,8 +440,6 @@
       return isNaN(b) ? -1 : b
     } catch (e) { return -1 }
   }
-
-  // amount 중 실제로 입금된 금액을 돌려준다 (0 ~ amount).
   function depositMoney(player, amount) {
     var want = Math.floor(Number(amount) || 0)
     if (!(want > 0)) return 0
@@ -369,9 +454,24 @@
       return Math.max(0, Math.floor(Number(res.added) || 0))
     } catch (e) { return 0 }
   }
+  // 차감 성공 시 { ok:true }. 잔액 부족/실패 시 { ok:false }.
+  function withdrawMoney(player, amount) {
+    var want = Math.floor(Number(amount) || 0)
+    if (!(want > 0)) return { ok: false }
+    try {
+      var W = walletObj()
+      var srv = serverOf(player)
+      var u = ''
+      try { u = String(player.uuid) } catch (e0) {}
+      if (!W || !srv || !u) return { ok: false }
+      var res = W.deduct(srv, u, want)
+      if (res && res.ok) return res
+      return { ok: false, reason: res ? res.reason : '' }
+    } catch (e) { return { ok: false } }
+  }
 
   // ══════════════════════════════════════════════════════════════
-  // 4) 개인 기록 (persistentData · JSON)
+  // 4) 개인 기록 · 서버 최고 기록 · 완성 보상
   // ══════════════════════════════════════════════════════════════
   function loadRecords(p) {
     var txt = ''
@@ -391,11 +491,25 @@
   }
   function discoveredCount(rec) {
     var n = 0
-    for (var k in rec) {
-      if (!rec.hasOwnProperty) { n++; continue }
-      if (rec.hasOwnProperty(k)) n++
-    }
+    var i
+    for (i = 0; i < F.FISH.length; i++) if (rec[F.FISH[i].base]) n++
     return n
+  }
+  function loadWorldRecords(server) {
+    var txt = ''
+    try { if (server && server.persistentData) txt = String(server.persistentData.getString(WORLD_REC_KEY) || '') } catch (e1) { txt = '' }
+    if (!txt) return {}
+    try {
+      var d = JSON.parse(txt)
+      if (d && typeof d === 'object' && !(d instanceof Array)) return d
+    } catch (e2) {}
+    return {}
+  }
+  function saveWorldRecords(server, rec) {
+    try {
+      server.persistentData.putString(WORLD_REC_KEY, JSON.stringify(rec))
+      return true
+    } catch (e1) { return false }
   }
   var TIER_RANK = { normal: 0, big: 1, whale: 2 }
   function recordCatch(p, fish, roll) {
@@ -431,9 +545,66 @@
       count: cur.count
     }
   }
+  // 서버 전체 최대 cm 신기록 — 갱신되면 { isRecord, prevSize, prevHolder } 를 돌려준다.
+  function updateWorldRecord(server, p, fish, roll) {
+    var out = { isRecord: false, prevSize: 0, prevHolder: '' }
+    if (!server) return out
+    var wr = loadWorldRecords(server)
+    var prev = wr[fish.base] || null
+    var prevCm = (prev && isFinite(Number(prev.cm))) ? Number(prev.cm) : -1
+    var myCm = Number(roll.sizeCm)
+    out.prevSize = prevCm > 0 ? prevCm : 0
+    out.prevHolder = (prev && prev.holderName) ? String(prev.holderName) : ''
+    if (myCm > prevCm + 0.0001) {
+      wr[fish.base] = { cm: myCm, holder: uuidOf(p), holderName: nameOf(p), at: Date.now() }
+      saveWorldRecords(server, wr)
+      out.isRecord = true
+    }
+    return out
+  }
+  function isCompleted(p) {
+    try { return p.persistentData.getInt(COMPLETE_KEY) === 1 } catch (e1) { return false }
+  }
+  function ensureTitleDefs(server) {
+    if (!server || !server.persistentData) return false
+    var pd = server.persistentData
+    var raw = readStrList(pd, 'profile_titles')
+    var i
+    for (i = 0; i < raw.length; i++) {
+      if (String(raw[i]).split('|')[0] === F.FISHING.completeTitle) return false
+    }
+    if (!raw.length) {
+      // Profile_Server_v18 의 DEFAULT_TITLES 와 같은 목록 — 아직 시드 전인 초기 서버만 이 경로를 탄다
+      raw = ['없음|white|free|none|||0', '모험가|gold|free|none|||0', '건축가|aqua|locked|none|||0', '광부|gray|cond|mine_count@50|||0', '사냥꾼|red|cond|kill_count@10|||0']
+    }
+    raw.push(F.FISHING.completeTitle + '|aqua|locked|none||22종 어종을 모두 도감에 등록한 전설의 어부|0')
+    var ok = writeStrList(pd, 'profile_titles', raw)
+    if (ok) { try { console.info(TAG + '프로필 칭호 정의 추가: ' + F.FISHING.completeTitle) } catch (eL) {} }
+    return ok
+  }
+  function grantTitle(p, titleName) {
+    var nbt = p.persistentData
+    var arr = readStrList(nbt, 'profile_unlocked')
+    var i
+    for (i = 0; i < arr.length; i++) if (arr[i] === titleName) return false
+    arr.push(titleName)
+    return writeStrList(nbt, 'profile_unlocked', arr)
+  }
+  // 22종 전종 완성 — 칭호 [낚시왕] + 100,000원 + 황금 떡밥 5개 (1회)
+  function completeCodex(server, p) {
+    if (isCompleted(p)) return { granted: false }
+    var rec = loadRecords(p)
+    if (discoveredCount(rec) < F.FISH.length) return { granted: false }
+    try { p.persistentData.putInt(COMPLETE_KEY, 1) } catch (e1) {}
+    ensureTitleDefs(server)
+    var gotTitle = grantTitle(p, F.FISHING.completeTitle)
+    var paid = depositMoney(p, F.FISHING.completeMoney)
+    var baitGiven = giveItemId(p, 'kubejs:bait_golden', F.FISHING.completeGoldenBait)
+    return { granted: true, paid: paid, baitGiven: baitGiven, title: gotTitle }
+  }
 
   // ══════════════════════════════════════════════════════════════
-  // 5) 서식·시간·날씨·행운
+  // 5) 바이옴 · 시간 · 날씨 · 행운 · 미끼
   // ══════════════════════════════════════════════════════════════
   function biomeIdOf(p, lv) {
     if (!p || !lv) return ''
@@ -457,8 +628,9 @@
     } catch (eAll) {}
     return ''
   }
-  function contextOf(p, dropIds) {
-    var out = { habitat: 'fresh', night: false, rain: false }
+  //   ctx = { habitat:'sea'|'fresh', water:'sea'|'river'|'', night, rain }
+  function contextOf(p) {
+    var out = { habitat: 'fresh', water: '', night: false, rain: false }
     var lv = levelOf(p)
     var t = NaN
     try { if (lv && typeof lv.getDayTime === 'function') t = Number(lv.getDayTime()) } catch (e1) {}
@@ -478,21 +650,10 @@
       } catch (e4) {}
     }
     var bid = biomeIdOf(p, lv)
-    if (bid) {
-      if (bid.indexOf('ocean') >= 0 || bid.indexOf('beach') >= 0 || bid.indexOf('reef') >= 0) out.habitat = 'sea'
-      else if (bid.indexOf('river') >= 0 || bid.indexOf('swamp') >= 0 || bid.indexOf('mangrove') >= 0 ||
-        bid.indexOf('jungle') >= 0 || bid.indexOf('forest') >= 0 || bid.indexOf('taiga') >= 0 ||
-        bid.indexOf('plains') >= 0 || bid.indexOf('meadow') >= 0 || bid.indexOf('grove') >= 0) out.habitat = 'fresh'
-    }
-    if (dropIds && dropIds.length) {
-      var hint = ''
-      for (var i = 0; i < dropIds.length; i++) {
-        var di = String(dropIds[i])
-        if (di === 'minecraft:tropical_fish' || di === 'minecraft:pufferfish') hint = 'sea'
-        if (di === 'minecraft:salmon' && !bid) hint = 'fresh'
-      }
-      if (hint && !bid) out.habitat = hint
-    }
+    var kind = F.waterKindOf(bid)
+    out.water = kind
+    out.habitat = kind === 'sea' ? 'sea' : 'fresh'
+    out.biome = bid
     return out
   }
   function holderIdOf(h) {
@@ -530,20 +691,109 @@
     } catch (e2) {}
     return 0
   }
+  function mainHandOf(p) {
+    try { if (p.mainHandItem) return p.mainHandItem } catch (e1) {}
+    try { if (typeof p.getMainHandItem === 'function') return p.getMainHandItem() } catch (e2) {}
+    return null
+  }
+  function offHandOf(p) {
+    try { if (p.offHandItem) return p.offHandItem } catch (e1) {}
+    try { if (typeof p.getOffhandItem === 'function') return p.getOffhandItem() } catch (e2) {}
+    return null
+  }
   function luckLevelOf(p) {
-    var rod = null
-    try { rod = p.mainHandItem } catch (e1) { rod = null }
-    var rid = ''
-    try { if (rod) rid = String(rod.id) } catch (e2) {}
-    if (rid.indexOf('fishing_rod') < 0) {
-      try {
-        var off = p.offHandItem
-        if (off && String(off.id).indexOf('fishing_rod') >= 0) rod = off
-        else rod = null
-      } catch (e3) { rod = null }
-    }
+    var rod = mainHandOf(p)
+    var rid = stackId(rod)
+    if (rid.indexOf('fishing_rod') < 0) rod = null
     if (!rod) return 0
     return Math.max(0, Math.min(3, enchLevelOf(rod, 'minecraft:luck_of_the_sea')))
+  }
+  //   메인손이 커스텀 낚싯대면 그 정의, 바닐라 낚싯대면 DEFAULT_ROD(level 0), 아니면 null
+  function rodOfPlayer(p) {
+    var st = mainHandOf(p)
+    var id = stackId(st)
+    if (!id) return null
+    var r = F.rodOf(id)
+    if (r && r.level > 0) return r
+    if (id === 'minecraft:fishing_rod') return F.DEFAULT_ROD
+    return null
+  }
+  // ── 미끼: 보조손 우선, 없으면 인벤토리에서 가장 좋은 미끼 1종. (소모는 하지 않는다) ──
+  function findBaitSlot(p) {
+    var off = offHandOf(p)
+    var offBait = F.baitOf(stackId(off))
+    if (offBait) return { bait: offBait, where: 'off', slot: -1, count: stackCount(off) }
+    var inv = invOf(p)
+    if (!inv) return null
+    var size = invSize(inv)
+    var limit = size > 36 ? 36 : size
+    var best = null
+    for (var i = 0; i < limit; i++) {
+      var st = null
+      try { st = inv.getItem(i) } catch (e1) { st = null }
+      var b = F.baitOf(stackId(st))
+      if (!b) continue
+      if (!best || b.tier > best.bait.tier) best = { bait: b, where: 'inv', slot: i, count: stackCount(st) }
+    }
+    return best
+  }
+  function consumeFoundBait(p, found) {
+    if (!found || !found.bait) return false
+    if (found.where === 'off') {
+      var off = offHandOf(p)
+      var offB = F.baitOf(stackId(off))
+      if (!off || !offB || offB.id !== found.bait.id) return false
+      var c = stackCount(off)
+      if (c <= 1) { try { off.setCount(0) } catch (e1) { return false } } else { try { off.setCount(c - 1) } catch (e2) { return false } }
+      return true
+    }
+    return consumeOneAt(p, found.slot)
+  }
+  function baitCountOf(p, base) {
+    var n = 0
+    var off = offHandOf(p)
+    if (F.baitOf(stackId(off)) && F.baitOf(stackId(off)).base === base) n += stackCount(off)
+    var inv = invOf(p)
+    if (!inv) return n
+    var size = invSize(inv)
+    var limit = size > 36 ? 36 : size
+    for (var i = 0; i < limit; i++) {
+      var st = null
+      try { st = inv.getItem(i) } catch (e1) { st = null }
+      var b = F.baitOf(stackId(st))
+      if (b && b.base === base) n += stackCount(st)
+    }
+    return n
+  }
+  function ownedRodLevels(p) {
+    var out = {}
+    var off = offHandOf(p)
+    var r0 = F.rodOf(stackId(off))
+    if (r0 && r0.level > 0) out[r0.level] = (out[r0.level] || 0) + stackCount(off)
+    var inv = invOf(p)
+    if (!inv) return out
+    var size = invSize(inv)
+    var limit = size > 36 ? 36 : size
+    for (var i = 0; i < limit; i++) {
+      var st = null
+      try { st = inv.getItem(i) } catch (e1) { st = null }
+      var r = F.rodOf(stackId(st))
+      if (r && r.level > 0) out[r.level] = (out[r.level] || 0) + stackCount(st)
+    }
+    return out
+  }
+  function findRodSlot(p, level) {
+    var inv = invOf(p)
+    if (!inv) return -1
+    var size = invSize(inv)
+    var limit = size > 36 ? 36 : size
+    for (var i = 0; i < limit; i++) {
+      var st = null
+      try { st = inv.getItem(i) } catch (e1) { st = null }
+      var r = F.rodOf(stackId(st))
+      if (r && r.level === level) return i
+    }
+    return -1
   }
 
   // ══════════════════════════════════════════════════════════════
@@ -619,7 +869,7 @@
   }
 
   // ══════════════════════════════════════════════════════════════
-  // 7) 미니게임 세션 (서버 권위)
+  // 7) 장력 밀당 미니게임 세션 (서버 권위)
   // ══════════════════════════════════════════════════════════════
   var sessions = {}
   var sessionSeq = 0
@@ -633,8 +883,17 @@
   }
   function sessionCount() {
     var n = 0
-    for (var k in sessions) { if (sessions.hasOwnProperty && sessions.hasOwnProperty(k)) n++; else n++ }
+    for (var k in sessions) { if (Object.prototype.hasOwnProperty.call(sessions, k)) n++ }
     return n
+  }
+  var FAIL_TEXT = {
+    escaped: '아쉽게도 놓쳤어요... 장력이 풀려 물고기가 낚싯바늘을 뱉고 도망갔어요.',
+    timeout: '아쉽게도 놓쳤어요... 시간이 초과되어 물고기가 도망갔어요.',
+    moved: '아쉽게도 놓쳤어요... 자리를 떠나 낚시가 취소되었어요.',
+    dead: '아쉽게도 놓쳤어요... 낚시 도중 쓰러졌어요.',
+    gui: '아쉽게도 놓쳤어요... 화면을 열어 낚시가 취소되었어요.',
+    logout: '아쉽게도 놓쳤어요... 접속이 끊겨 낚시가 취소되었어요.',
+    left_water: '아쉽게도 놓쳤어요... 바다나 강을 벗어나 물고기가 도망갔어요.'
   }
   function sendStart(p, s) {
     try {
@@ -642,48 +901,74 @@
         sid: s.id,
         grade: s.grade.id,
         gradeName: s.grade.name,
-        rounds: s.rounds.length,
+        rounds: 1,
         hint: s.grade.hint,
-        introMs: F.MINIGAME.introMs
+        introMs: s.introMs,
+        rodLevel: s.rod.level,
+        rodName: s.rod.name,
+        baitName: s.bait ? s.bait.name : '',
+        baitLeft: s.baitLeft
       })
     } catch (e1) { logOnce('send_start', e1) }
   }
   function sendRound(p, s) {
-    var r = s.rounds[s.roundIndex]
-    if (!r) return
-    s.roundStartedAt = Date.now()
+    var r = s.round
     try {
       p.sendData(CH_ROUND, {
         sid: s.id,
-        round: s.roundIndex,
-        rounds: s.rounds.length,
+        round: 0,
+        rounds: 1,
         grade: s.grade.id,
         gradeName: s.grade.name,
-        center: r.center,
+        introMs: s.introMs,
         half: r.half,
-        perfectHalf: r.perfectHalf,
-        period: r.period,
-        wobble: r.wobble,
-        wobbleFreq: r.wobbleFreq,
-        phase: r.phase,
+        boxWidth: r.boxWidth,
+        zoneRate: r.zoneRate,
+        swingAmp: r.swingAmp,
+        swingFreq: r.swingFreq,
+        burstAmp: r.burstAmp,
+        burstFreq: r.burstFreq,
+        phase1: r.phase1,
+        phase2: r.phase2,
+        cursorV: r.cursorV,
+        cursorAccel: r.cursorAccel,
+        chargeRate: r.chargeRate,
+        decayRate: r.decayRate,
         timeLimit: r.timeLimit,
-        introMs: F.MINIGAME.introMs
+        lo: r.lo,
+        span: r.span,
+        boxMult: s.mods.boxMult,
+        chargeMult: s.mods.chargeMult,
+        startProgress: F.TENSION.startProgress,
+        cursorStart: F.round3(F.zoneAt(r, 0))
       })
     } catch (e1) { logOnce('send_round', e1) }
   }
+  function sendState(p, s) {
+    var st = s.state
+    try {
+      p.sendData(CH_STATE, {
+        sid: s.id,
+        round: 0,
+        introMs: s.introMs,
+        t: Math.round(st.t * 1000),
+        cursor: F.round3(st.x),
+        zone: F.round3(st.zone),
+        half: F.round3(st.halfEff),
+        progress: F.round3(st.progress),
+        hold: s.hold ? 1 : 0
+      })
+      s.lastStateAt = Date.now()
+    } catch (e1) { logOnce('send_state', e1) }
+  }
   function sendFeedback(p, s, kind) {
     try {
-      p.sendData(CH_FEEDBACK, {
-        sid: s.id,
-        round: s.roundIndex,
-        kind: kind,
-        strikes: s.strikes,
-        maxStrikes: F.MINIGAME.maxStrikes
-      })
+      p.sendData(CH_FEEDBACK, { sid: s.id, round: 0, kind: String(kind || '') })
     } catch (e1) {}
   }
-  function sendResult(p, s, outcome, reason, roll, recInfo, given) {
+  function sendResult(p, s, outcome, reason, roll, recInfo, given, extra) {
     try {
+      var ex = extra || {}
       var d = {
         sid: s.id,
         outcome: outcome,
@@ -706,7 +991,13 @@
         bestWeight: 0,
         discovered: 0,
         totalSpecies: F.FISH.length,
-        given: 0
+        given: 0,
+        firstBonus: 0,
+        worldRecord: 0,
+        worldSize: 0,
+        worldHolder: '',
+        completed: 0,
+        completePaid: 0
       }
       if (roll && recInfo) {
         d.fishName = s.fish.name
@@ -725,42 +1016,47 @@
         d.discovered = recInfo.discovered
         d.given = given ? 1 : 0
       }
+      if (ex.firstBonus) d.firstBonus = ex.firstBonus
+      if (ex.worldRecord) { d.worldRecord = 1; d.worldSize = ex.worldSize || 0; d.worldHolder = ex.worldHolder || '' }
+      if (ex.completed) { d.completed = 1; d.completePaid = ex.completePaid || 0 }
       p.sendData(CH_RESULT, d)
     } catch (e1) { logOnce('send_result', e1) }
   }
 
-  var FAIL_TEXT = {
-    escaped: '아쉽게도 놓쳤어요... 물고기가 낚싯바늘을 뱉고 도망갔어요.',
-    timeout: '아쉽게도 놓쳤어요... 시간이 초과되어 물고기가 도망갔어요.',
-    moved: '아쉽게도 놓쳤어요... 자리를 떠나 낚시가 취소되었어요.',
-    dead: '아쉽게도 놓쳤어요... 낚시 도중 쓰러졌어요.',
-    gui: '아쉽게도 놓쳤어요... 화면을 열어 낚시가 취소되었어요.',
-    logout: '아쉽게도 놓쳤어요... 접속이 끊겨 낚시가 취소되었어요.'
-  }
-
-  function startMinigame(p, server, fish, grade) {
+  //   opts = { rod: 낚싯대 정의, bait: 미끼 정의 또는 null, baitCountAfter: 남은 미끼 수 }
+  function startMinigame(p, server, fish, grade, opts) {
     var key = uuidOf(p)
     if (!key) return false
     if (sessions[key]) return false
-    var d = grade.diff
-    var rounds = []
-    for (var i = 0; i < d.rounds; i++) rounds.push(F.makeRound(grade.id, Math.random, i))
+    var o = opts || {}
+    var rod = o.rod || F.DEFAULT_ROD
+    var bait = o.bait || null
+    var mods = F.modsOf(rod, bait)
+    var round = F.makeTensionRound(grade.id, Math.random)
     var now = Date.now()
     var pos = posOf(p) || { x: 0, y: 0, z: 0 }
+    var st = F.newTensionState(round)
     var s = {
       id: newSessionId(),
       key: key,
       name: nameOf(p),
       fish: fish,
       grade: grade,
-      rounds: rounds,
-      roundIndex: 0,
+      rod: rod,
+      bait: bait,
+      baitLeft: o.baitLeft !== undefined ? o.baitLeft : 0,
+      mods: { boxMult: mods.boxMult, chargeMult: mods.chargeMult, sizeBias: mods.sizeBias },
+      round: round,
+      state: st,
+      hold: false,
+      introMs: F.TENSION.introMs,
       roundStartedAt: now,
       startedAt: now,
-      expiresAt: now + F.maxWindowOf(grade.id),
-      strikes: 0,
-      results: [],
-      lastTapAt: 0,
+      expiresAt: now + Number(round.timeLimit) + F.TENSION.introMs + 8000,
+      lastStepAt: now,
+      lastStateAt: now,
+      lastInputAt: 0,
+      lowest: st.progress,
       origin: pos,
       dim: dimOf(p),
       ended: false
@@ -768,9 +1064,12 @@
     sessions[key] = s
     sendStart(p, s)
     sendRound(p, s)
+    sendState(p, s)
     playBiteHint(p, grade)
     try {
-      p.tell(Text.of('§b[낚시] §f' + grade.color + grade.name + ' 입질! §7우클릭·좌클릭·Space 로 타이밍을 맞춰 누르세요!'))
+      var baitTxt = bait ? ' §8· 미끼 ' + bait.color + bait.name : ''
+      var rodTxt = rod.level > 0 ? ' §8· ' + rod.name + ' Lv.' + rod.level : ''
+      p.tell(Text.of('§b[낚시] §f' + grade.color + grade.name + ' 입질! §7클릭 꾹(오른쪽)/떼기(왼쪽)으로 초록 박스 안에 커서를 유지하세요!' + rodTxt + baitTxt))
     } catch (eT) {}
     return true
   }
@@ -782,22 +1081,39 @@
     var msg = FAIL_TEXT[reason] || FAIL_TEXT.escaped
     try { if (p) p.tell(Text.of('§7[낚시] ' + msg)) } catch (e1) {}
     try { if (p) playSound(p, 'minecraft:entity.villager.no', 0.6, 1.0) } catch (e2) {}
-    if (p) sendResult(p, s, 'fail', reason, null, null, false)
+    if (p) sendResult(p, s, 'fail', reason, null, null, false, null)
   }
 
   function finishSuccess(server, p, s) {
     if (!s || s.ended) return
     s.ended = true
     try { delete sessions[s.key] } catch (eD) {}
-    var allPerfect = s.results.length === s.rounds.length
-    for (var i = 0; i < s.results.length; i++) if (s.results[i] !== 'perfect') allPerfect = false
-    var perfect = allPerfect
+    var perfect = s.lowest >= PERFECT_FLOOR
     var fish = s.fish
-    var roll = F.rollCatch(fish, Math.random(), Math.random(), perfect)
+    var roll = F.rollCatch(fish, Math.random(), Math.random(), perfect, s.mods.sizeBias)
     var recInfo = recordCatch(p, fish, roll)
+    var extra = { firstBonus: 0, worldRecord: false, worldSize: 0, worldHolder: '', completed: false, completePaid: 0 }
     var st = makeFishStack(fish, roll, recInfo)
     var given = false
     if (st) given = giveStack(p, st)
+
+    // 도감 첫 등록 보너스
+    if (recInfo.first) {
+      var bonus = Number(F.FISHING.firstBonus[fish.grade] || 0)
+      var bpaid = depositMoney(p, bonus)
+      extra.firstBonus = bpaid
+    }
+    // 서버 최대 cm 신기록
+    var wrec = updateWorldRecord(server, p, fish, roll)
+    if (wrec.isRecord) {
+      extra.worldRecord = true
+      extra.worldSize = roll.sizeCm
+      extra.worldHolder = s.name
+    }
+    // 22종 전종 완성
+    var comp = { granted: false, paid: 0 }
+    if (recInfo.discovered >= F.FISH.length) comp = completeCodex(server, p)
+    if (comp.granted) { extra.completed = true; extra.completePaid = comp.paid }
 
     var nameStr = F.itemName(fish, roll.tier)
     if (perfect) {
@@ -822,6 +1138,10 @@
       try { p.tell(Text.of(recMsg)) } catch (e4) {}
       playSound(p, 'minecraft:ui.toast.challenge_complete', 0.6, 1.0)
     }
+    if (extra.firstBonus > 0) {
+      try { p.tell(Text.of('§e🎁 도감 첫 등록 보너스! §f+' + F.comma(extra.firstBonus) + '원 §7계좌 입금 §8(발견 ' + recInfo.discovered + '/' + F.FISH.length + ')')) } catch (e5) {}
+    }
+    // 전체 방송 — 월척/전설/신화 포획
     var gid = s.grade.id
     if (roll.tier === 'whale' || gid === 'legendary' || gid === 'mythic') {
       var bcol = gid === 'mythic' ? '§d' : ((gid === 'legendary' || roll.tier === 'whale') ? '§6' : '§e')
@@ -830,10 +1150,25 @@
       broadcast(server, bmsg)
       playSound(p, 'minecraft:block.bell.use', 0.8, 1.2)
     }
-    sendResult(p, s, perfect ? 'perfect' : 'caught', '', roll, recInfo, given)
+    // 서버 신기록 전체 방송
+    if (wrec.isRecord) {
+      var prevTxt = wrec.prevSize > 0 ? (' §8(이전 ' + F.fmt1(wrec.prevSize) + ' cm' + (wrec.prevHolder ? ' · ' + wrec.prevHolder : '') + ')') : ''
+      broadcast(server, '§6§l🏆 [낚시 신기록] §r§f' + s.name + '님이 ' + nameStr + ' §f' + F.fmt1(roll.sizeCm) + ' cm 서버 최고 기록을 갱신했습니다!' + prevTxt)
+      playSound(p, 'minecraft:ui.toast.challenge_complete', 1.0, 1.1)
+    }
+    // 22종 전종 완성
+    if (comp.granted) {
+      try { p.tell(Text.of('§6§l🎉 낚시 도감 22종 전종 완성! §r§f칭호 §b[' + F.FISHING.completeTitle + '] §f+ §e' + F.comma(comp.paid) + '원 §f+ §6황금 떡밥 ' + F.FISHING.completeGoldenBait + '개')) } catch (e6) {}
+      try { p.tell(Text.of('§7/프로필 에서 [낚시왕] 칭호를 착용할 수 있어요. (프로필 목록은 다음 접속 때 갱신됩니다)')) } catch (e7) {}
+      broadcast(server, '§6§l🎉 [낚시] §r§f' + s.name + '님이 낚시 도감 22종을 모두 완성해 칭호 §b[낚시왕]§f을 얻었습니다!')
+      playSound(p, 'minecraft:ui.toast.challenge_complete', 1.0, 1.3)
+    }
+    // 낚시대회 집계
+    try { contestOnCatch(server, p, fish, roll) } catch (eC) { logOnce('contest_catch', eC) }
+    sendResult(p, s, perfect ? 'perfect' : 'caught', '', roll, recInfo, given, extra)
   }
 
-  function onTapPacket(p, server, data) {
+  function onInputPacket(p, server, data) {
     if (!p || !data) return
     var key = uuidOf(p)
     if (!key) return
@@ -842,34 +1177,34 @@
     var sid = nbtStr(data, 'sid', '')
     if (!sid || sid !== s.id) return
     var roundNo = Math.floor(nbtNum(data, 'round', -1))
-    if (roundNo !== s.roundIndex) return
+    if (roundNo !== 0) return
     var now = Date.now()
-    if (s.lastTapAt && now - s.lastTapAt < F.MINIGAME.tapCooldownMs) return
-    s.lastTapAt = now
-    var r = s.rounds[s.roundIndex]
-    var elapsed = now - s.roundStartedAt - F.MINIGAME.introMs
-    var quality = 'miss'
-    if (elapsed < 0) quality = 'miss'
-    else if (elapsed > Number(r.timeLimit) + 400) quality = 'miss'
-    else quality = F.judgeTap(r, elapsed, F.MINIGAME.latencyTolMs)
-    if (quality === 'perfect' || quality === 'good') {
-      s.results.push(quality)
-      sendFeedback(p, s, quality)
-      if (s.roundIndex >= s.rounds.length - 1) {
-        finishSuccess(server, p, s)
-        return
-      }
-      s.roundIndex++
-      sendRound(p, s)
-    } else {
-      s.strikes++
-      if (s.strikes >= F.MINIGAME.maxStrikes) {
-        sendFeedback(p, s, 'strike')
-        finishFail(server, p, s, 'escaped')
-        return
-      }
-      sendFeedback(p, s, 'miss')
+    if (s.lastInputAt && now - s.lastInputAt < 20) return
+    s.lastInputAt = now
+    s.hold = nbtNum(data, 'hold', 0) > 0
+  }
+  //   서버 틱 적분. 'win' | 'lose' | 'timeout' | 'run'
+  function stepSession(s, now) {
+    var introEnd = s.roundStartedAt + s.introMs
+    if (now <= introEnd) { s.lastStepAt = now; return 'run' }
+    var from = s.lastStepAt
+    if (from < introEnd) from = introEnd
+    var dtMs = now - from
+    if (dtMs <= 0) return 'run'
+    if (dtMs > 500) dtMs = 500
+    s.lastStepAt = now
+    var rem = dtMs
+    var stepMs = F.TENSION.substepMs
+    while (rem > 0) {
+      var d = rem > stepMs ? stepMs : rem
+      rem -= d
+      F.stepTension(s.round, s.state, s.hold, d / 1000, s.mods)
+      if (s.state.progress < s.lowest) s.lowest = s.state.progress
+      if (s.state.progress >= F.TENSION.winAt) return 'win'
+      if (s.state.progress <= F.TENSION.loseAt) return 'lose'
+      if (s.state.t * 1000 > Number(s.round.timeLimit)) return 'timeout'
     }
+    return 'run'
   }
 
   function cancelSession(p, reason) {
@@ -884,11 +1219,11 @@
 
   // ── 네트워크 수신 ──────────────────────────────────────────────
   try {
-    NetworkEvents.dataReceived(CH_TAP, function (event) {
-      safe('tap', function () {
+    NetworkEvents.dataReceived(CH_INPUT, function (event) {
+      safe('input', function () {
         var p = event.player
         var server = event.server || serverOf(p)
-        onTapPacket(p, server, event.data)
+        onInputPacket(p, server, event.data)
       })
     })
     NetworkEvents.dataReceived(CH_CANCEL, function (event) {
@@ -906,7 +1241,161 @@
     logOnce('net', eNet)
   }
 
-  // ── 바닐라 낚시 가로채기 ────────────────────────────────────────
+  // ══════════════════════════════════════════════════════════════
+  // 8) 커스텀 낚싯대 캐스팅 (직접 던지기 · 낚싯대/미끼/비로 입질 대기 단축)
+  // ══════════════════════════════════════════════════════════════
+  var casts = {}
+  function castCount() {
+    var n = 0
+    for (var k in casts) { if (Object.prototype.hasOwnProperty.call(casts, k)) n++ }
+    return n
+  }
+  function rollFishFor(p, ctx, rod, bait, rain) {
+    var luck = luckLevelOf(p)
+    var grade = F.pickGrade(Math.random(), luck, rain, bait ? bait.effects.gradeMult : null)
+    var fish = null
+    var tries = 0
+    while (!fish && tries < 8) {
+      fish = F.pickFish(grade.id, ctx, Math.random())
+      if (!fish) {
+        // 이 물 종류에 그 등급 어종이 없으면(예: 바다에 전설 황금잉어만 있는 경우 등) 한 단계 낮춰 다시 뽑는다
+        grade = F.pickGrade(Math.random() * 0.999, 0, rain, bait ? bait.effects.gradeMult : null)
+        fish = F.pickFish(grade.id, ctx, Math.random())
+      }
+      tries++
+    }
+    if (!fish) {
+      fish = F.FISH[0]
+    }
+    return { grade: grade, fish: fish }
+  }
+  function startCast(p, server, rod, ctx) {
+    var key = uuidOf(p)
+    if (!key) return false
+    var found = findBaitSlot(p)
+    var bait = found ? found.bait : null
+    var pick = rollFishFor(p, ctx, rod, bait, ctx.rain)
+    var waitMs = F.castWaitMs(rod, bait, ctx.rain, Math.random())
+    var now = Date.now()
+    casts[key] = {
+      key: key,
+      name: nameOf(p),
+      sid: newSessionId(),
+      startedAt: now,
+      biteAt: now + waitMs,
+      waitMs: waitMs,
+      fish: pick.fish,
+      grade: pick.grade,
+      rod: rod,
+      baitBase: bait ? bait.base : '',
+      origin: posOf(p) || { x: 0, y: 0, z: 0 },
+      dim: dimOf(p),
+      lastFxAt: now
+    }
+    playSound(p, 'minecraft:entity.fishing_bobber.throw', 0.9, 1.0)
+    spawnParticles(p, 'SPLASH', 8, 0.35, 0.06, 0.6)
+    actionBar(p, '§b🎣 낚싯줄을 던졌습니다... §7입질까지 약 §f' + F.fmt1(waitMs / 1000) + '초' + (bait ? ' §8· 미끼 ' + bait.name : ''))
+    return true
+  }
+  function cancelCast(p, msg) {
+    var key = uuidOf(p)
+    if (!key || !casts[key]) return false
+    delete casts[key]
+    if (msg) actionBar(p, msg)
+    return true
+  }
+  function castingTick(server) {
+    if (!server) return
+    var now = Date.now()
+    var keys = []
+    for (var k in casts) { if (Object.prototype.hasOwnProperty.call(casts, k)) keys.push(k) }
+    for (var i = 0; i < keys.length; i++) {
+      var key = keys[i]
+      var c = casts[key]
+      if (!c) continue
+      var p = findPlayer(server, key)
+      if (!p) { try { delete casts[key] } catch (e0) {}; continue }
+      var alive = true
+      try { if (typeof p.isAlive === 'function') alive = !!p.isAlive() } catch (e1) {}
+      var hp = NaN
+      try { hp = Number(p.health) } catch (e2) {}
+      if (!isNaN(hp) && hp <= 0) alive = false
+      if (!alive) { try { delete casts[key] } catch (e3) {}; continue }
+      if (dimOf(p) !== c.dim) { cancelCast(p, '§7[낚시] 자리를 떠나 낚싯줄을 거뒀어요.'); continue }
+      var pos = posOf(p)
+      if (pos && c.origin) {
+        var dx = pos.x - c.origin.x, dy = pos.y - c.origin.y, dz = pos.z - c.origin.z
+        if (dx * dx + dy * dy + dz * dz > F.FISHING.moveLimitCast * F.FISHING.moveLimitCast) {
+          cancelCast(p, '§7[낚시] 멀리 이동해 낚싯줄을 거뒀어요.'); continue
+        }
+      }
+      var rod = rodOfPlayer(p)
+      if (!rod || rod.level <= 0 || rod.level !== c.rod.level) {
+        cancelCast(p, '§7[낚시] 낚싯대를 바꿔 낚싯줄을 거뒀어요.'); continue
+      }
+      var ctxNow = contextOf(p)
+      if (!ctxNow.water) {
+        cancelCast(p, '§7[낚시] 바다나 강을 벗어나 낚싯줄을 거뒀어요.'); continue
+      }
+      if (now >= c.biteAt) {
+        try { delete casts[key] } catch (e4) {}
+        if (sessions[key]) continue
+        // 미끼 1개 소모 (던질 때 미리 고른 것과 같은 종류가 아직 있으면 그것을, 없으면 있는 것 중 최고)
+        var found = findBaitSlot(p)
+        var bait = found ? found.bait : null
+        var baitLeft = 0
+        if (bait) {
+          consumeFoundBait(p, found)
+          baitLeft = baitCountOf(p, bait.base)
+        }
+        startMinigame(p, server, c.fish, c.grade, { rod: c.rod, bait: bait, baitLeft: baitLeft })
+        continue
+      }
+      // 기다리는 동안 가끔 물결 연출
+      if (now - c.lastFxAt >= 700) {
+        c.lastFxAt = now
+        spawnParticles(p, 'BUBBLE', 3, 0.25, 0.02, 0.6)
+        playSound(p, 'minecraft:entity.fishing_bobber.splash', 0.25, 1.4)
+      }
+    }
+  }
+  function onRodRightClick(event) {
+    var p = null
+    try { p = event.player } catch (e0) {}
+    if (!p || !p.server) return
+    var hand = ''
+    try { hand = String(event.hand) } catch (e1) { hand = '' }
+    if (hand.indexOf('OFF') >= 0) return
+    var st = null
+    try { st = event.item } catch (e2) { st = null }
+    if (!st) st = mainHandOf(p)
+    var rod = F.rodOf(stackId(st))
+    if (!rod || rod.level <= 0) return
+    var key = uuidOf(p)
+    if (!key) return
+    if (sessions[key]) return
+    if (casts[key]) {
+      delete casts[key]
+      playSound(p, 'minecraft:entity.fishing_bobber.retrieve', 0.8, 1.1)
+      actionBar(p, '§7낚싯줄을 거뒀어요.')
+      return
+    }
+    var server = serverOf(p)
+    var ctx = contextOf(p)
+    if (!ctx.water) {
+      actionBar(p, '§c바다나 강에서만 낚시할 수 있어요')
+      playSound(p, 'minecraft:entity.villager.no', 0.5, 1.0)
+      return
+    }
+    startCast(p, server, rod, ctx)
+  }
+  try {
+    ItemEvents.rightClicked(function (event) {
+      safe('rod_click', function () { onRodRightClick(event) })
+    })
+  } catch (eRC) { logOnce('rod_click_reg', eRC) }
+
+  // ── 바닐라 낚싯대 가로채기 ─────────────────────────────────────
   function onFished(event) {
     var p = null
     try { p = event.getEntity() } catch (e0) { p = null }
@@ -916,32 +1405,28 @@
     if (!key) return
     var drops = null
     try { drops = event.getDrops() } catch (e2) { drops = null }
-    var ids = []
-    try {
-      if (drops && typeof drops.size === 'function' && typeof drops.get === 'function') {
-        var n = Number(drops.size())
-        for (var i = 0; i < n; i++) {
-          var d = drops.get(i)
-          if (d) ids.push(String(d.id))
-        }
-      }
-    } catch (e3) {}
-    // 이미 미니게임 중이면 새 보상 없이 바닐라 드랍만 막는다
-    if (sessions[key]) {
+    var clearDrops = function () {
       try { if (drops && typeof drops.clear === 'function') drops.clear() } catch (e4) {}
       try { event.setCanceled(true) } catch (e5) {}
+    }
+    if (sessions[key] || casts[key]) { clearDrops(); return }
+    var ctx = contextOf(p)
+    if (!ctx.water) {
+      clearDrops()
+      actionBar(p, '§c바다나 강에서만 낚시할 수 있어요')
       return
     }
-    var luck = luckLevelOf(p)
-    var grade = F.pickGrade(Math.random(), luck)
-    var ctx = contextOf(p, ids)
-    var fish = F.pickFish(grade.id, ctx, Math.random())
-    if (!grade || !fish) return
-    // 여기서부터 바닐라 드랍을 막는다 (취소 + 목록 비우기)
-    try { if (drops && typeof drops.clear === 'function') drops.clear() } catch (e6) {}
-    try { event.setCanceled(true) } catch (e7) {}
+    clearDrops()
+    var found = findBaitSlot(p)
+    var bait = found ? found.bait : null
+    var pick = rollFishFor(p, ctx, F.DEFAULT_ROD, bait, ctx.rain)
+    var baitLeft = 0
+    if (bait) {
+      consumeFoundBait(p, found)
+      baitLeft = baitCountOf(p, bait.base)
+    }
     var server = serverOf(p)
-    startMinigame(p, server, fish, grade)
+    startMinigame(p, server, pick.fish, pick.grade, { rod: F.DEFAULT_ROD, bait: bait, baitLeft: baitLeft })
   }
   try {
     if (typeof NativeEvents !== 'undefined' && NativeEvents && typeof NativeEvents.onEvent === 'function') {
@@ -953,7 +1438,7 @@
     }
   } catch (eReg) { logOnce('native_reg', eReg) }
 
-  // ── 서버 틱: 타임아웃 · 사망 · 이동 · 차원 변경 안전 종료 ────────
+  // ── 서버 틱: 미니게임 안전 종료 · 장력 적분 · 캐스팅 · 대회 자동 마감 ──
   function safetyTick(server) {
     if (!server) return
     var now = Date.now()
@@ -979,12 +1464,15 @@
         var dz = pos.z - s.origin.z
         if (dx * dx + dy * dy + dz * dz > MOVE_LIMIT * MOVE_LIMIT) { finishFail(server, p, s, 'moved'); continue }
       }
+      // 물을 벗어나면 도망
+      var ctxNow = contextOf(p)
+      if (!ctxNow.water) { finishFail(server, p, s, 'left_water'); continue }
       if (now > s.expiresAt) { finishFail(server, p, s, 'timeout'); continue }
-      var r = s.rounds[s.roundIndex]
-      if (r && now - s.roundStartedAt - F.MINIGAME.introMs > Number(r.timeLimit) + F.MINIGAME.timeoutGraceMs) {
-        finishFail(server, p, s, 'timeout')
-        continue
-      }
+      var res = stepSession(s, now)
+      if (res === 'win') { finishSuccess(server, p, s); continue }
+      if (res === 'lose') { finishFail(server, p, s, 'escaped'); continue }
+      if (res === 'timeout') { finishFail(server, p, s, 'timeout'); continue }
+      if (now - s.lastStateAt >= F.TENSION.stateIntervalMs) sendState(p, s)
     }
   }
   try {
@@ -994,12 +1482,204 @@
         try { server = event.server } catch (e0) {}
         if (!server) return
         safetyTick(server)
+        castingTick(server)
+        contestTick(server)
       })
     })
   } catch (eTick) { logOnce('tick_reg', eTick) }
+  try {
+    ServerEvents.loaded(function (event) {
+      safe('loaded', function () {
+        var server = null
+        try { server = event.server } catch (e0) {}
+        if (server) ensureTitleDefs(server)
+      })
+    })
+  } catch (eLoaded) { logOnce('loaded_reg', eLoaded) }
+  try {
+    PlayerEvents.loggedIn(function (event) {
+      safe('login', function () {
+        var p = event.player
+        if (!p) return
+        deliverPendingPrizes(serverOf(p), p)
+        // 도감을 이미 다 채웠는데 완성 보상 기록이 없으면 지금이라도 준다
+        var rec = loadRecords(p)
+        if (discoveredCount(rec) >= F.FISH.length && !isCompleted(p)) completeCodex(serverOf(p), p)
+      })
+    })
+  } catch (eLogin) { logOnce('login_reg', eLogin) }
 
   // ══════════════════════════════════════════════════════════════
-  // 8) 판매 · 도감 명령
+  // 9) OP 낚시대회 (30분 · 무게/크기 · 즉시 마감 · 1~3등 보상)
+  // ══════════════════════════════════════════════════════════════
+  function loadContest(server) {
+    var txt = ''
+    try { if (server && server.persistentData) txt = String(server.persistentData.getString(CONTEST_KEY) || '') } catch (e1) { txt = '' }
+    if (!txt) return null
+    try {
+      var d = JSON.parse(txt)
+      if (d && typeof d === 'object' && d.active) return d
+    } catch (e2) {}
+    return null
+  }
+  function saveContest(server, c) {
+    try {
+      server.persistentData.putString(CONTEST_KEY, c ? JSON.stringify(c) : '')
+      return true
+    } catch (e1) { return false }
+  }
+  function contestSorted(c) {
+    var arr = []
+    var k
+    if (!c || !c.entries) return arr
+    for (k in c.entries) {
+      if (!Object.prototype.hasOwnProperty.call(c.entries, k)) continue
+      var e = c.entries[k]
+      arr.push({ key: k, name: e.name, value: Number(e.value) || 0, count: Number(e.count) || 0, fishName: e.fishName || '' })
+    }
+    arr.sort(function (a, b) { return b.value - a.value })
+    return arr
+  }
+  function contestValueText(c, v) {
+    if (c && c.mode === 'size') return F.fmt1(v) + ' cm'
+    return F.fmt2(v) + ' kg'
+  }
+  function startContest(server, mode, byName) {
+    var existing = loadContest(server)
+    if (existing) return { ok: false, msg: '이미 낚시대회가 진행 중입니다. (/낚시대회 현황 · /낚시대회 종료)' }
+    var now = Date.now()
+    var c = {
+      active: true,
+      mode: mode,
+      startedAt: now,
+      endsAt: now + F.FISHING.contestMs,
+      entries: {},
+      startedBy: byName || ''
+    }
+    saveContest(server, c)
+    var label = F.FISHING.contestModes[mode] || mode
+    broadcast(server, '§6🎣 [낚시대회] §f' + label + ' 대회 시작! §730분 동안 바다·강에서 잡은 물고기로 겨룹니다. §8(/낚시대회 현황 · /낚시대회 종료)')
+    return { ok: true, contest: c }
+  }
+  function contestOnCatch(server, p, fish, roll) {
+    var c = loadContest(server)
+    if (!c) return
+    var now = Date.now()
+    if (now > c.endsAt) return
+    var key = uuidOf(p)
+    if (!key) return
+    var e = c.entries[key] || { name: nameOf(p), value: 0, count: 0, fishName: '' }
+    e.name = nameOf(p)
+    e.count = (Number(e.count) || 0) + 1
+    if (c.mode === 'size') {
+      if (roll.sizeCm > (Number(e.value) || 0)) { e.value = F.round1(roll.sizeCm); e.fishName = fish.name }
+    } else {
+      e.value = F.round2((Number(e.value) || 0) + roll.weightKg)
+    }
+    c.entries[key] = e
+    saveContest(server, c)
+  }
+  function contestStatusLines(server, c) {
+    var now = Date.now()
+    var lines = []
+    var label = F.FISHING.contestModes[c.mode] || c.mode
+    lines.push('§6🎣 [낚시대회] §f' + label + ' §7— 남은 시간 §e' + F.fmtTime(c.endsAt - now))
+    var arr = contestSorted(c)
+    if (!arr.length) { lines.push('§7아직 기록이 없습니다.'); return lines }
+    for (var i = 0; i < arr.length && i < 5; i++) {
+      var medal = i === 0 ? '§6🥇' : (i === 1 ? '§7🥈' : (i === 2 ? '§c🥉' : '§8 ' + (i + 1) + '위'))
+      var extra = (c.mode === 'size' && arr[i].fishName) ? ' §8(' + arr[i].fishName + ')' : ''
+      lines.push(' ' + medal + ' §f' + arr[i].name + ' §7— §b' + contestValueText(c, arr[i].value) + ' §8· ' + arr[i].count + '마리' + extra)
+    }
+    return lines
+  }
+  function addPendingPrize(server, uuid, name, money, golden) {
+    var txt = ''
+    try { txt = String(server.persistentData.getString(CONTEST_PENDING_KEY) || '') } catch (e1) { txt = '' }
+    var arr = []
+    if (txt) { try { arr = JSON.parse(txt) || [] } catch (e2) { arr = [] } }
+    arr.push({ uuid: uuid, name: name, money: money, golden: golden })
+    try { server.persistentData.putString(CONTEST_PENDING_KEY, JSON.stringify(arr)) } catch (e3) {}
+  }
+  function deliverPendingPrizes(server, p) {
+    if (!server || !p) return 0
+    var txt = ''
+    try { txt = String(server.persistentData.getString(CONTEST_PENDING_KEY) || '') } catch (e1) { txt = '' }
+    if (!txt) return 0
+    var arr = []
+    try { arr = JSON.parse(txt) || [] } catch (e2) { return 0 }
+    var my = uuidOf(p)
+    var keep = []
+    var paidCount = 0
+    for (var i = 0; i < arr.length; i++) {
+      var it = arr[i]
+      if (!it) continue
+      if (String(it.uuid) !== my) { keep.push(it); continue }
+      var paid = depositMoney(p, Number(it.money) || 0)
+      var given = 0
+      if (Number(it.golden) > 0) given = giveItemId(p, 'kubejs:bait_golden', Number(it.golden))
+      paidCount++
+      try { p.tell(Text.of('§6🏆 [낚시대회] §f보상 지급! §e' + F.comma(paid) + '원' + (given > 0 ? ' §7+ §6황금 떡밥 ' + given + '개' : ''))) } catch (e4) {}
+    }
+    if (paidCount > 0) {
+      try { server.persistentData.putString(CONTEST_PENDING_KEY, JSON.stringify(keep)) } catch (e5) {}
+    }
+    return paidCount
+  }
+  function finishContest(server, auto) {
+    var c = loadContest(server)
+    if (!c) return { ok: false, lines: ['§7진행 중인 낚시대회가 없습니다.'] }
+    var now = Date.now()
+    c.active = false
+    c.endedAt = now
+    saveContest(server, null)
+    var arr = contestSorted(c)
+    var label = F.FISHING.contestModes[c.mode] || c.mode
+    var lines = []
+    lines.push('§6🏆 [낚시대회] ' + label + ' 대회 ' + (auto ? '마감 (30분 경과)' : '종료') + '!')
+    if (!arr.length) {
+      lines.push('§7참가 기록이 없어 보상 없이 마감되었습니다.')
+      for (var li0 = 0; li0 < lines.length; li0++) broadcast(server, lines[li0])
+      return { ok: true, lines: lines, winners: [] }
+    }
+    var winners = []
+    var totalMs = Math.max(1, now - Number(c.startedAt || now))
+    var mins = Math.floor(totalMs / 60000)
+    var secs = Math.floor((totalMs % 60000) / 1000)
+    lines.push('§7진행 시간 ' + mins + '분 ' + secs + '초 · 참가 ' + arr.length + '명')
+    for (var i = 0; i < arr.length && i < 5; i++) {
+      var rank = i + 1
+      var row = ' ' + rank + '위 §f' + arr[i].name + ' §7— §b' + contestValueText(c, arr[i].value) + ' §8(' + arr[i].count + '마리)'
+      if (c.mode === 'size' && arr[i].fishName) row += ' §8· ' + arr[i].fishName
+      if (rank <= 3) {
+        var prize = F.FISHING.contestRankPrize[rank - 1]
+        winners.push({ rank: rank, uuid: arr[i].key, name: arr[i].name, value: arr[i].value, money: prize.money, golden: prize.golden })
+        var online = findPlayer(server, arr[i].key)
+        if (online) {
+          var paid = depositMoney(online, prize.money)
+          var given = prize.golden > 0 ? giveItemId(online, 'kubejs:bait_golden', prize.golden) : 0
+          try { online.tell(Text.of('§6🏆 [낚시대회] §f' + rank + '위 보상! §e' + F.comma(paid) + '원' + (given > 0 ? ' §7+ §6황금 떡밥 ' + given + '개' : ''))) } catch (e1) {}
+          row += ' §e+ ' + F.comma(prize.money) + '원' + (prize.golden > 0 ? '·황금 떡밥 ' + prize.golden + '개' : '')
+        } else {
+          addPendingPrize(server, arr[i].key, arr[i].name, prize.money, prize.golden)
+          row += ' §8(오프라인 — 다음 접속 때 지급)'
+        }
+      }
+      lines.push(row)
+    }
+    // 채팅은 줄 단위로 보낸다 (한 줄에 \n 을 넣으면 일부 클라이언트에서 줄바꿈되지 않음)
+    for (var li = 0; li < lines.length; li++) broadcast(server, lines[li])
+    return { ok: true, lines: lines, winners: winners }
+  }
+  function contestTick(server) {
+    if (!server) return
+    var c = loadContest(server)
+    if (!c) return
+    if (Date.now() >= Number(c.endsAt)) finishContest(server, true)
+  }
+
+  // ══════════════════════════════════════════════════════════════
+  // 10) 판매 · 도감 · 상점 · 낚시대회 명령
   // ══════════════════════════════════════════════════════════════
   var lastSell = {}
   function sellRateOk(p) {
@@ -1021,9 +1701,7 @@
   }
   function sellHeld(p) {
     if (!sellRateOk(p)) return 0
-    var st = null
-    try { st = p.mainHandItem } catch (e1) { st = null }
-    if (!st) { try { if (typeof p.getMainHandItem === 'function') st = p.getMainHandItem() } catch (e2) { st = null } }
+    var st = mainHandOf(p)
     if (isEmptyStack(st)) {
       try { p.tell(Text.of('§7[낚시] 손에 든 물고기가 없습니다. 판매할 물고기를 손에 들고 다시 입력해 주세요.')) } catch (e3) {}
       return 0
@@ -1042,7 +1720,6 @@
     var removed = false
     if (slot >= 0) removed = clearSlot(p, slot)
     if (!removed) {
-      // 슬롯을 못 비웠으면 들고 있는 스택 수량을 직접 줄인다 (maxStack 1)
       try { st.setCount(0); removed = true } catch (e6) {}
     }
     try {
@@ -1089,10 +1766,12 @@
     try { p.tell(Text.of(msg)) } catch (e4) {}
     return 1
   }
+  //   채팅 도감 — 서버 최고 기록(cb)까지 한 줄씩
   function showGuide(p) {
     var rec = loadRecords(p)
+    var wrec = loadWorldRecords(serverOf(p))
     var disc = discoveredCount(rec)
-    try { p.tell(Text.of('§b🎣 물고기도감 §7— 발견 §f' + disc + '§7/' + F.FISH.length + '종')) } catch (e1) {}
+    try { p.tell(Text.of('§b🎣 물고기도감 §7— 발견 §f' + disc + '§7/' + F.FISH.length + '종 §8(/낚시도감 UI 로 보기)')) } catch (e1) {}
     var gids = ['common', 'uncommon', 'rare', 'legendary', 'mythic']
     for (var gi = 0; gi < gids.length; gi++) {
       var g = F.gradeOf(gids[gi])
@@ -1102,11 +1781,13 @@
       for (var i = 0; i < list.length; i++) {
         var fish = list[i]
         var r = rec[fish.base]
+        var w = wrec[fish.base]
+        var wTxt = (w && w.holderName) ? ' §6🏆 ' + F.fmt1(w.cm) + 'cm ' + w.holderName : ''
         var line
         if (r) {
-          line = ' §f' + F.itemName(fish, r.bestTier) + ' §7— 최고 §f' + F.fmt1(r.size) + ' cm §7/ §f' + F.fmt2(r.weight) + ' kg §8· ' + r.count + '마리'
+          line = ' §f' + F.itemName(fish, r.bestTier) + ' §7— 최고 §f' + F.fmt1(r.size) + ' cm §7/ §f' + F.fmt2(r.weight) + ' kg §8· ' + r.count + '마리' + wTxt
         } else {
-          line = ' §8' + fish.name + ' — 미발견 §7(' + (F.HABITAT_LABEL[fish.habitat] || '전역') + ')'
+          line = ' §8' + fish.name + ' — 미발견 §7(' + (F.HABITAT_LABEL[fish.habitat] || '전역') + ')' + wTxt
         }
         try { p.tell(Text.of(line)) } catch (e3) {}
       }
@@ -1117,6 +1798,41 @@
     try { if (ctx && ctx.source && ctx.source.player) return ctx.source.player } catch (e1) {}
     try { if (ctx && ctx.source && ctx.source.entity) return ctx.source.entity } catch (e2) {}
     return null
+  }
+  function srcIsOp(ctx) {
+    try { if (ctx && ctx.source && typeof ctx.source.hasPermission === 'function') return !!ctx.source.hasPermission(2) } catch (e1) {}
+    var p = playerOfCtx(ctx)
+    try { if (p && typeof p.hasPermission === 'function') return !!p.hasPermission(2) } catch (e2) {}
+    return false
+  }
+  function cmdContestStart(ctx, mode) {
+    var p = playerOfCtx(ctx)
+    var server = p ? serverOf(p) : null
+    if (!server) return 0
+    if (!srcIsOp(ctx)) { try { p.tell(Text.of('§c[낚시대회] OP 전용 명령어입니다.')) } catch (e0) {}; return 0 }
+    var res = startContest(server, mode, p ? nameOf(p) : '')
+    if (!res.ok) { try { p.tell(Text.of('§c[낚시대회] ' + res.msg)) } catch (e1) {} }
+    return res.ok ? 1 : 0
+  }
+  function cmdContestStatus(ctx) {
+    var p = playerOfCtx(ctx)
+    if (!p) return 0
+    var server = serverOf(p)
+    var c = loadContest(server)
+    if (!c) { try { p.tell(Text.of('§7[낚시대회] 진행 중인 대회가 없습니다. §8(OP: /낚시대회 시작 무게 | /낚시대회 시작 크기)')) } catch (e0) {}; return 0 }
+    var lines = contestStatusLines(server, c)
+    for (var i = 0; i < lines.length; i++) {
+      try { p.tell(Text.of(lines[i])) } catch (e1) {}
+    }
+    return 1
+  }
+  function cmdContestStop(ctx) {
+    var p = playerOfCtx(ctx)
+    if (!p) return 0
+    if (!srcIsOp(ctx)) { try { p.tell(Text.of('§c[낚시대회] OP 전용 명령어입니다.')) } catch (e0) {}; return 0 }
+    var res = finishContest(serverOf(p), false)
+    if (!res.ok) { try { p.tell(Text.of(res.lines[0])) } catch (e1) {}; return 0 }
+    return 1
   }
   try {
     ServerEvents.commandRegistry(function (event) {
@@ -1138,23 +1854,39 @@
         var guideRoot = C.literal('물고기도감').executes(function (ctx) {
           var p = playerOfCtx(ctx)
           if (!p) return 0
-          return showGuide(p)
+          showGuide(p)
+          try { p.sendData(CH_CODEX_OPEN, { tab: 'codex' }) } catch (eG) {}
+          return 1
         })
         event.register(guideRoot)
+        var shopRoot = C.literal('낚시상점').executes(function (ctx) {
+          var p = playerOfCtx(ctx)
+          if (!p) return 0
+          try { p.sendData(CH_SHOP_OPEN, { tab: 'shop' }) } catch (eS) {}
+          return 1
+        })
+        event.register(shopRoot)
+        var opReq = function (source) { try { return source.hasPermission(2) } catch (e0) { return false } }
+        var contestRoot = C.literal('낚시대회')
+          .executes(function (ctx) {
+            var p = playerOfCtx(ctx)
+            if (!p) return 0
+            try { p.tell(Text.of('§6🎣 [낚시대회] §f사용법: §e/낚시대회 시작 무게 §7· §e/낚시대회 시작 크기 §7· §e/낚시대회 현황 §7· §e/낚시대회 종료')) } catch (e1) {}
+            return 1
+          })
+          .then(C.literal('시작').requires(opReq)
+            .then(C.literal('무게').executes(function (ctx) { return cmdContestStart(ctx, 'weight') }))
+            .then(C.literal('크기').executes(function (ctx) { return cmdContestStart(ctx, 'size') })))
+          .then(C.literal('현황').executes(function (ctx) { return cmdContestStatus(ctx) }))
+          .then(C.literal('종료').requires(opReq).executes(function (ctx) { return cmdContestStop(ctx) }))
+        event.register(contestRoot)
       } catch (eReg) { logOnce('cmd_reg', eReg) }
     })
   } catch (eCmd) { logOnce('cmd', eCmd) }
 
   // ══════════════════════════════════════════════════════════════
-  // 9) 메뉴 › 물고기 판매 화면 — 목록·개별 판매·전체 판매 (서버 검증)
+  // 11) 물고기 판매 화면 — 목록·개별 판매·전체 판매 (서버 검증)
   // ══════════════════════════════════════════════════════════════
-  //   · 클라이언트는 슬롯 번호만 보낸다. 가격·어종·크기·무게는 서버가 실제 인벤토리 슬롯의
-  //     ItemStack + custom_data 에서 직접 읽어 다시 계산한다(클라가 보낸 가격은 아예 받지 않는다).
-  //   · 판매 성공/실패 뒤 항상 최신 목록(fishing:sell_state)을 보내 화면이 즉시 갱신된다.
-  var CH_SELL_REQ = 'fishing:sell_request'
-  var CH_SELL_SLOT = 'fishing:sell_slot'
-  var CH_SELL_ALL = 'fishing:sell_all'
-  var CH_SELL_STATE = 'fishing:sell_state'
   var SCREEN_BUSY_MS = 300
   var screenBusy = {}
   function screenRateOk(p) {
@@ -1220,7 +1952,6 @@
       return 0
     }
     if (!screenRateOk(p)) {
-      // 중복 클릭 — 아무것도 팔지 않고 최신 상태만 다시 보여 준다
       sendSellState(p, '', '')
       return 0
     }
@@ -1243,7 +1974,6 @@
     }
     var cleared = clearSlot(p, slot)
     if (!cleared) {
-      // 슬롯을 못 비우면 스택 수량을 직접 0으로 줄인다 (maxStack 1)
       try { st.setCount(0) } catch (e2) {}
     }
     playSound(p, 'minecraft:entity.experience_orb.pickup', 0.6, 1.2)
@@ -1299,8 +2029,213 @@
     })
   } catch (eSellNet) { logOnce('sell_net', eSellNet) }
 
+  // ══════════════════════════════════════════════════════════════
+  // 12) 낚시 상점 — 미끼 3종 · 낚싯대 5단계 (구매/업그레이드, 서버 권위)
+  // ══════════════════════════════════════════════════════════════
+  function encodeShopRods(p) {
+    var own = ownedRodLevels(p)
+    var parts = []
+    for (var i = 0; i < F.RODS.length; i++) {
+      var r = F.RODS[i]
+      parts.push(String(r.level) + '|' + String(own[r.level] || 0))
+    }
+    return parts.join(';')
+  }
+  function encodeShopBaits(p) {
+    var parts = []
+    for (var i = 0; i < F.BAITS.length; i++) {
+      var b = F.BAITS[i]
+      parts.push(String(b.base) + '|' + String(baitCountOf(p, b.base)))
+    }
+    return parts.join(';')
+  }
+  function sendShopState(p, msg, msgKind) {
+    if (!p || typeof p.sendData !== 'function') return
+    var bal = -1
+    try { bal = walletBalance(p) } catch (e0) { bal = -1 }
+    try {
+      p.sendData(CH_SHOP_STATE, {
+        balance: bal,
+        rods: encodeShopRods(p),
+        baits: encodeShopBaits(p),
+        msg: msg ? String(msg) : '',
+        msgKind: msgKind ? String(msgKind) : ''
+      })
+    } catch (e1) { logOnce('shop_state', e1) }
+  }
+  var shopBusy = {}
+  function shopRateOk(p) {
+    var key = uuidOf(p)
+    var now = Date.now()
+    if (shopBusy[key] && now - shopBusy[key] < 250) return false
+    shopBusy[key] = now
+    return true
+  }
+  function shopBuy(p, baseRaw, qtyRaw) {
+    if (!p) return 0
+    if (!shopRateOk(p)) { sendShopState(p, '', ''); return 0 }
+    var base = String(baseRaw || '')
+    var bait = F.baitByBase(base)
+    if (bait) {
+      var qty = Math.floor(Number(qtyRaw))
+      if (!isFinite(qty) || qty < 1) qty = 1
+      if (qty > 10) qty = 10
+      var cost = bait.price * qty
+      var wd = withdrawMoney(p, cost)
+      if (!wd.ok) {
+        sendShopState(p, '잔액이 부족해요. (' + F.comma(cost) + '원 필요 · 보유 ' + F.comma(Math.max(0, walletBalance(p))) + '원)', 'err')
+        return 0
+      }
+      var given = giveItemId(p, bait.id, qty)
+      if (given < qty) {
+        // 인벤이 꽉 차 못 준 만큼 돌려준다
+        depositMoney(p, bait.price * (qty - given))
+      }
+      playSound(p, 'minecraft:entity.experience_orb.pickup', 0.6, 1.3)
+      var msg = bait.name + ' ' + given + '개 구매 완료! -' + F.comma(bait.price * given) + '원 (보유 ' + baitCountOf(p, bait.base) + '개)'
+      try { p.tell(Text.of('§a[낚시상점] §f' + msg)) } catch (e1) {}
+      sendShopState(p, msg, 'ok')
+      return 1
+    }
+    var rod = F.rodByLevel(0)
+    var rid = F.normId(base)
+    var rodDef = F.ROD_BY_ID[rid] || null
+    if (rodDef) {
+      var own = ownedRodLevels(p)
+      if (own[rodDef.level] > 0) {
+        sendShopState(p, '이미 보유한 ' + rodDef.name + ' 이에요.', 'err'); return 0
+      }
+      var costR = rodDef.price
+      var wdR = withdrawMoney(p, costR)
+      if (!wdR.ok) {
+        sendShopState(p, '잔액이 부족해요. (' + F.comma(costR) + '원 필요 · 보유 ' + F.comma(Math.max(0, walletBalance(p))) + '원)', 'err')
+        return 0
+      }
+      var givenR = giveItemId(p, rodDef.id, 1)
+      if (givenR < 1) {
+        depositMoney(p, costR)
+        sendShopState(p, '인벤토리에 빈 칸이 없어 구매를 취소했어요.', 'err')
+        return 0
+      }
+      playSound(p, 'minecraft:ui.toast.challenge_complete', 0.7, 1.2)
+      var msgR = rodDef.name + ' 구매 완료! -' + F.comma(costR) + '원'
+      try { p.tell(Text.of('§a[낚시상점] §f' + msgR)) } catch (e2) {}
+      sendShopState(p, msgR, 'ok')
+      return 1
+    }
+    sendShopState(p, '알 수 없는 상품이에요.', 'err')
+    return 0
+  }
+  function shopUpgrade(p, toRaw) {
+    if (!p) return 0
+    if (!shopRateOk(p)) { sendShopState(p, '', ''); return 0 }
+    var to = Math.floor(Number(toRaw))
+    var rodDef = F.rodByLevel(to)
+    if (!rodDef || !(to >= 2)) { sendShopState(p, '업그레이드할 수 없는 단계예요.', 'err'); return 0 }
+    var prevLevel = to - 1
+    var prevSlot = findRodSlot(p, prevLevel)
+    if (prevSlot < 0) {
+      sendShopState(p, 'Lv.' + prevLevel + ' 낚싯대가 인벤토리에 있어야 업그레이드할 수 있어요.', 'err')
+      return 0
+    }
+    var cost = rodDef.upgradeCost
+    var wd = withdrawMoney(p, cost)
+    if (!wd.ok) {
+      sendShopState(p, '잔액이 부족해요. (' + F.comma(cost) + '원 필요 · 보유 ' + F.comma(Math.max(0, walletBalance(p))) + '원)', 'err')
+      return 0
+    }
+    if (!clearSlot(p, prevSlot)) {
+      depositMoney(p, cost)
+      sendShopState(p, '이전 낚싯대를 회수하지 못해 취소했어요.', 'err')
+      return 0
+    }
+    var given = giveItemId(p, rodDef.id, 1)
+    if (given < 1) {
+      depositMoney(p, cost)
+      giveItemId(p, F.rodByLevel(prevLevel).id, 1)
+      sendShopState(p, '인벤토리에 빈 칸이 없어 업그레이드를 취소했어요.', 'err')
+      return 0
+    }
+    playSound(p, 'minecraft:ui.toast.challenge_complete', 0.8, 1.3)
+    playSound(p, 'minecraft:entity.player.levelup', 0.5, 1.4)
+    var msg = F.rodByLevel(prevLevel).name + ' → ' + rodDef.name + ' 업그레이드 완료! -' + F.comma(cost) + '원'
+    try { p.tell(Text.of('§a[낚시상점] §f' + msg)) } catch (e1) {}
+    sendShopState(p, msg, 'ok')
+    return 1
+  }
+  try {
+    NetworkEvents.dataReceived(CH_SHOP_REQ, function (event) {
+      safe('shop_req', function () {
+        var p = event.player
+        if (!p) return
+        sendShopState(p, '', '')
+      })
+    })
+    NetworkEvents.dataReceived(CH_SHOP_BUY, function (event) {
+      safe('shop_buy', function () {
+        var p = event.player
+        if (!p) return
+        shopBuy(p, nbtStr(event.data, 'id', ''), nbtNum(event.data, 'qty', 1))
+      })
+    })
+    NetworkEvents.dataReceived(CH_SHOP_UPGRADE, function (event) {
+      safe('shop_upgrade', function () {
+        var p = event.player
+        if (!p) return
+        shopUpgrade(p, nbtNum(event.data, 'to', 0))
+      })
+    })
+  } catch (eShopNet) { logOnce('shop_net', eShopNet) }
+
+  // ══════════════════════════════════════════════════════════════
+  // 13) 낚시 도감 화면 상태 (22종 · 내 최고 기록 · 서버 최고 cm 보유자)
+  // ══════════════════════════════════════════════════════════════
+  function encodeCodexRows(p) {
+    var rec = loadRecords(p)
+    var wrec = loadWorldRecords(serverOf(p))
+    var lines = []
+    for (var i = 0; i < F.FISH.length; i++) {
+      var f = F.FISH[i]
+      var r = rec[f.base]
+      var w = wrec[f.base]
+      var holder = (w && w.holderName) ? String(w.holderName).replace(/\|/g, '/').replace(/\n/g, ' ') : ''
+      lines.push(f.base + '|' + (r ? '1' : '0') + '|' + (r ? Math.floor(Number(r.count) || 0) : 0) + '|' +
+        (r ? F.round1(Number(r.size) || 0) : 0) + '|' + (r ? F.round2(Number(r.weight) || 0) : 0) + '|' +
+        (r && r.bestTier ? String(r.bestTier) : 'normal') + '|' +
+        (w ? F.round1(Number(w.cm) || 0) : 0) + '|' + holder)
+    }
+    return lines.join('\n')
+  }
+  function sendCodexState(p, msg) {
+    if (!p || typeof p.sendData !== 'function') return
+    var rec = loadRecords(p)
+    var disc = discoveredCount(rec)
+    try {
+      p.sendData(CH_CODEX_STATE, {
+        rows: encodeCodexRows(p),
+        discovered: disc,
+        total: F.FISH.length,
+        completed: isCompleted(p) ? 1 : 0,
+        title: F.FISHING.completeTitle,
+        rewardMoney: F.FISHING.completeMoney,
+        rewardBait: F.FISHING.completeGoldenBait,
+        msg: msg ? String(msg) : ''
+      })
+    } catch (e1) { logOnce('codex_state', e1) }
+  }
+  try {
+    NetworkEvents.dataReceived(CH_CODEX_REQ, function (event) {
+      safe('codex_req', function () {
+        var p = event.player
+        if (!p) return
+        sendCodexState(p, '')
+      })
+    })
+  } catch (eCodexNet) { logOnce('codex_net', eCodexNet) }
+
   // QA·다른 서버 스크립트와 값 공유 없이 닫힌 상태를 유지한다.
   try {
-    console.info(TAG + '서버 v1 준비 완료 — 물고기 ' + F.FISH.length + '종 · 세션 ' + sessionCount() + ' · /물고기판매 · /물고기도감')
+    console.info(TAG + '서버 v2 준비 완료 — 물고기 ' + F.FISH.length + '종 · 미끼 ' + F.BAITS.length + ' · 낚싯대 ' + F.RODS.length +
+      ' · 세션 ' + sessionCount() + ' · /물고기판매 · /물고기도감 · /낚시상점 · /낚시대회')
   } catch (eI) {}
 })()
