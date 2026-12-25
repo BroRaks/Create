@@ -937,8 +937,12 @@
         timeLimit: r.timeLimit,
         lo: r.lo,
         span: r.span,
+        rodK: r.rodK,
         boxMult: s.mods.boxMult,
+        rodBoxMult: s.mods.rodBoxMult,
+        baitBoxMult: s.mods.baitBoxMult,
         chargeMult: s.mods.chargeMult,
+        decayMult: s.mods.decayMult,
         startProgress: F.TENSION.startProgress,
         cursorStart: F.round3(F.zoneAt(r, 0))
       })
@@ -1036,6 +1040,7 @@
     var now = Date.now()
     var pos = posOf(p) || { x: 0, y: 0, z: 0 }
     var st = F.newTensionState(round)
+    st.halfEff = F.tensionHalf(round, mods)
     var s = {
       id: newSessionId(),
       key: key,
@@ -1045,7 +1050,7 @@
       rod: rod,
       bait: bait,
       baitLeft: o.baitLeft !== undefined ? o.baitLeft : 0,
-      mods: { boxMult: mods.boxMult, chargeMult: mods.chargeMult, sizeBias: mods.sizeBias },
+      mods: { boxMult: mods.boxMult, rodBoxMult: mods.rodBoxMult, baitBoxMult: mods.baitBoxMult, chargeMult: mods.chargeMult, decayMult: mods.decayMult, sizeBias: mods.sizeBias },
       round: round,
       state: st,
       hold: false,

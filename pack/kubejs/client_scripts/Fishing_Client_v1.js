@@ -158,7 +158,7 @@
       baitLeft: Math.floor(dNum(d, 'baitLeft', 0)),
       roundActive: false,
       params: null,
-      mods: { boxMult: 1, chargeMult: 1 },
+      mods: { boxMult: 1, rodBoxMult: 1, baitBoxMult: 1, chargeMult: 1, decayMult: 1 },
       sim: null,
       introMs: Math.max(0, dNum(d, 'introMs', F.TENSION.introMs)),
       roundStartAt: 0,
@@ -197,12 +197,16 @@
       decayRate: dNum(d, 'decayRate', 0.5),
       timeLimit: dNum(d, 'timeLimit', 30000),
       lo: dNum(d, 'lo', 0.1),
-      span: dNum(d, 'span', 0.8)
+      span: dNum(d, 'span', 0.8),
+      rodK: dNum(d, 'rodK', 1)
     }
     mg.params = params
     mg.mods = {
       boxMult: Math.max(0.5, dNum(d, 'boxMult', 1)),
-      chargeMult: Math.max(0.5, dNum(d, 'chargeMult', 1))
+      rodBoxMult: Math.max(0.5, dNum(d, 'rodBoxMult', dNum(d, 'boxMult', 1))),
+      baitBoxMult: Math.max(0.5, dNum(d, 'baitBoxMult', 1)),
+      chargeMult: Math.max(0.5, dNum(d, 'chargeMult', 1)),
+      decayMult: Math.max(0.5, dNum(d, 'decayMult', 1))
     }
     mg.introMs = Math.max(0, dNum(d, 'introMs', F.TENSION.introMs))
     var startP = F.clamp01(dNum(d, 'startProgress', F.TENSION.startProgress))
@@ -1482,7 +1486,7 @@
       var ownN = shop.rods[r.level] || 0
       var hasPrev = r.level >= 2 && (shop.rods[r.level - 1] || 0) > 0
       var canUpg = ownN < 1 && hasPrev
-      var eff = '박스' + F.fmt2(r.boxMult) + '·충전' + F.fmt2(r.chargeMult) + '·입질' + F.fmt2(r.biteMult)
+      var eff = '신화박스' + F.fmt1(F.tensionBoxPct('mythic', r.level)) + '%·충전' + F.fmt2(r.chargeMult) + '·입질' + F.fmt2(r.biteMult)
       var bx = x2 + w2 - 6 - 48
       drawScaledLeft(g, font, eff, x2 + 30, y2 + 15, 0.85, PC.inkSoft, bx - 6 - (x2 + 30))
       if (ownN > 0) {

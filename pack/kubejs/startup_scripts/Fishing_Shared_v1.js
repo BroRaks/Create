@@ -58,7 +58,11 @@ global.FishingCore = (function () {
 
   // ── 5등급 ───────────────────────────────────────────────────────
   //   tension: 원신식 좌우 장력 밀당 파라미터
-  //     half        유효 박스 반폭(0~1) → 박스 폭 = half*2 (일반 26% · 고급 20% · 희귀 15% · 전설 10% · 신화 6.8%)
+  //     half        Lv.1(나무 낚싯대·기본) 기준 유효 박스 반폭(0~1) → 박스 폭 = half*2
+  //                 (Lv.1 일반 22.0% · 고급 15.0% · 희귀 10.5% · 전설 6.5% · 신화 3.7%)
+  //                 낚싯대 Lv.4(심해)에서 26.2 / 20.0 / 15.0 / 10.0 / 6.8% · Lv.5(용왕)에서 27.9 / 22.1 / 17.0 / 11.5 / 8.0%
+  //     rodK        낚싯대 박스 보정 곡선 계수 — 유효 박스 = half × (1 + (rodBoxMult - 1) × rodK)
+  //                 등급이 높을수록 업그레이드 체감이 커진다(일반 0.27 → 신화 1.15).
   //     zoneRate    박스가 막대를 한 방향으로 훑는 기본 속도(주기/초)
   //     swingAmp    속도 흔들림 진폭(g 안에서 sin 항) — 클수록 가속·감속이 심하다
   //     swingFreq   흔들림 각주파수(rad/s)
@@ -74,31 +78,31 @@ global.FishingCore = (function () {
       id: 'common', name: '일반', weight: 70, mult: 1.0, rarity: 'common', color: '§f', hex: (0xFFF4F1EA | 0),
       priceMin: 150, priceMax: 400,
       hint: '평범한 입질이다. 차분히 박스 안에 커서를 두자.',
-      tension: { half: 0.130, zoneRate: 0.13, swingAmp: 0.030, swingFreq: 1.80, burstAmp: 0, burstFreq: 0, cursorV: 0.50, cursorAccel: 12, chargeRate: 0.34, decayRate: 0.38, timeLimit: 32000 }
+      tension: { half: 0.110, rodK: 0.27, zoneRate: 0.13, swingAmp: 0.030, swingFreq: 1.80, burstAmp: 0, burstFreq: 0, cursorV: 0.50, cursorAccel: 12, chargeRate: 0.34, decayRate: 0.38, timeLimit: 32000 }
     },
     {
       id: 'uncommon', name: '고급', weight: 25, mult: 1.15, rarity: 'uncommon', color: '§a', hex: (0xFF8CE99A | 0),
       priceMin: 500, priceMax: 1200,
       hint: '제법 묵직한 한 마리! 박스가 조금 빠르게 흔들린다.',
-      tension: { half: 0.100, zoneRate: 0.16, swingAmp: 0.040, swingFreq: 2.20, burstAmp: 0, burstFreq: 0, cursorV: 0.56, cursorAccel: 14, chargeRate: 0.32, decayRate: 0.48, timeLimit: 30000 }
+      tension: { half: 0.075, rodK: 0.475, zoneRate: 0.16, swingAmp: 0.040, swingFreq: 2.20, burstAmp: 0, burstFreq: 0, cursorV: 0.56, cursorAccel: 14, chargeRate: 0.32, decayRate: 0.48, timeLimit: 30000 }
     },
     {
       id: 'rare', name: '희귀', weight: 3.5, mult: 1.35, rarity: 'rare', color: '§b', hex: (0xFF74D6F2 | 0),
       priceMin: 1800, priceMax: 4500,
       hint: '희귀한 기운이 느껴진다! 박스가 가속하며 방향을 바꾼다.',
-      tension: { half: 0.075, zoneRate: 0.15, swingAmp: 0.050, swingFreq: 2.40, burstAmp: 0.014, burstFreq: 4.2, cursorV: 0.64, cursorAccel: 17, chargeRate: 0.30, decayRate: 0.62, timeLimit: 28000 }
+      tension: { half: 0.0525, rodK: 0.615, zoneRate: 0.15, swingAmp: 0.050, swingFreq: 2.40, burstAmp: 0.014, burstFreq: 4.2, cursorV: 0.64, cursorAccel: 17, chargeRate: 0.30, decayRate: 0.62, timeLimit: 28000 }
     },
     {
       id: 'legendary', name: '전설', weight: 1.3, mult: 1.7, rarity: 'epic', color: '§6', hex: (0xFFFFD257 | 0),
       priceMin: 10000, priceMax: 25000,
       hint: '전설급 입질!! 급발진과 짧은 역주행 페이크를 조심하라!',
-      tension: { half: 0.050, zoneRate: 0.12, swingAmp: 0.040, swingFreq: 2.60, burstAmp: 0.018, burstFreq: 5.2, cursorV: 0.68, cursorAccel: 19, chargeRate: 0.28, decayRate: 0.78, timeLimit: 26000 }
+      tension: { half: 0.0325, rodK: 0.769, zoneRate: 0.12, swingAmp: 0.040, swingFreq: 2.60, burstAmp: 0.018, burstFreq: 5.2, cursorV: 0.68, cursorAccel: 19, chargeRate: 0.28, decayRate: 0.78, timeLimit: 26000 }
     },
     {
       id: 'mythic', name: '신화', weight: 0.2, mult: 2.2, rarity: 'epic', color: '§d', hex: (0xFFF2A6FF | 0),
       priceMin: 60000, priceMax: 120000,
       hint: '신화급 입질!! 바늘구멍 같은 박스 — 빠른 꺾기와 급가속을 버텨라!',
-      tension: { half: 0.034, zoneRate: 0.13, swingAmp: 0.035, swingFreq: 3.20, burstAmp: 0.015, burstFreq: 6.2, cursorV: 0.76, cursorAccel: 24, chargeRate: 0.27, decayRate: 0.86, timeLimit: 24000 }
+      tension: { half: 0.0187, rodK: 1.15, zoneRate: 0.13, swingAmp: 0.035, swingFreq: 3.20, burstAmp: 0.015, burstFreq: 6.2, cursorV: 0.76, cursorAccel: 24, chargeRate: 0.27, decayRate: 0.86, timeLimit: 24000 }
     }
   ]
   var GRADE_BY_ID = {}
@@ -141,14 +145,14 @@ global.FishingCore = (function () {
   }
 
   // ── 커스텀 낚싯대 5단계 ─────────────────────────────────────────
-  //   boxMult·chargeMult·biteMult 보정이 실제 장력 미니게임·입질 대기에 그대로 들어간다.
+  //   boxMult(등급별 곡선)·chargeMult·decayMult·biteMult 보정이 실제 장력 미니게임·입질 대기에 그대로 들어간다.
   //   price = 상점 단품 구매가 · upgradeCost = 이전 단계 낚싯대를 소모하고 올릴 때 비용
   var RODS = [
-    { level: 1, base: 'rod_wood', id: 'kubejs:rod_wood', name: '나무 낚싯대', price: 3000, upgradeCost: 0, boxMult: 1.00, chargeMult: 1.00, biteMult: 1.00, color: '§f', desc: '초보 어부의 첫 낚싯대. 기본 성능.' },
-    { level: 2, base: 'rod_bamboo', id: 'kubejs:rod_bamboo', name: '대나무 낚싯대', price: 10000, upgradeCost: 6000, boxMult: 1.03, chargeMult: 1.06, biteMult: 0.93, color: '§a', desc: '가볍고 탄탄한 대나무 낚싯대. 박스 +3% · 충전 +6% · 입질 -7%.' },
-    { level: 3, base: 'rod_bronze', id: 'kubejs:rod_bronze', name: '청동 낚싯대', price: 30000, upgradeCost: 18000, boxMult: 1.06, chargeMult: 1.12, biteMult: 0.86, color: '§b', desc: '청동 릴이 달린 낚싯대. 박스 +6% · 충전 +12% · 입질 -14%.' },
-    { level: 4, base: 'rod_deepsea', id: 'kubejs:rod_deepsea', name: '심해 낚싯대', price: 90000, upgradeCost: 60000, boxMult: 1.09, chargeMult: 1.18, biteMult: 0.79, color: '§5', desc: '심해의 압력을 버티는 낚싯대. 박스 +9% · 충전 +18% · 입질 -21%.' },
-    { level: 5, base: 'rod_dragon', id: 'kubejs:rod_dragon', name: '용왕 낚싯대', price: 260000, upgradeCost: 160000, boxMult: 1.12, chargeMult: 1.24, biteMult: 0.72, color: '§6', desc: '용왕의 비늘을 벼린 최고급 낚싯대. 박스 +12% · 충전 +24% · 입질 -28%.' }
+    { level: 1, base: 'rod_wood', id: 'kubejs:rod_wood', name: '나무 낚싯대', price: 3000, upgradeCost: 0, boxMult: 1.00, chargeMult: 1.00, decayMult: 1.03, biteMult: 1.00, color: '§f', desc: '초보 어부의 첫 낚싯대. 기준 성능(박스 지수 ×1.00 · 충전 ×1.00 · 감쇠 ×1.03 · 입질 ×1.00).' },
+    { level: 2, base: 'rod_bamboo', id: 'kubejs:rod_bamboo', name: '대나무 낚싯대', price: 10000, upgradeCost: 6000, boxMult: 1.30, chargeMult: 1.02, decayMult: 1.02, biteMult: 0.93, color: '§a', desc: '가볍고 탄탄한 대나무 낚싯대. 박스 지수 ×1.30 · 충전 ×1.02 · 감쇠 ×1.02 · 입질 ×0.93.' },
+    { level: 3, base: 'rod_bronze', id: 'kubejs:rod_bronze', name: '청동 낚싯대', price: 30000, upgradeCost: 18000, boxMult: 1.50, chargeMult: 1.04, decayMult: 1.01, biteMult: 0.86, color: '§b', desc: '청동 릴이 달린 낚싯대. 박스 지수 ×1.50 · 충전 ×1.04 · 감쇠 ×1.01 · 입질 ×0.86.' },
+    { level: 4, base: 'rod_deepsea', id: 'kubejs:rod_deepsea', name: '심해 낚싯대', price: 90000, upgradeCost: 60000, boxMult: 1.70, chargeMult: 1.06, decayMult: 1.00, biteMult: 0.79, color: '§5', desc: '심해의 압력을 버티는 낚싯대. 박스 지수 ×1.70 · 충전 ×1.06 · 감쇠 ×1.00 · 입질 ×0.79.' },
+    { level: 5, base: 'rod_dragon', id: 'kubejs:rod_dragon', name: '용왕 낚싯대', price: 260000, upgradeCost: 160000, boxMult: 2.00, chargeMult: 1.14, decayMult: 0.90, biteMult: 0.72, color: '§6', desc: '용왕의 비늘을 벼린 최고급 낚싯대. 박스 지수 ×2.00 · 충전 ×1.14 · 감쇠 ×0.90 · 입질 ×0.72.' }
   ]
   var ROD_BY_BASE = {}
   var ROD_BY_ID = {}
@@ -159,7 +163,7 @@ global.FishingCore = (function () {
     ROD_BY_ID[RODS[ri].id] = RODS[ri]
     ROD_BY_LEVEL[RODS[ri].level] = RODS[ri]
   }
-  var DEFAULT_ROD = { level: 0, base: 'fishing_rod', id: 'minecraft:fishing_rod', name: '기본 낚싯대', price: 0, upgradeCost: 0, boxMult: 1.0, chargeMult: 1.0, biteMult: 1.0, color: '§7', desc: '바닐라 낚싯대.' }
+  var DEFAULT_ROD = { level: 0, base: 'fishing_rod', id: 'minecraft:fishing_rod', name: '기본 낚싯대', price: 0, upgradeCost: 0, boxMult: 1.0, chargeMult: 1.0, decayMult: 1.0, biteMult: 1.0, color: '§7', desc: '바닐라 낚싯대.' }
 
   // ── 물고기 22종 ─────────────────────────────────────────────────
   //   basePrice × 등급.mult 이 그 어종의 최대 판매가(크기·무게 100%일 때)가 되도록 맞췄다.
@@ -500,7 +504,8 @@ global.FishingCore = (function () {
     var out = []
     if (!rod) return out
     if (rod.level > 0) out.push('§7커스텀 낚싯대 §fLv.' + rod.level + ' §8/ §f' + rod.name)
-    out.push('§7장력 박스 폭 §f×' + fmt2(rod.boxMult) + ' §8· §7진행도 충전 §f×' + fmt2(rod.chargeMult) + ' §8· §7입질 대기 §f×' + fmt2(rod.biteMult))
+    out.push('§7장력 박스 폭 §f일반 ' + fmt1(tensionBoxPct('common', rod.level)) + '% §8· §f전설 ' + fmt1(tensionBoxPct('legendary', rod.level)) + '% §8· §f신화 ' + fmt1(tensionBoxPct('mythic', rod.level)) + '%')
+    out.push('§7진행도 충전 §f×' + fmt2(rod.chargeMult) + ' §8· §7이탈 감쇠 §f×' + fmt2(rod.decayMult !== undefined ? rod.decayMult : 1) + ' §8· §7입질 대기 §f×' + fmt2(rod.biteMult) + ' §8· §7박스 지수 §f×' + fmt2(rod.boxMult))
     if (rod.level > 0) out.push('§8우클릭으로 미끼를 던지고, 입질이 오면 클릭 꾹/떼기로 장력 박스 안에 커서를 유지하세요.')
     out.push('§8' + rod.desc)
     return out
@@ -511,8 +516,14 @@ global.FishingCore = (function () {
     var g = gradeOf(gradeId)
     return g ? g.tension : GRADES[0].tension
   }
-  function tensionBoxPct(gradeId) {
-    return round1(tensionOf(gradeId).half * 2 * 100)
+  function tensionBoxPct(gradeId, rodLevel) {
+    var d = tensionOf(gradeId)
+    var factor = 1
+    if (rodLevel !== undefined && rodLevel !== null) {
+      var rod = rodByLevel(rodLevel)
+      factor = 1 + (Number(rod.boxMult || 1) - 1) * Number(d.rodK !== undefined ? d.rodK : 1)
+    }
+    return round1(d.half * 2 * factor * 100)
   }
   //   rng: 0 이상 1 미만 난수를 주는 함수
   function makeTensionRound(gradeId, rng) {
@@ -526,6 +537,7 @@ global.FishingCore = (function () {
     return {
       half: half,
       boxWidth: round3(half * 2),
+      rodK: round3(Number(d.rodK !== undefined ? d.rodK : 1)),
       zoneRate: round3(Number(d.zoneRate) * (0.94 + clamp01(r1) * 0.12)),
       swingAmp: round3(d.swingAmp),
       swingFreq: round3(d.swingFreq),
@@ -558,11 +570,20 @@ global.FishingCore = (function () {
     if (tri > 1) tri = 1
     return Number(round.lo) + Number(round.span) * tri
   }
-  //   mods = { boxMult: 장력 박스 폭 배율, chargeMult: 진행도 충전 배율 }
+  //   mods = { boxMult / rodBoxMult·baitBoxMult: 장력 박스 폭 배율, chargeMult: 진행도 충전 배율 }
+  //   낚싯대 보정은 등급별 곡선(round.rodK)을 따른다: 유효 폭 = half × (1 + (rodBoxMult - 1) × rodK) × baitBoxMult
   function tensionHalf(round, mods) {
-    var hm = mods && mods.boxMult ? Number(mods.boxMult) : 1
-    if (!(hm > 0)) hm = 1
-    var h = Number(round.half) * hm
+    var rbm = 1
+    if (mods && mods.rodBoxMult !== undefined) rbm = Number(mods.rodBoxMult)
+    else if (mods && mods.boxMult) rbm = Number(mods.boxMult)
+    if (!(rbm > 0)) rbm = 1
+    var bbm = mods && mods.baitBoxMult !== undefined ? Number(mods.baitBoxMult) : 1
+    if (!(bbm > 0)) bbm = 1
+    var k = 1
+    if (round && round.rodK !== undefined && isFinite(Number(round.rodK))) k = Number(round.rodK)
+    var curve = 1 + (rbm - 1) * k
+    if (curve < 0.2) curve = 0.2
+    var h = Number(round.half) * curve * bbm
     if (h > 0.45) h = 0.45
     return h
   }
@@ -593,7 +614,9 @@ global.FishingCore = (function () {
       st.progress = st.progress + Number(round.chargeRate) * cm * dt
       if (st.progress > 1) st.progress = 1
     } else {
-      st.progress = st.progress - Number(round.decayRate) * dt
+      var dm = (mods && mods.decayMult) ? Number(mods.decayMult) : 1
+      if (!(dm > 0)) dm = 1
+      st.progress = st.progress - Number(round.decayRate) * dm * dt
       if (st.progress < 0) st.progress = 0
     }
     return st.inside
@@ -604,9 +627,14 @@ global.FishingCore = (function () {
     var r = rod || DEFAULT_ROD
     var b = bait || null
     var e = b ? b.effects : null
+    var rb = Number(r.boxMult || 1)
+    var bb = e ? Number(e.boxMult) : 1
     return {
-      boxMult: Number(r.boxMult || 1) * (e ? Number(e.boxMult) : 1),
+      boxMult: rb * bb,
+      rodBoxMult: rb,
+      baitBoxMult: bb,
       chargeMult: Number(r.chargeMult || 1) * (e ? Number(e.chargeMult) : 1),
+      decayMult: Number(r.decayMult || 1),
       biteMult: Number(r.biteMult || 1) * (e ? Number(e.biteMult) : 1),
       sizeBias: e ? Number(e.sizeBias) : 1
     }
