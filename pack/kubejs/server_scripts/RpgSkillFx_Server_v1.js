@@ -2008,6 +2008,7 @@
     CH: CH_FX,
     CH_VFX: CH_VFX,
     emit: emit,
+    castSid: '',   // 2026-12-25 — tryCast 실행 동안 심기는 스킬 원형 id (RpgSkillTierFx·Lv5 3D 라우팅용)
     shakeOne: shakeOne,
     shakeNear: shakeNear,
     combat: combat,

@@ -1722,12 +1722,16 @@
     }
     var ok = false
     var now = Date.now()
+    // 2026-12-25 — 이번 발동의 원형 스킬 id 를 FX 쪽에 심는다(RpgSkillTierFx 가 Lv.5 16종 전용 3D 이펙트로 라우팅).
+    //   tryCast 가 executeSkill 을 동기로 1회 부르는 동안만 유효하고 바로 지운다.
+    if (S && S.fxSrv) { try { S.fxSrv.castSid = String(skill.id || '') } catch (eSid0) {} }
     try {
       ok = executeSkill(p, jobId, skill, ctx || {}, now)
     } catch (eCast) {
       warnOnce('cast_' + skill.id, eCast)
       ok = false
     }
+    if (S && S.fxSrv) { try { S.fxSrv.castSid = '' } catch (eSid1) {} }
     if (!ok) {
       // 2026-12-23: 발동 실패(예외·대상 없음·효과 미발생)는 절대 무음으로 넘기지 않는다 — 쿨타임·마나는 그대로 유지
       sayThrottle(p, 'castfail_' + skill.id, '§c[스킬] ' + String(skill.name || skill.id) + ' — 발동하지 못했어요.', 900)

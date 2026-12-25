@@ -292,3 +292,46 @@ Better Combat 2.4.0 `PlayerAttackHelper` 바이트코드 확인 결과:
 - `combat_motion_qa/run_qa.py` **14/14 ALL PASS** — 기존 13 + `blade aim · sheath · Vec3`(1P 칼날 정면 min 0.76 · 타격 칼끝 조준점 거리 max 0.01 · 3P bladeAim/rotationTo · 단검 허리 sideItem · 배낭 Z 0.17 · 아크 눈높이+중앙 3겹 · Vec3 3인자 0건) · deps audit 필수 누락 0.
 - `rpgskill_qa` 1400 checks ALL PASS · `boss_spore_qa` 2060 checks ALL PASS · `audit_qa/run_all.py` **9/9 ALL PASS**.
 - 미리보기: `/workspace/downloads/RRPG_평타검기_단검허리납도_미리보기.png`.
+
+## 10) 2026-12-25 4직업 Lv.5 스킬 16종 전용 고퀄 3D 이펙트 (RaksFx)
+
+형락님 요청: **"모든직업 5렙스킬에 저런 이펙트 구현해서 만들어봐"** (참고 영상: 거대한 청록 360° 회전 참격 호 · 하늘에서 꽂히는 다중 기둥 + 충격파 링 · 전방 얼음 결정 폭발 + 눈꽃 서리 파동) +
+**"스킬은 우리만에 정해진거로하고 이펙트들 구현을 저렇게하는거야"** → 스킬 효과·데미지·범위·쿨타임·메커니즘은 무변경, 시각 이펙트만 RaksFx 가산 3D 파이프라인으로 구현.
+
+### ① `mods-src/raks_mobs` — RaksFx 확장 (FX_LV5 = 30, kind 0..15)
+- `client/fx/RaksFx.java`: `lv5(kind, x, y, z, yawDeg, radius, durMs, delayMs, color, color2, aux)` (전부 double · Rhino 안전) · `Fx` 필드 `kind/color2/aux` 추가 · `MAX_LV5 = 48` 동시 상한 + `trimLv5()` · `durMs 160~5000ms` 자동 만료(기존 prune 경유) · `lv5Count()`.
+- `client/fx/RaksFxRenderer.java`: `drawLv5` 16종 스킬별 렌더러 + 신규 헬퍼 3종 `lv5Pillar`(수직 빛기둥) · `lv5Spiral`(나선 리본) · `lv5Ring`(360° 회전 참격 링 — `lv5_slash_ring.png` 둘레 이음새 없음). 기존 `slashRibbon`·`camQuad`·`planeQuad`·`discRot`·`fan` 재사용.
+- 텍스처 9종 (`textures/fx/lv5_*.png` · `tools/generate_lv5_fx.py`): snowflake · crystal · pillar · slash_ring · rune_circle · talisman · fissure · ribbon · arrow (흰색 RGB + 알파 → 정점 틴트).
+
+| kind | 스킬 id | 이름 | 구성 3D 레이어 (색) |
+|---|---|---|---|
+| 0 | `w_sweep` | 넓게 베기 | 360° 회전 참격 링 5겹(청록 역회전·황금·진홍·백색 코어) + 전방 128° 대참격 리본 + 상승 나선 검기 2줄 + 지면 링 + 파편 10 |
+| 1 | `w_quake` | 대지 가르기 | 하늘 15칸→지면 거대 검광 기둥(외피+백색 심) + 착탄 섬광 + 충격파 링 3중 + 방사형 균열 9 + 대지 기둥 6 + 스파크 8 |
+| 2 | `w_guard` | 방패 태세 | 회전 마법진 2겹 + 돔 위도 링 4·경선 8 + 방패 문장 + 결계 펄스 2 + 상승 입자 12 (2.3초) |
+| 3 | `w_roar` | 전투의 함성 | 높이 3단 확산 포효 링 + 화염 오라 기둥(진홍→황금) + 12방향 광선 + 중앙 폭발 2겹 + 스파크 10 |
+| 4 | `r_poison` | 독 칼날 | 대상까지 맹독 찌르기 스파이크(세로·가로 교차) + 백색 코어 + 타격 섬광 + 독 장막 링 2 + 낙하 독 방울 10 |
+| 5 | `r_shadow` | 그림자 이동 | 출발: 암자색 수축 기둥·링·나선 / 도착: 그림자 잔상 기둥 3 + 청백·보라 이중 나선 + 확산 링 (2패킷 · 도착 20ms 지연) |
+| 6 | `r_dance` | 난도질 | 보라/청백 3연 교차 참격 호(기울기 +0.62/−0.62/0.05 · 2타 독빛 잔상) + 지면 링 + 스파크 9 |
+| 7 | `r_focus` | 전투 집중 | 회전 단검 10자루 링(2중 반경) + 12방향 수렴 광선 + 지면 링 2 + 집중 오라 기둥 (1.3초) |
+| 8 | `a_volley` | 연속 사격 | 에메랄드/금빛 화살 광탄 3발 순차(0/90/180ms) — 교차 평면 화살 + 궤적 리본 + 촉 별빛 + 발사 섬광 |
+| 9 | `a_pierce` | 관통 사격 | 전방 관통 빔(교차 평면) + 바람 나선 리본 2줄(6바퀴 정·역회전) + 촉 별빛 + 출발 충격 링 |
+| 10 | `a_rain` | 화살비 | 목표 마법진 + 하늘 소프트 광주 + 파도별 화살 기둥(파도 수 = skill.hits) + 착탄 섬광 + 지면 충격파 링 3중 |
+| 11 | `a_trap` | 덩굴 덫 | 에메랄드 덩굴 나선 6줄 + 뿌리 균열 7 + 지면 링 2 + 중심 폭발 + 잎 입자 14 |
+| 12 | `m_fire5` | 화염 폭발 | 화염 구체 3겹 + 화염 기둥(외피+백열 심) + 충격파 링 2 + 회전 화염 마법진 + 불똥 14 |
+| 13 | `m_ice` | 얼음 창 | 전방 70° 콘 얼음 결정 16조각 + 눈꽃 결정 12 + 서리 파동 링 2 + 콘 지면 서리 + 전방 결정 첨탑 6 + 한기 섬광 |
+| 14 | `m_talisman` | 빛의 부적 | 빛 부적 카드 3장(±14° 비행·회전·글로우·글리프) + 궤적 리본 + 정화 링 2 + 반짝임 8 |
+| 15 | `m_ward5` | 강화 결계 | 회전 마법진 3겹 + 수호 돔 위도 5·경선 10 + 6각 빛기둥 6 + 경계 펄스 + 상승 입자 16 (2.4초) |
+
+### ② KubeJS — 스킬 id 기준 라우팅 (기존 tier/base 연출 대체)
+- `server_scripts/RpgSkill_Server_v1.js` `tryCast`: `executeSkill` 동기 실행 동안 `S.fxSrv.castSid = skill.id` 심고 직후 `''` 로 제거.
+- `server_scripts/RpgSkillFx_Server_v1.js`: `API.castSid` 슬롯.
+- `server_scripts/RpgSkillTierFx_Server_v1.js`: `LV5_IDS` 16종 · `LV5_KIND` · `LV5_COL` · `lv5Fx`/`lv5Emit`/`lv5Send` · 채널 `rpg:lv5fx`. `emit` 래퍼가 `castSid` 가 Lv.5 16종이면 `lv5Emit` 로 보내고 기존 tierEmit/base emit 을 스킵(사운드는 스킬별 5~6종 새 세트 · fxFlash/shakeNear 유지). `phase === 'tick'` 무시 · `kubejs:rrpg`/`kubejs:rrpg_boss` 전용 · 생활 월드 100% OFF · 32블록 안 RRPG 플레이어에게만 전송. 신규 함수명은 `fx*` 가 아니게 해 tier_qa 25스킬 사운드 세트 수집(25)을 보존.
+- `client_scripts/RpgSkillLv5Fx_Client_v1.js` (신규): `rpg:lv5fx` 수신 → 차원 게이트 → `RaksFx.setDim` + `RaksFx.lv5(kind, x, y, z, yaw, radius, dur, delay, color, color2, aux)`. 클램프(kind 0..15 · radius 0.5..40 · dur 160..5000 · delay 0..3000 · aux ±360) · raks_mobs 미설치 시 조용히 무시.
+- 좌표 규약: 지면 고정 스킬은 발밑 y, 조준 사격(8·9·14)은 눈 높이 y + aux=pitch, `r_poison` 은 대상 중심 + yaw=시전자→대상, `m_ice` aux=콘 각도 70°, `a_rain` aux=파도 수.
+
+### ③ 검증
+- `mods-src/raks_mobs/build.py` 재빌드: `pack/mods/raks_mobs-1.0.0.jar` 4,150,822 B · class 66 · resource 234 (기존 몹·갑옷 32종·물고기·쌍도 모션 자산 100% 보존, lv5 텍스처 9종 추가).
+- `lv5_skill_fx_qa/run_qa.py` **ALL PASS** — 정적 140 + 서버 QuickJS 314(16종 라우팅·좌표·게이트·tryCast 16종 통합) + 클라 QuickJS 223 + 모드 없음 안전 + 미리보기.
+- `audit_qa/run_all.py` **9/9 PASS**.
+- 미리보기: `/workspace/downloads/RRPG_4직업_Lv5스킬_3D이펙트_미리보기.png` (2400×2330 · 4직업×4스킬 16카드 · 코드 기반 3D 시뮬레이션 렌더).
+- 인게임 육안 확인은 서버·클라 재시작 후(코드·QA 기준).

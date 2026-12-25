@@ -46,6 +46,29 @@ public final class RaksFx {
     public static final int FX_CRITSPARK = 23;  // 4각 크리티컬 스파크 (회전 빌보드)
     public static final int FX_PARRY = 24;      // 금빛 저스트 패링 섬광 (이중 링 + 십자 광선 + 코어)
 
+    // ── RRPG 4직업 Lv.5 스킬 전용 3D 이펙트 (2026-12-25 · RpgSkillLv5Fx_Client_v1.js 가 호출) ──
+    //   기존 가산(emissive translucent) 3D 파이프라인을 확장한 스킬별 고정 렌더러 16종.
+    //   kind 0..15 → RaksFxRenderer.drawLv5 / 모든 효과는 durNanos 로 자동 만료 + 동시 상한 MAX_LV5.
+    public static final int FX_LV5 = 30;        // Lv.5 스킬 전용 3D 복합 이펙트 (kind = 스킬 번호)
+    public static final int LV5_W_SWEEP = 0;    // 전사 · 넓게 베기 — 청록/황금/진홍 다층 회전 대참격 호 + 나선 검기
+    public static final int LV5_W_QUAKE = 1;    // 전사 · 대지 가르기 — 하늘 낙하 거대 검광 기둥 + 대지 분쇄 충격파 링·균열
+    public static final int LV5_W_GUARD = 2;    // 전사 · 방패 태세 — 황금/청록 육각 결계 돔 + 회전 마법진
+    public static final int LV5_W_ROAR = 3;     // 전사 · 전투의 함성 — 진홍/황금 3겹 확산 포효 링 + 화염 오라 기둥
+    public static final int LV5_R_POISON = 4;   // 도적 · 독 칼날 — 맹독 찌르기 스파이크 + 독 장막 확산 링
+    public static final int LV5_R_SHADOW = 5;   // 도적 · 그림자 이동 — 출발/도착 그림자 잔상 기둥 + 나선 사라짐
+    public static final int LV5_R_DANCE = 6;    // 도적 · 난도질 — 고속 보라/청백 3연 교차 참격 호
+    public static final int LV5_R_FOCUS = 7;    // 도적 · 전투 집중 — 회전 단검 폭풍 링 + 집중 광선
+    public static final int LV5_A_VOLLEY = 8;   // 궁수 · 연속 사격 — 에메랄드/금빛 화살 광탄 3연 발사
+    public static final int LV5_A_PIERCE = 9;   // 궁수 · 관통 사격 — 전방 26칸 관통 바람 나선 리본
+    public static final int LV5_A_RAIN = 10;    // 궁수 · 화살비 — 하늘 다중 화살 기둥 2파도 + 착탄 충격파 링
+    public static final int LV5_A_TRAP = 11;    // 궁수 · 덩굴 덫 — 에메랄드 덩굴 나선 폭발 + 뿌리 균열
+    public static final int LV5_M_FIRE = 12;    // 법사 · 화염 폭발 — 화염 구체/불기둥 + 회전 마법진 충격파 링
+    public static final int LV5_M_ICE = 13;     // 법사 · 얼음 창 — 전방 얼음 결정 폭발 + 눈꽃 서리 파동
+    public static final int LV5_M_TALISMAN = 14; // 법사 · 빛의 부적 — 빛 부적 카드 3연사 + 정화 파동
+    public static final int LV5_M_WARD = 15;    // 법사 · 강화 결계 — 회전 마법진 + 수호 돔
+    public static final int LV5_KIND_COUNT = 16;
+    public static final int MAX_LV5 = 48;       // 동시 최대 Lv.5 이펙트 수 (초과 시 가장 오래된 것부터 자동 제거)
+
     // ── 무기군 분류 (참격 아크 모양·색상 · 1인칭 모션 공용 — KubeJS RpgWeaponFx_Server 의 cmWeaponClass 와 동일) ──
     public static final int WC_SWORD = 0;       // 한손검 (검방·부적검 포함) — 은빛·청백 사선 초승달
     public static final int WC_GREATSWORD = 1;  // 대검 — 황금/진홍 광역 호 + 잔상 파편
@@ -68,6 +91,10 @@ public final class RaksFx {
         // 전투모션 전용: sweep(호 전체 각도 rad) · tilt(사선 기울기 rad) · pitch(시선 상하 rad) · dir(±1 스윕 방향) · wk(무기군)
         public final double sweep, tilt, pitch, dir;
         public final int wk;
+        // Lv.5 스킬 전용(FX_LV5): kind = 스킬 번호(0..15) · color2 = 보조/accent 색 · aux = 각도 등 보조값
+        public final int kind;
+        public final int color2;
+        public final double aux;
         // 연속 포격 전용 — key: 조준 타일 추적 갱신용 키 · locked: 착탄 0.7초 전 위치 고정 표시
         public volatile String key = "";
         public volatile boolean locked = false;
@@ -86,6 +113,14 @@ public final class RaksFx {
         Fx(int shape, String dim, double x, double y, double z, double r, double inner, double w,
            double halfRad, double dirRad, long startNanos, long durNanos, int color,
            double sweep, double tilt, double pitch, double dir, int wk) {
+            this(shape, dim, x, y, z, r, inner, w, halfRad, dirRad, startNanos, durNanos, color,
+                    sweep, tilt, pitch, dir, wk, 0xFFFFFF, 0, 0.0);
+        }
+
+        Fx(int shape, String dim, double x, double y, double z, double r, double inner, double w,
+           double halfRad, double dirRad, long startNanos, long durNanos, int color,
+           double sweep, double tilt, double pitch, double dir, int wk,
+           int color2, int kind, double aux) {
             this.shape = shape; this.dim = dim == null ? "" : dim;
             this.x = x; this.y = y; this.z = z;
             this.r = r; this.inner = inner; this.w = w;
@@ -94,6 +129,9 @@ public final class RaksFx {
             this.color = color & 0xFFFFFF;
             this.sweep = sweep; this.tilt = tilt; this.pitch = pitch; this.dir = dir;
             this.wk = Math.max(0, Math.min(WC_STAFF, wk));
+            this.kind = kind;
+            this.color2 = color2 & 0xFFFFFF;
+            this.aux = aux;
         }
 
         public boolean ready(long now) { return now >= startNanos; }
@@ -394,6 +432,57 @@ public final class RaksFx {
     public static void parryFlash(double x, double y, double z, double yawDeg, double size, double durMs, double delayMs, double color) {
         addCombat(FX_PARRY, x, y, z, clampD(size, 0.3, 4.5, 1.5), 0, 0,
                 Math.toRadians(clampD(yawDeg, -720.0, 720.0, 0.0)), 0, 0, 1, durMs, delayMs, color);
+    }
+
+    // ── RRPG 4직업 Lv.5 스킬 전용 3D 이펙트 (2026-12-25) ────────────────
+    /**
+     * 스킬별 3D 복합 이펙트 1개를 등록한다 (클라 전용 · RpgSkillLv5Fx_Client_v1.js 가 호출).
+     *  @param kind     LV5_* 상수 (0..15) — RaksFxRenderer.drawLv5 의 스킬별 렌더러
+     *  @param x,y,z    기준점. 지면 고정 스킬은 발/지면 높이, 조준 사격(8·9·14)은 눈 높이, 독 칼날(4)은 대상 중심
+     *  @param yawDeg   MC yaw(도 · 0=남) — 전방(-sin,cos) 기준
+     *  @param radius   스킬 반경/사거리(블록) — 렌더러가 효과 크기로 사용
+     *  @param durMs    160~5000ms 로 클램프 · 지나면 자동 만료
+     *  @param delayMs  0~5000ms 지연 시작
+     *  @param color    주 색(0xRRGGBB) · @param color2 보조/accent 색
+     *  @param aux      보조값 — 조준 스킬은 pitch(도), 얼음 창은 콘 각도(도), 화살비는 파도 수
+     */
+    public static void lv5(double kind, double x, double y, double z, double yawDeg, double radius,
+                           double durMs, double delayMs, double color, double color2, double aux) {
+        long now = System.nanoTime();
+        long delay = (long) (clampD(delayMs, 0.0, 5000.0, 0.0) * 1_000_000.0);
+        long dur = (long) (clampD(durMs, 160.0, 5000.0, 620.0) * 1_000_000.0);
+        int k = (int) Math.floor(clampD(kind, 0.0, LV5_KIND_COUNT - 1, 0.0));
+        int c1 = ((int) Math.floor(color)) & 0xFFFFFF;
+        int c2 = ((int) Math.floor(color2)) & 0xFFFFFF;
+        double yawRad = Math.toRadians(clampD(yawDeg, -720.0, 720.0, 0.0));
+        double r = clampD(radius, 0.5, 40.0, 3.0);
+        Fx f = new Fx(FX_LV5, currentDim, x, y, z, r, 0, 0, 0, yawRad,
+                now + delay, dur, c1, 0, 0, 0, 1, 0, c2, k, clampD(aux, -360.0, 360.0, 0.0));
+        EFFECTS.add(f);
+        trimLv5();
+        trimEffects();
+    }
+
+    private static void trimLv5() {
+        int count = 0;
+        for (Fx f : EFFECTS) { if (f.shape == FX_LV5) count++; }
+        int i = 0;
+        while (count > MAX_LV5 && i < EFFECTS.size()) {
+            Fx f = EFFECTS.get(i);
+            if (f.shape == FX_LV5) {
+                EFFECTS.remove(i);
+                count--;
+                if (!f.key.isEmpty()) KEYED.remove(f.key, f);
+            } else {
+                i++;
+            }
+        }
+    }
+
+    public static int lv5Count() {
+        int count = 0;
+        for (Fx f : EFFECTS) { if (f.shape == FX_LV5) count++; }
+        return count;
     }
 
     // ── 포탈 (실시간 회전) ──────────────────────────────────────────

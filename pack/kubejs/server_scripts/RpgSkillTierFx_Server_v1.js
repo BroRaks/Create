@@ -2446,6 +2446,277 @@
     shakeNear(p, 0.45, 220, 24)
   }
 
+  // ── RRPG 4직업 Lv.5 스킬 전용 고퀄 3D 이펙트 (2026-12-25) ────────────
+  //   RpgSkillLv5Fx_Client_v1.js → raks_mobs RaksFx.lv5(kind, ...) (가산 3D 리본·기둥·충격파 링·결정 빌보드).
+  //   · RpgSkill_Server_v1.tryCast 가 실행 동안 FX.castSid 에 원형 스킬 id 를 심고 바로 지운다(동기 1회).
+  //   · castSid 가 Lv.5 16종이면 기존 tierEmit/base emit 대신 이 전용 3D 연출 + 사운드만 낸다(스킬 효과·수치는 무변경).
+  //   · RRPG 차원(kubejs:rrpg · rrpg_boss) 전용 — 생활 월드 100% OFF · 32블록 안 RRPG 플레이어에게만 전송.
+  //   · 함수 이름이 fx* 가 아니어야 tier_qa 의 25스킬 사운드 세트 수집(수=25)과 섞이지 않는다.
+  var CH_LV5 = 'rpg:lv5fx'
+  var LV5_RADIUS = 32
+  var LV5_IDS = {
+    w_sweep: 1, w_quake: 1, w_guard: 1, w_roar: 1,
+    r_poison: 1, r_shadow: 1, r_dance: 1, r_focus: 1,
+    a_volley: 1, a_pierce: 1, a_rain: 1, a_trap: 1,
+    m_fire5: 1, m_ice: 1, m_talisman: 1, m_ward5: 1
+  }
+  // RaksFx.LV5_* 상수와 1:1 (mods-src/raks_mobs RaksFx.java · RaksFxRenderer.drawLv5)
+  var LV5_KIND = {
+    w_sweep: 0, w_quake: 1, w_guard: 2, w_roar: 3,
+    r_poison: 4, r_shadow: 5, r_dance: 6, r_focus: 7,
+    a_volley: 8, a_pierce: 9, a_rain: 10, a_trap: 11,
+    m_fire5: 12, m_ice: 13, m_talisman: 14, m_ward5: 15
+  }
+  var LV5_COL = {
+    teal: 0x2FD8D0, gold: 0xFFC83A, crimson: 0xE03A32, amber: 0xFFA43A,
+    violet: 0x9B5CFF, violetDeep: 0x5B21B6, steel: 0xBFE6FF, poison: 0x8CFF4A,
+    emerald: 0x2BE08A, leaf: 0x8CFF6A, cyan: 0x5FE8FF, ice: 0x6FD8FF, iceWhite: 0xEAF9FF,
+    flame: 0xFF7A2A, fireGold: 0xFFE08A, jade: 0x7FF0D0, talismanGold: 0xFFE38A,
+    white: 0xFFFBE8
+  }
+  var LV5_ENV = { sent: 0, last: null }
+
+  function lv5Send(p, cx, cy, cz, payload) {
+    if (!p) return 0
+    var server = null
+    try { server = p.server } catch (e0) { server = null }
+    var players = playersOf(server)
+    var r = LV5_RADIUS
+    var sent = 0
+    var i, q, qp, dx, dz
+    for (i = 0; i < players.length; i++) {
+      q = players[i]
+      if (!q) continue
+      if (entityDimId(q) !== DIM) continue
+      qp = posOf(q)
+      if (!qp) continue
+      dx = qp.x - cx; dz = qp.z - cz
+      if (dx * dx + dz * dz > r * r) continue
+      if (typeof q.sendData !== 'function') continue
+      try { q.sendData(CH_LV5, payload); sent++ } catch (e1) { warnOnce('lv5Send', e1) }
+    }
+    return sent
+  }
+  function lv5Fx(p, sid, kind, x, y, z, yawDeg, radius, durMs, delayMs, color, color2, aux) {
+    if (!p) return 0
+    if (entityDimId(p) !== DIM) return 0
+    var payload = {
+      sid: String(sid || ''),
+      kind: Math.max(0, Math.min(15, Math.floor(num(kind, 0)))),
+      x: Math.round(num(x, 0) * 100) / 100,
+      y: Math.round(num(y, 64) * 1000) / 1000,
+      z: Math.round(num(z, 0) * 100) / 100,
+      yaw: Math.round(num(yawDeg, 0) * 10) / 10,
+      radius: Math.round(num(radius, 3) * 100) / 100,
+      durMs: Math.max(160, Math.min(5000, Math.round(num(durMs, 640)))),
+      delayMs: Math.max(0, Math.min(3000, Math.round(num(delayMs, 0)))),
+      color: Math.floor(num(color, 0xFFFFFF)) & 0xFFFFFF,
+      color2: Math.floor(num(color2, 0xFFFFFF)) & 0xFFFFFF,
+      aux: Math.round(num(aux, 0) * 100) / 100,
+      v: 1
+    }
+    var n = lv5Send(p, num(x, 0), num(y, 64), num(z, 0), payload)
+    LV5_ENV.sent += n
+    LV5_ENV.last = payload
+    return n
+  }
+
+  // 스킬 1회의 3D 이펙트 + 사운드. 처리했으면 true.
+  function lv5Emit(p, sid, baseId, phase, info) {
+    if (!p) return false
+    if (!LV5_IDS[sid]) return false
+    if (entityDimId(p) !== DIM) return false
+    if (phase === 'tick') return false
+    var a = info || {}
+    var pos = posOf(p)
+    if (!pos) return false
+    var yaw = yawDegOf(p)
+    var pitch = pitchDegOf(p)
+    var eyeY = eyeYOf(p, pos)
+    var kind = LV5_KIND[sid]
+    var C = LV5_COL
+    var r = 0
+    var sx = pos.x, sy = pos.y, sz = pos.z
+    if (sid === 'w_sweep') {
+      r = num(a.radius, 4.6); if (!(r > 0.5)) r = 4.6
+      lv5Fx(p, sid, kind, pos.x, pos.y, pos.z, yaw, r * 1.08, 580, 0, C.gold, C.teal, 0)
+      fxSound(p, 'ENTITY_PLAYER_ATTACK_SWEEP', 1.5, 0.6)
+      fxSound(p, 'ITEM_TRIDENT_RIPTIDE_2', 0.9, 0.75)
+      fxSound(p, 'ENTITY_PLAYER_ATTACK_STRONG', 1.0, 0.85)
+      fxFlash(p, { x: pos.x, y: pos.y + 1.0, z: pos.z }, C.teal, C.gold, 0.09, 150, 1.2, 'ult', 20)
+      shakeNear(p, 0.38, 150, 20)
+    } else if (sid === 'w_quake') {
+      r = num(a.radius, 3.0); if (!(r > 0.5)) r = 3.0
+      sx = num(a.x, pos.x); sy = num(a.y, pos.y); sz = num(a.z, pos.z)
+      lv5Fx(p, sid, kind, sx, sy, sz, yaw, r, 980, 0, C.gold, C.crimson, 0)
+      fxSound(p, 'BLOCK_STONE_BREAK', 1.25, 0.7)
+      fxSound(p, 'BLOCK_STONE_BREAK', 1.05, 0.95)
+      fxSound(p, 'BLOCK_ANVIL_LAND', 1.15, 0.65)
+      fxSound(p, 'ENTITY_GENERIC_EXPLODE', 0.8, 0.7)
+      fxSound(p, 'ENTITY_PLAYER_ATTACK_KNOCKBACK', 1.0, 0.8)
+      fxFlash(p, { x: sx, y: sy + 1.0, z: sz }, C.gold, C.amber, 0.11, 190, 1.8, 'ult', 22)
+      shakeNear(p, 0.60, 240, 22)
+    } else if (sid === 'w_guard') {
+      r = num(a.radius, 5.0); if (!(r > 1.0)) r = 5.0
+      lv5Fx(p, sid, kind, pos.x, pos.y, pos.z, yaw, r, 2300, 0, C.gold, C.teal, 0)
+      fxSound(p, 'ITEM_SHIELD_BLOCK', 1.05, 0.9)
+      fxSound(p, 'BLOCK_BEACON_ACTIVATE', 0.95, 1.3)
+      fxSound(p, 'BLOCK_AMETHYST_BLOCK_CHIME', 0.9, 1.2)
+      fxSound(p, 'BLOCK_NOTE_BLOCK_CHIME', 0.75, 1.4)
+      fxSound(p, 'ITEM_TRIDENT_RIPTIDE_2', 0.7, 0.8)
+      fxFlash(p, { x: pos.x, y: pos.y + 1.1, z: pos.z }, C.gold, C.teal, 0.07, 200, 1.0, 'ult', 22)
+    } else if (sid === 'w_roar') {
+      r = num(a.radius, 4.0); if (!(r > 1.0)) r = 4.0
+      lv5Fx(p, sid, kind, pos.x, pos.y, pos.z, yaw, r, 860, 0, C.crimson, C.gold, 0)
+      fxSound(p, 'ENTITY_PLAYER_ATTACK_STRONG', 1.15, 0.8)
+      fxSound(p, 'ENTITY_PLAYER_ATTACK_KNOCKBACK', 0.95, 1.0)
+      fxSound(p, 'FIREWORK_ROCKET_TWINKLE', 0.9, 1.2)
+      fxSound(p, 'ITEM_FIRECHARGE_USE', 0.75, 1.15)
+      fxSound(p, 'ENTITY_BLAZE_SHOOT', 0.7, 1.2)
+      fxFlash(p, { x: pos.x, y: pos.y + 1.1, z: pos.z }, C.crimson, C.gold, 0.09, 180, 1.5, 'ult', 22)
+      shakeNear(p, 0.45, 200, 20)
+    } else if (sid === 'r_poison') {
+      var tx = num(a.x, pos.x + hLook(p).x * 3.0), ty = num(a.y, pos.y + 1.05), tz = num(a.z, pos.z + hLook(p).z * 3.0)
+      var fx0 = num(a.fromX, pos.x), fz0 = num(a.fromZ, pos.z)
+      var ddx = tx - fx0, ddz = tz - fz0
+      var dist = Math.sqrt(ddx * ddx + ddz * ddz)
+      if (!(dist > 0.4)) dist = num(a.range, 4.5)
+      if (dist > 12) dist = 12
+      var pyaw = Math.atan2(-ddx, ddz) * 180 / Math.PI
+      lv5Fx(p, sid, kind, tx, ty, tz, pyaw, dist, 540, 0, C.poison, C.violet, 0)
+      fxSound(p, 'ENTITY_PLAYER_ATTACK_SWEEP', 1.25, 1.35)
+      fxSound(p, 'ENTITY_PLAYER_ATTACK_CRIT', 1.0, 1.2)
+      fxSound(p, 'BLOCK_BREWING_STAND_BREW', 1.0, 1.4)
+      fxSound(p, 'ITEM_TRIDENT_RIPTIDE_1', 0.8, 1.35)
+      fxFlash(p, { x: tx, y: ty, z: tz }, C.poison, C.violet, 0.07, 140, 0.8, 'ult', 18)
+    } else if (sid === 'r_shadow') {
+      var from = a.from || pos
+      var to = a.to || pos
+      lv5Fx(p, sid, kind, num(from.x, pos.x), num(from.y, pos.y), num(from.z, pos.z), yaw, 1.2, 640, 0, C.violetDeep, C.violet, 0)
+      lv5Fx(p, sid, kind, num(to.x, pos.x), num(to.y, pos.y), num(to.z, pos.z), yaw, 1.2, 720, 20, C.steel, C.violet, 1)
+      fxSound(p, 'ENTITY_ENDERMAN_TELEPORT', 1.05, 1.2)
+      fxSound(p, 'ENTITY_ENDERPEARL_THROW', 0.85, 1.3)
+      fxSound(p, 'BLOCK_AMETHYST_BLOCK_CHIME', 0.8, 1.5)
+      fxSound(p, 'ENTITY_ILLUSIONER_MIRROR_MOVE', 0.7, 1.2)
+      fxFlash(p, { x: num(to.x, pos.x), y: num(to.y, pos.y) + 1.0, z: num(to.z, pos.z) }, C.violet, C.steel, 0.08, 160, 1.0, 'ult', 20)
+    } else if (sid === 'r_dance') {
+      r = num(a.range, 4.5); if (!(r > 1.0)) r = 4.5
+      lv5Fx(p, sid, kind, pos.x, pos.y, pos.z, yaw, r, 640, 0, C.violet, C.poison, 0)
+      fxSound(p, 'ENTITY_PLAYER_ATTACK_SWEEP', 1.35, 1.3)
+      fxSound(p, 'ENTITY_PLAYER_ATTACK_SWEEP', 1.2, 1.6)
+      fxSound(p, 'ENTITY_PLAYER_ATTACK_CRIT', 1.05, 1.25)
+      fxSound(p, 'BLOCK_BREWING_STAND_BREW', 0.8, 1.35)
+      fxSound(p, 'ITEM_TRIDENT_RIPTIDE_1', 0.8, 1.4)
+      fxFlash(p, { x: pos.x, y: pos.y + 1.1, z: pos.z }, C.violet, C.steel, 0.07, 130, 0.9, 'ult', 18)
+    } else if (sid === 'r_focus') {
+      r = num(a.radius, 4.0); if (!(r > 1.0)) r = 4.0
+      lv5Fx(p, sid, kind, pos.x, pos.y, pos.z, yaw, r, 1300, 0, C.steel, C.violet, 0)
+      fxSound(p, 'BLOCK_AMETHYST_BLOCK_CHIME', 0.95, 1.45)
+      fxSound(p, 'ITEM_TRIDENT_RIPTIDE_1', 0.9, 1.3)
+      fxSound(p, 'BLOCK_NOTE_BLOCK_CHIME', 0.85, 1.5)
+      fxSound(p, 'BLOCK_ENCHANTMENT_TABLE_USE', 0.75, 1.35)
+      fxFlash(p, { x: pos.x, y: pos.y + 1.1, z: pos.z }, C.steel, C.violet, 0.06, 180, 0.9, 'ult', 18)
+    } else if (sid === 'a_volley') {
+      var eyeV = { x: pos.x, y: eyeY, z: pos.z }
+      var endX = num(a.x, NaN), endY = num(a.y, NaN), endZ = num(a.z, NaN)
+      var lenV = NaN
+      if (isFinite(endX) && isFinite(endY) && isFinite(endZ)) {
+        var ex = endX - eyeV.x, ey = endY - eyeV.y, ez = endZ - eyeV.z
+        lenV = Math.sqrt(ex * ex + ey * ey + ez * ez)
+      }
+      if (!(lenV > 1.0)) lenV = num(a.wallT, 18)
+      if (!(lenV > 1.0)) lenV = 18
+      if (lenV > 24) lenV = 24
+      lv5Fx(p, sid, kind, eyeV.x, eyeV.y, eyeV.z, yaw, lenV, 640, 0, C.emerald, C.gold, pitch)
+      fxSound(p, 'ENTITY_ARROW_SHOOT', 0.95, 1.5)
+      fxSound(p, 'ENTITY_ARROW_SHOOT', 0.85, 1.3)
+      fxSound(p, 'ENTITY_ARROW_SHOOT', 0.8, 1.15)
+      fxSound(p, 'ENTITY_ARROW_HIT', 0.85, 1.3)
+      fxFlash(p, { x: pos.x, y: eyeY, z: pos.z }, C.emerald, C.gold, 0.05, 130, 0.6, 'ult', 18)
+    } else if (sid === 'a_pierce') {
+      var eyeV2 = { x: pos.x, y: eyeY, z: pos.z }
+      var lenV2 = num(a.wallT, 26)
+      if (!(lenV2 > 1.0)) lenV2 = 26
+      if (lenV2 > 32) lenV2 = 32
+      lv5Fx(p, sid, kind, eyeV2.x, eyeV2.y, eyeV2.z, yaw, lenV2, 780, 0, C.emerald, C.gold, pitch)
+      fxSound(p, 'ENTITY_ARROW_SHOOT', 1.5, 1.25)
+      fxSound(p, 'ITEM_TRIDENT_THROW', 0.85, 1.3)
+      fxSound(p, 'ITEM_TRIDENT_RIPTIDE_3', 0.9, 1.2)
+      fxSound(p, 'ENTITY_ARROW_HIT', 1.1, 1.2)
+      fxSound(p, 'BLOCK_AMETHYST_BLOCK_CHIME', 0.8, 1.4)
+      fxFlash(p, { x: pos.x, y: eyeY, z: pos.z }, C.emerald, C.cyan, 0.06, 150, 1.0, 'ult', 18)
+      shakeNear(p, 0.28, 130, 18)
+    } else if (sid === 'a_rain') {
+      r = num(a.radius, 4.0); if (!(r > 0.5)) r = 4.0
+      var waves = num(a.waves, 2); if (!(waves >= 1)) waves = 2
+      sx = num(a.x, pos.x + hLook(p).x * 6.0); sy = num(a.y, pos.y); sz = num(a.z, pos.z + hLook(p).z * 6.0)
+      lv5Fx(p, sid, kind, sx, sy, sz, yaw, r, 1350, 0, C.emerald, C.gold, waves)
+      fxSound(p, 'ENTITY_ARROW_SHOOT', 1.3, 1.1)
+      fxSound(p, 'ENTITY_ARROW_SHOOT', 1.25, 1.3)
+      fxSound(p, 'ITEM_TRIDENT_RIPTIDE_1', 0.95, 1.2)
+      fxSound(p, 'ENTITY_ARROW_HIT', 1.0, 1.1)
+      fxSound(p, 'BLOCK_NOTE_BLOCK_CHIME', 0.8, 1.3)
+      fxSound(p, 'FIREWORK_ROCKET_TWINKLE', 0.7, 1.3)
+      fxFlash(p, { x: sx, y: sy + 1.0, z: sz }, C.emerald, C.gold, 0.09, 180, 1.4, 'ult', 26)
+      shakeNear(p, 0.5, 220, 28)
+    } else if (sid === 'a_trap') {
+      r = num(a.radius, 3.4); if (!(r > 0.8)) r = 3.4
+      sx = num(a.x, pos.x + hLook(p).x * 6.0); sy = num(a.y, pos.y); sz = num(a.z, pos.z + hLook(p).z * 6.0)
+      lv5Fx(p, sid, kind, sx, sy, sz, yaw, r, 1150, 0, C.emerald, C.leaf, 0)
+      fxSound(p, 'BLOCK_GRASS_BREAK', 1.3, 0.72)
+      fxSound(p, 'BLOCK_GRASS_BREAK', 1.1, 1.0)
+      fxSound(p, 'ENTITY_PLAYER_ATTACK_SWEEP', 1.0, 1.1)
+      fxSound(p, 'BLOCK_NOTE_BLOCK_CHIME', 0.85, 1.3)
+      fxSound(p, 'ENTITY_EXPERIENCE_ORB_PICKUP', 0.7, 1.4)
+      fxFlash(p, { x: sx, y: sy + 1.0, z: sz }, C.emerald, C.leaf, 0.08, 150, 0.9, 'ult', 22)
+    } else if (sid === 'm_fire5') {
+      r = num(a.radius, 3.4); if (!(r > 0.8)) r = 3.4
+      sx = num(a.x, pos.x); sy = num(a.y, pos.y + 1.0); sz = num(a.z, pos.z)
+      lv5Fx(p, sid, kind, sx, sy, sz, yaw, r, 880, 0, C.flame, C.crimson, 0)
+      fxSound(p, 'ENTITY_GENERIC_EXPLODE', 1.35, 1.1)
+      fxSound(p, 'ENTITY_BLAZE_SHOOT', 1.0, 1.0)
+      fxSound(p, 'ITEM_FIRECHARGE_USE', 0.85, 1.2)
+      fxSound(p, 'BLOCK_FIRE_EXTINGUISH', 0.85, 1.4)
+      fxSound(p, 'FIREWORK_ROCKET_LARGE_BLAST', 0.8, 1.2)
+      fxFlash(p, { x: sx, y: sy, z: sz }, C.flame, C.crimson, 0.11, 180, 1.6, 'ult', 24)
+      shakeNear(p, 0.48, 200, 24)
+    } else if (sid === 'm_ice') {
+      r = num(a.len, 8.0); if (!(r > 2.0)) r = 8.0
+      if (r > 16) r = 16
+      lv5Fx(p, sid, kind, pos.x, pos.y, pos.z, yaw, r, 1150, 0, C.ice, C.steel, 70)
+      fxSound(p, 'BLOCK_GLASS_BREAK', 1.3, 1.2)
+      fxSound(p, 'BLOCK_SNOW_BREAK', 1.25, 1.0)
+      fxSound(p, 'BLOCK_AMETHYST_BLOCK_CHIME', 1.0, 1.5)
+      fxSound(p, 'ENTITY_PLAYER_ATTACK_SWEEP', 0.9, 1.4)
+      fxSound(p, 'ITEM_TRIDENT_RIPTIDE_1', 0.8, 1.35)
+      fxSound(p, 'BLOCK_NOTE_BLOCK_CHIME', 0.7, 1.6)
+      fxFlash(p, { x: pos.x, y: pos.y + 1.1, z: pos.z }, C.ice, C.steel, 0.08, 170, 1.1, 'ult', 22)
+    } else if (sid === 'm_talisman') {
+      r = num(a.range, 12.0); if (!(r > 2.0)) r = 12.0
+      var ex3 = num(a.x, pos.x), ey3 = num(a.y, eyeY), ez3 = num(a.z, pos.z)
+      var py3 = num(a.pitch, pitch)
+      var yw3 = num(a.yaw, yaw)
+      lv5Fx(p, sid, kind, ex3, ey3, ez3, yw3, r, 800, 0, C.talismanGold, C.jade, py3)
+      fxSound(p, 'BLOCK_ENCHANTMENT_TABLE_USE', 1.0, 1.2)
+      fxSound(p, 'BLOCK_NOTE_BLOCK_CHIME', 0.9, 1.4)
+      fxSound(p, 'BLOCK_AMETHYST_BLOCK_CHIME', 0.9, 1.3)
+      fxSound(p, 'ENTITY_PLAYER_ATTACK_SWEEP', 0.8, 1.3)
+      fxFlash(p, { x: ex3, y: ey3, z: ez3 }, C.talismanGold, C.jade, 0.07, 160, 0.9, 'ult', 20)
+    } else if (sid === 'm_ward5') {
+      r = num(a.radius, 7.0); if (!(r > 2.0)) r = 7.0
+      lv5Fx(p, sid, kind, pos.x, pos.y, pos.z, yaw, r, 2400, 0, C.cyan, C.violet, 0)
+      fxSound(p, 'BLOCK_BEACON_POWER_SELECT', 0.95, 1.3)
+      fxSound(p, 'BLOCK_ENCHANTMENT_TABLE_USE', 1.0, 1.1)
+      fxSound(p, 'BLOCK_AMETHYST_BLOCK_CHIME', 1.0, 1.3)
+      fxSound(p, 'BLOCK_NOTE_BLOCK_CHIME', 0.8, 1.35)
+      fxSound(p, 'ITEM_TRIDENT_RIPTIDE_2', 0.7, 0.85)
+      fxFlash(p, { x: pos.x, y: pos.y + 1.1, z: pos.z }, C.cyan, C.violet, 0.07, 200, 1.0, 'ult', 24)
+    } else {
+      return false
+    }
+    return true
+  }
+
   // ── 상위 스킬 라우팅 ─────────────────────────────────────────────
   var TIER_IDS = {
     earth_shatter: 1, iron_roar: 1, lava_cleave: 1,
@@ -2520,13 +2791,21 @@
   var baseEmit = FX.emit
   FX.emit = function (p, skillId, phase, info) {
     var id = String(skillId || '')
+    // 2026-12-25 — 4직업 Lv.5 16종은 전용 3D 이펙트(RaksFx.lv5)로만 그린다(기존 tier/base 파티클 연출 대체)
+    var sid = ''
+    try { sid = String(FX.castSid || '') } catch (eSid) { sid = '' }
+    if (sid && LV5_IDS[sid]) {
+      if (lv5Emit(p, sid, id, phase, info)) return
+    }
     if (hasTier(id)) { tierEmit(p, id, phase, info); return }
     baseEmit.call(FX, p, skillId, phase, info)
   }
   try {
     FX.tier = {
       has: hasTier, emit: tierEmit, ULT_IDS: ULT_IDS, TIER_IDS: TIER_IDS,
-      USED: usedParticles, CAP: capParticles
+      USED: usedParticles, CAP: capParticles,
+      LV5_IDS: LV5_IDS, LV5_KIND: LV5_KIND, LV5_COL: LV5_COL, CH_LV5: CH_LV5,
+      lv5Emit: lv5Emit, lv5Fx: lv5Fx, LV5_ENV: LV5_ENV, LV5_RADIUS: LV5_RADIUS
     }
   } catch (eAtt) { warnOnce('attach', eAtt) }
 
