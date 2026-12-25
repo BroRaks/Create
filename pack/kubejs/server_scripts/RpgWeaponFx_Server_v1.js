@@ -891,10 +891,31 @@
     if (main === 0 && shieldOff) return 4
     return main
   }
+  // ── 2026-12-25 한손검 / 양손검 구분 (raks_mobs CombatStyle.isTwoHandedSword · comboLenOf 와 동일) ──
+  //   양손검(2H): warrior_sword 와 이름이 대검 계열(greatsword·claymore·zweiender·katana·odachi)인 검
+  //      → 2타 X자 대각 콤보 · 가슴 앞 양손 수직 가드 대기 · 묵직한 대검 타격감(wk 1)
+  //   한손검(1H): novice_wooden_sword · 바닐라 검 6종 · 검방 → 3타(오→왼 · 왼→오 · 위→아래) · wko 0
+  //   단검·쌍도(역수) → 2타 (3타 없음)
+  function cmIsTwoHandSword(itemId) {
+    var s = String(itemId || '').toLowerCase()
+    if (!s) return false
+    var i = s.indexOf(':')
+    var path = i >= 0 ? s.substring(i + 1) : s
+    if (path === 'warrior_sword') return true
+    return path.indexOf('greatsword') >= 0 || path.indexOf('great_sword') >= 0 || path.indexOf('claymore') >= 0
+        || path.indexOf('zweiender') >= 0 || path.indexOf('zweihander') >= 0 || path.indexOf('katana') >= 0
+        || path.indexOf('odachi') >= 0 || path.indexOf('dai_katana') >= 0
+  }
+  function cmComboLen(style, itemId, dual) {
+    if (dual) return 2
+    if (style === 2 || style === 3) return 2
+    if (style === 1) return cmIsTwoHandSword(itemId) ? 2 : 3
+    return 3
+  }
   // 무기군(wk) — 참격 아크 모양·색상 · 1인칭 스윙 모션 (raks_mobs RaksFx.WC_* · FirstPersonSwingRenderer.weaponClass 와 동일)
   //   0 한손검 · 1 대검 · 2 단검/쌍도 · 3 창/도끼창 · 4 둔기/망치 · 5 지팡이
   function cmWeaponClass(style, itemId) {
-    if (style === 1) return 1
+    if (style === 1) return cmIsTwoHandSword(itemId) ? 1 : 0
     if (style === 2 || style === 3) return 2
     if (style === 13) {
       var p = String(itemId || '').toLowerCase()
@@ -924,12 +945,12 @@
     if (job === 'rogue') return 3
     return 1
   }
-  function cmStyleDur(style) {
-    if (style === 1) return 340
+  function cmStyleDur(style, itemId) {
+    if (style === 1) return cmIsTwoHandSword(itemId) ? 340 : 270   // 양손검 340 · 한손검 270
     if (style === 13) return 380
-    if (style === 2) return 220   // 2026-12-25 쌍도 6콤보 — 6단계 모션이 다 보이게 200→220ms
-    if (style === 3) return 190
-    if (style === 4) return 220
+    if (style === 2) return 240   // 2026-12-25 쌍도 2타 — 큰 상체 회전이 보이게
+    if (style === 3) return 200   // 단검 2타 — 대각 내려꽂기
+    if (style === 4) return 230
     if (style === 5) return 360
     if (style === 6) return 240
     if (style === 7) return 200
@@ -939,13 +960,19 @@
   }
   // 스타일·콤보단계별 3D 참격 아크 파라미터 { radius, sweep, tilt, dir }
   //   wk 로 창(3)/둔기(4) 를 가른다 — 같은 style 13 이어도 찌르기·휩쓸기 / 내리치기·충격파가 달라진다
-  function cmSlashParams(style, stg, dual, wk) {
+  function cmSlashParams(style, stg, dual, wk, itemId) {
     var s3 = dual ? 3 : 2
     var k = stg > s3 ? s3 : stg
     if (style === 1) {
-      if (k === 0) return { radius: 2.25, sweep: 128, tilt: 24, dir: 1 }
-      if (k === 1) return { radius: 2.20, sweep: 112, tilt: -76, dir: 1 }
-      return { radius: 2.35, sweep: 116, tilt: 72, dir: -1 }
+      if (cmIsTwoHandSword(itemId)) {
+        // 2026-12-25 양손검 2타 X자 대각 — 1타 왼쪽 대각 상단→오른쪽 하단 · 2타 오른쪽 대각 상단→왼쪽 하단
+        if (k === 0) return { radius: 2.35, sweep: 138, tilt: 46, dir: 1 }
+        return { radius: 2.35, sweep: 138, tilt: -46, dir: 1 }
+      }
+      // 2026-12-25 한손검 3타 — 1타 오른→왼 가로 · 2타 왼→오 가로 · 3타 위→아래 내려치기
+      if (k === 0) return { radius: 2.15, sweep: 132, tilt: 12, dir: 1 }
+      if (k === 1) return { radius: 2.15, sweep: 132, tilt: 12, dir: -1 }
+      return { radius: 2.30, sweep: 112, tilt: 74, dir: 1 }
     }
     if (style === 13) {
       if (wk === 4) {
@@ -960,19 +987,15 @@
       return { radius: 2.85, sweep: 22, tilt: 0, dir: 1 }
     }
     if (style === 2) {
-      // 2026-12-25 쌍도 6콤보 (참고 영상 1000030725~0730) — 단계별 참격 아크
-      if (stg === 0) return { radius: 2.05, sweep: 132, tilt: -72, dir: 1 }   // ① 점프 벌림 찍기 — 위에서 아래로 내려찍기
-      if (stg === 1) return { radius: 1.95, sweep: 152, tilt: 16, dir: 1 }    // ② 좌→우 가로 크로스 베기
-      if (stg === 2) return { radius: 2.20, sweep: 26, tilt: 0, dir: 1 }      // ③ 쌍단검 동시 찌르기 런지
-      if (stg === 3) return { radius: 2.05, sweep: 144, tilt: 66, dir: -1 }   // ④ 우사선 쓸어 베기 + 스핀 회수
-      if (stg === 4) return { radius: 2.15, sweep: 176, tilt: 4, dir: 1 }     // ⑤ 양팔 T자 수평 펼침 바깥 베기
-      return { radius: 2.00, sweep: 156, tilt: 34, dir: 1 }                   // ⑥ 연속 X자 교차 베기
+      // 2026-12-25 쌍도 2타 — ① 깊게 상체 비틀어 사선 가로 베기 ② 낮은 자세 반대 대각(양팔 뒤로 확)
+      if (stg === 0) return { radius: 2.10, sweep: 154, tilt: 26, dir: 1 }
+      return { radius: 2.10, sweep: 154, tilt: -26, dir: -1 }
     }
     if (style === 4 || style === 7) {
-      // 한손검(검방·부적검) — 1타 오른→왼 사선 · 2타 왼→오른 · 3타 올려베기
-      if (k === 0) return { radius: 2.05, sweep: 126, tilt: 26, dir: 1 }
-      if (k === 1) return { radius: 2.05, sweep: 118, tilt: -70, dir: 1 }
-      return { radius: 2.15, sweep: 122, tilt: 66, dir: -1 }
+      // 2026-12-25 한손검(검방·부적검) 3타 — 1타 오른→왼 가로 · 2타 왼→오른 가로 · 3타 위→아래 내려치기
+      if (k === 0) return { radius: 2.05, sweep: 128, tilt: 12, dir: 1 }
+      if (k === 1) return { radius: 2.05, sweep: 128, tilt: 12, dir: -1 }
+      return { radius: 2.15, sweep: 110, tilt: 72, dir: 1 }
     }
     if (style === 5) {
       if (k === 0) return { radius: 2.45, sweep: 160, tilt: 14, dir: 1 }
@@ -999,10 +1022,10 @@
       if (k === 1) return { radius: 1.65, sweep: 90, tilt: -20, dir: -1 }
       return { radius: 1.90, sweep: 28, tilt: 0, dir: 1 }
     }
-    // 기본(단검 등)
-    if (k === 0) return { radius: 1.55, sweep: 96, tilt: 22, dir: 1 }
-    if (k === 1) return { radius: 1.55, sweep: 96, tilt: -24, dir: -1 }
-    return { radius: 1.95, sweep: 28, tilt: 0, dir: 1 }
+    // 기본(단검 등) 2타 — 1타 왼쪽 대각 상단→대각 아래 · 2타 오른쪽 대각 상단→대각 아래
+    if (k === 0) return { radius: 1.70, sweep: 86, tilt: 58, dir: 1 }
+    if (k === 1) return { radius: 1.70, sweep: 86, tilt: -58, dir: 1 }
+    return { radius: 1.85, sweep: 70, tilt: 52, dir: 1 }
   }
   function cmSendTo(q, payload) {
     if (!q) return false
@@ -1041,12 +1064,13 @@
     var look = hLook(p)
     var st = JOB_STYLE[theme.job] || JOB_STYLE.warrior
     var dual = !!dualFlag && theme.job === 'rogue' && theme.kind === 'dagger'
-    var stg = dual ? (((Math.floor(stage) % 6) + 6) % 6) : ((stage === 1) ? 1 : (stage === 2 ? 2 : 0))
-    var comboLen = dual ? 6 : 3
     var handTag = 'both'
     var style = 0
     try { style = cmStyleOf(p) } catch (eSt) { style = 0 }
     if (style <= 0) style = cmStyleOfTheme(theme)
+    // 2026-12-25 — 무기별 콤보 타수: 단검·쌍도·양손검 2타(3타 없음) · 한손검·검방 3타
+    var comboLen = cmComboLen(style, itemId, dual)
+    var stg = ((Math.floor(stage) % comboLen) + comboLen) % comboLen
     var cx = pos.x
     var cy = pos.y + st.baseY
     var cz = pos.z
@@ -1055,13 +1079,13 @@
     var ey = eyeY(p, pos)
     if (!isFinite(ey)) ey = pos.y + 1.62
     var wk = cmWeaponClass(style, itemId)
-    var sp = cmSlashParams(style, stg, dual, wk)
+    var sp = cmSlashParams(style, stg, dual, wk, itemId)
     var hand = 0
-    if (dual) hand = 2   // 2026-12-25 쌍도 6콤보 — 모든 콤보가 양손(양검) 스윙
+    if (dual) hand = 2   // 2026-12-25 쌍도 — 모든 콤보가 양손(양검) 스윙
     try {
       broadcastCombatMotion(p, {
         act: 'swing', eid: entityIdNum(p), style: style, stage: stg, hand: hand, dual: dual ? 1 : 0,
-        dur: cmStyleDur(style), x: cx, y: ey, z: cz, yaw: look.yaw, pitch: look.pitch,
+        dur: cmStyleDur(style, itemId), x: cx, y: ey, z: cz, yaw: look.yaw, pitch: look.pitch,
         tilt: sp.tilt, radius: sp.radius, sweep: sp.sweep, dir: sp.dir, color: rgbInt(theme.main), wk: wk
       })
     } catch (eBc) { warnOnce('motionSwing', eBc) }
@@ -1247,10 +1271,16 @@
     var cx = tp.x
     var cy = tp.y + hh
     var cz = tp.z
-    var big = (stageHint === 2 || stageHint === 3)
     var style = 0
     try { style = cmStyleOf(p) } catch (eSt) { style = 0 }
     if (style <= 0) style = cmStyleOfTheme(theme)
+    // 2026-12-25 — 무기별 피니셔: 한손검 3타는 3타(stage 2) · 양손검·단검·쌍도 2타는 2타(stage 1)가 큰 타격
+    var heldIdH = ''
+    try { heldIdH = heldId(p) } catch (eH0) { heldIdH = '' }
+    var cLenHit = cmComboLen(style, heldIdH, false)
+    var big = (stageHint >= cLenHit - 1)
+    var wkHit = 0
+    try { wkHit = cmWeaponClass(style, heldIdH) } catch (eWkH) { wkHit = 0 }
     // 2026-12-25 형락님 — 버섯 2종(붉은·갈색 포자쟁이)은 적중 시 히트 플래시/충격파 링(파티클처럼 보이던 연출)을 띄우지 않는다.
     try {
       var tidH = ''
@@ -1261,7 +1291,8 @@
     try {
       broadcastCombatMotion(p, {
         act: 'hit', eid: entityIdNum(p), x: cx, y: cy, z: cz, style: style, stage: stageHint,
-        crit: big ? 1 : 0, size: big ? 1.35 : 1.0, color: rgbInt(theme.main), inner: rgbInt(theme.inner)
+        crit: big ? 1 : 0, size: big ? 1.35 : 1.0, color: rgbInt(theme.main), inner: rgbInt(theme.inner),
+        wk: wkHit, item: heldIdH
       })
     } catch (eHc) { warnOnce('motionHit', eHc) }
     if (big) soundAt(p, 'BLOCK_AMETHYST_BLOCK_CHIME', 0.32, 1.85, cx, cy, cz)
@@ -1272,6 +1303,7 @@
   var ARROW_STATE = {}
   var ARROW_COUNT = 0
   var LAST_SWING_META = {}
+  var SKILL_LOCK = {}   // 2026-12-25 스킬 스윙 모션 진행 중 평타 스윙 차단(uuid → 잠금 만료 epoch ms)
   var tickN = 0
 
   function stateOf(uid) {
@@ -1354,13 +1386,22 @@
   function fireSwing(p, st, itemId, now) {
     if (!itemId) return
     if (isBowId(itemId)) return
+    // 2026-12-25 — 스킬 「가로 베기」 모션 중에는 평타 스윙을 시작하지 않는다(스킬 모션을 덮어쓰지 않게)
+    try {
+      var lk = SKILL_LOCK[uuidStr(p)]
+      if (lk && now < lk) return
+    } catch (eLk0) {}
     // 2026-12-24 공속 쿨다운 엄수 — 무기 공격 속도(1000/attackSpeed ms)가 차기 전에는 스윙·참격 FX·콤보 진행 모두 무시.
     //   활·도구 등 비근접(meleeCooldownStyle=0)은 옛 180ms 가드(SWING_CD_MS)만 둔다.
     var interval = meleeIntervalMs(p, itemId)
     if (st.lastSwingAt && now - st.lastSwingAt < interval) return
     var theme0 = themeOf(p, itemId, '')
     var dual = isRogueDualWield(p, itemId, theme0)
-    var comboLen = dual ? 6 : 3   // 2026-12-25 쌍도 6콤보 순환 (참고 영상 1000030725~0730)
+    var style0 = 0
+    try { style0 = cmStyleOf(p) } catch (eSw0) { style0 = 0 }
+    if (style0 <= 0) style0 = cmStyleOfTheme(theme0)
+    // 2026-12-25 — 무기별 콤보 타수: 단검·쌍도·양손검 2타(3타 없음) · 한손검·검방 3타
+    var comboLen = cmComboLen(style0, itemId, dual)
     var stage = 0
     // 콤보 유지 창 — 무기 공속이 느린 대검(1150ms)도 콤보가 끊기지 않게 max(1100, 간격+450)
     var comboWindow = Math.max(COMBO_RESET_MS, interval + 450)
@@ -1373,6 +1414,35 @@
     st.lastStage = stage
     st.lastDual = !!dual
     try { emitSwing(p, itemId, stage, now, dual) } catch (eS) { warnOnce('swing', eS) }
+  }
+
+  // ── 2026-12-25 스킬 전용 스윙 모션 (전사 「가로 베기」 계열: whirl_slash — 검 휘두르기 · 넓게 베기 · 수호 회전베기 · 거인 횡베기 · 화염 거인 베기) ──
+  //   서버 스킬 시전 순간에 rpg:combat_motion {act:'skill_swing'} 를 주변에 브로드캐스트한다.
+  //   클라 CombatMotion.onSkillSwing → 1인칭(FirstPersonSwingRenderer.skillKeys) · 3인칭(CombatRenderHelper.buildSkillKeys)
+  //   모두 수평 가로 베기 스윙 모션이 재생된다.
+  function skillSwing(p, styleHint, heavy) {
+    if (!p) return 0
+    var pos = posOf(p)
+    if (!pos) return 0
+    var itemId = ''
+    try { itemId = heldId(p) } catch (e0) { itemId = '' }
+    var st = 0
+    try { st = cmStyleOf(p) } catch (e1) { st = 0 }
+    if (st <= 0) st = 2
+    var twoH = (st === 1) && cmIsTwoHandSword(itemId)
+    if (heavy && cmIsTwoHandSword(itemId)) twoH = true
+    var dur = twoH ? 560 : 470
+    var cy = eyeY(p, pos)
+    if (!isFinite(cy)) cy = pos.y + 1.62
+    var look = hLook(p)
+    // 스킬 모션 중에는 p.swing() 이 만든 바닐라 스윙 패킷(weapon_fx swing)이 평타 스윙으로 덮어쓰지 못하게 잠근다
+    try { SKILL_LOCK[uuidStr(p)] = Date.now() + dur + 140 } catch (eLk) {}
+    try {
+      return broadcastCombatMotion(p, {
+        act: 'skill_swing', eid: entityIdNum(p), style: st, kind: 0, heavy: twoH ? 1 : 0, dur: dur,
+        x: pos.x, y: cy, z: pos.z, yaw: look.yaw, pitch: look.pitch, wk: cmWeaponClass(st, itemId)
+      })
+    } catch (eSk) { warnOnce('skillSwing', eSk); return 0 }
   }
 
   // ── Better Combat 공격 시작 패킷 (client_scripts/RpgWeaponFx_Client_v1.js → rpg:weapon_fx) ──
@@ -1517,8 +1587,11 @@
     dustAvailable: function () { return DUST_OK },
     themeOf: function (p, itemId, jobHint) { return themeOf(p, itemId || '', jobHint || '') },
     lastSwingMeta: function (p) { return LAST_SWING_META[uuidStr(p)] || null },
+    skillSwing: skillSwing,
+    isTwoHandSword: cmIsTwoHandSword,
+    comboLenOf: cmComboLen,
     resetState: function () {
-      P_STATE = {}; ARROW_STATE = {}; ARROW_COUNT = 0; LAST_SWING_META = {}; tickN = 0
+      P_STATE = {}; ARROW_STATE = {}; ARROW_COUNT = 0; LAST_SWING_META = {}; SKILL_LOCK = {}; tickN = 0
     },
     palette: PAL,
     elementPalette: ELEMENT_PAL

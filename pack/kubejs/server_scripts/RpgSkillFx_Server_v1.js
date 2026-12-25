@@ -1968,7 +1968,17 @@
     LAST_SKILL[uuidStr(p)] = Date.now()
     beginFx(MAX_PARTICLES_PER_SKILL)
     if (id === 'shield_rush') { fxShieldRush(p, phase, args); return }
-    if (id === 'whirl_slash') { fxWhirlSlash(p, phase, args); return }
+    if (id === 'whirl_slash') {
+      // 2026-12-25 — 전사 「가로 베기」 계열(검 휘두르기 · 넓게 베기 · 수호 회전베기 · 거인 횡베기 · 화염 거인 베기) 시전 순간
+      //   수평 가로 베기 스윙 모션을 1인칭·3인칭 모두에 브로드캐스트한다(RpgWeaponFx_Server.skillSwing → rpg:combat_motion skill_swing).
+      try {
+        var WFsk = (typeof global !== 'undefined' && global && global.RpgSkill) ? global.RpgSkill.weaponFx : null
+        if (WFsk && typeof WFsk.skillSwing === 'function') {
+          WFsk.skillSwing(p, (args && String(args.style || '') === 'greatsword') ? 1 : 4, (args && String(args.style || '') === 'greatsword'))
+        }
+      } catch (eSks) {}
+      fxWhirlSlash(p, phase, args); return
+    }
     if (id === 'backstab') { fxBackstab(p, phase, args); return }
     if (id === 'shadow_step') { fxShadowStep(p, phase, args); return }
     if (id === 'pierce_shot') { fxPierceShot(p, phase, args); return }

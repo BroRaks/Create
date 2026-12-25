@@ -246,5 +246,27 @@ def main():
     make_sheet(images)
 
 
-if __name__ == "__main__":
+if __name__ == "__main__" and "--trail-edge" not in __import__("sys").argv:
     main()
+
+
+# ════════════════════════════════════════════════════════════════════
+# 2026-12-25 — 얇고 날카로운 칼날 밀착 슬래시 리본용 텍스처 (trail_edge.png)
+#   V=0(칼끝 바깥날) 아주 얇은 백열 코어 → V≈0.5 에서 투명. U(진행 방향)는 미세한 기름결.
+# ════════════════════════════════════════════════════════════════════
+def gen_trail_edge():
+    W, Hh = 64, 64
+    U = np.linspace(0.0, 1.0, W, dtype=np.float64)[None, :]
+    V = np.linspace(0.0, 1.0, Hh, dtype=np.float64)[:, None]
+    core = np.exp(-(V / 0.085) ** 2) * 1.00           # 바깥날 백열 코어 (매우 얇음)
+    body = np.exp(-(V / 0.26) ** 2) * 0.50            # 짧은 잔상
+    glow = np.exp(-(V / 0.52) ** 2) * 0.16            # 옅은 바깥 번짐
+    streak = 0.86 + 0.14 * np.sin(2 * np.pi * (3.0 * U + 0.25)) * np.sin(2 * np.pi * (7.0 * V + 0.1))
+    a = np.clip((core + body + glow) * streak, 0.0, 1.0)
+    a = a * (1.0 - smoothstep(0.72, 1.0, V))
+    lum = np.clip(0.82 + 0.18 * core, 0.0, 1.0) * np.ones_like(a)
+    return save("trail_edge.png", a, lum)
+
+
+if __name__ == "__main__" and "--trail-edge" in __import__("sys").argv:
+    gen_trail_edge()

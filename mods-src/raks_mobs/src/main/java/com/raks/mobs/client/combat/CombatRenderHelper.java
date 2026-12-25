@@ -151,10 +151,20 @@ public final class CombatRenderHelper {
         return 1F - (1F - t) * (1F - t);
     }
 
-    static void idlePose(int style, Pose p) {
+    static void idlePose(int style, String itemId, Pose p) {
         p.clear();
         switch (style) {
             case CombatStyle.GREATSWORD:
+                if (CombatStyle.isTwoHandedSword(itemId)) {
+                    // 2026-12-25 형락님(tmp/gs_790) — 양손검 대기: 가슴 앞에서 양손을 가운데로 모아
+                    //   검을 수직으로 쥐는 가드 자세 (양팔꿈치 바깥 · 양손 모음 · 칼끝 위)
+                    p.armR(-1.40F, -0.60F, 0.55F); p.armL(-1.40F, 0.60F, -0.55F);
+                } else {
+                    // 한손검 대기 — 오른손 한 자루만 · 왼손은 자연스럽게 떨어뜨림(바닐라 팔 0)
+                    p.armR(-0.80F, 0.10F, 0.16F);
+                    p.bodyY = 0.10F;
+                }
+                break;
             case CombatStyle.HALBERD:
                 // 2026-12-25 형락님 — 오른팔을 몸 앞으로 굽혀 안고 검을 몸 앞 대각선 가드 자세로 쥔다
                 //   (기존: 팔을 오른쪽 바깥으로 뻗어 검끝이 바닥으로 처지던 자세)
@@ -193,11 +203,18 @@ public final class CombatRenderHelper {
         }
     }
 
-    private static Pose guardPose(int style) {
+    private static Pose guardPose(int style, String itemId) {
         Pose p = new Pose();
-        idlePose(style, p);
+        idlePose(style, itemId, p);
+        boolean twoH = CombatStyle.isTwoHandedSword(itemId);
         switch (style) {
             case CombatStyle.GREATSWORD:
+                if (twoH) {
+                    p.armR(-1.48F, -0.52F, 0.44F); p.armL(-1.48F, 0.52F, -0.44F); p.bodyY = 0F;
+                } else {
+                    p.armR(-1.25F, -0.22F, 0.14F); p.bodyY = 0.10F;
+                }
+                break;
             case CombatStyle.HALBERD:
                 p.armR(-1.35F, -0.45F, 0.0F); p.armL(-1.30F, 0.55F, 0.0F); p.bodyY = 0.15F; break;
             case CombatStyle.DUAL:
@@ -209,10 +226,17 @@ public final class CombatRenderHelper {
         return p;
     }
 
-    private static Pose parryPose(int style) {
-        Pose p = guardPose(style);
+    private static Pose parryPose(int style, String itemId) {
+        Pose p = guardPose(style, itemId);
+        boolean twoH = CombatStyle.isTwoHandedSword(itemId);
         switch (style) {
             case CombatStyle.GREATSWORD:
+                if (twoH) {
+                    p.armR(-1.62F, -0.25F, 0.25F); p.armL(-1.58F, 0.30F, -0.20F); p.bodyY = 0.0F;
+                } else {
+                    p.armR(-1.55F, -0.28F, 0.10F); p.bodyY = 0.05F;
+                }
+                break;
             case CombatStyle.HALBERD:
                 p.armR(-1.62F, -0.08F, 0.0F); p.armL(-1.52F, 0.42F, 0.0F); p.bodyY = 0.0F; break;
             case CombatStyle.DUAL:
@@ -225,13 +249,104 @@ public final class CombatRenderHelper {
     }
 
     /** 스윙 단계별 휘두름 키프레임 (windup → strike). */
-    //   2026-12-25: 쌍도(DUAL)는 6콤보 순환(stage 0..5) — 참고 영상 1000030725~0730 그대로.
-    private static final int DUAL_COMBO_LEN = 6;
+    //   2026-12-25 형락님 — 4종 무기 평타 콤보 (2타 반복인 무기는 3타 없음):
+    //     · 한손검(검방 포함) 3타: ① 오른쪽→왼쪽 가로 ② 왼쪽→오른쪽 가로 ③ 위→아래 내려치기
+    //     · 양손검(warrior_sword) 2타: ① 왼쪽 대각 상단→오른쪽 하단 ② 오른쪽 대각 상단→왼쪽 하단 (X자)
+    //     · 단검(역수) 2타: ① 왼쪽 대각 상단→대각 아래 내려꽂기 ② 오른쪽 대각 상단→대각 아래 내려꽂기
+    //     · 쌍도(crescent) 2타: ① 깊게 상체 비틀어 사선 가로 ② 낮은 자세로 숙여 양팔 뒤로 확 젖히는 반대 대각
 
-    private static void buildKeys(int style, int stage, int hand, Pose wind, Pose strike) {
-        int st = Math.floorMod(stage, (style == CombatStyle.DUAL) ? DUAL_COMBO_LEN : 3);
+    /** 한손검 3타 — shield=true 면 왼팔은 방패 가드(-1.15, 0.50, 0)를 유지한다. */
+    private static void buildOneHandSwordKeys(int st, boolean shield, Pose wind, Pose strike) {
+        if (st == 0) {              // 1타: 오른쪽 → 왼쪽 가로 베기
+            wind.armR(-1.45F, 0.95F, 0.30F); wind.bodyY = 0.42F;
+            strike.armR(-1.30F, -0.75F, 0.35F); strike.bodyY = -0.50F; strike.bodyX = 0.12F;
+            if (!shield) { wind.armL(0.0F, 0.10F, 0.0F); strike.armL(-0.20F, 0.12F, -0.10F); }
+        } else if (st == 1) {       // 2타: 왼쪽 → 오른쪽 가로 베기
+            wind.armR(-1.42F, -0.70F, 0.28F); wind.bodyY = -0.44F;
+            strike.armR(-1.32F, 0.98F, 0.30F); strike.bodyY = 0.48F; strike.bodyX = 0.12F;
+            if (!shield) { wind.armL(0.0F, 0.10F, 0.0F); strike.armL(-0.20F, 0.12F, -0.10F); }
+        } else {                    // 3타: 위 → 아래 내려치기
+            wind.armR(-2.70F, -0.10F, 0.08F); wind.bodyY = 0.06F; wind.bodyX = -0.10F;
+            strike.armR(-0.60F, -0.12F, 0.10F); strike.bodyY = -0.04F; strike.bodyX = 0.30F;
+            if (!shield) { wind.armL(-0.35F, 0.15F, -0.12F); strike.armL(-0.25F, 0.12F, -0.10F); }
+        }
+        if (shield) {
+            wind.armL(-1.15F, 0.50F, 0.0F); strike.armL(-1.15F, 0.50F, 0.0F);
+        }
+    }
+
+    /** 양손검 2타 X자 대각 베기. */
+    private static void buildTwoHandSwordKeys(int st, Pose wind, Pose strike) {
+        if (st == 0) {              // 1타: 왼쪽 대각 상단 → 오른쪽 하단
+            wind.armR(-2.30F, -0.78F, 0.22F); wind.armL(-2.16F, -0.28F, -0.22F);
+            wind.bodyY = -0.44F; wind.bodyX = -0.08F;
+            strike.armR(-0.78F, 0.76F, 0.26F); strike.armL(-0.92F, 0.26F, -0.08F);
+            strike.bodyY = 0.46F; strike.bodyX = 0.28F;
+        } else {                    // 2타: 오른쪽 대각 상단 → 왼쪽 하단
+            wind.armR(-2.30F, 0.74F, 0.30F); wind.armL(-2.28F, 0.52F, 0.02F);
+            wind.bodyY = 0.44F; wind.bodyX = -0.08F;
+            strike.armR(-0.86F, -0.56F, 0.22F); strike.armL(-0.80F, -0.26F, -0.26F);
+            strike.bodyY = -0.46F; strike.bodyX = 0.28F;
+        }
+    }
+
+    /** 단검(역수) 2타 — 주먹을 대각 위에서 대각 아래로 내려꽂는다. */
+    private static void buildDaggerKeys(int st, Pose wind, Pose strike) {
+        if (st == 0) {   // 1타: 왼쪽 대각 상단 → 대각 아래(오른쪽)로 내려꽂기
+            wind.armR(-2.25F, -0.80F, 0.22F); wind.armL(-0.30F, 0.10F, 0.0F);
+            wind.bodyY = -0.28F; wind.bodyX = -0.04F;
+            strike.armR(-0.50F, 0.62F, 0.30F); strike.armL(-0.30F, 0.12F, -0.06F);
+            strike.bodyY = 0.34F; strike.bodyX = 0.22F;
+        } else {         // 2타: 오른쪽 대각 상단 → 대각 아래(왼쪽)로 내려꽂기
+            wind.armR(-2.25F, 0.78F, 0.30F); wind.armL(-0.30F, 0.10F, 0.0F);
+            wind.bodyY = 0.28F; wind.bodyX = -0.04F;
+            strike.armR(-0.50F, -0.60F, 0.28F); strike.armL(-0.30F, 0.12F, -0.06F);
+            strike.bodyY = -0.34F; strike.bodyX = 0.22F;
+        }
+    }
+
+    /** 쌍도 2타 — ① 깊게 상체 비틀어 사선 가로 베기 ② 낮은 자세로 숙이며 양팔 뒤로 확 젖히는 반대 대각 베기. */
+    private static void buildDualKeys(int st, Pose wind, Pose strike) {
+        if (st == 0) {
+            wind.armR(-0.90F, 1.02F, 0.52F); wind.armL(-1.35F, 0.52F, -0.25F);
+            wind.bodyY = 0.85F; wind.bodyX = 0.18F; wind.headX = -0.12F;
+            wind.rLegX = 0.18F; wind.rLegZ = 0.36F; wind.lLegX = -0.30F; wind.lLegZ = -0.34F;
+            strike.armR(-1.35F, -0.85F, 0.45F); strike.armL(-0.95F, -0.95F, -0.50F);
+            strike.bodyY = -0.80F; strike.bodyX = 0.30F; strike.headX = -0.18F;
+            strike.rLegX = 0.26F; strike.rLegZ = 0.36F; strike.lLegX = -0.34F; strike.lLegZ = -0.34F;
+        } else {
+            wind.armR(-1.25F, -0.65F, 0.30F); wind.armL(-1.15F, 0.15F, -0.25F);
+            wind.bodyY = -0.50F; wind.bodyX = 0.60F; wind.headX = -0.30F;
+            wind.rLegX = 0.30F; wind.rLegZ = 0.34F; wind.lLegX = -0.42F; wind.lLegZ = -0.34F;
+            strike.armR(0.50F, 0.95F, 0.68F); strike.armL(0.50F, -0.95F, -0.68F);
+            strike.bodyY = 0.55F; strike.bodyX = 0.72F; strike.headX = -0.36F;
+            strike.rLegX = 0.34F; strike.rLegZ = 0.44F; strike.lLegX = -0.48F; strike.lLegZ = -0.44F;
+        }
+    }
+
+    /** 스킬 「가로 베기」 — 수평 가로 베기 (kind 0). 오른쪽으로 크게 당겼다가 왼쪽으로 수평으로 가로지른다. */
+    private static void buildSkillKeys(int style, String itemId, int kind, Pose wind, Pose strike) {
+        boolean twoH = style == CombatStyle.GREATSWORD && CombatStyle.isTwoHandedSword(itemId);
+        boolean shield = style == CombatStyle.SHIELD;
+        wind.armR(-1.52F, 1.02F, 0.28F); wind.bodyY = 0.58F; wind.bodyX = 0.04F;
+        strike.armR(-1.28F, -0.78F, 0.36F); strike.bodyY = -0.70F; strike.bodyX = 0.18F;
+        if (twoH) {
+            wind.armL(-1.42F, 0.55F, 0.00F); strike.armL(-1.18F, -0.45F, -0.10F);
+        } else if (shield) {
+            wind.armL(-1.15F, 0.50F, 0.0F); strike.armL(-1.15F, 0.50F, 0.0F);
+        } else {
+            wind.armL(-0.25F, 0.15F, -0.10F); strike.armL(-0.30F, 0.12F, -0.10F);
+        }
+    }
+
+    private static void buildKeys(int style, int stage, int hand, String itemId, Pose wind, Pose strike) {
+        int comboLen = CombatStyle.comboLenOf(style, itemId);
+        int st = Math.floorMod(stage, comboLen);
         switch (style) {
             case CombatStyle.GREATSWORD:
+                if (CombatStyle.isTwoHandedSword(itemId)) buildTwoHandSwordKeys(st, wind, strike);
+                else buildOneHandSwordKeys(st, false, wind, strike);
+                break;
             case CombatStyle.HALBERD: {
                 if (st == 0) { // 가로베기 (오른쪽 위 → 왼쪽 아래)
                     wind.armR(-1.35F, -0.95F, 0.30F); wind.armL(-1.10F, 0.40F, 0.0F); wind.bodyY = 0.42F;
@@ -245,54 +360,12 @@ public final class CombatRenderHelper {
                 }
                 break;
             }
-            case CombatStyle.DUAL: {
-                // 2026-12-25 쌍도 6콤보 순환 — 참고 영상 1000030725~0730
-                if (st == 0) {           // ① 점프 벌림 찍기 — 양팔 활짝 들었다가 정면 아래로 내려찍기
-                    wind.armR(-2.55F, -0.35F, 0.62F); wind.armL(-2.55F, 0.35F, -0.62F);
-                    wind.bodyX = -0.08F; wind.bodyY = 0F; wind.headX = -0.08F;
-                    wind.rLegX = 0.08F; wind.rLegZ = 0.24F; wind.lLegX = 0.08F; wind.lLegZ = -0.24F;
-                    strike.armR(-0.52F, -0.16F, 0.10F); strike.armL(-0.52F, 0.16F, -0.10F);
-                    strike.bodyX = 0.52F; strike.bodyY = 0F; strike.headX = -0.34F;
-                    strike.rLegX = 0.30F; strike.rLegZ = 0.40F; strike.lLegX = 0.30F; strike.lLegZ = -0.40F;
-                } else if (st == 1) {    // ② 좌→우 가로 크로스 베기 + 회수 트위스트
-                    wind.armR(-1.28F, -0.92F, 0.16F); wind.armL(-1.22F, -0.72F, -0.28F);
-                    wind.bodyY = 0.52F; wind.bodyX = 0.22F; wind.headX = -0.16F;
-                    wind.rLegX = 0.16F; wind.lLegX = -0.20F;
-                    strike.armR(-1.25F, 0.78F, 0.20F); strike.armL(-1.25F, 0.92F, -0.16F);
-                    strike.bodyY = -0.55F; strike.bodyX = 0.30F; strike.headX = -0.20F;
-                    strike.rLegX = 0.10F; strike.lLegX = -0.16F;
-                } else if (st == 2) {    // ③ 상체 숙여 쌍단검 동시 찌르기 런지
-                    wind.armR(-0.62F, -0.42F, 0.40F); wind.armL(-0.62F, 0.42F, -0.40F);
-                    wind.bodyX = 0.26F; wind.bodyY = 0F; wind.headX = -0.16F;
-                    wind.rLegX = 0.20F; wind.lLegX = -0.20F;
-                    strike.armR(-1.54F, -0.05F, 0.0F); strike.armL(-1.54F, 0.05F, 0.0F);
-                    strike.bodyX = 0.74F; strike.bodyY = 0F; strike.headX = -0.52F;
-                    strike.rLegX = 0.52F; strike.rLegZ = 0.26F; strike.lLegX = -0.62F; strike.lLegZ = -0.26F;
-                } else if (st == 3) {    // ④ 우사선 쓸어 베기 + 스핀 회수
-                    wind.armR(-2.42F, -0.62F, 0.48F); wind.armL(-0.80F, 0.30F, -0.24F);
-                    wind.bodyY = 0.46F; wind.bodyX = 0.20F; wind.headX = -0.14F;
-                    wind.rLegX = 0.16F; wind.rLegZ = 0.30F; wind.lLegX = -0.16F; wind.lLegZ = -0.30F;
-                    strike.armR(-0.62F, 0.86F, 0.08F); strike.armL(-1.10F, -0.30F, -0.30F);
-                    strike.bodyY = -1.05F; strike.bodyX = 0.30F; strike.headX = -0.18F;
-                    strike.rLegX = 0.26F; strike.rLegZ = 0.34F; strike.lLegX = -0.22F; strike.lLegZ = -0.34F;
-                } else if (st == 4) {    // ⑤ 양팔 T자 수평 펼침 바깥 베기
-                    wind.armR(-1.42F, -0.86F, 0.18F); wind.armL(-1.42F, 0.86F, -0.18F);
-                    wind.bodyX = 0.20F; wind.bodyY = 0F; wind.headX = -0.14F;
-                    wind.rLegX = 0.18F; wind.lLegX = 0.18F;
-                    strike.armR(-1.36F, -0.04F, 1.48F); strike.armL(-1.36F, 0.04F, -1.48F);
-                    strike.bodyX = 0.30F; strike.bodyY = 0F; strike.headX = -0.20F;
-                    strike.rLegX = 0.18F; strike.rLegZ = 0.44F; strike.lLegX = 0.18F; strike.lLegZ = -0.44F;
-                } else {                 // ⑥ 연속 X자 교차 베기
-                    wind.armR(-1.16F, 0.62F, 0.42F); wind.armL(-1.16F, -0.62F, -0.42F);
-                    wind.bodyX = 0.24F; wind.bodyY = 0.10F; wind.headX = -0.16F;
-                    wind.rLegX = 0.22F; wind.lLegX = -0.22F;
-                    strike.armR(-1.36F, -0.72F, 0.16F); strike.armL(-1.36F, 0.72F, -0.16F);
-                    strike.bodyX = 0.34F; strike.bodyY = -0.10F; strike.headX = -0.22F;
-                    strike.rLegX = 0.22F; strike.lLegX = -0.22F;
-                }
+            case CombatStyle.DUAL:
+                buildDualKeys(st, wind, strike);
                 break;
-            }
             case CombatStyle.DAGGER:
+                buildDaggerKeys(st, wind, strike);
+                break;
             case CombatStyle.TALISMAN:
             case CombatStyle.CHARM:
             case CombatStyle.BEADS:
@@ -311,14 +384,9 @@ public final class CombatRenderHelper {
                 }
                 break;
             }
-            case CombatStyle.SHIELD: {
-                wind.armL(-1.20F, 0.50F, 0.0F);
-                strike.armL(-1.20F, 0.50F, 0.0F);
-                if (st == 0) { wind.armR(-1.00F, -0.75F, 0.20F); strike.armR(-1.30F, 0.45F, 0.10F); }
-                else if (st == 1) { wind.armR(-0.60F, -0.35F, 0.10F); strike.armR(-1.45F, -0.30F, 0.10F); }
-                else { wind.armR(-0.90F, -0.35F, 0.15F); strike.armR(-1.50F, -0.05F, 0.0F); }
+            case CombatStyle.SHIELD:
+                buildOneHandSwordKeys(st, true, wind, strike);
                 break;
-            }
             case CombatStyle.STAFF: {
                 if (st == 0) {
                     wind.armR(-1.30F, -1.00F, 0.25F); wind.armL(-0.85F, 0.65F, 0.0F); wind.bodyY = 0.40F;
@@ -352,18 +420,12 @@ public final class CombatRenderHelper {
                 break;
             }
             default:
+                buildOneHandSwordKeys(st, false, wind, strike);
                 break;
         }
     }
 
-    private static void attackPose(int style, int stage, int hand, float prog, Pose out) {
-        Pose idle = new Pose();
-        idlePose(style, idle);
-        Pose wind = new Pose();
-        wind.set(idle);
-        Pose strike = new Pose();
-        strike.set(idle);
-        buildKeys(style, stage, hand, wind, strike);
+    private static void blendAttack(Pose idle, Pose wind, Pose strike, float prog, Pose out) {
         if (prog < 0.18F) {
             out.setBlend(idle, wind, smooth(prog / 0.18F));
         } else if (prog < 0.52F) {
@@ -371,6 +433,28 @@ public final class CombatRenderHelper {
         } else {
             out.setBlend(strike, idle, smooth((prog - 0.52F) / 0.48F));
         }
+    }
+
+    private static void attackPose(int style, String itemId, int stage, int hand, float prog, Pose out) {
+        Pose idle = new Pose();
+        idlePose(style, itemId, idle);
+        Pose wind = new Pose();
+        wind.set(idle);
+        Pose strike = new Pose();
+        strike.set(idle);
+        buildKeys(style, stage, hand, itemId, wind, strike);
+        blendAttack(idle, wind, strike, prog, out);
+    }
+
+    private static void skillAttackPose(int style, String itemId, int kind, float prog, Pose out) {
+        Pose idle = new Pose();
+        idlePose(style, itemId, idle);
+        Pose wind = new Pose();
+        wind.set(idle);
+        Pose strike = new Pose();
+        strike.set(idle);
+        buildSkillKeys(style, itemId, kind, wind, strike);
+        blendAttack(idle, wind, strike, prog, out);
     }
 
     // ════════════════════════════════════════════════════════════════
@@ -457,18 +541,28 @@ public final class CombatRenderHelper {
             }
 
             CombatMotionClient.Anim a = CombatMotionClient.animOf(player.getId());
+            String itemId = itemIdOf(player.getMainHandItem());
             Pose p = new Pose();
-            idlePose(style, p);
+            idlePose(style, itemId, p);
             float breath = Mth.sin(ageInTicks * 0.08F) * 0.03F;
             p.rX += breath;
             p.lX += breath;
 
             boolean swinging = false;
-            if (a != null && a.swingDurNs > 0L) {
+            // 스킬 전용 스윙 모션(가로 베기 등) — 평타 스윙보다 먼저 본다
+            if (a != null && a.skillDurNs > 0L) {
+                long el = now - a.skillStartNs;
+                if (el >= 0L && el < a.skillDurNs) {
+                    float prog = (float) ((double) el / (double) a.skillDurNs);
+                    skillAttackPose(style, itemId, a.skillKind, Mth.clamp(prog, 0F, 1F), p);
+                    swinging = true;
+                }
+            }
+            if (!swinging && a != null && a.swingDurNs > 0L) {
                 long el = now - a.swingStartNs;
                 if (el >= 0L && el < a.swingDurNs) {
                     float prog = (float) ((double) el / (double) a.swingDurNs);
-                    attackPose(style, a.swingStage, a.swingHand, Mth.clamp(prog, 0F, 1F), p);
+                    attackPose(style, itemId, a.swingStage, a.swingHand, Mth.clamp(prog, 0F, 1F), p);
                     swinging = true;
                 }
             }
@@ -476,7 +570,7 @@ public final class CombatRenderHelper {
             if (a != null && a.guard) {
                 long el = now - a.guardStartNs;
                 float g = el <= 0L ? 1F : Mth.clamp((float) ((double) el / 140_000_000.0), 0F, 1F);
-                Pose gp = guardPose(style);
+                Pose gp = guardPose(style, itemId);
                 Pose cur = new Pose();
                 cur.set(p);
                 p.setBlend(cur, gp, smooth(g));
@@ -485,7 +579,7 @@ public final class CombatRenderHelper {
                 long pe = now - a.parryNs;
                 if (pe >= 0L && pe < 180_000_000L) {
                     float w = 1F - (float) ((double) pe / 180_000_000.0);
-                    Pose pp = parryPose(style);
+                    Pose pp = parryPose(style, itemId);
                     Pose cur = new Pose();
                     cur.set(p);
                     p.setBlend(cur, pp, easeOut(w));
@@ -632,9 +726,11 @@ public final class CombatRenderHelper {
         }
     }
 
-    private static float handScale(int style, int itemStyle) {
+    private static float handScale(int style, int itemStyle, String itemId) {
         switch (style) {
-            case CombatStyle.GREATSWORD: return 1.50F;
+            case CombatStyle.GREATSWORD:
+                // 2026-12-25 — 양손 대검은 1.50(묵직하게 크게) · 한손검은 1.00(바닐라 검 크기)
+                return CombatStyle.isTwoHandedSword(itemId) ? 1.50F : 1.00F;
             case CombatStyle.HALBERD: return 1.68F;
             case CombatStyle.DUAL: return 1.08F;
             case CombatStyle.DAGGER: return 1.02F;
@@ -661,7 +757,7 @@ public final class CombatRenderHelper {
     private static void applyHandTransform(PoseStack pose, int style, int itemStyle, HumanoidArm arm,
                                            CombatMotionClient.Anim a, long now, PlayerModel<?> model,
                                            Player player, String itemId) {
-        float s = handScale(style, itemStyle);
+        float s = handScale(style, itemStyle, itemId);
         pose.scale(s, s, s);
         boolean left = arm == HumanoidArm.LEFT;
         // 무기 유형별 미세 각도 — 대검은 살짝 세우고, 쌍도는 좌우 대칭 역수 파지 느낌
@@ -715,22 +811,52 @@ public final class CombatRenderHelper {
     static float[] bladeAim(int style, int itemStyle, HumanoidArm arm, Player player, String itemId,
                             CombatMotionClient.Anim a, long now) {
         float s = (arm == HumanoidArm.RIGHT) ? 1F : -1F;   // + = 캐릭터 왼쪽(+x)
-        float[] idle = new float[]{0.16F * s, 0.40F, 0.90F};
+        boolean twoH = CombatStyle.isTwoHandedSword(itemId);
+        // 2026-12-25 무기별 대기 칼끝 방향
+        //   · 양손검(tmp/gs_790): 가슴 앞 가드 — 칼을 거의 수직으로 세운다
+        //   · 한손검(검방 포함): 앞으로 비스듬히 — 오른손 한 자루
+        //   · 단검·쌍도(역수) · 기타: 기존 범용
+        float[] idle;
+        if (style == CombatStyle.GREATSWORD) {
+            if (twoH) idle = new float[]{0.10F, 0.95F, 0.28F};
+            else idle = new float[]{0.04F * s, 0.50F, 0.86F};
+        } else if (style == CombatStyle.SHIELD) {
+            idle = new float[]{0.04F * s, 0.50F, 0.86F};
+        } else {
+            idle = new float[]{0.16F * s, 0.40F, 0.90F};
+        }
         float lat = idle[0], up = idle[1], fwd = idle[2];
         boolean guard = a != null && a.guard;
         boolean parry = a != null && (now - a.parryNs) >= 0L && (now - a.parryNs) < 220_000_000L;
         if (guard) { lat = 0.04F * s; up = 0.30F; fwd = 0.95F; }
         if (parry) { lat = 0.0F; up = 0.20F; fwd = 0.98F; }
-        if (a != null && !guard && !parry && a.swingDurNs > 0L) {
+        boolean didSkill = false;
+        // ── 스킬 「가로 베기」 — 수평 가로 베기 (kind 0) ──
+        if (a != null && !guard && !parry && a.skillDurNs > 0L) {
+            long el = now - a.skillStartNs;
+            if (el >= 0L && el < a.skillDurNs) {
+                float prog = (float) ((double) el / (double) a.skillDurNs);
+                float[] w = skillAimKeys(style, twoH, arm, 0);
+                float[] st = skillAimKeys(style, twoH, arm, 1);
+                float[] cur;
+                if (prog < 0.18F) cur = lerp3(idle, w, smooth(prog / 0.18F));
+                else if (prog < 0.52F) cur = lerp3(w, st, smooth((prog - 0.18F) / 0.34F));
+                else cur = lerp3(st, idle, smooth((prog - 0.52F) / 0.48F));
+                lat = cur[0]; up = cur[1]; fwd = cur[2];
+                didSkill = true;
+            }
+        }
+        if (!didSkill && a != null && !guard && !parry && a.swingDurNs > 0L) {
             long el = now - a.swingStartNs;
             if (el >= 0L && el < a.swingDurNs) {
                 float prog = (float) ((double) el / (double) a.swingDurNs);
-                int stage = Math.floorMod(a.swingStage, (style == CombatStyle.DUAL) ? DUAL_COMBO_LEN : 4);
+                int comboLen = CombatStyle.comboLenOf(style, itemId);
+                int stage = Math.floorMod(a.swingStage, comboLen);
                 HumanoidArm main = player != null ? player.getMainArm() : HumanoidArm.RIGHT;
                 HumanoidArm off = main == HumanoidArm.RIGHT ? HumanoidArm.LEFT : HumanoidArm.RIGHT;
                 boolean active;
                 if (style == CombatStyle.DUAL) {
-                    active = true;   // 2026-12-25 쌍도 6콤보 — 모든 콤보에서 양손 칼날이 상대를 향한다
+                    active = true;   // 쌍도 — 양손 칼날 모두 목표를 따라간다
                 } else {
                     HumanoidArm actArm = (a.swingHand == 1) ? off : main;
                     active = arm == actArm;
@@ -753,7 +879,7 @@ public final class CombatRenderHelper {
         // (lat, up, fwd) → 모델 공간 (+x=왼쪽, -y=위, -z=정면)
         float x = lat, y = -up, z = -fwd;
         if (isReverseGripItem(itemId)) {
-            // 역수 그립 — 칼날이 정면이 아니라 후방(뒤·아래)을 향한다 (양손 쌍단검 모두).
+            // 역수 그립 — aim 은 손잡이(폼멜) 쪽 방향이라 칼날은 그 반대(아래·후방)를 향한다 (양손 쌍단검 모두).
             x = -x; y = -y; z = -z;
         }
         float len = (float) Math.sqrt(x * x + y * y + z * z);
@@ -765,59 +891,72 @@ public final class CombatRenderHelper {
         return new float[]{a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t};
     }
 
+    /** 스킬 「가로 베기」 칼끝 목표 — 오른쪽으로 크게 당김(kind 0) → 왼쪽으로 수평 가로지름(kind 1). */
+    private static float[] skillAimKeys(int style, boolean twoH, HumanoidArm arm, int kind) {
+        if (twoH) {
+            if (kind == 0) return new float[]{-0.88F, 0.25F, 0.40F};
+            return new float[]{0.88F, 0.06F, 0.47F};
+        }
+        if (kind == 0) return new float[]{-0.86F, 0.28F, 0.42F};
+        return new float[]{0.88F, 0.10F, 0.46F};
+    }
+
     /** 무기군·콤보단계·팔별 목표 (가로, 위, 정면). kind 0 = 들어올림 · 1 = 중앙 타격. */
     private static float[] aimKeys(int style, int stage, HumanoidArm arm, String itemId, int kind) {
         float s = (arm == HumanoidArm.RIGHT) ? 1F : -1F;
         String id = itemId == null ? "" : itemId.toLowerCase();
         boolean mace = id.contains("mace") || id.contains("hammer");
+        boolean twoH = CombatStyle.isTwoHandedSword(itemId);
+        boolean left = arm == HumanoidArm.LEFT;
         float lat, up, fwd;
         switch (style) {
             case CombatStyle.GREATSWORD:
-                if (stage == 1) {            // 내려찍기 — 위로 치켜들었다가 정면 아래로
-                    lat = -0.12F * s; up = 0.66F; fwd = 0.74F;
-                    if (kind == 1) { lat = 0.04F * s; up = -0.12F; fwd = 0.99F; }
-                } else if (stage == 2) {     // 올려베기
-                    lat = -0.20F * s; up = -0.42F; fwd = 0.86F;
-                    if (kind == 1) { lat = 0.08F * s; up = 0.30F; fwd = 0.95F; }
-                } else {                     // 가로베기
-                    lat = -0.48F * s; up = 0.42F; fwd = 0.77F;
-                    if (kind == 1) { lat = 0.14F * s; up = 0.18F; fwd = 0.97F; }
+                if (twoH) {
+                    if (stage == 0) {            // 1타: 왼쪽 대각 상단 → 오른쪽 하단
+                        lat = 0.56F; up = 0.56F; fwd = 0.61F;
+                        if (kind == 1) { lat = -0.56F; up = -0.50F; fwd = 0.66F; }
+                    } else {                     // 2타: 오른쪽 대각 상단 → 왼쪽 하단 (X자 교차)
+                        lat = -0.56F; up = 0.56F; fwd = 0.61F;
+                        if (kind == 1) { lat = 0.56F; up = -0.50F; fwd = 0.66F; }
+                    }
+                } else {
+                    // 한손검 3타 — 1타 오른→왼 가로 · 2타 왼→오른 가로 · 3타 위→아래
+                    if (stage == 1) {
+                        lat = 0.60F; up = 0.26F; fwd = 0.76F;
+                        if (kind == 1) { lat = -0.64F; up = 0.10F; fwd = 0.76F; }
+                    } else if (stage == 2) {
+                        lat = 0.02F; up = 0.82F; fwd = 0.57F;
+                        if (kind == 1) { lat = 0.02F; up = -0.56F; fwd = 0.83F; }
+                    } else {
+                        lat = -0.62F; up = 0.26F; fwd = 0.74F;
+                        if (kind == 1) { lat = 0.64F; up = 0.10F; fwd = 0.76F; }
+                    }
                 }
                 break;
             case CombatStyle.DUAL: {
-                // 2026-12-25 쌍도 6콤보 — 모든 목표의 정면 성분(fwd) ≥ 0.74 유지
-                float v = (arm == HumanoidArm.RIGHT) ? 1F : -1F;
-                if (stage == 5) {            // ⑥ 연속 X자 교차 베기
-                    lat = 0.40F * s; up = 0.46F * v; fwd = 0.79F;
-                    if (kind == 1) { lat = -0.30F * s; up = -0.36F * v; fwd = 0.88F; }
-                } else if (stage == 4) {     // ⑤ T자 수평 펼침 바깥 베기
-                    lat = 0.34F * s; up = 0.14F; fwd = 0.93F;
-                    if (kind == 1) { lat = -0.58F * s; up = 0.08F; fwd = 0.81F; }
-                } else if (stage == 3) {     // ④ 우사선 쓸어 베기 + 스핀 회수
-                    lat = -0.45F * s; up = 0.50F; fwd = 0.74F;
-                    if (kind == 1) { lat = 0.38F; up = -0.25F; fwd = 0.89F; }
-                } else if (stage == 2) {     // ③ 숙여 쌍단검 동시 찌르기 런지
-                    lat = -0.16F * s; up = 0.14F; fwd = 0.97F;
-                    if (kind == 1) { lat = 0.0F; up = 0.02F; fwd = 1.0F; }
-                } else if (stage == 1) {     // ② 좌→우 가로 크로스 베기
-                    lat = 0.62F; up = 0.20F; fwd = 0.76F;
-                    if (kind == 1) { lat = -0.55F; up = 0.18F; fwd = 0.82F; }
-                } else {                     // ① 점프 벌림 찍기
-                    lat = -0.40F * s; up = 0.55F; fwd = 0.73F;
-                    if (kind == 1) { lat = 0.04F * s; up = -0.30F; fwd = 0.95F; }
+                // 2026-12-25 쌍도 2타 (역수 — aim 은 손잡이 방향, 칼날은 반대)
+                if (stage == 0) {                // 1타: 깊게 상체 비틀어 사선 가로 베기
+                    lat = left ? 0.80F : 0.55F; up = left ? -0.10F : 0.45F; fwd = left ? 0.55F : 0.72F;
+                    if (kind == 1) {
+                        lat = left ? -0.85F : -0.80F; up = left ? 0.15F : 0.20F; fwd = left ? 0.50F : -0.56F;
+                    }
+                } else {                         // 2타: 낮은 자세 반대 대각 — 양팔 뒤로 확 젖힘
+                    lat = left ? -0.45F : -0.65F; up = left ? 0.05F : 0.10F; fwd = left ? -0.89F : -0.75F;
+                    if (kind == 1) {
+                        lat = left ? -0.85F : 0.85F; up = 0.22F; fwd = 0.48F;
+                    }
                 }
                 break;
             }
             case CombatStyle.DAGGER:
-                if (stage == 2) {            // 찌르기
-                    lat = -0.30F * s; up = 0.18F; fwd = 0.94F;
-                    if (kind == 1) { lat = 0.0F; up = 0.05F; fwd = 1.0F; }
-                } else if (stage == 1) {     // 역베기
-                    lat = 0.40F * s; up = 0.40F; fwd = 0.82F;
-                    if (kind == 1) { lat = -0.10F * s; up = 0.16F; fwd = 0.98F; }
-                } else {                     // 기본 베기
-                    lat = -0.46F * s; up = 0.44F; fwd = 0.77F;
-                    if (kind == 1) { lat = 0.12F * s; up = 0.20F; fwd = 0.97F; }
+                // 2026-12-25 단검(역수) 2타 — 주먹을 대각 위 → 대각 아래로 내려꽂아 찌르기.
+                //   aim 의 up 성분이 +면 칼날은 아래(−y)를 향한다(역수).
+                if (stage == 0) {                // 1타: 왼쪽 대각 상단 → 대각 아래(오른쪽)
+                    lat = 0.10F * s; up = 0.86F; fwd = -0.22F;
+                    if (kind == 1) { lat = 0.30F * s; up = 0.84F; fwd = -0.45F; }
+                } else {                         // 2타: 오른쪽 대각 상단 → 대각 아래(왼쪽)
+                    lat = -0.10F * s; up = 0.86F; fwd = -0.22F;
+                    if (kind == 1) { lat = -0.30F * s; up = 0.84F; fwd = -0.45F; }
                 }
                 break;
             case CombatStyle.HALBERD:
@@ -856,16 +995,16 @@ public final class CombatRenderHelper {
                     if (kind == 1) { lat = 0.14F * s; up = 0.18F; fwd = 0.97F; }
                 }
                 break;
-            default:                         // 한손검(검방·부적검 포함)
-                if (stage == 1) {
-                    lat = 0.40F * s; up = 0.40F; fwd = 0.82F;
-                    if (kind == 1) { lat = -0.10F * s; up = 0.16F; fwd = 0.98F; }
-                } else if (stage == 2) {
-                    lat = -0.20F * s; up = -0.42F; fwd = 0.86F;
-                    if (kind == 1) { lat = 0.08F * s; up = 0.28F; fwd = 0.95F; }
-                } else {
-                    lat = -0.46F * s; up = 0.44F; fwd = 0.77F;
-                    if (kind == 1) { lat = 0.12F * s; up = 0.20F; fwd = 0.97F; }
+            default:                         // 한손검(검방·부적검 포함) 3타
+                if (stage == 1) {            // 2타: 왼쪽 → 오른쪽 가로 베기
+                    lat = 0.60F; up = 0.26F; fwd = 0.76F;
+                    if (kind == 1) { lat = -0.64F; up = 0.10F; fwd = 0.76F; }
+                } else if (stage == 2) {     // 3타: 위 → 아래 내려치기
+                    lat = 0.02F; up = 0.82F; fwd = 0.57F;
+                    if (kind == 1) { lat = 0.02F; up = -0.56F; fwd = 0.83F; }
+                } else {                     // 1타: 오른쪽 → 왼쪽 가로 베기
+                    lat = -0.62F; up = 0.26F; fwd = 0.74F;
+                    if (kind == 1) { lat = 0.64F; up = 0.10F; fwd = 0.76F; }
                 }
                 break;
         }
@@ -907,15 +1046,15 @@ public final class CombatRenderHelper {
                 // PlayerModel 공간: +x=왼쪽, +y=아래, +z=등쪽
                 if (style == CombatStyle.DUAL && mStyle == CombatStyle.DAGGER && oStyle == CombatStyle.DAGGER) {
                     // 쌍도 — 허리 양옆에 하나씩(손잡이 전방 · 칼날 뒤쪽 대각선 아래) · 손에 든 것과 1:1 크기
-                    sideItem(event, pose, player, main, -0.33F, 0.84F, 0.04F, handScale(style, mStyle), false);
-                    sideItem(event, pose, player, off, 0.33F, 0.84F, 0.04F, handScale(style, oStyle), true);
+                    sideItem(event, pose, player, main, -0.33F, 0.84F, 0.04F, handScale(style, mStyle, itemIdOf(main)), false);
+                    sideItem(event, pose, player, off, 0.33F, 0.84F, 0.04F, handScale(style, oStyle, itemIdOf(off)), true);
                 } else {
                     ItemStack weapon = ItemStack.EMPTY;
                     if (mStyle != CombatStyle.NONE && mStyle != CombatStyle.SHIELD) weapon = main;
                     else if (oStyle != CombatStyle.NONE && oStyle != CombatStyle.SHIELD) weapon = off;
                     if (weapon.isEmpty()) return;
                     boolean offHand = (weapon == off);
-                    float hs = handScale(style, style == CombatStyle.SHIELD ? mStyle : CombatStyle.baseStyle(itemIdOf(weapon)));
+                    float hs = handScale(style, style == CombatStyle.SHIELD ? mStyle : CombatStyle.baseStyle(itemIdOf(weapon)), itemIdOf(weapon));
                     switch (style) {
                         case CombatStyle.GREATSWORD:
                             backItem(event, pose, player, weapon, 0.0F, 0.60F, 0.19F, -38.0F, 1.275F, hs, extraZ, offHand); break;

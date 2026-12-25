@@ -161,6 +161,30 @@ public final class CombatStyle {
         return style == SHIELD || style == GREATSWORD || style == HALBERD || style == DUAL;
     }
 
+    // ── 2026-12-25 한손검 / 양손검 구분 ──────────────────────────────────
+    //   2026-12-25 형락님 — GREATSWORD 스타일을 아이템별로 나눈다:
+    //     · 양손검(2H): kubejs:warrior_sword 와 이름이 대검 계열(greatsword·claymore·zweiender·카타나·오다치 등)인 무기
+    //         → 가슴 앞 양손 모아 수직 가드 대기(tmp/gs_790) · 2타 X자 대각 콤보
+    //     · 한손검(1H): kubejs:novice_wooden_sword · 바닐라 검 6종 등 그 밖의 검
+    //         → 한 손만 쥐고 왼손은 자연스럽게 내림 · 3타(우→좌 횡베기 · 좌→우 횡베기 · 위→아래 내려치기)
+    //     · 검방(SHIELD)도 한손검 3타 콤보를 그대로 쓴다(왼팔은 방패 가드).
+    public static boolean isTwoHandedSword(String itemId) {
+        if (itemId == null) return false;
+        String path = pathOf(itemId);
+        if (path.isEmpty()) return false;
+        if (path.equals("warrior_sword")) return true;
+        return path.contains("greatsword") || path.contains("great_sword") || path.contains("claymore")
+                || path.contains("zweiender") || path.contains("zweihander") || path.contains("katana")
+                || path.contains("odachi") || path.contains("dai_katana");
+    }
+
+    /** 평타 콤보 타수 — 단검 2 · 쌍도 2 · 양손검 2 · 한손검(검방 포함) 3 · 그 외 3. */
+    public static int comboLenOf(int style, String itemId) {
+        if (style == DUAL || style == DAGGER) return 2;
+        if (style == GREATSWORD) return isTwoHandedSword(itemId) ? 2 : 3;
+        return 3;
+    }
+
     public static boolean isRrpgDimId(String dim) {
         return DIM_RRPG.equals(dim) || DIM_RRPG_BOSS.equals(dim);
     }

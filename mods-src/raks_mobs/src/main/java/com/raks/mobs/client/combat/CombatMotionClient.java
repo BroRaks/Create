@@ -39,6 +39,10 @@ public final class CombatMotionClient {
         public volatile long dodgeDurNs;
         public volatile int dodgeKind;   // 0 = step · 1 = roll
         public volatile int dodgeDir;    // 0 = 앞 · 1 = 뒤 · 2 = 좌 · 3 = 우
+        // ── 스킬 전용 스윙 모션(가로 베기 등) — 2026-12-25 ──
+        public volatile long skillStartNs;
+        public volatile long skillDurNs;
+        public volatile int skillKind;   // 0 = 수평 가로 베기(전사 whirl_slash 계열)
     }
 
     private static final Map<Integer, Anim> MAP = new ConcurrentHashMap<>();
@@ -77,7 +81,32 @@ public final class CombatMotionClient {
             a.swingDurNs = Math.max(120_000_000L, msToNs(durMs)); // 최소 120ms
             a.lastCombatNs = now;
             a.seen = true;
+            a.skillDurNs = 0L;   // 평타 스윙이 오면 진행 중이던 스킬 모션은 종료
             // 2026-12-25 — 새 스윙 시작: 이전 스윙의 검선 리본을 즉시 비운다(이전 궤적과 직선으로 이어지는 스파이크 방지)
+            try {
+                int id = (int) Math.floor(eid);
+                com.raks.mobs.client.fx.WeaponTrail.clearEntity(id * 2);
+                com.raks.mobs.client.fx.WeaponTrail.clearEntity(id * 2 + 1);
+            } catch (Throwable ignored) {}
+        } catch (Throwable ignored) {}
+    }
+
+    /**
+     * 서버 skill_swing 패킷 → 스킬 전용 스윙 모션 시작 (2026-12-25).
+     * kind: 0 = 수평 가로 베기(전사 whirl_slash 계열 스킬 — 검 휘두르기 · 넓게 베기 · 수호 회전베기 · 거인 횡베기 등).
+     * durMs: 모션 길이(ms). 1인칭·3인칭 모두 이 시간을 진행도 0..1 로 쓴다(평타의 바닐라 swingTime 과 무관).
+     */
+    public static void onSkillSwing(double eid, double style, double kind, double durMs) {
+        try {
+            Anim a = animFor(eid);
+            if (a == null) return;
+            long now = System.nanoTime();
+            a.skillKind = (int) Math.max(0, Math.min(3, kind));
+            a.skillStartNs = now;
+            a.skillDurNs = Math.max(160_000_000L, msToNs(durMs));
+            if (style > 0.5) a.style = (int) Math.max(0, Math.min(15, style));
+            a.lastCombatNs = now;
+            a.seen = true;
             try {
                 int id = (int) Math.floor(eid);
                 com.raks.mobs.client.fx.WeaponTrail.clearEntity(id * 2);
@@ -169,6 +198,7 @@ public final class CombatMotionClient {
         Anim a = MAP.get(entityId);
         if (a == null) return true; // 처음 본 순간부터 비전투 납도 자세
         if (a.guard) return false;
+        if (a.skillDurNs > 0L && nowNs - a.skillStartNs >= 0L && nowNs - a.skillStartNs < a.skillDurNs + 90_000_000L) return false;
         if (a.swingDurNs > 0L && nowNs - a.swingStartNs < a.swingDurNs + 90_000_000L) return false;
         if (nowNs - a.parryNs < 420_000_000L) return false;
         if (a.dodgeDurNs > 0L && nowNs - a.dodgeStartNs >= 0L && nowNs - a.dodgeStartNs < a.dodgeDurNs + 120_000_000L) return false;

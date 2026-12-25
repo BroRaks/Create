@@ -918,6 +918,7 @@
     fxSound(p, 'ENTITY_PLAYER_ATTACK_SWEEP', 1.4, 0.7)
     fxSound(p, 'ITEM_SHIELD_BLOCK', 0.8, 0.95)
     fxEmit(p, 'whirl_slash', hits > 0 ? 'hit' : 'cast', { style: 'shield', hits: hits, radius: r })
+    try { if (typeof p.swing === 'function') p.swing() } catch (eSw1) {}
     return true
   }
   // 전사 · 대검 Lv.5 거인 횡베기 — 전방 넓은 부채꼴(150°) 초거대 1타 강타

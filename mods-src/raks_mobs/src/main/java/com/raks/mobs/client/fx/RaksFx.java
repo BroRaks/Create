@@ -508,6 +508,77 @@ public final class RaksFx {
         } catch (Throwable ignored) {}
     }
 
+    /** 적중 섬광 — 시각만(카메라 흔들림·히트스톱·사운드 없음). 무기군별 타격감은 hitClass 가 맡는다. */
+    public static void hitFlashVisual(double x, double y, double z, double size, double durMs, double delayMs, double color) {
+        addCombat(FX_HITFLASH, x, y, z, clampD(size, 0.15, 4.0, 0.9), 0, 0, 0, 0, 0, 1, durMs, delayMs, color);
+    }
+
+    /**
+     * 2026-12-25 형락님(tmp/dual_794) — 무기군별 적중 타격감 (레이어 사운드 + 무게별 히트스톱 · 카메라 펀치 + 백열 스파크).
+     *  RpgCombatMotion_Client_v1.js 의 'hit' 패킷(act='hit', wk 포함)에서 불린다.
+     *   · wk 0 한손검:          날카로운 절기(slash_light) + 저음(bass) · 히트스톱 32~46ms · 펀치 0.26~0.40°
+     *   · wk 1 양손검:          묵직한 절기(slash_heavy) + 깊은 저음 · 히트스톱 52~62ms · 펀치 0.40~0.56°  (가장 묵직)
+     *   · wk 2 단검·쌍도:       얇게 스치는 절기(slash_dagger) + 가벼운 저음 · 히트스톱 18~26ms · 얇은 펀치 0.14~0.24°
+     *   · wk 3 창 · 4 둔기 · 5 지팡이: 각 무게에 맞춘 기본 레이어
+     */
+    public static void hitClass(double x, double y, double z, double size, double crit, double wk, double color) {
+        try {
+            int w = (int) Math.round(wk);
+            boolean big = crit > 0.5;
+            double sz = Math.max(0.4, Math.min(1.8, size));
+            double hs, shk, shms;
+            switch (w) {
+                case 1: hs = big ? 62.0 : 52.0; shk = big ? 0.56 : 0.40; shms = big ? 230.0 : 190.0; break;  // 양손검
+                case 2: hs = big ? 26.0 : 18.0; shk = big ? 0.24 : 0.14; shms = big ? 130.0 : 95.0;  break;  // 단검·쌍도
+                default: hs = big ? 46.0 : 32.0; shk = big ? 0.40 : 0.26; shms = big ? 190.0 : 140.0; break; // 한손검·기타
+            }
+            CombatHitstop.trigger(hs);
+            shake(shk * Math.min(1.4, sz), shms);
+            playClassHitSound(x, y, z, w, big);
+            // 선명한 타격 스파크 — 곧게 뻗는 백열 코어 (기존 shockRing·critSpark 와 겹치도록 작게)
+            critSpark(x, y, z, 0.78 * sz, 190.0, 0.0, 0xFFFDF2);
+        } catch (Throwable ignored) {}
+    }
+
+    /**
+     * 무기군별 레이어 타격음 — 기존 합성 OGG 34종 계약(sounds.json 34)을 그대로 쓰면서 겹쳐 재생한다.
+     *   ① 얇은 금속 절기 = combat.unsheathe 의 금속 스크레이프 스윕(1.8k→5.2k)을 무게별 피치로
+     *      (한손검 1.16 · 양손검 0.80 의 묵직한 저역 스윕 · 단검·쌍도 1.42 의 얇고 빠른 스침)
+     *   ② 묵직한 저음 타격 = combat.hit (88→44Hz 서브 펀치 + 임팩트 + 금속 울림)을 무게별 피치로
+     *      (한손검 1.00 · 양손검 0.84 + combat.parry 0.70 강철 공명 겹침 · 단검·쌍도 1.20 은 가볍게)
+     *   ③ 양손검은 boss.swing(0.58s 낮은 후륙 휙)을 낮게 깔아 대검의 공기 무게감을 더한다.
+     */
+    private static void playClassHitSound(double x, double y, double z, int w, boolean crit) {
+        try {
+            Minecraft mc = Minecraft.getInstance();
+            if (mc == null || mc.level == null || mc.player == null) return;
+            double d = Math.sqrt(mc.player.distanceToSqr(x, y, z));
+            float vol = (float) Math.max(0.35, Math.min(1.0, 1.0 - d / 36.0));
+            float r1 = (float) Math.random(), r2 = (float) Math.random(), r3 = (float) Math.random();
+            // ① 얇은 금속 절기 레이어
+            float slicePitch = (w == 1) ? (0.78F + r1 * 0.06F) : (w == 2 ? (1.38F + r1 * 0.10F) : (1.12F + r1 * 0.10F));
+            float sliceVol = (w == 1) ? vol * 0.92F : (w == 2 ? vol * 0.86F : vol * 0.90F);
+            playLocal(mc, ModSounds.COMBAT_UNSHEATHE.get(), x, y, z, sliceVol, slicePitch);
+            // ② 묵직한 저음 타격 레이어
+            float hitPitch = (w == 1) ? (0.82F + r2 * 0.06F) : (w == 2 ? (1.16F + r2 * 0.10F) : (0.98F + r2 * 0.08F));
+            float hitVol = (w == 1) ? vol * 1.0F : (w == 2 ? vol * 0.52F : vol * 0.85F);
+            if (crit) hitPitch *= 0.96F;
+            playLocal(mc, ModSounds.COMBAT_HIT.get(), x, y, z, hitVol, hitPitch);
+            // ③ 양손검 — 강철 공명 + 낮은 후륙 바람
+            if (w == 1) {
+                playLocal(mc, ModSounds.COMBAT_PARRY.get(), x, y, z, vol * 0.42F, 0.70F + r3 * 0.06F);
+                playLocal(mc, ModSounds.BOSS_SWING.get(), x, y, z, vol * 0.30F, 1.42F + r3 * 0.08F);
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    private static void playLocal(Minecraft mc, SoundEvent ev, double x, double y, double z, float vol, float pitch) {
+        if (ev == null) return;
+        try {
+            if (mc != null && mc.level != null) mc.level.playLocalSound(x, y, z, ev, SoundSource.PLAYERS, vol, pitch, false);
+        } catch (Throwable ignored) {}
+    }
+
     /** 확산 충격파 링 (카메라 빌보드). */
     public static void shockRing(double x, double y, double z, double radius, double durMs, double delayMs, double color) {
         addCombat(FX_SHOCKRING, x, y, z, clampD(radius, 0.2, 5.0, 1.0), 0, 0, 0, 0, 0, 1, durMs, delayMs, color);

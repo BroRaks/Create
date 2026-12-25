@@ -61,8 +61,10 @@ public final class RaksFxRenderer {
     private static final ResourceLocation TEX_SHOCKRING = rl("shock_ring.png");
     private static final ResourceLocation TEX_CRITSPARK = rl("crit_spark.png");
     private static final ResourceLocation TEX_PARRY = rl("parry_ring.png");
-    /** 실시간 검선 리본 트레일 — 칼끝 가장자리가 밝은 부드러운 스트리크. */
+    /** 실시간 검선 리본 트레일 — 칼끝 가장자리가 밝은 부드러운 스트리크(구 텍스처 · 보존). */
     private static final ResourceLocation TEX_TRAIL = rl("trail_streak.png");
+    /** 2026-12-25 얇고 날카로운 칼날 밀착 슬래시 리본 — 바깥날 백열 코어가 아주 얇게 흐른다. */
+    private static final ResourceLocation TEX_TRAIL_EDGE = rl("trail_edge.png");
     // ── RRPG 4직업 Lv.5 스킬 전용 3D 이펙트 텍스처 9종 (2026-12-25 · tools/generate_lv5_fx.py) ──
     private static final ResourceLocation TEX_LV5_SNOWFLAKE = rl("lv5_snowflake.png");
     private static final ResourceLocation TEX_LV5_CRYSTAL = rl("lv5_crystal.png");
@@ -1187,11 +1189,33 @@ public final class RaksFxRenderer {
     }
 
     // ── 실시간 칼날 궤적 「검선」 리본 트레일 ────────────────────────
+    /** 무기군별 리본 두께(칼끝→칼밑동 길이에 대한 비율). 얇고 날카롭게 — 2026-12-25. */
+    private static float trailBand(int wk) {
+        switch (wk) {
+            case RaksFx.WC_GREATSWORD: return 0.24F;
+            case RaksFx.WC_DAGGER:     return 0.36F;
+            case RaksFx.WC_SPEAR:      return 0.24F;
+            case RaksFx.WC_MACE:       return 0.26F;
+            case RaksFx.WC_STAFF:      return 0.26F;
+            default:                   return 0.28F;   // 한손검
+        }
+    }
+
+    private static float trailAlphaMax(int wk) {
+        switch (wk) {
+            case RaksFx.WC_GREATSWORD: return 0.94F;
+            case RaksFx.WC_DAGGER:     return 0.90F;
+            default:                   return 0.88F;
+        }
+    }
+
     /**
-     * 스윙 매 프레임 샘플링된 칼밑동~칼끝 두 점을 이어, 칼날 바로 뒤에 얇고 날카롭게 쫓아오는
-     * 리본을 그린다. 무기군(wk)별 색상 · 샘플 나이에 따른 페이드 · 칼끝 쪽이 밝은 코어.
-     *  · 텍스처(trail_streak.png): V=0(칼끝) 밝은 코어 → V=1(칼밑동) 투명.
-     *  · 몸통 리본(대표색) + 칼끝 코어 리본(밝은 색) 2겹.
+     * 2026-12-25 형락님(tmp/dual_794) — 「얇고 날카로운 칼날 밀착 슬래시 리본」으로 다듬기.
+     *  · 칼밑동~칼끝을 통째로 칠하던 뭉툭한 리본(폭 ≈ 칼날 전체 길이)을 버리고,
+     *    **칼끝 궤적에 착 붙은 얇은 리본**(칼끝에서 blade×band 만큼만 안쪽으로)으로 줄였다.
+     *  · 오래된 샘플(꼬리)일수록 밴드를 칼끝 쪽으로 좁혀 needle-sharp 꼬리로 사라진다.
+     *  · 2겹: ① 본체(무기군 색 · trail_edge.png) ② 바깥날 백열 코어(흰색 · band의 40%).
+     *  · 1인칭(view 공간) 샘플은 카메라 회전만 곱해 화면 속 칼날에 그대로 붙는다(0bb8a09 유지).
      */
     private static void drawWeaponTrail(MultiBufferSource.BufferSource bs, Matrix4f m, WeaponTrail.Trail tr,
                                         long now, float camX, float camY, float camZ, Quaternionf camQ) {
@@ -1209,7 +1233,9 @@ public final class RaksFxRenderer {
             case RaksFx.WC_STAFF:      bodyCol = 0x3FE8D8; coreCol = 0xFFFFFF; break;
             default:                   bodyCol = 0x5FC2FF; coreCol = 0xFFFFFF; break;
         }
-        VertexConsumer vc = bs.getBuffer(type(TEX_TRAIL));
+        float band = trailBand(tr.wk);
+        float aMax = trailAlphaMax(tr.wk);
+        VertexConsumer vc = bs.getBuffer(type(TEX_TRAIL_EDGE));
         int n = ss.size();
         boolean view = tr.viewSpace;
         for (int i = 1; i < n; i++) {
@@ -1218,7 +1244,7 @@ public final class RaksFxRenderer {
             if (ageA > WeaponTrail.LIFE_NS && ageB > WeaponTrail.LIFE_NS) continue;
             float fa = clamp01(1F - (float) ageA / (float) WeaponTrail.LIFE_NS);
             float fb = clamp01(1F - (float) ageB / (float) WeaponTrail.LIFE_NS);
-            fa = (float) Math.pow(fa, 1.35); fb = (float) Math.pow(fb, 1.35);
+            fa = (float) Math.pow(fa, 1.25); fb = (float) Math.pow(fb, 1.25);
             if (fa <= 0.01F && fb <= 0.01F) continue;
             // 1인칭(view 공간) 샘플은 현재 카메라 회전만 곱해 「카메라 상대 월드」로 — 화면에 그대로 붙는다.
             float abx, aby, abz, atx, aty, atz, bbx, bby, bbz, btx, bty, btz;
@@ -1238,20 +1264,26 @@ public final class RaksFxRenderer {
                 btx = b.tx - camX; bty = b.ty - camY; btz = b.tz - camZ;
             }
             float u0 = (i - 1) / (float) (n - 1), u1 = i / (float) (n - 1);
-            int ab = (int) (fa * 0.82F * 255F), bb = (int) (fb * 0.82F * 255F);
-            // ① 몸통 리본 — 밝은 가장자리(V=0, 칼끝) → 투명 꼬리(V=0.95, 칼밑동)
-            v(vc, m, abx, aby, abz, u0, 0.95F, bodyCol, ab);
-            v(vc, m, bbx, bby, bbz, u1, 0.95F, bodyCol, bb);
-            v(vc, m, btx, bty, btz, u1, 0.0F, bodyCol, bb);
+            // 꼬리(오래된 샘플)일수록 칼끝 쪽으로 좁혀 날카롭게 — 새 샘플은 온전한 밴드
+            float bandA = band * (0.30F + 0.70F * fa);
+            float bandB = band * (0.30F + 0.70F * fb);
+            float ai0x = atx + (abx - atx) * bandA, ai0y = aty + (aby - aty) * bandA, ai0z = atz + (abz - atz) * bandA;
+            float bi0x = btx + (bbx - btx) * bandB, bi0y = bty + (bby - bty) * bandB, bi0z = btz + (bbz - btz) * bandB;
+            int ab = (int) (fa * aMax * 255F), bb = (int) (fb * aMax * 255F);
+            // ① 본체 리본 — 바깥날(칼끝, V=0)이 밝고 안쪽(V=1)은 투명(trail_edge.png 가 코어·잔상까지 그림)
             v(vc, m, atx, aty, atz, u0, 0.0F, bodyCol, ab);
-            // ② 칼끝 코어 — 칼끝 22% 구간만 백색-핫
-            float ai0 = abx + (atx - abx) * 0.78F, ai0y = aby + (aty - aby) * 0.78F, ai0z = abz + (atz - abz) * 0.78F;
-            float bi0 = bbx + (btx - bbx) * 0.78F, bi0y = bby + (bty - bby) * 0.78F, bi0z = bbz + (btz - bbz) * 0.78F;
-            int ac = (int) (fa * 0.92F * 255F), bc = (int) (fb * 0.92F * 255F);
-            v(vc, m, ai0, ai0y, ai0z, u0, 0.55F, coreCol, ac);
-            v(vc, m, bi0, bi0y, bi0z, u1, 0.55F, coreCol, bc);
-            v(vc, m, btx, bty, btz, u1, 0.0F, coreCol, bc);
+            v(vc, m, btx, bty, btz, u1, 0.0F, bodyCol, bb);
+            v(vc, m, bi0x, bi0y, bi0z, u1, 1.0F, bodyCol, bb);
+            v(vc, m, ai0x, ai0y, ai0z, u0, 1.0F, bodyCol, ab);
+            // ② 바깥날 백열 코어 — band 의 38% 만, 흰색
+            float cA = band * 0.38F * (0.30F + 0.70F * fa), cB = band * 0.38F * (0.30F + 0.70F * fb);
+            float acx0 = atx + (abx - atx) * cA, acy0 = aty + (aby - aty) * cA, acz0 = atz + (abz - atz) * cA;
+            float bcx0 = btx + (bbx - btx) * cB, bcy0 = bty + (bby - bty) * cB, bcz0 = btz + (bbz - btz) * cB;
+            int ac = (int) (fa * Math.min(1F, aMax + 0.06F) * 255F), bc = (int) (fb * Math.min(1F, aMax + 0.06F) * 255F);
             v(vc, m, atx, aty, atz, u0, 0.0F, coreCol, ac);
+            v(vc, m, btx, bty, btz, u1, 0.0F, coreCol, bc);
+            v(vc, m, bcx0, bcy0, bcz0, u1, 0.55F, coreCol, bc);
+            v(vc, m, acx0, acy0, acz0, u0, 0.55F, coreCol, ac);
         }
     }
 

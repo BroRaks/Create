@@ -44,131 +44,118 @@ public final class FirstPersonSwingRenderer {
     //   상대방을 찌르듯 향한다(정면 성분 0.76~0.91, 중앙 타격 순간 0.82~0.91).
     //   행 순서: 0 = 바닐라 파지(화면 우하단), 1 = 들어올림, 2 = 중앙 타격, 3 = 여운, 4 = 복귀.
     // ════════════════════════════════════════════════════════════════
-    private static final float[][] K_SWORD = {
-            {0.000F, 0.000F, 0.000F, 0.000F, 0.000F, 0.000F, 0.000F},
-            {0.160F, -0.183F, 0.506F, -0.028F, -85.000F, -10.000F, 10.000F},
-            {0.460F, -0.680F, 0.154F, -0.174F, -75.000F, -50.000F, -40.000F},
-            {0.700F, -1.210F, 0.193F, -0.168F, -85.000F, -20.000F, -50.000F},
-            {1.000F, 0.000F, 0.000F, 0.000F, 0.000F, 0.000F, 0.000F}
-    };
-    private static final float[][] K_SWORD_1 = {
-            {0.000F, 0.000F, 0.000F, 0.000F, 0.000F, 0.000F, 0.000F},
-            {0.160F, -1.177F, 0.563F, -0.194F, -85.000F, 10.000F, -60.000F},
-            {0.460F, -0.515F, 0.376F, -0.032F, -85.000F, 20.000F, 0.000F},
-            {0.700F, -0.163F, 0.274F, -0.034F, -85.000F, 20.000F, 0.000F},
-            {1.000F, 0.000F, 0.000F, 0.000F, 0.000F, 0.000F, 0.000F}
-    };
-    private static final float[][] K_SWORD_2 = {
-            {0.000F, 0.000F, 0.000F, 0.000F, 0.000F, 0.000F, 0.000F},
-            {0.180F, -0.287F, 0.215F, -0.032F, -85.000F, 40.000F, 0.000F},
-            {0.480F, -0.532F, 0.285F, -0.064F, -75.000F, 30.000F, 0.000F},
-            {0.720F, -1.148F, 0.799F, -0.188F, -85.000F, 30.000F, -60.000F},
-            {1.000F, 0.000F, 0.000F, 0.000F, 0.000F, 0.000F, 0.000F}
-    };
-    private static final float[][] K_GREATSWORD = {
-            {0.000F, 0.000F, 0.000F, 0.000F, 0.000F, 0.000F, 0.000F},
-            {0.220F, -0.106F, 0.550F, -0.058F, -85.000F, -10.000F, 10.000F},
-            {0.540F, -0.390F, 0.427F, -0.078F, -85.000F, -10.000F, 10.000F},
-            {0.780F, -1.308F, 0.160F, -0.198F, -85.000F, -20.000F, -50.000F},
-            {1.000F, 0.000F, 0.000F, 0.000F, 0.000F, 0.000F, 0.000F}
-    };
-    private static final float[][] K_GREATSWORD_1 = {
-            {0.000F, 0.000F, 0.000F, 0.000F, 0.000F, 0.000F, 0.000F},
-            {0.240F, -0.570F, 0.738F, -0.124F, -55.000F, 25.000F, -15.000F},
-            {0.560F, -0.532F, 0.285F, -0.094F, -75.000F, 30.000F, 0.000F},
-            {0.800F, -0.651F, 0.170F, -0.056F, -80.000F, 70.000F, 0.000F},
-            {1.000F, 0.000F, 0.000F, 0.000F, 0.000F, 0.000F, 0.000F}
-    };
-    private static final float[][] K_GREATSWORD_2 = {
-            {0.000F, 0.000F, 0.000F, 0.000F, 0.000F, 0.000F, 0.000F},
-            {0.220F, -0.275F, 0.178F, -0.062F, -85.000F, 40.000F, 0.000F},
-            {0.540F, -0.945F, 0.565F, -0.217F, -75.000F, 30.000F, -60.000F},
-            {0.780F, -1.188F, 0.820F, -0.218F, -85.000F, 30.000F, -60.000F},
-            {1.000F, 0.000F, 0.000F, 0.000F, 0.000F, 0.000F, 0.000F}
-    };
-    // ════════════════════════════════════════════════════════════════════════
-    //  2026-12-25 역수 그립(rogue_dagger · crescent_twin_daggers) 1인칭 키프레임
-    //   행: {t, x, y, z, rx, ry, rz} (바닐라 기준 자세 = 0 델타)
-    //   · applyReverseGrip(기준 자세) 위에 곱해지는 델타 — t=0/1 은 0(역수 대기 자세).
-    //   · 목표(view 공간: 그립 위치 g · 칼날 방향 v · 칼날면 법선 w)에서 역산한 값.
-    //   · 왼손(쌍단검)은 같은 표를 sg=-1 로 그려 좌우 대칭 트윈 스윙.
-    // ════════════════════════════════════════════════════════════════════════
-    private static final float[][] K_DAGGER_0 = {   // ① 우상→좌하 대각 베기 (들어올림 → 중앙 가로지름 → 좌하 여운)
+    private static final float[][] K_SWORD = { // 한손검 3타 ① 오른쪽 → 왼쪽 가로 베기
+
             {0.000F, 0.000F, 0.000F, 0.000F, 0.0F, 0.0F, 0.0F},
-            {0.160F, -0.079F, 0.176F, 0.036F, 45.0F, -4.5F, -77.0F},
-            {0.420F, 0.142F, 0.353F, 0.221F, 13.5F, 1.6F, -5.7F},
-            {0.660F, 0.199F, 0.419F, 0.385F, -5.2F, -2.4F, 3.3F},
+            {0.140F, -0.306F, 0.031F, 0.010F, -64.6F, -50.8F, -76.3F},
+            {0.270F, -0.176F, 0.074F, 0.196F, 26.6F, -73.3F, 57.6F},
+            {0.400F, -0.191F, 0.457F, 0.245F, 76.6F, -13.4F, 130.1F},
+            {0.520F, -0.302F, 0.492F, 0.261F, 76.5F, -4.1F, 129.4F},
+            {0.640F, -0.417F, 0.525F, 0.273F, 75.9F, 4.8F, 128.2F},
+            {0.820F, -0.048F, 0.084F, 0.146F, -2.6F, -32.1F, 40.8F},
             {1.000F, 0.000F, 0.000F, 0.000F, 0.0F, 0.0F, 0.0F}
     };
-    private static final float[][] K_DAGGER_1 = {   // ② 좌하→우상 올려 베기 (낮게 모았다가 오른쪽 위로 치켜올림)
+    private static final float[][] K_SWORD_1 = { // 한손검 3타 ② 왼쪽 → 오른쪽 가로 베기
+
             {0.000F, 0.000F, 0.000F, 0.000F, 0.0F, 0.0F, 0.0F},
-            {0.160F, 0.075F, 0.375F, 0.264F, 4.2F, 2.2F, -4.5F},
-            {0.420F, 0.035F, 0.421F, 0.241F, 60.2F, -10.9F, -125.4F},
-            {0.660F, 0.107F, 0.321F, 0.265F, 61.2F, -15.6F, -133.4F},
+            {0.140F, -0.486F, 0.166F, 0.007F, 67.8F, -44.1F, 67.0F},
+            {0.270F, -0.612F, 0.077F, 0.200F, -51.0F, -66.1F, -22.6F},
+            {0.400F, -0.732F, 0.335F, 0.255F, -77.3F, 4.3F, -45.6F},
+            {0.520F, -0.599F, 0.356F, 0.270F, -76.6F, 9.8F, -50.0F},
+            {0.640F, -0.463F, 0.377F, 0.283F, -75.8F, 14.8F, -54.7F},
+            {0.820F, -0.214F, 0.070F, 0.135F, -34.2F, -18.0F, -30.8F},
             {1.000F, 0.000F, 0.000F, 0.000F, 0.0F, 0.0F, 0.0F}
     };
-    private static final float[][] K_DAGGER_2 = {   // ③ 전방 찌르기 (오른쪽 허리로 당겼다가 조준점으로 런지)
+    private static final float[][] K_SWORD_2 = { // 한손검 3타 ③ 위 → 아래 내려치기
+
             {0.000F, 0.000F, 0.000F, 0.000F, 0.0F, 0.0F, 0.0F},
-            {0.160F, -0.105F, 0.063F, 0.097F, -5.3F, 7.3F, -10.4F},
-            {0.400F, 0.086F, 0.538F, 0.130F, 12.8F, 36.0F, -51.5F},
-            {0.600F, 0.142F, 0.584F, 0.111F, 15.8F, 38.2F, -55.8F},
+            {0.140F, -0.250F, 0.216F, 0.195F, -36.4F, -71.4F, -8.0F},
+            {0.280F, -0.303F, 0.286F, 0.365F, -74.8F, -69.3F, 1.9F},
+            {0.420F, -0.463F, 0.465F, 0.320F, -109.5F, -249.1F, 0.3F},
+            {0.530F, -0.482F, 0.478F, 0.304F, -119.1F, -250.2F, -1.1F},
+            {0.640F, -0.500F, 0.484F, 0.278F, -128.9F, -251.0F, -2.3F},
+            {0.820F, -0.186F, 0.044F, 0.297F, -54.4F, -366.9F, -0.7F},
+            {1.000F, 0.000F, 0.000F, 0.000F, 0.0F, -360.0F, 0.0F}
+    };
+    private static final float[][] K_GREATSWORD = { // 양손검 2타 ① 왼쪽 대각 상단 → 오른쪽 하단
+
+            {0.000F, 0.000F, 0.000F, 0.000F, 0.0F, 0.0F, 0.0F},
+            {0.160F, -0.369F, 0.253F, -0.227F, 9.9F, 27.8F, 46.6F},
+            {0.310F, -0.421F, 0.026F, 0.286F, -36.2F, 5.9F, 23.1F},
+            {0.460F, -0.722F, 0.315F, 0.520F, 23.0F, 71.5F, -100.9F},
+            {0.570F, -0.746F, 0.386F, 0.479F, 40.9F, 45.4F, -122.1F},
+            {0.680F, -0.732F, 0.431F, 0.393F, 33.2F, 26.8F, -118.4F},
+            {0.820F, -0.401F, 0.019F, 0.235F, -14.4F, 19.8F, -30.2F},
             {1.000F, 0.000F, 0.000F, 0.000F, 0.0F, 0.0F, 0.0F}
     };
-    private static final float[][] K_DAGGER_3 = {   // ④ 강타 큰 대각 베기 (높이 치켜들었다가 좌하로 크게 내리침)
+    private static final float[][] K_GREATSWORD_1 = { // 양손검 2타 ② 오른쪽 대각 상단 → 왼쪽 하단 (X자)
+
             {0.000F, 0.000F, 0.000F, 0.000F, 0.0F, 0.0F, 0.0F},
-            {0.160F, -0.017F, 0.197F, 0.061F, 47.3F, -7.6F, -87.1F},
-            {0.420F, 0.147F, 0.445F, 0.213F, 17.3F, 1.4F, -7.0F},
-            {0.680F, 0.206F, 0.442F, 0.413F, -8.5F, -4.7F, 5.9F},
+            {0.160F, -0.455F, 0.222F, -0.191F, 27.7F, -2.7F, -30.3F},
+            {0.310F, -0.506F, 0.025F, 0.312F, -26.8F, 28.5F, -13.8F},
+            {0.460F, -0.275F, 0.331F, 0.520F, -55.5F, -59.0F, 43.7F},
+            {0.570F, -0.244F, 0.402F, 0.484F, -8.1F, -58.4F, 98.7F},
+            {0.680F, -0.244F, 0.447F, 0.405F, -0.8F, -43.1F, 115.0F},
+            {0.820F, 0.015F, -0.015F, 0.283F, -29.2F, -5.4F, 30.2F},
             {1.000F, 0.000F, 0.000F, 0.000F, 0.0F, 0.0F, 0.0F}
     };
-    private static final float[][] K_DUAL_0 = {   // ① 점프 벌림 찍기 — 양칼 집게손 위로 벌렸다가 중앙 아래로 합쳐 찍기
+    private static final float[][] K_SKILL = { // 스킬 「가로 베기」 (한손검·검방) — 수평 가로 베기
+
             {0.000F, 0.000F, 0.000F, 0.000F, 0.0F, 0.0F, 0.0F},
-            {0.160F, -0.049F, 0.251F, 0.130F, 46.0F, -2.9F, -81.9F},
-            {0.420F, 0.154F, 0.306F, 0.264F, -6.4F, -4.3F, 5.9F},
-            {0.640F, 0.161F, 0.331F, 0.338F, -17.7F, -1.5F, -0.1F},
+            {0.160F, -0.263F, 0.137F, -0.020F, -70.6F, -38.8F, -93.4F},
+            {0.290F, -0.187F, 0.070F, 0.158F, 12.0F, -74.1F, 35.7F},
+            {0.420F, -0.247F, 0.461F, 0.217F, 76.4F, -12.3F, 128.7F},
+            {0.540F, -0.369F, 0.497F, 0.258F, 76.4F, -5.0F, 128.7F},
+            {0.660F, -0.494F, 0.532F, 0.297F, 76.1F, 2.2F, 128.2F},
+            {0.820F, -0.083F, 0.088F, 0.153F, -3.1F, -31.8F, 39.7F},
             {1.000F, 0.000F, 0.000F, 0.000F, 0.0F, 0.0F, 0.0F}
     };
-    private static final float[][] K_DUAL_1 = {   // ② 좌→우 가로 크로스 베기 — 양손 옆에서 중앙을 가로질러 교차
+    private static final float[][] K_SKILL_2H = { // 스킬 「가로 베기」 (양손검) — 수평 가로 베기
+
             {0.000F, 0.000F, 0.000F, 0.000F, 0.0F, 0.0F, 0.0F},
-            {0.140F, -0.055F, 0.305F, 0.341F, 82.7F, 6.1F, -135.7F},
-            {0.420F, 0.134F, 0.348F, 0.218F, 17.5F, 3.4F, -13.6F},
-            {0.640F, 0.168F, 0.394F, 0.405F, -3.9F, 3.9F, -6.0F},
+            {0.180F, -0.500F, 0.234F, -0.166F, 25.9F, -9.0F, -44.0F},
+            {0.320F, -0.285F, -0.062F, 0.203F, -21.2F, 15.5F, 9.9F},
+            {0.460F, -0.047F, 0.401F, 0.315F, -23.5F, -33.0F, 80.0F},
+            {0.570F, -0.140F, 0.456F, 0.326F, -17.9F, -32.5F, 90.1F},
+            {0.680F, -0.242F, 0.510F, 0.332F, -13.4F, -30.6F, 99.4F},
+            {0.820F, 0.015F, 0.030F, 0.201F, -20.4F, -1.7F, 34.2F},
             {1.000F, 0.000F, 0.000F, 0.000F, 0.0F, 0.0F, 0.0F}
     };
-    private static final float[][] K_DUAL_2 = {   // ③ 숙여 쌍단검 동시 찌르기 런지 — 양칼 조준점으로 동시 돌진
+    private static final float[][] K_DAGGER_0 = { // 역수 단검 2타 ① 왼쪽 대각 상단 → 대각 아래로 내려꽂기
+
             {0.000F, 0.000F, 0.000F, 0.000F, 0.0F, 0.0F, 0.0F},
-            {0.160F, -0.127F, 0.069F, 0.164F, -14.1F, 16.9F, -17.5F},
-            {0.400F, 0.118F, 0.518F, 0.170F, 11.9F, 39.5F, -52.7F},
-            {0.600F, 0.163F, 0.563F, 0.156F, 14.6F, 41.8F, -56.6F},
+            {0.160F, 0.661F, 0.447F, 0.810F, -11.7F, -50.4F, 53.5F},
+            {0.420F, 0.207F, 0.279F, 0.228F, -12.1F, -18.3F, 22.3F},
+            {0.640F, 0.101F, 0.237F, 0.156F, -3.9F, -13.6F, 22.9F},
+            {0.820F, 0.035F, 0.083F, 0.059F, -2.8F, -1.7F, 8.5F},
             {1.000F, 0.000F, 0.000F, 0.000F, 0.0F, 0.0F, 0.0F}
     };
-    private static final float[][] K_DUAL_3 = {   // ④ 우사선 쓸어 베기 + 스핀 회수 — 위-안쪽에서 바깥 아래로 쓸어내림
+    private static final float[][] K_DAGGER_1 = { // 역수 단검 2타 ② 오른쪽 대각 상단 → 대각 아래로 내려꽂기
+
             {0.000F, 0.000F, 0.000F, 0.000F, 0.0F, 0.0F, 0.0F},
-            {0.160F, 0.065F, 0.302F, 0.214F, 42.3F, 1.3F, -71.3F},
-            {0.240F, 0.081F, 0.439F, 0.351F, 62.7F, -1.3F, -119.8F},
-            {0.320F, 0.227F, 0.525F, 0.357F, 54.9F, -31.7F, -161.9F},
-            {0.400F, 0.221F, 0.501F, 0.353F, 55.1F, -44.7F, -190.0F},
-            {0.480F, 0.219F, 0.459F, 0.334F, 39.7F, -51.7F, -220.2F},
-            {0.660F, 0.158F, 0.475F, 0.348F, 47.6F, -51.9F, -209.9F},
+            {0.160F, 0.346F, -0.124F, 0.178F, -10.0F, -18.6F, 24.7F},
+            {0.420F, 0.375F, 0.549F, 0.549F, -10.5F, -55.1F, 57.5F},
+            {0.640F, 0.380F, 0.674F, 0.692F, 2.0F, -56.9F, 76.1F},
+            {0.820F, 0.143F, 0.191F, 0.279F, -20.6F, -7.9F, 16.2F},
+            {1.000F, 0.000F, 0.000F, 0.000F, 0.0F, 0.0F, 0.0F}
+    };
+    private static final float[][] K_DUAL_0 = { // 역수 쌍도 2타 ① 깊게 상체 비틀어 사선 가로 베기
+
+            {0.000F, 0.000F, 0.000F, 0.000F, 0.0F, 0.0F, 0.0F},
+            {0.140F, -0.058F, 0.075F, 0.075F, 42.2F, 1.7F, -71.4F},
+            {0.400F, 0.097F, 0.366F, 0.255F, 5.6F, 4.0F, -8.2F},
+            {0.620F, 0.182F, 0.419F, 0.353F, 4.1F, -1.0F, 2.3F},
+            {0.820F, 0.069F, 0.159F, 0.134F, 1.6F, -0.3F, 0.9F},
+            {1.000F, 0.000F, 0.000F, 0.000F, 0.0F, 0.0F, 0.0F}
+    };
+    private static final float[][] K_DUAL_1 = { // 역수 쌍도 2타 ② 낮은 자세로 숙여 양팔 뒤로 확 젖히는 반대 대각 베기
+
+            {0.000F, 0.000F, 0.000F, 0.000F, 0.0F, 0.0F, 0.0F},
+            {0.140F, 0.145F, 0.459F, 0.453F, 35.8F, 11.4F, -63.7F},
+            {0.400F, 0.166F, 0.438F, 0.497F, 99.3F, -83.8F, -184.2F},
+            {0.620F, -0.037F, 0.315F, 0.433F, 84.9F, -55.1F, -179.5F},
+            {0.820F, -0.033F, 0.015F, 0.204F, -34.3F, -3.7F, -356.2F},
             {1.000F, 0.000F, 0.000F, 0.000F, 0.0F, 0.0F, -360.0F}
-    };
-    private static final float[][] K_DUAL_4 = {   // ⑤ 양팔 T자 수평 펼침 바깥 베기 — 모았다가 좌우로 활짝 벌리며 베기
-            {0.000F, 0.000F, 0.000F, 0.000F, 0.0F, 0.0F, 0.0F},
-            {0.160F, -0.039F, 0.269F, 0.219F, 12.7F, 26.8F, -44.7F},
-            {0.240F, 0.012F, 0.396F, 0.419F, 93.2F, 25.9F, -139.3F},
-            {0.320F, 0.191F, 0.497F, 0.412F, 73.0F, -40.0F, -171.8F},
-            {0.400F, 0.246F, 0.489F, 0.355F, 54.3F, -43.3F, -188.2F},
-            {0.500F, 0.259F, 0.496F, 0.345F, 49.8F, -42.0F, -189.8F},
-            {0.660F, 0.253F, 0.484F, 0.357F, 55.7F, -40.4F, -181.5F},
-            {1.000F, 0.000F, 0.000F, 0.000F, 0.0F, 0.0F, -360.0F}
-    };
-    private static final float[][] K_DUAL_5 = {   // ⑥ 연속 X자 교차 베기 — 상단 → 중앙 교차 → 다시 상단으로 연속 V
-            {0.000F, 0.000F, 0.000F, 0.000F, 0.0F, 0.0F, 0.0F},
-            {0.140F, -0.079F, 0.165F, 0.069F, 43.8F, 1.6F, -76.6F},
-            {0.400F, 0.114F, 0.367F, 0.207F, 9.2F, 2.3F, -5.8F},
-            {0.620F, 0.021F, 0.433F, 0.257F, 57.4F, -10.6F, -120.3F},
-            {0.800F, 0.067F, 0.372F, 0.293F, 65.3F, -15.3F, -137.4F},
-            {1.000F, 0.000F, 0.000F, 0.000F, 0.0F, 0.0F, 0.0F}
     };
 
     private static final float[][] K_SPEAR = {
@@ -235,26 +222,32 @@ public final class FirstPersonSwingRenderer {
             {1.000F, 0.000F, 0.000F, 0.000F, 0.000F, 0.000F, 0.000F}
     };
 
-    /** 쌍도 6콤보 키프레임 (stage 0..5). */
-    private static float[][] dualKeys(int stage) {
-        switch (Math.floorMod(stage, 6)) {
-            case 1: return K_DUAL_1;
-            case 2: return K_DUAL_2;
-            case 3: return K_DUAL_3;
-            case 4: return K_DUAL_4;
-            case 5: return K_DUAL_5;
-            default: return K_DUAL_0;
+    /**
+     * 2026-12-25 형락님 — 4종 무기 평타 콤보 키프레임 선택.
+     *   · 한손검(검방 포함) 3타: K_SWORD(오→왼 가로) · K_SWORD_1(왼→오 가로) · K_SWORD_2(위→아래)
+     *   · 양손검 2타: K_GREATSWORD(좌상→우하) · K_GREATSWORD_1(우상→좌하) — 3타 없음
+     *   · 단검(역수) 2타: K_DAGGER_0 · K_DAGGER_1 — 3타 없음
+     *   · 쌍도(역수) 2타: K_DUAL_0 · K_DUAL_1 — 3타 없음
+     *   · 창·둔기·지팡이: 기존 3타 표 유지
+     */
+    private static float[][] keysFor(int style, int wk, int stage, String itemId) {
+        int st = Math.max(0, stage);
+        if (style == CombatStyle.DUAL) return (st % 2 == 1) ? K_DUAL_1 : K_DUAL_0;
+        if (style == CombatStyle.DAGGER) return (st % 2 == 1) ? K_DAGGER_1 : K_DAGGER_0;
+        if (style == CombatStyle.GREATSWORD) {
+            if (CombatStyle.isTwoHandedSword(itemId)) return (st % 2 == 1) ? K_GREATSWORD_1 : K_GREATSWORD;
+            int k3 = Math.floorMod(st, 3);
+            return k3 == 1 ? K_SWORD_1 : (k3 == 2 ? K_SWORD_2 : K_SWORD);
         }
-    }
-
-    private static float[][] keysFor(int style, int wk, int stage) {
-        if (style == CombatStyle.DUAL) return dualKeys(stage);
-        int st = Math.max(0, Math.min(3, stage));
+        if (style == CombatStyle.SHIELD) {
+            int k3 = Math.floorMod(st, 3);
+            return k3 == 1 ? K_SWORD_1 : (k3 == 2 ? K_SWORD_2 : K_SWORD);
+        }
         switch (wk) {
             case RaksFx.WC_GREATSWORD:
-                return st == 1 ? K_GREATSWORD_1 : (st >= 2 ? K_GREATSWORD_2 : K_GREATSWORD);
+                return (st % 2 == 1) ? K_GREATSWORD_1 : K_GREATSWORD;
             case RaksFx.WC_DAGGER:
-                return st == 1 ? K_DAGGER_1 : (st == 2 ? K_DAGGER_2 : (st == 3 ? K_DAGGER_3 : K_DAGGER_0));
+                return (st % 2 == 1) ? K_DAGGER_1 : K_DAGGER_0;
             case RaksFx.WC_SPEAR:
                 return st == 1 ? K_SPEAR_1 : (st >= 2 ? K_SPEAR_2 : K_SPEAR);
             case RaksFx.WC_MACE:
@@ -262,14 +255,24 @@ public final class FirstPersonSwingRenderer {
             case RaksFx.WC_STAFF:
                 return st == 1 ? K_STAFF_1 : (st >= 2 ? K_STAFF_2 : K_STAFF);
             default:
-                return st == 1 ? K_SWORD_1 : (st >= 2 ? K_SWORD_2 : K_SWORD);
+                int k3 = Math.floorMod(st, 3);
+                return k3 == 1 ? K_SWORD_1 : (k3 == 2 ? K_SWORD_2 : K_SWORD);
         }
+    }
+
+    /** 스킬 전용 스윙 키프레임 — kind 0 = 수평 가로 베기(전사 whirl_slash 계열). 양손검은 무게감용 표. */
+    public static float[][] skillKeys(int style, int wk, String itemId) {
+        if (style == CombatStyle.GREATSWORD && CombatStyle.isTwoHandedSword(itemId)) return K_SKILL_2H;
+        return K_SKILL;
     }
 
     /** 스타일 + 아이템 ID → 무기군(wk). 활은 -1(바닐라 유지). KubeJS RpgWeaponFx_Server 의 cmWeaponClass 와 동일. */
     public static int weaponClass(int style, String itemId) {
         if (style == CombatStyle.BOW) return -1;
-        if (style == CombatStyle.GREATSWORD) return RaksFx.WC_GREATSWORD;
+        if (style == CombatStyle.GREATSWORD) {
+            // 2026-12-25 — 양손검(warrior_sword)만 대검(WC_GREATSWORD) · 한손검은 WC_SWORD (트레일 색·모션 표)
+            return CombatStyle.isTwoHandedSword(itemId) ? RaksFx.WC_GREATSWORD : RaksFx.WC_SWORD;
+        }
         if (style == CombatStyle.DUAL || style == CombatStyle.DAGGER) return RaksFx.WC_DAGGER;
         if (style == CombatStyle.HALBERD) {
             String p = itemId == null ? "" : itemId.toLowerCase();
@@ -323,28 +326,48 @@ public final class FirstPersonSwingRenderer {
         if (wk < 0) return;                                            // 활 — 바닐라 조준 유지
         // 2026-12-25 형락님 — 도적 단검(rogue_dagger) · 쌍단검(crescent_twin_daggers)은 역수 그립(칼날 후방).
         //   대기 중에도 우리 경로로 그려 기본 역수 회전을 적용한다.
-        boolean rev = CombatRenderHelper.isReverseGripItem(CombatRenderHelper.itemIdOf(stack));
+        String heldId = CombatRenderHelper.itemIdOf(stack);
+        boolean rev = CombatRenderHelper.isReverseGripItem(heldId);
         float sw = event.getSwingProgress();
-        if (!player.swinging && sw <= 0.001F && !dualMirror && !rev) return;  // 스윙 중에만 바닐라 스윙을 대체(쌍단검 보조손·역수 그립은 대기 중에도)
-
-        // 콤보 단계 — 서버가 브로드캐스트한 CombatMotionClient 상태(최근 스윙)에서 읽는다
+        // 콤보 단계 + 스킬 모션 — 서버가 브로드캐스트한 CombatMotionClient 상태에서 읽는다
         int stage = 0;
+        int skillKind = -1;
+        float skillS = 0F;
         try {
             CombatMotionClient.Anim a = CombatMotionClient.animOf(player.getId());
             long now = System.nanoTime();
-            if (a != null && a.seen && a.swingDurNs > 0L) {
-                long dt = now - a.swingStartNs;
-                if (dt >= 0L && dt < 800_000_000L) stage = a.swingStage;
+            if (a != null && a.seen) {
+                if (a.skillDurNs > 0L) {
+                    long dt = now - a.skillStartNs;
+                    if (dt >= 0L && dt < a.skillDurNs) {
+                        skillKind = a.skillKind;
+                        skillS = (float) Math.max(0.0, Math.min(1.0, (double) dt / (double) a.skillDurNs));
+                    }
+                }
+                if (a.swingDurNs > 0L) {
+                    long dt = now - a.swingStartNs;
+                    if (dt >= 0L && dt < 800_000_000L) stage = a.swingStage;
+                }
             }
         } catch (Throwable ignored) {}
+        boolean skillActive = skillKind >= 0;
+        if (!skillActive && !player.swinging && sw <= 0.001F && !dualMirror && !rev) return;  // 스윙 중에만 바닐라 스윙을 대체(쌍단검 보조손·역수 그립은 대기 중에도)
 
         boolean mainArmIsLeft = player.getMainArm() == HumanoidArm.LEFT;
         boolean left = offHandEvent ? !mainArmIsLeft : mainArmIsLeft;   // 이 이벤트가 그리는 실제 팔(왼팔 여부)
         float sg = left ? -1F : 1F;
         float s = Math.max(0F, Math.min(1F, sw));
-        if (style == CombatStyle.DUAL) {
-            // 양손 트윈 스윙: 왼손은 살짝 늦게 따라오는 위상차(0.05)로 교차 리듬을 만든다
-            s = offHandEvent ? Math.max(0F, Math.min(1F, sw - 0.05F)) : s;
+        float[][] keys;
+        if (skillActive) {
+            // 스킬 「가로 베기」 — 서버 스킬 모션 시간(예: 460ms)을 그대로 진행도로 쓴다(바닐라 swingTime 과 무관).
+            s = offHandEvent ? Math.max(0F, Math.min(1F, skillS - 0.05F)) : skillS;
+            keys = skillKeys(style, wk, heldId);
+        } else {
+            if (style == CombatStyle.DUAL) {
+                // 양손 트윈 스윙: 왼손은 살짝 늦게 따라오는 위상차(0.05)로 교차 리듬을 만든다
+                s = offHandEvent ? Math.max(0F, Math.min(1F, sw - 0.05F)) : s;
+            }
+            keys = keysFor(style, wk, stage, heldId);
         }
         PoseStack ps = event.getPoseStack();
         ps.pushPose();
@@ -352,11 +375,11 @@ public final class FirstPersonSwingRenderer {
             // 바닐라 1인칭 손 기준점 (ItemInHandRenderer.applyItemArmTransform 과 같은 값)
             ps.translate(sg * 0.56F, -0.52F + event.getEquipProgress() * -0.6F, -0.72F);
             if (rev) applyReverseGrip(ps, sg);
-            applyPose(ps, keysFor(style, wk, stage), s, sg);
+            applyPose(ps, keys, s, sg);
             ItemDisplayContext ctx = left ? ItemDisplayContext.FIRST_PERSON_LEFT_HAND : ItemDisplayContext.FIRST_PERSON_RIGHT_HAND;
             // 실시간 「검선」 궤적 샘플 — 스윙 중에만. 1인칭은 「화면(view) 좌표」 그대로 쌓아
             //  카메라가 돌아도 리본이 화면 속 칼날에 그대로 붙어 있게 한다(월드 좌표 → 시선 이동 시 허공에 분리되던 문제 수정).
-            boolean swingingNow = player.swinging || sw > 0.001F;
+            boolean swingingNow = skillActive || player.swinging || sw > 0.001F;
             if (swingingNow) {
                 try { WeaponTrail.sampleFromPose(mc, ps, stack, ctx, left, wk, player.getId() * 2 + (left ? 1 : 0), true); } catch (Throwable ignored) {}
             }
@@ -431,13 +454,19 @@ public final class FirstPersonSwingRenderer {
 
     /** QA/디버그용 — 무기군·단계의 키프레임 개수. */
     public static int keyframeCount(int wk, int stage) {
-        float[][] k = keysFor(0, wk, stage);
+        float[][] k = keysFor(0, wk, stage, "");
         return k == null ? 0 : k.length;
     }
 
-    /** QA/디버그용 — 스타일·무기군·단계의 키프레임 개수 (쌍도 6콤보 포함). */
+    /** QA/디버그용 — 스타일·무기군·단계의 키프레임 개수. */
     public static int keyframeCount(int style, int wk, int stage) {
-        float[][] k = keysFor(style, wk, stage);
+        float[][] k = keysFor(style, wk, stage, "");
+        return k == null ? 0 : k.length;
+    }
+
+    /** QA/디버그용 — 스타일·무기군·단계·아이템의 키프레임 개수. */
+    public static int keyframeCount(int style, int wk, int stage, String itemId) {
+        float[][] k = keysFor(style, wk, stage, itemId);
         return k == null ? 0 : k.length;
     }
 }

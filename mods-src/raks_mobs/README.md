@@ -35,6 +35,18 @@
 - 생활 월드(오버월드·네더·엔더)에서는 모두 OFF — 바닐라 마크 그대로.
 - 검증: `combat_motion_qa/run_qa.py` 11/11 · `audit_qa/run_all.py` 9/9.
 
+## ⚔️ 4종 무기 평타 콤보 + 한손/양손 자세 + 가로 베기 + 칼날 밀착 트레일 + 타격감 (2026-12-25)
+- **한손검 / 양손검 분기** — `CombatStyle.isTwoHandedSword(itemId)`(`warrior_sword` + 이름이 대검 계열) · `CombatStyle.comboLenOf(style, itemId)`.
+  - 양손검(2H) 대기: 가슴 앞 양손 수직 가드(`armR(-1.40,-0.60,0.55)` · `armL(-1.40,0.60,-0.55)`, tmp/gs_790) · 평타 **2타** X자 대각(① 왼쪽 대각 상단→오른쪽 하단 ② 오른쪽 대각 상단→왼쪽 하단).
+  - 한손검(1H · 검방 포함) 대기: 오른손 한 자루만(왼손 바닐라 0) · 평타 **3타**(① 오른→왼 가로 ② 왼→오른 가로 ③ 위→아래 내려치기) · 3인칭 `handScale` 1.00(양손검 1.50 유지).
+  - 단검(역수) **2타**: ① 왼쪽 대각 상단→대각 아래 내려꽂기 ② 오른쪽 대각 상단→대각 아래 내려꽂기 (aim 의 up 성분이 +면 칼날은 아래).
+  - 쌍도(crescent) **2타**: ① 깊게 상체 비틀어 사선 가로 ② 낮은 자세로 숙여 양팔 뒤로 확 젖히는 반대 대각. 단검·쌍도·양손검은 3타 없음.
+- **1인칭 키프레임 재설계** (`FirstPersonSwingRenderer`): `K_SWORD`·`K_SWORD_1`·`K_SWORD_2`(한손검 3타, novice_wooden_sword 기준 view-space 목표 → 오일러 연속 해) · `K_GREATSWORD`·`K_GREATSWORD_1`(양손검 2타) · `K_DAGGER_0/1` · `K_DUAL_0/1`(역수 그립 피벗 유지) · `K_SKILL` / `K_SKILL_2H`(스킬 가로 베기). `weaponClass`: 한손검은 `WC_SWORD`(하늘 트레일) · 양손검만 `WC_GREATSWORD`(주황).
+- **스킬 「가로 베기」 모션** — `rpg:combat_motion {act:'skill_swing'}` (`RpgWeaponFx_Server_v1.js` `skillSwing` ↔ `CombatMotionClient.onSkillSwing`): 전사 `whirl_slash` 계열(검 휘두르기·넓게 베기·수호 회전베기·거인 횡베기·화염 거인 베기) 시전 순간 3인칭 `buildSkillKeys`(오른팔 크게 당김→수평 스윕) + 1인칭 `skillKeys`(470/560ms 진행도) · `SKILL_LOCK` 으로 바닐라 스윙 패킷이 모션을 덮어쓰지 않게 차단.
+- **얇고 날카로운 칼날 밀착 트레일** — `RaksFxRenderer.drawWeaponTrail` + `textures/fx/trail_edge.png`: 칼끝 밴드 24~36%(꼬리로 갈수록 칼끝 쪽으로 좁힘) 2겹(본체 + 바깥날 백열 코어) · 0bb8a09 의 view-space 1P 샘플 유지.
+- **타격감** — 클라 `hit` 패킷에 `wk` 추가 → `RaksFx.hitClass`: 무기군별 히트스톱(한손 32/46 · 양손 52/62 · 단검 18/26 ms) · 카메라 펀치(0.26/0.40 · 0.40/0.56 · 0.14/0.24°) · 흰색 코어 `critSpark` · 레이어 사운드(기존 34종 계약 유지 — `combat.unsheathe` 절기 + `combat.hit` 저음 + 양손검 `combat.parry`·`boss.swing`).
+- 검증: `audit_qa` 9/9 · `boss_spore_qa` 2249 · `dragon_boss_qa` 384 · `town_npc_qa` 689 · `lv20armor_qa` 415 ALL PASS · jar 4,250,676 B · resource 241종(기존 240 보존 + `trail_edge.png`).
+
 ## 2026-12-24 2차 개편 — 버섯 2종 · 허수아비(BlockverseStudio) · 보스 검 모션 · 스텝 · 검선 · 풀 통과
 - **버섯 2종 모델 교체**: `red_sporeling`(14본·19큐브·6애니) / `brown_sporeling`(10본·10큐브·무기 제거+갈색 갓) — BlockverseStudio *Mush Warrior* 변환 자산(64×64 원본 도트). `spawn` 애니메이션 포함.
 - **훈련 허수아비 추가**: `raks_mobs:training_dummy` — *Wooden Dummy* 변환(3본·13큐브·`spawn`/`idle`/`damaged`). `TrainingDummy.java` — 체력 1,000,000 · 타격 직후 전량 회복 · 피격 시 `damaged` · 고정/무적/무음. 마을 기존 좀비 허수아비(`RRPG_Dummy_Server_v1.js`)를 교체.

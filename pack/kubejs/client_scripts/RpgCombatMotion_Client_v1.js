@@ -640,13 +640,27 @@
         return
       }
 
+      if (act === 'skill_swing') {
+        // 2026-12-25 — 스킬 「가로 베기」 계열 시전 모션: 1인칭·3인칭 모두 수평 가로 베기 스윙
+        var skKind = fNum(d, 'kind', 0), skDur = fNum(d, 'dur', 480)
+        try { if (CombatMotion && typeof CombatMotion.onSkillSwing === 'function') CombatMotion.onSkillSwing(eid, style, skKind, skDur) } catch (eSk0) {}
+        return
+      }
+
       if (act === 'hit') {
         if (RaksFx) {
           var hx = fNum(d, 'x', 0), hy = fNum(d, 'y', 0), hz = fNum(d, 'z', 0)
           var size = fNum(d, 'size', 1.0), color2 = fNum(d, 'color', GOLD), inner2 = fNum(d, 'inner', WHITE_GOLD)
           var crit = fNum(d, 'crit', 0) > 0.5
+          var hwk = fNum(d, 'wk', 0)
           try {
-            if (typeof RaksFx.hitFlash === 'function') RaksFx.hitFlash(hx, hy, hz, 0.98 * size, 220, 0, color2)
+            // 2026-12-25 — 무기군별 타격감: 얇은 금속 절기 + 저음 타격 레이어 · 무게별 히트스톱/카메라 펀치 · 백열 스파크
+            if (typeof RaksFx.hitClass === 'function') {
+              RaksFx.hitClass(hx, hy, hz, size, crit ? 1 : 0, hwk, color2)
+              if (typeof RaksFx.hitFlashVisual === 'function') RaksFx.hitFlashVisual(hx, hy, hz, 0.98 * size, 220, 0, color2)
+            } else if (typeof RaksFx.hitFlash === 'function') {
+              RaksFx.hitFlash(hx, hy, hz, 0.98 * size, 220, 0, color2)
+            }
             if (typeof RaksFx.shockRing === 'function') RaksFx.shockRing(hx, hy, hz, 1.15 * size, 280, 25, color2)
             if (typeof RaksFx.critSpark === 'function') RaksFx.critSpark(hx, hy, hz, 0.92 * size, 260, 10, crit ? GOLD : inner2)
             if (crit && typeof RaksFx.shockRing === 'function') RaksFx.shockRing(hx, hy, hz, 1.55 * size, 330, 45, WHITE_GOLD)
