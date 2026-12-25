@@ -103,7 +103,7 @@
   //   남는 3D 무기 5종만 둔다(archer_bow 12 는 baseStyle 의 id 'bow' 판정으로 12).
   var CUSTOM_STYLE = {
     'kubejs:warrior_sword': 1, 'kubejs:rogue_dagger': 3, 'kubejs:mage_staff': 5,
-    'kubejs:novice_wooden_sword': 1
+    'kubejs:novice_wooden_sword': 1, 'kubejs:crescent_twin_daggers': 3
   }
   var VANILLA_STYLE = {
     'minecraft:wooden_sword': 1, 'minecraft:stone_sword': 1, 'minecraft:iron_sword': 1,
@@ -644,12 +644,21 @@
             if (typeof RaksFx.slashArc === 'function') {
               // wk(무기군)까지 넘기는 13인자 오버로드 — 무기군별 아크 모양·색상·부가 요소가 달라진다
               RaksFx.slashArc(sx, sy, sz, yaw, pitch, tilt, radius, sweep, dir, dur, 0, color, wk)
-              if (style === 2 && stage === 3 && typeof RaksFx.slashArc === 'function') {
-                // 쌍수 X자 피니시 — 반대 대각 두 번째 참격
+              // 2026-12-25 쌍도 6콤보 (참고 영상 1000030725~0730) — 콤보별 부가 참격
+              if (style === 2 && stage === 5 && typeof RaksFx.slashArc === 'function') {
+                // ⑥ 연속 X자 교차 베기 — 반대 대각 두 번째 참격
                 RaksFx.slashArc(sx, sy, sz, yaw, pitch, -tilt, radius, sweep, -dir, dur, 18, WHITE_GOLD, wk)
               }
+              if (style === 2 && stage === 4 && typeof RaksFx.slashArc === 'function') {
+                // ⑤ 양팔 T자 수평 펼침 바깥 베기 — 반대 방향 두 번째 호(양팔 대칭)
+                RaksFx.slashArc(sx, sy, sz, yaw, pitch, -tilt, radius, sweep, -dir, dur, 14, WHITE_GOLD, wk)
+              }
+              if (style === 2 && stage === 0 && typeof RaksFx.shockRing === 'function') {
+                // ① 점프 벌림 찍기 — 착지 충격파 링
+                RaksFx.shockRing(sx, sy - 1.0, sz, 1.35, 260, 120, color)
+              }
               if (style === 2 && stage === 2 && typeof RaksFx.hitFlash === 'function') {
-                // 쌍수 양손 찌르기 — 전방 섬광
+                // ③ 쌍단검 동시 찌르기 — 전방 섬광
                 var fwdX = -Math.sin(yaw * Math.PI / 180), fwdZ = Math.cos(yaw * Math.PI / 180)
                 RaksFx.hitFlash(sx + fwdX * radius, sy, sz + fwdZ * radius, 0.65, 170, 0, color)
               }

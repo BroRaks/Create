@@ -15,6 +15,7 @@
   // RpgJob_Shared_v1.js 가 등록하는 3D 직업 무기 5종 — 목록을 고칠 때 두 파일을 함께 고친다.
   var HIDDEN = [
     "kubejs:novice_wooden_sword",   // 초보자 공용 나무검 (RRPG 첫 입장 1회 지급 · 제작 없음) — 2026-12-24
+    "kubejs:crescent_twin_daggers", // 초승달 쌍단검 (Lv.10 도적 전용 쌍도 · 상점 전용 · 제작 없음) — 2026-12-25
     "kubejs:warrior_sword",
     "kubejs:rogue_dagger",
     "kubejs:archer_bow",

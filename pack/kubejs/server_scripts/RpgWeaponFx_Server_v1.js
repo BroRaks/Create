@@ -842,7 +842,7 @@
   //   (archer_bow 12 는 cmStyleOfTheme 의 job=archer 에서 판별)
   var CM_CUSTOM_STYLE = {
     'kubejs:warrior_sword': 1, 'kubejs:rogue_dagger': 3, 'kubejs:mage_staff': 5,
-    'kubejs:novice_wooden_sword': 1,
+    'kubejs:novice_wooden_sword': 1, 'kubejs:crescent_twin_daggers': 3,
     'minecraft:wooden_sword': 1, 'minecraft:stone_sword': 1, 'minecraft:iron_sword': 1,
     'minecraft:golden_sword': 1, 'minecraft:diamond_sword': 1, 'minecraft:netherite_sword': 1,
     'minecraft:trident': 13, 'minecraft:mace': 13, 'minecraft:bow': 12, 'minecraft:crossbow': 12
@@ -905,7 +905,7 @@
   function cmStyleDur(style) {
     if (style === 1) return 340
     if (style === 13) return 380
-    if (style === 2) return 200
+    if (style === 2) return 220   // 2026-12-25 쌍도 6콤보 — 6단계 모션이 다 보이게 200→220ms
     if (style === 3) return 190
     if (style === 4) return 220
     if (style === 5) return 360
@@ -938,10 +938,13 @@
       return { radius: 2.85, sweep: 22, tilt: 0, dir: 1 }
     }
     if (style === 2) {
-      if (stg === 0) return { radius: 1.72, sweep: 112, tilt: 26, dir: 1 }
-      if (stg === 1) return { radius: 1.72, sweep: 112, tilt: 26, dir: -1 }
-      if (stg === 2) return { radius: 2.15, sweep: 26, tilt: 0, dir: 1 }
-      return { radius: 1.95, sweep: 172, tilt: 6, dir: 1 }
+      // 2026-12-25 쌍도 6콤보 (참고 영상 1000030725~0730) — 단계별 참격 아크
+      if (stg === 0) return { radius: 2.05, sweep: 132, tilt: -72, dir: 1 }   // ① 점프 벌림 찍기 — 위에서 아래로 내려찍기
+      if (stg === 1) return { radius: 1.95, sweep: 152, tilt: 16, dir: 1 }    // ② 좌→우 가로 크로스 베기
+      if (stg === 2) return { radius: 2.20, sweep: 26, tilt: 0, dir: 1 }      // ③ 쌍단검 동시 찌르기 런지
+      if (stg === 3) return { radius: 2.05, sweep: 144, tilt: 66, dir: -1 }   // ④ 우사선 쓸어 베기 + 스핀 회수
+      if (stg === 4) return { radius: 2.15, sweep: 176, tilt: 4, dir: 1 }     // ⑤ 양팔 T자 수평 펼침 바깥 베기
+      return { radius: 2.00, sweep: 156, tilt: 34, dir: 1 }                   // ⑥ 연속 X자 교차 베기
     }
     if (style === 4 || style === 7) {
       // 한손검(검방·부적검) — 1타 오른→왼 사선 · 2타 왼→오른 · 3타 올려베기
@@ -1016,8 +1019,8 @@
     var look = hLook(p)
     var st = JOB_STYLE[theme.job] || JOB_STYLE.warrior
     var dual = !!dualFlag && theme.job === 'rogue' && theme.kind === 'dagger'
-    var stg = dual ? (stage === 1 ? 1 : (stage === 2 ? 2 : (stage === 3 ? 3 : 0))) : ((stage === 1) ? 1 : (stage === 2 ? 2 : 0))
-    var comboLen = dual ? 4 : 3
+    var stg = dual ? (((Math.floor(stage) % 6) + 6) % 6) : ((stage === 1) ? 1 : (stage === 2 ? 2 : 0))
+    var comboLen = dual ? 6 : 3
     var handTag = 'both'
     var style = 0
     try { style = cmStyleOf(p) } catch (eSt) { style = 0 }
@@ -1032,10 +1035,7 @@
     var wk = cmWeaponClass(style, itemId)
     var sp = cmSlashParams(style, stg, dual, wk)
     var hand = 0
-    if (dual) {
-      if (stg === 1) hand = 1
-      else if (stg === 2 || stg === 3) hand = 2
-    }
+    if (dual) hand = 2   // 2026-12-25 쌍도 6콤보 — 모든 콤보가 양손(양검) 스윙
     try {
       broadcastCombatMotion(p, {
         act: 'swing', eid: entityIdNum(p), style: style, stage: stg, hand: hand, dual: dual ? 1 : 0,
@@ -1048,7 +1048,7 @@
     var vol = 0.75, pitch = 1.0
     if (theme.job === 'rogue') {
       vol = 0.72
-      if (dual) pitch = (stg === 0 ? 1.32 : (stg === 1 ? 1.44 : (stg === 2 ? 1.52 : 1.22)))
+      if (dual) pitch = (stg === 0 ? 1.28 : (stg === 1 ? 1.40 : (stg === 2 ? 1.52 : (stg === 3 ? 1.30 : (stg === 4 ? 1.18 : 1.44)))))
       else pitch = (stg === 0 ? 1.34 : (stg === 1 ? 1.42 : 1.24))
     }
     else if (theme.job === 'mage') { vol = 0.62; pitch = (stg === 2 ? 1.08 : 1.16) }
@@ -1057,7 +1057,8 @@
     else { vol = 0.68; pitch = 1.12 }
     soundAt(p, 'ENTITY_PLAYER_ATTACK_SWEEP', vol, pitch, cx, cy, cz)
     if (dual && stg === 2) soundAt(p, 'ITEM_TRIDENT_RIPTIDE_1', 0.40, 1.55, cx, cy, cz)
-    if ((dual && stg === 3) || (!dual && stg === 2)) {
+    if (dual && stg === 0) soundAt(p, 'ENTITY_PLAYER_ATTACK_STRONG', 0.44, 1.08, cx, cy, cz)
+    if ((dual && stg === 5) || (!dual && stg === 2)) {
       if (theme.job === 'warrior') soundAt(p, 'ENTITY_PLAYER_ATTACK_STRONG', 0.55, 0.88, cx, cy, cz)
       else if (theme.job === 'rogue') soundAt(p, 'BLOCK_AMETHYST_BLOCK_CHIME', 0.30, 1.95, cx, cy, cz)
       else soundAt(p, 'BLOCK_AMETHYST_BLOCK_CHIME', 0.34, 1.70, cx, cy, cz)
@@ -1331,7 +1332,7 @@
     if (st.lastSwingAt && now - st.lastSwingAt < interval) return
     var theme0 = themeOf(p, itemId, '')
     var dual = isRogueDualWield(p, itemId, theme0)
-    var comboLen = dual ? 4 : 3
+    var comboLen = dual ? 6 : 3   // 2026-12-25 쌍도 6콤보 순환 (참고 영상 1000030725~0730)
     var stage = 0
     // 콤보 유지 창 — 무기 공속이 느린 대검(1150ms)도 콤보가 끊기지 않게 max(1100, 간격+450)
     var comboWindow = Math.max(COMBO_RESET_MS, interval + 450)

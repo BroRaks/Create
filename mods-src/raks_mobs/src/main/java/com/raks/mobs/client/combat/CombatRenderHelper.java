@@ -106,19 +106,35 @@ public final class CombatRenderHelper {
     // ════════════════════════════════════════════════════════════════
     //  포즈 값 (라디안 · 모델 좌표계)
     // ════════════════════════════════════════════════════════════════
+    //   2026-12-25: 쌍도 전투 대기·달리기·6콤보를 위해 몸통 기울기(bodyX) · 머리(headX) ·
+    //   양다리(legX/Z) 오프셋을 Pose 에 추가했다. 모두 0 = 바닐라 자세(기존 무기 자세 그대로).
     static final class Pose {
         float rX, rY, rZ, lX, lY, lZ, bodyY;
+        float bodyX, headX;
+        float rLegX, rLegY, rLegZ, lLegX, lLegY, lLegZ;
 
         void set(Pose o) {
             rX = o.rX; rY = o.rY; rZ = o.rZ;
             lX = o.lX; lY = o.lY; lZ = o.lZ;
             bodyY = o.bodyY;
+            bodyX = o.bodyX; headX = o.headX;
+            rLegX = o.rLegX; rLegY = o.rLegY; rLegZ = o.rLegZ;
+            lLegX = o.lLegX; lLegY = o.lLegY; lLegZ = o.lLegZ;
+        }
+
+        void clear() {
+            rX = 0F; rY = 0F; rZ = 0F; lX = 0F; lY = 0F; lZ = 0F; bodyY = 0F;
+            bodyX = 0F; headX = 0F;
+            rLegX = 0F; rLegY = 0F; rLegZ = 0F; lLegX = 0F; lLegY = 0F; lLegZ = 0F;
         }
 
         void setBlend(Pose a, Pose b, float t) {
             rX = Mth.lerp(t, a.rX, b.rX); rY = Mth.lerp(t, a.rY, b.rY); rZ = Mth.lerp(t, a.rZ, b.rZ);
             lX = Mth.lerp(t, a.lX, b.lX); lY = Mth.lerp(t, a.lY, b.lY); lZ = Mth.lerp(t, a.lZ, b.lZ);
             bodyY = Mth.lerp(t, a.bodyY, b.bodyY);
+            bodyX = Mth.lerp(t, a.bodyX, b.bodyX); headX = Mth.lerp(t, a.headX, b.headX);
+            rLegX = Mth.lerp(t, a.rLegX, b.rLegX); rLegY = Mth.lerp(t, a.rLegY, b.rLegY); rLegZ = Mth.lerp(t, a.rLegZ, b.rLegZ);
+            lLegX = Mth.lerp(t, a.lLegX, b.lLegX); lLegY = Mth.lerp(t, a.lLegY, b.lLegY); lLegZ = Mth.lerp(t, a.lLegZ, b.lLegZ);
         }
 
         void armR(float x, float y, float z) { rX = x; rY = y; rZ = z; }
@@ -136,13 +152,23 @@ public final class CombatRenderHelper {
     }
 
     static void idlePose(int style, Pose p) {
-        p.rX = 0F; p.rY = 0F; p.rZ = 0F; p.lX = 0F; p.lY = 0F; p.lZ = 0F; p.bodyY = 0F;
+        p.clear();
         switch (style) {
             case CombatStyle.GREATSWORD:
             case CombatStyle.HALBERD:
                 p.armR(-1.00F, -0.30F, 0.18F); p.armL(-1.05F, 0.52F, -0.12F); p.bodyY = 0.10F; break;
             case CombatStyle.DUAL:
-                p.armR(-0.95F, -0.18F, 0.35F); p.armL(-0.95F, 0.18F, -0.35F); break;
+                // 2026-12-25 쌍도 전투 대기 (idle_dualwield_combat — 참고 영상 1000030720~0722)
+                //   낮은 와이드 스탠스(다리 벌림·앞뒤 디딤) · 상체 전경 ≈20° · 머리 정면 보정
+                //   오른손 역수(몸 뒤·바깥쪽 낮게) · 왼손 가슴 앞 가드
+                p.armR(0.12F, -0.20F, 0.52F);
+                p.armL(-1.08F, 0.42F, -0.16F);
+                p.bodyY = 0.18F;
+                p.bodyX = 0.34F;
+                p.headX = -0.24F;
+                p.rLegX = 0.26F; p.rLegZ = 0.36F;
+                p.lLegX = -0.44F; p.lLegZ = -0.34F;
+                break;
             case CombatStyle.DAGGER:
                 p.armR(-0.85F, -0.15F, 0.25F); p.armL(-0.30F, 0.10F, 0.0F); p.bodyY = -0.08F; break;
             case CombatStyle.SHIELD:
@@ -197,8 +223,11 @@ public final class CombatRenderHelper {
     }
 
     /** 스윙 단계별 휘두름 키프레임 (windup → strike). */
+    //   2026-12-25: 쌍도(DUAL)는 6콤보 순환(stage 0..5) — 참고 영상 1000030725~0730 그대로.
+    private static final int DUAL_COMBO_LEN = 6;
+
     private static void buildKeys(int style, int stage, int hand, Pose wind, Pose strike) {
-        int st = Math.floorMod(stage, 3);
+        int st = Math.floorMod(stage, (style == CombatStyle.DUAL) ? DUAL_COMBO_LEN : 3);
         switch (style) {
             case CombatStyle.GREATSWORD:
             case CombatStyle.HALBERD: {
@@ -215,18 +244,49 @@ public final class CombatRenderHelper {
                 break;
             }
             case CombatStyle.DUAL: {
-                if (st == 0) { // 오른손 사선
-                    wind.armR(-1.35F, -1.00F, 0.30F); wind.bodyY = 0.32F;
-                    strike.armR(-1.15F, 0.45F, 0.20F); strike.bodyY = -0.36F;
-                } else if (st == 1) { // 왼손 사선
-                    wind.armL(-1.35F, 1.00F, -0.30F); wind.bodyY = -0.32F;
-                    strike.armL(-1.15F, -0.45F, -0.20F); strike.bodyY = 0.36F;
-                } else if (st == 2) { // 양손 찌르기
-                    wind.armR(-0.85F, -0.45F, 0.35F); wind.armL(-0.85F, 0.45F, -0.35F); wind.bodyY = 0F;
-                    strike.armR(-1.48F, -0.08F, 0.0F); strike.armL(-1.48F, 0.08F, 0.0F); strike.bodyY = 0F;
-                } else { // X자 교차 피니시
-                    wind.armR(-1.20F, 0.15F, 0.35F); wind.armL(-1.20F, -0.15F, -0.35F); wind.bodyY = 0F;
-                    strike.armR(-1.30F, -0.85F, 0.20F); strike.armL(-1.30F, 0.85F, -0.20F); strike.bodyY = 0F;
+                // 2026-12-25 쌍도 6콤보 순환 — 참고 영상 1000030725~0730
+                if (st == 0) {           // ① 점프 벌림 찍기 — 양팔 활짝 들었다가 정면 아래로 내려찍기
+                    wind.armR(-2.55F, -0.35F, 0.62F); wind.armL(-2.55F, 0.35F, -0.62F);
+                    wind.bodyX = -0.08F; wind.bodyY = 0F; wind.headX = -0.08F;
+                    wind.rLegX = 0.08F; wind.rLegZ = 0.24F; wind.lLegX = 0.08F; wind.lLegZ = -0.24F;
+                    strike.armR(-0.52F, -0.16F, 0.10F); strike.armL(-0.52F, 0.16F, -0.10F);
+                    strike.bodyX = 0.52F; strike.bodyY = 0F; strike.headX = -0.34F;
+                    strike.rLegX = 0.30F; strike.rLegZ = 0.40F; strike.lLegX = 0.30F; strike.lLegZ = -0.40F;
+                } else if (st == 1) {    // ② 좌→우 가로 크로스 베기 + 회수 트위스트
+                    wind.armR(-1.28F, -0.92F, 0.16F); wind.armL(-1.22F, -0.72F, -0.28F);
+                    wind.bodyY = 0.52F; wind.bodyX = 0.22F; wind.headX = -0.16F;
+                    wind.rLegX = 0.16F; wind.lLegX = -0.20F;
+                    strike.armR(-1.25F, 0.78F, 0.20F); strike.armL(-1.25F, 0.92F, -0.16F);
+                    strike.bodyY = -0.55F; strike.bodyX = 0.30F; strike.headX = -0.20F;
+                    strike.rLegX = 0.10F; strike.lLegX = -0.16F;
+                } else if (st == 2) {    // ③ 상체 숙여 쌍단검 동시 찌르기 런지
+                    wind.armR(-0.62F, -0.42F, 0.40F); wind.armL(-0.62F, 0.42F, -0.40F);
+                    wind.bodyX = 0.26F; wind.bodyY = 0F; wind.headX = -0.16F;
+                    wind.rLegX = 0.20F; wind.lLegX = -0.20F;
+                    strike.armR(-1.54F, -0.05F, 0.0F); strike.armL(-1.54F, 0.05F, 0.0F);
+                    strike.bodyX = 0.74F; strike.bodyY = 0F; strike.headX = -0.52F;
+                    strike.rLegX = 0.52F; strike.rLegZ = 0.26F; strike.lLegX = -0.62F; strike.lLegZ = -0.26F;
+                } else if (st == 3) {    // ④ 우사선 쓸어 베기 + 스핀 회수
+                    wind.armR(-2.42F, -0.62F, 0.48F); wind.armL(-0.80F, 0.30F, -0.24F);
+                    wind.bodyY = 0.46F; wind.bodyX = 0.20F; wind.headX = -0.14F;
+                    wind.rLegX = 0.16F; wind.rLegZ = 0.30F; wind.lLegX = -0.16F; wind.lLegZ = -0.30F;
+                    strike.armR(-0.62F, 0.86F, 0.08F); strike.armL(-1.10F, -0.30F, -0.30F);
+                    strike.bodyY = -1.05F; strike.bodyX = 0.30F; strike.headX = -0.18F;
+                    strike.rLegX = 0.26F; strike.rLegZ = 0.34F; strike.lLegX = -0.22F; strike.lLegZ = -0.34F;
+                } else if (st == 4) {    // ⑤ 양팔 T자 수평 펼침 바깥 베기
+                    wind.armR(-1.42F, -0.86F, 0.18F); wind.armL(-1.42F, 0.86F, -0.18F);
+                    wind.bodyX = 0.20F; wind.bodyY = 0F; wind.headX = -0.14F;
+                    wind.rLegX = 0.18F; wind.lLegX = 0.18F;
+                    strike.armR(-1.36F, -0.04F, 1.48F); strike.armL(-1.36F, 0.04F, -1.48F);
+                    strike.bodyX = 0.30F; strike.bodyY = 0F; strike.headX = -0.20F;
+                    strike.rLegX = 0.18F; strike.rLegZ = 0.44F; strike.lLegX = 0.18F; strike.lLegZ = -0.44F;
+                } else {                 // ⑥ 연속 X자 교차 베기
+                    wind.armR(-1.16F, 0.62F, 0.42F); wind.armL(-1.16F, -0.62F, -0.42F);
+                    wind.bodyX = 0.24F; wind.bodyY = 0.10F; wind.headX = -0.16F;
+                    wind.rLegX = 0.22F; wind.lLegX = -0.22F;
+                    strike.armR(-1.36F, -0.72F, 0.16F); strike.armL(-1.36F, 0.72F, -0.16F);
+                    strike.bodyX = 0.34F; strike.bodyY = -0.10F; strike.headX = -0.22F;
+                    strike.rLegX = 0.22F; strike.lLegX = -0.22F;
                 }
                 break;
             }
@@ -314,7 +374,62 @@ public final class CombatRenderHelper {
     // ════════════════════════════════════════════════════════════════
     //  ① PlayerModel.setupAnim TAIL — 팔·몸통 자세
     // ════════════════════════════════════════════════════════════════
-    public static void applyPose(PlayerModel<?> model, LivingEntity entity, float ageInTicks) {
+    // ════════════════════════════════════════════════════════════════
+    //  2026-12-25 쌍도 달리기 · 빈손 달리기 (참고 영상 1000030723 · 1000030724)
+    // ════════════════════════════════════════════════════════════════
+    /** 질주 정도 0..1 — 실제로 달리고 있을 때만(아이템 사용·탑승·수영·활공 제외). */
+    private static float sprintAmount(Player player) {
+        try {
+            if (player == null || !player.isSprinting()) return 0F;
+            if (player.isUsingItem() || player.isPassenger() || player.isInWater() || player.isSwimming() || player.isFallFlying()) return 0F;
+            float sp = 1F;
+            try { sp = player.walkAnimation.speed(1.0F); } catch (Throwable t) { sp = 1F; }
+            return Mth.clamp(sp * 1.35F, 0F, 1F);
+        } catch (Throwable t) {
+            return 0F;
+        }
+    }
+
+    /** 쌍도 달리기 — 상체를 더 숙이고 양팔을 뒤·바깥으로 뻗은 역수 질주. */
+    private static Pose dualRunPose() {
+        Pose p = new Pose();
+        p.armR(0.92F, -0.30F, 0.62F);
+        p.armL(0.92F, 0.30F, -0.62F);
+        p.bodyY = 0.06F;
+        p.bodyX = 0.50F;
+        p.headX = -0.34F;
+        p.rLegZ = 0.16F; p.lLegZ = -0.16F;
+        return p;
+    }
+
+    /**
+     * 빈손 달리기 — 상체를 숙이고 양팔을 크게 흔들며 에너지 있게 질주 (참고 영상 1000030724).
+     *  · 무기 없음(style NONE) 이거나 무기를 납도해 손이 빈 상태에서 질주할 때만.
+     *  · 다리는 바닐라 질주 주기 그대로 두고, 팔 스윙을 바닐라 위상(limbSwing)에 맞춰 1.55배로 키운다.
+     */
+    private static void applyBareSprintPose(PlayerModel<?> model, Player player, boolean trulyEmptyHands,
+                                            float limbSwing, float limbSwingAmount) {
+        try {
+            if (trulyEmptyHands) {
+                try {
+                    if (!player.getMainHandItem().isEmpty() || !player.getOffhandItem().isEmpty()) return;
+                } catch (Throwable t) { return; }
+            }
+            float w = sprintAmount(player);
+            if (!(w > 0.001F)) return;
+            float swing = Mth.cos(limbSwing * 0.6662F) * limbSwingAmount;
+            model.rightArm.xRot = (-swing) * 1.55F * w - 0.34F * w;
+            model.leftArm.xRot = (swing) * 1.55F * w - 0.34F * w;
+            model.rightArm.yRot = -0.10F * w;
+            model.leftArm.yRot = 0.10F * w;
+            model.rightArm.zRot = 0.16F * w;
+            model.leftArm.zRot = -0.16F * w;
+            model.body.xRot += 0.36F * w;
+            model.head.xRot -= 0.26F * w;
+        } catch (Throwable ignored) {}
+    }
+
+    public static void applyPose(PlayerModel<?> model, LivingEntity entity, float limbSwing, float limbSwingAmount, float ageInTicks) {
         try {
             if (model == null || entity == null) return;
             if (!(entity instanceof Player player)) return;
@@ -330,9 +445,14 @@ public final class CombatRenderHelper {
                 return;
             }
             int style = styleOfPlayer(player);
-            if (style == CombatStyle.NONE) return;
             if (isDrawingBow(player)) return; // 바닐라 활 당김 자세 유지
-            if (CombatMotionClient.isSheathed(player.getId(), style, now)) return; // 납도 중엔 바닐라 자연 자세
+            boolean sheathed = style != CombatStyle.NONE && CombatMotionClient.isSheathed(player.getId(), style, now);
+            // 2026-12-25 빈손 달리기 — 빈손(무기 없음) 또는 무기를 납도해 손이 빈 상태에서 질주하면
+            //   상체를 숙이고 양팔을 크게 흔드는 질주 자세로 덮어쓴다 (참고 영상 1000030724).
+            if (style == CombatStyle.NONE || sheathed) {
+                applyBareSprintPose(model, player, style == CombatStyle.NONE, limbSwing, limbSwingAmount);
+                return;
+            }
 
             CombatMotionClient.Anim a = CombatMotionClient.animOf(player.getId());
             Pose p = new Pose();
@@ -341,13 +461,16 @@ public final class CombatRenderHelper {
             p.rX += breath;
             p.lX += breath;
 
+            boolean swinging = false;
             if (a != null && a.swingDurNs > 0L) {
                 long el = now - a.swingStartNs;
                 if (el >= 0L && el < a.swingDurNs) {
                     float prog = (float) ((double) el / (double) a.swingDurNs);
                     attackPose(style, a.swingStage, a.swingHand, Mth.clamp(prog, 0F, 1F), p);
+                    swinging = true;
                 }
             }
+            boolean guarding = a != null && a.guard;
             if (a != null && a.guard) {
                 long el = now - a.guardStartNs;
                 float g = el <= 0L ? 1F : Mth.clamp((float) ((double) el / 140_000_000.0), 0F, 1F);
@@ -372,17 +495,40 @@ public final class CombatRenderHelper {
                     p.lX += 0.14F * w;
                 }
             }
+            // 2026-12-25 쌍도 달리기 — 전투 자세(발도) 중 질주하면 상체를 더 숙이고
+            //   양팔을 뒤·바깥으로 뻗은 역수 질주로 블렌딩 (참고 영상 1000030723).
+            if (style == CombatStyle.DUAL && !swinging && !guarding) {
+                float runW = sprintAmount(player);
+                if (runW > 0.001F) {
+                    Pose rp = dualRunPose();
+                    Pose cur = new Pose();
+                    cur.set(p);
+                    p.setBlend(cur, rp, runW);
+                }
+            }
 
+            // 바닐라 기준값(걷기 다리 주기·몸통·머리) 위에 오프셋을 더한다 (모두 0 이면 기존과 동일)
+            float baseBodyX = model.body.xRot, baseHeadX = model.head.xRot;
+            float baseRLX = model.rightLeg.xRot, baseRLZ = model.rightLeg.zRot;
+            float baseLLX = model.leftLeg.xRot, baseLLZ = model.leftLeg.zRot;
             boolean mirror = player.getMainArm() == HumanoidArm.LEFT;
             if (!mirror) {
                 model.rightArm.xRot = p.rX; model.rightArm.yRot = p.rY; model.rightArm.zRot = p.rZ;
                 model.leftArm.xRot = p.lX; model.leftArm.yRot = p.lY; model.leftArm.zRot = p.lZ;
-                if (Math.abs(p.bodyY) > 0.001F) model.body.yRot = p.bodyY;
+                if (Math.abs(p.bodyY) > 0.001F || style == CombatStyle.DUAL) model.body.yRot = p.bodyY;
+                model.body.xRot = baseBodyX + p.bodyX;
+                model.head.xRot = baseHeadX + p.headX;
+                model.rightLeg.xRot = baseRLX + p.rLegX; model.rightLeg.zRot = baseRLZ + p.rLegZ; model.rightLeg.yRot = p.rLegY;
+                model.leftLeg.xRot = baseLLX + p.lLegX; model.leftLeg.zRot = baseLLZ + p.lLegZ; model.leftLeg.yRot = p.lLegY;
             } else {
                 // 왼손잡이 — 좌우 반전 (yRot·zRot 부호 반전)
                 model.rightArm.xRot = p.lX; model.rightArm.yRot = -p.lY; model.rightArm.zRot = -p.lZ;
                 model.leftArm.xRot = p.rX; model.leftArm.yRot = -p.rY; model.leftArm.zRot = -p.rZ;
-                if (Math.abs(p.bodyY) > 0.001F) model.body.yRot = -p.bodyY;
+                if (Math.abs(p.bodyY) > 0.001F || style == CombatStyle.DUAL) model.body.yRot = -p.bodyY;
+                model.body.xRot = baseBodyX + p.bodyX;
+                model.head.xRot = baseHeadX + p.headX;
+                model.rightLeg.xRot = baseRLX + p.lLegX; model.rightLeg.zRot = baseRLZ - p.lLegZ; model.rightLeg.yRot = p.lLegY;
+                model.leftLeg.xRot = baseLLX + p.rLegX; model.leftLeg.zRot = baseLLZ - p.rLegZ; model.leftLeg.yRot = p.rLegY;
             }
         } catch (Throwable t) {
             logError("pose", t);
@@ -537,14 +683,12 @@ public final class CombatRenderHelper {
             long el = now - a.swingStartNs;
             if (el >= 0L && el < a.swingDurNs) {
                 float prog = (float) ((double) el / (double) a.swingDurNs);
-                int stage = Math.floorMod(a.swingStage, 4);
+                int stage = Math.floorMod(a.swingStage, (style == CombatStyle.DUAL) ? DUAL_COMBO_LEN : 4);
                 HumanoidArm main = player != null ? player.getMainArm() : HumanoidArm.RIGHT;
                 HumanoidArm off = main == HumanoidArm.RIGHT ? HumanoidArm.LEFT : HumanoidArm.RIGHT;
                 boolean active;
                 if (style == CombatStyle.DUAL) {
-                    if (stage == 0) active = arm == main;
-                    else if (stage == 1) active = arm == off;
-                    else active = true;
+                    active = true;   // 2026-12-25 쌍도 6콤보 — 모든 콤보에서 양손 칼날이 상대를 향한다
                 } else {
                     HumanoidArm actArm = (a.swingHand == 1) ? off : main;
                     active = arm == actArm;
@@ -594,19 +738,30 @@ public final class CombatRenderHelper {
                     if (kind == 1) { lat = 0.14F * s; up = 0.18F; fwd = 0.97F; }
                 }
                 break;
-            case CombatStyle.DUAL:
-                if (stage == 3) {            // X자 교차 — 양손이 서로 반대 대각
-                    float v = (arm == HumanoidArm.RIGHT) ? 1F : -1F;
-                    lat = -0.40F * s; up = 0.48F * v; fwd = 0.78F;
-                    if (kind == 1) { lat = 0.22F * s; up = 0.24F * v; fwd = 0.95F; }
-                } else if (stage == 2) {     // 양손 찌르기
-                    lat = -0.30F * s; up = 0.18F; fwd = 0.94F;
-                    if (kind == 1) { lat = 0.0F; up = 0.04F; fwd = 1.0F; }
-                } else {                     // 1·2타 교차 베기
-                    lat = -0.46F * s; up = 0.44F; fwd = 0.77F;
-                    if (kind == 1) { lat = 0.12F * s; up = 0.20F; fwd = 0.97F; }
+            case CombatStyle.DUAL: {
+                // 2026-12-25 쌍도 6콤보 — 모든 목표의 정면 성분(fwd) ≥ 0.74 유지
+                float v = (arm == HumanoidArm.RIGHT) ? 1F : -1F;
+                if (stage == 5) {            // ⑥ 연속 X자 교차 베기
+                    lat = 0.40F * s; up = 0.46F * v; fwd = 0.79F;
+                    if (kind == 1) { lat = -0.30F * s; up = -0.36F * v; fwd = 0.88F; }
+                } else if (stage == 4) {     // ⑤ T자 수평 펼침 바깥 베기
+                    lat = 0.34F * s; up = 0.14F; fwd = 0.93F;
+                    if (kind == 1) { lat = -0.58F * s; up = 0.08F; fwd = 0.81F; }
+                } else if (stage == 3) {     // ④ 우사선 쓸어 베기 + 스핀 회수
+                    lat = -0.45F * s; up = 0.50F; fwd = 0.74F;
+                    if (kind == 1) { lat = 0.38F; up = -0.25F; fwd = 0.89F; }
+                } else if (stage == 2) {     // ③ 숙여 쌍단검 동시 찌르기 런지
+                    lat = -0.16F * s; up = 0.14F; fwd = 0.97F;
+                    if (kind == 1) { lat = 0.0F; up = 0.02F; fwd = 1.0F; }
+                } else if (stage == 1) {     // ② 좌→우 가로 크로스 베기
+                    lat = 0.62F; up = 0.20F; fwd = 0.76F;
+                    if (kind == 1) { lat = -0.55F; up = 0.18F; fwd = 0.82F; }
+                } else {                     // ① 점프 벌림 찍기
+                    lat = -0.40F * s; up = 0.55F; fwd = 0.73F;
+                    if (kind == 1) { lat = 0.04F * s; up = -0.30F; fwd = 0.95F; }
                 }
                 break;
+            }
             case CombatStyle.DAGGER:
                 if (stage == 2) {            // 찌르기
                     lat = -0.30F * s; up = 0.18F; fwd = 0.94F;

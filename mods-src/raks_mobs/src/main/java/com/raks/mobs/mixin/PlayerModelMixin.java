@@ -19,7 +19,7 @@ public abstract class PlayerModelMixin {
     private void raks_mobs$combatPose(LivingEntity entity, float limbSwing, float limbSwingAmount,
                                       float ageInTicks, float netHeadYaw, float headPitch, CallbackInfo ci) {
         try {
-            CombatRenderHelper.applyPose((PlayerModel<?>) (Object) this, entity, ageInTicks);
+            CombatRenderHelper.applyPose((PlayerModel<?>) (Object) this, entity, limbSwing, limbSwingAmount, ageInTicks);
         } catch (Throwable ignored) {}
         // 🐟 물고기 양손 번쩍 자랑(show_off) — 전투 포즈 뒤에 덮어써 양팔을 머리 위로 올린다
         try {

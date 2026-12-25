@@ -4,13 +4,14 @@
 // ── 현재 상태 (2026-12-24 형락님 선택: "등록/스크립트에서 완전히 삭제하기") ──
 //   · 기존 2D 커스텀 무기 49종(도적 12 · 궁수 8 · 법사 29)의 등록·스펙·상점·도감·스타일맵·
 //     모델/텍스처 JSON·lang 키를 전부 삭제했다.
-//   · 지금 남는 커스텀 RPG 무기는 3D 무기 5종뿐이며, 각자 자기 스크립트에서 등록·정의한다:
+//   · 지금 남는 커스텀 RPG 무기는 3D 무기 6종뿐이며, 각자 자기 스크립트에서 등록·정의한다:
 //       kubejs:novice_wooden_sword (Lv.0 공용 · RpgJob_Shared_v1.js)
 //       kubejs:warrior_sword · rogue_dagger · archer_bow · mage_staff (Lv.5 직업 기본 · RpgJob_Shared_v1.js)
-//   · 이 파일은 더 이상 아이템을 하나도 등록하지 않는다(WEAPONS = []).
-//     다른 스크립트들이 런타임에 global.RpgCustomWeapons.weaponOf(...) API 를 조회하므로
-//     빈 표로 API(weaponOf · isCustomWeapon · isBow · kindLabel 등)만 유지한다.
-//   · 나중에 새 커스텀 RPG 무기를 추가할 때는 아래 WEAPONS 배열에 항목을 넣으면 된다.
+//       kubejs:crescent_twin_daggers 「초승달 쌍단검」 (Lv.10 도적 전용 쌍도 · 2026-12-25 · 이 파일 WEAPONS 1종)
+//   · 2026-12-25: Weapon.zip 의 crescent-twin-daggers.bbmodel 1:1 변환 3D 쌍도를 이 표(WEAPONS 1종)에 넣었다.
+//     표에 넣으면 RpgWeapon(도적 전용·Lv.10) · RpgGearStats(공격력 4.4 · 공속 2.3) · RpgShop 무기상인(150,000원)
+//     · RpgRogueStyle(도적 단검) 이 자동으로 읽는다.
+//   · 커스텀 RPG 무기 등록: WEAPONS 배열 항목을 넣으면 applyBuilder 가 RpgCustomWeapons 등록을 처리한다.
 //     (궁수 무기는 BowItem createCustom 으로 등록 · minecraft:pull / minecraft:pulling 판정.)
 //
 //   ※ startup 파일이라 바꾸면 게임을 "재시작"해야 적용됩니다.
@@ -25,10 +26,15 @@ global.RpgCustomWeapons = (function () {
     charm: "부적", bell: "방울", fan: "부채", beads: "염주", gohei: "신장대", rod: "주술봉"
   }
   // id · 직업 · 종류 · 등급 · 한국어/영어 이름 · 공격력(atk, 총합) · 공격속도(spd, 총합) · 내구도
-  // 구형 2D 커스텀 RPG 무기 49종 삭제(2026-12-24) — 현재 등록할 커스텀 RPG 무기 없음(3D 무기 5종은 RpgJob_Shared_v1.js)
+  // 2026-12-25 — Lv.10 도적 전용 쌍도 「초승달 쌍단검」(crescent-twin-daggers.bbmodel 1:1 변환 3D 무기)
+  //   · 희귀(rare) = 필요 레벨 Lv.10 (RpgWeapon.RARITY_LEVEL.rare) · 도적 전용 · kind 'dagger'
+  //   · 밸런스: Lv.5 도적 단검(rogue_dagger: atk 2.6 · spd 2.2 · dur 300)의 상위 —
+  //     atk 4.4 · spd 2.3(단검 밴드 2.0~2.4 안) · dur 720. Lv.10 전사 철퇴 5.0(1.0회/초)와 맞먹는 한 쌍의 빠른 연타 무기.
+  //     양손(주손+보조손)에 들면 CombatStyle DUAL(쌍도) 로 판정돼 전투 대기·달리기·6콤보 모션이 켜진다.
   var WEAPONS = [
+    { id: "kubejs:crescent_twin_daggers", base: "crescent_twin_daggers", job: "rogue", kind: "dagger", rarity: "rare", name: "초승달 쌍단검", en: "Crescent Twin Daggers", element: "달", atk: 4.4, spd: 2.3, dur: 720, tip: "도적 전용 · ★★★★★ · 달\n초승달처럼 휘어 마주 보는 한 쌍의 단검. 양손에 들어 쌍도로 쓸 때 진가를 발휘한다." }
   ]
-  var OWN_COUNT = WEAPONS.length   // 이 스크립트가 직접 등록하는 수 — 2026-12-24 구형 2D 무기 49종 삭제로 현재 0종
+  var OWN_COUNT = WEAPONS.length   // 이 스크립트가 직접 등록하는 수 — 2026-12-25 현재 1종(초승달 쌍단검)
   var BY_ID = {}
   var BY_BASE = {}
   var i

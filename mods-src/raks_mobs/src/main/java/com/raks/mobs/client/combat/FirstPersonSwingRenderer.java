@@ -178,7 +178,69 @@ public final class FirstPersonSwingRenderer {
             {1.000F, 0.000F, 0.000F, 0.000F, 0.000F, 0.000F, 0.000F}
     };
 
-    private static float[][] keysFor(int wk, int stage) {
+    // ════════════════════════════════════════════════════════════════════════
+    //  2026-12-25 쌍도(DUAL) 6콤보 1인칭 키프레임 — 참고 영상 1000030725~0730
+    //   행: {t, x, y, z, rx, ry, rz} (바닐라 파지 = 0 델타) · 2행(중앙 타격)에서 칼끝이 조준점 중앙을 지난다
+    //   모든 활성 행의 칼날 정면 성분 ≥ 0.82 (QA blade check 통과)
+    //   양손: 왼손(OFF_HAND)은 같은 표를 sg=-1 로 그려 좌우 대칭 트윈 스윙이 된다.
+    // ════════════════════════════════════════════════════════════════════════
+    private static final float[][] K_DUAL_0 = {   // ① 점프 벌림 찍기
+            {0.000F, 0.000F, 0.000F, 0.000F, 0.0F, 0.0F, 0.0F},
+            {0.180F, -0.260F, 0.660F, -0.040F, -110.0F, -70.0F, -50.0F},
+            {0.460F, -0.595F, 0.197F, -0.120F, -65.0F, -40.0F, -20.0F},
+            {0.700F, -0.955F, 0.070F, -0.170F, -85.0F, -70.0F, -10.0F},
+            {1.000F, 0.000F, 0.000F, 0.000F, 0.0F, 0.0F, 0.0F}
+    };
+    private static final float[][] K_DUAL_1 = {   // ② 좌→우 가로 크로스 베기 + 회수 트위스트
+            {0.000F, 0.000F, 0.000F, 0.000F, 0.0F, 0.0F, 0.0F},
+            {0.160F, -1.020F, 0.400F, -0.100F, -85.0F, -70.0F, -20.0F},
+            {0.440F, -0.599F, 0.248F, -0.120F, -65.0F, 20.0F, -10.0F},
+            {0.700F, -0.200F, 0.240F, -0.100F, -75.0F, -70.0F, -10.0F},
+            {1.000F, 0.000F, 0.000F, 0.000F, 0.0F, 0.0F, 0.0F}
+    };
+    private static final float[][] K_DUAL_2 = {   // ③ 숙여 쌍단검 동시 찌르기 런지
+            {0.000F, 0.000F, 0.000F, 0.000F, 0.0F, 0.0F, 0.0F},
+            {0.160F, -0.430F, 0.130F, -0.020F, -85.0F, -10.0F, 0.0F},
+            {0.440F, -0.635F, 0.251F, -0.220F, -85.0F, -55.0F, -35.0F},
+            {0.680F, -0.660F, 0.110F, -0.230F, -80.0F, -40.0F, -25.0F},
+            {1.000F, 0.000F, 0.000F, 0.000F, 0.0F, 0.0F, 0.0F}
+    };
+    private static final float[][] K_DUAL_3 = {   // ④ 우사선 쓸어 베기 + 스핀 회수
+            {0.000F, 0.000F, 0.000F, 0.000F, 0.0F, 0.0F, 0.0F},
+            {0.160F, -0.250F, 0.640F, -0.060F, -110.0F, -70.0F, -50.0F},
+            {0.440F, -0.616F, 0.205F, -0.120F, -65.0F, -30.0F, -20.0F},
+            {0.700F, -0.900F, 0.150F, -0.170F, -85.0F, -70.0F, -40.0F},
+            {1.000F, 0.000F, 0.000F, 0.000F, 0.0F, 0.0F, 0.0F}
+    };
+    private static final float[][] K_DUAL_4 = {   // ⑤ 양팔 T자 수평 펼침 바깥 베기
+            {0.000F, 0.000F, 0.000F, 0.000F, 0.0F, 0.0F, 0.0F},
+            {0.160F, -0.760F, 0.380F, -0.220F, -85.0F, -70.0F, -30.0F},
+            {0.440F, -0.609F, 0.255F, -0.120F, -65.0F, 30.0F, -10.0F},
+            {0.700F, -0.250F, 0.400F, -0.060F, -85.0F, 70.0F, -40.0F},
+            {1.000F, 0.000F, 0.000F, 0.000F, 0.0F, 0.0F, 0.0F}
+    };
+    private static final float[][] K_DUAL_5 = {   // ⑥ 연속 X자 교차 베기
+            {0.000F, 0.000F, 0.000F, 0.000F, 0.0F, 0.0F, 0.0F},
+            {0.160F, -1.000F, 0.560F, -0.140F, -85.0F, -70.0F, -20.0F},
+            {0.440F, -0.574F, 0.194F, -0.120F, -65.0F, -50.0F, -20.0F},
+            {0.700F, -0.300F, 0.180F, -0.080F, -75.0F, 70.0F, -30.0F},
+            {1.000F, 0.000F, 0.000F, 0.000F, 0.0F, 0.0F, 0.0F}
+    };
+
+    /** 쌍도 6콤보 키프레임 (stage 0..5). */
+    private static float[][] dualKeys(int stage) {
+        switch (Math.floorMod(stage, 6)) {
+            case 1: return K_DUAL_1;
+            case 2: return K_DUAL_2;
+            case 3: return K_DUAL_3;
+            case 4: return K_DUAL_4;
+            case 5: return K_DUAL_5;
+            default: return K_DUAL_0;
+        }
+    }
+
+    private static float[][] keysFor(int style, int wk, int stage) {
+        if (style == CombatStyle.DUAL) return dualKeys(stage);
         int st = Math.max(0, Math.min(3, stage));
         switch (wk) {
             case RaksFx.WC_GREATSWORD:
@@ -229,13 +291,16 @@ public final class FirstPersonSwingRenderer {
     private static void handle(RenderHandEvent event) {
         Minecraft mc = Minecraft.getInstance();
         if (mc == null || mc.player == null || mc.gameRenderer == null) return;
-        if (event.getHand() != InteractionHand.MAIN_HAND) return;     // 왼손(방패 등)은 바닐라 그대로
         LocalPlayer player = mc.player;
         if (!CombatRenderHelper.isRrpg(player)) return;                // 생활 월드 100% 바닐라
+        boolean offHandEvent = event.getHand() == InteractionHand.OFF_HAND;
         ItemStack stack = event.getItemStack();
         if (stack == null || stack.isEmpty()) return;
         int style = CombatRenderHelper.styleOfPlayer(player);
         if (style == CombatStyle.NONE) return;
+        // 2026-12-25: 쌍도(DUAL)는 양손 스윙 — 왼손(OFF_HAND) 이벤트도 우리 키프레임으로 그린다.
+        //   다른 무기는 기존대로 왼손(방패 등) 바닐라 유지.
+        if (offHandEvent && style != CombatStyle.DUAL) return;
         int wk = weaponClass(style, CombatRenderHelper.itemIdOf(stack));
         if (wk < 0) return;                                            // 활 — 바닐라 조준 유지
         float sw = event.getSwingProgress();
@@ -252,14 +317,20 @@ public final class FirstPersonSwingRenderer {
             }
         } catch (Throwable ignored) {}
 
-        boolean left = player.getMainArm() == HumanoidArm.LEFT;
+        boolean mainArmIsLeft = player.getMainArm() == HumanoidArm.LEFT;
+        boolean left = offHandEvent ? !mainArmIsLeft : mainArmIsLeft;   // 이 이벤트가 그리는 실제 팔(왼팔 여부)
         float sg = left ? -1F : 1F;
+        float s = Math.max(0F, Math.min(1F, sw));
+        if (style == CombatStyle.DUAL) {
+            // 양손 트윈 스윙: 왼손은 살짝 늦게 따라오는 위상차(0.05)로 교차 리듬을 만든다
+            s = offHandEvent ? Math.max(0F, Math.min(1F, sw - 0.05F)) : s;
+        }
         PoseStack ps = event.getPoseStack();
         ps.pushPose();
         try {
             // 바닐라 1인칭 손 기준점 (ItemInHandRenderer.applyItemArmTransform 과 같은 값)
             ps.translate(sg * 0.56F, -0.52F + event.getEquipProgress() * -0.6F, -0.72F);
-            applyPose(ps, keysFor(wk, stage), Math.max(0F, Math.min(1F, sw)), sg);
+            applyPose(ps, keysFor(style, wk, stage), s, sg);
             ItemDisplayContext ctx = left ? ItemDisplayContext.FIRST_PERSON_LEFT_HAND : ItemDisplayContext.FIRST_PERSON_RIGHT_HAND;
             // 실시간 「검선」 궤적 샘플 — 지금 이 프레임의 칼밑동·칼끝을 월드 좌표로 버퍼에 쌓는다.
             try { WeaponTrail.sampleFromPose(mc, ps, stack, ctx, left, wk, player.getId() * 2 + (left ? 1 : 0)); } catch (Throwable ignored) {}
@@ -302,7 +373,13 @@ public final class FirstPersonSwingRenderer {
 
     /** QA/디버그용 — 무기군·단계의 키프레임 개수. */
     public static int keyframeCount(int wk, int stage) {
-        float[][] k = keysFor(wk, stage);
+        float[][] k = keysFor(0, wk, stage);
+        return k == null ? 0 : k.length;
+    }
+
+    /** QA/디버그용 — 스타일·무기군·단계의 키프레임 개수 (쌍도 6콤보 포함). */
+    public static int keyframeCount(int style, int wk, int stage) {
+        float[][] k = keysFor(style, wk, stage);
         return k == null ? 0 : k.length;
     }
 }

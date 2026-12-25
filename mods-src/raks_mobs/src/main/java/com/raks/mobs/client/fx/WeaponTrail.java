@@ -170,8 +170,21 @@ public final class WeaponTrail {
             tmp.last().pose().set(pose.last().pose());
             ItemRenderer ir = mc.getItemRenderer();
             BakedModel model = ir.getModel(stack, mc.level, mc.player, 0);
-            if (model != null && model.getTransforms() != null) {
-                model.getTransforms().getTransform(ctx).apply(left, tmp);
+            if (model != null) {
+                // 2026-12-25: neoforge:separate_transforms 모델(초승달 쌍단검 — 손별 R/L 모델)은
+                //   NeoForge 가 BakedModel 에 추가한 applyTransform 이 표시 컨텍스트별 모델의 변환을 적용한다.
+                //   (컴파일 클래스패스는 바닐라 MC jar 라 패치된 메서드가 직접 보이지 않아 리플렉션으로 부른다.
+                //    일반 모델에서는 getTransforms().getTransform(ctx).apply 와 같은 결과.)
+                boolean applied = false;
+                try {
+                    java.lang.reflect.Method am = BakedModel.class.getMethod("applyTransform",
+                            ItemDisplayContext.class, PoseStack.class, boolean.class);
+                    am.invoke(model, ctx, tmp, left);
+                    applied = true;
+                } catch (Throwable ignored) {}
+                if (!applied && model.getTransforms() != null) {
+                    model.getTransforms().getTransform(ctx).apply(left, tmp);
+                }
             }
             Matrix4f m = tmp.last().pose();
             int w = clampWk(wk);

@@ -79,29 +79,11 @@ public final class CombatStyle {
     private static final Map<String, Integer> VANILLA = new HashMap<>();
 
     static {
-        // 커스텀 RPG 무기 49종 — RpgCustomWeapons_Shared_v1.js kind 와 1:1
-        put(CUSTOM, DAGGER, "breeze_dagger", "dawn_dagger", "frost_dagger", "gale_twin_dagger",
-                "ember_dagger", "tide_dagger", "bloom_dagger", "thunder_dagger", "moonlit_dagger",
-                "abyss_dagger", "kagura_dagger", "celestial_dagger");
-        put(CUSTOM, BOW, "breeze_bow", "forest_bow", "tide_bow", "ember_bow", "thunder_bow",
-                "frost_bow", "windcaller_bow", "amos_bow");
-        put(CUSTOM, STAFF, "breeze_staff", "ember_staff", "frost_staff", "tide_staff", "bloom_staff",
-                "thunder_staff", "geo_staff", "abyss_staff", "kagura_staff");
-        put(CUSTOM, TOME, "skyward_atlas");
-        put(CUSTOM, TALISMAN, "cheongpung_talisman", "eumyang_talisman", "baekho_talisman",
-                "taegeuk_sword", "cheonji_talisman");
-        put(CUSTOM, CHARM, "jinyeon_talisman", "hwayeom_talisman", "hyeonmu_talisman");
-        put(CUSTOM, FAN, "reed_fan", "pungnyeong_fan", "byeokryeok_fan", "seonnyeo_fan");
-        put(CUSTOM, BEADS, "suho_beads", "banya_beads");
-        put(CUSTOM, BELL, "moon_bell");
-        put(CUSTOM, STAFF, "cheongryong_rod", "juhak_rod", "cheonpung_gohei", "yeouiju_staff");
-
-        // 직업 기본 무기 5종(전사 검·도적 단검·법사 지팡이·도사 부적검·균사왕 도끼창)
-        put(CUSTOM, GREATSWORD, "warrior_sword");
-        put(CUSTOM, DAGGER, "rogue_dagger");
+        // 커스텀 RPG 무기 — RpgCustomWeapons_Shared_v1.js WEAPONS · 직업 기본 3D 무기와 1:1
+        //   (2026-12-24 구형 2D 무기 49종 삭제 · 2026-12-25 Lv.10 도적 쌍도 crescent_twin_daggers 추가)
+        put(CUSTOM, GREATSWORD, "warrior_sword", "novice_wooden_sword");
+        put(CUSTOM, DAGGER, "rogue_dagger", "crescent_twin_daggers");
         put(CUSTOM, STAFF, "mage_staff");
-        put(CUSTOM, TALISMAN, "shaman_talisman");
-        put(CUSTOM, HALBERD, "mycelia_halberd");
 
         // 바닐라 (minecraft 네임스페이스)
         putNs(VANILLA, "minecraft:", GREATSWORD, "wooden_sword", "stone_sword", "iron_sword", "golden_sword",
@@ -147,7 +129,7 @@ public final class CombatStyle {
         if (v != null) return v;
         // 표에 없는 것 — 이름 규칙 폴백 (KubeJS 판정과 동일)
         String path = pathOf(id);
-        if (path.endsWith("_dagger") || path.equals("dagger")) return DAGGER;
+        if (path.endsWith("_dagger") || path.endsWith("_daggers") || path.equals("dagger")) return DAGGER;
         if (path.endsWith("_sword") || path.equals("sword")) return GREATSWORD;
         if (path.endsWith("_staff") || path.endsWith("_rod") || path.endsWith("_gohei") || path.equals("staff")) return STAFF;
         if (path.endsWith("_tome") || path.equals("tome")) return TOME;

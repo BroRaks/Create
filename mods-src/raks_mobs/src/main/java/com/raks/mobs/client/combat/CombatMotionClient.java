@@ -63,14 +63,15 @@ public final class CombatMotionClient {
         return (long) (clamped * 1_000_000.0);
     }
 
-    /** 서버 swing 패킷 → 스윙 애니메이션 시작 (stage 0..3 · hand 0=오른손/1=왼손/2=양손). */
+    /** 서버 swing 패킷 → 스윙 애니메이션 시작 (stage 0..5 · hand 0=오른손/1=왼손/2=양손).
+     *  2026-12-25: 쌍도(DUAL)가 6콤보 순환으로 늘어 stage 0..5 를 그대로 보관한다. */
     public static void onSwing(double eid, double style, double stage, double hand, double durMs) {
         try {
             Anim a = animFor(eid);
             if (a == null) return;
             long now = System.nanoTime();
             a.style = (int) Math.max(0, Math.min(15, style));
-            a.swingStage = (int) Math.max(0, Math.min(3, stage));
+            a.swingStage = (int) Math.max(0, Math.min(5, stage));
             a.swingHand = (int) Math.max(0, Math.min(2, hand));
             a.swingStartNs = now;
             a.swingDurNs = Math.max(120_000_000L, msToNs(durMs)); // 최소 120ms
