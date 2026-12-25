@@ -4,9 +4,9 @@
 //
 // ── 장력 밀당 미니게임 (새 단축키 없음) ───────────────────────────
 //   · 서버가 fishing:minigame_start → fishing:minigame_round → fishing:minigame_state(100ms 마다) 를 보낸다.
-//   · 화면 하단(핫바 위)에 다크 베이지 & 올리브 + 물빛 패널이 열린다.
-//     가로 막대 위에서 물고기의 초록 유효 박스가 좌우로 휘젓고, 그 안에 커서(다이아몬드)를 유지하면
-//     오른쪽 원형 게이지(진행도)가 차고, 벗어나면 빠르게 준다.
+//   · 화면 하단(핫바 위)에 창 없이 얇은 가로 바만 뜬다(원신식 G안).
+//     노란 괄호 구간(물고기)이 좌우로 휘젓고, 흰 세로 바늘(내 찌)을 그 안에 유지하면
+//     아래 원형 링(진행도)이 차고, 벗어나면 빠르게 준다.
 //   · 조작: 우클릭/좌클릭/Space 를 '꾹 누르면' 커서가 오른쪽으로, '떼면' 왼쪽으로 움직인다.
 //     누름/뗌이 바뀔 때만 fishing:minigame_input {sid, round, hold} 를 보낸다(판정·진행도는 서버가 계산).
 //   · 미니게임 중에는 InteractionKeyMappingTriggered 를 취소해 낚싯대를 다시 던지거나 블록을 캐지 못하게 막는다.
@@ -564,101 +564,91 @@
     fillRect(g, x + 5, y + 1, w - 8, 1, fadeColor(C.borderHi, a * 0.35))
   }
 
-  // ── 원신식 좌우 장력 밀당 패널 ───────────────────────────────────
+  // ── 원신식 바 (G안: 창 없이 바만) ────────────────────────────────
+  // 큰 패널 없이 얇은 가로 바 + 노란 괄호 구간(물고기) + 흰 세로 바늘(내 찌)
+  // + 아래 원형 바늘 링(진행도). 등급·미끼·낚싯대 정보는 바 위에 작게 얹는다.
   function drawMinigame(g, font, sw, sh, now) {
     var m = mg
     if (!m || !m.roundActive || !m.sim || !m.params) return
     var accent = gradeColor(m.gradeId)
-    var w = Math.min(256, Math.max(168, Math.round(sw - 12)))
-    var h = 78
-    var x = Math.round((sw - w) / 2)
-    var y = Math.round(sh - PANEL_BOTTOM - h)
     var sim = m.sim
     var inside = !!sim.inside
     var elapsed = now - m.roundStartAt
     var preparing = elapsed < 0
     var flashing = now < m.flashUntil
-    var borderCol = inside ? C.green : C.red
-    var borderOn = flashing || (!preparing && (!inside || sim.progress < 0.15))
-    drawPanel(g, x, y, w, h, accent, flashing ? (m.flashKind === 'good' ? C.green : C.red) : borderCol, borderOn, 1)
 
-    // 머리글 — 등급 · 낚싯대
-    drawStr(g, font, m.gradeName + ' 입질!', x + 9, y + 5, accent, true)
-    var rodTxt = m.rodLevel > 0 ? ('Lv.' + m.rodLevel + ' ' + (m.rodName || '낚싯대')) : ''
-    if (rodTxt) {
-      var rw = tw(font, rodTxt)
-      drawStr(g, font, rodTxt, x + w - 8 - rw, y + 5, C.creamDim, true)
-    }
-    // 미끼 줄
+    var w = Math.min(340, Math.max(200, Math.round(sw - 24)))
+    var x = Math.round((sw - w) / 2)
+    var barY = Math.round(sh - 118)
+    var barH = 6
+
+    // 정보 줄 (작게, 바 위) — 등급 입질 · 미끼 · 낚싯대
     var baitTxt = m.baitName ? ('미끼 ' + m.baitName + (m.baitLeft > 0 ? ' ×' + m.baitLeft : '')) : '미끼 없음'
-    drawStr(g, font, baitTxt, x + 9, y + 16, m.baitName ? C.goldHi : C.greyDk, true)
+    var rodTxt = m.rodLevel > 0 ? ('Lv.' + m.rodLevel + ' ' + (m.rodName || '낚싯대')) : ''
+    var info = m.gradeName + ' 입질!  ·  ' + baitTxt + (rodTxt ? '  ·  ' + rodTxt : '')
+    drawScaledCentered(g, font, info, x + w / 2, barY - 16, accent, 0.85, w, true)
 
-    // 가로 장력 막대 + 원형 게이지
-    var barX = x + 12
-    var barY = y + 30
-    var gaugeR = 12
-    var gaugeCx = x + w - 26
-    var gaugeCy = barY + 8
-    var barW = (gaugeCx - gaugeR - 8) - barX
-    var barH = 16
-    fillRect(g, barX - 1, barY - 1, barW + 2, barH + 2, C.borderDk)
-    fillRect(g, barX, barY, barW, barH, C.track)
-    // 눈금
-    var ti
-    for (ti = 1; ti < 10; ti++) {
-      fillRect(g, barX + Math.round((barW * ti) / 10), barY, 1, 2, C.trackTick)
-      fillRect(g, barX + Math.round((barW * ti) / 10), barY + barH - 2, 1, 2, C.trackTick)
-    }
-    // 유효 박스 (물고기가 휘젓는 구간) — 폭 = 등급별 26/20/15/10/6.8%
+    // 얇은 바 트랙 (반투명 어두운 바탕 + 민트 테두리선)
+    fillRect(g, x - 1, barY - 1, w + 2, barH + 2, (0xAA0E1418 | 0))
+    fillRect(g, x, barY, w, barH, (0xCC1B2A30 | 0))
+    fillRect(g, x, barY, w, 1, (0xFF3FA9B8 | 0))
+    fillRect(g, x, barY + barH - 1, w, 1, (0xFF2A7A86 | 0))
+
+    // 물고기 구간 — 노란 괄호 (위/아래 선 + 양끝 화살촉 + 옅은 노란 채움)
     var halfEff = sim.halfEff
-    var zx = barX + (sim.zone - halfEff) * barW
-    var zw = Math.max(2, (halfEff * 2) * barW)
-    fillRect(g, Math.round(zx), barY, Math.round(zw), barH, inside ? C.zone : (preparing ? C.zone : (0xCC2E6E9E | 0)))
-    fillRect(g, Math.round(zx), barY, 1, barH, inside ? C.goldHi : C.zoneEdge)
-    fillRect(g, Math.round(zx + zw) - 1, barY, 1, barH, inside ? C.goldHi : C.zoneEdge)
-    fillRect(g, Math.round(zx), barY, Math.round(zw), 1, inside ? C.goldHi : C.zoneEdge)
-    fillRect(g, Math.round(zx), barY + barH - 1, Math.round(zw), 1, inside ? C.goldHi : C.zoneEdge)
-    // 박스 가운데 물고기 표식
-    drawDiamond(g, barX + sim.zone * barW, barY + Math.round(barH / 2), 2, inside ? C.cream : C.waterHi)
-
-    // 커서 (낚싯바늘)
-    var cx = barX + F.clamp01(sim.x) * barW
-    var cy = barY + Math.round(barH / 2)
-    var ccol = inside ? C.greenHi : C.redHi
-    if (m.gradeId === 'legendary' || m.gradeId === 'mythic') ccol = inside ? C.goldHi : C.redHi
-    fillRect(g, Math.round(cx) - 1, barY, 2, barH, fadeColor(ccol, 0.35))
-    drawDiamond(g, cx, cy, 5, C.ink)
-    drawDiamond(g, cx, cy, 4, ccol)
-    drawDiamond(g, cx - 1, cy - 1, 1, C.cream)
-    // 커서 위 작은 매달린 고리
-    fillRect(g, Math.round(cx) - 2, barY - 4, 5, 2, ccol)
-    fillRect(g, Math.round(cx) - 1, barY - 2, 3, 2, ccol)
-
-    // 원형 진행도 게이지
-    var prog = F.clamp01(sim.progress)
-    var pcol = inside ? (m.gradeId === 'legendary' || m.gradeId === 'mythic' ? C.gold : C.greenHi) : C.red
-    fillRect(g, gaugeCx - gaugeR - 3, gaugeCy - gaugeR - 3, (gaugeR + 3) * 2, (gaugeR + 3) * 2, C.bg)
-    drawRing(g, gaugeCx, gaugeCy, gaugeR, prog, pcol, C.borderDk)
-    var pct = String(Math.round(prog * 100))
-    drawScaledCentered(g, font, pct, gaugeCx, gaugeCy - 4, inside ? C.cream : C.redHi, 0.78, 20, true)
-
-    // 아래 안내 / 피드백
-    var by = y + 54
-    if (flashing && m.flashText) {
-      var fcol = m.flashKind === 'good' ? C.greenHi : C.redHi
-      drawCentered(g, font, m.flashText, x + w / 2, by, fcol, true)
-    } else if (preparing) {
-      drawCentered(g, font, '준비... 곧 입질이 시작됩니다!', x + w / 2, by, C.creamDim, true)
-    } else if (!inside) {
-      drawScaledCentered(g, font, '이탈! 진행도가 줄어요 — 커서를 박스 안으로!', x + w / 2, by, C.redHi, 0.86, w - 18, true)
-    } else {
-      drawScaledCentered(g, font, '커서를 초록 박스 안에 유지하세요 (누름=오른쪽 · 뗌=왼쪽)', x + w / 2, by, C.creamDim, 0.82, w - 18, true)
+    var zx = Math.round(x + (sim.zone - halfEff) * w)
+    var zw = Math.max(4, Math.round((halfEff * 2) * w))
+    var zcol = preparing ? (0xFFB8A24A | 0) : (inside ? (0xFFFFD94A | 0) : (0xFFF2C94C | 0))
+    fillRect(g, zx, barY, zw, barH, fadeColor(zcol, inside ? 0.38 : 0.22))
+    fillRect(g, zx, barY - 3, zw, 2, zcol)
+    fillRect(g, zx, barY + barH + 1, zw, 2, zcol)
+    // 양끝 화살촉 (안쪽을 가리키는 삼각형)
+    var ay
+    for (ay = 0; ay < 4; ay++) {
+      fillRect(g, zx - 1, barY - 3 + ay, 2 + ay, 1, zcol)
+      fillRect(g, zx + zw - 1 - ay, barY - 3 + ay, 2 + ay, 1, zcol)
+      fillRect(g, zx - 1, barY + barH + 2 - ay, 2 + ay, 1, zcol)
+      fillRect(g, zx + zw - 1 - ay, barY + barH + 2 - ay, 2 + ay, 1, zcol)
     }
-    // 남은 시간 막대 (얇게)
+
+    // 내 찌 — 흰 세로 바늘 (바보다 길게, 위쪽 다이아몬드 팁)
+    var cx = Math.round(x + F.clamp01(sim.x) * w)
+    var ncol = inside ? (0xFFFFFFFF | 0) : (0xFFFF9A8A | 0)
+    fillRect(g, cx - 1, barY - 6, 3, barH + 12, (0xAA0E1418 | 0))
+    fillRect(g, cx, barY - 6, 1, barH + 12, ncol)
+    drawDiamond(g, cx, barY - 8, 3, (0xAA0E1418 | 0))
+    drawDiamond(g, cx, barY - 8, 2, ncol)
+
+    // 남은 시간 — 바 아래 얇은 선
     var leftMs = m.params.timeLimit - Math.max(0, elapsed)
     var tf = F.clamp01(leftMs / m.params.timeLimit)
-    fillRect(g, barX, y + h - 6, barW, 2, C.borderDk)
-    fillRect(g, barX, y + h - 6, Math.round(barW * tf), 2, tf < 0.2 ? C.red : C.water)
+    fillRect(g, x, barY + barH + 6, w, 2, (0x66000000 | 0))
+    fillRect(g, x, barY + barH + 6, Math.round(w * tf), 2, tf < 0.2 ? C.red : C.water)
+
+    // 진행도 — 바 아래 가운데 원형 링 + 바늘 아이콘
+    var prog = F.clamp01(sim.progress)
+    var pcol = inside ? (m.gradeId === 'legendary' || m.gradeId === 'mythic' ? C.gold : C.greenHi) : C.red
+    var ringCx = Math.round(x + w / 2)
+    var ringCy = barY + barH + 24
+    drawRing(g, ringCx, ringCy, 11, prog, pcol, (0xAA3A4448 | 0))
+    // 바늘 아이콘 (세로줄 + 아래 갈고리)
+    var hcol = inside ? C.cream : C.redHi
+    fillRect(g, ringCx, ringCy - 6, 1, 9, hcol)
+    fillRect(g, ringCx - 3, ringCy + 3, 4, 1, hcol)
+    fillRect(g, ringCx - 3, ringCy, 1, 3, hcol)
+    fillRect(g, ringCx - 4, ringCy - 1, 1, 1, hcol)
+    var pct = String(Math.round(prog * 100)) + '%'
+    drawScaledCentered(g, font, pct, ringCx + 24, ringCy - 4, inside ? C.cream : C.redHi, 0.8, 30, true)
+
+    // 안내 / 피드백 (링 아래 작게)
+    var by = ringCy + 16
+    if (flashing && m.flashText) {
+      drawCentered(g, font, m.flashText, x + w / 2, by, m.flashKind === 'good' ? C.greenHi : C.redHi, true)
+    } else if (preparing) {
+      drawCentered(g, font, '준비... 곧 입질이 시작됩니다!', x + w / 2, by, C.cream, true)
+    } else if (!inside) {
+      drawScaledCentered(g, font, '이탈! 진행도가 줄어요 — 바늘을 노란 구간 안으로!', x + w / 2, by, C.redHi, 0.85, w, true)
+    }
   }
 
   function tierLabel(tier) {
