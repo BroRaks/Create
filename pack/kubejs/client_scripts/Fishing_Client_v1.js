@@ -1491,7 +1491,7 @@
       var ownN = shop.rods[r.level] || 0
       var hasPrev = r.level >= 2 && (shop.rods[r.level - 1] || 0) > 0
       var canUpg = ownN < 1 && hasPrev
-      var eff = '신화박스' + F.fmt1(F.tensionBoxPct('mythic', r.level)) + '%·충전' + F.fmt2(r.chargeMult) + '·입질' + F.fmt2(r.biteMult)
+      var eff = '내구도 ' + r.durability
       var bx = x2 + w2 - 6 - 48
       drawScaledLeft(g, font, eff, x2 + 30, y2 + 15, 0.85, PC.inkSoft, bx - 6 - (x2 + 30))
       if (ownN > 0) {

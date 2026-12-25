@@ -1386,7 +1386,8 @@
       return
     }
     clearDrops()
-    try { event.damageRodBy(0) } catch (eD) {}
+    // 입질 회수 1회당 내구도 1 감소 (커스텀 낚싯대 내구도: 나무128·대나무192·청동320·심해512·용왕1024)
+    try { event.damageRodBy(1) } catch (eD) {}
 
     var found = findBaitSlot(p)
     var bait = found ? found.bait : null
