@@ -44,6 +44,15 @@ public final class FishShowPose {
             model.body.xRot = Mth.lerp(t, model.body.xRot, BODY_X);
             model.rightLeg.zRot = Mth.lerp(t, model.rightLeg.zRot, LEG_Z);
             model.leftLeg.zRot = Mth.lerp(t, model.leftLeg.zRot, -LEG_Z);
+            // 겉층(모자·재킷·소매·바지)은 바닐라 setupAnim 안에서 본체 자세를 복사해 두므로,
+            // TAIL 에서 본체만 바꾸면 겉층이 옛 자세로 남아 머리·몸이 두 개로 겹쳐 보인다.
+            // 바꾼 본체 자세를 겉층에 다시 복사해 하나로 맞춘다 (2026-12-25 머리 두 개 버그).
+            model.hat.copyFrom(model.head);
+            model.jacket.copyFrom(model.body);
+            model.rightSleeve.copyFrom(model.rightArm);
+            model.leftSleeve.copyFrom(model.leftArm);
+            model.rightPants.copyFrom(model.rightLeg);
+            model.leftPants.copyFrom(model.leftLeg);
         } catch (Throwable ignored) {}
     }
 
