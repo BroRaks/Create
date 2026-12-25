@@ -179,7 +179,7 @@ public final class RaksFxRenderer {
             // 3) 실시간 칼날 궤적 「검선」 리본 트레일 — 칼날 바로 뒤를 따라온다
             if (haveTrail) {
                 for (WeaponTrail.Trail tr : WeaponTrail.trails()) {
-                    drawWeaponTrail(bs, m, tr, now, cx, cy, cz);
+                    drawWeaponTrail(bs, m, tr, now, cx, cy, cz, camQ);
                 }
             }
         } finally {
@@ -1194,7 +1194,7 @@ public final class RaksFxRenderer {
      *  · 몸통 리본(대표색) + 칼끝 코어 리본(밝은 색) 2겹.
      */
     private static void drawWeaponTrail(MultiBufferSource.BufferSource bs, Matrix4f m, WeaponTrail.Trail tr,
-                                        long now, float camX, float camY, float camZ) {
+                                        long now, float camX, float camY, float camZ, Quaternionf camQ) {
         List<WeaponTrail.Sample> ss;
         synchronized (tr.samples) {
             ss = new ArrayList<>(tr.samples);
@@ -1211,6 +1211,7 @@ public final class RaksFxRenderer {
         }
         VertexConsumer vc = bs.getBuffer(type(TEX_TRAIL));
         int n = ss.size();
+        boolean view = tr.viewSpace;
         for (int i = 1; i < n; i++) {
             WeaponTrail.Sample a = ss.get(i - 1), b = ss.get(i);
             long ageA = now - a.ns, ageB = now - b.ns;
@@ -1219,20 +1220,33 @@ public final class RaksFxRenderer {
             float fb = clamp01(1F - (float) ageB / (float) WeaponTrail.LIFE_NS);
             fa = (float) Math.pow(fa, 1.35); fb = (float) Math.pow(fb, 1.35);
             if (fa <= 0.01F && fb <= 0.01F) continue;
+            // 1인칭(view 공간) 샘플은 현재 카메라 회전만 곱해 「카메라 상대 월드」로 — 화면에 그대로 붙는다.
+            float abx, aby, abz, atx, aty, atz, bbx, bby, bbz, btx, bty, btz;
+            if (view) {
+                Vector3f p = new Vector3f(a.bx, a.by, a.bz).rotate(camQ);
+                abx = p.x; aby = p.y; abz = p.z;
+                p.set(a.tx, a.ty, a.tz).rotate(camQ);
+                atx = p.x; aty = p.y; atz = p.z;
+                p.set(b.bx, b.by, b.bz).rotate(camQ);
+                bbx = p.x; bby = p.y; bbz = p.z;
+                p.set(b.tx, b.ty, b.tz).rotate(camQ);
+                btx = p.x; bty = p.y; btz = p.z;
+            } else {
+                abx = a.bx - camX; aby = a.by - camY; abz = a.bz - camZ;
+                atx = a.tx - camX; aty = a.ty - camY; atz = a.tz - camZ;
+                bbx = b.bx - camX; bby = b.by - camY; bbz = b.bz - camZ;
+                btx = b.tx - camX; bty = b.ty - camY; btz = b.tz - camZ;
+            }
             float u0 = (i - 1) / (float) (n - 1), u1 = i / (float) (n - 1);
-            float ax = a.bx - camX, ay = a.by - camY, az = a.bz - camZ;
-            float bx = b.bx - camX, by = b.by - camY, bz = b.bz - camZ;
-            float atx = a.tx - camX, aty = a.ty - camY, atz = a.tz - camZ;
-            float btx = b.tx - camX, bty = b.ty - camY, btz = b.tz - camZ;
             int ab = (int) (fa * 0.82F * 255F), bb = (int) (fb * 0.82F * 255F);
             // ① 몸통 리본 — 밝은 가장자리(V=0, 칼끝) → 투명 꼬리(V=0.95, 칼밑동)
-            v(vc, m, ax, ay, az, u0, 0.95F, bodyCol, ab);
-            v(vc, m, bx, by, bz, u1, 0.95F, bodyCol, bb);
+            v(vc, m, abx, aby, abz, u0, 0.95F, bodyCol, ab);
+            v(vc, m, bbx, bby, bbz, u1, 0.95F, bodyCol, bb);
             v(vc, m, btx, bty, btz, u1, 0.0F, bodyCol, bb);
             v(vc, m, atx, aty, atz, u0, 0.0F, bodyCol, ab);
             // ② 칼끝 코어 — 칼끝 22% 구간만 백색-핫
-            float ai0 = a.bx + (a.tx - a.bx) * 0.78F - camX, ai0y = a.by + (a.ty - a.by) * 0.78F - camY, ai0z = a.bz + (a.tz - a.bz) * 0.78F - camZ;
-            float bi0 = b.bx + (b.tx - b.bx) * 0.78F - camX, bi0y = b.by + (b.ty - b.by) * 0.78F - camY, bi0z = b.bz + (b.tz - b.bz) * 0.78F - camZ;
+            float ai0 = abx + (atx - abx) * 0.78F, ai0y = aby + (aty - aby) * 0.78F, ai0z = abz + (atz - abz) * 0.78F;
+            float bi0 = bbx + (btx - bbx) * 0.78F, bi0y = bby + (bty - bby) * 0.78F, bi0z = bbz + (btz - bbz) * 0.78F;
             int ac = (int) (fa * 0.92F * 255F), bc = (int) (fb * 0.92F * 255F);
             v(vc, m, ai0, ai0y, ai0z, u0, 0.55F, coreCol, ac);
             v(vc, m, bi0, bi0y, bi0z, u1, 0.55F, coreCol, bc);
@@ -2540,7 +2554,7 @@ public final class RaksFxRenderer {
 
     private static float fadeP2(float t) { return fadeP(t, 1.7F); }
 
-    // ── 17) 도적 · 그림자 이동 — 출발 잔상 수축 + 5칸 이동 경로 암자색 그림자 리본 + 도착 베기 호 ──
+    // ── 17) 도적 · 그림자 이동 — 출발 잔상 수축 + 5칸 이동 경로 암자색 그림자 리본 (도착 호 제거) ──
     private static void drawLv5RDash(MultiBufferSource.BufferSource bs, Matrix4f m, float t,
                                      float x, float y, float z, float fwx, float fwz, float rgx, float rgz,
                                      float R, int c1, int c2, Vector3f cr, Vector3f cu) {
@@ -2552,7 +2566,6 @@ public final class RaksFxRenderer {
         VertexConsumer vsh = bs.getBuffer(type(TEX_SHOCKRING));
         VertexConsumer vf = bs.getBuffer(type(TEX_FLASH));
         VertexConsumer vp = bs.getBuffer(type(TEX_LV5_PILLAR));
-        VertexConsumer vc = bs.getBuffer(type(TEX_SLASH));
         // 1) 출발 잔상 수축 — 작아지는 암자색 링 + 기둥
         float e = easeOutC(t);
         discRot(vsh, m, x, y + 0.09F, z, 1.6F - 1.35F * e, t * 6F, c1, (int) (fadeAll * 230F));
@@ -2579,25 +2592,8 @@ public final class RaksFxRenderer {
             lv5Pillar(vp, m, gx, y + 0.05F, y + 1.2F + 0.5F * h01(k + 71), gz, cr, 0.26F, k % 2 == 0 ? c1 : ribbonCol, (int) (fadeAll * 190F));
             lv5Pillar(vp, m, gx, y + 0.05F, y + 1.0F, gz, cr, 0.12F, c2, (int) (fadeAll * 165F));
         }
-        // 3) 도착 베기 호 — 도착 지점(y+1.0)에서 사선 초승달 참격 + 도착 섬광
-        float ax = x + fwx * len, az = z + fwz * len;
-        float cy = y + 1.05F;
-        float lt = clamp01((t - 0.30F) / 0.70F);
-        if (lt > 0.01F) {
-            float fd = fadeP(lt, 1.1F);
-            float pr = 1F - (float) Math.pow(1F - lt, 2.4F);
-            float tilt = 0.55F;
-            float ct = (float) Math.cos(tilt), st = (float) Math.sin(tilt);
-            float upx = rgx * st, upy = ct, upz = rgz * st;
-            float rg2x = rgx * ct, rg2y = -st, rg2z = rgz * ct;
-            float rad = Math.max(1.8F, len * 0.52F);
-            slashRibbon(vc, m, ax, cy, az, fwx, 0F, fwz, upx, upy, upz, rg2x, rg2y, rg2z, rad * 1.04F, 0.42F, 1.05F, 1F, pr, 1F, 0.24F, 0.18F, ribbonCol, fd, 0.62F);
-            slashRibbon(vc, m, ax, cy, az, fwx, 0F, fwz, upx, upy, upz, rg2x, rg2y, rg2z, rad, 0.50F, 1.05F, 1F, pr, 1F, 0.24F, 0.20F, c1, fd, 0.72F);
-            slashRibbon(vc, m, ax, cy, az, fwx, 0F, fwz, upx, upy, upz, rg2x, rg2y, rg2z, rad * 1.02F, 0.68F, 1.05F, 1F, pr, 1F, 0.24F, 0.22F, c2, fd, 0.80F);
-            camQuad(vf, m, ax, cy, az, cr, cu, 1.15F * (1F - 0.3F * lt), 1.15F * (1F - 0.3F * lt), 0.3F + lt * 1.6F, c1, (int) (fadeP(lt, 1.5F) * 240F));
-            camQuad(vf, m, ax, cy, az, cr, cu, 0.6F, 0.6F, -lt * 1.2F, 0xFFF3FD, (int) (fadeP(lt, 1.8F) * 235F));
-            discRot(vsh, m, ax, y + 0.09F, az, 0.5F + 1.5F * easeOutC(lt), -lt * 4F, c1, (int) (fadeP(lt, 1.2F) * 220F));
-        }
+        // 3) 2026-12-25 형락님 — 도착 지점(y+1.05)에 위로 붕 뜨던 옛 초승달 참격 호(slashRibbon)와 도착 섬광은
+        //    완전히 제거했다. 이제 「출발 잔상 수축 + 5칸 그림자 리본 + 경로 그림자 기둥」만 남는다.
     }
 
     // ── 18) 도적 · 암습 — aux<0.5 출발지(그림자 링 수축) · aux≥0.5 적 등 뒤 도착(순간이동 기둥 + 붉은/보라 표식) ──

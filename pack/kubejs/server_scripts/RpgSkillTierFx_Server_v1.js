@@ -329,14 +329,36 @@
   function dPoint(p, rgb, x, y, z, scale, fallback) {
     fxDust(p, rgb, x, y, z, 1, 0, 0, 0, 0, scale, fallback)
   }
+  var __sndEvCls = null
+  try { __sndEvCls = Java.loadClass('net.minecraft.sounds.SoundEvent') } catch (eSndEv) { __sndEvCls = null }
+  // 2026-12-25 — 사운드 이름 해석 보강: 1.21.1 SoundEvents 상수는 접두사가 없다(ENTITY_PLAYER_ATTACK_SWEEP → PLAYER_ATTACK_SWEEP).
+  //   기존에는 ENTITY_/ITEM_/BLOCK_ 접두사 이름이 전부 null 이 되어 스킬·평타 사운드가 조용히 사라졌다.
+  //   → ① 정확한 상수명 ② 접두사 제거 변형 ③ 레지스트리 id 직접 생성(minecraft:entity.player.attack.sweep) 순으로 찾는다.
   function soundOf(name) {
-    if (!SoundEvents) return null
+    var SE = SoundEvents
+    if (!SE) return null
     try {
-      var ev = SoundEvents[name]
+      var key = String(name || '')
+      if (!key) return null
+      var ev = null
+      try { ev = SE[key] } catch (e0) { ev = null }
+      if (ev === undefined || ev === null) {
+        var alt = key.replace(/^(ENTITY_|ITEM_|BLOCK_|EVENT_)+/, '')
+        if (alt && alt !== key) { try { ev = SE[alt] } catch (e1) { ev = null } }
+      }
+      if ((ev === undefined || ev === null) && __sndEvCls) {
+        try {
+          var RLc = Java.loadClass('net.minecraft.resources.ResourceLocation')
+          var idStr = key.toLowerCase().replace(/_/g, '.')
+          var rl = null
+          try { rl = RLc.parse('minecraft:' + idStr) } catch (eRL1) { rl = RLc.fromNamespaceAndPath('minecraft', idStr) }
+          ev = __sndEvCls.createVariableRangeEvent(rl)
+        } catch (e2) { ev = null }
+      }
       if (ev === undefined || ev === null) return null
-      try { if (typeof ev.value === 'function') ev = ev.value() } catch (e1) {}
+      try { if (typeof ev.value === 'function') ev = ev.value() } catch (e3) {}
       return ev
-    } catch (e2) { return null }
+    } catch (e) { return null }
   }
   function fxSoundAt(p, name, vol, pitch, x, y, z) {
     try {
@@ -2583,9 +2605,12 @@
       r = num(a.range, 4.0); if (!(r > 1.0)) r = 4.0
       lv5Fx(p, sid, kind, pos.x, pos.y, pos.z, yaw, r, 560, 0, C.violet, C.steel, 0)
       lv5Fx(p, sid, kind, pos.x + hl1.x * 0.3, pos.y, pos.z + hl1.z * 0.3, yaw, r, 420, 130, C.steel, C.violet, 1)
+      // 2026-12-25 형락님 — 연속 찌르기 타격감 레이어 보강 (칼 바람 sweep + 찌르기 whoosh + 크리티컬 임팩트 + 금속 챙)
       fxSound(p, 'ENTITY_PLAYER_ATTACK_SWEEP', 1.15, 1.45)
       fxSound(p, 'ENTITY_PLAYER_ATTACK_CRIT', 1.0, 1.35)
-      fxSound(p, 'ITEM_TRIDENT_RIPTIDE_1', 0.8, 1.45)
+      fxSound(p, 'ITEM_TRIDENT_RIPTIDE_1', 0.85, 1.5)
+      fxSound(p, 'ENTITY_PLAYER_ATTACK_STRONG', 0.85, 1.28)
+      fxSound(p, 'BLOCK_AMETHYST_BLOCK_CHIME', 0.55, 1.85)
       fxFlash(p, { x: pos.x + hl1.x * r * 0.5, y: pos.y + 1.1, z: pos.z + hl1.z * r * 0.5 }, C.violet, C.steel, 0.05, 110, 0.7, 'ult', 18)
     } else if (sid === 'r_dash') {
       // 도적 · 그림자 이동 (1렙) — 출발 잔상 수축 + 5칸 암자색 그림자 리본 + 도착 베기 호 (kind 17)
@@ -2599,10 +2624,13 @@
       var dyawD = Math.atan2(-dxD, dzD) * 180 / Math.PI
       if (lenD <= 0.6) dyawD = yaw
       lv5Fx(p, sid, kind, num(fromD.x, pos.x), num(fromD.y, pos.y), num(fromD.z, pos.z), dyawD, lenD, 620, 0, C.violetDeep, C.violet, 0)
+      // 2026-12-25 형락님 — 그림자 이동: 출발 whoosh + 순간이동 + 도착 착지감 쾅
       fxSound(p, 'ENTITY_PLAYER_ATTACK_SWEEP', 1.3, 1.25)
       fxSound(p, 'ITEM_TRIDENT_RIPTIDE_1', 0.9, 1.15)
-      fxSound(p, 'ENTITY_ENDERMAN_TELEPORT', 0.75, 1.5)
+      fxSound(p, 'ENTITY_ENDERMAN_TELEPORT', 0.8, 1.5)
+      fxSound(p, 'ENTITY_ILLUSIONER_MIRROR_MOVE', 0.7, 1.35)
       fxSound(p, 'ENTITY_PLAYER_ATTACK_CRIT', 0.95, 1.3)
+      fxSound(p, 'ENTITY_PLAYER_ATTACK_STRONG', 0.8, 1.05)
       fxFlash(p, { x: num(toD.x, pos.x), y: num(toD.y, pos.y) + 1.05, z: num(toD.z, pos.z) }, C.violet, C.steel, 0.07, 140, 0.9, 'ult', 18)
     } else if (sid === 'r_shadow') {
       // 도적 · 암습 (5렙) — 출발지 그림자 링 + 적 등 뒤 순간이동 기둥 + 붉은/보라 표식 (kind 18, aux 0 출발 · 1 등 뒤 도착)
@@ -2610,10 +2638,13 @@
       var toA = a.to || pos
       lv5Fx(p, sid, kind, num(fromA.x, pos.x), num(fromA.y, pos.y), num(fromA.z, pos.z), yaw, 1.2, 560, 0, C.violetDeep, C.violet, 0)
       lv5Fx(p, sid, kind, num(toA.x, pos.x), num(toA.y, pos.y), num(toA.z, pos.z), yaw, 1.4, 860, 40, C.violet, C.steel, 1)
+      // 2026-12-25 형락님 — 암습: 순간이동 whoosh + 등 뒤 도착 타격 쾅 + 크리티컬
       fxSound(p, 'ENTITY_ENDERMAN_TELEPORT', 1.05, 1.15)
       fxSound(p, 'ENTITY_ENDERPEARL_THROW', 0.85, 1.3)
+      fxSound(p, 'ENTITY_ILLUSIONER_MIRROR_MOVE', 0.8, 1.1)
+      fxSound(p, 'ENTITY_PLAYER_ATTACK_STRONG', 1.05, 0.95)
+      fxSound(p, 'ENTITY_GENERIC_EXPLODE', 0.55, 1.4)
       fxSound(p, 'BLOCK_AMETHYST_BLOCK_CHIME', 0.85, 1.25)
-      fxSound(p, 'ENTITY_ILLUSIONER_MIRROR_MOVE', 0.75, 1.1)
       fxSound(p, 'ENTITY_PLAYER_ATTACK_CRIT', 0.9, 0.9)
       fxFlash(p, { x: num(toA.x, pos.x), y: num(toA.y, pos.y) + 1.1, z: num(toA.z, pos.z) }, 0xFF2D4E, C.violet, 0.09, 170, 1.1, 'ult', 20)
     } else if (sid === 'r_veil') {
@@ -2622,14 +2653,19 @@
       if (phase === 'burst' || a.burst) {
         var bx0 = num(a.x, pos.x), by0 = num(a.y, pos.y + 1.05), bz0 = num(a.z, pos.z)
         lv5Fx(p, sid, kind, bx0, by0 - 1.05, bz0, yaw, 2.2, 520, 0, C.violet, C.steel, 1)
+        // 2026-12-25 형락님 — 은신 일격: 펑 터지는 연막 + 둔탁한 타격감
         fxSound(p, 'ENTITY_PLAYER_ATTACK_CRIT', 1.05, 1.1)
-        fxSound(p, 'BLOCK_POWDER_SNOW_BREAK', 0.85, 1.2)
+        fxSound(p, 'ENTITY_PLAYER_ATTACK_STRONG', 0.9, 1.05)
+        fxSound(p, 'BLOCK_POWDER_SNOW_BREAK', 0.95, 1.2)
+        fxSound(p, 'ENTITY_GENERIC_EXPLODE', 0.45, 1.55)
         fxFlash(p, { x: bx0, y: by0, z: bz0 }, C.violet, C.steel, 0.05, 100, 0.6, 'ult', 16)
       } else {
         lv5Fx(p, sid, kind, pos.x, pos.y, pos.z, yaw, r, 1600, 0, C.violet, C.steel, 0)
+        // 2026-12-25 형락님 — 연막: 펑(둔탁) + 쉭익(파우더 스노우 whoosh) + 은신 진입 챙
         fxSound(p, 'ENTITY_ILLUSIONER_PREPARE_MIRROR', 0.95, 1.1)
-        fxSound(p, 'BLOCK_POWDER_SNOW_BREAK', 0.9, 0.85)
-        fxSound(p, 'ENTITY_GENERIC_EXPLODE', 0.45, 1.5)
+        fxSound(p, 'BLOCK_POWDER_SNOW_BREAK', 0.95, 0.85)
+        fxSound(p, 'ITEM_TRIDENT_RIPTIDE_1', 0.6, 1.3)
+        fxSound(p, 'ENTITY_GENERIC_EXPLODE', 0.5, 1.5)
         fxSound(p, 'BLOCK_AMETHYST_BLOCK_CHIME', 0.75, 0.9)
         fxFlash(p, { x: pos.x, y: pos.y + 1.0, z: pos.z }, C.violet, 0x8E86A8, 0.05, 150, 0.8, 'ult', 16)
       }

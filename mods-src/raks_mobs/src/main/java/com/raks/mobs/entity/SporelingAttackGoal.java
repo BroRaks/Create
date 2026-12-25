@@ -123,12 +123,15 @@ public final class SporelingAttackGoal extends Goal {
         try {
             this.mob.triggerAnim("main", "attack");
         } catch (Throwable ignored) {}
-        this.mob.playAttackSound();
+        // 2026-12-25 형락님 — 전조(모션 시작) 순간의 사운드는 재생하지 않는다(이상한 소리 제거).
+        //   실제 스윙/타격 순간(impact)에만 붉은=칼 베는 소리 · 갈색=맨손 타격음을 낸다.
     }
 
     /** 임팩트 프레임 — 그 순간에도 사거리 · 정면 안에 있는 대상에게만 데미지. */
     private void impact(LivingEntity fallback) {
         this.cooldown = ATTACK_COOLDOWN_TICKS;
+        // 실제 타격 순간의 스윙 사운드 (Red=PLAYER_ATTACK_SWEEP · Brown=PLAYER_ATTACK_WEAK)
+        try { this.mob.playAttackSound(); } catch (Throwable ignored) {}
         LivingEntity hit = (this.struck != null && this.struck.isAlive()) ? this.struck : fallback;
         this.struck = null;
         if (hit == null || !hit.isAlive()) return;

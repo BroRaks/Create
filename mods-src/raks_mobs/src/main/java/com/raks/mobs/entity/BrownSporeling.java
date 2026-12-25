@@ -1,7 +1,7 @@
 package com.raks.mobs.entity;
 
-import com.raks.mobs.ModSounds;
 import net.minecraft.sounds.SoundEvent;
+import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
@@ -59,28 +59,39 @@ public class BrownSporeling extends RakMob {
         return super.doHurtTarget(target);
     }
 
+    // ── 2026-12-25 형락님 — 이상한 커스텀 소리 전부 정리(깔끔한 바닐라 효과음) ──
+    //   · 대기음: 조용하게(null)
+    //   · 피격: 말랑한 스퀴시(SLIME_HURT_SMALL) · 사망: 작은 슬라임 사망음(SLIME_DEATH_SMALL)
+    //   · 공격: 맨손 툭(PLAYER_ATTACK_WEAK) — 전조 무음, 타격 순간에만 재생(SporelingAttackGoal)
     @Override
     protected SoundEvent getAmbientSound() {
-        return ModSounds.BROWN_AMBIENT.get();
+        return null;
     }
 
     @Override
     protected SoundEvent getHurtSound(DamageSource source) {
-        return ModSounds.BROWN_HURT.get();
+        return SoundEvents.SLIME_HURT_SMALL;
     }
 
     @Override
     protected SoundEvent getDeathSound() {
-        return ModSounds.BROWN_DEATH.get();
+        return SoundEvents.SLIME_DEATH_SMALL;
     }
 
     @Override
     protected SoundEvent stepSound() {
-        return ModSounds.BROWN_STEP.get();
+        return SoundEvents.SHROOMLIGHT_STEP;
     }
 
     @Override
     protected SoundEvent attackSound() {
-        return ModSounds.BROWN_ATTACK.get();
+        return SoundEvents.PLAYER_ATTACK_WEAK;
+    }
+
+    /** 사망 포프(흰 연기) 파티클 제거 — 바닐라 id 3 이벤트를 무시한다. */
+    @Override
+    public void handleEntityEvent(byte id) {
+        if (id == 3) return;
+        super.handleEntityEvent(id);
     }
 }

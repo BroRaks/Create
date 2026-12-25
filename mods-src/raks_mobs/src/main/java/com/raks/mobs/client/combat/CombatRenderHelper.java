@@ -547,6 +547,8 @@ public final class CombatRenderHelper {
             if (layer == null || stack == null || stack.isEmpty()) return false;
             if (!(entity instanceof Player player)) return false;
             if (!isRrpg(player)) return false;
+            // 2026-12-25 형락님 — 은신(투명) 상태에서는 손에 든 3D 무기도 그리지 않는다.
+            if (player.isInvisible()) return true;
             int itemStyle = CombatStyle.baseStyle(itemIdOf(stack));
             if (itemStyle == CombatStyle.NONE || itemStyle == CombatStyle.SHIELD) return false; // 비무기·방패는 바닐라
             int style = styleOfPlayer(player);
@@ -573,6 +575,7 @@ public final class CombatRenderHelper {
             if (layer == null) return;
             if (!(entity instanceof Player player)) return;
             if (!isRrpg(player)) return;
+            if (player.isInvisible()) return;                                  // 은신 시 쌍단검 보조손도 숨김
             ItemStack main = player.getMainHandItem();
             if (!isCrescentTwin(main)) return;
             if (!player.getOffhandItem().isEmpty()) return;            // 보조손에 방패 등 실제 아이템이 있으면 덮지 않는다
@@ -927,8 +930,14 @@ public final class CombatRenderHelper {
                         case CombatStyle.TALISMAN:
                             backItem(event, pose, player, weapon, 0.0F, 0.60F, 0.18F, -34.0F, 3.2F, hs, extraZ, offHand); break;
                         case CombatStyle.DAGGER: {
-                            // 단도 — 허리 옆(사이드 벨트)에 손잡이 전방 · 칼날 뒤쪽 대각선 아래로 납도
-                            sideItem(event, pose, player, weapon, offHand ? 0.33F : -0.33F, 0.84F, 0.04F, hs, offHand);
+                            // 2026-12-25 형락님 "단도는 전투대기일때 등쪽 허리에 가로로 차고있게 하자"
+                            //  · 단도 1자루 = 등쪽 허리(+z)에 가로로 수평(아래 3°) · 손잡이 오른쪽(−x) · 칼끝 왼쪽(+x).
+                            //  · 그립 기준 3D 모델(rogue_dagger·crescent 단독)만. 그 외(바닐라 단검 등)는 기존 허리 옆 유지.
+                            if (isGripAnchored3D(itemIdOf(weapon))) {
+                                backWaistItem(event, pose, player, weapon, hs, extraZ);
+                            } else {
+                                sideItem(event, pose, player, weapon, offHand ? 0.33F : -0.33F, 0.84F, 0.04F, hs, offHand);
+                            }
                             break;
                         }
                         case CombatStyle.FAN:
@@ -1211,6 +1220,33 @@ public final class CombatRenderHelper {
                 pose.scale(sc, sc, sc);
                 renderStaticItem(event, player, stack, pose, ItemDisplayContext.FIXED, false);
             }
+        } finally {
+            pose.popPose();
+        }
+    }
+
+    /** 등쪽 허리 가로 납도 위치(PlayerModel pose 공간 블록: +y 위 · +x 왼쪽 · +z 등). */
+    private static final float WAIST_X = -0.33F;   // 그립(손잡이) = 오른쪽 허리
+    private static final float WAIST_Y = 0.84F;    // 허리 높이
+    private static final float WAIST_Z = 0.20F;    // 등 바깥(+ 망토·갑옷 위로 뜨게)
+    /**
+     * 등쪽 허리 가로 납도 — 단도 1자루 (2026-12-25 형락님).
+     *  · 그립을 등쪽 허리(+z) 오른쪽에 두고, 칼날(+x = 왼쪽)로 가로 수평(아래 3°) — 손잡이는 오른손 쪽.
+     *  · 회전 Rx(90)·Ry(−57.87)·Rz(−90): BLADE_LOCAL(0, cos55, −sin55) → (0.999, −0.05, 0),
+     *    칼면 법선(−1,0,0) → (0,0,1) → 칼을 등에 납작하게 밀착(칼날이 밖을 향하지 않는다).
+     */
+    private static void backWaistItem(RenderLivingEvent.Post<?, ?> event, PoseStack base, Player player, ItemStack stack,
+                                      float handS, float extraZ) {
+        if (stack == null || stack.isEmpty()) return;
+        PoseStack pose = base;
+        pose.pushPose();
+        try {
+            pose.translate(WAIST_X, WAIST_Y, WAIST_Z + extraZ);
+            pose.mulPose(Axis.XP.rotationDegrees(90.0F));
+            pose.mulPose(Axis.YP.rotationDegrees(-57.87F));
+            pose.mulPose(Axis.ZP.rotationDegrees(-90.0F));
+            pose.scale(handS, handS, handS);
+            renderStaticItem(event, player, stack, pose, ItemDisplayContext.THIRD_PERSON_RIGHT_HAND, false);
         } finally {
             pose.popPose();
         }

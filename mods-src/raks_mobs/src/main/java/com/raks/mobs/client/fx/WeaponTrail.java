@@ -89,6 +89,8 @@ public final class WeaponTrail {
     public static final class Trail {
         public final int entityId;
         public volatile int wk;
+        /** true = 1인칭(화면/view 공간) 샘플 — 카메라 회전과 무관하게 화면에 붙어 그려진다. */
+        public volatile boolean viewSpace;
         public final List<Sample> samples = new ArrayList<>();
         volatile long lastNs;
 
@@ -120,9 +122,20 @@ public final class WeaponTrail {
 
     public static void push(int entityId, int wk, double bx, double by, double bz,
                             double tx, double ty, double tz, float hand, long nowNs) {
+        push(entityId, wk, bx, by, bz, tx, ty, tz, hand, nowNs, false);
+    }
+
+    /**
+     * @param viewSpace true 면 좌표가 화면(view) 공간(카메라 상대, +x 오른쪽 · +y 위 · −z 전방).
+     *                  1인칭 손은 화면에 고정돼 보이므로, 월드가 아니라 view 공간으로 쌓아야
+     *                  시점을 돌려도 검선 리본이 칼날에 그대로 붙어 있다.
+     */
+    public static void push(int entityId, int wk, double bx, double by, double bz,
+                            double tx, double ty, double tz, float hand, long nowNs, boolean viewSpace) {
         try {
             Trail t = TRAILS.computeIfAbsent(entityId, k -> new Trail(k, wk));
             t.wk = clampWk(wk);
+            t.viewSpace = viewSpace;
             synchronized (t.samples) {
                 if (nowNs - t.lastNs > SWING_GAP_NS) t.samples.clear();
                 if (!t.samples.isEmpty()) {
@@ -204,6 +217,14 @@ public final class WeaponTrail {
      */
     public static void sampleFromPose(Minecraft mc, PoseStack pose, ItemStack stack, ItemDisplayContext ctx,
                                       boolean left, int wk, int entityId) {
+        sampleFromPose(mc, pose, stack, ctx, left, wk, entityId, false);
+    }
+
+    /**
+     * @param viewSpace true = 1인칭(RenderHandEvent) — view 좌표를 그대로 쌓는다(카메라 위치·회전 미적용).
+     */
+    public static void sampleFromPose(Minecraft mc, PoseStack pose, ItemStack stack, ItemDisplayContext ctx,
+                                      boolean left, int wk, int entityId, boolean viewSpace) {
         try {
             if (mc == null || mc.level == null || pose == null || stack == null || stack.isEmpty()) return;
             long now = System.nanoTime();
@@ -252,7 +273,11 @@ public final class WeaponTrail {
             Vec3 camPos = cam.getPosition();
             boolean firstPerson = (ctx == ItemDisplayContext.FIRST_PERSON_LEFT_HAND || ctx == ItemDisplayContext.FIRST_PERSON_RIGHT_HAND);
             double bx, by, bz, tx, ty, tz;
-            if (firstPerson) {
+            if (firstPerson && viewSpace) {
+                // 1인칭 — 화면(view) 공간 그대로. RaksFxRenderer 가 그릴 때 현재 카메라 회전만 곱한다.
+                bx = base.x; by = base.y; bz = base.z;
+                tx = tip.x; ty = tip.y; tz = tip.z;
+            } else if (firstPerson) {
                 Quaternionf q = cam.rotation();
                 Vector3f wb = new Vector3f(base).rotate(q);
                 Vector3f wt = new Vector3f(tip).rotate(q);
@@ -262,7 +287,7 @@ public final class WeaponTrail {
                 bx = camPos.x + base.x; by = camPos.y + base.y; bz = camPos.z + base.z;
                 tx = camPos.x + tip.x; ty = camPos.y + tip.y; tz = camPos.z + tip.z;
             }
-            push(entityId, w, bx, by, bz, tx, ty, tz, left ? 1F : 0F, now);
+            push(entityId, w, bx, by, bz, tx, ty, tz, left ? 1F : 0F, now, firstPerson && viewSpace);
         } catch (Throwable ignored) {}
     }
 }

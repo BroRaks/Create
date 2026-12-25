@@ -344,6 +344,32 @@
       if (n > 64) { for (k in marks) { if (marks.hasOwnProperty(k) && now - marks[k].at > 500) delete marks[k] } }
     } catch (eMark) {}
   }
+  // 2026-12-25 형락님 — 도적 「뒤치기」 패시브: 적의 등 뒤(뒤쪽 ±70° 부채꼴)에서 공격하면 치명타 확률 +25%p.
+  //   · 깡 데미지 증가는 없다(치명타 판정에만 가산 → 기존 보라 크리 숫자·스파크 연출 그대로 연동).
+  //   · 암습(+80%) · 연막(+30%) 배율과는 별개로 critChance 합산 단계에서 더해진다.
+  var BACK_CRIT_BONUS = 0.25
+  var BACK_CRIT_COS = Math.cos(70 * Math.PI / 180)
+  function yawOfForBack(e) {
+    var v = NaN
+    try { if (typeof e.getYaw === 'function') v = Number(e.getYaw()) } catch (e0) {}
+    if (!isFinite(v)) { try { if (typeof e.getYRot === 'function') v = Number(e.getYRot()) } catch (e1) {} }
+    if (!isFinite(v)) { try { var pv = e.yRot; if (pv !== undefined && pv !== null && typeof pv !== 'function') v = Number(pv) } catch (e2) {} }
+    return isFinite(v) ? v : NaN
+  }
+  /** 공격자가 대상의 등 뒤(±70°) 안에 있는가. 대상 정면 = (−sin yaw, cos yaw) → 등쪽 = (sin yaw, −cos yaw). */
+  function isBehindTarget(attacker, target) {
+    try {
+      var dx = Number(attacker.getX()) - Number(target.getX())
+      var dz = Number(attacker.getZ()) - Number(target.getZ())
+      var len = Math.sqrt(dx * dx + dz * dz)
+      if (!(len > 0.001)) return false
+      var yaw = yawOfForBack(target)
+      if (!isFinite(yaw)) return false
+      var rad = yaw * Math.PI / 180
+      var bx = Math.sin(rad), bz = -Math.cos(rad)
+      return (dx * bx + dz * bz) / len >= BACK_CRIT_COS
+    } catch (e) { return false }
+  }
   function isMeleeSource(source, attacker) {
     try {
       var d = source.getDirectEntity()
@@ -373,6 +399,8 @@
     try { if (J && J.srv && typeof J.srv.critBaseOf === 'function') baseCrit = Number(J.srv.critBaseOf(attacker)) || 0 } catch (eBC) {}
     var eff = statEffectsOf(attacker)
     var critChance = baseCrit + crit + (eff ? Number(eff.crit) || 0 : 0)
+    // 2026-12-25 형락님 — 도적이 적 등 뒤(±70°)에서 때리면 치명타 확률 +25%p (데미지 배율 자체는 그대로 ×1.5+)
+    if (baseCrit > 0 && isBehindTarget(attacker, target)) critChance += BACK_CRIT_BONUS
     if (critChance > 0.75) critChance = 0.75
     if (!(critChance > 0)) return
     if (Math.random() < critChance) {

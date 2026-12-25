@@ -729,14 +729,36 @@
   function dPoint(p, rgb, x, y, z, scale, fallback) {
     fxDust(p, rgb, x, y, z, 1, 0, 0, 0, 0, scale, fallback)
   }
+  var __sndEvCls = null
+  try { __sndEvCls = Java.loadClass('net.minecraft.sounds.SoundEvent') } catch (eSndEv) { __sndEvCls = null }
+  // 2026-12-25 — 사운드 이름 해석 보강: 1.21.1 SoundEvents 상수는 접두사가 없다(ENTITY_PLAYER_ATTACK_SWEEP → PLAYER_ATTACK_SWEEP).
+  //   기존에는 ENTITY_/ITEM_/BLOCK_ 접두사 이름이 전부 null 이 되어 스킬·평타 사운드가 조용히 사라졌다.
+  //   → ① 정확한 상수명 ② 접두사 제거 변형 ③ 레지스트리 id 직접 생성(minecraft:entity.player.attack.sweep) 순으로 찾는다.
   function soundOf(name) {
-    if (!SoundEvents) return null
+    var SE = SoundEvents
+    if (!SE) return null
     try {
-      var ev = SoundEvents[name]
+      var key = String(name || '')
+      if (!key) return null
+      var ev = null
+      try { ev = SE[key] } catch (e0) { ev = null }
+      if (ev === undefined || ev === null) {
+        var alt = key.replace(/^(ENTITY_|ITEM_|BLOCK_|EVENT_)+/, '')
+        if (alt && alt !== key) { try { ev = SE[alt] } catch (e1) { ev = null } }
+      }
+      if ((ev === undefined || ev === null) && __sndEvCls) {
+        try {
+          var RLc = Java.loadClass('net.minecraft.resources.ResourceLocation')
+          var idStr = key.toLowerCase().replace(/_/g, '.')
+          var rl = null
+          try { rl = RLc.parse('minecraft:' + idStr) } catch (eRL1) { rl = RLc.fromNamespaceAndPath('minecraft', idStr) }
+          ev = __sndEvCls.createVariableRangeEvent(rl)
+        } catch (e2) { ev = null }
+      }
       if (ev === undefined || ev === null) return null
-      try { if (typeof ev.value === 'function') ev = ev.value() } catch (e1) {}
+      try { if (typeof ev.value === 'function') ev = ev.value() } catch (e3) {}
       return ev
-    } catch (e2) { return null }
+    } catch (e) { return null }
   }
   function soundAt(p, name, vol, pitch, x, y, z) {
     try {
@@ -1229,6 +1251,12 @@
     var style = 0
     try { style = cmStyleOf(p) } catch (eSt) { style = 0 }
     if (style <= 0) style = cmStyleOfTheme(theme)
+    // 2026-12-25 형락님 — 버섯 2종(붉은·갈색 포자쟁이)은 적중 시 히트 플래시/충격파 링(파티클처럼 보이던 연출)을 띄우지 않는다.
+    try {
+      var tidH = ''
+      try { tidH = String(target.getType()) } catch (eT0) { tidH = '' }
+      if (tidH.indexOf('red_sporeling') >= 0 || tidH.indexOf('brown_sporeling') >= 0) return
+    } catch (eT) {}
     // 2026-12-24: Dust 파티클 링 제거 → 클라 RaksFx 고해상도 3D 히트 플래시·충격파 링·크리티컬 스파크
     try {
       broadcastCombatMotion(p, {

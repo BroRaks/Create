@@ -108,6 +108,9 @@ public final class JobArmorGeoRender {
             if (((Equipable) item).getEquipmentSlot() != slot) return false;
             String modelKey = modelKeyOf(item);
             if (modelKey == null) return false;
+            // 2026-12-25 형락님 — 은신(투명) 상태에서는 3D 직업 갑옷을 그리지 않는다.
+            //  (true 반환 → GeckoLib 이 바닐라 2D 갑옷 렌더도 건너뛴다 → 은신 시 갑옷까지 완전 투명)
+            if (entity != null && entity.isInvisible()) return true;
 
             JobArmorRenderer renderer = rendererFor(modelKey);
             baseModel.copyPropertiesTo(armorModel);

@@ -228,6 +228,9 @@
     var n = Math.floor(Number(slot) || 0)
     if (n !== 1 && n !== 2) return false
     if (!canUseNow()) return false   // 생활 월드 · 화면 열림 — 절대 보내지 않는다
+    // 2026-12-25 형락님 — 핫바 열림(일반 모드 · vanillaHotbarMode=true)에서는 1·2 키가 포션으로 작동하지 않고
+    //   바닐라 핫바 1·2번 슬롯 선택만 된다. 핫바 닫힘(전투 모드 · false)일 때만 포션 퀵 사용.
+    if (vanillaHotbarModeNow()) return false
     var now = nowMs()
     if (lastSendAt[n] && now - lastSendAt[n] < DEBOUNCE_MS) return false
     lastSendAt[n] = now
@@ -261,8 +264,10 @@
       var slot = slotOfKey(key)
       if (!slot) return
       if (!canUseNow()) return
+      // 2026-12-25 형락님 — 핫바 열림(일반 모드)일 때는 1·2 를 가로채지도, 포션으로 쓰지도 않는다(바닐라 슬롯 선택만).
+      if (vanillaHotbarModeNow()) return
       sendQuick(slot)
-      if (!vanillaHotbarModeNow()) cancelEvent(event)   // 바닐라 핫바 모드에서는 1·2 칸 선택도 허용
+      cancelEvent(event)   // 전투 모드(핫바 닫힘)에서는 1·2 로 바닐라 핫바가 바뀌지 않게 가로챈다
     } catch (e) { logOnce('key_event', e) }
   }
   try {
@@ -292,7 +297,7 @@
       was = !!prevDown[code]
       if (down && !was) {
         slot = slotOfKey(code)
-        if (slot && canUseNow()) sendQuick(slot)
+        if (slot && canUseNow() && !vanillaHotbarModeNow()) sendQuick(slot)
       }
       prevDown[code] = down
     }

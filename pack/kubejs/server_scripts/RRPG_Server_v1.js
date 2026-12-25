@@ -3868,14 +3868,28 @@ function rrpgOnExplosionDetonate(event) {
   return true
 }
 
+// 2026-12-25 형락님 — 모험 월드(kubejs:rrpg · kubejs:rrpg_boss) 유저 간 PvP 완전 차단.
+//   · 평타(AttackEntityEvent) · 화살/투사체 · 스킬/광역(LivingIncomingDamageEvent) 모두 취소.
+//   · 생활 월드(오버월드·네더·엔더)는 isRrpgDimension 게이트에서 즉시 반환 — 절대 건드리지 않는다.
+var RRPG_PVP_NOTICE = {}
+function rrpgPvpNotice(attacker) {
+  try {
+    if (!attacker || typeof attacker.tell !== 'function') return
+    var now = Date.now()
+    var key = ''
+    try { key = String(attacker.uuid || attacker.getUUID ? attacker.getUUID() : 'p') } catch (e0) { key = 'p' }
+    if (RRPG_PVP_NOTICE[key] && now - RRPG_PVP_NOTICE[key] < 2000) return
+    RRPG_PVP_NOTICE[key] = now
+    attacker.tell('§c[RRPG] 모험 월드에서는 유저 간 PvP가 금지되어 있어요.')
+  } catch (e1) {}
+}
 function rrpgShouldCancelPvp(attacker, target) {
   if (!attacker || !target) return false
   if (attacker === target) return false
   if (!rrpgIsPlayerEntity(attacker) || !rrpgIsPlayerEntity(target)) return false
   if (!isRrpgDimension(attacker) || !isRrpgDimension(target)) return false
-  var safe = rrpgInSafeZone(attacker.x, attacker.z) || rrpgInSafeZone(target.x, target.z)
-  if (!safe) return false
-  try { if (typeof attacker.tell === 'function') attacker.tell('§c[RRPG] 안전지대(안전구역 마을)에서는 PvP가 금지되어 있어요.') } catch (e0) {}
+  // 안전지대 여부와 무관하게 모험 월드 전체에서 PvP 금지
+  rrpgPvpNotice(attacker)
   return true
 }
 
@@ -3884,7 +3898,6 @@ function rrpgOnIncomingDamage(event) {
   try { victim = event.getEntity() } catch (e0) { victim = null }
   if (!victim || !rrpgIsPlayerEntity(victim)) return false
   if (!isRrpgDimension(victim)) return false
-  if (!rrpgInSafeZone(victim.x, victim.z)) return false
   var src = null
   try { src = event.getSource() } catch (e1) { src = null }
   if (!src) return false
@@ -3893,7 +3906,8 @@ function rrpgOnIncomingDamage(event) {
   if (!attacker) { try { attacker = src.getDirectEntity() } catch (e3) { attacker = null } }
   if (!attacker || attacker === victim) return false
   if (!rrpgIsPlayerEntity(attacker)) return false
-  try { if (typeof attacker.tell === 'function') attacker.tell('§c[RRPG] 안전지대(안전구역 마을)에서는 PvP가 금지되어 있어요.') } catch (e4) {}
+  // 안전지대 여부와 무관 — 모험 월드에서 플레이어 → 플레이어 피해(근접·투사체·스킬·광역) 전면 취소
+  rrpgPvpNotice(attacker)
   return true
 }
 

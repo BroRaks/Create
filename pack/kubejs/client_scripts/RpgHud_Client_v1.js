@@ -307,9 +307,8 @@
   function hotbarModeNotice(on) {
     try {
       if (typeof mc.player.displayClientMessage === 'function') {
-        mc.player.displayClientMessage(Text.of(on
-          ? '§a[핫바] 바닐라 핫바 모드 ON §7— 휠·1~9 로 슬롯 선택 · 스킬 잠금 · 포션 [1]/[2] 유지'
-          : '§6[핫바] 전투 모드 §7— 바닐라 핫바 숨김 · 지정 스킬 사용 가능'), true)
+        // 2026-12-25 형락님 — 짧고 깔끔하게: 핫바 열림(ON) = 일반 모드 · 핫바 닫힘(OFF) = 전투 모드
+        mc.player.displayClientMessage(Text.of(on ? '§a일반 모드' : '§6전투 모드'), true)
       }
     } catch (eN) {}
   }

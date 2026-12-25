@@ -86,34 +86,91 @@ public final class FirstPersonSwingRenderer {
             {0.780F, -1.188F, 0.820F, -0.218F, -85.000F, 30.000F, -60.000F},
             {1.000F, 0.000F, 0.000F, 0.000F, 0.000F, 0.000F, 0.000F}
     };
-    private static final float[][] K_DAGGER = {
-            {0.000F, 0.000F, 0.000F, 0.000F, 0.000F, 0.000F, 0.000F},
-            {0.120F, -0.213F, 0.492F, -0.018F, -85.000F, -10.000F, 10.000F},
-            {0.420F, -0.680F, 0.155F, -0.104F, -75.000F, -50.000F, -40.000F},
-            {0.640F, -1.179F, 0.235F, -0.158F, -85.000F, -20.000F, -50.000F},
-            {1.000F, 0.000F, 0.000F, 0.000F, 0.000F, 0.000F, 0.000F}
+    // ════════════════════════════════════════════════════════════════════════
+    //  2026-12-25 역수 그립(rogue_dagger · crescent_twin_daggers) 1인칭 키프레임
+    //   행: {t, x, y, z, rx, ry, rz} (바닐라 기준 자세 = 0 델타)
+    //   · applyReverseGrip(기준 자세) 위에 곱해지는 델타 — t=0/1 은 0(역수 대기 자세).
+    //   · 목표(view 공간: 그립 위치 g · 칼날 방향 v · 칼날면 법선 w)에서 역산한 값.
+    //   · 왼손(쌍단검)은 같은 표를 sg=-1 로 그려 좌우 대칭 트윈 스윙.
+    // ════════════════════════════════════════════════════════════════════════
+    private static final float[][] K_DAGGER_0 = {   // ① 우상→좌하 대각 베기 (들어올림 → 중앙 가로지름 → 좌하 여운)
+            {0.000F, 0.000F, 0.000F, 0.000F, 0.0F, 0.0F, 0.0F},
+            {0.160F, -0.079F, 0.176F, 0.036F, 45.0F, -4.5F, -77.0F},
+            {0.420F, 0.142F, 0.353F, 0.221F, 13.5F, 1.6F, -5.7F},
+            {0.660F, 0.199F, 0.419F, 0.385F, -5.2F, -2.4F, 3.3F},
+            {1.000F, 0.000F, 0.000F, 0.000F, 0.0F, 0.0F, 0.0F}
     };
-    private static final float[][] K_DAGGER_1 = {
-            {0.000F, 0.000F, 0.000F, 0.000F, 0.000F, 0.000F, 0.000F},
-            {0.120F, -1.146F, 0.549F, -0.184F, -85.000F, 10.000F, -60.000F},
-            {0.420F, -0.515F, 0.376F, 0.038F, -85.000F, 20.000F, 0.000F},
-            {0.640F, -0.194F, 0.316F, -0.024F, -85.000F, 20.000F, 0.000F},
-            {1.000F, 0.000F, 0.000F, 0.000F, 0.000F, 0.000F, 0.000F}
+    private static final float[][] K_DAGGER_1 = {   // ② 좌하→우상 올려 베기 (낮게 모았다가 오른쪽 위로 치켜올림)
+            {0.000F, 0.000F, 0.000F, 0.000F, 0.0F, 0.0F, 0.0F},
+            {0.160F, 0.075F, 0.375F, 0.264F, 4.2F, 2.2F, -4.5F},
+            {0.420F, 0.035F, 0.421F, 0.241F, 60.2F, -10.9F, -125.4F},
+            {0.660F, 0.107F, 0.321F, 0.265F, 61.2F, -15.6F, -133.4F},
+            {1.000F, 0.000F, 0.000F, 0.000F, 0.0F, 0.0F, 0.0F}
     };
-    private static final float[][] K_DAGGER_2 = {
-            {0.000F, 0.000F, 0.000F, 0.000F, 0.000F, 0.000F, 0.000F},
-            {0.140F, -0.307F, 0.323F, 0.002F, -85.000F, -10.000F, 10.000F},
-            {0.420F, -0.515F, 0.385F, -0.282F, -85.000F, 20.000F, 0.000F},
-            {0.660F, -0.617F, 0.436F, -0.264F, -85.000F, 20.000F, 0.000F},
-            {1.000F, 0.000F, 0.000F, 0.000F, 0.000F, 0.000F, 0.000F}
+    private static final float[][] K_DAGGER_2 = {   // ③ 전방 찌르기 (오른쪽 허리로 당겼다가 조준점으로 런지)
+            {0.000F, 0.000F, 0.000F, 0.000F, 0.0F, 0.0F, 0.0F},
+            {0.160F, -0.105F, 0.063F, 0.097F, -5.3F, 7.3F, -10.4F},
+            {0.400F, 0.086F, 0.538F, 0.130F, 12.8F, 36.0F, -51.5F},
+            {0.600F, 0.142F, 0.584F, 0.111F, 15.8F, 38.2F, -55.8F},
+            {1.000F, 0.000F, 0.000F, 0.000F, 0.0F, 0.0F, 0.0F}
     };
-    private static final float[][] K_DAGGER_3 = {
-            {0.000F, 0.000F, 0.000F, 0.000F, 0.000F, 0.000F, 0.000F},
-            {0.120F, -0.231F, 0.637F, -0.018F, -85.000F, -10.000F, 10.000F},
-            {0.420F, -0.759F, 0.209F, -0.089F, -75.000F, -30.000F, -40.000F},
-            {0.660F, -1.179F, 0.143F, -0.158F, -85.000F, -20.000F, -50.000F},
-            {1.000F, 0.000F, 0.000F, 0.000F, 0.000F, 0.000F, 0.000F}
+    private static final float[][] K_DAGGER_3 = {   // ④ 강타 큰 대각 베기 (높이 치켜들었다가 좌하로 크게 내리침)
+            {0.000F, 0.000F, 0.000F, 0.000F, 0.0F, 0.0F, 0.0F},
+            {0.160F, -0.017F, 0.197F, 0.061F, 47.3F, -7.6F, -87.1F},
+            {0.420F, 0.147F, 0.445F, 0.213F, 17.3F, 1.4F, -7.0F},
+            {0.680F, 0.206F, 0.442F, 0.413F, -8.5F, -4.7F, 5.9F},
+            {1.000F, 0.000F, 0.000F, 0.000F, 0.0F, 0.0F, 0.0F}
     };
+    private static final float[][] K_DUAL_0 = {   // ① 점프 벌림 찍기 — 양칼 집게손 위로 벌렸다가 중앙 아래로 합쳐 찍기
+            {0.000F, 0.000F, 0.000F, 0.000F, 0.0F, 0.0F, 0.0F},
+            {0.160F, -0.049F, 0.251F, 0.130F, 46.0F, -2.9F, -81.9F},
+            {0.420F, 0.154F, 0.306F, 0.264F, -6.4F, -4.3F, 5.9F},
+            {0.640F, 0.161F, 0.331F, 0.338F, -17.7F, -1.5F, -0.1F},
+            {1.000F, 0.000F, 0.000F, 0.000F, 0.0F, 0.0F, 0.0F}
+    };
+    private static final float[][] K_DUAL_1 = {   // ② 좌→우 가로 크로스 베기 — 양손 옆에서 중앙을 가로질러 교차
+            {0.000F, 0.000F, 0.000F, 0.000F, 0.0F, 0.0F, 0.0F},
+            {0.140F, -0.055F, 0.305F, 0.341F, 82.7F, 6.1F, -135.7F},
+            {0.420F, 0.134F, 0.348F, 0.218F, 17.5F, 3.4F, -13.6F},
+            {0.640F, 0.168F, 0.394F, 0.405F, -3.9F, 3.9F, -6.0F},
+            {1.000F, 0.000F, 0.000F, 0.000F, 0.0F, 0.0F, 0.0F}
+    };
+    private static final float[][] K_DUAL_2 = {   // ③ 숙여 쌍단검 동시 찌르기 런지 — 양칼 조준점으로 동시 돌진
+            {0.000F, 0.000F, 0.000F, 0.000F, 0.0F, 0.0F, 0.0F},
+            {0.160F, -0.127F, 0.069F, 0.164F, -14.1F, 16.9F, -17.5F},
+            {0.400F, 0.118F, 0.518F, 0.170F, 11.9F, 39.5F, -52.7F},
+            {0.600F, 0.163F, 0.563F, 0.156F, 14.6F, 41.8F, -56.6F},
+            {1.000F, 0.000F, 0.000F, 0.000F, 0.0F, 0.0F, 0.0F}
+    };
+    private static final float[][] K_DUAL_3 = {   // ④ 우사선 쓸어 베기 + 스핀 회수 — 위-안쪽에서 바깥 아래로 쓸어내림
+            {0.000F, 0.000F, 0.000F, 0.000F, 0.0F, 0.0F, 0.0F},
+            {0.160F, 0.065F, 0.302F, 0.214F, 42.3F, 1.3F, -71.3F},
+            {0.240F, 0.081F, 0.439F, 0.351F, 62.7F, -1.3F, -119.8F},
+            {0.320F, 0.227F, 0.525F, 0.357F, 54.9F, -31.7F, -161.9F},
+            {0.400F, 0.221F, 0.501F, 0.353F, 55.1F, -44.7F, -190.0F},
+            {0.480F, 0.219F, 0.459F, 0.334F, 39.7F, -51.7F, -220.2F},
+            {0.660F, 0.158F, 0.475F, 0.348F, 47.6F, -51.9F, -209.9F},
+            {1.000F, 0.000F, 0.000F, 0.000F, 0.0F, 0.0F, -360.0F}
+    };
+    private static final float[][] K_DUAL_4 = {   // ⑤ 양팔 T자 수평 펼침 바깥 베기 — 모았다가 좌우로 활짝 벌리며 베기
+            {0.000F, 0.000F, 0.000F, 0.000F, 0.0F, 0.0F, 0.0F},
+            {0.160F, -0.039F, 0.269F, 0.219F, 12.7F, 26.8F, -44.7F},
+            {0.240F, 0.012F, 0.396F, 0.419F, 93.2F, 25.9F, -139.3F},
+            {0.320F, 0.191F, 0.497F, 0.412F, 73.0F, -40.0F, -171.8F},
+            {0.400F, 0.246F, 0.489F, 0.355F, 54.3F, -43.3F, -188.2F},
+            {0.500F, 0.259F, 0.496F, 0.345F, 49.8F, -42.0F, -189.8F},
+            {0.660F, 0.253F, 0.484F, 0.357F, 55.7F, -40.4F, -181.5F},
+            {1.000F, 0.000F, 0.000F, 0.000F, 0.0F, 0.0F, -360.0F}
+    };
+    private static final float[][] K_DUAL_5 = {   // ⑥ 연속 X자 교차 베기 — 상단 → 중앙 교차 → 다시 상단으로 연속 V
+            {0.000F, 0.000F, 0.000F, 0.000F, 0.0F, 0.0F, 0.0F},
+            {0.140F, -0.079F, 0.165F, 0.069F, 43.8F, 1.6F, -76.6F},
+            {0.400F, 0.114F, 0.367F, 0.207F, 9.2F, 2.3F, -5.8F},
+            {0.620F, 0.021F, 0.433F, 0.257F, 57.4F, -10.6F, -120.3F},
+            {0.800F, 0.067F, 0.372F, 0.293F, 65.3F, -15.3F, -137.4F},
+            {1.000F, 0.000F, 0.000F, 0.000F, 0.0F, 0.0F, 0.0F}
+    };
+
     private static final float[][] K_SPEAR = {
             {0.000F, 0.000F, 0.000F, 0.000F, 0.000F, 0.000F, 0.000F},
             {0.180F, -0.263F, 0.327F, -0.028F, -85.000F, -10.000F, 10.000F},
@@ -178,55 +235,6 @@ public final class FirstPersonSwingRenderer {
             {1.000F, 0.000F, 0.000F, 0.000F, 0.000F, 0.000F, 0.000F}
     };
 
-    // ════════════════════════════════════════════════════════════════════════
-    //  2026-12-25 쌍도(DUAL) 6콤보 1인칭 키프레임 — 참고 영상 1000030725~0730
-    //   행: {t, x, y, z, rx, ry, rz} (바닐라 파지 = 0 델타) · 2행(중앙 타격)에서 칼끝이 조준점 중앙을 지난다
-    //   모든 활성 행의 칼날 정면 성분 ≥ 0.82 (QA blade check 통과)
-    //   양손: 왼손(OFF_HAND)은 같은 표를 sg=-1 로 그려 좌우 대칭 트윈 스윙이 된다.
-    // ════════════════════════════════════════════════════════════════════════
-    private static final float[][] K_DUAL_0 = {   // ① 점프 벌림 찍기
-            {0.000F, 0.000F, 0.000F, 0.000F, 0.0F, 0.0F, 0.0F},
-            {0.180F, -0.260F, 0.660F, -0.040F, -110.0F, -70.0F, -50.0F},
-            {0.460F, -0.595F, 0.197F, -0.120F, -65.0F, -40.0F, -20.0F},
-            {0.700F, -0.955F, 0.070F, -0.170F, -85.0F, -70.0F, -10.0F},
-            {1.000F, 0.000F, 0.000F, 0.000F, 0.0F, 0.0F, 0.0F}
-    };
-    private static final float[][] K_DUAL_1 = {   // ② 좌→우 가로 크로스 베기 + 회수 트위스트
-            {0.000F, 0.000F, 0.000F, 0.000F, 0.0F, 0.0F, 0.0F},
-            {0.160F, -1.020F, 0.400F, -0.100F, -85.0F, -70.0F, -20.0F},
-            {0.440F, -0.599F, 0.248F, -0.120F, -65.0F, 20.0F, -10.0F},
-            {0.700F, -0.200F, 0.240F, -0.100F, -75.0F, -70.0F, -10.0F},
-            {1.000F, 0.000F, 0.000F, 0.000F, 0.0F, 0.0F, 0.0F}
-    };
-    private static final float[][] K_DUAL_2 = {   // ③ 숙여 쌍단검 동시 찌르기 런지
-            {0.000F, 0.000F, 0.000F, 0.000F, 0.0F, 0.0F, 0.0F},
-            {0.160F, -0.430F, 0.130F, -0.020F, -85.0F, -10.0F, 0.0F},
-            {0.440F, -0.635F, 0.251F, -0.220F, -85.0F, -55.0F, -35.0F},
-            {0.680F, -0.660F, 0.110F, -0.230F, -80.0F, -40.0F, -25.0F},
-            {1.000F, 0.000F, 0.000F, 0.000F, 0.0F, 0.0F, 0.0F}
-    };
-    private static final float[][] K_DUAL_3 = {   // ④ 우사선 쓸어 베기 + 스핀 회수
-            {0.000F, 0.000F, 0.000F, 0.000F, 0.0F, 0.0F, 0.0F},
-            {0.160F, -0.250F, 0.640F, -0.060F, -110.0F, -70.0F, -50.0F},
-            {0.440F, -0.616F, 0.205F, -0.120F, -65.0F, -30.0F, -20.0F},
-            {0.700F, -0.900F, 0.150F, -0.170F, -85.0F, -70.0F, -40.0F},
-            {1.000F, 0.000F, 0.000F, 0.000F, 0.0F, 0.0F, 0.0F}
-    };
-    private static final float[][] K_DUAL_4 = {   // ⑤ 양팔 T자 수평 펼침 바깥 베기
-            {0.000F, 0.000F, 0.000F, 0.000F, 0.0F, 0.0F, 0.0F},
-            {0.160F, -0.760F, 0.380F, -0.220F, -85.0F, -70.0F, -30.0F},
-            {0.440F, -0.609F, 0.255F, -0.120F, -65.0F, 30.0F, -10.0F},
-            {0.700F, -0.250F, 0.400F, -0.060F, -85.0F, 70.0F, -40.0F},
-            {1.000F, 0.000F, 0.000F, 0.000F, 0.0F, 0.0F, 0.0F}
-    };
-    private static final float[][] K_DUAL_5 = {   // ⑥ 연속 X자 교차 베기
-            {0.000F, 0.000F, 0.000F, 0.000F, 0.0F, 0.0F, 0.0F},
-            {0.160F, -1.000F, 0.560F, -0.140F, -85.0F, -70.0F, -20.0F},
-            {0.440F, -0.574F, 0.194F, -0.120F, -65.0F, -50.0F, -20.0F},
-            {0.700F, -0.300F, 0.180F, -0.080F, -75.0F, 70.0F, -30.0F},
-            {1.000F, 0.000F, 0.000F, 0.000F, 0.0F, 0.0F, 0.0F}
-    };
-
     /** 쌍도 6콤보 키프레임 (stage 0..5). */
     private static float[][] dualKeys(int stage) {
         switch (Math.floorMod(stage, 6)) {
@@ -246,7 +254,7 @@ public final class FirstPersonSwingRenderer {
             case RaksFx.WC_GREATSWORD:
                 return st == 1 ? K_GREATSWORD_1 : (st >= 2 ? K_GREATSWORD_2 : K_GREATSWORD);
             case RaksFx.WC_DAGGER:
-                return st == 1 ? K_DAGGER_1 : (st == 2 ? K_DAGGER_2 : (st == 3 ? K_DAGGER_3 : K_DAGGER));
+                return st == 1 ? K_DAGGER_1 : (st == 2 ? K_DAGGER_2 : (st == 3 ? K_DAGGER_3 : K_DAGGER_0));
             case RaksFx.WC_SPEAR:
                 return st == 1 ? K_SPEAR_1 : (st >= 2 ? K_SPEAR_2 : K_SPEAR);
             case RaksFx.WC_MACE:
@@ -343,11 +351,15 @@ public final class FirstPersonSwingRenderer {
         try {
             // 바닐라 1인칭 손 기준점 (ItemInHandRenderer.applyItemArmTransform 과 같은 값)
             ps.translate(sg * 0.56F, -0.52F + event.getEquipProgress() * -0.6F, -0.72F);
-            if (rev) applyReverseGrip(ps);
+            if (rev) applyReverseGrip(ps, sg);
             applyPose(ps, keysFor(style, wk, stage), s, sg);
             ItemDisplayContext ctx = left ? ItemDisplayContext.FIRST_PERSON_LEFT_HAND : ItemDisplayContext.FIRST_PERSON_RIGHT_HAND;
-            // 실시간 「검선」 궤적 샘플 — 지금 이 프레임의 칼밑동·칼끝을 월드 좌표로 버퍼에 쌓는다.
-            try { WeaponTrail.sampleFromPose(mc, ps, stack, ctx, left, wk, player.getId() * 2 + (left ? 1 : 0)); } catch (Throwable ignored) {}
+            // 실시간 「검선」 궤적 샘플 — 스윙 중에만. 1인칭은 「화면(view) 좌표」 그대로 쌓아
+            //  카메라가 돌아도 리본이 화면 속 칼날에 그대로 붙어 있게 한다(월드 좌표 → 시선 이동 시 허공에 분리되던 문제 수정).
+            boolean swingingNow = player.swinging || sw > 0.001F;
+            if (swingingNow) {
+                try { WeaponTrail.sampleFromPose(mc, ps, stack, ctx, left, wk, player.getId() * 2 + (left ? 1 : 0), true); } catch (Throwable ignored) {}
+            }
             mc.gameRenderer.itemInHandRenderer.renderItem(player, stack, ctx, left, ps, event.getMultiBufferSource(), event.getPackedLight());
         } finally {
             ps.popPose();
@@ -356,15 +368,35 @@ public final class FirstPersonSwingRenderer {
     }
 
     /**
-     * 2026-12-25 형락님 — 도적 단검 · 쌍단검 1인칭 역수 그립.
-     *  · 아이템 중심(디스플레이 평행이동 ≈ 0.06, 0.43, 0.06)을 기준으로 Z 180° 반전(칼날 위 → 아래)
-     *    + X −38° 기울임(칼날이 뒤·플레이어 쪽) → 칼날이 후방을 향한다. 크기·양손 대칭은 그대로.
+     * 2026-12-25 형락님 — 도적 단검(rogue_dagger) · 쌍단검(crescent_twin_daggers) 1인칭 역수 그립 (전면 재설계).
+     *
+     *  · 기존(버그): 아이템 중심(0.061, 0.433, 0.057)을 축으로 Z 180° + X −38° 를 걸어
+     *    손이 아니라 아이템 중앙이 피벗이 됐고, 칼이 화면 우측 상단 모서리로 날아가 거꾸로 매달렸다.
+     *  · 수정: 「그립(손잡이 가운데)」을 피벗으로 잡는다.
+     *      ① 그립을 원하는 1인칭 대기 위치 p=(0.56, −0.16, −0.60) 로 옮기고   (anchor 기준 상대값 p−anchor = (0, 0.36, 0.12))
+     *      ② 그립을 중심으로 회전 R = Rx(−14.054°)·Ry(−45.201°)·Rz(118.437°)
+     *         → 바닐라 세로(위) 칼날을 「좌하·앞 대각선」으로 눕혀, 우하단 손에서 화면 중앙 쪽으로
+     *           비스듬히 누인 역수 그립(칼끝이 안쪽 아래)으로 만든다.
+     *      ③ 그립 원점을 바닐라 그립 위치(0.0392, 0.2809, 0.060) 로 되돌린다.
+     *  · 왼손(쌍단검)은 sg=−1 미러(X·R·X: Ry·Rz 부호 반전 + p.x·grip.x 반전) → 완벽한 좌우 대칭.
+     *  · 모델(단검·쌍단검)의 1인칭 display(그립 위치·스케일)는 그대로 — 회전·이동만 역수로 바꾼다.
      */
-    private static void applyReverseGrip(PoseStack ps) {
-        ps.translate(0.061F, 0.433F, 0.057F);
-        ps.mulPose(Axis.ZP.rotationDegrees(180.0F));
-        ps.mulPose(Axis.XP.rotationDegrees(-38.0F));
-        ps.translate(-0.061F, -0.433F, -0.057F);
+    private static final float REV_PX = 0.000F;      // p−anchor (x)  = 0.56 − 0.56
+    private static final float REV_PY = 0.360F;      // p−anchor (y)  = −0.16 − (−0.52)
+    private static final float REV_PZ = 0.120F;      // p−anchor (z)  = −0.60 − (−0.72)
+    private static final float REV_GX = 0.0392F;     // 바닐라 그립 위치(view, anchor 상대)
+    private static final float REV_GY = 0.2809F;
+    private static final float REV_GZ = 0.0600F;
+    private static final float REV_RX = -14.054F;
+    private static final float REV_RY = -45.201F;
+    private static final float REV_RZ = 118.437F;
+
+    private static void applyReverseGrip(PoseStack ps, float sg) {
+        ps.translate(sg * REV_PX, REV_PY, REV_PZ);
+        ps.mulPose(Axis.XP.rotationDegrees(REV_RX));
+        ps.mulPose(Axis.YP.rotationDegrees(REV_RY * sg));
+        ps.mulPose(Axis.ZP.rotationDegrees(REV_RZ * sg));
+        ps.translate(-sg * REV_GX, -REV_GY, -REV_GZ);
     }
 
     /** 키프레임 보간 — 구간별 smoothstep(가속→감속). 0 키 = 바닐라 파지 자세. */

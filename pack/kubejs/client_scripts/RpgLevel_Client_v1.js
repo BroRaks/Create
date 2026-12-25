@@ -34,10 +34,13 @@
   var HIT_HOLD_MS = 5000      // 피격 직후 이름표 유지 시간
   var DEG = Math.PI / 180
   // 2026-12-25 3D 월드 고정 빌보드 — 설계 px 1칸 = 월드 몇 블록인지 (깊이 zr 기준 px/블록에 곱해 화면 배율로 쓴다)
-  //   480×270 · zr 10블록 · FOV70 → pxPerBlock 19.3 → 0.0373 × 19.3 = 0.72 (이름표 폭 약 2.5~3블록)
+  //   480×270 · zr 10블록 · FOV70 → pxPerBlock 19.3 → 0.023 × 19.3 = 0.44 (이름표 폭 약 1.5~2블록)
   //   화면 해상도·GUI 배율과 무관하게 월드 물체와 같은 상대 크기로 보인다.
-  var PLATE_WORLD_UNIT = 0.0373
-  var PLATE_WORLD_UNIT_AIM = 0.033
+  //   2026-12-25 형락님 "가까이가면 너무 커 좀 줄이자" — 기존의 약 0.62배로 축소 + 근거리 최대 배율 상한.
+  var PLATE_WORLD_UNIT = 0.023
+  var PLATE_WORLD_UNIT_AIM = 0.020
+  var PLATE_MAX_SCALE = 1.85        // ≥ 2.4블록 부터는 이 배율로 고정(코앞에서 과도하게 커지지 않게)
+  var PLATE_MAX_SCALE_AIM = 1.50    // 에임 이름표 · ≥ 2.2블록 부터 고정
 
   var C = {
     ink: (0xE61A1710 | 0),
@@ -772,14 +775,14 @@
       var pxPerBlock = (size.h / 2) / (tanH * zr)
       if (mode === 'full') {
         var scaleF = pxPerBlock * PLATE_WORLD_UNIT
-        if (scaleF < 0.62) scaleF = 0.62
-        if (scaleF > 2.4) scaleF = 2.4
+        if (scaleF < 0.42) scaleF = 0.42
+        if (scaleF > PLATE_MAX_SCALE) scaleF = PLATE_MAX_SCALE
         var defVal = defenseOf(ent, mobLevel, bossLike)
         drawPlateFull(g, font, sx, sy, scaleF, baseName, mobLevel, defVal, hp, maxHp)
       } else {
         var scaleA = pxPerBlock * PLATE_WORLD_UNIT_AIM
-        if (scaleA < 0.56) scaleA = 0.56
-        if (scaleA > 2.0) scaleA = 2.0
+        if (scaleA < 0.38) scaleA = 0.38
+        if (scaleA > PLATE_MAX_SCALE_AIM) scaleA = PLATE_MAX_SCALE_AIM
         drawPlateAim(g, font, sx, sy, scaleA, baseName, hp, maxHp)
       }
       drawn++
