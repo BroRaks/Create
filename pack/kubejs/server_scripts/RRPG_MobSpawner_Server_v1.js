@@ -5,7 +5,7 @@
 //   RRPG 차원(kubejs:rrpg)은 자연 스폰이 전부 차단되어 있다(RpgModSpawnBlock · InControl).
 //   지금까지는 초원(1구역)만 RRPG_MeadowMushroomSpawn_Server_v1.js 가 포자쟁이를
 //   플레이어 주변 26~44칸 링에 띄엄띄엄 소환했다(그 파일은 그대로 유지 — 초원 담당).
-//   이 파일은 숲(2구역) · 어두운 숲(3구역) · 늪지(4구역)의 전용 몹을 플레이어 중심으로
+//   이 파일은 숲(2구역) · 늪지(4구역)의 전용 몹을 플레이어 중심으로 (검은숲 3구역 몹은 2026-12-26 전부 제거)
 //   소환하고, 모든 구역(초원 포함)의 방치·과밀 스폰 몹을 주기적으로 정리한다.
 //
 // ── 플레이어 중심 스폰 ──────────────────────────────────────────
@@ -13,16 +13,11 @@
 //     그 구역 레벨/테마에 맞는 몹 1마리를 소환한다(2초에 1마리 시도).
 //   · 구역별 테마 · 바닥 · 몹 (2026-12-23 바닐라 베이스 자체 몹 전환 — 몬스터 모드 22종 제거)
 //       2구역 숲(Lv.5~9)          — moss_block   · 숲 좀비/숲 해골/숲 거미/숲 독거미 + 숲 늑대 · 숲 여우 · 숲 곰(Naturalist) · 숲 멧돼지(Naturalist)
-//       3구역 어두운 숲(검은숲 · Lv.10~14) — podzol · 해골 전사(raks_mobs) · 숲의 수호자(raks_mobs) + 숲 곰 · 숲 멧돼지 · 갈색 포자쟁이 · 붉은 포자쟁이
-//       4구역 늪지(Lv.15~20)      — mycelium     · 늪지 좀비/늪지 해골(bogged)/늪지 익사자/늪지 마녀/늪지 슬라임/늪지 거미/늪지 독거미
+////       4구역 늪지(Lv.15~20)      — mycelium     · 늪지 좀비/늪지 해골(bogged)/늪지 익사자/늪지 마녀/늪지 슬라임/늪지 거미/늪지 독거미
 //     ※ 모든 몹은 /summon + rrpg_zone_spawn 태그다. 바닐라 베이스 몹은 CustomName 한글 이름,
 //       raks_mobs 전용 모드 몹은 언어 파일 이름(엔티티 이름)을 그대로 쓴다 — 바닐라 흰 이름표 없음.
-//       숲 곰 = naturalist:bear (Naturalist 기본은 중립 — 낮에는 반격만, 밤/어둠·새끼 근처에서만 선공)
-//       숲 멧돼지 = naturalist:boar (Naturalist 기본은 중립 — 플레이어를 피하고 맞으면 반격, 체력 절반 아래면 도망)
-//       → 2026-12-26 형락님: 모험 차원 구역 스폰 곰·멧돼지는 둘 다 선공 (aggroNaturalistZoneMobs · 0.5초마다
-//         24블록 안 가장 가까운 플레이어를 분노 대상+타깃으로 지정. 생활 월드 자연 개체는 모드 기본 중립 유지)
-//       스탯은 RpgLevel 절대 목표(구역 레벨 × 역할 배율)라 초원 포자쟁이(Lv.1~4)보다 기본적으로 강하다:
-//         숲 Lv.5 곰 체력 37.5·공격 6.6 / 멧돼지 32.0·6.0  vs  초원 최고 Lv.4 붉은 포자쟁이 24.6·4.7
+//       숲 곰 = naturalist:bear (Naturalist · 중립/반격)
+//       숲 멧돼지 = naturalist:boar (Naturalist · 선공)
 //       두 종 모두 rrpg_zone_spawn 태그로 RpgLevel 이 구역 레벨·이름표·스케일·경험치를 붙인다.
 //
 // ── RRPG 차원 자연 스폰 전역 차단 (2026-12-24 · 여기 한 곳에서) ──────────────
@@ -35,7 +30,7 @@
 //     몹 레벨·이름표·체력/공격 스케일·경험치는 자체 RPG 레벨 시스템(RpgLevel_Server_v1.js)이
 //     spawned 이벤트에서 구역 기준으로 붙인다. 이 스크립트는 소환만 한다.
 //   · 밀도 상한
-//       구역 전체 상한 — 숲 30 · 어두운 숲 30 · 늪지 32 (우리 태그 rrpg_zone_spawn 기준)
+//       구역 전체 상한 — 숲 30 · 늪지 32 (검은숲 스폰 없음) (우리 태그 rrpg_zone_spawn 기준)
 //       플레이어 주변 48블록 안 상한 — 구역마다 12마리
 //       스폰 간격 — 같은 구역 몹끼리 12블록 이상 (띄엄띄엄)
 //   · 안전지대(모험가 광장 반경 30 + 캠프) 안에서는 절대 소환하지 않는다.
@@ -123,8 +118,8 @@
   // 구역별 설정 — 초원(1구역)은 기존 RRPG_MeadowMushroomSpawn_Server_v1.js 가 담당한다
   // 2026-12-24 형락님: "내가만든 커스텀몹아니면 모험차원에서 다지워" — 2~4구역 몹을 raks_mobs 독자 몹만으로 구성
   //   · 2구역 숲(Lv.5~9)          — 숲 곰 · 숲 멧돼지 · 갈색 포자쟁이 · 붉은 포자쟁이
-  //   · 3구역 어두운 숲(검은숲 · Lv.10~14) — 해골 전사 · 숲의 수호자 + 숲 곰 · 숲 멧돼지 · 갈색 포자쟁이 · 붉은 포자쟁이
-  //       (2026-12-24 "이거는 검은숲에 추가할 전사랑 궁수 / 전사는 해골 전사 / 궁수는 숲의 수호자" — 실제 .bbmodel 2종 반영)
+  //   · 3구역 어두운 숲(검은숲) — 2026-12-26 "검은숲에 나오는 몹 다지우자"로 스폰 전부 제거 (해골 전사·숲의 수호자·숲 곰·숲 멧돼지·갈색/붉은 포자쟁이)
+  //       잔존 rrpg_zone_3 태그 몹은 sweep 에서 제거한다. 해골 전사·숲의 수호자 엔티티 자체는 raks_mobs 에 남아 있으나 어디에도 스폰되지 않는다.
   //   · 4구역 늪지(Lv.15~20)      — 갈색 포자쟁이 · 붉은 포자쟁이 (균사체 늪지 테마 · 붉은 포자쟁이 우세)
   //   w = 뽑기 가중치 (합계 대비)
   var ZONES = {
@@ -136,18 +131,6 @@
         { id: 'naturalist:boar', name: '숲 멧돼지', w: 30 },
         { id: 'raks_mobs:brown_sporeling', name: '갈색 포자쟁이', w: 20 },
         { id: 'raks_mobs:red_sporeling', name: '붉은 포자쟁이', w: 20 }
-      ]
-    },
-    3: {
-      zone: 3, name: '어두운 숲', ground: 'minecraft:podzol',
-      cap: 30, nearCap: 12, nearR: 48, ringMin: 20, ringMax: 42, separation: 12,
-      mobs: [
-        { id: 'raks_mobs:skeleton_warrior', name: '해골 전사', w: 22 },
-        { id: 'raks_mobs:forest_guardian', name: '숲의 수호자', w: 14 },
-        { id: 'naturalist:bear', name: '숲 곰', w: 14 },
-        { id: 'naturalist:boar', name: '숲 멧돼지', w: 14 },
-        { id: 'raks_mobs:brown_sporeling', name: '갈색 포자쟁이', w: 18 },
-        { id: 'raks_mobs:red_sporeling', name: '붉은 포자쟁이', w: 18 }
       ]
     },
     4: {
@@ -175,7 +158,7 @@
 
   var tickCount = 0
   var WARNED = {}
-  var STATS = { spawned: 0, removedFar: 0, removedCap: 0, removedSafe: 0, blockedSpawn: 0, blockedJoin: 0, removedJunk: 0, weatherCleared: 0, aggroSet: 0, lastZone: 0, lastMob: '' }
+  var STATS = { spawned: 0, removedFar: 0, removedCap: 0, removedSafe: 0, blockedSpawn: 0, blockedJoin: 0, removedJunk: 0, weatherCleared: 0, lastZone: 0, lastMob: '' }
 
   function warnOnce(key, err) {
     if (WARNED[key]) return
@@ -488,9 +471,15 @@
       if (m.kind === 'spawn') removeTag(m.ent, TAG_SPAWN)
       mobs.splice(i, 1)
     }
-    // 2) 안전지대 침입 · 80블록 밖 방치 정리
+    // 2) 안전지대 침입 · 80블록 밖 방치 정리 · 검은숲(3구역) 잔존 몹 제거 (2026-12-26 "검은숲에 나오는 몹 다지우자")
     for (i = mobs.length - 1; i >= 0; i--) {
       m = mobs[i]
+      if (m.kind === 'spawn' && m.zone === 3) {
+        discardEnt(m.ent)
+        STATS.removedSafe++
+        mobs.splice(i, 1)
+        continue
+      }
       if (inSafeZone(m.x, m.z)) {
         discardEnt(m.ent)
         STATS.removedSafe++
@@ -710,74 +699,6 @@
     return cleared
   }
 
-  // ── Naturalist 곰·멧돼지 선공 (2026-12-26 형락님: "선공아니면 선공으로 만들고") ──
-  //   Naturalist 기본 AI 는 둘 다 NeutralMob 이다.
-  //     · 곰   — 낮에는 반격만, 밤/어둠·새끼 근처에서만 선공. 근접 공격 목표는 손에 음식이 없을 때만.
-  //     · 멧돼지 — 플레이어를 피하고 맞으면 반격, 체력 절반 아래면 도망(분노 해제).
-  //   모험 차원 구역 스폰 개체(rrpg_zone_spawn)만 0.5초마다 24블록 안 가장 가까운 플레이어를
-  //   분노 대상(setPersistentAngerTarget) + 타깃(setTarget)으로 지정해 선공 상태로 유지한다.
-  //   분노 상태를 같이 걸어야 두 종의 근접 공격 목표(canUse 의 isAggro 검사)가 켜지고,
-  //   멧돼지 도망 목표의 분노 해제도 다음 주기에 다시 덮인다.
-  //   생활 월드 자연 개체·길들인 개체·새끼·안전지대 안 플레이어는 건드리지 않는다.
-  var AGGRO_RANGE = 24
-  var AGGRO_INTERVAL_TICKS = 10   // 0.5초마다
-  function isCreativePlayer(p) {
-    try { if (typeof p.isCreative === 'function' && p.isCreative()) return true } catch (e1) {}
-    try { if (p.abilities && p.abilities.instabuild) return true } catch (e2) {}
-    return false
-  }
-  function aggroNaturalistZoneMobs(server) {
-    var level = null
-    try { level = server.getLevel(DIM) } catch (e0) { level = null }
-    if (!level) return 0
-    var players = rrpgPlayers(server)
-    if (players.length === 0) return 0
-    // collectTagged 전체 스캔 대신 타입 ID 먼저 거르는 가벼운 단일 스캔 (0.5초 주기)
-    var all = []
-    try { collectInto(level.getAllEntities(), all) } catch (eEnt) { warnOnce('aggroEntities', eEnt); return 0 }
-    var set = 0
-    for (var i = 0; i < all.length; i++) {
-      var ent = all[i]
-      if (!ent || !isAlive(ent)) continue
-      var id = entityTypeIdOf(ent)
-      if (id !== 'naturalist:bear' && id !== 'naturalist:boar') continue
-      if (!hasTag(ent, TAG_SPAWN)) continue
-      if (isTamed(ent)) continue
-      try { if (typeof ent.isBaby === 'function' && ent.isBaby()) continue } catch (eB) {}
-      var mx = Number(ent.x), mz = Number(ent.z)
-      if (!isFinite(mx) || !isFinite(mz)) continue
-      if (inSafeZone(mx, mz)) continue
-      // 가장 가까운 플레이어 (안전지대 안·크리에이티브 제외, 시야가 닿을 때만)
-      var best = null
-      var bestD2 = AGGRO_RANGE * AGGRO_RANGE
-      for (var j = 0; j < players.length; j++) {
-        var pl = players[j]
-        if (inSafeZone(pl.x, pl.z)) continue
-        if (isCreativePlayer(pl.ent)) continue
-        var d2 = dist2(mx, mz, pl.x, pl.z)
-        if (d2 > bestD2) continue
-        try {
-          if (typeof ent.hasLineOfSight === 'function' && !ent.hasLineOfSight(pl.ent)) continue
-        } catch (eLos) {}
-        best = pl
-        bestD2 = d2
-      }
-      if (!best) continue
-      try {
-        if (typeof ent.setPersistentAngerTarget === 'function') {
-          ent.setPersistentAngerTarget(best.ent.getUUID())
-        }
-        if (typeof ent.setRemainingPersistentAngerTime === 'function') {
-          ent.setRemainingPersistentAngerTime(600)
-        }
-        if (typeof ent.setTarget === 'function') ent.setTarget(best.ent)
-        set++
-      } catch (eAggro) { warnOnce('aggroNaturalist', eAggro) }
-    }
-    if (set > 0) STATS.aggroSet += set
-    return set
-  }
-
   // ── 틱 ─────────────────────────────────────────────────────────
   try {
     ServerEvents.tick(function (event) {
@@ -785,9 +706,6 @@
       var server = null
       try { server = event.server } catch (e0) { server = null }
       if (!server) return
-      if (tickCount % AGGRO_INTERVAL_TICKS === 0) {
-        try { aggroNaturalistZoneMobs(server) } catch (eAggro) { warnOnce('aggroNaturalist', eAggro) }
-      }
       if (tickCount % 20 === 0) {
         try { keepRrpgWeatherClear(server) } catch (eW) { warnOnce('weather', eW) }
       }
@@ -821,11 +739,10 @@
         purgeBothDims: purgeBothDims,
         pickMob: pickMob,
         isAllowedRrpgEntity: isAllowedRrpgEntity,
-        keepRrpgWeatherClear: keepRrpgWeatherClear,
-        aggroNaturalistZoneMobs: aggroNaturalistZoneMobs
+        keepRrpgWeatherClear: keepRrpgWeatherClear
       }
     }
   } catch (eBridge) {}
 
-  console.info(TAG + ' 로드 완료 — 숲(2)·어두운 숲(3)·늪지(4) 몹 스폰 + RRPG 차원 자연 스폰 전역 차단(checkSpawn·spawned·5초 정리) + 80블록 방치·과밀·안전지대 정리')
+  console.info(TAG + ' 로드 완료 — 숲(2)·늪지(4) 몹 스폰 (검은숲 3구역 몹 제거) + RRPG 차원 자연 스폰 전역 차단(checkSpawn·spawned·5초 정리) + 80블록 방치·과밀·안전지대 정리')
 })()
