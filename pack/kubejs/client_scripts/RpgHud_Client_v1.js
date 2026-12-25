@@ -1021,6 +1021,7 @@
     return 0
   }
   function onLayerPre(event) {
+    if (typeof JavaHud !== 'undefined' && JavaHud) return // 자바 HUD 가 레이어 숨김/올리기 담당
     try {
       if (!isRrpgClient()) return
       var id = layerIdOf(event.getName ? event.getName() : (event.name !== undefined ? event.name : null))
@@ -1047,6 +1048,7 @@
     } catch (e) { logOnce('layer', e) }
   }
   function onLayerPost(event) {
+    if (typeof JavaHud !== 'undefined' && JavaHud) return
     try {
       var id = layerIdOf(event.getName ? event.getName() : (event.name !== undefined ? event.name : null))
       var d = layerShiftDepth[id] || 0
@@ -1888,6 +1890,7 @@
   }
 
   function onHud(event) {
+    if (JavaHud) return // 자바 HUD 가 그린다
     var g = evGui(event)
     if (!g) return
     if (!mc || !mc.player || !mc.level) return
@@ -1908,6 +1911,58 @@
     // HUD 전체(반투명 fill 포함)를 블렌드 켜진 상태로 그린다 — 끝나면 셰이더 색 원복
     var blendPrev = blendBegin()
     try { drawHud(g, font, size.w, size.h, now, snap) } finally { blendEnd(blendPrev) }
+  }
+
+
+  // ── 자바 HUD (raks_mobs RpgHudRenderer, 2026-12-26) ──────────────
+  //   매 프레임 그리기는 자바가 하고, JS 는 틱마다 상태만 밀어 넣는다(spark HUD 23% 절감).
+  //   클래스가 없으면(구 jar) 기존 JS 그리기로 폴백한다.
+  var JavaHud = null
+  try { JavaHud = Java.loadClass('com.raks.mobs.client.RpgHudRenderer') } catch (eJH) { JavaHud = null }
+  if (JavaHud && typeof JavaHud.pushState !== 'function') JavaHud = null
+  function pushJavaHud() {
+    if (!JavaHud) return
+    try {
+      var snap = hudSnap
+      if (!snap) return
+      var st = snap.st
+      var now = Date.now()
+      JavaHud.pushState(st.level, st.exp, st.need, st.maxed ? 1 : 0, st.mana, st.manaMax,
+        vanillaHotbarMode() ? 1 : 0, (snap.view && st.job) ? 1 : 0)
+      var view = snap.view
+      var i, sk, rem, total, locked, cost, noMana, isPrimed, primedColor
+      for (i = 0; i < 5; i++) {
+        sk = (view && view.list && view.list.length > i) ? view.list[i] : null
+        if (!sk) {
+          JavaHud.pushSkill(i, '', (view && view.keyLabels && view.keyLabels[i]) || '', 0, 1, 0, 0, 0, -1, 1, 1)
+          continue
+        }
+        rem = (cdUntil[sk.id] || 0) - now
+        if (rem < 0) rem = 0
+        total = Number(sk.cooldownMs)
+        if (!(total > 0)) total = Math.max(1, Number(sk.cooldownSec || 1) * 1000)
+        locked = st.level < (sk.unlock || 1)
+        cost = Math.max(0, Number(sk.manaCost) || 0)
+        noMana = !locked && rem <= 0 && cost > 0 && st.mana < cost
+        isPrimed = (view.primed && view.primed.skill && String(sk.id) === String(view.primed.skill) && !locked && rem <= 0) ? view.primed : null
+        primedColor = isPrimed ? (Math.floor(Number(isPrimed.c1) || 0) & 0xFFFFFF) : -1
+        JavaHud.pushSkill(i, iconKeyOf(sk.id), (view.keyLabels && view.keyLabels[i]) || '',
+          rem, total, locked ? 1 : 0, noMana ? 1 : 0,
+          Math.max(0, (flashUntil[sk.id] || 0) - now), primedColor, sk.unlock || 1, 0)
+      }
+      var p = potionSnap
+      if (!p) { refreshPotionSnap(); p = potionSnap }
+      if (p) JavaHud.pushPotion(p.hp, p.mp, p.healRem, p.healCd, p.manaRem, p.manaCd)
+      if (dodgeCdApi()) {
+        refreshDodgeSnap(now)
+        var cd = dodgeCdSnap
+        var flashLeft = dodgeFlashUntil - now
+        var flashA = flashLeft > 0 ? Math.round(92 * clamp01(flashLeft / DODGE_FLASH_MS)) : 0
+        JavaHud.pushDodge(1, cd.active ? 1 : 0, clamp01(cd.progress), Math.max(0, cd.remainMs), flashA)
+      } else {
+        JavaHud.pushDodge(0, 0, 1, 0, 0)
+      }
+    } catch (ePush) { logOnce('javaHudPush', ePush) }
   }
 
   function registerHud() {
@@ -2088,6 +2143,7 @@
       if (vanillaHotbarMode()) {
         // 바닐라 핫바 모드 — 슬롯 선택·휠·1~9 를 가로채지 않는다(바닐라 핫바 그대로 조작)
         refreshHudSnap()
+        pushJavaHud()
         return
       }
       // RRPG — 항상 1번 칸(무기) 고정 + 1~9 칸 클릭 대기열 비움 + Q 버리기 클릭 대기열 비움
@@ -2096,6 +2152,7 @@
       forceSlotZero()
       // HP/MP/EXP/포션/스킬 스타일 등 상태 계산은 tick 에서만
       refreshHudSnap()
+      pushJavaHud()
     } catch (e) { logOnce('tick', e) }
   }
   try {
