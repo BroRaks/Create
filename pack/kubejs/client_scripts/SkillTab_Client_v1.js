@@ -2187,6 +2187,20 @@
     if (out === 'undefined' || out === 'null') out = ''
     return out
   }
+  // K 키 자체 스킬창 — 모험 차원(rrpg · rrpg_boss)에서만 연다. 생활 월드에서는 열지 않는다 (2026-12-26)
+  function isAdventureDim() {
+    var dim = clientDimId()
+    return dim === DIM || dim === 'kubejs:rrpg_boss'
+  }
+  function tryOpenSkillWindowByKey() {
+    if (!mc || !mc.player) return false
+    var scr = null
+    try { scr = mc.screen } catch (eScr) { scr = null }
+    if (scr !== null && scr !== undefined) return false   // GUI · 채팅창 열림 → 열지 않음
+    if (!isAdventureDim()) return false                  // 생활 월드 → 열지 않음
+    openScreen()
+    return true
+  }
   function gameplaySlots() { return slots }
   function findSlotByKey(kind, code, list) {
     var kt = String(kind || '')
@@ -2219,7 +2233,7 @@
   function tryCastFromKey(kind, code) {
     try {
       // 키보드 1·2 는 RRPG 전용 포션 퀵슬롯 키 — 스킬 단축키로 발동하지 않는다
-      // K(75)는 스킬창 전용 — 예전에 K 로 지정해 둔 슬롯이 있어도 발동하지 않는다 (2026-12-26)
+      // K(75)는 자체 스킬창 전용 — 예전에 K 로 지정해 둔 슬롯이 있어도 발동하지 않는다 (2026-12-26)
       if (String(kind) === 'keyboard' && (Math.floor(Number(code) || 0) === 49 || Math.floor(Number(code) || 0) === 50 || Math.floor(Number(code) || 0) === 75)) return false
       if (!canCastByKeyNow()) return false
       var list = gameplaySlots()
@@ -2308,6 +2322,10 @@
         try { key = Number(event.getKey()) } catch (e1) { key = Number(event.key) || 0 }
         try { action = Number(event.getAction()) } catch (e2) { action = Number(event.action) || 0 }
         if (action !== 1) return   // GLFW_PRESS 만
+        if (key === 75) {          // K — 자체 스킬창 (모험 차원에서만)
+          if (tryOpenSkillWindowByKey()) cancelInputEvent(event)
+          return
+        }
         var fired = tryCastFromKey('keyboard', key)
         if (fired) cancelInputEvent(event)
       } catch (e) { logOnce('key_event', e) }

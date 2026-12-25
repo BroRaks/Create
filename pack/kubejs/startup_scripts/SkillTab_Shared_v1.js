@@ -74,7 +74,7 @@ global.SkillTabCore = (function () {
     { slot: 5, label: '슬롯 5' }
   ]
   // RRPG 전용 물약 퀵슬롯과 겹치는 키 — 키보드 1·2(GLFW 49·50)는 스킬 단축키로 지정할 수 없다
-  // K(GLFW 75)는 스킬창(Epic Fight skill_gui) 전용 — 스킬 단축키로 지정할 수 없다 (2026-12-26)
+  // K(GLFW 75)는 자체 스킬창 전용 — 스킬 단축키로 지정할 수 없다 (2026-12-26)
   var RESERVED_KEY_CODES = { 49: '1', 50: '2', 75: 'K' }
   function isReservedKey(keyType, keyCode) {
     if (String(keyType || '') !== 'keyboard') return false
