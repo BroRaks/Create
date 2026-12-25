@@ -162,6 +162,7 @@
       sim: null,
       introMs: Math.max(0, dNum(d, 'introMs', F.TENSION.introMs)),
       roundStartAt: 0,
+      startSoundPlayed: false,
       lastSimAt: 0,
       hold: false,
       lastHoldSent: '',
@@ -214,6 +215,7 @@
     var halfEff = F.tensionHalf(params, mg.mods)
     mg.sim = { t: 0, x: cx, v: 0, zone: F.zoneAt(params, 0), progress: startP, inside: false, halfEff: halfEff }
     mg.roundStartAt = now + mg.introMs
+    mg.startSoundPlayed = false
     mg.lastSimAt = mg.roundStartAt
     mg.roundActive = true
     mg.lastHoldSent = ''
@@ -404,6 +406,10 @@
           if (!mg || !mg.roundActive || !mg.sim || !mg.params) return
           if (now > mg.roundStartAt + mg.params.timeLimit + 6000) { mg = null; return }
           if (now < mg.roundStartAt) return
+          if (!mg.startSoundPlayed) {
+            mg.startSoundPlayed = true
+            playStartSound()
+          }
           var dt = (now - mg.lastSimAt) / 1000
           mg.lastSimAt = now
           if (dt < 0) dt = 0
@@ -926,6 +932,18 @@
     if (gid === 'legendary') return { bg: (0xFF8A6A22 | 0), fg: (0xFFFFF2B0 | 0) }
     if (gid === 'mythic') return { bg: (0xFF6B4187 | 0), fg: (0xFFFFE6FF | 0) }
     return { bg: (0xFF9C927E | 0), fg: (0xFFFFF9EC | 0) }
+  }
+  // 미니게임 실제 시작(준비 1초 종료) 알림음 — 바닐라 노트블록 플링, 볼륨 0.6
+  function playStartSound() {
+    try {
+      var SE = Java.loadClass('net.minecraft.sounds.SoundEvents')
+      var SSI = Java.loadClass('net.minecraft.client.resources.sounds.SimpleSoundInstance')
+      var ev = SE.NOTE_BLOCK_PLING
+      try { if (ev && typeof ev.value === 'function') ev = ev.value() } catch (eV) {}
+      var inst = null
+      try { inst = SSI.forUI(ev, 1.5, 0.6) } catch (e1) { inst = SSI.forUI(ev, 1.5) }
+      mc.getSoundManager().play(inst)
+    } catch (e2) {}
   }
   function playUiClick(pitch) {
     try {
