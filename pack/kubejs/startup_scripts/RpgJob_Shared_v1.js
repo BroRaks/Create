@@ -506,10 +506,10 @@ global.RpgJob = (function () {
             try { b.speedBaseline(-3.1) } catch (eSpdW) {}
             try { b.maxDamage(400) } catch (eDur) {}
           } else if (slot === 0 && job.id === 'rogue') {
-            // 2026-12-24 단일 공격력 — RpgGearStats.JOB_WEAPON_ATK 2.6 · 공격 속도 2.2
+            // 2026-12-26 Epic Fight 나무단검 기반 — 공격력 2.0 (총합 3 + (-1.0)) · 공격속도 2.5 (4 + (-1.5)) · 도적 전용 Lv.5
             b = event.create(id, 'sword')
-            try { b.attackDamageBaseline(-0.4) } catch (eAtk2) {}
-            try { b.speedBaseline(-1.8) } catch (eSpd) {}
+            try { b.attackDamageBaseline(-1.0) } catch (eAtk2) {}
+            try { b.speedBaseline(-1.5) } catch (eSpd) {}
             try { b.maxDamage(300) } catch (eDur2) {}
           } else if (slot >= 1 && slot <= 4) {
             b = event.create(id, ARMOR_TYPES[slot - 1])

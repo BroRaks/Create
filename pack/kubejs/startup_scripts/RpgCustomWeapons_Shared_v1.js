@@ -28,8 +28,8 @@ global.RpgCustomWeapons = (function () {
   // id · 직업 · 종류 · 등급 · 한국어/영어 이름 · 공격력(atk, 총합) · 공격속도(spd, 총합) · 내구도
   // 2026-12-25 — Lv.10 도적 전용 쌍도 「초승달 쌍단검」(crescent-twin-daggers.bbmodel 1:1 변환 3D 무기)
   //   · 희귀(rare) = 필요 레벨 Lv.10 (RpgWeapon.RARITY_LEVEL.rare) · 도적 전용 · kind 'dagger'
-  //   · 밸런스: Lv.5 도적 단검(rogue_dagger: atk 2.6 · spd 2.2 · dur 300)의 상위 —
-  //     atk 4.4 · spd 2.3(단검 밴드 2.0~2.4 안) · dur 720. Lv.10 전사 철퇴 5.0(1.0회/초)와 맞먹는 한 쌍의 빠른 연타 무기.
+  //   · 밸런스: Lv.5 도적 단검(rogue_dagger: atk 2.0 · spd 2.5 · dur 300, Epic 나무단검 기반)의 상위 —
+  //     atk 4.4 · spd 2.3(단검 밴드 2.0~2.5 안) · dur 720. Lv.10 전사 철퇴 5.0(1.0회/초)와 맞먹는 한 쌍의 빠른 연타 무기.
   //     양손(주손+보조손)에 들면 CombatStyle DUAL(쌍도) 로 판정돼 전투 대기·달리기·6콤보 모션이 켜진다.
   var WEAPONS = [
     { id: "kubejs:crescent_twin_daggers", base: "crescent_twin_daggers", job: "rogue", kind: "dagger", rarity: "rare", name: "초승달 쌍단검", en: "Crescent Twin Daggers", element: "달", atk: 4.4, spd: 2.3, dur: 720, tip: "도적 전용 · ★★★★★ · 달\n초승달처럼 휘어 마주 보는 한 쌍의 단검. 양손에 들어 쌍도로 쓸 때 진가를 발휘한다." }

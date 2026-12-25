@@ -146,13 +146,13 @@ global.RpgGearStats = (function () {
   // 직업 Lv.1 기본 무기(RpgJob_Shared 등록)의 RRPG 공격력 — 2026-12-24 단일 기준.
   //   아이템 바닐라 속성 총합도 이 값으로 맞춘다(attackDamageBaseline = 값 − 3).
   //   · 전사 검: 바닐라 4 → RRPG 3.4 (1 + (4−1)×0.8)
-  //   · 도적 단검: 바닐라 3 → RRPG 2.6 (1 + (3−1)×0.8)
+  //   · 도적 단검: 2026-12-26 형락님 지정 — Epic Fight 나무단검 기반 · 공격력 2.0 · 공격속도 2.5 · 최대타격(max_strikes) 1
   //   · 법사 지팡이: 기본 아이템(공격 모디파이어 없음) = 1.0
   //   표에 두어 클라 툴팁이 속성 측정 실패로 1.0 을 보여 주던 어긋남을 막는다.
   //   ※ 2026-12-24 구형 2D 무기 삭제 — shaman_talisman(옛 도사 부적검) · mycelia_halberd(균사왕 도끼창) 항목 제거.
   var JOB_WEAPON_ATK = {
     'kubejs:warrior_sword': 3.4,
-    'kubejs:rogue_dagger': 2.6,
+    'kubejs:rogue_dagger': 2.0,
     'kubejs:mage_staff': 1.0,
     // 2026-12-24 궁수 기본 활(kubejs:archer_bow) — 근접 몫은 바닐라 활과 같은 1.0,
     //   원거리 기본치는 아래 RANGED_BASE 2.0 (바닐라 활과 동일)
@@ -169,10 +169,10 @@ global.RpgGearStats = (function () {
 
   // 직업 Lv.1 기본 무기의 공격 속도(총합 · 플레이어 기본 4 포함)
   //   2026-12-24 공격 속도 밸런스: 무기군별 목표 구간(회/초)에 맞춰 조정 — 아래 ATTACK_CLASS_BANDS
-  //     전사 검(대검) 0.9회/초(1150ms) · 도적 단검(단검/쌍도) 2.2(500ms) · 법사 지팡이 1.4(750ms)
+  //     전사 검(대검) 0.9회/초(1150ms) · 도적 단검 2.5(400ms, 2026-12-26 지정) · 법사 지팡이 1.4(750ms)
   var JOB_WEAPON_SPEED = {
     'kubejs:warrior_sword': 0.9,
-    'kubejs:rogue_dagger': 2.2,
+    'kubejs:rogue_dagger': 2.5,
     'kubejs:mage_staff': 1.4,
     // 궁수 기본 활 — RRPG 연사 간격은 RpgBowSpeed 표(500ms · 표준 활)가 정한다. 여기 값은 바닐라 활과 같은 4.0
     'kubejs:archer_bow': 4.0
@@ -201,14 +201,14 @@ global.RpgGearStats = (function () {
 
   // ── 무기군별 공격 속도 목표 구간 (2026-12-24 공속 밸런스 · 형락님 지정) ──────────
   //   [최소, 최대] 회/초 — 툴팁에 표기되는 attack_speed(RpgGearStats.attackSpeedOf)와 쿨다운(1000/attackSpeed ms)이 1:1
-  //   · 단검/쌍도 2.0~2.4회/초 (420~500ms) — 빠른 연타
+  //   · 단검/쌍도 2.0~2.5회/초 (400~500ms) — 빠른 연타 (상한 2.5 = 도적 단검 지정값)
   //   · 한손검     1.5~1.7회/초 (590~670ms) — 표준 균형  (바닐라 검 6종·부적검·검방)
   //   · 창/도끼창  1.2~1.4회/초 (710~830ms) — 긴 리치
   //   · 지팡이     1.3~1.5회/초 (670~770ms) — 마법 궤적
   //   · 둔기/망치  0.95~1.1회/초 (910~1050ms) — 묵직한 타격
   //   · 대검       0.80~0.95회/초 (1050~1250ms) — 넓은 범위·압도적 한 방 (kubejs:warrior_sword)
   var ATTACK_CLASS_BANDS = {
-    dagger: [2.0, 2.4],
+    dagger: [2.0, 2.5],
     sword: [1.5, 1.7],
     spear: [1.2, 1.4],
     staff: [1.3, 1.5],
