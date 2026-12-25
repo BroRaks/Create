@@ -9,7 +9,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
-/** 5종 × 5종류(ambient · hurt · death · step · attack) = 25개 전용 사운드 이벤트. */
+/** 3종 × 5종류(ambient · hurt · death · step · attack) = 15개 전용 사운드 이벤트. (숲 곰·멧돼지는 2026-12-26 Naturalist로 교체되어 제거) */
 public final class ModSounds {
     private ModSounds() {}
 
@@ -27,17 +27,7 @@ public final class ModSounds {
     public static final DeferredHolder<SoundEvent, SoundEvent> RED_STEP = sound("red_sporeling.step");
     public static final DeferredHolder<SoundEvent, SoundEvent> RED_ATTACK = sound("red_sporeling.attack");
 
-    public static final DeferredHolder<SoundEvent, SoundEvent> BEAR_AMBIENT = sound("forest_bear.ambient");
-    public static final DeferredHolder<SoundEvent, SoundEvent> BEAR_HURT = sound("forest_bear.hurt");
-    public static final DeferredHolder<SoundEvent, SoundEvent> BEAR_DEATH = sound("forest_bear.death");
-    public static final DeferredHolder<SoundEvent, SoundEvent> BEAR_STEP = sound("forest_bear.step");
-    public static final DeferredHolder<SoundEvent, SoundEvent> BEAR_ATTACK = sound("forest_bear.attack");
 
-    public static final DeferredHolder<SoundEvent, SoundEvent> BOAR_AMBIENT = sound("forest_boar.ambient");
-    public static final DeferredHolder<SoundEvent, SoundEvent> BOAR_HURT = sound("forest_boar.hurt");
-    public static final DeferredHolder<SoundEvent, SoundEvent> BOAR_DEATH = sound("forest_boar.death");
-    public static final DeferredHolder<SoundEvent, SoundEvent> BOAR_STEP = sound("forest_boar.step");
-    public static final DeferredHolder<SoundEvent, SoundEvent> BOAR_ATTACK = sound("forest_boar.attack");
 
     public static final DeferredHolder<SoundEvent, SoundEvent> LORD_AMBIENT = sound("spore_lord.ambient");
     public static final DeferredHolder<SoundEvent, SoundEvent> LORD_HURT = sound("spore_lord.hurt");

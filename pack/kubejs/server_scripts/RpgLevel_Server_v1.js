@@ -681,7 +681,7 @@
   // raks_mobs 5종(전용 모드 몹 · GeckoLib) + 바닐라 베이스 몹 구분
   //   갈색 포자쟁이 = raks_mobs:brown_sporeling (우호 · 경험치 ×0.6)
   //   붉은 포자쟁이 = raks_mobs:red_sporeling (rrpg_meadow_red_sporeling 태그 · hostile)
-  //   숲 곰 = raks_mobs:forest_bear · 숲 멧돼지 = raks_mobs:forest_boar (rrpg_zone_spawn)
+  //   숲 곰 = naturalist:bear · 숲 멧돼지 = naturalist:boar (rrpg_zone_spawn)
   //   균사체 포자 군주 = raks_mobs:spore_lord (rrpg_boss · 스크립트 보스)
   function customNameOf(ent) {
     try {
@@ -696,7 +696,7 @@
     return customNameOf(ent).indexOf('갈색 포자쟁이') >= 0
   }
   // 레벨 대상인가 — 적대 몹 전부 + 갈색 포자쟁이(우호적이지만 사냥 대상)
-  //   + 우리 구역 스포너가 띄운 몹(rrpg_zone_spawn) — 숲 곰(raks_mobs:forest_bear)·숲 멧돼지(raks_mobs:forest_boar)
+  //   + 우리 구역 스포너가 띄운 몹(rrpg_zone_spawn) — 숲 곰(naturalist:bear)·숲 멧돼지(naturalist:boar)
   //     같은 중립 몹이어도 포함한다 (길들인 개체는 위 isOwned 에서 먼저 제외).
   function isLevelTarget(ent) {
     if (!isMob(ent)) return false

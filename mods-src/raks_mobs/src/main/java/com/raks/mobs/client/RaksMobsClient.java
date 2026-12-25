@@ -36,8 +36,6 @@ public final class RaksMobsClient {
     public static void onRegisterRenderers(EntityRenderersEvent.RegisterRenderers event) {
         register(event, RaksMobs.BROWN_SPORELING.get(), "brown_sporeling");
         register(event, RaksMobs.RED_SPORELING.get(), "red_sporeling");
-        register(event, RaksMobs.FOREST_BEAR.get(), "forest_bear");
-        register(event, RaksMobs.FOREST_BOAR.get(), "forest_boar");
         register(event, RaksMobs.SPORE_LORD.get(), "spore_lord");
         // 2026-12-24 검은숲(3구역) 신규 2종 — 해골 전사 · 숲의 수호자 (형락님 .bbmodel 변환)
         register(event, RaksMobs.SKELETON_WARRIOR.get(), "skeleton_warrior");

@@ -1,8 +1,6 @@
 package com.raks.mobs;
 
 import com.raks.mobs.entity.BrownSporeling;
-import com.raks.mobs.entity.ForestBear;
-import com.raks.mobs.entity.ForestBoar;
 import com.raks.mobs.entity.ForestGuardian;
 import com.raks.mobs.entity.RedSporeling;
 import com.raks.mobs.entity.SkeletonWarrior;
@@ -33,8 +31,6 @@ import java.lang.reflect.Field;
  *
  *   raks_mobs:brown_sporeling  갈색 포자쟁이 (소형 · 중립/반격)
  *   raks_mobs:red_sporeling    붉은 포자쟁이 (중형 독버섯 · 선공)
- *   raks_mobs:forest_bear      숲 곰 (대형 야수 · 중립/반격)
- *   raks_mobs:forest_boar      숲 멧돼지 (돌진형 야수 · 선공)
  *   raks_mobs:spore_lord       균사체 포자 군주 (거대 독버섯 보스 · Player 전용 타겟 · MAX_HEALTH 16000)
  *   raks_mobs:town_npc         모험가 마을 자체 NPC 6인방 (무적 · 고정 · 역할별 모델)
  *   raks_mobs:training_dummy   훈련용 나무 허수아비 (무적 고정 표적 · 피격 시 damaged 애니 · Credit: BlockverseStudio)
@@ -65,24 +61,6 @@ public class RaksMobs {
                     .sized(0.9F, 1.45F)
                     .clientTrackingRange(8)
                     .build("raks_mobs:red_sporeling"));
-
-    /** 건장한 숲 곰 v3 (3.00블록 · 폭 26px=1.625블록 · 목 제거 직결) — 히트박스 2.0 × 3.0 · 시선 2.4 */
-    public static final DeferredHolder<EntityType<?>, EntityType<ForestBear>> FOREST_BEAR =
-            ENTITY_TYPES.register("forest_bear", () -> EntityType.Builder
-                    .of(ForestBear::new, MobCategory.MONSTER)
-                    .sized(2.0F, 3.0F)
-                    .eyeHeight(2.4F)
-                    .clientTrackingRange(10)
-                    .build("raks_mobs:forest_bear"));
-
-    /** 건장한 숲 멧돼지 v3 (2.00블록 · 목 제거 직결) — 히트박스 1.6 × 2.0 · 시선 1.45 */
-    public static final DeferredHolder<EntityType<?>, EntityType<ForestBoar>> FOREST_BOAR =
-            ENTITY_TYPES.register("forest_boar", () -> EntityType.Builder
-                    .of(ForestBoar::new, MobCategory.MONSTER)
-                    .sized(1.6F, 2.0F)
-                    .eyeHeight(1.45F)
-                    .clientTrackingRange(10)
-                    .build("raks_mobs:forest_boar"));
 
     public static final DeferredHolder<EntityType<?>, EntityType<SporeLord>> SPORE_LORD =
             ENTITY_TYPES.register("spore_lord", () -> EntityType.Builder
@@ -193,8 +171,6 @@ public class RaksMobs {
     private static void onAttributeCreation(EntityAttributeCreationEvent event) {
         event.put(BROWN_SPORELING.get(), BrownSporeling.createAttributes().build());
         event.put(RED_SPORELING.get(), RedSporeling.createAttributes().build());
-        event.put(FOREST_BEAR.get(), ForestBear.createAttributes().build());
-        event.put(FOREST_BOAR.get(), ForestBoar.createAttributes().build());
         event.put(SPORE_LORD.get(), SporeLord.createAttributes().build());
         event.put(TOWN_NPC.get(), TownNpc.createAttributes().build());
         event.put(TRAINING_DUMMY.get(), TrainingDummy.createAttributes().build());

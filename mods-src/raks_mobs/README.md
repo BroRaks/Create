@@ -1,4 +1,4 @@
-# raks_mobs 1.0.0 — RRPG 전용 독자 몹 5종 + 마을 NPC + 훈련 허수아비 (NeoForge 1.21.1 + GeckoLib 4.9.6)
+# raks_mobs 1.0.0 — RRPG 전용 독자 몹 (숲 곰·멧돼지는 2026-12-26 Naturalist로 교체되어 제거) + 마을 NPC + 훈련 허수아비 (NeoForge 1.21.1 + GeckoLib 4.9.6)
 
 > **Credit: BlockverseStudio (Free release, non-commercial modification allowed)**
 > `red_sporeling` · `brown_sporeling` · `training_dummy` 의 모델·텍스처·애니메이션은
@@ -9,8 +9,6 @@
 |---|---|---|---|
 | `raks_mobs:brown_sporeling` | 갈색 포자쟁이 | 0.65 × 0.95 | 소형 포자 근접 몹 · 중립/반격(맞으면 때린 상대만 반격) |
 | `raks_mobs:red_sporeling` | 붉은 포자쟁이 | 0.90 × 1.45 | 중형 독버섯 몹 · 플레이어 선공 + 독 부여 |
-| `raks_mobs:forest_bear` | 숲 곰 | 2.00 × 3.00 | 대형 야수 · 중립(맞으면 반격) · v3 저폴리(3.00블록 · 폭 26px=1.625블록 · 목 제거 직결) · eyeHeight 2.40 |
-| `raks_mobs:forest_boar` | 숲 멧돼지 | 1.60 × 2.00 | 돌진형 야수 · 선공 (`BoarChargeGoal`) · v3 저폴리(2.00블록 · 목 제거 직결) · eyeHeight 1.45 |
 | `raks_mobs:spore_lord` | 균사체 포자 군주 | 3.50 × 5.80 | 거대 보스 · `Player.class` 전용 타겟 · MAX_HEALTH 16,000 · 넉백 완전 면역 · 「균사체 공포 기사왕」 |
 
 | `raks_mobs:town_npc` | 모험가 마을 주민 | 0.62 × 1.95 | 마을 NPC 6인방(역할별 모델) · 무적·고정 |

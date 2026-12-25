@@ -324,7 +324,7 @@ public class ForestGuardian extends RakMob {
 
     @Override
     protected SoundEvent stepSound() {
-        return ModSounds.BEAR_STEP.get();
+        return ModSounds.LORD_STEP.get();
     }
 
     @Override

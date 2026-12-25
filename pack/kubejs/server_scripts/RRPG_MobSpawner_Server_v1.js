@@ -12,13 +12,13 @@
 //   · 각 구역에 플레이어가 있을 때만, 그 플레이어 주변 20~42블록 링에서 자리를 골라
 //     그 구역 레벨/테마에 맞는 몹 1마리를 소환한다(2초에 1마리 시도).
 //   · 구역별 테마 · 바닥 · 몹 (2026-12-23 바닐라 베이스 자체 몹 전환 — 몬스터 모드 22종 제거)
-//       2구역 숲(Lv.5~9)          — moss_block   · 숲 좀비/숲 해골/숲 거미/숲 독거미 + 숲 늑대 · 숲 여우 · 숲 곰(raks_mobs) · 숲 멧돼지(raks_mobs)
+//       2구역 숲(Lv.5~9)          — moss_block   · 숲 좀비/숲 해골/숲 거미/숲 독거미 + 숲 늑대 · 숲 여우 · 숲 곰(Naturalist) · 숲 멧돼지(Naturalist)
 //       3구역 어두운 숲(검은숲 · Lv.10~14) — podzol · 해골 전사(raks_mobs) · 숲의 수호자(raks_mobs) + 숲 곰 · 숲 멧돼지 · 갈색 포자쟁이 · 붉은 포자쟁이
 //       4구역 늪지(Lv.15~20)      — mycelium     · 늪지 좀비/늪지 해골(bogged)/늪지 익사자/늪지 마녀/늪지 슬라임/늪지 거미/늪지 독거미
 //     ※ 모든 몹은 /summon + rrpg_zone_spawn 태그다. 바닐라 베이스 몹은 CustomName 한글 이름,
 //       raks_mobs 전용 모드 몹은 언어 파일 이름(엔티티 이름)을 그대로 쓴다 — 바닐라 흰 이름표 없음.
-//       숲 곰 = raks_mobs:forest_bear (전용 모드 몹 · GeckoLib 3D · 중립/반격)
-//       숲 멧돼지 = raks_mobs:forest_boar (전용 모드 몹 · GeckoLib 3D · 돌진형 선공)
+//       숲 곰 = naturalist:bear (Naturalist · 중립/반격)
+//       숲 멧돼지 = naturalist:boar (Naturalist · 선공)
 //       두 종 모두 rrpg_zone_spawn 태그로 RpgLevel 이 구역 레벨·이름표·스케일·경험치를 붙인다.
 //
 // ── RRPG 차원 자연 스폰 전역 차단 (2026-12-24 · 여기 한 곳에서) ──────────────
@@ -128,8 +128,8 @@
       zone: 2, name: '숲', ground: 'minecraft:moss_block',
       cap: 30, nearCap: 12, nearR: 48, ringMin: 20, ringMax: 42, separation: 12,
       mobs: [
-        { id: 'raks_mobs:forest_bear', name: '숲 곰', w: 30 },
-        { id: 'raks_mobs:forest_boar', name: '숲 멧돼지', w: 30 },
+        { id: 'naturalist:bear', name: '숲 곰', w: 30 },
+        { id: 'naturalist:boar', name: '숲 멧돼지', w: 30 },
         { id: 'raks_mobs:brown_sporeling', name: '갈색 포자쟁이', w: 20 },
         { id: 'raks_mobs:red_sporeling', name: '붉은 포자쟁이', w: 20 }
       ]
@@ -140,8 +140,8 @@
       mobs: [
         { id: 'raks_mobs:skeleton_warrior', name: '해골 전사', w: 22 },
         { id: 'raks_mobs:forest_guardian', name: '숲의 수호자', w: 14 },
-        { id: 'raks_mobs:forest_bear', name: '숲 곰', w: 14 },
-        { id: 'raks_mobs:forest_boar', name: '숲 멧돼지', w: 14 },
+        { id: 'naturalist:bear', name: '숲 곰', w: 14 },
+        { id: 'naturalist:boar', name: '숲 멧돼지', w: 14 },
         { id: 'raks_mobs:brown_sporeling', name: '갈색 포자쟁이', w: 18 },
         { id: 'raks_mobs:red_sporeling', name: '붉은 포자쟁이', w: 18 }
       ]
@@ -271,11 +271,19 @@
     var id = entityTypeIdOf(ent)
     return id.indexOf('raks_mobs:') === 0
   }
+  // 2026-12-26 자체 숲 곰·멧돼지(raks_mobs) 제거 → Naturalist 곰·멧돼지로 교체.
+  //   모험 차원에서는 우리 스포너 태그(rrpg_zone_spawn)가 붙은 개체만 허용한다(자연 스폰 개체는 차단·정리).
+  function isNaturalistZoneMob(ent) {
+    var id = entityTypeIdOf(ent)
+    if (id !== 'naturalist:bear' && id !== 'naturalist:boar') return false
+    return hasTag(ent, TAG_SPAWN)
+  }
   function isAllowedRrpgEntity(ent) {
     if (!ent) return true
     if (isPlayerLike(ent)) return true
     if (!isMobClass(ent)) return true
     if (isRaksMob(ent)) return true
+    if (isNaturalistZoneMob(ent)) return true
     if (hasTag(ent, 'rrpg_dummy')) return true
     var k
     for (k in KEEP_BOSS_TAGS) { if (KEEP_BOSS_TAGS.hasOwnProperty(k) && hasTag(ent, k)) return true }

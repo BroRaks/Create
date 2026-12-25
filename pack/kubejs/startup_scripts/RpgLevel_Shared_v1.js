@@ -374,8 +374,8 @@ global.RpgLevel = (function () {
   var MOB_ROLES = {
     'raks_mobs:brown_sporeling': { hp: 0.94, atk: 0.88 },
     'raks_mobs:red_sporeling': { hp: 1.10, atk: 1.00 },
-    'raks_mobs:forest_boar': { hp: 1.28, atk: 1.15 },
-    'raks_mobs:forest_bear': { hp: 1.50, atk: 1.25 }
+    'naturalist:boar': { hp: 1.28, atk: 1.15 },
+    'naturalist:bear': { hp: 1.50, atk: 1.25 }
   }
   function mobRoleOf(typeId) {
     var r = MOB_ROLES[String(typeId || '')]
