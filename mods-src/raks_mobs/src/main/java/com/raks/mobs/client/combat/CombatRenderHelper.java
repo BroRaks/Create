@@ -318,7 +318,7 @@ public final class CombatRenderHelper {
             wind.armR(-1.25F, -0.65F, 0.30F); wind.armL(-1.15F, 0.15F, -0.25F);
             wind.bodyY = -0.50F; wind.bodyX = 0.60F; wind.headX = -0.30F;
             wind.rLegX = 0.30F; wind.rLegZ = 0.34F; wind.lLegX = -0.42F; wind.lLegZ = -0.34F;
-            strike.armR(0.50F, 0.95F, 0.68F); strike.armL(0.50F, -0.95F, -0.68F);
+            strike.armR(0.78F, 0.82F, 0.70F); strike.armL(0.78F, -0.82F, -0.70F);
             strike.bodyY = 0.55F; strike.bodyX = 0.72F; strike.headX = -0.36F;
             strike.rLegX = 0.34F; strike.rLegZ = 0.44F; strike.lLegX = -0.48F; strike.lLegZ = -0.44F;
         }
@@ -704,18 +704,24 @@ public final class CombatRenderHelper {
                 pose.translate(arm == HumanoidArm.LEFT ? -0.0625F : 0.0625F, 0.125F, -0.625F);
                 applyHandTransform(pose, style, itemStyle, arm, a, now,
                         (pm instanceof PlayerModel<?>) ? (PlayerModel<?>) pm : null, player, itemIdOf(stack));
-                // 3인칭 실시간 「검선」 궤적 샘플 — 스윙 중에만. (포즈는 이미 카메라 상대 월드 좌표)
+                // 3인칭 실시간 「검선」 궤적 샘플 — 스윙·스킬 모션 중에만(대기 중 0%). (포즈는 이미 카메라 상대 월드 좌표)
                 try {
-                    if (a != null && a.swingDurNs > 0L) {
-                        long el = now - a.swingStartNs;
-                        if (el >= 0L && el < a.swingDurNs) {
-                            int wk = FirstPersonSwingRenderer.weaponClass(style, itemIdOf(stack));
-                            if (wk >= 0) {
-                                boolean leftHand = arm == HumanoidArm.LEFT;
-                                WeaponTrail.sampleFromPose(Minecraft.getInstance(), pose, stack, ctx, leftHand, wk,
-                                        player.getId() * 2 + (leftHand ? 1 : 0));
-                            }
+                    boolean sampling = false;
+                    int wk = FirstPersonSwingRenderer.weaponClass(style, itemIdOf(stack));
+                    if (a != null && wk >= 0) {
+                        if (a.skillDurNs > 0L) {
+                            long els = now - a.skillStartNs;
+                            if (els >= 0L && els < a.skillDurNs) sampling = true;
                         }
+                        if (!sampling && a.swingDurNs > 0L) {
+                            long el = now - a.swingStartNs;
+                            if (el >= 0L && el < a.swingDurNs) sampling = true;
+                        }
+                    }
+                    if (sampling) {
+                        boolean leftHand = arm == HumanoidArm.LEFT;
+                        WeaponTrail.sampleFromPose(Minecraft.getInstance(), pose, stack, ctx, leftHand, wk,
+                                player.getId() * 2 + (leftHand ? 1 : 0));
                     }
                 } catch (Throwable ignored) {}
                 iihr.renderItem(player, stack, ctx, arm == HumanoidArm.LEFT, pose, buffer, light);
@@ -913,23 +919,23 @@ public final class CombatRenderHelper {
             case CombatStyle.GREATSWORD:
                 if (twoH) {
                     if (stage == 0) {            // 1타: 왼쪽 대각 상단 → 오른쪽 하단
-                        lat = 0.56F; up = 0.56F; fwd = 0.61F;
-                        if (kind == 1) { lat = -0.56F; up = -0.50F; fwd = 0.66F; }
+                        lat = 0.66F; up = 0.56F; fwd = 0.50F;
+                        if (kind == 1) { lat = -0.66F; up = -0.50F; fwd = 0.56F; }
                     } else {                     // 2타: 오른쪽 대각 상단 → 왼쪽 하단 (X자 교차)
-                        lat = -0.56F; up = 0.56F; fwd = 0.61F;
-                        if (kind == 1) { lat = 0.56F; up = -0.50F; fwd = 0.66F; }
+                        lat = -0.66F; up = 0.56F; fwd = 0.50F;
+                        if (kind == 1) { lat = 0.66F; up = -0.50F; fwd = 0.56F; }
                     }
                 } else {
                     // 한손검 3타 — 1타 오른→왼 가로 · 2타 왼→오른 가로 · 3타 위→아래
                     if (stage == 1) {
-                        lat = 0.60F; up = 0.26F; fwd = 0.76F;
-                        if (kind == 1) { lat = -0.64F; up = 0.10F; fwd = 0.76F; }
+                        lat = 0.74F; up = 0.28F; fwd = 0.62F;
+                        if (kind == 1) { lat = -0.76F; up = 0.08F; fwd = 0.64F; }
                     } else if (stage == 2) {
-                        lat = 0.02F; up = 0.82F; fwd = 0.57F;
+                        lat = 0.02F; up = 0.86F; fwd = 0.50F;
                         if (kind == 1) { lat = 0.02F; up = -0.56F; fwd = 0.83F; }
                     } else {
-                        lat = -0.62F; up = 0.26F; fwd = 0.74F;
-                        if (kind == 1) { lat = 0.64F; up = 0.10F; fwd = 0.76F; }
+                        lat = -0.75F; up = 0.28F; fwd = 0.60F;
+                        if (kind == 1) { lat = 0.76F; up = 0.08F; fwd = 0.64F; }
                     }
                 }
                 break;
@@ -997,14 +1003,14 @@ public final class CombatRenderHelper {
                 break;
             default:                         // 한손검(검방·부적검 포함) 3타
                 if (stage == 1) {            // 2타: 왼쪽 → 오른쪽 가로 베기
-                    lat = 0.60F; up = 0.26F; fwd = 0.76F;
-                    if (kind == 1) { lat = -0.64F; up = 0.10F; fwd = 0.76F; }
+                    lat = 0.74F; up = 0.28F; fwd = 0.62F;
+                    if (kind == 1) { lat = -0.76F; up = 0.08F; fwd = 0.64F; }
                 } else if (stage == 2) {     // 3타: 위 → 아래 내려치기
-                    lat = 0.02F; up = 0.82F; fwd = 0.57F;
+                    lat = 0.02F; up = 0.86F; fwd = 0.50F;
                     if (kind == 1) { lat = 0.02F; up = -0.56F; fwd = 0.83F; }
                 } else {                     // 1타: 오른쪽 → 왼쪽 가로 베기
-                    lat = -0.62F; up = 0.26F; fwd = 0.74F;
-                    if (kind == 1) { lat = 0.64F; up = 0.10F; fwd = 0.76F; }
+                    lat = -0.75F; up = 0.28F; fwd = 0.60F;
+                    if (kind == 1) { lat = 0.76F; up = 0.08F; fwd = 0.64F; }
                 }
                 break;
         }
