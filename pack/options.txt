@@ -294,3 +294,5 @@ modelPart_left_pants_leg:true
 modelPart_right_pants_leg:true
 modelPart_hat:true
 key_keybinds.combat_roll.roll:key.keyboard.left.alt
+key_key.armourers_workshop.open-wardrobe:key.keyboard.unknown
+key_key.armourers_workshop.undo:key.keyboard.unknown
