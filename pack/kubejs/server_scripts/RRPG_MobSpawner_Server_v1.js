@@ -20,9 +20,9 @@
 //       숲 멧돼지 = naturalist:boar (Naturalist 기본은 중립 — 플레이어를 피하고 맞으면 반격, 체력 절반 아래면 도망)
 //       → 2026-12-26 형락님: 모험 차원 구역 스폰 곰·멧돼지는 둘 다 선공 (aggroNaturalistZoneMobs · 0.5초마다
 //         20블록 안 가장 가까운 플레이어를 분노 대상+타깃으로 지정. 생활 월드 자연 개체는 모드 기본 중립 유지)
-//       → 2026-12-26 형락님: "모든 선공몹은 20블록이야" — 모험 차원 필드 선공 몹 전부
-//         (숲 곰·숲 멧돼지·붉은 포자쟁이·해골 전사·숲의 수호자) 인식/추적 범위(follow_range) 20 고정.
-//         소환 NBT + 0.5초 주기 속성 강제로 기존 개체까지 맞춘다. 갈색 포자쟁이는 반격형이라 제외(추적 24 유지),
+//       → 2026-12-26 형락님: "모든 선공몹은 20블록이야" + "중립도 20블록" — 모험 차원 필드 몹 전부
+//         (숲 곰·숲 멧돼지·붉은 포자쟁이·해골 전사·숲의 수호자 + 중립 갈색 포자쟁이)
+//         인식/추적 범위(follow_range) 20 고정. 소환 NBT + 0.5초 주기 속성 강제로 기존 개체까지 맞춘다.
 //         보스(균사체 포자 군주 64·삼두 흑요석 드래곤 96)는 아레나 전용이라 제외, 생활 월드 무관.
 //       스탯은 RpgLevel 절대 목표(구역 레벨 × 역할 배율)라 초원 포자쟁이(Lv.1~4)보다 기본적으로 강하다:
 //         숲 Lv.5 곰 체력 37.5·공격 6.6 / 멧돼지 32.0·6.0  vs  초원 최고 Lv.4 붉은 포자쟁이 24.6·4.7
@@ -150,13 +150,13 @@
       ]
     }
   }
-  // 필드 선공 몹 인식/추적 범위 — 전부 20블록 (2026-12-26 형락님)
+  // 필드 몹 인식/추적 범위 — 선공·중립 전부 20블록 (2026-12-26 형락님: "모든 선공몹은 20블록이야" + "중립도 20블록")
   //   숲 곰·숲 멧돼지(선공화) · 붉은 포자쟁이(선공) · 해골 전사·숲의 수호자(선공, 현재 스폰 없음)
-  //   갈색 포자쟁이는 맞으면 반격하는 중립이라 제외, 보스 2종은 아레나 전용이라 제외한다.
-  var HOSTILE_FOLLOW_RANGE = 20
-  var HOSTILE_IDS = {
+  //   갈색 포자쟁이(맞으면 반격하는 중립, 추적 24→20) · 보스 2종은 아레나 전용이라 제외한다.
+  var FIELD_FOLLOW_RANGE = 20
+  var FIELD_IDS = {
     'naturalist:bear': 1, 'naturalist:boar': 1,
-    'raks_mobs:red_sporeling': 1,
+    'raks_mobs:brown_sporeling': 1, 'raks_mobs:red_sporeling': 1,
     'raks_mobs:skeleton_warrior': 1, 'raks_mobs:forest_guardian': 1
   }
   // 가중치 뽑기 — w 없으면 1
@@ -583,8 +583,8 @@
     var tagZone = TAG_PREFIX + zone
     var nbt = '{Tags:["' + TAG_SPAWN + '","' + tagZone + '"]'
     if (mob.nbt) nbt += ',' + mob.nbt
-    // 선공 몹은 소환 시점부터 인식/추적 20블록 (기존 개체는 aggro 주기 강제가 맞춘다)
-    if (HOSTILE_IDS[mob.id]) nbt += ',attributes:[{id:"minecraft:generic.follow_range",base:' + HOSTILE_FOLLOW_RANGE + 'd}]'
+    // 필드 몹(선공·중립)은 소환 시점부터 인식/추적 20블록 (기존 개체는 aggro 주기 강제가 맞춘다)
+    if (FIELD_IDS[mob.id]) nbt += ',attributes:[{id:"minecraft:generic.follow_range",base:' + FIELD_FOLLOW_RANGE + 'd}]'
     // raks_mobs 전용 모드 몹은 CustomName 을 붙이지 않는다(언어 파일 이름 · 바닐라 흰 이름표 0%)
     if (mob.name && String(mob.id).indexOf('raks_mobs:') !== 0) nbt += ',CustomName:\'{"text":"' + mob.name + '"}\''
     nbt += ',CustomNameVisible:0b}'
@@ -744,21 +744,21 @@
   //   분노 상태를 같이 걸어야 두 종의 근접 공격 목표(canUse 의 isAggro 검사)가 켜지고,
   //   멧돼지 도망 목표의 분노 해제도 다음 주기에 다시 덮인다.
   //   생활 월드 자연 개체·길들인 개체·새끼·안전지대 안 플레이어는 건드리지 않는다.
-  //   같은 스캔에서 필드 선공 몹 전부(HOSTILE_IDS)의 follow_range 를 20으로 강제한다 —
-  //   붉은 포자쟁이(기본 32)·해골 전사(32)·숲의 수호자(36)·곰/멧돼지 모드 기본값까지 기존 개체 포함.
-  var AGGRO_RANGE = HOSTILE_FOLLOW_RANGE
+  //   같은 스캔에서 필드 몹 전부(FIELD_IDS, 중립 갈색 포자쟁이 포함)의 follow_range 를 20으로 강제한다 —
+  //   갈색 포자쟁이(24)·붉은 포자쟁이(기본 32)·해골 전사(32)·숲의 수호자(36)·곰/멧돼지 모드 기본값까지 기존 개체 포함.
+  var AGGRO_RANGE = FIELD_FOLLOW_RANGE
   var AGGRO_INTERVAL_TICKS = 10   // 0.5초마다
   var AttributesCls = null
   try { AttributesCls = Java.loadClass('net.minecraft.world.entity.ai.attributes.Attributes') } catch (eAttrCls) { AttributesCls = null }
-  function enforceHostileFollowRange(ent) {
+  function enforceFieldFollowRange(ent) {
     if (!ent || !AttributesCls || !AttributesCls.FOLLOW_RANGE) return
     try {
       var inst = ent.getAttribute(AttributesCls.FOLLOW_RANGE)
       if (!inst || typeof inst.setBaseValue !== 'function') return
       var cur = NaN
       try { if (typeof inst.getBaseValue === 'function') cur = Number(inst.getBaseValue()) } catch (eCur) {}
-      if (!isFinite(cur) || Math.abs(cur - HOSTILE_FOLLOW_RANGE) > 0.001) inst.setBaseValue(HOSTILE_FOLLOW_RANGE)
-    } catch (eFollow) { warnOnce('hostileFollowRange', eFollow) }
+      if (!isFinite(cur) || Math.abs(cur - FIELD_FOLLOW_RANGE) > 0.001) inst.setBaseValue(FIELD_FOLLOW_RANGE)
+    } catch (eFollow) { warnOnce('fieldFollowRange', eFollow) }
   }
   function isCreativePlayer(p) {
     try { if (typeof p.isCreative === 'function' && p.isCreative()) return true } catch (e1) {}
@@ -778,10 +778,10 @@
       var ent = all[i]
       if (!ent || !isAlive(ent)) continue
       var id = entityTypeIdOf(ent)
-      if (!HOSTILE_IDS[id]) continue
+      if (!FIELD_IDS[id]) continue
       if (isTamed(ent)) continue
-      // 선공 몹 전부 인식/추적 20블록 강제 (플레이어 유무와 무관, 기존 개체 포함)
-      enforceHostileFollowRange(ent)
+      // 필드 몹 전부(선공·중립) 인식/추적 20블록 강제 (플레이어 유무와 무관, 기존 개체 포함)
+      enforceFieldFollowRange(ent)
       // 곰·멧돼지 선공 타깃 지정은 구역 스폰 개체만 (붉은 포자쟁이 등은 자체 선공 AI + follow_range 로 충분)
       if (id !== 'naturalist:bear' && id !== 'naturalist:boar') continue
       if (!hasTag(ent, TAG_SPAWN)) continue

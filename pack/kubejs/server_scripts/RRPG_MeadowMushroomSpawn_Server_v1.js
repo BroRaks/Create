@@ -29,9 +29,9 @@
 //   · CustomName 을 붙이지 않는다 — 언어 파일(ko_kr) 이름 "갈색 포자쟁이"/"붉은 포자쟁이" 를 그대로 쓰고
 //     바닐라 흰 이름표는 모드(RenderNameTagEvent DENY + shouldShowName false)에서 100% 차단.
 //     상단 RPG HUD 이름표(Lv.N 이름 + 얇은 체력바)만 그려진다.
-//   · 스탯은 초원 Lv.1~4에 맞게 소환 NBT 로 맞춘다: 갈색 체력 24 · 공격 3 · 방어 0 · 속도 0.2 · 추적 24,
+//   · 스탯은 초원 Lv.1~4에 맞게 소환 NBT 로 맞춘다: 갈색 체력 24 · 공격 3 · 방어 0 · 속도 0.2 · 추적 20,
 //     붉은 체력 18 · 공격 2 · 방어 0 · 속도 0.2 · 추적 20. (레벨·이름표·스케일은 RpgLevel_Server_v1.js)
-//     2026-12-26 형락님 "모든 선공몹은 20블록이야" — 붉은 포자쟁이 추적 32→20 (갈색은 반격형이라 24 유지)
+//     2026-12-26 형락님 "모든 선공몹은 20블록이야" + "중립도 20블록" — 붉은 포자쟁이 추적 32→20, 갈색(중립) 추적 24→20
 //   · 자연 스폰 차단은 그대로다 — 이 스크립트는 /summon(COMMAND 사유)으로만 소환한다.
 //
 // ── 로그 ────────────────────────────────────────────────────────
@@ -329,7 +329,7 @@
       '{id:"minecraft:generic.attack_damage",base:3d},' +
       '{id:"minecraft:generic.armor",base:0d},' +
       '{id:"minecraft:generic.movement_speed",base:0.2d},' +
-      '{id:"minecraft:generic.follow_range",base:24d}' +
+      '{id:"minecraft:generic.follow_range",base:20d}' +
       ']}'
   }
 
