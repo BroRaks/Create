@@ -5,7 +5,9 @@
 [ingame]
     # 락온 대상 표시 끄기
     show_target_indicator = false
-    # Epic Fight 체력바 표시 안 함 (NONE)
+    # Epic Fight 체력바 표시 안 함 (NONE) — 자체 이름표/체력 표시로 대체.
+    # 이 파일은 config/*-client.toml 보존 패턴이라 기존 유저 파일은 덮어쓰지 않으므로,
+    # 기존 유저에게는 RpgEpicMode_Client_v1.js 가 설정값+캐시 변수를 NONE 으로 강제한다.
     health_bar_show_option = "NONE"
     # 채광 블록 가이드(십자선/하이라이트) 끄기
     mine_block_guide_option = "NONE"
