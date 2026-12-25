@@ -4,7 +4,7 @@
 //   · 기존 CataclysmJeiHide_Client_v1.js 와 같은 방식 —
 //       RecipeViewerEvents.removeEntries("item", ...) 에 KubeJS 재료 필터 "@ns" 와 RegEx "/^ns:/" 를 둘 다 건다.
 //   · 대상 네임스페이스 (실제 jar mods.toml modId · 아이템 모델 네임스페이스 전수 확인):
-//       epicfight (Epic Fight 21.18.0) · wom (Weapons of Miracles 2.0.178) ·
+//       epicfight (Epic Fight 21.18.0) · wom (Weapons of Miracles 2.0.178) · womplus (WoM Expansion 21.17-1.1.0 · 아이템 없음 — 안전망) ·
 //       sword_soaring (Sword Soaring 21.14.2.5) · invincible (Invincible Lib 21.15.8.2) ·
 //       fdlib (FDLib 1.0.9) · cinematiccataclysm (Cinematic Cataclysm 1.0.1 · 아이템 없음 — 안전망)
 //   · 모드 jar·아이템 자체는 건드리지 않는다 — JEI 목록/검색에서만 숨긴다.
@@ -16,7 +16,7 @@
     console.info(TAG + "RecipeViewerEvents 없음 — 건너뜀")
     return
   }
-  var NAMESPACES = ["epicfight", "wom", "sword_soaring", "invincible", "fdlib", "cinematiccataclysm"]
+  var NAMESPACES = ["epicfight", "wom", "womplus", "sword_soaring", "invincible", "fdlib", "cinematiccataclysm"]
   var FILTERS = []
   var i = 0
   for (i = 0; i < NAMESPACES.length; i++) {
