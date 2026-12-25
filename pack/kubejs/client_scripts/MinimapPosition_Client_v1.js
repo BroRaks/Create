@@ -19,7 +19,7 @@
 //      · 해석 주의: "단축키 X" 는 options.txt 에서 이미 X 로 잡혀 있던 미니맵 확대 키로 해석했다.
 (function () {
   var TAG = '[MinimapPosition] '
-  var MARKER_NAME = '.raks-minimap-pos-v1.txt'
+  var MARKER_NAME = '.raks-minimap-pos-v2.txt'
   var ENLARGE_NAME = 'gui.xaero_enlarge_map'
   var WANT_KEY = 'key.keyboard.x'
   var UNKNOWN = 'key.keyboard.unknown'
@@ -40,6 +40,7 @@
   try { KeyMappingCls = Java.loadClass('net.minecraft.client.KeyMapping') } catch (eK) { KeyMappingCls = null }
 
   var posDone = false
+  var posAppliedAt = -1 // 적용한 틱 — 이후 200틱 동안 되돌려지는지 재확인한다
   var keyDone = false
   var enlargeMapping = null
   var tickN = 0
@@ -71,11 +72,18 @@
   }
 
   // 미니맵 위치를 우측 상단으로 한 번만 옮긴다. true = 이번 실행에서 더 볼 필요 없음
+  function inWorld() {
+    try { return !!(mc.level && mc.player) } catch (e) { return false }
+  }
   function applyPositionOnce() {
     if (posDone) return true
     var exists = markerExists()
-    if (exists === null) return false // 게임 폴더 준비 전 — 다음 틱에 다시
-    if (exists) { posDone = true; return true }
+    if (exists === null) return false
+    if (exists && posAppliedAt < 0) { posDone = true; return true }
+    // v2: 스크립트 로드 시점(타이틀)에 적용하면 Xaero 설정 로드가 뒤늦게 덮어써
+    // 좌측 상단으로 돌아가고 기록 파일 때문에 재시도도 안 됐다 (1.5.56 실측).
+    // 월드 입장 후에만 적용하고, 적용 뒤 200틱 동안 되돌려지면 다시 적용한다.
+    if (!inWorld()) return false
     if (!HudMod || !BuiltInHudModules) { posDone = true; return true } // 미니맵 모드 없음
 
     var inst = null
@@ -96,6 +104,7 @@
       transform.fromBottom = false
       transform.flippedHor = false
       transform.flippedVer = false
+      try { transform.fromOldSystem = false } catch (eFO) {}
       try { module.setTransform(transform) } catch (e3) {}
       var settings = null
       try { settings = inst.getSettings() } catch (e4) { settings = null }
@@ -105,6 +114,8 @@
       if (!errLogged) { errLogged = true; console.error(TAG + '미니맵 위치 적용 실패: ' + e6) }
       return false
     }
+    if (posAppliedAt < 0) posAppliedAt = tickN
+    if (tickN - posAppliedAt < 200) return false // 재확인 기간 — 되돌려지면 위에서 다시 적용
     if (createMarker()) { posDone = true; return true }
     return false
   }
@@ -171,7 +182,7 @@
     return out
   }
 
-  try { applyPositionOnce() } catch (eLoad) { console.error(TAG + '초기 위치 적용 실패: ' + eLoad) }
+  // 위치 적용은 월드 입장 후 틱에서만 한다 (로드 시점 적용은 Xaero 설정 로드에 덮인다)
   try { findEnlargeMapping() } catch (eLoad2) {}
 
   ClientEvents.tick(function (event) {

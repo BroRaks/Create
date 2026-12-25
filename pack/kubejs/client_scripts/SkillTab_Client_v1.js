@@ -18,7 +18,7 @@
 //       서버 RpgSkill.srv.applySkillBatch 가 skill_batch 원자 검증(스킬 · 0~5레벨 · 직업 · 트리 · 해금 · 총 SP)을 하고,
 //       하나라도 틀리면 0건 반영한다. 성공 결과(skilltab:batchresult)를 받아야 투자 레벨이 확정된다.
 //   · [스킬 초기화] → 확인 모달 → skilltab:reset. 스킬 초기화권 1장 소모 · 투자 SP 전액 환급 · 단축키 5칸 비움.
-//   · 저장 — 게임 폴더 kubejs/config/raks_skill_keys.json (슬롯 5칸 · 기본 전부 빈 칸).
+//   · 저장 — 게임 폴더 루트 raks_skill_keys.json (패치 삭제 대상 kubejs/ 밖) (슬롯 5칸 · 기본 전부 빈 칸).
 //   · 발동 — RRPG 차원(kubejs:rrpg)에서 지정 키를 누르면 skilltab:cast 로 서버에 요청해 스킬이 즉시 발동한다.
 //       채팅·GUI(어떤 Screen)가 열려 있거나 생활 월드에서는 요청하지 않는다.
 //
@@ -421,17 +421,14 @@
   }
 
   // ══════════════════════════════════════════════════════════════
-  // 5. 로컬 설정 파일 — 게임 폴더 kubejs/config/raks_skill_keys.json
+  // 5. 로컬 설정 파일 — 게임 폴더 루트 raks_skill_keys.json
+  //    v3 (2026-12-26): java.io/java.nio 는 KubeJS 클래스 필터가 막아 기존 저장/읽기가
+  //    전부 실패했고(등록·핫키가 재시작마다 사라짐), kubejs/ 안 파일은 패치 때 삭제된다.
+  //    commons-io FileUtils + 게임 폴더 루트로 옮기고, 옛 kubejs/config 파일이 있으면 읽어 온다.
   //    { "version": 1, "slots": [ 5칸 ] } — 기본 전부 빈 칸
   // ══════════════════════════════════════════════════════════════
-  var FileCls = null
-  try { FileCls = Java.loadClass('java.io.File') } catch (eF0) { FileCls = null }
-  var FilesCls = null
-  try { FilesCls = Java.loadClass('java.nio.file.Files') } catch (eF1) { FilesCls = null }
-  var PathsCls = null
-  try { PathsCls = Java.loadClass('java.nio.file.Paths') } catch (eF2) { PathsCls = null }
-  var CharsetsCls = null
-  try { CharsetsCls = Java.loadClass('java.nio.charset.StandardCharsets') } catch (eF3) { CharsetsCls = null }
+  var FileUtilsCls = null
+  try { FileUtilsCls = Java.loadClass('org.apache.commons.io.FileUtils') } catch (eFU) { FileUtilsCls = null }
 
   var slots = ST.defaultSlots()      // 전역 5칸 — 모든 트리 공용 단축키 슬롯
   var captureSlot = 0
@@ -481,27 +478,20 @@
     return i >= 0 ? String(slots[i].keyLabel || '') : ''
   }
 
-  function cfgPath() {
-    if (!FileCls) return ''
-    var base = null
-    try { base = mc.gameDirectory } catch (e0) { base = null }
-    if (!base) return ''
-    try {
-      var d1 = new FileCls(base, 'kubejs')
-      var d2 = new FileCls(d1, 'config')
-      var f = new FileCls(d2, ST.CFG_FILE)
-      return String(f.getPath())
-    } catch (e1) {}
-    return ''
-  }
-  function ensureCfgDir() {
-    if (!FileCls) return
+  function cfgFile() {
+    // 게임 폴더 루트 — 런처 패치 삭제 루트(mods/config/kubejs/resourcepacks/shaderpacks) 밖이라 유지된다
     try {
       var base = mc.gameDirectory
-      if (!base) return
-      var d = new FileCls(new FileCls(base, 'kubejs'), 'config')
-      if (d && typeof d.mkdirs === 'function' && typeof d.exists === 'function' && !d.exists()) d.mkdirs()
-    } catch (e) {}
+      if (!base) return null
+      return base.toPath().resolve(ST.CFG_FILE).toFile()
+    } catch (e) { return null }
+  }
+  function legacyCfgFile() {
+    try {
+      var base = mc.gameDirectory
+      if (!base) return null
+      return base.toPath().resolve('kubejs').resolve('config').resolve(ST.CFG_FILE).toFile()
+    } catch (e) { return null }
   }
   function escJson(s) {
     var t = String(s === undefined || s === null ? '' : s)
@@ -566,40 +556,36 @@
     cancelCapture()
     return true
   }
+  function readCfgFile(f) {
+    if (!f || !FileUtilsCls) return ''
+    try {
+      if (!f.exists()) return ''
+      return String(FileUtilsCls.readFileToString(f, 'UTF-8') || '')
+    } catch (e) { return '' }
+  }
   function loadCfg() {
     slots = ST.defaultSlots()
-    if (!FilesCls || !PathsCls) return false
-    var path = cfgPath()
-    if (!path) return false
-    try {
-      var p = PathsCls.get(path)
-      if (!FilesCls.exists(p)) return false
-      var text = ''
-      try { text = String(FilesCls.readString(p)) } catch (e1) { text = '' }
-      if (!text) return false
-      return applyCfgText(text)
-    } catch (e2) {}
-    return false
+    var text = readCfgFile(cfgFile())
+    if (!text) text = readCfgFile(legacyCfgFile()) // 옛 위치 마이그레이션
+    if (!text) return false
+    return applyCfgText(text)
   }
   function saveCfg() {
-    if (!FilesCls || !PathsCls) {
-      if (!cfgWarned) { cfgWarned = true; console.info(logTag + '파일 API 를 쓸 수 없어 단축키를 이번 실행에만 기억합니다.') }
+    var f = cfgFile()
+    if (!f || !FileUtilsCls) {
+      if (!cfgWarned) { cfgWarned = true; console.error(logTag + '스킬 등록 저장 불가 (FileUtils/게임 폴더 없음) — 이번 실행에만 기억합니다.') }
       return false
     }
-    var path = cfgPath()
-    if (!path) return false
-    ensureCfgDir()
-    var text = serializeCfg()
     try {
-      var p = PathsCls.get(path)
-      try { FilesCls.writeString(p, text); return true } catch (e1) {}
-      try { if (CharsetsCls) { FilesCls.writeString(p, text, CharsetsCls.UTF_8); return true } } catch (e2) {}
-    } catch (e3) {}
-    return false
+      FileUtilsCls.writeStringToFile(f, serializeCfg(), 'UTF-8', false)
+      return true
+    } catch (e) {
+      if (!cfgWarned) { cfgWarned = true; console.error(logTag + '스킬 등록 저장 실패: ' + e) }
+      return false
+    }
   }
   function initCfg() {
-    var p = cfgPath()
-    if (!FilesCls || !PathsCls || !p) return false
+    if (!FileUtilsCls || !cfgFile()) return false
     loadCfg()
     cfgLoaded = true
     return true
@@ -2536,7 +2522,7 @@
       cancelCapture: cancelCapture,
       save: saveCfg,
       load: loadCfg,
-      cfgPath: function () { return cfgPath() },
+      cfgPath: function () { var f = cfgFile(); return f ? String(f.getPath()) : '' },
       serialize: function () { return serializeCfg() },
       applyText: function (text) { return applyCfgText(text) },
       keyLabel: function (kt, code) { return ST.keyLabel(kt, code, '') },
