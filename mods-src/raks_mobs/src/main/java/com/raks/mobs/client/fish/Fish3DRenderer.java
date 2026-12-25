@@ -34,7 +34,7 @@ import software.bernie.geckolib.renderer.layer.AutoGlowingGeoLayer;
  *   ③ 우클릭 양손 번쩍 자랑(show_off · 6초)
  *        서버 FishShowHandler 가 시작 → FishShowClientState 에 표시.
  *        · 3인칭: PlayerModelMixin → FishShowPose (양팔 −190°·벌림 ±14°·머리 −12°·허리 −4°)
- *                 + renderShowOff() — 머리 위 1.90블록에 물고기를 "cm 비례 스케일"로 번쩍 들어 올려
+ *                 + renderShowOff() — 머리 위 2.20블록(+큰 물고기 추가 상승)에 물고기를 "cm 비례 스케일"로 번쩍 들어 올려
  *                   좌우로 살짝 흔들며(swing 애니) 보여 준다(= 이만한 크기 잡았다 자랑).
  *        · 1인칭: handleFirstPerson() 이 트로피 뷰 — 들어 올린 물고기를 화면 위쪽에 크게 보여 준다(거리만 크기에 맞춰 물러남).
  *        · 자랑 중에는 손에 든 2D 아이콘/3D 물고기를 숨긴다.
@@ -42,8 +42,10 @@ import software.bernie.geckolib.renderer.layer.AutoGlowingGeoLayer;
 public final class Fish3DRenderer {
     private static final float TAU = (float) (Math.PI * 2.0);
     private static final float PLAYER_MODEL_SCALE = 0.9375F;
-    /** 양손을 번쩍 든 자세의 손 높이(블록) — 머리 위 1.90블록 (실제 손 ≈1.85 · 머리 정수리 1.875 보다 살짝 위). */
-    private static final float SHOW_HAND_Y = 1.90F;
+    /** 물고기 배 밑면 앵커 높이(블록) — 2026-12-25: 1.90 → 2.20.
+     *  1.90 은 머리 정수리(1.875)와 0.025블록 차이뿐이라 배낭/머리에 묻혀 보였다.
+     *  2.20 이면 정수리 위 0.325블록 떠서 만세 손끝 위에 얹힌 모습이 된다. */
+    private static final float SHOW_HAND_Y = 2.20F;
     /** PlayerRenderer.scale(0.9375) · translate(0,-1.501,0) 뒤 원점 높이(블록) = 1.501 × 0.9375. */
     private static final float M_ORIGIN_Y = 1.501F * PLAYER_MODEL_SCALE;
 
@@ -236,7 +238,11 @@ public final class Fish3DRenderer {
             float rollW = (show == null ? -4.0F : (show.tier == 2 ? -6.0F : (show.tier == 1 ? -5.5F : -4.0F)))
                     + 2.5F * Mth.sin(age * TAU * 2F / 22F);
             float lift = show != null ? show.lift() * 0.06F : 0.0F;
-            float S = FishItems.sizeScale(base, show != null ? show.sizeCm : FishItems.sizeCmOf(held));
+            double cm = show != null ? show.sizeCm : FishItems.sizeCmOf(held);
+            float S = FishItems.sizeScale(base, cm);
+            // 큰(긴) 물고기는 좌우 흔들림(roll)으로 양끝이 아래로 처져 머리에 묻히므로 길이에 비례해 더 띄운다.
+            // worldLen 0.8블록 이하 +0 · 2.2블록(100cm) +0.07 · 5.5블록(250cm) +0.235 · 상한 +0.30블록.
+            float sizeLift = Mth.clamp((FishItems.worldLenOf(cm) - 0.8F) * 0.05F, 0.0F, 0.30F);
 
             basePose.pushPose();
             try {
@@ -247,9 +253,9 @@ public final class Fish3DRenderer {
                 basePose.translate(0.0F, -1.501F, 0.0F);
                 // 0.9375 배율을 되돌려 이후 단위를 블록으로 맞춘다 (원점 = 발 위 1.407블록)
                 basePose.scale(1.0F / PLAYER_MODEL_SCALE, 1.0F / PLAYER_MODEL_SCALE, 1.0F / PLAYER_MODEL_SCALE);
-                // 양손 위(머리 위 1.90블록) · 살짝 앞(−0.078블록) · 숨쉬기 bob · 시작 0.3초 번쩍 lift
+                // 양손 위(머리 위 2.20블록 + 큰 물고기 sizeLift) · 살짝 앞(−0.078블록) · 숨쉬기 bob · 시작 0.3초 번쩍 lift
                 // 2026-12-25 — 물고기 모델 최하단(배/지느러미 바닥 yMinPx)이 손바닥 끝에 정확히 닿도록: 모델 y 최하단을 원점으로.
-                basePose.translate(0.0F, (M_ORIGIN_Y - SHOW_HAND_Y) - bob - lift, -0.078F);
+                basePose.translate(0.0F, (M_ORIGIN_Y - SHOW_HAND_Y - sizeLift) - bob - lift, -0.078F);
                 // 물고기 배가 손바닥에 닿고 등이 위로, 머리는 플레이어 왼쪽(어깨선과 나란히) — 좌우로 살짝 흔든다
                 basePose.mulPose(Axis.YP.rotationDegrees(yawW));
                 basePose.mulPose(Axis.ZP.rotationDegrees(180.0F + rollW));
