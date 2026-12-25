@@ -1102,9 +1102,9 @@
     else if (theme.job === 'warrior') { vol = 0.82; pitch = (stg === 2 ? 0.82 : 0.90) }
     else { vol = 0.68; pitch = 1.12 }
     soundAt(p, 'ENTITY_PLAYER_ATTACK_SWEEP', vol, pitch, cx, cy, cz)
-    if (dual && stg === 2) soundAt(p, 'ITEM_TRIDENT_RIPTIDE_1', 0.40, 1.55, cx, cy, cz)
+    if (dual && stg === comboLen - 1) soundAt(p, 'ITEM_TRIDENT_RIPTIDE_1', 0.40, 1.55, cx, cy, cz)
     if (dual && stg === 0) soundAt(p, 'ENTITY_PLAYER_ATTACK_STRONG', 0.44, 1.08, cx, cy, cz)
-    if ((dual && stg === 5) || (!dual && stg === 2)) {
+    if (stg === comboLen - 1) {
       if (theme.job === 'warrior') soundAt(p, 'ENTITY_PLAYER_ATTACK_STRONG', 0.55, 0.88, cx, cy, cz)
       else if (theme.job === 'rogue') soundAt(p, 'BLOCK_AMETHYST_BLOCK_CHIME', 0.30, 1.95, cx, cy, cz)
       else soundAt(p, 'BLOCK_AMETHYST_BLOCK_CHIME', 0.34, 1.70, cx, cy, cz)
