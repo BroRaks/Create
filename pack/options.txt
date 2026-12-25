@@ -208,7 +208,7 @@ key_gui.xaero_toggle_pac_chunk_claims:key.keyboard.unknown
 key_key.worldeditcuimulti.options:key.keyboard.unknown
 key_key.worldeditcuimulti.cui.toggle:key.keyboard.unknown
 key_key.worldeditcuimulti.cui.clear:key.keyboard.unknown
-key_key.worldeditcuimulti.chunk.toggle:key.keyboard.f4
+key_key.worldeditcuimulti.chunk.toggle:key.keyboard.unknown
 key_key.worldeditcuimulti.distance.toggle:key.keyboard.f8
 key_key.sophisticatedcore.sort:key.mouse.middle
 key_key.sophisticatedcore.transfer_to_storage:key.keyboard.left.bracket
