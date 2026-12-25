@@ -188,6 +188,41 @@
     }
   }
 
+  // Epic Fight 타겟 표시 상시 off (2026-12-26 형락님: "타겟표시도 지우자").
+  // pack 기본값(show_target_indicator = false · enable_target_entity_guide = false)은
+  // config/*-client.toml 보존 패턴 때문에 기존 유저 파일(모드 기본값 true 로 생성)에 닿지 않는다.
+  // 렌더러는 캐시 변수(showTargetIndicator · enableTargetEntityGuide)를 읽으므로 설정값과
+  // 캐시를 둘 다 false 로 맞춘다. 자체 십자선·핑 등 다른 표시는 건드리지 않는다.
+  var tiErrLogged = false
+  function forceTargetIndicatorOff() {
+    if (!EFClientConfig || !JBoolean) return
+    try {
+      var pairs = [
+        ['SHOW_TARGET_INDICATOR', 'showTargetIndicator'],
+        ['ENABLE_TARGET_ENTITY_GUIDE', 'enableTargetEntityGuide']
+      ]
+      var changed = false
+      for (var i = 0; i < pairs.length; i++) {
+        var cfgVal = EFClientConfig[pairs[i][0]]
+        if (!cfgVal) continue
+        var cur = false
+        try { cur = !!cfgVal.get() } catch (e0) { cur = false }
+        var cached = false
+        try { cached = !!EFClientConfig[pairs[i][1]] } catch (e1) { cached = false }
+        if (!cur && !cached) continue
+        if (cur) {
+          try { cfgVal.set(JBoolean.valueOf(false)) } catch (e2) {}
+          try { cfgVal.save() } catch (e3) {}
+        }
+        try { EFClientConfig[pairs[i][1]] = false } catch (e4) {}
+        changed = true
+      }
+      if (changed) console.info(TAG + 'Epic Fight 타겟 표시 off 강제 (show_target_indicator · enable_target_entity_guide → false)')
+    } catch (e5) {
+      if (!tiErrLogged) { tiErrLogged = true; console.error(TAG + '타겟 표시 off 강제 실패: ' + e5) }
+    }
+  }
+
   // 1인칭 애니메이션 모델 복원 — off 고정 시절(1.5.54)에 설정 파일에 false 가 저장됐을 수 있어
   // 실행 후 한 번만 true(어깨/몸통 보임, 모드 기본값)로 되돌린다. 복원이 끝나면 더 강제하지 않는다.
   var fpModelRestored = false
@@ -217,6 +252,7 @@
   function onTick() {
     tickN++
     if (tickN % 20 === 0) forceHealthBarOff()
+    if (tickN % 20 === 0) forceTargetIndicatorOff()
     if (tickN % 20 === 0) restoreFirstPersonModelOnce()
     var p = null
     try { p = mc.player } catch (eP) { p = null }
