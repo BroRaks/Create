@@ -1064,6 +1064,175 @@
     try { if (typeof p.swing === 'function') p.swing() } catch (eSw) {}
     return true
   }
+  // ── 2026-12-25 도적 1차 4스킬 리워크 (형락님 확정 사양) ────────────────
+  //  · 연속 찌르기 : 전방에 2연속으로 찌르기 공격 (RaksFx kind 16 · 보라/청백 교차 2연타 스파이크)
+  function castRapidThrust(p, jobId, skill) {
+    var pos = posOf(p)
+    if (!pos) return false
+    var h = hLookVec(p)
+    var rng = Number(skill.range) || 4
+    var dmg = powerOf(p, jobId, skill)
+    var times = Math.max(1, Math.floor(Number(skill.hits) || 2))
+    var coneDot = 0.35
+    var list = entitiesAround(p)
+    var targets = []
+    var i, k
+    for (i = 0; i < list.length; i++) {
+      var e = list[i]
+      if (!isAttackableMob(p, e)) continue
+      var ep = posOf(e)
+      if (!ep) continue
+      if (Math.abs(ep.y - pos.y) > 3.0) continue
+      var dx = ep.x - pos.x, dz = ep.z - pos.z
+      var d = Math.sqrt(dx * dx + dz * dz)
+      if (d > rng + 0.3) continue
+      var dot = d > 0.001 ? (dx * h.x + dz * h.z) / d : 1
+      if (dot < coneDot) continue
+      targets.push({ e: e, d: d })
+    }
+    if (targets.length > 4) {
+      targets.sort(function (a, b) { return a.d - b.d })
+      targets = targets.slice(0, 4)
+    }
+    var hits = 0
+    for (k = 0; k < times; k++) {
+      for (i = 0; i < targets.length; i++) {
+        var tg = targets[i].e
+        if (!tg || !isAttackableMob(p, tg)) continue
+        var tp = posOf(tg)
+        if (!tp) continue
+        var tdx = tp.x - pos.x, tdz = tp.z - pos.z
+        var td = Math.sqrt(tdx * tdx + tdz * tdz)
+        if (td > rng + 0.8) continue
+        var tdot = td > 0.001 ? (tdx * h.x + tdz * h.z) / td : 1
+        if (tdot < 0.2) continue
+        if (hurtTarget(p, tg, dmg, Number(skill.knockback) || 0)) hits++
+      }
+    }
+    fxSound(p, 'ENTITY_PLAYER_ATTACK_SWEEP', 1.0, 1.45)
+    fxSound(p, 'ENTITY_PLAYER_ATTACK_CRIT', 0.85, 1.3)
+    fxEmit(p, 'rapid_thrust', hits > 0 ? 'hit' : 'cast', {
+      style: 'single', hits: hits, range: rng, radius: 1.2, dir: h,
+      x: pos.x + h.x * rng * 0.5, y: pos.y + 1.1, z: pos.z + h.z * rng * 0.5
+    })
+    try { if (typeof p.swing === 'function') p.swing() } catch (eSw) {}
+    return true
+  }
+
+  //  · 암습 : 10칸 내 적 등 뒤로 순간이동 + 다음 공격 +80% 추가 데미지 (RaksFx kind 18 · 그림자 링 + 등 뒤 기둥 + 붉은/보라 표식)
+  function castAmbushTeleport(p, jobId, skill, ctx) {
+    var pos = posOf(p)
+    if (!pos) return false
+    var target = null
+    try { target = ctx ? ctx.target : null } catch (e0) {}
+    if (!target || !isAttackableMob(p, target)) {
+      try { target = keyCastTarget(p, skill) } catch (e1) {}
+    }
+    if (!target || !isAttackableMob(p, target)) {
+      sayThrottle(p, 'need_target_' + skill.id, '§7[스킬] ' + String(skill.name || '암습') + ' — 사거리 안에 대상이 없어요.', 900)
+      return false
+    }
+    var tp = posOf(target)
+    var level = viewLevel(p)
+    if (!tp || !level) return false
+    var before = pos
+    // 적이 바라보는 정면의 반대 = 등 뒤 (대상 yaw → 정면 벡터 = (-sin, cos), 등 뒤 = (sin, -cos))
+    var tyaw = yawDegOf(target) * Math.PI / 180
+    var bx = Math.sin(tyaw), bz = -Math.cos(tyaw)
+    var fracs = [1.5, 1.1, 1.9, 0.8, 2.3]
+    var ok = false
+    var destX = 0, destY = 0, destZ = 0
+    var k
+    for (k = 0; k < fracs.length; k++) {
+      var cx = tp.x + bx * fracs[k]
+      var cz = tp.z + bz * fracs[k]
+      var cy = tp.y
+      if (isSolidBlock(level, cx, cy, cz) || isSolidBlock(level, cx, cy + 1.0, cz)) continue
+      var yawTo = Math.atan2(-(tp.x - cx), (tp.z - cz)) * 180 / Math.PI
+      var moved = tpTo(p, cx, cy, cz, yawTo, 0)
+      if (moved) { ok = true; destX = cx; destY = cy; destZ = cz; break }
+    }
+    if (!ok) {
+      sayThrottle(p, 'ambush_blocked_' + skill.id, '§c[스킬] ' + String(skill.name || '암습') + ' — 등 뒤에 설 공간이 없어요.', 900)
+      return false
+    }
+    // 다음 공격 1회 +80% 추가 데미지 (그림자 잠행 강화와 같은 AMBUSH 버프 재사용)
+    var ambCoef = (skill.ambushCoef !== undefined) ? Number(skill.ambushCoef) : 0.8
+    var ambBonus = powerCoefOf(p, 'rogue', skill, ambCoef)
+    AMBUSH[uuidStr(p)] = {
+      until: Date.now() + ((Number(skill.ambushWindowMs) || 5000)),
+      bonus: ambBonus, name: String(skill.name || '암습')
+    }
+    fxSound(p, 'ENTITY_ENDERMAN_TELEPORT', 1.05, 1.15)
+    fxSound(p, 'ENTITY_ENDERPEARL_THROW', 0.85, 1.3)
+    fxEmit(p, 'ambush_teleport', 'cast', {
+      from: before, to: { x: destX, y: destY, z: destZ }, target: target, bonus: ambBonus, dir: hLookVec(p)
+    })
+    try {
+      p.displayClientMessage(Text.of('§e[스킬] ' + String(skill.name || '암습') + ' — 다음 공격 +' + (Math.round(ambBonus * 10) / 10)), true)
+    } catch (eMsg) {}
+    try { if (typeof p.swing === 'function') p.swing() } catch (eSw) {}
+    return true
+  }
+  // tpTo — 그림자 이동과 같은 명령어 방식으로 플레이어를 옮기고 yaw/pitch 를 맞춘다.
+  function tpTo(p, x, y, z, yawDeg, pitchDeg) {
+    var name = playerName(p)
+    if (!name) return false
+    try {
+      var server = p.server
+      if (server && typeof server.runCommandSilent === 'function') {
+        server.runCommandSilent('execute in ' + DIM + ' run tp ' + name + ' ' +
+          (Math.round(x * 100) / 100) + ' ' + (Math.round(y * 1000) / 1000) + ' ' +
+          (Math.round(z * 100) / 100) + ' ' + (Math.round(yawDeg * 10) / 10) + ' ' + (Math.round(pitchDeg * 10) / 10))
+        return true
+      }
+    } catch (eTp) { warnOnce('ambush_tp', eTp) }
+    try {
+      if (typeof p.teleportTo === 'function') { p.teleportTo(x, y, z); return true }
+    } catch (eTp2) { warnOnce('ambush_tp2', eTp2) }
+    return false
+  }
+  //  · 연막 : 연막을 피우고 5초간 은신 상태 진입 · 은신 상태로 적 타격 시 추가 데미지 +30% 후 해제 (RaksFx kind 19)
+  function castStealthVeil(p, jobId, skill) {
+    var pos = posOf(p)
+    if (!pos) return false
+    var ticks = Math.max(20, Math.floor(Number(skill.durationTicks) || 100))
+    var inv = addEffectFor(p, ['INVISIBILITY'], ticks, 0)
+    if (!inv) return false
+    var bonus = Number(skill.stealthBonus)
+    if (!(bonus > 0)) bonus = 0.30
+    STEALTH[uuidStr(p)] = { until: Date.now() + ticks * 50, bonus: bonus, name: String(skill.name || '연막') }
+    // 내 주변 적들이 나를 노리던 시선을 끊는다 (보스·포자쟁이는 isValidPrey 의 Invisible 검사로도 놓친다)
+    try {
+      var list = entitiesAround(p)
+      for (var i = 0; i < list.length; i++) {
+        var e = list[i]
+        if (!e) continue
+        try {
+          if (typeof e.getTarget === 'function' && e.getTarget() === p) e.setTarget(null)
+        } catch (eCl) {}
+      }
+    } catch (eList) {}
+    fxSound(p, 'ENTITY_ILLUSIONER_PREPARE_MIRROR', 0.95, 1.1)
+    fxSound(p, 'BLOCK_POWDER_SNOW_BREAK', 0.9, 0.85)
+    fxEmit(p, 'stealth_veil', 'cast', {
+      style: 'single', x: pos.x, y: pos.y, z: pos.z, radius: Number(skill.radius) || 4, ticks: ticks, bonus: bonus, inv: inv ? 1 : 0
+    })
+    try {
+      p.displayClientMessage(Text.of('§e[스킬] ' + String(skill.name || '연막') + ' — ' + (Math.round(ticks / 20 * 10) / 10) + '초간 은신 (다음 타격 +' + Math.round(bonus * 100) + '%)'), true)
+    } catch (eMsg) {}
+    return true
+  }
+  function clearInvisibility(p) {
+    try {
+      var ME = loadClass('net.minecraft.world.effect.MobEffects')
+      if (!ME) return
+      var ev = ME.INVISIBILITY
+      if (ev === undefined || ev === null) return
+      try { if (typeof ev.value === 'function') ev = ev.value() } catch (e0) {}
+      if (typeof p.removeEffect === 'function') p.removeEffect(ev)
+    } catch (e1) {}
+  }
   function rayLineHit(p, dir, range, radius, list) {
     var hits = []
     var eye = eyePos(p)
@@ -1380,7 +1549,8 @@
   }
 
   // ── 지속 효과 저장소 ────────────────────────────────────────────
-  var AMBUSH = {}          // uuid → { until, bonus, name } — 그림자 잠행 다음 일격 암습 강화
+  var AMBUSH = {}          // uuid → { until, bonus, name } — 그림자 잠행 · 암습 다음 일격 강화
+  var STEALTH = {}         // uuid → { until, bonus, name } — 도적 「연막」 은신 (다음 타격 +30% 후 해제)
   var BARRIER = {}         // uuid → until ms (결계 받는 피해 감소)
   var HEAL_ZONES = []      // { owner, x,y,z, radius, until, nextTick, perTick, reduce }
 
@@ -1575,6 +1745,13 @@
       case 'shadow_step':
         if (style === 'dual') return castShadowDash(p, jobId, skill)
         return castShadowStep(p, jobId, skill)
+      // 2026-12-25 도적 1차 4스킬 리워크 — 연속 찌르기 · 암습 · 연막 (그림자 이동은 shadow_step 재사용)
+      case 'rapid_thrust':
+        return castRapidThrust(p, jobId, skill)
+      case 'ambush_teleport':
+        return castAmbushTeleport(p, jobId, skill, ctx)
+      case 'stealth_veil':
+        return castStealthVeil(p, jobId, skill)
       case 'pierce_shot':
         if (style === 'shortbow') return castRapidVolley(p, jobId, skill)
         return castPierceShot(p, jobId, skill)
@@ -1870,7 +2047,7 @@
     //   스킬 id 가 곧 그 스킬이며, 쓸 수 있는지는 tryCast 의 해금·SP 투자·트리 접근 검사가 판단한다.
     var ctx = { source: 'key' }
     var base = String(skill.baseId || skill.id || '')
-    var needTarget = (base === 'backstab') || (base === 'abyss_exec') || (base === 'venom_flurry' && String(skill.style || 'single') !== 'dual')
+    var needTarget = (base === 'backstab') || (base === 'abyss_exec') || (base === 'ambush_teleport') || (base === 'venom_flurry' && String(skill.style || 'single') !== 'dual')
     if (needTarget) {
       var target = keyCastTarget(p, skill)
       if (!target) {
@@ -1979,6 +2156,27 @@
         fxEmit(attacker, 'shadow_step', 'ambush', {
           style: 'single', target: target, bonus: amb.bonus,
           x: ac ? ac.x : Number(target.x), y: ac ? ac.y : Number(target.y) + 1, z: ac ? ac.z : Number(target.z)
+        })
+      }
+    }
+    // 도적 「연막」 은신 — 은신 상태로 적 타격 시 추가 데미지 +30% 후 은신 해제 (2026-12-25)
+    var stl = STEALTH[au]
+    if (stl) {
+      if (stl.until < now) {
+        delete STEALTH[au]
+      } else {
+        delete STEALTH[au]
+        var smult = 1 + Number(stl.bonus || 0.30)
+        setDamage(event, dmg * smult)
+        dmg = damageOf(event)
+        clearInvisibility(attacker)
+        try {
+          attacker.displayClientMessage(Text.of('§e[스킬] ' + String(stl.name || '연막') + ' — 은신 일격 +' + Math.round(Number(stl.bonus || 0.30) * 100) + '%'), true)
+        } catch (eStlMsg) {}
+        var sc = bodyCenter(target)
+        fxEmit(attacker, 'stealth_veil', 'burst', {
+          burst: 1, style: 'single', target: target,
+          x: sc ? sc.x : Number(target.x), y: sc ? sc.y : Number(target.y) + 1, z: sc ? sc.z : Number(target.z)
         })
       }
     }

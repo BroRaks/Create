@@ -40,7 +40,8 @@ public class RedSporeling extends RakMob {
     @Override
     protected void registerGoals() {
         this.goalSelector.addGoal(1, new FloatGoal(this));
-        this.goalSelector.addGoal(2, new MeleeAttackGoal(this, 1.05D, true));
+        // 2026-12-25 — 사거리 진입 → 검 휘두르기 모션(attack 트리거) → 임팩트 프레임에 판정
+        this.goalSelector.addGoal(2, new SporelingAttackGoal(this, 1.05D, 1.9D));
         this.goalSelector.addGoal(4, new WaterAvoidingRandomStrollGoal(this, 1.0D));
         this.goalSelector.addGoal(5, new LookAtPlayerGoal(this, Player.class, 8.0F));
         this.goalSelector.addGoal(6, new RandomLookAroundGoal(this));
@@ -56,13 +57,10 @@ public class RedSporeling extends RakMob {
 
     @Override
     public boolean doHurtTarget(Entity target) {
+        // 모션·사운드는 SporelingAttackGoal 이 휘두르기 시작 시점에 낸다. 여기서는 임팩트 데미지 + 독만.
         boolean hit = super.doHurtTarget(target);
-        if (hit) {
-            playAttackSound();
-            this.triggerAnim("main", "attack");
-            if (target instanceof LivingEntity le) {
-                le.addEffect(new MobEffectInstance(MobEffects.POISON, 70, 0), this);
-            }
+        if (hit && target instanceof LivingEntity le) {
+            le.addEffect(new MobEffectInstance(MobEffects.POISON, 70, 0), this);
         }
         return hit;
     }

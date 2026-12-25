@@ -39,6 +39,13 @@ public final class RaksFx {
     public static final int SHAPE_VOLLEY_AIM = 8;   // 조준 포격 — 진홍 타일 + 황금 링(고정 전 추적 가능)
     public static final int SHAPE_VOLLEY_AREA = 9;  // 광역 포자 장판 — 네온 보라/마젠타
 
+    // ── 2026-12-25 보스 사각형 격자 예고 장판 + 수직 빛기둥 (두 보스 공통 · 모든 바닥 장판 통일) ──
+    //   마크는 블록 단위 → 타일 중심을 (floor(x)+0.5, floor(z)+0.5) 로 스냅해 블록 격자에 딱 맞춘다.
+    //   이중 사각 테두리 프레임 + 안쪽에서 조여드는 사각 게이지(진홍=조준 · 호박/금=광역 · 청록=안전).
+    public static final int SHAPE_SQUARE = 10;      // 정사각 타일 예고 (r = 반폭 블록 · kind = 0 광역 / 1 조준 / 2 안전)
+    public static final int SHAPE_BEAM = 11;        // 하늘 → 타일 중앙 수직 빛기둥 낙하 (r = 반폭 · inner = 높이)
+    public static final int IMPACT_SQUARE = 12;     // 정사각 충격파 확산 (타일 모양 그대로)
+
     // ── RRPG 독자 전투모션 3D 참격 이미지 (고해상도 알파 텍스처 · 2026-12-24) ──
     public static final int FX_SLASH = 20;      // 휘어지는 참격 아크 리본 (원호 스윕)
     public static final int FX_HITFLASH = 21;   // 적중 스타 플래시 (카메라 빌보드)
@@ -66,7 +73,12 @@ public final class RaksFx {
     public static final int LV5_M_ICE = 13;     // 법사 · 얼음 창 — 전방 얼음 결정 폭발 + 눈꽃 서리 파동
     public static final int LV5_M_TALISMAN = 14; // 법사 · 빛의 부적 — 빛 부적 카드 3연사 + 정화 파동
     public static final int LV5_M_WARD = 15;    // 법사 · 강화 결계 — 회전 마법진 + 수호 돔
-    public static final int LV5_KIND_COUNT = 16;
+    // ── 2026-12-25 도적 1차 4스킬 리워크 전용 3D 이펙트 (기존 0..15 16종 100% 보존 + 신규 4종) ──
+    public static final int LV5_R_THRUST = 16;  // 도적 · 연속 찌르기 — 보라/청백 교차 2연 찌르기 스파이크 + 촉 섬광
+    public static final int LV5_R_DASH = 17;    // 도적 · 그림자 이동 — 출발 잔상 수축 + 5칸 암자색 그림자 리본 + 도착 베기 호
+    public static final int LV5_R_AMBUSH = 18;  // 도적 · 암습 — 출발지 그림자 링 + 등 뒤 순간이동 기둥 + 붉은/보라 표식 (aux 0 출발 · 1 등 뒤 도착)
+    public static final int LV5_R_VEIL = 19;    // 도적 · 연막 — 3D 볼륨 연막 구름 확산 + 은신 오라 (aux 0 연막 · 1 은신 타격 연기 폭발)
+    public static final int LV5_KIND_COUNT = 20;
     public static final int MAX_LV5 = 48;       // 동시 최대 Lv.5 이펙트 수 (초과 시 가장 오래된 것부터 자동 제거)
 
     // ── 무기군 분류 (참격 아크 모양·색상 · 1인칭 모션 공용 — KubeJS RpgWeaponFx_Server 의 cmWeaponClass 와 동일) ──
@@ -287,6 +299,54 @@ public final class RaksFx {
                 now + delay, dur, ((int) Math.floor(color)) & 0xFFFFFF);
         EFFECTS.add(f);
         trimEffects();
+    }
+
+    // ── 2026-12-25 사각형 격자 예고 타일 · 수직 빛기둥 · 사각 충격파 ──────────
+    private static void addSquare(int shape, double x, double y, double z, double r, double inner, double w,
+                                  double durMs, double delayMs, double color, double color2, double kind, double aux) {
+        long now = System.nanoTime();
+        long delay = (long) Math.max(0.0, delayMs) * 1_000_000L;
+        long dur = (long) Math.max(50.0, durMs) * 1_000_000L;
+        Fx f = new Fx(shape, currentDim, x, y, z, r, inner, w, 0.0, 0.0,
+                now + delay, dur, ((int) Math.floor(color)) & 0xFFFFFF, 0, 0, 0, 1, 0,
+                ((int) Math.floor(color2)) & 0xFFFFFF, (int) Math.floor(kind), aux);
+        EFFECTS.add(f);
+        trimEffects();
+    }
+
+    /**
+     * 정사각 격자 예고 타일 — 중심을 블록 격자(floor(x)+0.5, floor(z)+0.5)에 딱 맞춰 스냅한다.
+     *  @param halfSize 타일 반폭(블록, 0.5 = 1×1블록 · 1.5 = 3×3블록)
+     *  @param mode 0 = 광역(호박/금) · 1 = 조준(진홍) · 2 = 안전(청록)
+     *  @param color 주 색(게이지 · 채움) · @param accent 테두리 색
+     */
+    public static void teleSquare(double x, double y, double z, double halfSize, double durMs, double delayMs,
+                                  double color, double accent, double mode) {
+        double hs = clampD(halfSize, 0.25, 24.0, 1.5);
+        // 타일을 목표점에 가장 가깝게 두면서 왼쪽 아래 모서리를 블록 경계(정수)에 맞춘다 → 사각형 변이 항상 정수 블록 선과 일치.
+        double gx = Math.round(x - hs) + hs;
+        double gz = Math.round(z - hs) + hs;
+        addSquare(SHAPE_SQUARE, gx, y, gz, hs, 0.0, 0.0, durMs, delayMs, color, accent, clampD(mode, 0.0, 2.0, 0.0), 0.0);
+    }
+
+    /**
+     * 하늘에서 타일 중앙으로 내리꽂히는 수직 빛기둥 (착탄).
+     *  @param width 반폭(블록, 0.35~1.2) · @param height 하늘 높이(블록, 12~40)
+     *  @param color 바깥 광휘 색 · @param coreColor 심부 코어 색(보통 흰색·연금)
+     */
+    public static void beamStrike(double x, double y, double z, double width, double height,
+                                  double durMs, double delayMs, double color, double coreColor) {
+        double w = clampD(width, 0.15, 3.0, 0.5);
+        double h = clampD(height, 8.0, 64.0, 26.0);
+        addSquare(SHAPE_BEAM, x, y, z, w, h, 0.0, clampD(durMs, 120.0, 2000.0, 440.0), delayMs, color, coreColor, 0.0, 0.0);
+    }
+
+    /** 정사각 충격파 확산 (타일 경계 모양 그대로). */
+    public static void impactSquare(double x, double y, double z, double halfSize, double durMs, double delayMs,
+                                    double color, double accent) {
+        double hs = clampD(halfSize, 0.25, 24.0, 1.5);
+        addSquare(IMPACT_SQUARE, Math.round(x - hs) + hs, y, Math.round(z - hs) + hs, hs, 0.0, 0.0,
+                clampD(durMs, 120.0, 2000.0, 420.0), delayMs, color, accent, 0.0, 0.0);
     }
 
     /** 조준 고정 — 착탄 0.7초 전에 타일이 멈춘 순간을 표시(황금 링 맥박). */

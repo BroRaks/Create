@@ -194,7 +194,8 @@ public class SporeLord extends RakMob {
 
     private static boolean isValidPrey(LivingEntity e) {
         if (!(e instanceof Player p)) return false;
-        return p.isAlive() && !p.isSpectator() && !p.isCreative() && !p.isInvulnerable();
+        // 도적 「연막」 은신(Invisibility) 중에는 보스가 대상을 잃는다 — 타격해 은신이 깨지면 다시 추격.
+        return p.isAlive() && !p.isSpectator() && !p.isCreative() && !p.isInvulnerable() && !p.isInvisible();
     }
 
     // ── 넉백 완전 면역: 평타·화살·넉백 인챈트·스킬 등 어떤 경로로도 밀려나지 않는다 ──
@@ -221,7 +222,7 @@ public class SporeLord extends RakMob {
 
     @Override
     public boolean canAttack(LivingEntity target, TargetingConditions conditions) {
-        return target instanceof Player && super.canAttack(target, conditions);
+        return target instanceof Player && isValidPrey(target) && super.canAttack(target, conditions);
     }
 
     /** 1.21.1 히트박스 AABB 교차 대신 실제 거리(사거리) 판정 — 거대 보스가 상대를 때릴 수 있게. */

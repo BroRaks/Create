@@ -988,6 +988,123 @@
     }
   }
 
+  // ── 2026-12-25 드래곤 패턴 3D 연출 (형락님 "보스들도 공격들 모션이랑 3d이펙트 저걸로 교체" · "사각형 패턴") ──
+  //   Java 몹의 attackTicks 를 읽어 전조·착탄 타이밍에 맞춰 RaksFx 사각 타일(진홍/황금) + 수직 빛기둥 + 사각 충격파를 보낸다.
+  //   · 근접(삼두 물기)   : 전방 정사각 타일(half 11 = 22×22블록) 0.8초 예고 → 착탄 빛기둥 + 사각 충격파
+  //   · 포격(흑요석 화염구): 3두 앞 정사각 타일 0.7초 예고 → 발사 순간 대상 위치 조준 사각 타일 → 착탄 빛기둥
+  //   · 바닐라 파티클 0 — 전부 RaksFx 3D (rpg:boss_spore 채널 재사용 · 클라 RpgBossSpore_Client.applyFx 가 RaksFx 호출).
+  var DR_FX = {}
+  var DR_FX_TICK = 0
+  var DR_FX_CH = 'rpg:boss_spore'
+  var DR_FX_HEIGHT = 30
+  var DR_DEG = Math.PI / 180
+  function drSnap(v) { return Math.round(Number(v) || 0) }
+  function drEdge(v, h) { return Math.round(Number(v) || 0) - h }
+  function drFxTo(p, payload) {
+    if (!p || typeof p.sendData !== 'function') return false
+    try { p.sendData(DR_FX_CH, payload); return true } catch (e) { return false }
+  }
+  function drFxPlayers(server) {
+    var out = []
+    var all = playersOf(server)
+    for (var i = 0; i < all.length; i++) {
+      var p = all[i]
+      if (!p) continue
+      if (entityDimId(p) !== ARENA_DIM) continue
+      var dx = Number(p.x) - ARENA.x, dz = Number(p.z) - ARENA.z
+      if (dx * dx + dz * dz > (ARENA.r + 14) * (ARENA.r + 14)) continue
+      out.push(p)
+    }
+    return out
+  }
+  function drSquare(list, rawX, y, rawZ, half, durMs, delayMs, color, accent, mode) {
+    var h = Math.max(0.25, Number(half) || 1)
+    var cx = drEdge(rawX, h) + h, cz = drEdge(rawZ, h) + h
+    var pl = { act: 'tele', shape: 'square', x: cx, y: y, z: cz, r: h, durMs: durMs, delayMs: delayMs || 0, color: color, color2: accent, mode: mode || 0 }
+    for (var i = 0; i < list.length; i++) drFxTo(list[i], pl)
+  }
+  function drBeam(list, rawX, y, rawZ, half, height, delayMs, color, core) {
+    var h = Math.max(0.25, Number(half) || 1)
+    var cx = drEdge(rawX, h) + h, cz = drEdge(rawZ, h) + h
+    var cc = (core === undefined || core === null) ? 0xFFF4D2 : core
+    var pl1 = { act: 'tele', shape: 'beam', x: cx, y: y, z: cz, r: Math.max(0.30, h * 0.42), inner: height || DR_FX_HEIGHT, durMs: 430, delayMs: delayMs || 0, color: color, color2: cc }
+    var pl2 = { act: 'impact', shape: 'square', x: cx, y: y, z: cz, r: h + 0.4, durMs: 420, delayMs: delayMs || 0, color: color, color2: cc }
+    for (var i = 0; i < list.length; i++) { drFxTo(list[i], pl1); drFxTo(list[i], pl2) }
+  }
+  function drShake(list, power, ms) {
+    var pl = { act: 'shake', power: power, ms: ms }
+    for (var i = 0; i < list.length; i++) drFxTo(list[i], pl)
+  }
+  function tickDragonFx(server) {
+    var level = null
+    try { level = server ? server.getLevel(ARENA_DIM) : null } catch (e0) { level = null }
+    if (!level) return
+    DR_FX_TICK++
+    var list = dragonsOf(level)
+    if (list.length === 0) { if (Object.keys(DR_FX).length > 0) DR_FX = {}; return }
+    var pls = drFxPlayers(server)
+    if (pls.length === 0) return
+    var gy = ARENA.y
+    for (var di = 0; di < list.length; di++) {
+      var d = list[di]
+      var key = dragonKey(d)
+      var st = DR_FX[key]
+      if (!st) { st = { prev: 0, pend: [], barrage: false }; DR_FX[key] = st }
+      var at = 0
+      try { at = Number(d.getAttackTicks()) || 0 } catch (eAt) { at = 0 }
+      // 1) 예약된 착탄 — 빛기둥 + 사각 충격파
+      for (var pi = st.pend.length - 1; pi >= 0; pi--) {
+        if (DR_FX_TICK < st.pend[pi].due) continue
+        var pe = st.pend[pi]
+        st.pend.splice(pi, 1)
+        drBeam(pls, pe.x, gy, pe.z, pe.half, pe.height || DR_FX_HEIGHT, 0, pe.color, pe.core)
+        if (pe.shake) drShake(pls, pe.shake, pe.shakeMs || 180)
+      }
+      var bx = Number(d.x) || 0, bz = Number(d.z) || 0
+      var yaw = 0
+      try { yaw = Number(typeof d.getYaw === 'function' ? d.getYaw() : d.getYRot()) || 0 } catch (eYaw) { yaw = 0 }
+      var fwx = -Math.sin(yaw * DR_DEG), fwz = Math.cos(yaw * DR_DEG)
+      // 2) 공격 모션 시작 감지 (attackTicks 상승)
+      if (at > st.prev) {
+        if (at >= 50) {
+          // 근접 — 삼두 물기: 전방 정사각 타일 (half 11 = 22×22블록) 0.8초 예고
+          var mx = bx + fwx * 14, mz = bz + fwz * 14
+          drSquare(pls, mx, gy, mz, 11, 800, 0, 0xF22D4E, 0xFFE9A8, 1)
+          st.pend.push({ due: DR_FX_TICK + 16, x: mx, z: mz, half: 11, color: 0xF22D4E, core: 0xFFE9A8, shake: 0.85, shakeMs: 240 })
+          st.barrage = false
+        } else if (at >= 40) {
+          // 포격 전조 — 3두 입 앞 정사각 타일 (좌/중/우) 0.7초 예고
+          var hx = bx + fwx * 13, hz = bz + fwz * 13
+          var sdx = -fwz, sdz = fwx
+          for (var hi = -1; hi <= 1; hi++) {
+            var ox = hx + sdx * hi * 4.4, oz = hz + sdz * hi * 4.4
+            drSquare(pls, ox, gy, oz, 2, 700, 0, 0xF22D4E, 0xFFE9A8, 1)
+            st.pend.push({ due: DR_FX_TICK + 14, x: ox, z: oz, half: 2, color: 0xF22D4E, core: 0xFFE9A8, height: 22 })
+          }
+          st.barrage = true
+        }
+      }
+      // 3) 포격 발사 순간 — 대상 위치 조준 사각 타일 + 착탄 예약
+      if (st.barrage && st.prev > 30 && at <= 30) {
+        st.barrage = false
+        var tgt = null
+        var bestD = 1e18
+        for (var qi = 0; qi < pls.length; qi++) {
+          var q = pls[qi]
+          var qdx = Number(q.x) - bx, qdz = Number(q.z) - bz
+          var qd = qdx * qdx + qdz * qdz
+          if (qd < bestD) { bestD = qd; tgt = q }
+        }
+        if (tgt) {
+          var tx = Number(tgt.x), tz = Number(tgt.z)
+          drSquare(pls, tx, gy, tz, 4, 1100, 0, 0xF22D4E, 0xFFE07A, 1)
+          st.pend.push({ due: DR_FX_TICK + 22, x: tx, z: tz, half: 4, color: 0xF22D4E, core: 0xFFE9A8, shake: 0.45, shakeMs: 160 })
+        }
+      }
+      st.prev = at
+    }
+  }
+
   // ── 난이도별 피해 배율 — 포격 화염구(DragonFireball → AreaEffectCloud) ──
   //   근접(물기)은 ATTACK_DAMAGE 속성(쉬움 27 · 보통 45 · 어려움 60.75)이 이미 처리하므로 건너뛴다.
   //   바닐라 고정 피해인 포격 화염구/구름 피해만 beforeHurt 에서 ×0.60 / ×1.35 로 보정한다.
@@ -1030,6 +1147,7 @@
       if (!server) return
       if (BUILD) { try { stepBuild(server) } catch (eBuild) { warnOnce('build_tick', eBuild) } }
       try { tickDragonDiff(server) } catch (eDiffTick) { warnOnce('diff_tick', eDiffTick) }
+      try { tickDragonFx(server) } catch (eFxTick) { warnOnce('fx_tick', eFxTick) }
     })
   } catch (eRegTick) { console.error(TAG + ' ServerEvents.tick 등록 실패: ' + eRegTick) }
 
@@ -1159,6 +1277,8 @@
     applyDragonDiff: applyDragonDiff,
     dragonDiffOf: dragonDiffOf,
     tickDragonDiff: tickDragonDiff,
+    tickDragonFx: tickDragonFx,
+    DR_FX: function () { return DR_FX },
     setBarrageCd: setBarrageCd,
     readBarrageCd: readBarrageCd,
     dragonProjectileHurt: dragonProjectileHurt,

@@ -749,6 +749,10 @@ public final class CombatRenderHelper {
         }
         // (lat, up, fwd) → 모델 공간 (+x=왼쪽, -y=위, -z=정면)
         float x = lat, y = -up, z = -fwd;
+        if (isReverseGripItem(itemId)) {
+            // 역수 그립 — 칼날이 정면이 아니라 후방(뒤·아래)을 향한다 (양손 쌍단검 모두).
+            x = -x; y = -y; z = -z;
+        }
         float len = (float) Math.sqrt(x * x + y * y + z * z);
         if (!(len > 1e-5F)) return new float[]{0F, -0.40F, -0.92F};
         return new float[]{x / len, y / len, z / len};
@@ -1157,6 +1161,15 @@ public final class CombatRenderHelper {
                 || "kubejs:mage_staff".equals(id);
     }
 
+    /**
+     * 역수 그립(reverse grip) 무기인가 — 2026-12-25 형락님: "쌍단검은 칼날 전방아니고 후방이야", "그냥 단검도".
+     *  · 도적 단검(rogue_dagger) · 싱글/쌍단검(crescent_twin_daggers)은 칼날이 뒤쪽(후방)을 향해 쥔다.
+     *  · 1인칭(FirstPersonSwingRenderer) · 3인칭(bladeAim) 양쪽에서 이 판정을 쓴다. 크기·대칭은 그대로.
+     */
+    public static boolean isReverseGripItem(String itemId) {
+        return "kubejs:rogue_dagger".equals(itemId) || "kubejs:crescent_twin_daggers".equals(itemId);
+    }
+
     public static boolean isCrescentTwin(ItemStack stack) {
         return stack != null && !stack.isEmpty() && "kubejs:crescent_twin_daggers".equals(itemIdOf(stack));
     }
@@ -1176,9 +1189,17 @@ public final class CombatRenderHelper {
         PoseStack pose = base;
         pose.pushPose();
         try {
+            boolean grip = isGripAnchored3D(id);
+            if (grip) {
+                // 2026-12-25 형락님 "등납도가 왜 칼날이 하늘이야" — 180° 반전 교정.
+                //  그립(손잡이)을 오른쪽 어깨 위(+x=왼쪽이므로 −x)로 옮기고, 칼날이 왼쪽 아래 대각선으로 뻗는다.
+                tx = "kubejs:mage_staff".equals(id) ? -0.22F : -0.24F;
+                ty = "kubejs:mage_staff".equals(id) ? 0.46F : 0.44F;
+                tiltZ = tiltZ + 180.0F;
+            }
             pose.translate(tx, ty, tz + extraZ);
             pose.mulPose(Axis.ZP.rotationDegrees(tiltZ));
-            if (isGripAnchored3D(id)) {
+            if (grip) {
                 pose.mulPose(Axis.YP.rotationDegrees(90.0F));
                 pose.mulPose(Axis.XP.rotationDegrees(-125.0F));
                 pose.scale(handS, handS, handS);

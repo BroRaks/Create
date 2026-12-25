@@ -122,9 +122,10 @@ public class RaksMobs {
     public static final DeferredHolder<EntityType<?>, EntityType<TriObsidianDragon>> TRI_OBSIDIAN_DRAGON =
             ENTITY_TYPES.register("tri_obsidian_dragon", () -> EntityType.Builder
                     .of(TriObsidianDragon::new, MobCategory.MONSTER)
-                    .sized(6.0F, 5.8F)
+                    .sized(12.0F, 11.6F)
+                    .eyeHeight(9.8F)
                     .fireImmune()
-                    .clientTrackingRange(24)
+                    .clientTrackingRange(32)
                     .build("raks_mobs:tri_obsidian_dragon"));
 
     /**

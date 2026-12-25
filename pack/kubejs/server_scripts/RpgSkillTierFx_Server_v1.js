@@ -2456,14 +2456,16 @@
   var LV5_RADIUS = 32
   var LV5_IDS = {
     w_sweep: 1, w_quake: 1, w_guard: 1, w_roar: 1,
-    r_poison: 1, r_shadow: 1, r_dance: 1, r_focus: 1,
+    r_stab: 1, r_dash: 1, r_shadow: 1, r_veil: 1,
     a_volley: 1, a_pierce: 1, a_rain: 1, a_trap: 1,
     m_fire5: 1, m_ice: 1, m_talisman: 1, m_ward5: 1
   }
   // RaksFx.LV5_* 상수와 1:1 (mods-src/raks_mobs RaksFx.java · RaksFxRenderer.drawLv5)
+  //   2026-12-25 도적 1차 리워크: r_stab 16(연속 찌르기) · r_dash 17(그림자 이동) · r_shadow 18(암습) · r_veil 19(연막)
+  //   기존 kind 4~7(독 칼날·옛 그림자 이동·난도질·전투 집중)의 Java 렌더러는 보존되지만 이제 쓰이지 않는다.
   var LV5_KIND = {
     w_sweep: 0, w_quake: 1, w_guard: 2, w_roar: 3,
-    r_poison: 4, r_shadow: 5, r_dance: 6, r_focus: 7,
+    r_stab: 16, r_dash: 17, r_shadow: 18, r_veil: 19,
     a_volley: 8, a_pierce: 9, a_rain: 10, a_trap: 11,
     m_fire5: 12, m_ice: 13, m_talisman: 14, m_ward5: 15
   }
@@ -2502,7 +2504,7 @@
     if (entityDimId(p) !== DIM) return 0
     var payload = {
       sid: String(sid || ''),
-      kind: Math.max(0, Math.min(15, Math.floor(num(kind, 0)))),
+      kind: Math.max(0, Math.min(19, Math.floor(num(kind, 0)))),
       x: Math.round(num(x, 0) * 100) / 100,
       y: Math.round(num(y, 64) * 1000) / 1000,
       z: Math.round(num(z, 0) * 100) / 100,
@@ -2575,47 +2577,62 @@
       fxSound(p, 'ENTITY_BLAZE_SHOOT', 0.7, 1.2)
       fxFlash(p, { x: pos.x, y: pos.y + 1.1, z: pos.z }, C.crimson, C.gold, 0.09, 180, 1.5, 'ult', 22)
       shakeNear(p, 0.45, 200, 20)
-    } else if (sid === 'r_poison') {
-      var tx = num(a.x, pos.x + hLook(p).x * 3.0), ty = num(a.y, pos.y + 1.05), tz = num(a.z, pos.z + hLook(p).z * 3.0)
-      var fx0 = num(a.fromX, pos.x), fz0 = num(a.fromZ, pos.z)
-      var ddx = tx - fx0, ddz = tz - fz0
-      var dist = Math.sqrt(ddx * ddx + ddz * ddz)
-      if (!(dist > 0.4)) dist = num(a.range, 4.5)
-      if (dist > 12) dist = 12
-      var pyaw = Math.atan2(-ddx, ddz) * 180 / Math.PI
-      lv5Fx(p, sid, kind, tx, ty, tz, pyaw, dist, 540, 0, C.poison, C.violet, 0)
-      fxSound(p, 'ENTITY_PLAYER_ATTACK_SWEEP', 1.25, 1.35)
-      fxSound(p, 'ENTITY_PLAYER_ATTACK_CRIT', 1.0, 1.2)
-      fxSound(p, 'BLOCK_BREWING_STAND_BREW', 1.0, 1.4)
-      fxSound(p, 'ITEM_TRIDENT_RIPTIDE_1', 0.8, 1.35)
-      fxFlash(p, { x: tx, y: ty, z: tz }, C.poison, C.violet, 0.07, 140, 0.8, 'ult', 18)
+    } else if (sid === 'r_stab') {
+      // 도적 · 연속 찌르기 (1렙) — 전방 2연속 보라/청백 교차 찌르기 (kind 16)
+      var hl1 = hLook(p)
+      r = num(a.range, 4.0); if (!(r > 1.0)) r = 4.0
+      lv5Fx(p, sid, kind, pos.x, pos.y, pos.z, yaw, r, 560, 0, C.violet, C.steel, 0)
+      lv5Fx(p, sid, kind, pos.x + hl1.x * 0.3, pos.y, pos.z + hl1.z * 0.3, yaw, r, 420, 130, C.steel, C.violet, 1)
+      fxSound(p, 'ENTITY_PLAYER_ATTACK_SWEEP', 1.15, 1.45)
+      fxSound(p, 'ENTITY_PLAYER_ATTACK_CRIT', 1.0, 1.35)
+      fxSound(p, 'ITEM_TRIDENT_RIPTIDE_1', 0.8, 1.45)
+      fxFlash(p, { x: pos.x + hl1.x * r * 0.5, y: pos.y + 1.1, z: pos.z + hl1.z * r * 0.5 }, C.violet, C.steel, 0.05, 110, 0.7, 'ult', 18)
+    } else if (sid === 'r_dash') {
+      // 도적 · 그림자 이동 (1렙) — 출발 잔상 수축 + 5칸 암자색 그림자 리본 + 도착 베기 호 (kind 17)
+      var fromD = a.from || pos
+      var toD = a.to || pos
+      var dxD = num(toD.x, pos.x) - num(fromD.x, pos.x)
+      var dzD = num(toD.z, pos.z) - num(fromD.z, pos.z)
+      var lenD = Math.sqrt(dxD * dxD + dzD * dzD)
+      if (!(lenD > 0.6)) lenD = r < 1.0 ? 5.0 : r
+      if (lenD > 12) lenD = 12
+      var dyawD = Math.atan2(-dxD, dzD) * 180 / Math.PI
+      if (lenD <= 0.6) dyawD = yaw
+      lv5Fx(p, sid, kind, num(fromD.x, pos.x), num(fromD.y, pos.y), num(fromD.z, pos.z), dyawD, lenD, 620, 0, C.violetDeep, C.violet, 0)
+      fxSound(p, 'ENTITY_PLAYER_ATTACK_SWEEP', 1.3, 1.25)
+      fxSound(p, 'ITEM_TRIDENT_RIPTIDE_1', 0.9, 1.15)
+      fxSound(p, 'ENTITY_ENDERMAN_TELEPORT', 0.75, 1.5)
+      fxSound(p, 'ENTITY_PLAYER_ATTACK_CRIT', 0.95, 1.3)
+      fxFlash(p, { x: num(toD.x, pos.x), y: num(toD.y, pos.y) + 1.05, z: num(toD.z, pos.z) }, C.violet, C.steel, 0.07, 140, 0.9, 'ult', 18)
     } else if (sid === 'r_shadow') {
-      var from = a.from || pos
-      var to = a.to || pos
-      lv5Fx(p, sid, kind, num(from.x, pos.x), num(from.y, pos.y), num(from.z, pos.z), yaw, 1.2, 640, 0, C.violetDeep, C.violet, 0)
-      lv5Fx(p, sid, kind, num(to.x, pos.x), num(to.y, pos.y), num(to.z, pos.z), yaw, 1.2, 720, 20, C.steel, C.violet, 1)
-      fxSound(p, 'ENTITY_ENDERMAN_TELEPORT', 1.05, 1.2)
+      // 도적 · 암습 (5렙) — 출발지 그림자 링 + 적 등 뒤 순간이동 기둥 + 붉은/보라 표식 (kind 18, aux 0 출발 · 1 등 뒤 도착)
+      var fromA = a.from || pos
+      var toA = a.to || pos
+      lv5Fx(p, sid, kind, num(fromA.x, pos.x), num(fromA.y, pos.y), num(fromA.z, pos.z), yaw, 1.2, 560, 0, C.violetDeep, C.violet, 0)
+      lv5Fx(p, sid, kind, num(toA.x, pos.x), num(toA.y, pos.y), num(toA.z, pos.z), yaw, 1.4, 860, 40, C.violet, C.steel, 1)
+      fxSound(p, 'ENTITY_ENDERMAN_TELEPORT', 1.05, 1.15)
       fxSound(p, 'ENTITY_ENDERPEARL_THROW', 0.85, 1.3)
-      fxSound(p, 'BLOCK_AMETHYST_BLOCK_CHIME', 0.8, 1.5)
-      fxSound(p, 'ENTITY_ILLUSIONER_MIRROR_MOVE', 0.7, 1.2)
-      fxFlash(p, { x: num(to.x, pos.x), y: num(to.y, pos.y) + 1.0, z: num(to.z, pos.z) }, C.violet, C.steel, 0.08, 160, 1.0, 'ult', 20)
-    } else if (sid === 'r_dance') {
-      r = num(a.range, 4.5); if (!(r > 1.0)) r = 4.5
-      lv5Fx(p, sid, kind, pos.x, pos.y, pos.z, yaw, r, 640, 0, C.violet, C.poison, 0)
-      fxSound(p, 'ENTITY_PLAYER_ATTACK_SWEEP', 1.35, 1.3)
-      fxSound(p, 'ENTITY_PLAYER_ATTACK_SWEEP', 1.2, 1.6)
-      fxSound(p, 'ENTITY_PLAYER_ATTACK_CRIT', 1.05, 1.25)
-      fxSound(p, 'BLOCK_BREWING_STAND_BREW', 0.8, 1.35)
-      fxSound(p, 'ITEM_TRIDENT_RIPTIDE_1', 0.8, 1.4)
-      fxFlash(p, { x: pos.x, y: pos.y + 1.1, z: pos.z }, C.violet, C.steel, 0.07, 130, 0.9, 'ult', 18)
-    } else if (sid === 'r_focus') {
+      fxSound(p, 'BLOCK_AMETHYST_BLOCK_CHIME', 0.85, 1.25)
+      fxSound(p, 'ENTITY_ILLUSIONER_MIRROR_MOVE', 0.75, 1.1)
+      fxSound(p, 'ENTITY_PLAYER_ATTACK_CRIT', 0.9, 0.9)
+      fxFlash(p, { x: num(toA.x, pos.x), y: num(toA.y, pos.y) + 1.1, z: num(toA.z, pos.z) }, 0xFF2D4E, C.violet, 0.09, 170, 1.1, 'ult', 20)
+    } else if (sid === 'r_veil') {
+      // 도적 · 연막 (5렙) — 3D 볼륨 연막 구름 확산 + 은신 오라 (kind 19, aux 0 연막 · 1 은신 타격 연기 폭발)
       r = num(a.radius, 4.0); if (!(r > 1.0)) r = 4.0
-      lv5Fx(p, sid, kind, pos.x, pos.y, pos.z, yaw, r, 1300, 0, C.steel, C.violet, 0)
-      fxSound(p, 'BLOCK_AMETHYST_BLOCK_CHIME', 0.95, 1.45)
-      fxSound(p, 'ITEM_TRIDENT_RIPTIDE_1', 0.9, 1.3)
-      fxSound(p, 'BLOCK_NOTE_BLOCK_CHIME', 0.85, 1.5)
-      fxSound(p, 'BLOCK_ENCHANTMENT_TABLE_USE', 0.75, 1.35)
-      fxFlash(p, { x: pos.x, y: pos.y + 1.1, z: pos.z }, C.steel, C.violet, 0.06, 180, 0.9, 'ult', 18)
+      if (phase === 'burst' || a.burst) {
+        var bx0 = num(a.x, pos.x), by0 = num(a.y, pos.y + 1.05), bz0 = num(a.z, pos.z)
+        lv5Fx(p, sid, kind, bx0, by0 - 1.05, bz0, yaw, 2.2, 520, 0, C.violet, C.steel, 1)
+        fxSound(p, 'ENTITY_PLAYER_ATTACK_CRIT', 1.05, 1.1)
+        fxSound(p, 'BLOCK_POWDER_SNOW_BREAK', 0.85, 1.2)
+        fxFlash(p, { x: bx0, y: by0, z: bz0 }, C.violet, C.steel, 0.05, 100, 0.6, 'ult', 16)
+      } else {
+        lv5Fx(p, sid, kind, pos.x, pos.y, pos.z, yaw, r, 1600, 0, C.violet, C.steel, 0)
+        fxSound(p, 'ENTITY_ILLUSIONER_PREPARE_MIRROR', 0.95, 1.1)
+        fxSound(p, 'BLOCK_POWDER_SNOW_BREAK', 0.9, 0.85)
+        fxSound(p, 'ENTITY_GENERIC_EXPLODE', 0.45, 1.5)
+        fxSound(p, 'BLOCK_AMETHYST_BLOCK_CHIME', 0.75, 0.9)
+        fxFlash(p, { x: pos.x, y: pos.y + 1.0, z: pos.z }, C.violet, 0x8E86A8, 0.05, 150, 0.8, 'ult', 16)
+      }
     } else if (sid === 'a_volley') {
       var eyeV = { x: pos.x, y: eyeY, z: pos.z }
       var endX = num(a.x, NaN), endY = num(a.y, NaN), endZ = num(a.z, NaN)

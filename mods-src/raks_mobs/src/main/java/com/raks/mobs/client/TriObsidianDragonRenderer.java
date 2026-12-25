@@ -18,9 +18,12 @@ import software.bernie.geckolib.renderer.GeoEntityRenderer;
 public class TriObsidianDragonRenderer extends GeoEntityRenderer<TriObsidianDragon> {
     /** 모델 rest 경계 z -84.83..261.09px 의 중심 88.13px = 5.51블록. */
     public static final float CENTER_Z_OFFSET = -5.5F;
+    /** 2026-12-25 형락님 — 드래곤 사이즈 ×2.0 (플레이어 대비 압도적 거대 사이즈). */
+    public static final float MODEL_SCALE = 2.0F;
 
     public TriObsidianDragonRenderer(EntityRendererProvider.Context ctx) {
         super(ctx, new RakGeoModel<TriObsidianDragon>("tri_obsidian_dragon"));
+        this.withScale(MODEL_SCALE);
     }
 
     @Override
@@ -28,6 +31,7 @@ public class TriObsidianDragonRenderer extends GeoEntityRenderer<TriObsidianDrag
                                   float rotationYaw, float partialTick, float scale) {
         super.applyRotations(animatable, poseStack, ageInTicks, rotationYaw, partialTick, scale);
         // 요 회전이 적용된 뒤라 로컬 Z 이동 = 드래곤의 앞뒤 방향 이동.
-        poseStack.translate(0.0F, 0.0F, CENTER_Z_OFFSET);
+        // (이 translate 는 preRender 스케일보다 먼저 적용되므로 ×2 스케일을 직접 곱해 중심을 맞춘다)
+        poseStack.translate(0.0F, 0.0F, CENTER_Z_OFFSET * MODEL_SCALE);
     }
 }

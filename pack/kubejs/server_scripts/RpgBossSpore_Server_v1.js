@@ -489,8 +489,8 @@
     } catch (e) { return null }
   }
   function sendP(level, pt, x, y, z, count, dx, dy, dz, speed) {
-    if (!level || !pt) return
-    try { level.sendParticles(pt, x, y, z, count, dx, dy, dz, speed) } catch (e) {}
+    // 2026-12-25 형락님 "파티클 다지우고" — 바닐라 particle 명령/파티클 전면 제거.
+    //   모든 장판·폭발·기둥 연출은 raks_mobs RaksFx 3D (사각형 타일 + 수직 빛기둥) 으로만 그린다.
   }
   function dustPoint(level, x, y, z, rgb, scale, fallback) {
     var d = makeDust(rgb, scale)
@@ -1323,6 +1323,84 @@
     return best
   }
 
+  // ── 2026-12-25 사각형 격자 타일 시스템 (마크는 블록 단위 → 블록 격자에 딱 맞는 정사각 타일) ──────
+  //   · 타일 왼쪽 아래 모서리는 항상 정수 블록 경계(floor(x)) — RaksFx.teleSquare 도 같은 규칙으로 스냅한다.
+  //   · 위험 판정은 "플레이어가 밟고 있는 블록 셀이 타일 안인가" 로만 한다 → 타일 밖은 절대 안 맞는다.
+  //   · 시각: RaksFx.teleSquare(이중 사각 테두리 + 조여드는 사각 게이지) · 착탄: beamStrike(수직 빛기둥) + impactSquare.
+  function sqSnap(v) { return Math.round(Number(v) || 0) }
+  function sqEdge(v, h) { return Math.round(Number(v) || 0) - h }          // 타일 왼쪽/아래 모서리 (정수 블록 경계)
+  function sqCenter(v, h) { var hh = Math.max(0.25, Number(h) || 1); return sqEdge(v, hh) + hh }
+  function sqHalf(r) { var h = Math.round(Number(r) || 1); if (h < 1) h = 1; return h }
+  function inSquare(px, pz, rawX, rawZ, half) {
+    var hh = Math.max(0.25, Number(half) || 1)
+    var x0 = sqEdge(rawX, hh), z0 = sqEdge(rawZ, hh)
+    var x = Number(px), z = Number(pz)
+    return x >= x0 && x < x0 + hh * 2 && z >= z0 && z < z0 + hh * 2
+  }
+  function sqTele(server, rawX, y, rawZ, half, durMs, delayMs, color, accent, mode) {
+    var h = Math.max(0.25, Number(half) || 1)
+    var cx = sqEdge(rawX, h) + h, cz = sqEdge(rawZ, h) + h
+    teleCast(server, { act: 'tele', shape: 'square', x: cx, y: y, z: cz, r: h, durMs: durMs, delayMs: delayMs || 0, color: color, color2: accent === undefined ? 0xFFC24A : accent, mode: mode || 0 })
+  }
+  function sqBeam(server, rawX, y, rawZ, half, height, delayMs, color, core) {
+    var h = Math.max(0.25, Number(half) || 1)
+    var cx = sqEdge(rawX, h) + h, cz = sqEdge(rawZ, h) + h
+    var cc = (core === undefined || core === null) ? 0xFFF4D2 : core
+    teleCast(server, { act: 'tele', shape: 'beam', x: cx, y: y, z: cz, r: Math.max(0.30, h * 0.42), inner: height || 26, durMs: 430, delayMs: delayMs || 0, color: color, color2: cc })
+    teleCast(server, { act: 'impact', shape: 'square', x: cx, y: y, z: cz, r: h + 0.4, durMs: 420, delayMs: delayMs || 0, color: color, color2: cc })
+  }
+  // 블록 셀 격자(셀 크기 cell 블록) 로 영역을 채운다 — pred(상대 dx, dz, 타일중심 tx, tz)
+  function zoneTiles(cx, cz, maxR, cell, pred) {
+    var c = Math.max(1, Math.round(Number(cell) || 1))
+    var hf = c / 2
+    var tiles = []
+    var lim = Math.ceil((Number(maxR) + c) / c) * c
+    var bx0 = Math.floor((cx - lim) / c) * c, bz0 = Math.floor((cz - lim) / c) * c
+    var bx, bz, tx, tz
+    for (bx = bx0; bx <= cx + lim; bx += c) {
+      for (bz = bz0; bz <= cz + lim; bz += c) {
+        tx = bx + hf; tz = bz + hf
+        if (!pred(tx - cx, tz - cz, tx, tz)) continue
+        // 아레나(r38) 밖 타일은 만들지 않는다 — 장판이 전장 밖으로 넘치지 않게 클램프
+        if (dist2(tx, tz, AX, AZ) > A.r * A.r) continue
+        tiles.push({ bx: bx, bz: bz, x: tx, z: tz })
+      }
+    }
+    return tiles
+  }
+  function discPred(r) { return function (dx, dz) { return dx * dx + dz * dz <= r * r } }
+  function ringPred(a0, a1) { return function (dx, dz) { var d = Math.sqrt(dx * dx + dz * dz); return d >= a0 && d <= a1 } }
+  function swPred(dirRad, halfRad, rng) {
+    return function (dx, dz) {
+      var d = Math.sqrt(dx * dx + dz * dz)
+      if (d > rng) return false
+      if (d <= 1.2) return true
+      var a = Math.atan2(dz, dx) - dirRad
+      while (a > Math.PI) a -= PI2
+      while (a < -Math.PI) a += PI2
+      return Math.abs(a) <= halfRad
+    }
+  }
+  function tileSet(tiles) {
+    var m = {}
+    for (var i = 0; i < tiles.length; i++) m[tiles[i].bx + ',' + tiles[i].bz] = 1
+    return m
+  }
+  function playerOnTile(map, cell, p) {
+    var c = Math.max(1, Math.round(Number(cell) || 1))
+    var bx = Math.floor(Number(p.x) / c) * c
+    var bz = Math.floor(Number(p.z) / c) * c
+    return !!map[bx + ',' + bz]
+  }
+  function teleZone(server, tiles, cell, y, durMs, delayMs, color, accent, mode) {
+    var c = Math.max(1, Math.round(Number(cell) || 1))
+    for (var i = 0; i < tiles.length; i++) sqTele(server, tiles[i].bx + c / 2, y, tiles[i].bz + c / 2, c / 2, durMs, delayMs, color, accent, mode)
+  }
+  function beamZone(server, tiles, cell, y, height, delayMs, color, core) {
+    var c = Math.max(1, Math.round(Number(cell) || 1))
+    for (var i = 0; i < tiles.length; i++) sqBeam(server, tiles[i].bx + c / 2, y, tiles[i].bz + c / 2, c / 2, height, delayMs, color, core)
+  }
+
   function startCast(server, type) {
     var def = patOf(type)
     if (!def || !FIGHT) return null
@@ -1362,6 +1440,8 @@
       maxR = A.r - 2.5
       if (dd > maxR && dd > 1e-6) { ddx = ddx / dd * maxR; ddz = ddz / dd * maxR; tx = AX + ddx; tz = AZ + ddz }
       cast.data.cx = tx; cast.data.cz = tz
+      // 2026-12-25 사각형(pattern) — 내려찍기 = 블록 10×10 정사각 타일 한 장 (반폭 5)
+      cast.data.half = sqHalf(def.radius)
     } else if (type === 'sweep') {
       // 보스 실시간 위치 + 보스가 바라보는 전방(타겟 플레이어 쪽으로 조준) 120° 부채꼴
       yaw = 0
@@ -1386,6 +1466,14 @@
       cast.data.dirx = -Math.sin(rad)
       cast.data.dirz = Math.cos(rad)
       cast.data.dirRad = Math.atan2(cast.data.dirz, cast.data.dirx)
+      // 사각 격자 타일 — 부채꼴 120° 영역을 4블록 셀 타일로 (타일 중심이 부채꼴 안이면 포함)
+      var swCell = 4
+      var swHalf = def.halfAngleDeg * DEG
+      var swDir = cast.data.dirRad
+      var swTiles = zoneTiles(bx, bz, def.range, swCell, swPred(swDir, swHalf, def.range))
+      cast.data.cell = swCell
+      cast.data.tiles = swTiles
+      cast.data.tileMap = tileSet(swTiles)
     } else if (type === 'barrage') {
       cast.data.shots = []
       cast.data.originY = by + 1.8      // 가슴 높이 = 보스 실시간 y + 1.8
@@ -1408,6 +1496,14 @@
       cast.data.cx = bx; cast.data.cz = bz
       var last = def.rings.length - 1
       cast.endTick = cast.resolveTick + def.waveGap * last + 2
+      // 사각 격자 타일 — 도넛 링 3개를 4블록 셀 타일로 (타일 중심이 링 [inner, outer] 안이면 포함)
+      var qkCell = 4
+      cast.data.cell = qkCell
+      var qkTiles = []
+      for (var qkRi = 0; qkRi < def.rings.length; qkRi++) {
+        qkTiles.push(zoneTiles(bx, bz, def.rings[qkRi][1], qkCell, ringPred(def.rings[qkRi][0], def.rings[qkRi][1])))
+      }
+      cast.data.ringTiles = qkTiles
     } else if (type === 'nova') {
       // 전장(반경 24) 전체 위험 · 청록 안전 구역 3곳은 아레나 안쪽 서로 충분히 떨어진 곳
       safe = []
@@ -1422,6 +1518,19 @@
       }
       cast.data.safe = safe
       cast.data.burstSeed = Math.floor(Math.random() * 1000)
+      // 사각 격자 타일 — 전장은 8블록 셀 타일(아레나 원 안), 안전 구역 3곳은 2블록 셀 타일(원 안)
+      var nvCell = 8
+      cast.data.cell = nvCell
+      cast.data.areaTiles = zoneTiles(AX, AZ, A.r, nvCell, discPred(A.r))
+      var nvSafeCell = 2
+      var nvSafeTiles = []
+      for (var nvSi = 0; nvSi < safe.length; nvSi++) {
+        var nvOne = zoneTiles(safe[nvSi].x, safe[nvSi].z, safe[nvSi].r, nvSafeCell, discPred(safe[nvSi].r))
+        for (var nvQ = 0; nvQ < nvOne.length; nvQ++) nvSafeTiles.push(nvOne[nvQ])
+      }
+      cast.data.safeCell = nvSafeCell
+      cast.data.safeTiles = nvSafeTiles
+      cast.data.safeMap = tileSet(nvSafeTiles)
     } else if (type === 'volley') {
       // ★ 2026-12-24 2페이즈 신규 「연속 포자 포격 (Volley Barrage)」 — 샷 목록(조준 + 광역)
       //   샷마다 launchTick(등장) → impactTick(착탄) 이 있고, 착탄 시 바닥 타일 반경(s.r) 그대로 피해 판정.
@@ -1445,7 +1554,7 @@
           targetUuid: tg ? (uuidStr(tg) || nameOf(tg)) : '',
           launchTick: TICK + launch0, impactTick: TICK + launch0 + tele0, teleTicks: tele0,
           lockTick: TICK + launch0 + tele0 - def.aimLockTicks,
-          x: cl0.x, z: cl0.z, r: def.aimRadius, damage: def.aimDamage,
+          x: cl0.x, z: cl0.z, r: def.aimRadius, half: sqHalf(def.aimRadius), damage: def.aimDamage,
           dirRad: dirA, skyH: def.skyHeight, tilt: tiltA,
           tracked: false, locked: false, started: false, resolved: false
         })
@@ -1462,7 +1571,7 @@
           kind: 'area', i: aimN + i, key: 'vb' + i + 'x' + Math.round(AX) + 'x' + (TICK % 100000),
           launchTick: TICK + launchA, impactTick: TICK + launchA + teleA, teleTicks: teleA,
           lockTick: TICK + launchA + teleA,
-          x: sp2.x, z: sp2.z, r: def.areaRadius, damage: def.areaDamage,
+          x: sp2.x, z: sp2.z, r: def.areaRadius, half: sqHalf(def.areaRadius), damage: def.areaDamage,
           dirRad: dirA, skyH: def.skyHeight, tilt: tiltA,
           tracked: false, locked: true, started: false, resolved: false
         })
@@ -1475,43 +1584,37 @@
     FIGHT.cast = cast
     // 패턴 예고 문구 없음 — 독자 3D 바닥 장판(raks_mobs RaksFx) · 이펙트 · 전용 사운드로만 표현
     bossCastSound(server, type, bx, AY + 1.5, bz)
-    // 독자 3D 장판 예고 → 클라(raks_mobs 모드 RaksFx): 고대비 테두리 + 안쪽→바깥으로 차오르는 타이머
+    // 2026-12-25 사각형 격자 예고 타일 → 클라(raks_mobs RaksFx.teleSquare): 얇은 이중 사각 프레임 + 조여드는 사각 게이지
     var durMs = Math.round(def.telegraph * 50)
     var tsCol = teleStyle(type)
     var col = tsCol.main
-    var wv, wr2, offA, kk
+    var acc = tsCol.accent
+    var wv, wr2, offA, kk, wcol, wac
+    var meleeAcc = (S.TELE && S.TELE.meleeAccent !== undefined) ? S.TELE.meleeAccent : 0xFFC24A
     if (type === 'slam') {
-      teleCast(server, { act: 'tele', shape: 'circle', x: cast.data.cx, y: AY, z: cast.data.cz, r: def.radius, durMs: durMs, delayMs: 0, color: col })
+      // 내려찍기 — 블록 10×10 정사각 타일 한 장 (조준된 대상 위치)
+      sqTele(server, cast.data.cx, AY, cast.data.cz, cast.data.half || 5, durMs, 0, col, acc, 0)
     } else if (type === 'sweep') {
-      teleCast(server, { act: 'tele', shape: 'cone', x: bx, y: AY, z: bz, r: def.range, halfDeg: def.halfAngleDeg, dirRad: cast.data.dirRad, durMs: durMs, delayMs: 0, color: col })
+      // 휩쓸기 — 부채꼴 120° 를 4블록 셀 사각 타일 묶음으로
+      teleZone(server, cast.data.tiles || [], cast.data.cell || 4, AY, durMs, 0, col, acc, 0)
     } else if (type === 'barrage') {
-      teleCast(server, { act: 'tele', shape: 'circle', x: bx, y: AY, z: bz, r: 2.2, durMs: durMs, delayMs: 0, color: col })
-      for (wv = 0; wv < def.waves; wv++) {
-        offA = wv * def.waveRotDeg * DEG
-        for (kk = 0; kk < def.perWave; kk++) {
-          teleCast(server, { act: 'tele', shape: 'line', x: bx, y: AY, z: bz, r: def.range, w: 0.9, dirRad: offA + PI2 * kk / def.perWave, durMs: durMs, delayMs: wv * def.waveGap * 50, color: col })
-        }
-      }
+      // 탄막 — 보스 발치 사각 타일 + 파도마다 발사 섬광 기둥 (탄알은 progressCast 가 작은 사각 타일로 날린다)
+      sqTele(server, bx, AY, bz, 2, durMs, 0, col, acc, 0)
     } else if (type === 'summon') {
       spots = cast.data.spots || []
-      for (kk = 0; kk < spots.length; kk++) {
-        teleCast(server, { act: 'tele', shape: 'circle', x: spots[kk].x, y: AY, z: spots[kk].z, r: 1.35, durMs: durMs, delayMs: 0, color: col })
-      }
+      for (kk = 0; kk < spots.length; kk++) sqTele(server, spots[kk].x, AY, spots[kk].z, 1, durMs, 0, col, acc, 0)
     } else if (type === 'quake') {
+      // 지진 — 링 3개를 4블록 셀 사각 타일로, 파도 순서대로 시차 예고
       for (wv = 0; wv < def.rings.length; wv++) {
-        wr2 = def.rings[wv]
-        teleCast(server, { act: 'tele', shape: 'ring', x: cast.data.cx, y: AY, z: cast.data.cz, r: wr2[1], inner: wr2[0], durMs: durMs, delayMs: wv * def.waveGap * 50, color: col })
+        teleZone(server, (cast.data.ringTiles || [])[wv] || [], cast.data.cell || 4, AY, durMs, wv * def.waveGap * 50, col, acc, 0)
       }
     } else if (type === 'nova') {
-      // 전장(반경 38) 전체 위험 — 타일 반경 = 아레나 반경(A.r) → 타일 밖은 없다
-      teleCast(server, { act: 'tele', shape: 'circle', x: AX, y: AY, z: AZ, r: A.r, durMs: durMs, delayMs: 0, color: col })
+      // 광역 폭발 — 전장 8블록 셀 사각 타일(호박/네온 보라) + 안전 구역 3곳은 2블록 청록 사각 타일
+      teleZone(server, cast.data.areaTiles || [], cast.data.cell || 8, AY, durMs, 0, col, acc, 0)
       safe = cast.data.safe || []
-      for (kk = 0; kk < safe.length; kk++) {
-        teleCast(server, { act: 'tele', shape: 'safe', x: safe[kk].x, y: AY, z: safe[kk].z, r: safe[kk].r, durMs: durMs, delayMs: 0, color: 0x35F2E6 })
-      }
+      teleZone(server, cast.data.safeTiles || [], cast.data.safeCell || 2, AY, durMs, 0, 0x35F2E6, 0xB8FFFA, 2)
     } else if (type === 'volley') {
-      // 샷별 타일·하늘 궤적 패킷은 progressCast 가 각 샷의 launchTick 에 보낸다(시차 발사).
-      // 여기서는 아무것도 보내지 않는다 — 발사·고정·착탄 모두 progressCast 담당.
+      // 샷별 사각 타일·빛기둥 패킷은 progressCast 가 각 샷의 launchTick 에 보낸다(시차 발사).
     }
     return cast
   }
@@ -1595,99 +1698,69 @@
     var now = TICK
     var type = cast.type
     var level = server.getLevel(DIM)
-    var c1 = castColorA(cast.phase, type)
-    var c2 = castColorB(cast.phase, type)
     var def = patOf(type)
     var elapsed = now - cast.startTick
-    var i, j, list, p, ang, r, d, w, k, shots, waveTick, ring, mid, tel
-    var half, swx, swz, px, pz, pd, da
-    var bb, bbx, bby, bbz, bo, bx0, bz0, by0, off, a2, s
-    var spots, spot, qcx, qcz, qphase, qw, qinner, qouter
-    var safe, sidx, isSafe, ra, rr, sp, dsp
-    var shotsV, shotV, remV, tgtV, clV, tv, tvp, progV, orbX, orbY, orbZ, allDone
-    var colAim, colArea, colAimRgb, colAimAccRgb, colAreaRgb, colAreaAccRgb
+    var i, j, list, p, ang, d, w, k, shots, waveTick, ring, qcx, qcz, qouter, qinner
+    var half, swx, swz
+    var spots, spot
+    var safe, sidx, isSafe, t
+    var shotsV, shotV, remV, tgtV, clV, tv, tvp, allDone
+    var colAim, colArea, aimAcc, areaAcc, meleeCol, meleeAcc, p2col
+    var bo, bx0, bz0, by0, off, a2, s, st, one, csm, smap, scell, rt, rmap, qcell
     if (type === 'slam') {
-      if (!cast.done) {
-        if (elapsed % 2 === 0) {
-          // 원형 위험 장판 — 바닥 y+0.18~0.35 고대비 링 + 내부 채움 + 외곽 수직 기둥
-          teleRing(level, cast.data.cx, cast.data.cz, def.radius, c1, 2.8, { points: 32, flame: (cast.phase === 2 ? 'SOUL' : 'FLAME'), pillar: true, pillarEvery: 5, tall: false, clamp: true })
-          teleDisc(level, cast.data.cx, cast.data.cz, def.radius * 0.82, c2, 2.4, 1.7, { flame: 'CRIT', clamp: true })
-          teleRing(level, cast.data.cx, cast.data.cz, def.radius * 0.5, c2, 2.2, { points: 16, flame: 'NONE', clamp: true })
-        }
-        if (now >= cast.resolveTick) {
-          cast.done = true
-          list = arenaPlayers(server, 2)
-          for (i = 0; i < list.length; i++) {
-            p = list[i]
-            if (dist2(p.x, p.z, cast.data.cx, cast.data.cz) <= def.radius * def.radius) {
-              damagePlayer(p, def.damage, FIGHT ? FIGHT.boss : null)
-              knockFrom(p, cast.data.cx, cast.data.cz, 0.45, def.knockUp * 0.3)
-            }
+      if (!cast.done && now >= cast.resolveTick) {
+        cast.done = true
+        half = cast.data.half || sqHalf(def.radius)
+        list = arenaPlayers(server, 2)
+        for (i = 0; i < list.length; i++) {
+          p = list[i]
+          // 사각 타일 안(블록 경계 기준)만 맞는다
+          if (inSquare(p.x, p.z, cast.data.cx, cast.data.cz, half)) {
+            damagePlayer(p, def.damage, FIGHT ? FIGHT.boss : null)
+            knockFrom(p, cast.data.cx, cast.data.cz, 0.45, def.knockUp * 0.3)
           }
-          dustBurst(level, cast.data.cx, AY + 0.4, cast.data.cz, 36, c2, 2.4, 3.6, 'WITCH')
-          teleRing(level, cast.data.cx, cast.data.cz, def.radius, COL.p2b, 2.8, { points: 28, flame: 'CRIT', clamp: true })
-          teleCast(server, { act: 'impact', x: cast.data.cx, y: AY, z: cast.data.cz, r: def.radius * 1.2, durMs: 520, delayMs: 0, color: COL.p2b })
-          playCustomAt(server, 'raks_mobs:boss.slam', 1.25, 0.95, cast.data.cx, AY + 0.5, cast.data.cz)
-          playSoundAt(level, 'ENTITY_GENERIC_EXPLODE', 1.0, 0.9, cast.data.cx, AY + 0.5, cast.data.cz)
-          fxArena(server, { act: 'shake', power: 0.95, ms: 300 }, 4)
-          cast.endTick = now
         }
+        meleeCol = (cast.phase === 2) ? 0xFF3D8E : 0xFF5A1E
+        meleeAcc = (S.TELE && S.TELE.meleeAccent !== undefined) ? S.TELE.meleeAccent : 0xFFC24A
+        sqBeam(server, cast.data.cx, AY, cast.data.cz, half, 28, 0, meleeCol, 0xFFF4D2)
+        playCustomAt(server, 'raks_mobs:boss.slam', 1.25, 0.95, cast.data.cx, AY + 0.5, cast.data.cz)
+        playSoundAt(level, 'ENTITY_GENERIC_EXPLODE', 1.0, 0.9, cast.data.cx, AY + 0.5, cast.data.cz)
+        fxArena(server, { act: 'shake', power: 0.95, ms: 300 }, 4)
+        cast.endTick = now
       }
       return
     }
     if (type === 'sweep') {
-      if (!cast.done) {
-        half = def.halfAngleDeg * DEG
-        swx = cast.data.bx; swz = cast.data.bz     // 시전 시작 시점의 보스 실시간 위치
-        if (elapsed % 2 === 0) {
-          // 부채꼴 장판 — 보스 발치 기준 고대비 부채꼴 링 + 내부 + 외곽 기둥
-          teleFan(level, swx, swz, def.range, half, cast.data.dirRad, c1, 2.8, { flame: (cast.phase === 2 ? 'SOUL' : 'FLAME'), clamp: true })
+      if (!cast.done && now >= cast.resolveTick) {
+        cast.done = true
+        swx = cast.data.bx; swz = cast.data.bz
+        rmap = cast.data.tileMap || {}
+        qcell = cast.data.cell || 4
+        list = arenaPlayers(server, 2)
+        for (i = 0; i < list.length; i++) {
+          p = list[i]
+          // 사각 타일 밖은 절대 안 맞는다 — 부채꼴 안 타일만 포함돼 있다
+          if (playerOnTile(rmap, qcell, p)) hitSweep(server, p, swx, swz, def)
         }
-        if (now >= cast.resolveTick) {
-          cast.done = true
-          list = arenaPlayers(server, 2)
-          for (i = 0; i < list.length; i++) {
-            p = list[i]
-            px = Number(p.x) - swx; pz = Number(p.z) - swz
-            pd = Math.sqrt(px * px + pz * pz)
-            if (pd > def.range) continue
-            // 장판(부채꼴) 밖은 절대 안 맞는다 — 거리·각도 모두 타일 모양 그대로 (1.2블록 예외 없음)
-            da = Math.atan2(pz, px) - cast.data.dirRad
-            while (da > Math.PI) da -= PI2
-            while (da < -Math.PI) da += PI2
-            if (Math.abs(da) <= half) hitSweep(server, p, swx, swz, def)
-          }
-          teleFan(level, swx, swz, def.range * 0.97, half, cast.data.dirRad, c2, 3.0, { flame: 'CRIT', clamp: true })
-          teleFan(level, swx, swz, def.range * 0.6, half, cast.data.dirRad, COL.p2b, 2.6, { flame: 'SOUL', clamp: true })
-          teleCast(server, { act: 'impact', shape: 'cone', x: swx, y: AY, z: swz, r: def.range, halfDeg: def.halfAngleDeg, dirRad: cast.data.dirRad, durMs: 480, delayMs: 0, color: c2 })
-          playCustomAt(server, 'raks_mobs:boss.swing', 1.25, 1.0, swx, AY + 1, swz)
-          fxArena(server, { act: 'shake', power: 0.55, ms: 200 }, 4)
-          cast.endTick = now
-        }
+        meleeCol = (cast.phase === 2) ? 0xFF3D8E : 0xFF5A1E
+        beamZone(server, cast.data.tiles || [], qcell, AY, 22, 0, meleeCol, 0xFFF4D2)
+        playCustomAt(server, 'raks_mobs:boss.swing', 1.25, 1.0, swx, AY + 1, swz)
+        fxArena(server, { act: 'shake', power: 0.55, ms: 200 }, 4)
+        cast.endTick = now
       }
       return
     }
     if (type === 'barrage') {
-      if (now < cast.resolveTick) {
-        if (elapsed % 2 === 0) {
-          bb = FIGHT ? FIGHT.boss : null
-          if (bb) {
-            bbx = Number(bb.x); bby = Number(bb.y); bbz = Number(bb.z)
-            teleRing(level, bbx, bbz, 1.6, c2, 2.6, { points: 20, flame: 'SOUL', pillar: true, pillarEvery: 5, tall: false, clamp: true })
-            dustRing(level, bbx, bby + 1.8, bbz, 1.15, 14, c2, 2.4, 'DRAGON_BREATH', 0)
-          }
-        }
-        return
-      }
-      tel = now - cast.resolveTick
+      if (now < cast.resolveTick) return
+      p2col = (cast.phase === 2) ? 0xFF3D8E : 0xFF8AF0
       for (w = 0; w < def.waves; w++) {
-        if (tel === w * def.waveGap) {
+        if (now - cast.resolveTick === w * def.waveGap) {
           if (!cast.waveDone['w' + w]) {
             cast.waveDone['w' + w] = true
             bo = FIGHT ? FIGHT.boss : null
             bx0 = bo ? Number(bo.x) : AX
             bz0 = bo ? Number(bo.z) : AZ
-            by0 = bo ? Number(bo.y) + 1.8 : AY + 1.8   // 가슴 높이 boss.y + 1.8
+            by0 = bo ? Number(bo.y) + 1.8 : AY + 1.8
             off = w * def.waveRotDeg * DEG
             for (k = 0; k < def.perWave; k++) {
               a2 = off + PI2 * k / def.perWave
@@ -1697,6 +1770,8 @@
                 dist: 0, hit: false, wave: w
               })
             }
+            // 파도 발사 섬광 — 보스 발치에서 수직 빛기둥
+            sqBeam(server, bx0, AY, bz0, 1.5, 12, 0, p2col, 0xFFF4D2)
             playSoundAt(level, 'ENTITY_BLAZE_SHOOT', 0.8, 1.4, bx0, by0, bz0)
           }
         }
@@ -1708,8 +1783,8 @@
         if (s.hit) continue
         s.x += s.dx; s.z += s.dz; s.dist += def.speedPerTick
         if (s.dist > def.range) { s.hit = true; continue }
-        dustPoint(level, s.x, s.y, s.z, (i % 2 === 0) ? c2 : COL.p2b, 2.2, 'SOUL_FIRE_FLAME')
-        if (i % 3 === 0) sendP(level, TEL_DRAGON, s.x, s.y, s.z, 1, 0, 0, 0, 0)
+        // 탄막 — 작은 1×1블록 사각 타일이 날아간다 (RaksFx square, 2틱 간격)
+        if (now % 2 === 0) sqTele(server, s.x, AY, s.z, 0.5, 240, 0, (i % 2 === 0) ? p2col : 0xFFC24A, 0xFFF4D2, 0)
         for (j = 0; j < list.length; j++) {
           p = list[j]
           if (!alive(p)) continue
@@ -1717,7 +1792,7 @@
             s.hit = true
             damagePlayer(p, def.damage, FIGHT ? FIGHT.boss : null)
             poisonPlayer(server, p, def.poisonTicks, 0)
-            dustBurst(level, s.x, s.y, s.z, 6, COL.p2b, 2.2, 0.4, 'SOUL_FIRE_FLAME')
+            sqBeam(server, s.x, AY, s.z, 0.75, 14, 0, p2col, 0xFFF4D2)
             break
           }
         }
@@ -1725,131 +1800,90 @@
       return
     }
     if (type === 'summon') {
-      if (!cast.done) {
+      if (!cast.done && now >= cast.resolveTick) {
+        cast.done = true
+        doSummon(server, cast)
         spots = cast.data.spots || []
-        if (elapsed % 2 === 0) {
-          if (spots.length > 0) {
-            for (i = 0; i < spots.length; i++) {
-              spot = spots[i]
-              teleRing(level, spot.x, spot.z, 1.15, c2, 2.6, { points: 16, flame: 'SOUL', pillar: true, pillarEvery: 4, tall: false, clamp: true, phase: elapsed * 0.02 })
-              teleDisc(level, spot.x, spot.z, 0.8, c1, 2.2, 0.8, { flame: 'DRAGON', clamp: true })
-            }
-          } else {
-            for (i = 0; i < 3; i++) {
-              ang = PI2 * i / 3 + elapsed * 0.08
-              teleRing(level, cast.data.bx + Math.cos(ang) * 3.5, cast.data.bz + Math.sin(ang) * 3.5, 1.15, c2, 2.4, { points: 14, flame: 'SOUL', clamp: true })
-            }
-          }
-        }
-        if (now >= cast.resolveTick) {
-          cast.done = true
-          doSummon(server, cast)
-          cast.endTick = now
-        }
+        for (i = 0; i < spots.length; i++) sqBeam(server, spots[i].x, AY, spots[i].z, 1.0, 16, 0, 0xCC44FF, 0xFF8AF0)
+        cast.endTick = now
       }
       return
     }
     if (type === 'quake') {
-      qcx = cast.data.cx; qcz = cast.data.cz   // 보스 실시간 위치 중심 (r24 밖으로 넘치는 좌표만 클램프)
+      qcx = cast.data.cx; qcz = cast.data.cz
+      qcell = cast.data.cell || 4
+      rt = cast.data.ringTiles || []
       for (w = 0; w < def.rings.length; w++) {
         waveTick = cast.resolveTick + w * def.waveGap
         ring = def.rings[w]
-        qinner = ring[0]; qouter = ring[1]
-        mid = (qinner + qouter) / 2
-        qw = qouter - qinner
-        if (now >= waveTick - def.telegraph && now < waveTick && elapsed % 2 === 0) {
-          qphase = (elapsed * 0.04) % PI2
-          teleRing(level, qcx, qcz, qouter, c1, 2.8, { points: Math.ceil(qouter * 2.4), flame: 'SOUL', pillar: true, pillarEvery: 8, tall: false, clamp: true, phase: qphase })
-          teleRing(level, qcx, qcz, qinner, c2, 2.6, { points: Math.ceil(qinner * 2.4), flame: 'FLAME', clamp: true, phase: qphase })
-          teleRing(level, qcx, qcz, mid, c2, 2.5, { points: Math.ceil(mid * 2.4), flame: 'CRIT', clamp: true, phase: 0.3 })
-        }
         if (now >= waveTick && !cast.waveDone['q' + w]) {
           cast.waveDone['q' + w] = true
+          one = rt[w] || []
+          rmap = tileSet(one)
           list = arenaPlayers(server, 2)
           for (i = 0; i < list.length; i++) {
             p = list[i]
-            d = Math.sqrt(dist2(p.x, p.z, qcx, qcz))
-            // 장판(도넛) 밖은 절대 안 맞는다 — 타일 경계(qinner~qouter)와 정확히 같은 판정
-            if (d >= qinner && d <= qouter) {
+            // 도넛 링 타일 안만 맞는다
+            if (playerOnTile(rmap, qcell, p)) {
               damagePlayer(p, def.damage, FIGHT ? FIGHT.boss : null)
               slowPlayer(server, p, def.slowTicks)
             }
           }
-          // 솟아오르는 균사 파동 (아레나 밖 좌표는 클램프)
-          for (k = 0; k < 40; k++) {
-            ang = PI2 * k / 40
-            sp = clampArena(qcx + Math.cos(ang) * mid, qcz + Math.sin(ang) * mid, 0.3)
-            dustPoint(level, sp.x, AY + 0.6, sp.z, COL.p2b, 2.4, 'SOUL_FIRE_FLAME')
-            dustPoint(level, sp.x, AY + 1.2, sp.z, COL.p2a, 2.2, 'WITCH')
-          }
+          beamZone(server, one, qcell, AY, 24, 0, (cast.phase === 2) ? 0xFF3D8E : 0xFF5A1E, 0xFFF4D2)
           playCustomAt(server, 'raks_mobs:boss.slam', 1.3, 0.7, qcx, AY + 0.5, qcz)
           fxArena(server, { act: 'shake', power: 0.95, ms: 280 }, 4)
-          teleCast(server, { act: 'impact', shape: 'ring', x: qcx, y: AY, z: qcz, r: qouter + 0.6, inner: Math.max(0, qinner - 0.6), durMs: 520, delayMs: 0, color: COL.p2b })
         }
       }
       if (now >= cast.endTick) cast.done = true
       return
     }
     if (type === 'nova') {
-      if (!cast.done) {
+      if (!cast.done && now >= cast.resolveTick) {
+        cast.done = true
         safe = cast.data.safe || []
-        if (elapsed % 3 === 0) {
-          // 전장(반경 24) 전체 위험 — 진홍/마젠타 + flame/soul/dragon_breath 가 아레나를 휩쓴다
-          teleRing(level, AX, AZ, A.r - 1.2, c1, 2.8, { points: 48, flame: 'SOUL', pillar: true, pillarEvery: 10, tall: true, clamp: true })
-          teleRing(level, AX, AZ, A.r * 0.68, c2, 2.6, { points: 36, flame: 'FLAME', clamp: true, phase: 0.3 })
-          teleRing(level, AX, AZ, A.r * 0.4, c1, 2.4, { points: 24, flame: 'DRAGON', clamp: true, phase: 0.6 })
-          for (i = 0; i < 2; i++) {
-            ra = Math.random() * PI2
-            rr = Math.random() * (A.r - 4)
-            dsp = clampArena(AX + Math.cos(ra) * rr, AZ + Math.sin(ra) * rr, 2.5)
-            teleDisc(level, dsp.x, dsp.z, 1.9, c2, 2.2, 1.4, { flame: 'CRIT', clamp: true })
-          }
-          // 청록 안전 구역 3곳 — end_rod + glow + 밝은 청록 대형 기둥/테두리
-          for (i = 0; i < safe.length; i++) {
-            teleSafeZone(level, safe[i].x, safe[i].z, safe[i].r, (i % 2) * 0.2)
+        smap = cast.data.safeMap || {}
+        scell = cast.data.safeCell || 2
+        list = arenaPlayers(server, 2)
+        for (i = 0; i < list.length; i++) {
+          p = list[i]
+          isSafe = playerOnTile(smap, scell, p)
+          if (isSafe) {
+            // 안전 구역 — 청록 사각 타일 섬광
+            sqTele(server, p.x, AY, p.z, 1, 600, 0, 0x35F2E6, 0xB8FFFA, 2)
+          } else {
+            damagePlayer(p, def.damage, FIGHT ? FIGHT.boss : null)
+            poisonPlayer(server, p, def.poisonTicks, 1)
           }
         }
-        if (now >= cast.resolveTick) {
-          cast.done = true
-          list = arenaPlayers(server, 2)
-          for (i = 0; i < list.length; i++) {
-            p = list[i]
-            isSafe = false
-            for (sidx = 0; sidx < safe.length; sidx++) {
-              if (dist2(p.x, p.z, safe[sidx].x, safe[sidx].z) <= safe[sidx].r * safe[sidx].r) { isSafe = true; break }
-            }
-            if (isSafe) {
-              dustBurst(level, p.x, AY + 0.7, p.z, 10, COL.safeEdge, 2.4, 0.5, 'GLOW')
-            } else {
-              damagePlayer(p, def.damage, FIGHT ? FIGHT.boss : null)
-              poisonPlayer(server, p, def.poisonTicks, 1)
-            }
+        // 전장 8블록 사각 타일 폭발 — 안전 구역 타일은 빼고 빛기둥
+        one = cast.data.areaTiles || []
+        qcell = cast.data.cell || 8
+        for (i = 0; i < one.length; i++) {
+          t = one[i]
+          var inSafe = false
+          for (sidx = 0; sidx < safe.length; sidx++) {
+            if (dist2(t.x, t.z, safe[sidx].x, safe[sidx].z) <= (safe[sidx].r + 0.5) * (safe[sidx].r + 0.5)) { inSafe = true; break }
           }
-          dustBurst(level, AX, AY + 0.8, AZ, 70, COL.p2b, 2.8, 11, 'WITCH')
-          dustBurst(level, AX, AY + 1.2, AZ, 40, COL.p2a, 2.4, 10, 'WITCH')
-          playCustomAt(server, 'raks_mobs:boss.slam', 1.35, 0.6, AX, AY + 1, AZ)
-          playSoundAt(level, 'ENTITY_GENERIC_EXPLODE', 1.4, 0.7, AX, AY + 1, AZ)
-          fxArena(server, { act: 'shake', power: 1.25, ms: 360 }, 4)
-          fxArena(server, { act: 'burst', color: 0xFF3D8E }, 4)
-          teleCast(server, { act: 'impact', x: AX, y: AY, z: AZ, r: A.r + 2, durMs: 700, delayMs: 0, color: ((S.TELE && S.TELE.areaAccent !== undefined) ? S.TELE.areaAccent : 0xFF8AF0) })
-          cast.endTick = now
+          if (inSafe) continue
+          sqBeam(server, t.bx + qcell / 2, AY, t.bz + qcell / 2, qcell / 2, 26, 0, 0xCC44FF, 0xFF8AF0)
         }
+        playCustomAt(server, 'raks_mobs:boss.slam', 1.35, 0.6, AX, AY + 1, AZ)
+        playSoundAt(level, 'ENTITY_GENERIC_EXPLODE', 1.4, 0.7, AX, AY + 1, AZ)
+        fxArena(server, { act: 'shake', power: 1.25, ms: 360 }, 4)
+        fxArena(server, { act: 'burst', color: 0xFF3D8E }, 4)
+        cast.endTick = now
       }
       return
     }
     if (type === 'volley') {
-      // ★ 2026-12-24 2페이즈 신규 「연속 포자 포격 (Volley Barrage)」
-      //   · 샷마다 launchTick 에 바닥 장판 + 하늘 궤적 패킷 발사 (시차 발사)
-      //   · 조준: lockTick(착탄 0.7초 전)까지 대상 추적 → 그 뒤 위치 고정, 고정 순간 황금 링 패킷
-      //   · 착탄: 그 샷의 바닥 타일 중심·반경 그대로 피해 판정 (타일 밖은 절대 안 맞는다)
-      //   · 글씨 예고 0 — 장판 · 하늘 궤적 · 낙하 구체 · 사운드로만 전달
+      // 2026-12-25 사각형 격자 「연속 포자 포격」 — 샷마다 정사각 타일 1장 (중심 정수 스냅 · half = 반지름 올림)
+      //   · 조준: lockTick(착탄 0.7초 전)까지 대상 추적 → 그 뒤 고정, 고정 순간부터 진홍+황금 조준 타일 맥박
+      //   · 착탄: 그 타일 정사각형 안만 피해 + 수직 빛기둥(beamStrike) + 사각 충격파(impactSquare)
       shotsV = cast.data.shots || []
       colAim = (S.TELE && S.TELE.aim !== undefined) ? S.TELE.aim : 0xF22D4E
       colArea = (S.TELE && S.TELE.area !== undefined) ? S.TELE.area : 0xCC44FF
-      colAimRgb = hexToRgb(colAim)
-      colAimAccRgb = hexToRgb((S.TELE && S.TELE.aimAccent !== undefined) ? S.TELE.aimAccent : 0xFFE07A)
-      colAreaRgb = hexToRgb(colArea)
-      colAreaAccRgb = hexToRgb((S.TELE && S.TELE.areaAccent !== undefined) ? S.TELE.areaAccent : 0xFF8AF0)
+      aimAcc = (S.TELE && S.TELE.aimAccent !== undefined) ? S.TELE.aimAccent : 0xFFE07A
+      areaAcc = (S.TELE && S.TELE.areaAccent !== undefined) ? S.TELE.areaAccent : 0xFF8AF0
       list = arenaPlayers(server, 2)
       for (i = 0; i < shotsV.length; i++) {
         shotV = shotsV[i]
@@ -1857,21 +1891,14 @@
         if (now < shotV.launchTick) continue
         remV = shotV.impactTick - now
         if (remV < 0) remV = 0
-        // (1) 첫 등장 — 바닥 장판(+ 하늘 궤적 · 낙하 구체) 패킷
+        half = shotV.half || sqHalf(shotV.r)
+        // (1) 첫 등장 — 사각 타일 예고
         if (!shotV.started) {
           shotV.started = true
           if (shotV.kind === 'aim') {
-            teleCast(server, {
-              act: 'tele', shape: 'volley_aim', key: shotV.key, x: shotV.x, y: AY, z: shotV.z,
-              r: shotV.r, skyH: shotV.skyH, tilt: shotV.tilt, dirRad: shotV.dirRad,
-              durMs: Math.max(50, remV * 50), delayMs: 0, color: colAim, locked: 0
-            })
+            sqTele(server, shotV.x, AY, shotV.z, half, Math.max(50, remV * 50), 0, colAim, aimAcc, 1)
           } else {
-            teleCast(server, {
-              act: 'tele', shape: 'volley_area', key: shotV.key, x: shotV.x, y: AY, z: shotV.z,
-              r: shotV.r, skyH: shotV.skyH, tilt: shotV.tilt, dirRad: shotV.dirRad,
-              durMs: Math.max(50, remV * 50), delayMs: 0, color: colArea, locked: 1
-            })
+            sqTele(server, shotV.x, AY, shotV.z, half, Math.max(50, remV * 50), 0, colArea, areaAcc, 0)
             playSoundAt(level, 'ENTITY_BLAZE_SHOOT', 0.42, 1.25 + (i % 5) * 0.06, shotV.x, AY + 0.4, shotV.z)
           }
         }
@@ -1893,52 +1920,28 @@
               shotV.x = clV.x; shotV.z = clV.z
               shotV.tracked = true
               if (now % 2 === 0) {
-                teleCast(server, {
-                  act: 'tele', shape: 'volley_aim', key: shotV.key, x: shotV.x, y: AY, z: shotV.z,
-                  r: shotV.r, skyH: shotV.skyH, tilt: shotV.tilt, dirRad: shotV.dirRad,
-                  durMs: Math.max(50, remV * 50), delayMs: 0, color: colAim, locked: 0
-                })
+                sqTele(server, shotV.x, AY, shotV.z, half, Math.max(50, remV * 50), 0, colAim, aimAcc, 1)
               }
             }
           } else {
-            // (3) 착탄 0.7초 전 — 위치 고정 + 황금 링 강조 패킷
+            // (3) 착탄 0.7초 전 — 위치 고정 + 진홍/황금 조준 타일
             shotV.locked = true
-            teleCast(server, {
-              act: 'tele', shape: 'volley_aim', key: shotV.key, x: shotV.x, y: AY, z: shotV.z,
-              r: shotV.r, skyH: shotV.skyH, tilt: shotV.tilt, dirRad: shotV.dirRad,
-              durMs: Math.max(50, remV * 50), delayMs: 0, color: colAim, locked: 1
-            })
+            sqTele(server, shotV.x, AY, shotV.z, half, Math.max(50, remV * 50), 0, colAim, aimAcc, 1)
             playSoundAt(level, 'BLOCK_NOTE_BLOCK_PLING', 0.75, 1.9, shotV.x, AY + 0.4, shotV.z)
           }
         }
-        // (4) 예고 파티클(서버 폴백 + 고대비 보강) — 3틱 간격, 타일 테두리 링 + 하늘에서 떨어지는 발광 구체
-        if (elapsed % 3 === 0) {
-          progV = Math.max(0, Math.min(1, 1 - remV / Math.max(1, shotV.teleTicks)))
-          if (shotV.kind === 'aim') {
-            teleRing(level, shotV.x, shotV.z, shotV.r, colAimRgb, 2.6, { points: 18, flame: (shotV.locked ? 'CRIT' : 'FLAME'), pillar: true, pillarEvery: 6, tall: false, clamp: true, phase: progV * 2.2 })
-          } else {
-            teleRing(level, shotV.x, shotV.z, shotV.r, colAreaRgb, 2.6, { points: 18, flame: 'SOUL', pillar: true, pillarEvery: 6, tall: false, clamp: true, phase: progV * 2.2 })
-          }
-          orbX = shotV.x + Math.cos(shotV.dirRad) * shotV.tilt * (1 - progV)
-          orbZ = shotV.z + Math.sin(shotV.dirRad) * shotV.tilt * (1 - progV)
-          orbY = AY + 0.5 + shotV.skyH * (1 - progV)
-          teleDustAt(level, orbX, orbY, orbZ, (shotV.kind === 'aim') ? colAimAccRgb : colAreaAccRgb, 2.6, 'SOUL_FIRE_FLAME', 2)
-          teleParticle(level, (shotV.kind === 'aim') ? 'CRIT' : 'SOUL', orbX, orbY - AY, orbZ)
-        }
-        // (5) 착탄 — 바닥 타일 반경(shotV.r) 그대로 피해 판정 (타일 밖은 절대 안 맞는다)
+        // (4) 착탄 — 타일 정사각형 안 그대로 피해 판정 (타일 밖은 절대 안 맞는다)
         if (now >= shotV.impactTick) {
           shotV.resolved = true
           for (j = 0; j < list.length; j++) {
             p = list[j]
             if (!p || !alive(p)) continue
-            if (dist2(p.x, p.z, shotV.x, shotV.z) <= shotV.r * shotV.r) {
+            if (inSquare(p.x, p.z, shotV.x, shotV.z, half)) {
               damagePlayer(p, shotV.damage, FIGHT ? FIGHT.boss : null)
               if ((def.poisonTicks || 0) > 0) poisonPlayer(server, p, def.poisonTicks, def.poisonAmp || 0)
             }
           }
-          dustBurst(level, shotV.x, AY + 0.4, shotV.z, 22, (shotV.kind === 'aim') ? colAimAccRgb : colAreaAccRgb, 2.4, 2.2, 'SOUL_FIRE_FLAME')
-          teleRing(level, shotV.x, shotV.z, shotV.r, (shotV.kind === 'aim') ? colAimRgb : colAreaRgb, 2.8, { points: 22, flame: 'CRIT', clamp: true })
-          teleCast(server, { act: 'impact', x: shotV.x, y: AY, z: shotV.z, r: shotV.r * 1.25, durMs: 460, delayMs: 0, color: (shotV.kind === 'aim') ? colAim : colArea })
+          sqBeam(server, shotV.x, AY, shotV.z, half, 26, 0, (shotV.kind === 'aim') ? colAim : colArea, 0xFFF4D2)
           playCustomAt(server, 'raks_mobs:boss.slam', 0.72, (shotV.kind === 'aim') ? 1.3 : 0.95, shotV.x, AY + 0.5, shotV.z)
           playSoundAt(level, 'ENTITY_GENERIC_EXPLODE', 0.55, 1.15, shotV.x, AY + 0.4, shotV.z)
           fxArena(server, { act: 'shake', power: (shotV.kind === 'aim') ? 0.42 : 0.30, ms: 160 }, 4)
@@ -2033,11 +2036,10 @@
     var level = server.getLevel(DIM)
     var bx = AX, bz = AZ
     try { bx = Number(FIGHT.boss.x); bz = Number(FIGHT.boss.z) } catch (e0) {}
-    // 진홍 / 네온 마젠타 파티클 전환
-    dustRing(level, bx, AY + 0.2, bz, 2.4, 26, COL.p2a, 2.2, 'WITCH', 0)
-    dustRing(level, bx, AY + 0.2, bz, 4.2, 34, COL.p2b, 2.0, 'WITCH', 0.5)
-    dustBurst(level, bx, AY + 2.5, bz, 60, COL.p2b, 2.4, 3.0, 'WITCH')
-    dustBurst(level, bx, AY + 3.2, bz, 40, COL.p2a, 2.2, 2.4, 'CRIMSON_SPORE')
+    // 2026-12-25 광폭화 전환 — 바닐라 파티클 제거 → RaksFx 3D (진홍 빛기둥 + 사각 충격파)
+    sqBeam(server, bx, AY, bz, 3, 30, 0, 0xFF3D8E, 0xFFE07A)
+    teleCast(server, { act: 'impact', shape: 'square', x: sqCenter(bx, 5.5), y: AY, z: sqCenter(bz, 5.5), r: 5.5, durMs: 700, delayMs: 0, color: 0xFF3D8E, color2: 0xFFE07A })
+    teleCast(server, { act: 'impact', shape: 'square', x: sqCenter(bx, 3.5), y: AY, z: sqCenter(bz, 3.5), r: 3.5, durMs: 700, delayMs: 120, color: 0xCC44FF, color2: 0xFF8AF0 })
     playSoundAt(level, 'ENTITY_WARDEN_ROAR', 1.4, 1.1, bx, AY + 1.5, bz)
     fxArena(server, { act: 'phase', phase: 2, title: '광폭화', sub: '균사체 포자 군주 — 진홍빛 포자 폭주', color: 0xFF3D8E }, 4)
     fxArena(server, { act: 'shake', power: 1.0, ms: 600 }, 4)
@@ -2292,9 +2294,9 @@
     }
     // 승리 연출
     if (level) {
-      dustBurst(level, bx, by + 1.5, bz, 80, COL.p2b, 2.4, 3.5, 'WITCH')
-      dustRing(level, bx, AY + 0.2, bz, 3.0, 30, COL.p1b, 2.2, 'END_ROD', 0)
-      dustRing(level, bx, AY + 0.2, bz, 6.0, 44, COL.safeEdge, 2.0, 'END_ROD', 0.4)
+      sqBeam(server, bx, AY, bz, 2.5, 32, 0, 0xFFD36A, 0xFFFBE8)
+      teleCast(server, { act: 'impact', shape: 'square', x: sqCenter(bx, 5), y: AY, z: sqCenter(bz, 5), r: 5, durMs: 800, delayMs: 0, color: 0xFFD36A, color2: 0xFFFBE8 })
+      teleCast(server, { act: 'impact', shape: 'square', x: sqCenter(bx, 8), y: AY, z: sqCenter(bz, 8), r: 8, durMs: 900, delayMs: 160, color: 0xFF8AF0, color2: 0x35F2E6 })
       playSoundAt(level, 'ENTITY_WITHER_DEATH', 0.9, 1.4, bx, by + 1, bz)
     }
     cleanupAdds(level)

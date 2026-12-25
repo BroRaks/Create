@@ -73,6 +73,11 @@ public final class RaksFxRenderer {
     private static final ResourceLocation TEX_LV5_FISSURE = rl("lv5_fissure.png");
     private static final ResourceLocation TEX_LV5_RIBBON = rl("lv5_ribbon.png");
     private static final ResourceLocation TEX_LV5_ARROW = rl("lv5_arrow.png");
+    // ── 보스 사각형 격자 예고 장판 · 수직 빛기둥 · 도적 연막 (2026-12-25 · tools/generate_square_fx.py) ──
+    private static final ResourceLocation TEX_SQ_FRAME = rl("fx_square_frame.png");
+    private static final ResourceLocation TEX_SQ_FILL = rl("fx_square_fill.png");
+    private static final ResourceLocation TEX_BEAM = rl("fx_beam.png");
+    private static final ResourceLocation TEX_SMOKE = rl("fx_smoke.png");
 
     private static final Map<ResourceLocation, RenderType> RT = new ConcurrentHashMap<>();
     private static boolean errorLogged = false;
@@ -505,6 +510,108 @@ public final class RaksFxRenderer {
         drawCircleTile(bs, m, x, y, z, R, col, t, aim, f.locked);
     }
 
+    // ── 2026-12-25 사각형 격자 예고 장판 · 수직 빛기둥 헬퍼 ───────────────
+    /** 수평 사각 쿼드 — TEX_SQ_FILL UV 0..1 전체 매핑 (반폭 S). */
+    private static void flatQuad(VertexConsumer vc, Matrix4f m, float cx, float y, float cz, float S, float S2, int color, int alpha) {
+        int a = Math.max(0, Math.min(255, alpha));
+        if (S <= 0.01F || S2 <= 0.01F || a <= 2) return;
+        v(vc, m, cx - S, y, cz - S2, 0F, 0F, color, a);
+        v(vc, m, cx + S, y, cz - S2, 1F, 0F, color, a);
+        v(vc, m, cx + S, y, cz + S2, 1F, 1F, color, a);
+        v(vc, m, cx - S, y, cz + S2, 0F, 1F, color, a);
+    }
+
+    /** 수평 사각 테두리 프레임 — TEX_SQ_FRAME UV 0..1 전체 매핑 (반폭 S). */
+    private static void frameQuad(VertexConsumer vc, Matrix4f m, float cx, float y, float cz, float S, int color, int alpha) {
+        flatQuad(vc, m, cx, y, cz, S, S, color, alpha);
+    }
+
+    /** 수직 빛기둥 쿼드 — alongX=true 면 X-Y 평면(±Z 를 향함), false 면 Z-Y 평면(±X). UV: U 폭 0..1 · V 0(위) → 1(아래). */
+    private static void beamQuad(VertexConsumer vc, Matrix4f m, float cx, float y0, float y1, float cz,
+                                 boolean alongX, float halfW, int color, int alpha) {
+        int a = Math.max(0, Math.min(255, alpha));
+        if (halfW <= 0.005F || y1 <= y0 + 0.05F || a <= 2) return;
+        if (alongX) {
+            v(vc, m, cx - halfW, y1, cz, 0F, 0F, color, a);
+            v(vc, m, cx + halfW, y1, cz, 1F, 0F, color, a);
+            v(vc, m, cx + halfW, y0, cz, 1F, 1F, color, a);
+            v(vc, m, cx - halfW, y0, cz, 0F, 1F, color, a);
+        } else {
+            v(vc, m, cx, y1, cz - halfW, 0F, 0F, color, a);
+            v(vc, m, cx, y1, cz + halfW, 1F, 0F, color, a);
+            v(vc, m, cx, y0, cz + halfW, 1F, 1F, color, a);
+            v(vc, m, cx, y0, cz - halfW, 0F, 1F, color, a);
+        }
+    }
+
+    /**
+     * 정사각 격자 예고 타일 — 깔끔한 이중 사각 테두리(바깥=accent, 안쪽 얇은 선) + 안으로 조여드는 사각 게이지.
+     *  · mode 0 = 광역(호박/금) · 1 = 조준(진홍 + 잠금 시 맥박) · 2 = 안전(청록)
+     *  · 바탕은 어두운 대비 밴드 → 타일 영역을 메인 색으로 옅게 깔고, 게이지가 S→0.10S 로 조여든다.
+     *  · 모두 y+0.10~0.19 로 띄워 z-fighting 없음.
+     */
+    private static void drawSquareTile(MultiBufferSource.BufferSource bs, Matrix4f m,
+                                       float x, float y, float z, float S, int col, int accent, float t, int mode) {
+        if (S <= 0.05F) return;
+        VertexConsumer vf = bs.getBuffer(type(TEX_SQ_FILL));
+        VertexConsumer vr = bs.getBuffer(type(TEX_SQ_FRAME));
+        boolean aim = (mode == 1);
+        boolean safe = (mode == 2);
+        int line = accent != 0 ? accent : (aim ? 0xFFE07A : (safe ? 0x9BFFF4 : 0xFFC23A));
+        float pulse = 1F;
+        if (aim && t > 0.72F) pulse = 0.68F + 0.32F * (float) Math.sin(t * 46F);
+        // 1) 어두운 대비 밴드 (타일 전체 + 약간 외곽) — 밝은 테두리가 어두운 바닥에서 확 뜨게
+        flatQuad(vf, m, x, y + 0.10F, z, S + 0.10F, S + 0.10F, 0x0B0610, 165);
+        // 2) 위험/안전 영역 옅게 채움
+        flatQuad(vf, m, x, y + 0.12F, z, S, S, col, (int) ((safe ? 0.30F : 0.24F + 0.14F * t) * 255F));
+        // 3) 바깥 고정 테두리 (이중 프레임 — 바깥 굵게 + 안쪽 얇은 선은 텍스쳐에 포함)
+        frameQuad(vr, m, x, y + 0.15F, z, S, line, (int) ((230F + 25F * t) * pulse));
+        // 4) 안쪽 얇은 보조 프레임 (S*0.90)
+        frameQuad(vr, m, x, y + 0.16F, z, S * 0.90F, lighten(line, 0.32F), (int) (120F * pulse));
+        // 5) 조여드는 사각 게이지 — S → 0.10S, 메인 색 프레임 + 내부 옅은 채움
+        float tt = 1F - (1F - clamp01(t)) * (1F - clamp01(t));
+        float g = S * (1.0F - 0.90F * tt);
+        if (g > 0.08F) {
+            flatQuad(vf, m, x, y + 0.17F, z, g, g, col, (int) ((0.30F + 0.42F * t) * 255F));
+            frameQuad(vr, m, x, y + 0.18F, z, g, col, (int) (245F * pulse));
+            // 진행 선단 밝은 사각 링
+            frameQuad(vr, m, x, y + 0.19F, z, g * 0.94F, safe ? 0xEFFFFC : (aim ? 0xFFE9A8 : 0xFFF3D0), (int) (130F + 110F * t * pulse));
+        }
+        // 6) 중심 십자 표식
+        frameQuad(vr, m, x, y + 0.20F, z, Math.max(0.16F, S * 0.10F), safe ? 0xB8FFFA : 0xFFF6E0, 235);
+    }
+
+    /** 수직 빛기둥 낙하 — 하늘에서 타일 중앙으로 굵고 선명한 빛기둥이 꽂힌다 + 바닥 사각 섬광. */
+    private static void drawBeam(MultiBufferSource.BufferSource bs, Matrix4f m,
+                                 float x, float y, float z, float halfW, float height, int col, int core, float t) {
+        float aIn = clamp01(t / 0.10F);
+        float aOut = 1F - sstep(0.42F, 1.0F, t);
+        float alpha = aIn * aOut;
+        if (alpha <= 0.012F) return;
+        int coreCol = core != 0 ? core : 0xFFF4D6;
+        float flick = 0.86F + 0.14F * (float) Math.sin(t * 55F + x * 3.1F + z * 1.7F);
+        VertexConsumer vb = bs.getBuffer(type(TEX_BEAM));
+        float hw = halfW * (1.0F + 0.35F * t);
+        float top = y + height;
+        // 바깥 색 광휘 — 넓게 2장 교차
+        beamQuad(vb, m, x, y, top, z, true, hw * 2.6F, col, (int) (alpha * 150F * flick));
+        beamQuad(vb, m, x, y, top, z, false, hw * 2.6F, col, (int) (alpha * 150F * flick));
+        // 메인 색 기둥 — 중간 폭
+        beamQuad(vb, m, x, y, top, z, true, hw * 1.35F, lighten(col, 0.35F), (int) (alpha * 215F * flick));
+        beamQuad(vb, m, x, y, top, z, false, hw * 1.35F, lighten(col, 0.35F), (int) (alpha * 215F * flick));
+        // 백열 코어 — 가장 좁고 밝게
+        beamQuad(vb, m, x, y, top, z, true, hw * 0.55F, coreCol, (int) (alpha * 252F));
+        beamQuad(vb, m, x, y, top, z, false, hw * 0.55F, coreCol, (int) (alpha * 252F));
+        // 바닥 착탄 섬광 — 타일 모양 사각 확산 + 화이트 코어
+        VertexConsumer vf = bs.getBuffer(type(TEX_SQ_FILL));
+        VertexConsumer vr = bs.getBuffer(type(TEX_SQ_FRAME));
+        float eo = 1F - (1F - t) * (1F - t);
+        float fs = hw * (3.0F + 3.2F * eo);
+        flatQuad(vf, m, x, y + 0.22F, z, fs, fs, coreCol, (int) (alpha * 210F));
+        flatQuad(vf, m, x, y + 0.23F, z, fs * 0.55F, fs * 0.55F, 0xFFFFFF, (int) (alpha * 190F));
+        frameQuad(vr, m, x, y + 0.24F, z, fs * 1.15F, coreCol, (int) (alpha * 235F));
+    }
+
     // ── 장판 종류별 그리기 ─────────────────────────────────────────
     private static void drawFx(MultiBufferSource.BufferSource bs, Matrix4f m, RaksFx.Fx f, long now,
                                float camX, float camY, float camZ, Vector3f cr, Vector3f cu) {
@@ -583,6 +690,25 @@ public final class RaksFxRenderer {
             case RaksFx.SHAPE_VOLLEY_AIM:
             case RaksFx.SHAPE_VOLLEY_AREA: {
                 drawVolley(bs, m, f, t, x, y, z, cr, cu);
+                break;
+            }
+            case RaksFx.SHAPE_SQUARE: {
+                drawSquareTile(bs, m, x, y, z, (float) f.r, col, f.color2, t, f.kind);
+                break;
+            }
+            case RaksFx.SHAPE_BEAM: {
+                drawBeam(bs, m, x, y, z, (float) f.r, (float) Math.max(8.0, f.inner), col, f.color2, t);
+                break;
+            }
+            case RaksFx.IMPACT_SQUARE: {
+                float eo = 1F - (1F - t) * (1F - t);
+                float S = (float) f.r * (0.45F + 0.72F * eo);
+                int a = (int) (Math.pow(1F - t, 1.4F) * 235F);
+                VertexConsumer vf = bs.getBuffer(type(TEX_SQ_FILL));
+                VertexConsumer vr = bs.getBuffer(type(TEX_SQ_FRAME));
+                flatQuad(vf, m, x, y + 0.14F, z, S, S, col, a);
+                frameQuad(vr, m, x, y + 0.18F, z, S, f.color2, a);
+                frameQuad(vr, m, x, y + 0.19F, z, S * 0.72F, lighten(col, 0.55F), (int) (a * 0.8F));
                 break;
             }
             case RaksFx.IMPACT_CIRCLE: {
@@ -1196,6 +1322,10 @@ public final class RaksFxRenderer {
             case RaksFx.LV5_M_ICE:      drawLv5MIce(bs, m, t, x, y, z, fwx, fwz, yaw, R, c1, c2, aux, cr, cu); break;
             case RaksFx.LV5_M_TALISMAN: drawLv5MTalisman(bs, m, t, x, y, z, yaw, R, c1, c2, aux, cr, cu); break;
             case RaksFx.LV5_M_WARD:     drawLv5MWard(bs, m, t, x, y, z, R, c1, c2, cr, cu); break;
+            case RaksFx.LV5_R_THRUST:   drawLv5RThrust(bs, m, t, x, y, z, fwx, fwz, rgx, rgz, R, c1, c2, cr, cu); break;
+            case RaksFx.LV5_R_DASH:     drawLv5RDash(bs, m, t, x, y, z, fwx, fwz, rgx, rgz, R, c1, c2, cr, cu); break;
+            case RaksFx.LV5_R_AMBUSH:   drawLv5RAmbush(bs, m, t, x, y, z, fwx, fwz, rgx, rgz, R, c1, c2, aux, cr, cu); break;
+            case RaksFx.LV5_R_VEIL:     drawLv5RVeil(bs, m, t, x, y, z, fwx, fwz, rgx, rgz, R, c1, c2, aux, cr, cu); break;
             default: break;
         }
     }
@@ -1964,5 +2094,226 @@ public final class RaksFxRenderer {
             camQuad(vm, m, px, py, pz, cr, cu, sz, sz, h01(k + 441) * 6F + t * 2F, k % 2 == 0 ? c1 : c2, (int) (env * (float) Math.sin(Math.PI * ph) * 230F));
         }
     }
-}
 
+    // ════════════════════════════════════════════════════════════════
+    //  2026-12-25 도적 1차 4스킬 리워크 전용 3D 이펙트 (kind 16~19)
+    // ════════════════════════════════════════════════════════════════
+
+    // ── 16) 도적 · 연속 찌르기 — 고속 2연타 보라/청백 교차 찌르기 스파이크 + 촉 섬광 ──
+    private static void drawLv5RThrust(MultiBufferSource.BufferSource bs, Matrix4f m, float t,
+                                       float x, float y, float z, float fwx, float fwz, float rgx, float rgz,
+                                       float R, int c1, int c2, Vector3f cr, Vector3f cu) {
+        float len = Math.max(2.0F, R);
+        VertexConsumer vt = bs.getBuffer(type(TEX_THRUST));
+        VertexConsumer vf = bs.getBuffer(type(TEX_FLASH));
+        VertexConsumer vsp = bs.getBuffer(type(TEX_CRITSPARK));
+        float px = -fwz, pz = fwx;
+        float cy = y + 1.12F;
+        for (int k = 0; k < 2; k++) {
+            // 1번째 타격 : t 0.00~0.58 · 2번째 타격 : t 0.34~1.00 (빠른 2연타)
+            float lt = clamp01((t - k * 0.34F) / 0.62F);
+            if (lt <= 0.005F) continue;
+            float fd = fadeP(lt, 1.15F);
+            if (fd <= 0.012F) continue;
+            float prog = easeOutC(Math.min(1F, lt / 0.38F));
+            int col = (k == 0) ? c1 : c2;          // 보라 → 청백 교차
+            int colB = (k == 0) ? c2 : c1;
+            float lat = (k == 0 ? -0.22F : 0.22F);
+            float cx = x + fwx * (len * 0.5F) + px * lat * 0.0F;
+            float cz = z + fwz * (len * 0.5F) + pz * lat * 0.0F;
+            float skew = (k == 0 ? 0.10F : -0.10F);
+            float fxk = fwx + rgx * skew, fzk = fwz + rgz * skew;
+            float fl = (float) Math.sqrt(fxk * fxk + fzk * fzk);
+            fxk /= fl; fzk /= fl;
+            // 세로 평면 — 꼬리 → 촉 (2열)
+            planeQuad(vt, m, cx, cy + (k == 0 ? -0.06F : 0.06F), cz, fxk, 0F, fzk, 0F, 1F, 0F, len * 0.52F, 0.46F, 0F, colB, (int) (fd * 145F), 0F, 0F, 1F, 1F);
+            planeQuad(vt, m, cx, cy + (k == 0 ? -0.06F : 0.06F), cz, fxk, 0F, fzk, 0F, 1F, 0F, len * 0.52F * (0.50F + 0.50F * prog), 0.34F, 0F, col, (int) (fd * 245F), 0F, 0F, 1F, 1F);
+            planeQuad(vt, m, cx, cy + (k == 0 ? -0.06F : 0.06F), cz, fxk, 0F, fzk, 0F, 1F, 0F, len * 0.52F, 0.10F, 0F, 0xFFFBE8, (int) (fd * 235F), 0F, 0F, 1F, 1F);
+            // 가로 평면 — 살짝 얇게 교차
+            planeQuad(vt, m, cx, cy + (k == 0 ? -0.06F : 0.06F), cz, fxk, 0F, fzk, px, 0F, pz, len * 0.50F, 0.26F, 0F, col, (int) (fd * 215F), 0F, 0F, 1F, 1F);
+            planeQuad(vt, m, cx, cy + (k == 0 ? -0.06F : 0.06F), cz, fxk, 0F, fzk, px, 0F, pz, len * 0.50F, 0.085F, 0F, 0xFFFBE8, (int) (fd * 215F), 0F, 0F, 1F, 1F);
+            // 촉 섬광 — 찌르기 끝점
+            float tipx = x + fxk * len + rgx * (k == 0 ? -0.14F : 0.14F);
+            float tipz = z + fzk * len + rgz * (k == 0 ? -0.14F : 0.14F);
+            float fs = 1.05F * (0.65F + 0.55F * prog);
+            camQuad(vf, m, tipx, cy, tipz, cr, cu, fs * 0.55F, fs, 0F, col, (int) (fd * 245F));
+            camQuad(vf, m, tipx, cy, tipz, cr, cu, fs * 0.28F, fs * 0.62F, 0F, 0xFFFBE8, (int) (fadeP2(lt) * 240F));
+            camQuad(vsp, m, tipx, cy, tipz, cr, cu, 0.62F, 0.62F, 0.5F + lt * 3F, colB, (int) (fd * 220F));
+        }
+        // 발밑 잔류 링
+        VertexConsumer vsh = bs.getBuffer(type(TEX_SHOCKRING));
+        discRot(vsh, m, x + fwx * 0.8F, y + 0.08F, z + fwz * 0.8F, 0.45F + 0.75F * easeOutC(t), t * 2F, c1, (int) (fadeP(t, 1.2F) * 130F));
+    }
+
+    private static float fadeP2(float t) { return fadeP(t, 1.7F); }
+
+    // ── 17) 도적 · 그림자 이동 — 출발 잔상 수축 + 5칸 이동 경로 암자색 그림자 리본 + 도착 베기 호 ──
+    private static void drawLv5RDash(MultiBufferSource.BufferSource bs, Matrix4f m, float t,
+                                     float x, float y, float z, float fwx, float fwz, float rgx, float rgz,
+                                     float R, int c1, int c2, Vector3f cr, Vector3f cu) {
+        float fadeAll = fadeP(t, 1.1F);
+        if (fadeAll <= 0.012F) return;
+        float len = Math.max(2.0F, R);
+        float px = -fwz, pz = fwx;
+        VertexConsumer vrb = bs.getBuffer(type(TEX_LV5_RIBBON));
+        VertexConsumer vsh = bs.getBuffer(type(TEX_SHOCKRING));
+        VertexConsumer vf = bs.getBuffer(type(TEX_FLASH));
+        VertexConsumer vp = bs.getBuffer(type(TEX_LV5_PILLAR));
+        VertexConsumer vc = bs.getBuffer(type(TEX_SLASH));
+        // 1) 출발 잔상 수축 — 작아지는 암자색 링 + 기둥
+        float e = easeOutC(t);
+        discRot(vsh, m, x, y + 0.09F, z, 1.6F - 1.35F * e, t * 6F, c1, (int) (fadeAll * 230F));
+        discRot(vsh, m, x, y + 0.10F, z, 0.9F - 0.75F * e, -t * 5F, c2, (int) (fadeAll * 190F));
+        lv5Pillar(vp, m, x, y + 0.05F, y + 2.4F - 1.4F * e, z, cr, 0.42F, c1, (int) (fadeAll * 215F));
+        lv5Pillar(vp, m, x, y + 0.05F, y + 2.0F - 1.2F * e, z, cr, 0.18F, c2, (int) (fadeAll * 185F));
+        // 2) 5칸 이동 경로 — 암자색 그림자 리본 (바닥면 + 두 세로 벽면), 앞→뒤로 그려지는 prog
+        float prog = easeOutC(Math.min(1F, t / 0.42F));
+        float rl = len * prog;
+        float midx = x + fwx * rl * 0.5F, midz = z + fwz * rl * 0.5F;
+        float halfW0 = 0.28F + 0.16F * (float) Math.sin(Math.PI * Math.min(1F, t * 1.2F));
+        int ribbonCol = 0x2A1048;
+        planeQuad(vrb, m, midx, y + 0.07F, midz, fwx, 0F, fwz, px, 0F, pz, rl * 0.5F, halfW0 * 2.6F, 0F, ribbonCol, (int) (fadeAll * 210F), 0F, 0F, 1F, 1F);
+        planeQuad(vrb, m, midx, y + 0.08F, midz, fwx, 0F, fwz, px, 0F, pz, rl * 0.5F, halfW0 * 1.4F, 0F, c1, (int) (fadeAll * 220F), 0F, 0F, 1F, 1F);
+        planeQuad(vrb, m, midx, y + 0.09F, midz, fwx, 0F, fwz, px, 0F, pz, rl * 0.5F, halfW0 * 0.55F, 0F, c2, (int) (fadeAll * 235F), 0F, 0F, 1F, 1F);
+        // 세로 커튼(그림자 잔상 벽면) — 경로를 따라 0.5~1.8 높이
+        planeQuad(vrb, m, midx, y + 0.95F, midz, fwx, 0F, fwz, 0F, 1F, 0F, rl * 0.5F, 0.62F + 0.2F * (float) Math.sin(Math.PI * t), 0F, c1, (int) (fadeAll * 150F), 0F, 0F, 1F, 1F);
+        planeQuad(vrb, m, midx, y + 0.70F, midz, fwx, 0F, fwz, 0F, 1F, 0F, rl * 0.5F, 0.30F, 0F, c2, (int) (fadeAll * 170F), 0F, 0F, 1F, 1F);
+        // 경로 따라 남는 그림자 기둥 잔상 4개
+        for (int k = 0; k < 4; k++) {
+            float s = (k + 0.5F) / 4F * prog;
+            if (s <= 0.02F) continue;
+            float gx = x + fwx * len * s, gz = z + fwz * len * s;
+            lv5Pillar(vp, m, gx, y + 0.05F, y + 1.2F + 0.5F * h01(k + 71), gz, cr, 0.26F, k % 2 == 0 ? c1 : ribbonCol, (int) (fadeAll * 190F));
+            lv5Pillar(vp, m, gx, y + 0.05F, y + 1.0F, gz, cr, 0.12F, c2, (int) (fadeAll * 165F));
+        }
+        // 3) 도착 베기 호 — 도착 지점(y+1.0)에서 사선 초승달 참격 + 도착 섬광
+        float ax = x + fwx * len, az = z + fwz * len;
+        float cy = y + 1.05F;
+        float lt = clamp01((t - 0.30F) / 0.70F);
+        if (lt > 0.01F) {
+            float fd = fadeP(lt, 1.1F);
+            float pr = 1F - (float) Math.pow(1F - lt, 2.4F);
+            float tilt = 0.55F;
+            float ct = (float) Math.cos(tilt), st = (float) Math.sin(tilt);
+            float upx = rgx * st, upy = ct, upz = rgz * st;
+            float rg2x = rgx * ct, rg2y = -st, rg2z = rgz * ct;
+            float rad = Math.max(1.8F, len * 0.52F);
+            slashRibbon(vc, m, ax, cy, az, fwx, 0F, fwz, upx, upy, upz, rg2x, rg2y, rg2z, rad * 1.04F, 0.42F, 1.05F, 1F, pr, 1F, 0.24F, 0.18F, ribbonCol, fd, 0.62F);
+            slashRibbon(vc, m, ax, cy, az, fwx, 0F, fwz, upx, upy, upz, rg2x, rg2y, rg2z, rad, 0.50F, 1.05F, 1F, pr, 1F, 0.24F, 0.20F, c1, fd, 0.72F);
+            slashRibbon(vc, m, ax, cy, az, fwx, 0F, fwz, upx, upy, upz, rg2x, rg2y, rg2z, rad * 1.02F, 0.68F, 1.05F, 1F, pr, 1F, 0.24F, 0.22F, c2, fd, 0.80F);
+            camQuad(vf, m, ax, cy, az, cr, cu, 1.15F * (1F - 0.3F * lt), 1.15F * (1F - 0.3F * lt), 0.3F + lt * 1.6F, c1, (int) (fadeP(lt, 1.5F) * 240F));
+            camQuad(vf, m, ax, cy, az, cr, cu, 0.6F, 0.6F, -lt * 1.2F, 0xFFF3FD, (int) (fadeP(lt, 1.8F) * 235F));
+            discRot(vsh, m, ax, y + 0.09F, az, 0.5F + 1.5F * easeOutC(lt), -lt * 4F, c1, (int) (fadeP(lt, 1.2F) * 220F));
+        }
+    }
+
+    // ── 18) 도적 · 암습 — aux<0.5 출발지(그림자 링 수축) · aux≥0.5 적 등 뒤 도착(순간이동 기둥 + 붉은/보라 표식) ──
+    private static void drawLv5RAmbush(MultiBufferSource.BufferSource bs, Matrix4f m, float t,
+                                       float x, float y, float z, float fwx, float fwz, float rgx, float rgz,
+                                       float R, int c1, int c2, float aux, Vector3f cr, Vector3f cu) {
+        float fade = fadeP(t, 1.25F);
+        if (fade <= 0.012F) return;
+        VertexConsumer vp = bs.getBuffer(type(TEX_LV5_PILLAR));
+        VertexConsumer vrb = bs.getBuffer(type(TEX_LV5_RIBBON));
+        VertexConsumer vsh = bs.getBuffer(type(TEX_SHOCKRING));
+        VertexConsumer vf = bs.getBuffer(type(TEX_FLASH));
+        VertexConsumer vsp = bs.getBuffer(type(TEX_CRITSPARK));
+        VertexConsumer vsq = bs.getBuffer(type(TEX_SQ_FRAME));
+        VertexConsumer vsf = bs.getBuffer(type(TEX_SQ_FILL));
+        if (aux < 0.5F) {
+            // 출발지 — 암자색 그림자 링(안으로 수축) + 검기 수축 + 코어 플래시
+            float e = easeOutC(t);
+            discRot(vsh, m, x, y + 0.09F, z, 1.9F - 1.65F * e, t * 5F, c1, (int) (fade * 235F));
+            discRot(vsh, m, x, y + 0.10F, z, 1.1F - 0.95F * e, -t * 4F, c2, (int) (fade * 195F));
+            frameQuad(vsq, m, x, y + 0.11F, z, 1.3F - 1.05F * e, c2, (int) (fade * 220F));
+            lv5Spiral(vrb, m, x, y + 0.10F, z, 0F, 1F, 0F, 2.3F, 1.15F, 0.18F, 1.35F, t * 8F, 0.19F, 1F, c1, 0.85F * fade, 0.3F);
+            lv5Spiral(vrb, m, x, y + 0.20F, z, 0F, 1F, 0F, 1.9F, 0.95F, 0.15F, 1.1F, -t * 9F + 1.6F, 0.16F, 1F, c2, 0.80F * fade, 0.3F);
+            float fs = 0.95F * (0.55F + 0.62F * e);
+            camQuad(vf, m, x, y + 1.05F, z, cr, cu, fs, fs, t * 4F, c1, (int) (fade * 235F));
+            camQuad(vsp, m, x, y + 1.05F, z, cr, cu, 0.62F, 0.62F, 0.4F + t * 2.6F, c2, (int) (fade * 220F));
+        } else {
+            // 적 등 뒤 도착 — 굵은 순간이동 기둥(암자→청백) + 붉은/보라 표식(사각 조준 프레임 + X자 섬광)
+            float e = easeOutC(t);
+            lv5Pillar(vp, m, x, y + 0.05F, y + 3.4F, z, cr, 0.62F, c1, (int) (fade * 225F));
+            lv5Pillar(vp, m, x, y + 0.05F, y + 3.9F, z, cr, 0.30F, c2, (int) (fade * 215F));
+            lv5Pillar(vp, m, x, y + 0.05F, y + 4.2F, z, cr, 0.12F, 0xFFF2F8, (int) (fade * 235F));
+            // 붉은/보라 표식 — 바닥 사각 프레임(표적 표식) + 회전하는 이중 링
+            int markRed = 0xFF2D4E;
+            frameQuad(vsq, m, x, y + 0.12F, z, 1.25F, markRed, (int) (fade * 240F));
+            frameQuad(vsq, m, x, y + 0.13F, z, 0.86F, c2, (int) (fade * 225F));
+            flatQuad(vsf, m, x, y + 0.11F, z, 1.25F, 1.25F, markRed, (int) (fade * 120F));
+            discRot(vsh, m, x, y + 0.10F, z, 0.5F + 1.5F * e, t * 5F, markRed, (int) (fade * 225F));
+            discRot(vsh, m, x, y + 0.09F, z, 0.35F + 1.05F * e, -t * 4F, c2, (int) (fade * 190F));
+            lv5Spiral(vrb, m, x, y + 0.12F, z, 0F, 1F, 0F, 2.8F, 0.95F, 0.22F, 1.3F, t * 7F, 0.21F, 1F, markRed, 0.86F * fade, 0.35F);
+            lv5Spiral(vrb, m, x, y + 0.30F, z, 0F, 1F, 0F, 2.4F, 0.75F, 0.18F, 1.05F, -t * 8F + 2.0F, 0.17F, 1F, c2, 0.80F * fade, 0.35F);
+            // X자 섬광(처형 표식)
+            float fs = 1.45F * (0.62F + 0.48F * e);
+            camQuad(vf, m, x, y + 1.15F, z, cr, cu, fs, fs * 0.14F, 0.72F + t * 0.6F, markRed, (int) (fade * 240F));
+            camQuad(vf, m, x, y + 1.15F, z, cr, cu, fs, fs * 0.14F, -0.72F - t * 0.6F, c2, (int) (fade * 240F));
+            camQuad(vf, m, x, y + 1.15F, z, cr, cu, fs * 0.52F, fs * 0.52F, t * 3F, markRed, (int) (fade * 220F));
+            camQuad(vsp, m, x, y + 1.15F, z, cr, cu, 0.85F, 0.85F, 0.3F + t * 2.4F, c2, (int) (fade * 225F));
+        }
+    }
+
+    // ── 19) 도적 · 연막 — aux<0.5 3D 볼륨 연막 구름 확산 + 은신 오라 · aux≥0.5 은신 타격 연기 폭발 ──
+    private static void drawLv5RVeil(MultiBufferSource.BufferSource bs, Matrix4f m, float t,
+                                     float x, float y, float z, float fwx, float fwz, float rgx, float rgz,
+                                     float R, int c1, int c2, float aux, Vector3f cr, Vector3f cu) {
+        float fade = fadeP(t, 0.95F);
+        if (fade <= 0.012F) return;
+        VertexConsumer vsm = bs.getBuffer(type(TEX_SMOKE));
+        VertexConsumer vsh = bs.getBuffer(type(TEX_SHOCKRING));
+        VertexConsumer vf = bs.getBuffer(type(TEX_FLASH));
+        VertexConsumer vring = bs.getBuffer(type(TEX_LV5_RUNE));
+        if (aux < 0.5F) {
+            // 1) 바닥 연막 고리 — 회전하는 자주/회보라 마법진 + 퍼지는 연기 링
+            float e = easeOutC(Math.min(1F, t / 0.55F));
+            discRot(vring, m, x, y + 0.09F, z, R * (0.45F + 0.62F * e), t * 1.4F, c2, (int) (fade * 175F));
+            discRot(vsh, m, x, y + 0.08F, z, R * (0.35F + 0.85F * e), -t * 2.2F, c1, (int) (fade * 170F));
+            discRot(vsh, m, x, y + 0.07F, z, R * (0.20F + 0.55F * e), t * 2.6F, c2, (int) (fade * 140F));
+            // 2) 3D 볼륨 연막 구름 — 22개 빌보드 덩어리가 바닥→위로 부풀며 확산
+            int N = 22;
+            for (int k = 0; k < N; k++) {
+                float a = k * LV5_PI2 / N + h01(k + 11) * 0.55F + t * 0.55F;
+                float rr = R * (0.12F + 0.95F * h01(k + 23)) * (0.30F + 0.85F * e);
+                float hh = 0.25F + (0.35F + 1.55F * h01(k + 37)) * (0.35F + 0.75F * e) + 0.35F * t;
+                float sz = (0.55F + 0.95F * h01(k + 47)) * (0.45F + 0.72F * e);
+                float px = x + (float) Math.cos(a) * rr, pz = z + (float) Math.sin(a) * rr;
+                int col = (k % 3 == 0) ? c2 : ((k % 3 == 1) ? 0x8E86A8 : 0x6B6385);
+                float al = fade * (0.55F + 0.45F * h01(k + 59)) * 235F;
+                camQuad(vsm, m, px, y + hh, pz, cr, cu, sz, sz, h01(k + 67) * 6F + t * 0.9F, col, (int) al);
+                if ((k & 1) == 0) {
+                    camQuad(vsm, m, px, y + hh + 0.1F, pz, cr, cu, sz * 0.62F, sz * 0.62F, -h01(k + 73) * 5F - t * 0.7F, 0xB9A8E6, (int) (al * 0.55F));
+                }
+            }
+            // 3) 은신 버프 오라 — 발밑에서 피어오르는 얇은 자주빛 기둥 + 상승 입자
+            VertexConsumer vp = bs.getBuffer(type(TEX_LV5_PILLAR));
+            lv5Pillar(vp, m, x, y + 0.06F, y + 2.3F, z, cr, 0.55F, c1, (int) (fade * 150F));
+            lv5Pillar(vp, m, x, y + 0.06F, y + 2.0F, z, cr, 0.24F, c2, (int) (fade * 140F));
+            VertexConsumer vm = bs.getBuffer(type(TEX_PORTAL_MOTE));
+            for (int k = 0; k < 14; k++) {
+                float a = h01(k + 301) * LV5_PI2 + t * 1.8F;
+                float rad = R * (0.25F + 0.6F * h01(k + 311));
+                float ph = frac(t * 1.3F + h01(k + 321));
+                float sz = 0.12F + 0.08F * h01(k + 331);
+                camQuad(vm, m, x + (float) Math.cos(a) * rad, y + 0.15F + ph * 1.9F, z + (float) Math.sin(a) * rad, cr, cu, sz, sz, 0F, k % 2 == 0 ? c2 : c1, (int) (fade * (float) Math.sin(Math.PI * ph) * 225F));
+            }
+        } else {
+            // 은신 타격 연기 폭발 — 중심에서 터지며 사방으로 퍼지는 연기 + 백자 플래시 + 충격 링
+            float e = easeOutC(t);
+            int N = 18;
+            for (int k = 0; k < N; k++) {
+                float a = k * LV5_PI2 / N + h01(k + 111) * 0.5F;
+                float rr = (0.35F + 0.85F * h01(k + 123)) * (0.5F + 2.3F * e);
+                float hh = 1.05F + (h01(k + 137) - 0.35F) * 0.9F + 0.65F * t;
+                float sz = (0.42F + 0.55F * h01(k + 147)) * (0.55F + 0.75F * e);
+                int col = (k % 3 == 0) ? c2 : ((k % 3 == 1) ? 0x9A92B4 : 0x746C90);
+                camQuad(vsm, m, x + (float) Math.cos(a) * rr, y + hh, z + (float) Math.sin(a) * rr, cr, cu, sz, sz, h01(k + 157) * 6F + t * 1.6F, col, (int) (fade * 235F));
+            }
+            camQuad(vf, m, x, y + 1.05F, z, cr, cu, 1.6F * (1F - 0.25F * t), 1.6F * (1F - 0.25F * t), 0.3F + t * 1.4F, c2, (int) (fade * 235F));
+            camQuad(vf, m, x, y + 1.05F, z, cr, cu, 0.85F, 0.85F, -t * 1.1F, 0xFFF4FF, (int) (fadeP(t, 1.6F) * 235F));
+            discRot(vsh, m, x, y + 0.10F, z, 0.45F + 1.9F * e, t * 4F, c1, (int) (fade * 225F));
+            discRot(vsh, m, x, y + 0.11F, z, 0.35F + 1.2F * e, -t * 3F, c2, (int) (fade * 190F));
+        }
+    }
+}

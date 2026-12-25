@@ -51,10 +51,10 @@ import java.util.EnumSet;
 public class TriObsidianDragon extends RakMob {
     /** 보통급 테스트 기본 체력 — KubeJS 보스 스크립트 없이 엔티티 자체 최대 체력. */
     public static final double MAX_HP = 30000.0D;
-    /** 보스 중심 → 플레이어 중심 근접 사거리 (블록). 머리 3개가 몸통 중심에서 10.8블록 앞까지 뻗는다. */
-    public static final double MELEE_REACH = 14.0D;
+    /** 보스 중심 → 플레이어 중심 근접 사거리 (블록). 머리 3개가 몸통 중심에서 21.6블록 앞까지 뻗는다(×2 스케일). */
+    public static final double MELEE_REACH = 26.0D;
     /** 이 거리 안으로 들어오면 추격을 멈추고 자리 잡고 회전 (머리가 대상 앞에 오는 거리). */
-    public static final double CHASE_STOP = 11.0D;
+    public static final double CHASE_STOP = 22.0D;
     /** 물기 전조(틱) — 0.8초. */
     public static final int WINDUP_TICKS = 16;
     /** 전조 후 후딜(틱). */
@@ -70,9 +70,9 @@ public class TriObsidianDragon extends RakMob {
     /** 포격 탄 수 = 머리 3개. */
     public static final int BARRAGE_BOLTS = 3;
     /** 포격 최소 사거리 (이보다 가까우면 근접 우선). */
-    public static final double BARRAGE_MIN_RANGE = 6.0D;
+    public static final double BARRAGE_MIN_RANGE = 12.0D;
     /** 포격 최대 사거리. */
-    public static final double BARRAGE_MAX_RANGE = 48.0D;
+    public static final double BARRAGE_MAX_RANGE = 64.0D;
     /** OP 테스트 소환 시 붙이는 태그. */
     public static final String TAG_DRAGON = "rrpg_dragon_boss";
     private static final double FOLLOW = 96.0D;
@@ -233,7 +233,8 @@ public class TriObsidianDragon extends RakMob {
 
     private static boolean isValidPrey(LivingEntity e) {
         if (!(e instanceof Player p)) return false;
-        return p.isAlive() && !p.isSpectator() && !p.isCreative() && !p.isInvulnerable();
+        // 도적 「연막」 은신(Invisibility) 중에는 보스가 대상을 잃는다 — 타격해 은신이 깨지면 다시 추격.
+        return p.isAlive() && !p.isSpectator() && !p.isCreative() && !p.isInvulnerable() && !p.isInvisible();
     }
 
     // ── 넉백 완전 면역 ────────────────────────────────────────────
@@ -259,7 +260,7 @@ public class TriObsidianDragon extends RakMob {
 
     @Override
     public boolean canAttack(LivingEntity target, TargetingConditions conditions) {
-        return target instanceof Player && super.canAttack(target, conditions);
+        return target instanceof Player && isValidPrey(target) && super.canAttack(target, conditions);
     }
 
     /** 모델 앞방향(-Z) 수평 단위 벡터. */
@@ -274,8 +275,8 @@ public class TriObsidianDragon extends RakMob {
         double dz = target.getZ() - this.getZ();
         double dist = Math.sqrt(dx * dx + dz * dz);
         if (dist > reach) return false;
-        if (Math.abs(target.getY() - this.getY()) > 7.0D) return false;
-        if (dist <= 5.0D) return true;
+        if (Math.abs(target.getY() - this.getY()) > 14.0D) return false;
+        if (dist <= 10.0D) return true;
         Vec3 f = forwardVec();
         double dot = (dx * f.x + dz * f.z) / dist;
         return dot >= 0.25D;
@@ -328,15 +329,15 @@ public class TriObsidianDragon extends RakMob {
         if (target == null || !target.isAlive()) return false;
         Vec3 forward = this.forwardVec();
         Vec3 side = new Vec3(-forward.z, 0.0D, forward.x);
-        // 머리 3개 위치(대략): 몸통 중심 + 앞 6.5 · 위 4.4블록, 좌우 ±2.2
-        double baseX = this.getX() + forward.x * 6.5D;
-        double baseY = this.getY() + 4.4D;
-        double baseZ = this.getZ() + forward.z * 6.5D;
+        // 머리 3개 위치(대략, ×2 스케일): 몸통 중심 + 앞 13 · 위 8.8블록, 좌우 ±4.4
+        double baseX = this.getX() + forward.x * 13.0D;
+        double baseY = this.getY() + 8.8D;
+        double baseZ = this.getZ() + forward.z * 13.0D;
         Vec3 aim = new Vec3(target.getX(), target.getY() + target.getBbHeight() * 0.55D, target.getZ());
         int fired = 0;
         for (int i = 0; i < BARRAGE_BOLTS; i++) {
-            double lateral = (i - 1) * 2.2D;
-            double lift = (i == 1) ? 0.5D : 0.0D;
+            double lateral = (i - 1) * 4.4D;
+            double lift = (i == 1) ? 1.0D : 0.0D;
             Vec3 from = new Vec3(baseX + side.x * lateral, baseY + lift, baseZ + side.z * lateral);
             Vec3 dir = aim.subtract(from);
             if (dir.lengthSqr() < 1.0E-4D) continue;

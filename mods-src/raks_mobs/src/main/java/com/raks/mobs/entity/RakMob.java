@@ -120,4 +120,11 @@ public abstract class RakMob extends Monster implements GeoEntity {
     public boolean hurt(DamageSource source, float amount) {
         return super.hurt(source, amount);
     }
+
+    /** 2026-12-25 — 도적 「연막」 은신(바닐라 Invisibility 효과) 중인 플레이어는 공격 대상에서 뺄다. */
+    @Override
+    public boolean canAttack(net.minecraft.world.entity.LivingEntity target) {
+        if (target instanceof net.minecraft.world.entity.player.Player p && p.isInvisible()) return false;
+        return super.canAttack(target);
+    }
 }

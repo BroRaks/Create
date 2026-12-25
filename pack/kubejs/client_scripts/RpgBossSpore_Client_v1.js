@@ -123,12 +123,35 @@
     var r = dNum(d, 'r', 1), inner = dNum(d, 'inner', 0), w = dNum(d, 'w', 1)
     var dur = dNum(d, 'durMs', 1500), delay = dNum(d, 'delayMs', 0)
     var color = Math.floor(dNum(d, 'color', 0x9E5CFF)) & 0xFFFFFF
+    var color2 = Math.floor(dNum(d, 'color2', 0xFFC24A)) & 0xFFFFFF
+    var mode = Math.floor(dNum(d, 'mode', 0))
     var halfDeg = dNum(d, 'halfDeg', 60), dirRad = dNum(d, 'dirRad', 0)
     var key = dStr(d, 'key', '')
     var skyH = dNum(d, 'skyH', 16), tilt = dNum(d, 'tilt', 3), locked = dNum(d, 'locked', 0)
-    pushFxLog({ kind: kind, shape: shape, x: x, y: y, z: z, r: r, inner: inner, w: w, durMs: dur, delayMs: delay, color: color, halfDeg: halfDeg, dirRad: dirRad, key: key, skyH: skyH, tilt: tilt, locked: locked })
+    pushFxLog({ kind: kind, shape: shape, x: x, y: y, z: z, r: r, inner: inner, w: w, durMs: dur, delayMs: delay, color: color, color2: color2, mode: mode, halfDeg: halfDeg, dirRad: dirRad, key: key, skyH: skyH, tilt: tilt, locked: locked })
     if (!RaksFx) return false
     try {
+      // 2026-12-25 사각형 격자 예고 타일 · 수직 빛기둥 (두 보스 공통 — 원형 장판 대체)
+      if (shape === 'square') {
+        if (kind === 'impact') {
+          if (typeof RaksFx.impactSquare === 'function') { RaksFx.impactSquare(x, y, z, r, dur, delay, color, color2); return true }
+          RaksFx.impactCircle(x, y, z, r * 1.2, dur, delay, color)
+          return true
+        }
+        if (typeof RaksFx.teleSquare === 'function') {
+          RaksFx.teleSquare(x, y, z, r, dur, delay, color, color2, mode)
+          return true
+        }
+        RaksFx.teleCircle(x, y, z, r, dur, delay, color)
+        return true
+      }
+      if (shape === 'beam' && kind !== 'impact') {
+        if (typeof RaksFx.beamStrike === 'function') {
+          RaksFx.beamStrike(x, y, z, r, inner, dur, delay, color, color2)
+          return true
+        }
+        return false
+      }
       if (kind === 'impact') {
         if (shape === 'cone') RaksFx.impactCone(x, y, z, r, halfDeg, dirRad, dur, delay, color)
         else if (shape === 'ring') RaksFx.impactRing(x, y, z, inner, r, dur, delay, color)

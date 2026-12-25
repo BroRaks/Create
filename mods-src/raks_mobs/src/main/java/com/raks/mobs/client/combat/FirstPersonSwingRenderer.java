@@ -313,8 +313,11 @@ public final class FirstPersonSwingRenderer {
         if (offHandEvent && style != CombatStyle.DUAL) return;
         int wk = weaponClass(style, CombatRenderHelper.itemIdOf(stack));
         if (wk < 0) return;                                            // 활 — 바닐라 조준 유지
+        // 2026-12-25 형락님 — 도적 단검(rogue_dagger) · 쌍단검(crescent_twin_daggers)은 역수 그립(칼날 후방).
+        //   대기 중에도 우리 경로로 그려 기본 역수 회전을 적용한다.
+        boolean rev = CombatRenderHelper.isReverseGripItem(CombatRenderHelper.itemIdOf(stack));
         float sw = event.getSwingProgress();
-        if (!player.swinging && sw <= 0.001F && !dualMirror) return;  // 스윙 중에만 바닐라 스윙을 대체(쌍단검 보조손은 대기 중에도 그린다)
+        if (!player.swinging && sw <= 0.001F && !dualMirror && !rev) return;  // 스윙 중에만 바닐라 스윙을 대체(쌍단검 보조손·역수 그립은 대기 중에도)
 
         // 콤보 단계 — 서버가 브로드캐스트한 CombatMotionClient 상태(최근 스윙)에서 읽는다
         int stage = 0;
@@ -340,6 +343,7 @@ public final class FirstPersonSwingRenderer {
         try {
             // 바닐라 1인칭 손 기준점 (ItemInHandRenderer.applyItemArmTransform 과 같은 값)
             ps.translate(sg * 0.56F, -0.52F + event.getEquipProgress() * -0.6F, -0.72F);
+            if (rev) applyReverseGrip(ps);
             applyPose(ps, keysFor(style, wk, stage), s, sg);
             ItemDisplayContext ctx = left ? ItemDisplayContext.FIRST_PERSON_LEFT_HAND : ItemDisplayContext.FIRST_PERSON_RIGHT_HAND;
             // 실시간 「검선」 궤적 샘플 — 지금 이 프레임의 칼밑동·칼끝을 월드 좌표로 버퍼에 쌓는다.
@@ -349,6 +353,18 @@ public final class FirstPersonSwingRenderer {
             ps.popPose();
         }
         event.setCanceled(true);
+    }
+
+    /**
+     * 2026-12-25 형락님 — 도적 단검 · 쌍단검 1인칭 역수 그립.
+     *  · 아이템 중심(디스플레이 평행이동 ≈ 0.06, 0.43, 0.06)을 기준으로 Z 180° 반전(칼날 위 → 아래)
+     *    + X −38° 기울임(칼날이 뒤·플레이어 쪽) → 칼날이 후방을 향한다. 크기·양손 대칭은 그대로.
+     */
+    private static void applyReverseGrip(PoseStack ps) {
+        ps.translate(0.061F, 0.433F, 0.057F);
+        ps.mulPose(Axis.ZP.rotationDegrees(180.0F));
+        ps.mulPose(Axis.XP.rotationDegrees(-38.0F));
+        ps.translate(-0.061F, -0.433F, -0.057F);
     }
 
     /** 키프레임 보간 — 구간별 smoothstep(가속→감속). 0 키 = 바닐라 파지 자세. */

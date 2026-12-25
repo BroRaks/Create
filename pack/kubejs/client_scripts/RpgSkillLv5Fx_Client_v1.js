@@ -21,7 +21,7 @@
   var TAG = '[RPG Lv5 3D FX] '
   var CH = 'rpg:lv5fx'
   var DIM = 'kubejs:rrpg'
-  var MAX_KIND = 15
+  var MAX_KIND = 19
   var MAX_RADIUS = 40
   var MIN_DUR = 160
   var MAX_DUR = 5000

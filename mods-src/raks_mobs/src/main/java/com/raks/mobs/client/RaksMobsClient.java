@@ -59,10 +59,9 @@ public final class RaksMobsClient {
             return renderer;
         });
 
-        // 삼두 흑요석 드래곤 — 몸통 중앙 정렬 렌더러(TriObsidianDragonRenderer) + glowmask 발광 레이어.
+        // 삼두 흑요석 드래곤 — 몸통 중앙 정렬 렌더러(TriObsidianDragonRenderer · 사이즈 ×2.0 내장) + glowmask 발광 레이어.
         event.registerEntityRenderer(RaksMobs.TRI_OBSIDIAN_DRAGON.get(), ctx -> {
             TriObsidianDragonRenderer renderer = new TriObsidianDragonRenderer(ctx);
-            renderer.withScale(1.0F);
             renderer.addRenderLayer(new AutoGlowingGeoLayer<>(renderer));
             return renderer;
         });
