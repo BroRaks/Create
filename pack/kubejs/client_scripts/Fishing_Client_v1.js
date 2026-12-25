@@ -139,6 +139,11 @@
   // ══════════════════════════════════════════════════════════════
   var mg = null      // 진행 중 미니게임
   var result = null  // 결과 배너
+  // 미니게임 종료 직후 재던지기 방지: 종료 후 700ms 잠금 + 우클릭을 뗀 뒤에만 해제
+  var RECAST_LOCK_MS = 700
+  var recastLockUntil = 0
+  var recastNeedRelease = false
+  var rightBtnDown = false
 
   function onStartPacket(event) {
     var d = eventData(event)
@@ -270,6 +275,8 @@
     if (outcome !== 'perfect' && outcome !== 'caught') outcome = 'fail'
     var now = Date.now()
     mg = null
+    recastLockUntil = now + RECAST_LOCK_MS
+    recastNeedRelease = rightBtnDown
     var hide = outcome === 'fail' ? 2300 : 3200
     if (dNum(d, 'worldRecord', 0) > 0 || dNum(d, 'completed', 0) > 0 || dNum(d, 'firstBonus', 0) > 0) hide = 4200
     result = {
@@ -335,14 +342,20 @@
   try {
     NativeEvents.onEvent('net.neoforged.neoforge.client.event.InputEvent$InteractionKeyMappingTriggered', function (event) {
       safe('input_use', function () {
-        if (!mg || !mg.roundActive) return
         if (screenOpen()) return
         var use = false
         var atk = false
         try { use = !!event.isUseItem() } catch (e1) {}
         try { atk = !!event.isAttack() } catch (e2) {}
-        if (!use && !atk) return
-        try { if (typeof event.setCanceled === 'function') event.setCanceled(true) } catch (e3) {}
+        if (mg && mg.roundActive) {
+          if (!use && !atk) return
+          try { if (typeof event.setCanceled === 'function') event.setCanceled(true) } catch (e3) {}
+          return
+        }
+        // 미니게임 종료 직후: 잠금 시간 안이거나 우클릭을 아직 안 뗐으면 사용(던지기) 차단
+        if (use && (Date.now() < recastLockUntil || recastNeedRelease)) {
+          try { if (typeof event.setCanceled === 'function') event.setCanceled(true) } catch (e4) {}
+        }
       })
     })
   } catch (eIn1) { logOnce('input_use_reg', eIn1) }
@@ -351,12 +364,16 @@
   try {
     NativeEvents.onEvent('net.neoforged.neoforge.client.event.InputEvent$MouseButton$Pre', function (event) {
       safe('input_mouse', function () {
-        if (!mg || !mg.roundActive) return
-        if (screenOpen()) return
         var action = 0
         var btn = -1
         try { action = Number(event.getAction()) } catch (e1) { try { action = Number(event.action) } catch (e2) {} }
         try { btn = Number(event.getButton()) } catch (e3) { try { btn = Number(event.button) } catch (e4) {} }
+        if (btn === 1) {
+          if (action === 1) rightBtnDown = true
+          else if (action === 0) { rightBtnDown = false; recastNeedRelease = false }
+        }
+        if (!mg || !mg.roundActive) return
+        if (screenOpen()) return
         if (btn !== 0 && btn !== 1) return
         if (action === 1) setHold(true)
         else if (action === 0) setHold(false)
@@ -913,6 +930,7 @@
     screen: null, rows: [], count: 0, total: 0, balance: -1,
     msg: '', msgKind: '', scroll: 0, loaded: false, busyUntil: 0
   }
+  var sellConfirm = null  // {kind:'slot'|'all', slot, name, count, price} 판매 확인 창
   var shop = { balance: -1, rods: {}, baits: {}, msg: '', msgKind: '', loaded: false, busyUntil: 0, scroll: 0 }
   var codex = { rows: [], discovered: 0, total: F.FISH.length, completed: 0, title: F.FISHING.completeTitle, rewardMoney: F.FISHING.completeMoney, rewardBait: F.FISHING.completeGoldenBait, loaded: false, busyUntil: 0, msg: '' }
 
@@ -1074,6 +1092,33 @@
       return true
     } catch (e1) { return false }
   }
+  function askSellSlot(slot) {
+    var row = null
+    for (var i = 0; i < sell.rows.length; i++) if (sell.rows[i].slot === slot) { row = sell.rows[i]; break }
+    if (!row) return false
+    sellConfirm = { kind: 'slot', slot: slot, name: row.fish.name, count: 1, price: row.price }
+    playUiClick(1.0)
+    return true
+  }
+  function askSellAll() {
+    if (!(sell.rows.length > 0)) return false
+    sellConfirm = { kind: 'all', slot: -1, name: '', count: sell.count > 0 ? sell.count : sell.rows.length, price: sell.total }
+    playUiClick(1.0)
+    return true
+  }
+  function confirmSell() {
+    if (!sellConfirm) return false
+    var c = sellConfirm
+    sellConfirm = null
+    if (c.kind === 'all') return doSellAll()
+    return doSellSlot(c.slot)
+  }
+  function cancelSellConfirm() {
+    if (!sellConfirm) return false
+    sellConfirm = null
+    playUiClick(0.9)
+    return true
+  }
   function doSellAll() {
     var now = Date.now()
     if (now < sell.busyUntil) return false
@@ -1121,6 +1166,7 @@
     var m = String(next || 'sell')
     if (m !== 'sell' && m !== 'codex' && m !== 'shop') m = 'sell'
     mode = m
+    sellConfirm = null
     if (mode === 'sell') sendSellRequest()
     else if (mode === 'shop') sendShopRequest()
     else if (mode === 'codex') sendCodexRequest()
@@ -1368,6 +1414,35 @@
     }
   }
 
+  // ── 판매 확인 창 (판매/전체 판매 공통) ──────────────────────────
+  function drawSellConfirm(g, font, vx, vy, inRect, pushClick) {
+    if (!sellConfirm) return
+    fillRect(g, 0, 0, WIN_W, WIN_H, (0x99000000 | 0))
+    var pw = 300, ph = 132
+    var px = Math.round((WIN_W - pw) / 2), py = Math.round((WIN_H - ph) / 2)
+    fillRect(g, px + 2, py + 3, pw, ph, PC.shadow)
+    fillRect(g, px, py, pw, ph, PC.paper)
+    boxBorderP(g, px, py, pw, ph, PC.edgeDark)
+    boxBorderP(g, px + 2, py + 2, pw - 4, ph - 4, PC.line)
+    drawScaledLeft(g, font, '진짜 팔꺼예요?', px + 20, py + 14, 1.35, PC.ink, pw - 40)
+    var line1 = sellConfirm.kind === 'all'
+      ? '보유 물고기 ' + sellConfirm.count + '마리를 전부 판매합니다.'
+      : sellConfirm.name + ' 1마리를 판매합니다.'
+    drawStr(g, font, line1, px + 20, py + 44, PC.inkSoft, false)
+    drawStr(g, font, '판매 금액', px + 20, py + 64, PC.inkSoft, false)
+    drawStr(g, font, F.comma(sellConfirm.price) + '원', px + 76, py + 64, PC.inkGold, false)
+    var bw = 104, bh = 24, by = py + ph - 40
+    var okX = px + 32, noX = px + pw - 32 - bw
+    var okHov = inRect(vx, vy, okX, by, bw, bh)
+    var noHov = inRect(vx, vy, noX, by, bw, bh)
+    drawSellButton(g, font, okX, by, bw, bh, '확인 · 판매', okHov, false)
+    pushClick(okX, by, bw, bh, 'confirm_sell')
+    fillRect(g, noX, by, bw, bh, noHov ? PC.cardHi : PC.card)
+    boxBorderP(g, noX, by, bw, bh, noHov ? PC.red : PC.line)
+    drawCentered(g, font, '취소', noX + bw / 2, by + 8, noHov ? PC.red : PC.inkSoft, false)
+    pushClick(noX, by, bw, bh, 'cancel_sell')
+  }
+
   // ── 탭 2: 낚시 도감 ─────────────────────────────────────────────
   function drawCodexBody(g, font, vx, vy, inRect, pushClick) {
     // 요약 줄
@@ -1546,7 +1621,7 @@
       drawWindowFrame(g, font, clicks, vx, vy, inRect, pushClick)
       if (mode === 'shop') drawShopBody(g, font, vx, vy, inRect, pushClick)
       else if (mode === 'codex') drawCodexBody(g, font, vx, vy, inRect, pushClick)
-      else drawSellBody(g, font, vx, vy, inRect, pushClick)
+      else { drawSellBody(g, font, vx, vy, inRect, pushClick); drawSellConfirm(g, font, vx, vy, inRect, pushClick) }
     } catch (eDraw) {
       logOnce('screen_draw', eDraw)
     } finally {
@@ -1568,6 +1643,7 @@
     sell.scroll = 0
     sell.busyUntil = 0
     sell.balance = -1
+    sellConfirm = null
     shop.loaded = false
     shop.msg = ''
     shop.msgKind = ''
@@ -1603,11 +1679,14 @@
           if (act === 'close') { playUiClick(0.9); closeSellScreen(); return true }
           if (act === 'back') { playUiClick(0.9); backToMenu(); return true }
           if (act.indexOf('tab:') === 0) { switchMode(act.substring(4)); return true }
-          if (act === 'sellall') { doSellAll(); return true }
+          if (act === 'confirm_sell') { confirmSell(); return true }
+          if (act === 'cancel_sell') { cancelSellConfirm(); return true }
+          if (sellConfirm) return true  // 확인 창이 떠 있으면 아래 버튼 클릭 차단
+          if (act === 'sellall') { askSellAll(); return true }
           if (act === 'scroll:-1') { sell.scroll = clampInt(sell.scroll - 1, 0, sellMaxScroll()); playUiClick(1.0); return true }
           if (act === 'scroll:1') { sell.scroll = clampInt(sell.scroll + 1, 0, sellMaxScroll()); playUiClick(1.0); return true }
           if (act.indexOf('sell:') === 0) {
-            doSellSlot(parseInt(act.substring(5), 10))
+            askSellSlot(parseInt(act.substring(5), 10))
             return true
           }
           if (act.indexOf('buy:') === 0) {
@@ -1630,7 +1709,7 @@
         return true
       },
       keyPressed(keyCode, scanCode, modifiers) {
-        if (keyCode === 256) { closeSellScreen(); return true }
+        if (keyCode === 256) { if (cancelSellConfirm()) return true; closeSellScreen(); return true }
         try { return this.super$keyPressed(keyCode, scanCode, modifiers) } catch (eK) { return false }
       },
       removed() { if (sell.screen === this) sell.screen = null },
