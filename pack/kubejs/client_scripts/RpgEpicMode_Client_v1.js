@@ -69,7 +69,10 @@
   var failTick = -1
   var errLogged = false
 
+  var __dimCache = null
   function clientDimId() {
+    var __now = Date.now()
+    if (__dimCache && (__now - __dimCache.at) < 250) return __dimCache.id
     var out = ''
     try {
       var lv = mc.level
@@ -81,6 +84,7 @@
       }
     } catch (e2) {}
     if (out === 'undefined' || out === 'null') out = ''
+    __dimCache = { id: out, at: __now }
     return out
   }
   function isRrpgDim(d) {
@@ -128,11 +132,36 @@
   try { InputConstants = Java.loadClass('com.mojang.blaze3d.platform.InputConstants') } catch (eIc) { InputConstants = null }
   var KeyMappingCls = null
   try { KeyMappingCls = Java.loadClass('net.minecraft.client.KeyMapping') } catch (eKm) { KeyMappingCls = null }
+  var switchMappingCache = null
   function unbindSwitchModeKey() {
     if (!InputConstants) return
     var opts = null
     try { opts = mc.options } catch (e0) { opts = null }
     if (!opts || !opts.keyMappings) return
+    // 프레임 최적화(2026-12-26): 찾은 매핑 객체를 캐시해 1초마다 전체 키매핑(200개+)을
+    //   다시 스캔하지 않는다. 캐시된 1개만 현재 키를 확인한다.
+    if (switchMappingCache) {
+      var cm = switchMappingCache
+      var ccur = ''
+      try { ccur = String(cm.saveString()) } catch (eC0) { ccur = '' }
+      if (!ccur) { try { ccur = String(cm.getKey().getName()) } catch (eC1) { ccur = '' } }
+      var ccut = ccur.indexOf(':')
+      if (ccut >= 0) ccur = ccur.substring(0, ccut)
+      if (ccur === 'key.keyboard.unknown') return
+      var cUnknown = null
+      try { cUnknown = InputConstants.UNKNOWN } catch (eC2) { cUnknown = null }
+      if (!cUnknown) { try { cUnknown = InputConstants.getKey('key.keyboard.unknown') } catch (eC3) { cUnknown = null } }
+      if (!cUnknown) return
+      try {
+        cm.setKey(cUnknown)
+        if (KeyMappingCls) { try { KeyMappingCls.resetMapping() } catch (eC4) {} }
+        try { opts.save() } catch (eC5) {}
+        console.info(TAG + 'Epic 전환 키 해제: ' + ccur + ' → 지정 안 함 (` 토글 하나로만 전환)')
+      } catch (eC6) {
+        if (!errLogged) { errLogged = true; console.error(TAG + 'Epic 전환 키 해제 실패: ' + eC6) }
+      }
+      return
+    }
     var unknown = null
     try { unknown = InputConstants.UNKNOWN } catch (e1) { unknown = null }
     if (!unknown) { try { unknown = InputConstants.getKey('key.keyboard.unknown') } catch (e2) { unknown = null } }
@@ -143,6 +172,7 @@
       var name = ''
       try { name = String(m.getName()) } catch (e3) { continue }
       if (name !== SWITCH_MODE_NAME) continue
+      switchMappingCache = m
       var cur = ''
       try { cur = String(m.saveString()) } catch (e4) { cur = '' }
       if (!cur) { try { cur = String(m.getKey().getName()) } catch (e5) { cur = '' } }

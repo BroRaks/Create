@@ -704,8 +704,21 @@
       var idKey = String(Math.floor(entId))
       var mobLevel = mobLevels[idKey]
       if (!mobLevel) continue
+      // 프레임 최적화(2026-12-26): 거리 검사를 이름/체력/태그 조회보다 먼저 한다.
+      //   기존에는 표시 거리(24블록) 밖 몹까지 매 프레임 getName/getHealth/getTags(최대 6회)를
+      //   Rhino→Java 호출로 읽은 뒤에야 거리로 버렸다. 위치 3개만 먼저 읽어 제곱거리로 거른다.
+      var ex0 = NaN, ey0 = NaN, ez0 = NaN
+      try { ex0 = Number(ent.getX()); ey0 = Number(ent.getY()); ez0 = Number(ent.getZ()) } catch (eP0) {}
+      if (!isFinite(ex0)) { try { ex0 = Number(ent.x); ey0 = Number(ent.y); ez0 = Number(ent.z) } catch (eP02) {} }
+      if (!isFinite(ex0) || !isFinite(ey0) || !isFinite(ez0)) continue
+      var ddx = ex0 - cam.x, ddy = ey0 - cam.y, ddz = ez0 - cam.z
+      if (ddx * ddx + ddy * ddy + ddz * ddz > (SHOW_DIST + 2) * (SHOW_DIST + 2)) continue
       // 훈련 허수아비는 기존 표시(별도 빌보드 라벨) 유지 — HUD 이름표 제외
-      if (hasEntTag(ent, 'rrpg_dummy') || hasEntTag(ent, 'rrpg_dummy_label')) continue
+      // 태그 집합은 한 번만 읽어 재사용한다(기존 hasEntTag 호출마다 getTags() 재조회).
+      var entTags = null
+      try { entTags = ent.getTags() } catch (eTg) { entTags = null }
+      var hasTag = function (t) { try { return !!(entTags && entTags.contains(t)) } catch (eHt2) { return false } }
+      if (hasTag('rrpg_dummy') || hasTag('rrpg_dummy_label')) continue
       var baseName = ''
       try { baseName = String(ent.getName().getString()) } catch (eN) {}
       if (!baseName) continue
@@ -725,10 +738,7 @@
       lastHpSeen[idKey] = hp
       try { if (Number(ent.hurtTime) > 0) hitUntil[idKey] = now + HIT_HOLD_MS } catch (eHt) {}
 
-      var ex = NaN, ey = NaN, ez = NaN, eh = 1.8, ew = 0.6
-      try { ex = Number(ent.getX()); ey = Number(ent.getY()); ez = Number(ent.getZ()) } catch (eP) {}
-      if (!isFinite(ex)) { try { ex = Number(ent.x); ey = Number(ent.y); ez = Number(ent.z) } catch (eP2) {} }
-      if (!isFinite(ex) || !isFinite(ey) || !isFinite(ez)) continue
+      var ex = ex0, ey = ey0, ez = ez0, eh = 1.8, ew = 0.6
       try { eh = Number(ent.getBbHeight()) || 1.8 } catch (eH2) {}
       try { ew = Number(ent.getBbWidth()) || 0.6 } catch (eW2) {}
       // 2026-12-25: 머리 꼭대기(버섯 갓·곰 머리)보다 여유 있게 위 — 몹에 안 가리게 +0.80 (0.70~0.90 범위)
@@ -739,7 +749,7 @@
 
       // ── 표시 모드 결정 (2026-12-24) ──
       //   보스·근접(≤7) = 풀 정보 · 에임(≤20)·피격 후 5초 = 이름+체력바만 · 그 외 숨김
-      var bossLike = isBossEntity(ent, rawMax, vital)
+      var bossLike = (vital && vital.max > 0) || (isFinite(rawMax) && rawMax >= 250) || hasTag('rrpg_boss') || hasTag('rrpg_boss_spore') || hasTag('rrpg_boss_add') || hasTag('rrpg_boss_minion')
       var isClose = dist <= CLOSE_DIST
       var holdHit = now < (hitUntil[idKey] || 0)
       var mode = ''
