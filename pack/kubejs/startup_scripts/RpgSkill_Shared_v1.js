@@ -2,7 +2,7 @@
 // ⚔️ RRPG SP 기반 12트리 스킬 — 공용 정의 (v2 · 2026-12-24)
 //
 //   필요: kubejs/startup_scripts/RpgJob_Shared_v1.js (직업 4종 · 전직 8종)
-//         kubejs/startup_scripts/RpgLevel_Shared_v1.js (RPG 레벨 · 레벨업당 1 SP)
+//         kubejs/startup_scripts/RpgLevel_Shared_v1.js (RPG 레벨 · 레벨업당 2 SP · Lv.0 시작)
 //   쓰는 곳: server_scripts/RpgSkill_Server_v1.js (발동·쿨타임·마나·효과·SP 투자)
 //            server_scripts/RpgSkillTier_Server_v1.js (상위 스킬 실행)
 //            server_scripts/SkillTab_Server_v1.js (스킬 탭 SP 적용 · 원자 검증)
@@ -10,8 +10,8 @@
 //            client_scripts/RpgHud_Client_v1.js (하단 단축키 5칸)
 //
 // ── 2026-12-24 형락님 확정 사양 ────────────────────────────────────
-//   · 레벨업당 1 SP — 레벨에 닿으면 스킬이 자동으로 열리던 방식을 없애고,
-//     플레이어가 스킬 창에서 SP를 직접 찍는다. 총 SP = (level - 1) × 1.
+//   · 레벨당 2 SP (2026-12-25 — Lv.0 시작과 함께 1 → 2 상향) — 레벨에 닿으면 스킬이
+//     자동으로 열리던 방식을 없애고, 플레이어가 스킬 창에서 SP를 직접 찍는다. 총 SP = level × 2.
 //   · 스킬당 최대 5레벨(5 SP) — Lv.1 이 기본이고, Lv.2 → Lv.5 마다 피해 계수 +15%/Lv,
 //     지속·회전 시간 +10%/Lv 로 커진다 (atLevel).
 //   · 해금 레벨 제한 유지 · 티어당 4개:
@@ -41,7 +41,7 @@ global.RpgSkill = (function () {
   var BASE_P = 70
   // ── SP 규칙 ──────────────────────────────────────────────────────
   var MAX_SKILL_LV = 5              // 스킬당 최대 5레벨 (5 SP)
-  var SP_PER_LEVEL = 1              // 레벨업당 1 SP — 총 SP = (level - 1) × 1
+  var SP_PER_LEVEL = 2              // 2026-12-25 레벨업당 2 SP — Lv.0 시작 · 총 SP = level × 2
   var LV_COEF_STEP = 0.15           // Lv.1 → Lv.5: 계수 +15% / Lv
   var LV_DUR_STEP = 0.10            // Lv.1 → Lv.5: 지속·회전 시간 +10% / Lv
   var TIERS_BASE = [1, 5, 10, 15]   // 전직 전 — Lv.1·5·10·15 티어 (티어당 4개)
@@ -366,11 +366,14 @@ global.RpgSkill = (function () {
     return dmg
   }
 
-  // ── SP — 레벨당 1 SP · 스킬 최대 5레벨 ────────────────────────────
+  // ── SP — 레벨당 2 SP · 스킬 최대 5레벨 (2026-12-25 Lv.0 시작) ──────
+  //   총 SP = level × 2 (Lv.0 = 0 · Lv.1 = 2 · Lv.5 = 10 …) — 이미 투자한 SP 는 그대로, 남은 SP 만 재계산
   function spTotalOf(level) {
-    var lv = Math.floor(Number(level) || 1)
-    if (lv < 1) lv = 1
-    return Math.max(0, (lv - 1) * SP_PER_LEVEL)
+    var lv = Math.floor(Number(level))
+    if (!isFinite(lv)) lv = 0
+    if (lv < 0) lv = 0
+    if (lv > 100) lv = 100
+    return lv * SP_PER_LEVEL
   }
   // 스킬 레벨별 배율 — Lv.1 = 1.0 · Lv.5 = 1.60 (계수 +15%/Lv)
   function coefMultAt(lv) {

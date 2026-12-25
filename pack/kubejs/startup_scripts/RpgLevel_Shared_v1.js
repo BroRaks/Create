@@ -6,7 +6,8 @@
 //     레벨링은 RRPG 차원에서도 끄고(0/0), 레벨·이름표·경험치는 전부 이 시스템이 맡는다.
 //   · 플레이어 RPG 경험치는 마인크래프트 경험치(인챈트용)와 완전히 분리되며,
 //     RRPG 차원(kubejs:rrpg)에서 몬스터를 잡을 때만 쌓인다. 생활 월드 사냥은 0.
-//   · 레벨업마다 스탯 포인트 3점 — 능력치 탭에서 힘·체력·민첩·행운에 자유 분배.
+//   · Lv.0 시작 — 레벨업마다 스탯 포인트 2점 · 스킬 포인트(SP) 2개 (2026-12-25).
+//     스탯은 능력치 탭에서 힘·체력·민첩·행운에 자유 분배. 총 포인트 = 레벨 × 2.
 //     스탯 효과는 RRPG 차원에서만 적용되고 생활 월드로 나가면 빠진다.
 //   · 이름표는 "Lv.1 갈색 포자쟁이" 형식 + 체력바 (RpgLevel_Client_v1.js 가 그린다).
 //
@@ -17,7 +18,11 @@ global.RpgLevel = (function () {
   var VERSION = 1
   var DIM = 'kubejs:rrpg'
   var MAX_LEVEL = 100
-  var POINTS_PER_LEVEL = 3
+  // 2026-12-25 형락님: "0렙부터 시작으로할꺼라 스킬이랑 스탯포인트줘야해" · "레벨당 2개씩 줄꺼야"
+  //   · Lv.0 시작 — 레벨업마다 스탯 포인트 +2 · 스킬 포인트(SP) +2
+  //   · 총 포인트 = 레벨 × 2 (Lv.0 = 0 · Lv.1 = 2 · Lv.5 = 10 …) — 이미 쓰던 스탯은 그대로 두고 남은 포인트만 재계산
+  var MIN_LEVEL = 0
+  var POINTS_PER_LEVEL = 2
   // 스탯 초기화권 — 능력치 창의 [스탯 초기화] 버튼으로만 사용한다(우클릭 사용 없음).
   //   투자한 스탯 4종을 모두 0으로 되돌리고 포인트를 돌려준다.
   var STAT_RESET_ITEM = 'kubejs:stat_reset_ticket'
@@ -71,22 +76,23 @@ global.RpgLevel = (function () {
 
   // ── 플레이어 경험치 곡선 ────────────────────────────────────────
   // 2026-12-24 형락님: "렙업도 지금보다 힘들게" — RPG 답게 상향
-  //   기존: 80 + n×30 + n²×4 (n = 레벨−1)
+  //   기존: 80 + n×30 + n²×4 (n = 레벨−1)  →  2026-12-25 Lv.0 시작으로 n = 레벨
   //   새 배율: 초반(Lv.1~4) ×1.35~1.50 · 중반(Lv.5~19) ×2.50~2.90 (선형 증가)
   //            Lv.20+ 는 ×2.90 에서 레벨당 1.5%씩 완만한 지수 증가(과하게 불가능하지 않게)
   //   예) Lv.1→2 80→108 · Lv.5→6 264→660 · Lv.10→11 674→1,781 · Lv.15→16 1,284→3,577
   //       Lv.20→21 2,094→6,073 · Lv.30→31 4,314→14,519 · Lv.50→51 11,154→50,560
   //   구간 합계: 1→5 ×1.44 · 5→10 ×2.57 · 10→15 ×2.71 · 15→20 ×2.85 · 20→30 ×3.13
   function levelingMult(lv) {
-    var n = Math.max(0, Math.floor(Number(lv) || 1) - 1)
-    if (n <= 3) return 1.35 + 0.05 * n                       // Lv.1~4: 1.35 → 1.50
-    if (n <= 18) return 2.50 + (n - 4) * (0.40 / 14)         // Lv.5~19: 2.50 → 2.90
-    return 2.90 * Math.pow(1.015, n - 19)                    // Lv.20+: 2.90 × 1.015^(n−19)
+    // 2026-12-25 Lv.0 시작 — 곡선을 한 칸 뒤로 민다 (Lv.0→1 = 예전 Lv.1→2 · Lv.0~3 = 1.35~1.50)
+    var n = Math.max(MIN_LEVEL, Math.floor(Number(lv) || 0))
+    if (n <= 3) return 1.35 + 0.05 * n                       // Lv.0~3: 1.35 → 1.50
+    if (n <= 18) return 2.50 + (n - 4) * (0.40 / 14)         // Lv.4~18: 2.50 → 2.90
+    return 2.90 * Math.pow(1.015, n - 19)                    // Lv.19+: 2.90 × 1.015^(n−19)
   }
   function expNeed(level) {
-    var lv = Math.max(1, Math.floor(Number(level) || 1))
+    var lv = Math.max(MIN_LEVEL, Math.floor(Number(level) || 0))
     if (lv >= MAX_LEVEL) return 0
-    var n = lv - 1
+    var n = lv
     var base = 80 + n * 30 + n * n * 4
     return Math.round(base * levelingMult(lv))
   }
@@ -104,7 +110,9 @@ global.RpgLevel = (function () {
   }
   // 레벨 차이 보정 — 높은 몹 레벨당 +10%(최대 +50%) · 낮은 몹 레벨당 -15%(최소 10%)
   function levelDiffMult(playerLevel, mobLevel) {
-    var diff = Math.floor(Number(mobLevel) || 1) - Math.floor(Number(playerLevel) || 1)
+    var pl = Math.floor(Number(playerLevel))
+    if (!isFinite(pl)) pl = MIN_LEVEL
+    var diff = Math.floor(Number(mobLevel) || 1) - pl
     if (diff > 0) return 1 + Math.min(0.5, diff * 0.1)
     if (diff < 0) return Math.max(0.1, 1 + diff * 0.15)
     return 1
@@ -238,7 +246,7 @@ global.RpgLevel = (function () {
   }
   // 소프트캡 안내 — 쉬운 말로 (예: '33까지 100% · 34~66은 50% · 67부터 25%')
   function softCapHint(level) {
-    var lv = Math.max(1, Math.min(MAX_LEVEL, Math.floor(Number(level) || 1)))
+    var lv = Math.max(MIN_LEVEL, Math.min(MAX_LEVEL, Math.floor(Number(level) || 0)))
     var c = softCap(lv)
     return [
       '많이 찍을수록 효율이 조금씩 줄어요',
@@ -308,7 +316,7 @@ global.RpgLevel = (function () {
   }
   function statsOfPlayer(p) {
     return {
-      level: Math.max(1, Math.min(MAX_LEVEL, pdIntOf(p, 'raks_rpg_level', 1))),
+      level: Math.max(MIN_LEVEL, Math.min(MAX_LEVEL, pdIntOf(p, 'raks_rpg_level', MIN_LEVEL))),
       job: pdStrOf(p, 'raks_job'),
       str: Math.max(0, pdIntOf(p, 'raks_rpg_str', 0)),
       vit: Math.max(0, pdIntOf(p, 'raks_rpg_vit', 0)),
@@ -324,7 +332,7 @@ global.RpgLevel = (function () {
   //   C = 10 + 레벨. 원본 0~C 는 100%, C~2C 는 50%, 2C 초과는 25%.
   //   예) Lv.20(C=30) 원본 57 → 실효 43.5 · Lv.100(C=110) 원본 297 → 실효 184.25.
   function softCap(level) {
-    return 10 + Math.max(1, Math.min(MAX_LEVEL, Math.floor(Number(level) || 1)))
+    return 10 + Math.max(MIN_LEVEL, Math.min(MAX_LEVEL, Math.floor(Number(level) || 0)))
   }
   function effectiveStat(raw, level) {
     var v = Math.max(0, Number(raw) || 0)
@@ -335,8 +343,13 @@ global.RpgLevel = (function () {
     return Math.round(eff * 100) / 100
   }
   // 레벨에서 얻은 총 포인트 (쓴 포인트를 빼면 남은 포인트)
+  //   2026-12-25 Lv.0 시작 · 레벨당 2개 — totalEarned = level × 2 (Lv.0 = 0 · Lv.5 = 10)
   function totalPoints(level) {
-    return Math.max(0, (Math.floor(Number(level) || 1) - 1) * POINTS_PER_LEVEL)
+    var lv = Math.floor(Number(level))
+    if (!isFinite(lv)) lv = MIN_LEVEL
+    if (lv < MIN_LEVEL) lv = MIN_LEVEL
+    if (lv > MAX_LEVEL) lv = MAX_LEVEL
+    return lv * POINTS_PER_LEVEL
   }
 
   // ── 몹 레벨 스탯 목표 (2026-12-24 전면 재조정) ──────────────────
@@ -486,6 +499,7 @@ global.RpgLevel = (function () {
     VERSION: VERSION,
     DIM: DIM,
     MAX_LEVEL: MAX_LEVEL,
+    MIN_LEVEL: MIN_LEVEL,
     CURVE_MAX_LEVEL: CURVE_MAX_LEVEL,
     POINTS_PER_LEVEL: POINTS_PER_LEVEL,
     CH: CH,

@@ -8,6 +8,7 @@
 // ── 무엇을 하나 ──────────────────────────────────────────────────
 //   · RRPG 차원(kubejs:rrpg)에서 화면(Screen)이 닫혀 있을 때만 키보드 1/2(GLFW 49/50)를 가로채
 //     (InputEvent$Key setCanceled) 핫바 전환 대신 'rpg:potion_quick' { slot: 1|2 } 를 보낸다.
+//   · 2026-12-25 ` 바닐라 핫바 모드 ON 일 때는 가로채지 않는다 — 1/2 칸 선택도 되고 포션 퀵 사용도 된다.
 //   · 생활 월드(!isRrpg)·화면 열림·채팅창 열림에서는 절대 가로채지도 보내지도 않는다 —
 //     키 1/2 는 바닐라 핫바 슬롯 전환 그대로 동작한다.
 //   · 새 단축키를 options.txt · KeyMapping 에 등록하지 않는다(GLFW 키 코드를 직접 감사).
@@ -240,6 +241,15 @@
     try { if (event && typeof event.setCanceled === 'function') { event.setCanceled(true); return true } } catch (e0) {}
     return false
   }
+  // 2026-12-25 ` 키 = 바닐라 핫바 모드 ON — 이때는 1·2 를 가로채지 않아 바닐라 핫바 1·2 칸 선택도 된다
+  //   (포션 [1]/[2] 퀵 사용은 그대로 — 바닐라 슬롯 선택 + 포션만 작동)
+  function vanillaHotbarModeNow() {
+    try {
+      var RL = (typeof global !== 'undefined' && global) ? global.RpgLevel : null
+      if (RL && RL.cli && typeof RL.cli.vanillaHotbarMode === 'function') return !!RL.cli.vanillaHotbarMode()
+    } catch (eH) {}
+    return false
+  }
   // InputEvent$Key — RRPG 에서 화면이 닫혀 있을 때만 1/2 를 가로챈다(핫바 전환 방지).
   // 생활 월드·화면 열림에서는 아무것도 하지 않는다(취소하지 않음 → 바닐라 그대로).
   function onKeyEvent(event) {
@@ -252,7 +262,7 @@
       if (!slot) return
       if (!canUseNow()) return
       sendQuick(slot)
-      cancelEvent(event)
+      if (!vanillaHotbarModeNow()) cancelEvent(event)   // 바닐라 핫바 모드에서는 1·2 칸 선택도 허용
     } catch (e) { logOnce('key_event', e) }
   }
   try {

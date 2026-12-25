@@ -174,8 +174,8 @@
     return 0
   }
   function levelOf(p) {
-    var lv = pdInt(p, K_LEVEL, 1)
-    if (!(lv >= 1)) lv = 1
+    var lv = pdInt(p, K_LEVEL, 0)
+    if (!(lv >= 0)) lv = 0
     if (R && lv > R.MAX_LEVEL) lv = R.MAX_LEVEL
     return lv
   }

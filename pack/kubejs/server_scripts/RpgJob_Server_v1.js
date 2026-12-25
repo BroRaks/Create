@@ -403,9 +403,10 @@
     return J.jobById(s) ? s : ''
   }
   function levelOf(p) {
-    var lv = 1
+    // 2026-12-25 Lv.0 시작 — 저장값이 없으면 Lv.0
+    var lv = 0
     try { lv = Math.floor(Number(p.persistentData.getInt(K_LEVEL))) } catch (e) {}
-    if (!(lv >= 1)) lv = 1
+    if (!(lv >= 0)) lv = 0
     if (lv > R.MAX_LEVEL) lv = R.MAX_LEVEL
     return lv
   }

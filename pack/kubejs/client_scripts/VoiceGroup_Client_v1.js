@@ -1,6 +1,7 @@
 // kubejs/client_scripts/VoiceGroup_Client_v1.js
 // ══════════════════════════════════════════════════════════════════════
 //  그룹 보이스 화면 — ` 키로 열리는 그룹 보이스 설정 · 초대 · 그룹 목록 UI
+//     (2026-12-25 부터 RRPG · 보스 차원의 ` 키는 그룹창 대신 바닐라 핫바 모드 토글 — 생활 월드만 그룹창)
 //  (다크 베이지 & 올리브 · 인벤토리/파티/우편함/청크/거래소와 같은 양피지 톤)
 //
 //  v1 (2026-12-19) — 새 기능
@@ -2868,6 +2869,39 @@
     } catch (e) { return false }
   }
 
+  // ── 2026-12-25 ` 키 = RRPG · 보스 차원에서는 바닐라 핫바 모드 토글 ────────────
+  //   형락님: "RRPG에서 ` 누르면 그룹창 켜지지말고" · "` 누르면 바닐라인벤토리 활성화/비활성화 시키자"
+  //   · RRPG 차원(및 kubejs:rrpg_boss)에서는 그룹 보이스를 열지 않고 RpgHud_Client 의
+  //     RpgLevel.cli.vanillaHotbarToggle() 을 부른다. 생활 월드는 100% 그대로(그룹창 열기).
+  function clientDimIdNow() {
+    var out = ''
+    try {
+      var lv = mc ? mc.level : null
+      if (lv) {
+        try { out = String(lv.dimension().location()) } catch (e0) { out = '' }
+        if (!out || out === 'undefined') {
+          try { var d0 = lv.dimension; if (d0 !== undefined && d0 !== null) out = String(d0) } catch (e1) {}
+        }
+      }
+    } catch (e2) {}
+    if (out === 'undefined' || out === 'null') out = ''
+    return out
+  }
+  function isRrpgDimNow() {
+    var d = clientDimIdNow()
+    return !!d && d.indexOf('kubejs:rrpg') >= 0   // kubejs:rrpg · kubejs:rrpg_boss 둘 다
+  }
+  function hotbarToggleByGrave() {
+    try {
+      var RL = (typeof global !== 'undefined' && global) ? global.RpgLevel : null
+      if (RL && RL.cli && typeof RL.cli.vanillaHotbarToggle === 'function') {
+        RL.cli.vanillaHotbarToggle()
+        return true
+      }
+    } catch (eHT) {}
+    return false
+  }
+
   // 게임 중 화면(채팅 · 인벤토리 등)이 없고 F3 조합이 아닐 때만 단축키를 받는다
   function canPressByKey() {
     if (!mc || !mc.player) return false
@@ -3012,6 +3046,8 @@
         if (!canPressByKey()) return
         if (key === GRAVE_GLFW_KEY) {
           uiPollDown = true // 같은 누름을 tick 폴백이 또 처리하지 않게
+          // 2026-12-25 RRPG · 보스 차원 — 그룹 보이스 창 대신 바닐라 핫바 모드 ON/OFF 토글
+          if (isRrpgDimNow()) { hotbarToggleByGrave(); return }
           openByUI()
           return
         }
@@ -3059,11 +3095,14 @@
         if (!gFixErrLogged2) { gFixErrLogged2 = true; console.error(logTag + 'G 키 정리 실패: ' + eFK) }
       }
     }
-    // InputEvent$Key 가 안 올 때를 위한 폴백 — ` = UI 열기 · G = 입력 모드 토글
+    // InputEvent$Key 가 안 올 때를 위한 폴백 — ` = UI 열기(RRPG·보스 차원은 바닐라 핫바 토글) · G = 입력 모드 토글
     var uiDown = glfwKeyDown(GRAVE_GLFW_KEY)
     if (uiDown && !uiPollDown) {
       uiPollDown = true
-      if (canPressByKey()) openByUI()
+      if (canPressByKey()) {
+        if (isRrpgDimNow()) hotbarToggleByGrave()
+        else openByUI()
+      }
     } else if (!uiDown) {
       uiPollDown = false
     }

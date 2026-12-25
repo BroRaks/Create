@@ -209,11 +209,11 @@ global.RpgWeapon = (function () {
     if (n > MAX_RPG_LEVEL) n = MAX_RPG_LEVEL
     return Math.floor(n)
   }
-  // 플레이어 RPG 레벨 (raks_rpg_level · 없거나 0이면 Lv.1) — RpgLevel_Server_v1.js 와 같은 키
+  // 플레이어 RPG 레벨 (raks_rpg_level · 없으면 Lv.0 — 2026-12-25 Lv.0 시작) — RpgLevel_Server_v1.js 와 같은 키
   function levelOfPlayer(p) {
-    if (!p) return 1
-    var lv = 1
-    try { lv = Number(p.persistentData.getInt(K_LEVEL)) } catch (e0) { lv = 1 }
+    if (!p) return 0
+    var lv = 0
+    try { lv = Number(p.persistentData.getInt(K_LEVEL)) } catch (e0) { lv = 0 }
     return normLevel(lv)
   }
   // 무기 필요 레벨 — 바닐라 장비는 RpgGearStats 공용 표를 먼저 읽는다(단일 표).

@@ -212,9 +212,9 @@
     return s
   }
   function levelOf(p) {
-    var lv = 1
+    var lv = 0
     try { lv = Math.floor(Number(p.persistentData.getInt(K_LEVEL))) } catch (e) {}
-    if (!(lv >= 1)) lv = 1
+    if (!(lv >= 0)) lv = 0
     if (lv > MAX_LEVEL) lv = MAX_LEVEL
     return lv
   }

@@ -176,9 +176,10 @@
     return J.jobById(s) ? s : ''
   }
   function levelOf(p) {
-    var lv = 1
+    // 2026-12-25 Lv.0 시작 — 저장값이 없으면 Lv.0
+    var lv = 0
     try { lv = Math.floor(Number(p.persistentData.getInt(K_LEVEL))) } catch (e) {}
-    if (!(lv >= 1)) lv = 1
+    if (!(lv >= 0)) lv = 0
     if (lv > R.MAX_LEVEL) lv = R.MAX_LEVEL
     return lv
   }
@@ -252,7 +253,7 @@
 
   // ── SP 투자 레벨 조회 · 원자적 일괄 적용 (2026-12-24 SP 기반 12트리 스킬 개편) ──
   //   스킬 레벨은 persistentData int 'raks_skill_lv_<스킬 id>' 0~5 에 저장한다.
-  //   총 SP = (level - 1) × 1 · 이미 투자한 SP(모든 스킬 레벨 합)를 뺀 나머지가 가용 SP다.
+  //   총 SP = level × 2 (2026-12-25 Lv.0 시작 · 레벨당 2) · 이미 투자한 SP(모든 스킬 레벨 합)를 뺀 나머지가 가용 SP다.
   //   스킬을 배우려면 investedLevelOf(p, 스킬 id) >= 1 이어야 한다 (tryCast · checkSkill 이 검사).
   function investedLevelOf(p, skillId) {
     if (!p || !skillId) return 0
@@ -278,7 +279,7 @@
     if (!jobId) return { ok: 0, msg: '직업을 먼저 선택해 주세요.' }
     var advId = advIdOf(p)
     var lv = levelOf(p)
-    var total = (S && typeof S.spTotalOf === 'function') ? S.spTotalOf(lv) : Math.max(0, lv - 1)
+    var total = (S && typeof S.spTotalOf === 'function') ? S.spTotalOf(lv) : Math.max(0, lv) * 2
     var maxLv = (S && S.MAX_SKILL_LV) ? Number(S.MAX_SKILL_LV) : 5
     var all = (S && typeof S.allSkills === 'function') ? S.allSkills() : ((S && S.SKILLS) ? S.SKILLS : [])
     var cur = {}
@@ -1894,7 +1895,7 @@
       S.srv.resetSkills = resetSkills
       S.srv.investedLevelOf = investedLevelOf
       S.srv.applySkillBatch = applySkillBatch
-      S.srv.spTotalOf = function (level) { return (S && typeof S.spTotalOf === 'function') ? S.spTotalOf(level) : Math.max(0, (Math.floor(Number(level) || 1) - 1)) }
+      S.srv.spTotalOf = function (level) { return (S && typeof S.spTotalOf === 'function') ? S.spTotalOf(level) : Math.max(0, Math.floor(Number(level) || 0)) * 2 }
       // RpgSkillTier_Server_v1.js(상위 스킬 15종)가 같은 규칙·수치를 그대로 쓰도록 도우미를 연다
       S.srv.util = {
         powerOf: powerOf, powerCoefOf: powerCoefOf, hurtTarget: hurtTarget, knockAway: knockAway,
