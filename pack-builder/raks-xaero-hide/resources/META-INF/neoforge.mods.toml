@@ -1,16 +1,16 @@
-# raks_xaero_hide — Xaero's World Map 관전·투명 플레이어 숨김
+# raks_xaero_hide — Xaero's Minimap / Xaero's World Map 관전·투명 플레이어 숨김
 # NeoForge 1.21.1 / Mojang official mappings
-# v1.1.0: Xaero's Minimap 제거에 맞춰 미니맵 믹신을 걷어 내고 월드맵만 대상으로 남겼다.
+# v1.2.0: Xaero's Minimap 복원에 맞춰 미니맵 믹신 7종을 되살렸다 (월드맵 믹신 4종 유지).
 modLoader = "javafml"
 loaderVersion = "[4,)"
 license = "All Rights Reserved"
 
 [[mods]]
 modId = "raks_xaero_hide"
-version = "1.1.0"
+version = "1.2.0"
 displayName = "Raks Xaero Spectator Hide"
 authors = "Raks Create Server"
-description = '''관전(isSpectator)·투명(isInvisible) 상태의 플레이어를 Xaero 월드맵 플레이어 얼굴·아이콘과 서버 위치 동기화에서 숨깁니다.'''
+description = '''관전(isSpectator)·투명(isInvisible) 상태의 플레이어를 Xaero 미니맵·월드맵·인게임 3D 플레이어 얼굴과 서버 위치 동기화에서 숨깁니다.'''
 
 [[mixins]]
 config = "raks_xaero_hide.mixins.json"
@@ -29,7 +29,14 @@ versionRange = "[1.21.1, 1.22)"
 ordering = "NONE"
 side = "BOTH"
 
-# Xaero's World Map 은 선택(optional) — 없으면 MixinPlugin 이 믹신을 건너뛴다.
+# Xaero 모드는 둘 다 선택(optional) — 없으면 해당 믹신은 MixinPlugin 이 건너뛴다.
+[[dependencies.raks_xaero_hide]]
+modId = "xaerominimap"
+type = "optional"
+versionRange = "[1,)"
+ordering = "AFTER"
+side = "BOTH"
+
 [[dependencies.raks_xaero_hide]]
 modId = "xaeroworldmap"
 type = "optional"

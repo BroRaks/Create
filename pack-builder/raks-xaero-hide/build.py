@@ -7,12 +7,12 @@
 동작
   1) 저장소의 pack/mods/ 에서 실제 Xaero's World Map jar 를 찾는다
      (컴파일 classpath 이자, jar 안에 jar 로 들어 있는 xaerolib 도 꺼내 쓴다).
-     v1.1.0: Xaero's Minimap 이 모드팩에서 빠지면서 미니맵 믹신·미니맵 jar 의존을 제거했다.
+     v1.2.0: Xaero's Minimap 복원에 맞춰 미니맵 믹신 7종을 되살렸다 (월드맵 믹신 4종 유지).
   2) stubs/ 의 컴파일 전용 스텁(SpongePowered Mixin 애노테이션, Minecraft/NeoForge 공식 이름 일부)을
      build/stub-classes 로 컴파일한다 — 결과 jar 에는 절대 넣지 않는다.
   3) src/ 의 모드 소스(월드맵 믹신 + 유틸 + 플러그인)를 컴파일한다.
      NeoForge 1.21.1 은 Mojang official 이름으로 동작하므로 컴파일 대상도 official 이름 그대로다.
-  4) resources/ + 컴파일된 raks/** 클래스만 골라 pack/mods/raks-xaero-hide-1.1.0.jar 로 묶는다.
+  4) resources/ + 컴파일된 raks/** 클래스만 골라 pack/mods/raks-xaero-hide-1.2.0.jar 로 묶는다.
 
 JDK 위치: 환경변수 JAVA_HOME · PATH 의 javac · /workspace/tmp/jdk-*/bin 순으로 찾는다.
 """
@@ -36,7 +36,7 @@ CLASSES = BUILD / "classes"
 LIB_DIR = BUILD / "lib"
 
 MOD_ID = "raks_xaero_hide"
-MOD_VERSION = "1.1.0"
+MOD_VERSION = "1.2.0"
 JAR_NAME = f"raks-xaero-hide-{MOD_VERSION}.jar"
 OUT_JAR = MODS_DIR / JAR_NAME
 
@@ -91,6 +91,7 @@ def compile_java(javac: str, sources: list[str], out_dir: Path, classpath: list[
 def main() -> int:
     javac = find_jdk_tool("javac")
     worldmap_jar = find_xaero_jar("xaeroworldmap-neoforge-*.jar", "Xaero's World Map")
+    minimap_jar = find_xaero_jar("xaerominimap-neoforge-*.jar", "Xaero's Minimap")
     xaerolib_jar = extract_bundled_xaerolib(worldmap_jar)
 
     for d in (STUB_CLASSES, CLASSES):
@@ -101,7 +102,7 @@ def main() -> int:
     compile_java(javac, stub_sources, STUB_CLASSES, [])
 
     mod_sources = sorted(str(p) for p in (HERE / "src").rglob("*.java"))
-    cp = [str(STUB_CLASSES), str(worldmap_jar), str(xaerolib_jar)]
+    cp = [str(STUB_CLASSES), str(worldmap_jar), str(minimap_jar), str(xaerolib_jar)]
     compile_java(javac, mod_sources, CLASSES, cp)
 
     # resources 복사
@@ -114,7 +115,7 @@ def main() -> int:
 
     # jar 만들기 — raks/** 클래스 + 리소스만. 스텁(org/spongepowered, net/minecraft, com/mojang, net/neoforged) 제외.
     entries: dict[str, bytes] = {}
-    manifest = "Manifest-Version: 1.0\r\nImplementation-Title: raks_xaero_hide\r\nImplementation-Version: 1.1.0\r\n\r\n"
+    manifest = "Manifest-Version: 1.0\r\nImplementation-Title: raks_xaero_hide\r\nImplementation-Version: 1.2.0\r\n\r\n"
     entries["META-INF/MANIFEST.MF"] = manifest.encode("utf-8")
     for p in sorted(CLASSES.rglob("*")):
         if not p.is_file():
