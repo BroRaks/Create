@@ -97,8 +97,8 @@
 //
 // ── v9 (2026-12-15) — 감정 등급 + 진짜 마법부여 각인 ────────────────
 //  1) 장비 등급(fsys_grade) 7단계를 추가했습니다. 감정 전에는 unidentified(미확인).
-//       노말 44.4% 0칸 · 고급 30% 1칸(Lv.2) · 레어 15% 2칸(Lv.3) · 에픽 7% 3칸(Lv.4)
-//       유니크 2.3% 4칸(Lv.5) · 레전드리 1% 5칸(Lv.6) · 신화 0.3% 6칸(Lv.7)
+//       노말 50.0% 0칸 · 고급 30.0% 1칸(Lv.2) · 레어 12.0% 2칸(Lv.3) · 에픽 5.5% 3칸(Lv.4)
+//       유니크 1.5% 4칸(Lv.5) · 레전드리 0.8% 5칸(Lv.6) · 신화 0.2% 6칸(Lv.7)
 //     확률은 0.01% 단위 정수 가중치(WEIGHT) 표 하나로만 계산합니다 (합 10000).
 //  2) 커스텀 각인 12종을 없애고, 실제 마인크래프트 마법부여(인첸트)를 씁니다.
 //     아이템 종류(검·도끼·곡괭이·삽·괭이·투구·흉갑·각반·부츠·활·석궁·삼지창·철퇴·방패·겉날개·낚싯대·가위)별
@@ -232,24 +232,24 @@
 
   // ══════════════════════════════════════════════════════════════
   // 3. 감정 등급 7단계 — 형락님 확정 확률 (합 10,000 = 100.00%)
-  //    노말 44.4% · 고급 30% · 레어 15% · 에픽 7% · 유니크 2.3% · 레전드리 1% · 신화 0.3%
+  //    노말 50.0% · 고급 30.0% · 레어 12.0% · 에픽 5.5% · 유니크 1.5% · 레전드리 0.8% · 신화 0.2%
   //    weight 는 0.01% 단위 정수. slots = 각인 칸, maxLv = 각인 최대 인첸트 레벨.
   //    확률을 바꿀 때는 이 표의 weight 만 고치면 서버·클라·미리보기가 모두 따라옵니다.
   // ══════════════════════════════════════════════════════════════
   var GRADES = [
-    { id: 'normal', name: '노말', weight: 4440, slots: 0, maxLv: 0,
+    { id: 'normal', name: '노말', weight: 5000, slots: 0, maxLv: 0,
       color: (0xFFA8B0BE | 0), colorHi: (0xFFD8DEE9 | 0), glow: (0xFF7E8797 | 0) },
     { id: 'uncommon', name: '고급', weight: 3000, slots: 1, maxLv: 2,
       color: (0xFF63C08A | 0), colorHi: (0xFFB6F0CE | 0), glow: (0xFF49A874 | 0) },
-    { id: 'rare', name: '레어', weight: 1500, slots: 2, maxLv: 3,
+    { id: 'rare', name: '레어', weight: 1200, slots: 2, maxLv: 3,
       color: (0xFF6FB6FF | 0), colorHi: (0xFFC3E2FF | 0), glow: (0xFF4A8FDB | 0) },
-    { id: 'epic', name: '에픽', weight: 700, slots: 3, maxLv: 4,
+    { id: 'epic', name: '에픽', weight: 550, slots: 3, maxLv: 4,
       color: (0xFFC77DFF | 0), colorHi: (0xFFEBD2FF | 0), glow: (0xFF9A54D6 | 0) },
-    { id: 'unique', name: '유니크', weight: 230, slots: 4, maxLv: 5,
+    { id: 'unique', name: '유니크', weight: 150, slots: 4, maxLv: 5,
       color: (0xFFFFB23E | 0), colorHi: (0xFFFFE2A8 | 0), glow: (0xFFD98A1E | 0) },
-    { id: 'legendary', name: '레전드리', weight: 100, slots: 5, maxLv: 6,
+    { id: 'legendary', name: '레전드리', weight: 80, slots: 5, maxLv: 6,
       color: (0xFFFF8A3D | 0), colorHi: (0xFFFFD3AE | 0), glow: (0xFFE0601C | 0) },
-    { id: 'mythic', name: '신화', weight: 30, slots: 6, maxLv: 7,
+    { id: 'mythic', name: '신화', weight: 20, slots: 6, maxLv: 7,
       color: (0xFFFF5470 | 0), colorHi: (0xFFFFC2CC | 0), glow: (0xFFE02A4C | 0) }
   ]
   var GRADE_UNID = 'unidentified'
