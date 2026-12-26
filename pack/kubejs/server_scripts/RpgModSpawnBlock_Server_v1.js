@@ -75,9 +75,16 @@
   // 2026-12-25: 새 전투 애드온 — Weapons of Miracles(wom) 자연 스폰(evil_skeleton · hollow · lycanth ·
   //   lupus_rex · saulomonk · biome_modifier 5개)을 기본 월드 3종에서 차단한다. (InControl spawn.json 규칙 2개 동반)
   //   — Epic Fight · Sword Soaring · Invincible Lib · Cinematic Cataclysm · FDLib 은 자체 몹/스폰 없음.
+  // 2026-12-26: Naturalist 2.0.7(naturalist) 추가 — 50종 동물(곰·멧돼지 포함)이 biome_modifier(add_animals)로
+  //   기본 월드 3종에 자연 스폰된다. cataclysm·wom 과 같은 규칙으로 기본 월드 3종 자연 스폰만 차단한다.
+  //   (InControl spawn.json 도 같은 상태 — naturalist 기본 월드 규칙 2개 추가)
+  //   · 모험 차원(kubejs:rrpg) 2구역 숲의 naturalist:bear · naturalist:boar 는 RRPG_MobSpawner 가
+  //     /summon(COMMAND) 으로 소환하므로 이 차단과 무관하게 그대로 동작한다.
+  //   · biome_modifier 자체도 pack/kubejs/data/naturalist/neoforge/biome_modifier/ 에서 no-op 으로 덮었다.
   var BLOCK_NS = {
     'cataclysm': true,
-    'wom': true
+    'wom': true,
+    'naturalist': true
   }
 
   // 기본 월드 3종에서 cataclysm 에 적용되는 자연 스폰 사유
