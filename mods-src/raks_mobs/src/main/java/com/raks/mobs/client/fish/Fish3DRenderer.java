@@ -10,6 +10,8 @@ import net.minecraft.client.model.ArmedModel;
 import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.RenderType;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.client.renderer.entity.layers.ItemInHandLayer;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.core.BlockPos;
@@ -76,6 +78,19 @@ public final class Fish3DRenderer {
                               MultiBufferSource bufferSource, VertexConsumer buffer, boolean isReRender,
                               float partialTick, int packedLight, int packedOverlay, int colour) {
             scaleModelForRender(1.0F, 1.0F, poseStack, animatable, model, isReRender, partialTick, packedLight, packedOverlay);
+        }
+
+        /**
+         * 2026-12-26 형락님 — "꼬리하고 이상함" (청새치 꼬리·지느러미가 검정 네모 판자로 보임) 수정.
+         *
+         *   물고기 텍스처는 지느러미·꼬리 바깥이 전부 alpha=0(투명)이다. 이 투명 픽셀이 네모 판자로 그려지지 않도록
+         *   렌더 타입을 명시적으로 RenderType.entityCutoutNoCull(texture) 로 고정한다(alpha &lt; 0.1 컷아웃 · 뒷면 cull 없음).
+         *   GeckoLib GeoModel 기본값도 entityCutoutNoCull 이지만, 다른 모델/설정이 바뀌어도 여기서 항상 보장한다.
+         */
+        @Override
+        public RenderType getRenderType(FishAnimatable animatable, ResourceLocation texture,
+                                        MultiBufferSource bufferSource, float partialTick) {
+            return RenderType.entityCutoutNoCull(texture);
         }
 
         /**

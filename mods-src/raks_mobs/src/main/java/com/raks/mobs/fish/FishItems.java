@@ -41,31 +41,42 @@ public final class FishItems {
         SIZE.put("fish_crucian", new float[]{21.929F, 12.929F});
         SIZE.put("fish_minnow", new float[]{21.237F, 7.015F});
         SIZE.put("fish_anchovy", new float[]{21.318F, 5.706F});
-        SIZE.put("fish_mackerel", new float[]{26.602F, 8.195F});
+        SIZE.put("fish_mackerel", new float[]{14.000F, 6.700F});            // Hybrid Aquatic 1.7.5 mackerel
         SIZE.put("fish_goby", new float[]{19.666F, 8.233F});
-        SIZE.put("fish_carp", new float[]{28.145F, 12.082F});
-        SIZE.put("fish_trout", new float[]{22.074F, 9.675F});
+        SIZE.put("fish_horse_mackerel", new float[]{18.000F, 11.000F});     // Hybrid Aquatic 1.7.5 trevally
+        SIZE.put("fish_carp", new float[]{17.000F, 8.850F});                // Hybrid Aquatic 1.7.5 carp
+        SIZE.put("fish_trout", new float[]{40.000F, 16.000F});              // Hybrid Aquatic 1.7.5 trout
         SIZE.put("fish_bream", new float[]{25.029F, 12.230F});
-        SIZE.put("fish_seabass", new float[]{25.277F, 10.228F});
-        SIZE.put("fish_rockfish", new float[]{21.329F, 11.058F});
+        SIZE.put("fish_seabass", new float[]{17.000F, 11.560F});            // Hybrid Aquatic 1.7.5 sea_bass
+        SIZE.put("fish_rockfish", new float[]{13.500F, 9.750F});            // Hybrid Aquatic 1.7.5 rockfish
         SIZE.put("fish_squid", new float[]{33.028F, 5.246F});
+        SIZE.put("fish_mandarin", new float[]{19.330F, 10.720F});
+        SIZE.put("fish_amberjack", new float[]{32.570F, 11.110F});
         SIZE.put("fish_king_salmon", new float[]{35.306F, 13.026F});
-        SIZE.put("fish_tuna", new float[]{35.138F, 12.115F});
-        SIZE.put("fish_pufferfish", new float[]{17.676F, 12.500F});
+        SIZE.put("fish_tuna", new float[]{50.000F, 25.150F});               // Hybrid Aquatic 1.7.5 tuna
+        SIZE.put("fish_pufferfish", new float[]{10.000F, 6.100F});          // Hybrid Aquatic 1.7.5 blowfish_medium
         SIZE.put("fish_eel", new float[]{36.525F, 6.513F});
         SIZE.put("fish_flatfish", new float[]{23.224F, 5.702F});
+        SIZE.put("fish_catfish", new float[]{24.810F, 12.130F});            // naturalist catfish
+        SIZE.put("fish_octopus", new float[]{17.520F, 6.000F});             // Hybrid Aquatic 1.7.5 octopus
         SIZE.put("fish_golden_carp", new float[]{30.401F, 15.369F});
         SIZE.put("fish_marlin", new float[]{45.978F, 11.869F});
-        SIZE.put("fish_anglerfish", new float[]{28.001F, 17.664F});
+        SIZE.put("fish_anglerfish", new float[]{14.240F, 7.460F});          // Hybrid Aquatic 1.7.5 anglerfish
         SIZE.put("fish_swordfish", new float[]{58.826F, 23.413F});
+        SIZE.put("fish_coelacanth", new float[]{31.000F, 14.260F});         // Hybrid Aquatic 1.7.5 coelacanth
         SIZE.put("fish_dragon_carp", new float[]{33.905F, 15.988F});
-        SIZE.put("fish_shark", new float[]{44.700F, 15.551F});
+        SIZE.put("fish_shark", new float[]{44.700F, 15.551F});              // 기존 자체 상어 — 그대로 유지
+        SIZE.put("fish_oarfish", new float[]{90.000F, 31.910F});            // Hybrid Aquatic 1.7.5 oarfish
+        SIZE.put("fish_orca", new float[]{105.000F, 37.000F});              // Hybrid Aquatic 1.7.5 orca
+        SIZE.put("fish_whale", new float[]{192.000F, 39.920F});             // naturalist whale
+        SIZE.put("fish_great_white_shark", new float[]{82.610F, 31.640F});  // Hybrid Aquatic 1.7.5 great_white_shark
+        SIZE.put("fish_sunfish", new float[]{55.000F, 79.500F});            // Hybrid Aquatic 1.7.5 ocean_sunfish
     }
 
     /** base → 모델 최하단 y(px) — 2026-12-25 v5 자산 실측(geo bbox min y). 거의 0, 몇 종만 음수/양수. */
     private static final Map<String, Float> BOTTOM = new HashMap<>();
     static {
-        BOTTOM.put("fish_anchovy", -1.047F); BOTTOM.put("fish_carp", -0.573F); BOTTOM.put("fish_shark", 0.309F);
+        BOTTOM.put("fish_anchovy", -1.047F); BOTTOM.put("fish_shark", 0.309F);
         BOTTOM.put("fish_swordfish", 0.0F); BOTTOM.put("fish_marlin", -0.939F);
     }
 

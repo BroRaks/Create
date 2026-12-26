@@ -1,6 +1,6 @@
 // kubejs/server_scripts/Fishing_Server_v1.js
 // 🎣 커스텀 낚시 서버 v2 (2026-12-25 대개편) — 원신식 좌우 장력 밀당(서버 권위) · 바다/강 전용 · 비 부스트 ·
-//    미끼 3종 · 커스텀 낚싯대 5단계 · 서버 최고 기록 · 22종 도감 완성 보상 · OP 낚시대회 · 판매/상점/도감 화면
+//    미끼 3종 · 커스텀 낚싯대 5단계 · 서버 최고 기록 · 33종 도감 완성 보상 · OP 낚시대회(4모드) · 판매/상점/낚싯대커스텀/도감 화면
 //
 // ── 흐름 ─────────────────────────────────────────────────────────
 //   1) 커스텀 낚싯대(kubejs:rod_*)는 raks_mobs 의 RaksFishingRodItem(진짜 바닐라 FishingRodItem)이다.
@@ -58,12 +58,16 @@
   var CH_CODEX_OPEN = 'fishing:codex_open'
 
   var CH_CONTEST_HUD = 'fishing:contest_hud'   // 2026-12-26 — 낚시대회 진행 중 화면 오른쪽 실시간 현황판 HUD
+  var CH_ROD_REQUEST = 'fishing:rod_request'  // 2026-12-26 — 4탭 허브 '낚싯대 커스텀' 탭 상태 요청
+  var CH_ROD_EQUIP = 'fishing:rod_equip'      // 2026-12-26 — 미끼 장착/교체/해제
+  var CH_ROD_STATE = 'fishing:rod_state'
 
   var REC_KEY = 'fishing_records_v1'
   var WORLD_REC_KEY = 'fishing_world_records_v1'
   var CONTEST_KEY = 'fishing_contest_v1'
   var CONTEST_PENDING_KEY = 'fishing_contest_pending_v1'
   var COMPLETE_KEY = 'fishing_complete_v1'
+  var EQUIP_KEY = 'fishing_equip_v1'         // 미끼 장착 상태 {"bait":"bait_worm"|""}
   var SELL_COOLDOWN_MS = 700
   var MOVE_LIMIT = 20          // 미니게임 시작 지점에서 20블록 넘게 멀어지면 취소
   var MAX_TAPS_SAVE = 200
@@ -582,7 +586,7 @@
       // Profile_Server_v18 의 DEFAULT_TITLES 와 같은 목록 — 아직 시드 전인 초기 서버만 이 경로를 탄다
       raw = ['없음|white|free|none|||0', '모험가|gold|free|none|||0', '건축가|aqua|locked|none|||0', '광부|gray|cond|mine_count@50|||0', '사냥꾼|red|cond|kill_count@10|||0']
     }
-    raw.push(F.FISHING.completeTitle + '|aqua|locked|none||22종 어종을 모두 도감에 등록한 전설의 어부|0')
+    raw.push(F.FISHING.completeTitle + '|aqua|locked|none||' + F.FISH.length + '종 어종을 모두 도감에 등록한 전설의 어부|0')
     var ok = writeStrList(pd, 'profile_titles', raw)
     if (ok) { try { console.info(TAG + '프로필 칭호 정의 추가: ' + F.FISHING.completeTitle) } catch (eL) {} }
     return ok
@@ -740,18 +744,60 @@
     if (!rod) return 0
     return Math.max(0, Math.min(3, enchLevelOf(rod, 'minecraft:luck_of_the_sea')))
   }
-  //   메인손이 커스텀 낚싯대면 그 정의, 바닐라 낚싯대면 DEFAULT_ROD(level 0), 아니면 null
+  //   커스텀 낚싯대(kubejs:rod_*, Lv.1~5)일 때만 그 정의를 돌려준다 — 아니면 null.
+  //   바닐라 기본 낚싯대(minecraft:fishing_rod)는 null → 2026-12-26 형락님 확정("기본낚싯대는 기본마크 물고기 / 응 나눠"):
+  //     기본 낚싯대는 ItemFishedEvent 를 가로채지 않고 바닐라 낚시(기본 마크 물고기·쓰레기·보물) 그대로 동작한다.
   function rodOfPlayer(p) {
     var st = mainHandOf(p)
-    var id = stackId(st)
-    if (!id) return null
-    var r = F.rodOf(id)
+    var r = F.rodOf(stackId(st))
     if (r && r.level > 0) return r
-    if (id === 'minecraft:fishing_rod') return F.DEFAULT_ROD
+    var off = offHandOf(p)
+    var r2 = F.rodOf(stackId(off))
+    if (r2 && r2.level > 0) return r2
     return null
   }
-  // ── 미끼: 보조손 우선, 없으면 인벤토리에서 가장 좋은 미끼 1종. (소모는 하지 않는다) ──
+  //   지금 손에 커스텀 낚싯대(Lv.1~5)를 들고 있는가 — 찌 감시(hookWatchTick)도 커스텀 낚싯대일 때만 개입한다.
+  function holdingCustomRod(p) {
+    return !!rodOfPlayer(p)
+  }
+  // ── 미끼 장착(낚싯대 커스텀 탭) — persistentData fishing_equip_v1 {"bait":"bait_worm"|""} ──
+  function loadEquip(p) {
+    var out = { bait: '' }
+    var txt = ''
+    try { if (p && p.persistentData) txt = String(p.persistentData.getString(EQUIP_KEY) || '') } catch (e1) { txt = '' }
+    if (!txt) return out
+    try {
+      var d = JSON.parse(txt)
+      if (d && typeof d === 'object') out.bait = F.baitByBase(String(d.bait || '')) ? String(d.bait) : ''
+    } catch (e2) {}
+    return out
+  }
+  function saveEquip(p, eq) {
+    try { p.persistentData.putString(EQUIP_KEY, JSON.stringify({ bait: eq && eq.bait ? String(eq.bait) : '' })); return true } catch (e1) { return false }
+  }
+  // ── 미끼: ① 커스텀 화면에서 장착한 미끼(보유>0) 우선 — 보조손에 그 미끼가 있으면 보조손, 없으면 인벤 첫 칸
+  //          ② 장착이 없거나 다 쓰면 보조손 → 인벤토리에서 가장 좋은 미끼 1종. (소모는 하지 않는다) ──
   function findBaitSlot(p) {
+    var eq = loadEquip(p)
+    if (eq.bait) {
+      var eb = F.baitByBase(eq.bait)
+      if (eb) {
+        var off0 = offHandOf(p)
+        var ob0 = F.baitOf(stackId(off0))
+        if (ob0 && ob0.base === eb.base) return { bait: eb, where: 'off', slot: -1, count: stackCount(off0) }
+        var inv0 = invOf(p)
+        if (inv0) {
+          var sz0 = invSize(inv0)
+          var lim0 = sz0 > 36 ? 36 : sz0
+          for (var j0 = 0; j0 < lim0; j0++) {
+            var st0 = null
+            try { st0 = inv0.getItem(j0) } catch (e0) { st0 = null }
+            var b0 = F.baitOf(stackId(st0))
+            if (b0 && b0.base === eb.base) return { bait: eb, where: 'inv', slot: j0, count: stackCount(st0) }
+          }
+        }
+      }
+    }
     var off = offHandOf(p)
     var offBait = F.baitOf(stackId(off))
     if (offBait) return { bait: offBait, where: 'off', slot: -1, count: stackCount(off) }
@@ -1190,10 +1236,13 @@
     if (extra.firstBonus > 0) {
       try { p.tell(Text.of('§e🎁 도감 첫 등록 보너스! §f+' + F.comma(extra.firstBonus) + '원 §7계좌 입금 §8(발견 ' + recInfo.discovered + '/' + F.FISH.length + ')')) } catch (e5) {}
     }
-    // 전체 방송 — 월척/전설/신화 포획
+    // 전체 방송 · 축하음 — 2026-12-26 형락님: "월척낚은건 공지올리지말고 서버신기록갱신만" · "신화나 전설잡으면 공지도해주고"
+    //                     · "누가 월척축하음 그거 신화나 전설잡으면 나게해주고"
+    //   → 일반 월척(roll.tier === 'whale')은 전체 공지·축하음 없음(본인 알림만).
+    //   → 전체 공지 + 축하 벨(볼륨 0.3)은 전설·신화 등급 포획일 때만. 서버 신기록 갱신은 등급과 무관하게 아래에서 따로 전체 공지.
     var gid = s.grade.id
-    if (roll.tier === 'whale' || gid === 'legendary' || gid === 'mythic') {
-      var bcol = gid === 'mythic' ? '§d' : ((gid === 'legendary' || roll.tier === 'whale') ? '§6' : '§e')
+    if (gid === 'legendary' || gid === 'mythic') {
+      var bcol = gid === 'mythic' ? '§d' : '§6'
       var bmsg = bcol + '🎣 [낚시] §f' + s.name + '님이 ' + nameStr + ' §f(을)를 낚았습니다! §7(' +
         F.fmt1(roll.sizeCm) + ' cm · ' + F.fmt2(roll.weightKg) + ' kg)' + (perfect ? ' §d★완벽 포획' : '')
       broadcast(server, bmsg)
@@ -1207,9 +1256,9 @@
     }
     // 22종 전종 완성
     if (comp.granted) {
-      try { p.tell(Text.of('§6§l🎉 낚시 도감 22종 전종 완성! §r§f칭호 §b[' + F.FISHING.completeTitle + '] §f+ §e' + F.comma(comp.paid) + '원 §f+ §6황금 떡밥 ' + F.FISHING.completeGoldenBait + '개')) } catch (e6) {}
+      try { p.tell(Text.of('§6§l🎉 낚시 도감 ' + F.FISH.length + '종 전종 완성! §r§f칭호 §b[' + F.FISHING.completeTitle + '] §f+ §e' + F.comma(comp.paid) + '원 §f+ §6황금 떡밥 ' + F.FISHING.completeGoldenBait + '개')) } catch (e6) {}
       try { p.tell(Text.of('§7/프로필 에서 [낚시왕] 칭호를 착용할 수 있어요. (프로필 목록은 다음 접속 때 갱신됩니다)')) } catch (e7) {}
-      broadcast(server, '§6§l🎉 [낚시] §r§f' + s.name + '님이 낚시 도감 22종을 모두 완성해 칭호 §b[낚시왕]§f을 얻었습니다!')
+      broadcast(server, '§6§l🎉 [낚시] §r§f' + s.name + '님이 낚시 도감 ' + F.FISH.length + '종을 모두 완성해 칭호 §b[낚시왕]§f을 얻었습니다!')
       playSound(p, 'minecraft:ui.toast.challenge_complete', 0.35, 1.3)
     }
     // 낚시대회 집계
@@ -1322,6 +1371,12 @@
         if (hookSeen[key]) { try { delete hookSeen[key] } catch (eD) {} }
         continue
       }
+      // 2026-12-26 — 기본 낚싯대(minecraft:fishing_rod)의 찌는 건드리지 않는다(바닐라 낚시 그대로 · 액션바/자동 회수 없음).
+      //   커스텀 낚싯대(Lv.1~5)를 든 플레이어의 찌만 감시한다.
+      if (!holdingCustomRod(p)) {
+        if (hookSeen[key]) { try { delete hookSeen[key] } catch (eD2) {} }
+        continue
+      }
       aliveKeys[key] = true
       var st = hookSeen[key]
       if (!st) { st = hookSeen[key] = { notified: false, bad: false, badSince: 0, water: '', biome: '' } }
@@ -1389,6 +1444,11 @@
     }
     if (sessions[key]) { clearDrops(); return }
 
+    // 2026-12-26 형락님 — 기본 낚싯대(minecraft:fishing_rod)는 가로채지 않는다: 드랍 취소·미니게임·미끼 소모 없이
+    //   바닐라 낚시 그대로(기본 마크 물고기·쓰레기·보물). 커스텀 낚싯대(Lv.1~5)만 우리 33종 미니게임을 연다.
+    var rod = rodOfPlayer(p)
+    if (!rod) return
+
     // ── 찌 위치(hook.blockPosition()) 기준 바이옴·비 판정 — 서 있는 곳이 아니라 찌가 떨어진 곳 ──
     var hook = null
     try { hook = event.getHookEntity() } catch (eH) { hook = null }
@@ -1407,7 +1467,7 @@
 
     var found = findBaitSlot(p)
     var bait = found ? found.bait : null
-    var rod = rodOfPlayer(p) || F.DEFAULT_ROD     // 커스텀 5종은 자기 단계 보정 · 바닐라 낚싯대는 Lv.0
+    // rod = 위에서 확인한 커스텀 낚싯대(Lv.1~5) — 자기 단계 보정
     var pick = rollFishFor(p, ctx, rod, bait, ctx.rain)
     var baitLeft = 0
     if (bait) {
@@ -1525,6 +1585,7 @@
       return true
     } catch (e1) { return false }
   }
+  //   2026-12-26 — /낚시대회 4모드: weight(총합 무게) · size(단일 최대 크기) · grade(최고 등급) · score(등급 점수 합산)
   function contestSorted(c) {
     var arr = []
     var k
@@ -1532,13 +1593,45 @@
     for (k in c.entries) {
       if (!Object.prototype.hasOwnProperty.call(c.entries, k)) continue
       var e = c.entries[k]
-      arr.push({ key: k, name: e.name, value: Number(e.value) || 0, count: Number(e.count) || 0, fishName: e.fishName || '' })
+      arr.push({
+        key: k, name: e.name, value: Number(e.value) || 0, count: Number(e.count) || 0, fishName: e.fishName || '',
+        grade: e.grade || '', gRank: Number(e.gRank) || 0,
+        size: Number(e.size) || 0, weight: Number(e.weight) || 0,
+        bestSize: Number(e.bestSize) || 0, bestWeight: Number(e.bestWeight) || 0
+      })
     }
-    arr.sort(function (a, b) { return b.value - a.value })
+    var mode = c.mode || 'weight'
+    if (mode === 'grade') {
+      // 최고 등급 → 크기 → 무게 → 마리수 → 이름순 (결정적)
+      arr.sort(function (a, b) {
+        if (b.gRank !== a.gRank) return b.gRank - a.gRank
+        if (b.bestSize !== a.bestSize) return b.bestSize - a.bestSize
+        if (b.bestWeight !== a.bestWeight) return b.bestWeight - a.bestWeight
+        if (b.count !== a.count) return b.count - a.count
+        return String(a.name) < String(b.name) ? -1 : (String(a.name) > String(b.name) ? 1 : 0)
+      })
+    } else {
+      // 무게 · 크기 · 점수 — 값 내림차순 → 마리수 → 이름순 (결정적)
+      arr.sort(function (a, b) {
+        if (b.value !== a.value) return b.value - a.value
+        if (b.count !== a.count) return b.count - a.count
+        return String(a.name) < String(b.name) ? -1 : (String(a.name) > String(b.name) ? 1 : 0)
+      })
+    }
     return arr
   }
-  function contestValueText(c, v) {
-    if (c && c.mode === 'size') return F.fmt1(v) + ' cm'
+  //   e = 항목({ value, grade, bestSize, size, weight }) — 값 표시 문자열
+  function contestValueText(c, e) {
+    var mode = c ? c.mode : 'weight'
+    var it = e || {}
+    var v = Number(it.value) || 0
+    if (mode === 'size') return F.fmt1(v) + ' cm'
+    if (mode === 'score') return String(Math.round(v)) + '점'
+    if (mode === 'grade') {
+      var g = F.gradeOf(String(it.grade || ''))
+      var cm = Number(it.bestSize) || Number(it.size) || 0
+      return (g ? g.name : '-') + ' ' + F.fmt1(cm) + 'cm'
+    }
     return F.fmt2(v) + ' kg'
   }
   // ── 낚시대회 실시간 현황판 HUD (2026-12-26) ─────────────────────────
@@ -1553,14 +1646,14 @@
       var e = arr[i]
       var nm = String(e.name || '').replace(/[|\n\r]/g, ' ')
       var fn = String(e.fishName || '').replace(/[|\n\r]/g, ' ')
-      rows.push((i + 1) + '|' + nm + '|' + contestValueText(c, e.value) + '|' + fn + '|' + (Number(e.count) || 0))
+      rows.push((i + 1) + '|' + nm + '|' + contestValueText(c, e) + '|' + fn + '|' + (Number(e.count) || 0))
     }
     var myKey = p ? uuidOf(p) : ''
     var myRank = 0
-    var myValue = 0
+    var myEntry = null
     var myCount = 0
     for (var j = 0; j < arr.length; j++) {
-      if (arr[j].key === myKey) { myRank = j + 1; myValue = arr[j].value; myCount = arr[j].count; break }
+      if (arr[j].key === myKey) { myRank = j + 1; myEntry = arr[j]; myCount = arr[j].count; break }
     }
     return {
       active: 1,
@@ -1571,7 +1664,7 @@
       total: arr.length,
       myRank: myRank,
       myCount: myCount,
-      myText: myRank > 0 ? contestValueText(c, myValue) : ''
+      myText: myRank > 0 ? contestValueText(c, myEntry) : ''
     }
   }
   function sendContestHud(p, c) {
@@ -1605,11 +1698,13 @@
     }
     saveContest(server, c)
     var label = F.FISHING.contestModes[mode] || mode
-    broadcast(server, '§6🎣 [낚시대회] §f' + label + ' 대회 시작! §730분 동안 바다·강에서 잡은 물고기로 겨룹니다. §8(/낚시대회 현황 · /낚시대회 종료)')
+    broadcast(server, '§6🎣 [낚시대회] §f' + label + ' 대회 시작! §730분 동안 바다·강에서 잡은 물고기로 겨룹니다. §8(모드: 무게·크기·등급·점수 · /낚시대회 현황 · /낚시대회 종료)')
     contestHudLastAt = now
     sendContestHudAll(server, c)
     return { ok: true, contest: c }
   }
+  //   4모드 집계 — weight: 총합 무게 · size: 단일 최대 크기 · grade: 최고 등급 1마리(등급→크기→무게→마리수)
+  //               · score: 등급 점수 합산 (common 1 · uncommon 3 · rare 10 · legendary 30 · mythic 100)
   function contestOnCatch(server, p, fish, roll) {
     var c = loadContest(server)
     if (!c) return
@@ -1617,13 +1712,37 @@
     if (now > c.endsAt) return
     var key = uuidOf(p)
     if (!key) return
-    var e = c.entries[key] || { name: nameOf(p), value: 0, count: 0, fishName: '' }
+    var mode = c.mode || 'weight'
+    var e = c.entries[key] || { name: nameOf(p), value: 0, count: 0, fishName: '', grade: '', gRank: 0, size: 0, weight: 0, bestSize: 0, bestWeight: 0 }
     e.name = nameOf(p)
     e.count = (Number(e.count) || 0) + 1
-    if (c.mode === 'size') {
-      if (roll.sizeCm > (Number(e.value) || 0)) { e.value = F.round1(roll.sizeCm); e.fishName = fish.name }
+    var gid = String(fish.grade || 'common')
+    var gRank = Number(F.FISHING.contestGradeRank[gid])
+    if (!isFinite(gRank)) gRank = 0
+    var cm = F.round1(roll.sizeCm)
+    var kg = F.round2(roll.weightKg)
+    if (cm > (Number(e.size) || 0)) e.size = cm
+    if (kg > (Number(e.weight) || 0)) e.weight = kg
+    if (mode === 'size') {
+      if (cm > (Number(e.value) || 0)) { e.value = cm; e.fishName = fish.name; e.grade = gid; e.gRank = gRank }
+    } else if (mode === 'grade') {
+      // 최고 등급 1마리 기준 — 등급이 높으면 교체, 같으면 크기 큰 쪽, 같으면 무게 큰 쪽
+      var better = false
+      if (gRank > (Number(e.gRank) || 0)) better = true
+      else if (gRank === (Number(e.gRank) || 0)) {
+        if (cm > (Number(e.bestSize) || 0) + 0.0001) better = true
+        else if (Math.abs(cm - (Number(e.bestSize) || 0)) <= 0.0001 && kg > (Number(e.bestWeight) || 0) + 0.0001) better = true
+      }
+      if (better) {
+        e.gRank = gRank; e.grade = gid; e.bestSize = cm; e.bestWeight = kg; e.fishName = fish.name; e.value = gRank
+      }
+    } else if (mode === 'score') {
+      var sc = Number(F.FISHING.contestScore[gid])
+      if (!isFinite(sc)) sc = 0
+      e.value = (Number(e.value) || 0) + sc
+      if (gRank >= (Number(e.gRank) || 0)) { e.gRank = gRank; e.grade = gid }
     } else {
-      e.value = F.round2((Number(e.value) || 0) + roll.weightKg)
+      e.value = F.round2((Number(e.value) || 0) + kg)
     }
     c.entries[key] = e
     saveContest(server, c)
@@ -1639,8 +1758,10 @@
     if (!arr.length) { lines.push('§7아직 기록이 없습니다.'); return lines }
     for (var i = 0; i < arr.length && i < 5; i++) {
       var medal = i === 0 ? '§6🥇' : (i === 1 ? '§7🥈' : (i === 2 ? '§c🥉' : '§8 ' + (i + 1) + '위'))
-      var extra = (c.mode === 'size' && arr[i].fishName) ? ' §8(' + arr[i].fishName + ')' : ''
-      lines.push(' ' + medal + ' §f' + arr[i].name + ' §7— §b' + contestValueText(c, arr[i].value) + ' §8· ' + arr[i].count + '마리' + extra)
+      var extra = ''
+      if (c.mode === 'grade') extra = ' §8(' + contestValueText(c, arr[i]) + (arr[i].fishName ? ' · ' + arr[i].fishName : '') + ')'
+      else if (c.mode === 'size' && arr[i].fishName) extra = ' §8(' + arr[i].fishName + ')'
+      lines.push(' ' + medal + ' §f' + arr[i].name + ' §7— §b' + contestValueText(c, arr[i]) + ' §8· ' + arr[i].count + '마리' + extra)
     }
     return lines
   }
@@ -1701,8 +1822,9 @@
     lines.push('§7진행 시간 ' + mins + '분 ' + secs + '초 · 참가 ' + arr.length + '명')
     for (var i = 0; i < arr.length && i < 5; i++) {
       var rank = i + 1
-      var row = ' ' + rank + '위 §f' + arr[i].name + ' §7— §b' + contestValueText(c, arr[i].value) + ' §8(' + arr[i].count + '마리)'
-      if (c.mode === 'size' && arr[i].fishName) row += ' §8· ' + arr[i].fishName
+      var row = ' ' + rank + '위 §f' + arr[i].name + ' §7— §b' + contestValueText(c, arr[i]) + ' §8(' + arr[i].count + '마리)'
+      if (c.mode === 'grade') row += ' §8· ' + (arr[i].fishName || '') + ' ' + F.fmt2(arr[i].bestWeight) + 'kg'
+      else if (c.mode === 'size' && arr[i].fishName) row += ' §8· ' + arr[i].fishName
       if (rank <= 3) {
         var prize = F.FISHING.contestRankPrize[rank - 1]
         winners.push({ rank: rank, uuid: arr[i].key, name: arr[i].name, value: arr[i].value, money: prize.money, golden: prize.golden })
@@ -1877,7 +1999,7 @@
     if (!p) return 0
     var server = serverOf(p)
     var c = loadContest(server)
-    if (!c) { try { p.tell(Text.of('§7[낚시대회] 진행 중인 대회가 없습니다. §8(OP: /낚시대회 시작 무게 | /낚시대회 시작 크기)')) } catch (e0) {}; return 0 }
+    if (!c) { try { p.tell(Text.of('§7[낚시대회] 진행 중인 대회가 없습니다. §8(OP: /낚시대회 시작 무게 | 크기 | 등급 | 점수)')) } catch (e0) {}; return 0 }
     var lines = contestStatusLines(server, c)
     for (var i = 0; i < lines.length; i++) {
       try { p.tell(Text.of(lines[i])) } catch (e1) {}
@@ -1929,12 +2051,14 @@
           .executes(function (ctx) {
             var p = playerOfCtx(ctx)
             if (!p) return 0
-            try { p.tell(Text.of('§6🎣 [낚시대회] §f사용법: §e/낚시대회 시작 무게 §7· §e/낚시대회 시작 크기 §7· §e/낚시대회 현황 §7· §e/낚시대회 종료')) } catch (e1) {}
+            try { p.tell(Text.of('§6🎣 [낚시대회] §f사용법: §e/낚시대회 시작 무게 | 크기 | 등급 | 점수 §7· §e/낚시대회 현황 §7· §e/낚시대회 종료')) } catch (e1) {}
             return 1
           })
           .then(C.literal('시작').requires(opReq)
             .then(C.literal('무게').executes(function (ctx) { return cmdContestStart(ctx, 'weight') }))
-            .then(C.literal('크기').executes(function (ctx) { return cmdContestStart(ctx, 'size') })))
+            .then(C.literal('크기').executes(function (ctx) { return cmdContestStart(ctx, 'size') }))
+            .then(C.literal('등급').executes(function (ctx) { return cmdContestStart(ctx, 'grade') }))
+            .then(C.literal('점수').executes(function (ctx) { return cmdContestStart(ctx, 'score') })))
           .then(C.literal('현황').executes(function (ctx) { return cmdContestStatus(ctx) }))
           .then(C.literal('종료').requires(opReq).executes(function (ctx) { return cmdContestStop(ctx) }))
         event.register(contestRoot)
@@ -2253,7 +2377,67 @@
   } catch (eShopNet) { logOnce('shop_net', eShopNet) }
 
   // ══════════════════════════════════════════════════════════════
-  // 13) 낚시 도감 화면 상태 (22종 · 내 최고 기록 · 서버 최고 cm 보유자)
+  // 12-2) 낚싯대 커스텀 탭(4탭 허브 3번째) — 미끼 장착/교체/해제 상태 (2026-12-26)
+  //     fishing:rod_request → fishing:rod_state { equip:'bait_worm'|'', baits, rods, balance, msg, msgKind }
+  //     fishing:rod_equip   { bait: 'bait_worm' | '' }  → 보유 검증 후 저장 → rod_state 푸시
+  //     · '장착'은 미끼에만 — 낚싯대는 상점 탭에서 구매/업그레이드한다. 찌·릴 커스텀은 준비 중 슬롯.
+  // ══════════════════════════════════════════════════════════════
+  function sendRodState(p, msg, msgKind) {
+    if (!p || typeof p.sendData !== 'function') return
+    var bal = -1
+    try { bal = walletBalance(p) } catch (e0) { bal = -1 }
+    var eq = loadEquip(p)
+    try {
+      p.sendData(CH_ROD_STATE, {
+        equip: eq.bait || '',
+        balance: bal,
+        rods: encodeShopRods(p),
+        baits: encodeShopBaits(p),
+        msg: msg ? String(msg) : '',
+        msgKind: msgKind ? String(msgKind) : ''
+      })
+    } catch (e1) { logOnce('rod_state', e1) }
+  }
+  function rodEquip(p, baseRaw) {
+    if (!p) return 0
+    var base = String(baseRaw === undefined || baseRaw === null ? '' : baseRaw)
+    if (base) {
+      var b = F.baitByBase(base)
+      if (!b) { sendRodState(p, '알 수 없는 미끼예요.', 'err'); return 0 }
+      if (baitCountOf(p, b.base) <= 0) { sendRodState(p, b.name + '가 없어요. 낚시 상점에서 먼저 구매해 주세요.', 'err'); return 0 }
+      saveEquip(p, { bait: b.base })
+      playSound(p, 'minecraft:entity.experience_orb.pickup', 0.20, 1.15)
+      var msg = b.name + ' 장착 완료! 다음 입질부터 이 미끼를 우선 사용해요.'
+      try { p.tell(Text.of('§a[낚시] §f' + msg)) } catch (e1) {}
+      sendRodState(p, msg, 'ok')
+      return 1
+    }
+    saveEquip(p, { bait: '' })
+    playSound(p, 'minecraft:ui.button.click', 0.20, 0.9)
+    var msg2 = '미끼 장착을 해제했습니다.'
+    try { p.tell(Text.of('§a[낚시] §f' + msg2)) } catch (e2) {}
+    sendRodState(p, msg2, 'ok')
+    return 1
+  }
+  try {
+    NetworkEvents.dataReceived(CH_ROD_REQUEST, function (event) {
+      safe('rod_req', function () {
+        var p = event.player
+        if (!p) return
+        sendRodState(p, '', '')
+      })
+    })
+    NetworkEvents.dataReceived(CH_ROD_EQUIP, function (event) {
+      safe('rod_equip', function () {
+        var p = event.player
+        if (!p) return
+        rodEquip(p, nbtStr(event.data, 'bait', ''))
+      })
+    })
+  } catch (eRodNet) { logOnce('rod_net', eRodNet) }
+
+  // ══════════════════════════════════════════════════════════════
+  // 13) 낚시 도감 화면 상태 (33종 · 내 최고 기록 · 서버 최고 cm 보유자)
   // ══════════════════════════════════════════════════════════════
   function encodeCodexRows(p) {
     var rec = loadRecords(p)

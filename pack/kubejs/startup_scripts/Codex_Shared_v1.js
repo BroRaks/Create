@@ -14,7 +14,7 @@
 //   ── 데이터 출처 (지어낸 값 없음) ──────────────────────────────
 //     · 생활 품목 : server_scripts/Shop_Server_v12.js CATALOG_TABLE(상점 카탈로그 v26)의
 //                   실제 매입가(sellPrice) · 같은 분류를 생활 도감 8종으로 나눈 표.
-//                   어물의 커스텀 물고기 22종은 startup Fishing_Shared_v1.js (global.FishingCore.FISH).
+//                   어물의 커스텀 물고기 33종은 startup Fishing_Shared_v1.js (global.FishingCore.FISH).
 //     · 장비      : global.RpgWeapon(SHARED_SWORDS · JOB_WEAPONS) · global.RpgCustomWeapons ·
 //                   global.RpgAccessory · global.RpgJob.JOBS[].gear 를 화면을 열 때 읽는다.
 //     · 몬스터    : server_scripts/RRPG_MobSpawner_Server_v1.js ZONES(2~4구역) +
@@ -233,7 +233,7 @@ global.CodexCore = (function () {
     legendary: { label: '전설', color: (0xFF9A4A14 | 0) },
     mythic: { label: '신화', color: (0xFF7A3E9A | 0) }
   }
-  var FISH_HABITAT = { fresh: '민물', sea: '바다', any: '전역', night: '밤 · 민물', rain: '비 · 전역' }
+  var FISH_HABITAT = { fresh: '강', sea: '바다', any: '강 · 바다', night: '밤 · 강', night_sea: '밤 · 바다', rain: '비 · 강', rain_sea: '비 · 바다' }   // 2026-12-26 — 민물→강, 전역→강 · 바다, 야간/우천 바다 추가
 
   // ══════════════════════════════════════════════════════════════
   //  빌더 — 화면·서버가 같은 함수로 목록을 만든다
@@ -275,7 +275,7 @@ global.CodexCore = (function () {
       var f = list[i]
       if (!f) continue
       var gr = FISH_GRADE[String(f.grade || 'common')] || FISH_GRADE.common
-      var hab = FISH_HABITAT[String(f.habitat || 'any')] || '전역'
+      var hab = FISH_HABITAT[String(f.habitat || 'any')] || '강 · 바다'
       out.push(mkItem('fish', String(f.id || ('kubejs:' + f.base)), Number(f.basePrice) || 0, '낚시 · ' + hab, {
         name: String(f.name || ''), fishBase: String(f.base || ''),
         sub: gr.label + ' · ' + hab, desc: String(f.desc || '')
@@ -294,7 +294,7 @@ global.CodexCore = (function () {
     else if (catId === 'food') addList(out, catId, LIFE_FOOD, src)
     else if (catId === 'goods') addList(out, catId, LIFE_GOODS, src)
     else if (catId === 'fish') {
-      addList(out, catId, LIFE_FISH_STATIC, '낚시 · 민물/바다')
+      addList(out, catId, LIFE_FISH_STATIC, '낚시 · 강/바다')
       fishEntries(out)
     }
     return out

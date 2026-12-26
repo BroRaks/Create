@@ -1,9 +1,10 @@
 // kubejs/startup_scripts/Fishing_Shared_v1.js
-// 🎣 커스텀 낚시 — 물고기 22종 · 5등급 · 랜덤 크기/무게 · 원신식 좌우 장력 밀당 미니게임 · 미끼 3종 · 낚싯대 5단계 공용 표
-//    (v2 · 2026-12-25 대개편 — 장력 밀당 · 바다/강 전용 · 비 부스트 · 미끼 · 낚싯대 · 서버 신기록)
+// 🎣 커스텀 낚시 — 물고기 33종 · 5등급 · 랜덤 크기/무게 · 원신식 좌우 장력 밀당 미니게임 · 미끼 3종 · 낚싯대 5단계 공용 표
+//    (v3 · 2026-12-26 대확장 — 신규 10종(고래·개복치 포함)·백상아리·Hybrid Aquatic 1.7.5 공식 모델 15종 교체·야행성/우천 서식 · 4모드 대회 · 미끼 장착)
 //
 // ── 무엇 ─────────────────────────────────────────────────────────
-//   · 낚시로 잡히는 커스텀 물고기 22종(일반 5 · 고급 6 · 희귀 5 · 전설 4 · 신화 2)의 단일 표다.
+//   · 낚시로 잡히는 커스텀 물고기 33종(일반 6 · 고급 8 · 희귀 7 · 전설 6 · 신화 6)의 단일 표다.
+//     · 전부 kubejs:fish_<base> 아이템(3D 모델은 raks_mobs · Hybrid Aquatic 1.7.5 공식 모델 15종 포함).
 //   · 등급 확률: 일반 70% · 고급 25% · 희귀 3.5% · 전설 1.3% · 신화 0.2% (weight 합 100.0)
 //     · 행운의 바다(luck_of_the_sea) 레벨만큼 고등급 확률을 조금 올린다.
 //     · 비/천둥이 올 때는 희귀~신화 가중치가 살짝 오른다(RAIN_GRADE_MULT).
@@ -17,7 +18,7 @@
 //     서버·클라이언트가 같은 zoneAt/stepTension 식으로 계산하고, 서버는 클라이언트가 보낸 '누름/뗌(hold)'만 받아
 //     서버 틱에서 직접 시뮬레이션한다(진행도·성공을 클라이언트가 보내지 않는다).
 //   · 낚싯대 5단계(나무→대나무→청동→심해→용왕): 유효 박스 폭 완화 · 진행도 충전 상승 · 입질 대기 단축.
-//   · 아이템 등록: kubejs:fish_<base> 22종(maxStack 1) · kubejs:bait_* 3종
+//   · 아이템 등록: kubejs:fish_<base> 33종(maxStack 1) · kubejs:bait_* 3종
 //     낚싯대 kubejs:rod_* 5종은 raks_mobs 의 RaksFishingRodItem(진짜 FishingRodItem · 실제 찌)이 등록한다 — 여기서 등록하지 않는다.
 //     텍스처/모델은 assets/kubejs/.../{fish,bait,rod}_*.png · .json (낚싯대는 3D 모델 rod_<base> + _cast · textures/item/rods3d/)
 //   · 3D 표시(raks_mobs): 손에 들면 fish_size(cm) 실제 크기 비례 3D 모델, 우클릭 자랑은 양손 번쩍 6초.
@@ -25,7 +26,7 @@
 //   ※ startup 파일이라 바꾸면 게임을 "재시작"해야 적용됩니다.
 //   Rhino 규칙: var 만 · 화살표 함수/템플릿 금지.
 global.FishingCore = (function () {
-  var VERSION = 2
+  var VERSION = 3
   var SKEW = 1.6
   var TIER_BIG = 0.878
   var TIER_WHALE = 0.976
@@ -33,7 +34,8 @@ global.FishingCore = (function () {
   var TIER_LABEL = { normal: '일반', big: '대어', whale: '월척' }
   var TIER_COLOR = { normal: '§7', big: '§a', whale: '§6§l' }
   var TIER_PCT = { normal: '', big: '상위 15%', whale: '상위 3%' }
-  var HABITAT_LABEL = { fresh: '강', sea: '바다', any: '강 · 바다', night: '밤 · 강', rain: '비 · 강' }   // 2026-12-26 형락님 — 민물→강, 전역→강 · 바다
+  //   2026-12-26 — 민물→강, 전역→강 · 바다 + 야간/우천 바다 서식(night_sea·rain_sea) 추가 (6종 서식)
+  var HABITAT_LABEL = { fresh: '강', sea: '바다', any: '강 · 바다', night: '밤 · 강', night_sea: '밤 · 바다', rain: '비 · 강', rain_sea: '비 · 바다' }
   var GRADE_TAG = { common: '§f', uncommon: '§a', rare: '§b', legendary: '§6', mythic: '§d§l' }
 
   // ── 상수 ────────────────────────────────────────────────────────
@@ -45,16 +47,19 @@ global.FishingCore = (function () {
     rainGradeMult: { common: 1.0, uncommon: 1.06, rare: 1.45, legendary: 1.40, mythic: 1.35 },
     moveLimitCast: 24,          // 캐스팅 위치에서 이만큼 멀어지면 취소(블록)
     firstBonus: { common: 300, uncommon: 800, rare: 3000, legendary: 15000, mythic: 50000 },
-    completeMoney: 100000,      // 22종 전종 완성 보너스
-    completeGoldenBait: 5,      // 22종 전종 완성 시 황금 떡밥
-    completeTitle: '낚시왕',    // 22종 전종 완성 칭호
+    completeMoney: 100000,      // 33종 전종 완성 보너스
+    completeGoldenBait: 5,      // 33종 전종 완성 시 황금 떡밥
+    completeTitle: '낚시왕',    // 33종 전종 완성 칭호
     contestMs: 1800000,         // 낚시대회 30분
     contestRankPrize: [
       { money: 100000, golden: 5, label: '1위' },
       { money: 50000, golden: 3, label: '2위' },
       { money: 25000, golden: 1, label: '3위' }
     ],
-    contestModes: { weight: '총합 무게', size: '단일 최대 크기' }
+    // 2026-12-26 — /낚시대회 4모드: 무게 · 크기 · 등급(최고 등급→크기→무게→마리수) · 점수(등급별 합산)
+    contestModes: { weight: '총합 무게', size: '단일 최대 크기', grade: '최고 등급', score: '등급 점수' },
+    contestGradeRank: { common: 0, uncommon: 1, rare: 2, legendary: 3, mythic: 4 },
+    contestScore: { common: 1, uncommon: 3, rare: 10, legendary: 30, mythic: 100 }
   }
 
   // ── 5등급 ───────────────────────────────────────────────────────
@@ -168,7 +173,7 @@ global.FishingCore = (function () {
   }
   var DEFAULT_ROD = { level: 0, base: 'fishing_rod', id: 'minecraft:fishing_rod', name: '기본 낚싯대', price: 0, upgradeCost: 0, boxMult: 1.0, chargeMult: 1.0, decayMult: 1.0, biteMult: 1.0, color: '§7', desc: '바닐라 낚싯대.' }
 
-  // ── 물고기 22종 ─────────────────────────────────────────────────
+  // ── 물고기 33종 ─────────────────────────────────────────────────
   //   basePrice × 등급.mult 이 그 어종의 최대 판매가(크기·무게 100%일 때)가 되도록 맞췄다.
   //   cond = 종별 체형계수(길이-무게 관계 W(kg)=cond×L(cm)^3/1000). 통통한 종(복어·잉어)은 크고 길쭉한 종(장어·새치)은 작다.
   //   weightMin/Max 는 cond 로 계산한 최소·최대 길이 무게(최대는 살찐 개체 +12% 포함) — 무게는 크기와 따로 뽑지 않는다.
@@ -179,27 +184,38 @@ global.FishingCore = (function () {
     { base: 'fish_anchovy', id: 'kubejs:fish_anchovy', name: '멸치', en: 'Anchovy', grade: 'common', habitat: 'sea', sizeMin: 4.0, sizeMax: 18.0, cond: 0.006, weightMin: 0.01, weightMax: 0.04, basePrice: 270, desc: '바다 떼를 이루어 헤엄치는 은빛 멸치.' },
     { base: 'fish_mackerel', id: 'kubejs:fish_mackerel', name: '고등어', en: 'Mackerel', grade: 'common', habitat: 'sea', sizeMin: 15.0, sizeMax: 45.0, cond: 0.0095, weightMin: 0.032, weightMax: 0.97, basePrice: 400, desc: '등줄무늬가 선명한 바다의 대표 생선.' },
     { base: 'fish_goby', id: 'kubejs:fish_goby', name: '망둥어', en: 'Goby', grade: 'common', habitat: 'fresh', sizeMin: 5.0, sizeMax: 22.0, cond: 0.013, weightMin: 0.01, weightMax: 0.16, basePrice: 310, desc: '갯가·강어귀 바닥을 기어다니는 망둥어.' },
+    { base: 'fish_horse_mackerel', id: 'kubejs:fish_horse_mackerel', name: '전갱이', en: 'Japanese Horse Mackerel', grade: 'common', habitat: 'sea', sizeMin: 12.0, sizeMax: 40.0, cond: 0.0085, weightMin: 0.01, weightMax: 0.61, basePrice: 380, desc: '옆줄을 따라 딱딱한 인판이 늘어선 은빛 바다 물고기. 꼬리지느러미가 노랗다.' },
     // 고급 (25%)
     { base: 'fish_carp', id: 'kubejs:fish_carp', name: '잉어', en: 'Carp', grade: 'uncommon', habitat: 'fresh', sizeMin: 20.0, sizeMax: 90.0, cond: 0.02, weightMin: 0.16, weightMax: 16.33, basePrice: 1000, desc: '힘 좋은 민물의 왕. 수염이 두 쌍이다.' },
     { base: 'fish_trout', id: 'kubejs:fish_trout', name: '송어', en: 'Trout', grade: 'uncommon', habitat: 'fresh', sizeMin: 18.0, sizeMax: 75.0, cond: 0.012, weightMin: 0.07, weightMax: 5.67, basePrice: 870, desc: '차가운 물살을 좋아하는 무지개 송어.' },
     { base: 'fish_bream', id: 'kubejs:fish_bream', name: '도미', en: 'Sea Bream', grade: 'uncommon', habitat: 'sea', sizeMin: 18.0, sizeMax: 70.0, cond: 0.018, weightMin: 0.105, weightMax: 6.91, basePrice: 1043, desc: '붉은빛 몸통이 고급스러운 바다 도미.' },
     { base: 'fish_seabass', id: 'kubejs:fish_seabass', name: '농어', en: 'Sea Bass', grade: 'uncommon', habitat: 'fresh', sizeMin: 20.0, sizeMax: 85.0, cond: 0.012, weightMin: 0.096, weightMax: 8.25, basePrice: 939, desc: '강어귀와 바다를 오가는 은빛 농어.' },
     { base: 'fish_rockfish', id: 'kubejs:fish_rockfish', name: '우럭', en: 'Rockfish', grade: 'uncommon', habitat: 'sea', sizeMin: 12.0, sizeMax: 55.0, cond: 0.016, weightMin: 0.028, weightMax: 2.98, basePrice: 748, desc: '바위틈에 숨는 씩씩한 바다 우럭.' },
-    { base: 'fish_squid', id: 'kubejs:fish_squid', name: '오징어', en: 'Squid', grade: 'uncommon', habitat: 'sea', sizeMin: 15.0, sizeMax: 60.0, cond: 0.009, weightMin: 0.03, weightMax: 2.18, basePrice: 826, desc: '먹물을 뿜고 도망치는 야행성 오징어.' },
+    { base: 'fish_squid', id: 'kubejs:fish_squid', name: '오징어', en: 'Squid', grade: 'uncommon', habitat: 'night_sea', sizeMin: 15.0, sizeMax: 60.0, cond: 0.009, weightMin: 0.03, weightMax: 2.18, basePrice: 826, desc: '먹물을 뿜고 도망치는 야행성 오징어. 밤 바다에서 잘 물린다.' },
+    { base: 'fish_mandarin', id: 'kubejs:fish_mandarin', name: '쏘가리', en: 'Mandarin Fish', grade: 'uncommon', habitat: 'fresh', sizeMin: 15.0, sizeMax: 50.0, cond: 0.014, weightMin: 0.04, weightMax: 1.96, basePrice: 1010, desc: '금빛 몸에 검은 반점이 박힌 강·계곡의 포식자. 가시 등지느러미가 날카롭다.' },
+    { base: 'fish_amberjack', id: 'kubejs:fish_amberjack', name: '방어', en: 'Yellowtail', grade: 'uncommon', habitat: 'sea', sizeMin: 50.0, sizeMax: 120.0, cond: 0.011, weightMin: 1.21, weightMax: 21.29, basePrice: 1040, desc: '눈에서 꼬리까지 노란 줄무늬가 흐르는 겨울 바다의 힘꾼.' },
     // 희귀 (3.5%)
     { base: 'fish_king_salmon', id: 'kubejs:fish_king_salmon', name: '연어킹', en: 'King Salmon', grade: 'rare', habitat: 'fresh', sizeMin: 50.0, sizeMax: 140.0, cond: 0.012, weightMin: 1.5, weightMax: 36.88, basePrice: 2444, desc: '폭포를 거슬러 오르는 거대한 강의 제왕.' },
     { base: 'fish_tuna', id: 'kubejs:fish_tuna', name: '참치', en: 'Tuna', grade: 'rare', habitat: 'sea', sizeMin: 60.0, sizeMax: 250.0, cond: 0.013, weightMin: 2.808, weightMax: 227.5, basePrice: 3333, desc: '먼바다를 가르는 육중한 대형 어종.' },
     { base: 'fish_pufferfish', id: 'kubejs:fish_pufferfish', name: '복어', en: 'Pufferfish', grade: 'rare', habitat: 'sea', sizeMin: 12.0, sizeMax: 55.0, cond: 0.024, weightMin: 0.041, weightMax: 4.47, basePrice: 2185, desc: '놀라면 빵빵하게 부풀어 오르는 복어.' },
     { base: 'fish_eel', id: 'kubejs:fish_eel', name: '장어', en: 'Eel', grade: 'rare', habitat: 'night', sizeMin: 30.0, sizeMax: 130.0, cond: 0.0028, weightMin: 0.076, weightMax: 6.89, basePrice: 2815, desc: '밤이 되면 민물 바닥에서 꿈틀대는 장어.' },
     { base: 'fish_flatfish', id: 'kubejs:fish_flatfish', name: '광어', en: 'Flatfish', grade: 'rare', habitat: 'sea', sizeMin: 25.0, sizeMax: 100.0, cond: 0.011, weightMin: 0.172, weightMax: 12.32, basePrice: 2593, desc: '모래 바닥에 납작 엎드리는 바다 광어.' },
+    { base: 'fish_catfish', id: 'kubejs:fish_catfish', name: '메기', en: 'Catfish', grade: 'rare', habitat: 'night', sizeMin: 60.0, sizeMax: 150.0, cond: 0.0065, weightMin: 1.24, weightMax: 24.57, basePrice: 3230, desc: '긴 수염으로 어둠을 더듬는 밤 강바닥의 포식자.' },
+    { base: 'fish_octopus', id: 'kubejs:fish_octopus', name: '문어', en: 'Octopus', grade: 'rare', habitat: 'night_sea', sizeMin: 30.0, sizeMax: 120.0, cond: 0.006, weightMin: 0.14, weightMax: 11.61, basePrice: 3170, desc: '여덟 팔을 어둠 속으로 뻗는 밤 바다의 지능파.' },
     // 전설 (1.3%)
     { base: 'fish_golden_carp', id: 'kubejs:fish_golden_carp', name: '황금 잉어', en: 'Golden Carp', grade: 'legendary', habitat: 'rain', sizeMin: 40.0, sizeMax: 110.0, cond: 0.017, weightMin: 1.088, weightMax: 25.34, basePrice: 10000, desc: '비 오는 날 강에서만 모습을 드러내는 황금빛 잉어.' },
     { base: 'fish_marlin', id: 'kubejs:fish_marlin', name: '청새치', en: 'Blue Marlin', grade: 'legendary', habitat: 'sea', sizeMin: 120.0, sizeMax: 320.0, cond: 0.008, weightMin: 13.824, weightMax: 293.6, basePrice: 14706, desc: '긴 창처럼 뻗은 주둥이의 대양 사냥꾼.' },
-    { base: 'fish_anglerfish', id: 'kubejs:fish_anglerfish', name: '심해 아귀', en: 'Anglerfish', grade: 'legendary', habitat: 'sea', sizeMin: 35.0, sizeMax: 120.0, cond: 0.016, weightMin: 0.686, weightMax: 30.97, basePrice: 12353, desc: '어둠 속에서 미끼를 반짝이는 심해의 괴어.' },
+    { base: 'fish_anglerfish', id: 'kubejs:fish_anglerfish', name: '심해 아귀', en: 'Anglerfish', grade: 'legendary', habitat: 'night_sea', sizeMin: 35.0, sizeMax: 120.0, cond: 0.016, weightMin: 0.686, weightMax: 30.97, basePrice: 12353, desc: '어둠 속에서 미끼를 반짝이는 심해의 괴어. 밤 바다에서 잘 물린다.' },
     { base: 'fish_swordfish', id: 'kubejs:fish_swordfish', name: '황새치', en: 'Swordfish', grade: 'legendary', habitat: 'sea', sizeMin: 120.0, sizeMax: 350.0, cond: 0.0075, weightMin: 12.96, weightMax: 360.15, basePrice: 14706, desc: '긴 창처럼 길게 뻗은 주둥이로 먹이를 베는 대양의 검객. 최대 4.5m·500kg 넘게 자란다.' },
+    { base: 'fish_sunfish', id: 'kubejs:fish_sunfish', name: '개복치', en: 'Ocean Sunfish', grade: 'legendary', habitat: 'sea', sizeMin: 150.0, sizeMax: 300.0, cond: 0.011, weightMin: 32.67, weightMax: 332.64, basePrice: 14700, desc: '높은 등·뒷지느러미만 남고 꼬리는 잘린 듯한 거대한 원반. 먼바다를 떠다닌다.' },
+    { base: 'fish_coelacanth', id: 'kubejs:fish_coelacanth', name: '실러캔스', en: 'Coelacanth', grade: 'legendary', habitat: 'rain_sea', sizeMin: 120.0, sizeMax: 200.0, cond: 0.0115, weightMin: 17.49, weightMax: 103.04, basePrice: 14700, desc: '자루처럼 뻗은 엽지느러미를 가진 살아있는 화석. 비 오는 바다에 나타난다.' },
     // 신화 (0.2%)
     { base: 'fish_dragon_carp', id: 'kubejs:fish_dragon_carp', name: '용왕의 비단잉어', en: 'Dragon King Silk Carp', grade: 'mythic', habitat: 'any', sizeMin: 80.0, sizeMax: 245.8, cond: 0.012, weightMin: 6.144, weightMax: 199.59, basePrice: 50000, desc: '용왕이 수놓은 비늘을 입었다는 전설의 신화 어종. 바다와 강 모두에 출현한다.' },
-    { base: 'fish_shark', id: 'kubejs:fish_shark', name: '상어', en: 'Shark', grade: 'mythic', habitat: 'sea', sizeMin: 150.0, sizeMax: 450.0, cond: 0.01, weightMin: 33.75, weightMax: 1020.6, basePrice: 54545, desc: '등지느러미를 세우고 바다를 지배하는 최상위 포식자. 성체는 4m·900kg을 훌쩍 넘긴다.' }
+    { base: 'fish_shark', id: 'kubejs:fish_shark', name: '상어', en: 'Shark', grade: 'mythic', habitat: 'sea', sizeMin: 150.0, sizeMax: 450.0, cond: 0.01, weightMin: 33.75, weightMax: 1020.6, basePrice: 54545, desc: '등지느러미를 세우고 바다를 지배하는 최상위 포식자. 성체는 4m·900kg을 훌쩍 넘긴다.' },
+    { base: 'fish_oarfish', id: 'kubejs:fish_oarfish', name: '산갈치', en: 'Giant Oarfish', grade: 'mythic', habitat: 'sea', sizeMin: 500.0, sizeMax: 800.0, cond: 0.0005, weightMin: 55.0, weightMax: 286.72, basePrice: 55500, desc: '은빛 리본 같은 몸에 붉은 머리깃이 달린 심해의 전설. 노처럼 긴 배지느러미가 있다.' },
+    { base: 'fish_orca', id: 'kubejs:fish_orca', name: '범고래', en: 'Orca', grade: 'mythic', habitat: 'sea', sizeMin: 500.0, sizeMax: 900.0, cond: 0.009, weightMin: 990.0, weightMax: 7348.32, basePrice: 55500, desc: '흑백 무늬와 높은 등지느러미를 가진 바다의 최상위 사냥꾼. 무리 지어 다닌다.' },
+    { base: 'fish_whale', id: 'kubejs:fish_whale', name: '고래', en: 'Whale', grade: 'mythic', habitat: 'sea', sizeMin: 1000.0, sizeMax: 1600.0, cond: 0.0105, weightMin: 15000.0, weightMax: 40000.0, basePrice: 55500, desc: '바다를 통째로 삼킨 듯한 거대한 혹등고래. 몸길이 10~16m, 무게 15~40t에 이른다.' },
+    { base: 'fish_great_white_shark', id: 'kubejs:fish_great_white_shark', name: '백상아리', en: 'Great White Shark', grade: 'mythic', habitat: 'sea', sizeMin: 350.0, sizeMax: 600.0, cond: 0.0105, weightMin: 500.0, weightMax: 2000.0, basePrice: 55500, desc: '삼각형 이빨과 회백색 몸통의 바다 포식자. 6m·2t에 이르는 최상위 어종이다.' }
   ]
   var FISH_BY_ID = {}
   var FISH_BY_BASE = {}
@@ -269,8 +285,9 @@ global.FishingCore = (function () {
     return ROD_BY_LEVEL[n] || null
   }
   function allIds() {
+    // 바닐라 아이템(복어)은 우리가 등록한 kubejs:fish_* 가 아니므로 뺀다 — F.fishOf('minecraft:pufferfish') 로는 잡힌다.
     var out = []
-    for (var i = 0; i < FISH.length; i++) out.push(FISH[i].id)
+    for (var i = 0; i < FISH.length; i++) if (!FISH[i].vanilla) out.push(FISH[i].id)
     return out
   }
   function fishListForGrade(gradeId) {
@@ -332,14 +349,20 @@ global.FishingCore = (function () {
 
   // ── 어종 추첨 (바다/강 분리) ─────────────────────────────────────
   //   ctx = { habitat: 'sea' | 'fresh', night: true/false, rain: true/false }
-  //   바다  : habitat 'sea' 와 'any'(용왕의 비단잉어)만
-  //   강    : habitat 'fresh' · 'night'(장어, 밤 2배) · 'rain'(황금 잉어, 비 2배) · 'any'
+  //   바다  : 'sea' 1.5 · 'night_sea'(오징어·심해 아귀·문어 — 밤 2.0 / 낮 0.30) · 'rain_sea'(실러캔스 — 비 2.0 / 평시 0.25) · 'any'(용왕의 비단잉어 0.6)
+  //   강    : 'fresh' 1.5 · 'night'(장어·메기 — 밤 2.0 / 낮 0.30) · 'rain'(황금 잉어 — 비 2.0 / 평시 0.25) · 'any'(0.6)
+  //   반대 수역의 서식(예: 바다에서 'fresh'·'night')은 0 — 2026-12-26 night/rain 이 바다에서도 나오던 버그도 함께 정리.
   function habitatWeight(habitat, ctx) {
     var where = (ctx && String(ctx.habitat) === 'sea') ? 'sea' : 'fresh'
     var night = !!(ctx && ctx.night)
     var rain = !!(ctx && ctx.rain)
     if (habitat === 'any') return 0.6
-    if (where === 'sea') return habitat === 'sea' ? 1.5 : 0
+    if (where === 'sea') {
+      if (habitat === 'sea') return 1.5
+      if (habitat === 'night_sea') return night ? 2.0 : 0.30
+      if (habitat === 'rain_sea') return rain ? 2.0 : 0.25
+      return 0
+    }
     if (habitat === 'fresh') return 1.5
     if (habitat === 'night') return night ? 2.0 : 0.30
     if (habitat === 'rain') return rain ? 2.0 : 0.25
@@ -695,7 +718,12 @@ global.FishingCore = (function () {
           } catch (e1) { fails.push(base + ': ' + e1) }
         }
         var i
-        for (i = 0; i < FISH.length; i++) regItem(FISH[i].base, FISH[i].name, 1, gradeOf(FISH[i].grade).rarity)
+        var fishReg = 0
+        for (i = 0; i < FISH.length; i++) {
+          if (FISH[i].vanilla) continue   // 바닐라 아이템(vanilla:true)은 등록하지 않는다 — 지금 33종은 전부 kubejs:fish_* (복어도 Hybrid Aquatic 모델)
+          regItem(FISH[i].base, FISH[i].name, 1, gradeOf(FISH[i].grade).rarity)
+          fishReg++
+        }
         for (i = 0; i < BAITS.length; i++) regItem(BAITS[i].base, BAITS[i].name, BAITS[i].stack, BAITS[i].tier >= 3 ? 'rare' : 'common')
         // 낚싯대 5종(kubejs:rod_*)은 raks_mobs 의 RaksFishingRodItem(진짜 FishingRodItem)이 등록한다.
         //   · 여기서 event.create 로 또 등록하면 같은 ID 중복 등록 크래시.
@@ -703,8 +731,8 @@ global.FishingCore = (function () {
         //   · REGISTERED 목록에는 남겨 둔다(아이콘·상점 표가 이 목록을 참조).
         for (i = 0; i < RODS.length; i++) REGISTERED.push(RODS[i].base)
         try {
-          console.info('[낚시] 커스텀 아이템 ' + ok + '/' + (FISH.length + BAITS.length) + '종 등록 (물고기 ' +
-            FISH.length + ' · 미끼 ' + BAITS.length + ') · 낚싯대 ' + RODS.length + '종은 raks_mobs(FishingRodItem) 등록' +
+          console.info('[낚시] 커스텀 아이템 ' + ok + '/' + (fishReg + BAITS.length) + '종 등록 (물고기 ' +
+            fishReg + '/' + FISH.length + ' · 미끼 ' + BAITS.length + ') · 낚싯대 ' + RODS.length + '종은 raks_mobs(FishingRodItem) 등록' +
             (fails.length ? ' / 실패 ' + fails.length + '건: ' + fails.join(' | ') : ''))
         } catch (eL) {}
       })

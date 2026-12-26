@@ -44,6 +44,9 @@
   var CH_INPUT = 'fishing:minigame_input'
   var CH_CANCEL = 'fishing:minigame_cancel'
   var CH_CONTEST_HUD = 'fishing:contest_hud'
+  var CH_ROD_REQUEST = 'fishing:rod_request'
+  var CH_ROD_EQUIP = 'fishing:rod_equip'
+  var CH_ROD_STATE = 'fishing:rod_state'
 
   var errOnce = {}
   function logOnce(key, err) {
@@ -1114,7 +1117,7 @@
     var ex2 = ''
     if (r.worldRecord) ex2 += '🏆 서버 최고 기록 ' + F.fmt1(r.worldSize) + 'cm!'
     if (r.firstBonus > 0) ex2 += (ex2 ? '  ' : '') + '🎁 첫 등록 +' + F.comma(r.firstBonus) + '원'
-    if (r.completed) ex2 += (ex2 ? '  ' : '') + '🎉 22종 완성! +' + F.comma(r.completePaid) + '원'
+    if (r.completed) ex2 += (ex2 ? '  ' : '') + ('🎉 ' + F.FISH.length + '종 완성! +') + F.comma(r.completePaid) + '원'
     if (ex2) drawScaledCentered(g, font, ex2, cx, y + 63, fadeColor(C.goldHi, a), 0.8, w - 18)
   }
 
@@ -1214,7 +1217,7 @@
         var r = rows[i]
         var rankCol = r.rank === 1 ? (0xFFFFD86B | 0) : (r.rank === 2 ? (0xFFD8DEE8 | 0) : (r.rank === 3 ? (0xFFE0A864 | 0) : (0xFFA8B0BC | 0)))
         drawStr(g, font, String(r.rank) + '.', x + HP, ry, rankCol, true)
-        var valW = 44
+        var valW = 52
         var nameX = x + HP + 13
         var nameMax = W - HP * 2 - 13 - valW - 4
         drawScaledLeft(g, font, r.name, nameX, ry, 1.0, r.rank === 1 ? (0xFFFFF4CC | 0) : (0xFFF4F1EA | 0), nameMax)
@@ -1430,14 +1433,14 @@
     red: (0xFFA1453C | 0), gold: (0xFF8A6A22 | 0), shadow: (0x66000000 | 0), shade: (0x22000000 | 0),
     water: (0xFF33616B | 0), waterDk: (0xFF234750 | 0)
   }
-  var WIN_W = 520
+  var WIN_W = 536   // 2026-12-26 — 4탭(물고기 판매 · 낚시 상점 · 낚싯대 커스텀 · 낚시 도감) + 우측 X 버튼
   var WIN_H = 306
   var SELL_ROWS_VISIBLE = 5
   var SELL_ROW_H = 32
   var SELL_BUSY_MS = 450
 
-  // 화면 모드
-  var mode = 'sell'   // 'sell' | 'codex' | 'shop'
+  // 화면 모드 — 2026-12-26 4탭 허브
+  var mode = 'sell'   // 'sell'(물고기 판매) | 'shop'(낚시 상점) | 'rod'(낚싯대 커스텀) | 'codex'(낚시 도감)
   var sell = {
     screen: null, rows: [], count: 0, total: 0, balance: -1,
     msg: '', msgKind: '', scroll: 0, loaded: false, busyUntil: 0
@@ -1445,6 +1448,8 @@
   var sellConfirm = null  // {kind:'slot'|'all', slot, name, count, price} 판매 확인 창
   var shop = { balance: -1, rods: {}, baits: {}, msg: '', msgKind: '', loaded: false, busyUntil: 0, scroll: 0 }
   var codex = { rows: [], discovered: 0, total: F.FISH.length, completed: 0, title: F.FISHING.completeTitle, rewardMoney: F.FISHING.completeMoney, rewardBait: F.FISHING.completeGoldenBait, loaded: false, busyUntil: 0, msg: '' }
+  var codexFilter = 'all'   // 'all' | 등급 id — 낚시 도감 등급 필터 칩
+  var rodUi = { equip: '', baits: {}, rods: {}, balance: -1, msg: '', msgKind: '', loaded: false, busyUntil: 0 }   // 낚싯대 커스텀 탭 상태
 
   function clampInt(v, lo, hi) {
     var n = Math.floor(Number(v) || 0)
@@ -1584,6 +1589,18 @@
     codex.msg = dStr(d, 'msg', '')
     codex.loaded = true
   }
+  function onRodStatePacket(event) {
+    var d = eventData(event)
+    if (!d) return
+    rodUi.equip = String(dStr(d, 'equip', ''))
+    rodUi.balance = Math.floor(dNum(d, 'balance', -1))
+    rodUi.rods = parseShopMap(dStr(d, 'rods', ''))
+    rodUi.baits = parseShopMap(dStr(d, 'baits', ''))
+    var msg = dStr(d, 'msg', '')
+    var kind = dStr(d, 'msgKind', '')
+    if (msg) { rodUi.msg = msg; rodUi.msgKind = kind }
+    rodUi.loaded = true
+  }
 
   function sendSellRequest() {
     try { if (mc.player) mc.player.sendData('fishing:sell_request', { open: 1 }) } catch (e1) {}
@@ -1593,6 +1610,19 @@
   }
   function sendCodexRequest() {
     try { if (mc.player) mc.player.sendData('fishing:codex_request', { open: 1 }) } catch (e1) {}
+  }
+  function sendRodRequest() {
+    try { if (mc.player) mc.player.sendData(CH_ROD_REQUEST, { open: 1 }) } catch (e1) {}
+  }
+  function doRodEquip(base) {
+    var now = Date.now()
+    if (now < rodUi.busyUntil) return false
+    rodUi.busyUntil = now + 350
+    playUiClick(1.15)
+    try {
+      mc.player.sendData(CH_ROD_EQUIP, { bait: String(base || '') })
+      return true
+    } catch (e1) { return false }
   }
   function doSellSlot(slot) {
     var now = Date.now()
@@ -1676,11 +1706,12 @@
   }
   function switchMode(next) {
     var m = String(next || 'sell')
-    if (m !== 'sell' && m !== 'codex' && m !== 'shop') m = 'sell'
+    if (m !== 'sell' && m !== 'codex' && m !== 'shop' && m !== 'rod') m = 'sell'
     mode = m
     sellConfirm = null
     if (mode === 'sell') sendSellRequest()
     else if (mode === 'shop') sendShopRequest()
+    else if (mode === 'rod') sendRodRequest()
     else if (mode === 'codex') sendCodexRequest()
     playUiClick(1.05)
   }
@@ -1782,11 +1813,14 @@
   }
 
   // ── 창 틀 + 탭 ──────────────────────────────────────────────────
+  // 4탭 허브 — 물고기 판매 / 낚시 상점 / 낚싯대 커스텀 / 낚시 도감 (2026-12-26)
+  //   x: 146 + 82 + 2 + 82 + 2 + 102 + 2 + 84 = 502 ≤ WIN_W-28(508) — 우측 X 버튼과 겹치지 않는다.
   function tabRects() {
     return [
-      { id: 'sell', x: 146, y: 10, w: 80, h: 18, label: '물고기 판매' },
-      { id: 'codex', x: 230, y: 10, w: 70, h: 18, label: '낚시 도감' },
-      { id: 'shop', x: 304, y: 10, w: 104, h: 18, label: '미끼·낚싯대 상점' }
+      { id: 'sell', x: 146, y: 10, w: 82, h: 18, label: '물고기 판매' },
+      { id: 'shop', x: 230, y: 10, w: 82, h: 18, label: '낚시 상점' },
+      { id: 'rod', x: 314, y: 10, w: 102, h: 18, label: '낚싯대 커스텀' },
+      { id: 'codex', x: 418, y: 10, w: 84, h: 18, label: '낚시 도감' }
     ]
   }
   function drawWindowFrame(g, font, clicks, vx, vy, inRect, pushClick) {
@@ -1798,8 +1832,8 @@
     fillRect(g, 12, 34, WIN_W - 24, 1, PC.lineSoft)
 
     // 머리띠
-    var headId = mode === 'shop' ? 'kubejs:bait_worm' : (mode === 'codex' ? 'kubejs:fish_dragon_carp' : 'kubejs:fish_crucian')
-    var headTxt = mode === 'shop' ? '낚시 상점' : (mode === 'codex' ? '낚시 도감' : '물고기 판매')
+    var headId = mode === 'shop' ? 'kubejs:bait_worm' : (mode === 'codex' ? 'kubejs:fish_dragon_carp' : (mode === 'rod' ? 'kubejs:rod_dragon' : 'kubejs:fish_crucian'))
+    var headTxt = mode === 'shop' ? '낚시 상점' : (mode === 'codex' ? '낚시 도감' : (mode === 'rod' ? '낚싯대 커스텀' : '물고기 판매'))
     drawFishIcon(g, headId, 14, 8, 20)
     drawScaledLeft(g, font, headTxt, 40, 8, 1.45, PC.ink, 100)
     // 탭
@@ -1955,76 +1989,262 @@
     pushClick(noX, by, bw, bh, 'cancel_sell')
   }
 
-  // ── 탭 2: 낚시 도감 ─────────────────────────────────────────────
+  // ── 탭 4: 낚시 도감 (33종 · 등급 필터 칩 · 등급/서식 배지 · 2열 스크롤) ───────
+  var CODEX_COLS = 2
+  var CODEX_ROWS_VISIBLE = 6
+  var CODEX_CELL_H = 30
+  var CODEX_FILTERS = [
+    { id: 'all', label: '전체' },
+    { id: 'common', label: '일반' },
+    { id: 'uncommon', label: '고급' },
+    { id: 'rare', label: '희귀' },
+    { id: 'legendary', label: '전설' },
+    { id: 'mythic', label: '신화' }
+  ]
+  function codexFiltered() {
+    var out = []
+    for (var i = 0; i < codex.rows.length; i++) {
+      var r = codex.rows[i]
+      if (codexFilter === 'all' || (r.fish && r.fish.grade === codexFilter)) out.push(r)
+    }
+    return out
+  }
+  function codexMaxScroll() {
+    var list = codexFiltered()
+    var rowsN = Math.ceil(list.length / CODEX_COLS)
+    var m = rowsN - CODEX_ROWS_VISIBLE
+    return m > 0 ? m : 0
+  }
+  function codexFilterCount(fid) {
+    if (fid === 'all') return codex.rows.length
+    var n = 0
+    for (var i = 0; i < codex.rows.length; i++) if (codex.rows[i].fish && codex.rows[i].fish.grade === fid) n++
+    return n
+  }
+
   function drawCodexBody(g, font, vx, vy, inRect, pushClick) {
     // 요약 줄
-    fillRect(g, 12, 38, WIN_W - 24, 24, PC.card)
-    boxBorderP(g, 12, 38, WIN_W - 24, 24, PC.lineSoft)
-    fillRect(g, 12, 38, 3, 24, PC.sage)
-    drawStr(g, font, '발견', 20, 46, PC.inkSoft, false)
-    drawStr(g, font, String(codex.discovered) + '/' + String(codex.total) + '종', 48, 46, codex.discovered >= codex.total ? PC.sageDeep : PC.ink, false)
+    fillRect(g, 12, 38, WIN_W - 24, 22, PC.card)
+    boxBorderP(g, 12, 38, WIN_W - 24, 22, PC.lineSoft)
+    fillRect(g, 12, 38, 3, 22, PC.sage)
+    drawStr(g, font, '발견', 20, 45, PC.inkSoft, false)
+    drawStr(g, font, String(codex.discovered) + '/' + String(codex.total) + '종', 46, 45, codex.discovered >= codex.total ? PC.sageDeep : PC.ink, false)
     var rewardTxt = (codex.completed ? '✔ 전종 완성! ' : '전종 완성 보상: ') + '칭호 [' + codex.title + '] + ' + F.comma(codex.rewardMoney) + '원 + 황금 떡밥 ' + codex.rewardBait + '개'
-    drawScaledLeft(g, font, rewardTxt, 112, 46, 1.0, codex.completed ? PC.sageDeep : PC.inkGold, WIN_W - 112 - 22)
+    drawScaledLeft(g, font, rewardTxt, 112, 45, 1.0, codex.completed ? PC.sageDeep : PC.inkGold, WIN_W - 112 - 22)
 
-    // 진행 바
-    var barX = 14, barY = 65, barW = WIN_W - 28, barH = 4
-    fillRect(g, barX, barY, barW, barH, PC.paperDk)
-    boxBorderP(g, barX, barY, barW, barH, PC.lineSoft)
-    fillRect(g, barX, barY, Math.round(barW * (codex.total > 0 ? codex.discovered / codex.total : 0)), barH, PC.sage)
+    // 등급 필터 칩 (전체 / 일반 / 고급 / 희귀 / 전설 / 신화 — 칩마다 종수)
+    var fcx = 16
+    for (var fi = 0; fi < CODEX_FILTERS.length; fi++) {
+      var ff = CODEX_FILTERS[fi]
+      var flabel = ff.label + ' ' + codexFilterCount(ff.id)
+      var fw = Math.ceil(tw(font, flabel)) + 14
+      var fh = 14
+      var fhov = inRect(vx, vy, fcx, 64, fw, fh)
+      var fact = codexFilter === ff.id
+      fillRect(g, fcx, 64, fw, fh, fact ? PC.sage : (fhov ? PC.cardHi : PC.card))
+      boxBorderP(g, fcx, 64, fw, fh, fact ? PC.sageDk : PC.line)
+      drawCentered(g, font, flabel, fcx + fw / 2, 67, fact ? PC.offwhite : PC.inkSoft, false)
+      pushClick(fcx, 64, fw, fh, 'cfilter:' + ff.id)
+      fcx += fw + 4
+    }
+    var list0 = codexFiltered()
+    var rowsAll = Math.ceil(list0.length / CODEX_COLS)
+    if (codex.loaded && rowsAll > CODEX_ROWS_VISIBLE) {
+      var pgTxt = String(Math.min(rowsAll, codex.scroll + 1)) + '-' + String(Math.min(rowsAll, codex.scroll + CODEX_ROWS_VISIBLE)) + ' / ' + String(rowsAll)
+      drawScaledRight(g, font, pgTxt, WIN_W - 16, 67, 0.9, PC.inkFaint, 60)
+    }
 
-    // 22종 그리드 — 2열 × 11행
-    var rows = codex.rows
+    // 목록 판
+    fillRect(g, 12, 82, WIN_W - 24, 180, PC.paperDk)
+    boxBorderP(g, 12, 82, WIN_W - 24, 180, PC.line)
+    fillRect(g, 13, 83, WIN_W - 26, 1, PC.paperHi)
     if (!codex.loaded) {
-      drawCentered(g, font, '불러오는 중...', WIN_W / 2, 150, PC.inkFaint, false)
+      drawCentered(g, font, '불러오는 중...', WIN_W / 2, 164, PC.inkFaint, false)
       return
     }
-    var cellW = 242
-    var cellH = 19
+    var list = codexFiltered()
+    var maxScroll = codexMaxScroll()
+    if (codex.scroll > maxScroll) codex.scroll = maxScroll
+    var top = codex.scroll
+    if (!list.length) drawCentered(g, font, '이 등급의 어종이 없어요.', WIN_W / 2, 164, PC.inkFaint, false)
+    var cellW = 250
     var startX = 14
-    var startY = 72
-    for (var i = 0; i < rows.length; i++) {
-      var r = rows[i]
-      var col = i < 11 ? 0 : 1
-      var rowI = i < 11 ? i : i - 11
+    var startY = 84
+    var perPage = CODEX_COLS * CODEX_ROWS_VISIBLE
+    for (var i = 0; i < perPage; i++) {
+      var idx = top * CODEX_COLS + i
+      if (idx >= list.length) break
+      var r = list[idx]
+      var col = i % CODEX_COLS
+      var rowI = Math.floor(i / CODEX_COLS)
       var cx0 = startX + col * (cellW + 8)
-      var cy0 = startY + rowI * cellH
-      fillRect(g, cx0, cy0, cellW, cellH - 1, r.caught ? PC.card : PC.paperDk)
-      boxBorderP(g, cx0, cy0, cellW, cellH - 1, r.caught ? PC.lineSoft : PC.lineSoft)
-      if (r.caught) fillRect(g, cx0, cy0, 2, cellH - 1, PC.sage)
-      var fcolor = r.caught ? PC.ink : PC.inkFaint
-      // 아이콘 — 미발견은 흐리게 표시할 수 없으니 이름 대신 물음표 처리
-      if (r.caught) drawFishIcon(g, r.fish.id, cx0 + 4, cy0 + 2, 15)
-      else drawCentered(g, font, '?', cx0 + 11, cy0 + 6, PC.inkFaint, false)
-      var nameX = cx0 + 23
-      drawScaledLeft(g, font, r.caught ? r.fish.name : '???', nameX, cy0 + 6, 1.0, fcolor, 56)
+      var cy0 = startY + rowI * CODEX_CELL_H
+      var ch = CODEX_CELL_H - 2
+      fillRect(g, cx0, cy0, cellW, ch, r.caught ? PC.card : PC.paperDk)
+      boxBorderP(g, cx0, cy0, cellW, ch, PC.lineSoft)
+      if (r.caught) fillRect(g, cx0, cy0, 3, ch, PC.sage)
+      // 아이콘 — 미발견은 ? 처리
+      if (r.caught) drawFishIcon(g, r.fish.id, cx0 + 5, cy0 + 5, 18)
+      else drawCentered(g, font, '?', cx0 + 15, cy0 + 11, PC.inkFaint, false)
+      var nx = cx0 + 27
+      var nameStr = r.caught ? r.fish.name : '???'
+      drawScaledLeft(g, font, nameStr, nx, cy0 + 3, 1.0, r.caught ? PC.ink : PC.inkFaint, 66)
+      var bx = nx + Math.min(66, Math.ceil(tw(font, nameStr))) + 4
+      // 등급 배지
+      var gg = F.gradeOf(r.fish.grade)
+      var gcol = gradeChipColors(r.fish.grade)
+      bx += drawChipP(g, font, bx, cy0 + 3, gg ? gg.name : '', gcol.bg, gcol.fg) + 3
+      // 서식 배지 (강 · 바다 · 밤 · 바다 · 비 · 바다 등)
+      var hab = F.HABITAT_LABEL[r.fish.habitat] || '강 · 바다'
+      drawChipP(g, font, bx, cy0 + 3, hab, (0xFF3F5A66 | 0), PC.offwhite)
+      // 둘째 줄 — 내 기록 또는 미발견 안내 + 서버 최고 기록
       if (r.caught) {
-        var stat = r.count + '마리 · ' + F.fmt1(r.bestSize) + 'cm/' + F.fmt2(r.bestWeight) + 'kg'
-        drawScaledLeft(g, font, stat, cx0 + 80, cy0 + 6, 0.9, PC.inkSoft, 96)
-        if (r.worldHolder) {
-          var wr = '🏆' + F.fmt1(r.worldSize) + ' ' + r.worldHolder
-          drawScaledLeft(g, font, wr, cx0 + 174, cy0 + 6, 0.85, PC.inkGold, 66)
-        } else {
-          drawScaledLeft(g, font, '기록 없음', cx0 + 178, cy0 + 6, 0.85, PC.inkFaint, 60)
-        }
+        var stat = r.count + '마리 · ' + F.fmt1(r.bestSize) + 'cm / ' + F.fmt2(r.bestWeight) + 'kg'
+        if (r.bestTier === 'whale') stat += ' · 월척'
+        else if (r.bestTier === 'big') stat += ' · 대어'
+        drawScaledLeft(g, font, stat, nx, cy0 + 16, 0.88, PC.inkSoft, 152)
       } else {
-        var hint = '미발견 · ' + (F.HABITAT_LABEL[r.fish.habitat] || '강 · 바다')
-        drawScaledLeft(g, font, hint, cx0 + 52, cy0 + 6, 0.9, PC.inkFaint, 100)
-        if (r.worldHolder) {
-          var wr2 = '🏆' + F.fmt1(r.worldSize) + ' ' + r.worldHolder
-          drawScaledLeft(g, font, wr2, cx0 + 152, cy0 + 6, 0.85, PC.inkGold, 88)
-        }
+        drawScaledLeft(g, font, '미발견 — ' + hab + '에서 낚을 수 있어요', nx, cy0 + 16, 0.86, PC.inkFaint, 152)
+      }
+      if (r.worldHolder) {
+        var wr = '🏆' + F.fmt1(r.worldSize) + ' ' + r.worldHolder
+        drawScaledRight(g, font, wr, cx0 + cellW - 5, cy0 + 16, 0.84, PC.inkGold, 92)
       }
     }
+    if (maxScroll > 0) {
+      var sbX = WIN_W - 22
+      var upHov = inRect(vx, vy, sbX, 84, 10, 12)
+      var dnHov = inRect(vx, vy, sbX, 244, 10, 12)
+      fillRect(g, sbX, 84, 10, 172, PC.paper)
+      boxBorderP(g, sbX, 84, 10, 172, PC.lineSoft)
+      drawCentered(g, font, '▲', sbX + 5, 85, upHov ? PC.sageDeep : PC.inkSoft, false)
+      drawCentered(g, font, '▼', sbX + 5, 244, dnHov ? PC.sageDeep : PC.inkSoft, false)
+      pushClick(sbX, 84, 10, 12, 'cscroll:-1')
+      pushClick(sbX, 244, 10, 12, 'cscroll:1')
+      var trackH = 140
+      var thumbH = Math.max(16, Math.round(trackH * CODEX_ROWS_VISIBLE / Math.max(1, Math.ceil(list.length / CODEX_COLS))))
+      var thumbY = 99 + Math.round((trackH - thumbH) * (maxScroll > 0 ? top / maxScroll : 0))
+      fillRect(g, sbX + 2, thumbY, 6, thumbH, PC.sage)
+    }
 
-    // 아래 안내 · 닫기
-    var tip = '🏆 = 서버 전체 최대 cm 신기록 보유자. 내 최고 기록은 도감 첫 등록 · 갱신 때 배지가 붙습니다.'
-    drawScaledLeft(g, font, tip, 18, 282, 0.9, PC.inkFaint, WIN_W - 120)
+    // 아래 안내 · 버튼
+    var tip = '🏆 = 서버 전체 최대 cm 신기록 보유자 · 내 최고 기록은 도감 첫 등록 · 갱신 때 배지가 붙습니다.'
+    drawScaledLeft(g, font, tip, 18, 266, 0.88, PC.inkFaint, WIN_W - 120)
+    var backX = 16
+    var backHov = inRect(vx, vy, backX, 276, 78, 20)
+    fillRect(g, backX, 276, 78, 20, backHov ? PC.cardHi : PC.card)
+    boxBorderP(g, backX, 276, 78, 20, backHov ? PC.sage : PC.line)
+    drawCentered(g, font, '← 메뉴로', backX + 39, 282, backHov ? PC.sageDeep : PC.inkSoft, false)
+    pushClick(backX, 276, 78, 20, 'back')
     var clX = WIN_W - 16 - 56
     var clHov = inRect(vx, vy, clX, 276, 56, 20)
     fillRect(g, clX, 276, 56, 20, clHov ? PC.cardHi : PC.card)
     boxBorderP(g, clX, 276, 56, 20, clHov ? PC.sage : PC.line)
     drawCentered(g, font, '닫기', clX + 28, 282, clHov ? PC.sageDeep : PC.inkSoft, false)
     pushClick(clX, 276, 56, 20, 'close')
+  }
+
+  // ── 탭 3: 낚싯대 커스텀 (3슬롯 — 미끼 실제 장착/교체 · 찌 준비 중 · 릴 준비 중) ──
+  function drawRodComingCard(g, font, x, y, w, h, title, desc, iconId) {
+    fillRect(g, x, y, w, h, PC.paperDk)
+    boxBorderP(g, x, y, w, h, PC.lineSoft)
+    fillRect(g, x, y, w, 3, PC.lineSoft)
+    drawStr(g, font, title, x + 10, y + 9, PC.ink, false)
+    var chipW = Math.ceil(tw(font, '준비 중')) + 10
+    fillRect(g, x + w - chipW - 8, y + 6, chipW, 13, (0xFF9C927E | 0))
+    boxBorderP(g, x + w - chipW - 8, y + 6, chipW, 13, PC.edgeDark)
+    drawCentered(g, font, '준비 중', x + w - chipW / 2 - 8, y + 9, PC.offwhite, false)
+    drawFishIcon(g, iconId, x + w / 2 - 15, y + 28, 30)
+    drawCentered(g, font, '커스텀 슬롯 준비 중', x + w / 2, y + 66, PC.inkFaint, false)
+    drawScaledCentered(g, font, desc, x + w / 2, y + 80, PC.inkFaint, 0.86, w - 16)
+  }
+
+  function drawRodBody(g, font, vx, vy, inRect, pushClick) {
+    var now = Date.now()
+    var busy = now < rodUi.busyUntil
+    var eqBase = rodUi.equip || ''
+    var eqBait = eqBase ? F.baitByBase(eqBase) : null
+    var cardY = 42, cardH = 102, cardW = 164
+    var xs = [16, 186, 356]
+
+    // ① 미끼 슬롯 — 실제 장착/교체
+    fillRect(g, xs[0], cardY, cardW, cardH, PC.card)
+    boxBorderP(g, xs[0], cardY, cardW, cardH, eqBait ? PC.sage : PC.lineSoft)
+    if (eqBait) fillRect(g, xs[0], cardY, 3, cardH, PC.sage)
+    drawStr(g, font, '미끼 슬롯', xs[0] + 10, cardY + 6, PC.ink, false)
+    drawFishIcon(g, eqBait ? eqBait.id : 'kubejs:bait_worm', xs[0] + 8, cardY + 20, 26)
+    drawScaledLeft(g, font, eqBait ? eqBait.name : '장착 없음', xs[0] + 40, cardY + 22, 1.0, eqBait ? PC.ink : PC.inkFaint, cardW - 46)
+    var ownTxt = eqBait ? ('보유 ' + (rodUi.baits[eqBait.base] || 0) + '개') : '아래에서 미끼를 골라 장착'
+    drawScaledLeft(g, font, ownTxt, xs[0] + 40, cardY + 35, 0.86, eqBait ? PC.sageDeep : PC.inkFaint, cardW - 46)
+    drawScaledLeft(g, font, eqBait ? eqBait.summary : '장착하면 다음 입질부터 그 미끼를 우선 사용해요.', xs[0] + 8, cardY + 54, 0.84, PC.inkSoft, cardW - 14)
+    if (eqBait) {
+      var unX = xs[0] + 8, unY = cardY + cardH - 26, unW = cardW - 16, unH = 18
+      var unHov = inRect(vx, vy, unX, unY, unW, unH)
+      fillRect(g, unX, unY, unW, unH, unHov ? PC.cardHi : PC.paperDk)
+      boxBorderP(g, unX, unY, unW, unH, unHov ? PC.red : PC.line)
+      drawCentered(g, font, '미끼 장착 해제', unX + unW / 2, unY + 5, unHov ? PC.red : PC.inkSoft, false)
+      pushClick(unX, unY, unW, unH, 'rod_unequip')
+    } else {
+      drawCentered(g, font, '아직 장착한 미끼가 없어요', xs[0] + cardW / 2, cardY + cardH - 17, PC.inkFaint, false)
+    }
+
+    // ② 찌 커스텀 · ③ 릴 커스텀 — 준비 중 슬롯
+    drawRodComingCard(g, font, xs[1], cardY, cardW, cardH, '찌 커스텀', '찌 모양·색을 바꾸는 커스텀', 'kubejs:rod_bamboo')
+    drawRodComingCard(g, font, xs[2], cardY, cardW, cardH, '릴 커스텀', '릴 종류·성능을 올리는 커스텀', 'kubejs:rod_bronze')
+
+    // 미끼 목록 — 선택해 장착/교체
+    drawStr(g, font, '미끼 선택', 18, 150, PC.ink, false)
+    drawScaledLeft(g, font, '보유한 미끼만 장착할 수 있어요 · 입질 때 자동으로 1개 소모', 64, 151, 0.86, PC.inkFaint, WIN_W - 64 - 18)
+    for (var i = 0; i < F.BAITS.length; i++) {
+      var b = F.BAITS[i]
+      var ry = 162 + i * 31
+      var rx = 16
+      var rw = WIN_W - 32
+      var isEquipped = eqBase === b.base
+      var own = rodUi.baits[b.base] || 0
+      fillRect(g, rx, ry, rw, 28, isEquipped ? PC.cardHi : PC.card)
+      boxBorderP(g, rx, ry, rw, 28, isEquipped ? PC.sage : PC.lineSoft)
+      if (isEquipped) fillRect(g, rx, ry, 3, 28, PC.sage)
+      drawFishIcon(g, b.id, rx + 5, ry + 4, 20)
+      drawStr(g, font, b.name, rx + 30, ry + 4, PC.ink, false)
+      drawScaledLeft(g, font, b.summary, rx + 30, ry + 15, 0.86, PC.inkSoft, 260)
+      drawStr(g, font, '보유 ' + own + '개', rx + 298, ry + 10, own > 0 ? PC.sageDeep : PC.inkFaint, false)
+      var btx = rx + rw - 6 - 60
+      var bth = inRect(vx, vy, btx, ry + 5, 60, 18)
+      if (isEquipped) {
+        drawChipP(g, font, btx + 6, ry + 8, '장착 중', PC.sage, PC.offwhite)
+        pushClick(btx, ry + 5, 60, 18, 'equip_same')
+      } else if (own > 0) {
+        drawSellButton(g, font, btx, ry + 5, 60, 18, eqBase ? '교체' : '장착', bth, busy)
+        pushClick(btx, ry + 5, 60, 18, 'equip:' + b.base)
+      } else {
+        drawSellButton(g, font, btx, ry + 5, 60, 18, '장착', bth, true)
+        pushClick(btx, ry + 5, 60, 18, 'equip_none:' + b.base)
+      }
+    }
+
+    // 아래 — 안내/메시지 · 잔액 · 버튼
+    if (rodUi.msg) {
+      var mcol = rodUi.msgKind === 'err' ? PC.red : PC.sageDeep
+      drawScaledLeft(g, font, rodUi.msg, 18, 258, 1.0, mcol, WIN_W - 36)
+    } else {
+      drawScaledLeft(g, font, '낚싯대는 손에 드는 장비라 상점 탭에서 구매·업그레이드해요. (장착 버튼은 미끼에만)', 18, 258, 0.9, PC.inkFaint, WIN_W - 36)
+    }
+    var backX = 16
+    var backHov = inRect(vx, vy, backX, 276, 78, 20)
+    fillRect(g, backX, 276, 78, 20, backHov ? PC.cardHi : PC.card)
+    boxBorderP(g, backX, 276, 78, 20, backHov ? PC.sage : PC.line)
+    drawCentered(g, font, '← 메뉴로', backX + 39, 282, backHov ? PC.sageDeep : PC.inkSoft, false)
+    pushClick(backX, 276, 78, 20, 'back')
+    var clX = WIN_W - 16 - 56
+    var clHov = inRect(vx, vy, clX, 276, 56, 20)
+    fillRect(g, clX, 276, 56, 20, clHov ? PC.cardHi : PC.card)
+    boxBorderP(g, clX, 276, 56, 20, clHov ? PC.sage : PC.line)
+    drawCentered(g, font, '닫기', clX + 28, 282, clHov ? PC.sageDeep : PC.inkSoft, false)
+    pushClick(clX, 276, 56, 20, 'close')
+    if (rodUi.balance >= 0) {
+      drawCentered(g, font, '계좌 잔액: ' + F.comma(rodUi.balance) + '원', WIN_W / 2, 282, PC.inkGold, false)
+    }
   }
 
   // ── 탭 3: 미끼·낚싯대 상점 ───────────────────────────────────────
@@ -2062,15 +2282,15 @@
     }
 
     // 오른쪽 — 낚싯대 5단계
-    fillRect(g, 258, 38, 250, 216, PC.paperDk)
-    boxBorderP(g, 258, 38, 250, 216, PC.line)
-    fillRect(g, 259, 39, 248, 1, PC.paperHi)
+    fillRect(g, 258, 38, 266, 216, PC.paperDk)
+    boxBorderP(g, 258, 38, 266, 216, PC.line)
+    fillRect(g, 259, 39, 264, 1, PC.paperHi)
     drawStr(g, font, '낚싯대 (단계가 오를수록 잡기 쉬워져요)', 266, 45, PC.ink, false)
     for (var j = 0; j < F.RODS.length; j++) {
       var r = F.RODS[j]
       var y2 = 60 + j * 38
       var x2 = 264
-      var w2 = 238
+      var w2 = 254
       fillRect(g, x2, y2, w2, 34, PC.card)
       boxBorderP(g, x2, y2, w2, 34, PC.lineSoft)
       drawFishIcon(g, r.id, x2 + 4, y2 + 5, 22)
@@ -2137,6 +2357,7 @@
     try {
       drawWindowFrame(g, font, clicks, vx, vy, inRect, pushClick)
       if (mode === 'shop') drawShopBody(g, font, vx, vy, inRect, pushClick)
+      else if (mode === 'rod') drawRodBody(g, font, vx, vy, inRect, pushClick)
       else if (mode === 'codex') drawCodexBody(g, font, vx, vy, inRect, pushClick)
       else { drawSellBody(g, font, vx, vy, inRect, pushClick); drawSellConfirm(g, font, vx, vy, inRect, pushClick) }
     } catch (eDraw) {
@@ -2150,7 +2371,7 @@
   function openFishingScreen(tab) {
     if (!mc || !mc.player) return false
     if (!McScreen) { logOnce('sell_noscreen', 'Screen 클래스를 읽지 못했습니다.'); return false }
-    mode = (tab === 'shop' || tab === 'codex') ? tab : 'sell'
+    mode = (tab === 'shop' || tab === 'codex' || tab === 'rod') ? tab : 'sell'
     sell.rows = []
     sell.count = 0
     sell.total = 0
@@ -2169,8 +2390,19 @@
     codex.loaded = false
     codex.msg = ''
     codex.rows = []
+    codexFilter = 'all'
+    codex.scroll = 0
+    rodUi.loaded = false
+    rodUi.msg = ''
+    rodUi.msgKind = ''
+    rodUi.balance = -1
+    rodUi.busyUntil = 0
+    rodUi.equip = ''
+    rodUi.baits = {}
+    rodUi.rods = {}
     if (mode === 'sell') sendSellRequest()
     else if (mode === 'shop') sendShopRequest()
+    else if (mode === 'rod') sendRodRequest()
     else sendCodexRequest()
     var scr = new JavaAdapter(McScreen, {
       init() { this.super$init() },
@@ -2206,6 +2438,24 @@
             askSellSlot(parseInt(act.substring(5), 10))
             return true
           }
+          if (act.indexOf('cfilter:') === 0) {
+            codexFilter = act.substring(8)
+            codex.scroll = 0
+            playUiClick(1.05)
+            return true
+          }
+          if (act === 'cscroll:-1') { codex.scroll = clampInt(codex.scroll - 1, 0, codexMaxScroll()); playUiClick(1.0); return true }
+          if (act === 'cscroll:1') { codex.scroll = clampInt(codex.scroll + 1, 0, codexMaxScroll()); playUiClick(1.0); return true }
+          if (act.indexOf('equip:') === 0) { doRodEquip(act.substring(6)); return true }
+          if (act === 'rod_unequip') { doRodEquip(''); return true }
+          if (act === 'equip_same') { playUiClick(1.0); return true }
+          if (act.indexOf('equip_none:') === 0) {
+            var nb = F.baitByBase(act.substring(11))
+            rodUi.msg = (nb ? nb.name + '가 없어요. 낚시 상점에서 먼저 구매해 주세요.' : '보유한 미끼가 없어요.')
+            rodUi.msgKind = 'err'
+            playUiClick(0.8)
+            return true
+          }
           if (act.indexOf('buy:') === 0) {
             var bp = act.split(':')
             doShopBuy(bp[1], parseInt(bp[2], 10))
@@ -2229,6 +2479,11 @@
         return false
       },
       mouseScrolled(mx, my, scrollX, scrollY) {
+        if (mode === 'codex') {
+          if (scrollY > 0) codex.scroll = clampInt(codex.scroll - 1, 0, codexMaxScroll())
+          else if (scrollY < 0) codex.scroll = clampInt(codex.scroll + 1, 0, codexMaxScroll())
+          return true
+        }
         if (mode !== 'sell') return false
         if (scrollY > 0) sell.scroll = clampInt(sell.scroll - 1, 0, sellMaxScroll())
         else if (scrollY < 0) sell.scroll = clampInt(sell.scroll + 1, 0, sellMaxScroll())
@@ -2263,6 +2518,9 @@
     NetworkEvents.dataReceived('fishing:codex_state', function (event) {
       safe('pkt_codex_state', function () { onCodexStatePacket(event) })
     })
+    NetworkEvents.dataReceived('fishing:rod_state', function (event) {
+      safe('pkt_rod_state', function () { onRodStatePacket(event) })
+    })
     NetworkEvents.dataReceived('fishing:shop_open', function (event) {
       safe('pkt_shop_open', function () {
         if (sell.screen && mc.screen === sell.screen) switchMode('shop')
@@ -2285,6 +2543,7 @@
     F.cli.openSell = function () { return openFishingScreen('sell') }
     F.cli.openShop = function () { return openFishingScreen('shop') }
     F.cli.openCodex = function () { return openFishingScreen('codex') }
+    F.cli.openRod = function () { return openFishingScreen('rod') }
     F.cli.closeSell = function () { closeSellScreen(); return true }
     F.cli.isSellOpen = function () { return !!(sell.screen && mc.screen === sell.screen) }
     F.cli.mode = function () { return mode }
@@ -2306,7 +2565,11 @@
       return { loaded: shop.loaded, balance: shop.balance, rods: shop.rods, baits: shop.baits, msg: shop.msg, msgKind: shop.msgKind }
     }
     F.cli.codexState = function () {
-      return { loaded: codex.loaded, rows: codex.rows.slice(), discovered: codex.discovered, total: codex.total, completed: codex.completed }
+      return { loaded: codex.loaded, rows: codex.rows.slice(), discovered: codex.discovered, total: codex.total, completed: codex.completed, filter: codexFilter, scroll: codex.scroll }
+    }
+    F.cli.setCodexFilter = function (f) { codexFilter = String(f || 'all'); codex.scroll = 0; return codexFilter }
+    F.cli.rodState = function () {
+      return { loaded: rodUi.loaded, equip: rodUi.equip, baits: rodUi.baits, rods: rodUi.rods, balance: rodUi.balance, msg: rodUi.msg, msgKind: rodUi.msgKind }
     }
     F.cli.minigame = function () { return mg }
     F.cli.setHold = function (h) { setHold(h); return mg ? mg.hold : null }
@@ -2314,6 +2577,6 @@
   } catch (eCli) {}
 
   try {
-    console.info(TAG + '클라 v2 준비 완료 — 원신식 장력 밀당 미니게임 · 미끼/낚싯대 툴팁 · 판매/도감/상점 창')
+    console.info(TAG + '클라 v2 준비 완료 — 원신식 장력 밀당 미니게임 · 미끼/낚싯대 툴팁 · 4탭 허브(판매/상점/낚싯대 커스텀/도감)')
   } catch (eI) {}
 })()
