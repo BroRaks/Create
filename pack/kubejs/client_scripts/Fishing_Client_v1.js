@@ -4,9 +4,10 @@
 //
 // ── 장력 밀당 미니게임 (새 단축키 없음) ───────────────────────────
 //   · 서버가 fishing:minigame_start → fishing:minigame_round → fishing:minigame_state(100ms 마다) 를 보낸다.
-//   · 화면 하단(핫바 위)에 창 없이 얇은 가로 바만 뜬다(원신식 G안).
-//     노란 괄호 구간(물고기)이 좌우로 휘젓고, 흰 세로 바늘(내 찌)을 그 안에 유지하면
-//     아래 원형 링(진행도)이 차고, 벗어나면 빠르게 준다.
+//   · 화면 중앙에 창 없이 떠오르는 원신풍 v3 UI — 캡슐 게이지 + 금빛 <> 존(물고기) + 흰 바늘(내 찌)
+//     + 아래 메달리온 진행 아크 (텍스처: kubejs:textures/gui/fishing_v3/*.png).
+//     초록 구간 안에 바늘을 유지하면 아크가 차고, 벗어나면 빠르게 준다.
+//   · 렌더 프레임 dt 물리 스텝(stepSim) + 서브픽셀 바늘 + 서버 보정 lerp + 입력 스로틀 제거로 커서가 부드럽게 움직인다.
 //   · 조작: 우클릭/좌클릭/Space 를 '꾹 누르면' 커서가 오른쪽으로, '떼면' 왼쪽으로 움직인다.
 //     누름/뗌이 바뀔 때만 fishing:minigame_input {sid, round, hold} 를 보낸다(판정·진행도는 서버가 계산).
 //   · 미니게임 중에는 InteractionKeyMappingTriggered 를 취소해 낚싯대를 다시 던지거나 블록을 캐지 못하게 막는다.
@@ -169,6 +170,9 @@
       roundStartAt: 0,
       startSoundPlayed: false,
       lastSimAt: 0,
+      corrX: 0,
+      tErr: 0,
+      progErr: 0,
       hold: false,
       lastHoldSent: '',
       lastInputAt: 0,
@@ -222,13 +226,18 @@
     mg.roundStartAt = now + mg.introMs
     mg.startSoundPlayed = false
     mg.lastSimAt = mg.roundStartAt
+    mg.corrX = 0
+    mg.tErr = 0
+    mg.progErr = 0
     mg.roundActive = true
     mg.lastHoldSent = ''
     mg.lastInputAt = 0
     if (now > mg.flashUntil) { mg.flashKind = ''; mg.flashText = '' }
   }
 
-  // 서버 권위 상태 보정 (커서가 크게 벌어지거나 진행도가 다르면 맞춘다)
+  // 서버 권위 상태 보정 — 100ms 패킷마다 커서를 덮어쓰고 속도를 0으로 꺾던 하드 스냅을 없앴다(뚝뚝 끊김 원인).
+  //   패킷의 위치·진행도·시각 차이는 '오차'로만 저장해 두고 stepSim 뒤 applyServerCorrections 가 천천히 흡수한다.
+  //   sim.v 는 절대 리셋하지 않는다. |차이|가 아주 클 때(패킷 지연 등)만 즉시 맞춘다.
   function onStatePacket(event) {
     var d = eventData(event)
     if (!d || !mg || !mg.roundActive || !mg.sim || !mg.params) return
@@ -237,15 +246,24 @@
     var now = Date.now()
     if (now < mg.roundStartAt) return
     var stT = dNum(d, 't', 0) / 1000
-    if (Math.abs(mg.sim.t - stT) > 0.3) mg.sim.t = Math.max(0, stT)
-    var zone = dNum(d, 'zone', NaN)
-    if (isFinite(zone)) mg.sim.zone = F.clamp01(zone)
+    var tDiff = stT - mg.sim.t
+    if (Math.abs(tDiff) > 0.6) { mg.sim.t = Math.max(0, stT); mg.tErr = 0 }
+    else mg.tErr = tDiff
     var cursor = dNum(d, 'cursor', NaN)
-    if (isFinite(cursor) && Math.abs(mg.sim.x - cursor) > 0.08) { mg.sim.x = F.clamp01(cursor); mg.sim.v = 0 }
+    if (isFinite(cursor)) {
+      var cdiff = F.clamp01(cursor) - mg.sim.x
+      if (Math.abs(cdiff) > 0.30) { mg.sim.x = F.clamp01(cursor); mg.corrX = 0 }
+      else mg.corrX = F.clamp(cdiff, -0.25, 0.25)
+    }
     var prog = dNum(d, 'progress', NaN)
-    if (isFinite(prog)) mg.sim.progress = F.clamp01(prog)
+    if (isFinite(prog)) {
+      var pdiff = F.clamp01(prog) - mg.sim.progress
+      if (Math.abs(pdiff) > 0.25) { mg.sim.progress = F.clamp01(prog); mg.progErr = 0 }
+      else mg.progErr = pdiff
+    }
     var half = dNum(d, 'half', NaN)
     if (isFinite(half) && half > 0.005) mg.sim.halfEff = half
+    // zone 은 시각 t 의 결정론적 함수라 클라 stepTension 이 매 스텝 다시 계산한다 — 패킷 zone 으로 100ms 마다 덮어쓰지 않는다.
   }
 
   function onFeedbackPacket(event) {
@@ -312,6 +330,7 @@
   function screenOpen() {
     try { return mc.screen !== null && mc.screen !== undefined } catch (e1) { return false }
   }
+  //   누름/뗌은 상태가 바뀐 순간 바로 보낸다 — 20ms 드롭 스로틀을 없애 빠른 탭의 최종 상태가 버려지지 않는다.
   function sendHoldState(force) {
     if (!mg || !mg.roundActive) return false
     if (screenOpen()) return false
@@ -319,13 +338,12 @@
     var key = mg.hold ? '1' : '0'
     if (!force && mg.lastHoldSent === key) return false
     var now = Date.now()
-    if (!force && mg.lastInputAt && now - mg.lastInputAt < 20) return false
-    mg.lastHoldSent = key
-    mg.lastInputAt = now
     try {
       mc.player.sendData(CH_INPUT, { sid: mg.sid, round: 0, hold: mg.hold ? 1 : 0 })
-      return true
     } catch (e1) { logOnce('send_input', e1); return false }
+    mg.lastHoldSent = key
+    mg.lastInputAt = now
+    return true
   }
   function setHold(h) {
     if (!mg || !mg.roundActive) return
@@ -337,6 +355,48 @@
     var sid = mg.sid
     mg = null
     try { if (mc.player) mc.player.sendData(CH_CANCEL, { sid: sid }) } catch (e1) {}
+  }
+
+  // 렌더 프레임 dt 물리 스텝 — 화면이 그려지는 매 프레임(drawMinigame)과 클라 틱 양쪽에서 부른다.
+  //   같은 lastSimAt 델타를 나눠 쓰므로 같은 시각에 두 번 불려도 dt=0(또는 남은 델타만)이라 중복 적분이 없다.
+  //   dt 는 0~0.25초로 클램프, 25ms 서브스텝으로 서버(F.stepTension)와 같은 식을 적분한다.
+  function stepSim(now) {
+    if (!mg || !mg.roundActive || !mg.sim || !mg.params) return
+    if (now < mg.roundStartAt) return
+    var dt = (now - mg.lastSimAt) / 1000
+    if (!(dt > 0)) { mg.lastSimAt = now; return }
+    mg.lastSimAt = now
+    if (dt > 0.25) dt = 0.25
+    var rem = dt
+    while (rem > 0.0001) {
+      var step = rem > 0.025 ? 0.025 : rem
+      rem -= step
+      F.stepTension(mg.params, mg.sim, mg.hold, step, mg.mods)
+    }
+    applyServerCorrections(dt)
+  }
+  // 서버 보정 오차를 매 프레임 조금씩 흡수 — 위치(초당 8배)·진행도(10배)·시각(4배) 지수 수렴. sim.v 는 건드리지 않는다.
+  function applyServerCorrections(dt) {
+    if (!mg || !mg.sim) return
+    var sim = mg.sim
+    if (mg.corrX) {
+      var kx = Math.min(1, dt * 8)
+      sim.x = F.clamp01(sim.x + mg.corrX * kx)
+      mg.corrX = mg.corrX * (1 - kx)
+      if (Math.abs(mg.corrX) < 0.0005) mg.corrX = 0
+    }
+    if (mg.progErr) {
+      var kp = Math.min(1, dt * 10)
+      sim.progress = F.clamp01(sim.progress + mg.progErr * kp)
+      mg.progErr = mg.progErr * (1 - kp)
+      if (Math.abs(mg.progErr) < 0.0005) mg.progErr = 0
+    }
+    if (mg.tErr) {
+      var kt = Math.min(1, dt * 4)
+      sim.t = Math.max(0, sim.t + mg.tErr * kt)
+      mg.tErr = mg.tErr * (1 - kt)
+      if (Math.abs(mg.tErr) < 0.0005) mg.tErr = 0
+    }
   }
 
   try {
@@ -407,7 +467,7 @@
     })
   } catch (eScr) { logOnce('screen_reg', eScr) }
 
-  // 클라이언트 틱 — 로컬 물리 적분 · 화면 열림 · 정리
+  // 클라이언트 틱 — 화면 열림 · 정리 · 시작음 (물리 적분은 stepSim: 렌더 프레임과 여기 양쪽에서 부른다)
   try {
     if (ClientEvents.tick) {
       ClientEvents.tick(function (event) {
@@ -427,16 +487,8 @@
             mg.startSoundPlayed = true
             playStartSound()
           }
-          var dt = (now - mg.lastSimAt) / 1000
-          mg.lastSimAt = now
-          if (dt < 0) dt = 0
-          if (dt > 0.25) dt = 0.25
-          var rem = dt
-          while (rem > 0.0001) {
-            var step = rem > 0.025 ? 0.025 : rem
-            rem -= step
-            F.stepTension(mg.params, mg.sim, mg.hold, step, mg.mods)
-          }
+          // 물리 스텝은 stepSim 하나로 통합 — 렌더 프레임(drawMinigame)과 여기 양쪽에서 부른다(중복 적분 없음)
+          stepSim(now)
           // 진행 상태가 바뀌면(누름/뗌) 서버로 다시 보낸다 — 준비 시간 중 눌러 둔 경우도 반영
           sendHoldState(false)
         })
@@ -526,27 +578,169 @@
     if (al > 255) al = 255
     return (((al << 24) | (c & 0x00FFFFFF)) | 0)
   }
-  function drawDiamond(g, cx, cy, r, color) {
-    var x = Math.round(cx), y = Math.round(cy), rr = Math.round(Number(r) || 0)
-    if (rr <= 0) { fillRect(g, x, y, 1, 1, color); return }
-    var dy, half
-    for (dy = -rr; dy <= rr; dy++) {
-      half = rr - Math.abs(dy)
-      fillRect(g, x - half, y + dy, half * 2 + 1, 1, color)
-    }
+  // ── v3 PNG 텍스처 도우미 (Appraise_Client · RpgHud_Client 와 같은 blit 패턴) ─────
+  //   NeoForge 1.21.1 RenderGuiEvent$Post 는 앞선 GUI 레이어가 남긴 GL 상태를 물려받아 GL_BLEND 가 꺼져
+  //   있을 수 있다 → blit 마다 enableBlend + defaultBlendFunc + setShaderColor(1,1,1,alpha) 를 명시하고
+  //   끝나면 원래 셰이더 색으로 되돌린다. (RpgHud_Client_v1.js 1.5.39 인게임 사고 · 같은 방어)
+  var McRL = null
+  try { McRL = Java.loadClass('net.minecraft.resources.ResourceLocation') } catch (eRL) { McRL = null }
+  var RenderSysCls = null
+  try { RenderSysCls = Java.loadClass('com.mojang.blaze3d.systems.RenderSystem') } catch (eRS) { RenderSysCls = null }
+  var TEX_BASE = 'kubejs:textures/gui/fishing_v3/'
+  var TEX_FILE = {
+    track: 'bar_track_capsule.png',
+    fillEmerald: 'bar_fill_emerald.png',
+    fillCoral: 'bar_fill_coral.png',
+    zoneCapLG: 'zone_cap_left_gold.png',
+    zoneMidG: 'zone_mid_gold.png',
+    zoneCapRG: 'zone_cap_right_gold.png',
+    zoneCapLC: 'zone_cap_left_coral.png',
+    zoneMidC: 'zone_mid_coral.png',
+    zoneCapRC: 'zone_cap_right_coral.png',
+    needleW: 'needle_white.png',
+    needleC: 'needle_coral.png',
+    medBase: 'medallion_base.png',
+    medTrack: 'medallion_arc_track.png',
+    atlasGold: 'medallion_arc_atlas_gold.png',
+    atlasCoral: 'medallion_arc_atlas_coral.png',
+    hook: 'hook_icon.png'
   }
-  // 원형 게이지 — 44개 점을 원 둘레에 찍고 frac 만큼 채운다
-  function drawRing(g, cx, cy, r, frac, colOn, colOff) {
-    var n = 44
-    var on = Math.round(F.clamp01(frac) * n)
-    var i
-    for (i = 0; i < n; i++) {
-      var a = -Math.PI / 2 + (i / n) * Math.PI * 2
-      var px = Math.round(cx + Math.cos(a) * r)
-      var py = Math.round(cy + Math.sin(a) * r)
-      fillRect(g, px - 1, py - 1, 3, 3, i < on ? colOn : colOff)
-    }
+  var TEX_PX = {
+    track: [384, 128], fillEmerald: [384, 128], fillCoral: [384, 128],
+    zoneCapLG: [128, 128], zoneMidG: [64, 128], zoneCapRG: [128, 128],
+    zoneCapLC: [128, 128], zoneMidC: [64, 128], zoneCapRC: [128, 128],
+    needleW: [96, 168], needleC: [96, 168],
+    medBase: [256, 256], medTrack: [128, 128], atlasGold: [1024, 1024], atlasCoral: [1024, 1024], hook: [128, 128]
   }
+  var texRLs = {}
+  var texOK = {}
+  var texRetryAt = {}
+  var blendErrLogged = false
+  function blendBegin(alpha) {
+    var prev = null
+    if (!RenderSysCls) return prev
+    try {
+      var c = RenderSysCls.getShaderColor()
+      if (c && c.length >= 4) prev = [Number(c[0]), Number(c[1]), Number(c[2]), Number(c[3])]
+    } catch (e0) { prev = null }
+    try { RenderSysCls.enableBlend() } catch (e1) { if (!blendErrLogged) { blendErrLogged = true; try { console.error(TAG + 'blend: ' + e1) } catch (e0b) {} } }
+    try { RenderSysCls.defaultBlendFunc() } catch (e2) {}
+    var a = Number(alpha)
+    if (!(a >= 0)) a = 1
+    if (a > 1) a = 1
+    try { RenderSysCls.setShaderColor(1, 1, 1, a) } catch (e3) {}
+    return prev
+  }
+  function blendEnd(prev) {
+    if (!RenderSysCls) return
+    if (prev && prev.length >= 4) {
+      try { RenderSysCls.setShaderColor(prev[0], prev[1], prev[2], prev[3]) } catch (e0) {}
+    } else {
+      try { RenderSysCls.setShaderColor(1, 1, 1, 1) } catch (e1) {}
+    }
+    try { RenderSysCls.enableBlend() } catch (e2) {}
+    try { RenderSysCls.defaultBlendFunc() } catch (e3) {}
+  }
+  function texRL(name) {
+    try {
+      if (texRLs[name] !== undefined) return texRLs[name]
+      var file = TEX_FILE[name]
+      if (!file || !McRL) return null
+      var rl = null
+      if (typeof McRL.parse === 'function') rl = McRL.parse(TEX_BASE + file)
+      else rl = new McRL(TEX_BASE + file)
+      texRLs[name] = rl
+      return rl
+    } catch (e) { return null }
+  }
+  function texReady(name) {
+    if (texOK[name] === true) return true
+    if (texOK[name] === false) {
+      if (Date.now() - (texRetryAt[name] || 0) < 5000) return false
+    }
+    var ok = false
+    try {
+      var rl = texRL(name)
+      if (rl && mc && typeof mc.getResourceManager === 'function') {
+        var res = mc.getResourceManager().getResource(rl)
+        if (res) ok = (typeof res.isPresent === 'function') ? !!res.isPresent() : !!res
+      }
+    } catch (e2) { ok = false }
+    texOK[name] = ok
+    if (!ok) texRetryAt[name] = Date.now()
+    return ok
+  }
+  // blit 한 조각 — x,y,w,h 는 GUI 픽셀(정수로 반올림), u,v,uw,vh 는 원본 텍스처 픽셀
+  function blitUV(g, name, x, y, w, h, u, v, uw, vh, alpha) {
+    if (!(w > 0) || !(h > 0)) return false
+    if (!texReady(name)) return false
+    var rl = texRL(name)
+    var px = TEX_PX[name]
+    if (!rl || !px) return false
+    var x0 = Math.round(x), y0 = Math.round(y), w0 = Math.round(w), h0 = Math.round(h)
+    if (!(w0 > 0)) w0 = 1
+    if (!(h0 > 0)) h0 = 1
+    var prev = blendBegin(alpha === undefined ? 1 : alpha)
+    var ok = false
+    try {
+      try { g.blit(rl, x0, y0, w0, h0, u, v, uw, vh, px[0], px[1]); ok = true } catch (e1) {}
+    } finally { blendEnd(prev) }
+    return ok
+  }
+  function blitTex(g, name, x, y, w, h, alpha) {
+    var px = TEX_PX[name]
+    if (!px) return false
+    return blitUV(g, name, x, y, w, h, 0, 0, px[0], px[1], alpha)
+  }
+  // 가로 3-슬라이스 — 양끝 캡은 비율 유지, 가운데만 늘린다. 조각끼리 정수 경계를 공유해 1px 틈이 없다.
+  function blit3(g, name, x, y, w, h, capLs, capRs, capLd, capRd, alpha) {
+    if (!(w > 0) || !(h > 0)) return false
+    var px = TEX_PX[name]
+    if (!px) return false
+    var tw = px[0], th = px[1]
+    if (w <= capLd + capRd + 0.5) return blitTex(g, name, x, y, w, h, alpha)
+    var x0 = Math.round(x), x3 = Math.round(x + w)
+    var x1 = Math.round(x + capLd), x2 = Math.round(x + w - capRd)
+    if (x1 <= x0) x1 = x0 + 1
+    if (x2 >= x3) x2 = x3 - 1
+    if (x2 < x1) x2 = x1
+    var okA = blitUV(g, name, x0, y, x1 - x0, h, 0, 0, capLs, th, alpha)
+    var okB = true
+    if (x2 > x1) okB = blitUV(g, name, x1, y, x2 - x1, h, capLs, 0, tw - capLs - capRs, th, alpha)
+    var okC = blitUV(g, name, x2, y, x3 - x2, h, tw - capRs, 0, capRs, th, alpha)
+    return okA && okB && okC
+  }
+  // 타겟 존 — <> 캡 + 가운데선 3분할. 좁은 존은 캡을 비율 유지하며 압축한다(cap = zw×0.42).
+  function blitZoneV3(g, zoneTag, zx, zw, top, txH, barH, alpha) {
+    if (!(zw > 0)) return false
+    var capZ = barH * 1.5
+    var capUse = zw >= capZ * 2.05 ? capZ : zw * 0.42
+    if (capUse > zw / 2) capUse = zw / 2
+    var x0 = Math.round(zx), x3 = Math.round(zx + zw)
+    if (x3 - x0 < 2) return false
+    var x1 = Math.round(zx + capUse), x2 = Math.round(zx + zw - capUse)
+    if (x1 <= x0) x1 = x0 + 1
+    if (x2 >= x3) x2 = x3 - 1
+    if (x2 < x1) x2 = x1
+    var okL = blitUV(g, 'zoneCapL' + zoneTag, x0, top, x1 - x0, txH, 0, 0, 128, 128, alpha)
+    var okM = true
+    if (x2 > x1) okM = blitUV(g, 'zoneMid' + zoneTag, x1, top, x2 - x1, txH, 0, 0, 64, 128, alpha)
+    var okR = blitUV(g, 'zoneCapR' + zoneTag, x2, top, x3 - x2, txH, 0, 0, 128, 128, alpha)
+    return okL && okM && okR
+  }
+  var GUIDE_CORAL = (0xFFFF9688 | 0)
+  var V3_LABEL_COL = {
+    common: (0xFFFFFFFF | 0),
+    uncommon: (0xFF8CF0B4 | 0),
+    rare: (0xFF7CD8FF | 0),
+    legendary: (0xFFFFD257 | 0),
+    mythic: (0xFFF2A6FF | 0)
+  }
+  function v3LabelColor(id) {
+    var c = V3_LABEL_COL[id]
+    return c === undefined ? V3_LABEL_COL.common : c
+  }
+  function clampNum(v, lo, hi) { return v < lo ? lo : (v > hi ? hi : v) }
   function evGui(e) {
     try { if (e && typeof e.getGuiGraphics === 'function') return e.getGuiGraphics() } catch (x1) {}
     try { if (e && e.guiGraphics) return e.guiGraphics } catch (x2) {}
@@ -587,91 +781,140 @@
     fillRect(g, x + 5, y + 1, w - 8, 1, fadeColor(C.borderHi, a * 0.35))
   }
 
-  // ── 원신식 바 (G안: 창 없이 바만) ────────────────────────────────
-  // 큰 패널 없이 얇은 가로 바 + 노란 괄호 구간(물고기) + 흰 세로 바늘(내 찌)
-  // + 아래 원형 바늘 링(진행도). 등급·미끼·낚싯대 정보는 바 위에 작게 얹는다.
+  // ── 원신풍 v3 미니게임 — 창 없이 캡슐 게이지 · 금빛 <> 존 · 흰 바늘 · 메달리온 아크 ──────────
+  //   시안(fish_v3_work/art/render_v3.py)과 같은 비례 레이아웃(854×480 기준):
+  //   barW=round(sw×0.478) · barH=max(10,round(sh×0.027)) · barCy=round(sh×0.471) · barX=(sw-barW)/2
+  //   메달리온 D=round(sh×0.105) · medCy=round(sh×0.571) · 라벨 y=sh×0.369 · 안내 y=sh×0.641
+  //   그리기 순서: track → fill(왼쪽 끝~커서) → zone(capL/mid/capR) → needle → medallion(base→track→atlas→hook) → 라벨 → 안내
+  //   유지=금빛 존·아크 + 흰 바늘 + 에메랄드 필 / 이탈=코랄 톤 / 준비(0.6초)=라벨 72%·안내 '곧 입질이 시작됩니다...'
   function drawMinigame(g, font, sw, sh, now) {
     var m = mg
     if (!m || !m.roundActive || !m.sim || !m.params) return
-    var accent = gradeColor(m.gradeId)
+    // 렌더 프레임 dt 물리 스텝 — 커서·존·진행도가 화면 주사율대로 갱신된다(60~240fps)
+    stepSim(now)
+    if (!texReady('track') || !texReady('medBase')) { drawMinigameFallback(g, font, sw, sh, now); return }
     var sim = m.sim
     var inside = !!sim.inside
     var elapsed = now - m.roundStartAt
     var preparing = elapsed < 0
     var flashing = now < m.flashUntil
 
-    var w = Math.min(340, Math.max(200, Math.round(sw - 24)))
+    var barW = clampNum(Math.round(sw * 0.478), 200, 480)
+    var barH = Math.max(10, Math.round(sh * 0.027))
+    var barX = Math.round((sw - barW) / 2)
+    var barCy = Math.round(sh * 0.471)
+    var medD = Math.max(16, Math.round(sh * 0.105))
+    var medCy = Math.round(sh * 0.571)
+    var top = barCy - barH
+    var txH = barH * 2
+    var calm = inside || preparing
+    var zoneTag = calm ? 'G' : 'C'
+
+    // 1) 캡슐 트랙 (3-슬라이스 · 128px 텍스처 = 캡슐 64px 밴드 → 표시 높이 2×barH)
+    blit3(g, 'track', barX, top, barW, txH, 48, 48, barH * 0.75, barH * 0.75)
+
+    // 2) 커서까지 채워지는 필 — 왼쪽 끝~커서 (유지=에메랄드 / 이탈=코랄)
+    var fx = barX + F.clamp01(sim.x) * barW
+    var fw = fx - barX + barH * 0.35
+    if (fw > barH * 1.4) blit3(g, calm ? 'fillEmerald' : 'fillCoral', barX, top, fw, txH, 48, 16, barH * 0.75, barH * 0.25)
+
+    // 3) 타겟 존 — 금빛 <> 괄호 + 에메랄드 틴트 (이탈·코랄은 코랄 세트)
+    var halfEff = sim.halfEff
+    var zx = barX + (sim.zone - halfEff) * barW
+    var zw = Math.max(barH * 1.1, 2 * halfEff * barW)
+    blitZoneV3(g, zoneTag, zx, zw, top, txH, barH, 1)
+
+    // 4) 바늘 (유지=흰색 / 이탈=코랄) — 소수 픽셀을 pose 이동으로 반영해 서브픽셀 부드럽게
+    var needleName = calm ? 'needleW' : 'needleC'
+    var nh = barH * (168 / 64)
+    var nw = nh * (96 / 168)
+    var nx = fx - nw / 2
+    var ny = barCy - nh / 2
+    var nxi = Math.floor(nx)
+    var nFrac = nx - nxi
+    var nAlpha = preparing ? 0.82 : 1
+    var pose = null
+    var pushed = false
+    try {
+      pose = g.pose()
+      pose.pushPose()
+      pushed = true
+      pose.translate(nFrac, 0, 0)
+      blitTex(g, needleName, nxi, ny, nw, nh, nAlpha)
+    } catch (eNeedle) {
+      if (pushed) { try { pose.popPose() } catch (eN0) {}; pushed = false }
+      blitTex(g, needleName, nx, ny, nw, nh, nAlpha)
+    } finally {
+      if (pushed) { try { pose.popPose() } catch (eN1) {} }
+    }
+
+    // 5) 하단 메달리온 — 원판 · 아크 트랙 · 진행 아크(8×8 아틀라스 60프레임 = 6°씩) · 낚시바늘 아이콘
+    var medX = Math.round(sw / 2 - medD / 2)
+    var medY = Math.round(medCy - medD / 2)
+    blitTex(g, 'medBase', medX, medY, medD, medD, 1)
+    blitTex(g, 'medTrack', medX, medY, medD, medD, 1)
+    var frame = Math.round(F.clamp01(sim.progress) * 60)
+    if (frame < 0) frame = 0
+    if (frame > 60) frame = 60
+    var au = (frame % 8) * 128
+    var av = Math.floor(frame / 8) * 128
+    blitUV(g, calm ? 'atlasGold' : 'atlasCoral', medX, medY, medD, medD, au, av, 128, 128, 1)
+    blitTex(g, 'hook', medX, medY, medD, medD, 1)
+
+    // 6) 등급 라벨 1줄 — 등급 색 · 준비 중엔 72% 알파
+    var labelText = (m.gradeName || '물고기') + ' 입질!'
+    var labelCol = fadeColor(v3LabelColor(m.gradeId), preparing ? 0.72 : 1)
+    var labelScale = clampNum(sh * 0.0049, 1.0, 2.2)
+    drawScaledCentered(g, font, labelText, sw / 2, Math.round(sh * 0.369), labelCol, labelScale, Math.min(sw - 16, barW + 120), true)
+
+    // 7) 최하단 안내 1줄 — 피드백(0.26~0.30초)은 이 슬롯을 잠깐 대체한다(줄 추가 없음)
+    var guideText = '초록 구간 안에 바늘을 유지하세요'
+    var guideCol = C.cream
+    if (flashing && m.flashText) {
+      guideText = m.flashText
+      guideCol = m.flashKind === 'good' ? C.goldHi : GUIDE_CORAL
+    } else if (preparing) {
+      guideText = '곧 입질이 시작됩니다...'
+    } else if (!inside) {
+      guideText = '이탈! 초록 구간으로 바늘을 되돌리세요'
+      guideCol = GUIDE_CORAL
+    }
+    var guideScale = clampNum(sh * 0.0031, 0.9, 1.6)
+    drawScaledCentered(g, font, guideText, sw / 2, Math.round(sh * 0.641), guideCol, guideScale, Math.min(sw - 16, barW + 160), true)
+  }
+
+  // PNG 텍스처를 못 읽으면(리소스 누락 등) 미니게임이 보이지 않게 죽지 않도록 단순 도형 HUD 로 대체한다.
+  function drawMinigameFallback(g, font, sw, sh, now) {
+    var m = mg
+    if (!m || !m.sim || !m.params) return
+    var sim = m.sim
+    var inside = !!sim.inside
+    var elapsed = now - m.roundStartAt
+    var preparing = elapsed < 0
+    var flashing = now < m.flashUntil
+    var w = clampNum(Math.round(sw * 0.478), 200, 340)
     var x = Math.round((sw - w) / 2)
-    var barY = Math.round(sh - 118)
-    var barH = 6
-
-    // 정보 줄 (작게, 바 위) — 등급 입질 · 미끼 · 낚싯대
-    var baitTxt = m.baitName ? ('미끼 ' + m.baitName + (m.baitLeft > 0 ? ' ×' + m.baitLeft : '')) : '미끼 없음'
-    var rodTxt = m.rodLevel > 0 ? ('Lv.' + m.rodLevel + ' ' + (m.rodName || '낚싯대')) : ''
-    var info = m.gradeName + ' 입질!  ·  ' + baitTxt + (rodTxt ? '  ·  ' + rodTxt : '')
-    drawScaledCentered(g, font, info, x + w / 2, barY - 16, accent, 0.85, w, true)
-
-    // 얇은 바 트랙 (반투명 어두운 바탕 + 민트 테두리선)
+    var barCy = Math.round(sh * 0.471)
+    var barH = 12
+    var barY = barCy - Math.round(barH / 2)
     fillRect(g, x - 1, barY - 1, w + 2, barH + 2, (0xAA0E1418 | 0))
     fillRect(g, x, barY, w, barH, (0xCC1B2A30 | 0))
-    fillRect(g, x, barY, w, 1, (0xFF3FA9B8 | 0))
-    fillRect(g, x, barY + barH - 1, w, 1, (0xFF2A7A86 | 0))
-
-    // 물고기 구간 — 노란 괄호 (위/아래 선 + 양끝 화살촉 + 옅은 노란 채움)
     var halfEff = sim.halfEff
     var zx = Math.round(x + (sim.zone - halfEff) * w)
-    var zw = Math.max(4, Math.round((halfEff * 2) * w))
-    var zcol = preparing ? (0xFFB8A24A | 0) : (inside ? (0xFFFFD94A | 0) : (0xFFF2C94C | 0))
-    fillRect(g, zx, barY, zw, barH, fadeColor(zcol, inside ? 0.38 : 0.22))
-    fillRect(g, zx, barY - 3, zw, 2, zcol)
-    fillRect(g, zx, barY + barH + 1, zw, 2, zcol)
-    // 양끝 화살촉 (안쪽을 가리키는 삼각형)
-    var ay
-    for (ay = 0; ay < 4; ay++) {
-      fillRect(g, zx - 1, barY - 3 + ay, 2 + ay, 1, zcol)
-      fillRect(g, zx + zw - 1 - ay, barY - 3 + ay, 2 + ay, 1, zcol)
-      fillRect(g, zx - 1, barY + barH + 2 - ay, 2 + ay, 1, zcol)
-      fillRect(g, zx + zw - 1 - ay, barY + barH + 2 - ay, 2 + ay, 1, zcol)
-    }
-
-    // 내 찌 — 흰 세로 바늘 (바보다 길게, 위쪽 다이아몬드 팁)
+    var zw = Math.max(4, Math.round(halfEff * 2 * w))
+    var zcol = (inside || preparing) ? (0xFFFFD94A | 0) : (0xFFFF7A7A | 0)
+    fillRect(g, zx, barY, zw, barH, fadeColor(zcol, 0.32))
     var cx = Math.round(x + F.clamp01(sim.x) * w)
-    var ncol = inside ? (0xFFFFFFFF | 0) : (0xFFFF9A8A | 0)
-    fillRect(g, cx - 1, barY - 6, 3, barH + 12, (0xAA0E1418 | 0))
-    fillRect(g, cx, barY - 6, 1, barH + 12, ncol)
-    drawDiamond(g, cx, barY - 8, 3, (0xAA0E1418 | 0))
-    drawDiamond(g, cx, barY - 8, 2, ncol)
-
-    // 남은 시간 — 바 아래 얇은 선
-    var leftMs = m.params.timeLimit - Math.max(0, elapsed)
-    var tf = F.clamp01(leftMs / m.params.timeLimit)
-    fillRect(g, x, barY + barH + 6, w, 2, (0x66000000 | 0))
-    fillRect(g, x, barY + barH + 6, Math.round(w * tf), 2, tf < 0.2 ? C.red : C.water)
-
-    // 진행도 — 바 아래 가운데 원형 링 + 바늘 아이콘
-    var prog = F.clamp01(sim.progress)
-    var pcol = inside ? (m.gradeId === 'legendary' || m.gradeId === 'mythic' ? C.gold : C.greenHi) : C.red
-    var ringCx = Math.round(x + w / 2)
-    var ringCy = barY + barH + 24
-    drawRing(g, ringCx, ringCy, 11, prog, pcol, (0xAA3A4448 | 0))
-    // 바늘 아이콘 (세로줄 + 아래 갈고리)
-    var hcol = inside ? C.cream : C.redHi
-    fillRect(g, ringCx, ringCy - 6, 1, 9, hcol)
-    fillRect(g, ringCx - 3, ringCy + 3, 4, 1, hcol)
-    fillRect(g, ringCx - 3, ringCy, 1, 3, hcol)
-    fillRect(g, ringCx - 4, ringCy - 1, 1, 1, hcol)
-    var pct = String(Math.round(prog * 100)) + '%'
-    drawScaledCentered(g, font, pct, ringCx + 24, ringCy - 4, inside ? C.cream : C.redHi, 0.8, 30, true)
-
-    // 안내 / 피드백 (링 아래 작게)
-    var by = ringCy + 16
-    if (flashing && m.flashText) {
-      drawCentered(g, font, m.flashText, x + w / 2, by, m.flashKind === 'good' ? C.greenHi : C.redHi, true)
-    } else if (preparing) {
-      drawCentered(g, font, '준비... 곧 입질이 시작됩니다!', x + w / 2, by, C.cream, true)
-    } else if (!inside) {
-      drawScaledCentered(g, font, '이탈! 진행도가 줄어요 — 바늘을 노란 구간 안으로!', x + w / 2, by, C.redHi, 0.85, w, true)
-    }
+    fillRect(g, cx - 1, barY - 5, 3, barH + 10, (inside || preparing) ? (0xFFFFFFFF | 0) : (0xFFFF9A8A | 0))
+    fillRect(g, x, barY + barH + 4, w, 3, (0x88000000 | 0))
+    fillRect(g, x, barY + barH + 4, Math.round(w * F.clamp01(sim.progress)), 3, inside ? C.greenHi : C.red)
+    drawScaledCentered(g, font, (m.gradeName || '') + ' 입질!', sw / 2, Math.round(sh * 0.369), fadeColor(v3LabelColor(m.gradeId), preparing ? 0.72 : 1), 1.2, w, true)
+    var msg = '초록 구간 안에 바늘을 유지하세요'
+    var mcol = C.cream
+    if (flashing && m.flashText) { msg = m.flashText; mcol = m.flashKind === 'good' ? C.goldHi : GUIDE_CORAL }
+    else if (preparing) { msg = '곧 입질이 시작됩니다...' }
+    else if (!inside) { msg = '이탈! 초록 구간으로 바늘을 되돌리세요'; mcol = GUIDE_CORAL }
+    drawScaledCentered(g, font, msg, sw / 2, Math.round(sh * 0.641), mcol, 1.0, Math.min(sw - 16, w + 120), true)
   }
 
   function tierLabel(tier) {

@@ -11,6 +11,7 @@
 //   2) 장력 미니게임: 클라이언트는 '누름/뗌(fishing:minigame_input {sid, round, hold})' 만 보낸다.
 //      서버는 서버 틱(25ms 적분)에서 FishingCore.stepTension 으로 커서·박스·진행도를 직접 시뮬레이션하고
 //      100ms 마다 권위 상태(fishing:minigame_state)를 보낸다. 진행도 1 도달 = 성공, 0 도달 = 도망(실패).
+//      입력 패킷은 도착 시각까지 stepSession 으로 먼저 적분한 뒤 반영한다(20ms 드롭 없음 · 같은 값은 무시).
 //      클라이언트가 보낸 진행도·성공·확률은 아예 읽지 않는다.
 //   3) 성공 시 크기·무게·판정·판매가를 서버가 계산해 custom_data 를 넣은 물고기를 지급한다.
 //      · 진행도가 한 번도 0.20 아래로 내려가지 않았으면 '완벽 포획'(크기·무게 +15%)
@@ -1106,9 +1107,7 @@
     sendState(p, s)
     playBiteHint(p, grade)
     try {
-      var baitTxt = bait ? ' §8· 미끼 ' + bait.color + bait.name : ''
-      var rodTxt = rod.level > 0 ? ' §8· ' + rod.name + ' Lv.' + rod.level : ''
-      p.tell(Text.of('§b[낚시] §f' + grade.color + grade.name + ' 입질! §7클릭 꾹(오른쪽)/떼기(왼쪽)으로 초록 박스 안에 커서를 유지하세요!' + rodTxt + baitTxt))
+      p.tell(Text.of('§b[낚시] §f' + grade.color + grade.name + ' 입질! §7꾹 누르면 → · 떼면 ←'))
     } catch (eT) {}
     return true
   }
@@ -1218,9 +1217,16 @@
     var roundNo = Math.floor(nbtNum(data, 'round', -1))
     if (roundNo !== 0) return
     var now = Date.now()
-    if (s.lastInputAt && now - s.lastInputAt < 20) return
+    var hold = nbtNum(data, 'hold', 0) > 0
+    // 도착 시각까지 먼저 적분한 뒤 새 입력을 반영한다 — 이전 hold 는 도착 직전까지, 새 hold 는 도착 순간부터.
+    //   (20ms 드롭 스로틀 제거 — 빠른 탭의 최종 상태가 버려지지 않는다 · 같은 값이면 무시)
+    var res = stepSession(s, now)
+    if (res === 'win') { finishSuccess(server, p, s); return }
+    if (res === 'lose') { finishFail(server, p, s, 'escaped'); return }
+    if (res === 'timeout') { finishFail(server, p, s, 'timeout'); return }
+    if (s.hold === hold) return
+    s.hold = hold
     s.lastInputAt = now
-    s.hold = nbtNum(data, 'hold', 0) > 0
   }
   //   서버 틱 적분. 'win' | 'lose' | 'timeout' | 'run'
   function stepSession(s, now) {
