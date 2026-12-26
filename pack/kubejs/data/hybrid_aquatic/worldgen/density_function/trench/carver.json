@@ -1,4 +1,4 @@
 {
   "type": "minecraft:constant",
-  "argument": 1e+30
+  "argument": 1000000.0
 }
