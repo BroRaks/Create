@@ -11,15 +11,27 @@
 // ── 플레이어 중심 스폰 ──────────────────────────────────────────
 //   · 각 구역에 플레이어가 있을 때만, 그 플레이어 주변 20~42블록 링에서 자리를 골라
 //     그 구역 레벨/테마에 맞는 몹 1마리를 소환한다(2초에 1마리 시도).
-//   · 구역별 테마 · 바닥 · 몹 (2026-12-23 바닐라 베이스 자체 몹 전환 — 몬스터 모드 22종 제거)
-//       2구역 숲(Lv.5~9)          — moss_block   · 숲 좀비/숲 해골/숲 거미/숲 독거미 + 숲 늑대 · 숲 여우 · 숲 곰(Naturalist) · 숲 멧돼지(Naturalist)
-//       4구역 늪지(Lv.15~20)      — mycelium     · 늪지 좀비/늪지 해골(bogged)/늪지 익사자/늪지 마녀/늪지 슬라임/늪지 거미/늪지 독거미
+//   · 구역별 테마 · 바닥 · 몹
+//       2구역 숲(Lv.5~9)          — moss_block   · 숲 곰(naturalist:bear 50%) · 숲 멧돼지(naturalist:boar 50%) 만
+//                                   2026-12-26 형락님 "숲에 버섯몬스터 나오는거같은데" + "그래" — 갈색·붉은 포자쟁이 스폰 제외.
+//                                   이미 2구역 숲에 남아 있는 rrpg_zone_2 태그 포자쟁이는 sweep 이 정리한다.
+//                                   (초원 rrpg_meadow_* 태그 · 4구역 늪지 rrpg_zone_4 포자쟁이는 절대 건드리지 않는다)
+//       4구역 늪지(Lv.15~20)      — mycelium     · 갈색 포자쟁이(40%) · 붉은 포자쟁이(60%) (균사체 늪지 테마 · 붉은 포자쟁이 우세)
 //     ※ 모든 몹은 /summon + rrpg_zone_spawn 태그다. 바닐라 베이스 몹은 CustomName 한글 이름,
 //       raks_mobs 전용 모드 몹은 언어 파일 이름(엔티티 이름)을 그대로 쓴다 — 바닐라 흰 이름표 없음.
 //       숲 곰 = naturalist:bear (Naturalist 기본은 중립 — 낮에는 반격만, 밤/어둠·새끼 근처에서만 선공)
 //       숲 멧돼지 = naturalist:boar (Naturalist 기본은 중립 — 플레이어를 피하고 맞으면 반격, 체력 절반 아래면 도망)
 //       → 2026-12-26 형락님: 모험 차원 구역 스폰 곰·멧돼지는 둘 다 선공 (aggroNaturalistZoneMobs · 0.5초마다
 //         20블록 안 가장 가까운 플레이어를 분노 대상+타깃으로 지정. 생활 월드 자연 개체는 모드 기본 중립 유지)
+//       → 2026-12-26 12:39 형락님 "멧돼지가 선공을 안한다 곰도" — 원인: KubeJS 2101 은 Entity.getUUID() 를
+//         JS 이름 getUuid / 속성 uuid 로 바꿔 노출한다(@RemapForJS). best.ent.getUUID() 는 undefined 라
+//         호출 순간 TypeError → 아래 try/catch 가 삼켜서 setPersistentAngerTarget·setRemainingPersistentAngerTime·
+//         setTarget 세 줄이 한 번도 실행되지 않았다(대상 산출 직후 예외, warnOnce 는 한 번만 기록).
+//         → targetUuidOf() 로 속성 uuid → getUuid() 순으로 읽는다. UUID 를 못 구하면 STATS.aggroErr 를 올리고
+//            0.5초 뒤 다음 주기에 다시 시도한다.
+//         + 곰은 밤에 잠들거나(SleepGoal · canSleep 은 isAngry()==false 일 때만) 먹이를 들어 있으면
+//           (BearMeleeAttackGoal.canUse 는 빈 손일 때만 true) 분노 타깃을 줘도 공격 목표가 켜지지 않으므로
+//           wakeBearForAggro() 로 잠·앉기·먹기·냄새맡기를 풀고 손에 든 먹이를 비운다(구역 스폰 곰만).
 //       → 2026-12-26 형락님: "모든 선공몹은 20블록이야" + "중립도 20블록" — 모험 차원 필드 몹 전부
 //         (숲 곰·숲 멧돼지·붉은 포자쟁이·해골 전사·숲의 수호자 + 중립 갈색 포자쟁이)
 //         인식/추적 범위(follow_range) 20 고정. 소환 NBT + 0.5초 주기 속성 강제로 기존 개체까지 맞춘다.
@@ -125,7 +137,8 @@
 
   // 구역별 설정 — 초원(1구역)은 기존 RRPG_MeadowMushroomSpawn_Server_v1.js 가 담당한다
   // 2026-12-24 형락님: "내가만든 커스텀몹아니면 모험차원에서 다지워" — 2~4구역 몹을 raks_mobs 독자 몹만으로 구성
-  //   · 2구역 숲(Lv.5~9)          — 숲 곰 · 숲 멧돼지 · 갈색 포자쟁이 · 붉은 포자쟁이
+  //   · 2구역 숲(Lv.5~9)          — 숲 곰(naturalist:bear 50) · 숲 멧돼지(naturalist:boar 50) 만
+  //                                   2026-12-26 형락님 "그래" — 버섯 2종(brown/red_sporeling) 제외. 초원·늪지는 그대로.
   //   · 3구역 어두운 숲(검은숲) — 2026-12-26 "검은숲에 나오는 몹 다지우자"로 스폰 전부 제거 (해골 전사·숲의 수호자·숲 곰·숲 멧돼지·갈색/붉은 포자쟁이)
   //       잔존 rrpg_zone_3 태그 몹은 sweep 에서 제거한다. 해골 전사·숲의 수호자 엔티티 자체는 raks_mobs 에 남아 있으나 어디에도 스폰되지 않는다.
   //   · 4구역 늪지(Lv.15~20)      — 갈색 포자쟁이 · 붉은 포자쟁이 (균사체 늪지 테마 · 붉은 포자쟁이 우세)
@@ -135,10 +148,8 @@
       zone: 2, name: '숲', ground: 'minecraft:moss_block',
       cap: 30, nearCap: 12, nearR: 48, ringMin: 20, ringMax: 42, separation: 12,
       mobs: [
-        { id: 'naturalist:bear', name: '숲 곰', w: 30 },
-        { id: 'naturalist:boar', name: '숲 멧돼지', w: 30 },
-        { id: 'raks_mobs:brown_sporeling', name: '갈색 포자쟁이', w: 20 },
-        { id: 'raks_mobs:red_sporeling', name: '붉은 포자쟁이', w: 20 }
+        { id: 'naturalist:bear', name: '숲 곰', w: 50 },
+        { id: 'naturalist:boar', name: '숲 멧돼지', w: 50 }
       ]
     },
     4: {
@@ -175,7 +186,7 @@
 
   var tickCount = 0
   var WARNED = {}
-  var STATS = { spawned: 0, removedFar: 0, removedCap: 0, removedSafe: 0, blockedSpawn: 0, blockedJoin: 0, removedJunk: 0, weatherCleared: 0, aggroSet: 0, lastZone: 0, lastMob: '' }
+  var STATS = { spawned: 0, removedFar: 0, removedCap: 0, removedSafe: 0, removedOld: 0, blockedSpawn: 0, blockedJoin: 0, removedJunk: 0, weatherCleared: 0, aggroSet: 0, aggroErr: 0, lastZone: 0, lastMob: '' }
 
   function warnOnce(key, err) {
     if (WARNED[key]) return
@@ -472,6 +483,16 @@
     return total
   }
 
+  // 2구역 숲에서 제외한 버섯 몬스터(갈색·붉은 포자쟁이) 중 이미 소환돼 남아 있는 개체 판정.
+  //   rrpg_zone_spawn + rrpg_zone_2 태그가 붙은 kind==='spawn' && zone===2 개체만 대상이다.
+  //   · 초원 포자쟁이는 kind==='meadow'(rrpg_meadow_mushroom · rrpg_meadow_red_sporeling 태그) 라 걸리지 않는다.
+  //   · 4구역 늪지 포자쟁이는 zone===4 라 걸리지 않는다.
+  function isZone2OldSporeling(m) {
+    if (!m || m.kind !== 'spawn' || m.zone !== 2) return false
+    var tid = entityTypeIdOf(m.ent)
+    return tid === 'raks_mobs:brown_sporeling' || tid === 'raks_mobs:red_sporeling'
+  }
+
   // ── 정리 (5초마다) ───────────────────────────────────────────────
   function sweep(server) {
     var level = null
@@ -489,11 +510,19 @@
       mobs.splice(i, 1)
     }
     // 2) 안전지대 침입 · 80블록 밖 방치 정리 · 검은숲(3구역) 잔존 몹 제거 (2026-12-26 "검은숲에 나오는 몹 다지우자")
+    //    · 2구역 숲에서 뺀 포자쟁이(rrpg_zone_2 태그 + raks_mobs:brown_sporeling/red_sporeling)도 여기서 정리한다.
+    //      초원(rrpg_meadow_* · kind==='meadow')과 4구역 늪지(rrpg_zone_4)는 이 판정에 걸리지 않는다.
     for (i = mobs.length - 1; i >= 0; i--) {
       m = mobs[i]
       if (m.kind === 'spawn' && m.zone === 3) {
         discardEnt(m.ent)
         STATS.removedSafe++
+        mobs.splice(i, 1)
+        continue
+      }
+      if (isZone2OldSporeling(m)) {
+        discardEnt(m.ent)
+        STATS.removedOld++
         mobs.splice(i, 1)
         continue
       }
@@ -746,6 +775,12 @@
   //   생활 월드 자연 개체·길들인 개체·새끼·안전지대 안 플레이어는 건드리지 않는다.
   //   같은 스캔에서 필드 몹 전부(FIELD_IDS, 중립 갈색 포자쟁이 포함)의 follow_range 를 20으로 강제한다 —
   //   갈색 포자쟁이(24)·붉은 포자쟁이(기본 32)·해골 전사(32)·숲의 수호자(36)·곰/멧돼지 모드 기본값까지 기존 개체 포함.
+  //   · 2026-12-26 12:39 형락님 "멧돼지가 선공을 안한다 곰도": 예전 코드는 best.ent.getUUID() 를 썼는데
+  //     KubeJS 2101 은 getUUID 를 getUuid / 속성 uuid 로 리매핑(@RemapForJS)해 이 호출이 TypeError 를 낸다.
+  //     예외는 바로 아래 try/catch 가 삼켜서 (warnOnce 한 번만 기록) 분노·타깃 지정이 통째로 실행되지 않았다.
+  //     → targetUuidOf() 로 uuid 속성(→ getUuid → getUUID)을 읽는다.
+  //   · 곰은 추가로 잠(SleepGoal)·먹이 들고 앉기(BearMeleeAttackGoal 은 빈 손일 때만 true)를 wakeBearForAggro() 로 해제한다.
+  //   · 생활 월드 자연 개체는 이 함수 대상이 아니다(level 이 kubejs:rrpg 이고 rrpg_zone_spawn 태그가 있어야 함).
   var AGGRO_RANGE = FIELD_FOLLOW_RANGE
   var AGGRO_INTERVAL_TICKS = 10   // 0.5초마다
   var AttributesCls = null
@@ -764,6 +799,38 @@
     try { if (typeof p.isCreative === 'function' && p.isCreative()) return true } catch (e1) {}
     try { if (p.abilities && p.abilities.instabuild) return true } catch (e2) {}
     return false
+  }
+  // 플레이어 UUID 를 KubeJS 2101 에서 실제로 존재하는 이름으로 읽는다.
+  //   · KubeJS Rhino 는 Entity.getUUID() 에 @RemapForJS("getUuid") 를 붙여 JS 이름을 getUuid 로 바꿔 노출한다
+  //     (getYRot → getYaw 와 같은 규칙). 따라서 getUUID() 는 undefined 이고 호출하면 TypeError 가 난다.
+  //   · 속성 uuid(빈 getter getUuid) → getUuid() → getUUID() 순으로 시도한다.
+  function targetUuidOf(p) {
+    if (!p) return null
+    try { var u0 = p.uuid; if (u0) return u0 } catch (eU0) {}
+    try { if (typeof p.getUuid === 'function') { var u1 = p.getUuid(); if (u1) return u1 } } catch (eU1) {}
+    try { if (typeof p.getUUID === 'function') { var u2 = p.getUUID(); if (u2) return u2 } } catch (eU2) {}
+    return null
+  }
+  var EquipmentSlotCls = null
+  try { EquipmentSlotCls = Java.loadClass('net.minecraft.world.entity.EquipmentSlot') } catch (eEsCls) { EquipmentSlotCls = null }
+  var ItemStackCls = null
+  try { ItemStackCls = Java.loadClass('net.minecraft.world.item.ItemStack') } catch (eIsCls) { ItemStackCls = null }
+  // 곰 전용 — 밤에 잠들거나(SleepGoal) 먹이를 들어 앉아 있으면 분노 타깃을 줘도 공격이 안 나간다.
+  //   · Bear.canSleep() 은 isAngry()==false 일 때만 true — 아래에서 남은 분노 시간을 매 주기 다시 채우므로 재수면은 막힌다.
+  //   · Bear$BearMeleeAttackGoal.canUse()/canContinueToUse() 는 getMainHandItem().isEmpty() 일 때만 true — 손에 든 먹이를 비운다.
+  //   · Bear.aiStep() 은 손이 비지 않았으면 stopBeingAngry() 를 부르므로 빈손이 분노 유지에도 필요하다.
+  //   여기서는 구역 스폰 곰(rrpg_zone_spawn 태그)만 대상이다 — 생활 월드 자연 곰은 건드리지 않는다.
+  function wakeBearForAggro(ent) {
+    try { if (typeof ent.isSleeping === 'function' && ent.isSleeping() && typeof ent.setSleeping === 'function') ent.setSleeping(false) } catch (eSl) {}
+    try { if (typeof ent.isSitting === 'function' && ent.isSitting() && typeof ent.setSitting === 'function') ent.setSitting(false) } catch (eSi) {}
+    try { if (typeof ent.isEating === 'function' && ent.isEating() && typeof ent.setEating === 'function') ent.setEating(false) } catch (eEa) {}
+    try { if (typeof ent.isSniffing === 'function' && ent.isSniffing() && typeof ent.setSniffing === 'function') ent.setSniffing(false) } catch (eSn) {}
+    try {
+      if (typeof ent.getMainHandItem === 'function' && EquipmentSlotCls && ItemStackCls) {
+        var mh = ent.getMainHandItem()
+        if (mh && !mh.isEmpty()) ent.setItemSlot(EquipmentSlotCls.MAINHAND, ItemStackCls.EMPTY)
+      }
+    } catch (eHeld) {}
   }
   function aggroNaturalistZoneMobs(server) {
     var level = null
@@ -806,16 +873,19 @@
         bestD2 = d2
       }
       if (!best) continue
+      var targetUuid = targetUuidOf(best.ent)
+      if (!targetUuid) { STATS.aggroErr++; continue }
       try {
+        if (id === 'naturalist:bear') wakeBearForAggro(ent)
         if (typeof ent.setPersistentAngerTarget === 'function') {
-          ent.setPersistentAngerTarget(best.ent.getUUID())
+          ent.setPersistentAngerTarget(targetUuid)
         }
         if (typeof ent.setRemainingPersistentAngerTime === 'function') {
           ent.setRemainingPersistentAngerTime(600)
         }
         if (typeof ent.setTarget === 'function') ent.setTarget(best.ent)
         set++
-      } catch (eAggro) { warnOnce('aggroNaturalist', eAggro) }
+      } catch (eAggro) { STATS.aggroErr++; warnOnce('aggroNaturalist', eAggro) }
     }
     if (set > 0) STATS.aggroSet += set
     return set
@@ -870,5 +940,5 @@
     }
   } catch (eBridge) {}
 
-  console.info(TAG + ' 로드 완료 — 숲(2)·늪지(4) 몹 스폰 (검은숲 3구역 몹 제거) + RRPG 차원 자연 스폰 전역 차단(checkSpawn·spawned·5초 정리) + 80블록 방치·과밀·안전지대 정리')
+  console.info(TAG + ' 로드 완료 — 숲(2: 곰·멧돼지 50:50) · 늪지(4) 몹 스폰 (검은숲 3구역 몹 제거 · 2구역 잔존 포자쟁이 sweep 정리) + RRPG 차원 자연 스폰 전역 차단(checkSpawn·spawned·5초 정리) + 80블록 방치·과밀·안전지대 정리 + 곰·멧돼지 선공(20블록)')
 })()

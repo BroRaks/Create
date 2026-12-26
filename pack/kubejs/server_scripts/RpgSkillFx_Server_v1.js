@@ -11,9 +11,10 @@
 //     · 법사 — 화염구(백열/화염/잔불 3단 동심원 충격파 + 상승 불티) · 번개(하늘→지면 다중 지그재그 낙뢰 + 지면 원소 문양)
 //     · 도사 — 회복진(회전 이중 마법진 + 육각 별 + 떠오르는 꽃잎) · 결계(옥색-금빛 육각 실드 구체 + 공명 파동)
 //   · 모든 스킬: 시전 순간 발밑 원소 문양 링(12~16포인트) + 짧은 발광 코어 버스트
-//   · 일반 타격(근접): 직업 시그니처 컬러 짧은 사선 참격 스파크 (스팸 방지 쿨타임)
-//   · 치명타: 황금-진홍 십자 섬광 + crit 버스트 + 짧은 화면 가장자리 비네트 플래시(알파 ≤ 0.14)
-//   · 처치 피니셔: 부드러운 별빛·영혼 상승 소용돌이 + 작은 지면 소멸 링
+//   · 2026-12-26 형락님 "파티클 나오는거 지워" — 일반 타격(근접)·치명타 타격 파티클(fxHitSpark/fxCrit) 전면 OFF.
+//     HIT_FX_ENABLED = false → combat() 는 즉시 반환한다(더스트 네모 픽셀·CRIT/ENCHANTED_HIT/FIREWORK/END_ROD·
+//     치명타 비네트·치명타 사운드 모두 타격 프레임에서 나오지 않는다). 스킬 연출(emit)·처치 피니셔(fxKill)는 그대로.
+//     데미지 숫자(RpgDamageNum)와 숫자 뒤 핑크 스타버스트는 이 파일이 아니라 별도라 영향 없음.
 //
 // ── 패킷 (서버 → 클라) ────────────────────────────────────────────
 //   · 'rpg:skillfx' — 기존 카메라 흔들림 { act:'shake', power, ms, seed } (계약 유지)
@@ -42,6 +43,8 @@
   var RNG = 123456789
   var WARNED = {}
 
+  // 2026-12-26 형락님 "파티클 나오는거 지워" — 평타·치명타 타격 연출(더스트 사각 픽셀·흰 별/십자·치명타 버스트) OFF
+  var HIT_FX_ENABLED = false
   var MAX_PARTICLES_PER_SKILL = 260
   var MAX_PARTICLES_COMBAT = 170
   var MAX_PARTICLES_KILL = 140
@@ -1828,6 +1831,8 @@
   }
 
   // ── 일반 타격 · 치명타 · 처치 피니셔 ─────────────────────────────
+  //   ※ 2026-12-26 HIT_FX_ENABLED=false 로 일반 타격(fxHitSpark)·치명타(fxCrit)는 combat() 에서 호출되지 않는다.
+  //     (함수 본문은 되돌리기 쉽도록 보존 — 다시 쓰려면 HIT_FX_ENABLED = true. 처치 피니셔 fxKill 은 유지.)
   var HIT_CD = {}
   var CRIT_CD = {}
   var KILL_DONE = {}
@@ -1876,7 +1881,10 @@
   }
 
   // RpgDamageNum_Server_v1.js 가 일반/치명타 피해를 분류한 뒤 부른다 (스킬 피해는 부르지 않음)
+  // 2026-12-26 형락님 "파티클 나오는거 지워" — HIT_FX_ENABLED=false 면 일반/치명타 타격 연출을 전혀 내지 않는다.
+  //   (영상의 주황/보라 네모 픽셀 = DustParticleOptions, 흰 십자/별 = CRIT·ENCHANTED_HIT·FIREWORK·END_ROD)
   function combat(player, info) {
+    if (!HIT_FX_ENABLED) return
     if (!player || !info) return
     if (entityDimId(player) !== DIM) return
     var uid = uuidStr(player)
@@ -2055,5 +2063,5 @@
   }
   try { S.fxSrv = API } catch (eSet) { warnOnce('attach', eSet) }
 
-  console.info(TAG + ' 로드 완료 v1.2 — 원신풍 10종 다층 원소 이펙트(Dust 그라데이션·원소 문양) · 일반/치명타/처치 · 비네트 rpg:vfx · 카메라 흔들림 rpg:skillfx')
+  console.info(TAG + ' 로드 완료 v1.2 — 원신풍 10종 다층 원소 이펙트(Dust 그라데이션·원소 문양) · 평타/치명타 타격 파티클 OFF(HIT_FX_ENABLED=false) · 처치·비네트 rpg:vfx · 카메라 흔들림 rpg:skillfx')
 })()
