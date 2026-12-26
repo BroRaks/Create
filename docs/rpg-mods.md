@@ -886,3 +886,20 @@ jar 바이트코드(`LevelsConfig`·`Threat`·`MobLeveler`·`Stats`·`RanksConfi
 - `KJ_PACK=work/Create_tickets/pack/kubejs python3 audit_qa/run_all.py` → **9/9 ALL PASS** (`audit_qa/registry.json` 에 `kubejs:adv_change_ticket`·`kubejs:skill_reset_ticket` 추가).
 - `KJ_PACK=work/Create_tickets/pack/kubejs python3 statui_qa/run_qa.py` → **786검사 ALL PASS** (초기화권 4종 도트/팔레트/외곽선 · 우클릭 제거 · 버튼 3종/모달/요청 · 미보유·대상 없음 차단 · 서버 `stat_reset`/`job_reset`/`adv_reset` 성공/차단/미소모).
 - `KJ_PACK=work/Create_tickets/pack/kubejs python3 skilltab_qa/run_qa.py` → **148검사 ALL PASS** (스킬 초기화 버튼/모달 · 미보유/대상 없음 차단 · `skilltab:reset` 페이로드 · ok 시 모든 트리 단축키 비움/저장 · 실패 시 유지 · 서버 SP/쿨타임 초기화).
+
+## 19. Naturalist 생활 월드 잔여 개체 정리 — 곰·고래 등 `naturalist:*` 완전 차단 (2026-12-26, 1.5.58 실기 제보)
+
+- 제보: 형락님 2026-12-26 14:48 `"생활월드에 곰이랑 고래이런거 다나온다"`.
+- **원인**
+  - naturalist 2.0.7 은 1.5.57(12:21 · `8e65964`)에 들어왔고, 1.5.58(`9d482fb`, 13:09) 전까지 서버 생활 월드에 차단이 없어 `naturalist:add_animals` 바이옴 모디파이어가 넣은 50종 동물(곰 `naturalist:bear`/`black_bear` · 고래 `naturalist:whale` · 사슴·새·물고기·상어 등)이 자연 스폰됐다. 바닐라 동물과 같은 영속 개체라 청크에 저장된 채 남는다. ("고래"는 `naturalist:whale` — 팩 140 jar 중 고래 엔티티는 naturalist 뿐)
+  - 1.5.58 의 차단 3종(InControl `config/incontrol/spawn.json` · `RpgModSpawnBlock` `checkSpawn` · `kubejs/data/naturalist/neoforge/biome_modifier/` 5개 no-op)은 모두 **새로 스폰되는 것만** 막고, 이미 저장된 개체를 지우는 코드가 없었다.
+  - **서버 PC 에 내려가는 `server-pack.zip` 은 `kubejs/server_scripts/`(78개)만 담는다.** → InControl naturalist 규칙과 biome_modifier 덮어쓰기, `ant_hill` loot_table 덮어쓰기는 서버 PC 에 도달하지 않는다. (KubeJS 데이터팩은 모드 데이터팩 뒤에 들어가 덮어쓰기가 유효하지만 — `ServerScriptManager.createPackResources` 의 `findAfterModsIndex` — 파일 자체가 클라·싱글에만 있으면 서버 월드에는 적용되지 않는다.) 그래서 서버에서 확실히 도는 차단은 `server_scripts` 뿐이다.
+- **수정 — 신규 `pack/kubejs/server_scripts/NaturalistLifeBlock_Server_v1.js`** (server-pack 포함 대상)
+  - `EntityEvents.spawned`(EntityJoinLevelEvent): 생활 월드 3종(`minecraft:overworld` · `the_nether` · `the_end`)에 `naturalist:*` 가 들어오면(자연 스폰 잔여 · 청크 로드 복원 · /summon · 스폰 알 · 사육 · 양동이 · 개미언덕 `addFreshEntity` · 알 부화 …) 취소 + `discard()`. 청크에 저장돼 있던 개체는 그 청크를 처음 불러올 때 사라진다.
+  - `ServerEvents.loaded` 1회 + `ServerEvents.tick` 50틱(2.5초)마다 생활 월드 3종의 로드된 `naturalist:*` 를 조용히 `discard()`(죽음 소리·드롭 없음).
+  - 모험 차원(`kubejs:rrpg` · `kubejs:rrpg_boss`)과 그 밖의 차원은 대상이 아니다 — RRPG 2구역 숲 `naturalist:bear`/`boar`(`rrpg_zone_spawn` · `RRPG_MobSpawner` `/summon`) 100% 유지.
+  - 기존 `RpgModSpawnBlock_Server_v1.js`(자연 스폰 4사유 취소) · `NaturalistDropBlock_Server_v1.js` · `NaturalistRecipeBlock_Server_v1.js` 는 그대로.
+- **검증**
+  - `naturalist_block_work/qa/naturalist_life_block_qa.py` → **ALL PASS (111 checks)** — jar 사실(50종 · whale) · 고래 정체 · 1.5.58 기존 차단 유지 · 정적 검사 · QuickJS `EntityEvents.spawned` 21/21 · sweep(loaded 1회 · tick 50주기 · iterator/size-get/array) · RRPG 무간섭 · server-pack 경로.
+  - `newmob_isolation_work/qa/newmob_isolation_qa.py` (REPO=naturalist_block_work/repo) → **ALL PASS (212 checks)**.
+  - `KJ_PACK=naturalist_block_work/repo/pack/kubejs python3 audit_qa/run_all.py` → **9/9 ALL PASS** (rhino parse 196파일 0 err · redecl 0 · block-scope 0 · lint fatal 0 · events 0 · ids 0 · channels 0 · load smoke client 116·server 123 0 fail).
