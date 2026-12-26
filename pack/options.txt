@@ -321,3 +321,4 @@ key_key.sword_soaring.acceleration:key.keyboard.unknown
 key_key.sword_soaring.sword_skill:key.keyboard.unknown
 key_key.sword_soaring.sword_back:key.keyboard.unknown
 key_fdlib.key.end_cutscene:key.keyboard.unknown
+key_key.healthbars.toggle_health_bars:key.keyboard.unknown

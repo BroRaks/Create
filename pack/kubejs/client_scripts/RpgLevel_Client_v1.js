@@ -18,6 +18,9 @@
 //   · 레벨 색상: 내 레벨과 비슷하면 흰색 · 3~4 높으면 노랑 · 5 이상 높으면 빨강 ·
 //     5 이상 낮으면 회색. 내 레벨은 서버 상태(rpg:state)로 받는다.
 //   · 플레이어 상태 수신 + 능력치 탭(Menu_Client)이 쓰는 다리(global.RpgLevel.cli) 제공.
+//   · 2026-12-26: 자체 몹 위 이름표+체력바 그리기 OFF (MOB_HEALTHBAR_ENABLED=false) — 형락님
+//     "우리 체력바 일단 빼고 Kubejsrpg처럼 체력바 모드 넣어보자" → HealthBars 모드(Fuzs)로 대체.
+//     레벨·경험치·스탯·rpg:mobs/rpg:state 수신·R.cli 는 100% 그대로. 다시 켜려면 플래그만 true.
 //
 //   Rhino 규칙: var 만 · 화살표 함수/템플릿 금지 · 8자리 색은 |0 · drawString 시그니처 명시.
 (function () {
@@ -41,6 +44,13 @@
   var PLATE_WORLD_UNIT_AIM = 0.020
   var PLATE_MAX_SCALE = 1.85        // ≥ 2.4블록 부터는 이 배율로 고정(코앞에서 과도하게 커지지 않게)
   var PLATE_MAX_SCALE_AIM = 1.50    // 에임 이름표 · ≥ 2.2블록 부터 고정
+  // ── 2026-12-26: 우리 자체 몹 위 이름표+체력바 그리기 OFF ─────────────────
+  //   형락님 "우리 체력바 일단 빼고 Kubejsrpg처럼 체력바 모드 넣어보자" → KubejsRPG 가 쓰는
+  //   HealthBars 모드(Fuzs · pack/mods/healthbars-v21.1.1-mc1.21.1+neoforge.jar)로 대체.
+  //   · 끄는 범위: 몹 위 이름표+체력바 표시(onHud JS 폴백 + raks_mobs 자바 렌더러 RpgNameplateRenderer 로의 틱 push)뿐.
+  //   · 유지: 레벨·경험치·스탯 계산/저장(서버) · rpg:mobs 수신(mobLevels/mobVitals) · rpg:state/myState · R.cli 능력치 탭 연동 100%.
+  //   · 다시 켜려면 이 값을 true 로 — 자바 렌더러는 push 를 받을 때만 그리므로 함께 되살아난다.
+  var MOB_HEALTHBAR_ENABLED = false
 
   var C = {
     ink: (0xE61A1710 | 0),
@@ -669,6 +679,7 @@
 
   var occCache = {}
   function onHud(event) {
+    if (!MOB_HEALTHBAR_ENABLED) return // 2026-12-26: 자체 몹 체력바 OFF (HealthBars 모드가 그린다)
     if (javaPlate()) return // 자바 렌더러가 그린다 (폴백 시에만 JS 그림)
     var g = null
     try { g = event.getGuiGraphics() } catch (e0) {}
@@ -820,6 +831,7 @@
   }
   try {
     ClientEvents.tick(function (event) {
+      if (!MOB_HEALTHBAR_ENABLED) return // 2026-12-26: 자체 몹 체력바 OFF — 자바 렌더러(RpgNameplateRenderer)도 push 를 못 받아 그리지 않는다
       var jp = javaPlate()
       if (!jp) return
       try { jp.push(myState ? myState.level : 1, mobListRaw || '') } catch (ePush) { logOnce('platePush', ePush) }
