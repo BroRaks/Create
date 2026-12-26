@@ -21,6 +21,19 @@
 //
 // ── 로그 ────────────────────────────────────────────────────────
 //   logs/kubejs/server.log → [HybridAquaticTrade] 로 시작하는 줄
+//
+// ── 1.5.61 핫픽스 — VillagerTradesEvent 의 Int2ObjectMap 접근 ────
+//   1.5.60 은 `trades.int2ObjectEntrySet()` 처럼 맵에 점(.) 프로퍼티 접근을 했는데, 부팅 중
+//   `ClassCastException: String cannot be cast to Integer` 로 서버가 멈췄다.
+//   · event.getTrades() 의 반환형은 fastutil `Int2ObjectMap<List<ItemListing>>` 이다.
+//   · Rhino(2101.2.7-build.85)는 java.util.Map 구현체를 NativeJavaMap 으로 감싸고,
+//     NativeJavaMap.get(String) 은 Java 멤버를 찾기 전에 `map.containsKey(String)` 을 먼저 부른다.
+//     fastutil Int2ObjectMap.containsKey(Object) 는 키를 Integer 로 캐스팅하므로 String 키에서 ClassCastException 이 난다.
+//     이 예외는 래핑되지 않은 RuntimeException 인 채로 Interpreter 를 빠져나가서(onlyFinally 경로) JS try/catch 로도 잡히지 않고
+//     EventBus 까지 올라가 서버 부팅을 중단시킨다.
+//   · 그래서 trades 에는 점 프로퍼티 접근을 절대 하지 않고, 미리 구해 둔 리플렉션
+//     `Int2ObjectMap.class.getMethod("values")` 의 `Method.invoke(trades)` 로만 값을 꺼낸다.
+//     values() 의 반환형은 fastutil ObjectCollection(Map·List·Set 아님) 이라 NativeJavaMap 을 타지 않는다.
 (function () {
   'use strict'
   var TAG = '[HybridAquaticTrade]'
@@ -36,6 +49,30 @@
   } catch (eLoad) {
     RandomSource = null
   }
+
+  // Int2ObjectMap.values() 메서드 핸들 — 리플렉션으로만 준비한다(trades 인스턴스는 건드리지 않음)
+  var TradeValuesMethod = null
+  try {
+    var IoMapClass = Java.loadClass('it.unimi.dsi.fastutil.ints.Int2ObjectMap')
+    if (IoMapClass) {
+      var IoMapReflect = IoMapClass.__javaObject__
+      if (IoMapReflect) TradeValuesMethod = IoMapReflect.getMethod('values')
+    }
+  } catch (eRef1) {
+    TradeValuesMethod = null
+  }
+  if (!TradeValuesMethod) {
+    try {
+      var ClassCls = Java.loadClass('java.lang.Class')
+      if (ClassCls) {
+        var IoMapReflect2 = ClassCls.forName('it.unimi.dsi.fastutil.ints.Int2ObjectMap')
+        if (IoMapReflect2) TradeValuesMethod = IoMapReflect2.getMethod('values')
+      }
+    } catch (eRef2) {
+      TradeValuesMethod = null
+    }
+  }
+  if (!TradeValuesMethod) console.warn(TAG + ' Int2ObjectMap.values 리플렉션 준비 실패 — 주민 거래 정리를 건너뜁니다')
 
   function stackIdOf(st) {
     if (!st) return ''
@@ -93,15 +130,19 @@
         var trades = null
         try { trades = event.getTrades() } catch (eT) { trades = null }
         if (!trades) return
+        if (!TradeValuesMethod) return
+        // ⚠️ trades 는 NativeJavaMap — 점(.) 접근 금지! 리플렉션 invoke 로만 만진다(파일 상단 1.5.61 주석 참고)
+        var vals = null
+        try { vals = TradeValuesMethod.invoke(trades) } catch (eInv) { vals = null }
+        if (!vals) return
         var it = null
-        try { it = trades.int2ObjectEntrySet().iterator() } catch (eIt) { it = null }
+        try { it = vals.iterator() } catch (eIt) { it = null }
         if (!it) return
         var total = 0
         while (it.hasNext()) {
-          var entry = it.next()
-          if (!entry) continue
           var list = null
-          try { list = entry.getValue() } catch (eV) { list = null }
+          try { list = it.next() } catch (eN) { list = null }
+          if (!list) continue
           total += filterList(list)
         }
         if (total > 0) console.info(TAG + ' 주민 거래에서 hybrid_aquatic 거래 ' + total + '개 제거')
