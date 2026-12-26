@@ -33,7 +33,7 @@ global.FishingCore = (function () {
   var TIER_LABEL = { normal: '일반', big: '대어', whale: '월척' }
   var TIER_COLOR = { normal: '§7', big: '§a', whale: '§6§l' }
   var TIER_PCT = { normal: '', big: '상위 15%', whale: '상위 3%' }
-  var HABITAT_LABEL = { fresh: '민물', sea: '바다', any: '전역', night: '밤 · 민물', rain: '비 · 민물' }
+  var HABITAT_LABEL = { fresh: '강', sea: '바다', any: '강 · 바다', night: '밤 · 강', rain: '비 · 강' }   // 2026-12-26 형락님 — 민물→강, 전역→강 · 바다
   var GRADE_TAG = { common: '§f', uncommon: '§a', rare: '§b', legendary: '§6', mythic: '§d§l' }
 
   // ── 상수 ────────────────────────────────────────────────────────
@@ -147,14 +147,15 @@ global.FishingCore = (function () {
 
   // ── 커스텀 낚싯대 5단계 ─────────────────────────────────────────
   //   boxMult(등급별 곡선)·chargeMult·decayMult·biteMult 보정이 실제 장력 미니게임·입질 대기에 그대로 들어간다.
-  //   price = 상점 단품 구매가 · upgradeCost = 이전 단계 낚싯대를 소모하고 올릴 때 비용
-  //   durability = 내구도 최대치(입질 회수 1회당 1 감소, raks_mobs RaksRodItems 의 durability 와 같은 값).
+  //   price = 그 단계까지 누적 가격(참고용 · Lv.1 구매가 5,000원). Lv.2~5 는 직접 구매 불가 — 직전 단계 낚싯대를 소모하는 업그레이드로만 얻는다.
+  //   upgradeCost = 업그레이드 비용 (Lv.2 25,000 · Lv.3 50,000 · Lv.4 100,000 · Lv.5 200,000 → Lv.5 까지 총 5,000+25,000+50,000+100,000+200,000 = 380,000원)
+  //   내구도: 5종 전부 무제한 (raks_mobs RaksRodItems 에 durability 없음 · RaksFishingRodItem 이 내구도를 소모하지 않는다)
   var RODS = [
-    { level: 1, base: 'rod_wood', id: 'kubejs:rod_wood', name: '나무 낚싯대', price: 3000, upgradeCost: 0, boxMult: 1.00, chargeMult: 1.00, decayMult: 1.03, biteMult: 1.00, durability: 128, color: '§f', desc: '초보 어부의 첫 낚싯대. 기준 성능(박스 지수 ×1.00 · 충전 ×1.00 · 감쇠 ×1.03 · 입질 ×1.00).' },
-    { level: 2, base: 'rod_bamboo', id: 'kubejs:rod_bamboo', name: '대나무 낚싯대', price: 10000, upgradeCost: 6000, boxMult: 1.30, chargeMult: 1.02, decayMult: 1.02, biteMult: 0.93, durability: 192, color: '§a', desc: '가볍고 탄탄한 대나무 낚싯대. 박스 지수 ×1.30 · 충전 ×1.02 · 감쇠 ×1.02 · 입질 ×0.93.' },
-    { level: 3, base: 'rod_bronze', id: 'kubejs:rod_bronze', name: '청동 낚싯대', price: 30000, upgradeCost: 18000, boxMult: 1.50, chargeMult: 1.04, decayMult: 1.01, biteMult: 0.86, durability: 320, color: '§b', desc: '청동 릴이 달린 낚싯대. 박스 지수 ×1.50 · 충전 ×1.04 · 감쇠 ×1.01 · 입질 ×0.86.' },
-    { level: 4, base: 'rod_deepsea', id: 'kubejs:rod_deepsea', name: '심해 낚싯대', price: 90000, upgradeCost: 60000, boxMult: 1.70, chargeMult: 1.06, decayMult: 1.00, biteMult: 0.79, durability: 512, color: '§5', desc: '심해의 압력을 버티는 낚싯대. 박스 지수 ×1.70 · 충전 ×1.06 · 감쇠 ×1.00 · 입질 ×0.79.' },
-    { level: 5, base: 'rod_dragon', id: 'kubejs:rod_dragon', name: '용왕 낚싯대', price: 260000, upgradeCost: 160000, boxMult: 2.00, chargeMult: 1.14, decayMult: 0.90, biteMult: 0.72, durability: 1024, color: '§6', desc: '용왕의 비늘을 벼린 최고급 낚싯대. 박스 지수 ×2.00 · 충전 ×1.14 · 감쇠 ×0.90 · 입질 ×0.72.' }
+    { level: 1, base: 'rod_wood', id: 'kubejs:rod_wood', name: '나무 낚싯대', price: 5000, upgradeCost: 0, boxMult: 1.00, chargeMult: 1.00, decayMult: 1.03, biteMult: 1.00, color: '§f', desc: '초보 어부의 첫 낚싯대. 기준 성능(박스 지수 ×1.00 · 충전 ×1.00 · 감쇠 ×1.03 · 입질 ×1.00).' },
+    { level: 2, base: 'rod_bamboo', id: 'kubejs:rod_bamboo', name: '대나무 낚싯대', price: 30000, upgradeCost: 25000, boxMult: 1.30, chargeMult: 1.02, decayMult: 1.02, biteMult: 0.93, color: '§a', desc: '가볍고 탄탄한 대나무 낚싯대. 박스 지수 ×1.30 · 충전 ×1.02 · 감쇠 ×1.02 · 입질 ×0.93.' },
+    { level: 3, base: 'rod_bronze', id: 'kubejs:rod_bronze', name: '청동 낚싯대', price: 80000, upgradeCost: 50000, boxMult: 1.50, chargeMult: 1.04, decayMult: 1.01, biteMult: 0.86, color: '§b', desc: '청동 릴이 달린 낚싯대. 박스 지수 ×1.50 · 충전 ×1.04 · 감쇠 ×1.01 · 입질 ×0.86.' },
+    { level: 4, base: 'rod_deepsea', id: 'kubejs:rod_deepsea', name: '심해 낚싯대', price: 180000, upgradeCost: 100000, boxMult: 1.70, chargeMult: 1.06, decayMult: 1.00, biteMult: 0.79, color: '§5', desc: '심해의 압력을 버티는 낚싯대. 박스 지수 ×1.70 · 충전 ×1.06 · 감쇠 ×1.00 · 입질 ×0.79.' },
+    { level: 5, base: 'rod_dragon', id: 'kubejs:rod_dragon', name: '용왕 낚싯대', price: 380000, upgradeCost: 200000, boxMult: 2.00, chargeMult: 1.14, decayMult: 0.90, biteMult: 0.72, color: '§6', desc: '용왕의 비늘을 벼린 최고급 낚싯대. 박스 지수 ×2.00 · 충전 ×1.14 · 감쇠 ×0.90 · 입질 ×0.72.' }
   ]
   var ROD_BY_BASE = {}
   var ROD_BY_ID = {}
@@ -228,6 +229,7 @@ global.FishingCore = (function () {
     return n
   }
   function clamp01(v) { return clamp(v, 0, 1) }
+  function frac01(v) { var n = Number(v); if (!isFinite(n)) return 0; return n - Math.floor(n) }
   function round1(v) { return Math.round(Number(v) * 10) / 10 }
   function round2(v) { return Math.round(Number(v) * 100) / 100 }
   function round3(v) { return Math.round(Number(v) * 1000) / 1000 }
@@ -485,7 +487,7 @@ global.FishingCore = (function () {
     var kg = Number(d.weightKg)
     var hasData = isFinite(cm) && isFinite(kg) && cm > 0 && kg > 0
     var tier = d.tier ? String(d.tier) : (hasData ? tierOfRatios(sizeRatioOf(fish, cm), weightRatioOf(fish, kg)) : 'normal')
-    out.push('§7등급: ' + g.color + g.name + ' §8· 서식 ' + (HABITAT_LABEL[fish.habitat] || '전역'))
+    out.push('§7등급: ' + g.color + g.name + ' §8· 서식 ' + (HABITAT_LABEL[fish.habitat] || '강 · 바다'))
     if (hasData) {
       out.push('§7크기: §f' + fmt1(cm) + ' cm §8/ 무게: §f' + fmt2(kg) + ' kg')
       out.push('§7판정: ' + tierText(tier))
@@ -563,20 +565,39 @@ global.FishingCore = (function () {
     }
   }
   //   t: 라운드 시작(준비 시간 뒤)부터 흐른 시간(초)
-  //   박스 중심 0~1. g(t) = zoneRate*t + swingAmp*sin(...) + burstAmp*sin(...) 를 삼각파로 접은 값.
-  //   g 의 도함수가 음수로 꺾이는 순간이 '역주행 페이크' 다.
+  //   박스 중심 0~1. 서버·클라가 같은 round(시드 = phase1·phase2·swingFreq·zoneRate)로 같은 값을 계산한다.
+  //   2026-12-26 개편 — 예전 삼각파는 t=0 에서 늘 왼쪽 끝(lo)에서 출발해 오른쪽으로만 먼저 가서 '오른쪽으로만 간다' 느낌이었다.
+  //   이제 시드에서 뽑은 위상 3개를 가진 사인 3중 합으로 박스를 움직인다:
+  //     · 시작 위치·첫 방향이 시드마다 달라 왼쪽↔오른쪽을 골고루 오간다(0~25초 이동 시간 왼쪽≈오른쪽 50%).
+  //     · 등급 활동량 act(swingFreq 1.8→3.2 로 단조 증가)가 기준 왕복 주파수(f1)와 잔물결 가중(a3)을 키운다
+  //       → 고급→신화로 갈수록 방향 전환·급가속·짧은 페이크/멈춤이 잦다.
+  //     · s ∈ [-1,1] 을 ±1 로 잘라 z = lo + span·(0.5 + 0.5·s) — 박스 끝에서 잠긴 멈추는 0.25~0.4초짜리 페이크 멈춤도 생긴다.
+  //       결과는 항상 [lo, lo+span] = [half+zoneMargin, 1-half-zoneMargin] 안 — 유효 범위 [half, 1-half] 밖으로 튀지 않는다.
   function zoneAt(round, tSec) {
     if (!round) return 0.5
     var t = Number(tSec)
     if (!isFinite(t) || t < 0) t = 0
-    var g = Number(round.zoneRate) * t +
-      Number(round.swingAmp) * Math.sin(Number(round.swingFreq) * t + Number(round.phase1)) +
-      Number(round.burstAmp) * Math.sin(Number(round.burstFreq) * t + Number(round.phase2))
-    var m = g - Math.floor(g)
-    var tri = m < 0.5 ? m * 2 : 2 - m * 2
-    if (tri < 0) tri = 0
-    if (tri > 1) tri = 1
-    return Number(round.lo) + Number(round.span) * tri
+    var lo = Number(round.lo)
+    var span = Number(round.span)
+    var p1 = Number(round.phase1) || 0
+    var p2 = Number(round.phase2) || 0
+    var swf = Number(round.swingFreq) || 2
+    var zr = Number(round.zoneRate) || 0.13
+    var act = clamp01((swf - 1.6) / 1.6)
+    var f1 = zr * (0.45 + 0.35 * act)                               // 기준 왕복 주파수(Hz)
+    var f2 = f1 * (1.9 + 0.35 * frac01(p1 * 0.15915494))            // 비정수 배 — 예측하기 어려운 두 번째 성분
+    var f3 = 0.15 + 0.10 * swf                                      // 짧은 잔물결(페이크·급가속)
+    var a1 = 0.72
+    var a2 = 0.24
+    var a3 = 0.04 + 0.12 * act
+    var th1 = 6.2831853 * f1 * t + p1
+    var th2 = 6.2831853 * f2 * t + p2 * 1.7 + p1 * 0.6
+    var th3 = 6.2831853 * f3 * t + p1 * 2.3 + p2 * 1.1
+    var s = (a1 * Math.sin(th1) + a2 * Math.sin(th2) + a3 * Math.sin(th3)) / (a1 + a2 + a3)
+    s = s * 1.25
+    if (s > 1) s = 1
+    if (s < -1) s = -1
+    return lo + span * (0.5 + 0.5 * s)
   }
   //   mods = { boxMult / rodBoxMult·baitBoxMult: 장력 박스 폭 배율, chargeMult: 진행도 충전 배율 }
   //   낚싯대 보정은 등급별 곡선(round.rodK)을 따른다: 유효 폭 = half × (1 + (rodBoxMult - 1) × rodK) × baitBoxMult

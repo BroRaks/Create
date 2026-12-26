@@ -42,6 +42,7 @@
   var CH_RESULT = 'fishing:minigame_result'
   var CH_INPUT = 'fishing:minigame_input'
   var CH_CANCEL = 'fishing:minigame_cancel'
+  var CH_CONTEST_HUD = 'fishing:contest_hud'
 
   var errOnce = {}
   function logOnce(key, err) {
@@ -861,11 +862,7 @@
     blitUV(g, calm ? 'atlasGold' : 'atlasCoral', medX, medY, medD, medD, au, av, 128, 128, 1)
     blitTex(g, 'hook', medX, medY, medD, medD, 1)
 
-    // 6) 등급 라벨 1줄 — 등급 색 · 준비 중엔 72% 알파
-    var labelText = (m.gradeName || '물고기') + ' 입질!'
-    var labelCol = fadeColor(v3LabelColor(m.gradeId), preparing ? 0.72 : 1)
-    var labelScale = clampNum(sh * 0.0049, 1.0, 2.2)
-    drawScaledCentered(g, font, labelText, sw / 2, Math.round(sh * 0.369), labelCol, labelScale, Math.min(sw - 16, barW + 120), true)
+    // 6) 등급 라벨 1줄 — 2026-12-26 형락님: '일반/고급/… 입질!' 문구 제거(등급 색·아크·게이지는 유지)
 
     // 7) 최하단 안내 1줄 — 피드백(0.26~0.30초)은 이 슬롯을 잠깐 대체한다(줄 추가 없음)
     var guideText = '초록 구간 안에 바늘을 유지하세요'
@@ -908,7 +905,7 @@
     fillRect(g, cx - 1, barY - 5, 3, barH + 10, (inside || preparing) ? (0xFFFFFFFF | 0) : (0xFFFF9A8A | 0))
     fillRect(g, x, barY + barH + 4, w, 3, (0x88000000 | 0))
     fillRect(g, x, barY + barH + 4, Math.round(w * F.clamp01(sim.progress)), 3, inside ? C.greenHi : C.red)
-    drawScaledCentered(g, font, (m.gradeName || '') + ' 입질!', sw / 2, Math.round(sh * 0.369), fadeColor(v3LabelColor(m.gradeId), preparing ? 0.72 : 1), 1.2, w, true)
+    // 2026-12-26 형락님 — 등급 '… 입질!' 라벨 제거(게이지·등급 색은 유지)
     var msg = '초록 구간 안에 바늘을 유지하세요'
     var mcol = C.cream
     if (flashing && m.flashText) { msg = m.flashText; mcol = m.flashKind === 'good' ? C.goldHi : GUIDE_CORAL }
@@ -970,6 +967,126 @@
     if (ex2) drawScaledCentered(g, font, ex2, cx, y + 63, fadeColor(C.goldHi, a), 0.8, w - 18)
   }
 
+  // ══════════════════════════════════════════════════════════════
+  // 3.5) 낚시대회 실시간 현황판 HUD (2026-12-26 형락님) — 대회 진행 중일 때만 화면 오른쪽에 카드
+  //      서버 fishing:contest_hud 패킷(1초마다 · 시작/기록 갱신/종료 시) → 제목·모드·남은 시간·TOP 5·내 순위
+  // ══════════════════════════════════════════════════════════════
+  var contestHud = { active: false, mode: 'weight', label: '', remainMs: 0, at: 0, rows: [], total: 0, myRank: 0, myCount: 0, myText: '' }
+  function onContestHudPacket(event) {
+    var d = eventData(event)
+    if (!d) return
+    if (!dNum(d, 'active', 0)) { contestHud.active = false; contestHud.rows = []; return }
+    contestHud.active = true
+    contestHud.mode = dStr(d, 'mode', 'weight')
+    contestHud.label = dStr(d, 'label', '')
+    contestHud.remainMs = dNum(d, 'remainMs', 0)
+    contestHud.at = Date.now()
+    var rows = []
+    var lines = String(dStr(d, 'rows', '')).split('\n')
+    for (var i = 0; i < lines.length; i++) {
+      var ln = String(lines[i] || '')
+      if (!ln) continue
+      var pp = ln.split('|')
+      if (pp.length < 3) continue
+      rows.push({ rank: Math.floor(Number(pp[0]) || (i + 1)), name: String(pp[1] || ''), value: String(pp[2] || ''), fish: String(pp[3] || ''), count: Math.floor(Number(pp[4]) || 0) })
+    }
+    contestHud.rows = rows
+    contestHud.total = Math.floor(dNum(d, 'total', rows.length))
+    contestHud.myRank = Math.floor(dNum(d, 'myRank', 0))
+    contestHud.myCount = Math.floor(dNum(d, 'myCount', 0))
+    contestHud.myText = dStr(d, 'myText', '')
+  }
+  // 둥근 사각형 — 모서리 픽셀 계단 근사 (fillRect 만 사용)
+  function fillRoundCard(g, x, y, w, h, col, r) {
+    var rr = Math.floor(Math.min(Number(r) || 4, Math.min(w, h) / 2))
+    if (!(rr > 0)) { fillRect(g, x, y, w, h, col); return }
+    for (var i = 0; i < rr; i++) {
+      var dy = rr - i - 0.5
+      var cut = rr - Math.floor(Math.sqrt(Math.max(0, rr * rr - dy * dy)) + 0.5)
+      if (cut < 0) cut = 0
+      if (cut > rr) cut = rr
+      fillRect(g, x + cut, y + i, w - cut * 2, 1, col)
+      fillRect(g, x + cut, y + h - 1 - i, w - cut * 2, 1, col)
+    }
+    fillRect(g, x, y + rr, w, h - rr * 2, col)
+  }
+  function contestTimeText(ms) {
+    var t = Math.max(0, Math.floor(Number(ms) / 1000))
+    var m = Math.floor(t / 60)
+    var s2 = t % 60
+    return (m < 10 ? '0' : '') + String(m) + ':' + (s2 < 10 ? '0' : '') + String(s2)
+  }
+  function drawScaledRight(g, font, text, rightX, y, scale, col, maxW) {
+    var str = String(text === undefined || text === null ? '' : text)
+    if (!str) return
+    var w = tw(font, str)
+    if (!(w > 0)) return
+    var sc = Number(scale) || 1
+    if (maxW > 0 && w * sc > maxW) sc = maxW / w
+    if (sc < 0.45) sc = 0.45
+    drawScaledLeft(g, font, str, rightX - Math.round(w * sc), y, sc, col, maxW > 0 ? maxW : 9999)
+  }
+  function drawContestHud(g, font, sw, sh, now) {
+    if (!contestHud.active) return
+    var rem = contestHud.remainMs - (now - contestHud.at)
+    if (rem < 0) rem = 0
+    var rows = contestHud.rows || []
+    var HP = 6, ROWH = 11, W = 150
+    var nRow = rows.length > 0 ? rows.length : 1
+    var bodyH = 32 + nRow * ROWH
+    var H = bodyH + 6 + 11 + HP
+    var x = sw - W - 6
+    if (x < 4) x = 4
+    var y = Math.round(sh * 0.10)
+    if (y < 4) y = 4
+    if (y + H > sh - 4) y = Math.max(4, sh - 4 - H)
+    // 그림자 · 금빛 얇은 테두리 · 다크 반투명 바탕 (둥근 카드)
+    fillRoundCard(g, x + 1, y + 1, W, H, (0x55000000 | 0), 5)
+    fillRoundCard(g, x, y, W, H, (0xCCB8963C | 0), 5)
+    fillRoundCard(g, x + 1, y + 1, W - 2, H - 2, (0xD80E1418 | 0), 4)
+    // 제목 줄 — 🏆 낚시대회  +  남은 시간 MM:SS (오른쪽 정렬)
+    var tt = contestTimeText(rem)
+    var twTime = tw(font, tt)
+    var titleMax = W - HP * 2 - twTime - 4
+    drawScaledLeft(g, font, '🏆 낚시대회', x + HP, y + 5, 1.0, (0xFFFFE58A | 0), titleMax)
+    drawStr(g, font, tt, x + W - HP - twTime, y + 5, rem <= 60000 ? (0xFFFF9A8A | 0) : (0xFFF4F1EA | 0), true)
+    // 모드 (총합 무게 / 단일 최대 크기)
+    var modeTxt = contestHud.label || (contestHud.mode === 'size' ? '단일 최대 크기' : '총합 무게')
+    drawScaledLeft(g, font, modeTxt, x + HP, y + 16, 1.0, (0xFFC9C2B2 | 0), W - HP * 2)
+    fillRect(g, x + HP, y + 28, W - HP * 2, 1, (0x55A8B8C8 | 0))
+    // TOP 5
+    var ry = y + 32
+    if (!rows.length) {
+      drawScaledLeft(g, font, '아직 기록이 없습니다', x + HP, ry, 1.0, (0xFF8A92A0 | 0), W - HP * 2)
+    } else {
+      for (var i = 0; i < rows.length && i < 5; i++) {
+        var r = rows[i]
+        var rankCol = r.rank === 1 ? (0xFFFFD86B | 0) : (r.rank === 2 ? (0xFFD8DEE8 | 0) : (r.rank === 3 ? (0xFFE0A864 | 0) : (0xFFA8B0BC | 0)))
+        drawStr(g, font, String(r.rank) + '.', x + HP, ry, rankCol, true)
+        var valW = 44
+        var nameX = x + HP + 13
+        var nameMax = W - HP * 2 - 13 - valW - 4
+        drawScaledLeft(g, font, r.name, nameX, ry, 1.0, r.rank === 1 ? (0xFFFFF4CC | 0) : (0xFFF4F1EA | 0), nameMax)
+        drawScaledRight(g, font, r.value, x + W - HP, ry, 1.0, (0xFF9CE8F0 | 0), valW)
+        ry += ROWH
+      }
+    }
+    // 구분선 + 내 순위 1줄 (TOP 5 밖이면 내 순위·기록)
+    fillRect(g, x + HP, bodyH + 2, W - HP * 2, 1, (0x55A8B8C8 | 0))
+    var footTxt, footCol
+    if (contestHud.myRank >= 1 && contestHud.myRank <= 5) {
+      footTxt = '내 순위 ' + contestHud.myRank + '위 · ' + contestHud.myText + ' (' + contestHud.myCount + '마리)'
+      footCol = (0xFFFFE58A | 0)
+    } else if (contestHud.myRank > 5) {
+      footTxt = '내 순위 ' + contestHud.myRank + '위 · ' + contestHud.myText + ' (' + contestHud.myCount + '마리)'
+      footCol = (0xFF9CE8F0 | 0)
+    } else {
+      footTxt = '내 기록 없음'
+      footCol = (0xFF8A92A0 | 0)
+    }
+    drawScaledLeft(g, font, footTxt, x + HP, bodyH + 7, 1.0, footCol, W - HP * 2)
+  }
+
   function onHud(event) {
     if (!mc.player) return
     try { if (mc.options && mc.options.hideGui) return } catch (eH) {}
@@ -982,6 +1099,7 @@
     var size = screenSize()
     if (mg) drawMinigame(g, font, size.w, size.h, now)
     if (result) drawResult(g, font, size.w, size.h, now)
+    if (contestHud.active) drawContestHud(g, font, size.w, size.h, now)
   }
 
   try {
@@ -1194,7 +1312,7 @@
     if (gid === 'mythic') return { bg: (0xFF6B4187 | 0), fg: (0xFFFFE6FF | 0) }
     return { bg: (0xFF9C927E | 0), fg: (0xFFFFF9EC | 0) }
   }
-  // 미니게임 실제 시작(준비 1초 종료) 알림음 — 바닐라 노트블록 플링, 볼륨 0.6
+  // 미니게임 실제 시작(준비 1초 종료) 알림음 — 바닐라 노트블록 플링, 볼륨 0.6 → 0.25 (2026-12-26 형락님: 효과음 너무 큼)
   function playStartSound() {
     try {
       var SE = Java.loadClass('net.minecraft.sounds.SoundEvents')
@@ -1202,7 +1320,7 @@
       var ev = SE.NOTE_BLOCK_PLING
       try { if (ev && typeof ev.value === 'function') ev = ev.value() } catch (eV) {}
       var inst = null
-      try { inst = SSI.forUI(ev, 1.5, 0.6) } catch (e1) { inst = SSI.forUI(ev, 1.5) }
+      try { inst = SSI.forUI(ev, 1.5, 0.25) } catch (e1) { inst = SSI.forUI(ev, 1.5) }
       mc.getSoundManager().play(inst)
     } catch (e2) {}
   }
@@ -1738,7 +1856,7 @@
           drawScaledLeft(g, font, '기록 없음', cx0 + 178, cy0 + 6, 0.85, PC.inkFaint, 60)
         }
       } else {
-        var hint = '미발견 · ' + (F.HABITAT_LABEL[r.fish.habitat] || '전역')
+        var hint = '미발견 · ' + (F.HABITAT_LABEL[r.fish.habitat] || '강 · 바다')
         drawScaledLeft(g, font, hint, cx0 + 52, cy0 + 6, 0.9, PC.inkFaint, 100)
         if (r.worldHolder) {
           var wr2 = '🏆' + F.fmt1(r.worldSize) + ' ' + r.worldHolder
@@ -1807,20 +1925,27 @@
       drawFishIcon(g, r.id, x2 + 4, y2 + 5, 22)
       drawStr(g, font, 'Lv.' + r.level + ' ' + r.name, x2 + 30, y2 + 3, PC.ink, false)
       var ownN = shop.rods[r.level] || 0
-      var hasPrev = r.level >= 2 && (shop.rods[r.level - 1] || 0) > 0
-      var canUpg = ownN < 1 && hasPrev
+      var upgOnly = r.level >= 2            // Lv.2~5 는 직전 단계 낚싯대를 소모하는 업그레이드로만 얻는다
+      var prevRod = upgOnly ? (F.rodByLevel(r.level - 1) || null) : null
+      var hasPrev = upgOnly && prevRod ? ((shop.rods[r.level - 1] || 0) > 0) : false
+      var canUpg = ownN < 1 && upgOnly && hasPrev
       var bx = x2 + w2 - 6 - 48
       if (ownN > 0) {
         drawChipP(g, font, x2 + 30, y2 + 23, '보유 ' + ownN, PC.sage, PC.offwhite)
-      } else if (canUpg) {
-        drawStr(g, font, '업그레이드 ' + F.comma(r.upgradeCost) + '원', x2 + 30, y2 + 25, PC.inkGold, false)
+      } else if (upgOnly) {
+        if (canUpg) {
+          drawScaledLeft(g, font, '업그레이드 ' + F.comma(r.upgradeCost) + '원', x2 + 30, y2 + 25, 0.95, PC.inkGold, 148)
+        } else if (prevRod) {
+          drawScaledLeft(g, font, '필요: Lv.' + prevRod.level + ' ' + prevRod.name, x2 + 30, y2 + 25, 0.9, PC.inkFaint, 148)
+        }
       } else {
         drawStr(g, font, F.comma(r.price) + '원', x2 + 30, y2 + 25, PC.inkGold, false)
       }
       if (ownN < 1) {
         var bh = inRect(vx, vy, bx, y2 + 9, 48, 16)
-        drawSellButton(g, font, bx, y2 + 9, 48, 16, canUpg ? '업그레이드' : '구매', bh, busy)
-        pushClick(bx, y2 + 9, 48, 16, canUpg ? ('upg:' + r.level) : ('buy:' + r.base + ':1'))
+        var bDisabled = busy || (upgOnly && !hasPrev)
+        drawSellButton(g, font, bx, y2 + 9, 48, 16, upgOnly ? '업그레이드' : '구매', bh && !bDisabled, bDisabled)
+        pushClick(bx, y2 + 9, 48, 16, upgOnly ? (hasPrev ? ('upg:' + r.level) : ('upgneed:' + r.level)) : ('buy:' + r.base + ':1'))
       }
     }
 
@@ -1829,7 +1954,7 @@
       var mcol = shop.msgKind === 'err' ? PC.red : PC.sageDeep
       drawScaledLeft(g, font, shop.msg, 18, 260, 1.0, mcol, WIN_W - 36)
     } else {
-      drawStr(g, font, '미끼는 보조손 또는 인벤토리에 있으면 입질 순간 자동으로 1개 사용됩니다.', 18, 260, PC.inkFaint, false)
+      drawScaledLeft(g, font, 'Lv.2~5 낚싯대는 직전 단계 낚싯대를 업그레이드해야 얻을 수 있어요 · 미끼는 입질 때 자동 1개 사용', 18, 260, 0.9, PC.inkFaint, WIN_W - 36)
     }
     var backX = 16
     var backHov = inRect(vx, vy, backX, 276, 78, 20)
@@ -1939,6 +2064,15 @@
             doShopUpgrade(parseInt(act.substring(4), 10))
             return true
           }
+          if (act.indexOf('upgneed:') === 0) {
+            var needLv = parseInt(act.substring(8), 10)
+            var needRod = F.rodByLevel(needLv)
+            var prevNeed = F.rodByLevel(needLv - 1)
+            shop.msg = (prevNeed ? 'Lv.' + prevNeed.level + ' ' + prevNeed.name + '가 있어야 ' : '') + (needRod ? 'Lv.' + needRod.level + ' ' + needRod.name + '로 업그레이드할 수 있어요.' : '업그레이드할 수 없어요.')
+            shop.msgKind = 'err'
+            playUiClick(0.8)
+            return true
+          }
           return true
         }
         return false
@@ -1989,6 +2123,9 @@
         if (sell.screen && mc.screen === sell.screen) switchMode('codex')
         else openFishingScreen('codex')
       })
+    })
+    NetworkEvents.dataReceived(CH_CONTEST_HUD, function (event) {
+      safe('pkt_contest_hud', function () { onContestHudPacket(event) })
     })
   } catch (eScrNet) { logOnce('screen_net_reg', eScrNet) }
 

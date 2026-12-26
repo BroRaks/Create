@@ -1,5 +1,6 @@
 package com.raks.mobs.fish;
 
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
@@ -8,6 +9,7 @@ import net.minecraft.sounds.SoundSource;
 import net.minecraft.stats.Stats;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResultHolder;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.projectile.FishingHook;
@@ -22,13 +24,17 @@ import net.minecraft.world.level.gameevent.GameEvent;
  *
  *   · KubeJS 2101.7.2 에는 fishing_rod 아이템 빌더가 없어 일반 Item 으로만 등록할 수 있다.
  *     그래서 raks_mobs 가 상속 클래스로 등록하고(네임스페이스만 "kubejs" — ID 유지) KubeJS 등록은 뺐다.
- *   · 동작은 100% 바닐라 FishingRodItem:
+ *   · 동작은 바닐라 FishingRodItem 과 같다:
  *       우클릭 → new FishingHook(player, level, luck, lureSpeed) → player.fishing = hook
  *       → 찌 비행·낚싯줄 렌더·물에 뜸·물거품 접근·찌 잠김(입질: handleEntityEvent 30)
  *       → 입질 중 우클릭 → retrieve() → NeoForge ItemFishedEvent (KubeJS onFished 가 드랍 취소 후 장력 미니게임 시작)
  *       → 입질 전 우클릭은 이벤트 없이 빈 회수.
- *   · use() 만 오버라이드해 던질 때의 "입질까지의 대기(lureSpeed)" 를 낚싯대 단계·미끼 보정으로 바꾼다.
- *     (강/바다 판정은 여기서 하지 않는다 — Fishing_Server_v1.js 가 찌 위치 hook.blockPosition() 으로 판정.)
+ *   · use() 오버라이드 2가지:
+ *       ① 던질 때 "입질까지의 대기(lureSpeed)" 를 낚싯대 단계·미끼 보정으로 바꾼다.
+ *       ② 회수할 때 바닐라처럼 hurtAndBreak 를 부르지 않는다 — 내구도 무제한(2026-12-26).
+ *          (강/바다 판정은 여기서 하지 않는다 — Fishing_Server_v1.js 가 찌 위치 hook.blockPosition() 으로 판정.)
+ *   · 내구도 무제한: 아이템에 durability 컴포넌트가 없고(undamageable), 구버전에 지급된 스택의
+ *     MAX_DAMAGE/DAMAGE 컴포넌트는 inventoryTick 에서 제거하며, 내구도 바는 항상 숨긴다.
  */
 public class RaksFishingRodItem extends FishingRodItem {
 
@@ -48,8 +54,16 @@ public class RaksFishingRodItem extends FishingRodItem {
         ItemStack stack = player.getItemInHand(hand);
 
         if (player.fishing != null) {
-            // 회수: 바닐라 retrieve → (입질 중이면) 룻테이블 + NeoForge ItemFishedEvent 발화
-            return super.use(level, player, hand);
+            // 회수: 바닐라 retrieve → (입질 중이면) 룻테이블 + NeoForge ItemFishedEvent 발화.
+            //   바닐라 FishingRodItem 은 여기서 stack.hurtAndBreak(i, ...) 를 부르지만, 우리 낚싯대는 내구도 무제한이라 부르지 않는다.
+            if (!level.isClientSide) {
+                player.fishing.retrieve(stack);
+            }
+            level.playSound(null, player.getX(), player.getY(), player.getZ(),
+                    SoundEvents.FISHING_BOBBER_RETRIEVE, SoundSource.NEUTRAL,
+                    1.0F, 0.4F / (level.getRandom().nextFloat() * 0.4F + 0.8F));
+            player.gameEvent(GameEvent.ITEM_INTERACT_FINISH);
+            return InteractionResultHolder.sidedSuccess(stack, level.isClientSide());
         }
 
         // 던지기 — 바닐라 FishingRodItem.use 와 같은 순서, lureSpeed 만 우리 보정
@@ -64,6 +78,27 @@ public class RaksFishingRodItem extends FishingRodItem {
         player.awardStat(Stats.ITEM_USED.get(this));
         player.gameEvent(GameEvent.ITEM_INTERACT_START);
         return InteractionResultHolder.sidedSuccess(stack, level.isClientSide());
+    }
+
+    /**
+     * 내구도 무제한 — 구버전(내구도 있던 시절)에 지급된 낚싯대 스택에는 MAX_DAMAGE/DAMAGE 컴포넌트가 남아 있어
+     * 다른 경로(바닐라 hurtAndBreak 등)로 손상될 수 있다. 인벤토리 틱에서 그 컴포넌트를 걷어내 정리한다.
+     * (컴포넌트가 없으면 ItemStack.isDamageableItem() == false → 어떤 경로로도 내구도가 줄거나 파손되지 않는다.)
+     */
+    @Override
+    public void inventoryTick(ItemStack stack, Level level, Entity entity, int slotId, boolean isSelected) {
+        if (!level.isClientSide && stack.has(DataComponents.MAX_DAMAGE)) {
+            try {
+                stack.remove(DataComponents.MAX_DAMAGE);
+                stack.remove(DataComponents.DAMAGE);
+            } catch (Throwable ignored) {}
+        }
+    }
+
+    /** 내구도 바 항상 숨김. */
+    @Override
+    public boolean isBarVisible(ItemStack stack) {
+        return false;
     }
 
     /**

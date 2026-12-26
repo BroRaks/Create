@@ -57,6 +57,8 @@
   var CH_CODEX_STATE = 'fishing:codex_state'
   var CH_CODEX_OPEN = 'fishing:codex_open'
 
+  var CH_CONTEST_HUD = 'fishing:contest_hud'   // 2026-12-26 — 낚시대회 진행 중 화면 오른쪽 실시간 현황판 HUD
+
   var REC_KEY = 'fishing_records_v1'
   var WORLD_REC_KEY = 'fishing_world_records_v1'
   var CONTEST_KEY = 'fishing_contest_v1'
@@ -823,6 +825,14 @@
       var r = F.rodOf(stackId(st))
       if (r && r.level === level) return i
     }
+    // 보조손(슬롯 40)에 든 낚싯대도 업그레이드 재료로 인정 — ownedRodLevels 가 보조손을 '보유'로 세므로 서버도 같이 맞춘다.
+    try {
+      if (size > 40) {
+        var off = inv.getItem(40)
+        var ro = F.rodOf(stackId(off))
+        if (ro && ro.level === level) return 40
+      }
+    } catch (e2) {}
     return -1
   }
 
@@ -872,28 +882,28 @@
   function playBiteHint(p, grade) {
     var gid = grade.id
     if (gid === 'mythic') {
-      playSound(p, 'minecraft:block.bell.use', 1.0, 1.5)
-      playSound(p, 'minecraft:ui.toast.challenge_complete', 1.0, 1.15)
+      playSound(p, 'minecraft:block.bell.use', 0.30, 1.5)
+      playSound(p, 'minecraft:ui.toast.challenge_complete', 0.30, 1.15)
       spawnParticles(p, 'END_ROD', 24, 0.7, 0.04, 1.2)
       spawnParticles(p, 'HAPPY_VILLAGER', 24, 0.8, 0.0, 1.0)
       spawnParticles(p, 'SPLASH', 14, 0.5, 0.1, 0.5)
     } else if (gid === 'legendary') {
-      playSound(p, 'minecraft:block.bell.use', 0.9, 1.2)
-      playSound(p, 'minecraft:entity.experience_orb.pickup', 0.7, 1.5)
+      playSound(p, 'minecraft:block.bell.use', 0.28, 1.2)
+      playSound(p, 'minecraft:entity.experience_orb.pickup', 0.22, 1.5)
       spawnParticles(p, 'END_ROD', 14, 0.6, 0.04, 1.2)
       spawnParticles(p, 'HAPPY_VILLAGER', 14, 0.7, 0.0, 1.0)
       spawnParticles(p, 'SPLASH', 10, 0.5, 0.1, 0.5)
     } else if (gid === 'rare') {
-      playSound(p, 'minecraft:entity.experience_orb.pickup', 0.65, 1.35)
-      playSound(p, 'minecraft:entity.fishing_bobber.splash', 0.8, 1.1)
+      playSound(p, 'minecraft:entity.experience_orb.pickup', 0.22, 1.35)
+      playSound(p, 'minecraft:entity.fishing_bobber.splash', 0.24, 1.1)
       spawnParticles(p, 'BUBBLE', 10, 0.4, 0.05, 0.8)
       spawnParticles(p, 'SPLASH', 8, 0.45, 0.08, 0.5)
     } else if (gid === 'uncommon') {
-      playSound(p, 'minecraft:entity.fishing_bobber.splash', 0.85, 1.15)
+      playSound(p, 'minecraft:entity.fishing_bobber.splash', 0.25, 1.15)
       spawnParticles(p, 'BUBBLE', 6, 0.35, 0.05, 0.8)
       spawnParticles(p, 'SPLASH', 8, 0.4, 0.08, 0.5)
     } else {
-      playSound(p, 'minecraft:entity.fishing_bobber.splash', 0.7, 1.0)
+      playSound(p, 'minecraft:entity.fishing_bobber.splash', 0.20, 1.0)
       spawnParticles(p, 'SPLASH', 6, 0.35, 0.06, 0.5)
     }
   }
@@ -1106,9 +1116,7 @@
     sendRound(p, s)
     sendState(p, s)
     playBiteHint(p, grade)
-    try {
-      p.tell(Text.of('§b[낚시] §f' + grade.color + grade.name + ' 입질! §7꾹 누르면 → · 떼면 ←'))
-    } catch (eT) {}
+    // 2026-12-26 형락님 — '일반/고급/희귀/전설/신화 입질!' 안내 문구 제거(등급 색·미니게임은 유지)
     return true
   }
 
@@ -1118,7 +1126,7 @@
     try { delete sessions[s.key] } catch (eD) {}
     var msg = FAIL_TEXT[reason] || FAIL_TEXT.escaped
     try { if (p) p.tell(Text.of('§7[낚시] ' + msg)) } catch (e1) {}
-    try { if (p) playSound(p, 'minecraft:entity.villager.no', 0.6, 1.0) } catch (e2) {}
+    try { if (p) playSound(p, 'minecraft:entity.villager.no', 0.20, 1.0) } catch (e2) {}
     if (p) sendResult(p, s, 'fail', reason, null, null, false, null)
   }
 
@@ -1155,14 +1163,15 @@
 
     var nameStr = F.itemName(fish, roll.tier)
     if (perfect) {
-      playSound(p, 'minecraft:ui.toast.challenge_complete', 1.0, 1.25)
-      playSound(p, 'minecraft:entity.player.levelup', 0.7, 1.3)
+      // 포획 성공 효과음 — 너무 커서 기존의 약 35% 볼륨으로 낮춤 (2026-12-26)
+      playSound(p, 'minecraft:ui.toast.challenge_complete', 0.35, 1.25)
+      playSound(p, 'minecraft:entity.player.levelup', 0.25, 1.3)
       spawnParticles(p, 'END_ROD', 18, 0.6, 0.04, 1.2)
       spawnParticles(p, 'HAPPY_VILLAGER', 18, 0.7, 0.0, 1.0)
       spawnParticles(p, 'SPLASH', 14, 0.5, 0.1, 0.5)
     } else {
-      playSound(p, 'minecraft:entity.player.levelup', 0.5, 1.0)
-      playSound(p, 'minecraft:entity.experience_orb.pickup', 0.7, 1.2)
+      playSound(p, 'minecraft:entity.player.levelup', 0.25, 1.0)
+      playSound(p, 'minecraft:entity.experience_orb.pickup', 0.25, 1.2)
       spawnParticles(p, 'SPLASH', 12, 0.5, 0.1, 0.5)
       spawnParticles(p, 'HAPPY_VILLAGER', 8, 0.5, 0.0, 1.0)
     }
@@ -1174,7 +1183,7 @@
         ? '§6★ 도감 첫 등록! §f' + fish.name + ' §7— 최고 기록 ' + F.fmt1(recInfo.bestSize) + ' cm / ' + F.fmt2(recInfo.bestWeight) + ' kg §8(발견 ' + recInfo.discovered + '/' + F.FISH.length + ')'
         : '§6★ 개인 최고 기록 갱신! §f' + fish.name + ' §7— 최고 ' + F.fmt1(recInfo.bestSize) + ' cm / ' + F.fmt2(recInfo.bestWeight) + ' kg'
       try { p.tell(Text.of(recMsg)) } catch (e4) {}
-      playSound(p, 'minecraft:ui.toast.challenge_complete', 0.6, 1.0)
+      playSound(p, 'minecraft:ui.toast.challenge_complete', 0.25, 1.0)
     }
     if (extra.firstBonus > 0) {
       try { p.tell(Text.of('§e🎁 도감 첫 등록 보너스! §f+' + F.comma(extra.firstBonus) + '원 §7계좌 입금 §8(발견 ' + recInfo.discovered + '/' + F.FISH.length + ')')) } catch (e5) {}
@@ -1186,20 +1195,20 @@
       var bmsg = bcol + '🎣 [낚시] §f' + s.name + '님이 ' + nameStr + ' §f(을)를 낚았습니다! §7(' +
         F.fmt1(roll.sizeCm) + ' cm · ' + F.fmt2(roll.weightKg) + ' kg)' + (perfect ? ' §d★완벽 포획' : '')
       broadcast(server, bmsg)
-      playSound(p, 'minecraft:block.bell.use', 0.8, 1.2)
+      playSound(p, 'minecraft:block.bell.use', 0.3, 1.2)
     }
     // 서버 신기록 전체 방송
     if (wrec.isRecord) {
       var prevTxt = wrec.prevSize > 0 ? (' §8(이전 ' + F.fmt1(wrec.prevSize) + ' cm' + (wrec.prevHolder ? ' · ' + wrec.prevHolder : '') + ')') : ''
       broadcast(server, '§6§l🏆 [낚시 신기록] §r§f' + s.name + '님이 ' + nameStr + ' §f' + F.fmt1(roll.sizeCm) + ' cm 서버 최고 기록을 갱신했습니다!' + prevTxt)
-      playSound(p, 'minecraft:ui.toast.challenge_complete', 1.0, 1.1)
+      playSound(p, 'minecraft:ui.toast.challenge_complete', 0.35, 1.1)
     }
     // 22종 전종 완성
     if (comp.granted) {
       try { p.tell(Text.of('§6§l🎉 낚시 도감 22종 전종 완성! §r§f칭호 §b[' + F.FISHING.completeTitle + '] §f+ §e' + F.comma(comp.paid) + '원 §f+ §6황금 떡밥 ' + F.FISHING.completeGoldenBait + '개')) } catch (e6) {}
       try { p.tell(Text.of('§7/프로필 에서 [낚시왕] 칭호를 착용할 수 있어요. (프로필 목록은 다음 접속 때 갱신됩니다)')) } catch (e7) {}
       broadcast(server, '§6§l🎉 [낚시] §r§f' + s.name + '님이 낚시 도감 22종을 모두 완성해 칭호 §b[낚시왕]§f을 얻었습니다!')
-      playSound(p, 'minecraft:ui.toast.challenge_complete', 1.0, 1.3)
+      playSound(p, 'minecraft:ui.toast.challenge_complete', 0.35, 1.3)
     }
     // 낚시대회 집계
     try { contestOnCatch(server, p, fish, roll) } catch (eC) { logOnce('contest_catch', eC) }
@@ -1392,8 +1401,7 @@
       return
     }
     clearDrops()
-    // 입질 회수 1회당 내구도 1 감소 (커스텀 낚싯대 내구도: 나무128·대나무192·청동320·심해512·용왕1024)
-    try { event.damageRodBy(1) } catch (eD) {}
+    // 내구도 무제한 — 커스텀 낚싯대 5종은 내구도를 소모하지 않는다(raks_mobs RaksFishingRodItem · 구버전 내구도 차감 호출 제거, 2026-12-26).
 
     var found = findBaitSlot(p)
     var bait = found ? found.bait : null
@@ -1531,6 +1539,56 @@
     if (c && c.mode === 'size') return F.fmt1(v) + ' cm'
     return F.fmt2(v) + ' kg'
   }
+  // ── 낚시대회 실시간 현황판 HUD (2026-12-26) ─────────────────────────
+  //   대회가 진행 중일 때만 1초마다 모든 온라인 플레이어에게 보낸다. 끝나면 active:0 을 보내 숨긴다.
+  //   rows: '순위|닉네임|값(무게/크기)|물고기이름|마리수' 를 \n 으로 이은 TOP 5 · myRank/myText/myCount = 내 순위(5위 밖이면 클라가 하단 1줄 표시)
+  var contestHudLastAt = 0
+  function contestHudPayload(c, p) {
+    var now = Date.now()
+    var arr = contestSorted(c)
+    var rows = []
+    for (var i = 0; i < arr.length && i < 5; i++) {
+      var e = arr[i]
+      var nm = String(e.name || '').replace(/[|\n\r]/g, ' ')
+      var fn = String(e.fishName || '').replace(/[|\n\r]/g, ' ')
+      rows.push((i + 1) + '|' + nm + '|' + contestValueText(c, e.value) + '|' + fn + '|' + (Number(e.count) || 0))
+    }
+    var myKey = p ? uuidOf(p) : ''
+    var myRank = 0
+    var myValue = 0
+    var myCount = 0
+    for (var j = 0; j < arr.length; j++) {
+      if (arr[j].key === myKey) { myRank = j + 1; myValue = arr[j].value; myCount = arr[j].count; break }
+    }
+    return {
+      active: 1,
+      mode: String(c.mode || 'weight'),
+      label: String(F.FISHING.contestModes[c.mode] || c.mode),
+      remainMs: Math.max(0, Math.round(Number(c.endsAt) - now)),
+      rows: rows.join('\n'),
+      total: arr.length,
+      myRank: myRank,
+      myCount: myCount,
+      myText: myRank > 0 ? contestValueText(c, myValue) : ''
+    }
+  }
+  function sendContestHud(p, c) {
+    if (!p || !c) return false
+    try { p.sendData(CH_CONTEST_HUD, contestHudPayload(c, p)); return true } catch (e1) { return false }
+  }
+  function sendContestHudAll(server, c) {
+    if (!server || !c) return 0
+    var all = onlinePlayers(server)
+    for (var i = 0; i < all.length; i++) sendContestHud(all[i], c)
+    return all.length
+  }
+  function hideContestHud(server) {
+    if (!server) return
+    var all = onlinePlayers(server)
+    for (var i = 0; i < all.length; i++) {
+      try { all[i].sendData(CH_CONTEST_HUD, { active: 0 }) } catch (e1) {}
+    }
+  }
   function startContest(server, mode, byName) {
     var existing = loadContest(server)
     if (existing) return { ok: false, msg: '이미 낚시대회가 진행 중입니다. (/낚시대회 현황 · /낚시대회 종료)' }
@@ -1546,6 +1604,8 @@
     saveContest(server, c)
     var label = F.FISHING.contestModes[mode] || mode
     broadcast(server, '§6🎣 [낚시대회] §f' + label + ' 대회 시작! §730분 동안 바다·강에서 잡은 물고기로 겨룹니다. §8(/낚시대회 현황 · /낚시대회 종료)')
+    contestHudLastAt = now
+    sendContestHudAll(server, c)
     return { ok: true, contest: c }
   }
   function contestOnCatch(server, p, fish, roll) {
@@ -1565,6 +1625,8 @@
     }
     c.entries[key] = e
     saveContest(server, c)
+    // 기록이 갱신되면 현황판을 바로 다시 보낸다
+    sendContestHudAll(server, c)
   }
   function contestStatusLines(server, c) {
     var now = Date.now()
@@ -1620,6 +1682,7 @@
     c.active = false
     c.endedAt = now
     saveContest(server, null)
+    hideContestHud(server)
     var arr = contestSorted(c)
     var label = F.FISHING.contestModes[c.mode] || c.mode
     var lines = []
@@ -1662,7 +1725,13 @@
     if (!server) return
     var c = loadContest(server)
     if (!c) return
-    if (Date.now() >= Number(c.endsAt)) finishContest(server, true)
+    var cnow = Date.now()
+    if (cnow >= Number(c.endsAt)) { finishContest(server, true); return }
+    // 실시간 현황판 — 1초마다 모든 온라인 플레이어에게 (남은 시간·TOP 5·내 순위)
+    if (cnow - contestHudLastAt >= 1000) {
+      contestHudLastAt = cnow
+      sendContestHudAll(server, c)
+    }
   }
 
   // ══════════════════════════════════════════════════════════════
@@ -1774,7 +1843,7 @@
         if (r) {
           line = ' §f' + F.itemName(fish, r.bestTier) + ' §7— 최고 §f' + F.fmt1(r.size) + ' cm §7/ §f' + F.fmt2(r.weight) + ' kg §8· ' + r.count + '마리' + wTxt
         } else {
-          line = ' §8' + fish.name + ' — 미발견 §7(' + (F.HABITAT_LABEL[fish.habitat] || '전역') + ')' + wTxt
+          line = ' §8' + fish.name + ' — 미발견 §7(' + (F.HABITAT_LABEL[fish.habitat] || '강 · 바다') + ')' + wTxt
         }
         try { p.tell(Text.of(line)) } catch (e3) {}
       }
@@ -1963,7 +2032,7 @@
     if (!cleared) {
       try { st.setCount(0) } catch (e2) {}
     }
-    playSound(p, 'minecraft:entity.experience_orb.pickup', 0.6, 1.2)
+    playSound(p, 'minecraft:entity.experience_orb.pickup', 0.20, 1.2)
     var msg = info.fish.name + ' (' + F.fmt1(info.sizeCm) + ' cm · ' + F.fmt2(info.weightKg) + ' kg) 판매 완료! ' + F.comma(paid) + '원을 계좌에 입금했습니다.'
     try { p.tell(Text.of('§a[낚시] §f' + msg)) } catch (e3) {}
     sendSellState(p, msg, 'ok')
@@ -1986,7 +2055,7 @@
     var left = col.items.length - removed
     var msg = '물고기 ' + removed + '마리 전체 판매 완료! ' + F.comma(paid) + '원을 계좌에 입금했습니다.'
     if (left > 0) msg += ' (' + left + '마리는 입금 한도로 남았습니다)'
-    playSound(p, 'minecraft:ui.toast.challenge_complete', 0.7, 1.15)
+    playSound(p, 'minecraft:ui.toast.challenge_complete', 0.22, 1.15)
     try { p.tell(Text.of('§a[낚시] §f' + msg)) } catch (e1) {}
     sendSellState(p, msg, 'ok')
     return 1
@@ -2078,7 +2147,7 @@
         // 인벤이 꽉 차 못 준 만큼 돌려준다
         depositMoney(p, bait.price * (qty - given))
       }
-      playSound(p, 'minecraft:entity.experience_orb.pickup', 0.6, 1.3)
+      playSound(p, 'minecraft:entity.experience_orb.pickup', 0.20, 1.3)
       var msg = bait.name + ' ' + given + '개 구매 완료! -' + F.comma(bait.price * given) + '원 (보유 ' + baitCountOf(p, bait.base) + '개)'
       try { p.tell(Text.of('§a[낚시상점] §f' + msg)) } catch (e1) {}
       sendShopState(p, msg, 'ok')
@@ -2092,6 +2161,12 @@
       if (own[rodDef.level] > 0) {
         sendShopState(p, '이미 보유한 ' + rodDef.name + ' 이에요.', 'err'); return 0
       }
+      // Lv.2~5 는 직접 구매 불가 — 직전 단계 낚싯대를 소모하는 업그레이드(shopUpgrade)로만 획득한다.
+      if (rodDef.level >= 2) {
+        var prevDefB = F.rodByLevel(rodDef.level - 1)
+        sendShopState(p, 'Lv.' + rodDef.level + ' ' + rodDef.name + '는 바로 구매할 수 없어요. Lv.' + prevDefB.level + ' ' + prevDefB.name + '를 업그레이드해야 해요. (업그레이드 ' + F.comma(rodDef.upgradeCost) + '원)', 'err')
+        return 0
+      }
       var costR = rodDef.price
       var wdR = withdrawMoney(p, costR)
       if (!wdR.ok) {
@@ -2104,7 +2179,7 @@
         sendShopState(p, '인벤토리에 빈 칸이 없어 구매를 취소했어요.', 'err')
         return 0
       }
-      playSound(p, 'minecraft:ui.toast.challenge_complete', 0.7, 1.2)
+      playSound(p, 'minecraft:ui.toast.challenge_complete', 0.22, 1.2)
       var msgR = rodDef.name + ' 구매 완료! -' + F.comma(costR) + '원'
       try { p.tell(Text.of('§a[낚시상점] §f' + msgR)) } catch (e2) {}
       sendShopState(p, msgR, 'ok')
@@ -2122,7 +2197,8 @@
     var prevLevel = to - 1
     var prevSlot = findRodSlot(p, prevLevel)
     if (prevSlot < 0) {
-      sendShopState(p, 'Lv.' + prevLevel + ' 낚싯대가 인벤토리에 있어야 업그레이드할 수 있어요.', 'err')
+      var prevDefU = F.rodByLevel(prevLevel)
+      sendShopState(p, 'Lv.' + prevLevel + ' ' + (prevDefU ? prevDefU.name : '이전 단계 낚싯대') + '가 인벤토리에 있어야 업그레이드할 수 있어요. (업그레이드 ' + F.comma(rodDef.upgradeCost) + '원)', 'err')
       return 0
     }
     var cost = rodDef.upgradeCost
@@ -2143,8 +2219,8 @@
       sendShopState(p, '인벤토리에 빈 칸이 없어 업그레이드를 취소했어요.', 'err')
       return 0
     }
-    playSound(p, 'minecraft:ui.toast.challenge_complete', 0.8, 1.3)
-    playSound(p, 'minecraft:entity.player.levelup', 0.5, 1.4)
+    playSound(p, 'minecraft:ui.toast.challenge_complete', 0.25, 1.3)
+    playSound(p, 'minecraft:entity.player.levelup', 0.20, 1.4)
     var msg = F.rodByLevel(prevLevel).name + ' → ' + rodDef.name + ' 업그레이드 완료! -' + F.comma(cost) + '원'
     try { p.tell(Text.of('§a[낚시상점] §f' + msg)) } catch (e1) {}
     sendShopState(p, msg, 'ok')

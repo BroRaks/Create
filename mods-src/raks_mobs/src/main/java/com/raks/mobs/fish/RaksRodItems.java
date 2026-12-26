@@ -14,8 +14,9 @@ import net.neoforged.neoforge.registries.DeferredRegister;
  *     DeferredRegister.Items 의 네임스페이스만 "kubejs" 로 둔다.
  *     → 상점·업그레이드·툴팁·lang·모델 경로(assets/kubejs/...) 전부 무변경.
  *   · 아이템 클래스만 raks_mobs 의 RaksFishingRodItem(진짜 FishingRodItem) — 실제 찌(FishingHook)가 날아간다.
- *   · 내구도: 나무128 · 대나무192 · 청동320 · 심해512 · 용왕1024 (입질 회수 1회당 1 감소 — Fishing_Server_v1.js damageRodBy(1)).
- *     0이 되면 바닐라대로 파손된다. 기존 보유 낚싯대는 손상 0(풀내구도)으로 시작한다.
+ *   · 내구도: 5종 전부 무제한 (2026-12-26) — durability 컴포넌트를 주지 않는다(손상·파손·내구도 바 없음).
+ *     RaksFishingRodItem 이 찌 회수 시에도 hurtAndBreak 를 부르지 않고, 구버전에 지급된 MAX_DAMAGE/DAMAGE 스택은
+ *     inventoryTick 에서 컴포넌트를 걷어내 정리한다.
  *   · KubeJS Fishing_Shared_v1.js 는 이 5종을 더 이상 StartupEvents.registry('item') 로 등록하지 않는다
  *     (같은 ID 를 두 번 등록하면 크래시). 표(RODS)와 lang(item.kubejs.rod_*)·모델(rod_<base> 3D + _cast)은 그대로.
  */
@@ -23,15 +24,15 @@ public final class RaksRodItems {
     public static final DeferredRegister.Items ITEMS = DeferredRegister.createItems("kubejs");
 
     public static final DeferredItem<RaksFishingRodItem> ROD_WOOD = ITEMS.register("rod_wood",
-            () -> new RaksFishingRodItem(new Item.Properties().stacksTo(1).durability(128).rarity(Rarity.COMMON)));
+            () -> new RaksFishingRodItem(new Item.Properties().stacksTo(1).rarity(Rarity.COMMON)));
     public static final DeferredItem<RaksFishingRodItem> ROD_BAMBOO = ITEMS.register("rod_bamboo",
-            () -> new RaksFishingRodItem(new Item.Properties().stacksTo(1).durability(192).rarity(Rarity.COMMON)));
+            () -> new RaksFishingRodItem(new Item.Properties().stacksTo(1).rarity(Rarity.COMMON)));
     public static final DeferredItem<RaksFishingRodItem> ROD_BRONZE = ITEMS.register("rod_bronze",
-            () -> new RaksFishingRodItem(new Item.Properties().stacksTo(1).durability(320).rarity(Rarity.RARE)));
+            () -> new RaksFishingRodItem(new Item.Properties().stacksTo(1).rarity(Rarity.RARE)));
     public static final DeferredItem<RaksFishingRodItem> ROD_DEEPSEA = ITEMS.register("rod_deepsea",
-            () -> new RaksFishingRodItem(new Item.Properties().stacksTo(1).durability(512).rarity(Rarity.RARE)));
+            () -> new RaksFishingRodItem(new Item.Properties().stacksTo(1).rarity(Rarity.RARE)));
     public static final DeferredItem<RaksFishingRodItem> ROD_DRAGON = ITEMS.register("rod_dragon",
-            () -> new RaksFishingRodItem(new Item.Properties().stacksTo(1).durability(1024).rarity(Rarity.EPIC)));
+            () -> new RaksFishingRodItem(new Item.Properties().stacksTo(1).rarity(Rarity.EPIC)));
 
     private RaksRodItems() {}
 

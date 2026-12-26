@@ -7,8 +7,12 @@ import com.raks.mobs.RaksMobs;
 import com.raks.mobs.fish.FishItems;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.ArmedModel;
+import net.minecraft.client.renderer.LevelRenderer;
+import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.entity.layers.ItemInHandLayer;
+import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.core.BlockPos;
 import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
@@ -18,7 +22,11 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.client.event.RenderHandEvent;
+import org.joml.Matrix4f;
+import org.joml.Vector3f;
 import software.bernie.geckolib.cache.object.BakedGeoModel;
+import software.bernie.geckolib.cache.object.GeoQuad;
+import software.bernie.geckolib.cache.object.GeoVertex;
 import software.bernie.geckolib.model.GeoModel;
 import software.bernie.geckolib.renderer.GeoObjectRenderer;
 import software.bernie.geckolib.renderer.layer.AutoGlowingGeoLayer;
@@ -69,6 +77,66 @@ public final class Fish3DRenderer {
                               float partialTick, int packedLight, int packedOverlay, int colour) {
             scaleModelForRender(1.0F, 1.0F, poseStack, animatable, model, isReRender, partialTick, packedLight, packedOverlay);
         }
+
+        /**
+         * 2026-12-26 형락님 — "쉐이더 끄면 물고기 검정으로 보임" 수정.
+         *
+         *   GeckoLib 기본 createVerticesOfQuad 는 (a) 포즈의 normal 행렬을 그대로 통과시켜(스케일 1/S·역회전) 정규화되지 않은
+         *   normal 을 넘기고, (b) packedLight 를 그대로 uv2 에 쓴다. 바닐라(쉐이더 OFF) entity 셰이더는
+         *     vertexColor = minecraft_mix_light(Light0/1_Direction, Normal, Color) · lightMapColor = texelFetch(Sampler2, UV2/16)
+         *   로 색을 곱하므로, normal 이 0/NaN 이거나 UV2(lightmap) 가 0 이면 물고기가 새까맣게(검정 실루엣) 그려진다.
+         *   (쉐이더팩이 켜져 있으면 팩이 자체 조명을 써서 가려진다 — 그래서 "쉐이더 끌 때만 검정" 으로 보였다.)
+         *
+         *   여기서는 버텍스마다 직접 보정해 쓴다:
+         *     · normal : 길이 0/비정상/무한대 → (0,1,0) 대체, 그 외는 단위벡터로 정규화.
+         *     · light  : packedLight 가 0·비정상이면 실제 주변 밝기(물고기/플레이어 위치의 LevelRenderer.getLightColor)로 보정.
+         *     · overlay: 항상 OverlayTexture.NO_OVERLAY (붉은 피격 틴트 방지).
+         *     · colour : alpha 는 항상 FF, 0 이면 Color.WHITE(0xFFFFFFFF) 로 대체.
+         *   렌더 타입은 GeoModel 기본 그대로 RenderType.entityCutoutNoCull(texture).
+         */
+        @Override
+        public void createVerticesOfQuad(GeoQuad quad, Matrix4f poseState, Vector3f normal, VertexConsumer buffer,
+                                         int packedLight, int packedOverlay, int colour) {
+            Vector3f n = new Vector3f(normal);
+            float len2 = n.lengthSquared();
+            if (!(len2 > 1.0E-8F) || !Float.isFinite(len2)) {
+                n.set(0.0F, 1.0F, 0.0F);
+            } else {
+                n.normalize();
+            }
+            int light = safeLight(packedLight);
+            int col = (colour == 0) ? 0xFFFFFFFF : (colour | 0xFF000000);
+            int overlay = OverlayTexture.NO_OVERLAY;
+            Vector3f vertexPos = new Vector3f();
+            GeoVertex[] vertices = quad.vertices();
+            for (GeoVertex vertex : vertices) {
+                poseState.transformPosition(vertex.position(), vertexPos);
+                buffer.addVertex(vertexPos.x(), vertexPos.y(), vertexPos.z(), col, vertex.texU(), vertex.texV(),
+                        overlay, light, n.x(), n.y(), n.z());
+            }
+        }
+    }
+
+    /**
+     * packedLight(uv2) 보정 — block/sky 두 성분이 모두 0 인 비정상 값이면 실제 주변 밝기로 채운다.
+     * FULL_BRIGHT 고정이 아니라 지금 이 자리의 하늘·블록 광원(낮/밤·동굴 그대로)을 쓴다.
+     */
+    public static int safeLight(int packedLight) {
+        int block = (packedLight & 0xFFFF) >> 4;
+        int sky = (packedLight >>> 20) & 0xF;
+        if (packedLight != 0 && (block > 0 || sky > 0)) return packedLight;
+        try {
+            Minecraft mc = Minecraft.getInstance();
+            if (mc != null && mc.level != null) {
+                BlockPos pos = null;
+                if (mc.player != null) pos = BlockPos.containing(mc.player.getEyePosition(1.0F));
+                if (pos != null) {
+                    int real = LevelRenderer.getLightColor(mc.level, pos);
+                    if (real != 0) return real;
+                }
+            }
+        } catch (Throwable ignored) {}
+        return LightTexture.FULL_SKY;   // 최후의 최후 (월드조차 없을 때) — 하늘광 15
     }
 
     private static GeoObjectRenderer<FishAnimatable> renderer() {
@@ -85,7 +153,7 @@ public final class Fish3DRenderer {
         if (!FishItems.known(base)) return;
         try {
             GeoObjectRenderer<FishAnimatable> r = renderer();
-            r.render(pose, FishAnimatable.of(base, swing), buffer, null, null, light, partialTick);
+            r.render(pose, FishAnimatable.of(base, swing), buffer, null, null, safeLight(light), partialTick);
         } catch (Throwable t) {
             if (!errorLogged) {
                 errorLogged = true;
