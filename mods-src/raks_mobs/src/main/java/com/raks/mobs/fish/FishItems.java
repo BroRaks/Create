@@ -11,7 +11,7 @@ import java.util.HashMap;
 import java.util.Map;
 
 /**
- * 🐟 낚시 3D 물고기 22종 (KubeJS kubejs:fish_*) — 공용 읽기 도우미 · cm 비례 스케일 표.
+ * 🐟 낚시 3D 물고기 53종 (KubeJS kubejs:fish_*) — 공용 읽기 도우미 · cm 비례 스케일 표.
  *
  *   · 아이템 자체는 KubeJS 가 등록한 바닐라 Item(kubejs:fish_<base>) 이고, 낚시 성공 시
  *     Fishing_Server_v1.js 가 minecraft:custom_data 에
@@ -71,6 +71,27 @@ public final class FishItems {
         SIZE.put("fish_whale", new float[]{192.000F, 39.920F});             // naturalist whale
         SIZE.put("fish_great_white_shark", new float[]{82.610F, 31.640F});  // Hybrid Aquatic 1.7.5 great_white_shark
         SIZE.put("fish_sunfish", new float[]{55.000F, 79.500F});            // Hybrid Aquatic 1.7.5 ocean_sunfish
+        // ── 2026-12-26 Hybrid Aquatic 1.7.5 공식 모델 추가 20종 (총 53종) ──
+        SIZE.put("fish_clownfish", new float[]{9.500F, 6.180F});   // Hybrid Aquatic 1.7.5 clownfish_big
+        SIZE.put("fish_goldfish", new float[]{16.000F, 11.009F});   // Hybrid Aquatic 1.7.5 common_goldfish
+        SIZE.put("fish_betta", new float[]{9.750F, 7.000F});   // Hybrid Aquatic 1.7.5 betta
+        SIZE.put("fish_piranha", new float[]{8.910F, 7.000F});   // Hybrid Aquatic 1.7.5 piranha
+        SIZE.put("fish_flying_fish", new float[]{12.743F, 5.657F});   // Hybrid Aquatic 1.7.5 flying_fish
+        SIZE.put("fish_seahorse", new float[]{5.753F, 7.598F});   // Hybrid Aquatic 1.7.5 seahorse
+        SIZE.put("fish_moray_eel", new float[]{31.000F, 9.000F});   // Hybrid Aquatic 1.7.5 moray_eel
+        SIZE.put("fish_barracuda", new float[]{58.000F, 18.921F});   // Hybrid Aquatic 1.7.5 barracuda
+        SIZE.put("fish_mahi", new float[]{33.650F, 15.414F});   // Hybrid Aquatic 1.7.5 mahi_mahi
+        SIZE.put("fish_lionfish", new float[]{15.000F, 12.882F});   // Hybrid Aquatic 1.7.5 lionfish
+        SIZE.put("fish_cuttlefish", new float[]{16.696F, 4.802F});   // Hybrid Aquatic 1.7.5 cuttlefish
+        SIZE.put("fish_golden_dorado", new float[]{38.000F, 14.613F});   // Hybrid Aquatic 1.7.5 golden_dorado
+        SIZE.put("fish_flower_crab", new float[]{7.836F, 4.026F});   // Hybrid Aquatic 1.7.5 flower_crab
+        SIZE.put("fish_lobster", new float[]{13.733F, 4.872F});   // Hybrid Aquatic 1.7.5 lobster
+        SIZE.put("fish_hammerhead", new float[]{53.178F, 20.149F});   // Hybrid Aquatic 1.7.5 hammerhead_shark
+        SIZE.put("fish_manta_ray", new float[]{43.000F, 3.000F});   // Hybrid Aquatic 1.7.5 manta_ray
+        SIZE.put("fish_seadragon", new float[]{18.312F, 10.576F});   // Hybrid Aquatic 1.7.5 leafy_seadragon
+        SIZE.put("fish_giant_squid", new float[]{136.000F, 14.000F});   // Hybrid Aquatic 1.7.5 giant_squid
+        SIZE.put("fish_whale_shark", new float[]{141.388F, 50.912F});   // Hybrid Aquatic 1.7.5 whale_shark
+        SIZE.put("fish_basking_shark", new float[]{98.193F, 34.907F});   // Hybrid Aquatic 1.7.5 basking_shark
     }
 
     /** base → 모델 최하단 y(px) — 2026-12-25 v5 자산 실측(geo bbox min y). 거의 0, 몇 종만 음수/양수. */

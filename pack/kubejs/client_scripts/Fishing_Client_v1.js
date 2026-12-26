@@ -1989,7 +1989,7 @@
     pushClick(noX, by, bw, bh, 'cancel_sell')
   }
 
-  // ── 탭 4: 낚시 도감 (33종 · 등급 필터 칩 · 등급/서식 배지 · 2열 스크롤) ───────
+  // ── 탭 4: 낚시 도감 (53종 · 등급 필터 칩 · 등급/서식 배지 · 2열 스크롤) ───────
   var CODEX_COLS = 2
   var CODEX_ROWS_VISIBLE = 6
   var CODEX_CELL_H = 30

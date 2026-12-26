@@ -1,6 +1,6 @@
 // kubejs/server_scripts/Fishing_Server_v1.js
 // 🎣 커스텀 낚시 서버 v2 (2026-12-25 대개편) — 원신식 좌우 장력 밀당(서버 권위) · 바다/강 전용 · 비 부스트 ·
-//    미끼 3종 · 커스텀 낚싯대 5단계 · 서버 최고 기록 · 33종 도감 완성 보상 · OP 낚시대회(4모드) · 판매/상점/낚싯대커스텀/도감 화면
+//    미끼 3종 · 커스텀 낚싯대 5단계 · 서버 최고 기록 · 53종 도감 완성 보상 · OP 낚시대회(4모드) · 판매/상점/낚싯대커스텀/도감 화면
 //
 // ── 흐름 ─────────────────────────────────────────────────────────
 //   1) 커스텀 낚싯대(kubejs:rod_*)는 raks_mobs 의 RaksFishingRodItem(진짜 바닐라 FishingRodItem)이다.
@@ -654,10 +654,10 @@
     if (m) return String(m[0])
     return s.toLowerCase()
   }
-  //   ctx = { habitat:'sea'|'fresh', water:'sea'|'river'|'', night, rain, biome }
+  //   ctx = { water:'sea'|'river'|'', habitat:'sea'|'river'|'', night, rain, biome }  — 3축 서식 (수역 · 시간 · 날씨)
   //   pos = 판정 기준 위치(찌의 BlockPos). null 이면 플레이어 위치로 대체.
   function contextOfAt(lv, pos, p) {
-    var out = { habitat: 'fresh', water: '', night: false, rain: false, biome: '' }
+    var out = { water: '', habitat: '', night: false, rain: false, biome: '' }
     if (!lv && p) lv = levelOf(p)
     var t = NaN
     try { if (lv && typeof lv.getDayTime === 'function') t = Number(lv.getDayTime()) } catch (e1) {}
@@ -675,7 +675,7 @@
     var bid = biomeIdAtPos(lv, pos)
     var kind = F.waterKindOf(bid)
     out.water = kind
-    out.habitat = kind === 'sea' ? 'sea' : 'fresh'
+    out.habitat = kind
     out.biome = bid
     return out
   }
@@ -1445,7 +1445,7 @@
     if (sessions[key]) { clearDrops(); return }
 
     // 2026-12-26 형락님 — 기본 낚싯대(minecraft:fishing_rod)는 가로채지 않는다: 드랍 취소·미니게임·미끼 소모 없이
-    //   바닐라 낚시 그대로(기본 마크 물고기·쓰레기·보물). 커스텀 낚싯대(Lv.1~5)만 우리 33종 미니게임을 연다.
+    //   바닐라 낚시 그대로(기본 마크 물고기·쓰레기·보물). 커스텀 낚싯대(Lv.1~5)만 우리 53종 미니게임을 연다.
     var rod = rodOfPlayer(p)
     if (!rod) return
 
@@ -2437,7 +2437,7 @@
   } catch (eRodNet) { logOnce('rod_net', eRodNet) }
 
   // ══════════════════════════════════════════════════════════════
-  // 13) 낚시 도감 화면 상태 (33종 · 내 최고 기록 · 서버 최고 cm 보유자)
+  // 13) 낚시 도감 화면 상태 (53종 · 내 최고 기록 · 서버 최고 cm 보유자)
   // ══════════════════════════════════════════════════════════════
   function encodeCodexRows(p) {
     var rec = loadRecords(p)
