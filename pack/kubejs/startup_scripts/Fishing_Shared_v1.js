@@ -50,9 +50,9 @@ global.FishingCore = (function () {
     completeTitle: '낚시왕',    // 22종 전종 완성 칭호
     contestMs: 1800000,         // 낚시대회 30분
     contestRankPrize: [
-      { money: 300000, golden: 10, label: '1위' },
-      { money: 150000, golden: 5, label: '2위' },
-      { money: 75000, golden: 3, label: '3위' }
+      { money: 100000, golden: 5, label: '1위' },
+      { money: 50000, golden: 3, label: '2위' },
+      { money: 25000, golden: 1, label: '3위' }
     ],
     contestModes: { weight: '총합 무게', size: '단일 최대 크기' }
   }

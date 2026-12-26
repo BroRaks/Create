@@ -926,14 +926,16 @@
     for (var k in sessions) { if (Object.prototype.hasOwnProperty.call(sessions, k)) n++ }
     return n
   }
+  // 2026-12-26 형락님 — "아쉽게 놓쳤어요... 까지만 적고 뒤에는 지우고" : 사유별 뒷문장 없이 한 문장으로 통일
+  var FAIL_SHORT = '아쉽게 놓쳤어요...'
   var FAIL_TEXT = {
-    escaped: '아쉽게도 놓쳤어요... 장력이 풀려 물고기가 낚싯바늘을 뱉고 도망갔어요.',
-    timeout: '아쉽게도 놓쳤어요... 시간이 초과되어 물고기가 도망갔어요.',
-    moved: '아쉽게도 놓쳤어요... 자리를 떠나 낚시가 취소되었어요.',
-    dead: '아쉽게도 놓쳤어요... 낚시 도중 쓰러졌어요.',
-    gui: '아쉽게도 놓쳤어요... 화면을 열어 낚시가 취소되었어요.',
-    logout: '아쉽게도 놓쳤어요... 접속이 끊겨 낚시가 취소되었어요.',
-    left_water: '아쉽게도 놓쳤어요... 바다나 강을 벗어나 물고기가 도망갔어요.'
+    escaped: FAIL_SHORT,
+    timeout: FAIL_SHORT,
+    moved: FAIL_SHORT,
+    dead: FAIL_SHORT,
+    gui: FAIL_SHORT,
+    logout: FAIL_SHORT,
+    left_water: FAIL_SHORT
   }
   function sendStart(p, s) {
     try {
@@ -1017,7 +1019,7 @@
         sid: s.id,
         outcome: outcome,
         reason: reason || '',
-        reasonText: reason ? (FAIL_TEXT[reason] || '아쉽게도 놓쳤어요...') : '',
+        reasonText: reason ? (FAIL_TEXT[reason] || FAIL_SHORT) : '',
         fishName: '',
         fishId: '',
         grade: s.grade.id,

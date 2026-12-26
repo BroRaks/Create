@@ -10,6 +10,7 @@
 //   · 렌더 프레임 dt 물리 스텝(stepSim) + 서브픽셀 바늘 + 서버 보정 lerp + 입력 스로틀 제거로 커서가 부드럽게 움직인다.
 //   · 조작: 우클릭/좌클릭/Space 를 '꾹 누르면' 커서가 오른쪽으로, '떼면' 왼쪽으로 움직인다.
 //     누름/뗌이 바뀔 때만 fishing:minigame_input {sid, round, hold} 를 보낸다(판정·진행도는 서버가 계산).
+//   · Space 조작(2026-12-26): 미니게임 중·종료 직후 Space 를 뗄 때까지 keyJump 클릭 대기열·눌림 상태를 비워 점프가 새지 않는다.
 //   · 미니게임 중에는 InteractionKeyMappingTriggered 를 취소해 낚싯대를 다시 던지거나 블록을 캐지 못하게 막는다.
 //   · 채팅/인벤토리 등 화면이 열리면 fishing:minigame_cancel 을 보내 세션을 안전 종료한다.
 //
@@ -146,6 +147,19 @@
   var recastLockUntil = 0
   var recastNeedRelease = false
   var rightBtnDown = false
+  // 2026-12-26 형락님 — Space 키로도 조작 + 미니게임 중·종료 직후 점프(keyJump) 차단
+  //   · 바닐라 KeyboardHandler 는 KeyMapping.set/click 을 먼저 처리한 뒤 InputEvent$Key 를 쏜다(NeoForge 1.21.1).
+  //     그래서 Space 를 누르면 keyJump 클릭 대기열이 이미 쌓인 상태 — 핸들러에서 즉시 비우고 setDown(false) 로 막는다.
+  //   · 게임이 끝날 때 Space 를 아직 붙들고 있으면, 유저가 실제로 뗄 때까지(물리 isKeyDown=false) 래치로 계속 억제해
+  //     종료 직후 폴짝 점프하지 않는다.
+  var SPACE_GLFW_KEY = 32
+  var JUMP_LATCH_GUARD_MS = 4000   // 물리 키 상태를 못 읽는 환경에서 래치가 영구 유지되지 않게 하는 상한
+  var mouseHoldBtn = { 0: false, 1: false }
+  var spaceHoldDown = false
+  var jumpLatchOn = false
+  var jumpLatchUntil = 0
+  var McInputConstants = null
+  try { McInputConstants = Java.loadClass('com.mojang.blaze3d.platform.InputConstants') } catch (eIC) { McInputConstants = null }
 
   function onStartPacket(event) {
     var d = eventData(event)
@@ -184,6 +198,9 @@
       flashText: ''
     }
     result = null
+    mouseHoldBtn[0] = false
+    mouseHoldBtn[1] = false
+    spaceHoldDown = false
   }
 
   function onRoundPacket(event) {
@@ -351,6 +368,73 @@
     mg.hold = !!h
     sendHoldState(false)
   }
+  // 좌클·우클·Space 중 하나라도 눌려 있으면 hold — 한 입력을 떼도 다른 입력이 남아 있으면 유지된다.
+  function refreshHold() {
+    if (!mg || !mg.roundActive) return
+    setHold(!!(mouseHoldBtn[0] || mouseHoldBtn[1] || spaceHoldDown))
+  }
+  function jumpKeyMapping() {
+    try {
+      var o = mc.options
+      if (o && o.keyJump) return o.keyJump
+    } catch (e0) {}
+    return null
+  }
+  function isJumpKeyCode(key, scanCode) {
+    if (Number(key) === SPACE_GLFW_KEY) return true
+    var km = jumpKeyMapping()
+    try {
+      if (km && typeof km.matches === 'function') return !!km.matches(Number(key) || 0, Number(scanCode) || 0)
+    } catch (e1) {}
+    return false
+  }
+  // 점프 키 대기열·눌림 상태를 비운다 — 바닐라 handleKeybinds(keyJump.consumeClick · KeyboardInput 의 isDown) 보다 먼저
+  //   실행돼야 점프가 안 나간다. InputEvent$Key 는 바닐라가 click/set 을 마친 뒤에 오므로 이벤트 핸들러에서 즉시 부른다.
+  function suppressJumpInput() {
+    var km = jumpKeyMapping()
+    if (!km) return false
+    try {
+      if (typeof km.consumeClick === 'function') {
+        var n = 0
+        while (n < 8 && km.consumeClick()) n++
+      }
+    } catch (e1) {}
+    try { if (typeof km.setDown === 'function') km.setDown(false) } catch (e2) {}
+    return true
+  }
+  // 물리 Space 키 상태 — true=눌림 · false=떼어짐 · null=확인 불가(목/창 핸들 없음)
+  function spacePhysDown() {
+    try {
+      if (!McInputConstants) return null
+      var win = mc.getWindow()
+      var handle = win.getWindow()
+      if (handle === undefined || handle === null) return null
+      return !!McInputConstants.isKeyDown(handle, SPACE_GLFW_KEY)
+    } catch (e0) { return null }
+  }
+  // 매 틱: 미니게임 중에는 항상 점프를 막고, 끝난 뒤에는 Space 를 뗄 때까지 래치로 막는다.
+  function guardJumpTick() {
+    var active = !!(mg && mg.roundActive)
+    if (active) {
+      jumpLatchOn = true
+      jumpLatchUntil = Date.now() + JUMP_LATCH_GUARD_MS
+      suppressJumpInput()
+      return
+    }
+    if (!jumpLatchOn) return
+    var phys = spacePhysDown()
+    if (phys !== null) {
+      if (!phys) { jumpLatchOn = false; suppressJumpInput(); return }
+      suppressJumpInput()
+      return
+    }
+    if (!spaceHoldDown || Date.now() > jumpLatchUntil) {
+      jumpLatchOn = false
+      suppressJumpInput()
+      return
+    }
+    suppressJumpInput()
+  }
   function cancelLocalAndTellServer() {
     if (!mg) return
     var sid = mg.sid
@@ -433,31 +517,63 @@
           if (action === 1) rightBtnDown = true
           else if (action === 0) { rightBtnDown = false; recastNeedRelease = false }
         }
+        if (btn === 0 || btn === 1) {
+          if (action === 1) mouseHoldBtn[btn] = true
+          else if (action === 0) mouseHoldBtn[btn] = false
+        }
         if (!mg || !mg.roundActive) return
         if (screenOpen()) return
         if (btn !== 0 && btn !== 1) return
-        if (action === 1) setHold(true)
-        else if (action === 0) setHold(false)
+        if (action === 1 || action === 0) refreshHold()
       })
     })
   } catch (eIn2) { logOnce('input_mouse_reg', eIn2) }
 
-  // Space: 누름 = 당기기, 뗌 = 놓기
+  // Space: 누름 = 당기기, 뗌 = 놓기 + 점프(keyJump) 차단
   try {
     NativeEvents.onEvent('net.neoforged.neoforge.client.event.InputEvent$Key', function (event) {
       safe('input_key', function () {
-        if (!mg || !mg.roundActive) return
-        if (screenOpen()) return
         var key = 0
+        var scan = 0
         var action = 0
         try { key = Number(event.getKey()) } catch (e1) { try { key = Number(event.key) } catch (e2) {} }
-        try { action = Number(event.getAction()) } catch (e3) { try { action = Number(event.action) } catch (e4) {} }
-        if (key !== 32) return   // GLFW_SPACE
-        if (action === 1) setHold(true)
-        else if (action === 0) setHold(false)
+        try { scan = Number(event.getScanCode()) } catch (e3) { try { scan = Number(event.scanCode) } catch (e4) {} }
+        try { action = Number(event.getAction()) } catch (e5) { try { action = Number(event.action) } catch (e6) {} }
+        if (!isJumpKeyCode(key, scan)) return
+        var pressed = (action === 1 || action === 2)   // GLFW_PRESS · GLFW_REPEAT
+        var released = (action === 0)
+        if (!pressed && !released) return
+        var active = !!(mg && mg.roundActive) && !screenOpen()
+        if (active) {
+          // 점프 차단 먼저 — 이 이벤트 시점엔 바닐라가 이미 keyJump 를 눌림 + 클릭 대기열에 넣은 뒤다
+          suppressJumpInput()
+          spaceHoldDown = pressed
+          jumpLatchOn = true
+          jumpLatchUntil = Date.now() + JUMP_LATCH_GUARD_MS
+          refreshHold()
+          return
+        }
+        if (released) {
+          spaceHoldDown = false
+          if (jumpLatchOn) { jumpLatchOn = false; suppressJumpInput() }
+          return
+        }
+        // 미니게임이 없을 때: 직전 미니게임에서 붙들고 있던 점프 키가 아직 눌려 있으면 계속 막는다
+        if (jumpLatchOn) {
+          var phys = spacePhysDown()
+          if (phys === null ? (Date.now() <= jumpLatchUntil) : phys) suppressJumpInput()
+          else jumpLatchOn = false
+        }
       })
     })
   } catch (eIn3) { logOnce('input_key_reg', eIn3) }
+
+  // 점프 차단을 handleKeybinds 보다 먼저 — 틱 시작(ClientTickEvent$Pre)에서도 keyJump 대기열을 비운다
+  try {
+    NativeEvents.onEvent('net.neoforged.neoforge.client.event.ClientTickEvent$Pre', function (event) {
+      safe('jump_pre', function () { guardJumpTick() })
+    })
+  } catch (ePre) { logOnce('jump_pre_reg', ePre) }
 
   // GUI(채팅·인벤토리·일시정지 등)가 열리면 세션 안전 종료
   try {
@@ -481,6 +597,12 @@
           if (mg && screenOpen()) cancelLocalAndTellServer()
           var now = Date.now()
           if (result && now > result.hideAt + 400) result = null
+          // Space 물리 상태 폴링(키 이벤트 누락 대비) — 미니게임 중일 때만 hold 에 반영
+          if (mg && mg.roundActive && !screenOpen()) {
+            var physSpace = spacePhysDown()
+            if (physSpace !== null && physSpace !== spaceHoldDown) { spaceHoldDown = physSpace; refreshHold() }
+          }
+          guardJumpTick()
           if (!mg || !mg.roundActive || !mg.sim || !mg.params) return
           if (now > mg.roundStartAt + mg.params.timeLimit + 6000) { mg = null; return }
           if (now < mg.roundStartAt) return
@@ -501,6 +623,10 @@
       ClientEvents.loggedOut(function (event) {
         mg = null
         result = null
+        mouseHoldBtn[0] = false
+        mouseHoldBtn[1] = false
+        spaceHoldDown = false
+        jumpLatchOn = false
       })
     }
   } catch (eOut) {}
@@ -815,9 +941,30 @@
     blit3(g, 'track', barX, top, barW, txH, 48, 48, barH * 0.75, barH * 0.75)
 
     // 2) 커서까지 채워지는 필 — 왼쪽 끝~커서 (유지=에메랄드 / 이탈=코랄)
+    //    2026-12-26 형락님: "뒤에 초록색이랑 줄이랑 위치안맞음" — 필 우측 끝선 = 바늘 정중앙(fx)에 정확히 맞춘다.
+    //      이전 코드는 fw = fx - barX + barH*0.35 로 필이 바늘보다 0.35·barH(≈4~6px) 오른쪽까지 넘어왔다.
+    //      bar_fill_emerald/coral.png 는 우측 끝이 평평한(둥근 캡 없는) 텍스처라 여유가 필요 없다.
+    //      필도 바늘과 같은 서브픽셀(소수 px)을 pose 이동으로 반영해 우측 끝선이 fx 와 정확히 일치한다.
     var fx = barX + F.clamp01(sim.x) * barW
-    var fw = fx - barX + barH * 0.35
-    if (fw > barH * 1.4) blit3(g, calm ? 'fillEmerald' : 'fillCoral', barX, top, fw, txH, 48, 16, barH * 0.75, barH * 0.25)
+    var fw = fx - barX
+    if (fw > barH * 1.4) {
+      var fillW = Math.floor(fw)
+      var fillFrac = fw - fillW
+      var fPose = null
+      var fPushed = false
+      try {
+        fPose = g.pose()
+        fPose.pushPose()
+        fPushed = true
+        fPose.translate(fillFrac, 0, 0)
+        blit3(g, calm ? 'fillEmerald' : 'fillCoral', barX, top, fillW, txH, 48, 16, barH * 0.75, barH * 0.25)
+      } catch (eFill) {
+        if (fPushed) { try { fPose.popPose() } catch (eF0) {}; fPushed = false }
+        blit3(g, calm ? 'fillEmerald' : 'fillCoral', barX, top, fw, txH, 48, 16, barH * 0.75, barH * 0.25)
+      } finally {
+        if (fPushed) { try { fPose.popPose() } catch (eF1) {} }
+      }
+    }
 
     // 3) 타겟 존 — 금빛 <> 괄호 + 에메랄드 틴트 (이탈·코랄은 코랄 세트)
     var halfEff = sim.halfEff
@@ -826,10 +973,14 @@
     blitZoneV3(g, zoneTag, zx, zw, top, txH, barH, 1)
 
     // 4) 바늘 (유지=흰색 / 이탈=코랄) — 소수 픽셀을 pose 이동으로 반영해 서브픽셀 부드럽게
+    //    폭을 정수 픽셀로 고정(nwI)하고 중심을 fx 에 두어, 텍스처 중앙(48/96) = 사각형 중심 = fx (오차 0px).
+    //    (전에는 round(nw) 반올림 때문에 바늘 중심이 fx 에서 최대 0.25px 어긋났다.)
     var needleName = calm ? 'needleW' : 'needleC'
     var nh = barH * (168 / 64)
     var nw = nh * (96 / 168)
-    var nx = fx - nw / 2
+    var nwI = Math.max(2, Math.round(nw))
+    var nhI = Math.round(nh)
+    var nx = fx - nwI / 2
     var ny = barCy - nh / 2
     var nxi = Math.floor(nx)
     var nFrac = nx - nxi
@@ -841,10 +992,10 @@
       pose.pushPose()
       pushed = true
       pose.translate(nFrac, 0, 0)
-      blitTex(g, needleName, nxi, ny, nw, nh, nAlpha)
+      blitTex(g, needleName, nxi, ny, nwI, nhI, nAlpha)
     } catch (eNeedle) {
       if (pushed) { try { pose.popPose() } catch (eN0) {}; pushed = false }
-      blitTex(g, needleName, nx, ny, nw, nh, nAlpha)
+      blitTex(g, needleName, nx, ny, nwI, nhI, nAlpha)
     } finally {
       if (pushed) { try { pose.popPose() } catch (eN1) {} }
     }
