@@ -9,9 +9,10 @@
 //
 // ── 다른 시스템과 완전히 분리되어 있습니다 ─────────────────────────
 //   강화(Forge)·상점(Shop)·각인(Engrave)·감정(Appraise)의 파일을 고치지 않고,
-//   따로 만든 세 파일만으로 동작합니다. 재료 아이템 ID 는 그쪽에서 쓰는 실제 ID 와 같습니다.
-//     kubejs:enhance_stone (강화석) · kubejs:protect_stone (파괴 방지석)
-//     kubejs:down_protect (하락 방지권) · kubejs:luck_gem (성공률 보석) · kubejs:magic_crystal (마력 결정)
+//   따로 만든 세 파일만으로 동작합니다.
+//   2026-12-26 형락님: 보상에서 아이템(강화석·파괴 방지석·하락 방지권·성공률 보석·마력 결정)을
+//   전부 빼고 원(돈)만 지급합니다. 아래 ITEMS·ITEM_LABEL 표는 이미 쌓인 옛 수령 대기
+//   (attn_pending)를 그대로 받아 갈 수 있게 복원용으로만 남겨 둡니다.
 //
 // ── 28일 출석부 ──────────────────────────────────────────────────
 //   · 하루에 한 번, 실제 날짜가 바뀌면 다시 찍을 수 있습니다 (서버 날짜 기준).
@@ -36,7 +37,7 @@
     KEY_TOTAL: 'attn_total',        // 누적 출석 일수 (전체 기간)
     KEY_STREAK: 'attn_streak',      // 연속 출석 일수
     KEY_BEST: 'attn_best',          // 최고 연속 기록
-    KEY_PENDING: 'attn_pending',    // 수령 대기 아이템 'stone:3|protect:1'
+    KEY_PENDING: 'attn_pending',    // 옛 수령 대기 아이템 'stone:3|protect:1' (새 보상은 아이템이 없어 쌓이지 않음)
     KEY_OWED: 'attn_owed',          // 은행이 없을 때 못 준 금액
     KEY_CYCLES_DONE: 'attn_done',   // 완주한 사이클 수 (28일차 도장을 찍는 순간 +1)
     // 완주 횟수에 이미 반영한 사이클 번호 — 28일차에서 +1 하고, 다음 사이클 시작 때
@@ -47,7 +48,9 @@
   }
 
   // ══════════════════════════════════════════════════════════════
-  // 1. 보상 재료 — 실제로 서버에 존재하는 아이템 ID 만 씁니다
+  // 1. 옛 보상 재료 — 지금 보상표(items)는 전부 비어 있습니다.
+  //    옛 수령 대기(attn_pending) 복원·우편 이관에만 쓰는 표이고,
+  //    ID 는 서버에 실제로 존재하는 그 아이템 그대로입니다.
   // ══════════════════════════════════════════════════════════════
   A.ITEMS = {
     stone: 'kubejs:enhance_stone',
@@ -74,49 +77,49 @@
   A.ITEM_ORDER = ['stone', 'crystal', 'down', 'protect', 'luck']
 
   // ══════════════════════════════════════════════════════════════
-  // 2. 28일 보상표
+  // 2. 28일 보상표 — 원(돈)만 지급 (아이템 보상 없음)
   //    money : 원 (자체 '원' 지갑 global['RaksWallet'] 에 바로 입금)
-  //    items : 위 ITEMS 의 키 → 개수
+  //    items : 위 ITEMS 의 키 → 개수 — 지금은 28일 전부 {} (아이템 보상 제거)
   //    mile  : 0 이면 일반, 7·14·21·28 이면 「완주 보상」
-  //    v25 물가 연동 (2026-12-22): 상점 매입가 전반 5배 상향에 맞춰 원 보상을 기존의 3배로 조정.
-  //     3배 후 500원 단위로 반올림(5,250→16,000 · 8,250→25,000 · 11,250→34,000 · 14,250→43,000).
-  //     28일 총 889,000원 (하루 평균 ≈ 31,750원) + 재료. 아이템 보상은 그대로.
-  //     이전: 2026-12-16 절반 축소(평균 ≈ 10,562원) → 12-18 돈만 주는 날 3배 → 28일 총 295,750원.
-  //     기준: 강화 골드 완만화(+9→+10 18,000원 · +19→+20 350,000원)와 재료 인하에 맞춰,
-  //           출석만으로 초중반 강화를 돕되 상점·생활 파밍을 대체하지 않는 수준.
+  //    v27 (2026-12-26 형락님): 강화석·파괴 방지석·하락 방지권·성공률 보석·마력 결정 등
+  //     아이템 보상을 전부 빼고 돈만 주도록 변경. 28일 금액표도 총 1,000,000원에 맞춰
+  //     계단식으로 재조정 (1주 18만 → 2주 22.5만 → 3주 27만 → 4주 32.5만, 주차 격차 1.8배 이내).
+  //     1주 180,000 · 2주 225,000 · 3주 270,000 · 4주 325,000 = 28일 총 1,000,000원
+  //     (하루 평균 ≈ 35,714원, 완주일 7·14·21·28일은 큰 보상).
+  //     이전: 2026-12-22 v25 물가 연동 3배 — 28일 총 889,000원 + 재료.
   // ══════════════════════════════════════════════════════════════
   A.REWARDS = [
-    { day: 1, money: 3000, items: { stone: 1 }, mile: 0 },
-    { day: 2, money: 4000, items: { stone: 1 }, mile: 0 },
-    { day: 3, money: 4500, items: { stone: 1 }, mile: 0 },
-    { day: 4, money: 16000, items: {}, mile: 0 },
-    { day: 5, money: 6000, items: { crystal: 1 }, mile: 0 },
-    { day: 6, money: 7000, items: { stone: 1 }, mile: 0 },
-    { day: 7, money: 22500, items: { stone: 2, protect: 1 }, mile: 7 },
+    { day: 1, money: 15000, items: {}, mile: 0 },
+    { day: 2, money: 16000, items: {}, mile: 0 },
+    { day: 3, money: 17000, items: {}, mile: 0 },
+    { day: 4, money: 18000, items: {}, mile: 0 },
+    { day: 5, money: 19000, items: {}, mile: 0 },
+    { day: 6, money: 20000, items: {}, mile: 0 },
+    { day: 7, money: 75000, items: {}, mile: 7 },
 
-    { day: 8, money: 7500, items: { stone: 1 }, mile: 0 },
-    { day: 9, money: 25000, items: {}, mile: 0 },
-    { day: 10, money: 9000, items: { stone: 2 }, mile: 0 },
-    { day: 11, money: 10000, items: { crystal: 1 }, mile: 0 },
-    { day: 12, money: 10500, items: { stone: 2 }, mile: 0 },
-    { day: 13, money: 34000, items: {}, mile: 0 },
-    { day: 14, money: 52500, items: { stone: 3, luck: 1, down: 1 }, mile: 14 },
+    { day: 8, money: 20000, items: {}, mile: 0 },
+    { day: 9, money: 21000, items: {}, mile: 0 },
+    { day: 10, money: 22000, items: {}, mile: 0 },
+    { day: 11, money: 23000, items: {}, mile: 0 },
+    { day: 12, money: 24000, items: {}, mile: 0 },
+    { day: 13, money: 25000, items: {}, mile: 0 },
+    { day: 14, money: 90000, items: {}, mile: 14 },
 
-    { day: 15, money: 12000, items: { stone: 2 }, mile: 0 },
-    { day: 16, money: 13500, items: { crystal: 1 }, mile: 0 },
-    { day: 17, money: 43000, items: {}, mile: 0 },
-    { day: 18, money: 15000, items: { stone: 2 }, mile: 0 },
-    { day: 19, money: 16500, items: { crystal: 1 }, mile: 0 },
-    { day: 20, money: 18000, items: { stone: 2 }, mile: 0 },
-    { day: 21, money: 105000, items: { stone: 5, protect: 1 }, mile: 21 },
+    { day: 15, money: 25000, items: {}, mile: 0 },
+    { day: 16, money: 26000, items: {}, mile: 0 },
+    { day: 17, money: 27000, items: {}, mile: 0 },
+    { day: 18, money: 28000, items: {}, mile: 0 },
+    { day: 19, money: 29000, items: {}, mile: 0 },
+    { day: 20, money: 30000, items: {}, mile: 0 },
+    { day: 21, money: 105000, items: {}, mile: 21 },
 
-    { day: 22, money: 58500, items: {}, mile: 0 },
-    { day: 23, money: 21000, items: { stone: 3 }, mile: 0 },
-    { day: 24, money: 22500, items: { crystal: 2 }, mile: 0 },
-    { day: 25, money: 24000, items: { stone: 3 }, mile: 0 },
-    { day: 26, money: 76500, items: {}, mile: 0 },
-    { day: 27, money: 27000, items: { stone: 3, down: 1 }, mile: 0 },
-    { day: 28, money: 225000, items: { stone: 8, protect: 1, luck: 1, crystal: 2 }, mile: 28 }
+    { day: 22, money: 30000, items: {}, mile: 0 },
+    { day: 23, money: 31000, items: {}, mile: 0 },
+    { day: 24, money: 32000, items: {}, mile: 0 },
+    { day: 25, money: 33000, items: {}, mile: 0 },
+    { day: 26, money: 34000, items: {}, mile: 0 },
+    { day: 27, money: 35000, items: {}, mile: 0 },
+    { day: 28, money: 130000, items: {}, mile: 28 }
   ]
 
   // 완주(마일스톤) 지점 — 화면 위쪽 게이지의 4개 노드
@@ -223,6 +226,7 @@
   }
 
   // 그날 보상 아이템을 [{key, id, label, count, color}] 로 — 표 순서(강화석 → 마력 결정 → …)를 지킨다
+  // 지금 보상표는 items 가 전부 비어 있어 늘 빈 배열([])을 돌려준다
   function itemsOf(day) {
     var r = rewardOf(day)
     var out = []

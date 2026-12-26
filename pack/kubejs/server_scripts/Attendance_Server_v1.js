@@ -13,12 +13,14 @@
 //  2) 도장은 1일차부터 차례대로 — 빠진 날이 있어도 처음으로 돌아가지 않습니다.
 //  3) 28칸을 다 채우면 다음 날 첫 출석에서 새 사이클(1일차)이 시작됩니다.
 //     완주 횟수는 28일차 도장을 찍는 순간 오릅니다 (다음 사이클까지 기다리지 않음).
-//  3-1) 출석 기록(last/days)과 받을 돈·아이템(owed/pending)을 persistentData 에
+//  3-1) 출석 기록(last/days)과 받을 돈(owed)·옛 수령 대기 아이템(pending)을 persistentData 에
 //     먼저 쓰고 읽어 확인한 뒤에야 지급합니다. 지급 후에는 차감해서 다시 씁니다.
 //     서버를 껐다 켜도 같은 날(KST) 재수령은 last 기록으로 막힙니다.
 //  4) 돈은 자체 '원' 지갑(global['RaksWallet'])에 바로 입금합니다. 지갑을 못 쓰는 상황이면
 //     금액을 attn_owed 에 적어 두고, 접속·출석·받기 때 다시 입금을 시도합니다.
-//  5) 아이템은 **들어갈 자리가 있을 때만** 줍니다. 인벤토리가 가득 차면 바닥에 떨어뜨리지 않고
+//  5) 아이템 보상은 2026-12-26 제거(reward.items 가 전부 비어 있음 — 원만 지급).
+//     이미 예전에 쌓인 옛 수령 대기(attn_pending)만 아래 규칙으로 그대로 받아 갈 수 있게 둔다.
+//     아이템은 **들어갈 자리가 있을 때만** 주고, 인벤토리가 가득 차면 바닥에 떨어뜨리지 않고
 //     attn_pending(수령 대기)에 보관했다가, 칸을 비우고 화면의 [수령 대기 받기] 로 받게 합니다.
 //  6) 창은 /출석 으로만 엽니다. 출석/수령/새로고침 결과 패킷은 열린 창만 갱신하고,
 //     닫은 창을 다시 열지 않습니다 (open 플래그).
@@ -961,9 +963,10 @@
       : '가능 (' + day + '일차)'
     player.tell(Text.gold('[출석] ' + st.cycle + '번째 출석부 · ' + st.days + '/' + A.CYCLE + '칸 · 오늘(KST) ' + today))
     player.tell(Text.gray('  오늘: ' + todayText + ' · 연속 ' + st.streak + '일 (최고 ' + st.best + '일) · 누적 ' + st.total + '일'))
-    player.tell(Text.gray('  완주한 출석부: ' + st.done + '번 · 수령 대기: ' + A.pendingTotal(st.pending) + '개 · 밀린 금액: ' + GA.money(st.owed) + '원'))
+    var pendN = A.pendingTotal(st.pending)
+    player.tell(Text.gray('  완주한 출석부: ' + st.done + '번' + (pendN > 0 ? ' · 수령 대기: ' + pendN + '개' : '') + ' · 밀린 금액: ' + GA.money(st.owed) + '원'))
     var bank = bankBalance(player)
-    player.tell(Text.gray('  지갑: ' + (bank < 0 ? '확인 불가 (원 보상은 수령 대기로 보관)' : GA.money(bank) + '원')))
+    player.tell(Text.gray('  지갑: ' + (bank < 0 ? '확인 불가 (못 준 금액은 밀린 금액으로 보관)' : GA.money(bank) + '원')))
   }
 
   function isOp(source) {
@@ -1114,5 +1117,5 @@
     }
   })
 
-  console.info('[Attendance] 서버 v1 준비 완료 — ' + A.CYCLE + '일 출석부 / 하루 1회 / 원·재료 보상')
+  console.info('[Attendance] 서버 v1 준비 완료 — ' + A.CYCLE + '일 출석부 / 하루 1회 / 원(돈)만 보상')
 })()
