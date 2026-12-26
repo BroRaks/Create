@@ -39,7 +39,7 @@
 //
 // ── 이중 방어 ─────────────────────────────────────────────────
 //   1차: pack/config/incontrol/spawn.json — InControl POSITION + FINALIZE 두 단계에서 deny
-//        (RRPG 전체 규칙 4개[rrpg · rrpg_boss] + cataclysm 기본 월드 규칙 2개 = 6개,
+//        (RRPG 전체 규칙 4개[rrpg · rrpg_boss] + cataclysm 기본 월드 규칙 2개 + wom 기본 월드 규칙 2개 = 8개,
 //         자연 스폰 배치 단계에서 먼저 거르고, 마무리 단계에서 한 번 더 거른다)
 //   2차: 이 스크립트 — KubeJS EntityEvents.checkSpawn(FinalizeSpawnEvent)에서도 같은 조건으로 취소
 //   (InControl 규칙 파일이 빠지거나 읽히지 않아도 이 스크립트가 막고, 이 스크립트가 실패해도
@@ -71,20 +71,24 @@
 
   // 2026-12-24: L'Ender's Cataclysm(cataclysm, 3.33) 이 split-mods 조각으로 돌아와
   // 기본 월드 자연 스폰 차단을 되살렸다.
-  // (InControl spawn.json 도 같은 상태 — cataclysm 기본 월드 규칙 2개 + RRPG(rrpg · rrpg_boss) 규칙 4개 = 6개)
+  // (InControl spawn.json 도 같은 상태 — cataclysm 기본 월드 규칙 2개 + wom 기본 월드 규칙 2개 + RRPG(rrpg · rrpg_boss) 규칙 4개 = 8개)
   // 2026-12-25: 새 전투 애드온 — Weapons of Miracles(wom) 자연 스폰(evil_skeleton · hollow · lycanth ·
   //   lupus_rex · saulomonk · biome_modifier 5개)을 기본 월드 3종에서 차단한다. (InControl spawn.json 규칙 2개 동반)
   //   — Epic Fight · Sword Soaring · Invincible Lib · Cinematic Cataclysm · FDLib 은 자체 몹/스폰 없음.
-  // 2026-12-26: Naturalist 2.0.7(naturalist) 추가 — 50종 동물(곰·멧돼지 포함)이 biome_modifier(add_animals)로
-  //   기본 월드 3종에 자연 스폰된다. cataclysm·wom 과 같은 규칙으로 기본 월드 3종 자연 스폰만 차단한다.
-  //   (InControl spawn.json 도 같은 상태 — naturalist 기본 월드 규칙 2개 추가)
+  // 2026-12-26 오전: Naturalist 2.0.7(naturalist) 을 cataclysm·wom 과 같은 규칙으로 기본 월드 3종 자연 스폰 차단에 추가했다
+  //   (BLOCK_NS + InControl 기본 월드 규칙 2개 + biome_modifier 5개 no-op + NaturalistLifeBlock 잔여 개체 정리).
+  // 2026-12-26 오후 형락님 변경: "고래하고 곰하고 생활월드에 나오게 그냥하고 대신 드롭템 안주게해"
+  //   → naturalist 자연 스폰 차단을 전부 해제한다 — BLOCK_NS 에서 naturalist 제거 · InControl naturalist 규칙 2개 제거 ·
+  //     biome_modifier no-op 5개 삭제 · NaturalistLifeBlock_Server_v1.js 삭제.
+  //   · cataclysm · wom 기본 월드 차단은 그대로 유지한다.
+  //   · naturalist:* 드롭·조합법·JEI 차단은 그대로 유지 — NaturalistDropBlock_Server_v1.js(생활 월드 몹 사망 드롭에서
+  //     naturalist:* 제거 · 여우 music_disc_wild_ones 포함) · NaturalistRecipeBlock_Server_v1.js · NaturalistJeiHide_Client_v1.js ·
+  //     data/naturalist/loot_table/blocks/ant_hill.json(pools []).
   //   · 모험 차원(kubejs:rrpg) 2구역 숲의 naturalist:bear · naturalist:boar 는 RRPG_MobSpawner 가
   //     /summon(COMMAND) 으로 소환하므로 이 차단과 무관하게 그대로 동작한다.
-  //   · biome_modifier 자체도 pack/kubejs/data/naturalist/neoforge/biome_modifier/ 에서 no-op 으로 덮었다.
   var BLOCK_NS = {
     'cataclysm': true,
-    'wom': true,
-    'naturalist': true
+    'wom': true
   }
 
   // 기본 월드 3종에서 cataclysm 에 적용되는 자연 스폰 사유
@@ -170,7 +174,7 @@
           if (st === 'COMMAND' || st === 'SPAWN_EGG') return
           block = true
         } else {
-          // 기본 월드 3종 — cataclysm:* 엔티티만 차단 (BLOCK_NS 에 cataclysm 1개, 바닐라·기타 모드 정상 스폰)
+          // 기본 월드 3종 — cataclysm:* · wom:* 엔티티만 차단 (naturalist:* 는 2026-12-26 해제 · 바닐라·기타 모드 정상 스폰)
           var ns = entityNamespace(ent)
           if (ns === '' || BLOCK_NS[ns] !== true) return
           if (BLOCK_SPAWN_TYPES[st] !== true) return

@@ -114,40 +114,5 @@
       "PATROL"
     ],
     "result": "deny"
-  },
-  {
-    "mod": [
-      "naturalist"
-    ],
-    "dimension": [
-      "minecraft:overworld",
-      "minecraft:the_nether",
-      "minecraft:the_end"
-    ],
-    "spawntype": [
-      "NATURAL",
-      "CHUNK_GENERATION",
-      "STRUCTURE",
-      "PATROL"
-    ],
-    "result": "deny"
-  },
-  {
-    "when": "finalize",
-    "mod": [
-      "naturalist"
-    ],
-    "dimension": [
-      "minecraft:overworld",
-      "minecraft:the_nether",
-      "minecraft:the_end"
-    ],
-    "spawntype": [
-      "NATURAL",
-      "CHUNK_GENERATION",
-      "STRUCTURE",
-      "PATROL"
-    ],
-    "result": "deny"
   }
 ]

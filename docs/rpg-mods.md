@@ -903,3 +903,21 @@ jar 바이트코드(`LevelsConfig`·`Threat`·`MobLeveler`·`Stats`·`RanksConfi
   - `naturalist_block_work/qa/naturalist_life_block_qa.py` → **ALL PASS (111 checks)** — jar 사실(50종 · whale) · 고래 정체 · 1.5.58 기존 차단 유지 · 정적 검사 · QuickJS `EntityEvents.spawned` 21/21 · sweep(loaded 1회 · tick 50주기 · iterator/size-get/array) · RRPG 무간섭 · server-pack 경로.
   - `newmob_isolation_work/qa/newmob_isolation_qa.py` (REPO=naturalist_block_work/repo) → **ALL PASS (212 checks)**.
   - `KJ_PACK=naturalist_block_work/repo/pack/kubejs python3 audit_qa/run_all.py` → **9/9 ALL PASS** (rhino parse 196파일 0 err · redecl 0 · block-scope 0 · lint fatal 0 · events 0 · ids 0 · channels 0 · load smoke client 116·server 123 0 fail).
+  - → 같은 날 오후 형락님 변경으로 생활 월드 자연 스폰은 **20번**에서 다시 허용됐다(아이템 차단·모험 차원은 유지).
+
+## 20. Naturalist 생활 월드 자연 스폰 재허용 — 아이템 차단은 유지 (2026-12-26, 형락님 변경)
+
+- 형락님 변경: `"고래하고 곰하고 생활월드에 나오게 그냥하고 대신 드롭템 안주게해"` — 19번의 생활 월드 격리 가운데 **자연 스폰만** 해제하고, `naturalist:*` 아이템 차단(드롭·조합법·JEI·개미언덕)과 모험 차원 숲 곰·멧돼지는 그대로 둔다. (릴리즈 태그 없음 · `PATCH_NOTES.txt` 무변경)
+- **해제 (자연 스폰 허용)**
+  - `pack/kubejs/server_scripts/NaturalistLifeBlock_Server_v1.js` **삭제** — 생활 월드 `EntityEvents.spawned` 취소 + loaded/2.5초 sweep 해제 → 곰(`naturalist:bear`/`black_bear`)·고래(`naturalist:whale`) 등 naturalist 동물이 생활 월드에 정상적으로 스폰·잔존한다.
+  - `RpgModSpawnBlock_Server_v1.js` `BLOCK_NS` 에서 `'naturalist': true` **제거** → 남은 차단은 `cataclysm` · `wom` 뿐.
+  - `pack/config/incontrol/spawn.json` naturalist 규칙 2개 **제거** → 8개 규칙(RRPG 4 · cataclysm 2 · wom 2)은 9d482fb 이전과 100% 동일.
+  - `pack/kubejs/data/naturalist/neoforge/biome_modifier/` no-op 덮어쓰기 **5개 삭제** → jar 원본 `naturalist:add_animals` 등 모디파이어가 그대로 동작한다.
+- **유지 (아이템 차단 — 무변경)**
+  - `NaturalistDropBlock_Server_v1.js` — 생활 월드 3종 몹 사망 드롭에서 `naturalist:*` 전부 제거 (여우 입 `music_disc_wild_ones` 포함). 곰·고래 등을 잡아도 `naturalist:*` 아이템은 떨어지지 않는다. 모험·보스 차원(`kubejs:rrpg` · `kubejs:rrpg_boss`)·플레이어·바닐라 드롭은 그대로.
+  - `NaturalistRecipeBlock_Server_v1.js` (조합법 102개 제거) · `NaturalistJeiHide_Client_v1.js` (JEI 숨김) · `pack/kubejs/data/naturalist/loot_table/blocks/ant_hill.json` (`pools: []`).
+  - 모험 차원(`kubejs:rrpg`) 2구역 숲 `naturalist:bear`/`naturalist:boar` `/summon` 스폰 · 선공 · 멧돼지 반피 반격(50% 즉시 항전 / 50% 1.0~4.5초 유턴 돌진 · `rrpg_boar_enraged`) — 변경 없음.
+- **참고**: `pack/kubejs/data/kubejs/tags/worldgen/biome/isolation_empty.json` (빈 바이옴 태그)은 이제 참조하는 파일이 없다 — 무해해서 남겨 두었다.
+- **검증**
+  - `naturalist_spawn_allow_work/qa/naturalist_spawn_allow_qa.py` → **ALL PASS (134 checks)** — 삭제 4종 · InControl 8규칙/naturalist 0 · QuickJS `RpgModSpawnBlock` 43/43 (생활 월드 3종 naturalist:* 4사유 통과 · cataclysm/wom 차단 유지 · RRPG 규칙 무변경) · `NaturalistDropBlock` 15/15 (생활 월드 naturalist:* 0개) · 조합법 2필터 · JEI 2필터 · ant_hill `pools []` · RRPG 숲 곰·멧돼지/반피 반격 보존.
+  - `KJ_PACK=naturalist_block_work/repo/pack/kubejs python3 audit_qa/run_all.py` → **9/9 ALL PASS** (rhino parse 195파일 0 err · redecl 0 · block-scope 0 · lint fatal 0 · events 0 · ids 0 · channels 0 · load smoke client 116·server 122 0 fail).
