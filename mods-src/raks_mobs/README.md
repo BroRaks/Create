@@ -128,3 +128,9 @@ python3 mods-src/raks_mobs/build.py
 - **모델** `assets/kubejs/models/item/rod_<key>.json`(3D BlockModel 52~105큐브 · `display` 9종 · `overrides cast:1 → rod_<key>_cast.json`) + `textures/item/rods3d/rod_<key>(_fx).png` 64×64. `cast` 판정은 `Fishing_Shared_v1.js` 의 `ItemEvents.modelProperties` 가 5종에 `minecraft:cast` 로 등록(바닐라 `lambda$static$18` 규칙 — 주손 또는 보조손 + `player.fishing != null`).
 - **64×64 아이콘** `textures/item/rod_<key>.png` (기존 16×16 대체). **툴팁 2줄**: 아이템 이름 / `Lv.X <이름>` (다른 수치·확률·장력·진행도 문구 0줄 — `rodTooltipLines`).
 - 검증: `rod_apply_work/fishing_v2_qa/run_qa.py` 912/912 · `audit_qa/run_all.py` 9/9 ALL PASS · jar 4,198,265 B(항목 296 = 기존 294 + 2 클래스).
+
+## 🐗 숲 멧돼지 반피 이하 유턴 반격 — `BoarEnrageMixin` (2026-12-26 · main only, 릴리즈 없음)
+- Naturalist `Boar.isAggro()` = `getHealth() > getMaxHealth()/2` → 반피 이하면 `Boar$BoarAvoidPlayerGoal`(도주 · 우선순위 3)이 켜지고 `Boar$BoarMeleeAttackGoal`(근접 공격 · 우선순위 4)은 그 검사에서 꺼진다.
+- `mixin/BoarEnrageMixin`(`@Mixin(targets = "com.crispytwig.naturalist.world.entity.animal.boar.Boar")` · `raks_mobs.mixins.json` main 목록 · defaultRequire 0)이 `isAggro()Z` RETURN 에 주입 — 엔티티 태그 `rrpg_boar_enraged` 가 있으면 항상 true 를 돌려준다 → 도주 목표 OFF · 정품 `BoarMeleeAttackGoal` 돌진/근접 공격 ON · `Boar.aiStep()` 의 `stopBeingAngry()` 차단. Naturalist 미설치 환경에서는 조용히 건너뛴다.
+- 태그는 KubeJS `RRPG_MobSpawner_Server_v1.js` 가 모험 차원(`kubejs:rrpg`)의 `rrpg_zone_spawn` 숲 멧돼지에게만 붙인다 — 반피 이하 진입 시 개체당 1회: **50% 즉시 항전**(태그 즉시 · 도주 없음) / **50% 유턴 반격**(1.0~4.5초 무작위 지연 동안 Naturalist 기본 도주 AI → 유턴 후 태그). 한 번 붙은 태그는 NBT 에 남아 영구 유지 — 100% 결국 싸우고 영구 도망 없음. 생활 월드 멧돼지는 무변경.
+- 검증: `/workspace/boarturn_qa/run_qa.py` ALL PASS (시뮬 2000개체 + 정적/바이트코드) · `audit_qa` 9/9 ALL PASS · jar 4,093,267 B (class 59 · resource 221).

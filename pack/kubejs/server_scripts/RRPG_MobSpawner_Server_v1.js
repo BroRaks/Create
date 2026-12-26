@@ -36,6 +36,15 @@
 //         (숲 곰·숲 멧돼지·붉은 포자쟁이·해골 전사·숲의 수호자 + 중립 갈색 포자쟁이)
 //         인식/추적 범위(follow_range) 20 고정. 소환 NBT + 0.5초 주기 속성 강제로 기존 개체까지 맞춘다.
 //         보스(균사체 포자 군주 64·삼두 흑요석 드래곤 96)는 아레나 전용이라 제외, 생활 월드 무관.
+//       → 2026-12-26 형락님 "멧돼지는 도망가다가 갑자기 돌아서서 달려와서 때리는애들도 있게해"
+//         → "일부말고 전부로하자" → "절반정도는 또 도망안가고 싸우게" + "언제 유턴해서올지는 랜덤이야":
+//         모험 차원 구역 스폰 숲 멧돼지(rrpg_zone_spawn)만 반피 이하(체력 ×2 <= 최대체력)가 되면 개체당 1회 성격 결정 —
+//           50% 즉시 항전형  : 도망가지 않고 그대로 싸운다 (rrpg_boar_enraged 태그 즉시 부여)
+//           50% 유턴 반격형 : 1.0~4.5초 사이 무작위 지연(개체마다 새로 뽑음) 동안 Naturalist 기본 도주 AI 로 달아났다가
+//                             유턴 → rrpg_boar_enraged 태그 → BoarMeleeAttackGoal 정품 돌진·근접 공격
+//         반피 이하 판정은 Naturalist Boar.isAggro() 와 같은 경계(체력 > 최대/2 이면 아직 아그로)다.
+//         한 번 붙은 rrpg_boar_enraged 태그는 개체 NBT 에 저장되고 떼지 않는다 — 100% 모든 멧돼지가 결국 싸우며 영구 도망은 없다.
+//         (이 태그가 있는 개체만 raks_mobs Mixin BoarEnrageMixin 이 Boar.isAggro() 를 true 로 만든다 · 생활 월드 멧돼지는 100% 원래 AI)
 //       스탯은 RpgLevel 절대 목표(구역 레벨 × 역할 배율)라 초원 포자쟁이(Lv.1~4)보다 기본적으로 강하다:
 //         숲 Lv.5 곰 체력 37.5·공격 6.6 / 멧돼지 32.0·6.0  vs  초원 최고 Lv.4 붉은 포자쟁이 24.6·4.7
 //       두 종 모두 rrpg_zone_spawn 태그로 RpgLevel 이 구역 레벨·이름표·스케일·경험치를 붙인다.
@@ -186,7 +195,7 @@
 
   var tickCount = 0
   var WARNED = {}
-  var STATS = { spawned: 0, removedFar: 0, removedCap: 0, removedSafe: 0, removedOld: 0, blockedSpawn: 0, blockedJoin: 0, removedJunk: 0, weatherCleared: 0, aggroSet: 0, aggroErr: 0, lastZone: 0, lastMob: '' }
+  var STATS = { spawned: 0, removedFar: 0, removedCap: 0, removedSafe: 0, removedOld: 0, blockedSpawn: 0, blockedJoin: 0, removedJunk: 0, weatherCleared: 0, aggroSet: 0, aggroErr: 0, boarFight: 0, boarFlee: 0, boarTurn: 0, lastZone: 0, lastMob: '' }
 
   function warnOnce(key, err) {
     if (WARNED[key]) return
@@ -783,6 +792,88 @@
   //   · 생활 월드 자연 개체는 이 함수 대상이 아니다(level 이 kubejs:rrpg 이고 rrpg_zone_spawn 태그가 있어야 함).
   var AGGRO_RANGE = FIELD_FOLLOW_RANGE
   var AGGRO_INTERVAL_TICKS = 10   // 0.5초마다
+
+  // ── 숲 멧돼지 반피 이하 반격 패턴 (2026-12-26 형락님) ────────────────────────────
+  //   "멧돼지는 도망가다가 갑자기 돌아서서 달려와서 때리는애들도 있게해" → "일부말고 전부로하자"
+  //   → "절반정도는 또 도망안가고 싸우게" + "언제 유턴해서올지는 랜덤이야"
+  //   대상: 모험 차원(kubejs:rrpg) 의 rrpg_zone_spawn 태그 숲 멧돼지(naturalist:boar)만 — 생활 월드 멧돼지는 절대 건드리지 않는다.
+  //   Naturalist Boar.isAggro() = getHealth() > getMaxHealth()/2 라서 반피 이하면 도주(BoarAvoidPlayerGoal · 우선순위 3)가 켜지고
+  //   근접 공격(BoarMeleeAttackGoal · 우선순위 4)은 isAggro 검사에서 꺼진다 → 아래 스캔(0.5초)에서 반피 진입을 처음 보는 순간
+  //   개체 성격을 딱 1회 뽑아 굳힌다:
+  //     · BOAR_FIGHT_CHANCE(0.5) 즉시 항전형 — rrpg_boar_enraged 태그를 바로 부여 → 도망 없이 그대로 싸운다.
+  //     · 나머지 0.5 유턴 반격형 — BOAR_TURN_MIN_TICKS~BOAR_TURN_MAX_TICKS(20~90틱 = 1.0~4.5초) 사이 무작위 틱만큼 도주 AI 로 달아난 뒤
+  //       그 시각에 rrpg_boar_enraged 태그를 붙여 유턴 → BoarMeleeAttackGoal 돌진·근접 공격.
+  //   · 도주 중에는 타깃·분노를 채우지 않는다(진짜로 달아나게). 유턴 시점에 그 자리에서 타깃·분노를 즉시 채운다.
+  //   · rrpg_boar_enraged 태그는 raks_mobs Mixin(BoarEnrageMixin) 이 Boar.isAggro() 를 true 로 만들어 주는 스위치다.
+  //     (도주 목표 꺼짐 + 근접 공격 목표 켜짐 + aiStep 의 stopBeingAngry 차단 · 정품 돌진 모션/사운드 그대로)
+  //   · 태그는 NBT 에 저장되고 떼지 않는다 — 100% 모든 멧돼지가 결국 싸우고 영구 도망은 없다.
+  //   · 검사가 0.5초(10틱) 주기라 실제 유턴 판정은 0.5초 격자로 이뤄지고, BoarMeleeAttackGoal 의
+  //     20틱 canUse 검사 간격 때문에 돌진 시작까지 최대 1초가 더 걸릴 수 있다.
+  //   · 성격·마감 시각(boarState)은 JS 메모리 상태라 서버 재시작이나 /reload 뒤에는 한 번 새로 뽑는다(이미 태그가 붙은 개체는 그대로 유지).
+  var BOAR_ENRAGE_TAG = 'rrpg_boar_enraged'
+  var BOAR_MODE_FIGHT = 1
+  var BOAR_MODE_TURN = 2
+  var BOAR_FIGHT_CHANCE = 0.5
+  var BOAR_TURN_MIN_TICKS = 20    // 1.0초
+  var BOAR_TURN_MAX_TICKS = 90    // 4.5초
+  var boarState = {}              // String(entity id) → { mode: BOAR_MODE_*, deadline: tickCount, ent: entity }
+  function boarKeyOf(ent) {
+    try { var id = ent.id; if (id !== undefined && id !== null) return String(id) } catch (eBk0) {}
+    return ''
+  }
+  // Naturalist Boar.isAggro() 와 같은 경계 — 체력 > 최대/2 이면 아직 아그로(반피 위)
+  function boarIsLowHealth(ent) {
+    try {
+      var hp = Number(ent.getHealth())
+      var max = Number(ent.getMaxHealth())
+      if (!isFinite(hp) || !isFinite(max) || max <= 0) return false
+      return !(hp > max / 2)
+    } catch (eBlh) { return false }
+  }
+  function boarHasEnrageTag(ent) { return hasTag(ent, BOAR_ENRAGE_TAG) }
+  function boarAddEnrageTag(ent) {
+    try { if (typeof ent.addTag === 'function') ent.addTag(BOAR_ENRAGE_TAG) } catch (eBat) { warnOnce('boarTag', eBat) }
+  }
+  // 반환값 true  = 지금 싸우는 중(아래에서 타깃·분노를 채운다 / 이미 태그가 붙어 있으면 영구 true)
+  //        false = 유턴 대기(도주 중) — 이번 주기에는 타깃·분노를 건드리지 않는다
+  function updateBoarCounterAttack(ent, key) {
+    if (boarHasEnrageTag(ent)) {
+      var s0 = key ? boarState[key] : null
+      if (!s0 || s0.mode !== BOAR_MODE_FIGHT) {
+        if (key) boarState[key] = { mode: BOAR_MODE_FIGHT, deadline: 0, ent: ent }
+      } else {
+        s0.ent = ent
+      }
+      return true
+    }
+    if (!boarIsLowHealth(ent)) return true   // 아직 반피 위 — 지금처럼 선공 유지 (성격은 아직 정하지 않는다)
+    var st = key ? boarState[key] : null
+    if (!st) {
+      // 반피 진입 첫 관측 — 성격 1회 결정
+      if (Math.random() < BOAR_FIGHT_CHANCE) {
+        boarAddEnrageTag(ent)
+        if (key) boarState[key] = { mode: BOAR_MODE_FIGHT, deadline: 0, ent: ent }
+        STATS.boarFight++
+        return true
+      }
+      var span = BOAR_TURN_MAX_TICKS - BOAR_TURN_MIN_TICKS + 1
+      var delay = BOAR_TURN_MIN_TICKS + Math.floor(Math.random() * span)
+      st = { mode: BOAR_MODE_TURN, deadline: tickCount + delay, delay: delay, ent: ent }
+      if (key) boarState[key] = st
+      STATS.boarFlee++
+      return false
+    }
+    if (st.mode === BOAR_MODE_TURN) {
+      st.ent = ent
+      if (tickCount < st.deadline) return false   // 아직 도주 중
+      boarAddEnrageTag(ent)
+      st.mode = BOAR_MODE_FIGHT
+      st.deadline = 0
+      STATS.boarTurn++
+      return true
+    }
+    return true
+  }
   var AttributesCls = null
   try { AttributesCls = Java.loadClass('net.minecraft.world.entity.ai.attributes.Attributes') } catch (eAttrCls) { AttributesCls = null }
   function enforceFieldFollowRange(ent) {
@@ -841,6 +932,7 @@
     var all = []
     try { collectInto(level.getAllEntities(), all) } catch (eEnt) { warnOnce('aggroEntities', eEnt); return 0 }
     var set = 0
+    var seenBoars = {}
     for (var i = 0; i < all.length; i++) {
       var ent = all[i]
       if (!ent || !isAlive(ent)) continue
@@ -852,8 +944,17 @@
       // 곰·멧돼지 선공 타깃 지정은 구역 스폰 개체만 (붉은 포자쟁이 등은 자체 선공 AI + follow_range 로 충분)
       if (id !== 'naturalist:bear' && id !== 'naturalist:boar') continue
       if (!hasTag(ent, TAG_SPAWN)) continue
+      var babyNow = false
+      try { if (typeof ent.isBaby === 'function' && ent.isBaby()) babyNow = true } catch (eB) {}
+      if (babyNow) continue
+      // 숲 멧돼지 — 반피 이하 반격 패턴(즉시 항전 50% / 유턴 반격 50% + 랜덤 지연)
+      if (id === 'naturalist:boar') {
+        var bKey = boarKeyOf(ent)
+        if (bKey) seenBoars[bKey] = 1
+        var boarAggro = updateBoarCounterAttack(ent, bKey)
+        if (!boarAggro) continue   // 유턴 대기(도주 중) — 타깃·분노를 채우지 않는다
+      }
       if (players.length === 0) continue
-      try { if (typeof ent.isBaby === 'function' && ent.isBaby()) continue } catch (eB) {}
       var mx = Number(ent.x), mz = Number(ent.z)
       if (!isFinite(mx) || !isFinite(mz)) continue
       if (inSafeZone(mx, mz)) continue
@@ -886,6 +987,12 @@
         if (typeof ent.setTarget === 'function') ent.setTarget(best.ent)
         set++
       } catch (eAggro) { STATS.aggroErr++; warnOnce('aggroNaturalist', eAggro) }
+    }
+    // 죽거나 사라진 멧돼지의 상태 정리
+    for (var pk in boarState) {
+      if (!boarState.hasOwnProperty(pk)) continue
+      var ps = boarState[pk]
+      if (!seenBoars[pk] || !ps || !ps.ent || !isAlive(ps.ent)) delete boarState[pk]
     }
     if (set > 0) STATS.aggroSet += set
     return set
@@ -935,10 +1042,14 @@
         pickMob: pickMob,
         isAllowedRrpgEntity: isAllowedRrpgEntity,
         keepRrpgWeatherClear: keepRrpgWeatherClear,
-        aggroNaturalistZoneMobs: aggroNaturalistZoneMobs
+        aggroNaturalistZoneMobs: aggroNaturalistZoneMobs,
+        boarState: boarState,
+        updateBoarCounterAttack: updateBoarCounterAttack,
+        boarIsLowHealth: boarIsLowHealth,
+        BOAR_COUNTER: { tag: BOAR_ENRAGE_TAG, fightChance: BOAR_FIGHT_CHANCE, turnMinTicks: BOAR_TURN_MIN_TICKS, turnMaxTicks: BOAR_TURN_MAX_TICKS, modeFight: BOAR_MODE_FIGHT, modeTurn: BOAR_MODE_TURN }
       }
     }
   } catch (eBridge) {}
 
-  console.info(TAG + ' 로드 완료 — 숲(2: 곰·멧돼지 50:50) · 늪지(4) 몹 스폰 (검은숲 3구역 몹 제거 · 2구역 잔존 포자쟁이 sweep 정리) + RRPG 차원 자연 스폰 전역 차단(checkSpawn·spawned·5초 정리) + 80블록 방치·과밀·안전지대 정리 + 곰·멧돼지 선공(20블록)')
+  console.info(TAG + ' 로드 완료 — 숲(2: 곰·멧돼지 50:50) · 늪지(4) 몹 스폰 (검은숲 3구역 몹 제거 · 2구역 잔존 포자쟁이 sweep 정리) + RRPG 차원 자연 스폰 전역 차단(checkSpawn·spawned·5초 정리) + 80블록 방치·과밀·안전지대 정리 + 곰·멧돼지 선공(20블록) + 숲 멧돼지 반피 이하 반격(50% 즉시 항전 · 50% 1.0~4.5초 랜덤 지연 후 유턴 돌진 · rrpg_boar_enraged)')
 })()
