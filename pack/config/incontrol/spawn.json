@@ -114,5 +114,40 @@
       "PATROL"
     ],
     "result": "deny"
+  },
+  {
+    "mod": [
+      "hybrid_aquatic"
+    ],
+    "dimension": [
+      "minecraft:overworld",
+      "minecraft:the_nether",
+      "minecraft:the_end"
+    ],
+    "spawntype": [
+      "NATURAL",
+      "CHUNK_GENERATION",
+      "STRUCTURE",
+      "PATROL"
+    ],
+    "result": "deny"
+  },
+  {
+    "when": "finalize",
+    "mod": [
+      "hybrid_aquatic"
+    ],
+    "dimension": [
+      "minecraft:overworld",
+      "minecraft:the_nether",
+      "minecraft:the_end"
+    ],
+    "spawntype": [
+      "NATURAL",
+      "CHUNK_GENERATION",
+      "STRUCTURE",
+      "PATROL"
+    ],
+    "result": "deny"
   }
 ]

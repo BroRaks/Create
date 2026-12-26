@@ -1,0 +1,7 @@
+{
+  "type": "neoforge:remove_spawns",
+  "structures": "#kubejs:isolation_empty_structures",
+  "entity_types": [
+    "minecraft:pig"
+  ]
+}

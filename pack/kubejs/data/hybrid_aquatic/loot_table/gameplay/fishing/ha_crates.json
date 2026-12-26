@@ -1,0 +1,5 @@
+{
+  "type": "minecraft:fishing",
+  "pools": [],
+  "random_sequence": "hybrid_aquatic:gameplay/fishing/ha_crates"
+}

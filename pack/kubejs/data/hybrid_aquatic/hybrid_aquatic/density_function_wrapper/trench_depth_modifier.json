@@ -1,0 +1,10 @@
+{
+  "target_function": "minecraft:overworld/offset",
+  "wrapper_function": {
+    "type": "minecraft:mul",
+    "argument1": {
+      "type": "hybrid_aquatic:wrapped_marker"
+    },
+    "argument2": 1.0
+  }
+}

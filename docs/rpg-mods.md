@@ -921,3 +921,37 @@ jar 바이트코드(`LevelsConfig`·`Threat`·`MobLeveler`·`Stats`·`RanksConfi
 - **검증**
   - `naturalist_spawn_allow_work/qa/naturalist_spawn_allow_qa.py` → **ALL PASS (134 checks)** — 삭제 4종 · InControl 8규칙/naturalist 0 · QuickJS `RpgModSpawnBlock` 43/43 (생활 월드 3종 naturalist:* 4사유 통과 · cataclysm/wom 차단 유지 · RRPG 규칙 무변경) · `NaturalistDropBlock` 15/15 (생활 월드 naturalist:* 0개) · 조합법 2필터 · JEI 2필터 · ant_hill `pools []` · RRPG 숲 곰·멧돼지/반피 반격 보존.
   - `KJ_PACK=naturalist_block_work/repo/pack/kubejs python3 audit_qa/run_all.py` → **9/9 ALL PASS** (rhino parse 195파일 0 err · redecl 0 · block-scope 0 · lint fatal 0 · events 0 · ids 0 · channels 0 · load smoke client 116·server 122 0 fail).
+
+## 21. Hybrid Aquatic 1.7.5 추가 — 자연 스폰·월드젠·드롭·조합법·거래·JEI 전면 차단, 3D 모델만 사용 (2026-12-26, main만 · 미릴리즈)
+
+- 형락님 지시: `"Hybrid Aquatic 이거 넣고 자연스폰 막고 아이템드롭도막고 모델링만 가져와서 쓰자"` — jar 는 넣되 **월드에는 아무것도 내보내지 않고** 3D 모델(225개)만 뽑아 쓰기 위한 준비. (릴리즈 태그 없음 · `PATCH_NOTES.txt` 무변경)
+- **추가 jar 3종** (`pack/mods/`, 모드 140 → 143개). 전부 Modrinth 공식 파일, sha1·sha256·sha512 대조 완료.
+  - `hybrid_aquatic-neoforge-1.21.1-1.7.5.jar` (7,388,926 B · modId `hybrid_aquatic` · sha1 `30dadd74…` · sha256 `3e1ce220…`)
+  - `hapi-neoforge-1.21.1-1.2.1.jar` (725,135 B · modId `hapi` · Hybrid API — 필수 의존성 · sha1 `5a0feb24…`)
+  - `lithostitched-1.8.1-neoforge-21.1.jar` (1,023,751 B · modId `lithostitched` — 필수 의존성 · sha1 `88cdded5…`). 안에 `META-INF/jarjar/apollib-1.2.0-neoforge-21.1.jar`(필수 의존성 apollib)가 동봉돼 별도 jar 는 넣지 않았다.
+  - 기존 보유 충족: geckolib 4.9.6(`[4.8.3,)`) · kotlinforforge 5.13.0(`[4,)`) · curios 9.6.1(선택) · NeoForge 21.1.268(`[21.1.150,)`). modId 중복 없음.
+- **pack/config/hybrid_aquatic.json (신규)** — `data_version: 9`(jar 기본값과 동일, 낮으면 리셋되므로 정확히 9) · `enable_wandering_trader_trades` · `enable_villager_trades` · `add_fishing_loot` 모두 false · `biomes.enableBiomes` + 14개 generate* 전부 false · `worldgen_features` 8개 전부 false · `spawn_configuration: []`.
+  - `enableBiomes=false` 는 소스에서 확인: lithostitched `biome_injector` 22개·`worldgen_modifier` 표면규칙 15개가 모두 `hybrid_aquatic:biome_enabled` 프레디킷이라 전부 비활성(바이옴 15종 미생성).
+  - **주의: NeoForge 1.7.5 는 config 의 거래/낚시 플래그를 무시한다** — `HACustomTrades`·`HAGlobalLootModifier` 는 Fabric 경로에만 검사가 있고 NeoForge 에선 무조건 동작 → 아래 데이터·스크립트 차단으로 막았다.
+- **자연 스폰 차단**
+  - `RpgModSpawnBlock_Server_v1.js` `BLOCK_NS` 에 `'hybrid_aquatic': true` 추가 (기본 월드 3종 · NATURAL/CHUNK_GENERATION/STRUCTURE/PATROL 만 차단 · COMMAND/SPAWN_EGG/SPAWNER/BREEDING/BUCKET 허용 · RRPG 정책 무변경).
+  - `pack/config/incontrol/spawn.json` hybrid_aquatic 기본 월드 규칙 2개(POSITION + `when: finalize`) 추가 → 총 10규칙(RRPG 4 · cataclysm 2 · wom 2 · hybrid_aquatic 2).
+- **월드젠 차단 — `pack/kubejs/data/hybrid_aquatic/` 덮어쓰기 445파일 (+ `data/minecraft/loot_table/blocks/` 2 · `data/kubejs/tags/worldgen/structure/` 1)**
+  - `neoforge/biome_modifier/*.json` **415개 전부** no-op — `{"type":"neoforge:remove_spawns","biomes":"#kubejs:isolation_empty","entity_types":["minecraft:pig"]}` (jar 원본: `neoforge:add_spawns` 377 — 자연 스폰 · `hybrid_aquatic:config_gated_features` 36 — 해초/산호/조개/열수분출구 등 기능 · `neoforge:remove_features` 2 — 바닐라 깊은 바다 해초·켈프·따뜻한 바다 식생 제거. no-op 으로 바이옴 추가를 전부 없애고 바닐라 식생 제거 부작용도 되돌림). `neoforge:none` 은 2개 이상 쓰면 크래시(#3323)라 미사용.
+  - `lithostitched/worldgen_modifier/surface_rule/*.json` 15개 → `{"type":"lithostitched:no_op"}`.
+  - `hybrid_aquatic/density_function_wrapper/*.json` 2개 → **항등** `{"type":"minecraft:mul","argument1":{"type":"hybrid_aquatic:wrapped_marker"},"argument2":1.0}` (원본은 해구·바다 깊이용 overworld/offset 덮어쓰기 — `DensityFunctionWrappers.apply` 는 config 무관하게 서버 loadLevel 마다 실행. 맨몸 marker 는 HolderHolder 가 아니라 isMarker 가 false 라 0.0 이 되므로 반드시 HOLDER_HELPER_CODEC 를 쓰는 mul 안에 넣어야 함).
+  - `worldgen/density_function/trench/*.json` 3개(carver·cleanup_carver·biome_depth) → `{"type":"minecraft:constant","argument":1.0e30}` — `TrenchCarver.apply`(MinecraftServerMixin, config 무관)가 `min(밀도, carver)` 로 해구를 파는 것을 무력화(min(x, 1e30)=x).
+  - `neoforge/structure_modifier/{shipwreck,shipwreck_beached}.json` 2개 → `neoforge:remove_spawns` + `#kubejs:isolation_empty_structures` no-op (원본은 바닐라 난파선에 백상아리·코코넛게 스폰 추가).
+  - `worldgen/structure_set/whale_falls.json` → `structures: []` · `worldgen/structure/whale_fall.json` → `biomes: []` (고래사체 구조물 — whale_fall_1~3.nbt).
+  - `loot_modifiers/fishing_{fish,treasure}.json` 2개 → `chance: 2.0`(nextFloat()>=2.0 절대 거짓) + `loot_table/gameplay/fishing/ha_{small,medium,large}_fish · ha_crates` 4개 → `pools: []` (바닐라 낚시에 하이브리드 물고기·상자 50%/25% 치환하던 것을 이중 차단).
+  - `minecraft/loot_table/blocks/{fire_coral_fan,dead_fire_coral_fan}.json` → 바닐라 원본 복원 (모드가 silk touch 시 `hybrid_aquatic:leaf_coral_fan` / `bleached_brain_coral_fan` 을 주도록 바꿔 둔 것을 되돌림).
+  - 비워 둔 것: `lithostitched/biome_injector` 22개(위 config 프레디킷이 끔) · `worldgen/biome` 15개 · `configured/placed_feature` 37/38개(전부 위 415 no-op 으로 참조되지 않음).
+- **신규 server_scripts 3개**
+  - `HybridAquaticRecipeBlock_Server_v1.js` — `event.remove({mod:'hybrid_aquatic'})`(288/288; 그중 7개는 결과가 바닐라: bone_meal · dried_kelp 3종 · gunpowder · sponge · trident) + `{output:/hybrid_aquatic:/}` + `{mod:'hapi'}`(creature_net 1개).
+  - `HybridAquaticBlock_Server_v1.js` — `LivingDropsEvent` **전 차원**: (①) 아이템 ID `hybrid_aquatic:*` 제거 · (②) 죽은 몹이 `hybrid_aquatic:*` 개체면 바닐라 아이템(ink_sac·leather·nautilus_shell 등) 포함 **드롭 전부 제거** · 플레이어·다른 모드 드롭 무간섭.
+  - `HybridAquaticTradeBlock_Server_v1.js` — `VillagerTradesEvent` · `WandererTradesEvent` 를 **LOWEST** 우선순위로 구독: 각 `ItemListing.getOffer(null, RandomSource)` 결과가 `hybrid_aquatic:*`/`hapi:*` 인 항목만 목록에서 제거(어부 주민 거래 16종 · 떠돌이 상인 상어 인형 8종). NeoForge 가 config 플래그를 무시하기 때문.
+- **신규 client_scripts 1개** — `HybridAquaticJeiHide_Client_v1.js` (`@hybrid_aquatic` · `/^hybrid_aquatic:/` · `@hapi` · `/^hapi:/`).
+- **단축키 0** — jar 에 `key.*` lang/KeyMapping 없음 → `options.txt` 무변경.
+- **3D 모델 전수 목록** — `hybrid_aquatic_work/3d_models_report.md` (geo 225개 · fish 110 · shark 14 · cephalopod 11 · jellyfish 16 · crustacean 21 · critter 9 · mammal 10 · miniboss 7 · armor 14 · block 5 · misc 3 · root 5; 애니 170 · 텍스처 1,133(엔티티 459)). 우리 32종 중 **15종 1:1**(고등어·잉어·송어·농어·우럭·참치·복어·심해아귀·상어·전갱이·문어·개복치·실러캔스·산갈치·범고래) · 대체 추천 6 · 없음 11. 라이선스는 ARR(All Rights Reserved).
+- **참고(서버 배포)**: `Create-Server` 1.0.15(`main.py`)는 `pack.zip`(mods · config · kubejs · defaultconfigs) + `server-pack.zip`(`kubejs/server_scripts`)을 합쳐 동기화하고 config 는 파일 단위 덮어쓰기다 → 이번 `pack/config/hybrid_aquatic.json` · `data/` 덮어쓰기 · `server_scripts` 모두 서버 PC 에 반영된다. (§19 의 "server-pack 만 서버로 간다" 메모는 부정확 — server-pack 은 server_scripts 추가분이고 본체는 pack.zip 이다.)
+- **검증** — `hybrid_aquatic_work/qa/hybrid_aquatic_qa.py` **ALL PASS (186 checks)** · `KJ_PACK=hybrid_aquatic_work/repo/pack/kubejs python3 audit_qa/run_all.py` **9/9 ALL PASS**. 인게임 미검증(서버·클라 재시작 후 확인 항목): 바이옴/해구 미생성 · 서버 크래시 없음 · 어부 거래 목록 · 낚시 결과 · JEI 숨김.

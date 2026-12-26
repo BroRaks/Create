@@ -86,9 +86,17 @@
   //     data/naturalist/loot_table/blocks/ant_hill.json(pools []).
   //   · 모험 차원(kubejs:rrpg) 2구역 숲의 naturalist:bear · naturalist:boar 는 RRPG_MobSpawner 가
   //     /summon(COMMAND) 으로 소환하므로 이 차단과 무관하게 그대로 동작한다.
+  // 2026-12-26 저녁: Hybrid Aquatic 1.7.5(hybrid_aquatic) 추가 — 형락님 "Hybrid Aquatic 이거 넣고 자연스폰 막고
+  //   아이템드롭도막고 모델링만 가져와서 쓰자" → 모델만 쓰고 월드에는 내보내지 않는다.
+  //   cataclysm · wom 과 같은 규칙으로 기본 월드 3종 자연 스폰을 차단한다(BLOCK_NS + InControl 기본 월드 규칙 2개).
+  //   · 추가 차단: pack/kubejs/data/hybrid_aquatic/ (바이옴 모디파이어 415개 no-op · 세계수정 no_op · 해구 밀도함수 상수화 ·
+  //     고래사체 구조물 비움 · 상선 구조물 스폰 no-op · 낚시 전리품 모디파이어 비활성) · pack/config/hybrid_aquatic.json(전부 false) ·
+  //     HybridAquaticRecipeBlock_Server_v1.js(조합법) · HybridAquaticBlock_Server_v1.js(드롭·낚시 결과·주민 거래) ·
+  //     HybridAquaticJeiHide_Client_v1.js(JEI 숨김).
   var BLOCK_NS = {
     'cataclysm': true,
-    'wom': true
+    'wom': true,
+    'hybrid_aquatic': true
   }
 
   // 기본 월드 3종에서 cataclysm 에 적용되는 자연 스폰 사유

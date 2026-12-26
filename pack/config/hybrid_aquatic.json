@@ -1,0 +1,34 @@
+{
+  "data_version": 9,
+  "enable_wandering_trader_trades": false,
+  "enable_villager_trades": false,
+  "add_fishing_loot": false,
+  "biomes": {
+    "enableBiomes": false,
+    "generateDeepWarmOcean": false,
+    "generateDeepCoralReef": false,
+    "generateCoralReef": false,
+    "generateTropicalDeepCoralReef": false,
+    "generateRedMeadow": false,
+    "generateSeagrassBed": false,
+    "generateTropicalRiver": false,
+    "generateTidePools": false,
+    "generateSulfuricCave": false,
+    "generateTrench": false,
+    "generateWarmTrench": false,
+    "generateLukewarmTrench": false,
+    "generateColdTrench": false,
+    "generateFrozenTrench": false
+  },
+  "worldgen_features": {
+    "generateFloatingSargassum": false,
+    "generateSargassum": false,
+    "generateBullKelp": false,
+    "generateDelesseria": false,
+    "generateRiverPlants": false,
+    "generateThermalVents": false,
+    "generateBrinePools": false,
+    "generateMounds": false
+  },
+  "spawn_configuration": []
+}
