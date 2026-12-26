@@ -5,11 +5,13 @@
 //       없으면 /reload 때 이전 서버 핸들을 찾지 못한다 (콘솔 경고 후 계속 진행).
 //
 // ── 무엇을 하나 ──────────────────────────────────────────────────
-//   읽기 전용 경량 HTTP API. 폰(피클 미니앱 app.py)이 실시간 접속자와
-//   채팅/입퇴장 로그를 읽는다. 새 모드·jar 없이 KubeJS 안에 들어 있는 HTTP
+//   경량 HTTP API. 폰(피클 미니앱 app.py)이 실시간 접속자와
+//   채팅/입퇴장 로그를 읽고(GET), 채팅 메시지를 게임 안 전체 채팅으로 보낸다(POST /api/chat).
+//   새 모드·jar 없이 KubeJS 안에 들어 있는 HTTP
 //   라이브러리(dev.latvian.apps.tinyserver — KubeJS 자체 로컬 웹서버가 쓰는 라이브러리)로
 //   전용 스레드에서만 응답한다. 게임 상태는 메인 스레드가 만들어 둔 스냅샷으로만 읽고
-//   HTTP 응답 조립에는 게임 객체를 건드리지 않는다 (메인 틱 비차단).
+//   HTTP 응답 조립에는 게임 객체를 건드리지 않는다 (메인 틱 비차단). 발송 메시지는 큐에 넣고
+//   다음 ServerEvents.tick 에서 메인 스레드가 꺼내 전체 방송한다.
 //
 // ── 왜 com.sun.net.httpserver 가 아닌가 ──────────────────────────
 //   KubeJS 클래스 필터(kubejs.classfilter.txt)가 `- com.sun` · `- java.net` ·
@@ -24,7 +26,7 @@
 //   → 파일 읽기·쓰기도 KubeJS 필터에 막힌 java.io/java.nio 대신 마인크래프트 동봉
 //     commons-io 의 FileUtils 를 쓴다 (EconAudit_Server_v1.js 와 같은 방식).
 //
-// ── 엔드포인트 (GET 만 · 전부 토큰 필수 · UTF-8 JSON · Cache-Control: no-store) ──
+// ── 엔드포인트 (전부 토큰 필수 · UTF-8 JSON · Cache-Control: no-store) ──
 //   GET /health                       → {"ok":true}
 //   GET /status                       → { ok, serverTime, online, maxPlayers,
 //                                          players:[{ name, uuid, dim, ping, joinedAt }] }
@@ -34,10 +36,24 @@
 //                                       링 버퍼 maxChat 건 · since(있으면 id > since)
 //                                       limit 기본 100 · 최대 200 · 결과는 오래된 순
 //                                       (since 없이 limit 보다 많으면 가장 최근 limit 건)
+//   POST /api/chat  본문 { "message": "...", "sender": "형락"(선택) }
+//                                       또는 { "text": "..." } · Content-Type: application/json
+//                                    → 200 { ok:true, queued:true, sender, message }
+//                                       앞뒤 공백 정리 · 제어문자/줄바꿈/§ 제거 · 1~200자
+//                                       (sender 생략 시 "모니터" · 최대 16자)
+//                                       다음 틱에 전체 방송: §b[<sender>] §f<message>
+//                                       + 채팅 로그 버퍼에 type "chat" 으로 기록
+//                                       rate limit 0.5초 1건 → 503 {"ok":false,"error":"rate_limited","retryAfterMs":...}
+//                                       큐 64건 이상 쌓임 → 503 {"ok":false,"error":"busy"}
+//                                       빈 메시지 → 400 {"ok":false,"error":"empty_message","field":"message"}
+//                                       200자 초과 → 400 {"ok":false,"error":"too_long","field":"message","max":200}
+//                                       본문 아님/JSON 아님 → 400 {"ok":false,"error":"bad_request","field":"body"}
+//                                       본문 4096바이트 초과 → 413 {"ok":false,"error":"payload_too_large","max":4096}
 //   인증: ?token=<토큰> 쿼리 또는 Authorization: Bearer <토큰>
 //         불일치·누락 → 401 {"ok":false,"error":"unauthorized"}
-//   GET 외: POST·PUT·PATCH·DELETE → 405 {"ok":false,"error":"method_not_allowed"} + Allow: GET, HEAD
-//           HEAD 는 라이브러리가 GET 결과에서 본문만 빼고 200 으로 응답,
+//   GET 경로(/health·/status·/chat)의 POST·PUT·PATCH·DELETE → 405 + Allow: GET, HEAD
+//   POST 경로(/api/chat)의 GET·PUT·PATCH·DELETE → 405 + Allow: POST
+//           HEAD 는 라이브러리가 GET 결과에서 본문만 빼고 응답,
 //           OPTIONS 는 라이브러리가 204 + Allow 로 자동 응답,
 //           TRACE·CONNECT 는 라이브러리가 처리하지 않고 연결을 닫는다.
 //   없는 경로 → 404 (라이브러리 기본 응답 text/plain "Not Found")
@@ -79,9 +95,24 @@
   var JOIN_TEXT = '접속했습니다.'
   var LEAVE_TEXT = '퇴장했습니다.'
   var CLIENT_ERROR = '{"ok":false,"error":"internal"}'
+  var UNAUTHORIZED_BODY = '{"ok":false,"error":"unauthorized"}'
   var NOT_ALLOWED_BODY = '{"ok":false,"error":"method_not_allowed"}'
   var INT_RE = /^-?[0-9]+$/
   var DIGITS_RE = /^[0-9]+$/
+  // POST /api/chat (채팅 전송)
+  var SEND_PATH = '/api/chat'
+  var MAX_MESSAGE_LEN = 200
+  var MAX_SENDER_LEN = 16
+  var DEFAULT_SENDER = '모니터'
+  var MAX_BODY_BYTES = 4096
+  var RATE_LIMIT_MS = 500
+  var MAX_PENDING = 64
+  var MAX_DRAIN_PER_TICK = 20
+  var SEP_CHAR = String.fromCharCode(1)
+  var CTRL_RE = /[\u0000-\u001f\u007f]/g
+  var SECTION_RE = /§.?/g
+  var BRACKET_RE = /[\[\]]/g
+  var MULTI_SPACE_RE = / {2,}/g
 
   // ───────────────────────── 공용 ─────────────────────────
   function safe(label, fn) {
@@ -183,6 +214,7 @@
   var HttpMethodCls = null
   var HttpStatusCls = null
   var SupplierCls = null
+  var ConcurrentLinkedQueueCls = null
   var classError = ''
   try { FileUtilsCls = Java.loadClass('org.apache.commons.io.FileUtils') } catch (eC1) { classError = 'FileUtils: ' + eC1 }
   try { SecureRandomCls = Java.loadClass('java.security.SecureRandom') } catch (eC2) { classError = 'SecureRandom: ' + eC2 }
@@ -197,6 +229,7 @@
   try { HttpMethodCls = Java.loadClass('dev.latvian.apps.tinyserver.http.HTTPMethod') } catch (eC11) { classError = 'HTTPMethod: ' + eC11 }
   try { HttpStatusCls = Java.loadClass('dev.latvian.apps.tinyserver.http.response.HTTPStatus') } catch (eC12) { classError = 'HTTPStatus: ' + eC12 }
   try { SupplierCls = Java.loadClass('java.util.function.Supplier') } catch (eC13) { classError = 'Supplier: ' + eC13 }
+  try { ConcurrentLinkedQueueCls = Java.loadClass('java.util.concurrent.ConcurrentLinkedQueue') } catch (eC14) { classError = 'ConcurrentLinkedQueue: ' + eC14 }
   if (classError !== '') {
     try { console.error(TAG + ' 필요한 Java 클래스를 불러오지 못해 HTTP 서버를 시작하지 않습니다 — ' + classError) } catch (eCE) {}
     return
@@ -320,6 +353,8 @@
   var lastIdRef = null
   var statusRef = null
   var joinedMap = null
+  var outQueue = null       // java.util.concurrent.ConcurrentLinkedQueue — HTTP 스레드가 넣고 메인 틱이 꺼낸다
+  var lastSendRef = null    // AtomicLong — 마지막 발송 시각(ms) · rate limit
   var lastIdVal = 0
   var liveServer = null
   var tickCount = 19 // 첫 틱에 바로 스냅샷을 만들고(20), 그 뒤 20틱(약 1초)마다 갱신
@@ -331,6 +366,14 @@
   if (holder && typeof holder.lastId === 'number' && isFinite(holder.lastId) && holder.lastId > 0) lastIdVal = Math.floor(holder.lastId)
   if (holder && holder.joined && typeof holder.joined === 'object') joinedMap = holder.joined
   if (!joinedMap) joinedMap = {}
+  if (holder && holder.outQueue) {
+    try { outQueue = holder.outQueue } catch (eQ1) { outQueue = null }
+  }
+  if (!outQueue) outQueue = new ConcurrentLinkedQueueCls()
+  if (holder && holder.lastSendRef) {
+    try { lastSendRef = holder.lastSendRef } catch (eQ2) { lastSendRef = null }
+  }
+  if (!lastSendRef) lastSendRef = new AtomicLongCls(0)
   lastIdRef = new AtomicLongCls(Number(lastIdVal))
   statusRef = new AtomicReferenceCls(null)
   if (holder) {
@@ -338,6 +381,8 @@
       holder.chat = chatList
       holder.lastId = lastIdVal
       holder.joined = joinedMap
+      holder.outQueue = outQueue
+      holder.lastSendRef = lastSendRef
     } catch (eS2) {}
   }
 
@@ -537,12 +582,44 @@
     try { statusRef.set(body) } catch (eR) {}
   }
 
+  // ───────────────────────── 모니터 채팅 발송 큐 (HTTP → 메인 틱) ─────────────────────────
+  //   HTTP 핸들러 스레드는 outQueue 에 "sender\u0001message" 문자열만 넣는다.
+  //   메인 스레드의 tickHandler 가 매 틱 꺼내 전체 방송(server.tell) + 채팅 버퍼에 기록한다.
+  function drainOutbox(srv) {
+    if (!srv || !outQueue) return
+    var n = 0
+    var item = null
+    while (n < MAX_DRAIN_PER_TICK) {
+      item = null
+      try { item = outQueue.poll() } catch (e1) { break }
+      if (item === null) break
+      deliverOutboxItem(srv, String(item))
+      n++
+    }
+  }
+
+  function deliverOutboxItem(srv, raw) {
+    var pos = raw.indexOf(SEP_CHAR)
+    var sender = pos >= 0 ? raw.substring(0, pos) : DEFAULT_SENDER
+    var message = pos >= 0 ? raw.substring(pos + 1) : raw
+    if (message === '') return
+    var line = '§b[' + sender + '] §f' + message
+    try {
+      if (typeof Text !== 'undefined' && Text && typeof Text.of === 'function') srv.tell(Text.of(line))
+      else srv.tell(line)
+    } catch (e1) {
+      try { console.error(TAG + ' 채팅 방송 실패: ' + e1) } catch (e2) {}
+    }
+    try { pushMessage('chat', sender, message) } catch (e3) {}
+  }
+
   function tickHandler(event) {
     var srv = null
     tickCount++
-    if (tickCount % 20 !== 0) return
     try { srv = event.server } catch (e1) { srv = null }
     if (!srv) return
+    safe('outbox', function () { drainOutbox(srv) })
+    if (tickCount % 20 !== 0) return
     safe('status', function () { refreshStatus(srv) })
   }
 
@@ -643,13 +720,126 @@
     }
   }
 
-  function handleNotAllowed(req) {
+  // ───────────────────────── POST /api/chat — 모니터에서 채팅 보내기 ─────────────────────────
+  //   HTTP 스레드는 검증·정리만 하고 서버 상태를 직접 바꾸지 않는다.
+  //   "sender\u0001message" 문자열을 outQueue 에 넣으면 다음 틱에 메인 스레드가 방송·기록한다.
+  function cleanChatText(s) {
+    var t = String(s === undefined || s === null ? '' : s)
+    t = t.replace(CTRL_RE, ' ')
+    t = t.replace(SECTION_RE, '')
+    t = t.replace(MULTI_SPACE_RE, ' ')
+    return t.trim()
+  }
+
+  function cleanSender(s) {
+    if (typeof s !== 'string') return DEFAULT_SENDER
+    var t = String(s)
+    t = t.replace(CTRL_RE, ' ')
+    t = t.replace(SECTION_RE, '')
+    t = t.replace(BRACKET_RE, '')
+    t = t.replace(MULTI_SPACE_RE, ' ')
+    t = t.trim()
+    if (t.length > MAX_SENDER_LEN) t = t.substring(0, MAX_SENDER_LEN).trim()
+    if (t === '') return DEFAULT_SENDER
+    return t
+  }
+
+  function badRequestResp(field) {
+    return jsonResp(HttpStatusCls.BAD_REQUEST, ['{"ok":false,"error":"bad_request","field":', jstr(field), '}'].join(''))
+  }
+
+  function rateLimitedResp(waitMs) {
+    var w = Math.floor(Number(waitMs))
+    if (isNaN(w) || w < 1) w = 1
+    return jsonResp(HttpStatusCls.SERVICE_UNAVAILABLE,
+      ['{"ok":false,"error":"rate_limited","retryAfterMs":', String(w), '}'].join('')).header('Retry-After', '1')
+  }
+
+  function handleChatSend(req) {
+    var cl = -1
+    var rawBody = ''
+    var readOk = false
+    var obj = null
+    var msgRaw = null
+    var message = ''
+    var sender = DEFAULT_SENDER
+    var now = 0
+    var prev = 0
+    var delta = 0
+    var pending = 0
+    var mb = null
+    var body = ''
     try {
-      return HttpStatusCls.METHOD_NOT_ALLOWED.json(NOT_ALLOWED_BODY).header('Cache-Control', 'no-store').header('Allow', 'GET, HEAD')
+      try { cl = Number(req.header('Content-Length').asLong(-1)) } catch (e0) { cl = -1 }
+      if (isNaN(cl)) cl = -1
+      // 본문을 먼저 읽어 둔다 — 401 등으로 일찍 끝나도 keep-alive 연결에 본문이 남지 않게
+      if (cl >= 0 && cl <= MAX_BODY_BYTES) {
+        try {
+          mb = req.mainBody()
+          if (mb) rawBody = String(mb.text())
+          readOk = true
+        } catch (e1) { readOk = false }
+      }
+      if (!cteq(tokenFromRequest(req), TOKEN)) return jsonResp(HttpStatusCls.UNAUTHORIZED, UNAUTHORIZED_BODY)
+      if (cl < 0) return badRequestResp('body')
+      if (cl > MAX_BODY_BYTES) {
+        return jsonResp(HttpStatusCls.CONTENT_TOO_LARGE,
+          ['{"ok":false,"error":"payload_too_large","max":', String(MAX_BODY_BYTES), '}'].join(''))
+      }
+      if (!readOk) return badRequestResp('body')
+      try { obj = JSON.parse(rawBody) } catch (e2) { obj = null }
+      if (!obj || typeof obj !== 'object') return badRequestResp('body')
+      if (typeof obj.message === 'string') msgRaw = obj.message
+      else if (typeof obj.text === 'string') msgRaw = obj.text
+      if (msgRaw === null) return badRequestResp('message')
+      message = cleanChatText(msgRaw)
+      if (message === '') return jsonResp(HttpStatusCls.BAD_REQUEST, '{"ok":false,"error":"empty_message","field":"message"}')
+      if (message.length > MAX_MESSAGE_LEN) {
+        return jsonResp(HttpStatusCls.BAD_REQUEST,
+          ['{"ok":false,"error":"too_long","field":"message","max":', String(MAX_MESSAGE_LEN), '}'].join(''))
+      }
+      sender = cleanSender(obj.sender)
+
+      // rate limit — 0.5초에 1건 · AtomicLong CAS 로 동시 요청 중 하나만 통과
+      now = Date.now()
+      try { prev = Number(lastSendRef.get()) } catch (e3) { prev = 0 }
+      delta = now - prev
+      if (delta >= 0 && delta < RATE_LIMIT_MS) return rateLimitedResp(RATE_LIMIT_MS - delta)
+      try {
+        if (!lastSendRef.compareAndSet(prev, now)) return rateLimitedResp(RATE_LIMIT_MS)
+      } catch (e4) {}
+
+      try { pending = Number(outQueue.size()) } catch (e5) { pending = 0 }
+      if (pending >= MAX_PENDING) {
+        return jsonResp(HttpStatusCls.SERVICE_UNAVAILABLE, '{"ok":false,"error":"busy"}').header('Retry-After', '1')
+      }
+      try { outQueue.add(String(sender) + SEP_CHAR + String(message)) } catch (e6) {
+        try { console.error(TAG + ' 모니터 채팅 큐 적재 실패: ' + e6) } catch (e7) {}
+        return jsonResp(HttpStatusCls.INTERNAL_ERROR, CLIENT_ERROR)
+      }
+      body = ['{"ok":true,"queued":true,"sender":', jstr(sender), ',"message":', jstr(message), '}'].join('')
+      return jsonResp(HttpStatusCls.OK, body)
+    } catch (e) {
+      try { console.error(TAG + ' /api/chat 처리 오류: ' + e) } catch (e2) {}
+      return jsonResp(HttpStatusCls.INTERNAL_ERROR, CLIENT_ERROR)
+    }
+  }
+
+  function notAllowedResp(allow) {
+    try {
+      return HttpStatusCls.METHOD_NOT_ALLOWED.json(NOT_ALLOWED_BODY).header('Cache-Control', 'no-store').header('Allow', allow)
     } catch (e) {
       try { console.error(TAG + ' 405 처리 오류: ' + e) } catch (e2) {}
       return jsonResp(HttpStatusCls.METHOD_NOT_ALLOWED, NOT_ALLOWED_BODY)
     }
+  }
+
+  function handleNotAllowed(req) {
+    return notAllowedResp('GET, HEAD')
+  }
+
+  function handleNotAllowedPostOnly(req) {
+    return notAllowedResp('POST')
   }
 
   // ───────────────────────── HTTP 서버 기동/정지 ─────────────────────────
@@ -680,19 +870,27 @@
     var hHealth = new JavaAdapter(HttpHandlerCls, { handle: function (req) { return handleHealth(req) } })
     var hStatus = new JavaAdapter(HttpHandlerCls, { handle: function (req) { return handleStatus(req) } })
     var hChat = new JavaAdapter(HttpHandlerCls, { handle: function (req) { return handleChat(req) } })
+    var hSend = new JavaAdapter(HttpHandlerCls, { handle: function (req) { return handleChatSend(req) } })
     var hNa = new JavaAdapter(HttpHandlerCls, { handle: function (req) { return handleNotAllowed(req) } })
+    var hNaPost = new JavaAdapter(HttpHandlerCls, { handle: function (req) { return handleNotAllowedPostOnly(req) } })
     var GET = HttpMethodCls.GET
+    var POST = HttpMethodCls.POST
     var naMethods = [HttpMethodCls.POST, HttpMethodCls.PUT, HttpMethodCls.PATCH, HttpMethodCls.DELETE]
+    var postNaMethods = [HttpMethodCls.GET, HttpMethodCls.PUT, HttpMethodCls.PATCH, HttpMethodCls.DELETE]
     var paths = ['/status', '/chat', '/health']
     var mi = 0
     var pi = 0
     srv.http(GET, '/health', hHealth)
     srv.http(GET, '/status', hStatus)
     srv.http(GET, '/chat', hChat)
+    srv.http(POST, SEND_PATH, hSend)
     for (mi = 0; mi < naMethods.length; mi++) {
       for (pi = 0; pi < paths.length; pi++) {
         srv.http(naMethods[mi], paths[pi], hNa)
       }
+    }
+    for (mi = 0; mi < postNaMethods.length; mi++) {
+      srv.http(postNaMethods[mi], SEND_PATH, hNaPost)
     }
     return srv
   }
