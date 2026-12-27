@@ -12,7 +12,7 @@
 //     · 화면은 지금 서 있는 차원의 도감만 보여 준다. 다른 쪽 탭은 뜨지 않는다.
 //
 //   ── 데이터 출처 (지어낸 값 없음) ──────────────────────────────
-//     · 생활 품목 : server_scripts/Shop_Server_v12.js CATALOG_TABLE(상점 카탈로그 v26)의
+//     · 생활 품목 : server_scripts/Shop_Server_v12.js CATALOG_TABLE(상점 카탈로그 v28 · 2026-12-27 매입가 2배)의
 //                   실제 매입가(sellPrice) · 같은 분류를 생활 도감 8종으로 나눈 표.
 //                   어물의 커스텀 물고기 53종은 startup Fishing_Shared_v1.js (global.FishingCore.FISH).
 //     · 장비      : global.RpgWeapon(SHARED_SWORDS · JOB_WEAPONS) · global.RpgCustomWeapons ·
@@ -85,93 +85,94 @@ global.CodexCore = (function () {
   var CAT_BY_ID = {}
   for (var ci = 0; ci < CATS.length; ci++) CAT_BY_ID[CATS[ci].id] = CATS[ci]
 
-  // ── 생활 도감 품목 (상점 카탈로그 v26 CATALOG_TABLE 에서 분류) ──
+  // ── 생활 도감 품목 (상점 카탈로그 v28 CATALOG_TABLE 에서 분류) ──
   //   [아이템 id, 매입가(원)] — 매입가 0 은 상점이 사지 않는 품목(화면은 '—')
+  //   v28(2026-12-27): 상점 카탈로그 v28 매입가 2배 상향에 맞춰 이 표시용 매입가도 ×2 동기화.
   var LIFE_MINERAL = [
-    ['minecraft:coal',40], ['minecraft:charcoal',30], ['minecraft:raw_iron',60], ['minecraft:raw_gold',75],
-    ['minecraft:raw_copper',40], ['minecraft:lapis_lazuli',40], ['minecraft:redstone',25], ['minecraft:quartz',40],
-    ['minecraft:amethyst_shard',60], ['minecraft:flint',0], ['minecraft:clay_ball',15], ['minecraft:emerald',1000],
-    ['minecraft:diamond',600], ['minecraft:iron_ingot',100], ['minecraft:gold_ingot',125], ['minecraft:copper_ingot',50],
-    ['minecraft:gold_nugget',15], ['minecraft:netherite_scrap',1000], ['minecraft:netherite_ingot',4000], ['minecraft:iron_block',900],
-    ['minecraft:gold_block',1125], ['minecraft:copper_block',450], ['minecraft:lapis_block',360], ['minecraft:coal_block',400],
-    ['minecraft:redstone_block',225], ['minecraft:emerald_block',9000], ['minecraft:diamond_block',5400], ['minecraft:netherite_block',36000],
+    ['minecraft:coal',80], ['minecraft:charcoal',60], ['minecraft:raw_iron',120], ['minecraft:raw_gold',150],
+    ['minecraft:raw_copper',80], ['minecraft:lapis_lazuli',80], ['minecraft:redstone',50], ['minecraft:quartz',80],
+    ['minecraft:amethyst_shard',120], ['minecraft:flint',0], ['minecraft:clay_ball',30], ['minecraft:emerald',2000],
+    ['minecraft:diamond',1200], ['minecraft:iron_ingot',200], ['minecraft:gold_ingot',250], ['minecraft:copper_ingot',100],
+    ['minecraft:gold_nugget',30], ['minecraft:netherite_scrap',2000], ['minecraft:netherite_ingot',8000], ['minecraft:iron_block',1800],
+    ['minecraft:gold_block',2250], ['minecraft:copper_block',900], ['minecraft:lapis_block',720], ['minecraft:coal_block',800],
+    ['minecraft:redstone_block',450], ['minecraft:emerald_block',18000], ['minecraft:diamond_block',10800], ['minecraft:netherite_block',72000],
   ]
   var LIFE_CROP = [
-    ['minecraft:wheat',10], ['minecraft:wheat_seeds',5], ['minecraft:potato',10], ['minecraft:carrot',10],
-    ['minecraft:beetroot',10], ['minecraft:sugar_cane',10], ['minecraft:pumpkin',40], ['minecraft:melon_slice',10],
-    ['minecraft:apple',25], ['minecraft:sweet_berries',10], ['minecraft:cocoa_beans',20], ['minecraft:kelp',5],
-    ['minecraft:glow_berries',30], ['create_winery:red_grapes',40], ['create_winery:white_grapes',40], ['farmersdelight:cabbage',25],
-    ['farmersdelight:tomato',25], ['farmersdelight:onion',20], ['farmersdelight:rice',20], ['farmersdelight:cabbage_leaf',10],
-    ['farmersdelight:pumpkin_slice',10], ['farmersdelight:cabbage_seeds',5], ['farmersdelight:tomato_seeds',5], ['minecraft:dried_kelp',15],
+    ['minecraft:wheat',20], ['minecraft:wheat_seeds',10], ['minecraft:potato',20], ['minecraft:carrot',20],
+    ['minecraft:beetroot',20], ['minecraft:sugar_cane',20], ['minecraft:pumpkin',80], ['minecraft:melon_slice',20],
+    ['minecraft:apple',50], ['minecraft:sweet_berries',20], ['minecraft:cocoa_beans',40], ['minecraft:kelp',10],
+    ['minecraft:glow_berries',60], ['create_winery:red_grapes',80], ['create_winery:white_grapes',80], ['farmersdelight:cabbage',50],
+    ['farmersdelight:tomato',50], ['farmersdelight:onion',40], ['farmersdelight:rice',40], ['farmersdelight:cabbage_leaf',20],
+    ['farmersdelight:pumpkin_slice',20], ['farmersdelight:cabbage_seeds',10], ['farmersdelight:tomato_seeds',10], ['minecraft:dried_kelp',30],
   ]
   var LIFE_LIVESTOCK = [
-    ['minecraft:egg',15], ['minecraft:milk_bucket',50], ['minecraft:honey_bottle',40], ['minecraft:leather',40],
-    ['minecraft:rabbit_hide',30], ['minecraft:feather',10], ['minecraft:turtle_scute',200],
+    ['minecraft:egg',30], ['minecraft:milk_bucket',100], ['minecraft:honey_bottle',80], ['minecraft:leather',80],
+    ['minecraft:rabbit_hide',60], ['minecraft:feather',20], ['minecraft:turtle_scute',400],
   ]
   var LIFE_FISH_STATIC = [
-    ['minecraft:cod',0], ['minecraft:salmon',0], ['minecraft:tropical_fish',40], ['minecraft:pufferfish',50],
+    ['minecraft:cod',0], ['minecraft:salmon',0], ['minecraft:tropical_fish',80], ['minecraft:pufferfish',100],
   ]
   var LIFE_COOK = [
-    ['minecraft:bread',150], ['minecraft:cookie',40], ['minecraft:pumpkin_pie',500], ['minecraft:cake',1300],
-    ['minecraft:mushroom_stew',350], ['minecraft:beetroot_soup',500], ['minecraft:rabbit_stew',700], ['minecraft:baked_potato',75],
-    ['minecraft:golden_apple',6000], ['minecraft:golden_carrot',450], ['createfood:meat_pie',550], ['createfood:berry_pie',500],
-    ['createfood:smores_pie',500], ['createfood:chicken_burger',425], ['createfood:hamburger',425], ['createfood:mutton_stew_bowl',350],
-    ['createfood:pork_stew_bowl',350], ['createfood:shakshuka_bowl',350], ['createfood:vegetable_burger',350], ['createfood:fish_chowder_bowl',325],
-    ['createfood:macaroni_bowl',300], ['createfood:panna_cotta_bowl',300], ['createfood:pasta_plate',300], ['createfood:scotch_egg',300],
-    ['createfood:kelp_soup_bowl',275], ['createfood:nacho_bowl',275], ['createfood:rice_pudding_bowl',275], ['createfood:sausages',275],
-    ['createfood:fishcake',225], ['createfood:sausage_patty',225], ['createfood:cooked_beef_cuts',200], ['createfood:fish_sticks',200],
-    ['createfood:beef_meatball',175], ['createfood:donut_sugar',175], ['createfood:tortilla_chip_bowl',175], ['createfood:hash_browns',160],
-    ['createfood:scone',150], ['createfood:tater_tots',150], ['createfood:potato_chips',140], ['createfood:meat_pie_slice',130],
-    ['createfood:french_toast_slice',125], ['createfood:fried_egg_plate',125], ['createfood:pretzel_stick',125], ['createfood:berry_pie_slice',120],
-    ['createfood:smores_pie_slice',120], ['createfood:biscuit',110], ['createfood:pasta',110], ['createfood:pita_chips',110],
-    ['createfood:pumpernickel_bread',110], ['createfood:boiled_egg',90], ['createfood:pita_bread',90], ['createfood:shortbread_cookie',90],
-    ['createfood:graham_cracker',70], ['createfood:toast_slice',60], ['createfood:bread_slice',40], ['farmersdelight:honey_glazed_ham',850],
-    ['farmersdelight:smoked_ham',750], ['farmersdelight:roast_chicken',700], ['farmersdelight:shepherds_pie',700], ['farmersdelight:ham',550],
-    ['farmersdelight:apple_pie',500], ['farmersdelight:chocolate_pie',500], ['farmersdelight:steak_and_potatoes',450], ['farmersdelight:stuffed_pumpkin',450],
-    ['farmersdelight:pasta_with_meatballs',425], ['farmersdelight:pasta_with_mutton_chop',425], ['farmersdelight:ratatouille',400], ['farmersdelight:beef_stew',375],
-    ['farmersdelight:dumplings',375], ['farmersdelight:squid_ink_pasta',375], ['farmersdelight:cabbage_rolls',350], ['farmersdelight:fried_rice',350],
-    ['farmersdelight:hamburger',350], ['farmersdelight:vegetable_noodles',350], ['farmersdelight:baked_cod_stew',325], ['farmersdelight:fish_stew',325],
-    ['farmersdelight:noodle_soup',325], ['farmersdelight:chicken_soup',300], ['farmersdelight:gleaming_salad',300], ['farmersdelight:stuffed_potato',300],
-    ['farmersdelight:fruit_salad',275], ['farmersdelight:mushroom_rice',275], ['farmersdelight:mutton_wrap',275], ['farmersdelight:pumpkin_soup',275],
-    ['farmersdelight:vegetable_soup',275], ['farmersdelight:bacon_and_eggs',250], ['farmersdelight:barbecue_stick',250], ['farmersdelight:glow_berry_custard',250],
-    ['farmersdelight:nether_salad',250], ['farmersdelight:onion_soup',250], ['farmersdelight:bone_broth',225], ['farmersdelight:cod_roll',225],
-    ['farmersdelight:salmon_roll',225], ['farmersdelight:chicken_sandwich',220], ['farmersdelight:kelp_roll',210], ['farmersdelight:bacon_sandwich',200],
-    ['farmersdelight:mixed_salad',200], ['farmersdelight:roasted_mutton_chops',200], ['farmersdelight:egg_sandwich',170], ['farmersdelight:apple_pie_slice',120],
-    ['farmersdelight:chocolate_pie_slice',120], ['farmersdelight:pumpkin_pie_slice',120], ['farmersdelight:cake_slice',110], ['farmersdelight:beef_patty',80],
-    ['farmersdelight:cooked_bacon',80], ['farmersdelight:cooked_mutton_chops',80], ['farmersdelight:cooked_salmon_slice',80], ['farmersdelight:cooked_chicken_cuts',70],
-    ['farmersdelight:cooked_cod_slice',70], ['farmersdelight:honey_cookie',70], ['farmersdelight:melon_popsicle',70], ['farmersdelight:raw_pasta',70],
-    ['farmersdelight:sweet_berry_cookie',70], ['farmersdelight:cooked_rice',50], ['farmersdelight:fried_egg',50], ['farmersdelight:kelp_roll_slice',50],
-    ['farmersdelight:pie_crust',40],
+    ['minecraft:bread',300], ['minecraft:cookie',80], ['minecraft:pumpkin_pie',1000], ['minecraft:cake',2600],
+    ['minecraft:mushroom_stew',700], ['minecraft:beetroot_soup',1000], ['minecraft:rabbit_stew',1400], ['minecraft:baked_potato',150],
+    ['minecraft:golden_apple',12000], ['minecraft:golden_carrot',900], ['createfood:meat_pie',1100], ['createfood:berry_pie',1000],
+    ['createfood:smores_pie',1000], ['createfood:chicken_burger',850], ['createfood:hamburger',850], ['createfood:mutton_stew_bowl',700],
+    ['createfood:pork_stew_bowl',700], ['createfood:shakshuka_bowl',700], ['createfood:vegetable_burger',700], ['createfood:fish_chowder_bowl',650],
+    ['createfood:macaroni_bowl',600], ['createfood:panna_cotta_bowl',600], ['createfood:pasta_plate',600], ['createfood:scotch_egg',600],
+    ['createfood:kelp_soup_bowl',550], ['createfood:nacho_bowl',550], ['createfood:rice_pudding_bowl',550], ['createfood:sausages',550],
+    ['createfood:fishcake',450], ['createfood:sausage_patty',450], ['createfood:cooked_beef_cuts',400], ['createfood:fish_sticks',400],
+    ['createfood:beef_meatball',350], ['createfood:donut_sugar',350], ['createfood:tortilla_chip_bowl',350], ['createfood:hash_browns',320],
+    ['createfood:scone',300], ['createfood:tater_tots',300], ['createfood:potato_chips',280], ['createfood:meat_pie_slice',260],
+    ['createfood:french_toast_slice',250], ['createfood:fried_egg_plate',250], ['createfood:pretzel_stick',250], ['createfood:berry_pie_slice',240],
+    ['createfood:smores_pie_slice',240], ['createfood:biscuit',220], ['createfood:pasta',220], ['createfood:pita_chips',220],
+    ['createfood:pumpernickel_bread',220], ['createfood:boiled_egg',180], ['createfood:pita_bread',180], ['createfood:shortbread_cookie',180],
+    ['createfood:graham_cracker',140], ['createfood:toast_slice',120], ['createfood:bread_slice',80], ['farmersdelight:honey_glazed_ham',1700],
+    ['farmersdelight:smoked_ham',1500], ['farmersdelight:roast_chicken',1400], ['farmersdelight:shepherds_pie',1400], ['farmersdelight:ham',1100],
+    ['farmersdelight:apple_pie',1000], ['farmersdelight:chocolate_pie',1000], ['farmersdelight:steak_and_potatoes',900], ['farmersdelight:stuffed_pumpkin',900],
+    ['farmersdelight:pasta_with_meatballs',850], ['farmersdelight:pasta_with_mutton_chop',850], ['farmersdelight:ratatouille',800], ['farmersdelight:beef_stew',750],
+    ['farmersdelight:dumplings',750], ['farmersdelight:squid_ink_pasta',750], ['farmersdelight:cabbage_rolls',700], ['farmersdelight:fried_rice',700],
+    ['farmersdelight:hamburger',700], ['farmersdelight:vegetable_noodles',700], ['farmersdelight:baked_cod_stew',650], ['farmersdelight:fish_stew',650],
+    ['farmersdelight:noodle_soup',650], ['farmersdelight:chicken_soup',600], ['farmersdelight:gleaming_salad',600], ['farmersdelight:stuffed_potato',600],
+    ['farmersdelight:fruit_salad',550], ['farmersdelight:mushroom_rice',550], ['farmersdelight:mutton_wrap',550], ['farmersdelight:pumpkin_soup',550],
+    ['farmersdelight:vegetable_soup',550], ['farmersdelight:bacon_and_eggs',500], ['farmersdelight:barbecue_stick',500], ['farmersdelight:glow_berry_custard',500],
+    ['farmersdelight:nether_salad',500], ['farmersdelight:onion_soup',500], ['farmersdelight:bone_broth',450], ['farmersdelight:cod_roll',450],
+    ['farmersdelight:salmon_roll',450], ['farmersdelight:chicken_sandwich',440], ['farmersdelight:kelp_roll',420], ['farmersdelight:bacon_sandwich',400],
+    ['farmersdelight:mixed_salad',400], ['farmersdelight:roasted_mutton_chops',400], ['farmersdelight:egg_sandwich',340], ['farmersdelight:apple_pie_slice',240],
+    ['farmersdelight:chocolate_pie_slice',240], ['farmersdelight:pumpkin_pie_slice',240], ['farmersdelight:cake_slice',220], ['farmersdelight:beef_patty',160],
+    ['farmersdelight:cooked_bacon',160], ['farmersdelight:cooked_mutton_chops',160], ['farmersdelight:cooked_salmon_slice',160], ['farmersdelight:cooked_chicken_cuts',140],
+    ['farmersdelight:cooked_cod_slice',140], ['farmersdelight:honey_cookie',140], ['farmersdelight:melon_popsicle',140], ['farmersdelight:raw_pasta',140],
+    ['farmersdelight:sweet_berry_cookie',140], ['farmersdelight:cooked_rice',100], ['farmersdelight:fried_egg',100], ['farmersdelight:kelp_roll_slice',100],
+    ['farmersdelight:pie_crust',80],
   ]
   var LIFE_HERB = [
     ['minecraft:dandelion',0], ['minecraft:poppy',0], ['minecraft:blue_orchid',0], ['minecraft:allium',0],
     ['minecraft:azure_bluet',0], ['minecraft:red_tulip',0], ['minecraft:orange_tulip',0], ['minecraft:white_tulip',0],
     ['minecraft:pink_tulip',0], ['minecraft:oxeye_daisy',0], ['minecraft:cornflower',0], ['minecraft:lily_of_the_valley',0],
     ['minecraft:torchflower',0], ['minecraft:sunflower',0], ['minecraft:lilac',0], ['minecraft:rose_bush',0],
-    ['minecraft:peony',0], ['minecraft:pitcher_plant',0], ['minecraft:brown_mushroom',20], ['minecraft:red_mushroom',20],
-    ['minecraft:nether_wart',30], ['minecraft:crimson_fungus',0], ['minecraft:warped_fungus',0],
+    ['minecraft:peony',0], ['minecraft:pitcher_plant',0], ['minecraft:brown_mushroom',40], ['minecraft:red_mushroom',40],
+    ['minecraft:nether_wart',60], ['minecraft:crimson_fungus',0], ['minecraft:warped_fungus',0],
   ]
   var LIFE_FOOD = [
-    ['create_winery:champaign',800], ['create_winery:bordeaux',650], ['create_winery:zinfandel',550], ['create_winery:cabernet_sauvignon',525],
-    ['create_winery:merlot',500], ['create_winery:pinot_noir',475], ['create_winery:rose',475], ['create_winery:chardonnay',450],
-    ['create_winery:riesling',425], ['create_winery:cider',250], ['create_winery:grape_juice',100], ['create_winery:apple_must',80],
-    ['create_winery:apple_juice',70], ['create_winery:red_grape_pomace',15], ['create_winery:white_grape_pomace',15], ['createfood:cheesecake',600],
-    ['createfood:cheeseburger',450], ['createfood:hot_dog',325], ['createfood:pemmican',250], ['createfood:cannoli',225],
-    ['createfood:cream_cheese',225], ['createfood:milkshake_bottle',225], ['createfood:mozzarella_sticks',225], ['createfood:protein_bar',225],
-    ['createfood:breakfast_bar',200], ['createfood:rabbit_jerky',200], ['createfood:yogurt_bowl',200], ['createfood:custard_bottle',175],
-    ['createfood:ricotta',175], ['createfood:trail_mix',175], ['createfood:butterscotch',150], ['createfood:caramel',150],
-    ['createfood:cheese_pizza_slice',150], ['createfood:fruit_leather',150], ['createfood:gravy_bottle',150], ['createfood:sour_cream_bottle',150],
-    ['createfood:toffee',150], ['createfood:yogurt_bottle',150], ['createfood:cheesecake_slice',140], ['createfood:taco_sauce_bottle',125],
-    ['createfood:heavy_cream_bottle',120], ['createfood:butter',110], ['createfood:macaroni',110], ['createfood:marshmallow',110],
-    ['createfood:apple_juice_bottle',100], ['createfood:bun',60], ['createfood:cheese_slice',60], ['farmersdelight:sweet_berry_cheesecake',575],
-    ['farmersdelight:apple_cider',150], ['farmersdelight:sweet_berry_cheesecake_slice',140], ['farmersdelight:hot_cocoa',130], ['farmersdelight:melon_juice',90],
-    ['farmersdelight:tomato_sauce',90], ['farmersdelight:milk_bottle',60], ['farmersdelight:wheat_dough',30],
+    ['create_winery:champaign',1600], ['create_winery:bordeaux',1300], ['create_winery:zinfandel',1100], ['create_winery:cabernet_sauvignon',1050],
+    ['create_winery:merlot',1000], ['create_winery:pinot_noir',950], ['create_winery:rose',950], ['create_winery:chardonnay',900],
+    ['create_winery:riesling',850], ['create_winery:cider',500], ['create_winery:grape_juice',200], ['create_winery:apple_must',160],
+    ['create_winery:apple_juice',140], ['create_winery:red_grape_pomace',30], ['create_winery:white_grape_pomace',30], ['createfood:cheesecake',1200],
+    ['createfood:cheeseburger',900], ['createfood:hot_dog',650], ['createfood:pemmican',500], ['createfood:cannoli',450],
+    ['createfood:cream_cheese',450], ['createfood:milkshake_bottle',450], ['createfood:mozzarella_sticks',450], ['createfood:protein_bar',450],
+    ['createfood:breakfast_bar',400], ['createfood:rabbit_jerky',400], ['createfood:yogurt_bowl',400], ['createfood:custard_bottle',350],
+    ['createfood:ricotta',350], ['createfood:trail_mix',350], ['createfood:butterscotch',300], ['createfood:caramel',300],
+    ['createfood:cheese_pizza_slice',300], ['createfood:fruit_leather',300], ['createfood:gravy_bottle',300], ['createfood:sour_cream_bottle',300],
+    ['createfood:toffee',300], ['createfood:yogurt_bottle',300], ['createfood:cheesecake_slice',280], ['createfood:taco_sauce_bottle',250],
+    ['createfood:heavy_cream_bottle',240], ['createfood:butter',220], ['createfood:macaroni',220], ['createfood:marshmallow',220],
+    ['createfood:apple_juice_bottle',200], ['createfood:bun',120], ['createfood:cheese_slice',120], ['farmersdelight:sweet_berry_cheesecake',1150],
+    ['farmersdelight:apple_cider',300], ['farmersdelight:sweet_berry_cheesecake_slice',280], ['farmersdelight:hot_cocoa',260], ['farmersdelight:melon_juice',180],
+    ['farmersdelight:tomato_sauce',180], ['farmersdelight:milk_bottle',120], ['farmersdelight:wheat_dough',60],
   ]
   var LIFE_GOODS = [
-    ['minecraft:string',15], ['minecraft:ink_sac',20], ['minecraft:bone',20], ['minecraft:gunpowder',40],
-    ['minecraft:slime_ball',40], ['minecraft:blaze_rod',200], ['minecraft:ender_pearl',200], ['minecraft:magma_cream',300],
-    ['minecraft:ghast_tear',600], ['minecraft:prismarine_shard',60], ['minecraft:prismarine_crystals',70], ['minecraft:nautilus_shell',300],
-    ['minecraft:phantom_membrane',250],
+    ['minecraft:string',30], ['minecraft:ink_sac',40], ['minecraft:bone',40], ['minecraft:gunpowder',80],
+    ['minecraft:slime_ball',80], ['minecraft:blaze_rod',400], ['minecraft:ender_pearl',400], ['minecraft:magma_cream',600],
+    ['minecraft:ghast_tear',1200], ['minecraft:prismarine_shard',120], ['minecraft:prismarine_crystals',140], ['minecraft:nautilus_shell',600],
+    ['minecraft:phantom_membrane',500],
   ]
 
   // ── RRPG 몬스터 — 실제 스폰 스크립트 값 ────────────────────────
