@@ -1,0 +1,5 @@
+{
+  "type": "minecraft:block",
+  "pools": [],
+  "random_sequence": "bosses_of_mass_destruction:blocks/monolith_block"
+}

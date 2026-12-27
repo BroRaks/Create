@@ -93,10 +93,27 @@
   //     고래사체 구조물 비움 · 상선 구조물 스폰 no-op · 낚시 전리품 모디파이어 비활성) · pack/config/hybrid_aquatic.json(전부 false) ·
   //     HybridAquaticRecipeBlock_Server_v1.js(조합법) · HybridAquaticBlock_Server_v1.js(드롭·낚시 결과·주민 거래) ·
   //     HybridAquaticJeiHide_Client_v1.js(JEI 숨김).
+  // 2026-12-27: Bosses of Mass Destruction 1.3.3(bosses_of_mass_destruction) 추가 — 형락님 "그거넣고 자연스폰 막고 구조물 생성 막고"
+  //   (Void Blossom 을 20렙 초반 보스로 사용 예정 · RRPG /summon COMMAND 허용 유지 · 별도 보스 연결 작업은 RRPG_* 무변경).
+  //   cataclysm · wom · hybrid_aquatic 과 같은 규칙으로 기본 월드 3종 자연 스폰을 차단한다(BLOCK_NS + InControl 기본 월드 규칙 2개).
+  //   · BOMD jar 에 biome_modifier·자연 스폰 배치는 없다 — 보스 4종(lich · obsidilith · gauntlet · void_blossom)은 구조물 조각의
+  //     스포너 블록(SimpleMobSpawner)이 Mob.finalizeSpawn(..., MobSpawnType.MOB_SUMMONED, ...) 로 띄운다.
+  //     구조물 생성은 pack/kubejs/data/bosses_of_mass_destruction/worldgen/ 덮어쓰기(structure_set 4개 structures [] · structure 4개 biomes [] ·
+  //     has_structure 바이옴 태그 5개 values [])로 이미 0건이지만, 남은 구조물 조각·소환 블록이 있더라도 생활 월드에서는 보스가 뜨지 않도록
+  //     BOMD 에 한해 MOB_SUMMONED 도 막는다(EXTRA_MOB_SUMMONED_NS · 다른 모드·바닐라의 MOB_SUMMONED 는 그대로 허용).
+  //   · 추가 차단: BomdRecipeBlock_Server_v1.js(조합법 7개) · BomdDropBlock_Server_v1.js(전 차원 드롭·ItemEntity) ·
+  //     BomdJeiHide_Client_v1.js(JEI 숨김) · data/bosses_of_mass_destruction/loot_table 9개 pools [] · InControl 규칙 2개.
   var BLOCK_NS = {
     'cataclysm': true,
     'wom': true,
-    'hybrid_aquatic': true
+    'hybrid_aquatic': true,
+    'bosses_of_mass_destruction': true
+  }
+
+  // 2026-12-27 BOMD: 구조물 스포너(SimpleMobSpawner)가 쓰는 MOB_SUMMONED 를 이 네임스페이스에 한해 생활 월드에서도 막는다.
+  //   /summon(COMMAND) · 스폰 알(SPAWN_EGG) 은 위 BLOCK_SPAWN_TYPES 에 없고 RRPG 차원 정책도 무변경 — 그대로 허용.
+  var EXTRA_MOB_SUMMONED_NS = {
+    'bosses_of_mass_destruction': true
   }
 
   // 기본 월드 3종에서 cataclysm 에 적용되는 자연 스폰 사유
@@ -182,10 +199,14 @@
           if (st === 'COMMAND' || st === 'SPAWN_EGG') return
           block = true
         } else {
-          // 기본 월드 3종 — cataclysm:* · wom:* 엔티티만 차단 (naturalist:* 는 2026-12-26 해제 · 바닐라·기타 모드 정상 스폰)
+          // 기본 월드 3종 — cataclysm:* · wom:* · hybrid_aquatic:* · bosses_of_mass_destruction:* 엔티티만 차단
+          // (naturalist:* 는 2026-12-26 해제 · 바닐라·기타 모드 정상 스폰)
           var ns = entityNamespace(ent)
           if (ns === '' || BLOCK_NS[ns] !== true) return
-          if (BLOCK_SPAWN_TYPES[st] !== true) return
+          if (BLOCK_SPAWN_TYPES[st] !== true) {
+            // 2026-12-27 BOMD(구조물 스포너의 MOB_SUMMONED)만 덧으로 차단 — 다른 모드의 MOB_SUMMONED 는 그대로 허용
+            if (!(st === 'MOB_SUMMONED' && EXTRA_MOB_SUMMONED_NS[ns] === true)) return
+          }
           block = true
         }
       } catch (err) {

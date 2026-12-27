@@ -1,0 +1,5 @@
+{
+  "type": "minecraft:entity",
+  "pools": [],
+  "random_sequence": "bosses_of_mass_destruction:entities/void_blossom"
+}

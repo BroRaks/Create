@@ -149,5 +149,42 @@
       "PATROL"
     ],
     "result": "deny"
+  },
+  {
+    "mod": [
+      "bosses_of_mass_destruction"
+    ],
+    "dimension": [
+      "minecraft:overworld",
+      "minecraft:the_nether",
+      "minecraft:the_end"
+    ],
+    "spawntype": [
+      "NATURAL",
+      "CHUNK_GENERATION",
+      "STRUCTURE",
+      "PATROL",
+      "MOB_SUMMONED"
+    ],
+    "result": "deny"
+  },
+  {
+    "when": "finalize",
+    "mod": [
+      "bosses_of_mass_destruction"
+    ],
+    "dimension": [
+      "minecraft:overworld",
+      "minecraft:the_nether",
+      "minecraft:the_end"
+    ],
+    "spawntype": [
+      "NATURAL",
+      "CHUNK_GENERATION",
+      "STRUCTURE",
+      "PATROL",
+      "MOB_SUMMONED"
+    ],
+    "result": "deny"
   }
 ]
