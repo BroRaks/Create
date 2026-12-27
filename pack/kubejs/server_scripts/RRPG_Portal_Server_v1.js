@@ -143,11 +143,15 @@
   }
   function islandBuilt(server, id) {
     if (!server) return false
-    if (String(id || '') === W.STARTER_ID) return starterBuilt(server)
+    var sid = String(id || '')
+    if (sid === W.STARTER_ID) return starterBuilt(server)
     try {
       if (typeof SRV.isIslandBuilt === 'function') return !!SRV.isIslandBuilt(server, id)
     } catch (e0) {}
-    try { return String(server.persistentData.getString('rrpg_built_i2_v1') || '') === '1' } catch (e1) { return false }
+    try {
+      if (sid === 'island3') return String(server.persistentData.getString('rrpg_built_i3_v1') || '') === '1'
+      return String(server.persistentData.getString('rrpg_built_i2_v1') || '') === '1'
+    } catch (e1) { return false }
   }
   function ensureIslandBuilt(server, id) {
     if (!server) return false
@@ -273,7 +277,8 @@
     try { server = p.server } catch (e0) { server = null }
     if (!server) return false
     if (!ensureIslandBuilt(server, poi.island || W.STARTER_ID)) {
-      sendState(p, { open: 0, msg: (poi.island === 'island2' ? '잿빛 왕관 섬' : '시작 섬') + '을 새로 만드는 중이에요. 잠시 뒤 다시 시도해 주세요.', msgOk: false })
+      var islNm = (poi.island === 'island3') ? '침몰한 산호 도시' : ((poi.island === 'island2') ? '잿빛 왕관 섬' : '시작 섬')
+      sendState(p, { open: 0, msg: islNm + '을 새로 만드는 중이에요. 잠시 뒤 다시 시도해 주세요.', msgOk: false })
       return false
     }
     var visited = visitedOf(p)

@@ -25,6 +25,16 @@ NeoForge 1.21.1 / KubeJS 2101.7.2 기준. 공허 차원 `kubejs:rrpg` 에 자동
 > - **지도**: `island2_map.png`(1024² · local x `-1050..1010`, z `-1110..950` = world `1800..3860`, `-1030..1030`) · `ZONE_RINGS` 5~8 · 지도 UI 머리띠 `⇄ 시작의 섬 / ⇄ 잿빛 왕관` 전환·현재 섬 자동 추적·마커/플레이어 핀 섬별 분리. 미리보기 `downloads/RRPG_잿빛왕관_미리보기.png`.
 > - 상세 설계·좌표·QA 는 문서 맨 아래 「2번째 섬 「잿빛 왕관」」 절 참고.
 
+> 🆕 **2026-12-28 v15 3번째 섬 「침몰한 산호 도시」 — 자연 실루엣 · 9~12구역(Lv.41~60) · 도로 8노선 · 전투 마당 11곳(사냥터 8+정예 3) · 표지판 0기** (표식 키 `rrpg_built_i3_v1` · 잿빛 왕관 완성 후 자동 시작)
+> - **배치**: `kubejs:rrpg` world 중심 `(2850, 2350)` · 자연 실루엣 `worldmap_v2_natural_work/island3_nat.py` 이식 · 육지 1덩어리(부속 섬 0) · 월드 육지 bbox x `2021..3679` · z `1873..2854` · 잿빛 왕관 육지 끝(z≈624)과 간격 **1,249블록(≥1,200)**.
+> - **데이터**: 새 startup `RRPG_Island3_Shared_v1.js` (`global.RRPGIsland3` · 660×410 격자 셀 2.66블록 · zone/hgt(40+0.25칸)/coast base64 · 747KB · hgt 기준 40) — `RRPG_World_Shared_v1.js` 가 `ZONES` 9~12 · `ISLANDS` 3번째 섬 · `POIS` 14곳(총 57) · `islandAt`/`starterZoneOf`/`starterHeightAt`/`islandHeightAt`/`insideIsland3`/`mapOf`/`inSafeZone(산호 부두)` 에 합칩니다.
+> - **생성기**: 새 독립 분할 생성기 `RRPG_Island3_Server_v1.js` (완료 표식 `rrpg_built_i3_v1`) — 유리 아치·관문 3·산호 부두·산호초 석호·대성소·원형 아레나·정예 마당 3·진주 궁전 폐허 회랑·유리 돔·기포 샘·해구 다리 3·도로 랜턴·마당 테두리 13개 작업 + 산개 1,071 + 식물 1,500. `/RRPG3재생성`(OP)으로 강제 재생성. 잿빛 왕관(`rrpg_built_i2_v1`) 완성 후 자동 시작.
+> - **도로 8노선(약 2,573블록 · 폭 9.2~9.6칸 · 경사 ≤0.16 · 끊김 0)**: 메인 `침몰 대로`(1,959블록 · 산호 부두 → 관문 ① → ② → ③ → 대성소 입구) + 대성소→아레나 길(95) + 지선 6. 해구 협곡 위 3구간은 다리(`해구 관문교` · `수정 다리` · `등불 다리`).
+> - **표지판 0기** · 새 모드 0개(기존 Biomes O' Plenty · Cataclysm · 바닐라 블록만) · `BOMD`·`Hybrid Aquatic`·`Cataclysm`·`Naturalist` 격리 코드·`RRPG_MobSpawner_Server_v1.js` 무변경.
+> - **부두 상호 텔레포트**: 잿빛 왕관 「잿불 대장간 폐허 부두」 아치 `(3419, 88, 549)` (`cataclysm:chiseled_obsidian_bricks`) ↔ 침몰한 산호 도시 「산호 부두」 아치 `(2074, 84, 2467)` (`minecraft:chiseled_stone_bricks`) — 우클릭 상호 텔레포트(표지판 없음).
+> - **지도**: `island3_map.png`(1024² · local x `-920..920`, z `-905..935`) · `ZONE_RINGS` 9~12 · 지도 UI 머리띠 `⇄ 시작의 섬 → ⇄ 잿빛 왕관 → ⇄ 침몰한 산호 도시` 3섬 순환 · 현재 섬 자동 추적 · 구역 칩 12개(1~12 압축 숫자 칩). 미리보기 `downloads/RRPG_침몰한산호도시_미리보기.png`.
+> - 상세 설계·좌표·QA 는 문서 맨 아래 「3번째 섬 「침몰한 산호 도시」」 절 참고.
+
 > 🆕 **2026-12-27 도로·숲 대개편 + 숲 곰 2배 · 멧돼지 1.5배** (표식 키는 `rrpg_built_v10` 그대로 — 기존 섬은 `/RRPG재생성` 또는 새 청크에서만 반영)
 > - **도로 폭 +6칸**: 모든 도로의 반폭에 `ROAD_HALF_EXTRA=3` 을 더합니다(main 2.15→5.15 · 일반 1.55~1.85→4.55~4.85 · 전체 9.1~10.3칸). `starterRoadDistance` 가 확장된 반폭 기준이고 `rd.half` 로 노출합니다.
 > - **도로 평탄화**: `buildRoadProfiles` 가 길을 따라 자연 지형 표본을 이동평균 2회(±2표본)·표본당 높이 변화 ≤1칸으로 다듬은 프로필을 만들고, `starterTerrainFloat` 이 도로 칸은 그 높이로 평평하게, 가장자리 6칸(`ROAD_BLEND`)은 자연 지형으로 블렌드합니다(물 62/63은 그대로 두어 다리가 건넘).
@@ -364,3 +374,58 @@ RRPG 차원(`kubejs:rrpg`)에 들어가면 바닐라 하트 · 방어구 · 허�
 - **통합 QA** (`RRPG_Server`·`RRPG_Portal`·`RRPG_Continent`·`RRPG_ZoneBanner`·`RpgLevel`·`MobSpawner` 함께 로드·틱) — 오류 0 · `RRPG_SERVER` 잡 미기동(이미 생성됨) · `isIslandBuilt('island2')=true` · 구역 5·6·7·8 반환 · 보스 1·2·모래 관문 워프 도착 칸 비어 있음.
 - **지도 클라 QA** (22검사) — 시작↔잿빛 왕관 전환 `⇄` · `island2_map.png` blit · 마커 15/28 · 칩 8개 · 구역 6·8 호버 · 바다 -1 · `island2:sandgate` 호버/팝업 · 다른 섬일 때 플레이어 핀 숨김 · `cur` 변화 자동 추적.
 - **미검증**: 실제 마인크래프트 클라/서버 인게임 실행(블록 상태 문자열 `lantern[hanging=true]`·wall 연결·BOP/Cataclysm 렌더, 546만 블록 실서버 분할 속도), `/RRPG2재생성` 강제 `fill air` 경로(목 미실행), 5~8구역 몹/드롭 스포너 연동(의도적 미연결). 보스 성소 ①·②는 현재 장식용(보스 추후 확정).
+
+---
+
+## 🪸 3번째 섬 「침몰한 산호 도시」 (Lv.41~60 · 9~12구역) — 2026-12-28
+
+**자연 실루엣 월드맵 v2**(`worldmap_v2_natural_work/island3_nat.py`)의 3번째 섬을 `kubejs:rrpg` 차원에 구현했습니다. 시작의 섬(`rrpg_built_v13`)·잿빛 왕관(`rrpg_built_i2_v1`)과 완전히 분리된 데이터·생성기·표식 키(`rrpg_built_i3_v1`)를 씁니다. 새 모드 0개 — 기존 Biomes O' Plenty · Cataclysm · 바닐라 블록만 사용하며, 표지판(`*sign`) 0기 · 부속 섬 0개(육지 1덩어리)입니다.
+
+- **배치·간격**: world 중심 `(2850, 2350)` (local 중심 0,0 + OX/OZ). 육지 local x `-829..829`, z `-477..504` → world x `2021..3679`, z `1873..2854`. 잿빛 왕관(z 최대 624)과 남쪽 간격 **1,249블록**. 자연 실루엣의 작은 내륙 호소(LAKE)는 10~12구역 땅으로 메워 구멍·부속 섬을 없앴고, 작은 3·4번째 연결 성분(19칸·12칸)은 pack 육지에서 제거했습니다(최종 연결 성분 1개). 높이는 자연 모델 +8 상향(LIFT 8 · 해수면 64 위)이며 9구역 ≈76 · 10구역 ≈72 · 11구역 해구 바닥 42~65 · 12구역 ≈69, `hgt` 인코딩 기준은 40(0.25칸 단위).
+
+### 구역 · 랜드마크
+
+| 구역 | 레벨 | 성격 | 랜드마크 |
+|---|---|---|---|
+| 9 에메랄드 산호초 | Lv.41~45 | 흰모래·밝은 사암·프리즈마린·에메랄드 해초 지대 | 산호 부두(광장 r15 · 도착 아치 · 43칸 잔교 `palm_planks`/`oak_planks`) · 유리 아치 진입로 3개 · 산호초 석호 `(-520,330)` r30 · 물웅덩이 6곳 · 초록 산호 제단(정예5) |
+| 10 진주만 폐허 | Lv.46~50 | 가라앉은 도시 타일 광장 4곳 · 흰모래·백사암 | 유리 돔 쉼터 2곳(`(-178,61)` · `(-117,258)` r8) · 진주 궁전 폐허(정예10 · 12열주 회랑 r24.5 · 아치 들보) · 기포 샘 2곳(`(-26,219)` · `(-235,14)` r5 · soul_sand 기포 기둥) |
+| 11 해구 균열 | Lv.51~55 | 깊은 남색 해구 협곡(TRENCH_PTS 97점) · 스컬크·공허석·자수정·장미석영·발광 균열선 | 해구 관문교 · 수정 다리 · 등불 다리 (메인 도로가 해구를 건너는 3구간 · 교각·난간·매단 등불/수정) · 산호 골렘 둥지(정예16) |
+| 12 아틀란티스 신전 | Lv.56~60 | 아쿠아마린 해석·석영·장미석영 대지 | 대성소·레비아탄 제단 `(560,-20)` r52 — 원형 수조(5.5<r≤15, 수면 73) + 중앙 제단 섬 + 내부 열주 8 + 외곽 열주 16·고리 들보, `cataclysm:altar_of_abyss` · 원형 아레나·스킬라 제단 `(720,-90)` r30 — 원형 외벽(h6, 출입구+붕괴 틈 3), `cataclysm:altar_of_amethyst` · 외성 회랑(정예) · 산호 정원 |
+
+- **도로 8노선(약 2,573블록 · 폭 9.2~9.6칸 · 경사 ≤0.16)**: `main` 침몰 대로 1,959(산호 부두 → 물빛 관문 → 해구 관문 → 신전 외문 → 대성소 서쪽 입구) · `temple_arena` 95 · 지선 6(`spur4` 18 · `spur7` 20 · `spur19` 115 · `spur20` 224 · `spur5` 66 · `spur10` 78). 도로 포장(연석 포함):
+  - 9 에메랄드 산호초 — `biomesoplenty:white_sand` + `minecraft:smooth_sandstone` 중앙 띠 + `minecraft:prismarine_bricks` 강조/연석
+  - 10 진주만 폐허 — `cataclysm:azure_seastone_tiles` + `minecraft:quartz_block`/`smooth_quartz` 중앙 띠 + `cataclysm:polished_azure_seastone` 연석
+  - 11 해구 균열 — `minecraft:deepslate_tiles` + `cataclysm:void_stone` 중앙 띠 + `cataclysm:obsidian_bricks` 연석
+  - 12 아틀란티스 신전 — `cataclysm:azure_seastone_bricks` + `biomesoplenty:rose_quartz_block`/`minecraft:quartz_block` 중앙 띠 + `cataclysm:chiseled_azure_seastone` 연석
+- **관문 3곳**(아치 기둥 높이 9 · 키스톤 y+10): ① 물빛 관문 `(-253, 43)` y74 — 백사암·프리즈마린·해랜턴 / ② 해구 관문 `(111, -39)` y64 — 해석·딥슬레이트·공허 랜턴(해구 관문교 위, 해구 바닥까지 교각) / ③ 신전 외문 `(437, -75)` y69 — 해석·석영·장미석영.
+- **전투 마당 11곳**(평탄 · 내부 장애물/식생 0 · 도로 바로 연결): 사냥터 8 — P3 조개밭 여울(41~42 · main) · P4 산호 기둥 숲(43~44 · spur4) · P7 가라앉은 광장(46~47 · spur7) · P9 진주 기둥 거리(47~49 · main) · P13 균열 어귀(51~52 · main) · P15 심해 정찰로(52~54 · main) · P19 외성 회랑(56~57 · spur19) · P20 산호 정원(57~59 · spur20). 정예 마당 3 — E5 초록 산호 제단(45 · spur5) · E10 진주 궁전 폐허(50 · spur10) · E16 산호 골렘 둥지(55 · main). 정예 마당 3곳은 구역별 문양 바닥 포석을 깔았습니다.
+- **POI 14곳**: `island3:coralharbor`(산호 부두 · Lv.41~45 · 안전구역 r24) · `island3:hunt3/4/7/9/13/15/19/20` · `island3:hunt5/10/16`(정예 마당) · `island3:boss1`(대성소·레비아탄 제단 · Lv.58 · 입구 `(512,-37)`) · `island3:boss2`(원형 아레나·스킬라 제단 · Lv.60 · 입구 `(692,-84)`).
+- **구역 내부 디자인**: 9 = 산호 군락(바닐라 산호 블록·팬·sea_pickle) 240 · 야자수 70 · 산호 바위 80(발광 이끼) · 조개 껍데기 45 · 물웅덩이 6 · 석호 · 해변 식물 / 10 = 해석 기둥 유적 120 · 진주 바위 75 · 장미석영 결정 60 · 유리 돔 2 · 기포 샘 2 · 도시 타일 광장 4 / 11 = 자수정·장미석영 결정 95 · 공허 가시 70(obsidian/void_crystal) · 흑요석 유적 36(공허 랜턴) · 발광 균열선 · 스컬크 / 12 = 산호 정원 55(야자+산호) · 장미석영 70 · 해석 유적 55 · 대성소·아레나.
+- **산개·식물**: `SCATTER_ENTRIES` 13종 목표 1,071(실제 1,071) · `PLANT_ENTRIES` 16종 1,500 — 도로 여유(4.0~8.0)+포켓+3+랜드마크+특수 지형 제외, 결정적 LCG.
+- **부두 아치 상호 텔레포트**: 산호 부두 아치 `(2074, 84, 2467)` (`minecraft:chiseled_stone_bricks`) ↔ 잿빛 왕관 잿불 대장간 폐허 부두 아치 `(3419, 88, 549)` (`cataclysm:chiseled_obsidian_bricks`). 3번째 섬 서버가 두 블록 종류의 `BlockEvents.rightClicked` 를 등록해 양방향 처리합니다(잿빛 왕관 스크립트는 무변경). 산호 부두 아치 → 잿빛 왕관 잔교 `(3419.5, 81, 572.5)` · 잿불 대장간 폐허 부두 아치 → 산호 부두 `(2080.5, 77, 2467.5)` yaw -90. 각 섬 완료 표식이 없으면 안내 문구만 띄웁니다.
+
+### 파일
+
+| 파일 | 내용 |
+|---|---|
+| `kubejs/startup_scripts/RRPG_Island3_Shared_v1.js` (신규) | `global.RRPGIsland3` — 660×410 데이터 팩(zone/hgt/coast · hBase 40) · 도로 8 · 전투 마당 11 · 관문 3 · 랜드마크(부두·석호·물웅덩이·대성소·아레나·돔·기포 샘·다리 3·해구 97점) · 특수 지형 `specialAt`(대성소 수조·석호·물웅덩이·기포 샘) · `inHarbor`/`inPocket`/`inLandmark`/`roadQuery` · `heightAt`/`terrainFloat`(도로 어깨 1.5칸 · 전투 마당 평탄) · 지도 투영 `worldToTex`/`texToWorld` · POI 원본 14 |
+| `kubejs/server_scripts/RRPG_Island3_Server_v1.js` (신규) | 독립 분할 생성기 v1 (`rrpg_built_i3_v1`) — init→forceload→(clear)→terrain→tasks 13→scatter→plants→finish(검증 76항목) · 부두 아치 상호 텔레포트 · `/RRPG3재생성`·`/rrpg3재생성`(OP) · 잿빛 왕관 완성 후 자동 시작(2초 폴링) · `W.srv.isIsland3Built/ensureIsland3/island3Progress/island3Checks/island3Start` |
+| `kubejs/assets/kubejs/textures/gui/rrpg_map/island3_map.png` (+ `.mcmeta`) (신규) | 침몰한 산호 도시 1024² 지도 텍스처 (0.5565블록/px · local x `-920..920`, z `-905..935` = world `1930..3770`, `1445..3285`) — 해안 발광·구역 경계·도로 8(구역별 색)·다리 3·석호/물웅덩이/기포 샘/유리 돔·전투 마당 11 링·관문 아치·랜드마크 글리프·구역/관문/장소 라벨 |
+| `kubejs/startup_scripts/RRPG_World_Shared_v1.js` | `ZONES[9..12]` · 3번째 섬 RAW/CONTINENT(`coral`) · POI 14 확장(섬별 지도 투영) · `getI3`/`mapOf`/`island3LandAt`/`insideIsland3`/`islandHeightAt` · `starterZoneOf`/`starterHeightAt`/`islandAt`/`nearestIsland`/`insideIsland`/`terrainHeight`/`inSafeZone`(산호 부두)·`parseUnlocked`(island3) 확장 |
+| `kubejs/client_scripts/RRPG_Map_Client_v1.js` | `map3` 텍스처 · `ZONE_RINGS` 9~12 · 머리띠 `⇄` 3섬 순환(시작의 섬 → 잿빛 왕관 → 침몰한 산호 도시) · 현재 섬(`st.cur`) 자동 추적 · 섬별 마커/호버/구역 판정/플레이어 핀 · 구역 칩 12개(1~12 압축 숫자 칩 — 툴팁은 전체 구역명) |
+| `kubejs/startup_scripts/RpgLevel_Shared_v1.js` · `server_scripts/RpgLevel_Server_v1.js` | `ZONE_LEVELS` 9:41~45 · 10:46~50 · 11:51~55 · 12:56~60 · `zoneAt`/저장 구역 1~12 + `insideIsland3` |
+| `kubejs/server_scripts/RRPG_ZoneBanner_Server_v1.js` | 구역 배너 9~12 + `insideIsland3` |
+| `kubejs/server_scripts/RRPG_Portal_Server_v1.js` | `islandBuilt` 섬3 대체 키(`rrpg_built_i3_v1`) · 생성 중 안내 문구에 「침몰한 산호 도시」 |
+| `kubejs/server_scripts/RRPG_Continent_Server_v1.js` | `isIslandBuilt`/`ensureIsland`/`buildIsland` island3 지원 (`SRV.isIsland3Built/ensureIsland3`) |
+
+### QA (2026-12-28)
+
+- `audit_qa/run_all.py` (KJ_PACK=repo/pack/kubejs) — **9/9 ALL PASS** (Rhino 파스 · 재선언 · 블록 스코프 · 린트 · 이벤트 · ID · 채널 · 클라/서버 로드 스모크 131파일).
+- **자체 생성 QA** (QuickJS `rrpg_qa/mocks.js` 로 `RRPG_Island3_Server_v1.js` 분할 생성 목 완주) — 1틱(테스트 모드) · **3,269,383블록**(주변 정리 제외 최종 잔존 3,253,711) · 배치 오류 0 · **완료 검증 76/76** · 산개 1,071 · 식물 1,500 · 작업 13개 · `rrpg_built_i3_v1='1'`.
+  - 도로 연속성: 8노선 2,536표본 **끊김 0** (경사 ≤0.16 · 폭 9.2~9.6)
+  - 전투 마당 11곳: 중심 반경 95% 24방위×3거리 표본 — 지면 존재 · y+1/y+2 공기(장애물 0) **전부 통과**
+  - 표지판 블록 0 · 육지 연결 성분 **1개**(부속 섬 0) · 잿빛 왕관과 간격 **1,249블록** · 전투 마당 내부 이물 0
+  - 부두 아치 상호 텔레포트: 산호 부두 아치 `(2074,84,2467)` → `tp QA_Tester 3419.5 81 572.5 0 0` · 잿불 대장간 폐허 부두 아치 `(3419,88,549)` → `tp QA_Tester 2080.5 77 2467.5 -90 0` 명령 확인 · 도착 칸 공기 · 시작 섬 아치 자리에서 island3 핸들러 무반응
+- **통합 QA** (`RRPG_Island2_Server`·`RRPG_Island3_Server`·`RRPG_Portal`·`RRPG_Continent`·`RRPG_ZoneBanner`·`RpgLevel` 함께 로드) — 오류 0 · `ISLANDS` 3섬(28/15/14 POI · 총 57) · `ZONES` 0~12(13개) · `starterZoneOf` 12구역 전부 반환 · `islandAt` 3섬 판정 · `mapOf('island3')` 투영 · `islandHeightAt('island3')` · `inSafeZone` 산호 부두 · `RpgLevel.ZONE_LEVELS`/`zoneRange` 9~12 · `ZoneBanner.zoneAt` 9~12/바다 -1 · Island3 배치 블록 전부 자기 FL 영역 안(다른 섬·시작 섬 침범 0) · 완료 표식 보존.
+- **지도 클라 QA** (30검사) — 3섬 `⇄` 순환(시작의 섬→잿빛 왕관→침몰한 산호 도시→시작의 섬) · `island3_map.png` blit · 마커 14/15/28 · 구역 칩 12개(배율 칩과 비겹침) · 9·10·11·12구역 호버(마커 없는 지점) · 9·12구역 경계 링 표시/타 섬 링 숨김 · 바다 -1 · `island3:coralharbor` 호버/라벨/팝업 · `cur=island3` 자동 추적 · 다른 섬일 때 플레이어 핀 숨김.
+- **미검증**: 실제 마인크래프트 클라/서버 인게임 실행(블록 상태 문자열 `[waterlogged=…]`·wall 연결·BOP/Cataclysm 렌더, 326만 블록 실서버 분할 속도·강제 `fill air` 경로), 9~12구역 몹/드롭 스포너 연동(의도적 미연결 — `RRPG_MobSpawner_Server_v1.js` 무변경), 보스 제단 2곳은 현재 장식용(보스 추후 확정), `island3_map.png` 인게임 지도 스크린샷.

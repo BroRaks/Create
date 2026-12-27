@@ -22,9 +22,11 @@
   var SRV = W.srv
   var STARTER = W.STARTER_ID
   var ISLAND2 = 'island2'
+  var ISLAND3 = 'island3'
 
   function isStarter(id) { return String(id || '') === STARTER }
   function isIsland2(id) { return String(id || '') === ISLAND2 }
+  function isIsland3(id) { return String(id || '') === ISLAND3 }
 
   function starterBuilt(server) {
     if (!server) return false
@@ -55,18 +57,35 @@
     try { if (typeof SRV.ensureIsland2 === 'function') return !!SRV.ensureIsland2(server, false) } catch (e0) {}
     return false
   }
+  function island3Built(server) {
+    if (!server) return false
+    try { if (typeof SRV.isIsland3Built === 'function') return !!SRV.isIsland3Built(server) } catch (e0) {}
+    try { return String(server.persistentData.getString('rrpg_built_i3_v1') || '') === '1' } catch (e1) { return false }
+  }
+  function ensureIsland3(server) {
+    if (!server) return false
+    if (island3Built(server)) return true
+    try { if (typeof SRV.ensureIsland3 === 'function') return !!SRV.ensureIsland3(server, false) } catch (e0) {}
+    return false
+  }
   SRV.isIslandBuilt = function (server, id) {
     if (isStarter(id)) return starterBuilt(server)
     if (isIsland2(id)) return island2Built(server)
+    if (isIsland3(id)) return island3Built(server)
     return false
   }
   SRV.ensureIsland = function (server, id) {
     if (isStarter(id)) return ensureStarter(server)
     if (isIsland2(id)) return ensureIsland2(server)
+    if (isIsland3(id)) return ensureIsland3(server)
     return false
   }
   SRV.buildIsland = function (server, id, force) {
     if (isStarter(id)) { if (force) RRPG_FORCE_STARTER_REBUILD = true; return ensureStarter(server) }
+    if (isIsland3(id)) {
+      try { if (typeof SRV.ensureIsland3 === 'function') return !!SRV.ensureIsland3(server, !!force) } catch (e0) {}
+      return false
+    }
     if (isIsland2(id)) {
       try { if (typeof SRV.ensureIsland2 === 'function') return !!SRV.ensureIsland2(server, !!force) } catch (e0) {}
       return false

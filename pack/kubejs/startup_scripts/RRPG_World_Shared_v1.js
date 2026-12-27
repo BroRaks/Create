@@ -287,12 +287,17 @@ global.RRPGWorld = (function () {
     }
   }
 
-  // 섬별 지도 텍스처 투영 — starter(기본 worldToTex) · island2(RRPGIsland2.worldToTex)
+  // 섬별 지도 텍스처 투영 — starter(기본 worldToTex) · island2(RRPGIsland2) · island3(RRPGIsland3)
   function mapOf(islandId) {
     var i2m = getI2()
     if (String(islandId || '') === 'island2' && i2m) {
       return { id: 'island2', tex: 'kubejs:textures/gui/rrpg_map/island2_map.png', TEX: i2m.MAP.tex, pxPerBlock: i2m.MAP.pxPerBlock,
                worldToTex: i2m.worldToTex, texToWorld: i2m.texToWorld }
+    }
+    var i3m = getI3()
+    if (String(islandId || '') === 'island3' && i3m) {
+      return { id: 'island3', tex: 'kubejs:textures/gui/rrpg_map/island3_map.png', TEX: i3m.MAP.tex, pxPerBlock: i3m.MAP.pxPerBlock,
+               worldToTex: i3m.worldToTex, texToWorld: i3m.texToWorld }
     }
     return { id: 'starter', tex: 'kubejs:textures/gui/rrpg_map/starter_map.png', TEX: MAP.TEX, pxPerBlock: MAP.PX_PER_BLOCK,
              worldToTex: worldToTex, texToWorld: texToWorld }
@@ -308,7 +313,11 @@ global.RRPGWorld = (function () {
     { id: 5, key: 'zone5', shell: '5구역', name: '붉은 사막', short: '붉은 사막', lvMin: 21, lvMax: 25, lvText: 'Lv.21~25', color: (0xFFE08A52 | 0) },
     { id: 6, key: 'zone6', shell: '6구역', name: '얼어붙은 협곡', short: '얼어붙은 협곡', lvMin: 26, lvMax: 30, lvText: 'Lv.26~30', color: (0xFFBFE4F5 | 0) },
     { id: 7, key: 'zone7', shell: '7구역', name: '잿빛 협곡', short: '잿빛 협곡', lvMin: 31, lvMax: 35, lvText: 'Lv.31~35', color: (0xFF7A6668 | 0) },
-    { id: 8, key: 'zone8', shell: '8구역', name: '심연의 성채', short: '심연의 성채', lvMin: 36, lvMax: 40, lvText: 'Lv.36~40', color: (0xFF8A6CE0 | 0) }
+    { id: 8, key: 'zone8', shell: '8구역', name: '심연의 성채', short: '심연의 성채', lvMin: 36, lvMax: 40, lvText: 'Lv.36~40', color: (0xFF8A6CE0 | 0) },
+    { id: 9, key: 'zone9', shell: '9구역', name: '에메랄드 산호초', short: '에메랄드 산호초', lvMin: 41, lvMax: 45, lvText: 'Lv.41~45', color: (0xFF3FCF9A | 0) },
+    { id: 10, key: 'zone10', shell: '10구역', name: '진주만 폐허', short: '진주만 폐허', lvMin: 46, lvMax: 50, lvText: 'Lv.46~50', color: (0xFFC6DCF2 | 0) },
+    { id: 11, key: 'zone11', shell: '11구역', name: '해구 균열', short: '해구 균열', lvMin: 51, lvMax: 55, lvText: 'Lv.51~55', color: (0xFF515CC0 | 0) },
+    { id: 12, key: 'zone12', shell: '12구역', name: '아틀란티스 신전', short: '아틀란티스 신전', lvMin: 56, lvMax: 60, lvText: 'Lv.56~60', color: (0xFFE0C060 | 0) }
   ]
   function zoneById(id) {
     var n = Number(id)
@@ -454,6 +463,30 @@ global.RRPGWorld = (function () {
     })
   })()
 
+  // ── 3번째 섬 「침몰한 산호 도시」 (global.RRPGIsland3 · startup RRPG_Island3_Shared_v1.js) ──
+  function getI3() {
+    try {
+      if (typeof global !== 'undefined' && global && global.RRPGIsland3) return global.RRPGIsland3
+    } catch (e) {}
+    return null
+  }
+  ;(function () {
+    var i3 = getI3()
+    if (!i3) { try { console.error('[RRPG] RRPG_Island3_Shared_v1.js(global.RRPGIsland3) 가 없습니다 — 3번째 섬 데이터를 건너뜁니다.') } catch (e0) {} return }
+    CONTINENTS.push({ id: 'coral', name: '침몰한 산호 도시', short: '침몰한 산호 도시', color: (0xFF3FCF9A | 0), islands: [] })
+    CONTINENT_BY_ID['coral'] = CONTINENTS[CONTINENTS.length - 1]
+    RAW.push({
+      id: 'island3', idx: 2, continent: 'coral',
+      name: '침몰한 산호 도시', short: '침몰한 산호 도시',
+      biome: 'minecraft:plains', cx: i3.OX, cz: i3.OZ, radius: 880, minLv: 41, maxLv: 60,
+      seed: 3.0, style: 'island3', builtBy: 'island3',
+      villageName: '산호 부두', portalName: '산호 부두', portalNext: '',
+      blurb: '3번째 모험 섬 — 서쪽 산호 부두 → 에메랄드 산호초 → 진주만 폐허 → 해구 균열 → 아틀란티스 신전·원형 아레나 (Lv.41~60 · 9~12구역 · 전투 마당 11곳)',
+      palette: { base: (0xFF3FCF9A | 0), dark: (0xFF2C5F86 | 0), hi: (0xFFC6DCF2 | 0), shore: (0xFFF2EEDA | 0), halo: (0xFF9AD9F2 | 0) },
+      pois: i3.POIS_RAW
+    })
+  })()
+
   function lvTextOf(type, lvMin, lvMax) {
     if (type === 'village') return '안전지대 · Lv.1~20'
     if (type === 'portal') return '귀환 포탈'
@@ -488,14 +521,16 @@ global.RRPGWorld = (function () {
         portal: { name: src.portalName, x: src.cx + pdx, z: src.cz + pdz, next: src.portalNext }
       }
       var i2m = getI2()
-      var ic = (src.id === 'island2' && i2m) ? i2m.worldToTex(src.cx, src.cz) : projectWorld(src.cx, src.cz)
+      var i3m = getI3()
+      var islMod = (src.id === 'island2' && i2m) ? i2m : ((src.id === 'island3' && i3m) ? i3m : null)
+      var ic = islMod ? islMod.worldToTex(src.cx, src.cz) : projectWorld(src.cx, src.cz)
       isl.mxc = round2(ic.x)
       isl.myc = round2(ic.y)
-      if (src.id === 'island2' && i2m) {
-        isl.mr = round2(src.radius * i2m.MAP.pxPerBlock)
-        isl.mapBounds = { x0: 0, x1: i2m.MAP.tex, y0: 0, y1: i2m.MAP.tex }
-        isl.mapTex = 'kubejs:textures/gui/rrpg_map/island2_map.png'
-        isl.mapId = 'island2'
+      if (islMod) {
+        isl.mr = round2(src.radius * islMod.MAP.pxPerBlock)
+        isl.mapBounds = { x0: 0, x1: islMod.MAP.tex, y0: 0, y1: islMod.MAP.tex }
+        isl.mapTex = (src.id === 'island3') ? 'kubejs:textures/gui/rrpg_map/island3_map.png' : 'kubejs:textures/gui/rrpg_map/island2_map.png'
+        isl.mapId = src.id
       } else {
         isl.mr = round2(src.radius * MAP.PX_PER_BLOCK)
         isl.mapBounds = { x0: round2((-MAP.WORLD) * MAP.PX_PER_BLOCK), x1: round2(MAP.WORLD * MAP.PX_PER_BLOCK), y0: round2((-MAP.WORLD) * MAP.PX_PER_BLOCK), y1: round2(MAP.WORLD * MAP.PX_PER_BLOCK) }
@@ -515,9 +550,11 @@ global.RRPGWorld = (function () {
         var p = isl2.rawPois[j]
         var type = p[0], tag = p[1], pname = p[2], dx = p[3], dz = p[4], lvMin = p[5], lvMax = p[6], desc = p[7]
         var i2p = getI2()
-        var pj = (isl2.id === 'island2' && i2p) ? i2p.worldToTex(isl2.center.x + dx, isl2.center.z + dz) : projectWorld(isl2.center.x + dx, isl2.center.z + dz)
-        // 먼 외해의 안전구역 섬(마을)은 지도 텍스처의 미니 인셋 자리에 찍는다
-        if (isl2.id !== 'island2' && type === 'village' && STARTER.safeIsland && STARTER.safeIsland.inset) pj = { x: STARTER.safeIsland.inset.cx, y: STARTER.safeIsland.inset.cy }
+        var i3p = getI3()
+        var pMod = (isl2.id === 'island2' && i2p) ? i2p : ((isl2.id === 'island3' && i3p) ? i3p : null)
+        var pj = pMod ? pMod.worldToTex(isl2.center.x + dx, isl2.center.z + dz) : projectWorld(isl2.center.x + dx, isl2.center.z + dz)
+        // 먼 외해의 안전구역 섬(마을)은 지도 텍스처의 미니 인셋 자리에 찍는다 (시작의 섬 지도에서만)
+        if (isl2.id === STARTER_ID && type === 'village' && STARTER.safeIsland && STARTER.safeIsland.inset) pj = { x: STARTER.safeIsland.inset.cx, y: STARTER.safeIsland.inset.cy }
         var zid = starterZoneOf(isl2.center.x + dx, isl2.center.z + dz)
         var zone = zoneById(zid)
         var poi = {
@@ -738,6 +775,11 @@ global.RRPGWorld = (function () {
     if (i2z) {
       var zn2 = i2z.zoneAtWorld(x, z)
       if (zn2 > 0) return zn2
+    }
+    var i3z = getI3()
+    if (i3z) {
+      var zn3 = i3z.zoneAtWorld(x, z)
+      if (zn3 > 0) return zn3
     }
     return 0
   }
@@ -1132,6 +1174,8 @@ global.RRPGWorld = (function () {
     if (!starterLandAt(ex, ez)) {
       var i2h = getI2()
       if (i2h && i2h.landAtWorld(ex, ez)) return i2h.heightAtWorld(ex, ez)
+      var i3h = getI3()
+      if (i3h && i3h.landAtWorld(ex, ez)) return i3h.heightAtWorld(ex, ez)
       return TOP_Y
     }
     var hf = starterTerrainFloat(ex, ez)
@@ -1148,10 +1192,22 @@ global.RRPGWorld = (function () {
     var i2i = getI2()
     return i2i ? i2i.insideWithMargin(x, z, margin || 0) : false
   }
+  function island3LandAt(x, z) {
+    var i3l = getI3()
+    return i3l ? i3l.landAtWorld(x, z) : false
+  }
+  function insideIsland3(x, z, margin) {
+    var i3i = getI3()
+    return i3i ? i3i.insideWithMargin(x, z, margin || 0) : false
+  }
   function islandHeightAt(islandId, x, z) {
     if (String(islandId || '') === 'island2') {
       var i2y = getI2()
       return i2y ? i2y.heightAtWorld(x, z) : TOP_Y
+    }
+    if (String(islandId || '') === 'island3') {
+      var i3y = getI3()
+      return i3y ? i3y.heightAtWorld(x, z) : TOP_Y
     }
     return starterHeightAt(x, z)
   }
@@ -1180,17 +1236,20 @@ global.RRPGWorld = (function () {
   function shapeRadius(isl, dx, dz) {
     if (isl && isl.id === STARTER_ID) return starterShapeRadius(dx, dz)
     if (isl && isl.id === 'island2') return 1030
+    if (isl && isl.id === 'island3') return 880
     return STARTER.radius * 0.95
   }
   function insideIsland(isl, dx, dz) {
     if (isl && isl.id === STARTER_ID) return starterLandAt(dx, dz)
     if (isl && isl.id === 'island2') return island2LandAt(dx, dz)
+    if (isl && isl.id === 'island3') return island3LandAt(dx, dz)
     var r = Math.sqrt(dx * dx + dz * dz)
     return r <= shapeRadius(isl, dx, dz)
   }
   function terrainHeight(isl, dx, dz) {
     if (isl && isl.id === STARTER_ID) return starterHeightAt(dx, dz)
     if (isl && isl.id === 'island2') return islandHeightAt('island2', dx, dz)
+    if (isl && isl.id === 'island3') return islandHeightAt('island3', dx, dz)
     return TOP_Y
   }
 
@@ -1204,18 +1263,22 @@ global.RRPGWorld = (function () {
     var mg = margin || 0
     if (starterInsideWithMargin(ex, ez, mg)) return ISLAND_BY_ID[STARTER_ID] || null
     if (insideIsland2(ex, ez, mg)) return ISLAND_BY_ID['island2'] || null
+    if (insideIsland3(ex, ez, mg)) return ISLAND_BY_ID['island3'] || null
     return null
   }
   function nearestIsland(x, z) {
     var ex = Number(x), ez = Number(z)
     if (!isFinite(ex) || !isFinite(ez)) return null
-    var a = ISLAND_BY_ID[STARTER_ID]
-    var b = ISLAND_BY_ID['island2']
-    if (!b) return a || null
-    if (!a) return b
-    var da = (ex - a.center.x) * (ex - a.center.x) + (ez - a.center.z) * (ez - a.center.z)
-    var db = (ex - b.center.x) * (ex - b.center.x) + (ez - b.center.z) * (ez - b.center.z)
-    return (db < da) ? b : a
+    var best = null, bd = 1e30
+    var ids = [STARTER_ID, 'island2', 'island3']
+    for (var ni = 0; ni < ids.length; ni++) {
+      var isl = ISLAND_BY_ID[ids[ni]]
+      if (!isl) continue
+      var dx = ex - isl.center.x, dz = ez - isl.center.z
+      var dd = dx * dx + dz * dz
+      if (dd < bd) { bd = dd; best = isl }
+    }
+    return best
   }
   function nextIsland(id) { return null }
   function portalPoiOf(islandId) {
@@ -1233,10 +1296,12 @@ global.RRPGWorld = (function () {
   function inSafeZone(x, z) {
     var ex = Number(x), ez = Number(z)
     if (!isFinite(ex) || !isFinite(ez)) return false
-    // 안전지대 = 안전구역 섬(모험가 마을) 전체 (+ 여유 2블록) · 2번째 섬 모래 관문 부두
+    // 안전지대 = 안전구역 섬(모험가 마을) 전체 (+ 여유 2블록) · 2번째 섬 모래 관문 부두 · 3번째 섬 산호 부두
     if (inSafeIsland(ex, ez, 2)) return true
     var i2s = getI2()
     if (i2s && i2s.inSandGate(ex, ez, 2)) return true
+    var i3s = getI3()
+    if (i3s && i3s.inHarbor(ex, ez, 2)) return true
     var c = STARTER.village
     var dx = ex - c.x, dz = ez - c.z
     return dx * dx + dz * dz <= (SAFE_R + 0.5) * (SAFE_R + 0.5)
@@ -1251,6 +1316,7 @@ global.RRPGWorld = (function () {
     var out = {}
     out[STARTER_ID] = true
     if (ISLAND_BY_ID['island2']) out['island2'] = true
+    if (ISLAND_BY_ID['island3']) out['island3'] = true
     var parts = String(csv || '').split(',')
     for (var i = 0; i < parts.length; i++) {
       var s = parts[i].replace(/^\s+|\s+$/g, '')
@@ -1320,8 +1386,9 @@ global.RRPGWorld = (function () {
     starterShapeRadius: starterShapeRadius, starterIsletAt: starterIsletAt,
     starterInsideWithMargin: starterInsideWithMargin, insideStarter: insideStarter,
     starterLandAt: starterLandAt, island2LandAt: island2LandAt, insideIsland2: insideIsland2,
-    islandHeightAt: islandHeightAt, mapOf: mapOf, getIsland2: getI2,
-    STARTER_BUILT_KEY2: 'rrpg_built_i2_v1',
+    island3LandAt: island3LandAt, insideIsland3: insideIsland3,
+    islandHeightAt: islandHeightAt, mapOf: mapOf, getIsland2: getI2, getIsland3: getI3,
+    STARTER_BUILT_KEY2: 'rrpg_built_i2_v1', STARTER_BUILT_KEY3: 'rrpg_built_i3_v1',
     starterHeightAt: starterHeightAt, starterWaterYAt: starterWaterYAt, starterTerrainFloat: starterTerrainFloat,
     starterZoneOf: starterZoneOf, starterCliffAt: starterCliffAt, starterSlopeAt: starterSlopeAt,
     starterCoastDist: starterCoastDist, starterFeatureAt: starterFeatureAt, starterGridHeight: starterGridHeight,
