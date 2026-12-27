@@ -21,8 +21,10 @@
   var TAG = '[RRPG대륙] '
   var SRV = W.srv
   var STARTER = W.STARTER_ID
+  var ISLAND2 = 'island2'
 
   function isStarter(id) { return String(id || '') === STARTER }
+  function isIsland2(id) { return String(id || '') === ISLAND2 }
 
   function starterBuilt(server) {
     if (!server) return false
@@ -42,18 +44,34 @@
   }
 
   // ── 포탈 · 지도가 부르는 다리 ───────────────────────────────
+  function island2Built(server) {
+    if (!server) return false
+    try { if (typeof SRV.isIsland2Built === 'function') return !!SRV.isIsland2Built(server) } catch (e0) {}
+    try { return String(server.persistentData.getString('rrpg_built_i2_v1') || '') === '1' } catch (e1) { return false }
+  }
+  function ensureIsland2(server) {
+    if (!server) return false
+    if (island2Built(server)) return true
+    try { if (typeof SRV.ensureIsland2 === 'function') return !!SRV.ensureIsland2(server, false) } catch (e0) {}
+    return false
+  }
   SRV.isIslandBuilt = function (server, id) {
-    if (!isStarter(id)) return false
-    return starterBuilt(server)
+    if (isStarter(id)) return starterBuilt(server)
+    if (isIsland2(id)) return island2Built(server)
+    return false
   }
   SRV.ensureIsland = function (server, id) {
-    if (!isStarter(id)) return false
-    return ensureStarter(server)
+    if (isStarter(id)) return ensureStarter(server)
+    if (isIsland2(id)) return ensureIsland2(server)
+    return false
   }
   SRV.buildIsland = function (server, id, force) {
-    if (!isStarter(id)) return false
-    if (force) RRPG_FORCE_STARTER_REBUILD = true
-    return ensureStarter(server)
+    if (isStarter(id)) { if (force) RRPG_FORCE_STARTER_REBUILD = true; return ensureStarter(server) }
+    if (isIsland2(id)) {
+      try { if (typeof SRV.ensureIsland2 === 'function') return !!SRV.ensureIsland2(server, !!force) } catch (e0) {}
+      return false
+    }
+    return false
   }
   SRV.isInSafeZone = function (x, z) {
     try { return W.inSafeZone(x, z) } catch (e0) { return false }
@@ -61,7 +79,10 @@
   // 단일 섬 — 공허 추락 구제는 RRPG_Server_v1.js 기본값(모험가 광장)을 그대로 쓴다
   SRV.rescueTarget = function (player) { return null }
   SRV.islandHeightAt = function (id, x, z) {
-    try { return W.starterHeightAt(x, z) } catch (e0) { return W.TOP_Y }
+    try {
+      if (typeof W.islandHeightAt === 'function') return W.islandHeightAt(id, x, z)
+      return W.starterHeightAt(x, z)
+    } catch (e0) { return W.TOP_Y }
   }
 
   var RRPG_FORCE_STARTER_REBUILD = false

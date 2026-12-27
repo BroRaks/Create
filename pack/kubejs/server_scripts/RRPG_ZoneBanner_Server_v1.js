@@ -124,15 +124,17 @@
     return false
   }
 
-  // 현재 좌표의 구역 — 시작 섬 밖이면 -1
+  // 현재 좌표의 구역 — 시작의 섬(1~4) · 잿빛 왕관(5~8) 밖이면 -1
   function zoneAt(x, z) {
     var W = world()
     if (!W) return -1
     try {
-      if (typeof W.insideStarter === 'function' && !W.insideStarter(x, z, 8)) return -1
+      var inS = (typeof W.insideStarter === 'function') ? !!W.insideStarter(x, z, 8) : true
+      var in2 = (typeof W.insideIsland2 === 'function') ? !!W.insideIsland2(x, z, 8) : false
+      if (!inS && !in2) return -1
       if (typeof W.starterZoneOf === 'function') {
         var zid = Math.floor(Number(W.starterZoneOf(x, z)))
-        if (isFinite(zid) && zid >= 0 && zid <= 4) return zid
+        if (isFinite(zid) && zid >= 0 && zid <= 8) return zid
       }
     } catch (e) {}
     return -1
@@ -151,9 +153,13 @@
       { shell: '1구역', name: '초원', lvText: 'Lv.1~4', color: (0xFF9BD46A | 0) },
       { shell: '2구역', name: '숲', lvText: 'Lv.5~9', color: (0xFF3E8E52 | 0) },
       { shell: '3구역', name: '어두운 숲', lvText: 'Lv.10~14', color: (0xFF7A5F3C | 0) },
-      { shell: '4구역', name: '늪지', lvText: 'Lv.15~20', color: (0xFF8C7AA8 | 0) }
+      { shell: '4구역', name: '늪지', lvText: 'Lv.15~20', color: (0xFF8C7AA8 | 0) },
+      { shell: '5구역', name: '붉은 사막', lvText: 'Lv.21~25', color: (0xFFE08A52 | 0) },
+      { shell: '6구역', name: '얼어붙은 협곡', lvText: 'Lv.26~30', color: (0xFFBFE4F5 | 0) },
+      { shell: '7구역', name: '잿빛 협곡', lvText: 'Lv.31~35', color: (0xFF7A6668 | 0) },
+      { shell: '8구역', name: '심연의 성채', lvText: 'Lv.36~40', color: (0xFF8A6CE0 | 0) }
     ]
-    if (zid < 0 || zid > 4) zid = 0
+    if (zid < 0 || zid > 8) zid = 0
     var f = fallback[zid]
     var shell = (z && z.shell) ? String(z.shell) : f.shell
     var name = (z && z.name) ? String(z.name) : f.name

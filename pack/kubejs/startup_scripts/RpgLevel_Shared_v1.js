@@ -41,7 +41,11 @@ global.RpgLevel = (function () {
     1: { min: 1, max: 4 },
     2: { min: 5, max: 9 },
     3: { min: 10, max: 14 },
-    4: { min: 15, max: 20 }
+    4: { min: 15, max: 20 },
+    5: { min: 21, max: 25 },
+    6: { min: 26, max: 30 },
+    7: { min: 31, max: 35 },
+    8: { min: 36, max: 40 }
   }
   function zoneRange(zone) {
     return ZONE_LEVELS[Number(zone)] || null

@@ -15,6 +15,16 @@ NeoForge 1.21.1 / KubeJS 2101.7.2 기준. 공허 차원 `kubejs:rrpg` 에 자동
 > - **표식 키 `rrpg_built_v13`**: v12 이하 서버는 첫 부팅 때 시작 섬 전체(본섬 ±640 + 외해 안전구역 섬)를 자동으로 다시 만들고, `/RRPG재생성`(force)도 전체 재생성.
 > - **지도**: `starter_map.png`(1024²) · `ZONE_RINGS` · `marker_dock.png` 부두 마커를 v13 기준으로 재생성. 지도 미리보기 `downloads/RRPG_시작섬_v13_미리보기.png`.
 
+> 🆕 **2026-12-28 v14 2번째 섬 「잿빛 왕관」 — 자연 실루엣 · 5~8구역(Lv.21~40) · 도로 13노선 · 사냥터 포켓 11곳 · 표지판 0기** (표식 키 `rrpg_built_i2_v1` · 시작의 섬 `rrpg_built_v13` 과 완전 분리)
+> - **배치**: `kubejs:rrpg` world 중심 `(2850, 80)` · 자연 실루엣 `worldmap_v2_natural_work/island2_nat.py` 이식 · 육지 1덩어리(부속 섬 0) · 월드 육지 bbox x `1860..3794` · z `-626..622` · 시작의 섬 육지 끝(x≈554)과 간격 **1,306블록(≥1,200)**.
+> - **데이터**: 새 startup `RRPG_Island2_Shared_v1.js` (`global.RRPGIsland2` · 640×430 격자 셀 3.22블록 · zone/hgt/coast base64 · 640KB) — `RRPG_World_Shared_v1.js` 가 `ZONES` 5~8 · `ISLANDS` 2번째 섬 · `POIS` 15곳(총 43) · `islandAt`/`starterZoneOf`/`starterHeightAt`/`islandHeightAt`/`insideIsland2`/`mapOf`/`inSafeZone(모래 관문)` 에 합칩니다.
+> - **생성기**: 새 독립 분할 생성기 `RRPG_Island2_Server_v1.js` (완료 표식 `rrpg_built_i2_v1`) — 모래 관문·관문 3·사구 신전·오아시스·서리 감옥 폐허·잿불 제단·잿불 대장간 폐허 부두·심연 성채·옥좌·빛의 다리·부유 제단·도로 랜턴·포켓 테두리 13개 작업 + 산개 937 + 식물 1,550. `/RRPG2재생성`(OP)으로 강제 재생성.
+> - **도로 13노선(약 4,183블록 · 폭 9.2~9.6칸 · 경사 ≤0.16 · 끊김 0)**: 메인 `잿빛 왕관 대로`(2,454블록 · 모래 관문 → 관문 ① → ② → ③ → 심연 성채 입구) + 사냥터 지선 8 + 사구 신전 길 + 서리 감옥 옛길 + 잿불 제단·용암 협곡 길 + 잿불 부두 길.
+> - **표지판 0기 · 삼두 드래곤 표기/배치 0건** · 새 모드 0개(기존 Biomes O' Plenty · Cataclysm · 바닐라 블록만) · `BOMD`·`Hybrid Aquatic`·`Cataclysm`·`Naturalist` 격리 코드 무변경.
+> - **부두 상호 텔레포트**: 시작의 섬 고대 폐허 부두 아치 `(543, 71, 104)` ↔ 잿빛 왕관 모래 관문 아치 `(1944, 77, 249)` (우클릭 `chiseled_stone_bricks`, 표지판 없음). 3단계 산호 도시 연결용 잿불 대장간 폐허 부두는 local `(569, 461)` = world `(3419, 541)` · 잔교 끝 local `(569, 514)` = world `(3419, 594)`.
+> - **지도**: `island2_map.png`(1024² · local x `-1050..1010`, z `-1110..950` = world `1800..3860`, `-1030..1030`) · `ZONE_RINGS` 5~8 · 지도 UI 머리띠 `⇄ 시작의 섬 / ⇄ 잿빛 왕관` 전환·현재 섬 자동 추적·마커/플레이어 핀 섬별 분리. 미리보기 `downloads/RRPG_잿빛왕관_미리보기.png`.
+> - 상세 설계·좌표·QA 는 문서 맨 아래 「2번째 섬 「잿빛 왕관」」 절 참고.
+
 > 🆕 **2026-12-27 도로·숲 대개편 + 숲 곰 2배 · 멧돼지 1.5배** (표식 키는 `rrpg_built_v10` 그대로 — 기존 섬은 `/RRPG재생성` 또는 새 청크에서만 반영)
 > - **도로 폭 +6칸**: 모든 도로의 반폭에 `ROAD_HALF_EXTRA=3` 을 더합니다(main 2.15→5.15 · 일반 1.55~1.85→4.55~4.85 · 전체 9.1~10.3칸). `starterRoadDistance` 가 확장된 반폭 기준이고 `rd.half` 로 노출합니다.
 > - **도로 평탄화**: `buildRoadProfiles` 가 길을 따라 자연 지형 표본을 이동평균 2회(±2표본)·표본당 높이 변화 ≤1칸으로 다듬은 프로필을 만들고, `starterTerrainFloat` 이 도로 칸은 그 높이로 평평하게, 가장자리 6칸(`ROAD_BLEND`)은 자연 지형으로 블렌드합니다(물 62/63은 그대로 두어 다리가 건넘).
@@ -273,3 +283,84 @@ RRPG 차원(`kubejs:rrpg`)에 들어가면 바닐라 하트 · 방어구 · 허�
 - `deathkeep_qa/run_qa.py` — RRPG 사망 인벤세이브 QuickJS 통합 82검사 (default 74 · oursFirst 8): RRPG 사망 시 인벤(메인·갑옷·보조손)·Curios 보존, 드롭 0, 무덤 0·DeathManager 기록 0, 부활 복원(복사·유실 0), respawned 중복 실행 안전, 죽은 화면 로그아웃→재접속→부활, 살아 있는 재접속 loggedIn 복원, 사망 취소(부활기) 시 무덤·스냅샷 없음, 생활 월드 사망 무덤·기록·장신구 additionalItems 정상, keepInventory 게임룰 true 시 미개입, RRPG 몹 드롭 유지, Curios 우선순위 양방향 안전.
 - `invsplit_qa/run_qa.py` — QuickJS 498검사 + **실제 KubeJS Rhino(`dev.latvian.mods.rhino` 2101.2.7) 106검사**(`RhinoInvSplitCheck.java` · `rhino_mocks.js` · `rhino_stub/rhinostub/*.java` — 진짜 Rhino Context + 실제 MC 1.21.1 `CompoundTag/ListTag` + `RemapForJS`/`RemapPrefixForJS` 자바 스텁으로 빈 프로퍼티·String→Class→enum·JS 함수→Consumer 변환을 그대로 통과; 비상 스냅샷·틱 안전망·ResourceKey 차원 형태·keepInventory 미개입 포함) — QuickJS 통합 498검사 (default 249 · reversed 249 — 스크립트 리스너 등록 순서 양방향): ① 기존 생활 유저 첫 로그인 100% 보존·`active='life'`(RRPG 첫 로그인 포함) ② `life→rrpg`(생활 스냅샷 저장, RRPG 빈 인벤 시작) ③ RRPG 무기·포션·갑옷·보조손·Curios 6종 착용 후 `rrpg→life` 정확 복원·섞임 0 · 네더 등 비-RRPG 차원 공용(NO-OP) ④ 재진입 시 RRPG 정확 복원 ⑤ 같은 프로파일 연속/중복 전환 이벤트 NO-OP(스냅샷·동기화·액션바 0) ⑥ 커서 스택(자리 있음·가득 참 stash→바닥 1회·RRPG 커서 격리, 복사·유실 0) ⑦ RRPG 사망→RRPG 리스폰·오버월드 리스폰·죽은 화면 재접속·차원 이벤트 선행·살아 있는 재접속 (DeathKeep 연동, 섞임·복사·유실 0 — 목이 실제 `ServerPlayer.restoreFrom` 처럼 NeoForge persistentData 의 `PlayerPersisted` 만 복사하고 KubeJS persistentData 는 버림) ⑧ 생활 월드 사망 무덤 100% 유지·무덤 복사 0 ⑨ `global.RaksWallet` '원' 지갑 차원 이동 후에도 그대로 공유 ⑩ `loggedIn`/`loggedOut` 불일치 안전 처리·키 위치(`getForgePersistentData()['PlayerPersisted']` 하위) ⑪ `kubejs:rrpg_boss` 도 `rrpg` 프로파일(생활↔보스 왕복) ⑫ 틱 안전망(이벤트를 놓쳐도 10틱 안에 전환·죽은 플레이어 보류) ⑬ 1.5.39 KubeJS persistentData 저장분 → NeoForge persistentData 이관.
 - `audit_qa/run_all.py` — 레지스트리·린트·채널·로드 스모크 9/9.
+
+## 🏝️ 2번째 섬 「잿빛 왕관」 (Lv.21~40 · 5~8구역) — 2026-12-28
+
+**자연 실루엣 월드맵 v2**(`worldmap_v2_natural_work/island2_nat.py`)의 2번째 섬을 `kubejs:rrpg` 차원에 구현했습니다. 시작의 섬(`rrpg_built_v13`)과 완전히 분리된 데이터·생성기·표식 키(`rrpg_built_i2_v1`)를 씁니다. 새 모드 0개 — 기존 Biomes O' Plenty · Cataclysm · 바닐라 블록만 사용하며, 표지판(`*sign`) 0기 · 삼두 드래곤 표기/배치 0건 · 부속 섬 0개입니다.
+
+### 좌표 (world = local + `(2850, 80)`)
+
+| 항목 | local | world | 비고 |
+|---|---|---|---|
+| 섬 중심 · 배치 | `(0, 0)` | **`(2850, 80)`** | 육지 bbox world x `1860..3794` · z `-626..622` · 시작 섬과 간격 **1,306블록** |
+| 모래 관문 (서쪽 도착 부두 · 귀환 아치) | `(-901, 169)` · 아치 `(-906, 169)` | `(1949, 249)` · 아치 `(1944, 77, 249)` | 광장 y=69 · 잔교 shore `(-941,169)`=world `(1909,249)` → pierEnd `(-978,169)`=world `(1872,249)` |
+| 시작의 섬 고대 폐허 부두 아치 | — | **`(543, 71, 104)`** | 고대 폐허 부두 POI `(546,104)` · 잔교 끝 `(556,104)` · 도착 지점 `(551.5, 66, 104.5)` |
+| 관문 ① 바람의 고개 | `(-331, -25)` | `(2519, 55)` | y=81 · 5↔6구역 · 바람 산맥 고개 |
+| 관문 ② 잿불 고개 | `(183, -27)` | `(3033, 53)` | y=90 · 6↔7구역 · 현무암·잿불 능선 |
+| 관문 ③ 심연의 문 | `(531, -45)` | `(3381, 35)` | y=99 · 7↔8구역 · 흑요석 절벽 문 |
+| 사구 신전 | `(-520, -50)` | `(2330, 30)` | y=70 · 4단 피라미드(꼭대기 금 블록 y=87) · 남쪽 입구 아치 · 제실 `altar_of_amethyst` |
+| 오아시스 | `(-468, -14)` | `(2382, 66)` | 물못 rx12×rz9 수면 y=69 · 야자수 8그루 · 사냥터 2 마당 바로 옆 |
+| 얼어붙은 협곡 서리 감옥 폐허 | `(10, -380)` | `(2860, -300)` | y=87 · 27×27 바닥 · 뾰족 아치 · 감시탑 4 · 철창 감옥 · 중앙 제단 |
+| 빙하 / 빙호 | 빙하 `(-110,-560)→(100,-60)` / 빙호 `(100,-42)` | — | 빙하 폭 15 · 빙호 rx26×rz20 · 얼음 y=90 · 메인 도로가 빙하를 가로지르는 구간은 도로 포장으로 연결 |
+| 화산 분화구 / 용암 강 | `(480, 180)` r21 / `(480,180)→(430,538)` | `(3330, 260)` | 분화구 용암면 y=86 · 용암 강 y 86→64 · 폭 13 · 사냥터 9 서쪽 여유 확보를 위해 자연 경로에서 동쪽으로 살짝 이동 |
+| 열수 온천 3곳 | `(-160,-440,r8.5)` · `(-110,-425,r6.5)` · `(-125,-480,r6)` | — | 수면 y=88 · 열수석 테두리 · 중앙 캠프파이어(김) |
+| 잿불 제단 | `(360, 250)` | `(3210, 330)` | y=82 · `altar_of_fire` · 화로 기둥 4 · 영혼 랜턴 |
+| **잿불 대장간 폐허 부두** | `(569, 461)` · 아치 `(569, 469)` | **`(3419, 541)`** · 아치 `(3419, 549)` | y=80 · 잔교 shore `(569,479)`=world `(3419,559)` → **pierEnd `(569,514)`=world `(3419,594)`** · 3단계 산호 도시 뱃길용(현재 텔레포트 없음) |
+| 심연 성채 · 옥좌 (보스 성소 ① · Lv.38) | `(740, -280)` | `(3590, -200)` | y=106 · 고원 r84(딥슬레이트 체커) · 외벽 r17 · 첨탑 6(반 62 · 높이 29) · 내부 기둥 8 · 옥좌 |
+| 빛의 다리 | `(756, -280)→(900, -275)` | `(3606,-200)→(3750,-195)` | y 106→114 · 폭 7.2 · 진주빛 개구리불 · 난간 · 등불 기둥 · 매달린 수정 |
+| 부유 제단 (대보스 성소 ② · Lv.40) | `(920, -275)` | `(3770, -195)` | 상판 y=114 r20 · 제단 `altar_of_void` y=118 · 4기둥 · 역피라미드 암반 · 부유 암석 4 |
+
+### 사냥터 포켓 11곳 (평탄 전투 마당 · 내부 장애물 0 · 도로 바로 연결)
+
+| # | 이름 | 구역 | 권장 Lv | local | world | 마당 y | 연결 도로 |
+|---|---|---|---|---|---|---|---|
+| 1 | 붉은 협곡 | 5 붉은 사막 | 21~23 | `(-640, 310)` | `(2210, 390)` | 69 | spur1 |
+| 2 | 오아시스 | 5 | 22~24 | `(-468, 16)` | `(2382, 96)` | 70 | spur2 (+ 사구 신전 길) |
+| 3 | 고대 사구 | 5 | 24~25 | `(-340, 240)` | `(2510, 320)` | 72 | spur3 |
+| 4 | 빙결 계곡 | 6 얼어붙은 협곡 | 26~28 | `(-300, -230)` | `(2550, -150)` | 105 | spur4 |
+| 5 | 열수 샘 | 6 | 27~29 | `(-130, -450)` | `(2720, -370)` | 89 | spur5 |
+| 6 | 서리 봉우리 | 6 | 29~30 | `(143, -291)` | `(2993, -211)` | 90 | main (대로가 지나감) |
+| 7 | 재의 들판 | 7 잿빛 협곡 | 31~33 | `(240, 150)` | `(3090, 230)` | 80 | spur7 |
+| 8 | 유황 분기공 | 7 | 32~34 | `(350, -30)` | `(3200, 50)` | 82 | spur8 |
+| 9 | 용암 협곡 | 7 | 34~35 | `(420, 330)` | `(3270, 410)` | 82 | spur9 (잿불 제단 경유) |
+| 10 | 잿빛 성벽 | 8 심연의 성채 | 36~38 | `(630, -170)` | `(3480, -90)` | 96 | main (대로가 지나감) |
+| 11 | 무너진 회랑 | 8 | 36~38 | `(650, -430)` | `(3500, -350)` | 96 | spur11 |
+
+### 구역 · 도로 · 조경
+
+- **구역 5~8** (`ZONES[5..8]`): 5 붉은 사막 Lv.21~25 · 6 얼어붙은 협곡 Lv.26~30 · 7 잿빛 협곡 Lv.31~35 · 8 심연의 성채 Lv.36~40. `RpgLevel_Shared_v1.js` `ZONE_LEVELS` · `RpgLevel_Server_v1.js` `zoneAt`/저장 구역 · `RRPG_ZoneBanner_Server_v1.js` 구역 배너가 모두 1~8구역을 받습니다.
+- **구역 경계 자연 섞임**: 구역 필드 자체는 `island2_nat.py` 의 유기적 도메인 워핑(직선 컷 없음) 그대로이고, 경계마다 관문 3곳(① 바람 산맥 고개 · ② 현무암·잿불 능선 · ③ 흑요석 절벽 문)이 문 역할을 합니다.
+- **도로 포장** (폭 9.2~9.6칸 · 중앙 강조 띠 + 양쪽 연석 + 어깨 1.5칸 flush · 길가 랜턴 24블록 간격):
+  - 5 붉은 사막 — `biomesoplenty:orange_sandstone` 바닥 · `minecraft:smooth_red_sandstone` 중앙 띠 · `minecraft:red_sandstone` 연석 · 붉은 사암 벽 + 랜턴
+  - 6 얼어붙은 협곡 — `minecraft:packed_ice` 바닥 · `minecraft:stone_bricks` 중앙 띠 · `minecraft:polished_andesite` 연석 · 석벽돌 벽 + 랜턴
+  - 7 잿빛 협곡 — `minecraft:basalt` 바닥 · `minecraft:polished_blackstone_bricks` 중앙 띠 · `minecraft:blackstone` 연석 · 흑암 벽 + 영혼 랜턴
+  - 8 심연의 성채 — `minecraft:deepslate_tiles` 바닥 · `cataclysm:obsidian_bricks` 중앙 띠 · `minecraft:polished_deepslate` 연석 · 흑요석 벽돌 벽 + `cataclysm:void_lantern_block`
+- **구역 내부 디자인**: 5 = 테라코타 지층 메사(10곳) · 사구 물결 · 건천(와디) · 오아시스 야자수·선인장·붉은 사암 바위 / 6 = 빙하·빙호·열수 온천·눈 덮인 전나무 230+소나무 60·얼음 뾰족 돌기·서리 감옥 폐허 / 7 = 화산 분화구 용암 호수·용암 강·유황 결정·잿불 고사목·잿불 제단·잿불 대장간 폐허 부두 / 8 = 딥슬레이트 체커 고원·자수정/장미석영 결정 군락·보랏빛 균열·심연 성채·옥좌·빛의 다리·부유 제단.
+- **산개·식물**: 구역별 `SCATTER_ENTRIES` 11종 목표 966(실제 937) · `PLANT_ENTRIES` 14종 1,550 — 도로 여유(4.0~8.5)+포켓+3+랜드마크+특수 지형(용암·빙하·물·온천) 제외, 결정적 LCG.
+- **몹 연동**: `RRPG_MobSpawner_Server_v1.js` 등 격리·몹 코드는 무변경. 현재 5~8구역은 설정된 스포너가 없어 자연 스폰이 없고, 추후 몹 확정 시 같은 `starterZoneOf`(5~8 반환)·POI 태그로 연결할 수 있습니다.
+
+### 파일
+
+| 파일 | 내용 |
+|---|---|
+| `kubejs/startup_scripts/RRPG_Island2_Shared_v1.js` (신규) | `global.RRPGIsland2` — 640×430 데이터 팩(zone/hgt/coast) · 도로 13 · 포켓 11 · 관문 3 · 랜드마크 · 용암/빙하/빙호/오아시스/온천 · 특수 지형 판정 `specialAt` · 높이 `heightAt`/`terrainFloat`(도로 어깨 1.5칸) · 지도 투영 `worldToTex`/`texToWorld` · POI 원본 15 |
+| `kubejs/server_scripts/RRPG_Island2_Server_v1.js` (신규) | 독립 분할 생성기 v1 (`rrpg_built_i2_v1`) — init→forceload→(clear)→terrain→tasks 13→scatter→plants→finish(검증 110항목) · 부두 아치 상호 텔레포트 · 시작 부두 아치 `ensureStarterArch` · `/RRPG2재생성`·`/rrpg2재생성`(OP) · `W.srv.isIsland2Built/ensureIsland2/island2Progress/island2Checks` |
+| `kubejs/assets/kubejs/textures/gui/rrpg_map/island2_map.png` (+ `.mcmeta`) (신규) | 잿빛 왕관 1024² 지도 텍스처 (2.0117블록/px · local x `-1050..1010`, z `-1110..950`) — 해안 발광·구역 경계·도로 13·포켓 11 링·관문 아치·랜드마크 글리프·구역/관문/장소 라벨 |
+| `kubejs/startup_scripts/RRPG_World_Shared_v1.js` | `ZONES[5..8]` · 2번째 섬 RAW/CONTINENT(`crown`) · POI 15 확장(섬별 지도 투영) · `getI2`/`mapOf`/`island2LandAt`/`insideIsland2`/`islandHeightAt` · `starterZoneOf`/`starterHeightAt`/`islandAt`/`nearestIsland`/`insideIsland`/`terrainHeight`/`inSafeZone`(모래 관문)·`parseUnlocked`(island2) 확장 |
+| `kubejs/client_scripts/RRPG_Map_Client_v1.js` | `map2` 텍스처 · `ZONE_RINGS` 5~8 · 머리띠 `⇄ 시작의 섬/잿빛 왕관` 전환 · 현재 섬(`st.cur`) 자동 추적 · 섬별 마커/호버/구역 판정/플레이어 핀/길 안내 · 구역 칩 8개(간격 축소) |
+| `kubejs/startup_scripts/RpgLevel_Shared_v1.js` · `server_scripts/RpgLevel_Server_v1.js` | `ZONE_LEVELS` 5:21~25 · 6:26~30 · 7:31~35 · 8:36~40 · `zoneAt`/저장 구역 1~8 + `insideIsland2` |
+| `kubejs/server_scripts/RRPG_ZoneBanner_Server_v1.js` | 구역 배너 5~8 + `insideIsland2` |
+| `kubejs/server_scripts/RRPG_Portal_Server_v1.js` | `cur` = 섬 id · `built` CSV 다중 섬 · `islandBuilt`/`ensureIslandBuilt`(섬별 생성 대기) · `poiDestY` = `W.islandHeightAt(poi.island,…)` · `poiArgId` 다중 섬 |
+| `kubejs/server_scripts/RRPG_Continent_Server_v1.js` | `isIslandBuilt`/`ensureIsland`/`buildIsland`/`islandHeightAt` island2 지원 (`SRV.isIsland2Built/ensureIsland2`) |
+
+### QA (2026-12-28)
+
+- `audit_qa/run_all.py` (KJ_PACK=repo/pack/kubejs) — **9/9 ALL PASS** (Rhino 파스 · 재선언 · 블록 스코프 · 린트 · 이벤트 · ID · 채널 · 클라/서버 로드 스모크).
+- **자체 생성 QA** (QuickJS `rrpg_qa/mocks.js` 로 `RRPG_Island2_Server_v1.js` 분할 생성 목 완주) — 1틱(테스트 모드) · **5,458,454블록** · 배치 오류 0 · **완료 검증 110/110** · 산개 937 · 식물 1,550 · 작업 13개 · `rrpg_built_i2_v1='1'`.
+  - 도로 연속성: 13노선 4,142표본 **끊김 0** (경사 ≤0.17 · 폭 9.2~9.6)
+  - 사냥터 11곳: 중심 반경 95% 24방위×3거리 표본 — 지면 존재 · y+1/y+2 공기(장애물 0) **전부 통과**
+  - 표지판 블록 0 · 삼두 드래곤 문자열 0 · 육지 연결 성분 **1개**(부속 섬 0) · 시작 섬과 간격 **1,306블록**
+  - 부두 아치 상호 텔레포트: 모래 관문 `(1944,77,249)` → 시작 부두 `(551.5,66,104.5)` · 시작 부두 아치 `(543,71,104)` → 모래 관문 `(1952.5,70,249.5)` 명령 확인 · 시작 섬 영역 침범 블록 0(부두 아치 24블록만)
+- **통합 QA** (`RRPG_Server`·`RRPG_Portal`·`RRPG_Continent`·`RRPG_ZoneBanner`·`RpgLevel`·`MobSpawner` 함께 로드·틱) — 오류 0 · `RRPG_SERVER` 잡 미기동(이미 생성됨) · `isIslandBuilt('island2')=true` · 구역 5·6·7·8 반환 · 보스 1·2·모래 관문 워프 도착 칸 비어 있음.
+- **지도 클라 QA** (22검사) — 시작↔잿빛 왕관 전환 `⇄` · `island2_map.png` blit · 마커 15/28 · 칩 8개 · 구역 6·8 호버 · 바다 -1 · `island2:sandgate` 호버/팝업 · 다른 섬일 때 플레이어 핀 숨김 · `cur` 변화 자동 추적.
+- **미검증**: 실제 마인크래프트 클라/서버 인게임 실행(블록 상태 문자열 `lantern[hanging=true]`·wall 연결·BOP/Cataclysm 렌더, 546만 블록 실서버 분할 속도), `/RRPG2재생성` 강제 `fill air` 경로(목 미실행), 5~8구역 몹/드롭 스포너 연동(의도적 미연결). 보스 성소 ①·②는 현재 장식용(보스 추후 확정).

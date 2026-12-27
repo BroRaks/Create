@@ -141,17 +141,43 @@
     } catch (e0) {}
     try { return String(server.persistentData.getString(W.STARTER_BUILT_KEY) || '') === '1' } catch (e1) { return false }
   }
+  function islandBuilt(server, id) {
+    if (!server) return false
+    if (String(id || '') === W.STARTER_ID) return starterBuilt(server)
+    try {
+      if (typeof SRV.isIslandBuilt === 'function') return !!SRV.isIslandBuilt(server, id)
+    } catch (e0) {}
+    try { return String(server.persistentData.getString('rrpg_built_i2_v1') || '') === '1' } catch (e1) { return false }
+  }
+  function ensureIslandBuilt(server, id) {
+    if (!server) return false
+    if (islandBuilt(server, id)) return true
+    if (String(id || '') === W.STARTER_ID) return ensureStarterBuilt(server)
+    try {
+      if (typeof SRV.ensureIsland === 'function') return !!SRV.ensureIsland(server, id)
+    } catch (e0) {}
+    return false
+  }
   function sendState(p, extra) {
     if (!p) return
     var ex = extra || {}
     var visited = visitedOf(p)
     var vc = W.visitedCsv(visited)
     var builtCsv = ''
-    try { if (starterBuilt(p.server)) builtCsv = W.STARTER_ID } catch (eB) {}
+    try {
+      var bl = []
+      for (var bi = 0; bi < W.ISLANDS.length; bi++) {
+        if (islandBuilt(p.server, W.ISLANDS[bi].id)) bl.push(W.ISLANDS[bi].id)
+      }
+      builtCsv = bl.join(',')
+    } catch (eB) {}
     var px = 0, py = 0, pz = 0, yaw = 0
     try { px = Number(p.x); py = Number(p.y); pz = Number(p.z); yaw = yawOf(p) } catch (eP) {}
     var cur = ''
-    try { if (W.islandAt(px, pz, 1)) cur = W.STARTER_ID } catch (eC) {}
+    try {
+      var curIsl = W.islandAt(px, pz, 1)
+      if (curIsl) cur = curIsl.id
+    } catch (eC) {}
     var zone = 0
     try { zone = W.starterZoneOf(px, pz) } catch (eZ) {}
     var nav = readNav(p)
@@ -202,6 +228,10 @@
     if (!a) return ''
     if (W.poiById(a)) return a
     if (W.poiById(W.STARTER_ID + ':' + a)) return W.STARTER_ID + ':' + a
+    for (var ii = 0; ii < W.ISLANDS.length; ii++) {
+      var pid2 = W.ISLANDS[ii].id + ':' + a
+      if (W.poiById(pid2)) return pid2
+    }
     return a
   }
   function canWarpTo(poi, visited) {
@@ -226,9 +256,12 @@
     return teleportTo(p, v.x + 0.5, W.TOP_Y + 1, v.z + 0.5, 0)
   }
   function poiDestY(poi) {
-    // 마을(안전구역 섬 중앙 광장)은 y=65, 모험 대륙 관문은 지형 높이 + 1 (관문 돌바닥 위)
+    // 마을(안전구역 섬 중앙 광장)은 y=65, 나머지는 그 섬 지형 높이 + 1
     if (poi.type === 'village') return W.TOP_Y + 1
-    try { return W.starterHeightAt(poi.x, poi.z) + 1 } catch (e1) {}
+    try {
+      if (typeof W.islandHeightAt === 'function') return W.islandHeightAt(poi.island || W.STARTER_ID, poi.x, poi.z) + 1
+      return W.starterHeightAt(poi.x, poi.z) + 1
+    } catch (e1) {}
     return W.TOP_Y + 1
   }
 
@@ -239,8 +272,8 @@
     var server = null
     try { server = p.server } catch (e0) { server = null }
     if (!server) return false
-    if (!ensureStarterBuilt(server)) {
-      sendState(p, { open: 0, msg: '시작 섬을 새로 만드는 중이에요. 잠시 뒤 다시 시도해 주세요.', msgOk: false })
+    if (!ensureIslandBuilt(server, poi.island || W.STARTER_ID)) {
+      sendState(p, { open: 0, msg: (poi.island === 'island2' ? '잿빛 왕관 섬' : '시작 섬') + '을 새로 만드는 중이에요. 잠시 뒤 다시 시도해 주세요.', msgOk: false })
       return false
     }
     var visited = visitedOf(p)
@@ -341,8 +374,8 @@
     if (!poi) { sendState(p, { open: 0, msg: '알 수 없는 목표예요: ' + poiArg, msgOk: false }); return false }
     var server = null
     try { server = p.server } catch (e0) { server = null }
-    if (server && !ensureStarterBuilt(server)) {
-      sendState(p, { open: 0, msg: '시작 섬을 새로 만드는 중이에요.', msgOk: false })
+    if (server && !ensureIslandBuilt(server, poi.island || W.STARTER_ID)) {
+      sendState(p, { open: 0, msg: '섬을 새로 만드는 중이에요.', msgOk: false })
       return false
     }
     var nav = { poi: poi.id, x: poi.x, z: poi.z, name: poi.name }

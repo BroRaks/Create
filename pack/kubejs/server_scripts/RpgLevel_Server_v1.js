@@ -232,14 +232,16 @@
     return s
   }
 
-  // 좌표 → 구역 번호 (1~4). 안전지대·섬 밖·판정 불가는 0.
+  // 좌표 → 구역 번호 (1~8 · 시작의 섬 1~4 · 잿빛 왕관 5~8). 안전지대·섬 밖·판정 불가는 0.
   function zoneAt(x, z) {
     var W = world()
     if (!W || typeof W.starterZoneOf !== 'function') return 0
     try {
-      if (typeof W.insideStarter === 'function' && !W.insideStarter(x, z, 8)) return 0
+      var inStarter = (typeof W.insideStarter === 'function') ? !!W.insideStarter(x, z, 8) : true
+      var inIsland2 = (typeof W.insideIsland2 === 'function') ? !!W.insideIsland2(x, z, 8) : false
+      if (!inStarter && !inIsland2) return 0
       var zid = Number(W.starterZoneOf(x, z))
-      if (zid >= 1 && zid <= 4) return zid
+      if (zid >= 1 && zid <= 8) return zid
     } catch (e) { warnOnce('zone', e) }
     return 0
   }
@@ -862,7 +864,7 @@
     if (level > 0) {
       var savedZone = 0
       try { savedZone = Number(ent.persistentData.getInt(MK_ZONE)) } catch (e2) {}
-      if (savedZone >= 1 && savedZone <= 4) zone = savedZone
+      if (savedZone >= 1 && savedZone <= 8) zone = savedZone
       if (zone < 1) zone = 1
       var zr = R.zoneRange(zone)
       var loLv = zr ? zr.min + (hasTag(ent, 'rrpg_meadow_red_sporeling') ? 1 : 0) : 1
