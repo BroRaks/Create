@@ -48,6 +48,12 @@ global.RRPGWorld = (function () {
   var SAFE_R = 38             // 안전지대 최소 보장 반경 (안전구역 섬 마을 — 실제 판정은 섬 모양 inSafeIsland 기준)
   var PORTAL_R = 4.5          // 포탈 제단 자동 판정 반경(4블록)
   var NAV_DONE_R = 6          // 길 안내 도착 판정 반경
+  // ── 도로 규격 (2026-12-27) ─────────────────────────────────────
+  //   · 모든 도로 반폭 +3 → 전체 폭 +6칸 확대 (기존 반폭 1.55~2.15 → 4.55~5.15 · 전체 9.1~10.3칸)
+  //   · 도로 높이는 길을 따라 완만하게 다듬은 프로필(Road profile)로 평평하게 깔고,
+  //     가장자리에서 ROAD_BLEND(6) 블록에 걸쳐 자연 지형으로 부드럽게 이어 붙인다.
+  var ROAD_HALF_EXTRA = 3
+  var ROAD_BLEND = 6
   var STARTER_ID = 'starter'
   var UNLOCK_KEY = 'rrpg_unlocked_islands'
   var VISITED_KEY = 'rrpg_visited_pois'
@@ -266,6 +272,16 @@ global.RRPGWorld = (function () {
         width: 1.6,
         ctrl: [[-140, 172], [-133, 180], [-124, 185], [-112, 191], [-98, 197], [-84, 196], [-72, 190]]
       },
+      // ── 2구역 숲 → 4구역 늪지 연결길 (2026-12-27 "도로 숲에서 늪으로도 갈수있게") ──
+      //   숲 동쪽 숲길(152,158)에서 늪지 남쪽 순환길·메인 도로가 만나는 (322,108) 로 이어진다.
+      //   늪지 버드나무(280,120) 남쪽을 돌아가고 연못·개울을 건너지 않는다.
+      forestSwamp: {
+        width: 1.85,
+        ctrl: [
+          [152, 158], [170, 165], [190, 169], [212, 170], [234, 167], [256, 160], [278, 151], [298, 140],
+          [312, 126], [322, 108]
+        ]
+      },
       // ── 3구역 어두운 숲 — 서쪽 해안 순환길 · 북쪽 순환길 · 이끼 연못 순환길 · 동쪽 숲길 ──
       darkWest: {
         width: 1.8,
@@ -338,7 +354,7 @@ global.RRPGWorld = (function () {
       },
       swampNorthCape: {
         width: 1.65,
-        ctrl: [[320, -258], [328, -292], [330, -325], [315, -350], [285, -366], [255, -356], [235, -328], [228, -300], [236, -268], [252, -246], [280, -234]]
+        ctrl: [[320, -258], [326, -292], [320, -322], [304, -344], [280, -360], [255, -356], [235, -328], [228, -300], [236, -268], [252, -246], [280, -234]]
       },
       swampRuinPath: {
         width: 1.6,
@@ -355,7 +371,7 @@ global.RRPGWorld = (function () {
     landmarks: {
       watchtower: { x: -92, z: 208 },                       // 숲(2구역) 보초탑 (속 채운 돌 탑)
       shelter: { x: -116, z: 178 },                         // 숲(2구역) 열린 쉼터
-      ruins: [{ x: 414, z: 128 }, { x: 448, z: 150 }],      // 늪지(4구역) 이끼 낀 고대 폐허 탑
+      ruins: [{ x: 404, z: 134 }, { x: 448, z: 150 }],      // 늪지(4구역) 이끼 낀 고대 폐허 탑 (2026-12-27 첫 탑을 도로 확장분 밖(404,134)으로 옮김)
       darkAltar: { x: -252, z: -232 },                      // 어두운 숲(3구역) 이끼 제단
       darkRuin: { x: -330, z: -130 },                       // 어두운 숲(3구역) 무너진 석조 유적
       jackLanterns: [[-98, -300], [-72, -292], [-92, -322], [-66, -316]],
@@ -1006,8 +1022,10 @@ global.RRPGWorld = (function () {
       if (!rd || !rd.ctrl) continue
       var pts = sampleSpline(rd.ctrl, 6)
       rd.pts = pts
+      rd.half = rd.width + ROAD_HALF_EXTRA      // 실제 반폭 (전체 폭 = half × 2)
+      rd.seg0 = ROAD_SEGS.length
       for (i = 0; i < pts.length - 1; i++) {
-        ROAD_SEGS.push({ ax: pts[i][0], az: pts[i][1], bx: pts[i + 1][0], bz: pts[i + 1][1], width: rd.width, name: name })
+        ROAD_SEGS.push({ ax: pts[i][0], az: pts[i][1], bx: pts[i + 1][0], bz: pts[i + 1][1], width: rd.half, baseWidth: rd.width, name: name, ay: 64, by: 64, road: name, si: i })
       }
     }
     ROAD_GRID = buildSegGrid(ROAD_SEGS, 32)
@@ -1044,12 +1062,14 @@ global.RRPGWorld = (function () {
     return best
   }
 
-  // 도로 경계까지의 부호 거리 — 도로 폭 안이면 0 이하, 멀면 큰 양수
-  function starterRoadDistance(x, z) {
-    if (!ROAD_GRID) return 1e9
+  // 도로 질의 — 가장 가까운 도로 세그먼트까지의 부호 거리(도로 폭 안이면 0 이하)와
+  //   그 지점의 도로 높이(프로필 보간)를 한 번에 구한다. 결과는 공용 스크래치 _rq 에 쓴다.
+  var _rq = { d: 1e9, y: 64 }
+  function roadQuery(x, z) {
+    if (!ROAD_GRID) { _rq.d = 1e9; _rq.y = 64; return _rq }
     var cell = ROAD_GRID.cell
     var gx = Math.floor(x / cell), gz = Math.floor(z / cell)
-    var best = 1e9
+    var best = 1e9, by = 64
     var dx, dz, k
     for (dx = -1; dx <= 1; dx++) {
       for (dz = -1; dz <= 1; dz++) {
@@ -1057,12 +1077,73 @@ global.RRPGWorld = (function () {
         if (!arr) continue
         for (k = 0; k < arr.length; k++) {
           var s = ROAD_SEGS[arr[k]]
-          var d = segDistPoint(x, z, s) - s.width
-          if (d < best) best = d
+          var vx = s.bx - s.ax, vz = s.bz - s.az
+          var wx = x - s.ax, wz = z - s.az
+          var len2 = vx * vx + vz * vz
+          var t = len2 > 0 ? (wx * vx + wz * vz) / len2 : 0
+          if (t < 0) t = 0
+          else if (t > 1) t = 1
+          var qx = s.ax + vx * t, qz = s.az + vz * t
+          var ddx = x - qx, ddz = z - qz
+          var d = Math.sqrt(ddx * ddx + ddz * ddz) - s.width
+          if (d < best) { best = d; by = s.ay + (s.by - s.ay) * t }
         }
       }
     }
-    return best
+    _rq.d = best
+    _rq.y = by
+    return _rq
+  }
+
+  // 도로 경계까지의 부호 거리 — 도로 폭 안이면 0 이하, 멀면 큰 양수
+  function starterRoadDistance(x, z) {
+    return roadQuery(x, z).d
+  }
+
+  // 도로 중심 프로필 높이(반올림 정수) — 도로 칸·가장자리는 이 높이로 평평하게 깔린다
+  function starterRoadYAt(x, z) {
+    roadQuery(x, z)
+    return Math.round(_rq.y)
+  }
+
+  // 도로 프로필 — 길을 따라 자연 지형 높이를 표본으로 잡아 이동평균으로 다듬고,
+  //   표본 간격(약 6블록)마다 높이 변화 ≤ 1칸으로 제한한다 (2026-12-27 "도로 깔끔하게").
+  function buildRoadProfiles() {
+    var name, i, j, pass
+    for (name in STARTER.roads) {
+      var rd = STARTER.roads[name]
+      if (!rd || !rd.pts || rd.pts.length < 2) continue
+      var pts = rd.pts
+      var n = pts.length
+      var ys = []
+      for (i = 0; i < n; i++) {
+        var hf = starterNaturalFloat(pts[i][0], pts[i][1])
+        var yv = hf < 63.5 ? 64 : Math.floor(hf + 0.5)
+        if (yv < 64) yv = 64
+        if (yv > 92) yv = 92
+        ys.push(yv)
+      }
+      for (pass = 0; pass < 2; pass++) {
+        var src = ys.slice()
+        for (i = 0; i < n; i++) {
+          var sum = 0, cnt = 0
+          for (j = i - 2; j <= i + 2; j++) {
+            if (j < 0 || j >= n) continue
+            sum += src[j]; cnt++
+          }
+          ys[i] = sum / cnt
+        }
+      }
+      for (i = 1; i < n; i++) ys[i] = clamp(ys[i], ys[i - 1] - 1, ys[i - 1] + 1)
+      for (i = n - 2; i >= 0; i--) ys[i] = clamp(ys[i], ys[i + 1] - 1, ys[i + 1] + 1)
+      var prof = []
+      for (i = 0; i < n; i++) prof.push(Math.round(ys[i]))
+      rd.profileY = prof
+      for (i = 0; i < n - 1; i++) {
+        var seg = ROAD_SEGS[rd.seg0 + i]
+        if (seg) { seg.ay = prof[i]; seg.by = prof[i + 1] }
+      }
+    }
   }
 
   function starterRoadNameAt(x, z) {
@@ -1095,6 +1176,7 @@ global.RRPGWorld = (function () {
 
   rebuildPonds()
   rebuildPaths()
+  buildRoadProfiles()
 
   function starterPondE(x, z) {
     var best = 1e9
@@ -1115,7 +1197,8 @@ global.RRPGWorld = (function () {
 
   // ── 지형 높이 (순수 함수) ─────────────────────────────────────
   //   바다(섬 밖)는 TOP_Y, 연못·강 바닥 62(물 63), 호안 63, 육지 64~92.
-  function starterTerrainFloat(x, z) {
+  //   starterNaturalFloat = 도로와 무관한 자연 지형. starterTerrainFloat = 도로 프로필 블렌드까지 포함한 최종 높이.
+  function starterNaturalFloat(x, z) {
     var r = Math.sqrt(x * x + z * z)
     var sr = starterShapeRadius(x, z)
     if (r > sr + 1) return TOP_Y
@@ -1162,6 +1245,27 @@ global.RRPGWorld = (function () {
     if (sd < STARTER.streamBlend) {
       var ws = smooth(clamp((sd - STARTER.streamShore) / (STARTER.streamBlend - STARTER.streamShore), 0, 1))
       h = 64 + (h - 64) * ws
+    }
+    return h
+  }
+  // 도로 평탄화(2026-12-27) — 도로 칸은 프로필 높이로 완전히 평평하게(횡단 경사·단차 제거),
+  //   가장자리 ROAD_BLEND 블록은 평탄한 도로 높이에서 자연 지형으로 부드럽게 이어 붙인다.
+  //   물(62/63)은 그대로 둬서 연못·개울 위를 나무 다리가 건너게 한다.
+  function starterTerrainFloat(x, z) {
+    var h = starterNaturalFloat(x, z)
+    if (h >= 63.5 && ROAD_GRID) {
+      roadQuery(x, z)
+      var rd = _rq.d
+      if (rd < ROAD_BLEND) {
+        var ry = _rq.y
+        if (rd <= 0) {
+          h = ry
+        } else {
+          var bw = smooth(clamp(rd / ROAD_BLEND, 0, 1))
+          h = ry + (h - ry) * bw
+        }
+        if (h < 64.3) h = 64.3
+      }
     }
     return h
   }
@@ -1291,9 +1395,12 @@ global.RRPGWorld = (function () {
     VERSION: VERSION,
     CH: CH, ACT: ACT,
     DIM: DIM, TOP_Y: TOP_Y, SAFE_R: SAFE_R, PORTAL_R: PORTAL_R, NAV_DONE_R: NAV_DONE_R,
+    ROAD_HALF_EXTRA: ROAD_HALF_EXTRA, ROAD_BLEND: ROAD_BLEND,
     STARTER_ID: STARTER_ID, UNLOCK_KEY: UNLOCK_KEY, VISITED_KEY: VISITED_KEY, NAV_KEY: NAV_KEY, BUILT_KEY_PREFIX: BUILT_KEY_PREFIX,
     STARTER_BUILT_KEY: STARTER_BUILT_KEY, STARTER_LEGACY_BUILT_KEY: STARTER_LEGACY_BUILT_KEY, STARTER_LEGACY_BUILT_KEYS: STARTER_LEGACY_BUILT_KEYS,
     STARTER: STARTER,
+    // 도로 폭 도우미 — 도로 이름을 주면 확장된 반폭(전체 폭/2)을 돌려준다
+    roadHalfWidthOf: function (name) { var rd = STARTER.roads[String(name || '')]; return rd ? (rd.half || (rd.width + ROAD_HALF_EXTRA)) : 0 },
     MAP: MAP, worldToTex: worldToTex, texToWorld: texToWorld, projectWorld: projectWorld,
     ZONES: ZONES, zoneById: zoneById,
     POI_TYPES: POI_TYPES, LEGEND: LEGEND,
@@ -1311,7 +1418,7 @@ global.RRPGWorld = (function () {
     inSafeIsland: inSafeIsland, safeIslandDist: safeIslandDist,
     safeIslandRoadAt: safeIslandRoadAt, safeIslandSurfaceId: safeIslandSurfaceId,
     starterZoneField: starterZoneField, starterBiomeAt: starterBiomeAt,
-    starterRoadDistance: starterRoadDistance, starterRoadNameAt: starterRoadNameAt,
+    starterRoadDistance: starterRoadDistance, starterRoadNameAt: starterRoadNameAt, starterRoadYAt: starterRoadYAt, roadQuery: roadQuery,
     starterStreamDistance: starterStreamDistance, starterPondE: starterPondE,
     starterGorgeDistance: starterGorgeDistance,
     islandById: islandById, poiById: poiById, continentById: continentById,

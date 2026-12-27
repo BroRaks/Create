@@ -174,6 +174,14 @@
   //   숲 곰·숲 멧돼지(선공화) · 붉은 포자쟁이(선공) · 해골 전사·숲의 수호자(선공, 현재 스폰 없음)
   //   갈색 포자쟁이(맞으면 반격하는 중립, 추적 24→20) · 보스 2종은 아레나 전용이라 제외한다.
   var FIELD_FOLLOW_RANGE = 20
+  // 2026-12-27 곰 2배 · 멧돼지 1.5배 — 모험 차원 구역 스폰(rrpg_zone_spawn)만, 생활 월드 자연 스폰은 그대로
+  //   · Naturalist 원본 크기 (naturalist-2.0.7 jar — NaturalistEntityTypes: EntityType.Builder.sized 실측)
+  //       bear 1.4 × 1.7칸 · boar 0.9 × 0.9칸  (기존에 별도 스케일 없음 = 1.0배 기준)
+  //   · 절대값: bear scale 2.0 → 히트박스 2.8 × 3.4칸 · boar 1.5 → 1.35 × 1.35칸
+  //   · NeoForge 1.21.1 의 minecraft:generic.scale 속성은 LivingEntity 히트박스(EntityDimensions.scale) ·
+  //     눈높이 · 모델 렌더(LivingEntityRenderer.scale→getScale) · 바운딩박스 기반 근접 사거리에 반영된다.
+  //   · Naturalist 의 NaturalistMobRenderer 는 scale 을 덮어쓰지 않는다(jar 바이트코드 확인) — 표준 스케일 그대로 반영.
+  var NATURALIST_SCALE = { 'naturalist:bear': 2.0, 'naturalist:boar': 1.5 }
   var FIELD_IDS = {
     'naturalist:bear': 1, 'naturalist:boar': 1,
     'raks_mobs:brown_sporeling': 1, 'raks_mobs:red_sporeling': 1,
@@ -622,7 +630,12 @@
     var nbt = '{Tags:["' + TAG_SPAWN + '","' + tagZone + '"]'
     if (mob.nbt) nbt += ',' + mob.nbt
     // 필드 몹(선공·중립)은 소환 시점부터 인식/추적 20블록 (기존 개체는 aggro 주기 강제가 맞춘다)
-    if (FIELD_IDS[mob.id]) nbt += ',attributes:[{id:"minecraft:generic.follow_range",base:' + FIELD_FOLLOW_RANGE + 'd}]'
+    // 2026-12-27 — 곰·멧돼지는 소환 NBT 속성으로 generic.scale 을 바로 붙인다 (기존 개체는 0.5초 주기 스캔이 맞춘다)
+    var attrNbt = []
+    if (FIELD_IDS[mob.id]) attrNbt.push('{id:"minecraft:generic.follow_range",base:' + FIELD_FOLLOW_RANGE + 'd}')
+    var natScale = NATURALIST_SCALE[mob.id]
+    if (natScale) attrNbt.push('{id:"minecraft:generic.scale",base:' + natScale + 'd}')
+    if (attrNbt.length > 0) nbt += ',attributes:[' + attrNbt.join(',') + ']'
     // raks_mobs 전용 모드 몹은 CustomName 을 붙이지 않는다(언어 파일 이름 · 바닐라 흰 이름표 0%)
     if (mob.name && String(mob.id).indexOf('raks_mobs:') !== 0) nbt += ',CustomName:\'{"text":"' + mob.name + '"}\''
     nbt += ',CustomNameVisible:0b}'
@@ -886,6 +899,19 @@
       if (!isFinite(cur) || Math.abs(cur - FIELD_FOLLOW_RANGE) > 0.001) inst.setBaseValue(FIELD_FOLLOW_RANGE)
     } catch (eFollow) { warnOnce('fieldFollowRange', eFollow) }
   }
+  // 2026-12-27 곰 2배(2.0) · 멧돼지 1.5배(1.5) — rrpg_zone_spawn 개체만 (생활 월드 자연 스폰은 건드리지 않는다)
+  function enforceNaturalistScale(ent, id) {
+    var want = NATURALIST_SCALE[id]
+    if (!want || !ent || !AttributesCls || !AttributesCls.SCALE) return false
+    try {
+      var inst = ent.getAttribute(AttributesCls.SCALE)
+      if (!inst || typeof inst.setBaseValue !== 'function') return false
+      var cur = NaN
+      try { if (typeof inst.getBaseValue === 'function') cur = Number(inst.getBaseValue()) } catch (eCur0) {}
+      if (!isFinite(cur) || Math.abs(cur - want) > 0.001) { inst.setBaseValue(want); return true }
+    } catch (eSc) { warnOnce('naturalistScale', eSc) }
+    return false
+  }
   function isCreativePlayer(p) {
     try { if (typeof p.isCreative === 'function' && p.isCreative()) return true } catch (e1) {}
     try { if (p.abilities && p.abilities.instabuild) return true } catch (e2) {}
@@ -944,6 +970,8 @@
       // 곰·멧돼지 선공 타깃 지정은 구역 스폰 개체만 (붉은 포자쟁이 등은 자체 선공 AI + follow_range 로 충분)
       if (id !== 'naturalist:bear' && id !== 'naturalist:boar') continue
       if (!hasTag(ent, TAG_SPAWN)) continue
+      // 2026-12-27 모험 차원 구역 스폰 곰·멧돼지 크기 강제 (기존 소환 개체 포함 · 소생·리로드 뒤에도 유지)
+      enforceNaturalistScale(ent, id)
       var babyNow = false
       try { if (typeof ent.isBaby === 'function' && ent.isBaby()) babyNow = true } catch (eB) {}
       if (babyNow) continue
@@ -1036,6 +1064,7 @@
         collectTagged: collectTagged,
         sweep: sweep,
         trySpawn: trySpawn,
+        summonMob: summonMob,
         spotOk: spotOk,
         purgeUnauthorized: purgeUnauthorized,
         purgeBothDims: purgeBothDims,
@@ -1043,6 +1072,8 @@
         isAllowedRrpgEntity: isAllowedRrpgEntity,
         keepRrpgWeatherClear: keepRrpgWeatherClear,
         aggroNaturalistZoneMobs: aggroNaturalistZoneMobs,
+        NATURALIST_SCALE: NATURALIST_SCALE,
+        enforceNaturalistScale: enforceNaturalistScale,
         boarState: boarState,
         updateBoarCounterAttack: updateBoarCounterAttack,
         boarIsLowHealth: boarIsLowHealth,

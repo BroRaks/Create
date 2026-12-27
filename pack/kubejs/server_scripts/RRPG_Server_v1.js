@@ -105,7 +105,8 @@ var RRPG_GRAVITY_REPAIR_KEY = 'rrpg_gravity_repair_v1'
 var RRPG_DECOR_KEY = 'rrpg_decor_v2'
 var RRPG_TREE_KEY = 'rrpg_big_trees_v1'   // 기존 섬 거목 개조 1회 완료 표식 (2026-12-26)
 // 산개 장식(나무·바위·테마 소품) 목표 — [안전지대, 초원, 숲, 어두운 숲, 늪지]
-var RRPG_SCATTER_TARGETS = [0, 180, 1400, 1600, 900]
+//   2구역 숲은 2026-12-27 부터 전용 배치(나무 1,480 + 비나무 320 = 1,800) — RRPG_Z2_* 상수 참고
+var RRPG_SCATTER_TARGETS = [0, 180, 1800, 1600, 900]
 // 풀·꽃·버섯 목표
 var RRPG_PLANT_TARGETS = [0, 3200, 6000, 5200, 5200]
 // 이미 생성된 섬 1회 보강분 = 새 목표 - 옛 목표(산개 90/300/430/360 · 풀 1300/1700/900/1000)
@@ -403,17 +404,12 @@ function rrpgSurfaceId(x, z, h) {
   if (w && w.starterRoadDistance) {
     var rd = w.starterRoadDistance(x, z)
     if (rd <= 0) {
-      var rh = rrpgHash2(x + 3, z - 5)
-      if (rd > -0.75) {
-        // 길 가장자리 — 자갈·조약돌 혼합
-        if (rh < 0.38) return 'minecraft:gravel'
-        if (rh < 0.58) return 'minecraft:cobblestone'
-        return 'minecraft:dirt_path'
-      }
-      // 길 중앙 — 흙길 위주 + 자갈·거친 흙
-      if (rh < 0.10) return 'minecraft:gravel'
-      if (rh < 0.17) return 'minecraft:coarse_dirt'
-      return 'minecraft:dirt_path'
+      // 2026-12-27 깔끔한 포석 도로 — 무작위 혼합(자갈·흙·조약돌) 제거, 구역별 한 가지 톤으로 통일.
+      //   · 중앙 노면 (경계에서 1.2칸 안쪽) : 1~3구역 stone_bricks · 4구역 늪지 deepslate_tiles
+      //   · 연석 테두리 (가장자리 1.2칸)   : 1~3구역 polished_andesite · 4구역 늪지 polished_deepslate
+      var rzn = (w.starterZoneOf ? w.starterZoneOf(x, z) : 2)
+      if (rd > -1.2) return rzn >= 4 ? 'minecraft:polished_deepslate' : 'minecraft:polished_andesite'
+      return rzn >= 4 ? 'minecraft:deepslate_tiles' : 'minecraft:stone_bricks'
     }
   }
   if (!w) return 'minecraft:grass_block'
@@ -604,11 +600,13 @@ function rrpgBlockIdAt(level, x, y, z) {
 // ══════════════════════════════════════════════════════════════
 // 진행축에 수직 ±3 까지 들보가 놓인 아치 관문.
 // alongZ=true 이면 길이 z 축(북/남 관문), false 면 x 축(동/서 관문).
-function rrpgArchGate(level, gx, gz, alongZ, baseY, pillarH, pillarIds, beamId, beamEdgeId) {
-  var p1x = alongZ ? gx - 2 : gx
-  var p1z = alongZ ? gz : gz - 2
-  var p2x = alongZ ? gx + 2 : gx
-  var p2z = alongZ ? gz : gz + 2
+function rrpgArchGate(level, gx, gz, alongZ, baseY, pillarH, pillarIds, beamId, beamEdgeId, halfSpan) {
+  var span = (typeof halfSpan === 'number' && halfSpan >= 2) ? Math.round(halfSpan) : 2
+  var beamHalf = span + 1
+  var p1x = alongZ ? gx - span : gx
+  var p1z = alongZ ? gz : gz - span
+  var p2x = alongZ ? gx + span : gx
+  var p2z = alongZ ? gz : gz + span
   var h1 = rrpgHeightAt(p1x, p1z)
   var h2 = rrpgHeightAt(p2x, p2z)
   rrpgPlaceFoundation(level, p1x, p1z, h1, baseY, pillarIds[0])
@@ -620,12 +618,12 @@ function rrpgArchGate(level, gx, gz, alongZ, baseY, pillarH, pillarIds, beamId, 
     rrpgPlaceId(level, p2x, baseY + 1 + k, p2z, pid)
   }
   var beamY = baseY + pillarH + 1
-  for (var perp = -3; perp <= 3; perp++) {
+  for (var perp = -beamHalf; perp <= beamHalf; perp++) {
     var bx = alongZ ? gx + perp : gx
     var bz = alongZ ? gz : gz + perp
-    var bid = (perp === -3 || perp === 3) ? beamEdgeId : beamId
+    var bid = (perp === -beamHalf || perp === beamHalf) ? beamEdgeId : beamId
     rrpgPlaceId(level, bx, beamY, bz, bid)
-    if (perp === -3 || perp === 3) rrpgPlaceId(level, bx, beamY + 1, bz, 'minecraft:stone_brick_slab')
+    if (perp === -beamHalf || perp === beamHalf) rrpgPlaceId(level, bx, beamY + 1, bz, 'minecraft:stone_brick_slab')
   }
   rrpgPlace(level, gx, beamY - 1, gz, 'minecraft:lantern[hanging=true]')
 }
@@ -660,7 +658,16 @@ function rrpgGateBaseY(gx, gz, alongZ) {
 }
 
 function rrpgGateSignPos(g) {
-  return { x: g.x - 3, z: g.z + 3 }
+  // 2026-12-27 도로 확장(+6칸) 후 — 관문 주변에서 도로 밖(가장자리 여유 2칸 이상) 아닌 자리를 찾아 세운다
+  var w = RRPG_W
+  var cand = [[3, 3], [-3, 3], [3, -3], [-3, -3], [4, 7], [-4, 7], [4, -7], [-4, -7], [7, 4], [-7, 4], [7, -4], [-7, -4], [0, 8], [0, -8], [8, 0], [-8, 0], [5, 9], [-5, 9], [5, -9], [-5, -9]]
+  var i
+  for (i = 0; i < cand.length; i++) {
+    var x = g.x + cand[i][0], z = g.z + cand[i][1]
+    if (!w || !w.starterRoadDistance) return { x: x, z: z }
+    if (w.starterRoadDistance(x, z) > 2.0 && rrpgHeightAt(x, z) >= 64) return { x: x, z: z }
+  }
+  return { x: g.x + 3, z: g.z + 3 }
 }
 
 function rrpgFootprintBaseY(cx, cz, half) {
@@ -675,8 +682,8 @@ function rrpgFootprintBaseY(cx, cz, half) {
 }
 
 // ── 장식 배치 공통 도우미 ──────────────────────────────────────
-function rrpgReserve(x, z, r) {
-  RRPG_RESERVED.push({ x: x, z: z, r: r })
+function rrpgReserve(x, z, r, kind) {
+  RRPG_RESERVED.push({ x: x, z: z, r: r, k: kind || '' })
 }
 
 function rrpgResetReserved() {
@@ -722,7 +729,7 @@ function rrpgTreeSpotOk(x, z, clear) {
   if (!w.insideIsland(rrpgStarterIsland(), x, z)) return false
   var h = rrpgHeightAt(x, z)
   if (h < 64) return false
-  if (w.starterRoadDistance(x, z) <= (clear || 2.2)) return false
+  if (w.starterRoadDistance(x, z) <= Math.max(clear || 2.2, RRPG_ROAD_TREE_CLEAR)) return false
   if (w.starterPondE(x, z) < 1.35) return false
   if (w.starterStreamDistance(x, z) < 3.2) return false
   var dxv = x - RRPG_VILLAGE_X, dzv = z - RRPG_VILLAGE_Z
@@ -739,6 +746,7 @@ function rrpgPlantableCell(x, z) {
   var h = rrpgHeightAt(x, z)
   if (h < 64) return false
   if (w.starterRoadDistance(x, z) <= 1.2) return false
+  if (w.starterRoadDistance(x, z) <= RRPG_ROAD_VERGE_CLEAR) return false
   if (w.starterStreamDistance(x, z) <= 2.6) return false
   if (w.starterPondE(x, z) <= 1.05) return false
   if (rrpgInCampCell(x, z)) return false
@@ -755,6 +763,7 @@ function rrpgPumpkinSpot(x, z) {
   var h = rrpgHeightAt(x, z)
   if (h < 64) return false
   if (w.starterRoadDistance(x, z) <= 1.2) return false
+  if (w.starterRoadDistance(x, z) <= RRPG_ROAD_VERGE_CLEAR) return false
   if (w.starterPondE(x, z) < 1.3) return false
   if (w.starterStreamDistance(x, z) < 3.0) return false
   if (rrpgInCampCell(x, z)) return false
@@ -796,9 +805,26 @@ function rrpgGiantTrunkH(trunkH, minH) {
   var t = Math.floor(trunkH || 0) + 4
   return t < minH ? minH : t
 }
-function rrpgTreeSmallOak(level, x, z, h, trunkH) {
-  var topY = h + rrpgGiantTrunkH(trunkH, 8)
+// 2026-12-27 나뭇잎은 풍성하고 높게 — 2구역 숲 전용 lush 수관 프로필
+//   · 기존 수관(표준)보다 가장 낮은 잎을 정확히 +5칸 위로 올리고(topY+5), 층수·반경을 키워 입체적인 다층 수관으로 만든다
+//   · 1·3·4구역 및 기존 거목 개조(retrofit)는 lush 를 넘기지 않아 그대로 (undefinded/false = 표준 수관)
+var RRPG_LUSH_LIFT = 5
+function rrpgTreeSmallOak(level, x, z, h, trunkH, lush) {
+  var base = h + rrpgGiantTrunkH(trunkH, 8)
+  var topY = lush ? base + RRPG_LUSH_LIFT : base
   rrpgTrunkColumn(level, x, z, h, topY, 'minecraft:oak_log')
+  if (lush) {
+    // 표준: 잎 topY-2(h+6)~topY+2 · 반경 4 → lush: 잎 topY-2(h+11)~topY+5 · 반경 5 · 8층
+    rrpgLeafLayer(level, x, z, topY - 2, 4, 'minecraft:oak_leaves', 'round', 0.16)
+    rrpgLeafLayer(level, x, z, topY - 1, 5, 'minecraft:oak_leaves', 'round', 0.14)
+    rrpgLeafLayer(level, x, z, topY, 5, 'minecraft:oak_leaves', 'round', 0.12)
+    rrpgLeafLayer(level, x, z, topY + 1, 4, 'minecraft:oak_leaves', 'round', 0.12)
+    rrpgLeafLayer(level, x, z, topY + 2, 4, 'minecraft:oak_leaves', 'round', 0.10)
+    rrpgLeafLayer(level, x, z, topY + 3, 3, 'minecraft:oak_leaves', 'round', 0.08)
+    rrpgLeafLayer(level, x, z, topY + 4, 2, 'minecraft:oak_leaves', 'round', 0.06)
+    rrpgPlaceId(level, x, topY + 5, z, 'minecraft:oak_leaves')
+    return
+  }
   rrpgLeafLayer(level, x, z, topY - 2, 3, 'minecraft:oak_leaves', 'round', 0.14)
   rrpgLeafLayer(level, x, z, topY - 1, 4, 'minecraft:oak_leaves', 'round', 0.12)
   rrpgLeafLayer(level, x, z, topY, 3, 'minecraft:oak_leaves', 'round', 0.10)
@@ -806,9 +832,22 @@ function rrpgTreeSmallOak(level, x, z, h, trunkH) {
   rrpgPlaceId(level, x, topY + 2, z, 'minecraft:oak_leaves')
 }
 
-function rrpgTreeBirch(level, x, z, h, trunkH) {
-  var topY = h + rrpgGiantTrunkH(trunkH, 9)
+function rrpgTreeBirch(level, x, z, h, trunkH, lush) {
+  var base = h + rrpgGiantTrunkH(trunkH, 9)
+  var topY = lush ? base + RRPG_LUSH_LIFT : base
   rrpgTrunkColumn(level, x, z, h, topY, 'minecraft:birch_log')
+  if (lush) {
+    // 표준: 잎 topY-2(h+7)~topY+2 · 반경 3 → lush: 잎 topY-2(h+12)~topY+5 · 반경 5 · 8층
+    rrpgLeafLayer(level, x, z, topY - 2, 4, 'minecraft:birch_leaves', 'round', 0.16)
+    rrpgLeafLayer(level, x, z, topY - 1, 5, 'minecraft:birch_leaves', 'round', 0.14)
+    rrpgLeafLayer(level, x, z, topY, 5, 'minecraft:birch_leaves', 'round', 0.12)
+    rrpgLeafLayer(level, x, z, topY + 1, 4, 'minecraft:birch_leaves', 'round', 0.12)
+    rrpgLeafLayer(level, x, z, topY + 2, 4, 'minecraft:birch_leaves', 'round', 0.10)
+    rrpgLeafLayer(level, x, z, topY + 3, 3, 'minecraft:birch_leaves', 'round', 0.08)
+    rrpgLeafLayer(level, x, z, topY + 4, 2, 'minecraft:birch_leaves', 'round', 0.06)
+    rrpgPlaceId(level, x, topY + 5, z, 'minecraft:birch_leaves')
+    return
+  }
   rrpgLeafLayer(level, x, z, topY - 2, 3, 'minecraft:birch_leaves', 'round', 0.16)
   rrpgLeafLayer(level, x, z, topY - 1, 3, 'minecraft:birch_leaves', 'round', 0.13)
   rrpgLeafLayer(level, x, z, topY, 3, 'minecraft:birch_leaves', 'round', 0.11)
@@ -827,23 +866,38 @@ function rrpgTreeCherry(level, x, z, h, trunkH) {
   if (rrpgHash2(x + 3, z + 7) < 0.5) rrpgPlaceId(level, x + 1, topY + 2, z, 'minecraft:cherry_leaves')
 }
 
-function rrpgTreeBigOak(level, x, z, h, trunkH) {
-  rrpgBigTree(level, x, z, h, trunkH, 'minecraft:oak_log', 'minecraft:oak_leaves')
+function rrpgTreeBigOak(level, x, z, h, trunkH, lush) {
+  rrpgBigTree(level, x, z, h, trunkH, 'minecraft:oak_log', 'minecraft:oak_leaves', lush)
 }
 
-// 굵은 2x2 원목 큰 나무 (참나무·어두운 참나무 공용) — 잎은 원목 기둥 4칸까지 맨해튼 거리 6 이내
-function rrpgBigTree(level, x, z, h, trunkH, logId, leafId) {
+// 굵은 2x2 원목 큰 나무 (참나무·어두운 참나무 공용) — 잎은 원목 기둥 4칸까지 맨해튼 거리 8 이내
+function rrpgBigTree(level, x, z, h, trunkH, logId, leafId, lush) {
   var h1 = rrpgHeightAt(x, z)
   var h2 = rrpgHeightAt(x + 1, z)
   var h3 = rrpgHeightAt(x, z + 1)
   var h4 = rrpgHeightAt(x + 1, z + 1)
   var baseY = Math.max(Math.max(h1, h2), Math.max(h3, h4))
-  var topY = baseY + rrpgGiantTrunkH(trunkH, 10)
+  var base = baseY + rrpgGiantTrunkH(trunkH, 10)
+  var topY = lush ? base + RRPG_LUSH_LIFT : base
   rrpgTrunkColumn(level, x, z, h1, topY, logId)
   rrpgTrunkColumn(level, x + 1, z, h2, topY, logId)
   rrpgTrunkColumn(level, x, z + 1, h3, topY, logId)
   rrpgTrunkColumn(level, x + 1, z + 1, h4, topY, logId)
   // 뿌리 돌출은 지표+1 원목이라 몹이 끼는 높이라 제거 (2026-12-26 거목 개편)
+  if (lush) {
+    // 표준: 잎 topY-3(h+7)~topY+4 · 반경 6 → lush: 잎 topY-3(h+12)~topY+6 · 반경 7 · 10층 (맨해튼 한도 11)
+    rrpgBigOakLayer(level, x, z, topY - 3, topY, 5, leafId, 0.18, 11)
+    rrpgBigOakLayer(level, x, z, topY - 2, topY, 6, leafId, 0.16, 11)
+    rrpgBigOakLayer(level, x, z, topY - 1, topY, 7, leafId, 0.14, 11)
+    rrpgBigOakLayer(level, x, z, topY, topY, 7, leafId, 0.12, 11)
+    rrpgBigOakLayer(level, x, z, topY + 1, topY, 6, leafId, 0.12, 11)
+    rrpgBigOakLayer(level, x, z, topY + 2, topY, 5, leafId, 0.10, 11)
+    rrpgBigOakLayer(level, x, z, topY + 3, topY, 4, leafId, 0.10, 11)
+    rrpgBigOakLayer(level, x, z, topY + 4, topY, 3, leafId, 0.08, 11)
+    rrpgBigOakLayer(level, x, z, topY + 5, topY, 2, leafId, 0.06, 11)
+    rrpgPlaceId(level, x, topY + 6, z, leafId)
+    return
+  }
   rrpgBigOakLayer(level, x, z, topY - 3, topY, 5, leafId, 0.16)
   rrpgBigOakLayer(level, x, z, topY - 2, topY, 6, leafId, 0.14)
   rrpgBigOakLayer(level, x, z, topY - 1, topY, 6, leafId, 0.12)
@@ -854,15 +908,16 @@ function rrpgBigTree(level, x, z, h, trunkH, logId, leafId) {
   rrpgPlaceId(level, x, topY + 4, z, leafId)
 }
 
-function rrpgBigOakLayer(level, x, z, y, topY, radius, leafId, holeRate) {
+function rrpgBigOakLayer(level, x, z, y, topY, radius, leafId, holeRate, manLimit) {
   var dy = Math.abs(y - topY)
+  var lim = manLimit || 8
   for (var dx = -radius; dx <= radius; dx++) {
     for (var dz = -radius; dz <= radius; dz++) {
       if (dx >= 0 && dx <= 1 && dz >= 0 && dz <= 1) continue
       if (dx * dx + dz * dz > radius * radius + 1) continue
       var adx = dx < 0 ? -dx : (dx > 1 ? dx - 1 : 0)
       var adz = dz < 0 ? -dz : (dz > 1 ? dz - 1 : 0)
-      if (adx + adz + dy > 8) continue
+      if (adx + adz + dy > lim) continue
       if (holeRate > 0 && rrpgHash3(x + dx, y, z + dz) < holeRate) continue
       rrpgPlaceId(level, x + dx, y, z + dz, leafId)
     }
@@ -1236,17 +1291,27 @@ function rrpgTaskBossPad(level) {
   rrpgReserve(cx, cz, Math.ceil(R) + 1.5)
 }
 
-// ── 나무 다리 (모든 도로의 물 건너는 구간 자동) ─────────────────
+// ── 나무 다리 (모든 도로의 물 건너는 구간 자동) ───────────────────
+//   2026-12-27 — 확장된 도로 반폭(rd.half = 기본 반폭 + 3)을 그대로 따라가고,
+//   다리 상판 높이는 도로 프로필 높이(starterRoadYAt)에 맞춘다(물 위에 언덕길이 그대로 이어짐).
+//   상판은 단일 색(spruce_planks) + 가장자리 oak_planks 연석 + 울타리, 물에서는 바닥까지 기둥(oak_log).
+function rrpgRoadDeckY(px, pz) {
+  var y = (RRPG_W && RRPG_W.starterRoadYAt) ? RRPG_W.starterRoadYAt(px, pz) : 64
+  if (y < 64) y = 64
+  if (y > 92) y = 92
+  return y
+}
 function rrpgBuildRoadBridges(level) {
   var w = RRPG_W
   var roads = w.STARTER.roads
   var placed = 0
   var name, rd, samples, i, k, q, j, u, si, lastP
   var ax, az, bx, bz, ddx, ddz, len, n, t, s, spanH, spans, cur
-  var a, b, cells, s0, s1, segN, tt, cxs, czs, ww, steps, off, px, pz, key, h, edge, deck, nSup, idx, sp, side, sx, sz
+  var a, b, cells, s0, s1, segN, tt, cxs, czs, ww, steps, off, px, pz, key, h, edge, deck, nSup, idx, sp, side, sx, sz, half, dy, yy
   for (name in roads) {
     rd = roads[name]
     if (!rd || !rd.pts || rd.pts.length < 2) continue
+    half = (typeof rd.half === 'number') ? rd.half : (rd.width + ((w.ROAD_HALF_EXTRA) || 0))
     samples = []
     for (i = 0; i < rd.pts.length - 1; i++) {
       ax = rd.pts[i][0]; az = rd.pts[i][1]; bx = rd.pts[i + 1][0]; bz = rd.pts[i + 1][1]
@@ -1261,11 +1326,13 @@ function rrpgBuildRoadBridges(level) {
     }
     lastP = rd.pts[rd.pts.length - 1]
     samples.push({ x: lastP[0], z: lastP[1], nx: 0, nz: 0, wet: false })
-    var span = rd.width + 0.9
+    var span = half + 0.9
     for (i = 0; i < samples.length; i++) {
       s = samples[i]
       if (rrpgHeightAt(Math.round(s.x), Math.round(s.z)) < 64) { s.wet = true; continue }
-      for (q = -span; q <= span + 0.001; q += span) {
+      // 2026-12-27 — 폭이 넓어지면서 사선으로 만나는 개울·호안이 중심과 양끝(±span) 사이에만 걸리는 경우가 있어
+      //   폭 전체를 9등분해 쓸어본다 (물 건너는 구간 빠짐 없이 다리로 덮음)
+      for (q = -span; q <= span + 0.001; q += span / 4) {
         if (rrpgHeightAt(Math.round(s.x + s.nx * q), Math.round(s.z + s.nz * q)) < 64) { s.wet = true; break }
       }
     }
@@ -1282,14 +1349,17 @@ function rrpgBuildRoadBridges(level) {
       for (i = a; i <= b; i++) {
         s0 = samples[i]
         s1 = samples[Math.min(samples.length - 1, i + 1)]
-        segN = Math.max(1, Math.round(Math.sqrt((s1.x - s0.x) * (s1.x - s0.x) + (s1.z - s0.z) * (s1.z - s0.z)) * 2))
+        segN = Math.max(1, Math.round(Math.sqrt((s1.x - s0.x) * (s1.x - s0.x) + (s1.z - s0.z) * (s1.z - s0.z)) * 4))
         for (u = 0; u < segN; u++) {
           tt = u / segN
           cxs = s0.x + (s1.x - s0.x) * tt; czs = s0.z + (s1.z - s0.z) * tt
-          ww = rd.width + 0.35
-          steps = Math.ceil(ww / 0.5)
+          ww = half + 0.35
+          // 상판 높이는 이 횡단면의 도로 중심 프로필 높이 하나로 통일 — 다리 폭 방향으로 단차가 생기지 않는다
+          dy = rrpgRoadDeckY(Math.round(cxs), Math.round(czs))
+          // 2026-12-27 — 사선 구간에서 반올림 틈(구멍 1칸)이 생기지 않게 표본을 0.25블록으로 촘촘하게
+          steps = Math.ceil(ww / 0.25)
           for (j = -steps; j <= steps; j++) {
-            off = j * 0.5
+            off = j * 0.25
             if (off > ww || off < -ww) continue
             px = Math.round(cxs + s0.nx * off); pz = Math.round(czs + s0.nz * off)
             key = px + ',' + pz
@@ -1298,10 +1368,10 @@ function rrpgBuildRoadBridges(level) {
             h = rrpgHeightAt(px, pz)
             if (h > 64) continue
             edge = (Math.abs(off) > ww - 0.8)
-            deck = (((px + pz) % 2) === 0) ? 'minecraft:oak_planks' : 'minecraft:spruce_planks'
-            rrpgPlaceId(level, px, 64, pz, deck)
+            deck = edge ? 'minecraft:oak_planks' : 'minecraft:spruce_planks'
+            rrpgPlaceId(level, px, dy, pz, deck)
             placed++
-            if (edge) rrpgPlaceId(level, px, 65, pz, 'minecraft:oak_fence')
+            if (edge) rrpgPlaceId(level, px, dy + 1, pz, 'minecraft:oak_fence')
           }
         }
       }
@@ -1310,9 +1380,13 @@ function rrpgBuildRoadBridges(level) {
         idx = a + Math.round((b - a) * sIdx / Math.max(1, nSup - 1))
         sp = samples[Math.max(0, Math.min(samples.length - 1, idx))]
         for (side = -1; side <= 1; side += 2) {
-          sx = Math.round(sp.x + sp.nx * (rd.width - 0.5) * side)
-          sz = Math.round(sp.z + sp.nz * (rd.width - 0.5) * side)
-          if (rrpgHeightAt(sx, sz) < 64) rrpgPlaceId(level, sx, 63, sz, 'minecraft:oak_log')
+          sx = Math.round(sp.x + sp.nx * (half - 0.5) * side)
+          sz = Math.round(sp.z + sp.nz * (half - 0.5) * side)
+          if (rrpgHeightAt(sx, sz) < 64) {
+            // 물 밑 63 에서 다리 상판 바로 아래까지 기둥을 채운다 (높은 다리도 뜨지 않게)
+            dy = rrpgRoadDeckY(sx, sz)
+            for (yy = 63; yy < dy; yy++) rrpgPlaceId(level, sx, yy, sz, 'minecraft:oak_log')
+          }
         }
       }
     }
@@ -1710,7 +1784,7 @@ function rrpgRetrofitTreeAt(level, x, z) {
   if (zone < 1 || zone > 4) return false
   var h = rrpgHeightAt(x, z)
   if (h < 64) return false
-  if (w.starterRoadDistance(x, z) <= 2.6) return false
+  if (w.starterRoadDistance(x, z) <= RRPG_ROAD_TREE_CLEAR) return false
   if (w.starterStreamDistance(x, z) <= 3.4) return false
   if (w.starterPondE(x, z) <= 1.32) return false
   if (rrpgInCampCell(x, z)) return false
@@ -2475,21 +2549,22 @@ function rrpgTaskAdventureGate(level, server) {
   var gx = g.x, gz = g.z
   var dx, dz
   // 7×7 도착 마당 — 지형 높이를 따라 돌바닥 (중앙 십자 = stone_bricks, 모서리 = polished_andesite)
-  for (dx = -3; dx <= 3; dx++) {
-    for (dz = -3; dz <= 3; dz++) {
+  // 2026-12-27 도로 확장(+6칸) — 마당을 도로 전체 폭(±5)을 덮는 9×11 로 넓혀 도로 끝과 깔끔하게 만난다
+  for (dx = -4; dx <= 5; dx++) {
+    for (dz = -5; dz <= 5; dz++) {
       var x = gx + dx, z = gz + dz
       var h = rrpgHeightAt(x, z)
-      var padId = (dx >= -1 && dx <= 1 && dz >= -1 && dz <= 1) ? 'minecraft:stone_bricks' : 'minecraft:polished_andesite'
+      var padId = (dz >= -1 && dz <= 1) ? 'minecraft:stone_bricks' : 'minecraft:polished_andesite'
       rrpgPlaceId(level, x, h, z, padId)
     }
   }
   var baseY = rrpgGateBaseY(gx, gz, false)
   rrpgArchGate(level, gx, gz, false, baseY, 4,
     ['minecraft:chiseled_stone_bricks', 'minecraft:stone_bricks', 'minecraft:stone_bricks', 'minecraft:mossy_stone_bricks'],
-    'minecraft:stone_bricks', 'minecraft:mossy_stone_bricks')
-  var sx = gx + 3, sz = gz + 3
+    'minecraft:stone_bricks', 'minecraft:mossy_stone_bricks', 6)
+  var sx = gx + 4, sz = gz + 7
   rrpgPlaceSign(level, server, sx, rrpgHeightAt(sx, sz) + 1, sz, 'minecraft:oak_sign[rotation=12]', '모험 대륙 관문', '우클릭 → 안전구역 마을')
-  rrpgReserve(gx, gz, 6)
+  rrpgReserve(gx, gz, 8)
 }
 
 // ── 작업: 연못 장식 (수련잎 · 사탕수수) ──────────────────────
@@ -2549,15 +2624,30 @@ function rrpgTaskPondDecor(level) {
 }
 
 // ── 작업: 구간 경계 관문 ─────────────────────────────────────
+function rrpgGateSpan(g) {
+  // 2026-12-27 도로 확장(+6칸) — 아치 기둥이 도로 가장자리 밖(여유 0.5칸 이상) 에 오는 가장 짧은 반폭을 찾는다
+  var base = 3
+  if (RRPG_W && RRPG_W.roadHalfWidthOf) base = Math.max(3, Math.ceil(RRPG_W.roadHalfWidthOf('main') + 0.6))
+  if (!RRPG_W || !RRPG_W.starterRoadDistance) return base
+  for (var s = base; s <= base + 6; s++) {
+    var ax = g.alongZ ? g.x - s : g.x, az = g.alongZ ? g.z : g.z - s
+    var bx = g.alongZ ? g.x + s : g.x, bz = g.alongZ ? g.z : g.z + s
+    if (RRPG_W.starterRoadDistance(ax, az) > 0.5 && RRPG_W.starterRoadDistance(bx, bz) > 0.5 &&
+        rrpgHeightAt(ax, az) >= 64 && rrpgHeightAt(bx, bz) >= 64) return s
+  }
+  return base
+}
 function rrpgTaskGate(level, server, idx) {
   var g = RRPG_W.STARTER.gates[idx]
   var st = RRPG_GATE_STYLES[idx]
   var baseY = rrpgGateBaseY(g.x, g.z, g.alongZ)
-  rrpgArchGate(level, g.x, g.z, g.alongZ, baseY, 4, st.pillar, st.beam, st.beamEdge)
+  // 2026-12-27 도로 확장 — 아치 기둥을 확장된 메인 도로 가장자리 밖으로 옮긴다 (기존 ±2 → ±6 이상)
+  var span = rrpgGateSpan(g)
+  rrpgArchGate(level, g.x, g.z, g.alongZ, baseY, 4, st.pillar, st.beam, st.beamEdge, span)
   var sg = rrpgGateSignPos(g)
   var sy = rrpgHeightAt(sg.x, sg.z) + 1
   rrpgPlaceSign(level, server, sg.x, sy, sg.z, 'minecraft:oak_sign[rotation=12]', g.title, g.sub)
-  rrpgReserve(g.x, g.z, 5)
+  rrpgReserve(g.x, g.z, span + 2)
 }
 
 // ── 작업: 길가 랜턴 (구간별 기둥·등 색) ─────────────────────
@@ -2588,7 +2678,9 @@ function rrpgTaskRoadLanterns(level) {
         var t = (nextAt - walked) / len
         var px = ax + vx * t, pz = az + vz * t
         var nx = -vz / len, nz = vx / len
-        var off = 3.1 * side
+        // 2026-12-27 도로 확장 — 랜턴을 확장된 도로 가장자리 밖 1.3블록 (반경 + 1.3) 에 세운다
+        var halfW = (typeof rd.half === 'number') ? rd.half : (rd.width + 3)
+        var off = (halfW + 1.3) * side
         side = -side
         var lx = Math.round(px + nx * off), lz = Math.round(pz + nz * off)
         nextAt += lanes[li].step
@@ -2618,27 +2710,27 @@ function rrpgTaskRoadLanterns(level) {
 }
 
 // ── 작업: 사냥터별 랜드마크 ───────────────────────────────────
-function rrpgPlaceFixedTree(level, kind, x, z, trunkH) {
+function rrpgPlaceFixedTree(level, kind, x, z, trunkH, lush) {
   if (!rrpgTreeSpotOk(x, z, 2.2)) return false
   var h = rrpgHeightAt(x, z)
   if (kind === 'cherry') rrpgTreeCherry(level, x, z, h, trunkH)
-  else if (kind === 'birch') rrpgTreeBirch(level, x, z, h, trunkH)
-  else if (kind === 'oak') rrpgTreeSmallOak(level, x, z, h, trunkH)
+  else if (kind === 'birch') rrpgTreeBirch(level, x, z, h, trunkH, lush)
+  else if (kind === 'oak') rrpgTreeSmallOak(level, x, z, h, trunkH, lush)
   else if (kind === 'spruce') rrpgTreeSpruce(level, x, z, h, trunkH)
   else if (kind === 'dead') rrpgTreeDead(level, x, z, h, trunkH)
   else return false
-  rrpgReserve(x, z, 3)
+  rrpgReserve(x, z, 3, 'small')
   return true
 }
 
-function rrpgPlaceBigTreeFixed(level, kind, x, z, trunkH) {
+function rrpgPlaceBigTreeFixed(level, kind, x, z, trunkH, lush) {
   if (!rrpgTreeSpotOk(x, z, 3) || !rrpgTreeSpotOk(x + 1, z, 3) || !rrpgTreeSpotOk(x, z + 1, 3) || !rrpgTreeSpotOk(x + 1, z + 1, 3)) return false
   var h = rrpgHeightAt(x, z)
   if (kind === 'dark') rrpgBigTree(level, x, z, h, trunkH, 'minecraft:dark_oak_log', 'minecraft:dark_oak_leaves')
-  else if (kind === 'birch') rrpgBigTree(level, x, z, h, trunkH, 'minecraft:birch_log', 'minecraft:birch_leaves')
+  else if (kind === 'birch') rrpgBigTree(level, x, z, h, trunkH, 'minecraft:birch_log', 'minecraft:birch_leaves', lush)
   else if (kind === 'spruce') rrpgBigSpruceTree(level, x, z, trunkH)
-  else rrpgTreeBigOak(level, x, z, h, trunkH)
-  rrpgReserve(x, z, 4.5)
+  else rrpgBigTree(level, x, z, h, trunkH, 'minecraft:oak_log', 'minecraft:oak_leaves', lush)
+  rrpgReserve(x, z, 4.5, 'big')
   return true
 }
 
@@ -2689,16 +2781,16 @@ function rrpgBigSpruceTree(level, x, z, trunkH) {
   rrpgPlaceId(level, x, topY + 2, z, 'minecraft:spruce_leaves')
 }
 
-function rrpgTryBigTreeKind(level, x, z, kind, trunkH) {
+function rrpgTryBigTreeKind(level, x, z, kind, trunkH, lush) {
   var ok = rrpgTreeSpotOk(x + 1, z, 2.2) && rrpgTreeSpotOk(x, z + 1, 2.2) && rrpgTreeSpotOk(x + 1, z + 1, 2.2)
   var h1 = rrpgHeightAt(x, z), h2 = rrpgHeightAt(x + 1, z), h3 = rrpgHeightAt(x, z + 1), h4 = rrpgHeightAt(x + 1, z + 1)
   if (!ok) return false
   var mx = Math.max(Math.max(h1, h2), Math.max(h3, h4)), mn = Math.min(Math.min(h1, h2), Math.min(h3, h4))
   if (mx - mn > 2) return false
   if (kind === 'dark') rrpgBigTree(level, x, z, h1, trunkH, 'minecraft:dark_oak_log', 'minecraft:dark_oak_leaves')
-  else if (kind === 'birch') rrpgBigTree(level, x, z, h1, trunkH, 'minecraft:birch_log', 'minecraft:birch_leaves')
+  else if (kind === 'birch') rrpgBigTree(level, x, z, h1, trunkH, 'minecraft:birch_log', 'minecraft:birch_leaves', lush)
   else if (kind === 'spruce') rrpgBigSpruceTree(level, x, z, trunkH)
-  else rrpgBigTree(level, x, z, h1, trunkH, 'minecraft:oak_log', 'minecraft:oak_leaves')
+  else rrpgBigTree(level, x, z, h1, trunkH, 'minecraft:oak_log', 'minecraft:oak_leaves', lush)
   return true
 }
 
@@ -2712,6 +2804,8 @@ function rrpgSwampVines(level, x, z, trunkH) {
   for (i = 0; i < offs.length; i++) {
     vx = x + offs[i][0]; vz = z + offs[i][1]
     if (rrpgHeightAt(vx, vz) < 64) continue
+    // 2026-12-27 도로 확장 — 도로 위로 늘어지는 덩굴은 벗긴다 (도로 침범 0)
+    if (RRPG_W && RRPG_W.starterRoadDistance && RRPG_W.starterRoadDistance(vx, vz) <= 1.0) continue
     len = 1 + Math.floor(rrpgHash2(vx * 5 + 3, vz * 7 - 1) * 3)
     for (k = 0; k < len; k++) {
       vy = topY - 3 - k
@@ -2878,20 +2972,24 @@ function rrpgTaskZone(level, idx) {
     var p2 = w.poiById('starter:forest')
     if (!p2) return
     px = p2.x; pz = p2.z
-    var b2 = [['birch', -16, -14, 5], ['birch', -4, 10, 5], ['birch', 10, -10, 4], ['birch', 16, 8, 5], ['birch', -10, 20, 4], ['oak', 22, -2, 4], ['oak', -20, 4, 4], ['birch', 2, -22, 5], ['oak', 24, -16, 5], ['birch', -26, -12, 5]]
-    for (i = 0; i < b2.length; i++) rrpgPlaceFixedTree(level, b2[i][0], px + b2[i][1], pz + b2[i][2], b2[i][3])
+    // 2026-12-27 — 도로 확장(+6칸)·숲 전용 간격 규칙에 맞춰 숲 POI 고정 나무 14그루를 다시 배치
+    //   (기둥 순수 간격 ≥8.5칸 · 도로 가장자리에서 9칸 이상 · 잎이 다른 구역으로 넘지 않게 여유 7)
+    var b2 = [['birch', -129, 156, 5], ['birch', -126, 146, 5], ['oak', -90, 183, 4], ['birch', -84, 164, 5], ['oak', -103, 139, 4], ['birch', -139, 153, 5], ['oak', -81, 177, 4], ['birch', -113, 135, 5], ['oak', -127, 199, 5], ['birch', -125, 136, 5]]
+    // 2구역 숲 고정 나무도 lush 수관 프로필 (잎 시작 +5칸 · 풍성하게)
+    for (i = 0; i < b2.length; i++) rrpgPlaceFixedTree(level, b2[i][0], b2[i][1], b2[i][2], b2[i][3], true)
     // 거대한 2×2 참나무·자작나무
-    rrpgPlaceBigTreeFixed(level, 'oak', px + 18, pz + 18, 6)
-    rrpgPlaceBigTreeFixed(level, 'oak', px - 24, pz - 18, 7)
-    rrpgPlaceBigTreeFixed(level, 'birch', px + 2, pz + 22, 7)
-    rrpgPlaceBigTreeFixed(level, 'birch', px - 18, pz + 8, 6)
+    rrpgPlaceBigTreeFixed(level, 'oak', -101, 179, 6, true)
+    rrpgPlaceBigTreeFixed(level, 'birch', -119, 153, 7, true)
+    rrpgPlaceBigTreeFixed(level, 'birch', -110, 147, 7, true)
+    rrpgPlaceBigTreeFixed(level, 'oak', -91, 172, 6, true)
+    // 2026-12-27 도로 확장으로 기존 반석(-98,160)·낙목(-108,192)이 도로 안에 들어가 옆 빈 자리로 옮김
     rrpgBoulder(level, px - 12, pz - 14, 'minecraft:mossy_cobblestone', 'minecraft:cobblestone', 'minecraft:moss_block')
-    rrpgBoulder(level, px + 14, pz - 8, 'minecraft:mossy_cobblestone', 'minecraft:cobblestone', 'minecraft:stone')
-    rrpgReserve(px - 12, pz - 14, 2.5); rrpgReserve(px + 14, pz - 8, 2.5)
+    rrpgBoulder(level, px + 22, pz - 6, 'minecraft:mossy_cobblestone', 'minecraft:cobblestone', 'minecraft:stone')
+    rrpgReserve(px - 12, pz - 14, 2.5); rrpgReserve(px + 22, pz - 6, 2.5)
     rrpgBuildZone2Ruin(level, px - 6, pz - 28, 1)
     rrpgReserve(px - 6, pz - 28, 4)
-    rrpgFallenLog(level, px + 4, pz + 24, 'x', 4)
-    rrpgReserve(px + 4, pz + 24, 3.5)
+    rrpgFallenLog(level, px - 6, pz + 40, 'x', 4)
+    rrpgReserve(px - 6, pz + 40, 3.5)
     var sh = lm.shelter || { x: -120, z: 186 }
     rrpgBuildForestShelter(level, sh.x, sh.z)
     var wk = lm.watchtower || { x: -92, z: 208 }
@@ -2976,7 +3074,7 @@ function rrpgTaskZone(level, idx) {
     rrpgPlaceFixedTree(level, 'dead', px + 26, pz - 12, 4)
     rrpgBoulder(level, px - 14, pz + 14, 'minecraft:mossy_cobblestone', 'minecraft:cobblestone', 'minecraft:mossy_stone_bricks')
     rrpgReserve(px - 14, pz + 14, 2.5)
-    var rs = lm.ruins || [{ x: 414, z: 128 }, { x: 448, z: 150 }]
+    var rs = lm.ruins || [{ x: 404, z: 134 }, { x: 448, z: 150 }]
     for (i = 0; i < rs.length; i++) {
       rrpgBuildSwampRuin(level, rs[i].x, rs[i].z, i % 2)
       rrpgReserve(rs[i].x, rs[i].z, 3.5)
@@ -3006,28 +3104,55 @@ function rrpgTaskZone(level, idx) {
 }
 
 // ── 산개 장식 (구역별 나무·바위·폐허) ─────────────────────────
-// 구역별 산개 최소 간격 — 숲·어두운 숲은 울창하게 좁히고, 초원은 탁 트이게 넓게 둔다
+// 구역별 산개 최소 간격 — 숲·어두운 숲은 울창하게 좁히고, 초원은 탁 트이게 넓게 둔다 (숲 2구역은 2026-12-27 전용 나무 배치 사용)
 var RRPG_SCATTER_SPACING = [0, 8, 5, 5.5, 6.5]
-// 구역 혼합 방지 여백 (블록) — 나무·바위 등 산개 장식은 중심+반경 6(2×2 거목 수관·늪지 버드나무까지 덮음),
-//   풀·꽃은 반경 2. 중심과 8방향이 모두 같은 구역이어야 심는다 (v10).
-var RRPG_SCATTER_ZONE_MARGIN = 6
+// 2026-12-27 도로 여유 — 도로 가장자리에서 나무 기둥·수관까지 침범 0건 (도로 폭 +6칸 확장분은 starterRoadDistance 가 이미 반영)
+//   · 나무 기둥 중심 기준 가장자리 여유 8.5블록: 숲 2구역 거목(2×2) 수관 최대 반경 7.5(중심 기준) + 1 (안전) → 잎이 도로 위로 넘어오지 않는다
+//   · 풀·꽃·버섯·호박 등 지표 식물은 가장자리에서 2.0블록 밖
+var RRPG_ROAD_TREE_CLEAR = 8.5
+var RRPG_ROAD_VERGE_CLEAR = 2.0
+// 구역 혼합 방지 여백 (블록) — 나무·바위 등 산개 장식은 중심+반경 7(숲 2구역 거목 수관 반경 7까지 덮음),
+//   풀·꽃은 반경 2. 중심과 8방향이 모두 같은 구역이어야 심는다 (v10 · 2026-12-27 6→7).
+var RRPG_SCATTER_ZONE_MARGIN = 7
 var RRPG_PLANT_ZONE_MARGIN = 2
-function rrpgScatterSpotFree(x, z, spots, zone) {
+// ── 2구역 숲 전용 나무 배치 (2026-12-27) ─────────────────────────
+//   · 곰 2배(히트박스 폭 1.4×2.0 = 2.8칸)가 여러 마리 나란히 지나다닐 수 있게 기둥 순수 간격 확보
+//     + 지터드 삼각 격자(포아송식)로 고른 밀도 — 기존 무작위 산개보다 빽빽하고 고르게.
+//   · 거리 기준 = 기둥 중심끼리 (1×1 기둥 중심 (x+0.5,z+0.5) · 2×2 거목 중심 (x+1,z+1))
+//       1×1–1×1 중심 8.0  · 1×1–2×2 중심 8.5  · 2×2–2×2 중심 9.0  → 기둥 순수 간격 ≥ 7.0칸
+//       (곰 2.8칸 두 마리 = 5.6칸이 여유 1.4칸으로 어디서든 동시 통과)
+//   · 2구역 안쪽(경계 여유 7 · 도로 여유 8.5) 실측 면적 127,000블록² 기준 밀도의 기하학적 한계로,
+//     간격을 8.5칸으로 올리면 최대 약 920그루(기존 1,156그루보다 감소) 밖에 불가능해
+//     "나무를 더 많이" 요구와 양립할 수 있는 7.0칸을 채택했다.
+var RRPG_Z2_GAP = 7.0
+var RRPG_Z2_TREE_TARGET = 1450     // 2구역 나무 목표 (2026-12-27 이전 실측 1,156그루 → 약 1.25배)
+var RRPG_Z2_BIG_TARGET = 300       // 그중 2×2 거목 목표 (이전 349)
+var RRPG_Z2_OTHER_TARGET = 320     // 바위·진달래·낙목·버섯 등 비나무 장식 목표
+var RRPG_Z2_BIG_PHASES = 2
+var RRPG_Z2_SMALL_PHASES = 8
+var RRPG_Z2_FILL_MAX = 160000
+var RRPG_Z2_OTHER_MAX = 15000
+var RRPG_Z2_CHECKS_PER_TICK = 500  // 한 틱에 검사할 후보 수 (버려지는 후보가 많아 자체 예산)
+function rrpgScatterSiteOk(x, z, zone, resMargin) {
   var w = RRPG_W
   if (rrpgInCampCell(x, z)) return false
   var dxv = x - RRPG_VILLAGE_X, dzv = z - RRPG_VILLAGE_Z
   if (dxv * dxv + dzv * dzv <= 46 * 46) return false
   var h = rrpgHeightAt(x, z)
   if (h < 64) return false
-  if (w.starterRoadDistance(x, z) <= 2.6) return false
+  if (w.starterRoadDistance(x, z) <= RRPG_ROAD_TREE_CLEAR) return false
   if (w.starterStreamDistance(x, z) <= 3.4) return false
   if (w.starterPondE(x, z) <= 1.32) return false
   var r = Math.sqrt(x * x + z * z)
   var sr = w.starterShapeRadius(x, z)
   if (sr - r < 7) return false
-  if (!rrpgReservedFree(x, z, 0.5)) return false
-  // 구역 경계 여백 — 수관·장식이 경계를 넘어 다른 구역으로 타지 않게 (초원·숲 혼합 방지)
+  if (!rrpgReservedFree(x, z, (typeof resMargin === 'number') ? resMargin : 0.5)) return false
+  // 구역 경계 여유 — 수관·장식이 경계를 넘어 다른 구역으로 타지 않게 (초원·숲 혼합 방지)
   if (w.starterZoneMarginOk && !w.starterZoneMarginOk(x, z, zone || 2, RRPG_SCATTER_ZONE_MARGIN)) return false
+  return true
+}
+function rrpgScatterSpotFree(x, z, spots, zone) {
+  if (!rrpgScatterSiteOk(x, z, zone)) return false
   var spacing = RRPG_SCATTER_SPACING[zone || 2] || 6.5
   for (var i = 0; i < spots.length; i++) {
     var dx = x - spots[i][0], dz = z - spots[i][1]
@@ -3036,13 +3161,13 @@ function rrpgScatterSpotFree(x, z, spots, zone) {
   return true
 }
 
-function rrpgTryBigTree(level, x, z, logId, leafId, trunkH) {
+function rrpgTryBigTree(level, x, z, logId, leafId, trunkH, lush) {
   var ok = rrpgTreeSpotOk(x + 1, z, 2.2) && rrpgTreeSpotOk(x, z + 1, 2.2) && rrpgTreeSpotOk(x + 1, z + 1, 2.2)
   var h1 = rrpgHeightAt(x, z), h2 = rrpgHeightAt(x + 1, z), h3 = rrpgHeightAt(x, z + 1), h4 = rrpgHeightAt(x + 1, z + 1)
   if (!ok) return false
   var mx = Math.max(Math.max(h1, h2), Math.max(h3, h4)), mn = Math.min(Math.min(h1, h2), Math.min(h3, h4))
   if (mx - mn > 2) return false
-  rrpgBigTree(level, x, z, h1, trunkH, logId, leafId)
+  rrpgBigTree(level, x, z, h1, trunkH, logId, leafId, lush)
   return true
 }
 
@@ -3056,8 +3181,8 @@ function rrpgTryGiantMushroom(level, x, z, kind) {
   return true
 }
 
-function rrpgPlaceScatterFeature(level, x, z, zone) {
-  var roll = rrpgRnd()
+function rrpgPlaceScatterFeature(level, x, z, zone, forcedRoll) {
+  var roll = (typeof forcedRoll === 'number') ? forcedRoll : rrpgRnd()
   var h = rrpgHeightAt(x, z)
   var w = RRPG_W
   var bn = w && w.starterBiomeAt ? w.starterBiomeAt(x, z) : 0
@@ -3079,27 +3204,27 @@ function rrpgPlaceScatterFeature(level, x, z, zone) {
     rrpgTreeSmallOak(level, x, z, h, 3 + Math.floor(rrpgRnd() * 2)); return
   }
   if (zone === 2) {
-    // 2구역 숲 — 훨씬 울창하게: 자작·참나무 + 2×2 대형 참나무·자작나무
+    // 2구역 숲 — 훨씬 울창하게: 자작·참나무 + 2×2 대형 참나무·자작나무 (2026-12-27 lush: 잎 시작 +5칸 · 풍성)
     if (bn === 1) {
-      if (roll < 0.36) { rrpgTreeBirch(level, x, z, h, 4 + Math.floor(rrpgRnd() * 2)); return }
-      if (roll < 0.54) { rrpgTreeSmallOak(level, x, z, h, 4 + Math.floor(rrpgRnd() * 2)); return }
-      if (roll < 0.72) { rrpgTryBigTreeKind(level, x, z, 'birch', 5 + Math.floor(rrpgRnd() * 2)); return }
-      if (roll < 0.82) { rrpgTryBigTreeKind(level, x, z, 'oak', 5 + Math.floor(rrpgRnd() * 2)); return }
+      if (roll < 0.36) { rrpgTreeBirch(level, x, z, h, 4 + Math.floor(rrpgRnd() * 2), true); return }
+      if (roll < 0.54) { rrpgTreeSmallOak(level, x, z, h, 4 + Math.floor(rrpgRnd() * 2), true); return }
+      if (roll < 0.72) { rrpgTryBigTreeKind(level, x, z, 'birch', 5 + Math.floor(rrpgRnd() * 2), true); return }
+      if (roll < 0.82) { rrpgTryBigTreeKind(level, x, z, 'oak', 5 + Math.floor(rrpgRnd() * 2), true); return }
       if (roll < 0.88) { rrpgAzaleaCluster(level, x, z); return }
       if (roll < 0.93) { rrpgBoulder(level, x, z, 'minecraft:mossy_cobblestone', 'minecraft:cobblestone', 'minecraft:stone'); return }
       if (roll < 0.97) { rrpgFallenLog(level, x, z, rrpgRnd() < 0.5 ? 'x' : 'z', 3 + Math.floor(rrpgRnd() * 2)); return }
-      rrpgTreeBirch(level, x, z, h, 4); return
+      rrpgTreeBirch(level, x, z, h, 4, true); return
     }
-    if (roll < 0.30) { rrpgTreeSmallOak(level, x, z, h, 4 + Math.floor(rrpgRnd() * 2)); return }
-    if (roll < 0.48) { rrpgTreeBirch(level, x, z, h, 4 + Math.floor(rrpgRnd() * 2)); return }
-    if (roll < 0.66) { rrpgTryBigTreeKind(level, x, z, 'oak', 5 + Math.floor(rrpgRnd() * 2)); return }
-    if (roll < 0.74) { rrpgTryBigTreeKind(level, x, z, 'birch', 5 + Math.floor(rrpgRnd() * 2)); return }
-    if (roll < 0.80) { rrpgTreeSmallOak(level, x, z, h, 4); return }
+    if (roll < 0.30) { rrpgTreeSmallOak(level, x, z, h, 4 + Math.floor(rrpgRnd() * 2), true); return }
+    if (roll < 0.48) { rrpgTreeBirch(level, x, z, h, 4 + Math.floor(rrpgRnd() * 2), true); return }
+    if (roll < 0.66) { rrpgTryBigTreeKind(level, x, z, 'oak', 5 + Math.floor(rrpgRnd() * 2), true); return }
+    if (roll < 0.74) { rrpgTryBigTreeKind(level, x, z, 'birch', 5 + Math.floor(rrpgRnd() * 2), true); return }
+    if (roll < 0.80) { rrpgTreeSmallOak(level, x, z, h, 4, true); return }
     if (roll < 0.87) { rrpgAzaleaCluster(level, x, z); return }
     if (roll < 0.92) { rrpgBoulder(level, x, z, 'minecraft:mossy_cobblestone', 'minecraft:cobblestone', 'minecraft:stone'); return }
     if (roll < 0.96) { rrpgFallenLog(level, x, z, rrpgRnd() < 0.5 ? 'x' : 'z', 3 + Math.floor(rrpgRnd() * 2)); return }
     if (roll < 0.98) { rrpgMushroomCluster(level, x, z); return }
-    rrpgTreeSmallOak(level, x, z, h, 4); return
+    rrpgTreeSmallOak(level, x, z, h, 4, true); return
   }
   if (zone === 3) {
     // 3구역 어두운 숲 — 울창한 침엽수림: 가문비 + 2×2 짙은 참나무·가문비 거목 + 고목
@@ -3200,6 +3325,153 @@ function rrpgDecorSpotClear(level, x, z) {
   return true
 }
 
+// ── 2구역 숲 전용 배치 — 지터드 삼각 격자 + 랜덤 채움 (2026-12-27) ──
+//   · 후보: 삼각 격자(행 간격 L·0.866 · 홀수 행 L/2 엇갈림) + 지터, 순서 섮기
+//   · 구분: big(2×2 거목, 중심 (x+1,z+1)) / small(1×1, 중심 (x+0.5,z+0.5)) / o(비나무 장식)
+//   · 거리 검사: 세로좌표 해시(16블록 칸)로 이웃 9칸만 본다 — O(1)
+function rrpgZ2GridAdd(g, cx, cz, kind) {
+  var key = Math.floor(cx / 16) + ',' + Math.floor(cz / 16)
+  if (!g[key]) g[key] = []
+  g[key].push([cx, cz, kind])
+}
+function rrpgZ2PairOk(grid, cx, cz, kind) {
+  var gx = Math.floor(cx / 16), gz = Math.floor(cz / 16)
+  var dSS = RRPG_Z2_GAP + 1.0, dSB = RRPG_Z2_GAP + 1.5, dBB = RRPG_Z2_GAP + 2.0
+  for (var ix = gx - 1; ix <= gx + 1; ix++) {
+    for (var iz = gz - 1; iz <= gz + 1; iz++) {
+      var arr = grid[ix + ',' + iz]
+      if (!arr) continue
+      for (var k = 0; k < arr.length; k++) {
+        var oc = arr[k][2]
+        var req
+        if (kind === 'o' || oc === 'o') req = 4.0
+        else if (kind === 'big' && oc === 'big') req = dBB
+        else if (kind === 'big' || oc === 'big') req = dSB
+        else req = dSS
+        var dx = cx - arr[k][0], dz = cz - arr[k][1]
+        if (dx * dx + dz * dz < req * req) return false
+      }
+    }
+  }
+  return true
+}
+function rrpgZ2Lattice(box, L, jitter, phase) {
+  var cand = []
+  var rowH = L * 0.8660254
+  var offx = phase * 1.37, offz = phase * 0.91
+  var r = 0
+  for (var zc = box[2] - 10 + offz; zc <= box[3] + 10; zc += rowH, r++) {
+    var off = ((r + phase) % 2) * L * 0.5
+    for (var xc = box[0] - 10 + offx + off; xc <= box[1] + 10; xc += L) {
+      cand.push([Math.round(xc + (rrpgRnd() - 0.5) * 2 * jitter), Math.round(zc + (rrpgRnd() - 0.5) * 2 * jitter)])
+    }
+  }
+  for (var i = cand.length - 1; i > 0; i--) {
+    var j = Math.floor(rrpgRnd() * (i + 1))
+    var t = cand[i]; cand[i] = cand[j]; cand[j] = t
+  }
+  return cand
+}
+function rrpgJobScatterForest(job, deadline, startPlaced) {
+  var w = RRPG_W
+  var level = job.level
+  var box = RRPG_ZONE_BOX[2] || [-320, 180, -80, 470]
+  var z2 = job.z2s
+  if (!z2) {
+    z2 = job.z2s = {
+      stage: 'big', phase: 0, ci: 0, cand: null, trees: 0, bigs: 0, smalls: 0, others: 0,
+      fills: 0, otherTries: 0, grid: {}, latTrees: 0
+    }
+    // 고정 랜드마크 나무(구역 작업이 미리 심은 나무)도 간격 검사 그리드에 올라간다 — 산개 나무가 붙여 심지 않게
+    for (var ri = 0; ri < RRPG_RESERVED.length; ri++) {
+      var re = RRPG_RESERVED[ri]
+      if (re.k === 'small') rrpgZ2GridAdd(z2.grid, re.x + 0.5, re.z + 0.5, 'small')
+      else if (re.k === 'big') rrpgZ2GridAdd(z2.grid, re.x + 1, re.z + 1, 'big')
+    }
+    console.info('[RRPG] 숲(2구역) 전용 나무 배치 시작 — 나무 목표 ' + RRPG_Z2_TREE_TARGET + '그루(거목 ' + RRPG_Z2_BIG_TARGET + ') · 기둥 순수 간격 ≥ ' + RRPG_Z2_GAP + '칸')
+  }
+  var checks = 0
+  var bigL = RRPG_Z2_GAP + 2.0, smallL = RRPG_Z2_GAP + 1.0
+  while (true) {
+    if (checks >= RRPG_Z2_CHECKS_PER_TICK) return false
+    if (Date.now() >= deadline || (RRPG_PLACED_COUNT - startPlaced) >= RRPG_MAX_OPS_PER_TICK) return false
+    if (z2.stage === 'big') {
+      if (z2.bigs >= RRPG_Z2_BIG_TARGET || z2.phase >= RRPG_Z2_BIG_PHASES) { z2.stage = 'small'; z2.phase = 0; z2.cand = null; z2.ci = 0; continue }
+      if (!z2.cand) { z2.cand = rrpgZ2Lattice(box, bigL, 0.4, z2.phase); z2.ci = 0 }
+      if (z2.ci >= z2.cand.length) { z2.phase++; z2.cand = null; continue }
+      var bp = z2.cand[z2.ci++]; checks++
+      var bx = bp[0], bz = bp[1]
+      if (w.starterZoneOf(bx, bz) !== 2) continue
+      if (!rrpgScatterSiteOk(bx, bz, 2)) continue
+      if (!rrpgZ2PairOk(z2.grid, bx + 1, bz + 1, 'big')) continue
+      var bbn = w.starterBiomeAt ? w.starterBiomeAt(bx, bz) : 0
+      // 자작나무 숲 포인트(biome 1)는 자작나무 거목이 흔하고, 일반 숲은 참나무 거목이 흔하다
+      var bBirchP = (bbn === 1) ? 0.64 : 0.31
+      var bKind = (rrpgRnd() < bBirchP) ? 'birch' : 'oak'
+      var bTrunk = 5 + Math.floor(rrpgRnd() * 2)
+      if (!rrpgTryBigTreeKind(level, bx, bz, bKind, bTrunk, true)) continue
+      rrpgZ2GridAdd(z2.grid, bx + 1, bz + 1, 'big')
+      z2.trees++; z2.bigs++; job.scatter.placed++
+      continue
+    }
+    if (z2.stage === 'small') {
+      if (z2.trees >= RRPG_Z2_TREE_TARGET || z2.phase >= RRPG_Z2_SMALL_PHASES) { z2.latTrees = z2.trees; z2.stage = 'fill'; z2.cand = null; z2.phase = 0; z2.ci = 0; continue }
+      if (!z2.cand) { z2.cand = rrpgZ2Lattice(box, smallL, 0.3, z2.phase); z2.ci = 0 }
+      if (z2.ci >= z2.cand.length) { z2.phase++; z2.cand = null; continue }
+      var sp = z2.cand[z2.ci++]; checks++
+      var sx = sp[0], sz = sp[1]
+      if (w.starterZoneOf(sx, sz) !== 2) continue
+      if (!rrpgScatterSiteOk(sx, sz, 2)) continue
+      if (!rrpgZ2PairOk(z2.grid, sx + 0.5, sz + 0.5, 'small')) continue
+      var sbn = w.starterBiomeAt ? w.starterBiomeAt(sx, sz) : 0
+      var sBirchP = (sbn === 1) ? 0.68 : 0.32
+      var sTrunk = 4 + Math.floor(rrpgRnd() * 2)
+      var sh = rrpgHeightAt(sx, sz)
+      if (rrpgRnd() < sBirchP) rrpgTreeBirch(level, sx, sz, sh, sTrunk, true)
+      else rrpgTreeSmallOak(level, sx, sz, sh, sTrunk, true)
+      rrpgZ2GridAdd(z2.grid, sx + 0.5, sz + 0.5, 'small')
+      z2.trees++; z2.smalls++; job.scatter.placed++
+      continue
+    }
+    if (z2.stage === 'fill') {
+      if (z2.trees >= RRPG_Z2_TREE_TARGET || z2.fills >= RRPG_Z2_FILL_MAX) { z2.stage = 'other'; z2.otherTries = 0; continue }
+      var fpt = rrpgZoneSample(2)
+      var fx = fpt[0], fz = fpt[1]; z2.fills++; checks++
+      if (w.starterZoneOf(fx, fz) !== 2) continue
+      if (!rrpgScatterSiteOk(fx, fz, 2)) continue
+      if (!rrpgZ2PairOk(z2.grid, fx + 0.5, fz + 0.5, 'small')) continue
+      var fbn = w.starterBiomeAt ? w.starterBiomeAt(fx, fz) : 0
+      var fBirchP = (fbn === 1) ? 0.68 : 0.32
+      var fTrunk = 4 + Math.floor(rrpgRnd() * 2)
+      var fh = rrpgHeightAt(fx, fz)
+      if (rrpgRnd() < fBirchP) rrpgTreeBirch(level, fx, fz, fh, fTrunk, true)
+      else rrpgTreeSmallOak(level, fx, fz, fh, fTrunk, true)
+      rrpgZ2GridAdd(z2.grid, fx + 0.5, fz + 0.5, 'small')
+      z2.trees++; z2.smalls++; job.scatter.placed++
+      continue
+    }
+    if (z2.stage === 'other') {
+      if (z2.others >= RRPG_Z2_OTHER_TARGET || z2.otherTries >= RRPG_Z2_OTHER_MAX) {
+        console.info('[RRPG] 숲(2구역) 전용 배치 완료 — 나무 ' + z2.trees + '그루 (2×2 거목 ' + z2.bigs + ' · 일반 ' + z2.smalls + ' · 격자 ' + z2.latTrees + ' + 채움 ' + (z2.trees - z2.latTrees) + ') · 비나무 장식 ' + z2.others + ' · 채움 시도 ' + z2.fills)
+        return true
+      }
+      var opt = rrpgZoneSample(2)
+      var ox = opt[0], oz = opt[1]; z2.otherTries++; checks++
+      if (w.starterZoneOf(ox, oz) !== 2) continue
+      if (!rrpgScatterSiteOk(ox, oz, 2)) continue
+      if (!rrpgZ2PairOk(z2.grid, ox + 0.5, oz + 0.5, 'o')) continue
+      var obn = w.starterBiomeAt ? w.starterBiomeAt(ox, oz) : 0
+      // 기존 2구역 분포의 비나무 구간(진달래·바위·낙목·버섯)에서 뽑아 그대로 배치
+      var oroll = (obn === 1) ? (0.82 + rrpgRnd() * 0.149) : (0.80 + rrpgRnd() * 0.179)
+      try { rrpgPlaceScatterFeature(level, ox, oz, 2, oroll) } catch (eO) { console.error('[RRPG] 숲 장식 오류: ' + eO) }
+      rrpgZ2GridAdd(z2.grid, ox + 0.5, oz + 0.5, 'o')
+      z2.others++; job.scatter.placed++
+      continue
+    }
+    return true
+  }
+}
+
 function rrpgJobScatter(job, deadline, startPlaced) {
   if (!job.scatter) {
     job.scatter = { zone: 1, placed: 0, attempts: 0, spots: [], targets: RRPG_SCATTER_TARGETS }
@@ -3208,6 +3480,15 @@ function rrpgJobScatter(job, deadline, startPlaced) {
   var w = RRPG_W
   var starter = rrpgStarterIsland()
   while (sc.zone <= 4) {
+    // 2구역 숲 — 신규 건설은 전용 지터드 격자 배치 (기존 섬 보강 decorTopUp 은 예전 무작위 방식 유지)
+    if (sc.zone === 2 && !job.decorTopUp) {
+      if (!rrpgJobScatterForest(job, deadline, startPlaced)) return false
+      sc.zone++
+      sc.placed = 0
+      sc.attempts = 0
+      sc.spots = []
+      continue
+    }
     var target = sc.targets[sc.zone]
     if (sc.placed >= target || sc.attempts >= target * 45) {
       sc.zone++
@@ -3289,6 +3570,8 @@ function rrpgJobPlants(job, deadline, startPlaced) {
 function rrpgBuildChecks() {
   var checks = []
   function add(x, y, z, id) { checks.push({ x: x, y: y, z: z, id: id }) }
+  function addAny(x, y, z, ids) { checks.push({ x: x, y: y, z: z, any: ids, id: ids[0] }) }
+  function addRoad(x, z) { add(x, rrpgHeightAt(x, z), z, rrpgSurfaceId(x, z, rrpgHeightAt(x, z))) }
   var vx = RRPG_VILLAGE_X, vz = RRPG_VILLAGE_Z
   var i
   var lm = RRPG_W.STARTER.landmarks || {}
@@ -3367,16 +3650,17 @@ function rrpgBuildChecks() {
   add(vx - 32, 66, vz + 35, 'minecraft:mossy_cobblestone')
   add(vx, 63, vz + 52, 'minecraft:sand')
   add(vx, 64, vz + 52, 'minecraft:air')
-  // 모험 대륙 도착 관문 (옛 광장 자리 -382,330)
+  // 모험 대륙 도착 관문 (옛 광장 자리 -382,330) — 2026-12-27 도로 확장(+6칸)으로 아치 기둥 ±6 · 마당 10×11
   var ag = RRPG_SAFE_ISLAND.gate
   if (ag) {
     var agBase = rrpgGateBaseY(ag.x, ag.z, false)
     add(ag.x, rrpgHeightAt(ag.x, ag.z), ag.z, 'minecraft:stone_bricks')
     add(ag.x + 2, rrpgHeightAt(ag.x + 2, ag.z + 2), ag.z + 2, 'minecraft:polished_andesite')
-    add(ag.x, agBase + 1, ag.z + 2, 'minecraft:chiseled_stone_bricks')
+    add(ag.x, agBase + 1, ag.z + 6, 'minecraft:chiseled_stone_bricks')
+    add(ag.x, agBase + 1, ag.z - 6, 'minecraft:chiseled_stone_bricks')
     add(ag.x, agBase + 5, ag.z, 'minecraft:stone_bricks')
     add(ag.x, agBase + 4, ag.z, 'minecraft:lantern')
-    add(ag.x + 3, rrpgHeightAt(ag.x + 3, ag.z + 3) + 1, ag.z + 3, 'minecraft:oak_sign')
+    add(ag.x + 4, rrpgHeightAt(ag.x + 4, ag.z + 7) + 1, ag.z + 7, 'minecraft:oak_sign')
   }
   // 연못1 물 (분지 62 → 물 63) · 강줄기 물
   add(-217, 63, 203, 'minecraft:water')
@@ -3397,46 +3681,55 @@ function rrpgBuildChecks() {
   add(-250, rrpgHeightAt(-250, 190), 190, 'minecraft:moss_block')
   add(-230, rrpgHeightAt(-230, 260), 260, 'minecraft:moss_block')
   add(-200, rrpgHeightAt(-200, 360), 360, 'minecraft:moss_block')
-  // 도로 — 메인 길 (구간별 표본)
-  add(-140, rrpgHeightAt(-140, 172), 172, 'minecraft:dirt_path')
-  add(-170, rrpgHeightAt(-170, 186), 186, 'minecraft:dirt_path')
-  add(-28, rrpgHeightAt(-28, 30), 30, 'minecraft:dirt_path')
-  add(-170, rrpgHeightAt(-170, -150), -150, 'minecraft:dirt_path')
-  add(292, rrpgHeightAt(292, -168), -168, 'minecraft:dirt_path')
-  add(348, rrpgHeightAt(348, -60), -60, 'minecraft:dirt_path')
+  // 도로 — 메인 길 (구간별 표본) · 2026-12-27 포석 도로(구역별 통일 톤) — 기대값은 rrpgSurfaceId 로 계산
+  addRoad(-140, 172)
+  addRoad(-170, 186)
+  addRoad(-28, 30)
+  addRoad(-170, -150)
+  addRoad(292, -168)
+  addRoad(348, -60)
   // 도로 — 구역 곳곳 갈래길·순환길·해안길 표본 (초원·숲·어두운 숲·늪지)
-  add(-424, rrpgHeightAt(-424, 268), 268, 'minecraft:dirt_path')
-  add(-172, rrpgHeightAt(-172, 134), 134, 'minecraft:dirt_path')
-  add(56, rrpgHeightAt(56, 264), 264, 'minecraft:dirt_path')
-  add(-330, rrpgHeightAt(-330, -192), -192, 'minecraft:dirt_path')
-  add(-264, rrpgHeightAt(-264, -356), -356, 'minecraft:dirt_path')
-  add(200, rrpgHeightAt(200, -86), -86, 'minecraft:dirt_path')
-  add(447, rrpgHeightAt(447, 28), 28, 'minecraft:dirt_path')
-  add(522, rrpgHeightAt(522, -38), -38, 'minecraft:dirt_path')
-  add(410, rrpgHeightAt(410, 208), 208, 'minecraft:dirt_path')
+  addRoad(-424, 268)
+  addRoad(-172, 134)
+  addRoad(56, 264)
+  addRoad(-330, -192)
+  addRoad(-264, -356)
+  addRoad(200, -86)
+  addRoad(447, 28)
+  addRoad(522, -38)
+  addRoad(410, 208)
+  // 도로 — 2구역 숲 → 4구역 늪지 연결길(forestSwamp) 표본
+  addRoad(170, 165)
+  addRoad(234, 167)
+  addRoad(298, 140)
   // 구역 대표 사냥터 POI 4곳 — 길 위 (초원·숲·어두운 숲·늪지)
-  add(-305, rrpgHeightAt(-305, 292), 292, 'minecraft:dirt_path')
-  add(-112, rrpgHeightAt(-112, 168), 168, 'minecraft:dirt_path')
-  add(-205, rrpgHeightAt(-205, -190), -190, 'minecraft:dirt_path')
-  add(350, rrpgHeightAt(350, 0), 0, 'minecraft:dirt_path')
-  // 나무 다리 — 모든 도로의 물 건너는 구간 (판자 데크)
-  add(-217, 64, 203, 'minecraft:oak_planks')
-  add(-216, 64, 203, 'minecraft:spruce_planks')
-  add(-77, 64, 136, 'minecraft:spruce_planks')
-  add(-76, 64, 136, 'minecraft:oak_planks')
-  add(31, 64, 326, 'minecraft:spruce_planks')
-  add(33, 64, 327, 'minecraft:oak_planks')
-  add(44, 64, 381, 'minecraft:spruce_planks')
-  add(236, 64, -112, 'minecraft:oak_planks')
-  // 구간 경계 관문 3곳
+  addRoad(-305, 292)
+  addRoad(-112, 168)
+  addRoad(-205, -190)
+  addRoad(350, 0)
+  // 나무 다리 — 모든 도로의 물 건너는 구간 (2026-12-27 상판 = 도로 프로필 높이 · 내부 spruce_planks · 가장자리 oak_planks)
+  addAny(-217, rrpgRoadDeckY(-217, 203), 203, ['minecraft:spruce_planks', 'minecraft:oak_planks'])
+  addAny(-216, rrpgRoadDeckY(-216, 203), 203, ['minecraft:spruce_planks', 'minecraft:oak_planks'])
+  addAny(-77, rrpgRoadDeckY(-77, 136), 136, ['minecraft:spruce_planks', 'minecraft:oak_planks'])
+  addAny(-76, rrpgRoadDeckY(-76, 136), 136, ['minecraft:spruce_planks', 'minecraft:oak_planks'])
+  addAny(31, rrpgRoadDeckY(31, 326), 326, ['minecraft:spruce_planks', 'minecraft:oak_planks'])
+  addAny(33, rrpgRoadDeckY(33, 327), 327, ['minecraft:spruce_planks', 'minecraft:oak_planks'])
+  addAny(44, rrpgRoadDeckY(44, 381), 381, ['minecraft:spruce_planks', 'minecraft:oak_planks'])
+  addAny(236, rrpgRoadDeckY(236, -112), -112, ['minecraft:spruce_planks', 'minecraft:oak_planks'])
+  // 구간 경계 관문 3곳 — 2026-12-27 아치 기둥이 확장된 메인 도로 가장자리 밖으로 (기존 ±2 → ±6)
   var gs = RRPG_W.STARTER.gates
   for (i = 0; i < gs.length; i++) {
     var g = gs[i]
     var style = RRPG_GATE_STYLES[i]
     var bY = rrpgGateBaseY(g.x, g.z, g.alongZ)
-    add(g.x, bY + 1, g.z - 2, style.pillar[0])
-    add(g.x, bY + 1, g.z + 2, style.pillar[0])
-    add(g.x, bY + 5, g.z + 3, style.beamEdge)
+    var gateSpan = rrpgGateSpan(g)
+    var gp1x = g.alongZ ? g.x - gateSpan : g.x, gp1z = g.alongZ ? g.z : g.z - gateSpan
+    var gp2x = g.alongZ ? g.x + gateSpan : g.x, gp2z = g.alongZ ? g.z : g.z + gateSpan
+    var ge1x = g.alongZ ? g.x - gateSpan - 1 : g.x, ge1z = g.alongZ ? g.z : g.z - gateSpan - 1
+    var ge2x = g.alongZ ? g.x + gateSpan + 1 : g.x, ge2z = g.alongZ ? g.z : g.z + gateSpan + 1
+    add(gp1x, bY + 1, gp1z, style.pillar[0])
+    add(gp2x, bY + 1, gp2z, style.pillar[0])
+    add(ge2x, bY + 5, ge2z, style.beamEdge)
     add(g.x, bY + 5, g.z, style.beam)
     add(g.x, bY + 4, g.z, 'minecraft:lantern')
     var sg = rrpgGateSignPos(g)
@@ -3471,7 +3764,7 @@ function rrpgBuildChecks() {
   add(dr.x, drb + 7, dr.z, 'minecraft:chiseled_stone_bricks')
   add(dr.x, drb + 8, dr.z, 'minecraft:lantern')
   // 늪지(4구역) 고대 폐허 탑 2곳 (속 채운 심층암 탑)
-  var rs = lm.ruins || [{ x: 414, z: 128 }, { x: 448, z: 150 }]
+  var rs = lm.ruins || [{ x: 404, z: 134 }, { x: 448, z: 150 }]
   for (i = 0; i < rs.length; i++) {
     var rb = rrpgFootprintBaseY(rs[i].x, rs[i].z, 1)
     add(rs[i].x, rb + 7 + (i % 2), rs[i].z, 'minecraft:soul_lantern')
@@ -3499,9 +3792,10 @@ function rrpgVerifyBuild(level) {
   for (var i = 0; i < checks.length; i++) {
     var c = checks[i]
     var id = rrpgBlockIdAt(level, c.x, c.y, c.z)
-    if (id !== c.id) {
+    var ok = c.any ? (c.any.indexOf(id) >= 0) : (id === c.id)
+    if (!ok) {
       failCount++
-      if (failCount <= 8) console.error('[RRPG] 생성 확인 실패: (' + c.x + ',' + c.y + ',' + c.z + ') 기대=' + c.id + ' 실제=' + id)
+      if (failCount <= 8) console.error('[RRPG] 생성 확인 실패: (' + c.x + ',' + c.y + ',' + c.z + ') 기대=' + (c.any ? c.any.join('|') : c.id) + ' 실제=' + id)
     }
   }
   if (failCount > 8) console.error('[RRPG] 생성 확인 실패가 더 있음 — 총 ' + failCount + '곳 / ' + checks.length + '곳')
