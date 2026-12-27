@@ -51,6 +51,15 @@ public final class RaksFx {
     //   ※ 전부 시각 전용 — 실제 월드 블록은 절대 부수지 않는다. 바닐라 파티클 0.
     public static final int SHAPE_SLAM_TRAIL = 13;  // 내려찍기 궤적 리본 (r = 반폭 · inner = 낙하 높이 · dirRad = 보스 yaw · kind = 스타일)
     public static final int IMPACT_SLAM = 14;       // 내려찍기 착탄 (r = 반폭 · kind = 스타일 · aux = 파편 시드)
+
+    // ── 2026-12-28 공허의 꽃(Void Blossom) 전용 고대비 예고 + 굵은 수직 빔 ──
+    //   레퍼런스 영상 스타일: 2중 사각/원형 테두리(고정 황금) + 안쪽 게이지가 가운데→바깥으로 차오르며
+    //   노랑/흰색 → 주황 → 빨강 으로 변한다. 발동 순간에는 하늘→바닥 굵은 수직 빔(보라 광휘 + 황금 + 백열 코어).
+    public static final int SHAPE_VB_SQUARE = 15;   // 정사각 타일 예고 (r = 반폭 · kind 0 = 광역 / 1 = 조준)
+    public static final int SHAPE_VB_CIRCLE = 16;   // 원형 예고 (r = 반지름 · kind 0)
+    public static final int SHAPE_VB_BEAM = 17;     // 굵은 수직 빛기둥 (r = 반폭 · inner = 높이)
+    public static final int SHAPE_VB_LINE = 18;     // 직선 밴드 예고 (r = 반폭 · inner = 길이 · w = 예비 · dirRad = 방향)
+    public static final int SHAPE_VB_IMPACT = 19;   // 착탄 충격파 (r = 반지름 · kind 0 = 원 / 1 = 사각)
     public static final int SLAM_SPORE = 0;         // 균사체 포자 군주 — 독빛 청록/진홍 보라 대검 궤적
     public static final int SLAM_DRAGON = 1;        // 삼두 흑요석 드래곤 — 딥 퍼플/청백 양 날개 궤적
 
@@ -377,6 +386,87 @@ public final class RaksFx {
 
     /** 조준 고정 — 착탄 0.7초 전에 타일이 멈춘 순간을 표시(황금 링 맥박). */
     public static void lockVolley(String key) {
+        if (key == null) return;
+        Fx f = KEYED.get(key);
+        if (f != null) f.locked = true;
+    }
+
+    // ── 2026-12-28 공허의 꽃(Void Blossom) 전용 고대비 예고 · 굵은 빔 ─────
+    private static void addVb(int shape, double x, double y, double z, double r, double inner, double w,
+                              double dirRad, double durMs, double delayMs, double kind) {
+        long now = System.nanoTime();
+        long delay = (long) (clampD(delayMs, 0.0, 10000.0, 0.0) * 1_000_000.0);
+        long dur = (long) (clampD(durMs, 60.0, 8000.0, 1500.0) * 1_000_000.0);
+        int k = (int) Math.floor(clampD(kind, 0.0, 4.0, 0.0));
+        Fx f = new Fx(shape, currentDim, x, y, z, r, inner, w, 0.0, dirRad, now + delay, dur, 0xFFFFFF,
+                0, 0, 0, 1, 0, 0, k, 0.0);
+        EFFECTS.add(f);
+        trimEffects();
+    }
+
+    /** 공허의 꽃 정사각 타일 예고 — 블록 격자에 스냅 · 황금 2중 프레임 + 가운데→바깥 위험도 게이지(노랑→주황→빨강). */
+    public static void vbSquare(double x, double y, double z, double half, double durMs, double delayMs, double kind) {
+        double hs = clampD(half, 0.5, 24.0, 2.0);
+        double gx = Math.round(x - hs) + hs;
+        double gz = Math.round(z - hs) + hs;
+        addVb(SHAPE_VB_SQUARE, gx, y, gz, hs, 0.0, 0.0, 0.0, durMs, delayMs, kind);
+    }
+
+    /** 추적형 정사각 타일 예고 — 같은 key 로 다시 부르면 위치만 갱신하고 진행도는 유지한다. */
+    public static void vbSquareKeyed(String key, double x, double y, double z, double half,
+                                     double durMs, double delayMs, double kind) {
+        long now = System.nanoTime();
+        String k = key == null ? "" : key;
+        double hs = clampD(half, 0.5, 24.0, 2.0);
+        double gx = Math.round(x - hs) + hs;
+        double gz = Math.round(z - hs) + hs;
+        Fx ex = k.isEmpty() ? null : KEYED.get(k);
+        if (ex != null && !ex.expired(now)) {
+            ex.x = gx;
+            ex.z = gz;
+            return;
+        }
+        long delay = (long) (clampD(delayMs, 0.0, 10000.0, 0.0) * 1_000_000.0);
+        long dur = (long) (clampD(durMs, 60.0, 8000.0, 1500.0) * 1_000_000.0);
+        int kd = (int) Math.floor(clampD(kind, 0.0, 4.0, 0.0));
+        Fx f = new Fx(SHAPE_VB_SQUARE, currentDim, gx, y, gz, hs, 0.0, 0.0, 0.0, 0.0,
+                now + delay, dur, 0xFFFFFF, 0, 0, 0, 1, 0, 0, kd, 0.0);
+        f.key = k;
+        EFFECTS.add(f);
+        if (!k.isEmpty()) KEYED.put(k, f);
+        trimEffects();
+    }
+
+    /** 공허의 꽃 원형 예고 — 황금 2중 원 + 가운데→바깥 위험도 게이지(노랑→주황→빨강). */
+    public static void vbCircle(double x, double y, double z, double radius, double durMs, double delayMs, double kind) {
+        double r = clampD(radius, 0.5, 32.0, 3.0);
+        addVb(SHAPE_VB_CIRCLE, x, y, z, r, 0.0, 0.0, 0.0, durMs, delayMs, kind);
+    }
+
+    /** 공허의 꽃 직선 밴드 예고 — 중심 기준 길이 2*length · 폭 2*halfWidth · 방향 dirRad. */
+    public static void vbLine(double x, double y, double z, double halfWidth, double length, double dirRad,
+                              double durMs, double delayMs) {
+        double hw = clampD(halfWidth, 0.4, 12.0, 1.4);
+        double hl = clampD(length, 1.0, 40.0, 8.0);
+        addVb(SHAPE_VB_LINE, x, y, z, hw, hl, 0.0, dirRad, durMs, delayMs, 0.0);
+    }
+
+    /** 공허의 꽃 굵은 수직 빛기둥 — 하늘 → 바닥. r = 반폭(블록) · inner = 높이. */
+    public static void vbBeam(double x, double y, double z, double halfWidth, double height,
+                              double durMs, double delayMs) {
+        double hw = clampD(halfWidth, 0.35, 4.0, 1.3);
+        double h = clampD(height, 12.0, 64.0, 30.0);
+        addVb(SHAPE_VB_BEAM, x, y, z, hw, h, 0.0, 0.0, clampD(durMs, 180.0, 1500.0, 520.0), delayMs, 0.0);
+    }
+
+    /** 공허의 꽃 착탄 충격파 — kind 0 = 원형 확산 / 1 = 사각 확산. */
+    public static void vbImpact(double x, double y, double z, double radius, double durMs, double delayMs, double kind) {
+        double r = clampD(radius, 0.5, 28.0, 3.0);
+        addVb(SHAPE_VB_IMPACT, x, y, z, r, 0.0, 0.0, 0.0, clampD(durMs, 180.0, 1600.0, 520.0), delayMs, kind);
+    }
+
+    /** 공허의 꽃 추적 타일 고정 — 고정 순간부터 게이지 맥박. */
+    public static void lockVb(String key) {
         if (key == null) return;
         Fx f = KEYED.get(key);
         if (f != null) f.locked = true;

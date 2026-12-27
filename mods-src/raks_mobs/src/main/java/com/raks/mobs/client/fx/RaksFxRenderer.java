@@ -1094,6 +1094,26 @@ public final class RaksFxRenderer {
                 drawSlamImpact(bs, m, f, t, x, y, z);
                 break;
             }
+            case RaksFx.SHAPE_VB_SQUARE: {
+                drawVbSquare(bs, m, x, y, z, (float) f.r, t, f.locked);
+                break;
+            }
+            case RaksFx.SHAPE_VB_CIRCLE: {
+                drawVbCircle(bs, m, x, y, z, (float) f.r, t, f.locked);
+                break;
+            }
+            case RaksFx.SHAPE_VB_LINE: {
+                drawVbLine(bs, m, x, y, z, (float) f.r, (float) Math.max(1.0, f.inner), (float) f.dirRad, t);
+                break;
+            }
+            case RaksFx.SHAPE_VB_BEAM: {
+                drawVbBeam(bs, m, x, y, z, (float) f.r, (float) Math.max(12.0, f.inner), t);
+                break;
+            }
+            case RaksFx.SHAPE_VB_IMPACT: {
+                drawVbImpact(bs, m, x, y, z, (float) f.r, t, f.kind);
+                break;
+            }
             case RaksFx.IMPACT_CIRCLE: {
                 VertexConsumer vc = bs.getBuffer(type(TEX_SHOCK));
                 float R = (float) (f.r * (0.25F + 0.85F * t));
@@ -1122,6 +1142,175 @@ public final class RaksFxRenderer {
             }
             default:
                 break;
+        }
+    }
+
+    // ════════════════════════════════════════════════════════════════
+    //  2026-12-28 공허의 꽃(Void Blossom) — 고대비 예고 타일 · 굵은 수직 빔
+    //   레퍼런스: 고정 황금 2중 테두리 + 가운데→바깥으로 차오르는 게이지(노랑/흰 → 주황 → 빨강)
+    //             발동 순간 하늘→바닥 굵고 선명한 수직 빔(보라 광휘 + 황금 + 백열 코어)
+    // ════════════════════════════════════════════════════════════════
+    private static final int VB_GOLD = 0xFFE9A0;
+    private static final int VB_GOLD_HI = 0xFFF8D2;
+    private static final int VB_VIOLET = 0xB36BFF;
+    private static final int VB_VIOLET_HI = 0xE4C6FF;
+
+    /** 위험도 진행 색 — 0.0~0.35 흰노랑→노랑 · 0.35~0.70 노랑→주황 · 0.70~1.0 주황→빨강. */
+    private static int rampRisk(float t) {
+        float tc = clamp01(t);
+        if (tc < 0.35F) return mixCol(0xFFF9D8, 0xFFD84A, tc / 0.35F);
+        if (tc < 0.70F) return mixCol(0xFFD84A, 0xFF8C1E, (tc - 0.35F) / 0.35F);
+        return mixCol(0xFF8C1E, 0xFF2626, (tc - 0.70F) / 0.30F);
+    }
+
+    /** 공허의 꽃 정사각 타일 — 어두운 대비 밴드 + 황금 2중 프레임 + 가운데→바깥 위험도 게이지 사각. */
+    private static void drawVbSquare(MultiBufferSource.BufferSource bs, Matrix4f m,
+                                     float x, float y, float z, float S, float t, boolean locked) {
+        if (S <= 0.05F) return;
+        float tc = clamp01(t);
+        int rc = rampRisk(tc);
+        float pulse = (tc > 0.78F) ? (0.74F + 0.26F * (float) Math.sin(tc * 60F + (locked ? 1.7F : 0F))) : 1F;
+        VertexConsumer vf = bs.getBuffer(type(TEX_SQ_FILL));
+        VertexConsumer vr = bs.getBuffer(type(TEX_SQ_FRAME));
+        // 1) 어두운 대비 밴드
+        flatQuad(vf, m, x, y + 0.10F, z, S + 0.14F, S + 0.14F, 0x07040C, 190);
+        // 2) 바깥 고정 황금 프레임 (2중 — 굵게 + 안쪽 얇게)
+        frameQuad(vr, m, x, y + 0.15F, z, S, VB_GOLD, 252);
+        frameQuad(vr, m, x, y + 0.16F, z, S * 0.905F, VB_GOLD_HI, 155);
+        // 3) 가운데→바깥으로 차오르는 위험도 게이지 사각 (노랑 → 주황 → 빨강)
+        float e = 1F - (1F - tc) * (1F - tc);
+        float g = S * (0.16F + 0.82F * e);
+        flatQuad(vf, m, x, y + 0.17F, z, g, g, rc, (int) ((0.34F + 0.42F * tc) * 255F * pulse));
+        frameQuad(vr, m, x, y + 0.18F, z, g, rc, (int) (250F * pulse));
+        frameQuad(vr, m, x, y + 0.19F, z, g * 0.90F, mixCol(rc, 0xFFFFFF, 0.45F), (int) ((165F + 80F * tc) * pulse));
+        // 4) 중심 표식
+        float cw = Math.max(0.14F, S * 0.08F);
+        frameQuad(vr, m, x, y + 0.20F, z, cw, tc > 0.86F ? 0xFFFFFF : VB_GOLD_HI, 235);
+    }
+
+    /** 공허의 꽃 원형 타일 — 어두운 대비 원판 + 황금 2중 원 + 가운데→바깥 위험도 게이지. */
+    private static void drawVbCircle(MultiBufferSource.BufferSource bs, Matrix4f m,
+                                     float x, float y, float z, float R, float t, boolean locked) {
+        if (R <= 0.1F) return;
+        float tc = clamp01(t);
+        int rc = rampRisk(tc);
+        float pulse = (tc > 0.78F) ? (0.74F + 0.26F * (float) Math.sin(tc * 60F + (locked ? 1.7F : 0F))) : 1F;
+        VertexConsumer vf = bs.getBuffer(type(TEX_SQ_FILL));
+        VertexConsumer vr = bs.getBuffer(type(TEX_SQ_FRAME));
+        VertexConsumer vc = bs.getBuffer(type(TEX_CIRCLE));
+        VertexConsumer vring = bs.getBuffer(type(TEX_RING));
+        int segs = rimSegs(R);
+        // 1) 어두운 대비 원판
+        discRot(vc, m, x, y + 0.10F, z, R * 1.06F, 0F, 0x07040C, 185);
+        // 2) 황금 2중 외곽 원
+        ringBand(vring, m, x, y + 0.15F, z, R * 0.965F, R, segs, VB_GOLD, 252, 0F);
+        ringBand(vring, m, x, y + 0.155F, z, R * 0.895F, R * 0.925F, segs, VB_GOLD_HI, 155, 0F);
+        // 3) 가운데→바깥 위험도 게이지
+        float e = 1F - (1F - tc) * (1F - tc);
+        float fr = R * 0.90F * Math.max(0.06F, e);
+        discRot(vc, m, x, y + 0.17F, z, fr, 0F, rc, (int) ((0.32F + 0.42F * tc) * 255F * pulse));
+        // 4) 진행 선단 밝은 링
+        ringBand(vring, m, x, y + 0.185F, z, fr * 0.90F, Math.min(R * 0.90F, fr * 1.03F), segs,
+                mixCol(rc, 0xFFFFFF, 0.5F), (int) ((190F + 65F * tc) * pulse), 0F);
+        // 5) 중심 표식
+        float cw = Math.max(0.18F, R * 0.08F);
+        frameQuad(vr, m, x, y + 0.195F, z, cw, tc > 0.86F ? 0xFFFFFF : VB_GOLD_HI, 230);
+    }
+
+    /** 회전 사각 쿼드 (로컬 ±hw, ±hl, ang 회전) — UV 0..1 매핑. */
+    private static void rectQuad(VertexConsumer vc, Matrix4f m, float cx, float y, float cz,
+                                 float hw, float hl, float ang, int color, int alpha) {
+        int a = Math.max(0, Math.min(255, alpha));
+        if (hw <= 0.005F || hl <= 0.005F || a <= 2) return;
+        float c = (float) Math.cos(ang), s = (float) Math.sin(ang);
+        float[] lx = { -hw, hw, hw, -hw };
+        float[] lz = { hl, hl, -hl, -hl };
+        float[] uu = { 0F, 1F, 1F, 0F };
+        float[] vv = { 0F, 0F, 1F, 1F };
+        for (int i = 0; i < 4; i++) {
+            float dx = lx[i] * c - lz[i] * s;
+            float dz = lx[i] * s + lz[i] * c;
+            v(vc, m, cx + dx, y, cz + dz, uu[i], vv[i], color, a);
+        }
+    }
+
+    /** 공허의 꽃 직선 밴드 — 중심 기준 hl 길이 · hw 반폭 · ang 방향. */
+    private static void drawVbLine(MultiBufferSource.BufferSource bs, Matrix4f m,
+                                   float x, float y, float z, float halfW, float halfLen, float ang, float t) {
+        if (halfW <= 0.05F || halfLen <= 0.1F) return;
+        float tc = clamp01(t);
+        int rc = rampRisk(tc);
+        VertexConsumer vf = bs.getBuffer(type(TEX_SQ_FILL));
+        VertexConsumer vr = bs.getBuffer(type(TEX_SQ_FRAME));
+        rectQuad(vf, m, x, y + 0.10F, z, halfW + 0.16F, halfLen + 0.16F, ang, 0x07040C, 190);
+        rectQuad(vr, m, x, y + 0.15F, z, halfW, halfLen, ang, VB_GOLD, 252);
+        rectQuad(vr, m, x, y + 0.16F, z, halfW * 0.84F, halfLen * 0.90F, ang, VB_GOLD_HI, 150);
+        float e = 1F - (1F - tc) * (1F - tc);
+        float len = halfLen * Math.max(0.12F, e);
+        rectQuad(vf, m, x, y + 0.17F, z, halfW * 0.84F, len, ang, rc, (int) ((0.34F + 0.42F * tc) * 255F));
+        rectQuad(vf, m, x, y + 0.18F, z, halfW * 0.76F, len * 0.96F, ang, mixCol(rc, 0xFFFFFF, 0.4F), (int) ((150F + 80F * tc)));
+    }
+
+    /** 공허의 꽃 굵은 수직 빛기둥 — 보라 광휘 + 황금 기둥 + 백열 코어 + 바닥 섬광. */
+    private static void drawVbBeam(MultiBufferSource.BufferSource bs, Matrix4f m,
+                                   float x, float y, float z, float halfW, float height, float t) {
+        float aIn = clamp01(t / 0.07F);
+        float aOut = 1F - sstep(0.62F, 1.0F, t);
+        float alpha = aIn * aOut;
+        if (alpha <= 0.012F) return;
+        float flick = 0.92F + 0.08F * (float) Math.sin(t * 62F + x * 3.1F + z * 1.7F);
+        VertexConsumer vb = bs.getBuffer(type(TEX_BEAM));
+        float hw = halfW * (1.0F + 0.18F * t);
+        float top = y + height;
+        // 1) 바깥 보라 광휘 — 넓게 2장 교차
+        beamQuad(vb, m, x, y, top, z, true, hw * 2.5F, VB_VIOLET, (int) (alpha * 165F * flick));
+        beamQuad(vb, m, x, y, top, z, false, hw * 2.5F, VB_VIOLET, (int) (alpha * 165F * flick));
+        // 2) 두 번째 광휘 — 연보라
+        beamQuad(vb, m, x, y, top, z, true, hw * 1.75F, VB_VIOLET_HI, (int) (alpha * 150F * flick));
+        beamQuad(vb, m, x, y, top, z, false, hw * 1.75F, VB_VIOLET_HI, (int) (alpha * 150F * flick));
+        // 3) 메인 황금 기둥 — 굵고 선명하게
+        beamQuad(vb, m, x, y, top, z, true, hw * 1.12F, 0xFFD45A, (int) (alpha * 242F * flick));
+        beamQuad(vb, m, x, y, top, z, false, hw * 1.12F, 0xFFD45A, (int) (alpha * 242F * flick));
+        // 4) 백열 코어
+        beamQuad(vb, m, x, y, top, z, true, hw * 0.58F, 0xFFF3C4, (int) (alpha * 255F));
+        beamQuad(vb, m, x, y, top, z, false, hw * 0.58F, 0xFFF3C4, (int) (alpha * 255F));
+        beamQuad(vb, m, x, y, top, z, true, hw * 0.30F, 0xFFFFFF, (int) (alpha * 255F));
+        beamQuad(vb, m, x, y, top, z, false, hw * 0.30F, 0xFFFFFF, (int) (alpha * 255F));
+        // 5) 바닥 착탄 섬광 — 사각 확산 + 화이트 코어
+        VertexConsumer vf = bs.getBuffer(type(TEX_SQ_FILL));
+        VertexConsumer vr = bs.getBuffer(type(TEX_SQ_FRAME));
+        float eo = 1F - (1F - t) * (1F - t);
+        float fs = hw * (2.6F + 3.4F * eo);
+        flatQuad(vf, m, x, y + 0.22F, z, fs, fs, 0xFFE08A, (int) (alpha * 215F));
+        flatQuad(vf, m, x, y + 0.23F, z, fs * 0.55F, fs * 0.55F, 0xFFFFFF, (int) (alpha * 200F));
+        frameQuad(vr, m, x, y + 0.24F, z, fs * 1.12F, 0xFFF8D8, (int) (alpha * 240F));
+    }
+
+    /** 공허의 꽃 착탄 충격파 — kind 0 원형 확산 / kind 1 사각 확산. */
+    private static void drawVbImpact(MultiBufferSource.BufferSource bs, Matrix4f m,
+                                     float x, float y, float z, float R, float t, int kind) {
+        float tc = clamp01(t);
+        float eo = 1F - (1F - tc) * (1F - tc);
+        int a = (int) (Math.pow(1F - tc, 1.35F) * 240F);
+        if (a <= 3) return;
+        if (kind == 1) {
+            float S = R * (0.45F + 0.72F * eo);
+            VertexConsumer vf = bs.getBuffer(type(TEX_SQ_FILL));
+            VertexConsumer vr = bs.getBuffer(type(TEX_SQ_FRAME));
+            flatQuad(vf, m, x, y + 0.14F, z, S, S, 0xFFD45A, (int) (a * 0.70F));
+            frameQuad(vr, m, x, y + 0.18F, z, S, 0xFFF8D8, a);
+            frameQuad(vr, m, x, y + 0.19F, z, S * 0.70F, VB_VIOLET, (int) (a * 0.85F));
+        } else {
+            float rr = R * (0.42F + 0.78F * eo);
+            float rim = Math.max(0.10F, R * 0.10F);
+            VertexConsumer vc = bs.getBuffer(type(TEX_CIRCLE));
+            VertexConsumer vs = bs.getBuffer(type(TEX_SHOCK));
+            VertexConsumer vring = bs.getBuffer(type(TEX_RING));
+            int segs = rimSegs(R);
+            discRot(vs, m, x, y + 0.12F, z, rr, 0F, VB_VIOLET, (int) (a * 0.55F));
+            ringBand(vring, m, x, y + 0.16F, z, Math.max(0F, rr - rim * 2.4F), rr, segs, 0xFFD45A, a, 0F);
+            ringBand(vring, m, x, y + 0.17F, z, Math.max(0F, rr - rim), rr, segs, 0xFFF8D8, a, 0F);
+            discRot(vc, m, x, y + 0.18F, z, Math.max(0.2F, rr * 0.30F), 0F, 0xFFF3C4, (int) (a * 0.7F));
         }
     }
 

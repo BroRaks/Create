@@ -99,10 +99,10 @@
   var ALLOW_TAGS = {
     'rrpg_zone_spawn': 1, 'rrpg_zone_1': 1, 'rrpg_zone_2': 1, 'rrpg_zone_3': 1, 'rrpg_zone_4': 1,
     'rrpg_meadow_mushroom': 1, 'rrpg_meadow_red_sporeling': 1,
-    'rrpg_boss': 1, 'rrpg_boss_spore': 1, 'rrpg_boss_add': 1, 'rrpg_boss_minion': 1,
+    'rrpg_boss': 1, 'rrpg_boss_spore': 1, 'rrpg_boss_add': 1, 'rrpg_boss_minion': 1, 'rrpg_boss_void': 1,
     'rrpg_dummy': 1, 'rrpg_dummy_label': 1, 'rrpg_dummy_l0': 1, 'rrpg_dummy_l1': 1, 'rrpg_dummy_l2': 1, 'rrpg_dummy_l3': 1
   }
-  var KEEP_BOSS_TAGS = { 'rrpg_boss': 1, 'rrpg_boss_spore': 1, 'rrpg_boss_add': 1, 'rrpg_boss_minion': 1 }
+  var KEEP_BOSS_TAGS = { 'rrpg_boss': 1, 'rrpg_boss_spore': 1, 'rrpg_boss_add': 1, 'rrpg_boss_minion': 1, 'rrpg_boss_void': 1 }
   var VANILLA_CLEAN_INTERVAL_TICKS = 50   // 2.5초마다 잔존 바닐라 몹/동물 조용히 discard (부하 0 수준)
   function entityTypeIdOf(ent) {
     if (!ent) return ''
