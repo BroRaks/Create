@@ -1545,7 +1545,7 @@
   ]
   // 2026-12-28 형락님 — 인벤토리 사이드 탭을 월드(차원)별로 분리:
   //   · 생활 월드(그 밖): 캐릭터 · 생활 · 상점 · 낚시 · 파티 · 도감 · 메뉴 (7탭 · 능력치/스킬 숨김)
-  //   · 모험(kubejs:rrpg) · 보스(kubejs:rrpg_boss): 캐릭터 · 능력치 · 스킬 · 생활 · 낚시 · 파티 · 도감 · 메뉴 (8탭 · 상점 숨김)
+  //   · 모험(kubejs:rrpg) · 보스(kubejs:rrpg_boss): 캐릭터 · 능력치 · 스킬 · 생활 · 파티 · 도감 · 메뉴 (7탭 · 상점·낚시 숨김, 2026-12-29 "모험에 낚시 빼줘")
   //   차원은 매번 mc.level.dimension() 에서 읽는다(캐시 안 함) → 차원 이동 뒤 인벤토리를 다시 열면 즉시 새 구성.
   function dimIdNow() {
     try { var lv0 = mc.level; if (lv0 && lv0.dimension) { var rl = lv0.dimension().location(); if (rl) return String(rl.toString()) } } catch (eD0) {}
@@ -1568,7 +1568,7 @@
     var out0 = []
     for (var ti = 0; ti < TABS.length; ti++) {
       var tb = TABS[ti]
-      if (adv0 && tb.id === 'shop') continue
+      if (adv0 && (tb.id === 'shop' || tb.id === 'fishing')) continue
       if (!adv0 && (tb.id === 'stats' || tb.id === 'skill')) continue
       out0.push(tb)
     }
@@ -1576,7 +1576,7 @@
   }
   function isTabHiddenNow(id) {
     var advH = isAdvDimNow()
-    if (advH) return id === 'shop'
+    if (advH) return id === 'shop' || id === 'fishing'
     return id === 'stats' || id === 'skill'
   }
   var TAB_W = 48

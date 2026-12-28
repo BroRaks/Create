@@ -326,7 +326,7 @@
   var TAB_STEP = TAB_H + TAB_GAP
   var DOCK_TOP = 14
   var DOCK_BOTTOM = 14
-  var LAY = { k: 1, ox: 0, oy: 0 }
+  var LAY = { k: 1, ox: 0, oy: 0, sw: 0, sh: 0 }
 
   // 7탭 정의 — MenuCore(메뉴 공용)와 같은 순서 · 없으면 같은 값의 기본(독은 항상 메뉴 활성)
   var TABS = MCORE ? MCORE.TABS : [
@@ -345,7 +345,7 @@
   var VX = WX + 10, VY = 42, VW = 492, VH = 222
   var LX = WX + 10, LY = 268, LW = 492, LH = 30
   // 구역 안내 띠 — 뷰포트 위쪽 한 줄 칩 + 현재 구역 상세 한 줄 (지도를 가리지 않게 얇게)
-  var ZX = VX + 6, ZY = VY + 4, ZW = VW - 12, ZH = 26
+  var ZX = VX + 6, ZY = VY + 4, ZW = VW - 12, ZH = 31
 
   var TEX_SIZE = W.MAP.TEX
   var WORLD_R = W.MAP.WORLD
@@ -440,7 +440,22 @@
     LAY.k = k
     LAY.ox = Math.round((sw - TOTAL_W * k) / 2)
     LAY.oy = Math.round((sh - HT * k) / 2)
+    LAY.sw = sw
+    LAY.sh = sh
     return LAY
+  }
+  // 지도 뷰포트를 자르는 스크롤 리전 — GuiGraphics.enableScissor 는 포즈(translate/scale)를 따라가지 않고
+  //   GUI 픽셀(스케일된 화면) 좌표를 그대로 받는다. 그래서 설계 좌표(VX..VX+VW, VY..VY+VH)를 현재 레이아웃
+  //   변환(ox + x*k)으로 화면 좌표로 바꿔 넘긴다. (안 바꾸면 k>1 인 GUI 스케일에서 지도가 왼쪽 위만 잘려 보인다)
+  function viewportScissor() {
+    var k = Number(LAY.k) || 1, ox = Number(LAY.ox) || 0, oy = Number(LAY.oy) || 0
+    var x0 = Math.round(ox + VX * k), y0 = Math.round(oy + VY * k)
+    var x1 = Math.round(ox + (VX + VW) * k), y1 = Math.round(oy + (VY + VH) * k)
+    if (LAY.sw > 0) { if (x0 < 0) x0 = 0; if (x1 > LAY.sw) x1 = LAY.sw }
+    if (LAY.sh > 0) { if (y0 < 0) y0 = 0; if (y1 > LAY.sh) y1 = LAY.sh }
+    if (x1 < x0) x1 = x0
+    if (y1 < y0) y1 = y0
+    return { x0: x0, y0: y0, x1: x1, y1: y1 }
   }
   // 왼쪽 7탭 독 자리 — MenuCore.dockTabRects(창 높이) 사용 (위 6탭 상단 14px · 메뉴 탭 하단 고정)
   function dockRects() {
@@ -773,40 +788,98 @@
     if (zoomNow() <= zoomMin() * 1.12) return 'world'
     return mapIslandId()
   }
-  function drawHeader(g, font, mx, my, push) {
-    if (!txIcon(g, 'map', WX + 12, 10, 18)) fillRect(g, WX + 15, 13, 12, 12, C.sage)
-    var fv = focusIslandOfView()
-    var iid = (fv === 'world') ? 'starter' : fv
-    var islObj = (typeof W.islandById === 'function') ? W.islandById(iid) : null
+  // 머리띠 자리 계산 — 해상도·GUI 스케일·폰트 폭과 무관하게 제목 · 부제 · [전체][1섬][2섬][3섬] · 닫기(X)가
+  //   카드 안에서 절대 겹치거나 잘리지 않도록 오른쪽 묶음(닫기 → 칩)을 오른쪽부터 역산하고, 남은 왼쪽 폭에 맞춰
+  //   제목 배율과 부제(전체 → 짧은 판 → 말줄임)를 고른다.
+  var HDR = { padL: 12, padR: 14, icon: 18, titleX: WX + 36, closeSize: 14, closeY: 10, closeGap: 8, chipGap: 3, chipY: 9, chipH: 16, chipMinW: 26, chipPadX: 10, leftGap: 10 }
+  function headerLayout(font, fv, islObj) {
+    var cs = HDR.closeSize
+    var closeX = WX + WW - HDR.padR - cs
+    var closeY = HDR.closeY
+    var chipW = [], totalChips = 0, i
+    for (i = 0; i < FOCUS_CHIPS.length; i++) {
+      var w = Math.max(HDR.chipMinW, Math.round(strW(font, FOCUS_CHIPS[i].label)) + HDR.chipPadX)
+      chipW.push(w)
+      totalChips += w
+      if (i > 0) totalChips += HDR.chipGap
+    }
+    var chipsRight = closeX - HDR.closeGap
+    var chipsX = chipsRight - totalChips
+    var maxLeft = chipsX - HDR.leftGap
     var title = (fv === 'world') ? '모험 월드 지도' : ((fv === 'island3') ? '침몰한 산호 도시' : ((fv === 'island2') ? '잿빛 왕관' : '시작의 섬'))
-    drawTextScaled(g, font, title, WX + 36, 8, 1.8, C.ink, false)
-    var tw = strW(font, title) * 1.8
-    var subTxt = (fv === 'world')
+    var subFull = (fv === 'world')
       ? ('전체 보기 · 3개 섬 1~12구역 · ' + W.POIS.length + '곳')
       : ((fv === 'island3')
         ? ('모험 지도 · 9~12구역 · ' + (islObj ? islObj.pois.length : 14) + '개 장소')
         : ((fv === 'island2')
           ? ('모험 지도 · 5~8구역 · ' + (islObj ? islObj.pois.length : 15) + '개 장소')
           : ('모험 지도 · 1~4구역 · ' + (islObj ? islObj.pois.length : 28) + '개 장소')))
-    drawStr(g, font, subTxt, Math.round(WX + 36 + tw + 8), 16, C.inkSoft, false)
+    var subShort = (fv === 'world')
+      ? ('3개 섬 · 1~12구역')
+      : ((fv === 'island3')
+        ? ('9~12구역 · ' + (islObj ? islObj.pois.length : 14) + '곳')
+        : ((fv === 'island2')
+          ? ('5~8구역 · ' + (islObj ? islObj.pois.length : 15) + '곳')
+          : ('1~4구역 · ' + (islObj ? islObj.pois.length : 28) + '곳')))
+    var titleW0 = strW(font, title)
+    var avail = maxLeft - HDR.titleX
+    var tScale = 1.8
+    var tW = titleW0 * tScale
+    var subFullW = strW(font, subFull)
+    var subShortW = strW(font, subShort)
+    // ① 전체 부제가 들어가면 그대로(모자라면 제목을 1.5배까지 살짝 줄여 전체 부제 유지)
+    // ② 그래도 안 되면 제목을 1.35배까지 줄이며 짧은 부제 → 말줄임 순으로
+    if (tW + 8 + subFullW > avail) {
+      var fitFull = (avail - 8 - subFullW) / Math.max(1, titleW0)
+      if (fitFull >= 1.5) {
+        tScale = Math.min(tScale, fitFull)
+      } else if (tW + 8 + subShortW > avail) {
+        var fitShort = (avail - 8 - subShortW) / Math.max(1, titleW0)
+        tScale = Math.max(1.35, Math.min(tScale, fitShort))
+      }
+      tW = titleW0 * tScale
+    }
+    var subX = Math.ceil(HDR.titleX + tW + 8)
+    var subMax = maxLeft - subX
+    var subTxt = ''
+    if (subMax >= 24) {
+      if (subFullW <= subMax) subTxt = subFull
+      else if (subShortW <= subMax) subTxt = subShort
+      else subTxt = fit(font, subShort, subMax)
+    }
+    var titleMax = Math.max(0, Math.floor(avail))
+    return {
+      closeX: closeX, closeY: closeY, cs: cs,
+      chipW: chipW, chipsX: chipsX, chipsRight: chipsRight, chipY: HDR.chipY, chipH: HDR.chipH, chipGap: HDR.chipGap,
+      maxLeft: maxLeft, title: title, titleX: HDR.titleX, titleScale: tScale, titleW: tW, titleMax: titleMax,
+      subFull: subFull, subShort: subShort, subTxt: subTxt, subX: subX, subMax: subMax
+    }
+  }
+  function drawHeader(g, font, mx, my, push) {
+    if (!txIcon(g, 'map', WX + HDR.padL, 10, HDR.icon)) fillRect(g, WX + HDR.padL + 3, 13, 12, 12, C.sage)
+    var fv = focusIslandOfView()
+    var iid = (fv === 'world') ? 'starter' : fv
+    var islObj = (typeof W.islandById === 'function') ? W.islandById(iid) : null
+    var H = headerLayout(font, fv, islObj)
+    drawTextScaled(g, font, H.title, H.titleX, 8, H.titleScale, C.ink, false)
+    if (H.subTxt) drawStr(g, font, H.subTxt, H.subX, 17, C.inkSoft, false)
     // 섬 포커스 칩 — [전체][1섬][2섬][3섬] : 카메라를 그 섬으로 이동(숨김/필터 아님)
-    var cxClose = WX + WW - 26
-    var chipW = 29, chipH = 16, chipGap = 3
-    var fx = cxClose - 8 - (chipW * 4 + chipGap * 3)
+    var fx = H.chipsX
     for (var fi = 0; fi < FOCUS_CHIPS.length; fi++) {
       var fc = FOCUS_CHIPS[fi]
+      var cw = H.chipW[fi]
       var fact = (fv === fc.id)
-      var fhov = hit(mx, my, fx, 10, chipW, chipH)
-      fillRect(g, fx, 10, chipW, chipH, fact ? C.sage : (fhov ? C.gold : C.paperDk))
-      boxBorder(g, fx, 10, chipW, chipH, fact ? C.sageDk : C.edgeDark)
-      drawCenter(g, font, fc.label, fx + chipW / 2, 14, fact ? C.offwhite : (fhov ? C.inkBrown : C.ink), false)
-      push(fx, 10, chipW, chipH, 'focus:' + fc.id)
-      fx += chipW + chipGap
+      var fhov = hit(mx, my, fx, H.chipY, cw, H.chipH)
+      fillRect(g, fx, H.chipY, cw, H.chipH, fact ? C.sage : (fhov ? C.gold : C.paperDk))
+      boxBorder(g, fx, H.chipY, cw, H.chipH, fact ? C.sageDk : C.edgeDark)
+      drawCenter(g, font, fc.label, fx + cw / 2, H.chipY + 4, fact ? C.offwhite : (fhov ? C.inkBrown : C.ink), false)
+      push(fx, H.chipY, cw, H.chipH, 'focus:' + fc.id)
+      fx += cw + H.chipGap
     }
-    // 닫기 (오른쪽 위)
-    var cx = WX + WW - 26
-    var cy = 10
-    var cs = 14
+    // 닫기 (오른쪽 위 — 카드 오른쪽 여백 12 안에 온전히)
+    var cx = H.closeX
+    var cy = H.closeY
+    var cs = H.cs
     var chov = hit(mx, my, cx, cy, cs, cs)
     if (!txWidget(g, chov ? WG.close1 : WG.close0, cx, cy)) {
       fillRect(g, cx, cy, cs, cs, chov ? C.red : C.paperDk)
@@ -1454,52 +1527,71 @@
       fillRect(g, sx - 2, sy - 7, 4, 4, (0xFF5FD0FF | 0))
     }
   }
+  // 구역 안내 띠 자리 — 왼쪽: 구역 칩 1~12 · 오른쪽: − % ＋ 배율 칩(띠 오른쪽 여백 8 안), 아래 줄: 현재 구역 설명
+  //   띠 높이 31: 윗줄(칩 상자 14 + 위 여백 3) · 간격 3 · 아랫줄(글자 8) · 아래 여백 3 — 칩과 안내 문구가 붙지 않는다
+  var ZC = { padL: 8, padR: 8, row1Y: 4, chipH: 12, zoomW: 84, zoomH: 14, zoomY: 3, gapChip: 7, line2Y: 20 }
+  function zoneCardLayout(font) {
+    var chipRects = [], total = 0, i
+    var x0 = ZX + ZC.padL + Math.round(strW(font, '구역')) + ZC.gapChip
+    var x = x0
+    for (i = 1; i < W.ZONES.length; i++) {
+      var z = W.ZONES[i]
+      var tw = strW(font, String(z.id))
+      var cw = tw + 14
+      chipRects.push({ id: z.id, x: x - 2, y: ZY + ZC.row1Y - 1, w: cw, h: ZC.chipH + 2, tx: x, tw: tw, cw: cw })
+      x += cw + 3
+    }
+    var chipsRight = x - 3
+    var zbx = ZX + ZW - ZC.padR - ZC.zoomW
+    return { x0: x0, chipRects: chipRects, chipsRight: chipsRight, zbx: zbx, zby: ZY + ZC.zoomY, zbw: ZC.zoomW, zbh: ZC.zoomH, gap: zbx - chipsRight }
+  }
   function drawZoneCard(g, font, push) {
     fillRect(g, ZX, ZY, ZW, ZH, C.overlay)
     boxBorder(g, ZX, ZY, ZW, ZH, C.overlayEdge)
     fillRect(g, ZX + 1, ZY + 1, ZW - 2, 1, (0x33FFF7E8 | 0))
-    drawStr(g, font, '구역', ZX + 6, ZY + 4, C.goldHi, false)
+    drawStr(g, font, '구역', ZX + ZC.padL, ZY + ZC.row1Y + 1, C.goldHi, false)
     var inR = (st.dim === W.DIM)
     var curZone = (inR && st.cur === mapIslandId()) ? st.zone : 0
     // 구역 칩 — 1~12구역 전체를 한 줄에 담기 위해 숫자 라벨(색 + 번호)로 압축. 호버 시 전체 이름은 툴팁에 표시.
-    var x = ZX + 28
+    var ZL = zoneCardLayout(font)
     var chipRects = []
-    for (var i = 1; i < W.ZONES.length; i++) {
-      var z = W.ZONES[i]
-      var cur = (curZone === z.id)
-      var lblTxt = String(z.id)
-      var tw = strW(font, lblTxt)
-      var cw = tw + 14
-      var chipHov = (st.hoverZone === z.id)
+    for (var i = 0; i < ZL.chipRects.length; i++) {
+      var cr = ZL.chipRects[i]
+      var zid = cr.id
+      var z = W.ZONES[zid]
+      var cur = (curZone === zid)
+      var chipHov = (st.hoverZone === zid)
       if (cur) {
-        fillRect(g, x - 2, ZY + 2, cw, 11, (0xCC506B3E | 0))
-        boxBorder(g, x - 2, ZY + 2, cw, 11, C.sageHi)
+        fillRect(g, cr.x, cr.y, cr.w, cr.h, (0xCC506B3E | 0))
+        boxBorder(g, cr.x, cr.y, cr.w, cr.h, C.sageHi)
       } else if (chipHov) {
-        fillRect(g, x - 2, ZY + 2, cw, 11, (0x992C3A2C | 0))
-        boxBorder(g, x - 2, ZY + 2, cw, 11, (0xFFB9C4D6 | 0))
+        fillRect(g, cr.x, cr.y, cr.w, cr.h, (0x992C3A2C | 0))
+        boxBorder(g, cr.x, cr.y, cr.w, cr.h, (0xFFB9C4D6 | 0))
       }
-      fillRect(g, x, ZY + 4, 7, 7, C.outline)
-      fillRect(g, x + 1, ZY + 5, 5, 5, z.color)
-      drawStr(g, font, lblTxt, x + 9, ZY + 4, (cur || chipHov) ? C.offwhite : (0xFFD8D2C4 | 0), false)
-      chipRects.push({ id: z.id, x: x - 2, y: ZY + 1, w: cw, h: 13 })
-      x += cw + 3
+      fillRect(g, cr.tx, cr.y + 3, 7, 7, C.outline)
+      fillRect(g, cr.tx + 1, cr.y + 4, 5, 5, z.color)
+      drawStr(g, font, String(zid), cr.tx + 9, cr.y + 3, (cur || chipHov) ? C.offwhite : (0xFFD8D2C4 | 0), false)
+      chipRects.push({ id: zid, x: cr.x, y: cr.y, w: cr.w, h: cr.h })
     }
     st.chipRects = chipRects
-    // 배율 칩 — − 100% ＋ (칩 가운데를 누르면 처음 배율로)
-    var zbw = 78, zbx = ZX + ZW - zbw - 3, zby = ZY + 3, zbh = 11
+    // 배율 칩 — − 100% ＋ (가운데를 누르면 처음 배율로) · 띠 오른쪽 여백 8 안에 온전히
+    var zbw = ZL.zbw, zbx = ZL.zbx, zby = ZL.zby, zbh = ZL.zbh
     fillRect(g, zbx, zby, zbw, zbh, (0xCC0F1722 | 0))
     boxBorder(g, zbx, zby, zbw, zbh, (0x88B9C4D6 | 0))
-    drawCenter(g, font, '-', zbx + 7, zby + 2, C.offwhite, false)
-    drawCenter(g, font, Math.round(st.zoom * 100) + '%', zbx + 39, zby + 2, (0xFFFFE58A | 0), false)
-    drawCenter(g, font, '+', zbx + zbw - 7, zby + 2, C.offwhite, false)
-    push(zbx, zby, 15, zbh, 'zoom_out')
-    push(zbx + 16, zby, 46, zbh, 'zoom_reset')
-    push(zbx + 63, zby, 15, zbh, 'zoom_in')
+    fillRect(g, zbx + 16, zby + 2, 1, zbh - 4, (0x33B9C4D6 | 0))
+    fillRect(g, zbx + zbw - 16, zby + 2, 1, zbh - 4, (0x33B9C4D6 | 0))
+    var ty1 = zby + Math.round((zbh - 8) / 2)
+    drawCenter(g, font, '-', zbx + 8, ty1, C.offwhite, false)
+    drawCenter(g, font, Math.round(st.zoom * 100) + '%', zbx + zbw / 2, ty1, (0xFFFFE58A | 0), false)
+    drawCenter(g, font, '+', zbx + zbw - 8, ty1, C.offwhite, false)
+    push(zbx, zby, 16, zbh, 'zoom_out')
+    push(zbx + 16, zby, zbw - 32, zbh, 'zoom_reset')
+    push(zbx + zbw - 16, zby, 16, zbh, 'zoom_in')
     var zc = W.ZONES[curZone] || W.ZONES[1]
     var line2 = inR
       ? (zc.shell + ' · ' + zc.name + '  (권장 ' + zc.lvText + ')')
       : 'RRPG 차원에서 현재 구역이 표시됩니다 · 1~12구역 (Lv.1~60)'
-    drawStr(g, font, fit(font, line2, ZW - 14), ZX + 7, ZY + 15, inR ? C.goldHi : (0xFFD8D2C4 | 0), false)
+    drawStr(g, font, fit(font, line2, ZW - ZC.padL * 2), ZX + ZC.padL, ZY + ZC.line2Y, inR ? C.goldHi : (0xFFD8D2C4 | 0), false)
   }
   function drawLegend(g, font) {
     if (!txNine(g, 'frame', N9.card, LX, LY, LW, LH)) {
@@ -1691,9 +1783,15 @@
     st.hoverPoi = hoverPoiAt(mx, my)
     st.hoverZone = hoverZoneAt(mx, my)
 
-    // 지도 뷰포트 (스크롤 리전 안에서 자른다)
+    // 지도 뷰포트 (스크롤 리전 안에서 자른다) — 스크롤 리전은 GUI 픽셀 좌표여야 한다(포즈 스케일 미적용)
     var scissor = false
-    try { if (typeof g.enableScissor === 'function') { g.enableScissor(VX, VY, VX + VW, VY + VH); scissor = true } } catch (eSc) { scissor = false }
+    try {
+      if (typeof g.enableScissor === 'function') {
+        var sc = viewportScissor()
+        g.enableScissor(sc.x0, sc.y0, sc.x1, sc.y1)
+        scissor = true
+      }
+    } catch (eSc) { scissor = false }
     drawMapTexture(g, font)
     if (st.hoverZone >= 0) drawZoneHighlight(g, st.hoverZone, Date.now())
     drawFerryRoutes(g, font)
@@ -2002,6 +2100,19 @@
     layout: function () { if (mc.screen) layout(mc.screen.width, mc.screen.height); return LAY },
     viewport: function () { return { x: VX, y: VY, w: VW, h: VH, legendY: LY, legendX: LX, legendW: LW, legendH: LH, winX: WX, winW: WW, winH: WH } },
     zoneCard: function () { return { x: ZX, y: ZY, w: ZW, h: ZH } },
+    scissorRect: function () { return viewportScissor() },
+    headerLayout: function (fv, islObj) {
+      var f = null
+      try { f = (mc.screen && mc.screen.font) ? mc.screen.font : mc.font } catch (eF) { f = null }
+      var iid = (fv === 'world') ? 'starter' : fv
+      var io = islObj || ((typeof W.islandById === 'function') ? W.islandById(iid) : null)
+      return headerLayout(f, fv, io)
+    },
+    zoneCardLayout: function () {
+      var f = null
+      try { f = (mc.screen && mc.screen.font) ? mc.screen.font : mc.font } catch (eF) { f = null }
+      return zoneCardLayout(f)
+    },
     clicks: function () { return currentScreen && currentScreen.__clicks ? currentScreen.__clicks : [] },
     markers: function () { return markers },
     zoom: function () { return st.zoom },
