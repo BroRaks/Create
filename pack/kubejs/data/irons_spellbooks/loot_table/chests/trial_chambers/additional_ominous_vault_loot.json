@@ -1,0 +1,5 @@
+{
+  "type": "minecraft:chest",
+  "pools": [],
+  "random_sequence": "irons_spellbooks:chests/trial_chambers/additional_ominous_vault_loot"
+}

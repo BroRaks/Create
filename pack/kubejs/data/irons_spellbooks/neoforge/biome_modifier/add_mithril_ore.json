@@ -1,0 +1,6 @@
+{
+  "type": "neoforge:add_features",
+  "biomes": "#kubejs:isolation_empty",
+  "features": "irons_spellbooks:ore_mithril_placement",
+  "step": "underground_ores"
+}

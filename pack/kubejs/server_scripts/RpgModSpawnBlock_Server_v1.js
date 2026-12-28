@@ -103,17 +103,35 @@
   //     BOMD 에 한해 MOB_SUMMONED 도 막는다(EXTRA_MOB_SUMMONED_NS · 다른 모드·바닐라의 MOB_SUMMONED 는 그대로 허용).
   //   · 추가 차단: BomdRecipeBlock_Server_v1.js(조합법 7개) · BomdDropBlock_Server_v1.js(전 차원 드롭·ItemEntity) ·
   //     BomdJeiHide_Client_v1.js(JEI 숨김) · data/bosses_of_mass_destruction/loot_table 9개 pools [] · InControl 규칙 2개.
+  // 2026-12-28: Iron's Spells 'n Spellbooks 1.21.1-3.16.5(irons_spellbooks) + Mowzie's Mobs 1.8.2(mowziesmobs) 다시 추가 —
+  //   형락님 "Iron's Spells 'n Spellbooks 넣고 Mowzie's Mobs 넣고 / 생활월드에 영향없이 다막아".
+  //   cataclysm · wom · hybrid_aquatic · BOMD 와 같은 규칙으로 기본 월드 3종 자연 스폰을 차단한다(BLOCK_NS + InControl 기본 월드 규칙 2개씩).
+  //   · Iron's Spells 자연 스폰: necromancer(neoforge:add_spawns · NATURAL) · ice_spider(코드 PATROL · snow/ice 바이옴 · config iceSpiderPatrols=false 로도 꺼 둠).
+  //     미스릴 광석은 neoforge:add_features → data/irons_spellbooks/neoforge/biome_modifier/add_mithril_ore.json 빈 바이옴 태그 no-op +
+  //     placed_feature placement [] 덮어쓰기. 구조물 9종은 structure_set 9 · structure 9(biomes []) · has_structure 태그 7 덮어쓰기.
+  //   · Mowzie's 자연 스폰: biome_modifier mowziesmobs:mowzie_mob_spawns(커스텀 타입) → data/mowziesmobs/neoforge/biome_modifier/ no-op 덮어쓰기.
+  //     구조물 4종은 structure_set 4 · structure 4(biomes []) · has_structure 태그 1 덮어쓰기.
+  //   · 두 모드 모두 생활 월드 3종의 모든 엔티티 진입은 IronsSpellbooksLifeBlock_Server_v1.js · MowzieLifeBlock_Server_v1.js 의
+  //     EntityEvents.spawned 가 한 번 더 막는다(명시 태그 rrpg_boss* · rrpg_mob · rrpg_dummy · rrpg_zone_spawn 이 붙은 소환만 예외).
+  //   · 추가 차단: IronsSpellbooksRecipeBlock · MowzieRecipeBlock(조합법) · IronsSpellbooksDropBlock · MowzieDropBlock(전 차원 드롭·ItemEntity) ·
+  //     IronsSpellbooksTradeBlock(떠돌이 상인 거래) · IronsSpellbooksJeiHide · MowzieJeiHide(JEI) · loot_table 120+26 pools [] ·
+  //     global loot modifier 19개 조건 거짓 덮어쓰기 · pack/config/irons_spellbooks-server.toml.
   var BLOCK_NS = {
     'cataclysm': true,
     'wom': true,
     'hybrid_aquatic': true,
-    'bosses_of_mass_destruction': true
+    'bosses_of_mass_destruction': true,
+    'irons_spellbooks': true,
+    'mowziesmobs': true
   }
 
   // 2026-12-27 BOMD: 구조물 스포너(SimpleMobSpawner)가 쓰는 MOB_SUMMONED 를 이 네임스페이스에 한해 생활 월드에서도 막는다.
+  // 2026-12-28: irons_spellbooks(주문 소환수 summoned_* · 코드 소환) · mowziesmobs(구조물 보스 · 우두머리 소환수)도 같은 표에 넣었다.
   //   /summon(COMMAND) · 스폰 알(SPAWN_EGG) 은 위 BLOCK_SPAWN_TYPES 에 없고 RRPG 차원 정책도 무변경 — 그대로 허용.
   var EXTRA_MOB_SUMMONED_NS = {
-    'bosses_of_mass_destruction': true
+    'bosses_of_mass_destruction': true,
+    'irons_spellbooks': true,
+    'mowziesmobs': true
   }
 
   // 기본 월드 3종에서 cataclysm 에 적용되는 자연 스폰 사유
@@ -199,12 +217,12 @@
           if (st === 'COMMAND' || st === 'SPAWN_EGG') return
           block = true
         } else {
-          // 기본 월드 3종 — cataclysm:* · wom:* · hybrid_aquatic:* · bosses_of_mass_destruction:* 엔티티만 차단
+          // 기본 월드 3종 — cataclysm:* · wom:* · hybrid_aquatic:* · bosses_of_mass_destruction:* · irons_spellbooks:* · mowziesmobs:* 엔티티만 차단
           // (naturalist:* 는 2026-12-26 해제 · 바닐라·기타 모드 정상 스폰)
           var ns = entityNamespace(ent)
           if (ns === '' || BLOCK_NS[ns] !== true) return
           if (BLOCK_SPAWN_TYPES[st] !== true) {
-            // 2026-12-27 BOMD(구조물 스포너의 MOB_SUMMONED)만 덧으로 차단 — 다른 모드의 MOB_SUMMONED 는 그대로 허용
+            // 2026-12-27 BOMD(구조물 스포너의 MOB_SUMMONED) · 2026-12-28 irons_spellbooks·mowziesmobs 만 덧으로 차단 — 다른 모드의 MOB_SUMMONED 는 그대로 허용
             if (!(st === 'MOB_SUMMONED' && EXTRA_MOB_SUMMONED_NS[ns] === true)) return
           }
           block = true

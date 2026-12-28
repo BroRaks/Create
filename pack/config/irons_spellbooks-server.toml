@@ -1,0 +1,12 @@
+# Iron's Spells 'n Spellbooks — 생활 월드 영향 0 설정 (BroRaks/Create · 2026-12-28)
+#   Misc.additionalWanderingTraderTrades=false → 떠돌이 상인 마법 거래(주문서·잉크·큐리오·주머니·포션 등) 추가 안 함
+#   Worldgen.priestHouseWeight=0              → 바닐라 마을(plains·taiga) 주민 집 풀에 priest_house 추가 안 함 (VillageAddition 이 weight<=0 이면 return)
+#   Worldgen.iceSpiderPatrols=false           → 눈·얼음 바이옴 비 올 때 ice_spider 순찰 소환([irons_spellbooks:ice_spider_patrols]) 안 함
+# (나머지 키는 모드 기본값으로 자동 채워진다)
+
+[Misc]
+	additionalWanderingTraderTrades = false
+
+[Worldgen]
+	priestHouseWeight = 0
+	iceSpiderPatrols = false

@@ -186,5 +186,79 @@
       "MOB_SUMMONED"
     ],
     "result": "deny"
+  },
+  {
+    "mod": [
+      "irons_spellbooks"
+    ],
+    "dimension": [
+      "minecraft:overworld",
+      "minecraft:the_nether",
+      "minecraft:the_end"
+    ],
+    "spawntype": [
+      "NATURAL",
+      "CHUNK_GENERATION",
+      "STRUCTURE",
+      "PATROL",
+      "MOB_SUMMONED"
+    ],
+    "result": "deny"
+  },
+  {
+    "when": "finalize",
+    "mod": [
+      "irons_spellbooks"
+    ],
+    "dimension": [
+      "minecraft:overworld",
+      "minecraft:the_nether",
+      "minecraft:the_end"
+    ],
+    "spawntype": [
+      "NATURAL",
+      "CHUNK_GENERATION",
+      "STRUCTURE",
+      "PATROL",
+      "MOB_SUMMONED"
+    ],
+    "result": "deny"
+  },
+  {
+    "mod": [
+      "mowziesmobs"
+    ],
+    "dimension": [
+      "minecraft:overworld",
+      "minecraft:the_nether",
+      "minecraft:the_end"
+    ],
+    "spawntype": [
+      "NATURAL",
+      "CHUNK_GENERATION",
+      "STRUCTURE",
+      "PATROL",
+      "MOB_SUMMONED"
+    ],
+    "result": "deny"
+  },
+  {
+    "when": "finalize",
+    "mod": [
+      "mowziesmobs"
+    ],
+    "dimension": [
+      "minecraft:overworld",
+      "minecraft:the_nether",
+      "minecraft:the_end"
+    ],
+    "spawntype": [
+      "NATURAL",
+      "CHUNK_GENERATION",
+      "STRUCTURE",
+      "PATROL",
+      "MOB_SUMMONED"
+    ],
+    "result": "deny"
   }
 ]
