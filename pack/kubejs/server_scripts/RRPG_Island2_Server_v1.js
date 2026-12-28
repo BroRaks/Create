@@ -2,9 +2,9 @@
 // 🏝️ RRPG 2번째 섬 「잿빛 왕관」(Lv.21~40 · 5~8구역) — 분할 생성기 v1 (2026-12-28)
 //
 //   · 시작의 섬 생성기(RRPG_Server_v1.js · rrpg_built_v13)와 완전히 분리된 독립 생성기.
-//     완료 표식 server.persistentData 'rrpg_built_i2_v1' = '1'. 기존 rrpg_built_v13 은 건드리지 않는다.
+//     완료 표식 server.persistentData 'rrpg_built_i2_v2' = '1' (이전 rrpg_built_i2_v1 은 LEGACY 로 내림). 기존 rrpg_built_v14 은 건드리지 않는다.
 //   · 데이터: startup RRPG_Island2_Shared_v1.js (global.RRPGIsland2).
-//     배치: kubejs:rrpg 차원 · world (OX=2850, OZ=80) 중심 · 시작의 섬과 육지 간격 1,306블록(≥1,200).
+//     배치(v2 비대칭): kubejs:rrpg 차원 · world (OX=3000, OZ=-650) 중심 · 북동 배치 · 시작의 섬과 육지 간격 1,528블록(≥1,200) · 3섬과 1,430블록.
 //   · 파이프라인: init → forceload → terrain → tasks(관문·모래 관문·사구 신전·오아시스·서리 감옥·열수 온천 장식·
 //     잿불 제단·잿불 대장간 폐허 부두·화산 분화구·심연 성채 첨탑/옥좌·빛의 다리·부유 제단·도로 랜턴·포켓 테두리)
 //     → scatter(구역별 나무·바위·결정) → plants(지표 식물) → finish(검증).
@@ -25,7 +25,8 @@
 
   var DIM = W.DIM || 'kubejs:rrpg'
   var OX = I.OX, OZ = I.OZ
-  var BUILD_KEY = 'rrpg_built_i2_v1'
+  var BUILD_KEY = I.BUILT_KEY || 'rrpg_built_i2_v2'
+  var LEGACY_BUILT_KEYS = I.LEGACY_BUILT_KEYS || ['rrpg_built_i2_v1']
   var ARCH_KEY = 'rrpg_i2_starter_arch_v1'
   var LM = I.LANDMARKS
   var ROADS = I.ROADS
@@ -2105,6 +2106,13 @@
       return String(server.persistentData.getString(BUILD_KEY) || '') === '1'
     } catch (e0) { return false }
   }
+  // v2 재배치: 이전 v1 완료 표식을 내려 새 위치(3000,-650)에 다시 짓게 한다
+  function clearLegacyBuilt(server) {
+    if (!server) return
+    for (var li = 0; li < LEGACY_BUILT_KEYS.length; li++) {
+      try { server.persistentData.putString(LEGACY_BUILT_KEYS[li], '0') } catch (eL) {}
+    }
+  }
 
   function rrpgI2HandleClick(event) {
     var p = null, block = null, lvl = null
@@ -2214,6 +2222,7 @@
         try { console.info('[RRPG2] 잿빛 왕관(2번째 섬) 이미 생성됨 (건너뜀)') } catch (e0) {}
         if (lvl) ensureStarterArch(server, lvl)
       } else {
+        clearLegacyBuilt(server)
         // 새 서버라 시작의 섬이 아직 없으면, 시작의 섬 생성이 끝난 뒤에 시작한다 (동시 생성 부하 방지)
         var stDone = false
         try { stDone = String(server.persistentData.getString(W.STARTER_BUILT_KEY) || '') === '1' } catch (eSt) {}

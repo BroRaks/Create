@@ -1,16 +1,16 @@
 // kubejs/server_scripts/RRPG_Island3_Server_v1.js
 // 🪸 RRPG 3번째 섬 「침몰한 산호 도시」(Lv.41~60 · 9~12구역) — 분할 생성기 v1 (2026-12-28)
 //
-//   · 시작의 섬 생성기(RRPG_Server_v1.js · rrpg_built_v13) · 2번째 섬 생성기(RRPG_Island2_Server_v1.js · rrpg_built_i2_v1)와
-//     완전히 분리된 독립 생성기. 완료 표식 server.persistentData 'rrpg_built_i3_v1' = '1'.
+//   · 시작의 섬 생성기(RRPG_Server_v1.js · rrpg_built_v14) · 2번째 섬 생성기(RRPG_Island2_Server_v1.js · rrpg_built_i2_v2)와
+//     완전히 분리된 독립 생성기. 완료 표식 server.persistentData 'rrpg_built_i3_v2' = '1' (이전 rrpg_built_i3_v1 은 LEGACY).
 //   · 데이터: startup RRPG_Island3_Shared_v1.js (global.RRPGIsland3).
-//     배치: kubejs:rrpg 차원 · world (OX=2850, OZ=2350) 중심 · 2번째 섬 육지에서 남쪽으로 1,253블록(>=1,200).
+//     배치(v2 비대칭): kubejs:rrpg 차원 · world (OX=2300, OZ=1800) 중심 · 남동 배치 · 시작의 섬과 1,841블록 · 2번째 섬 육지와 1,430블록(>=1,200).
 //   · 파이프라인: init → forceload → terrain → tasks(유리 아치 · 관문 3 · 산호 부두 · 산호초 석호 · 대성소 · 원형 아레나 ·
 //     정예 마당 3 · 진주 궁전 폐허 회랑 · 유리 돔 쉼터 · 기포 샘 · 해구 다리 3 · 도로 랜턴 · 마당 테두리)
 //     → scatter(구역별 산호·야자·유적·수정) → plants(지표 식물) → finish(검증).
 //   · 안내판·게시판류 블록 0개 · 부속 섬 0개(육지 1덩어리) · 새 모드 0개 (Biomes O' Plenty · Cataclysm · 바닐라만).
-//   · 부두 아치 상호 텔레포트: 2번째 섬 「잿불 대장간 폐허 부두」 아치 (3419, 88, 549 · cataclysm:chiseled_obsidian_bricks)
-//     ↔ 3번째 섬 「산호 부두」 아치 (2074, 84, 2467 · minecraft:chiseled_stone_bricks). 표지판 없음.
+//   · 부두 아치 상호 텔레포트: 2번째 섬 「잿불 대장간 폐허 부두」 아치 (3569, 88, -181 · cataclysm:chiseled_obsidian_bricks)
+//     ↔ 3번째 섬 「산호 부두」 아치 (1524, 84, 1917 · minecraft:chiseled_stone_bricks). 표지판 없음.
 //   · Rhino 규칙: var 만 · 화살표/템플릿/전개 금지 · 블록 안 var 밖 사용 금지.
 (function () {
   var W = (typeof global !== 'undefined' && global) ? global.RRPGWorld : null
@@ -24,7 +24,9 @@
 
   var DIM = W.DIM || 'kubejs:rrpg'
   var OX = I.OX, OZ = I.OZ
-  var BUILD_KEY = 'rrpg_built_i3_v1'
+  var BUILD_KEY = I.BUILT_KEY || 'rrpg_built_i3_v2'
+  var LEGACY_BUILT_KEYS = I.LEGACY_BUILT_KEYS || ['rrpg_built_i3_v1']
+  var I2_BUILT_KEY = (W.STARTER_BUILT_KEY2 || 'rrpg_built_i2_v2')
   var LM = I.LANDMARKS
   var ROADS = I.ROADS
   var POCKETS = I.POCKETS
@@ -1861,8 +1863,8 @@
       HARBOR_ARCH_GZ = rndI(LM.harbor.arch.z) + OZ
     }
   })()
-  var ASH_ARCH_GX = 3419, ASH_ARCH_GY = 88, ASH_ARCH_GZ = 549
-  var ASH_PIER_LOCAL_Z = 492.5, ASH_DOCK_Y = 80, ASH_OX = 2850, ASH_OZ = 80
+  var ASH_ARCH_GX = 3569, ASH_ARCH_GY = 88, ASH_ARCH_GZ = -181
+  var ASH_PIER_LOCAL_Z = 492.5, ASH_DOCK_Y = 80, ASH_OX = 3000, ASH_OZ = -650
   ;(function () {
     var i2 = null
     try { i2 = (W && typeof W.getIsland2 === 'function') ? W.getIsland2() : null } catch (e0) {}
@@ -1884,7 +1886,14 @@
     } catch (e0) { return false }
   }
   function isIsland2Done(server) {
-    try { if (!server) return false; return String(server.persistentData.getString('rrpg_built_i2_v1') || '') === '1' } catch (e0) { return false }
+    try { if (!server) return false; return String(server.persistentData.getString(I2_BUILT_KEY) || '') === '1' } catch (e0) { return false }
+  }
+  // v2 재배치: 이전 v1 완료 표식을 내려 새 위치(2300,1800)에 다시 짓게 한다
+  function clearLegacyBuilt(server) {
+    if (!server) return
+    for (var li = 0; li < LEGACY_BUILT_KEYS.length; li++) {
+      try { server.persistentData.putString(LEGACY_BUILT_KEYS[li], '0') } catch (eL) {}
+    }
   }
 
   function rrpgI3HandleClick(event) {
@@ -1989,7 +1998,8 @@
       } else {
         var stDone = false, i2Done = false
         try { stDone = String(server.persistentData.getString(W.STARTER_BUILT_KEY) || '') === '1' } catch (eSt) {}
-        try { i2Done = String(server.persistentData.getString('rrpg_built_i2_v1') || '') === '1' } catch (eSt2) {}
+        clearLegacyBuilt(server)
+        try { i2Done = String(server.persistentData.getString(I2_BUILT_KEY) || '') === '1' } catch (eSt2) {}
         if (stDone && i2Done) startBuild(server, false)
         else try { console.info('[RRPG3] 잿빛 왕관(2번째 섬) 생성 완료 후 침몰한 산호 도시 생성을 자동으로 시작합니다.') } catch (eWait) {}
       }
@@ -2009,7 +2019,7 @@
           lastPendingTry = Date.now()
           var stOk = false, i2Ok = false
           try { stOk = String(server.persistentData.getString(W.STARTER_BUILT_KEY) || '') === '1' } catch (eSt3) {}
-          try { i2Ok = String(server.persistentData.getString('rrpg_built_i2_v1') || '') === '1' } catch (eSt4) {}
+          try { i2Ok = String(server.persistentData.getString(I2_BUILT_KEY) || '') === '1' } catch (eSt4) {}
           if (stOk && i2Ok) startBuild(server, false)
         }
       }
