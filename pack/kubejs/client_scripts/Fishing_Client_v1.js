@@ -243,7 +243,10 @@
       span: dNum(d, 'span', 1),
       rodK: dNum(d, 'rodK', 1),
       t0: dNum(d, 't0', 0),
-      gain: dNum(d, 'gain', 1)
+      gain: dNum(d, 'gain', 1),
+      patLevel: dNum(d, 'patLevel', 0),
+      patSeed: Math.floor(dNum(d, 'patSeed', 0)),
+      wallHalf: dNum(d, 'wallHalf', 0)
     }
     mg.params = params
     mg.mods = {

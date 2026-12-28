@@ -284,37 +284,42 @@ global.FishingCore = (function () {
   //   effects(모두 곱연산): boxMult · chargeMult · decayMult · biteMult · sizeBias · gradeMult(희귀 이상) · lineSave(줄 끊김 방지 횟수)
   //   합산: 박스 = 낚싯대 × 릴 × 미끼 · 충전 = 낚싯대 × 릴 × 미끼 · 감쇠 = 낚싯대 × 찌 × 릴 × 줄 × 미끼
   //         입질 = 낚싯대 × 찌 × 미끼 · 대어·월척 = 바늘 × 미끼 · 희귀~신화 가중 = 바늘 × 미끼
+  //   2026-12-29 형락님 4파츠 개성 강화안 확정("어") — 가격(300만원) 그대로, 효과만 특화:
+  //     찌 = 입질 대기 특화(0.90/0.82/0.74/0.65) · 릴 = 충전+박스 특화(충전 1.05→1.60 · 박스 1.04→1.18) · 낚싯줄 = 감쇠+줄끊김 특화(0.88→0.58 · lineSave 1/2/3) · 바늘 = 등급+대어 특화(신화 1.50/1.85 · sizeBias 0.85→0.60).
+  //   effects(모두 곱연산): boxMult · chargeMult · decayMult · biteMult · sizeBias · gradeMult(희귀 이상) · lineSave(줄 끊김 방지 횟수)
+  //   합산(현재 효과 배분): 박스 = 낚싯대 × 릴 × 미끼 · 충전 = 낚싯대 × 릴 × 미끼 · 감쇠 = 낚싯대 × 줄 × 미끼
+  //         입질 = 낚싯대 × 찌 × 미끼 · 대어·월척 = 바늘 × 미끼 · 희귀~신화 가중 = 바늘 × 미끼
   var PART_KINDS = ['bobber', 'reel', 'line', 'hook']
   var KIND_LABEL = { bobber: '찌', reel: '릴', line: '낚싯줄', hook: '바늘' }
   var PART_TITLE = { bobber: '찌 커스텀', reel: '릴 커스텀', line: '낚싯줄 커스텀', hook: '바늘 커스텀' }
   var PARTS = {
     bobber: [
       { base: 'bobber_basic', kind: 'bobber', tier: 1, name: '기본 빨간 찌', price: 0, summary: '효과 없음 · 기본 빨간·흰 원형 찌', effects: {} },
-      { base: 'bobber_hole', kind: 'bobber', tier: 2, name: '구멍찌', price: 70000, summary: '입질 대기 ×0.93 · 포획 범위 ×1.02 · 주황·검정 구멍찌', effects: { biteMult: 0.93, boxMult: 1.02 } },
-      { base: 'bobber_bar', kind: 'bobber', tier: 3, name: '막대찌', price: 180000, summary: '입질 대기 ×0.89 · 포획 범위 ×1.04 · 입질 시인성↑', effects: { biteMult: 0.89, boxMult: 1.04 } },
-      { base: 'bobber_led', kind: 'bobber', tier: 4, name: '형광 전자찌', price: 360000, summary: '입질 대기 ×0.85 · 감쇠 ×0.91 · 포획 범위 ×1.06 · 야간 LED', effects: { biteMult: 0.85, decayMult: 0.91, boxMult: 1.06 } },
-      { base: 'bobber_carbon', kind: 'bobber', tier: 5, name: '카본 토너먼트찌', price: 700000, summary: '입질 대기 ×0.80 · 감쇠 ×0.86 · 포획 범위 ×1.09', effects: { biteMult: 0.80, decayMult: 0.86, boxMult: 1.09 } }
+      { base: 'bobber_hole', kind: 'bobber', tier: 2, name: '구멍찌', price: 70000, summary: '입질 대기 ×0.90 · 주황·검정 구멍찌', effects: { biteMult: 0.90 } },
+      { base: 'bobber_bar', kind: 'bobber', tier: 3, name: '막대찌', price: 180000, summary: '입질 대기 ×0.82 · 입질 시인성↑', effects: { biteMult: 0.82 } },
+      { base: 'bobber_led', kind: 'bobber', tier: 4, name: '형광 전자찌', price: 360000, summary: '입질 대기 ×0.74 · 야간 LED', effects: { biteMult: 0.74 } },
+      { base: 'bobber_carbon', kind: 'bobber', tier: 5, name: '카본 토너먼트찌', price: 700000, summary: '입질 대기 ×0.65', effects: { biteMult: 0.65 } }
     ],
     reel: [
-      { base: 'reel_wood', kind: 'reel', tier: 1, name: '나무 감개 릴', price: 0, summary: '충전 ×1.02 · 기본 감개 릴', effects: { chargeMult: 1.02 } },
-      { base: 'reel_aluminum', kind: 'reel', tier: 2, name: '알루미늄 릴', price: 90000, summary: '충전 ×1.10 · 포획 범위 ×1.04', effects: { chargeMult: 1.10, boxMult: 1.04 } },
-      { base: 'reel_spinning', kind: 'reel', tier: 3, name: '고속 스피닝 릴', price: 220000, summary: '충전 ×1.18 · 포획 범위 ×1.08 · 감기 속도 특화', effects: { chargeMult: 1.18, boxMult: 1.08 } },
-      { base: 'reel_baitcast', kind: 'reel', tier: 4, name: '베이트캐스팅 릴', price: 440000, summary: '충전 ×1.24 · 포획 범위 ×1.12 · 감쇠 ×0.91', effects: { chargeMult: 1.24, boxMult: 1.12, decayMult: 0.91 } },
-      { base: 'reel_titanium', kind: 'reel', tier: 5, name: '티타늄 토너먼트 릴', price: 850000, summary: '충전 ×1.32 · 포획 범위 ×1.16 · 감쇠 ×0.86', effects: { chargeMult: 1.32, boxMult: 1.16, decayMult: 0.86 } }
+      { base: 'reel_wood', kind: 'reel', tier: 1, name: '나무 감개 릴', price: 0, summary: '충전 ×1.05 · 기본 감개 릴', effects: { chargeMult: 1.05 } },
+      { base: 'reel_aluminum', kind: 'reel', tier: 2, name: '알루미늄 릴', price: 90000, summary: '충전 ×1.16 · 포획 범위 ×1.04', effects: { chargeMult: 1.16, boxMult: 1.04 } },
+      { base: 'reel_spinning', kind: 'reel', tier: 3, name: '고속 스피닝 릴', price: 220000, summary: '충전 ×1.28 · 포획 범위 ×1.08 · 감기 속도 특화', effects: { chargeMult: 1.28, boxMult: 1.08 } },
+      { base: 'reel_baitcast', kind: 'reel', tier: 4, name: '베이트캐스팅 릴', price: 440000, summary: '충전 ×1.42 · 포획 범위 ×1.12', effects: { chargeMult: 1.42, boxMult: 1.12 } },
+      { base: 'reel_titanium', kind: 'reel', tier: 5, name: '티타늄 토너먼트 릴', price: 850000, summary: '충전 ×1.60 · 포획 범위 ×1.18', effects: { chargeMult: 1.60, boxMult: 1.18 } }
     ],
     line: [
       { base: 'line_nylon', kind: 'line', tier: 1, name: '기본 나일론줄', price: 0, summary: '효과 없음 · 투명 백색 나일론줄', effects: {} },
-      { base: 'line_mono', kind: 'line', tier: 2, name: '형광 모노줄', price: 60000, summary: '감쇠 ×0.91 · 포획 범위 ×1.02 · 형광 노랑 줄', effects: { decayMult: 0.91, boxMult: 1.02 } },
-      { base: 'line_pe', kind: 'line', tier: 3, name: '합사 PE라인', price: 150000, summary: '감쇠 ×0.87 · 포획 범위 ×1.04 · 4합사 브레이드', effects: { decayMult: 0.87, boxMult: 1.04 } },
-      { base: 'line_fluoro', kind: 'line', tier: 4, name: '플루오로카본줄', price: 320000, summary: '감쇠 ×0.82 · 포획 범위 ×1.06 · 줄 끊김 방지 1회', effects: { decayMult: 0.82, boxMult: 1.06, lineSave: 1 } },
-      { base: 'line_titanium', kind: 'line', tier: 5, name: '티타늄 코팅줄', price: 650000, summary: '감쇠 ×0.78 · 포획 범위 ×1.09 · 줄 끊김 방지 2회', effects: { decayMult: 0.78, boxMult: 1.09, lineSave: 2 } }
+      { base: 'line_mono', kind: 'line', tier: 2, name: '형광 모노줄', price: 60000, summary: '감쇠 ×0.88 · 형광 노랑 줄', effects: { decayMult: 0.88 } },
+      { base: 'line_pe', kind: 'line', tier: 3, name: '합사 PE라인', price: 150000, summary: '감쇠 ×0.78 · 줄 끊김 방지 1회 · 4합사 브레이드', effects: { decayMult: 0.78, lineSave: 1 } },
+      { base: 'line_fluoro', kind: 'line', tier: 4, name: '플루오로카본줄', price: 320000, summary: '감쇠 ×0.68 · 줄 끊김 방지 2회', effects: { decayMult: 0.68, lineSave: 2 } },
+      { base: 'line_titanium', kind: 'line', tier: 5, name: '티타늄 코팅줄', price: 650000, summary: '감쇠 ×0.58 · 줄 끊김 방지 3회', effects: { decayMult: 0.58, lineSave: 3 } }
     ],
     hook: [
       { base: 'hook_iron', kind: 'hook', tier: 1, name: '기본 철 바늘', price: 0, summary: '효과 없음 · 기본 단바늘', effects: {} },
-      { base: 'hook_barbed', kind: 'hook', tier: 2, name: '미늘 바늘', price: 80000, summary: '희귀 ×1.15 · 전설 ×1.08', effects: { gradeMult: { rare: 1.15, legendary: 1.08 } } },
-      { base: 'hook_double', kind: 'hook', tier: 3, name: '쌍바늘', price: 180000, summary: '희귀 ×1.14 · 전설 ×1.12 · 치우침 ×0.84 (대어↑)', effects: { gradeMult: { rare: 1.14, legendary: 1.12 }, sizeBias: 0.84 } },
-      { base: 'hook_carbon', kind: 'hook', tier: 4, name: '탄소강 대어 훅', price: 380000, summary: '희귀 ×1.18 · 전설 ×1.20 · 신화 ×1.24 · 치우침 ×0.80', effects: { gradeMult: { rare: 1.18, legendary: 1.20, mythic: 1.24 }, sizeBias: 0.80 } },
-      { base: 'hook_titanium', kind: 'hook', tier: 5, name: '티타늄 마스터 훅', price: 800000, summary: '희귀 ×1.22 · 전설 ×1.30 · 신화 ×1.40 · 치우침 ×0.74', effects: { gradeMult: { rare: 1.22, legendary: 1.30, mythic: 1.40 }, sizeBias: 0.74 } }
+      { base: 'hook_barbed', kind: 'hook', tier: 2, name: '미늘 바늘', price: 80000, summary: '희귀 ×1.15 · 전설 ×1.10 · 치우침 ×0.85', effects: { gradeMult: { rare: 1.15, legendary: 1.10 }, sizeBias: 0.85 } },
+      { base: 'hook_double', kind: 'hook', tier: 3, name: '쌍바늘', price: 180000, summary: '희귀 ×1.25 · 전설 ×1.22 · 치우침 ×0.76 (대어↑)', effects: { gradeMult: { rare: 1.25, legendary: 1.22 }, sizeBias: 0.76 } },
+      { base: 'hook_carbon', kind: 'hook', tier: 4, name: '탄소강 대어 훅', price: 380000, summary: '희귀 ×1.35 · 전설 ×1.38 · 신화 ×1.50 · 치우침 ×0.68', effects: { gradeMult: { rare: 1.35, legendary: 1.38, mythic: 1.50 }, sizeBias: 0.68 } },
+      { base: 'hook_titanium', kind: 'hook', tier: 5, name: '티타늄 마스터 훅', price: 800000, summary: '희귀 ×1.50 · 전설 ×1.60 · 신화 ×1.85 · 치우침 ×0.60', effects: { gradeMult: { rare: 1.50, legendary: 1.60, mythic: 1.85 }, sizeBias: 0.60 } }
     ]
   }
   // 1.5.66 이전 파츠 가격표 — fishing_parts_v1 → v2 초기화 시 1회 환불액 계산용(서버). T1·미지 ID 는 0원.
@@ -865,52 +870,546 @@ global.FishingCore = (function () {
     }
     return round1(d.half * 2 * factor * 100)
   }
-  //   rng: 0 이상 1 미만 난수를 주는 함수
-  function makeTensionRound(gradeId, rng) {
-    var d = tensionOf(gradeId)
-    var r1 = Number(rng()) || 0
-    var half = Number(d.half)
-    // 2026-12-28 — 박스 중심 범위를 [0, 1] 로 두고 clampZone(zone, halfEff) 가 [halfEff, 1-halfEff] 로 잘라낸다.
-    //   이렇게 해야 t=0 에 박스가 제일 왼쪽 끝(중심 halfEff → 박스 [0, 2·halfEff])에서 시작할 수 있다(이전 lo=half+margin).
-    var lo = 0
-    var hi = 1
-    var rnd = null
-    var sh = null
-    // 시작 시각을 '왼쪽 벽(벽을 떠나는 순간)'에 맞춘다.
-    //   · 어떤 위상 조합은 240초 안에 -1(왼쪽 벽)에 끝내 닿지 않는다 → 그런 라운드는 위상(phase2)을 다시 뽑는다(최대 8회).
-    //     그래도 안 되면 파고를 그만큼 키워(gain, 최대 1.5배) 가장 깊은 골이 왼쪽 벽에 닿게 한다 → 시작 박스가 항상 제일 왼쪽.
-    for (var attempt = 0; attempt < 8; attempt++) {
-      var r2 = Number(rng()) || 0
-      var r3v = Number(rng()) || 0
-      rnd = {
-        half: half,
-        boxWidth: round3(half * 2),
-        rodK: round3(Number(d.rodK !== undefined ? d.rodK : 1)),
-        zoneRate: round3(Number(d.zoneRate) * (0.94 + clamp01(r1) * 0.12)),
-        swingAmp: round3(d.swingAmp),
-        swingFreq: round3(d.swingFreq),
-        burstAmp: round3(d.burstAmp),
-        burstFreq: round3(d.burstFreq),
-        phase1: round3(clamp01(r2) * 6.2831853),
-        phase2: round3(clamp01(r3v) * 6.2831853),
-        cursorV: Number(d.cursorV),
-        cursorAccel: Number(d.cursorAccel),
-        chargeRate: Number(d.chargeRate),
-        decayRate: Number(d.decayRate),
-        timeLimit: Number(d.timeLimit),
-        lo: round3(lo),
-        span: round3(hi - lo),
-        t0: 0,
-        gain: 1
-      }
-      sh = startShiftFor(rnd)
-      if (sh.gain <= 1.0001) { rnd.gain = 1; rnd.t0 = round3(sh.t0); break }
-      rnd.gain = round3(sh.gain)
-      rnd.t0 = round3(sh.t0)
+  // ── 2026-12-29 장력 이동 패턴 엔진 v2 ───────────────────────────────
+  //   형락님 "패턴을 다양하게 어렵게해보자" · "최고속도 95퍼까지 바꾸고" · "아니 왼쪽 벽 시작하고"
+  //           · "왼쪽끝이나 오른쪽끝에 애가 안멈춰있게 잘해봐".
+  //   기존 사인 3중 합 대신, 라운드 시드(patSeed)로 결정론적 '이동 스케줄'(구간 목록)을 만든다.
+  //   · 서버·클라가 같은 round(patSeed·patLevel·cursorV·timeLimit·wallHalf)로 같은 스케줄을 계산 → 오차 0.
+  //   · 모든 이동은 등가속 램프 사다리꼴 속도 프로파일이라 순간 속도의 최대값 = 구간 최고 속도(v) 이고,
+  //     v 는 항상 0.95 × cursorV 이하로만 만든다(100% 초과 금지 — 꾹 누른 커서로 100% 따라잡기 가능).
+  //   · t=0 은 왼쪽 벽(u=0) — 잠깐 멈췄다가 오른쪽으로 부드럽게 출발한다(기존 왼쪽 벽 시작 감각 유지).
+  //   · 벽 정체 금지: 출발 이후 모든 목표 위치를 실제 포획 범위 반폭 wallHalf 안쪽 여백 [wallHalf+pad, 1−wallHalf−pad]
+  //     안에서만 움직인다 → 게임 도중 clampZone 이 끝벽에 붙는 일 자체가 없다(벽 정체 0초).
+  //   · 등급(patLevel 0 일반 → 4 신화)이 오를수록 램프·정지가 짧아지고 어려운 패턴 가중치가 커진다.
+  var PATTERN_VERSION = 2
+  var PATTERN_WALL_PAD = 0.03
+  var PATTERN_NAMES = ['glide', 'dash', 'fakeout', 'jitter', 'stopGo', 'stair', 'breath', 'wave', 'wallTap', 'dashStopReturn', 'feintDash', 'shuttle']
+  //   패턴 12종(기본 유영 glide 포함 · 특수 패턴 11종):
+  //     glide          기본 유영 — 느긋하게 반대편으로
+  //     dash           전력 질주 — 먼 쪽 끝까지 0.90~0.95 cursorV 로 쫙
+  //     fakeout        페이크 반전 — 한쪽으로 달리다 뚝 멈추고 반대로
+  //     jitter         잔파도 떨림 — 짧고 빠른 왕복 흔들기
+  //     stopGo         급정지 후 재가속 — 숨 고르기 뒤 갑자기 팍
+  //     stair          계단식 톡톡 이동 — 짧은 버스트 + 정지를 계단처럼 3~5번
+  //     breath         느린 숨 고르기 후 기습 — 천천히 밀리다 0.93~0.95 로 급습
+  //     wave           진폭 커지는 지그재그 파동 — 좌우 진폭이 점점 커진다
+  //     wallTap        끝벽 2연속 페이크 — 오른쪽 끝에 톡 → 살짝 뒤로 → 다시 끝에 톡
+  //     dashStopReturn ① 우측 질주 → 급정지 → 왼쪽 복귀
+  //     feintDash      ② 중간 급정지 → 왼쪽 페이크 → 우측 급발진
+  //     shuttle        ③ 좌우 연속 급발진 셔틀(2~3회 왕복)
+  var PAT_TUNE = [
+    { // 0 일반 — 느긋한 기본 유영 위주, 가끔 질주·정지·톡톡
+      startHoldMin: 0.16, startHoldMax: 0.30, startRamp: 0.42, startMin: 0.40, startMax: 0.55,
+      glideMin: 0.24, glideMax: 0.48, glideRamp: 0.26,
+      dashRamp: 0.18, stopRamp: 0.09, holdScale: 1.35,
+      restMin: 0.34, restMax: 0.72,
+      jitterFMin: 2.4, jitterFMax: 3.8,
+      weights: { glide: 48, dash: 12, stopGo: 12, jitter: 12, stair: 12, breath: 4 },
+      forced: []
+    },
+    { // 1 고급 — 페이크·파동이 조금씩 섞인다
+      startHoldMin: 0.13, startHoldMax: 0.25, startRamp: 0.34, startMin: 0.42, startMax: 0.58,
+      glideMin: 0.24, glideMax: 0.50, glideRamp: 0.20,
+      dashRamp: 0.14, stopRamp: 0.075, holdScale: 1.15,
+      restMin: 0.28, restMax: 0.60,
+      jitterFMin: 2.8, jitterFMax: 4.4,
+      weights: { glide: 36, dash: 14, stopGo: 12, jitter: 10, stair: 10, fakeout: 8, breath: 5, wave: 5 },
+      forced: ['dash']
+    },
+    { // 2 희귀 — 질주·페이크가 본격적으로, 시그니처도 가끔
+      startHoldMin: 0.10, startHoldMax: 0.20, startRamp: 0.28, startMin: 0.45, startMax: 0.62,
+      glideMin: 0.26, glideMax: 0.52, glideRamp: 0.15,
+      dashRamp: 0.11, stopRamp: 0.055, holdScale: 1.00,
+      restMin: 0.20, restMax: 0.46,
+      jitterFMin: 3.1, jitterFMax: 4.8,
+      weights: { glide: 20, dash: 14, stopGo: 10, jitter: 8, stair: 7, fakeout: 12, breath: 6, wave: 8, wallTap: 5, dashStopReturn: 4, feintDash: 3, shuttle: 3 },
+      forced: ['dash', 'fakeout', 'stopGo']
+    },
+    { // 3 전설 — 시그니처(질주→급정지→복귀 · 페이크→급발진 · 셔틀) 매 라운드 포함
+      startHoldMin: 0.08, startHoldMax: 0.16, startRamp: 0.22, startMin: 0.46, startMax: 0.64,
+      glideMin: 0.28, glideMax: 0.56, glideRamp: 0.11,
+      dashRamp: 0.08, stopRamp: 0.04, holdScale: 0.80,
+      restMin: 0.13, restMax: 0.32,
+      jitterFMin: 3.4, jitterFMax: 5.4,
+      weights: { glide: 10, dash: 12, stopGo: 9, jitter: 7, stair: 6, fakeout: 11, breath: 8, wave: 9, wallTap: 8, dashStopReturn: 7, feintDash: 7, shuttle: 6 },
+      forced: ['shuttle', 'dashStopReturn', 'feintDash', 'dash']
+    },
+    { // 4 신화 — 램프·정지 최소, 어려운 패턴 위주
+      startHoldMin: 0.05, startHoldMax: 0.12, startRamp: 0.18, startMin: 0.48, startMax: 0.66,
+      glideMin: 0.30, glideMax: 0.60, glideRamp: 0.08,
+      dashRamp: 0.055, stopRamp: 0.03, holdScale: 0.62,
+      restMin: 0.08, restMax: 0.22,
+      jitterFMin: 3.8, jitterFMax: 6.2,
+      weights: { glide: 5, dash: 11, stopGo: 8, jitter: 7, stair: 6, fakeout: 11, breath: 9, wave: 10, wallTap: 9, dashStopReturn: 8, feintDash: 8, shuttle: 8 },
+      forced: ['shuttle', 'dashStopReturn', 'feintDash', 'dash']
     }
+  ]
+  //   Park–Miller 난수(48271) — 2^53 안에서 정확한 정수 연산이라 Rhino·QuickJS·V8 모두 같은 값을 낸다.
+  function patSeedNext(st) {
+    var s = Math.floor(Number(st.s) || 0)
+    if (!(s > 0)) s = 1
+    if (s >= 2147483647) s = 2147483646
+    s = (s * 48271) % 2147483647
+    st.s = s
+    return (s - 1) / 2147483646
+  }
+  function patSeedRange(st, lo, hi) { return lo + (hi - lo) * patSeedNext(st) }
+  //   사용 가능한 이동 구간 [lo, hi] = [wallHalf + pad, 1 − wallHalf − pad] — 끝벽 정체 방지 여백.
+  function patClampU(b, u) {
+    var x = Number(u)
+    if (!isFinite(x)) x = (b.lo + b.hi) * 0.5
+    if (x < b.lo) return b.lo
+    if (x > b.hi) return b.hi
+    return x
+  }
+  //   구간 [lo, hi] 를 0~1 로 본 비율 f 위치
+  function patAt(b, f) { return b.lo + (b.hi - b.lo) * f }
+  function patW(b) { return b.hi - b.lo }
+  function patAtRange(b, f0, f1) { return patAt(b, patSeedRange(b.st, f0, f1)) }
+  //   정지 구간(속도 0) — 위치 b.u 그대로
+  function patPushHold(b, dur) {
+    var d = Number(dur)
+    if (!(d > 0.001)) return
+    b.segs.push({ kind: 'hold', name: b.tag, t0: b.t, dur: d, u: b.u })
+    b.t = b.t + d
+  }
+  //   이동 구간 — 가속 램프 ra → 정속 v → 감속 램프 rd 의 사다리꼴 속도 곡선.
+  //   거리가 짧아 v 까지 못 올라가면 삼각형(피크 = 2D/(ra+rd) < v)으로 자동 축소 → 절대 v 를 넘지 않는다.
+  function patPushMove(b, target, frac, ra, rd, allowStart) {
+    var u0 = b.u
+    var tg = allowStart ? Number(target) : patClampU(b, target)
+    var du = tg - u0
+    var D = Math.abs(du)
+    if (D < 0.0008) return
+    var capV = b.cv * 0.95
+    var vWant = frac * b.cv
+    if (vWant > capV) vWant = capV
+    if (!(vWant > 0)) return
+    var ta = Number(ra)
+    var td = Number(rd)
+    if (!(ta > 0.02)) ta = 0.02
+    if (!(td > 0.02)) td = 0.02
+    var need = 0.5 * vWant * (ta + td)
+    var v = vWant
+    var dur
+    if (D < need) {
+      v = 2 * D / (ta + td)
+      dur = ta + td
+    } else {
+      dur = ta + (D - need) / vWant + td
+    }
+    b.segs.push({ kind: 'move', name: b.tag, t0: b.t, dur: dur, u0: u0, du: du, v: v, ta: ta, td: td })
+    b.t = b.t + dur
+    b.u = tg
+  }
+  function patPushJitter(b, dur, amp, omega, rin) {
+    b.segs.push({ kind: 'jitter', name: b.tag, t0: b.t, dur: dur, c: b.u, amp: amp, w: omega, rin: rin, rout: rin })
+    b.t = b.t + dur
+  }
+  //   구간 안 위치(0~1). 구간 경계에서 위치는 항상 연속이고 속도는 0으로 시작·종료한다.
+  function patSegPos(seg, t) {
+    var lt = t - seg.t0
+    if (lt < 0) lt = 0
+    if (lt > seg.dur) lt = seg.dur
+    if (seg.kind === 'hold') return seg.u
+    if (seg.kind === 'jitter') {
+      var e = 1
+      var a
+      var bq
+      if (lt < seg.rin) { a = lt / seg.rin; e = a * a * (3 - 2 * a) }
+      if (seg.dur - lt < seg.rout) { bq = (seg.dur - lt) / seg.rout; var eb = bq * bq * (3 - 2 * bq); if (eb < e) e = eb }
+      return seg.c + seg.amp * e * Math.sin(seg.w * lt)
+    }
+    var D = Math.abs(seg.du)
+    var v = seg.v
+    var ta = seg.ta
+    var td = seg.td
+    var dist
+    if (lt < ta) {
+      dist = 0.5 * (v / ta) * lt * lt
+    } else if (lt > seg.dur - td) {
+      var x = seg.dur - lt
+      dist = D - 0.5 * (v / td) * x * x
+    } else {
+      dist = 0.5 * v * ta + v * (lt - ta)
+    }
+    if (dist < 0) dist = 0
+    if (dist > D) dist = D
+    return seg.u0 + (seg.du >= 0 ? dist : -dist)
+  }
+  //   다른 패턴 앞의 '자리 잡기' 이동 — 패턴 블록에 섞이지 않게 태그를 rest 로 바꿔 내보낸다.
+  function patPrepMove(b, target, frac, ra, rd) {
+    var keep = b.tag
+    b.tag = 'rest'
+    patPushMove(b, target, frac, ra, rd)
+    b.tag = keep
+  }
+  function patPrepHold(b, dur) {
+    var keep = b.tag
+    b.tag = 'rest'
+    patPushHold(b, dur)
+    b.tag = keep
+  }
+  //   ── 패턴 원형들 (b = { t, u, segs, st, cv, tune, level, limit, tag, lo, hi }) ────────────
+  function patGlide(b) {
+    var tune = b.tune
+    var mid = (b.lo + b.hi) * 0.5
+    var dir = b.u < mid ? 1 : -1
+    var target = dir > 0 ? patAtRange(b, 0.52, 0.90) : patAtRange(b, 0.10, 0.48)
+    if (Math.abs(target - b.u) < 0.18 * patW(b)) target = patClampU(b, b.u + dir * 0.26 * patW(b))
+    patPushMove(b, target, patSeedRange(b.st, tune.glideMin, tune.glideMax), tune.glideRamp, tune.glideRamp)
+  }
+  function patDash(b) {
+    var tune = b.tune
+    var mid = (b.lo + b.hi) * 0.5
+    var dir = b.u <= mid ? 1 : -1
+    var target = dir > 0 ? patAtRange(b, 0.88, 1.00) : patAtRange(b, 0.00, 0.12)
+    if (Math.abs(target - b.u) < 0.35 * patW(b)) {
+      dir = -dir
+      target = dir > 0 ? patAtRange(b, 0.88, 1.00) : patAtRange(b, 0.00, 0.12)
+    }
+    patPushMove(b, target, patSeedRange(b.st, 0.90, 0.95), tune.dashRamp, tune.stopRamp)
+    patPushHold(b, patSeedRange(b.st, 0.02, 0.08) * tune.holdScale)
+  }
+  function patFakeout(b) {
+    var tune = b.tune
+    var mid = (b.lo + b.hi) * 0.5
+    var dir = b.u <= mid ? 1 : -1
+    var room1 = dir > 0 ? b.hi - b.u : b.u - b.lo
+    var d1 = patSeedRange(b.st, 0.16, 0.34) * patW(b)
+    if (d1 > room1) d1 = room1 > 0.08 * patW(b) ? room1 : 0.08 * patW(b)
+    var mid1 = patClampU(b, b.u + dir * d1)
+    patPushMove(b, mid1, patSeedRange(b.st, 0.88, 0.95), tune.dashRamp, tune.stopRamp)
+    patPushHold(b, patSeedRange(b.st, 0.06, 0.14) * tune.holdScale)
+    var room2 = dir > 0 ? mid1 - b.lo : b.hi - mid1
+    var d2 = patSeedRange(b.st, 0.22, 0.42) * patW(b)
+    if (d2 > room2) d2 = room2 > 0.10 * patW(b) ? room2 : 0.10 * patW(b)
+    patPushMove(b, patClampU(b, mid1 - dir * d2), patSeedRange(b.st, 0.82, 0.94), tune.dashRamp, tune.stopRamp)
+  }
+  function patJitter(b) {
+    var tune = b.tune
+    var T = patSeedRange(b.st, 0.40, 0.90)
+    var f = patSeedRange(b.st, tune.jitterFMin, tune.jitterFMax)
+    var w = 6.2831853 * f
+    var rin = T * 0.25
+    if (rin > 0.14) rin = 0.14
+    if (rin < 0.05) rin = 0.05
+    //   최대 속도 ≤ targetPeak: |d/dt [amp·env·sin(wt)]| ≤ amp·(w + 1.5/rin)
+    var targetPeak = patSeedRange(b.st, 0.55, 0.85) * b.cv
+    var amp = targetPeak / (w + 1.5 / rin)
+    var space = b.u - b.lo
+    if (b.hi - b.u < space) space = b.hi - b.u
+    if (amp > space) amp = space
+    if (!(amp > 0.004)) amp = 0.004
+    patPushJitter(b, T, amp, w, rin)
+  }
+  function patStopGo(b) {
+    var tune = b.tune
+    patPushHold(b, patSeedRange(b.st, 0.16, 0.42) * tune.holdScale)
+    var mid = (b.lo + b.hi) * 0.5
+    var dir = b.u <= mid ? 1 : -1
+    var room = dir > 0 ? b.hi - b.u : b.u - b.lo
+    var dist = patSeedRange(b.st, 0.32, 0.62) * patW(b)
+    if (dist > room) {
+      dir = -dir
+      room = dir > 0 ? b.hi - b.u : b.u - b.lo
+      if (dist > room) dist = room
+    }
+    if (dist < 0.12 * patW(b)) dist = 0.12 * patW(b)
+    patPushMove(b, b.u + dir * dist, patSeedRange(b.st, 0.90, 0.95), tune.dashRamp * 0.85, tune.stopRamp)
+  }
+  function patStair(b) {
+    var tune = b.tune
+    var mid = (b.lo + b.hi) * 0.5
+    var dir = b.u <= mid ? 1 : -1
+    var n = 3 + Math.floor(patSeedNext(b.st) * 3)
+    var i
+    for (i = 0; i < n; i++) {
+      var room = dir > 0 ? b.hi - b.u : b.u - b.lo
+      var step = patSeedRange(b.st, 0.05, 0.10) * patW(b)
+      if (step > room) break
+      patPushMove(b, b.u + dir * step, patSeedRange(b.st, 0.52, 0.82), 0.035, 0.045)
+      patPushHold(b, patSeedRange(b.st, 0.05, 0.13) * tune.holdScale)
+    }
+  }
+  function patBreath(b) {
+    var tune = b.tune
+    //   느린 숨 고르기 — 아주 천천히 살짝 밀려난다(0.4~1.1초)
+    var mid = (b.lo + b.hi) * 0.5
+    var dirSlow = patSeedNext(b.st) < 0.5 ? 1 : -1
+    var roomSlow = dirSlow > 0 ? b.hi - b.u : b.u - b.lo
+    if (roomSlow < 0.03 * patW(b)) {
+      dirSlow = -dirSlow
+      roomSlow = dirSlow > 0 ? b.hi - b.u : b.u - b.lo
+    }
+    var dSlow = patSeedRange(b.st, 0.02, 0.06) * patW(b)
+    if (dSlow > roomSlow) dSlow = roomSlow
+    if (!(dSlow > 0.003)) dSlow = 0.003
+    var Tslow = patSeedRange(b.st, 0.45, 1.05)
+    var fracSlow = dSlow / (Tslow * b.cv)
+    if (fracSlow < 0.04) fracSlow = 0.04
+    if (fracSlow > 0.18) fracSlow = 0.18
+    patPushMove(b, b.u + dirSlow * dSlow, fracSlow, 0.16, 0.14)
+    patPushHold(b, patSeedRange(b.st, 0.08, 0.20) * tune.holdScale)
+    //   기습 — 0.93~0.95 로 먼 쪽 끝까지 팍
+    var dir = b.u <= mid ? 1 : -1
+    var target = dir > 0 ? patAtRange(b, 0.86, 1.00) : patAtRange(b, 0.00, 0.14)
+    if (Math.abs(target - b.u) < 0.40 * patW(b)) {
+      dir = -dir
+      target = dir > 0 ? patAtRange(b, 0.86, 1.00) : patAtRange(b, 0.00, 0.14)
+    }
+    patPushMove(b, target, patSeedRange(b.st, 0.93, 0.95), tune.dashRamp * 0.70, tune.stopRamp)
+  }
+  function patToCenter(b) {
+    if (b.u >= patAt(b, 0.36) && b.u <= patAt(b, 0.64)) return
+    var tune = b.tune
+    var ramp = tune.glideRamp + 0.03
+    patPrepMove(b, patAtRange(b, 0.42, 0.58), patSeedRange(b.st, 0.50, 0.68), ramp, ramp)
+    patPrepHold(b, patSeedRange(b.st, 0.04, 0.08) * tune.holdScale)
+  }
+  function patWave(b) {
+    patToCenter(b)
+    var center = b.u
+    var W = patW(b)
+    var growth = patSeedRange(b.st, 1.35, 1.65)
+    var legs = 4 + Math.floor(patSeedNext(b.st) * 3)
+    var space = center - b.lo
+    if (b.hi - center < space) space = b.hi - center
+    var amp = patSeedRange(b.st, 0.030, 0.050) * W
+    var i
+    for (i = 0; i < legs; i++) {
+      if (amp > space) amp = space
+      var target = i % 2 === 0 ? center + amp : center - amp
+      var frac = 0.60 + 0.05 * i
+      if (frac > 0.90) frac = 0.90
+      patPushMove(b, target, frac, 0.05, 0.06)
+      patPushHold(b, patSeedRange(b.st, 0.02, 0.05) * b.tune.holdScale)
+      amp = amp * growth
+    }
+  }
+  function patWallTap(b) {
+    var tune = b.tune
+    if (b.u > patAt(b, 0.55)) {
+      patPrepMove(b, patAtRange(b, 0.12, 0.32), patSeedRange(b.st, 0.52, 0.68), 0.10, 0.10)
+      patPrepHold(b, patSeedRange(b.st, 0.04, 0.09) * tune.holdScale)
+    }
+    patPushMove(b, patAtRange(b, 0.92, 1.00), patSeedRange(b.st, 0.90, 0.95), tune.dashRamp, tune.stopRamp)
+    patPushHold(b, patSeedRange(b.st, 0.08, 0.16) * tune.holdScale)
+    var back = patSeedRange(b.st, 0.14, 0.24) * patW(b)
+    patPushMove(b, b.u - back, patSeedRange(b.st, 0.84, 0.93), tune.dashRamp * 0.80, tune.stopRamp)
+    patPushHold(b, patSeedRange(b.st, 0.04, 0.10) * tune.holdScale)
+    patPushMove(b, patAtRange(b, 0.92, 1.00), patSeedRange(b.st, 0.90, 0.95), tune.dashRamp * 0.80, tune.stopRamp)
+    patPushHold(b, patSeedRange(b.st, 0.06, 0.14) * tune.holdScale)
+  }
+  function patDashStopReturn(b) {
+    var tune = b.tune
+    if (b.u > patAt(b, 0.45)) {
+      patPrepMove(b, patAtRange(b, 0.08, 0.30), patSeedRange(b.st, 0.52, 0.68), 0.12, 0.10)
+      patPrepHold(b, patSeedRange(b.st, 0.04, 0.10) * tune.holdScale)
+    }
+    patPushMove(b, patAtRange(b, 0.86, 1.00), patSeedRange(b.st, 0.90, 0.95), tune.dashRamp, tune.stopRamp)
+    patPushHold(b, patSeedRange(b.st, 0.12, 0.26) * tune.holdScale)
+    var retFrac = b.level >= 4 ? patSeedRange(b.st, 0.78, 0.94) : patSeedRange(b.st, 0.70, 0.90)
+    patPushMove(b, patAtRange(b, 0.00, 0.30), retFrac, tune.dashRamp * 1.10, tune.stopRamp)
+    patPushHold(b, patSeedRange(b.st, 0.05, 0.12) * tune.holdScale)
+  }
+  function patFeintDash(b) {
+    var tune = b.tune
+    if (b.u > patAt(b, 0.42)) {
+      patPrepMove(b, patAtRange(b, 0.08, 0.28), patSeedRange(b.st, 0.52, 0.66), 0.12, 0.10)
+      patPrepHold(b, patSeedRange(b.st, 0.04, 0.08) * tune.holdScale)
+    }
+    var W = patW(b)
+    var mid = patAtRange(b, 0.42, 0.58)
+    if (mid - b.u < 0.15 * W) mid = b.u + 0.22 * W
+    if (mid > patAt(b, 0.62)) mid = patAt(b, 0.62)
+    patPushMove(b, mid, patSeedRange(b.st, 0.90, 0.95), tune.dashRamp, tune.stopRamp)
+    patPushHold(b, patSeedRange(b.st, 0.06, 0.14) * tune.holdScale)
+    var retreat = patSeedRange(b.st, 0.06, 0.13) * W
+    patPushMove(b, b.u - retreat, patSeedRange(b.st, 0.42, 0.62), 0.06, tune.stopRamp)
+    patPushHold(b, patSeedRange(b.st, 0.03, 0.08) * tune.holdScale)
+    patPushMove(b, patAtRange(b, 0.88, 1.00), patSeedRange(b.st, 0.92, 0.95), tune.dashRamp * 0.80, tune.stopRamp)
+    patPushHold(b, patSeedRange(b.st, 0.06, 0.12) * tune.holdScale)
+  }
+  function patShuttle(b) {
+    var tune = b.tune
+    if (b.u > patAt(b, 0.30)) {
+      patPrepMove(b, patAtRange(b, 0.04, 0.18), patSeedRange(b.st, 0.52, 0.68), 0.12, 0.10)
+      patPrepHold(b, patSeedRange(b.st, 0.03, 0.08) * tune.holdScale)
+    }
+    var n = 2
+    if (b.level >= 4 && patSeedNext(b.st) < 0.55) n = 3
+    var i
+    for (i = 0; i < n; i++) {
+      var toRight = i % 2 === 0
+      var target = toRight ? patAtRange(b, 0.88, 1.00) : patAtRange(b, 0.00, 0.12)
+      patPushMove(b, target, patSeedRange(b.st, 0.90, 0.95), tune.dashRamp * 0.80, tune.stopRamp * 0.80)
+      patPushHold(b, patSeedRange(b.st, 0.02, 0.07) * tune.holdScale)
+    }
+  }
+  function patEmit(b, name) {
+    b.tag = name
+    if (name === 'glide') patGlide(b)
+    else if (name === 'dash') patDash(b)
+    else if (name === 'fakeout') patFakeout(b)
+    else if (name === 'jitter') patJitter(b)
+    else if (name === 'stopGo') patStopGo(b)
+    else if (name === 'stair') patStair(b)
+    else if (name === 'breath') patBreath(b)
+    else if (name === 'wave') patWave(b)
+    else if (name === 'wallTap') patWallTap(b)
+    else if (name === 'dashStopReturn') patDashStopReturn(b)
+    else if (name === 'feintDash') patFeintDash(b)
+    else if (name === 'shuttle') patShuttle(b)
+  }
+  function patPickWeighted(b, w) {
+    var total = 0
+    var k
+    for (k in w) {
+      if (Object.prototype.hasOwnProperty.call(w, k)) total += Number(w[k]) || 0
+    }
+    if (!(total > 0)) return ''
+    var r = patSeedNext(b.st) * total
+    var acc = 0
+    for (k in w) {
+      if (Object.prototype.hasOwnProperty.call(w, k)) {
+        acc += Number(w[k]) || 0
+        if (r < acc) return k
+      }
+    }
+    return ''
+  }
+  function patBuild(b) {
+    var tune = b.tune
+    var st = b.st
+    var i
+    var rot
+    var item
+    var guard
+    //   1) 왼쪽 벽 시작 — 잠깐 멈췄다가 오른쪽으로 부드럽게 출발 (기존 감각 유지)
+    //      t=0 은 raw 0(=왼쪽 벽) 에서 시작하고, 첫 이동은 안쪽 여백 [lo, hi] 안의 목표로 간다.
+    b.tag = 'startHold'
+    patPushHold(b, patSeedRange(st, tune.startHoldMin, tune.startHoldMax))
+    b.tag = 'startGlide'
+    patPushMove(b, patAtRange(b, 0.30, 0.60), patSeedRange(st, tune.startMin, tune.startMax), tune.startRamp, tune.startRamp * 0.90, true)
+    b.tag = 'rest'
+    patPushHold(b, patSeedRange(st, tune.restMin, tune.restMax) * 0.60)
+    //   2) 등급별 필수 패턴(시드로 순서를 돌린다 — 매 라운드 같은 순서로 시작하지 않게)
+    var forced = tune.forced
+    if (forced && forced.length) {
+      rot = Math.floor(patSeedNext(st) * forced.length)
+      for (i = 0; i < forced.length; i++) {
+        if (b.t > b.limit + 1.2) break
+        item = forced[(i + rot) % forced.length]
+        patEmit(b, item)
+        b.tag = 'rest'
+        patPushHold(b, patSeedRange(st, tune.restMin, tune.restMax))
+      }
+    }
+    //   3) 라운드가 끝날 때까지 가중치 풀에서 패턴을 계속 뽑는다
+    guard = 0
+    while (b.t < b.limit + 3.5 && guard < 160) {
+      guard++
+      var picked = patPickWeighted(b, tune.weights)
+      if (!picked) break
+      patEmit(b, picked)
+      b.tag = 'rest'
+      patPushHold(b, patSeedRange(st, tune.restMin, tune.restMax))
+    }
+  }
+  //   라운드 → 이동 스케줄(캐시). 서버 round 객체와 클라 params 객체 각각에 한 번 만들어 둔다.
+  function patSchedule(round) {
+    if (round._pat && round._pat.v === PATTERN_VERSION) return round._pat
+    var level = Math.floor(Number(round.patLevel) || 0)
+    if (level < 0) level = 0
+    if (level > PAT_TUNE.length - 1) level = PAT_TUNE.length - 1
+    var tune = PAT_TUNE[level]
+    var cv = Number(round.cursorV) || 0.5
+    var limit = (Number(round.timeLimit) || 30000) / 1000
+    var seed = Math.floor(Number(round.patSeed) || 0)
+    if (!(seed > 0)) seed = 1
+    if (seed >= 2147483647) seed = 2147483646
+    var he = Number(round.wallHalf)
+    if (!(he >= 0)) he = Number(round.half) || 0.05
+    if (he > 0.45) he = 0.45
+    var lo = he + PATTERN_WALL_PAD
+    var hi = 1 - he - PATTERN_WALL_PAD
+    if (hi - lo < 0.06) {
+      var midp = (lo + hi) * 0.5
+      lo = midp - 0.03
+      hi = midp + 0.03
+    }
+    var b = { t: 0, u: 0, segs: [], st: { s: seed }, cv: cv, tune: tune, level: level, limit: limit, tag: '', lo: lo, hi: hi }
+    patBuild(b)
+    b.tag = 'tail'
+    patPushHold(b, 6)
+    var sch = { v: PATTERN_VERSION, level: level, segs: b.segs, end: b.t - 6, cv: cv, lo: lo, hi: hi, he: he }
+    try { round._pat = sch } catch (ePat) {}
+    return sch
+  }
+  function patZone(round, t) {
+    var sch = patSchedule(round)
+    var segs = sch.segs
+    if (!segs.length) return 0
+    var n = segs.length
+    if (t >= segs[n - 1].t0 + segs[n - 1].dur) return segs[n - 1].kind === 'hold' ? segs[n - 1].u : patSegPos(segs[n - 1], t)
+    var lo = 0
+    var hi = n - 1
+    var mid
+    while (lo < hi) {
+      mid = (lo + hi + 1) >> 1
+      if (segs[mid].t0 <= t) lo = mid
+      else hi = mid - 1
+    }
+    return patSegPos(segs[lo], t)
+  }
+  //   rng: 0 이상 1 미만 난수를 주는 함수. mods(선택): 이번 라운드의 낚싯대·미끼·파츠 보정 — 실제 포획 범위 반폭을 재서 wallHalf 로 저장한다.
+  function makeTensionRound(gradeId, rng, mods) {
+    var d = tensionOf(gradeId)
+    var lvl = 0
+    var li
+    for (li = 0; li < GRADES.length; li++) if (GRADES[li].id === gradeId) lvl = li
+    var r1 = Number(rng()) || 0
+    var r2 = Number(rng()) || 0
+    var r3v = Number(rng()) || 0
+    var r4 = Number(rng()) || 0
+    var half = Number(d.half)
+    var pseed = 1 + Math.floor(clamp01(r4) * 2000000000)
+    if (pseed > 2000000000) pseed = 2000000000
+    if (pseed < 1) pseed = 1
+    // 2026-12-29 — 패턴 엔진 v2: 시드(patSeed)·등급 난이도(patLevel)·실제 벽 반폭(wallHalf)을 round 에 실어 보낸다.
+    //   · lo=0 · span=1 · t0=0 · gain=1 유지 — zoneAt 이 [0,1] 의 박스 중심을 주고 clampZone(halfEff) 가 [halfEff, 1-halfEff] 로 자른다.
+    //   · t=0 은 왼쪽 벽(zoneAt=0 → 중심 halfEff, 박스 [0, 2·halfEff], 커서 x=0 이 안에 있음).
+    var rnd = {
+      half: half,
+      boxWidth: round3(half * 2),
+      rodK: round3(Number(d.rodK !== undefined ? d.rodK : 1)),
+      zoneRate: round3(Number(d.zoneRate) * (0.94 + clamp01(r1) * 0.12)),
+      swingAmp: round3(d.swingAmp),
+      swingFreq: round3(d.swingFreq),
+      burstAmp: round3(d.burstAmp),
+      burstFreq: round3(d.burstFreq),
+      phase1: round3(clamp01(r2) * 6.2831853),
+      phase2: round3(clamp01(r3v) * 6.2831853),
+      cursorV: Number(d.cursorV),
+      cursorAccel: Number(d.cursorAccel),
+      chargeRate: Number(d.chargeRate),
+      decayRate: Number(d.decayRate),
+      timeLimit: Number(d.timeLimit),
+      lo: 0,
+      span: 1,
+      t0: 0,
+      gain: 1,
+      patLevel: lvl,
+      patSeed: pseed
+    }
+    var hw = tensionHalf(rnd, mods || null)
+    if (!(hw > 0)) hw = half
+    if (hw > 0.45) hw = 0.45
+    rnd.wallHalf = round3(hw)
     return rnd
   }
-  //   s_raw(t) — 사인 3중 합(±1.25 범위, 클램프 전). 2026-12-26 개편 식 그대로.
+  //   [레거시] 사인 3중 합 식 — 패턴 엔진 v2 이전 round(patSeed 없음)용 폴백으로만 남긴다.
   function sRawAt(round, tSec) {
     if (!round) return 0
     var t = Number(tSec)
@@ -920,9 +1419,9 @@ global.FishingCore = (function () {
     var swf = Number(round.swingFreq) || 2
     var zr = Number(round.zoneRate) || 0.13
     var act = clamp01((swf - 1.6) / 1.6)
-    var f1 = zr * (0.45 + 0.35 * act)                               // 기준 왕복 주파수(Hz)
-    var f2 = f1 * (1.9 + 0.35 * frac01(p1 * 0.15915494))            // 비정수 배 — 예측하기 어려운 두 번째 성분
-    var f3 = 0.15 + 0.10 * swf                                      // 짧은 잔물결(페이크·급가속)
+    var f1 = zr * (0.45 + 0.35 * act)
+    var f2 = f1 * (1.9 + 0.35 * frac01(p1 * 0.15915494))
+    var f3 = 0.15 + 0.10 * swf
     var a1 = 0.72
     var a2 = 0.24
     var a3 = 0.04 + 0.12 * act
@@ -931,9 +1430,7 @@ global.FishingCore = (function () {
     var th3 = 6.2831853 * f3 * t + p1 * 2.3 + p2 * 1.1
     return (a1 * Math.sin(th1) + a2 * Math.sin(th2) + a3 * Math.sin(th3)) / (a1 + a2 + a3) * 1.25
   }
-  //   s_raw(t) 가 -1(왼쪽 벽)에서 위로 빠져나오는 첫 시각 t0(초) — 0.01초 간격 탐색(최대 240초)
-  //   (느린 등급은 왕복 주기만 10~20초라 24초 창에 안 들어올 수 있다)
-  //   어떤 위상에서도 -1 에 닿지 않는 드문 조합이면 → 240초 안의 '가장 깊은 골'을 출발점으로 쓴다(최대한 왼쪽).
+  //   [레거시] t=0 이 왼쪽 벽에서 출발하도록 시간축을 옮기는 t0/gain 탐색 — 패턴 엔진 v2 는 t0=0·gain=1 고정.
   function startShiftFor(round) {
     var step = 0.01
     var prev = sRawAt(round, 0)
@@ -948,17 +1445,15 @@ global.FishingCore = (function () {
     if (minS < -1e-4) g = Math.min(1.5, 1 / (-minS))
     return { t0: minI * step, gain: g }
   }
-  //   t: 라운드 시작(준비 시간 뒤)부터 흐른 시간(초)
-  //   박스 중심 0~1. 서버·클라가 같은 round(시드 = phase1·phase2·swingFreq·zoneRate·t0)로 같은 값을 계산한다.
-  //   시드 3개를 가진 사인 3중 합으로 박스를 움직인다(2026-12-26 개편):
-  //     · 등급 활동량 act(swingFreq 1.8→3.2 로 단조 증가)가 기준 왕복 주파수(f1)와 잔물결 가중(a3)을 키운다
-  //     · s ∈ [-1,1] 을 ±1 로 잘라 z = lo + span·(0.5 + 0.5·s) — 박스 끝에서 잠긴 멈추는 0.25~0.4초짜리 페이크 멈춤도 생긴다.
-  //   2026-12-28 형락님 "낚시 제일 왼쪽에서부터 시작" — 시간축을 t0 만큼 밀어 t=0 이 왼쪽 벽에서 출발하는 순간이 되게 한다.
-  //     t=0 에 s=-1 → z=0 → clampZone 이 halfEff 로 붙여 박스가 [0, 2·halfEff](제일 왼쪽)에서 커서 x=0 을 안고 시작한다.
+  //   t: 라운드 시작(준비 시간 뒤)부터 흐른 시간(초). 박스 중심 0~1.
+  //   2026-12-29 패턴 엔진 v2 — patSeed 로 만든 스케줄(patSchedule) 위에서 박스 위치를 돌려준다.
+  //   t=0 은 왼쪽 벽(0) → clampZone 이 halfEff 로 붙여 박스가 [0, 2·halfEff] 에서 커서 x=0 을 안고 시작한다.
   function zoneAt(round, tSec) {
     if (!round) return 0.5
     var t = Number(tSec)
     if (!isFinite(t) || t < 0) t = 0
+    if (round.patSeed > 0 && round.patLevel !== undefined) return patZone(round, t)
+    //   레거시 폴백 — patSeed 가 없는 옛 round
     var t0 = Number(round.t0)
     if (!isFinite(t0)) t0 = 0
     var g = Number(round.gain)
@@ -1256,6 +1751,11 @@ global.FishingCore = (function () {
     tensionOf: tensionOf,
     tensionBoxPct: tensionBoxPct,
     makeTensionRound: makeTensionRound,
+    PATTERN_VERSION: PATTERN_VERSION,
+    PATTERN_NAMES: PATTERN_NAMES,
+    PAT_TUNE: PAT_TUNE,
+    PATTERN_WALL_PAD: PATTERN_WALL_PAD,
+    patSchedule: patSchedule,
     zoneAt: zoneAt,
     sRawAt: sRawAt,
     startShiftFor: startShiftFor,

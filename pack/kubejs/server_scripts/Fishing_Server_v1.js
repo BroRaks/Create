@@ -1477,7 +1477,10 @@
         startProgress: F.TENSION.startProgress,
         cursorStart: F.round3(F.TENSION.cursorStart),
         t0: F.round3(Number(r.t0) || 0),
-        gain: F.round3(Number(r.gain) || 1)
+        gain: F.round3(Number(r.gain) || 1),
+        patLevel: Math.floor(Number(r.patLevel) || 0),
+        patSeed: Math.floor(Number(r.patSeed) || 0),
+        wallHalf: F.round3(Number(r.wallHalf) || 0)
       })
     } catch (e1) { logOnce('send_round', e1) }
   }
@@ -1572,7 +1575,8 @@
     var bait = o.bait || null
     var parts = o.parts || F.resolveParts(null)
     var mods = F.modsOf(rod, bait, parts)
-    var round = F.makeTensionRound(grade.id, Math.random)
+    // 2026-12-29 — 패턴 엔진 v2: mods 를 넘겨 실제 포획 범위 반폭(wallHalf) 기준으로 안쪽 여백 [wallHalf+0.03, 1−wallHalf−0.03] 안에서만 움직인다(끝벽 정체 방지).
+    var round = F.makeTensionRound(grade.id, Math.random, mods)
     // C-2 (2026-12-29) → 2026-12-29 재변경: 형락님 "물고기 입질와서 물었는데 안당겨도 미끼 사라지게해"
     //   · 이제 미끼 소모는 hookWatchTick 의 '입질(bite) 순간' 1회로 옮겼다 (안 당기고 놓쳐도 이미 소모).
     //   · 여기(startMinigame)에서는 혹시 입질 감지 전에 낚아챈 경우(o.baitConsumed 가 아니면)에만 폴백으로 1개 소모한다.
