@@ -2127,6 +2127,7 @@
   // 12. 동작 — 카드 · 설정 · 탭 · 명령
   // ══════════════════════════════════════════════════════════════
   var currentScreen = null
+  var currentTabId = ''   // 2026-12-28 — 현재 열린 메뉴 코어 탭(menu/stats/skill/...) — 차원 이동 시 생활 월드에서 숨긴 탭 자동 닫기용
 
   // 카드가 화면을 열지 못했을 때 메뉴 아래 줄에 잠깐 보여 주는 안내 (무반응 금지)
   var cardNotice = ''
@@ -2149,6 +2150,7 @@
   function closeScreenNow() {
     try { mc.setScreen(null) } catch (e) {}
     if (currentScreen) currentScreen = null
+    currentTabId = ''
     pendingClear()   // 적용하지 않은 임시 배분은 화면을 닫으면 버린다
     rpgResetModal = ''
     rpgResetBusy = false
@@ -2363,6 +2365,7 @@
 
   function openScreen(kind) {
     var kd = String(kind || 'menu')
+    currentTabId = kd
     // 도감 탭 — 도감 전용 화면(Codex_Client_v1.js · startup Codex_Shared_v1.js)이 있으면 그 화면에 넘긴다.
     // 없으면 아래의 '준비 중' 안내 화면으로 그대로 동작한다.
     if (kd === 'codex') {
@@ -2588,6 +2591,7 @@
   // ══════════════════════════════════════════════════════════════
   try {
     MC.cli.openTab = function (id) { return openTabById(id) }
+    MC.cli.currentTab = function () { return currentTabId }
     MC.cli.openMenu = function () { return openScreen('menu') }
     MC.cli.openStats = function () { return openScreen('stats') }
     MC.cli.openCodex = function () { return openScreen('codex') }

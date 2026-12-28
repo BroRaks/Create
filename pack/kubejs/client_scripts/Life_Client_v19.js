@@ -405,6 +405,7 @@
     hands: [288, 48, 48, 48], feet: [336, 48, 48, 48],
     trinket: [0, 96, 48, 48], arrow: [48, 96, 48, 48], lock: [96, 96, 48, 48],
     check: [144, 96, 48, 48], book: [192, 96, 48, 48], skill: [288, 192, 48, 48], calendar: [240, 96, 48, 48],
+    fishing: [336, 192, 48, 48],   // 2026-12-28 — '낚시' 탭 전용 글리프(아틀라스 빈 칸에 새로 그림: 황금 낚싯대 + 파란 물고기)
     crown: [288, 96, 48, 48], scales: [336, 96, 48, 48],
     mail: [0, 144, 48, 48], leggings: [48, 144, 48, 48], shield: [96, 144, 48, 48],
     sort_name: [144, 144, 48, 48], sort_count: [192, 144, 48, 48],
@@ -1537,16 +1538,53 @@
     { id: 'skill', label: '스킬', glyph: 'skill' },
     { id: 'life', label: '생활', glyph: 'sprout' },
     { id: 'shop', label: '상점', glyph: 'coinbag' },
+    { id: 'fishing', label: '낚시', glyph: 'fishing' },
     { id: 'party', label: '파티', glyph: 'party' },
     { id: 'codex', label: '도감', glyph: 'book' },
     { id: 'menu', label: '메뉴', glyph: 'gear' }
   ]
+  // 2026-12-28 형락님 — 인벤토리 사이드 탭을 월드(차원)별로 분리:
+  //   · 생활 월드(그 밖): 캐릭터 · 생활 · 상점 · 낚시 · 파티 · 도감 · 메뉴 (7탭 · 능력치/스킬 숨김)
+  //   · 모험(kubejs:rrpg) · 보스(kubejs:rrpg_boss): 캐릭터 · 능력치 · 스킬 · 생활 · 낚시 · 파티 · 도감 · 메뉴 (8탭 · 상점 숨김)
+  //   차원은 매번 mc.level.dimension() 에서 읽는다(캐시 안 함) → 차원 이동 뒤 인벤토리를 다시 열면 즉시 새 구성.
+  function dimIdNow() {
+    try { var lv0 = mc.level; if (lv0 && lv0.dimension) { var rl = lv0.dimension().location(); if (rl) return String(rl.toString()) } } catch (eD0) {}
+    try { var pl0 = mc.player; if (pl0 && pl0.level && pl0.level.dimension) { var rl2 = pl0.level.dimension().location(); if (rl2) return String(rl2.toString()) } } catch (eD1) {}
+    return ''
+  }
+  function isAdvDimNow() {
+    var d = dimIdNow()
+    return d === 'kubejs:rrpg' || d === 'kubejs:rrpg_boss'
+  }
+  function tabsNow() {
+    try {
+      var mc0 = global.MenuCore
+      if (mc0 && typeof mc0.tabsForDim === 'function') {
+        var t0 = mc0.tabsForDim(dimIdNow())
+        if (t0 && t0.length) return t0
+      }
+    } catch (eT0) {}
+    var adv0 = isAdvDimNow()
+    var out0 = []
+    for (var ti = 0; ti < TABS.length; ti++) {
+      var tb = TABS[ti]
+      if (adv0 && tb.id === 'shop') continue
+      if (!adv0 && (tb.id === 'stats' || tb.id === 'skill')) continue
+      out0.push(tb)
+    }
+    return out0
+  }
+  function isTabHiddenNow(id) {
+    var advH = isAdvDimNow()
+    if (advH) return id === 'shop'
+    return id === 'stats' || id === 'skill'
+  }
   var TAB_W = 48
   var TAB_H = 28
   // 탭 사이 간격 — 9탭이 한 줄로 붙어 보이지 않을 만큼만
   var TAB_GAP = 2
   var TAB_STEP = TAB_H + TAB_GAP
-  var TAB_ROWS = TABS.length
+  var TAB_ROWS = TABS.length   // 최대 탭 수(9) — 실제 행 수는 dockMetrics 안에서 tabsNow().length 로 계산
   // 독 전체 폭 = 탭 폭 (1열)
   var TAB_STRIP_W = TAB_W
   // 독 전체 높이 — 7탭: 6*30 + 28 = 208
@@ -1568,9 +1606,10 @@
              menuY: (menuY === undefined || menuY === null) ? null : menuY }
   }
 
-  function tabRectAt(dock, idx) {
+  function tabRectAt(dock, idx, tabs) {
+    var arr = (tabs && tabs.length) ? tabs : tabsNow()
     var y = dock.y + idx * dock.step
-    if (dock.menuY !== null && dock.menuY !== undefined && idx === TABS.length - 1) y = dock.menuY
+    if (dock.menuY !== null && dock.menuY !== undefined && idx === arr.length - 1) y = dock.menuY
     return { x: dock.x, y: y, w: TAB_W, h: dock.tabH }
   }
 
@@ -1598,26 +1637,28 @@
 
   function drawTabStrip(g, font, dock, activeId, mx, my, areas) {
     var i
+    var tabs = tabsNow()
+    var n = tabs.length
     var hovIdx = -1
     var rects = []
     // 먼저 호버 아닌 탭을 그리고, 호버된 탭은 맨 나중에 — 커진 판이 옆 탭 위에 온다
-    for (i = 0; i < TABS.length; i++) {
-      var r = tabRectAt(dock, i)
+    for (i = 0; i < n; i++) {
+      var r = tabRectAt(dock, i, tabs)
       rects.push(r)
-      var sel = (TABS[i].id === activeId)
+      var sel = (tabs[i].id === activeId)
       var hov = !sel && hit(mx, my, r.x, r.y, r.w, r.h)
       if (hov) { hovIdx = i; continue }
-      drawSideTab(g, font, r.x, r.y, TABS[i], sel, false, dock.dir, dock.tabH)
+      drawSideTab(g, font, r.x, r.y, tabs[i], sel, false, dock.dir, dock.tabH)
     }
     if (hovIdx >= 0) {
       var hr = rects[hovIdx]
-      drawSideTab(g, font, hr.x, hr.y, TABS[hovIdx], false, true, dock.dir, dock.tabH)
+      drawSideTab(g, font, hr.x, hr.y, tabs[hovIdx], false, true, dock.dir, dock.tabH)
     }
     if (areas) {
-      for (i = 0; i < TABS.length; i++) {
-        if (TABS[i].id === activeId) continue
+      for (i = 0; i < n; i++) {
+        if (tabs[i].id === activeId) continue
         var ar = rects[i]
-        areas.push({ x: ar.x, y: ar.y, w: ar.w, h: ar.h, fn: makeTabClick(TABS[i].id) })
+        areas.push({ x: ar.x, y: ar.y, w: ar.w, h: ar.h, fn: makeTabClick(tabs[i].id) })
       }
     }
   }
@@ -1789,12 +1830,27 @@
     console.error(logTag + '지도 탭 다리 연결 실패: ' + eMapBridge)
   }
 
+  // 2026-12-28 — '낚시' 탭: 낚시 허브(판매·강화·파츠·도감 4탭)를 연다.
+  //   Fishing_Client 가 채운 global.FishingCore.cli.openSell() 우선, 없으면 /물고기판매 명령 폴백.
+  function openFishingTab() {
+    try {
+      var fc = global.FishingCore
+      if (fc && fc.cli && typeof fc.cli.openSell === 'function') {
+        if (fc.cli.openSell()) return true
+      }
+    } catch (eF0) {}
+    return runCommand('물고기판매')
+  }
+
   function tapTab(id) {
+    // 월드별로 숨긴 탭은 클릭·외부 경로로도 열지 않는다(생활: 능력치·스킬 / 모험·보스: 상점)
+    if (isTabHiddenNow(String(id || ''))) return false
     if (id === 'character') { disarmReturnToChar(); return openCharacterTab() }
     if (id === 'stats') { armReturnToChar(); return openMenuCoreTab('stats') }
     if (id === 'skill') { armReturnToChar(); return openMenuCoreTab('skill') }
     if (id === 'life') { armReturnToChar(); return openLifeTab() }
     if (id === 'shop') { armReturnToChar(); return openShopTab() }
+    if (id === 'fishing') { armReturnToChar(); return openFishingTab() }
     if (id === 'party') { armReturnToChar(); return openPartyTab() }
     if (id === 'codex') { armReturnToChar(); return openMenuCoreTab('codex') }
     if (id === 'menu') { armReturnToChar(); return openMenuCoreTab('menu') }
@@ -1979,22 +2035,25 @@
     var tabH = TAB_H
     var top = DOCK_TOP
     var bot = DOCK_BOTTOM
-    // 전체 높이 = 위 여백 + 5*step + tabH(도감) + 최소 간격(TAB_GAP) + tabH(메뉴) + 아래 여백
-    var need = top + (TAB_ROWS - 2) * step + tabH + TAB_GAP + tabH + bot
+    // 현재 차원의 실제 탭 수(생활 7 · 모험/보스 8)로 줄 간격을 계산한다
+    var rows = tabsNow().length
+    if (!(rows > 0)) rows = TAB_ROWS
+    // 전체 높이 = 위 여백 + (rows-2)*step + tabH(도감) + 최소 간격(TAB_GAP) + tabH(메뉴) + 아래 여백
+    var need = top + (rows - 2) * step + tabH + TAB_GAP + tabH + bot
     if (sh > 0 && need > sh) {
       var over = need - sh
       var ct = Math.min(top - 4, Math.ceil(over / 2))
       var cb = Math.min(bot - 4, over - ct)
       top -= ct
       bot -= cb
-      need = top + (TAB_ROWS - 2) * step + tabH + TAB_GAP + tabH + bot
+      need = top + (rows - 2) * step + tabH + TAB_GAP + tabH + bot
     }
     if (sh > 0 && need > sh) {
-      step = Math.floor((sh - top - bot + TAB_GAP) / TAB_ROWS)
+      step = Math.floor((sh - top - bot + TAB_GAP) / rows)
       if (step < 20) step = 20
       tabH = Math.min(TAB_H, step - TAB_GAP)
       if (tabH < 12) tabH = 12
-      need = top + (TAB_ROWS - 2) * step + tabH + TAB_GAP + tabH + bot
+      need = top + (rows - 2) * step + tabH + TAB_GAP + tabH + bot
     }
     return { step: step, tabH: tabH, top: top, bot: bot, h: need }
   }
@@ -2356,10 +2415,11 @@
     var f = invFrameGeom(geo)
     var out = []
     var dock = invDock(f, geo)
-    for (var i = 0; i < TABS.length; i++) {
-      var t = TABS[i]
+    var tabsA = tabsNow()
+    for (var i = 0; i < tabsA.length; i++) {
+      var t = tabsA[i]
       if (t.id === 'character') continue
-      var tr = tabRectAt(dock, i)
+      var tr = tabRectAt(dock, i, tabsA)
       out.push({ x: tr.x, y: tr.y, w: tr.w, h: tr.h, fn: makeTabClick(t.id) })
     }
     out.push({ x: f.x + Math.round(f.w / 2), y: f.y, w: Math.round(f.w / 2), h: f.topPad, fn: profileClick })
@@ -3098,6 +3158,24 @@
     requestBarInfo()
     refreshCurios(true)
   })
+
+  // 2026-12-28 — 차원 이동(모험/보스 → 생활) 시 숨긴 탭(능력치·스킬) 화면이 열려 있으면 안전하게 닫고 캐릭터 탭으로 이동
+  try {
+    ClientEvents.tick(function (event) {
+      try {
+        if (isAdvDimNow()) return
+        var scrNow = mc ? mc.screen : null
+        if (!scrNow) return
+        var mcT = global.MenuCore
+        var curT = ''
+        try { if (mcT && mcT.cli && typeof mcT.cli.currentTab === 'function') curT = String(mcT.cli.currentTab() || '') } catch (eCT0) {}
+        if (curT === 'stats' || curT === 'skill') {
+          disarmReturnToChar()
+          tapTab('character')
+        }
+      } catch (eHideTick) {}
+    })
+  } catch (eHideTickReg) {}
 
   // 인벤토리 창 — 바닐라 판 뒤 · 아이템 앞 (Background)
   //   여기서는 배경·패널·버튼·슬롯만 그린다. 툴팁은 담지 않고 Post 끝(flushPendingTip)에서 그린다.

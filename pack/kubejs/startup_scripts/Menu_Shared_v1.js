@@ -34,6 +34,33 @@ global.MenuCore = (function () {
   // 서브 화면(출석 · 랭킹 · 거래소 · 우편함 · 그룹 보이스 · 메뉴 메인)은 왼쪽 독에서
   //   '메뉴' 탭이 활성으로 보인다.
   var MENU_TAB = 'menu'
+  // 2026-12-28 형락님 — 인벤토리 사이드 탭을 월드(차원)별로 분리:
+  //   · 생활 월드(그 밖): 캐릭터 · 생활 · 상점 · 낚시 · 파티 · 도감 · 메뉴  (7탭 — 능력치·스킬 숨김)
+  //   · 모험(kubejs:rrpg)·보스(kubejs:rrpg_boss) 월드: 캐릭터 · 능력치 · 스킬 · 생활 · 낚시 · 파티 · 도감 · 메뉴 (8탭 — 상점 숨김)
+  var FISHING_TAB = { id: 'fishing', label: '낚시', glyph: 'fishing' }
+  var ADVENTURE_DIMS = { 'kubejs:rrpg': 1, 'kubejs:rrpg_boss': 1 }
+  function isAdventureDim(dim) {
+    var d = String(dim === undefined || dim === null ? '' : dim)
+    return ADVENTURE_DIMS[d] === 1
+  }
+  // 차원(dim)에 맞는 인벤토리 사이드 탭 목록 (각 탭 객체는 TABS 의 원본 참조 — 새 배열만 반환)
+  function tabsForDim(dim) {
+    var adv = isAdventureDim(dim)
+    var out = []
+    out.push(TABS[0])                         // 캐릭터
+    if (adv) { out.push(TABS[1]); out.push(TABS[2]) }   // 능력치 · 스킬 (모험/보스만)
+    out.push(TABS[3])                         // 생활
+    if (!adv) out.push(TABS[4])               // 상점 (생활 월드만)
+    out.push(FISHING_TAB)                     // 낚시 (두 월드 공통)
+    out.push(TABS[5]); out.push(TABS[6]); out.push(TABS[7])   // 파티 · 도감 · 메뉴
+    return out
+  }
+  // 이 차원에서 탭이 숨겨지는지 (숨긴 탭을 여는 클릭/단축 경로를 막을 때 쓴다)
+  function isTabHiddenInDim(id, dim) {
+    var adv = isAdventureDim(dim)
+    if (adv) return id === 'shop'
+    return id === 'stats' || id === 'skill'
+  }
 
   // ── 왼쪽 7탭 독 세로 배치 (2026-12-20 형락님) ─────────────
   //   "이거 사이드도 맨위에 부터 시작하고 메뉴만 제일아래로"
@@ -204,6 +231,11 @@ global.MenuCore = (function () {
   return {
     VERSION: VERSION,
     TABS: TABS,
+    FISHING_TAB: FISHING_TAB,
+    ADVENTURE_DIMS: ADVENTURE_DIMS,
+    isAdventureDim: isAdventureDim,
+    tabsForDim: tabsForDim,
+    isTabHiddenInDim: isTabHiddenInDim,
     MENU_TAB: MENU_TAB,
     DOCK_TOP: DOCK_TOP,
     DOCK_BOTTOM: DOCK_BOTTOM,
