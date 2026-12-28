@@ -61,6 +61,10 @@
   var CH_ROD_REQUEST = 'fishing:rod_request'  // 2026-12-26 — 4탭 허브 '낚싯대 커스텀' 탭 상태 요청
   var CH_ROD_EQUIP = 'fishing:rod_equip'      // 2026-12-26 — 미끼 장착/교체/해제
   var CH_ROD_STATE = 'fishing:rod_state'
+  var CH_ROD_ENHANCE = 'fishing:rod_enhance'  // 2026-12-28 — 낚싯대 강화(Lv.1~10 · 원(돈)만 · 성공/유지)
+  var CH_PART_BUY = 'fishing:part_buy'        // 2026-12-28 — 파츠 구매(찌·릴·낚싯줄·바늘 20종)
+  var CH_PART_EQUIP = 'fishing:part_equip'    // 2026-12-28 — 파츠 장착
+  var CH_RESYNC = 'fishing:minigame_resync'   // 2026-12-28 — 클라 타임아웃 시 상태/결과 재요청
 
   var REC_KEY = 'fishing_records_v1'
   var WORLD_REC_KEY = 'fishing_world_records_v1'
@@ -68,10 +72,13 @@
   var CONTEST_PENDING_KEY = 'fishing_contest_pending_v1'
   var COMPLETE_KEY = 'fishing_complete_v1'
   var EQUIP_KEY = 'fishing_equip_v1'         // 미끼 장착 상태 {"bait":"bait_worm"|""}
+  var PARTS_KEY = 'fishing_parts_v1'         // 파츠 수집·장착 {"owned":[...],"equip":{"bobber":"bobber_basic",...}}
   var SELL_COOLDOWN_MS = 700
-  var MOVE_LIMIT = 20          // 미니게임 시작 지점에서 20블록 넘게 멀어지면 취소
+  var MOVE_LIMIT = F.FISHING.moveLimitCast   // 24 — 미니게임 시작 지점에서 이만큼 멀어지면 취소
   var MAX_TAPS_SAVE = 200
   var PERFECT_FLOOR = 0.20     // 진행도가 이 아래로 한 번도 안 내려갔으면 완벽 포획
+  var RESULT_KEEP_MS = 3000    // 마지막 결과 패킷 3초 보관 — 클라 타임아웃 재요청 시 재전송
+  var ENHANCE_COOLDOWN_MS = 250
 
   var failLog = {}
   function logOnce(key, err) {
@@ -323,7 +330,7 @@
     try { setItemName(st, F.itemName(fish, roll.tier)) } catch (e3) {}
     var ok = false
     try { ok = writeFishData(st, fish, roll, recInfo) } catch (e4) { ok = false }
-    if (!ok) logOnce('nbt_write', fish.id + ' custom_data 쓰기/검증 실패')
+    if (!ok) { logOnce('nbt_write', fish.id + ' custom_data 쓰기/검증 실패'); return null }
     return st
   }
   function makeItemStack(id, count) {
@@ -409,14 +416,46 @@
     try { after = inv.getItem(idx) } catch (e4) {}
     return stackCount(after) === c - 1
   }
+  //   인벤토리에 넣고 '실제로 들어갔는지'를 측정한다 — p.give() 의 반환값(void)에 의존하지 않고
+  //   Inventory.add 뒤 스택이 비워졌는지(count 0)로 판정한다. 가득 차 못 넣으면 false (남은 스택은 st 에 그대로 남는다).
   function giveStack(p, st) {
     if (!p || !st) return false
+    if (isEmptyStack(st)) return true
+    var inv = invOf(p)
+    if (inv) {
+      try {
+        if (typeof inv.add === 'function') {
+          try { inv.add(st) } catch (eAdd) { logOnce('inv_add', eAdd) }
+          try { if (typeof inv.setChanged === 'function') inv.setChanged() } catch (eCh) {}
+          return isEmptyStack(st) || stackCount(st) <= 0
+        }
+      } catch (e1) {}
+    }
     try {
-      var r = p.give(st)
-      return r === undefined ? true : !!r
-    } catch (e1) {}
-    try { return !!p.getInventory().add(st) } catch (e2) {}
-    try { p.drop(st, false); return false } catch (e3) {}
+      p.give(st)
+      return isEmptyStack(st) || stackCount(st) <= 0
+    } catch (e2) { logOnce('give', e2) }
+    return false
+  }
+  //   인벤이 가득 차 지급하지 못한 아이템을 우편으로 보내는 폴백 (global.Mail.srv.sendSystemMail)
+  function sendItemByMail(server, p, st, title, body) {
+    if (!server || !p || !st) return false
+    try {
+      var M = (typeof global !== 'undefined' && global) ? global.Mail : null
+      if (M && M.srv && typeof M.srv.sendSystemMail === 'function') {
+        var res = M.srv.sendSystemMail(server, {
+          toUuid: uuidOf(p),
+          toName: nameOf(p),
+          fromLabel: '낚시',
+          title: title || '우편 도착',
+          body: body || '인벤토리가 가득 차 우편으로 보내드렸어요.',
+          items: [st],
+          idemKey: 'fishing-mail:' + uuidOf(p) + ':' + Date.now() + ':' + Math.floor(Math.random() * 100000)
+        })
+        if (res && res.ok) return true
+        logOnce('mail_fail', res ? (res.code || res.why || 'sendSystemMail 실패') : 'sendSystemMail 응답 없음')
+      }
+    } catch (e1) { logOnce('mail_err', e1) }
     return false
   }
   // Item.of(id, n) 2인자 크래시 패턴을 피해 1개씩 n번 지급한다.
@@ -737,23 +776,32 @@
     return null
   }
   function luckLevelOf(p) {
-    var rod = mainHandOf(p)
-    var rid = stackId(rod)
-    // 커스텀 낚싯대(kubejs:rod_*)도 이제 진짜 FishingRodItem — 행운의 바다 인챈트를 그대로 읽는다.
-    if (rid !== 'minecraft:fishing_rod' && !F.rodOf(rid)) rod = null
-    if (!rod) return 0
-    return Math.max(0, Math.min(3, enchLevelOf(rod, 'minecraft:luck_of_the_sea')))
-  }
-  //   커스텀 낚싯대(kubejs:rod_*, Lv.1~5)일 때만 그 정의를 돌려준다 — 아니면 null.
-  //   바닐라 기본 낚싯대(minecraft:fishing_rod)는 null → 2026-12-26 형락님 확정("기본낚싯대는 기본마크 물고기 / 응 나눠"):
-  //     기본 낚싯대는 ItemFishedEvent 를 가로채지 않고 바닐라 낚시(기본 마크 물고기·쓰레기·보물) 그대로 동작한다.
-  function rodOfPlayer(p) {
-    var st = mainHandOf(p)
-    var r = F.rodOf(stackId(st))
-    if (r && r.level > 0) return r
+    // 메인손 → 보조손 커스텀 낚싯대까지 읽는다(2026-12-28 M-2)
+    var m = mainHandOf(p)
+    var mid = stackId(m)
+    if (mid === 'minecraft:fishing_rod' || F.rodOf(mid)) {
+      var lm = enchLevelOf(m, 'minecraft:luck_of_the_sea')
+      return Math.max(0, Math.min(3, Math.floor(lm || 0)))
+    }
     var off = offHandOf(p)
-    var r2 = F.rodOf(stackId(off))
-    if (r2 && r2.level > 0) return r2
+    var oid = stackId(off)
+    if (oid === 'minecraft:fishing_rod' || F.rodOf(oid)) {
+      var lo = enchLevelOf(off, 'minecraft:luck_of_the_sea')
+      return Math.max(0, Math.min(3, Math.floor(lo || 0)))
+    }
+    return 0
+  }
+  //   스택이 커스텀 낚싯대(1~10레벨)인지 → 레벨 정의(rodDefOfStack) 또는 null
+  function rodDefOf(st) {
+    if (isEmptyStack(st)) return null
+    try { return F.rodDefOfStack(st) } catch (e1) { return null }
+  }
+  //   낚싯대 슬롯에서 지금의 레벨 정의를 얻는다(없는 데이터는 base 로 자동 승계 — Shared rodDefOfStack).
+  function rodOfPlayer(p) {
+    var d = rodDefOf(mainHandOf(p))
+    if (d && d.level > 0) return d
+    var d2 = rodDefOf(offHandOf(p))
+    if (d2 && d2.level > 0) return d2
     return null
   }
   //   지금 손에 커스텀 낚싯대(Lv.1~5)를 들고 있는가 — 찌 감시(hookWatchTick)도 커스텀 낚싯대일 때만 개입한다.
@@ -775,8 +823,10 @@
   function saveEquip(p, eq) {
     try { p.persistentData.putString(EQUIP_KEY, JSON.stringify({ bait: eq && eq.bait ? String(eq.bait) : '' })); return true } catch (e1) { return false }
   }
-  // ── 미끼: ① 커스텀 화면에서 장착한 미끼(보유>0) 우선 — 보조손에 그 미끼가 있으면 보조손, 없으면 인벤 첫 칸
-  //          ② 장착이 없거나 다 쓰면 보조손 → 인벤토리에서 가장 좋은 미끼 1종. (소모는 하지 않는다) ──
+  // ── 미끼 슬롯 (2026-12-28 C-1) ────────────────────────────────────
+  //   ① 커스텀 화면 [미끼] 탭에서 장착한 미끼(fishing_equip_v1) — 보조손 또는 인벤토리에 그 미끼가 있을 때만
+  //   ② 장착 미끼가 없거나 다 쓴 경우 → 보조손에 든 미끼
+  //   ③ 그 밖에는 null — 인벤토리에서 최고 티어 미끼를 몰래 자동 소모하지 않는다!
   function findBaitSlot(p) {
     var eq = loadEquip(p)
     if (eq.bait) {
@@ -801,19 +851,7 @@
     var off = offHandOf(p)
     var offBait = F.baitOf(stackId(off))
     if (offBait) return { bait: offBait, where: 'off', slot: -1, count: stackCount(off) }
-    var inv = invOf(p)
-    if (!inv) return null
-    var size = invSize(inv)
-    var limit = size > 36 ? 36 : size
-    var best = null
-    for (var i = 0; i < limit; i++) {
-      var st = null
-      try { st = inv.getItem(i) } catch (e1) { st = null }
-      var b = F.baitOf(stackId(st))
-      if (!b) continue
-      if (!best || b.tier > best.bait.tier) best = { bait: b, where: 'inv', slot: i, count: stackCount(st) }
-    }
-    return best
+    return null
   }
   function consumeFoundBait(p, found) {
     if (!found || !found.bait) return false
@@ -846,7 +884,7 @@
   function ownedRodLevels(p) {
     var out = {}
     var off = offHandOf(p)
-    var r0 = F.rodOf(stackId(off))
+    var r0 = rodDefOf(off)
     if (r0 && r0.level > 0) out[r0.level] = (out[r0.level] || 0) + stackCount(off)
     var inv = invOf(p)
     if (!inv) return out
@@ -855,7 +893,7 @@
     for (var i = 0; i < limit; i++) {
       var st = null
       try { st = inv.getItem(i) } catch (e1) { st = null }
-      var r = F.rodOf(stackId(st))
+      var r = rodDefOf(st)
       if (r && r.level > 0) out[r.level] = (out[r.level] || 0) + stackCount(st)
     }
     return out
@@ -868,18 +906,162 @@
     for (var i = 0; i < limit; i++) {
       var st = null
       try { st = inv.getItem(i) } catch (e1) { st = null }
-      var r = F.rodOf(stackId(st))
+      var r = rodDefOf(st)
       if (r && r.level === level) return i
     }
-    // 보조손(슬롯 40)에 든 낚싯대도 업그레이드 재료로 인정 — ownedRodLevels 가 보조손을 '보유'로 세므로 서버도 같이 맞춘다.
     try {
       if (size > 40) {
         var off = inv.getItem(40)
-        var ro = F.rodOf(stackId(off))
+        var ro = rodDefOf(off)
         if (ro && ro.level === level) return 40
       }
     } catch (e2) {}
     return -1
+  }
+  function invStackAt(p, slot) {
+    var inv = invOf(p)
+    if (!inv) return null
+    try { return inv.getItem(slot) } catch (e1) { return null }
+  }
+  //   지금 강화/표시할 대표 낚싯대 — ① 주손에 든 커스텀 낚싯대 ② 보조손 ③ 보유 낚싯대 중 가장 높은 레벨
+  //   반환: { slot, stack, def } 또는 null
+  function findBestRodSlot(p) {
+    var inv = invOf(p)
+    if (!inv) return null
+    var size = invSize(inv)
+    var sel = selectedSlotOf(p)
+    if (sel >= 0) {
+      var stSel = invStackAt(p, sel)
+      var dSel = rodDefOf(stSel)
+      if (dSel && dSel.level > 0) return { slot: sel, stack: stSel, def: dSel }
+    }
+    if (size > 40) {
+      var stOff = invStackAt(p, 40)
+      var dOff = rodDefOf(stOff)
+      if (dOff && dOff.level > 0) return { slot: 40, stack: stOff, def: dOff }
+    }
+    var limit = size > 36 ? 36 : size
+    var best = null
+    for (var i = 0; i < limit; i++) {
+      var st = invStackAt(p, i)
+      var d = rodDefOf(st)
+      if (!d || !(d.level > 0)) continue
+      if (!best || d.level > best.def.level) best = { slot: i, stack: st, def: d }
+    }
+    return best
+  }
+  //   낚싯대 스택에 fish_rod_lv 를 쓴다 — 기존 custom_data 키는 보존. 성공 시 true
+  function writeRodLevel(stack, lv) {
+    var j = jcls()
+    if (!j.tag) return false
+    var tag = tagOfStack(stack)
+    if (!tag) { try { tag = new j.tag() } catch (e0) { return false } }
+    try { tag.putInt('fish_rod_lv', Math.floor(Number(lv) || 1)) } catch (e1) { return false }
+    var wrote = false
+    if (j.dc && j.customData) {
+      try { stack.set(j.dc.CUSTOM_DATA, j.customData.of(tag)); wrote = true } catch (e2) { wrote = false }
+    }
+    if (!wrote) { try { stack.set('minecraft:custom_data', tag); wrote = true } catch (e3) { wrote = false } }
+    if (!wrote) { try { stack.nbt = tag; wrote = true } catch (e4) { wrote = false } }
+    if (!wrote) return false
+    var back = tagOfStack(stack)
+    return !!back && tagNum(back, 'fish_rod_lv') === Math.floor(Number(lv) || 1)
+  }
+  //   슬롯의 낚싯대를 newDef 레벨로 교체한다(같은 base 면 제자리 custom_data·이름 갱신, base 가 바뀌면 새 스택으로 교체하며 인챈트 복사). 성공 시 true
+  function applyRodLevelAt(p, slot, oldDef, newDef) {
+    var inv = invOf(p)
+    if (!inv || !newDef) return false
+    var st = invStackAt(p, slot)
+    if (isEmptyStack(st)) return false
+    if (oldDef && oldDef.base === newDef.base) {
+      if (!writeRodLevel(st, newDef.level)) return false
+      try { setItemName(st, newDef.name) } catch (e1) {}
+      try { if (typeof inv.setChanged === 'function') inv.setChanged() } catch (e2) {}
+      try { inv.setItem(slot, st) } catch (e3) {}
+      return true
+    }
+    var fresh = null
+    try { fresh = Item.of(newDef.id) } catch (e4) { fresh = null }
+    if (!fresh || isEmptyStack(fresh)) return false
+    try { fresh.setCount(1) } catch (e5) {}
+    try { setItemName(fresh, newDef.name) } catch (e6) {}
+    // 인챈트(행운의 바다·미끼 등)가 있으면 새 스택으로 옮긴다
+    try {
+      var dc = jcls().dc
+      if (dc && dc.ENCHANTMENTS) {
+        var ench = st.get(dc.ENCHANTMENTS)
+        if (ench) fresh.set(dc.ENCHANTMENTS, ench)
+      }
+    } catch (e7) {}
+    if (!writeRodLevel(fresh, newDef.level)) return false
+    try { inv.setItem(slot, fresh) } catch (e8) { return false }
+    try { if (typeof inv.setChanged === 'function') inv.setChanged() } catch (e9) {}
+    var back = invStackAt(p, slot)
+    var bd = rodDefOf(back)
+    return !!bd && bd.level === newDef.level
+  }
+
+  // ── 파츠 수집·장착 (persistentData fishing_parts_v1) ───────────────
+  function loadParts(p) {
+    var out = { owned: {}, equip: F.defaultPartEquip() }
+    var txt = ''
+    try { if (p && p.persistentData) txt = String(p.persistentData.getString(PARTS_KEY) || '') } catch (e1) { txt = '' }
+    if (txt) {
+      try {
+        var d = JSON.parse(txt)
+        if (d && typeof d === 'object') {
+          if (d.owned && d.owned.length !== undefined) {
+            for (var i = 0; i < d.owned.length; i++) {
+              var pb = F.partOf(String(d.owned[i]))
+              if (pb) out.owned[pb.base] = true
+            }
+          }
+          if (d.equip && typeof d.equip === 'object') {
+            for (var k = 0; k < F.PART_KINDS.length; k++) {
+              var kind = F.PART_KINDS[k]
+              var want = F.partOf(String(d.equip[kind] || ''))
+              if (want && want.kind === kind) out.equip[kind] = want.base
+            }
+          }
+        }
+      } catch (e2) {}
+    }
+    // 기본 파츠 4종은 언제나 무료 보유
+    for (var k2 = 0; k2 < F.PART_KINDS.length; k2++) {
+      var dk = F.PART_KINDS[k2]
+      out.owned[F.DEFAULT_PART_EQUIP[dk]] = true
+    }
+    return out
+  }
+  function saveParts(p, parts) {
+    var owned = []
+    var kb
+    for (kb in parts.owned) { if (Object.prototype.hasOwnProperty.call(parts.owned, kb) && parts.owned[kb]) owned.push(String(kb)) }
+    var eq = {}
+    for (var i = 0; i < F.PART_KINDS.length; i++) {
+      var kind = F.PART_KINDS[i]
+      eq[kind] = parts.equip[kind] || F.DEFAULT_PART_EQUIP[kind]
+    }
+    try { p.persistentData.putString(PARTS_KEY, JSON.stringify({ owned: owned, equip: eq })); return true } catch (e1) { return false }
+  }
+  function partsEquipMapOf(p) {
+    return loadParts(p).equip
+  }
+  function encodePartsOwned(parts) {
+    var out = []
+    for (var i = 0; i < F.PARTS_ALL.length; i++) {
+      var pb = F.PARTS_ALL[i].base
+      if (parts.owned[pb] || Number(F.PARTS_ALL[i].price) <= 0) out.push(pb)
+    }
+    return out.join(';')
+  }
+  function encodePartsEquip(parts) {
+    var out = []
+    for (var i = 0; i < F.PART_KINDS.length; i++) {
+      var k = F.PART_KINDS[i]
+      out.push(k + '|' + String(parts.equip[k] || F.DEFAULT_PART_EQUIP[k]))
+    }
+    return out.join(';')
   }
 
   // ══════════════════════════════════════════════════════════════
@@ -958,6 +1140,7 @@
   // 7) 장력 밀당 미니게임 세션 (서버 권위)
   // ══════════════════════════════════════════════════════════════
   var sessions = {}
+  var lastResults = {}   // key → { at, sid, data } — 마지막 결과 패킷 3초 보관(클라 타임아웃 재요청 재전송용)
   var sessionSeq = 0
   function newSessionId() {
     try {
@@ -1031,6 +1214,7 @@
         baitBoxMult: s.mods.baitBoxMult,
         chargeMult: s.mods.chargeMult,
         decayMult: s.mods.decayMult,
+        lineSave: s.mods.lineSave || 0,
         startProgress: F.TENSION.startProgress,
         cursorStart: F.round3(F.zoneAt(r, 0))
       })
@@ -1111,6 +1295,7 @@
       if (ex.firstBonus) d.firstBonus = ex.firstBonus
       if (ex.worldRecord) { d.worldRecord = 1; d.worldSize = ex.worldSize || 0; d.worldHolder = ex.worldHolder || '' }
       if (ex.completed) { d.completed = 1; d.completePaid = ex.completePaid || 0 }
+      lastResults[s.key] = { at: Date.now(), sid: s.id, data: d }
       p.sendData(CH_RESULT, d)
     } catch (e1) { logOnce('send_result', e1) }
   }
@@ -1124,7 +1309,8 @@
     var o = opts || {}
     var rod = o.rod || F.DEFAULT_ROD
     var bait = o.bait || null
-    var mods = F.modsOf(rod, bait)
+    var parts = o.parts || F.resolveParts(null)
+    var mods = F.modsOf(rod, bait, parts)
     var round = F.makeTensionRound(grade.id, Math.random)
     var now = Date.now()
     var pos = posOf(p) || { x: 0, y: 0, z: 0 }
@@ -1140,10 +1326,12 @@
       rod: rod,
       bait: bait,
       baitLeft: o.baitLeft !== undefined ? o.baitLeft : 0,
-      mods: { boxMult: mods.boxMult, rodBoxMult: mods.rodBoxMult, baitBoxMult: mods.baitBoxMult, chargeMult: mods.chargeMult, decayMult: mods.decayMult, sizeBias: mods.sizeBias },
+      mods: { boxMult: mods.boxMult, rodBoxMult: mods.rodBoxMult, baitBoxMult: mods.baitBoxMult, chargeMult: mods.chargeMult, decayMult: mods.decayMult, sizeBias: mods.sizeBias, lineSave: mods.lineSave || 0 },
       round: round,
       state: st,
       hold: false,
+      hist: [],               // 25ms 서브스텝 스냅샷 — onInputPacket 지연 보정(되감기)용
+      lineSaveUsed: false,    // 줄 끊김 방지 1회 — 라운드당 1회
       introMs: F.TENSION.introMs,
       roundStartedAt: now,
       startedAt: now,
@@ -1182,6 +1370,13 @@
     if (!s || s.ended) return
     s.ended = true
     try { delete sessions[s.key] } catch (eD) {}
+    // C-2 — 미끼는 '포획 성공 확정' 시에만 1개 소모한다(실패·취소·도망 시 미끼 유지).
+    if (s.bait) {
+      try {
+        var bf = findBaitSlot(p)
+        if (bf && bf.bait && bf.bait.base === s.bait.base) consumeFoundBait(p, bf)
+      } catch (eBait) { logOnce('bait_consume', eBait) }
+    }
     var perfect = s.lowest >= PERFECT_FLOOR
     var fish = s.fish
     var roll = F.rollCatch(fish, Math.random(), Math.random(), perfect, s.mods.sizeBias)
@@ -1189,7 +1384,20 @@
     var extra = { firstBonus: 0, worldRecord: false, worldSize: 0, worldHolder: '', completed: false, completePaid: 0 }
     var st = makeFishStack(fish, roll, recInfo)
     var given = false
-    if (st) given = giveStack(p, st)
+    var mailed = false
+    if (st) {
+      given = giveStack(p, st)
+      if (!given) {
+        // M-1 — 인벤이 가득 차 지급하지 못하면 우편으로 폴백
+        mailed = sendItemByMail(server, p, st, '물고기 우편 도착', '인벤토리가 가득 차 배달하지 못한 물고기를 우편으로 보내드렸어요.')
+        if (mailed) {
+          try { p.tell(Text.of('§e[낚시] 인벤토리가 가득 차 물고기를 우편으로 보내드렸어요. (/우편함)')) } catch (eM0) {}
+        }
+      }
+    } else {
+      try { p.tell(Text.of('§c[낚시] 물고기 데이터를 만들지 못해 지급하지 못했어요. 운영자에게 알려 주세요.')) } catch (eM1) {}
+    }
+    if (mailed) extra.mailed = true
 
     // 도감 첫 등록 보너스
     if (recInfo.first) {
@@ -1278,17 +1486,35 @@
     if (roundNo !== 0) return
     var now = Date.now()
     var hold = nbtNum(data, 'hold', 0) > 0
-    // 도착 시각까지 먼저 적분한 뒤 새 입력을 반영한다 — 이전 hold 는 도착 직전까지, 새 hold 는 도착 순간부터.
-    //   (20ms 드롭 스로틀 제거 — 빠른 탭의 최종 상태가 버려지지 않는다 · 같은 값이면 무시)
-    var res = stepSession(s, now)
+    // 클라 로컬 시각(ms) — hold 가 바뀐 순간의 클라 시뮬레이션 t. 있으면 그 시점으로 되감아 적용(C-3 지연 보정).
+    //   ★ 't' 키가 아예 없는 구형/타 패킷은 getInt(없는 키)=0 을 유효값으로 오인하지 않도록 존재 여부를 먼저 확인한다.
+    var hasT = false
+    try { hasT = (typeof data.contains === 'function') ? !!data.contains('t') : (data.t !== undefined) } catch (eHT) { hasT = false }
+    var clientT = hasT ? nbtNum(data, 't', -1) : -1
+    var res
+    if (isFinite(clientT) && clientT >= 0 && s.state.t > 0.001) {
+      var targetT = clientT / 1000
+      if (targetT > s.state.t) targetT = s.state.t
+      if (targetT < 0) targetT = 0
+      res = rewindAndApply(s, targetT, hold, now)
+    } else {
+      // 클라 t 가 없을 때: 도착 시각 기준 — 새 hold 를 먼저 반영하고 지금까지 적분한다.
+      if (s.hold !== hold) s.hold = hold
+      res = stepSession(s, now)
+    }
     if (res === 'win') { finishSuccess(server, p, s); return }
     if (res === 'lose') { finishFail(server, p, s, 'escaped'); return }
     if (res === 'timeout') { finishFail(server, p, s, 'timeout'); return }
-    if (s.hold === hold) return
-    s.hold = hold
+    if (s.pendingLineSave) {
+      s.pendingLineSave = false
+      sendFeedback(p, s, 'linesave')
+    }
+    if (s.hold !== hold) s.hold = hold
     s.lastInputAt = now
   }
   //   서버 틱 적분. 'win' | 'lose' | 'timeout' | 'run'
+  //   ★ 2026-12-28 C-3 — 클라가 보낸 로컬 시각(clientT ms)으로 지연 보정: 도착보다 lag 만큼 전 시점(targetT)으로
+  //   스냅샷을 되감고 새 hold 로 지금까지 다시 적분한다(안전 클램프 0~0.5초). 클라 t 가 없거나 이상하면 보정 없이 지금 반영.
   function stepSession(s, now) {
     var introEnd = s.roundStartedAt + s.introMs
     if (now <= introEnd) { s.lastStepAt = now; return 'run' }
@@ -1305,11 +1531,52 @@
       rem -= d
       F.stepTension(s.round, s.state, s.hold, d / 1000, s.mods)
       if (s.state.progress < s.lowest) s.lowest = s.state.progress
+      // 줄 끊김 방지 1회 — 진행도가 0에 닿는 순간, 라운드당 1회 0.15로 구제
+      if (s.state.progress <= F.TENSION.loseAt && !s.lineSaveUsed && Number(s.mods.lineSave || 0) > 0) {
+        s.lineSaveUsed = true
+        s.state.progress = F.FISHING.lineSaveProgress
+        if (s.state.progress < s.lowest) s.lowest = s.state.progress
+        s.pendingLineSave = true
+      }
+      if (s.hist) {
+        s.hist.push({ t: s.state.t, x: s.state.x, v: s.state.v, zone: s.state.zone, progress: s.state.progress, inside: s.state.inside, halfEff: s.state.halfEff, lowest: s.lowest })
+        if (s.hist.length > 80) s.hist.shift()
+      }
       if (s.state.progress >= F.TENSION.winAt) return 'win'
       if (s.state.progress <= F.TENSION.loseAt) return 'lose'
       if (s.state.t * 1000 > Number(s.round.timeLimit)) return 'timeout'
     }
     return 'run'
+  }
+  //   지연 보정 — targetT(초) 시점의 스냅샷으로 되감은 뒤 newHold 로 now 까지 재적분
+  function rewindAndApply(s, targetT, newHold, now) {
+    var introEnd = s.roundStartedAt + s.introMs
+    if (now <= introEnd) { s.hold = newHold; s.lastStepAt = now; return 'run' }
+    var curT = s.state.t
+    var lag = curT - targetT
+    if (!(lag > 0.02)) { var r0 = stepSession(s, now); if (r0 !== 'run') return r0; s.hold = newHold; return 'run' }
+    if (lag > 0.5) lag = 0.5       // 안전 클램프 — 너무 오래된 입력은 0.5초까지만 되감는다
+    targetT = curT - lag
+    var snap = null
+    var si = -1
+    if (s.hist) {
+      for (var i = s.hist.length - 1; i >= 0; i--) {
+        if (s.hist[i].t <= targetT + 0.0001) { snap = s.hist[i]; si = i; break }
+      }
+    }
+    if (!snap) { var r1 = stepSession(s, now); if (r1 !== 'run') return r1; s.hold = newHold; return 'run' }
+    s.state.t = snap.t
+    s.state.x = snap.x
+    s.state.v = snap.v
+    s.state.zone = snap.zone
+    s.state.progress = snap.progress
+    s.state.inside = snap.inside
+    s.state.halfEff = snap.halfEff
+    s.lowest = snap.lowest
+    s.hist = s.hist.slice(0, si + 1)
+    s.hold = newHold
+    s.lastStepAt = introEnd + snap.t * 1000
+    return stepSession(s, now)
   }
 
   function cancelSession(p, reason) {
@@ -1340,6 +1607,31 @@
         var sid = nbtStr(event.data, 'sid', '')
         if (sid && sid !== s.id) return
         cancelSession(p, 'gui')
+      })
+    })
+    // M-4 — 클라 타임아웃 시 상태/결과 재요청에 응답: 진행 중이면 상태를 다시 보내고,
+    //      방금 끝난 세션이면 3초 안에 한해 마지막 결과 패킷을 재전송한다.
+    NetworkEvents.dataReceived(CH_RESYNC, function (event) {
+      safe('resync', function () {
+        var p = event.player
+        if (!p) return
+        var key = uuidOf(p)
+        if (!key) return
+        var sid = nbtStr(event.data, 'sid', '')
+        var s = sessions[key]
+        if (s && !s.ended && (!sid || sid === s.id)) {
+          sendState(p, s)
+          return
+        }
+        var lr = lastResults[key]
+        if (lr && lr.data && Date.now() - lr.at <= RESULT_KEEP_MS) {
+          if (!sid || sid === lr.sid) {
+            try { p.sendData(CH_RESULT, lr.data) } catch (eR) {}
+            return
+          }
+        }
+        // 결과가 없으면 상태 패킷도 돌려줘 클라가 바로 정리할 수 있게 한다
+        if (s && !s.ended) sendState(p, s)
       })
     })
   } catch (eNet) {
@@ -1408,16 +1700,19 @@
       if (!aliveKeys[k]) { try { delete hookSeen[k] } catch (e6) {} }
     }
   }
-  function rollFishFor(p, ctx, rod, bait, rain) {
+  //   parts: F.resolveParts(equipMap) — 바늘 등급 가중·대어 치우침 반영, bait: 미끼 정의 또는 null
+  function rollFishFor(p, ctx, rod, bait, rain, parts) {
     var luck = luckLevelOf(p)
-    var grade = F.pickGrade(Math.random(), luck, rain, bait ? bait.effects.gradeMult : null)
+    var hookEff = (parts && parts.hook && parts.hook.effects) ? parts.hook.effects : null
+    var gm = F.combineGradeMult(bait ? bait.effects.gradeMult : null, hookEff ? hookEff.gradeMult : null)
+    var grade = F.pickGrade(Math.random(), luck, rain, gm)
     var fish = null
     var tries = 0
     while (!fish && tries < 8) {
       fish = F.pickFish(grade.id, ctx, Math.random())
       if (!fish) {
         // 이 물 종류에 그 등급 어종이 없으면(예: 바다에 전설 황금잉어만 있는 경우 등) 한 단계 낮춰 다시 뽑는다
-        grade = F.pickGrade(Math.random() * 0.999, 0, rain, bait ? bait.effects.gradeMult : null)
+        grade = F.pickGrade(Math.random() * 0.999, 0, rain, gm)
         fish = F.pickFish(grade.id, ctx, Math.random())
       }
       tries++
@@ -1465,15 +1760,13 @@
     clearDrops()
     // 내구도 무제한 — 커스텀 낚싯대 5종은 내구도를 소모하지 않는다(raks_mobs RaksFishingRodItem · 구버전 내구도 차감 호출 제거, 2026-12-26).
 
+    var parts = F.resolveParts(partsEquipMapOf(p))
     var found = findBaitSlot(p)
     var bait = found ? found.bait : null
-    // rod = 위에서 확인한 커스텀 낚싯대(Lv.1~5) — 자기 단계 보정
-    var pick = rollFishFor(p, ctx, rod, bait, ctx.rain)
-    var baitLeft = 0
-    if (bait) {
-      consumeFoundBait(p, found)
-      baitLeft = baitCountOf(p, bait.base)
-    }
+    // rod = 위에서 확인한 커스텀 낚싯대(레벨 1~10) — 자기 단계 보정 · parts(찌·릴·줄·바늘) 합산
+    var pick = rollFishFor(p, ctx, rod, bait, ctx.rain, parts)
+    // C-2 — 미끼는 여기서 차감하지 않는다(세션에 bait 만 보관 → finishSuccess 확정 시 1개 차감 · 실패/취소 시 미끼 유지)
+    var baitLeft = bait ? baitCountOf(p, bait.base) : 0
     var server = serverOf(p)
     var hx = NaN, hy = NaN, hz = NaN
     if (hpos) {
@@ -1481,7 +1774,7 @@
     }
     var hposData = (isFinite(hx) && isFinite(hy) && isFinite(hz)) ? { x: hx, y: hy, z: hz } : null
     startMinigame(p, server, pick.fish, pick.grade, {
-      rod: rod, bait: bait, baitLeft: baitLeft,
+      rod: rod, bait: bait, baitLeft: baitLeft, parts: parts,
       hookPos: hposData, hookWater: ctx.water, hookBiome: ctx.biome
     })
     // 찌는 이미 회수됨(player.fishing = null) → 낚싯대 모델은 자동으로 대기 모델(rod_<key>.json)로 돌아간다
@@ -1522,13 +1815,13 @@
         var dz = pos.z - s.origin.z
         if (dx * dx + dy * dy + dz * dz > MOVE_LIMIT * MOVE_LIMIT) { finishFail(server, p, s, 'moved'); continue }
       }
-      // 물을 벗어나면 도망 — 기준은 플레이어가 아니라 낚아챈 순간 확인한 찌가 착수한 물 종류(세션에 저장)
-      if (!(s.hookWater === 'sea' || s.hookWater === 'river')) { finishFail(server, p, s, 'left_water'); continue }
+      // (L-1) 예전의 죽은 left_water 검사는 제거 — 물 종류는 onFished 에서 이미 확인했고 세션엔 지/바다만 들어온다.
       if (now > s.expiresAt) { finishFail(server, p, s, 'timeout'); continue }
       var res = stepSession(s, now)
       if (res === 'win') { finishSuccess(server, p, s); continue }
       if (res === 'lose') { finishFail(server, p, s, 'escaped'); continue }
       if (res === 'timeout') { finishFail(server, p, s, 'timeout'); continue }
+      if (s.pendingLineSave) { s.pendingLineSave = false; sendFeedback(p, s, 'linesave') }
       if (now - s.lastStateAt >= F.TENSION.stateIntervalMs) sendState(p, s)
     }
   }
@@ -2283,15 +2576,14 @@
     var rid = F.normId(base)
     var rodDef = F.ROD_BY_ID[rid] || null
     if (rodDef) {
-      var own = ownedRodLevels(p)
-      if (own[rodDef.level] > 0) {
-        sendShopState(p, '이미 보유한 ' + rodDef.name + ' 이에요.', 'err'); return 0
-      }
-      // Lv.2~5 는 직접 구매 불가 — 직전 단계 낚싯대를 소모하는 업그레이드(shopUpgrade)로만 획득한다.
-      if (rodDef.level >= 2) {
-        var prevDefB = F.rodByLevel(rodDef.level - 1)
-        sendShopState(p, 'Lv.' + rodDef.level + ' ' + rodDef.name + '는 바로 구매할 수 없어요. Lv.' + prevDefB.level + ' ' + prevDefB.name + '를 업그레이드해야 해요. (업그레이드 ' + F.comma(rodDef.upgradeCost) + '원)', 'err')
+      // Lv.1 나무 낚싯대 1종만 상점에서 직접 구매(5,000원). Lv.2~10 은 [낚싯대 커스텀 › 강화]에서 원(돈)으로만.
+      if (rodDef.level !== 1) {
+        sendShopState(p, 'Lv.2~10 낚싯대는 [낚싯대 커스텀 › 강화] 탭에서 원(돈)으로 강화해 만들 수 있어요.', 'err')
         return 0
+      }
+      var own = ownedRodLevels(p)
+      if (own[1] > 0) {
+        sendShopState(p, '이미 Lv.1 ' + rodDef.name + '을 보유하고 있어요. 강화는 [낚싯대 커스텀 › 강화] 탭에서 해요.', 'err'); return 0
       }
       var costR = rodDef.price
       var wdR = withdrawMoney(p, costR)
@@ -2306,7 +2598,7 @@
         return 0
       }
       playSound(p, 'minecraft:ui.toast.challenge_complete', 0.22, 1.2)
-      var msgR = rodDef.name + ' 구매 완료! -' + F.comma(costR) + '원'
+      var msgR = 'Lv.1 ' + rodDef.name + ' 구매 완료! -' + F.comma(costR) + '원'
       try { p.tell(Text.of('§a[낚시상점] §f' + msgR)) } catch (e2) {}
       sendShopState(p, msgR, 'ok')
       return 1
@@ -2314,43 +2606,12 @@
     sendShopState(p, '알 수 없는 상품이에요.', 'err')
     return 0
   }
+  // 구버전 패킷(fishing:shop_upgrade) 호환 — 이제 업그레이드는 [낚싯대 커스텀 › 강화] 탭에서 한다.
   function shopUpgrade(p, toRaw) {
     if (!p) return 0
     if (!shopRateOk(p)) { sendShopState(p, '', ''); return 0 }
-    var to = Math.floor(Number(toRaw))
-    var rodDef = F.rodByLevel(to)
-    if (!rodDef || !(to >= 2)) { sendShopState(p, '업그레이드할 수 없는 단계예요.', 'err'); return 0 }
-    var prevLevel = to - 1
-    var prevSlot = findRodSlot(p, prevLevel)
-    if (prevSlot < 0) {
-      var prevDefU = F.rodByLevel(prevLevel)
-      sendShopState(p, 'Lv.' + prevLevel + ' ' + (prevDefU ? prevDefU.name : '이전 단계 낚싯대') + '가 인벤토리에 있어야 업그레이드할 수 있어요. (업그레이드 ' + F.comma(rodDef.upgradeCost) + '원)', 'err')
-      return 0
-    }
-    var cost = rodDef.upgradeCost
-    var wd = withdrawMoney(p, cost)
-    if (!wd.ok) {
-      sendShopState(p, '잔액이 부족해요. (' + F.comma(cost) + '원 필요 · 보유 ' + F.comma(Math.max(0, walletBalance(p))) + '원)', 'err')
-      return 0
-    }
-    if (!clearSlot(p, prevSlot)) {
-      depositMoney(p, cost)
-      sendShopState(p, '이전 낚싯대를 회수하지 못해 취소했어요.', 'err')
-      return 0
-    }
-    var given = giveItemId(p, rodDef.id, 1)
-    if (given < 1) {
-      depositMoney(p, cost)
-      giveItemId(p, F.rodByLevel(prevLevel).id, 1)
-      sendShopState(p, '인벤토리에 빈 칸이 없어 업그레이드를 취소했어요.', 'err')
-      return 0
-    }
-    playSound(p, 'minecraft:ui.toast.challenge_complete', 0.25, 1.3)
-    playSound(p, 'minecraft:entity.player.levelup', 0.20, 1.4)
-    var msg = F.rodByLevel(prevLevel).name + ' → ' + rodDef.name + ' 업그레이드 완료! -' + F.comma(cost) + '원'
-    try { p.tell(Text.of('§a[낚시상점] §f' + msg)) } catch (e1) {}
-    sendShopState(p, msg, 'ok')
-    return 1
+    sendShopState(p, '낚싯대 업그레이드는 [낚싯대 커스텀 › 강화] 탭으로 옮겨졌어요. (Lv.1~10 · 실패 시 레벨 유지 · 하락·파괴 없음)', 'err')
+    return 0
   }
   try {
     NetworkEvents.dataReceived(CH_SHOP_REQ, function (event) {
@@ -2377,25 +2638,60 @@
   } catch (eShopNet) { logOnce('shop_net', eShopNet) }
 
   // ══════════════════════════════════════════════════════════════
-  // 12-2) 낚싯대 커스텀 탭(4탭 허브 3번째) — 미끼 장착/교체/해제 상태 (2026-12-26)
-  //     fishing:rod_request → fishing:rod_state { equip:'bait_worm'|'', baits, rods, balance, msg, msgKind }
-  //     fishing:rod_equip   { bait: 'bait_worm' | '' }  → 보유 검증 후 저장 → rod_state 푸시
-  //     · '장착'은 미끼에만 — 낚싯대는 상점 탭에서 구매/업그레이드한다. 찌·릴 커스텀은 준비 중 슬롯.
+  // 12-2) 낚싯대 커스텀 탭(4탭 허브 3번째) — 서브탭 6개: [강화][찌][릴][낚싯줄][바늘][미끼] (2026-12-28)
+  //     fishing:rod_request  → fishing:rod_state
+  //     fishing:rod_equip    { bait }        — 미끼 장착/교체/해제
+  //     fishing:rod_enhance  {}              — 낚싯대 강화(Lv.1~10 · 원(돈)만 · 성공/유지만 · 250ms 레이트리밋)
+  //     fishing:part_buy     { id }          — 파츠 구매(원 차감)
+  //     fishing:part_equip   { id }          — 파츠 장착
+  //   rod_state: { equip, balance, rods, baits, rodLv, rodBase, rodName, nextLv, nextBase, nextName, nextCost, nextSucc, nextStay,
+  //                partsOwned, partsEquip, stBox, stCharge, stDecay, stBite, stBig, stLine, msg, msgKind }
   // ══════════════════════════════════════════════════════════════
-  function sendRodState(p, msg, msgKind) {
-    if (!p || typeof p.sendData !== 'function') return
+  function rodStatePayload(p) {
     var bal = -1
     try { bal = walletBalance(p) } catch (e0) { bal = -1 }
     var eq = loadEquip(p)
+    var parts = loadParts(p)
+    var res = F.resolveParts(parts.equip)
+    var best = findBestRodSlot(p)
+    var curDef = best ? best.def : null
+    // 종합 스탯 카드 — 장착 5종(낚싯대 + 찌 + 릴 + 낚싯줄 + 바늘) 합산 · 미끼 제외
+    var mods = F.modsOf(curDef || F.DEFAULT_ROD, null, res)
+    var nextDef = curDef ? F.rodByLevel(curDef.level + 1) : null
+    var odds = curDef ? F.enhanceOdds(curDef.level) : null
+    return {
+      equip: eq.bait || '',
+      balance: bal,
+      rods: encodeShopRods(p),
+      baits: encodeShopBaits(p),
+      rodLv: curDef ? curDef.level : 0,
+      rodBase: curDef ? curDef.base : '',
+      rodName: curDef ? curDef.name : '',
+      nextLv: nextDef ? nextDef.level : 0,
+      nextBase: nextDef ? nextDef.base : '',
+      nextName: nextDef ? nextDef.name : '',
+      nextCost: odds ? Number(odds.cost) : 0,
+      nextSucc: odds ? Number(odds.succ) : 0,
+      nextStay: odds ? Number(odds.stay) : 0,
+      partsOwned: encodePartsOwned(parts),
+      partsEquip: encodePartsEquip(parts),
+      stBox: F.round3(mods.boxMult),
+      stCharge: F.round3(mods.chargeMult),
+      stDecay: F.round3(mods.decayMult),
+      stBite: F.round3(mods.biteMult),
+      stBig: F.round3(mods.sizeBias),
+      stLine: Number(mods.lineSave || 0),
+      msg: '',
+      msgKind: ''
+    }
+  }
+  function sendRodState(p, msg, msgKind) {
+    if (!p || typeof p.sendData !== 'function') return
     try {
-      p.sendData(CH_ROD_STATE, {
-        equip: eq.bait || '',
-        balance: bal,
-        rods: encodeShopRods(p),
-        baits: encodeShopBaits(p),
-        msg: msg ? String(msg) : '',
-        msgKind: msgKind ? String(msgKind) : ''
-      })
+      var d = rodStatePayload(p)
+      d.msg = msg ? String(msg) : ''
+      d.msgKind = msgKind ? String(msgKind) : ''
+      p.sendData(CH_ROD_STATE, d)
     } catch (e1) { logOnce('rod_state', e1) }
   }
   function rodEquip(p, baseRaw) {
@@ -2419,6 +2715,105 @@
     sendRodState(p, msg2, 'ok')
     return 1
   }
+  var rodBusy = {}
+  function rodRateOk(p) {
+    var key = uuidOf(p)
+    var now = Date.now()
+    if (rodBusy[key] && now - rodBusy[key] < ENHANCE_COOLDOWN_MS) return false
+    rodBusy[key] = now
+    if (Object.keys(rodBusy).length > MAX_TAPS_SAVE) {
+      for (var k in rodBusy) { if (now - rodBusy[k] > 60000) delete rodBusy[k] }
+    }
+    return true
+  }
+  // ── 낚싯대 강화(Lv.1~10) — 원(돈)만 · 성공/유지만 · 하락·파괴 0% ──
+  function rodEnhance(p) {
+    if (!p) return 0
+    if (!rodRateOk(p)) { sendRodState(p, '', ''); return 0 }
+    var best = findBestRodSlot(p)
+    if (!best) {
+      sendRodState(p, '강화할 낚싯대가 없어요. 낚시 상점에서 Lv.1 나무 낚싯대를 먼저 구매해 주세요.', 'err')
+      return 0
+    }
+    var cur = best.def
+    var odds = F.enhanceOdds(cur.level)
+    if (!odds) {
+      sendRodState(p, '이미 최고 단계(Lv.10 ★각성)예요.', 'err')
+      return 0
+    }
+    var cost = Number(odds.cost)
+    var wd = withdrawMoney(p, cost)
+    if (!wd.ok) {
+      sendRodState(p, '잔액이 부족해요. (' + F.comma(cost) + '원 필요 · 보유 ' + F.comma(Math.max(0, walletBalance(p))) + '원)', 'err')
+      return 0
+    }
+    var roll = Math.floor(Math.random() * 100)
+    var outcome = F.enhanceRoll(cur.level, roll)
+    if (outcome === 'success') {
+      var next = F.rodByLevel(cur.level + 1)
+      var ok = applyRodLevelAt(p, best.slot, cur, next)
+      if (!ok) {
+        depositMoney(p, cost)
+        sendRodState(p, '낚싯대를 교체하지 못해 비용을 돌려드렸어요. 잠시 후 다시 시도해 주세요.', 'err')
+        return 0
+      }
+      playSound(p, 'minecraft:ui.toast.challenge_complete', 0.30, 1.25)
+      playSound(p, 'minecraft:entity.player.levelup', 0.25, 1.35)
+      var msg = '강화 성공! ' + cur.name + ' → ' + next.name + ' (-' + F.comma(cost) + '원)'
+      try { p.tell(Text.of('§a[낚시] §f' + msg)) } catch (e1) {}
+      sendRodState(p, msg, 'ok')
+      return 1
+    }
+    // 유지 — 레벨·낚싯대 그대로 (하락·파괴 없음)
+    playSound(p, 'minecraft:block.anvil.land', 0.25, 1.2)
+    var msgS = '강화 유지 — ' + cur.name + ' 그대로예요. (-' + F.comma(cost) + '원)'
+    try { p.tell(Text.of('§7[낚시] §f' + msgS)) } catch (e2) {}
+    sendRodState(p, msgS, 'stay')
+    return 2
+  }
+  // ── 파츠 구매/장착 ──
+  function partBuy(p, baseRaw) {
+    if (!p) return 0
+    if (!rodRateOk(p)) { sendRodState(p, '', ''); return 0 }
+    var part = F.partOf(String(baseRaw || ''))
+    if (!part) { sendRodState(p, '알 수 없는 파츠예요.', 'err'); return 0 }
+    var parts = loadParts(p)
+    if (parts.owned[part.base] || Number(part.price) <= 0) { sendRodState(p, '이미 보유한 파츠예요.', 'err'); return 0 }
+    var price = Number(part.price)
+    var wd = withdrawMoney(p, price)
+    if (!wd.ok) {
+      sendRodState(p, '잔액이 부족해요. (' + F.comma(price) + '원 필요 · 보유 ' + F.comma(Math.max(0, walletBalance(p))) + '원)', 'err')
+      return 0
+    }
+    parts.owned[part.base] = true
+    if (!saveParts(p, parts)) {
+      depositMoney(p, price)
+      sendRodState(p, '파츠를 저장하지 못해 비용을 돌려드렸어요.', 'err')
+      return 0
+    }
+    playSound(p, 'minecraft:ui.toast.challenge_complete', 0.22, 1.2)
+    var msg = F.KIND_LABEL[part.kind] + ' ' + part.name + ' 구매 완료! -' + F.comma(price) + '원'
+    try { p.tell(Text.of('§a[낚시] §f' + msg)) } catch (e1) {}
+    sendRodState(p, msg, 'ok')
+    return 1
+  }
+  function partEquip(p, baseRaw) {
+    if (!p) return 0
+    if (!rodRateOk(p)) { sendRodState(p, '', ''); return 0 }
+    var part = F.partOf(String(baseRaw || ''))
+    if (!part) { sendRodState(p, '알 수 없는 파츠예요.', 'err'); return 0 }
+    var parts = loadParts(p)
+    if (!parts.owned[part.base] && Number(part.price) > 0) {
+      sendRodState(p, '아직 보유하지 않은 파츠예요. 먼저 구매해 주세요.', 'err'); return 0
+    }
+    parts.equip[part.kind] = part.base
+    saveParts(p, parts)
+    playSound(p, 'minecraft:entity.experience_orb.pickup', 0.20, 1.15)
+    var msg = F.KIND_LABEL[part.kind] + ' ' + part.name + ' 장착 완료!'
+    try { p.tell(Text.of('§a[낚시] §f' + msg)) } catch (e1) {}
+    sendRodState(p, msg, 'ok')
+    return 1
+  }
   try {
     NetworkEvents.dataReceived(CH_ROD_REQUEST, function (event) {
       safe('rod_req', function () {
@@ -2432,6 +2827,27 @@
         var p = event.player
         if (!p) return
         rodEquip(p, nbtStr(event.data, 'bait', ''))
+      })
+    })
+    NetworkEvents.dataReceived(CH_ROD_ENHANCE, function (event) {
+      safe('rod_enhance', function () {
+        var p = event.player
+        if (!p) return
+        rodEnhance(p)
+      })
+    })
+    NetworkEvents.dataReceived(CH_PART_BUY, function (event) {
+      safe('part_buy', function () {
+        var p = event.player
+        if (!p) return
+        partBuy(p, nbtStr(event.data, 'id', ''))
+      })
+    })
+    NetworkEvents.dataReceived(CH_PART_EQUIP, function (event) {
+      safe('part_equip', function () {
+        var p = event.player
+        if (!p) return
+        partEquip(p, nbtStr(event.data, 'id', ''))
       })
     })
   } catch (eRodNet) { logOnce('rod_net', eRodNet) }

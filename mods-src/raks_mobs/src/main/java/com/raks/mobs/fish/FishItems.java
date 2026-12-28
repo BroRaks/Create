@@ -29,7 +29,7 @@ public final class FishItems {
     public static final String NS = "kubejs";
     public static final String PREFIX = "fish_";
     public static final float WORLD_MIN = 0.35F;   // 가시성 하한 35cm (소형어도 손에 또렷하게)
-    public static final float WORLD_MAX = 7.00F;   // 안전 상한 7.0블록 (엄청 큰 물고기는 엄청 크게 — 2026-12-25 형락님)
+    public static final float WORLD_MAX = 4.20F;   // 안전 상한 4.2블록 (2026-12-28: 7.0 → 4.2 완화 · 화면을 덮지 않게)
     public static final float DEFAULT_WORLD = 0.80F;
     /** 2026-12-25 형락님 — 잡은 cm 에 따라 크기가 확실히 커지게 2.2배 확대 표시 (30cm→0.66블록 · 100cm→2.2블록 · 250cm→5.5블록 · 318cm 이상 상한 7.0블록). */
     public static final float DISPLAY_SCALE = 2.2F;

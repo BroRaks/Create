@@ -1,6 +1,7 @@
 package com.raks.mobs.client;
 
 import com.raks.mobs.RaksMobs;
+import com.raks.mobs.client.fish.FishingHookKitRenderer;
 import com.raks.mobs.entity.RakMob;
 import com.raks.mobs.entity.TownNpc;
 import com.raks.mobs.entity.TrainingDummy;
@@ -63,5 +64,8 @@ public final class RaksMobsClient {
             renderer.addRenderLayer(new AutoGlowingGeoLayer<>(renderer));
             return renderer;
         });
+
+        // 2026-12-28 — 낚싯대 커스텀 키트 인월드 렌더(찌·바늘 스프라이트 · 줄 색) — 바닐라 찌 렌더 대체
+        event.registerEntityRenderer(EntityType.FISHING_BOBBER, FishingHookKitRenderer::new);
     }
 }

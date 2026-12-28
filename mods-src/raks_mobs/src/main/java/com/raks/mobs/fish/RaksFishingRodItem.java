@@ -2,6 +2,7 @@ package com.raks.mobs.fish;
 
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvents;
@@ -20,21 +21,23 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.gameevent.GameEvent;
 
 /**
- * 🎣 커스텀 낚싯대 5종(kubejs:rod_wood … rod_dragon) — 진짜 바닐라 낚싯대(FishingRodItem) (2026-12-25).
+ * 🎣 커스텀 낚싯대 5종 아이템(kubejs:rod_wood … rod_dragon) — 진짜 바닐라 낚싯대(FishingRodItem) (2026-12-25 · 2026-12-28 개편).
  *
  *   · KubeJS 2101.7.2 에는 fishing_rod 아이템 빌더가 없어 일반 Item 으로만 등록할 수 있다.
  *     그래서 raks_mobs 가 상속 클래스로 등록하고(네임스페이스만 "kubejs" — ID 유지) KubeJS 등록은 뺐다.
+ *   · 레벨 Lv.1~10 은 같은 5종 아이템을 재사용하고, 스택 custom_data.fish_rod_lv (1~10) 에 저장한다.
+ *     데이터가 없는 옛 낚싯대 자동 승계: rod_wood=1 · rod_bamboo=3 · rod_bronze=5 · rod_deepsea=7 · rod_dragon=9.
+ *     (Fishing_Shared_v1.js RODS · RaksFishingRodItem.rodBiteMult 표와 같은 값)
  *   · 동작은 바닐라 FishingRodItem 과 같다:
  *       우클릭 → new FishingHook(player, level, luck, lureSpeed) → player.fishing = hook
- *       → 찌 비행·낚싯줄 렌더·물에 뜸·물거품 접근·찌 잠김(입질: handleEntityEvent 30)
+ *       → 찌 비행·낚싯줄·물에 뜸·물거품 접근·찌 잠김(입질: handleEntityEvent 30)
  *       → 입질 중 우클릭 → retrieve() → NeoForge ItemFishedEvent (KubeJS onFished 가 드랍 취소 후 장력 미니게임 시작)
  *       → 입질 전 우클릭은 이벤트 없이 빈 회수.
  *   · use() 오버라이드 2가지:
- *       ① 던질 때 "입질까지의 대기(lureSpeed)" 를 낚싯대 단계·미끼 보정으로 바꾼다.
+ *       ① 던질 때 "입질까지의 대기(lureSpeed)" 를 낚싯대 레벨(fish_rod_lv)·파츠 찌(fishing_parts_v1)·미끼 5종 보정으로 바꾼다.
  *       ② 회수할 때 바닐라처럼 hurtAndBreak 를 부르지 않는다 — 내구도 무제한(2026-12-26).
- *          (강/바다 판정은 여기서 하지 않는다 — Fishing_Server_v1.js 가 찌 위치 hook.blockPosition() 으로 판정.)
- *   · 내구도 무제한: 아이템에 durability 컴포넌트가 없고(undamageable), 구버전에 지급된 스택의
- *     MAX_DAMAGE/DAMAGE 컴포넌트는 inventoryTick 에서 제거하며, 내구도 바는 항상 숨긴다.
+ *   · 미끼 우선순위 (2026-12-28 C-1): ① [미끼] 탭에서 장착한 미끼(fishing_equip_v1)이 보조손/인벤에 있으면 그 미끼
+ *       ② 없으면 보조손에 든 미끼 ③ 그 밖에는 미끼 없음 — 인벤토리에서 최고 티어 미끼를 몰래 쓰지 않는다.
  */
 public class RaksFishingRodItem extends FishingRodItem {
 
@@ -44,6 +47,13 @@ public class RaksFishingRodItem extends FishingRodItem {
     private static final double BASE_WAIT_MS = (5200.0 + 11200.0) / 2.0;
     private static final double WAIT_FLOOR_MS = 1800.0;     // FishingCore.FISHING.castWaitFloorMs
     private static final double RAIN_WAIT_MULT = 0.88;      // FishingCore.FISHING.rainBiteMult
+
+    /** Lv.1~10 biteMult — Fishing_Shared_v1.js RODS[].biteMult 와 같은 값 */
+    private static final double[] ROD_BITE = {
+            1.00, 0.965, 0.93, 0.895, 0.86, 0.825, 0.79, 0.755, 0.72, 0.66
+    };
+    /** 옛 낚싯대(fish_rod_lv 없음) 자동 승계 레벨 */
+    private static final int[] LEGACY_LV = { 1, 3, 5, 7, 9 };
 
     public RaksFishingRodItem(Properties properties) {
         super(properties);
@@ -102,13 +112,11 @@ public class RaksFishingRodItem extends FishingRodItem {
     }
 
     /**
-     * 우리 입질 대기 표(Fishing_Shared_v1.js castWaitMs: 5.2~11.2초 평균 8.2초, 하한 1.8초)를
-     * 바닐라 평균 입질 틱(400틱)에 맞춘 lureSpeed(틱).
-     *   lure = clamp(400 − waitMs/50, 0, 560)  (+ 바닐라 '미끼' 인챈트 보정)
-     *   예) Lv.1·미끼없음 8.2초 → 236틱 / Lv.5·황금떡밥 4.6초 → 308틱
+     * 입질 대기 보정: waitMs = BASE × 낚싯대 레벨 biteMult(fish_rod_lv) × 찌 파츠 biteMult(fishing_parts_v1) × 미끼 biteMult.
+     *   lure = clamp(400 − waitMs/50, 0, 560) (+ 바닐라 '미끼' 인챈트 보정)
      */
     public static int lureSpeedTicks(ItemStack stack, ServerLevel level, Player player) {
-        double waitMs = BASE_WAIT_MS * rodBiteMult(stack) * bestBaitBiteMult(player);
+        double waitMs = BASE_WAIT_MS * rodBiteMult(stack) * bobberBiteMult(player) * bestBaitBiteMult(player);
         boolean rain = false;
         try { rain = level.isRaining(); } catch (Throwable ignored) {}
         if (rain) waitMs *= RAIN_WAIT_MULT;
@@ -121,46 +129,125 @@ public class RaksFishingRodItem extends FishingRodItem {
         return Math.max(0, Math.min(560, lure));
     }
 
-    /** 낚싯대 단계별 biteMult — Fishing_Shared_v1.js RODS[].biteMult 와 같은 값. */
-    private static double rodBiteMult(ItemStack stack) {
-        String path = pathOf(stack);
-        if (path.endsWith("rod_bamboo")) return 0.93;
-        if (path.endsWith("rod_bronze")) return 0.86;
-        if (path.endsWith("rod_deepsea")) return 0.79;
-        if (path.endsWith("rod_dragon")) return 0.72;
-        return 1.00; // rod_wood · 기본
+    /** 낚싯대 레벨(1~10) → biteMult. 스택 custom_data.fish_rod_lv 우선, 없으면 base 로 승계. */
+    public static double rodBiteMult(ItemStack stack) {
+        int lv = rodLevelOf(stack);
+        if (lv < 1) lv = 1;
+        if (lv > 10) lv = 10;
+        return ROD_BITE[lv - 1];
     }
 
-    /** 미끼 biteMult — KubeJS findBaitSlot 과 같이 보조손 우선, 없으면 인벤토리에서 가장 좋은(티어 높은) 미끼. */
-    private static double bestBaitBiteMult(Player player) {
-        double off = baitBiteMult(pathOf(player.getOffhandItem()));
-        if (off > 0.0) return off;
-        double best = 0.0;
-        double bestMult = 1.0;
+    /** 스택의 낚싯대 레벨(1~10). 낚싯대가 아니면 0. */
+    public static int rodLevelOf(ItemStack stack) {
+        String path = pathOf(stack);
+        int legacy = legacyLevelOf(path);
+        if (legacy <= 0) return 0;
         try {
-            Inventory inv = player.getInventory();
-            int size = Math.min(inv.getContainerSize(), 36);
-            for (int i = 0; i < size; i++) {
-                ItemStack st = inv.getItem(i);
-                double[] m = baitOf(pathOf(st));
-                if (m != null && m[0] > best) { best = m[0]; bestMult = m[1]; }
+            CompoundTag tag = FishItems.tagOf(stack);
+            if (tag != null && tag.contains("fish_rod_lv")) {
+                int lv = tag.getInt("fish_rod_lv");
+                if (lv >= 1) return Math.min(10, lv);
             }
         } catch (Throwable ignored) {}
-        return best > 0.0 ? bestMult : 1.0;
+        return legacy;
     }
 
-    private static double baitBiteMult(String path) {
-        double[] m = baitOf(path);
-        return m == null ? 0.0 : m[1];
+    private static int legacyLevelOf(String path) {
+        if (path == null) return 0;
+        if (path.endsWith("rod_wood")) return LEGACY_LV[0];
+        if (path.endsWith("rod_bamboo")) return LEGACY_LV[1];
+        if (path.endsWith("rod_bronze")) return LEGACY_LV[2];
+        if (path.endsWith("rod_deepsea")) return LEGACY_LV[3];
+        if (path.endsWith("rod_dragon")) return LEGACY_LV[4];
+        return 0;
     }
 
-    /** [tier, biteMult] — Fishing_Shared_v1.js BAITS[].effects.biteMult (지렁이 0.90 · 새우 0.85 · 황금 0.78). */
-    private static double[] baitOf(String path) {
-        if (path == null) return null;
-        if (path.endsWith("bait_worm")) return new double[]{1.0, 0.90};
-        if (path.endsWith("bait_shrimp")) return new double[]{2.0, 0.85};
-        if (path.endsWith("bait_golden")) return new double[]{3.0, 0.78};
-        return null;
+    /** 찌 파츠 biteMult — player persistentData fishing_parts_v1 의 equip.bobber (없으면 기본 1.0). */
+    private static double bobberBiteMult(Player player) {
+        String bob = extractQuoted(persistentStr(player, "fishing_parts_v1"), "bobber");
+        if ("bobber_hole".equals(bob)) return 0.97;
+        if ("bobber_bar".equals(bob)) return 0.95;
+        if ("bobber_led".equals(bob)) return 0.94;
+        if ("bobber_carbon".equals(bob)) return 0.92;
+        return 1.0;
+    }
+
+    /**
+     * 미끼 biteMult — KubeJS findBaitSlot 과 같은 규칙(C-1):
+     *   ① 장착한 미끼(fishing_equip_v1 bait)이 보조손 또는 인벤토리에 있으면 그 미끼의 biteMult
+     *   ② 없으면 보조손에 든 미끼 ③ 그 밖에는 1.0 (인벤토리 최고 티어 미끼를 임의로 쓰지 않는다)
+     */
+    private static double bestBaitBiteMult(Player player) {
+        String eqBait = extractQuoted(persistentStr(player, "fishing_equip_v1"), "bait");
+        if (eqBait != null && !eqBait.isEmpty()) {
+            if (eqBait.equals(baitBaseOf(pathOf(player.getOffhandItem())))) {
+                double m = baitMult(eqBait);
+                if (m > 0.0) return m;
+            }
+            try {
+                Inventory inv = player.getInventory();
+                int size = Math.min(inv.getContainerSize(), 36);
+                for (int i = 0; i < size; i++) {
+                    if (eqBait.equals(baitBaseOf(pathOf(inv.getItem(i))))) {
+                        double m = baitMult(eqBait);
+                        if (m > 0.0) return m;
+                    }
+                }
+            } catch (Throwable ignored) {}
+            // 장착 미끼가 다 떨어졌으면 아래 보조손 미끼로 폴백
+        }
+        String offBase = baitBaseOf(pathOf(player.getOffhandItem()));
+        double off = baitMult(offBase);
+        return off > 0.0 ? off : 1.0;
+    }
+
+    /** 아이템 경로 → 미끼 base (bait_worm 등). 미끼가 아니면 "". */
+    private static String baitBaseOf(String path) {
+        if (path == null) return "";
+        if (path.endsWith("bait_worm")) return "bait_worm";
+        if (path.endsWith("bait_meal")) return "bait_meal";
+        if (path.endsWith("bait_shrimp")) return "bait_shrimp";
+        if (path.endsWith("bait_golden")) return "bait_golden";
+        if (path.endsWith("bait_dragon")) return "bait_dragon";
+        return "";
+    }
+
+    /** 미끼 5종 biteMult — Fishing_Shared_v1.js BAITS[].effects.biteMult 와 같은 값. 없으면 0. */
+    private static double baitMult(String base) {
+        if (base == null) return 0.0;
+        switch (base) {
+            case "bait_worm": return 0.82;
+            case "bait_meal": return 0.92;
+            case "bait_shrimp": return 0.86;
+            case "bait_golden": return 0.80;
+            case "bait_dragon": return 0.78;
+            default: return 0.0;
+        }
+    }
+
+    private static String persistentStr(Player player, String key) {
+        // NeoForge 패치 메서드 Entity.getPersistentData() — 컴팩트 공식 이름 jar 에는 패치가 없어 컴파일 시점에 못 부르므로 리플렉션으로 읽는다.
+        try {
+            java.lang.reflect.Method m = player.getClass().getMethod("getPersistentData");
+            Object pd = m.invoke(player);
+            if (pd instanceof CompoundTag) return ((CompoundTag) pd).getString(key);
+        } catch (Throwable ignored) {}
+        return "";
+    }
+
+    /** JSON 문자열에서 "key":"value" 의 value 만 꺼낸다 (Gson 의존 없이). */
+    private static String extractQuoted(String json, String key) {
+        if (json == null || json.isEmpty()) return "";
+        String pat = "\"" + key + "\"";
+        int i = json.indexOf(pat);
+        if (i < 0) return "";
+        int colon = json.indexOf(':', i + pat.length());
+        if (colon < 0) return "";
+        int q1 = json.indexOf('"', colon + 1);
+        if (q1 < 0) return "";
+        int q2 = json.indexOf('"', q1 + 1);
+        if (q2 < 0) return "";
+        return json.substring(q1 + 1, q2);
     }
 
     private static String pathOf(ItemStack stack) {
