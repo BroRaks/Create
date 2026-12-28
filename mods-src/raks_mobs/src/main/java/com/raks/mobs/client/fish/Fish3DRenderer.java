@@ -56,6 +56,8 @@ public final class Fish3DRenderer {
      *  1.90 은 머리 정수리(1.875)와 0.025블록 차이뿐이라 배낭/머리에 묻혀 보였다.
      *  2.20 이면 정수리 위 0.325블록 떠서 만세 손끝 위에 얹힌 모습이 된다. */
     private static final float SHOW_HAND_Y = 2.20F;
+    /** 1인칭 카메라 최대 거리(블록) — 900cm 범고래(1인칭 상한 7.0블록)도 화면을 완전히 가리지 않게 4.4 에서 끊는다. */
+    private static final float FP_DIST_MAX = 4.40F;
     /** PlayerRenderer.scale(0.9375) · translate(0,-1.501,0) 뒤 원점 높이(블록) = 1.501 × 0.9375. */
     private static final float M_ORIGIN_Y = 1.501F * PLAYER_MODEL_SCALE;
 
@@ -246,8 +248,9 @@ public final class Fish3DRenderer {
             boolean left = event.getHand() == InteractionHand.OFF_HAND;
             float sg = left ? -1F : 1F;
             double cm = FishItems.sizeCmOf(stack);
-            float worldLen = FishItems.worldLenOf(cm);
-            float S = FishItems.sizeScale(base, cm);
+            // 1인칭은 3인칭(WORLD_MAX 10.0)과 따로 상한(FP_WORLD_MAX 7.0)을 쓴다 — 화면을 완전히 가리지 않게
+            float worldLen = FishItems.firstPersonLenOf(cm);
+            float S = FishItems.firstPersonScale(base, cm);
             float ly = FishItems.lyPx(base);
             float pt = event.getPartialTick();
             FishShowClientState.Show show = FishShowClientState.get(mc.player.getId());
@@ -263,8 +266,8 @@ public final class Fish3DRenderer {
                     float yawW = 3.0F * Mth.sin(age * TAU * 2F / 40F);
                     float rollW = 2.5F * Mth.sin(age * TAU * 2F / 22F);
                     float lift = show.lift() * 0.10F;
-                    float dist = Mth.clamp(0.95F + worldLen * 0.62F, 1.0F, 5.2F);
-                    ps.translate(0.0F, 0.42F + bob + lift + worldLen * 0.05F, -dist);
+                    float dist = Mth.clamp(0.95F + worldLen * 0.62F, 1.0F, FP_DIST_MAX);
+                    ps.translate(0.0F, 0.42F + bob + lift + worldLen * 0.02F, -dist);
                     // 머리 위로 세워 올린 물고기(머리 위·옆면이 카메라로) · 살짝 흔들림
                     // 가로 들기: 길이축(z)→화면 가로(x), 등(+y) 위 · 배 아래(머리 쪽). 머리(−z)는 왼쪽.
                     ps.mulPose(Axis.ZP.rotationDegrees(rollW));
@@ -276,8 +279,8 @@ public final class Fish3DRenderer {
                 } else {
                     // 손에 들고 있기 — 오른손(또는 왼손) 앞에 물고기를 머리 위로 세워 든다. 큰 물고기는 손을 앞·위로 뻗는다.
                     // 머리 위 가로 만세 들기(1인칭): 화면 위쪽 중앙, 배 아래(머리 쪽)·등 위, 길이 가로.
-                    float dist = Mth.clamp(0.95F + worldLen * 0.62F, 1.0F, 5.2F);
-                    ps.translate(0.0F, 0.42F + event.getEquipProgress() * -0.6F + worldLen * 0.05F, -dist);
+                    float dist = Mth.clamp(0.95F + worldLen * 0.62F, 1.0F, FP_DIST_MAX);
+                    ps.translate(0.0F, 0.42F + event.getEquipProgress() * -0.6F + worldLen * 0.02F, -dist);
                     ps.mulPose(Axis.YP.rotationDegrees(90.0F));
                     ps.scale(S, S, S);
                     ps.translate(0.0F, -FishItems.bottomPx(base) / 16.0F, 0.0F);
@@ -324,8 +327,9 @@ public final class Fish3DRenderer {
             double cm = show != null ? show.sizeCm : FishItems.sizeCmOf(held);
             float S = FishItems.sizeScale(base, cm);
             // 큰(긴) 물고기는 좌우 흔들림(roll)으로 양끝이 아래로 처져 머리에 묻히므로 길이에 비례해 더 띄운다.
-            // worldLen 0.8블록 이하 +0 · 2.2블록(100cm) +0.07 · 5.5블록(250cm) +0.235 · 상한 +0.30블록.
-            float sizeLift = Mth.clamp((FishItems.worldLenOf(cm) - 0.8F) * 0.05F, 0.0F, 0.30F);
+            // worldLen 0.8블록 이하 +0 · 2.2블록(100cm) +0.06 · 5.0블록(400cm) +0.21 · 10.0블록(900cm) +0.46블록(상한 0.62).
+            // 2026-12-29: 10블록 범고래의 양끝(±5블록·roll 최대 8.5° → 0.74블록 처짐)이 머리에 묻지 않도록 상한 0.30 → 0.62.
+            float sizeLift = Mth.clamp((FishItems.worldLenOf(cm) - 0.8F) * 0.05F, 0.0F, 0.62F);
 
             basePose.pushPose();
             try {

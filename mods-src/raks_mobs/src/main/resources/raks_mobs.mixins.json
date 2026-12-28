@@ -14,7 +14,8 @@
     "GameRendererMixin",
     "JobArmorHookMixin",
     "EpicFishPoseMixin",
-    "FishingHookRendererMixin"
+    "FishingHookRendererMixin",
+    "ItemEntityRendererMixin"
   ],
   "injectors": {
     "defaultRequire": 0

@@ -20,19 +20,27 @@ import java.util.Map;
  *     "실제 cm 크기 그대로" 손에 들고/머리 위로 들어 자랑하게 그린다.
  *
  *   · 스케일 공식 (16px = 1블록 = 1m, 모델은 x·z 가운데 0 · 배 밑면 y=0 으로 정규화):
- *       worldLen(cm) = clamp(cm / 100, 0.30, 3.40)   ← 블록(1블록 = 1m)
- *       S(base, cm)  = worldLen(cm) / (Lz_px / 16)
- *     → 예: 참치 247.3cm → 2.47블록짜리 모델 (스티브 1.8블록보다 큼) · 8cm 붕어는 최소 30cm 로 보정.
+ *       1m 이하: worldLen = clamp(cm/100 × 2.0, 0.35, 10.0)         (100cm → 2.0블록)
+ *       1m 초과: worldLen = 2.0 + (cm/100 − 1) × 1.0, clamp 10.0     (400cm → 5.0블록 · 900cm → 10.0블록)
+ *       S(base, cm) = worldLen(cm) / (Lz_px / 16)
+ *     → 2026-12-29: 4.2 상한에 400cm 가오리와 900cm 범고래가 같이 묶이던 것을 풀어
+ *       큰 물고기일수록 확실히 웅장하게(900cm = 400cm 의 2배) 보이도록 확장.
+ *     · 1인칭은 FP_WORLD_MAX(7.0블록) 로 따로 상한을 둬 화면을 완전히 가리지 않게 한다.
  *     무게(kg)는 크기 스케일과 무관(툴팁·표시용).
  */
 public final class FishItems {
     public static final String NS = "kubejs";
     public static final String PREFIX = "fish_";
     public static final float WORLD_MIN = 0.35F;   // 가시성 하한 35cm (소형어도 손에 또렷하게)
-    public static final float WORLD_MAX = 4.20F;   // 안전 상한 4.2블록 (2026-12-28: 7.0 → 4.2 완화 · 화면을 덮지 않게)
+    /** 2026-12-29 형락님 제보 — 400cm 가오리와 900cm 범고래가 4.2 상한에 함께 걸려 같은 크기로 보이던 문제 수정: 4.2 → 10.0블록. */
+    public static final float WORLD_MAX = 10.00F;
     public static final float DEFAULT_WORLD = 0.80F;
-    /** 2026-12-25 형락님 — 잡은 cm 에 따라 크기가 확실히 커지게 2.2배 확대 표시 (30cm→0.66블록 · 100cm→2.2블록 · 250cm→5.5블록 · 318cm 이상 상한 7.0블록). */
-    public static final float DISPLAY_SCALE = 2.2F;
+    /** 1m 이하 소형어 배율 — 100cm 까지는 cm/100 × 2.0 블록 (예: 30cm→0.6 · 100cm→2.0). */
+    public static final float DISPLAY_SCALE = 2.0F;
+    /** 1m 초과 대형어 증가량 — 1m(2.0블록) 이후 1m 마다 1.0블록씩 커진다 (400cm→5.0 · 900cm→10.0). */
+    public static final float LARGE_BLOCK_PER_M = 1.0F;
+    /** 1인칭 상한 — 화면을 완전히 가리지 않도록 3인칭(WORLD_MAX 10.0)과 분리한 7.0블록. */
+    public static final float FP_WORLD_MAX = 7.00F;
 
     /** base → 모델 바운딩 {Lz(몸길이 px), Ly(높이 px)} — v5 자산 실측 (fish3d_v3_work/v5/preview/model_stats_v5.json). */
     private static final Map<String, float[]> SIZE = new HashMap<>();
@@ -201,16 +209,30 @@ public final class FishItems {
     /** 월드 몸길이(블록 = m). cm 이 없으면 DEFAULT_WORLD. */
     public static float worldLenOf(double cm) {
         if (!(cm > 0.0) || !Double.isFinite(cm)) return DEFAULT_WORLD;
-        float w = (float) (cm / 100.0) * DISPLAY_SCALE;
+        float m = (float) (cm / 100.0);
+        float w = (m <= 1.0F) ? m * DISPLAY_SCALE
+                              : DISPLAY_SCALE + (m - 1.0F) * LARGE_BLOCK_PER_M;
         if (w < WORLD_MIN) w = WORLD_MIN;
         if (w > WORLD_MAX) w = WORLD_MAX;
         return w;
     }
 
-    /** 모델에 곱하는 배율 S = worldLen(cm) / (Lz_px / 16). */
+    /** 1인칭 몸길이(블록) — 월드 크기를 FP_WORLD_MAX(7.0블록) 에서 따로 상한. */
+    public static float firstPersonLenOf(double cm) {
+        return Math.min(worldLenOf(cm), FP_WORLD_MAX);
+    }
+
+    /** 3인칭·다른 플레이어 시야 모델 배율 S = worldLen(cm) / (Lz_px / 16). */
     public static float sizeScale(String base, double cm) {
         float lz = lzPx(base);
         if (!(lz > 0F)) return 1.0F;
         return worldLenOf(cm) / (lz / 16.0F);
+    }
+
+    /** 1인칭 모델 배율 S = min(worldLen, FP_WORLD_MAX) / (Lz_px / 16). */
+    public static float firstPersonScale(String base, double cm) {
+        float lz = lzPx(base);
+        if (!(lz > 0F)) return 1.0F;
+        return firstPersonLenOf(cm) / (lz / 16.0F);
     }
 }
