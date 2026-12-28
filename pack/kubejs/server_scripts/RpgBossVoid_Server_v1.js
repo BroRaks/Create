@@ -2,7 +2,8 @@
 // 🌸 RRPG Lv.20 초반 보스 「공허의 꽃 (Void Blossom)」 서버 (2026-12-28)
 //
 // ── 무엇을 하나 ──────────────────────────────────────────────────
-//   ① 아레나 「공허의 꽃 정원」 — kubejs:rrpg_boss (0,64,-800) · 반경 30 · 자동 생성(어두운 늪지/이끼/자수정/꽃잎 테마 · 표지판 0기)
+//   ① 아레나 「공허의 꽃 동굴」 — kubejs:rrpg_boss (0,64,-800) · 전투 r32 · BOMD 원본 void_blossom 동굴(deepslate 타원 공동 ·
+//        자수정/백철석/매끄러운현무암 결정 가시 · 이끼 바닥/천장 · 포자꽃 · 발광 열매 덩굴)을 약 1.42~1.5배 넓혀 이식 (2026-12-28 v2 · 표지판 0기)
 //   ② 입구 제단 — 시작의 섬 4구역 늪지 · 기존 균사체 보스 포탈(500,38) 남쪽 13블록 (500,51) 에 자동 건설
 //        · 제단 위에 0.5초 서 있거나 우클릭 → Lv.20 보스전 입장 (파티원 16블록 내 동반 · 기본 난이도 쉬움)
 //        · OP 명령어 /보이드 · /RRPG보이드 : 입장 [쉬움|보통|어려움] · 소환 · 나가기 · 정리 · 상태
@@ -51,7 +52,7 @@
   var PROJECTILES = []
   var EXIT_VIS_LOCKED = null
   var PAD_READY = false
-  var ARENA_STAT = { built: 0, blocks: 0 }
+  var ARENA_STAT = { built: 0, blocks: 0, fills: 0, vines: 0, spores: 0, spikes: 0, mossPatches: 0, ceilPatches: 0 }
   var LAST_END = { reason: '', tick: 0, at: 0 }
   var WARNED = {}
   var HEAL_STAT = { cancelled: 0, blocksRemoved: 0, replacements: 0 }
@@ -395,128 +396,374 @@
   }
 
   // ══════════════════════════════════════════════════════════════
-  //  아레나 「공허의 꽃 정원」 — kubejs:rrpg_boss (0,64,-800) · r30
+  //  아레나 「공허의 꽃 동굴」 — BOMD 원본 VoidBlossomCavernPieceGenerator 이식·확장 (2026-12-28 v2)
+  //    kubejs:rrpg_boss (0,64,-800) · 전투 r32 · 공동 최대 r≈38.5 · 천장 27칸 · 표지판 0기
   // ══════════════════════════════════════════════════════════════
-  function auraFloorId(r, dx, dz) {
-    if (r > A.r) return 'minecraft:deepslate_tiles'
-    if (r < 1.4) return 'minecraft:amethyst_block'
-    if (r < 2.0) return 'minecraft:crying_obsidian'
-    if (r < 2.8) return 'minecraft:amethyst_block'
-    if (r >= 14.0 && r < 14.8) return 'minecraft:amethyst_block'
-    if (r >= 21.0 && r < 21.8) return 'minecraft:amethyst_block'
-    // 늪지 이끼 + 균사체 패치 (결정적 노이즈 — 매번 같은 무늬)
-    var h = (dx * 31 + dz * 17 + dx * dz * 7) & 15
-    if (h < 4) return 'minecraft:mycelium'
-    return 'minecraft:moss_block'
+  //  원본(BOMD 1.3.3 jar · NBT 구조물 없음 · 코드 생성) 조사 결과:
+  //    · VoidBlossomCavernPieceGenerator: 5점 메타볼(수직 2.0 압축)로 세계 최하단에 공동을 파냄
+  //      → 가로 r≈25.7 (지름 ≈51) · 바닥~천장 ≈19칸 · 껍질·벽·천장·바닥 = deepslate
+  //    · SpikeCaveDecorator: 자수정(+발광 자수정 1/16) · 백철석(calcite) · 매끄러운 현무암(smooth_basalt) 결정 가시
+  //      밑면 r4.2 · 높이 7~11 · 중앙을 향해 5~7 기울어 솟음
+  //    · MossFloorCaveDecorator · MossCeilingCaveDecorator: 바닥·천장 이끼 패치(lush moss_patch) + 천장 발광 열매 덩굴
+  //    · SporeBlossomCaveDecorator: 천장 포자꽃(spore_blossom) · BossBlockDecorator: 중앙 소환 블록
+  //  이식: 같은 실루엣(타원 공동 + 가장자리 결정 가시 + 이끼·포자꽃·발광 덩굴 + deepslate)을 약 1.42~1.5배 확장.
+  //    · BOMD 원본 소환 블록(void_blossom_summon_block)은 40블록 안에 플레이어가 있으면 태그 없는 보스를
+  //      20틱마다 자동 소환하므로(BossBlockDecorator 원본 동작) 스크립트 소환과 충돌한다 → 쓰지 않고,
+  //      그 자리(중앙 발밑)에 자수정·백철석 5×5 제단만 둔다. 보스는 기존처럼 스크립트가 소환한다.
+  //    · BOMD 회복 블록(void_blossom 꽃봉오리 · vine_wall)은 원본 구조물 기본 장식에 없다 → 회복 차단 로직과 충돌 없음.
+  var CAV = A.cav
+  function cavLob(th) {
+    return 1 + CAV.lob1 * Math.cos(3 * th + 0.7) + CAV.lob2 * Math.cos(5 * th - 1.1) + CAV.lob3 * Math.cos(2 * th + 0.3)
   }
+  // 공동(air) 판정 — 로컬 좌표(dx, dy=AY 기준 높이, dz) · dy>=1 만 공기(바닥 윗면 = dy 0)
+  function cavInAir(dx, dy, dz) {
+    if (dy < 1) return false
+    var r = Math.sqrt(dx * dx + dz * dz)
+    var th = (r === 0) ? 0 : Math.atan2(dz, dx)
+    var ae = CAV.a * cavLob(th)
+    var u = r / ae
+    var v = (dy - CAV.cy) / CAV.b
+    return (u * u + v * v) < 1
+  }
+  // 기둥(dx,dz)의 천장 공기 최고 높이 dy (공기 없으면 0)
+  function cavTop(dx, dz) {
+    var dy = 0, top = 0
+    for (dy = 1; dy <= CAV.topScan; dy++) { if (cavInAir(dx, dy, dz)) top = dy }
+    return top
+  }
+  // 정수 해시 [0,1) — Math.imul 없이(모든 중간값 2^53 미만) Rhino·QuickJS 공통 결정적
+  function ihash(x, y, z) {
+    var h = (x * 374761393 + y * 668265263 + z * 2147483647) | 0
+    h = (h ^ (h >> 13)) | 0
+    h = (h * 1664525 + 1013904223) | 0
+    h = (h ^ (h >> 16)) | 0
+    h = (h * 1664525 + 1013904223) | 0
+    h = (h ^ (h >> 15)) & 0x7fffffff
+    return h / 2147483648
+  }
+  function inCrystalOrBarrier(id) {
+    return id === 'minecraft:barrier' || id === 'minecraft:amethyst_block' || id === 'minecraft:budding_amethyst' ||
+      id === 'minecraft:calcite' || id === 'minecraft:smooth_basalt'
+  }
+  function isRockId(id) {
+    return id === 'minecraft:deepslate' || id === 'minecraft:cobbled_deepslate' || id === 'minecraft:tuff'
+  }
+  // 행 단위 fill — 아레나 차원 · 한 명령 수천 블록 (바닐라 32,768 한도 안전)
+  function fillBox(server, x1, y1, z1, x2, y2, z2, id) {
+    if (!server) return false
+    var ax = Math.floor(Math.min(x1, x2)), bx = Math.floor(Math.max(x1, x2))
+    var ay = Math.floor(Math.min(y1, y2)), by = Math.floor(Math.max(y1, y2))
+    var az = Math.floor(Math.min(z1, z2)), bz = Math.floor(Math.max(z1, z2))
+    var ok = cmd(server, 'execute in ' + DIM + ' run fill ' + ax + ' ' + ay + ' ' + az + ' ' + bx + ' ' + by + ' ' + bz + ' ' + id)
+    if (ok) {
+      ARENA_STAT.fills++
+      ARENA_STAT.blocks += (bx - ax + 1) * (by - ay + 1) * (bz - az + 1)
+    }
+    return ok
+  }
+  // 벽·천장 표면의 deepslate 자연 변이 (원본은 deepslate 단일 — 12%만 tuff/조약돌 deepslate 로 결)
+  function rockSkin(dx, dy, dz) {
+    var h = ihash(dx * 3 + 1, dy * 5 + 2, dz * 7 + 3)
+    if (h < 0.07) return 'minecraft:tuff'
+    if (h < 0.12) return 'minecraft:cobbled_deepslate'
+    return 'minecraft:deepslate'
+  }
+  function floorSkin(dx, dz) {
+    var h = ihash(dx * 5 + 2, 911, dz * 3 + 1)
+    if (h < 0.06) return 'minecraft:tuff'
+    if (h < 0.11) return 'minecraft:cobbled_deepslate'
+    return 'minecraft:deepslate'
+  }
+
+  // ── 결정 가시 — 원본 SpikeCaveDecorator(밑면 r4.2 · 내부 자수정 2.0 · 중간 백철석 3.7 · 바깥 매끄러운 현무암) × 1.38
+  //    12그루(원본 ≈9~10그루 · 30° 간격) · 남쪽 정면(π/2 ± 0.18rad)만 비운다(퇴장 포탈 좌우 ±11블록에서 프레임).
+  //    배리어 링(r32)을 지나는 칸은 결정(고체)으로 덮여 링이 끊기지 않는다.
+  function buildSpikes(level) {
+    var N = CAV.spikeCount, i, ang, da, lobA, rFloor, r0, ox, oz, dirx, dirz, h1, h2, tipIn, h, baseR, innerR, midR, shift
+    var step, t, cx0, cz0, R, coreCx, coreCz, inR, midRr, dx, dz, dy, x0, x1, z0, z1, q, id, total, tx, tz
+    baseR = 5.8; innerR = 2.8; midR = 5.1; shift = 4.0
+    total = 0
+    for (i = 0; i < N; i++) {
+      ang = PI2 * i / N + CAV.spikeOffsetRad
+      da = Math.abs(ang - Math.PI / 2)
+      if (da > Math.PI) da = PI2 - da
+      if (da < CAV.spikeGapRad) continue
+      lobA = cavLob(ang)
+      rFloor = CAV.a * lobA * Math.sqrt(1 - (7 / CAV.b) * (7 / CAV.b))
+      r0 = rFloor - 1.6
+      ox = Math.round(Math.cos(ang) * r0)
+      oz = Math.round(Math.sin(ang) * r0)
+      dirx = -Math.cos(ang); dirz = -Math.sin(ang)
+      h1 = ihash(i * 3 + 11, 131, 7)
+      h2 = ihash(i * 5 + 13, 137, 9)
+      tipIn = 7.5 + h1 * 2.5
+      h = 11 + Math.floor(h2 * 5)
+      for (step = 0; step < h; step++) {
+        t = step / h
+        dy = 1 + step
+        cx0 = ox + t * dirx * tipIn
+        cz0 = oz + t * dirz * tipIn
+        R = baseR * (1 - t)
+        if (R < 0.55) {
+          dx = Math.round(cx0); dz = Math.round(cz0)
+          if (cavInAir(dx, dy, dz)) {
+            setBlock(level, AX + dx, AY + dy, AZ + dz, 'minecraft:amethyst_block')
+            total++
+          }
+          continue
+        }
+        coreCx = cx0 + (1 - t) * shift * dirx
+        coreCz = cz0 + (1 - t) * shift * dirz
+        inR = innerR * (1 - t); midRr = midR * (1 - t)
+        x0 = Math.floor(cx0 - R); x1 = Math.ceil(cx0 + R)
+        z0 = Math.floor(cz0 - R); z1 = Math.ceil(cz0 + R)
+        for (dx = x0; dx <= x1; dx++) {
+          tx = dx - cx0
+          for (dz = z0; dz <= z1; dz++) {
+            tz = dz - cz0
+            if (tx * tx + tz * tz > R * R) continue
+            if (!cavInAir(dx, dy, dz)) continue
+            q = Math.sqrt((dx - coreCx) * (dx - coreCx) + (dz - coreCz) * (dz - coreCz))
+            if (q < inR) id = (ihash(dx * 7 + 1, dy * 11 + 2, dz * 13 + 3) < 0.0625) ? 'minecraft:budding_amethyst' : 'minecraft:amethyst_block'
+            else if (q < midRr) id = 'minecraft:calcite'
+            else id = 'minecraft:smooth_basalt'
+            setBlock(level, AX + dx, AY + dy, AZ + dz, id)
+            total++
+          }
+        }
+      }
+    }
+    return total
+  }
+
+  // ── 바닥 이끼 패치 — 원본 MossFloorCaveDecorator(lush moss_patch: moss_block + moss_carpet/풀/진달래)
+  function buildFloorMoss(level) {
+    var patches = []
+    var tries, ang, rad, cx, cz, pr, ph, n, x, z, dx, dz, th, pd, rr, id1, hh, r2, okc, i
+    for (tries = 0; tries < 220 && patches.length < 15; tries++) {
+      ang = PI2 * ihash(tries * 3 + 61, 701, 5)
+      rad = 6.5 + Math.sqrt(ihash(tries * 5 + 63, 709, 7)) * 26
+      cx = Math.round(Math.cos(ang) * rad)
+      cz = Math.round(Math.sin(ang) * rad)
+      pr = 2.6 + ihash(tries * 7 + 65, 719, 9) * 2.8
+      rr = Math.sqrt(cx * cx + cz * cz)
+      if (rr + pr > 32.2) continue
+      if (rr - pr < 5.6) continue
+      if (dist2(cx, cz, 0, A.entry.dz) < (pr + 3.6) * (pr + 3.6)) continue
+      if (dist2(cx, cz, 0, A.exit.dz) < (pr + 4.0) * (pr + 4.0)) continue
+      if (cz > 10 && Math.abs(cx) < pr + 2.5) continue
+      okc = true
+      for (i = 0; i < patches.length; i++) {
+        if (dist2(cx, cz, patches[i][0], patches[i][1]) < (pr + patches[i][2] + 1.2) * (pr + patches[i][2] + 1.2)) { okc = false; break }
+      }
+      if (!okc) continue
+      patches.push([cx, cz, pr])
+      ph = ihash(tries * 11 + 67, 727, 11) * PI2
+      n = Math.ceil(pr)
+      for (x = -n; x <= n; x++) {
+        for (z = -n; z <= n; z++) {
+          dx = cx + x; dz = cz + z
+          if (x * x + z * z > pr * pr) continue
+          th = Math.atan2(z, x)
+          pd = Math.sqrt(x * x + z * z) / (pr * (0.82 + 0.18 * Math.sin(3 * th + ph)))
+          if (pd > 1) continue
+          if (!cavInAir(dx, 1, dz)) continue
+          id1 = blockIdAt(level, AX + dx, AY + 1, AZ + dz)
+          if (id1 !== 'minecraft:air') continue
+          setBlock(level, AX + dx, AY, AZ + dz, 'minecraft:moss_block')
+          hh = ihash(dx * 3 + 71, 733, dz * 5 + 73)
+          r2 = Math.sqrt(dx * dx + dz * dz)
+          if (hh < 0.20) setBlock(level, AX + dx, AY + 1, AZ + dz, 'minecraft:moss_carpet')
+          else if (hh < 0.29) setBlock(level, AX + dx, AY + 1, AZ + dz, 'minecraft:short_grass')
+          else if (hh < 0.315 && r2 > 10 && !(dz > 8 && Math.abs(dx) < 9)) {
+            setBlock(level, AX + dx, AY + 1, AZ + dz, (hh < 0.302) ? 'minecraft:azalea' : 'minecraft:flowering_azalea')
+          }
+        }
+      }
+    }
+    return patches.length
+  }
+
+  // ── 천장 장식 — 원본 MossCeilingCaveDecorator(천장 이끼 + 발광 열매 덩굴) · SporeBlossomCaveDecorator(포자꽃)
+  function buildCeilingDecor(level) {
+    var dx, dz, top, i, k, m, x, z
+    var cols = []
+    var R = Math.ceil(CAV.a * 1.04)
+    for (dx = -R; dx <= R; dx++) {
+      for (dz = -R; dz <= R; dz++) {
+        top = cavTop(dx, dz)
+        if (top >= 8) cols.push([dx, dz, top])
+      }
+    }
+    var patches = []
+    var tries, ang, rr, cx, cz, ct, pr, ph, n, th, pd, tp, hh, len, vid, okc
+    for (tries = 0; tries < 200 && patches.length < 14; tries++) {
+      ang = PI2 * ihash(tries * 3 + 31, 571, 5)
+      rr = 4 + Math.sqrt(ihash(tries * 5 + 33, 577, 7)) * 27
+      cx = Math.round(Math.cos(ang) * rr)
+      cz = Math.round(Math.sin(ang) * rr)
+      ct = cavTop(cx, cz)
+      if (ct < 12) continue
+      pr = 2.2 + ihash(tries * 7 + 35, 587, 9) * 2.2
+      okc = true
+      for (i = 0; i < patches.length; i++) {
+        if (dist2(cx, cz, patches[i][0], patches[i][1]) < (pr + patches[i][3] + 1.5) * (pr + patches[i][3] + 1.5)) { okc = false; break }
+      }
+      if (!okc) continue
+      patches.push([cx, cz, ct, pr])
+      ph = ihash(tries * 11 + 37, 593, 11) * PI2
+      n = Math.ceil(pr)
+      for (x = -n; x <= n; x++) {
+        for (z = -n; z <= n; z++) {
+          if (x * x + z * z > pr * pr) continue
+          th = Math.atan2(z, x)
+          pd = Math.sqrt(x * x + z * z) / (pr * (0.82 + 0.18 * Math.sin(3 * th + ph)))
+          if (pd > 1) continue
+          tp = cavTop(cx + x, cz + z)
+          if (tp < 9) continue
+          // 천장 표면을 이끼로 (원본 moss_patch_ceiling)
+          setBlock(level, AX + cx + x, AY + tp + 1, AZ + cz + z, 'minecraft:moss_block')
+          if (ihash(cx + x, 601, cz + z) < 0.45) setBlock(level, AX + cx + x, AY + tp + 2, AZ + cz + z, 'minecraft:moss_block')
+          // 발광 열매 덩굴 (cave_vines · berries=true → 빛 14)
+          hh = ihash(cx + x, 607, cz + z)
+          if (hh < 0.20) {
+            len = 1 + Math.floor(ihash(cx + x, 613, cz + z) * 4)
+            for (m = 0; m < len; m++) {
+              if (blockIdAt(level, AX + cx + x, AY + tp - m, AZ + cz + z) !== 'minecraft:air') break
+              vid = (m === len - 1) ? 'minecraft:cave_vines[berries=true]' : 'minecraft:cave_vines_plant[berries=true]'
+              setBlock(level, AX + cx + x, AY + tp - m, AZ + cz + z, vid)
+              ARENA_STAT.vines++
+            }
+          }
+        }
+      }
+    }
+    // 천장 이끼 밖에도 드문드문 발광 열매 덩굴
+    for (i = 0; i < cols.length; i++) {
+      dx = cols[i][0]; dz = cols[i][1]; top = cols[i][2]
+      if (top < 11) continue
+      if (ihash(dx * 7 + 41, 617, dz * 5 + 43) > 0.016) continue
+      len = 1 + Math.floor(ihash(dx, 619, dz) * 3)
+      for (m = 0; m < len; m++) {
+        if (blockIdAt(level, AX + dx, AY + top - m, AZ + dz) !== 'minecraft:air') break
+        vid = (m === len - 1) ? 'minecraft:cave_vines[berries=true]' : 'minecraft:cave_vines_plant[berries=true]'
+        setBlock(level, AX + dx, AY + top - m, AZ + dz, vid)
+        ARENA_STAT.vines++
+      }
+    }
+    // 포자꽃(spore_blossom) — 천장에 매달림 · 간격 5.5블록 · 최대 44송이
+    var spores = []
+    var order = []
+    var a, tmp
+    for (i = 0; i < cols.length; i++) {
+      dx = cols[i][0]; dz = cols[i][1]; top = cols[i][2]
+      if (top < 10) continue
+      if (ihash(dx * 11 + 53, 631, dz * 13 + 47) > 0.11) continue
+      order.push(i)
+    }
+    for (i = order.length - 1; i > 0; i--) {
+      a = Math.floor(ihash(i, 641, 17) * (i + 1))
+      tmp = order[i]; order[i] = order[a]; order[a] = tmp
+    }
+    for (k = 0; k < order.length && spores.length < 44; k++) {
+      i = order[k]
+      dx = cols[i][0]; dz = cols[i][1]; top = cols[i][2]
+      okc = true
+      for (m = 0; m < spores.length; m++) {
+        if (dist2(dx, dz, spores[m][0], spores[m][1]) < 5.5 * 5.5) { okc = false; break }
+      }
+      if (!okc) continue
+      if (blockIdAt(level, AX + dx, AY + top, AZ + dz) !== 'minecraft:air') continue
+      setBlock(level, AX + dx, AY + top, AZ + dz, 'minecraft:spore_blossom')
+      spores.push([dx, dz, top])
+    }
+    ARENA_STAT.spores = spores.length
+    ARENA_STAT.ceilPatches = patches.length
+  }
+
   function buildArena(server) {
     if (!server) return false
     var level = server.getLevel(DIM)
     if (!level) return false
     var fl = Math.ceil(A.clearR)
     cmd(server, 'execute in ' + DIM + ' run forceload add ' + (AX - fl) + ' ' + (AZ - fl) + ' ' + (AX + fl) + ' ' + (AZ + fl))
-    var R = Math.ceil(A.outerR)
-    var dx, dz, r, x, z, y, id, i, ang, fx, fz, ddx, ddz, ox, oz, k, px, pz, cx, cz
+    var dz, dx, dy, top, lo, hi, has, xW, rem, yTop, id, r, slabR
     ARENA_STAT.blocks = 0
-    // 1) 바닥 + 지지층 + 위 공간 정리
-    for (dx = -R; dx <= R; dx++) {
-      for (dz = -R; dz <= R; dz++) {
-        r = Math.sqrt(dx * dx + dz * dz)
-        if (r > A.outerR) continue
-        x = AX + dx; z = AZ + dz
-        setBlock(level, x, AY - 2, z, 'minecraft:deepslate')
-        setBlock(level, x, AY - 1, z, 'minecraft:deepslate')
-        id = auraFloorId(r, dx, dz)
-        // 바닥 조명 점 — 중앙/외곽 링에 심은 발광 블록 (전투 바닥은 평평)
-        if (r >= 22.6 && r < 23.6) {
-          ang = Math.atan2(dz, dx)
-          var sa = Math.round(ang / (Math.PI / 4)) * (Math.PI / 4)
-          var sdx = dx - Math.cos(sa) * 23.1, sdz = dz - Math.sin(sa) * 23.1
-          if (sdx * sdx + sdz * sdz < 0.55) id = 'minecraft:shroomlight'
-        } else if (r >= 9.6 && r < 10.4) {
-          ang = Math.atan2(dz, dx)
-          var sb = Math.round(ang / (Math.PI / 2)) * (Math.PI / 2)
-          var bdx = dx - Math.cos(sb) * 10.0, bdz = dz - Math.sin(sb) * 10.0
-          if (bdx * bdx + bdz * bdz < 0.5) id = 'minecraft:shroomlight'
+    ARENA_STAT.fills = 0
+    ARENA_STAT.vines = 0
+    ARENA_STAT.spores = 0
+    ARENA_STAT.spikes = 0
+    ARENA_STAT.mossPatches = 0
+    ARENA_STAT.ceilPatches = 0
+    // 1) 지하 암반 + 바닥 지지대(deepslate) → 공동(air) 캐기 · 벽면 변이 — z 행 단위 fill
+    slabR = CAV.slabR
+    for (dz = -slabR; dz <= slabR; dz++) {
+      xW = Math.floor(Math.sqrt(slabR * slabR - dz * dz))
+      if (xW < 0) continue
+      fillBox(server, AX - xW, AY - CAV.slab, AZ + dz, AX + xW, AY, AZ + dz, 'minecraft:deepslate')
+      if (Math.abs(dz) <= CAV.rockR) {
+        rem = 1 - (dz / CAV.rockR) * (dz / CAV.rockR)
+        yTop = Math.floor(CAV.cy + CAV.rockB * Math.sqrt(rem > 0 ? rem : 0)) + CAV.rockPad
+        if (yTop >= 1) fillBox(server, AX - xW, AY + 1, AZ + dz, AX + xW, AY + yTop, AZ + dz, 'minecraft:deepslate')
+        for (dy = 1; dy <= CAV.topScan; dy++) {
+          lo = 1; hi = -1; has = false
+          for (dx = -xW; dx <= xW; dx++) {
+            if (cavInAir(dx, dy, dz)) { if (!has) { lo = dx; has = true } hi = dx }
+          }
+          if (!has) continue
+          fillBox(server, AX + lo, AY + dy, AZ + dz, AX + hi, AY + dy, AZ + dz, 'minecraft:air')
+          if (lo - 1 >= -xW) setBlock(level, AX + lo - 1, AY + dy, AZ + dz, rockSkin(lo - 1, dy, dz))
+          if (hi + 1 <= xW) setBlock(level, AX + hi + 1, AY + dy, AZ + dz, rockSkin(hi + 1, dy, dz))
         }
-        setBlock(level, x, AY, z, id)
-        ARENA_STAT.blocks++
-        for (y = AY + 1; y <= AY + 8; y++) setBlock(level, x, y, z, 'minecraft:air')
       }
     }
-    // 2) 낙사 방지 벽 — 아랫단 석재/자수정 테두리 + 윗단 배리어 (원주 360° 빈틈 없이)
-    for (dx = -R; dx <= R; dx++) {
-      for (dz = -R; dz <= R; dz++) {
+    // 2) 바닥·천장 표면 변이 — 공기와 맞닿은 칸만
+    for (dz = -slabR; dz <= slabR; dz++) {
+      xW = Math.floor(Math.sqrt(slabR * slabR - dz * dz))
+      for (dx = -xW; dx <= xW; dx++) {
+        top = cavTop(dx, dz)
+        if (top < 1) continue
+        id = rockSkin(dx, top + 1, dz)
+        if (id !== 'minecraft:deepslate') setBlock(level, AX + dx, AY + top + 1, AZ + dz, id)
+        if (cavInAir(dx, 1, dz)) {
+          id = floorSkin(dx, dz)
+          if (id !== 'minecraft:deepslate') setBlock(level, AX + dx, AY, AZ + dz, id)
+        }
+      }
+    }
+    // 3) 중앙 제단 — 원본 중앙 소환 블록 자리(발밑)를 자수정·백철석 제단으로 (보스는 스크립트가 소환)
+    for (dx = -2; dx <= 2; dx++) {
+      for (dz = -2; dz <= 2; dz++) {
+        r = Math.sqrt(dx * dx + dz * dz)
+        if (r < 1.5) setBlock(level, AX + dx, AY, AZ + dz, 'minecraft:amethyst_block')
+        else if (r < 2.7) setBlock(level, AX + dx, AY, AZ + dz, 'minecraft:calcite')
+      }
+    }
+    // 4) 낙사 방지 배리어 링 — r32 (전투 반경) · AY+1 ~ AY+10 · 360° 빈틈 없음
+    for (dx = -33; dx <= 33; dx++) {
+      for (dz = -33; dz <= 33; dz++) {
         r = Math.sqrt(dx * dx + dz * dz)
         if (r < A.wallR - A.wallBand || r > A.wallR + A.wallBand) continue
-        x = AX + dx; z = AZ + dz
-        var seg = Math.floor(((Math.atan2(dz, dx) + Math.PI) / PI2) * 48)
-        setBlock(level, x, AY + A.wallBaseY, z, (seg % 6 === 0) ? 'minecraft:amethyst_block' : ((seg % 6 === 3) ? 'minecraft:deepslate_tiles' : 'minecraft:polished_blackstone'))
-        for (y = A.wallBarrierFrom; y <= A.wallBarrierTo; y++) setBlock(level, x, AY + y, z, 'minecraft:barrier')
-      }
-    }
-    // 3) 바깥쪽 커브 (wallR+0.8 ~ wallR+1.0+0.8) — 깊은 슬레이트 타일 + 자수정 포인트
-    for (dx = -R; dx <= R; dx++) {
-      for (dz = -R; dz <= R; dz++) {
-        r = Math.sqrt(dx * dx + dz * dz)
-        if (r <= A.wallR + A.wallBand || r > A.wallR + A.wallBand + 1.0) continue
-        x = AX + dx; z = AZ + dz
-        setBlock(level, x, AY, z, 'minecraft:deepslate_tiles')
-      }
-    }
-    // 4) 최외곽 거대 공허의 꽃 6그루 (r≈34 · 벽 바깥) — 줄기 dark_oak_log + 자수정/보라 꽃잎
-    for (i = 0; i < A.flowerCount; i++) {
-      ang = PI2 * i / A.flowerCount + Math.PI / 6
-      fx = Math.round(AX + Math.cos(ang) * A.flowerR)
-      fz = Math.round(AZ + Math.sin(ang) * A.flowerR)
-      for (k = 1; k <= 4; k++) setBlock(level, fx, AY + k, fz, 'minecraft:dark_oak_log')
-      // 꽃잎 5×5 (y+5) — 자수정 블록 + 보라/자홍 유리 + 중심 자수정 발광
-      for (ddx = -2; ddx <= 2; ddx++) {
-        for (ddz = -2; ddz <= 2; ddz++) {
-          if (Math.abs(ddx) === 2 && Math.abs(ddz) === 2) continue
-          id = 'minecraft:purple_stained_glass'
-          if (ddx === 0 && ddz === 0) id = 'minecraft:amethyst_block'
-          else if (Math.abs(ddx) + Math.abs(ddz) === 1) id = 'minecraft:amethyst_block'
-          else if (Math.abs(ddx) === 2 || Math.abs(ddz) === 2) id = (i % 2 === 0) ? 'minecraft:purple_stained_glass' : 'minecraft:magenta_stained_glass'
-          setBlock(level, fx + ddx, AY + 5, fz + ddz, id)
+        for (dy = A.wallBarrierFrom; dy <= A.wallBarrierTo; dy++) {
+          setBlock(level, AX + dx, AY + dy, AZ + dz, 'minecraft:barrier')
         }
       }
-      // 꽃술 (y+6) 십자 — 자수정 + 발광
-      setBlock(level, fx, AY + 6, fz, 'minecraft:budding_amethyst')
-      setBlock(level, fx + 1, AY + 6, fz, 'minecraft:amethyst_block')
-      setBlock(level, fx - 1, AY + 6, fz, 'minecraft:amethyst_block')
-      setBlock(level, fx, AY + 6, fz + 1, 'minecraft:amethyst_block')
-      setBlock(level, fx, AY + 6, fz - 1, 'minecraft:amethyst_block')
     }
-    // 5) 외곽 자수정 군집 받침 8개 (r≈28.6 · 남쪽 입퇴장로 비움)
-    for (i = 0; i < A.clusterCount; i++) {
-      ang = PI2 * i / A.clusterCount + Math.PI / 8
-      cx = Math.round(AX + Math.cos(ang) * A.clusterR)
-      cz = Math.round(AZ + Math.sin(ang) * A.clusterR)
-      setBlock(level, cx, AY + 1, cz, 'minecraft:amethyst_block')
-      setBlock(level, cx, AY + 2, cz, 'minecraft:amethyst_cluster')
-    }
-    // 6) 외곽 영혼랜턴 기둥 4개 (r≈32.8 · 대각선)
-    var peds = [[24, 24], [-24, 24], [24, -24], [-24, -24]]
-    for (i = 0; i < peds.length; i++) {
-      px = AX + peds[i][0]; pz = AZ + peds[i][1]
-      setBlock(level, px, AY, pz, 'minecraft:deepslate_tiles')
-      setBlock(level, px, AY + 1, pz, 'minecraft:chiseled_deepslate')
-      setBlock(level, px, AY + 2, pz, 'minecraft:soul_lantern')
-    }
-    // 7) 바닥 꽃잎 장식 (pink_petals · 비충돌 · 외곽 r 25~27 여덟 곳)
-    for (i = 0; i < 8; i++) {
-      ang = PI2 * i / 8 + Math.PI / 8
-      px = Math.round(AX + Math.cos(ang) * (26.0 + (i % 2) * 0.9))
-      pz = Math.round(AZ + Math.sin(ang) * (26.0 + (i % 2) * 0.9))
-      setBlock(level, px, AY + 1, pz, 'minecraft:pink_petals')
-    }
+    // 5) 결정 가시 (원본 SpikeCaveDecorator 확장) — 가장자리 바닥에서 중앙을 향해 기울어 솟음
+    ARENA_STAT.spikes = buildSpikes(level)
+    // 6) 바닥 이끼 패치 (원본 MossFloorCaveDecorator — lush moss_patch)
+    ARENA_STAT.mossPatches = buildFloorMoss(level)
+    // 7) 천장 이끼 + 발광 열매 덩굴 + 포자꽃 (원본 MossCeiling / SporeBlossom)
+    buildCeilingDecor(level)
     // 8) 남쪽 퇴장 포탈 바닥 (개방 상태)
-    ox = AX + A.exit.dx; oz = AZ + A.exit.dz
-    setExitFloor(level, ox, oz, false)
+    setExitFloor(level, AX + A.exit.dx, AZ + A.exit.dz, false)
     ARENA_STAT.built++
     try { server.persistentData.putString(B.arenaKey, '1') } catch (ePk) {}
-    safe('arena_log', function () { console.info(TAG + ' 아레나 「공허의 꽃 정원」 생성 완료 — ' + DIM + ' (' + AX + ',' + AY + ',' + AZ + ') r' + A.r + ' · 블록 ' + ARENA_STAT.blocks) })
+    safe('arena_log', function () {
+      console.info(TAG + ' 아레나 「공허의 꽃 동굴」 생성 완료 — ' + DIM + ' (' + AX + ',' + AY + ',' + AZ + ') 전투 r' + A.r +
+        ' · 공동 r≈' + A.outerR + ' · 천장 ' + (CAV.cy + CAV.b) + ' · 결정 가시 ' + ARENA_STAT.spikes + ' · 이끼 패치 ' + ARENA_STAT.mossPatches +
+        ' · 천장 이끼 ' + ARENA_STAT.ceilPatches + ' · 포자꽃 ' + ARENA_STAT.spores + ' · 발광 덩굴 ' + ARENA_STAT.vines + ' · 블록 ' + ARENA_STAT.blocks)
+    })
     return true
   }
   function setExitFloor(level, ox, oz, locked) {
@@ -540,14 +787,18 @@
     if (blockIdAt(level, AX, AY, AZ) !== 'minecraft:amethyst_block') return false
     if (!isAirId(blockIdAt(level, AX, AY + 1, AZ))) return false
     if (!isAirId(blockIdAt(level, AX, AY + 2, AZ))) return false
-    if (!isAirId(blockIdAt(level, AX + 1, AY + 1, AZ))) return false
-    var f = blockIdAt(level, AX + 20, AY, AZ)
-    if (f !== 'minecraft:moss_block' && f !== 'minecraft:mycelium') return false
-    var w = blockIdAt(level, AX + Math.round(A.wallR), AY + A.wallBaseY, AZ)
-    if (w !== 'minecraft:polished_blackstone' && w !== 'minecraft:deepslate_tiles' && w !== 'minecraft:amethyst_block') return false
-    if (blockIdAt(level, AX + Math.round(A.wallR), AY + A.wallBarrierFrom, AZ) !== 'minecraft:barrier') return false
+    var ceil = blockIdAt(level, AX, AY + Math.round(CAV.cy + CAV.b), AZ)
+    if (!isRockId(ceil) && ceil !== 'minecraft:moss_block') return false
+    var fl = blockIdAt(level, AX + 20, AY, AZ)
+    if (!isRockId(fl) && fl !== 'minecraft:moss_block') return false
+    if (!inCrystalOrBarrier(blockIdAt(level, AX + A.wallR, AY + 2, AZ))) return false
+    if (!inCrystalOrBarrier(blockIdAt(level, AX - A.wallR, AY + 5, AZ))) return false
+    if (!inCrystalOrBarrier(blockIdAt(level, AX, AY + 5, AZ + A.wallR))) return false
+    if (!inCrystalOrBarrier(blockIdAt(level, AX, AY + 5, AZ - A.wallR))) return false
+    if (!isRockId(blockIdAt(level, AX + 41, AY + CAV.cy, AZ))) return false
     return true
   }
+
   function arenaMarked(server) {
     try { return String(server.persistentData.getString(B.arenaKey) || '') === '1' } catch (e) { return false }
   }

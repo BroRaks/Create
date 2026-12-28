@@ -3,7 +3,9 @@
 //
 // ── 무엇 ────────────────────────────────────────────────────────
 //   · Bosses of Mass Destruction 1.3.3 의 식물 보스 bosses_of_mass_destruction:void_blossom 을
-//     RRPG 보스 전용 차원(kubejs:rrpg_boss)의 전용 아레나 「공허의 꽃 정원」(0,64,-800 · r30)에 연결한다.
+//     RRPG 보스 전용 차원(kubejs:rrpg_boss)의 전용 아레나 「공허의 꽃 동굴」(0,64,-800 · 전투 r32)에 연결한다.
+//     아레나(2026-12-28 v2)는 BOMD 원본 void_blossom 동굴(VoidBlossomCavernPieceGenerator)을 약 1.42~1.5배
+//     넓혀 이식한 deepslate 타원 공동 — 이끼 바닥·천장, 자수정/백철석/매끄러운현무암 결정 가시, 포자꽃·발광 덩굴.
 //   · 원본 BOMD 공격 패턴(가시 솟구침 · 가시 파도 3중 링 · 포자탄 → 포자 지대 · 꽃잎 칼날)은 그대로 두고,
 //     RaksFx(raks_mobs 모드)의 고대비 3D 텔레그래프(2중 황금 테두리 + 노랑→주황→빨강 게이지)와
 //     굵은 수직 빛기둥(보라 광휘 + 황금 + 백열 코어)을 원본 타이밍에 맞춰 겹쳐 그린다.
@@ -52,34 +54,39 @@ global.RpgBossVoid = (function () {
     timeLimitTicks: 6 * 60 * 20,        // 제한 시간 6분
     cooldownTicks: 60 * 20,            // 처치·전멸·시간 초과 뒤 60초 리셋
     firstKillKey: 'rrpg_boss_void_first_kill',
-    arenaKey: 'rrpg_boss_void_arena_v1',
+    arenaKey: 'rrpg_boss_void_arena_v2',
     padKey: 'rrpg_boss_void_pad_v1',
     // BOMD 회복 패턴 흔적 정리 대상 블록 (전부 우리가 제거)
     healBlockId: 'bosses_of_mass_destruction:void_blossom',
     vineWallId: 'bosses_of_mass_destruction:vine_wall'
   }
 
-  // ── 아레나 「공허의 꽃 정원」 — kubejs:rrpg_boss (0,64,-800) · 반경 30 ──
+  // ── 아레나 「공허의 꽃 동굴」 — kubejs:rrpg_boss (0,64,-800) · 전투 r32 ──
+  //   BOMD 1.3.3 원본(코드 생성 동굴): 가로 r≈25.7 · 바닥~천장 19칸 · deepslate · 자수정/백철석/매끄러운현무암 결정 가시 ·
+  //   이끼 바닥/천장 · 포자꽃 · 발광 열매 덩굴. → 약 1.42~1.5배 확장: 공동 최대 r≈38.5 · 천장 27칸 · 바닥 r≈34~36.
   //   기존 균사체 아레나: 쉬움(-800,0) · 보통(0,0) · 어려움(+800,0) r38 · 드래곤(0,80,1600) r72
-  //   → 공허의 꽃 (0,64,-800) r30 : 보통 아레나와 800블록 · 쉬움과 1131블록 이격 → 시야 32청크 겹침 0.
+  //   → 공허의 꽃 (0,64,-800) r32 : 보통 아레나와 800블록 · 쉬움과 1131블록 이격 → 시야 32청크 겹침 0.
   var ARENA = {
     x: 0, z: -800, y: 64,             // 바닥 윗면 y=64 (발 y=65)
-    r: 30,                            // 전투 바닥 반경 30 (지름 61)
-    outerR: 31.6,                     // 테두리 포함 외곽 반경
-    clearR: 40,                       // forceload 반경
+    r: 32,                            // 전투 반경 32 (지름 65) — 원본 바닥 r≈22.5 대비 1.42×
+    outerR: 38.6,                     // 공동(空洞) 최대 반경 (적도 AY+8) — 원본 25.7 대비 1.5×
+    clearR: 48,                       // forceload 반경 (암반 외곽 45 + 여유)
     spawn: { dx: 0, dz: 0 },          // 보스 출현 = 정중앙
     entry: { dx: 0, dz: 20 },         // 입장 지점 (남쪽 → 중앙을 바라봄 · yaw 180)
     exit: { dx: 0, dz: 26, r: 2.4 },  // 퇴장 포탈 (밟거나 우클릭 → 입장했던 자리로 복귀)
-    wallR: 30,                        // 낙사 방지 벽/배리어 링 반경
+    wallR: 32,                        // 낙사 방지 배리어 링 반경 (전투 반경과 동일)
     wallBand: 0.8,
-    wallBaseY: 1,                     // 아랫단 석재 테두리: AY+1
-    wallBarrierFrom: 2,               // 윗단 배리어: AY+2 ~ AY+7
-    wallBarrierTo: 7,
-    curbR: 1.0,                       // 바깥쪽 커브 (wallR+0.8 ~ wallR+1.8)
-    flowerCount: 6,                   // 최외곽 거대 공허의 꽃 6그루 (r≈34)
-    flowerR: 34.0,
-    clusterCount: 8,                  // 외곽 자수정 군집 받침 8개 (r≈29 — 전투 반경 밖)
-    clusterR: 28.6
+    wallBarrierFrom: 1,               // 배리어: AY+1 ~ AY+10 (점프로 못 넘게)
+    wallBarrierTo: 10,
+    // BOMD VoidBlossomCavernPieceGenerator 이식 파라미터 — 세로 타원 공동 (중심 AY+cy · 가로 a · 세로 b)
+    //   lob* = 원본의 5점 메타볼·노이즈가 만드는 미세한 굴곡을 각도 3중 사인으로 재현 (울퉁불퉁한 동굴 실루엣)
+    cav: {
+      a: 37.5, b: 20.0, cy: 8.0,
+      shell: 5.0, rockR: 42.5, rockB: 25.0, rockPad: 1,
+      slabR: 45, slab: 4, topScan: 28,
+      lob1: 0.018, lob2: 0.012, lob3: 0.007,
+      spikeCount: 12, spikeOffsetRad: 0.2, spikeGapRad: 0.18
+    }
   }
 
   // ── 입구 제단 (시작의 섬 4구역 늪지 · 기존 균사체 보스 포탈 서쪽 13블록 — 내륙 방향) ──

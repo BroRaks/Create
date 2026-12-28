@@ -14,13 +14,24 @@ RRPG 보스 차원(`kubejs:rrpg_boss`)의 **Lv.20 초반 보스**로 연결한�
 | `mods-src/raks_mobs/.../compat/BomdVoidBridge.java` | BOMD 1.3.3 리플렉션 브리지 — `hitboxId()`(0 Idle/1 Spike/2 Petal/3~5 SpikeWave/6 Spore), `projectileImpacted()`, `isVoidBlossom()` |
 | `server_scripts/RRPG_MobSpawner_Server_v1.js` | `KEEP_BOSS_TAGS`·허용 태그에 `rrpg_boss_void` 추가 |
 
-## 아레나 「공허의 꽃 정원」
+## 아레나 「공허의 꽃 동굴」 (v2 — BOMD 원본 void_blossom 동굴 확장 이식, 2026-12-28)
 
-- 위치: `kubejs:rrpg_boss` **(0, 64, -800)** · 반지름 **30** (지름 61) — 기존 균사체 아레나(0,0 / ±800,0 · r38), 드래곤(0,1600 · r72)과 겹치지 않음.
-- 테마: 어두운 늪지/이끼(`moss_block`·`mycelium`) + 자수정 링·중앙(`amethyst_block`·`crying_obsidian` r14·21) + `shroomlight` 12점 + 바깥 「공허의 꽃」 6그루(r34) + 자수정 군집 8개(r28.6) + 영혼랜턴 기둥 4개 + `pink_petals` 8곳.
-- 낙사 방지: r30 석조 아랫단 + `barrier` y+2~y+7 (360° 빈틈 없음). **표지판 0기**.
+- **원본 조사**: BOMD 1.3.3 jar 에 `void_blossom` NBT 구조물은 없다 — `VoidBlossomCavernPieceGenerator`(코드 생성)가
+  세계 최하단에 5점 메타볼(수직 2.0 압축)로 공동을 파낸다. 가로 r≈25.7(지름 ≈51) · 바닥~천장 ≈19칸 · 껍질·벽·바닥 = `deepslate`.
+  장식: `SpikeCaveDecorator`(자수정+발광 자수정 1/16 · 백철석 `calcite` · 매끄러운 현무암 `smooth_basalt` 결정 가시 — 밑면 r4.2 · 높이 7~11 · 중앙을 향해 5~7 기울기),
+  `MossFloorCaveDecorator`(lush 이끼 바닥 패치) · `MossCeilingCaveDecorator`(천장 이끼 + 발광 열매 덩굴) · `SporeBlossomCaveDecorator`(천장 `spore_blossom`) · `BossBlockDecorator`(중앙 `void_blossom_summon_block`).
+- **이식·확장(약 1.42~1.5×)**: 위치 `kubejs:rrpg_boss` **(0, 64, -800)** · **전투 반경 32**(지름 65 · 원본 바닥 r≈22.5 대비 1.42× · 이전 v1 r30 → +2) ·
+  공동 최대 r≈38.5(원본 25.7 대비 1.5×) · 바닥 r≈34~36 · **천장 27칸**(원본 19칸 대비 1.42× · 뚜껑 y=92).
+- **구성**: `deepslate` 암반·벽·천장·바닥 (+`tuff`/`cobbled_deepslate` 12% 자연 결) · 중앙 자수정 3×3+백철석 테두리 제단 ·
+  결정 가시 12그루(30° 간격 · 남쪽 정면 제외 → 퇴장 포탈 좌우 ±11블록에서 프레임) · 바닥 이끼 패치 15곳(`moss_block`+`moss_carpet`/`short_grass`/`azalea`/`flowering_azalea`) ·
+  천장 이끼 패치 14곳 + 발광 열매 덩굴(`cave_vines[_plant][berries=true]`) · 천장 `spore_blossom` 44송이.
+- **소환 블록 대체**: BOMD 원본 `void_blossom_summon_block` 은 40블록 안에 플레이어가 있으면 태그 없는 보스를 자동 소환하므로
+  쓰지 않고 기존 스크립트 소환을 유지 → 중앙은 자수정·백철석 제단만 둔다. BOMD 회복 블록(`void_blossom` 꽃봉오리 · `vine_wall`)은
+  원본 구조물 기본 장식에 없고 아레나에도 0개(회복 차단 로직과 충돌 없음).
+- **낙사 방지**: `barrier` 링 r32 · `AY+1 ~ AY+10` (360° 빈틈 없음 — 결정 가시가 덮은 칸은 결정 고체로 대신 막힘). **표지판 0기**.
 - 입장 지점 `(0, +20)` (0.5, 65, -779.5) · 퇴장 포탈 `(0, +26)` (r2.2) — 처치 전 잠김(`crying_obsidian`/`polished_blackstone`), 처치 후 개방(`glowstone`/`amethyst_block`).
-- `ServerEvents.loaded` 에서 미리 생성(표식 `rrpg_boss_void_arena_v1`), 이후 `isArenaBuilt` 검사로 재건 안 함. 3개 섬(`starter`/`island2`/`island3`) 지형·데이터·지도 텍스처는 **무변경**.
+- 대량 건축은 z 행 단위 `fill` 명령 1,889개(전투 시작 전 `ServerEvents.loaded` 에서 1회). `ServerEvents.loaded` 에서 미리 생성(표식 `rrpg_boss_void_arena_v2`),
+  v1 표식(`rrpg_boss_void_arena_v1`)은 무시하고 재건(v1 잔재는 암반·공동 fill 로 전부 덮어씀). 이후 `isArenaBuilt` 검사로 재건 안 함. 3개 섬 지형·데이터·지도 텍스처는 **무변경**.
 
 ## 입장
 
@@ -85,7 +96,7 @@ RRPG 보스 차원(`kubejs:rrpg_boss`)의 **Lv.20 초반 보스**로 연결한�
 ## QA
 
 - `python3 audit_qa/run_all.py` → **9/9 ALL PASS**
-- `KJS_REPO=void_blossom_work/work_repo python3 void_blossom_qa/run_qa.py` → **211 checks ALL PASS**
+- `KJS_REPO=void_blossom_work/work_repo python3 void_blossom_qa/run_qa.py` → **242 checks ALL PASS**
   - 정적: 채널 `rpg:boss_void`, RaksFx 도형 번호 15~19 중복 없음, jar 내 `BomdVoidBridge`·`drawVb*`, BOMD 차단 파일 유지, 표지판 0기.
-  - 서버(QuickJS 목): 아레나/제단 생성 좌표·구성, 입장·속성·보스바, LivingHealEvent 취소, 꽃봉오리 제거, 75/50/25%·2페이즈·연속 포격 추적/고정/빔/피해/HUD, 원본 공격 5종 예고, 포자탄 착탄, 퇴장 포탈 잠금/개방, 보상·골드 7,000·복귀, OP 명령.
+  - 서버(QuickJS 목): 아레나 v2(동굴 실루엣·천장 27·전투 r32·배리어 링 3200칸 빈틈 없음·결정 가시/이끼/포자꽃/발광 덩굴 구성·v1 잔재 청소·fill ≤32,768)/제단 생성 좌표·구성, 입장·속성·보스바, LivingHealEvent 취소, 꽃봉오리 제거, 75/50/25%·2페이즈·연속 포격 추적/고정/빔/피해/HUD, 원본 공격 5종 예고, 포자탄 착탄, 퇴장 포탈 잠금/개방, 보상·골드 7,000·복귀, OP 명령.
   - 클라(QuickJS 목): vb_* 매핑, HUD 문구·위치, 배너·비네트·흔들림, BOMD 보스바 숨김, 포탈 좌표.
