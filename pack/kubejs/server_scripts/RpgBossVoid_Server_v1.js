@@ -12,10 +12,10 @@
 //        · OP 명령어 /보이드 · /RRPG보이드 : 입장 [쉬움|보통|어려움] · 소환 · 나가기 · 정리 · 상태
 //   ③ 보스 — bosses_of_mass_destruction:void_blossom · 태그 rrpg_boss · rrpg_boss_void · Lv.20
 //        · 원본 BOMD 공격 패턴 유지: 가시 솟구침 · 가시 파도(7/14/21 링) · 포자탄(착탄 → 반경 7 포자 지대) · 꽃잎 칼날 3회
-//        · 그 위에 RaksFx 고대비 3D 텔레그래프(황금 2중 테두리 + 노랑→주황→빨강 게이지)와 굵은 수직 빛기둥을 타이밍 1:1 로 겹침
-//   ④ 회복 패턴 제거 — BOMD 원본의 꽃봉오리(void_blossom 블록) 회복 + 전투 외 CappedHeal 회복을
-//        LivingHealEvent 취소 + 블록 즉시 제거로 완전 차단하고, 그 자리에 「공허 연속 포격」을 대체 투입
-//        (HP 75% 8발 · 50% 12발+2페이즈 · 25% 14발 · 2페이즈 유지 중 17초마다 14발 · 사각 타일 + 수직 빔 + Lv.20 데미지)
+//        · 그 위에 RaksFx S2-C「코어 플라즈마 버스트」 사각 바닥 장판(황금 크리스탈 프레임 + 노랑→주황→빨강 게이지 · 2026-12-29)과
+//          굵은 수직 빛기둥을 타이밍 1:1 로 겹침 — 커스텀 연속 포격 패턴은 삭제하고 원본 패턴 전용
+//   ④ 회복 패턴 차단 유지 — BOMD 원본의 꽃봉오리(void_blossom 블록) 회복 + 전투 외 CappedHeal 회복을
+//        LivingHealEvent 취소 + 블록 즉시 제거로 차단한다. (2026-12-29 대체 연속 포격은 전면 삭제)
 //   ⑤ 퇴장 포탈 — 보스 처치 전 잠금(밟으면 안내) · 처치 직후 개방 → 입장했던 자리로 복귀 (기존 보스 차원 규칙 동일)
 //        전멸 · 제한 시간 6분 · 전원 이탈 시 보스 재정비 + 60초 쿨다운
 //   ⑥ 처치 보상 — 난이도별 강화석·마력 결정·성공률 보석·파괴 방지석 + 자체 지갑(RaksWallet) 골드 + RpgLevel 경험치(2,640)
@@ -33,7 +33,6 @@
   var B = S.BOSS
   var A = S.ARENA
   var O = S.ORIG
-  var BAR = S.BARRAGE
   var CH_FX = 'rpg:boss_void'
   var CH_UI = 'rpg:boss_void_ui'        // 서버 → 클라 : 「공허의 꽃」 입장 UI 상태
   var CH_ACT = 'rpg:boss_void_act'      // 클라 → 서버 : { act: 'enter' | 'refresh' | 'close', diff }
@@ -60,7 +59,7 @@
   var ARENA_STAT = { built: 0, blocks: 0, fills: 0, vines: 0, spores: 0, spikes: 0, mossPatches: 0, ceilPatches: 0 }
   var LAST_END = { reason: '', tick: 0, at: 0 }
   var WARNED = {}
-  var HEAL_STAT = { cancelled: 0, blocksRemoved: 0, replacements: 0 }
+  var HEAL_STAT = { cancelled: 0, blocksRemoved: 0 }
   var LAST_PAD_HINT = {}
   var UI_WATCH = {}            // uuid -> { untilTick, diff } — 「공허의 꽃」 입장 UI 를 보고 있는 플레이어
   var PORTAL_LOCK = {}         // uuid -> { blocked, sinceMs, graceUntilMs } — 닫기/연 뒤 제단 밖으로 나가기 전 재오픈 방지
@@ -385,20 +384,19 @@
   function fxVbCircle(server, x, z, radius, durMs, delayMs) {
     teleCastArena(server, { act: 'tele', shape: 'vb_circle', x: x, y: AY, z: z, r: radius, durMs: durMs, delayMs: delayMs || 0 })
   }
-  function fxVbSquare(server, x, z, half, durMs, delayMs, key) {
-    var hs = Math.max(0.25, Number(half) || 1)
-    var cx = Math.round(x - hs) + hs
-    var cz = Math.round(z - hs) + hs
-    teleCastArena(server, { act: 'tele', shape: 'vb_square', x: cx, y: AY, z: cz, r: hs, durMs: durMs, delayMs: delayMs || 0, key: key || '', mode: 0 })
-  }
   function fxVbBeam(server, x, z, halfW, height, delayMs, durMs) {
     teleCastArena(server, { act: 'tele', shape: 'vb_beam', x: x, y: AY, z: z, r: halfW, inner: height || 30, durMs: durMs || 540, delayMs: delayMs || 0 })
   }
-  function fxVbImpact(server, x, z, radius, kind, delayMs, durMs) {
-    teleCastArena(server, { act: 'impact', shape: 'vb_impact', x: x, y: AY, z: z, r: radius, durMs: durMs || 520, delayMs: delayMs || 0, mode: kind || 0 })
+  function fxVbImpact(server, x, z, radius, delayMs, durMs) {
+    teleCastArena(server, { act: 'impact', shape: 'vb_impact', x: x, y: AY, z: z, r: radius, durMs: durMs || 520, delayMs: delayMs || 0 })
   }
   function fxVbLine(server, x, z, halfWidth, halfLen, dirRad, durMs, delayMs) {
     teleCastArena(server, { act: 'tele', shape: 'vb_line', x: x, y: AY, z: z, r: halfWidth, inner: halfLen, dirRad: dirRad || 0, durMs: durMs, delayMs: delayMs || 0 })
+  }
+  // S2-C 사각 장판 블록 격자 스냅 — 장판·빔·충격파가 같은 중심을 쓰도록 서버에서 먼저 맞춘다 (RaksFx.vbCircle 도 같은 식으로 한 번 더 맞춰도 동일)
+  function snapZone(x, z, half) {
+    var hs = Math.max(0.25, Number(half) || 1)
+    return { x: Math.round(Number(x) - hs) + hs, z: Math.round(Number(z) - hs) + hs }
   }
   function sendShake(server, power, ms) {
     fxArena(server, { act: 'shake', power: power, ms: ms }, 6)
@@ -1143,14 +1141,7 @@
       participantNames: [],
       barKey: '',
       lastHitbox: -1,
-      ms75: false,
       ms50: false,
-      ms25: false,
-      barrage: null,
-      pendingBarrages: [],
-      barrageSeq: 0,
-      nextBarrageTick: 0,
-      lastHealReplaceTick: -1000,
       origSeq: 0,
       marks: []
     }
@@ -1287,10 +1278,12 @@
         var pos = currentTargetPos(boss, 8)
         if (!pos) return
         var cx = pos.x, cz = pos.z
+        var sn = snapZone(cx, cz, O.spikeHalf)
+        cx = sn.x; cz = sn.z
         var fuseMs = O.spikeDelayTicks * 50
-        fxVbCircle(srv, cx, cz, O.spikeRadius, fuseMs, 0)
+        fxVbCircle(srv, cx, cz, O.spikeHalf, fuseMs, 0)
         fxVbBeam(srv, cx, cz, 1.55, 30, fuseMs, 540)
-        fxVbImpact(srv, cx, cz, O.spikeRadius + 0.6, 0, fuseMs, 500)
+        fxVbImpact(srv, cx, cz, O.spikeHalf + 0.6, fuseMs, 500)
         marks.push({ kind: 'spike', x: Math.round(cx * 100) / 100, z: Math.round(cz * 100) / 100, at: TICK + O.spikeDelayTicks })
         if (FIGHT) { FIGHT.marks.push(marks[marks.length - 1]); if (FIGHT.marks.length > 80) FIGHT.marks.shift() }
       })
@@ -1322,7 +1315,7 @@
           if (dist2(bx, bz, AX, AZ) > (A.r - 0.5) * (A.r - 0.5)) continue
           fxVbBeam(srv, bx, bz, 0.95, 24, durMs, 430)
         }
-        fxVbImpact(srv, tx, tz, 2.2, 0, durMs, 380)
+        fxVbImpact(srv, tx, tz, 2.2, durMs, 380)
         if (FIGHT) {
           FIGHT.marks.push({ kind: 'petal', x: Math.round(tx * 100) / 100, z: Math.round(tz * 100) / 100, dir: Math.round(bandDir * 1000) / 1000, at: TICK + travelTicks })
           if (FIGHT.marks.length > 80) FIGHT.marks.shift()
@@ -1336,8 +1329,10 @@
     for (var i = 0; i < O.wave.length; i++) { if (O.wave[i].id === hitboxId) { wcfg = O.wave[i]; break } }
     if (!wcfg) return
     var bx = Number(boss.x), bz = Number(boss.z)
+    var snw = snapZone(bx, bz, wcfg.half)
+    bx = snw.x; bz = snw.z
     var durMs = wcfg.delayTicks * 50
-    fxVbCircle(server, bx, bz, wcfg.radius + 0.6, durMs, 0)
+    fxVbCircle(server, bx, bz, wcfg.half, durMs, 0)
     // 링을 따라 수직 빔 + 원형 충격파
     var n = 16
     var ang, px, pz
@@ -1348,7 +1343,7 @@
       if (dist2(px, pz, AX, AZ) > (A.r - 0.3) * (A.r - 0.3)) continue
       fxVbBeam(server, px, pz, 0.85, 24, durMs, 460)
     }
-    fxVbImpact(server, bx, bz, wcfg.radius + 0.8, 0, durMs, 520)
+    fxVbImpact(server, bx, bz, wcfg.half + 0.6, durMs, 520)
     if (FIGHT) {
       FIGHT.marks.push({ kind: 'wave', radius: wcfg.radius, at: TICK + wcfg.delayTicks })
       if (FIGHT.marks.length > 80) FIGHT.marks.shift()
@@ -1370,7 +1365,10 @@
     } else if (id === 6) {
       // 포자탄 조준 표식 — 대상 발밑에 작은 원형 예고 (투사체 발사 t0+45 ≈ 1.25초 뒤)
       var pos = currentTargetPos(boss, 0)
-      if (pos) fxVbCircle(server, pos.x, pos.z, 1.8, 1200, 0)
+      if (pos) {
+        var sna = snapZone(pos.x, pos.z, O.sporeAimHalf)
+        fxVbCircle(server, sna.x, sna.z, O.sporeAimHalf, 1200, 0)
+      }
     }
     if (prev < 0 && id !== 0) {
       // 첫 감지 기록 (QA·상태용)
@@ -1406,7 +1404,8 @@
       var fx = Math.floor(Number(e.x)) + 0.5
       var fz = Math.floor(Number(e.z)) + 0.5
       var fuseMs = O.sporeFuseTicks * 50
-      fxVbCircle(srv, fx, fz, O.sporeRadius, fuseMs, 0)
+      var sns = snapZone(fx, fz, O.sporeHalf)
+      fxVbCircle(srv, sns.x, sns.z, O.sporeHalf, fuseMs, 0)
       var n = 16
       for (var k = 0; k < n; k++) {
         var ang = PI2 * k / n
@@ -1415,7 +1414,7 @@
         if (dist2(px, pz, AX, AZ) > (A.r - 0.3) * (A.r - 0.3)) continue
         fxVbBeam(srv, px, pz, 0.9, 24, fuseMs, 460)
       }
-      fxVbImpact(srv, fx, fz, 7.8, 0, fuseMs, 520)
+      fxVbImpact(srv, sns.x, sns.z, O.sporeHalf + 0.6, fuseMs, 520)
       if (FIGHT) {
         FIGHT.marks.push({ kind: 'spore', x: Math.round(fx * 100) / 100, z: Math.round(fz * 100) / 100, at: TICK + O.sporeFuseTicks })
         if (FIGHT.marks.length > 80) FIGHT.marks.shift()
@@ -1424,248 +1423,31 @@
   }
 
   // ══════════════════════════════════════════════════════════════
-  //  공허 연속 포격 (회복 패턴 대체) — 사각 타일 + 수직 빛기둥
-  // ══════════════════════════════════════════════════════════════
-  function snapCenter(raw, half) {
-    var hs = Math.max(0.25, Number(half) || 1)
-    return Math.round(Number(raw) - hs) + hs
-  }
-  function inTile(px, pz, cx, cz, half) {
-    var hs = Math.max(0.25, Number(half) || 1)
-    return Math.abs(Number(px) - Number(cx)) < hs && Math.abs(Number(pz) - Number(cz)) < hs
-  }
-  function randomArenaPoint(half) {
-    var maxR = A.r - half - 1.2
-    if (maxR < 2) maxR = 2
-    var tries, ang, rr, x, z
-    for (tries = 0; tries < 16; tries++) {
-      ang = Math.random() * PI2
-      rr = Math.sqrt(Math.random()) * maxR
-      x = AX + Math.cos(ang) * rr
-      z = AZ + Math.sin(ang) * rr
-      // 퇴장 포탈 자리는 비워 두지 않고 그대로 허용 (전장 전체가 위험)
-      return { x: x, z: z }
-    }
-    return { x: AX, z: AZ }
-  }
-  function barrageStatusPayload(active) {
-    var br = FIGHT ? FIGHT.barrage : null
-    var cfg = br ? br.cfg : null
-    return {
-      act: 'barrage', active: active ? 1 : 0,
-      phase: FIGHT ? FIGHT.phase : 1,
-      title: cfg ? cfg.title : '',
-      fired: br ? br.fired : 0,
-      total: br ? br.total : 0,
-      aimed: br ? br.aimFired : 0,
-      aimedTotal: br ? br.aimedTotal : 0,
-      area: br ? br.areaFired : 0,
-      areaTotal: br ? br.areaTotal : 0
-    }
-  }
-  function sendBarrageStatus(server, active) {
-    if (!FIGHT) return
-    fxArena(server, barrageStatusPayload(active), 6)
-  }
-  function startBarrage(server, cfg) {
-    if (!server || !FIGHT || !cfg) return null
-    if (FIGHT.barrage) {
-      FIGHT.pendingBarrages.push(cfg)
-      return null
-    }
-    var players = arenaPlayers(server, 1)
-    var aims = []
-    for (var i = 0; i < players.length; i++) { if (alive(players[i]) && !isCreative(players[i])) aims.push(players[i]) }
-    var shots = []
-    var id = 0
-    var i2, t1, t2, raw, ptx, ptz, half, tt, x, z, j
-    // 조준 포격 — 대상 추적(lockTick 까지) → 고정 → 착탄
-    for (i2 = 0; i2 < cfg.aimed; i2++) {
-      t1 = TICK + i2 * cfg.aimStep
-      var tgt = null
-      if (aims.length > 0) tgt = aims[i2 % aims.length]
-      else {
-        var tp = currentTargetPos(FIGHT.boss, 0)
-        if (tp) tgt = tp.p
-      }
-      if (tgt) { raw = clampArenaPos(tgt.x, tgt.z, cfg.aimHalf + 0.2); ptx = raw.x; ptz = raw.z }
-      else { var rp = randomArenaPoint(cfg.aimHalf); ptx = rp.x; ptz = rp.z }
-      shots.push({
-        id: id++, kind: 'aim', targetUuid: tgt ? (uuidStr(tgt) || nameOf(tgt)) : '',
-        x: snapCenter(ptx, cfg.aimHalf), z: snapCenter(ptz, cfg.aimHalf), half: cfg.aimHalf,
-        damage: cfg.aimDamage, launchTick: t1, lockTick: t1 + cfg.telegraphTicks - cfg.lockTicks,
-        impactTick: t1 + cfg.telegraphTicks, started: false, locked: false, resolved: false, key: ''
-      })
-    }
-    // 광역 포격 — 아레나 곳곳에 시차 착탄
-    for (j = 0; j < cfg.area; j++) {
-      t2 = TICK + 4 + j * cfg.areaStep
-      tt = cfg.areaMinTicks + Math.floor(Math.random() * (cfg.areaMaxTicks - cfg.areaMinTicks + 1))
-      if (tt < 12) tt = 12
-      half = cfg.areaHalfMin + Math.floor(Math.random() * (cfg.areaHalfMax - cfg.areaHalfMin + 1))
-      if (half < 1) half = 1
-      var ap = randomArenaPoint(half)
-      shots.push({
-        id: id++, kind: 'area', targetUuid: '',
-        x: snapCenter(ap.x, half), z: snapCenter(ap.z, half), half: half,
-        damage: cfg.areaDamage, launchTick: t2, lockTick: t2, impactTick: t2 + tt,
-        started: false, locked: true, resolved: false, key: ''
-      })
-    }
-    FIGHT.barrageSeq++
-    var seq = FIGHT.barrageSeq
-    for (i2 = 0; i2 < shots.length; i2++) {
-      if (shots[i2].kind === 'aim') shots[i2].key = 'vb_aim_' + seq + '_' + shots[i2].id
-    }
-    FIGHT.barrage = {
-      cfg: cfg, seq: seq, shots: shots,
-      total: cfg.aimed + cfg.area, aimedTotal: cfg.aimed, areaTotal: cfg.area,
-      fired: 0, aimFired: 0, areaFired: 0,
-      startTick: TICK, doneTicks: 0
-    }
-    HEAL_STAT.replacements++
-    sendBarrageStatus(server, true)
-    playSoundAt(server, 'raks_mobs:spore_lord.attack', 1.15, 0.95, AX, AY + 3, AZ)
-    safe('barrage_log', function () { console.info(TAG + ' 연속 포격 시작 — ' + cfg.id + ' · ' + cfg.aimed + '조준 + ' + cfg.area + '광역') })
-    return FIGHT.barrage
-  }
-  function tickBarrage(server) {
-    if (!FIGHT || !FIGHT.barrage) return
-    var br = FIGHT.barrage
-    var cfg = br.cfg
-    var shots = br.shots
-    var list = arenaPlayers(server, 1)
-    var i, j, s, rem, half, cx, cz, pe, p
-    for (i = 0; i < shots.length; i++) {
-      s = shots[i]
-      if (s.resolved) continue
-      if (TICK < s.launchTick) continue
-      rem = s.impactTick - TICK
-      if (rem < 0) rem = 0
-      half = s.half
-      if (!s.started) {
-        s.started = true
-        if (s.kind === 'aim') {
-          fxVbSquare(server, s.x, s.z, half, Math.max(60, rem * 50), 0, s.key)
-        } else {
-          fxVbSquare(server, s.x, s.z, half, Math.max(60, rem * 50), 0, '')
-          playSoundAt(server, 'minecraft:block.note_block.pling', 0.35, 0.85 + (i % 5) * 0.05, s.x, AY + 0.4, s.z)
-        }
-        br.fired++
-        if (s.kind === 'aim') br.aimFired++
-        else br.areaFired++
-        sendBarrageStatus(server, true)
-      }
-      if (s.kind === 'aim' && !s.locked) {
-        if (TICK < s.lockTick) {
-          if (TICK % 2 === 0) {
-            var tgt = findPlayer(server, s.targetUuid)
-            if (!tgt || !alive(tgt) || entityDimId(tgt) !== DIM) {
-              for (j = 0; j < list.length; j++) { if (list[j] && alive(list[j])) { tgt = list[j]; break } }
-            }
-            if (tgt) {
-              var cl = clampArenaPos(tgt.x, tgt.z, half + 0.2)
-              s.x = snapCenter(cl.x, half)
-              s.z = snapCenter(cl.z, half)
-              fxVbSquare(server, s.x, s.z, half, Math.max(60, rem * 50), 0, s.key)
-            }
-          }
-        } else {
-          s.locked = true
-          teleCastArena(server, { act: 'lock', key: s.key })
-          playSoundAt(server, 'minecraft:block.note_block.pling', 0.8, 1.9, s.x, AY + 0.4, s.z)
-        }
-      }
-      if (TICK >= s.impactTick) {
-        s.resolved = true
-        // 타일 정사각형 안 그대로 피해 (타일 밖은 절대 안 맞는다)
-        for (j = 0; j < list.length; j++) {
-          p = list[j]
-          if (!p || !alive(p) || isCreative(p)) continue
-          if (inTile(p.x, p.z, s.x, s.z, half)) {
-            damagePlayer(p, Number(s.damage) * dmgScale(), FIGHT ? FIGHT.boss : null)
-          }
-        }
-        var bw = Math.max(1.05, half * 0.62)
-        fxVbBeam(server, s.x, s.z, bw, 34, 0, 560)
-        fxVbImpact(server, s.x, s.z, half + 0.35, 1, 0, 500)
-        playSoundAt(server, 'raks_mobs:boss.slam', (s.kind === 'aim') ? 0.85 : 0.7, (s.kind === 'aim') ? 1.3 : 0.95, s.x, AY + 0.5, s.z)
-        sendShake(server, (s.kind === 'aim') ? 0.42 : 0.30, 150)
-        if (FIGHT) {
-          FIGHT.marks.push({ kind: 'barrage', shot: s.kind, x: Math.round(s.x * 100) / 100, z: Math.round(s.z * 100) / 100, half: half, at: TICK })
-          if (FIGHT.marks.length > 80) FIGHT.marks.shift()
-        }
-      }
-    }
-    var allDone = true
-    for (i = 0; i < shots.length; i++) { if (!shots[i].resolved) { allDone = false; break } }
-    if (allDone) {
-      br.doneTicks++
-      if (br.doneTicks === 6) sendBarrageStatus(server, false)
-      if (br.doneTicks >= 24) {
-        FIGHT.barrage = null
-        if (FIGHT.pendingBarrages.length > 0) {
-          var nextCfg = FIGHT.pendingBarrages.shift()
-          startBarrage(server, nextCfg)
-        }
-      }
-    }
-  }
-
-  // ══════════════════════════════════════════════════════════════
-  //  페이즈 · 회복 패턴 대체 트리거
+  //  페이즈 · 회복 차단(유지)
   // ══════════════════════════════════════════════════════════════
   function enterPhase2(server) {
     if (!FIGHT || FIGHT.phase === 2) return
     FIGHT.phase = 2
-    FIGHT.nextBarrageTick = TICK + BAR.p2.cdTicks
-    fxArena(server, { act: 'phase', phase: 2, title: B.name, sub: '2페이즈 · 공허 연속 포격', color: S.COLORS.phase2 }, 6)
+    fxArena(server, { act: 'phase', phase: 2, title: B.name, sub: '2페이즈', color: S.COLORS.phase2 }, 6)
     sendShake(server, 0.85, 460)
     // 보스 주변 폭발 연출 (황금/보라)
     fxVbCircle(server, AX, AZ, 6.5, 700, 0)
     fxVbBeam(server, AX, AZ, 2.2, 34, 0, 700)
-    fxVbImpact(server, AX, AZ, 7.5, 0, 0, 700)
+    fxVbImpact(server, AX, AZ, 7.5, 0, 700)
     playSoundAt(server, 'minecraft:entity.wither.spawn', 0.8, 1.55, AX, AY + 4, AZ)
-    startBarrage(server, BAR.p50)
-    safe('phase2_log', function () { console.info(TAG + ' 2페이즈 진입 — 공허 연속 포격 교체 패턴 가동') })
-  }
-  function triggerHealReplacement(server, ratio) {
-    if (!FIGHT || !server) return false
-    if (TICK - FIGHT.lastHealReplaceTick < 120) return false
-    FIGHT.lastHealReplaceTick = TICK
-    var cfg = (ratio <= 0.5) ? BAR.p2 : BAR.p75
-    startBarrage(server, cfg)
-    safe('heal_replace', function () { console.info(TAG + ' 회복 패턴 감지 → 제거 + 연속 포격 대체 (' + cfg.id + ')') })
-    return true
+    safe('phase2_log', function () { console.info(TAG + ' 2페이즈 진입 — 원본 패턴 강화 구간') })
   }
   function checkMilestones(server, ratio) {
     if (!FIGHT) return
-    if (!FIGHT.ms75 && ratio <= 0.75) {
-      FIGHT.ms75 = true
-      FIGHT.lastHealReplaceTick = TICK
-      startBarrage(server, BAR.p75)
-    }
     if (!FIGHT.ms50 && ratio <= 0.50) {
       FIGHT.ms50 = true
-      FIGHT.lastHealReplaceTick = TICK
       enterPhase2(server)
-    }
-    if (!FIGHT.ms25 && ratio <= 0.25) {
-      FIGHT.ms25 = true
-      FIGHT.lastHealReplaceTick = TICK
-      startBarrage(server, BAR.p25)
     }
   }
   function scanHealBlocks(server, boss) {
     var level = server.getLevel(DIM)
     if (!level) return 0
-    var n = scanHealColumns(level, boss)
-    if (n > 0) {
-      var ratio = 1
-      try { ratio = Number(boss.getHealth()) / Math.max(1, Number(boss.getMaxHealth())) } catch (e0) {}
-      triggerHealReplacement(server, ratio)
-    }
-    return n
+    return scanHealColumns(level, boss)
   }
 
   // ══════════════════════════════════════════════════════════════
@@ -2070,8 +1852,8 @@
     // 승리 연출 — 굵은 황금/보라 빛기둥 + 충격파
     fxVbBeam(server, bx, bz, 3.0, 40, 0, 900)
     fxVbCircle(server, bx, bz, 8.0, 800, 0)
-    fxVbImpact(server, bx, bz, 9.0, 0, 0, 900)
-    fxVbImpact(server, bx, bz, 6.0, 1, 180, 800)
+    fxVbImpact(server, bx, bz, 9.0, 0, 900)
+    fxVbImpact(server, bx, bz, 6.0, 180, 800)
     playSoundAt(server, 'minecraft:entity.ender_dragon.death', 0.75, 1.25, bx, by + 2, bz)
     cleanupArenaFightState(server)
     removeBossbar(server)
@@ -2161,12 +1943,6 @@
     if (TICK % 2 === 0) scanHealBlocks(server, boss)
     syncOriginalAttack(server, boss)
     tickProjectiles()
-    tickBarrage(server)
-    if (!FIGHT) return
-    if (FIGHT.phase === 2 && TICK >= FIGHT.nextBarrageTick && !FIGHT.barrage) {
-      FIGHT.nextBarrageTick = TICK + BAR.p2.cdTicks
-      startBarrage(server, BAR.p2)
-    }
   }
   function tickPad(server) {
     if (!server) return
@@ -2211,7 +1987,7 @@
     out.push('§6[공허의 꽃 상태]')
     var level = server ? server.getLevel(DIM) : null
     out.push('§7아레나 ' + DIM + ' (' + AX + ',' + AY + ',' + AZ + ') r' + A.r + ' ' + (isArenaBuilt(level) ? '§a생성됨' : '§c미생성'))
-    out.push('§7치료 차단 누적 — LivingHealEvent 취소 ' + HEAL_STAT.cancelled + '회 · 꽃봉오리/덩굴 제거 ' + HEAL_STAT.blocksRemoved + '블록 · 연속 포격 대체 ' + HEAL_STAT.replacements + '회')
+    out.push('§7치료 차단 누적 — LivingHealEvent 취소 ' + HEAL_STAT.cancelled + '회 · 꽃봉오리/덩굴 제거 ' + HEAL_STAT.blocksRemoved + '블록')
     var ps = S.padSpot()
     out.push('§7입구 제단 ' + PAD_DIM + ' (' + ps.x + ',' + ps.z + ') ' + (PAD_READY ? '§a준비됨' : '§c미준비'))
     if (FIGHT) {
@@ -2220,11 +1996,9 @@
       try { hb = readHitbox(FIGHT.boss) } catch (e1) {}
       var sec = Math.round((TICK - FIGHT.startTick) / 20)
       var leftSec = Math.max(0, Math.ceil((FIGHT.deadlineTick - TICK) / 20))
-      var br = FIGHT.barrage
       out.push('§f전투 중 §7— ' + B.name + ' Lv.' + B.level + ' · ' + (FIGHT.phase === 2 ? '§c2페이즈' : '§d1페이즈') + ' §f[' + FIGHT.diffName + '] HP ' + Math.ceil(hp) + '/' + FIGHT.hpMax + ' §7· ATK ' + FIGHT.atk + ' · 경과 ' + sec + '초 / 남은 ' + S.fmtTime(leftSec))
       out.push('§7파티 ' + FIGHT.partySize + '명 — HP ×' + FIGHT.hpMult + ' · ATK ×' + FIGHT.atkMult + ' · 참가자 ' + (FIGHT.participantNames ? FIGHT.participantNames.join(', ') : ''))
       out.push('§7원본 공격 hitbox ' + hb + ' · 마지막 상태 ' + (FIGHT.lastAttackState === undefined ? '-' : FIGHT.lastAttackState) + ' (' + (FIGHT.lastAttackAt === undefined ? '-' : (TICK - FIGHT.lastAttackAt) + '틱 전') + ')')
-      out.push('§7연속 포격 ' + (br ? ('진행 중 ' + br.cfg.id + ' 발사 ' + br.fired + '/' + br.total + ' (조준 ' + br.aimFired + '/' + br.aimedTotal + ' · 광역 ' + br.areaFired + '/' + br.areaTotal + ')') : ('대기' + (FIGHT.phase === 2 ? ' · 다음 ' + Math.max(0, Math.round((FIGHT.nextBarrageTick - TICK) / 20)) + '초' : ''))) + ' · 대기열 ' + FIGHT.pendingBarrages.length)
       out.push('§7퇴장 포탈: ' + (exitPortalLocked() ? '§c잠김' : '§a열림'))
     } else {
       out.push('§7전투 없음' + (TICK < COOLDOWN_UNTIL ? ' · 재정비 ' + Math.max(1, Math.ceil((COOLDOWN_UNTIL - TICK) / 20)) + '초 남음' : ' · 입장 가능'))
@@ -2579,12 +2353,9 @@
     finishVictory: finishVictory,
     endFight: endFight,
     cleanupAll: cleanupAll,
-    startBarrage: startBarrage,
-    tickBarrage: tickBarrage,
     tickFight: tickFight,
     checkMilestones: checkMilestones,
     enterPhase2: enterPhase2,
-    triggerHealReplacement: triggerHealReplacement,
     scanHealColumns: scanHealColumns,
     onWaveHitbox: onWaveHitbox,
     scheduleSpikeStrikes: scheduleSpikeStrikes,
@@ -2592,8 +2363,6 @@
     trackSporeBall: trackSporeBall,
     tickProjectiles: tickProjectiles,
     syncOriginalAttack: syncOriginalAttack,
-    snapCenter: snapCenter,
-    inTile: inTile,
     rollRewards: rollRewards,
     statusText: statusText,
     spawnBossAt: function (server, diffId) {
@@ -2620,5 +2389,5 @@
   // P.padTicks 은 제거 — enterTicks 는 S.PAD.enterTicks 를 직접 읽는다.
   try { S.srv = API } catch (eApi) { warnOnce('api', eApi) }
 
-  console.info(TAG + ' 로드 완료 — bosses_of_mass_destruction:void_blossom(Lv.' + B.level + ') · ' + DIM + ' 아레나(' + AX + ',' + AY + ',' + AZ + ' · r' + A.r + ') · 입구 제단 ' + PAD_DIM + ' → Lv.' + B.level + ' 보스전 · 회복 패턴 제거 + 공허 연속 포격 대체 · 원본 공격 텔레그래프/빛기둥 동기화')
+  console.info(TAG + ' 로드 완료 — bosses_of_mass_destruction:void_blossom(Lv.' + B.level + ') · ' + DIM + ' 아레나(' + AX + ',' + AY + ',' + AZ + ' · r' + A.r + ') · 입구 제단 ' + PAD_DIM + ' → Lv.' + B.level + ' 보스전 · 회복 패턴 차단 유지 · 원본 공격 S2-C 사각 장판/빛기둥 동기화 · 연속 포격 삭제')
 })()

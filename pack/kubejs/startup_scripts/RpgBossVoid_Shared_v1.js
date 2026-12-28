@@ -6,17 +6,14 @@
 //     RRPG 보스 전용 차원(kubejs:rrpg_boss)의 전용 아레나 「공허의 꽃 동굴」(0,64,-800 · 전투 r32)에 연결한다.
 //     아레나(2026-12-28 v2)는 BOMD 원본 void_blossom 동굴(VoidBlossomCavernPieceGenerator)을 약 1.42~1.5배
 //     넓혀 이식한 deepslate 타원 공동 — 이끼 바닥·천장, 자수정/백철석/매끄러운현무암 결정 가시, 포자꽃·발광 덩굴.
-//   · 원본 BOMD 공격 패턴(가시 솟구침 · 가시 파도 3중 링 · 포자탄 → 포자 지대 · 꽃잎 칼날)은 그대로 두고,
-//     RaksFx(raks_mobs 모드)의 고대비 3D 텔레그래프(2중 황금 테두리 + 노랑→주황→빨강 게이지)와
-//     굵은 수직 빛기둥(보라 광휘 + 황금 + 백열 코어)을 원본 타이밍에 맞춰 겹쳐 그린다.
-//   · 원본의 '회복 패턴'(꽃봉오리 void_blossom 블록 회복 + 전투 외 CappedHeal)은 완전히 제거·차단하고,
-//     그 자리에 레퍼런스 영상 스타일의 「공허 연속 포격」 패턴(황금 사각 타일 + 수직 빔 낙하)을 넣는다.
-//     · HP 75%: 연속 포격 (조준 2 + 광역 6 = 8발)
-//     · HP 50%: 2페이즈 진입 + 연속 포격 (조준 3 + 광역 9 = 12발)
-//     · HP 25%: 연속 포격 (조준 5 + 광역 9 = 14발)
-//     · 2페이즈 유지 중 17초마다 연속 포격 14발
+//   · 원본 BOMD 공격 패턴(가시 솟구침 · 가시 파도 3중 · 포자탄 → 포자 지대 · 꽃잎 칼날)은 그대로 두고,
+//     RaksFx(raks_mobs 모드)의 S2-C「코어 플라즈마 버스트」 사각 바닥 장판(황금 크리스탈 프레임 + 노랑→주황→빨강 게이지)과
+//     굵은 수직 빛기둥(보라 광휘 + 황금 + 백열 코어)을 원본 타이밍에 맞춰 겹쳐 그린다. (2026-12-29 — 원형 장판 제거)
+//   · 원본의 '회복 패턴'(꽃봉오리 void_blossom 블록 회복 + 전투 외 CappedHeal)은 완전히 제거·차단 상태를 유지한다.
+//     (2026-12-29 커스텀 연속 포격 패턴은 전면 삭제 — 보스는 BOMD 기본 패턴 + 2페이즈 진입 연출만 쓴다)
+//   · 포탈: 보스 입장/퇴장 포탈 = P2「아케인 볼텍스」 · 마을↔1섬 관문 포탈 = T2「사이언 하이퍼드라이브」
 //   · 난이도: 쉬움(easy) · 보통(normal) · 어려움(hard) · 기본값 「쉬움」 (기존 보스 던전 흐름과 동일)
-//   · 채널: rpg:boss_void (서버 → 클라: 페이즈·배너·텔레그래프·포격 HUD·흔들림)
+//   · 채널: rpg:boss_void (서버 → 클라: 페이즈·배너·텔레그래프·흔들림)
 //
 //   ※ startup 파일이라 바꾸면 게임을 "재시작"해야 적용됩니다.
 //   Rhino 규칙: var 만 · 화살표 함수/템플릿 금지 · 블록 안 var 금지 · 8자리 색은 |0.
@@ -118,57 +115,20 @@ global.RpgBossVoid = (function () {
   function partyHpMult(n) { return partyMult(PARTY_SCALE.hp, PARTY_SCALE.hpPerExtra, PARTY_SCALE.hpMax, n) }
   function partyAtkMult(n) { return partyMult(PARTY_SCALE.atk, PARTY_SCALE.atkPerExtra, PARTY_SCALE.atkMax, n) }
 
-  // ── 연속 포격(회복 패턴 대체) · 원본 공격 예고 설정 ───────────────
-  //   telegraphTicks = 타일이 깔리기 시작해 빔이 꽂히기까지의 판정 틱 수
-  //   lockTicks = 착탄 직전 위치 고정(추적 중단) 틱
-  var BARRAGE = {
-    // 1페이즈 75% — 여유 템포 (1.5초 예고)
-    p75: {
-      id: 'p75', phase: 1, title: '공허 연속 포격',
-      aimed: 2, area: 6, telegraphTicks: 30, lockTicks: 10,
-      aimStep: 5, areaStep: 3, areaMinTicks: 28, areaMaxTicks: 36,
-      aimHalf: 2, areaHalfMin: 1.5, areaHalfMax: 2.5,
-      aimDamage: 10, areaDamage: 8
-    },
-    // 2페이즈 진입(50%) — 12발
-    p50: {
-      id: 'p50', phase: 2, title: '2페이즈 · 공허 연속 포격',
-      aimed: 3, area: 9, telegraphTicks: 28, lockTicks: 10,
-      aimStep: 4, areaStep: 3, areaMinTicks: 26, areaMaxTicks: 34,
-      aimHalf: 2, areaHalfMin: 1.5, areaHalfMax: 2.5,
-      aimDamage: 11, areaDamage: 9
-    },
-    // 2페이즈 유지 중 주기 포격 — 14발 (레퍼런스 영상: 발사 n/14 · 조준 n/5 · 광역 n/9)
-    p2: {
-      id: 'p2', phase: 2, title: '공허 연속 포격',
-      aimed: 5, area: 9, telegraphTicks: 28, lockTicks: 9,
-      aimStep: 3, areaStep: 2, areaMinTicks: 26, areaMaxTicks: 34,
-      aimHalf: 2, areaHalfMin: 1.5, areaHalfMax: 2.5,
-      aimDamage: 12, areaDamage: 10, cdTicks: 340
-    },
-    // 2페이즈 25% — 14발 강화
-    p25: {
-      id: 'p25', phase: 2, title: '2페이즈 · 공허 연속 포격',
-      aimed: 5, area: 9, telegraphTicks: 26, lockTicks: 8,
-      aimStep: 3, areaStep: 2, areaMinTicks: 24, areaMaxTicks: 32,
-      aimHalf: 2, areaHalfMin: 1.5, areaHalfMax: 2.5,
-      aimDamage: 12, areaDamage: 10
-    }
-  }
-
-  // 원본 공격 예고 설정 (BOMD 바이트코드에서 확인한 실제 타이밍)
+  // ── 원본 공격 예고 설정 (BOMD 바이트코드에서 확인한 실제 타이밍) ──
   //   Spike     : hitbox 1 감지 후 +10/+40/+70 틱 위치 확정 → +20 틱 뒤 착탄 (총 +30/+60/+90)
   //   SpikeWave : hitbox 3/4/5 감지 → 반경 7 / 14 / 21 원형 파동, 약 30틱 뒤 착탄
   //   Spore     : hitbox 6 감지 → 조준 표식 → 포자탄 착탄 지점 반경 7 · 30틱 뒤 폭발
   //   Petal     : hitbox 2 감지 → +18/+42/+65 틱 꽃잎 칼날 11발 직선 밴드 (투사체 도달 ≈ 거리/0.9틱)
+  //   ※ half = S2-C 사각 장판 반폭(블록) — 블록 격자에 딱 맞춘 칠판(5×5 · 15×15 · 29×29 · 43×43 · 16×3)
   var ORIG = {
-    spikeRadius: 3.0, spikeDelayTicks: 20, spikeCount: 3, spikeGap: 30, spikeFirstPlace: 10,
+    spikeRadius: 3.0, spikeHalf: 2.5, spikeDelayTicks: 20, spikeCount: 3, spikeGap: 30, spikeFirstPlace: 10,
     wave: [
-      { id: 3, radius: 7, delayTicks: 30, ringTicks: 1400 },
-      { id: 4, radius: 14, delayTicks: 29, ringTicks: 1400 },
-      { id: 5, radius: 21, delayTicks: 28, ringTicks: 1400 }
+      { id: 3, radius: 7, half: 7.5, delayTicks: 30, ringTicks: 1400 },
+      { id: 4, radius: 14, half: 14.5, delayTicks: 29, ringTicks: 1400 },
+      { id: 5, radius: 21, half: 21.5, delayTicks: 28, ringTicks: 1400 }
     ],
-    sporeRadius: 7.5, sporeFuseTicks: 30,
+    sporeRadius: 7.5, sporeHalf: 7.5, sporeAimHalf: 2.5, sporeFuseTicks: 30,
     petalHalfWidth: 1.5, petalHalfLen: 8.0, petalDelays: [18, 42, 65], petalSpeed: 0.9
   }
 
@@ -277,7 +237,6 @@ global.RpgBossVoid = (function () {
     PAD: PAD,
     PAD_REL: PAD_REL,
     PARTY_SCALE: PARTY_SCALE,
-    BARRAGE: BARRAGE,
     ORIG: ORIG,
     COLORS: COLORS,
     DIFFS: DIFFS,

@@ -2,15 +2,16 @@
 // 🌸 RRPG Lv.20 초반 보스 「공허의 꽃 (Void Blossom)」 클라이언트 (2026-12-28)
 //
 // 서버(RpgBossVoid_Server_v1.js)가 'rpg:boss_void' 패킷으로 알려 주면:
-//   · tele/impact (vb_square · vb_circle · vb_line · vb_beam · vb_impact) → raks_mobs RaksFx 3D 렌더
-//        - vb_square/vb_circle : 이중 황금 테두리 + 가운데→바깥으로 차오르는 위험도 게이지(노랑→주황→빨강)
-//        - vb_line             : 직선 밴드 (꽃잎 칼날)
-//        - vb_beam             : 하늘→바닥 굵은 수직 빛기둥 (보라 광휘 + 황금 + 백열 코어)
-//   · lock(key)      → 추적 타일 고정(맥박)
-//   · barrage        → 하단 왼쪽 「연속 포격」 진행 HUD (2페이즈 연속 포격 발사 n/14 조준 n/5 광역 n/9)
+//   · tele/impact (vb_circle · vb_line · vb_beam · vb_impact) → raks_mobs RaksFx 3D 렌더
+//        - vb_circle : S2-C 코어 플라즈마 버스트 사각 바닥 장판 (황금 크리스탈 프레임 + 가운데→바깥 위험도 게이지 노랑→주황→빨강)
+//        - vb_line   : 꽃잎 칼날 직선 사각 밴드 (telegraph_line v3)
+//        - vb_beam   : 하늘→바닥 굵은 수직 빛기둥 (보라 광휘 + 황금 + 백열 코어)
+//        - vb_impact : 착탄 사각 충격파 (impact_square_wave v3 + ring 0.97 + 코어 plate)
 //   · phase/victory/wipe/timeout/leave → 배너 + 가장자리 비네트(α≤0.20) + 화면 흔들림(≤±1.6°)
 //   · pad            → 입구 제단 포탈 높이(서버 지표 y) 동기화
+//   · 포탈 스킨 — 공허의 꽃 입구/퇴장 포탈 P2「아케인 볼텍스」 · 마을↔1섬 관문 포탈 T2「사이언 하이퍼드라이브」
 //   · BOMD 원본 초록 보스바(공허의 꽃)는 숨기고, 우리 보스바(rrpg_void:blossom)만 보이게 한다.
+//   · 2026-12-29 커스텀 연속 포격(하단 HUD · 추적 타일 lock) 삭제.
 //
 //   Rhino 규칙: var 만 · 화살표 함수/템플릿 금지 · 블록 안 var 금지 · 8자리 색은 |0.
 (function () {
@@ -88,7 +89,6 @@
   var banner = null
   var flash = null
   var shake = null
-  var barrage = null      // { phase, title, fired, total, aimed, aimedTotal, area, areaTotal, at, active, endedAt }
   var padFx = null        // { x, y, z }
   var fxLog = []
   var FX_LOG_MAX = 240
@@ -105,22 +105,17 @@
     var r = dNum(d, 'r', 1), inner = dNum(d, 'inner', 0)
     var dur = dNum(d, 'durMs', 1500), delay = dNum(d, 'delayMs', 0)
     var dirRad = dNum(d, 'dirRad', 0)
-    var key = dStr(d, 'key', '')
-    var mode = Math.floor(dNum(d, 'mode', 0))
-    pushFxLog({ kind: kind, shape: shape, x: x, y: y, z: z, r: r, inner: inner, durMs: dur, delayMs: delay, dirRad: dirRad, key: key, mode: mode })
+    var known = (kind === 'impact') ? (shape === 'vb_impact') : (shape === 'vb_circle' || shape === 'vb_line' || shape === 'vb_beam')
+    if (!known) return false
+    pushFxLog({ kind: kind, shape: shape, x: x, y: y, z: z, r: r, inner: inner, durMs: dur, delayMs: delay, dirRad: dirRad })
     if (!RaksFx) return false
     try {
       if (kind === 'impact') {
-        if (shape === 'vb_impact' && typeof RaksFx.vbImpact === 'function') { RaksFx.vbImpact(x, y, z, r, dur, delay, mode); return true }
-        return false
-      }
-      if (shape === 'vb_square') {
-        if (key && typeof RaksFx.vbSquareKeyed === 'function') { RaksFx.vbSquareKeyed(key, x, y, z, r, dur, delay, mode); return true }
-        if (typeof RaksFx.vbSquare === 'function') { RaksFx.vbSquare(x, y, z, r, dur, delay, mode); return true }
+        if (shape === 'vb_impact' && typeof RaksFx.vbImpact === 'function') { RaksFx.vbImpact(x, y, z, r, dur, delay); return true }
         return false
       }
       if (shape === 'vb_circle') {
-        if (typeof RaksFx.vbCircle === 'function') { RaksFx.vbCircle(x, y, z, r, dur, delay, mode); return true }
+        if (typeof RaksFx.vbCircle === 'function') { RaksFx.vbCircle(x, y, z, r, dur, delay); return true }
         return false
       }
       if (shape === 'vb_line') {
@@ -170,13 +165,6 @@
     if (!act) return false
     if (act === 'tele') return applyVbFx(d, 'tele')
     if (act === 'impact') return applyVbFx(d, 'impact')
-    if (act === 'lock') {
-      var k = dStr(d, 'key', '')
-      if (k && RaksFx && typeof RaksFx.lockVb === 'function') {
-        try { RaksFx.lockVb(k) } catch (e0) { warnOnce('lock', e0) }
-      }
-      return true
-    }
     if (act === 'phase') {
       var ph = dNum(d, 'phase', 1)
       var col = dNum(d, 'color', ph === 2 ? 0xFF4D6D : 0xC77DFF)
@@ -190,18 +178,6 @@
       startShake(dNum(d, 'power', 0.5), dNum(d, 'ms', 220), Date.now() % 997)
       return true
     }
-    if (act === 'barrage') {
-      var active = dNum(d, 'active', 0) > 0.5
-      barrage = {
-        phase: dNum(d, 'phase', 1),
-        title: dStr(d, 'title', ''),
-        fired: dNum(d, 'fired', 0), total: dNum(d, 'total', 0),
-        aimed: dNum(d, 'aimed', 0), aimedTotal: dNum(d, 'aimedTotal', 0),
-        area: dNum(d, 'area', 0), areaTotal: dNum(d, 'areaTotal', 0),
-        at: Date.now(), active: active, endedAt: active ? 0 : Date.now()
-      }
-      return true
-    }
     if (act === 'pad') {
       padFx = { x: dNum(d, 'x', 500), y: dNum(d, 'y', 65), z: dNum(d, 'z', 51) }
       return true
@@ -209,13 +185,11 @@
     if (act === 'victory') {
       showBanner(dStr(d, 'title', '공허의 꽃 처치'), dStr(d, 'sub', ''), dNum(d, 'color', 0xFFE08A), 4200, true)
       startFlash(0xFFE08A, 0xFFF6D0, 0.16, 760)
-      if (barrage) { barrage.active = false; barrage.endedAt = Date.now() }
       return true
     }
     if (act === 'wipe' || act === 'timeout' || act === 'leave') {
       showBanner(dStr(d, 'title', ''), dStr(d, 'sub', ''), dNum(d, 'color', 0xFF4D6D), 2800, true)
       if (act === 'wipe') startFlash(0xFF4D6D, 0x5A1030, 0.18, 700)
-      if (barrage) { barrage.active = false; barrage.endedAt = Date.now() }
       return true
     }
     return false
@@ -283,26 +257,6 @@
       else { event.pitch = Number(event.pitch || 0) + ang.pitch }
     } catch (e1) {}
   }
-  function barrageInfo(now) {
-    if (!barrage) return null
-    var t0 = (now === undefined) ? Date.now() : now
-    if (!barrage.active) {
-      if (barrage.endedAt && t0 - barrage.endedAt > 1400) { barrage = null; return null }
-    } else if (barrage.at && t0 - barrage.at > 60000) {
-      // 60초 넘게 갱신이 없으면 스테일 상태로 보고 숨긴다
-      barrage = null
-      return null
-    }
-    return {
-      phase: barrage.phase,
-      title: barrage.title || '공허 연속 포격',
-      fired: barrage.fired, total: barrage.total,
-      aimed: barrage.aimed, aimedTotal: barrage.aimedTotal,
-      area: barrage.area, areaTotal: barrage.areaTotal,
-      active: barrage.active
-    }
-  }
-
   // ── 그리기 ─────────────────────────────────────────────────────
   function clientDimId() {
     if (!mc) return ''
@@ -501,85 +455,63 @@
     return 1
   }
 
-  // ── 하단 왼쪽 「연속 포격」 진행 HUD (레퍼런스: 2페이즈 연속 포격 발사 4/14 조준 0/7 광역 0/14) ──
-  function drawBarrage(g, now) {
-    if (!g) return 0
-    if (!isRrpgClient()) return 0
-    if (mc) {
-      try { if (!mc.player) return 0 } catch (eP) { return 0 }
-      try { if (mc.options && mc.options.hideGui) return 0 } catch (eH) {}
-      try { if (mc.screen != null) return 0 } catch (eS) {}
-    }
-    var bi = barrageInfo(now)
-    if (!bi) return 0
-    var size = screenSize(g)
-    var sw = size.w, sh = size.h
-    var font = null
-    try { font = mc.font } catch (eF) { font = null }
-    if (!font) return 0
-    var sc = 0.86
-    var phaseTxt = bi.phase === 2 ? '2페이즈' : '1페이즈'
-    var title = String(bi.title || '공허 연속 포격')
-    if (title.indexOf('2페이즈') === 0) title = title.substring(title.indexOf('·') >= 0 ? title.indexOf('·') + 1 : 4).replace(/^\s+/, '')
-    var main = phaseTxt + '  ' + title + '  발사 ' + bi.fired + '/' + bi.total + '  조준 ' + bi.aimed + '/' + bi.aimedTotal + '  광역 ' + bi.area + '/' + bi.areaTotal
-    var wMain = tw(font, main) * sc
-    var padX = 8
-    var pw = Math.ceil(wMain + padX * 2 + 4)
-    var ph = 15
-    var px = 5
-    var py = Math.floor(sh - hudLift(sw) - ph - 6)
-    if (py < 4) py = 4
-    var alpha = 1
-    if (!bi.active && barrage && barrage.endedAt) {
-      var el = now - barrage.endedAt
-      alpha = clampNum(1 - el / 1200, 0, 1)
-    }
-    var bg = scaleAlpha((0xC80A0714 | 0), alpha)
-    fillSafe(g, px, py, px + pw, py + ph, bg)
-    var edge = scaleAlpha((0xFF000000 | 0xFFE9A0) | 0, alpha)
-    fillSafe(g, px, py, px + pw, py + 1, edge)
-    fillSafe(g, px, py + ph - 1, px + pw, py + ph, edge)
-    fillSafe(g, px, py, px + 2, py + ph, edge)
-    var txtCol = scaleAlpha((0xFFF8E4 | 0), alpha)
-    drawScaledText(g, font, main, px + padX, py + 3.5, sc, txtCol)
-    // 진행 바 (발사/전체)
-    if (bi.total > 0) {
-      var frac = clampNum(bi.fired / bi.total, 0, 1)
-      var barCol = scaleAlpha((0xFF000000 | 0xFFD45A) | 0, alpha * 0.9)
-      fillSafe(g, px + 2, py + ph, px + 2 + Math.max(1, Math.round((pw - 2) * frac)), py + ph + 1, barCol)
-    }
-    return 1
-  }
-
   function onHud(event) {
     var g = evGui(event)
     if (!g) return
     var now = Date.now()
     drawVignette(g, now)
     drawBanner(g, now)
-    drawBarrage(g, now)
   }
 
-  // ── 포탈 동기화 (입구 제단 · 퇴장 포탈) ──────────────────────────
+  // ── 포탈 동기화 (입구 제단 P2 · 퇴장 포탈 P2 · 마을↔1섬 관문 포탈 T2) ──
+  //   2026-12-29 — RaksFx.setPortal 8번째 인자 style: 'p2' 보스 포탈(아케인 볼텍스) · 't2' 관문 포탈(사이언 하이퍼드라이브)
+  function syncRrpgGatePortals(d) {
+    var W = (typeof global !== 'undefined' && global) ? global.RRPGWorld : null
+    if (!W || !W.STARTER) return
+    try {
+      var si = W.STARTER.safeIsland || {}
+      var v = W.STARTER.village || { x: -1000, z: 540 }
+      var dp = si.portal || { dx: 28, dz: 0 }
+      var vx = Number(v.x) + Number(dp.dx) + 0.5
+      var vz = Number(v.z) + Number(dp.dz) + 0.5
+      var vy = Number(W.TOP_Y) + 1
+      // 마을 동쪽 출발 포탈 (아치 반폭 2 · 안쪽 3×4칸) — 미리보기 시안 r1.9 · h3.6
+      RaksFx.setPortal('rrpg_village_portal', d, vx, vy, vz, 1.9, 3.6, 't2')
+      var g = si.gate || { x: -497, z: 269 }
+      var gx = Number(g.x), gz = Number(g.z)
+      var gy = 67
+      try { gy = Number(W.starterHeightAt(gx, gz)) + 1 } catch (eGy) {}
+      // 서버 rrpgAdventureGateSpan 과 같은 식 — 기둥이 도로 밖에 서는 가장 짧은 반폭(6~11)
+      var span = 6
+      try {
+        for (var s = 6; s <= 11; s++) {
+          if (W.starterRoadDistance(gx, gz - s) >= 1.0 && W.starterRoadDistance(gx, gz + s) >= 1.0 &&
+              W.starterHeightAt(gx, gz - s) >= 64 && W.starterHeightAt(gx, gz + s) >= 64) { span = s; break }
+        }
+      } catch (eSp) { span = 6 }
+      var gr = span <= 2 ? 1.9 : Math.round(((Number(span) - 0.9) / 0.88) * 100) / 100
+      RaksFx.setPortal('rrpg_island_gate', d, gx + 0.5, gy, gz + 0.5, gr, 3.6, 't2')
+    } catch (eGate) { warnOnce('gate_portal', eGate) }
+  }
   function syncWorld() {
     var d = clientDimId()
     if (!RaksFx) return false
     try { RaksFx.setDim(d) } catch (eD) {}
-    if (d === portalDim) {
-      // 같은 차원 — 포탈 위치만 갱신
-    }
     portalDim = d
     try {
       if (d === PAD_DIM && S) {
         var ps = (typeof S.padSpot === 'function') ? S.padSpot() : S.PAD
         var pp = padFx || { x: Number(ps.x), y: 65, z: Number(ps.z) }
-        RaksFx.setPortal('vb_pad', d, Number(pp.x) + 0.5, Number(pp.y) + 1.0, Number(pp.z) + 0.5, 2.4, 4.2)
+        RaksFx.setPortal('vb_pad', d, Number(pp.x) + 0.5, Number(pp.y) + 1.0, Number(pp.z) + 0.5, 2.4, 4.2, 'p2')
+        syncRrpgGatePortals(d)
       } else {
         RaksFx.clearPortal('vb_pad')
+        RaksFx.clearPortal('rrpg_village_portal')
+        RaksFx.clearPortal('rrpg_island_gate')
       }
       if (d === DIM && S && S.ARENA) {
         var a = S.ARENA
-        RaksFx.setPortal('vb_exit', d, Number(a.x) + Number(a.exit.dx) + 0.5, Number(a.y) + 1, Number(a.z) + Number(a.exit.dz) + 0.5, 2.2, 3.8)
+        RaksFx.setPortal('vb_exit', d, Number(a.x) + Number(a.exit.dx) + 0.5, Number(a.y) + 1, Number(a.z) + Number(a.exit.dz) + 0.5, 2.2, 3.8, 'p2')
       } else {
         RaksFx.clearPortal('vb_exit')
       }
@@ -643,10 +575,8 @@
         onPacketData: onPacketData,
         bannerInfo: bannerInfo,
         flashInfo: flashInfo,
-        barrageInfo: barrageInfo,
         drawVignette: function (g, now) { return drawVignette(g, now) },
         drawBanner: function (g, now) { return drawBanner(g, now) },
-        drawBarrage: function (g, now) { return drawBarrage(g, now) },
         applyVbFx: applyVbFx,
         fxLog: function () { return fxLog.slice() },
         syncWorld: syncWorld,
@@ -654,12 +584,12 @@
         applyShake: applyShake,
         hideBomdBossBar: hideBomdBossBar,
         padFx: function () { return padFx },
-        clear: function () { banner = null; flash = null; shake = null; barrage = null; fxLog = [] },
+        clear: function () { banner = null; flash = null; shake = null; fxLog = [] },
         MAX_VIGNETTE_ALPHA: MAX_VIGNETTE_ALPHA,
         MAX_SHAKE_DEG: MAX_SHAKE_DEG
       }
     }
   } catch (eBridge) {}
 
-  console.info(TAG + '클라 v1 준비 완료 (공허의 꽃 — 황금 2중 테두리 + 노랑→주황→빨강 게이지 · 굵은 수직 빔 · 연속 포격 HUD)')
+  console.info(TAG + '클라 v1 준비 완료 (공허의 꽃 — S2-C 코어 플라즈마 사각 장판 · 굵은 수직 빔 · P2/T2 포탈)')
 })()

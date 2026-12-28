@@ -617,7 +617,8 @@
           var ck = String(pkeys[pk])
           var ac = (typeof S.arenaCenter === 'function') ? S.arenaCenter(ck) : { x: Number(a.x), y: Number(a.y), z: Number(a.z) }
           var pid = (ck === 'normal') ? 'boss_exit' : ('boss_exit_' + ck)
-          RaksFx.setPortal(pid, d, Number(ac.x) + Number(a.exit.dx) + 0.5, Number(ac.y) + 1, Number(ac.z) + Number(a.exit.dz) + 0.5, ep.r, ep.h)
+          // 보스 포탈 스킨 P2「아케인 볼텍스」(2026-12-29 — 공허의 꽃 보스 포탈과 같은 보스 포탈 세트)
+          RaksFx.setPortal(pid, d, Number(ac.x) + Number(a.exit.dx) + 0.5, Number(ac.y) + 1, Number(ac.z) + Number(a.exit.dz) + 0.5, ep.r, ep.h, 'p2')
         }
       } else {
         RaksFx.clearPortals()
