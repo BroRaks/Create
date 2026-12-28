@@ -43,7 +43,8 @@ global.RRPGIsland3 = (function () {
   function b64ToBytes(str) {
     var t = b64Table()
     var len = str.length
-    var out = new Uint8Array(Math.floor(len * 3 / 4))
+    // Rhino 에는 ES6 바이트 배열 타입이 없다 — 순수 ES5 배열에 순서대로 채운다 (디코딩 결과 바이트 동일)
+    var out = []
     var p = 0, i = 0, c1, c2, c3, c4
     while (i < len) {
       c1 = t[str.charCodeAt(i++)]
