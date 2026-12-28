@@ -298,13 +298,13 @@
   }
 
   // 안전구역 섬(모험가 마을) 세 포탈 — 돌벽돌(chiseled_stone_bricks) 우클릭
-  //   · 동쪽 출발 포탈: 안전구역 섬 (+28,0) → 모험 대륙 관문(-382,330)으로 이동
-  //   · 모험 대륙 관문: 시작의 섬 (-382,330) → 안전구역 마을 중앙 광장(스폰)으로 귀환
+  //   · 동쪽 출발 포탈: 안전구역 섬 (+28,0) → 모험 대륙 시작 지점(-497,269 · y 68)으로 이동 (v14)
+  //   · 모험 대륙 관문: 시작의 섬 (-497,269) → 안전구역 마을 중앙 광장(스폰)으로 귀환
   //   · 서쪽 생활 월드 귀환 포탈: 안전구역 섬 (-28,0) → 생활 월드(떠나기 전 위치)로 복귀
   function useDeparturePortal(p) {
     if (!p) return false
     var SI = W.STARTER.safeIsland || {}
-    var g = SI.gate || { x: -382, z: 330 }
+    var g = SI.gate || { x: -497, z: 269 }
     var gy = W.TOP_Y + 1
     try { gy = W.starterHeightAt(g.x, g.z) + 1 } catch (e0) {}
     saveReturnIfNeeded(p)
@@ -475,7 +475,7 @@
     var vx = W.STARTER.village.x, vz = W.STARTER.village.z
     var dp = SI.portal || { dx: 28, dz: 0 }
     var hp = SI.homePortal || { dx: -28, dz: 0 }
-    var g = SI.gate || { x: -382, z: 330 }
+    var g = SI.gate || { x: -497, z: 269 }
     var spots = [
       { act: 'departure', x: vx + dp.dx, z: vz + dp.dz },
       { act: 'gate', x: g.x, z: g.z },

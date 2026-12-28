@@ -13,6 +13,12 @@
 //   · 부드러운 휠 줌(0.6x~4.0x · 커서 기준 앵커 · 상단 −/%/＋ 칩) · 드래그 이동 · 빈 곳 더블클릭/`R`/0: 처음 배율로 리셋 ·
 //     마커 더블클릭: 바로 이동 · ESC 닫기 · 3D 위치 핑(RRPG_NavPing_Client_v1)과 st.nav 공유.
 //   · v13(2026-12-28): 구역 경계(ZONE_RINGS) · 마커(부두 dock) · 지도 텍스처를 v13 시작 섬 기준으로 갱신.
+//   · v14(2026-12-28) 통합 월드 지도 — 섬별 지도 전환(⇄ 필터)을 없앴다:
+//       - 지도는 "월드 좌표 그대로" 한 좌표계로 그린다. 1섬(시작의 섬) · 2섬(잿빛 왕관) · 3섬(침몰한 산호 도시) · 모험가 마을(-1000,540)이
+//         실제 거리 비율 그대로 놓여, 축소하면 한 화면에 전부 보이고 확대하면 해당 섬이 선명하게 크다(섬별 1024² 텍스처를 제 위치에 blit).
+//       - 머리띠의 [전체] [1섬] [2섬] [3섬] 칩 = 카메라를 그 섬으로 이동(포커스). 숨김/필터가 아니라 카메라 이동이다.
+//       - 사냥터 마커 LOD: 아주 멀리(통합 뷰)엔 사냥터 0개(섬·구역 이름과 마을·관문·부두·보스만) · 중간엔 구역당 대표 1~2곳만 작은 아이콘 · 가까이엔 화면 안 사냥터.
+//       - 뱃길 점선: 1섬 고대 폐허 부두 ↔ 2섬 모래 관문 · 2섬 잿불 대장간 폐허 부두 ↔ 3섬 산호 부두 · 안전구역 마을 출발 포탈 ↔ 1섬 시작 지점(-497,269).
 //   · 구역 호버: 마우스를 구역 위(또는 그 구역 마커·이름 라벨·상단 구역 칩)에 올리면 그 구역 경계(ZONE_RINGS — 실제
 //     starterZoneOf 경계 그대로)가 약한 반투명 채움 + 흰/은빛 외곽선으로 밝아지고 `구역 이름 · 적정 레벨 Lv X~Y` 툴팁이 뜬다.
 //   · 여는 법: /대륙지도 · /RRPG지도 · /지도(대륙지도 별칭) · 메뉴의 지도 카드 · 각 화면의 지도 버튼(RRPGWorld.cli.open)
@@ -69,6 +75,7 @@
     mk_hunt: { id: 'kubejs:textures/gui/rrpg_map/marker_hunt.png', w: 16, h: 16 },
     mk_portal: { id: 'kubejs:textures/gui/rrpg_map/marker_portal.png', w: 16, h: 16 },
     mk_boss: { id: 'kubejs:textures/gui/rrpg_map/marker_boss.png', w: 16, h: 16 },
+    mk_dock: { id: 'kubejs:textures/gui/rrpg_map/marker_dock.png', w: 16, h: 16 },
     mk_player: { id: 'kubejs:textures/gui/rrpg_map/marker_player.png', w: 16, h: 16 },
     mk_flag: { id: 'kubejs:textures/gui/rrpg_map/marker_flag.png', w: 16, h: 16 }
   }
@@ -338,15 +345,59 @@
 
   var TEX_SIZE = W.MAP.TEX
   var WORLD_R = W.MAP.WORLD
-  // ── 줌 ──────────────────────────────────────────────────────────
-  //   연속 배율(st.zoom) + 목표 배율(st.zoomTarget)을 매 프레임 부드럽게 따라간다(커서 기준 앵커 · 0.6x ~ 4.0x · 기본 1.0x = 지도 전체).
-  //   ZOOMS 는 디버그·이전 API 호환용 배율 단계표.
+  // ── v14 통합 월드 지도 좌표계 ────────────────────────────────────
+  //   카메라 st.camX/camY = 월드 블록 좌표. 배율 1.0 = 1섬(1280블록)이 뷰포트 높이(222px)에 꽉 차는 배율 → 기준 픽셀/블록 BASE_PPB.
+  //   worldMaps() = 섬별 1024² 텍스처가 덮는 월드 사각형(1섬 [-640,640]² · 2섬 1800..3860 × -1030..1030 · 3섬 1930..3770 × 1445..3285).
+  var BASE_PPB = VH / 1280
   var ZOOM_BASE = 1.0
-  var ZOOM_MIN = 0.6
   var ZOOM_MAX = 4.0
   var ZOOM_WHEEL = 1.26
   var ZOOM_KEY = 1.45
-  var ZOOMS = [0.6, 0.8, 1.0, 1.4, 2.0, 2.8, 4.0]
+  // 카메라가 움직일 수 있는 전체 월드 범위(텍스처 + 마을) 와 실제 내용(육지·마을) 범위(통합 뷰 맞춤 기준)
+  var WORLD_VIEW = { x0: -1070, x1: 3870, z0: -1030, z1: 3290 }
+  var CONTENT_BOX = { x0: -1068, x1: 3800, z0: -640, z1: 2870 }
+  // 1섬 텍스처(starter_map.png) 왼쪽 아래에 그려진 외해 마을 미니 인셋 + 안내 글자 상자(텍스처 픽셀) — 통합 지도에선 이 상자를 비우고,
+  //   그 안의 마을 그림을 실제 자리(-1000,540)로 옮겨 그린다.
+  var INSET_BOX = { x0: 12, y0: 868, x1: 344, y1: 1018 }
+  var WORLD_MAPS = null
+  function worldMaps() {
+    if (WORLD_MAPS) return WORLD_MAPS
+    var out = []
+    out.push({ id: 'starter', texKey: 'map', texSize: W.MAP.TEX, pxPerBlock: W.MAP.PX_PER_BLOCK,
+               wx0: -W.MAP.WORLD, wz0: -W.MAP.WORLD, wx1: W.MAP.WORLD, wz1: W.MAP.WORLD, hasInset: true })
+    var i2 = (typeof W.getIsland2 === 'function') ? W.getIsland2() : null
+    if (i2 && i2.MAP) {
+      out.push({ id: 'island2', texKey: 'map2', texSize: i2.MAP.tex, pxPerBlock: i2.MAP.pxPerBlock,
+                 wx0: i2.OX + i2.MAP.x0, wz0: i2.OZ + i2.MAP.z0, wx1: i2.OX + i2.MAP.x1, wz1: i2.OZ + i2.MAP.z1 })
+    }
+    var i3 = (typeof W.getIsland3 === 'function') ? W.getIsland3() : null
+    if (i3 && i3.MAP) {
+      out.push({ id: 'island3', texKey: 'map3', texSize: i3.MAP.tex, pxPerBlock: i3.MAP.pxPerBlock,
+                 wx0: i3.OX + i3.MAP.x0, wz0: i3.OZ + i3.MAP.z0, wx1: i3.OX + i3.MAP.x1, wz1: i3.OZ + i3.MAP.z1 })
+    }
+    WORLD_MAPS = out
+    return out
+  }
+  function worldMapOf(iid) {
+    var ms = worldMaps()
+    for (var i = 0; i < ms.length; i++) if (ms[i].id === iid) return ms[i]
+    return ms[0]
+  }
+  function focusZoomOf(iid) {
+    var m = worldMapOf(iid)
+    if (!m) return 1.0
+    return (VH / m.texSize) / (BASE_PPB * m.pxPerBlock)
+  }
+  // 통합(전체) 뷰 배율 — 육지·마을 전체가 뷰포트에 들어오는 가장 큰 배율 = 최소 줌
+  function zoomMin() {
+    var zx = VW / (CONTENT_BOX.x1 - CONTENT_BOX.x0), zz = VH / (CONTENT_BOX.z1 - CONTENT_BOX.z0)
+    var z = (zx < zz ? zx : zz) / BASE_PPB
+    return z
+  }
+  function zoomStops() {
+    return [zoomMin(), 0.62, 0.8, 1.0, 1.4, 2.0, 2.8, 4.0]
+  }
+  var ZOOM_MIN = 0.36   // zoomMin() 이 실제 하한을 계산한다 (아래 clampZoom 참고)
 
   // 구역 경계 폴리곤(월드 좌표 [x,z] 고리들의 목록) — RRPG_World_Shared_v1 의 starterShapeRadius·starterZoneOf·inSafeIsland 를
   // 격자 샘플링(마칭 스퀘어즈 → Chaikin 스무딩 → Douglas-Peucker)해 만든 실제 구역 경계 그대로다 (rrpg_mapzoom_qa/gen_zone_poly.py).
@@ -402,7 +453,7 @@
     px: 0, py: 65, pz: 0, yaw: 0, cur: '', mapIsland: '',
     nav: { on: false, poi: '', x: 0, z: 0, name: '' },
     zoom: ZOOM_BASE, zoomTarget: ZOOM_BASE, zoomFocus: null, zoomAnimAt: 0,
-    camX: TEX_SIZE / 2, camY: TEX_SIZE / 2,
+    camX: 0, camY: 0,
     selPoi: '', selInfo: false, hoverPoi: '', hoverZone: -1,
     drag: null, labelRects: [], chipRects: [], lastMapClick: { x: 0, y: 0, at: 0 },
     msg: '', msgOk: true, msgAt: 0,
@@ -416,24 +467,20 @@
   var errLogged = false
 
   function zoomNow() { return st.zoom }
-  // 화면 px / 텍스처 px
-  function viewScale() { return zoomNow() * (VH / TEX_SIZE) }
+  // 화면 px / 월드 블록
+  function viewScale() { return zoomNow() * BASE_PPB }
   function clampView() {
     var s = viewScale()
     var halfW = (VW / 2) / s
     var halfH = (VH / 2) / s
-    var half = TEX_SIZE / 2
-    if (halfW >= half) st.camX = half
-    else st.camX = Math.max(halfW, Math.min(TEX_SIZE - halfW, st.camX))
-    if (halfH >= half) st.camY = half
-    else st.camY = Math.max(halfH, Math.min(TEX_SIZE - halfH, st.camY))
+    var wx = WORLD_VIEW.x1 - WORLD_VIEW.x0, wz = WORLD_VIEW.z1 - WORLD_VIEW.z0
+    if (halfW * 2 >= wx) st.camX = (WORLD_VIEW.x0 + WORLD_VIEW.x1) / 2
+    else st.camX = Math.max(WORLD_VIEW.x0 + halfW, Math.min(WORLD_VIEW.x1 - halfW, st.camX))
+    if (halfH * 2 >= wz) st.camY = (WORLD_VIEW.z0 + WORLD_VIEW.z1) / 2
+    else st.camY = Math.max(WORLD_VIEW.z0 + halfH, Math.min(WORLD_VIEW.z1 - halfH, st.camY))
   }
-  function texToScreen(tx, ty) {
-    var s = viewScale()
-    return { x: VX + VW / 2 + (tx - st.camX) * s, y: VY + VH / 2 + (ty - st.camY) * s }
-  }
-  // ── 섬별 지도 보기 (v15: 시작의 섬 → 잿빛 왕관 → 침몰한 산호 도시 순환) ──
-  //   st.mapIsland 가 비어 있으면 현재 서 있는 섬(st.cur)을 따라간다. 머리띠의 [⇄] 버튼으로 직접 전환 가능.
+  // ── 현재 보고 있는(포커스) 섬 ──
+  //   st.mapIsland 가 비어 있으면 현재 서 있는 섬(st.cur)을 따라간다. 머리띠의 [전체][1섬][2섬][3섬] 칩은 카메라를 그 섬으로 옮긴다(숨김 필터 아님).
   function mapIslandModule(iid) {
     var id = String(iid || '')
     if (id === 'island2') return (typeof W.getIsland2 === 'function') ? W.getIsland2() : null
@@ -449,61 +496,61 @@
     var mi = mapIslandId()
     return (mi === 'island2') ? 'map2' : ((mi === 'island3') ? 'map3' : 'map')
   }
-  function mapWorldToTex(wx, wz) {
-    var mw = mapIslandModule(mapIslandId())
-    if (mw) return mw.worldToTex(wx, wz)
-    return W.worldToTex(wx, wz)
+  function islandCenterOf(iid) {
+    var m = worldMapOf(iid)
+    return { x: (m.wx0 + m.wx1) / 2, z: (m.wz0 + m.wz1) / 2 }
   }
-  function mapTexToWorld(tx, ty) {
-    var mt = mapIslandModule(mapIslandId())
-    if (mt) return mt.texToWorld(tx, ty)
-    return W.texToWorld(tx, ty)
-  }
-  function mapPxPerBlock() {
-    var mp = mapIslandModule(mapIslandId())
-    if (mp) return mp.MAP.pxPerBlock
-    return W.MAP.PX_PER_BLOCK
-  }
-  function switchMapIsland() {
-    var curId = mapIslandId()
-    st.mapIsland = (curId === 'starter') ? 'island2' : ((curId === 'island2') ? 'island3' : 'starter')
-    st.camX = TEX_SIZE / 2
-    st.camY = TEX_SIZE / 2
-    st.zoom = ZOOM_BASE
-    st.zoomTarget = ZOOM_BASE
-    st.zoomFocus = null
+  // 카메라를 그 섬으로 부드럽게 이동 (포커스 — 숨김/필터가 아니다)
+  function focusIsland(iid) {
+    var id = (iid === 'island2') ? 'island2' : ((iid === 'island3') ? 'island3' : 'starter')
+    st.mapIsland = id
+    var c = islandCenterOf(id)
+    st.zoomTarget = clampZoom(focusZoomOf(id))
+    st.zoomFocus = { vx: VX + VW / 2, vy: VY + VH / 2, wx: c.x, wz: c.z }
+    st.zoomAnimAt = Date.now()
     st.selPoi = ''
     st.selInfo = false
     st.hoverPoi = ''
     st.hoverZone = -1
+  }
+  // 통합(전체) 뷰로 부드럽게 이동 — 3개 섬 + 모험가 마을이 한 화면에
+  function focusWorld() {
+    st.zoomTarget = clampZoom(zoomMin())
+    st.zoomFocus = { vx: VX + VW / 2, vy: VY + VH / 2, wx: (CONTENT_BOX.x0 + CONTENT_BOX.x1) / 2, wz: (CONTENT_BOX.z0 + CONTENT_BOX.z1) / 2 }
+    st.zoomAnimAt = Date.now()
+    st.selPoi = ''
+    st.selInfo = false
+    st.hoverPoi = ''
+    st.hoverZone = -1
+  }
+  // 애니메이션 없이 즉시 그 섬 포커스로 (열 때 · 현재 섬이 바뀔 때)
+  function snapFocusTo(iid) {
+    var id = (iid === 'island2') ? 'island2' : ((iid === 'island3') ? 'island3' : 'starter')
+    var c = islandCenterOf(id)
+    st.zoom = clampZoom(focusZoomOf(id))
+    st.zoomTarget = st.zoom
+    st.zoomFocus = null
+    st.camX = c.x
+    st.camY = c.z
     clampView()
   }
-  // 텍스처 좌표 — 먼 외해의 안전구역 섬(모험가 마을)은 지도 왼쪽 아래 미니 인셋 자리로 옮겨 그린다 (시작의 섬 지도에서만)
-  function mapPoint(wx, wz) {
-    if (mapIslandId() !== 'starter') return mapWorldToTex(wx, wz)
-    var SI = W.STARTER ? W.STARTER.safeIsland : null
-    if (SI && SI.inset) {
-      var dxi = Number(wx) - SI.x, dzi = Number(wz) - SI.z
-      var lim = (Number(SI.inset.radius) || 62) + 6
-      if (dxi * dxi + dzi * dzi <= lim * lim) {
-        var sc = Number(SI.inset.scale) || 1
-        return { x: SI.inset.cx + dxi * sc, y: SI.inset.cy + dzi * sc }
-      }
-    }
-    return W.worldToTex(wx, wz)
+  function switchMapIsland() {
+    var curId = mapIslandId()
+    focusIsland(curId === 'starter' ? 'island2' : ((curId === 'island2') ? 'island3' : 'starter'))
   }
   function worldToScreen(wx, wz) {
-    var t = mapPoint(wx, wz)
-    return texToScreen(t.x, t.y)
-  }
-  function screenToTex(vx, vy) {
     var s = viewScale()
-    return { x: st.camX + (vx - VX - VW / 2) / s, y: st.camY + (vy - VY - VH / 2) / s }
+    return { x: VX + VW / 2 + (Number(wx) - st.camX) * s, y: VY + VH / 2 + (Number(wz) - st.camY) * s }
+  }
+  function screenToWorld(vx, vy) {
+    var s = viewScale()
+    return { x: st.camX + (vx - VX - VW / 2) / s, z: st.camY + (vy - VY - VH / 2) / s }
   }
   function clampZoom(z) {
     var n = Number(z)
+    var lo = zoomMin()
     if (!isFinite(n)) return ZOOM_BASE
-    if (n < ZOOM_MIN) return ZOOM_MIN
+    if (n < lo) return lo
     if (n > ZOOM_MAX) return ZOOM_MAX
     return n
   }
@@ -512,9 +559,9 @@
     var nt = clampZoom(target)
     var vx = (aroundVx === undefined || aroundVx === null) ? (VX + VW / 2) : Number(aroundVx)
     var vy = (aroundVy === undefined || aroundVy === null) ? (VY + VH / 2) : Number(aroundVy)
-    var under = screenToTex(vx, vy)
+    var under = screenToWorld(vx, vy)
     st.zoomTarget = nt
-    st.zoomFocus = { vx: vx, vy: vy, tx: under.x, ty: under.y }
+    st.zoomFocus = { vx: vx, vy: vy, wx: under.x, wz: under.z }
     st.zoomAnimAt = Date.now()
   }
   // 휠 한 칸 / +/- 키 한 번
@@ -538,8 +585,8 @@
     else st.zoom = st.zoomTarget
     if (st.zoomFocus) {
       var s = viewScale()
-      var tcx = st.zoomFocus.tx - (st.zoomFocus.vx - VX - VW / 2) / s
-      var tcy = st.zoomFocus.ty - (st.zoomFocus.vy - VY - VH / 2) / s
+      var tcx = st.zoomFocus.wx - (st.zoomFocus.vx - VX - VW / 2) / s
+      var tcy = st.zoomFocus.wz - (st.zoomFocus.vy - VY - VH / 2) / s
       if (changing) {
         // 배율이 바뀌는 동안은 앵커 지점을 화면에 그대로 고정
         st.camX = tcx; st.camY = tcy
@@ -556,25 +603,20 @@
     }
     clampView()
   }
-  // 처음 배율(1.0x) · 지도 중앙으로 부드럽게 되돌림 (더블클릭·R·0·배율 칩)
+  // 포커스한 섬으로 부드럽게 되돌림 (더블클릭·R·0·배율 칩) — 통합 뷰에 있으면 전체 보기로
   function resetView() {
-    st.zoomTarget = ZOOM_BASE
-    st.zoomFocus = { vx: VX + VW / 2, vy: VY + VH / 2, tx: TEX_SIZE / 2, ty: TEX_SIZE / 2 }
-    st.zoomAnimAt = Date.now()
+    if (zoomNow() <= zoomMin() * 1.12) { focusWorld(); return }
+    focusIsland(mapIslandId())
   }
-  // 애니메이션 없이 즉시 처음 배율로
+  // 애니메이션 없이 즉시 포커스 배율로
   function snapView() {
-    st.zoom = ZOOM_BASE
-    st.zoomTarget = ZOOM_BASE
-    st.zoomFocus = null
-    st.camX = TEX_SIZE / 2
-    st.camY = TEX_SIZE / 2
-    clampView()
+    snapFocusTo(mapIslandId())
   }
-  // 이전 API 호환 — 배율 단계표(ZOOMS) 인덱스로 이동
+  // 이전 API 호환 — 배율 단계표 인덱스로 이동
   function setZoom(idx, aroundVx, aroundVy) {
-    var ni = Math.max(0, Math.min(ZOOMS.length - 1, Math.round(Number(idx) || 0)))
-    zoomTo(ZOOMS[ni], aroundVx, aroundVy)
+    var zs = zoomStops()
+    var ni = Math.max(0, Math.min(zs.length - 1, Math.round(Number(idx) || 0)))
+    zoomTo(zs[ni], aroundVx, aroundVy)
     playClick()
   }
   function isVisited(poiId) { return !!st.visited[poiId] }
@@ -643,7 +685,11 @@
     st.yaw = dNum(d, 'yaw')
     var prevCur0 = st.cur
     st.cur = dStr(d, 'cur')
-    if (st.cur !== prevCur0) st.mapIsland = ''
+    if (st.cur !== prevCur0) {
+      st.mapIsland = ''
+      // v14: 섬이 바뀌면 카메라를 그 섬으로 (화면이 닫혀 있으면 열 때 snapFocus)
+      if (currentScreen) snapFocusTo(st.cur === 'island2' ? 'island2' : (st.cur === 'island3' ? 'island3' : 'starter'))
+    }
     var navId = dStr(d, 'nav')
     st.nav = {
       on: !!navId, poi: navId,
@@ -706,27 +752,47 @@
       push(ar.x, ar.y, ar.w, ar.h, 'tab:' + TABS[i].id)
     }
   }
+  var FOCUS_CHIPS = [
+    { id: 'world', label: '전체' },
+    { id: 'starter', label: '1섬' },
+    { id: 'island2', label: '2섬' },
+    { id: 'island3', label: '3섬' }
+  ]
+  // 지금 화면이 어느 섬에 포커스돼 있나 — 최소 줌 근처면 'world'(통합 보기)
+  function focusIslandOfView() {
+    if (zoomNow() <= zoomMin() * 1.12) return 'world'
+    return mapIslandId()
+  }
   function drawHeader(g, font, mx, my, push) {
     if (!txIcon(g, 'map', WX + 12, 10, 18)) fillRect(g, WX + 15, 13, 12, 12, C.sage)
-    var iid = mapIslandId()
+    var fv = focusIslandOfView()
+    var iid = (fv === 'world') ? 'starter' : fv
     var islObj = (typeof W.islandById === 'function') ? W.islandById(iid) : null
-    var title = (iid === 'island3') ? '침몰한 산호 도시' : ((iid === 'island2') ? '잿빛 왕관' : '시작의 섬')
+    var title = (fv === 'world') ? '모험 월드 지도' : ((fv === 'island3') ? '침몰한 산호 도시' : ((fv === 'island2') ? '잿빛 왕관' : '시작의 섬'))
     drawTextScaled(g, font, title, WX + 36, 8, 1.8, C.ink, false)
     var tw = strW(font, title) * 1.8
-    var subTxt = (iid === 'island3')
-      ? ('모험 지도 · 9~12구역 · ' + (islObj ? islObj.pois.length : 14) + '개 장소')
-      : ((iid === 'island2')
-        ? ('모험 지도 · 5~8구역 · ' + (islObj ? islObj.pois.length : 15) + '개 장소')
-        : ('모험 지도 · 1~4구역 · ' + (islObj ? islObj.pois.length : 28) + '개 장소'))
+    var subTxt = (fv === 'world')
+      ? ('전체 보기 · 3개 섬 1~12구역 · ' + W.POIS.length + '곳')
+      : ((fv === 'island3')
+        ? ('모험 지도 · 9~12구역 · ' + (islObj ? islObj.pois.length : 14) + '개 장소')
+        : ((fv === 'island2')
+          ? ('모험 지도 · 5~8구역 · ' + (islObj ? islObj.pois.length : 15) + '개 장소')
+          : ('모험 지도 · 1~4구역 · ' + (islObj ? islObj.pois.length : 28) + '개 장소')))
     drawStr(g, font, subTxt, Math.round(WX + 36 + tw + 8), 16, C.inkSoft, false)
-    // 섬 지도 전환 버튼 (⇄ 시작의 섬 / ⇄ 잿빛 왕관 / ⇄ 침몰한 산호 도시)
-    var nextLbl = (iid === 'starter') ? '⇄ 잿빛 왕관' : ((iid === 'island2') ? '⇄ 침몰한 산호 도시' : '⇄ 시작의 섬')
-    var sbw = (iid === 'island2') ? 112 : 86, sbh = 16, sbx = WX + WW - 26 - 8 - sbw, sby = 10
-    var sbhov = hit(mx, my, sbx, sby, sbw, sbh)
-    fillRect(g, sbx, sby, sbw, sbh, sbhov ? C.gold : C.paperDk)
-    boxBorder(g, sbx, sby, sbw, sbh, C.edgeDark)
-    drawCenter(g, font, nextLbl, sbx + sbw / 2, sby + 4, sbhov ? C.inkBrown : C.ink, false)
-    push(sbx, sby, sbw, sbh, 'map_switch')
+    // 섬 포커스 칩 — [전체][1섬][2섬][3섬] : 카메라를 그 섬으로 이동(숨김/필터 아님)
+    var cxClose = WX + WW - 26
+    var chipW = 29, chipH = 16, chipGap = 3
+    var fx = cxClose - 8 - (chipW * 4 + chipGap * 3)
+    for (var fi = 0; fi < FOCUS_CHIPS.length; fi++) {
+      var fc = FOCUS_CHIPS[fi]
+      var fact = (fv === fc.id)
+      var fhov = hit(mx, my, fx, 10, chipW, chipH)
+      fillRect(g, fx, 10, chipW, chipH, fact ? C.sage : (fhov ? C.gold : C.paperDk))
+      boxBorder(g, fx, 10, chipW, chipH, fact ? C.sageDk : C.edgeDark)
+      drawCenter(g, font, fc.label, fx + chipW / 2, 14, fact ? C.offwhite : (fhov ? C.inkBrown : C.ink), false)
+      push(fx, 10, chipW, chipH, 'focus:' + fc.id)
+      fx += chipW + chipGap
+    }
     // 닫기 (오른쪽 위)
     var cx = WX + WW - 26
     var cy = 10
@@ -745,36 +811,120 @@
   // ══════════════════════════════════════════════════════════════
   // 8. 지도 — 텍스처 · 마커 · 라벨 · 플레이어 · 길 안내
   // ══════════════════════════════════════════════════════════════
+  // ── v14: 월드 좌표 그대로 — 섬 텍스처 3장을 각자 제 자리에 blit 하고, 마을은 미니 인셋 그림을 실제 자리로 옮겨 그린다 ──
+  //   텍스처 사각형의 월드 범위(m.wx0..wx1) 안에서 뷰포트에 보이는 월드 구간만 잘라 텍스처 픽셀(u,v,u+w,v+h)로 blit.
+  function blitWorldRect(g, m, wx0, wz0, wx1, wz1) {
+    var s = viewScale()
+    var vx0 = Math.max(wx0, st.camX - (VW / 2) / s), vx1 = Math.min(wx1, st.camX + (VW / 2) / s)
+    var vz0 = Math.max(wz0, st.camY - (VH / 2) / s), vz1 = Math.min(wz1, st.camY + (VH / 2) / s)
+    if (vx1 <= vx0 + 0.001 || vz1 <= vz0 + 0.001) return true
+    var dx = VX + VW / 2 + (vx0 - st.camX) * s
+    var dy = VY + VH / 2 + (vz0 - st.camY) * s
+    var dw = (vx1 - vx0) * s, dh = (vz1 - vz0) * s
+    var u0 = (vx0 - m.wx0) * m.pxPerBlock, v0 = (vz0 - m.wz0) * m.pxPerBlock
+    var u1 = (vx1 - m.wx0) * m.pxPerBlock, v1 = (vz1 - m.wz0) * m.pxPerBlock
+    if (u0 < 0) u0 = 0
+    if (v0 < 0) v0 = 0
+    if (u1 > m.texSize) u1 = m.texSize
+    if (v1 > m.texSize) v1 = m.texSize
+    if (u1 <= u0 || v1 <= v0) return true
+    // 픽셀 경계로 자름 (blit 은 정수 픽셀)
+    var ru0 = Math.round(u0), rv0 = Math.round(v0), ru1 = Math.round(u1), rv1 = Math.round(v1)
+    if (ru1 <= ru0 || rv1 <= rv0) return true
+    return txBlit(g, m.texKey, Math.round(dx), Math.round(dy), Math.round(dw), Math.round(dh), ru0, rv0, ru1 - ru0, rv1 - rv0)
+  }
   function drawMapTexture(g) {
     fillRect(g, VX, VY, VW, VH, C.sea)
+    var maps = worldMaps()
     var s = viewScale()
-    var halfW = (VW / 2) / s
-    var halfH = (VH / 2) / s
-    var u0 = st.camX - halfW, v0 = st.camY - halfH
-    var u1 = st.camX + halfW, v1 = st.camY + halfH
-    var cu0 = Math.max(0, u0), cv0 = Math.max(0, v0)
-    var cu1 = Math.min(TEX_SIZE, u1), cv1 = Math.min(TEX_SIZE, v1)
-    if (cu1 <= cu0 || cv1 <= cv0) return
-    var dx = VX + (cu0 - u0) * s
-    var dy = VY + (cv0 - v0) * s
-    var dw = (cu1 - cu0) * s
-    var dh = (cv1 - cv0) * s
-    var mk = mapTexKey()
-    if (txBlit(g, mk, dx, dy, dw, dh, Math.round(cu0), Math.round(cv0), Math.round(cu1 - cu0), Math.round(cv1 - cv0))) {
-      // 텍스처 밖 여백은 가장자리 바다를 이어 붙여(늘려서) 바다가 끊김 없이 계속되게 한다
-      var rV = Math.round(cv0), rH = Math.round(cv1 - cv0)
-      if (dx > VX + 0.5) txBlit(g, mk, VX, dy, dx - VX, dh, 0, rV, 1, rH)
-      if (dx + dw < VX + VW - 0.5) txBlit(g, mk, dx + dw, dy, VX + VW - (dx + dw), dh, TEX_SIZE - 1, rV, 1, rH)
-      if (dy > VY + 0.5) txBlit(g, mk, VX, VY, VW, dy - VY, Math.round(cu0), 0, Math.round(cu1 - cu0), 1)
-      if (dy + dh < VY + VH - 0.5) txBlit(g, mk, VX, dy + dh, VW, VY + VH - (dy + dh), Math.round(cu0), TEX_SIZE - 1, Math.round(cu1 - cu0), 1)
-      return
+    var ok = true
+    for (var mi = 0; mi < maps.length; mi++) {
+      var m = maps[mi]
+      // 뷰포트 밖이면 건너뜀
+      if (m.wx1 < st.camX - (VW / 2) / s || m.wx0 > st.camX + (VW / 2) / s ||
+          m.wz1 < st.camY - (VH / 2) / s || m.wz0 > st.camY + (VH / 2) / s) continue
+      if (!m.hasInset) { if (!blitWorldRect(g, m, m.wx0, m.wz0, m.wx1, m.wz1)) ok = false; continue }
+      // 1섬 텍스처: 왼쪽 아래 미니 인셋 상자(INSET_BOX)는 비우고 4조각으로 나눠 그린다
+      var bx = m.wx0 + INSET_BOX.x0 / m.pxPerBlock, bz = m.wz0 + INSET_BOX.y0 / m.pxPerBlock
+      var ex = m.wx0 + INSET_BOX.x1 / m.pxPerBlock, ez = m.wz0 + INSET_BOX.y1 / m.pxPerBlock
+      if (!blitWorldRect(g, m, m.wx0, m.wz0, m.wx1, bz)) ok = false                      // 위
+      if (!blitWorldRect(g, m, m.wx0, ez, m.wx1, m.wz1)) ok = false                      // 아래
+      if (!blitWorldRect(g, m, m.wx0, bz, bx, ez)) ok = false                           // 왼쪽
+      if (!blitWorldRect(g, m, ex, bz, m.wx1, ez)) ok = false                           // 오른쪽
+      // 비운 인셋 상자는 원본 바다색(0xFF11408C)으로 메운다
+      if (bx < m.wx1 && ex > m.wx0 && bz < m.wz1 && ez > m.wz0) {
+        var ix0 = VX + VW / 2 + (bx - st.camX) * s, iy0 = VY + VH / 2 + (bz - st.camY) * s
+        fillRect(g, Math.round(ix0), Math.round(iy0), Math.round((ex - bx) * s) + 1, Math.round((ez - bz) * s) + 1, (0xFF11408C | 0))
+      }
     }
-    // 폴백 — 텍스처가 없을 때: 바다 + 대충 섬 원형
-    var c = texToScreen(TEX_SIZE / 2, TEX_SIZE / 2)
-    var rad = 580 * mapPxPerBlock() * zoomNow() * (VH / TEX_SIZE)
-    for (var i = 0; i < 8; i++) {
-      var t = i / 8
-      fillRect(g, c.x - rad + rad * 0.12, c.y - rad + rad * 2 * t, rad * 2 * 0.88, rad * 2 / 8 + 1, mixColor(C.sageHi, C.sageDk, t))
+    // 외해 안전구역 마을 — 1섬 텍스처 인셋 픽셀을 실제 자리(-1000,540)로 옮겨 그린다 (인셋 1px = 1블록)
+    var SI = W.STARTER ? W.STARTER.safeIsland : null
+    if (SI && SI.inset) {
+      var sc = Number(SI.inset.scale) || 1
+      var rad = (Number(SI.inset.radius) || 62) + 2
+      var mcx = Number(SI.x), mcz = Number(SI.z)
+      var s2 = viewScale()
+      var mx0 = mcx - rad / sc, mx1 = mcx + rad / sc, mz0 = mcz - rad / sc, mz1 = mcz + rad / sc
+      if (!(mx1 < st.camX - (VW / 2) / s2 || mx0 > st.camX + (VW / 2) / s2 || mz1 < st.camY - (VH / 2) / s2 || mz0 > st.camY + (VH / 2) / s2)) {
+        var dx2 = VX + VW / 2 + (mx0 - st.camX) * s2, dy2 = VY + VH / 2 + (mz0 - st.camY) * s2
+        txBlit(g, 'map', Math.round(dx2), Math.round(dy2), Math.round((mx1 - mx0) * s2), Math.round((mz1 - mz0) * s2),
+          Math.round(SI.inset.cx - rad), Math.round(SI.inset.cy - rad), Math.round(rad * 2), Math.round(rad * 2))
+      }
+    }
+    if (!ok) drawMapFallback(g)
+  }
+  // 폴백 — 텍스처가 없을 때: 섬마다 제 자리에 원형 실루엣
+  function drawMapFallback(g) {
+    var ms = worldMaps(), s = viewScale()
+    for (var i = 0; i < ms.length; i++) {
+      var c = islandCenterOf(ms[i].id)
+      var sp = worldToScreen(c.x, c.z)
+      var rad = (ms[i].id === 'starter' ? 580 : 700) * s
+      if (sp.x + rad < VX || sp.x - rad > VX + VW || sp.y + rad < VY || sp.y - rad > VY + VH) continue
+      for (var k = 0; k < 8; k++) {
+        var t = k / 8
+        fillRect(g, sp.x - rad + rad * 0.12, sp.y - rad + rad * 2 * t, rad * 2 * 0.88, rad * 2 / 8 + 1, mixColor(C.sageHi, C.sageDk, t))
+      }
+    }
+  }
+  // ── 뱃길(섬 사이 연결) 점선 — 1섬 부두 ↔ 2섬 모래 관문 · 2섬 잿불 부두 ↔ 3섬 산호 부두 · 마을 출발 포탈 ↔ 1섬 시작 지점 ──
+  var FERRY_ROUTES = [
+    { a: [546, 104], b: [1949, 249], label: '뱃길 ①' },
+    { a: [3419, 541], b: [2077, 2467], label: '뱃길 ②' },
+    { a: [-972, 540], b: [-497, 269], label: '출발 포탈' }
+  ]
+  function drawFerryRoutes(g, font) {
+    var s = viewScale()
+    var showLbl = (zoomNow() <= 0.85)
+    for (var i = 0; i < FERRY_ROUTES.length; i++) {
+      var r = FERRY_ROUTES[i]
+      var pa = worldToScreen(r.a[0], r.a[1]), pb = worldToScreen(r.b[0], r.b[1])
+      // 뷰포트 밖이면 건너뜀 (둘 다 밖 + 선분이 뷰포트를 안 지나면)
+      var mnx = Math.min(pa.x, pb.x), mxx = Math.max(pa.x, pb.x), mny = Math.min(pa.y, pb.y), mxy = Math.max(pa.y, pb.y)
+      if (mxx < VX - 20 || mnx > VX + VW + 20 || mxy < VY - 20 || mny > VY + VH + 20) continue
+      var dx = pb.x - pa.x, dz = pb.y - pa.y
+      var L = Math.sqrt(dx * dx + dz * dz)
+      if (L < 8) continue
+      var nx = -dz / L, nz = dx / L
+      var bend = L * 0.14
+      var cx = (pa.x + pb.x) / 2 + nx * bend, cy = (pa.y + pb.y) / 2 + nz * bend
+      var steps = Math.max(8, Math.min(64, Math.floor(L / 7)))
+      for (var k = 1; k < steps; k++) {
+        if (k % 2 === 0) continue
+        var t = k / steps, u = 1 - t
+        var qx = u * u * pa.x + 2 * u * t * cx + t * t * pb.x
+        var qy = u * u * pa.y + 2 * u * t * cy + t * t * pb.y
+        if (qx < VX + 1 || qx > VX + VW - 1 || qy < VY + 1 || qy > VY + VH - 1) continue
+        fillRect(g, Math.round(qx) - 1, Math.round(qy) - 1, 3, 3, (0xCC0C1622 | 0))
+        fillRect(g, Math.round(qx), Math.round(qy), 1, 1, (0xFFBFE9FF | 0))
+      }
+      if (showLbl && font) {
+        var lx = 0.25 * pa.x + 0.5 * cx + 0.25 * pb.x, ly = 0.25 * pa.y + 0.5 * cy + 0.25 * pb.y
+        if (lx > VX + 4 && lx < VX + VW - 4 && ly > VY + 4 && ly < VY + VH - 4) {
+          var tw = strW(font, r.label)
+          drawLabelOutlined(g, font, r.label, Math.round(lx - tw / 2), Math.round(ly - 10), (0xFFCDEBFF | 0))
+        }
+      }
     }
   }
   function markerKeyOf(poi) {
@@ -793,16 +943,60 @@
     fillRect(g, sx - 4, sy - 4, 8, 8, C.ink)
     fillRect(g, sx - 3, sy - 3, 6, 6, col)
   }
+  // ── v14 사냥터 마커 LOD ─────────────────────────────────────────
+  //   · 아주 멀리(통합 뷰, zoom <= 0.52) : 사냥터 0개 — 마을 · 관문 · 부두 · 보스만
+  //   · 중간(0.52 < zoom <= 1.15)       : 구역마다 대표 사냥터 1~2곳만 작은 아이콘(11px)
+  //   · 가까이(zoom > 1.15)             : 화면 안에 들어온 사냥터를 보통 아이콘으로
+  var OVERVIEW_ZOOM = 0.52
+  var CLOSE_ZOOM = 1.15
+  var REP_HUNTS = null
+  function repHunts() {
+    if (REP_HUNTS) return REP_HUNTS
+    var m = {}
+    var byZone = {}
+    var i
+    for (i = 0; i < W.POIS.length; i++) {
+      var p = W.POIS[i]
+      if (p.type !== 'hunt') continue
+      var k = p.island + ':' + p.zone
+      if (!byZone[k]) byZone[k] = []
+      byZone[k].push(p)
+    }
+    for (var zk in byZone) {
+      var arr = byZone[zk]
+      if (arr.length <= 2) { for (i = 0; i < arr.length; i++) m[arr[i].id] = true; continue }
+      // 첫 사냥터 + 그에서 가장 먼 사냥터 = 구역 대표 2곳
+      var a = arr[0], bi = 1, bd = -1
+      for (i = 1; i < arr.length; i++) {
+        var ddx = arr[i].x - a.x, ddz = arr[i].z - a.z, dd = ddx * ddx + ddz * ddz
+        if (dd > bd) { bd = dd; bi = i }
+      }
+      m[a.id] = true
+      m[arr[bi].id] = true
+    }
+    REP_HUNTS = m
+    return m
+  }
+  function huntMode() {
+    var z = zoomNow()
+    if (z <= OVERVIEW_ZOOM) return 0
+    if (z <= CLOSE_ZOOM) return 1
+    return 2
+  }
   function drawMarkers(g, font, mx, my) {
     markers = []
     var i, j
     var np = navPoiObj()
     var order = []
-    var viewId = mapIslandId()
-    for (i = 0; i < W.ISLANDS.length; i++) {
-      var isl = W.ISLANDS[i]
-      if (String(isl.id) !== viewId) continue
-      for (j = 0; j < isl.pois.length; j++) order.push(isl.pois[j])
+    var hm = huntMode()
+    var reps = repHunts()
+    for (i = 0; i < W.POIS.length; i++) {
+      var p0 = W.POIS[i]
+      if (p0.type === 'hunt') {
+        if (hm === 0) continue
+        if (hm === 1 && !reps[p0.id]) continue
+      }
+      order.push(p0)
     }
     // 그리기 순서: 사냥터·보스 → 포탈 → 마을(맨 위)
     var rank = function (p) { return p.type === 'village' ? 3 : (p.type === 'portal' ? 2 : 1) }
@@ -812,7 +1006,9 @@
       var sp = worldToScreen(poi.x, poi.z)
       var sx = Math.round(sp.x), sy = Math.round(sp.y)
       if (sx < VX - 14 || sx > VX + VW + 14 || sy < VY - 14 || sy > VY + VH + 14) continue
-      var r = 9
+      var small = (poi.type === 'hunt' && hm === 1)
+      var msz = small ? 11 : (poi.type === 'village' ? 18 : 16)
+      var r = small ? 7 : 9
       // 호버 판정은 프레임 시작에서 hoverPoiAt(mx,my) 로 미리 끝낸다(라벨 호버·구역 호버와 순서를 맞추기 위해)
       var hov = (st.hoverPoi === poi.id)
       // 해금 마을 후광
@@ -820,7 +1016,7 @@
         fillRect(g, sx - 10, sy - 10, 20, 20, (0x33FFE58A | 0))
         fillRect(g, sx - 8, sy - 8, 16, 16, (0x44FFE58A | 0))
       }
-      if (!txMarker(g, markerKeyOf(poi), sx, sy, poi.type === 'village' ? 18 : 16)) fallbackMarker(g, poi, sx, sy)
+      if (!txMarker(g, markerKeyOf(poi), sx, sy, msz)) fallbackMarker(g, poi, sx, sy)
       // 길 안내 깃발
       if (np && np.id === poi.id) {
         if (!txBlit(g, 'mk_flag', sx - 8, sy - 26, 14, 14, 0, 0, 16, 16)) fillRect(g, sx - 2, sy - 24, 4, 10, C.gold)
@@ -837,11 +1033,73 @@
       markers.push({ poi: poi, x: sx, y: sy, r: r })
     }
   }
+  // 구역 이름 라벨 자리 — ZONE_RINGS 의 가장 큰 고리 중심(평균 꼭짓점)을 캐시
+  var ZONE_LABEL_POS = null
+  function zoneLabelPos(zid) {
+    if (!ZONE_LABEL_POS) ZONE_LABEL_POS = {}
+    if (ZONE_LABEL_POS[zid] !== undefined) return ZONE_LABEL_POS[zid]
+    var rings = ZONE_RINGS[zid]
+    var out = null
+    if (rings && rings.length) {
+      var best = null, bl = -1
+      for (var r = 0; r < rings.length; r++) {
+        if (rings[r].length > bl) { bl = rings[r].length; best = rings[r] }
+      }
+      if (best && best.length) {
+        var sx = 0, sz = 0
+        for (var i = 0; i < best.length; i++) { sx += best[i][0]; sz += best[i][1] }
+        out = { x: sx / best.length, z: sz / best.length }
+      }
+    }
+    ZONE_LABEL_POS[zid] = out
+    return out
+  }
   function drawLabels(g, font) {
     // 겹치지 않게 — 우선순위(마을 · 선택 · 호버 · 포탈 → 나머지) 순서로 자리를 잡는다
     var np = navPoiObj()
+    var hm = huntMode()
+    var znow = zoomNow()
     var cand = []
     var i, j
+    var placed = []
+    var labelRects = []
+    // ── v14 동적 라벨: 축소하면 텍스처 글자가 작아 읽히지 않으므로 섬 이름 · 구역 이름을 직접 그린다 ──
+    if (znow <= 1.05) {
+      var ms = worldMaps()
+      for (i = 0; i < ms.length; i++) {
+        var c0 = islandCenterOf(ms[i].id)
+        var inm = (ms[i].id === 'island3') ? '침몰된 산호 도시' : ((ms[i].id === 'island2') ? '잿빛 왕관' : '시작의 섬')
+        if (ms[i].id === 'island3') inm = '침몰한 산호 도시'
+        var sp0 = worldToScreen(c0.x, c0.z)
+        if (sp0.x < VX - 50 || sp0.x > VX + VW + 50 || sp0.y < VY - 20 || sp0.y > VY + VH + 20) continue
+        var tw0 = strW(font, inm)
+        var lx0 = Math.round(sp0.x - tw0 / 2), ly0 = Math.round(sp0.y - (znow <= 0.52 ? 4 : 12))
+        if (lx0 < VX + 2 || lx0 + tw0 > VX + VW - 2 || ly0 < VY + 2 || ly0 + 9 > VY + VH - 2) ly0 = Math.round(sp0.y + 6)
+        placed.push({ x: lx0 - 2, y: ly0 - 2, w: tw0 + 4, h: 13 })
+        drawLabelOutlined(g, font, inm, lx0, ly0, (0xFFFFE9A0 | 0))
+      }
+    }
+    if (znow <= 0.85) {
+      for (var zid = 1; zid < W.ZONES.length; zid++) {
+        var zp = zoneLabelPos(zid)
+        if (!zp) continue
+        var spz = worldToScreen(zp.x, zp.z)
+        if (spz.x < VX + 8 || spz.x > VX + VW - 8 || spz.y < VY + 10 || spz.y > VY + VH - 6) continue
+        var znm = W.zoneById(zid).short || W.zoneById(zid).name
+        var twz = strW(font, znm)
+        var lxz = Math.round(spz.x - twz / 2), lyz = Math.round(spz.y - 4)
+        if (lxz < VX + 2 || lxz + twz > VX + VW - 2 || lyz < VY + 2 || lyz + 9 > VY + VH - 2) continue
+        // 섬 이름·다른 구역 이름과 겹치면 건너뛴다 (통합 뷰에서 글자가 뭉치지 않게)
+        var zOver = false
+        for (var qz = 0; qz < placed.length; qz++) {
+          var pz0 = placed[qz]
+          if (lxz < pz0.x + pz0.w + 3 && lxz + twz + 3 > pz0.x && lyz < pz0.y + pz0.h + 2 && lyz + 9 + 2 > pz0.y) { zOver = true; break }
+        }
+        if (zOver) continue
+        placed.push({ x: lxz - 2, y: lyz - 2, w: twz + 4, h: 13 })
+        drawLabelOutlined(g, font, znm, lxz, lyz, (0xFFDCE6F2 | 0))
+      }
+    }
     for (i = 0; i < markers.length; i++) {
       var m = markers[i]
       var pr = 20
@@ -850,13 +1108,12 @@
       else if (m.poi.id === st.hoverPoi) pr = 80
       else if (m.poi.type === 'portal') pr = 60
       else if (m.poi.type === 'boss') pr = 50
+      else if (m.poi.type === 'dock') pr = 55
       else pr = 40 - (m.poi.zone || 0)
       if (np && np.id === m.poi.id) pr += 30
       cand.push({ m: m, pr: pr })
     }
     cand.sort(function (a, b) { return b.pr - a.pr })
-    var placed = []
-    var labelRects = []
     for (i = 0; i < cand.length; i++) {
       var mm = cand[i].m
       var poi = mm.poi
@@ -865,8 +1122,14 @@
       var th2 = 9
       // 선택 팝업이 열려 있으면 선택된 마커 라벨은 팝업이 대신한다
       if (st.selPoi && poi.id === st.selPoi) continue
-      // 가까이 확대하지 않았으면 모든 사냥터 라벨을 줄이고 주요 장소만 (겹침 방지)
-      if (zoomNow() <= ZOOM_BASE + 0.02 && poi.type !== 'village' && poi.type !== 'portal' && poi.type !== 'boss' && poi.type !== 'dock' && poi.id !== st.hoverPoi) continue
+      var isFocus = (poi.id === st.hoverPoi || (np && np.id === poi.id))
+      if (poi.type === 'hunt') {
+        // 사냥터 라벨: 통합 뷰(hm 0)에선 0개 · 중간(hm 1)에선 호버/길안내만 · 가까이(hm 2)에선 아주 확대(zoom >= 1.9)부터
+        if (!isFocus) {
+          if (hm < 2) continue
+          if (znow < 1.9) continue
+        }
+      } else if (hm === 0 && poi.type === 'boss' && !isFocus) continue
       var tries = [
         { x: mm.x - tw / 2, y: mm.y + 12 },
         { x: mm.x - tw / 2, y: mm.y - 21 },
@@ -926,19 +1189,14 @@
   // 이번 프레임에 호버한 장소 — ① 마커 아이콘 반경 10px ② 지난 프레임에 그려 둔 이름 라벨 사각형
   function hoverPoiAt(mx, my) {
     if (!hit(mx, my, VX, VY, VW, VH)) return ''
-    var i, j
-    var best = '', bestD = 10 * 10
-    var hvView = mapIslandId()
-    for (i = 0; i < W.ISLANDS.length; i++) {
-      var isl = W.ISLANDS[i]
-      if (String(isl.id) !== hvView) continue
-      for (j = 0; j < isl.pois.length; j++) {
-        var poi = isl.pois[j]
-        var sp = markerScreenAt(poi)
-        if (sp.x < VX - 14 || sp.x > VX + VW + 14 || sp.y < VY - 14 || sp.y > VY + VH + 14) continue
-        var d2 = (mx - sp.x) * (mx - sp.x) + (my - sp.y) * (my - sp.y)
-        if (d2 <= bestD) { bestD = d2; best = poi.id }
-      }
+    var i
+    // v14: 지난 프레임에 실제로 그린 마커(사냥터 LOD 반영)만 호버 대상 — 보이지 않는 사냥터는 잡히지 않는다
+    var best = '', bestD = 12 * 12
+    for (i = 0; i < markers.length; i++) {
+      var mk = markers[i]
+      var d2 = (mx - mk.x) * (mx - mk.x) + (my - mk.y) * (my - mk.y)
+      var lim = (mk.r + 3) * (mk.r + 3)
+      if (d2 <= lim && d2 <= bestD) { bestD = d2; best = mk.poi.id }
     }
     if (best) return best
     var lr = st.labelRects
@@ -951,28 +1209,13 @@
   // 화면 설계 좌표의 커서 아래가 실제로 어느 구역인지 — RRPG_World_Shared 의 starterZoneOf / inSafeIsland 그대로 판정
   function zoneAtScreen(vx, vy) {
     if (!hit(vx, vy, VX, VY, VW, VH)) return -1
-    var t = screenToTex(vx, vy)
-    if (t.x < 0 || t.y < 0 || t.x > TEX_SIZE || t.y > TEX_SIZE) return -1
-    if (mapIslandId() !== 'starter') {
-      var imz = mapIslandModule(mapIslandId())
-      if (!imz) return -1
-      var w2 = imz.texToWorld(t.x, t.y)
-      if (imz.landAtWorld(w2.x, w2.z)) return imz.zoneAtWorld(w2.x, w2.z)
-      return -1
-    }
-    var SI = W.STARTER ? W.STARTER.safeIsland : null
-    if (SI && SI.inset) {
-      var sc = Number(SI.inset.scale) || 1
-      var lim = ((Number(SI.inset.radius) || 62) + 6) * sc
-      var dx = t.x - SI.inset.cx, dy = t.y - SI.inset.cy
-      if (dx * dx + dy * dy <= lim * lim) {
-        var swx = SI.x + dx / sc, swz = SI.z + dy / sc
-        return W.inSafeIsland(swx, swz, 0) ? 0 : -1
-      }
-    }
-    var w = W.texToWorld(t.x, t.y)
-    var rr = Math.sqrt(w.x * w.x + w.z * w.z)
-    if (rr <= W.starterShapeRadius(w.x, w.z)) return W.starterZoneOf(w.x, w.z)
+    var w = screenToWorld(vx, vy)
+    if (W.inSafeIsland(w.x, w.z, 0)) return 0
+    if (W.starterLandAt(w.x, w.z)) return W.starterZoneOf(w.x, w.z)
+    var i2 = (typeof W.getIsland2 === 'function') ? W.getIsland2() : null
+    if (i2 && i2.landAtWorld(w.x, w.z)) return i2.zoneAtWorld(w.x, w.z)
+    var i3 = (typeof W.getIsland3 === 'function') ? W.getIsland3() : null
+    if (i3 && i3.landAtWorld(w.x, w.z)) return i3.zoneAtWorld(w.x, w.z)
     return -1
   }
   // 호버 구역 결정 — 상단 구역 칩 → 구역 카드/팝업/배율 칩은 제외 → 마커·라벨이 가리키는 구역 → 커서 아래 구역
@@ -997,22 +1240,18 @@
     }
     return zoneAtScreen(mx, my)
   }
-  // 구역 경계 폴리곤을 화면 좌표로 — mapPoint 로 텍스처(외해 미니 인셋 포함)에 투영한 뒤 texToScreen
+  // 구역 경계 폴리곤을 화면 좌표로 — 월드 좌표 그대로(통합 월드 지도에서는 섬 구분 없이 제 자리에 그린다)
   function zoneScreenRings(zid) {
-    var zv = Number(zid)
-    var zIsl = (zv >= 9) ? 'island3' : ((zv >= 5) ? 'island2' : 'starter')
-    if (zIsl !== mapIslandId()) return []
     var rings = ZONE_RINGS[zid]
     if (!rings || !rings.length) return []
     var out = []
-    var s = viewScale()
     var r, i
     for (r = 0; r < rings.length; r++) {
       var ring = rings[r]
       var sp = []
       for (i = 0; i < ring.length; i++) {
-        var t = mapPoint(ring[i][0], ring[i][1])
-        sp.push({ x: VX + VW / 2 + (t.x - st.camX) * s, y: VY + VH / 2 + (t.y - st.camY) * s })
+        var q = worldToScreen(ring[i][0], ring[i][1])
+        sp.push({ x: q.x, y: q.y })
       }
       out.push(sp)
     }
@@ -1098,7 +1337,7 @@
   function drawNavRoute(g) {
     if (!st.nav.on || st.dim !== W.DIM) return
     var np = navPoiObj()
-    if (!np || np.island !== mapIslandId()) return
+    if (!np) return
     var t = worldToScreen(np.x, np.z)
     var p = worldToScreen(st.px, st.pz)
     var dx = t.x - p.x, dy = t.y - p.y
@@ -1115,7 +1354,6 @@
   }
   function drawPlayerPin(g, font) {
     if (st.dim !== W.DIM) return
-    if (st.cur !== mapIslandId()) return
     var sp = worldToScreen(st.px, st.pz)
     var sx = Math.round(sp.x), sy = Math.round(sp.y)
     if (sx < VX - 10 || sx > VX + VW + 10 || sy < VY - 10 || sy > VY + VH + 10) return
@@ -1366,6 +1604,7 @@
     try { if (typeof g.enableScissor === 'function') { g.enableScissor(VX, VY, VX + VW, VY + VH); scissor = true } } catch (eSc) { scissor = false }
     drawMapTexture(g)
     if (st.hoverZone >= 0) drawZoneHighlight(g, st.hoverZone, Date.now())
+    drawFerryRoutes(g, font)
     drawNavRoute(g)
     drawMarkers(g, font, mx, my)
     drawPlayerPin(g, font)
@@ -1461,6 +1700,8 @@
     if (a === 'zoom_in') { playClick(); zoomStep(1, VX + VW / 2, VY + VH / 2, ZOOM_KEY); return }
     if (a === 'zoom_out') { playClick(); zoomStep(-1, VX + VW / 2, VY + VH / 2, ZOOM_KEY); return }
     if (a === 'zoom_reset') { playClick(); resetView(); return }
+    if (a === 'focus:world') { playClick(); focusWorld(); return }
+    if (a.indexOf('focus:') === 0) { playClick(); focusIsland(a.substring(6)); return }
     if (a === 'map_switch') { playClick(); switchMapIsland(); return }
   }
   function onMouseClicked(screen, mx, my, button) {
@@ -1552,6 +1793,9 @@
     st.hoverPoi = ''
     st.hoverZone = -1
     st.lastMapClick = { x: 0, y: 0, at: 0 }
+    // v14: 열 때는 지금 서 있는 섬(st.cur)에 맞춘 포커스 상태로 연다 — 휠로 축소하면 3개 섬이 한 화면에 모인다
+    st.mapIsland = ''
+    snapFocusTo(st.cur === 'island2' ? 'island2' : (st.cur === 'island3' ? 'island3' : 'starter'))
     st.zoomAnimAt = Date.now()
     var scr = new JavaAdapter(McScreen, {
       init: function () { this.super$init() },
@@ -1671,12 +1915,24 @@
     zoom: function () { return st.zoom },
     zoomTarget: function () { return st.zoomTarget },
     zoomAnimAt: function () { return st.zoomAnimAt },
-    zoomRange: function () { return { min: ZOOM_MIN, max: ZOOM_MAX, base: ZOOM_BASE, wheel: ZOOM_WHEEL, key: ZOOM_KEY, stops: ZOOMS } },
+    zoomRange: function () { return { min: zoomMin(), max: ZOOM_MAX, base: ZOOM_BASE, wheel: ZOOM_WHEEL, key: ZOOM_KEY, stops: zoomStops() } },
     viewScale: function () { return viewScale() },
     worldToScreen: function (wx, wz) { return worldToScreen(wx, wz) },
-    mapPoint: function (wx, wz) { return mapPoint(wx, wz) },
-    texToScreen: function (tx, ty) { return texToScreen(tx, ty) },
-    screenToTex: function (vx, vy) { return screenToTex(vx, vy) },
+    screenToWorld: function (vx, vy) { return screenToWorld(vx, vy) },
+    mapPoint: function (wx, wz) { return worldToScreen(wx, wz) },
+    texToScreen: function (wx, wz) { return worldToScreen(wx, wz) },
+    screenToTex: function (vx, vy) { return screenToWorld(vx, vy); },
+    focusWorld: function () { focusWorld() },
+    focusIsland: function (iid) { focusIsland(iid) },
+    snapFocusTo: function (iid) { snapFocusTo(iid) },
+    zoomMin: function () { return zoomMin() },
+    focusZoomOf: function (iid) { return focusZoomOf(iid) },
+    zoomStops: function () { return zoomStops() },
+    worldMaps: function () { return worldMaps() },
+    huntMode: function () { return huntMode() },
+    repHunts: function () { return repHunts() },
+    focusIslandOfView: function () { return focusIslandOfView() },
+    ferryRoutes: function () { return FERRY_ROUTES },
     setZoom: function (i) { setZoom(i) },
     zoomTo: function (z, vx, vy) { zoomTo(z, vx, vy) },
     zoomStep: function (dir, vx, vy, factor) { zoomStep(dir, vx, vy, factor) },
@@ -1696,5 +1952,5 @@
     popupRect: function () { return popupRect() }
   }
 
-  console.info(logTag + '클라 v1 준비 완료 (인벤 통합 512×302 + 7탭 독 · 시작 섬 1:1 지도 PNG · 마커 11 · 팝업 취소/정보/길 안내/이동 · 부드러운 휠 줌 0.6x~4.0x·드래그 · 구역 호버 경계 테두리+툴팁)')
+  console.info(logTag + '클라 v1 준비 완료 (인벤 통합 512×302 + 7탭 독 · v14 통합 월드 지도: 3개 섬 + 모험가 마을 실제 좌표 비율 · [전체][1섬][2섬][3섬] 포커스 칩 · 사냥터 마커 LOD · 뱃길 점선 · 부드러운 휠 줌(통합 뷰~4.0x)·드래그 · 구역 호버 경계 테두리+툴팁)')
 })()
