@@ -124,7 +124,9 @@ global.FishingCore = (function () {
   //     burstAmp    급가속·역주행 페이크 진폭 (g 안 두 번째 sin 항 — 도함수가 음수면 잠깐 반대로 간다)
   //     burstFreq   급가속 각주파수(rad/s)
   //     cursorV     커서 최고 속도(막대 비율/초) — 2026-12-28 형락님 "신화 한번 클릭에 너무 많이 움직여서 따라가기 힘들다" → 0.50/0.52/0.52/0.48/0.42
-  //     cursorAccel 커서 가속(1/초) — 12/12/12/10/8.5 (짧은 50~80ms 탭이 좁은 포획 범위를 한 번에 뚫지 않는 감도)
+  //     cursorAccel 커서 가속(1/초) — 6.5/6.0/5.5/5.0/4.5 (2026-12-28 형락님 "클릭 한 번에 막대가 너무 팍팍" → 기존 12/12/12/10/8.5 의 약 45~55% 로 낮춤 · cursorV 최고 속도는 유지)
+  //     zoneRate   2026-12-28 형락님 "물고기 최대 이동속도를 플레이어가 꾹 누른 속도(cursorV)의 92% 로" → 실제 최대 순간 속도가 희귀 0.478·전설 0.442·신화 0.386 가 되도록 조정 (일반 0.12→약 0.34 · 고급 0.125→약 0.43)
+  //                (현재 zoneAt 은 3중 사인 합 식이라 swingAmp·burstAmp·burstFreq 는 구 공식 잔재로 속도에 쓰이지 않는다 — 수신·호환용으로 필드만 유지)
   //     chargeRate  박스 안일 때 진행도 증가(/초)
   //     decayRate   박스 밖일 때 진행도 감소(/초)
   //     timeLimit   제한 시간(ms)
@@ -133,31 +135,31 @@ global.FishingCore = (function () {
       id: 'common', name: '일반', weight: 70, mult: 1.0, rarity: 'common', color: '§f', hex: (0xFFF4F1EA | 0),
       priceMin: 150, priceMax: 400,
       hint: '평범한 입질이다. 차분히 포획 범위 안에 커서를 두자.',
-      tension: { half: 0.110, rodK: 0.27, zoneRate: 0.13, swingAmp: 0.030, swingFreq: 1.80, burstAmp: 0, burstFreq: 0, cursorV: 0.50, cursorAccel: 12, chargeRate: 0.34, decayRate: 0.38, timeLimit: 32000 }
+      tension: { half: 0.110, rodK: 0.27, zoneRate: 0.12, swingAmp: 0.030, swingFreq: 1.80, burstAmp: 0, burstFreq: 0, cursorV: 0.50, cursorAccel: 6.5, chargeRate: 0.34, decayRate: 0.38, timeLimit: 32000 }
     },
     {
       id: 'uncommon', name: '고급', weight: 25, mult: 1.15, rarity: 'uncommon', color: '§a', hex: (0xFF8CE99A | 0),
       priceMin: 500, priceMax: 1200,
       hint: '제법 묵직한 한 마리! 포획 범위가 조금 빠르게 흔들린다.',
-      tension: { half: 0.075, rodK: 0.475, zoneRate: 0.16, swingAmp: 0.040, swingFreq: 2.20, burstAmp: 0, burstFreq: 0, cursorV: 0.52, cursorAccel: 12, chargeRate: 0.32, decayRate: 0.48, timeLimit: 30000 }
+      tension: { half: 0.075, rodK: 0.475, zoneRate: 0.125, swingAmp: 0.040, swingFreq: 2.20, burstAmp: 0, burstFreq: 0, cursorV: 0.52, cursorAccel: 6.0, chargeRate: 0.32, decayRate: 0.48, timeLimit: 30000 }
     },
     {
       id: 'rare', name: '희귀', weight: 3.5, mult: 1.35, rarity: 'rare', color: '§b', hex: (0xFF74D6F2 | 0),
       priceMin: 1800, priceMax: 4500,
       hint: '희귀한 기운이 느껴진다! 포획 범위가 가속하며 방향을 바꾼다.',
-      tension: { half: 0.0525, rodK: 0.615, zoneRate: 0.15, swingAmp: 0.050, swingFreq: 2.40, burstAmp: 0.014, burstFreq: 4.2, cursorV: 0.52, cursorAccel: 12, chargeRate: 0.30, decayRate: 0.62, timeLimit: 28000 }
+      tension: { half: 0.0525, rodK: 0.615, zoneRate: 0.124, swingAmp: 0.050, swingFreq: 2.40, burstAmp: 0.014, burstFreq: 4.2, cursorV: 0.52, cursorAccel: 5.5, chargeRate: 0.30, decayRate: 0.62, timeLimit: 28000 }
     },
     {
       id: 'legendary', name: '전설', weight: 1.3, mult: 1.7, rarity: 'epic', color: '§6', hex: (0xFFFFD257 | 0),
       priceMin: 10000, priceMax: 25000,
       hint: '전설급 입질!! 급발진과 짧은 역주행 페이크를 조심하라!',
-      tension: { half: 0.0325, rodK: 0.769, zoneRate: 0.12, swingAmp: 0.040, swingFreq: 2.60, burstAmp: 0.018, burstFreq: 5.2, cursorV: 0.48, cursorAccel: 10, chargeRate: 0.28, decayRate: 0.78, timeLimit: 26000 }
+      tension: { half: 0.0325, rodK: 0.769, zoneRate: 0.095, swingAmp: 0.040, swingFreq: 2.60, burstAmp: 0.018, burstFreq: 5.2, cursorV: 0.48, cursorAccel: 5.0, chargeRate: 0.28, decayRate: 0.78, timeLimit: 26000 }
     },
     {
       id: 'mythic', name: '신화', weight: 0.2, mult: 2.2, rarity: 'epic', color: '§d', hex: (0xFFF2A6FF | 0),
       priceMin: 60000, priceMax: 120000,
       hint: '신화급 입질!! 바늘구멍 같은 포획 범위 — 빠른 꺾기와 급가속을 버텨라!',
-      tension: { half: 0.0187, rodK: 1.15, zoneRate: 0.13, swingAmp: 0.035, swingFreq: 3.20, burstAmp: 0.015, burstFreq: 6.2, cursorV: 0.42, cursorAccel: 8.5, chargeRate: 0.27, decayRate: 0.86, timeLimit: 24000 }
+      tension: { half: 0.0187, rodK: 1.15, zoneRate: 0.037, swingAmp: 0.035, swingFreq: 3.20, burstAmp: 0.015, burstFreq: 6.2, cursorV: 0.42, cursorAccel: 4.5, chargeRate: 0.27, decayRate: 0.86, timeLimit: 24000 }
     }
   ]
   var GRADE_BY_ID = {}
@@ -272,6 +274,9 @@ global.FishingCore = (function () {
 
   // ── 현실적 4파츠 20종 (수집형 · persistentData fishing_parts_v2 {owned, equip} · 기본 파츠 무료) ──
   //   2026-12-28 형락님 "찌 릴 낚싯줄 바늘 비용좀 더올려" — T1(0원) 유지, T2~T5 가격 상향(찌 10/25/50/100만 · 릴 12/30/60/120만 · 낚싯줄 8/20/45/90만 · 바늘 10/24/52/110만).
+  //   2026-12-28 밤 형락님 "풀파츠비용 좀 줄이고 이미 구매한사람있으면 차액 환불해줘" → "너무 내렸다 300만원정도로하자":
+  //     T2~T5 최종 가격 = 찌 7/18/36/70만 · 릴 9/22/44/85만 · 낚싯줄 6/15/32/65만 · 바늘 8/18/38/80만 (T5 풀세트 3,000,000원).
+  //     기존 v2 구매자는 차액을 1회 환불(fishing_parts_v3_refunded) — 옛 v2 가격표는 PART_OLD_PRICE_V2.
   //   기존 1.5.66 의 fishing_parts_v1 은 1회만 옛 가격으로 환불 후 초기화(서버 마이그레이션) — 저장 키를 fishing_parts_v2 로 올렸다.
   //   effects(모두 곱연산): boxMult · chargeMult · decayMult · biteMult · sizeBias · gradeMult(희귀 이상) · lineSave(줄 끊김 방지 횟수)
   //   합산: 박스 = 낚싯대 × 릴 × 미끼 · 충전 = 낚싯대 × 릴 × 미끼 · 감쇠 = 낚싯대 × 찌 × 릴 × 줄 × 미끼
@@ -282,31 +287,31 @@ global.FishingCore = (function () {
   var PARTS = {
     bobber: [
       { base: 'bobber_basic', kind: 'bobber', tier: 1, name: '기본 빨간 찌', price: 0, summary: '효과 없음 · 기본 빨간·흰 원형 찌', effects: {} },
-      { base: 'bobber_hole', kind: 'bobber', tier: 2, name: '구멍찌', price: 100000, summary: '입질 대기 ×0.93 · 포획 범위 ×1.02 · 주황·검정 구멍찌', effects: { biteMult: 0.93, boxMult: 1.02 } },
-      { base: 'bobber_bar', kind: 'bobber', tier: 3, name: '막대찌', price: 250000, summary: '입질 대기 ×0.89 · 포획 범위 ×1.04 · 입질 시인성↑', effects: { biteMult: 0.89, boxMult: 1.04 } },
-      { base: 'bobber_led', kind: 'bobber', tier: 4, name: '형광 전자찌', price: 500000, summary: '입질 대기 ×0.85 · 감쇠 ×0.91 · 포획 범위 ×1.06 · 야간 LED', effects: { biteMult: 0.85, decayMult: 0.91, boxMult: 1.06 } },
-      { base: 'bobber_carbon', kind: 'bobber', tier: 5, name: '카본 토너먼트찌', price: 1000000, summary: '입질 대기 ×0.80 · 감쇠 ×0.86 · 포획 범위 ×1.09', effects: { biteMult: 0.80, decayMult: 0.86, boxMult: 1.09 } }
+      { base: 'bobber_hole', kind: 'bobber', tier: 2, name: '구멍찌', price: 70000, summary: '입질 대기 ×0.93 · 포획 범위 ×1.02 · 주황·검정 구멍찌', effects: { biteMult: 0.93, boxMult: 1.02 } },
+      { base: 'bobber_bar', kind: 'bobber', tier: 3, name: '막대찌', price: 180000, summary: '입질 대기 ×0.89 · 포획 범위 ×1.04 · 입질 시인성↑', effects: { biteMult: 0.89, boxMult: 1.04 } },
+      { base: 'bobber_led', kind: 'bobber', tier: 4, name: '형광 전자찌', price: 360000, summary: '입질 대기 ×0.85 · 감쇠 ×0.91 · 포획 범위 ×1.06 · 야간 LED', effects: { biteMult: 0.85, decayMult: 0.91, boxMult: 1.06 } },
+      { base: 'bobber_carbon', kind: 'bobber', tier: 5, name: '카본 토너먼트찌', price: 700000, summary: '입질 대기 ×0.80 · 감쇠 ×0.86 · 포획 범위 ×1.09', effects: { biteMult: 0.80, decayMult: 0.86, boxMult: 1.09 } }
     ],
     reel: [
       { base: 'reel_wood', kind: 'reel', tier: 1, name: '나무 감개 릴', price: 0, summary: '충전 ×1.02 · 기본 감개 릴', effects: { chargeMult: 1.02 } },
-      { base: 'reel_aluminum', kind: 'reel', tier: 2, name: '알루미늄 릴', price: 120000, summary: '충전 ×1.10 · 포획 범위 ×1.04', effects: { chargeMult: 1.10, boxMult: 1.04 } },
-      { base: 'reel_spinning', kind: 'reel', tier: 3, name: '고속 스피닝 릴', price: 300000, summary: '충전 ×1.18 · 포획 범위 ×1.08 · 감기 속도 특화', effects: { chargeMult: 1.18, boxMult: 1.08 } },
-      { base: 'reel_baitcast', kind: 'reel', tier: 4, name: '베이트캐스팅 릴', price: 600000, summary: '충전 ×1.24 · 포획 범위 ×1.12 · 감쇠 ×0.91', effects: { chargeMult: 1.24, boxMult: 1.12, decayMult: 0.91 } },
-      { base: 'reel_titanium', kind: 'reel', tier: 5, name: '티타늄 토너먼트 릴', price: 1200000, summary: '충전 ×1.32 · 포획 범위 ×1.16 · 감쇠 ×0.86', effects: { chargeMult: 1.32, boxMult: 1.16, decayMult: 0.86 } }
+      { base: 'reel_aluminum', kind: 'reel', tier: 2, name: '알루미늄 릴', price: 90000, summary: '충전 ×1.10 · 포획 범위 ×1.04', effects: { chargeMult: 1.10, boxMult: 1.04 } },
+      { base: 'reel_spinning', kind: 'reel', tier: 3, name: '고속 스피닝 릴', price: 220000, summary: '충전 ×1.18 · 포획 범위 ×1.08 · 감기 속도 특화', effects: { chargeMult: 1.18, boxMult: 1.08 } },
+      { base: 'reel_baitcast', kind: 'reel', tier: 4, name: '베이트캐스팅 릴', price: 440000, summary: '충전 ×1.24 · 포획 범위 ×1.12 · 감쇠 ×0.91', effects: { chargeMult: 1.24, boxMult: 1.12, decayMult: 0.91 } },
+      { base: 'reel_titanium', kind: 'reel', tier: 5, name: '티타늄 토너먼트 릴', price: 850000, summary: '충전 ×1.32 · 포획 범위 ×1.16 · 감쇠 ×0.86', effects: { chargeMult: 1.32, boxMult: 1.16, decayMult: 0.86 } }
     ],
     line: [
       { base: 'line_nylon', kind: 'line', tier: 1, name: '기본 나일론줄', price: 0, summary: '효과 없음 · 투명 백색 나일론줄', effects: {} },
-      { base: 'line_mono', kind: 'line', tier: 2, name: '형광 모노줄', price: 80000, summary: '감쇠 ×0.91 · 포획 범위 ×1.02 · 형광 노랑 줄', effects: { decayMult: 0.91, boxMult: 1.02 } },
-      { base: 'line_pe', kind: 'line', tier: 3, name: '합사 PE라인', price: 200000, summary: '감쇠 ×0.87 · 포획 범위 ×1.04 · 4합사 브레이드', effects: { decayMult: 0.87, boxMult: 1.04 } },
-      { base: 'line_fluoro', kind: 'line', tier: 4, name: '플루오로카본줄', price: 450000, summary: '감쇠 ×0.82 · 포획 범위 ×1.06 · 줄 끊김 방지 1회', effects: { decayMult: 0.82, boxMult: 1.06, lineSave: 1 } },
-      { base: 'line_titanium', kind: 'line', tier: 5, name: '티타늄 코팅줄', price: 900000, summary: '감쇠 ×0.78 · 포획 범위 ×1.09 · 줄 끊김 방지 2회', effects: { decayMult: 0.78, boxMult: 1.09, lineSave: 2 } }
+      { base: 'line_mono', kind: 'line', tier: 2, name: '형광 모노줄', price: 60000, summary: '감쇠 ×0.91 · 포획 범위 ×1.02 · 형광 노랑 줄', effects: { decayMult: 0.91, boxMult: 1.02 } },
+      { base: 'line_pe', kind: 'line', tier: 3, name: '합사 PE라인', price: 150000, summary: '감쇠 ×0.87 · 포획 범위 ×1.04 · 4합사 브레이드', effects: { decayMult: 0.87, boxMult: 1.04 } },
+      { base: 'line_fluoro', kind: 'line', tier: 4, name: '플루오로카본줄', price: 320000, summary: '감쇠 ×0.82 · 포획 범위 ×1.06 · 줄 끊김 방지 1회', effects: { decayMult: 0.82, boxMult: 1.06, lineSave: 1 } },
+      { base: 'line_titanium', kind: 'line', tier: 5, name: '티타늄 코팅줄', price: 650000, summary: '감쇠 ×0.78 · 포획 범위 ×1.09 · 줄 끊김 방지 2회', effects: { decayMult: 0.78, boxMult: 1.09, lineSave: 2 } }
     ],
     hook: [
       { base: 'hook_iron', kind: 'hook', tier: 1, name: '기본 철 바늘', price: 0, summary: '효과 없음 · 기본 단바늘', effects: {} },
-      { base: 'hook_barbed', kind: 'hook', tier: 2, name: '미늘 바늘', price: 100000, summary: '희귀 ×1.15 · 전설 ×1.08', effects: { gradeMult: { rare: 1.15, legendary: 1.08 } } },
-      { base: 'hook_double', kind: 'hook', tier: 3, name: '쌍바늘', price: 240000, summary: '희귀 ×1.14 · 전설 ×1.12 · 치우침 ×0.84 (대어↑)', effects: { gradeMult: { rare: 1.14, legendary: 1.12 }, sizeBias: 0.84 } },
-      { base: 'hook_carbon', kind: 'hook', tier: 4, name: '탄소강 대어 훅', price: 520000, summary: '희귀 ×1.18 · 전설 ×1.20 · 신화 ×1.24 · 치우침 ×0.80', effects: { gradeMult: { rare: 1.18, legendary: 1.20, mythic: 1.24 }, sizeBias: 0.80 } },
-      { base: 'hook_titanium', kind: 'hook', tier: 5, name: '티타늄 마스터 훅', price: 1100000, summary: '희귀 ×1.22 · 전설 ×1.30 · 신화 ×1.40 · 치우침 ×0.74', effects: { gradeMult: { rare: 1.22, legendary: 1.30, mythic: 1.40 }, sizeBias: 0.74 } }
+      { base: 'hook_barbed', kind: 'hook', tier: 2, name: '미늘 바늘', price: 80000, summary: '희귀 ×1.15 · 전설 ×1.08', effects: { gradeMult: { rare: 1.15, legendary: 1.08 } } },
+      { base: 'hook_double', kind: 'hook', tier: 3, name: '쌍바늘', price: 180000, summary: '희귀 ×1.14 · 전설 ×1.12 · 치우침 ×0.84 (대어↑)', effects: { gradeMult: { rare: 1.14, legendary: 1.12 }, sizeBias: 0.84 } },
+      { base: 'hook_carbon', kind: 'hook', tier: 4, name: '탄소강 대어 훅', price: 380000, summary: '희귀 ×1.18 · 전설 ×1.20 · 신화 ×1.24 · 치우침 ×0.80', effects: { gradeMult: { rare: 1.18, legendary: 1.20, mythic: 1.24 }, sizeBias: 0.80 } },
+      { base: 'hook_titanium', kind: 'hook', tier: 5, name: '티타늄 마스터 훅', price: 800000, summary: '희귀 ×1.22 · 전설 ×1.30 · 신화 ×1.40 · 치우침 ×0.74', effects: { gradeMult: { rare: 1.22, legendary: 1.30, mythic: 1.40 }, sizeBias: 0.74 } }
     ]
   }
   // 1.5.66 이전 파츠 가격표 — fishing_parts_v1 → v2 초기화 시 1회 환불액 계산용(서버). T1·미지 ID 는 0원.
@@ -315,6 +320,13 @@ global.FishingCore = (function () {
     reel_aluminum: 50000, reel_spinning: 120000, reel_baitcast: 200000, reel_titanium: 380000,
     line_mono: 25000, line_pe: 70000, line_fluoro: 140000, line_titanium: 280000,
     hook_barbed: 35000, hook_double: 80000, hook_carbon: 170000, hook_titanium: 320000
+  }
+  // 1.5.67(v2) 파츠 가격표 — v3 가격 인하 차액 1회 환불액 계산용(서버). T1·미지 ID 는 0원.
+  var PART_OLD_PRICE_V2 = {
+    bobber_hole: 100000, bobber_bar: 250000, bobber_led: 500000, bobber_carbon: 1000000,
+    reel_aluminum: 120000, reel_spinning: 300000, reel_baitcast: 600000, reel_titanium: 1200000,
+    line_mono: 80000, line_pe: 200000, line_fluoro: 450000, line_titanium: 900000,
+    hook_barbed: 100000, hook_double: 240000, hook_carbon: 520000, hook_titanium: 1100000
   }
   var PART_BY_BASE = {}
   var PARTS_ALL = []
@@ -408,7 +420,7 @@ global.FishingCore = (function () {
     loseAt: 0.0,
     substepMs: 25,         // 서버·클라 공통 물리 적분 간격
     stateIntervalMs: 100,  // 서버가 권위 상태를 내려 주는 주기
-    cursorStart: 0.5,
+    cursorStart: 0,          // 2026-12-28 형락님 "낚시 제일 왼쪽에서부터 시작" — 커서 시작 x = 0
     zoneMargin: 0.035      // 박스가 막대 끝에 닿지 않게 두는 여백
   }
 
@@ -853,46 +865,52 @@ global.FishingCore = (function () {
   function makeTensionRound(gradeId, rng) {
     var d = tensionOf(gradeId)
     var r1 = Number(rng()) || 0
-    var r2 = Number(rng()) || 0
-    var r3 = Number(rng()) || 0
     var half = Number(d.half)
-    var lo = half + TENSION.zoneMargin
-    var hi = 1 - half - TENSION.zoneMargin
-    return {
-      half: half,
-      boxWidth: round3(half * 2),
-      rodK: round3(Number(d.rodK !== undefined ? d.rodK : 1)),
-      zoneRate: round3(Number(d.zoneRate) * (0.94 + clamp01(r1) * 0.12)),
-      swingAmp: round3(d.swingAmp),
-      swingFreq: round3(d.swingFreq),
-      burstAmp: round3(d.burstAmp),
-      burstFreq: round3(d.burstFreq),
-      phase1: round3(clamp01(r2) * 6.2831853),
-      phase2: round3(clamp01(r3) * 6.2831853),
-      cursorV: Number(d.cursorV),
-      cursorAccel: Number(d.cursorAccel),
-      chargeRate: Number(d.chargeRate),
-      decayRate: Number(d.decayRate),
-      timeLimit: Number(d.timeLimit),
-      lo: round3(lo),
-      span: round3(hi - lo)
+    // 2026-12-28 — 박스 중심 범위를 [0, 1] 로 두고 clampZone(zone, halfEff) 가 [halfEff, 1-halfEff] 로 잘라낸다.
+    //   이렇게 해야 t=0 에 박스가 제일 왼쪽 끝(중심 halfEff → 박스 [0, 2·halfEff])에서 시작할 수 있다(이전 lo=half+margin).
+    var lo = 0
+    var hi = 1
+    var rnd = null
+    var sh = null
+    // 시작 시각을 '왼쪽 벽(벽을 떠나는 순간)'에 맞춘다.
+    //   · 어떤 위상 조합은 240초 안에 -1(왼쪽 벽)에 끝내 닿지 않는다 → 그런 라운드는 위상(phase2)을 다시 뽑는다(최대 8회).
+    //     그래도 안 되면 파고를 그만큼 키워(gain, 최대 1.5배) 가장 깊은 골이 왼쪽 벽에 닿게 한다 → 시작 박스가 항상 제일 왼쪽.
+    for (var attempt = 0; attempt < 8; attempt++) {
+      var r2 = Number(rng()) || 0
+      var r3v = Number(rng()) || 0
+      rnd = {
+        half: half,
+        boxWidth: round3(half * 2),
+        rodK: round3(Number(d.rodK !== undefined ? d.rodK : 1)),
+        zoneRate: round3(Number(d.zoneRate) * (0.94 + clamp01(r1) * 0.12)),
+        swingAmp: round3(d.swingAmp),
+        swingFreq: round3(d.swingFreq),
+        burstAmp: round3(d.burstAmp),
+        burstFreq: round3(d.burstFreq),
+        phase1: round3(clamp01(r2) * 6.2831853),
+        phase2: round3(clamp01(r3v) * 6.2831853),
+        cursorV: Number(d.cursorV),
+        cursorAccel: Number(d.cursorAccel),
+        chargeRate: Number(d.chargeRate),
+        decayRate: Number(d.decayRate),
+        timeLimit: Number(d.timeLimit),
+        lo: round3(lo),
+        span: round3(hi - lo),
+        t0: 0,
+        gain: 1
+      }
+      sh = startShiftFor(rnd)
+      if (sh.gain <= 1.0001) { rnd.gain = 1; rnd.t0 = round3(sh.t0); break }
+      rnd.gain = round3(sh.gain)
+      rnd.t0 = round3(sh.t0)
     }
+    return rnd
   }
-  //   t: 라운드 시작(준비 시간 뒤)부터 흐른 시간(초)
-  //   박스 중심 0~1. 서버·클라가 같은 round(시드 = phase1·phase2·swingFreq·zoneRate)로 같은 값을 계산한다.
-  //   2026-12-26 개편 — 예전 삼각파는 t=0 에서 늘 왼쪽 끝(lo)에서 출발해 오른쪽으로만 먼저 가서 '오른쪽으로만 간다' 느낌이었다.
-  //   이제 시드에서 뽑은 위상 3개를 가진 사인 3중 합으로 박스를 움직인다:
-  //     · 시작 위치·첫 방향이 시드마다 달라 왼쪽↔오른쪽을 골고루 오간다(0~25초 이동 시간 왼쪽≈오른쪽 50%).
-  //     · 등급 활동량 act(swingFreq 1.8→3.2 로 단조 증가)가 기준 왕복 주파수(f1)와 잔물결 가중(a3)을 키운다
-  //       → 고급→신화로 갈수록 방향 전환·급가속·짧은 페이크/멈춤이 잦다.
-  //     · s ∈ [-1,1] 을 ±1 로 잘라 z = lo + span·(0.5 + 0.5·s) — 박스 끝에서 잠긴 멈추는 0.25~0.4초짜리 페이크 멈춤도 생긴다.
-  //       결과는 항상 [lo, lo+span] = [half+zoneMargin, 1-half-zoneMargin] 안 — 유효 범위 [half, 1-half] 밖으로 튀지 않는다.
-  function zoneAt(round, tSec) {
-    if (!round) return 0.5
+  //   s_raw(t) — 사인 3중 합(±1.25 범위, 클램프 전). 2026-12-26 개편 식 그대로.
+  function sRawAt(round, tSec) {
+    if (!round) return 0
     var t = Number(tSec)
     if (!isFinite(t) || t < 0) t = 0
-    var lo = Number(round.lo)
-    var span = Number(round.span)
     var p1 = Number(round.phase1) || 0
     var p2 = Number(round.phase2) || 0
     var swf = Number(round.swingFreq) || 2
@@ -907,10 +925,47 @@ global.FishingCore = (function () {
     var th1 = 6.2831853 * f1 * t + p1
     var th2 = 6.2831853 * f2 * t + p2 * 1.7 + p1 * 0.6
     var th3 = 6.2831853 * f3 * t + p1 * 2.3 + p2 * 1.1
-    var s = (a1 * Math.sin(th1) + a2 * Math.sin(th2) + a3 * Math.sin(th3)) / (a1 + a2 + a3)
-    s = s * 1.25
+    return (a1 * Math.sin(th1) + a2 * Math.sin(th2) + a3 * Math.sin(th3)) / (a1 + a2 + a3) * 1.25
+  }
+  //   s_raw(t) 가 -1(왼쪽 벽)에서 위로 빠져나오는 첫 시각 t0(초) — 0.01초 간격 탐색(최대 240초)
+  //   (느린 등급은 왕복 주기만 10~20초라 24초 창에 안 들어올 수 있다)
+  //   어떤 위상에서도 -1 에 닿지 않는 드문 조합이면 → 240초 안의 '가장 깊은 골'을 출발점으로 쓴다(최대한 왼쪽).
+  function startShiftFor(round) {
+    var step = 0.01
+    var prev = sRawAt(round, 0)
+    var minS = prev, minI = 0
+    for (var i = 1; i <= 24000; i++) {
+      var cur = sRawAt(round, i * step)
+      if (prev <= -1 && cur > -1) return { t0: (i - 1) * step, gain: 1 }
+      if (cur < minS) { minS = cur; minI = i }
+      prev = cur
+    }
+    var g = 1
+    if (minS < -1e-4) g = Math.min(1.5, 1 / (-minS))
+    return { t0: minI * step, gain: g }
+  }
+  //   t: 라운드 시작(준비 시간 뒤)부터 흐른 시간(초)
+  //   박스 중심 0~1. 서버·클라가 같은 round(시드 = phase1·phase2·swingFreq·zoneRate·t0)로 같은 값을 계산한다.
+  //   시드 3개를 가진 사인 3중 합으로 박스를 움직인다(2026-12-26 개편):
+  //     · 등급 활동량 act(swingFreq 1.8→3.2 로 단조 증가)가 기준 왕복 주파수(f1)와 잔물결 가중(a3)을 키운다
+  //     · s ∈ [-1,1] 을 ±1 로 잘라 z = lo + span·(0.5 + 0.5·s) — 박스 끝에서 잠긴 멈추는 0.25~0.4초짜리 페이크 멈춤도 생긴다.
+  //   2026-12-28 형락님 "낚시 제일 왼쪽에서부터 시작" — 시간축을 t0 만큼 밀어 t=0 이 왼쪽 벽에서 출발하는 순간이 되게 한다.
+  //     t=0 에 s=-1 → z=0 → clampZone 이 halfEff 로 붙여 박스가 [0, 2·halfEff](제일 왼쪽)에서 커서 x=0 을 안고 시작한다.
+  function zoneAt(round, tSec) {
+    if (!round) return 0.5
+    var t = Number(tSec)
+    if (!isFinite(t) || t < 0) t = 0
+    var t0 = Number(round.t0)
+    if (!isFinite(t0)) t0 = 0
+    var g = Number(round.gain)
+    if (!isFinite(g) || g <= 0) g = 1
+    var s = sRawAt(round, t + t0) * g
     if (s > 1) s = 1
     if (s < -1) s = -1
+    var lo = Number(round.lo)
+    var span = Number(round.span)
+    if (!isFinite(lo)) lo = 0
+    if (!isFinite(span)) span = 1
     return lo + span * (0.5 + 0.5 * s)
   }
   //   mods = { boxMult / rodBoxMult·baitBoxMult: 장력 박스 폭 배율, chargeMult: 진행도 충전 배율 }
@@ -942,11 +997,14 @@ global.FishingCore = (function () {
     if (z > 1 - he) z = 1 - he
     return z
   }
-  //   커서는 처음에 박스가 출발하는 자리에서 시작한다(한쪽 끝에서 시작해 허무하게 진행도가 빠지는 것 방지)
+  //   커서·박스 모두 제일 왼쪽에서 시작한다 (2026-12-28 형락님 "낚시 제일 왼쪽에서부터 시작").
+  //   커서 x=0 · 박스 중심은 clampZone 이 leftmost=h e 로 붙여 [0, 2·halfEff] → 시작부터 박스 안(inside=true).
   function newTensionState(round, mods) {
     var he = tensionHalf(round, mods)
     var z = clampZone(zoneAt(round, 0), he)
-    return { t: 0, x: z, v: 0, zone: z, progress: TENSION.startProgress, inside: true, halfEff: he }
+    var x0 = 0
+    var ins = Math.abs(x0 - z) <= he
+    return { t: 0, x: x0, v: 0, zone: z, progress: TENSION.startProgress, inside: ins, halfEff: he }
   }
   //   st 를 제자리에서 갱신하고 inside 여부를 돌려준다. dt 초.
   function stepTension(round, st, hold, dtSec, mods) {
@@ -1137,6 +1195,7 @@ global.FishingCore = (function () {
     PARTS_ALL: PARTS_ALL,
     PART_BY_BASE: PART_BY_BASE,
     PART_OLD_PRICE_V1: PART_OLD_PRICE_V1,
+    PART_OLD_PRICE_V2: PART_OLD_PRICE_V2,
     DEFAULT_PART_EQUIP: DEFAULT_PART_EQUIP,
     DEFAULT_ROD: DEFAULT_ROD,
     FISH: FISH,
@@ -1194,6 +1253,8 @@ global.FishingCore = (function () {
     tensionBoxPct: tensionBoxPct,
     makeTensionRound: makeTensionRound,
     zoneAt: zoneAt,
+    sRawAt: sRawAt,
+    startShiftFor: startShiftFor,
     tensionHalf: tensionHalf,
     newTensionState: newTensionState,
     clampZone: clampZone,

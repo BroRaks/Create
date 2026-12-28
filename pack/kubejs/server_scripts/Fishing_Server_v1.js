@@ -74,6 +74,7 @@
   var EQUIP_KEY = 'fishing_equip_v1'         // 미끼 장착 상태 {"bait":"bait_worm"|""}
   var PARTS_KEY = 'fishing_parts_v2'         // 파츠 수집·장착 {"owned":[...],"equip":{"bobber":"bobber_basic",...}} — 2026-12-28 가격 개편으로 v1 폐기(1회 옛 가격 환불 후 초기화)
   var PARTS_KEY_OLD = 'fishing_parts_v1'     // 1.5.66 이하 저장 키 — 읽어서 옛 가격으로 1회 환불하고 삭제만 한다(승계 없음)
+  var PARTS_REFUND_V3_KEY = 'fish_parts_v3_refunded'   // 2026-12-28 v3 가격 인하 차액 1회 환불 완료 플래그 (중복 지급 방지)
   var SELL_COOLDOWN_MS = 700
   var MOVE_LIMIT = F.FISHING.moveLimitCast   // 24 — 미니게임 시작 지점에서 이만큼 멀어지면 취소
   var MAX_TAPS_SAVE = 200
@@ -1064,9 +1065,52 @@
     }
     return refund
   }
+  // ── 파츠 v2 → v3 가격 인하 차액 1회 자동 환불 (2026-12-28 형락님 "풀파츠비용 좀 줄이고 이미 구매한사람있으면 차액 환불" → "300만원정도로") ──
+  //   · v2 소유(fishing_parts_v2)는 그대로 유지한다(회수 없음). 보유 T2~T5 파츠의 (v2 가격 − v3 가격) 합을 1회만 지갑에 입금.
+  //   · 영구 플래그 fishing_parts_v3_refunded 를 '입금 직전'에 기록 → 다시 접속·조회·낚시해도 0원(중복 지급 불가).
+  //   · v1(1.5.66 이하) 은 migratePartsV1 이 먼저 v1 가격 전액을 환불하고 초기화하므로 여기서는 차액 0 → 플래그만 기록.
+  //   · T5 풀세트(v2 4,200,000 → v3 3,000,000) 차액 = +1,200,000원.
+  function refundPartsV3(p) {
+    if (!p || !p.persistentData) return 0
+    var done = false
+    try { done = Number(p.persistentData.getInt(PARTS_REFUND_V3_KEY)) === 1 } catch (e0) { done = false }
+    if (done) return 0
+    var refund = 0
+    var txt = ''
+    try { txt = String(p.persistentData.getString(PARTS_KEY) || '') } catch (e1) { txt = '' }
+    if (txt) {
+      try {
+        var d = JSON.parse(txt)
+        if (d && d.owned && d.owned.length !== undefined) {
+          var seen = {}
+          for (var i = 0; i < d.owned.length; i++) {
+            var id = String(d.owned[i] || '')
+            if (!id || seen[id]) continue
+            seen[id] = true
+            var pb = F.partOf(id)
+            if (!pb) continue
+            var oldPr = Number(F.PART_OLD_PRICE_V2[pb.base] || 0)
+            var newPr = Number(pb.price || 0)
+            if (oldPr > newPr) refund += (oldPr - newPr)
+          }
+        }
+      } catch (e2) {}
+    }
+    // ① 플래그 먼저 (환불·저장 실패와 무관하게 재지급 경로를 닫는다)
+    try { p.persistentData.putInt(PARTS_REFUND_V3_KEY, 1) } catch (e3) {}
+    // ② 차액 > 0 일 때만 지갑 입금 + 안내
+    if (refund > 0) {
+      var added = depositMoney(p, refund)
+      var msg = '§a[낚시] §f파츠 가격 인하 차액 ' + F.comma(refund) + '원이 환불되었습니다. 보유 중인 파츠는 그대로 유지됩니다.'
+      try { if (typeof p.tell === 'function') p.tell(Text.of(msg)) } catch (e5) {}
+      return added
+    }
+    return 0
+  }
   // ── 파츠 수집·장착 (persistentData fishing_parts_v2) ───────────────
   function loadParts(p) {
     try { migratePartsV1(p) } catch (eM) {}
+    try { refundPartsV3(p) } catch (eV3) {}
     var out = { owned: {}, equip: F.defaultPartEquip() }
     var txt = ''
     try { if (p && p.persistentData) txt = String(p.persistentData.getString(PARTS_KEY) || '') } catch (e1) { txt = '' }
@@ -1140,6 +1184,48 @@
       }
     } catch (e1) {}
     return false
+  }
+  // ── 포획 성공 사운드 라우팅 (2026-12-28 형락님 "물고기 잡았을때 주변사람들소리나는거 전설 신화아니면 안나게해") ──
+  //   · 전설(legendary)·신화(mythic): 주변 플레이어 모두에게 (level.playSound(null, ...) — 본인 포함)
+  //   · 일반(common)·고급(uncommon)·희귀(rare): 본인 포함 완전 무음 (재생 호출 안 함 — 2026-12-28 최종 확정)
+  var SND_EV_CLS = null, SND_SRC_CLS = null, RL_CLS2 = null
+  function soundEventOf(id) {
+    try {
+      if (!SND_EV_CLS) SND_EV_CLS = Java.loadClass('net.minecraft.sounds.SoundEvent')
+      if (!RL_CLS2) RL_CLS2 = Java.loadClass('net.minecraft.resources.ResourceLocation')
+      return SND_EV_CLS.createVariableRangeEvent(RL_CLS2.parse(String(id)))
+    } catch (e0) { return null }
+  }
+  function playSoundSelf(p, id, vol, pitch) {
+    if (!p) return false
+    try {
+      if (!SND_SRC_CLS) SND_SRC_CLS = Java.loadClass('net.minecraft.sounds.SoundSource')
+      var ev = soundEventOf(id)
+      if (ev !== null && typeof p.playNotifySound === 'function') {
+        p.playNotifySound(ev, SND_SRC_CLS.PLAYERS, Number(vol), Number(pitch))
+        return true
+      }
+    } catch (e1) {}
+    return playSound(p, id, vol, pitch)
+  }
+  function playSoundNearby(p, id, vol, pitch) {
+    if (!p) return false
+    try {
+      if (!SND_SRC_CLS) SND_SRC_CLS = Java.loadClass('net.minecraft.sounds.SoundSource')
+      var ev = soundEventOf(id)
+      var lv = p.level
+      if (ev !== null && lv && typeof lv.playSound === 'function') {
+        lv.playSound(null, p.x, p.y, p.z, ev, SND_SRC_CLS.PLAYERS, Number(vol), Number(pitch))
+        return true
+      }
+    } catch (e2) {}
+    return playSoundSelf(p, id, vol, pitch)
+  }
+  function isBroadcastCatchGrade(gid) { return gid === 'legendary' || gid === 'mythic' }
+  //   2026-12-28 최종 확정 — "일반 고급 희귀는 본인에게도 안 들리게": 전설·신화가 아니면 포획 성공음 자체를 재생하지 않는다.
+  function playCatchSound(p, gid, id, vol, pitch) {
+    if (!isBroadcastCatchGrade(gid)) return false
+    return playSoundNearby(p, id, vol, pitch)
   }
   var PT = null
   function particleOf(name) {
@@ -1330,7 +1416,9 @@
         decayMult: s.mods.decayMult,
         lineSave: s.mods.lineSave || 0,
         startProgress: F.TENSION.startProgress,
-        cursorStart: F.round3(F.zoneAt(r, 0))
+        cursorStart: F.round3(F.TENSION.cursorStart),
+        t0: F.round3(Number(r.t0) || 0),
+        gain: F.round3(Number(r.gain) || 1)
       })
     } catch (e1) { logOnce('send_round', e1) }
   }
@@ -1544,10 +1632,11 @@
     // 포획 성공 연출 — 찌가 있던 수면(hookPos)이 있으면 그곳에, 없으면 플레이어 위치에 뿌린다
     var fhp = s.hookPos || null
     var atHook = !!(fhp && isFinite(Number(fhp.x)) && isFinite(Number(fhp.y)) && isFinite(Number(fhp.z)))
+    var gid = s.grade.id
     if (perfect) {
       // 포획 성공 효과음 — 너무 커서 기존의 약 35% 볼륨으로 낮춤 (2026-12-26)
-      playSound(p, 'minecraft:ui.toast.challenge_complete', 0.35, 1.25)
-      playSound(p, 'minecraft:entity.player.levelup', 0.25, 1.3)
+      playCatchSound(p, gid, 'minecraft:ui.toast.challenge_complete', 0.35, 1.25)
+      playCatchSound(p, gid, 'minecraft:entity.player.levelup', 0.25, 1.3)
       if (atHook) {
         spawnParticlesAt(p, Number(fhp.x), Number(fhp.y) + 0.2, Number(fhp.z), 'END_ROD', 18, 0.55, 0.04)
         spawnParticlesAt(p, Number(fhp.x), Number(fhp.y) + 0.15, Number(fhp.z), 'HAPPY_VILLAGER', 18, 0.6, 0.0)
@@ -1558,8 +1647,8 @@
         spawnParticles(p, 'SPLASH', 14, 0.5, 0.1, 0.5)
       }
     } else {
-      playSound(p, 'minecraft:entity.player.levelup', 0.25, 1.0)
-      playSound(p, 'minecraft:entity.experience_orb.pickup', 0.25, 1.2)
+      playCatchSound(p, gid, 'minecraft:entity.player.levelup', 0.25, 1.0)
+      playCatchSound(p, gid, 'minecraft:entity.experience_orb.pickup', 0.25, 1.2)
       if (atHook) {
         spawnParticlesAt(p, Number(fhp.x), Number(fhp.y) + 0.05, Number(fhp.z), 'SPLASH', 12, 0.45, 0.1)
         spawnParticlesAt(p, Number(fhp.x), Number(fhp.y) + 0.1, Number(fhp.z), 'HAPPY_VILLAGER', 8, 0.5, 0.0)
@@ -1576,7 +1665,7 @@
         ? '§6★ 도감 첫 등록! §f' + fish.name + ' §7— 최고 기록 ' + F.fmt1(recInfo.bestSize) + ' cm / ' + F.fmt2(recInfo.bestWeight) + ' kg §8(발견 ' + recInfo.discovered + '/' + F.FISH.length + ')'
         : '§6★ 개인 최고 기록 갱신! §f' + fish.name + ' §7— 최고 ' + F.fmt1(recInfo.bestSize) + ' cm / ' + F.fmt2(recInfo.bestWeight) + ' kg'
       try { p.tell(Text.of(recMsg)) } catch (e4) {}
-      playSound(p, 'minecraft:ui.toast.challenge_complete', 0.25, 1.0)
+      playCatchSound(p, gid, 'minecraft:ui.toast.challenge_complete', 0.25, 1.0)
     }
     if (extra.firstBonus > 0) {
       try { p.tell(Text.of('§e🎁 도감 첫 등록 보너스! §f+' + F.comma(extra.firstBonus) + '원 §7계좌 입금 §8(발견 ' + recInfo.discovered + '/' + F.FISH.length + ')')) } catch (e5) {}
@@ -1585,26 +1674,25 @@
     //                     · "누가 월척축하음 그거 신화나 전설잡으면 나게해주고"
     //   → 일반 월척(roll.tier === 'whale')은 전체 공지·축하음 없음(본인 알림만).
     //   → 전체 공지 + 축하 벨(볼륨 0.3)은 전설·신화 등급 포획일 때만. 서버 신기록 갱신은 등급과 무관하게 아래에서 따로 전체 공지.
-    var gid = s.grade.id
-    if (gid === 'legendary' || gid === 'mythic') {
+    if (isBroadcastCatchGrade(gid)) {
       var bcol = gid === 'mythic' ? '§d' : '§6'
       var bmsg = bcol + '🎣 [낚시] §f' + s.name + '님이 ' + nameStr + ' §f(을)를 낚았습니다! §7(' +
         F.fmt1(roll.sizeCm) + ' cm · ' + F.fmt2(roll.weightKg) + ' kg)' + (perfect ? ' §d★완벽 포획' : '')
       broadcast(server, bmsg)
-      playSound(p, 'minecraft:block.bell.use', 0.3, 1.2)
+      playSoundNearby(p, 'minecraft:block.bell.use', 0.3, 1.2)
     }
     // 서버 신기록 전체 방송
     if (wrec.isRecord) {
       var prevTxt = wrec.prevSize > 0 ? (' §8(이전 ' + F.fmt1(wrec.prevSize) + ' cm' + (wrec.prevHolder ? ' · ' + wrec.prevHolder : '') + ')') : ''
       broadcast(server, '§6§l🏆 [낚시 신기록] §r§f' + s.name + '님이 ' + nameStr + ' §f' + F.fmt1(roll.sizeCm) + ' cm 서버 최고 기록을 갱신했습니다!' + prevTxt)
-      playSound(p, 'minecraft:ui.toast.challenge_complete', 0.35, 1.1)
+      playCatchSound(p, gid, 'minecraft:ui.toast.challenge_complete', 0.35, 1.1)
     }
     // 22종 전종 완성
     if (comp.granted) {
       try { p.tell(Text.of('§6§l🎉 낚시 도감 ' + F.FISH.length + '종 전종 완성! §r§f칭호 §b[' + F.FISHING.completeTitle + '] §f+ §e' + F.comma(comp.paid) + '원 §f+ §6황금 떡밥 ' + F.FISHING.completeGoldenBait + '개')) } catch (e6) {}
       try { p.tell(Text.of('§7/프로필 에서 [낚시왕] 칭호를 착용할 수 있어요. (프로필 목록은 다음 접속 때 갱신됩니다)')) } catch (e7) {}
       broadcast(server, '§6§l🎉 [낚시] §r§f' + s.name + '님이 낚시 도감 ' + F.FISH.length + '종을 모두 완성해 칭호 §b[낚시왕]§f을 얻었습니다!')
-      playSound(p, 'minecraft:ui.toast.challenge_complete', 0.35, 1.3)
+      playCatchSound(p, gid, 'minecraft:ui.toast.challenge_complete', 0.35, 1.3)
     }
     // 낚시대회 집계
     try { contestOnCatch(server, p, fish, roll) } catch (eC) { logOnce('contest_catch', eC) }
@@ -1951,6 +2039,7 @@
       var p = players[i]
       if (!p) continue
       try { migratePartsV1(p) } catch (e1) {}
+      try { refundPartsV3(p) } catch (e1b) {}
       try { migratePlayerRods(p) } catch (e2) {}
     }
   }
@@ -2018,6 +2107,7 @@
         if (!p) return
         // 2026-12-28 — 파츠 v1(1.5.66) 1회 환불 후 초기화 · 옛 낚싯대(fish_rod_lv 6~10)를 신규 10종 아이템으로 승계
         try { migratePartsV1(p) } catch (eMP0) {}
+        try { refundPartsV3(p) } catch (eMP1) {}
         try { migratePlayerRods(p) } catch (eMR0) {}
         deliverPendingPrizes(serverOf(p), p)
         // 도감을 이미 다 채웠는데 완성 보상 기록이 없으면 지금이라도 준다

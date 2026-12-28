@@ -279,6 +279,94 @@
     }
   }
 
+  // ── 생활 월드 구르기(회피기) 입력 차단 + Epic Fight 전투 HUD(하단 스킬/회피 아이콘) 숨김 ──
+  //   2026-12-28 형락님 "생활월드에서 구르기도 작동하고 아래쪽에 구르기 횟수나오는 UI가 있는데 지우고"
+  //   · key.epicfight.dodge(왼쪽 Alt) 를 생활 월드 동안만 메모리에서 '지정 안 함'으로 바꿔 Alt 입력 자체를 막는다.
+  //     options.txt 에는 저장하지 않는다(모험 차원 진입 시 원래 키로 즉시 복원).
+  //   · Epic Fight 전투 HUD(BattleModeGui — 하단 스킬 슬롯/스태미나/회피 표시)를 생활 월드에서 매 틱 slideDown.
+  var DODGE_KEY_NAME = 'key.epicfight.dodge'
+  var dodgeMappingCache = null
+  var dodgeSavedKey = ''       // 생활 월드에 들어가기 전 키 이름 (모험 차원 복귀 시 그대로 복원)
+  var dodgeBlocked = false
+  function findKeyMapping(name) {
+    if (dodgeMappingCache) return dodgeMappingCache
+    var opts = null
+    try { opts = mc.options } catch (e0) { opts = null }
+    if (!opts || !opts.keyMappings) return null
+    for (var i = 0; i < opts.keyMappings.length; i++) {
+      var m = opts.keyMappings[i]
+      if (!m) continue
+      var n = ''
+      try { n = String(m.getName()) } catch (e1) { continue }
+      if (n === name) { dodgeMappingCache = m; return m }
+    }
+    return null
+  }
+  function rawKeyName(m) {
+    var cur = ''
+    try { cur = String(m.saveString()) } catch (e0) { cur = '' }
+    if (!cur) { try { cur = String(m.getKey().getName()) } catch (e1) { cur = '' } }
+    var cut = cur.indexOf(':')
+    if (cut >= 0) cur = cur.substring(0, cut)
+    return cur
+  }
+  function inputConst(name) {
+    if (!InputConstants) return null
+    var k = null
+    try { k = InputConstants.getKey(name) } catch (e0) { k = null }
+    if (!k) { try { k = InputConstants.UNKNOWN } catch (e1) { k = null } }
+    return k
+  }
+  function blockDodgeKeyForLiving() {
+    if (dodgeBlocked) return
+    var m = findKeyMapping(DODGE_KEY_NAME)
+    if (!m) return
+    var cur = rawKeyName(m)
+    if (dodgeSavedKey === '') dodgeSavedKey = cur
+    if (cur === 'key.keyboard.unknown') { dodgeBlocked = true; return }
+    var unk = inputConst('key.keyboard.unknown')
+    if (!unk) return
+    try {
+      m.setKey(unk)
+      if (KeyMappingCls) { try { KeyMappingCls.resetMapping() } catch (e2) {} }
+      dodgeBlocked = true
+      console.info(TAG + ' 생활 월드 회피 키 해제: ' + cur + ' → 지정 안 함 (모험 차원에서 복원)')
+    } catch (e3) {
+      if (!errLogged) { errLogged = true; console.error(TAG + ' 회피 키 해제 실패: ' + e3) }
+    }
+  }
+  function restoreDodgeKeyForAdventure() {
+    if (!dodgeBlocked && dodgeSavedKey === '') return
+    dodgeBlocked = false
+    var want = dodgeSavedKey || 'key.keyboard.left.alt'
+    dodgeSavedKey = ''
+    var m = findKeyMapping(DODGE_KEY_NAME)
+    if (!m) return
+    if (rawKeyName(m) === want) return
+    var k = inputConst(want)
+    if (!k) return
+    try {
+      m.setKey(k)
+      if (KeyMappingCls) { try { KeyMappingCls.resetMapping() } catch (e4) {} }
+      console.info(TAG + ' 회피 키 복원: 지정 안 함 → ' + want)
+    } catch (e5) {
+      if (!errLogged) { errLogged = true; console.error(TAG + ' 회피 키 복원 실패: ' + e5) }
+    }
+  }
+  var efBattleHud = null
+  var efBattleHudTried = false
+  function hideEfBattleHudForLiving() {
+    if (!efBattleHudTried) {
+      efBattleHudTried = true
+      try {
+        var RE = Java.loadClass('yesman.epicfight.client.events.engine.RenderEngine')
+        efBattleHud = RE.getInstance().battleModeHUD
+      } catch (e0) { efBattleHud = null }
+    }
+    if (!efBattleHud) return
+    try { efBattleHud.slideDown() } catch (e1) {}
+  }
+
   function onTick() {
     tickN++
     if (tickN % 20 === 0) forceHealthBarOff()
@@ -292,6 +380,9 @@
     if (!isRrpgDim(dim)) {
       // 생활 월드: 전투 모드 강제 off + 토글 불가(켜져도 즉시 꺼짐)
       forceClientMode(false)
+      // 생활 월드 구르기 입력 차단 + 하단 회피/스킬 HUD 숨김
+      blockDodgeKeyForLiving()
+      hideEfBattleHudForLiving()
       if (dim !== lastDim) {
         // 진입 직후 서버 상태도 한 번 맞춘다
         sendMining(p, true)
@@ -301,6 +392,8 @@
       return
     }
     lastDim = dim
+    // 모험 차원: 생활 월드에서 해제했던 회피 키(왼쪽 Alt)를 즉시 복원 — 기존 구르기 그대로 작동
+    restoreDodgeKeyForAdventure()
     var mining = hotbarModeNow()
     // 모험 차원: 자체 ` 토글 상태(전투=핫바 닫힘 / 일반=핫바 열림)에 Epic 모드를 매 틱 직접 맞춘다
     forceClientMode(!mining)

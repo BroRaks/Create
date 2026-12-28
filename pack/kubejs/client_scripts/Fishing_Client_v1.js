@@ -239,8 +239,10 @@
       decayRate: dNum(d, 'decayRate', 0.5),
       timeLimit: dNum(d, 'timeLimit', 30000),
       lo: dNum(d, 'lo', 0.1),
-      span: dNum(d, 'span', 0.8),
-      rodK: dNum(d, 'rodK', 1)
+      span: dNum(d, 'span', 1),
+      rodK: dNum(d, 'rodK', 1),
+      t0: dNum(d, 't0', 0),
+      gain: dNum(d, 'gain', 1)
     }
     mg.params = params
     mg.mods = {
@@ -252,6 +254,7 @@
     }
     mg.introMs = Math.max(0, dNum(d, 'introMs', F.TENSION.introMs))
     var startP = F.clamp01(dNum(d, 'startProgress', F.TENSION.startProgress))
+    // 2026-12-28 — 커서는 제일 왼쪽(cursorStart=0)에서 시작하고 박스도 왼쪽 벽(t0)에서 출발한다
     var cx = F.clamp01(dNum(d, 'cursorStart', F.TENSION.cursorStart))
     var halfEff = F.tensionHalf(params, mg.mods)
     mg.sim = { t: 0, x: cx, v: 0, zone: F.clampZone(F.zoneAt(params, 0), halfEff), progress: startP, inside: false, halfEff: halfEff }
@@ -1571,14 +1574,16 @@
     } catch (e1) {}
   }
 
-  // ── 릴 감는 소리 (2026-12-29 형락님 "미니게임 당기는소리 현실 릴 감는소리로") ──
-  //   · 커스텀 합성 ogg 2종: kubejs:fishing.reel_in (스피닝 릴 라쳇 짤랑·차르륵) · kubejs:fishing.reel_drag (낮고 거친 드랙 클릭)
-  //     → assets/kubejs/sounds/fishing/reel_in.ogg · reel_drag.ogg (sounds.json 등록)
-  //   · 당기기(hold) 중에만, 140ms 쿨다운(매 틱 도배 금지). 진행도(0..1)에 따라 피치·볼륨이 점점 높아진다.
-  //   · 포획 범위 안(inBox): reel_in · vol 0.22 + progress*0.06 (0.22~0.28) · pitch 0.92 + progress*0.38
-  //   · 포획 범위 밖(!inBox): reel_drag · vol 0.20 + progress*0.05 (0.20~0.25) · pitch 0.78 + progress*0.22
+  // ── 릴 감는 소리 (2026-12-28 형락님 "미니게임 당기는소리 현실 릴 감는소리로" → "합성 말고 실제 녹음으로") ──
+  //   · 실제 CC0 녹음 2종(2026-12-28 교체 — 합성음 폐기):
+  //       reel_in.ogg   ← soundza.com/sound/fishing-reel-winding (CC0 · 2.9s WAV 녹음, 0.28~0.75s 0.47s 구간)
+  //       reel_drag.ogg ← soundza.com/sound/fishing-reel (CC0 · 9.0s WAV 녹음, 3.86~4.25s 구간을 피치 -15%·저역 필터로 드랙 저항 느낌)
+  //     → assets/kubejs/sounds/fishing/reel_in.ogg(0.47s · 11,916B · 피크 -3.6dB) · reel_drag.ogg(0.50s · 8,297B · 피크 -4.7dB) (sounds.json 등록)
+  //   · 당기기(hold) 중에만 재생. 클립 길이(≈0.47~0.50s)에 맞춰 쿨다운 440ms — 다음 재생이 앞 클립 꼬리와 자연스럽게 겹쳐 연속 감기처럼 들린다(140ms 도배 금지).
+  //   · 포획 범위 안(inBox): reel_in · vol 0.24 + progress*0.06 (0.24~0.30) · pitch 0.95 + progress*0.25 (0.95~1.20 — 실제 녹음이라 피치 변화는 완만하게)
+  //   · 포획 범위 밖(!inBox): reel_drag · vol 0.22 + progress*0.05 (0.22~0.27) · pitch 0.85 + progress*0.15 (0.85~1.00)
   //   · 미니게임 종료·취소·창 닫힘에서 즉시 중지(hold=false 면 무음, 쿨다운 리셋으로 다음 누름에 바로 재생)
-  var REEL_SOUND_CD_MS = 140
+  var REEL_SOUND_CD_MS = 440
   var REEL_SND_IN = 'kubejs:fishing.reel_in'
   var REEL_SND_DRAG = 'kubejs:fishing.reel_drag'
   var reelSoundAt = 0
@@ -1592,8 +1597,8 @@
     var pr = Number(progress)
     if (!isFinite(pr) || pr < 0) pr = 0
     if (pr > 1) pr = 1
-    var pitch = inBox ? (0.92 + pr * 0.38) : (0.78 + pr * 0.22)
-    var vol = inBox ? (0.22 + pr * 0.06) : (0.20 + pr * 0.05)
+    var pitch = inBox ? (0.95 + pr * 0.25) : (0.85 + pr * 0.15)
+    var vol = inBox ? (0.24 + pr * 0.06) : (0.22 + pr * 0.05)
     var sndId = inBox ? REEL_SND_IN : REEL_SND_DRAG
     var rec = { t: t, progress: pr, inBox: !!inBox, pitch: pitch, volume: vol, sound: sndId, played: false }
     reelSoundCount++

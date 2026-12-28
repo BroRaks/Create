@@ -219,5 +219,48 @@
     console.error(TAG + ' LivingDamageEvent$Pre 등록 실패: ' + eRegD)
   }
 
+  // ── 생활 월드 구르기(회피기) 발동 차단 (2026-12-28 형락님 "생활월드에서 구르기도 작동하고 아래쪽에 구르기 횟수나오는 UI가 있는데 지우고") ──
+  //   · Epic Fight 의 회피기(스킬 슬롯 DODGE — 롤/스텝)는 플레이어 모드와 무관하게 '스킬 발동' 경로로 실행될 수 있다.
+  //     Epic Fight 이벤트 훅 EpicFightEventHooks.Player.CAST_SKILL(SkillCastEvent · CancelableEvent)을 구독해
+  //     생활 월드(RRPG·보스 차원 밖)에서 DODGE 슬롯 스킬 발동을 취소한다.
+  //   · RRPG·보스 차원(kubejs:rrpg · kubejs:rrpg_boss)은 그대로 통과 — 기존 구르기 작동 유지.
+  try {
+    var EFHooks = Java.loadClass('yesman.epicfight.api.event.EpicFightEventHooks$Player')
+    var EFSub = Java.loadClass('yesman.epicfight.api.event.subscription.DefaultEventSubscription')
+    var EFSlots = Java.loadClass('yesman.epicfight.skill.SkillSlots')
+    var dodgeSlotName = String(EFSlots.DODGE)
+    var dodgeSub = new JavaAdapter(EFSub, {
+      fire: function (ev) {
+        try {
+          if (!ev) return
+          var patch = ev.getEntityPatch()
+          var orig = patch ? patch.getOriginal() : null
+          var dim = playerDimId(orig)
+          if (isRrpgDim(dim)) return
+          var sc = ev.getSkillContainer()
+          if (!sc) return
+          var isDodge = false
+          try { var slot = sc.getSlot(); if (slot !== null && String(slot) === dodgeSlotName) isDodge = true } catch (eS) {}
+          if (!isDodge) {
+            try {
+              var sk = sc.getSkill()
+              if (sk !== null) {
+                var cat = sk.getCategory()
+                if (cat !== null && String(cat).toLowerCase().indexOf('dodge') >= 0) isDodge = true
+              }
+            } catch (eC) {}
+          }
+          if (!isDodge) return
+          try { ev.setSkillExecutable(false) } catch (e1) {}
+          try { ev.cancel() } catch (e2) {}
+        } catch (eMain) {}
+      }
+    })
+    EFHooks.CAST_SKILL.registerEvent(dodgeSub, 'raks_living_dodge_block', 0)
+    console.info(TAG + ' 생활 월드 회피기(구르기) 차단 훅 등록 완료 (CAST_SKILL · DODGE)')
+  } catch (eDodgeHook) {
+    console.error(TAG + ' 회피기 차단 훅 등록 실패: ' + eDodgeHook)
+  }
+
   console.info(TAG + ' 로드 완료 — 생활 월드 Epic Fight Mining 고정 · RRPG ` 토글 연동 (일반= Mining / 전투= Battle) · 비전투 모드 공격 차단')
 })()
