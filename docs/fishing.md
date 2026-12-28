@@ -211,7 +211,7 @@
 - **낚싯대 10종 등록** (`RaksRodItems`): `ROD_ASTRAL` · `ROD_CRIMSON` · `ROD_GLACIAL` · `ROD_ECLIPSE` · `ROD_CELESTIAL` 추가(+크리에이티브 탭). `RaksFishingRodItem.rodLevelOf` = `fish_rod_lv` 태그 우선 else 아이템 자체 레벨(1~10).
 - **1인칭 낚싯줄 시작점 = 실제 모델 팁**: `FishingRodTipPos.TIP_PX` 10종×2(기본/캐스팅), `firstPersonViewTip` 순수 계산(단위 테스트용). `FishingHookRendererMixin` 파라미터명 정정: `getPlayerHandPos(Player, float swingSin, float partialTicks)`(2번째 float 은 `Mth.sin(sqrt(attackAnim)π)` 휘두름 값, 3번째가 partialTicks) — partialTicks 전달.
 - **낚싯줄 렌더 수정**: `RenderType.lineStrip()` 공유 버퍼는 여러 찌의 줄을 한 폴리라인으로 이어 붙여 내 줄이 다른 플레이어의 찌와 V자로 이어지던 버그 → **`RenderType.lines()` 독립 선분 32정점**(분절마다 2정점). y 식은 바닐라 `dy·(f²+f)·0.5+0.25` 로 바로잡음(기존 `(dy·f·f+f)·0.5` 이식 오류로 손 끝이 팁에 닿지 않던 문제).
-- **찌·바늘·줄**: 찌는 카메라 빌보드 0.5배, **아랫변을 정확히 훅 좌표(수면 local y=0)** 에 맞춤, 바늘은 −0.30블록(0.25배). 형광 전자찌(`bobber_led`)는 **`LightTexture.FULL_BRIGHT` + 가산 발광 글로우 쿼드(`RenderType.eyes(bobber_led_glow.png)`, 2장, 맥동)** 로 낮/밤 모두 불빛. 내 찌만 장착 파츠, 다른 플레이어 찌는 기본 외형(`bobber_basic`·`hook_iron`·`line_nylon`) + 3인칭 손 위치.
+- **찌·바늘·줄**: 찌는 카메라 빌보드 0.5배, **아랫변을 정확히 훅 좌표(수면 local y=0)** 에 맞춤, 바늘은 −0.30블록(0.25배). 형광 전자찌(`bobber_led`)는 **`LightTexture.FULL_BRIGHT` + 가산 발광 글로우 쿼드(`RenderType.eyes(bobber_led_glow.png)`, 2장, 맥동)** 로 낮/밤 모두 불빛. 내 찌는 내 장착 파츠, 다른 플레이어 찌는 서버가 동기화한 그 플레이어의 장착 파츠(`fishing:player_parts` → `FishingRodTipPos.PLAYER_PARTS`, 동기화 전에는 기본 외형 `bobber_basic`·`hook_iron`·`line_nylon` 폴백) + 3인칭 손 위치.
 - **입질·포획 파티클 위치**: `playBiteHint` · `finishSuccess` 파티클을 플레이어가 아니라 **찌 위치(`s.hookPos` = hook.getX/Y/Z, 폴백 blockPos+0.5,+0.25,+0.5)** 에서 터뜨림(수면의 찌에서 물고기가 무는 것이 보이게).
 - jar: `python3 mods-src/raks_mobs/build.py` → `pack/mods/raks_mobs-1.0.0.jar` 교체(클래스 63 · 리소스 327, 신규 텍스처 `assets/raks_mobs/textures/entity/bobber_led_glow.png`).
 
@@ -270,3 +270,17 @@
 
 ### fish_swordfish 지느러미 복원 (6f8bf56 회귀)
 - `6f8bf56` 의 `fix_swordfish()` 가 `min(size) <= 0.05` 인 0.02px 두께 판 큐브 **23개**(body 8 · tail 15 — 주둥이·등·가슴·배 지느러미·꼬리 갈라짐)를 삭제해 몸통 21큐브만 남았었다. `6f8bf56~1` 원본 44큐브를 그대로 복원(음수 uv_size 21면 정규화)하고, 텍스처의 alpha=0 을 샘플하던 면 12개를 같은 색 계열의 전부 불투명 영역으로 재매핑 → **44큐브 · 172면 · 100% 불투명 텍셀**. bbox 다시 minY 0 · Lz 58.826 · Ly 23.413(SIZE 표와 일치).
+
+---
+
+## 9) 2026-12-29 (1.5.70 포함) — 타 플레이어 낚시 파츠(찌·줄·바늘·LED) 외형 동기화
+
+- **원인**: `FishingHookKitRenderer.render` 가 `local ? localBobber/localLine/localHook : "bobber_basic" · "hook_iron" · "line_nylon"` 로 다른 플레이어의 찌·줄·바늘을 항상 기본 외형으로 고정했다 → 파츠를 바꿔도 본인 화면에만 보였다.
+- **raks_mobs (`FishingRodTipPos` + `FishingHookKitRenderer`)**:
+  - `FishingRodTipPos.PLAYER_PARTS`(`ConcurrentHashMap<String,String[]>`) `uuid → { bobber, line, hook }` + 공개 API `setPlayerParts(uuid, bobber, line, hook)` · `removePlayerParts(uuid)` · `clearPlayerParts()` · `playerPartsOrNull(uuid)`. 값이 비거나 접두사가 틀리면 각각 기본 파츠로 채운다.
+  - 렌더러: 소유자가 내가 아니면 `PLAYER_PARTS` 에서 찌·줄·바늘을 읽어 **줄 색(`lineColor`)·바늘 스프라이트·찌 빌보드·LED 발광(`FULL_BRIGHT` + `bobber_led_glow` 글로우 쿼드)** 까지 내 찌와 똑같이 그린다. 동기화 값이 없을 때만 기본 외형 폴백. 줄 이름도 5종 화이트리스트(`line_nylon`·`line_mono`·`line_pe`·`line_fluoro`·`line_titanium`)로 정규화.
+- **KubeJS (`Fishing_Server_v1.js` + `Fishing_Client_v1.js`, 채널 `fishing:player_parts` 서버→클라)**:
+  - 서버: 장착 파츠 `{ uuid, bobber, line, hook }` 를 `PlayerEvents.loggedIn`(접속 — 본인 브로드캐스트 + 온라인 전체 스냅샷을 접속자에게) · `partEquip`(파츠 장착/교체 성공) · `fishing:rod_request`(낚시 UI 열기) · `hookWatchTick` 첫 관측(캐스팅으로 찌가 새로 생긴 순간)에 온라인 전체(본인 포함)에게 브로드캐스트한다. `PlayerEvents.loggedOut` 은 `{ uuid, remove: 1 }` 로 항목을 지운다.
+  - 클라: `NetworkEvents.dataReceived('fishing:player_parts')` → `FishingRodTipPos.setPlayerParts(...)` / `remove:1` → `removePlayerParts(uuid)`. 자기 uuid 패킷이면 `setLocalParts(bobber, hook, line)` 도 호출(접속 직후 낚시 UI 를 열지 않아도 내 찌·줄·바늘이 장착 외형). `ClientEvents.loggedOut` 에서 `clearPlayerParts()` + 로컬 파츠 기본값 복귀.
+- **검증**: `audit_qa/run_all.py` **9/9 ALL PASS**(channels 0 real) · Rhino 하네스 `fishparts_sync_work/qa/test_parts_sync.js` **97 체크 / 0 실패**(접속·장착·UI 요청·캐스팅·퇴장 브로드캐스트 + 클라 수신 → setPlayerParts/removePlayerParts/setLocalParts/clearPlayerParts 종단) · `PlayerPartsTest`(Java 실클래스) **35 체크 / 0 실패** · `raks_mobs-1.0.0.jar` 재빌드(클래스 68 · 리소스 327 · 4,251,067B — 내용이 바뀐 클래스는 `FishingRodTipPos`·`FishingRodTipPos$1`·`FishingHookKitRenderer` 3개뿐).
+- **실서버 미검증**: 다른 플레이어가 던진 찌의 찌·줄·바늘·LED 가 실제 화면에서 상대 장착 파츠로 보이는지(멀티 2인 인게임 확인 필요).

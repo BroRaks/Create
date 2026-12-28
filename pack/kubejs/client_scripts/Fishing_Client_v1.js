@@ -50,6 +50,7 @@
   var CH_ROD_ENHANCE = 'fishing:rod_enhance'
   var CH_PART_BUY = 'fishing:part_buy'
   var CH_PART_EQUIP = 'fishing:part_equip'
+  var CH_PLAYER_PARTS = 'fishing:player_parts'
   var CH_RESYNC = 'fishing:minigame_resync'
 
   var errOnce = {}
@@ -673,6 +674,7 @@
         mouseHoldBtn[1] = false
         spaceHoldDown = false
         jumpLatchOn = false
+        clearSyncedPlayerParts()
       })
     }
   } catch (eOut) {}
@@ -1767,6 +1769,52 @@
       var JTip = Java.loadClass('com.raks.mobs.client.fish.FishingRodTipPos')
       if (JTip) JTip.setLocalParts(String(rodUi.partsEquip.bobber || ''), String(rodUi.partsEquip.hook || ''), String(rodUi.partsEquip.line || ''))
     } catch (eTip) {}
+  }
+
+  // ── 다른 플레이어 낚시 파츠 외형 동기화 (2026-12-29) ────────────────
+  //   서버 fishing:player_parts { uuid, bobber, line, hook } (퇴장은 remove:1) →
+  //   raks_mobs FishingRodTipPos.setPlayerParts(uuid, bobber, line, hook) → FishingHookKitRenderer 가 타 플레이어의 찌·줄·바늘·LED 를 그린다.
+  var JTipCls = null
+  var JTipTried = false
+  function fishingTipClass() {
+    if (JTipTried) return JTipCls
+    JTipTried = true
+    try { JTipCls = Java.loadClass('com.raks.mobs.client.fish.FishingRodTipPos') } catch (eJC) { JTipCls = null }
+    return JTipCls
+  }
+  function selfUuid() {
+    try { if (mc.player) return String(mc.player.getStringUUID()) } catch (eSU1) {}
+    try { if (mc.player && mc.player.uuid) return String(mc.player.uuid) } catch (eSU2) {}
+    return ''
+  }
+  function onPlayerPartsPacket(event) {
+    var d = eventData(event)
+    if (!d) return
+    var uuid = dStr(d, 'uuid', '')
+    if (!uuid) return
+    var JTip = fishingTipClass()
+    if (!JTip) return
+    if (dNum(d, 'remove', 0) > 0) {
+      try { JTip.removePlayerParts(uuid) } catch (ePR) {}
+      return
+    }
+    var bobber = dStr(d, 'bobber', '')
+    var line = dStr(d, 'line', '')
+    var hook = dStr(d, 'hook', '')
+    try { JTip.setPlayerParts(uuid, bobber, line, hook) } catch (ePS) {}
+    // 내 파츠도 서버 권위 값으로 맞춘다 — 접속 직후 낚시 UI 를 열지 않아도 내 찌·줄·바늘이 장착 외형으로 보인다
+    if (uuid === selfUuid()) {
+      try { JTip.setLocalParts(bobber, hook, line) } catch (ePL) {}
+    }
+  }
+  function clearSyncedPlayerParts() {
+    try {
+      var JTip = fishingTipClass()
+      if (JTip) {
+        JTip.clearPlayerParts()
+        JTip.setLocalParts('bobber_basic', 'hook_iron', 'line_nylon')
+      }
+    } catch (eCP) {}
   }
 
   function sendSellRequest() {
@@ -3077,6 +3125,9 @@
     })
     NetworkEvents.dataReceived('fishing:rod_state', function (event) {
       safe('pkt_rod_state', function () { onRodStatePacket(event) })
+    })
+    NetworkEvents.dataReceived(CH_PLAYER_PARTS, function (event) {
+      safe('pkt_player_parts', function () { onPlayerPartsPacket(event) })
     })
     NetworkEvents.dataReceived('fishing:shop_open', function (event) {
       safe('pkt_shop_open', function () {

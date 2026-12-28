@@ -64,6 +64,7 @@
   var CH_ROD_ENHANCE = 'fishing:rod_enhance'  // 2026-12-28 — 낚싯대 강화(Lv.1~10 · 원(돈)만 · 성공/유지)
   var CH_PART_BUY = 'fishing:part_buy'        // 2026-12-28 — 파츠 구매(찌·릴·낚싯줄·바늘 20종)
   var CH_PART_EQUIP = 'fishing:part_equip'    // 2026-12-28 — 파츠 장착
+  var CH_PLAYER_PARTS = 'fishing:player_parts'  // 2026-12-29 — 다른 플레이어 찌·줄·바늘 외형 동기화(서버→전체 클라 · { uuid, bobber, line, hook } · 퇴장은 remove:1)
   var CH_RESYNC = 'fishing:minigame_resync'   // 2026-12-28 — 클라 타임아웃 시 상태/결과 재요청
 
   var REC_KEY = 'fishing_records_v1'
@@ -1172,6 +1173,64 @@
     return out.join(';')
   }
 
+  // ── 타 플레이어 낚시 파츠 외형 동기화 (2026-12-29) ─────────────────
+  //   서버가 플레이어의 장착 파츠 { uuid, bobber, line, hook } 를 접속 · 파츠 장착/교체 · 캐스팅(찌 투척) 시
+  //   온라인 전체에게 보낸다 → 각 클라가 raks_mobs FishingRodTipPos.setPlayerParts(uuid, bobber, line, hook) 로 저장 →
+  //   FishingHookKitRenderer 가 다른 플레이어의 찌·줄 색·바늘·LED 발광을 그 플레이어의 장착 외형 그대로 그린다.
+  function playerPartsPayload(p) {
+    var eq = loadParts(p).equip
+    return {
+      uuid: uuidOf(p),
+      bobber: String(eq.bobber || F.DEFAULT_PART_EQUIP.bobber),
+      line: String(eq.line || F.DEFAULT_PART_EQUIP.line),
+      hook: String(eq.hook || F.DEFAULT_PART_EQUIP.hook)
+    }
+  }
+  function sendPlayerParts(target, payload) {
+    if (!target || typeof target.sendData !== 'function' || !payload) return false
+    try { target.sendData(CH_PLAYER_PARTS, payload); return true } catch (e1) { return false }
+  }
+  /** 이 플레이어의 장착 파츠를 온라인 전체(본인 포함)에게 브로드캐스트. */
+  function broadcastPlayerParts(server, p) {
+    if (!p) return 0
+    var srv = server || serverOf(p)
+    if (!srv) return 0
+    var payload = playerPartsPayload(p)
+    if (!payload.uuid) return 0
+    var all = onlinePlayers(srv)
+    var sent = 0
+    for (var i = 0; i < all.length; i++) {
+      if (sendPlayerParts(all[i], payload)) sent++
+    }
+    return sent
+  }
+  /** 새로 접속한 플레이어에게 현재 온라인 모두의 장착 파츠를 보낸다(접속 순서와 무관하게 동기화). */
+  function sendAllPlayerPartsTo(server, target) {
+    if (!target) return 0
+    var srv = server || serverOf(target)
+    if (!srv) return 0
+    var all = onlinePlayers(srv)
+    var sent = 0
+    for (var i = 0; i < all.length; i++) {
+      var q = all[i]
+      if (!q) continue
+      var payload = playerPartsPayload(q)
+      if (!payload.uuid) continue
+      if (sendPlayerParts(target, payload)) sent++
+    }
+    return sent
+  }
+  /** 퇴장 플레이어의 동기화 항목 제거 — 클라 PLAYER_PARTS 맵에 남지 않게. */
+  function broadcastPlayerPartsRemove(server, uuid) {
+    if (!server || !uuid) return 0
+    var all = onlinePlayers(server)
+    var sent = 0
+    for (var i = 0; i < all.length; i++) {
+      if (sendPlayerParts(all[i], { uuid: uuid, remove: 1 })) sent++
+    }
+    return sent
+  }
+
   // ══════════════════════════════════════════════════════════════
   // 6) 소리 · 파티클 연출
   // ══════════════════════════════════════════════════════════════
@@ -1945,7 +2004,11 @@
       }
       aliveKeys[key] = true
       var st = hookSeen[key]
-      if (!st) { st = hookSeen[key] = { notified: false, bad: false, badSince: 0, water: '', biome: '', hooked: false, biteConsumed: false, baitBase: '', biteAt: 0 } }
+      if (!st) {
+        st = hookSeen[key] = { notified: false, bad: false, badSince: 0, water: '', biome: '', hooked: false, biteConsumed: false, baitBase: '', biteAt: 0 }
+        // 2026-12-29 — 캐스팅(찌 투척) 순간 내 장착 파츠를 전체에 동기화(늦게 접속·놓친 패킷 보완)
+        try { broadcastPlayerParts(server, p) } catch (eCast) {}
+      }
       var inWater = false
       try { inWater = !!hook.isInWater() } catch (e2) {}
       if (!inWater) continue
@@ -2211,9 +2274,21 @@
         // 도감을 이미 다 채웠는데 완성 보상 기록이 없으면 지금이라도 준다
         var rec = loadRecords(p)
         if (discoveredCount(rec) >= F.FISH.length && !isCompleted(p)) completeCodex(serverOf(p), p)
+        // 2026-12-29 — 내 장착 파츠를 전체에 알리고, 온라인 모두의 파츠를 나에게도 보낸다(타 플레이어 찌·줄·바늘 외형 동기화)
+        try { broadcastPlayerParts(serverOf(p), p) } catch (ePP0) {}
+        try { sendAllPlayerPartsTo(serverOf(p), p) } catch (ePP1) {}
       })
     })
   } catch (eLogin) { logOnce('login_reg', eLogin) }
+  try {
+    PlayerEvents.loggedOut(function (event) {
+      safe('logout_parts', function () {
+        var p = event.player
+        if (!p) return
+        broadcastPlayerPartsRemove(serverOf(p), uuidOf(p))
+      })
+    })
+  } catch (eLogout) { logOnce('logout_reg', eLogout) }
 
   // ══════════════════════════════════════════════════════════════
   // 9) OP 낚시대회 (30분 · 무게/크기 · 즉시 마감 · 1~3등 보상)
@@ -3169,6 +3244,8 @@
     playSound(p, 'minecraft:entity.experience_orb.pickup', 0.20, 1.15)
     var msg = F.KIND_LABEL[part.kind] + ' ' + part.name + ' 장착 완료!'
     try { p.tell(Text.of('§a[낚시] §f' + msg)) } catch (e1) {}
+    // 2026-12-29 — 파츠 교체를 전체에 알린다(다른 플레이어 화면의 내 찌·줄·바늘 즉시 갱신)
+    try { broadcastPlayerParts(serverOf(p), p) } catch (ePB) {}
     sendRodState(p, msg, 'ok')
     return 1
   }
@@ -3178,6 +3255,8 @@
         var p = event.player
         if (!p) return
         sendRodState(p, '', '')
+        // 2026-12-29 — 낚시 UI 열 때도 내 장착 파츠를 전체에 재동기화(접속 직후 브로드캐스트를 놓친 경우 보완)
+        try { broadcastPlayerParts(serverOf(p), p) } catch (ePB2) {}
       })
     })
     NetworkEvents.dataReceived(CH_ROD_EQUIP, function (event) {

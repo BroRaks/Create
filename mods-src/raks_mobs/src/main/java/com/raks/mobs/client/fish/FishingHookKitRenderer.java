@@ -20,7 +20,8 @@ import net.minecraft.world.phys.Vec3;
  * 🎣 낚싯대 커스텀 키트 인월드 렌더러 (2026-12-28) — EntityType.FISHING_BOBBER 에 등록해 바닐라 찌 렌더를 대체한다.
  *
  *   · 찌: 파츠 아이콘(32×32)을 카메라 빌보드(0.5배)로 — 내 찌는 장착 찌(fishing_parts_v2 equip.bobber),
- *         다른 플레이어의 찌는 기본 외형(bobber_basic). 입질(DATA_BITING) 중에는 살짝 흔들림.
+ *         다른 플레이어의 찌는 서버가 동기화한 그 플레이어의 장착 찌(FishingRodTipPos.PLAYER_PARTS).
+ *         동기화 값이 아직 없을 때만 기본 외형(bobber_basic)으로 폴백. 입질(DATA_BITING) 중에는 살짝 흔들림.
  *         ★ 찌 스프라이트의 아랫변이 정확히 FishingHook 엔티티 좌표(수면, local y=0)에 닿도록 그린다 — 바닐라처럼 중심을
  *           수면에 두면 찌가 반쯤 물에 잠겨 보이고 물고기 입질 지점(훅 좌표)과 시각 위치가 어긋났다(2026-12-28 형락님 제보).
  *   · 바늘: 찌 아래 0.30블록에 hook_*.png 스프라이트(0.25배).
@@ -36,6 +37,7 @@ import net.minecraft.world.phys.Vec3;
 public class FishingHookKitRenderer extends EntityRenderer<FishingHook> {
     private static final String[] BOBBERS = { "bobber_basic", "bobber_hole", "bobber_bar", "bobber_led", "bobber_carbon" };
     private static final String[] HOOKS = { "hook_iron", "hook_barbed", "hook_double", "hook_carbon", "hook_titanium" };
+    private static final String[] LINES = { "line_nylon", "line_mono", "line_pe", "line_fluoro", "line_titanium" };
     /** 줄 16분절 — 각 분절을 LINES(2정점)로 따로 그린다(RenderType.lines = VertexFormat.Mode.LINES). */
     private static final int SEGMENTS = 16;
 
@@ -66,10 +68,22 @@ public class FishingHookKitRenderer extends EntityRenderer<FishingHook> {
         if (owner == null) return;
         Minecraft mc = Minecraft.getInstance();
         boolean local = mc != null && owner == mc.player;
-        // 소유자별 처리 — 내 찌에만 내 장착 파츠(찌·바늘·줄)를 쓴다. 다른 플레이어의 찌는 항상 기본 외형 + 기본 줄 색.
-        String bobber = local ? normalized(FishingRodTipPos.localBobber, BOBBERS, "bobber_basic") : "bobber_basic";
-        String hookName = local ? normalized(FishingRodTipPos.localHook, HOOKS, "hook_iron") : "hook_iron";
-        String lineName = local ? FishingRodTipPos.localLine : "line_nylon";
+        // 소유자별 처리 — 내 찌는 내 장착 파츠(찌·바늘·줄), 다른 플레이어의 찌는 서버가 동기화한 그 플레이어의 장착 파츠.
+        //   (2026-12-29 — 예전에는 타 플레이어가 항상 기본 외형 고정이라 파츠를 바꿔도 본인에게만 보였다.)
+        //   동기화 값이 아직 없을 때만 기본 외형(bobber_basic · hook_iron · line_nylon)으로 폴백한다.
+        String[] other = null;
+        if (!local) {
+            try { other = FishingRodTipPos.playerPartsOrNull(String.valueOf(owner.getUUID())); } catch (Throwable ignored) {}
+        }
+        String bobber = local
+                ? normalized(FishingRodTipPos.localBobber, BOBBERS, "bobber_basic")
+                : normalized(other != null && other.length > 0 ? other[0] : null, BOBBERS, "bobber_basic");
+        String hookName = local
+                ? normalized(FishingRodTipPos.localHook, HOOKS, "hook_iron")
+                : normalized(other != null && other.length > 2 ? other[2] : null, HOOKS, "hook_iron");
+        String lineName = local
+                ? normalized(FishingRodTipPos.localLine, LINES, "line_nylon")
+                : normalized(other != null && other.length > 1 ? other[1] : null, LINES, "line_nylon");
         boolean led = "bobber_led".equals(bobber);
         try {
             // ── ① 낚싯줄 — 독립 선분(LINES) 16개. 버퍼를 다른 찌와 공유해도 선분끼리 절대 이어지지 않는다 ──

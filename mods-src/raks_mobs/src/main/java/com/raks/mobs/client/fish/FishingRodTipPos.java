@@ -111,6 +111,44 @@ public final class FishingRodTipPos {
     }
 
     // ════════════════════════════════════════════════════════════════
+    //  다른 플레이어의 장착 파츠 (2026-12-29 — 멀티플레이 외형 동기화)
+    // ════════════════════════════════════════════════════════════════
+    /**
+     * 다른 플레이어 uuid → { bobber, line, hook }.
+     * KubeJS Fishing_Client_v1.js 가 서버 `fishing:player_parts { uuid, bobber, line, hook }` 를 받을 때마다
+     * setPlayerParts 로 갱신하고, 퇴장(remove:1)·접속 종료에서는 지운다.
+     * FishingHookKitRenderer 는 소유자가 내가 아니면 여기서 그 플레이어의 찌·줄·바늘·LED 를 그대로 그린다.
+     */
+    public static final java.util.concurrent.ConcurrentHashMap<String, String[]> PLAYER_PARTS =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** 다른 플레이어의 장착 파츠 저장 — null/빈 값/틀린 접두사는 각각 기본 파츠로 채운다. */
+    public static void setPlayerParts(String uuid, String bobber, String line, String hook) {
+        if (uuid == null || uuid.isEmpty()) return;
+        String b = (bobber != null && bobber.startsWith("bobber_")) ? bobber : "bobber_basic";
+        String l = (line != null && line.startsWith("line_")) ? line : "line_nylon";
+        String h = (hook != null && hook.startsWith("hook_")) ? hook : "hook_iron";
+        PLAYER_PARTS.put(uuid, new String[] { b, l, h });
+    }
+
+    /** 플레이어 한 명의 동기화 파츠 제거(퇴장). */
+    public static void removePlayerParts(String uuid) {
+        if (uuid == null) return;
+        PLAYER_PARTS.remove(uuid);
+    }
+
+    /** 동기화된 다른 플레이어 파츠 전체 초기화(접속 종료·서버 전환). */
+    public static void clearPlayerParts() {
+        PLAYER_PARTS.clear();
+    }
+
+    /** 다른 플레이어 uuid 의 { bobber, line, hook } — 동기화 값이 없으면 null(렌더러가 기본 외형으로 폴백). */
+    public static String[] playerPartsOrNull(String uuid) {
+        if (uuid == null) return null;
+        return PLAYER_PARTS.get(uuid);
+    }
+
+    // ════════════════════════════════════════════════════════════════
     //  렌더 포즈 캡처 (ItemRendererMixin → captureRenderPose)
     // ════════════════════════════════════════════════════════════════
     /** [playerId] → { x, y, z, nanoTime, kind(1=뷰 공간 · 3=카메라 기준 월드) } */
