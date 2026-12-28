@@ -295,7 +295,7 @@ modelPart_right_pants_leg:true
 modelPart_hat:true
 key_keybinds.combat_roll.roll:key.keyboard.left.alt
 key_key.armourers_workshop.open-wardrobe:key.keyboard.unknown
-key_key.armourers_workshop.undo:key.keyboard.unknown
+key_key.armourers_workshop.undo:key.keyboard.z:SHIFT
 key_key.epicfight.show_tooltip:key.keyboard.unknown
 key_key.epicfight.skill_gui:key.keyboard.unknown
 key_key.epicfight.config:key.keyboard.unknown
@@ -322,3 +322,4 @@ key_key.sword_soaring.sword_skill:key.keyboard.unknown
 key_key.sword_soaring.sword_back:key.keyboard.unknown
 key_fdlib.key.end_cutscene:key.keyboard.unknown
 key_key.healthbars.toggle_health_bars:key.keyboard.unknown
+key_key.block_factorys_bosses.dodge_roll:key.keyboard.unknown

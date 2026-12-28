@@ -1,5 +1,6 @@
 // kubejs/client_scripts/CombatAddonKeys_Client_v1.js
 // v1 (2026-12-25) — 새 전투 애드온(Epic Fight · Invincible Lib · Sword Soaring · FDLib) 키바인드 '지정 안 함'
+// v2 (2026-12-28) — Block Factory's Bosses Dodge Roll 해제 추가 (key.block_factorys_bosses.dodge_roll · 기본 Z)
 //   · 예외: key.epicfight.dodge = 왼쪽 Alt — 형락님 "Epic Fight 회피기 Alt 키로 지정해두고"
 //   · K 키 스킬창은 Epic Fight 스킬창이 아니라 자체 스킬창이다 (2026-12-26 정정).
 //     Epic skill_gui 는 '지정 안 함'으로 되돌리고, K 입력은 SkillTab_Client_v1.js 가 직접 본다.
@@ -18,6 +19,8 @@
 //       Sword Soaring 21.14.2.5   net.p1nero.ss.client.keymapping.SwordSoaringKeyMappings — 5개
 //         (take_off=Space · switch_mode=Tab · acceleration=Space · sword_skill=Ctrl+우클릭 · sword_back=마우스5)
 //       FDLib 1.0.9  com.finderfeed.fdlib.init.FDClientModEvents — fdlib.key.end_cutscene=J
+//       Block Factory's Bosses 2.1.2  net.unusual.block_factorys_bosses.init.BossesRiseKeyMappings — 1개
+//         (key.block_factorys_bosses.dodge_roll = Z · jar 안의 유일한 키매핑. LangProvider·LangGen 은 이름만 참조)
 //       Weapons of Miracles 2.0.178 — 자체 키매핑 없음(EFEpicfightKeyMappings 는 빈 클래스)
 //   · 유저가 게임 설정에서 이 키를 모드 기본값이 아닌 다른 키로 바꿔 두었으면 그대로 둔다.
 //   · 같은 기본 키를 쓰는 다른 키매핑(예: G 를 쓰는 다른 모드, R 을 쓰는 다른 모드, Z 등)은 건드리지 않는다 — 이름을 정확히 본다.
@@ -63,7 +66,9 @@
     { name: 'key.sword_soaring.sword_skill', defaultKey: 'key.mouse.right' },
     { name: 'key.sword_soaring.sword_back', defaultKey: 'key.mouse.5' },
     // FDLib
-    { name: 'fdlib.key.end_cutscene', defaultKey: 'key.keyboard.j' }
+    { name: 'fdlib.key.end_cutscene', defaultKey: 'key.keyboard.j' },
+    // Block Factory's Bosses — Dodge Roll (기본 Z · WI-Zoom Z 와 겹침 · 2026-12-28 형락님 제보)
+    { name: 'key.block_factorys_bosses.dodge_roll', defaultKey: 'key.keyboard.z' }
   ]
   // Epic Fight 자체 전환 키는 현재 키가 무엇이든 무조건 해제한다 (2026-12-25).
   // 유저가 ` 등으로 지정해 두면 모드 키만으로 Epic 모드가 바뀌어 자체 ` 토글과 꼬이고,
