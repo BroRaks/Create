@@ -1,0 +1,6 @@
+{
+  "type": "neoforge:add_features",
+  "biomes": "#kubejs:isolation_empty",
+  "features": "luminous_beasts:phoenix_nest_rare",
+  "step": "surface_structures"
+}

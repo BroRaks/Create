@@ -1,0 +1,5 @@
+{
+  "type": "minecraft:chest",
+  "pools": [],
+  "random_sequence": "block_factorys_bosses:spawners/underworld_arena/ancient_trial_key"
+}

@@ -260,5 +260,190 @@
       "MOB_SUMMONED"
     ],
     "result": "deny"
+  },
+  {
+    "mod": [
+      "legendary_monsters"
+    ],
+    "dimension": [
+      "minecraft:overworld",
+      "minecraft:the_nether",
+      "minecraft:the_end"
+    ],
+    "spawntype": [
+      "NATURAL",
+      "CHUNK_GENERATION",
+      "STRUCTURE",
+      "PATROL",
+      "MOB_SUMMONED"
+    ],
+    "result": "deny"
+  },
+  {
+    "when": "finalize",
+    "mod": [
+      "legendary_monsters"
+    ],
+    "dimension": [
+      "minecraft:overworld",
+      "minecraft:the_nether",
+      "minecraft:the_end"
+    ],
+    "spawntype": [
+      "NATURAL",
+      "CHUNK_GENERATION",
+      "STRUCTURE",
+      "PATROL",
+      "MOB_SUMMONED"
+    ],
+    "result": "deny"
+  },
+  {
+    "mod": [
+      "block_factorys_bosses"
+    ],
+    "dimension": [
+      "minecraft:overworld",
+      "minecraft:the_nether",
+      "minecraft:the_end"
+    ],
+    "spawntype": [
+      "NATURAL",
+      "CHUNK_GENERATION",
+      "STRUCTURE",
+      "PATROL",
+      "MOB_SUMMONED"
+    ],
+    "result": "deny"
+  },
+  {
+    "when": "finalize",
+    "mod": [
+      "block_factorys_bosses"
+    ],
+    "dimension": [
+      "minecraft:overworld",
+      "minecraft:the_nether",
+      "minecraft:the_end"
+    ],
+    "spawntype": [
+      "NATURAL",
+      "CHUNK_GENERATION",
+      "STRUCTURE",
+      "PATROL",
+      "MOB_SUMMONED"
+    ],
+    "result": "deny"
+  },
+  {
+    "mod": [
+      "luminous_beasts"
+    ],
+    "dimension": [
+      "minecraft:overworld",
+      "minecraft:the_nether",
+      "minecraft:the_end"
+    ],
+    "spawntype": [
+      "NATURAL",
+      "CHUNK_GENERATION",
+      "STRUCTURE",
+      "PATROL",
+      "MOB_SUMMONED"
+    ],
+    "result": "deny"
+  },
+  {
+    "when": "finalize",
+    "mod": [
+      "luminous_beasts"
+    ],
+    "dimension": [
+      "minecraft:overworld",
+      "minecraft:the_nether",
+      "minecraft:the_end"
+    ],
+    "spawntype": [
+      "NATURAL",
+      "CHUNK_GENERATION",
+      "STRUCTURE",
+      "PATROL",
+      "MOB_SUMMONED"
+    ],
+    "result": "deny"
+  },
+  {
+    "mod": [
+      "fdbosses"
+    ],
+    "dimension": [
+      "minecraft:overworld",
+      "minecraft:the_nether",
+      "minecraft:the_end"
+    ],
+    "spawntype": [
+      "NATURAL",
+      "CHUNK_GENERATION",
+      "STRUCTURE",
+      "PATROL",
+      "MOB_SUMMONED"
+    ],
+    "result": "deny"
+  },
+  {
+    "when": "finalize",
+    "mod": [
+      "fdbosses"
+    ],
+    "dimension": [
+      "minecraft:overworld",
+      "minecraft:the_nether",
+      "minecraft:the_end"
+    ],
+    "spawntype": [
+      "NATURAL",
+      "CHUNK_GENERATION",
+      "STRUCTURE",
+      "PATROL",
+      "MOB_SUMMONED"
+    ],
+    "result": "deny"
+  },
+  {
+    "mod": [
+      "aquamirae"
+    ],
+    "dimension": [
+      "minecraft:overworld",
+      "minecraft:the_nether",
+      "minecraft:the_end"
+    ],
+    "spawntype": [
+      "NATURAL",
+      "CHUNK_GENERATION",
+      "STRUCTURE",
+      "PATROL",
+      "MOB_SUMMONED"
+    ],
+    "result": "deny"
+  },
+  {
+    "when": "finalize",
+    "mod": [
+      "aquamirae"
+    ],
+    "dimension": [
+      "minecraft:overworld",
+      "minecraft:the_nether",
+      "minecraft:the_end"
+    ],
+    "spawntype": [
+      "NATURAL",
+      "CHUNK_GENERATION",
+      "STRUCTURE",
+      "PATROL",
+      "MOB_SUMMONED"
+    ],
+    "result": "deny"
   }
 ]

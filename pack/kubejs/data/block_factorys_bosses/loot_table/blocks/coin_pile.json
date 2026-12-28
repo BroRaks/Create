@@ -1,0 +1,5 @@
+{
+  "type": "minecraft:block",
+  "pools": [],
+  "random_sequence": "block_factorys_bosses:blocks/coin_pile"
+}

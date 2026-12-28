@@ -1,0 +1,5 @@
+{
+  "type": "minecraft:entity",
+  "pools": [],
+  "random_sequence": "block_factorys_bosses:entities/dragon_guard_sword"
+}

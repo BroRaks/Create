@@ -116,22 +116,49 @@
   //   · 추가 차단: IronsSpellbooksRecipeBlock · MowzieRecipeBlock(조합법) · IronsSpellbooksDropBlock · MowzieDropBlock(전 차원 드롭·ItemEntity) ·
   //     IronsSpellbooksTradeBlock(떠돌이 상인 거래) · IronsSpellbooksJeiHide · MowzieJeiHide(JEI) · loot_table 120+26 pools [] ·
   //     global loot modifier 19개 조건 거짓 덮어쓰기 · pack/config/irons_spellbooks-server.toml.
+  //
+  // 2026-12-28 (2차 · 같은 날 추가 지시): 보스 모드 5종을 한 세트로 추가 — 형락님 "Legendary Monsters / Block Factory's Bosses / Luminous Beasts
+  //   / 이거도 넣고 차단잘해" + "Qliphoth Awakening / Aquamirae 넣고 잘막아줘".
+  //   cataclysm · wom · hybrid_aquatic · BOMD · irons_spellbooks · mowziesmobs 와 같은 규칙으로 기본 월드 3종 자연 스폰을 차단한다
+  //   (BLOCK_NS + InControl 기본 월드 규칙 2개씩 · 각 LifeBlock/DropBlock/RecipeBlock/JeiHide 스크립트 · pack/kubejs/data 덮어쓰기 · config 2종):
+  //   · legendary_monsters(Legendary Monsters 2.2.4) — biome_modifier 4(add_spawns 2: bomber·chorusling · add_features 2: enderitium_ore·enderstone_deposit) ·
+  //     structure_set 17 · structure 14 · has_structure 태그 13 · placed_feature 2 · loot_table 76 · recipe 157.
+  //   · block_factorys_bosses(Bosses'Rise 2.1.2 = Block Factory's Bosses) — biome_modifier 0(자연 스폰 없음 · 구조물 전용 보스) ·
+  //     structure_set 5 · structure 5 · biome 태그 5 · loot_table 64 · recipe 39.
+  //   · luminous_beasts(Luminous Beasts 1.2.8) — biome_modifier 26(add_spawns 20 · add_features 6) · placed_feature 6 · loot_table 66 · recipe 20 ·
+  //     config Luminous_Beasts_Configuration.toml(스폰 20종 false · rarity 0.0).
+  //   · fdbosses(Qliphoth Awakening 3.2 · FDLib 1.0.9 은 기존 jar) — biome_modifier 0 · structure_set 3 · structure 3 · loot_table 22 · recipe 15.
+  //   · aquamirae(Aquamirae 7.2.13 · Fragmentum 5.6.0 신규) — biome_modifier 1(커스텀 aquamirae:ice_maze) · structure_set 5 · structure 6 ·
+  //     biome 태그 4 · placed_feature 5 · configured_carver 1 · loot_table 25 · recipe 38 · config obscuria/aquamirae-common.toml(ice_maze_biomes=[] · 스폰 off).
   var BLOCK_NS = {
     'cataclysm': true,
     'wom': true,
     'hybrid_aquatic': true,
     'bosses_of_mass_destruction': true,
     'irons_spellbooks': true,
-    'mowziesmobs': true
+    'mowziesmobs': true,
+    'legendary_monsters': true,
+    'block_factorys_bosses': true,
+    'luminous_beasts': true,
+    'fdbosses': true,
+    'aquamirae': true
   }
 
   // 2026-12-27 BOMD: 구조물 스포너(SimpleMobSpawner)가 쓰는 MOB_SUMMONED 를 이 네임스페이스에 한해 생활 월드에서도 막는다.
   // 2026-12-28: irons_spellbooks(주문 소환수 summoned_* · 코드 소환) · mowziesmobs(구조물 보스 · 우두머리 소환수)도 같은 표에 넣었다.
-  //   /summon(COMMAND) · 스폰 알(SPAWN_EGG) 은 위 BLOCK_SPAWN_TYPES 에 없고 RRPG 차원 정책도 무변경 — 그대로 허용.
+  // 2026-12-28 2차: 보스 모드 5종(legendary_monsters · block_factorys_bosses · luminous_beasts · fdbosses · aquamirae)도 같은 표에 넣었다 —
+  //   구조물 스포너·BossSpawnerEntity·소환수·코드 addFreshEntity 가 MOB_SUMMONED 로 띄우는 경로까지 생활 월드 3종에서 막는다.
+  //   /summon(COMMAND) · 스폰 알(SPAWN_EGG) 은 위 BLOCK_SPAWN_TYPES 에 없고 RRPG 차원 정책도 무변경 — 그대로 허용
+  //   (생활 월드에서는 각 LifeBlock 의 EntityEvents.spawned 가 한 번 더 막고, 명시 태그 소환만 통과시킨다).
   var EXTRA_MOB_SUMMONED_NS = {
     'bosses_of_mass_destruction': true,
     'irons_spellbooks': true,
-    'mowziesmobs': true
+    'mowziesmobs': true,
+    'legendary_monsters': true,
+    'block_factorys_bosses': true,
+    'luminous_beasts': true,
+    'fdbosses': true,
+    'aquamirae': true
   }
 
   // 기본 월드 3종에서 cataclysm 에 적용되는 자연 스폰 사유
@@ -217,7 +244,8 @@
           if (st === 'COMMAND' || st === 'SPAWN_EGG') return
           block = true
         } else {
-          // 기본 월드 3종 — cataclysm:* · wom:* · hybrid_aquatic:* · bosses_of_mass_destruction:* · irons_spellbooks:* · mowziesmobs:* 엔티티만 차단
+          // 기본 월드 3종 — cataclysm:* · wom:* · hybrid_aquatic:* · bosses_of_mass_destruction:* · irons_spellbooks:* · mowziesmobs:* ·
+          //   legendary_monsters:* · block_factorys_bosses:* · luminous_beasts:* · fdbosses:* · aquamirae:* 엔티티만 차단
           // (naturalist:* 는 2026-12-26 해제 · 바닐라·기타 모드 정상 스폰)
           var ns = entityNamespace(ent)
           if (ns === '' || BLOCK_NS[ns] !== true) return

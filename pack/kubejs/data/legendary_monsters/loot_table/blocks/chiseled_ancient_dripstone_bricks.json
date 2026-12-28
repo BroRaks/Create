@@ -1,0 +1,5 @@
+{
+  "type": "minecraft:block",
+  "pools": [],
+  "random_sequence": "legendary_monsters:blocks/chiseled_ancient_dripstone_bricks"
+}

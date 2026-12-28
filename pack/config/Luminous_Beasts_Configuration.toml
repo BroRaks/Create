@@ -1,0 +1,52 @@
+# Luminous Beasts 1.2.8 — 생활 월드 영향 0 설정 (BroRaks/Create · 2026-12-28)
+#   서버(SERVER) config · 파일명은 jar 의 LuminousBeastsModConfigs 가 지정한 "Luminous_Beasts_Configuration.toml" 그대로.
+#   · ["Beasts Configuration"] — 일반 야수 자연 스폰 10종 false · 숲/동굴 생성물(둥지·누에·독사알) rarity 0.0 (jar 코드는 rarity==1.0/2.0/3.0 일 때만 생성)
+#   · ["Rare Beasts Configuration"] — 희귀 야수 자연 스폰 10종 false · 희귀 생성물 rarity 0.0
+#   · ["Beast Pit Configuration"] — 야수 구덩이(Beast Pit) 점등 차단(0.0) · 점등 시간 0 · 스폰 반경 0
+#   · ["Other"] — 모드 바이옴 지원 off · 나무 정령 잠식(잎 파괴) 비활성(true=파괴 안 함) · 불사조/바람 불사조 지형 파괴 off
+#   (나머지 키 — ["Beast Items Configuration"] 아이템 수치 — 는 모드 기본값으로 자동 채워진다)
+#   ※ 이중 방어: data/luminous_beasts/neoforge/biome_modifier 26개 no-op/빈 바이옴 · placed_feature 6개 placement [] ·
+#     LifeBlock/DropBlock/RecipeBlock/JeiHide 스크립트 · RpgModSpawnBlock + InControl 기본 월드 규칙 2개.
+
+["Beasts Configuration"]
+	"Tree Ent Spawning" = false
+	"Hermit King Spawning" = false
+	"Mummy Spawning" = false
+	"Yeti Spawning" = false
+	"Vile Gator Spawning" = false
+	"Bone Stalker Spawning" = false
+	"Piglin Executioner Spawning" = false
+	"Mushlin King Spawning" = false
+	"Furnace Spawning" = false
+	"Horseless Headsman Spawning" = false
+	"Phoenix Egg Rarity" = 0.0
+	"Sea Viper Egg Rarity" = 0.0
+	"Witch Doctor Spawning" = false
+	"Luminous Moth Cocoon Rarity" = 0.0
+
+["Rare Beasts Configuration"]
+	"Rare Tree Ent Spawning" = false
+	"Rare Hermit King Spawning" = false
+	"Rare Mummy Spawning" = false
+	"Rare Yeti Spawning" = false
+	"Rare Vile Gator Spawning" = false
+	"Rare Bone Stalker Spawning" = false
+	"Rare Piglin Executioner Spawning" = false
+	"Rare Mushlin King Spawning" = false
+	"Rare Furnace Spawning" = false
+	"Scarecrow Spawning" = false
+	"Rare Phoenix Egg Rarity" = 0.0
+	"Rare Sea Viper Egg Rarity" = 0.0
+	"Rare Witchdoctor Rarity" = false
+	"Rare Luminous Moth Cocoon Rarity" = 0.0
+
+["Beast Pit Configuration"]
+	"Allowed Beast Pit Number" = 0.0
+	"Beast Pit Lit Timer" = 0.0
+	"Beast Pit Spawning Radius" = 0.0
+
+["Other"]
+	"Modded Biomes Support" = false
+	"Disable_Treeent_Griefing" = true
+	"Phoenix_Griefing" = false
+	"Wind_Phoenix_Griefing" = false

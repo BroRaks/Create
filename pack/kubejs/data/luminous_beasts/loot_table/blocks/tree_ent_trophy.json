@@ -1,0 +1,5 @@
+{
+  "type": "minecraft:block",
+  "random_sequence": "luminous_beasts:blocks/tree_ent_trophy",
+  "pools": []
+}

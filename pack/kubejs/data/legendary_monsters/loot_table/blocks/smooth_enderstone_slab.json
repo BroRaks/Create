@@ -1,0 +1,5 @@
+{
+  "type": "minecraft:block",
+  "pools": [],
+  "random_sequence": "legendary_monsters:blocks/smooth_enderstone_slab"
+}

@@ -1,0 +1,5 @@
+{
+  "type": "minecraft:entity",
+  "random_sequence": "aquamirae:entities/anglerfish",
+  "pools": []
+}

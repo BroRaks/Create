@@ -1,0 +1,5 @@
+{
+  "type": "minecraft:block",
+  "random_sequence": "luminous_beasts:blocks/scarecrow_trophy",
+  "pools": []
+}

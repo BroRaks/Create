@@ -1,0 +1,5 @@
+{
+  "type": "minecraft:chest",
+  "pools": [],
+  "random_sequence": "minecraft:chests/space_station_loot_table_basic"
+}

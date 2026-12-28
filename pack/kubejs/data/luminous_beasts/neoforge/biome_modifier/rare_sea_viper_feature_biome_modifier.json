@@ -1,0 +1,6 @@
+{
+  "type": "neoforge:add_features",
+  "biomes": "#kubejs:isolation_empty",
+  "features": "luminous_beasts:rare_sea_viper_feature",
+  "step": "top_layer_modification"
+}

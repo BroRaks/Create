@@ -1,0 +1,24 @@
+# Aquamirae 7.2.13 — 생활 월드 영향 0 설정 (BroRaks/Create · 2026-12-28)
+#   COMMON config · Fragmentum ConfigBuilder 가 registerConfig(COMMON, spec, "obscuria/aquamirae-common.toml") 로 등록.
+#   · ice_maze_biomes = []  → 얼음 미로 바이옴 태그(#aquamirae:ice_maze)가 비고, Fragmentum TagPostProcessor 가 config 값으로 태그를 채우므로 빈 채로 남는다.
+#       → IceMazeBiomeModifier(aquamirae:ice_maze · AFTER_EVERYTHING)가 패치할 바이옴 0 (기본값은 deep_frozen_ocean · deep_cold_ocean 였음 —
+#          바다/설원 바이옴 색·안개·소리·스폰·feature·carver 패치 전부 중단) · 구조물 6종 바이옴 0 · ShipbreakerSpawner 대상 0.
+#   · blizzard_biomes = []  → 눈보라 바이옴 태그(#aquamirae:has_blizzard)도 비움.
+#   · enable_shipbreaker_spawning = false · shipbreaker_griefing = false → 오버월드 커스텀 스포너(ShipbreakerSpawner · MixinMinecraftServer) 동작 0.
+#   · biome_spawner_mode = "NONE" · enable_*_spawning 6종 false → AquamiraeSpawnData.bake 결과 빈 스폰 목록.
+#   (나머지 키 — 무기 수치·보스 능력치·구조물 배치 간격 등 — 는 모드 기본값으로 자동 채워진다)
+#   ※ 이중 방어: data/aquamirae/neoforge/biome_modifier/ice_maze.json no-op · worldgen/structure_set 5 structures [] ·
+#     worldgen/structure 6 biomes [] · tags/worldgen/biome 4 values [] · placed_feature 5 placement [] · configured_carver canyon probability 0.0 ·
+#     LifeBlock/DropBlock/RecipeBlock/JeiHide 스크립트 · RpgModSpawnBlock + InControl 기본 월드 규칙 2개.
+
+ice_maze_biomes = []
+blizzard_biomes = []
+shipbreaker_griefing = false
+enable_shipbreaker_spawning = false
+biome_spawner_mode = "NONE"
+enable_maw_spawning = false
+enable_anglerfish_spawning = false
+enable_scuttler_spawning = false
+enable_spinefish_spawning = false
+enable_abyssal_scyphoid_spawning = false
+enable_maze_mother_spawning = false
