@@ -11,9 +11,11 @@
   "client": [
     "PlayerModelMixin",
     "ItemInHandLayerMixin",
+    "ItemRendererMixin",
     "GameRendererMixin",
     "JobArmorHookMixin",
     "EpicFishPoseMixin",
+    "EpicPlayerVanillaRenderMixin",
     "FishingHookRendererMixin",
     "ItemEntityRendererMixin"
   ],

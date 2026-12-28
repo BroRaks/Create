@@ -245,3 +245,28 @@
 - 파츠 v1→v2 환불의 실제 지갑 반영·메시지, 강화·구매 잔액 동기화.
 - 릴 소리 볼륨·피치 체감(실제 사운드 매니저), 0.25초 유예 완벽 판정의 체감.
 - 3D 물고기 · 대형어 화면 크기(이전 개편 항목 그대로).
+
+---
+
+## 8) 2026-12-29 (1.5.70 포함) — 낚싯줄 시작점 · 만세 포즈 · 물고기 투명 테두리 · 머리 위 높이 · swordfish 지느러미 복원
+
+### 낚싯줄 1인칭·3인칭 시작점 = 실제로 그려진 낚싯대 모델 팁
+- **원인**: 1인칭 손 poseStack 에는 정적 `firstperson_*` 변환 말고도 매 프레임 상태 변환이 더해진다 — `renderHandsWithItems` 의 **sway** `Rx((viewXRot−xBob)·0.1)`·`Ry((viewYRot−yBob)·0.1)`, `renderArmWithItem` 의 **스윙 이동 + applyItemArmAttackTransform**, **장착 딥(equipProgress)**, **applyItemArmTransform**. `yBob += (getYRot()−yBob)·0.5`(LocalPlayer.aiStep) 라서 yaw 가 ±180° 를 넘는 프레임(북쪽 근처에서 시선 조절)에는 sway 가 최대 ±18° 까지 벌어지고, 그려진 낚싯대가 화면에서 돌아간다. 형락님 사진 실측 = 카메라 원점 기준 **Ry −15.0°**(yaw 179→−179 · partial 0.84 → swayY −15.036° 와 일치), 줄 시작점 화면 오차 **516px**. 3인칭은 `thirdPersonHand = eye + look·0.45, y−0.25` 라는 임의 점을 써서 실제 로드 끝과 **1.43~1.62블록** 어긋났다.
+- **수정**: `ItemRendererMixin` 이 `ItemRenderer.renderStatic(LivingEntity, ItemStack, ItemDisplayContext, leftHand, PoseStack, …)` HEAD 에서 그 프레임의 poseStack 행렬을 `FishingRodTipPos.captureRenderPose` 로 넘긴다 → `ItemTransform.apply(leftHand)`(20개 모델 공통 display 값) 와 `translate(−0.5)` 를 곱해 팁 꼭짓점을 변환 = **그려진 모델 팁과 1:1**(1인칭 sway·스윙·장착딥·3인칭 팔 포즈 모두 포함). 1인칭은 뷰 공간으로 저장(현재 카메라 회전 재적용), 3인칭은 카메라 기준 월드 벡터 → `camera.getPosition()+v`. `anchoredTipOrNull` 이 1순위, 캡처 만료 시 `firstPersonTipOrNull`(sway·swing 포함 정적식) 폴백, 그다음 바닐라 `getPlayerHandPos` 3인칭 식.
+- 좌손 보정: JSON `*_lefthand`(오른손 값의 거울 −Y,−Z) + `ItemTransform.apply(true)` 재반전 → **좌·우손 아이템 변환은 같고 팔 위치 side·0.56 만 다르다**(예전 코드는 한 번만 뒤집어 좌손 팁이 어긋났다).
+- 검증: `RodTipFixTest`(Java·JOML, 실제 컴파일 클래스) **422 PASS / 0 FAIL** — 1인칭 정적식 vs 바닐라 바이트코드 참조 체인 최대 오차 6.0e-05블록, 캡처 vs 참조 2.4e-07블록(10종×기본/캐스팅×좌/우×4상태), 3인칭 캡처 vs `ItemInHandLayer`+thirdperson 참조 2.4e-07블록, 옛 thirdPersonHand 오차 1.43~1.62블록→0. `py_chain.py` 사진 상태 재현: sway −15.036°, 수정 전 516px → 수정 후 0px(캡처)·34px(정적 폴백, 사진 실측 오차 범위). 미리보기 `/workspace/downloads/fishing_line_tip_fix_preview.png`.
+
+### 물고기 만세 포즈 — 다른 플레이어(Epic Fight 렌더 경로)에서도 보이게
+- **원인**: EpicFight 21.18 은 `RenderLivingEvent.Pre`(`RenderEngine.epicfight$renderLivingPre`)에서 `entitypatch.overrideRender()` 가 true 인 플레이어를 자체 아마추어 모델(`PPlayerRenderer`)로 그리고 바닐라 렌더를 취소한다. `AbstractClientPlayerPatch.overrideRender = ClientConfig.enableOriginalModel ? isEpicFightMode() : true` 이고 `PlayerPatch.playerMode` 기본값이 **EPICFIGHT** 라서, 서버→관찰자 모드 동기화가 없는(생활 월드=처음부터 VANILLA 라 "변경" 없음) 상대는 관찰자 클라이언트에서 EPICFIGHT 로 남는다. 인벤토리 미리보기는 바닐라 `PlayerRenderer/PlayerModel` 이라 `PlayerModelMixin`(만세)이 적용되고, 월드 3인칭은 EpicFight 아마추어 렌더가 바닐라 모델 팔을 덮어써(`syncVanillaModelPose` → `VanillaPoseSync`) 만세가 사라졌다.
+- **수정**: `EpicPlayerVanillaRenderMixin` — `AbstractClientPlayerPatch.overrideRender()` HEAD 에서 `FishShowPose.isPosing(original)` 이면 false 반환 → 물고기를 들고/자랑 중인 플레이어는 모드·동기화 상태와 무관하게 바닐라 `PlayerRenderer` 로 그려져 `PlayerModelMixin`(만세)·`ItemInHandLayerMixin`(물고기 숨김)·`FishRenderEvents.Post`(머리 위 3D 물고기)가 모든 시점에서 동일하게 적용된다.
+
+### 물고기 지느러미·꼬리 "투명 테두리 뚫림" (깊이 버퍼)
+- **원인**: GeckoLib `AutoGlowingGeoLayer` 는 `geo_glowing_layer` RenderType(rendertype_entity_translucent_emissive 셰이더 · TRANSLUCENT 블렌드 · **depth write ON** · **alpha discard 없음**)으로 **53종 전부**를 한 번 더 그렸다(glowmask 가 비어 있는 종 포함) → 지느러미/꼬리 쿼드 안의 `alpha=0` 픽셀까지 보이지 않는 깊이를 써서, 물고기 뒤에 나중에 그려지는 수면·지형이 사각형으로 뚫려(하늘이 비침) 보였다.
+- **수정**: `Fish3DRenderer.FishGlowLayer` 로 교체 — 발광 픽셀이 실제로 있는 4종(`fish_anglerfish`·`fish_dragon_carp`·`fish_golden_carp`·`fish_oarfish`)만, glowmask PNG 자체를 `RenderType.entityCutoutNoCull` 로, `FULL_BRIGHT` 로 다시 그린다. 본체는 `entityCutoutNoCull` 고정 유지. 텍스처 5종의 반투명 프린지(anglerfish 29 · oarfish 151 · pufferfish 15 · seadragon 42 · sunfish 3 px, `0<alpha<255`)는 255 로 정리, `fish_octopus_glowmask` 의 투명 베이스 위 유령 발광 픽셀 1개는 제거.
+
+### 머리 위 만세 들기 높이 — 실제 바운딩 박스 기준 손끝 정렬
+- HumanoidModel 박스 실측: 머리 꼭대기 1.875 · 모자 겉층 1.904 · 머리 반폭 0.264블록 · 만세 팔(ARM_X −190°·ARM_Z ±14°) 손끝 최고점 **1.911**(오른손)/1.883(왼손). 기존 상수 `SHOW_HAND_Y 2.20` 은 손끝보다 +0.29, 큰 물고기는 `sizeLift`(최대 0.62)까지 더해져 +0.45 이상 허공에 떠 있었다.
+- **수정**: `bellyY = max(1.911 + 0.02 + sizeLift(0.008/블록·상한 0.05), 1.904 + 0.264·tan|rollW| + 0.01)` 로 매 프레임 정렬 → 작은 물고기는 손끝 +0.02~0.04 에 얹히고, roll 최대 −8.5° 에서도 머리/모자 위를 뚫지 않는다. 1인칭 트로피 뷰 `FP_OVERHEAD_Y 0.42 → 0.30`. `FishItems.BOTTOM` 은 GeckoLib 규약(`load_geo_gl`/`bone_matrices_gl`) 53종 bbox minY 재실측 결과 전부 0 으로 정리.
+
+### fish_swordfish 지느러미 복원 (6f8bf56 회귀)
+- `6f8bf56` 의 `fix_swordfish()` 가 `min(size) <= 0.05` 인 0.02px 두께 판 큐브 **23개**(body 8 · tail 15 — 주둥이·등·가슴·배 지느러미·꼬리 갈라짐)를 삭제해 몸통 21큐브만 남았었다. `6f8bf56~1` 원본 44큐브를 그대로 복원(음수 uv_size 21면 정규화)하고, 텍스처의 alpha=0 을 샘플하던 면 12개를 같은 색 계열의 전부 불투명 영역으로 재매핑 → **44큐브 · 172면 · 100% 불투명 텍셀**. bbox 다시 minY 0 · Lz 58.826 · Ly 23.413(SIZE 표와 일치).

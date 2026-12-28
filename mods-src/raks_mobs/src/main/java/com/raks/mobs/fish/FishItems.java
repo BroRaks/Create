@@ -105,8 +105,9 @@ public final class FishItems {
     /** base → 모델 최하단 y(px) — 2026-12-25 v5 자산 실측(geo bbox min y). 거의 0, 몇 종만 음수/양수. */
     private static final Map<String, Float> BOTTOM = new HashMap<>();
     static {
-        BOTTOM.put("fish_anchovy", -1.047F); BOTTOM.put("fish_shark", 0.309F);
-        BOTTOM.put("fish_swordfish", 0.0F); BOTTOM.put("fish_marlin", -0.939F);
+        // 2026-12-29 GeckoLib 규약(load_geo_gl·bone_matrices_gl)으로 53종 geo bbox minY 재실측: **53종 전부 0.000px**
+        //   (배 밑면 y=0 정규화). swordfish 는 6f8bf56 에서 잘려 있던 지느러미 23큐브를 6f8bf56~1 원본으로 복원한 뒤
+        //   다시 minY 0 · Lz 58.826 · Ly 23.413 (SIZE 표와 일치). 예전 anchovy/shark/marlin/swordfish 비-GeckoLib 값은 0 으로 정정.
     }
 
     /** 물고기 모델 최하단 y(px) — 모르는 종은 0. */

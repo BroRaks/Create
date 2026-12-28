@@ -31,7 +31,8 @@ import software.bernie.geckolib.cache.object.GeoQuad;
 import software.bernie.geckolib.cache.object.GeoVertex;
 import software.bernie.geckolib.model.GeoModel;
 import software.bernie.geckolib.renderer.GeoObjectRenderer;
-import software.bernie.geckolib.renderer.layer.AutoGlowingGeoLayer;
+import software.bernie.geckolib.renderer.GeoRenderer;
+import software.bernie.geckolib.renderer.layer.GeoRenderLayer;
 
 /**
  * 🐟 낚시 3D 물고기 22종 렌더 — "cm 실제 크기 비례" 3D 모델.
@@ -52,10 +53,29 @@ import software.bernie.geckolib.renderer.layer.AutoGlowingGeoLayer;
 public final class Fish3DRenderer {
     private static final float TAU = (float) (Math.PI * 2.0);
     private static final float PLAYER_MODEL_SCALE = 0.9375F;
-    /** 물고기 배 밑면 앵커 높이(블록) — 2026-12-25: 1.90 → 2.20.
-     *  1.90 은 머리 정수리(1.875)와 0.025블록 차이뿐이라 배낭/머리에 묻혀 보였다.
-     *  2.20 이면 정수리 위 0.325블록 떠서 만세 손끝 위에 얹힌 모습이 된다. */
-    private static final float SHOW_HAND_Y = 2.20F;
+    /**
+     * 🐟 머리 위 만세 들기 높이 기준 (2026-12-29 형락님 "두 손 위에 물고기 배가 닿아 얹힌 느낌 · 머리 관통 금지" — 바운딩 박스 실측).
+     *
+     *   HumanoidModel(1.21.1) 박스 실측 (PlayerRenderer scale 0.9375 · translate(0,-1.501,0) · 모델 32px = 1.875블록):
+     *     · 머리 꼭대기 = y 1.875 (model y −8px) · 겉층 모자(hat, +0.5px) 꼭대기 = 1.904 · 머리/모자 반폭 = 4.5px = 0.264블록
+     *     · 만세 팔(FishShowPose ARM_X −190° · ARM_Z ±14° · wob ±0.03rad): rightArm 큐브(로컬 y −2..10, z ±2)를 돌린
+     *       최고점 = y 1.911블록(오른손) / 1.883(왼손) · 손바닥 중심 1.866 — 2026-12-29 이전 상수 2.20 은 손끝보다 +0.29,
+     *       큰 물고기는 sizeLift 까지 더해져 +0.45 이상 허공에 떠 있었다(제보 사진 1108·1109).
+     *   → 이제 "물고기 배 밑면(모델 minY = 0 · bottomPx 보정)이 만세 손끝에 딱 얹히는 높이"로 정렬한다:
+     *       bellyY = max(손끝 + SHOW_HAND_GAP + sizeLift,  머리/모자 꼭대기 + 머리 반폭·tan|rollW| + 0.01)
+     *     · 2번째 항이 "기울어진(rollW 최대 −8.5°) 물고기 배가 머리/모자 위를 뚫지 않는" 최소 높이를 보장한다.
+     *     · 작은 물고기(roll −1.5~−6.5°) → 손끝 + 0.02~0.04블록에 딱 얹힘, 큰 물고기도 손끝에서 0.02~0.07 위 (허공 X).
+     *     · 1인칭 트로피 뷰(handleFirstPerson)도 같은 폭 −0.12블록: 0.42 → 0.30.
+     */
+    private static final float SHOW_HAND_TOP_Y = 1.911F;
+    private static final float SHOW_HEAD_TOP_Y = 1.904F;
+    private static final float SHOW_HEAD_HALF_W = 0.264F;
+    private static final float SHOW_HAND_GAP = 0.02F;
+    /** 큰 물고기 추가 여유 — 기존 0.05/블록·상한 0.62 → 0.008/블록·상한 0.05 (손끝 정렬을 망치지 않는 미세 여유만). */
+    private static final float SHOW_SIZE_LIFT_PER_BLOCK = 0.008F;
+    private static final float SHOW_SIZE_LIFT_MAX = 0.05F;
+    /** 1인칭 머리 위 들기 높이(뷰 공간 블록) — 2026-12-29: 0.42 → 0.30 (−0.12블록). */
+    private static final float FP_OVERHEAD_Y = 0.30F;
     /** 1인칭 카메라 최대 거리(블록) — 900cm 범고래(1인칭 상한 7.0블록)도 화면을 완전히 가리지 않게 4.4 에서 끊는다. */
     private static final float FP_DIST_MAX = 4.40F;
     /** PlayerRenderer.scale(0.9375) · translate(0,-1.501,0) 뒤 원점 높이(블록) = 1.501 × 0.9375. */
@@ -156,10 +176,44 @@ public final class Fish3DRenderer {
         return LightTexture.FULL_SKY;   // 최후의 최후 (월드조차 없을 때) — 하늘광 15
     }
 
+    /**
+     * 🐟 발광 레이어 (2026-12-29 형락님 "아직도 물고기들 테두리에 투명으로 비치는 버그있어" 수정).
+     *
+     *   원인: GeckoLib 기본 AutoGlowingGeoLayer 는 `geo_glowing_layer` RenderType — shader rendertype_entity_translucent_emissive ·
+     *   TRANSLUCENT 블렌드 · **WRITE_MASK = depth write ON** · **alpha discard 없음** — 으로 *모든 물고기 모델*
+     *   (53종 전부, glowmask 가 비어 있는 종 포함)을 한 번 더 그렸다. 그래서 지느러미·꼬리 쿼드 안의 alpha=0 픽셀까지
+     *   보이지 않는 깊이를 써서, 물고기 뒤에 나중에 그려지는 수면·지형 일부가 사각형으로 뚫려(하늘이 비쳐) 보였다.
+     *   → 여기서는 ① glowmask 에 실제 발광 픽셀이 있는 어종만, ② glowmask PNG 자체를 alpha-cutout RenderType
+     *     (entityCutoutNoCull — alpha<0.1 discard · 불투명 픽셀만 depth) 으로, ③ FULL_BRIGHT 로 다시 그린다.
+     *     alpha=0 픽셀은 절대 depth 를 쓰지 않는다.
+     */
+     /** glowmask 에 발광 픽셀이 실제로 있는 어종 (53종 중 4종 — 2026-12-29 QA 실측: anglerfish 2px · dragon_carp 287px · golden_carp 197px · oarfish 20px). */
+    private static final java.util.Set<String> GLOW_BASES = java.util.Set.of(
+            "fish_anglerfish", "fish_dragon_carp", "fish_golden_carp", "fish_oarfish");
+
+    private static final class FishGlowLayer extends GeoRenderLayer<FishAnimatable> {
+        FishGlowLayer(GeoRenderer<FishAnimatable> renderer) {
+            super(renderer);
+        }
+
+        @Override
+        public void render(PoseStack poseStack, FishAnimatable animatable, BakedGeoModel bakedModel, RenderType renderType,
+                           MultiBufferSource bufferSource, VertexConsumer buffer, float partialTick, int packedLight, int packedOverlay) {
+            try {
+                String base = animatable == null ? null : animatable.base();
+                if (base == null || !GLOW_BASES.contains(base)) return;
+                ResourceLocation glow = ResourceLocation.fromNamespaceAndPath(RaksMobs.MODID, "textures/entity/" + base + "_glowmask.png");
+                RenderType rt = RenderType.entityCutoutNoCull(glow);
+                getRenderer().reRender(bakedModel, poseStack, bufferSource, animatable, rt, bufferSource.getBuffer(rt),
+                        partialTick, LightTexture.FULL_BRIGHT, packedOverlay, 0xFFFFFFFF);
+            } catch (Throwable ignored) {}
+        }
+    }
+
     private static GeoObjectRenderer<FishAnimatable> renderer() {
         if (renderer == null) {
             GeoObjectRenderer<FishAnimatable> r = new FishObjectRenderer(new FishGeoModel());
-            r.addRenderLayer(new AutoGlowingGeoLayer<>(r));
+            r.addRenderLayer(new FishGlowLayer(r));
             renderer = r;
         }
         return renderer;
@@ -267,7 +321,7 @@ public final class Fish3DRenderer {
                     float rollW = 2.5F * Mth.sin(age * TAU * 2F / 22F);
                     float lift = show.lift() * 0.10F;
                     float dist = Mth.clamp(0.95F + worldLen * 0.62F, 1.0F, FP_DIST_MAX);
-                    ps.translate(0.0F, 0.42F + bob + lift + worldLen * 0.02F, -dist);
+                    ps.translate(0.0F, FP_OVERHEAD_Y + bob + lift + worldLen * 0.02F, -dist);
                     // 머리 위로 세워 올린 물고기(머리 위·옆면이 카메라로) · 살짝 흔들림
                     // 가로 들기: 길이축(z)→화면 가로(x), 등(+y) 위 · 배 아래(머리 쪽). 머리(−z)는 왼쪽.
                     ps.mulPose(Axis.ZP.rotationDegrees(rollW));
@@ -280,7 +334,7 @@ public final class Fish3DRenderer {
                     // 손에 들고 있기 — 오른손(또는 왼손) 앞에 물고기를 머리 위로 세워 든다. 큰 물고기는 손을 앞·위로 뻗는다.
                     // 머리 위 가로 만세 들기(1인칭): 화면 위쪽 중앙, 배 아래(머리 쪽)·등 위, 길이 가로.
                     float dist = Mth.clamp(0.95F + worldLen * 0.62F, 1.0F, FP_DIST_MAX);
-                    ps.translate(0.0F, 0.42F + event.getEquipProgress() * -0.6F + worldLen * 0.02F, -dist);
+                    ps.translate(0.0F, FP_OVERHEAD_Y + event.getEquipProgress() * -0.6F + worldLen * 0.02F, -dist);
                     ps.mulPose(Axis.YP.rotationDegrees(90.0F));
                     ps.scale(S, S, S);
                     ps.translate(0.0F, -FishItems.bottomPx(base) / 16.0F, 0.0F);
@@ -326,10 +380,13 @@ public final class Fish3DRenderer {
             float lift = show != null ? show.lift() * 0.06F : 0.0F;
             double cm = show != null ? show.sizeCm : FishItems.sizeCmOf(held);
             float S = FishItems.sizeScale(base, cm);
-            // 큰(긴) 물고기는 좌우 흔들림(roll)으로 양끝이 아래로 처져 머리에 묻히므로 길이에 비례해 더 띄운다.
-            // worldLen 0.8블록 이하 +0 · 2.2블록(100cm) +0.06 · 5.0블록(400cm) +0.21 · 10.0블록(900cm) +0.46블록(상한 0.62).
-            // 2026-12-29: 10블록 범고래의 양끝(±5블록·roll 최대 8.5° → 0.74블록 처짐)이 머리에 묻지 않도록 상한 0.30 → 0.62.
-            float sizeLift = Mth.clamp((FishItems.worldLenOf(cm) - 0.8F) * 0.05F, 0.0F, 0.62F);
+            // 2026-12-29: 고정 2.20 기준을 폐기 — 아래에서 "배 밑면 = 만세 손끝" 높이(bellyY)로 직접 정렬한다.
+            //   sizeLift 는 아주 큰 물고기의 미세 여유만(+0~0.05): 5.0블록(400cm) +0.034 · 10블록(900cm) +0.05.
+            float sizeLift = Mth.clamp((FishItems.worldLenOf(cm) - 0.8F) * SHOW_SIZE_LIFT_PER_BLOCK, 0.0F, SHOW_SIZE_LIFT_MAX);
+            // 배 밑면(모델 minY) 목표 높이 — 손끝에 얹히되, 기울기(rollW)만큼 머리/모자 위를 뚫지 않는 최소 높이 이상.
+            float tilt = (float) Math.tan(Math.toRadians(Math.abs(rollW)));
+            float bellyY = Math.max(SHOW_HAND_TOP_Y + SHOW_HAND_GAP + sizeLift,
+                    SHOW_HEAD_TOP_Y + SHOW_HEAD_HALF_W * tilt + 0.01F);
 
             basePose.pushPose();
             try {
@@ -340,9 +397,9 @@ public final class Fish3DRenderer {
                 basePose.translate(0.0F, -1.501F, 0.0F);
                 // 0.9375 배율을 되돌려 이후 단위를 블록으로 맞춘다 (원점 = 발 위 1.407블록)
                 basePose.scale(1.0F / PLAYER_MODEL_SCALE, 1.0F / PLAYER_MODEL_SCALE, 1.0F / PLAYER_MODEL_SCALE);
-                // 양손 위(머리 위 2.20블록 + 큰 물고기 sizeLift) · 살짝 앞(−0.078블록) · 숨쉬기 bob · 시작 0.3초 번쩍 lift
+                // 배 밑면 = bellyY(만세 손끝 정렬 · 머리 안 뚫음) · 살짝 앞(−0.078블록) · 숨쉬기 bob · 시작 0.3초 번쩍 lift
                 // 2026-12-25 — 물고기 모델 최하단(배/지느러미 바닥 yMinPx)이 손바닥 끝에 정확히 닿도록: 모델 y 최하단을 원점으로.
-                basePose.translate(0.0F, (M_ORIGIN_Y - SHOW_HAND_Y - sizeLift) - bob - lift, -0.078F);
+                basePose.translate(0.0F, (M_ORIGIN_Y - bellyY) - bob - lift, -0.078F);
                 // 물고기 배가 손바닥에 닿고 등이 위로, 머리는 플레이어 왼쪽(어깨선과 나란히) — 좌우로 살짝 흔든다
                 basePose.mulPose(Axis.YP.rotationDegrees(yawW));
                 basePose.mulPose(Axis.ZP.rotationDegrees(180.0F + rollW));

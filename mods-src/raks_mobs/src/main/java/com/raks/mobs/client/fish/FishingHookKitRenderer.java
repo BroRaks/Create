@@ -27,8 +27,9 @@ import net.minecraft.world.phys.Vec3;
  *   · 낚싯줄: 바닐라와 같은 포물선 사그라짐 16분절 — 단, RenderType.lines() 로 '독립 선분'(32정점)을 쓴다.
  *            RenderType.lineStrip() 공유 버퍼는 여러 찌의 낚싯줄을 한 폴리라인으로 이어 붙여
  *            내 줄이 다른 플레이어의 찌·손과 V자로 이어지는 버그(2026-12-28 제보)가 있었다.
- *   · 시작점: 로컬 플레이어 1인칭 = 실제 모델 팁(FishingRodTipPos.firstPersonTipOrNull),
- *            그 밖(다른 플레이어 · 3인칭) = 그 플레이어의 3인칭 손 위치(thirdPersonHand). 남의 찌에는 내 팁·파츠를 절대 쓰지 않는다.
+ *   · 시작점: 1순위 = 실제로 그려진 모델 팁 캡처(FishingRodTipPos.anchoredTipOrNull — ItemRendererMixin 이 손 렌더 포즈를 기록 ·
+ *            1인칭 sway·스윙·장착 딥·3인칭 팔 포즈 포함 1:1) → 폴백 = 정적 1인칭 계산(firstPersonTipOrNull) → 3인칭 손(thirdPersonHand).
+ *            남의 찌에는 내 팁·파츠를 절대 쓰지 않는다.
  *   · 형광 전자찌(bobber_led): 풀브라이트(LightTexture.FULL_BRIGHT) + 가산 발광 글로우 쿼드 RenderType.eyes(글로우 텍스처).
  *   · 텍스처: assets/raks_mobs/textures/entity/{bobber_*,hook_*}.png (fishing_parts 20종 중 10장) + bobber_led_glow.png.
  */
@@ -72,7 +73,10 @@ public class FishingHookKitRenderer extends EntityRenderer<FishingHook> {
         boolean led = "bobber_led".equals(bobber);
         try {
             // ── ① 낚싯줄 — 독립 선분(LINES) 16개. 버퍼를 다른 찌와 공유해도 선분끼리 절대 이어지지 않는다 ──
-            Vec3 hand = local ? FishingRodTipPos.firstPersonTipOrNull(owner, partialTick) : null;
+            // 2026-12-29: 1순위 = 그 프레임에 실제로 그려진 낚싯대 모델 팁 캡처(1인칭 sway·스윙·3인칭 팔 포즈 포함 1:1)
+            //             2순위 = 정적 1인칭 계산(로컬 1인칭 · 캡처 만료/F1)  3순위 = 바닐라 3인칭 손 폴백
+            Vec3 hand = FishingRodTipPos.anchoredTipOrNull(owner, partialTick);
+            if (hand == null) hand = local ? FishingRodTipPos.firstPersonTipOrNull(owner, partialTick) : null;
             if (hand == null) hand = FishingRodTipPos.thirdPersonHand(owner, partialTick);
             Vec3 hookTop = hook.getPosition(partialTick).add(0.0, 0.25, 0.0);
             float dx = (float) (hand.x - hookTop.x);
