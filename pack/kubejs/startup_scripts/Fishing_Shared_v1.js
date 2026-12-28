@@ -77,10 +77,13 @@ global.FishingCore = (function () {
     HABITAT_LABEL[hk] = hp.join(' · ')
   }
   //   수역 기본 가중치 · 시간/날씨 배율 (habitatWeight 에서 사용)
+  //   2026-12-29 형락님 "밤 바다 인데 왜 낮에 바다에서 잡히는거야" → "어" — 시간(낮/밤)·날씨(비/맑음) 불일치 완전 차단
+  //   · timeMiss 0.30 → 0 · weatherMiss 0.25 → 0 : 시간/날씨가 다르면 그 어종은 후보에서 빠진다(가중치 0).
+  //   · 수역(강/바다) 불일치도 원래 0. → 후보는 '지금 수역·시간·날씨'에 모두 맞는 어종만 남는다.
   var HABITAT_WEIGHT = {
     water: { river: 1.5, sea: 1.5, any: 0.6 },
-    timeMatch: 2.0, timeMiss: 0.30,
-    weatherMatch: 2.0, weatherMiss: 0.25
+    timeMatch: 2.0, timeMiss: 0,
+    weatherMatch: 2.0, weatherMiss: 0
   }
   var GRADE_TAG = { common: '§f', uncommon: '§a', rare: '§b', legendary: '§6', mythic: '§d§l' }
 
@@ -642,9 +645,10 @@ global.FishingCore = (function () {
   // ── 어종 추첨 — 3축 서식 (수역 · 시간 · 날씨) ─────────────────────────────
   //   ctx = { water: 'sea' | 'river', night: true/false, rain: true/false }   (구형 ctx.habitat: 'sea' | 'fresh' 도 인식)
   //   수역 : 반대 수역 서식은 0, 같은 수역은 기본 1.5('any' 용왕의 비단잉어는 0.6 — 강·바다 모두)
-  //   시간 : 'night'(밤) → 밤 ×2.0 / 낮 ×0.30 · 'day'(낮) → 낮 ×2.0 / 밤 ×0.30 · 무관 ×1
-  //   날씨 : 'rain'(비) → 비 ×2.0 / 맑음 ×0.25 · 'clear'(맑음) → 맑음 ×2.0 / 비 ×0.25 · 무관 ×1
-  //   → 시간·날씨 배율은 어느 조합에서도 0이 되지 않는다(최소 0.25). 그래서 수역만 맞으면 빈 풀(0%)이 생기지 않는다.
+  //   시간 : 'night'(밤) → 밤 ×2.0 / 낮 ×0 · 'day'(낮) → 낮 ×2.0 / 밤 ×0 · 무관 ×1   (2026-12-29 완전 차단)
+  //   날씨 : 'rain'(비) → 비 ×2.0 / 맑음 ×0 · 'clear'(맑음) → 맑음 ×2.0 / 비 ×0 · 무관 ×1 (2026-12-29 완전 차단)
+  //   → 시간·날씨가 다르면 후보 0. 그래서 어떤 등급은 특정 조합에서 통째로 빌 수 있다 —
+  //     호출부(Fishing_Server_v1.js rollFishFor)가 pickFish null 이면 다른 등급으로 최대 8번 다시 뽑고, 그래도 없으면 F.FISH[0] 폴백.
   function habitatSpecOf(habitat) {
     return HABITAT_SPEC[String(habitat || '')] || null
   }

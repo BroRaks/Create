@@ -1514,11 +1514,13 @@
     var parts = o.parts || F.resolveParts(null)
     var mods = F.modsOf(rod, bait, parts)
     var round = F.makeTensionRound(grade.id, Math.random)
-    // C-2 (2026-12-29 형락님 "미니게임하는순간 날라가야지") — 미끼는 미니게임이 실제로 시작되는 이 순간 1개 소모한다.
-    //   실패·놓침·도망·타임아웃으로 끝나도 이미 쓴 미끼는 돌아오지 않는다.
-    //   미니게임이 열리기 전(찌 없음 · 수역 아님 · 커스텀 낚싯대 아님 · 세션 중복 등)에는 소모되지 않는다.
+    // C-2 (2026-12-29) → 2026-12-29 재변경: 형락님 "물고기 입질와서 물었는데 안당겨도 미끼 사라지게해"
+    //   · 이제 미끼 소모는 hookWatchTick 의 '입질(bite) 순간' 1회로 옮겼다 (안 당기고 놓쳐도 이미 소모).
+    //   · 여기(startMinigame)에서는 혹시 입질 감지 전에 낚아챈 경우(o.baitConsumed 가 아니면)에만 폴백으로 1개 소모한다.
+    //   · 이미 입질 때 소모했으면 o.baitConsumed=true → 다시 차감하지 않는다(중복 차감 0회).
     var baitLeft = o.baitLeft !== undefined ? o.baitLeft : 0
-    if (bait) {
+    var baitAlreadyConsumed = !!o.baitConsumed
+    if (bait && !baitAlreadyConsumed) {
       try {
         var bf = findBaitSlot(p)
         if (bf && bf.bait && bf.bait.base === bait.base) {
@@ -1540,6 +1542,7 @@
       rod: rod,
       bait: bait,
       baitLeft: baitLeft,
+      baitConsumed: !!bait,
       mods: { boxMult: mods.boxMult, rodBoxMult: mods.rodBoxMult, baitBoxMult: mods.baitBoxMult, chargeMult: mods.chargeMult, decayMult: mods.decayMult, sizeBias: mods.sizeBias, lineSave: mods.lineSave || 0 },
       round: round,
       state: st,
@@ -1586,7 +1589,7 @@
     if (!s || s.ended) return
     s.ended = true
     try { delete sessions[s.key] } catch (eD) {}
-    // C-2 (2026-12-29 변경) — 미끼는 startMinigame(미니게임 시작 순간)에서 이미 1개 소모했다. 성공 시 중복 차감 없음.
+    // C-2 (2026-12-29 변경) — 미끼는 입질(bite) 순간(또는 폴백으로 startMinigame)에서 이미 1개 소모했다. 성공 시 중복 차감 없음.
     // 완벽 포획 = 유예(0.25초) 이후 한 번도 포획 범위를 벗어나지 않았고(everLeftBox=false) + 진행도 최저점도 0.20 이상
     var perfect = !s.everLeftBox && s.lowest >= PERFECT_FLOOR
     var fish = s.fish
@@ -1877,7 +1880,47 @@
   //    수역이 아니면 0.9초 뒤 찌를 자동 회수한다. ② 입질 중 우클릭으로 낚아챈 순간 발화하는 ItemFishedEvent 에서
   //    드랍을 취소하고 같은 찌 위치 기준으로 어종을 뽑아 장력 미니게임을 연다(커스텀 5종은 자기 낚싯대 단계 보정).
   // ══════════════════════════════════════════════════════════════
-  var hookSeen = {}    // key → { notified, bad, badSince, water, biome }
+  var hookSeen = {}    // key → { notified, bad, badSince, water, biome, hooked, biteConsumed, baitBase, biteAt }
+
+  // 2026-12-29 — 실제 '입질(bite)' 판정: 바닐라 FishingHook 의 동기화 플래그 DATA_BITING(boolean) 이다.
+  //   · 물고기가 찌를 향해 다가오는 접근 단계(timeUntilHooked > 0)에서는 false — 이때는 절대 미끼를 차감하지 않는다.
+  //   · 찌가 들어가 물린 확정 순간(입질 윈도우 20~40틱)에만 true 가 된다 → 이 상승 순간에 미끼 1개 소모.
+  //   · 접근자를 이름 대신 타입(EntityDataAccessor 중 값이 java.lang.Boolean 인 것)으로 찾아 리맵 환경에서도 안전.
+  var biteAccCache = null
+  var biteAccTried = false
+  function hookBiting(hook) {
+    if (!hook) return false
+    try {
+      if (!biteAccTried) {
+        biteAccTried = true
+        try {
+          var flds = hook.getClass().getDeclaredFields()
+          for (var i = 0; i < flds.length; i++) {
+            var f = flds[i]
+            try {
+              if (!java.lang.reflect.Modifier.isStatic(f.getModifiers())) continue
+              if (String(f.getType().getName()) !== 'net.minecraft.network.syncher.EntityDataAccessor') continue
+              f.setAccessible(true)
+              var acc = f.get(null)
+              var v = null
+              try { v = hook.getEntityData().get(acc) } catch (eV) { continue }
+              var cn = ''
+              try { cn = String(v.getClass().getName()) } catch (eN) { cn = '' }
+              if (cn === 'java.lang.Boolean') {
+                biteAccCache = acc
+                try { console.info(TAG + ' 입질 감지 접근자 확보: ' + String(f.getName())) } catch (eLog) {}
+                break
+              }
+            } catch (eF) {}
+          }
+        } catch (eC) {}
+        if (!biteAccCache) { try { console.error(TAG + ' DATA_BITING 접근자를 찾지 못했습니다 — 입질 감지 비활성(미니게임 시작 시 폴백 차감)') } catch (eLog2) {} }
+      }
+      if (!biteAccCache) return false
+      var cur = hook.getEntityData().get(biteAccCache)
+      return cur === true || String(cur) === 'true'
+    } catch (e0) { return false }
+  }
   function hookWatchTick(server) {
     if (!server) return
     var now = Date.now()
@@ -1902,7 +1945,7 @@
       }
       aliveKeys[key] = true
       var st = hookSeen[key]
-      if (!st) { st = hookSeen[key] = { notified: false, bad: false, badSince: 0, water: '', biome: '' } }
+      if (!st) { st = hookSeen[key] = { notified: false, bad: false, badSince: 0, water: '', biome: '', hooked: false, biteConsumed: false, baitBase: '', biteAt: 0 } }
       var inWater = false
       try { inWater = !!hook.isInWater() } catch (e2) {}
       if (!inWater) continue
@@ -1924,6 +1967,34 @@
         // 수역이 아닌 곳에 찌가 떴으면 안내 뒤 자동 회수 (discard → FishingHook.remove → player.fishing = null)
         try { hook.discard() } catch (e4) {}
         try { delete hookSeen[key] } catch (e5) {}
+      }
+      // 2026-12-29 형락님 "물고기 입질와서 물었는데 안당겨도 미끼 사라지게해" → "입질와서 달려오고있는동안은 아니다"
+      //   · 실제 입질 = DATA_BITING(biting) 플래그가 true 가 되는 순간(찌가 들어가 물림). 접근 단계(timeUntilHooked>0, biting=false)에서는 차감 X.
+      //   · 이 상승 순간에 미끼 1개를 바로 소모한다 — 이후 안 당기고 놓쳐도(바닐라가 입질을 리셋해도) 이미 소모된 상태.
+      //   · 놓치면(바닐라가 biting=false 로 되돌리면) 다음 입질 때 다시 소모한다. 낚아챈 뒤 미니게임 시작(startMinigame)에서는 biteConsumed 로 중복 차감을 막는다.
+      if (!st.bad) {
+        var hookedNow = hookBiting(hook)
+        if (hookedNow && !st.hooked) {
+          st.hooked = true
+          if (st.water) {
+            try {
+              var bfB = findBaitSlot(p)
+              if (bfB && bfB.bait) {
+                if (consumeFoundBait(p, bfB)) {
+                  st.biteConsumed = true
+                  st.baitBase = String(bfB.bait.base || '')
+                  st.biteAt = now
+                  actionBar(p, '§e🎣 입질! 미끼 1개 소모 — 우클릭으로 낚아채세요')
+                }
+              }
+            } catch (eBite) { logOnce('bite_bait', eBite) }
+          }
+        } else if (!hookedNow && st.hooked) {
+          // 놓친 입질 — 바닐라가 찌를 다시 뜨게 하면 다음 입질 때 미끼를 또 소모한다
+          st.hooked = false
+          st.biteConsumed = false
+          st.baitBase = ''
+        }
       }
     }
     for (var k in hookSeen) {
@@ -1947,6 +2018,19 @@
         fish = F.pickFish(grade.id, ctx, Math.random())
       }
       tries++
+    }
+    if (!fish) {
+      // 2026-12-29 시간·날씨 완전 차단 뒤 빈 조합 폴백 — 지금 ctx(수역·시간·날씨)에 실제로 맞는 어종을 최우선으로 고른다.
+      //   (예: 강 · 맑음 · 전설 — 전설 강 어종은 비 오는 강 전용 '황금 잉어' 뿐이라 전설 풀이 빈다 → 다른 등급/맞는 어종으로)
+      for (var fi = 0; fi < F.FISH.length; fi++) {
+        var ff = F.FISH[fi]
+        if (F.habitatWeight(ff.habitat, ctx) > 0) {
+          fish = ff
+          var fg = F.gradeOf(ff.grade)
+          if (fg) grade = fg
+          break
+        }
+      }
     }
     if (!fish) {
       fish = F.FISH[0]
@@ -1995,9 +2079,22 @@
     var parts = F.resolveParts(partsEquipMapOf(p))
     var found = findBaitSlot(p)
     var bait = found ? found.bait : null
+    // 2026-12-29 — 입질 순간(bite) 이미 미끼를 1개 소모한 상태를 hookSeen 에서 읽는다 (중복 차감 0회)
+    var biteConsumed = false
+    var biteBaitBase = ''
+    try {
+      var hsF = hookSeen[uuidOf(p)]
+      if (hsF && hsF.biteConsumed) { biteConsumed = true; biteBaitBase = String(hsF.baitBase || '') }
+    } catch (eHs) {}
+    // 마지막 미끼가 입질 때 소모돼 슬롯이 비었어도, 그 입질에 쓴 미끼 보정은 유지한다
+    if (!bait && biteConsumed && biteBaitBase) {
+      var bbF = null
+      try { bbF = F.baitByBase(biteBaitBase) } catch (eBb) { bbF = null }
+      if (bbF) bait = bbF
+    }
     // rod = 위에서 확인한 커스텀 낚싯대(레벨 1~10) — 자기 단계 보정 · parts(찌·릴·줄·바늘) 합산
     var pick = rollFishFor(p, ctx, rod, bait, ctx.rain, parts)
-    // C-2 (2026-12-29) — 미끼 차감은 startMinigame(미니게임이 실제로 시작되는 순간)에서 1개. 여기(입질 전)서는 차감하지 않는다.
+    // C-2 (2026-12-29) — 미끼 차감: 입질 때 이미 소모(biteConsumed)했으면 여기서 다시 차감하지 않는다.
     var baitLeft = bait ? baitCountOf(p, bait.base) : 0
     var server = serverOf(p)
     // ── 찌(waterline)의 실제 월드 좌표 — 입질·물보라 파티클을 이 지점(hookPos)에 뿌린다(플레이어 위치 아님) ──
@@ -2013,6 +2110,7 @@
     var hposData = (isFinite(hx) && isFinite(hy) && isFinite(hz)) ? { x: hx, y: hy, z: hz } : null
     startMinigame(p, server, pick.fish, pick.grade, {
       rod: rod, bait: bait, baitLeft: baitLeft, parts: parts,
+      baitConsumed: biteConsumed,
       hookPos: hposData, hookWater: ctx.water, hookBiome: ctx.biome
     })
     // 찌는 이미 회수됨(player.fishing = null) → 낚싯대 모델은 자동으로 대기 모델(rod_<key>.json)로 돌아간다

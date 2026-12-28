@@ -328,17 +328,76 @@
   var DOCK_BOTTOM = 14
   var LAY = { k: 1, ox: 0, oy: 0, sw: 0, sh: 0 }
 
-  // 7탭 정의 — MenuCore(메뉴 공용)와 같은 순서 · 없으면 같은 값의 기본(독은 항상 메뉴 활성)
-  var TABS = MCORE ? MCORE.TABS : [
+  // 2026-12-29 — 사이드 독 탭을 차원별로 통일 (생활 7탭 · 모험/보스 7탭). 고정 TABS 대신 global.MenuCore.tabsForDim(dimIdNow())
+  //   차원 읽기 3중 안전화: ① mc.level.dimension() ② mc.player.level().dimension() ③ Client.level + 'namespace:path' 정규화
+  //   ('ResourceKey[minecraft:dimension / kubejs:rrpg]' 표기도 kubejs:rrpg 로 뽑는다)
+  var SIDE_BASE_TABS = [
     { id: 'character', label: '캐릭터', glyph: 'knight' },
     { id: 'stats', label: '능력치', glyph: 'crest' },
     { id: 'skill', label: '스킬', glyph: 'skill' },
     { id: 'life', label: '생활', glyph: 'sprout' },
     { id: 'shop', label: '상점', glyph: 'coinbag' },
+    { id: 'fishing', label: '낚시', glyph: 'fishing' },
     { id: 'party', label: '파티', glyph: 'party' },
     { id: 'codex', label: '도감', glyph: 'book' },
     { id: 'menu', label: '메뉴', glyph: 'gear' }
   ]
+  function dimNorm(raw) {
+    var s = String(raw === undefined || raw === null ? '' : raw)
+    var m = s.match(/[a-z0-9_.-]+:[a-z0-9_\/.-]+/g)
+    return (m && m.length > 0) ? m[m.length - 1] : ''
+  }
+  function dimReadOf(lv) {
+    if (!lv) return ''
+    var out = ''
+    try {
+      var d = lv.dimension
+      if (typeof d === 'function') {
+        try { var k = d(); if (k) { try { out = dimNorm(k.location()) } catch (eL) { out = '' } if (!out) out = dimNorm(k) } } catch (eD) {}
+      } else if (d) {
+        try { out = dimNorm(d.location()) } catch (eL2) { out = '' }
+        if (!out) out = dimNorm(d)
+      }
+    } catch (e1) { out = '' }
+    if (!out) { try { out = dimNorm(lv.dimension().location()) } catch (e2) {} }
+    if (!out) { try { out = dimNorm(lv.dimension()) } catch (e3) {} }
+    return out
+  }
+  function dimIdNow() {
+    var mci = null
+    try { if (typeof mc !== 'undefined' && mc) mci = mc } catch (eM0) {}
+    if (!mci) { try { mci = Java.loadClass('net.minecraft.client.Minecraft').getInstance() } catch (eM1) { mci = null } }
+    var out = ''
+    try { out = dimReadOf(mci ? mci.level : null) } catch (eA) { out = '' }
+    if (out) return out
+    try {
+      var pl = mci ? mci.player : null
+      if (pl) {
+        var lv1 = null
+        try { lv1 = (typeof pl.level === 'function') ? pl.level() : pl.level } catch (eP) { lv1 = null }
+        out = dimReadOf(lv1)
+        if (out) return out
+      }
+    } catch (eB) {}
+    try {
+      if (typeof Client !== 'undefined' && Client) {
+        var clv = Client.level
+        if (typeof clv === 'function') clv = clv()
+        out = dimReadOf(clv)
+      }
+    } catch (eC) { out = '' }
+    return out || ''
+  }
+  function sideTabsNow() {
+    try {
+      var mc0 = (typeof global !== 'undefined' && global) ? global.MenuCore : null
+      if (mc0 && typeof mc0.tabsForDim === 'function') {
+        var t0 = mc0.tabsForDim(dimIdNow())
+        if (t0 && t0.length) return t0
+      }
+    } catch (eT) {}
+    return SIDE_BASE_TABS
+  }
   var ACTIVE_TAB = 'menu'
 
   // 지도 뷰포트 · 범례 · 구역 카드 자리 (창 기준 상대 좌표 + WX)
@@ -457,14 +516,15 @@
     if (y1 < y0) y1 = y0
     return { x0: x0, y0: y0, x1: x1, y1: y1 }
   }
-  // 왼쪽 7탭 독 자리 — MenuCore.dockTabRects(창 높이) 사용 (위 6탭 상단 14px · 메뉴 탭 하단 고정)
-  function dockRects() {
+  // 왼쪽 사이드 독 자리 — MenuCore.dockTabRects(창 높이, 현재 차원 탭 수) 사용 (위 탭 상단 14px · 메뉴 탭 하단 고정)
+  function dockRects(tabCount) {
+    var n = (tabCount && tabCount > 0) ? tabCount : sideTabsNow().length
     if (MCORE && typeof MCORE.dockTabRects === 'function') {
-      try { return MCORE.dockTabRects(WH) } catch (e0) {}
+      try { return MCORE.dockTabRects(WH, n) } catch (e0) {}
     }
     var out = []
-    for (var i = 0; i < TABS.length; i++) {
-      var y = (i === TABS.length - 1) ? Math.round(WH - DOCK_BOTTOM - TAB_H) : DOCK_TOP + i * TAB_STEP
+    for (var i = 0; i < n; i++) {
+      var y = (i === n - 1) ? Math.round(WH - DOCK_BOTTOM - TAB_H) : DOCK_TOP + i * TAB_STEP
       out.push({ x: 0, y: y, w: TAB_W, h: TAB_H })
     }
     return out
@@ -758,23 +818,25 @@
   }
   function drawDock(g, font, mx, my, push) {
     var i
-    var rects = dockRects()
+    var tabs = sideTabsNow()
+    var n = tabs.length
+    var rects = dockRects(n)
     var hovIdx = -1
-    for (i = 0; i < TABS.length; i++) {
+    for (i = 0; i < n; i++) {
       var r = rects[i]
-      var sel = (TABS[i].id === ACTIVE_TAB)
+      var sel = (tabs[i].id === ACTIVE_TAB)
       var hov = !sel && hit(mx, my, r.x, r.y, r.w, r.h)
       if (hov) { hovIdx = i; continue }
-      drawSideTab(g, font, r.x, r.y, TABS[i], sel, false)
+      drawSideTab(g, font, r.x, r.y, tabs[i], sel, false)
     }
     if (hovIdx >= 0) {
       var hr = rects[hovIdx]
-      drawSideTab(g, font, hr.x, hr.y, TABS[hovIdx], false, true)
+      drawSideTab(g, font, hr.x, hr.y, tabs[hovIdx], false, true)
     }
-    for (i = 0; i < TABS.length; i++) {
-      if (TABS[i].id === ACTIVE_TAB) continue
+    for (i = 0; i < n; i++) {
+      if (tabs[i].id === ACTIVE_TAB) continue
       var ar = rects[i]
-      push(ar.x, ar.y, ar.w, ar.h, 'tab:' + TABS[i].id)
+      push(ar.x, ar.y, ar.w, ar.h, 'tab:' + tabs[i].id)
     }
   }
   var FOCUS_CHIPS = [

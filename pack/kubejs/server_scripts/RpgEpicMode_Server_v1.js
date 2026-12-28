@@ -37,22 +37,47 @@
   if (!EFC) {
     console.error(TAG + ' EpicFightCapabilities 없음 — Epic Fight 모드 강제를 사용할 수 없습니다.')
   }
+  // 2026-12-29 — 모드 동기화 패킷 재전송용 (Epic Fight 클라 패치는 기본값이 EPICFIGHT 라,
+  //   차원 이동·재접속 으로 새 Inspach 가 만들어지면 서버가 '이미 VANILLA' 라며 패킷을 안 보내 클라만 전투 자세로 남는 문제를 막는다)
+  var SPM = null
+  try { SPM = Java.loadClass('yesman.epicfight.network.server.SPModifyPlayerData') } catch (eSpm) { SPM = null }
+  var EFNET = null
+  try { EFNET = Java.loadClass('yesman.epicfight.network.EpicFightNetworkManager') } catch (eNet) { EFNET = null }
+  var PMCls = null
+  try { PMCls = Java.loadClass('yesman.epicfight.world.capabilities.entitypatch.player.PlayerPatch$PlayerMode') } catch (ePmc) { PMCls = null }
 
+  function dimNorm(raw) {
+    var s = String(raw === undefined || raw === null ? '' : raw)
+    var m = s.match(/[a-z0-9_.-]+:[a-z0-9_\/.-]+/g)
+    if (m && m.length > 0) return m[m.length - 1]
+    return s
+  }
   function levelDimId(level) {
     if (!level) return ''
+    var out = ''
     try {
       var d = level.dimension
-      if (d) return String(typeof d === 'function' ? d().location() : d)
-    } catch (e1) {}
-    try { return String(level.dimension().location()) } catch (e2) {}
-    return ''
+      if (typeof d === 'function') {
+        try { var k = d(); if (k) { try { out = dimNorm(k.location()) } catch (eL) { out = '' } if (!out) out = dimNorm(k) } } catch (eD) {}
+      } else if (d) {
+        try { out = dimNorm(d.location()) } catch (eL2) { out = '' }
+        if (!out) out = dimNorm(d)
+      }
+    } catch (e1) { out = '' }
+    if (!out) { try { out = dimNorm(level.dimension().location()) } catch (e2) {} }
+    if (!out) { try { out = dimNorm(level.dimension()) } catch (e3) {} }
+    return out
   }
   function playerDimId(p) {
     if (!p) return ''
-    var d = ''
-    try { d = levelDimId(p.level) } catch (e1) {}
-    if (!d) { try { d = String(p.level().dimension().location()) } catch (e2) {} }
-    return d
+    var out = ''
+    try {
+      var lv = null
+      try { lv = (typeof p.level === 'function') ? p.level() : p.level } catch (eP) { lv = null }
+      out = levelDimId(lv)
+    } catch (e1) { out = '' }
+    if (!out) { try { out = dimNorm(p.level().dimension().location()) } catch (e2) {} }
+    return out
   }
   function isRrpgDim(d) {
     return d === DIM || d === DIM_BOSS
@@ -110,19 +135,39 @@
     try { if (typeof p.isSpectator === 'function' && p.isSpectator()) return true } catch (e1) {}
     return false
   }
+  // Epic Fight 클라 패치 모드를 패킷으로 직접 다시 보낸다 — 서버 패치가 이미 그 모드라도(토글 API 가 조기 return) 항상 전송.
+  function resendModePacket(p, wantEpic) {
+    if (!p || !SPM || !EFNET || !PMCls) return false
+    try {
+      var mode = null
+      try { mode = PMCls[wantEpic ? 'EPICFIGHT' : 'VANILLA'] } catch (eM0) { mode = null }
+      if (!mode) { try { mode = PMCls.valueOf(wantEpic ? 'EPICFIGHT' : 'VANILLA') } catch (eM1) { mode = null } }
+      if (!mode) return false
+      var pkt = SPM.setPlayerMode(Number(p.getId()), mode)
+      if (!pkt) return false
+      EFNET.sendToPlayer(pkt, p)
+      return true
+    } catch (eR) { return false }
+  }
 
   // 현재 차원·토글 상태에 맞는 Epic Fight 모드를 강제한다
-  function syncPlayer(p, why) {
+  function syncPlayer(p, why, forcePacket) {
     if (!p || isSpectator(p)) return
     var dim = playerDimId(p)
+    var wantEpic = false
     if (isRrpgDim(dim)) {
       // 전투 모드(핫바 닫힘 · mining=0) = Epic Fight Battle / 일반 모드(핫바 열림 · mining=1) = Mining(VANILLA)
-      forceMode(p, !miningFlag(p), why || dim)
+      wantEpic = !miningFlag(p)
+      forceMode(p, wantEpic, why || dim)
     } else {
       // 생활 월드 — 항상 Mining(VANILLA) 고정. 토글 플래그도 꺼 둔다.
       if (miningFlag(p)) setMiningFlag(p, false)
+      wantEpic = false
       forceMode(p, false, why || '생활월드')
     }
+    // 2026-12-29 — 서버 패치가 이미 원하는 모드여도 클라 패치가 새로 만들어져 기본값(EPICFIGHT)으로 남는 경우가 있어
+    //   동기화 패킷을 함께 보낸다 (생활 월드 = 매 0.5초 · 차원 이동/접속/리스폰 = 즉시 · forcePacket 이면 즉시 한 번 더)
+    resendModePacket(p, wantEpic)
   }
 
   // 클라 → 서버: ` 토글 결과 { mining: 0|1 }
@@ -160,6 +205,34 @@
   } catch (eRegL) {
     console.error(TAG + ' PlayerEvents.loggedIn 등록 실패: ' + eRegL)
   }
+
+  // 2026-12-29 — 차원 이동·리스폰 즉시 강제 (생활 월드로 들어오면 새 클라 패치가 기본 EPICFIGHT 로 남지 않게 패킷까지 보냄)
+  try {
+    if (typeof NativeEvents !== 'undefined' && NativeEvents && typeof NativeEvents.onEvent === 'function') {
+      var EV_CHANGE_DIM = 'net.neoforged.neoforge.event.entity.player.PlayerEvent$PlayerChangedDimensionEvent'
+      try {
+        NativeEvents.onEvent(EV_CHANGE_DIM, function (event) {
+          try {
+            var ent = null
+            try { ent = event.getEntity() } catch (e0) { ent = event.entity }
+            if (ent) { syncPlayer(ent, '차원이동'); syncPlayer(ent, '차원이동재확인') }
+          } catch (e1) {}
+        })
+      } catch (eRegDim) { console.error(TAG + ' 차원이동 이벤트 등록 실패: ' + eRegDim) }
+      var evRespawnNames = ['net.neoforged.neoforge.event.entity.player.PlayerEvent$PlayerRespawnEvent', 'net.neoforged.neoforge.event.entity.player.PlayerEvent$Clone']
+      for (var evi = 0; evi < evRespawnNames.length; evi++) {
+        try {
+          NativeEvents.onEvent(evRespawnNames[evi], function (event) {
+            try {
+              var ent2 = null
+              try { ent2 = event.getEntity() } catch (e2) { ent2 = event.entity }
+              if (ent2 && ent2.isAlive && ent2.isAlive()) syncPlayer(ent2, '리스폰')
+            } catch (e3) {}
+          })
+        } catch (eRegR) {}
+      }
+    }
+  } catch (eRegNative) {}
 
   try {
     PlayerEvents.tick(function (event) {

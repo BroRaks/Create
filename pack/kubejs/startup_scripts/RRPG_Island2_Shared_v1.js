@@ -10,7 +10,8 @@
 //     local 좌표(섬 중심 0,0 기준 · 월드 = local + OX/OZ)다.
 //   · 지도 텍스처 island2_map.png (1024²) 는 local x [-1050,1010] · z [-1110,950] (2060×2060블록) 을 1:1 로 덮는다.
 //     worldToTex / texToWorld 가 그 투영이다.
-//   · 서버 분할 생성기는 server_scripts/RRPG_Island2_Server_v1.js (완료 표식 rrpg_built_i2_v2 · 이전 rrpg_built_i2_v1 은 LEGACY · 시작 섬 rrpg_built_v14 와 분리).
+//   · 서버 분할 생성기는 server_scripts/RRPG_Island2_Server_v1.js (완료 표식 rrpg_built_i2_v3 · 이전 rrpg_built_i2_v2/v1 은 LEGACY · 시작 섬 rrpg_built_v14 와 분리).
+//     v3(1.5.70): 1.5.66 좌표 이동 때 옛 좌표(2850,80) 잔존 블록이 남은 월드를 위해 전체 clear 후 재건축 + 구 섬 정리 연동.
 //   · RRPG_World_Shared_v1.js 가 이 파일(global.RRPGIsland2)을 읽어 ZONES(5~8) · ISLANDS · POIS · islandAt ·
 //     starterZoneOf · starterHeightAt 에 합친다. (startup 로드 순서: RRPG_Island2_Shared → RRPG_World_Shared)
 //
@@ -25,8 +26,10 @@ global.RRPGIsland2 = (function () {
   var BX1 = BX0 + RX * CX
   var BZ1 = BZ0 + RZ * CZ
   var VERSION = 1
-  var BUILT_KEY = 'rrpg_built_i2_v2'
-  var LEGACY_BUILT_KEYS = ['rrpg_built_i2_v1']
+  var BUILT_KEY = 'rrpg_built_i2_v3'
+  var LEGACY_BUILT_KEYS = ['rrpg_built_i2_v2', 'rrpg_built_i2_v1']
+  // 생성기 forceload/clear 박스 (world = local + OX/OZ) — 서버 RRPG_Island2_Server_v1.js FL_* · 구 섬 정리 보호 박스와 같은 값
+  var BUILD_LOCAL = { x0: -1010, x1: 974, z0: -720, z1: 560, y0: 56, y1: 132 }
 
   // ── base64 디코딩 (startup 공용) ─────────────────────────────
   var B64_TBL = null
@@ -449,7 +452,7 @@ global.RRPGIsland2 = (function () {
   var POIS_RAW = D.pois || []
 
   return {
-    VERSION: VERSION, BUILT_KEY: BUILT_KEY, LEGACY_BUILT_KEYS: LEGACY_BUILT_KEYS,
+    VERSION: VERSION, BUILT_KEY: BUILT_KEY, LEGACY_BUILT_KEYS: LEGACY_BUILT_KEYS, BUILD_LOCAL: BUILD_LOCAL,
     OX: OX, OZ: OZ, PACK: D,
     GRID: GRID, RX: RX, RZ: RZ, CX: CX, CZ: CZ, BX0: BX0, BZ0: BZ0, BX1: BX1, BZ1: BZ1,
     ROADS: ROADS, POCKETS: POCKETS, GATES: GATES, LANDMARKS: LM, MAP: MAP,

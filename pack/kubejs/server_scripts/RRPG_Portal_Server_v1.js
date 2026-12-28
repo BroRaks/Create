@@ -149,8 +149,8 @@
       if (typeof SRV.isIslandBuilt === 'function') return !!SRV.isIslandBuilt(server, id)
     } catch (e0) {}
     try {
-      if (sid === 'island3') return String(server.persistentData.getString(W.STARTER_BUILT_KEY3 || 'rrpg_built_i3_v2') || '') === '1'
-      return String(server.persistentData.getString(W.STARTER_BUILT_KEY2 || 'rrpg_built_i2_v2') || '') === '1'
+      if (sid === 'island3') return String(server.persistentData.getString(W.STARTER_BUILT_KEY3 || 'rrpg_built_i3_v3') || '') === '1'
+      return String(server.persistentData.getString(W.STARTER_BUILT_KEY2 || 'rrpg_built_i2_v3') || '') === '1'
     } catch (e1) { return false }
   }
   function ensureIslandBuilt(server, id) {

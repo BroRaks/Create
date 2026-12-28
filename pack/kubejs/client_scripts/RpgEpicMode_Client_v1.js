@@ -70,20 +70,43 @@
   var errLogged = false
 
   var __dimCache = null
+  function dimNorm(raw) {
+    var s = String(raw === undefined || raw === null ? '' : raw)
+    var m = s.match(/[a-z0-9_.-]+:[a-z0-9_\/.-]+/g)
+    if (m && m.length > 0) return m[m.length - 1]
+    return ''
+  }
+  function dimReadOf(lv) {
+    if (!lv) return ''
+    var out = ''
+    try {
+      var d = lv.dimension
+      if (typeof d === 'function') {
+        try { var k = d(); if (k) { try { out = dimNorm(k.location()) } catch (eL) { out = '' } if (!out) out = dimNorm(k) } } catch (eD) {}
+      } else if (d) {
+        try { out = dimNorm(d.location()) } catch (eL2) { out = '' }
+        if (!out) out = dimNorm(d)
+      }
+    } catch (e1) { out = '' }
+    if (!out) { try { out = dimNorm(lv.dimension().location()) } catch (e2) {} }
+    if (!out) { try { out = dimNorm(lv.dimension()) } catch (e3) {} }
+    return out
+  }
   function clientDimId() {
     var __now = Date.now()
     if (__dimCache && (__now - __dimCache.at) < 250) return __dimCache.id
     var out = ''
-    try {
-      var lv = mc.level
-      if (lv) {
-        try { out = String(lv.dimension().location()) } catch (e0) { out = '' }
-        if (!out || out === 'undefined') {
-          try { var d0 = lv.dimension; if (d0 !== undefined && d0 !== null) out = String(d0) } catch (e1) {}
+    try { out = dimReadOf(mc ? mc.level : null) } catch (e0) { out = '' }
+    if (!out) {
+      try {
+        var pl = mc ? mc.player : null
+        if (pl) {
+          var lv1 = null
+          try { lv1 = (typeof pl.level === 'function') ? pl.level() : pl.level } catch (eP) { lv1 = null }
+          out = dimReadOf(lv1)
         }
-      }
-    } catch (e2) {}
-    if (out === 'undefined' || out === 'null') out = ''
+      } catch (ePl) {}
+    }
     __dimCache = { id: out, at: __now }
     return out
   }
@@ -112,15 +135,26 @@
     if (!EFC) return
     var patch = null
     try { patch = EFC.getCachedLocalPlayerPatch() } catch (e1) { patch = null }
+    // 2026-12-29 — 차원 이동/리스폰 뒤 캐시가 비었거나 이전 플레이어 객체면 현재 LocalPlayer 로 다시 얻는다
+    try {
+      var curP = mc ? mc.player : null
+      if (curP) {
+        var same = false
+        try { same = patch && patch.getOriginal && patch.getOriginal() === curP } catch (eOrig) { same = false }
+        if (!patch || !same) {
+          try { patch = EFC.getLocalPlayerPatch(curP) } catch (e2) { if (!patch) patch = null }
+        }
+      }
+    } catch (eRe) {}
     if (!patch) return
     var epic = false
-    try { epic = !!patch.isEpicFightMode() } catch (e2) { epic = false }
+    try { epic = !!patch.isEpicFightMode() } catch (e3) { epic = false }
     if (epic === !!wantEpic) return
     try {
       if (wantEpic) patch.toEpicFightMode(false)
       else patch.toVanillaMode(false)
       console.info(TAG + 'Epic 모드 동기화 → ' + (wantEpic ? 'EPICFIGHT(전투)' : 'VANILLA(일반)'))
-    } catch (e3) {
+    } catch (e4) {
       if (!errLogged) { errLogged = true; console.error(TAG + 'Epic 모드 동기화 실패: ' + e3) }
     }
   }

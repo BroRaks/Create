@@ -1532,7 +1532,7 @@
   //   탭 한 칸 48 x 28 (간격 2) · 독 전체 48 x 208 — 아이콘 위·글자 아래 큰 탭.
   //   화면이 세로로 짧으면 간격·높이를 줄여(compact) 7탭이 화면 안에 들어오게 한다.
   // ══════════════════════════════════════════════
-  var TABS = [
+  var ALL_TABS = [
     { id: 'character', label: '캐릭터', glyph: 'knight' },
     { id: 'stats', label: '능력치', glyph: 'crest' },
     { id: 'skill', label: '스킬', glyph: 'skill' },
@@ -1543,14 +1543,55 @@
     { id: 'codex', label: '도감', glyph: 'book' },
     { id: 'menu', label: '메뉴', glyph: 'gear' }
   ]
-  // 2026-12-28 형락님 — 인벤토리 사이드 탭을 월드(차원)별로 분리:
-  //   · 생활 월드(그 밖): 캐릭터 · 생활 · 상점 · 낚시 · 파티 · 도감 · 메뉴 (7탭 · 능력치/스킬 숨김)
-  //   · 모험(kubejs:rrpg) · 보스(kubejs:rrpg_boss): 캐릭터 · 능력치 · 스킬 · 생활 · 파티 · 도감 · 메뉴 (7탭 · 상점·낚시 숨김, 2026-12-29 "모험에 낚시 빼줘")
-  //   차원은 매번 mc.level.dimension() 에서 읽는다(캐시 안 함) → 차원 이동 뒤 인벤토리를 다시 열면 즉시 새 구성.
-  function dimIdNow() {
-    try { var lv0 = mc.level; if (lv0 && lv0.dimension) { var rl = lv0.dimension().location(); if (rl) return String(rl.toString()) } } catch (eD0) {}
-    try { var pl0 = mc.player; if (pl0 && pl0.level && pl0.level.dimension) { var rl2 = pl0.level.dimension().location(); if (rl2) return String(rl2.toString()) } } catch (eD1) {}
+  // 2026-12-29 — 모험 월드에서도 생활 탭(캐릭터·생활·상점·낚시…)이 뜨던 문제 수정 (3중 안전화).
+  //   · 예전 2번째 경로는 mc.player.level.dimension() — level 은 필드가 아니라 메서드 level() 이라 늘 건너뛰었다.
+  //     이제 차원을 읽는 세 경로 모두 'namespace:path' 로 정규화하고, 하나라도 읽히면 그 값을 쓴다.
+  //   · ① mc.level.dimension().location()  ② mc.player.level().dimension().location()  (level() 메서드/필드 둘 다)
+  //     ③ Client.level 폴백 — 모든 결과에서 'namespace:path' 만 뽑아 'ResourceKey[minecraft:dimension / kubejs:rrpg]'
+  //        같은 표기나 ResourceLocation 문자열도 kubejs:rrpg 로 정규화한다. 캐시하지 않는다(차원 이동 즉시 반영).
+  function normDim(raw) {
+    var s = String(raw === undefined || raw === null ? '' : raw)
+    var m = s.match(/[a-z0-9_.-]+:[a-z0-9_\/.-]+/g)
+    if (m && m.length > 0) return m[m.length - 1]
     return ''
+  }
+  function readDimOf(lv) {
+    if (!lv) return ''
+    var out = ''
+    try {
+      var d = lv.dimension
+      if (typeof d === 'function') {
+        try { var k = d(); if (k) { try { out = normDim(k.location()) } catch (eL) { out = '' } if (!out) out = normDim(k) } } catch (eD0) {}
+      } else if (d) {
+        try { out = normDim(d.location()) } catch (eL2) { out = '' }
+        if (!out) out = normDim(d)
+      }
+    } catch (e1) { out = '' }
+    if (!out) { try { out = normDim(lv.dimension().location()) } catch (e2) {} }
+    if (!out) { try { out = normDim(lv.dimension()) } catch (e3) {} }
+    return out
+  }
+  function dimIdNow() {
+    var out = ''
+    try { out = readDimOf(mc ? mc.level : null) } catch (eA) { out = '' }
+    if (out) return out
+    try {
+      var pl0 = mc ? mc.player : null
+      if (pl0) {
+        var lv1 = null
+        try { lv1 = (typeof pl0.level === 'function') ? pl0.level() : pl0.level } catch (eP0) { lv1 = null }
+        out = readDimOf(lv1)
+        if (out) return out
+      }
+    } catch (eB) {}
+    try {
+      if (typeof Client !== 'undefined' && Client) {
+        var clv = Client.level
+        if (typeof clv === 'function') clv = clv()
+        out = readDimOf(clv)
+      }
+    } catch (eC) { out = '' }
+    return out || ''
   }
   function isAdvDimNow() {
     var d = dimIdNow()
@@ -1566,8 +1607,8 @@
     } catch (eT0) {}
     var adv0 = isAdvDimNow()
     var out0 = []
-    for (var ti = 0; ti < TABS.length; ti++) {
-      var tb = TABS[ti]
+    for (var ti = 0; ti < ALL_TABS.length; ti++) {
+      var tb = ALL_TABS[ti]
       if (adv0 && (tb.id === 'shop' || tb.id === 'fishing')) continue
       if (!adv0 && (tb.id === 'stats' || tb.id === 'skill')) continue
       out0.push(tb)
@@ -1584,7 +1625,7 @@
   // 탭 사이 간격 — 9탭이 한 줄로 붙어 보이지 않을 만큼만
   var TAB_GAP = 2
   var TAB_STEP = TAB_H + TAB_GAP
-  var TAB_ROWS = TABS.length   // 최대 탭 수(9) — 실제 행 수는 dockMetrics 안에서 tabsNow().length 로 계산
+  var TAB_ROWS = ALL_TABS.length   // 최대 탭 수(9) — 실제 행 수는 dockMetrics 안에서 tabsNow().length 로 계산
   // 독 전체 폭 = 탭 폭 (1열)
   var TAB_STRIP_W = TAB_W
   // 독 전체 높이 — 7탭: 6*30 + 28 = 208
@@ -3326,5 +3367,5 @@
     sharedAt = Date.now()
   }))
 
-  console.info(logTag + '생활 수첩 클라이언트(v17.1 · 6종 카드 3×2 · 8탭 1열 · 출석·랭킹·거래소) 준비 완료 (탭 ' + TABS.length + '개)')
+  console.info(logTag + '생활 수첩 클라이언트(v17.1 · 6종 카드 3×2 · 8탭 1열 · 출석·랭킹·거래소) 준비 완료 (탭 ' + ALL_TABS.length + '개)')
 })()

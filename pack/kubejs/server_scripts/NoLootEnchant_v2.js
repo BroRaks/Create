@@ -89,6 +89,21 @@
   var ENCHANTED_BOOK_ID = 'minecraft:enchanted_book'
   // 서버에서 쓰지 않는 마법부여 (Forge_Shared_v5.js BLOCKED_ENCHANTS · NoMending_v1.js 와 같은 id)
   var MENDING_ID = 'minecraft:mending'
+  // 2026-12-29: 수선 + Epic Fight 자체 인챈트 4종(epicfight:unshakable 등) — 루트 JSON·보호 장비·상인 거래에서도 뗀다
+  var BLOCKED_ENCHANTS = {
+    'minecraft:mending': 1,
+    'epicfight:armor_piercing': 1,
+    'epicfight:impactful': 1,
+    'epicfight:lightweight': 1,
+    'epicfight:unshakable': 1
+  }
+  var BLOCKED_ENCHANT_LIST = ['minecraft:mending', 'epicfight:armor_piercing', 'epicfight:impactful', 'epicfight:lightweight', 'epicfight:unshakable']
+  function isBlockedEnchantId(id) {
+    var k = String(id === undefined || id === null ? '' : id).trim().toLowerCase()
+    if (!k) return false
+    if (k.indexOf(':') < 0) k = 'minecraft:' + k
+    return BLOCKED_ENCHANTS[k] === 1
+  }
 
   // 이 컴포넌트가 붙은 아이템 = 플레이어가 만든/강화한/각인한 장비 → 손대지 않는다.
   var FSYS_PREFIX = 'fsys'
@@ -324,7 +339,7 @@
         warnOnce('mendingUnknown', 'id를 읽을 수 없는 마법부여가 있어 수선 정리를 중단합니다 (다른 마법부여 삭제 방지).')
         return 0
       }
-      if (entries[i].id === MENDING_ID) removed++
+      if (isBlockedEnchantId(entries[i].id)) removed++
       else keep.push(entries[i])
     }
     if (removed === 0) return 0
@@ -400,7 +415,7 @@
         var h2 = it2.next()
         var id2 = String(holderIdOf(h2) || '').toLowerCase()
         if (!id2) { exact = false; continue }
-        if (id2 === MENDING_ID) { still++; exact = false; continue }
+        if (isBlockedEnchantId(id2)) { still++; exact = false; continue }
         kept++
         var lv2 = 1
         try { lv2 = Math.max(1, Math.floor(Number(after.getLevel(h2)) || 1)) } catch (eLv2) { lv2 = 1 }
@@ -622,10 +637,14 @@
       if (!isObj(el)) continue
       var inner = el.getAsJsonObject()
       try {
-        if (inner.has(MENDING_ID)) { inner.remove(MENDING_ID); stats.mending++ }
-        if (inner.has('mending')) { inner.remove('mending'); stats.mending++ }
+        for (var bi = 0; bi < BLOCKED_ENCHANT_LIST.length; bi++) {
+          var bid = BLOCKED_ENCHANT_LIST[bi]
+          var shortId = bid.substring(bid.indexOf(':') + 1)
+          if (inner.has(bid)) { inner.remove(bid); stats.mending++ }
+          if (inner.has(shortId)) { inner.remove(shortId); stats.mending++ }
+        }
       } catch (e1) {
-        warnOnce('mendingJson', '테이블 JSON 의 수선 키를 지우지 못했습니다: ' + shortErr(e1))
+        warnOnce('mendingJson', '테이블 JSON 의 차단 마법부여 키를 지우지 못했습니다: ' + shortErr(e1))
       }
     }
   }
@@ -997,7 +1016,7 @@
             if (!got) continue
             var it = got.keySet().iterator()
             while (it.hasNext()) {
-              if (String(holderIdOf(it.next()) || '').toLowerCase() === MENDING_ID) mendingLeft = true
+              if (isBlockedEnchantId(String(holderIdOf(it.next()) || ''))) mendingLeft = true
             }
           }
         } catch (eCheck) { mendingLeft = true }

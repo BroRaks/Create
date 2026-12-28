@@ -27,7 +27,14 @@
 
   // 서버에서 쓰지 않는 마법부여 — Forge_Shared_v5.js 의 BLOCKED_ENCHANTS 와 같은 목록입니다.
   //   (startup 스크립트가 없거나 달라도 이 파일 하나로 수선은 지워집니다)
-  var BLOCKED = { 'minecraft:mending': 1 }
+  var BLOCKED = {
+    'minecraft:mending': 1,
+    // 2026-12-29: Epic Fight 자체 인챈트 4종 — 인벤토리·엔더 상자·각인 칸에서도 정리
+    'epicfight:armor_piercing': 1,
+    'epicfight:impactful': 1,
+    'epicfight:lightweight': 1,
+    'epicfight:unshakable': 1
+  }
 
   var MENDING_ID = 'minecraft:mending'
   var ENCHANTED_BOOK_ID = 'minecraft:enchanted_book'

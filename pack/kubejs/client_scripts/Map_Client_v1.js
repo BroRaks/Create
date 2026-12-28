@@ -56,7 +56,7 @@
   var TAB_GAP = 2
   var TAB_STEP = TAB_H + TAB_GAP
   var TAB_COUNT = 7
-  var TAB_STRIP_H = (TAB_COUNT - 1) * TAB_STEP + TAB_H   // 7탭 → 208 (참고값)
+  var TAB_STRIP_H = (9 - 1) * TAB_STEP + TAB_H   // 9탭 최대 기준(차원별 7 또는 8)
   // 2026-12-20 형락님: 위 6탭은 창 맨 위에서 시작 · '메뉴' 탭 1개만 창 맨 아래 고정
   var DOCK_TOP = 14
   var DOCK_BOTTOM = 14
@@ -74,16 +74,76 @@
   var ZOOMS = [0.890625, 1.336, 2.0, 3.0, 4.5]
   var ZOOM_DEFAULT = 1
 
-  var TABS = [
+  // 2026-12-29 — 사이드 독 탭을 차원별로 통일 (생활 7탭 · 모험/보스 7탭). 고정 TABS 대신 global.MenuCore.tabsForDim(dimIdNow())
+  //   차원 읽기 3중 안전화: ① mc.level.dimension() ② mc.player.level().dimension() ③ Client.level + 'namespace:path' 정규화
+  //   ('ResourceKey[minecraft:dimension / kubejs:rrpg]' 표기도 kubejs:rrpg 로 뽑는다)
+  var SIDE_BASE_TABS = [
     { id: 'character', label: '캐릭터', glyph: 'knight' },
     { id: 'stats', label: '능력치', glyph: 'crest' },
     { id: 'skill', label: '스킬', glyph: 'skill' },
     { id: 'life', label: '생활', glyph: 'sprout' },
     { id: 'shop', label: '상점', glyph: 'coinbag' },
+    { id: 'fishing', label: '낚시', glyph: 'fishing' },
     { id: 'party', label: '파티', glyph: 'party' },
     { id: 'codex', label: '도감', glyph: 'book' },
     { id: 'menu', label: '메뉴', glyph: 'gear' }
   ]
+  function dimNorm(raw) {
+    var s = String(raw === undefined || raw === null ? '' : raw)
+    var m = s.match(/[a-z0-9_.-]+:[a-z0-9_\/.-]+/g)
+    return (m && m.length > 0) ? m[m.length - 1] : ''
+  }
+  function dimReadOf(lv) {
+    if (!lv) return ''
+    var out = ''
+    try {
+      var d = lv.dimension
+      if (typeof d === 'function') {
+        try { var k = d(); if (k) { try { out = dimNorm(k.location()) } catch (eL) { out = '' } if (!out) out = dimNorm(k) } } catch (eD) {}
+      } else if (d) {
+        try { out = dimNorm(d.location()) } catch (eL2) { out = '' }
+        if (!out) out = dimNorm(d)
+      }
+    } catch (e1) { out = '' }
+    if (!out) { try { out = dimNorm(lv.dimension().location()) } catch (e2) {} }
+    if (!out) { try { out = dimNorm(lv.dimension()) } catch (e3) {} }
+    return out
+  }
+  function dimIdNow() {
+    var mci = null
+    try { if (typeof mc !== 'undefined' && mc) mci = mc } catch (eM0) {}
+    if (!mci) { try { mci = Java.loadClass('net.minecraft.client.Minecraft').getInstance() } catch (eM1) { mci = null } }
+    var out = ''
+    try { out = dimReadOf(mci ? mci.level : null) } catch (eA) { out = '' }
+    if (out) return out
+    try {
+      var pl = mci ? mci.player : null
+      if (pl) {
+        var lv1 = null
+        try { lv1 = (typeof pl.level === 'function') ? pl.level() : pl.level } catch (eP) { lv1 = null }
+        out = dimReadOf(lv1)
+        if (out) return out
+      }
+    } catch (eB) {}
+    try {
+      if (typeof Client !== 'undefined' && Client) {
+        var clv = Client.level
+        if (typeof clv === 'function') clv = clv()
+        out = dimReadOf(clv)
+      }
+    } catch (eC) { out = '' }
+    return out || ''
+  }
+  function sideTabsNow() {
+    try {
+      var mc0 = (typeof global !== 'undefined' && global) ? global.MenuCore : null
+      if (mc0 && typeof mc0.tabsForDim === 'function') {
+        var t0 = mc0.tabsForDim(dimIdNow())
+        if (t0 && t0.length) return t0
+      }
+    } catch (eT) {}
+    return SIDE_BASE_TABS
+  }
 
   // 버튼 자리 (창 기준 좌표)
   var BTN = {
@@ -2440,9 +2500,10 @@
       sel ? S.offwhite : (hov ? S.ink : S.inkSoft), false)
   }
 
-  function tabRectAt(dock, idx) {
+  function tabRectAt(dock, idx, tabCount) {
+    var n = (tabCount && tabCount > 0) ? tabCount : sideTabsNow().length
     var y = dock.y + idx * dock.step
-    if (dock.menuY !== undefined && dock.menuY !== null && idx === TABS.length - 1) y = dock.menuY
+    if (dock.menuY !== undefined && dock.menuY !== null && idx === n - 1) y = dock.menuY
     return { x: dock.x, y: y, w: TAB_W, h: dock.tabH }
   }
 
@@ -2453,23 +2514,25 @@
     var r = null
     var sel = false
     var hov = false
-    for (i = 0; i < TABS.length; i++) {
-      r = tabRectAt(dock, i)
+    var tabs = sideTabsNow()
+    var n = tabs.length
+    for (i = 0; i < n; i++) {
+      r = tabRectAt(dock, i, n)
       rects.push(r)
-      sel = (TABS[i].id === 'menu')
+      sel = (tabs[i].id === 'menu')
       hov = !sel && hit(mx, my, r.x, r.y, r.w, r.h)
       if (hov) { hovIdx = i; continue }
-      drawSideTab(g, font, r.x, r.y, TABS[i], sel, false, dock.tabH)
+      drawSideTab(g, font, r.x, r.y, tabs[i], sel, false, dock.tabH)
     }
     if (hovIdx >= 0) {
       r = rects[hovIdx]
-      drawSideTab(g, font, r.x, r.y, TABS[hovIdx], false, true, dock.tabH)
+      drawSideTab(g, font, r.x, r.y, tabs[hovIdx], false, true, dock.tabH)
     }
-    for (i = 0; i < TABS.length; i++) {
-      if (TABS[i].id === 'menu') continue
+    for (i = 0; i < n; i++) {
+      if (tabs[i].id === 'menu') continue
       St.clickAreas.push({
         x: rects[i].x, y: rects[i].y, w: rects[i].w, h: rects[i].h,
-        fn: makeTabSwitch(TABS[i].id)
+        fn: makeTabSwitch(tabs[i].id)
       })
     }
   }

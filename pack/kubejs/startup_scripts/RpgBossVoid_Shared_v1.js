@@ -89,8 +89,10 @@ global.RpgBossVoid = (function () {
     }
   }
 
-  // ── 입구 제단 (시작의 섬 4구역 늪지 · 기존 균사체 보스 포탈 서쪽 13블록 — 내륙 방향) ──
-  //   기존 보스 포탈(500,38)에서 서쪽 -13 → (487,38). 서버가 지표를 찾아 그 자리에 자수정·발광석 제단을 만든다.
+  // ── 입구 제단 (시작의 섬 4구역 늪지 · 옛 균사체 보스 포탈 서쪽 13블록 자리) ──
+  //   2026-12-29 형락님 "군주 지우고\n공허꽃도 군주처럼 창뜨고 입장할꺼야"
+  //   → (487,38) 고정 좌표로 분리(옛 500,38 포탈이 사라졌으므로 bossPad 상대 계산 제거).
+  //     제단 위에 0.5초 서면 「공허의 꽃」 입장 UI 창이 뜨고 [입장하기] 를 눌렀을 때만 보스 차원으로 입장한다.
   var PAD_REL = { dx: -13, dz: 0 }
   var PAD = { x: 487, z: 38, r: 3.2, enterTicks: 10 }
 
@@ -224,16 +226,8 @@ global.RpgBossVoid = (function () {
 
   // ── 도우미 ──────────────────────────────────────────────────────
   function padSpot() {
-    var out = { x: PAD.x, z: PAD.z, r: PAD.r }
-    try {
-      if (typeof global !== 'undefined' && global && global.RRPGWorld && global.RRPGWorld.STARTER && global.RRPGWorld.STARTER.bossPad) {
-        var bp = global.RRPGWorld.STARTER.bossPad
-        out.x = Number(bp.x) + Number(PAD_REL.dx)
-        out.z = Number(bp.z) + Number(PAD_REL.dz)
-        out.r = PAD.r
-      }
-    } catch (e) {}
-    return out
+    // 2026-12-29 — (487,38) 고정 (옛 균사체 포탈 500,38 상대 계산 제거 · 포탈 제거 뒤에도 좌표가 흔들리지 않게)
+    return { x: PAD.x, z: PAD.z, r: PAD.r }
   }
   function arenaCenter() {
     return { x: ARENA.x, z: ARENA.z, y: ARENA.y, r: ARENA.r }

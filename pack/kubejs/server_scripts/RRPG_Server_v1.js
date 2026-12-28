@@ -1415,6 +1415,10 @@ function rrpgBossPadIdAt(r) {
   return 'minecraft:deepslate_tiles'
 }
 function rrpgTaskBossPad(level) {
+  // 2026-12-29 형락님 " 군주 지우고" — 늪지 균사체 포자 군주 입구 포탈/제단(500,38) 건설 비활성화.
+  //   기존 월드에 남은 블록은 RRPG_OldIslandCleanup_Server_v1.js (rrpg_cleanup_old_i2i3_v1 · /RRPG구섬정리) 가 정리한다.
+  return
+  /* DISABLED_2026-12-29
   var w = RRPG_W
   var bp = w.STARTER.bossPad
   if (!bp) return
@@ -1455,6 +1459,7 @@ function rrpgTaskBossPad(level) {
     rrpgReserve(px, pz, 1.5)
   }
   rrpgReserve(cx, cz, Math.ceil(R) + 1.5)
+  */
 }
 
 // ── 나무 다리 (모든 도로의 물 건너는 구간 자동) ───────────────────

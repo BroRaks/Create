@@ -335,7 +335,12 @@
   //   · 여기에 id 를 더하면 그 마법부여는 각인 후보에서 빠지고, 이미 붙어 있던 것도 정리됩니다.
   // ══════════════════════════════════════════════════════════════
   var BLOCKED_ENCHANTS = {
-    'minecraft:mending': 1
+    'minecraft:mending': 1,
+    // 2026-12-29: Epic Fight 자체 인챈트(data/epicfight/enchantment/*.json) — 마법부여대·전리품·주민 거래·모루·각인에서 전면 차단
+    'epicfight:armor_piercing': 1,
+    'epicfight:impactful': 1,
+    'epicfight:lightweight': 1,
+    'epicfight:unshakable': 1
   }
 
   function isBlockedEnchant(id) {

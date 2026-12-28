@@ -605,10 +605,8 @@
     try { RaksFx.setDim(d) } catch (eD) {}
     try {
       if (d === 'kubejs:rrpg' && S) {
-        var ps = (typeof S.padSpot === 'function') ? S.padSpot() : S.PAD
-        var fx = S.FX || {}
-        var pp = fx.padPortal || { r: 2.6, h: 4.4 }
-        RaksFx.setPortal('boss_pad', d, Number(ps.x) + 0.5, 65.0, Number(ps.z) + 0.5, pp.r, pp.h)
+        // 2026-12-29 형락님 "군주 지우고" — 늪지 군주 입구 포탈(500,38) 시각효과 제거 (예전에 남은 포탈 렌더가 있으면 지운다)
+        try { RaksFx.clearPortal('boss_pad') } catch (eCp) {}
       } else if (d === DIM_BOSS && S && S.ARENA) {
         var a = S.ARENA
         var fx2 = S.FX || {}

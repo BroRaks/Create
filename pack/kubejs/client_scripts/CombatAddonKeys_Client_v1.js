@@ -1,6 +1,12 @@
 // kubejs/client_scripts/CombatAddonKeys_Client_v1.js
 // v1 (2026-12-25) — 새 전투 애드온(Epic Fight · Invincible Lib · Sword Soaring · FDLib) 키바인드 '지정 안 함'
 // v2 (2026-12-28) — Block Factory's Bosses Dodge Roll 해제 추가 (key.block_factorys_bosses.dodge_roll · 기본 Z)
+// v3 (2026-12-29) — 형락님 "dodge roll 은 아예 제거시켜 키" → "모험에서도"
+//   · key.block_factorys_bosses.dodge_roll 은 현재 키가 무엇이든(기본 Z · 유저가 바꾼 다른 키 포함) 항상 key.keyboard.unknown 으로 고정한다.
+//   · 20틱마다/접속 때만 보던 1회 정리를 넘어, 매 틱 enforceDodgeUnbound() 가 계속 지킨다 —
+//     키 설정 화면에서 다시 지정해도 다음 틱에 바로 unknown 으로 되돌리고 저장한다 (생활·모험·보스 월드 전부).
+//   · 서버 쪽 차단은 server_scripts/BfbDodgeBlock_Server_v1.js 가 RollAttachment.isRolling() 을 매 틱 감지해 즉시 롤을 취소한다.
+//   · Epic Fight 자체 회피(key.epicfight.dodge = 왼쪽 Alt)와 스킬 키는 건드리지 않는다.
 //   · 예외: key.epicfight.dodge = 왼쪽 Alt — 형락님 "Epic Fight 회피기 Alt 키로 지정해두고"
 //   · K 키 스킬창은 Epic Fight 스킬창이 아니라 자체 스킬창이다 (2026-12-26 정정).
 //     Epic skill_gui 는 '지정 안 함'으로 되돌리고, K 입력은 SkillTab_Client_v1.js 가 직접 본다.
@@ -70,10 +76,10 @@
     // Block Factory's Bosses — Dodge Roll (기본 Z · WI-Zoom Z 와 겹침 · 2026-12-28 형락님 제보)
     { name: 'key.block_factorys_bosses.dodge_roll', defaultKey: 'key.keyboard.z' }
   ]
-  // Epic Fight 자체 전환 키는 현재 키가 무엇이든 무조건 해제한다 (2026-12-25).
-  // 유저가 ` 등으로 지정해 두면 모드 키만으로 Epic 모드가 바뀌어 자체 ` 토글과 꼬이고,
-  // 게임룰 경고 메시지도 뜬다. 전환은 자체 ` 토글 하나로만 한다.
-  var FORCE_UNBIND = ['key.epicfight.switch_mode']
+  // 현재 키가 무엇이든 무조건 해제하는 키매핑.
+  //   · Epic Fight 자체 전환 키(2026-12-25): 유저가 ` 등으로 지정해 두면 모드 키만으로 Epic 모드가 바뀌고 게임룰 경고가 뜬다.
+  //   · Block Factory's Bosses dodge_roll(2026-12-29 형락님 "아예 제거시켜 키 · 모험에서도"): 키가 무엇이든 항상 해제 + 매 틱 유지.
+  var FORCE_UNBIND = ['key.epicfight.switch_mode', 'key.block_factorys_bosses.dodge_roll']
   var EXPECTED = TARGETS.length + 1 + ASSIGN.length      // + dodge + attack/guard (switch_mode 는 TARGETS 에 포함)
   var MAX_TRIES = 400
 
@@ -93,6 +99,9 @@
   var tryCount = 0
   var tickN = 0
   var errLogged = false
+  var DODGE_UNBIND_NAME = 'key.block_factorys_bosses.dodge_roll'
+  var dodgeMapCache = null
+  var dodgeLogged = false
 
   function log(msg) {
     try { console.info(TAG + msg) } catch (e) {}
@@ -237,6 +246,42 @@
     return true
   }
 
+  // 2026-12-29 — BFB dodge_roll 키 상시 해제. 매 틱 불러도 가볍게(캐시한 KeyMapping 참조 1개만 검사).
+  function enforceDodgeUnbound() {
+    var opts = null
+    try { opts = mc.options } catch (e0) { opts = null }
+    if (!opts) return false
+    var unknown = unknownKeyObj()
+    if (!unknown) return false
+    var m = dodgeMapCache
+    if (!m) {
+      var mappings = null
+      try { mappings = opts.keyMappings } catch (e1) { mappings = null }
+      if (!mappings || !mappings.length) return false
+      for (var i = 0; i < mappings.length; i++) {
+        var mm = mappings[i]
+        if (!mm) continue
+        var nm = ''
+        try { nm = String(mm.getName()) } catch (e2) { continue }
+        if (nm === DODGE_UNBIND_NAME) { m = mm; dodgeMapCache = mm; break }
+      }
+      if (!m) return false
+    }
+    var cur = baseKeyName(m)
+    if (cur === UNKNOWN_KEY_NAME) return true
+    try {
+      m.setKey(unknown)
+      if (KeyMapping) { try { KeyMapping.resetMapping() } catch (e3) {} }
+      try { opts.save() } catch (e4) {}
+      if (!dodgeLogged) { dodgeLogged = true }
+      log('dodge_roll 키 상시 해제 유지: ' + cur + ' → ' + UNKNOWN_KEY_NAME)
+      return true
+    } catch (e5) {
+      if (!errLogged) { errLogged = true; console.error(TAG + 'dodge_roll 상시 해제 실패: ' + e5) }
+      return false
+    }
+  }
+
   function saveMapping(opts) {
     if (KeyMapping) { try { KeyMapping.resetMapping() } catch (e8) {} }
     try { opts.save() } catch (e9) { console.error(TAG + 'options.txt 저장 실패: ' + e9) }
@@ -253,12 +298,15 @@
     if (ClientEvents.loggedIn) {
       ClientEvents.loggedIn(event => {
         try { applyOnce() } catch (eL) { console.error(TAG + '접속 후 키 정리 실패: ' + eL) }
+        try { enforceDodgeUnbound() } catch (eL2) {}
       })
     }
   } catch (eRegL) {}
 
   try {
     ClientEvents.tick(event => {
+      // 매 틱 — dodge_roll 은 키가 바뀌면 즉시 unknown 으로 되돌린다 (키 설정 화면에서 다시 지정해도 다음 틱에 해제)
+      try { enforceDodgeUnbound() } catch (eEd) {}
       if (done) return
       tickN++
       if (tickN % 10 !== 0) return

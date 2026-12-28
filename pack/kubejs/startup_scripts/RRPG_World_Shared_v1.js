@@ -338,15 +338,13 @@ global.RRPGWorld = (function () {
     village: { id: 'village', label: '마을' },
     hunt: { id: 'hunt', label: '사냥터' },
     portal: { id: 'portal', label: '포탈' },
-    dock: { id: 'dock', label: '부두' },
-    boss: { id: 'boss', label: '보스 입구' }
+    dock: { id: 'dock', label: '부두' }
   }
   var LEGEND = [
     { id: 'village', label: '마을' },
     { id: 'hunt', label: '사냥터' },
     { id: 'portal', label: '포탈' },
-    { id: 'dock', label: '부두' },
-    { id: 'boss', label: '보스 입구' }
+    { id: 'dock', label: '부두' }
   ]
 
   // ── 수학 · 노이즈 도우미 ─────────────────────────────────────
@@ -423,7 +421,7 @@ global.RRPGWorld = (function () {
         zn[p.zone] + ' · 길가 평탄 사냥터 마당 (지름 ' + Math.round(p.r * 2) + '칸 · 도로에서 바로 진입)'])
     }
     STARTER_POIS.push(['dock', 'eastdock', '고대 폐허 부두', V13DATA.eastDock.shore[0], V13DATA.eastDock.shore[1], 15, 20, '4구역 늪지 동쪽 해안의 고대 폐허 부두 — 다음 섬 뱃길이 놓일 자리'])
-    STARTER_POIS.push(['boss', 'boss', '늪지 보스 입구', 500, 38, 15, 20, '4구역 늪지 동쪽 해안 쪽 보스 텔포진 — 작은 원형 마법진 위로 서면 보스방으로 이어져요'])
+    // 2026-12-29 형락님 "군주 지우고" — 늪지 균사체 포자 군주 입구 포탈(500,38) 제거 → 지도 '늪지 보스 입구' 마커도 제거.
   })()
 
   var RAW = [
@@ -1396,8 +1394,8 @@ global.RRPGWorld = (function () {
     starterLandAt: starterLandAt, island2LandAt: island2LandAt, insideIsland2: insideIsland2,
     island3LandAt: island3LandAt, insideIsland3: insideIsland3,
     islandHeightAt: islandHeightAt, mapOf: mapOf, getIsland2: getI2, getIsland3: getI3,
-    STARTER_BUILT_KEY2: 'rrpg_built_i2_v2', STARTER_BUILT_KEY3: 'rrpg_built_i3_v2',
-    STARTER_LEGACY_BUILT_KEYS2: ['rrpg_built_i2_v1'], STARTER_LEGACY_BUILT_KEYS3: ['rrpg_built_i3_v1'],
+    STARTER_BUILT_KEY2: 'rrpg_built_i2_v3', STARTER_BUILT_KEY3: 'rrpg_built_i3_v3',
+    STARTER_LEGACY_BUILT_KEYS2: ['rrpg_built_i2_v2', 'rrpg_built_i2_v1'], STARTER_LEGACY_BUILT_KEYS3: ['rrpg_built_i3_v2', 'rrpg_built_i3_v1'],
     starterHeightAt: starterHeightAt, starterWaterYAt: starterWaterYAt, starterTerrainFloat: starterTerrainFloat,
     starterZoneOf: starterZoneOf, starterCliffAt: starterCliffAt, starterSlopeAt: starterSlopeAt,
     starterCoastDist: starterCoastDist, starterFeatureAt: starterFeatureAt, starterGridHeight: starterGridHeight,

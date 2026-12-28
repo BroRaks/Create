@@ -1,8 +1,10 @@
 // kubejs/server_scripts/RRPG_Island2_Server_v1.js
 // 🏝️ RRPG 2번째 섬 「잿빛 왕관」(Lv.21~40 · 5~8구역) — 분할 생성기 v1 (2026-12-28)
 //
-//   · 시작의 섬 생성기(RRPG_Server_v1.js · rrpg_built_v13)와 완전히 분리된 독립 생성기.
-//     완료 표식 server.persistentData 'rrpg_built_i2_v2' = '1' (이전 rrpg_built_i2_v1 은 LEGACY 로 내림). 기존 rrpg_built_v14 은 건드리지 않는다.
+//   · 시작의 섬 생성기(RRPG_Server_v1.js · rrpg_built_v14)와 완전히 분리된 독립 생성기.
+//     완료 표식 server.persistentData 'rrpg_built_i2_v3' = '1' (이전 rrpg_built_i2_v2/v1 은 LEGACY 로 내림). 기존 rrpg_built_v14 은 건드리지 않는다.
+//     v3(1.5.70): 1.5.66 좌표 이동(2850,80 → 3000,-650) 뒤 옛 좌표 잔존 블록이 남은 월드를 위해
+//       구 섬 정리(RRPG_OldIslandCleanup_Server_v1.js) 완료 후 새 forceload 박스 전체를 clear 하고 재건축한다.
 //   · 데이터: startup RRPG_Island2_Shared_v1.js (global.RRPGIsland2).
 //     배치(v2 비대칭): kubejs:rrpg 차원 · world (OX=3000, OZ=-650) 중심 · 북동 배치 · 시작의 섬과 육지 간격 1,528블록(≥1,200) · 3섬과 1,430블록.
 //   · 파이프라인: init → forceload → terrain → tasks(관문·모래 관문·사구 신전·오아시스·서리 감옥·열수 온천 장식·
@@ -25,8 +27,10 @@
 
   var DIM = W.DIM || 'kubejs:rrpg'
   var OX = I.OX, OZ = I.OZ
-  var BUILD_KEY = I.BUILT_KEY || 'rrpg_built_i2_v2'
-  var LEGACY_BUILT_KEYS = I.LEGACY_BUILT_KEYS || ['rrpg_built_i2_v1']
+  var BUILD_KEY = I.BUILT_KEY || 'rrpg_built_i2_v3'
+  var LEGACY_BUILT_KEYS = I.LEGACY_BUILT_KEYS || ['rrpg_built_i2_v2', 'rrpg_built_i2_v1']
+  // v3 재건축은 새 forceload 박스 전체를 air 로 비운 뒤 짓는다 (겹친 옛 섬·이전 건축 잔재까지 깨끗이)
+  var CLEAR_KEY = 'rrpg_i2_v3_clear'
   var ARCH_KEY = 'rrpg_i2_starter_arch_v1'
   var LM = I.LANDMARKS
   var ROADS = I.ROADS
@@ -36,8 +40,11 @@
 
   // ── 영역 (local 좌표) ───────────────────────────────────────────
   var TX0 = -1000, TX1 = 954, TZ0 = -714, TZ1 = 550
-  var FL_X0 = 1840, FL_X1 = 3824, FL_Z0 = -640, FL_Z1 = 640
-  var SANDBOX_Y0 = 40, SANDBOX_Y1 = 132
+  // 1.5.66 좌표 이동(OX 3000 · OZ -650) 때 옛 절대 좌표(1840..3824 · -640..640)가 그대로 남아 있던 버그를 고쳤다 —
+  //   이제 OX/OZ + 로컬 박스(-1010..974 · -720..560 = 옛 forceload 박스와 같은 모양)로 계산한다.
+  var BL = I.BUILD_LOCAL || { x0: -1010, x1: 974, z0: -720, z1: 560, y0: 56, y1: 132 }
+  var FL_X0 = OX + BL.x0, FL_X1 = OX + BL.x1, FL_Z0 = OZ + BL.z0, FL_Z1 = OZ + BL.z1
+  var SANDBOX_Y0 = BL.y0, SANDBOX_Y1 = BL.y1
 
   // ── 자바 클래스 ────────────────────────────────────────────────
   var POS = null, BLOCKS = null, REG = null, RL = null
@@ -1865,13 +1872,13 @@
 
   function buildClearCmds() {
     var cmds = []
-    var x, z, y
-    // 128×128×2 = 32,768 블록 (fill 한도)
-    for (y = 64; y <= 132; y += 2) {
-      if (y + 1 > 132) break
+    var x, z, y, y2
+    // 128×128×2 = 32,768 블록 (fill 한도) — 최저 지형(y 59) 아래부터 구조물 최고층(132)까지
+    for (y = SANDBOX_Y0; y <= SANDBOX_Y1; y += 2) {
+      y2 = Math.min(SANDBOX_Y1, y + 1)
       for (x = FL_X0; x <= FL_X1; x += 128) {
         for (z = FL_Z0; z <= FL_Z1; z += 128) {
-          cmds.push('fill ' + x + ' ' + y + ' ' + z + ' ' + Math.min(FL_X1, x + 127) + ' ' + (y + 1) + ' ' + Math.min(FL_Z1, z + 127) + ' minecraft:air')
+          cmds.push('fill ' + x + ' ' + y + ' ' + z + ' ' + Math.min(FL_X1, x + 127) + ' ' + y2 + ' ' + Math.min(FL_Z1, z + 127) + ' minecraft:air')
         }
       }
     }
@@ -1908,9 +1915,42 @@
     try { if (p && typeof p.playSound === 'function') p.playSound(String(id), 0.8, 1.0) } catch (e0) {}
   }
 
+  function hasLegacyBuilt(server) {
+    if (!server) return false
+    for (var i = 0; i < LEGACY_BUILT_KEYS.length; i++) {
+      try { if (String(server.persistentData.getString(LEGACY_BUILT_KEYS[i]) || '') === '1') return true } catch (e0) {}
+    }
+    return false
+  }
+  // 예전(v1/v2) 섬이 있던 월드면 이번 v3 재건축은 전체 clear 후 짓는다. 옛 표식은 내린다.
+  function markClearIfLegacy(server) {
+    if (!server) return false
+    var had = hasLegacyBuilt(server)
+    if (had) { try { server.persistentData.putString(CLEAR_KEY, '1') } catch (e1) {} }
+    for (var i = 0; i < LEGACY_BUILT_KEYS.length; i++) {
+      try { server.persistentData.putString(LEGACY_BUILT_KEYS[i], '0') } catch (e2) {}
+    }
+    return had
+  }
+  function oldCleanupPending(server) {
+    try {
+      var c = (W.srv && W.srv.oldIslandCleanup) ? W.srv.oldIslandCleanup : null
+      if (c && typeof c.isPending === 'function') return !!c.isPending(server)
+    } catch (e0) {}
+    return false
+  }
+  function clearPendingOf(server) {
+    try { return String(server.persistentData.getString(CLEAR_KEY) || '') === '1' } catch (e0) { return false }
+  }
+
   function startBuild(server, force) {
     if (JOB) return false
     if (!server) return false
+    if (oldCleanupPending(server)) {
+      try { console.info('[RRPG2] 구 섬 정리(RRPG구섬정리)가 끝난 뒤 잿빛 왕관 재건축을 시작합니다.') } catch (eW) {}
+      return false
+    }
+    markClearIfLegacy(server)
     var level = null
     try { level = server.getLevel(DIM) } catch (eL) { level = null }
     if (!level) {
@@ -1919,10 +1959,11 @@
     }
     var testMode = false
     try { testMode = !!(typeof global !== 'undefined' && global && global.__RRPG_I2_TEST) } catch (eT) {}
+    var clearReq = !!force || clearPendingOf(server)
     var job = {
-      server: server, level: level, force: !!force, stage: 'init', startedAt: Date.now(),
+      server: server, level: level, force: !!force, cleared: clearReq, stage: 'init', startedAt: Date.now(),
       forceloadOn: false, tasks: buildTasksList(), taskIdx: 0,
-      clearCmds: force ? buildClearCmds() : [], clearIdx: 0,
+      clearCmds: clearReq ? buildClearCmds() : [], clearIdx: 0,
       ti: 0, tj: 0, terrainCellsDone: 0,
       zcells: null, used: [], rng: 20261228,
       scatter: { ei: 0, placed: 0, attempts: 0, totalPlaced: 0 },
@@ -1934,7 +1975,7 @@
     levelRef = level
     PLACED = 0
     ERRORS = 0
-    try { console.info('[RRPG2] 잿빛 왕관(2번째 섬) 생성 작업 시작 — ' + (force ? '강제 재생성' : '신규') + ' · 중심 ' + OX + ',' + OZ + ' · 예산 ' + TICK_BUDGET_MS + 'ms/' + MAX_OPS + '블록') } catch (eLog) {}
+    try { console.info('[RRPG2] 잿빛 왕관(2번째 섬) 생성 작업 시작 — ' + (force ? '강제 재생성' : (clearReq ? 'v3 전체 clear 재건축' : '신규')) + ' · 중심 ' + OX + ',' + OZ + ' · forceload ' + FL_X0 + '..' + FL_X1 + ' / ' + FL_Z0 + '..' + FL_Z1 + ' · 예산 ' + TICK_BUDGET_MS + 'ms/' + MAX_OPS + '블록') } catch (eLog) {}
     return true
   }
 
@@ -2064,6 +2105,7 @@
     var good = vr.ok && ERRORS === 0
     if (good) {
       try { job.server.persistentData.putString(BUILD_KEY, '1') } catch (eS) {}
+      try { job.server.persistentData.putString(CLEAR_KEY, '0') } catch (eS3) {}
       try { job.server.persistentData.putString(ARCH_KEY, '0') } catch (eS2) {}
       SRV._i2Summary = { scatter: job.scatter.totalPlaced, plants: job.plants.totalPlaced, tasks: job.taskIdx, placed: PLACED, errors: ERRORS,
                          verified: vr.ok, checkTotal: vr.total, seconds: Math.round((Date.now() - job.startedAt) / 1000) }
@@ -2106,14 +2148,6 @@
       return String(server.persistentData.getString(BUILD_KEY) || '') === '1'
     } catch (e0) { return false }
   }
-  // v2 재배치: 이전 v1 완료 표식을 내려 새 위치(3000,-650)에 다시 짓게 한다
-  function clearLegacyBuilt(server) {
-    if (!server) return
-    for (var li = 0; li < LEGACY_BUILT_KEYS.length; li++) {
-      try { server.persistentData.putString(LEGACY_BUILT_KEYS[li], '0') } catch (eL) {}
-    }
-  }
-
   function rrpgI2HandleClick(event) {
     var p = null, block = null, lvl = null
     try { p = event.player } catch (e0) {}
@@ -2177,7 +2211,10 @@
     if (!server) return false
     if (isIsland2Built(server) && !force) return true
     if (JOB) return false
-    if (force) { try { server.persistentData.putString(BUILD_KEY, '0') } catch (e0) {} }
+    if (force) {
+      try { server.persistentData.putString(BUILD_KEY, '0') } catch (e0) {}
+      try { server.persistentData.putString(CLEAR_KEY, '1') } catch (e0c) {}
+    }
     startBuild(server, !!force)
     return false
   }
@@ -2221,8 +2258,11 @@
       if (built) {
         try { console.info('[RRPG2] 잿빛 왕관(2번째 섬) 이미 생성됨 (건너뜀)') } catch (e0) {}
         if (lvl) ensureStarterArch(server, lvl)
+      } else if (oldCleanupPending(server)) {
+        // 1.5.70: 옛 좌표 2·3섬 잔존물 정리(RRPG구섬정리)를 먼저 끝내고 v3 재건축을 시작한다
+        try { console.info('[RRPG2] 구 섬 정리 완료 후 잿빛 왕관(v3) 재건축을 자동으로 시작합니다.') } catch (eWaitC) {}
       } else {
-        clearLegacyBuilt(server)
+        markClearIfLegacy(server)
         // 새 서버라 시작의 섬이 아직 없으면, 시작의 섬 생성이 끝난 뒤에 시작한다 (동시 생성 부하 방지)
         var stDone = false
         try { stDone = String(server.persistentData.getString(W.STARTER_BUILT_KEY) || '') === '1' } catch (eSt) {}
@@ -2246,7 +2286,7 @@
           lastPendingTry = Date.now()
           var stOk = false
           try { stOk = String(server.persistentData.getString(W.STARTER_BUILT_KEY) || '') === '1' } catch (eSt2) {}
-          if (stOk) startBuild(server, false)
+          if (stOk && !oldCleanupPending(server)) startBuild(server, false)
         } else if (isIsland2Built(server) && (Date.now() - lastLog) > 30000) {
           lastLog = Date.now()
           // ② 시작의 섬이 나중에 지어졌을 때 부두 아치를 한 번 얹는다
@@ -2284,7 +2324,10 @@
           try { server = ctx.source.server } catch (e0) {}
           if (!server) return 0
           if (JOB) { try { ctx.source.sendSuccess(Text.of('잿빛 왕관 생성이 이미 진행 중입니다 (' + JOB.progress + '%)'), false) } catch (e1) {} return 0 }
-          startBuild(server, true)
+          if (!startBuild(server, true)) {
+            try { ctx.source.sendSuccess(Text.of('구 섬 정리가 진행 중이거나 시작할 수 없습니다 — 끝난 뒤 다시 시도해 주세요.'), false) } catch (e2b) {}
+            return 0
+          }
           try { ctx.source.sendSuccess(Text.of('잿빛 왕관(2번째 섬) 재생성을 시작했습니다.'), false) } catch (e2) {}
           return 1
         }))
@@ -2295,7 +2338,10 @@
           try { server = ctx.source.server } catch (e0) {}
           if (!server) return 0
           if (JOB) return 0
-          startBuild(server, true)
+          if (!startBuild(server, true)) {
+            try { ctx.source.sendSuccess(Text.of('구 섬 정리가 진행 중이거나 시작할 수 없습니다 — 끝난 뒤 다시 시도해 주세요.'), false) } catch (e2b) {}
+            return 0
+          }
           try { ctx.source.sendSuccess(Text.of('잿빛 왕관(2번째 섬) 재생성을 시작했습니다.'), false) } catch (e2) {}
           return 1
         }))

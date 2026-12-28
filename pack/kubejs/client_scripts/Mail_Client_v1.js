@@ -1358,21 +1358,81 @@
   var FOOT_H = 18
 
   // 왼쪽 9탭 독 — Life_Client_v18 · Party_Client_v2 의 TABS 와 같은 순서·아이콘
-  var SIDE_TABS = [
+  // 2026-12-29 — 사이드 독 탭을 차원별로 통일 (생활 7탭 · 모험/보스 7탭). 고정 TABS 대신 global.MenuCore.tabsForDim(dimIdNow())
+  //   차원 읽기 3중 안전화: ① mc.level.dimension() ② mc.player.level().dimension() ③ Client.level + 'namespace:path' 정규화
+  //   ('ResourceKey[minecraft:dimension / kubejs:rrpg]' 표기도 kubejs:rrpg 로 뽑는다)
+  var SIDE_BASE_TABS = [
     { id: 'character', label: '캐릭터', glyph: 'knight' },
     { id: 'stats', label: '능력치', glyph: 'crest' },
     { id: 'skill', label: '스킬', glyph: 'skill' },
     { id: 'life', label: '생활', glyph: 'sprout' },
     { id: 'shop', label: '상점', glyph: 'coinbag' },
+    { id: 'fishing', label: '낚시', glyph: 'fishing' },
     { id: 'party', label: '파티', glyph: 'party' },
     { id: 'codex', label: '도감', glyph: 'book' },
     { id: 'menu', label: '메뉴', glyph: 'gear' }
   ]
+  function dimNorm(raw) {
+    var s = String(raw === undefined || raw === null ? '' : raw)
+    var m = s.match(/[a-z0-9_.-]+:[a-z0-9_\/.-]+/g)
+    return (m && m.length > 0) ? m[m.length - 1] : ''
+  }
+  function dimReadOf(lv) {
+    if (!lv) return ''
+    var out = ''
+    try {
+      var d = lv.dimension
+      if (typeof d === 'function') {
+        try { var k = d(); if (k) { try { out = dimNorm(k.location()) } catch (eL) { out = '' } if (!out) out = dimNorm(k) } } catch (eD) {}
+      } else if (d) {
+        try { out = dimNorm(d.location()) } catch (eL2) { out = '' }
+        if (!out) out = dimNorm(d)
+      }
+    } catch (e1) { out = '' }
+    if (!out) { try { out = dimNorm(lv.dimension().location()) } catch (e2) {} }
+    if (!out) { try { out = dimNorm(lv.dimension()) } catch (e3) {} }
+    return out
+  }
+  function dimIdNow() {
+    var mci = null
+    try { if (typeof mc !== 'undefined' && mc) mci = mc } catch (eM0) {}
+    if (!mci) { try { mci = Java.loadClass('net.minecraft.client.Minecraft').getInstance() } catch (eM1) { mci = null } }
+    var out = ''
+    try { out = dimReadOf(mci ? mci.level : null) } catch (eA) { out = '' }
+    if (out) return out
+    try {
+      var pl = mci ? mci.player : null
+      if (pl) {
+        var lv1 = null
+        try { lv1 = (typeof pl.level === 'function') ? pl.level() : pl.level } catch (eP) { lv1 = null }
+        out = dimReadOf(lv1)
+        if (out) return out
+      }
+    } catch (eB) {}
+    try {
+      if (typeof Client !== 'undefined' && Client) {
+        var clv = Client.level
+        if (typeof clv === 'function') clv = clv()
+        out = dimReadOf(clv)
+      }
+    } catch (eC) { out = '' }
+    return out || ''
+  }
+  function sideTabsNow() {
+    try {
+      var mc0 = (typeof global !== 'undefined' && global) ? global.MenuCore : null
+      if (mc0 && typeof mc0.tabsForDim === 'function') {
+        var t0 = mc0.tabsForDim(dimIdNow())
+        if (t0 && t0.length) return t0
+      }
+    } catch (eT) {}
+    return SIDE_BASE_TABS
+  }
   var TAB_W = 48
   var TAB_H = 28
   var TAB_GAP = 2
   var TAB_STEP = TAB_H + TAB_GAP
-  var TAB_ROWS = SIDE_TABS.length
+  var TAB_ROWS = SIDE_BASE_TABS.length
   var TAB_STRIP_H = (TAB_ROWS - 1) * TAB_STEP + TAB_H   // 208 (참고값)
   // 2026-12-20 형락님: 위 6탭은 창 맨 위에서 시작 · '메뉴' 탭 1개만 창 맨 아래 고정
   var DOCK_TOP = 14
@@ -1792,6 +1852,13 @@
       } catch (eM) {}
       if (id === 'menu') return runCommand('메뉴')
       return false
+    }
+    if (id === 'fishing') {
+      try {
+        var fcM = global.FishingCore
+        if (fcM && fcM.cli && typeof fcM.cli.openSell === 'function' && fcM.cli.openSell()) return true
+      } catch (eFm) {}
+      return runCommand('물고기판매')
     }
     if (id === 'character') return openCharacterTab()
     if (id === 'life') return openLifeTab()
@@ -2496,21 +2563,23 @@
     var i
     var hovIdx = -1
     var rects = []
-    for (i = 0; i < SIDE_TABS.length; i++) {
-      var r = { x: 0, y: (i === SIDE_TABS.length - 1) ? DOCK_MENU_Y : (DOCK_Y + i * TAB_STEP), w: TAB_W, h: TAB_H }
+    var tabs = sideTabsNow()
+    var n = tabs.length
+    for (i = 0; i < n; i++) {
+      var r = { x: 0, y: (i === n - 1) ? DOCK_MENU_Y : (DOCK_Y + i * TAB_STEP), w: TAB_W, h: TAB_H }
       rects.push(r)
-      var sel = (SIDE_TABS[i].id === 'menu')
+      var sel = (tabs[i].id === 'menu')
       var hov = !sel && hit(mx, my, r.x, r.y, r.w, r.h)
       if (hov) { hovIdx = i; continue }
-      drawSideTab(g, font, r.x, r.y, SIDE_TABS[i], sel, false)
+      drawSideTab(g, font, r.x, r.y, tabs[i], sel, false)
     }
     if (hovIdx >= 0) {
-      drawSideTab(g, font, rects[hovIdx].x, rects[hovIdx].y, SIDE_TABS[hovIdx], false, true)
+      drawSideTab(g, font, rects[hovIdx].x, rects[hovIdx].y, tabs[hovIdx], false, true)
     }
-    for (i = 0; i < SIDE_TABS.length; i++) {
-      if (SIDE_TABS[i].id === 'menu') continue
+    for (i = 0; i < n; i++) {
+      if (tabs[i].id === 'menu') continue
       var ar = rects[i]
-      clicks.push({ x: ar.x, y: ar.y, w: ar.w, h: ar.h, kind: 'side', id: SIDE_TABS[i].id })
+      clicks.push({ x: ar.x, y: ar.y, w: ar.w, h: ar.h, kind: 'side', id: tabs[i].id })
     }
   }
 

@@ -36,11 +36,19 @@ global.MenuCore = (function () {
   var MENU_TAB = 'menu'
   // 2026-12-28 형락님 — 인벤토리 사이드 탭을 월드(차원)별로 분리:
   //   · 생활 월드(그 밖): 캐릭터 · 생활 · 상점 · 낚시 · 파티 · 도감 · 메뉴  (7탭 — 능력치·스킬 숨김)
-  //   · 모험(kubejs:rrpg)·보스(kubejs:rrpg_boss) 월드: 캐릭터 · 능력치 · 스킬 · 생활 · 파티 · 도감 · 메뉴 (7탭 — 상점·낚시 숨김, 2026-12-29 "모험에 낚시 빼줘")
+  //   · 모험(kubejs:rrpg)·보스(kubejs:rrpg_boss) 월드: 캐릭터 · 능력치 · 스킬 · 생활 · 파티 · 도감 · 메뉴 (7탭 — 상점·낚시 숨김)
+  //   2026-12-29 형락님 확정: 두 월드 모두 7탭 대칭(모험은 상점·낚시 숨김)
   var FISHING_TAB = { id: 'fishing', label: '낚시', glyph: 'fishing' }
   var ADVENTURE_DIMS = { 'kubejs:rrpg': 1, 'kubejs:rrpg_boss': 1 }
+  // 차원 표기 정리 — 'kubejs:rrpg' · 'ResourceKey[minecraft:dimension / kubejs:rrpg]' · ResourceLocation 모두 'namespace:path' 로
+  function normalizeDim(raw) {
+    var s = String(raw === undefined || raw === null ? '' : raw)
+    var m = s.match(/[a-z0-9_.-]+:[a-z0-9_\/.-]+/g)
+    if (m && m.length > 0) return m[m.length - 1]
+    return s.replace(/^\s+|\s+$/g, '')
+  }
   function isAdventureDim(dim) {
-    var d = String(dim === undefined || dim === null ? '' : dim)
+    var d = normalizeDim(dim)
     return ADVENTURE_DIMS[d] === 1
   }
   // 차원(dim)에 맞는 인벤토리 사이드 탭 목록 (각 탭 객체는 TABS 의 원본 참조 — 새 배열만 반환)
@@ -50,8 +58,7 @@ global.MenuCore = (function () {
     out.push(TABS[0])                         // 캐릭터
     if (adv) { out.push(TABS[1]); out.push(TABS[2]) }   // 능력치 · 스킬 (모험/보스만)
     out.push(TABS[3])                         // 생활
-    if (!adv) out.push(TABS[4])               // 상점 (생활 월드만)
-    if (!adv) out.push(FISHING_TAB)           // 낚시 (생활 월드만 — 모험·보스 월드에선 숨김)
+    if (!adv) { out.push(TABS[4]); out.push(FISHING_TAB) }   // 상점 · 낚시 (생활 월드만)
     out.push(TABS[5]); out.push(TABS[6]); out.push(TABS[7])   // 파티 · 도감 · 메뉴
     return out
   }
@@ -233,6 +240,7 @@ global.MenuCore = (function () {
     TABS: TABS,
     FISHING_TAB: FISHING_TAB,
     ADVENTURE_DIMS: ADVENTURE_DIMS,
+    normalizeDim: normalizeDim,
     isAdventureDim: isAdventureDim,
     tabsForDim: tabsForDim,
     isTabHiddenInDim: isTabHiddenInDim,

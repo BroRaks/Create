@@ -49,7 +49,7 @@
   function island2Built(server) {
     if (!server) return false
     try { if (typeof SRV.isIsland2Built === 'function') return !!SRV.isIsland2Built(server) } catch (e0) {}
-    try { return String(server.persistentData.getString(W.STARTER_BUILT_KEY2 || 'rrpg_built_i2_v2') || '') === '1' } catch (e1) { return false }
+    try { return String(server.persistentData.getString(W.STARTER_BUILT_KEY2 || 'rrpg_built_i2_v3') || '') === '1' } catch (e1) { return false }
   }
   function ensureIsland2(server) {
     if (!server) return false
@@ -60,7 +60,7 @@
   function island3Built(server) {
     if (!server) return false
     try { if (typeof SRV.isIsland3Built === 'function') return !!SRV.isIsland3Built(server) } catch (e0) {}
-    try { return String(server.persistentData.getString(W.STARTER_BUILT_KEY3 || 'rrpg_built_i3_v2') || '') === '1' } catch (e1) { return false }
+    try { return String(server.persistentData.getString(W.STARTER_BUILT_KEY3 || 'rrpg_built_i3_v3') || '') === '1' } catch (e1) { return false }
   }
   function ensureIsland3(server) {
     if (!server) return false

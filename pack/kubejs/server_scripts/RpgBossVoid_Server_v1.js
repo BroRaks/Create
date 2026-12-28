@@ -4,8 +4,11 @@
 // ── 무엇을 하나 ──────────────────────────────────────────────────
 //   ① 아레나 「공허의 꽃 동굴」 — kubejs:rrpg_boss (0,64,-800) · 전투 r32 · BOMD 원본 void_blossom 동굴(deepslate 타원 공동 ·
 //        자수정/백철석/매끄러운현무암 결정 가시 · 이끼 바닥/천장 · 포자꽃 · 발광 열매 덩굴)을 약 1.42~1.5배 넓혀 이식 (2026-12-28 v2 · 표지판 0기)
-//   ② 입구 제단 — 시작의 섬 4구역 늪지 · 기존 균사체 보스 포탈(500,38) 남쪽 13블록 (500,51) 에 자동 건설
-//        · 제단 위에 0.5초 서 있거나 우클릭 → Lv.20 보스전 입장 (파티원 16블록 내 동반 · 기본 난이도 쉬움)
+//   ② 입구 제단 — 시작의 섬 4구역 늪지 (487,38) 자동 건설
+//        · 2026-12-29 형락님 "군주 지우고\n공허꽃도 군주처럼 창뜨고 입장할꺼야"
+//          → 제단 위에 0.5초 서 있거나 우클릭하면 곧바로 텔레포트하지 않고 「공허의 꽃」 입장 UI 창(군주/보스 던전 스타일 —
+//            보스 이름·설명·권장 레벨·난이도 선택·파티 인원·[입장하기]/[닫기])을 열고, [입장하기] 를 눌렀을 때만 보스 차원으로 입장한다.
+//            (클라 UI: client_scripts/RpgBossVoidEntryUI_Client_v1.js · 채널 rpg:boss_void_ui / rpg:boss_void_act)
 //        · OP 명령어 /보이드 · /RRPG보이드 : 입장 [쉬움|보통|어려움] · 소환 · 나가기 · 정리 · 상태
 //   ③ 보스 — bosses_of_mass_destruction:void_blossom · 태그 rrpg_boss · rrpg_boss_void · Lv.20
 //        · 원본 BOMD 공격 패턴 유지: 가시 솟구침 · 가시 파도(7/14/21 링) · 포자탄(착탄 → 반경 7 포자 지대) · 꽃잎 칼날 3회
@@ -32,6 +35,8 @@
   var O = S.ORIG
   var BAR = S.BARRAGE
   var CH_FX = 'rpg:boss_void'
+  var CH_UI = 'rpg:boss_void_ui'        // 서버 → 클라 : 「공허의 꽃」 입장 UI 상태
+  var CH_ACT = 'rpg:boss_void_act'      // 클라 → 서버 : { act: 'enter' | 'refresh' | 'close', diff }
   var AX = A.x
   var AY = A.y
   var AZ = A.z
@@ -57,6 +62,10 @@
   var WARNED = {}
   var HEAL_STAT = { cancelled: 0, blocksRemoved: 0, replacements: 0 }
   var LAST_PAD_HINT = {}
+  var UI_WATCH = {}            // uuid -> { untilTick, diff } — 「공허의 꽃」 입장 UI 를 보고 있는 플레이어
+  var PORTAL_LOCK = {}         // uuid -> { blocked, sinceMs, graceUntilMs } — 닫기/연 뒤 제단 밖으로 나가기 전 재오픈 방지
+  var PORTAL_LOCK_GRACE_MS = 1500
+  var PORTAL_EXIT_MARGIN = 6
 
   // ── 자바 클래스 ────────────────────────────────────────────────
   function loadClass(name) {
@@ -1784,6 +1793,107 @@
   }
 
   // ══════════════════════════════════════════════════════════════
+  //  「공허의 꽃」 입장 UI — 상태 전송 · 보는 중 갱신 · 포탈 잠금 (2026-12-29)
+  // ══════════════════════════════════════════════════════════════
+  function myLevelOf(p) {
+    var lv = 1
+    try {
+      var RL = (typeof global !== 'undefined' && global) ? global.RpgLevel : null
+      if (RL && RL.srv && typeof RL.srv.state === 'function') {
+        var stLv = RL.srv.state(p)
+        if (stLv && isFinite(Number(stLv.level))) lv = Number(stLv.level)
+      }
+    } catch (eLv) { lv = 1 }
+    return lv
+  }
+  function diffListText() {
+    var parts = []
+    for (var i = 0; i < S.DIFF_ORDER.length; i++) {
+      var d = S.DIFFS[S.DIFF_ORDER[i]]
+      parts.push(d.id + '~' + d.name + '~0')
+    }
+    return parts.join('|')
+  }
+  function rewardsTextOf(def) {
+    var list = (def && def.rewards) ? def.rewards : []
+    var parts = []
+    for (var i = 0; i < list.length; i++) {
+      var c = list[i]
+      parts.push(String(c.id) + '~' + String(c.name) + '~' + Number(c.min) + '~' + Number(c.max) + '~' + Number(c.chance === undefined ? 1 : c.chance))
+    }
+    return parts.join(';')
+  }
+  function uiReasonOf(server, p, def) {
+    if (myLevelOf(p) < Number(def.levelReq)) return 'level'
+    if (FIGHT) {
+      if (isParticipant(p)) return 'ok'
+      return 'locked'
+    }
+    if (TICK < COOLDOWN_UNTIL) return 'cooldown'
+    if (entityDimId(p) !== PAD_DIM) return 'dim'
+    return 'ok'
+  }
+  function buildUiState(server, p, diffId) {
+    var dk = S.normDiff(diffId || DEFAULT_DIFF)
+    var def = S.diffOf(dk)
+    var reason = uiReasonOf(server, p, def)
+    var group = partyNear(server, p, 16)
+    var lockRemain = FIGHT ? Math.max(0, Math.ceil((FIGHT.deadlineTick - TICK) / 20)) : 0
+    var cd = (TICK < COOLDOWN_UNTIL) ? Math.max(1, Math.ceil((COOLDOWN_UNTIL - TICK) / 20)) : 0
+    return {
+      bossKey: 'void_blossom', bossName: B.name, bossSub: '공허의 꽃 동굴',
+      levelReq: Number(def.levelReq), levelReqBase: B.level,
+      diff: dk, diffName: def.name, fee: 0,
+      myLevel: myLevelOf(p), partySize: group.length,
+      locked: FIGHT ? 1 : 0, lockMine: (FIGHT && isParticipant(p)) ? 1 : 0, lockOwner: '',
+      lockRemain: lockRemain, lockRemainTxt: S.fmtTime(lockRemain),
+      cooldown: cd,
+      canEnter: reason === 'ok' ? 1 : 0, reason: reason,
+      diffList: diffListText(), rewards: rewardsTextOf(def),
+      limitSec: Math.round(B.timeLimitTicks / 20)
+    }
+  }
+  function sendUiState(server, p, diffId) {
+    if (!server || !p) return false
+    var payload = buildUiState(server, p, diffId)
+    try { p.sendData(CH_UI, payload); return true } catch (e0) { return false }
+  }
+  function watchUi(p, diffId) {
+    var u = uuidStr(p)
+    if (!u) return
+    var prev = UI_WATCH[u] ? UI_WATCH[u].diff : DEFAULT_DIFF
+    UI_WATCH[u] = { untilTick: TICK + 220, diff: S.normDiff(diffId || prev || DEFAULT_DIFF) }
+  }
+  function unwatchUi(p) {
+    try { delete UI_WATCH[uuidStr(p)] } catch (e0) {}
+  }
+  function tickUiWatch(server) {
+    var players = playersOf(server)
+    for (var i = 0; i < players.length; i++) {
+      var p = players[i]
+      var u = uuidStr(p)
+      if (!u) continue
+      var w = UI_WATCH[u]
+      if (!w) continue
+      if (TICK > w.untilTick || entityDimId(p) !== PAD_DIM && !w.hold) { delete UI_WATCH[u]; continue }
+      sendUiState(server, p, w.diff)
+    }
+  }
+  function lockPortal(u) {
+    if (!u) return
+    var now = Date.now()
+    PORTAL_LOCK[u] = { blocked: true, sinceMs: now, graceUntilMs: now + PORTAL_LOCK_GRACE_MS }
+  }
+  function requestOpenUi(server, p, source, diffId) {
+    if (!server || !p) return false
+    var u = uuidStr(p)
+    if (source === 'pad' || source === 'click' || source === 'cmd') lockPortal(u)
+    watchUi(p, S.normDiff(diffId || DEFAULT_DIFF))
+    sendUiState(server, p, S.normDiff(diffId || DEFAULT_DIFF))
+    return true
+  }
+
+  // ══════════════════════════════════════════════════════════════
   //  입장 · 퇴장 · 보상
   // ══════════════════════════════════════════════════════════════
   function tryEnter(server, p, source, diffId) {
@@ -1797,14 +1907,7 @@
     var dk = S.normDiff(diffId || DEFAULT_DIFF)
     var def = S.diffOf(dk)
     if (!isOp) {
-      var lv = 1
-      try {
-        var RL = (typeof global !== 'undefined' && global) ? global.RpgLevel : null
-        if (RL && RL.srv && typeof RL.srv.state === 'function') {
-          var stLv = RL.srv.state(p)
-          if (stLv && isFinite(Number(stLv.level))) lv = Number(stLv.level)
-        }
-      } catch (eLv) { lv = 1 }
+      var lv = myLevelOf(p)
       if (lv < Number(def.levelReq)) {
         tell(p, '§c[공허의 꽃] Lv.' + def.levelReq + ' 이상만 입장할 수 있습니다. (현재 Lv.' + lv + ')')
         return false
@@ -1816,6 +1919,8 @@
         tpToArena(server, p)
         refreshParticipants(server)
         tell(p, '§d[공허의 꽃] 전투에 합류했습니다.')
+        unwatchUi(p)
+        try { p.sendData(CH_UI, { act: 'close' }) } catch (eCl0) {}
         return true
       }
       var leftSec = Math.max(0, Math.ceil((FIGHT.deadlineTick - TICK) / 20))
@@ -1838,6 +1943,8 @@
       tpToArena(server, m)
       tell(m, '§d[공허의 꽃] §fLv.' + B.level + ' 초반 보스 「' + B.name + '」 — ' + def.name + ' 난이도로 입장했습니다.')
       actionBar(m, '§d[공허의 꽃] §f보스를 처치하면 퇴장 포탈이 열립니다!')
+      unwatchUi(m)
+      try { m.sendData(CH_UI, { act: 'close' }) } catch (eCl) {}
     }
     var b = spawnBoss(server, dk)
     if (!b) { tell(p, '§c[공허의 꽃] 보스 소환에 실패했습니다.'); return false }
@@ -2071,34 +2178,30 @@
     for (var i = 0; i < players.length; i++) {
       var p = players[i]
       if (!p || !isPlayerLike(p)) continue
-      if (entityDimId(p) !== PAD_DIM) continue
-      if (!alive(p)) continue
-      if (dist2(p.x, p.z, ps.x, ps.z) > (ps.r + 40) * (ps.r + 40)) { PAD_DWELL[uuidStr(p) || nameOf(p)] = 0; continue }
+      var u = uuidStr(p) || nameOf(p)
+      if (entityDimId(p) !== PAD_DIM) { PAD_DWELL[u] = 0; continue }
+      if (!alive(p)) { PAD_DWELL[u] = 0; continue }
+      var nowMs = Date.now()
+      var lk = PORTAL_LOCK[u]
+      if (dist2(p.x, p.z, ps.x, ps.z) > (ps.r + 40) * (ps.r + 40)) { PAD_DWELL[u] = 0; continue }
       if (TICK % 20 === 0) fxTo(p, { act: 'pad', x: ps.x, y: padY(server), z: ps.z })
-      if (dist2(p.x, p.z, ps.x, ps.z) > (ps.r + 6) * (ps.r + 6)) { PAD_DWELL[uuidStr(p) || nameOf(p)] = 0; continue }
       if (S.inPad(p.x, p.z, 0)) {
-        if (FIGHT) {
-          if (TICK % 20 === 0) actionBar(p, '§c[공허의 꽃] 다른 파티가 전투 중입니다.')
-          PAD_DWELL[uuidStr(p) || nameOf(p)] = 0
-          continue
-        }
-        if (TICK < COOLDOWN_UNTIL) {
-          if (TICK % 20 === 0) actionBar(p, '§e[공허의 꽃] 재정비 중 — ' + Math.max(1, Math.ceil((COOLDOWN_UNTIL - TICK) / 20)) + '초')
-          PAD_DWELL[uuidStr(p) || nameOf(p)] = 0
-          continue
-        }
-        var pid = uuidStr(p) || nameOf(p)
-        if (TICK < (PAD_LOCK[pid] || 0)) continue
-        PAD_DWELL[pid] = (PAD_DWELL[pid] || 0) + 1
-        if (PAD_DWELL[pid] >= (Number(S.PAD.enterTicks) || 10)) {
-          PAD_DWELL[pid] = 0
-          PAD_LOCK[pid] = TICK + 60
-          tryEnter(server, p, 'pad', DEFAULT_DIFF)
+        // 2026-12-29 — 제단 위 0.5초 → 즉시 텔레포트가 아니라 「공허의 꽃」 입장 UI 창을 연다 (닫기/연 뒤엔 제단을 벗어날 때까지 다시 열지 않음)
+        if (lk && lk.blocked) { PAD_DWELL[u] = 0; continue }
+        PAD_DWELL[u] = (PAD_DWELL[u] || 0) + 1
+        if (PAD_DWELL[u] >= (Number(S.PAD.enterTicks) || 10)) {
+          PAD_DWELL[u] = 0
+          requestOpenUi(server, p, 'pad', DEFAULT_DIFF)
         }
       } else {
-        PAD_DWELL[uuidStr(p) || nameOf(p)] = 0
-        if (S.inPad(p.x, p.z, 1.5) && TICK % 20 === 0) {
-          actionBar(p, '§d[공허의 꽃] §f제단 위에 서 있거나 우클릭하면 Lv.' + B.level + ' 보스전에 입장합니다.')
+        PAD_DWELL[u] = 0
+        if (lk && lk.blocked) {
+          if (!S.inPad(p.x, p.z, PORTAL_EXIT_MARGIN) && nowMs >= (lk.graceUntilMs || 0)) {
+            try { delete PORTAL_LOCK[u] } catch (ePl) {}
+          }
+        }
+        if (S.inPad(p.x, p.z, 1.5) && TICK % 20 === 0 && !(lk && lk.blocked)) {
+          actionBar(p, '§d[공허의 꽃] §f제단 위에 서 있거나 우클릭하면 Lv.' + B.level + ' 보스전 입장 창이 열립니다.')
         }
       }
     }
@@ -2146,6 +2249,8 @@
         COOLDOWN_UNTIL = 0
         EXIT_VIS_LOCKED = null
         LAST_PAD_HINT = {}
+        UI_WATCH = {}
+        PORTAL_LOCK = {}
         var level = server ? server.getLevel(DIM) : null
         if (level) {
           discardTagged(level, B.tagBoss)
@@ -2168,6 +2273,7 @@
         runTasks()
         processReturns(server)
         tickPad(server)
+        if (TICK % 20 === 0) tickUiWatch(server)
         if (TICK % 5 === 0) tickExitPortal(server)
         if (FIGHT) tickFight(server)
         if (TICK % 200 === 0 && !FIGHT) {
@@ -2269,7 +2375,7 @@
           var srv = null
           try { srv = p.server } catch (e1) {}
           ensurePad(srv)
-          tryEnter(srv, p, 'click', DEFAULT_DIFF)
+          requestOpenUi(srv, p, 'click', DEFAULT_DIFF)
         } else if (pdim === DIM && S.inExit(p.x, p.z, 0.6)) {
           var srv2 = null
           try { srv2 = p.server } catch (e2) {}
@@ -2278,6 +2384,41 @@
       } catch (eB) { warnOnce('rightclick', eB) }
     })
   } catch (eRegRc) { console.error(TAG + ' BlockEvents.rightClicked 등록 실패: ' + eRegRc) }
+
+  // ── 「공허의 꽃」 입장 UI 동작 — 클라 → 서버  { act: 'enter'|'refresh'|'close', diff } ──
+  try {
+    NetworkEvents.dataReceived(CH_ACT, function (event) {
+      try {
+        var p = null
+        try { p = event.player } catch (e0) {}
+        if (!p) return
+        var srv = null
+        try { srv = p.server } catch (e1) {}
+        if (!srv) return
+        var d = null
+        try { d = event.data } catch (e2) { d = null }
+        var act = ''
+        var diff = ''
+        try { if (d && typeof d.getString === 'function') { act = String(d.getString('act') || ''); diff = String(d.getString('diff') || '') } } catch (e3) {}
+        if (!act && d) { try { act = String(d.act || '') } catch (e4) {}; try { diff = String(d.diff || '') } catch (e5) {} }
+        if (act === 'close') {
+          unwatchUi(p)
+          // 닫기/ESC — 제단 밖으로 나가기 전까지 다시 열지 않는다(무한 재오픈 방지)
+          lockPortal(uuidStr(p))
+          return
+        }
+        if (act === 'refresh') {
+          watchUi(p, S.normDiff(diff || DEFAULT_DIFF))
+          sendUiState(srv, p, S.normDiff(diff || DEFAULT_DIFF))
+          return
+        }
+        if (act === 'enter') {
+          tryEnter(srv, p, 'ui', S.normDiff(diff || DEFAULT_DIFF))
+          return
+        }
+      } catch (eAct) { warnOnce('ui_act', eAct) }
+    })
+  } catch (eRegUiAct) { console.error(TAG + ' rpg:boss_void_act 수신기 등록 실패: ' + eRegUiAct) }
 
   // ── OP 명령어 /보이드 · /RRPG보이드 · /rrpg보이드 ──────────────
   //   입장 [쉬움|보통|어려움] · 소환 [쉬움|보통|어려움] · 나가기 · 정리 · 상태
@@ -2465,6 +2606,14 @@
     returns: function () { return RETURN_QUEUE },
     entryPos: function () { return ENTRY_POS },
     padDwell: function () { return PAD_DWELL },
+    buildUiState: buildUiState,
+    sendUiState: sendUiState,
+    requestOpenUi: requestOpenUi,
+    watchUi: watchUi,
+    unwatchUi: unwatchUi,
+    uiWatch: function () { return UI_WATCH },
+    portalLock: function () { return PORTAL_LOCK },
+    myLevelOf: myLevelOf,
     readHitbox: function (boss) { return readHitbox(boss) },
     BOSSBAR_ID: BOSSBAR_ID
   }

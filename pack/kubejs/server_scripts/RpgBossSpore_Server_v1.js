@@ -5,8 +5,10 @@
 //         client_scripts/RpgBossSpore_Client_v1.js (배너·비네트 연출)
 //
 // ── 무엇을 하나 ──────────────────────────────────────────────────
-//   1) 아레나 「균사체 심장부」 — 외해 (1600, 40) · 균사체 바닥 반경 24(지름 49) · 낙사 방지 석재 테두리+배리어 · 중앙 균사 심장 ·
-//      거대 버섯 6그루 · 남쪽 퇴장 포탈(보스 처치 전 잠금 · 처치 직후 개방). 처음 입장할 때 자동 생성한다(forceload 포함).
+//   1) 아레나 「균사체 심장부」 — 보스 전용 차원 kubejs:rrpg_boss · 난이도별 슬롯 (보통 0,64,0) · 반경 38(지름 77) · 낙사 방지 석재 테두리+배리어
+//      · 거대 버섯 10그루 · 남쪽 퇴장 포탈 · 처음 입장할 때 자동 생성한다(forceload 포함).
+//      (1.5.43 이전 옛 아레나 r24 가 있던 kubejs:rrpg 외해 (1600,40) 자리는 이제 아무것도 짓지 않는다 —
+//       남은 블록·엔티티·forceload 는 RRPG_OldIslandCleanup_Server_v1.js 가 1회 자동 정리한다.)
 //   2) 늪지 보스 텔포진 (500, 38) — 반경 4.5 안에 0.5초 서 있거나 우클릭하면
 //      파티원(16블록 안 · RRPG)과 함께 아레나로 입장한다.
 //   3) 보스 소환 — raks_mobs:spore_lord (GeckoLib 「균사체 공포 기사왕」) + CustomName 없음(언어 이름) + CustomNameVisible:0b + 태그 rrpg_boss·rrpg_boss_spore
@@ -34,6 +36,11 @@
   var TAG = '[균사체포자군주]'
   var DIM = S.DIM
   var PAD_DIM = S.PAD_DIM || 'kubejs:rrpg'
+  // 2026-12-29 형락님 "군주 지우고\n공허꽃도 군주처럼 창뜨고 입장할꺼야"
+  //   → 늪지 (500,38) 균사체 포자 군주 입구 포탈/제단·파티클·시각효과 비활성화 (보스 전투·아레나 코드는 그대로 둔다 · 추후 다른 구역 재사용).
+  //   기존 월드의 잔존 블록은 RRPG_OldIslandCleanup_Server_v1.js (rrpg_cleanup_old_i2i3_v1 · /RRPG구섬정리) 가 정리.
+  //   OP 명령 /RRPG보스 (관리자용 UI) 는 남겨 둔다.
+  var PAD_ENABLED = false
   var B = S.BOSS
   var P = S.PAD
   var A = S.ARENA
@@ -2636,6 +2643,7 @@
   }
   // 난이도 슬롯과 무관하게 틱당 1번만 도는 부분 — 늪지 입구 포탈(밟기·잠금) 처리
   function tickPad(server) {
+    if (!PAD_ENABLED) return   // 2026-12-29 늪지 입구 포탈 비활성화 — 밟기·파티클·UI 자동 오픈 없음
     var players = playersOf(server)
     var i, p, u, pdim, lk, nowMs
     for (i = 0; i < players.length; i++) {
@@ -3040,6 +3048,7 @@
   //   보통으로 되돌아가는 '깜빡임' 버그가 있었다 — portal lock + 탭 유지로 둘 다 수정)
   function requestOpenUi(server, p, source) {
     if (!server || !p) return false
+    if (!PAD_ENABLED && (source === 'pad' || source === 'click')) return false   // 2026-12-29 입구 포탈 비활성화 (OP 명령 cmd 만 허용)
     var u = uuidStr(p)
     var w = u ? UI_WATCH[u] : null
     var defDiff = ''
@@ -3337,6 +3346,7 @@
         if (!p) return
         var pdim = entityDimId(p)
         if (pdim === PAD_DIM && S.inPad(p.x, p.z, 0.5)) {
+          if (!PAD_ENABLED) return   // 2026-12-29 늪지 군주 입구 포탈 비활성화 — 우클릭 무시
           var srv = null
           try { srv = p.server } catch (e1) {}
           requestOpenUi(srv, p, 'click')
@@ -3448,7 +3458,7 @@
           var p = cmdSource(ctx)
           if (!server || !p) return 0
           if (entityDimId(p) !== PAD_DIM && entityDimId(p) !== DIM) {
-            reply(ctx, '§e[보스 던전] 늪지 보스 입구(500, 38)에서만 열 수 있습니다.')
+            reply(ctx, '§e[보스 던전] 관리자 명령 — 모험 차원(kubejs:rrpg · kubejs:rrpg_boss)에서만 열 수 있습니다. (늪지 입구 포탈은 2026-12-29 비활성화)')
             return 0
           }
           requestOpenUi(server, p, 'cmd')

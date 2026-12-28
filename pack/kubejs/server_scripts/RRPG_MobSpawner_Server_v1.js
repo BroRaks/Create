@@ -5,7 +5,7 @@
 //   RRPG 차원(kubejs:rrpg)은 자연 스폰이 전부 차단되어 있다(RpgModSpawnBlock · InControl).
 //   지금까지는 초원(1구역)만 RRPG_MeadowMushroomSpawn_Server_v1.js 가 포자쟁이를
 //   플레이어 주변 26~44칸 링에 띄엄띄엄 소환했다(그 파일은 그대로 유지 — 초원 담당).
-//   이 파일은 숲(2구역) · 늪지(4구역)의 전용 몹을 플레이어 중심으로 (검은숲 3구역 몹은 2026-12-26 전부 제거)
+//   이 파일은 숲(2구역)의 전용 몹만 플레이어 중심으로 소환한다 — 3구역(2026-12-26)·4구역 늪지(2026-12-29 "초원이랑 숲만 내가만든거하고 나머지는 다빼")는 전부 제거.
 //   소환하고, 모든 구역(초원 포함)의 방치·과밀 스폰 몹을 주기적으로 정리한다.
 //
 // ── 플레이어 중심 스폰 ──────────────────────────────────────────
@@ -150,8 +150,10 @@
   //                                   2026-12-26 형락님 "그래" — 버섯 2종(brown/red_sporeling) 제외. 초원·늪지는 그대로.
   //   · 3구역 어두운 숲(검은숲) — 2026-12-26 "검은숲에 나오는 몹 다지우자"로 스폰 전부 제거 (해골 전사·숲의 수호자·숲 곰·숲 멧돼지·갈색/붉은 포자쟁이)
   //       잔존 rrpg_zone_3 태그 몹은 sweep 에서 제거한다. 해골 전사·숲의 수호자 엔티티 자체는 raks_mobs 에 남아 있으나 어디에도 스폰되지 않는다.
-  //   · 4구역 늪지(Lv.15~20)      — 갈색 포자쟁이 · 붉은 포자쟁이 (균사체 늪지 테마 · 붉은 포자쟁이 우세)
-  //   w = 뽑기 가중치 (합계 대비)
+  //   · 4구역 늪지(Lv.15~20)      — 2026-12-29 형락님 "늪지에 왜 버섯 나오냐" → "초원이랑 숲만 내가만든거하고 나머지는 다빼"
+  //                                  → 자동 스폰 전부 비활성화(ZONES 에서 제거 · 늪지 잔존 rrpg_zone_4 포자쟁이는 sweep 이 제거).
+  //   · 2026-12-29 확정 — 자동 스폰은 1구역 초원(RRPG_MeadowMushroomSpawn_Server_v1.js) · 2구역 숲(이 파일 ZONES[2])만.
+  //     w = 뽑기 가중치 (합계 대비)
   var ZONES = {
     2: {
       zone: 2, name: '숲', ground: 'minecraft:moss_block',
@@ -159,14 +161,6 @@
       mobs: [
         { id: 'naturalist:bear', name: '숲 곰', w: 50 },
         { id: 'naturalist:boar', name: '숲 멧돼지', w: 50 }
-      ]
-    },
-    4: {
-      zone: 4, name: '늪지', ground: 'minecraft:mycelium',
-      cap: 32, nearCap: 12, nearR: 48, ringMin: 20, ringMax: 42, separation: 12,
-      mobs: [
-        { id: 'raks_mobs:brown_sporeling', name: '갈색 포자쟁이', w: 40 },
-        { id: 'raks_mobs:red_sporeling', name: '붉은 포자쟁이', w: 60 }
       ]
     }
   }
@@ -526,12 +520,13 @@
       if (m.kind === 'spawn') removeTag(m.ent, TAG_SPAWN)
       mobs.splice(i, 1)
     }
-    // 2) 안전지대 침입 · 80블록 밖 방치 정리 · 검은숲(3구역) 잔존 몹 제거 (2026-12-26 "검은숲에 나오는 몹 다지우자")
+    // 2) 안전지대 침입 · 80블록 밖 방치 정리 · 검은숲(3구역)·늪지(4구역) 잔존 몹 제거
+    //    · 2026-12-26 "검은숲에 나오는 몹 다지우자" → 3구역 제거 · 2026-12-29 "나머지는 다빼" → 4구역(늪지 포자쟁이)도 제거.
     //    · 2구역 숲에서 뺀 포자쟁이(rrpg_zone_2 태그 + raks_mobs:brown_sporeling/red_sporeling)도 여기서 정리한다.
-    //      초원(rrpg_meadow_* · kind==='meadow')과 4구역 늪지(rrpg_zone_4)는 이 판정에 걸리지 않는다.
+    //      초원(rrpg_meadow_* · kind==='meadow')은 이 판정에 걸리지 않는다(초원·숲만 유지).
     for (i = mobs.length - 1; i >= 0; i--) {
       m = mobs[i]
-      if (m.kind === 'spawn' && m.zone === 3) {
+      if (m.kind === 'spawn' && (m.zone === 3 || m.zone === 4)) {
         discardEnt(m.ent)
         STATS.removedSafe++
         mobs.splice(i, 1)
