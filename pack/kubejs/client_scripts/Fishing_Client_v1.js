@@ -1571,12 +1571,16 @@
     } catch (e1) {}
   }
 
-  // ── 릴 감는 소리 (2026-12-28 형락님 "낚시 미니게임 당길때마다 낚싯줄 감는소리") ──
-  //   · 당기기(hold) 중에만, 140ms 쿨다운(매 틱 도배 금지). 진행도(0..1)에 따라 피치가 점점 높아진다.
-  //   · 포획 범위 안(inBox): 경쾌한 클릭음(wooden_button.click_on) · vol 0.14 · pitch 0.95 + progress*0.50
-  //   · 포획 범위 밖(!inBox): 낮고 둔탁한 장력음(ui.button.click) · vol 0.09 · pitch 0.65 + progress*0.25
+  // ── 릴 감는 소리 (2026-12-29 형락님 "미니게임 당기는소리 현실 릴 감는소리로") ──
+  //   · 커스텀 합성 ogg 2종: kubejs:fishing.reel_in (스피닝 릴 라쳇 짤랑·차르륵) · kubejs:fishing.reel_drag (낮고 거친 드랙 클릭)
+  //     → assets/kubejs/sounds/fishing/reel_in.ogg · reel_drag.ogg (sounds.json 등록)
+  //   · 당기기(hold) 중에만, 140ms 쿨다운(매 틱 도배 금지). 진행도(0..1)에 따라 피치·볼륨이 점점 높아진다.
+  //   · 포획 범위 안(inBox): reel_in · vol 0.22 + progress*0.06 (0.22~0.28) · pitch 0.92 + progress*0.38
+  //   · 포획 범위 밖(!inBox): reel_drag · vol 0.20 + progress*0.05 (0.20~0.25) · pitch 0.78 + progress*0.22
   //   · 미니게임 종료·취소·창 닫힘에서 즉시 중지(hold=false 면 무음, 쿨다운 리셋으로 다음 누름에 바로 재생)
   var REEL_SOUND_CD_MS = 140
+  var REEL_SND_IN = 'kubejs:fishing.reel_in'
+  var REEL_SND_DRAG = 'kubejs:fishing.reel_drag'
   var reelSoundAt = 0
   var reelSoundCount = 0
   var reelSoundLog = []
@@ -1588,17 +1592,18 @@
     var pr = Number(progress)
     if (!isFinite(pr) || pr < 0) pr = 0
     if (pr > 1) pr = 1
-    var pitch = inBox ? (0.95 + pr * 0.50) : (0.65 + pr * 0.25)
-    var vol = inBox ? 0.14 : 0.09
-    var rec = { t: t, progress: pr, inBox: !!inBox, pitch: pitch, volume: vol, played: false }
+    var pitch = inBox ? (0.92 + pr * 0.38) : (0.78 + pr * 0.22)
+    var vol = inBox ? (0.22 + pr * 0.06) : (0.20 + pr * 0.05)
+    var sndId = inBox ? REEL_SND_IN : REEL_SND_DRAG
+    var rec = { t: t, progress: pr, inBox: !!inBox, pitch: pitch, volume: vol, sound: sndId, played: false }
     reelSoundCount++
     reelSoundLog.push(rec)
     if (reelSoundLog.length > 64) reelSoundLog.shift()
     try {
-      var SE = Java.loadClass('net.minecraft.sounds.SoundEvents')
+      var RL = Java.loadClass('net.minecraft.resources.ResourceLocation')
+      var SEv = Java.loadClass('net.minecraft.sounds.SoundEvent')
       var SSI = Java.loadClass('net.minecraft.client.resources.sounds.SimpleSoundInstance')
-      var ev = inBox ? SE.WOODEN_BUTTON_CLICK_ON : SE.UI_BUTTON_CLICK
-      try { if (ev && typeof ev.value === 'function') ev = ev.value() } catch (eV) {}
+      var ev = SEv.createVariableRangeEvent(RL.parse(sndId))
       var inst = null
       try { inst = SSI.forUI(ev, pitch, vol) } catch (e1) { try { inst = SSI.forUI(ev, pitch) } catch (e2) {} }
       if (inst && mc && typeof mc.getSoundManager === 'function') mc.getSoundManager().play(inst)
@@ -2729,7 +2734,7 @@
     } else {
       var hint = '강화는 원(돈)만 · 결과는 성공/유지뿐 (실패해도 레벨 그대로, 하락·파괴 0%) — 강화할 낚싯대는 손에 든 것 → 보조손 → 보유 중 가장 높은 레벨 순'
       if (rodSub === 'bobber' || rodSub === 'reel' || rodSub === 'line' || rodSub === 'hook') hint = '한 번 구매하면 영구 보유 — [장착] 즉시 ' + F.KIND_LABEL[rodSub] + ' 효과가 바뀝니다 · 기본 파츠는 무료 지급'
-      else if (rodSub === 'bait') hint = '장착한 미끼(또는 보조손에 든 미끼)만 입질 순간 사용되며 포획 성공 시에만 1개 소모됩니다.'
+      else if (rodSub === 'bait') hint = '장착한 미끼(또는 보조손에 든 미끼)만 사용되며 미니게임 시작 순간 1개 소모됩니다.'
       drawScaledLeft(g, font, hint, 16, 257, 0.82, PC.inkFaint, WIN_W - 32)
     }
     var backX = 16
@@ -2757,7 +2762,7 @@
     fillRect(g, 12, 38, 240, 216, PC.paperDk)
     boxBorderP(g, 12, 38, 240, 216, PC.line)
     fillRect(g, 13, 39, 238, 1, PC.paperHi)
-    drawScaledLeft(g, font, '미끼 (입질 때 1개 · 성공 시 소모)', 20, 45, 0.92, PC.ink, 224)
+    drawScaledLeft(g, font, '미끼 (미니게임 시작 시 1개 소모)', 20, 45, 0.92, PC.ink, 224)
     for (var i = 0; i < F.BAITS.length; i++) {
       var b = F.BAITS[i]
       var ry = 58 + i * 39
@@ -2835,7 +2840,7 @@
       var mcol = shop.msgKind === 'err' ? PC.red : PC.sageDeep
       drawScaledLeft(g, font, shop.msg, 18, 258, 0.95, mcol, WIN_W - 36)
     } else {
-      drawScaledLeft(g, font, '미끼는 입질 순간 사용되며 포획 성공 시에만 1개 소모됩니다', 18, 255, 0.8, PC.inkFaint, WIN_W - 36)
+      drawScaledLeft(g, font, '미끼는 미니게임 시작 순간 1개 소모됩니다 (실패·도망 시에도 돌아오지 않음)', 18, 255, 0.8, PC.inkFaint, WIN_W - 36)
       drawScaledLeft(g, font, '낚싯대 강화는 [낚싯대 커스텀 › 강화] 탭에서 합니다', 18, 265, 0.8, PC.inkFaint, WIN_W - 36)
     }
     var backX = 16

@@ -44,15 +44,15 @@ public class RaksFishingRodItem extends FishingRodItem {
     /** 바닐라 FishingHook.catchingFish: timeUntilLured nextInt(100,600) 평균 350틱 + timeUntilHooked nextInt(20,80) 평균 50틱 = 400틱, timeUntilLured 에서 lureSpeed 를 그대로 뺀다 */
     private static final int VANILLA_BITE_MEAN_TICKS = 400;
     /**
-     * 2026-12-28 형락님 "전체적으로 입질이 너무 빠르고" — 입질 대기 완화.
-     *   FishingCore.FISHING.castWaitMinMs 10000 · castWaitMaxMs 18000 의 평균(14초) · floor 5500ms(5.5초)
-     *   Lv.1 무장비 14s · Lv.5 + 막대찌 + 지렁이 ≈ 9.4s · Lv.10 + 카본찌 + 용왕 떡밥 ≈ 6.6s (floor 5.5s)
+     * 2026-12-29 형락님 "물고기 입질시간 다시 원래대로 돌려" — 1.5.66(6f8bf56) 값으로 복구.
+     *   FishingCore.FISHING.castWaitMinMs 5200 · castWaitMaxMs 11200 의 평균(8.2초) · floor 1800ms(1.8초)
+     *   Lv.1 무장비 8.2s · Lv.5 + 카본찌 + 지렁이 ≈ 4.5s · Lv.10 + 카본찌 + 용왕 떡밥 ≈ 3.4s (비 3.0s)
      */
-    private static final double BASE_WAIT_MS = (10000.0 + 18000.0) / 2.0;
-    private static final double WAIT_FLOOR_MS = 5500.0;     // FishingCore.FISHING.castWaitFloorMs
+    private static final double BASE_WAIT_MS = (5200.0 + 11200.0) / 2.0;
+    private static final double WAIT_FLOOR_MS = 1800.0;     // FishingCore.FISHING.castWaitFloorMs
     private static final double RAIN_WAIT_MULT = 0.88;      // FishingCore.FISHING.rainBiteMult
-    /** 시간제한 하한 — 바닐라 nextInt(100,600) − lureSpeed 가 음수가 되면 다시 뽑으므로 최대 lure 는 400 − 110(5.5초) */
-    private static final int MAX_LURE = 290;
+    /** 시간제한 하한 — 최소 약 1.8초까지 빠르게(1.5.66 은 560 클램프) */
+    private static final int MAX_LURE = 560;
 
     /** Lv.1~10 biteMult — Fishing_Shared_v1.js RODS[].biteMult 와 같은 값 */
     private static final double[] ROD_BITE = {
@@ -139,9 +139,9 @@ public class RaksFishingRodItem extends FishingRodItem {
     }
 
     /**
-     * 입질 대기 보정: waitMs = BASE(14000ms) × 낚싯대 레벨 biteMult × 찌 파츠 biteMult(fishing_parts_v2) × 미끼 biteMult × (비 0.88), floor 5500ms.
+     * 입질 대기 보정: waitMs = BASE(8200ms) × 낚싯대 레벨 biteMult × 찌 파츠 biteMult(fishing_parts_v2) × 미끼 biteMult × (비 0.88), floor 1800ms.
      *   바닐라 timeUntilLured = nextInt(100,600) − lureSpeed, timeUntilHooked = nextInt(20,80) 이므로
-     *   평균 대기 틱 = 400 − lureSpeed → lure = 400 − waitMs/50 을 0~290 으로 자른다(최소 약 5.5초).
+     *   평균 대기 틱 = 400 − lureSpeed → lure = 400 − waitMs/50 을 0~560 으로 자른다(1.5.66 복구).
      */
     public static int lureSpeedTicks(ItemStack stack, ServerLevel level, Player player) {
         double waitMs = BASE_WAIT_MS * rodBiteMult(stack) * bobberBiteMult(player) * bestBaitBiteMult(player);
@@ -186,13 +186,14 @@ public class RaksFishingRodItem extends FishingRodItem {
         return 0;
     }
 
-    /** 찌 파츠 biteMult — player persistentData fishing_parts_v1 의 equip.bobber (없으면 기본 1.0). */
+    /** 찌 파츠 biteMult — player persistentData fishing_parts_v2(없으면 v1) 의 equip.bobber (없으면 기본 1.0). 2026-12-29 T2~T5 상향값. */
     private static double bobberBiteMult(Player player) {
-        String bob = extractQuoted(persistentStr(player, "fishing_parts_v1"), "bobber");
-        if ("bobber_hole".equals(bob)) return 0.97;
-        if ("bobber_bar".equals(bob)) return 0.95;
-        if ("bobber_led".equals(bob)) return 0.94;
-        if ("bobber_carbon".equals(bob)) return 0.92;
+        String bob = extractQuoted(persistentStr(player, "fishing_parts_v2"), "bobber");
+        if (bob == null || bob.isEmpty()) bob = extractQuoted(persistentStr(player, "fishing_parts_v1"), "bobber");
+        if ("bobber_hole".equals(bob)) return 0.93;
+        if ("bobber_bar".equals(bob)) return 0.89;
+        if ("bobber_led".equals(bob)) return 0.85;
+        if ("bobber_carbon".equals(bob)) return 0.80;
         return 1.0;
     }
 

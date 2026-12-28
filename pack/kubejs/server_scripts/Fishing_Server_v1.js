@@ -1426,6 +1426,18 @@
     var parts = o.parts || F.resolveParts(null)
     var mods = F.modsOf(rod, bait, parts)
     var round = F.makeTensionRound(grade.id, Math.random)
+    // C-2 (2026-12-29 형락님 "미니게임하는순간 날라가야지") — 미끼는 미니게임이 실제로 시작되는 이 순간 1개 소모한다.
+    //   실패·놓침·도망·타임아웃으로 끝나도 이미 쓴 미끼는 돌아오지 않는다.
+    //   미니게임이 열리기 전(찌 없음 · 수역 아님 · 커스텀 낚싯대 아님 · 세션 중복 등)에는 소모되지 않는다.
+    var baitLeft = o.baitLeft !== undefined ? o.baitLeft : 0
+    if (bait) {
+      try {
+        var bf = findBaitSlot(p)
+        if (bf && bf.bait && bf.bait.base === bait.base) {
+          if (consumeFoundBait(p, bf)) baitLeft = baitCountOf(p, bait.base)
+        }
+      } catch (eBait) { logOnce('bait_consume', eBait) }
+    }
     var now = Date.now()
     var pos = posOf(p) || { x: 0, y: 0, z: 0 }
     var origin = o.origin || pos
@@ -1439,13 +1451,14 @@
       grade: grade,
       rod: rod,
       bait: bait,
-      baitLeft: o.baitLeft !== undefined ? o.baitLeft : 0,
+      baitLeft: baitLeft,
       mods: { boxMult: mods.boxMult, rodBoxMult: mods.rodBoxMult, baitBoxMult: mods.baitBoxMult, chargeMult: mods.chargeMult, decayMult: mods.decayMult, sizeBias: mods.sizeBias, lineSave: mods.lineSave || 0 },
       round: round,
       state: st,
       hold: false,
       hist: [],               // 25ms 서브스텝 스냅샷 — onInputPacket 지연 보정(되감기)용
-      lineSaveUsed: false,    // 줄 끊김 방지 1회 — 라운드당 1회
+      lineSaveUsed: false,    // 줄 끊김 방지 1회라도 발동했는가(완벽 포획 불가 · 호환용)
+      lineSaveLeft: Math.max(0, Math.floor(Number(mods.lineSave) || 0)),   // 줄 끊김 방지 잔여 횟수 — 라운드당 파츠 lineSave 만큼(플루오로 1 · 티타늄 2)
       introMs: F.TENSION.introMs,
       roundStartedAt: now,
       startedAt: now,
@@ -1485,13 +1498,7 @@
     if (!s || s.ended) return
     s.ended = true
     try { delete sessions[s.key] } catch (eD) {}
-    // C-2 — 미끼는 '포획 성공 확정' 시에만 1개 소모한다(실패·취소·도망 시 미끼 유지).
-    if (s.bait) {
-      try {
-        var bf = findBaitSlot(p)
-        if (bf && bf.bait && bf.bait.base === s.bait.base) consumeFoundBait(p, bf)
-      } catch (eBait) { logOnce('bait_consume', eBait) }
-    }
+    // C-2 (2026-12-29 변경) — 미끼는 startMinigame(미니게임 시작 순간)에서 이미 1개 소모했다. 성공 시 중복 차감 없음.
     // 완벽 포획 = 유예(0.25초) 이후 한 번도 포획 범위를 벗어나지 않았고(everLeftBox=false) + 진행도 최저점도 0.20 이상
     var perfect = !s.everLeftBox && s.lowest >= PERFECT_FLOOR
     var fish = s.fish
@@ -1664,7 +1671,8 @@
       // 완벽 포획 — 시작 0.25초 유예 이후에 포획 범위(inBox)를 한 틱이라도 벗어나면 everLeftBox = true (복귀해도 완벽 아님)
       if (!s.state.inside && s.state.t >= PERFECT_GRACE_SEC) s.everLeftBox = true
       // 줄 끊김 방지 1회 — 진행도가 0에 닿는 순간, 라운드당 1회 0.15로 구제 (발동하면 포획 범위를 벗어난 것 → 완벽 아님)
-      if (s.state.progress <= F.TENSION.loseAt && !s.lineSaveUsed && Number(s.mods.lineSave || 0) > 0) {
+      if (s.state.progress <= F.TENSION.loseAt && Number(s.lineSaveLeft || 0) > 0) {
+        s.lineSaveLeft = Number(s.lineSaveLeft) - 1
         s.lineSaveUsed = true
         s.state.progress = F.FISHING.lineSaveProgress
         if (s.state.progress < s.lowest) s.lowest = s.state.progress
@@ -1672,7 +1680,7 @@
         s.pendingLineSave = true
       }
       if (s.hist) {
-        s.hist.push({ t: s.state.t, x: s.state.x, v: s.state.v, zone: s.state.zone, progress: s.state.progress, inside: s.state.inside, halfEff: s.state.halfEff, lowest: s.lowest, everLeftBox: s.everLeftBox })
+        s.hist.push({ t: s.state.t, x: s.state.x, v: s.state.v, zone: s.state.zone, progress: s.state.progress, inside: s.state.inside, halfEff: s.state.halfEff, lowest: s.lowest, everLeftBox: s.everLeftBox, lineSaveLeft: s.lineSaveLeft })
         if (s.hist.length > 80) s.hist.shift()
       }
       if (s.state.progress >= F.TENSION.winAt) return 'win'
@@ -1707,6 +1715,7 @@
     s.state.halfEff = snap.halfEff
     s.lowest = snap.lowest
     s.everLeftBox = !!snap.everLeftBox
+    if (snap.lineSaveLeft !== undefined) s.lineSaveLeft = snap.lineSaveLeft
     s.hist = s.hist.slice(0, si + 1)
     s.hold = newHold
     s.lastStepAt = introEnd + snap.t * 1000
@@ -1900,7 +1909,7 @@
     var bait = found ? found.bait : null
     // rod = 위에서 확인한 커스텀 낚싯대(레벨 1~10) — 자기 단계 보정 · parts(찌·릴·줄·바늘) 합산
     var pick = rollFishFor(p, ctx, rod, bait, ctx.rain, parts)
-    // C-2 — 미끼는 여기서 차감하지 않는다(세션에 bait 만 보관 → finishSuccess 확정 시 1개 차감 · 실패/취소 시 미끼 유지)
+    // C-2 (2026-12-29) — 미끼 차감은 startMinigame(미니게임이 실제로 시작되는 순간)에서 1개. 여기(입질 전)서는 차감하지 않는다.
     var baitLeft = bait ? baitCountOf(p, bait.base) : 0
     var server = serverOf(p)
     // ── 찌(waterline)의 실제 월드 좌표 — 입질·물보라 파티클을 이 지점(hookPos)에 뿌린다(플레이어 위치 아님) ──

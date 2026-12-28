@@ -86,9 +86,9 @@ global.FishingCore = (function () {
 
   // ── 상수 ────────────────────────────────────────────────────────
   var FISHING = {
-    castWaitMinMs: 10000,       // 커스텀 낚싯대 기본 입질 대기 최소(ms) — 2026-12-28 형락님 "전체적으로 입질이 너무 빠르고" 완화 (평균 14초)
-    castWaitMaxMs: 18000,       // 최대(ms) — 평균 14초 (Lv.1 무장비 12~16초)
-    castWaitFloorMs: 5500,      // 보정이 아무리 좋아도 이보다 빠르진 않음 — Lv.10+카본찌+용왕 떡밥도 최소 약 5.5초
+    castWaitMinMs: 5200,        // 커스텀 낚싯대 기본 입질 대기 최소(ms) — 2026-12-29 형락님 "물고기 입질시간 다시 원래대로 돌려" → 1.5.66(6f8bf56) 수준 복구 (평균 8.2초)
+    castWaitMaxMs: 11200,       // 최대(ms) — 평균 8.2초 (Lv.1 무장비 약 4.3~9.3초 · 하한 1.8초)
+    castWaitFloorMs: 1800,      // 보정이 아무리 좋아도 이보다 빠르진 않음 — Lv.10+카본찌+용왕 떡밥도 최소 약 3.4초 (1.5.66 값)
     chargeCurve: 0.5,           // 미니게임 충전 배율 완화 곡선 — 유효 충전 = 1 + (chargeMult − 1) × 0.5 (2~3초 컷 방지)
     rainBiteMult: 0.88,         // 비/천둥: 입질 대기 12% 단축
     rainGradeMult: { common: 1.0, uncommon: 1.06, rare: 1.45, legendary: 1.40, mythic: 1.35 },
@@ -133,31 +133,31 @@ global.FishingCore = (function () {
       id: 'common', name: '일반', weight: 70, mult: 1.0, rarity: 'common', color: '§f', hex: (0xFFF4F1EA | 0),
       priceMin: 150, priceMax: 400,
       hint: '평범한 입질이다. 차분히 포획 범위 안에 커서를 두자.',
-      tension: { half: 0.110, rodK: 0.27, zoneRate: 0.13, swingAmp: 0.030, swingFreq: 1.80, burstAmp: 0, burstFreq: 0, cursorV: 0.50, cursorAccel: 12, chargeRate: 0.140, decayRate: 0.38, timeLimit: 32000 }
+      tension: { half: 0.110, rodK: 0.27, zoneRate: 0.13, swingAmp: 0.030, swingFreq: 1.80, burstAmp: 0, burstFreq: 0, cursorV: 0.50, cursorAccel: 12, chargeRate: 0.34, decayRate: 0.38, timeLimit: 32000 }
     },
     {
       id: 'uncommon', name: '고급', weight: 25, mult: 1.15, rarity: 'uncommon', color: '§a', hex: (0xFF8CE99A | 0),
       priceMin: 500, priceMax: 1200,
       hint: '제법 묵직한 한 마리! 포획 범위가 조금 빠르게 흔들린다.',
-      tension: { half: 0.075, rodK: 0.475, zoneRate: 0.16, swingAmp: 0.040, swingFreq: 2.20, burstAmp: 0, burstFreq: 0, cursorV: 0.52, cursorAccel: 12, chargeRate: 0.125, decayRate: 0.48, timeLimit: 30000 }
+      tension: { half: 0.075, rodK: 0.475, zoneRate: 0.16, swingAmp: 0.040, swingFreq: 2.20, burstAmp: 0, burstFreq: 0, cursorV: 0.52, cursorAccel: 12, chargeRate: 0.32, decayRate: 0.48, timeLimit: 30000 }
     },
     {
       id: 'rare', name: '희귀', weight: 3.5, mult: 1.35, rarity: 'rare', color: '§b', hex: (0xFF74D6F2 | 0),
       priceMin: 1800, priceMax: 4500,
       hint: '희귀한 기운이 느껴진다! 포획 범위가 가속하며 방향을 바꾼다.',
-      tension: { half: 0.0525, rodK: 0.615, zoneRate: 0.15, swingAmp: 0.050, swingFreq: 2.40, burstAmp: 0.014, burstFreq: 4.2, cursorV: 0.52, cursorAccel: 12, chargeRate: 0.088, decayRate: 0.62, timeLimit: 28000 }
+      tension: { half: 0.0525, rodK: 0.615, zoneRate: 0.15, swingAmp: 0.050, swingFreq: 2.40, burstAmp: 0.014, burstFreq: 4.2, cursorV: 0.52, cursorAccel: 12, chargeRate: 0.30, decayRate: 0.62, timeLimit: 28000 }
     },
     {
       id: 'legendary', name: '전설', weight: 1.3, mult: 1.7, rarity: 'epic', color: '§6', hex: (0xFFFFD257 | 0),
       priceMin: 10000, priceMax: 25000,
       hint: '전설급 입질!! 급발진과 짧은 역주행 페이크를 조심하라!',
-      tension: { half: 0.0325, rodK: 0.769, zoneRate: 0.12, swingAmp: 0.040, swingFreq: 2.60, burstAmp: 0.018, burstFreq: 5.2, cursorV: 0.48, cursorAccel: 10, chargeRate: 0.062, decayRate: 0.78, timeLimit: 26000 }
+      tension: { half: 0.0325, rodK: 0.769, zoneRate: 0.12, swingAmp: 0.040, swingFreq: 2.60, burstAmp: 0.018, burstFreq: 5.2, cursorV: 0.48, cursorAccel: 10, chargeRate: 0.28, decayRate: 0.78, timeLimit: 26000 }
     },
     {
       id: 'mythic', name: '신화', weight: 0.2, mult: 2.2, rarity: 'epic', color: '§d', hex: (0xFFF2A6FF | 0),
       priceMin: 60000, priceMax: 120000,
       hint: '신화급 입질!! 바늘구멍 같은 포획 범위 — 빠른 꺾기와 급가속을 버텨라!',
-      tension: { half: 0.0187, rodK: 1.15, zoneRate: 0.13, swingAmp: 0.035, swingFreq: 3.20, burstAmp: 0.015, burstFreq: 6.2, cursorV: 0.42, cursorAccel: 8.5, chargeRate: 0.052, decayRate: 0.86, timeLimit: 24000 }
+      tension: { half: 0.0187, rodK: 1.15, zoneRate: 0.13, swingAmp: 0.035, swingFreq: 3.20, burstAmp: 0.015, burstFreq: 6.2, cursorV: 0.42, cursorAccel: 8.5, chargeRate: 0.27, decayRate: 0.86, timeLimit: 24000 }
     }
   ]
   var GRADE_BY_ID = {}
@@ -179,37 +179,37 @@ global.FishingCore = (function () {
     {
       base: 'bait_worm', id: 'kubejs:bait_worm', name: '지렁이 미끼', tier: 1, price: 500, stack: 64, color: '§a',
       desc: '꿈틀거리는 지렁이. 입질이 빨라지고 포획 범위·충전이 조금 좋아진다.',
-      summary: '입질 -18% · 포획 범위 +6% · 충전 +12%',
-      shopLines: ['입질 -18% · 포획 범위 +6%', '충전 +12%'],
-      effects: { biteMult: 0.82, boxMult: 1.06, chargeMult: 1.12, decayMult: 1.00, gradeMult: { common: 0.95, uncommon: 0.98, rare: 1.02, legendary: 1.00, mythic: 1.00 }, sizeBias: 1.00 }
+      summary: '입질 -18% · 포획 범위 +6% · 충전 +12% · 희귀 1.8×',
+      shopLines: ['입질 -18% · 포획 범위 +6%', '충전 +12% · 희귀 1.8×'],
+      effects: { biteMult: 0.82, boxMult: 1.06, chargeMult: 1.12, decayMult: 1.00, gradeMult: { common: 0.65, uncommon: 1.10, rare: 1.80, legendary: 1.30, mythic: 1.00 }, sizeBias: 1.00 }
     },
     {
       base: 'bait_meal', id: 'kubejs:bait_meal', name: '대어 어분 떡밥', tier: 2, price: 800, stack: 64, color: '§e',
       desc: '고운 어분으로 뭉친 떡밥. 크기 치우침이 크게 낮아져 대어·월척이 자주 나온다.',
-      summary: '입질 -8% · 포획 범위 +10% · 감쇠 -10% · 대어·월척↑↑',
-      shopLines: ['입질 -8% · 포획 범위 +10% · 감쇠 -10%', '대어·월척↑↑'],
-      effects: { biteMult: 0.92, boxMult: 1.10, chargeMult: 1.08, decayMult: 0.90, gradeMult: { common: 0.70, uncommon: 0.86, rare: 1.45, legendary: 1.25, mythic: 0.95 }, sizeBias: 0.42 }
+      summary: '입질 -8% · 포획 범위 +10% · 감쇠 -10% · 희귀 2.6× · 대어·월척↑↑',
+      shopLines: ['입질 -8% · 포획 범위 +10% · 감쇠 -10%', '희귀 2.6× · 대어↑↑'],
+      effects: { biteMult: 0.92, boxMult: 1.10, chargeMult: 1.08, decayMult: 0.90, gradeMult: { common: 0.45, uncommon: 0.90, rare: 2.60, legendary: 2.20, mythic: 1.20 }, sizeBias: 0.42 }
     },
     {
       base: 'bait_shrimp', id: 'kubejs:bait_shrimp', name: '새우 미끼', tier: 3, price: 1000, stack: 64, color: '§b',
       desc: '탱탱한 새우. 희귀 어종이 크게 잘 물리고 포획 범위가 넓어진다.',
-      summary: '입질 -14% · 포획 범위 +14% · 충전 +8% · 희귀 4.2×',
-      shopLines: ['입질 -14% · 포획 범위 +14%', '충전 +8% · 희귀 4.2×'],
-      effects: { biteMult: 0.86, boxMult: 1.14, chargeMult: 1.08, decayMult: 1.00, gradeMult: { common: 0.55, uncommon: 0.82, rare: 4.20, legendary: 1.00, mythic: 0.80 }, sizeBias: 1.00 }
+      summary: '입질 -14% · 포획 범위 +14% · 충전 +8% · 희귀 6.0× · 전설 2.0×',
+      shopLines: ['입질 -14% · 포획 범위 +14%', '충전 +8% · 희귀 6.0×'],
+      effects: { biteMult: 0.86, boxMult: 1.14, chargeMult: 1.08, decayMult: 1.00, gradeMult: { common: 0.30, uncommon: 0.70, rare: 6.00, legendary: 2.00, mythic: 1.20 }, sizeBias: 1.00 }
     },
     {
       base: 'bait_golden', id: 'kubejs:bait_golden', name: '황금 떡밥', tier: 4, price: 2600, stack: 32, color: '§6',
       desc: '용왕의 가루를 섞은 떡밥. 전설이 크게 잘 물리고 대어·월척 확률도 오른다.',
-      summary: '입질 -20% · 포획 범위 +18% · 감쇠 -14% · 전설 6.5× · 신화 2.4×',
-      shopLines: ['입질 -20% · 포획 범위 +18% · 감쇠 -14%', '전설 6.5× · 신화 2.4×'],
-      effects: { biteMult: 0.80, boxMult: 1.18, chargeMult: 1.10, decayMult: 0.86, gradeMult: { common: 0.28, uncommon: 0.52, rare: 1.25, legendary: 6.50, mythic: 2.40 }, sizeBias: 0.75 }
+      summary: '입질 -20% · 포획 범위 +18% · 감쇠 -14% · 희귀 2.5× · 전설 3.2× · 신화 2.0×',
+      shopLines: ['입질 -20% · 포획 범위 +18% · 감쇠 -14%', '전설 3.2× · 신화 2.0×'],
+      effects: { biteMult: 0.80, boxMult: 1.18, chargeMult: 1.10, decayMult: 0.86, gradeMult: { common: 0.06, uncommon: 0.55, rare: 2.50, legendary: 3.20, mythic: 2.00 }, sizeBias: 0.38 }
     },
     {
       base: 'bait_dragon', id: 'kubejs:bait_dragon', name: '용왕의 떡밥', tier: 5, price: 7000, stack: 16, color: '§d§l',
       desc: '용왕의 비늘을 갈아 넣은 최고급 떡밥. 신화 어종 확률이 크게 오른다.',
-      summary: '입질 -22% · 포획 범위 +35% · 감쇠 -20% · 전설 3.5× · 신화 24×',
-      shopLines: ['입질 -22% · 포획 범위 +35% · 감쇠 -20%', '전설 3.5× · 신화 24×'],
-      effects: { biteMult: 0.78, boxMult: 1.35, chargeMult: 1.15, decayMult: 0.80, gradeMult: { common: 0.22, uncommon: 0.38, rare: 1.00, legendary: 3.50, mythic: 24.00 }, sizeBias: 0.55 }
+      summary: '입질 -22% · 포획 범위 +35% · 감쇠 -20% · 희귀 2.0× · 전설 2.8× · 신화 12×',
+      shopLines: ['입질 -22% · 포획 범위 +35% · 감쇠 -20%', '전설 2.8× · 신화 12×'],
+      effects: { biteMult: 0.78, boxMult: 1.35, chargeMult: 1.15, decayMult: 0.80, gradeMult: { common: 0.06, uncommon: 0.55, rare: 2.00, legendary: 2.80, mythic: 12.00 }, sizeBias: 0.22 }
     }
   ]
   var BAIT_BY_BASE = {}
@@ -282,31 +282,31 @@ global.FishingCore = (function () {
   var PARTS = {
     bobber: [
       { base: 'bobber_basic', kind: 'bobber', tier: 1, name: '기본 빨간 찌', price: 0, summary: '효과 없음 · 기본 빨간·흰 원형 찌', effects: {} },
-      { base: 'bobber_hole', kind: 'bobber', tier: 2, name: '구멍찌', price: 100000, summary: '입질 대기 ×0.97 · 주황·검정 구멍찌', effects: { biteMult: 0.97 } },
-      { base: 'bobber_bar', kind: 'bobber', tier: 3, name: '막대찌', price: 250000, summary: '입질 대기 ×0.95 · 입질 시인성↑', effects: { biteMult: 0.95 } },
-      { base: 'bobber_led', kind: 'bobber', tier: 4, name: '형광 전자찌', price: 500000, summary: '입질 대기 ×0.94 · 감쇠 ×0.98 · 야간 LED', effects: { biteMult: 0.94, decayMult: 0.98 } },
-      { base: 'bobber_carbon', kind: 'bobber', tier: 5, name: '카본 토너먼트찌', price: 1000000, summary: '입질 대기 ×0.92 · 감쇠 ×0.97', effects: { biteMult: 0.92, decayMult: 0.97 } }
+      { base: 'bobber_hole', kind: 'bobber', tier: 2, name: '구멍찌', price: 100000, summary: '입질 대기 ×0.93 · 포획 범위 ×1.02 · 주황·검정 구멍찌', effects: { biteMult: 0.93, boxMult: 1.02 } },
+      { base: 'bobber_bar', kind: 'bobber', tier: 3, name: '막대찌', price: 250000, summary: '입질 대기 ×0.89 · 포획 범위 ×1.04 · 입질 시인성↑', effects: { biteMult: 0.89, boxMult: 1.04 } },
+      { base: 'bobber_led', kind: 'bobber', tier: 4, name: '형광 전자찌', price: 500000, summary: '입질 대기 ×0.85 · 감쇠 ×0.91 · 포획 범위 ×1.06 · 야간 LED', effects: { biteMult: 0.85, decayMult: 0.91, boxMult: 1.06 } },
+      { base: 'bobber_carbon', kind: 'bobber', tier: 5, name: '카본 토너먼트찌', price: 1000000, summary: '입질 대기 ×0.80 · 감쇠 ×0.86 · 포획 범위 ×1.09', effects: { biteMult: 0.80, decayMult: 0.86, boxMult: 1.09 } }
     ],
     reel: [
       { base: 'reel_wood', kind: 'reel', tier: 1, name: '나무 감개 릴', price: 0, summary: '충전 ×1.02 · 기본 감개 릴', effects: { chargeMult: 1.02 } },
-      { base: 'reel_aluminum', kind: 'reel', tier: 2, name: '알루미늄 릴', price: 120000, summary: '충전 ×1.05 · 포획 범위 ×1.01', effects: { chargeMult: 1.05, boxMult: 1.01 } },
-      { base: 'reel_spinning', kind: 'reel', tier: 3, name: '고속 스피닝 릴', price: 300000, summary: '충전 ×1.09 · 감기 속도 특화', effects: { chargeMult: 1.09 } },
-      { base: 'reel_baitcast', kind: 'reel', tier: 4, name: '베이트캐스팅 릴', price: 600000, summary: '충전 ×1.07 · 포획 범위 ×1.03 · 감쇠 ×0.98', effects: { chargeMult: 1.07, boxMult: 1.03, decayMult: 0.98 } },
-      { base: 'reel_titanium', kind: 'reel', tier: 5, name: '티타늄 토너먼트 릴', price: 1200000, summary: '충전 ×1.12 · 포획 범위 ×1.04 · 감쇠 ×0.97', effects: { chargeMult: 1.12, boxMult: 1.04, decayMult: 0.97 } }
+      { base: 'reel_aluminum', kind: 'reel', tier: 2, name: '알루미늄 릴', price: 120000, summary: '충전 ×1.10 · 포획 범위 ×1.04', effects: { chargeMult: 1.10, boxMult: 1.04 } },
+      { base: 'reel_spinning', kind: 'reel', tier: 3, name: '고속 스피닝 릴', price: 300000, summary: '충전 ×1.18 · 포획 범위 ×1.08 · 감기 속도 특화', effects: { chargeMult: 1.18, boxMult: 1.08 } },
+      { base: 'reel_baitcast', kind: 'reel', tier: 4, name: '베이트캐스팅 릴', price: 600000, summary: '충전 ×1.24 · 포획 범위 ×1.12 · 감쇠 ×0.91', effects: { chargeMult: 1.24, boxMult: 1.12, decayMult: 0.91 } },
+      { base: 'reel_titanium', kind: 'reel', tier: 5, name: '티타늄 토너먼트 릴', price: 1200000, summary: '충전 ×1.32 · 포획 범위 ×1.16 · 감쇠 ×0.86', effects: { chargeMult: 1.32, boxMult: 1.16, decayMult: 0.86 } }
     ],
     line: [
       { base: 'line_nylon', kind: 'line', tier: 1, name: '기본 나일론줄', price: 0, summary: '효과 없음 · 투명 백색 나일론줄', effects: {} },
-      { base: 'line_mono', kind: 'line', tier: 2, name: '형광 모노줄', price: 80000, summary: '감쇠 ×0.98 · 형광 노랑 줄', effects: { decayMult: 0.98 } },
-      { base: 'line_pe', kind: 'line', tier: 3, name: '합사 PE라인', price: 200000, summary: '감쇠 ×0.97 · 4합사 브레이드', effects: { decayMult: 0.97 } },
-      { base: 'line_fluoro', kind: 'line', tier: 4, name: '플루오로카본줄', price: 450000, summary: '감쇠 ×0.96 · 줄 끊김 방지 1회', effects: { decayMult: 0.96, lineSave: 1 } },
-      { base: 'line_titanium', kind: 'line', tier: 5, name: '티타늄 코팅줄', price: 900000, summary: '감쇠 ×0.94 · 줄 끊김 방지 1회', effects: { decayMult: 0.94, lineSave: 1 } }
+      { base: 'line_mono', kind: 'line', tier: 2, name: '형광 모노줄', price: 80000, summary: '감쇠 ×0.91 · 포획 범위 ×1.02 · 형광 노랑 줄', effects: { decayMult: 0.91, boxMult: 1.02 } },
+      { base: 'line_pe', kind: 'line', tier: 3, name: '합사 PE라인', price: 200000, summary: '감쇠 ×0.87 · 포획 범위 ×1.04 · 4합사 브레이드', effects: { decayMult: 0.87, boxMult: 1.04 } },
+      { base: 'line_fluoro', kind: 'line', tier: 4, name: '플루오로카본줄', price: 450000, summary: '감쇠 ×0.82 · 포획 범위 ×1.06 · 줄 끊김 방지 1회', effects: { decayMult: 0.82, boxMult: 1.06, lineSave: 1 } },
+      { base: 'line_titanium', kind: 'line', tier: 5, name: '티타늄 코팅줄', price: 900000, summary: '감쇠 ×0.78 · 포획 범위 ×1.09 · 줄 끊김 방지 2회', effects: { decayMult: 0.78, boxMult: 1.09, lineSave: 2 } }
     ],
     hook: [
       { base: 'hook_iron', kind: 'hook', tier: 1, name: '기본 철 바늘', price: 0, summary: '효과 없음 · 기본 단바늘', effects: {} },
-      { base: 'hook_barbed', kind: 'hook', tier: 2, name: '미늘 바늘', price: 100000, summary: '희귀 ×1.06 · 전설 ×1.03', effects: { gradeMult: { rare: 1.06, legendary: 1.03 } } },
-      { base: 'hook_double', kind: 'hook', tier: 3, name: '쌍바늘', price: 240000, summary: '대어·월척 치우침 ×0.94 (대어↑)', effects: { sizeBias: 0.94 } },
-      { base: 'hook_carbon', kind: 'hook', tier: 4, name: '탄소강 대어 훅', price: 520000, summary: '희귀 ×1.04 · 전설 ×1.08 · 신화 ×1.10', effects: { gradeMult: { rare: 1.04, legendary: 1.08, mythic: 1.10 } } },
-      { base: 'hook_titanium', kind: 'hook', tier: 5, name: '티타늄 마스터 훅', price: 1100000, summary: '희귀 ×1.05 · 전설 ×1.12 · 신화 ×1.18 · 치우침 ×0.92', effects: { gradeMult: { rare: 1.05, legendary: 1.12, mythic: 1.18 }, sizeBias: 0.92 } }
+      { base: 'hook_barbed', kind: 'hook', tier: 2, name: '미늘 바늘', price: 100000, summary: '희귀 ×1.15 · 전설 ×1.08', effects: { gradeMult: { rare: 1.15, legendary: 1.08 } } },
+      { base: 'hook_double', kind: 'hook', tier: 3, name: '쌍바늘', price: 240000, summary: '희귀 ×1.14 · 전설 ×1.12 · 치우침 ×0.84 (대어↑)', effects: { gradeMult: { rare: 1.14, legendary: 1.12 }, sizeBias: 0.84 } },
+      { base: 'hook_carbon', kind: 'hook', tier: 4, name: '탄소강 대어 훅', price: 520000, summary: '희귀 ×1.18 · 전설 ×1.20 · 신화 ×1.24 · 치우침 ×0.80', effects: { gradeMult: { rare: 1.18, legendary: 1.20, mythic: 1.24 }, sizeBias: 0.80 } },
+      { base: 'hook_titanium', kind: 'hook', tier: 5, name: '티타늄 마스터 훅', price: 1100000, summary: '희귀 ×1.22 · 전설 ×1.30 · 신화 ×1.40 · 치우침 ×0.74', effects: { gradeMult: { rare: 1.22, legendary: 1.30, mythic: 1.40 }, sizeBias: 0.74 } }
     ]
   }
   // 1.5.66 이전 파츠 가격표 — fishing_parts_v1 → v2 초기화 시 1회 환불액 계산용(서버). T1·미지 ID 는 0원.
@@ -822,7 +822,7 @@ global.FishingCore = (function () {
     out.push('§7효과: §f' + bait.summary)
     out.push('§7입질 대기 §f×' + fmt2(e.biteMult) + ' §8· §7포획 범위 §f×' + fmt2(e.boxMult) + ' §8· §7충전 §f×' + fmt2(e.chargeMult) + ' §8· §7이탈 감소 §f×' + fmt2(e.decayMult !== undefined ? e.decayMult : 1))
     if (Number(e.sizeBias || 1) < 1) out.push('§7대어·월척 확률 §6↑')
-    out.push('§8낚싯대 커스텀 [미끼] 탭에서 장착하거나 보조손에 들면 입질 순간 1개를 쓰고, 포획 성공 시에만 소모됩니다.')
+    out.push('§8낚싯대 커스텀 [미끼] 탭에서 장착하거나 보조손에 들면 미니게임 시작 순간 1개가 소모됩니다.')
     if (count !== undefined && count !== null && isFinite(Number(count))) out.push('§8보유: §f' + Math.floor(Number(count)) + '개')
     out.push('§8' + bait.desc)
     return out

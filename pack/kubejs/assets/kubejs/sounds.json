@@ -1,0 +1,20 @@
+{
+  "fishing.reel_in": {
+    "category": "player",
+    "sounds": [
+      {
+        "name": "kubejs:fishing/reel_in",
+        "stream": false
+      }
+    ]
+  },
+  "fishing.reel_drag": {
+    "category": "player",
+    "sounds": [
+      {
+        "name": "kubejs:fishing/reel_drag",
+        "stream": false
+      }
+    ]
+  }
+}
