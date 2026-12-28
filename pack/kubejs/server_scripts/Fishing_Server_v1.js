@@ -1,6 +1,6 @@
 // kubejs/server_scripts/Fishing_Server_v1.js
 // 🎣 커스텀 낚시 서버 v2 (2026-12-25 대개편) — 원신식 좌우 장력 밀당(서버 권위) · 바다/강 전용 · 비 부스트 ·
-//    미끼 3종 · 커스텀 낚싯대 5단계 · 서버 최고 기록 · 53종 도감 완성 보상 · OP 낚시대회(4모드) · 판매/상점/낚싯대커스텀/도감 화면
+//    미끼 5종 · 커스텀 낚싯대 10종(Lv.1~10 · 1:1 매핑) · 서버 최고 기록 · 53종 도감 완성 보상 · OP 낚시대회(4모드) · 판매/상점/낚싯대커스텀/도감 화면
 //
 // ── 흐름 ─────────────────────────────────────────────────────────
 //   1) 커스텀 낚싯대(kubejs:rod_*)는 raks_mobs 의 RaksFishingRodItem(진짜 바닐라 FishingRodItem)이다.
@@ -72,11 +72,13 @@
   var CONTEST_PENDING_KEY = 'fishing_contest_pending_v1'
   var COMPLETE_KEY = 'fishing_complete_v1'
   var EQUIP_KEY = 'fishing_equip_v1'         // 미끼 장착 상태 {"bait":"bait_worm"|""}
-  var PARTS_KEY = 'fishing_parts_v1'         // 파츠 수집·장착 {"owned":[...],"equip":{"bobber":"bobber_basic",...}}
+  var PARTS_KEY = 'fishing_parts_v2'         // 파츠 수집·장착 {"owned":[...],"equip":{"bobber":"bobber_basic",...}} — 2026-12-28 가격 개편으로 v1 폐기(1회 옛 가격 환불 후 초기화)
+  var PARTS_KEY_OLD = 'fishing_parts_v1'     // 1.5.66 이하 저장 키 — 읽어서 옛 가격으로 1회 환불하고 삭제만 한다(승계 없음)
   var SELL_COOLDOWN_MS = 700
   var MOVE_LIMIT = F.FISHING.moveLimitCast   // 24 — 미니게임 시작 지점에서 이만큼 멀어지면 취소
   var MAX_TAPS_SAVE = 200
-  var PERFECT_FLOOR = 0.20     // 진행도가 이 아래로 한 번도 안 내려갔으면 완벽 포획
+  var PERFECT_FLOOR = 0.20     // 진행도가 이 아래로 한 번도 안 내려갔으면 완벽 포획(보조 조건)
+  var PERFECT_GRACE_SEC = 0.25 // 완벽 포획 면제 유예(초) — 시작 0.25초 뒤부터 포획 범위(inBox)를 한 번이라도 벗어나면 완벽 아님(2026-12-28 형락님 "1번도 박스 안 벗어나고 해야 완벽")
   var RESULT_KEEP_MS = 3000    // 마지막 결과 패킷 3초 보관 — 클라 타임아웃 재요청 시 재전송
   var ENHANCE_COOLDOWN_MS = 250
 
@@ -775,20 +777,9 @@
     try { if (typeof p.getOffhandItem === 'function') return p.getOffhandItem() } catch (e2) {}
     return null
   }
+  //   2026-12-28 형락님 "인첸트는 못하게할껀데" — 낚싯대 인챈트 차단: 행운의 바다(luck_of_the_sea)·미끼(lure) 인챈트는
+  //   커스텀 낚싯대 10종에 붙어 있던 옛 아이템이라도 효과 0. (등급 가중 luck 은 항상 0 으로 고정)
   function luckLevelOf(p) {
-    // 메인손 → 보조손 커스텀 낚싯대까지 읽는다(2026-12-28 M-2)
-    var m = mainHandOf(p)
-    var mid = stackId(m)
-    if (mid === 'minecraft:fishing_rod' || F.rodOf(mid)) {
-      var lm = enchLevelOf(m, 'minecraft:luck_of_the_sea')
-      return Math.max(0, Math.min(3, Math.floor(lm || 0)))
-    }
-    var off = offHandOf(p)
-    var oid = stackId(off)
-    if (oid === 'minecraft:fishing_rod' || F.rodOf(oid)) {
-      var lo = enchLevelOf(off, 'minecraft:luck_of_the_sea')
-      return Math.max(0, Math.min(3, Math.floor(lo || 0)))
-    }
     return 0
   }
   //   스택이 커스텀 낚싯대(1~10레벨)인지 → 레벨 정의(rodDefOfStack) 또는 null
@@ -804,7 +795,7 @@
     if (d2 && d2.level > 0) return d2
     return null
   }
-  //   지금 손에 커스텀 낚싯대(Lv.1~5)를 들고 있는가 — 찌 감시(hookWatchTick)도 커스텀 낚싯대일 때만 개입한다.
+  //   지금 손에 커스텀 낚싯대(Lv.1~10)를 들고 있는가 — 찌 감시(hookWatchTick)도 커스텀 낚싯대일 때만 개입한다.
   function holdingCustomRod(p) {
     return !!rodOfPlayer(p)
   }
@@ -967,24 +958,26 @@
     var back = tagOfStack(stack)
     return !!back && tagNum(back, 'fish_rod_lv') === Math.floor(Number(lv) || 1)
   }
-  //   슬롯의 낚싯대를 newDef 레벨로 교체한다(같은 base 면 제자리 custom_data·이름 갱신, base 가 바뀌면 새 스택으로 교체하며 인챈트 복사). 성공 시 true
-  function applyRodLevelAt(p, slot, oldDef, newDef) {
+  //   슬롯의 낚싯대 스택을 def(레벨)의 아이템으로 맞춘다 — 아이템이 다르면 새 스택으로 교체(인챈트 복사 · fish_rod_lv 기록), 같으면 태그·이름만 맞춘다. 실제로 바꿨으면 true
+  function convertRodInSlot(p, slot, def, rename) {
+    if (!def || !(def.level >= 1)) return false
     var inv = invOf(p)
-    if (!inv || !newDef) return false
+    if (!inv) return false
     var st = invStackAt(p, slot)
     if (isEmptyStack(st)) return false
-    if (oldDef && oldDef.base === newDef.base) {
-      if (!writeRodLevel(st, newDef.level)) return false
-      try { setItemName(st, newDef.name) } catch (e1) {}
+    var curId = stackId(st)
+    if (curId === def.id) {
+      if (!writeRodLevel(st, def.level)) return false
+      if (rename) { try { setItemName(st, def.name) } catch (e1) {} }
       try { if (typeof inv.setChanged === 'function') inv.setChanged() } catch (e2) {}
       try { inv.setItem(slot, st) } catch (e3) {}
       return true
     }
     var fresh = null
-    try { fresh = Item.of(newDef.id) } catch (e4) { fresh = null }
+    try { fresh = Item.of(def.id) } catch (e4) { fresh = null }
     if (!fresh || isEmptyStack(fresh)) return false
     try { fresh.setCount(1) } catch (e5) {}
-    try { setItemName(fresh, newDef.name) } catch (e6) {}
+    try { setItemName(fresh, def.name) } catch (e6) {}
     // 인챈트(행운의 바다·미끼 등)가 있으면 새 스택으로 옮긴다
     try {
       var dc = jcls().dc
@@ -993,16 +986,87 @@
         if (ench) fresh.set(dc.ENCHANTMENTS, ench)
       }
     } catch (e7) {}
-    if (!writeRodLevel(fresh, newDef.level)) return false
+    if (!writeRodLevel(fresh, def.level)) return false
     try { inv.setItem(slot, fresh) } catch (e8) { return false }
     try { if (typeof inv.setChanged === 'function') inv.setChanged() } catch (e9) {}
     var back = invStackAt(p, slot)
     var bd = rodDefOf(back)
-    return !!bd && bd.level === newDef.level
+    return !!bd && bd.level === def.level
   }
-
-  // ── 파츠 수집·장착 (persistentData fishing_parts_v1) ───────────────
+  //   기존 세이브 승계(2026-12-28): 1.5.66 에서 custom_data.fish_rod_lv 2~10 이 붙어 있던 낚싯대(예: rod_bronze + lv 7)를
+  //   그 레벨의 새 1:1 아이템(rod_crimson)으로 바꾼다. 태그 없는 새 낚싯대는 아이템 자체 레벨로 fish_rod_lv 를 채운다.
+  function migratePlayerRods(p) {
+    if (!p) return 0
+    var inv = invOf(p)
+    if (!inv) return 0
+    var changed = 0
+    var size = invSize(inv)
+    var limit = size > 36 ? 36 : size
+    for (var i = 0; i <= limit; i++) {
+      var slot = i
+      var st = (i === limit) ? ((size > 40) ? invStackAt(p, 40) : null) : invStackAt(p, slot)
+      if (!st || isEmptyStack(st)) continue
+      var id = stackId(st)
+      if (!F.ROD_BY_ID[id]) continue
+      var def = rodDefOf(st)
+      if (!def || !(def.level >= 1)) continue
+      if (id === def.id) {
+        var tg = null
+        try { tg = tagOfStack(st) } catch (e1) { tg = null }
+        if (tagNum(tg, 'fish_rod_lv') === def.level) continue
+        if (convertRodInSlot(p, slot, def, false)) changed++
+        continue
+      }
+      if (convertRodInSlot(p, slot, def, true)) changed++
+    }
+    return changed
+  }
+  //   슬롯의 낚싯대를 newDef 레벨로 교체한다(10종 1:1 매핑 — 아이템이 다르면 새 스택으로 교체하며 인챈트 복사). 성공 시 true
+  function applyRodLevelAt(p, slot, oldDef, newDef) {
+    return convertRodInSlot(p, slot, newDef, true)
+  }
+  // ── 파츠 v1 → v2 초기화 + 1회 환불 (2026-12-28 형락님 "산 사람 있어도 적용 안 되게 초기화 · 이전 가격으로 환불") ──
+  //   · 1.5.66 까지의 fishing_parts_v1 은 전혀 승계하지 않는다 → 전원 기본 T1 무료 파츠(bobber_basic·reel_wood·line_nylon·hook_iron)만 보유·장착으로 시작.
+  //   · v1.owned 의 파츠 ID 를 중복 제거(seen)해 옛 가격표(F.PART_OLD_PRICE_V1)로 합산한 금액을 딱 1회만 환불.
+  //   · v1 키를 '먼저' 삭제한 뒤 입금하므로 다시 접속·조회·낚시해도 환불 0(중복 지급 불가). 임의 지급 없음 — 환불액 > 0 일 때만 depositMoney.
+  function migratePartsV1(p) {
+    if (!p || !p.persistentData) return 0
+    var had = false
+    var txt = ''
+    try { had = (typeof p.persistentData.contains === 'function') ? !!p.persistentData.contains(PARTS_KEY_OLD) : false } catch (e0) { had = false }
+    try { txt = String(p.persistentData.getString(PARTS_KEY_OLD) || '') } catch (e1) { txt = '' }
+    if (!had && !txt) return 0
+    var refund = 0
+    if (txt) {
+      try {
+        var d = JSON.parse(txt)
+        if (d && d.owned && d.owned.length !== undefined) {
+          var seen = {}
+          for (var i = 0; i < d.owned.length; i++) {
+            var id = String(d.owned[i] || '')
+            if (!id || seen[id]) continue
+            seen[id] = true
+            var pr = Number(F.PART_OLD_PRICE_V1[id] || 0)
+            if (pr > 0) refund += pr
+          }
+        }
+      } catch (e2) {}
+    }
+    // ① 옛 키 삭제 먼저 (환불·저장 실패와 무관하게 재지급 경로를 닫는다)
+    try { p.persistentData.remove(PARTS_KEY_OLD) } catch (e3) {}
+    // ② v2 를 기본 T1 무료 4종만 보유·장착으로 초기화 저장
+    try { saveParts(p, { owned: {}, equip: F.defaultPartEquip() }) } catch (e4) {}
+    // ③ 환불액 > 0 일 때만 서버 지갑으로 입금 + 안내
+    if (refund > 0) {
+      var added = depositMoney(p, refund)
+      var msg = '§a[낚시] §f파츠 가격 개편으로 기존 파츠가 초기화되어 이전 구매가 ' + F.comma(refund) + '원이 환불되었습니다.'
+      try { if (typeof p.tell === 'function') p.tell(Text.of(msg)) } catch (e5) {}
+    }
+    return refund
+  }
+  // ── 파츠 수집·장착 (persistentData fishing_parts_v2) ───────────────
   function loadParts(p) {
+    try { migratePartsV1(p) } catch (eM) {}
     var out = { owned: {}, equip: F.defaultPartEquip() }
     var txt = ''
     try { if (p && p.persistentData) txt = String(p.persistentData.getString(PARTS_KEY) || '') } catch (e1) { txt = '' }
@@ -1107,8 +1171,58 @@
       return true
     } catch (e1) { return false }
   }
-  function playBiteHint(p, grade) {
+  //   찌(waterline) 월드 좌표에 직접 파티클을 뿌린다 — 2026-12-28 형락님 "물에 떠있는 찌에 물고기가 무는게 아닌 이상한 곳 물고":
+  //   기존에는 모든 입질·포획 파티클이 플레이어 위치(posOf(p)) 기준이라 둑에 선 플레이어 주변에서 터졌다. 이제 실제 bobber 좌표(hookPos)를 쓴다.
+  function spawnParticlesAt(p, x, y, z, name, count, spread, speed) {
+    if (!p) return false
+    var lv = levelOf(p)
+    if (!lv || typeof lv.sendParticles !== 'function') return false
+    var pt = particleOf(name)
+    if (!pt) return false
+    var n = Math.floor(Number(count))
+    if (!(n > 0)) return false
+    var sp = Number(spread)
+    if (isNaN(sp) || sp < 0) sp = 0.4
+    var v = Number(speed)
+    if (isNaN(v)) v = 0.05
+    try {
+      lv.sendParticles(pt, Number(x), Number(y), Number(z), n, sp, sp * 0.6, sp, v)
+      return true
+    } catch (e1) { return false }
+  }
+  //   hookPos = { x, y, z } 찌 엔티티의 실제 월드 좌표(수면). 없으면 플레이어 위치 폴백.
+  function playBiteHint(p, grade, hookPos) {
     var gid = grade.id
+    var hp = hookPos || null
+    if (hp && isFinite(Number(hp.x)) && isFinite(Number(hp.y)) && isFinite(Number(hp.z))) {
+      var wx = Number(hp.x), wy = Number(hp.y), wz = Number(hp.z)
+      if (gid === 'mythic') {
+        playSound(p, 'minecraft:block.bell.use', 0.30, 1.5)
+        playSound(p, 'minecraft:ui.toast.challenge_complete', 0.30, 1.15)
+        spawnParticlesAt(p, wx, wy + 0.15, wz, 'END_ROD', 24, 0.6, 0.04)
+        spawnParticlesAt(p, wx, wy + 0.1, wz, 'HAPPY_VILLAGER', 24, 0.7, 0.0)
+        spawnParticlesAt(p, wx, wy + 0.05, wz, 'SPLASH', 14, 0.45, 0.1)
+      } else if (gid === 'legendary') {
+        playSound(p, 'minecraft:block.bell.use', 0.28, 1.2)
+        playSound(p, 'minecraft:entity.experience_orb.pickup', 0.22, 1.5)
+        spawnParticlesAt(p, wx, wy + 0.15, wz, 'END_ROD', 14, 0.55, 0.04)
+        spawnParticlesAt(p, wx, wy + 0.1, wz, 'HAPPY_VILLAGER', 14, 0.6, 0.0)
+        spawnParticlesAt(p, wx, wy + 0.05, wz, 'SPLASH', 10, 0.45, 0.1)
+      } else if (gid === 'rare') {
+        playSound(p, 'minecraft:entity.experience_orb.pickup', 0.22, 1.35)
+        playSound(p, 'minecraft:entity.fishing_bobber.splash', 0.24, 1.1)
+        spawnParticlesAt(p, wx, wy + 0.05, wz, 'BUBBLE', 10, 0.35, 0.05)
+        spawnParticlesAt(p, wx, wy + 0.05, wz, 'SPLASH', 8, 0.4, 0.08)
+      } else if (gid === 'uncommon') {
+        playSound(p, 'minecraft:entity.fishing_bobber.splash', 0.25, 1.15)
+        spawnParticlesAt(p, wx, wy + 0.05, wz, 'BUBBLE', 6, 0.3, 0.05)
+        spawnParticlesAt(p, wx, wy + 0.05, wz, 'SPLASH', 8, 0.35, 0.08)
+      } else {
+        playSound(p, 'minecraft:entity.fishing_bobber.splash', 0.20, 1.0)
+        spawnParticlesAt(p, wx, wy + 0.05, wz, 'SPLASH', 6, 0.3, 0.06)
+      }
+      return
+    }
     if (gid === 'mythic') {
       playSound(p, 'minecraft:block.bell.use', 0.30, 1.5)
       playSound(p, 'minecraft:ui.toast.challenge_complete', 0.30, 1.15)
@@ -1340,6 +1454,7 @@
       lastStateAt: now,
       lastInputAt: 0,
       lowest: st.progress,
+      everLeftBox: false,     // 시작 0.25초 유예 이후 포획 범위(inBox)를 한 번이라도 벗어났는가 — 완벽 포획 판정(줄 끊김 방지 발동 시에도 true)
       origin: origin,
       hookPos: o.hookPos || null,
       hookWater: o.hookWater || '',
@@ -1351,7 +1466,7 @@
     sendStart(p, s)
     sendRound(p, s)
     sendState(p, s)
-    playBiteHint(p, grade)
+    playBiteHint(p, grade, o.hookPos || null)
     // 2026-12-26 형락님 — '일반/고급/희귀/전설/신화 입질!' 안내 문구 제거(등급 색·미니게임은 유지)
     return true
   }
@@ -1377,7 +1492,8 @@
         if (bf && bf.bait && bf.bait.base === s.bait.base) consumeFoundBait(p, bf)
       } catch (eBait) { logOnce('bait_consume', eBait) }
     }
-    var perfect = s.lowest >= PERFECT_FLOOR
+    // 완벽 포획 = 유예(0.25초) 이후 한 번도 포획 범위를 벗어나지 않았고(everLeftBox=false) + 진행도 최저점도 0.20 이상
+    var perfect = !s.everLeftBox && s.lowest >= PERFECT_FLOOR
     var fish = s.fish
     var roll = F.rollCatch(fish, Math.random(), Math.random(), perfect, s.mods.sizeBias)
     var recInfo = recordCatch(p, fish, roll)
@@ -1418,18 +1534,32 @@
     if (comp.granted) { extra.completed = true; extra.completePaid = comp.paid }
 
     var nameStr = F.itemName(fish, roll.tier)
+    // 포획 성공 연출 — 찌가 있던 수면(hookPos)이 있으면 그곳에, 없으면 플레이어 위치에 뿌린다
+    var fhp = s.hookPos || null
+    var atHook = !!(fhp && isFinite(Number(fhp.x)) && isFinite(Number(fhp.y)) && isFinite(Number(fhp.z)))
     if (perfect) {
       // 포획 성공 효과음 — 너무 커서 기존의 약 35% 볼륨으로 낮춤 (2026-12-26)
       playSound(p, 'minecraft:ui.toast.challenge_complete', 0.35, 1.25)
       playSound(p, 'minecraft:entity.player.levelup', 0.25, 1.3)
-      spawnParticles(p, 'END_ROD', 18, 0.6, 0.04, 1.2)
-      spawnParticles(p, 'HAPPY_VILLAGER', 18, 0.7, 0.0, 1.0)
-      spawnParticles(p, 'SPLASH', 14, 0.5, 0.1, 0.5)
+      if (atHook) {
+        spawnParticlesAt(p, Number(fhp.x), Number(fhp.y) + 0.2, Number(fhp.z), 'END_ROD', 18, 0.55, 0.04)
+        spawnParticlesAt(p, Number(fhp.x), Number(fhp.y) + 0.15, Number(fhp.z), 'HAPPY_VILLAGER', 18, 0.6, 0.0)
+        spawnParticlesAt(p, Number(fhp.x), Number(fhp.y) + 0.05, Number(fhp.z), 'SPLASH', 14, 0.45, 0.1)
+      } else {
+        spawnParticles(p, 'END_ROD', 18, 0.6, 0.04, 1.2)
+        spawnParticles(p, 'HAPPY_VILLAGER', 18, 0.7, 0.0, 1.0)
+        spawnParticles(p, 'SPLASH', 14, 0.5, 0.1, 0.5)
+      }
     } else {
       playSound(p, 'minecraft:entity.player.levelup', 0.25, 1.0)
       playSound(p, 'minecraft:entity.experience_orb.pickup', 0.25, 1.2)
-      spawnParticles(p, 'SPLASH', 12, 0.5, 0.1, 0.5)
-      spawnParticles(p, 'HAPPY_VILLAGER', 8, 0.5, 0.0, 1.0)
+      if (atHook) {
+        spawnParticlesAt(p, Number(fhp.x), Number(fhp.y) + 0.05, Number(fhp.z), 'SPLASH', 12, 0.45, 0.1)
+        spawnParticlesAt(p, Number(fhp.x), Number(fhp.y) + 0.1, Number(fhp.z), 'HAPPY_VILLAGER', 8, 0.5, 0.0)
+      } else {
+        spawnParticles(p, 'SPLASH', 12, 0.5, 0.1, 0.5)
+        spawnParticles(p, 'HAPPY_VILLAGER', 8, 0.5, 0.0, 1.0)
+      }
     }
     var head = perfect ? '§d§l★ 완벽 포획! ★' : '§a[낚시] 포획 성공!'
     var summary = nameStr + ' §r§7— §f' + F.fmt1(roll.sizeCm) + ' cm §7/ §f' + F.fmt2(roll.weightKg) + ' kg §7· §e' + F.comma(roll.price) + '원'
@@ -1531,15 +1661,18 @@
       rem -= d
       F.stepTension(s.round, s.state, s.hold, d / 1000, s.mods)
       if (s.state.progress < s.lowest) s.lowest = s.state.progress
-      // 줄 끊김 방지 1회 — 진행도가 0에 닿는 순간, 라운드당 1회 0.15로 구제
+      // 완벽 포획 — 시작 0.25초 유예 이후에 포획 범위(inBox)를 한 틱이라도 벗어나면 everLeftBox = true (복귀해도 완벽 아님)
+      if (!s.state.inside && s.state.t >= PERFECT_GRACE_SEC) s.everLeftBox = true
+      // 줄 끊김 방지 1회 — 진행도가 0에 닿는 순간, 라운드당 1회 0.15로 구제 (발동하면 포획 범위를 벗어난 것 → 완벽 아님)
       if (s.state.progress <= F.TENSION.loseAt && !s.lineSaveUsed && Number(s.mods.lineSave || 0) > 0) {
         s.lineSaveUsed = true
         s.state.progress = F.FISHING.lineSaveProgress
         if (s.state.progress < s.lowest) s.lowest = s.state.progress
+        s.everLeftBox = true
         s.pendingLineSave = true
       }
       if (s.hist) {
-        s.hist.push({ t: s.state.t, x: s.state.x, v: s.state.v, zone: s.state.zone, progress: s.state.progress, inside: s.state.inside, halfEff: s.state.halfEff, lowest: s.lowest })
+        s.hist.push({ t: s.state.t, x: s.state.x, v: s.state.v, zone: s.state.zone, progress: s.state.progress, inside: s.state.inside, halfEff: s.state.halfEff, lowest: s.lowest, everLeftBox: s.everLeftBox })
         if (s.hist.length > 80) s.hist.shift()
       }
       if (s.state.progress >= F.TENSION.winAt) return 'win'
@@ -1573,6 +1706,7 @@
     s.state.inside = snap.inside
     s.state.halfEff = snap.halfEff
     s.lowest = snap.lowest
+    s.everLeftBox = !!snap.everLeftBox
     s.hist = s.hist.slice(0, si + 1)
     s.hold = newHold
     s.lastStepAt = introEnd + snap.t * 1000
@@ -1640,7 +1774,7 @@
 
   // ══════════════════════════════════════════════════════════════
   // 8) 바닐라 FishingHook(찌) 감시 · 낚아챔(ItemFishedEvent) → 장력 미니게임
-  //    커스텀 낚싯대 5종은 raks_mobs 의 RaksFishingRodItem(FishingRodItem) 이라
+  //    커스텀 낚싯대 10종은 raks_mobs 의 RaksFishingRodItem(FishingRodItem) 이라
   //    우클릭 → 실제 찌(FishingHook) 투척·낚싯줄·물에 뜸·물거품 접근·찌 잠김(입질)·회수(우클릭)를 바닐라가 그대로 처리한다.
   //    여기서는 ① 찌가 물에 처음 닿은 순간 찌 위치(hook.blockPosition()) 기준으로 강/바다를 판정해 안내하고,
   //    수역이 아니면 0.9초 뒤 찌를 자동 회수한다. ② 입질 중 우클릭으로 낚아챈 순간 발화하는 ItemFishedEvent 에서
@@ -1664,7 +1798,7 @@
         continue
       }
       // 2026-12-26 — 기본 낚싯대(minecraft:fishing_rod)의 찌는 건드리지 않는다(바닐라 낚시 그대로 · 액션바/자동 회수 없음).
-      //   커스텀 낚싯대(Lv.1~5)를 든 플레이어의 찌만 감시한다.
+      //   커스텀 낚싯대(Lv.1~10)를 든 플레이어의 찌만 감시한다.
       if (!holdingCustomRod(p)) {
         if (hookSeen[key]) { try { delete hookSeen[key] } catch (eD2) {} }
         continue
@@ -1723,7 +1857,7 @@
     return { grade: grade, fish: fish }
   }
 
-  // ── 바닐라 낚싯대 + 커스텀 5종(FishingRodItem) 공통: 입질 중 우클릭으로 낚아챌 때 발화 ──
+  // ── 바닐라 낚싯대 + 커스텀 10종(FishingRodItem) 공통: 입질 중 우클릭으로 낚아챌 때 발화 ──
   function onFished(event) {
     var p = null
     try { p = event.getEntity() } catch (e0) { p = null }
@@ -1740,7 +1874,8 @@
     if (sessions[key]) { clearDrops(); return }
 
     // 2026-12-26 형락님 — 기본 낚싯대(minecraft:fishing_rod)는 가로채지 않는다: 드랍 취소·미니게임·미끼 소모 없이
-    //   바닐라 낚시 그대로(기본 마크 물고기·쓰레기·보물). 커스텀 낚싯대(Lv.1~5)만 우리 53종 미니게임을 연다.
+    //   바닐라 낚시 그대로(기본 마크 물고기·쓰레기·보물). 커스텀 낚싯대(Lv.1~10)만 우리 53종 미니게임을 연다.
+    migratePlayerRods(p)   // 2026-12-28 — 1.5.66 의 fish_rod_lv 6~10 낚싯대는 레벨에 맞는 신규 아이템으로 먼저 승계
     var rod = rodOfPlayer(p)
     if (!rod) return
 
@@ -1758,7 +1893,7 @@
       return
     }
     clearDrops()
-    // 내구도 무제한 — 커스텀 낚싯대 5종은 내구도를 소모하지 않는다(raks_mobs RaksFishingRodItem · 구버전 내구도 차감 호출 제거, 2026-12-26).
+    // 내구도 무제한 — 커스텀 낚싯대 10종은 내구도를 소모하지 않는다(raks_mobs RaksFishingRodItem · 구버전 내구도 차감 호출 제거, 2026-12-26).
 
     var parts = F.resolveParts(partsEquipMapOf(p))
     var found = findBaitSlot(p)
@@ -1768,9 +1903,15 @@
     // C-2 — 미끼는 여기서 차감하지 않는다(세션에 bait 만 보관 → finishSuccess 확정 시 1개 차감 · 실패/취소 시 미끼 유지)
     var baitLeft = bait ? baitCountOf(p, bait.base) : 0
     var server = serverOf(p)
+    // ── 찌(waterline)의 실제 월드 좌표 — 입질·물보라 파티클을 이 지점(hookPos)에 뿌린다(플레이어 위치 아님) ──
     var hx = NaN, hy = NaN, hz = NaN
-    if (hpos) {
-      try { hx = Number(hpos.getX()); hy = Number(hpos.getY()); hz = Number(hpos.getZ()) } catch (eHP) {}
+    if (hook) {
+      try { hx = Number(hook.getX()) } catch (eHX) {}
+      try { hy = Number(hook.getY()) } catch (eHY) {}
+      try { hz = Number(hook.getZ()) } catch (eHZ) {}
+    }
+    if (!(isFinite(hx) && isFinite(hy) && isFinite(hz)) && hpos) {
+      try { hx = Number(hpos.getX()) + 0.5; hy = Number(hpos.getY()) + 0.25; hz = Number(hpos.getZ()) + 0.5 } catch (eHP) {}
     }
     var hposData = (isFinite(hx) && isFinite(hy) && isFinite(hz)) ? { x: hx, y: hy, z: hz } : null
     startMinigame(p, server, pick.fish, pick.grade, {
@@ -1790,6 +1931,20 @@
   } catch (eReg) { logOnce('native_reg', eReg) }
 
   // ── 서버 틱: 미니게임 안전 종료 · 장력 적분 · 찌(FishingHook) 감시 · 대회 자동 마감 ──
+  // 40틱(2초)마다 온라인 플레이어의 옛 파츠 v1/낚싯대 세이브를 정리한다(접속 직후 · UI 안 열어도 반영).
+  var migTickN = 0
+  function migrateTick(server) {
+    migTickN++
+    if (migTickN % 40 !== 0) return
+    var players = onlinePlayers(server)
+    if (!players) return
+    for (var i = 0; i < players.length; i++) {
+      var p = players[i]
+      if (!p) continue
+      try { migratePartsV1(p) } catch (e1) {}
+      try { migratePlayerRods(p) } catch (e2) {}
+    }
+  }
   function safetyTick(server) {
     if (!server) return
     var now = Date.now()
@@ -1834,6 +1989,7 @@
         safetyTick(server)
         hookWatchTick(server)
         contestTick(server)
+        migrateTick(server)
       })
     })
   } catch (eTick) { logOnce('tick_reg', eTick) }
@@ -1851,6 +2007,9 @@
       safe('login', function () {
         var p = event.player
         if (!p) return
+        // 2026-12-28 — 파츠 v1(1.5.66) 1회 환불 후 초기화 · 옛 낚싯대(fish_rod_lv 6~10)를 신규 10종 아이템으로 승계
+        try { migratePartsV1(p) } catch (eMP0) {}
+        try { migratePlayerRods(p) } catch (eMR0) {}
         deliverPendingPrizes(serverOf(p), p)
         // 도감을 이미 다 채웠는데 완성 보상 기록이 없으면 지금이라도 준다
         var rec = loadRecords(p)
@@ -2505,7 +2664,7 @@
   } catch (eSellNet) { logOnce('sell_net', eSellNet) }
 
   // ══════════════════════════════════════════════════════════════
-  // 12) 낚시 상점 — 미끼 3종 · 낚싯대 5단계 (구매/업그레이드, 서버 권위)
+  // 12) 낚시 상점 — 미끼 5종 · 낚싯대 Lv.1 1종 구매 (Lv.2~10 강화는 커스텀 탭 · 서버 권위)
   // ══════════════════════════════════════════════════════════════
   function encodeShopRods(p) {
     var own = ownedRodLevels(p)
@@ -2648,6 +2807,8 @@
   //                partsOwned, partsEquip, stBox, stCharge, stDecay, stBite, stBig, stLine, msg, msgKind }
   // ══════════════════════════════════════════════════════════════
   function rodStatePayload(p) {
+    try { migratePartsV1(p) } catch (eMP) {}
+    try { migratePlayerRods(p) } catch (eMR) {}
     var bal = -1
     try { bal = walletBalance(p) } catch (e0) { bal = -1 }
     var eq = loadEquip(p)

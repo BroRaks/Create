@@ -28,8 +28,8 @@ import org.joml.Vector3f;
  *     model point(px) → (px/16 − 0.5)
  *   world = camera.getPosition() + camera.rotation() · view   (camera.rotation() 는 view→world — Camera.rotation() 확인)
  *
- *   팁 좌표는 정리된 rod_<key>.json / rod_<key>_cast.json 10개 모델의 최상단 팁 꼭짓점(16px 단위)이다.
- *   display.firstperson 값은 5종 모두 동일: rot [0, 90, 25] · trans [0, 1.6, 0.8] · scale 0.68.
+ *   팁 좌표는 정리된 rod_<key>.json / rod_<key>_cast.json 20개(10종 × 기본/캐스팅) 모델의 최상단 팁 꼭짓점(16px 단위)이다.
+ *   display.firstperson 값은 10종 모두 동일: rot [0, 90, 25] · trans [0, 1.6, 0.8] · scale 0.68.
  */
 public final class FishingRodTipPos {
     private FishingRodTipPos() {}
@@ -45,11 +45,24 @@ public final class FishingRodTipPos {
             // deepsea
             { { 16.242f, 15.559f, 8.470f }, { 14.910f, 17.307f, 8.075f } },
             // dragon
-            { { 16.974f, 17.137f, 8.200f }, { 15.458f, 18.675f, 8.200f } }
+            { { 16.974f, 17.137f, 8.200f }, { 15.458f, 18.675f, 8.200f } },
+            // astral (Lv.6 성운 — 2026-12-28 신규)
+            { { 16.438f, 17.363f, 7.900f }, { 13.462f, 18.902f, 7.900f } },
+            // crimson (Lv.7 진홍 용린)
+            { { 16.212f, 17.078f, 7.740f }, { 13.688f, 18.617f, 7.740f } },
+            // glacial (Lv.8 만년설)
+            { { 15.253f, 16.578f, 7.450f }, { 13.278f, 18.116f, 7.450f } },
+            // eclipse (Lv.9 일식)
+            { { 16.518f, 17.769f, 7.790f }, { 13.892f, 19.307f, 7.790f } },
+            // celestial (Lv.10 천상의 신성)
+            { { 16.241f, 17.140f, 7.810f }, { 14.174f, 18.678f, 7.810f } }
     };
-    private static final String[] BASES = { "rod_wood", "rod_bamboo", "rod_bronze", "rod_deepsea", "rod_dragon" };
+    private static final String[] BASES = {
+            "rod_wood", "rod_bamboo", "rod_bronze", "rod_deepsea", "rod_dragon",
+            "rod_astral", "rod_crimson", "rod_glacial", "rod_eclipse", "rod_celestial"
+    };
 
-    // display.firstperson_righthand (5종 공통)
+    // display.firstperson_righthand (10종 공통)
     private static final float ROT_X = 0.0F, ROT_Y = 90.0F, ROT_Z = 25.0F;
     private static final float TRANS_X = 0.0F, TRANS_Y = 1.6F, TRANS_Z = 0.8F, SCALE = 0.68F;
     // display.firstperson_lefthand (JSON 값 · apply(true) 가 y·z 회전과 x 이동을 반전한다)
@@ -69,7 +82,7 @@ public final class FishingRodTipPos {
         if (line != null && line.startsWith("line_")) localLine = line;
     }
 
-    /** 낚싯대 base 인덱스(0~4), 아니면 -1. */
+    /** 낚싯대 base 인덱스(0~9), 아니면 -1. */
     private static int baseIndex(String path) {
         for (int i = 0; i < BASES.length; i++) if (BASES[i].equals(path)) return i;
         return -1;
@@ -126,9 +139,23 @@ public final class FishingRodTipPos {
         try { cam = mc.gameRenderer.getMainCamera(); } catch (Throwable t) { return null; }
         if (cam == null) return null;
 
+        float[] view = firstPersonViewTip(tipPx, rightArm);
+        Vector3f p = new Vector3f(view[0], view[1], view[2]);
+        // view → world (camera.rotation() = view→world; Camera.rotation 은 rotationYXZ(π−yRot, −xRot, 0) 로 확인)
+        try { p.rotate(cam.rotation()); } catch (Throwable t) { return null; }
+        Vec3 cp = cam.getPosition();
+        if (cp == null) return null;
+        return new Vec3(cp.x + p.x, cp.y + p.y, cp.z + p.z);
+    }
+
+    /**
+     * 팁(px) → 1인칭 뷰 공간 좌표 (카메라 앞 −z, 오른쪽 +x, 위 +y). 순수 계산 — 단위 테스트(RodTipMathTest)용으로 분리.
+     *   ItemTransform.apply: translate → mulPose(rotationXYZ) → scale (점에는 scale→rot→trans 순서)
+     *   + ItemInHandRenderer.applyItemArmTransform: (side·0.56, −0.52, −0.72)
+     */
+    public static float[] firstPersonViewTip(float[] tipPx, boolean rightArm) {
         boolean leftHand = !rightArm;
         Vector3f p = new Vector3f(tipPx[0] / 16.0F - 0.5F, tipPx[1] / 16.0F - 0.5F, tipPx[2] / 16.0F - 0.5F);
-        // ItemTransform.apply: translate → mulPose(rotationXYZ) → scale (순서대로 행렬에 곱해지므로 점에는 scale→rot→trans)
         p.mul(SCALE);
         float rx = ROT_X;
         float ry = leftHand ? LEFT_ROT_Y : ROT_Y;
@@ -138,14 +165,18 @@ public final class FishingRodTipPos {
         Quaternionf rot = new Quaternionf().rotationXYZ((float) Math.toRadians(rx), (float) Math.toRadians(ry), (float) Math.toRadians(rz));
         p.rotate(rot);
         p.add(tx / 16.0F, TRANS_Y / 16.0F, TRANS_Z / 16.0F);
-        // applyItemArmTransform
         int side = rightArm ? 1 : -1;
         p.add(side * ARM_X, ARM_Y, ARM_Z);
-        // view → world (camera.rotation() = view→world; Camera.rotation 은 rotationYXZ(π−yRot, −xRot, 0) 로 확인)
-        try { p.rotate(cam.rotation()); } catch (Throwable t) { return null; }
-        Vec3 cp = cam.getPosition();
-        if (cp == null) return null;
-        return new Vec3(cp.x + p.x, cp.y + p.y, cp.z + p.z);
+        return new float[] { p.x, p.y, p.z };
+    }
+
+    /** 단위 테스트용 — base 인덱스(0~9) 팁 px 을 그대로 읽는다. */
+    public static float[] tipPxForTest(int baseIdx, boolean cast) {
+        return TIP_PX[baseIdx][cast ? 1 : 0].clone();
+    }
+
+    public static String baseNameForTest(int baseIdx) {
+        return BASES[baseIdx];
     }
 
     /** 다른 플레이어(3인칭)의 대략 손 위치 — 낚싯줄 시작점용. */

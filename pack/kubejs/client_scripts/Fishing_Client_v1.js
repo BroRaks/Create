@@ -254,9 +254,10 @@
     var startP = F.clamp01(dNum(d, 'startProgress', F.TENSION.startProgress))
     var cx = F.clamp01(dNum(d, 'cursorStart', F.TENSION.cursorStart))
     var halfEff = F.tensionHalf(params, mg.mods)
-    mg.sim = { t: 0, x: cx, v: 0, zone: F.zoneAt(params, 0), progress: startP, inside: false, halfEff: halfEff }
+    mg.sim = { t: 0, x: cx, v: 0, zone: F.clampZone(F.zoneAt(params, 0), halfEff), progress: startP, inside: false, halfEff: halfEff }
     mg.roundStartAt = now + mg.introMs
     mg.startSoundPlayed = false
+    stopReelSound()
     mg.lastSimAt = mg.roundStartAt
     mg.corrX = 0
     mg.tErr = 0
@@ -336,6 +337,7 @@
     // 성공이면 서버 결과 패킷을 받은 지금 100%(60/60 아크)로 마감 연출을 잠깐 보여 준다 — C-3
     if (outcome !== 'fail') finishArc = { until: now + 700, gradeId: dStr(d, 'grade', 'common') }
     mg = null
+    stopReelSound()
     recastLockUntil = now + RECAST_LOCK_MS
     recastNeedRelease = rightBtnDown
     var hide = outcome === 'fail' ? 2300 : 3200
@@ -466,6 +468,7 @@
     if (!mg) return
     var sid = mg.sid
     mg = null
+    stopReelSound()
     try { if (mc.player) mc.player.sendData(CH_CANCEL, { sid: sid }) } catch (e1) {}
   }
 
@@ -486,6 +489,9 @@
       F.stepTension(mg.params, mg.sim, mg.hold, step, mg.mods)
     }
     applyServerCorrections(dt)
+    // 릴 감는 소리 — hold 중일 때만 140ms 쿨다운으로 (tick·렌더 양쪽에서 stepSim 을 불러도 쿨다운이 중복을 막는다)
+    if (mg.hold) playReelSound(mg.sim.progress, !!mg.sim.inside, now)
+    else reelSoundAt = 0
   }
   // 서버 보정 오차를 매 프레임 조금씩 흡수 — 위치(초당 8배)·진행도(10배)·시각(4배) 지수 수렴. sim.v 는 건드리지 않는다.
   function applyServerCorrections(dt) {
@@ -619,6 +625,7 @@
           if (!mc.player) {
             if (mg) mg = null
             if (result) result = null
+            stopReelSound()
             return
           }
           if (mg && screenOpen()) cancelLocalAndTellServer()
@@ -640,7 +647,7 @@
             mg.lastResyncAt = now
             requestResync(mg.sid)
           }
-          if (now > mg.roundStartAt + mg.params.timeLimit + 9000) { mg = null; return }
+          if (now > mg.roundStartAt + mg.params.timeLimit + 9000) { mg = null; stopReelSound(); return }
           if (!mg.startSoundPlayed) {
             mg.startSoundPlayed = true
             playStartSound()
@@ -657,6 +664,7 @@
     if (ClientEvents.loggedOut) {
       ClientEvents.loggedOut(function (event) {
         mg = null
+        stopReelSound()
         result = null
         mouseHoldBtn[0] = false
         mouseHoldBtn[1] = false
@@ -1002,9 +1010,15 @@
     }
 
     // 3) 타겟 존 — 금빛 <> 괄호 + 에메랄드 틴트 (이탈·코랄은 코랄 세트)
+    // 초록 포획 막대는 트랙 [barX, barX + barW] 안쪽으로 엄격히 클램프 — 반동·지연·고배율 장비에서도 1px도 밖으로 나가지 않는다
     var halfEff = sim.halfEff
-    var zx = barX + (sim.zone - halfEff) * barW
-    var zw = Math.max(barH * 1.1, 2 * halfEff * barW)
+    var barR = barX + barW
+    var zwRaw = 2 * halfEff * barW
+    var zw = Math.max(barH * 1.1, zwRaw)
+    if (zw > barW) zw = barW
+    var zx = barX + (sim.zone - halfEff) * barW + (zwRaw - zw) / 2
+    if (zx < barX) zx = barX
+    if (zx + zw > barR) zx = barR - zw
     blitZoneV3(g, zoneTag, zx, zw, top, txH, barH, 1)
 
     // 4) 바늘 (유지=흰색 / 이탈=코랄) — 소수 픽셀을 pose 이동으로 반영해 서브픽셀 부드럽게
@@ -1090,8 +1104,12 @@
     fillRect(g, x - 1, barY - 1, w + 2, barH + 2, (0xAA0E1418 | 0))
     fillRect(g, x, barY, w, barH, (0xCC1B2A30 | 0))
     var halfEff = sim.halfEff
-    var zx = Math.round(x + (sim.zone - halfEff) * w)
-    var zw = Math.max(4, Math.round(halfEff * 2 * w))
+    var zwRaw = halfEff * 2 * w
+    var zw = Math.max(4, Math.round(zwRaw))
+    if (zw > w) zw = w
+    var zx = Math.round(x + (sim.zone - halfEff) * w + (zwRaw - zw) / 2)
+    if (zx < x) zx = x
+    if (zx + zw > x + w) zx = x + w - zw
     var zcol = (inside || preparing) ? (0xFFFFD94A | 0) : (0xFFFF7A7A | 0)
     fillRect(g, zx, barY, zw, barH, fadeColor(zcol, 0.32))
     var cx = Math.round(x + F.clamp01(sim.x) * w)
@@ -1553,6 +1571,45 @@
     } catch (e1) {}
   }
 
+  // ── 릴 감는 소리 (2026-12-28 형락님 "낚시 미니게임 당길때마다 낚싯줄 감는소리") ──
+  //   · 당기기(hold) 중에만, 140ms 쿨다운(매 틱 도배 금지). 진행도(0..1)에 따라 피치가 점점 높아진다.
+  //   · 포획 범위 안(inBox): 경쾌한 클릭음(wooden_button.click_on) · vol 0.14 · pitch 0.95 + progress*0.50
+  //   · 포획 범위 밖(!inBox): 낮고 둔탁한 장력음(ui.button.click) · vol 0.09 · pitch 0.65 + progress*0.25
+  //   · 미니게임 종료·취소·창 닫힘에서 즉시 중지(hold=false 면 무음, 쿨다운 리셋으로 다음 누름에 바로 재생)
+  var REEL_SOUND_CD_MS = 140
+  var reelSoundAt = 0
+  var reelSoundCount = 0
+  var reelSoundLog = []
+  function playReelSound(progress, inBox, now) {
+    var t = Number(now)
+    if (!isFinite(t)) t = Date.now()
+    if (t - reelSoundAt < REEL_SOUND_CD_MS) return false
+    reelSoundAt = t
+    var pr = Number(progress)
+    if (!isFinite(pr) || pr < 0) pr = 0
+    if (pr > 1) pr = 1
+    var pitch = inBox ? (0.95 + pr * 0.50) : (0.65 + pr * 0.25)
+    var vol = inBox ? 0.14 : 0.09
+    var rec = { t: t, progress: pr, inBox: !!inBox, pitch: pitch, volume: vol, played: false }
+    reelSoundCount++
+    reelSoundLog.push(rec)
+    if (reelSoundLog.length > 64) reelSoundLog.shift()
+    try {
+      var SE = Java.loadClass('net.minecraft.sounds.SoundEvents')
+      var SSI = Java.loadClass('net.minecraft.client.resources.sounds.SimpleSoundInstance')
+      var ev = inBox ? SE.WOODEN_BUTTON_CLICK_ON : SE.UI_BUTTON_CLICK
+      try { if (ev && typeof ev.value === 'function') ev = ev.value() } catch (eV) {}
+      var inst = null
+      try { inst = SSI.forUI(ev, pitch, vol) } catch (e1) { try { inst = SSI.forUI(ev, pitch) } catch (e2) {} }
+      if (inst && mc && typeof mc.getSoundManager === 'function') mc.getSoundManager().play(inst)
+      rec.played = !!inst
+    } catch (e3) {}
+    return true
+  }
+  function stopReelSound() { reelSoundAt = 0 }
+  function resetReelSound() { reelSoundAt = 0; reelSoundCount = 0; reelSoundLog.length = 0 }
+  function reelSoundState() { return { cooldownMs: REEL_SOUND_CD_MS, count: reelSoundCount, lastAt: reelSoundAt, log: reelSoundLog.slice() } }
+
   function parseSellRows(text) {
     var out = []
     if (!text) return out
@@ -1954,7 +2011,7 @@
     fillRect(g, 12, 34, WIN_W - 24, 1, PC.lineSoft)
 
     // 머리띠
-    var headId = mode === 'shop' ? 'kubejs:bait_worm' : (mode === 'codex' ? 'kubejs:fish_dragon_carp' : (mode === 'rod' ? 'kubejs:rod_dragon' : 'kubejs:fish_crucian'))
+    var headId = mode === 'shop' ? 'kubejs:bait_worm' : (mode === 'codex' ? 'kubejs:fish_dragon_carp' : (mode === 'rod' ? 'kubejs:rod_celestial' : 'kubejs:fish_crucian'))
     var headTxt = mode === 'shop' ? '낚시 상점' : (mode === 'codex' ? '낚시 도감' : (mode === 'rod' ? '낚싯대 커스텀' : '물고기 판매'))
     drawFishIcon(g, headId, 14, 8, 20)
     drawScaledLeft(g, font, headTxt, 40, 8, 1.45, PC.ink, 100)
@@ -2269,11 +2326,19 @@
   // ── 탭 3: 낚싯대 커스텀 — 서브탭 6개 [강화][찌][릴][낚싯줄][바늘][미끼] + 우측 종합 스탯 카드 (2026-12-28 v2 시안) ──
   var PART_TEX_BASE = 'kubejs:textures/gui/fishing_parts/'
   var partRLs = {}
+  // 2026-12-28 — 낚싯대 10종 1:1 매핑(기존 5종 Lv.1~5 + 신규 5종 Lv.6~10): 트랙 10칸 색·이름
   var PART_TIER_COL = {
-    wood: [134, 100, 58], bamboo: [92, 134, 66], bronze: [168, 118, 58], deepsea: [66, 100, 164], dragon: [190, 142, 26]
+    wood: [134, 100, 58], bamboo: [92, 134, 66], bronze: [168, 118, 58], deepsea: [66, 100, 164], dragon: [190, 142, 26],
+    astral: [126, 84, 190], crimson: [176, 40, 52], glacial: [140, 196, 228], eclipse: [92, 52, 132], celestial: [206, 186, 118]
   }
-  var ROD_TIER_OF_BASE = { rod_wood: 'wood', rod_bamboo: 'bamboo', rod_bronze: 'bronze', rod_deepsea: 'deepsea', rod_dragon: 'dragon' }
-  var ROD_TIER_NAME = { wood: '나무', bamboo: '대나무', bronze: '청동', deepsea: '심해', dragon: '용왕' }
+  var ROD_TIER_OF_BASE = {
+    rod_wood: 'wood', rod_bamboo: 'bamboo', rod_bronze: 'bronze', rod_deepsea: 'deepsea', rod_dragon: 'dragon',
+    rod_astral: 'astral', rod_crimson: 'crimson', rod_glacial: 'glacial', rod_eclipse: 'eclipse', rod_celestial: 'celestial'
+  }
+  var ROD_TIER_NAME = {
+    wood: '나무', bamboo: '대나무', bronze: '청동', deepsea: '심해', dragon: '용왕',
+    astral: '성운', crimson: '진홍', glacial: '만년설', eclipse: '일식', celestial: '천상'
+  }
   function argb(r, gg, b, a) {
     var aa = (a === undefined) ? 255 : a
     return ((aa << 24) | (r << 16) | (gg << 8) | b) | 0
@@ -2367,7 +2432,7 @@
     fillRect(g, x + 8, yy + 1, w - 16, 1, PC.lineSoft)
     yy += 5
     var stats = [
-      ['박스 지수', fmtMul(rodUi.stBox), PC.ink],
+      ['포획 범위 지수', fmtMul(rodUi.stBox), PC.ink],
       ['충전 배율', fmtMul(rodUi.stCharge), PC.ink],
       ['감쇠 배율', fmtMul(rodUi.stDecay), PC.ink],
       ['입질 대기', fmtMul(rodUi.stBite), PC.ink],
@@ -2398,15 +2463,17 @@
     fillRect(g, 13, 59, 324, 1, PC.paperHi)
     var xs = [34, 65.3, 96.6, 127.9, 159.2, 190.5, 221.8, 253.1, 284.4, 315.7]
     var cy = 72.5
-    var tiers = ['wood', 'bamboo', 'bronze', 'deepsea', 'dragon']
+    var tiers = ['wood', 'bamboo', 'bronze', 'deepsea', 'dragon', 'astral', 'crimson', 'glacial', 'eclipse', 'celestial']
     var basePaper = [182, 170, 146]
-    for (var t = 0; t < 5; t++) {
+    // 10종 1:1 — 노드 1개마다 제 등급 색 띠 1칸 (나무→대나무→청동→심해→용왕→성운→진홍→만년설→일식→천상)
+    for (var t = 0; t < 10; t++) {
       var tc = PART_TIER_COL[tiers[t]]
-      var bx0 = xs[t * 2] - 13.5
-      var bx1 = xs[t * 2 + 1] + 13.5
-      fillRoundCard(g, bx0, 61.5, bx1 - bx0, 19.5, argb(blendCol(basePaper, tc, 0.30)[0], blendCol(basePaper, tc, 0.30)[1], blendCol(basePaper, tc, 0.30)[2]), 4)
+      var bx0 = xs[t] - 13.5
+      var bx1 = xs[t] + 13.5
+      var bc = blendCol(basePaper, tc, 0.30)
+      fillRoundCard(g, bx0, 61.5, bx1 - bx0, 19.5, argb(bc[0], bc[1], bc[2]), 4)
       var tcol = blendCol([46, 42, 34], tc, 0.75)
-      drawScaledCentered(g, font, ROD_TIER_NAME[tiers[t]], (bx0 + bx1) / 2, 86, argb(tcol[0], tcol[1], tcol[2]), 0.8, 60, false)
+      drawScaledCentered(g, font, ROD_TIER_NAME[tiers[t]], xs[t], 86, argb(tcol[0], tcol[1], tcol[2]), 0.72, 27, false)
     }
     // 연결선 — 현재 레벨까지 초록, 이후는 회색
     var doneTo = hasRod ? (curLv - 1) : -1
@@ -2442,18 +2509,29 @@
     drawScaledCentered(g, font, '→', 77, 121, argb(255, 229, 138), 1.5, 20, false)
     if (nextDef) drawFishIcon(g, 'kubejs:' + nextDef.base, 105, 112, 32)
     else if (hasRod) drawFishIcon(g, 'kubejs:' + curDef.base, 105, 112, 32)
-    var previewTxt
-    if (!hasRod) previewTxt = '보유 낚싯대 없음'
-    else if (isMax) previewTxt = 'Lv.10 ★각성 — 최고 단계'
-    else previewTxt = 'Lv.' + curLv + ' ' + curDef.name + ' → Lv.' + nextDef.level + ' ' + nextDef.name
-    drawScaledLeft(g, font, previewTxt, 19, 151, 0.86, argb(255, 249, 236), 138)
+    // 10종 1:1 매핑 — 이름이 길어지면(예: 'Lv.7 진홍 용린 낚싯대 → Lv.8 만년설의 낚싯대') 두 줄로 나눠 잘림 없이 보여 준다
+    if (!hasRod) {
+      drawScaledLeft(g, font, '보유 낚싯대 없음', 19, 151, 0.86, argb(255, 249, 236), 138)
+    } else if (isMax) {
+      drawScaledLeft(g, font, 'Lv.10 ★각성 — 최고 단계', 19, 151, 0.86, argb(255, 249, 236), 138)
+    } else {
+      var pL1 = 'Lv.' + curLv + ' ' + curDef.name
+      var pL2 = '→ Lv.' + nextDef.level + ' ' + nextDef.name
+      var pW1 = tw(font, pL1), pW2 = tw(font, pL2)
+      if ((pW1 + 14 + pW2) * 0.86 <= 138) {
+        drawScaledLeft(g, font, pL1 + ' → ' + pL2.substring(2), 19, 151, 0.86, argb(255, 249, 236), 138)
+      } else {
+        drawScaledLeft(g, font, pL1, 19, 146, 0.8, argb(226, 236, 250), 138)
+        drawScaledLeft(g, font, pL2, 19, 155, 0.8, argb(255, 229, 138), 138)
+      }
+    }
 
     // ③ 성능 비교 166,100,172,64
     fillRect(g, 166, 100, 172, 64, PC.card)
     boxBorderP(g, 166, 100, 172, 64, PC.lineSoft)
     drawStr(g, font, '성능 비교', 174, 103, PC.ink, false)
     var statRows = [
-      ['박스 지수', 'boxMult'], ['충전 배율', 'chargeMult'], ['감쇠 배율', 'decayMult'], ['입질 대기', 'biteMult']
+      ['포획 범위 지수', 'boxMult'], ['충전 배율', 'chargeMult'], ['감쇠 배율', 'decayMult'], ['입질 대기', 'biteMult']
     ]
     var ry = 117
     for (var s = 0; s < statRows.length; s++) {
@@ -2609,9 +2687,12 @@
       boxBorderP(g, rx, ry, rw, rh, isEq ? PC.sage : PC.lineSoft)
       if (isEq) fillRect(g, rx, ry, 3, rh, PC.sage)
       drawFishIcon(g, b.id, rx + 8, ry + 4, 24)
-      drawScaledLeft(g, font, b.name, rx + 38, ry + 3, 1.02, PC.ink, 200)
+      drawScaledLeft(g, font, b.name, rx + 38, ry + 2, 1.0, PC.ink, 200)
       drawScaledRight(g, font, '보유 ' + own + '개', rx + rw - 8, ry + 2, 0.82, own > 0 ? PC.sageDeep : PC.inkFaint, 70)
-      drawScaledLeft(g, font, b.summary, rx + 38, ry + 16, 0.84, PC.inkSoft, 210)
+      var bl = (b.shopLines && b.shopLines.length >= 2) ? b.shopLines : [String(b.summary || ''), '']
+      var btx0 = rx + 256
+      drawScaledLeft(g, font, bl[0], rx + 38, ry + 12, 0.76, PC.inkSoft, btx0 - 6 - (rx + 38))
+      if (bl[1]) drawScaledLeft(g, font, bl[1], rx + 38, ry + 21, 0.76, PC.inkSoft, btx0 - 6 - (rx + 38))
       var btx = rx + 256, btw = 62
       if (isEq) {
         fillRoundCard(g, btx, ry + 9, btw, 16, PC.sage, 2)
@@ -2686,22 +2767,27 @@
       fillRect(g, rx, ry, rw, rh, PC.card)
       boxBorderP(g, rx, ry, rw, rh, PC.lineSoft)
       drawFishIcon(g, b.id, rx + 4, ry + 3, 20)
-      drawScaledLeft(g, font, b.name, rx + 28, ry + 2, 0.95, PC.ink, 130)
+      drawScaledLeft(g, font, b.name, rx + 28, ry + 2, 0.95, PC.ink, 118)
       var own = shop.baits[b.base] || 0
       drawScaledRight(g, font, '보유 ' + own, rx + rw - 6, ry + 2, 0.84, own > 0 ? PC.sageDeep : PC.inkFaint, 70)
-      drawScaledLeft(g, font, b.summary, rx + 28, ry + 13, 0.8, PC.inkSoft, 182)
-      drawScaledLeft(g, font, F.comma(b.price) + '원', rx + 5, ry + 23, 0.9, PC.inkGold, 70)
+      // 2026-12-28 — 미끼 행 2줄 요약 + 버튼 우측 정렬.
+      //   [1개]/[10개] 버튼은 행 오른쪽 아래(ry+19..34, rx+134..). 1줄은 버튼 위쪽이라 행 전체 폭, 2줄은 버튼 왼쪽(b1x − 4)까지만.
+      //   drawScaledLeft 에 maxW 를 넘기므로 어떤 해상도·폰트 배율에서도 텍스트 끝 x ≤ 버튼 시작 x − 4 가 보장된다.
       var b1x = rx + rw - 6 - 42 - 46
-      var b1h = inRect(vx, vy, b1x, ry + 18, 42, 15)
-      drawSellButton(g, font, b1x, ry + 18, 42, 15, '1개', b1h, busy)
-      pushClick(b1x, ry + 18, 42, 15, 'buy:' + b.base + ':1')
       var b10x = b1x + 46
-      var b10h = inRect(vx, vy, b10x, ry + 18, 42, 15)
-      drawSellButton(g, font, b10x, ry + 18, 42, 15, '10개', b10h, busy)
-      pushClick(b10x, ry + 18, 42, 15, 'buy:' + b.base + ':10')
+      var lines = (b.shopLines && b.shopLines.length >= 2) ? b.shopLines : [String(b.summary || ''), '']
+      drawScaledLeft(g, font, lines[0], rx + 28, ry + 10, 0.8, PC.inkSoft, rw - 28 - 8)
+      if (lines[1]) drawScaledLeft(g, font, lines[1], rx + 28, ry + 18.5, 0.8, PC.inkSoft, b1x - 4 - (rx + 28))
+      drawScaledLeft(g, font, F.comma(b.price) + '원', rx + 5, ry + 26, 0.82, PC.inkGold, b1x - 8 - (rx + 5))
+      var b1h = inRect(vx, vy, b1x, ry + 19, 42, 15)
+      drawSellButton(g, font, b1x, ry + 19, 42, 15, '1개', b1h, busy)
+      pushClick(b1x, ry + 19, 42, 15, 'buy:' + b.base + ':1')
+      var b10h = inRect(vx, vy, b10x, ry + 19, 42, 15)
+      drawSellButton(g, font, b10x, ry + 19, 42, 15, '10개', b10h, busy)
+      pushClick(b10x, ry + 19, 42, 15, 'buy:' + b.base + ':10')
     }
 
-    // 오른쪽 — 낚싯대 Lv.1 구매 1줄 + 강화 탭 안내
+    // 오른쪽 — 낚싯대 Lv.1 구매 1줄 + 강화 탭 안내 (10종 1:1 매핑 안내로 갱신)
     fillRect(g, 258, 38, 266, 216, PC.paperDk)
     boxBorderP(g, 258, 38, 266, 216, PC.line)
     fillRect(g, 259, 39, 264, 1, PC.paperHi)
@@ -2712,9 +2798,10 @@
     fillRect(g, x2, y2, w2, h2, PC.card)
     boxBorderP(g, x2, y2, w2, h2, PC.lineSoft)
     drawFishIcon(g, r0.id, x2 + 4, y2 + 9, 24)
-    drawScaledLeft(g, font, 'Lv.1 ' + r0.name, x2 + 32, y2 + 5, 1.0, PC.ink, 130)
-    drawScaledLeft(g, font, F.comma(r0.price) + '원', x2 + 32, y2 + 20, 1.0, PC.inkGold, 70)
-    drawScaledLeft(g, font, '박스 ×' + fmtMul(r0.boxMult).substring(1) + ' · 충전 ' + fmtMul(r0.chargeMult) + ' · 감쇠 ' + fmtMul(r0.decayMult) + ' · 입질 ' + fmtMul(r0.biteMult), x2 + 32, y2 + 32, 0.74, PC.inkFaint, 160)
+    drawScaledLeft(g, font, 'Lv.1 ' + r0.name, x2 + 32, y2 + 4, 1.0, PC.ink, 130)
+    drawScaledLeft(g, font, F.comma(r0.price) + '원', x2 + 32, y2 + 14, 0.95, PC.inkGold, 70)
+    drawScaledLeft(g, font, '포획 범위 ×' + fmtMul(r0.boxMult).substring(1) + ' · 충전 ' + fmtMul(r0.chargeMult), x2 + 32, y2 + 25, 0.72, PC.inkFaint, 160)
+    drawScaledLeft(g, font, '감쇠 ' + fmtMul(r0.decayMult) + ' · 입질 ' + fmtMul(r0.biteMult), x2 + 32, y2 + 34, 0.72, PC.inkFaint, 160)
     var bx = x2 + w2 - 6 - 48
     if (own1 > 0) {
       drawChipP(g, font, bx + 2, y2 + 13, '보유 ' + own1, PC.sage, PC.offwhite)
@@ -2733,21 +2820,23 @@
       '· 결과: 성공 또는 유지뿐 (실패 시 레벨 그대로)',
       '· 하락 0% · 파괴 0% — 낚싯대가 부서지지 않음',
       '· Lv.2~10 낚싯대는 이 상점에서 직접 살 수 없음',
-      '· Lv.2 나무 → Lv.3 대나무 → 5 청동 → 7 심해 → 9 용왕',
-      '· Lv.10 용왕 낚싯대 ★각성이 최고 단계',
+      '· Lv.1 나무 → 2 대나무 → 3 청동 → 4 심해 → 5 용왕',
+      '· 6 성운 → 7 진홍 용린 → 8 만년설 → 9 일식 → 10 천상',
+      '· Lv.10 천상의 신성 낚싯대 ★각성이 최고 단계',
       '· 파츠(찌·릴·낚싯줄·바늘 20종)는 [낚싯대 커스텀] 탭에서',
       '· 미끼는 여기서 구매 → [커스텀 › 미끼]에서 장착'
     ]
     for (var ii = 0; ii < info.length; ii++) {
-      drawScaledLeft(g, font, info[ii], 274, 127 + ii * 14, 0.84, ii === 0 ? PC.sageDeep : PC.inkSoft, 238)
+      drawScaledLeft(g, font, info[ii], 274, 126 + ii * 13, 0.8, ii === 0 ? PC.sageDeep : PC.inkSoft, 238)
     }
 
-    // 아래 — 잔액 · 메시지 · 닫기
+    // 아래 — 잔액 · 메시지 · 안내(2줄) — 패널 안쪽 폭(WIN_W − 36) 기준으로 자동 축소라 오른쪽 잘림 0, ← 메뉴로 버튼(y=276) 위
     if (shop.msg) {
       var mcol = shop.msgKind === 'err' ? PC.red : PC.sageDeep
-      drawScaledLeft(g, font, shop.msg, 18, 260, 0.95, mcol, WIN_W - 36)
+      drawScaledLeft(g, font, shop.msg, 18, 258, 0.95, mcol, WIN_W - 36)
     } else {
-      drawScaledLeft(g, font, '미끼는 입질 순간 사용되며 포획 성공 시에만 1개 소모됩니다 · 낚싯대 강화는 [낚싯대 커스텀] 탭', 18, 260, 0.86, PC.inkFaint, WIN_W - 36)
+      drawScaledLeft(g, font, '미끼는 입질 순간 사용되며 포획 성공 시에만 1개 소모됩니다', 18, 255, 0.8, PC.inkFaint, WIN_W - 36)
+      drawScaledLeft(g, font, '낚싯대 강화는 [낚싯대 커스텀 › 강화] 탭에서 합니다', 18, 265, 0.8, PC.inkFaint, WIN_W - 36)
     }
     var backX = 16
     var backHov = inRect(vx, vy, backX, 276, 78, 20)
@@ -3036,6 +3125,8 @@
     F.cli.rodSub = function () { return rodSub }
     F.cli.minigame = function () { return mg }
     F.cli.setHold = function (h) { setHold(h); return mg ? mg.hold : null }
+    F.cli.reelSound = function () { return reelSoundState() }
+    F.cli.resetReelSound = function () { resetReelSound(); return true }
     F.cli.result = function () { return result }
   } catch (eCli) {}
 

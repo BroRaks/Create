@@ -82,5 +82,10 @@
   "item.kubejs.rod_bamboo": "Bamboo Fishing Rod",
   "item.kubejs.rod_bronze": "Bronze Fishing Rod",
   "item.kubejs.rod_deepsea": "Deep Sea Fishing Rod",
-  "item.kubejs.rod_dragon": "Dragon King Fishing Rod"
+  "item.kubejs.rod_dragon": "Dragon King Fishing Rod",
+  "item.kubejs.rod_astral": "Nebula Fishing Rod",
+  "item.kubejs.rod_crimson": "Crimson Dragonscale Fishing Rod",
+  "item.kubejs.rod_glacial": "Perennial Snow Fishing Rod",
+  "item.kubejs.rod_eclipse": "Eclipse Fishing Rod",
+  "item.kubejs.rod_celestial": "Celestial Sacred Fishing Rod"
 }

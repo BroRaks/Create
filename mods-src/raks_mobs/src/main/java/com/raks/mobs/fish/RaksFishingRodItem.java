@@ -16,17 +16,17 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.projectile.FishingHook;
 import net.minecraft.world.item.FishingRodItem;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.enchantment.EnchantmentHelper;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.gameevent.GameEvent;
 
 /**
- * 🎣 커스텀 낚싯대 5종 아이템(kubejs:rod_wood … rod_dragon) — 진짜 바닐라 낚싯대(FishingRodItem) (2026-12-25 · 2026-12-28 개편).
+ * 🎣 커스텀 낚싯대 10종 아이템(kubejs:rod_wood … rod_celestial) — 진짜 바닐라 낚싯대(FishingRodItem) (2026-12-25 · 2026-12-28 10종 1:1 개편).
  *
  *   · KubeJS 2101.7.2 에는 fishing_rod 아이템 빌더가 없어 일반 Item 으로만 등록할 수 있다.
  *     그래서 raks_mobs 가 상속 클래스로 등록하고(네임스페이스만 "kubejs" — ID 유지) KubeJS 등록은 뺐다.
- *   · 레벨 Lv.1~10 은 같은 5종 아이템을 재사용하고, 스택 custom_data.fish_rod_lv (1~10) 에 저장한다.
- *     데이터가 없는 옛 낚싯대 자동 승계: rod_wood=1 · rod_bamboo=3 · rod_bronze=5 · rod_deepsea=7 · rod_dragon=9.
+ *   · 2026-12-28 — 아이템 10종 = 레벨 10단계 1:1 매핑: rod_wood(1) · rod_bamboo(2) · rod_bronze(3) · rod_deepsea(4) · rod_dragon(5)
+ *     · rod_astral(6) · rod_crimson(7) · rod_glacial(8) · rod_eclipse(9) · rod_celestial(10).
+ *     스택 custom_data.fish_rod_lv 가 있으면(1.5.66 세이브 승계) 그 값을 우선, 없으면 아이템 자체 레벨을 쓴다.
  *     (Fishing_Shared_v1.js RODS · RaksFishingRodItem.rodBiteMult 표와 같은 값)
  *   · 동작은 바닐라 FishingRodItem 과 같다:
  *       우클릭 → new FishingHook(player, level, luck, lureSpeed) → player.fishing = hook
@@ -41,19 +41,28 @@ import net.minecraft.world.level.gameevent.GameEvent;
  */
 public class RaksFishingRodItem extends FishingRodItem {
 
-    /** 바닐라 FishingHook.catchingFish: timeUntilLured nextInt(100,600) 평균 350틱 + timeUntilHooked nextInt(20,80) 평균 50틱 = 400틱 */
+    /** 바닐라 FishingHook.catchingFish: timeUntilLured nextInt(100,600) 평균 350틱 + timeUntilHooked nextInt(20,80) 평균 50틱 = 400틱, timeUntilLured 에서 lureSpeed 를 그대로 뺀다 */
     private static final int VANILLA_BITE_MEAN_TICKS = 400;
-    /** FishingCore.FISHING.castWaitMinMs 5200 · castWaitMaxMs 11200 의 평균 */
-    private static final double BASE_WAIT_MS = (5200.0 + 11200.0) / 2.0;
-    private static final double WAIT_FLOOR_MS = 1800.0;     // FishingCore.FISHING.castWaitFloorMs
+    /**
+     * 2026-12-28 형락님 "전체적으로 입질이 너무 빠르고" — 입질 대기 완화.
+     *   FishingCore.FISHING.castWaitMinMs 10000 · castWaitMaxMs 18000 의 평균(14초) · floor 5500ms(5.5초)
+     *   Lv.1 무장비 14s · Lv.5 + 막대찌 + 지렁이 ≈ 9.4s · Lv.10 + 카본찌 + 용왕 떡밥 ≈ 6.6s (floor 5.5s)
+     */
+    private static final double BASE_WAIT_MS = (10000.0 + 18000.0) / 2.0;
+    private static final double WAIT_FLOOR_MS = 5500.0;     // FishingCore.FISHING.castWaitFloorMs
     private static final double RAIN_WAIT_MULT = 0.88;      // FishingCore.FISHING.rainBiteMult
+    /** 시간제한 하한 — 바닐라 nextInt(100,600) − lureSpeed 가 음수가 되면 다시 뽑으므로 최대 lure 는 400 − 110(5.5초) */
+    private static final int MAX_LURE = 290;
 
     /** Lv.1~10 biteMult — Fishing_Shared_v1.js RODS[].biteMult 와 같은 값 */
     private static final double[] ROD_BITE = {
             1.00, 0.965, 0.93, 0.895, 0.86, 0.825, 0.79, 0.755, 0.72, 0.66
     };
-    /** 옛 낚싯대(fish_rod_lv 없음) 자동 승계 레벨 */
-    private static final int[] LEGACY_LV = { 1, 3, 5, 7, 9 };
+    /** 아이템 base 자체의 레벨(태그가 없을 때) — 10종 1:1 매핑(기존 5종 Lv.1~5 · 신규 5종 Lv.6~10) */
+    private static final String[] ROD_BASES = {
+            "rod_wood", "rod_bamboo", "rod_bronze", "rod_deepsea", "rod_dragon",
+            "rod_astral", "rod_crimson", "rod_glacial", "rod_eclipse", "rod_celestial"
+    };
 
     public RaksFishingRodItem(Properties properties) {
         super(properties);
@@ -81,7 +90,8 @@ public class RaksFishingRodItem extends FishingRodItem {
                 SoundEvents.FISHING_BOBBER_THROW, SoundSource.NEUTRAL,
                 0.5F, 0.4F / (level.getRandom().nextFloat() * 0.4F + 0.8F));
         if (level instanceof ServerLevel serverLevel) {
-            int luck = EnchantmentHelper.getFishingLuckBonus(serverLevel, stack, player);
+            // 2026-12-28 형락님 "인첸트는 못하게할껀데" — 행운의 바다·미끼 인챈트 효과 0 고정
+            int luck = 0;
             int lure = lureSpeedTicks(stack, serverLevel, player);
             serverLevel.addFreshEntity(new FishingHook(player, level, luck, lure));
         }
@@ -97,12 +107,29 @@ public class RaksFishingRodItem extends FishingRodItem {
      */
     @Override
     public void inventoryTick(ItemStack stack, Level level, Entity entity, int slotId, boolean isSelected) {
-        if (!level.isClientSide && stack.has(DataComponents.MAX_DAMAGE)) {
-            try {
-                stack.remove(DataComponents.MAX_DAMAGE);
-                stack.remove(DataComponents.DAMAGE);
-            } catch (Throwable ignored) {}
+        if (!level.isClientSide) {
+            if (stack.has(DataComponents.MAX_DAMAGE)) {
+                try {
+                    stack.remove(DataComponents.MAX_DAMAGE);
+                    stack.remove(DataComponents.DAMAGE);
+                } catch (Throwable ignored) {}
+            }
+            // 2026-12-28 — 낚싯대 인챈트 차단: 옛 세이브에 붙어 있던 행운의 바다·미끼 인챈트도 떼어 낸다(효과 0)
+            if (stack.has(DataComponents.ENCHANTMENTS)) {
+                try { stack.remove(DataComponents.ENCHANTMENTS); } catch (Throwable ignored) {}
+            }
         }
+    }
+
+    // ── 낚싯대 인챈트 차단 (2026-12-28 형락님 "인첸트는 못하게할껀데") ──
+    @Override
+    public boolean isEnchantable(ItemStack stack) {
+        return false;
+    }
+
+    @Override
+    public int getEnchantmentValue() {
+        return 0;
     }
 
     /** 내구도 바 항상 숨김. */
@@ -112,8 +139,9 @@ public class RaksFishingRodItem extends FishingRodItem {
     }
 
     /**
-     * 입질 대기 보정: waitMs = BASE × 낚싯대 레벨 biteMult(fish_rod_lv) × 찌 파츠 biteMult(fishing_parts_v1) × 미끼 biteMult.
-     *   lure = clamp(400 − waitMs/50, 0, 560) (+ 바닐라 '미끼' 인챈트 보정)
+     * 입질 대기 보정: waitMs = BASE(14000ms) × 낚싯대 레벨 biteMult × 찌 파츠 biteMult(fishing_parts_v2) × 미끼 biteMult × (비 0.88), floor 5500ms.
+     *   바닐라 timeUntilLured = nextInt(100,600) − lureSpeed, timeUntilHooked = nextInt(20,80) 이므로
+     *   평균 대기 틱 = 400 − lureSpeed → lure = 400 − waitMs/50 을 0~290 으로 자른다(최소 약 5.5초).
      */
     public static int lureSpeedTicks(ItemStack stack, ServerLevel level, Player player) {
         double waitMs = BASE_WAIT_MS * rodBiteMult(stack) * bobberBiteMult(player) * bestBaitBiteMult(player);
@@ -122,11 +150,9 @@ public class RaksFishingRodItem extends FishingRodItem {
         if (rain) waitMs *= RAIN_WAIT_MULT;
         if (waitMs < WAIT_FLOOR_MS) waitMs = WAIT_FLOOR_MS;
 
+        // 미끼(lure) 인챈트 효과는 더하지 않는다 — 낚싯대 인챈트 차단(2026-12-28)
         int lure = (int) Math.round(VANILLA_BITE_MEAN_TICKS - waitMs / 50.0);
-        try {
-            lure += Math.round(EnchantmentHelper.getFishingTimeReduction(level, stack, player) * 20.0F);
-        } catch (Throwable ignored) {}
-        return Math.max(0, Math.min(560, lure));
+        return Math.max(0, Math.min(MAX_LURE, lure));
     }
 
     /** 낚싯대 레벨(1~10) → biteMult. 스택 custom_data.fish_rod_lv 우선, 없으면 base 로 승계. */
@@ -154,11 +180,9 @@ public class RaksFishingRodItem extends FishingRodItem {
 
     private static int legacyLevelOf(String path) {
         if (path == null) return 0;
-        if (path.endsWith("rod_wood")) return LEGACY_LV[0];
-        if (path.endsWith("rod_bamboo")) return LEGACY_LV[1];
-        if (path.endsWith("rod_bronze")) return LEGACY_LV[2];
-        if (path.endsWith("rod_deepsea")) return LEGACY_LV[3];
-        if (path.endsWith("rod_dragon")) return LEGACY_LV[4];
+        for (int i = 0; i < ROD_BASES.length; i++) {
+            if (path.endsWith(ROD_BASES[i])) return i + 1;
+        }
         return 0;
     }
 

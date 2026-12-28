@@ -82,5 +82,10 @@
   "item.kubejs.rod_bamboo": "대나무 낚싯대",
   "item.kubejs.rod_bronze": "청동 낚싯대",
   "item.kubejs.rod_deepsea": "심해 낚싯대",
-  "item.kubejs.rod_dragon": "용왕 낚싯대"
+  "item.kubejs.rod_dragon": "용왕 낚싯대",
+  "item.kubejs.rod_astral": "성운의 낚싯대",
+  "item.kubejs.rod_crimson": "진홍 용린 낚싯대",
+  "item.kubejs.rod_glacial": "만년설의 낚싯대",
+  "item.kubejs.rod_eclipse": "일식의 낚싯대",
+  "item.kubejs.rod_celestial": "천상의 신성 낚싯대"
 }
