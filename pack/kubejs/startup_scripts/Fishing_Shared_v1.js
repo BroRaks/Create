@@ -904,31 +904,31 @@ global.FishingCore = (function () {
   //   램프(dashRamp·stopRamp) — 2026-12-29 형락님 선택 "③ 둘 다 적당히 (커서 반응 살짝↑ + 물고기 반전 살짝 부드럽게)":
   //     기존 대비 약 1.8~2.0배 완화 → 방향 반전 직후 물고기가 갑자기 확 도망가는 체감 완화. startRamp 0.05 는 유지(왼쪽 벽 즉시 출발).
   var PAT_TUNE = [
-    { // 0 일반 — 기본 유영 비중을 낮추고 질주·정지·떨림·페이크를 자주 섞는다 (2026-12-29 난이도 상향)
+    { // 0 일반 — 기본 유영 70% 위주, 빡센 무빙(페이크·떨림·벽톡·복귀·셔틀) 제외 + 정지 여유 넉넉 (2026-12-29 형락님 "일반 고급 무빙이 넘많아")
       startHoldMin: 0, startHoldMax: 0, startRamp: 0.05, startMin: 0.40, startMax: 0.55,
       glideMin: 0.32, glideMax: 0.56, glideRamp: 0.18,
-      dashRamp: 0.23, stopRamp: 0.12, holdScale: 1.00,
-      restMin: 0.24, restMax: 0.52,
+      dashRamp: 0.23, stopRamp: 0.12, holdScale: 1.30,
+      restMin: 0.30, restMax: 0.64,
       jitterFMin: 2.4, jitterFMax: 3.8,
-      weights: { glide: 24, dash: 16, stopGo: 13, jitter: 14, stair: 9, fakeout: 13, breath: 4, wave: 7 },
+      weights: { glide: 70, stair: 10, stopGo: 6, dash: 5, breath: 4, wave: 5 },
       forced: []
     },
-    { // 1 고급 — 페이크·파동·벽톡이 섞이고 기본 유영은 줄어든다
+    { // 1 고급 — 기본 유영 50% 중심, 페이크·벽톡·셔틀·복귀 제외 · 필수 패턴 없음 (2026-12-29 완화)
       startHoldMin: 0, startHoldMax: 0, startRamp: 0.05, startMin: 0.42, startMax: 0.58,
       glideMin: 0.34, glideMax: 0.60, glideRamp: 0.14,
-      dashRamp: 0.19, stopRamp: 0.10, holdScale: 0.85,
-      restMin: 0.20, restMax: 0.42,
+      dashRamp: 0.19, stopRamp: 0.10, holdScale: 1.02,
+      restMin: 0.25, restMax: 0.52,
       jitterFMin: 2.8, jitterFMax: 4.4,
-      weights: { glide: 16, dash: 17, stopGo: 12, jitter: 12, stair: 7, fakeout: 15, breath: 5, wave: 11, wallTap: 5 },
-      forced: ['dash', 'fakeout']
+      weights: { glide: 50, stair: 12, stopGo: 10, dash: 8, breath: 5, wave: 8, jitter: 7 },
+      forced: []
     },
-    { // 2 희귀 — 기본 유영 최소화, 질주·페이크·셔틀·벽톡·복귀 위주
+    { // 2 희귀 — 기본 유영 +8p(12%) · 페이크·떨림·복귀·셔틀·돌진 약간만 감소 · 필수 패턴 유지 (2026-12-29 약간 완화)
       startHoldMin: 0, startHoldMax: 0, startRamp: 0.05, startMin: 0.45, startMax: 0.62,
       glideMin: 0.36, glideMax: 0.62, glideRamp: 0.10,
-      dashRamp: 0.15, stopRamp: 0.075, holdScale: 0.72,
+      dashRamp: 0.15, stopRamp: 0.075, holdScale: 0.79,
       restMin: 0.13, restMax: 0.30,
       jitterFMin: 3.1, jitterFMax: 4.8,
-      weights: { glide: 4, dash: 14, stopGo: 6, jitter: 8, stair: 4, fakeout: 14, breath: 6, wave: 12, wallTap: 12, dashStopReturn: 8, feintDash: 6, shuttle: 6 },
+      weights: { glide: 12, dash: 14, stopGo: 6, jitter: 6, stair: 4, fakeout: 12, breath: 6, wave: 12, wallTap: 12, dashStopReturn: 6, feintDash: 5, shuttle: 5 },
       forced: ['shuttle', 'feintDash', 'fakeout', 'dash']
     },
     { // 3 전설 — 시그니처(질주→급정지→복귀 · 페이크→급발진 · 셔틀 · 벽톡) 매 라운드 포함, 기본 유영 거의 없음
