@@ -3419,7 +3419,7 @@
     }
   } catch (eRegEI) { console.error(TAG + ' EntityInteract 등록 실패: ' + eRegEI) }
 
-  // OP 명령어: /RRPG보스 (별칭 /rrpg보스) 소환 · 입장 [보통|어려움|기사 [보통|어려움]|드래곤] · 나가기 · 정리 · 상태
+  // OP 명령어: /RRPG보스 (별칭 /rrpg보스) 소환 · 입장 [보통|어려움|기사 [보통|어려움]|드래곤 [보통|어려움]|식물 [보통|어려움]] · 나가기 · 정리 · 상태
   //   ★ 2026-12-24 — /rrpg보스 입장 기사 (= 균사체 포자 군주 · 기존 아레나) · /rrpg보스 입장 드래곤 (= 삼두 흑요석 드래곤
   //     전용 흑요석 아레나 · RpgDragonBoss_Server_v1.js 가 global.RpgBossSpore.dragon 으로 연결)
   //     대소문자 무관하게 /RRPG보스 와 /rrpg보스 둘 다 같은 명령 트리를 등록한다.
@@ -3449,6 +3449,12 @@
       // 드래곤 아레나 다리 — RpgDragonBoss_Server_v1.js 가 로드되며 채우는 S.dragon
       function dragonBridge() {
         try { if (S && S.dragon && typeof S.dragon.enterFromCommand === 'function') return S.dragon } catch (eDg) {}
+        return null
+      }
+      // 공허의 꽃(식물) 아레나 다리 — RpgBossVoid_Server_v1.js 가 global.RpgBossVoid.srv.enterFromCommand 로 노출
+      function voidBridge() {
+        var V = (typeof global !== 'undefined' && global) ? global.RpgBossVoid : null
+        try { if (V && V.srv && typeof V.srv.enterFromCommand === 'function') return V.srv } catch (eVd) {}
         return null
       }
       function buildRoot(lit) {
@@ -3595,6 +3601,53 @@
           return dg.enterFromCommand(ctx, server, p, 'hard')
         }))
         enterNode.then(dragonNode)
+        // /rrpg보스 입장 식물 [쉬움|보통|어려움] — 공허의 꽃(RpgBossVoid) 「공허의 꽃 정원」 입장 (기본값 = 공허의 꽃 기본 난이도 쉬움)
+        var voidNode = C.literal('식물')
+        voidNode.executes(function (ctx) {
+          var server = cmdServer(ctx)
+          var p = cmdSource(ctx)
+          if (!server || !p) return 0
+          var vb = voidBridge()
+          if (!vb) {
+            reply(ctx, '§c[RRPG보스] 공허의 꽃 스크립트(RpgBossVoid_Server_v1.js)를 찾을 수 없습니다 — 파일·서버 로그를 확인하세요.')
+            return 0
+          }
+          return vb.enterFromCommand(ctx, server, p, null)
+        })
+        voidNode.then(C.literal('쉬움').executes(function (ctx) {
+          var server = cmdServer(ctx)
+          var p = cmdSource(ctx)
+          if (!server || !p) return 0
+          var vb = voidBridge()
+          if (!vb) {
+            reply(ctx, '§c[RRPG보스] 공허의 꽃 스크립트(RpgBossVoid_Server_v1.js)를 찾을 수 없습니다 — 파일·서버 로그를 확인하세요.')
+            return 0
+          }
+          return vb.enterFromCommand(ctx, server, p, 'easy')
+        }))
+        voidNode.then(C.literal('보통').executes(function (ctx) {
+          var server = cmdServer(ctx)
+          var p = cmdSource(ctx)
+          if (!server || !p) return 0
+          var vb = voidBridge()
+          if (!vb) {
+            reply(ctx, '§c[RRPG보스] 공허의 꽃 스크립트(RpgBossVoid_Server_v1.js)를 찾을 수 없습니다 — 파일·서버 로그를 확인하세요.')
+            return 0
+          }
+          return vb.enterFromCommand(ctx, server, p, 'normal')
+        }))
+        voidNode.then(C.literal('어려움').executes(function (ctx) {
+          var server = cmdServer(ctx)
+          var p = cmdSource(ctx)
+          if (!server || !p) return 0
+          var vb = voidBridge()
+          if (!vb) {
+            reply(ctx, '§c[RRPG보스] 공허의 꽃 스크립트(RpgBossVoid_Server_v1.js)를 찾을 수 없습니다 — 파일·서버 로그를 확인하세요.')
+            return 0
+          }
+          return vb.enterFromCommand(ctx, server, p, 'hard')
+        }))
+        enterNode.then(voidNode)
         root.then(enterNode)
         root.then(C.literal('정리').requires(opReq).executes(function (ctx) {
           var server = cmdServer(ctx)

@@ -2229,6 +2229,25 @@
     })
   } catch (eRegUiAct) { console.error(TAG + ' rpg:boss_void_act 수신기 등록 실패: ' + eRegUiAct) }
 
+  // OP 명령 입장 공용 경로 — /보이드 입장 [쉬움|보통|어려움] (이 파일 명령 트리) 과
+  //   /RRPG보스 입장 식물 [쉬움|보통|어려움] (RpgBossSpore_Server_v1.js 명령 트리 → S.srv.enterFromCommand) 이
+  //   같은 tryEnter('op') 경로를 타도록 한 곳에 둔다. 기존 opEnter(재사용 대기 0 · 성공 안내 문구)와 동일 동작.
+  function enterFromCommand(ctx, server, p, diffId) {
+    if (!server || !p) return 0
+    var dk = S.normDiff(diffId || DEFAULT_DIFF)
+    var t = '§a[공허의 꽃] 「공허의 꽃 정원」(' + S.diffOf(dk).name + ')으로 이동했습니다.'
+    var pl = null
+    COOLDOWN_UNTIL = 0
+    tryEnter(server, p, 'op', dk)
+    try { pl = ctx.source.player } catch (e0) { pl = null }
+    if (!pl) { try { pl = ctx.source.getPlayer() } catch (e1) { pl = null } }
+    if (pl) { tell(pl, t); return 1 }
+    try { ctx.source.sendSuccess(Text.of(t), false); return 1 } catch (e2) {}
+    try { ctx.source.sendSystemMessage(Text.of(t)); return 1 } catch (e3) {}
+    tell(p, t)
+    return 1
+  }
+
   // ── OP 명령어 /보이드 · /RRPG보이드 · /rrpg보이드 ──────────────
   //   입장 [쉬움|보통|어려움] · 소환 [쉬움|보통|어려움] · 나가기 · 정리 · 상태
   try {
@@ -2254,15 +2273,7 @@
         try { ctx.source.sendSystemMessage(Text.of(t)); return } catch (e1) {}
       }
       function opEnter(ctx, server, p, dk) {
-        if (!server || !p) return 0
-        withOpCooldownReset(function () { tryEnter(server, p, 'op', dk) })
-        reply(ctx, '§a[공허의 꽃] 「공허의 꽃 정원」(' + S.diffOf(dk).name + ')으로 이동했습니다.')
-        return 1
-      }
-      function withOpCooldownReset(fn) {
-        var old = COOLDOWN_UNTIL
-        COOLDOWN_UNTIL = 0
-        try { return fn() } finally { /* 쿨다운은 OP 입장에선 유지해도 무방 — 0 으로만 맞춘다 */ }
+        return enterFromCommand(ctx, server, p, dk)
       }
       function opSummon(ctx, server, dk) {
         if (!server) return 0
@@ -2382,6 +2393,7 @@
     applyBossData: applyBossData,
     ensureBossStats: ensureBossStats,
     tryEnter: tryEnter,
+    enterFromCommand: enterFromCommand,
     tryExitPortal: tryExitPortal,
     exitPortalLocked: exitPortalLocked,
     setExitPortalVisual: setExitPortalVisual,

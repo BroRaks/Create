@@ -40,6 +40,7 @@ RRPG 보스 차원(`kubejs:rrpg_boss`)의 **Lv.20 초반 보스**로 연결한�
   - 입장료 없음 · BOMD 원본 아이템/드롭과 무관.
 - **OP 명령어** (`/보이드` · `/RRPG보이드` · `/rrpg보이드`, 권한 2):
   - `입장 [쉬움|보통|어려움]` · `소환 [쉬움|보통|어려움]` · `나가기` · `정리` · `상태`
+  - `/rrpg보스 입장 식물 [쉬움|보통|어려움]`(별칭 `/RRPG보스`, 권한 2 · 인자 없으면 쉬움) — `RpgBossSpore_Server_v1.js` 명령 트리에서 `global.RpgBossVoid.srv.enterFromCommand` 로 같은 `입장` 경로를 탄다.
 
 ## 보스 스탯 · 난이도
 
