@@ -5,6 +5,10 @@
 //   ① 아레나 「공허의 꽃 동굴」 — kubejs:rrpg_boss (0,64,-800) · 전투 r32 · BOMD 원본 void_blossom 동굴(deepslate 타원 공동 ·
 //        자수정/백철석/매끄러운현무암 결정 가시 · 이끼 바닥/천장 · 포자꽃 · 발광 열매 덩굴)을 약 1.42~1.5배 넓혀 이식 (2026-12-28 v2 · 표지판 0기)
 //   ② 입구 제단 — 시작의 섬 4구역 늪지 (487,38) 자동 건설
+//        · 2026-12-29 v2 — 「거대한 공허의 꽃 뿌리·가시 덩굴 돔 신전」: 뿌리 줄기 5가닥 비대칭 돔(반경 ~10.4 · 높이 13) +
+//          이끼/진달래 잎 껍질·포자꽃·발광/가시 덩굴·사슬 영혼랜턴·자수정 클러스터·바닥 룬 포인트/조경 (padKey v2 자동 업그레이드 · 표지판 0기)
+//          · 돔 안쪽·통로(r<=11, 높이 15)의 기존 나무·잔가지만 정리하고, 3방향 입구(120°·240°·0°)는 높이 6+ 열어 둔다
+//          · 1섬 생성 단계에서도 (487,38) 반경 14를 예약(RRPG_Server_v1.js rrpgResetReserved)해 앞으로 나무가 자라지 않는다
 //        · 2026-12-29 형락님 "군주 지우고\n공허꽃도 군주처럼 창뜨고 입장할꺼야"
 //          → 제단 위에 0.5초 서 있거나 우클릭하면 곧바로 텔레포트하지 않고 「공허의 꽃」 입장 UI 창(군주/보스 던전 스타일 —
 //            보스 이름·설명·권장 레벨·난이도 선택·파티 인원·[입장하기]/[닫기])을 열고, [입장하기] 를 눌렀을 때만 보스 차원으로 입장한다.
@@ -64,7 +68,22 @@
   var UI_WATCH = {}            // uuid -> { untilTick, diff } — 「공허의 꽃」 입장 UI 를 보고 있는 플레이어
   var PORTAL_LOCK = {}         // uuid -> { blocked, sinceMs, graceUntilMs } — 닫기/연 뒤 제단 밖으로 나가기 전 재오픈 방지
   var PORTAL_LOCK_GRACE_MS = 1500
-  var PORTAL_EXIT_MARGIN = 6
+  var PORTAL_EXIT_MARGIN = 2.5  // 2026-12-29 — 6 → 2.5 (제단 가장자리에서 2.5블록 벗어나고 1.5초 지나면 잠금 해제)
+  // ── 입구 뿌리·가시 덩굴 돔 신전 (v2 · 2026-12-29) ──────────────
+  //   중앙 5×5 제단(P2 포탈·우클릭/0.5초 입장 트리거)은 그대로 · 3방향 입구(도로 쪽 남서 120° · 북서 240° · 동 0°) 통과 높이 6+
+  //   뿌리 줄기 5가닥이 바닥(r≈9.2~10.2)에서 꼬이며 솟아 꼭대기(높이 11.8~13.4)에서 얽히는 비대칭 돔 · 표지판 0기 · 모래/자갈 0
+  var PAD_DOME = {
+    r: 10.4, h: 13.0, clearR: 11.0, clearH: 15,
+    openAngles: [120, 240, 0], openHalf: 22, corridorHalf: 15,
+    strands: [
+      { a: 55, r: 10.0, h: 12.6, tw: 38, th: 1.55 },
+      { a: 165, r: 9.4, h: 13.4, tw: 30, th: 1.45 },
+      { a: 200, r: 9.8, h: 12.0, tw: 46, th: 1.30 },
+      { a: 295, r: 10.2, h: 13.0, tw: 34, th: 1.55 },
+      { a: 330, r: 9.2, h: 11.8, tw: 50, th: 1.25 }
+    ]
+  }
+  var PAD_DOME_STAT = { blocks: 0, cleared: 0, strands: 0, shell: 0, vines: 0, spores: 0, clusters: 0, candles: 0, drip: 0, dripleaf: 0, lanterns: 0, flowers: 0, runeNodes: 0, lily: 0 }
 
   // ── 자바 클래스 ────────────────────────────────────────────────
   function loadClass(name) {
@@ -853,6 +872,618 @@
   // ══════════════════════════════════════════════════════════════
   //  입구 제단 (시작의 섬 4구역 늪지 · 기존 보스 포탈 남쪽 13블록)
   // ══════════════════════════════════════════════════════════════
+  // ══════════════════════════════════════════════════════════════
+  //  입구 뿌리·가시 덩굴 돔 신전 (v2 · 2026-12-29)
+  // ══════════════════════════════════════════════════════════════
+  function padBaseId(id) {
+    if (!id) return ''
+    var c = String(id).indexOf('[')
+    return c >= 0 ? String(id).substring(0, c) : String(id)
+  }
+  function padAngDist(a, b) {
+    var d = ((a - b) % 360 + 360) % 360
+    if (d > 180) d = 360 - d
+    return d
+  }
+  function padAzDeg(dx, dz) {
+    return Math.atan2(dz, dx) * 180 / Math.PI
+  }
+  function padInWedge(ang, half) {
+    var i
+    for (i = 0; i < PAD_DOME.openAngles.length; i++) {
+      if (padAngDist(ang, PAD_DOME.openAngles[i]) < half) return true
+    }
+    return false
+  }
+  function padInOpening(ang, marginDeg) {
+    return padInWedge(ang, PAD_DOME.openHalf + (Number(marginDeg) || 0))
+  }
+  function padInCorridor(dx, dz) {
+    if (dx * dx + dz * dz > 10.9 * 10.9) return false
+    return padInWedge(padAzDeg(dx, dz), PAD_DOME.corridorHalf)
+  }
+  function padIsTreeOrPlant(id) {
+    if (!id) return false
+    var b = padBaseId(id)
+    if (b.indexOf('_log') >= 0 || b.indexOf('_wood') >= 0 || b.indexOf('leaves') >= 0) return true
+    if (b.indexOf('mangrove_roots') >= 0 || b.indexOf('mushroom') >= 0 || b.indexOf('azalea') >= 0) return true
+    if (b.indexOf('vines') >= 0 || b.indexOf('roots') >= 0) return true
+    if (b === 'minecraft:vine' || b === 'minecraft:short_grass' || b === 'minecraft:tall_grass' || b === 'minecraft:fern' ||
+        b === 'minecraft:large_fern' || b === 'minecraft:moss_carpet' || b === 'minecraft:glow_lichen' || b === 'minecraft:pink_petals' ||
+        b === 'minecraft:sugar_cane' || b === 'minecraft:dead_bush' || b === 'minecraft:bamboo' || b === 'minecraft:cactus' ||
+        b === 'minecraft:lily_pad' || b === 'minecraft:sweet_berry_bush' || b === 'minecraft:big_dripleaf' || b === 'minecraft:big_dripleaf_stem') return true
+    if (b.indexOf('dandelion') >= 0 || b.indexOf('poppy') >= 0 || b.indexOf('tulip') >= 0 || b.indexOf('orchid') >= 0 ||
+        b.indexOf('allium') >= 0 || b.indexOf('cornflower') >= 0 || b.indexOf('oxeye_daisy') >= 0 || b.indexOf('lily_of_the_valley') >= 0 ||
+        b.indexOf('torchflower') >= 0 || b.indexOf('pitcher_plant') >= 0) return true
+    return false
+  }
+  function padIsDomeBlockId(id) {
+    var b = padBaseId(id)
+    return b === 'minecraft:flowering_azalea_leaves' || b === 'minecraft:azalea_leaves' || b === 'minecraft:moss_block' ||
+      b === 'minecraft:mangrove_roots' || b === 'minecraft:muddy_mangrove_roots' || b === 'minecraft:dark_oak_log' ||
+      b === 'minecraft:deepslate_bricks' || b === 'minecraft:mossy_cobblestone' || b === 'minecraft:crying_obsidian'
+  }
+  function padIsFloorId(id) {
+    var b = padBaseId(id)
+    return b === 'minecraft:deepslate_tiles' || b === 'minecraft:cracked_deepslate_tiles' || b === 'minecraft:mud' ||
+      b === 'minecraft:moss_block' || b === 'minecraft:polished_blackstone' || b === 'minecraft:cobbled_deepslate' ||
+      b === 'minecraft:purple_stained_glass' || b === 'minecraft:amethyst_block' || b === 'minecraft:budding_amethyst' ||
+      b === 'minecraft:crying_obsidian' || b === 'minecraft:glowstone'
+  }
+  function padDomeKindAt(t, hsh) {
+    if (t < 0.22) {
+      if (hsh < 0.34) return 'minecraft:muddy_mangrove_roots'
+      if (hsh < 0.62) return 'minecraft:mangrove_roots'
+      if (hsh < 0.82) return 'minecraft:mossy_cobblestone'
+      if (hsh < 0.92) return 'minecraft:dark_oak_log'
+      return 'minecraft:moss_block'
+    }
+    if (t < 0.68) {
+      if (hsh < 0.42) return 'minecraft:dark_oak_log'
+      if (hsh < 0.68) return 'minecraft:mangrove_roots'
+      if (hsh < 0.82) return 'minecraft:mossy_cobblestone'
+      if (hsh < 0.93) return 'minecraft:deepslate_bricks'
+      return 'minecraft:moss_block'
+    }
+    if (hsh < 0.32) return 'minecraft:dark_oak_log'
+    if (hsh < 0.56) return 'minecraft:deepslate_bricks'
+    if (hsh < 0.78) return 'minecraft:mangrove_roots'
+    if (hsh < 0.92) return 'minecraft:moss_block'
+    return 'minecraft:crying_obsidian'
+  }
+  function buildPadDome(level, px, baseY, pz, ps) {
+    var dx, dz, x, y, z, r, id, ang, cut, hsh, mh, k, i, j, s, t, dy, q, prob
+    var st = PAD_DOME_STAT
+    var R, pR, steps, r0, h0, a0, tw, ang2, r2, yn, cx, cy, cz, th
+    var bx0, bx1, by0, by1, bz0, bz1, ix, iy, iz, qx, qy, qz, dd
+    var len, kind, maxLen, ok, ax2, belowId, lich, aN
+    var anchors, spores, chainSpots, clustSpots, dripSpots, fl, fra, fr, fx, fz, fa
+    var ra, rad, rx, rz, tx, tz, sr0, oa, sg, lr, lx, lz, fdir, fh, hh
+    st.blocks = 0; st.cleared = 0; st.strands = 0; st.shell = 0; st.vines = 0; st.spores = 0
+    st.clusters = 0; st.candles = 0; st.drip = 0; st.dripleaf = 0; st.lanterns = 0; st.flowers = 0; st.runeNodes = 0; st.lily = 0
+    R = Math.ceil(PAD_DOME.clearR + 1)
+
+    // ── 1) 돔 안쪽·통로 정리 — 이미 자란 나무·잔가지·수풀 제거 (r<=11 · 높이 15까지, 물/기반암은 유지) ──
+    for (dx = -R; dx <= R; dx++) {
+      for (dz = -R; dz <= R; dz++) {
+        r = Math.sqrt(dx * dx + dz * dz)
+        if (r > PAD_DOME.clearR + 0.01) continue
+        x = px + dx; z = pz + dz
+        for (dy = 1; dy <= PAD_DOME.clearH; dy++) {
+          y = baseY + dy
+          id = blockIdAt(level, x, y, z)
+          if (!id || isAirId(id)) continue
+          if (id === 'minecraft:water' || id === 'minecraft:lava' || id === 'minecraft:bedrock') continue
+          if (r <= 10.45) {
+            setBlock(level, x, y, z, 'minecraft:air')
+            st.cleared++
+          } else if (padIsTreeOrPlant(id)) {
+            setBlock(level, x, y, z, 'minecraft:air')
+            st.cleared++
+          }
+        }
+      }
+    }
+
+    // ── 2) 중앙 5×5 제단 — 기존 v1 그대로 (P2 포탈 · 우클릭/0.5초 입장 트리거 보존, 접근 동선 100% 개방) ──
+    pR = Math.ceil(ps.r + 1.6)
+    for (dx = -pR; dx <= pR; dx++) {
+      for (dz = -pR; dz <= pR; dz++) {
+        r = Math.sqrt(dx * dx + dz * dz)
+        if (r > ps.r + 1.2) continue
+        x = px + dx; z = pz + dz
+        for (y = baseY - 1; y >= baseY - 4; y--) {
+          id = blockIdAt(level, x, y, z)
+          if (isAirId(id) || id === 'minecraft:water' || id === 'minecraft:kelp' || id === 'minecraft:kelp_plant' || id === 'minecraft:seagrass' || id === 'minecraft:tall_seagrass') {
+            setBlock(level, x, y, z, 'minecraft:cobbled_deepslate')
+            st.blocks++
+          }
+        }
+        id = 'minecraft:deepslate_tiles'
+        if (r < 0.9) id = 'minecraft:crying_obsidian'
+        else if (r < 2.0) id = 'minecraft:amethyst_block'
+        else if (r < 2.8 && ((dx === 0 || dz === 0) && Math.abs(dx) + Math.abs(dz) === 2)) id = 'minecraft:glowstone'
+        else if (r > ps.r + 0.4) id = 'minecraft:polished_blackstone'
+        setBlock(level, x, baseY, z, id)
+        st.blocks++
+        for (dy = 1; dy <= 5; dy++) {
+          if (r <= ps.r + 1.0) setBlock(level, x, baseY + dy, z, 'minecraft:air')
+        }
+      }
+    }
+
+    // ── 3) 바닥 외곽 조경 — 반경 4.4~10.6 불규칙 석재·진흙·이끼 + 아래 6칸 지지 (늪지 물 위에 뜨지 않게) ──
+    for (dx = -12; dx <= 12; dx++) {
+      for (dz = -12; dz <= 12; dz++) {
+        r = Math.sqrt(dx * dx + dz * dz)
+        if (r <= 4.35 || r > 10.9) continue
+        ang = padAzDeg(dx, dz)
+        cut = 9.3 + 1.35 * (0.5 + 0.5 * Math.sin(ang * Math.PI / 180 * 3 + 0.6))
+        if (r > cut) continue
+        x = px + dx; z = pz + dz
+        hsh = ihash(dx * 5 + 17, 3, dz * 7 + 23)
+        if (r <= 5.5) {
+          if (hsh < 0.70) id = 'minecraft:deepslate_tiles'
+          else if (hsh < 0.85) id = 'minecraft:cracked_deepslate_tiles'
+          else id = 'minecraft:polished_blackstone'
+        } else if (r <= 8.3) {
+          if (hsh < 0.30) id = 'minecraft:deepslate_tiles'
+          else if (hsh < 0.43) id = 'minecraft:cracked_deepslate_tiles'
+          else if (hsh < 0.67) id = 'minecraft:mud'
+          else if (hsh < 0.90) id = 'minecraft:moss_block'
+          else id = 'minecraft:polished_blackstone'
+        } else {
+          if (hsh < 0.38) id = 'minecraft:mud'
+          else if (hsh < 0.64) id = 'minecraft:moss_block'
+          else if (hsh < 0.80) id = 'minecraft:cracked_deepslate_tiles'
+          else if (hsh < 0.93) id = 'minecraft:cobbled_deepslate'
+          else id = 'minecraft:deepslate_tiles'
+        }
+        setBlock(level, x, baseY, z, id)
+        st.blocks++
+        for (y = baseY - 1; y >= baseY - 6; y--) {
+          k = blockIdAt(level, x, y, z)
+          if (isAirId(k) || k === 'minecraft:water' || k === 'minecraft:kelp' || k === 'minecraft:kelp_plant' ||
+              k === 'minecraft:seagrass' || k === 'minecraft:tall_seagrass' || k === 'minecraft:lily_pad') {
+            if (hsh < 0.26) mh = 'minecraft:muddy_mangrove_roots'
+            else if (hsh < 0.44) mh = 'minecraft:mangrove_roots'
+            else mh = 'minecraft:cobbled_deepslate'
+            setBlock(level, x, y, z, mh)
+            st.blocks++
+          }
+        }
+      }
+    }
+    // (기존 v1) 네 모서리 영혼랜턴 기둥
+    var peds = [[-4, -4], [4, -4], [-4, 4], [4, 4]]
+    for (i = 0; i < peds.length; i++) {
+      x = px + peds[i][0]; z = pz + peds[i][1]
+      setBlock(level, x, baseY, z, 'minecraft:cobbled_deepslate')
+      setBlock(level, x, baseY + 1, z, 'minecraft:chiseled_deepslate')
+      setBlock(level, x, baseY + 2, z, 'minecraft:soul_lantern')
+      st.blocks += 3
+    }
+
+    // ── 4) 룬 포인트 — 자수정/발광 자수정 + 보라색 유리 룬 조각 + 보라 양초 · 크라잉 옵시디언 수정 좌석 4곳 ──
+    var runeAng = [22, 67, 112, 157, 202, 247, 292, 337]
+    sr0 = 6.9
+    for (k = 0; k < runeAng.length; k++) {
+      ra = runeAng[k]
+      rad = ra * Math.PI / 180
+      rx = Math.round(px + Math.cos(rad) * sr0)
+      rz = Math.round(pz + Math.sin(rad) * sr0)
+      setBlock(level, rx, baseY, rz, (k % 4 === 0) ? 'minecraft:budding_amethyst' : 'minecraft:amethyst_block')
+      st.blocks++; st.runeNodes++
+      tx = -Math.sin(rad); tz = Math.cos(rad)
+      setBlock(level, Math.round(px + Math.cos(rad) * sr0 + tx * 1.25), baseY, Math.round(pz + Math.sin(rad) * sr0 + tz * 1.25), 'minecraft:purple_stained_glass')
+      setBlock(level, Math.round(px + Math.cos(rad) * sr0 - tx * 1.25), baseY, Math.round(pz + Math.sin(rad) * sr0 - tz * 1.25), 'minecraft:purple_stained_glass')
+      st.blocks += 2
+      if (!padInWedge(ra, PAD_DOME.corridorHalf)) {
+        if (setBlock(level, rx, baseY + 1, rz, 'minecraft:purple_candle[candles=2,lit=true]')) { st.candles++; st.blocks++ }
+      }
+    }
+    var stoneAng = [45, 170, 210, 315]
+    sr0 = 8.1
+    for (k = 0; k < stoneAng.length; k++) {
+      ra = stoneAng[k]
+      rad = ra * Math.PI / 180
+      rx = Math.round(px + Math.cos(rad) * sr0)
+      rz = Math.round(pz + Math.sin(rad) * sr0)
+      setBlock(level, rx, baseY, rz, 'minecraft:crying_obsidian')
+      setBlock(level, rx, baseY + 1, rz, 'minecraft:amethyst_cluster[facing=up]')
+      st.blocks += 2; st.clusters++
+    }
+
+    // ── 5) 이끼·진달래 잎 돔 껍질 (타원체 상부 · 3방향 입구는 높이 7부터 덮어 통과 높이 6 확보) ──
+    var Rsh = 9.9, Hsh = 12.7
+    for (dx = -10; dx <= 10; dx++) {
+      for (dz = -10; dz <= 10; dz++) {
+        r = Math.sqrt(dx * dx + dz * dz)
+        if (r > 10.05) continue
+        ang = padAzDeg(dx, dz)
+        for (dy = 5; dy <= 14; dy++) {
+          q = (r / Rsh) * (r / Rsh) + (dy / Hsh) * (dy / Hsh)
+          if (q < 0.72 || q > 1.08) continue
+          if (dy < 7 && padInWedge(ang, PAD_DOME.openHalf + 4)) continue
+          prob = 0.52 + 0.38 * Math.min(1, (dy - 4) / 9)
+          hsh = ihash(dx * 11 + 31, dy * 7 + 43, dz * 13 + 59)
+          if (hsh > prob) continue
+          mh = ihash(dx * 7 + 3, dy * 11 + 5, dz * 17 + 9)
+          if (mh < 0.42) id = 'minecraft:flowering_azalea_leaves[persistent=true]'
+          else if (mh < 0.62) id = 'minecraft:azalea_leaves[persistent=true]'
+          else if (mh < 0.80) id = 'minecraft:moss_block'
+          else if (mh < 0.90) id = 'minecraft:mangrove_roots'
+          else id = 'minecraft:deepslate_bricks'
+          setBlock(level, px + dx, baseY + dy, pz + dz, id)
+          st.shell++; st.blocks++
+        }
+      }
+    }
+
+    // ── 6) 거대한 뿌리·줄기 5가닥 — 바닥에서 꼬이며 솟아 꼭대기에서 얽히는 비대칭 아치 ──
+    var S5 = PAD_DOME.strands
+    for (s = 0; s < S5.length; s++) {
+      a0 = S5[s].a * Math.PI / 180
+      tw = S5[s].tw * Math.PI / 180
+      r0 = S5[s].r
+      h0 = S5[s].h
+      steps = 72
+      for (i = 0; i <= steps; i++) {
+        t = i / steps
+        r2 = (r0 - 1.2) * Math.pow(1 - t, 0.82) + 1.2
+        yn = Math.pow(Math.sin(t * Math.PI / 2), 0.72)
+        ang2 = a0 + tw * t
+        cx = px + Math.cos(ang2) * r2
+        cy = baseY + h0 * yn
+        cz = pz + Math.sin(ang2) * r2
+        th = S5[s].th * (1 - 0.52 * t) + 0.25
+        bx0 = Math.floor(cx - th); bx1 = Math.ceil(cx + th)
+        by0 = Math.floor(cy - th); by1 = Math.ceil(cy + th)
+        bz0 = Math.floor(cz - th); bz1 = Math.ceil(cz + th)
+        for (ix = bx0; ix <= bx1; ix++) {
+          for (iy = by0; iy <= by1; iy++) {
+            if (iy < baseY - 1 || iy > baseY + 14) continue
+            for (iz = bz0; iz <= bz1; iz++) {
+              qx = ix + 0.5 - cx; qy = iy + 0.5 - cy; qz = iz + 0.5 - cz
+              dd = qx * qx + qy * qy + qz * qz
+              if (dd > th * th) continue
+              dx = ix - px; dz = iz - pz
+              r = Math.sqrt(dx * dx + dz * dz)
+              if (iy <= baseY && r <= 4.4) continue
+              mh = ihash(ix * 7 + 11, iy * 13 + 5, iz * 17 + 3)
+              id = padDomeKindAt(t, mh)
+              setBlock(level, ix, iy, iz, id)
+              st.blocks++
+            }
+          }
+        }
+      }
+      st.strands++
+    }
+    // 뿌리 버팀 — 줄기 발치에서 바닥으로 뻗은 뿌리 융기와 이끼 바위
+    for (s = 0; s < S5.length; s++) {
+      a0 = S5[s].a * Math.PI / 180
+      r0 = S5[s].r
+      for (fl = -2; fl <= 2; fl++) {
+        for (k = 0; k < 3; k++) {
+          fra = a0 + fl * 0.13 + (k - 1) * 0.05
+          fr = r0 - 1.7 + k * 1.1
+          fx = Math.round(px + Math.cos(fra) * fr)
+          fz = Math.round(pz + Math.sin(fra) * fr)
+          dx = fx - px; dz = fz - pz
+          r = Math.sqrt(dx * dx + dz * dz)
+          if (r <= 4.6 || r > 11.0) continue
+          if (padInCorridor(dx, dz)) continue
+          if (!isAirId(blockIdAt(level, fx, baseY + 1, fz))) continue
+          id = (ihash(fx * 3 + 5, 7, fz * 5 + 9) < 0.5) ? 'minecraft:mangrove_roots' : 'minecraft:muddy_mangrove_roots'
+          setBlock(level, fx, baseY + 1, fz, id)
+          st.blocks++
+          if (fl === 0 && k === 1) setBlock(level, fx, baseY + 2, fz, 'minecraft:mossy_cobblestone')
+        }
+      }
+      for (k = 0; k < 2; k++) {
+        fa = a0 + (k === 0 ? 0.35 : -0.35)
+        fx = Math.round(px + Math.cos(fa) * (r0 - 0.4))
+        fz = Math.round(pz + Math.sin(fa) * (r0 - 0.4))
+        dx = fx - px; dz = fz - pz
+        if (padInCorridor(dx, dz)) continue
+        if (!isAirId(blockIdAt(level, fx, baseY + 1, fz))) continue
+        setBlock(level, fx, baseY + 1, fz, 'minecraft:mossy_cobblestone')
+        if (ihash(fx, 17, fz) < 0.6) setBlock(level, fx, baseY + 2, fz, 'minecraft:moss_block')
+        st.blocks++
+      }
+    }
+    // 뿌리가 바닥 밖으로 걸친 칸 아래 지지
+    for (dx = -12; dx <= 12; dx++) {
+      for (dz = -12; dz <= 12; dz++) {
+        r = Math.sqrt(dx * dx + dz * dz)
+        if (r <= 4.4 || r > 11.6) continue
+        x = px + dx; z = pz + dz
+        id = blockIdAt(level, x, baseY, z)
+        if (!id || isAirId(id)) continue
+        for (y = baseY - 1; y >= baseY - 6; y--) {
+          k = blockIdAt(level, x, y, z)
+          if (isAirId(k) || k === 'minecraft:water' || k === 'minecraft:kelp' || k === 'minecraft:kelp_plant' ||
+              k === 'minecraft:seagrass' || k === 'minecraft:tall_seagrass' || k === 'minecraft:lily_pad') {
+            setBlock(level, x, y, z, (ihash(dx + 7, 11, dz + 13) < 0.35) ? 'minecraft:muddy_mangrove_roots' : 'minecraft:cobbled_deepslate')
+            st.blocks++
+          }
+        }
+      }
+    }
+
+    // ── 7) 돔 안쪽 천장 매달림 — 포자꽃 · 발광/가시 덩굴 · 사슬 영혼랜턴 · 자수정 클러스터 · 발광 이끼 ──
+    anchors = []
+    for (dx = -9; dx <= 9; dx++) {
+      for (dz = -9; dz <= 9; dz++) {
+        r = Math.sqrt(dx * dx + dz * dz)
+        if (r > 9.1) continue
+        ang = padAzDeg(dx, dz)
+        for (dy = 13; dy >= 6; dy--) {
+          x = px + dx; y = baseY + dy; z = pz + dz
+          id = blockIdAt(level, x, y, z)
+          if (!padIsDomeBlockId(id)) continue
+          belowId = blockIdAt(level, x, y - 1, z)
+          if (!isAirId(belowId)) continue
+          anchors.push({ x: x, y: y, z: z, dy: dy, r: r, ang: ang })
+          break
+        }
+      }
+    }
+    // (a) 포자 꽃 천장
+    spores = []
+    for (i = 0; i < anchors.length && spores.length < 18; i++) {
+      ax2 = anchors[i]
+      if (ax2.dy - 1 < 7 || ax2.r < 3.2 || ax2.r > 8.6) continue
+      if (padInWedge(ax2.ang, PAD_DOME.corridorHalf) && ax2.dy - 1 < 8) continue
+      hsh = ihash(ax2.x * 5 + 41, ax2.dy * 3 + 7, ax2.z * 7 + 13)
+      if (hsh > 0.42) continue
+      ok = true
+      for (j = 0; j < spores.length; j++) {
+        if (dist2(ax2.x, ax2.z, spores[j][0], spores[j][1]) < 2.8 * 2.8) { ok = false; break }
+      }
+      if (!ok) continue
+      if (!isAirId(blockIdAt(level, ax2.x, ax2.y - 1, ax2.z))) continue
+      setBlock(level, ax2.x, ax2.y - 1, ax2.z, 'minecraft:spore_blossom')
+      spores.push([ax2.x, ax2.z])
+      st.spores++; st.blocks++
+    }
+    // (b) 발광 열매 덩굴 · 가시(울음) 덩굴
+    for (i = 0; i < anchors.length; i++) {
+      ax2 = anchors[i]
+      if (ax2.r < 2.8 || ax2.r > 8.8 || ax2.dy - 1 < 7) continue
+      hsh = ihash(ax2.x * 11 + 3, ax2.dy * 7 + 19, ax2.z * 5 + 23)
+      if (hsh > 0.34) continue
+      if (!isAirId(blockIdAt(level, ax2.x, ax2.y - 1, ax2.z))) continue
+      maxLen = Math.floor(ax2.dy - (padInWedge(ax2.ang, PAD_DOME.corridorHalf) ? 7.6 : 5.6))
+      if (maxLen < 1) continue
+      len = 2 + Math.floor(ihash(ax2.x * 3 + 9, ax2.dy, ax2.z * 7 + 1) * 3)
+      if (len > maxLen) len = maxLen
+      kind = (ihash(ax2.x + 3, ax2.dy + 5, ax2.z + 7) < 0.5) ? 'cave' : 'weep'
+      for (k = 0; k < len; k++) {
+        y = ax2.y - 1 - k
+        if (!isAirId(blockIdAt(level, ax2.x, y, ax2.z))) break
+        if (k === len - 1) id = (kind === 'cave') ? 'minecraft:cave_vines[berries=true]' : 'minecraft:weeping_vines[age=0]'
+        else id = (kind === 'cave') ? 'minecraft:cave_vines_plant[berries=true]' : 'minecraft:weeping_vines_plant'
+        setBlock(level, ax2.x, y, ax2.z, id)
+        st.vines++; st.blocks++
+      }
+    }
+    // (c) 사슬 + 매달린 영혼랜턴
+    chainSpots = []
+    for (i = 0; i < anchors.length && chainSpots.length < 6; i++) {
+      ax2 = anchors[i]
+      if (ax2.r < 3.6 || ax2.r > 7.4 || ax2.dy - 2 < 6) continue
+      if (padInWedge(ax2.ang, PAD_DOME.corridorHalf) && ax2.dy - 3 < 7) continue
+      hsh = ihash(ax2.x * 17 + 5, ax2.dy * 11 + 3, ax2.z * 7 + 37)
+      if (hsh > 0.30) continue
+      ok = true
+      for (j = 0; j < chainSpots.length; j++) {
+        if (dist2(ax2.x, ax2.z, chainSpots[j][0], chainSpots[j][1]) < 4.0 * 4.0) { ok = false; break }
+      }
+      if (!ok) continue
+      if (!isAirId(blockIdAt(level, ax2.x, ax2.y - 1, ax2.z)) || !isAirId(blockIdAt(level, ax2.x, ax2.y - 2, ax2.z))) continue
+      setBlock(level, ax2.x, ax2.y - 1, ax2.z, 'minecraft:chain[axis=y]')
+      setBlock(level, ax2.x, ax2.y - 2, ax2.z, 'minecraft:soul_lantern[hanging=true]')
+      chainSpots.push([ax2.x, ax2.z])
+      st.lanterns += 2; st.blocks += 2
+    }
+    // (d) 자수정 클러스터 (천장에서 아래로)
+    clustSpots = []
+    for (i = 0; i < anchors.length && clustSpots.length < 7; i++) {
+      ax2 = anchors[i]
+      if (ax2.r < 3.4 || ax2.r > 7.8 || ax2.dy < 7) continue
+      if (!isAirId(blockIdAt(level, ax2.x, ax2.y - 1, ax2.z))) continue
+      hsh = ihash(ax2.x * 7 + 53, ax2.dy * 5 + 29, ax2.z * 11 + 17)
+      if (hsh > 0.24) continue
+      ok = true
+      for (j = 0; j < clustSpots.length; j++) {
+        if (dist2(ax2.x, ax2.z, clustSpots[j][0], clustSpots[j][1]) < 3.5 * 3.5) { ok = false; break }
+      }
+      if (!ok) continue
+      setBlock(level, ax2.x, ax2.y - 1, ax2.z, 'minecraft:amethyst_cluster[facing=down]')
+      clustSpots.push([ax2.x, ax2.z])
+      st.clusters++; st.blocks++
+    }
+    // (e) 발광 이끼 (천장 안쪽 여기저기)
+    lich = 0
+    for (i = 0; i < anchors.length && lich < 36; i++) {
+      ax2 = anchors[i]
+      if (ax2.dy < 7) continue
+      if (!isAirId(blockIdAt(level, ax2.x, ax2.y - 1, ax2.z))) continue
+      hsh = ihash(ax2.x * 13 + 9, ax2.dy * 3 + 47, ax2.z * 5 + 31)
+      if (hsh > 0.42) continue
+      if (setBlock(level, ax2.x, ax2.y - 1, ax2.z, 'minecraft:glow_lichen[up=true]')) { lich++; st.blocks++ }
+    }
+
+    // ── 8) 바닥 조경 — 석순 · 큰 방울잎 · 꽃/풀 · 보라 양초 · 낮은 석등 · 수련잎 ──
+    // (a) 석순 (pointed_dripstone) 군락 — 통로 밖 외곽 반경 7.2~10.2
+    dripSpots = []
+    for (dx = -10; dx <= 10; dx++) {
+      for (dz = -10; dz <= 10; dz++) {
+        r = Math.sqrt(dx * dx + dz * dz)
+        if (r < 7.2 || r > 10.2) continue
+        if (padInCorridor(dx, dz)) continue
+        x = px + dx; z = pz + dz
+        if (!padIsFloorId(blockIdAt(level, x, baseY, z))) continue
+        if (!isAirId(blockIdAt(level, x, baseY + 1, z)) || !isAirId(blockIdAt(level, x, baseY + 2, z))) continue
+        hsh = ihash(dx * 9 + 29, 5, dz * 11 + 31)
+        if (hsh > 0.075) continue
+        ok = true
+        for (j = 0; j < dripSpots.length; j++) {
+          if (dist2(x, z, dripSpots[j][0], dripSpots[j][1]) < 3.2 * 3.2) { ok = false; break }
+        }
+        if (!ok) continue
+        fh = 2 + ((ihash(x * 3, 7, z * 5) < 0.45) ? 1 : 0)
+        if (fh === 3) {
+          setBlock(level, x, baseY + 1, z, 'minecraft:pointed_dripstone[vertical_direction=up,thickness=middle]')
+          setBlock(level, x, baseY + 2, z, 'minecraft:pointed_dripstone[vertical_direction=up,thickness=frustum]')
+          setBlock(level, x, baseY + 3, z, 'minecraft:pointed_dripstone[vertical_direction=up,thickness=tip]')
+          st.drip += 3; st.blocks += 3
+        } else {
+          setBlock(level, x, baseY + 1, z, 'minecraft:pointed_dripstone[vertical_direction=up,thickness=frustum]')
+          setBlock(level, x, baseY + 2, z, 'minecraft:pointed_dripstone[vertical_direction=up,thickness=tip]')
+          st.drip += 2; st.blocks += 2
+        }
+        // 곁가지 짧은 석순 1~2개
+        for (k = 0; k < 2; k++) {
+          lx = x + ((k === 0) ? 1 : -1); lz = z + ((k === 0) ? 0 : 1)
+          if (!isAirId(blockIdAt(level, lx, baseY + 1, lz))) continue
+          if (!padIsFloorId(blockIdAt(level, lx, baseY, lz))) continue
+          setBlock(level, lx, baseY + 1, lz, 'minecraft:pointed_dripstone[vertical_direction=up,thickness=tip]')
+          st.drip++; st.blocks++
+        }
+        dripSpots.push([x, z])
+        if (dripSpots.length >= 8) break
+      }
+      if (dripSpots.length >= 8) break
+    }
+    // 천장 매달린 석순(종유석) 몇 개 — 발광 이끼/덩굴 없는 천장에
+    for (i = 0; i < anchors.length && dripSpots.length < 12; i++) {
+      ax2 = anchors[i]
+      if (ax2.r < 3.8 || ax2.dy < 8) continue
+      if (!isAirId(blockIdAt(level, ax2.x, ax2.y - 1, ax2.z))) continue
+      if (padInWedge(ax2.ang, PAD_DOME.corridorHalf) && ax2.dy - 2 < 7.5) continue
+      hsh = ihash(ax2.x * 7 + 61, ax2.dy * 3 + 17, ax2.z * 11 + 43)
+      if (hsh > 0.10) continue
+      setBlock(level, ax2.x, ax2.y - 1, ax2.z, 'minecraft:pointed_dripstone[vertical_direction=down,thickness=tip]')
+      dripSpots.push([ax2.x, ax2.z])
+      st.drip++; st.blocks++
+    }
+    // (b) 큰 방울잎 big_dripleaf (이끼/진흙 바닥)
+    for (dx = -10; dx <= 10; dx++) {
+      for (dz = -10; dz <= 10; dz++) {
+        r = Math.sqrt(dx * dx + dz * dz)
+        if (r < 7.0 || r > 9.8) continue
+        if (padInCorridor(dx, dz)) continue
+        if (st.dripleaf >= 5) continue
+        x = px + dx; z = pz + dz
+        id = padBaseId(blockIdAt(level, x, baseY, z))
+        if (id !== 'minecraft:moss_block' && id !== 'minecraft:mud') continue
+        if (!isAirId(blockIdAt(level, x, baseY + 1, z)) || !isAirId(blockIdAt(level, x, baseY + 2, z))) continue
+        hsh = ihash(dx * 13 + 5, 9, dz * 7 + 19)
+        if (hsh > 0.10) continue
+        ang = padAzDeg(dx, dz)
+        if (Math.abs(dx) > Math.abs(dz)) fdir = (dx > 0) ? 'east' : 'west'
+        else fdir = (dz > 0) ? 'south' : 'north'
+        setBlock(level, x, baseY + 1, z, 'minecraft:big_dripleaf_stem')
+        setBlock(level, x, baseY + 2, z, 'minecraft:big_dripleaf[facing=' + fdir + ']')
+        st.dripleaf++; st.blocks += 2
+      }
+    }
+    // (c) 꽃·풀·이끼 카펫·덩굴 낀 진달래 (바닥)
+    for (dx = -10; dx <= 10; dx++) {
+      for (dz = -10; dz <= 10; dz++) {
+        r = Math.sqrt(dx * dx + dz * dz)
+        if (r < 5.6 || r > 10.2) continue
+        x = px + dx; z = pz + dz
+        id = padBaseId(blockIdAt(level, x, baseY, z))
+        if (!padIsFloorId(id)) continue
+        if (!isAirId(blockIdAt(level, x, baseY + 1, z))) continue
+        hsh = ihash(dx * 3 + 71, 13, dz * 5 + 37)
+        if (hsh > 0.13) continue
+        hh = ihash(dx * 7 + 3, 23, dz * 11 + 5)
+        if (hh < 0.16) id = 'minecraft:allium'
+        else if (hh < 0.30) id = 'minecraft:blue_orchid'
+        else if (hh < 0.44) id = 'minecraft:lily_of_the_valley'
+        else if (hh < 0.56) id = 'minecraft:pink_petals'
+        else if (hh < 0.70) id = 'minecraft:short_grass'
+        else if (hh < 0.82) id = 'minecraft:fern'
+        else if (hh < 0.94) id = 'minecraft:moss_carpet'
+        else id = (r > 8.2 && !padInCorridor(dx, dz)) ? 'minecraft:flowering_azalea' : 'minecraft:short_grass'
+        setBlock(level, x, baseY + 1, z, id)
+        st.flowers++; st.blocks++
+      }
+    }
+    // (d) 보라 양초 낱개 (석재 바닥 · 통로 밖)
+    for (dx = -9; dx <= 9; dx++) {
+      for (dz = -9; dz <= 9; dz++) {
+        if (st.candles >= 12) continue
+        r = Math.sqrt(dx * dx + dz * dz)
+        if (r < 5.0 || r > 8.4) continue
+        if (padInCorridor(dx, dz)) continue
+        x = px + dx; z = pz + dz
+        id = padBaseId(blockIdAt(level, x, baseY, z))
+        if (id !== 'minecraft:deepslate_tiles' && id !== 'minecraft:cracked_deepslate_tiles' && id !== 'minecraft:polished_blackstone') continue
+        if (!isAirId(blockIdAt(level, x, baseY + 1, z))) continue
+        hsh = ihash(dx * 17 + 3, 19, dz * 13 + 7)
+        if (hsh > 0.035) continue
+        if (setBlock(level, x, baseY + 1, z, 'minecraft:purple_candle[lit=true]')) { st.candles++; st.blocks++ }
+      }
+    }
+    // (e) 낮은 석등 — 입구 양옆 6곳
+    for (k = 0; k < PAD_DOME.openAngles.length; k++) {
+      oa = PAD_DOME.openAngles[k]
+      for (sg = -1; sg <= 1; sg += 2) {
+        ra = oa + sg * 31
+        rad = ra * Math.PI / 180
+        lr = 9.3
+        lx = Math.round(px + Math.cos(rad) * lr)
+        lz = Math.round(pz + Math.sin(rad) * lr)
+        dx = lx - px; dz = lz - pz
+        if (!isAirId(blockIdAt(level, lx, baseY + 1, lz)) || !isAirId(blockIdAt(level, lx, baseY + 2, lz))) continue
+        if (!padIsFloorId(blockIdAt(level, lx, baseY, lz))) continue
+        setBlock(level, lx, baseY + 1, lz, 'minecraft:chiseled_deepslate')
+        setBlock(level, lx, baseY + 2, lz, 'minecraft:soul_lantern')
+        st.lanterns += 2; st.blocks += 2
+      }
+    }
+    // (f) 물 위 수련잎 — 반경 12 안에 물이 있으면
+    for (dx = -12; dx <= 12; dx++) {
+      for (dz = -12; dz <= 12; dz++) {
+        r = Math.sqrt(dx * dx + dz * dz)
+        if (r > 12) continue
+        x = px + dx; z = pz + dz
+        id = blockIdAt(level, x, baseY, z)
+        if (id !== 'minecraft:water') continue
+        if (!isAirId(blockIdAt(level, x, baseY + 1, z))) continue
+        if (ihash(dx * 5 + 3, 29, dz * 7 + 11) > 0.5) continue
+        setBlock(level, x, baseY + 1, z, 'minecraft:lily_pad')
+        st.lily++; st.blocks++
+      }
+    }
+    // (g) 바깥 외곽 이끼·풀 — 자연 지면 위 공기 칸에만 (바깥 나무는 건드리지 않는다)
+    for (dx = -12; dx <= 12; dx++) {
+      for (dz = -12; dz <= 12; dz++) {
+        r = Math.sqrt(dx * dx + dz * dz)
+        if (r <= 10.2 || r > 11.4) continue
+        x = px + dx; z = pz + dz
+        id = blockIdAt(level, x, baseY + 1, z)
+        if (id && !isAirId(id)) continue
+        var gid = padBaseId(blockIdAt(level, x, baseY, z))
+        if (gid !== 'minecraft:grass_block' && gid !== 'minecraft:moss_block' && gid !== 'minecraft:mud' && gid !== 'minecraft:podzol' && gid !== 'minecraft:rooted_dirt') continue
+        if (ihash(dx * 11 + 7, 31, dz * 3 + 17) > 0.30) continue
+        hh = ihash(dx * 5 + 13, 37, dz * 7 + 19)
+        if (hh < 0.35) id = 'minecraft:moss_carpet'
+        else if (hh < 0.65) id = 'minecraft:short_grass'
+        else if (hh < 0.85) id = 'minecraft:fern'
+        else id = 'minecraft:pink_petals'
+        setBlock(level, x, baseY + 1, z, id)
+        st.blocks++
+      }
+    }
+    return st
+  }
   function padBuilt(server, level) {
     var mark = false
     try { mark = String(server.persistentData.getString(B.padKey) || '') === '1' } catch (e) { mark = false }
@@ -871,62 +1502,39 @@
     if (padBuilt(server, level)) { PAD_READY = true; return true }
     var ps = S.padSpot()
     var px = Math.round(ps.x), pz = Math.round(ps.z)
-    // 지표 찾기 — 위에서 아래로 내려오며 처음 만난 물(수면)과 고체 지면을 각각 기억한다.
-    //   늪지라 물 위면 수면 높이에 제단을 띄우고 아래를 돌로 채운다 (수중 제단 방지).
-    var solidY = -1, waterY = -1
-    var y, id
-    for (y = 140; y >= 0; y--) {
-      id = blockIdAt(level, px, y, pz)
-      if (isAirId(id)) continue
-      if (id === 'minecraft:water' || id === 'minecraft:kelp' || id === 'minecraft:kelp_plant' || id === 'minecraft:seagrass' || id === 'minecraft:tall_seagrass') {
-        if (waterY < 0) waterY = y
-        continue
-      }
-      if (id === 'minecraft:short_grass' || id === 'minecraft:tall_grass' || id === 'minecraft:fern' || id === 'minecraft:large_fern' || id === 'minecraft:moss_carpet' || id === 'minecraft:vine' || id === 'minecraft:pink_petals') continue
-      // 나무잎·줄기·버섯 같은 장식물은 지면으로 치지 않는다 (나무 위에 제단이 생기는 것 방지)
-      if (id.indexOf('leaves') >= 0 || id.indexOf('_log') >= 0 || id.indexOf('_wood') >= 0 || id.indexOf('mushroom') >= 0 || id === 'minecraft:azalea' || id === 'minecraft:flowering_azalea') continue
-      solidY = y
-      break
-    }
-    var baseY = solidY
-    if (waterY > baseY) baseY = waterY
-    if (!(baseY > 0)) baseY = AY
-    var dx, dz, r, x, z, ddx, ddz
-    var R = Math.ceil(ps.r + 1.6)
-    for (dx = -R; dx <= R; dx++) {
-      for (dz = -R; dz <= R; dz++) {
-        r = Math.sqrt(dx * dx + dz * dz)
-        if (r > ps.r + 1.2) continue
-        x = px + dx; z = pz + dz
-        // 지지 기둥 — 물/공중 위면 아래로 4칸 채움
-        for (y = baseY - 1; y >= baseY - 4; y--) {
-          id = blockIdAt(level, x, y, z)
-          if (isAirId(id) || id === 'minecraft:water' || id === 'minecraft:kelp' || id === 'minecraft:seagrass') setBlock(level, x, y, z, 'minecraft:cobbled_deepslate')
+    // 2026-12-29 v2 업그레이드 — 기존 v1 제단 높이가 저장돼 있으면 그 baseY 를 그대로 재사용 (제단 높이 튐 방지)
+    var savedY = 0
+    try { savedY = Number(server.persistentData.getInt('rrpg_boss_void_pad_y')) } catch (ePy0) { savedY = 0 }
+    var baseY = 0
+    if (savedY > 0 && savedY < 200) {
+      baseY = savedY
+    } else {
+      // 지표 찾기 — 위에서 아래로 내려오며 처음 만난 물(수면)과 고체 지면을 각각 기억한다.
+      //   늪지라 물 위면 수면 높이에 제단을 띄우고 아래를 돌로 채운다 (수중 제단 방지).
+      var solidY = -1, waterY = -1
+      var y, id
+      for (y = 140; y >= 0; y--) {
+        id = blockIdAt(level, px, y, pz)
+        if (isAirId(id)) continue
+        if (id === 'minecraft:water' || id === 'minecraft:kelp' || id === 'minecraft:kelp_plant' || id === 'minecraft:seagrass' || id === 'minecraft:tall_seagrass') {
+          if (waterY < 0) waterY = y
+          continue
         }
-        id = 'minecraft:deepslate_tiles'
-        if (r < 0.9) id = 'minecraft:crying_obsidian'
-        else if (r < 2.0) id = 'minecraft:amethyst_block'
-        else if (r < 2.8 && ((dx === 0 || dz === 0) && Math.abs(dx) + Math.abs(dz) === 2)) id = 'minecraft:glowstone'
-        else if (r > ps.r + 0.4) id = 'minecraft:polished_blackstone'
-        setBlock(level, x, baseY, z, id)
-        // 위 공간 정리
-        for (y = baseY + 1; y <= baseY + 5; y++) {
-          if (r <= ps.r + 1.0) setBlock(level, x, y, z, 'minecraft:air')
-        }
+        if (id === 'minecraft:short_grass' || id === 'minecraft:tall_grass' || id === 'minecraft:fern' || id === 'minecraft:large_fern' || id === 'minecraft:moss_carpet' || id === 'minecraft:vine' || id === 'minecraft:pink_petals') continue
+        // 나무잎·줄기·버섯 같은 장식물은 지면으로 치지 않는다 (나무 위에 제단이 생기는 것 방지)
+        if (id.indexOf('leaves') >= 0 || id.indexOf('_log') >= 0 || id.indexOf('_wood') >= 0 || id.indexOf('mushroom') >= 0 || id === 'minecraft:azalea' || id === 'minecraft:flowering_azalea') continue
+        solidY = y
+        break
       }
+      baseY = solidY
+      if (waterY > baseY) baseY = waterY
+      if (!(baseY > 0)) baseY = AY
     }
-    // 네 모서리 영혼랜턴 기둥
-    var peds = [[-4, -4], [4, -4], [-4, 4], [4, 4]]
-    for (ddx = 0; ddx < peds.length; ddx++) {
-      x = px + peds[ddx][0]; z = pz + peds[ddx][1]
-      setBlock(level, x, baseY, z, 'minecraft:cobbled_deepslate')
-      setBlock(level, x, baseY + 1, z, 'minecraft:chiseled_deepslate')
-      setBlock(level, x, baseY + 2, z, 'minecraft:soul_lantern')
-    }
+    buildPadDome(level, px, baseY, pz, ps)
     try { server.persistentData.putString(B.padKey, '1') } catch (ePk) {}
     try { server.persistentData.putInt('rrpg_boss_void_pad_y', baseY) } catch (ePy) {}
     PAD_READY = true
-    safe('pad_log', function () { console.info(TAG + ' 입구 제단 생성 완료 — ' + PAD_DIM + ' (' + px + ',' + baseY + ',' + pz + ')') })
+    safe('pad_log', function () { console.info(TAG + ' 입구 뿌리·덩굴 돔 신전 v2 생성 완료 — ' + PAD_DIM + ' (' + px + ',' + baseY + ',' + pz + ') · 블록 ' + PAD_DOME_STAT.blocks + ' · 정리 ' + PAD_DOME_STAT.cleared + ' · 줄기 ' + PAD_DOME_STAT.strands + '가닥 · 껍질 ' + PAD_DOME_STAT.shell + ' · 덩굴 ' + PAD_DOME_STAT.vines + ' · 포자꽃 ' + PAD_DOME_STAT.spores + ' · 클러스터 ' + PAD_DOME_STAT.clusters + ' · 석순 ' + PAD_DOME_STAT.drip + ' · 양초 ' + PAD_DOME_STAT.candles + ' · 랜턴 ' + PAD_DOME_STAT.lanterns) })
     return true
   }
   function padY(server) {
@@ -2009,11 +2617,25 @@
       var p = players[i]
       if (!p || !isPlayerLike(p)) continue
       var u = uuidStr(p) || nameOf(p)
-      if (entityDimId(p) !== PAD_DIM) { PAD_DWELL[u] = 0; continue }
-      if (!alive(p)) { PAD_DWELL[u] = 0; continue }
       var nowMs = Date.now()
+      // 2026-12-29 형락님 "멀리갔다와도 창이안떠" — 다른 차원으로 나가거나 죽으면 잠금을 즉시 해제한다.
+      if (entityDimId(p) !== PAD_DIM) {
+        PAD_DWELL[u] = 0
+        try { delete PORTAL_LOCK[u] } catch (ePl0) {}
+        continue
+      }
+      if (!alive(p)) {
+        PAD_DWELL[u] = 0
+        try { delete PORTAL_LOCK[u] } catch (ePl1) {}
+        continue
+      }
       var lk = PORTAL_LOCK[u]
-      if (dist2(p.x, p.z, ps.x, ps.z) > (ps.r + 40) * (ps.r + 40)) { PAD_DWELL[u] = 0; continue }
+      // 제단에서 멀리(반경 +40블록 밖) 벗어나도 잠금을 즉시 해제한다 — 예전에는 continue 로 빠져 잠금이 풀리지 않았다
+      if (dist2(p.x, p.z, ps.x, ps.z) > (ps.r + 40) * (ps.r + 40)) {
+        PAD_DWELL[u] = 0
+        try { delete PORTAL_LOCK[u] } catch (ePl2) {}
+        continue
+      }
       if (TICK % 20 === 0) fxTo(p, { act: 'pad', x: ps.x, y: padY(server), z: ps.z })
       if (S.inPad(p.x, p.z, 0)) {
         // 2026-12-29 — 제단 위 0.5초 → 즉시 텔레포트가 아니라 「공허의 꽃」 입장 UI 창을 연다 (닫기/연 뒤엔 제단을 벗어날 때까지 다시 열지 않음)
@@ -2279,6 +2901,9 @@
     marks: function () { return FIGHT ? FIGHT.marks : [] },
     arenaCenter: function () { return { x: AX, y: AY, z: AZ, r: A.r } },
     padCenter: function () { return S.padSpot() },
+    padDomeStat: function () { return PAD_DOME_STAT },
+    padDomeCfg: function () { return PAD_DOME },
+    portalExitMargin: function () { return PORTAL_EXIT_MARGIN },
     ensureArena: ensureArena,
     ensurePad: ensurePad,
     isArenaBuilt: isArenaBuilt,

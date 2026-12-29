@@ -749,6 +749,9 @@ function rrpgResetReserved() {
   for (i = 0; i < gs.length; i++) rrpgReserve(gs[i].x, gs[i].z, 5)
   var bp = w.STARTER.bossPad
   if (bp) rrpgReserve(bp.x, bp.z, (bp.r || 4.5) + 2.5)
+  // 2026-12-29 형락님 "미리 근처에는 안생기게 밀어둬" — 공허의 꽃 보스존 입구(487,38) 뿌리·덩굴 돔 신전 반경 14블록 예약
+  //   → 1섬을 새로 만들 때부터 제단 주변에 나무·수풀·바위가 자리지 않는다 (기존 나무는 RpgBossVoid ensurePad 가 r<=11 정리)
+  rrpgReserve(487, 38, 14, 'void_pad')
   var st = w.islandById('starter')
   for (i = 0; i < st.pois.length; i++) {
     var p = st.pois[i]
@@ -807,6 +810,7 @@ function rrpgPlantableCell(x, z) {
   if (w.starterStreamDistance(x, z) <= 2.6) return false
   if (w.starterPondE(x, z) <= 1.05) return false
   if (rrpgInCampCell(x, z)) return false
+  if (!rrpgReservedFree(x, z, 0)) return false
   var dxv = x - RRPG_VILLAGE_X, dzv = z - RRPG_VILLAGE_Z
   if (dxv * dxv + dzv * dzv <= 46 * 46) return false
   var s = rrpgSurfaceId(x, z, h)

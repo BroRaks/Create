@@ -52,7 +52,7 @@ global.RpgBossVoid = (function () {
     cooldownTicks: 60 * 20,            // 처치·전멸·시간 초과 뒤 60초 리셋
     firstKillKey: 'rrpg_boss_void_first_kill',
     arenaKey: 'rrpg_boss_void_arena_v2',
-    padKey: 'rrpg_boss_void_pad_v1',
+    padKey: 'rrpg_boss_void_pad_v2',   // 2026-12-29 — 입구 뿌리·덩굴 돔 신전(v2) 자동 업그레이드 표식 (v1 서버도 재시작만으로 자동 건설)
     // BOMD 회복 패턴 흔적 정리 대상 블록 (전부 우리가 제거)
     healBlockId: 'bosses_of_mass_destruction:void_blossom',
     vineWallId: 'bosses_of_mass_destruction:vine_wall'
