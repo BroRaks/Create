@@ -207,6 +207,10 @@
   var lastPct = -1
   var lastPendingTry = 0
 
+  // 구섬 정리는 /fill 명령으로 비우므로 setBlock 플래그(2|16)를 실을 수 없다.
+  //   → 2026-12-29: 정리 중 떨어지는 모래·자갈·물 연쇄는 전역 빌드 잠금(global.RRPG_BUILD_LOCK)이 켜진 동안
+  //     RRPG_Server_v1.js 의 EntityEvents.spawned 낙하 블록(falling_block) 가드가 즉시 취소한다(연쇄 0).
+  //     전역 잠금(acquire/release)은 그대로라 정리 중에는 다른 섬 작업이 동시에 돌지 않는다.
   function gcCmd(server, c) {
     try { server.runCommandSilent('execute in ' + DIM + ' run ' + c) } catch (e0) {
       ERRORS++

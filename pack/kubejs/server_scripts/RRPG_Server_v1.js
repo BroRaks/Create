@@ -113,9 +113,9 @@ var RRPG_SAFE_ISLAND = {
 }
 // 안전구역 섬 생성 스캔 반경 (자연형 섬 최대 반경 60 + 물가 모래톱 2.5 + 여유)
 var RRPG_SAFE_SCAN = 66
-// 시작 섬 생성 완료 표식 — v14(시작 지점 (-497,68,269) · 도로 16노선 재배치 · 사냥터 포켓 24곳 고른 분산 · 도로 위 건축물 0)
-var RRPG_BUILT_KEY = 'rrpg_built_v14'
-var RRPG_LEGACY_BUILT_KEY = 'rrpg_built_v13'      // v13 이하 → v14: 시작 섬 전체 재생성
+// 시작 섬 생성 완료 표식 — v15(2026-12-29: 1섬 호수·개울 연결·해안 둑·댐 — 물길 유출 0 · 모래·자갈 낙하 방지)
+var RRPG_BUILT_KEY = 'rrpg_built_v15'
+var RRPG_LEGACY_BUILT_KEY = 'rrpg_built_v14'      // v14 이하 → v15: 시작 섬 전체 재생성
 var RRPG_LEGACY8_BUILT_KEY = 'rrpg_built_v12'
 var RRPG_LEGACY7_BUILT_KEY = 'rrpg_built_v11'
 var RRPG_LEGACY6_BUILT_KEY = 'rrpg_built_v10'
@@ -456,6 +456,8 @@ function rrpgSurfaceId(x, z, h) {
   var zn = (colHit && RRPG_COL.zone >= 0) ? RRPG_COL.zone : w.starterZoneOf(x, z)
   var ft = (w.starterFeatureAt ? w.starterFeatureAt(x, z) : 0)
   var hp2 = rrpgHash2(x + 5, z - 3)
+  // v15: 해안 앞 고체 댐(ft 5/7 인데 물이 끊긴 자리) — 해안 6.5블록 안쪽에서 물을 막는 심층암·돌 댐(중력 블록 금지)
+  if ((ft === 5 || ft === 7) && rrpgWaterYAt(x, z) < 0) return zn >= 4 ? 'minecraft:deepslate' : 'minecraft:stone'
   // 교량 상판 아래(협곡 바닥·강바닥) · 물밑 — 길 포장보다 먼저
   if (ft === 6 || ft === 7) return (ft === 7 || hp2 < 0.6) ? ((ft === 7) ? 'minecraft:gravel' : 'minecraft:tuff') : 'minecraft:deepslate'
   if (rrpgWaterYAt(x, z) >= 0) return (hp2 < 0.55) ? 'minecraft:gravel' : 'minecraft:sand'
@@ -613,7 +615,9 @@ function rrpgPlace(level, x, y, z, state) {
   var C = rrpgPosClass()
   if (!C) return false
   try {
-    level.setBlock(new C(x, y, z), state, 3)
+    // 2026-12-29 형락님 "모래랑 자갈 아래로 안떨어지게하고 물도 흘러서 안떨어지게"
+    //   setBlock 플래그 = 2 | 16 (UPDATE_CLIENTS | UPDATE_KNOWN_SHAPE) — 이웃 업데이트를 끄어 배치 중 모래·자갈 낙하·물 흐름 틱이 연쇄되지 않는다.
+    level.setBlock(new C(x, y, z), state, 18)
     RRPG_PLACED_COUNT++
     return true
   } catch (e) {
@@ -5203,4 +5207,36 @@ try {
     global.RRPGWorld.srv.starterProgress = function () { return RRPG_JOB ? RRPG_JOB.progress : 0 }
   }
 } catch (eLegacyFlag) {}
+
+// ══════════════════════════════════════════════════════════════
+// 12) 섬 빌드/정리 잠금 중 모래·자갈 낙하 연쇄 0 — EntityEvents.spawned 초고속 가드 (2026-12-29 형락님)
+//   · kubejs:rrpg 차원에서 전역 빌드 잠금(global.RRPG_BUILD_LOCK = RRPG_W.buildLock)이 활성인 동안
+//     스폰되는 minecraft:falling_block 은 즉시 취소한다 — 생성·재건축·구섬정리 중 모래·자갈이 아래로 떨어지는 연쇄 0.
+//   · 잠금이 꺼져 있으면(일반 플레이) 첫 줄에서 바로 return — 생활 월드(오버월드)는 물론 RRPG 차원 일반 플레이에도 영향 0.
+//   · setBlock 플래그 2|16(rrpgPlace)과 함께 이중으로 막는다(정리 fill 명령처럼 플래그를 못 주는 경우까지 커버).
+// ══════════════════════════════════════════════════════════════
+var RRPG_FALL_GUARD_COUNT = 0
+try {
+  EntityEvents.spawned(function (event) {
+    try {
+      var lk = (RRPG_W && RRPG_W.buildLock) ? RRPG_W.buildLock : null
+      if (!lk || !lk.busy()) return
+      var ent = null
+      try { ent = event.entity } catch (e0) { ent = null }
+      if (ent == null) { try { ent = event.getEntity() } catch (e1) { ent = null } }
+      if (!ent) return
+      var tt = ''
+      try { var ty = ent.type; if (ty != null) tt = String(ty) } catch (e2) {}
+      if (tt.indexOf('falling_block') < 0) return
+      var lv = null
+      try { lv = event.level } catch (e3) { lv = null }
+      if (!lv) { try { lv = ent.level } catch (e4) { lv = null } }
+      var dim = lv ? rrpgDimString(lv) : ''
+      if (dim && dim !== RRPG_DIM) return
+      event.cancel()
+      RRPG_FALL_GUARD_COUNT++
+      try { if (typeof ent.discard === 'function') ent.discard() } catch (e5) {}
+    } catch (eG) { rrpgWarnOnce('fall_guard', eG) }
+  })
+} catch (eRegFall) { console.error('[RRPG] EntityEvents.spawned(낙하 블록 가드) 등록 실패: ' + eRegFall) }
 console.info('[RRPG] 로드 완료 — /RRPG · /rrpg · /모험차원 · /생활월드 · /RRPG재생성 (시작 섬 v7 · 반경 ' + RRPG_RADIUS + ' · 단일 섬 4구역 초원/숲/어두운 숲/늪지 · 보스 텔포진 1곳 · 4배속 분할 생성 · 섬 보호 · 몹 레벨은 자체 RPG 레벨 시스템)')

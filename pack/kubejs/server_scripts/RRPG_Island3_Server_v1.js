@@ -92,7 +92,8 @@
   function placeW(wx, y, wz, id) {
     if (!levelRef) return
     try {
-      levelRef.setBlock(new POS(wx, y, wz), stateOf(id), 3)
+      // 2026-12-29 — setBlock 플래그 2 | 16 (UPDATE_CLIENTS | UPDATE_KNOWN_SHAPE): 배치 중 모래·자갈 낙하·물 흐름 틱 연쇄 0
+      levelRef.setBlock(new POS(wx, y, wz), stateOf(id), 18)
       PLACED++
     } catch (eP) {
       ERRORS++
