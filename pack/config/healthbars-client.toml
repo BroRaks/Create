@@ -4,6 +4,10 @@
 #   · gui_rendering = false  : 화면 구석 HUD 체력바 없음 (상단 RPG HUD 와 겹치지 않게)
 #   · level_rendering = true : 몹 머리 위 체력바만 (최대 16블록 · 벽 뒤 숨김 · 풀체력이면 숨김)
 #   · 키 토글(key.healthbars.toggle_health_bars)은 options.txt 에서 key.keyboard.unknown(미지정).
+#   · [level] render_sprite_component = false · notched_style = "NONE" · render_background = false
+#     → 2026-12-29 머리 위 체력바 C안(미니멀 클린): 하트·패널·12칸 눈금 없이 얇은 둥근 캡슐 바만.
+#       바 그림은 kubejs/assets/healthbars/textures/gui/sprites/boss_bar/ 오버라이드(에메랄드 그라데이션).
+#       (이 파일은 build_pack.py PRESERVE_EXCEPTIONS 로 예외 처리되어 기존 유저에게도 갱신된다)
 # 이 파일을 지우면 모드 기본값(거리 96 · GUI HUD 켜짐)으로 돌아간다.
 
 #Allow rendering health bars as part of the gui.
@@ -136,7 +140,7 @@ any_rendering = true
 	render_background = false
 	#Allow rendering the heart sprite as part of the health text.
 	#Default Value: true
-	render_sprite_component = true
+	render_sprite_component = false
 	#Custom scale for rendering health bars.
 	#Default Value: 0.5
 	# Default: 0.5
@@ -156,7 +160,7 @@ any_rendering = true
 		#Choose a style for applying the notch texture on top of health bars.
 		#Default Value: COLORED
 		#Allowed Values: ALL, COLORED, NONE
-		notched_style = "COLORED"
+		notched_style = "NONE"
 		#The health bar color for monsters, such as zombies, blazes and vindicators.
 		#Default Value: RED
 		#Allowed Values: PINK, BLUE, RED, GREEN, YELLOW, PURPLE, WHITE

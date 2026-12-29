@@ -197,6 +197,12 @@ DEFAULT_PRESERVE = [
     "config/worldeditcuimulti.json",
 ]
 
+# 보존 예외 — 위 보존 패턴에 걸려도 새 버전 파일로 덮어쓴다(기존 유저에게도 바뀐 설정이 적용돼야 할 때).
+#   · config/healthbars-client.toml — 머리 위 체력바 C안(하트 숨김 · 12칸 눈금 제거 · 얇은 캡슐 바).
+PRESERVE_EXCEPTIONS = [
+    "config/healthbars-client.toml",
+]
+
 # 이전 버전에서 사라진 파일을 지울 때 허용하는 최상위 폴더
 DEFAULT_DELETE_ROOTS = ["mods", "config", "kubejs", "resourcepacks", "shaderpacks"]
 
@@ -242,6 +248,26 @@ class PatternSet:
             if regex.match(rel_path):
                 return raw
         return None
+
+
+def apply_preserve_exceptions(preserve: list[str], files: list[str]) -> list[str]:
+    """PRESERVE_EXCEPTIONS 파일은 보존에서 빼되, 같은 글롭에 걸린 다른 파일은 그대로 보존한다.
+
+    런처 GlobMatcher 에는 부정 패턴(!)이 없으므로, 예외가 걸린 글롭은 팩의 실제 파일 목록으로
+    펼쳐 예외만 빼고 나머지를 이름 그대로 보존 패턴으로 남긴다.
+    """
+    out: list[str] = []
+    for pattern in preserve:
+        regex = glob_to_regex(pattern)
+        hits = [rel for rel in files if regex.match(rel)]
+        if not any(rel in PRESERVE_EXCEPTIONS for rel in hits):
+            if pattern not in out:
+                out.append(pattern)
+            continue
+        for rel in hits:
+            if rel not in PRESERVE_EXCEPTIONS and rel not in out:
+                out.append(rel)
+    return out
 
 
 # ── 파일 수집 ────────────────────────────────────────────────────────
@@ -679,6 +705,7 @@ def main(argv: list[str]) -> int:
         print(f"· 제외된 항목 {len(skipped)}개 (예: " + ", ".join(p for p, _ in skipped[:5]) + (")" if len(skipped) <= 5 else ", …)"))
 
     preserve = split_csv(args.preserve_only) if args.preserve_only else list(DEFAULT_PRESERVE) + split_csv(args.preserve)
+    preserve = apply_preserve_exceptions(preserve, files)
     preserve_set = PatternSet(preserve)
     # 처음 설치 기본값(options.txt)은 보존 패턴에 걸려도 경고에서 뺀다:
     # 없을 때만 넣어주고, 있으면 건드리지 않는 게 의도된 동작이다.
