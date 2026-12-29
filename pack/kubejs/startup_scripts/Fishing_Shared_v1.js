@@ -212,9 +212,9 @@ global.FishingCore = (function () {
     {
       base: 'bait_dragon', id: 'kubejs:bait_dragon', name: '용왕의 떡밥', tier: 5, price: 7000, stack: 16, color: '§d§l',
       desc: '용왕의 비늘을 갈아 넣은 최고급 떡밥. 신화 어종 확률이 크게 오른다.',
-      summary: '입질 -22% · 포획 범위 +35% · 감쇠 -20% · 희귀 2.0× · 전설 2.8× · 신화 12×',
-      shopLines: ['입질 -22% · 포획 범위 +35% · 감쇠 -20%', '전설 2.8× · 신화 12×'],
-      effects: { biteMult: 0.78, boxMult: 1.35, chargeMult: 1.15, decayMult: 0.80, gradeMult: { common: 0.06, uncommon: 0.55, rare: 2.00, legendary: 2.80, mythic: 12.00 }, sizeBias: 0.22 }
+      summary: '입질 -22% · 포획 범위 +35% · 감쇠 -20% · 희귀 2.0× · 전설 2.8× · 신화 10×',
+      shopLines: ['입질 -22% · 포획 범위 +35% · 감쇠 -20%', '전설 2.8× · 신화 10×'],
+      effects: { biteMult: 0.78, boxMult: 1.35, chargeMult: 1.15, decayMult: 0.80, gradeMult: { common: 0.06, uncommon: 0.55, rare: 2.00, legendary: 2.80, mythic: 10.00 }, sizeBias: 0.22 }
     }
   ]
   var BAIT_BY_BASE = {}
@@ -316,10 +316,10 @@ global.FishingCore = (function () {
     ],
     hook: [
       { base: 'hook_iron', kind: 'hook', tier: 1, name: '기본 철 바늘', price: 0, summary: '효과 없음 · 기본 단바늘', effects: {} },
-      { base: 'hook_barbed', kind: 'hook', tier: 2, name: '미늘 바늘', price: 80000, summary: '희귀 ×1.15 · 전설 ×1.10 · 치우침 ×0.85', effects: { gradeMult: { rare: 1.15, legendary: 1.10 }, sizeBias: 0.85 } },
-      { base: 'hook_double', kind: 'hook', tier: 3, name: '쌍바늘', price: 180000, summary: '희귀 ×1.25 · 전설 ×1.22 · 치우침 ×0.76 (대어↑)', effects: { gradeMult: { rare: 1.25, legendary: 1.22 }, sizeBias: 0.76 } },
-      { base: 'hook_carbon', kind: 'hook', tier: 4, name: '탄소강 대어 훅', price: 380000, summary: '희귀 ×1.35 · 전설 ×1.38 · 신화 ×1.50 · 치우침 ×0.68', effects: { gradeMult: { rare: 1.35, legendary: 1.38, mythic: 1.50 }, sizeBias: 0.68 } },
-      { base: 'hook_titanium', kind: 'hook', tier: 5, name: '티타늄 마스터 훅', price: 800000, summary: '희귀 ×1.50 · 전설 ×1.60 · 신화 ×1.85 · 치우침 ×0.60', effects: { gradeMult: { rare: 1.50, legendary: 1.60, mythic: 1.85 }, sizeBias: 0.60 } }
+      { base: 'hook_barbed', kind: 'hook', tier: 2, name: '미늘 바늘', price: 80000, summary: '희귀 ×1.10 · 전설 ×1.06 · 치우침 ×0.88', effects: { gradeMult: { rare: 1.10, legendary: 1.06 }, sizeBias: 0.88 } },
+      { base: 'hook_double', kind: 'hook', tier: 3, name: '쌍바늘', price: 180000, summary: '희귀 ×1.18 · 전설 ×1.14 · 치우침 ×0.80 (대어↑)', effects: { gradeMult: { rare: 1.18, legendary: 1.14 }, sizeBias: 0.80 } },
+      { base: 'hook_carbon', kind: 'hook', tier: 4, name: '탄소강 대어 훅', price: 380000, summary: '희귀 ×1.26 · 전설 ×1.24 · 신화 ×1.25 · 치우침 ×0.73', effects: { gradeMult: { rare: 1.26, legendary: 1.24, mythic: 1.25 }, sizeBias: 0.73 } },
+      { base: 'hook_titanium', kind: 'hook', tier: 5, name: '티타늄 마스터 훅', price: 800000, summary: '희귀 ×1.35 · 전설 ×1.35 · 신화 ×1.45 · 치우침 ×0.68', effects: { gradeMult: { rare: 1.35, legendary: 1.35, mythic: 1.45 }, sizeBias: 0.68 } }
     ]
   }
   // 1.5.66 이전 파츠 가격표 — fishing_parts_v1 → v2 초기화 시 1회 환불액 계산용(서버). T1·미지 ID 는 0원.
